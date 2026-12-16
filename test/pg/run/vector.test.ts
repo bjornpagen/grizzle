@@ -22,7 +22,16 @@ import { finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import { Database, Template, type TemplateDatabase } from "@bjornpagen/testing/resources"
-import { Array as Arr, Duration, Effect, FileSystem, Layer, Redacted, String as Str } from "effect"
+import {
+	Array as Arr,
+	Duration,
+	Effect,
+	FileSystem,
+	Layer,
+	Number as Num,
+	Redacted,
+	String as Str
+} from "effect"
 import * as Pg from "pg"
 import {
 	addEmbeddings,
@@ -222,7 +231,7 @@ export const pgvectorRoundTripsAcrossLoadWriteReadAndHttpOnPg19 = property.exhau
 
 							const dists = yield* read(distanceEmbeddings, { query: e0 }, who).pipe(within)
 							assert.deepEqual(
-								Arr.map(dists, (r) => [r.id, Math.round(r.distance * 1e6) / 1e6]),
+								Arr.map(dists, (r) => [r.id, Num.round(r.distance, 6)]),
 								[
 									["e0", 0],
 									["e1", 1],

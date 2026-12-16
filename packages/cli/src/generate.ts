@@ -19,7 +19,16 @@ import {
 	requestLine
 } from "@bjornpagen/grizzle-engine/protocol"
 import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
-import { Array as Arr, Effect, FileSystem, Order, Path, Predicate, String as Str } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	FileSystem,
+	Order,
+	Path,
+	Predicate,
+	Random,
+	String as Str
+} from "effect"
 import type { ChildProcessSpawner } from "effect/process"
 import { isInsidePath, isOwnedSegment } from "#cli/config.ts"
 import { packageModuleFiles } from "#cli/describe.ts"
@@ -447,10 +456,8 @@ const writeAbsolute = (
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
 		const directory = path.dirname(abs)
-		const temporary = path.join(
-			directory,
-			`.${path.basename(abs)}.${crypto.randomUUID()}.grizzle-write`
-		)
+		const nonce = yield* Random.nextIntBetween(0, Number.MAX_SAFE_INTEGER)
+		const temporary = path.join(directory, `.${path.basename(abs)}.${String(nonce)}.grizzle-write`)
 		yield* fs.makeDirectory(directory, { recursive: true }).pipe(Effect.mapError(fileFault(shown)))
 		yield* fs.writeFileString(temporary, text).pipe(
 			Effect.andThen(fs.rename(temporary, abs)),

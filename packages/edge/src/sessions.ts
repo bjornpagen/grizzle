@@ -1,4 +1,5 @@
 import type { JsonObject } from "@bjornpagen/grizzle-text/json"
+import { regex } from "arkregex"
 import { Effect, Result, String as Str } from "effect"
 import type { Signature } from "effect/crypto"
 import type { HttpClient } from "effect/http"
@@ -81,7 +82,7 @@ export type Credential =
 	| { readonly kind: "session"; readonly token: string }
 	| { readonly kind: "grant"; readonly token: string }
 
-const compactJws = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/
+const compactJws = regex("^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$")
 
 /** `token`'s kind of credential, or its refusal as no Clerk credential (401 `unauthenticated`). */
 export const credentialOf = (token: string): Result.Result<Credential, RequestRefused> =>

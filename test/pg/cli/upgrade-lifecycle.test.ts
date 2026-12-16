@@ -6,18 +6,22 @@
  *    lifecycle over ONE populated database (Gen 0 -> Gen 5):
  *    - Gen 0: Fresh install of `Shop` (`Product` mutable under `ProductKeys`, `TempNote`, `Audit`, login `till` with
  *      `connections: 4`), populated via `@bjornpagen/grizzle/run`.
- *    - Gen 1 (Populated Table Addition + FK + Index + `AlterLoginLimit`): adds `Review` with FK `reviewedProduct` ->
- *      `Product(sku)`, parameterized query `reviewsOf` (index), and bumps `till` `connections: 4 -> 8`. Verifies
+ *    - Gen 1 (Populated Table Addition + Set-Wise Inclusion + Index + `AlterLoginLimit`): adds `Review` with inclusion
+ *      `reviewedProduct` -> mutable `Product(sku)` (lowered set-wise via `DSetWise`, never a native PG `contype='f'`
+ *      FK), parameterized query `reviewsOf` (index), and bumps `till` `connections: 4 -> 8`. Verifies
  *      `pg_roles.rolconnlimit = 8` with unchanged role OID (altered in place), exact v1 row + checksum preservation,
- *      runtime reads/writes on Gen 1, and FK refusal on orphan `Review`.
+ *      runtime reads/writes on Gen 1, and set-wise inclusion refusal on orphan `Review`.
  *    - Gen 2 (Populated `CheckLaw` + `--step` + Atomic Failure Rollback & Retry): inserts a pre-existing `Audit` row
  *      violating new hidden set-wise `g.inclusion` law `auditMatchesProductName`, adds `PendingExtra` + `--step`
- *      updating `sku-002`. Asserts `23514` naming the law AND full atomic rollback (`PendingExtra` absent, `sku-002`
- *      unmodified, generation unchanged, Gen 1 runtime usable); repairs the row and asserts clean retry succeeds while
- *      leaving all untouched rows byte-identical.
- *    - Gen 3 (Populated Removal): asserts unauthorized removal of `TempNote` refuses `GZ1001`, dependency-blocked drop
- *      of `Product` (referenced by `Review`) refuses at `generate`, and authorized `--drop Shop.TempNote` removes
- *      `TempNote` cleanly while preserving all unrelated populated tables & checksums and runtime reads/writes.
+ *      relabeling `sku-002` via `u.put`. Asserts `23514` naming the law AND full atomic rollback (`PendingExtra`
+ *      absent, `sku-002` unmodified, generation unchanged, Gen 1 runtime usable); repairs the row and asserts clean
+ *      retry succeeds while leaving all untouched rows byte-identical.
+ *    - Gen 3 (Populated 2-Phase Removal): asserts unauthorized removal of `TempNote` refuses `GZ1001`, single-step
+ *      `--drop Shop.TempNote` while Gen 2's `addTempNotes` `writeFunction` is retained for the adjacent-generation
+ *      window refuses `GZ0090`, dependency-blocked drop of `Product` (referenced by `Review`) refuses at `generate`,
+ *      Phase 1 retires `TempNote`'s programs/policies while keeping the table, and Phase 2's authorized `--drop
+ *      Shop.TempNote` removes `TempNote` cleanly while preserving all unrelated populated tables & checksums and
+ *      runtime reads/writes.
  *    - Gen 4 (Unsupported In-Place Alterations): asserts adding a column to `Product`, dropping a column from `Review`,
  *      and passing `--rename Shop.Product.name=Shop.Product.title` each exit 1 with `GZ0090`, write zero folders, and
  *      leave the DB untouched.
@@ -101,19 +105,21 @@ export default {
 interface ShopSpec {
 	readonly connections: number
 	readonly withTempNote: boolean
+	readonly withTempNotePrograms: boolean
 	readonly withReview: boolean
 	readonly withAuditLaw: boolean
 	readonly withPendingExtra: boolean
 	readonly withLedgerEvent: boolean
-	readonly withProductWeight?: boolean
-	readonly dropReviewBody?: boolean
-	readonly dropProduct?: boolean
+	readonly withProductWeight: boolean
+	readonly dropReviewBody: boolean
+	readonly dropProduct: boolean
 }
 
 const shopSchema = (spec: ShopSpec): string => {
+	const hasTempNotePrograms = spec.withTempNote && spec.withTempNotePrograms
 	const productCols = spec.withProductWeight
-		? "{ sku: Sku, name: g.str.bytes(120), weight: g.int4 }"
-		: "{ sku: Sku, name: g.str.bytes(120) }"
+		? "{ sku: Sku, name: g.str.bytes(120), priceCents: g.int4, weight: g.int4 }"
+		: "{ sku: Sku, name: g.str.bytes(120), priceCents: g.int4 }"
 	const reviewCols = spec.dropReviewBody
 		? "{ sku: Sku, author: g.str.bytes(g.keyTextBytes([Sku])) }"
 		: "{ sku: Sku, author: g.str.bytes(g.keyTextBytes([Sku])), body: g.str.bytes(400) }"
@@ -131,6 +137,7 @@ const shopSchema = (spec: ShopSpec): string => {
 	const declarations = Arr.filter(
 		[
 			"ProductKeys",
+			spec.dropProduct ? "" : "auditMatchesProductPrice",
 			spec.withReview ? "reviewedProduct" : "",
 			spec.withAuditLaw ? "auditMatchesProductName" : ""
 		],
@@ -139,7 +146,7 @@ const shopSchema = (spec: ShopSpec): string => {
 	const readList = Arr.filter(
 		[
 			spec.dropProduct ? "" : "products",
-			spec.withTempNote ? "tempNotes" : "",
+			hasTempNotePrograms ? "tempNotes" : "",
 			"audits",
 			spec.withReview ? "reviewsOf" : "",
 			spec.withPendingExtra ? "pendingExtras" : "",
@@ -151,7 +158,7 @@ const shopSchema = (spec: ShopSpec): string => {
 		[
 			spec.dropProduct ? "" : "addProducts",
 			spec.dropProduct ? "" : "renameProducts",
-			spec.withTempNote ? "addTempNotes" : "",
+			hasTempNotePrograms ? "addTempNotes" : "",
 			"addAudits",
 			spec.withReview ? "addReviews" : "",
 			spec.withPendingExtra ? "addPendingExtras" : "",
@@ -159,17 +166,25 @@ const shopSchema = (spec: ShopSpec): string => {
 		],
 		Str.isNonEmpty
 	)
-	const policies = Arr.map(relations, (rel) => `g.policy(${rel}, g.allTuples)`)
+	const policies = Arr.map(
+		Arr.filter(relations, (rel) => rel !== "TempNote" || hasTempNotePrograms),
+		(rel) => `g.policy(${rel}, g.allTuples)`
+	)
 	return `import * as g from "@bjornpagen/grizzle/schema"
 
 const Sku = g.refinement("Sku", g.str.bytes(32))
 export const ProductKeys = g.lockGroup("ProductKeys", { sku: Sku }, g.anyFirstInsert, g.keyed, g.kept)
 ${spec.dropProduct ? "" : `export const Product = g.mutable(ProductKeys, "Product", ${productCols}, (p) => [p.sku])`}
 ${spec.withTempNote ? `export const TempNote = g.relation("TempNote", { id: g.int4, body: g.str.bytes(200) }, (n) => [n.id])` : ""}
-export const Audit = g.relation("Audit", { id: g.int4, sku: Sku, expectedName: g.str.bytes(120) }, (a) => [a.id])
+export const Audit = g.relation("Audit", { id: g.int4, sku: Sku, expectedName: g.str.bytes(120), expectedPrice: g.int4 }, (a) => [a.sku, a.id])
 ${spec.withReview ? `export const Review = g.relation("Review", ${reviewCols}, (r) => [r.sku, r.author])` : ""}
 ${spec.withPendingExtra ? `export const PendingExtra = g.relation("PendingExtra", { id: g.int4, tag: g.str.bytes(64) }, (e) => [e.id])` : ""}
 ${spec.withLedgerEvent ? `export const LedgerEvent = g.relation("LedgerEvent", { id: g.int4, kind: g.str.bytes(64) }, (e) => [e.id])` : ""}
+${
+	spec.dropProduct
+		? ""
+		: `const auditMatchesProductPrice = g.inclusion("auditMatchesProductPrice", g.hidden, g.on(Audit, (a) => [a.sku, a.expectedPrice]), g.on(Product, (p) => [p.sku, p.priceCents]))`
+}
 ${
 	spec.withReview
 		? `const reviewedProduct = g.inclusion("reviewedProduct", g.hidden, g.on(Review, (r) => [r.sku]), g.on(Product, (p) => [p.sku]))`
@@ -188,11 +203,11 @@ ${
 		? ""
 		: `export const products = g.query("products", Shop).scans(Product).rule((r) => {
 	const { p } = r.vars({ p: Product })
-	return r.atom(Product, { sku: p.sku, name: p.name }).project({ sku: p.sku, name: p.name })
+	return r.atom(Product, { sku: p.sku, name: p.name, priceCents: p.priceCents }).project({ sku: p.sku, name: p.name, priceCents: p.priceCents })
 })`
 }
 ${
-	spec.withTempNote
+	hasTempNotePrograms
 		? `export const tempNotes = g.query("tempNotes", Shop).scans(TempNote).rule((r) => {
 	const { n } = r.vars({ n: TempNote })
 	return r.atom(TempNote, { id: n.id, body: n.body }).project({ id: n.id, body: n.body })
@@ -201,7 +216,7 @@ ${
 }
 export const audits = g.query("audits", Shop).scans(Audit).rule((r) => {
 	const { a } = r.vars({ a: Audit })
-	return r.atom(Audit, { id: a.id, sku: a.sku, expectedName: a.expectedName }).project({ id: a.id, sku: a.sku, expectedName: a.expectedName })
+	return r.atom(Audit, { id: a.id, sku: a.sku, expectedName: a.expectedName, expectedPrice: a.expectedPrice }).project({ id: a.id, sku: a.sku, expectedName: a.expectedName, expectedPrice: a.expectedPrice })
 })
 ${
 	spec.withReview
@@ -232,10 +247,10 @@ ${
 	spec.dropProduct
 		? ""
 		: `export const addProducts = g.updateProgram("addProducts", Shop, g.call, g.transition(Shop).params({ products: g.tuplesOf(Product) }).changes((u, p) => [u.insert(Product, p.products)]), [], [], () => [])
-export const renameProducts = g.updateProgram("renameProducts", Shop, g.call, g.transition(Shop).params({ products: g.tuplesOf(Product) }).changes((u, p) => [u.update(Product, p.products)]), [], [], () => [])`
+export const renameProducts = g.updateProgram("renameProducts", Shop, g.call, g.transition(Shop).params({ products: g.tuplesOf(Product) }).changes((u, p) => [u.put(Product, p.products)]), [], [], () => [])`
 }
 ${
-	spec.withTempNote
+	hasTempNotePrograms
 		? `export const addTempNotes = g.updateProgram("addTempNotes", Shop, g.call, g.transition(Shop).params({ notes: g.tuplesOf(TempNote) }).changes((u, p) => [u.insert(TempNote, p.notes)]), [], [], () => [])`
 		: ""
 }
@@ -266,7 +281,7 @@ const relabelStepModule = Arr.join(
 	[
 		`import { principal } from "@bjornpagen/grizzle/run"`,
 		`import { renameProducts, till } from "./shop.schema.g.js"`,
-		`export default { program: renameProducts, principal: principal(till.roles.clerk, {}), input: { products: [{ sku: "sku-002", name: "Standing Desk" }] } }`
+		`export default { program: renameProducts, principal: principal(till.roles.clerk, {}), input: { products: [{ sku: "sku-002", name: "Standing Desk", priceCents: 45000 }] } }`
 	],
 	"\n"
 )
@@ -355,10 +370,14 @@ const fullLifecycleSequence = (checkoutRoot: string, member: PgMember, database:
 			const gen0: ShopSpec = {
 				connections: 4,
 				withTempNote: true,
+				withTempNotePrograms: true,
 				withReview: false,
 				withAuditLaw: false,
 				withPendingExtra: false,
-				withLedgerEvent: false
+				withLedgerEvent: false,
+				withProductWeight: false,
+				dropReviewBody: false,
+				dropProduct: false
 			}
 			yield* fs.writeFileString(`${dir}/shop.schema.ts`, shopSchema(gen0))
 			yield* okCli(["generate", "grizzle.config.ts"])
@@ -366,9 +385,9 @@ const fullLifecycleSequence = (checkoutRoot: string, member: PgMember, database:
 			yield* okCli(migrate)
 
 			yield* runClient(
-				`const a = await call(G.write(T.addProducts, { products: [{ sku: "sku-001", name: "Lamp" }, { sku: "sku-002", name: "Desk" }, { sku: "sku-003", name: "Chair" }, { sku: "sku-004", name: "Shelf" }, { sku: "sku-005", name: "Clock" }] }, who))
+				`const a = await call(G.write(T.addProducts, { products: [{ sku: "sku-001", name: "Lamp", priceCents: 4999 }, { sku: "sku-002", name: "Desk", priceCents: 45000 }, { sku: "sku-003", name: "Chair", priceCents: 18500 }, { sku: "sku-004", name: "Shelf", priceCents: 12000 }, { sku: "sku-005", name: "Clock", priceCents: 3500 }] }, who))
 				const b = await call(G.write(T.addTempNotes, { notes: [{ id: 1, body: "note-a" }, { id: 2, body: "note-b" }, { id: 3, body: "note-c" }] }, who))
-				const c = await call(G.write(T.addAudits, { audits: [{ id: 1, sku: "sku-001", expectedName: "Lamp" }, { id: 2, sku: "sku-003", expectedName: "Chair" }] }, who))
+				const c = await call(G.write(T.addAudits, { audits: [{ id: 1, sku: "sku-001", expectedName: "Lamp", expectedPrice: 4999 }, { id: 2, sku: "sku-003", expectedName: "Chair", expectedPrice: 18500 }] }, who))
 				console.log(JSON.stringify({ ok: a._tag === "Success" && b._tag === "Success" && c._tag === "Success" }))`
 			)
 			const productsGen0 = yield* tableSnapshot(member, database, `"Shop"."Product"`, "t.sku")
@@ -383,6 +402,9 @@ const fullLifecycleSequence = (checkoutRoot: string, member: PgMember, database:
 			)
 			const [tillOidBefore, tillLimitBefore = ""] = Str.split("|")(tillBefore)
 			assert.equal(tillLimitBefore, "4", "Gen 0 installs till with CONNECTION LIMIT 4")
+			const probesBefore = yield* q(
+				`SELECT count(*) FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = '__grizzle__Shop' AND p.proname LIKE 'j__%'`
+			)
 
 			const gen1: ShopSpec = { ...gen0, connections: 8, withReview: true }
 			yield* fs.writeFileString(`${dir}/shop.schema.ts`, shopSchema(gen1))
@@ -405,7 +427,18 @@ const fullLifecycleSequence = (checkoutRoot: string, member: PgMember, database:
 			const reviewFks = yield* q(
 				`SELECT count(*) FROM pg_catalog.pg_constraint c JOIN pg_catalog.pg_class t ON t.oid = c.conrelid JOIN pg_catalog.pg_namespace n ON n.oid = t.relnamespace WHERE n.nspname = 'Shop' AND t.relname = 'Review' AND c.contype = 'f'`
 			)
-			assert.deepEqual(reviewFks, ["1"], "Review holds FK referencing populated Product")
+			assert.deepEqual(
+				reviewFks,
+				["0"],
+				"Review -> mutable Product inclusion lowers set-wise (DSetWise), never a native PG contype='f' FK"
+			)
+			const setWiseProbes = yield* q(
+				`SELECT count(*) FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = '__grizzle__Shop' AND p.proname LIKE 'j__%'`
+			)
+			assert.ok(
+				Number(setWiseProbes[0] ?? "0") > Number(probesBefore[0] ?? "0"),
+				"Gen 1 installs a new set-wise inclusion probe function for reviewedProduct"
+			)
 			const reviewIndexes = yield* q(
 				`SELECT count(*) FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class t ON t.oid = i.indrelid JOIN pg_catalog.pg_namespace n ON n.oid = t.relnamespace WHERE n.nspname = 'Shop' AND t.relname = 'Review'`
 			)
@@ -455,7 +488,7 @@ const fullLifecycleSequence = (checkoutRoot: string, member: PgMember, database:
 			assert.equal(reviewsGen1.rows.length, 2, "Gen 1 persisted 2 valid Review rows")
 
 			yield* q(
-				`INSERT INTO "Shop"."Audit" (id, sku, "expectedName") VALUES (99, 'sku-001', 'WRONG-NAME')`
+				`INSERT INTO "Shop"."Audit" (id, sku, "expectedName", "expectedPrice") VALUES (99, 'sku-001', 'WRONG-NAME', 4999)`
 			)
 			const gen2: ShopSpec = { ...gen1, withAuditLaw: true, withPendingExtra: true }
 			yield* fs.writeFileString(`${dir}/shop.schema.ts`, shopSchema(gen2))
@@ -530,7 +563,8 @@ const fullLifecycleSequence = (checkoutRoot: string, member: PgMember, database:
 			const auditsGen2 = yield* tableSnapshot(member, database, `"Shop"."Audit"`, "t.id")
 
 			const foldersBeforeDrop = yield* fs.readDirectory(`${dir}/migrations/${shopRoot}`)
-			const gen3DropTempNote: ShopSpec = { ...gen2, withTempNote: false }
+			const gen3RetireTempNote: ShopSpec = { ...gen2, withTempNotePrograms: false }
+			const gen3DropTempNote: ShopSpec = { ...gen3RetireTempNote, withTempNote: false }
 			yield* fs.writeFileString(`${dir}/shop.schema.ts`, shopSchema(gen3DropTempNote))
 			yield* okCli(["generate", "grizzle.config.ts"])
 			const unauthDrop = yield* runCli(["migrate", "new", "grizzle.config.ts", "drop_unauth"])
@@ -544,6 +578,28 @@ const fullLifecycleSequence = (checkoutRoot: string, member: PgMember, database:
 				"unauthorized drop writes zero folders"
 			)
 
+			const singleStepBlocked = yield* runCli([
+				"migrate",
+				"new",
+				"grizzle.config.ts",
+				"drop_temp_note_single_step",
+				"--drop",
+				"Shop.TempNote"
+			])
+			assert.ok(
+				singleStepBlocked.status === 1 &&
+					Arr.some(
+						singleStepBlocked.lines,
+						(l) => Str.includes("GZ0090")(l) && Str.includes("writeFunction")(l)
+					),
+				`single-step --drop TempNote while adjacent-generation writeFunction is retained refuses GZ0090: ${String(singleStepBlocked.status)} ${Arr.join(singleStepBlocked.lines, "; ")}`
+			)
+			assert.deepEqual(
+				yield* fs.readDirectory(`${dir}/migrations/${shopRoot}`),
+				foldersBeforeDrop,
+				"single-step retained-writeFunction refusal writes zero folders"
+			)
+
 			const gen3DropProduct: ShopSpec = { ...gen2, dropProduct: true }
 			yield* fs.writeFileString(`${dir}/shop.schema.ts`, shopSchema(gen3DropProduct))
 			const depBlocked = yield* runCli(["generate", "grizzle.config.ts"])
@@ -553,8 +609,39 @@ const fullLifecycleSequence = (checkoutRoot: string, member: PgMember, database:
 				`removing Product while Review and Audit reference it refuses: ${Arr.join(depBlocked.lines, "; ")}`
 			)
 
+			yield* fs.writeFileString(`${dir}/shop.schema.ts`, shopSchema(gen3RetireTempNote))
+			yield* okCli(["generate", "grizzle.config.ts"])
+			yield* okCli(["migrate", "new", "grizzle.config.ts", "retire_temp_note_programs"])
+			yield* okCli(migrate)
+			assert.deepEqual(
+				yield* generations(),
+				["4"],
+				"Phase 1 retiring TempNote programs advances to generation 4"
+			)
+			assert.deepEqual(
+				yield* tableExists("TempNote"),
+				["1"],
+				"Phase 1 keeps TempNote table intact while retiring its programs"
+			)
+
+			const foldersBeforePhase2Drop = yield* fs.readDirectory(`${dir}/migrations/${shopRoot}`)
 			yield* fs.writeFileString(`${dir}/shop.schema.ts`, shopSchema(gen3DropTempNote))
 			yield* okCli(["generate", "grizzle.config.ts"])
+			const phase2UnauthDrop = yield* runCli([
+				"migrate",
+				"new",
+				"grizzle.config.ts",
+				"drop_unauth_phase2"
+			])
+			assert.ok(
+				phase2UnauthDrop.status === 1 && Arr.some(phase2UnauthDrop.lines, Str.includes("GZ1001")),
+				`Phase 2 removing TempNote without --drop still refuses GZ1001: ${String(phase2UnauthDrop.status)} ${Arr.join(phase2UnauthDrop.lines, "; ")}`
+			)
+			assert.deepEqual(
+				yield* fs.readDirectory(`${dir}/migrations/${shopRoot}`),
+				foldersBeforePhase2Drop,
+				"Phase 2 unauthorized drop writes zero folders"
+			)
 			yield* okCli([
 				"migrate",
 				"new",
@@ -564,7 +651,11 @@ const fullLifecycleSequence = (checkoutRoot: string, member: PgMember, database:
 				"Shop.TempNote"
 			])
 			yield* okCli(migrate)
-			assert.deepEqual(yield* generations(), ["4"], "authorized --drop advances to generation 4")
+			assert.deepEqual(
+				yield* generations(),
+				["5"],
+				"Phase 2 authorized --drop advances to generation 5"
+			)
 			assert.deepEqual(yield* tableExists("TempNote"), ["0"], "TempNote dropped from pg_class")
 			assert.deepEqual(
 				yield* tableSnapshot(member, database, `"Shop"."Product"`, "t.sku"),
@@ -608,15 +699,15 @@ const fullLifecycleSequence = (checkoutRoot: string, member: PgMember, database:
 				"--rename",
 				"Shop.Product.name=Shop.Product.title"
 			])
-			assert.deepEqual(yield* generations(), ["4"], "GZ0090 refusals leave DB generation untouched")
+			assert.deepEqual(yield* generations(), ["5"], "GZ0090 refusals leave DB generation untouched")
 
 			const gen5: ShopSpec = { ...gen3DropTempNote, withLedgerEvent: true }
 			yield* fs.writeFileString(`${dir}/shop.schema.ts`, shopSchema(gen5))
 			yield* okCli(["generate", "grizzle.config.ts"])
 			yield* okCli(["migrate", "new", "grizzle.config.ts", "ledger_event"])
 			const gen5Folders = yield* fs.readDirectory(`${dir}/migrations/${shopRoot}`)
-			const gen5Folder = Option.getOrElse(Arr.findFirst(gen5Folders, Str.startsWith("5_")), () =>
-				assert.fail("Gen 5 drafted folder 5_ledger_event")
+			const gen5Folder = Option.getOrElse(Arr.findFirst(gen5Folders, Str.startsWith("6_")), () =>
+				assert.fail("Gen 5 drafted folder 6_ledger_event")
 			)
 			const gen5Path = `${dir}/migrations/${shopRoot}/${gen5Folder}`
 
@@ -633,7 +724,7 @@ const fullLifecycleSequence = (checkoutRoot: string, member: PgMember, database:
 				`contended history lock refuses GZ0916 Busy: ${String(busy.status)} ${Arr.join(busy.lines, "; ")}`
 			)
 			assert.deepEqual(yield* tableExists("LedgerEvent"), ["0"], "Busy leaves LedgerEvent absent")
-			assert.deepEqual(yield* generations(), ["4"], "Busy leaves generation count at 4")
+			assert.deepEqual(yield* generations(), ["5"], "Busy leaves generation count at 5")
 
 			const faultFile = `${gen5Path}/999_fault.sql`
 			yield* fs.writeFileString(
@@ -658,13 +749,13 @@ const fullLifecycleSequence = (checkoutRoot: string, member: PgMember, database:
 			)
 			assert.deepEqual(
 				yield* generations(),
-				["4"],
-				"mid-migration fault leaves generation count at 4"
+				["5"],
+				"mid-migration fault leaves generation count at 5"
 			)
 
 			yield* fs.remove(faultFile)
 			yield* okCli(migrate)
-			assert.deepEqual(yield* generations(), ["5"], "clean retry advances to generation 5")
+			assert.deepEqual(yield* generations(), ["6"], "clean retry advances to generation 6")
 			assert.deepEqual(
 				yield* tableExists("LedgerEvent"),
 				["1"],

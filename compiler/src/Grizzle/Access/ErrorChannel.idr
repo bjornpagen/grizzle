@@ -242,12 +242,20 @@ relationConstraints cs r =
         then [KeyOf (path d) (constraintDisclosure cs d) (map (identNameText . columnName cs) (neToList q.slots)), TupleOf (path d)]
         else []
 
+letsClaims : (QualName -> InsertGrant r) -> Lets r ls -> List (List (Nat, Bound r))
+letsClaims _ NoLets = []
+letsClaims ins (LetThen rest _ _ _ body) =
+  let prev = letsClaims ins rest in
+  inputClaimsWith ins prev [] body :: prev
+
 ||| The constraints one change can violate. Every change but a delete counts as touching every constraint of its
 ||| relation: a change may recompute filled or computed attributes beside the ones it assigns. The changed relation is
 ||| found once, by the change's target (relationNamed, the boundary until the IR carries its Decl); one the catalogue
 ||| lacks is an internal error, never a relation with no constraint to violate.
-itemsOf : (cs : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf cs)))} -> Change (rosterOf (envOf cs)) ls -> Outcome (List (Item cs))
-itemsOf cs c = case relationNamed cs rel of
+itemsOf : (cs : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf cs)))}
+       -> (QualName -> InsertGrant (rosterOf (envOf cs))) -> List (List (Nat, Bound (rosterOf (envOf cs))))
+       -> Change (rosterOf (envOf cs)) ls -> Outcome (List (Item cs))
+itemsOf cs ins letClaims c = case relationNamed cs rel of
   Missing => Internal (MkIce InAccessErrorChannel (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
   Found r =>
     let mine = relationConstraints cs r in
@@ -257,14 +265,15 @@ itemsOf cs c = case relationNamed cs rel of
     rel = relRefName (target c)
     site : WriteSite
     site = siteOf c
-    -- A written row (an insert's, a put's, an update's new image) is pinned by its input and guards; the stored rows a
-    -- keyed change reaches (an update's or a delete's old image) by its key (Access.Terms.keyPins).
+    -- A written row (an insert's, a put's, an update's new image) is pinned by its input, lets, proved `RowsAdded`
+    -- inserts and guards; the stored rows a keyed change reaches (an update's or a delete's old image) by its key
+    -- (Access.Terms.keyPinsWith).
     pins : List (Pin (rosterOf (envOf cs)))
     pins = case site of
-      DeleteSite _ _ => keyPins c
-      _ => newRowPins c
+      DeleteSite _ _ => keyPinsWith ins letClaims c
+      _ => newRowPinsWith ins letClaims c
     reached : List (Pin (rosterOf (envOf cs)))
-    reached = keyPins c
+    reached = keyPinsWith ins letClaims c
     item : DeclPath -> Disclosure -> Reveal cs -> List (Item cs)
     item k d rv = [MkItem k d rel rv]
 
@@ -347,5 +356,7 @@ export
 errorChannelWithin : Site -> (cs : CheckedSchema) -> {0 views : PolicyViews (rosterOf (envOf cs))} -> ViewsFor views principal -> (ir : WriteIR (rosterOf (envOf cs))) ->
                      Outcome (ChannelDecision views principal (programPath (WriteLogical ir)) (programDigest (spellerOf (rosterNames (envOf cs))) (WriteLogical ir)))
 errorChannelWithin s cs v ir =
+  let ins = insertGrant v
+      letClaims = letsClaims ins ir.lets in
   mapOutcome (ChannelsProved MkErrorChannelWithin)
-    (andThen (mapOutcome concat (gatherAll (itemsOf cs) (writeChanges ir))) (gatherAll (classify s cs v)))
+    (andThen (mapOutcome concat (gatherAll (itemsOf cs ins letClaims) (writeChanges ir))) (gatherAll (classify s cs v)))

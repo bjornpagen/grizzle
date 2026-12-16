@@ -125,6 +125,7 @@ CREATE POLICY "clerk__insert__policy" ON "Shop"."Product" AS PERMISSIVE FOR INSE
 GRANT USAGE ON SCHEMA "Shop" TO "r__Shop__clerk";
 GRANT USAGE ON SCHEMA "Shop" TO "w__Shop__clerk";
 CREATE TYPE "__grizzle__Shop".t__5gvbp3jbuqcqjyjnlb3xuzajbu6keqb4xuocuqbhnhb26berhyja AS ("name" text, "onSale" bool, "sku" "Shop"."Sku");
+GRANT USAGE ON SCHEMA "__grizzle__Shop" TO "w__Shop__clerk";
 GRANT USAGE ON SCHEMA "__grizzle__Shop" TO "r__Shop__clerk";
 GRANT "w__Shop__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Shop" TO "w__Shop__clerk";

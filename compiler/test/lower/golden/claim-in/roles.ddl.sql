@@ -119,12 +119,14 @@ GRANT EXECUTE ON FUNCTION "__grizzle__Roles"."cr__ClerkRole__role"() TO "r__Role
 CREATE FUNCTION "__grizzle__Roles"."cw__ClerkRole__role"() RETURNS "__grizzle__Roles"."cd__ClerkRole__role" LANGUAGE sql STABLE SECURITY INVOKER AS E'SELECT pg_catalog.jsonb_extract_path_text(current_setting(E''grizzle_w.claims'')::jsonb, E''ClerkRole__role'')::"__grizzle__Roles"."cd__ClerkRole__role"';
 REVOKE ALL ON FUNCTION "__grizzle__Roles"."cw__ClerkRole__role"() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Roles"."cw__ClerkRole__role"() TO "w__Roles__builder";
+GRANT EXECUTE ON FUNCTION "__grizzle__Roles"."cw__ClerkRole__role"() TO "Roles__internals";
 CREATE FUNCTION "__grizzle__Roles"."cr__Session__sub"() RETURNS "__grizzle__Roles"."cd__Session__sub" LANGUAGE sql STABLE SECURITY INVOKER AS E'SELECT pg_catalog.jsonb_extract_path_text(current_setting(E''grizzle_r.claims'')::jsonb, E''Session__sub'')::"__grizzle__Roles"."cd__Session__sub"';
 REVOKE ALL ON FUNCTION "__grizzle__Roles"."cr__Session__sub"() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Roles"."cr__Session__sub"() TO "r__Roles__builder";
 CREATE FUNCTION "__grizzle__Roles"."cw__Session__sub"() RETURNS "__grizzle__Roles"."cd__Session__sub" LANGUAGE sql STABLE SECURITY INVOKER AS E'SELECT pg_catalog.jsonb_extract_path_text(current_setting(E''grizzle_w.claims'')::jsonb, E''Session__sub'')::"__grizzle__Roles"."cd__Session__sub"';
 REVOKE ALL ON FUNCTION "__grizzle__Roles"."cw__Session__sub"() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__Roles"."cw__Session__sub"() TO "w__Roles__builder";
+GRANT EXECUTE ON FUNCTION "__grizzle__Roles"."cw__Session__sub"() TO "Roles__internals";
 ALTER TABLE "Roles"."Note" ENABLE ROW LEVEL SECURITY;
 GRANT SELECT ("body") ON TABLE "Roles"."Note" TO "r__Roles__builder";
 GRANT SELECT ("id") ON TABLE "Roles"."Note" TO "r__Roles__builder";

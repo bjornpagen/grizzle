@@ -11,7 +11,7 @@ module Grizzle.Sql.Rank
 -- stored: a node is its range, so a split is one new fence and a merge one deleted node.
 --
 -- Its bound, by construction: a leaf holds at most `leaf` rows and a node at most `fan` children (both one B-tree page
--- of their entries), and the top level at most `fan` nodes, so the row at a position is found reading at most
+-- of their entries), and the root level at most `fan` nodes, so the row at a position is found reading at most
 -- `fan + 1` nodes a level and `leaf` entries of the table's order index, and each changed row updates one node a level
 -- (a split reads at most a node's `leaf` rows or `fan` children once).
 
@@ -60,7 +60,7 @@ record RankShape where
 ||| A rank index's functions: keeping it as a row is added and removed (Insert, Delete: one node a level, top down,
 ||| each locked, then the splits a passed cap asks), the row at a position in an order's direction (Select), how many rows stand below a bound of its
 ||| leading column (Count: a range's first position), and a
-||| write's whole upkeep (Apply, calling Insert and Delete by name: its removed and added rows, each the scope's then the order's
+||| write's whole maintenance (Apply, calling Insert and Delete by name: its removed and added rows, each the scope's then the order's
 ||| columns as arrays, merged in key order so every writer locks nodes in one order).
 ||| Which of a scope's rows a Count counts, by its order's leading column against a bound: those below it (a range from
 ||| the bound, inclusive, starts after them), or those at or below it (a range past the bound starts after them).

@@ -147,7 +147,7 @@ failing "MkBarrierViewRef is private"
 
 -- A read states what it reads and nothing else: it holds no publication definition digest, so a publisher change outside
 -- the read cannot rename its view or change the reader's generation.
-failing
+failing "Mismatch between: Digest and PublishedRef."
   readWithDefinition : RootName -> IdentName -> Digest -> PublishedRef -> PublishedRead
   readWithDefinition r u d ref = ReadOf r u d ref
 

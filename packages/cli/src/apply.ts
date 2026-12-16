@@ -1224,7 +1224,7 @@ export const migrate = (
 								return yield* cliError(new Busy({ root: err.reason.root, refusals: refusals + 1 }))
 							}
 						}
-						return yield* Effect.fail(err)
+						return yield* err
 					}
 					const decided = outcome.success
 					if (Arr.some(decided, (d) => d.decision === "pending")) {

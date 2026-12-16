@@ -327,9 +327,6 @@ importers:
       '@bjornpagen/grizzle-edge':
         specifier: workspace:*
         version: link:../edge
-      '@bjornpagen/grizzle-engine':
-        specifier: workspace:*
-        version: link:../engine
       '@bjornpagen/grizzle-run':
         specifier: workspace:*
         version: link:../run
@@ -343,6 +340,9 @@ importers:
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
     devDependencies:
+      '@bjornpagen/grizzle-engine':
+        specifier: workspace:*
+        version: link:../engine
       effect:
         specifier: 'catalog:'
         version: 4.1.7

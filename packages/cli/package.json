@@ -31,13 +31,13 @@
 	},
 	"dependencies": {
 		"@bjornpagen/grizzle-edge": "workspace:*",
-		"@bjornpagen/grizzle-engine": "workspace:*",
 		"@bjornpagen/grizzle-run": "workspace:*",
 		"@bjornpagen/grizzle-schema": "workspace:*",
 		"@bjornpagen/grizzle-text": "workspace:*",
 		"@effect/platform-node": "catalog:"
 	},
 	"devDependencies": {
+		"@bjornpagen/grizzle-engine": "workspace:*",
 		"effect": "catalog:"
 	},
 	"peerDependencies": {

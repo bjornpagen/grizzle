@@ -132,6 +132,7 @@ GRANT USAGE ON SCHEMA "Web" TO "r__Web__zz_reader";
 GRANT USAGE ON SCHEMA "Web" TO "w__Web__zz_reader";
 CREATE TYPE "__grizzle__Web".t__zmpb5aqyofnufcr2vwiznmvxsujc64wj3c5ubopshk4lqerhqtma AS ("tag" text);
 CREATE TYPE "__grizzle__Web".t__iiopv7heshwkncf7sgjzozwofqpsjcbhaqs3qads3zkkmiupqq4q AS ("item" "Web"."ItemId", "tag" text);
+GRANT USAGE ON SCHEMA "__grizzle__Web" TO "w__Web__zz_reader";
 GRANT USAGE ON SCHEMA "__grizzle__Web" TO "r__Web__zz_reader";
 GRANT "w__Web__zz_reader" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Web" TO "w__Web__zz_reader";

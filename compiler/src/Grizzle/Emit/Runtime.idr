@@ -21,19 +21,19 @@ import Data.String
 public export
 data Import = Runtime | Edge
 
-export
+public export
 Eq Import where
   Runtime == Runtime = True
   Edge == Edge = True
   _ == _ = False
 
-export
+public export
 importAlias : Import -> String
 importAlias Runtime = "R"
 importAlias Edge    = "E"
 
 ||| The published specifiers (packages/cli/package.json's exports).
-export
+public export
 importSpecifier : Import -> String
 importSpecifier Runtime = "@bjornpagen/grizzle/run"
 importSpecifier Edge    = "@bjornpagen/grizzle/edge"

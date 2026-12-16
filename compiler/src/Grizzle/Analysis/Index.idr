@@ -23,6 +23,7 @@ import Data.List
 import Data.List.Elem
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
+import Grizzle.PgAxiom
 import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Refusal
@@ -30,6 +31,7 @@ import Grizzle.Analysis.Closure
 import Grizzle.Analysis.Cover
 import Decidable.Equality
 import Grizzle.Check.Schema
+import Grizzle.Check.Schema.KeySize
 import Grizzle.Schema.Env
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Program
@@ -450,18 +452,28 @@ extends lo hi =
 ascending : List (Column s rg) -> List (Column s rg, Bool)
 ascending = map (\c => (c, False))
 
+-- Proof-gated builder for a planned secondary B-tree index: a `PlannedIndex` is minted only with a proof that its
+-- columns fit within PostgreSQL's B-tree limits (`pgBtreeMaxItemBytes` = 2,704 bytes and `pgIndexMaxKeys` = 32),
+-- making any wider secondary B-tree index unrepresentable in `planIndexes`.
+mkPlannedIndex : (s : CheckedSchema) -> (rg : Decl (envOf s) KRelation) -> (cols : NonEmpty (Column s rg))
+              -> List DeclPath -> List (Column s rg)
+              -> (0 fits : columnsFitBtree s (neToList cols) = True) -> Index s
+mkPlannedIndex _ rg cols origins desc _ = MkIndex rg cols (PlannedIndex origins desc)
+
 -- A planned index of `r` over its columns, each with whether it is stored descending: none for no column (a full
--- walk, which its relation's primary key's index serves).
-plannedIndex : (rg : Decl (envOf s) KRelation) -> List DeclPath -> List (Column s rg, Bool) -> Lookup (Index s)
-plannedIndex rg origins cols = case neFromList (map fst cols) of
-  HasElements ne => Found (MkIndex rg ne (PlannedIndex origins (map fst (filter snd cols))))
+-- walk, which its relation's primary key's index serves) or for columns exceeding PostgreSQL's B-tree limits.
+plannedIndex : (s : CheckedSchema) -> (rg : Decl (envOf s) KRelation) -> List DeclPath -> List (Column s rg, Bool) -> Lookup (Index s)
+plannedIndex s rg origins cols = case neFromList (map fst cols) of
+  HasElements ne => case decEq (columnsFitBtree s (neToList ne)) True of
+    Yes prf => Found (mkPlannedIndex s rg ne origins (map fst (filter snd cols)) prf)
+    No _ => Missing
   EmptyList => Missing
 
 ||| The index of `r` serving a chain of its shapes, each extending the one before: none for a chain of no column (a
-||| full walk, which its relation's primary key's index serves).
-chainIndex : (rg : Decl (envOf s) KRelation) -> List DeclPath -> List (ShapeOn s rg) -> Lookup (Index s)
-chainIndex _ _ [] = Missing
-chainIndex rg origins (first :: rest) = plannedIndex rg origins (go first (ascending first.shapeEq) rest)
+||| full walk, which its relation's primary key's index serves) or one exceeding PostgreSQL's B-tree limits.
+chainIndex : (s : CheckedSchema) -> (rg : Decl (envOf s) KRelation) -> List DeclPath -> List (ShapeOn s rg) -> Lookup (Index s)
+chainIndex _ _ _ [] = Missing
+chainIndex s rg origins (first :: rest) = plannedIndex s rg origins (go first (ascending first.shapeEq) rest)
   where
     go : ShapeOn s rg -> List (Column s rg, Bool) -> List (ShapeOn s rg) -> List (Column s rg, Bool)
     go lastShape cols [] = cols ++ lastShape.shapeTail
@@ -649,15 +661,15 @@ plannedFor s ds keys = concatMap planRelation (groupShapes (sortBy byName ds))
       let unbounded = foldr (\(sh, os), acc => insertWithMap (++) ({ shapeBounds := [] } sh) os acc) emptyMap
                         (filter (\(sh, _) => not (served keys sh)) (mapToList m))
           unserved = sortBy shapeRank (mapKeys unbounded)
-       in concatMap (\c => case chainIndex rg (concatMap (\sh => entriesAt sh unbounded) c) c of
+       in concatMap (\c => case chainIndex s rg (concatMap (\sh => entriesAt sh unbounded) c) c of
                              Found ix => [ix]
                              Missing => []) (chains unserved)
 
 -- The index a demand alone would need (none for a full walk, which its relation's primary key's index serves); the
 -- plan holds one for any demand its chains failed to serve (none, by construction), so every demand is covered
 -- whatever happens.
-ownIndex : SeekDemand s -> List (Index s)
-ownIndex d = let sh = shapeOf d in case plannedIndex d.demandRel [d.origin] (ascending sh.shapeEq ++ sh.shapeTail) of
+ownIndex : (s : CheckedSchema) -> SeekDemand s -> List (Index s)
+ownIndex s d = let sh = shapeOf d in case plannedIndex s d.demandRel [d.origin] (ascending sh.shapeEq ++ sh.shapeTail) of
   Found ix => [ix]
   Missing => []
 
@@ -675,11 +687,28 @@ seeksFor s plan (d :: rest) =
 columnText : (s : CheckedSchema) -> {0 rg : Decl (envOf s) KRelation} -> Column s rg -> String
 columnText s c = identNameText (columnName s c)
 
-||| A read that binds a text of no byte bound by equality, or orders by one, and binds no key by its other equalities:
-||| no btree entry can hold such a text (a PostgreSQL btree entry holds at most 2,704 bytes, and grizzle never hashes a
-||| key silently: a relation that needs a long text's identity declares its SHA-256 digest as a field), so the read
-||| must seek by the digest its relation declares (Cover states the digest's equality beside the text's), and is
-||| refused otherwise. A demand on a relation the dependencies do not hold is the producer's bug.
+-- A Nat saturated to Bits32 (matching Check.Schema.KeySize's saturation for limit comparisons).
+saturateCount : Nat -> Bits32
+saturateCount n = let i = the Integer (cast n) in if i > 4294967295 then 4294967295 else fromInteger i
+
+-- The widest sized column's name, for KeyTooWide refusals.
+widestColumn : List (String, Nat, Align) -> String
+widestColumn = go "" 0
+  where
+    go : String -> Nat -> List (String, Nat, Align) -> String
+    go best _ [] = best
+    go best w ((k, b, al) :: rest) = if b + alignPad al > w then go k (b + alignPad al) rest else go best w rest
+
+-- A seek range's column, if any.
+rangeCols : SeekRange s rg -> List (Column s rg)
+rangeCols NoRange = []
+rangeCols (RangeOn c) = [c]
+
+||| A read that binds a column exceeding a single PostgreSQL B-tree entry by equality, ranges over one or orders by
+||| one, and binds no key by its other equalities: no btree entry can hold such a column (a PostgreSQL btree entry
+||| holds at most 2,704 bytes, and grizzle never hashes a key silently: a relation that needs a long value's identity
+||| declares its SHA-256 digest as a field), so the read must seek by the digest its relation declares, and is refused
+||| otherwise. A demand on a relation the dependencies do not hold is the producer's bug.
 undigested : (s : CheckedSchema) -> Dependencies -> SeekDemand s -> Outcome ()
 undigested s deps d =
   let rel = declName (envOf s) d.demandRel in
@@ -688,7 +717,7 @@ undigested s deps d =
     Found rd =>
       let isText : Column s d.demandRel -> Bool
           isText c = elem (columnAt c) rd.noByteBound
-          texts = sortedSet (filter isText (d.eqCols ++ map fst d.orderCols))
+          texts = sortedSet (filter isText (d.eqCols ++ rangeCols d.range ++ map fst d.orderCols))
           others = map columnAt (filter (not . isText) d.eqCols)
           keyed = any (\k => all (\c => elem c others) (neToList k)) (neToList rd.relKeys)
        in if keyed then Done ()
@@ -696,17 +725,49 @@ undigested s deps d =
                    [] => Done ()
                    (rg :: rs) => Refused (MkNonEmpty rg rs)
 
+-- Verifies that any demand not already served by a key index can be covered by a PostgreSQL B-tree secondary index
+-- (at most `pgIndexMaxKeys` = 32 columns, every column sized, and combined `entryBytes <= pgBtreeMaxItemBytes` = 2,704).
+-- Demands produced by `demandsOfRegion` are already trimmed to fit; a direct demand that exceeds PostgreSQL's B-tree
+-- limits is refused cleanly before synthesis, so `seeksFor` can never hit `IndexMissesDemand`.
+demandFits : (s : CheckedSchema) -> List (Index s) -> SeekDemand s -> Outcome ()
+demandFits s keys d =
+  let sh = shapeOf d in
+  if served keys sh then Done ()
+    else
+      let rel = declName (envOf s) d.demandRel
+          cols = sh.shapeEq ++ map fst sh.shapeTail
+          count = length cols
+          tooMany = case checkBool (pgIndexMaxKeys < saturateCount count) of
+                      IsTrue past => [MkRefusal (InDescription d.originAt) (KeyTooManyAttributes rel (saturateCount count) pgIndexMaxKeys past)]
+                      IsFalse _ => []
+          datums = map (\c => (columnText s c, columnDatum s c)) cols
+          unsized = concatMap (\(nm, kd) => case kd of
+                      Datum _ _ => []
+                      _ => [MkRefusal (InDescription d.originAt) (UndigestedText rel nm)]) datums
+          sized = concatMap (\(nm, kd) => case kd of { Datum b al => [(nm, b, al)]; _ => [] }) datums
+          bytes = entryBytes (map (\(_, b, al) => (b, al)) sized)
+          tooWide = if null unsized
+                      then (case checkBool (pgBtreeMaxItemBytes < saturateCount bytes) of
+                              IsTrue past => [MkRefusal (InDescription d.originAt) (KeyTooWide rel (widestColumn sized) (saturateCount bytes) pgBtreeMaxItemBytes past)]
+                              IsFalse _ => [])
+                      else []
+       in case tooMany ++ unsized ++ tooWide of
+            [] => Done ()
+            (r :: rs) => Refused (MkNonEmpty r rs)
+
 ||| Plans the indexes of an installation: its unique indexes (keyIndexesOf), then the fewest serving every other
-||| demand; returns each demand's seek. A demand binding an undigested text (see `undigested`) is refused at its node.
+||| demand; returns each demand's seek. A demand binding an undigested column (`undigested`) or exceeding PostgreSQL's
+||| B-tree limits (`demandFits`) is refused at its node.
 export
 planIndexes : (s : CheckedSchema) -> Dependencies -> (ds : List (SeekDemand s)) -> Outcome (Planned s ds)
 planIndexes s deps ds =
   andThen (gatherAll (undigested s deps) ds) (\_ =>
-      let keys = keyIndexesOf s
-          chosen = keys ++ plannedFor s ds keys
+    let keys = keyIndexesOf s in
+    andThen (gatherAll (demandFits s keys) ds) (\_ =>
+      let chosen = keys ++ plannedFor s ds keys
           missed = filter (\d => not (served chosen (shapeOf d))) ds
-          plan = MkIndexPlan (chosen ++ concatMap ownIndex missed)
-       in mapOutcome (MkPlanned plan) (seeksFor s plan ds))
+          plan = MkIndexPlan (chosen ++ concatMap (ownIndex s) missed)
+       in mapOutcome (MkPlanned plan) (seeksFor s plan ds)))
 
 ||| The planned indexes (no key's: a key's index enforces its key, sought or not) of a plan that no index of `used`
 ||| is: indexes no statement seeks, which every write would pay to maintain.
@@ -805,6 +866,66 @@ tableOf s deps q = case (relationNamed s q, lookupMap q deps.relations) of
   (Found rg, Found rd) => Done (rg, rd)
   _ => Internal (MkIce InAnalysisIndex (Disagreed DemandUnheld (SubjectRelation q)))
 
+-- Worst-case datum size in a B-tree entry (datum bytes plus worst alignment padding), ranking unsized/unbounded
+-- columns first and breaking ties by highest heading position, so wide columns move to residual before narrow ones.
+colBtreeCost : (s : CheckedSchema) -> {0 rg : Decl (envOf s) KRelation} -> Column s rg -> (Bool, Nat, Nat)
+colBtreeCost s c = case columnDatum s c of
+  Datum b al => (False, b + alignPad al, columnPos c)
+  _ => (True, 0, columnPos c)
+
+-- Removes the widest column from a list, returning (kept, dropped).
+dropWidest : (s : CheckedSchema) -> {0 rg : Decl (envOf s) KRelation} -> List (Column s rg) -> (List (Column s rg), List (Column s rg))
+dropWidest _ [] = ([], [])
+dropWidest s (x :: xs) =
+  let worst = foldl (\best, c => if colBtreeCost s c > colBtreeCost s best then c else best) x xs
+   in (filter (/= worst) (x :: xs), [worst])
+
+-- Moves excess wide equality columns to residual until the remaining equality columns fit within PostgreSQL's B-tree
+-- limits (`pgBtreeMaxItemBytes` = 2,704 bytes and `pgIndexMaxKeys` = 32).
+fitEqs : (s : CheckedSchema) -> {0 rg : Decl (envOf s) KRelation} -> List (Column s rg) -> (List (Column s rg), List (Column s rg))
+fitEqs s cs = go (length cs) cs []
+  where
+    go : Nat -> List (Column s rg) -> List (Column s rg) -> (List (Column s rg), List (Column s rg))
+    go Z kept dropped = (kept, dropped)
+    go (S k) kept dropped =
+      if columnsFitBtree s kept
+        then (kept, dropped)
+        else case dropWidest s kept of
+          (kept', moved) => go k kept' (moved ++ dropped)
+
+-- Keeps a probe's ranged column only if it fits beside the equality columns in one B-tree entry.
+fitRange : (s : CheckedSchema) -> {0 rg : Decl (envOf s) KRelation} -> List (Column s rg) -> SeekRange s rg -> SeekRange s rg
+fitRange _ _ NoRange = NoRange
+fitRange s eqs (RangeOn c) =
+  if elem c eqs || columnsFitBtree s (c :: eqs)
+    then RangeOn c
+    else NoRange
+
+-- Keeps the longest prefix of order columns whose distinct union with `used` fits in one B-tree entry.
+fitOrder : (s : CheckedSchema) -> {0 rg : Decl (envOf s) KRelation} -> List (Column s rg) -> List (Column s rg, Bool) -> List (Column s rg, Bool)
+fitOrder _ _ [] = []
+fitOrder s used ((c, desc) :: rest) =
+  if elem c used
+    then (c, desc) :: fitOrder s used rest
+    else if columnsFitBtree s (c :: used)
+      then (c, desc) :: fitOrder s (c :: used) rest
+      else []
+
+-- Trims a non-keyed probe's seek columns so its synthesized secondary B-tree index fits within `pgBtreeMaxItemBytes`
+-- and `pgIndexMaxKeys`: excess wide equality columns move to residual, a range column that cannot fit drops to residual,
+-- and order columns keep the longest fitting prefix.
+fitProbe : (s : CheckedSchema) -> {0 rg : Decl (envOf s) KRelation}
+        -> List (Column s rg) -> SeekRange s rg -> List (Column s rg, Bool)
+        -> (List (Column s rg), SeekRange s rg, List (Column s rg, Bool), List (Column s rg))
+fitProbe s eqs ranged ord =
+  let (eqs', dropped) = fitEqs s eqs
+      ranged' = fitRange s eqs' ranged
+      base = case ranged' of
+               NoRange => eqs'
+               RangeOn rc => if elem rc eqs' then eqs' else rc :: eqs'
+      ord' = fitOrder s base ord
+   in (eqs', ranged', ord', dropped)
+
 ||| The keyed reads a region's atoms can make: each table atom probed with the columns its bound classes fix, and with
 ||| the columns each other atom's row fixes (an index nested loop from that atom), each probe stating its region, its
 ||| atom and its outer atom (ReadProbe). Only tables have indexes: atoms of let bindings, rows parameters, VALUES lists
@@ -891,6 +1012,7 @@ demandsOfRegion s deps origin node region want reach f = mapOutcome concat (gath
                     if andB (seek == aloneSeek) (rg == aloneRange) then [] else [probe (BoundByAtom b) cs rg]
                   probes = probe BoundAlone alone aloneRange :: concatMap byOuter byOthers
                   texts = filter isText (alone ++ concatMap (\(_, cs, _) => cs) byOthers)
+                  allOtherSeek = filter (not . isText) (sortedBits (fixedColumns f (concatMap (atomProbeClasses f) (filter (/= a) (atomsOf f))) a))
                   -- the wanted order, asked of the atom's own probe alone: a probe bound by another atom's row is a nested
                   -- loop's inner side, whose order no plan delivers
                   orderFor : ProbeOuter -> List (Bits32, Bool)
@@ -916,10 +1038,16 @@ demandsOfRegion s deps origin node region want reach f = mapOutcome concat (gath
                                (columnsAt s rg (map fst bounded))
                   demandOf : List (LiteralBound s rg) -> (List Bits32, RangeAt, ReadProbe) -> Outcome (SeekDemand s)
                   demandOf lits (cs, rgc, p) = andThen (columnsAt s rg cs) (\eqs => andThen (rangeAt rgc) (\ranged => mapOutcome (\ord =>
-                                       MkSeekDemand rg eqs ranged ord
-                                         (ReadsColumns p (returned reach (allColumns (atomOf a)))) origin node lits)
+                                       let rawDemand = MkSeekDemand rg eqs ranged ord
+                                                         (ReadsColumns p (returned reach (allColumns (atomOf a)))) origin node lits
+                                           keyCovered = keyed cs || (not (isNil lits) && served (partialKeysOn s rg) (shapeOf rawDemand))
+                                        in if keyCovered then rawDemand
+                                             else let (eqs', ranged', ord', dropped) = fitProbe s eqs ranged ord
+                                                      p' = { residual := sortedBits (p.residual ++ map columnAt dropped) } p
+                                                   in MkSeekDemand rg eqs' ranged' ord'
+                                                        (ReadsColumns p' (returned reach (allColumns (atomOf a)))) origin node lits)
                                        (mapOutcome (\cols => zip cols (map snd (orderFor p.outer))) (columnsAt s rg (map fst (orderFor p.outer))))))
-               in if not (isNil texts) && not (any (\(cs, _, _) => keyed cs) probes)
+               in if not (isNil texts) && not (keyed allOtherSeek || any (\(cs, _, _) => keyed cs) probes)
                     then andThen (columnsAt s rg (sortedBits texts)) (\named =>
                            case map (\c => MkRefusal (InDescription node) (UndigestedText rel (columnText s c))) named of
                              [] => Done []

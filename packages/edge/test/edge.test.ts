@@ -28,6 +28,8 @@ import {
 	endpoints,
 	confirmRoundTrip,
 	confirmTitles,
+	elicitCommitCases,
+	elicitCommitRun,
 	hostAnswer,
 	hostCases,
 	mountRefuses,
@@ -420,3 +422,47 @@ export const backendCallEnforcesDeadlineAndOversizeBodyCancelRejectionStillAnswe
 			]
 		}
 	)
+
+/**
+ * An elicited tool commits human-entered field values over any caller-supplied arguments for declared confirmation
+ * fields, refuses invalid or incomplete form content without running the write, preserves zero-field elicitation, and
+ * directs clients without form-elicitation support to upgrade.
+ */
+export const anElicitedToolCommitsHumanEnteredFieldsOverCallerArguments = property.exhaust(
+	finite((source) =>
+		Arr.getUnsafe(elicitCommitCases, source.draw(int(0, elicitCommitCases.length - 1)))
+	),
+	{
+		needs: {},
+		situations: [],
+		check: () => (value) =>
+			Effect.map(elicitCommitRun(value), (answer) => {
+				assert.equal(answer.status, value.status, `${value.name}: status`)
+				assert.ok(
+					value.holds(answer),
+					`${value.name}: expected ${value.expects}, got ${writeJson(answer.json)}`
+				)
+			}),
+		show: (value) => value.name,
+		oracle: {
+			kind: "specification",
+			name: "elicitation accept commits human-entered fields over caller arguments"
+		},
+		box: "every case of elicitCommitCases",
+		kept: [],
+		kills: [
+			{
+				file: "packages/edge/src/mcp.ts",
+				original: "? runPrepared(confirmMergedArgs(args, confirm.fields, reply.content))",
+				replacement: "? runPrepared(args)",
+				why: "Human-entered elicited fields are discarded and the update program commits the caller's spoofed arguments instead."
+			},
+			{
+				file: "packages/edge/src/mcp.ts",
+				original: "Effect.succeed(confirmPrefillArgs(args, confirm.fields))",
+				replacement: "Effect.succeed(args)",
+				why: "Round one refuses a caller that omits elicited fields instead of prompting a person for them."
+			}
+		]
+	}
+)

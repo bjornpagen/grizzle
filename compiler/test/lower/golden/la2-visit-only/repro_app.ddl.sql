@@ -124,6 +124,7 @@ GRANT EXECUTE ON FUNCTION "__grizzle__repro_app"."cr__ReproSession__sub"() TO "r
 CREATE FUNCTION "__grizzle__repro_app"."cw__ReproSession__sub"() RETURNS "__grizzle__repro_app"."cd__ReproSession__sub" LANGUAGE sql STABLE SECURITY INVOKER AS E'SELECT pg_catalog.jsonb_extract_path_text(current_setting(E''grizzle_w.claims'')::jsonb, E''ReproSession__sub'')::"__grizzle__repro_app"."cd__ReproSession__sub"';
 REVOKE ALL ON FUNCTION "__grizzle__repro_app"."cw__ReproSession__sub"() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION "__grizzle__repro_app"."cw__ReproSession__sub"() TO "w__repro_app__learner";
+GRANT EXECUTE ON FUNCTION "__grizzle__repro_app"."cw__ReproSession__sub"() TO "repro_app__internals";
 ALTER TABLE "repro_app"."Pause" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "repro_app"."Sign" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "repro_access"."ReproAccount" ENABLE ROW LEVEL SECURITY;

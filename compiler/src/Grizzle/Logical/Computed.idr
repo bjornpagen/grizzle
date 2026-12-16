@@ -53,9 +53,13 @@ castTotalByType from to = from == to || isFound (widens from to) || (integral fr
 -- Whether a precondition holds of the arguments' facts and the result's unbounded interval.
 proved : List ArgFact -> Interval -> (Precondition r) -> Bool
 proved _ result (NoOverflow t) = integral t && within result (tyInterval t)
-proved args _ (CastTotal from to) = castTotalByType from to || (integral from && integral to && case argFactAt args 0 of
-  Found a => within (argInterval a) (tyInterval to)
-  Missing => False)
+proved args _ (CastTotal from to) =
+  castTotalByType from to ||
+  (exactInteger from && case argFactAt args 0 of
+    Found a => case to of
+      TyNumeric (NumericFixed p s _) => within (argInterval a) (fixedIntegerInterval p s)
+      _ => integral to && within (argInterval a) (tyInterval to)
+    Missing => False)
 proved args _ (NonZeroDivisor i) = case argFactAt args i of
   Found a => excludesZero (argInterval a)
   Missing => False
@@ -78,18 +82,38 @@ public export
 Guards : (0 r : Roster) -> Type
 Guards r = List (ExprKey r, Bound)
 
--- An interval within a bound.
-within1 : Bound -> Interval -> Interval
-within1 (AtLeast k) = narrowAtLeast k
-within1 (AtMost k) = narrowAtMost k
-within1 (Exactly k) = narrowExactly k
-within1 (Except k) = narrowExcept k
+-- Tightest lower bound of two lower bounds (larger wins).
+tighterLo : Lookup Integer -> Integer -> Lookup Integer
+tighterLo Missing k = Found k
+tighterLo (Found a) k = Found (if k > a then k else a)
 
-||| A term's interval within every bound its guards state of it, the term by its key.
+-- Tightest upper bound of two upper bounds (smaller wins).
+tighterHi : Lookup Integer -> Integer -> Lookup Integer
+tighterHi Missing k = Found k
+tighterHi (Found b) k = Found (if k < b then k else b)
+
+||| A term's interval within every bound its guards state of it, the term by its key: combines lower and upper
+||| half-bounds even over an `Unbounded` starting interval (such as `TyNumeric NumericIntegral` under `between`).
 export
 guarded : Guards r -> ExprKey r -> Interval -> Interval
-guarded [] _ i = i
-guarded ((k, b) :: rest) at i = guarded rest at (if k == at then within1 b i else i)
+guarded gs at i =
+  let (lo0, hi0) = case bounds i of
+        Found (a, b) => (Found a, Found b)
+        Missing => (Missing, Missing)
+      (lo, hi, ex) = collect gs lo0 hi0 [] in
+  case (lo, hi) of
+    (Found a, Found b) => if a <= b then foldl (\acc, k => narrowExcept k acc) (between a b) ex else i
+    _ => i
+  where
+    collect : Guards r -> Lookup Integer -> Lookup Integer -> List Integer -> (Lookup Integer, Lookup Integer, List Integer)
+    collect [] lo hi ex = (lo, hi, ex)
+    collect ((k, b) :: rest) lo hi ex =
+      if k /= at then collect rest lo hi ex
+      else case b of
+        AtLeast x => collect rest (tighterLo lo x) hi ex
+        AtMost x => collect rest lo (tighterHi hi x) ex
+        Exactly x => collect rest (tighterLo lo x) (tighterHi hi x) ex
+        Except x => collect rest lo hi (x :: ex)
 
 -- What `x op k` states of the column x where it holds and where it fails.
 compared : CmpOp -> Integer -> (Bound, Bound)
@@ -171,6 +195,7 @@ export
 orderKeyOf : (ScalarTy r -> ScalarTy r) -> ExprKey r -> ExprKey r
 orderKeyOf baseOf k@(KApply (FnCast a b) [x]) = if keepsValue baseOf a b then orderKeyOf baseOf x else k
 orderKeyOf baseOf (KApply (FnAtBase _ _ _) [x]) = orderKeyOf baseOf x
+orderKeyOf baseOf (KApply (FnAsRefinement _ _) [x]) = orderKeyOf baseOf x
 orderKeyOf _ k = k
 
 mutual
@@ -193,16 +218,21 @@ mutual
   belowFactsAll _ [] = []
   belowFactsAll baseOf (x :: xs) = belowFacts baseOf x ++ belowFactsAll baseOf xs
 
+-- Applies integer guards only to exact-integer-typed terms (`exactInteger`), never to fractional numerics (whose
+-- strict inequalities `x > k` do not imply `x >= k + 1`).
+guardedExact : Guards r -> ScalarTy r -> ExprKey r -> Interval -> Interval
+guardedExact env t key i = if exactInteger t then guarded env key i else i
+
 mutual
   -- A term's interval and every precondition of its functions no interval proves, in reading order: every
   -- constructor read, every subterm walked; each column read within what the conditions guarding it state of it
   -- (`env`, Guards' bounds: an arm of `cond(c, a, b)` is read where c holds, or fails).
   factOf : Guards r -> Expr {r} ctx t -> (ArgFact, List (Unproved r))
-  factOf env (ECol r c) = (MkArgFact (guarded env (KCol (rowPos r) (colPos c)) (tyInterval (colTy c))) False, [])
-  factOf _ (EParam _ t) = (MkArgFact (tyInterval t) False, [])
-  factOf _ (EClaim c) = (MkArgFact (tyInterval (claimType c)) False, [])
-  factOf _ (ELit t (LitTyped s)) = (MkArgFact (if integral t && isIntegerText s then point (cast s) else tyInterval t) True, [])
-  factOf _ (ELit t (LitInteger n)) = (MkArgFact (if integral t then point n else tyInterval t) True, [])
+  factOf env (ECol r c) = (MkArgFact (guardedExact env (colTy c) (KCol (rowPos r) (colPos c)) (tyInterval (colTy c))) False, [])
+  factOf env e@(EParam _ t) = (MkArgFact (guardedExact env t (exprKey e) (tyInterval t)) False, [])
+  factOf env e@(EClaim c) = (MkArgFact (guardedExact env (claimType c) (exprKey e) (tyInterval (claimType c))) False, [])
+  factOf _ (ELit t (LitTyped s)) = (MkArgFact (if exactInteger t && isIntegerText s then point (cast s) else tyInterval t) True, [])
+  factOf _ (ELit t (LitInteger n)) = (MkArgFact (if exactInteger t then point n else tyInterval t) True, [])
   factOf _ (ELit t _) = (MkArgFact (tyInterval t) True, [])
   factOf env ETransactionTime = (MkArgFact unbounded False, [])
   factOf env (EStamp _ t as) = (MkArgFact (tyInterval t) False, snd (argsFacts env as))
@@ -210,18 +240,19 @@ mutual
   factOf env e@(EApply f as) =
     let (facts, inner) = argsFacts env as
         result = applyInterval f (map argInterval facts)
+        rt = sigReturn (scalarSig f)
         unproved = map (MkUnproved f) (filter (not . proved facts result) (fnPreconditions f)) in
-    (MkArgFact (guarded env (exprKey e) (clampTo (sigReturn (scalarSig f)) result)) False, inner ++ unproved)
+    (MkArgFact (guardedExact env rt (exprKey e) (clampTo rt result)) False, inner ++ unproved)
   factOf env (ECall _ t as) = (MkArgFact (tyInterval t) False, namedUnproved env as)
   factOf env (EAnd x y ys) = (MkArgFact unbounded False, snd (factOf env x) ++ snd (factOf env y) ++ listUnproved env ys)
   factOf env (EOr x y ys) = (MkArgFact unbounded False, snd (factOf env x) ++ snd (factOf env y) ++ listUnproved env ys)
   factOf env (ENot x) = (MkArgFact unbounded False, snd (factOf env x))
-  factOf env (ECond c a b) =
+  factOf env e@(ECond c a b) =
     let (_, uc) = factOf env c
         (holds, fails) = guardsOf c
         (fa, ua) = factOf (holds ++ env) a
         (fb, ub) = factOf (fails ++ env) b in
-    (MkArgFact (hull (argInterval fa) (argInterval fb)) False, uc ++ ua ++ ub)
+    (MkArgFact (guardedExact env (exprTy a) (exprKey e) (hull (argInterval fa) (argInterval fb))) False, uc ++ ua ++ ub)
   factOf env (EIn x _ _) = (MkArgFact unbounded False, snd (factOf env x))
   factOf env (ESumTag t x) = (MkArgFact (tyInterval t) False, snd (factOf env x))
   factOf env (ESumField x _ _ t) = (MkArgFact (tyInterval t) False, snd (factOf env x))
@@ -289,10 +320,24 @@ mutual
   armsFns [] = []
   armsFns (MkCaseArm _ x :: xs) = fnsOf x ++ armsFns xs
 
+||| Every precondition of a term's functions that no interval proves under the given guards (empty: no row satisfying
+||| the guards makes any tracked precondition raise).
+export
+unprovedUnder : Guards r -> Expr {r} ctx t -> List (Unproved r)
+unprovedUnder env e = snd (factOf env e)
+
+||| Whether every precondition of `f` itself (applied to `as` under `env`) is proved from its arguments' intervals.
+export
+fnProvedUnder : Guards r -> (f : ScalarFn r) -> Args {r} ctx (paramList (scalarSig f)) -> Bool
+fnProvedUnder env f as =
+  let (facts, _) = argsFacts env as
+      result = applyInterval f (map argInterval facts) in
+  all (proved facts result) (fnPreconditions f)
+
 ||| Every precondition of a term's functions that no interval proves (empty: no row's value makes the term raise).
 export
 unprovedOf : Expr {r} ctx t -> List (Unproved r)
-unprovedOf e = snd (factOf [] e)
+unprovedOf = unprovedUnder []
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Refusals

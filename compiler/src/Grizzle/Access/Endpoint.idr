@@ -297,14 +297,17 @@ proveEndpoint proved e = gatherAll slice (neToList (endpointSlices e))
       andThen (appsOf ep pr (endpointKind e) members) $ \apps =>
       Done (MkProvedEndpoint ep (declPath (envOf s) sl.login) pr (map (\(pp, _) => pp.ref) members) MkEndpointProof apps)
 
-||| A Read policy on a derived relation is implied where the principal's base grants read its body: the body proved read
-||| within them (Access.Terms.readingWith, the reads proof every program takes), refused at the policy's node otherwise.
+||| A Read policy on a derived relation is implied where the principal's base grants read its body (under output
+||| bindings `bs`, when checking a non-stored derived relation under a principal's scopes), refused at the policy's
+||| node otherwise.
 export
-impliedByBase : (ls : LogicalSet) -> DeclPath -> (QualName -> ReadGrant (SetRoster ls)) -> QualName -> JsonPath -> Outcome ()
-impliedByBase ls p grants q at = case findFirst (\r => relationName r == q) (derivedRelations ls) of
+impliedByBase : (ls : LogicalSet) -> DeclPath -> (QualName -> ReadGrant (SetRoster ls)) -> List (ClaimBinding (SetRoster ls)) -> QualName -> JsonPath -> Outcome ()
+impliedByBase ls p grants bs q at = case findFirst (\r => relationName r == q) (derivedRelations ls) of
   Found r => case relDefinition r of
-    Intensional body => mapOutcome (const ()) (readingWith (MkSite p (MkDeclPath DeclRelation q) at) (refinementEqOf (rosterOf (envOf (schemaOf ls)))) grants
-                                                 [MkSomeRel [] [] (relationHeading r) body])
+    Intensional body =>
+      mapOutcome (const ())
+        (readingUnderBindings (MkSite p (MkDeclPath DeclRelation q) at) (refinementEqOf (rosterOf (envOf (schemaOf ls))))
+                              grants (relationHeading r) bs body)
     Extensional _ _ => Internal (MkIce InAccessEndpoint (Missed (LookupDecl (MkDeclPath DeclRelation q))))
   Missing => Internal (MkIce InAccessEndpoint (Missed (LookupDecl (MkDeclPath DeclRelation q))))
 

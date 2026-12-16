@@ -18,7 +18,9 @@ import { toolUi } from "#edge/apps.ts"
 import { requestJson } from "#edge/body.ts"
 import {
 	confirmAnswered,
+	confirmMergedArgs,
 	confirmMessage,
+	confirmPrefillArgs,
 	confirmSchema,
 	confirmationOf,
 	formElicitation
@@ -508,6 +510,13 @@ const answerRequest = <S>(
 			message.id,
 			jsonObject(era === "stateless" ? [["resultType", "complete"], ...members] : members)
 		)
+	const privateNoCache: ReadonlyArray<readonly [string, Json]> =
+		era === "stateless"
+			? [
+					["ttlMs", jsonNumber("0")],
+					["cacheScope", "private"]
+				]
+			: []
 	const serverInfo = jsonObject([
 		["name", `grizzle-${route.name}`],
 		["version", "2"]
@@ -521,7 +530,8 @@ const answerRequest = <S>(
 							["supportedVersions", strings([modernRevision])],
 							["capabilities", capabilities()],
 							["_meta", jsonObject([["io.modelcontextprotocol/serverInfo", serverInfo]])],
-							["instructions", route.description]
+							["instructions", route.description],
+							...privateNoCache
 						])
 			)
 		case "initialize": {
@@ -544,7 +554,7 @@ const answerRequest = <S>(
 		case "ping":
 			return Effect.succeed(complete([]))
 		case "tools/list":
-			return Effect.succeed(complete([["tools", toolList(admitted)]]))
+			return Effect.succeed(complete([["tools", toolList(admitted)], ...privateNoCache]))
 		case "resources/list":
 			return Effect.succeed(
 				complete([
@@ -553,7 +563,8 @@ const answerRequest = <S>(
 						jsonArray(
 							Arr.map(Arr.fromIterable(admitted.resources.values()), (r) => r.resource.listing)
 						)
-					]
+					],
+					...privateNoCache
 				])
 			)
 		case "resources/read": {
@@ -568,7 +579,7 @@ const answerRequest = <S>(
 							"no resource of the MCP endpoint is at that uri",
 							null
 						)
-					: complete([["contents", resource.resource.contents]])
+					: complete([["contents", resource.resource.contents], ...privateNoCache])
 			)
 		}
 		case "tools/call": {
@@ -662,12 +673,14 @@ const formCapability = (): JsonObject =>
 /**
  * A tool's call (MCP tools/call), in this order, nothing running before the last: a tool that asks a
  * confirmation (McpConfirm `elicit`) is refused unless the request is 2026-07-28's and its client declares form
- * elicitation (-32021, naming the capability); the call prepared (its input, a refusal the tool's error, never
- * asked; its claims were admitted before the request was read, answerMcp); then, for a confirmed tool, the request's answer read from `inputResponses.confirm`: none asks
- * it, an `input_required` result whose form states the tool's message and this request's exact arguments (no
- * requestState: the accept and the arguments arrive in one request, and the write runs on exactly those); an accept
- * whose content is the form's fields runs the call; a decline, a cancel or a bad form is the tool's error; a malformed
- * answer is -32602. Then the call runs, its output or error the tool's result.
+ * elicitation (-32021, naming the capability and advising a client upgrade); for an unconfirmed tool the call is
+ * prepared and run directly. For a confirmed tool, the request's answer is read from `inputResponses.confirm`: none
+ * validates the non-elicited arguments (with placeholders for any omitted elicited fields, so bad input is refused
+ * before asking) and answers `input_required` whose form states the tool's message and this request's exact arguments
+ * (no requestState: the accept and the arguments arrive in one request); an accept whose content answers the form's
+ * fields merges those declared fields over `args` (unconditionally overwriting any caller-supplied values for those
+ * fields), prepares the call on the merged arguments, and runs it; a decline, a cancel or a bad form is the tool's
+ * error; a malformed answer is -32602. Its claims were admitted before the request was read (answerMcp).
  */
 const callTool = <S>(
 	tool: DoorTool<S>,
@@ -688,10 +701,23 @@ const callTool = <S>(
 				clientStatus,
 				to,
 				codes.missingCapability,
-				`tool ${tool.tool.name} is confirmed by a person, over MCP 2026-07-28's form elicitation`,
+				`tool ${tool.tool.name} is confirmed by a person, over MCP 2026-07-28's form elicitation; upgrade your MCP client (Claude Code or Claude UI) to the latest version with form elicitation support`,
 				formCapability()
 			)
 		)
+	}
+	const runPrepared = (input: Json): Effect.Effect<Answer> =>
+		prepareEndpoint(tool.tool.call, payload, Effect.succeed(input)).pipe(
+			Effect.flatMap((prepared) =>
+				run(
+					Effect.map(prepared.run, (output) => complete(toolOutput(output))),
+					tool.part.slaMillis
+				)
+			),
+			Effect.catch((error) => Effect.succeed(complete(toolError(error.message, errorJson(error)))))
+		)
+	if (confirm.kind === "none") {
+		return runPrepared(args)
 	}
 	const asked = (message: string, fields: Parameters<typeof confirmSchema>[0]): Answer =>
 		rpcResult(
@@ -719,41 +745,38 @@ const callTool = <S>(
 				]
 			])
 		)
-	return prepareEndpoint(tool.tool.call, payload, Effect.succeed(args)).pipe(
-		Effect.flatMap((prepared): Effect.Effect<Answer, CallError | RequestRefused> => {
-			const ran = run(
-				Effect.map(prepared.run, (output) => complete(toolOutput(output))),
-				tool.part.slaMillis
+	const reply = confirmationOf(params)
+	switch (reply.kind) {
+		case "unasked":
+			return prepareEndpoint(
+				tool.tool.call,
+				payload,
+				Effect.succeed(confirmPrefillArgs(args, confirm.fields))
+			).pipe(
+				Effect.map(() => asked(confirm.message, confirm.fields)),
+				Effect.catch((error) =>
+					Effect.succeed(complete(toolError(error.message, errorJson(error))))
+				)
 			)
-			if (confirm.kind === "none") {
-				return ran
-			}
-			const reply = confirmationOf(params)
-			switch (reply.kind) {
-				case "unasked":
-					return Effect.succeed(asked(confirm.message, confirm.fields))
-				case "malformed":
-					return Effect.succeed(
-						rpcError(
-							clientStatus,
-							to,
-							codes.invalidParams,
-							"inputResponses.confirm is no elicitation result",
-							null
-						)
-					)
-				case "accept":
-					return confirmAnswered(confirm.fields, reply.content)
-						? ran
-						: Effect.succeed(complete(unconfirmed("content")))
-				case "decline":
-					return Effect.succeed(complete(unconfirmed("decline")))
-				case "cancel":
-					return Effect.succeed(complete(unconfirmed("cancel")))
-			}
-		}),
-		Effect.catch((error) => Effect.succeed(complete(toolError(error.message, errorJson(error)))))
-	)
+		case "malformed":
+			return Effect.succeed(
+				rpcError(
+					clientStatus,
+					to,
+					codes.invalidParams,
+					"inputResponses.confirm is no elicitation result",
+					null
+				)
+			)
+		case "accept":
+			return confirmAnswered(confirm.fields, reply.content)
+				? runPrepared(confirmMergedArgs(args, confirm.fields, reply.content))
+				: Effect.succeed(complete(unconfirmed("content")))
+		case "decline":
+			return Effect.succeed(complete(unconfirmed("decline")))
+		case "cancel":
+			return Effect.succeed(complete(unconfirmed("cancel")))
+	}
 }
 
 /** Whether a browser's Origin may reach a route: none stated, or one of the authorized parties. */

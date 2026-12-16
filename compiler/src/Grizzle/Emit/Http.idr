@@ -9,6 +9,7 @@
 ||| Loads are never endpoints: the route's program is a read, a page or a write by type (Hyperdrive serves no COPY).
 module Grizzle.Emit.Http
 
+import Data.List
 import Data.List1
 import Data.Fin
 import Data.String
@@ -24,6 +25,7 @@ import Grizzle.Encoding.Sha256
 import Grizzle.Emit.TsAst
 import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
+import Grizzle.Emit.Js
 import Grizzle.Program
 import Grizzle.Emit.Runtime
 import Data.Vect
@@ -262,13 +264,263 @@ outputSchemaOf p = case shape p of
     edgeSchema : Json
     edgeSchema = JObject [("oneOf", JArray [taggedSchema "End" [], taggedSchema "More"[("cursor", JObject [("type", JString "string")])]])]
 
+-- ---------------------------------------------------------------------------------------------------------------
+-- Cross-module ESM imports for endpoint program references
+
+||| How module `from` reaches module `to`'s generated JavaScript file: the same module (no import needed), a POSIX
+||| relative ESM specifier (`./...` or `../...`), or unreachable when `from` climbs past the project root further than
+||| `to` does (so descending back into the project root would require ancestor directory names `ProjectPath` does not
+||| carry).
+public export
+data RelativeModule : Type where
+  SameModule      : RelativeModule
+  RelativeSpec    : (specifier : String) -> RelativeModule
+  UnreachablePath : RelativeModule
+
+public export
+Eq RelativeModule where
+  SameModule == SameModule = True
+  RelativeSpec a == RelativeSpec b = a == b
+  UnreachablePath == UnreachablePath = True
+  _ == _ = False
+
+public export
+splitLeading : List String -> (Nat, List String)
+splitLeading (".." :: rest) = let (n, ps) = splitLeading rest in (S n, ps)
+splitLeading ps = (0, ps)
+
+public export
+dropCommon : List String -> List String -> (List String, List String)
+dropCommon (x :: xs) (y :: ys) = if x == y then dropCommon xs ys else (x :: xs, y :: ys)
+dropCommon xs ys = (xs, ys)
+
+public export
+joinSlash : List String -> String
+joinSlash []        = ""
+joinSlash [x]       = x
+joinSlash (x :: xs) = x ++ "/" ++ joinSlash xs
+
+public export
+splitSlash : String -> List1 String
+splitSlash s = go [] [] (unpack s)
+  where
+    go : List Char -> List String -> List Char -> List1 String
+    go cur acc [] = case reverse (pack (reverse cur) :: acc) of
+      (x :: xs) => x ::: xs
+      []        => "" ::: []
+    go cur acc ('/' :: rest) = go [] (pack (reverse cur) :: acc) rest
+    go cur acc (c :: rest)   = go (c :: cur) acc rest
+
+||| The generated JavaScript filename for a schema module basename (`programs.schema.ts` -> `programs.schema.g.js`),
+||| matching `packages/cli/src/generate.ts`'s `stemOf`.
+public export
+generatedJsFile : String -> String
+generatedJsFile base =
+  case reverse (unpack base) of
+    ('s' :: 't' :: '.' :: rest) => pack (reverse rest) ++ ".g.js"
+    _ => base ++ ".g.js"
+
+public export
+splitDirFile : List1 String -> (List String, String)
+splitDirFile (x ::: xs) = go x xs
+  where
+    go : String -> List String -> (List String, String)
+    go cur []        = ([], cur)
+    go cur (y :: ys) = let (ds, f) = go y ys in (cur :: ds, f)
+
+public export
+repeatStr : Nat -> String -> List String
+repeatStr Z     _ = []
+repeatStr (S k) s = s :: repeatStr k s
+
+||| The POSIX relative ESM specifier from schema module `from`'s generated `.g.js` file to `to`'s `.g.js` file.
+public export
+relativeGeneratedJs : (from : ProjectPath) -> (to : ProjectPath) -> RelativeModule
+relativeGeneratedJs from to =
+  if from.text == to.text then SameModule
+  else
+    let (fromDir, _) = splitDirFile (splitSlash from.text)
+        (toDir, toBase) = splitDirFile (splitSlash to.text)
+        (k1, p1) = splitLeading fromDir
+        (k2, p2) = splitLeading toDir
+        toFile = generatedJsFile toBase
+    in case compare k1 k2 of
+      GT => UnreachablePath
+      EQ =>
+        let (up, down) = dropCommon p1 p2 in
+        case up of
+          [] => RelativeSpec ("./" ++ joinSlash (down ++ [toFile]))
+          _  => RelativeSpec (joinSlash (repeatStr (length up) ".." ++ down ++ [toFile]))
+      LT =>
+        let upCount = length p1 + minus k2 k1 in
+        RelativeSpec (joinSlash (repeatStr upCount ".." ++ p2 ++ [toFile]))
+
+||| Where the programs an endpoint serves live: all in the emitting module itself (single-module emit), or each in the
+||| schema module `moduleOf` names (multi-module emit, relative to `current`), avoiding collisions with `taken`.
+public export
+data ProgramPlacement : Type where
+  SameModulePrograms  : ProgramPlacement
+  CrossModulePrograms : (current : ProjectPath)
+                     -> (moduleOf : DeclPath -> Lookup ProjectPath)
+                     -> (taken : List TsName)
+                     -> ProgramPlacement
+
+||| Adds local identifiers already claimed in the emitting module to a placement's collision-avoidance set.
+public export
+withTaken : List TsName -> ProgramPlacement -> ProgramPlacement
+withTaken _ SameModulePrograms = SameModulePrograms
+withTaken extra (CrossModulePrograms current moduleOf taken) =
+  CrossModulePrograms current moduleOf (extra ++ taken)
+
+||| What cross-module import resolution reads from a program referenced by an endpoint: its declaration path, its export
+||| identifier in its defining module, and its input wires (whose pattern refinement types need guards in the emitting
+||| module's JSON input decoders).
+public export
+record ProgramRefTarget where
+  constructor MkProgramRefTarget
+  path : DeclPath
+  exported : String
+  inputWires : List (PropKey, Wire)
+
+public export
+refTargetOf : ProgramSpec ev -> ProgramRefTarget
+refTargetOf p = MkProgramRefTarget p.programPath (exportName p) (inputFields (input p))
+
+||| Resolved local identifiers and cross-module declarations for the programs a module's endpoints serve.
+public export
+record ProgramRefs where
+  constructor MkProgramRefs
+  localNameOf : DeclPath -> (exported : String) -> TsName
+  decls : List TsDecl
+
+||| Identity resolution when every referenced program lives in the emitting module itself (zero cross-module imports).
+public export
+localProgramRefs : ProgramRefs
+localProgramRefs = MkProgramRefs (\_, e => tsIdent e) []
+
+||| Pattern refinement types referenced by cross-module programs' JSON input decoders: each needs its type alias (for
+||| `.ts` type guards) and its local guard (`<Domain>$Guard`, called by `R.kit.narrow` in `jsonRead`).
+crossPatternDecls : List ProgramRefTarget -> Outcome (List TsDecl)
+crossPatternDecls targets =
+  case gathered of
+    NameShared => Internal (MkIce InEmitHttp (TwoWhereOne TwiceRefinementName WholeInstallation))
+    Distinct m => mapOutcome concat (gatherAll declsOf (map snd (mapToList m)))
+  where
+    gathered : Refinements
+    gathered = foldl (\acc, t => fieldRefinements acc t.inputWires) (Distinct emptyMap) targets
+
+    textBase : Wire -> Bool
+    textBase (Text _)     = True
+    textBase (Domain _ b) = textBase b
+    textBase _            = False
+
+    declsOf : (DomainRef, Wire) -> Outcome (List TsDecl)
+    declsOf (d, base) = case (pattern d, textBase base) of
+      (Pattern src, True)  => Done [ DTypeAlias (tsIdent d.decl.name.userNameText) (TRun TyPattern [TLitString src])
+                                   , DLocal (guardName d) (EGuard (domainType d)) ]
+      (Pattern _,   False) => Internal (MkIce InEmitHttp (Mistyping (PatternNotText WholeInstallation)))
+      (NoPattern,   _)     => Done []
+
+||| A collision-free local binding name for an imported export `imp`, avoiding every name in `used`: `imp` itself when
+||| free, else `<imp>$Import`, `<imp>$Import$1`, `<imp>$Import$2`, ... (declared names contain no `$`, and no other
+||| derived name uses the `$Import` tag). Bounded by `S (length (mapToList used))` candidates: by pigeonhole over
+||| `|used| + 1` distinct names, at least one is absent from `used`.
+freshImportName : TotalMap TsName () -> TsName -> TsName
+freshImportName used imp =
+  if not (memberMap imp used) then imp
+  else go (S (length (mapToList used))) 0
+  where
+    candidate : Nat -> TsName
+    candidate Z     = tsIdent (tsNameText imp ++ "$Import")
+    candidate (S k) = tsIdent (tsNameText imp ++ "$Import$" ++ show (S k))
+
+    go : Nat -> Nat -> TsName
+    go Z     n = candidate n
+    go (S f) n =
+      let c = candidate n in
+      if not (memberMap c used) then c else go f (S n)
+
+record CrossTarget where
+  constructor MkCrossTarget
+  specifier : String
+  imported : TsName
+  target : ProgramRefTarget
+
+Eq CrossTarget where
+  a == b = a.specifier == b.specifier && a.imported == b.imported && a.target.path == b.target.path
+
+Ord CrossTarget where
+  compare a b = case compare a.specifier b.specifier of
+    EQ => case compare a.imported b.imported of
+      EQ => compare a.target.path b.target.path
+      o  => o
+    o => o
+
+record ImportAssign where
+  constructor MkImportAssign
+  used : TotalMap TsName ()
+  byOrigin : TotalMap (String, TsName) TsName
+  byPath : TotalMap DeclPath TsName
+  grouped : TotalMap String (List ImportBinding)
+
+||| Resolves cross-module program references for a module's endpoints: computes the exact relative `.schema.g.js`
+||| specifier for each program defined in another module, assigns deterministic collision-free local identifiers, and
+||| produces sorted, deduplicated `DImportValues` declarations plus any pattern refinement aliases and guards needed by
+||| cross-module JSON input decoders. Emits nothing when all referenced programs live in the emitting module.
+export
+resolveProgramImports : ProgramPlacement -> List ProgramRefTarget -> Outcome ProgramRefs
+resolveProgramImports SameModulePrograms _ = Done localProgramRefs
+resolveProgramImports (CrossModulePrograms current moduleOf taken) targets =
+  let uniqueTargets = map snd (mapToList (foldl (\m, t => insertWithMap (\_, old => old) t.path t m) emptyMap targets)) in
+  andThen (gatherAll classify uniqueTargets) (\classified =>
+    let cross = sort (concat classified) in
+    case cross of
+      [] => Done localProgramRefs
+      _  =>
+        andThen (crossPatternDecls (map (.target) cross)) (\patDecls =>
+          let initialUsed = foldl (\m, n => insertMap n () m) emptyMap (taken ++ boundNames patDecls)
+              assigned = foldl assign (MkImportAssign initialUsed emptyMap emptyMap emptyMap) cross
+              importDecls = concatMap makeDecl (mapToList assigned.grouped)
+              resolve = \dp : DeclPath, exported : String =>
+                case lookupMap dp assigned.byPath of
+                  Found loc => loc
+                  Missing   => tsIdent exported in
+          Done (MkProgramRefs resolve (importDecls ++ patDecls))))
+  where
+    classify : ProgramRefTarget -> Outcome (List CrossTarget)
+    classify t = case moduleOf t.path of
+      Missing => Internal (MkIce InEmitHttp (Missed (LookupDecl t.path)))
+      Found targetMod => case relativeGeneratedJs current targetMod of
+        SameModule      => Done []
+        UnreachablePath => Internal (MkIce InEmitHttp (Unadmitted (AdmittedName (SubjectDecl t.path))))
+        RelativeSpec s  => mapOutcome (\imp => [MkCrossTarget s imp t]) (exportedName t.exported)
+
+    assign : ImportAssign -> CrossTarget -> ImportAssign
+    assign st ct =
+      let origin = (ct.specifier, ct.imported) in
+      case lookupMap origin st.byOrigin of
+        Found loc => { byPath $= insertMap ct.target.path loc } st
+        Missing =>
+          let loc = freshImportName st.used ct.imported
+              b = MkImportBinding ct.imported loc in
+          MkImportAssign
+            (insertMap loc () st.used)
+            (insertMap origin loc st.byOrigin)
+            (insertMap ct.target.path loc st.byPath)
+            (insertWithMap (\_, old => b :: old) ct.specifier [b] st.grouped)
+
+    makeDecl : (String, List ImportBinding) -> List TsDecl
+    makeDecl (spec, bs) = case nub (sort bs) of
+      [] => []
+      (x :: xs) => [DImportValues spec (x ::: xs)]
+
 ||| A route's `authorize`: the edge's typed helper for its case over the program, its role and its JSON codecs. The
 ||| case is the route's (`routable`), so a load or a watch has no clause.
-authorizeOf : LoginSpec -> UserName -> (p : (ProgramSpec ev)) -> (0 _ : RouteCase (shape p)) -> TsExpr
-authorizeOf l role p routable = go (shape p) routable
+authorizeOf : ProgramRefs -> LoginSpec -> UserName -> (p : (ProgramSpec ev)) -> (0 _ : RouteCase (shape p)) -> TsExpr
+authorizeOf refs l role p routable = go (shape p) routable
   where
     prog : TsExpr
-    prog = EName (tsIdent (exportName p))
+    prog = EName (refs.localNameOf p.programPath (exportName p))
 
     roleExpr : TsExpr
     roleExpr = EProp (EProp (EName (tsIdent (loginExport l))) "roles") (propKey role.userNameText)
@@ -352,22 +604,27 @@ segmentsValue l e r = case r.at of
 
 ||| A call of a program as `role` (`ToolCall<S>`): its role, its program, its JSON Schemas, its body's budget and its
 ||| authorization, what an HTTP route and an MCP tool hold alike.
-callMembers : LoginSpec -> (role : UserName) -> (p : ProgramSpec ev) -> (0 ok : RouteCase (shape p)) -> List (PropKey, TsExpr)
-callMembers l role p ok =
-  [ ("role", EString role.userNameText), ("program", EName (tsIdent (exportName p)))
+callMembers : ProgramRefs -> LoginSpec -> (role : UserName) -> (p : ProgramSpec ev) -> (0 ok : RouteCase (shape p)) -> List (PropKey, TsExpr)
+callMembers refs l role p ok =
+  [ ("role", EString role.userNameText), ("program", EName (refs.localNameOf p.programPath (exportName p)))
   , ("inputSchema", jsonValue (inputSchemaOf p)), ("outputSchema", jsonValue (outputSchemaOf p))
-  , ("maxBodyBytes", EInteger (cast (bodyBytesOf p))), ("authorize", authorizeOf l role p ok) ]
+  , ("maxBodyBytes", EInteger (cast (bodyBytesOf p))), ("authorize", authorizeOf refs l role p ok) ]
 
 ||| One route as the edge reads it (`HttpEndpoint<S>`): its method, path and segments, then its call.
-routeValue : LoginSpec -> EndpointRoutes lg -> Route -> TsExpr
-routeValue l e r =
+routeValue : ProgramRefs -> LoginSpec -> EndpointRoutes lg -> Route -> TsExpr
+routeValue refs l e r =
   EObject ([ ("method", EString (wireWord methodWords (routeMethod r))), ("path", EString (routePath l r))
-           , ("segments", segmentsValue l e r) ] ++ callMembers l (roleOf e) (program r) (routable r))
+           , ("segments", segmentsValue l e r) ] ++ callMembers refs l (roleOf e) (program r) (routable r))
 
-||| An MCP tool's call as the edge reads it (`ToolCall<S>`), run as `role`.
+||| An MCP tool's call as the edge reads it (`ToolCall<S>`), run as `role`, using resolved program identifiers.
+export
+toolCallValueWith : ProgramRefs -> LoginSpec -> (role : UserName) -> ToolCall -> TsExpr
+toolCallValueWith refs l role c = EObject (callMembers refs l role (program c) (callable c))
+
+||| An MCP tool's call as the edge reads it (`ToolCall<S>`), run as `role` (same-module program identifiers).
 export
 toolCallValue : LoginSpec -> (role : UserName) -> ToolCall -> TsExpr
-toolCallValue l role c = EObject (callMembers l role (program c) (callable c))
+toolCallValue = toolCallValueWith localProgramRefs
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The endpoints export
@@ -400,23 +657,35 @@ checkedRoutes l es = go emptyMap (concatMap (\e => map (\r => (e, r)) (routes e)
             Found () => go seen rest
             Missing  => mapOutcome ((e, r) ::) (go (insertMap path () seen) rest)
 
-||| A login's endpoints export: `{ login, http, mcp }`, typed `E.Endpoints<"<login>", E.Query<"<login>">>`, and the edge
-||| import, or nothing when the login has neither a route nor an MCP endpoint. `http` holds its declared routes alone;
-||| `mcpValues` are Emit.Mcp's MCP endpoint values for the same login, each tool holding its own call.
+||| One login's `<login>Endpoints` value declaration, from its already-checked HTTP routes and MCP endpoint values.
 export
-endpointsDecls : (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> (mcpValues : List TsExpr) -> Outcome (List TsDecl)
-endpointsDecls l es mcpValues =
+endpointsConst : ProgramRefs -> (l : LoginSpec) -> List (EndpointRoutes l.login.declared, Route) -> (mcpValues : List TsExpr) -> TsDecl
+endpointsConst refs l rs mcpValues =
+  DConst (endpointsName l)
+    (TRun TyEndpoints [TLitString (loginName l), TRun TyQuery [TLitString (loginName l)]])
+    (frozen (EObject [ ("login", EName (tsIdent (loginExport l)))
+                     , ("http", EArray (map (\(e, r) => routeValue refs l e r) rs))
+                     , ("mcp", EArray mcpValues) ]))
+
+||| A login's endpoints export with resolved program references: `{ login, http, mcp }`, typed
+||| `E.Endpoints<"<login>", E.Query<"<login>">>`, the edge import and any cross-module imports in `refs`, or nothing
+||| when the login has neither a route nor an MCP endpoint.
+export
+endpointsDeclsWith : ProgramRefs -> (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> (mcpValues : List TsExpr) -> Outcome (List TsDecl)
+endpointsDeclsWith refs l es mcpValues =
   mapOutcome
     (\rs => case (rs, mcpValues) of
        ([], []) => []
-       _ =>
-         [ DImport Edge
-         , DConst (endpointsName l)
-             (TRun TyEndpoints [TLitString (loginName l), TRun TyQuery [TLitString (loginName l)]])
-             (frozen (EObject [ ("login", EName (tsIdent (loginExport l)))
-                              , ("http", EArray (map (\(e, r) => routeValue l e r) rs))
-                              , ("mcp", EArray mcpValues) ])) ])
+       _ => DImport Edge :: refs.decls ++ [endpointsConst refs l rs mcpValues])
     (checkedRoutes l es)
+
+||| A login's endpoints export (same-module program identifiers): `{ login, http, mcp }`, typed
+||| `E.Endpoints<"<login>", E.Query<"<login>">>`, and the edge import, or nothing when the login has neither a route nor
+||| an MCP endpoint. `http` holds its declared routes alone; `mcpValues` are Emit.Mcp's MCP endpoint values for the same
+||| login, each tool holding its own call.
+export
+endpointsDecls : (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> (mcpValues : List TsExpr) -> Outcome (List TsDecl)
+endpointsDecls = endpointsDeclsWith localProgramRefs
 
 ||| Every route of a login with its JSON Schemas and path: what Emit.OpenApi and Emit.Mcp's catalogue print.
 public export

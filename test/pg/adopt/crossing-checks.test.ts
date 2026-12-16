@@ -116,7 +116,7 @@ interface Pull {
 	readonly source: number
 	readonly kind: string
 	readonly registry: number
-	/** The subjects it read, each of its registry (v1's PullTest containments). */
+	/** The subjects it read, each of its registry (v1's PullTest inclusions). */
 	readonly tests: ReadonlyArray<number>
 	readonly closed: boolean
 }
@@ -668,7 +668,7 @@ export const checksComputedDerivedLawRefused = property.exhaust(
 							Effect.gen(function* () {
 								const checksPath = `${project}/checks/Checks.schema.ts`
 								const pullsPath = `${project}/checks/CheckPulls.schema.ts`
-								const checksSrc = yield* Effect.orDie(fileSys.readFileString(checksPath))
+								const checksSrc = yield* fileSys.readFileString(checksPath)
 								const derivedDecl = `\n/** Computed derived projection over PullDone (no physical table). */\nexport const ClosedPullCheck = g.derivedRelationKeyed(\n\t"ClosedPullCheck",\n\t(r) => {\n\t\tconst { d } = r.vars({ d: PullDone })\n\t\treturn r\n\t\t\t.atom(PullDone, { store: d.store, source: d.source, tests: d.tests })\n\t\t\t.project({ store: d.store, source: d.source, tests: d.tests })\n\t},\n\t(c) => [c.store, c.source]\n)\n`
 								const editedChecks = Str.replace(
 									`\t\tg.inclusion(\n\t\t\t"PullDone_tests_held",\n\t\t\tg.hidden,\n\t\t\tg.on(PullDone, (d) => [d.store, d.source, d.tests]),\n\t\t\tg.on(Pull, (p) => [p.store, p.source, p.tests])\n\t\t),`,
@@ -689,8 +689,8 @@ export const checksComputedDerivedLawRefused = property.exhaust(
 										!Str.includes("PullDone_tests_held")(editedChecks),
 									"Checks.schema.ts replaced PullDone_tests_held with Computed derived law ClosedPullCheck_tests_held"
 								)
-								yield* Effect.orDie(fileSys.writeFileString(checksPath, editedChecks))
-								const pullsSrc = yield* Effect.orDie(fileSys.readFileString(pullsPath))
+								yield* fileSys.writeFileString(checksPath, editedChecks)
+								const pullsSrc = yield* fileSys.readFileString(pullsPath)
 								const editedPulls = Str.replace(
 									`export const check_reader = g.principal("check_reader", CheckPulls, [], [pullTestsOf], [], [], [], [g.policy(Pull, g.allTuples)], [], [])`,
 									`export const closedPullTestsOf = g\n\t.query("closedPullTestsOf", CheckPulls)\n\t.params({ store: g.str.matchingWithin(g.regexDotAll("^.*$"), 256), source: g.natural })\n\t.rule((r, p) => {\n\t\tconst { c } = r.vars({ c: ClosedPullCheck })\n\t\treturn r\n\t\t\t.atom(ClosedPullCheck, { store: p.store, source: p.source, tests: c.tests })\n\t\t\t.project({ tests: c.tests })\n\t})\n\nexport const check_reader = g.principal("check_reader", CheckPulls, [], [pullTestsOf, closedPullTestsOf], [], [], [], [g.policy(Pull, g.allTuples), g.policy(PullDone, g.allTuples)], [], [])`
@@ -700,8 +700,8 @@ export const checksComputedDerivedLawRefused = property.exhaust(
 										`import { Checks, ClosedPullCheck, Pull, PullDone } from "./Checks.schema.ts"`
 									)(pullsSrc)
 								)
-								yield* Effect.orDie(fileSys.writeFileString(pullsPath, editedPulls))
-							})
+								yield* fileSys.writeFileString(pullsPath, editedPulls)
+							}).pipe(Effect.orDie)
 						)
 						const physicalDerived = yield* rows(
 							a.member,
@@ -838,14 +838,14 @@ export const checksRetiredEnumSlotRefused = property.exhaust(
 						yield* installEditedNext(run, (fileSys, project) =>
 							Effect.gen(function* () {
 								const checksPath = `${project}/checks/Checks.schema.ts`
-								const src = yield* Effect.orDie(fileSys.readFileString(checksPath))
+								const src = yield* fileSys.readFileString(checksPath)
 								const edited = Str.replace(
 									`const PullKind = g.unorderedEnumeration("PullKind", ["plan", "subset-reading", "whole-reading"])`,
 									`const PullKind = g.unorderedEnumeration("PullKind", ["plan", "subset-reading", "whole-other"])`
 								)(src)
 								assert.notEqual(edited, src, "Next PullKind replaced slot 2 with `whole-other`")
-								yield* Effect.orDie(fileSys.writeFileString(checksPath, edited))
-							})
+								yield* fileSys.writeFileString(checksPath, edited)
+							}).pipe(Effect.orDie)
 						)
 						yield* nextHeld(run, crossArgv(v1))
 						const folder = yield* crossingFiles(run, root)
@@ -924,7 +924,7 @@ export const checksFoundingTamperRefused = property.exhaust(
 						yield* installEditedNext(run, (fileSys, project) =>
 							Effect.gen(function* () {
 								const checksPath = `${project}/checks/Checks.schema.ts`
-								const src = yield* Effect.orDie(fileSys.readFileString(checksPath))
+								const src = yield* fileSys.readFileString(checksPath)
 								const groupDecl = `const SubjectUnit = g.lockGroup("SubjectUnit", { digest: g.sha256 }, g.writeOnce, g.keyed, g.kept)\n\n`
 								const edited = Str.replace(
 									`\t[\n\t\tg.counted("PullTests",`,
@@ -939,8 +939,8 @@ export const checksFoundingTamperRefused = property.exhaust(
 									Str.includes("SubjectUnit")(edited) && Str.includes("g.writeOnce")(edited),
 									"Checks.schema.ts declares write-once SubjectUnit lock group on Subject"
 								)
-								yield* Effect.orDie(fileSys.writeFileString(checksPath, edited))
-							})
+								yield* fileSys.writeFileString(checksPath, edited)
+							}).pipe(Effect.orDie)
 						)
 						yield* nextHeld(run, crossArgv(v1))
 						const folder = yield* crossingFiles(run, root)

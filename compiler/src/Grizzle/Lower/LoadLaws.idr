@@ -443,10 +443,10 @@ programLaws ls cat checks w =
     numbered : Nat -> List a -> List (Nat, a)
     numbered _ [] = []
     numbered n (x :: xs) = (n, x) :: numbered (S n) xs
-    staged : LoadChange (SetRoster ls) -> List (Ins (SetRoster ls))
+    staged : {0 r : Roster} -> LoadChange r -> List (Ins r)
     staged (StagedInsert h i) = [(h ** i)]
     staged (OnceALoad _) = []
-    onceTarget : LoadChange (SetRoster ls) -> List QualName
+    onceTarget : {0 r : Roster} -> LoadChange r -> List QualName
     onceTarget (OnceALoad q) = [q]
     onceTarget (StagedInsert _ _) = []
     judged : Law (SetRoster ls) -> List QualName

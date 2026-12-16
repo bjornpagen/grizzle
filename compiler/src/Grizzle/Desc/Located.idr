@@ -2704,21 +2704,47 @@ sqlToolLogin {q = MkSqlTool l b a} = shapeStep sqlToolObj.shape (Here [a, b, l])
 
 export
 cspBaseUri : {c : CspDesc} -> At c -> At c.baseUri
-cspBaseUri {c = MkCsp c0 r f b} = shapeStep cspObj.shape (Here [b, c0, f, r]) (InRecord MHere)
+cspBaseUri {c = MkCsp c0 r f b cs rs fs bs} = shapeStep cspObj.shape (Here [b, bs, c0, cs, f, fs, r, rs]) (InRecord MHere)
+
+export
+cspBaseUriSettings : {c : CspDesc} -> At c -> At c.baseUriSettings
+cspBaseUriSettings {c = MkCsp c0 r f b cs rs fs bs} = shapeStep cspObj.shape (Here [b, bs, c0, cs, f, fs, r, rs]) (InRecord (MThere MHere))
 
 export
 cspConnect : {c : CspDesc} -> At c -> At c.connect
-cspConnect {c = MkCsp c0 r f b} = shapeStep cspObj.shape (Here [b, c0, f, r]) (InRecord (MThere MHere))
+cspConnect {c = MkCsp c0 r f b cs rs fs bs} = shapeStep cspObj.shape
+  (Here [b, bs, c0, cs, f, fs, r, rs])
+  (InRecord $ MThere $ MThere MHere)
+
+export
+cspConnectSettings : {c : CspDesc} -> At c -> At c.connectSettings
+cspConnectSettings {c = MkCsp c0 r f b cs rs fs bs} = shapeStep cspObj.shape
+  (Here [b, bs, c0, cs, f, fs, r, rs])
+  (InRecord $ MThere $ MThere $ MThere MHere)
 
 export
 cspFrame : {c : CspDesc} -> At c -> At c.frame
-cspFrame {c = MkCsp c0 r f b} = shapeStep cspObj.shape (Here [b, c0, f, r]) (InRecord (MThere (MThere MHere)))
+cspFrame {c = MkCsp c0 r f b cs rs fs bs} = shapeStep cspObj.shape
+  (Here [b, bs, c0, cs, f, fs, r, rs])
+  (InRecord $ MThere $ MThere $ MThere $ MThere MHere)
+
+export
+cspFrameSettings : {c : CspDesc} -> At c -> At c.frameSettings
+cspFrameSettings {c = MkCsp c0 r f b cs rs fs bs} = shapeStep cspObj.shape
+  (Here [b, bs, c0, cs, f, fs, r, rs])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 cspResource : {c : CspDesc} -> At c -> At c.resource
-cspResource {c = MkCsp c0 r f b} = shapeStep cspObj.shape
-  (Here [b, c0, f, r])
-  (InRecord $ MThere $ MThere $ MThere MHere)
+cspResource {c = MkCsp c0 r f b cs rs fs bs} = shapeStep cspObj.shape
+  (Here [b, bs, c0, cs, f, fs, r, rs])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
+
+export
+cspResourceSettings : {c : CspDesc} -> At c -> At c.resourceSettings
+cspResourceSettings {c = MkCsp c0 r f b cs rs fs bs} = shapeStep cspObj.shape
+  (Here [b, bs, c0, cs, f, fs, r, rs])
+  (InRecord $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere $ MThere MHere)
 
 export
 resourceTextName : {n : Name} -> {t : PgText} -> At (ResourceText n t) -> At n

@@ -6,6 +6,7 @@ import {
 	jsonNumber,
 	jsonObject
 } from "@bjornpagen/grizzle-text/json"
+import { regex } from "arkregex"
 import { Array as Arr, Effect, Order, Record as Rec, Result, String as Str } from "effect"
 import { appCallable, namedSettings, type MountedResource, mountedResource } from "#edge/apps.ts"
 import { notRoleClaims } from "#edge/authorize.ts"
@@ -115,7 +116,7 @@ const overlap = <S>(a: Route<S>, b: Route<S>): boolean =>
 	)
 
 /** RFC 8259's number grammar: what a number member's path text must be. */
-const numberText = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/
+const numberText = regex("^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$")
 
 /** A member's path text as its JSON (PathSegment's `json`), or the refusal naming it. */
 const memberJson = (segment: PathSegment, text: string): Result.Result<Json, RequestRefused> => {
@@ -144,14 +145,16 @@ const memberJson = (segment: PathSegment, text: string): Result.Result<Json, Req
 const pathMembers = <S>(
 	route: Route<S>,
 	parts: ReadonlyArray<string>
-): Result.Result<ReadonlyArray<readonly [string, Json]>, RequestRefused> =>
-	Result.all(
-		Arr.flatMap(Arr.zip(route.endpoint.segments, parts), ([segment, text]) =>
+): Result.Result<ReadonlyArray<readonly [string, Json]>, RequestRefused> => {
+	const members = Arr.flatMap(
+		Arr.zip(route.endpoint.segments, parts),
+		([segment, text]: readonly [PathSegment, string]) =>
 			segment.kind === "member"
 				? [Result.map(memberJson(segment, text), (json) => [segment.name, json] as const)]
 				: []
-		)
 	)
+	return Result.all(members)
+}
 
 /**
  * A call's input JSON: a GET's, the members its path binds; a POST's, its body, an object, with the members its path

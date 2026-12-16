@@ -583,7 +583,7 @@ claims ch types source =
         (claimsSourceDesc at source))
       (typesUsed (specsTypes types)))
 
-||| The contexts a claim stands in: a rule, a change's guard, a policy.
+||| The sites a claim stands in: a rule, a change's guard, a policy.
 public export
 data ReadsClaims : Ctx -> Type where
   ClaimsInRule : {0 sc : Type} -> ReadsClaims (InRule sc ps)

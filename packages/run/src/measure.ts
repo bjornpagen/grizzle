@@ -23,14 +23,7 @@ import {
 } from "#run/errors.ts"
 import type { Answer } from "#run/pg.ts"
 import { type Cells, type Principal, type Read, ungated, type Write } from "#run/program.ts"
-import {
-	decoded,
-	encoded,
-	failedWrite,
-	readAnswers,
-	readMeasured,
-	transact
-} from "#run/run.ts"
+import { decoded, encoded, failedWrite, readAnswers, readMeasured, transact } from "#run/run.ts"
 import { QueryDb } from "#run/session.ts"
 import * as wire from "#run/wire.ts"
 
@@ -245,15 +238,7 @@ export const measureWrite = <
 		const session = yield* QueryDb.of(who.login)
 		const call = program.calls[who.role]
 		const params = yield* encoded(call.encode(input))
-		const ran = yield* transact(
-			session,
-			who,
-			"write",
-			ungated,
-			call.statement,
-			params,
-			"Measure"
-		)
+		const ran = yield* transact(session, who, "write", ungated, call.statement, params, "Measure")
 		switch (ran.tag) {
 			case "Answered": {
 				const rows: ReadonlyArray<Cells> = ran.answers[2]?.rows ?? []

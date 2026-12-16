@@ -163,6 +163,14 @@ const isHandleOf = <H extends string>(
 	text: string
 ): text is H => Arr.some(Rec.keys(codes), (key) => key === text)
 
+/**
+ * The tagged object built from one arm of `Arms` (`arm[0]` its tag, `arm[1](c)` its members) is a member of
+ * `ArmOf<Arms>`: TypeScript cannot simplify the conditional mapped type `ArmOf<Arms>` inside a generic body.
+ */
+const provedArm: <Arms extends ReadonlyArray<readonly [string, (c: JsonCheck) => object]>>(
+	value: object
+) => asserts value is ArmOf<Arms> = () => undefined
+
 const readerOf = (budget: { spent: number; readonly max: number }): JsonCheck => {
 	const v = checkedWithin(budget)
 	const c: JsonCheck = {
@@ -250,10 +258,13 @@ const readerOf = (budget: { spent: number; readonly max: number }): JsonCheck =>
 				const spent = budget.spent
 				try {
 					const members = arm[1](c)
-					const tagged: unknown = { tag: arm[0], ...members }
-					return tagged as ArmOf<Arms>
+					const tagged: object = { tag: arm[0], ...members }
+					provedArm<Arms>(tagged)
+					return tagged
 				} catch (thrown) {
-					if (!isRefusal(thrown)) throw thrown
+					if (!isRefusal(thrown)) {
+						throw thrown
+					}
 					budget.spent = spent
 					return tried(later)
 				}

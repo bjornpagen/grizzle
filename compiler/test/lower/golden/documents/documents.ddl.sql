@@ -148,6 +148,7 @@ GRANT USAGE ON SCHEMA "Documents" TO "w__Documents__librarian";
 CREATE TYPE "__grizzle__Documents".t__u2fhwmfzbrclug2gpkh4ihmfy2poob3p2llec7jbkufvgua57p5q AS ("kind" "Documents"."DocumentRoot");
 CREATE TYPE "__grizzle__Documents".t__ikoqd7qz32ecvldlyj7eedcudbehesyfemxaq2jbwu2wcz3l3o4a AS ("digest" bytea, "identifier" "Documents"."DocumentId", "kind" "Documents"."DocumentRoot");
 CREATE TYPE "__grizzle__Documents".t__jq74pkqa4ybl3p6qrq2rsswxx3jzrp42moorp423cocpgojqmh4a AS ("identifier" "Documents"."DocumentId", "kind" "Documents"."DocumentRoot");
+GRANT USAGE ON SCHEMA "__grizzle__Documents" TO "w__Documents__librarian";
 GRANT USAGE ON SCHEMA "__grizzle__Documents" TO "r__Documents__librarian";
 GRANT "w__Documents__librarian" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Documents" TO "w__Documents__librarian";

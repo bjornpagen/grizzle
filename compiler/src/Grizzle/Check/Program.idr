@@ -1694,6 +1694,110 @@ splitConj t (c :: cs) = let (ls, rs) = splitConj t cs in case strengthenExpr (Th
   Strong c' => (c' :: ls, rs)
   ReadsDropped => (ls, c :: rs)
 
+mutual
+  -- Whether a conjunct can be pushed into a correlated step without moving a declared function call or a clock stamp.
+  isTotalPushExpr : Expr {r} ctx tp -> Bool
+  isTotalPushExpr (ECol _ _) = True
+  isTotalPushExpr (EParam _ _) = True
+  isTotalPushExpr (EClaim _) = True
+  isTotalPushExpr (ELit _ _) = True
+  isTotalPushExpr ETransactionTime = True
+  isTotalPushExpr (EStamp _ _ _) = False
+  isTotalPushExpr (EApply _ args) = isTotalPushArgs args
+  isTotalPushExpr (ECall _ _ _) = False
+  isTotalPushExpr (EAnd a b rs) = andB (isTotalPushExpr a) (andB (isTotalPushExpr b) (isTotalPushList rs))
+  isTotalPushExpr (EOr a b rs) = andB (isTotalPushExpr a) (andB (isTotalPushExpr b) (isTotalPushList rs))
+  isTotalPushExpr (ENot a) = isTotalPushExpr a
+  isTotalPushExpr (ECond c a b) = andB (isTotalPushExpr c) (andB (isTotalPushExpr a) (isTotalPushExpr b))
+  isTotalPushExpr (EIn a _ _) = isTotalPushExpr a
+  isTotalPushExpr (ESumTag _ a) = isTotalPushExpr a
+  isTotalPushExpr (ESumField a _ _ _) = isTotalPushExpr a
+  isTotalPushExpr (ESumMake _ _ args) = isTotalPushNamed args
+  isTotalPushExpr (ECases a c cs) = andB (isTotalPushExpr a) (andB (isTotalPushCase c) (isTotalPushCases cs))
+
+  isTotalPushArgs : Args {r} ctx ts -> Bool
+  isTotalPushArgs ArgNil = True
+  isTotalPushArgs (ArgCons e rest) = andB (isTotalPushExpr e) (isTotalPushArgs rest)
+
+  isTotalPushNamed : NamedArgs {r} ctx -> Bool
+  isTotalPushNamed NamedNil = True
+  isTotalPushNamed (NamedCons _ _ e rest) = andB (isTotalPushExpr e) (isTotalPushNamed rest)
+
+  isTotalPushList : List (Expr {r} ctx TyBool) -> Bool
+  isTotalPushList [] = True
+  isTotalPushList (e :: es) = andB (isTotalPushExpr e) (isTotalPushList es)
+
+  isTotalPushCase : CaseArm {r} ctx tp -> Bool
+  isTotalPushCase (MkCaseArm _ e) = isTotalPushExpr e
+
+  isTotalPushCases : List (CaseArm {r} ctx tp) -> Bool
+  isTotalPushCases [] = True
+  isTotalPushCases (c :: cs) = andB (isTotalPushCase c) (isTotalPushCases cs)
+
+mutual
+  -- Push total predicates over a binding row `b` through semijoins, antijoins, and nested lateral steps into the
+  -- binding's base Join and lateral right sides (`σ_P(L ⋉ R) = σ_P(L) ⋉ R`, `σ_P(L ▷ R) = σ_P(L) ▷ R`,
+  -- `σ_P(L ⋈_lat R) = σ_{P_L}(L) ⋈_lat σ_{P_R}(R)`).
+  pushIntoChain : List (Expr {r} (b :: mid) TyBool) -> Rel {r} renv mid b -> Lookup (Rel {r} renv mid b)
+  pushIntoChain cs (Join hd atoms sel p sb _) =
+    let s = SubstRow p (SubstThin (atomsThin atoms)) in
+    Found (mkJoin hd atoms (sel ++ map (substExpr s) cs) p sb)
+  pushIntoChain cs (DJoin DSemi left right SemiOut _) =
+    mapLookup (\l' => mkDJoin DSemi l' right SemiOut) (pushIntoChain cs left)
+  pushIntoChain cs (DJoin DAnti left right AntiOut _) =
+    mapLookup (\l' => mkDJoin DAnti l' right AntiOut) (pushIntoChain cs left)
+  pushIntoChain cs (DJoin DInner left right (InnerOut b1 p1) _) =
+    let cs' = map (substExpr (SubstRow p1 (SubstThin (Drop (Drop ThinId))))) cs
+        (forLeft, forRight) = splitConj (Drop ThinId) cs' in
+    case (if null forLeft then Found left else pushIntoChain forLeft left,
+          if null forRight then Found right else pushIntoRel forRight right) of
+      (Found l', Found r') => Found (mkDJoin DInner l' r' (InnerOut b1 p1))
+      _ => Missing
+  pushIntoChain cs (Let bound body _) =
+    mapLookup (\y' => mkLet bound y') (pushIntoChain cs body)
+  pushIntoChain _ _ = Missing
+
+  -- Push total predicates reading row 0 (`l`) and prior rows (`mid`) directly into a correlated step's relation
+  -- (`σ_P(π(R)) = π(σ_{P∘π}(R))` for both sets and bags; distributes across FacetUnion arms).
+  pushIntoRel : List (Expr {r} (l :: mid) TyBool) -> Rel {r} renv mid l -> Lookup (Rel {r} renv mid l)
+  pushIntoRel cs (Join hd atoms sel p sb _) =
+    let s = SubstRow p (SubstThin (atomsThin atoms)) in
+    Found (mkJoin hd atoms (sel ++ map (substExpr s) cs) p sb)
+  pushIntoRel cs (FacetUnion a b rest _) = case (pushIntoRel cs a, pushIntoRel cs b, pushIntoArms cs rest) of
+    (Found a', Found b', Found rest') => Found (mkFacetUnion a' b' rest')
+    _ => Missing
+  pushIntoRel cs (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLet b (MkLetIx Z Refl))) selB projB sb _) _) =
+    let csB = map (substExpr (SubstRow projB (SubstThin (Drop ThinId)))) cs in
+    case pushIntoChain csB bound of
+      Found bound' => Found (mkLet bound' (mkJoin hd (AtomsSnoc AtomsNil (AtomLet b (MkLetIx Z Refl))) selB projB sb))
+      Missing => Found (mkLet bound (mkJoin hd (AtomsSnoc AtomsNil (AtomLet b (MkLetIx Z Refl))) (selB ++ csB) projB sb))
+  pushIntoRel cs (Let bound body _) =
+    mapLookup (\y' => mkLet bound y') (pushIntoRel cs body)
+  pushIntoRel cs (OrderLimit input (ExactOrder o Unlimited) _) =
+    mapLookup (\i' => mkOrderLimit i' (ExactOrder o Unlimited)) (pushIntoRel cs input)
+  pushIntoRel _ _ = Missing
+
+  pushIntoArms : List (Expr {r} (l :: mid) TyBool) -> List (Rel {r} renv mid l) -> Lookup (List (Rel {r} renv mid l))
+  pushIntoArms _ [] = Found []
+  pushIntoArms cs (a :: as) = case (pushIntoRel cs a, pushIntoArms cs as) of
+    (Found a', Found as') => Found (a' :: as')
+    _ => Missing
+
+-- Push each total conjunct that introduces step `l` (reading `l` and rows before it) into that step's relation so
+-- every arm of a factored multi-arm step and every subsequent base-atom step receives its key bindings as local seeks.
+pushSteps : Steps {r} renv pre out -> List (Expr {r} out TyBool) -> (Steps renv pre out, List (Expr out TyBool))
+pushSteps NoSteps cs = (NoSteps, cs)
+pushSteps (Step ss l q) cs =
+  let (earlier, here) = splitConj (Drop ThinId) cs
+      (pushable, keptHere) = partition isTotalPushExpr here
+      (q', remHere) = case pushable of
+        [] => (q, keptHere)
+        _ => case pushIntoRel pushable q of
+               Found q' => (q', keptHere)
+               Missing => (q, here)
+      (ss', earlier') = pushSteps ss earlier in
+  (Step ss' l q', map (thinExpr (Drop ThinId)) earlier' ++ remHere)
+
 ||| A stepped region's row so far: its heading (the atoms' attributes at their places, those of the atoms before the
 ||| first step and of every step so far) and its relation.
 record RowSoFar {0 r : Roster} (renv : List (Heading r)) (cenv : List (Heading r)) where
@@ -1751,10 +1855,11 @@ finishStepped : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterO
              -> Lowered renv cenv pre -> Steps renv pre out
              -> Outcome (SetOut renv cenv)
 finishStepped env renv cenv target out ratoms conj th pre pa (MkLowered renv' sets t atomsP) ss =
-  let (leftC, restC) = splitConj (stepsThin ss) conj in
+  let (leftC, restC0) = splitConj (stepsThin ss) conj
+      (ss', restC) = pushSteps ss restC0 in
   andThen (bindingRowOver env cenv out ratoms) (\(MkBindingRowOf b _ fromRow) =>
   andThen (bindingRowOver env cenv pre pa) (\(MkBindingRowOf bP pbP _) =>
-  andThen (stepChain env cenv pre pa t (MkRowSoFar bP (mkJoin bP atomsP leftC pbP BagHead)) ss) (\(MkRowSoFar bOut cur0) =>
+  andThen (stepChain env cenv pre pa t (MkRowSoFar bP (mkJoin bP atomsP leftC pbP BagHead)) ss') (\(MkRowSoFar bOut cur0) =>
   case decEq bOut b of
     No _ => Internal (MkIce InCheckProgram (Mistyping (TwoHeadings WholeInstallation)))
     Yes Refl =>
@@ -2432,7 +2537,7 @@ record UnplacedSet (s : CheckedSchema) (renv : List (Heading (rosterOf (envOf s)
 data AtomFrom : (s : CheckedSchema) -> List (Heading (rosterOf (envOf s))) -> List (Heading (rosterOf (envOf s))) -> Type where
   OwnAtom : SomeAtom {r = (rosterOf (envOf s))} renv cenv -> AtomFrom s renv cenv
   BuiltinAt : Env s -> BuiltinDesc -> AtomFrom s renv cenv
-  SlotAt : Env s -> CalleeArms {r = rosterOf (envOf s)} renv -> AtomFrom s renv cenv
+  SlotAt : Env s -> CalleeRegions {r = rosterOf (envOf s)} renv -> AtomFrom s renv cenv
   SetAt : SetOut {r = rosterOf (envOf s)} renv cenv -> AtomFrom s renv cenv
   ||| A correlated set at its node: its arguments typed over the atoms before it, its rows placed over them.
   LateralAt : Env s -> UnplacedSet s renv -> AtomFrom s renv cenv
@@ -2529,12 +2634,62 @@ armDiscs (DJoin _ left _ SemiOut _) = armDiscs left
 armDiscs (DJoin _ left _ AntiOut _) = armDiscs left
 armDiscs _ = []
 
+discTag : ArmDisc -> Bits8
+discTag (DiscSumTag _) = 0
+discTag (DiscBool _)   = 1
+discTag (DiscInt _)    = 2
+discTag (DiscText _)   = 3
+
+Eq ArmDisc where
+  DiscSumTag a == DiscSumTag b = a == b
+  DiscBool a   == DiscBool b   = a == b
+  DiscInt a    == DiscInt b    = a == b
+  DiscText a   == DiscText b   = a == b
+  _ == _ = False
+
+Ord ArmDisc where
+  compare a b = case compare (discTag a) (discTag b) of
+    EQ => case (a, b) of
+      (DiscSumTag x, DiscSumTag y) => compare x y
+      (DiscBool x, DiscBool y)     => compare x y
+      (DiscInt x, DiscInt y)       => compare x y
+      (DiscText x, DiscText y)     => compare x y
+      _ => EQ
+    other => other
+
 disjointDiscs : List (Nat, ArmDisc) -> List (Nat, ArmDisc) -> Bool
 disjointDiscs xs ys = any (\(k, a) => any (\(j, b) => andB (k == j) (discDiffers a b)) ys) xs
 
+-- Partition arms by their discriminator value at column `k`, dropping column `k` from matched arms: two arms in
+-- distinct buckets are provably disjoint on `k` without pairwise comparison, giving O(N log N) over N arms when
+-- discriminator columns separate them.
 pairwiseDisjointDiscs : List (List (Nat, ArmDisc)) -> Bool
-pairwiseDisjointDiscs [] = True
-pairwiseDisjointDiscs (x :: xs) = andB (all (disjointDiscs x) xs) (pairwiseDisjointDiscs xs)
+pairwiseDisjointDiscs arms = go (S (sum (map length arms) + length arms)) arms
+  where
+    extractCol : Nat -> List (Nat, ArmDisc) -> (Lookup ArmDisc, List (Nat, ArmDisc))
+    extractCol _ [] = (Missing, [])
+    extractCol k ((j, d) :: rest) =
+      let (found, kept) = extractCol k rest in
+      if j == k then (Found d, kept) else (found, (j, d) :: kept)
+
+    partitionBy : Nat -> List (List (Nat, ArmDisc)) -> TotalMap ArmDisc (List (List (Nat, ArmDisc))) -> List (List (Nat, ArmDisc)) -> List (List (Nat, ArmDisc))
+               -> (TotalMap ArmDisc (List (List (Nat, ArmDisc))), List (List (Nat, ArmDisc)), List (List (Nat, ArmDisc)))
+    partitionBy _ [] bs bFlat wo = (bs, bFlat, wo)
+    partitionBy k (a :: as) bs bFlat wo = case extractCol k a of
+      (Found d, rest) => partitionBy k as (insertWithMap (\new, old => new ++ old) d [rest] bs) (rest :: bFlat) wo
+      (Missing, _)    => partitionBy k as bs bFlat (a :: wo)
+
+    go : Nat -> List (List (Nat, ArmDisc)) -> Bool
+    go _ [] = True
+    go _ [_] = True
+    go Z _ = False
+    go (S f) ([] :: _ :: _) = False
+    go (S f) (a@((k, _) :: _) :: as) =
+      let (buckets, bFlat, wo) = partitionBy k (a :: as) emptyMap [] [] in
+      all (go f) (map snd (mapToList buckets))
+        && (case wo of
+              [] => True
+              _  => go f wo && all (\w => all (disjointDiscs w) bFlat) wo)
 
 ||| Whether a set union of `a`, `b` and `bs` at heading `hd` is sound under PostgreSQL's `=`: either every attribute has
 ||| value-identity equality, or every attribute supports PostgreSQL UNION `=` and every pair of leaf arms is provably
@@ -2872,11 +3027,33 @@ mutual
                -> (cenv : List (Heading (rosterOf (envOf s)))) -> RuleDesc -> Outcome (SomeRegion {r = rosterOf (envOf s)} renv cenv)
   regionAtomsOf fuel mode visited env renv cenv rule@(MkRule ds _ _) =
     let binds = bindsOf env mode rule in
-    andThen (gatherAll (\(j, MkAtom src _) => atomFrom (under env [AtKey "atoms", AtIndex j, AtKey "source"]) (lookupAssoc j binds) src) (indexed ds))
-      (folded (MkSomeRegion Z cenv RNil))
+    andThen (gatherAll (\(j, MkAtom src _) => atomFrom (under env [AtKey "atoms", AtIndex j, AtKey "source"]) (lookupAssoc j binds) src) (indexed ds)) (\afs =>
+      let factorMulti = case envSite env of
+            ProgramRule _ => length (filter isMultiSlot afs) >= 2
+            _ => False in
+      folded factorMulti (MkSomeRegion Z cenv RNil) afs)
     where
       ruleAtoms : Nat
       ruleAtoms = length ds
+      isMultiSlot : AtomFrom s renv cenv -> Bool
+      isMultiSlot (SlotAt _ cr) = case cr.calleeRegions of
+        MkNonEmpty _ (_ :: _) => True
+        MkNonEmpty _ [] => False
+      isMultiSlot _ = False
+      -- A multi-arm callee's regions built as one FacetUnion set, or Missing when its heading is not union-identity safe
+      -- (in which case the caller falls back to inline slot placement).
+      asLateralSet : Env s -> CalleeRegions {r = rosterOf (envOf s)} renv -> Outcome (Lookup (SetOut renv []))
+      asLateralSet at (MkCalleeRegions hq regions _ _ _ subject) =
+        andThen (neGather (\t => finishRegion at renv [] (Declared subject hq) t) regions) (\(MkNonEmpty first rest) =>
+          andThen (gatherAll (\o => case atHeading first.setHeading (asRelOut o) of
+                                      Found r' => Done r'
+                                      Missing => notYet (under at [AtKey "projection"]) RulesOfDifferentHeadings) rest) (\more =>
+            case more of
+              [] => Done (Found first)
+              (b :: bs) =>
+                if unionIdentitySafe at.term.resolver first.setHeading first.setOut.setRel b bs
+                  then Done (Found (MkSetOut first.setHeading (MkSetRel (mkFacetUnion first.setOut.setRel b bs) Refl)))
+                  else Done Missing))
       -- the headings of the atoms so far, in rule order
       prior : Nat -> List (Heading (rosterOf (envOf s))) -> List (Heading (rosterOf (envOf s)))
       prior Z _ = []
@@ -2884,7 +3061,7 @@ mutual
       prior (S k) (h :: hs) = prior k hs ++ [h]
 
       atomFrom : Env s -> Lookup (Binding s) -> SourceDesc -> Outcome (AtomFrom s renv cenv)
-      atomFrom at (Found (PlacedAt u)) _ = mapOutcome (SlotAt at) (andThen (calleeOf fuel visited at renv rule u) calleeArmsOf)
+      atomFrom at (Found (PlacedAt u)) _ = mapOutcome (SlotAt at) (calleeOf fuel visited at renv rule u)
       atomFrom _ (Found (SetBound u)) _ = mapOutcome SetAt (setOf fuel env renv cenv rule u)
       atomFrom at (Found (LateralBound b)) _ =
         mapOutcome (LateralAt at) (andThen (calleeChecked at [] b.query b.scalars b.rowsArgs
@@ -2902,26 +3079,37 @@ mutual
       before k out at as =
         { term.atoms := RegionAtoms ruleAtoms 0 (zip (regionSubjects (envLayer env) as) (prior k out)) (shiftRows k at).term.atoms } (shiftRows k at)
 
-      folded : SomeRegion {r = (rosterOf (envOf s))} renv cenv -> List (AtomFrom s renv cenv) -> Outcome (SomeRegion renv cenv)
-      folded acc [] = Done acc
-      folded (MkSomeRegion n out as) (OwnAtom (MkSomeAtom h a) :: rest) = folded (MkSomeRegion n (h :: out) (RAtom as h a)) rest
-      folded (MkSomeRegion n out as) (SetAt (MkSetOut l set) :: rest) = folded (MkSomeRegion n (l :: out) (RSet as l set)) rest
-      folded (MkSomeRegion n out as) (LateralAt at u :: rest) =
+      folded : Bool -> SomeRegion {r = (rosterOf (envOf s))} renv cenv -> List (AtomFrom s renv cenv) -> Outcome (SomeRegion renv cenv)
+      folded _ acc [] = Done acc
+      folded fm (MkSomeRegion n out as) (OwnAtom (MkSomeAtom h a) :: rest) = folded fm (MkSomeRegion n (h :: out) (RAtom as h a)) rest
+      folded fm (MkSomeRegion n out as) (SetAt (MkSetOut l set) :: rest) = folded fm (MkSomeRegion n (l :: out) (RSet as l set)) rest
+      folded fm (MkSomeRegion n out as) (LateralAt at u :: rest) =
         andThen (gatherAll (argAt (before (regionCount as) out at as) out) u.unplacedParams) (\args =>
           andThen (placedSet out args u.unplacedRows u.unplaced) (\(MkSetOut l set) =>
-            folded (MkSomeRegion n (l :: out) (RLateral as l set.setRel)) rest))
-      folded (MkSomeRegion n out as) (BuiltinAt at c :: rest) =
+            folded fm (MkSomeRegion n (l :: out) (RLateral as l set.setRel)) rest))
+      folded fm (MkSomeRegion n out as) (BuiltinAt at c :: rest) =
         andThen (builtinOf (before (regionCount as) out at as) out c) (\(MkSomeBuiltin f b) =>
-          folded (MkSomeRegion n (builtinHeading f :: out) (RBuiltin as (builtinHeading f) b Refl)) rest)
+          folded fm (MkSomeRegion n (builtinHeading f :: out) (RBuiltin as (builtinHeading f) b Refl)) rest)
       -- a sum arm: its cell typed over the atoms before it, a value of a sum that declares the arm (else NotASum or
       -- ArmNotDeclared at its node); its heading the arm's fields, its rows the arm's array unnested (BSumArm)
-      folded (MkSomeRegion n out as) (SumArmAt at c t :: rest) =
+      folded fm (MkSomeRegion n out as) (SumArmAt at c t :: rest) =
         andThen (sumArmOf (before (regionCount as) out at as) out c t) (\(MkSomeBuiltin f b) =>
-          folded (MkSomeRegion n (builtinHeading f :: out) (RBuiltin as (builtinHeading f) b Refl)) rest)
-      folded (MkSomeRegion n out as) (SlotAt at c :: rest) =
-        andThen (gatherAll (argAt (before (regionCount as) out at as) out) c.calleeParams) (\args =>
-          folded (MkSomeRegion (S n) (c.calleeHeading :: out)
-                    (RSlot as c.calleeHeading (MkSlot c.calleeArms args c.calleeRows at.term.at c.calleeName c.calleeSubject))) rest)
+          folded fm (MkSomeRegion n (builtinHeading f :: out) (RBuiltin as (builtinHeading f) b Refl)) rest)
+      folded fm (MkSomeRegion n out as) (SlotAt at cr :: rest) =
+        let placeInline : Outcome (SomeRegion renv cenv)
+            placeInline =
+              andThen (calleeArmsOf cr) (\c =>
+              andThen (gatherAll (argAt (before (regionCount as) out at as) out) c.calleeParams) (\args =>
+                folded fm (MkSomeRegion (S n) (c.calleeHeading :: out)
+                          (RSlot as c.calleeHeading (MkSlot c.calleeArms args c.calleeRows at.term.at c.calleeName c.calleeSubject))) rest)) in
+        if fm && isMultiSlot (SlotAt at cr)
+          then andThen (asLateralSet at cr) (\res => case res of
+                 Missing => placeInline
+                 Found set =>
+                   andThen (gatherAll (argAt (before (regionCount as) out at as) out) cr.regionsParams) (\args =>
+                     andThen (placedSet out args cr.regionsRows set) (\(MkSetOut l placed) =>
+                       folded fm (MkSomeRegion n (l :: out) (RLateral as l placed.setRel)) rest)))
+          else placeInline
 
   ||| A callee a rule places at its atom, at the atom's source node, typed at its own: a bound query checked against its
   ||| binding and typed in its own environment (queryCallee); a derived relation's arms at its definition's node and
@@ -3610,19 +3798,31 @@ updateClaims u =
     change ch = concatMap (\b => (case b.tuples of { TuplesExpr e => exprClaims e; _ => [] }) ++ concatMap (leafReads claimLeaf) b.guards)
                           (neToList ch.branches)
 
-||| The relations a program's description names: its sources and, through every bound query it reads, theirs (each query
-||| at most `fuel` deep). A derived relation a program reads has its arms placed into its rules (calleeOf), so the gates it
-||| inherits (inheritedGates) are read off its name here, never off the term that runs.
-namedRelations : ProgramQueries -> (fuel : Nat) -> List SourceDesc -> List Name
-namedRelations _ Z _ = []
-namedRelations qs (S f) ss = concatMap one ss
+-- Deduplicate a list in first-seen order in O(n log n) via TotalMap.
+nubOrd : Ord a => List a -> List a
+nubOrd xs = reverse (snd (foldl step (emptyMap, []) xs))
   where
-    one : SourceDesc -> List Name
-    one (SourceRelation n) = [n]
-    one (SourceQuery q _ _) = case qs.queryNamed q of
-      Found cq => namedRelations qs f (exprSources cq.desc.body)
-      Missing => []
-    one _ = []
+    step : (TotalMap a (), List a) -> a -> (TotalMap a (), List a)
+    step st@(seen, acc) x = if memberMap x seen then st else (insertMap x () seen, x :: acc)
+
+||| The relations a program's description names: its sources and, through every bound query it reads, theirs (each query
+||| visited at most once, bounded by `fuel`). A derived relation a program reads has its arms placed into its rules
+||| (calleeOf), so the gates it inherits (inheritedGates) are read off its name here, never off the term that runs.
+namedRelations : ProgramQueries -> (fuel : Nat) -> List SourceDesc -> List Name
+namedRelations qs fuel ss = reverse (snd (walk fuel emptyMap [] ss))
+  where
+    walk : Nat -> TotalMap Name () -> List Name -> List SourceDesc -> (TotalMap Name (), List Name)
+    walk _ seen acc [] = (seen, acc)
+    walk Z seen acc _ = (seen, acc)
+    walk (S f) seen acc (SourceRelation n :: rest) = walk (S f) seen (n :: acc) rest
+    walk (S f) seen acc (SourceQuery q _ _ :: rest) =
+      if memberMap q seen then walk (S f) seen acc rest
+      else case qs.queryNamed q of
+        Found cq =>
+          let (seen1, acc1) = walk f (insertMap q () seen) acc (exprSources cq.desc.body) in
+          walk (S f) seen1 acc1 rest
+        Missing => walk (S f) (insertMap q () seen) acc rest
+    walk (S f) seen acc (_ :: rest) = walk (S f) seen acc rest
 
 ||| The gates a program inherits from the derived relations it reads, directly or through other derived relations:
 ||| each gated derived relation once, with its gates (Desc's) and its `definition` node. A derived relation is no
@@ -3631,9 +3831,9 @@ namedRelations qs (S f) ss = concatMap one ss
 export
 inheritedGates : (c : CheckedSchema) -> NameTable (envOf c) -> (named : List Name) -> (LogicalProgram (rosterOf (envOf c))) -> List (JsonPath, List ExprDesc)
 inheritedGates c nt named prog =
-  let readRoots = concatMap (\q => case relationNamed c q of { Found d => [d]; Missing => [] })
-                    (concatMap (\(MkSomeRel _ _ _ r) => relationsRead r) (programTerms prog))
-      namedRoots = concatMap (\n => case lookupName nt KRelation n of { Found d => [d]; Missing => [] }) named in
+  let readNames = nubOrd (concatMap (\(MkSomeRel _ _ _ r) => relationsRead r) (programTerms prog))
+      readRoots = concatMap (\q => case relationNamed c q of { Found d => [d]; Missing => [] }) readNames
+      namedRoots = concatMap (\n => case lookupName nt KRelation n of { Found d => [d]; Missing => [] }) (nubOrd named) in
   gatedFrom c (readRoots ++ namedRoots)
 
 ||| A relation's gates as a release serves it: its own (a derived relation's) and those of every derived relation its body
@@ -4239,7 +4439,7 @@ waitsFor = (.waitsForOf)
 ||| Every inclusion dependency of the catalogue, native or set-wise, each once (by its child).
 export
 allInclusionsOf : (s : CheckedSchema) -> List (CheckedInclusion s)
-allInclusionsOf s = concatMap (inclusionsOut s) (declarations (envOf s) KRelation)
+allInclusionsOf s = allCheckedInclusions s
 
 ||| A set-wise inclusion with its child and its parent.
 public export
@@ -4270,10 +4470,11 @@ inclusionOrderOf s = MkInclusionOrder (concatMap pair (allInclusionsOf s))
 
 orderChanges : InclusionOrder -> List (Change r ls) -> List (Change r ls)
 orderChanges (MkInclusionOrder incl) cs =
-  let writes = filter isWrite cs
+  let inclSet = mapFromList (map (\p => (p, ())) incl)
+      writes = filter isWrite cs
       updates = filter isUpdate cs
       deletes = filter isDelete cs in
-  topo (length writes) writes ++ updates ++ reverse (topo (length deletes) deletes)
+  topo inclSet (length writes) writes ++ updates ++ reverse (topo inclSet (length deletes) deletes)
   where
     relOf : (Change r ls) -> QualName
     relOf c = relRefName (target c)
@@ -4292,13 +4493,13 @@ orderChanges (MkInclusionOrder incl) cs =
       DeleteUnderOp => True
       _ => False
     -- Whether c must wait for another change of the list: its relation includes another's relation.
-    waits : List (Change r ls) -> (Change r ls) -> Bool
-    waits rest c = any (\o => relOf o /= relOf c && elem (relOf c, relOf o) incl) rest
+    waits : TotalMap (QualName, QualName) () -> List (Change r ls) -> (Change r ls) -> Bool
+    waits inclSet rest c = any (\o => relOf o /= relOf c && memberMap (relOf c, relOf o) inclSet) rest
     -- Kahn's order by fuel (the list's length); a cycle (mutual inclusion) keeps the remaining order.
-    topo : Nat -> List (Change r ls) -> List (Change r ls)
-    topo Z rest = rest
-    topo (S k) rest = case break (\c => not (waits rest c)) rest of
-      (before, c :: after) => c :: topo k (before ++ after)
+    topo : TotalMap (QualName, QualName) () -> Nat -> List (Change r ls) -> List (Change r ls)
+    topo _ Z rest = rest
+    topo inclSet (S k) rest = case break (\c => not (waits inclSet rest c)) rest of
+      (before, c :: after) => c :: topo inclSet k (before ++ after)
       (_, []) => rest
 
 -- A stratum's changes in statement order (orderChanges, which permutes them: its classes partition the operations, so

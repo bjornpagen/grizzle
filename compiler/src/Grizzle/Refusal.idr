@@ -883,7 +883,7 @@ data Unimplemented : Type where
   PlanChildReadsAncestor : Unimplemented
   PlanPagedRead : Unimplemented
   PlanBidirectionalPage : Unimplemented
-  ||| A positioned page over a base relation a write program changes: its rank index's upkeep in the write function is
+  ||| A positioned page over a base relation a write program changes: its rank index's maintenance in the write function is
   ||| not lowered yet (a stored relation's maintenance keeps it, by its row hook), and a rank its writes do not keep would
   ||| place rows wrongly.
   PositionedPageOverWrites : Unimplemented

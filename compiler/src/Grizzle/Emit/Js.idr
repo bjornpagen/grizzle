@@ -378,57 +378,98 @@ moduleValues served ps ls =
 -- ---------------------------------------------------------------------------------------------------------------
 -- Merging one module's declarations
 
-||| What a name a declaration binds is: a type, a value or a local.
-data NameKind = TypeName | ValueName | LocalName
+||| Every local identifier a declaration list binds (types, values, locals and named imports; never fixed namespace
+||| imports, whose aliases are reserved words).
+public export
+boundNames : List TsDecl -> List TsName
+boundNames = concatMap namesOf
+  where
+    namesOf : TsDecl -> List TsName
+    namesOf (DImport _)          = []
+    namesOf (DImportValues _ bs) = map (.localName) (forget bs)
+    namesOf (DTypeAlias n _)     = [n]
+    namesOf (DInterface n _)     = [n]
+    namesOf (DConst n _ _)       = [n]
+    namesOf (DLocal n _)         = [n]
 
-||| What a declaration binds in its module: an import (its alias and specifier are which import it is, and its alias a
-||| reserved word, which no declared name spells), or a name of a kind.
+||| What a name a declaration binds is: a type, a value, a local, or a named value imported from another generated module
+||| (carrying its relative specifier and exported name so identical imports merge).
+data NameKind = TypeName | ValueName | LocalName | ImportName String TsName
+
+||| What a declaration binds in its module: a fixed namespace import (its alias a reserved word, which no declared name
+||| spells), a set of named cross-module value imports, or a declaration of one name.
 data Binds : Type where
-  BindsImport : Import -> Binds
-  BindsName   : NameKind -> TsName -> Binds
+  BindsImport       : Import -> Binds
+  BindsImportValues : String -> List1 ImportBinding -> Binds
+  BindsName         : NameKind -> TsName -> Binds
 
 bindsOf : TsDecl -> Binds
-bindsOf (DImport i)        = BindsImport i
-bindsOf (DTypeAlias n _)   = BindsName TypeName n
-bindsOf (DInterface n _)   = BindsName TypeName n
-bindsOf (DConst n _ _)     = BindsName ValueName n
-bindsOf (DLocal n _)       = BindsName LocalName n
+bindsOf (DImport i)          = BindsImport i
+bindsOf (DImportValues s bs) = BindsImportValues s bs
+bindsOf (DTypeAlias n _)     = BindsName TypeName n
+bindsOf (DInterface n _)     = BindsName TypeName n
+bindsOf (DConst n _ _)       = BindsName ValueName n
+bindsOf (DLocal n _)         = BindsName LocalName n
 
 ||| Whether two declarations of one name are one when equal: two types (one refinement type's alias) or two locals
-||| (its guard), which two installations may each declare; never two values.
+||| (its guard), which two installations or cross-module endpoints may each declare; never two values.
 mergeable : NameKind -> NameKind -> Bool
 mergeable TypeName TypeName = True
 mergeable LocalName LocalName = True
 mergeable _ _ = False
 
-||| What a module's declarations hold so far: its imports, each once, the kind and declaration of each name, and the
-||| declarations kept, latest first.
+||| What a module's declarations hold so far: its fixed namespace imports, each once, its named cross-module value
+||| imports grouped by specifier, the kind and declaration of each bound name, and the declarations kept, latest first.
 record Merged where
   constructor MkMerged
   imports : List Import
+  valueImports : TotalMap String (List ImportBinding)
   seen : TotalMap TsName (NameKind, TsDecl)
   kept : List TsDecl
 
-||| One name, one declaration. An import is kept once; a type or a guard kept once when two installations declare it
-||| equally (one refinement type's alias or guard); anything else declared twice under one name is an ICE.
+admitBinding : String -> TsDecl -> Merged -> ImportBinding -> Outcome Merged
+admitBinding spec d m b = case lookupMap b.localName m.seen of
+  Missing =>
+    Done ({ seen $= insertMap b.localName (ImportName spec b.imported, d)
+          , valueImports $= insertWithMap (\_, old => if elem b old then old else b :: old) spec [b] } m)
+  Found (ImportName spec' imp', _) =>
+    if spec == spec' && b.imported == imp' then Done m
+    else ice (TwoWhereOne TwiceArtifact WholeInstallation)
+  Found _ => ice (TwoWhereOne TwiceArtifact WholeInstallation)
+
+admitAll : (acc -> a -> Outcome acc) -> acc -> List a -> Outcome acc
+admitAll _ acc [] = Done acc
+admitAll f acc (x :: xs) = andThen (f acc x) (\acc' => admitAll f acc' xs)
+
+||| One name, one declaration. A fixed import is kept once; a cross-module value import is merged by specifier when
+||| identical (same specifier, exported name and local name) and refused otherwise; a type or a guard is kept once when
+||| two declarations state it equally; anything else declared twice under one name is an ICE.
 admit : Merged -> TsDecl -> Outcome Merged
 admit m d = case bindsOf d of
   BindsImport i => Done ({ imports $= \is => if elem i is then is else i :: is } m)
+  BindsImportValues spec bs => admitAll (admitBinding spec d) m (forget bs)
   BindsName k n => case lookupMap n m.seen of
     Missing => Done ({ seen $= insertMap n (k, d), kept $= (d ::) } m)
     Found (k', e) =>
       if mergeable k k' && d == e then Done m
       else ice (TwoWhereOne TwiceArtifact WholeInstallation)
 
-admitAll : (acc -> a -> Outcome acc) -> acc -> List a -> Outcome acc
-admitAll _ acc [] = Done acc
-admitAll f acc (x :: xs) = andThen (f acc x) (\acc' => admitAll f acc' xs)
+valueImportDecls : TotalMap String (List ImportBinding) -> List TsDecl
+valueImportDecls vm = concatMap one (mapToList vm)
+  where
+    one : (String, List ImportBinding) -> List TsDecl
+    one (spec, bs) = case nub (sort bs) of
+      [] => []
+      (x :: xs) => [DImportValues spec (x ::: xs)]
 
-||| One module's declarations from every emitter and installation that writes it: its imports first, each once,
-||| ascending by specifier, then the rest in first-declared order, each name once (O(n log n) in the declarations).
+||| One module's declarations from every emitter and installation that writes it: its fixed namespace imports first,
+||| each once, ascending by specifier, then any cross-module value imports, merged and ascending by specifier and
+||| imported name, then the rest in first-declared order, each name once (O(n log n) in the declarations).
 export
 mergeDecls : List (List TsDecl) -> Outcome (List TsDecl)
 mergeDecls parts =
   mapOutcome
-    (\m => map DImport (sortBy (\a, b => compare (importSpecifier a) (importSpecifier b)) m.imports) ++ reverse m.kept)
-    (admitAll admit (MkMerged [] emptyMap []) (concat parts))
+    (\m => map DImport (sortBy (\a, b => compare (importSpecifier a) (importSpecifier b)) m.imports)
+           ++ valueImportDecls m.valueImports
+           ++ reverse m.kept)
+    (admitAll admit (MkMerged [] emptyMap emptyMap []) (concat parts))

@@ -11,15 +11,25 @@
  */
 
 import {
+	isNumber,
+	isObject,
+	jsonNumber,
+	jsonObject,
+	readJson,
+	writeJson
+} from "@bjornpagen/grizzle-text/json"
+import {
 	Array as Arr,
 	Context,
 	Data,
 	Effect,
 	Exit,
 	type ManagedRuntime,
+	Option,
 	Record as Rec,
 	Redacted,
-	Schema
+	Result,
+	String as Str
 } from "effect"
 import type * as den from "#run/den.ts"
 
@@ -149,23 +159,25 @@ export const text = {
 export const messageOf = (
 	wake: den.Wake<string>,
 	delaySeconds: number
-): Effect.Effect<ReadonlyArray<BatchSendMessage>> =>
-	Schema.encodeEffect(WakeJson)({ flow: wake.flow, minuteMillis: wake.minuteMillis }).pipe(
-		Effect.orDie,
-		Effect.map((payload): ReadonlyArray<BatchSendMessage> => {
-			const idempotencyKey = `${wake.flow}:${wake.minuteMillis}`
-			return delaySeconds > maxDelaySeconds
-				? []
-				: delaySeconds > 0
-					? [{ payload, idempotencyKey, delaySeconds }]
-					: [{ payload, idempotencyKey }]
-		})
+): Effect.Effect<ReadonlyArray<BatchSendMessage>> => {
+	if (!Number.isFinite(wake.minuteMillis)) {
+		return Effect.die(`den wake minuteMillis is not finite: ${wake.minuteMillis}`)
+	}
+	const payload = writeJson(
+		jsonObject([
+			["flow", wake.flow],
+			["minuteMillis", jsonNumber(String(wake.minuteMillis))]
+		])
 	)
-
-/** A wake as JSON, its flow any name (the consumer decodes it against its roster). */
-const WakeJson = Schema.fromJsonString(
-	Schema.Struct({ flow: Schema.String, minuteMillis: Schema.Finite })
-)
+	const idempotencyKey = `${wake.flow}:${wake.minuteMillis}`
+	return Effect.succeed(
+		delaySeconds > maxDelaySeconds
+			? []
+			: delaySeconds > 0
+				? [{ payload, idempotencyKey, delaySeconds }]
+				: [{ payload, idempotencyKey }]
+	)
+}
 
 /** A send the queue did not take; logged, never failing the caller: the cron rings the flow at its next tick. */
 class SendFailed extends Data.TaggedError("SendFailed")<{ readonly cause: unknown }> {}
@@ -213,10 +225,31 @@ export const ring = (
 		)
 	})
 
-/** A delivered wake as the consumer reads it: any flow's name, checked against the app's flows. */
-const DeliveredJson = Schema.fromJsonString(
-	Schema.Struct({ flow: Schema.String, minuteMillis: Schema.Finite })
-)
+/** Reads a delivered wake's JSON text: an object with a string `flow` and a finite numeric `minuteMillis`. */
+const readWake = (
+	payload: string
+): Result.Result<{ readonly flow: string; readonly minuteMillis: number }, string> => {
+	const read = readJson(payload)
+	if (read.tag === "Refused") {
+		return Result.fail(read.fault.fault)
+	}
+	if (!isObject(read.value)) {
+		return Result.fail("a wake is a JSON object")
+	}
+	const flow = read.value.members.get("flow")
+	if (typeof flow !== "string") {
+		return Result.fail("a wake's flow is a string")
+	}
+	const minute = read.value.members.get("minuteMillis")
+	if (minute === undefined || !isNumber(minute)) {
+		return Result.fail("a wake's minuteMillis is a number")
+	}
+	const minuteMillis = Number(minute.text)
+	if (!Number.isFinite(minuteMillis)) {
+		return Result.fail("a wake's minuteMillis is finite")
+	}
+	return Result.succeed({ flow, minuteMillis })
+}
 
 /**
  * The consumer route: each delivery decoded as a wake and served by its own flow's serve (`serves`, one a flow of the
@@ -232,7 +265,6 @@ export const consumer = <F extends string, A, E, R, ER>(
 	Effect.gen(function* () {
 		const app = yield* runtime.contextEffect
 		const queue = Context.get(app, VercelQueue)
-		const decode = Schema.decodeEffect(DeliveredJson)
 		const isFlow = (flow: string): flow is F => Arr.some(Rec.keys(serves), (k) => k === flow)
 		const served = (wake: { readonly flow: string; readonly minuteMillis: number }) => {
 			const flow = wake.flow
@@ -250,11 +282,11 @@ export const consumer = <F extends string, A, E, R, ER>(
 				: Effect.logWarning("a den wake of no flow of this app, acknowledged", { wake })
 		}
 		const delivered = (payload: string, metadata: MessageMetadata): Effect.Effect<void, never, R> =>
-			decode(payload).pipe(
+			Effect.fromResult(readWake(payload)).pipe(
 				Effect.matchEffect({
 					onFailure: (issue) =>
 						Effect.logWarning("a delivery that is no den wake, acknowledged", {
-							issue: issue.message
+							issue
 						}),
 					onSuccess: served
 				}),
@@ -271,6 +303,27 @@ export const consumer = <F extends string, A, E, R, ER>(
 			{ visibilityTimeoutSeconds: functionLifetimeSeconds, retry: () => ({ acknowledge: true }) }
 		)
 	})
+
+/** Constant-time equality over UTF-16 code units, matching JS string equality exactly. */
+const sameSecret = (given: string, expected: string): boolean => {
+	let diff = given.length ^ expected.length
+	const length = Math.max(given.length, expected.length)
+	for (let i = 0; i < length; i += 1) {
+		const a = Option.getOrElse(Str.charCodeAt(i)(given), () => 0)
+		const b = Option.getOrElse(Str.charCodeAt(i)(expected), () => 0)
+		diff |= a ^ b
+	}
+	return diff === 0
+}
+
+/** Whether an incoming cron request's Authorization header carries the configured cron secret. */
+const cronAuthorized = (authorization: string | null, secret: Redacted.Redacted): boolean => {
+	const prefix = "Bearer "
+	if (authorization === null || !Str.startsWith(prefix)(authorization)) {
+		return false
+	}
+	return sameSecret(Str.slice(prefix.length)(authorization), Redacted.value(secret))
+}
 
 /**
  * The cron route: authorized by the cron secret, it serves every flow for the minute it runs, so every
@@ -311,7 +364,7 @@ export const cron = <F extends string, A, E, R, ER>(
 			)
 		)
 		return (request) =>
-			request.headers.get("authorization") === `Bearer ${Redacted.value(secret)}`
+			cronAuthorized(request.headers.get("authorization"), secret)
 				? runtime.runPromise(ticked)
 				: Promise.resolve(new Response(null, { status: 401 }))
 	})

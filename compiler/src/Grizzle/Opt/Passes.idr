@@ -130,7 +130,8 @@ mutual
   costOf p (Fix base arm _)            = both (MkCost (nodeShare p Recursion) 0) (both (costOf p base) (costOf p arm))
   costOf p (Let bound body _)          = both (MkCost (nodeShare p Binding) 0) (both (costOf p bound) (costOf p body))
   costOf p (DJoin k left right _ _)    =
-    both (MkCost (djoinShare p k (costOf p right).weight) 0) (both (costOf p left) (costOf p right))
+    let rc = costOf p right in
+    both (MkCost (djoinShare p k rc.weight) 0) (both (costOf p left) rc)
 
   public export
   costArms : PassId -> List (Rel {r} renv cenv h) -> Cost

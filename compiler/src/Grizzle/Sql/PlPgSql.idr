@@ -549,11 +549,14 @@ record FnParam where
   type : SqlType
 
 ||| What a body's statement parameter `$k` is, in a function of `args` parameters: the function's own parameter (its
-||| place among them, printed `$j`), or a local of its array type the body declares (`p_k`, its `$k`'s parameter name,
-||| printed by that name) and a split read's fill sets before any statement reads it. A caller never sends a local.
+||| place among them, printed `$j`), a field unpacked from a composite bundle argument (`($j).<field>`, declared as
+||| local `p_k` of its SQL type and guarded against a NULL bundle or NULL attribute before any gate, guard, pattern,
+||| fill, lock or statement), or a local of its array type the body declares (`p_k`, its `$k`'s parameter name, printed
+||| by that name) and a split read's fill sets before any statement reads it. A caller never sends a local.
 public export
 data BodyParam : (args : Nat) -> Type where
   FromArg : Fin args -> BodyParam args
+  FromBundle : (arg : Fin args) -> (field : SqlIdent) -> (ty : SqlType) -> BodyParam args
   FromLocal : SqlType -> BodyParam args
 
 ||| What a function's header states of its answer, derived from its body's result so the two cannot disagree: its OUT

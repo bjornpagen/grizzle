@@ -10,6 +10,7 @@ import Grizzle.PgAxiom
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Base.Collections
+import Grizzle.Json
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Decode
@@ -399,6 +400,360 @@ speechChecks pg = case decodeInputBytes (bytesFromUtf8 speechDesc) of
                       _ => [MkFailure "twoAtom: sha256(Input.script || Other.script) must still be refused UndeclaredScan"]
        in posCheck ++ wrongOuterCheck ++ twoAtomCheck
 
+-- B-tree limit fixture:
+-- Doc(a text(1500), b text(1500), blob bytea(10000), body text(10000), digest sha256 PK,
+--     edgeFit text(2689), edgeOver text(2690), id int8, refBody LongTextRef(text 10000)).
+-- Heading order ascends by name: a 0, b 1, blob 2, body 3, digest 4, edgeFit 5, edgeOver 6, id 7, refBody 8.
+-- Meta(depth int8, identifier int8, path text(200), seq int8, value text(10000), valueDigest sha256),
+-- keyed by (identifier, seq, depth, path, valueDigest). Heading: depth 0, identifier 1, path 2, seq 3, value 4, valueDigest 5.
+-- Clause(cid int8 PK, depth int8, path text(200), value text(10000)). Heading: cid 0, depth 1, path 2, value 3.
+-- Live(identifier int8 PK, seq int8). Heading: identifier 0, seq 1.
+-- ManyCols(c00..c33 int8), keyed by c00 (34 columns total).
+btreeLimitsJson : String
+btreeLimitsJson =
+  "{\"description\":{\"root\":\"Limits\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Limits\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":["
+    ++ "{\"base\":" ++ textAtMost 10000 ++ ",\"check\":{\"kind\":\"none\"},\"name\":\"LongTextRef\"}"
+    ++ "],\"relations\":["
+    ++ relation "Doc"
+         [ ("a", textAtMost 1500)
+         , ("b", textAtMost 1500)
+         , ("blob", byteaAtMost 10000)
+         , ("body", textAtMost 10000)
+         , ("digest", sha256Ty)
+         , ("edgeFit", textAtMost 2689)
+         , ("edgeOver", textAtMost 2690)
+         , ("id", int8)
+         , ("refBody", "{\"kind\":\"refinement\",\"name\":\"LongTextRef\"}") ]
+         ["digest"] ++ ","
+    ++ relation "ManyCols" (map (\n => (colName n, int8)) (nats 34)) ["c00"] ++ ","
+    ++ relation "Clause"
+         [ ("cid", int8)
+         , ("depth", int8)
+         , ("path", textAtMost 200)
+         , ("value", textAtMost 10000) ]
+         ["cid"] ++ ","
+    ++ relation "Meta"
+         [ ("depth", int8)
+         , ("identifier", int8)
+         , ("path", textAtMost 200)
+         , ("seq", int8)
+         , ("value", textAtMost 10000)
+         , ("valueDigest", sha256Ty) ]
+         ["identifier", "seq", "depth", "path", "valueDigest"] ++ ","
+    ++ relation "Live"
+         [ ("identifier", int8)
+         , ("seq", int8) ]
+         ["identifier"]
+    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+  where
+    int8 : String
+    int8 = "{\"kind\":\"int8\"}"
+    sha256Ty : String
+    sha256Ty = "{\"kind\":\"sha256\"}"
+    textAtMost : Nat -> String
+    textAtMost n = "{\"bytes\":{\"bytes\":" ++ show n ++ ",\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}"
+    byteaAtMost : Nat -> String
+    byteaAtMost n = "{\"bytes\":{\"bytes\":" ++ show n ++ ",\"kind\":\"atMost\"},\"content\":{\"kind\":\"opaque\"},\"kind\":\"bytea\"}"
+    colName : Nat -> String
+    colName n = if n < 10 then "c0" ++ show n else "c" ++ show n
+    nats : Nat -> List Nat
+    nats k = go k 0
+      where
+        go : Nat -> Nat -> List Nat
+        go Z _ = []
+        go (S j) i = i :: go j (S i)
+    attribute : (String, String) -> String
+    attribute (n, t) = "{\"name\":\"" ++ n ++ "\",\"type\":" ++ t ++ ",\"writing\":{\"kind\":\"caller\"}}"
+    relation : String -> List (String, String) -> List String -> String
+    relation n as ks =
+      "{\"definition\":{\"attributes\":[" ++ joinBy "," (map attribute as) ++ "],\"key\":["
+        ++ joinBy "," (map (\k => "\"" ++ k ++ "\"") ks)
+        ++ "],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"" ++ n ++ "\"}"
+
+limitsDocRel, limitsMetaRel, limitsClauseRel, limitsLiveRel, limitsManyRel : QualName
+limitsDocRel = MkQualName (MkSchemaName "Limits") (userNameLit "Doc")
+limitsMetaRel = MkQualName (MkSchemaName "Limits") (userNameLit "Meta")
+limitsClauseRel = MkQualName (MkSchemaName "Limits") (userNameLit "Clause")
+limitsLiveRel = MkQualName (MkSchemaName "Limits") (userNameLit "Live")
+limitsManyRel = MkQualName (MkSchemaName "Limits") (userNameLit "ManyCols")
+
+btreeLimitChecks : (0 pg : Pg19Assumed) -> List Failure
+btreeLimitChecks pg = case decodeInputBytes (bytesFromUtf8 btreeLimitsJson) of
+  NotDecoded u => [MkFailure ("btreeLimitsJson does not decode: " ++ u.message)]
+  Decoded i => case mapOutcome fst ((checkSchema pg) i) of
+    Done s => case (dependenciesOf s, relationNamed s limitsDocRel, relationNamed s limitsMetaRel, relationNamed s limitsManyRel) of
+      (Done deps, Found docDecl, Found metaDecl, Found manyDecl) => runChecks s deps docDecl metaDecl manyDecl
+      _ => [MkFailure "btree limits fixture dependencies or relations missing"]
+    _ => [MkFailure "btreeLimitsJson is not admitted"]
+  where
+    runChecks : (s : CheckedSchema) -> Dependencies -> Decl (envOf s) KRelation -> Decl (envOf s) KRelation -> Decl (envOf s) KRelation -> List Failure
+    runChecks s deps docDecl metaDecl manyDecl =
+      let r = rosterOf (envOf s)
+          hDocSimple : Heading r
+          hDocSimple = MkHeading
+            [ MkAttribute (Authored (identLit (userNameLit "a"))) TyText
+            , MkAttribute (Authored (identLit (userNameLit "b"))) TyText
+            , MkAttribute (Authored (identLit (userNameLit "blob"))) TyBytea
+            , MkAttribute (Authored (identLit (userNameLit "body"))) TyText
+            , MkAttribute (Authored (identLit (userNameLit "digest"))) TySha256
+            , MkAttribute (Authored (identLit (userNameLit "edgeFit"))) TyText
+            , MkAttribute (Authored (identLit (userNameLit "edgeOver"))) TyText
+            , MkAttribute (Authored (identLit (userNameLit "id"))) TyInt8 ] Refl
+          refDoc = MkRelRef limitsDocRel hDocSimple (MkNonEmpty (MkNonEmpty 4 []) []) []
+          docA : {ctx : List (Heading r)} -> Expr {r} (hDocSimple :: ctx) TyText
+          docA = ECol (MkRowIx 0 Refl) (MkColIx 0 TyText Refl)
+          docB : {ctx : List (Heading r)} -> Expr {r} (hDocSimple :: ctx) TyText
+          docB = ECol (MkRowIx 0 Refl) (MkColIx 1 TyText Refl)
+          docBody : {ctx : List (Heading r)} -> Expr {r} (hDocSimple :: ctx) TyText
+          docBody = ECol (MkRowIx 0 Refl) (MkColIx 3 TyText Refl)
+          docDigest : {ctx : List (Heading r)} -> Expr {r} (hDocSimple :: ctx) TySha256
+          docDigest = ECol (MkRowIx 0 Refl) (MkColIx 4 TySha256 Refl)
+          docEdgeFit : {ctx : List (Heading r)} -> Expr {r} (hDocSimple :: ctx) TyText
+          docEdgeFit = ECol (MkRowIx 0 Refl) (MkColIx 5 TyText Refl)
+          docEdgeOver : {ctx : List (Heading r)} -> Expr {r} (hDocSimple :: ctx) TyText
+          docEdgeOver = ECol (MkRowIx 0 Refl) (MkColIx 6 TyText Refl)
+          docId : {ctx : List (Heading r)} -> Expr {r} (hDocSimple :: ctx) TyInt8
+          docId = ECol (MkRowIx 0 Refl) (MkColIx 7 TyInt8 Refl)
+          hDocOut : Heading r
+          hDocOut = MkHeading [MkAttribute (Authored (identLit (userNameLit "id"))) TyInt8] Refl
+          docProj : Proj {r} [hDocSimple] (attributes hDocOut)
+          docProj = ProjCons docId ProjNil
+          docRead : List (Expr {r} [hDocSimple] TyBool) -> Rel [] [] hDocOut
+          docRead sel = mkJoin hDocOut (AtomsSnoc AtomsNil (AtomRel refDoc)) sel docProj SetHead
+          docOrdered : List (Expr {r} [hDocSimple] TyBool) -> Rel [] [] hDocSimple
+          docOrdered sel =
+            let proj = ProjCons docA (ProjCons docB (ProjCons (ECol (MkRowIx 0 Refl) (MkColIx 2 TyBytea Refl))
+                       (ProjCons docBody (ProjCons docDigest (ProjCons docEdgeFit (ProjCons docEdgeOver (ProjCons docId ProjNil)))))))
+             in mkOrderLimit (mkJoin hDocSimple (AtomsSnoc AtomsNil (AtomRel refDoc)) sel proj SetHead)
+                  (ExactOrder (MkOrderBy (MkOrderKey docB Asc) []) Unlimited)
+          allIndexesFit : IndexPlan s -> Bool
+          allIndexesFit p = all (\ix => columnsFitBtree s (neToList ix.indexCols)) p.indexes
+          holdsCol : Decl (envOf s) KRelation -> Bits32 -> Index s -> Bool
+          holdsCol relDecl colPos ix = ix.indexRel == relDecl && elem colPos (map columnAt (neToList ix.indexCols))
+          docDemand : List Nat -> SeekDemand s
+          docDemand eqs = MkSeekDemand docDecl (colsAt s docDecl eqs) NoRange []
+                            (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0, 1, 2, 3, 4, 5, 6, 7, 8]) origin nodeAt []
+          -- 1. Cover.dependenciesOf classifies blob(2), body(3), edgeOver(6), refBody(8) as exceeding a B-tree entry,
+          --    and keeps a(0), b(1), digest(4), edgeFit(5), id(7) indexable.
+          depsCheck : List Failure
+          depsCheck = case lookupMap limitsDocRel deps.relations of
+            Missing => [MkFailure "btreeLimits: Doc missing from dependencies"]
+            Found rd =>
+              if sort rd.noByteBound == [2, 3, 6, 8] then []
+                else [MkFailure ("btreeLimits: expected Doc.noByteBound == [2, 3, 6, 8], got " ++ show rd.noByteBound)]
+          -- 2. AtMostBytes 10000 text sought alone is refused UndigestedText (both region and direct planIndexes).
+          bodyAloneRefused : List Failure
+          bodyAloneRefused =
+            let isBodyUndig : Refusal -> Bool
+                isBodyUndig rg = case (rg.at, rg.kind) of
+                  (InDescription p, UndigestedText q a) => p == nodeAt && q == limitsDocRel && a == "body"
+                  _ => False
+                reg : List Failure
+                reg = case demandsOfRel s deps noScans origin nodeAt (docRead [eqOf TyText docBody (EParam "body" TyText)]) of
+                        Refused (MkNonEmpty rg []) => if isBodyUndig rg then [] else [MkFailure "body(10000) alone region refused, not UndigestedText body"]
+                        _ => [MkFailure "body(10000) alone region must be refused UndigestedText"]
+                dir : List Failure
+                dir = case planIndexes s deps [docDemand [3]] of
+                        Refused (MkNonEmpty rg []) => if isBodyUndig rg then [] else [MkFailure "body(10000) alone direct refused, not UndigestedText body"]
+                        _ => [MkFailure "body(10000) alone direct must be refused UndigestedText"]
+             in reg ++ dir
+          -- 3. AtMostBytes 10000 text beside PK digest is admitted, excluded from all B-tree indexes, and kept in residual.
+          bodyKeyedResidual : List Failure
+          bodyKeyedResidual =
+            case demandsOfRel s deps noScans origin nodeAt
+                   (docRead [eqOf TySha256 docDigest (EParam "d" TySha256), eqOf TyText docBody (EParam "body" TyText)]) of
+              Done ds =>
+                let hasResidual : Bool
+                    hasResidual = any (\d => case d.fetch of
+                                    ReadsColumns p _ => map columnAt d.eqCols == [4] && p.residual == [3]
+                                    TargetRow => False) ds
+                    planRes : List Failure
+                    planRes = case planIndexes s deps ds of
+                                Done p => (if all (not . holdsCol docDecl 3) p.plan.indexes then []
+                                             else [MkFailure "body(10000) beside digest planned an index holding body"])
+                                          ++ (if allIndexesFit p.plan then []
+                                                else [MkFailure "body(10000) beside digest produced an oversized index"])
+                                _ => [MkFailure "body(10000) beside digest must be planned"]
+                 in (if hasResidual then [] else [MkFailure "body(10000) beside digest must seek digest(4) with body(3) in residual"]) ++ planRes
+              _ => [MkFailure "body(10000) beside digest must not be refused"]
+          -- 4. Exact single-column boundary: AtMostBytes 2689 fits (2704B), AtMostBytes 2690 exceeds (2712B).
+          edgeBoundaryCheck : List Failure
+          edgeBoundaryCheck =
+            let fitRes : List Failure
+                fitRes = case demandsOfRel s deps noScans origin nodeAt (docRead [eqOf TyText docEdgeFit (EParam "f" TyText)]) of
+                           Done ds => case planIndexes s deps ds of
+                             Done p => (if any (holdsCol docDecl 5) p.plan.indexes then []
+                                          else [MkFailure "edgeFit(2689) must be indexed in a secondary B-tree index"])
+                                       ++ (if allIndexesFit p.plan then []
+                                             else [MkFailure "edgeFit(2689) plan produced an index violating columnsFitBtree"])
+                             _ => [MkFailure "edgeFit(2689) must be planned"]
+                           _ => [MkFailure "edgeFit(2689) must not be refused"]
+                overRes : List Failure
+                overRes = case demandsOfRel s deps noScans origin nodeAt (docRead [eqOf TyText docEdgeOver (EParam "o" TyText)]) of
+                            Refused (MkNonEmpty rg []) => case rg.kind of
+                              UndigestedText q a => if q == limitsDocRel && a == "edgeOver" then [] else [MkFailure "edgeOver(2690) refused wrong column"]
+                              _ => [MkFailure "edgeOver(2690) refused, not UndigestedText"]
+                            _ => [MkFailure "edgeOver(2690) alone must be refused UndigestedText"]
+             in fitRes ++ overRes
+          -- 5. Oversized bytea(10000) and refinement over text(10000) sought alone are refused UndigestedText.
+          byteaAndRefRefused : List Failure
+          byteaAndRefRefused =
+            let blobRes : List Failure
+                blobRes = case planIndexes s deps [docDemand [2]] of
+                            Refused (MkNonEmpty rg []) => case rg.kind of
+                              UndigestedText q a => if q == limitsDocRel && a == "blob" then [] else [MkFailure "blob(10000) refused wrong column"]
+                              _ => [MkFailure "blob(10000) refused, not UndigestedText"]
+                            _ => [MkFailure "blob(10000) alone must be refused UndigestedText"]
+                refRes : List Failure
+                refRes = case planIndexes s deps [docDemand [8]] of
+                           Refused (MkNonEmpty rg []) => case rg.kind of
+                             UndigestedText q a => if q == limitsDocRel && a == "refBody" then [] else [MkFailure "refBody(10000) refused wrong column"]
+                             _ => [MkFailure "refBody(10000) refused, not UndigestedText"]
+                           _ => [MkFailure "refBody(10000) alone must be refused UndigestedText"]
+             in blobRes ++ refRes
+          -- 6. Multi-column secondary index synthesis: two 1500B columns (each fits alone, combined 3024B > 2704B).
+          --    (a) Region read binding a = $1 AND b = $2 trims excess wide column to residual and plans without ICE.
+          --    (b) Region read binding a = $1 ORDER BY b trims order column so index stays <= 2704B without ICE.
+          --    (c) Direct planIndexes call with unkeyed [a, b] refuses KeyTooWide cleanly (no IndexMissesDemand ICE).
+          --    (d) Direct planIndexes call with keyed [digest, a, b] is admitted on PrimaryKeyIndex (no >2704B index).
+          multiColWideChecks : List Failure
+          multiColWideChecks =
+            let regionEq : List Failure
+                regionEq = case demandsOfRel s deps noScans origin nodeAt
+                                  (docRead [eqOf TyText docA (EParam "a" TyText), eqOf TyText docB (EParam "b" TyText)]) of
+                             Done ds =>
+                               let trimmed : Bool
+                                   trimmed = any (\d => case d.fetch of
+                                               ReadsColumns p _ => map columnAt d.eqCols == [0] && p.residual == [1]
+                                               TargetRow => False) ds
+                                   planned : List Failure
+                                   planned = case planIndexes s deps ds of
+                                               Done p => if allIndexesFit p.plan then []
+                                                           else [MkFailure "a(1500)+b(1500) region synthesized an index > 2704B"]
+                                               _ => [MkFailure "a(1500)+b(1500) trimmed region must plan cleanly without ICE"]
+                                in (if trimmed then [] else [MkFailure "a(1500)+b(1500) region must trim b(1) into residual and seek a(0)"]) ++ planned
+                             _ => [MkFailure "a(1500)+b(1500) region must be admitted by trimming wide equality to residual"]
+                regionOrd : List Failure
+                regionOrd = case demandsOfRel s deps noScans origin nodeAt
+                                   (docOrdered [eqOf TyText docA (EParam "a" TyText)]) of
+                              Done ds =>
+                                let orderTrimmed : Bool
+                                    orderTrimmed = all (\d => isNil d.orderCols) ds
+                                    planned : List Failure
+                                    planned = case planIndexes s deps ds of
+                                                Done p => if allIndexesFit p.plan then []
+                                                            else [MkFailure "a(1500) ORDER BY b(1500) synthesized an index > 2704B"]
+                                                _ => [MkFailure "a(1500) ORDER BY b(1500) must plan cleanly without ICE"]
+                                 in (if orderTrimmed then [] else [MkFailure "a(1500) ORDER BY b(1500) must trim b from orderCols"]) ++ planned
+                              _ => [MkFailure "a(1500) ORDER BY b(1500) must not be refused"]
+                directWide : List Failure
+                directWide = case planIndexes s deps [docDemand [0, 1]] of
+                               Refused (MkNonEmpty rg []) => case rg.kind of
+                                 KeyTooWide q _ bytes lim _ =>
+                                   if q == limitsDocRel && bytes > lim && lim == pgBtreeMaxItemBytes then []
+                                     else [MkFailure "direct [a(1500), b(1500)] KeyTooWide had unexpected relation or limit"]
+                                 _ => [MkFailure "direct [a(1500), b(1500)] refused, but not KeyTooWide"]
+                               _ => [MkFailure "direct unkeyed [a(1500), b(1500)] must be refused KeyTooWide, never ICE or oversized index"]
+                directKeyed : List Failure
+                directKeyed = case planIndexes s deps [docDemand [0, 1, 4]] of
+                                Done p => if allIndexesFit p.plan then []
+                                            else [MkFailure "keyed [digest, a, b] synthesized an oversized index"]
+                                _ => [MkFailure "keyed [digest, a, b] must be admitted on PrimaryKeyIndex"]
+             in regionEq ++ regionOrd ++ directWide ++ directKeyed
+          -- 7. 33 non-key columns exceed pgIndexMaxKeys (32): direct planIndexes refuses KeyTooManyAttributes cleanly.
+          tooManyKeysCheck : List Failure
+          tooManyKeysCheck =
+            let cols33 = colsAt s manyDecl [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]
+                dem = MkSeekDemand manyDecl cols33 NoRange [] TargetRow origin nodeAt []
+             in case planIndexes s deps [dem] of
+                  Refused (MkNonEmpty rg []) => case rg.kind of
+                    KeyTooManyAttributes q cnt lim _ =>
+                      if q == limitsManyRel && cnt == 33 && lim == pgIndexMaxKeys then []
+                        else [MkFailure "33-column demand KeyTooManyAttributes had unexpected count or limit"]
+                    _ => [MkFailure "33-column demand refused, but not KeyTooManyAttributes"]
+                  _ => [MkFailure "33-column direct demand must be refused KeyTooManyAttributes"]
+          -- 8. metaEquals-shaped 3-atom natural join: Clause ⋈ Live ⋈ Meta.
+          --    With valueDigest = sha256(Clause.value): admitted, value(4) excluded from indexes and kept in residual.
+          --    Without valueDigest: refused UndigestedText Meta "value".
+          metaEqualsChecks : List Failure
+          metaEqualsChecks =
+            let hClause : Heading r
+                hClause = MkHeading
+                  [ MkAttribute (Authored (identLit (userNameLit "cid"))) TyInt8
+                  , MkAttribute (Authored (identLit (userNameLit "depth"))) TyInt8
+                  , MkAttribute (Authored (identLit (userNameLit "path"))) TyText
+                  , MkAttribute (Authored (identLit (userNameLit "value"))) TyText ] Refl
+                hLive : Heading r
+                hLive = MkHeading
+                  [ MkAttribute (Authored (identLit (userNameLit "identifier"))) TyInt8
+                  , MkAttribute (Authored (identLit (userNameLit "seq"))) TyInt8 ] Refl
+                hMeta : Heading r
+                hMeta = MkHeading
+                  [ MkAttribute (Authored (identLit (userNameLit "depth"))) TyInt8
+                  , MkAttribute (Authored (identLit (userNameLit "identifier"))) TyInt8
+                  , MkAttribute (Authored (identLit (userNameLit "path"))) TyText
+                  , MkAttribute (Authored (identLit (userNameLit "seq"))) TyInt8
+                  , MkAttribute (Authored (identLit (userNameLit "value"))) TyText
+                  , MkAttribute (Authored (identLit (userNameLit "valueDigest"))) TySha256 ] Refl
+                refClause = MkRelRef limitsClauseRel hClause (MkNonEmpty (MkNonEmpty 0 []) []) []
+                refLive = MkRelRef limitsLiveRel hLive (MkNonEmpty (MkNonEmpty 0 []) []) []
+                refMeta = MkRelRef limitsMetaRel hMeta (MkNonEmpty (MkNonEmpty 1 [3, 0, 2, 5]) []) []
+                sha256Expr : {ctx : List (Heading r)} -> Expr {r} ctx TyText -> Lookup (Expr {r} ctx TySha256)
+                sha256Expr e = case applyFn (FnText Sha256Text) [MkAnyExpr TyText e] of
+                  Found x => case asTyped TySha256 x of
+                    IsTyped d => Found d
+                    NotTyped _ => Missing
+                  Missing => Missing
+                hOut : Heading r
+                hOut = MkHeading [MkAttribute (Authored (identLit (userNameLit "identifier"))) TyInt8] Refl
+                outProj : Proj {r} [hMeta, hLive, hClause] (attributes hOut)
+                outProj = ProjCons (ECol (MkRowIx 1 Refl) (MkColIx 0 TyInt8 Refl)) ProjNil
+                -- Row indices in [hMeta, hLive, hClause]: Meta is 0, Live is 1, Clause is 2.
+                baseSel : List (Expr {r} [hMeta, hLive, hClause] TyBool)
+                baseSel =
+                  [ eqOf TyInt8 (ECol (MkRowIx 2 Refl) (MkColIx 0 TyInt8 Refl)) (EParam "cid" TyInt8)
+                  , eqOf TyInt8 (ECol (MkRowIx 1 Refl) (MkColIx 0 TyInt8 Refl)) (EParam "id" TyInt8)
+                  , eqOf TyInt8 (ECol (MkRowIx 0 Refl) (MkColIx 1 TyInt8 Refl)) (ECol (MkRowIx 1 Refl) (MkColIx 0 TyInt8 Refl))
+                  , eqOf TyInt8 (ECol (MkRowIx 0 Refl) (MkColIx 3 TyInt8 Refl)) (ECol (MkRowIx 1 Refl) (MkColIx 1 TyInt8 Refl))
+                  , eqOf TyInt8 (ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl)) (ECol (MkRowIx 2 Refl) (MkColIx 1 TyInt8 Refl))
+                  , eqOf TyText (ECol (MkRowIx 0 Refl) (MkColIx 2 TyText Refl)) (ECol (MkRowIx 2 Refl) (MkColIx 2 TyText Refl))
+                  , eqOf TyText (ECol (MkRowIx 0 Refl) (MkColIx 4 TyText Refl)) (ECol (MkRowIx 2 Refl) (MkColIx 3 TyText Refl)) ]
+                atoms3 : Atoms {r} [] [] [hMeta, hLive, hClause]
+                atoms3 = AtomsSnoc (AtomsSnoc (AtomsSnoc AtomsNil (AtomRel refClause)) (AtomRel refLive)) (AtomRel refMeta)
+                withoutDigest : List Failure
+                withoutDigest =
+                  let q : Rel {r} [] [] hOut
+                      q = mkJoin hOut atoms3 baseSel outProj SetHead in
+                  case demandsOfRel s deps noScans origin nodeAt q of
+                    Refused (MkNonEmpty rg []) => case rg.kind of
+                      UndigestedText qn col => if qn == limitsMetaRel && col == "value" then [] else [MkFailure "metaEquals without valueDigest refused wrong column"]
+                      _ => [MkFailure "metaEquals without valueDigest refused, not UndigestedText"]
+                    _ => [MkFailure "metaEquals without valueDigest must be refused UndigestedText"]
+                withDigest : List Failure
+                withDigest = case sha256Expr (ECol (MkRowIx 2 Refl) (MkColIx 3 TyText Refl)) of
+                  Missing => [MkFailure "metaEquals: sha256Expr did not apply"]
+                  Found sh =>
+                    let q : Rel {r} [] [] hOut
+                        q = mkJoin hOut atoms3 (eqOf TySha256 (ECol (MkRowIx 0 Refl) (MkColIx 5 TySha256 Refl)) sh :: baseSel) outProj SetHead in
+                    case demandsOfRel s deps noScans origin nodeAt q of
+                      Done ds =>
+                        let valueInRes : Bool
+                            valueInRes = any (\d => case d.fetch of
+                                           ReadsColumns p _ => d.demandRel == metaDecl && elem 4 p.residual && not (elem 4 (map columnAt d.eqCols))
+                                           TargetRow => False) ds
+                            planRes : List Failure
+                            planRes = case planIndexes s deps ds of
+                                        Done p => (if all (not . holdsCol metaDecl 4) p.plan.indexes then []
+                                                     else [MkFailure "metaEquals with valueDigest planned an index holding Meta.value"])
+                                                  ++ (if allIndexesFit p.plan then []
+                                                        else [MkFailure "metaEquals with valueDigest synthesized an oversized index"])
+                                        _ => [MkFailure "metaEquals with valueDigest must plan cleanly"]
+                         in (if valueInRes then [] else [MkFailure "metaEquals with valueDigest must keep Meta.value(4) in residual"]) ++ planRes
+                      _ => [MkFailure "metaEquals with valueDigest must not be refused"]
+             in withoutDigest ++ withDigest
+       in depsCheck ++ bodyAloneRefused ++ bodyKeyedResidual ++ edgeBoundaryCheck ++ byteaAndRefRefused
+          ++ multiColWideChecks ++ tooManyKeysCheck ++ metaEqualsChecks
+
 main : IO ()
 main = do
   pg <- assumePg19
@@ -406,7 +761,7 @@ main = do
     Left why => do
       putStrLn ("IndexTest: " ++ why)
       exitWith (ExitFailure 1)
-    Right fx => case allChecks fx ++ speechChecks pg of
+    Right fx => case allChecks fx ++ speechChecks pg ++ btreeLimitChecks pg of
       [] => putStrLn "IndexTest: every check held"
       fs => do
         putStrLn ("IndexTest: " ++ show (length fs) ++ " checks failed")

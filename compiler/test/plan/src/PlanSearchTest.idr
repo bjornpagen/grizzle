@@ -36,6 +36,10 @@ import Grizzle.Logical.Rel
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Claim
 import Grizzle.Logical.KeyedGroups
+import Grizzle.Opt.Rewrite
+import Grizzle.Opt.Passes
+import Grizzle.Opt.Decorrelate
+import Grizzle.Scalar.Registry
 import Grizzle.Sql.Print
 import Grizzle.Sql.Advice
 import Grizzle.Refusal
@@ -759,8 +763,99 @@ failing "Mismatch between: True and False"
 impliedDrops : PinSplit {r = R0} {out = []} (\_ => True) [EParam "pin" TyBool]
 impliedDrops = DropsPin (EParam "pin" TyBool) Refl NoPins
 
+-- Right-nested DJoin chain of depth d: Opt.Passes.costOf evaluates its right side once per node (linear in d, never 2^d).
+rightNestedSemi : (depth : Nat) -> {cenv : List (Heading EmptyRoster)} -> Rel {r = EmptyRoster} [] cenv (MkHeading [] Refl)
+rightNestedSemi Z = mkJoin (MkHeading [] Refl) AtomsNil [] ProjNil SetHead
+rightNestedSemi (S k) =
+  let leaf = mkJoin (MkHeading [] Refl) AtomsNil [] ProjNil SetHead in
+  mkDJoin DSemi leaf (rightNestedSemi k) SemiOut
+
+rightNestedCostOk : Bool
+rightNestedCostOk =
+  let q = rightNestedSemi {cenv = []} 30 in
+  measureOf Simplify q == 122 && measureOf Existence q == 30
+
+LatHEmpty : Heading EmptyRoster
+LatHEmpty = MkHeading [] Refl
+
+LatHParent : Heading EmptyRoster
+LatHParent = MkHeading [MkAttribute (Positional 0 0) TyInt8] Refl
+
+LatHLat : Heading EmptyRoster
+LatHLat = MkHeading [MkAttribute (Positional 1 0) TyInt8, MkAttribute (Positional 1 1) TyInt8] Refl
+
+LatHOut : Heading EmptyRoster
+LatHOut = MkHeading [MkAttribute (Positional 2 0) TyInt8] Refl
+
+latCParent : ColIx {r = EmptyRoster} LatHParent TyInt8
+latCParent = MkColIx 0 TyInt8 Refl
+
+latCLat0 : ColIx {r = EmptyRoster} LatHLat TyInt8
+latCLat0 = MkColIx 0 TyInt8 Refl
+
+latCLat1 : ColIx {r = EmptyRoster} LatHLat TyInt8
+latCLat1 = MkColIx 1 TyInt8 Refl
+
+latCOut0 : ColIx {r = EmptyRoster} LatHOut TyInt8
+latCOut0 = MkColIx 0 TyInt8 Refl
+
+latParentLeft : Rel {r = EmptyRoster} [] [] LatHParent
+latParentLeft = mkJoin LatHParent (AtomsSnoc AtomsNil (AtomRows RowsOfParent LatHParent)) [] (identityProj LatHParent) BagHead
+
+latEqSel : List (Expr {r = EmptyRoster} [LatHLat, LatHEmpty, LatHParent] TyBool)
+latEqSel = case compareMet CmpEq (MkAnyExpr TyInt8 (ECol (MkRowIx 0 Refl) latCLat0))
+                                 (MkAnyExpr TyInt8 (ECol (MkRowIx 2 Refl) latCParent)) of
+             Found e => [e]
+             Missing => []
+
+latArm1 : Rel {r = EmptyRoster} [] [LatHEmpty, LatHParent] LatHLat
+latArm1 = mkJoin LatHLat (AtomsSnoc AtomsNil (AtomRows (RowsOfParam "T") LatHLat)) latEqSel
+                 (ProjCons (ECol (MkRowIx 0 Refl) latCLat0) (ProjCons (ECol (MkRowIx 0 Refl) latCLat1) ProjNil)) SetHead
+
+latArm2 : Rel {r = EmptyRoster} [] [LatHEmpty, LatHParent] LatHLat
+latArm2 = mkJoin LatHLat (AtomsSnoc AtomsNil (AtomRows (RowsOfParam "T") LatHLat)) latEqSel
+                 (ProjCons (ECol (MkRowIx 0 Refl) latCLat0) (ProjCons (ELit TyInt8 (LitInteger 7)) ProjNil)) SetHead
+
+latStep : Rel {r = EmptyRoster} [] [LatHParent] LatHLat
+latStep = mkDJoin DInner (mkJoin LatHEmpty AtomsNil [] ProjNil BagHead) (mkFacetUnion latArm1 latArm2 [])
+                  (InnerOut LatHLat (ProjCons (ECol (MkRowIx 0 Refl) latCLat0) (ProjCons (ECol (MkRowIx 0 Refl) latCLat1) ProjNil)))
+
+-- Projects col 1 of LatHLat while col 0 is fixed to parent.c0 in every arm: SetHead is injective -> LiftsTo.
+latOuterGood : Rel {r = EmptyRoster} [] [LatHParent] LatHOut
+latOuterGood = mkLet latStep (mkJoin LatHOut (AtomsSnoc AtomsNil (AtomLet LatHLat (MkLetIx 0 Refl))) []
+                                     (ProjCons (ECol (MkRowIx 0 Refl) latCLat1) ProjNil) SetHead)
+
+-- Projects only col 0 while col 1 varies across arms: SetHead may deduplicate -> NoLift.
+latOuterBad : Rel {r = EmptyRoster} [] [LatHParent] LatHOut
+latOuterBad = mkLet latStep (mkJoin LatHOut (AtomsSnoc AtomsNil (AtomLet LatHLat (MkLetIx 0 Refl))) []
+                                    (ProjCons (ECol (MkRowIx 0 Refl) latCLat0) ProjNil) SetHead)
+
+latOutProj : Proj {r = EmptyRoster} [LatHOut, LatHParent] (attributes LatHOut)
+latOutProj = ProjCons (ECol (MkRowIx 0 Refl) latCOut0) ProjNil
+
+isLifted : Rel {r = EmptyRoster} [] [] LatHParent -> Rel {r = EmptyRoster} [] [LatHParent] LatHOut
+        -> Proj {r = EmptyRoster} [LatHOut, LatHParent] (attributes LatHOut) -> Bool
+isLifted left right p = case lateralLift left right LatHOut p of
+  LiftsTo _ _ _ _ => True
+  NoLift => False
+  LiftBroken _ => False
+
+-- Opt.Decorrelate.lateralLift lifts `Let (DJoin DInner base (FacetUnion ...)) (Join ... AtomLet 0 ... SetHead)` under
+-- `AtomRows RowsOfParent` iff every unprojected column of the binding is fixed to an outer expression across every arm.
+lateralLiftDInnerOk : Bool
+lateralLiftDInnerOk =
+  isLifted latParentLeft latOuterGood latOutProj && not (isLifted latParentLeft latOuterBad latOutProj)
+
 main : IO ()
 main = do
+  if rightNestedCostOk
+    then putStrLn "right-nested DJoin costOf (depth 30): OK"
+    else do putStrLn "FAIL: right-nested DJoin costOf mismatch"
+            exitWith (ExitFailure 1)
+  if lateralLiftDInnerOk
+    then putStrLn "lateralLift DJoin DInner SetHead soundness: OK"
+    else do putStrLn "FAIL: lateralLift DJoin DInner mismatch"
+            exitWith (ExitFailure 1)
   pg <- assumePg19
   case fixtureOf pg of
     Left why => do putStrLn ("FAIL: " ++ why)

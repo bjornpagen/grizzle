@@ -42,10 +42,11 @@ export
 readAccessor : AccessorSpec -> List (RoleRef ReadRole) -> DbObject ev
 readAccessor a rs = DbFunction (mintReadAccessor a.name a.result a.body rs)
 
-||| A writer role's accessor (over grizzle_w.claims), callable by the writer roles of the claims' grizzle roles.
+||| A writer role's accessor (over grizzle_w.claims), callable by the writer roles of the claims' grizzle roles and the
+||| installation's internals role (for commit-time law judges).
 export
-writeAccessor : AccessorSpec -> List (RoleRef WriterRole) -> DbObject ev
-writeAccessor a ws = DbFunction (mintWriteAccessor a.name a.result a.body ws)
+writeAccessor : AccessorSpec -> List (RoleRef WriterRole) -> RoleRef InternalsRole -> DbObject ev
+writeAccessor a ws internals = DbFunction (mintWriteAccessor a.name a.result a.body ws internals)
 
 -- Declared functions -------------------------------------------------------------------------------------------------
 

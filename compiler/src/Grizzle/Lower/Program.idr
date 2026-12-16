@@ -25,6 +25,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Encoding.Sha256
 import Grizzle.Base.Collections
+import Grizzle.PgAxiom
 import Grizzle.Types
 import Grizzle.LockTable
 import Grizzle.TypeSpelling
@@ -981,6 +982,11 @@ fnParamsOf : RosterSpell r -> SqlNames -> (ps : List (Fin n, SentParam r)) -> Ve
 fnParamsOf _ _ [] = []
 fnParamsOf n ns ((k, c) :: rest) = MkFnParam (paramIdent k) (stmtParamType n ns c) :: fnParamsOf n ns rest
 
+||| Each sent parameter's SQL type, in `$k` order.
+sentTypesOf : RosterSpell r -> SqlNames -> (ps : List (Fin n, SentParam r)) -> Vect (length ps) SqlType
+sentTypesOf _ _ [] = []
+sentTypesOf n ns ((_, c) :: rest) = stmtParamType n ns c :: sentTypesOf n ns rest
+
 ||| Each statement parameter of a write's body as its function binds it: a sent one its function parameter (its place
 ||| among them), a split read's column its local, of the column's array type.
 bindsOf : RosterSpell r -> SqlNames -> (ps : List (StmtParam r)) -> (sent : List (Fin (length ps), SentParam r)) -> Outcome (Vect (length ps) (BodyParam (length sent)))
@@ -998,6 +1004,161 @@ bindsOf n ns ps sent = traverseVect one (indexedV ps)
     traverseVect : (a -> Outcome b) -> Vect m a -> Outcome (Vect m b)
     traverseVect _ [] = Done []
     traverseVect f (x :: xs) = andThen (f x) (\y => mapOutcome (y ::) (traverseVect f xs))
+
+-- Reverse a non-empty list structurally.
+rev1 : List1 a -> List1 a
+rev1 (h ::: t) = go (h ::: []) t
+  where
+    go : List1 a -> List a -> List1 a
+    go acc [] = acc
+    go acc (z :: zs) = go (z ::: forget acc) zs
+
+-- Partition `xs` into consecutive non-empty chunks of at most `S k` elements each, preserving order.
+chunkBy : (k : Nat) -> List a -> List (List1 a)
+chunkBy _ [] = []
+chunkBy k (x :: xs) = go k (x ::: []) xs
+  where
+    go : Nat -> List1 a -> List a -> List (List1 a)
+    go _ acc [] = [rev1 acc]
+    go Z acc (y :: ys) = rev1 acc :: go k (y ::: []) ys
+    go (S rem) acc (y :: ys) = go rem (y ::: forget acc) ys
+
+-- One composite bundle chunk of a write whose sent parameters pass `FUNC_MAX_ARGS` (100): its composite type object in
+-- the internals schema (at most `pgMaxTableColumns = 1,600` attributes), the function parameter taking it, its width
+-- in sent parameters, and each member's statement parameter index, attribute name and SQL type.
+record BuiltChunk (bodyArity : Nat) where
+  constructor MkBuiltChunk
+  comp : CompositeObj
+  fnParam : FnParam
+  width : Nat
+  members : List (Fin bodyArity, SqlIdent, SqlType)
+
+||| How a write function's sent parameters cross PostgreSQL's `FUNC_MAX_ARGS` (100) ceiling at the call site:
+||| - `DirectPack`: at most 100 sent parameters, each passed as its own function argument (`$1 .. $n`).
+||| - `BundledPack`: more than 100 sent parameters, grouped into composite bundle arguments (each holding at most
+|||   `pgMaxTableColumns = 1,600` attributes), constructed at the call site as `ROW(...)::<bundle>` and unpacked inside
+|||   the function body via `BodyParam.FromBundle`.
+data PackLayout : Type where
+  DirectPack : PackLayout
+  BundledPack : List (CompositeObj, Nat) -> PackLayout
+
+||| One write's lowered parameter ABI, unifying direct (<= 100) and composite-bundled (> 100) writes: the function's
+||| parameters (proved within `FUNC_MAX_ARGS = 100`), how every body `$k` binds, the bundle composite types to install
+||| before the function, and the call-site layout (shared by CallMode's prepared statement and LoadMode's apply call).
+record WritePack (bodyArity : Nat) where
+  constructor MkWritePack
+  {arity : Nat}
+  fnParams : Vect arity FnParam
+  0 fits : (arity <= 100) = True
+  binds : Vect bodyArity (BodyParam arity)
+  bundles : List CompositeObj
+  layout : PackLayout
+
+-- Pack a write's statement parameters `ps` (and its sent subset `sent`) into a `WritePack`.
+-- Direct when `length sent <= 100`; otherwise partitioned into composite types of at most `pgMaxTableColumns` (1,600)
+-- attributes (also below `pgMaxTupleColumns = 1,664` for `ROW(...)`), with bundle parameter names `p__0` and
+-- `p__<length ps + idx>` disjoint from every body local `p__1 .. p__<length ps>`.
+packWriteParams : JsonPath -> RootName -> RosterSpell r -> SqlNames -> (ps : List (StmtParam r))
+               -> (sent : List (Fin (length ps), SentParam r)) -> Outcome (WritePack (length ps))
+packWriteParams at root sp ns ps sent =
+  case decEq (length sent <= 100) True of
+    Yes fits =>
+      let fps = fnParamsOf sp ns sent in
+      mapOutcome (\bs => MkWritePack fps fits bs [] DirectPack) (bindsOf sp ns ps sent)
+    No _ =>
+      let typedSent : List (Fin (length ps), SqlType)
+          typedSent = map (\(k, c) => (k, stmtParamType sp ns c)) sent
+          chunks = chunkBy (minus (cast {to = Nat} pgMaxTableColumns) 1) typedSent
+          built = map buildChunk (indexed chunks) in
+      case decEq (length built <= 100) True of
+        No _ => notYet at WriteOverParameterLimit
+        Yes fits =>
+          let fps = fnParamsOfChunks built
+              comps = map (.comp) built
+              layout = BundledPack (map (\b => (b.comp, b.width)) built) in
+          mapOutcome (\bs => MkWritePack fps fits bs comps layout) (bundledBinds built)
+  where
+    numberMembers : Bits32 -> List1 (Fin (length ps), SqlType) -> List1 (Fin (length ps), SqlIdent, SqlType)
+    numberMembers i ((k, t) ::: rest) = (k, spell (ParamName i), t) ::: go (i + 1) rest
+      where
+        go : Bits32 -> List (Fin (length ps), SqlType) -> List (Fin (length ps), SqlIdent, SqlType)
+        go _ [] = []
+        go j ((k', t') :: more) = (k', spell (ParamName j), t') :: go (j + 1) more
+
+    buildChunk : (Nat, List1 (Fin (length ps), SqlType)) -> BuiltChunk (length ps)
+    buildChunk (idx, chunk) =
+      let numbered = numberMembers 1 chunk
+          fields = map (\(_, fld, ty) => MkCompositeField fld ty) numbered
+          ident = spellIn (InternalsSchema root) (Content CompositeType (contentOf CompositeType (bytesFromUtf8
+                    ("bundle\n" ++ joinBy "," (map (\x => identText x.name ++ " " ++ printType x.type) (forget fields))))))
+          comp = MkCompositeObj ident (MkNonEmpty (head fields) (tail fields))
+          paramNum : Bits32
+          paramNum = case idx of
+            Z => 0
+            S _ => cast (length ps + idx)
+          fp = MkFnParam (spell (ParamName paramNum)) (TyNamed ident)
+          mems = forget numbered in
+      MkBuiltChunk comp fp (length mems) mems
+
+    fnParamsOfChunks : (cs : List (BuiltChunk (length ps))) -> Vect (length cs) FnParam
+    fnParamsOfChunks [] = []
+    fnParamsOfChunks (c :: cs) = c.fnParam :: fnParamsOfChunks cs
+
+    lookupInChunks : Fin (length ps) -> (cs : List (BuiltChunk (length ps))) -> Lookup (Fin (length cs), SqlIdent, SqlType)
+    lookupInChunks _ [] = Missing
+    lookupInChunks k (c :: cs) = case findFirst (\(j, _, _) => j == k) c.members of
+      Found (_, fld, ty) => Found (FZ, fld, ty)
+      Missing => mapLookup (\(i, fld, ty) => (FS i, fld, ty)) (lookupInChunks k cs)
+
+    bundledBinds : (cs : List (BuiltChunk (length ps))) -> Outcome (Vect (length ps) (BodyParam (length cs)))
+    bundledBinds cs = traverseVect one (indexedV ps)
+      where
+        one : (Fin (length ps), StmtParam r) -> Outcome (BodyParam (length cs))
+        one (k, p) = case sentOrFilled p of
+          Left f => Done (FromLocal (TyArray (sqlTypeOf sp ns (filledColumn f).attributeTy)))
+          Right _ => case lookupInChunks k cs of
+            Found (i, fld, ty) => Done (FromBundle i fld ty)
+            Missing => ice (Missed (LookupMember MParameter WholeInstallation))
+        traverseVect : (a -> Outcome b) -> Vect m a -> Outcome (Vect m b)
+        traverseVect _ [] = Done []
+        traverseVect f (x :: xs) = andThen (f x) (\y => mapOutcome (y ::) (traverseVect f xs))
+
+-- Slice `xs` into non-empty consecutive groups matching each `(comp, width)` of a `BundledPack`.
+sliceGroups : DeclPath -> List (CompositeObj, Nat) -> List a -> Outcome (List (QualIdent, List1 a))
+sliceGroups _ [] [] = Done []
+sliceGroups path ((comp, w) :: rest) xs =
+  case take w xs of
+    (y :: ys) =>
+      if length (y :: ys) == w
+        then mapOutcome ((comp.name, y ::: ys) ::) (sliceGroups path rest (drop w xs))
+        else ice (LengthsDiffer PairStatementParameters (SubjectDecl path))
+    [] => ice (LengthsDiffer PairStatementParameters (SubjectDecl path))
+sliceGroups path _ _ = ice (LengthsDiffer PairStatementParameters (SubjectDecl path))
+
+-- The prepared statement calling a write function: direct (`SELECT * FROM <internals>.w__…($1, …) AS __c`) for
+-- `DirectPack`, or wrapping each chunk in `ROW($i, …)::<bundle>` for `BundledPack`, still binding all `n` sent
+-- parameters `$1 .. $n` directly so the caller's encoder and runtime contract stay unchanged.
+callStmtOf : {n : Nat} -> JsonPath -> DeclPath -> RootName -> Obj -> PackLayout -> Vect n SqlType -> List Column -> Outcome (Stmt ev)
+callStmtOf _ _ root fn DirectPack sentTypes columns = Done (internalCallStmt root fn sentTypes columns)
+callStmtOf at path root fn (BundledPack chunks) sentTypes columns =
+  andThen (sliceGroups path chunks (finsBelow n)) $ \groups =>
+  let q = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectStar ::: [])
+            [FromInstalled (Internals root fn) (map bundleArg groups) (spell (Fixed LocalC)) (FnCols [])] NoWhere [] NoHaving))
+            [] NoLimit NoOffset in
+  andThen (withinLimits at (StmtSelect q)) $ \_ =>
+  mapOutcome (\adv => mkStmt q adv sentTypes columns) (noRelation (BodySelect q))
+  where
+    finsBelow : (k : Nat) -> List (Fin k)
+    finsBelow Z = []
+    finsBelow (S k) = FZ :: map FS (finsBelow k)
+    bundleArg : (QualIdent, List1 (Fin n)) -> SqlExpr n NotNull
+    bundleArg (ty, i0 ::: is) = ECast (ERow (EParam i0 ::: paramExprs is)) (TyNamed ty)
+
+-- Pack a load's apply-function call arguments into the write function's bundle composites when `BundledPack`.
+packLoadArgs : DeclPath -> PackLayout -> List (SqlExpr 0 NotNull) -> Outcome (List (SqlExpr 0 NotNull))
+packLoadArgs _ DirectPack args = Done args
+packLoadArgs path (BundledPack chunks) args =
+  mapOutcome (map (\(ty, e0 ::: es) => ECast (ERow (e0 ::: es)) (TyNamed ty))) (sliceGroups path chunks args)
 
 ||| A write's split reads as its function fills them, in split-read order: each its SELECT, run once under its advice,
 ||| its columns gathered into the locals of its `SplitColumn n` parameters (exactly its heading's columns, in its
@@ -1316,6 +1477,7 @@ judgesOf root advice at writers binds fps probes = traverseO one probes
     owner = roleRef (MkRoleObj (spell (InternalsRole root)) InternalsRole ())
     param : (Fin ar, BodyParam args) -> FnParam
     param (k, FromArg i) = MkFnParam (spell (ParamName (cast (S (finToNat k))))) (index i fps).type
+    param (k, FromBundle _ _ ty) = MkFnParam (spell (ParamName (cast (S (finToNat k))))) ty
     param (k, FromLocal ty) = MkFnParam (spell (ParamName (cast (S (finToNat k))))) ty
     -- the judge's parameters: each body parameter it binds, at its type
     judgeParams : List (Fin ar) -> List FnParam
@@ -1368,7 +1530,7 @@ judgesOf root advice at writers binds fps probes = traverseO one probes
 ||| parameters alone.
 lowerWrite : (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {p : IndexPlan cs} -> AdmittedPrograms cs -> WireEnv (rosterOf (envOf cs)) -> RootName -> CatalogRender (rosterOf (envOf cs)) -> SchemaObjects
           -> IndexNames p.indexes -> List (LoadSeeks cs p) -> DdlRoles -> AdviceMode -> {cat : Catalogue} -> (rp : RobustPlan cat) -> PlannedWrite {r = rosterOf (envOf cs)} v p cat rp
-          -> Outcome (ProgramSpec (installationEvidence rp), List (DbObject (installationEvidence rp)), List JudgedFn)
+          -> Outcome (ProgramSpec (installationEvidence rp), List (DbObject (installationEvidence rp)), List JudgedFn, List CompositeObj, List (RoleRef WriterRole))
 lowerWrite cs admitted env root cr objs names loads rs advice rp w =
   let ir = writeIR w
       path = (writeRef w).path
@@ -1406,7 +1568,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
           let backs = map snd answered
               outs = map fst answered in
           andThen (refusalsOf {k = length members} cs env sts probes (concatMap (\(_, _, es) => es) parts)) (\refusals =>
-          andThen (bindsOf env.speller ns (writeParams w) sent) (\binds =>
+          andThen (packWriteParams ir.at root env.speller ns (writeParams w) sent) (\pack =>
           andThen (fillsOf {rp} (writeParams w) (writeSplitReads w)) (\(fills, filled) =>
           -- Each fill tagged by the stratum of the change it feeds: the first stratum's lead the function, a later
           -- stratum's run right before that stratum's first statement, after every statement of the strata before it.
@@ -1426,9 +1588,11 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
           andThen (case footprintOf rp (writeProgramIx w) of
                      Right fp => callFootprintOf path members fp
                      Left _ => ice (Rejected KeyFromMixedSources (SubjectDecl path))) (\footprint =>
-          andThen (judgesOf root advice ir.at writers binds (fnParamsOf env.speller ns sent) probes) (\judged =>
-          let checks = map RunCheck runChecks ++ map fst judged in
-          andThen (traverseO (perRole members rps (fnParamsOf env.speller ns sent) binds gates before stmts checks outs lock) (neToList (writeProofs w))) (\calls =>
+          andThen (judgesOf root advice ir.at writers pack.binds pack.fnParams probes) (\judged =>
+          let checks = map RunCheck runChecks ++ map fst judged
+              sentTypes = sentTypesOf env.speller ns sent
+              bundledWriters = if isNil pack.bundles then [] else writers in
+          andThen (traverseO (perRole members rps sentTypes pack gates before stmts checks outs lock) (neToList (writeProofs w))) (\calls =>
           -- each expected conflict: its key's name as the DDL mints it, and its arm (a call's or a load's alike)
           andThen (traverseO (\e => mapOutcome (\n => MkExpectedArmSpec n (armTagName e.arm))
                                (constraintIdent cs (MkDecl e.constraint))) ir.expected) (\arms =>
@@ -1437,9 +1601,9 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
                 mapOutcome (\roles =>
                   (MkProgramSpec path (writeRef w).digest path.declName.name.userNameText members
                      (map (\b => (b.readKey, Array (Record (b.output ++ childWires b.children)))) backs) Columns varlenaMax
-                     (WriteCase refusals backs footprint arms) roles Ungated adm, map (.object) calls, concatMap snd judged))
+                     (WriteCase refusals backs footprint arms) roles Ungated adm, map (.object) calls, concatMap snd judged, pack.bundles, bundledWriters))
                   (rolesMap (map (\c => (c.principal, c.call)) calls))
-              LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged)) (loadOf members refusals footprint arms calls adm)))))))))))))))))))))
+              LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged, pack.bundles, bundledWriters)) (loadOf pack.layout members refusals footprint arms calls adm)))))))))))))))))))))
   where
     -- the writer roles of the principals the write serves: the callers of its judges
     writers : List (RoleRef WriterRole)
@@ -1587,32 +1751,31 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
       mapOutcome (\bs => (MkBackOut rb.statement (byPlan rb.advice rb.advised) cols kids, MkReadBackSpec (propKey (identNameText rb.name)) outs shapes) :: bs)
         (backsOf k'' rest))))
 
-    perRole : {args : Nat} -> (members : List InputMember) -> List (RootParam (length members) WholeInput)
-           -> Vect args FnParam -> Vect (length (writeParams w)) (BodyParam args)
+    perRole : {sentCount : Nat} -> (members : List InputMember) -> List (RootParam (length members) WholeInput)
+           -> Vect sentCount SqlType -> WritePack (length (writeParams w))
            -> List (SqlExpr (length (writeParams w)) NotNull) -> List (SplitFill (installationEvidence rp) (length (writeParams w)))
            -> List (PlStmt (installationEvidence rp) (length (writeParams w)))
            -> List (FnCheck (installationEvidence rp) (length (writeParams w)))
            -> List (BackOut (installationEvidence rp) (length (writeParams w)))
            -> LockStatement (installationEvidence rp) (writeRef w).path
            -> WriteProof v (writeRef w) -> Outcome (RoleWrite (installationEvidence rp) (length members))
-    perRole members rps fps binds gates before body checks outs lock wp =
+    perRole members rps sentTypes pack gates before body checks outs lock wp =
       let principal = writePrincipal wp in
       case rolesOf rs principal of
         Missing => ice (Missed (LookupMember MPrincipal (SubjectDecl principal)))
         Found (readRole, writerRole) =>
-          case decEq (args <= 100) True of
-            No _ => notYet (writeIR w).at WriteOverParameterLimit
-            Yes fits =>
-              let fbody = MkFnBody [] gates (guardsOf (sentOf (writeParams w))) (patternsOf (sentOf (writeParams w))) before lock body checks (ReturnsOut outs)
-                  content = contentOf WriteFn (bytesFromUtf8 (declPathKey (writeRef w).path ++ "\n" ++ digestHex (writeRef w).digest ++ "\n"
-                              ++ identText (roleIdent writerRole) ++ "\n"
-                              ++ joinBy "," (toList (map (\p => printType p.type) fps)) ++ "\n"
-                              ++ joinBy "," (map (\(_, t) => printType t) (forget (fnColumns fbody))) ++ "\n" ++ printFnBody advice binds fbody))
-                  name = spellIn (InternalsSchema root) (Content WriteFn content)
-                  spec = MkFnSpec WriteFunction (writeRef w).path name fps fits binds fbody
-                  call = internalCallStmt root (Content WriteFn content) (map (.type) fps) (map (\(v, t) => MkColumn (identText v) t) (forget (fnColumns fbody))) in
-              mapOutcome (\prepared => MkRoleWrite principal.declName.name prepared (fnObject spec writerRole readRole advice) content name writerRole readRole)
-                (preparedOf call members rps)
+          let sentW = sentOf (writeParams w)
+              fbody = MkFnBody [] gates (guardsOf sentW) (patternsOf sentW) before lock body checks (ReturnsOut outs)
+              content = contentOf WriteFn (bytesFromUtf8 (declPathKey (writeRef w).path ++ "\n" ++ digestHex (writeRef w).digest ++ "\n"
+                          ++ identText (roleIdent writerRole) ++ "\n"
+                          ++ joinBy "," (toList (map (\p => printType p.type) pack.fnParams)) ++ "\n"
+                          ++ joinBy "," (map (\(_, t) => printType t) (forget (fnColumns fbody))) ++ "\n" ++ printFnBody advice pack.binds fbody))
+              name = spellIn (InternalsSchema root) (Content WriteFn content)
+              spec = MkFnSpec WriteFunction (writeRef w).path name pack.fnParams pack.fits pack.binds fbody in
+          andThen (callStmtOf (writeIR w).at (writeRef w).path root (Content WriteFn content) pack.layout sentTypes
+                     (map (\(v, t) => MkColumn (identText v) t) (forget (fnColumns fbody)))) $ \call =>
+          mapOutcome (\prepared => MkRoleWrite principal.declName.name prepared (fnObject spec writerRole readRole advice) content name writerRole readRole)
+            (preparedOf call members rps)
 
     rolesMap : List (UserName, a) -> Outcome (TotalMap UserName a)
     rolesMap xs = Done (mapFromList xs)
@@ -1667,10 +1830,10 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
     -- function once over every surviving document; the program's call is the apply function's, after one COPY a stage.
     -- Its refusals are the write function's (a refusal it raises after the laws fails the whole load, as a write does);
     -- its outcome is the refused documents' rows, which the runtime reads by position.
-    loadOf : (members : List InputMember) -> List (RefusalSpec (installationEvidence rp) (length members)) -> CallFootprint (length members) -> List ExpectedArmSpec
+    loadOf : PackLayout -> (members : List InputMember) -> List (RefusalSpec (installationEvidence rp) (length members)) -> CallFootprint (length members) -> List ExpectedArmSpec
           -> List (RoleWrite (installationEvidence rp) (length members)) -> Admission
           -> Outcome (ProgramSpec (installationEvidence rp), List (DbObject (installationEvidence rp)))
-    loadOf members refusals footprint arms calls adm =
+    loadOf layout members refusals footprint arms calls adm =
       let ir = writeIR w
           path = (writeRef w).path in
       andThen (case findFirst (\l => l.load.path == path) loads of
@@ -1683,7 +1846,8 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
       andThen (signatureOf cs (sqlNamesOf root env.codebook) (sentOf (writeParams w)) []) $ \sig =>
       andThen (case lockStatement rp (writeProgramIx w) ({ inputs := lockInputs stages ++ filter scalarInput sig.inputs } sig) of { Right l => Done l; Left e => Internal e }) $ \lock =>
       andThen (copiesOf members (forget stages.inputs) (forget stages.copies)) $ \copies =>
-      andThen (traverseO (applyOf members gates lock stages.paramsFill stages.params advised stages.argsOf) calls) $ \applies =>
+      andThen (packLoadArgs path layout stages.argsOf) $ \writeArgs =>
+      andThen (traverseO (applyOf members gates lock stages.paramsFill stages.params advised writeArgs) calls) $ \applies =>
       case copies of
         [] => ice (WasEmpty (EmptyOf MParameter) (SubjectDecl path))
         (c :: cc) =>
@@ -1955,7 +2119,7 @@ rankUsesOf rs = concatMap useOf
 ||| (Ddl.Rank.rankTable, filled from its table in the transaction that creates it), its Insert, Delete and Apply (kept by
 ||| the stored relation's maintenance), and the Select of each direction a page reads, every function SECURITY DEFINER
 ||| owned by the internals role; the internals role's privileges they run with (USAGE on each schema, SELECT on the
-||| ranked table's scope and order columns, every privilege the upkeep takes on the node table) and, where row security
+||| ranked table's scope and order columns, every privilege maintenance takes on the node table) and, where row security
 ||| governs the ranked table (`authority`'s), its policy over every row for the internals role, so no caller's view
 ||| hides a row its positions count; each Select callable by its pages' read roles, through the internals schema. A
 ||| stored relation's rank is kept by its maintenance (its row hook, Apply); a rank over a base table a write program
@@ -2048,8 +2212,10 @@ record Parts where
   judged : List JudgedFn
   ||| Each positioned page's rank index, by its pages' read roles.
   ranks : List RankUse
-  ||| ROW-ABI: each relation input's row type, created before every function and judge that takes it.
+  ||| ROW-ABI: each relation input's row type and each bundled write's parameter composite, created before every function and judge that takes it.
   rowTypes : List (DbObject (installationEvidence robust))
+  ||| Writer roles of bundled (>100 parameter) writes: each needs USAGE on the internals schema to declare unpacked row-array locals.
+  bundledWriters : List (RoleRef WriterRole)
 
 ||| A role's admission of the programs it serves (those whose roles name it), in the programs' order: every open one by
 ||| name, and, where any is gated, one read-only statement selecting each gated program's admission term (Admission's
@@ -2095,10 +2261,15 @@ lowerParts ls cb sp objs advice pc loads =
       andThen (loginObjects (schemaOf ls) root rs) (\(logins, loginObjs) =>
       andThen (gatherAll (lowerMaintenance (schemaOf ls) root sp.catalogue rs advice (plannedWrites pc)) (plannedMaintenance pc)) (\maintained =>
       andThen inputRowTypes (\rowTypeObjs =>
-        Done (MkParts (plannedCatalogueOf pc) (plannedRobust pc) (reads ++ snapshots ++ map (\(s, _, _) => s) writes) rs
+        let bundleObjs : List (DbObject (installationEvidence (plannedRobust pc)))
+            bundleObjs = map DbComposite (concatMap (\(_, _, _, bs, _) => bs) writes)
+            allComposites = nubBy (\a, b => case (a, b) of { (DbComposite x, DbComposite y) => x.name == y.name; _ => False })
+                              (rowTypeObjs ++ bundleObjs) in
+        Done (MkParts (plannedCatalogueOf pc) (plannedRobust pc) (reads ++ snapshots ++ map (\(s, _, _, _, _) => s) writes) rs
                 (map DbRole (concatMap (\g => [readRoleObj g, writerRoleObj g]) (grizzleRoles rs)) ++ loginObjs) logins
-                (the (List (DbObject (installationEvidence (plannedRobust pc)))) (internalsUsage root rs) ++ concatMap (\(_, os, _) => os) writes) root maintained
-                (concatMap (\(_, _, js) => js) writes) (rankUsesOf rs (plannedReads pc)) rowTypeObjs))))))
+                (the (List (DbObject (installationEvidence (plannedRobust pc)))) (internalsUsage root rs) ++ concatMap (\(_, os, _, _, _) => os) writes) root maintained
+                (concatMap (\(_, _, js, _, _) => js) writes) (rankUsesOf rs (plannedReads pc)) allComposites
+                (concatMap (\(_, _, _, _, bw) => bw) writes)))))))
   where
     -- A snapshot's body is a read of the snapshot's path: lowered with its snapshot's other bodies (lowerSnapshot),
     -- never as a program of its own.
@@ -2258,6 +2429,142 @@ readGatesOf ls = if any gated (logicalPrograms ls) then SomeReadGated else NoRea
     gated (ReadLogical r) = not (null r.readGates)
     gated (WriteLogical _) = False
 
+-- Every user or internals schema referenced by a type or function inside any lowered SQL statement or SECURITY DEFINER
+-- function must grant USAGE to the role that executes it: inlined constant relations (`unnest(ARRAY[...::"s"."T"])`),
+-- literal domain/enum casts, and SECURITY INVOKER claim accessors can name types in an ancestor layer schema that holds
+-- no table the role queries directly. Deriving missing USAGE grants directly from the lowered SQL/DDL AST guarantees no
+-- executing role hits PostgreSQL 42501 ("permission denied for schema ...") on a type or function it names.
+referencedSchemaUsage : RootName -> List SqlIdent -> DdlRoles -> List (ProgramSpec ev) -> List (RoleRef WriterRole)
+                     -> List (DbObject ev) -> List (DbObject ev) -> List (DbObject ev)
+referencedSchemaUsage root userSchemas roles programs bundledWriters claims existing =
+  dedup (existingUsage existing) (internalsGrants ++ writerGrants ++ readerOwnerGrants ++ readRoleGrants)
+  where
+    internals : SqlIdent
+    internals = spell (InternalsSchema root)
+    knownSchemas : List SqlIdent
+    knownSchemas = internals :: userSchemas
+    internalsRole : RoleRef InternalsRole
+    internalsRole = roleRef (MkRoleObj (spell (InternalsRole root)) InternalsRole ())
+    readerOwner : RoleRef ReaderOwnerRole
+    readerOwner = readerOwnerRef root
+
+    lookupSchema : CatalogName -> List SqlIdent
+    lookupSchema c = case findFirst (\s => catalogName s == c) knownSchemas of
+      Found s => [s]
+      Missing => []
+
+    schemasOfKeys : List ObjKey -> List SqlIdent
+    schemasOfKeys = concatMap (\k => case k of
+      TypeRelKey qc => lookupSchema qc.schema
+      FunctionKey qc => lookupSchema qc.schema
+      _ => [])
+
+    stmtSchemas : Stmt ev -> List SqlIdent
+    stmtSchemas st =
+      let refs = foldr typeRefs (sqlBodyRefs (snd (stmtBody st)) []) (stmtParams st) in
+      schemasOfKeys (objectRefs refs)
+
+    mutual
+      childStmts : ChildSpec ev k -> List (Stmt ev)
+      childStmts (MkChildSpec _ _ sp _ grand) = sp.statement :: childrenStmts grand
+
+      childrenStmts : List (ChildSpec ev k) -> List (Stmt ev)
+      childrenStmts [] = []
+      childrenStmts (c :: cs) = childStmts c ++ childrenStmts cs
+
+    pageStmts : PageSpec ev k -> List (Stmt ev)
+    pageStmts (KeysetSpec f a _) = [f.statement, a.statement]
+    pageStmts (BidirectionalSpec f a l b _) = [f.statement, a.statement, l.statement, b.statement]
+    pageStmts (PositionedSpec at) = [at.statement]
+
+    refusalStmts : List (RefusalSpec ev k) -> List (Stmt ev)
+    refusalStmts = concatMap (\r => case r.violating of
+      ViolatingFromDetail => []
+      ViolatingFromRead sp => [sp.statement])
+
+    gateStmts : CallGate ev -> List (Stmt ev)
+    gateStmts Ungated = []
+    gateStmts (GatedBy s) = [s]
+
+    admissionSchemas : Admission -> List SqlIdent
+    admissionSchemas Open = []
+    admissionSchemas (GatedOn e) = schemasOfKeys (objectRefs (exprRefs e []))
+
+    programSchemas : ProgramSpec ev -> List SqlIdent
+    programSchemas (MkProgramSpec _ _ _ _ _ _ _ shape calls gate adm) =
+      let stmts = gateStmts gate ++ case shape of
+            ReadCase _ sp kids => sp.statement :: childrenStmts kids
+            RoleReadCase _ => map (\(_, sp) => sp.statement) (mapToList calls)
+            PageCase form kids => pageStmts form ++ childrenStmts kids
+            SnapshotCase bodies => concatMap (\b => b.prepared.statement :: childrenStmts b.children) (forget bodies)
+            WriteCase rs _ _ _ => map (\(_, sp) => sp.statement) (mapToList calls) ++ refusalStmts rs
+            LoadCase _ rs _ _ => map (\(_, sp) => sp.statement) (mapToList calls) ++ refusalStmts rs in
+      concatMap stmtSchemas stmts ++ admissionSchemas adm
+
+    readRolesOfName : UserName -> List (RoleRef ReadRole)
+    readRolesOfName u =
+      concatMap (\g => if g.path.declName.name == u then case rolesOf roles g.path of { Found (r, _) => [r]; Missing => [] } else [])
+        (grizzleRoles roles)
+
+    readRoleGrants : List (DbObject ev)
+    readRoleGrants = concatMap (\p =>
+      let schs = programSchemas p
+          rs = concatMap readRolesOfName (roleNames p) in
+      concatMap (\r => map (\s => DbGrant ReadRole (GrantUsage s r)) schs) rs) programs
+
+    internalsFnSchemas : DbObject ev -> List SqlIdent
+    internalsFnSchemas o@(DbFunction f) = case fnSecurity f of
+      DefinerOwnedBy owner _ => if owner == roleIdent internalsRole then schemasOfKeys (objDeps o) else []
+      Invoker => []
+    internalsFnSchemas _ = []
+
+    -- SECURITY INVOKER claim accessors callable by the internals role run under the internals role's privileges
+    -- inside commit-time judges; if an arm-scoped accessor casts directly to a user-schema base type, the internals
+    -- role needs USAGE on that schema too.
+    internalsClaimSchemas : DbObject ev -> List SqlIdent
+    internalsClaimSchemas o@(DbFunction f) =
+      if elem (roleIdent internalsRole) (fnCallers f) then schemasOfKeys (objDeps o) else []
+    internalsClaimSchemas _ = []
+
+    internalsGrants : List (DbObject ev)
+    internalsGrants =
+      map (\s => DbGrant InternalsRole (GrantUsage s internalsRole))
+        (concatMap internalsFnSchemas existing ++ concatMap internalsClaimSchemas claims)
+
+    writerObjGrants : DbObject ev -> List (DbObject ev)
+    writerObjGrants o@(DbWriteFunction wf) =
+      let w = writeOwnerRef wf in
+      map (\s => DbGrant WriterRole (GrantUsage s w)) (schemasOfKeys (objDeps o))
+    writerObjGrants _ = []
+
+    writerGrants : List (DbObject ev)
+    writerGrants =
+      concatMap writerObjGrants existing
+        ++ map (\w => DbGrant WriterRole (GrantUsage internals w)) bundledWriters
+
+    readerOwnerSchemas : DbObject ev -> List SqlIdent
+    readerOwnerSchemas o@(DbFunction f) = case fnSecurity f of
+      DefinerOwnedBy owner _ => if owner == roleIdent readerOwner then schemasOfKeys (objDeps o) else []
+      Invoker => []
+    readerOwnerSchemas _ = []
+
+    readerOwnerGrants : List (DbObject ev)
+    readerOwnerGrants =
+      map (\s => DbGrant ReaderOwnerRole (GrantUsage s readerOwner)) (concatMap readerOwnerSchemas existing)
+
+    existingUsage : List (DbObject ev) -> List (SqlIdent, SqlIdent)
+    existingUsage [] = []
+    existingUsage (DbGrant _ (GrantUsage sch r) :: rest) = (sch, roleIdent r) :: existingUsage rest
+    existingUsage (_ :: rest) = existingUsage rest
+
+    dedup : List (SqlIdent, SqlIdent) -> List (DbObject ev) -> List (DbObject ev)
+    dedup _ [] = []
+    dedup seen (o@(DbGrant _ (GrantUsage sch r)) :: rest) =
+      if any (\(a, b) => a == sch && b == roleIdent r) seen
+        then dedup seen rest
+        else o :: dedup ((sch, roleIdent r) :: seen) rest
+    dedup seen (o :: rest) = o :: dedup seen rest
+
 objectsOf : (ls : LogicalSet) -> List (WatchProgram (schemaOf ls)) -> PolicyViews (SetRoster ls) -> DerivedPrivileges -> SchemaObjects -> CatalogRender (SetRoster ls)
          -> InstallerPrivilege -> AdviceMode -> List (ReleasedRead (SetRoster ls)) -> (ps : Parts)
          -> Outcome (InstallationObjects (installationEvidence ps.robust))
@@ -2279,9 +2586,13 @@ objectsOf ls watches views privileges schema render installer advice released ps
   andThen (sqlToolObjects (schemaOf ls) ps.root (endpoints (bindingsOf ls))) (\tools =>
   andThen (maintenanceObjects (schemaOf ls) ps.root render authority (authority ++ clocks ++ claims) ps.maintained ps.judged) (\maintained =>
   andThen (rankObjects ps.root advice schema.tables authority ps.functions ps.ranks) (\ranked =>
-  let maintenance = maintained ++ ranked in
-  Done (MkInstallationObjects ps.roleObjects (internalsObjects ps.root ps.logins advice) (helperObjects (schemaOf ls) render ps.root authority surface (maintenance ++ ps.functions) (map DbTable schema.tables))
-          schema clocks changes claims authority (ps.rowTypes ++ maintenance) (surface ++ tools) ps.functions)))))))))))
+  let maintenance = maintained ++ ranked
+      internalsObjs = internalsObjects ps.root ps.logins advice
+      helpers = helperObjects (schemaOf ls) render ps.root authority surface (maintenance ++ ps.functions) (map DbTable schema.tables)
+      existing = internalsObjs ++ helpers ++ clocks ++ changes ++ claims ++ authority ++ maintenance ++ surface ++ tools ++ ps.functions
+      extraUsage = referencedSchemaUsage ps.root schema.schemas ps.roles ps.programs ps.bundledWriters claims existing in
+  Done (MkInstallationObjects ps.roleObjects internalsObjs helpers
+          schema clocks changes claims authority (ps.rowTypes ++ maintenance) (surface ++ tools) (extraUsage ++ ps.functions))))))))))))
 
 ||| What generating one checked installation writes, lowered from it once: every program's spec (its module value and
 ||| its prepared statements), every login's spec (its module value and data file), and every DDL object in creation

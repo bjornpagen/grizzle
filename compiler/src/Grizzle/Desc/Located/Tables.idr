@@ -874,10 +874,14 @@ outerSteps OTool FZ (FS (FS (FS FZ))) = \[c, p, t0, u] => toolUi {t = MkTool p t
 outerSteps OSqlTool FZ FZ = \[a, b, l] => sqlToolAudit {q = MkSqlTool l b a}
 outerSteps OSqlTool FZ (FS FZ) = \[a, b, l] => sqlToolBudget {q = MkSqlTool l b a}
 outerSteps OSqlTool FZ (FS (FS FZ)) = \[a, b, l] => sqlToolLogin {q = MkSqlTool l b a}
-outerSteps OCsp FZ FZ = \[b, c0, f, r] => cspBaseUri {c = MkCsp c0 r f b}
-outerSteps OCsp FZ (FS FZ) = \[b, c0, f, r] => cspConnect {c = MkCsp c0 r f b}
-outerSteps OCsp FZ (FS (FS FZ)) = \[b, c0, f, r] => cspFrame {c = MkCsp c0 r f b}
-outerSteps OCsp FZ (FS (FS (FS FZ))) = \[b, c0, f, r] => cspResource {c = MkCsp c0 r f b}
+outerSteps OCsp FZ FZ = \[b, bs, c0, cs, f, fs, r, rs] => cspBaseUri {c = MkCsp c0 r f b cs rs fs bs}
+outerSteps OCsp FZ (FS FZ) = \[b, bs, c0, cs, f, fs, r, rs] => cspBaseUriSettings {c = MkCsp c0 r f b cs rs fs bs}
+outerSteps OCsp FZ (FS (FS FZ)) = \[b, bs, c0, cs, f, fs, r, rs] => cspConnect {c = MkCsp c0 r f b cs rs fs bs}
+outerSteps OCsp FZ (FS (FS (FS FZ))) = \[b, bs, c0, cs, f, fs, r, rs] => cspConnectSettings {c = MkCsp c0 r f b cs rs fs bs}
+outerSteps OCsp FZ (FS (FS (FS (FS FZ)))) = \[b, bs, c0, cs, f, fs, r, rs] => cspFrame {c = MkCsp c0 r f b cs rs fs bs}
+outerSteps OCsp FZ (FS (FS (FS (FS (FS FZ))))) = \[b, bs, c0, cs, f, fs, r, rs] => cspFrameSettings {c = MkCsp c0 r f b cs rs fs bs}
+outerSteps OCsp FZ (FS (FS (FS (FS (FS (FS FZ)))))) = \[b, bs, c0, cs, f, fs, r, rs] => cspResource {c = MkCsp c0 r f b cs rs fs bs}
+outerSteps OCsp FZ (FS (FS (FS (FS (FS (FS (FS FZ))))))) = \[b, bs, c0, cs, f, fs, r, rs] => cspResourceSettings {c = MkCsp c0 r f b cs rs fs bs}
 outerSteps OMcpResource FZ FZ = \[n, t] => resourceTextName {n} {t}
 outerSteps OMcpResource FZ (FS FZ) = \[n, t] => resourceTextText {n} {t}
 outerSteps OMcpResource (FS FZ) FZ = \[b, c, h, n] => resourceAppBorder {b} {c} {h} {n}
@@ -1164,7 +1168,7 @@ outerReach OConfirmField = (((), ((), ((), ()))), (((), ((), ((), ()))), ((), ((
 outerReach OConfirm = ((), ((OConfirmField ** Refl), ((), ())))
 outerReach OTool = ((OConfirm ** Refl), ((), ((), ((OToolUi ** Refl), ()))))
 outerReach OSqlTool = ((), ((), ((), ())))
-outerReach OCsp = ((), ((), ((), ((), ()))))
+outerReach OCsp = ((), ((), ((), ((), ((), ((), ((), ((), ()))))))))
 outerReach OMcpResource = (((), ((), ())), ((), ((OCsp ** Refl), ((), ((), ())))))
 outerReach OPathSegment = (((), ()), ((), ()))
 outerReach ORoute = ((), ((OPathSegment ** Refl), ((), ())))

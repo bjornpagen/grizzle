@@ -84,16 +84,16 @@ export interface CopyDb<L extends string> {
 }
 
 /** The service key of login `login`'s query sessions. */
-export const QueryDb = {
+export const QueryDb = Object.freeze({
 	of: <L extends string>(login: L): Context.Service<QueryDb<L>, Session> =>
 		Context.Service<QueryDb<L>, Session>(`@bjornpagen/grizzle-run/session/QueryDb/${login}`)
-}
+})
 
 /** The service key of login `login`'s load sessions. */
-export const CopyDb = {
+export const CopyDb = Object.freeze({
 	of: <L extends string>(login: L): Context.Service<CopyDb<L>, Session> =>
 		Context.Service<CopyDb<L>, Session>(`@bjornpagen/grizzle-run/session/CopyDb/${login}`)
-}
+})
 
 /**
  * A watch hub's login: the role holding EXECUTE on its installation's two hub functions (watch_poll, watch_gc) and

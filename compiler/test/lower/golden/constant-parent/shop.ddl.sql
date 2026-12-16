@@ -153,6 +153,7 @@ GRANT USAGE ON SCHEMA "Shop" TO "w__Shop__clerk";
 CREATE TYPE "__grizzle__Shop".t__biyefglf7xzyh2237gtsy6u7ktysovcf74ymi7ooo5p3scef3gka AS ("name" text, "sku" "Shop"."Sku");
 CREATE TYPE "__grizzle__Shop".t__omsfkraofhtlwxwh4sbqurkh3tfjwtrzyu67ozw2xua45pmypjba AS ("author" text, "body" text, "productName" text, "sku" "Shop"."Sku");
 CREATE TYPE "__grizzle__Shop".t__26niddklv7s26ogo7mnjdqvf3f7sutzgqxf77kk5nisz2mi6bm5a AS ("colour" text, "kind" text, "sku" "Shop"."Sku");
+GRANT USAGE ON SCHEMA "__grizzle__Shop" TO "w__Shop__clerk";
 GRANT USAGE ON SCHEMA "__grizzle__Shop" TO "r__Shop__clerk";
 GRANT "w__Shop__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Shop" TO "w__Shop__clerk";

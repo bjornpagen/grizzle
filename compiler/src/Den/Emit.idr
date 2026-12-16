@@ -171,7 +171,7 @@ endOf ps ended alias e =
     ((c, s) :: rest) =>
       let out = TUnion (outputOf c s ::: map (\(c', s') => outputOf c' s') rest)
           reads = \(c', s') => any (\m => case sourceOf c' (memberName m) of { FromKeys => False; _ => True }) (input s'.spec)
-          o = if any reads leaves then tsNameLit "o" else tsNameLit "_o" in
+          o = if not (isNil rest) || any reads leaves then tsNameLit "o" else tsNameLit "_o" in
       Done ( DTypeAlias alias out
            , ( EArrow [tsNameLit "k", o] body
              , TRun TyDenEnd [TRef alias [], literals (forget s.logins), literals (map (.userNameText) (roleNames s.spec))] ) )

@@ -1,5 +1,11 @@
 import * as R from "@bjornpagen/grizzle-run"
-import type { Json, JsonObject } from "@bjornpagen/grizzle-text/json"
+import {
+	type Json,
+	type JsonObject,
+	isArray,
+	isObject,
+	jsonObject
+} from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Effect } from "effect"
 import { type CallError, RequestRefused } from "#edge/errors.ts"
 import type { EndpointCall } from "#edge/generated.ts"
@@ -19,22 +25,62 @@ export interface Caller<L extends string, Name extends string, C> {
 	readonly claims: C
 }
 
+const attestedViewsOf = (payload: JsonObject): Arr.NonEmptyReadonlyArray<JsonObject> => {
+	const attested = payload.members.get("attested")
+	if (attested === undefined || !isObject(attested)) {
+		return [payload]
+	}
+	const memberships = attested.members.get("memberships")
+	if (memberships === undefined || !isArray(memberships) || memberships.items.length === 0) {
+		return [payload]
+	}
+	const views: Array<JsonObject> = []
+	for (const entry of memberships.items) {
+		if (!isObject(entry)) {
+			continue
+		}
+		const merged = new Map<string, Json>(attested.members)
+		for (const [k, v] of entry.members) {
+			merged.set(k, v)
+		}
+		const top = new Map<string, Json>(payload.members)
+		top.set("attested", jsonObject(merged))
+		views.push(jsonObject(top))
+	}
+	return Arr.isReadonlyArrayNonEmpty(views) ? views : [payload]
+}
+
 /**
  * Who a verified Clerk payload names as `role`: its claims decoded by the role (R.Role claims), then R.principal fixing
- * who calls; refused with the claim's path where the payload holds no claims of the role. Every caller of a role
- * passes here: a generated endpoint's `authorize` and a host's own session reader (mount.ts callerPrincipal).
+ * who calls; refused with the claim's path where the payload holds no claims of the role. When `attested.memberships`
+ * holds attested Organization memberships (oauth/attest.ts principalPayload), each membership is projected atomically
+ * onto `attested` in order so generated `g.attested` claim decoders (`c.at(p, ["attested", ...])`) match the caller's
+ * attested membership while refusing empty memberships and never mixing attributes across memberships. Every caller of
+ * a role passes here: a generated endpoint's `authorize` and a host's own session reader (mount.ts callerPrincipal).
  */
 export const callerOf = <L extends string, Name extends string, C>(
 	role: R.Role<L, Name, C>,
 	payload: JsonObject
 ): R.Encoded<Caller<L, Name, C>> => {
-	const claims = role.claims(payload)
-	return claims.tag === "InputRefused"
-		? claims
-		: {
+	const [first, ...rest] = attestedViewsOf(payload)
+	let refusal = role.claims(first)
+	if (refusal.tag === "Encoded") {
+		return {
+			tag: "Encoded",
+			value: { principal: R.principal(role, refusal.value), claims: refusal.value }
+		}
+	}
+	for (const view of rest) {
+		const claims = role.claims(view)
+		if (claims.tag === "Encoded") {
+			return {
 				tag: "Encoded",
 				value: { principal: R.principal(role, claims.value), claims: claims.value }
 			}
+		}
+		refusal = claims
+	}
+	return refusal
 }
 
 /**

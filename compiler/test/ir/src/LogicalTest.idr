@@ -28,6 +28,7 @@ import System
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Roster
 import Grizzle.Schema.Env
 import Grizzle.TypeSpelling
 import Grizzle.Scalar.Registry
@@ -1114,9 +1115,23 @@ instFailures =
   ++ rowReplaceFailures [] ++ rowReplaceFailures [hQ]
   ++ paramFailures ++ rowsFailures ++ renameRowFailures ++ instExprFailures
 
+allFinsLinearFailures : List Failure
+allFinsLinearFailures =
+  concatMap (\n => failIf (map finToNat (toList (allFinsLinear n)) /= natsBelow n) "allFinsLinear ascending order" (show n))
+            (the (List Nat) [0, 1, 7, 1000])
+  ++ failIf (map (\sl => finToNat sl.slotIx) (toList (slotsOfKind R KRefinement)) /= [0, 1]) "slotsOfKind exact order" "KRefinement"
+  where
+    natsBelow : Nat -> List Nat
+    natsBelow Z = []
+    natsBelow (S k) = go 0 (S k)
+      where
+        go : Nat -> Nat -> List Nat
+        go _ Z = []
+        go i (S m) = i :: go (S i) m
+
 main : IO ()
 main = do
-  let failures = maskFailures ++ equalityFailures ++ renameFailures ++ computeFailures ++ lineageFailures ++ instFailures
+  let failures = maskFailures ++ equalityFailures ++ renameFailures ++ computeFailures ++ lineageFailures ++ instFailures ++ allFinsLinearFailures
   case failures of
     [] => putStrLn ("grizzle-logical-test: every check holds (" ++ show termCount ++ " relational terms, "
                     ++ show (length termSet) ++ " scalar terms, " ++ show (length termSet * length termSet) ++ " pairs)")

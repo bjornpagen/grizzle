@@ -327,9 +327,13 @@ export const work = <W extends Principal<string, string>, In, Out, Fail, Env, S>
 		let lastSkipped: Option.Option<TaskRef> = Option.none()
 		for (;;) {
 			const left = yield* remaining
-			if (Duration.toMillis(left) < handler.leaseMillis) return worked
+			if (Duration.toMillis(left) < handler.leaseMillis) {
+				return worked
+			}
 			const next = yield* callWithin(callMillis)(programs.next(who))
-			if (next.tag === "Idle") return worked
+			if (next.tag === "Idle") {
+				return worked
+			}
 			const done = yield* one(next.task)
 			worked.push(done)
 			if (done.tag === "Skipped") {
@@ -479,15 +483,20 @@ export const latest = (cron: Cron, minuteMillis: number): Latest => {
 	for (let year = now.year; year > now.year - gregorianCycleYears; year--) {
 		const thisYear = year === now.year
 		for (let month = thisYear ? now.month : 12; month >= 1; month--) {
-			if (!holds(cron.month, month)) continue
+			if (!holds(cron.month, month)) {
+				continue
+			}
 			const thisMonth = thisYear && month === now.month
 			for (let day = thisMonth ? now.day : daysIn(year, month); day >= 1; day--) {
 				const days = daysFromCivil(year, month, day)
-				if (!holds(cron.dayOfMonth, day) || !holds(cron.dayOfWeek, (((days + 4) % 7) + 7) % 7))
+				if (!holds(cron.dayOfMonth, day) || !holds(cron.dayOfWeek, (((days + 4) % 7) + 7) % 7)) {
 					continue
+				}
 				const thisDay = thisMonth && day === now.day
 				for (let hour = thisDay ? now.hour : 23; hour >= 0; hour--) {
-					if (!holds(cron.hour, hour)) continue
+					if (!holds(cron.hour, hour)) {
+						continue
+					}
 					for (let minute = thisDay && hour === now.hour ? now.minute : 59; minute >= 0; minute--) {
 						if (holds(cron.minute, minute)) {
 							return { tag: "At", atMillis: ((days * 24 + hour) * 60 + minute) * 60_000 }
@@ -549,11 +558,19 @@ export interface Worker<W extends Principal<string, string>, Env, S> {
 
 /**
  * A kind's handler as its programs take it. `Handlers<Kinds, S>` maps each kind to the handler of exactly that kind's
- * input, output and failure, so the handler a kind's key finds is that kind's: the one site this pairing, which
- * TypeScript cannot follow through a record's entries, is asserted.
+ * input, output and failure, so the handler a kind's key finds is that kind's: TypeScript cannot follow this pairing
+ * through a record's entries.
  */
-const handlerOf = <S>(handler: unknown): Handler<unknown, never, never, S> =>
-	handler as Handler<unknown, never, never, S>
+const provedHandler: <S>(
+	handler: Handler<never, unknown, unknown, S>
+) => asserts handler is Handler<unknown, never, never, S> = () => undefined
+
+const handlerOf = <S>(
+	handler: Handler<never, unknown, unknown, S>
+): Handler<unknown, never, never, S> => {
+	provedHandler(handler)
+	return handler
+}
 
 /** Each kind of `flow` bound to its handler: one handler a kind, none missing, none twice, each typed by its kind. */
 export const workers = <
@@ -604,12 +621,16 @@ export const drain = <
 		let busy = true
 		while (busy) {
 			const left = yield* remaining
-			if (!Duration.isGreaterThan(left, Duration.zero)) break
+			if (!Duration.isGreaterThan(left, Duration.zero)) {
+				break
+			}
 			const kept = yield* housekeep(flow, who, callMillis)
 			const passed = yield* Effect.forEach(bound, (w) => w.pass(who, callMillis))
 			const pass = Arr.flatten(passed)
 			passes += 1
-			worked.push(...pass)
+			Arr.forEach(pass, (item) => {
+				worked.push(item)
+			})
 			busy =
 				Arr.some(kept.lapsed, (l) => l.tag === "ended") ||
 				Arr.some(pass, (w) => w.tag !== "Skipped")
@@ -676,7 +697,9 @@ export const inProcess = <F extends string, A, E, R>(serves: Serves<F, A, E, R>)
 			while (rung.length > 0) {
 				const batch = rung.splice(0)
 				const delivered = yield* Effect.forEach(batch, (w) => serves[w.flow](w.minuteMillis))
-				served.push(...delivered)
+				Arr.forEach(delivered, (item) => {
+					served.push(item)
+				})
 			}
 			return served
 		})
@@ -951,8 +974,10 @@ const isCommitted = <Ks extends RefusalKeys, A>(
 ): outcome is {
 	readonly tag: "committed"
 	readonly documents: ReadonlyArray<DocumentOutcome<Ks, Exclude<A, { readonly tag: "committed" }>>>
-} =>
-	typeof outcome === "object" && outcome !== null && "tag" in outcome && outcome.tag === "committed"
+} => {
+	const value: unknown = outcome
+	return typeof value === "object" && value !== null && "tag" in value && value.tag === "committed"
+}
 
 /**
  * One end program that is a load (a commit through the app's load: its rows staged by COPY), bound with its input:

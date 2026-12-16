@@ -4,8 +4,8 @@
 |||   2. LATENT-2 (Lower.Program.selectLabelsOf + end-to-end write readBack): write read-backs projecting
 |||      ItemMark (SelectTerm _ (Labelled x)) lower cleanly on both BodySingle and BodyUnion.
 |||   3. LATENT-8 (Lower.LoadStage + Emit.Js + Emit.Codecs): LoadMode binary COPY refuses inet, cidr, money
-|||      (top-level, refined, and in sum arms) and vector inside a sum arm cleanly with CopiedWithoutBinaryForm
-|||      instead of ICEing with NoBinaryForm, while CallMode and top-level WVector binary COPY succeed end-to-end.
+|||      (root-level, refined, and in sum arms) and vector inside a sum arm cleanly with CopiedWithoutBinaryForm
+|||      instead of ICEing with NoBinaryForm, while CallMode and root-level WVector binary COPY succeed end-to-end.
 module LatentLowerTest
 
 import Data.List
@@ -260,7 +260,7 @@ checkEndToEndOk pg json = case decodeInputBytes (bytesFromUtf8 json) of
       other => Left ("lower failed: " ++ failOf other)
     other => Left ("checkInstallation failed: " ++ failOf other)
 
--- Top-level TyVector in LoadMode lowers end-to-end via WVector binary COPY (never refused as CopiedWithoutBinaryForm).
+-- Root-level TyVector in LoadMode lowers end-to-end via WVector binary COPY (never refused as CopiedWithoutBinaryForm).
 checkTopVectorLowersBinaryCopy : (0 pg : Pg19Assumed) -> Either String ()
 checkTopVectorLowersBinaryCopy pg = case decodeInputBytes (bytesFromUtf8 (loadScalarDesc "load" "vec" "{\"dimensions\":3,\"kind\":\"vector\"}")) of
   NotDecoded u => Left ("decode error: " ++ u.message)
@@ -270,9 +270,123 @@ checkTopVectorLowersBinaryCopy pg = case decodeInputBytes (bytesFromUtf8 (loadSc
         Done decls =>
           let js = printTs Js (MkTsModule decls) in
           okIf (isInfixOf "vectorNonZero" js && isInfixOf "FORMAT binary" js)
-            ("expected top-level vector binary COPY in emitted JS, got: " ++ js)
+            ("expected root-level vector binary COPY in emitted JS, got: " ++ js)
         other => Left ("moduleValues failed: " ++ failOf other)
-      other => Left ("expected Done for top-level vector LoadMode, got " ++ failOf other)
+      other => Left ("expected Done for root-level vector LoadMode, got " ++ failOf other)
+    other => Left ("checkInstallation failed: " ++ failOf other)
+
+------------------------------------------------------------------------------------------------------------------------
+-- Over-100 parameter writes: composite bundling past PostgreSQL's FUNC_MAX_ARGS (100)
+
+natRange : Nat -> List Nat
+natRange n = go 0 n
+  where
+    go : Nat -> Nat -> List Nat
+    go _ Z = []
+    go i (S k) = i :: go (S i) k
+
+pad3 : Nat -> String
+pad3 i =
+  if i < 10 then "00" ++ show i
+  else if i < 100 then "0" ++ show i
+  else show i
+
+wideWriteDesc : String -> Nat -> Nat -> Bool -> String
+wideWriteDesc mode nRels nScalars withReadBack =
+  let text32 = "{\"bytes\":{\"bytes\":32,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}"
+      relIdx = natRange nRels
+      scIdx = natRange nScalars
+      rName : Nat -> String
+      rName i = "R" ++ pad3 i
+      rpName : Nat -> String
+      rpName i = "r" ++ pad3 i
+      sName : Nat -> String
+      sName i = "s" ++ pad3 i
+      relPols = map (\i => "{\"principal\":\"writer\",\"relation\":\"" ++ rName i ++ "\",\"rows\":{\"kind\":\"all\"}}") relIdx
+      sumPol = "{\"principal\":\"writer\",\"relation\":\"Summary\",\"rows\":{\"kind\":\"all\"}}"
+      policies = joinBy "," (relPols ++ [sumPol])
+      relDecls = map (\i => "{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":" ++ text32 ++ ",\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"" ++ rName i ++ "\"}") relIdx
+      scAttr : Nat -> String
+      scAttr Z = "{\"name\":\"" ++ sName 0 ++ "\",\"type\":{\"kind\":\"refinement\",\"name\":\"Tag\"},\"writing\":{\"kind\":\"caller\"}}"
+      scAttr i = "{\"name\":\"" ++ sName i ++ "\",\"type\":" ++ text32 ++ ",\"writing\":{\"kind\":\"caller\"}}"
+      sumDecl = "{\"definition\":{\"attributes\":[" ++ joinBy "," (map scAttr scIdx) ++ "],\"key\":[\"" ++ sName 0 ++ "\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"group\",\"lockGroup\":\"SummaryKey\"},\"kind\":\"insertOnly\"}},\"name\":\"Summary\"}"
+      relations = joinBy "," (relDecls ++ [sumDecl])
+      relParams = map (\i => "{\"name\":\"" ++ rpName i ++ "\",\"type\":{\"heading\":[{\"name\":\"id\",\"type\":" ++ text32 ++ "}],\"kind\":\"relation\"}}") relIdx
+      scParam : Nat -> String
+      scParam Z = "{\"name\":\"" ++ sName 0 ++ "\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"refinement\",\"name\":\"Tag\"}}}"
+      scParam i = "{\"name\":\"" ++ sName i ++ "\",\"type\":{\"kind\":\"scalar\",\"type\":" ++ text32 ++ "}}"
+      params = joinBy "," (relParams ++ map scParam scIdx)
+      relChanges = map (\i => "{\"branches\":[{\"guards\":[],\"tuples\":{\"kind\":\"param\",\"name\":\"" ++ rpName i ++ "\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"" ++ rName i ++ "\"}}") relIdx
+      sumProj = joinBy "," (map (\i => "{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"" ++ sName i ++ "\"}},\"name\":\"" ++ sName i ++ "\"}") scIdx)
+      sumChange = "{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[" ++ sumProj ++ "],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"Summary\"}}"
+      changes = joinBy "," (sumChange :: relChanges)
+      reads = if withReadBack
+        then "[{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"added\",\"relation\":\"Summary\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"" ++ sName 0 ++ "\",\"kind\":\"attribute\"}},\"name\":\"" ++ sName 0 ++ "\"}],\"selection\":[]}],\"kind\":\"rules\"},\"name\":\"added\"}]"
+        else "[]" in
+  "{\"description\":{\"root\":\"Wide\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[{\"firstInsert\":\"any\",\"key\":[{\"name\":\"" ++ sName 0 ++ "\",\"type\":{\"kind\":\"refinement\",\"name\":\"Tag\"}}],\"locking\":{\"kind\":\"keyed\"},\"name\":\"SummaryKey\",\"retention\":{\"kind\":\"kept\"}}],\"loginRoles\":[{\"connections\":8,\"name\":\"app\",\"principals\":[\"writer\"],\"slaMillis\":1000}],\"name\":\"Wide\",\"policies\":[" ++ policies ++ "],\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"writer\",\"opens\":[],\"reads\":[],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[\"publishWide\"]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[{\"base\":{\"bytes\":{\"bytes\":32,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[{\"flags\":[\"u\"],\"source\":\"^[a-z0-9_-]+$\"}]},\"check\":{\"kind\":\"none\"},\"name\":\"Tag\"}],\"relations\":[" ++ relations ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[{\"expected\":[],\"gates\":[],\"mode\":\"" ++ mode ++ "\",\"name\":\"publishWide\",\"outcome\":[],\"params\":[" ++ params ++ "],\"reads\":" ++ reads ++ ",\"strata\":[{\"changes\":[" ++ changes ++ "],\"lets\":[]}]}],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+
+checkWideCallBundled : (0 pg : Pg19Assumed) -> AdviceMode -> Either String ()
+checkWideCallBundled pg advice = case decodeInputBytes (bytesFromUtf8 (wideWriteDesc "call" 88 19 True)) of
+  NotDecoded u => Left ("decode error: " ++ u.message)
+  Decoded inp => case checkInstallation pg Fresh authorsOnly inp of
+    Done ci => case lower BootstrapSuperuser advice ci noBundleImports of
+      Done lp =>
+        let ddl = unlines (installationDdl (loweredObjects lp)) in
+        case moduleValues (servedBy (loweredLogins lp)) (loweredPrograms lp) (loweredLogins lp) of
+          Done decls =>
+            let js = printTs Js (MkTsModule decls) in
+            if not (isInfixOf "(p__0 \"__grizzle__Wide\".t__" ddl)
+              then Left "expected 1-arg bundled write function signature (p__0 \"__grizzle__Wide\".t__...)"
+            else if not (isInfixOf ":= ($1).p__1;" ddl && isInfixOf ":= ($1).p__107;" ddl)
+              then Left "expected DECLARE unpacking of ($1).p__1 .. ($1).p__107"
+            else if not (isInfixOf "IF NOT ($1 IS NOT NULL) THEN" ddl)
+              then Left "expected bundle NULL guard in write function body"
+            else if not (isInfixOf "GRANT USAGE ON SCHEMA \"__grizzle__Wide\" TO \"w__Wide__writer\"" ddl)
+              then Left "expected USAGE grant on internals schema for bundled writer role"
+            else if not (isInfixOf "ROW($1::" js && isInfixOf "$107::" js)
+              then Left "expected ROW($1::..., $107::...)::bundle in emitted JS call statement"
+            else Right ()
+          other => Left ("moduleValues failed: " ++ failOf other)
+      other => Left ("lower failed: " ++ failOf other)
+    other => Left ("checkInstallation failed: " ++ failOf other)
+
+checkWideCallBoundaryDirect : (0 pg : Pg19Assumed) -> Either String ()
+checkWideCallBoundaryDirect pg = case decodeInputBytes (bytesFromUtf8 (wideWriteDesc "call" 85 15 True)) of
+  NotDecoded u => Left ("decode error: " ++ u.message)
+  Decoded inp => case checkInstallation pg Fresh authorsOnly inp of
+    Done ci => case lower BootstrapSuperuser AdviceOff ci noBundleImports of
+      Done lp =>
+        let ddl = unlines (installationDdl (loweredObjects lp)) in
+        case moduleValues (servedBy (loweredLogins lp)) (loweredPrograms lp) (loweredLogins lp) of
+          Done decls =>
+            let js = printTs Js (MkTsModule decls) in
+            if isInfixOf "IF NOT ($1 IS NOT NULL) THEN" ddl
+              then Left "100-parameter write must stay direct without a bundle guard"
+            else if isInfixOf "ROW($1::" js
+              then Left "100-parameter write must call directly without ROW(...) bundling"
+            else if not (isInfixOf "$100::" js)
+              then Left "expected $100 direct parameter in emitted JS"
+            else Right ()
+          other => Left ("moduleValues failed: " ++ failOf other)
+      other => Left ("lower failed: " ++ failOf other)
+    other => Left ("checkInstallation failed: " ++ failOf other)
+
+checkWideLoadBundled : (0 pg : Pg19Assumed) -> Either String ()
+checkWideLoadBundled pg = case decodeInputBytes (bytesFromUtf8 (wideWriteDesc "load" 102 3 False)) of
+  NotDecoded u => Left ("decode error: " ++ u.message)
+  Decoded inp => case checkInstallation pg Fresh authorsOnly inp of
+    Done ci => case lower BootstrapSuperuser AdviceOff ci noBundleImports of
+      Done lp =>
+        let ddl = unlines (installationDdl (loweredObjects lp)) in
+        case moduleValues (servedBy (loweredLogins lp)) (loweredPrograms lp) (loweredLogins lp) of
+          Done _ =>
+            if not (isInfixOf "(p__0 \"__grizzle__Wide\".t__" ddl)
+              then Left "expected bundled write function under LoadMode (>100 params)"
+            else if not (isInfixOf ":= ($1).p__105;" ddl)
+              then Left "expected 105 bundled params unpacked in LoadMode write function"
+            else Right ()
+          other => Left ("moduleValues failed: " ++ failOf other)
+      other => Left ("lower failed: " ++ failOf other)
     other => Left ("checkInstallation failed: " ++ failOf other)
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -320,7 +434,11 @@ main = do
         , ("LATENT-8 end-to-end LoadMode sum arm refined vector(3) refuses cleanly", checkEndToEndRefused pg (SpellVector 3 Refl) "payload" loadSumRefinedVectorDesc)
         , ("LATENT-8 control CallMode inet succeeds", checkEndToEndOk pg (loadScalarDesc "call" "ip" "{\"kind\":\"inet\"}"))
         , ("LATENT-8 control CallMode cidr succeeds", checkEndToEndOk pg (loadScalarDesc "call" "net" "{\"kind\":\"cidr\"}"))
-        , ("LATENT-8 control LoadMode top-level vector lowers via WVector binary COPY", checkTopVectorLowersBinaryCopy pg)
+        , ("LATENT-8 control LoadMode root-level vector lowers via WVector binary COPY", checkTopVectorLowersBinaryCopy pg)
+        , ("OVER-100 CallMode 107 params (88 rels + 19 scalars, AdviceOff) bundles cleanly", checkWideCallBundled pg AdviceOff)
+        , ("OVER-100 CallMode 107 params (88 rels + 19 scalars, AdviceOn) bundles cleanly", checkWideCallBundled pg AdviceOn)
+        , ("OVER-100 CallMode 100 params boundary stays DirectPack", checkWideCallBoundaryDirect pg)
+        , ("OVER-100 LoadMode 105 params (102 rels + 3 scalars) bundles cleanly", checkWideLoadBundled pg)
         ]
   ok <- report results
   if ok

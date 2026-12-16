@@ -300,13 +300,19 @@ alsoRaise Total    g = g
 alsoRaise MayRaise _ = MayRaise
 
 public export
+atomGradeIn : List RaiseGrade -> Atom {r} renv cenv h -> RaiseGrade
+atomGradeIn _   (AtomRel _)      = Total
+atomGradeIn _   (AtomDerived _)  = Total
+atomGradeIn env (AtomLet _ ix)   = case indexList (letPos ix) env of
+  Found g => g
+  Missing => MayRaise
+atomGradeIn _   (AtomRows _ _)   = Total
+atomGradeIn _   (AtomValues _ _) = Total
+atomGradeIn _   (AtomCall _ _ _) = MayRaise
+
+public export
 atomGrade : Atom {r} renv cenv h -> RaiseGrade
-atomGrade (AtomRel _)      = Total
-atomGrade (AtomDerived _)  = Total
-atomGrade (AtomLet _ _)    = MayRaise
-atomGrade (AtomRows _ _)   = Total
-atomGrade (AtomValues _ _) = Total
-atomGrade (AtomCall _ _ _) = MayRaise
+atomGrade = atomGradeIn []
 
 mutual
   ||| A scalar term's grade: it may raise where it calls a declared function (`ECall`), whose totality the registry does
@@ -364,12 +370,16 @@ builtinGrade (BSeries l h) = alsoRaise (exprGrade l) (exprGrade h)
 builtinGrade (BSumArm _ c _ _) = exprGrade c
 
 public export
-atomsGrade : Atoms {r} renv cenv out -> RaiseGrade
-atomsGrade AtomsNil           = Total
-atomsGrade (AtomsSnoc rest a) = alsoRaise (atomGrade a) (atomsGrade rest)
+atomsGradeIn : List RaiseGrade -> Atoms {r} renv cenv out -> RaiseGrade
+atomsGradeIn _   AtomsNil                 = Total
+atomsGradeIn env (AtomsSnoc rest a)       = alsoRaise (atomGradeIn env a) (atomsGradeIn env rest)
 -- a builtin's functions raise on no argument of their types (substr, strpos, string_to_array, generate_series of
 -- int8): it raises where its arguments do
-atomsGrade (AtomsBuiltin rest b hd) = alsoRaise (builtinGrade b) (atomsGrade rest)
+atomsGradeIn env (AtomsBuiltin rest b hd) = alsoRaise (builtinGrade b) (atomsGradeIn env rest)
+
+public export
+atomsGrade : Atoms {r} renv cenv out -> RaiseGrade
+atomsGrade = atomsGradeIn []
 
 public export
 projGrade : Proj {r} ctx fs -> RaiseGrade
@@ -417,22 +427,36 @@ doutGrade (InnerOut _ p) = projGrade p
 doutGrade (MarkOut _ p)  = projGrade p
 
 mutual
-  ||| A term's grade: every evaluation it makes.
+  ||| A term's grade under enclosing let-binding grades (innermost first): every evaluation it makes. A let read whose
+  ||| binding is in `env` takes its binding's grade; a free let read outside `env` stays conservatively `MayRaise`.
   public export
-  relGrade : Rel {r} renv cenv h -> RaiseGrade
-  relGrade (Join _ atoms sel p _ _)   = alsoRaise (atomsGrade atoms) (alsoRaise (exprsGrade sel) (projGrade p))
-  relGrade (GroupBy _ input g _)      = alsoRaise (relGrade input) (groupingGrade g)
-  relGrade (OrderLimit input spec _)  =
-    alsoRaise (relGrade input) (alsoRaise (orderGrade (specOrder spec)) (limitGrade (specLimit spec)))
-  relGrade (FacetUnion a b rest _)    = alsoRaise (relGrade a) (alsoRaise (relGrade b) (armsGrade rest))
-  relGrade (Fix base arm _)           = alsoRaise (relGrade base) (relGrade arm)
-  relGrade (Let bound body _)         = alsoRaise (relGrade bound) (relGrade body)
-  relGrade (DJoin _ left right out _) = alsoRaise (relGrade left) (alsoRaise (relGrade right) (doutGrade out))
+  relGradeIn : List RaiseGrade -> Rel {r} renv cenv h -> RaiseGrade
+  relGradeIn env (Join _ atoms sel p _ _)   = alsoRaise (atomsGradeIn env atoms) (alsoRaise (exprsGrade sel) (projGrade p))
+  relGradeIn env (GroupBy _ input g _)      = alsoRaise (relGradeIn env input) (groupingGrade g)
+  relGradeIn env (OrderLimit input spec _)  =
+    alsoRaise (relGradeIn env input) (alsoRaise (orderGrade (specOrder spec)) (limitGrade (specLimit spec)))
+  relGradeIn env (FacetUnion a b rest _)    = alsoRaise (relGradeIn env a) (alsoRaise (relGradeIn env b) (armsGradeIn env rest))
+  relGradeIn env (Fix base arm _)           =
+    let bg = relGradeIn env base in
+    alsoRaise bg (relGradeIn (bg :: env) arm)
+  relGradeIn env (Let bound body _)         =
+    let bg = relGradeIn env bound in
+    alsoRaise bg (relGradeIn (bg :: env) body)
+  relGradeIn env (DJoin _ left right out _) = alsoRaise (relGradeIn env left) (alsoRaise (relGradeIn env right) (doutGrade out))
 
   public export
-  armsGrade : List (Rel {r} renv cenv h) -> RaiseGrade
-  armsGrade []        = Total
-  armsGrade (a :: as) = alsoRaise (relGrade a) (armsGrade as)
+  armsGradeIn : List RaiseGrade -> List (Rel {r} renv cenv h) -> RaiseGrade
+  armsGradeIn _   []        = Total
+  armsGradeIn env (a :: as) = alsoRaise (relGradeIn env a) (armsGradeIn env as)
+
+||| A term's grade: every evaluation it makes.
+public export
+relGrade : Rel {r} renv cenv h -> RaiseGrade
+relGrade = relGradeIn []
+
+public export
+armsGrade : List (Rel {r} renv cenv h) -> RaiseGrade
+armsGrade = armsGradeIn []
 
 ||| The grade of an existence test's arms read as predicates: a region of no atom's selection; any other arm stands as
 ||| its own test, which no rule reads as a predicate.

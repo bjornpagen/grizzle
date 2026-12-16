@@ -137,6 +137,7 @@ CREATE POLICY "writer__insert__policy" ON "Timeback"."Follow" AS PERMISSIVE FOR 
 GRANT USAGE ON SCHEMA "Timeback" TO "r__Timeback__writer";
 GRANT USAGE ON SCHEMA "Timeback" TO "w__Timeback__writer";
 CREATE TYPE "__grizzle__Timeback".t__atsqetd62bmm63rud6xe6yyeb2vonkrmkgeoj725jfxki5hquqwa AS ("identifier" "Timeback"."DocumentIdentifier", "kind" "Timeback"."DocumentRoot", "revision" int8, "seq" int8);
+GRANT USAGE ON SCHEMA "__grizzle__Timeback" TO "w__Timeback__writer";
 GRANT USAGE ON SCHEMA "__grizzle__Timeback" TO "r__Timeback__writer";
 GRANT "w__Timeback__writer" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Timeback" TO "w__Timeback__writer";

@@ -1560,22 +1560,22 @@ below res facts lo hi =
   if elem (l, h) facts then Found Stated else successorOf res l h
 
 mutual
-  ||| A Desc term in a row context, at its own type (a literal stays untyped until its context types it).
-  export
-  inferRaw : (TermEnv r) -> (ctx : List (Heading r)) -> ExprDesc -> Outcome (Term {r} ctx)
-  inferRaw env ctx (ExprAttribute i a) = mapOutcome Typed (attrRef env ctx i.value (nameText a))
-  inferRaw env ctx (ExprOuter a) = case (env.context, env.outer) of
+  -- A term in a row context under enclosing `cond` guards, at its own type (a literal stays untyped until its context
+  -- types it).
+  inferGuarded : Guards r -> (TermEnv r) -> (ctx : List (Heading r)) -> ExprDesc -> Outcome (Term {r} ctx)
+  inferGuarded _ env ctx (ExprAttribute i a) = mapOutcome Typed (attrRef env ctx i.value (nameText a))
+  inferGuarded _ env ctx (ExprOuter a) = case (env.context, env.outer) of
     (OnRow _ _ _, _) => foreign env ReadsRuleTerm
     (InProgram _,Found row) => mapOutcome Typed (colNamedAt ctx row (nameText a))
     (InProgram _,Missing) => ice (Unproduced ShapeParentUnnested (SubjectNode env.at))
-  inferRaw env ctx (ExprParam n) = case env.context of
+  inferGuarded _ env ctx (ExprParam n) = case env.context of
    OnRow _ _ _ => foreign env ReadsParameter
    InProgram _ => case lookupMap n (env.params) of
     Found t => Done (Typed (MkAnyExpr t (EParam (nameText n) t)))
     Missing => case lookupMap n (env.rowsParams) of
       Found _ => notYet env ParameterAsTerm
       Missing => refuse env (UnknownDeclaration DeclQuery (nameText n) NoNearest)
-  inferRaw env ctx (ExprClaim c a) = case env.context of
+  inferGuarded _ env ctx (ExprClaim c a) = case env.context of
    OnRow _ _ _ => foreign env ReadsClaim
    InProgram ReadsNoClaim => notYet env ClaimReadByProgram
    InProgram (HeldClaims held) => case held c a of
@@ -1585,26 +1585,26 @@ mutual
       InArms _ => if elem env.at env.armSafe then Done (Typed (MkAnyExpr (claimType spec) (EClaim spec)))
                     else refuse env (ArmClaimOutsideConjunct c a)
     ClaimRefused k => refuse env k
-  inferRaw env ctx (ExprField a) = rowAttr env ctx (nameText a)
-  inferRaw env ctx (ExprRow a) = rowAttr env ctx (nameText a)
-  inferRaw env ctx (ExprLiteral (ValueTyped (TypePattern fs) s)) =
+  inferGuarded _ env ctx (ExprField a) = rowAttr env ctx (nameText a)
+  inferGuarded _ env ctx (ExprRow a) = rowAttr env ctx (nameText a)
+  inferGuarded _ env ctx (ExprLiteral (ValueTyped (TypePattern fs) s)) =
     let ty = TyPattern (MkMatchMode (elem MatchCaseless fs) (elem MatchDotAll fs)) in
     mapOutcome (\lit => Typed (MkAnyExpr ty (ELit ty lit))) (validateTyped env ty s)
-  inferRaw env ctx (ExprLiteral (ValueTyped t s)) =
+  inferGuarded _ env ctx (ExprLiteral (ValueTyped t s)) =
     andThen (env.resolver.scalarOf t) (\ty =>
       mapOutcome (\lit => Typed (MkAnyExpr ty (ELit ty lit))) (validateTyped env ty s))
-  inferRaw env ctx (ExprLiteral (ValueText s)) = Done (Untyped (UText s.raw))
-  inferRaw env ctx (ExprLiteral (ValueInteger (MkIntegerText t _))) = Done (Untyped (UInteger (cast t)))
-  inferRaw env ctx (ExprLiteral (ValueDecimal (MkDecimalText d _))) = Done (Untyped (UDecimal d))
-  inferRaw env ctx (ExprLiteral (ValueBoolean b)) = Done (Untyped (UBool b))
-  inferRaw env _ ExprTransactionTime = case env.context of
+  inferGuarded _ env ctx (ExprLiteral (ValueText s)) = Done (Untyped (UText s.raw))
+  inferGuarded _ env ctx (ExprLiteral (ValueInteger (MkIntegerText t _))) = Done (Untyped (UInteger (cast t)))
+  inferGuarded _ env ctx (ExprLiteral (ValueDecimal (MkDecimalText d _))) = Done (Untyped (UDecimal d))
+  inferGuarded _ env ctx (ExprLiteral (ValueBoolean b)) = Done (Untyped (UBool b))
+  inferGuarded _ env _ ExprTransactionTime = case env.context of
     OnRow _ _ _ => foreign env ReadsTransactionTime
     InProgram _ => Done (Typed (MkAnyExpr TyTimestamp ETransactionTime))
   -- The range [lo, hi) of two endpoints, of their one type (a refinement the roster ranges, or a base PostgreSQL ranges),
   -- typed only where lo is proved below hi (`below`: a guard where it stands states it, or hi is lo plus a literal of at
   -- least 1), so no range a term builds is empty; else refused at the compute, the precondition named.
-  inferRaw env ctx (ExprCompute Desc.Ast.FnRangeOf [lo, hi]) =
-    andThen (both (inferRaw (under env [AtKey "args", AtIndex 0]) ctx lo) (inferRaw (under env [AtKey "args", AtIndex 1]) ctx hi)) (\(lo', hi') =>
+  inferGuarded guards env ctx (ExprCompute Desc.Ast.FnRangeOf [lo, hi]) =
+    andThen (both (inferGuarded guards (under env [AtKey "args", AtIndex 0]) ctx lo) (inferGuarded guards (under env [AtKey "args", AtIndex 1]) ctx hi)) (\(lo', hi') =>
       andThen (endpointOf (unifyTy env.resolver [lo', hi'])) (\e =>
         let f = FnRange Make e in
         andThen (both (termFor (under env [AtKey "args", AtIndex 0]) (rangeElemTy e) lo')
@@ -1621,7 +1621,7 @@ mutual
       endpointOf t = case rangeBaseOfTy t of
         IsRangeBase b => Done (RangeBuiltin b)
         NotRangeBase => refuse env (ComputeAtTypes (wireWord computeWords Desc.Ast.FnRangeOf) [spellIn env.resolver.spell t, spellIn env.resolver.spell t])
-  inferRaw env ctx (ExprCompute Desc.Ast.FnShard args) = shardTerm (under env [AtKey "args"]) ctx args
+  inferGuarded guards env ctx (ExprCompute Desc.Ast.FnShard args) = shardTermGuarded guards (under env [AtKey "args"]) ctx args
   -- A compute resolves at its arguments' own types; failing that, at their bases (each refinement-typed argument at
   -- its refinement's base, FnAtBase), sound since a refinement only narrows its base. No arithmetic or ordering is
   -- defined at a refinement itself (fnDefined), so add of two Moments is its base's, an int8 (greatest and least of one
@@ -1629,7 +1629,7 @@ mutual
   -- bound keeps the refinement (upper of a range of Moments is a Moment). Failing both, a binary arithmetic of two
   -- numeric types resolves at their join (Scalar.Registry.joinOf), each argument widened to it, as PostgreSQL's
   -- operator resolution over its implicit casts does: add of a natural and an int8 is int8's.
-  inferRaw env ctx (ExprCompute fn args) = andThen (inferList (under env [AtKey "args"]) 0 ctx args) (\ts =>
+  inferGuarded guards env ctx (ExprCompute fn args) = andThen (inferListGuarded guards (under env [AtKey "args"]) 0 ctx args) (\ts =>
     case (extremum fn, ts) of
       -- greatest and least of more than two are the binary one folded from the left, each step resolved as two are
       (True, x :: y :: z :: more) => andThen (computeOf [x, y]) (\xy => folded xy (z :: more))
@@ -1668,34 +1668,38 @@ mutual
       folded : Term {r} ctx -> List (Term ctx) -> Outcome (Term ctx)
       folded acc [] = Done acc
       folded acc (x :: more) = andThen (computeOf [acc, x]) (\next => folded next more)
-  inferRaw env ctx (ExprCompare op l r) =
-    andThen (both (inferRaw (under env [AtKey "left"]) ctx l) (inferRaw (under env [AtKey "right"]) ctx r)) (\(l', r') =>
+  inferGuarded guards env ctx (ExprCompare op l r) =
+    andThen (both (inferGuarded guards (under env [AtKey "left"]) ctx l) (inferGuarded guards (under env [AtKey "right"]) ctx r)) (\(l', r') =>
       mapOutcome (Typed . MkAnyExpr TyBool) (compared env (cmpOf op) l' r'))
-  inferRaw env ctx (ExprAnd (MkNonEmpty x xs)) =
+  inferGuarded guards env ctx (ExprAnd (MkNonEmpty x xs)) =
     let at = under env [AtKey "args"] in
-    mapOutcome (\(x', xs') => Typed (MkAnyExpr TyBool (conjoin (x' :: xs')))) (both (boolTerm (under at [AtIndex 0]) ctx x) (boolList at 1 ctx xs))
-  inferRaw env ctx (ExprOr (MkNonEmpty x xs)) =
+    mapOutcome (\(x', xs') => Typed (MkAnyExpr TyBool (conjoin (x' :: xs')))) (both (boolTermGuarded guards (under at [AtIndex 0]) ctx x) (boolListGuarded guards at 1 ctx xs))
+  inferGuarded guards env ctx (ExprOr (MkNonEmpty x xs)) =
     let at = under env [AtKey "args"] in
-    mapOutcome (\(x', xs') => Typed (MkAnyExpr TyBool (disjoin (MkNonEmpty x' xs')))) (both (boolTerm (under at [AtIndex 0]) ctx x) (boolList at 1 ctx xs))
-  inferRaw env ctx (ExprNot x) = mapOutcome (\x' => Typed (MkAnyExpr TyBool (ENot x'))) (boolTerm (under env [AtKey "arg"]) ctx x)
+    mapOutcome (\(x', xs') => Typed (MkAnyExpr TyBool (disjoin (MkNonEmpty x' xs')))) (both (boolTermGuarded guards (under at [AtIndex 0]) ctx x) (boolListGuarded guards at 1 ctx xs))
+  inferGuarded guards env ctx (ExprNot x) = mapOutcome (\x' => Typed (MkAnyExpr TyBool (ENot x'))) (boolTermGuarded guards (under env [AtKey "arg"]) ctx x)
   -- Each arm is read where its guard holds (the condition where it is taken, Computed.guardsOf): an integer arm whose
   -- values there all lie within the other's integer type is narrowed to it (`position - 1` where `position` is not 0 is
-  -- a natural); an arm of any other type is refused at its node.
+  -- a natural); a cast to an interval-bounded refinement whose guard proves the value inside the interval emits
+  -- `FnAsRefinement`; an arm of any other type is refused at its node.
   -- The arm taken where the condition holds is typed under what it states of order (belowFacts), so a range there may
   -- rest on it.
-  inferRaw env ctx (ExprCond p a b) =
-    let pO = boolTerm (under env [AtKey "pred"]) ctx p
-        holdsBelow = case pO of { Done p' => belowFacts (refinedBase env.resolver) p'; _ => [] } in
-    andThen (both pO (both (inferRaw ({ below $= (holdsBelow ++) } (under env [AtKey "whenTrue"])) ctx a) (inferRaw (under env [AtKey "whenFalse"]) ctx b))) (\(p', a', b') =>
-      let (holds, fails) = guardsOf p'
-          t = condTy (env.resolver) holds fails a' b' in
-      andThen (armAt (under env [AtKey "whenTrue"]) holds t a') (\x =>
-        mapOutcome (\y => Typed (MkAnyExpr t (ECond p' x y))) (armAt (under env [AtKey "whenFalse"]) fails t b')))
-  inferRaw env ctx (ExprBetween x lo hi) =
-    andThen (both (inferRaw (under env [AtKey "arg"]) ctx x)
-                  (both (inferRaw (under env [AtKey "low"]) ctx lo) (inferRaw (under env [AtKey "high"]) ctx hi))) (\(x', lo', hi') =>
+  inferGuarded guards env ctx (ExprCond p a b) =
+    let pO = boolTermGuarded guards (under env [AtKey "pred"]) ctx p
+        holdsBelow = case pO of { Done p' => belowFacts (refinedBase env.resolver) p'; _ => [] }
+        (holds, fails) = case pO of { Done p' => guardsOf p'; _ => ([], []) }
+        trueGuards = holds ++ guards
+        falseGuards = fails ++ guards in
+    andThen (both pO (both (inferGuarded trueGuards ({ below $= (holdsBelow ++) } (under env [AtKey "whenTrue"])) ctx a)
+                           (inferGuarded falseGuards (under env [AtKey "whenFalse"]) ctx b))) (\(p', a', b') =>
+      let t = condTy (env.resolver) trueGuards falseGuards a' b' in
+      andThen (armAt (under env [AtKey "whenTrue"]) trueGuards t a') (\x =>
+        mapOutcome (\y => Typed (MkAnyExpr t (ECond p' x y))) (armAt (under env [AtKey "whenFalse"]) falseGuards t b')))
+  inferGuarded guards env ctx (ExprBetween x lo hi) =
+    andThen (both (inferGuarded guards (under env [AtKey "arg"]) ctx x)
+                  (both (inferGuarded guards (under env [AtKey "low"]) ctx lo) (inferGuarded guards (under env [AtKey "high"]) ctx hi))) (\(x', lo', hi') =>
       mapOutcome (\(a, b) => Typed (MkAnyExpr TyBool (EAnd a b []))) (both (compared (under env [AtKey "low"]) CmpGe x' lo') (compared (under env [AtKey "high"]) CmpLe x' hi')))
-  inferRaw env ctx (ExprIn x (MkNonEmpty v vs)) = andThen (inferRaw (under env [AtKey "arg"]) ctx x) (\x' =>
+  inferGuarded guards env ctx (ExprIn x (MkNonEmpty v vs)) = andThen (inferGuarded guards (under env [AtKey "arg"]) ctx x) (\x' =>
     let t = termTy (env.resolver) x'
         valsEnv = under env [AtKey "values"] in
     if not (eqIdentity env.resolver t)
@@ -1707,42 +1711,73 @@ mutual
       valuesAt : (TermEnv r) -> Nat -> (ScalarTy r) -> List ValueDesc -> Outcome (List Literal)
       valuesAt _ _ _ [] = Done []
       valuesAt venv i t (y :: ys) = mapOutcome (\(z, zs) => z :: zs) (both (valueAt (under venv [AtIndex i]) t y) (valuesAt venv (S i) t ys))
-  inferRaw env ctx (ExprCast to x) = andThen (both (inferRaw (under env [AtKey "arg"]) ctx x) (env.resolver.scalarOf to)) (\(x', target) =>
+  inferGuarded guards env ctx (ExprCast to x) = andThen (both (inferGuarded guards (under env [AtKey "arg"]) ctx x) (env.resolver.scalarOf to)) (\(x', target) =>
     let from = termTy (env.resolver) x'
-        f = FnCast from target in
+        f = FnCast from target
+        plainCast : Outcome (Term ctx)
+        plainCast = mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAtRes env.resolver (paramList (scalarSig f)) [x']) in
     case (from, target == from) of
-      -- an erasable group's identity is cast to nothing else (its value would leave the group, unerased)
+      -- an erasable group's identity is cast to nothing else (its value would leave the group, unerased);
+      -- any other widening refinement cast to its base emits FnAtBase (preserving ValuesWithin and leakproofness,
+      -- byte-identical SQL); casting to another refinement over the same base whose bounds cover the source's emits
+      -- FnAsRefinement over FnAtBase.
       (TyRefinement q, False) => case env.resolver.typeEntry (env.resolver.spell.slotName q).name of
         Found (RefinementType _ _ _ (ErasedWith g) _) => refuse env (ErasureRefused (IdentityWidened g))
-        _ => mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAtRes env.resolver (paramList (scalarSig f)) [x'])
-      -- a value of a refinement's base, cast to a refinement admitting every base value, is one by construction
+        Found (RefinementType _ _ base Widens facts) =>
+          if target == base
+            then let g = FnAtBase q base facts.values in
+                 mapOutcome (\as => Typed (MkAnyExpr _ (EApply g as))) (argsAtRes env.resolver (paramList (scalarSig g)) [x'])
+            else case target of
+              TyRefinement q2 => case env.resolver.typeEntry (env.resolver.spell.slotName q2).name of
+                Found (RefinementType _ _ base2 _ facts2) =>
+                  let fitsTarget = base == base2 && (facts2.admitsBase || (case (facts.values, facts2.values) of
+                        (ValuesWithin lo1 hi1, ValuesWithin lo2 hi2) => lo2 <= lo1 && hi1 <= hi2
+                        _ => False)) in
+                  if fitsTarget
+                    then let g1 = FnAtBase q base facts.values
+                             g2 = FnAsRefinement q2 base in
+                         andThen (argsAtRes env.resolver (paramList (scalarSig g1)) [x']) (\as1 =>
+                           mapOutcome (\as2 => Typed (MkAnyExpr _ (EApply g2 as2)))
+                             (argsAtRes env.resolver (paramList (scalarSig g2)) [Typed (MkAnyExpr _ (EApply g1 as1))]))
+                    else plainCast
+                _ => plainCast
+              _ => plainCast
+        _ => plainCast
+      -- a value of a refinement's base, cast to a refinement admitting every base value or whose interval predicate is
+      -- proved by the value's interval under enclosing guards, is one by construction (`FnAsRefinement`, byte-identical SQL)
       (_, False) => case target of
         TyRefinement q => case env.resolver.typeEntry (env.resolver.spell.slotName q).name of
           Found (RefinementType _ _ base _ facts) =>
-            if facts.admitsBase && base == from
+            let provedWithin = base == from && (facts.admitsBase || (case (facts.values, x') of
+                  (ValuesWithin lo hi, Typed (MkAnyExpr _ e)) =>
+                    within (intervalUnder guards e) (between lo hi)
+                  (ValuesWithin lo hi, Untyped (UInteger n)) =>
+                    lo <= n && n <= hi
+                  _ => False)) in
+            if provedWithin
               then let g = FnAsRefinement q base in mapOutcome (\as => Typed (MkAnyExpr _ (EApply g as))) (argsAtRes env.resolver (paramList (scalarSig g)) [x'])
-              else mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAtRes env.resolver (paramList (scalarSig f)) [x'])
-          _ => mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAtRes env.resolver (paramList (scalarSig f)) [x'])
-        _ => mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAtRes env.resolver (paramList (scalarSig f)) [x'])
-      _ => mapOutcome (\as => Typed (MkAnyExpr _ (EApply f as))) (argsAtRes env.resolver (paramList (scalarSig f)) [x']))
-  inferRaw env ctx (ExprCall fn args) = case env.context of
+              else plainCast
+          _ => plainCast
+        _ => plainCast
+      _ => plainCast)
+  inferGuarded guards env ctx (ExprCall fn args) = case env.context of
    OnRow _ _ _ => foreignNamed env DeclFunction fn (\q => CallsFunction q)
    InProgram _ =>
     let argsEnv = under env [AtKey "args"]
         subject = case env.resolver.declaredName DeclFunction fn of
           Found q => OfDecl q
           Missing => OfLocal (MkSchemaName env.layer) (nameText fn) in
-    andThen (both (fnOf (env.resolver) (nameText fn)) (inferNamed argsEnv 0 ctx args)) (\(fd, raw) =>
+    andThen (both (fnOf (env.resolver) (nameText fn)) (inferNamedGuarded guards argsEnv 0 ctx args)) (\(fd, raw) =>
      case fd of
        MkFunctionSig params (ReturnsScalarTy t) =>
          mapOutcome (\as => Typed (MkAnyExpr t (ECall (nameText fn) t as))) (typedNamed argsEnv subject 0 params raw)
        _ => ice (Mistyping (ReturnKindDiffers (SubjectNode env.at))))
-  inferRaw env ctx (ExprSumTag x) = andThen (inferRaw (under env [AtKey "arg"]) ctx x) (\x' => case termTy (env.resolver) x' of
+  inferGuarded guards env ctx (ExprSumTag x) = andThen (inferGuarded guards (under env [AtKey "arg"]) ctx x) (\x' => case termTy (env.resolver) x' of
     TySum q => case env.resolver.typeEntry (env.resolver.spell.slotName q).name of
       Found (SumType _ tagTy _) => mapOutcome (\e => Typed (MkAnyExpr tagTy (ESumTag tagTy e))) (termAt (TySum q) x')
       _ => ice (Missed (LookupDecl (MkDeclPath DeclSum (env.resolver.spell.slotName q))))
     t => refuse (under env [AtKey "arg"]) (NotASum (spellIn env.resolver.spell t)))
-  inferRaw env ctx (ExprSumAttribute x tag a) = andThen (inferRaw (under env [AtKey "arg"]) ctx x) (\x' =>
+  inferGuarded guards env ctx (ExprSumAttribute x tag a) = andThen (inferGuarded guards (under env [AtKey "arg"]) ctx x) (\x' =>
     let st = termTy (env.resolver) x' in
     andThen (sumArmAttrs env st (nameText tag)) (\as =>
       let subject = case st of
@@ -1751,18 +1786,18 @@ mutual
       case lookupAssoc (nameText a) as of
         Found t => mapOutcome (\e => Typed (MkAnyExpr t (ESumField e tag a t))) (termAt st x')
         Missing => refuse (under env [AtKey "attribute"]) (UnknownAttribute subject (nameText a) NoNearest)))
-  inferRaw env ctx (ExprSumMake s tag args) =
+  inferGuarded guards env ctx (ExprSumMake s tag args) =
     let argsEnv = under env [AtKey "attributes"] in
-    andThen (both (sumQual env.resolver s) (inferNamed argsEnv 0 ctx args)) (\(q, raw) =>
+    andThen (both (sumQual env.resolver s) (inferNamedGuarded guards argsEnv 0 ctx args)) (\(q, raw) =>
       andThen (sumArmAttrs env (TySum q) (nameText tag)) (\as =>
         mapOutcome (\na => Typed (MkAnyExpr (TySum q) (ESumMake (TySum q) tag na)))
           (typedNamed argsEnv (OfDecl (env.resolver.spell.slotName q)) 0 as raw)))
   -- A case over a sum names each of the sum's arms exactly once (an unknown, a repeated or a missing arm is refused
   -- GZ0234), and its arms are held in the sum's own order, so lowering's last arm (its ELSE) is the sum's last arm and
   -- never stands for one the case left out.
-  inferRaw env ctx (ExprCases x (MkNonEmpty a as)) =
+  inferGuarded guards env ctx (ExprCases x (MkNonEmpty a as)) =
     let armsEnv = under env [AtKey "arms"] in
-    andThen (both (inferRaw (under env [AtKey "subject"]) ctx x) (both (armTerm armsEnv 0 ctx a) (armTerms armsEnv 1 ctx as))) (\(x', arm0, arms0) =>
+    andThen (both (inferGuarded guards (under env [AtKey "subject"]) ctx x) (both (armTermGuarded guards armsEnv 0 ctx a) (armTermsGuarded guards armsEnv 1 ctx as))) (\(x', arm0, arms0) =>
     let arms = arm0 :: arms0 in
     let st = termTy (env.resolver) x' in
     andThen (termAt st x') (\subject =>
@@ -1771,21 +1806,21 @@ mutual
       andThen (armsFor armsEnv t ordered) (\arms' => case arms' of
         (first :: rest) => Done (Typed (MkAnyExpr t (ECases subject first rest)))
         [] => ice (WasEmpty (EmptyOf MArm) (SubjectNode env.at))))))
-  inferRaw env ctx (ExprSemijoin src _) = case env.context of
+  inferGuarded _ env ctx (ExprSemijoin src _) = case env.context of
     OnRow rel _ _ => sourceRead env rel src
     InProgram _ => markRef env ctx SemijoinInScalar (\m => m)
-  inferRaw env ctx (ExprAntijoin src _) = case env.context of
+  inferGuarded _ env ctx (ExprAntijoin src _) = case env.context of
     OnRow rel _ _ => sourceRead env rel src
     InProgram _ => markRef env ctx AntijoinInScalar ENot
   -- The attribute of the constant's one tuple of a key, accepted only where the key is proved held (GZ0235 else): a
   -- literal key is matched against the constant's tuples here (the tuple's value is the term), and a key bound by one
   -- atom over the constant reads that atom's attribute.
-  inferRaw env ctx (ExprConstantAt r a key@(MkNonEmpty k0 ks0)) = case env.context of
+  inferGuarded guards env ctx (ExprConstantAt r a key@(MkNonEmpty k0 ks0)) = case env.context of
     OnRow _ _ _ => foreignNamed env DeclRelation r (\q => ReadsRelation q)
     InProgram _ => andThen (constantNamed env r) (\c =>
       case slotNamed (attributes c.heading) a of
         Missing => refuse (under env [AtKey "attribute"]) (UnknownAttribute (OfDecl c.constantName) (nameText a) NoNearest)
-        Found j => andThen (keyTerms env ctx c k0 ks0) (\ks =>
+        Found j => andThen (keyTermsGuarded guards env ctx c k0 ks0) (\ks =>
           let t = attributeTy (index' (attributes c.heading) j) in
           case literalKey ks of
             Found lits => case heldTuple lits c.tuples of
@@ -1795,12 +1830,12 @@ mutual
               Found i => mapOutcome Typed (attrRef env ctx i (nameText a))
               Missing => refuse env (ConstantLookup c.constantName KeyUnproved)))
   -- Whether the constant holds a tuple of a key: a boolean over the constant's tuples, needing no proof.
-  inferRaw env ctx (ExprConstantHas r (MkNonEmpty k0 ks0)) = case env.context of
+  inferGuarded guards env ctx (ExprConstantHas r (MkNonEmpty k0 ks0)) = case env.context of
     OnRow _ _ _ => foreignNamed env DeclRelation r (\q => ReadsRelation q)
     InProgram _ => andThen (constantNamed env r) (\c =>
-      andThen (keyTerms env ctx c k0 ks0) (\ks =>
+      andThen (keyTermsGuarded guards env ctx c k0 ks0) (\ks =>
         mapOutcome (Typed . MkAnyExpr TyBool) (constantHolds ks c.tuples)))
-  inferRaw env ctx ExprValue = case env.value of
+  inferGuarded _ env ctx ExprValue = case env.value of
     Found row => mapOutcome Typed (colAt ctx row (Authored valueName))
     Missing => case env.context of
       OnRow _ RowScope faults => refuse env (faults.foreignLeaf ReadsRefinementValue)
@@ -1808,10 +1843,10 @@ mutual
       -- a value scope holds its value (typeValuePredicate's row 0)
       OnRow _ ValueScope _ => ice (Missed (LookupMember MRow (SubjectNode env.at)))
       InProgram _ => notYet env TermReadingUnheld
-  inferRaw env _ (ExprInput _) = foreign env ReadsFlowTerm
-  inferRaw env _ (ExprOutput _) = foreign env ReadsFlowTerm
-  inferRaw env _ ExprElement = foreign env ReadsFlowTerm
-  inferRaw env _ (ExprElementAttribute _) = foreign env ReadsFlowTerm
+  inferGuarded _ env _ (ExprInput _) = foreign env ReadsFlowTerm
+  inferGuarded _ env _ (ExprOutput _) = foreign env ReadsFlowTerm
+  inferGuarded _ env _ ExprElement = foreign env ReadsFlowTerm
+  inferGuarded _ env _ (ExprElementAttribute _) = foreign env ReadsFlowTerm
 
   rowAttr : (TermEnv r) -> (ctx : List (Heading r)) -> String -> Outcome (Term {r} ctx)
   rowAttr env ctx a = case env.row of
@@ -1829,14 +1864,12 @@ mutual
       OnRow _ StoredRowScope _ => ice (Missed (LookupMember MRow (SubjectNode env.at)))
       InProgram _ => ice (Missed (LookupMember MRow (SubjectNode env.at)))
 
-  export
-  ||| Terms at positions i, i + 1, ... below a node.
   -- `shard(count, args)`: the count, its first argument, is read as the function's own (an integer literal in
   -- 1..2147483647, never a parameter); only the arguments after it are typed and passed.
-  shardTerm : (TermEnv r) -> (ctx : List (Heading r)) -> List ExprDesc -> Outcome (Term {r} ctx)
-  shardTerm env _ [] = refuse env ShardCountNotLiteral
-  shardTerm env ctx (c :: rest) = andThen (shardCount (under env [AtIndex 0]) c) (\(n ** inRange) =>
-    andThen (inferList env 1 ctx rest) (\ts => case argTypes (env.resolver) ts of
+  shardTermGuarded : Guards r -> (TermEnv r) -> (ctx : List (Heading r)) -> List ExprDesc -> Outcome (Term {r} ctx)
+  shardTermGuarded _ env _ [] = refuse env ShardCountNotLiteral
+  shardTermGuarded guards env ctx (c :: rest) = andThen (shardCount (under env [AtIndex 0]) c) (\(n ** inRange) =>
+    andThen (inferListGuarded guards env 1 ctx rest) (\ts => case argTypes (env.resolver) ts of
       [] => refuse env ShardNothingToShard
       tys => case sendTys env.resolver.sumLayout tys of
         Found ss => let f = Scalar.Registry.FnShard n inRange ss in
@@ -1849,34 +1882,34 @@ mutual
 
   -- A constant lookup's key terms, each at its key attribute's type (a term of another type is refused at its node), as
   -- many as the key has attributes (GZ0235 else), each by an equality that is value identity.
-  keyTerms : (TermEnv r) -> (ctx : List (Heading r)) -> (c : (ConstantEntry r)) -> ExprDesc -> List ExprDesc
-          -> Outcome (List (KeyedTerm (attributes c.heading) ctx))
-  keyTerms env ctx c x xs =
+  keyTermsGuarded : Guards r -> (TermEnv r) -> (ctx : List (Heading r)) -> (c : (ConstantEntry r)) -> ExprDesc -> List ExprDesc
+                 -> Outcome (List (KeyedTerm (attributes c.heading) ctx))
+  keyTermsGuarded guards env ctx c x xs =
     let expected = length (neToList c.key)
         stated = S (length xs) in
     if expected /= stated then refuse (under env [AtKey "key"]) (ConstantLookup c.constantName (KeyArity expected stated))
-    else mapOutcome (\(k, ks) => k :: ks) (both (keyTermAt env 0 ctx c.key.neHead x) (keyTermsAt env 1 ctx c.key.neTail xs))
+    else mapOutcome (\(k, ks) => k :: ks) (both (keyTermAtGuarded guards env 0 ctx c.key.neHead x) (keyTermsAtGuarded guards env 1 ctx c.key.neTail xs))
 
   -- The key term at position j, of the key attribute at a slot.
-  keyTermAt : {fs : List (Attribute r)} -> (TermEnv r) -> Nat -> (ctx : List (Heading r)) -> Fin (length fs) -> ExprDesc
-           -> Outcome (KeyedTerm fs ctx)
-  keyTermAt env j ctx slot x =
+  keyTermAtGuarded : {fs : List (Attribute r)} -> Guards r -> (TermEnv r) -> Nat -> (ctx : List (Heading r)) -> Fin (length fs) -> ExprDesc
+                  -> Outcome (KeyedTerm fs ctx)
+  keyTermAtGuarded guards env j ctx slot x =
     let at = under env [AtKey "key", AtIndex j]
         t = attributeTy (index' fs slot) in
     if eqIdentity (env.resolver) t
-      then andThen (inferRaw at ctx x) (\x' => mapOutcome (MkKeyedTerm slot) (termFor at (attributeTy (index' fs slot)) x'))
+      then andThen (inferGuarded guards at ctx x) (\x' => mapOutcome (MkKeyedTerm slot) (termFor at (attributeTy (index' fs slot)) x'))
       else notYet at ConstantLookupBeyondValueIdentity
 
-  keyTermsAt : {fs : List (Attribute r)} -> (TermEnv r) -> Nat -> (ctx : List (Heading r)) -> List (Fin (length fs)) -> List ExprDesc
-            -> Outcome (List (KeyedTerm fs ctx))
-  keyTermsAt env j ctx (k :: ks) (x :: xs) =
-    mapOutcome (\(k', ks') => k' :: ks') (both (keyTermAt env j ctx k x) (keyTermsAt env (S j) ctx ks xs))
-  keyTermsAt _ _ _ _ _ = Done []
+  keyTermsAtGuarded : {fs : List (Attribute r)} -> Guards r -> (TermEnv r) -> Nat -> (ctx : List (Heading r)) -> List (Fin (length fs)) -> List ExprDesc
+                   -> Outcome (List (KeyedTerm fs ctx))
+  keyTermsAtGuarded guards env j ctx (k :: ks) (x :: xs) =
+    mapOutcome (\(k', ks') => k' :: ks') (both (keyTermAtGuarded guards env j ctx k x) (keyTermsAtGuarded guards env (S j) ctx ks xs))
+  keyTermsAtGuarded _ _ _ _ _ _ = Done []
 
-  inferList : (TermEnv r) -> Nat -> (ctx : List (Heading r)) -> List ExprDesc -> Outcome (List (Term {r} ctx))
-  inferList _ _ _ [] = Done []
-  inferList env i ctx (x :: xs) =
-    mapOutcome (\(x', xs') => x' :: xs') (both (inferRaw (under env [AtIndex i]) ctx x) (inferList env (S i) ctx xs))
+  inferListGuarded : Guards r -> (TermEnv r) -> Nat -> (ctx : List (Heading r)) -> List ExprDesc -> Outcome (List (Term {r} ctx))
+  inferListGuarded _ _ _ _ [] = Done []
+  inferListGuarded guards env i ctx (x :: xs) =
+    mapOutcome (\(x', xs') => x' :: xs') (both (inferGuarded guards (under env [AtIndex i]) ctx x) (inferListGuarded guards env (S i) ctx xs))
 
   -- A cond's type: of two integer arms, the narrower arm's type where the other's values under its guard all lie
   -- within it (so cond(0 < position, position - 1, 0) is a natural), else the arms' unified type.
@@ -1903,37 +1936,47 @@ mutual
       else refuse env (TypeMismatch (spellIn env.resolver.spell t) (spellIn env.resolver.spell ty))
   armAt env _ t x@(Untyped v) = if litFits env.resolver v t then termAtRes env.resolver t x else refuse env (TypeMismatch (spellIn env.resolver.spell t) (spellIn env.resolver.spell (termTy env.resolver x)))
 
-  export
-  boolTerm : (TermEnv r) -> (ctx : List (Heading r)) -> ExprDesc -> Outcome (Expr {r} ctx TyBool)
-  boolTerm env ctx x = andThen (inferRaw env ctx x) (termFor env TyBool)
+  boolTermGuarded : Guards r -> (TermEnv r) -> (ctx : List (Heading r)) -> ExprDesc -> Outcome (Expr {r} ctx TyBool)
+  boolTermGuarded guards env ctx x = andThen (inferGuarded guards env ctx x) (termFor env TyBool)
 
-  ||| Predicates at positions j, j + 1, ... below a node.
-  boolList : (TermEnv r) -> Nat -> (ctx : List (Heading r)) -> List ExprDesc -> Outcome (List (Expr {r} ctx TyBool))
-  boolList _ _ _ [] = Done []
-  boolList env j ctx (x :: xs) =
-    mapOutcome (\(x', xs') => x' :: xs') (both (boolTerm (under env [AtIndex j]) ctx x) (boolList env (S j) ctx xs))
+  boolListGuarded : Guards r -> (TermEnv r) -> Nat -> (ctx : List (Heading r)) -> List ExprDesc -> Outcome (List (Expr {r} ctx TyBool))
+  boolListGuarded _ _ _ _ [] = Done []
+  boolListGuarded guards env j ctx (x :: xs) =
+    mapOutcome (\(x', xs') => x' :: xs') (both (boolTermGuarded guards (under env [AtIndex j]) ctx x) (boolListGuarded guards env (S j) ctx xs))
 
-  ||| Named arguments at positions i, i + 1, ... below a node, each term at its `value`.
-  inferNamed : (TermEnv r) -> Nat -> (ctx : List (Heading r)) -> List ArgumentDesc -> Outcome (List (String, Term {r} ctx))
-  inferNamed _ _ _ [] = Done []
-  inferNamed env i ctx (MkArgument n v :: rest) =
+  inferNamedGuarded : Guards r -> (TermEnv r) -> Nat -> (ctx : List (Heading r)) -> List ArgumentDesc -> Outcome (List (String, Term {r} ctx))
+  inferNamedGuarded _ _ _ _ [] = Done []
+  inferNamedGuarded guards env i ctx (MkArgument n v :: rest) =
     mapOutcome (\(v', rest') => (nameText n, v') :: rest')
-      (both (inferRaw (under env [AtIndex i, AtKey "value"]) ctx v) (inferNamed env (S i) ctx rest))
+      (both (inferGuarded guards (under env [AtIndex i, AtKey "value"]) ctx v) (inferNamedGuarded guards env (S i) ctx rest))
 
-  ||| A case arm at position i below its `arms` node, its term at its `value`.
-  armTerm : (TermEnv r) -> Nat -> (ctx : List (Heading r)) -> CaseArmDesc -> Outcome (CaseArmDesc, Term {r} ctx)
-  armTerm env i ctx (MkCaseArm tag v) = mapOutcome (\v' => (MkCaseArm tag v, v')) (inferRaw (under env [AtIndex i, AtKey "value"]) ctx v)
+  armTermGuarded : Guards r -> (TermEnv r) -> Nat -> (ctx : List (Heading r)) -> CaseArmDesc -> Outcome (CaseArmDesc, Term {r} ctx)
+  armTermGuarded guards env i ctx (MkCaseArm tag v) = mapOutcome (\v' => (MkCaseArm tag v, v')) (inferGuarded guards (under env [AtIndex i, AtKey "value"]) ctx v)
 
-  armTerms : (TermEnv r) -> Nat -> (ctx : List (Heading r)) -> List CaseArmDesc -> Outcome (List (CaseArmDesc, Term {r} ctx))
-  armTerms _ _ _ [] = Done []
-  armTerms env i ctx (a :: rest) = mapOutcome (\(a', rest') => a' :: rest') (both (armTerm env i ctx a) (armTerms env (S i) ctx rest))
+  armTermsGuarded : Guards r -> (TermEnv r) -> Nat -> (ctx : List (Heading r)) -> List CaseArmDesc -> Outcome (List (CaseArmDesc, Term {r} ctx))
+  armTermsGuarded _ _ _ _ [] = Done []
+  armTermsGuarded guards env i ctx (a :: rest) = mapOutcome (\(a', rest') => a' :: rest') (both (armTermGuarded guards env i ctx a) (armTermsGuarded guards env (S i) ctx rest))
+
+||| A term in a row context, at its own type (a literal stays untyped until its context types it).
+export
+inferRaw : (TermEnv r) -> (ctx : List (Heading r)) -> ExprDesc -> Outcome (Term {r} ctx)
+inferRaw = inferGuarded []
+
+||| Terms at positions i, i + 1, ... below a node.
+export
+shardTerm : (TermEnv r) -> (ctx : List (Heading r)) -> List ExprDesc -> Outcome (Term {r} ctx)
+shardTerm = shardTermGuarded []
+
+export
+boolTerm : (TermEnv r) -> (ctx : List (Heading r)) -> ExprDesc -> Outcome (Expr {r} ctx TyBool)
+boolTerm = boolTermGuarded []
 
 -- `namedArgs` for atoms' arguments (a call's): inferred, then typed at the parameters via `termFor`.
 export
 namedArgs : (TermEnv r) -> (ctx : List (Heading r)) -> RuleSubject -> List (String, (ScalarTy r)) -> List ArgumentDesc -> Outcome (NamedArgs {r} ctx)
 namedArgs env ctx subject ps args =
   let argsEnv = under env [AtKey "args"] in
-  andThen (inferNamed argsEnv 0 ctx args) (typedNamed argsEnv subject 0 ps)
+  andThen (inferNamedGuarded [] argsEnv 0 ctx args) (typedNamed argsEnv subject 0 ps)
 
 ||| A Desc term at a demanded type, refused at its node when it has another.
 export

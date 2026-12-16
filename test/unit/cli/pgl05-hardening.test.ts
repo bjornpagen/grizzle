@@ -407,7 +407,7 @@ export const runCliWithCatchesDefectsAsExit70 = property.exhaust(
 			{
 				file: "packages/cli/src/main.ts",
 				original:
-					"\t\tEffect.catchDefect((defect) =>\n\t\t\tEffect.fail(cliError(new EngineFault({ detail: defectDetail(defect) })))\n\t\t),\n",
+					"\t\tEffect.catchDefect((defect) =>\n\t\t\tnew EngineFault({ detail: defectDetail(defect) }).pipe(cliError, Effect.fail)\n\t\t),\n",
 				replacement: "",
 				why: "Without catchDefect, unexpected defects crash Node with exit 1 instead of GZ0920 exit 70."
 			}
@@ -503,7 +503,7 @@ export const generateHardeningBlocksPartialBesideWritesAndDanglingSymlinks = pro
 				file: "packages/cli/src/generate.ts",
 				original: 'if (info.value.type === "SymbolicLink") {',
 				replacement: "if (false) {",
-				why: "Ignoring SymbolicLink from lstat allows a dangling symlink to bypass containment."
+				why: "Ignoring SymbolicLink from lstat allows a dangling symlink to bypass path confinement."
 			}
 		]
 	}

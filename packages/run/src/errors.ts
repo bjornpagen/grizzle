@@ -26,7 +26,7 @@ export class DomainRefused extends Data.TaggedError("DomainRefused")<{
  * its gate statement, a write's first in its function, before its lock).
  * Nothing ran and nothing was committed; the same caller is refused again until its claims change.
  */
-export class NotPermitted extends Data.TaggedError("NotPermitted")<Record<never, never>> {}
+export class NotPermitted extends Data.TaggedError("NotPermitted") {}
 
 /**
  * The call would take more of the server's lock table than its transaction's share (its `max_locks_per_transaction`):

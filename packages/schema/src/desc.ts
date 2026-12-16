@@ -795,12 +795,16 @@ export type McpResource =
 export const borders = ["prefers", "none"] as const
 export type Border = (typeof borders)[number]
 
-/** An app's CSP: each list a set of origins. */
+/** An app's CSP: each list a set of origins, and each `*Settings` list a set of setting names bound at deploy. */
 export interface Csp {
 	readonly baseUri: ReadonlyArray<string>
+	readonly baseUriSettings: ReadonlyArray<string>
 	readonly connect: ReadonlyArray<string>
+	readonly connectSettings: ReadonlyArray<string>
 	readonly frame: ReadonlyArray<string>
+	readonly frameSettings: ReadonlyArray<string>
 	readonly resource: ReadonlyArray<string>
+	readonly resourceSettings: ReadonlyArray<string>
 }
 
 /**

@@ -332,21 +332,56 @@ export const CloudflareDb = Object.freeze({
 })
 
 /**
+ * TLS CA override for an admin connection (`adminConnection`), because node-postgres reads `PGSSLMODE` from the
+ * process environment while ignoring `PGSSLROOTCERT`.
+ */
+export type AdminTls =
+	| { readonly tag: "Default" }
+	| { readonly tag: "VerifyFull"; readonly ca: string }
+	| { readonly tag: "VerifyCa"; readonly ca: string }
+
+/**
+ * The admin connection's TLS override service (`Default` unless the entry point read `PGSSLROOTCERT` alongside an
+ * encrypted `PGSSLMODE`).
+ */
+export class AdminTlsConfig extends Context.Reference<AdminTls>(
+	"@bjornpagen/grizzle-run/layers/AdminTlsConfig",
+	{ defaultValue: (): AdminTls => ({ tag: "Default" }) }
+) {}
+
+const adminClientConfigOf = (tls: AdminTls): Pg.ClientConfig => {
+	switch (tls.tag) {
+		case "Default":
+			return { types: rawTypes }
+		case "VerifyFull":
+			return { types: rawTypes, ssl: { ca: tls.ca, rejectUnauthorized: true } }
+		case "VerifyCa":
+			return {
+				types: rawTypes,
+				ssl: { ca: tls.ca, rejectUnauthorized: true, checkServerIdentity: () => undefined }
+			}
+	}
+}
+
+/**
  * The deploy verbs' connection (`grizzle migrate`): one client out of pipeline mode, opened from the process's
  * PostgreSQL environment (PGHOST, PGDATABASE, ...) and ended with its scope, as a Connection, so a migration's
  * statements and the SQLSTATE of each failure pass through the runtime's one contact with node-postgres (pg.ts).
  */
-export const adminConnection: Effect.Effect<Connection, Unavailable, Scope.Scope> = Effect.map(
-	Effect.acquireRelease(
-		Effect.tryPromise({
-			try: () => {
-				const client = new Pg.Client({ types: rawTypes })
-				client.on("error", () => undefined)
-				return client.connect().then(() => client)
-			},
-			catch: connectFailed
-		}),
-		(client) => Effect.promise(() => client.end().catch(() => undefined))
-	),
-	(client) => connectionOf(pgClientOf(client), copyInOf(client))
+export const adminConnection: Effect.Effect<Connection, Unavailable, Scope.Scope> = Effect.gen(
+	function* () {
+		const tls = yield* AdminTlsConfig
+		const client = yield* Effect.acquireRelease(
+			Effect.tryPromise({
+				try: () => {
+					const c = new Pg.Client(adminClientConfigOf(tls))
+					c.on("error", () => undefined)
+					return c.connect().then(() => c)
+				},
+				catch: connectFailed
+			}),
+			(c) => Effect.promise(() => c.end().catch(() => undefined))
+		)
+		return connectionOf(pgClientOf(client), copyInOf(client))
+	}
 )

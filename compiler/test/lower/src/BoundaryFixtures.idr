@@ -31,6 +31,7 @@ import Grizzle.Emit.Contract
 import Grizzle.Emit.Runtime
 import Grizzle.Emit.Codecs
 import Grizzle.Emit.Js
+import Grizzle.Emit.Http
 import Grizzle.Emit.Admin
 import Grizzle.Emit.Dts
 import Grizzle.Program
@@ -333,6 +334,74 @@ servedCases =
             _ => ["no login: not an ICE"])
     _ => ["the boundary programs or login did not lower"]
 
+||| Cross-module endpoint import resolution, merging and printing:
+||| - Module A (`../door/src/principals.schema.ts`) serving programs exported from Module B
+|||   (`../blueprint/src/programs.schema.ts`) and Module C (`../blueprint/src/publish-programs.schema.ts`) emits
+|||   exact, sorted, deduplicated relative ESM imports in `.g.js` and `.g.ts`, omits value-only imports in `.g.d.ts`,
+|||   and emits pattern refinement aliases and guards for cross-module inputs;
+||| - local identifier collisions alias imported bindings cleanly (`answerQuestion as answerQuestion$Import`);
+||| - single-module placement emits zero cross-module imports.
+crossModuleCases : List String
+crossModuleCases =
+  let doorMod = MkProjectPath "../door/src/principals.schema.ts" Refl
+      programsMod = MkProjectPath "../blueprint/src/programs.schema.ts" Refl
+      publishMod = MkProjectPath "../blueprint/src/publish-programs.schema.ts" Refl
+      answerPath = path DeclUpdateProgram "answerQuestion"
+      statePath = path DeclQuery "stateBlueprint"
+      publishPath = path DeclUpdateProgram "publishBlueprint"
+      answerTarget = MkProgramRefTarget answerPath "answerQuestion" [("item", itemIdWire)]
+      stateTarget = MkProgramRefTarget statePath "stateBlueprint" []
+      publishTarget = MkProgramRefTarget publishPath "publishBlueprint" []
+      moduleOf : DeclPath -> Lookup ProjectPath
+      moduleOf dp =
+        if dp == answerPath || dp == statePath then Found programsMod
+        else if dp == publishPath then Found publishMod
+        else Missing
+      sameModOf : DeclPath -> Lookup ProjectPath
+      sameModOf _ = Found doorMod
+      checkMulti : List String
+      checkMulti = case resolveProgramImports (CrossModulePrograms doorMod moduleOf []) [publishTarget, stateTarget, answerTarget, answerTarget] of
+        Done refs =>
+          case mergeDecls [[DImport Runtime], [DImport Edge], refs.decls, refs.decls] of
+            Done decls =>
+              let m = MkTsModule decls
+                  js = printTs Js m
+                  dts = printTs Dts m
+                  ts = printTs Ts m
+                  want1 = "import { answerQuestion, stateBlueprint } from \"../../blueprint/src/programs.schema.g.js\";"
+                  want2 = "import { publishBlueprint } from \"../../blueprint/src/publish-programs.schema.g.js\";"
+                  wantGuard = "const ItemId$Guard = (_t) => true;"
+                  wantAlias = "export type ItemId = R.Pattern<\"^i_[0-9a-z]{1,32}$\">;" in
+              (if isInfixOf want1 js then [] else ["multi .g.js missing programs import: " ++ js])
+              ++ (if isInfixOf want2 js then [] else ["multi .g.js missing publish import: " ++ js])
+              ++ (if isInfixOf wantGuard js then [] else ["multi .g.js missing ItemId$Guard: " ++ js])
+              ++ (if isInfixOf want1 ts && isInfixOf want2 ts then [] else ["multi .g.ts missing imports: " ++ ts])
+              ++ (if not (isInfixOf "import {" dts) then [] else ["multi .g.d.ts unexpectedly emitted value import: " ++ dts])
+              ++ (if isInfixOf wantAlias dts then [] else ["multi .g.d.ts missing ItemId alias: " ++ dts])
+              ++ (if refs.localNameOf answerPath "answerQuestion" == tsIdent "answerQuestion" then [] else ["multi unexpected alias for answerQuestion"])
+            _ => ["multi mergeDecls failed"]
+        _ => ["multi resolveProgramImports failed"]
+      checkSingle : List String
+      checkSingle =
+        (case resolveProgramImports SameModulePrograms [answerTarget] of
+           Done refs => if isNil refs.decls then [] else ["SameModulePrograms emitted decls"]
+           _ => ["SameModulePrograms failed"])
+        ++ (case resolveProgramImports (CrossModulePrograms doorMod sameModOf []) [answerTarget] of
+              Done refs => if isNil refs.decls then [] else ["same-module CrossModulePrograms emitted decls"]
+              _ => ["same-module CrossModulePrograms failed"])
+      checkCollision : List String
+      checkCollision = case resolveProgramImports (CrossModulePrograms doorMod moduleOf [tsIdent "answerQuestion"]) [answerTarget] of
+        Done refs =>
+          case mergeDecls [[DImport Edge], refs.decls] of
+            Done decls =>
+              let js = printTs Js (MkTsModule decls)
+                  want = "import { answerQuestion as answerQuestion$Import } from \"../../blueprint/src/programs.schema.g.js\";" in
+              (if isInfixOf want js then [] else ["collision .g.js missing aliased import: " ++ js])
+              ++ (if refs.localNameOf answerPath "answerQuestion" == tsIdent "answerQuestion$Import" then [] else ["collision localNameOf did not alias"])
+            _ => ["collision mergeDecls failed"]
+        _ => ["collision resolveProgramImports failed"] in
+  checkMulti ++ checkSingle ++ checkCollision
+
 covering
 main : IO ()
 main = do
@@ -340,6 +409,9 @@ main = do
   case servedCases of
     [] => pure ()
     faults => die ("servedBy: " ++ show faults)
+  case crossModuleCases of
+    [] => pure ()
+    faults => die ("crossModule: " ++ show faults)
   case files of
     Done fs => if drop 1 args == ["write"] then writeAll fs else checkAll 0 fs
     Refused _ => die "the emitters refused the boundary cases"

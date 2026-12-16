@@ -272,7 +272,7 @@ if required "$g/timeback.ddl.sql"; then
 fi
 
 # The document write's budget (lane N-ONETRIP, the PlanetScale triage of 14 Dec: v1's document write ran about 76 law
-# and upkeep statements for 22 ms against a bound near 2 ms). QTI's whole media write (qti-media-whole: six relations,
+# and maintenance statements for 22 ms against a bound near 2 ms). QTI's whole media write (qti-media-whole: six relations,
 # six laws) is called once as its login's principal with k = 4 file addresses and k absent ones, each address's url,
 # absence, content name, file and module path, every key fresh, on a stored address, in one transaction that then
 # reads its own counters. Bound: each submitted row is one seek of its relation's key to write it (the insert's arbiter)
@@ -1104,7 +1104,7 @@ if required "$g/sittings.ddl.sql"; then
 	rm -r "$race"
 	echo "pg19-qti: keys declared over derived relations hold as laws: conforming writes accepted, violating ones refused 23514 under the key, each probe a keyed seek, a proved key unchecked, a racing second sitting serialized after the first and refused (${took} s)"
 fi
-# A law over content joined to learner rows, at a founded key (lane DERIVED-SIDE-KEYED, Bjorn's rule: provable checks
+# A law over content joined to learner rows, at a founded key (lane DERIVED-SIDE-KEYED, implied constraints emit no check
 # emit nothing; fixture founded-law.desc): Product is clocked under the write-once group Catalog (its key, sku, founded
 # by the call that first writes it), Review[sku] ⊆ Product[sku], and Reviewer = Product ⋈ Review on sku carries the
 # probed tuple constraint reviewerNotAnon. A Product insert founds its sku, so no Review stood at it before the call

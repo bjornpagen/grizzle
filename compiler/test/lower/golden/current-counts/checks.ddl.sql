@@ -156,6 +156,7 @@ ALTER TABLE "checks_core"."PullTest" ADD CONSTRAINT "PullTest_in_Subject_registr
 ALTER TABLE "checks_core"."PullTest" ADD CONSTRAINT "PullTests" FOREIGN KEY ("store", "source") REFERENCES "checks_core"."Pull" ("store", "source");
 ALTER TABLE "checks_core"."PullDone" ADD CONSTRAINT "PullDone_store_source_in_Pull_store_source" FOREIGN KEY ("store", "source") REFERENCES "checks_core"."Pull" ("store", "source");
 CREATE INDEX "Pull__kind__store__source__idx" ON "checks_core"."Pull" USING btree ("kind", "store", "source");
+CREATE INDEX "PullTest__store__test__source__idx" ON "checks_core"."PullTest" USING btree ("store", "test", "source");
 ALTER TABLE "checks_core"."Pull" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "checks_core"."PullDone" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "checks_core"."PullTest" ENABLE ROW LEVEL SECURITY;

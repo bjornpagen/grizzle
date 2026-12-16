@@ -28,9 +28,11 @@ module Grizzle.Analysis.Cover
 import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
+import Grizzle.PgAxiom
 import Grizzle.Types
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema
+import Grizzle.Check.Schema.KeySize
 import Grizzle.Schema.Env
 import Grizzle.Refusal
 
@@ -45,7 +47,8 @@ public export
 data RelStorage = OwnTable | PublishedRows
 
 ||| What one relation declares: its columns' names (in heading order), its keys (the primary key first, so never none),
-||| its columns whose values have no byte bound (a text no btree entry holds), and where its rows are.
+||| its columns whose worst-case datum cannot fit in a single PostgreSQL B-tree entry (`> pgBtreeMaxItemBytes` or
+||| unbounded/unsized), and where its rows are.
 public export
 record RelDeps where
   constructor MkRelDeps
@@ -53,6 +56,66 @@ record RelDeps where
   relKeys : NonEmpty (NonEmpty Bits32)
   noByteBound : List Bits32
   storage : RelStorage
+
+-- A type's byte bound from its facts: a text's or a bytea's, none for any other type.
+bytesOfFacts : TypeFacts -> ByteBound
+bytesOfFacts (TextFacts t) = t.bytes
+bytesOfFacts (ByteaFacts b) = b.bytes
+bytesOfFacts _ = NoByteBound
+
+||| A checked scalar type's worst-case B-tree entry datum and alignment, by `Check.Schema.KeySize`'s one sizing:
+||| refinements resolved to their base and its byte bound, fixed-precision numeric and fixed-endpoint ranges sized
+||| as `KeySize` sizes keys, and sums sized as their cell (`cellOf`).
+export
+scalarDatumOf : (s : CheckedSchema) -> ScalarTy (rosterOf (envOf s)) -> ByteBound -> KeyDatum
+scalarDatumOf s ty bytes = go (S (sumCount s)) ty bytes
+  where
+    unwrap : ScalarTy (rosterOf (envOf s)) -> ByteBound -> (ScalarTy (rosterOf (envOf s)), ByteBound)
+    unwrap (TyRefinement sl) b =
+      let d = MkDecl {e = envOf s} sl
+          fb = case bytesOfFacts (refinementFacts s d) of
+                 AtMostBytes n => AtMostBytes n
+                 NoByteBound => b
+       in (refinementBaseTy s d, fb)
+    unwrap t b = (t, b)
+
+    go : Nat -> ScalarTy (rosterOf (envOf s)) -> ByteBound -> KeyDatum
+    go Z _ _ = Unresolved
+    go (S k) t0 b0 = case unwrap t0 b0 of
+      (TyNumeric (NumericFixed p _ _), _) =>
+        Datum (8 + 2 * (integerToNat ((the Integer (cast p)) `div` 4) + 2)) Align4
+      (TyRange r, _) => case rangeBase r of
+        RangeInt4 => Datum 17 Align4
+        RangeDate => Datum 17 Align4
+        RangeInt8 => Datum 25 Align8
+        RangeTimestamp => Datum 25 Align8
+        RangeNumeric => Unsized KeyOverUnfixedRange
+      (t, b) =>
+        scalarTyDatum (\sl => cellOf (map (map (\f => go k f.ty f.bytes)) (sumArmTypes s (MkDecl sl)))) t b
+
+||| A checked column's worst-case B-tree entry datum and alignment.
+export
+columnDatum : (s : CheckedSchema) -> {0 rg : Decl (envOf s) KRelation} -> Column s rg -> KeyDatum
+columnDatum s col = scalarDatumOf s (columnType s col) (columnBytes s col)
+
+||| Whether a list of columns fits in one PostgreSQL B-tree index entry: at most `pgIndexMaxKeys` (32) columns,
+||| every column sized to a B-tree datum, and their worst-case `entryBytes` at most `pgBtreeMaxItemBytes` (2,704).
+export
+columnsFitBtree : (s : CheckedSchema) -> {0 rg : Decl (envOf s) KRelation} -> List (Column s rg) -> Bool
+columnsFitBtree s cols =
+  andB (length cols <= cast pgIndexMaxKeys) (go cols [])
+  where
+    go : List (Column s rg) -> List (Nat, Align) -> Bool
+    go [] acc = entryBytes acc <= cast pgBtreeMaxItemBytes
+    go (col :: rest) acc = case columnDatum s col of
+      Datum b al => go rest ((b, al) :: acc)
+      _ => False
+
+||| Whether a single column cannot fit in any PostgreSQL B-tree index entry: its worst-case datum is unbounded,
+||| unsized or exceeds `pgBtreeMaxItemBytes` (2,704) on its own.
+export
+exceedsBtree : (s : CheckedSchema) -> {0 rg : Decl (envOf s) KRelation} -> Column s rg -> Bool
+exceedsBtree s col = not (columnsFitBtree s [col])
 
 ||| A relation's column count.
 export
@@ -155,18 +218,11 @@ dependenciesOf c =
     pos : Column c r -> Bits32
     pos col = cast (columnPos col)
 
-    -- Whether a column holds a text: a text type, or a refinement whose base is one. Only a text can lack a byte bound;
-    -- a byte string, a digest and every fixed-width type bound themselves.
-    isText : ScalarTy (rosterOf (envOf c)) -> Bool
-    isText TyText = True
-    isText (TyRefinement d) = case refinementBaseTy c (MkDecl d) of { TyText => True; _ => False }
-    isText _ = False
-
     relDeps : Decl (envOf c) KRelation -> RelDeps
     relDeps r =
       let cols = neToList (columns c r) in
       MkRelDeps (map (identNameText . columnName c) cols) (neMap (\k => neMap pos (keyColumns k)) (keys c r))
-                (map pos (filter (\col => andB (isText (columnType c col)) (case columnBytes c col of { NoByteBound => True; AtMostBytes _ => False })) cols))
+                (map pos (filter (exceedsBtree c) cols))
                 (case definition c r of { ImportedFrom _ => PublishedRows; _ => OwnTable })
 
     natives : Decl (envOf c) KRelation -> List (ResolvedInclusion c)

@@ -54,8 +54,7 @@ const sslRequest = (): Uint8Array => {
 /** Why a probe's connection ended before its handshake: the connect, or the handshake itself. */
 class ProbeFault extends Data.TaggedError("ProbeFault")<{ readonly detail: string }> {}
 
-const messageOf = (cause: unknown): string =>
-	cause instanceof Error ? cause.message : String(cause)
+const messageOf = (cause: unknown): string => (Error.isError(cause) ? cause.message : String(cause))
 
 /** A TCP connection that sent SSLRequest, and the one byte the server answered (`S` for TLS, `N` for none). */
 const requestTls = (

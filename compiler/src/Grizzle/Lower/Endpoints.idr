@@ -152,18 +152,42 @@ resourceName ep at n = case identName n.text of
   IsIdentName u => Done u
   NotIdentName _ => mcpRefuse at ep (ResourceUnnamed n)
 
+-- One CSP setting name as a setting source, validated as an identifier.
+cspSettingSource : JsonPath -> (Nat, Name) -> Outcome CspSource
+cspSettingSource listAt (k, n) = case identName n.text of
+  IsIdentName u => Done (SettingSource u)
+  NotIdentName (NameTooManyBytes _) =>
+    Refused (neSingleton (MkRefusal (InDescription (listAt ++ [AtIndex k])) (NameTooLong n.text)))
+  NotIdentName f =>
+    Refused (neSingleton (MkRefusal (InDescription (listAt ++ [AtIndex k])) (NotAUserName n.text f)))
+
+-- Every setting name of one CSP list lowered to SettingSource.
+cspSettingSources : JsonPath -> List Name -> Outcome (List CspSource)
+cspSettingSources listAt ns = gatherAll (cspSettingSource listAt) (zip [0 .. length ns] ns)
+
 -- One resource: a text, or an MCP Apps view (no device permission asked: the description states none).
 resourceOf : DeclPath -> JsonPath -> (Nat, McpResourceDesc) -> Outcome (Either TextResource AppResource)
 resourceOf ep at (j, ResourceText n t) =
   mapOutcome (\u => Left (MkTextResource u t.raw)) (resourceName ep (at ++ [AtKey "resources", AtIndex j]) n)
 resourceOf ep at (j, ResourceApp n h c b) =
+  let rat = at ++ [AtKey "resources", AtIndex j]
+      cspAt = rat ++ [AtKey "csp"]
+      cspOut =
+        mapOutcome (\((cs, rs), (fs, bs)) =>
+                      Grizzle.Emit.Mcp.MkCsp
+                        (map OriginSource c.connect ++ cs)
+                        (map OriginSource c.resource ++ rs)
+                        (map OriginSource c.frame ++ fs)
+                        (map OriginSource c.baseUri ++ bs))
+          (both (both (cspSettingSources (cspAt ++ [AtKey "connectSettings"]) c.connectSettings)
+                      (cspSettingSources (cspAt ++ [AtKey "resourceSettings"]) c.resourceSettings))
+                (both (cspSettingSources (cspAt ++ [AtKey "frameSettings"]) c.frameSettings)
+                      (cspSettingSources (cspAt ++ [AtKey "baseUriSettings"]) c.baseUriSettings))) in
   mapOutcome
-    (\u => Right (MkAppResource u h.bytes
-                    (Grizzle.Emit.Mcp.MkCsp (map OriginSource c.connect) (map OriginSource c.resource) (map OriginSource c.frame)
-                                            (map OriginSource c.baseUri))
-                    (MkPermissions False False False False)
-                    (case b of { BorderPrefers => Visible; BorderNone => NoBorder })))
-    (resourceName ep (at ++ [AtKey "resources", AtIndex j]) n)
+    (\(u, csp) => Right (MkAppResource u h.bytes csp
+                           (MkPermissions False False False False)
+                           (case b of { BorderPrefers => Visible; BorderNone => NoBorder })))
+    (both (resourceName ep rat n) cspOut)
 
 -- A resource's name.
 descName : McpResourceDesc -> Name

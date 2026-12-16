@@ -240,6 +240,64 @@ firstSameRow f atoms table =
     earliest (HasCandidate c) (HasCandidate d) =
       if (d.laterPos, d.earlierPos) < (c.laterPos, c.earlierPos) then HasCandidate d else HasCandidate c
 
+data CollapseSource : Type where
+  CollapseRel     : QualName -> CollapseSource
+  CollapseDerived : QualName -> CollapseSource
+  CollapseLet     : Nat -> CollapseSource
+  CollapseParam   : String -> CollapseSource
+  CollapseAdded   : QualName -> CollapseSource
+
+collapseSourceTag : CollapseSource -> Bits8
+collapseSourceTag (CollapseRel _)     = 0
+collapseSourceTag (CollapseDerived _) = 1
+collapseSourceTag (CollapseLet _)     = 2
+collapseSourceTag (CollapseParam _)   = 3
+collapseSourceTag (CollapseAdded _)   = 4
+
+Eq CollapseSource where
+  CollapseRel a     == CollapseRel b     = a == b
+  CollapseDerived a == CollapseDerived b = a == b
+  CollapseLet a     == CollapseLet b     = a == b
+  CollapseParam a   == CollapseParam b   = a == b
+  CollapseAdded a   == CollapseAdded b   = a == b
+  _ == _ = False
+
+Ord CollapseSource where
+  compare a b = case compare (collapseSourceTag a) (collapseSourceTag b) of
+    EQ => case (a, b) of
+      (CollapseRel x, CollapseRel y)         => compare x y
+      (CollapseDerived x, CollapseDerived y) => compare x y
+      (CollapseLet x, CollapseLet y)         => compare x y
+      (CollapseParam x, CollapseParam y)     => compare x y
+      (CollapseAdded x, CollapseAdded y)     => compare x y
+      _ => EQ
+    other => other
+
+collapseSourceOf : Atom {r} renv cenv h -> Lookup CollapseSource
+collapseSourceOf (AtomRel (MkRelRef q _ _ _))        = Found (CollapseRel q)
+collapseSourceOf (AtomDerived (MkDerivedRef q _ _))  = Found (CollapseDerived q)
+collapseSourceOf (AtomLet _ ix)                      = Found (CollapseLet (letPos ix))
+collapseSourceOf (AtomRows (RowsOfParam p) _)        = Found (CollapseParam p)
+collapseSourceOf (AtomRows (RowsAdded q) _)          = Found (CollapseAdded q)
+collapseSourceOf (AtomRows RowsOfParent _)           = Missing
+collapseSourceOf (AtomValues _ _)                    = Missing
+collapseSourceOf (AtomCall _ _ _)                    = Missing
+
+||| Whether at least two atoms in the region share a distinct-row source that `sameRowOf` can collapse.
+||| Regions of distinct sources skip congruence closure in O(1) for singleton atoms and O(k log k) otherwise.
+hasRepeatedSource : Atoms {r} renv cenv out -> Bool
+hasRepeatedSource AtomsNil = False
+hasRepeatedSource (AtomsSnoc AtomsNil _) = False
+hasRepeatedSource (AtomsBuiltin AtomsNil _ _) = False
+hasRepeatedSource as = go emptyMap as
+  where
+    go : TotalMap CollapseSource () -> Atoms {r} renv cenv mid -> Bool
+    go _ AtomsNil = False
+    go seen (AtomsBuiltin rest _ _) = go seen rest
+    go seen (AtomsSnoc rest a) = case collapseSourceOf a of
+      Missing => go seen rest
+      Found k => if memberMap k seen then True else go (insertMap k () seen) rest
+
 ||| SelfJoinCollapse: two atoms of one region that the closure proves one row (one relation of distinct rows, every
 ||| column of one key in one class, so the key's functional dependency makes every column equal:
 ||| `Analysis.Closure.sameRowOf`; two reads of a bag, a let-bound bag or a rows parameter, are never one row there, since a
@@ -250,7 +308,8 @@ firstSameRow f atoms table =
 export
 selfJoinCollapse : (q : Rel {r} renv cenv h) -> Contract SelfJoinCollapse q
 selfJoinCollapse (Join hd atoms sel p sb m) =
-  case closureAt hd atoms sel p sb m AtRoot of
+  if not (hasRepeatedSource atoms) then NoRedex
+  else case closureAt hd atoms sel p sb m AtRoot of
     Done (Consistent f) => case firstSameRow f atoms (atomsAt atoms) of
       NoPair   => NoRedex
       Paired pr => case mergeAtoms atoms pr of

@@ -8,6 +8,7 @@ module Counterpart.Main
 import Grizzle.Base.Prelude
 import Grizzle.Refusal
 import Grizzle.Refusal.Format
+import Grizzle.Desc.Ast
 import Grizzle.Edsl.Install
 import Grizzle.Desc.Encode
 import Counterpart.Qti

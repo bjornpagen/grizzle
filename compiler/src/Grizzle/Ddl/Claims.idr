@@ -123,8 +123,10 @@ claimAccessors s names roles gated =
     nubPaths : List DeclPath -> List DeclPath -> List DeclPath
     nubPaths _ [] = []
     nubPaths seen (p :: ps) = if elem p seen then nubPaths seen ps else p :: nubPaths (p :: seen) ps
+    internalsOwner : RoleRef InternalsRole
+    internalsOwner = roleRef (MkRoleObj (spell (InternalsRole names.root)) InternalsRole ())
     one : (ClaimSpec (rosterOf (envOf s)), List DeclPath) -> Outcome (List (DbObject ev))
     one (c, ps) =
       andThen (holderRoles ps) $ \rs =>
       andThen (accessorSpec (spellerOf (rosterNames (envOf s))) names ReaderClaims c) $ \r =>
-      mapOutcome (\w => [readAccessor r (map fst rs), writeAccessor w (map snd rs)]) (accessorSpec (spellerOf (rosterNames (envOf s))) names WriterClaims c)
+      mapOutcome (\w => [readAccessor r (map fst rs), writeAccessor w (map snd rs) internalsOwner]) (accessorSpec (spellerOf (rosterNames (envOf s))) names WriterClaims c)

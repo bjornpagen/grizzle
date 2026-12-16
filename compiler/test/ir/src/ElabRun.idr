@@ -27,6 +27,13 @@ import Grizzle.UserName
 
 %default total
 
+-- A fixture file on disk may carry one POSIX trailing newline; the wire decoder rejects trailing bytes.
+stripTrailingNewline : String -> String
+stripTrailingNewline s =
+  if isSuffixOf "\r\n" s then substr 0 (minus (length s) 2) s
+  else if isSuffixOf "\n" s then substr 0 (minus (length s) 1) s
+  else s
+
 -- The fixture's selection conjunct as the canonical description writes it.
 conjunct : String
 conjunct = "{\"kind\":\"compare\",\"left\":{\"atom\":0,\"attribute\":\"tag\",\"kind\":\"attribute\"},\"op\":\"eq\",\"right\":{\"kind\":\"param\",\"name\":\"tag\"}}"
@@ -437,8 +444,9 @@ export covering
 elabChecks : IO Bool
 elabChecks = do
   pg <- assumePg19
-  Right text <- readFile "../core/desc-corpus/e2e-v1-0.desc"
+  Right raw <- readFile "../core/desc-corpus/e2e-v1-0.desc"
     | Left e => do putStrLn ("FAIL the e2e fixture is unreadable: " ++ show e); pure False
+  let text = stripTrailingNewline raw
   results <- traverse (\c => do
       let a = (answer pg) (replaceFirst c.replaced c.replacement text)
           ok = holds a c.expected
@@ -457,7 +465,7 @@ elabChecks = do
   rows <- traverse (\(label, file, expected) => do
       Right fixture <- readFile file
         | Left e => do putStrLn ("FAIL " ++ file ++ " is unreadable: " ++ show e); pure False
-      let a = (answer pg) fixture
+      let a = (answer pg) (stripTrailingNewline fixture)
           ok = holds a expected
       putStrLn ((if ok then "ok   " else "FAIL ") ++ label ++ " (" ++ describe a ++ ")")
       pure ok) rowsCases

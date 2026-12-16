@@ -68,14 +68,16 @@ export const anAppsDocumentIsServedAsItsBytes = property.exhaust(
 		kills: [
 			{
 				file: "packages/edge/src/apps.ts",
-				original: "try: () => utf8Document.decode(bytes.success),",
-				replacement: 'try: () => utf8Document.decode(bytes.success).normalize("NFC"),',
+				original: "const text = utf8Text(bytes.success)",
+				replacement:
+					'const raw = utf8Text(bytes.success); const text = raw === undefined ? undefined : raw.normalize("NFC")',
 				why: "The edge normalizes the document it serves: U+F900 is served as U+8C48 and the quads as U+2002 and U+2003, so a host reads bytes the build never wrote."
 			},
 			{
 				file: "packages/edge/src/apps.ts",
-				original: 'const utf8Document = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })',
-				replacement: 'const utf8Document = new TextDecoder("utf-8", { fatal: true })',
+				original: "const text = utf8Text(bytes.success)",
+				replacement:
+					'const raw = utf8Text(bytes.success); const text = raw === undefined ? undefined : raw.startsWith("\\uFEFF") ? raw.slice(1) : raw',
 				why: "The reader drops a leading byte order mark, so a document that begins with one is served three bytes short."
 			}
 		]

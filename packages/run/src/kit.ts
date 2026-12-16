@@ -222,13 +222,13 @@ export const grouped = (
 }
 
 /**
- * The rows of a write's read-back, which its call's one row answers as `width` arrays from column `at` on (column 0 the
+ * The rows of a write's read-back, which its call's one row answers as `width` arrays from column `from` on (column 0 the
  * commit mark, then each read-back's columns in the program's order): row j is every array's element j. A call answering
  * no row, too few columns or arrays of unequal lengths is a defect of the module.
  */
 export const back = (
 	rows: ReadonlyArray<Cells>,
-	at: number,
+	from: number,
 	width: number
 ): ReadonlyArray<Cells> => {
 	const cell = (row: Cells, k: number): string =>
@@ -240,13 +240,12 @@ export const back = (
 	const row = Arr.get(rows, 0).pipe(
 		Option.getOrThrowWith(() => wire.unreadable("a write answered no row"))
 	)
-	const columns = Arr.map(Arr.range(at, at + width - 1), (k) => wire.array(cell(row, k)))
+	const columns = Array.from({ length: width }, (_, k) => wire.array(cell(row, from + k)))
 	const count = Arr.head(columns).pipe(Option.match({ onNone: () => 0, onSome: (c) => c.length }))
 	if (!Arr.every(columns, (c) => c.length === count)) {
 		throw wire.unreadable("a write answered a read-back's columns of unequal lengths")
 	}
-	// Arr.makeBy makes at least one element, so no row is its own case
-	return count === 0 ? [] : Arr.makeBy(count, (j) => Arr.map(columns, (c) => cell(c, j)))
+	return Array.from({ length: count }, (_, j) => Arr.map(columns, (c) => cell(c, j)))
 }
 
 /**
@@ -258,16 +257,16 @@ export interface BackShape {
 	readonly kids: ReadonlyArray<BackShape>
 }
 
-/** Each child's rows of `shape`, from column `at` on, grouped under its parents' `parents` rows, and the column after them. */
+/** Each child's rows of `shape`, from column `from` on, grouped under its parents' `parents` rows, and the column after them. */
 const backKids = (
 	rows: ReadonlyArray<Cells>,
 	parents: number,
-	at: number,
+	from: number,
 	kids: ReadonlyArray<BackShape>
 ): { readonly kids: ReadonlyArray<Nest>; readonly next: number } =>
 	Arr.reduce(
 		kids,
-		{ kids: Arr.empty<Nest>(), next: at },
+		{ kids: Arr.empty<Nest>(), next: from },
 		(done: { readonly kids: ReadonlyArray<Nest>; readonly next: number }, kid) => {
 			const g = grouped(parents, back(rows, done.next, 1 + kid.width))
 			const below = backKids(rows, g.rows.length, done.next + 1 + kid.width, kid.kids)
@@ -279,18 +278,21 @@ const backKids = (
 	)
 
 /**
- * A write's read-back as a read's level, decoded by `decode`: its rows (back) from column `at` of its call's row, then
+ * A write's read-back as a read's level, decoded by `decode`: its rows (back) from column `from` of its call's row, then
  * each child's rows from the columns after them, depth first, grouped under their parents (grouped), as a nested
  * read's children are.
  */
 export const backRead = <A>(
 	rows: ReadonlyArray<Cells>,
-	at: number,
+	from: number,
 	shape: BackShape,
 	decode: (level: Level) => A
 ): A => {
-	const own = back(rows, at, shape.width)
-	return decode({ rows: own, kids: backKids(rows, own.length, at + shape.width, shape.kids).kids })
+	const own = back(rows, from, shape.width)
+	return decode({
+		rows: own,
+		kids: backKids(rows, own.length, from + shape.width, shape.kids).kids
+	})
 }
 
 /**

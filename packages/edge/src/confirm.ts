@@ -107,9 +107,62 @@ export const confirmFieldsFault = (fields: ReadonlyArray<McpConfirmField>): stri
 type Confirmation =
 	| { readonly kind: "unasked" }
 	| { readonly kind: "malformed" }
-	| { readonly kind: "accept"; readonly content: Json }
+	| { readonly kind: "accept"; readonly content: JsonObject }
 	| { readonly kind: "decline" }
 	| { readonly kind: "cancel" }
+
+/**
+ * The call's arguments with every confirmed field's human-entered answer overlaid from `content`:
+ * only field names declared in `fields` are written, unconditionally replacing whatever the caller
+ * passed in `args`, so the caller can never spoof a human-entered field.
+ */
+export const confirmMergedArgs = (
+	args: Json,
+	fields: ReadonlyArray<McpConfirmField>,
+	content: JsonObject
+): Json => {
+	if (fields.length === 0 || !isObject(args)) {
+		return args
+	}
+	const merged = new Map(args.members)
+	for (const field of fields) {
+		const value = content.members.get(field.name)
+		if (value !== undefined) {
+			merged.set(field.name, value)
+		}
+	}
+	return jsonObject(merged)
+}
+
+/** A placeholder of `field`'s kind, for round-one decoding when the caller omits an elicited field. */
+const confirmPlaceholder = (field: McpConfirmField): Json => {
+	switch (field.kind) {
+		case "boolean":
+			return true
+		case "text":
+			return ""
+		case "choice":
+			return field.options[0].value
+	}
+}
+
+/**
+ * The call's arguments with any omitted elicited field filled by its kind's placeholder, so round-one
+ * decoding still refuses invalid non-elicited arguments before prompting a person, without requiring the
+ * caller to fabricate values for fields the person has not entered yet.
+ */
+export const confirmPrefillArgs = (args: Json, fields: ReadonlyArray<McpConfirmField>): Json => {
+	if (fields.length === 0 || !isObject(args)) {
+		return args
+	}
+	const prefilled = new Map(args.members)
+	for (const field of fields) {
+		if (!prefilled.has(field.name)) {
+			prefilled.set(field.name, confirmPlaceholder(field))
+		}
+	}
+	return jsonObject(prefilled)
+}
 
 /** The confirmation a tools/call's params carry (MCP 2026-07-28 MRTR, ElicitResult), or none. */
 export const confirmationOf = (params: JsonObject): Confirmation => {
@@ -124,9 +177,11 @@ export const confirmationOf = (params: JsonObject): Confirmation => {
 	const action = isObject(answer) ? answer.members.get("action") : undefined
 	if (action === "accept") {
 		const content = isObject(answer) ? answer.members.get("content") : undefined
-		return content !== undefined && isObject(content)
-			? { kind: "accept", content }
-			: { kind: "malformed" }
+		return content === undefined
+			? { kind: "accept", content: jsonObject([]) }
+			: isObject(content)
+				? { kind: "accept", content }
+				: { kind: "malformed" }
 	}
 	return action === "decline"
 		? { kind: "decline" }

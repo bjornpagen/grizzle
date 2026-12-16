@@ -3,7 +3,18 @@
  * classifies every outcome into the case's error union. Its only SQL is the transaction-control words the protocols
  * name; every other statement is the generated module's.
  */
-import { Array as Arr, Cause, Data, Deferred, Duration, Effect, Exit, Option } from "effect"
+import {
+	Array as Arr,
+	Cause,
+	Data,
+	Deferred,
+	Duration,
+	Effect,
+	Exit,
+	Option,
+	Predicate,
+	Record
+} from "effect"
 import { Deadline, remaining } from "#run/deadline.ts"
 import {
 	CommitUnknown,
@@ -449,7 +460,6 @@ const unclaimed = (
 	}
 	const detail = `${sqlStateText(code)}: ${failure.message}`
 	switch (callClassOf(code)) {
-		// The call's gate refused the caller before its own statements: nothing ran.
 		case "Gate":
 			return Effect.fail(new NotPermitted())
 		case "Integrity":
@@ -719,13 +729,13 @@ const attempt = (message: () => Promise<Answer>): Effect.Effect<Answer, Failure>
 
 /** The read roles a login enters by SET LOCAL ROLE, read off its frozen roles object. */
 const verifyRolesOf = (roles: unknown): ReadonlyArray<string> => {
-	if (typeof roles !== "object" || roles === null) {
+	if (!Predicate.isReadonlyObject(roles)) {
 		return []
 	}
 	const out: Array<string> = []
-	for (const value of Object.values(roles)) {
-		if (typeof value === "object" && value !== null && "dbRole" in value) {
-			const role: unknown = Reflect.get(value, "dbRole")
+	for (const value of Record.values(roles)) {
+		if (Predicate.isReadonlyObject(value)) {
+			const role = value["dbRole"]
 			if (typeof role === "string" && role !== "") {
 				out.push(role)
 			}
@@ -975,8 +985,11 @@ export const exchanged = (
 					return wait
 				}
 				const cancel = session.transport.mode.cancel(connection.key)
-				return Effect.scoped(
-					Effect.forkScoped(cancel).pipe(Effect.andThen(Effect.yieldNow), Effect.andThen(wait))
+				return cancel.pipe(
+					Effect.forkScoped,
+					Effect.andThen(Effect.yieldNow),
+					Effect.andThen(wait),
+					Effect.scoped
 				)
 			}
 		)
@@ -1282,9 +1295,9 @@ const readForest = <X, I>(
 					...closed
 				])
 				yield* opens(opening)
-				const filled = yield* Effect.forEach(sentRoots, ({ sent }) =>
-					Effect.map(answerOf(sent.answer), (a) => ({
-						root: sent.of,
+				const filled = yield* Effect.forEach(sentRoots, ({ sent: rootSent }) =>
+					Effect.map(answerOf(rootSent.answer), (a) => ({
+						root: rootSent.of,
 						filling: { rows: a.rows, kids: [] } satisfies Filling
 					}))
 				)
@@ -1623,7 +1636,6 @@ export const page = <
 		const session = yield* QueryDb.of(who.login)
 		const form: PageForm<I, Row> = program.form
 		const prepared = pagePrepared(form, call.from)
-		// the page's rows in its statement's order, its children's parents the first `size` of them
 		const forest = yield* readForest(
 			session,
 			who,
@@ -1649,7 +1661,6 @@ export const page = <
 		)
 		const backward = call.from.tag === "Last" || call.from.tag === "Before"
 		const inOrder = backward ? Arr.reverse(kept) : kept
-		// a positioned page's next page starts after its last row: its first position and its size
 		const start =
 			form.tag === "Positioned" ? yield* decoded(() => positionParam(forest.params)) : 0n
 		const beyond: Edge =
@@ -1725,6 +1736,11 @@ const refusedFor = <I, Ks extends RefusalKeys, K extends keyof Ks & string>(
 	})
 }
 
+/**
+ * Classifies a write or load failure: a lost or post-commit ended session is CommitUnknown, an ended session before
+ * commit is Unavailable, a lock-share refusal (GZ005, DETAIL its entries) is OverShare, a table constraint refusal is
+ * matched against `refusals`, and everything else falls through to `unclaimed`.
+ */
 const classifyWriteFailure = <I, Ks extends RefusalKeys>(
 	session: Session,
 	who: Principal<string, string>,
@@ -1742,7 +1758,6 @@ const classifyWriteFailure = <I, Ks extends RefusalKeys>(
 	if (failure.tag === "Ended") {
 		return Effect.fail(unavailable(endedPhase(failure), sessionGone(failure)))
 	}
-	/** The lock statement refused the call before its first lock, past its transaction's share (GZ005, DETAIL its entries). */
 	if (callClassOf(failure.code) === "LockShare") {
 		const taking = Number(failure.detail)
 		return Effect.flatMap(factsOf(session), (facts) =>
@@ -1784,7 +1799,9 @@ const expectedOf = <O>(
 	expected: ReadonlyArray<ExpectedArm<O>>,
 	failure: Failure
 ): Option.Option<O> => {
-	if (failure.tag !== "Server" || failure.code.tag !== "23505") return Option.none()
+	if (failure.tag !== "Server" || failure.code.tag !== "23505") {
+		return Option.none()
+	}
 	const target = failure.target
 	return target.tag === "Constraint"
 		? Option.map(
@@ -1991,17 +2008,19 @@ export const load = <
 			Effect.gen(function* () {
 				const c = lease.connection
 				const beforeCommit = (
-					ran: Ran
+					outcome: Ran
 				): Effect.Effect<ReadonlyArray<Answer>, Unavailable | LoadEnded> =>
-					ran.tag === "Answered"
-						? Effect.succeed(ran.answers)
-						: ran.tag === "Silent"
+					outcome.tag === "Answered"
+						? Effect.succeed(outcome.answers)
+						: outcome.tag === "Silent"
 							? Effect.fail(
 									unavailable("deadline", `${program.name} did not finish by the deadline`)
 								)
-							: ran.failure.tag !== "Server"
-								? Effect.fail(unavailable(endedPhase(ran.failure), sessionGone(ran.failure)))
-								: Effect.fail(new LoadEnded({ failure: ran.failure, atCommit: false }))
+							: outcome.failure.tag !== "Server"
+								? Effect.fail(
+										unavailable(endedPhase(outcome.failure), sessionGone(outcome.failure))
+									)
+								: Effect.fail(new LoadEnded({ failure: outcome.failure, atCommit: false }))
 				const [begun] = yield* Effect.flatMap(
 					exchanged(session, c, [c.utility(beginOf.write)]),
 					beforeCommit

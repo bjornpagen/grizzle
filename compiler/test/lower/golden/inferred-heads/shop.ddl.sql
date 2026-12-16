@@ -133,6 +133,8 @@ GRANT SELECT ("seconds") ON TABLE "beats"."Beat" TO "r__shop__reader";
 CREATE POLICY "reader__select__policy" ON "beats"."Beat" AS PERMISSIVE FOR SELECT TO "r__shop__reader" USING (true);
 GRANT USAGE ON SCHEMA "beats" TO "r__shop__reader";
 CREATE TYPE "__grizzle__shop".t__z3vt2zqijink6wtip7k3yoseppzbo7rrdb2fa7lqkekwfninwgga AS ("id" int8);
+GRANT USAGE ON SCHEMA "__grizzle__shop" TO "w__shop__pulser";
+GRANT USAGE ON SCHEMA "shop" TO "r__shop__reader";
 GRANT USAGE ON SCHEMA "__grizzle__shop" TO "r__shop__pulser";
 GRANT "w__shop__pulser" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__shop" TO "w__shop__pulser";

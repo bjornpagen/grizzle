@@ -8,7 +8,15 @@
  * - The box, exhausted: every case of requestCases; every case of resourceConfigs; every grant of payloadCases.
  */
 
-import { isArray, isObject, type Json, readJson, writeJson } from "@bjornpagen/grizzle-text/json"
+import * as R from "@bjornpagen/grizzle-run"
+import {
+	isArray,
+	isObject,
+	type Json,
+	jsonObject,
+	readJson,
+	writeJson
+} from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
@@ -28,8 +36,10 @@ import {
 	workerAnswer,
 	staffOrganization
 } from "#edge-test/edge.fixtures.ts"
+import { callerOf } from "#edge/authorize.ts"
 import { clerkCrypto } from "#edge/clerk.ts"
 import { providing } from "#edge/host.ts"
+import { principalPayload } from "#edge/oauth/attest.ts"
 import { backendConfig } from "#edge/oauth/backend.ts"
 import {
 	type McpResources,
@@ -809,6 +819,144 @@ export const aGrantsPayloadIsItsClaimsAndItsAttestation = property.exhaust(
 				original: 'query: [["user_id", user]],',
 				replacement: "query: [],",
 				why: "The membership read names no user, so Clerk answers the Organization's first member: a visitor is attested another's role."
+			}
+		]
+	}
+)
+
+interface AttestedStaffClaims {
+	readonly Session__sub: string
+	readonly StaffMembership__organization: string
+	readonly StaffMembership__role: "org:member" | "org:admin"
+}
+
+const staffRoleFixture: R.Role<"l__metis__staff", "builder", AttestedStaffClaims> = {
+	login: "l__metis__staff",
+	name: "builder",
+	dbRole: "r__metis__builder",
+	claims: (p) =>
+		R.json.decode(4096, (c) => ({
+			Session__sub: c.text(c.at(p, ["token", "sub"]), 255, ["token", "sub"]),
+			StaffMembership__organization: c.text(c.at(p, ["attested", "organization"]), 255, [
+				"attested",
+				"organization"
+			]),
+			StaffMembership__role: c.handle(
+				c.at(p, ["attested", "role"]),
+				{ "org:member": 0, "org:admin": 1 },
+				["attested", "role"]
+			)
+		})),
+	json: (k) =>
+		R.json.canonical([
+			["Session__sub", R.json.of.text(k.Session__sub)],
+			["StaffMembership__organization", R.json.of.text(k.StaffMembership__organization)],
+			[
+				"StaffMembership__role",
+				R.json.code(k.StaffMembership__role, { "org:member": 0, "org:admin": 1 })
+			]
+		]),
+	admission: { tag: "AllOpen", open: [] }
+}
+
+interface AttestedCase {
+	readonly name: string
+	readonly token: ReadonlyArray<readonly [string, Json]>
+	readonly memberships: ReadonlyArray<{ readonly organization: string; readonly role: string }>
+	readonly expected:
+		| {
+				readonly kind: "encoded"
+				readonly organization: string
+				readonly role: "org:member" | "org:admin"
+		  }
+		| { readonly kind: "refused" }
+}
+
+const attestedCases: ReadonlyArray<AttestedCase> = [
+	{
+		name: "single org:admin membership decodes via attested.memberships",
+		token: [["sub", "user_admin"]],
+		memberships: [{ organization: staffOrganization, role: "org:admin" }],
+		expected: { kind: "encoded", organization: staffOrganization, role: "org:admin" }
+	},
+	{
+		name: "single org:member membership decodes via attested.memberships",
+		token: [["sub", "user_editor"]],
+		memberships: [{ organization: staffOrganization, role: "org:member" }],
+		expected: { kind: "encoded", organization: staffOrganization, role: "org:member" }
+	},
+	{
+		name: "multiple memberships select the matching membership atomically",
+		token: [["sub", "user_multi"]],
+		memberships: [
+			{ organization: "org_other123", role: "org:viewer" },
+			{ organization: staffOrganization, role: "org:admin" }
+		],
+		expected: { kind: "encoded", organization: staffOrganization, role: "org:admin" }
+	},
+	{
+		name: "empty memberships refuse even when token forges organization and role",
+		token: [
+			["sub", "user_forged"],
+			["organization", staffOrganization],
+			["role", "org:admin"]
+		],
+		memberships: [],
+		expected: { kind: "refused" }
+	},
+	{
+		name: "unadmitted membership role refuses",
+		token: [["sub", "user_viewer"]],
+		memberships: [{ organization: staffOrganization, role: "org:viewer" }],
+		expected: { kind: "refused" }
+	}
+]
+
+/**
+ * `callerOf` projects each attested membership in `principalPayload`'s `attested.memberships` onto `attested`
+ * atomically so generated `g.attested` claim decoders (`c.at(p, ["attested", ...])`) accept valid staff memberships
+ * and refuse empty or forged ones.
+ */
+export const callerOfDecodesAttestedMembershipsFromPrincipalPayload = property.exhaust(
+	finite((source) => Arr.getUnsafe(attestedCases, source.draw(int(0, attestedCases.length - 1)))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (value) =>
+			Effect.sync(() => {
+				const payload = principalPayload(jsonObject(value.token), value.memberships)
+				const decoded = callerOf(staffRoleFixture, payload)
+				if (value.expected.kind === "encoded") {
+					assert.equal(decoded.tag, "Encoded", value.name)
+					if (decoded.tag === "Encoded") {
+						assert.equal(
+							decoded.value.claims.StaffMembership__organization,
+							value.expected.organization,
+							`${value.name}: organization`
+						)
+						assert.equal(
+							decoded.value.claims.StaffMembership__role,
+							value.expected.role,
+							`${value.name}: role`
+						)
+					}
+				} else {
+					assert.equal(decoded.tag, "InputRefused", value.name)
+				}
+			}),
+		show: (value) => value.name,
+		oracle: {
+			kind: "specification",
+			name: "authorize.ts callerOf over attest.ts principalPayload attested.memberships"
+		},
+		box: "every attested membership shape in attestedCases",
+		kept: [],
+		kills: [
+			{
+				file: "packages/edge/src/authorize.ts",
+				original: "const [first, ...rest] = attestedViewsOf(payload)",
+				replacement: "const [first, ...rest] = [payload] as const",
+				why: "Without attestedViewsOf, generated g.attested decoders look up attested.role and refuse every attested Clerk membership."
 			}
 		]
 	}

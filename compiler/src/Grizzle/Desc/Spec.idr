@@ -1986,7 +1986,7 @@ resourceTs = descTs "McpResource"
 
 public export
 cspTs : DescTsDecl
-cspTs = descTs "Csp" ["An app's CSP: each list a set of origins."]
+cspTs = descTs "Csp" ["An app's CSP: each list a set of origins, and each `*Settings` list a set of setting names bound at deploy."]
 
 public export
 routeTs : DescTsDecl
@@ -3087,9 +3087,14 @@ sqlToolObj =
 public export
 cspObj : Obj CspDesc
 cspObj =
-  recordObj cspTs (member "baseUri" (setOf textS) $ member "connect" (setOf textS) $ member "frame" (setOf textS) $
-             member "resource" (setOf textS) none)
-    (\[b, c, f, r] => MkCsp c r f b) (\(MkCsp c r f b) => [b, c, f, r]) (\[_, _, _, _] => Refl) (\(MkCsp _ _ _ _) => Refl) Refl
+  recordObj cspTs
+    (member "baseUri" (setOf textS) $ member "baseUriSettings" (setOf nameS) $
+     member "connect" (setOf textS) $ member "connectSettings" (setOf nameS) $
+     member "frame" (setOf textS) $ member "frameSettings" (setOf nameS) $
+     member "resource" (setOf textS) $ member "resourceSettings" (setOf nameS) none)
+    (\[b, bs, c, cs, f, fs, r, rs] => MkCsp c r f b cs rs fs bs)
+    (\(MkCsp c r f b cs rs fs bs) => [b, bs, c, cs, f, fs, r, rs])
+    (\[_, _, _, _, _, _, _, _] => Refl) (\(MkCsp _ _ _ _ _ _ _ _) => Refl) Refl
 
 public export
 resourceArms : Arms Outer McpResourceDesc [[Name, PgText], [Border, CspDesc, Document, Name]]

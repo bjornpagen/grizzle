@@ -124,6 +124,7 @@ CREATE POLICY "patcher__update__policy" ON "Bulk"."TimebackKey" AS PERMISSIVE FO
 GRANT USAGE ON SCHEMA "Bulk" TO "r__Bulk__patcher";
 GRANT USAGE ON SCHEMA "Bulk" TO "w__Bulk__patcher";
 CREATE TYPE "__grizzle__Bulk".t__ymetqd5c2ngh6pqwsm4dh3pfda3cdzc7wejhrs3wr66t7czn2gvq AS ("digest" bytea, "identifier" "Bulk"."Identifier", "kind" "Bulk"."Kind");
+GRANT USAGE ON SCHEMA "__grizzle__Bulk" TO "w__Bulk__patcher";
 GRANT USAGE ON SCHEMA "__grizzle__Bulk" TO "r__Bulk__patcher";
 GRANT "w__Bulk__patcher" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Bulk" TO "w__Bulk__patcher";

@@ -6,6 +6,7 @@
 module Grizzle.Roster
 
 import Data.Fin
+import Data.Nat
 import Data.Vect
 import Decidable.Equality
 import Grizzle.Base.Prelude
@@ -221,10 +222,24 @@ public export
 enumLabelCount : (r : Roster) -> Slot r KEnum -> Nat
 enumLabelCount r d = (index d.slotIx r.enums).labelCount
 
+||| Every bounded index `0 .. n-1` in ascending order, in O(n) time (no quadratic `map FS` per element).
+public export
+allFinsLinear : (n : Nat) -> Vect n (Fin n)
+allFinsLinear n = go 0 n (plusZeroLeftNeutral n)
+  where
+    go : (i : Nat) -> (rem : Nat) -> (0 eq : i + rem = n) -> Vect rem (Fin n)
+    go _ Z _ = []
+    go i (S m) eq =
+      let 0 lt : LT i n
+          lt = rewrite sym eq in rewrite sym (plusSuccRightSucc i m) in lteAddRight (S i) {m}
+          0 eq' : S i + m = n
+          eq' = rewrite plusSuccRightSucc i m in eq in
+      natToFinLT i {prf = lt} :: go (S i) m eq'
+
 ||| Every slot of a kind, in declaration order.
 public export
 slotsOfKind : (r : Roster) -> (k : SlotKind) -> Vect (countOf r.counts k) (Slot r k)
-slotsOfKind r k = map MkSlot (allFins (countOf r.counts k))
+slotsOfKind r k = map MkSlot (allFinsLinear (countOf r.counts k))
 
 export
 DecEq (Slot r k) where

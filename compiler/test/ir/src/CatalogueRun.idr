@@ -39,6 +39,13 @@ import Grizzle.Encoding.Sha256
 
 %default total
 
+-- A fixture file on disk may carry one POSIX trailing newline; the wire decoder rejects trailing bytes.
+stripTrailingNewline : String -> String
+stripTrailingNewline s =
+  if isSuffixOf "\r\n" s then substr 0 (minus (length s) 2) s
+  else if isSuffixOf "\n" s then substr 0 (minus (length s) 1) s
+  else s
+
 --------------------------------------------------------------------------------
 -- Negative controls: each must fail to elaborate
 --------------------------------------------------------------------------------
@@ -631,25 +638,29 @@ covering
 main : IO ()
 main = do
   pg <- assumePg19
-  Right text <- readFile "../core/desc-corpus/e2e-v1-0.desc"
+  Right textRaw <- readFile "../core/desc-corpus/e2e-v1-0.desc"
     | Left e => do putStrLn ("FAIL the e2e fixture is unreadable: " ++ show e); exitFailure
-  Right learning <- readFile "../lower/fixtures/erase.desc"
+  Right learningRaw <- readFile "../lower/fixtures/erase.desc"
     | Left e => do putStrLn ("FAIL the erase fixture is unreadable: " ++ show e); exitFailure
   -- the erase fixture with Note gaining `copy`, a text computed as its learner cast to the LearnerId's base: the
   -- identity widened, so its value would outlive its learner's erase (Note sorts first among its relations)
-  Right widened <- readFile "erasure/learner-widened.desc"
+  Right widenedRaw <- readFile "erasure/learner-widened.desc"
     | Left e => do putStrLn ("FAIL the widened erase fixture is unreadable: " ++ show e); exitFailure
   -- Outer reads Middle reads Inner, each head inferred, and Inner's head refused (`not` of a text): each heading is
   -- inferred at its own relation's node, so the refusal stands at Inner's term, never under a source reading it (qti-pie's
   -- ClockReach: a path under `source.body`, which no producer makes, was an internal error)
-  Right nested <- readFile "derived/nested-inferred.desc"
+  Right nestedRaw <- readFile "derived/nested-inferred.desc"
     | Left e => do putStrLn ("FAIL the nested inferred fixture is unreadable: " ++ show e); exitFailure
-  let fixture = case (checked pg) text of
+  let text = stripTrailingNewline textRaw
+      learning = stripTrailingNewline learningRaw
+      widened = stripTrailingNewline widenedRaw
+      nested = stripTrailingNewline nestedRaw
+      fixture = case (checked pg) text of
         Right (s ** adm) => fixtureChecks s adm
         Left e => [("the e2e fixture is admitted (" ++ e ++ ")", False)]
       edits =
         [ ("a refusal in a derived relation's inferred head that other inferred heads read stands at its own term, wherever it is read",
-            allRefusedAt pg (trim nested) (webAt "relations" 3 ++ [AtKey "definition", AtKey "body", AtKey "arms", AtIndex 0, AtKey "projection", AtIndex 0, AtKey "head", AtKey "value", AtKey "arg"]))
+            allRefusedAt pg nested (webAt "relations" 3 ++ [AtKey "definition", AtKey "body", AtKey "arms", AtIndex 0, AtKey "projection", AtIndex 0, AtKey "head", AtKey "value", AtKey "arg"]))
         , ("a bool written as the transaction time is refused GZ0216 at its attribute",
             (refusedOnce pg) (replaceFirst itemAttributes (withAt "{\"kind\":\"bool\"}" "transactionTime") text) atAttribute "GZ0216")
         , ("a timestamp written as the transaction time is its transaction time",
@@ -779,9 +790,20 @@ main = do
             (refusedOnce pg) (withImport "Web" "id" text) (webAt "relations" 2 ++ [AtKey "definition", AtKey "source", AtKey "installation"]) "GZ1107")
         , ("an import keyed outside its heading is refused at that key attribute",
             (refusedOnce pg) (withImport "Qti" "nothing" text) (webAt "relations" 2 ++ [AtKey "definition", AtKey "key", AtIndex 0]) "GZ0103")
-        , ("an inclusion onto an imported relation is refused GZ1108 at that side",
-            (refusedOnce pg) (replaceFirst "\"to\":{\"relation\":\"Item\"" "\"to\":{\"relation\":\"Zone\"" (withImport "Qti" "id" text))
-                        (webAt "constraints" 0 ++ [AtKey "rule", AtKey "to", AtKey "relation"]) "GZ1108")
+        , ("an inclusion out of an imported relation is refused GZ1108 at its child",
+            (refusedOnce pg) (replaceFirst "\"from\":{\"relation\":\"Tag\"" "\"from\":{\"relation\":\"Zone\"" (withImport "Qti" "id" text))
+                        (webAt "constraints" 0 ++ [AtKey "rule", AtKey "from", AtKey "relation"]) "GZ1108")
+        , ("an inclusion into an imported relation's key is admitted at the catalogue check (checked against its publisher in the bundle)",
+            (admitted pg) (replaceFirst "\"to\":{\"relation\":\"Item\"" "\"to\":{\"relation\":\"Zone\""
+                             (replaceFirst "{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}" "{\"name\":\"id\",\"type\":{\"kind\":\"refinement\",\"name\":\"ItemId\"}}"
+                               (withImport "Qti" "id" text))))
+        , ("an inclusion into an imported relation off its key is refused GZ1108 at its target",
+            (refusedOnce pg) (replaceFirst "\"to\":{\"relation\":\"Item\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"}]"
+                                           "\"to\":{\"relation\":\"Zone\",\"terms\":[{\"attribute\":\"other\",\"kind\":\"attribute\"}]"
+                               (replaceFirst "{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}"
+                                             "{\"name\":\"id\",\"type\":{\"kind\":\"refinement\",\"name\":\"ItemId\"}},{\"name\":\"other\",\"type\":{\"kind\":\"refinement\",\"name\":\"ItemId\"}}"
+                                 (withImport "Qti" "id" text)))
+                        (webAt "constraints" 0 ++ [AtKey "rule", AtKey "to"]) "GZ1108")
         , ("a principal's direct read of an imported relation is refused until the barrier views land",
             (refusedOnce pg) (replaceFirst "\"reads\":[\"itemsByTag\"]" "\"reads\":[\"Zone\",\"itemsByTag\"]" (withImport "Qti" "id" text))
                         (webAt "principals" 0 ++ [AtKey "reads", AtIndex 0]) "GZ0090")

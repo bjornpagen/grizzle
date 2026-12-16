@@ -283,8 +283,7 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "scripts/codemod/rewrite.ts", phrase: "topLevel", why: v1Codemod },
 	{ file: "scripts/codemod/schema-split.ts", phrase: "topLevel", why: v1Codemod },
 	{ file: "scripts/codemod/specialize.ts", phrase: "topLevel", why: v1Codemod },
-	{ file: "test/pg/adopt/crossing.test.ts", phrase: "advice-absent", why: v1Api },
-	{ file: "test/pg/adopt/offline-adoption.test.ts", phrase: "advice-absent", why: v1Api },
+	{ file: "test/pg/adopt/adopt.fixtures.ts", phrase: "advice-absent", why: v1Api },
 	{ file: "test/pg/cli/engine-scale.test.ts", phrase: "contexts", why: v1Desc },
 	{ file: "test/pg/cli/partial-key.test.ts", phrase: "ChangeSet", why: v1Desc },
 	{ file: "test/pg/cli/partial-key.test.ts", phrase: "contexts", why: v1Desc },
@@ -461,7 +460,7 @@ export const staleAllowanceOf = (checkout: string, key: string) =>
 /** Whether a path lies apart from the law: vendored and recorded texts, build outputs, and the law's own files. */
 const isApart = (path: string): boolean =>
 	regex(
-		"(^|/)(node_modules|\\.turbo|\\.git|\\.jj)(/|$)|^packages/[^/]+/types(/|$)|^(vendor|research|upstream|handoff|patches)(/|$)|^docs/review(/|$)|^docs/names\\.md$|^docs/next-cut\\.md$|^test/unit/dev/retired-names\\.|^\\.(agents|claude|cursor)(/|$)|^pnpm-lock\\.yaml$"
+		"(^|/)(node_modules|\\.turbo|\\.git|\\.jj)(/|$)|^packages/[^/]+/types(/|$)|^compiler/(.+/)?build(/|$)|^(vendor|research|upstream|handoff|patches)(/|$)|^docs/review(/|$)|^docs/names\\.md$|^docs/next-cut\\.md$|^test/unit/dev/retired-names\\.|^\\.(agents|claude|cursor)(/|$)|^pnpm-lock\\.yaml$"
 	).test(path)
 
 /** A file of the tree the law reads: a text of grizzle's own, by its kind, and none apart. */

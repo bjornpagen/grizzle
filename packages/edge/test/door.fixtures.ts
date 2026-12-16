@@ -49,8 +49,8 @@ export class Ledger extends Context.Service<
 	{ readonly served: Array<Served>; readonly admissions: Array<string> }
 >()("@bjornpagen/grizzle-edge/test/door.fixtures/Ledger") {}
 
-/** A token role the fixture's claims read. */
-export type TokenRole = "member" | "admin" | "publisher" | "reviewer" | "guest"
+/** A caller of the door: a token role, or no token's claims of any principal. */
+export type Caller = "member" | "admin" | "publisher" | "reviewer" | "guest"
 
 interface StaffClaims {
 	readonly sub: string
@@ -96,15 +96,15 @@ const publisher = staffRole("blueprint_publish", "publisher")
 const previewer = staffRole("blueprint_preview", "previewer")
 
 /** The staff roles a token may state (a guest's is none). */
-const staffRoles: ReadonlyArray<TokenRole> = ["member", "admin", "publisher", "reviewer"]
+const staffRoles: ReadonlyArray<Caller> = ["member", "admin", "publisher", "reviewer"]
 
 /** A program's gate, as the token roles it admits: holdsEditor, and the publisher's holdsPublisher. */
-const holdsEditor: ReadonlyArray<TokenRole> = ["member", "admin"]
-const holdsPublisher: ReadonlyArray<TokenRole> = ["admin", "publisher"]
+const holdsEditor: ReadonlyArray<Caller> = ["member", "admin"]
+const holdsPublisher: ReadonlyArray<Caller> = ["admin", "publisher"]
 
 /** Each role's programs and their gates: the model of each login's admission statement (R.admittedAll). */
 const gatesOf: {
-	readonly [role: string]: ReadonlyArray<readonly [string, ReadonlyArray<TokenRole>]>
+	readonly [role: string]: ReadonlyArray<readonly [string, ReadonlyArray<Caller>]>
 } = {
 	builder: [
 		["blueprints", holdsEditor],
@@ -317,9 +317,6 @@ const tokenOf = (request: Request): Effect.Effect<JsonObject, RequestRefused> =>
 		? Effect.succeed(principalPayload(read.value, []))
 		: Effect.fail(new RequestRefused({ kind: "noToken", detail: "no x-door-token" }))
 }
-
-/** A caller of the door: a token role, or no token's claims of any principal. */
-export type Caller = TokenRole
 
 /** A JSON-RPC request to the door, MCP 2026-07-28, stateless; `name` the tool's or resource's, where the method names one. */
 export interface DoorRequest {

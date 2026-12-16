@@ -1581,7 +1581,9 @@ export const brokenModules: ReadonlyArray<BrokenModule> =
 											? {
 													...r,
 													html: documentOfBytes(
-														Uint8Array.of(...new TextEncoder().encode("<!doctype html>"), 0xff)
+														Uint8Array.from(
+															Arr.append(new TextEncoder().encode("<!doctype html>"), 0xff)
+														)
 													)
 												}
 											: r
@@ -2177,4 +2179,639 @@ export const callerAs = (
 		return Result.isSuccess(read)
 			? { kind: "principal" as const, claims: read.success.claims, sub: read.success.sub }
 			: { kind: "refused" as const, refusal: read.failure.kind }
+	})
+
+/** One committed signoff record captured by the elicited-commit fixture. */
+export interface SignoffCommit {
+	readonly id: string
+	readonly note: string
+	readonly approved: boolean
+	readonly tier: string
+}
+
+/** One committed zero-field confirmation record captured by the elicited-commit fixture. */
+export interface BareCommit {
+	readonly id: string
+	readonly label: string
+}
+
+/** What the elicited-commit fixture's update programs committed during a request. */
+interface ElicitLedgerStore {
+	readonly signoffs: Array<SignoffCommit>
+	readonly bare: Array<BareCommit>
+}
+
+class ElicitLedger extends Context.Service<ElicitLedger, ElicitLedgerStore>()(
+	"@bjornpagen/grizzle-edge/test/edge.fixtures/ElicitLedger"
+) {}
+
+const signoffAdmitted: ReadonlyMap<string, R.Verdict> = new Map([
+	["Signoff.commit", { tag: "Admitted" }],
+	["Signoff.bare", { tag: "Admitted" }]
+])
+
+const anyObjectSchema = jsonObject([["type", "object"]])
+
+/** A small MCP module with one multi-field elicited write (`signoff_item`) and one zero-field elicited write (`confirm_bare`). */
+const elicitEndpoints: Endpoints<string, ElicitLedger> = {
+	login: endpoints.login,
+	http: [],
+	mcp: [
+		{
+			name: "qti",
+			description: "Elicited signoff writes.",
+			appAccess: "readsAndWrites",
+			maxRequestBytes: 4096,
+			tools: [
+				{
+					name: "signoff_item",
+					title: "Commit a human-confirmed signoff.",
+					call: {
+						role: "author",
+						program: { tag: "Write", name: "Signoff.commit", roles: ["author"] },
+						inputSchema: anyObjectSchema,
+						outputSchema: anyObjectSchema,
+						maxBodyBytes: 512,
+						authorize: (payload) => {
+							const claims = author.claims(payload)
+							if (claims.tag === "InputRefused") {
+								return claims
+							}
+							return {
+								tag: "Encoded",
+								value: {
+									admitted: Effect.succeed(signoffAdmitted),
+									input: (json) => {
+										if (!isObject(json)) {
+											return { tag: "InputRefused", fault: { path: [], fault: "is no object" } }
+										}
+										const id = json.members.get("id")
+										if (typeof id !== "string" || !Str.startsWith("i_")(id)) {
+											return { tag: "InputRefused", fault: { path: ["id"], fault: "is no i_ id" } }
+										}
+										const note = json.members.get("note")
+										if (typeof note !== "string") {
+											return {
+												tag: "InputRefused",
+												fault: { path: ["note"], fault: "is no text" }
+											}
+										}
+										const approved = json.members.get("approved")
+										if (typeof approved !== "boolean") {
+											return {
+												tag: "InputRefused",
+												fault: { path: ["approved"], fault: "is no boolean" }
+											}
+										}
+										const tier = json.members.get("tier")
+										if (tier !== "standard" && tier !== "urgent") {
+											return {
+												tag: "InputRefused",
+												fault: { path: ["tier"], fault: "is no tier" }
+											}
+										}
+										return {
+											tag: "Encoded",
+											value: {
+												run: Effect.gen(function* () {
+													const ledger = yield* ElicitLedger
+													ledger.signoffs.push({ id, note, approved, tier })
+													return jsonObject([
+														["id", id],
+														["note", note],
+														["approved", approved],
+														["tier", tier]
+													])
+												})
+											}
+										}
+									}
+								}
+							}
+						}
+					},
+					ui: { kind: "none" },
+					confirm: {
+						kind: "elicit",
+						message: "Approve this signoff?",
+						fields: [
+							{
+								kind: "text",
+								name: "note",
+								title: "Signoff note",
+								description: "Reviewer signoff note."
+							},
+							{
+								kind: "boolean",
+								name: "approved",
+								title: "Approved",
+								description: "Confirm signoff approval."
+							},
+							{
+								kind: "choice",
+								name: "tier",
+								title: "Release tier",
+								description: "Target release tier.",
+								options: [
+									{ value: "standard", title: "Standard" },
+									{ value: "urgent", title: "Urgent" }
+								]
+							}
+						]
+					}
+				},
+				{
+					name: "confirm_bare",
+					title: "Commit a confirmation with zero fields.",
+					call: {
+						role: "author",
+						program: { tag: "Write", name: "Signoff.bare", roles: ["author"] },
+						inputSchema: anyObjectSchema,
+						outputSchema: anyObjectSchema,
+						maxBodyBytes: 512,
+						authorize: (payload) => {
+							const claims = author.claims(payload)
+							if (claims.tag === "InputRefused") {
+								return claims
+							}
+							return {
+								tag: "Encoded",
+								value: {
+									admitted: Effect.succeed(signoffAdmitted),
+									input: (json) => {
+										if (!isObject(json)) {
+											return { tag: "InputRefused", fault: { path: [], fault: "is no object" } }
+										}
+										const id = json.members.get("id")
+										if (typeof id !== "string" || !Str.startsWith("i_")(id)) {
+											return { tag: "InputRefused", fault: { path: ["id"], fault: "is no i_ id" } }
+										}
+										const label = json.members.get("label")
+										if (typeof label !== "string") {
+											return {
+												tag: "InputRefused",
+												fault: { path: ["label"], fault: "is no text" }
+											}
+										}
+										return {
+											tag: "Encoded",
+											value: {
+												run: Effect.gen(function* () {
+													const ledger = yield* ElicitLedger
+													ledger.bare.push({ id, label })
+													return jsonObject([
+														["id", id],
+														["label", label]
+													])
+												})
+											}
+										}
+									}
+								}
+							}
+						}
+					},
+					ui: { kind: "none" },
+					confirm: {
+						kind: "elicit",
+						message: "Commit bare write?",
+						fields: []
+					}
+				}
+			],
+			sqlTools: [],
+			resources: [
+				{
+					kind: "text",
+					name: "guide",
+					text: "Signoff guide."
+				}
+			]
+		}
+	]
+}
+
+const elicitCall = (
+	name: "signoff_item" | "confirm_bare",
+	args: Json,
+	confirm: ReadonlyArray<readonly [string, Json]>
+) =>
+	formClient(
+		"tools/call",
+		[
+			["name", name],
+			["arguments", args],
+			...(confirm.length === 0
+				? []
+				: [["inputResponses", jsonObject([["confirm", jsonObject(confirm)]])] as const])
+		],
+		asIs
+	)
+
+/** Outcome observed from one elicited-commit case. */
+export interface ElicitCommitAnswer {
+	readonly status: number
+	readonly json: Json
+	readonly signoffs: ReadonlyArray<SignoffCommit>
+	readonly bare: ReadonlyArray<BareCommit>
+}
+
+/** One test case of human-entered field merging, validation and upgrade refusal for elicited tools. */
+export interface ElicitCommitCase {
+	readonly name: string
+	readonly request: (k: Keys) => Effect.Effect<Request>
+	readonly status: number
+	readonly holds: (answer: ElicitCommitAnswer) => boolean
+	readonly expects: string
+}
+
+const hasUpgradeGuidance = (json: Json): boolean => {
+	const text = member(json, "error", "message")
+	return (
+		typeof text === "string" &&
+		Str.includes("upgrade")(Str.toLowerCase(text)) &&
+		Str.includes("Claude Code")(text) &&
+		Str.includes("Claude UI")(text) &&
+		Str.includes("form elicitation")(text)
+	)
+}
+
+const hasPrivateNoCache = (json: Json): boolean =>
+	numberIs(member(json, "result", "ttlMs"), 0) && member(json, "result", "cacheScope") === "private"
+
+export const elicitCommitCases: ReadonlyArray<ElicitCommitCase> = [
+	{
+		name: "accept overwrites spoofed text, boolean and choice fields with human-entered values",
+		request: elicitCall(
+			"signoff_item",
+			jsonObject([
+				["id", "i_1"],
+				["note", "Claude spoofed"],
+				["approved", false],
+				["tier", "urgent"]
+			]),
+			accepted(
+				jsonObject([
+					["note", "Human-approved after review"],
+					["approved", true],
+					["tier", "standard"]
+				])
+			)
+		),
+		status: 200,
+		holds: (a) => {
+			const [first] = a.signoffs
+			if (first === undefined) {
+				return false
+			}
+			return (
+				member(a.json, "result", "isError") === false &&
+				member(a.json, "result", "structuredContent", "note") === "Human-approved after review" &&
+				a.signoffs.length === 1 &&
+				first.id === "i_1" &&
+				first.note === "Human-approved after review" &&
+				first.approved &&
+				first.tier === "standard"
+			)
+		},
+		expects: "committed signoff carries human-entered note, approved and tier (not spoofed values)"
+	},
+	{
+		name: "round one succeeds when caller omits elicited fields",
+		request: elicitCall("signoff_item", jsonObject([["id", "i_2"]]), []),
+		status: 200,
+		holds: (a) =>
+			member(a.json, "result", "resultType") === "input_required" && a.signoffs.length === 0,
+		expects: "input_required without running the write"
+	},
+	{
+		name: "round one refuses invalid non-elicited field even when elicited fields are omitted",
+		request: elicitCall("signoff_item", jsonObject([["id", "bad_id"]]), []),
+		status: 200,
+		holds: (a) =>
+			member(a.json, "result", "isError") === true &&
+			member(a.json, "result", "structuredContent", "_tag") === "InputRefused" &&
+			a.signoffs.length === 0,
+		expects: "InputRefused before prompting and nothing committed"
+	},
+	{
+		name: "accept merges human-entered fields when caller omitted them in arguments",
+		request: elicitCall(
+			"signoff_item",
+			jsonObject([["id", "i_2"]]),
+			accepted(
+				jsonObject([
+					["note", "Human-entered note"],
+					["approved", true],
+					["tier", "urgent"]
+				])
+			)
+		),
+		status: 200,
+		holds: (a) => {
+			const [first] = a.signoffs
+			if (first === undefined) {
+				return false
+			}
+			return (
+				member(a.json, "result", "isError") === false &&
+				a.signoffs.length === 1 &&
+				first.id === "i_2" &&
+				first.note === "Human-entered note" &&
+				first.approved &&
+				first.tier === "urgent"
+			)
+		},
+		expects: "committed signoff merges human-entered fields over omitted arguments"
+	},
+	{
+		name: "accept with missing elicited field returns Unconfirmed content and never runs",
+		request: elicitCall(
+			"signoff_item",
+			jsonObject([
+				["id", "i_3"],
+				["note", "Claude spoofed"],
+				["approved", true],
+				["tier", "standard"]
+			]),
+			accepted(
+				jsonObject([
+					["note", "Human-approved after review"],
+					["approved", true]
+				])
+			)
+		),
+		status: 200,
+		holds: (a) =>
+			member(a.json, "result", "isError") === true &&
+			member(a.json, "result", "structuredContent", "_tag") === "Unconfirmed" &&
+			member(a.json, "result", "structuredContent", "why") === "content" &&
+			a.signoffs.length === 0,
+		expects: "Unconfirmed content and zero committed writes"
+	},
+	{
+		name: "accept with invalid choice value returns Unconfirmed content and never runs",
+		request: elicitCall(
+			"signoff_item",
+			jsonObject([["id", "i_3"]]),
+			accepted(
+				jsonObject([
+					["note", "Human note"],
+					["approved", true],
+					["tier", "not-an-option"]
+				])
+			)
+		),
+		status: 200,
+		holds: (a) =>
+			member(a.json, "result", "isError") === true &&
+			member(a.json, "result", "structuredContent", "_tag") === "Unconfirmed" &&
+			member(a.json, "result", "structuredContent", "why") === "content" &&
+			a.signoffs.length === 0,
+		expects: "Unconfirmed content and zero committed writes"
+	},
+	{
+		name: "accept with extra undeclared field returns Unconfirmed content and never runs",
+		request: elicitCall(
+			"signoff_item",
+			jsonObject([["id", "i_safe"]]),
+			accepted(
+				jsonObject([
+					["id", "i_injected"],
+					["note", "Human note"],
+					["approved", true],
+					["tier", "standard"]
+				])
+			)
+		),
+		status: 200,
+		holds: (a) =>
+			member(a.json, "result", "isError") === true &&
+			member(a.json, "result", "structuredContent", "_tag") === "Unconfirmed" &&
+			member(a.json, "result", "structuredContent", "why") === "content" &&
+			a.signoffs.length === 0,
+		expects: "Unconfirmed content and zero committed writes"
+	},
+	{
+		name: "zero-field elicit round one asks input_required",
+		request: elicitCall(
+			"confirm_bare",
+			jsonObject([
+				["id", "i_bare"],
+				["label", "keep"]
+			]),
+			[]
+		),
+		status: 200,
+		holds: (a) =>
+			member(a.json, "result", "resultType") === "input_required" && a.bare.length === 0,
+		expects: "input_required and zero committed writes"
+	},
+	{
+		name: "zero-field elicit accept runs with caller arguments unchanged",
+		request: elicitCall(
+			"confirm_bare",
+			jsonObject([
+				["id", "i_bare"],
+				["label", "keep"]
+			]),
+			accepted(jsonObject([]))
+		),
+		status: 200,
+		holds: (a) => {
+			const [first] = a.bare
+			if (first === undefined) {
+				return false
+			}
+			return (
+				member(a.json, "result", "isError") === false &&
+				a.bare.length === 1 &&
+				first.id === "i_bare" &&
+				first.label === "keep"
+			)
+		},
+		expects: "committed bare write with original arguments"
+	},
+	{
+		name: "zero-field elicit accept with omitted content runs with caller arguments unchanged",
+		request: elicitCall(
+			"confirm_bare",
+			jsonObject([
+				["id", "i_bare"],
+				["label", "keep"]
+			]),
+			[["action", "accept"]]
+		),
+		status: 200,
+		holds: (a) => {
+			const [first] = a.bare
+			if (first === undefined) {
+				return false
+			}
+			return (
+				member(a.json, "result", "isError") === false &&
+				a.bare.length === 1 &&
+				first.id === "i_bare" &&
+				first.label === "keep"
+			)
+		},
+		expects: "committed bare write when accept omits optional content"
+	},
+	{
+		name: "multi-field elicit accept with omitted content returns Unconfirmed content and never runs",
+		request: elicitCall("signoff_item", jsonObject([["id", "i_3"]]), [["action", "accept"]]),
+		status: 200,
+		holds: (a) =>
+			member(a.json, "result", "isError") === true &&
+			member(a.json, "result", "structuredContent", "_tag") === "Unconfirmed" &&
+			member(a.json, "result", "structuredContent", "why") === "content" &&
+			a.signoffs.length === 0,
+		expects: "Unconfirmed content and zero committed writes"
+	},
+	{
+		name: "2026-07-28 server/discover includes ttlMs 0 and cacheScope private",
+		request: modern("server/discover", [], asIs),
+		status: 200,
+		holds: (a) => hasPrivateNoCache(a.json),
+		expects: "ttlMs 0 and cacheScope private on server/discover"
+	},
+	{
+		name: "2026-07-28 tools/list includes ttlMs 0 and cacheScope private",
+		request: modern("tools/list", [], asIs),
+		status: 200,
+		holds: (a) => hasPrivateNoCache(a.json),
+		expects: "ttlMs 0 and cacheScope private on tools/list"
+	},
+	{
+		name: "2026-07-28 resources/list includes ttlMs 0 and cacheScope private",
+		request: modern("resources/list", [], asIs),
+		status: 200,
+		holds: (a) => hasPrivateNoCache(a.json),
+		expects: "ttlMs 0 and cacheScope private on resources/list"
+	},
+	{
+		name: "2026-07-28 resources/read includes ttlMs 0 and cacheScope private",
+		request: modern("resources/read", [["uri", "grizzle://web/guide"]], asIs),
+		status: 200,
+		holds: (a) => hasPrivateNoCache(a.json),
+		expects: "ttlMs 0 and cacheScope private on resources/read"
+	},
+	{
+		name: "2025 tools/list omits ttlMs and cacheScope",
+		request: raw(
+			[
+				["id", jsonNumber("10")],
+				["method", "tools/list"]
+			],
+			[["mcp-protocol-version", "2025-11-25"]]
+		),
+		status: 200,
+		holds: (a) =>
+			member(a.json, "result", "ttlMs") === undefined &&
+			member(a.json, "result", "cacheScope") === undefined,
+		expects: "no ttlMs or cacheScope on 2025 tools/list"
+	},
+	{
+		name: "zero-field elicit accept with unexpected content returns Unconfirmed content",
+		request: elicitCall(
+			"confirm_bare",
+			jsonObject([
+				["id", "i_bare"],
+				["label", "keep"]
+			]),
+			accepted(jsonObject([["label", "injected"]]))
+		),
+		status: 200,
+		holds: (a) =>
+			member(a.json, "result", "isError") === true &&
+			member(a.json, "result", "structuredContent", "_tag") === "Unconfirmed" &&
+			member(a.json, "result", "structuredContent", "why") === "content" &&
+			a.bare.length === 0,
+		expects: "Unconfirmed content and zero committed writes"
+	},
+	{
+		name: "modern client without form elicitation gets -32021 with client upgrade guidance",
+		request: modern(
+			"tools/call",
+			[
+				["name", "signoff_item"],
+				["arguments", jsonObject([["id", "i_4"]])]
+			],
+			asIs
+		),
+		status: 400,
+		holds: (a) => rpcCode(-32021)(a.json) && hasUpgradeGuidance(a.json) && a.signoffs.length === 0,
+		expects: "-32021 with Claude Code / Claude UI upgrade guidance and nothing committed"
+	},
+	{
+		name: "2025 client calling elicited tool gets -32021 with client upgrade guidance",
+		request: raw(
+			[
+				["id", jsonNumber("9")],
+				["method", "tools/call"],
+				[
+					"params",
+					jsonObject([
+						["name", "signoff_item"],
+						["arguments", jsonObject([["id", "i_4"]])]
+					])
+				]
+			],
+			[["mcp-protocol-version", "2025-11-25"]]
+		),
+		status: 200,
+		holds: (a) => rpcCode(-32021)(a.json) && hasUpgradeGuidance(a.json) && a.signoffs.length === 0,
+		expects: "-32021 with Claude Code / Claude UI upgrade guidance and nothing committed"
+	}
+]
+
+/** Runs one elicited-commit case against a fresh ledger and returns the response and committed records. */
+export const elicitCommitRun = (c: ElicitCommitCase): Effect.Effect<ElicitCommitAnswer> =>
+	Effect.gen(function* () {
+		const k = yield* keys
+		const env = envOf(k)
+		const ledger: ElicitLedgerStore = { signoffs: [], bare: [] }
+		const sent = yield* c.request(k)
+		const response = yield* Effect.promise(() =>
+			handlerOf<ElicitLedger | Signature.Signature | HttpClient.HttpClient>(
+				[elicitEndpoints],
+				{},
+				resources
+			)(sent, {
+				sessions: clerkSessions({
+					keys: {
+						issuer,
+						pem: env.CLERK_JWT_KEY,
+						authorizedParties: [appOrigin],
+						tokenLifetimeSeconds: farFuture
+					},
+					backend: clerkApi,
+					organizations: [staffOrganization]
+				}),
+				authorizedParties: [appOrigin],
+				provide: (self, slaMillis) =>
+					providing(
+						Layer.mergeAll(
+							clerkCrypto,
+							Layer.succeed(HttpClient.HttpClient, clerkBackend),
+							Layer.succeed(ElicitLedger, ledger),
+							R.noSqlTools
+						)
+					)(self.pipe(R.Deadline.within(Duration.millis(slaMillis))))
+			})
+		)
+		const text = yield* Effect.promise(() => response.text())
+		const read = readJson(text)
+		const json =
+			text === ""
+				? jsonNull
+				: read.tag === "Read"
+					? read.value
+					: yield* Effect.die(`no JSON answer: ${text}`)
+		return {
+			status: response.status,
+			json,
+			signoffs: ledger.signoffs,
+			bare: ledger.bare
+		}
 	})

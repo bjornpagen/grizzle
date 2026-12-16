@@ -143,6 +143,7 @@ CREATE POLICY "filters_app_reader__insert__policy" ON "FilterStored"."LiveEntry"
 CREATE TYPE "__grizzle__FilterReads".t__dokikexlhr5rngtvdqnelcwgxaadgv2oiativhto45pfh47rjzda AS ("field" text, "op" text, "value" text);
 CREATE TYPE "__grizzle__FilterReads".t__miazbjq3hbmx2ecm6rnzgasneklcsepkyjtyoxcbx7ap4ged2crq AS ("identifier" text, "owner" text, "seq" int8);
 CREATE TYPE "__grizzle__FilterReads".t__2yjq5taoqnrewwodwbmguucth6din5ecm5fpfrru6en7nxsolmua AS ("hasOwner" bool, "identifier" text, "ownerSeq" int8);
+GRANT USAGE ON SCHEMA "__grizzle__FilterReads" TO "w__FilterReads__filters_app_reader";
 GRANT USAGE ON SCHEMA "__grizzle__FilterReads" TO "r__FilterReads__filters_app_reader";
 GRANT "w__FilterReads__filters_app_reader" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__FilterReads" TO "w__FilterReads__filters_app_reader";

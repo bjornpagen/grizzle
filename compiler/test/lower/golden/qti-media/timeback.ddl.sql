@@ -165,6 +165,7 @@ CREATE POLICY "timeback_reader_app_reader__select__policy" ON "TimebackLists"."M
 CREATE TYPE "__grizzle__TimebackLists".t__qrvknja4itpcuacvpevbbwfgcrxyxq5k6h7rpdlle5hgmrbe4ajq AS ("configDigest" bytea);
 CREATE TYPE "__grizzle__TimebackLists".t__e7fnoeun5gwirovrtna3hpyheflohw7ds736nyigm5wwquxmgcca AS ("extension" text, "mediaDigest" bytea);
 CREATE TYPE "__grizzle__TimebackLists".t__2odjtihfh6ooe63e6jctys3m2v36gyoatie4fvvcvuafphvw5hxa AS ("configDigest" bytea, "module" text, "path" text);
+GRANT USAGE ON SCHEMA "__grizzle__TimebackLists" TO "w__TimebackLists__timeback_loader_app_loader";
 GRANT USAGE ON SCHEMA "__grizzle__TimebackLists" TO "r__TimebackLists__timeback_loader_app_loader";
 GRANT USAGE ON SCHEMA "__grizzle__TimebackLists" TO "r__TimebackLists__timeback_reader_app_reader";
 GRANT "w__TimebackLists__timeback_loader_app_loader" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;

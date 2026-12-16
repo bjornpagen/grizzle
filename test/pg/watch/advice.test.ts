@@ -12,7 +12,7 @@
  *   20, bump of 1 to 30 its old 10 and its new 30, drop of 2 its 20.
  *
  * Oracle: pg_plan_advice's own feedback (PostgreSQL 19.0 contrib/pg_plan_advice pgpa_planner_feedback_warning: one
- * detail line for every item not fully matched), the unwatched twin as the baseline, and Watch.Append's header.
+ * detail line for every item not fully matched), the unwatched reference installation as the baseline, and Watch.Append's header.
  */
 
 import * as g from "@bjornpagen/grizzle-schema"
@@ -169,7 +169,7 @@ const middle = ' feedback is "'
 
 /**
  * Each advice item a feedback warning's detail names as not fully matched, with its feedback: an item under a subplan
- * as itself outermost, and `root`'s schema as any root's, so a watched write's items compare with its twin's.
+ * as itself outermost, and `root`'s schema as any root's, so a watched write's items compare with its reference's.
  */
 const unmatched = (details: ReadonlyArray<string>, root: string): ReadonlyArray<string> =>
 	Arr.sort(
@@ -283,8 +283,8 @@ const run = (checkoutRoot: string, member: PgMember, database: string) =>
 		)
 	})
 
-/** A watched relation's writes against its unwatched twin, on stock PostgreSQL 19 under pg_plan_advice. */
-export const aWatchedWritesAdviceMatchesItsTwins = property.exhaust(
+/** A watched relation's writes against its unwatched reference installation, on stock PostgreSQL 19 under pg_plan_advice. */
+export const aWatchedWritesAdviceMatchesItsReference = property.exhaust(
 	finite((source) => source.draw(element(["add, bump and drop, watched and not"] as const))),
 	{
 		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
@@ -308,7 +308,7 @@ export const aWatchedWritesAdviceMatchesItsTwins = property.exhaust(
 				),
 		oracle: {
 			kind: "specification",
-			name: "pg_plan_advice's feedback warnings, the unwatched twin, and Watch.Append's header"
+			name: "pg_plan_advice's feedback warnings, the unwatched reference, and Watch.Append's header"
 		},
 		box: "Items(k, x) written by an insert, a keyed update and a keyed delete, watched by x and not, under planAdvice on",
 		kept: [],

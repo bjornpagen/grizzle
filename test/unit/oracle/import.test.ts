@@ -2175,7 +2175,7 @@ export const aLoginsRoleServesItsProgramsAsThePrincipalOfItsRole = property.exha
 /**
  * Facts v1 states carried as Desc states them, never invented: an attribute v1 computes as a natural's predecessor
  * (`cast(base(n) - 1, int8)`), read where its side holds that natural above zero, is Desc's predecessor term; an int8
- * domain of exactly `value >= 0` is a refinement of natural; an ordered family's count, drawn in v1, is accumulated
+ * domain of exactly `value >= 0` is a refinement of natural; a sequence family's count, drawn in v1, is accumulated
  * from 0 by its sequence.
  */
 export const statedFactsCarryAsDescStatesThem = property.exhaust(
@@ -2240,7 +2240,7 @@ export const statedFactsCarryAsDescStatesThem = property.exhaust(
 			}),
 		show: (fact) => ["predecessor", "nonnegative domain", "family count"][fact] ?? "",
 		oracle: { kind: "specification", name: "the import carries what v1 states, as Desc states it" },
-		box: "a predecessor read above zero, a nonnegative int8 domain, an ordered family's drawn count",
+		box: "a predecessor read above zero, a nonnegative int8 domain, a sequence family's drawn count",
 		kept: [],
 		kills: [
 			{

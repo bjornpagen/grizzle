@@ -251,13 +251,13 @@ export const eachCallOfOneDoorRunsOnItsOwnLoginsSession = property.explore(
 )
 
 /** The door mounted over `clone`'s installation, its two logins' modules bound to their own sessions, until the scope closes. */
-const doorOver = (member: PgMember, database: string) =>
+const doorOver = (pgMember: PgMember, database: string) =>
 	Effect.map(
 		Effect.acquireRelease(
 			Effect.sync(() =>
 				boundModules(
 					[doorA, doorB],
-					{ reach: reachOf(member, database), credential, deploymentId: "d_door" },
+					{ reach: reachOf(pgMember, database), credential, deploymentId: "d_door" },
 					{ tag: "LongLived" }
 				)
 			),

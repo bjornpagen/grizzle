@@ -61,32 +61,35 @@ isPropertyName s = case unpack s of
 ||| A TypeScript name: a text that is one as it stands (an ES2026 IdentifierName, not reserved), or any other text,
 ||| spelled by its escape (`$$` and each character's code point in hex, `_` before each). Each constructor holds the
 ||| erased proof of which it is, so no escaped text passes as a name and no name is escaped.
-export
+public export
 data TsName : Type where
   BareTsName    : (s : String) -> (0 ok : isTsName s = True) -> TsName
   EscapedTsName : (raw : String) -> (0 ok : isTsName raw = False) -> TsName
 
+public export
 hexDigit : Int -> Char
 hexDigit n = if n < 10 then chr (ord '0' + n) else chr (ord 'a' + n - 10)
 
+public export
 hexOf : Int -> List Char
 hexOf n = [hexDigit (n `div` 4096 `mod` 16), hexDigit (n `div` 256 `mod` 16), hexDigit (n `div` 16 `mod` 16), hexDigit (n `mod` 16)]
 
 -- A code point in hex: four digits below U+10000, six from there (each `_`-delimited, so injective).
+public export
 hexCodePoint : Int -> List Char
 hexCodePoint n = if n < 65536 then hexOf n else hexDigit (n `div` 1048576 `mod` 16) :: hexDigit (n `div` 65536 `mod` 16) :: hexOf n
 
 ||| A name as the printer writes it.
-export
+public export
 tsNameText : TsName -> String
 tsNameText (BareTsName s _) = s
 tsNameText (EscapedTsName raw _) = "$$" ++ pack (concatMap (\c => '_' :: hexCodePoint (ord c)) (unpack raw))
 
-export
+public export
 Eq TsName where
   a == b = tsNameText a == tsNameText b
 
-export
+public export
 Ord TsName where
   compare a b = compare (tsNameText a) (tsNameText b)
 
@@ -94,7 +97,7 @@ Ord TsName where
 public export
 data TsNameCheck = ValidTsName TsName | InvalidTsName
 
-export
+public export
 tsName : String -> TsNameCheck
 tsName s with (isTsName s) proof ok
   _ | True = ValidTsName (BareTsName s ok)
@@ -102,16 +105,34 @@ tsName s with (isTsName s) proof ok
 
 ||| A name the printer writes as given, its proof decided when it is written (`tsNameLit "admin"`): a literal that is
 ||| no name does not type-check.
-export
+public export
 tsNameLit : (s : String) -> {auto 0 ok : isTsName s = True} -> TsName
 tsNameLit s = BareTsName s ok
 
 ||| A total, injective spelling of any text as a TypeScript name: the identity on names, else its escape.
-export
+public export
 tsIdent : String -> TsName
 tsIdent s with (isTsName s) proof ok
   _ | True = BareTsName s ok
   _ | False = EscapedTsName s ok
+
+||| One named binding imported from another generated module: the identifier that module exports, and the local
+||| identifier this module binds it under (identical unless a local declaration already claims the exported name).
+public export
+record ImportBinding where
+  constructor MkImportBinding
+  imported : TsName
+  localName : TsName
+
+public export
+Eq ImportBinding where
+  a == b = a.imported == b.imported && a.localName == b.localName
+
+public export
+Ord ImportBinding where
+  compare a b = case compare a.imported b.imported of
+    EQ => compare a.localName b.localName
+    o  => o
 
 ||| A property key, decided once: written bare (an IdentifierName, reserved words included), `__proto__` (bare where a
 ||| type or a member read names it, computed in an object literal, so it defines an own property, not the prototype),
@@ -236,6 +257,9 @@ data TsDecl : Type where
   ||| `import * as R from "@bjornpagen/grizzle/run"` (.js, .ts); `import type * as R from …` (.d.ts): the runtime's or
   ||| the edge's namespace, under its fixed alias and published specifier.
   DImport : Import -> TsDecl
+  ||| `import { a, b as c } from "../other.schema.g.js";` in .js and .ts, absent from .d.ts (value-only cross-module
+  ||| imports referenced by endpoint expressions; `.d.ts` declaration emit strips them).
+  DImportValues : (specifier : String) -> (bindings : List1 ImportBinding) -> TsDecl
   ||| `export type X = T` (.d.ts, .ts).
   DTypeAlias : TsName -> TsType -> TsDecl
   ||| `export interface X { … }` (.d.ts, .ts).
@@ -258,7 +282,7 @@ data TsTarget = Js | Dts | Ts
 -- Printing: deterministic, LF, tab indentation, a final newline
 
 ||| A JavaScript string literal, double-quoted: `"` and `\` escaped, control characters as \u escapes.
-export
+public export
 tsString : String -> String
 tsString s = "\"" ++ pack (concatMap esc (unpack s)) ++ "\""
   where
@@ -280,8 +304,14 @@ printKey (QuotedKey s _) = tsString s
 printRef : Import -> List String -> String
 printRef i p = joinBy "." (importAlias i :: p)
 
+public export
 commaSep : List String -> String
 commaSep = joinBy ", "
+
+public export
+printBinding : ImportBinding -> String
+printBinding (MkImportBinding imp loc) =
+  if imp == loc then tsNameText imp else tsNameText imp ++ " as " ++ tsNameText loc
 
 mutual
   export
@@ -392,6 +422,7 @@ mutual
   printMembers t ((k, v) :: rest) = (memberKey k ++ ": " ++ printExpr t v) :: printMembers t rest
 
 -- An interface with no member is the empty record (`{}` would admit any non-null value).
+export
 printInterface : TsName -> List TsField -> String
 printInterface n [] = "export interface " ++ tsNameText n ++ " extends Readonly<Record<string, never>> {}"
 printInterface n fs =
@@ -401,11 +432,19 @@ printInterface n fs =
 public export
 data PrintedDecl = Emitted String | NotInTarget
 
+public export
+Eq PrintedDecl where
+  Emitted a == Emitted b = a == b
+  NotInTarget == NotInTarget = True
+  _ == _ = False
+
 ||| One declaration in a target.
-export
+public export
 printDecl : TsTarget -> TsDecl -> PrintedDecl
 printDecl Dts (DImport i) = Emitted ("import type * as " ++ importAlias i ++ " from " ++ tsString (importSpecifier i) ++ ";")
 printDecl _ (DImport i) = Emitted ("import * as " ++ importAlias i ++ " from " ++ tsString (importSpecifier i) ++ ";")
+printDecl Dts (DImportValues _ _) = NotInTarget
+printDecl _ (DImportValues spec bs) = Emitted ("import { " ++ commaSep (map printBinding (forget bs)) ++ " } from " ++ tsString spec ++ ";")
 printDecl Js (DTypeAlias _ _) = NotInTarget
 printDecl _ (DTypeAlias n t) = Emitted ("export type " ++ tsNameText n ++ " = " ++ printType t ++ ";")
 printDecl Js (DInterface _ _) = NotInTarget
@@ -416,15 +455,17 @@ printDecl Dts (DConst n t _) = Emitted ("export declare const " ++ tsNameText n 
 printDecl Dts (DLocal _ _) = NotInTarget
 printDecl t (DLocal n e) = Emitted ("const " ++ tsNameText n ++ " = " ++ printExpr t e ++ ";")
 
+public export
 printedText : PrintedDecl -> String
 printedText (Emitted s) = s
 printedText NotInTarget = ""
 
 ||| Two declarations are one when their `.ts` forms (which hold every part) are one text.
-export
+public export
 Eq TsDecl where
   a == b = printedText (printDecl Ts a) == printedText (printDecl Ts b)
 
+public export
 chunks : TsTarget -> List TsDecl -> List String
 chunks _ [] = []
 chunks t (d :: ds) = case printDecl t d of
@@ -433,6 +474,6 @@ chunks t (d :: ds) = case printDecl t d of
 
 ||| A module in a target: a header line, then each declaration, one blank line apart, and a final newline, in one
 ||| concatenation.
-export
+public export
 printTs : TsTarget -> TsModule -> String
 printTs t (MkTsModule ds) = fastConcat ("// Generated by grizzle generate. Do not edit.\n" :: chunks t ds)

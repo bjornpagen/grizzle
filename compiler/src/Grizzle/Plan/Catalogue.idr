@@ -3820,7 +3820,7 @@ updateArrivals cs child at path orig c = case (orig.guards, c.input) of
 -- The arriving rows of a child base relation for a set-wise inclusion probe: from its lone InsertOp/PutOp (`InsertReady`),
 -- or from its lone unguarded UpdateOp (`updateArrivals`); multiple arriving changes refuse cleanly with `multiFault`.
 childArrivals : (ls : LogicalSet) -> List (InsertReady {r = SetRoster ls} (schemaOf ls))
-             -> List (Change (SetRoster ls) [], Change (SetRoster ls) [])
+             -> List (Change (rosterOf (envOf (schemaOf ls))) [], Change (rosterOf (envOf (schemaOf ls))) [])
              -> (child : Decl (envOf (schemaOf ls)) KRelation) -> JsonPath -> DeclPath -> Unimplemented
              -> Outcome (Rel {r = SetRoster ls} [] [] (heading (envOf (schemaOf ls)) child))
 childArrivals ls irs paired child at path multiFault =
@@ -4689,7 +4689,7 @@ record ChangedRows (0 r : Roster) where
   rows : Rel {r} [] [] head
   go : RowsGo
 
--- The attributes a change sets.
+-- The attributes an update writes.
 setsOf : RowsGo -> List AttrName
 setsOf (SetTo ss) = forget ss
 setsOf _ = []
@@ -4992,7 +4992,7 @@ reachedKeys ls st ch =
     -- row holds those constants, the rows of the arm's group (armGroup), which its call locks whole. A change that only
     -- takes rows from the arm (an insert into an antijoin's inner side) reaches the stored rows of the group (a seek of
     -- the table by its constant columns: Ready's (kind, …)); any other (a delete from the inner side) reaches the arm
-    -- read again under the changed rows' constants, exactly the rows the definition may now hold. A change setting one
+    -- read again under the changed rows' constants, exactly the rows the definition may now hold. An update writing one
     -- of those columns (its rows hold only its new value) and an arm in no group (its rows no seek bounds) are refused.
     byKey ch (ArmHeld sign arm held) =
       if any (\(n, _, _) => elem n (setsOf ch.go)) (forget held) then refuseAt st.at (NotImplemented MaintainKeyUnread)

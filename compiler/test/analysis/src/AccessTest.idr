@@ -40,6 +40,7 @@ import Grizzle.Check.Catalogue
 import Grizzle.Check.Installation
 import Grizzle.Desc.Decode
 import Grizzle.Desc.History
+import Grizzle.Json
 import Grizzle.Base.Bytes
 import Grizzle.PgAxiom
 import Grizzle.TypeSpelling
@@ -432,6 +433,8 @@ cases =
   , MkCase "read without the binding" tenantAll (top (docTwo [] [cmp CmpEq (col [hDoc] 0 "id") param] "id" "v")) RefusedWithChannel
   , MkCase "a raising condition beside the binding" tenantAll
       (top (docOne [] [bound [], cmp CmpGt (divide (lit 1) (col [hDoc] 0 "id")) (lit 0)] "id")) RefusedWithChannel
+  , MkCase "raising projection over bound rows" tenantAll
+      (top (mkJoin hOne oneDoc [bound []] (ProjCons (divide (lit 1) (col [hDoc] 0 "id")) ProjNil) BagHead)) Admitted
   , MkCase "every row, every column" everyRow (top (docTwo [] [cmp CmpEq (col [hDoc] 0 "id") param] "id" "org")) Admitted
   , MkCase "count of the bound rows" tenantAll
       (top (mkGroupBy hOne (docOne [] [bound []] "id") (GroupAgg AggCount (lit 1) CountRows GroupNil))) Admitted
@@ -440,12 +443,21 @@ cases =
   , MkCase "semijoin, both sides bound" tenantAll
       (top (mkDJoin DSemi (docOne [] [bound []] "id")
               (underLeft [bound [hOne], cmp CmpNe (col [hDoc, hOne] 0 "id") (col [hDoc, hOne] 1 "x")]) SemiOut)) Admitted
+  , MkCase "semijoin, right side bound via left org" tenantAll
+      (top (mkDJoin DSemi (docOne [] [bound []] "org")
+              (underLeft [cmp CmpEq (col [hDoc, hOne] 0 "org") (col [hDoc, hOne] 1 "x")]) SemiOut)) Admitted
+  , MkCase "antijoin, right side bound via left org" tenantAll
+      (top (mkDJoin DAnti (docOne [] [bound []] "org")
+              (underLeft [cmp CmpEq (col [hDoc, hOne] 0 "org") (col [hDoc, hOne] 1 "x"), cmp CmpEq (col [hDoc, hOne] 0 "v") (lit 1)]) AntiOut)) Admitted
   , MkCase "semijoin, right side unbound" tenantAll
       (top (mkDJoin DSemi (docOne [] [bound []] "id")
               (underLeft [cmp CmpNe (col [hDoc, hOne] 0 "id") (col [hDoc, hOne] 1 "x")]) SemiOut)) RefusedWithChannel
   , MkCase "antijoin, right side unbound" tenantAll
       (top (mkDJoin DAnti (docOne [] [bound []] "id")
               (underLeft [cmp CmpEq (col [hDoc, hOne] 0 "id") (col [hDoc, hOne] 1 "x"), cmp CmpEq (col [hDoc, hOne] 0 "v") (lit 1)]) AntiOut)) RefusedWithChannel
+  , MkCase "antijoin, left unbound" tenantAll
+      (top (mkDJoin DAnti (docOne [] [] "id")
+              (underLeft [bound [hOne], cmp CmpEq (col [hDoc, hOne] 0 "id") (col [hDoc, hOne] 1 "x")]) AntiOut)) RefusedWithChannel
   , MkCase "union of bound arms" tenantAll
       (top (mkFacetUnion (docOne [] [bound [], cmp CmpEq (col [hDoc] 0 "v") (lit 0)] "id") (docOne [] [bound [], cmp CmpEq (col [hDoc] 0 "id") param] "id") [])) Admitted
   , MkCase "ordered by every column, one row kept" tenantAll
@@ -575,7 +587,7 @@ setWiseErrorChannelFailures pg =
         "{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"dropParent\",\"outcome\":[],\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}},{\"name\":\"org\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"org\"}},\"name\":\"org\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"delete\",\"target\":{\"kind\":\"relation\",\"name\":\"Parent\"}}],\"lets\":[]}]}"
       checkAccess : String -> String -> (Outcome () -> List String) -> List String
       checkAccess label desc f = case decodeInputBytes (bytesFromUtf8 desc) of
-        NotDecoded _ => [label ++ " failed to decode"]
+        NotDecoded (MkUnreadable _ _ msg) => [label ++ " failed to decode: " ++ msg]
         Decoded inp => case checkInstallation pg Fresh authorsOnly inp of
           Done ci =>
             let ls = installationLogical ci in
@@ -617,11 +629,283 @@ setWiseErrorChannelFailures pg =
     (expectGz0707 "SetWise hidden InclusionIn unpinned delete")
   ++ formatCheck
 
+-- Regression suite for access prover fixes 1-4:
+-- 1. Claim propagation across antijoin (`DJoin DAnti` + `Let`), `OrderLimit`, `GroupBy`, stratum `Let`, and proved `RowsAdded`.
+-- 2. Nested plan parent-row claim propagation into child queries (`NestedPlan`).
+-- 3. Scoped non-stored derived relations (`ThroughBodyScoped`), including negative controls for projected-away and leaky bodies.
+-- 4. Leakproofness of total non-raising sum/range/least/greatest terms vs refusal of raising `int8` arithmetic.
+accessProverRegressions : (0 pg : Pg19Assumed) -> List String
+accessProverRegressions pg =
+  let checkAccess : String -> String -> (Outcome () -> List String) -> List String
+      checkAccess label desc f = case decodeInputBytes (bytesFromUtf8 desc) of
+        NotDecoded (MkUnreadable _ _ msg) => [label ++ " failed to decode: " ++ msg]
+        Decoded inp => case checkInstallation pg Fresh authorsOnly inp of
+          Done ci =>
+            let ls = installationLogical ci in
+            case entailConstraints (schemaOf ls) ls of
+              Done cp => f (mapOutcome (\_ => ()) (proveAccess cp (storagePlanOf ls) ls))
+              Refused rs => [label ++ " failed entailConstraints: " ++ joinBy "," (map refusalCode (neToList rs))]
+              Internal _ => [label ++ " internal error in entailConstraints"]
+          Refused rs => [label ++ " failed checkInstallation: " ++ joinBy "," (map refusalCode (neToList rs))]
+          Internal _ => [label ++ " internal error in checkInstallation"]
+      expectAdmitted : String -> Outcome () -> List String
+      expectAdmitted _ (Done ()) = []
+      expectAdmitted label (Refused rs) = [label ++ ": unexpectedly refused " ++ joinBy "; " (map (\r => refusalCode r ++ " (" ++ renderDoc (refusalMessage r) ++ ")") (neToList rs))]
+      expectAdmitted label (Internal _) = [label ++ ": internal error"]
+      expectCodes : String -> List String -> Outcome () -> List String
+      expectCodes label want (Refused rs) =
+        let got = map refusalCode (neToList rs)
+            missing = filter (\c => not (elem c got)) want in
+        if null missing then []
+        else [label ++ ": expected " ++ joinBy "," want ++ ", got " ++ joinBy "," got]
+      expectCodes label want (Done ()) = [label ++ ": unexpectedly admitted (expected " ++ joinBy "," want ++ ")"]
+      expectCodes label _ (Internal _) = [label ++ ": internal error"]
+      expectRaising : String -> Outcome () -> List String
+      expectRaising label (Refused rs) =
+        let hasRaising = any (\r => refusalCode r == "GZ0090" && isInfixOf "a term that can raise an error" (renderDoc (refusalMessage r))) (neToList rs) in
+        if hasRaising then []
+        else [label ++ ": expected GZ0090 RaisingTermOverHiddenRow, got " ++ joinBy "; " (map (\r => refusalCode r ++ " (" ++ renderDoc (refusalMessage r) ++ ")") (neToList rs))]
+      expectRaising label (Done ()) = [label ++ ": unexpectedly admitted (expected GZ0090 RaisingTermOverHiddenRow)"]
+      expectRaising label (Internal _) = [label ++ ": internal error"]
+
+      -- Helper schema over claim `Sess(org : int4)` and claim-bound `Doc(org, id)` / `Note(org, id)` (insert-only).
+      orgPred = "{\"kind\":\"where\",\"predicate\":{\"kind\":\"compare\",\"left\":{\"attribute\":\"org\",\"kind\":\"field\"},\"op\":\"eq\",\"right\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}}"
+      schemaWith : String -> String -> String -> String -> String -> String -> String -> String -> String -> String -> String
+      schemaWith enumsJson refsJson sumsJson relsJson polsJson scopesJson readNames queriesJson updateNames updatesJson =
+        "{\"description\":{\"root\":\"T\",\"schemas\":[{\"bases\":[],\"claims\":[{\"attributes\":[{\"name\":\"org\",\"type\":{\"kind\":\"int4\"}}],\"name\":\"Sess\",\"shape\":{\"kind\":\"product\"},\"source\":{\"at\":{\"kind\":\"payload\"},\"kind\":\"token\"}}],\"constraints\":[],\"endpoints\":[],\"enumerations\":[" ++ enumsJson ++ "],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[{\"connections\":10,\"name\":\"app\",\"principals\":[\"actor\"],\"slaMillis\":1000}],\"name\":\"T\",\"policies\":[" ++ polsJson ++ "],\"principals\":[{\"claims\":[\"Sess\"],\"hiddenReads\":[],\"name\":\"actor\",\"opens\":[],\"reads\":[" ++ readNames ++ "],\"releases\":[],\"requests\":[],\"scopes\":[" ++ scopesJson ++ "],\"updates\":[" ++ updateNames ++ "]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[" ++ queriesJson ++ "],\"refinements\":[" ++ refsJson ++ "],\"relations\":[" ++ relsJson ++ "],\"snapshots\":[],\"sums\":[" ++ sumsJson ++ "],\"updatePrograms\":[" ++ updatesJson ++ "],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+      docRel = "{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"org\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"org\",\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Doc\"}"
+      noteRel = "{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"org\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"org\",\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Note\"}"
+      docScoped = "{\"principal\":\"actor\",\"relation\":\"Doc\",\"rows\":" ++ orgPred ++ "}"
+      noteScoped = "{\"principal\":\"actor\",\"relation\":\"Note\",\"rows\":" ++ orgPred ++ "}"
+
+      -- 1a. auth.bind pattern: insert into claim-bound Doc with antijoin(Doc, { org, id })
+      insertAntiPinned =
+        "{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"addDoc\",\"outcome\":[],\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}},\"name\":\"org\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"}],\"selection\":[{\"bindings\":[{\"attribute\":\"id\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},{\"attribute\":\"org\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"kind\":\"antijoin\",\"source\":{\"kind\":\"relation\",\"name\":\"Doc\"}}]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"Doc\"}}],\"lets\":[]}]}"
+      insertAntiUnpinned =
+        "{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"addDoc\",\"outcome\":[],\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}},{\"name\":\"org\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"org\"}},\"name\":\"org\"}],\"selection\":[{\"bindings\":[{\"attribute\":\"id\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},{\"attribute\":\"org\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"kind\":\"antijoin\",\"source\":{\"kind\":\"relation\",\"name\":\"Doc\"}}]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"Doc\"}}],\"lets\":[]}]}"
+
+      -- 1b. OrderLimit + GroupBy + stratum Let preserving claim pin
+      insertOrderLimitPinned =
+        "{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"copyOne\",\"outcome\":[],\"params\":[],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"count\":{\"count\":1,\"kind\":\"literal\"},\"input\":{\"by\":[{\"attribute\":\"org\",\"direction\":\"asc\"},{\"attribute\":\"id\",\"direction\":\"asc\"}],\"input\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"org\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Doc\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"org\",\"kind\":\"attribute\"}},\"name\":\"org\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"order\"},\"kind\":\"take\"},\"kind\":\"expr\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"Note\"}}],\"lets\":[]}]}"
+      insertQueryLetPinned =
+        "{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"copyQueryLet\",\"outcome\":[],\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"bind\":[{\"name\":\"id\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}}],\"kind\":\"query\",\"name\":\"pinnedRow\",\"rows\":[]}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"org\",\"kind\":\"attribute\"}},\"name\":\"org\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"Doc\"}}],\"lets\":[]}]}"
+      pinnedRowQuery =
+        "{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}},\"name\":\"org\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"pinnedRow\",\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}}],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
+      stratumLetReadBack =
+        "{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"readViaLet\",\"outcome\":[],\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}}],\"reads\":[{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"let\",\"name\":\"pinned\"}},{\"bindings\":[{\"attribute\":\"org\",\"value\":{\"atom\":0,\"attribute\":\"org\",\"kind\":\"attribute\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Note\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":1,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"name\":\"back\"}],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}},\"name\":\"org\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"Doc\"}}],\"lets\":[{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}},\"name\":\"org\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"name\":\"pinned\"}]}]}"
+      countDocRel = "{\"definition\":{\"attributes\":[{\"name\":\"n\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"org\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"org\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"DocCount\"}"
+      countDocScoped = "{\"principal\":\"actor\",\"relation\":\"DocCount\",\"rows\":" ++ orgPred ++ "}"
+      insertGroupPinned =
+        "{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"tallyDocs\",\"outcome\":[],\"params\":[],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"org\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Doc\"}}],\"projection\":[{\"head\":{\"kind\":\"count\"},\"name\":\"n\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"org\",\"kind\":\"attribute\"}},\"name\":\"org\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"DocCount\"}}],\"lets\":[]}]}"
+
+      -- 1c. RowsAdded: read-back joins added(Doc) with claim-bound Note on org (without restating Sess.org)
+      writeAddedOk =
+        "{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"addAndRead\",\"outcome\":[],\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}}],\"reads\":[{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"added\",\"relation\":\"Doc\"}},{\"bindings\":[{\"attribute\":\"org\",\"value\":{\"atom\":0,\"attribute\":\"org\",\"kind\":\"attribute\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Note\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":1,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"name\":\"back\"}],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}},\"name\":\"org\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"Doc\"}}],\"lets\":[]}]}"
+      writeAddedUnpinned =
+        "{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"addAndLeak\",\"outcome\":[],\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}}],\"reads\":[{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"added\",\"relation\":\"Doc\"}},{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Note\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":1,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"name\":\"back\"}],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}},\"name\":\"org\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"Doc\"}}],\"lets\":[]}]}"
+
+      -- 2. NestedPlan: parent pins org and child joins Note on outer.org (vs unpinned child)
+      nestedOk =
+        "{\"body\":{\"cardinality\":\"many\",\"child\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"org\",\"value\":{\"attribute\":\"org\",\"kind\":\"outer\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Note\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"input\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"org\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Doc\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"org\",\"kind\":\"attribute\"}},\"name\":\"org\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"nest\",\"name\":\"notes\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"docNotes\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
+      nestedUnpinned =
+        "{\"body\":{\"cardinality\":\"many\",\"child\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"id\",\"value\":{\"attribute\":\"id\",\"kind\":\"outer\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Note\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"input\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"org\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Doc\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"org\",\"kind\":\"attribute\"}},\"name\":\"org\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"nest\",\"name\":\"notes\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"docNotes\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
+
+      -- 3. Scoped non-stored derived relations under a scope over refinement `OrgId`
+      scopedSchema : String -> String -> String
+      scopedSchema derivedRelJson queryJson =
+        "{\"description\":{\"root\":\"T\",\"schemas\":[{\"bases\":[],\"claims\":[{\"attributes\":[{\"name\":\"org\",\"type\":{\"kind\":\"refinement\",\"name\":\"OrgId\"}}],\"name\":\"Sess\",\"shape\":{\"kind\":\"product\"},\"source\":{\"at\":{\"kind\":\"payload\"},\"kind\":\"token\"}}],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[{\"connections\":10,\"name\":\"app\",\"principals\":[\"actor\"],\"slaMillis\":1000}],\"name\":\"T\",\"policies\":[],\"principals\":[{\"claims\":[\"Sess\"],\"hiddenReads\":[],\"name\":\"actor\",\"opens\":[],\"reads\":[\"q\"],\"releases\":[],\"requests\":[],\"scopes\":[{\"attribute\":\"org\",\"claims\":\"Sess\",\"refinement\":\"OrgId\",\"through\":{\"kind\":\"claim\"}}],\"updates\":[]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[" ++ queryJson ++ "],\"refinements\":[{\"base\":{\"kind\":\"int4\"},\"check\":{\"kind\":\"none\"},\"name\":\"OrgId\"}],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"org\",\"type\":{\"kind\":\"refinement\",\"name\":\"OrgId\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"org\",\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"ClosedDoc\"},{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"org\",\"type\":{\"kind\":\"refinement\",\"name\":\"OrgId\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"org\",\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Doc\"}," ++ derivedRelJson ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+      openDocDerived =
+        "{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Doc\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"org\",\"kind\":\"attribute\"}},\"name\":\"org\"}],\"selection\":[{\"bindings\":[{\"attribute\":\"id\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},{\"attribute\":\"org\",\"value\":{\"atom\":0,\"attribute\":\"org\",\"kind\":\"attribute\"}}],\"kind\":\"antijoin\",\"source\":{\"kind\":\"relation\",\"name\":\"ClosedDoc\"}}]}],\"kind\":\"rules\"},\"gates\":[],\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"org\",\"type\":{\"kind\":\"refinement\",\"name\":\"OrgId\"}}],\"key\":{\"kind\":\"inferred\"},\"kind\":\"derived\"},\"name\":\"OpenDoc\"}"
+      hiddenOrgDerived =
+        "{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Doc\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"gates\":[],\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}],\"key\":{\"kind\":\"inferred\"},\"kind\":\"derived\"},\"name\":\"OpenDoc\"}"
+      leakyDerived =
+        "{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Doc\"}},{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"ClosedDoc\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"org\",\"kind\":\"attribute\"}},\"name\":\"org\"}],\"selection\":[{\"kind\":\"compare\",\"left\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"},\"op\":\"eq\",\"right\":{\"atom\":1,\"attribute\":\"id\",\"kind\":\"attribute\"}}]}],\"kind\":\"rules\"},\"gates\":[],\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"org\",\"type\":{\"kind\":\"refinement\",\"name\":\"OrgId\"}}],\"key\":{\"kind\":\"inferred\"},\"kind\":\"derived\"},\"name\":\"OpenDoc\"}"
+      readOpenPinned =
+        "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"org\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"OpenDoc\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
+      readOpenUnpinned =
+        "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"OpenDoc\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
+
+      -- 4. Decision 1a: interval-proved totality in selection + surviving-row projections + raising-column propagation
+      tagEnum = "{\"name\":\"StateTag\",\"values\":{\"kind\":\"unordered\",\"values\":[\"ok\"]}}"
+      stateSum = "{\"arms\":[{\"attributes\":[{\"name\":\"v\",\"type\":{\"kind\":\"int8\"}}],\"check\":{\"kind\":\"none\"},\"tag\":\"ok\"}],\"name\":\"State\",\"tags\":\"StateTag\"}"
+      spanRel = "{\"definition\":{\"attributes\":[{\"name\":\"during\",\"type\":{\"endpoint\":{\"kind\":\"int8\"},\"kind\":\"range\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"id\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"org\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"org\",\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Span\"}"
+      spanScoped = "{\"principal\":\"actor\",\"relation\":\"Span\",\"rows\":" ++ orgPred ++ "}"
+      momentRef = "{\"base\":{\"kind\":\"int8\"},\"check\":{\"kind\":\"check\",\"predicate\":{\"arg\":{\"kind\":\"value\"},\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"253402300800000000\",\"kind\":\"integer\"}},\"kind\":\"between\",\"low\":{\"kind\":\"literal\",\"value\":{\"integer\":\"0\",\"kind\":\"integer\"}}}},\"name\":\"Moment\"}"
+      microsRef = "{\"base\":{\"kind\":\"numeric\",\"precision\":{\"kind\":\"fixed\",\"precision\":20,\"scale\":0}},\"check\":{\"kind\":\"none\"},\"name\":\"Micros\"}"
+      clockRefs = momentRef ++ "," ++ microsRef
+      beatRel = "{\"definition\":{\"attributes\":[{\"name\":\"at\",\"type\":{\"kind\":\"refinement\",\"name\":\"Moment\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"end\",\"type\":{\"kind\":\"refinement\",\"name\":\"Moment\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"org\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"raw\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"total\",\"type\":{\"kind\":\"numeric\",\"precision\":{\"kind\":\"integral\"}},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"org\",\"at\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Beat\"}"
+      beatScoped = "{\"principal\":\"actor\",\"relation\":\"Beat\",\"rows\":" ++ orgPred ++ "}"
+      queryPureOps =
+        "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"org\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Span\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"attributes\":[{\"name\":\"v\",\"value\":{\"args\":[{\"args\":[{\"atom\":0,\"attribute\":\"during\",\"kind\":\"attribute\"}],\"fn\":\"lower\",\"kind\":\"compute\"},{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}],\"fn\":\"least\",\"kind\":\"compute\"}}],\"kind\":\"sumMake\",\"sum\":\"State\",\"tag\":\"ok\"}},\"name\":\"st\"}],\"selection\":[]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
+      -- Positive: Moment + 3_000_000 in selection on claim-bound table
+      queryMomentAddInSel =
+        "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"org\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Beat\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"at\",\"kind\":\"attribute\"}},\"name\":\"at\"}],\"selection\":[{\"kind\":\"compare\",\"left\":{\"args\":[{\"atom\":0,\"attribute\":\"at\",\"kind\":\"attribute\"},{\"kind\":\"literal\",\"value\":{\"integer\":\"3000000\",\"kind\":\"integer\"}}],\"fn\":\"add\",\"kind\":\"compute\"},\"op\":\"gt\",\"right\":{\"arg\":{\"atom\":0,\"attribute\":\"end\",\"kind\":\"attribute\"},\"kind\":\"cast\",\"to\":{\"kind\":\"int8\"}}}]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
+      -- Positive: guarded cast(Moment, raw) inside cond in selection and projection (FnAsRefinement)
+      guardedMomentExpr =
+        "{\"kind\":\"cond\",\"pred\":{\"arg\":{\"atom\":0,\"attribute\":\"raw\",\"kind\":\"attribute\"},\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"253402300800000000\",\"kind\":\"integer\"}},\"kind\":\"between\",\"low\":{\"kind\":\"literal\",\"value\":{\"integer\":\"0\",\"kind\":\"integer\"}}},\"whenFalse\":{\"atom\":0,\"attribute\":\"at\",\"kind\":\"attribute\"},\"whenTrue\":{\"arg\":{\"atom\":0,\"attribute\":\"raw\",\"kind\":\"attribute\"},\"kind\":\"cast\",\"to\":{\"kind\":\"refinement\",\"name\":\"Moment\"}}}"
+      queryGuardedMoment =
+        "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"org\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Beat\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":" ++ guardedMomentExpr ++ "},\"name\":\"lo\"}],\"selection\":[{\"kind\":\"compare\",\"left\":{\"arg\":" ++ guardedMomentExpr ++ ",\"kind\":\"cast\",\"to\":{\"kind\":\"int8\"}},\"op\":\"lt\",\"right\":{\"arg\":{\"atom\":0,\"attribute\":\"end\",\"kind\":\"attribute\"},\"kind\":\"cast\",\"to\":{\"kind\":\"int8\"}}}]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
+      -- Positive: guarded asMicros on NumericIntegral in projection and in selection
+      asMicrosExpr =
+        "{\"kind\":\"cond\",\"pred\":{\"arg\":{\"atom\":0,\"attribute\":\"total\",\"kind\":\"attribute\"},\"high\":{\"kind\":\"literal\",\"value\":{\"integer\":\"10000000000000000000\",\"kind\":\"integer\"}},\"kind\":\"between\",\"low\":{\"kind\":\"literal\",\"value\":{\"integer\":\"-10000000000000000000\",\"kind\":\"integer\"}}},\"whenFalse\":{\"kind\":\"literal\",\"value\":{\"kind\":\"typed\",\"text\":\"0\",\"type\":{\"kind\":\"refinement\",\"name\":\"Micros\"}}},\"whenTrue\":{\"arg\":{\"arg\":{\"atom\":0,\"attribute\":\"total\",\"kind\":\"attribute\"},\"kind\":\"cast\",\"to\":{\"kind\":\"numeric\",\"precision\":{\"kind\":\"fixed\",\"precision\":20,\"scale\":0}}},\"kind\":\"cast\",\"to\":{\"kind\":\"refinement\",\"name\":\"Micros\"}}}"
+      queryAsMicrosProj =
+        "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"org\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Beat\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":" ++ asMicrosExpr ++ "},\"name\":\"m\"}],\"selection\":[]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
+      queryAsMicrosSel =
+        "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"org\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Beat\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"at\",\"kind\":\"attribute\"}},\"name\":\"at\"}],\"selection\":[{\"kind\":\"compare\",\"left\":{\"arg\":" ++ asMicrosExpr ++ ",\"kind\":\"cast\",\"to\":{\"kind\":\"numeric\",\"precision\":{\"kind\":\"fixed\",\"precision\":20,\"scale\":0}}},\"op\":\"ge\",\"right\":{\"kind\":\"literal\",\"value\":{\"kind\":\"typed\",\"text\":\"0\",\"type\":{\"kind\":\"numeric\",\"precision\":{\"kind\":\"fixed\",\"precision\":20,\"scale\":0}}}}}]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
+      -- Positive: rangeOf(at, end) in projection guarded by at < end in selection
+      queryRangeOfProj =
+        "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"org\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Beat\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"args\":[{\"atom\":0,\"attribute\":\"at\",\"kind\":\"attribute\"},{\"atom\":0,\"attribute\":\"end\",\"kind\":\"attribute\"}],\"fn\":\"rangeOf\",\"kind\":\"compute\"}},\"name\":\"during\"}],\"selection\":[{\"kind\":\"compare\",\"left\":{\"arg\":{\"atom\":0,\"attribute\":\"at\",\"kind\":\"attribute\"},\"kind\":\"cast\",\"to\":{\"kind\":\"int8\"}},\"op\":\"lt\",\"right\":{\"arg\":{\"atom\":0,\"attribute\":\"end\",\"kind\":\"attribute\"},\"kind\":\"cast\",\"to\":{\"kind\":\"int8\"}}}]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
+      -- Positive: raising int8 add ONLY in root projection (surviving rows only)
+      queryRaisingProjOnly =
+        "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"org\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Span\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"args\":[{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"},{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}],\"fn\":\"add\",\"kind\":\"compute\"}},\"name\":\"doubled\"}],\"selection\":[]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
+      -- Positive: GroupBy with raising aggregate ONLY in root projection (ordered by every output column)
+      queryRaisingAggOnly =
+        "{\"body\":{\"by\":[{\"attribute\":\"org\",\"direction\":\"asc\"},{\"attribute\":\"total\",\"direction\":\"asc\"}],\"input\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"org\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Span\"}}],\"projection\":[{\"head\":{\"arg\":{\"args\":[{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"},{\"kind\":\"literal\",\"value\":{\"integer\":\"1\",\"kind\":\"integer\"}}],\"fn\":\"add\",\"kind\":\"compute\"},\"fn\":\"sum\",\"kind\":\"aggregate\"},\"name\":\"total\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"org\",\"kind\":\"attribute\"}},\"name\":\"org\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"order\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
+      -- Negative: 1 / id > 0 in selection on claim-bound relation
+      queryDivInSel =
+        "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"org\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Span\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[{\"kind\":\"compare\",\"left\":{\"args\":[{\"kind\":\"literal\",\"value\":{\"integer\":\"1\",\"kind\":\"integer\"}},{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}],\"fn\":\"div\",\"kind\":\"compute\"},\"op\":\"gt\",\"right\":{\"kind\":\"literal\",\"value\":{\"integer\":\"0\",\"kind\":\"integer\"}}}]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
+      -- Negative: unguarded int8 + int8 > 0 in selection on claim-bound relation
+      queryAddInSel =
+        "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"org\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Span\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[{\"kind\":\"compare\",\"left\":{\"args\":[{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"},{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}],\"fn\":\"add\",\"kind\":\"compute\"},\"op\":\"gt\",\"right\":{\"kind\":\"literal\",\"value\":{\"integer\":\"0\",\"kind\":\"integer\"}}}]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
+      -- Negative: Let projecting raising column subsequently read in outer selection
+      helperBumpedSpan =
+        "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"org\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Span\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"args\":[{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"},{\"kind\":\"literal\",\"value\":{\"integer\":\"1\",\"kind\":\"integer\"}}],\"fn\":\"add\",\"kind\":\"compute\"}},\"name\":\"bumped\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"bumpedSpan\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
+      queryReadsRaisingLetInSel =
+        "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"bind\":[],\"kind\":\"query\",\"name\":\"bumpedSpan\",\"rows\":[]}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[{\"kind\":\"compare\",\"left\":{\"atom\":0,\"attribute\":\"bumped\",\"kind\":\"attribute\"},\"op\":\"gt\",\"right\":{\"kind\":\"literal\",\"value\":{\"integer\":\"0\",\"kind\":\"integer\"}}}]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
+      -- Negative: unguarded cast(Moment, raw) in selection
+      queryUnguardedMomentInSel =
+        "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"org\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Beat\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"at\",\"kind\":\"attribute\"}},\"name\":\"at\"}],\"selection\":[{\"kind\":\"compare\",\"left\":{\"arg\":{\"arg\":{\"atom\":0,\"attribute\":\"raw\",\"kind\":\"attribute\"},\"kind\":\"cast\",\"to\":{\"kind\":\"refinement\",\"name\":\"Moment\"}},\"kind\":\"cast\",\"to\":{\"kind\":\"int8\"}},\"op\":\"gt\",\"right\":{\"kind\":\"literal\",\"value\":{\"integer\":\"0\",\"kind\":\"integer\"}}}]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
+      -- Negative: GroupBy with raising aggregate bound in Let and read in outer selection
+      helperAggSpan =
+        "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"org\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Span\"}}],\"projection\":[{\"head\":{\"arg\":{\"args\":[{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"},{\"kind\":\"literal\",\"value\":{\"integer\":\"1\",\"kind\":\"integer\"}}],\"fn\":\"add\",\"kind\":\"compute\"},\"fn\":\"sum\",\"kind\":\"aggregate\"},\"name\":\"total\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"org\",\"kind\":\"attribute\"}},\"name\":\"org\"}],\"selection\":[]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"aggSpan\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
+      queryReadsRaisingAggInSel =
+        "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"bind\":[],\"kind\":\"query\",\"name\":\"aggSpan\",\"rows\":[]}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"org\",\"kind\":\"attribute\"}},\"name\":\"org\"}],\"selection\":[{\"kind\":\"compare\",\"left\":{\"atom\":0,\"attribute\":\"total\",\"kind\":\"attribute\"},\"op\":\"gt\",\"right\":{\"kind\":\"literal\",\"value\":{\"integer\":\"0\",\"kind\":\"integer\"}}}]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
+      checkDerivedGrant : String -> String -> Bool -> List String
+      checkDerivedGrant label desc wantScoped = case decodeInputBytes (bytesFromUtf8 desc) of
+        NotDecoded (MkUnreadable _ _ msg) => [label ++ " failed to decode: " ++ msg]
+        Decoded inp => case checkInstallation pg Fresh authorsOnly inp of
+          Done ci =>
+            let ls = installationLogical ci
+                actorPath = MkDeclPath DeclPrincipal (MkQualName (MkSchemaName "T") (userNameLit "actor"))
+                openQ = MkQualName (MkSchemaName "T") (userNameLit "OpenDoc") in
+            case buildViews ls (impliedByBase ls) of
+              Done views => case viewsOf views actorPath of
+                ViewsFound v => case (wantScoped, readGrant v openQ) of
+                  (True, ReadGranted (ClaimBound _)) =>
+                    case findFirst (\(p, _) => p == actorPath) (principalPolicies views) of
+                      Found (_, pols) => case lookupAssoc openQ pols of
+                        Found rp => case policyRows rp of
+                          Missing => []
+                          Found _ => [label ++ ": ThroughBodyScoped must emit no table policyRows"]
+                        Missing => [label ++ ": OpenDoc missing from principalPolicies"]
+                      Missing => [label ++ ": actor missing from principalPolicies"]
+                  (True, _) => [label ++ ": expected ReadGranted (ClaimBound _) on OpenDoc"]
+                  (False, NoRead) => []
+                  (False, _) => [label ++ ": expected NoRead on leaky/projected-away OpenDoc"]
+                NoViews => [label ++ ": missing views for actor"]
+              Refused rs => [label ++ " buildViews refused: " ++ joinBy "," (map refusalCode (neToList rs))]
+              Internal _ => [label ++ " internal error in buildViews"]
+          Refused rs => [label ++ " failed checkInstallation: " ++ joinBy "," (map refusalCode (neToList rs))]
+          Internal _ => [label ++ " internal error in checkInstallation"] in
+  -- Fix 1a: antijoin claim pin (auth.bind pattern)
+  checkAccess "Fix 1a: pinned insert with antijoin"
+    (schemaWith "" "" "" docRel docScoped "" "" "" "\"addDoc\"" insertAntiPinned)
+    (expectAdmitted "Fix 1a: pinned insert with antijoin")
+  ++ checkAccess "Fix 1a negative: unpinned insert with antijoin"
+    (schemaWith "" "" "" docRel docScoped "" "" "" "\"addDoc\"" insertAntiUnpinned)
+    (expectCodes "Fix 1a negative: unpinned insert with antijoin" ["GZ0704", "GZ0707"])
+  -- Fix 1b: OrderLimit, Rel Let, WriteIR stratum Let, GroupBy
+  ++ checkAccess "Fix 1b: pinned insert over OrderLimit"
+    (schemaWith "" "" "" (docRel ++ "," ++ noteRel) (docScoped ++ "," ++ noteScoped) "" "" "" "\"copyOne\"" insertOrderLimitPinned)
+    (expectAdmitted "Fix 1b: pinned insert over OrderLimit")
+  ++ checkAccess "Fix 1b: pinned insert over Rel Let"
+    (schemaWith "" "" "" docRel docScoped "" "" pinnedRowQuery "\"copyQueryLet\"" insertQueryLetPinned)
+    (expectAdmitted "Fix 1b: pinned insert over Rel Let")
+  ++ checkAccess "Fix 1b: read-back joining WriteIR stratum Let with claim-bound table"
+    (schemaWith "" "" "" (docRel ++ "," ++ noteRel) (docScoped ++ "," ++ noteScoped) "" "" "" "\"readViaLet\"" stratumLetReadBack)
+    (expectAdmitted "Fix 1b: read-back joining WriteIR stratum Let with claim-bound table")
+  ++ checkAccess "Fix 1b: pinned insert over GroupBy"
+    (schemaWith "" "" "" (docRel ++ "," ++ countDocRel) (docScoped ++ "," ++ countDocScoped) "" "" "" "\"tallyDocs\"" insertGroupPinned)
+    (expectAdmitted "Fix 1b: pinned insert over GroupBy")
+  -- Fix 1c: RowsAdded
+  ++ checkAccess "Fix 1c: read-back joining RowsAdded with claim-bound table"
+    (schemaWith "" "" "" (docRel ++ "," ++ noteRel) (docScoped ++ "," ++ noteScoped) "" "" "" "\"addAndRead\"" writeAddedOk)
+    (expectAdmitted "Fix 1c: read-back joining RowsAdded with claim-bound table")
+  ++ checkAccess "Fix 1c negative: read-back reading unpinned table beside RowsAdded"
+    (schemaWith "" "" "" (docRel ++ "," ++ noteRel) (docScoped ++ "," ++ noteScoped) "" "" "" "\"addAndLeak\"" writeAddedUnpinned)
+    (expectCodes "Fix 1c negative: read-back reading unpinned table beside RowsAdded" ["GZ0701"])
+  -- Fix 2: NestedPlan parent-row claim propagation
+  ++ checkAccess "Fix 2: NestedPlan child inherits parent org pin"
+    (schemaWith "" "" "" (docRel ++ "," ++ noteRel) (docScoped ++ "," ++ noteScoped) "" "\"docNotes\"" nestedOk "" "")
+    (expectAdmitted "Fix 2: NestedPlan child inherits parent org pin")
+  ++ checkAccess "Fix 2 negative: NestedPlan child without parent org link"
+    (schemaWith "" "" "" (docRel ++ "," ++ noteRel) (docScoped ++ "," ++ noteScoped) "" "\"docNotes\"" nestedUnpinned "" "")
+    (expectCodes "Fix 2 negative: NestedPlan child without parent org link" ["GZ0701"])
+  -- Fix 3: Scoped non-stored derived relations (both view grant and program access proof)
+  ++ checkDerivedGrant "Fix 3 view: OpenDoc filed as ThroughBodyScoped with no table policyRows"
+    (scopedSchema openDocDerived readOpenPinned) True
+  ++ checkAccess "Fix 3: scoped non-stored derived relation with correlated antijoin"
+    (scopedSchema openDocDerived readOpenPinned)
+    (expectAdmitted "Fix 3: scoped non-stored derived relation with correlated antijoin")
+  ++ checkDerivedGrant "Fix 3 negative A view: derived relation projecting away scope column stays NoRead"
+    (scopedSchema hiddenOrgDerived readOpenUnpinned) False
+  ++ checkAccess "Fix 3 negative A: derived relation projecting away scope column refused"
+    (scopedSchema hiddenOrgDerived readOpenUnpinned)
+    (expectCodes "Fix 3 negative A: derived relation projecting away scope column refused" ["GZ0701"])
+  ++ checkDerivedGrant "Fix 3 negative B view: derived relation leaking unscoped second atom stays NoRead"
+    (scopedSchema leakyDerived readOpenPinned) False
+  ++ checkAccess "Fix 3 negative B: derived relation leaking unscoped second atom refused"
+    (scopedSchema leakyDerived readOpenPinned)
+    (expectCodes "Fix 3 negative B: derived relation leaking unscoped second atom refused" ["GZ0701"])
+  ++ checkAccess "Fix 3 negative C: unpinned read of scoped derived relation"
+    (scopedSchema openDocDerived readOpenUnpinned)
+    (expectCodes "Fix 3 negative C: unpinned read of scoped derived relation" ["GZ0701"])
+  -- Fix 4: Interval-proved totality in selection, surviving-row projections, and raising-column propagation
+  ++ checkAccess "Fix 4: sumMake + least + range lower over claim-bound relation"
+    (schemaWith tagEnum "" stateSum spanRel spanScoped "" "\"q\"" queryPureOps "" "")
+    (expectAdmitted "Fix 4: sumMake + least + range lower over claim-bound relation")
+  ++ checkAccess "Fix 4 positive A: bounded refinement Moment + 3_000_000 in selection"
+    (schemaWith "" clockRefs "" beatRel beatScoped "" "\"q\"" queryMomentAddInSel "" "")
+    (expectAdmitted "Fix 4 positive A: bounded refinement Moment + 3_000_000 in selection")
+  ++ checkAccess "Fix 4 positive B: guarded cast(Moment, raw) in selection and projection"
+    (schemaWith "" clockRefs "" beatRel beatScoped "" "\"q\"" queryGuardedMoment "" "")
+    (expectAdmitted "Fix 4 positive B: guarded cast(Moment, raw) in selection and projection")
+  ++ checkAccess "Fix 4 positive C: guarded asMicros on NumericIntegral in projection"
+    (schemaWith "" clockRefs "" beatRel beatScoped "" "\"q\"" queryAsMicrosProj "" "")
+    (expectAdmitted "Fix 4 positive C: guarded asMicros on NumericIntegral in projection")
+  ++ checkAccess "Fix 4 positive D: guarded asMicros on NumericIntegral in selection"
+    (schemaWith "" clockRefs "" beatRel beatScoped "" "\"q\"" queryAsMicrosSel "" "")
+    (expectAdmitted "Fix 4 positive D: guarded asMicros on NumericIntegral in selection")
+  ++ checkAccess "Fix 4 positive E: rangeOf(at, end) in projection guarded by at < end in selection"
+    (schemaWith "" clockRefs "" beatRel beatScoped "" "\"q\"" queryRangeOfProj "" "")
+    (expectAdmitted "Fix 4 positive E: rangeOf(at, end) in projection guarded by at < end in selection")
+  ++ checkAccess "Fix 4 positive F: raising int8 add only in root projection"
+    (schemaWith "" "" "" spanRel spanScoped "" "\"q\"" queryRaisingProjOnly "" "")
+    (expectAdmitted "Fix 4 positive F: raising int8 add only in root projection")
+  ++ checkAccess "Fix 4 positive G: GroupBy with raising aggregate only in root projection"
+    (schemaWith "" "" "" spanRel spanScoped "" "\"q\"" queryRaisingAggOnly "" "")
+    (expectAdmitted "Fix 4 positive G: GroupBy with raising aggregate only in root projection")
+  ++ checkAccess "Fix 4 negative A: 1 / id > 0 in selection refused GZ0090"
+    (schemaWith "" "" "" spanRel spanScoped "" "\"q\"" queryDivInSel "" "")
+    (expectRaising "Fix 4 negative A: 1 / id > 0 in selection refused GZ0090")
+  ++ checkAccess "Fix 4 negative B: unguarded int8 + int8 > 0 in selection refused GZ0090"
+    (schemaWith "" "" "" spanRel spanScoped "" "\"q\"" queryAddInSel "" "")
+    (expectRaising "Fix 4 negative B: unguarded int8 + int8 > 0 in selection refused GZ0090")
+  ++ checkAccess "Fix 4 negative C: Let with raising projection read in outer selection refused GZ0090"
+    (schemaWith "" "" "" spanRel spanScoped "" "\"q\"" (queryReadsRaisingLetInSel ++ "," ++ helperBumpedSpan) "" "")
+    (expectRaising "Fix 4 negative C: Let with raising projection read in outer selection refused GZ0090")
+  ++ checkAccess "Fix 4 negative D: unguarded cast(Moment, raw) in selection refused GZ0090"
+    (schemaWith "" clockRefs "" beatRel beatScoped "" "\"q\"" queryUnguardedMomentInSel "" "")
+    (expectRaising "Fix 4 negative D: unguarded cast(Moment, raw) in selection refused GZ0090")
+  ++ checkAccess "Fix 4 negative E: Let over GroupBy with raising aggregate read in outer selection refused GZ0090"
+    (schemaWith "" "" "" spanRel spanScoped "" "\"q\"" (queryReadsRaisingAggInSel ++ "," ++ helperAggSpan) "" "")
+    (expectRaising "Fix 4 negative E: Let over GroupBy with raising aggregate read in outer selection refused GZ0090")
+
 covering
 main : IO ()
 main = do
   pg <- assumePg19
-  let failures = concatMap verdict cases ++ claimKeyFailures ++ putInsertReadsFailures pg ++ setWiseErrorChannelFailures pg
+  let failures = concatMap verdict cases ++ claimKeyFailures ++ putInsertReadsFailures pg ++ setWiseErrorChannelFailures pg ++ accessProverRegressions pg
   traverse_ putStrLn failures
   putStrLn ("access: " ++ show (length cases) ++ " cases over " ++ show (length databases) ++ " databases, "
             ++ show (length failures) ++ " failures")

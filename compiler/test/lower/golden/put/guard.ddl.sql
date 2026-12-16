@@ -136,6 +136,7 @@ CREATE POLICY "client__update__policy" ON "Timeback"."CurrentDocument" AS PERMIS
 GRANT USAGE ON SCHEMA "Timeback" TO "r__Timeback__client";
 GRANT USAGE ON SCHEMA "Timeback" TO "w__Timeback__client";
 CREATE TYPE "__grizzle__Timeback".t__fezyo33wsxdkwzr44vltxkuq5ckvweiyblwdi6wmqb4i5l27kqpa AS ("digest" bytea, "identifier" "Timeback"."DocumentIdentifier", "kind" "Timeback"."DocumentRoot", "previous" int8, "revision" int8);
+GRANT USAGE ON SCHEMA "__grizzle__Timeback" TO "w__Timeback__client";
 GRANT USAGE ON SCHEMA "__grizzle__Timeback" TO "r__Timeback__client";
 GRANT "w__Timeback__client" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Timeback" TO "w__Timeback__client";

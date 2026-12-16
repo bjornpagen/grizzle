@@ -996,13 +996,50 @@ leakproofCmp TyCidr = True
 leakproofCmp (TyEnum _) = True
 leakproofCmp _ = False
 
-||| pg_proc.proleakproof of the operator each function prints to (AxLeakproofCatalog): the comparisons of the
-||| built-in scalar types are leakproof, and a refinement's are its base's (PostgreSQL compares it by its base type's
-||| operator); anything that can raise an error on a value is not.
+||| Whether a scalar function cannot raise an error on valid values of its argument types (AxLeakproofCatalog):
+||| comparisons, LEAST and GREATEST over leakproof-compared types (a refinement's by its base's), refinement-base
+||| relabels (`FnAtBase`, `FnAsRefinement`), total widening casts (`widens`), non-raising range bounds and tests
+||| (`Lower`, `Upper`, `PointIn`, `Allen`: every stored range is non-empty and bounded), total text predicates and
+||| lengths, wall-clock / millisecond / day time projections, singleton arrays and read-only set tests. Anything that
+||| can divide by zero, overflow, parse or fail a precondition stays `NotLeakproof`.
 export
 fnLeakproof : RefinementEq r -> (ScalarFn r) -> Leakproof
 fnLeakproof eq (FnCompare _ (TyRefinement d)) = if eq.eqLeakproof d then IsLeakproof else NotLeakproof
 fnLeakproof _ (FnCompare _ t) = if leakproofCmp t then IsLeakproof else NotLeakproof
+fnLeakproof eq (FnLeast (TyRefinement d)) = if eq.eqLeakproof d then IsLeakproof else NotLeakproof
+fnLeakproof _ (FnLeast t) = if leakproofCmp t then IsLeakproof else NotLeakproof
+fnLeakproof eq (FnGreatest (TyRefinement d)) = if eq.eqLeakproof d then IsLeakproof else NotLeakproof
+fnLeakproof _ (FnGreatest t) = if leakproofCmp t then IsLeakproof else NotLeakproof
+fnLeakproof _ (FnAtBase _ _ _) = IsLeakproof
+fnLeakproof _ (FnAsRefinement _ _) = IsLeakproof
+fnLeakproof _ (FnCast TySha256 TyText) = IsLeakproof
+fnLeakproof _ (FnCast a b) = if a == b then IsLeakproof else case widens a b of
+  Found _ => IsLeakproof
+  Missing => NotLeakproof
+fnLeakproof _ (FnArith op t@(TyNumeric (NumericFixed _ _ _))) =
+  if null (arithPre op t) then IsLeakproof else NotLeakproof
+fnLeakproof _ (FnRange Lower _) = IsLeakproof
+fnLeakproof _ (FnRange Upper _) = IsLeakproof
+fnLeakproof _ (FnRange PointIn _) = IsLeakproof
+fnLeakproof _ (FnRange Allen _) = IsLeakproof
+fnLeakproof _ (FnText StartsWith) = IsLeakproof
+fnLeakproof _ (FnText EndsWith) = IsLeakproof
+fnLeakproof _ (FnText Contains) = IsLeakproof
+fnLeakproof _ (FnText Translate) = IsLeakproof
+fnLeakproof _ (FnText CharLength) = IsLeakproof
+fnLeakproof _ (FnText OctetLength) = IsLeakproof
+fnLeakproof _ (FnText LowerAscii) = IsLeakproof
+fnLeakproof _ (FnText Lowercase) = IsLeakproof
+fnLeakproof _ (FnText Trim) = IsLeakproof
+fnLeakproof _ (FnText Sha256Bytes) = IsLeakproof
+fnLeakproof _ (FnTime Wall) = IsLeakproof
+fnLeakproof _ (FnTime (Epoch ResolutionMillis)) = IsLeakproof
+fnLeakproof _ (FnTime EpochDay) = IsLeakproof
+fnLeakproof _ (FnSingleton _) = IsLeakproof
+fnLeakproof _ (FnSet Cardinality _) = IsLeakproof
+fnLeakproof _ (FnSet Subset _) = IsLeakproof
+fnLeakproof _ (FnSet Disjoint _) = IsLeakproof
+fnLeakproof _ (FnHmacSha256 _ _) = IsLeakproof
 fnLeakproof _ _ = NotLeakproof
 
 ||| The PostgreSQL facts a function's SQL relies on.

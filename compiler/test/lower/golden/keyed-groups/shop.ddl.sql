@@ -265,6 +265,7 @@ CREATE TYPE "__grizzle__Shop".t__biyefglf7xzyh2237gtsy6u7ktysovcf74ymi7ooo5p3sce
 CREATE TYPE "__grizzle__Shop".t__hz2yrjh534dtklg5lfwyzzznssothbza5rivdjqi7obvtcmvyxxa AS ("kind" text, "task" text);
 CREATE TYPE "__grizzle__Shop".t__7cdeiauazf52xijr7a3jvs6zq62zvji7z54seqd6bbv2hkgurvcq AS ("root" text);
 CREATE TYPE "__grizzle__Shop".t__lcjwevr4m7qdnrkw6noqzsuzn635k25degpn4yurl6t3n6emfy7q AS ("group" text, "root" text);
+GRANT USAGE ON SCHEMA "__grizzle__Shop" TO "w__Shop__clerk";
 GRANT USAGE ON SCHEMA "__grizzle__Shop" TO "r__Shop__clerk";
 GRANT "w__Shop__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Shop" TO "w__Shop__clerk";

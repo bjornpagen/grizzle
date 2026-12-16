@@ -713,7 +713,7 @@ rowReadAt depth cols st = { stmtColumn := col } st
       GT => st.stmtColumn (minus row (S depth)) p
       LT => Internal (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation))
 
--- Maximum plan/probe-view name number used anywhere inside a PlanEntry, so a top-level wrapper subquery (such as
+-- Maximum plan/probe-view name number used anywhere inside a PlanEntry, so an outer wrapper subquery (such as
 -- DuplicateItems over UnionArms or Grouped) picks a globally fresh alias `maxPlanNum + 1`.
 maxNameB32 : Bits32 -> Bits32 -> Bits32
 maxNameB32 a b = if a >= b then a else b

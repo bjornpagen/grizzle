@@ -188,13 +188,13 @@ scopePolicies s (MkSomeScope p sc) = concatMap one (filter (isBase s) (declarati
 
 ||| An opened layer's policies: every base relation of the layer no policy or scope rule of the principal reaches, at
 ||| every row (a scoped relation in an opened layer is refused by the check, so none is here).
-openPolicies : (s : CheckedSchema) -> List (BuiltPolicy (rosterOf (envOf s))) -> Opened s -> List (BuiltPolicy (rosterOf (envOf s)))
-openPolicies s covered o =
+openPolicies : (s : CheckedSchema) -> TotalMap (DeclPath, QualName) () -> Opened s -> List (BuiltPolicy (rosterOf (envOf s)))
+openPolicies s coveredSet o =
   map (\r => MkBuiltPolicy (declPath (envOf s) o.principal) (declName (envOf s) r) (heading (envOf s) r) AllRows o.at FromOpen)
       (filter (\r => isBase s r && (declName (envOf s) r).schema == o.layer && not (reached r)) (declarations (envOf s) KRelation))
   where
     reached : Decl (envOf s) KRelation -> Bool
-    reached r = any (\b => b.principal == declPath (envOf s) o.principal && b.policyRelation == declName (envOf s) r) covered
+    reached r = memberMap (declPath (envOf s) o.principal, declName (envOf s) r) coveredSet
 
 ||| A relation's definition: written rows (its write mode), or a query over other relations.
 public export
@@ -475,8 +475,9 @@ buildLogical : (s : CheckedSchema) -> Admission s -> List (RelationIR s) -> Stor
 buildLogical s adm rels sp pol progs cb =
   let serving = servingOf s
       nt = admissionNames adm in
-    andThen (mapOutcome (\declared => let ruled = declared ++ concatMap (scopePolicies s) (scopeRules pol) in
-                             ruled ++ concatMap (openPolicies s ruled) (openedLayers pol))
+    andThen (mapOutcome (\declared => let ruled = declared ++ concatMap (scopePolicies s) (scopeRules pol)
+                                          coveredSet = mapFromList (map (\b => ((b.principal, b.policyRelation), ())) ruled) in
+                             ruled ++ concatMap (openPolicies s coveredSet) (openedLayers pol))
                (gatherAll (buildPolicy s nt) (policies pol))) (\ps =>
       andThen (gatherAll (\r => mapOutcome (\gs => (declPath (envOf s) r, gs)) (releasedGatesOf s nt r)) released) (\rg =>
       mapOutcome (\sides => MkLogicalSet s pol progs cb rels (programs serving) ps sides (mapFromList rg) sp)
@@ -494,9 +495,9 @@ buildLogical s adm rels sp pol progs cb =
     -- (Check.Program.queriesRead), a definition and no program of its own
     programs : TotalMap DeclPath (List DeclPath) -> List (ServedProgram (rosterOf (envOf s)))
     programs serving =
-      let inlined = queriesRead progs in
+      let inlinedSet = mapFromList (map (\p => (p, ())) (queriesRead progs)) in
       concatMap (\q => let p = declPath (envOf s) (queryDecl q) in case lookupMapOr [] p serving of
-                         [] => if elem p inlined then [] else [served serving p (ReadLogical (queryRead q))]
+                         [] => if memberMap p inlinedSet then [] else [served serving p (ReadLogical (queryRead q))]
                          _ => [served serving p (ReadLogical (queryRead q))]) (admittedQueries progs)
       ++ map (\w => served serving (declPath (envOf s) (writeDecl w)) (WriteLogical (writeOf w))) (admittedWrites progs)
       -- each body of a snapshot a read of its own, at the snapshot's path and the body's node, served by the principals

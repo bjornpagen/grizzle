@@ -1604,7 +1604,7 @@ parentKeyings s d = concatMap keying
     -- whether a write of `q` can remove a parent row: the definition reads it under an antijoin or below an
     -- aggregation (Logical.Definitions.sideReadsOf), or it is no insert-only relation (its deletes and updates take rows
     -- away). A relation read only positively whose rows only arrive gives parent rows that only arrive, so no write of it
-    -- undoes a probe's find: it binds no lock (provable checks emit nothing).
+    -- undoes a probe's find: it binds no lock (implied constraint, no check emitted).
     canRemove : SetWiseCheck s -> QualName -> Bool
     canRemove k q =
       orB (any (\(x, how) => andB (x == q) (how /= ReadsPositively)) (sideReadsOf d (declName (envOf s) (checkParent k))))
@@ -2501,7 +2501,7 @@ unchangedByWrite s d checks effects founded = unchangedIn (computeInvariances s 
 ||| read through every derived relation it reads): the write founds `t`'s keys (`Founded`), and every positive read of
 ||| `t` in the definition stands in a region joining a table `l` whose columns the region equates with `t`'s lead,
 ||| where `l` holds no row at a fresh key: `l` a base relation the write does not change that held none before the call
-||| (heldEmpty), so the call adds none. Bjorn's rule, provable checks emit nothing: the probe of those arrivals is not
+||| (heldEmpty), so the call adds none. Implied constraint (no check emitted): the probe of those arrivals is not
 ||| emitted. A read of `t` below an aggregation, an order, a recursion, a let's bound term or an antijoin's right side
 ||| has no such proof.
 arrivalsNoneWith : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> List (SetWiseCheck s) -> Effects -> List (Founded s)
@@ -2573,7 +2573,7 @@ arrivalsNone s d checks effects founded =
 ||| side projects from a table holding no row at a fresh key before the call (heldEmpty). An added row of `t` lies at a
 ||| key the call founds, so the left rows it removes lie at that key, where no row, and so no row of `q`, stood before
 ||| the call: the rows `q` loses are its own call's, whose children are the call's arrivals, probed against `q` at
-||| commit. Bjorn's rule, provable checks emit nothing: the leavers' probe is not emitted. A read of `t` below an
+||| commit. Implied constraint (no check emitted): the leavers' probe is not emitted. A read of `t` below an
 ||| aggregation, an order, a recursion or a mark, or right of an antijoin unanchored, has no such proof.
 leaversNoneWith : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> List (SetWiseCheck s) -> List (Founded s)
                -> List GroupInvariance -> (t : QualName) -> (q : QualName) -> Bool
@@ -2867,7 +2867,7 @@ arrivesOnlyRel (S fuel) s d q = case relationNamed s q of
   Missing => False
 
 -- A side's read a concurrent write can undo a probe's find through: any read but a positive one of a relation whose
--- rows only arrive (provable checks emit nothing: it conflicts with no writer).
+-- rows only arrive (implied constraint, no check emitted: it conflicts with no writer).
 undoableRead : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> (QualName, ReadHow) -> Bool
 undoableRead s d (q, ReadsPositively) = not (arrivesOnlyRel (S (mapSize d)) s d q)
 undoableRead _ _ _ = True

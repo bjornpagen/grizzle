@@ -133,6 +133,7 @@ CREATE POLICY "clerk__insert__policy" ON "Strata"."Review" AS PERMISSIVE FOR INS
 GRANT USAGE ON SCHEMA "Strata" TO "r__Strata__clerk";
 GRANT USAGE ON SCHEMA "Strata" TO "w__Strata__clerk";
 CREATE TYPE "__grizzle__Strata".t__5m2xowafgta37maan5du7nc6unmqdoatf44rguvcn6gzpvc5mlsa AS ("name" text, "sku" "Strata"."Sku");
+GRANT USAGE ON SCHEMA "__grizzle__Strata" TO "w__Strata__clerk";
 GRANT USAGE ON SCHEMA "__grizzle__Strata" TO "r__Strata__clerk";
 GRANT "w__Strata__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Strata" TO "w__Strata__clerk";

@@ -150,6 +150,7 @@ GRANT USAGE ON SCHEMA "Sums" TO "r__Sums__clerk";
 GRANT USAGE ON SCHEMA "Sums" TO "w__Sums__clerk";
 CREATE TYPE "__grizzle__Sums".t__4swvdaoh5zh23mum6qoedz7sarq7l6yp2s4oipxrysouxcx6qaoq AS ("allowance" "Sums"."Allowance", "person" text);
 CREATE TYPE "__grizzle__Sums".t__2zro2ejxxghpiwkekzauqfiqg7suvyvs6ynxh33j5fgdvqtg6g2a AS ("extendedTime" "Sums"."ExtendedTime", "person" text, "validity" "Sums"."Validity");
+GRANT USAGE ON SCHEMA "__grizzle__Sums" TO "w__Sums__clerk";
 GRANT USAGE ON SCHEMA "__grizzle__Sums" TO "r__Sums__clerk";
 GRANT "w__Sums__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Sums" TO "w__Sums__clerk";

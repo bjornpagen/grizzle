@@ -151,6 +151,7 @@ CREATE POLICY "packer__append_select__policy" ON "Bags"."Line" AS PERMISSIVE FOR
 CREATE POLICY "packer__append__policy" ON "Bags"."Bag" AS PERMISSIVE FOR UPDATE TO "w__Bags__packer" USING (true) WITH CHECK (true);
 CREATE TYPE "__grizzle__Bags".t__jq6pop5grpjio5l54itxrb6hpjgc43m7lzuc5f7lfm2we55ccbaq AS ("at" int8, "bag" int8, "w" int4);
 CREATE TYPE "__grizzle__Bags".t__ntbo3joic46bgyg27lo5jces6gke4qxg45aau7mnffqn4ervs3sa AS ("bag" int8);
+GRANT USAGE ON SCHEMA "__grizzle__Bags" TO "w__Bags__packer";
 GRANT USAGE ON SCHEMA "__grizzle__Bags" TO "r__Bags__packer";
 GRANT "w__Bags__packer" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Bags" TO "w__Bags__packer";

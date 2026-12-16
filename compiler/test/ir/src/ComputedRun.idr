@@ -62,6 +62,12 @@ typedSeq positionType priorType expr text =
     (replaceFirst "{\"name\":\"prior\",\"type\":{\"kind\":\"natural\"},\"writing\":{\"expr\":{\"args\":[{\"attribute\":\"position\",\"kind\":\"row\"},{\"kind\":\"literal\",\"value\":{\"kind\":\"typed\",\"text\":\"1\",\"type\":{\"kind\":\"natural\"}}}],\"fn\":\"sub\",\"kind\":\"compute\"}"
       ("{\"name\":\"prior\",\"type\":" ++ priorType ++ ",\"writing\":{\"expr\":" ++ expr) text)
 
+-- prior-sub with an int8 primary key `id` beside `position` (so unbounded `numeric` columns can stand on non-key attributes).
+nonKeyTypedSeq : String -> String -> String -> String -> String
+nonKeyTypedSeq positionType priorType expr text =
+  replaceFirst "\"key\":[\"position\"]" "\"key\":[\"id\"]"
+    (replaceFirst "{\"name\":\"position\"," "{\"name\":\"id\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"position\","
+      (typedSeq positionType priorType expr text))
 -- prior-sub with `position` of numeric(4, 2).
 numericSeq : String -> String -> String -> String
 numericSeq = typedSeq (fixed "4" "2")
@@ -163,7 +169,37 @@ main = do
         , ("greatest(position - 1, 0) is at least 0, so its cast to a natural is total: QTI ledger's PartClock.prior, admitted",
             (answer pg) (typedSeq "{\"kind\":\"natural\"}" "{\"kind\":\"natural\"}" (clampedPrior "greatest") (trim sub)), "admitted")
         , ("negative control: least(position - 1, 0) may be -1 (position 0), so its cast to a natural is refused GZ0520",
-            (answer pg) (typedSeq "{\"kind\":\"natural\"}" "{\"kind\":\"natural\"}" (clampedPrior "least") (trim sub)), "GZ0520") ]
+            (answer pg) (typedSeq "{\"kind\":\"natural\"}" "{\"kind\":\"natural\"}" (clampedPrior "least") (trim sub)), "GZ0520")
+        -- Guarded NumericIntegral casts: combining AtLeast + AtMost on an Unbounded NumericIntegral into Between lo hi
+        , ("guarded NumericIntegral in [-10^19, 10^19] cast to numeric(20, 0): admitted",
+            (answer pg) (nonKeyTypedSeq "{\"kind\":\"numeric\",\"precision\":{\"kind\":\"integral\"}}" (fixed "20" "0")
+              (condOf (between position "{\"kind\":\"literal\",\"value\":{\"integer\":\"-10000000000000000000\",\"kind\":\"integer\"}}"
+                                        "{\"kind\":\"literal\",\"value\":{\"integer\":\"10000000000000000000\",\"kind\":\"integer\"}}")
+                      ("{\"arg\":" ++ position ++ ",\"kind\":\"cast\",\"to\":" ++ fixed "20" "0" ++ "}")
+                      (fixedLiteral "20" "0" "0")) (trim sub)), "admitted")
+        , ("guarded NumericIntegral in [-999, 999] cast to numeric(5, 2) fits 10^(p-s) unrounded: admitted",
+            (answer pg) (nonKeyTypedSeq "{\"kind\":\"numeric\",\"precision\":{\"kind\":\"integral\"}}" (fixed "5" "2")
+              (condOf (between position "{\"kind\":\"literal\",\"value\":{\"integer\":\"-999\",\"kind\":\"integer\"}}"
+                                        "{\"kind\":\"literal\",\"value\":{\"integer\":\"999\",\"kind\":\"integer\"}}")
+                      ("{\"arg\":" ++ position ++ ",\"kind\":\"cast\",\"to\":" ++ fixed "5" "2" ++ "}")
+                      (fixedLiteral "5" "2" "0.00")) (trim sub)), "admitted")
+        , ("negative control: guarded NumericIntegral in [-1000, 1000] overflows numeric(5, 2): refused GZ0520",
+            (answer pg) (nonKeyTypedSeq "{\"kind\":\"numeric\",\"precision\":{\"kind\":\"integral\"}}" (fixed "5" "2")
+              (condOf (between position "{\"kind\":\"literal\",\"value\":{\"integer\":\"-1000\",\"kind\":\"integer\"}}"
+                                        "{\"kind\":\"literal\",\"value\":{\"integer\":\"1000\",\"kind\":\"integer\"}}")
+                      ("{\"arg\":" ++ position ++ ",\"kind\":\"cast\",\"to\":" ++ fixed "5" "2" ++ "}")
+                      (fixedLiteral "5" "2" "0.00")) (trim sub)), "GZ0520")
+        , ("negative control: guarded NumericAny in [-10^19, 10^19] may have fractions, never CastTotal to numeric(20, 0): refused GZ0520",
+            (answer pg) (nonKeyTypedSeq "{\"kind\":\"numeric\",\"precision\":{\"kind\":\"any\"}}" (fixed "20" "0")
+              (condOf (between position "{\"kind\":\"literal\",\"value\":{\"integer\":\"-10000000000000000000\",\"kind\":\"integer\"}}"
+                                        "{\"kind\":\"literal\",\"value\":{\"integer\":\"10000000000000000000\",\"kind\":\"integer\"}}")
+                      ("{\"arg\":" ++ position ++ ",\"kind\":\"cast\",\"to\":" ++ fixed "20" "0" ++ "}")
+                      (fixedLiteral "20" "0" "0")) (trim sub)), "GZ0520")
+        , ("negative control: half-bounded NumericIntegral (>= -10^19 only) stays Unbounded: refused GZ0520",
+            (answer pg) (nonKeyTypedSeq "{\"kind\":\"numeric\",\"precision\":{\"kind\":\"integral\"}}" (fixed "20" "0")
+              (condOf (cmp position "ge" "{\"kind\":\"literal\",\"value\":{\"integer\":\"-10000000000000000000\",\"kind\":\"integer\"}}")
+                      ("{\"arg\":" ++ position ++ ",\"kind\":\"cast\",\"to\":" ++ fixed "20" "0" ++ "}")
+                      (fixedLiteral "20" "0" "0")) (trim sub)), "GZ0520") ]
   results <- traverse (\(l, got, want) => do
                let ok = got == want
                putStrLn ((if ok then "ok   " else "FAIL ") ++ l ++ (if ok then "" else "\n     want " ++ want ++ "\n     got  " ++ got))

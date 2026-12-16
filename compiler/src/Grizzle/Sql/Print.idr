@@ -86,7 +86,7 @@ data Punct
 public export
 data Message
   = ArraysNotOneRow | WritesReadCommitted | GateNotMet | ConnectNotGranted | ConnectStillHeld | ConnectGrantOptionRequired
-  | LockShareExceeded | MaintenanceFailed
+  | LockShareExceeded | MaintenanceFailed | BundleNull
 
 ||| A standard string constant, `'…'` (its `'` doubled), of a fixed text: a SQLSTATE, a setting's name, a fixed message,
 ||| a setting's value, a privilege, the empty array.
@@ -605,6 +605,7 @@ tokChars (TPlain p) = '\'' :: doubling '\'' (unpack (case p of
   PlainMessage ConnectGrantOptionRequired => "database CONNECT grant option required"
   PlainMessage LockShareExceeded => "grizzle: the call's locks pass its transaction's share of the lock table"
   PlainMessage MaintenanceFailed => "grizzle: a stored relation's maintenance failed"
+  PlainMessage BundleNull => "grizzle: a parameter bundle is null or holds a null parameter"
   PlainUtc => "UTC"
   PlainIsoYmd => "ISO, YMD"
   PlainPostgres => "postgres"
@@ -1979,23 +1980,44 @@ gateLines pr = concatMap one
                                , assign (kw KMessage) (plain (PlainMessage GateNotMet)) ]))
         ++ endIf
 
--- A body parameter as its statements read it: the function's own parameter `$j`, or a split read's local by its name.
+-- A body parameter as its statements read it: the function's own parameter `$j`, or a local `p_k` (unpacked from a
+-- composite bundle argument or filled by a split read).
 bodyParam : Vect ar (BodyParam args) -> Fin ar -> (Sql, SqlPrec)
 bodyParam bs k = case index k bs of
   FromArg j => (dollar j, PAtom)
+  FromBundle _ _ _ => (paramVar k, PAtom)
   FromLocal _ => (paramVar k, PAtom)
 
--- Each split read's local, declared as its array type's empty array.
+-- Each local the body declares: a bundled sent parameter initialized from its composite argument's attribute
+-- (`($j).<field>`), or a split read's empty array.
 localDecls : Vect ar (BodyParam args) -> List Line
 localDecls = go id
   where
     go : (Fin n -> Fin ar) -> Vect n (BodyParam args) -> List Line
     go _ [] = []
     go at (FromLocal t :: bs) = line (paramVar (at FZ) <~> sqlType t <~> pu PAssign <~> plain PlainEmptyArray <+> semi) ++ go (at . FS) bs
+    go at (FromBundle j f t :: bs) = line (paramVar (at FZ) <~> sqlType t <~> pu PAssign <~> parens (dollar j) <+> pu PDot <+> ident f <+> semi) ++ go (at . FS) bs
     go at (FromArg _ :: bs) = go (at . FS) bs
 
+-- Each distinct composite bundle argument referenced by `binds`, checked whole before any gate, guard, pattern, fill,
+-- lock or statement: `NOT ($j IS NOT NULL)` holds whenever the bundle itself or any attribute of it is NULL, closing
+-- PostgreSQL's allowance of NULL inside composite attributes of NOT NULL domains.
+bundleGuards : Vect ar (BodyParam args) -> List Line
+bundleGuards bs = concatMap one (nub (collect bs))
+  where
+    collect : Vect n (BodyParam args) -> List (Fin args)
+    collect [] = []
+    collect (FromBundle j _ _ :: rest) = j :: collect rest
+    collect (_ :: rest) = collect rest
+    one : Fin args -> List Line
+    one j =
+      line (kw KIf <~> kw KNot <~> parens (dollar j <~> kws [KIs, KNot, KNull]) <~> kw KThen)
+        ++ deeper (line (raise [ assign (kw KErrcode) (plain (PlainState SqlInvalidParameterValue))
+                               , assign (kw KMessage) (plain (PlainMessage BundleNull)) ]))
+        ++ endIf
+
 ||| A PL/pgSQL body, `DECLARE … BEGIN … END`: the claims entry and the READ COMMITTED guard (SQLSTATE 25Z01) first,
-||| then the program's gates (GZ004), then the split reads' fills it runs before the lock statement, the lock statement, the statements, each under its own advice (when AdviceOn), the set-wise checks, and the result.
+||| then the composite bundle guards (22023), the program's gates (GZ004), the split reads' fills it runs before the lock statement, the lock statement, the statements, each under its own advice (when AdviceOn), the set-wise checks, and the result.
 export
 fnBodySql : AdviceMode -> Vect ar (BodyParam args) -> FnBody ev dp ar -> Sql
 fnBodySql mode binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
@@ -2016,6 +2038,7 @@ fnBodySql mode binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
       ++ deeper (line (raise [ assign (kw KErrcode) (plain (PlainState SqlReadCommittedRequired))
                              , assign (kw KMessage) (plain (PlainMessage WritesReadCommitted)) ]))
       ++ endIf
+      ++ bundleGuards binds
       ++ gateLines pr gates
       ++ concatMap guardLines gs
       ++ concatMap patternLines pgs
@@ -2108,7 +2131,9 @@ judgeSql mode v a ks =
 ||| function being STABLE refuses every non-read-only command, 0A000), and answers one row per statement: its ordinal
 ||| (`x_0`), its columns' names (`x_1`, a text[], from its first row), its rows that fit what is left of the budget, each
 ||| the JSON array of its cells' texts (`x_2`, a json array), and how many rows it left out (`x_3`, the rest counted by
-||| MOVE, never rendered). A row that does not fit ends the showing for this statement and every later one.
+||| MOVE, never rendered). A row that does not fit ends the showing for that statement; the shared budget carries into
+||| later statements while characters remain, so an oversized row in one statement does not starve smaller rows in
+||| later ones.
 export
 cursorSql : (budget : Integer) -> Sql
 cursorSql budget =
@@ -2130,6 +2155,7 @@ cursorSql budget =
       ++ deeper (line (assign (out 1) (plain PlainEmptyArray) <+> semi)
         ++ line (assign (local LocalV) (plain PlainEmptyArray) <+> semi)
         ++ line (assign (out 3) (nat 0) <+> semi)
+        ++ line (assign (local LocalD) (parens (local LocalL <~> op OpLte <~> nat 0)) <+> semi)
         ++ line (kw KOpen <~> local LocalC <~> kws [KNo, KScroll, KFor, KExecute] <~> local LocalX <+> semi)
         ++ line (kw KLoop)
         ++ deeper (line (kws [KExit, KWhen] <~> local LocalD <+> semi)
@@ -2173,7 +2199,7 @@ cursorSql budget =
 -- A rank index's bodies (Sql.Rank; Ddl.Function's RankSource)
 
 ||| A rank index's function body, PL/pgSQL: its parameters `p_0` … (the scope's columns, then the order's or, for a
-||| Select, the position from 0), its locals `x_0` … (the top level, the level walked, a count, the count a split moves,
+||| Select, the position from 0), its locals `x_0` … (the root level, the level walked, a count, the count a split moves,
 ||| two flags, then the fence, the next fence and a split's median, each a local of every order column), the node table
 ||| read as `g_0` and the table as `g_1`. Every read of a level is one range of the node table's key (its scope, its
 ||| level, then a fence row comparison), never a disjunction an index cannot bound.
@@ -2252,9 +2278,9 @@ rankSql sh f =
         ++ line (var 3 <~> int8 <+> semi) ++ line (var 4 <~> bool <+> semi) ++ line (var 5 <~> bool <+> semi)
         ++ line (local LocalR <~> kw KRecord <+> semi)
         ++ line (loRec <~> kw KRecord <+> semi) ++ line (nxRec <~> kw KRecord <+> semi) ++ line (mdRec <~> kw KRecord <+> semi)
-    -- the top level of the scope into x_0; FOUND says whether the scope has one
-    topLevel : List Line
-    topLevel = line (kw KSelect <~> col nodeA (spell (Fixed RankLevel)) <~> kw KInto <~> var 0 <~> fromNodes
+    -- the root level of the scope into x_0; FOUND says whether the scope has one
+    rootLevel : List Line
+    rootLevel = line (kw KSelect <~> col nodeA (spell (Fixed RankLevel)) <~> kw KInto <~> var 0 <~> fromNodes
                      <~> whereAll (scopeEq nodeA) <~> kws [KOrder, KBy] <~> col nodeA (spell (Fixed RankLevel)) <~> kw KDesc <~> limit1 <+> semi)
     -- the node of level `l` holding the key: the greatest fence at or below it, into the fence's locals (and its count
     -- into x_2), locked where `lock`
@@ -2290,7 +2316,7 @@ rankSql sh f =
     half : Sql
     half = var 2 <~> op OpDiv <~> nat 2
     -- the splits the key's insert asks, level 0 up: a leaf past `leaf` rows splits at its median row, a node past `fan`
-    -- children at its median child; a top level past `fan` nodes gets a level of one node over it
+    -- children at its median child; a root level past `fan` nodes gets a level of one node over it
     splits : List Line
     splits =
       line (var 1 <~> pu PAssign <~> nat 0 <+> semi)
@@ -2341,7 +2367,7 @@ rankSql sh f =
         ++ line (kws [KEnd, KLoop] <+> semi)
     insertBody : List Line
     insertBody =
-      topLevel
+      rootLevel
         ++ line (kws [KIf, KNot, KFound, KThen])
         ++ deeper (insertNode (nat 0) keyParams (nat 1) ++ line (kw KReturn <+> semi))
         ++ endIf
@@ -2363,7 +2389,7 @@ rankSql sh f =
     -- unless it is its level's leftmost or its fence is its parent's
     deleteBody : List Line
     deleteBody =
-      topLevel
+      rootLevel
         ++ walkDown (
              line (kw KIf <~> var 2 <~> op OpEq <~> nat 1
                    <~> kw KAnd <~> kw KExists <~> parens (kw KSelect <~> fromNodes <~> whereAll (atLevel (var 1) ++ [cmp nodeA OpLt loVars]))
@@ -2383,7 +2409,7 @@ rankSql sh f =
     -- the remainder; a descending position counts from the scope's last row
     selectBody : SortDir -> List Line
     selectBody d =
-      topLevel
+      rootLevel
         ++ line (kws [KIf, KNot, KFound, KThen]) ++ deeper (line (kw KReturn <+> semi)) ++ endIf
         ++ start d
         ++ line (kw KIf <~> var 2 <~> op OpLt <~> nat 0 <~> kw KThen) ++ deeper (line (kw KReturn <+> semi)) ++ endIf
@@ -2424,7 +2450,7 @@ rankSql sh f =
               ++ deeper (line (var 2 <~> pu PAssign <~> var 2 <~> op OpSub <~> col r (spell (Fixed RankCount)) <+> semi))
               ++ endIf)
             ++ line (kws [KEnd, KLoop] <+> semi)
-    -- a write's upkeep: its removed rows and its added rows merged in key order (the scope's columns, then the order's,
+    -- a write's maintenance: its removed rows and its added rows merged in key order (the scope's columns, then the order's,
     -- a removal before an addition of one key), each Delete's or Insert's
     applyBody : QualIdent -> QualIdent -> List Line
     applyBody ins del =
@@ -2467,7 +2493,7 @@ rankSql sh f =
                          ++ line (var 3 <~> pu PAssign <~> local LocalR <+> pu PDot <+> count <+> semi)
                          ++ line (var 4 <~> pu PAssign <~> kw KTrue <+> semi))
                        ++ line (kws [KEnd, KLoop] <+> semi)
-      in topLevel
+      in rootLevel
         ++ line (kws [KIf, KNot, KFound, KThen]) ++ deeper (line (kw KReturn <~> nat 0 <+> semi)) ++ endIf
         ++ line (var 2 <~> pu PAssign <~> nat 0 <+> semi)
         ++ line (var 5 <~> pu PAssign <~> kw KFalse <+> semi)

@@ -115,7 +115,7 @@ const constraintRuleShape: Shape = sum({
 
 const constraintShape: Shape = rec({ disclosure: oneOf(disclosures), name: str, rule: constraintRuleShape })
 
-const cspShape: Shape = rec({ baseUri: set(str), connect: set(str), frame: set(str), resource: set(str) })
+const cspShape: Shape = rec({ baseUri: set(str), baseUriSettings: set(str), connect: set(str), connectSettings: set(str), frame: set(str), frameSettings: set(str), resource: set(str), resourceSettings: set(str) })
 
 const mcpResourceShape: Shape = sum({
 	text: { name: str, text: str },

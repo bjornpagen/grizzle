@@ -259,6 +259,7 @@ schemaUsageResult pg = case decodeInputBytes (bytesFromUtf8 schemaUsageFixture) 
       let allObjs : List (DbObject NoLocks)
           allObjs = map DbSchema os.schemas ++ [DbSchema (spell (InternalsSchema r))]
                       ++ map DbDomain os.domains ++ map DbTable os.tables ++ map DbForeignKey os.foreignKeys
+                      ++ [DbRole (MkRoleObj (spell (InternalsRole r)) InternalsRole ())]
                       ++ concatMap (\g => [DbRole (readRoleObj g), DbRole (writerRoleObj g)]) gs
                       ++ accessors ++ authority in
       Done (authority, allObjs)))))))))))

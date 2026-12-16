@@ -6,7 +6,7 @@
  */
 
 import { requestLine } from "@bjornpagen/grizzle-engine/protocol"
-import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
+import { type CompileInput, descFormat, descVersion } from "@bjornpagen/grizzle-schema/desc"
 import { descOf, type ModuleExport } from "@bjornpagen/grizzle-schema/desc-of"
 import { descShape } from "@bjornpagen/grizzle-schema/shape"
 import { canonical, encodeInput } from "@bjornpagen/grizzle-schema/wire"
@@ -133,7 +133,10 @@ export const counterpart = (
 	return Effect.flatMap(inputOf(path, exportsOf(module, ns)), (input) => {
 		const written = canonical(descShape, input.description, "$")
 		return written.kind === "text"
-			? Effect.succeed({ path, text: written.text })
+			? Effect.succeed({
+					path,
+					text: `{"description":${written.text},"format":"${descFormat}","version":${String(descVersion)}}`
+				})
 			: Effect.fail(new WriterRefused({ fixture: path, detail: written.refusal.message }))
 	})
 }

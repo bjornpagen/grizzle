@@ -1484,6 +1484,11 @@ record CspDesc where
   resource : List String
   frame : List String
   baseUri : List String
+  ||| Each a set of deploy-time setting names bound at mount.
+  connectSettings : List Name
+  resourceSettings : List Name
+  frameSettings : List Name
+  baseUriSettings : List Name
 
 public export
 data Border = BorderPrefers | BorderNone

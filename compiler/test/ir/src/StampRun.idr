@@ -29,6 +29,13 @@ import Grizzle.Check.Installation
 
 %default total
 
+-- A fixture file on disk may carry one POSIX trailing newline; the wire decoder rejects trailing bytes.
+stripTrailingNewline : String -> String
+stripTrailingNewline s =
+  if isSuffixOf "\r\n" s then substr 0 (minus (length s) 2) s
+  else if isSuffixOf "\n" s then substr 0 (minus (length s) 1) s
+  else s
+
 --------------------------------------------------------------------------------
 -- Negative controls: each must fail to elaborate
 --------------------------------------------------------------------------------
@@ -254,14 +261,16 @@ covering
 main : IO ()
 main = do
   pg <- assumePg19
-  Right text <- readFile "../core/desc-corpus/e2e-v1-0.desc"
+  Right raw <- readFile "../core/desc-corpus/e2e-v1-0.desc"
     | Left e => do putStrLn ("FAIL the e2e fixture is unreadable: " ++ show e); exitFailure
+  let text = stripTrailingNewline raw
   fixtures <- traverse (\(f, l, want) => do
                   Right t <- readFile ("stamp/" ++ f ++ ".desc")
                     | Left e => pure (l, "unreadable: " ++ show e, want)
-                  pure (l, (stampsOf pg) t, want)) fixtureCases
-  Right accounts <- readFile "stamp/checked-heads.desc"
+                  pure (l, (stampsOf pg) (stripTrailingNewline t), want)) fixtureCases
+  Right accountsRaw <- readFile "stamp/checked-heads.desc"
     | Left e => do putStrLn ("FAIL the checked-heads fixture is unreadable: " ++ show e); exitFailure
+  let accounts = stripTrailingNewline accountsRaw
   let cases =
         [ ("no stamp declared: no stamp, no head", (answer pg) (edits [] text), " | heads: ")
         , ("a stamp after the key's columns is a clock ordering its own child",

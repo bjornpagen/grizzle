@@ -84,6 +84,13 @@ loginSettings =
 psqlReadOnly : (Setting, Sql)
 psqlReadOnly = (DefaultTransactionReadOnly, kw KOnWord)
 
+-- A psql login resolves unqualified names in its installation's reader schema first, then pg_catalog (never public),
+-- so bare views and reader entries resolve directly while keeping system functions reachable.
+psqlSearchPath : SqlIdent -> List (Setting, Sql)
+psqlSearchPath n = case identObj n of
+  Name.PsqlLoginRole root _ => [(SearchPath, commaSep [ident (spell (ReaderSchema root)), kw KPgCatalog])]
+  _ => []
+
 ||| A login's CONNECTION LIMIT, as CREATE ROLE and ALTER ROLE state it.
 export
 connectionLimit : ConnLimit -> Sql
@@ -95,10 +102,12 @@ roleSql (MkRoleObj n LoginRole c) =
     (map (\s => kws [KAlter, KRole] <~> ident n <~> setTo s) loginSettings)
 roleSql (MkRoleObj n PsqlLoginRole c) =
   MkNonEmpty (kws [KCreate, KRole] <~> ident n <~> roleAttributes PsqlLoginRole <~> connectionLimit c)
-    [ kws [KAlter, KRole] <~> ident n <~> setTo psqlReadOnly
-    , kws [KAlter, KRole] <~> ident n <~> setTo (DefaultTransactionIsolation, plain PlainReadCommitted)
-    , kws [KAlter, KRole] <~> ident n <~> setTo (IdleSessionTimeout, nat loginIdleSessionTimeoutMillis)
-    , kws [KAlter, KRole] <~> ident n <~> setTo (IdleInTransactionSessionTimeout, nat loginIdleInTransactionTimeoutMillis) ]
+    (map (\s => kws [KAlter, KRole] <~> ident n <~> setTo s)
+      ([ psqlReadOnly
+       , (DefaultTransactionIsolation, plain PlainReadCommitted)
+       , (IdleSessionTimeout, nat loginIdleSessionTimeoutMillis)
+       , (IdleInTransactionSessionTimeout, nat loginIdleInTransactionTimeoutMillis) ]
+       ++ psqlSearchPath n))
 roleSql (MkRoleObj n k _) = neSingleton (kws [KCreate, KRole] <~> ident n <~> roleAttributes k)
 
 membershipSql : MembershipObj -> Sql

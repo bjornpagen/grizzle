@@ -26,6 +26,7 @@ import Grizzle.Types
 import Grizzle.Scalar.Registry
 import Grizzle.Refusal
 import Grizzle.Encoding.Sha256
+import Grizzle.Logical.Claim
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Logical.Program
@@ -89,11 +90,31 @@ touchesOf r = map (\(q, cs) => TouchRead q cs) (mapToList r.readColumns)
 reportOf : Reading -> ReadReport
 reportOf r = MkReadReport r.claimBound (touchesOf r)
 
+mutual
+  ||| Every relation of a nested plan checked with its parent rows' proved claim bindings carried into each child's
+  ||| correlation context (`parentClaims :: cenv`).
+  nestedReading : Site -> RefinementEq r -> ViewsFor {r} views p -> List (List (Nat, Bound r)) -> List (List (Nat, Bound r))
+               -> NestedPlan {r} renv cenv t -> Outcome Reading
+  nestedReading s eq v renv cenv (MkNestedPlan root _ kids) =
+    let (rootRead, parentClaims) = termReadingAndClaims s eq (readGrant v) (insertGrant v) renv cenv root in
+    mapOutcome (uncurry joinReading)
+      (both rootRead (childrenReading s eq v renv (parentClaims :: cenv) kids))
+
+  childrenReading : Site -> RefinementEq r -> ViewsFor {r} views p -> List (List (Nat, Bound r)) -> List (List (Nat, Bound r))
+                 -> Children {r} renv ctx cs -> Outcome Reading
+  childrenReading _ _ _ _ _ NoChildren = Done nothingRead
+  childrenReading s eq v renv ctx (Child _ _ plan rest) =
+    mapOutcome (uncurry joinReading)
+      (both (nestedReading s eq v renv ctx plan)
+            (childrenReading s eq v renv ctx rest))
+
 ||| Proves what a read program's caller sees.
 export
 readsWithin : (sp : RosterSpell r) -> RefinementEq r -> Site -> ViewsFor {r} views principal -> (ir : ReadIR r) ->
               Outcome (ReadsDecision views principal (programPath (ReadLogical ir)) (programDigest sp (ReadLogical ir)))
-readsWithin _ eq s v ir = mapOutcome (\r => ReadsProved MkReadsWithin (reportOf r)) (readingOf s eq v (programTerms (ReadLogical ir)))
+readsWithin _ eq s v ir =
+  mapOutcome (\r => ReadsProved MkReadsWithin (reportOf r))
+    (andThen (nestedReading s eq v [] [] (readPlan ir)) (finishReading s))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Changes
@@ -255,11 +276,20 @@ assignmentCalls eq s (AssignChecked e rest) = case effectsOf eq e of
 assignmentCalls eq s (AssignNow _ rest) = assignmentCalls eq s rest
 assignmentCalls eq s (AssignKept rest) = assignmentCalls eq s rest
 
+||| An update program's lets checked in order, returning their output column claims (latest first, matching `ls`)
+||| beside their combined reading.
+letsReading : Site -> RefinementEq r -> ViewsFor {r} views p -> Lets r ls -> (List (List (Nat, Bound r)), Outcome Reading)
+letsReading _ _ _ NoLets = ([], Done nothingRead)
+letsReading s eq v (LetThen rest _ _ _ body) =
+  let (prevClaims, prevRead) = letsReading s eq v rest
+      (bodyRead, bodyClaims) = termReadingAndClaims s eq (readGrant v) (insertGrant v) prevClaims [] body in
+  (bodyClaims :: prevClaims, mapOutcome (uncurry joinReading) (both prevRead bodyRead))
+
 ||| One change against its operation's grant, with its touches. Its relation is found once, by the change's target
 ||| (relationNamed, the boundary until the IR carries its Decl); a changed relation the catalogue lacks is the
 ||| pipeline's bug.
-changeWithin : Site -> (cs : CheckedSchema) -> {0 vs : PolicyViews (rosterOf (envOf cs))} -> {0 ls : List (Heading (rosterOf (envOf cs)))} -> ViewsFor vs p -> Change (rosterOf (envOf cs)) ls -> Outcome (List Touch)
-changeWithin s cs v c = case relationNamed cs rel of
+changeWithin : Site -> (cs : CheckedSchema) -> {0 vs : PolicyViews (rosterOf (envOf cs))} -> {0 ls : List (Heading (rosterOf (envOf cs)))} -> ViewsFor vs p -> List (List (Nat, Bound (rosterOf (envOf cs)))) -> Change (rosterOf (envOf cs)) ls -> Outcome (List Touch)
+changeWithin s cs v letClaims c = case relationNamed cs rel of
   Missing => Refusal.Internal (MkIce InAccessReadWrite (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
   Found r => mapOutcome fst (both (bySite r (siteOf c)) (allOf [assignmentCalls (refinementEqOf (rosterOf (envOf cs))) s (assignment c), noCascade s cs r]))
   where
@@ -267,29 +297,47 @@ changeWithin s cs v c = case relationNamed cs rel of
     heading = map attributeName (attributes (targetHeading c))
     rel : QualName
     rel = relRefName (target c)
+    newPins : List (Pin (rosterOf (envOf cs)))
+    newPins = newRowPinsWith (insertGrant v) letClaims c
+    oldPins : List (Pin (rosterOf (envOf cs)))
+    oldPins = keyPinsWith (insertGrant v) letClaims c
     bySite : Decl (envOf cs) KRelation -> WriteSite -> Outcome (List Touch)
     bySite r (InsertSite _) = mapOutcome (\(_, reads) => TouchInsert rel heading :: reads)
-      (both (insertWithin s v rel (newRowPins c)) (insertReads s cs v r heading))
+      (both (insertWithin s v rel newPins) (insertReads s cs v r heading))
     -- DO SELECT returns the stored row: Access.ErrorChannel decides that every attribute of it is in view.
     bySite r (InsertOrSelectSite _ _) = mapOutcome (\(_, reads) => TouchInsert rel heading :: reads)
-      (both (insertWithin s v rel (newRowPins c)) (insertReads s cs v r heading))
+      (both (insertWithin s v rel newPins) (insertReads s cs v r heading))
     -- a put inserts its new row where its key holds none and replaces the stored row where one does: the new row in the
     -- view, the replacement an update of that row, which is read whole (ON CONFLICT DO UPDATE and its replay), plus
     -- every parent read an insert's inclusion probes make (insertReads); an update and a delete read their relation
     -- whole too (each locates its rows by the key), so each reads every attribute
     bySite r (PutSite _ _ set) = mapOutcome (\(_, reads) => TouchInsert rel heading :: TouchUpdate rel set :: reads)
-      (both (allOf [insertWithin s v rel (newRowPins c), updateWithin s v rel (keyPins c) (newRowPins c), readsWhole s v rel (keyPins c)])
+      (both (allOf [insertWithin s v rel newPins, updateWithin s v rel oldPins newPins, readsWhole s v rel oldPins])
             (insertReads s cs v r heading))
     bySite r (UpdateSite _ set _) = mapOutcome (\(_, reads) => TouchUpdate rel set :: reads)
-      (both (allOf [updateWithin s v rel (keyPins c) (newRowPins c), readsWhole s v rel (keyPins c)])
+      (both (allOf [updateWithin s v rel oldPins newPins, readsWhole s v rel oldPins])
             (updateReads s cs v r heading set))
     bySite r (DeleteSite _ _) = mapOutcome (\(_, leavers) => [TouchDelete rel, TouchRead rel heading] ++ leavers)
-      (both (allOf [deleteWithin s v rel (keyPins c), readsWhole s v rel (keyPins c)]) (leaverTouches s cs v r))
+      (both (allOf [deleteWithin s v rel oldPins, readsWhole s v rel oldPins]) (leaverTouches s cs v r))
 
 ||| Proves what a write's caller sees and what it changes, every refusal gathered.
 export
 writesWithin : Site -> (cs : CheckedSchema) -> {0 views : PolicyViews (rosterOf (envOf cs))} -> ViewsFor views principal -> (ir : WriteIR (rosterOf (envOf cs))) ->
                Outcome (WritesDecision views principal (programPath (WriteLogical ir)) (programDigest (spellerOf (rosterNames (envOf cs))) (WriteLogical ir)))
 writesWithin s cs v ir =
+  let eq = refinementEqOf (rosterOf (envOf cs))
+      (letClaims, letsRead) = letsReading s eq v ir.lets
+      changesRead = mapOutcome joinAll (gatherAll (changeRead eq letClaims) (writeChanges ir))
+      backsRead = mapOutcome joinAll (gatherAll (\(MkReadBack _ _ p) => nestedReading s eq v letClaims [] p) (readBacks ir))
+      armsRead = mapOutcome joinAll (gatherAll (\a => termReadingWith s eq (readGrant v) (insertGrant v) [] [] a.armRel) (answerArms ir.outcome))
+      totalRead = andThen (mapOutcome (\(a, (b, (c, d))) => joinReading a (joinReading b (joinReading c d)))
+                             (both letsRead (both changesRead (both backsRead armsRead))))
+                          (finishReading s) in
   mapOutcome (\(r, ts) => WritesProved MkReadsWithin MkChangesWithin (MkWritePlan (reportOf r) (concat ts)))
-    (both (readingOf s (refinementEqOf (rosterOf (envOf cs))) v (programTerms (WriteLogical ir))) (gatherAll (changeWithin s cs v) (writeChanges ir)))
+    (both totalRead (gatherAll (changeWithin s cs v letClaims) (writeChanges ir)))
+  where
+    changeRead : RefinementEq (rosterOf (envOf cs)) -> List (List (Nat, Bound (rosterOf (envOf cs)))) -> Change (rosterOf (envOf cs)) ir.letEnv -> Outcome Reading
+    changeRead eq letClaims c =
+      let (inRead, inClaims) = termReadingAndClaims s eq (readGrant v) (insertGrant v) letClaims [] (input c)
+          guardsRead = mapOutcome joinAll (gatherAll (\g => termReadingWith s eq (readGrant v) (insertGrant v) [] [inClaims] (predBody g)) (guards c)) in
+      mapOutcome (uncurry joinReading) (both inRead guardsRead)

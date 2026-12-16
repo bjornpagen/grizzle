@@ -148,6 +148,7 @@ GRANT INSERT ("shelf") ON TABLE "Lets"."Release" TO "w__Lets__clerk";
 CREATE POLICY "clerk__insert__policy" ON "Lets"."Release" AS PERMISSIVE FOR INSERT TO "w__Lets__clerk" WITH CHECK (true);
 CREATE TYPE "__grizzle__Lets".t__ivtdhcnad2kacl5dhpexfzi324mqt55qzbtw4ljzj2744c77ky7a AS ("holder" int8, "item" int8);
 CREATE TYPE "__grizzle__Lets".t__z7luh4fshq3awtbb6ip6bpdhorj72ll5xz5cfsuwmgvrlrmxgtla AS ("item" int8, "shelf" int8);
+GRANT USAGE ON SCHEMA "__grizzle__Lets" TO "w__Lets__clerk";
 GRANT USAGE ON SCHEMA "__grizzle__Lets" TO "r__Lets__clerk";
 GRANT "w__Lets__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Lets" TO "w__Lets__clerk";

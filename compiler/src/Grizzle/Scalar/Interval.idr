@@ -23,6 +23,11 @@ export
 point : Integer -> Interval
 point n = Between n n
 
+||| The closed interval [low, high] where low <= high, else Unbounded.
+export
+between : Integer -> Integer -> Interval
+between a b = if a <= b then Between a b else Unbounded
+
 ||| Every value at least zero that an int8 holds.
 export
 nonNegative : Interval
@@ -62,6 +67,24 @@ integral : (ScalarTy r) -> Bool
 integral t = case tyInterval t of
   Between _ _ => True
   Unbounded => False
+
+||| Whether every value of a type is an exact integer: bounded integral types (`integral`) and unbounded
+||| `TyNumeric NumericIntegral` (finite integers of any size, scale 0).
+export
+exactInteger : (ScalarTy r) -> Bool
+exactInteger (TyNumeric NumericIntegral) = True
+exactInteger t = integral t
+
+||| The integers that fit `numeric(p, s)` with neither rounding nor overflow: when `s >= 0`, every integer
+||| with `|x| < 10^(p - s)` (only 0 when `p <= s`); none when `s < 0` (a negative scale rounds integers).
+export
+fixedIntegerInterval : Bits32 -> Int32 -> Interval
+fixedIntegerInterval p s =
+  if s < 0 then Unbounded
+  else let pi = cast {to = Integer} p
+           si = cast {to = Integer} s
+           top = if pi <= si then 0 else tenTo (cast (pi - si)) - 1 in
+       Between (negate top) top
 
 ||| Whether the first interval lies within the second.
 export
@@ -113,10 +136,13 @@ narrowExactly : Integer -> Interval -> Interval
 narrowExactly k (Between a b) = if a <= k && k <= b then Between k k else Between a b
 narrowExactly k Unbounded = Between k k
 
-||| An interval without k: narrowed only where k is one of its ends.
+||| An interval without k: narrowed only where k is one of its ends and the interval has more than one integer.
 export
 narrowExcept : Integer -> Interval -> Interval
-narrowExcept k (Between a b) = if a == k then Between (a + 1) b else if b == k then Between a (b - 1) else Between a b
+narrowExcept k (Between a b) =
+  if a == k && a < b then Between (a + 1) b
+  else if b == k && a < b then Between a (b - 1)
+  else Between a b
 narrowExcept _ Unbounded = Unbounded
 
 ||| The exact interval of a function's result, before its result type holds it, from its arguments' intervals in
@@ -138,7 +164,7 @@ applyInterval (FnGreatest _) [Between a b, Between c d] = Between (maxOf a [c]) 
 applyInterval (FnText CharLength) _ = Between 0 maxVarlenaBytes
 applyInterval (FnText OctetLength) _ = Between 0 maxVarlenaBytes
 applyInterval (FnText Utf16Length) _ = Between 0 maxVarlenaBytes
-applyInterval (FnCast from to) [i] = if integral from && integral to then i else Unbounded
+applyInterval (FnCast from to) [i] = if exactInteger from && exactInteger to then i else Unbounded
 -- a refinement's value at its base lies in the interval its check states; a base value as a refinement is itself
 applyInterval (FnAtBase _ _ (ValuesWithin low high)) _ = Between low high
 applyInterval (FnAsRefinement _ _) [i] = i
@@ -148,4 +174,5 @@ applyInterval _ _ = Unbounded
 ||| preconditions are proved lies within it).
 export
 clampTo : (ScalarTy r) -> Interval -> Interval
+clampTo (TyNumeric NumericIntegral) i = i
 clampTo t i = if within i (tyInterval t) then i else tyInterval t

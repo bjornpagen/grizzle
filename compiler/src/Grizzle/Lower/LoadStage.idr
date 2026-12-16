@@ -113,8 +113,8 @@ refuseNoBinary at render col t =
   let colNames = case mkName (identText col) of { IsName n => [n]; EmptyName => [] } in
   Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented (CopiedWithoutBinaryForm (Grizzle.Schema.Names.spellIn render.catSpell t) colNames))) [])
 
--- Whether a top-level staged scalar type has a binary COPY form on CopyCheck (inet, cidr and money have none; a
--- top-level vector streams via CopyCheck's binary vector writer).
+-- Whether a root-level staged scalar type has a binary COPY form on CopyCheck (inet, cidr and money have none; a
+-- root-level vector streams via CopyCheck's binary vector writer).
 checkTopBinary : JsonPath -> CatalogRender r -> SqlIdent -> ScalarTy r -> Outcome ()
 checkTopBinary at render col t = case t of
   TyInet => refuseNoBinary at render col t

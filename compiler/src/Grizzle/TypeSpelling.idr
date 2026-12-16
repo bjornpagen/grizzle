@@ -393,8 +393,8 @@ spellRoundTrip _ SpellBytea _ _ = Refl
 spellRoundTrip _ SpellSha256 _ _ = Refl
 spellRoundTrip _ SpellInet _ _ = Refl
 spellRoundTrip _ SpellCidr _ _ = Refl
-spellRoundTrip _ (SpellNumeric NumericAny) [] FollowsEnd = Refl
-spellRoundTrip _ (SpellNumeric NumericAny) (')' :: _) FollowsClose = Refl
+spellRoundTrip _ (SpellNumeric NumericAny) _ FollowsEnd = Refl
+spellRoundTrip _ (SpellNumeric NumericAny) _ FollowsClose = Refl
 spellRoundTrip _ (SpellNumeric NumericIntegral) _ _ = Refl
 spellRoundTrip laws (SpellNumeric (NumericFixed p s ok)) r _ =
   rewrite bits32Law laws p ',' (int32Onto s (')' :: r)) Refl in

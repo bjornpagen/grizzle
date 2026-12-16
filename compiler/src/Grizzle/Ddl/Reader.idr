@@ -240,22 +240,31 @@ entrySelect root cat columns source =
     toList1 : NonEmpty x -> List1 x
     toList1 (MkNonEmpty x xs) = x ::: xs
 
+-- One reader entry's built function together with the facts needed to mirror it as a bare view when unambiguous.
+record BuiltEntry where
+  constructor MkBuiltEntry
+  principal : DeclPath
+  relation : IdentName
+  fn : FunctionObj
+  columns : NonEmpty SqlIdent
+
 -- An entry's function `<principal>__<relation>`: no argument, its columns as RETURNS TABLE, its SELECT, callable by the
 -- declared psql logins serving its principal; refused at `at` where its name or width passes PostgreSQL's.
 entryObject : (0 ax : Holds AxNameDataLen) -> AdviceMode -> RootName -> CatalogRender r -> NonEmpty PsqlReader -> JsonPath
-           -> DeclPath -> QualName -> NonEmpty (Attribute r) -> SelectStmt 0 -> Outcome FunctionObj
+           -> DeclPath -> QualName -> NonEmpty (Attribute r) -> SelectStmt 0 -> Outcome BuiltEntry
 entryObject _ advice root cat logins at principal relation columns q =
   andThen (user principal.declName.name.userNameText) (\p =>
   andThen (user relation.name.userNameText) (\r =>
   andThen (callers (filter (\l => elem principal (neToList l.principals)) (neToList logins))) (\cs =>
   let names = sqlNames cat
+      colIdents = neMap (catAttribute cat . attributeName) columns
       result = ResultTable (neMap (\a => MkCompositeField (catAttribute cat (attributeName a))
                                                           (sqlTypeOf cat.catSpell names (attributeTy a))) columns)
       name = spellIn (ReaderSchema root) (ReaderEntry p r)
   in if utf8Length (identText name.name) > cast pgMaxIdentifierBytes
        then Refused (MkNonEmpty (MkRefusal (InDescription at) (DerivedNameTooLong relation.name.userNameText (identText name.name))) [])
      else case decEq (length (the (List FnParam) []) + outColumns result <= 100) True of
-       Yes fits => Done (mintReader name [] result fits (roleRef (ownerObj root)) q cs advice)
+       Yes fits => Done (MkBuiltEntry principal r (mintReader name [] result fits (roleRef (ownerObj root)) q cs advice) colIdents)
        No _ => Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented (ReaderEntryTooWide (identText name.name)))) []))))
   where
     callers : List PsqlReader -> Outcome (NonEmpty (RoleRef PsqlLoginRole))
@@ -263,7 +272,7 @@ entryObject _ advice root cat logins at principal relation columns q =
     callers [] = ice (WasEmpty (EmptyOf MPrincipal) (SubjectDecl principal))
 
 -- A policy-granted read's function: its granted columns of its table.
-entryFunction : {sch : CheckedSchema} -> (0 ax : Holds AxNameDataLen) -> AdviceMode -> RootName -> (CatalogRender (rosterOf (envOf sch))) -> NonEmpty PsqlReader -> ReaderEntry sch -> Outcome FunctionObj
+entryFunction : {sch : CheckedSchema} -> (0 ax : Holds AxNameDataLen) -> AdviceMode -> RootName -> (CatalogRender (rosterOf (envOf sch))) -> NonEmpty PsqlReader -> ReaderEntry sch -> Outcome BuiltEntry
 entryFunction ax advice root cat logins e =
   entryObject ax advice root cat logins (relationAt e.relation) e.principal (relationName e.relation) e.columns
     (entrySelect root cat e.columns (FromTable (Named (catTable cat (relationName e.relation)))))
@@ -304,10 +313,57 @@ releasedEntries logins rs = mapOutcome concat (gatherAll one rs)
 
 -- A released read's function: its heading over its planned, ungated statement, which the reader owner runs.
 releasedFunction : (0 ax : Holds AxNameDataLen) -> AdviceMode -> RootName -> CatalogRender r -> NonEmpty PsqlReader -> ReleasedEntry r
-                -> Outcome FunctionObj
+                -> Outcome BuiltEntry
 releasedFunction ax advice root cat logins e =
   entryObject ax advice root cat logins e.login.at e.read.principal e.read.relation e.columns
     (entrySelect root cat e.columns (FromSubquery NonLateral e.read.statement))
+
+-- Thin read-only views `"<relation>"` in the reader schema wrapping `<principal>__<relation>()`, with column-level
+-- SELECT granted to each single-principal psql login serving `principal`. Emitted only when at least one
+-- single-principal login serves `principal` and no other such entry shares `<relation>`, so bare names never collide
+-- or blur two principals' policies. Each view is security_invoker + security_barrier, so PostgreSQL still checks the
+-- caller's EXECUTE on the underlying SECURITY DEFINER entry function (enforcing `no_large_object()` and exact columns)
+-- while keeping `information_schema.table_privileges` empty.
+bareViewObjects : RootName -> CatalogRender r -> NonEmpty PsqlReader -> List BuiltEntry -> List (DbObject ev)
+bareViewObjects root cat logins built =
+  let singleLogins = filter isSingle (neToList logins)
+      withReaders = concatMap (candidate singleLogins) built
+  in concatMap (emit withReaders) withReaders
+  where
+    isSingle : PsqlReader -> Bool
+    isSingle l = case l.principals of
+      MkNonEmpty _ [] => True
+      MkNonEmpty _ (_ :: _) => False
+
+    candidate : List PsqlReader -> BuiltEntry -> List (BuiltEntry, NonEmpty (RoleRef PsqlLoginRole))
+    candidate singleLogins e = case map (loginRef root) (filter (\l => neHead l.principals == e.principal) singleLogins) of
+      [] => []
+      (r :: rs) => [(e, MkNonEmpty r rs)]
+
+    toList1 : NonEmpty x -> List1 x
+    toList1 (MkNonEmpty x xs) = x ::: xs
+
+    viewQuery : BuiltEntry -> SelectStmt 0
+    viewQuery e =
+      let alias = catAlias cat 0
+          items = neMap (\c => SelectExpr (ECol alias c) (Labelled c)) e.columns
+      in MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (toList1 items)
+                                       [FromInstalled (Named (fnName e.fn)) [] alias (FnCols [])]
+                                       NoWhere [] NoHaving)) [] NoLimit NoOffset
+
+    uniqueName : List (BuiltEntry, NonEmpty (RoleRef PsqlLoginRole)) -> IdentName -> Bool
+    uniqueName allCands rel = case filter (\(e, _) => e.relation == rel) allCands of
+      [_] => True
+      _ => False
+
+    emit : List (BuiltEntry, NonEmpty (RoleRef PsqlLoginRole)) -> (BuiltEntry, NonEmpty (RoleRef PsqlLoginRole)) -> List (DbObject ev)
+    emit allCands (e, readers) =
+      if not (uniqueName allCands e.relation) then []
+      else
+        let viewName = spellIn (ReaderSchema root) (UserRelation e.relation)
+            view = DbView (MkViewObj viewName InvokerView InstallerOwns (viewQuery e))
+            grants = concatMap (\reader => map (\col => DbGrant PsqlLoginRole (GrantSelect viewName col reader)) (neToList e.columns)) (neToList readers)
+        in view :: grants
 
 -- The tables the entries read, each with the columns some entry reads there (its grant to the reader owner): a
 -- policy-granted entry its granted columns of its table, a released one every column its planned statement reads.
@@ -346,7 +402,9 @@ surfaceWith : {sch : CheckedSchema} -> (0 ax : Holds AxNameDataLen) -> Installer
 surfaceWith ax installer advice root cat logins entries released =
   andThen (gatherAll (entryFunction ax advice root cat logins) entries) (\granted =>
   andThen (gatherAll (releasedFunction ax advice root cat logins) released) (\declassified =>
-  let fns = granted ++ declassified
+  let built = granted ++ declassified
+      fns = map (.fn) built
+      views = bareViewObjects root cat logins built
       columns = readColumns cat entries released in
   andThen (user "psql") (\pu =>
   andThen (user "reader") (\ru =>
@@ -361,7 +419,8 @@ surfaceWith ax installer advice root cat logins entries released =
            ++ concatMap (\l => [ DbGrant PsqlLoginRole (GrantConnect (loginRef root l))
                                , DbGrant PsqlLoginRole (GrantUsage schema (loginRef root l)) ]) (neToList logins)
            ++ [ DbFunction (guardFunction root cat) ]
-           ++ map DbFunction fns))))))
+           ++ map DbFunction fns
+           ++ views))))))
   where
     nubSchemas : List SqlIdent -> List SqlIdent -> List SqlIdent
     nubSchemas _ [] = []

@@ -117,6 +117,7 @@ GRANT INSERT ("shelf") ON TABLE "Shelves"."Stock" TO "w__Shelves__clerk";
 GRANT INSERT ("sku") ON TABLE "Shelves"."Stock" TO "w__Shelves__clerk";
 CREATE POLICY "clerk__insert__policy" ON "Shelves"."Stock" AS PERMISSIVE FOR INSERT TO "w__Shelves__clerk" WITH CHECK (true);
 CREATE TYPE "__grizzle__Shelves".t__536vzjwuasunyfg7q23xmco72t4ezib2w2z2p5yybvtukcc6ykra AS ("shelf" text, "sku" text);
+GRANT USAGE ON SCHEMA "__grizzle__Shelves" TO "w__Shelves__clerk";
 GRANT USAGE ON SCHEMA "__grizzle__Shelves" TO "r__Shelves__clerk";
 GRANT "w__Shelves__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Shelves" TO "w__Shelves__clerk";

@@ -1578,8 +1578,9 @@ claimRefinements : Refinements -> ClaimWire -> Refinements
 claimRefinements acc (ClaimScalar w) = refinementsOf acc (scalarWire w)
 claimRefinements acc (ClaimHandle _) = acc
 
-||| The refinement types a module's programs and claims name, each once, in guard-name order; two of one guard are the
-||| engine's own fault (Check.Codebook keeps refinement names apart across layers).
+||| The refinement types a module's programs (their inputs, outputs, nested children, snapshot bodies, write read-backs and
+||| refusal keys) and claims name, each once, in guard-name order; two of one guard are the engine's own fault
+||| (Check.Codebook keeps refinement names apart across layers).
 export
 moduleRefinements : List (ProgramSpec ev) -> List LoginSpec -> Outcome (List (DomainRef, Wire))
 moduleRefinements ps ls = case gathered of
@@ -1589,10 +1590,46 @@ moduleRefinements ps ls = case gathered of
     roleRefinements : Refinements -> RoleSpec -> Refinements
     roleRefinements acc r = foldl (\a, (_, c) => claimRefinements a (wire c)) acc (everyClaim (claims r))
 
+    refusalRefinements : Refinements -> List (RefusalSpec ev k) -> Refinements
+    refusalRefinements acc [] = acc
+    refusalRefinements acc (r :: rs) = refusalRefinements (fieldRefinements acc (forget r.key)) rs
+
+    childShapeRefinements : Refinements -> List ChildShape -> Refinements
+    childShapeRefinements acc [] = acc
+    childShapeRefinements acc (MkChildShape _ _ out grand :: rest) =
+      childShapeRefinements (childShapeRefinements (fieldRefinements acc out) grand) rest
+
+    childRefinements : Refinements -> List (ChildSpec ev k) -> Refinements
+    childRefinements acc [] = acc
+    childRefinements acc (MkChildSpec _ _ _ out grand :: rest) =
+      childRefinements (childRefinements (fieldRefinements acc out) grand) rest
+
+    readBackRefinements : Refinements -> List ReadBackSpec -> Refinements
+    readBackRefinements acc [] = acc
+    readBackRefinements acc (b :: bs) =
+      readBackRefinements (childShapeRefinements (fieldRefinements acc b.output) b.children) bs
+
+    bodyRefinements : Refinements -> List (BodySpec ev k) -> Refinements
+    bodyRefinements acc [] = acc
+    bodyRefinements acc (b :: bs) =
+      bodyRefinements (childRefinements (fieldRefinements acc b.output) b.children) bs
+
+    caseRefinements : Refinements -> CaseSpec ev k -> Refinements
+    caseRefinements acc (ReadCase _ _ kids) = childRefinements acc kids
+    caseRefinements acc (RoleReadCase _) = acc
+    caseRefinements acc (PageCase _ kids) = childRefinements acc kids
+    caseRefinements acc (WriteCase refusals backs _ _) = readBackRefinements (refusalRefinements acc refusals) backs
+    caseRefinements acc (LoadCase _ refusals _ _) = refusalRefinements acc refusals
+    caseRefinements acc (SnapshotCase bodies) = bodyRefinements acc (forget bodies)
+
+    programRefinements : Refinements -> ProgramSpec ev -> Refinements
+    programRefinements acc p =
+      caseRefinements (fieldRefinements (fieldRefinements acc (inputFields (input p))) (output p)) (shape p)
+
     gathered : Refinements
     gathered =
       foldl (\acc, l => foldl roleRefinements acc (map snd (mapToList (loginRoles l))))
-            (foldl (\acc, p => fieldRefinements (fieldRefinements acc (inputFields (input p))) (output p)) (Distinct emptyMap) ps)
+            (foldl programRefinements (Distinct emptyMap) ps)
             ls
 
 -- ---------------------------------------------------------------------------------------------------------------

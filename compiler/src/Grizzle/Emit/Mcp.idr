@@ -24,6 +24,7 @@ import Grizzle.Json
 import Grizzle.Name
 import Grizzle.Check.Schema.Keys
 import Grizzle.Emit.TsAst
+import Grizzle.Emit.Runtime
 import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
 import Grizzle.Program
@@ -263,9 +264,9 @@ confirmValue _ NoConfirm = EObject [("kind", EString "none")]
 confirmValue ms (Elicit msg fs) =
   EObject [("kind", EString "elicit"), ("message", EString msg.text), ("fields", EArray (map (fieldValue ms) fs))]
 
-toolValue : LoginSpec -> (m : McpEndpoint lg) -> Tool (length (views m)) -> TsExpr
-toolValue l m t =
-  EObject [ ("name", EString (toolName t)), ("title", EString t.title), ("call", toolCallValue l (mcpRole m) (call t))
+toolValueWith : ProgramRefs -> LoginSpec -> (m : McpEndpoint lg) -> Tool (length (views m)) -> TsExpr
+toolValueWith refs l m t =
+  EObject [ ("name", EString (toolName t)), ("title", EString t.title), ("call", toolCallValueWith refs l (mcpRole m) (call t))
           , ("ui", uiValue (views m) (ui t)), ("confirm", confirmValue (input (program (call t))) (confirm t)) ]
 
 sourceValue : CspSource -> TsExpr
@@ -331,11 +332,11 @@ maxRequestBytes m =
 
 ||| An MCP endpoint's value in the login's endpoints export (Emit.Http's `endpointsDecls` takes the list): its text
 ||| resources, then its app views.
-mcpValue : LoginSpec -> McpEndpoint lg -> TsExpr
-mcpValue l m =
+mcpValueWith : ProgramRefs -> LoginSpec -> McpEndpoint lg -> TsExpr
+mcpValueWith refs l m =
   EObject [ ("name", EString (mcpName m)), ("description", EString (description m))
           , ("appAccess", EString (appsText (apps m))), ("maxRequestBytes", EInteger (cast (maxRequestBytes m)))
-          , ("tools", EArray (map (toolValue l m) (tools m)))
+          , ("tools", EArray (map (toolValueWith refs l m) (tools m)))
           , ("sqlTools", EArray (map sqlToolValue (sqlTools m)))
           , ("resources", EArray (map textValue (texts m) ++ map appValue (views m))) ]
   where
@@ -347,7 +348,7 @@ mcpValue l m =
       EObject [ ("name", EString (identNameText q.name)), ("login", EString (identText q.loginRole))
               , ("call", EString ("SELECT " ++ out 0 ++ ", " ++ out 1 ++ ", " ++ out 2 ++ ", " ++ out 3
                                    ++ " FROM " ++ printQual q.function ++ "($1::text[])"))
-              , ("budget", EInteger (natToInteger q.budget)), ("audit", toolCallValue l (mcpRole m) q.audit)
+              , ("budget", EInteger (natToInteger q.budget)), ("audit", toolCallValueWith refs l (mcpRole m) q.audit)
               , ("auditRows", EString (keyText q.auditRows)), ("auditStatement", EString (keyText q.auditStatement)) ]
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -378,8 +379,52 @@ mcpCatalogue l ms = [JObject [("login", JString (loginName l)), ("endpoints", JA
 -- ---------------------------------------------------------------------------------------------------------------
 -- The login's endpoints export
 
+||| One login's endpoints for multi-module emission: the login, its HTTP endpoint routes and its MCP endpoints.
+public export
+record LoginEndpointBundle where
+  constructor MkLoginEndpointBundle
+  login : LoginSpec
+  http : List (EndpointRoutes login.login.declared)
+  mcp : List (McpEndpoint login.login.declared)
+
+record CheckedBundleEndpoints where
+  constructor MkCheckedBundleEndpoints
+  login : LoginSpec
+  routes : List (EndpointRoutes login.login.declared, Route)
+  mcp : List (McpEndpoint login.login.declared)
+
+mcpRefTargets : List (McpEndpoint lg) -> List ProgramRefTarget
+mcpRefTargets = concatMap (\m => map (\t => refTargetOf (program (call t))) (tools m)
+                              ++ map (\q => refTargetOf (program q.audit)) (sqlTools m))
+
+||| Every login's endpoints export for one generated module, resolving cross-module program references once across all
+||| logins of that module (so shared imports are deduplicated and any local identifier collision is aliased cleanly).
+export
+moduleEndpoints : ProgramPlacement -> List LoginEndpointBundle -> Outcome (List TsDecl)
+moduleEndpoints placement bundles =
+  andThen (gatherAll checkOne bundles) (\checked =>
+    let active = filter (\c => not (isNil c.routes && isNil c.mcp)) checked in
+    case active of
+      [] => Done []
+      _  =>
+        let targets = concatMap (\c => map (\(_, r) => refTargetOf (program r)) c.routes ++ mcpRefTargets c.mcp) active
+            epNames = map (\c => endpointsName c.login) active in
+        mapOutcome
+          (\refs => DImport Edge :: refs.decls
+                    ++ map (\c => endpointsConst refs c.login c.routes (map (mcpValueWith refs c.login) c.mcp)) active)
+          (resolveProgramImports (withTaken epNames placement) targets))
+  where
+    checkOne : LoginEndpointBundle -> Outcome CheckedBundleEndpoints
+    checkOne (MkLoginEndpointBundle l es ms) =
+      mapOutcome (\rs => MkCheckedBundleEndpoints l rs ms) (checkedRoutes l es)
+
+||| A login's endpoints export under a given program placement (single-module or multi-module).
+export
+endpointsOfIn : ProgramPlacement -> (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> List (McpEndpoint l.login.declared) -> Outcome (List TsDecl)
+endpointsOfIn placement l es ms = moduleEndpoints placement [MkLoginEndpointBundle l es ms]
+
 ||| A login's endpoints export: its HTTP endpoints' declared routes (each path once, Emit.Http) and its MCP endpoints,
 ||| each tool holding its own call, so no tool is an HTTP route; nothing when the login has no endpoint.
 export
 endpointsOf : (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> List (McpEndpoint l.login.declared) -> Outcome (List TsDecl)
-endpointsOf l es ms = endpointsDecls l es (map (mcpValue l) ms)
+endpointsOf = endpointsOfIn SameModulePrograms

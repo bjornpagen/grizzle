@@ -215,7 +215,10 @@ rEndpoint : EndpointDesc -> EndpointDesc
 rEndpoint (EndpointMcp n t d a ts qs rs) = EndpointMcp n t d a (revNE ts) (reverse qs) (reverse (map res rs))
   where
     res : McpResourceDesc -> McpResourceDesc
-    res (ResourceApp n' h c b) = ResourceApp n' h (MkCsp (reverse c.connect) (reverse c.resource) (reverse c.frame) (reverse c.baseUri)) b
+    res (ResourceApp n' h c b) =
+      ResourceApp n' h
+        (MkCsp (reverse c.connect) (reverse c.resource) (reverse c.frame) (reverse c.baseUri)
+               (reverse c.connectSettings) (reverse c.resourceSettings) (reverse c.frameSettings) (reverse c.baseUriSettings)) b
     res r = r
 rEndpoint (EndpointHttp n l p rs) = EndpointHttp n l p (revNE rs)
 
@@ -925,7 +928,7 @@ flow =
     [MkFlowResource (nm "seat") (si 2)] [nm "pause"]
 
 csp : CspDesc
-csp = MkCsp ["https://b", "https://a"] [] ["https://f"] ["https://u"]
+csp = MkCsp ["https://b", "https://a"] [] ["https://f"] ["https://u"] [nm "zSetting", nm "aSetting"] [nm "mediaOrigin"] [] []
 
 schema : String -> List String -> SchemaDesc
 schema n bases =

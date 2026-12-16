@@ -9,6 +9,8 @@ export { Deadline } from "#run/deadline.ts"
 export { CopyDb, HubDb, type HubLogin, QueryDb } from "#run/session.ts"
 export {
 	adminConnection,
+	type AdminTls,
+	AdminTlsConfig,
 	CloudflareDb,
 	type CloudflareIsolate,
 	type CloudflareRequest,

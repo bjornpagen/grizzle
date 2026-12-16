@@ -113,9 +113,13 @@ export
 mintReadAccessor : (name : QualIdent) -> (result : SqlType) -> SelectStmt 0 -> List (RoleRef ReadRole) -> FunctionObj
 mintReadAccessor n d q rs = MkFunctionObj n [] (ResultType d) Refl Stable Invoker (SqlSource (BodySelect q) LTEZero) (map roleIdent rs)
 
+||| A writer claim accessor (`cw__<claims>__<field>`), STABLE SECURITY INVOKER over `grizzle_w.claims`, callable by the
+||| claim's writer roles and the installation's internals role (commit-time law judges `j__*` run as `SECURITY DEFINER`
+||| owned by the internals role and may read `cw__*()` when checking a write that inserts a claim-derived column).
 export
-mintWriteAccessor : (name : QualIdent) -> (result : SqlType) -> SelectStmt 0 -> List (RoleRef WriterRole) -> FunctionObj
-mintWriteAccessor n d q ws = MkFunctionObj n [] (ResultType d) Refl Stable Invoker (SqlSource (BodySelect q) LTEZero) (map roleIdent ws)
+mintWriteAccessor : (name : QualIdent) -> (result : SqlType) -> SelectStmt 0 -> List (RoleRef WriterRole) -> RoleRef InternalsRole -> FunctionObj
+mintWriteAccessor n d q ws internals =
+  MkFunctionObj n [] (ResultType d) Refl Stable Invoker (SqlSource (BodySelect q) LTEZero) (map roleIdent ws ++ [roleIdent internals])
 
 -- An internals body's volatility and source: an Answer is STABLE SQL; a Writes VOLATILE SQL; a Fenced refusal STABLE
 -- PL/pgSQL; a WriteFenced or Moved one VOLATILE PL/pgSQL (PostgreSQL refuses DML in a non-volatile function).

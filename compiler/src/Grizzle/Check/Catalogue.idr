@@ -494,7 +494,7 @@ data RawConstraint : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (R
   RKey : (r : Fin h.roster.counts.nRelations) -> (k : Fin (length (index r rels).declared)) -> KeyHold -> RawConstraint h rels us
   ROverlapKey : (r : Fin h.roster.counts.nRelations) -> (k : Fin (length (index r rels).overlapKeys)) -> RawConstraint h rels us
   RInclusion : RawInclusion h rels us -> RawConstraint h rels us
-  ||| An inclusion of a base relation's columns into an imported relation's key, its publisher's closed relation: a
+  ||| An inclusion of a base relation's columns into an imported relation's key, its publisher's insert-only relation: a
   ||| native foreign key across the installations onto the publisher's key, which the bundle lays (Check.Published's
   ||| references, Ddl.Published), so PostgreSQL itself refuses a child row naming no published row and a removal of a
   ||| published row a child names.
@@ -711,6 +711,12 @@ record CheckedSchema where
   ||| Each refinement's declaration as described: what a stated byte bound beside fields is sized over
   ||| (KeySize.statedBound), where a program's declared type states one.
   keyTypes : KeyTypes
+  ||| Each relation's slot by its qualified name, built once at assembly so `relationNamed` is O(log R).
+  relationsByName : TotalMap QualName (Fin envBase.roster.counts.nRelations)
+  ||| Each refinement's slot by its qualified name, built once at assembly so `refinementNamed` is O(log N).
+  refinementsByName : TotalMap QualName (Fin envBase.roster.counts.nRefinements)
+  ||| Each constraint's slot by its qualified name, built once at assembly so `constraintNamed` is O(log C).
+  constraintsByName : TotalMap QualName (Fin envBase.roster.counts.nConstraints)
   ||| The entry's assumption that the installation runs PostgreSQL 19.0, whence every axiom the catalogue relies on.
   0 assumed : Pg19Assumed
 
@@ -992,19 +998,19 @@ writtenColumns s r = columnsFrom r (relEntry s r).written
 ||| other pass below the check resolves a name.
 export
 relationNamed : (s : CheckedSchema) -> QualName -> Lookup (Decl (envOf s) KRelation)
-relationNamed s q = findFirst (\d => declName (envOf s) d == q) (declarations (envOf s) KRelation)
+relationNamed s q = mapLookup slotDecl (lookupMap q s.relationsByName)
 
 ||| The refinement a ScalarTy names, by its qualified name: the boundary where a type, which names its refinement until
 ||| slice 4 indexes ScalarTy by the roster (TyRefinement carrying its slot), reaches the catalogue. Deleted with that cut.
 export
 refinementNamed : (s : CheckedSchema) -> QualName -> Lookup (Decl (envOf s) KRefinement)
-refinementNamed s q = findFirst (\d => declName (envOf s) d == q) (declarations (envOf s) KRefinement)
+refinementNamed s q = mapLookup slotDecl (lookupMap q s.refinementsByName)
 
 ||| The constraint a plan's violation names, by its qualified name: the boundary where a ConstraintRef, which names its
 ||| constraint until slice 5 carries its Decl, reaches the catalogue. Deleted with that cut.
 export
 constraintNamed : (s : CheckedSchema) -> QualName -> Lookup (Decl (envOf s) KConstraint)
-constraintNamed s q = findFirst (\d => declName (envOf s) d == q) (declarations (envOf s) KConstraint)
+constraintNamed s q = mapLookup slotDecl (lookupMap q s.constraintsByName)
 
 ||| A relation's column by its checked name.
 export
@@ -1401,7 +1407,7 @@ data ConstraintRole : CheckedSchema -> Type where
   ||| A key whose last term is an overlap: violated as 23P01, an exclusion, under its own name.
   OverlapKeyOf : (r : Decl (envOf s) KRelation) -> OverlapKeyEntry s r -> ConstraintRole s
   InclusionOf : (child : Decl (envOf s) KRelation) -> CheckedInclusion s -> ConstraintRole s
-  ||| An inclusion of a base relation into an imported one's key: its publisher's closed relation, a foreign key the
+  ||| An inclusion of a base relation into an imported one's key: its publisher's insert-only relation, a foreign key the
   ||| bundle lays across the installations, violated as 23503 under its own name (a child row naming no published row).
   ImportReferenceOf : (child : Decl (envOf s) KRelation) -> (parent : Decl (envOf s) KRelation) -> NonEmpty (ColumnPair s child parent)
                    -> ConstraintRole s
@@ -1470,12 +1476,8 @@ constraintDisclosure s d = (constraintEntry s d).disclosure
 
 -- Every inclusion dependency, with its child's and parent's slots.
 allInclusions : (s : CheckedSchema) -> List (Fin s.envBase.roster.counts.nRelations, Fin s.envBase.roster.counts.nRelations, CheckedInclusion s)
-allInclusions s = concatMap one (toList (zip (allSlots s.envBase.roster.counts.nConstraints) s.constraints))
+allInclusions s = concatMap one (toList (zip (allFinsLinear s.envBase.roster.counts.nConstraints) s.constraints))
   where
-    allSlots : (m : Nat) -> Vect m (Fin m)
-    allSlots Z = []
-    allSlots (S m) = FZ :: map FS (allSlots m)
-
     one : (Fin s.envBase.roster.counts.nConstraints, ConstraintEntry s.envBase s.relations s.uniques)
        -> List (Fin s.envBase.roster.counts.nRelations, Fin s.envBase.roster.counts.nRelations, CheckedInclusion s)
     one (k, e) = case e.role of
@@ -1493,6 +1495,16 @@ allInclusions s = concatMap one (toList (zip (allSlots s.envBase.roster.counts.n
       RFold _ _ _ _ _ _ _ _ _ => []
       -- a hierarchy's two set-wise laws, each over its one relation
       RHierarchy r _ _ _ _ _ _ pl gl => [(r, r, inclusionOf s k (RSetWise r r pl)), (r, r, inclusionOf s k (RSetWise r r gl))]
+
+||| Every inclusion dependency of the catalogue, grouped by child in relation-declaration order and constraint order within
+||| each child, computed in one O(C log R + R) pass instead of calling `inclusionsOut` per relation.
+export
+allCheckedInclusions : (s : CheckedSchema) -> List (CheckedInclusion s)
+allCheckedInclusions s =
+  let byChild = foldl (\m, (c, _, i) => insertWithMap (\new, old => new ++ old) c [i] m) emptyMap (allInclusions s) in
+  concatMap (\c => case lookupMap c byChild of
+                     Found xs => reverse xs
+                     Missing => []) (toList (allFinsLinear s.envBase.roster.counts.nRelations))
 
 ||| Inclusion dependencies out of the relation) (it is the child), in declaration order.
 export
@@ -3766,7 +3778,7 @@ data Decided : (0 r : Roster) -> Type where
   ||| their `where` node, typed once over the relation's heading once its slots exist.
   DPartialKey : (relation : QualName) -> (columns : NonEmpty String) -> (constraint : QualName) -> (at : JsonPath)
              -> (selection : NonEmpty ExprDesc) -> (Decided r)
-  ||| A sequence (an ordered family): its member's group onto its owner's key, a native inclusion, and its drawn slots.
+  ||| A sequence: its member's group onto its owner's key, a native inclusion, and its drawn slots.
   DSequence : SequenceAt -> (Decided r)
   ||| A hierarchy over an insert-only base relation.
   DHierarchy : HierarchyAt -> (Decided r)
@@ -4931,6 +4943,10 @@ assemble pg h facts checks sumFacts res ds rels decided groups principals logins
       (r :: rs) => Refused (MkNonEmpty r rs)
       [] => withUniques natives us)
   where
+    indexByName : {m : Nat} -> Vect m (Named k) -> TotalMap QualName (Fin m)
+    indexByName {m} xs =
+      foldl (\acc, (i, n) => insertWithMap (\_, old => old) n.namedName i acc) emptyMap (toList (zip (allFinsLinear m) xs))
+
     withUniques : List (NativeAt h rels) -> PerRel h rels -> Outcome CheckedSchema
     withUniques natives us =
       andThen (andThen (constraintEntries h res rels us ds decided natives) (vectOfLength h.roster.counts.nConstraints)) (\cs =>
@@ -4940,7 +4956,8 @@ assemble pg h facts checks sumFacts res ds rels decided groups principals logins
       andThen (vectOfLength h.roster.counts.nPsqlLogins psqls) (\qs =>
       andThen (vectOfLength h.roster.counts.nWatches watched) (\ws =>
       andThen (vectOfLength h.roster.counts.nPublications pubs) (\pv =>
-        Done (MkCheckedSchema h facts checks sumFacts rels (map relSigOf rels) Refl us cs gs ps ls qs ws pv pins exported res refs pg))))))))
+        Done (MkCheckedSchema h facts checks sumFacts rels (map relSigOf rels) Refl us cs gs ps ls qs ws pv pins exported res refs
+                (indexByName h.names.relations) (indexByName h.names.refinements) (indexByName h.names.constraints) pg))))))))
 
 -- The admission token's nodes.
 admissionOf : (s : CheckedSchema) -> NameTable (envOf s) -> List (Layered QueryDesc) -> List (Layered UpdateProgramDesc) -> List (Layered SnapshotDesc)
@@ -5084,7 +5101,7 @@ checkSchema pg input =
               andThen (outcomes relations) (\drafts =>
               andThen (outcomes constraints) (\decided =>
               andThen (outcomes (map (\(k, (c, o)) => mapOutcome (\dc => MkDecidedAt k dc c.lDesc.disclosure) o)
-                                     (zip (toList (allSlotsOf h.roster.counts.nConstraints)) (zip lCons constraints)))) (\decidedAt =>
+                                     (zip (toList (allFinsLinear h.roster.counts.nConstraints)) (zip lCons constraints)))) (\decidedAt =>
               andThen (relationsOf h decidedAt drafts) (\rels =>
               andThen (outcomes groups) (\gs =>
               andThen (outcomes principals) (\ps =>
@@ -5100,10 +5117,6 @@ checkSchema pg input =
     mapV : Verdict a -> Verdict ()
     mapV (Accepted _) = Accepted ()
     mapV (Declined rs) = Declined rs
-
-    allSlotsOf : (m : Nat) -> Vect m (Fin m)
-    allSlotsOf Z = []
-    allSlotsOf (S m) = FZ :: map FS (allSlotsOf m)
 
 --------------------------------------------------------------------------------
 -- After the mint

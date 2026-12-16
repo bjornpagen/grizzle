@@ -205,14 +205,14 @@ gateClockRead =
   let gate = EIn ETransactionTime (LitTyped "2026-01-01T00:00:00Z") [] in
   MkReadIR (MkDeclPath DeclQuery (MkQualName (MkSchemaName "Web") (userNameLit "nowRead"))) [] One []
     (OutNode boolHeading []) (MkNestedPlan (mkJoin boolHeading AtomsNil [] (ProjCons (ELit TyBool (LitBool True)) ProjNil) BagHead)
-                                           ByResultKey NoChildren) Unpaged [gate] noScans NoPremise
+                                           ByResultKey NoChildren) Unpaged [gate] noScans NoPremise UnfoldedView
 
 gateCallRead : ReadIR r
 gateCallRead =
   let gate = ECall "echo" TyBool NamedNil in
   MkReadIR (MkDeclPath DeclQuery (MkQualName (MkSchemaName "Web") (userNameLit "echoRead"))) [] One []
     (OutNode boolHeading []) (MkNestedPlan (mkJoin boolHeading AtomsNil [] (ProjCons (ELit TyBool (LitBool True)) ProjNil) BagHead)
-                                           ByResultKey NoChildren) Unpaged [gate] noScans NoPremise
+                                           ByResultKey NoChildren) Unpaged [gate] noScans NoPremise UnfoldedView
 
 gateClockWatched : (0 pg : Pg19Assumed) -> String -> String
 gateClockWatched pg text = case decodeInputBytes (bytesFromUtf8 text) of

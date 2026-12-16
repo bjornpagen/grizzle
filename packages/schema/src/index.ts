@@ -54,6 +54,7 @@ export {
 	borderless,
 	choiceField,
 	call,
+	cspSetting,
 	elicit,
 	forApp,
 	forModel,
@@ -101,6 +102,9 @@ export {
 export type {
 	AppResource,
 	ConfirmField,
+	CspEntry,
+	CspSetting,
+	CspSources,
 	Endpoint,
 	ExpectedOutcome,
 	Gate,

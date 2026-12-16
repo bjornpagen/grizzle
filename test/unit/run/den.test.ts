@@ -106,8 +106,9 @@ export const aDrainEndsAtItsCallersDeadline = property.exhaust(
 		kills: [
 			{
 				file: "packages/run/src/den.ts",
-				original: "if (Duration.toMillis(left) < handler.leaseMillis) return worked",
-				replacement: "if (Duration.toMillis(left) < 0) return worked",
+				original:
+					"if (Duration.toMillis(left) < handler.leaseMillis) {\n\t\t\t\treturn worked\n\t\t\t}",
+				replacement: "if (Duration.toMillis(left) < 0) {\n\t\t\t\treturn worked\n\t\t\t}",
 				why: "A worker would claim a task whose lease outlives its caller's deadline, so the task is held by a run cut off."
 			}
 		]

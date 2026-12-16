@@ -140,6 +140,7 @@ GRANT USAGE ON SCHEMA "Learning" TO "w__Learning__clerk";
 CREATE TYPE "__grizzle__Learning".t__si4ra4niby5wm4y4faoqxp6gb5qcm33k5sp7dvmef23cbbpvp55q AS ("course" text);
 CREATE TYPE "__grizzle__Learning".t__f4s4qsvtlnlybdpwvouxvxbxrxe2a5n6twkar5px6w4ekk7mbbxq AS ("learner" "Learning"."LearnerId", "name" text);
 CREATE TYPE "__grizzle__Learning".t__drkbcrap22cadvsydcimamkq3zz7ftyn2iad6qijaibhzhvbs4iq AS ("learner" "Learning"."LearnerId", "note" text);
+GRANT USAGE ON SCHEMA "__grizzle__Learning" TO "w__Learning__clerk";
 GRANT USAGE ON SCHEMA "__grizzle__Learning" TO "r__Learning__clerk";
 GRANT "w__Learning__clerk" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 GRANT CREATE ON SCHEMA "__grizzle__Learning" TO "w__Learning__clerk";

@@ -88,6 +88,16 @@ import Grizzle.Analysis.Bounds
 
 %default total
 
+-- A fixture file on disk may carry one POSIX trailing newline; the wire decoder rejects trailing bytes.
+stripTrailingNewline : String -> String
+stripTrailingNewline s =
+  if isSuffixOf "\r\n" s then substr 0 (minus (length s) 2) s
+  else if isSuffixOf "\n" s then substr 0 (minus (length s) 1) s
+  else s
+
+decodeFixture : String -> DescRead
+decodeFixture text = decodeInputBytes (bytesFromUtf8 (stripTrailingNewline text))
+
 user : String -> Outcome IdentName
 user s = case identName s of
   IsIdentName u => Done u
@@ -119,6 +129,7 @@ renderOf cs = andThen (user "timeback") (\root =>
 ||| row of theirs, never of the relation whole).
 record ScanFacts where
   constructor MkScanFacts
+  occ : Nat
   relation : String
   indexCols : List Bits32
   shape : Lookup SeekShape
@@ -142,10 +153,18 @@ scansOf rg (Join _ _ _ o i) = scansOf rg o ++ scansOf rg i
 scansOf rg (Scan rel k) = scanned (relAt rg rel).source (accessAt (relAt rg rel).accesses k)
   where
     scanned : (source : RelSource {r} fv) -> Access {r} ip n source -> List ScanFacts
-    scanned (TableRel _ q _) acc = case acc.scan of
-      IndexScan ts => [MkScanFacts q.name.userNameText (map columnAt (neToList ts.index.indexCols)) (Found ts.shape) (length acc.order) acc.visits (not (isNone acc.needs)) (accessGrowth OConst acc)]
-      WholeScan _ => [MkScanFacts q.name.userNameText [] Missing (length acc.order) acc.visits (not (isNone acc.needs)) (accessGrowth OConst acc)]
-    scanned _ acc = [MkScanFacts "" [] Missing (length acc.order) acc.visits (not (isNone acc.needs)) (accessGrowth OConst acc)]
+    scanned (TableRel o q _) acc = case acc.scan of
+      IndexScan ts => [MkScanFacts (cast o.occNumber) q.name.userNameText (map columnAt (neToList ts.index.indexCols)) (Found ts.shape) (length acc.order) acc.visits (not (isNone acc.needs)) (accessGrowth OConst acc)]
+      WholeScan _ => [MkScanFacts (cast o.occNumber) q.name.userNameText [] Missing (length acc.order) acc.visits (not (isNone acc.needs)) (accessGrowth OConst acc)]
+    scanned _ acc = [MkScanFacts 0 "" [] Missing (length acc.order) acc.visits (not (isNone acc.needs)) (accessGrowth OConst acc)]
+
+allScansOf : PlanEntry {r} ip h -> List ScanFacts
+allScansOf e = concatMap (\(_, p) => case p of { ProblemPart pp => scansOf pp.top.region pp.top.plan ++ fenceScans pp.fences; RowPart _ => []; SharedPart _ _ _ => [] }) (entryProblems e)
+  where
+    fenceScans : Tele (FencePlan {r} ip) k -> List ScanFacts
+    fenceScans Lin = []
+    fenceScans (rest :< MkFencePlan (MkFence _ _ _ _) (ChosenRegion rp)) = fenceScans rest ++ scansOf rp.region rp.plan
+    fenceScans (rest :< MkFencePlan (MkFence _ _ _ _) ChosenStatement) = fenceScans rest
 
 problemFacts : ProblemPlan {r} ip h -> ProblemFacts
 problemFacts pp =
@@ -223,9 +242,13 @@ record Read where
   advice : String
   ||| The planned facts: each occurrence's owner and probe, and the statement's parameters, as text.
   occurrences : List String
+  ||| Each occurrence indexed by its alias number (`g__n`).
+  occById : List (Nat, String)
   params : List String
   ||| The chosen plan, problem by problem.
   plan : List ProblemFacts
+  ||| Every scan of the chosen plan, region fences included, keyed by its OccId.
+  allScans : List ScanFacts
   ||| A keyset page's statement after an anchor, as the first's facts are (none for an unpaged read), and its cursor.
   after : List AfterFacts
   ||| Each child of a nested read, its own statement.
@@ -320,7 +343,9 @@ childrenFacts names (MkPlannedChild n _ _ _ ps printed occs _ _ kids :: more) =
 readsOf : List IndexFacts -> List (PlannedRead {r} v p) -> List Read
 readsOf names = map (\rg => MkRead (case readRef rg of MkProgramRef (MkDeclPath _ q) _ => q.name.userNameText) (length (neToList (readProofs rg)))
                             (printSelect (readPrinted rg).statement) (map printItem (readPrinted rg).advice.items) (printAdvice (readPrinted rg).advice)
-                            (map (occurrenceText names) (readOccurrences rg)) (map paramText (readParams rg)) (planFacts (readPlan rg))
+                            (map (occurrenceText names) (readOccurrences rg))
+                            (map (\o => (cast o.occurrence.occNumber, occurrenceText names o)) (readOccurrences rg))
+                            (map paramText (readParams rg)) (planFacts (readPlan rg)) (allScansOf (readPlan rg))
                             (case readPage rg of
                                NoPage => []
                                PositionedPage _ _ => []
@@ -461,7 +486,7 @@ releaseFailures : (0 pg : Pg19Assumed) -> String -> List String -> IO (List Stri
 releaseFailures pg file expected = do
   Right text <- readFile file
     | Left e => pure [file ++ ": " ++ show e]
-  pure (case decodeInputBytes (bytesFromUtf8 text) of
+  pure (case decodeFixture text of
     NotDecoded u => [file ++ ": not decoded: " ++ u.message]
     Decoded i => case (releasesOf pg) i.description of
       Done rs => if rs == expected then [] else [file ++ ": the releases are " ++ show rs ++ ", expected " ++ show expected]
@@ -474,7 +499,7 @@ doorFailures : (0 pg : Pg19Assumed) -> String -> List String -> IO (List String)
 doorFailures pg file expected = do
   Right text <- readFile file
     | Left e => pure [file ++ ": " ++ show e]
-  pure (case decodeInputBytes (bytesFromUtf8 text) of
+  pure (case decodeFixture text of
     NotDecoded u => [file ++ ": not decoded: " ++ u.message]
     Decoded i => case (doorsOf pg) i.description of
       Done parts => if parts == expected then [] else [file ++ ": the door's parts are " ++ show parts ++ ", expected " ++ show expected]
@@ -487,7 +512,7 @@ channelFailures : (0 pg : Pg19Assumed) -> String -> List String -> IO (List Stri
 channelFailures pg file expected = do
   Right text <- readFile file
     | Left e => pure [file ++ ": " ++ show e]
-  pure (case decodeInputBytes (bytesFromUtf8 text) of
+  pure (case decodeFixture text of
     NotDecoded u => [file ++ ": not decoded: " ++ u.message]
     Decoded i => case (channelsOf pg) i.description of
       Done names => concatMap (\e => if elem e names then [] else [file ++ ": no error channel names " ++ e ++ ": " ++ show names]) expected
@@ -1440,14 +1465,14 @@ letFencedChecks (MkPlannedReads _ _ ws) = case filter (\(n, _) => isSuffixOf "Sw
   [(_, sts)] => case filter (\s => isPrefixOf "split " s && isInfixOf "AS MATERIALIZED" s) sts of
     [s] => concatMap (\(part, what) => if isInfixOf part s then [] else ["SweepsSpendAttempt " ++ what ++ ": " ++ s])
              [ ("WITH q__7(c__0, c__1, c__2) AS MATERIALIZED (SELECT g__0.\"root\" AS \"root\", count(*) AS \"spent\", g__0.\"task\" AS \"task\" FROM \"Jobs\".\"SweepsAttemptEnd\" AS g__0 JOIN \"Jobs\".\"SweepsRequeue\" AS g__1", "does not lay SweepsSpent's group as a statement fence")
-             , ("FROM q__7 AS q__7 JOIN \"Jobs\".\"SweepsTask\" AS g__3", "does not read the fence in its binding region")
+             , ("JOIN (\"Jobs\".\"SweepsTask\" AS g__3 JOIN q__7 AS q__7 ON true)", "does not read the fence in its binding region")
              , ("NOT EXISTS (SELECT 1 FROM (SELECT 1 FROM \"Jobs\".\"SweepsRequeue\" AS g__5 WHERE", "does not probe SweepsRequeue as a constant")
              , ("NOT EXISTS (SELECT 1 FROM (SELECT 1 FROM \"Jobs\".\"SweepsResult\" AS g__6 WHERE", "does not probe SweepsResult as a constant")
              , ("INDEX_SCAN(g__0@q__7 \"Jobs\".\"SweepsAttemptEnd__how__root__task__idx\")", "does not seek the group's input by its index")
-             , ("INDEX_SCAN(g__3 \"Jobs\".\"SweepsTask__pkey\")", "does not seek SweepsTask by its key")
-             , ("INDEX_SCAN(g__2 \"Jobs\".\"SweepsClaim__pkey\")", "does not seek SweepsClaim by its key")
-             , ("INDEX_SCAN(g__5@q__5 \"Jobs\".\"SweepsRequeue__pkey\")", "does not seek its Requeue probe by its key")
-             , ("INDEX_SCAN(g__6@q__6 \"Jobs\".\"SweepsResult__pkey\")", "does not seek its Result probe by its key") ]
+             , ("INDEX_SCAN(g__3@q__8 \"Jobs\".\"SweepsTask__pkey\")", "does not seek SweepsTask by its key")
+             , ("INDEX_SCAN(g__2@q__8 \"Jobs\".\"SweepsClaim__pkey\")", "does not seek SweepsClaim by its key")
+             , ("INDEX_ONLY_SCAN(g__5@q__5 \"Jobs\".\"SweepsRequeue__pkey\")", "does not seek its Requeue probe by its key")
+             , ("INDEX_ONLY_SCAN(g__6@q__6 \"Jobs\".\"SweepsResult__pkey\")", "does not seek its Result probe by its key") ]
            ++ (if isInfixOf "\"Jobs\".\"SweepsSpent\"" s then ["SweepsSpendAttempt reads derived SweepsSpent's table: " ++ s] else [])
     _ => ["SweepsSpendAttempt lays no one statement fence: " ++ show sts]
   _ => ["SweepsSpendAttempt is not planned once: " ++ show (map fst ws)]
@@ -1486,13 +1511,13 @@ markedChecks (MkPlannedReads rs _ _) =
       [rg] => if isInfixOf part rg.sql then [] else [suffix ++ ": does not print its mark as " ++ part ++ ": " ++ rg.sql]
       _ => []
 
-    -- the statement past its FROM Entry: its WHERE
+    -- the outermost statement past its FROM Entry: its WHERE (skipping any Entry scans inside leading WITH CTEs)
     whereOf : String -> String
-    whereOf s = pack (snd (breakOn (unpack " FROM \"Owned\".\"Entry\" AS ") (unpack s)))
+    whereOf s = pack (lastFrom (unpack " FROM \"Owned\".\"Entry\" AS ") (unpack s) [])
       where
-        breakOn : List Char -> List Char -> (List Char, List Char)
-        breakOn _ [] = ([], [])
-        breakOn n hay@(c :: cs) = if isPrefixOf n hay then ([], hay) else let (a, b) = breakOn n cs in (c :: a, b)
+        lastFrom : List Char -> List Char -> List Char -> List Char
+        lastFrom _ [] acc = acc
+        lastFrom n hay@(_ :: cs) acc = lastFrom n cs (if isPrefixOf n hay then hay else acc)
 
     -- the relations a problem scans
     scanned : ProblemFacts -> List String
@@ -1626,7 +1651,7 @@ selfJoinedChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "tagge
             [ ("WITH q__4(c__0) AS MATERIALIZED (SELECT g__0.\"tag\" AS \"tag\" FROM unnest($1) AS g__0(\"tag\")", "does not lay the stated rows as a statement fence")
             , ("FROM \"Web\".\"Item\" AS g__1 WHERE EXISTS (SELECT 1 FROM \"Web\".\"Tag\" AS g__2 WHERE EXISTS (SELECT 1 FROM q__4 AS q__4 WHERE q__4.c__0 = g__2.\"tag\") AND g__2.\"item\" = g__1.\"id\")", "does not nest the fence's test inside Tag's") ]
           ++ concatMap (\it => if elem it rg.items then [] else ["taggedItems: its advice lacks " ++ it ++ ": " ++ rg.advice])
-               [ "INDEX_SCAN(g__1 \"Web\".\"Item__pkey\")", "INDEX_SCAN(g__2 \"Web\".\"Tag__pkey\")", "SEMIJOIN_NON_UNIQUE((g__2 q__4))" ]
+               [ "INDEX_SCAN(g__1 \"Web\".\"Item__pkey\")", "INDEX_ONLY_SCAN(g__2 \"Web\".\"Tag__pkey\")", "SEMIJOIN_NON_UNIQUE((g__2 q__4))" ]
           ++ concatMap (\p => concatMap scanned p.scans) rg.plan
   _ => ["taggedItems is not planned once: " ++ show (map (.name) rs)]
   where
@@ -1656,8 +1681,8 @@ nestedAntiChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "pullR
           ++ (if isInfixOf " GROUP BY " rg.sql then [] else ["pullRefusedCounts does not group: " ++ rg.sql])
           ++ concatMap (\it => if elem it rg.items then [] else ["pullRefusedCounts: its advice lacks " ++ it ++ ": " ++ rg.advice])
                [ "JOIN_ORDER(g__1@q__6 g__0@q__6 g__2@q__6 g__3@q__6 g__4@q__6)"
-               , "INDEX_SCAN(g__2@q__6 \"Checks\".\"PullTest__pkey\")", "INDEX_SCAN(g__3@q__6 \"Checks\".\"Ran__pkey\")"
-               , "INDEX_SCAN(g__4@q__6 \"Checks\".\"Refusal__pkey\")", "SEMIJOIN_NON_UNIQUE(g__4@q__6)"
+               , "INDEX_SCAN(g__2@q__6 \"Checks\".\"PullTest__pkey\")", "INDEX_ONLY_SCAN(g__3@q__6 \"Checks\".\"Ran__pkey\")"
+               , "INDEX_ONLY_SCAN(g__4@q__6 \"Checks\".\"Refusal__pkey\")", "SEMIJOIN_NON_UNIQUE(g__4@q__6)"
                , "INDEX_SCAN(g__0@q__6 \"Checks\".\"Pull__pkey\")" ]
           ++ concatMap (\p => concatMap scanned p.scans) rg.plan
   _ => ["pullRefusedCounts is not planned once: " ++ show (map (.name) rs)]
@@ -1694,18 +1719,18 @@ currentCountsChecks : Planned -> List String
 currentCountsChecks (MkPlannedReads rs names _) =
   one "currentPassCounts" ["q__15", "q__16"]
       [ "SEQ_SCAN(g__0@q__18)"
-      , "INDEX_SCAN(g__1@q__18 \"checks_core\".\"Ran__pkey\")", "INDEX_SCAN(g__14@q__18 \"checks_core\".\"Refusal__pkey\")"
+      , "INDEX_ONLY_SCAN(g__1@q__18 \"checks_core\".\"Ran__pkey\")", "INDEX_ONLY_SCAN(g__14@q__18 \"checks_core\".\"Refusal__pkey\")"
       , "INDEX_SCAN(g__11@q__18 \"checks_core\".\"Pull__kind__store__source__idx\")"
       , "JOIN_ORDER(g__6@q__16 (g__7@q__16 g__8@q__16) (g__9@q__16 g__10@q__16))"
       , "NO_GATHER(q__15@exists_1)", "NO_GATHER(q__16@exists_2)" ]
-  ++ keyedAt "currentPassCounts" "q__18" ["q__15", "q__18"] ["g__4@q__15"]
+  ++ keyedAt "currentPassCounts" "q__18" ["q__15", "q__18"] ["g__5@q__15", "g__2@q__15", "g__3@q__15"]
   ++ oneFanOut "currentPassCounts" ["q__15"]
   ++ one "currentRefusedCounts" ["q__16", "q__17", "q__18"]
       [ "JOIN_ORDER(g__0@q__20 g__1@q__20 (g__14@q__20 g__15@q__20))", "SEQ_SCAN(g__0@q__20)"
-      , "INDEX_SCAN(g__1@q__20 \"checks_core\".\"Ran__pkey\")", "INDEX_SCAN(g__14@q__20 \"checks_core\".\"Ran__pkey\")"
-      , "INDEX_SCAN(g__15@q__20 \"checks_core\".\"Refusal__pkey\")"
+      , "INDEX_ONLY_SCAN(g__1@q__20 \"checks_core\".\"Ran__pkey\")", "INDEX_ONLY_SCAN(g__14@q__20 \"checks_core\".\"Ran__pkey\")"
+      , "INDEX_ONLY_SCAN(g__15@q__20 \"checks_core\".\"Refusal__pkey\")"
       , "NO_GATHER(q__16@exists_1)", "NO_GATHER(q__17@exists_2)", "NO_GATHER(q__18@exists_3)" ]
-  ++ keyedAt "currentRefusedCounts" "q__20" ["q__16", "q__18"] ["g__4@q__16", "g__12@q__18"]
+  ++ keyedAt "currentRefusedCounts" "q__20" ["q__16", "q__18"] ["g__5@q__16", "g__3@q__16", "g__4@q__16", "g__13@q__18", "g__11@q__18"]
   ++ oneFanOut "currentRefusedCounts" ["q__16", "q__18"]
   where
     -- the work law at `tested`: every term of each tested fence's work (Plan.Node.Work) counts in at most one size, so
@@ -1720,7 +1745,7 @@ currentCountsChecks (MkPlannedReads rs names _) =
       _ => [name ++ " is not planned once: " ++ show (map (.name) rs)]
     -- the law at `regions`: every alias there but the walk g__0 (occurrence n is alias g__n) is reached by a seek bound
     -- by a prefix of its index (a key, prefix, range or filtered seek), never a walk of the index or a whole read, and is
-    -- advised INDEX_SCAN, never SEQ_SCAN; each alias of `whole` binds its whole key (at most one row an outer row); the
+    -- advised INDEX_SCAN or INDEX_ONLY_SCAN, never SEQ_SCAN; each alias of `whole` binds its whole key (at most one row an outer row); the
     -- outer region `outer`'s order starts with the walk of g__0
     keyedAt : String -> String -> List String -> List String -> List String
     keyedAt name outer regions whole = case filter (\rg => rg.name == name) rs of
@@ -1729,22 +1754,30 @@ currentCountsChecks (MkPlannedReads rs names _) =
                                   (concatMap (words . pack . map (\c => if c == '(' || c == ')' then ' ' else c) . unpack) rg.items)) in
         (if any (isPrefixOf ("JOIN_ORDER(g__0@" ++ outer ++ " ")) rg.items then [] else [name ++ ": its order does not start with the walk of g__0: " ++ rg.advice])
         ++ concatMap (\a => (if any (isPrefixOf ("SEQ_SCAN(" ++ a ++ ")")) rg.items then [name ++ ": " ++ a ++ " is read whole: " ++ rg.advice] else [])
-                            ++ (if any (isPrefixOf ("INDEX_SCAN(" ++ a ++ " ")) rg.items then [] else [name ++ ": " ++ a ++ " is advised by no INDEX_SCAN: " ++ rg.advice])
-                            ++ (case occurrenceOf a rg.occurrences of
+                            ++ (if any (\it => isPrefixOf ("INDEX_SCAN(" ++ a ++ " ") it || isPrefixOf ("INDEX_ONLY_SCAN(" ++ a ++ " ") it) rg.items then [] else [name ++ ": " ++ a ++ " is advised by no INDEX_SCAN: " ++ rg.advice])
+                            ++ (case occurrenceOf a rg.occById of
                                   Found o => if isInfixOf " seek " o && not (isInfixOf " walk at-scan" o) then [] else [name ++ ": " ++ a ++ " is reached by no bound seek: " ++ o]
-                                  Missing => [name ++ ": " ++ a ++ " has no occurrence: " ++ show rg.occurrences])) aliases
-        ++ concatMap (\a => case occurrenceOf a rg.occurrences of
-                              Found o => if isInfixOf " key at-scan" o then [] else [name ++ ": " ++ a ++ " does not bind its whole key, at most one row: " ++ o]
-                              Missing => [name ++ ": " ++ a ++ " has no occurrence"]) whole
+                                  Missing => [name ++ ": " ++ a ++ " has no occurrence: " ++ show rg.occById])) aliases
+        ++ concatMap (\a => case scanOf a rg.allScans of
+                              Found s => if isConstantBound s.visits then [] else [name ++ ": " ++ a ++ " does not bind its whole key, at most one row: " ++ s.relation]
+                              Missing => [name ++ ": " ++ a ++ " has no scan"]) whole
       _ => [name ++ " is not planned once: " ++ show (map (.name) rs)]
       where
-        -- alias g__n's occurrence, the n-th
-        occurrenceOf : String -> List String -> Lookup String
-        occurrenceOf a os = case forget (split (== '@') a) of
+        aliasNum : String -> Lookup Nat
+        aliasNum a = case forget (split (== '@') a) of
           (g :: _) => case parsePositive {a = Nat} (pack (drop 3 (unpack g))) of
-            Just n => indexList n os
+            Just n => Found n
             Nothing => Missing
           _ => Missing
+        -- alias g__n's occurrence, matched by its OccId number
+        occurrenceOf : String -> List (Nat, String) -> Lookup String
+        occurrenceOf a os = case aliasNum a of
+          Found n => mapLookup snd (findFirst (\p => fst p == n) os)
+          Missing => Missing
+        scanOf : String -> List ScanFacts -> Lookup ScanFacts
+        scanOf a ss = case aliasNum a of
+          Found n => findFirst (\s => s.relation /= "" && s.occ == n) ss
+          Missing => Missing
     occurrences : String -> String -> Nat
     occurrences needle hay = go (unpack hay) 0
       where
@@ -1824,10 +1857,10 @@ la2Checks file reads writes (MkPlannedReads rs _ ws) =
   ++ concatMap (\(w, sts) => if isInfixOf "SEQ_SCAN(" (concat sts) then [file ++ ": write " ++ w ++ " reads a relation whole: " ++ show sts] else []) ws
   where
     scanned : String -> ScanFacts -> List String
-    scanned name s = case (s.relation, s.shape == Missing, growthRank s.growth >= growthRank OFullScan) of
-      ("", _, _) => []
-      (rel, True, _) => [file ++ ": " ++ name ++ " reads " ++ rel ++ " by a whole scan"]
-      (rel, False, True) => [file ++ ": " ++ name ++ " walks the whole of an index of " ++ rel]
+    scanned name s = case (s.relation, s.shape) of
+      ("", _) => []
+      (rel, Missing) => [file ++ ": " ++ name ++ " reads " ++ rel ++ " by a whole scan"]
+      (rel, Found IndexWalk) => [file ++ ": " ++ name ++ " walks the whole of an index of " ++ rel]
       _ => []
 
 -- One fixture's failures under its checks.
@@ -1836,7 +1869,7 @@ fixtureFailures : (0 pg : Pg19Assumed) -> String -> (Planned -> List String) -> 
 fixtureFailures pg file checksOf = do
   Right text <- readFile file
     | Left e => pure [file ++ " is unreadable: " ++ show e]
-  pure (case decodeInputBytes (bytesFromUtf8 text) of
+  pure (case decodeFixture text of
     NotDecoded u => [file ++ " does not decode at " ++ printJsonPath u.path ++ ": " ++ u.message]
     Decoded i => case (planned pg) i.description of
       Done rs => checksOf rs
@@ -1915,7 +1948,7 @@ decisionFailures : (0 pg : Pg19Assumed) -> String -> List (String, String) -> IO
 decisionFailures pg file want = do
   Right text <- readFile file
     | Left e => pure [file ++ " is unreadable: " ++ show e]
-  pure (case decodeInputBytes (bytesFromUtf8 text) of
+  pure (case decodeFixture text of
     NotDecoded u => [file ++ " does not decode at " ++ printJsonPath u.path ++ ": " ++ u.message]
     Decoded i => case decisionsOf pg i.description of
       Done got => concatMap (\(n, w) => case lookupAssoc n got of
@@ -1942,7 +1975,7 @@ maintainedFailures : (0 pg : Pg19Assumed) -> String -> (List (String, List Strin
 maintainedFailures pg file checksOf = do
   Right text <- readFile file
     | Left e => pure [file ++ " is unreadable: " ++ show e]
-  pure (case decodeInputBytes (bytesFromUtf8 text) of
+  pure (case decodeFixture text of
     NotDecoded u => [file ++ " does not decode at " ++ printJsonPath u.path ++ ": " ++ u.message]
     Decoded i => case maintainedOf pg (listedScanned i.description) of
       Done ws => checksOf ws
@@ -2044,7 +2077,7 @@ ruledProbeChecks (MkPlannedReads _ _ ws) = case filter (\(w, _) => isSuffixOf "a
     (if isPrefixOf "split 0 SELECT " split && isInfixOf "FROM \"Shop\".\"Product\" AS g__0 WHERE g__0.\"sku\" = $3" split
           && isInfixOf " AND NOT EXISTS (SELECT 1 FROM (SELECT 1 FROM \"Shop\".\"Review\" AS g__1 WHERE g__1.\"author\" = $1 AND g__1.\"sku\" = $3 OFFSET 0) AS q__1)" split then []
         else ["addReviews' split read does not probe Review's absence once, in its own subquery: " ++ split])
-    ++ (if isInfixOf "INDEX_SCAN(g__1@q__1 \"Shop\".\"Review__pkey\") NO_GATHER(g__1@q__1) NO_GATHER(q__1@exists_1)" split
+    ++ (if isInfixOf "INDEX_ONLY_SCAN(g__1@q__1 \"Shop\".\"Review__pkey\") NO_GATHER(g__1@q__1) NO_GATHER(q__1@exists_1)" split
           && isInfixOf "\"own Review seek Review__pkey prefix at-scan 1\"" split then []
         else ["addReviews' Review probe is not advised and read by Review's key seek under q__1: " ++ split])
     ++ (if isPrefixOf "change INSERT INTO \"Shop\".\"Review\"" ins && not (isInfixOf "\"Shop\".\"Product\"" (beforeConflict ins)) then []
@@ -2241,7 +2274,7 @@ fixtureFailuresWith : (0 pg : Pg19Assumed) -> (SemanticDesc -> SemanticDesc) -> 
 fixtureFailuresWith pg t file checksOf = do
   Right text <- readFile file
     | Left e => pure [file ++ " is unreadable: " ++ show e]
-  pure (case decodeInputBytes (bytesFromUtf8 text) of
+  pure (case decodeFixture text of
     NotDecoded u => [file ++ " does not decode at " ++ printJsonPath u.path ++ ": " ++ u.message]
     Decoded i => case (planned pg) (t i.description) of
       Done rs => checksOf rs
@@ -2254,7 +2287,7 @@ descFailures : String -> (SemanticDesc -> List String) -> IO (List String)
 descFailures file checksOf = do
   Right text <- readFile file
     | Left e => pure [file ++ " is unreadable: " ++ show e]
-  pure (case decodeInputBytes (bytesFromUtf8 text) of
+  pure (case decodeFixture text of
     NotDecoded u => [file ++ " does not decode at " ++ printJsonPath u.path ++ ": " ++ u.message]
     Decoded i => checksOf i.description)
 
@@ -2264,7 +2297,7 @@ refusalFailuresWith : (0 pg : Pg19Assumed) -> (SemanticDesc -> SemanticDesc) -> 
 refusalFailuresWith pg t file expected = do
   Right text <- readFile file
     | Left e => pure [file ++ " is unreadable: " ++ show e]
-  pure (case decodeInputBytes (bytesFromUtf8 text) of
+  pure (case decodeFixture text of
     NotDecoded u => [file ++ " does not decode at " ++ printJsonPath u.path ++ ": " ++ u.message]
     Decoded i => case (planned pg) (t i.description) of
       Done _ => [file ++ " is planned, expected refused: " ++ show expected]
@@ -2286,7 +2319,7 @@ refusedExactly pg file expected forbidden = do
   missing <- (refusalFailures pg) file expected
   Right text <- readFile file
     | Left e => pure [file ++ " is unreadable: " ++ show e]
-  pure (missing ++ case decodeInputBytes (bytesFromUtf8 text) of
+  pure (missing ++ case decodeFixture text of
     NotDecoded _ => []
     Decoded i => case (planned pg) i.description of
       Refused (MkNonEmpty r rs) =>
@@ -2357,11 +2390,11 @@ putLockChecks pg = posCheck ++ negCheck
 
 -- UpdateOp on a mutable child with an outgoing SetWise inclusion (PGL-09 BUG-1 regression):
 -- - updateChild: full update into insert-only Parent -> plainArrivals directly off input (no extra Child scan).
--- - updateMutChild: full update into mutable MutParent -> lockedArrivals FOR KEY SHARE probe.
+-- - updateModChild: full update into mutable ModParent -> lockedArrivals FOR KEY SHARE probe.
 -- - activateSelChild: partial update (active only, parent AssignKept) under SelChild[active=true](parent) ⊆ Parent(code)
 --   -> updateArrivals joins SelChild on SelChild__pkey and checks NOT EXISTS Parent.
 updateChildInclusionDesc : String
-updateChildInclusionDesc = "{\"description\":{\"root\":\"UpdateChild\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"childParent\",\"rule\":{\"from\":{\"relation\":\"Child\",\"terms\":[{\"attribute\":\"parent\",\"kind\":\"attribute\"}],\"where\":[]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"Parent\",\"terms\":[{\"attribute\":\"code\",\"kind\":\"attribute\"}],\"where\":[]}}},{\"disclosure\":\"hidden\",\"name\":\"mutChildParent\",\"rule\":{\"from\":{\"relation\":\"MutChild\",\"terms\":[{\"attribute\":\"parent\",\"kind\":\"attribute\"}],\"where\":[]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"MutParent\",\"terms\":[{\"attribute\":\"code\",\"kind\":\"attribute\"}],\"where\":[]}}},{\"disclosure\":\"hidden\",\"name\":\"selChildParent\",\"rule\":{\"from\":{\"relation\":\"SelChild\",\"terms\":[{\"attribute\":\"parent\",\"kind\":\"attribute\"}],\"where\":[{\"kind\":\"compare\",\"left\":{\"attribute\":\"active\",\"kind\":\"field\"},\"op\":\"eq\",\"right\":{\"kind\":\"literal\",\"value\":{\"boolean\":true,\"kind\":\"boolean\"}}}]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"Parent\",\"terms\":[{\"attribute\":\"code\",\"kind\":\"attribute\"}],\"where\":[]}}}],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[{\"firstInsert\":\"any\",\"key\":[{\"name\":\"code\",\"type\":{\"kind\":\"refinement\",\"name\":\"Code\"}}],\"locking\":{\"kind\":\"keyed\"},\"name\":\"MutParentKeys\",\"retention\":{\"kind\":\"kept\"}},{\"firstInsert\":\"any\",\"key\":[{\"name\":\"sku\",\"type\":{\"kind\":\"refinement\",\"name\":\"Sku\"}}],\"locking\":{\"kind\":\"keyed\"},\"name\":\"ChildKeys\",\"retention\":{\"kind\":\"kept\"}},{\"firstInsert\":\"any\",\"key\":[{\"name\":\"sku\",\"type\":{\"kind\":\"refinement\",\"name\":\"Sku\"}}],\"locking\":{\"kind\":\"keyed\"},\"name\":\"MutChildKeys\",\"retention\":{\"kind\":\"kept\"}},{\"firstInsert\":\"any\",\"key\":[{\"name\":\"sku\",\"type\":{\"kind\":\"refinement\",\"name\":\"Sku\"}}],\"locking\":{\"kind\":\"keyed\"},\"name\":\"SelChildKeys\",\"retention\":{\"kind\":\"kept\"}}],\"loginRoles\":[{\"connections\":4,\"name\":\"app\",\"principals\":[\"user\"],\"slaMillis\":1000}],\"name\":\"UpdateChild\",\"policies\":[{\"principal\":\"user\",\"relation\":\"Child\",\"rows\":{\"kind\":\"all\"}},{\"principal\":\"user\",\"relation\":\"MutChild\",\"rows\":{\"kind\":\"all\"}},{\"principal\":\"user\",\"relation\":\"MutParent\",\"rows\":{\"kind\":\"all\"}},{\"principal\":\"user\",\"relation\":\"Parent\",\"rows\":{\"kind\":\"all\"}},{\"principal\":\"user\",\"relation\":\"SelChild\",\"rows\":{\"kind\":\"all\"}}],\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"user\",\"opens\":[],\"reads\":[],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[\"activateSelChild\",\"deleteMutParent\",\"updateChild\",\"updateMutChild\"]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[{\"base\":{\"bytes\":{\"bytes\":32,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"check\":{\"kind\":\"none\"},\"name\":\"Code\"},{\"base\":{\"bytes\":{\"bytes\":32,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"check\":{\"kind\":\"none\"},\"name\":\"Sku\"}],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"active\",\"type\":{\"kind\":\"bool\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"parent\",\"type\":{\"kind\":\"refinement\",\"name\":\"Code\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"sku\",\"type\":{\"kind\":\"refinement\",\"name\":\"Sku\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"sku\"],\"kind\":\"base\",\"writeMode\":{\"kind\":\"mutable\",\"lockGroup\":\"SelChildKeys\"}},\"name\":\"SelChild\"},{\"definition\":{\"attributes\":[{\"name\":\"code\",\"type\":{\"kind\":\"refinement\",\"name\":\"Code\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"title\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"code\"],\"kind\":\"base\",\"writeMode\":{\"kind\":\"mutable\",\"lockGroup\":\"MutParentKeys\"}},\"name\":\"MutParent\"},{\"definition\":{\"attributes\":[{\"name\":\"code\",\"type\":{\"kind\":\"refinement\",\"name\":\"Code\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"code\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Parent\"},{\"definition\":{\"attributes\":[{\"name\":\"name\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"parent\",\"type\":{\"kind\":\"refinement\",\"name\":\"Code\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"sku\",\"type\":{\"kind\":\"refinement\",\"name\":\"Sku\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"sku\"],\"kind\":\"base\",\"writeMode\":{\"kind\":\"mutable\",\"lockGroup\":\"ChildKeys\"}},\"name\":\"Child\"},{\"definition\":{\"attributes\":[{\"name\":\"name\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"parent\",\"type\":{\"kind\":\"refinement\",\"name\":\"Code\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"sku\",\"type\":{\"kind\":\"refinement\",\"name\":\"Sku\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"sku\"],\"kind\":\"base\",\"writeMode\":{\"kind\":\"mutable\",\"lockGroup\":\"MutChildKeys\"}},\"name\":\"MutChild\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"activateSelChild\",\"outcome\":[],\"params\":[{\"name\":\"rows\",\"type\":{\"heading\":[{\"name\":\"active\",\"type\":{\"kind\":\"bool\"}},{\"name\":\"sku\",\"type\":{\"kind\":\"refinement\",\"name\":\"Sku\"}}],\"kind\":\"relation\"}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"kind\":\"param\",\"name\":\"rows\"}}],\"op\":\"update\",\"target\":{\"kind\":\"relation\",\"name\":\"SelChild\"}}],\"lets\":[]}]},{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"deleteMutParent\",\"outcome\":[],\"params\":[{\"name\":\"keys\",\"type\":{\"heading\":[{\"name\":\"code\",\"type\":{\"kind\":\"refinement\",\"name\":\"Code\"}}],\"kind\":\"relation\"}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"kind\":\"param\",\"name\":\"keys\"}}],\"op\":\"delete\",\"target\":{\"kind\":\"relation\",\"name\":\"MutParent\"}}],\"lets\":[]}]},{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"updateChild\",\"outcome\":[],\"params\":[{\"name\":\"rows\",\"type\":{\"heading\":[{\"name\":\"name\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}},{\"name\":\"parent\",\"type\":{\"kind\":\"refinement\",\"name\":\"Code\"}},{\"name\":\"sku\",\"type\":{\"kind\":\"refinement\",\"name\":\"Sku\"}}],\"kind\":\"relation\"}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"kind\":\"param\",\"name\":\"rows\"}}],\"op\":\"update\",\"target\":{\"kind\":\"relation\",\"name\":\"Child\"}}],\"lets\":[]}]},{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"updateMutChild\",\"outcome\":[],\"params\":[{\"name\":\"rows\",\"type\":{\"heading\":[{\"name\":\"name\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}},{\"name\":\"parent\",\"type\":{\"kind\":\"refinement\",\"name\":\"Code\"}},{\"name\":\"sku\",\"type\":{\"kind\":\"refinement\",\"name\":\"Sku\"}}],\"kind\":\"relation\"}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"kind\":\"param\",\"name\":\"rows\"}}],\"op\":\"update\",\"target\":{\"kind\":\"relation\",\"name\":\"MutChild\"}}],\"lets\":[]}]}],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+updateChildInclusionDesc = "{\"description\":{\"root\":\"UpdateChild\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"childParent\",\"rule\":{\"from\":{\"relation\":\"Child\",\"terms\":[{\"attribute\":\"parent\",\"kind\":\"attribute\"}],\"where\":[]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"Parent\",\"terms\":[{\"attribute\":\"code\",\"kind\":\"attribute\"}],\"where\":[]}}},{\"disclosure\":\"hidden\",\"name\":\"modChildParent\",\"rule\":{\"from\":{\"relation\":\"ModChild\",\"terms\":[{\"attribute\":\"parent\",\"kind\":\"attribute\"}],\"where\":[]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"ModParent\",\"terms\":[{\"attribute\":\"code\",\"kind\":\"attribute\"}],\"where\":[]}}},{\"disclosure\":\"hidden\",\"name\":\"selChildParent\",\"rule\":{\"from\":{\"relation\":\"SelChild\",\"terms\":[{\"attribute\":\"parent\",\"kind\":\"attribute\"}],\"where\":[{\"kind\":\"compare\",\"left\":{\"attribute\":\"active\",\"kind\":\"field\"},\"op\":\"eq\",\"right\":{\"kind\":\"literal\",\"value\":{\"boolean\":true,\"kind\":\"boolean\"}}}]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"Parent\",\"terms\":[{\"attribute\":\"code\",\"kind\":\"attribute\"}],\"where\":[]}}}],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[{\"firstInsert\":\"any\",\"key\":[{\"name\":\"code\",\"type\":{\"kind\":\"refinement\",\"name\":\"Code\"}}],\"locking\":{\"kind\":\"keyed\"},\"name\":\"ModParentKeys\",\"retention\":{\"kind\":\"kept\"}},{\"firstInsert\":\"any\",\"key\":[{\"name\":\"sku\",\"type\":{\"kind\":\"refinement\",\"name\":\"Sku\"}}],\"locking\":{\"kind\":\"keyed\"},\"name\":\"ChildKeys\",\"retention\":{\"kind\":\"kept\"}},{\"firstInsert\":\"any\",\"key\":[{\"name\":\"sku\",\"type\":{\"kind\":\"refinement\",\"name\":\"Sku\"}}],\"locking\":{\"kind\":\"keyed\"},\"name\":\"ModChildKeys\",\"retention\":{\"kind\":\"kept\"}},{\"firstInsert\":\"any\",\"key\":[{\"name\":\"sku\",\"type\":{\"kind\":\"refinement\",\"name\":\"Sku\"}}],\"locking\":{\"kind\":\"keyed\"},\"name\":\"SelChildKeys\",\"retention\":{\"kind\":\"kept\"}}],\"loginRoles\":[{\"connections\":4,\"name\":\"app\",\"principals\":[\"user\"],\"slaMillis\":1000}],\"name\":\"UpdateChild\",\"policies\":[{\"principal\":\"user\",\"relation\":\"Child\",\"rows\":{\"kind\":\"all\"}},{\"principal\":\"user\",\"relation\":\"ModChild\",\"rows\":{\"kind\":\"all\"}},{\"principal\":\"user\",\"relation\":\"ModParent\",\"rows\":{\"kind\":\"all\"}},{\"principal\":\"user\",\"relation\":\"Parent\",\"rows\":{\"kind\":\"all\"}},{\"principal\":\"user\",\"relation\":\"SelChild\",\"rows\":{\"kind\":\"all\"}}],\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"user\",\"opens\":[],\"reads\":[],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[\"activateSelChild\",\"deleteModParent\",\"updateChild\",\"updateModChild\"]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[{\"base\":{\"bytes\":{\"bytes\":32,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"check\":{\"kind\":\"none\"},\"name\":\"Code\"},{\"base\":{\"bytes\":{\"bytes\":32,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"check\":{\"kind\":\"none\"},\"name\":\"Sku\"}],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"active\",\"type\":{\"kind\":\"bool\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"parent\",\"type\":{\"kind\":\"refinement\",\"name\":\"Code\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"sku\",\"type\":{\"kind\":\"refinement\",\"name\":\"Sku\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"sku\"],\"kind\":\"base\",\"writeMode\":{\"kind\":\"mutable\",\"lockGroup\":\"SelChildKeys\"}},\"name\":\"SelChild\"},{\"definition\":{\"attributes\":[{\"name\":\"code\",\"type\":{\"kind\":\"refinement\",\"name\":\"Code\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"title\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"code\"],\"kind\":\"base\",\"writeMode\":{\"kind\":\"mutable\",\"lockGroup\":\"ModParentKeys\"}},\"name\":\"ModParent\"},{\"definition\":{\"attributes\":[{\"name\":\"code\",\"type\":{\"kind\":\"refinement\",\"name\":\"Code\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"code\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Parent\"},{\"definition\":{\"attributes\":[{\"name\":\"name\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"parent\",\"type\":{\"kind\":\"refinement\",\"name\":\"Code\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"sku\",\"type\":{\"kind\":\"refinement\",\"name\":\"Sku\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"sku\"],\"kind\":\"base\",\"writeMode\":{\"kind\":\"mutable\",\"lockGroup\":\"ChildKeys\"}},\"name\":\"Child\"},{\"definition\":{\"attributes\":[{\"name\":\"name\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"parent\",\"type\":{\"kind\":\"refinement\",\"name\":\"Code\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"sku\",\"type\":{\"kind\":\"refinement\",\"name\":\"Sku\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"sku\"],\"kind\":\"base\",\"writeMode\":{\"kind\":\"mutable\",\"lockGroup\":\"ModChildKeys\"}},\"name\":\"ModChild\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"activateSelChild\",\"outcome\":[],\"params\":[{\"name\":\"rows\",\"type\":{\"heading\":[{\"name\":\"active\",\"type\":{\"kind\":\"bool\"}},{\"name\":\"sku\",\"type\":{\"kind\":\"refinement\",\"name\":\"Sku\"}}],\"kind\":\"relation\"}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"kind\":\"param\",\"name\":\"rows\"}}],\"op\":\"update\",\"target\":{\"kind\":\"relation\",\"name\":\"SelChild\"}}],\"lets\":[]}]},{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"deleteModParent\",\"outcome\":[],\"params\":[{\"name\":\"keys\",\"type\":{\"heading\":[{\"name\":\"code\",\"type\":{\"kind\":\"refinement\",\"name\":\"Code\"}}],\"kind\":\"relation\"}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"kind\":\"param\",\"name\":\"keys\"}}],\"op\":\"delete\",\"target\":{\"kind\":\"relation\",\"name\":\"ModParent\"}}],\"lets\":[]}]},{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"updateChild\",\"outcome\":[],\"params\":[{\"name\":\"rows\",\"type\":{\"heading\":[{\"name\":\"name\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}},{\"name\":\"parent\",\"type\":{\"kind\":\"refinement\",\"name\":\"Code\"}},{\"name\":\"sku\",\"type\":{\"kind\":\"refinement\",\"name\":\"Sku\"}}],\"kind\":\"relation\"}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"kind\":\"param\",\"name\":\"rows\"}}],\"op\":\"update\",\"target\":{\"kind\":\"relation\",\"name\":\"Child\"}}],\"lets\":[]}]},{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"updateModChild\",\"outcome\":[],\"params\":[{\"name\":\"rows\",\"type\":{\"heading\":[{\"name\":\"name\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}},{\"name\":\"parent\",\"type\":{\"kind\":\"refinement\",\"name\":\"Code\"}},{\"name\":\"sku\",\"type\":{\"kind\":\"refinement\",\"name\":\"Sku\"}}],\"kind\":\"relation\"}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"kind\":\"param\",\"name\":\"rows\"}}],\"op\":\"update\",\"target\":{\"kind\":\"relation\",\"name\":\"ModChild\"}}],\"lets\":[]}]}],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
 
 updateChildInclusionChecks : (0 pg : Pg19Assumed) -> List String
 updateChildInclusionChecks pg = case decodeInputBytes (bytesFromUtf8 updateChildInclusionDesc) of
@@ -2380,14 +2413,14 @@ updateChildInclusionChecks pg = case decodeInputBytes (bytesFromUtf8 updateChild
                   then [] else ["updateChild plainArrivals probe unexpected: " ++ pr])
              _ => ["updateChild does not have one probe: " ++ show sts]
          _ => ["updateChild is not planned once: " ++ show (map fst ws)])
-      ++ (case filter (\(w, _) => isSuffixOf "updateMutChild" w) ws of
+      ++ (case filter (\(w, _) => isSuffixOf "updateModChild" w) ws of
             [(_, sts)] =>
               case filter (isPrefixOf "probe ") sts of
                 [pr] =>
-                  (if isInfixOf "FOR KEY SHARE OF " pr && isInfixOf "own MutParent seek MutParent__pkey" pr
-                     then [] else ["updateMutChild lockedArrivals probe unexpected: " ++ pr])
-                _ => ["updateMutChild does not have one probe: " ++ show sts]
-            _ => ["updateMutChild is not planned once: " ++ show (map fst ws)])
+                  (if isInfixOf "FOR KEY SHARE OF " pr && isInfixOf "own ModParent seek ModParent__pkey" pr
+                     then [] else ["updateModChild lockedArrivals probe unexpected: " ++ pr])
+                _ => ["updateModChild does not have one probe: " ++ show sts]
+            _ => ["updateModChild is not planned once: " ++ show (map fst ws)])
       ++ (case filter (\(w, _) => isSuffixOf "activateSelChild" w) ws of
             [(_, sts)] =>
               case filter (isPrefixOf "probe ") sts of

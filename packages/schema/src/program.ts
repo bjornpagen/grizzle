@@ -2165,6 +2165,32 @@ export const textResource = (name: string, text: string): TextResource => ({
 	text: { kind: "text", name, text }
 })
 
+/** A deploy-time setting bound at mount to an origin, named by its identifier (`g.cspSetting("mediaOrigin")`). */
+export interface CspSetting {
+	readonly cspSetting: string
+}
+
+/** `g.cspSetting("mediaOrigin")`: a CSP origin bound by the mount's settings at deploy. */
+export const cspSetting = (name: string): CspSetting => ({ cspSetting: name })
+
+/** One entry of an app's CSP list: an origin URL literal or a deploy-time setting (`g.cspSetting`). */
+export type CspEntry = string | CspSetting
+
+/** An app's CSP lists as authored: each list accepts literal origins and deploy-time settings (`g.cspSetting`). */
+export interface CspSources {
+	readonly connect: ReadonlyArray<CspEntry>
+	readonly resource: ReadonlyArray<CspEntry>
+	readonly frame: ReadonlyArray<CspEntry>
+	readonly baseUri: ReadonlyArray<CspEntry>
+}
+
+const splitCsp = (
+	entries: ReadonlyArray<CspEntry>
+): { readonly origins: ReadonlyArray<string>; readonly settings: ReadonlyArray<string> } => ({
+	origins: entries.flatMap((entry) => (typeof entry === "string" ? [entry] : [])),
+	settings: entries.flatMap((entry) => (typeof entry === "string" ? [] : [entry.cspSetting]))
+})
+
 /**
  * An MCP App view (SEP-1865): its name, its HTML document (its bytes as its build wrote them, in the description as their
  * one base64 spelling), its content security policy and its border, and its refusals.
@@ -2182,17 +2208,38 @@ export interface AppResource {
 export const appResource = (
 	name: string,
 	html: Uint8Array,
-	csp: D.Csp,
+	csp: CspSources,
 	border: Border
-): AppResource => ({
-	app: { kind: "app", name, html: html.toBase64(), csp, border: border.border },
-	refusals: refusedWhen(
-		utf8Text(html) === undefined,
-		"GZ0102",
-		here(),
-		`app ${JSON.stringify(name)}'s document is not well-formed UTF-8`
-	)
-})
+): AppResource => {
+	const connect = splitCsp(csp.connect)
+	const resource = splitCsp(csp.resource)
+	const frame = splitCsp(csp.frame)
+	const baseUri = splitCsp(csp.baseUri)
+	return {
+		app: {
+			kind: "app",
+			name,
+			html: html.toBase64(),
+			csp: {
+				connect: connect.origins,
+				connectSettings: connect.settings,
+				resource: resource.origins,
+				resourceSettings: resource.settings,
+				frame: frame.origins,
+				frameSettings: frame.settings,
+				baseUri: baseUri.origins,
+				baseUriSettings: baseUri.settings
+			},
+			border: border.border
+		},
+		refusals: refusedWhen(
+			utf8Text(html) === undefined,
+			"GZ0102",
+			here(),
+			`app ${JSON.stringify(name)}'s document is not well-formed UTF-8`
+		)
+	}
+}
 
 /** What a tool shows: nothing, an app view of a resource the tool names by its value, or no view but a visibility. */
 export type View =

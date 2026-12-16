@@ -115,7 +115,7 @@ export const runCliWith = <R>(
 		return done
 	}).pipe(
 		Effect.catchDefect((defect) =>
-			Effect.fail(cliError(new EngineFault({ detail: defectDetail(defect) })))
+			new EngineFault({ detail: defectDetail(defect) }).pipe(cliError, Effect.fail)
 		),
 		Effect.catchTag("CliError", (e) =>
 			Effect.gen(function* () {
