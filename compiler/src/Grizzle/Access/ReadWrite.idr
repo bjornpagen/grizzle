@@ -249,10 +249,12 @@ changeWithin s cs v c = case relationNamed cs rel of
     bySite r (InsertOrSelectSite _ _) = mapOutcome (\(_, reads) => TouchInsert rel heading :: reads)
       (both (insertWithin s v rel (newRowPins c)) (insertReads s cs v r heading))
     -- a put inserts its new row where its key holds none and replaces the stored row where one does: the new row in the
-    -- view, the replacement an update of that row, which is read whole (ON CONFLICT DO UPDATE and its replay); an update
-    -- and a delete read their relation whole too (each locates its rows by the key), so each reads every attribute
-    bySite _ (PutSite _ _ set) = mapOutcome (const [TouchInsert rel heading, TouchUpdate rel set, TouchRead rel heading])
-      (allOf [insertWithin s v rel (newRowPins c), updateWithin s v rel (keyPins c) (newRowPins c), readsWhole s v rel (keyPins c)])
+    -- view, the replacement an update of that row, which is read whole (ON CONFLICT DO UPDATE and its replay), plus
+    -- every parent read an insert's inclusion probes make (insertReads); an update and a delete read their relation
+    -- whole too (each locates its rows by the key), so each reads every attribute
+    bySite r (PutSite _ _ set) = mapOutcome (\(_, reads) => TouchInsert rel heading :: TouchUpdate rel set :: reads)
+      (both (allOf [insertWithin s v rel (newRowPins c), updateWithin s v rel (keyPins c) (newRowPins c), readsWhole s v rel (keyPins c)])
+            (insertReads s cs v r heading))
     bySite _ (UpdateSite _ set _) = mapOutcome (const [TouchUpdate rel set, TouchRead rel heading])
       (allOf [updateWithin s v rel (keyPins c) (newRowPins c), readsWhole s v rel (keyPins c)])
     bySite r (DeleteSite _ _) = mapOutcome (\(_, leavers) => [TouchDelete rel, TouchRead rel heading] ++ leavers)

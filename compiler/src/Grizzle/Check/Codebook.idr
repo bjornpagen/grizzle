@@ -194,12 +194,12 @@ readCodebook v = do
     unique (r :: rest) i seen =
       if elem r.name.name.userNameText seen then refuse [AtKey "name", AtIndex i] "a unique enumeration name"
         else unique rest (S i) (r.name.name.userNameText :: seen)
-    -- Each live handle once, at least one live, at most maxSlots codes: what nextCodebook mints.
+    -- Each live handle once, at most maxSlots codes: what nextCodebook mints (an enumeration may hold zero live
+    -- handles, e.g. empty or fully retired enumerations).
     slotsOk : List JsonSegment -> List Slot -> Either CodebookUnreadable ()
     slotsOk rp cs =
       let live = concatMap (\c => case c of { Live h => [h]; Retired => [] }) cs in
       if length cs > maxSlots then refuse (AtKey "codes" :: rp) "at most 32768 codes"
-        else if null live then refuse (AtKey "codes" :: rp) "at least one live handle"
         else if length (nub live) /= length live then refuse (AtKey "codes" :: rp) "each live handle once"
         else Right ()
     field : List JsonSegment -> List (String, Json) -> String -> (List JsonSegment -> Json -> Either CodebookUnreadable a) -> Either CodebookUnreadable a

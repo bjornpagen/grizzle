@@ -361,7 +361,7 @@ checkWatch : (s : CheckedSchema) -> FunctionVolatility -> Decl (envOf s) KWatch 
 checkWatch s vol w read = andThen (planReads read) (\nodes =>
   let fuel = S (declarationCount (envOf s) KRelation) in
   andThen (all (scansOf fuel) (concatMap (\(MkNodeReads ss _) => ss) nodes)) (\parts =>
-    let foreign = concatMap (\(MkNodeReads _ fs) => fs) nodes ++ concatMap snd parts in
+    let foreign = concatMap exprForeign read.readGates ++ concatMap (\(MkNodeReads _ fs) => fs) nodes ++ concatMap snd parts in
     andThen (mapOutcome concat (all (refusalsOf s vol w) foreign)) (\refusals => case refusals of
       (x :: xs) => Refused (MkNonEmpty x xs)
       [] => Done (MkWatchProgram w read (footprintOf (concatMap fst parts))))))

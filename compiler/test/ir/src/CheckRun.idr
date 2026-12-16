@@ -21,6 +21,7 @@ import Grizzle.Check.Published
 import Grizzle.Check.Projection
 import Grizzle.Check.Schema.Resolved
 import Grizzle.Check.Schema.Publication
+import Grizzle.Check.Reads
 import Grizzle.TypeSpelling
 import ElabRun
 import BundleRun
@@ -325,6 +326,10 @@ main = do
   s3 <- check "a key over a sum holding a float is refused KeyOverFloat (-0 = 0)" (any floatKey (sumKeyRefused pg (TypeScalar ScalarFloat8)))
   s4 <- check "a key over a sum whose widest arm passes the btree entry is refused KeyTooWide" (any tooWide (sumKeyRefused pg (TypeText [] (BytesAtMost (MkSafeInt 2600 Refl)))))
   s5 <- check "ObjectiveResolution's key [stream, alignmentSource, objective], a sum last, stands (the cell keyed as itself)" (null (objectiveResolutionRefused pg))
+  r1 <- check "Check.Reads.sourceLeavesAt recurses into compound SourceSumArm cell expressions"
+          (let cell = ExprCast (TypeSum (MkName "S" Refl)) (ExprClaim (MkName "C" Refl) (MkName "f" Refl))
+               found = sourceLeavesAt (\p, x => case x of { ExprClaim c f => [(p, c.text, f.text)]; _ => [] }) [] (SourceSumArm cell (MkName "arm" Refl)) in
+           found == [([AtKey "cell", AtKey "arg"], "C", "f")])
   sw <- traverse (\(what, ok) => check what ok) setWiseAlignChecks
   ks <- traverse (\(what, ok) => check what ok) keysChecks
   pb <- traverse (\(what, ok) => check what ok) publishedChecks
@@ -332,4 +337,4 @@ main = do
   bu <- bundleChecks
   sd <- sideChecks
   dr <- derivedChecks
-  if all id ([b, t1, t2, e1, e2, i1, i2, k1, k2, k3, k4, k5, s1, s2, s3, s4, s5, el, bu, sd, dr] ++ pb ++ sw ++ ks) then exitSuccess else exitWith (ExitFailure 1)
+  if all id ([b, t1, t2, e1, e2, i1, i2, k1, k2, k3, k4, k5, s1, s2, s3, s4, s5, r1, el, bu, sd, dr] ++ pb ++ sw ++ ks) then exitSuccess else exitWith (ExitFailure 1)

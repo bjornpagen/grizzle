@@ -196,6 +196,35 @@ clockWatched pg text = case decodeInputBytes (bytesFromUtf8 text) of
     Refused _ => "the installation refused"
     Internal m => "internal: " ++ (renderDoc (iceDoc m))
 
+-- A read with a pure body whose readGates inspect transaction_timestamp() (AtClock) or call echo() (Calls).
+boolHeading : Heading r
+boolHeading = MkHeading [MkAttribute (Authored (identLit (userNameLit "ok"))) TyBool] Refl
+
+gateClockRead : ReadIR r
+gateClockRead =
+  let gate = EIn ETransactionTime (LitTyped "2026-01-01T00:00:00Z") [] in
+  MkReadIR (MkDeclPath DeclQuery (MkQualName (MkSchemaName "Web") (userNameLit "nowRead"))) [] One []
+    (OutNode boolHeading []) (MkNestedPlan (mkJoin boolHeading AtomsNil [] (ProjCons (ELit TyBool (LitBool True)) ProjNil) BagHead)
+                                           ByResultKey NoChildren) Unpaged [gate] noScans NoPremise
+
+gateCallRead : ReadIR r
+gateCallRead =
+  let gate = ECall "echo" TyBool NamedNil in
+  MkReadIR (MkDeclPath DeclQuery (MkQualName (MkSchemaName "Web") (userNameLit "echoRead"))) [] One []
+    (OutNode boolHeading []) (MkNestedPlan (mkJoin boolHeading AtomsNil [] (ProjCons (ELit TyBool (LitBool True)) ProjNil) BagHead)
+                                           ByResultKey NoChildren) Unpaged [gate] noScans NoPremise
+
+gateClockWatched : (0 pg : Pg19Assumed) -> String -> String
+gateClockWatched pg text = case decodeInputBytes (bytesFromUtf8 text) of
+  NotDecoded u => "the description does not decode: " ++ u.message
+  Decoded i => case (checkInstallation pg) Fresh authorsOnly i of
+    Done c => case checkedWatch (schemaOf (installationLogical c)) (volatilityOf i) "nowRead" gateClockRead of
+      Done _ => "admitted"
+      Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
+      Internal m => "internal: " ++ (renderDoc (iceDoc m))
+    Refused _ => "the installation refused"
+    Internal m => "internal: " ++ (renderDoc (iceDoc m))
+
 text32 : String
 text32 = "{\"bytes\":{\"bytes\":32,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}"
 
@@ -221,6 +250,17 @@ echoFunction : String -> String
 echoFunction vol = "\"functions\":[{\"args\":[{\"name\":\"t\",\"type\":" ++ text32 ++ "}],\"body\":\"select t\","
   ++ "\"language\":\"sql\",\"name\":\"echo\",\"returns\":{\"heading\":[{\"name\":\"t\",\"type\":" ++ text32 ++ "}],"
   ++ "\"kind\":\"relation\",\"rows\":1},\"volatility\":\"" ++ vol ++ "\"}]"
+
+gateCallWatched : (0 pg : Pg19Assumed) -> String -> String -> String
+gateCallWatched pg vol text = case decodeInputBytes (bytesFromUtf8 (replaceFirst "\"functions\":[]" (echoFunction vol) text)) of
+  NotDecoded u => "the description does not decode: " ++ u.message
+  Decoded i => case (checkInstallation pg) Fresh authorsOnly i of
+    Done c => case checkedWatch (schemaOf (installationLogical c)) (volatilityOf i) "echoRead" gateCallRead of
+      Done _ => "admitted"
+      Refused rs => "refused " ++ joinBy " " (map refusalCode (neToList rs))
+      Internal m => "internal: " ++ (renderDoc (iceDoc m))
+    Refused _ => "the installation refused"
+    Internal m => "internal: " ++ (renderDoc (iceDoc m))
 
 -- The e2e fixture with TagCopy (Tag's rows) and TagCopy2 over TagCopy, and the query copies of TagCopy2: a footprint
 -- two derived relations deep.
@@ -347,6 +387,9 @@ main = do
             (callWatched pg) "immutable" text, "closed rows only | watched: ")
         , ("a watch of a read calling a stable function (built here) is refused GZ0224", (callWatched pg) "stable" text, "refused GZ0224")
         , ("a watch of a read projecting the transaction time is refused GZ0223 (built here: no description builds one yet)", (clockWatched pg) text, "refused GZ0223")
+        , ("a watch whose readGates read transaction_timestamp() is refused GZ0223", (gateClockWatched pg) text, "refused GZ0223")
+        , ("a watch whose readGates call a stable function is refused GZ0224", (gateCallWatched pg) "stable" text, "refused GZ0224")
+        , ("a watch whose readGates call an immutable function is admitted", (gateCallWatched pg) "immutable" text, "admitted")
         , ("each watched relation's change table is named in the internals schema, its route columns its own, its index on the transaction",
             (tablesWatched pg) (withCopies text), "\"__grizzle__Web\".\"ch__Web__Tag\"(__xact, \"tag\") key \"ch__Web__Tag__pkey\"; \"__grizzle__Web\".\"ch__Web__Item\"(__xact) key \"ch__Web__Item__pkey\"") ] ++ appendCases
   results <- traverse (\(l, got, want) => do

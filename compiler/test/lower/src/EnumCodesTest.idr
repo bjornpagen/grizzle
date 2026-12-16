@@ -119,7 +119,16 @@ checksOf pg shop = do
         , ("the snapshot's form reads back as written", if back == v2 then "equal" else "different", "equal")
         , ("the version after the read-back keeps 1 and 3 and appends e at 4", showCodes (codes v3 ["b", "d", "e"]), "b=1 d=3 e=4")
         , ("a live handle twice is no codebook", refusedBy (JArray [enumJson "Verdict" ["a", "a"]]), "each live handle once")
-        , ("an enumeration of no live handle is no codebook", refusedBy (JArray [enumJson "Verdict" ["", ""]]), "at least one live handle")
+        , ("an enumeration of all retired handles (0 live) reads back as written",
+            case readCodebook (JArray [enumJson "Verdict" ["", ""]]) of
+              Right cb => if codebookJson cb == JArray [enumJson "Verdict" ["", ""]] then "admitted" else "changed"
+              Left u => "refused: " ++ u.expected,
+            "admitted")
+        , ("an empty enumeration (0 codes) reads back as written",
+            case readCodebook (JArray [enumJson "Empty" []]) of
+              Right cb => if codebookJson cb == JArray [enumJson "Empty" []] then "admitted" else "changed"
+              Left u => "refused: " ++ u.expected,
+            "admitted")
         , ("two enumerations of one name are no codebook", refusedBy (JArray [enumJson "Verdict" ["a"], enumJson "Verdict" ["b"]]), "a unique enumeration name") ]
 
 covering

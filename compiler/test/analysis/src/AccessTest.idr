@@ -27,10 +27,19 @@ import Grizzle.Logical.Expr
 import Grizzle.Name
 import Grizzle.Logical.Rel
 import Grizzle.Access.Views
+import Grizzle.Access.Privileges
+import Grizzle.Access.Endpoint
 import Grizzle.Logical.Build
 import Grizzle.Access.Terms
 import Grizzle.Analysis.Catalogue
+import Grizzle.Analysis.Entails
+import Grizzle.Schema.Env
 import Grizzle.Check.Catalogue
+import Grizzle.Check.Installation
+import Grizzle.Desc.Decode
+import Grizzle.Desc.History
+import Grizzle.Base.Bytes
+import Grizzle.PgAxiom
 import Grizzle.TypeSpelling
 
 -- A test's author's name, written by the test (a text that breaks the naming rule is the test's own bug).
@@ -496,10 +505,57 @@ claimKeyFailures = case (claimOf "Org" "id", claimOf "Team" "id", claimOf "Org" 
     ++ (if the (KeyTerm SpellText) (claimKey org) == claimKey org2 then [] else ["one claim locks two keys"])
   _ => ["the fixture's claims are no specs"]
 
+-- PGL-01 #04: PutSite calls insertReads, so a put into a child table with a FK requires a Read policy on the parent
+-- (else refused GZ0702) and derives WriterRole SELECT privilege on the parent's referenced columns.
+putFkWithParent : String
+putFkWithParent = "{\"description\":{\"root\":\"T\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[{\"disclosure\":\"disclosed\",\"name\":\"childParent\",\"rule\":{\"from\":{\"relation\":\"Child\",\"terms\":[{\"attribute\":\"pid\",\"kind\":\"attribute\"}],\"where\":[]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"Parent\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"}],\"where\":[]}}}],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[{\"firstInsert\":\"any\",\"key\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}],\"locking\":{\"kind\":\"keyed\"},\"name\":\"G\",\"retention\":{\"kind\":\"kept\"}}],\"loginRoles\":[{\"connections\":10,\"name\":\"app\",\"principals\":[\"writer\"],\"slaMillis\":1000}],\"name\":\"T\",\"policies\":[{\"principal\":\"writer\",\"relation\":\"Child\",\"rows\":{\"kind\":\"all\"}},{\"principal\":\"writer\",\"relation\":\"Parent\",\"rows\":{\"kind\":\"all\"}}],\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"writer\",\"opens\":[],\"reads\":[],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[\"putChild\"]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"pid\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"kind\":\"mutable\",\"lockGroup\":\"G\"}},\"name\":\"Child\"},{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Parent\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"putChild\",\"outcome\":[],\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}},{\"name\":\"pid\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"pid\"}},\"name\":\"pid\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"put\",\"target\":{\"kind\":\"relation\",\"name\":\"Child\"}}],\"lets\":[]}]}],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+
+putFkWithoutParent : String
+putFkWithoutParent = "{\"description\":{\"root\":\"T\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[{\"disclosure\":\"disclosed\",\"name\":\"childParent\",\"rule\":{\"from\":{\"relation\":\"Child\",\"terms\":[{\"attribute\":\"pid\",\"kind\":\"attribute\"}],\"where\":[]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"Parent\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"}],\"where\":[]}}}],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[{\"firstInsert\":\"any\",\"key\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}],\"locking\":{\"kind\":\"keyed\"},\"name\":\"G\",\"retention\":{\"kind\":\"kept\"}}],\"loginRoles\":[{\"connections\":10,\"name\":\"app\",\"principals\":[\"writer\"],\"slaMillis\":1000}],\"name\":\"T\",\"policies\":[{\"principal\":\"writer\",\"relation\":\"Child\",\"rows\":{\"kind\":\"all\"}}],\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"writer\",\"opens\":[],\"reads\":[],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[\"putChild\"]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"pid\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"kind\":\"mutable\",\"lockGroup\":\"G\"}},\"name\":\"Child\"},{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Parent\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"putChild\",\"outcome\":[],\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}},{\"name\":\"pid\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"pid\"}},\"name\":\"pid\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"put\",\"target\":{\"kind\":\"relation\",\"name\":\"Child\"}}],\"lets\":[]}]}],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+
+putInsertReadsFailures : (0 pg : Pg19Assumed) -> List String
+putInsertReadsFailures pg =
+  let checkWith = case decodeInputBytes (bytesFromUtf8 putFkWithParent) of
+        NotDecoded _ => ["putFkWithParent failed to decode"]
+        Decoded inp => case checkInstallation pg Fresh authorsOnly inp of
+          Done ci =>
+            let ls = installationLogical ci in
+            case entailConstraints (schemaOf ls) ls of
+              Done cp => case proveAccess cp (storagePlanOf ls) ls of
+                Done ap =>
+                  let writerPath = MkDeclPath DeclPrincipal (MkQualName (MkSchemaName "T") (userNameLit "writer"))
+                      parentQ = MkQualName (MkSchemaName "T") (userNameLit "Parent")
+                      privs = privilegesOf (proofPrivileges ap) writerPath in
+                  case findFirst (\(q, _) => q == parentQ) privs of
+                    Found (_, pv) =>
+                      if any (\a => attrNameText a == "id") pv.writerReads then []
+                      else ["PutSite did not derive WriterRole SELECT on Parent.id"]
+                    Missing => ["PutSite omitted Parent from writer privileges"]
+                Refused _ => ["putFkWithParent unexpectedly refused access"]
+                Internal _ => ["putFkWithParent internal error in proveAccess"]
+              _ => ["putFkWithParent failed entailConstraints"]
+          _ => ["putFkWithParent failed checkInstallation"]
+      checkWithout = case decodeInputBytes (bytesFromUtf8 putFkWithoutParent) of
+        NotDecoded _ => ["putFkWithoutParent failed to decode"]
+        Decoded inp => case checkInstallation pg Fresh authorsOnly inp of
+          Done ci =>
+            let ls = installationLogical ci in
+            case entailConstraints (schemaOf ls) ls of
+              Done cp => case proveAccess cp (storagePlanOf ls) ls of
+                Refused rs =>
+                  if any (\r => refusalCode r == "GZ0702") (neToList rs) then []
+                  else ["putFkWithoutParent refused without GZ0702"]
+                Done _ => ["PutSite bypassed parent Read policy check (expected GZ0702)"]
+                Internal _ => ["putFkWithoutParent internal error in proveAccess"]
+              _ => ["putFkWithoutParent failed entailConstraints"]
+          _ => ["putFkWithoutParent failed checkInstallation"] in
+  checkWith ++ checkWithout
+
 covering
 main : IO ()
 main = do
-  let failures = concatMap verdict cases ++ claimKeyFailures
+  pg <- assumePg19
+  let failures = concatMap verdict cases ++ claimKeyFailures ++ putInsertReadsFailures pg
   traverse_ putStrLn failures
   putStrLn ("access: " ++ show (length cases) ++ " cases over " ++ show (length databases) ++ " databases, "
             ++ show (length failures) ++ " failures")
