@@ -46,15 +46,23 @@ withMicros check text =
 withDuring : String -> String -> String -> String
 withDuring check endpoint text =
   replaceFirst "{\"name\":\"id\""
-    ("{\"name\":\"during\",\"type\":{\"endpoint\":" ++ endpoint ++ ",\"extent\":\"any\",\"kind\":\"range\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"id\"")
+    ("{\"name\":\"during\",\"type\":{\"endpoint\":" ++ endpoint ++ ",\"kind\":\"range\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"id\"")
     (withMicros check text)
+
+-- The e2e fixture with Item's column `col` of `type` (first: `col` sorts before `id`).
+withCol : String -> String -> String -> String
+withCol col type text =
+  replaceFirst "\"definition\":{\"attributes\":[{\"name\":\"id\""
+    ("\"definition\":{\"attributes\":[{\"name\":\"" ++ col ++ "\",\"type\":" ++ type ++ ",\"writing\":{\"kind\":\"caller\"}},{\"name\":\"id\"")
+    text
 
 -- The e2e fixture with Item's column `at` of `type` (first: it sorts before `id`).
 withAt : String -> String -> String
-withAt type text =
-  replaceFirst "\"definition\":{\"attributes\":[{\"name\":\"id\""
-    ("\"definition\":{\"attributes\":[{\"name\":\"at\",\"type\":" ++ type ++ ",\"writing\":{\"kind\":\"caller\"}},{\"name\":\"id\"")
-    text
+withAt = withCol "at"
+
+-- vector(d), as the description writes it.
+vectorDesc : String -> String
+vectorDesc d = "{\"dimensions\":" ++ d ++ ",\"kind\":\"vector\"}"
 
 -- numeric(p, s), its typmod as the description writes it.
 fixedNumeric : String -> String -> String
@@ -141,7 +149,22 @@ main = do
             "CREATE DOMAIN \"Web\".\"Micros\" AS numeric(14, 3) NOT NULL;")
         , ("numeric(1001, 0) is refused GZ0209 at its type, never a column",
             (linesFrom pg) "CREATE TABLE" (withAt (fixedNumeric "1001" "0") text),
-            "GZ0209") ]
+            "GZ0209")
+        , ("a vector(1536) column emits its NonZeroVectors CHECK over pgvector's <=> under __grizzle__shared__extensions",
+            (itemColumn pg) "embedding" (withCol "embedding" (vectorDesc "1536") text),
+            "\"embedding\" __grizzle__shared__extensions.vector(1536) CONSTRAINT \"embedding__not_null\" NOT NULL, CONSTRAINT \"embedding__nonzero__check\" CHECK (\"embedding\" OPERATOR(__grizzle__shared__extensions.<=>) \"embedding\" < 1::float8)")
+        , ("a refinement over vector(3) emits its NonZeroVectors domain CHECK over VALUE",
+            (linesFrom pg) "CREATE DOMAIN \"Web\".\"Micros\"" (withMicrosOver (vectorDesc "3") "{\"kind\":\"none\"}" text),
+            "CREATE DOMAIN \"Web\".\"Micros\" AS __grizzle__shared__extensions.vector(3) NOT NULL CONSTRAINT \"nonzero__check\" CHECK (VALUE OPERATOR(__grizzle__shared__extensions.<=>) VALUE < 1::float8);")
+        , ("a 47-byte vector column's nonzero CHECK name fits PostgreSQL's 63-byte NAMEDATALEN exactly",
+            let col47 = "e" ++ pack (Data.List.replicate 46 'a') in
+            (itemColumn pg) col47 (withCol col47 (vectorDesc "3") text),
+            let col47 = "e" ++ pack (Data.List.replicate 46 'a') in
+            "\"" ++ col47 ++ "\" __grizzle__shared__extensions.vector(3) CONSTRAINT \"" ++ col47 ++ "__not_null\" NOT NULL, CONSTRAINT \"" ++ col47 ++ "__nonzero__check\" CHECK (\"" ++ col47 ++ "\" OPERATOR(__grizzle__shared__extensions.<=>) \"" ++ col47 ++ "\" < 1::float8)")
+        , ("a 48-byte vector column whose nonzero CHECK name exceeds 63 bytes is refused GZ0112",
+            let col48 = "e" ++ pack (Data.List.replicate 47 'a') in
+            (linesFrom pg) "CREATE TABLE" (withCol col48 (vectorDesc "3") text),
+            "GZ0112") ]
   results <- traverse (\(l, got, want) => do
                let ok = got == want
                putStrLn ((if ok then "ok   " else "FAIL ") ++ l ++ (if ok then "" else "\n     want " ++ want ++ "\n     got  " ++ got))

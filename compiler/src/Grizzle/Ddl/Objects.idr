@@ -132,6 +132,14 @@ textChecks t =
 naturalFloor : CheckPred
 naturalFloor = PredCheck (EBinOp OpGte EDomainValue (ELit (LitInt 0)))
 
+||| Every vector has a positive finite binary32 squared norm (`NonZeroVectors`), so pgvector's cosine distance `<=>`
+||| (which accumulates squared norms in binary32) never returns silent NaN: `VALUE <=> VALUE` is 0 on every valid
+||| vector and NaN on zero vectors (or vectors whose binary32 squared norm underflows to 0 or overflows to Infinity),
+||| and in PostgreSQL's float8 total order NaN > 1::float8, so `< 1::float8` refuses them with 23514.
+export
+vectorNonZero : CheckPred
+vectorNonZero = PredCheck (EBinOp OpLt (EBinOp OpCosineDistance EDomainValue EDomainValue) (ECast (ELit (LitInt 1)) (TyBuiltin TFloat8)))
+
 ||| The shape of every range, its type's CHECK `bounded`: not empty and bounded on both sides, so lower and upper are
 ||| values (Scalar.Registry's range functions carry no precondition), and over dates and timestamps both endpoints
 ||| finite (a date or timestamp bound may be 'infinity', which no other grizzle value is, and date subtraction raises
@@ -261,7 +269,8 @@ resolveBase p ty facts = case ty of
   -- int8range and daterange are discrete, so [1,5] and [1,6) are one value); a refinement's is checked in resolve;
   -- every range is bounded and non-empty (rangeShape)
   TyRange o => Done (MkResolved (TyBuiltin (rangeBuiltin (rangeBase o))) [("bounded", rangeShape (rangeBase o))] FromAttributeType)
-  TyVector d _ => Done (MkResolved (Sql.Ast.TyVector d) [] FromAttributeType)
+  -- every vector is non-zero with a positive finite binary32 squared norm (vectorNonZero), so `<=>` never yields NaN
+  TyVector d _ => Done (MkResolved (Sql.Ast.TyVector d) [("nonzero", vectorNonZero)] FromAttributeType)
   TySearch _ => notYet p TextSearchTyped
   TySum _ => notYet p SumTypedValue
   TyEnum _ => notYet p EnumerationTypedValue
@@ -506,7 +515,11 @@ columnOf s r cb render kind t c =
   andThen (Done (columnName s c)) (\cu => andThen (resolve s cb render p (columnType s c) (columnFacts s c)) (\res =>
     let col = spell (UserColumn cu)
         nn  = notNullIdent t cu in
-    andThen (traverseO (\(tag, pr) => mapOutcome (\g => ColumnCheck (columnCheckIdent t cu g) col res.origin pr) (user tag)) res.checks) (\cks =>
+    andThen (traverseO (\(tag, pr) => andThen (user tag) (\g =>
+      let ck = columnCheckIdent t cu g in
+      if utf8Length (identText ck) > cast pgMaxIdentifierBytes
+        then refuseAt p (DerivedNameTooLong (identNameText cu) (identText ck))
+        else Done (ColumnCheck ck col res.origin pr))) res.checks) (\cks =>
     mapOutcome (\fill => MkTableColumn (StoredColumn col res.base nn fill) cks) (filling s r render p kind (columnRole s c)))))
 
 ||| A foreign key's column pairs as its shape, at most 32 of them (PostgreSQL's INDEX_MAX_KEYS).
