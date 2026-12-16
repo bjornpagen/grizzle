@@ -1035,6 +1035,7 @@ data Unimplemented : Type where
   DenSequenceBinding : (kind : Name) -> (field : Name) -> Unimplemented
   DenInputTaggedField : (kind : Name) -> (field : Name) -> Unimplemented
   DenCommitStrata : (kind : Name) -> (program : Name) -> Unimplemented
+  DenCommitConflictTypedFail : (kind : Name) -> (program : Name) -> (arm : Name) -> Unimplemented
   DenCommitParameterOfEnd : (kind : Name) -> (program : Name) -> (parameter : Name) -> Unimplemented
   DenCommitChangeReadsNoParameter : (kind : Name) -> (program : Name) -> (relation : Name) -> (parameter : Name) -> Unimplemented
   DenCommitChangeUnguarded : (kind : Name) -> (program : Name) -> (relation : Name) -> Unimplemented
@@ -1127,6 +1128,12 @@ data FlowRefusal : Type where
   ||| A commit binding `param` to the database clock where its update program `program` declares no scalar parameter of
   ||| that name.
   ClockOfNoParameter : (kind : Name) -> (program : Name) -> (param : Name) -> FlowRefusal
+  ||| A commit mapping the same expected conflict arm `arm` twice.
+  CommitConflictTwice : (kind : Name) -> (arm : Name) -> FlowRefusal
+  ||| A commit through `program` leaving its expected conflict arm `arm` unmapped.
+  CommitConflictMissing : (kind : Name) -> (program : Name) -> (arm : Name) -> FlowRefusal
+  ||| A commit through `program` mapping `arm`, which `program` does not declare as an expected conflict.
+  CommitConflictUnknown : (kind : Name) -> (program : Name) -> (arm : Name) -> FlowRefusal
   BadPrecondition : (root : Name) -> (fault : PreconditionFault) -> FlowRefusal
 
 ||| PostgreSQL 19's system columns: names every table holds, which no attribute of a stored relation may take.

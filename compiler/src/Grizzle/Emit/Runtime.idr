@@ -174,8 +174,11 @@ data RMember : Nat -> Type where
   DenKindTyped    : RMember 1
   ||| `R.den.bind(program, input)`: one end program's call with its input, bound where the module states its types.
   DenBind         : RMember 2
+  ||| `R.den.bindExpected(program, input, onExpected)`: one end program with expected conflicts, bound with its input,
+  ||| running `onExpected` when a met expected conflict rolls the call back.
+  DenBindExpected : RMember 3
   ||| `R.den.bindLoad(program, params, document, ended, onExpected)`: one end program that is a load, bound with its
-  ||| scalars and its one document, its end read after it by the flow's Ended query, and expected conflicts mapped by
+  ||| scalars and its one document, its end read after it by the flow's Ended query, and expected conflicts run through
   ||| `onExpected`.
   DenBindLoad     : RMember 5
 
@@ -226,6 +229,7 @@ memberRef DenFlow         = (Runtime, ["den", "flow"])
 memberRef DenKind         = (Runtime, ["den", "kind"])
 memberRef DenKindTyped    = (Runtime, ["den", "kindTyped"])
 memberRef DenBind         = (Runtime, ["den", "bind"])
+memberRef DenBindExpected = (Runtime, ["den", "bindExpected"])
 memberRef DenBindLoad     = (Runtime, ["den", "bindLoad"])
 
 export
@@ -511,7 +515,7 @@ allMembers =
   , member KitEncode, member KitCopy, member KitCursor, member KitKeyText, member KitVerdictOf, member KitHandleOf, member WireArray
   , member JsonDecode, member JsonObject, member JsonList, member JsonSumOf, member JsonCode, member JsonCanonical, member JsonCanonicalArm, member JsonPage
   , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, value NoParams, member KitDetailKeys
-  , member DenFlow, member DenKind, member DenKindTyped, member DenBind, member DenBindLoad ]
+  , member DenFlow, member DenKind, member DenKindTyped, member DenBind, member DenBindExpected, member DenBindLoad ]
   ++ map (member . KitKeyPart) allRead ++ map (member . WireRead) allRead ++ map (member . JsonOf) allRead
   ++ [method EncodeKit MHandle, method JsonKit MHandle, method CopyKit MHandle, method CopyKit MArmField]
   ++ bounded EncodeKit ++ map (\t => method EncodeKit (MScalar t (EveryScalar EncodeNotCopy))) allFixed

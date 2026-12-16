@@ -26,7 +26,7 @@ import Grizzle.Doc.Prose
 ||| program a choice of an arm of each.
 public export
 data EndPrograms : Type where
-  Whole : (program : Name) -> EndPrograms
+  Whole : (program : Name) -> (conflicts : List (Name, Name)) -> EndPrograms
   ByArm : (field : Name) -> NonEmpty (Name, EndPrograms) -> EndPrograms
 
 ||| How a kind fails: with no value, through the flow's FailAttempt; or with a value, through its own fail programs.
@@ -81,14 +81,31 @@ record FlowManifest where
   ||| Each root kind's standing reads (Den.Lower.Standing), root by root.
   standings    : List StandingReads
 
-||| A kind's ends of one way (`end`) over its lowered value: its one program, or one an arm of its tagged field.
-endPrograms : JsonPath -> (f : Flow) -> KindIx f.sigs -> End -> LoweredValue v -> Outcome EndPrograms
-endPrograms at f k end NoValue = mapOutcome Whole (mintComposed at f.stem f.sigs (EndProgram k end []))
-endPrograms at f k end (HasValue o) = tree [] o.tags
+||| Each expected conflict arm of kind `k`'s `end`, paired with the den program that executes when that conflict fires
+||| (`DoneOnlyProgram` for `ConflictDone`, `PFail` for `ConflictFailed`; empty when the commit expects no conflicts).
+conflictTargetsOf : JsonPath -> FlowNames -> (f : Flow) -> KindIx f.sigs -> End -> List Name -> Outcome (List (Name, Name))
+conflictTargetsOf at ns f k Commits chosen = case kindCommit f.sigs k of
+  Through _ _ cs =>
+    if any (\c => case c.end of { ConflictDone => True; ConflictFailed => False }) cs
+      then mapOutcome (\doneOnly => map (\c => (c.arm, case c.end of { ConflictDone => doneOnly; ConflictFailed => ns.program PFail })) cs)
+                      (mintComposed at f.stem f.sigs (DoneOnlyProgram k chosen))
+      else Done (map (\c => (c.arm, ns.program PFail)) cs)
+  CommitsNothing => Done []
+conflictTargetsOf _ _ _ _ Fails _ = Done []
+
+||| A kind's ends of one way (`end`) over its lowered value: its one program (with each expected conflict arm's fallback
+||| program), or one an arm of its tagged field.
+endPrograms : JsonPath -> FlowNames -> (f : Flow) -> KindIx f.sigs -> End -> LoweredValue v -> Outcome EndPrograms
+endPrograms at ns f k end NoValue =
+  both (mintComposed at f.stem f.sigs (EndProgram k end [])) (conflictTargetsOf at ns f k end [])
+  `andThen` \(p, cs) => Done (Whole p cs)
+endPrograms at ns f k end (HasValue o) = tree [] o.tags
   where
     -- the ends after choosing the arms `chosen` (in field order) of the tagged fields before `ts`
     tree : List Name -> List OutputTag -> Outcome EndPrograms
-    tree chosen [] = mapOutcome Whole (mintComposed at f.stem f.sigs (EndProgram k end chosen))
+    tree chosen [] =
+      both (mintComposed at f.stem f.sigs (EndProgram k end chosen)) (conflictTargetsOf at ns f k end chosen)
+      `andThen` \(p, cs) => Done (Whole p cs)
     tree chosen (t :: ts) =
       let MkNonEmpty a as = t.arms
           arm = \x => mapOutcome (armTag x,) (tree (chosen ++ [armTag x]) ts) in
@@ -96,7 +113,7 @@ endPrograms at f k end (HasValue o) = tree [] o.tags
 
 failEnd : JsonPath -> FlowNames -> (f : Flow) -> KindIx f.sigs -> LoweredFailure x -> Outcome FailEnd
 failEnd _ ns _ _ NoErrorEnd = Done (Bare (ns.program PFail))
-failEnd at _ f k (ErrorEnd v) = mapOutcome Typed (endPrograms at f k Fails v)
+failEnd at ns f k (ErrorEnd v) = mapOutcome Typed (endPrograms at ns f k Fails v)
 
 ||| The manifest of a lowered flow: every kind's ends over its lowered outputs and failures, and its fixed programs.
 export
@@ -115,7 +132,7 @@ manifestOf at ns f outputs declared =
     scheduleOf : (Fin (S f.sigs.nExtraRoots), Name, Schedule) -> Outcome ScheduleManifest
     scheduleOf (i, r, s) = mapOutcome (\p => MkScheduleManifest r p s.cron s.members) (mintComposed at f.stem f.sigs (RequestProgram i))
     kindOf : KindIx f.sigs -> Outcome KindManifest
-    kindOf k = both (endPrograms at f k Commits (outputAt outputs k))
+    kindOf k = both (endPrograms at ns f k Commits (outputAt outputs k))
                     (both (failEnd at ns f k (failureAt outputs k)) (both (mintComposed at f.stem f.sigs (DueQuery k)) (mintComposed at f.stem f.sigs (ExpiredQuery k))))
       `andThen` \(d, (e, (due, expired))) => Done (MkKindManifest (kindName f.sigs k) d e due expired)
 
@@ -145,7 +162,9 @@ manifestLines m =
     -- each program with the arms it is chosen by, `fld.Tag` each, after `way`
     endLines : Doc -> EndPrograms -> List Doc
     armLines : Doc -> Name -> List (Name, EndPrograms) -> List Doc
-    endLines way (Whole p) = ["    " <+> way <+> " " <+> nm p]
+    endLines way (Whole p []) = ["    " <+> way <+> " " <+> nm p]
+    endLines way (Whole p cs) =
+      ["    " <+> way <+> " " <+> nm p <+> concatMap (\(a, fb) => " conflict " <+> nm a <+> "->" <+> nm fb) cs]
     endLines way (ByArm fld (MkNonEmpty (t, p) rest)) = endLines (way <+> " " <+> nm fld <+> "." <+> nm t) p ++ armLines way fld rest
     armLines _ _ [] = []
     armLines way fld ((t, p) :: rest) = endLines (way <+> " " <+> nm fld <+> "." <+> nm t) p ++ armLines way fld rest

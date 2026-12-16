@@ -33,6 +33,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Refusal
+import Grizzle.Logical.Arm
 import Grizzle.Desc.Ast
 import Grizzle.Desc.Located
 import Den.Flow
@@ -440,13 +441,19 @@ endHow : End -> OutcomeHow
 endHow Commits = Done_
 endHow Fails = Failed_
 
+||| Which vocabulary names a lowered update program's expected conflicts: den's closed `DenArm`, or the author's names
+||| carried from a commit-through update program's `expected`.
+data ProgramArms = DenArms | AppArms
+
 ||| The end of kind `k` (of arm `arm`), `<stem><Commit|Fail><k>[<Tag>](root, task, attempt, holder, v1..vn[, a1..am])`:
 ||| AttemptEnd and Result under the holder's lease, its value row (each field its parameter, the tag this arm's), the
 ||| arm's row when the arm carries fields, and, for a done end, each edge leaving the kind (a task kind's, or a group's at
 ||| its finish): every EdgeOne spawn and every spawn of the matching arm of a by-arm edge, through Den.Lower.Spawn in
-||| the source's group (a task's own; a group's parent), bound from the source's input, output and arm.
+||| the source's group (a task's own; a group's parent), bound from the source's input, output and arm. When a commit
+||| through an app update program maps any expected conflict arm to `done`, also lowers the den-only fallback program
+||| `<stem>Done<k>[<Tag>]` (den's own done end, without the app's rows).
 commitProgram : JsonPath -> FlowNames -> Closing -> (f : Flow) -> List UpdateProgramDesc -> FlowInputs f.sigs -> End -> Lookup TaskOutput
-             -> KindIx f.sigs -> CommitArms -> Outcome UpdateProgramDesc
+             -> KindIx f.sigs -> CommitArms -> Outcome (List (ProgramArms, UpdateProgramDesc))
 commitProgram at ns cl f app inputs end output ix arms =
   unlowered `andThen` \through =>
   mintComposed at f.stem f.sigs (EndProgram ix end (map (armTag . snd) arms)) `andThen` \name =>
@@ -463,18 +470,28 @@ commitProgram at ns cl f app inputs end output ix arms =
         Fails => [] in
   gatherAll (edgeRows armPs site group) edges `andThen` \spawned =>
   let MkNonEmpty c cs = resultChanges ns (boundingOf f) cl [k] AnyKind (releasingOf f [k]) (endHow end) in
-  let (mode, appParams, appChanges, appReads, appExpected) = through
+  let (mode, appParams, appChanges, appReads, appExpected, appConflicts) = through
       seqs = lookupElim [] (.sequences) output
       seqParams = map (\q => MkParam q.field (ParamRelation (MkNonEmpty (MkAttribute (colName ColPosition) natural)
-                    (MkAttribute (colName ColPrior) natural :: neToList q.elements)))) seqs in
-  -- a commit through a load is a load (its relations staged by COPY), which reads nothing back: its end is read after
-  -- it by the flow's Ended query
-  Done (oneStratumProgram name mode
-    (paramsOf ByHolder ++ map (\fd => MkParam fd.name (ParamScalar fd.type)) outFields
-       ++ map (\(_, fd, q) => MkParam q (ParamScalar fd.type)) armPs ++ seqParams ++ appParams)
-    (MkNonEmpty c (cs ++ rows ++ changesOf (concat spawned) ++ appChanges))
-    (case mode of { ModeCall => holderBacks ns ++ appReads; ModeLoad => [] })
-    appExpected [])
+                    (MkAttribute (colName ColPrior) natural :: neToList q.elements)))) seqs
+      baseParams = paramsOf ByHolder ++ map (\fd => MkParam fd.name (ParamScalar fd.type)) outFields
+                     ++ map (\(_, fd, q) => MkParam q (ParamScalar fd.type)) armPs ++ seqParams
+      baseChanges = MkNonEmpty c (cs ++ rows ++ changesOf (concat spawned))
+      -- a commit through a load is a load (its relations staged by COPY), which reads nothing back: its end is read after
+      -- it by the flow's Ended query
+      primary = oneStratumProgram name mode
+        (baseParams ++ appParams)
+        (MkNonEmpty c (cs ++ rows ++ changesOf (concat spawned) ++ appChanges))
+        (case mode of { ModeCall => holderBacks ns ++ appReads; ModeLoad => [] })
+        appExpected []
+      primaryArms = case appExpected of
+        [] => DenArms
+        (_ :: _) => AppArms in
+  if any (\x => case x.end of { ConflictDone => True; ConflictFailed => False }) appConflicts
+    then mintComposed at f.stem f.sigs (DoneOnlyProgram ix (map (armTag . snd) arms)) `andThen` \doneName =>
+      let doneOnly = oneStratumProgram doneName ModeCall baseParams baseChanges (holderBacks ns) [] [] in
+      Done [(primaryArms, primary), (DenArms, doneOnly)]
+    else Done [(primaryArms, primary)]
   where
     k : Name
     k = kindName f.sigs ix
@@ -541,32 +558,43 @@ commitProgram at ns cl f app inputs end output ix arms =
 
     -- What a kind's done end writes beside den's facts, through the app's update program of the flow's writer in the
     -- same call: that program's parameters, changes, read-backs and expected conflicts, joined to the end's (Commits
-    -- only: a failure writes nothing of the app's). A clock-bound parameter, a load, a program the layer does not
-    -- declare, and a parameter named as one of the end's are refused by name.
-    unlowered : Outcome (ProgramMode, List ParamDesc, List ChangeDesc, List ReadBackDesc, List ExpectedDesc)
+    -- only: a failure writes nothing of the app's), with every expected conflict arm of the program mapped in
+    -- `conflicts` and no stray arm mapped.
+    unlowered : Outcome (ProgramMode, List ParamDesc, List ChangeDesc, List ReadBackDesc, List ExpectedDesc, List CommitConflict)
     unlowered =
-      let refuse' = \what => the (Outcome (ProgramMode, List ParamDesc, List ChangeDesc, List ReadBackDesc, List ExpectedDesc))
+      let refuse' = \what => the (Outcome (ProgramMode, List ParamDesc, List ChangeDesc, List ReadBackDesc, List ExpectedDesc, List CommitConflict))
                                 (Refused (one (MkRefusal (InDescription at) (NotImplemented what)))) in
       case kindCommit f.sigs ix of
-        CommitsNothing => Done (ModeCall, [], [], [], [])
-        Through u clock => case end of
-          Fails => Done (ModeCall, [], [], [], [])
+        CommitsNothing => Done (ModeCall, [], [], [], [], [])
+        Through u clock conflicts => case end of
+          Fails => Done (ModeCall, [], [], [], [], [])
           Commits => case findFirst (\p => p.name == u) app of
             Missing => Refused (one (MkRefusal (InDescription at) (UnknownDeclaration DeclUpdateProgram u.text NoNearest)))
             Found p =>
-                -- each clock binding a scalar parameter of the program, read as the call's database clock instead
-                gatherAll (clockOf u p.params) clock `andThen` \clocks =>
-                let params = filter (\q => not (any (\(n, _) => n == q.name) clocks)) p.params
-                    mine = map paramName [PRoot, PTask, PAttempt, PHolder] ++ map (.name) (lookupElim [] (.fields) output)
-                             ++ concatMap (\(t, a) => concatMap (\fd => lookupElim [] (\q => [q]) (armParamName t.field fd.name)) (armFields a)) arms
-                             ++ map (.field) (lookupElim [] (.sequences) output) in
-                case filter (\q => any (\m => caseless m.text == caseless q.name.text) mine) params of
-                  (q :: _) => refuse' (DenCommitParameterOfEnd k u q.name)
-                  [] => case p.strata of
-                    MkNonEmpty (MkStratumDesc [] pcs) [] =>
-                      gatherAll (\c => guardApp u params c `andThen` rq_change (clockWalk clocks)) (neToList pcs) `andThen` \cs =>
-                        Done (p.mode, params, cs, p.reads, p.expected)
-                    _ => refuse' (DenCommitStrata k u)
+              let missing = nub (map (.arm) (filter (\e => not (any (\c => c.arm == e.arm) conflicts)) p.expected))
+                  unknown = filter (\c => not (any (\e => e.arm == c.arm) p.expected)) conflicts
+                  typedFails = case kindFailure f.sigs ix of
+                    NeverFails => []
+                    FailsWith _ => filter (\c => case c.end of { ConflictFailed => True; ConflictDone => False }) conflicts
+                  conflictRefusals = map (\a => denRefusal at f.stem (CommitConflictMissing k u a)) missing
+                                  ++ map (\c => denRefusal at f.stem (CommitConflictUnknown k u c.arm)) unknown
+                                  ++ map (\c => MkRefusal (InDescription at) (NotImplemented (DenCommitConflictTypedFail k u c.arm))) typedFails in
+              case conflictRefusals of
+                (r :: rs) => Refused (MkNonEmpty r rs)
+                [] =>
+                  -- each clock binding a scalar parameter of the program, read as the call's database clock instead
+                  gatherAll (clockOf u p.params) clock `andThen` \clocks =>
+                  let params = filter (\q => not (any (\(n, _) => n == q.name) clocks)) p.params
+                      mine = map paramName [PRoot, PTask, PAttempt, PHolder] ++ map (.name) (lookupElim [] (.fields) output)
+                               ++ concatMap (\(t, a) => concatMap (\fd => lookupElim [] (\q => [q]) (armParamName t.field fd.name)) (armFields a)) arms
+                               ++ map (.field) (lookupElim [] (.sequences) output) in
+                  case filter (\q => any (\m => caseless m.text == caseless q.name.text) mine) params of
+                    (q :: _) => refuse' (DenCommitParameterOfEnd k u q.name)
+                    [] => case p.strata of
+                      MkNonEmpty (MkStratumDesc [] pcs) [] =>
+                        gatherAll (\c => guardApp u params c `andThen` rq_change (clockWalk clocks)) (neToList pcs) `andThen` \cs =>
+                          Done (p.mode, params, cs, p.reads, p.expected, conflicts)
+                      _ => refuse' (DenCommitStrata k u)
 
     inputAtomOf : NodeIx f.sigs -> ExprDesc -> List AtomDesc
     inputAtomOf n key = map (\i => inputAtom i (param PRoot) key) (heldInput (inputAt inputs n))
@@ -679,17 +707,17 @@ commitProgram at ns cl f app inputs end output ix arms =
 ||| a kind that fails with a value, its typed failures likewise. A kind that never fails with a value fails through
 ||| the flow's FailAttempt.
 commitPrograms : JsonPath -> FlowNames -> Closing -> (f : Flow) -> List UpdateProgramDesc -> FlowInputs f.sigs -> FlowOutputs f.sigs
-              -> Outcome (List UpdateProgramDesc)
+              -> Outcome (List (ProgramArms, UpdateProgramDesc))
 commitPrograms at ns cl f app inputs outputs =
   both (gatherAll (\k => ofValue Commits k (outputAt outputs k)) (kinds f.sigs))
        (gatherAll (\k => ofFailure k (failureAt outputs k)) (kinds f.sigs))
   `andThen` \(cs, fs) => Done (concat cs ++ concat fs)
   where
-    ofValue : End -> KindIx f.sigs -> LoweredValue v -> Outcome (List UpdateProgramDesc)
-    ofValue end k NoValue = mapOutcome (\p => [p]) (commitProgram at ns cl f app inputs end Missing k [])
-    ofValue end k (HasValue o) = gatherAll (commitProgram at ns cl f app inputs end (Found o) k) (armCombos o.tags)
+    ofValue : End -> KindIx f.sigs -> LoweredValue v -> Outcome (List (ProgramArms, UpdateProgramDesc))
+    ofValue end k NoValue = commitProgram at ns cl f app inputs end Missing k []
+    ofValue end k (HasValue o) = mapOutcome concat (gatherAll (commitProgram at ns cl f app inputs end (Found o) k) (armCombos o.tags))
 
-    ofFailure : KindIx f.sigs -> LoweredFailure x -> Outcome (List UpdateProgramDesc)
+    ofFailure : KindIx f.sigs -> LoweredFailure x -> Outcome (List (ProgramArms, UpdateProgramDesc))
     ofFailure _ NoErrorEnd = Done []
     ofFailure k (ErrorEnd v) = ofValue Fails k v
 
@@ -907,10 +935,11 @@ attemptPrograms m awaiting bounding cl retries waits =
 -- Expansion ---------------------------------------------------------------------------------------------------------
 
 ||| Where each node of an expanded description came from: each node lowering inserted, by its path, and the path of
-||| the flow it stands for. Built only by `expandFlows`.
+||| the flow it stands for, plus the paths of lowered commit-through programs whose expected conflicts carry the
+||| author's arm names. Built only by `expandFlows`.
 export
 data Origin : Type where
-  MkOrigin : List (JsonPath, JsonPath) -> List Insertion -> Origin
+  MkOrigin : List (JsonPath, JsonPath) -> List JsonPath -> List Insertion -> Origin
 
 public export
 record Expanded where
@@ -925,11 +954,18 @@ record Expanded where
 ||| Every node den inserted, by its path, with the author's node it stands for (what a harness holds as a golden).
 export
 originEntries : Origin -> List (JsonPath, JsonPath)
-originEntries (MkOrigin inserted _) = inserted
+originEntries (MkOrigin inserted _ _) = inserted
+
+||| The nodes den inserted whose arms belong to den's closed vocabulary (`DenArm`), excluding commit-through programs
+||| that carry their app update program's author-named expected conflicts.
+export
+denNodesOfOrigin : Origin -> DenNodes
+denNodesOfOrigin (MkOrigin inserted appArmed _) =
+  MkDenNodes (filter (\p => not (elem p appArmed)) (map fst inserted))
 
 export
 originOf : Origin -> JsonPath -> JsonPath
-originOf (MkOrigin inserted _) p = case findFirst (\(x, _) => isPrefixOf x p) inserted of
+originOf (MkOrigin inserted _ _) p = case findFirst (\(x, _) => isPrefixOf x p) inserted of
   Found (_, q) => q
   Missing => p
 
@@ -937,7 +973,7 @@ originOf (MkOrigin inserted _) p = case findFirst (\(x, _) => isPrefixOf x p) in
 ||| flow it stands for; every other node is the author's own, numbered as the author's description numbers it.
 export
 renumbered : Origin -> Placed -> Placed
-renumbered (MkOrigin _ ins) p = renumber ins p
+renumbered (MkOrigin _ _ ins) p = renumber ins p
 
 -- Expansion -----------------------------------------------------------------------------------------------------------
 
@@ -1010,6 +1046,7 @@ record FlowDecls where
   relations    : List RelationDesc
   constraints  : List ConstraintDesc
   programs     : List UpdateProgramDesc
+  taggedPrograms : List (ProgramArms, UpdateProgramDesc)
   queries      : List QueryDesc
   snapshots    : List SnapshotDesc
   policies     : List PolicyDesc
@@ -1064,13 +1101,16 @@ flowDecls appPrograms appQueries appSnapshots at w c = unlowerable `andThen` \()
   let inputList = inputsList inputs
       outputList = outputsList outputs
       relations = moduleRelations m ++ awaitingDecls ns f inputs ++ map (.relation) rs ++ (case rs of { [] => []; _ => [unadmittedRelation ns] }) ++ concatMap (\q => seatDecls q.seat ++ map (.declared) q.sequences) rs ++ map (.declared) inputList ++ concatMap (.seqRelations) inputList ++ concatMap (.relations) outputList
-      programs = map snd (neToList (attemptPrograms m (awaitingOf f) (boundingOf f) cl (retriesOf f) (waitsOf f))) ++ failProgram ns cl f ++ commits ++ [finishProgram ns f] ++ map (.program) rs ++ admit
+      taggedProgs = map (\(_, p) => (DenArms, p)) (neToList (attemptPrograms m (awaitingOf f) (boundingOf f) cl (retriesOf f) (waitsOf f)))
+                      ++ map (DenArms,) (failProgram ns cl f) ++ commits ++ [(DenArms, finishProgram ns f)]
+                      ++ map (\q => (DenArms, q.program)) rs ++ map (DenArms,) admit
+      programs = map snd taggedProgs
       enumerations = moduleEnumerations m ++ standingEnumerations ns ++ vs.enumerations ++ concatMap (.enumerations) outputList
       constraints = moduleConstraints m ++ concatMap (\q => concatMap (.constraints) q.sequences) rs ++ concatMap (.constraints) inputList ++ concatMap (.constraints) outputList in
   both (readsOf at f appQueries appSnapshots inputs) (both (gatherAll (dueQuery at ns f inputs) (kinds f.sigs)) (gatherAll (expiredQuery at ns f) (kinds f.sigs)))
   `andThen` \((taskReads, snapshotReads), (dues, expired)) =>
   both (endingsOf at ns f inputs outputs) (standingOf at ns f rs) `andThen` \((endingsReads, endingsQueries), (standingReads, standingQueries)) =>
-  let loads = any (\p => case p.mode of { ModeLoad => True; ModeCall => False }) commits
+  let loads = any (\(_, p) => case p.mode of { ModeLoad => True; ModeCall => False }) commits
       reads = taskReads ++ dues ++ expired ++ (case boundingOf f of { Unbounded => []; Bounded => [firstFreeQuery ns] }) ++ endingsQueries ++ standingQueries
               ++ (if loads then [endedQuery ns] else []) in
   -- Two censuses: relations, programs, queries and enumerations share one namespace (a relation's row type is a
@@ -1081,7 +1121,7 @@ flowDecls appPrograms appQueries appSnapshots at w c = unlowerable `andThen` \()
   manifestOf at ns f outputs (map (\p => (DeclUpdateProgram, p.name)) programs ++ map (\q => (DeclQuery, q.name)) reads
                                 ++ map (\s => (DeclSnapshot, s.name)) snapshotReads)
   `andThen` \manifest =>
-  Done (MkFlowDecls at f.stem f.writer enumerations relations constraints programs reads snapshotReads
+  Done (MkFlowDecls at f.stem f.writer enumerations relations constraints programs taggedProgs reads snapshotReads
     (concatMap (grantsOf f.writer) relations) ({ endings := endingsReads, standings := standingReads } manifest) (concatMap (\q => q.relation :: map (.declared) q.sequences) rs)
     (case rs of { [] => []; _ => unadmittedRelation ns :: filter (\r => r.name == ns.relation RAdmission) (moduleRelations m) })
     (map (\q => (q.rootKind.name, q.program.name)) rs)
@@ -1103,23 +1143,40 @@ appended i sec base adds = go (length base) base adds []
       let here = map (\d => (sectionPath i sec d, at)) (rangeFrom k (length ys)) in
       go (k + length ys) (acc ++ ys) rest (origin ++ here)
 
+||| Update programs appended after `base` at layer `i`: every appended program's path paired with its flow's, plus
+||| the paths of programs tagged `AppArms` (commit-through programs carrying author-named expected conflicts).
+appendedPrograms : Nat -> List UpdateProgramDesc -> List (JsonPath, List (ProgramArms, UpdateProgramDesc))
+                -> (List UpdateProgramDesc, List (JsonPath, JsonPath), List JsonPath)
+appendedPrograms i base adds = go (length base) base adds [] []
+  where
+    go : Nat -> List UpdateProgramDesc -> List (JsonPath, List (ProgramArms, UpdateProgramDesc))
+      -> List (JsonPath, JsonPath) -> List JsonPath
+      -> (List UpdateProgramDesc, List (JsonPath, JsonPath), List JsonPath)
+    go _ acc [] origin appArmed = (acc, origin, appArmed)
+    go k acc ((at, ys) :: rest) origin appArmed =
+      let indexedYs = zip (rangeFrom k (length ys)) ys
+          here = map (\(d, _) => (sectionPath i SecUpdatePrograms d, at)) indexedYs
+          hereApp = mapMaybe (\(d, (arms, _)) => case arms of { AppArms => Just (sectionPath i SecUpdatePrograms d); DenArms => Nothing }) indexedYs in
+      go (k + length ys) (acc ++ map snd ys) rest (origin ++ here) (appArmed ++ hereApp)
+
 ||| A schema layer with its flows' declarations appended (after the author's, so no author's node moves), any requester
 ||| policies for base-layer flows appended to its policies, each flow's lock groups its own, and each flow's writer
 ||| granted its requests.
-expandLayer : Nat -> SchemaDesc -> List FlowDecls -> List (JsonPath, List PolicyDesc) -> Outcome (SchemaDesc, List (JsonPath, JsonPath))
-expandLayer _ s [] [] = Done (s, [])
+expandLayer : Nat -> SchemaDesc -> List FlowDecls -> List (JsonPath, List PolicyDesc)
+           -> Outcome (SchemaDesc, List (JsonPath, JsonPath), List JsonPath)
+expandLayer _ s [] [] = Done (s, [], [])
 expandLayer i s ds extraPolicies =
   let (es, o1) = appended i SecEnumerations s.enumerations (map (\d => (d.at, d.enumerations)) ds)
       (rs, o2) = appended i SecRelations s.relations (map (\d => (d.at, d.relations)) ds)
       (cs, o3) = appended i SecConstraints s.constraints (map (\d => (d.at, d.constraints)) ds)
-      (ps, o4) = appended i SecUpdatePrograms s.updatePrograms (map (\d => (d.at, d.programs)) ds)
+      (ps, o4, appArmed) = appendedPrograms i s.updatePrograms (map (\d => (d.at, d.taggedPrograms)) ds)
       (qrs, o7) = appended i SecQueries s.queries (map (\d => (d.at, d.queries)) ds)
       (sns, o8) = appended i SecSnapshots s.snapshots (map (\d => (d.at, d.snapshots)) ds)
       (qs, o5) = appended i SecPolicies s.policies (map (\d => (d.at, d.policies)) ds ++ extraPolicies)
       (ls, o6) = appended i SecLockGroups s.lockGroups (map (\d => (d.at, d.lockGroups)) ds) in
   grant s.principals ds `andThen` \pr =>
   Done ({ enumerations := es, relations := rs, constraints := cs, updatePrograms := ps, policies := qs
-        , lockGroups := ls, principals := pr, queries := qrs, snapshots := sns } s, o1 ++ o2 ++ o3 ++ o4 ++ o5 ++ o6 ++ o7 ++ o8)
+        , lockGroups := ls, principals := pr, queries := qrs, snapshots := sns } s, o1 ++ o2 ++ o3 ++ o4 ++ o5 ++ o6 ++ o7 ++ o8, appArmed)
   where
     grant : List PrincipalDesc -> List FlowDecls -> Outcome (List PrincipalDesc)
     grant prs [] = Done prs
@@ -1244,6 +1301,7 @@ record LayerExpanded where
   constructor MkLayerExpanded
   schema        : SchemaDesc
   origin        : List (JsonPath, JsonPath)
+  appArmed      : List JsonPath
   decls         : List FlowDecls
   extraPolicies : List (JsonPath, List PolicyDesc)
 
@@ -1259,7 +1317,7 @@ expandFlows : SemanticDesc -> Outcome Expanded
 expandFlows d = case flowPaths d of
   -- no flow declares a root, so a principal requesting one is refused at its entry
   [] => gatherAll (\(i, s) => both (resolvedPrincipals i s.principals []) (resolveLayer i noVisibleRoots s)) (neToList (indexedLayers d)) `andThen` \_ =>
-    Done (MkExpanded d (MkOrigin [] []) [])
+    Done (MkExpanded d (MkOrigin [] [] []) [])
   (p :: ps) => checkFlows (p :: ps) `andThen` \cs =>
     let paired = splitChecked (neToList (indexedLayers d)) cs.flows in
     -- Pass 1: per-layer own FlowRoots, then resolve every layer against its transitive bases' + own FlowRoots
@@ -1293,8 +1351,8 @@ expandFlows d = case flowPaths d of
                                               [] => []
                                               ep => [(fd.at, ep)]) baseFds
           s' = { principals := prs, updatePrograms := lm.marked } lm.schema in
-      expandLayer lm.index s' fds extraPolicies `andThen` \(sOut, oOut) =>
-      Done (MkLayerExpanded sOut oOut fds extraPolicies)) markedAll
+      expandLayer lm.index s' fds extraPolicies `andThen` \(sOut, oOut, appOut) =>
+      Done (MkLayerExpanded sOut oOut appOut fds extraPolicies)) markedAll
     `andThen` \expandedLayers =>
     case expandedLayers of
       [] => Internal (MkIce InDenLower (Missed (LookupMember MLayer WholeInstallation)))
@@ -1304,9 +1362,10 @@ expandFlows d = case flowPaths d of
           Right expanded =>
             let allExp = e0 :: rest
                 origin = concatMap (.origin) allExp
+                appArmed = concatMap (.appArmed) allExp
                 perLayer = map (\le => (le.decls, le.extraPolicies)) allExp
                 manifests = concatMap (map (.manifest) . (.decls)) allExp in
-            Done (MkExpanded expanded (MkOrigin origin (insertionsOf d expanded perLayer)) manifests)
+            Done (MkExpanded expanded (MkOrigin origin appArmed (insertionsOf d expanded perLayer)) manifests)
           Left _ => Internal (MkIce InDenLower (Missed (LookupMember MLayer WholeInstallation)))
   where
     splitChecked : List (Nat, SchemaDesc) -> List CheckedFlow -> List LayerFlows

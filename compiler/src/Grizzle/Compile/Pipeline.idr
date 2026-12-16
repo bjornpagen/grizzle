@@ -261,9 +261,10 @@ fromOrigin o (Refused rs) = Refused (neMap author rs)
       _ => r
 fromOrigin _ other = other
 
--- The programs den's lowering inserted: their nodes, by their paths (an update program there names den's arms).
+-- The programs den's lowering inserted whose arms belong to den's closed vocabulary (excluding commit-through
+-- programs carrying their app update program's author-named expected conflicts).
 denNodesOf : Origin -> DenNodes
-denNodesOf o = MkDenNodes (map fst (originEntries o))
+denNodesOf = denNodesOfOrigin
 
 -- The installation's description with its den flows lowered (expandFlows: each flow's relations, constraints and
 -- programs added beside the author's), checked: refusals of a node the lowering added stand at its flow, and the

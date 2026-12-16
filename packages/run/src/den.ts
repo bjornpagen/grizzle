@@ -28,7 +28,13 @@ import {
 	Record as Rec
 } from "effect"
 import { Deadline, remaining } from "#run/deadline.ts"
-import { CommitUnknown, type ReadError, type RefusalKeys, type Refused, type WriteError } from "#run/errors.ts"
+import {
+	CommitUnknown,
+	type ReadError,
+	type RefusalKeys,
+	type Refused,
+	type WriteError
+} from "#run/errors.ts"
 import type { Principal } from "#run/principal.ts"
 import type { Load, Read, Write } from "#run/program.ts"
 import { type DocumentOutcome, type LoadOutcome, load, read, write } from "#run/run.ts"
@@ -903,6 +909,35 @@ export const bind =
 	(who) =>
 		Effect.map(write(program, input, who), holderEnded)
 
+/** Narrows a write outcome with expected conflict arms to its committed arm. */
+const isWriteCommitted = <Row extends HolderEndRow, A extends { readonly tag: string }>(
+	answer: { readonly tag: "committed"; readonly row: Row } | A
+): answer is { readonly tag: "committed"; readonly row: Row } =>
+	answer.tag === "committed" && "row" in answer
+
+/**
+ * One end program with expected conflicts (a commit through an app write that expects keys), bound with its input:
+ * a committed call reads its end back as `bind` does; a met expected conflict rolled the call back whole and runs
+ * `onExpected` (den's own done end without the app's rows, or the kind's fail end).
+ */
+export const bindExpected =
+	<
+		I,
+		Row extends HolderEndRow,
+		A extends { readonly tag: string },
+		Ks extends RefusalKeys,
+		L extends string,
+		R extends string
+	>(
+		program: Write<I, { readonly tag: "committed"; readonly row: Row } | A, Ks, L, R>,
+		input: I,
+		onExpected: (answer: A) => Bound<L, R>
+	): Bound<L, R> =>
+	(who) =>
+		Effect.flatMap(write(program, input, who), (answer) =>
+			isWriteCommitted(answer) ? Effect.succeed(holderEnded(answer.row)) : onExpected(answer)(who)
+		)
+
 /** The key an attempt's end is read by. */
 export interface AttemptRefKeys {
 	readonly root: Uint8Array
@@ -917,16 +952,13 @@ const isCommitted = <Ks extends RefusalKeys, A>(
 	readonly tag: "committed"
 	readonly documents: ReadonlyArray<DocumentOutcome<Ks, Exclude<A, { readonly tag: "committed" }>>>
 } =>
-	typeof outcome === "object" &&
-	outcome !== null &&
-	"tag" in outcome &&
-	outcome.tag === "committed"
+	typeof outcome === "object" && outcome !== null && "tag" in outcome && outcome.tag === "committed"
 
 /**
  * One end program that is a load (a commit through the app's load: its rows staged by COPY), bound with its input:
- * the load writes its one document, refuses it (the document's refusal, as the program's own call would fail), or maps
- * an expected conflict (whole-load or per-document) through `onExpected`; when the document applied, the attempt's end
- * is read after commit by the flow's Ended query (a transport or deadline failure on that post-commit read is
+ * the load writes its one document, refuses it (the document's refusal, as the program's own call would fail), or runs
+ * `onExpected` on an expected conflict (whole-load or per-document); when the document applied, the attempt's end is
+ * read after commit by the flow's Ended query (a transport or deadline failure on that post-commit read is
  * CommitUnknown, never a retry-safe Unavailable).
  */
 export const bindLoad =
@@ -935,13 +967,13 @@ export const bindLoad =
 		params: P,
 		document: D,
 		ended: Read<AttemptRefKeys, ReadonlyArray<{ readonly how: EndHow }>, L, R>,
-		onExpected: (answer: Exclude<A, { readonly tag: "committed" }>) => EndOutcome
+		onExpected: (answer: Exclude<A, { readonly tag: "committed" }>) => Bound<L, R>
 	): Bound<L, R> =>
 	(who) =>
 		Effect.gen(function* () {
 			const outcome = yield* load(program, params, [document], who)
 			if (!isCommitted(outcome)) {
-				return onExpected(outcome)
+				return yield* onExpected(outcome)(who)
 			}
 			const [first, ...rest] = outcome.documents
 			if (first === undefined || rest.length > 0) {
@@ -953,7 +985,7 @@ export const bindLoad =
 				case "Refused":
 					return yield* first.refusal
 				case "Expected":
-					return onExpected(first.answer)
+					return yield* onExpected(first.answer)(who)
 				case "Applied":
 					break
 			}

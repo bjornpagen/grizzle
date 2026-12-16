@@ -36,6 +36,7 @@ ir run grizzle-catalogue-test CatalogueRun
 ir run grizzle-check-test CheckRun ElabRun SideRun DerivedRun BundleRun RoutePathTest KeysTest
 ir run grizzle-claims-test ClaimsRun
 ir run grizzle-computed-test ComputedRun
+ir run grizzle-den-commit-conflict-test DenCommitConflictRun
 ir built grizzle-digest-probes DigestProbes
 ir built grizzle-frame-probes FrameProbes
 ir built grizzle-helper-probes HelperProbes

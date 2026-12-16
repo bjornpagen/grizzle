@@ -326,6 +326,12 @@ flowDoc (StemsMeet a b) = "the flows " <+> named a <+> " and " <+> named b <+> "
 flowDoc (RootsMeet r other) = "the root " <+> named r <+> " is declared by the flow " <+> named other <+> " of the same layer too"
 flowDoc (ClockOfNoParameter k p x) =
   "the commit of " <+> named k <+> " binds " <+> unresolved x <+> " to the clock, which " <+> named p <+> " declares as no scalar parameter"
+flowDoc (CommitConflictTwice k a) =
+  "the commit of " <+> named k <+> " maps the expected conflict arm " <+> named a <+> " twice"
+flowDoc (CommitConflictMissing k p a) =
+  "the commit of " <+> named k <+> " through " <+> named p <+> " leaves its expected conflict arm " <+> named a <+> " unmapped"
+flowDoc (CommitConflictUnknown k p a) =
+  "the commit of " <+> named k <+> " maps " <+> unresolved a <+> ", which " <+> named p <+> " does not declare as an expected conflict arm"
 flowDoc (BadPrecondition r p) = "the precondition of " <+> named r <+> " " <+> flowPreconditionDoc p
 
 ||| A stable builtin, as PostgreSQL spells the cast it is.
@@ -947,6 +953,8 @@ unimplementedDoc (DenInputTaggedField k f) =
   "den kind " <+> Quote (QName k.text) <+> "'s input tagged field " <+> Quote (QName f.text)
 unimplementedDoc (DenCommitStrata k u) =
   "den kind " <+> Quote (QName k.text) <+> "'s commit through " <+> Quote (QName u.text) <+> ", a program of strata or lets"
+unimplementedDoc (DenCommitConflictTypedFail k u a) =
+  "den kind " <+> Quote (QName k.text) <+> "'s commit through " <+> Quote (QName u.text) <+> " mapping expected conflict arm " <+> Quote (QName a.text) <+> " to failed on a kind with a typed failure"
 unimplementedDoc (DenCommitChangeReadsNoParameter k u r q) =
   "den kind " <+> Quote (QName k.text) <+> "'s commit through " <+> Quote (QName u.text) <+> ", whose change of " <+> Quote (QName r.text) <+> " reads no relation parameter " <+> Quote (QName q.text)
 unimplementedDoc (DenCommitChangeUnguarded k u r) =

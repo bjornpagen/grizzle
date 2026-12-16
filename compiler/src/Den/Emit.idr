@@ -12,6 +12,7 @@ import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.UserName
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Emit.TsAst
@@ -89,18 +90,33 @@ outputOf cs s =
   TRecord (own ++ map arm cs)
 
 ||| The call of an end's program with its input, each member written out from the keys `k`, the chosen arm of the
-||| output `o`, or the output: `R.den.bind`, or for a load `R.den.bindLoad` with the flow's Ended query (`ended`),
-||| which reads the end the load wrote.
-callOf : List (Served ev) -> Name -> List (Name, Name) -> Served ev -> Outcome TsExpr
-callOf ps ended cs s = exportedName (exportName s.spec) `andThen` \p =>
-  case shape s.spec of
-    LoadCase _ _ _ [] =>
+||| output `o`, or the output: `R.den.bind`, `R.den.bindExpected` when a write has expected conflicts mapped to den's
+||| fallback end, or `R.den.bindLoad` for a load with the flow's Ended query (`ended`).
+callOf : List (Served ev) -> Name -> List (Name, Name) -> List (Name, Name) -> Served ev -> Outcome TsExpr
+callOf ps ended cs conflicts s = exportedName (exportName s.spec) `andThen` \p =>
+  case (shape s.spec, conflicts) of
+    (LoadCase _ _ _ [], []) =>
       let params' = EObject (map member (filter isField (input s.spec)))
           doc' = EObject (map member (filter (not . isField) (input s.spec)))
           noExpected = EArrow [tsNameLit "a"] (EName (tsNameLit "a")) in
       mapOutcome (\(q, _) => ERun DenBindLoad [EName p, params', doc', q, noExpected]) (programIn ps ended)
-    LoadCase _ _ _ (_ :: _) => ice (Unproduced ShapeDeclarationRefusal WholeInstallation)
-    _ => Done (ERun DenBind [EName p, EObject (map member (input s.spec))])
+    (LoadCase _ _ _ expected@(_ :: _), c0 :: cs') =>
+      if covers expected (c0 :: cs')
+        then let params' = EObject (map member (filter isField (input s.spec)))
+                 doc' = EObject (map member (filter (not . isField) (input s.spec))) in
+             both (programIn ps ended) (onExpectedExpr c0 cs')
+               `andThen` \((q, _), handler) => Done (ERun DenBindLoad [EName p, params', doc', q, handler])
+        else ice (Unproduced ShapeDeclarationRefusal WholeInstallation)
+    (LoadCase _ _ _ _, _) => ice (Unproduced ShapeDeclarationRefusal WholeInstallation)
+    (WriteCase _ _ _ [], []) => Done (ERun DenBind [EName p, EObject (map member (input s.spec))])
+    (WriteCase _ _ _ expected@(_ :: _), c0 :: cs') =>
+      if covers expected (c0 :: cs')
+        then mapOutcome (\handler => ERun DenBindExpected [EName p, EObject (map member (input s.spec)), handler])
+                        (onExpectedExpr c0 cs')
+        else ice (Unproduced ShapeDeclarationRefusal WholeInstallation)
+    (WriteCase _ _ _ _, _) => ice (Unproduced ShapeDeclarationRefusal WholeInstallation)
+    (_, []) => Done (ERun DenBind [EName p, EObject (map member (input s.spec))])
+    (_, _ :: _) => ice (Unproduced ShapeDeclarationRefusal WholeInstallation)
   where
     isField : InputMember -> Bool
     isField (FieldInput _ _) = True
@@ -110,11 +126,26 @@ callOf ps ended cs s = exportedName (exportName s.spec) `andThen` \p =>
       FromKeys => EProp (EName (tsNameLit "k")) (memberName m)
       FromArm f a => EProp (EProp (EName (tsNameLit "o")) (propKey f.text)) a
       FromOutput => EProp (EName (tsNameLit "o")) (memberName m))
+    covers : List ExpectedArmSpec -> List (Name, Name) -> Bool
+    covers exps mps =
+      all (\e => any (\(a, _) => a.text == identNameText e.arm) mps) exps
+      && all (\(a, _) => any (\e => identNameText e.arm == a.text) exps) mps
+    fallbackCall : Name -> Outcome TsExpr
+    fallbackCall fbName = servedIn ps fbName `andThen` \fb =>
+      mapOutcome (\fp => ERun DenBind [EName fp, EObject (map member (input fb.spec))]) (exportedName (exportName fb.spec))
+    dispatchExpected : (Name, Name) -> List (Name, Name) -> Outcome TsExpr
+    dispatchExpected (_, fb) [] = fallbackCall fb
+    dispatchExpected (arm, fb) (next :: rest) =
+      both (fallbackCall fb) (dispatchExpected next rest) `andThen` \(yes, no) =>
+      Done (ECond (EEq (EProp (EName (tsNameLit "a")) "tag") (EString arm.text)) yes no)
+    onExpectedExpr : (Name, Name) -> List (Name, Name) -> Outcome TsExpr
+    onExpectedExpr (_, fb) [] = mapOutcome (EArrow [tsNameLit "_a"]) (fallbackCall fb)
+    onExpectedExpr c0 (c1 :: rest) = mapOutcome (EArrow [tsNameLit "a"]) (dispatchExpected c0 (c1 :: rest))
 
 ||| An end's programs, each with the choices that select it, outermost field first.
 leavesOf : List (Served ev) -> List (Name, Name) -> EndPrograms -> Outcome (List (List (Name, Name), Served ev))
 armLeaves : List (Served ev) -> List (Name, Name) -> Name -> List (Name, EndPrograms) -> Outcome (List (List (Name, Name), Served ev))
-leavesOf ps cs (Whole p) = mapOutcome (\s => [(cs, s)]) (servedIn ps p)
+leavesOf ps cs (Whole p _) = mapOutcome (\s => [(cs, s)]) (servedIn ps p)
 leavesOf ps cs (ByArm fld (MkNonEmpty (t, e) rest)) =
   both (leavesOf ps (cs ++ [(fld, t)]) e) (armLeaves ps cs fld rest) `andThen` \(x, xs) => Done (x ++ xs)
 armLeaves _ _ _ [] = Done []
@@ -124,7 +155,7 @@ armLeaves ps cs fld ((t, e) :: rest) = both (leavesOf ps (cs ++ [(fld, t)]) e) (
 ||| taken where the others are not (TypeScript narrows the output's field in each branch).
 dispatchOf : List (Served ev) -> Name -> List (Name, Name) -> EndPrograms -> Outcome TsExpr
 armsDispatch : List (Served ev) -> Name -> List (Name, Name) -> Name -> Name -> EndPrograms -> List (Name, EndPrograms) -> Outcome TsExpr
-dispatchOf ps ended cs (Whole p) = servedIn ps p `andThen` callOf ps ended cs
+dispatchOf ps ended cs (Whole p conflicts) = servedIn ps p `andThen` callOf ps ended cs conflicts
 dispatchOf ps ended cs (ByArm fld (MkNonEmpty (t, e) rest)) = armsDispatch ps ended cs fld t e rest
 armsDispatch ps ended cs fld t e [] = dispatchOf ps ended (cs ++ [(fld, t)]) e
 armsDispatch ps ended cs fld t e ((t', e') :: rest) =

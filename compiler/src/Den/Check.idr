@@ -152,9 +152,13 @@ readAgain : AgainDesc -> Again
 readAgain AgainUntilSettled = UntilSettled
 readAgain AgainOnce = Once
 
-readCommit : CommitDesc -> Commit
-readCommit CommitNothing = CommitsNothing
-readCommit (CommitThrough u clock _) = Through u (map readClock clock)
+readCommit : Name -> CommitDesc -> Check Commit
+readCommit _ CommitNothing = Right CommitsNothing
+readCommit k (CommitThrough u clock conflicts) = do
+  case firstTwice (map (.arm) conflicts) of
+    Found arm => refuse (CommitConflictTwice k arm)
+    Missing => Right ()
+  Right (Through u (map readClock clock) (map (\c => MkCommitConflict c.arm c.end) conflicts))
   where
     readClock : ClockEntryDesc -> ClockEntry
     readClock c = MkClock c.param
@@ -427,8 +431,9 @@ readTask f t = do
   distinct ItemFounded (map (.relation) t.founded)
   us <- readUses f (SiteTask t.name) t.uses
   due <- readDue t.name input t.due
+  cm <- readCommit t.name t.commit
   Right (MkTaskKind t.name input (readValue t.output) (readFailure t.error) rs as fs us
-           (readAgain t.retry) (readAgain t.waits) due (readCommit t.commit))
+           (readAgain t.retry) (readAgain t.waits) due cm)
   where
     -- a relation parameter bound to the rows of a sequence field: its element is the context's, value or tuple
     readRows : FlowSite -> Value -> Name -> FlowRowsDesc -> Check RowsBind
@@ -466,8 +471,9 @@ readFinish : FlowDesc -> Name -> FlowSite -> FinishDesc -> Check Finish
 readFinish f owner site d = do
   k <- finishKindOf owner
   us <- readUses f site d.uses
+  cm <- readCommit k d.commit
   Right (MkFinishKind k (readValue d.output) (readFailure d.error) us
-           (readAgain d.retry) (readAgain d.waits) (readCommit d.commit))
+           (readAgain d.retry) (readAgain d.waits) cm)
 
 readGroup : FlowDesc -> TaskGroupDesc -> Check GroupKind
 readGroup f g = do

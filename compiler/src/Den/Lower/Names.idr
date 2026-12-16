@@ -779,6 +779,9 @@ data ComposedName : (0 s : FlowSigs) -> Type where
   ||| A kind's end, by the arm it writes of each tagged field of its value, in field order (none for a value of no
   ||| tagged field): `<Commit|Fail><Kind><Arm1>..<Armn>`.
   EndProgram : KindIx s -> End -> (arms : List Name) -> ComposedName s
+  ||| A kind's den-only done fallback, run without the app's rows when a commit-through program meets an expected
+  ||| conflict mapped to `done`: `Done<Kind><Arm1>..<Armn>`.
+  DoneOnlyProgram : KindIx s -> (arms : List Name) -> ComposedName s
   ReadQuery : Fin s.nTasks -> (read : Name) -> ComposedName s
   ||| A task input's inclusion in a relation it is founded on (`<Task>InputFoundedOn<Relation>`).
   InputFounded : NodeIx s -> (relation : Name) -> ComposedName s
@@ -842,6 +845,7 @@ composedWord s (ArmDecl k r f t p) =
 composedWord s (EndProgram k e a) =
   (case e of { Commits => "Commit"; Fails => "Fail" }) ++ (kindName s k).text
     ++ concatMap (.text) a
+composedWord s (DoneOnlyProgram k a) = "Done" ++ (kindName s k).text ++ concatMap (.text) a
 composedWord s (ReadQuery i r) = "Read" ++ (taskAt s i).name.text ++ capitalised r
 composedWord s (StandingQuery i) = "Standing" ++ (rootAt s i).name.text
 composedWord s (RootsQuery i) = "Roots" ++ (rootAt s i).name.text

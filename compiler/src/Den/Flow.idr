@@ -323,12 +323,19 @@ record ClockEntry where
   param      : Name
   resolution : ClockResolution
 
+||| How a commit through an update program maps one of that program's expected conflict arms to the kind's end.
+public export
+record CommitConflict where
+  constructor MkCommitConflict
+  arm : Name
+  end : ConflictEnd
+
 ||| What a task's or a finish's commit writes beside den's own facts: nothing, or an update program of the flow's
-||| writer principal, in the same call and transaction.
+||| writer principal, in the same call and transaction, with each of its expected conflicts mapped to the kind's end.
 public export
 data Commit : Type where
   CommitsNothing : Commit
-  Through        : (updateProgram : Name) -> List ClockEntry -> Commit
+  Through        : (updateProgram : Name) -> List ClockEntry -> List CommitConflict -> Commit
 
 -- Kinds' signatures ------------------------------------------------------------------------------------------------
 
