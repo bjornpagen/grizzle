@@ -3,8 +3,11 @@
  * (`migrations/<root>/<n>_<name>/`, by ordinal) to the database the process's PostgreSQL environment names (PGHOST,
  * PGDATABASE, ...), over one non-pipelined client, with the history statements of each installation's generated admin
  * module (`admin/<root>.ts`, packages/run's Admin), in ONE transaction, publishers before their readers (`migrate`).
- * Each installation's history lock is taken NOWAIT in it and, while another session holds one (55P03), the transaction
- * is retried until the lock-wait budget, a monotonic deadline, runs out (Busy); each installation's recorded
+ * Each installation's history lock is taken NOWAIT in it, every transaction attempt bounds PostgreSQL lock waits with
+ * `SET LOCAL lock_timeout` (capped per attempt so a pending `ACCESS EXCLUSIVE` DDL request never wedges PostgreSQL's
+ * FIFO lock queue behind a slow reader), and any `55P03` lock refusal (history lock, retirement barrier, or DDL file
+ * lock timeout) rolls back and retries until the lock-wait budget, a monotonic deadline, runs out (`Busy` or
+ * `RetirementBusy`); each installation's recorded
  * generations are read and held against its folders (every earlier folder's and none of this one's: pending; every
  * earlier folder's and exactly this one's, its receipts its files': already applied; anything else: Diverged,
  * refused). A pending folder holds every contract its snapshot accepts and each of its members, writes its generation
@@ -516,6 +519,44 @@ const holdsMembers = (
 	})
 
 /**
+ * The longest one attempt of `grizzle migrate` may wait in PostgreSQL's lock queue (`SET LOCAL lock_timeout`): a
+ * pending `ACCESS EXCLUSIVE` DDL request sits behind any active reader and blocks every incoming query behind it in
+ * PostgreSQL's FIFO lock queue, so each attempt yields after at most this window, rolls back (releasing waiting
+ * application queries), and retries cleanly within the caller's `--lock-wait` budget.
+ *
+ * @limitKind provisional
+ * @owner grizzle's migration applier (packages/cli/src/apply.ts)
+ * @unit milliseconds
+ * @scope one transaction attempt's PostgreSQL `SET LOCAL lock_timeout` inside `migrate`
+ * @guards without a per-attempt cap below `--lock-wait`, an `ACCESS EXCLUSIVE` DDL statement behind a slow reader
+ *   holds PostgreSQL's FIFO lock queue for the whole `--lock-wait` (or forever when unset), stalling production traffic
+ * @measure run an `ACCESS EXCLUSIVE` DDL migration against a populated PostgreSQL 19 table under steady read/write
+ *   traffic beside a 5 s slow reader at 100, 250, 500, 1_000 and 2_000 ms attempt caps and keep the largest cap whose
+ *   p99 application query stall stays under the login SLA
+ * @origin PGL-04 pre-go-live lock safety audit (06-grizzle-apply-lock-timeout-and-retirement-retry.patch)
+ * @recorded 2026-12-15
+ */
+const attemptLockTimeoutMaxMillis = 1_000
+
+const nanosPerMillisecond = 1_000_000n
+
+/**
+ * One attempt's `SET LOCAL lock_timeout` in milliseconds: at least 1 ms (never 0, which disables PostgreSQL's
+ * `lock_timeout`) and at most `attemptLockTimeoutMaxMillis`.
+ */
+export const attemptLockTimeoutMillis = (remainingNanos: bigint): number => {
+	const remainingMillis = remainingNanos / nanosPerMillisecond
+	if (remainingMillis <= 1n) {
+		return 1
+	}
+	const maxMillis = BigInt(attemptLockTimeoutMaxMillis)
+	return Number(remainingMillis < maxMillis ? remainingMillis : maxMillis)
+}
+
+const isLockNotAvailable = (failure: Failure): boolean =>
+	failure.tag === "Server" && failure.code.tag === SqlStateCode.LockNotAvailable
+
+/**
  * What a pending folder writes, in its transaction, beside its files: every contract the snapshot accepts and each of
  * its members, the folder's generation, one receipt per file (its ordinal the history's next, `first` the first's),
  * the files themselves in name order, and, after `serve` (the installation's install or state move), the accepted
@@ -533,7 +574,16 @@ const writeFolder = (
 	Effect.gen(function* () {
 		const at = `migrations/${root}/${f.folder}`
 		for (const x of f.files) {
-			yield* utility(db, `${at}/${x.file}`, x.text)
+			yield* Effect.tryPromise({
+				try: () => db.utility(x.text),
+				catch: failureOf
+			}).pipe(
+				Effect.catch((failure) =>
+					isLockNotAvailable(failure)
+						? cliError(new Busy({ root, refusals: 1 }))
+						: Effect.fail(faultOf(`${at}/${x.file}`, failure))
+				)
+			)
 		}
 		for (const c of stated.accepted) {
 			yield* statement(db, `${root}: holding the contract ${c.id}`, h.contract.text, [bytea(c.id)])
@@ -766,9 +816,10 @@ const applyFolder = (
 			)
 			/**
 			 * A folder retiring a contract the previous generation accepts first takes the retirement barrier: the accepted
-			 * contracts and the leases ACCESS EXCLUSIVE NOWAIT, so no call is past its call gate while it retires (one that is
-			 * refuses this migration at once, GZ0931, and its transaction leaves the history as it was), and every call gated
-			 * after it commits reads the retirement. The leases are read under the barrier.
+			 * contracts and the leases ACCESS EXCLUSIVE NOWAIT, so no call is past its call gate while it retires (a 55P03
+			 * rolls the attempt back and retries cleanly within `--lock-wait`, refusing GZ0931 once the budget runs out so
+			 * the history stays as it was), and every call gated after it commits reads the retirement. The leases are read
+			 * under the barrier.
 			 */
 			const retired = Arr.filter(
 				previous.value.stated.accepted,
@@ -780,7 +831,7 @@ const applyFolder = (
 					catch: failureOf
 				}).pipe(
 					Effect.catch((failure) =>
-						failure.tag === "Server" && failure.code.tag === SqlStateCode.LockNotAvailable
+						isLockNotAvailable(failure)
 							? cliError(new RetirementBusy({ at, contracts: Arr.map(retired, (c) => c.id) }))
 							: Effect.fail(faultOf(`${root}: taking the retirement barrier`, failure))
 					)
@@ -945,14 +996,16 @@ type Decided = ReadonlyArray<Readonly<{ at: string; decision: Decision }>>
  * `grizzle migrate`: every installation's committed folders applied in ONE transaction, publishers before their
  * readers, so a bundle's installations (a publisher, the readers its publications are offered to) install and change
  * together or not at all. Before it, each installation's superuser-only extensions are read (extensionsPresent). In
- * it, every installation by ascending root, one global order (so two migrations never wait on each other in a cycle):
- * its owner fence (fenced), then its history lock NOWAIT (lockOf: a fresh installation has none yet); while another
- * session holds any of them (55P03) the transaction is rolled back and asked again until the lock-wait budget, a
- * monotonic deadline, runs out (Busy). Then each installation's folders are decided in order, publishers first
- * (applyFolder, whose leases are read and held against the accepted contracts under the lock, in this transaction; a
- * fresh installation's later folders find the internals its first created in this transaction), and the transaction
- * COMMITs when any folder was pending, or is rolled back, a no-op, when every one was already applied. Any error but
- * the lock's rolls it back and is answered, never retried.
+ * it, each attempt bounds PostgreSQL lock waits with `SET LOCAL lock_timeout` (capped at `attemptLockTimeoutMaxMillis`
+ * so a pending `ACCESS EXCLUSIVE` DDL request never wedges PostgreSQL's FIFO lock queue behind a slow reader), then
+ * visits every installation by ascending root, one global order (so two migrations never wait on each other in a
+ * cycle): its owner fence (fenced), then its history lock NOWAIT (lockOf: a fresh installation has none yet). Each
+ * installation's folders are then decided in order, publishers first (applyFolder, whose leases are read and held
+ * against the accepted contracts under the lock, in this transaction; a fresh installation's later folders find the
+ * internals its first created in this transaction). Any `55P03` lock refusal (history lock, retirement barrier, or DDL
+ * file lock timeout) rolls the transaction back and retries until the lock-wait budget, a monotonic deadline, runs out
+ * (`Busy` or `RetirementBusy`). The transaction COMMITs when any folder was pending, or is rolled back, a no-op, when
+ * every one was already applied. Any other error rolls it back and is answered, never retried.
  */
 export const migrate = (
 	project: Project,
@@ -1028,7 +1081,15 @@ export const migrate = (
 				})
 			const attempt = (refusals: number): Effect.Effect<Decided, CliError> =>
 				Effect.gen(function* () {
+					const remainingMillis = attemptLockTimeoutMillis(
+						until - (yield* Clock.monotonicTimeNanos)
+					)
 					yield* utility(db, "beginning the migration", "BEGIN ISOLATION LEVEL READ COMMITTED")
+					yield* utility(
+						db,
+						"bounding migration lock wait",
+						`SET LOCAL lock_timeout = '${String(remainingMillis)}ms'`
+					)
 					const entered = yield* enter.pipe(Effect.tapError(() => rollback))
 					if (entered.kind === "contended") {
 						yield* utility(db, `${entered.root}: rolling back a refused lock`, "ROLLBACK")
@@ -1039,7 +1100,24 @@ export const migrate = (
 						yield* Effect.sleep(Duration.millis(1))
 						return yield* attempt(refusals + 1)
 					}
-					const decided = yield* decide(entered.locked).pipe(Effect.tapError(() => rollback))
+					const outcome = yield* Effect.result(
+						decide(entered.locked).pipe(Effect.tapError(() => rollback))
+					)
+					if (Result.isFailure(outcome)) {
+						const err = outcome.failure
+						if (err.reason._tag === "Busy" || err.reason._tag === "RetirementBusy") {
+							const at = yield* Clock.monotonicTimeNanos
+							if (at < until) {
+								yield* Effect.sleep(Duration.millis(1))
+								return yield* attempt(refusals + 1)
+							}
+							if (err.reason._tag === "Busy") {
+								return yield* cliError(new Busy({ root: err.reason.root, refusals: refusals + 1 }))
+							}
+						}
+						return yield* Effect.fail(err)
+					}
+					const decided = outcome.success
 					yield* Arr.some(decided, (d) => d.decision === "pending")
 						? utility(db, "committing the migration", "COMMIT")
 						: utility(db, "ending a no-op", "ROLLBACK")
