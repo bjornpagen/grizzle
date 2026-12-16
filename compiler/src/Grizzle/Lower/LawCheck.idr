@@ -124,11 +124,18 @@ whereOf : List (Conjunct 0) -> WhereClause 0
 whereOf [] = NoWhere
 whereOf (c :: cs) = WhereExpr (c ::: cs)
 
-items1Of : List (SelectItem 0) -> Outcome (List1 (SelectItem 0))
-items1Of [] = Internal (MkIce InLowerProgram (WasEmpty (EmptyOf MColumn) WholeInstallation))
-items1Of (x :: xs) = Done (x ::: xs)
+-- A 0-column truth/existence row (an existence test's inner side or a disjunction arm whose heading is empty) has no
+-- attributes of its own; in SQL it projects `1 AS c__0`, matching Plan.Project's `AsPlanned` convention for 0-column
+-- rows, so every SELECT, UNION arm, subquery and CTE holds a non-empty select list of uniform name and type (`int4`)
+-- without changing set/bag multiplicity or existence semantics.
+truthItem : SelectItem 0
+truthItem = SelectExpr (Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitInt 1)) (Labelled (spell (FenceColumn 0)))
 
-aliasItems : CatalogRender r -> SqlIdent -> Heading r -> Outcome (List1 (SelectItem 0))
+items1Of : List (SelectItem 0) -> List1 (SelectItem 0)
+items1Of [] = truthItem ::: []
+items1Of (x :: xs) = x ::: xs
+
+aliasItems : CatalogRender r -> SqlIdent -> Heading r -> List1 (SelectItem 0)
 aliasItems render al h =
   items1Of (map (\a => let c = render.catAttribute a.attributeName in SelectExpr (Grizzle.Sql.Ast.ECol al c) (Labelled c)) h.attributes)
 
@@ -143,20 +150,22 @@ latOf : Rel {r} renv cenv h -> LateralMode
 latOf t = if maskIsEmpty (relMask t) then NonLateral else Lateral
 
 -- A SelectStmt as a SelectCore for an arm of UNION: directly if plain single core, else wrapped as a subquery.
-asCore : CatalogRender r -> Heading r -> LateralMode -> SelectStmt 0 -> Nat -> Outcome (SelectCore 0, Nat)
-asCore _ _ _ (MkSelectStmt [] (BodySingle core) [] NoLimit NoOffset) next = Done (core, next)
+asCore : CatalogRender r -> Heading r -> LateralMode -> SelectStmt 0 -> Nat -> (SelectCore 0, Nat)
+asCore _ _ _ (MkSelectStmt [] (BodySingle core) [] NoLimit NoOffset) next = (core, next)
 asCore render h lat stmt next =
   let al = render.catAlias next in
-  mapOutcome (\is => (MkSelectCore SelectAll is [FromSubquery lat stmt al] NoWhere [] NoHaving, S next))
-    (aliasItems render al h)
+  (MkSelectCore SelectAll (aliasItems render al h) [FromSubquery lat stmt al] NoWhere [] NoHaving, S next)
 
--- Constant rows (`AtomValues`) as `unnest(ARRAY[...], ...) AS alias(col1, ...)`.
+-- Constant rows (`AtomValues`) as `unnest(ARRAY[...], ...) AS alias(col1, ...)`. A 0-column heading carries one
+-- `int4` constant per row under `c__0`, preserving exact row multiplicity (empty array for 0 rows, one `1` per row).
 valuesFromItem : {0 r : Roster} -> CatalogRender r -> SqlIdent -> (h : Heading r) -> List (LitRow {r} (attributes h))
               -> Outcome (FromItem 0)
 valuesFromItem render al h rows =
   andThen (gatherAll colArr (colsOf h.attributes rows)) (\arrs =>
     case arrs of
-      [] => Internal (MkIce InLowerProgram (WasEmpty (EmptyOf MColumn) WholeInstallation))
+      [] =>
+        let arr = EArray (TyBuiltin TInt4) (map (\_ => Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitInt 1)) rows) in
+        Done (FromUnnest (arr ::: []) al (FnCols [spell (FenceColumn 0)]))
       (x :: xs) =>
         let colIdents = map (\a => render.catAttribute a.attributeName) h.attributes in
         Done (FromUnnest (x ::: xs) al (FnCols colIdents)))
@@ -241,6 +250,14 @@ hasGroupKey GroupNil = False
 hasGroupKey (GroupKey _ _) = True
 hasGroupKey (GroupAgg _ _ _ rest) = hasGroupKey rest
 
+-- Whether an ungrouped aggregation holds a mean, min or max (defined only over >= 1 input row, so HAVING count(*) > 0).
+needsRows : Grouping {r} ctx fs -> Bool
+needsRows GroupNil = False
+needsRows (GroupKey _ rest) = needsRows rest
+needsRows (GroupAgg Grizzle.Logical.Rel.AggCount _ _ rest) = needsRows rest
+needsRows (GroupAgg Grizzle.Logical.Rel.AggSum _ _ rest) = needsRows rest
+needsRows (GroupAgg _ _ _ _) = True
+
 groupAggSql : Grizzle.Logical.Rel.AggFn -> SqlExpr 0 NotNull -> SqlExpr 0 NotNull
 groupAggSql Grizzle.Logical.Rel.AggCount _ = EAggCountStar
 groupAggSql Grizzle.Logical.Rel.AggSum x = EAggOfGroup (AggUnary Grizzle.Sql.Ast.AggSum AggAll x [])
@@ -248,36 +265,43 @@ groupAggSql Grizzle.Logical.Rel.AggMean x = EAggOfGroup (AggUnary Grizzle.Sql.As
 groupAggSql Grizzle.Logical.Rel.AggMin x = EAggOfGroup (AggUnary Grizzle.Sql.Ast.AggMin AggAll x [])
 groupAggSql Grizzle.Logical.Rel.AggMax x = EAggOfGroup (AggUnary Grizzle.Sql.Ast.AggMax AggAll x [])
 
-scalarAggSql : {0 r : Roster} -> Grizzle.Logical.Rel.AggFn -> ScalarTy r -> SqlExpr 0 NotNull -> Outcome (SqlExpr 0 NotNull)
-scalarAggSql Grizzle.Logical.Rel.AggCount _ _ = Done EAggCountStar
-scalarAggSql Grizzle.Logical.Rel.AggSum t x = case zeroTy t of
+scalarAggSql : (s : CheckedSchema) -> Grizzle.Logical.Rel.AggFn -> ScalarTy (rosterOf (envOf s)) -> SqlExpr 0 NotNull
+            -> Outcome (SqlExpr 0 NotNull)
+scalarAggSql _ Grizzle.Logical.Rel.AggCount _ _ = Done EAggCountStar
+scalarAggSql s Grizzle.Logical.Rel.AggSum t x = case zeroTy t of
   Found bt => Done (ECoalesce (EAggNullable (AggUnary Grizzle.Sql.Ast.AggSum AggAll x [])) (ECast (Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitInt 0)) (TyBuiltin bt)))
   Missing => Internal (MkIce InLowerProgram (Unproduced ShapeNoRow WholeInstallation))
   where
-    zeroTy : ScalarTy r -> Lookup BuiltinType
-    zeroTy TyInt2 = Found TInt8
-    zeroTy TyInt4 = Found TInt8
-    zeroTy TyInt8 = Found TNumeric
-    zeroTy TyNatural = Found TNumeric
-    zeroTy (TyNumeric _) = Found TNumeric
-    zeroTy TyFloat4 = Found TFloat4
-    zeroTy TyFloat8 = Found TFloat8
-    zeroTy TyMoney = Found TMoney
-    zeroTy _ = Missing
-scalarAggSql _ _ _ = Internal (MkIce InLowerProgram (Unproduced ShapeNoRow WholeInstallation))
+    baseZero : ScalarTy (rosterOf (envOf s)) -> Lookup BuiltinType
+    baseZero TyInt2 = Found TInt8
+    baseZero TyInt4 = Found TInt8
+    baseZero TyInt8 = Found TNumeric
+    baseZero TyNatural = Found TNumeric
+    baseZero (TyNumeric _) = Found TNumeric
+    baseZero TyFloat4 = Found TFloat4
+    baseZero TyFloat8 = Found TFloat8
+    baseZero TyMoney = Found TMoney
+    baseZero _ = Missing
 
-groupItems : {0 r : Roster} -> {0 ctx : List (Heading r)} -> CatalogRender r -> SqlRender r 0 -> Bool
-          -> (fs : List (Attribute r)) -> Grouping {r} ctx fs -> Outcome (List (SelectItem 0), List (SqlExpr 0 NotNull))
-groupItems _ _ _ [] GroupNil = Done ([], [])
-groupItems render rd keyed (f :: fs) (GroupKey e rest) =
+    zeroTy : ScalarTy (rosterOf (envOf s)) -> Lookup BuiltinType
+    zeroTy (TyRefinement d) = baseZero (refinementBaseTy s (MkDecl d))
+    zeroTy ty = baseZero ty
+scalarAggSql _ _ _ _ = Internal (MkIce InLowerProgram (Unproduced ShapeNoRow WholeInstallation))
+
+groupItems : (s : CheckedSchema) -> {0 ctx : List (Heading (rosterOf (envOf s)))} -> CatalogRender (rosterOf (envOf s))
+          -> SqlRender (rosterOf (envOf s)) 0 -> Bool
+          -> (fs : List (Attribute (rosterOf (envOf s)))) -> Grouping {r = rosterOf (envOf s)} ctx fs
+          -> Outcome (List (SelectItem 0), List (SqlExpr 0 NotNull))
+groupItems _ _ _ _ [] GroupNil = Done ([], [])
+groupItems s render rd nonEmpty (f :: fs) (GroupKey e rest) =
   andThen (exprSql rd e) (\eSql =>
   mapOutcome (\(is, gs) => (SelectExpr eSql (Labelled (render.catAttribute f.attributeName)) :: is, eSql :: gs))
-    (groupItems render rd keyed fs rest))
-groupItems render rd keyed (f :: fs) (GroupAgg fn {a} e _ rest) =
+    (groupItems s render rd nonEmpty fs rest))
+groupItems s render rd nonEmpty (f :: fs) (GroupAgg fn {a} e _ rest) =
   andThen (exprSql rd e) (\eSql =>
-  andThen (if keyed then Done (groupAggSql fn eSql) else scalarAggSql fn a eSql) (\aggSql =>
+  andThen (if nonEmpty then Done (groupAggSql fn eSql) else scalarAggSql s fn a eSql) (\aggSql =>
   mapOutcome (\(is, gs) => (SelectExpr aggSql (Labelled (render.catAttribute f.attributeName)) :: is, gs))
-    (groupItems render rd keyed fs rest)))
+    (groupItems s render rd nonEmpty fs rest)))
 
 orderItemOf : {0 r : Roster} -> {0 ctx : List (Heading r)} -> SqlRender r 0 -> OrderKey {r} ctx -> Outcome (OrderItem 0)
 orderItemOf rd (MkOrderKey e d) =
@@ -340,21 +364,30 @@ mutual
   relToSelect s render at lets rows next (Join hd atoms sel p sb _) =
     andThen (atomsToFrom s render at lets rows next atoms) (\(froms, rowEnv, reads, n1) =>
     let rd = MkSqlRender render (stmtSpelling render rowEnv)
-        distinct = case sb of { SetHead => SelectDistinctAll; BagHead => SelectAll } in
+        distinct = case (sb, froms) of
+          (SetHead, _ :: _) => SelectDistinctAll
+          _ => SelectAll in
     andThen (gatherAll (exprSql rd) sel) (\selSql =>
-    andThen (projItems render rd hd.attributes p) (\ps =>
-    mapOutcome (\is => (MkSelectStmt [] (BodySingle (MkSelectCore distinct is froms (whereOf (map Holds selSql)) [] NoHaving)) [] NoLimit NoOffset, reads, n1))
-      (items1Of ps))))
+    mapOutcome (\ps =>
+      (MkSelectStmt [] (BodySingle (MkSelectCore distinct (items1Of ps) froms (whereOf (map Holds selSql)) [] NoHaving)) [] NoLimit NoOffset, reads, n1))
+      (projItems render rd hd.attributes p)))
   relToSelect s render at lets rows next (GroupBy hd input g _) =
     case headingOfRel input of
       MkHeadingOf lh =>
         andThen (relToSelect s render at lets rows next input) (\(inStmt, reads, n1) =>
         let al = render.catAlias n1
             rd = MkSqlRender render (stmtSpelling render (aliasRow render al lh :: rows))
-            keyed = hasGroupKey g in
-        andThen (groupItems render rd keyed hd.attributes g) (\(selItems, grpExprs) =>
-        mapOutcome (\is => (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll is [FromSubquery (latOf input) inStmt al] NoWhere grpExprs NoHaving)) [] NoLimit NoOffset, reads, S n1))
-          (items1Of selItems)))
+            keyed = hasGroupKey g
+            nonEmpty = keyed || needsRows g in
+        mapOutcome (\(selItems, grpExprs) =>
+          let having =
+                if keyed then NoHaving
+                else if nonEmpty then HavingExpr (EBinOp OpGt EAggCountStar (Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitInt 0)))
+                else case selItems of
+                  [] => HavingExpr (EBinOp OpGte EAggCountStar (Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitInt 0)))
+                  (_ :: _) => NoHaving in
+          (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (items1Of selItems) [FromSubquery (latOf input) inStmt al] NoWhere grpExprs having)) [] NoLimit NoOffset, reads, S n1))
+          (groupItems s render rd nonEmpty hd.attributes g))
   relToSelect s render at lets rows next (OrderLimit input spec _) =
     case headingOfRel input of
       MkHeadingOf ih =>
@@ -364,19 +397,19 @@ mutual
             limRd = MkSqlRender render (stmtSpelling render rows)
             MkOrderBy k0 ks = specOrder spec in
         andThen (gatherAll (orderItemOf ordRd) (k0 :: ks)) (\ordItems =>
-        andThen (limitOf limRd (specLimit spec)) (\lim =>
-        mapOutcome (\is => (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll is [FromSubquery (latOf input) inStmt al] NoWhere [] NoHaving)) ordItems lim NoOffset, reads, S n1))
-          (aliasItems render al ih))))
+        mapOutcome (\lim =>
+          (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (aliasItems render al ih) [FromSubquery (latOf input) inStmt al] NoWhere [] NoHaving)) ordItems lim NoOffset, reads, S n1))
+          (limitOf limRd (specLimit spec))))
   relToSelect s render at lets rows next (FacetUnion a b rest _) =
     case headingOfRel a of
       MkHeadingOf uh =>
         andThen (relToSelect s render at lets rows next a) (\(sa, ra, n1) =>
-        andThen (asCore render uh (latOf a) sa n1) (\(ca, n2) =>
+        let (ca, n2) = asCore render uh (latOf a) sa n1 in
         andThen (relToSelect s render at lets rows n2 b) (\(sb, rb, n3) =>
-        andThen (asCore render uh (latOf b) sb n3) (\(cb, n4) =>
+        let (cb, n4) = asCore render uh (latOf b) sb n3 in
         mapOutcome (\(cs, rRest, n5) =>
           (MkSelectStmt [] (BodyUnion UnionDistinct ca (cb ::: cs)) [] NoLimit NoOffset, ra ++ rb ++ rRest, n5))
-          (armsToCores s render at uh lets rows n4 rest)))))
+          (armsToCores s render at uh lets rows n4 rest)))
   relToSelect _ _ at _ _ _ (Fix _ _ _) =
     Refused (neSingleton (MkRefusal (InDescription at) (NotImplemented RecursiveRulePlanned)))
   relToSelect s render at lets rows next (Let bound body _) =
@@ -400,18 +433,16 @@ mutual
         let lFrom = FromSubquery (latOf left) lStmt la in
         case out of
           SemiOut =>
-            mapOutcome (\is => (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll is [lFrom] (WhereExpr (ExistsIn rStmt ::: [])) [] NoHaving)) [] NoLimit NoOffset, lReads ++ rReads, n2))
-              (aliasItems render la lh)
+            Done (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (aliasItems render la lh) [lFrom] (WhereExpr (ExistsIn rStmt ::: [])) [] NoHaving)) [] NoLimit NoOffset, lReads ++ rReads, n2)
           AntiOut =>
-            mapOutcome (\is => (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll is [lFrom] (WhereExpr (NotExistsIn rStmt ::: [])) [] NoHaving)) [] NoLimit NoOffset, lReads ++ rReads, n2))
-              (aliasItems render la lh)
+            Done (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (aliasItems render la lh) [lFrom] (WhereExpr (NotExistsIn rStmt ::: [])) [] NoHaving)) [] NoLimit NoOffset, lReads ++ rReads, n2)
           InnerOut hd p =>
             let ra = render.catAlias n2
                 rowsLR = aliasRow render ra rh :: rowsL
                 rd = MkSqlRender render (stmtSpelling render rowsLR) in
-            andThen (projItems render rd hd.attributes p) (\ps =>
-            mapOutcome (\is => (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll is [lFrom, FromSubquery Lateral rStmt ra] NoWhere [] NoHaving)) [] NoLimit NoOffset, lReads ++ rReads, S n2))
-              (items1Of ps))
+            mapOutcome (\ps =>
+              (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (items1Of ps) [lFrom, FromSubquery Lateral rStmt ra] NoWhere [] NoHaving)) [] NoLimit NoOffset, lReads ++ rReads, S n2))
+              (projItems render rd hd.attributes p)
           MarkOut hd p =>
             let ma = render.catAlias n2
                 markCol = spell (FenceColumn 0)
@@ -421,9 +452,9 @@ mutual
                 markRowCols (S _) = Internal (MkIce InLowerProgram (PastItsEnd MColumn WholeInstallation))
                 rowsML = markRowCols :: rowsL
                 rd = MkSqlRender render (stmtSpelling render rowsML) in
-            andThen (projItems render rd hd.attributes p) (\ps =>
-            mapOutcome (\is => (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll is [lFrom, FromSubquery Lateral markStmt ma] NoWhere [] NoHaving)) [] NoLimit NoOffset, lReads ++ rReads, S n2))
-              (items1Of ps))))
+            mapOutcome (\ps =>
+              (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (items1Of ps) [lFrom, FromSubquery Lateral markStmt ma] NoWhere [] NoHaving)) [] NoLimit NoOffset, lReads ++ rReads, S n2))
+              (projItems render rd hd.attributes p)))
 
   armsToCores : (s : CheckedSchema) -> {0 renv, cenv : List (Heading (rosterOf (envOf s)))} -> {0 h : Heading (rosterOf (envOf s))}
              -> CatalogRender (rosterOf (envOf s)) -> JsonPath -> Heading (rosterOf (envOf s))
@@ -432,9 +463,9 @@ mutual
   armsToCores _ _ _ _ _ _ next [] = Done ([], [], next)
   armsToCores s render at uh lets rows next (x :: xs) =
     andThen (relToSelect s render at lets rows next x) (\(sx, rx, n1) =>
-    andThen (asCore render uh (latOf x) sx n1) (\(cx, n2) =>
+    let (cx, n2) = asCore render uh (latOf x) sx n1 in
     mapOutcome (\(cxs, rxs, n3) => (cx :: cxs, rx ++ rxs, n3))
-      (armsToCores s render at uh lets rows n2 xs)))
+      (armsToCores s render at uh lets rows n2 xs))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Law side resolution and check construction

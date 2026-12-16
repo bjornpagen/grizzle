@@ -54,6 +54,7 @@ kills run grizzle-kills-utf8 Utf8Kill
 lower run grizzle-lower-admin AdminTest
 lower run grizzle-lower-enum EnumCodesTest
 lower run grizzle-lower-fixtures BoundaryFixtures
+lower run grizzle-lower-lawcheck LawCheckTest
 lower run grizzle-lower-locks LockSwapTest ProgramControl AdviceControl
 lower run grizzle-lower-qti QtiLower
 lower proved - CodecsTest McpTest
