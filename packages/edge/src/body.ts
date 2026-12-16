@@ -24,7 +24,7 @@ const boundedBody = (
 		while (!read.done) {
 			length += read.value.byteLength
 			if (length > maxBytes) {
-				yield* Effect.promise(() => reader.cancel())
+				yield* Effect.promise(() => reader.cancel().catch(() => undefined))
 				return yield* new RequestRefused({
 					kind: "inputTooLarge",
 					detail: `the body holds more than the ${maxBytes} bytes the endpoint's input may`

@@ -1067,6 +1067,17 @@ export const requestCases: ReadonlyArray<RequestCase> = [
 		}
 	},
 	{
+		name: "a confirmed tool accepted with an unchecked boolean confirmation (false)",
+		situation: "an MCP exchange",
+		...plain,
+		request: confirmedCall(item("i_e", "e"), accepted(jsonObject([["understood", false]]))),
+		expected: {
+			status: 200,
+			body: (json) => member(json, "result", "structuredContent", "why") === "content",
+			holds: "Unconfirmed content"
+		}
+	},
+	{
 		name: "a confirmed tool accepted with content that is no object",
 		situation: "an MCP exchange",
 		...plain,

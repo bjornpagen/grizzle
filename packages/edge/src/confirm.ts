@@ -55,7 +55,7 @@ export const confirmSchema = (fields: ReadonlyArray<McpConfirmField>): JsonObjec
 export const confirmMessage = (message: string, tool: string, args: Json): string =>
 	`${message}\n\n${tool}: ${writeJson(args)}`
 
-/** Whether a form's answer is exactly its fields: its own keys the fields' names, each a value of its field's kind. */
+/** Whether a form's answer is exactly its fields: its own keys the fields' names, each a value of its field's kind (and every boolean confirmation checked `true`). */
 export const confirmAnswered = (fields: ReadonlyArray<McpConfirmField>, content: Json): boolean => {
 	if (!isObject(content) || content.members.size !== fields.length) {
 		return false
@@ -64,7 +64,7 @@ export const confirmAnswered = (fields: ReadonlyArray<McpConfirmField>, content:
 		const value = content.members.get(field.name)
 		switch (field.kind) {
 			case "boolean":
-				return typeof value === "boolean"
+				return value === true
 			case "text":
 				return typeof value === "string"
 			case "choice":

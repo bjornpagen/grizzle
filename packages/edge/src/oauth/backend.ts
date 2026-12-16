@@ -1,6 +1,7 @@
+import * as R from "@bjornpagen/grizzle-run"
 import { type Json, readJson, writeJson } from "@bjornpagen/grizzle-text/json"
 import { regex } from "arkregex"
-import { Array as Arr, Effect, Result } from "effect"
+import { Array as Arr, Clock, Duration, Effect, Option, Result } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { RequestRefused } from "#edge/errors.ts"
 import { canonicalOrigin } from "#edge/oauth/resource.ts"
@@ -95,7 +96,7 @@ export const backendCall = (
 			request.body.kind === "json"
 				? HttpClientRequest.bodyText(base, writeJson(request.body.json), "application/json")
 				: base
-		return yield* client.execute(sent).pipe(
+		const call = client.execute(sent).pipe(
 			Effect.flatMap((response) =>
 				Effect.map(response.text, (text): BackendAnswer => {
 					const read = readJson(text)
@@ -108,4 +109,18 @@ export const backendCall = (
 				Effect.succeed<BackendAnswer>({ kind: "unanswered", detail: error._tag })
 			)
 		)
+		const deadline = yield* Effect.serviceOption(R.Deadline)
+		if (Option.isNone(deadline)) {
+			return yield* call
+		}
+		const now = yield* Clock.monotonicTimeNanos
+		const left = deadline.value.at - now
+		if (left <= 0n) {
+			return { kind: "unanswered", detail: "deadline exceeded" }
+		}
+		const answered = yield* call.pipe(Effect.timeoutOption(Duration.nanos(left)))
+		return Option.getOrElse(answered, (): BackendAnswer => ({
+			kind: "unanswered",
+			detail: "deadline exceeded"
+		}))
 	})

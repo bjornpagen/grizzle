@@ -4,7 +4,7 @@ import { Array as Arr, Context, Effect, type Layer, Order, Record as Rec, Result
 import { HttpEffect, type HttpServerRequest, HttpServerResponse } from "effect/http"
 import * as Http from "effect/http"
 import { requestJson } from "#edge/body.ts"
-import { type CallError, RequestRefused } from "#edge/errors.ts"
+import { type CallError, errorJson, refusalStatus, RequestRefused } from "#edge/errors.ts"
 import type { Endpoints } from "#edge/generated.ts"
 import {
 	type Answer,
@@ -70,6 +70,23 @@ export const webResponse = (answer: Answer): Response => {
 
 const refused = (kind: RequestRefused["kind"], detail: string): Effect.Effect<Answer> =>
 	new RequestRefused({ kind, detail }).pipe(refusalAnswer(plain), Effect.succeed)
+
+const methodRefused = (
+	path: string,
+	allowed: Arr.NonEmptyReadonlyArray<string>
+): Effect.Effect<Answer> => {
+	const methods = Arr.join(Arr.dedupe(allowed), ", ")
+	return Effect.succeed({
+		status: refusalStatus.method,
+		headers: [["allow", methods]],
+		body: {
+			kind: "json",
+			json: errorJson(
+				new RequestRefused({ kind: "method", detail: `${path} answers ${methods} alone` })
+			)
+		}
+	})
+}
 
 /**
  * Where a routed request goes, before any service is built: an answer of its own (a refusal, or a protected resource's
@@ -187,17 +204,14 @@ const route = <S>(
 	if (reached.length === 0 && mcp === undefined) {
 		return { tag: "answered", answer: refused("route", `no endpoint is at ${path}`) }
 	}
-	if (Result.isSuccess(parts) && reached.length > 0) {
+	if (Result.isSuccess(parts) && Arr.isReadonlyArrayNonEmpty(reached)) {
 		const endpoint = Arr.findFirst(reached, (r) => r.endpoint.method === request.method)
 		if (endpoint._tag === "None") {
 			return {
 				tag: "answered",
-				answer: refused(
-					"method",
-					`${path} answers ${Arr.join(
-						Arr.map(reached, (r) => r.endpoint.method),
-						", "
-					)} alone`
+				answer: methodRefused(
+					path,
+					Arr.map(reached, (r) => r.endpoint.method)
 				)
 			}
 		}
@@ -225,7 +239,7 @@ const route = <S>(
 		}
 	}
 	if (request.method !== "POST") {
-		return { tag: "answered", answer: refused("method", `${path} answers POST alone`) }
+		return { tag: "answered", answer: methodRefused(path, ["POST"]) }
 	}
 	if (mcp !== undefined && originAdmitted(request, serving.authorizedParties)) {
 		return {

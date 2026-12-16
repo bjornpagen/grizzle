@@ -11,12 +11,15 @@
  * - Situations: a refusal at the mcp, a runtime error, a mounted answer, an MCP exchange.
  */
 
+import * as R from "@bjornpagen/grizzle-run"
 import { writeJson } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { finite, int } from "@bjornpagen/testing/gen"
+import { element, finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Clock, Duration, Effect, Fiber, Result, String as Str } from "effect"
+import { HttpClient } from "effect/http"
+import { TestClock } from "effect/testing"
 import {
 	answered,
 	brokenModules,
@@ -37,6 +40,8 @@ import {
 	type Situation
 } from "#edge-test/edge.fixtures.ts"
 import { isCspOrigin } from "#edge/apps.ts"
+import { requestJson } from "#edge/body.ts"
+import { backendCall } from "#edge/oauth/backend.ts"
 
 /** A mounted Worker answers each request with its contract's status and body. */
 export const aMountedWorkerAnswersEachRequestWithItsContractsStatusAndBody = property.exhaust(
@@ -63,6 +68,10 @@ export const aMountedWorkerAnswersEachRequestWithItsContractsStatusAndBody = pro
 						Str.startsWith("Bearer")(answer.headers.get("www-authenticate") ?? ""),
 						`${value.name}: a Bearer challenge`
 					)
+				}
+				if (answer.status === 405) {
+					const expectedAllow = value.name === "a POST to a GET endpoint's path" ? "GET" : "POST"
+					assert.equal(answer.headers.get("allow"), expectedAllow, `${value.name}: Allow header`)
 				}
 			}),
 		show: (value) => value.name,
@@ -124,6 +133,18 @@ export const aMountedWorkerAnswersEachRequestWithItsContractsStatusAndBody = pro
 				original: "\tRefused: 409,",
 				replacement: "\tRefused: 400,",
 				why: "A write its constraint refuses answers as a bad input, which a client would not retry differently."
+			},
+			{
+				file: "packages/edge/src/confirm.ts",
+				original: "return value === true",
+				replacement: 'return typeof value === "boolean"',
+				why: "An unchecked boolean confirmation checkbox ({ understood: false }) executes a confirmed write."
+			},
+			{
+				file: "packages/edge/src/host.ts",
+				original: 'headers: [["allow", methods]],',
+				replacement: 'headers: [["allow", "POST"]],',
+				why: "A 405 on a GET-only HTTP endpoint emits Allow: POST instead of Allow: GET (violating RFC 9110 §15.5.6)."
 			}
 		]
 	}
@@ -318,3 +339,84 @@ export const aCallerReadsItsCredentialAsAnEndpointDoes = property.exhaust(
 		]
 	}
 )
+
+const deadlineModes = ["expired", "stalled"] as const
+
+/**
+ * `backendCall` enforces an active `R.Deadline` (returning `unanswered` on expired or stalled Clerk calls instead of
+ * hanging), and `requestJson` returns `413 inputTooLarge` even when cancelling an oversized stream rejects.
+ */
+export const backendCallEnforcesDeadlineAndOversizeBodyCancelRejectionStillAnswers413 =
+	property.exhaust(
+		finite((source) => source.draw(element(deadlineModes))),
+		{
+			needs: {},
+			situations: [],
+			check: () => (mode) =>
+				Effect.gen(function* () {
+					const stalledClient = HttpClient.make(() => Effect.never)
+					const backendAnswer = yield* Effect.gen(function* () {
+						const bound = mode === "expired" ? Duration.zero : Duration.millis(25)
+						const fiber = yield* backendCall(
+							{ apiUrl: "https://api.clerk.example", secretKey: "sk_test_123" },
+							{ method: "GET", path: "users/user_1", query: [], body: { kind: "none" } }
+						).pipe(
+							R.Deadline.within(bound),
+							Effect.provideService(HttpClient.HttpClient, stalledClient),
+							Effect.timeoutOption(Duration.millis(200)),
+							Effect.forkChild
+						)
+						yield* TestClock.adjust(Duration.millis(50))
+						yield* TestClock.adjust(Duration.millis(200))
+						return yield* Fiber.join(fiber)
+					}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()))
+					assert.ok(
+						backendAnswer._tag === "Some" &&
+							backendAnswer.value.kind === "unanswered" &&
+							backendAnswer.value.detail === "deadline exceeded",
+						`backendCall enforces ${mode} R.Deadline`
+					)
+
+					const oversized = new ReadableStream<Uint8Array>({
+						start(controller) {
+							controller.enqueue(new Uint8Array(64))
+						},
+						cancel() {
+							return Promise.reject(new Error("client aborted during cancel"))
+						}
+					})
+					const request = new Request("https://edge.example/test", {
+						method: "POST",
+						body: oversized,
+						duplex: "half"
+					})
+					const read = yield* Effect.result(requestJson(request, 16))
+					assert.ok(
+						Result.isFailure(read) && read.failure.kind === "inputTooLarge",
+						"rejected reader.cancel() still answers 413 inputTooLarge instead of dying"
+					)
+				}),
+			oracle: {
+				kind: "specification",
+				name: "PGL-01 backendCall R.Deadline enforcement and body.ts cancel() resilience on 413"
+			},
+			box: "expired and stalled R.Deadline on backendCall, plus rejecting ReadableStream.cancel() on oversize requestJson",
+			kept: [],
+			kills: [
+				{
+					file: "packages/edge/src/oauth/backend.ts",
+					original:
+						"\t\tconst answered = yield* call.pipe(Effect.timeoutOption(Duration.nanos(left)))",
+					replacement:
+						"\t\tconst answered = yield* Effect.map(call, (value) => (Duration.toMillis(Duration.nanos(left)) >= 0 ? Option.some(value) : Option.none()))",
+					why: "A stalled Clerk Backend API call ignores R.Deadline and hangs the request until platform force-kill."
+				},
+				{
+					file: "packages/edge/src/body.ts",
+					original: "yield* Effect.promise(() => reader.cancel().catch(() => undefined))",
+					replacement: "yield* Effect.promise(() => reader.cancel())",
+					why: "A rejecting reader.cancel() on an oversized body crashes with an unhandled defect instead of 413 inputTooLarge."
+				}
+			]
+		}
+	)
