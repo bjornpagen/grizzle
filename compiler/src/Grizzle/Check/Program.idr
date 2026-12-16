@@ -4153,19 +4153,32 @@ buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) branches) =
 
     -- the operation's own gates, decided before its input and assignments; an imported relation is written by its
     -- publisher alone
-    -- Whether an inclusion into `d` lands on a column outside its primary key (or selects rows on one): a put keeps
-    -- every primary key column and removes no row, so an inclusion (native or set-wise) reading only `d`'s primary key
-    -- columns holds across a put.
+    -- Whether an inclusion into `d` prevents a put on `d`: a put keeps every primary key column and removes no row, so
+    -- an inclusion (native or set-wise) reading only `d`'s primary key columns holds across a put; and a set-wise
+    -- inclusion over non-key columns whose parent side contains `d`'s whole primary key (both sides base relations,
+    -- paired plainly by value, each column named once per side) is enforced at commit by a key-localized locking leavers'
+    -- probe (`Plan.Catalogue.lockedLeavers`). Any other non-key inclusion (a native inclusion, a derived child, a
+    -- predecessor pair, or a set-wise inclusion whose parent side omits a primary key column of `d`) is refused here.
     overNonKey : Decl (envOf c) KRelation -> CheckedInclusion c -> Bool
     overNonKey d (NativeInclusion i) =
       let key = map (columnName c) (neToList (primaryKey c d)) in
       not (all (\pr => elem (columnName c pr.parentColumn) key) (neToList (nativePairs i)))
     overNonKey d (SetWise sw) =
-      let key = map (identNameText . columnName c) (neToList (primaryKey c d)) in
-      case sw.parentRows of
-        EveryRowOf => not (all (\pr => elem pr.parentAttribute key) (neToList sw.columns))
-        Filtered _ reads => not (all (\pr => elem pr.parentAttribute key) (neToList sw.columns)
-                                 && all (\(attr, _) => elem attr key) (neToList reads))
+      let key = map (identNameText . columnName c) (neToList (primaryKey c d))
+          cols = neToList sw.columns
+          parentAttrs = map (.parentAttribute) cols
+          childAttrs = map (.childAttribute) cols
+          keyOnly = case sw.parentRows of
+            EveryRowOf => all (\pr => elem pr.parentAttribute key) cols
+            Filtered _ reads => all (\pr => elem pr.parentAttribute key) cols
+                                && all (\(attr, _) => elem attr key) (neToList reads)
+          keyedLockable = case (sw.probes, sw.pairs) of
+            (ProbeBothWays _ _ _, EqualPairs _) =>
+              length (nub parentAttrs) == length parentAttrs
+                && length (nub childAttrs) == length childAttrs
+                && all (\k => elem k parentAttrs) key
+            _ => False in
+      not (keyOnly || keyedLockable)
 
     gates : Decl (envOf c) KRelation -> Outcome ChangeKind
     gates d = case definition c d of
@@ -4176,11 +4189,12 @@ buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) branches) =
       ChangeDelete => if mutable d || erases d then Done DeletingChange else notMutable d
       ChangePut =>
         if not (mutable d) then notMutable d
-        -- a put keeps its key and removes no row, so an inclusion into it over its key holds; its other unique keys
-        -- and its own inclusions out are met on its insert and its update as any insert's and update's are. Only an
-        -- inclusion into it over columns the put may change is not planned yet. Computed columns (`GENERATED ALWAYS AS
-        -- (...) STORED`) are recomputed by PostgreSQL and excluded from `PutSite`'s `DO UPDATE SET` list; all other
-        -- database-filled attributes (transaction time, stamps, positions, accumulators) stay refused.
+        -- a put keeps its key and removes no row, so an inclusion into it over its key holds, and a set-wise inclusion
+        -- whose parent side covers its primary key is enforced by a locking leavers' probe at commit; its other unique
+        -- keys and its own inclusions out are met on its insert and its update as any insert's and update's are.
+        -- Computed columns (`GENERATED ALWAYS AS (...) STORED`) are recomputed by PostgreSQL and excluded from
+        -- `PutSite`'s `DO UPDATE SET` list; all other database-filled attributes (transaction time, stamps, positions,
+        -- accumulators) stay refused.
         else if any (overNonKey d) (inclusionsIn c d)
           then Refused (MkNonEmpty (notYetAt at PutBesideOtherConstraint) [])
         else if not (all (\col => case columnRole c col of { ByCaller => True; Computed _ => True; _ => False }) (neToList (columns c d)))

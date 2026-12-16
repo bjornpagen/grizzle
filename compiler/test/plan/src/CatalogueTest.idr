@@ -2294,6 +2294,67 @@ refusedExactly pg file expected forbidden = do
         concatMap (\x => if any (isInfixOf x) texts then [file ++ ": a refusal names " ++ x ++ ": " ++ show texts] else []) forbidden
       _ => [])
 
+-- Keyed locking probes for PutOp beside non-key inclusions (B-PUT-LOCK):
+-- - Positive: Parent(id, v, computed v2 = sha256(v)) mutable in G(id) with Child[id > 0](id, v, v2) ⊆ Parent[id >= 0](id, v, v2).
+--   putParent plans as an upsert setting only stored non-key column `v` (never computed `v2`), followed by a key-localized
+--   FOR SHARE locking leavers' probe over Child (filtered by id > 0) and Parent (filtered by id >= 0), checking all three
+--   paired columns against q__3 with advice JOIN_ORDER(r c l); addChild plans a FOR SHARE locking arrivals' probe.
+-- - Negative: Child(v) ⊆ Parent(v) omitting Parent's PK `id` is refused PutBesideOtherConstraint.
+putLockPosDesc : String
+putLockPosDesc = "{\"description\":{\"root\":\"PutLock\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"childInParent\",\"rule\":{\"from\":{\"relation\":\"Child\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"v\",\"kind\":\"attribute\"},{\"attribute\":\"v2\",\"kind\":\"attribute\"}],\"where\":[{\"kind\":\"compare\",\"left\":{\"attribute\":\"id\",\"kind\":\"field\"},\"op\":\"gt\",\"right\":{\"kind\":\"literal\",\"value\":{\"integer\":\"0\",\"kind\":\"integer\"}}}]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"Parent\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"},{\"attribute\":\"v\",\"kind\":\"attribute\"},{\"attribute\":\"v2\",\"kind\":\"attribute\"}],\"where\":[{\"kind\":\"compare\",\"left\":{\"attribute\":\"id\",\"kind\":\"field\"},\"op\":\"ge\",\"right\":{\"kind\":\"literal\",\"value\":{\"integer\":\"0\",\"kind\":\"integer\"}}}]}}}],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[{\"firstInsert\":\"any\",\"key\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}],\"locking\":{\"kind\":\"keyed\"},\"name\":\"G\",\"retention\":{\"kind\":\"kept\"}}],\"loginRoles\":[{\"connections\":4,\"name\":\"app\",\"principals\":[\"worker\"],\"slaMillis\":1000}],\"name\":\"PutLock\",\"policies\":[{\"principal\":\"worker\",\"relation\":\"Child\",\"rows\":{\"kind\":\"all\"}},{\"principal\":\"worker\",\"relation\":\"Parent\",\"rows\":{\"kind\":\"all\"}}],\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"worker\",\"opens\":[],\"reads\":[],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[\"addChild\",\"putParent\"]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"v\",\"type\":{\"bytes\":{\"bytes\":32,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"v2\",\"type\":{\"kind\":\"sha256\"},\"writing\":{\"expr\":{\"args\":[{\"attribute\":\"v\",\"kind\":\"field\"}],\"fn\":\"sha256\",\"kind\":\"compute\"},\"kind\":\"computed\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"kind\":\"mutable\",\"lockGroup\":\"G\"}},\"name\":\"Parent\"},{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"v\",\"type\":{\"bytes\":{\"bytes\":32,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"v2\",\"type\":{\"kind\":\"sha256\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Child\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"addChild\",\"outcome\":[],\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}},{\"name\":\"v\",\"type\":{\"kind\":\"scalar\",\"type\":{\"bytes\":{\"bytes\":32,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}},{\"name\":\"v2\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"sha256\"}}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"v\"}},\"name\":\"v\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"v2\"}},\"name\":\"v2\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"Child\"}}],\"lets\":[]}]},{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"putParent\",\"outcome\":[],\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}},{\"name\":\"v\",\"type\":{\"kind\":\"scalar\",\"type\":{\"bytes\":{\"bytes\":32,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"v\"}},\"name\":\"v\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"put\",\"target\":{\"kind\":\"relation\",\"name\":\"Parent\"}}],\"lets\":[]}]}],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+
+putLockNegDesc : String
+putLockNegDesc = "{\"description\":{\"root\":\"PutLock\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"childInParent\",\"rule\":{\"from\":{\"relation\":\"Child\",\"terms\":[{\"attribute\":\"v\",\"kind\":\"attribute\"}],\"where\":[]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"Parent\",\"terms\":[{\"attribute\":\"v\",\"kind\":\"attribute\"}],\"where\":[]}}}],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[{\"firstInsert\":\"any\",\"key\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}],\"locking\":{\"kind\":\"keyed\"},\"name\":\"G\",\"retention\":{\"kind\":\"kept\"}}],\"loginRoles\":[{\"connections\":4,\"name\":\"app\",\"principals\":[\"worker\"],\"slaMillis\":1000}],\"name\":\"PutLock\",\"policies\":[{\"principal\":\"worker\",\"relation\":\"Child\",\"rows\":{\"kind\":\"all\"}},{\"principal\":\"worker\",\"relation\":\"Parent\",\"rows\":{\"kind\":\"all\"}}],\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"worker\",\"opens\":[],\"reads\":[],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[\"addChild\",\"putParent\"]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"v\",\"type\":{\"bytes\":{\"bytes\":32,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"v2\",\"type\":{\"kind\":\"sha256\"},\"writing\":{\"expr\":{\"args\":[{\"attribute\":\"v\",\"kind\":\"field\"}],\"fn\":\"sha256\",\"kind\":\"compute\"},\"kind\":\"computed\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"kind\":\"mutable\",\"lockGroup\":\"G\"}},\"name\":\"Parent\"},{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"v\",\"type\":{\"bytes\":{\"bytes\":32,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"v2\",\"type\":{\"kind\":\"sha256\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Child\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"addChild\",\"outcome\":[],\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}},{\"name\":\"v\",\"type\":{\"kind\":\"scalar\",\"type\":{\"bytes\":{\"bytes\":32,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}},{\"name\":\"v2\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"sha256\"}}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"v\"}},\"name\":\"v\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"v2\"}},\"name\":\"v2\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"Child\"}}],\"lets\":[]}]},{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"putParent\",\"outcome\":[],\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}},{\"name\":\"v\",\"type\":{\"kind\":\"scalar\",\"type\":{\"bytes\":{\"bytes\":32,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"v\"}},\"name\":\"v\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"put\",\"target\":{\"kind\":\"relation\",\"name\":\"Parent\"}}],\"lets\":[]}]}],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+
+putLockChecks : (0 pg : Pg19Assumed) -> List String
+putLockChecks pg = posCheck ++ negCheck
+  where
+    posCheck : List String
+    posCheck = case decodeInputBytes (bytesFromUtf8 putLockPosDesc) of
+      NotDecoded u => ["putLockPosDesc failed to decode: " ++ u.message]
+      Decoded i => case (planned pg) i.description of
+        Refused (MkNonEmpty rg rs) => "putLockPosDesc refused" :: map (renderDoc . refusalMessage) (rg :: rs)
+        Internal ice => ["putLockPosDesc internal: " ++ renderDoc (iceDoc ice)]
+        Done (MkPlannedReads _ _ ws) =>
+          (case filter (\(w, _) => isSuffixOf "putParent" w) ws of
+             [(_, sts)] =>
+               let changes = filter (isPrefixOf "change ") sts
+                   probes = filter (isPrefixOf "probe ") sts in
+               (case changes of
+                  [ch] =>
+                    (if isInfixOf "ON CONFLICT (\"id\") DO UPDATE SET \"v\" = excluded.\"v\"" ch && not (isInfixOf "\"v2\" = excluded" ch)
+                       then [] else ["putParent upsert sets computed v2 or misses stored v: " ++ ch])
+                  _ => ["putParent does not have one change: " ++ show sts])
+               ++ (case probes of
+                     [pr] =>
+                       (if isInfixOf "FOR SHARE OF " pr then [] else ["putParent leavers probe lacks FOR SHARE: " ++ pr])
+                       ++ (if isInfixOf ".\"id\" >= 0::int4" pr then [] else ["putParent leavers probe drops parent filter: " ++ pr])
+                       ++ (if isInfixOf ".\"id\" > 0::int4" pr then [] else ["putParent leavers probe drops child filter: " ++ pr])
+                       ++ (if isInfixOf "NOT EXISTS (SELECT 1 FROM q__" pr && isInfixOf ".\"v\" = " pr && isInfixOf ".\"v2\" = " pr
+                             then [] else ["putParent leavers probe does not test paired columns (v, v2) against q_l: " ++ pr])
+                       ++ (if isInfixOf "own Parent seek Parent__pkey" pr && isInfixOf "own Child seek Child__pkey" pr
+                             then [] else ["putParent leavers probe misses Parent/Child key seeks: " ++ pr])
+                     _ => ["putParent does not have one probe: " ++ show sts])
+             _ => ["putParent is not planned once: " ++ show (map fst ws)])
+          ++ (case filter (\(w, _) => isSuffixOf "addChild" w) ws of
+                [(_, sts)] =>
+                  case filter (isPrefixOf "probe ") sts of
+                    [pr] =>
+                      (if isInfixOf "FOR SHARE OF " pr && isInfixOf ".\"id\" >= 0::int4" pr && isInfixOf "WHERE $1 > 0::int4" pr
+                         then [] else ["addChild arrivals probe misses FOR SHARE or side filters: " ++ pr])
+                    _ => ["addChild does not have one probe: " ++ show sts]
+                _ => ["addChild is not planned once: " ++ show (map fst ws)])
+    negCheck : List String
+    negCheck = case decodeInputBytes (bytesFromUtf8 putLockNegDesc) of
+      NotDecoded u => ["putLockNegDesc failed to decode: " ++ u.message]
+      Decoded i => case (planned pg) i.description of
+        Done _ => ["putLockNegDesc was planned, expected refusal PutBesideOtherConstraint"]
+        Refused (MkNonEmpty rg rs) =>
+          let texts = map (renderDoc . refusalMessage) (rg :: rs) in
+          if any (isInfixOf "columns outside its key") texts then []
+          else ["putLockNegDesc refused without PutBesideOtherConstraint: " ++ show texts]
+        Internal ice => ["putLockNegDesc internal: " ++ renderDoc (iceDoc ice)]
+
 ||| The fixtures' failures, none when every check holds.
 export covering
 catalogueFailures : IO (List String)
@@ -2503,4 +2564,5 @@ catalogueFailures = do
   sd <- (fixtureFailures pg) "fixtures/scoped-direct.desc" (writtenChecks ["presence", "submit"])
   sm <- (fixtureFailures pg) "fixtures/scoped-mapped.desc" (writtenChecks ["grade"])
   sp <- (refusalFailures pg) "fixtures/scoped-param.desc" ["takes the parameter", "MappedParam.LearnerId"]
-  pure (anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ lo ++ ld ++ lc ++ lp ++ sv ++ sd2 ++ sd3 ++ si ++ sw ++ lt ++ mk ++ ds ++ dw ++ kg ++ ku ++ ko ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ zq ++ zr ++ zs ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
+  let pl = putLockChecks pg
+  pure (pl ++ anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ lo ++ ld ++ lc ++ lp ++ sv ++ sd2 ++ sd3 ++ si ++ sw ++ lt ++ mk ++ ds ++ dw ++ kg ++ ku ++ ko ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ zq ++ zr ++ zs ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
