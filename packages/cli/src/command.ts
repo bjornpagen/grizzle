@@ -402,6 +402,9 @@ const readCross = (config: string, args: ReadonlyArray<string>): Parsed => {
 	) {
 		return refused
 	}
+	if (!isNfc(root)) {
+		return malformed(`${root}: names are NFC text`)
+	}
 	const renames: Array<{ readonly from: string; readonly to: string }> = []
 	const logins: Array<{ readonly from: string; readonly to: string }> = []
 	const emptyNext: Array<{ readonly layer: string; readonly relation: string }> = []
@@ -425,6 +428,9 @@ const readCross = (config: string, args: ReadonlyArray<string>): Parsed => {
 		const value = rest[i + 1]
 		if (value === undefined) {
 			return refused
+		}
+		if (!isNfc(value)) {
+			return malformed(`${named} ${value}: names are NFC text`)
 		}
 		if (named === "--empty") {
 			const parts = dotPair(value)

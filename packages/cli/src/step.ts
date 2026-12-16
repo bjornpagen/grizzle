@@ -45,52 +45,64 @@ const isEncoder = (value: unknown): value is (input: unknown) => unknown =>
  * The step module's call, as the engine takes it: its input encoded by the call's own encoder, each parameter in its
  * type's text input form (a string as itself, bytes as `\x` and their hex, bytea's).
  */
-const stepOf = (file: string, namespace: unknown): Effect.Effect<DataStep, CliError> => {
-	const unloaded = (detail: string) => cliError(new StepUnloaded({ file, detail }))
-	const exported = member(namespace, "default")
-	const program = member(exported, "program")
-	const principal = member(exported, "principal")
-	const name = member(program, "name")
-	const role = member(principal, "role")
-	const claims = member(principal, "claims")
-	if (member(program, "tag") !== "Write" || !Predicate.isString(name)) {
-		return unloaded("its default export's program is no write program of a generated module")
-	}
-	if (!Predicate.isString(role) || !Predicate.isString(claims)) {
-		return unloaded(
-			"its default export's principal is no principal(role, claims) of a generated module"
-		)
-	}
-	const encode = member(member(member(program, "calls"), role), "encode")
-	if (!isEncoder(encode)) {
-		return unloaded(`the principal's role ${role} does not call the program ${name}`)
-	}
-	const encoded: unknown = encode(member(exported, "input"))
-	if (member(encoded, "tag") === "InputRefused") {
-		const fault = member(encoded, "fault")
-		const path = member(fault, "path")
-		const why = member(fault, "fault")
-		return cliError(
-			new StepRefused({
-				file,
-				path: Arr.isArray(path) ? Arr.map(path, String) : [],
-				fault: Predicate.isString(why) ? why : String(why)
-			})
-		)
-	}
-	const params = member(encoded, "value")
-	const args: Array<string> = []
-	for (const param of Arr.isArray(params) ? params : [encoded]) {
-		if (Predicate.isString(param)) {
-			args.push(param)
-		} else if (param instanceof Uint8Array) {
-			args.push(`\\x${param.toHex()}`)
-		} else {
-			return unloaded(`the program ${name}'s encoder answered no parameters`)
+export const stepOf = (file: string, namespace: unknown): Effect.Effect<DataStep, CliError> =>
+	Effect.gen(function* () {
+		const unloaded = (detail: string) => cliError(new StepUnloaded({ file, detail }))
+		const exported = member(namespace, "default")
+		const program = member(exported, "program")
+		const principal = member(exported, "principal")
+		const name = member(program, "name")
+		const role = member(principal, "role")
+		const claims = member(principal, "claims")
+		if (member(program, "tag") !== "Write" || !Predicate.isString(name)) {
+			return yield* unloaded(
+				"its default export's program is no write program of a generated module"
+			)
 		}
-	}
-	return Effect.succeed({ program: name, principal: role, claims, args })
-}
+		if (!Predicate.isString(role) || !Predicate.isString(claims)) {
+			return yield* unloaded(
+				"its default export's principal is no principal(role, claims) of a generated module"
+			)
+		}
+		const encode = member(member(member(program, "calls"), role), "encode")
+		if (!isEncoder(encode)) {
+			return yield* unloaded(`the principal's role ${role} does not call the program ${name}`)
+		}
+		const encoded: unknown = yield* Effect.try({
+			try: () => encode(member(exported, "input")),
+			catch: (cause) =>
+				unloaded(
+					`the program ${name}'s encoder failed: ${Error.isError(cause) ? cause.message : String(cause)}`
+				)
+		})
+		if (member(encoded, "tag") === "InputRefused") {
+			const fault = member(encoded, "fault")
+			const path = member(fault, "path")
+			const why = member(fault, "fault")
+			return yield* cliError(
+				new StepRefused({
+					file,
+					path: Arr.isArray(path) ? Arr.map(path, String) : [],
+					fault: Predicate.isString(why) ? why : String(why)
+				})
+			)
+		}
+		const params = member(encoded, "value")
+		if (member(encoded, "tag") !== "Encoded" || !Arr.isArray(params)) {
+			return yield* unloaded(`the program ${name}'s encoder answered no parameters`)
+		}
+		const args: Array<string> = []
+		for (const param of params) {
+			if (Predicate.isString(param)) {
+				args.push(param)
+			} else if (param instanceof Uint8Array) {
+				args.push(`\\x${param.toHex()}`)
+			} else {
+				return yield* unloaded(`the program ${name}'s encoder answered no parameters`)
+			}
+		}
+		return { program: name, principal: role, claims, args }
+	})
 
 /** Loads one `--step` module (its path from the project root `root`) and encodes its call. */
 export const loadStep = (

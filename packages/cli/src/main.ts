@@ -5,13 +5,19 @@
  * command prints (the usage).
  */
 
-import { Array as Arr, Console, Effect, type FileSystem, Path } from "effect"
+import { Array as Arr, Console, Effect, type FileSystem, Path, String as Str } from "effect"
 import type { ChildProcessSpawner } from "effect/process"
 import { migrate } from "#cli/apply.ts"
 import { parseCommand, usage } from "#cli/command.ts"
 import { migrateCross } from "#cli/cross.ts"
 import type { Engine } from "#cli/engine.ts"
-import { ArgumentsMalformed, type CliError, cliError, diagnosticOf } from "#cli/errors.ts"
+import {
+	ArgumentsMalformed,
+	type CliError,
+	cliError,
+	diagnosticOf,
+	EngineFault
+} from "#cli/errors.ts"
 import { check, generate } from "#cli/generate.ts"
 import { migrateNew, plan } from "#cli/migrate.ts"
 import { loadProject, type Project } from "#cli/project.ts"
@@ -20,6 +26,19 @@ import { loadProject, type Project } from "#cli/project.ts"
 export type Status = 0 | 1 | 2 | 70
 
 const done: Status = 0
+
+const defectDetail = (defect: unknown): string =>
+	Str.trim(
+		Arr.join(
+			Arr.filter(
+				Str.split("\n")(
+					Str.replaceAll("\r", "\n")(Error.isError(defect) ? defect.message : String(defect))
+				),
+				(line) => line !== ""
+			),
+			" "
+		)
+	)
 
 /**
  * Runs the command line `argv` (the arguments after the program's own) from the directory `cwd`, with the engine
@@ -95,6 +114,9 @@ export const runCliWith = <R>(
 		}
 		return done
 	}).pipe(
+		Effect.catchDefect((defect) =>
+			Effect.fail(cliError(new EngineFault({ detail: defectDetail(defect) })))
+		),
 		Effect.catchTag("CliError", (e) =>
 			Effect.gen(function* () {
 				const { lines, status } = diagnosticOf(e.reason)

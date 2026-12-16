@@ -66,6 +66,7 @@ import {
 } from "#cli/errors.ts"
 import { fileFault, type Installation, installationsOf, textOrder } from "#cli/installations.ts"
 import type { Project } from "#cli/project.ts"
+import { sha256 } from "#cli/sha256.ts"
 
 /** One file of a committed folder, with its receipt's digest. */
 interface FolderFile {
@@ -99,15 +100,7 @@ const sameReceipts = (a: ReadonlyArray<Receipt>, b: ReadonlyArray<Receipt>): boo
 	)
 
 /** The SHA-256 of a text's UTF-8 bytes, in lower-case hex: a receipt's digest. */
-const sha256Hex = (text: string): Effect.Effect<string> =>
-	Effect.map(
-		Effect.promise(() => crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))),
-		(d) =>
-			Arr.join(
-				Arr.map(Arr.fromIterable(new Uint8Array(d)), (b) => Str.padStart(2, "0")(b.toString(16))),
-				""
-			)
-	)
+const sha256Hex = (text: string): string => sha256(new TextEncoder().encode(text)).toHex()
 
 /** Each committed folder of `root`, by ordinal, each with its files in name order (none for a restamp). */
 const foldersOf = (
@@ -135,7 +128,7 @@ const foldersOf = (
 				const text = yield* fs
 					.readFileString(path.join(dir, folder, file))
 					.pipe(Effect.mapError(fileFault(`${at}/${folder}/${file}`)))
-				const digest = yield* sha256Hex(text)
+				const digest = sha256Hex(text)
 				files.push({ file, text, digest })
 			}
 			folders.push({ folder, files, stated })
@@ -150,13 +143,66 @@ const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
 const messageOf = (e: unknown): string =>
 	isRecord(e) && typeof e["message"] === "string" ? e["message"] : String(e)
 
-const isAdmin = (v: unknown): v is Admin =>
+const isStatementRecord = (v: unknown): boolean =>
+	isRecord(v) && typeof v["name"] === "string" && typeof v["text"] === "string"
+
+const isUtilityRecord = (v: unknown): boolean => isRecord(v) && typeof v["utility"] === "string"
+
+const historyStatementKeys = [
+	"lockCapacity",
+	"extensionsAbsent",
+	"installer",
+	"unadministered",
+	"largeObjects",
+	"ownerForeign",
+	"applied",
+	"receipt",
+	"install",
+	"fence",
+	"rollback",
+	"serveFromReady",
+	"serveRetry",
+	"adviceMode",
+	"withdraw",
+	"accept",
+	"contract",
+	"member",
+	"generation",
+	"live",
+	"drain",
+	"connectGrantable",
+	"installation",
+	"accepted",
+	"generations",
+	"members"
+] as const
+
+const isAdminHistory = (v: unknown): boolean => {
+	if (!isRecord(v)) {
+		return false
+	}
+	const retirement = v["retirement"]
+	return (
+		typeof v["migrationLocks"] === "number" &&
+		Number.isSafeInteger(v["migrationLocks"]) &&
+		v["migrationLocks"] >= 0 &&
+		isUtilityRecord(v["lock"]) &&
+		isRecord(retirement) &&
+		isUtilityRecord(retirement["lock"]) &&
+		Arr.every(historyStatementKeys, (k) => isStatementRecord(v[k]))
+	)
+}
+
+/** Validates that a loaded `admin/<root>.ts` export holds a complete `grizzle.admin` v3 record and all history statements. */
+export const isAdmin = (v: unknown): v is Admin =>
 	isRecord(v) &&
 	v["format"] === "grizzle.admin" &&
 	v["version"] === 3 &&
 	typeof v["root"] === "string" &&
+	typeof v["internals"] === "string" &&
+	typeof v["position"] === "number" &&
 	Number.isSafeInteger(v["position"]) &&
-	isRecord(v["history"])
+	isAdminHistory(v["history"])
 
 /**
  * The installation's generated admin module, `admin/<root>.ts`, imported by the one fixed specifier `grizzle:admin`
@@ -166,7 +212,16 @@ const adminOf = (project: Project, root: string): Effect.Effect<Admin, CliError,
 	Effect.gen(function* () {
 		const path = yield* Path.Path
 		const at = `admin/${root}.ts`
-		const url = new URL(`file://${path.join(project.root, at)}`).href
+		const url = (yield* path.toFileUrl(path.join(project.root, at)).pipe(
+			Effect.mapError((e) =>
+				cliError(
+					new AdminUnloaded({
+						at,
+						detail: `does not load: ${e.message}; run grizzle generate`
+					})
+				)
+			)
+		)).href
 		const loaded = yield* Effect.tryPromise({
 			try: () => {
 				const hook = registerHooks({
@@ -441,6 +496,7 @@ const statedOf = (
 		})
 		return isHex32(contract) &&
 			(advice === "off" || advice === "on") &&
+			Arr.isArray(objects) &&
 			Arr.isArray(listed) &&
 			contracts.length === accepted.length &&
 			Arr.every(contracts, (c, index) => {
@@ -539,6 +595,54 @@ const holdsMembers = (
 const attemptLockTimeoutMaxMillis = 1_000
 
 const nanosPerMillisecond = 1_000_000n
+
+/**
+ * Linear step per lock refusal when backing off between `grizzle migrate` retry attempts so contention does not
+ * spin at 1 ms intervals and flood PostgreSQL with aborted transactions.
+ *
+ * @limitKind provisional
+ * @owner grizzle's migration applier (packages/cli/src/apply.ts)
+ * @unit milliseconds
+ * @scope sleep increment per consecutive `55P03` lock refusal inside `migrate`'s retry loop
+ * @guards a 1 ms fixed sleep spins up to 1,000 aborted transactions/sec under sustained lock contention
+ * @measure contend `grizzle migrate --lock-wait 10` against a 3 s holder at 1, 5, 10 and 25 ms linear steps and
+ *   keep the smallest step whose aborted transaction rate stays below 50/s while adding < 50 ms post-release latency
+ * @origin PGL-05 pre-go-live CLI hardening audit (03-cli-apply-safety-and-hardening.patch)
+ * @recorded 2026-12-15
+ */
+const retryPauseStepMillis = 5
+
+/**
+ * Maximum pause between consecutive `grizzle migrate` lock-wait retry attempts so sustained contention caps
+ * transaction churn while still waking promptly when the blocking lock releases.
+ *
+ * @limitKind provisional
+ * @owner grizzle's migration applier (packages/cli/src/apply.ts)
+ * @unit milliseconds
+ * @scope maximum sleep between consecutive `55P03` retry attempts inside `migrate`
+ * @guards unbounded backoff misses short release windows within `--lock-wait`; too small a cap hammers PostgreSQL
+ * @measure contend `grizzle migrate --lock-wait 10` against a 5 s holder at 25, 50, 100 and 250 ms pause caps and
+ *   keep the largest cap whose post-release acquisition latency stays under 150 ms
+ * @origin PGL-05 pre-go-live CLI hardening audit (03-cli-apply-safety-and-hardening.patch)
+ * @recorded 2026-12-15
+ */
+const retryPauseMaxMillis = 100
+
+const retryPauseMaxSteps = Math.ceil(retryPauseMaxMillis / retryPauseStepMillis)
+
+/**
+ * Pause duration in nanoseconds before the next migration lock-wait retry after `refusals` prior refusals (0-based):
+ * scales linearly by `retryPauseStepMillis` up to `retryPauseMaxMillis`, clamped to `[0, remainingNanos]`.
+ */
+export const retryPauseNanos = (refusals: number, remainingNanos: bigint): bigint => {
+	if (remainingNanos <= 0n) {
+		return 0n
+	}
+	const steps =
+		refusals < 0 ? 1 : refusals + 1 < retryPauseMaxSteps ? refusals + 1 : retryPauseMaxSteps
+	const pauseNanos = BigInt(steps * retryPauseStepMillis) * nanosPerMillisecond
+	return pauseNanos < remainingNanos ? pauseNanos : remainingNanos
+}
 
 /**
  * One attempt's `SET LOCAL lock_timeout` in milliseconds: at least 1 ms (never 0, which disables PostgreSQL's
@@ -837,6 +941,15 @@ const applyFolder = (
 					)
 				)
 			}
+			const grantable = yield* statement(
+				db,
+				`${root}: reading whether CONNECT is grantable`,
+				h.connectGrantable.text,
+				[]
+			)
+			if (grantable.rows[0]?.[0] !== "t") {
+				return yield* cliError(new ConnectNotGrantable({ at }))
+			}
 			const live = yield* statement(db, `${root}: reading the leases`, h.live.text, [])
 			const admitted = (login: string, member: string) =>
 				Arr.some(stated.accepted, (c) =>
@@ -999,7 +1112,7 @@ type Decided = ReadonlyArray<Readonly<{ at: string; decision: Decision }>>
  * it, each attempt bounds PostgreSQL lock waits with `SET LOCAL lock_timeout` (capped at `attemptLockTimeoutMaxMillis`
  * so a pending `ACCESS EXCLUSIVE` DDL request never wedges PostgreSQL's FIFO lock queue behind a slow reader), then
  * visits every installation by ascending root, one global order (so two migrations never wait on each other in a
- * cycle): its owner fence (fenced), then its history lock NOWAIT (lockOf: a fresh installation has none yet). Each
+ * cycle): its history lock NOWAIT (lockOf: a fresh installation has none yet), then its owner fence (fenced). Each
  * installation's folders are then decided in order, publishers first (applyFolder, whose leases are read and held
  * against the accepted contracts under the lock, in this transaction; a fresh installation's later folders find the
  * internals its first created in this transaction). Any `55P03` lock refusal (history lock, retirement barrier, or DDL
@@ -1029,15 +1142,11 @@ export const migrate = (
 			)
 			for (const l of byRoot) {
 				yield* extensionsPresent(db, l.root, l.admin.history)
-				const last = Arr.last(l.folders)
-				yield* installerHolds(
-					db,
-					l.root,
-					l.admin.history,
-					project.installer,
-					last._tag === "Some" ? last.value.stated.advice : "Off",
-					last._tag === "Some" ? last.value.stated.roles : []
-				)
+				const advice: "Off" | "On" = Arr.some(l.folders, (f) => f.stated.advice === "On")
+					? "On"
+					: "Off"
+				const roles = Arr.dedupe(Arr.flatMap(l.folders, (f) => f.stated.roles))
+				yield* installerHolds(db, l.root, l.admin.history, project.installer, advice, roles)
 				yield* largeObjectsRefused(db, l.root, l.admin.history)
 			}
 			yield* lockTableHolds(db, byRoot)
@@ -1045,9 +1154,6 @@ export const migrate = (
 			const until = now + lockWait.nanos
 			const rollback = Effect.ignore(utility(db, "rolling back the migration", "ROLLBACK"))
 			const enter = Effect.gen(function* () {
-				for (const l of byRoot) {
-					yield* fenced(db, l.root, l.admin.history)
-				}
 				const locked: Array<Locked> = []
 				for (const l of byRoot) {
 					const asked = yield* lockOf(db, l.root, l.admin.history)
@@ -1055,6 +1161,9 @@ export const migrate = (
 						return { kind: "contended", root: l.root } as const
 					}
 					locked.push({ ...l, state: asked })
+				}
+				for (const l of byRoot) {
+					yield* fenced(db, l.root, l.admin.history)
 				}
 				return { kind: "entered", locked } as const
 			})
@@ -1097,7 +1206,7 @@ export const migrate = (
 						if (at >= until) {
 							return yield* cliError(new Busy({ root: entered.root, refusals: refusals + 1 }))
 						}
-						yield* Effect.sleep(Duration.millis(1))
+						yield* Effect.sleep(Duration.nanos(retryPauseNanos(refusals, until - at)))
 						return yield* attempt(refusals + 1)
 					}
 					const outcome = yield* Effect.result(
@@ -1108,7 +1217,7 @@ export const migrate = (
 						if (err.reason._tag === "Busy" || err.reason._tag === "RetirementBusy") {
 							const at = yield* Clock.monotonicTimeNanos
 							if (at < until) {
-								yield* Effect.sleep(Duration.millis(1))
+								yield* Effect.sleep(Duration.nanos(retryPauseNanos(refusals, until - at)))
 								return yield* attempt(refusals + 1)
 							}
 							if (err.reason._tag === "Busy") {
@@ -1118,9 +1227,18 @@ export const migrate = (
 						return yield* Effect.fail(err)
 					}
 					const decided = outcome.success
-					yield* Arr.some(decided, (d) => d.decision === "pending")
-						? utility(db, "committing the migration", "COMMIT")
-						: utility(db, "ending a no-op", "ROLLBACK")
+					if (Arr.some(decided, (d) => d.decision === "pending")) {
+						const committed = yield* utility(db, "committing the migration", "COMMIT")
+						if (committed.command !== "COMMIT") {
+							return yield* cliError(
+								new DatabaseFault({
+									detail: `committing the migration: COMMIT answered ${committed.command}`
+								})
+							)
+						}
+					} else {
+						yield* utility(db, "ending a no-op", "ROLLBACK")
+					}
 					return decided
 				})
 			const decided = yield* attempt(0)

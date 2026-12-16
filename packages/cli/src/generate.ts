@@ -264,10 +264,15 @@ const contained = (
 		const root = yield* fs.realPath(project.root).pipe(Effect.mapError(fileFault(".")))
 		let prefix = p
 		while (prefix !== ".") {
-			const present = yield* fs
-				.exists(path.join(project.root, prefix))
-				.pipe(Effect.mapError(fileFault(p)))
-			if (present) {
+			const info = yield* fs.lstat(path.join(project.root, prefix)).pipe(
+				Effect.asSome,
+				Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
+				Effect.mapError(fileFault(p))
+			)
+			if (info._tag === "Some") {
+				if (info.value.type === "SymbolicLink") {
+					return yield* cliError(new Symlinked({ path: p }))
+				}
 				break
 			}
 			prefix = path.dirname(prefix)
@@ -291,6 +296,7 @@ const owned = (
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
 		const file = path.join(project.root, manifestFile)
+		yield* contained(project, manifestFile)
 		const present = yield* fs.exists(file).pipe(Effect.mapError(fileFault(manifestFile)))
 		if (!present) {
 			return []
@@ -391,10 +397,11 @@ export const generate = (
 > =>
 	Effect.gen(function* () {
 		const { files, besides } = yield* compile(project, engine)
-		for (const d of yield* besideDrift(besides)) {
+		const drifted = yield* drift(project, files)
+		const besideDrifted = yield* besideDrift(besides)
+		for (const d of besideDrifted) {
 			yield* writeAbsolute(d.beside.file, d.beside.shown, d.beside.text)
 		}
-		const drifted = yield* drift(project, files)
 		if (drifted.length === 0) {
 			return
 		}
@@ -440,10 +447,16 @@ const writeAbsolute = (
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
 		const directory = path.dirname(abs)
-		const temporary = path.join(directory, `.${path.basename(abs)}.grizzle-write`)
+		const temporary = path.join(
+			directory,
+			`.${path.basename(abs)}.${crypto.randomUUID()}.grizzle-write`
+		)
 		yield* fs.makeDirectory(directory, { recursive: true }).pipe(Effect.mapError(fileFault(shown)))
-		yield* fs.writeFileString(temporary, text).pipe(Effect.mapError(fileFault(shown)))
-		yield* fs.rename(temporary, abs).pipe(Effect.mapError(fileFault(shown)))
+		yield* fs.writeFileString(temporary, text).pipe(
+			Effect.andThen(fs.rename(temporary, abs)),
+			Effect.onError(() => Effect.ignore(fs.remove(temporary, { force: true }))),
+			Effect.mapError(fileFault(shown))
+		)
 	})
 
 /** Each package module's file that is missing or differs from the answer: what generate writes and check refuses. */
