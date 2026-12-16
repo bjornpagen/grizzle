@@ -713,10 +713,15 @@ rowReadAt depth cols st = { stmtColumn := col } st
       GT => st.stmtColumn (minus row (S depth)) p
       LT => Internal (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation))
 
--- Maximum plan name number used anywhere inside a PlanEntry, so a wrapper subquery (such as DuplicateItems over
--- UnionArms or Grouped) picks a globally fresh alias `maxPlanNum + 1`.
+-- Maximum plan/probe-view name number used anywhere inside a PlanEntry, so a top-level wrapper subquery (such as
+-- DuplicateItems over UnionArms or Grouped) picks a globally fresh alias `maxPlanNum + 1`.
 maxNameB32 : Bits32 -> Bits32 -> Bits32
 maxNameB32 a b = if a >= b then a else b
+
+maxProbeOcc : List (ConstProbe {r} ip) -> Bits32
+maxProbeOcc [] = 0
+maxProbeOcc (BySeek p :: ps) = maxNameB32 p.occurrence.occNumber (maxProbeOcc ps)
+maxProbeOcc (ByShared _ _ :: ps) = maxProbeOcc ps
 
 mutual
   maxPlanShared : List (SharedTest {r} ip) -> Bits32
@@ -729,33 +734,28 @@ mutual
   maxPlanFences Lin = 0
   maxPlanFences (fs :< MkFencePlan (MkFence _ nm (StatementBody _ (MkPlanEntry node sh)) _) _) =
     maxNameB32 (maxNameB32 nm.planNumber (maxNameB32 (maxPlanNode node) (maxPlanShared sh))) (maxPlanFences fs)
-  maxPlanFences (fs :< MkFencePlan (MkFence _ nm (RegionBody _ _) _) _) =
-    maxNameB32 nm.planNumber (maxPlanFences fs)
+  maxPlanFences (fs :< MkFencePlan (MkFence _ nm (RegionBody _ _) _) (ChosenRegion rp)) =
+    maxNameB32 (maxNameB32 nm.planNumber (maxProbeOcc rp.region.probes)) (maxPlanFences fs)
 
   maxPlanArm : ArmPlan {r} ip h rk -> Bits32
-  maxPlanArm (ProblemArm nm (MkProblemPlan _ _ _ _ fences) _) = maxNameB32 nm.planNumber (maxPlanFences fences)
-  maxPlanArm (RowArm nm _ _) = nm.planNumber
-  maxPlanArm (GroupedArm nm (MkProblemPlan _ _ _ _ fences) _ _ _ _) = maxNameB32 nm.planNumber (maxPlanFences fences)
+  maxPlanArm (ProblemArm nm (MkProblemPlan top _ _ _ fences) _) =
+    maxNameB32 nm.planNumber (maxNameB32 (maxProbeOcc top.region.probes) (maxPlanFences fences))
+  maxPlanArm (RowArm nm row _) = maxNameB32 nm.planNumber (maxProbeOcc row.rowProbes)
+  maxPlanArm (GroupedArm nm (MkProblemPlan top _ _ _ fences) _ _ _ _) =
+    maxNameB32 nm.planNumber (maxNameB32 (maxProbeOcc top.region.probes) (maxPlanFences fences))
 
   maxPlanArms : List (ArmPlan {r} ip h rk) -> Bits32
   maxPlanArms [] = 0
   maxPlanArms (a :: as) = maxNameB32 (maxPlanArm a) (maxPlanArms as)
 
   maxPlanNode : PlanNode {r} ip h -> Bits32
-  maxPlanNode (OneProblem (MkProblemPlan _ _ _ _ fences)) = maxPlanFences fences
-  maxPlanNode (OneRow _) = 0
-  maxPlanNode (Grouped (MkProblemPlan _ _ _ _ fences) _ _ _) = maxPlanFences fences
+  maxPlanNode (OneProblem (MkProblemPlan top _ _ _ fences)) = maxNameB32 (maxProbeOcc top.region.probes) (maxPlanFences fences)
+  maxPlanNode (OneRow row) = maxProbeOcc row.rowProbes
+  maxPlanNode (Grouped (MkProblemPlan top _ _ _ fences) _ _ _) = maxNameB32 (maxProbeOcc top.region.probes) (maxPlanFences fences)
   maxPlanNode (UnionArms _ (a0 ::: as) _ _) = maxNameB32 (maxPlanArm a0) (maxPlanArms as)
 
-dupWrapName : PlanEntry {r} ip h -> PlanName
-dupWrapName (MkPlanEntry node shared) = MkPlanName (maxNameB32 (maxPlanNode node) (maxPlanShared shared) + 1)
-
-needsDupWrap : SelectShape ar -> PlanNode {r} ip h -> Bool
-needsDupWrap DuplicateItems (UnionArms _ _ _ _) = True
-needsDupWrap DuplicateItems (Grouped _ _ _ _) = True
-needsDupWrap DuplicateItems (OneProblem pp) = not (isNil pp.sql.marks)
-needsDupWrap DuplicateItems (OneRow row) = not (isNil row.rowSql.marks)
-needsDupWrap _ _ = False
+wrapNameOf : PlanEntry {r} ip h -> PlanName
+wrapNameOf (MkPlanEntry node shared) = MkPlanName (maxNameB32 (maxPlanNode node) (maxPlanShared shared) + 1)
 
 armPlanLabels : ArmPlan {r} ip h rk -> List SqlIdent
 armPlanLabels (ProblemArm _ pp _) = map fst pp.sql.select
@@ -769,6 +769,61 @@ nodeOutputLabels (UnionArms _ (a0 ::: _) _ _) = armPlanLabels a0
 nodeOutputLabels (Grouped _ items _ _) = groupItemLabels items
 nodeOutputLabels (OneProblem pp) = map fst pp.sql.select
 nodeOutputLabels (OneRow row) = map fst row.rowSql.select
+
+isDeduped : RowsKind -> Bool
+isDeduped DedupedRows = True
+isDeduped _ = False
+
+isLimited : RowLimit r -> Bool
+isLimited (FirstRows _) = True
+isLimited AllRows = False
+
+isUnqualCol : SqlExpr ar NotNull -> Bool
+isUnqualCol (EUnqualCol _) = True
+isUnqualCol _ = False
+
+plainUnionOrder : (List1 (SqlExpr ar NotNull) -> Out (List1 (SqlExpr ar NotNull))) -> ArmPlan {r} ip h rk -> Bool
+plainUnionOrder by a0 = case armPlanLabels a0 of
+  [] => False
+  (l0 :: ls) => case by (map EUnqualCol (l0 ::: ls)) of
+    Right extra => all isUnqualCol (forget extra)
+    Left _ => False
+
+||| Whether a `SelectShape` must wrap `node` in a fenced subquery `(... OFFSET 0) AS q_w` so `GROUP BY ... HAVING` or
+||| `ORDER BY` evaluates over the node's output columns rather than inside `SELECT DISTINCT` (PG 42P10 when ordering by
+||| computed key expressions absent from the select list), a `UNION`, a `GROUP BY`, a `LIMIT`, or a marked select list.
+data ShapeWrap : (ar : Nat) -> Type where
+  NoWrap : ShapeWrap ar
+  WrapDuplicates : ShapeWrap ar
+  WrapOrdered : (List1 (SqlExpr ar NotNull) -> Out (List1 (SqlExpr ar NotNull))) -> ShapeWrap ar
+
+shapeWrap : SelectShape ar -> PlanNode {r} ip h -> ShapeWrap ar
+shapeWrap DuplicateItems (UnionArms _ _ _ _) = WrapDuplicates
+shapeWrap DuplicateItems (Grouped _ _ _ _) = WrapDuplicates
+shapeWrap DuplicateItems (OneProblem pp) =
+  if not (isNil pp.sql.marks) || isLimited pp.top.region.limit then WrapDuplicates else NoWrap
+shapeWrap DuplicateItems (OneRow row) =
+  if not (isNil row.rowSql.marks) then WrapDuplicates else NoWrap
+shapeWrap (OrderedByItems by) (OneProblem pp) =
+  if isDeduped pp.top.region.rowsKind || not (isNil pp.sql.marks) || isLimited pp.top.region.limit
+    then WrapOrdered by
+    else NoWrap
+shapeWrap (OrderedByItems by) (OneRow row) =
+  if not (isNil row.rowSql.marks) then WrapOrdered by else NoWrap
+shapeWrap (OrderedByItems by) (Grouped _ _ _ lim) =
+  if isLimited lim then WrapOrdered by else NoWrap
+shapeWrap (OrderedByItems by) (UnionArms _ (a0 ::: _) _ lim) =
+  if isLimited lim || not (plainUnionOrder by a0) then WrapOrdered by else NoWrap
+shapeWrap _ _ = NoWrap
+
+||| Whether `projectUnder` wraps `node` in an inner fenced subquery for `shape` (so callers taking names from a supply
+||| allocate the wrapper's `PlanName` only when needed).
+export
+needsShapeWrap : SelectShape ar -> PlanNode {r} ip h -> Bool
+needsShapeWrap shape node = case shapeWrap shape node of
+  NoWrap => False
+  WrapDuplicates => True
+  WrapOrdered _ => True
 
 mutual
   ||| A fence's sub-select: its exposed columns as c_0, c_1, ..., its relations, its conjuncts (spelled in the fence's own
@@ -1044,23 +1099,10 @@ mutual
   entryStatement st shape offset (MkPlanEntry node shared) = planStatement st shape offset node shared
 
   planStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> OffsetClause -> PlanNode {r} ip h -> List (SharedTest {r} ip) -> Out (SelectStmt ar)
-  planStatement st shape offset node shared =
-    if needsDupWrap shape node then
-      case (sharedCtes st shared, nodeStatement st AsPlanned OffsetFence node, nodeOutputLabels node) of
-        (Right cs, Right inner, l0 :: ls) =>
-          let wId = fenceIdent (dupWrapName (MkPlanEntry node shared))
-              cols = map (\l => ECol wId l) (l0 ::: ls)
-              selItems = map (\l => SelectExpr (ECol wId l) (Labelled l)) (l0 ::: ls)
-              core = MkSelectCore SelectAll selItems [FromSubquery NonLateral inner wId] NoWhere (forget cols)
-                       (HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 1))))
-           in Right (MkSelectStmt cs (BodySingle core) [] NoLimit offset)
-        (Right _, Right _, []) => Left NoOutputColumns
-        (Left why, _, _) => Left why
-        (_, Left why, _) => Left why
-    else case (sharedCtes st shared, nodeStatement st shape offset node) of
-      (Right cs, Right (MkSelectStmt own body order limit off)) => Right (MkSelectStmt (cs ++ own) body order limit off)
-      (Left why, _) => Left why
-      (_, Left why) => Left why
+  planStatement st shape offset node shared = case (sharedCtes st shared, nodeStatement st shape offset node) of
+    (Right cs, Right (MkSelectStmt own body order limit off)) => Right (MkSelectStmt (cs ++ own) body order limit off)
+    (Left why, _) => Left why
+    (_, Left why) => Left why
 
   ||| One arm of a union: `SELECT q_k.l1 AS l1, ... FROM (arm OFFSET 0) AS q_k`, so the arm is planned under its
   ||| own plan name q_k (planner.c choose_plan_name keeps a unique subquery alias).
@@ -1149,14 +1191,52 @@ mutual
       singleArm UnionAll c = c
   nodeStatement _ UnderParents _ (UnionArms _ _ _ _) = Left ParentRowsBelowTop
 
+||| The statement of a plan entry with an explicit wrapper plan name (used when `shapeWrap shape node` wraps the node
+||| in a fenced subquery), closed: every alias it names is bound by a FROM scope inside it (Sql.Scope), else an internal
+||| error, never SQL PostgreSQL refuses (42P01).
+statementWithWrap : {0 ar : Nat} -> (StatementSpelling r) ar -> PlanName -> SelectShape ar -> OffsetClause -> PlanEntry {r} ip h -> Out (SelectStmt ar)
+statementWithWrap st wrapName shape offset (MkPlanEntry node shared) =
+  andThen raw (\q => case strayAliases q of
+    [] => Right q
+    (a :: as) => Left (AliasOutOfScope (a ::: as)))
+  where
+    raw : Out (SelectStmt ar)
+    raw = case shapeWrap shape node of
+      NoWrap => planStatement st shape offset node shared
+      WrapDuplicates =>
+        case (sharedCtes st shared, nodeStatement st AsPlanned OffsetFence node, nodeOutputLabels node) of
+          (Right cs, Right inner, l0 :: ls) =>
+            let wId = fenceIdent wrapName
+                cols = map (\l => ECol wId l) (l0 ::: ls)
+                selItems = map (\l => SelectExpr (ECol wId l) (Labelled l)) (l0 ::: ls)
+                core = MkSelectCore SelectAll selItems [FromSubquery NonLateral inner wId] NoWhere (forget cols)
+                         (HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 1))))
+             in Right (MkSelectStmt cs (BodySingle core) [] NoLimit offset)
+          (Right _, Right _, []) => Left NoOutputColumns
+          (Left why, _, _) => Left why
+          (_, Left why, _) => Left why
+      WrapOrdered by =>
+        case (sharedCtes st shared, nodeStatement st AsPlanned OffsetFence node, nodeOutputLabels node) of
+          (Right cs, Right inner, l0 :: ls) =>
+            let wId = fenceIdent wrapName
+                cols = map (\l => ECol wId l) (l0 ::: ls)
+                selItems = map (\l => SelectExpr (ECol wId l) (Labelled l)) (l0 ::: ls) in
+            case by cols of
+              Left why => Left why
+              Right extra =>
+                let core = MkSelectCore SelectAll selItems [FromSubquery NonLateral inner wId] NoWhere [] NoHaving
+                    ord = map (\e => MkOrderItem e SortAsc) (forget extra)
+                 in Right (MkSelectStmt cs (BodySingle core) ord NoLimit offset)
+          (Right _, Right _, []) => Left NoOutputColumns
+          (Left why, _, _) => Left why
+          (_, Left why, _) => Left why
+
 ||| The statement of a plan entry (entryStatement's), closed: it stands alone (a whole query, a CTE's body, a source
 ||| subquery), so every alias it names is bound by a FROM scope inside it (Sql.Scope), else an internal error, never SQL
 ||| PostgreSQL refuses (42P01).
 export
 statementOf : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> OffsetClause -> PlanEntry {r} ip h -> Out (SelectStmt ar)
-statementOf st shape offset e = andThen (entryStatement st shape offset e) (\q => case strayAliases q of
-  [] => Right q
-  (a :: as) => Left (AliasOutOfScope (a ::: as)))
+statementOf st shape offset e = statementWithWrap st (wrapNameOf e) shape offset e
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Advice.
@@ -1628,18 +1708,23 @@ export
 adviceOf : PlanEntry {r} ip h -> Out Advice
 adviceOf e = map MkAdvice (adviceUnder Outermost e)
 
-||| The statement and its complete advice, printed from one walk of the entry's join plans.
+||| The statement and complete advice of a plan entry standing under `outer` (`Outermost` for a standalone statement,
+||| `Subplan qs` when it is a DML statement's fenced source), shaped by `shape`. When `shapeWrap shape node` wraps the
+||| node in a fenced subquery, the wrapper takes `wrapName` so statement and advice stay in lockstep.
 export
-projectPlan : (StatementSpelling r) ar -> SelectShape ar -> PlanEntry {r} ip h -> Projection {r} ar
-projectPlan st shape e = case (statementOf st shape NoOffset e, adviceForShape shape e) of
-  (Right s, Right a) => Projected {r} s a
-  (Left why, _) => ProjectionFailed why
-  (_, Left why) => ProjectionFailed why
+projectUnder : {0 ar : Nat} -> (StatementSpelling r) ar -> PlanOf -> OffsetClause -> PlanName -> SelectShape ar
+            -> PlanEntry {r} ip h -> Out (SelectStmt ar, List AdviceItem)
+projectUnder st outer offset wrapName shape ent@(MkPlanEntry node shared) =
+  case (statementWithWrap st wrapName shape offset ent, advice) of
+    (Right q, Right a) => Right (q, a)
+    (Left why, _) => Left why
+    (_, Left why) => Left why
   where
-    adviceForShape : SelectShape ar -> PlanEntry {r} ip h -> Out Advice
-    adviceForShape sh ent@(MkPlanEntry node shared) =
-      if needsDupWrap sh node then
-        let wId = fenceIdent (dupWrapName ent)
+    advice : Out (List AdviceItem)
+    advice = case shapeWrap shape node of
+      NoWrap => adviceUnder outer ent
+      _ =>
+        let wId = fenceIdent wrapName
             occPlans = numberImportOccs (entryImportOccs ent)
             importPlan = \o, v => case findFirst (\(o', _) => o' == o) occPlans of
                                     Found (_, p) => p
@@ -1649,5 +1734,11 @@ projectPlan st shape e = case (statementOf st shape NoOffset e, adviceForShape s
               Right (sItems, k1) => case nodeAdvice importPlan (Subplan wId) k1 node of
                 Left why => Left why
                 Right (nItems, _) =>
-                  Right (MkAdvice (sItems ++ [NoGatherItem (MkAdviceTarget wId Outermost)] ++ unionItemsUnder (Subplan wId) node ++ nItems))
-      else adviceOf ent
+                  Right (sItems ++ [NoGatherItem (MkAdviceTarget wId outer)] ++ unionItemsUnder (Subplan wId) node ++ nItems)
+
+||| The statement and its complete advice, printed from one walk of the entry's join plans.
+export
+projectPlan : (StatementSpelling r) ar -> SelectShape ar -> PlanEntry {r} ip h -> Projection {r} ar
+projectPlan st shape e = case projectUnder st Outermost NoOffset (wrapNameOf e) shape e of
+  Right (s, a) => Projected {r} s (MkAdvice a)
+  Left why => ProjectionFailed why

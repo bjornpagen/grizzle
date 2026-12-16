@@ -311,28 +311,32 @@ changed w names write advice = case sinkOf w (writeTable write) of
 export
 projectDml : Watched -> (StatementSpelling r) ar -> DmlShape ip ar -> PlannedRel {r} ip h -> DmlProjection ar
 projectDml w st (DmlInsert target cols conflict returning order) pr =
-  case (statementOf st order OffsetFence pr.entry, adviceUnder (Subplan qs) pr.entry) of
-    (Right q, Right items) =>
+  case projectUnder st (Subplan qs) OffsetFence wrapName order pr.entry of
+    Right (q, items) =>
       let (body, advice) = changed w (appendNamesOf rest)
                              (WriteInsert [] target (aliasIdent occ) cols (InsertSelect (fromSource q)) (conflictOf conflict)
                                 (map (\(c, l) => (ECol (aliasIdent occ) c, Labelled l)) returning))
                              (MkAdvice (items ++ [NoGatherItem (MkAdviceTarget qs Outermost)])) in
       DmlProjected body advice FromItsPlan
-    (Left why, _) => DmlFailed why
-    (_, Left why) => DmlFailed why
+    Left why => DmlFailed why
   where
-    -- its names from the statement's supply: the target's alias, its source's plan name, then the appends'
-    taken : (OccId, PlanName, Names)
+    -- its names from the statement's supply: the target's alias, its source's plan name, an inner wrapper's plan name
+    -- when the insert's order wraps the source (e.g. SELECT DISTINCT or UNION + computed PK), then the appends'
+    taken : (OccId, PlanName, PlanName, Names)
     taken =
       let (o, s1) = takeOcc (namesPast pr)
           (p, s2) = takePlan s1 in
-      (o, p, s2)
+      if needsShapeWrap order pr.entry.node
+        then let (wn, s3) = takePlan s2 in (o, p, wn, s3)
+        else (o, p, p, s2)
     occ : OccId
-    occ = let (o, _, _) = taken in o
+    occ = let (o, _, _, _) = taken in o
     qs : SqlIdent
-    qs = let (_, p, _) = taken in fenceIdent p
+    qs = let (_, p, _, _) = taken in fenceIdent p
+    wrapName : PlanName
+    wrapName = let (_, _, wn, _) = taken in wn
     rest : Names
-    rest = let (_, _, s) = taken in s
+    rest = let (_, _, _, s) = taken in s
     fromSource : SelectStmt ar -> SelectStmt ar
     fromSource q = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectStar ::: []) [FromSubquery NonLateral q qs] NoWhere [] NoHaving))
                      [] NoLimit NoOffset

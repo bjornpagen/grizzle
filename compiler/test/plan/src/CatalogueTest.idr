@@ -2426,6 +2426,69 @@ distinctUnifiedOrderChecks pg = case decodeInputBytes (bytesFromUtf8 distinctUni
                  then [] else ["entryIds SetRows ORDER BY unexpected: " ++ rg.sql])
             _ => ["entryIds is not planned once: " ++ show (map (.name) rs)])
 
+-- SELECT DISTINCT rule-projected batch insert into a table with a computed (GENERATED ALWAYS AS ... STORED) primary
+-- key (PGL-10-FINAL F1 / 42P10):
+-- - insertProjected drops `score`, producing DedupedRows (SELECT DISTINCT) with SpelledOrder over computed `root`;
+--   Plan.Project.projectUnder + Plan.Dml wrap the SELECT DISTINCT in an inner fenced subquery `q__3` so the outer
+--   SELECT sorts by `sha256(... q__3."code" ... q__3."key" ...)` without triggering PG 42P10, and emits matching
+--   plan advice `NO_GATHER(q__3@q__2) NO_GATHER(g__0@q__3) NO_GATHER(q__2)`.
+-- - insertDirect (SetRows, no DISTINCT) stays unwrapped with `NO_GATHER(g__0@q__2) NO_GATHER(q__2)`.
+distinctComputedPkInsertDesc : String
+distinctComputedPkInsertDesc = "{\"description\":{\"root\":\"F1\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[{\"connections\":4,\"name\":\"app\",\"principals\":[\"writer\"],\"slaMillis\":1000}],\"name\":\"F1\",\"policies\":[{\"principal\":\"writer\",\"relation\":\"Req\",\"rows\":{\"kind\":\"all\"}}],\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"writer\",\"opens\":[],\"reads\":[],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[\"insertDirect\",\"insertProjected\"]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"code\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"key\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"root\",\"type\":{\"kind\":\"sha256\"},\"writing\":{\"expr\":{\"args\":[{\"attribute\":\"code\",\"kind\":\"field\"},{\"attribute\":\"key\",\"kind\":\"field\"}],\"fn\":\"framedSha256\",\"kind\":\"compute\"},\"kind\":\"computed\"}}],\"key\":[\"root\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Req\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"insertDirect\",\"outcome\":[],\"params\":[{\"name\":\"rows\",\"type\":{\"heading\":[{\"name\":\"code\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}},{\"name\":\"key\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}],\"kind\":\"relation\"}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relationParam\",\"name\":\"rows\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"code\",\"kind\":\"attribute\"}},\"name\":\"code\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"key\",\"kind\":\"attribute\"}},\"name\":\"key\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"Req\"}}],\"lets\":[]}]},{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"insertProjected\",\"outcome\":[],\"params\":[{\"name\":\"rows\",\"type\":{\"heading\":[{\"name\":\"code\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}},{\"name\":\"key\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}},{\"name\":\"score\",\"type\":{\"kind\":\"int4\"}}],\"kind\":\"relation\"}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relationParam\",\"name\":\"rows\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"code\",\"kind\":\"attribute\"}},\"name\":\"code\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"key\",\"kind\":\"attribute\"}},\"name\":\"key\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"Req\"}}],\"lets\":[]}]}],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+
+distinctComputedPkInsertChecks : (0 pg : Pg19Assumed) -> List String
+distinctComputedPkInsertChecks pg = case decodeInputBytes (bytesFromUtf8 distinctComputedPkInsertDesc) of
+  NotDecoded u => ["distinctComputedPkInsertDesc failed to decode: " ++ u.message]
+  Decoded i => case plannedWithAdvice i.description of
+    Refused (MkNonEmpty rg rs) => "distinctComputedPkInsertDesc refused" :: map (renderDoc . refusalMessage) (rg :: rs)
+    Internal ice => ["distinctComputedPkInsertDesc internal: " ++ renderDoc (iceDoc ice)]
+    Done ws =>
+      (case filter (\(w, _) => isSuffixOf "insertProjected" w) ws of
+         [(_, sts)] =>
+           case filter (\(sql, _) => isInfixOf "INSERT INTO \"F1\".\"Req\"" sql) sts of
+             [(ins, adv)] =>
+               (if isInfixOf "SELECT q__3.\"code\" AS \"code\", q__3.\"key\" AS \"key\" FROM (SELECT DISTINCT " ins
+                   && isInfixOf "OFFSET 0) AS q__3 ORDER BY pg_catalog.sha256(" ins
+                   && isInfixOf "q__3.\"code\"" ins
+                   && isInfixOf "q__3.\"key\"" ins
+                   && isInfixOf "NO_GATHER(q__3@q__2)" adv
+                   && isInfixOf "NO_GATHER(g__0@q__3)" adv
+                   && isInfixOf "NO_GATHER(q__2)" adv
+                  then [] else ["insertProjected wrapped SELECT DISTINCT + computed PK SQL/advice unexpected: sql=" ++ ins ++ " advice=" ++ adv])
+             _ => ["insertProjected does not have one insert statement: " ++ show sts]
+         _ => ["insertProjected is not planned once: " ++ show (map fst ws)])
+      ++ (case filter (\(w, _) => isSuffixOf "insertDirect" w) ws of
+            [(_, sts)] =>
+              case filter (\(sql, _) => isInfixOf "INSERT INTO \"F1\".\"Req\"" sql) sts of
+                [(ins, adv)] =>
+                  (if not (isInfixOf "SELECT DISTINCT " ins)
+                      && not (isInfixOf "AS q__3" ins)
+                      && isInfixOf "ORDER BY pg_catalog.sha256(" ins
+                      && isInfixOf "NO_GATHER(g__0@q__2)" adv
+                      && isInfixOf "NO_GATHER(q__2)" adv
+                     then [] else ["insertDirect unwrapped SetRows SQL/advice unexpected: sql=" ++ ins ++ " advice=" ++ adv])
+                _ => ["insertDirect does not have one insert statement: " ++ show sts]
+            _ => ["insertDirect is not planned once: " ++ show (map fst ws)])
+  where
+    writeSqlAdv : PlannedWrite {r} v p c rp -> (String, List (String, String))
+    writeSqlAdv w =
+      ( case writeRef w of MkProgramRef (MkDeclPath _ q) _ => q.name.userNameText
+      , concatMap (\s => case s of
+          ChangeStmt _ _ st _ => [(printBody st.sql, printAdvice st.advice)]
+          _ => []) (writeStatements w) )
+    plannedWithAdvice : SemanticDesc -> Outcome (List (String, List (String, String)))
+    plannedWithAdvice d =
+      andThen (checkInstallation pg Fresh authorsOnly (unspanned d (MkEmitMap []))) $ \ci =>
+      let ls = installationLogical ci
+          cs = schemaOf ls
+          sp = storagePlanOf ls in
+      andThen (entailConstraints cs ls) $ \cpl =>
+      andThen (proveAccess cpl sp ls) $ \proofs =>
+      andThen (renderOf (schemaOf ls)) $ \cat =>
+      andThen (watchedOf ci cat.catTable) $ \watched =>
+      mapOutcome (\pc => map writeSqlAdv (plannedWrites pc))
+        (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (identNameText (schemaRoot (envOf (schemaOf ls))))) []))
+
 ||| The fixtures' failures, none when every check holds.
 export covering
 catalogueFailures : IO (List String)
@@ -2638,4 +2701,5 @@ catalogueFailures = do
   let pl = putLockChecks pg
   let uc = updateChildInclusionChecks pg
   let duo = distinctUnifiedOrderChecks pg
-  pure (pl ++ uc ++ duo ++ anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ lo ++ ld ++ lc ++ lp ++ sv ++ sd2 ++ sd3 ++ si ++ sw ++ lt ++ mk ++ ds ++ dw ++ kg ++ ku ++ ko ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ zq ++ zr ++ zs ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
+  let dci = distinctComputedPkInsertChecks pg
+  pure (pl ++ uc ++ duo ++ dci ++ anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ lo ++ ld ++ lc ++ lp ++ sv ++ sd2 ++ sd3 ++ si ++ sw ++ lt ++ mk ++ ds ++ dw ++ kg ++ ku ++ ko ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ zq ++ zr ++ zs ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
