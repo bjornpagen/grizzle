@@ -615,15 +615,8 @@ selectArms {r} h arms order limit rk =
     (f :: fs) => Left (ProblemMalformed (f ::: fs))
     [] => case planArms arms of
         Left why => Left why
-        Right (firstArm ::: restArms) =>
-          let rowsOfArm = \fr : List1 (PlanName, ArmChoice ip h) => choiceRows (snd (head fr))
-              bound = foldl (\b, fr => boundSum b (rowsOfArm fr)) (rowsOfArm firstArm) restArms
-              combos = foldl extend (map (\np => (np ::: [], choiceCost (snd np))) firstArm) restArms
-              finalCost = \combo : (List1 (PlanName, ArmChoice ip h), PlanCost) =>
-                            unionCost (map (\np => choiceCost (snd np)) (forget (fst combo))) bound
-                              (unionSortOf (unionKind rk) order)
-              best = leastOf finalCost combos
-              planned = fst best
+        Right plannedArms =>
+          let planned = map (leastOf (choiceCost . snd)) plannedArms
               names = concatMap (\np => fst np :: choiceFences (snd np)) (forget planned)
            in case filter (\nm => length (filter (== nm) names) > 1) names of
                 (nm :: _) => Left (ProblemMalformed (PlanNameTwice nm ::: []))
@@ -659,25 +652,4 @@ selectArms {r} h arms order limit rk =
     planArms (a ::: as) = case planArm a of
       Left why => Left why
       Right p => map (p :::) (traverse planArm as)
-
-    ||| The combinations of the arms so far extended by one more arm's frontier, each combination's cost the arms' side
-    ||| by side, those another dominates dropped (addArm is monotone, and the union's sort depends only on its rows).
-    extend : List1 (List1 (PlanName, ArmChoice {r} ip h), PlanCost) -> List1 (PlanName, ArmChoice {r} ip h)
-          -> List1 (List1 (PlanName, ArmChoice {r} ip h), PlanCost)
-    extend combos arm =
-      let (x ::: xs) = map (\cn => (snoc1 (fst (fst cn)) (snd cn), addArm (snd (fst cn)) (choiceCost (snd (snd cn)))))
-                           (combos `cross` arm)
-       in foldl keep (x ::: []) xs
-      where
-        snoc1 : List1 a -> a -> List1 a
-        snoc1 (y ::: ys) z = y ::: (ys ++ [z])
-
-        cross : List1 b -> List1 c -> List1 (b, c)
-        cross (b ::: bs) cs = case map (\c => (b, c)) cs of
-          (p ::: ps) => p ::: (ps ++ [ (b', c) | b' <- bs, c <- forget cs ])
-
-        keep : List1 (List1 (PlanName, ArmChoice {r} ip h), PlanCost) -> (List1 (PlanName, ArmChoice {r} ip h), PlanCost)
-            -> List1 (List1 (PlanName, ArmChoice {r} ip h), PlanCost)
-        keep fr x = if any (\y => costDominates (snd y) (snd x)) (forget fr) then fr
-                    else x ::: filter (\y => not (costDominates (snd x) (snd y))) (forget fr)
 

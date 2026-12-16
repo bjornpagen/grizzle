@@ -604,10 +604,10 @@ oneRowStatement {r} st shape row offset =
             order limit offset)
         (itemsShaped shape (map fst (t ::: ts)) [])
     -- A 0-column truth row (e.g. a hoisted closed guard like noClauseOf / noAlternativeOf inside a SharedTest CTE)
-    -- holds one row (`SELECT 1 WHERE ...`) where its constant predicates and probes hold, none otherwise.
+    -- holds one row (`SELECT 1 AS "c__0" WHERE ...`) where its constant predicates and probes hold, none otherwise.
     (Right ws, Right [], Right limit) => case shape of
       AsPlanned => Right (MkSelectStmt []
-        (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: []) [] (whereOf ws) [] NoHaving))
+        (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) (Labelled (spell (FenceColumn 0))) ::: []) [] (whereOf ws) [] NoHaving))
         [] limit offset)
       _ => Left NoOutputColumns
     (Left why, _, _) => Left why
@@ -974,7 +974,11 @@ mutual
   ||| own plan name q_k (planner.c choose_plan_name keeps a unique subquery alias).
   armCore : {0 ar : Nat} -> (StatementSpelling r) ar -> ArmPlan {r} ip h rk -> Out (SelectCore ar)
   armCore st (ProblemArm nm pp _) = armLabelsOver nm (map fst pp.sql.select) (problemStatement st AsPlanned pp OffsetFence)
-  armCore st (RowArm nm row _) = armLabelsOver nm (map fst row.rowSql.select) (oneRowStatement {ip = ip} st AsPlanned row OffsetFence)
+  armCore st (RowArm nm row _) =
+    let lbls = case map fst row.rowSql.select of
+                 [] => [spell (FenceColumn 0)]
+                 ls => ls in
+    armLabelsOver nm lbls (oneRowStatement {ip = ip} st AsPlanned row OffsetFence)
   armCore st (GroupedArm nm pp items order lim _) =
     armLabelsOver nm (groupItemLabels items) (groupedStatement st AsPlanned pp items order lim OffsetFence)
 
