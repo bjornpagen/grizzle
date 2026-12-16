@@ -845,6 +845,7 @@ unimplementedDoc FoldRunningPairAppended = "a fold's running (before, after) pai
 unimplementedDoc SequenceDrawingPositions = "a sequence drawing its positions"
 unimplementedDoc PutIntoSequenceMembers = "a put into a sequence's members"
 unimplementedDoc PutBesideUniqueIndex = "a put into a relation holding a unique index beside its primary key"
+unimplementedDoc InsertOverlapBesideUniqueIndex = "an insert into a relation holding both an overlap key and another unique index"
 unimplementedDoc UpdateBesideUniqueIndex = "an update setting a column of a unique index beside its relation's key"
 unimplementedDoc RemovingSequenceMember = "a removal of a sequence's member"
 unimplementedDoc ChangingValuedFoldMember = "a removal or an update of a member whose value a fold reads"

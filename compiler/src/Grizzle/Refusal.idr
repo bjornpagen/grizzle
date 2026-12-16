@@ -950,6 +950,10 @@ data Unimplemented : Type where
   ||| A put into a relation holding a unique index beside its primary key: its ON CONFLICT names its key alone, so a row
   ||| meeting the other index would escape the write unnamed.
   PutBesideUniqueIndex : Unimplemented
+  ||| An insert into a relation holding both an overlap key (WITHOUT OVERLAPS) and another unique index: an
+  ||| arbiterless ON CONFLICT DO NOTHING would silently skip overlap conflicts, while naming the primary key alone
+  ||| would let the secondary unique index escape unnamed.
+  InsertOverlapBesideUniqueIndex : Unimplemented
   ||| An update setting a column of a unique index beside its relation's key (any column, under a partial one): it would
   ||| meet the index mid-statement, a violation its write could not name.
   UpdateBesideUniqueIndex : Unimplemented

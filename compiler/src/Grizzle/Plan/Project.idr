@@ -659,21 +659,38 @@ groupAggregate Grizzle.Logical.Rel.AggMax x = EAggOfGroup (AggUnary Grizzle.Sql.
 ||| The SQL aggregate of a grouped item's function over its argument's type with no group key, one row also over no input:
 ||| count(*), or a sum COALESCEd to zero at its result type (PostgreSQL's sum of int2 and int4 is int8, of int8, natural
 ||| and integral numeric numeric with scale 0, of other numeric numeric, of float4, float8 and money itself); a mean, min
-||| or max has no value over no input.
-scalarAggregate : AggFn -> (ScalarTy r) -> SqlExpr ar NotNull -> Out (SqlExpr ar NotNull)
+||| or max has no value over no input. Taking the erased `AggTyping` witness makes an invalid `AggSum` type unrepresentable.
+scalarAggregate : (fn : AggFn) -> {a : ScalarTy r} -> {0 ret : ScalarTy r} -> (0 typing : AggTyping {r} fn a ret) -> SqlExpr ar NotNull -> Out (SqlExpr ar NotNull)
 scalarAggregate Grizzle.Logical.Rel.AggCount _ _ = Right EAggCountStar
-scalarAggregate {r} Grizzle.Logical.Rel.AggSum rg x = map (\t => ECoalesce (EAggNullable (AggUnary Grizzle.Sql.Ast.AggSum AggAll x [])) (ECast (ELit (LitInt 0)) (TyBuiltin t))) (zeroType rg)
+scalarAggregate {a} Grizzle.Logical.Rel.AggSum typing x =
+  Right (ECoalesce (EAggNullable (AggUnary Grizzle.Sql.Ast.AggSum AggAll x [])) (ECast (ELit (LitInt 0)) (TyBuiltin (zeroType a typing))))
   where
-    zeroType : (ScalarTy r) -> Out BuiltinType
-    zeroType TyInt2 = Right TInt8
-    zeroType TyInt4 = Right TInt8
-    zeroType TyInt8 = Right TNumeric
-    zeroType TyNatural = Right TNumeric
-    zeroType (TyNumeric _) = Right TNumeric
-    zeroType TyFloat4 = Right TFloat4
-    zeroType TyFloat8 = Right TFloat8
-    zeroType TyMoney = Right TMoney
-    zeroType _ = Left AggregateOfNoGroup
+    zeroType : (ty : ScalarTy r) -> {0 res : ScalarTy r} -> (0 t : AggTyping {r} AggSum ty res) -> BuiltinType
+    zeroType TyInt2 _ = TInt8
+    zeroType TyInt4 _ = TInt8
+    zeroType TyInt8 _ = TNumeric
+    zeroType TyNatural _ = TNumeric
+    zeroType (TyNumeric _) _ = TNumeric
+    zeroType TyFloat4 _ = TFloat4
+    zeroType TyFloat8 _ = TFloat8
+    zeroType TyMoney _ = TMoney
+    zeroType TyBool _ impossible
+    zeroType (TyText _) _ impossible
+    zeroType TyDate _ impossible
+    zeroType TyTimestamp _ impossible
+    zeroType TyUuid _ impossible
+    zeroType TySha256 _ impossible
+    zeroType TyInet _ impossible
+    zeroType TyCidr _ impossible
+    zeroType TyBytea _ impossible
+    zeroType TySearch _ impossible
+    zeroType (TyRange _) _ impossible
+    zeroType (TyVector _) _ impossible
+    zeroType (TyRefinement _) _ impossible
+    zeroType (TySum _) _ impossible
+    zeroType (TyEnum _) _ impossible
+    zeroType (TySet _) _ impossible
+    zeroType TyPattern _ impossible
 scalarAggregate _ _ _ = Left AggregateOfNoGroup
 
 
@@ -690,6 +707,63 @@ rowReadAt depth cols st = { stmtColumn := col } st
         Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn WholeInstallation))
       GT => st.stmtColumn (minus row (S depth)) p
       LT => Internal (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation))
+
+-- Maximum plan name number used anywhere inside a PlanEntry, so a wrapper subquery (such as DuplicateItems over
+-- UnionArms or Grouped) picks a globally fresh alias `maxPlanNum + 1`.
+maxNameB32 : Bits32 -> Bits32 -> Bits32
+maxNameB32 a b = if a >= b then a else b
+
+mutual
+  maxPlanShared : List (SharedTest {r} ip) -> Bits32
+  maxPlanShared [] = 0
+  maxPlanShared (MkShared nm bnm (MkPlanEntry node sh) _ :: rest) =
+    maxNameB32 (maxNameB32 nm.planNumber bnm.planNumber)
+      (maxNameB32 (maxNameB32 (maxPlanNode node) (maxPlanShared sh)) (maxPlanShared rest))
+
+  maxPlanFences : Tele (FencePlan {r} ip) fv -> Bits32
+  maxPlanFences Lin = 0
+  maxPlanFences (fs :< MkFencePlan (MkFence _ nm (StatementBody _ (MkPlanEntry node sh)) _) _) =
+    maxNameB32 (maxNameB32 nm.planNumber (maxNameB32 (maxPlanNode node) (maxPlanShared sh))) (maxPlanFences fs)
+  maxPlanFences (fs :< MkFencePlan (MkFence _ nm (RegionBody _ _) _) _) =
+    maxNameB32 nm.planNumber (maxPlanFences fs)
+
+  maxPlanArm : ArmPlan {r} ip h rk -> Bits32
+  maxPlanArm (ProblemArm nm (MkProblemPlan _ _ _ _ fences) _) = maxNameB32 nm.planNumber (maxPlanFences fences)
+  maxPlanArm (RowArm nm _ _) = nm.planNumber
+  maxPlanArm (GroupedArm nm (MkProblemPlan _ _ _ _ fences) _ _ _ _) = maxNameB32 nm.planNumber (maxPlanFences fences)
+
+  maxPlanArms : List (ArmPlan {r} ip h rk) -> Bits32
+  maxPlanArms [] = 0
+  maxPlanArms (a :: as) = maxNameB32 (maxPlanArm a) (maxPlanArms as)
+
+  maxPlanNode : PlanNode {r} ip h -> Bits32
+  maxPlanNode (OneProblem (MkProblemPlan _ _ _ _ fences)) = maxPlanFences fences
+  maxPlanNode (OneRow _) = 0
+  maxPlanNode (Grouped (MkProblemPlan _ _ _ _ fences) _ _ _) = maxPlanFences fences
+  maxPlanNode (UnionArms _ (a0 ::: as) _ _) = maxNameB32 (maxPlanArm a0) (maxPlanArms as)
+
+dupWrapName : PlanEntry {r} ip h -> PlanName
+dupWrapName (MkPlanEntry node shared) = MkPlanName (maxNameB32 (maxPlanNode node) (maxPlanShared shared) + 1)
+
+needsDupWrap : SelectShape ar -> PlanNode {r} ip h -> Bool
+needsDupWrap DuplicateItems (UnionArms _ _ _ _) = True
+needsDupWrap DuplicateItems (Grouped _ _ _ _) = True
+needsDupWrap DuplicateItems (OneProblem pp) = not (isNil pp.sql.marks)
+needsDupWrap DuplicateItems (OneRow row) = not (isNil row.rowSql.marks)
+needsDupWrap _ _ = False
+
+armPlanLabels : ArmPlan {r} ip h rk -> List SqlIdent
+armPlanLabels (ProblemArm _ pp _) = map fst pp.sql.select
+armPlanLabels (RowArm _ row _) = case map fst row.rowSql.select of
+  [] => [spell (FenceColumn 0)]
+  ls => ls
+armPlanLabels (GroupedArm _ _ items _ _ _) = groupItemLabels items
+
+nodeOutputLabels : PlanNode {r} ip h -> List SqlIdent
+nodeOutputLabels (UnionArms _ (a0 ::: _) _ _) = armPlanLabels a0
+nodeOutputLabels (Grouped _ items _ _) = groupItemLabels items
+nodeOutputLabels (OneProblem pp) = map fst pp.sql.select
+nodeOutputLabels (OneRow row) = map fst row.rowSql.select
 
 mutual
   ||| A fence's sub-select: its exposed columns as c_0, c_1, ..., its relations, its conjuncts (spelled in the fence's own
@@ -888,9 +962,9 @@ mutual
       selectOf ts keyed (GroupKeyItem l c rest) =
         andThen (termAt ts (colPos c)) (\e => map ((e, l) ::) (selectOf ts keyed rest))
       selectOf ts keyed (GroupCountItem l _ rest) = map ((EAggCountStar, l) ::) (selectOf ts keyed rest)
-      selectOf ts keyed (GroupAggItem l fn {a} c _ rest) =
+      selectOf ts keyed (GroupAggItem l fn {a} c typing rest) =
         andThen (termAt ts (colPos c)) (\x =>
-          andThen (if keyed then Right (groupAggregate fn x) else scalarAggregate fn a x) (\e =>
+          andThen (if keyed then Right (groupAggregate fn x) else scalarAggregate fn typing x) (\e =>
             map ((e, l) ::) (selectOf ts keyed rest)))
 
       limitOf : (RowLimit r) -> Out (LimitClause ar)
@@ -965,10 +1039,23 @@ mutual
   entryStatement st shape offset (MkPlanEntry node shared) = planStatement st shape offset node shared
 
   planStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> OffsetClause -> PlanNode {r} ip h -> List (SharedTest {r} ip) -> Out (SelectStmt ar)
-  planStatement st shape offset node shared = case (sharedCtes st shared, nodeStatement st shape offset node) of
-    (Right cs, Right (MkSelectStmt own body order limit off)) => Right (MkSelectStmt (cs ++ own) body order limit off)
-    (Left why, _) => Left why
-    (_, Left why) => Left why
+  planStatement st shape offset node shared =
+    if needsDupWrap shape node then
+      case (sharedCtes st shared, nodeStatement st AsPlanned OffsetFence node, nodeOutputLabels node) of
+        (Right cs, Right inner, l0 :: ls) =>
+          let wId = fenceIdent (dupWrapName (MkPlanEntry node shared))
+              cols = map (\l => ECol wId l) (l0 ::: ls)
+              selItems = map (\l => SelectExpr (ECol wId l) (Labelled l)) (l0 ::: ls)
+              core = MkSelectCore SelectAll selItems [FromSubquery NonLateral inner wId] NoWhere (forget cols)
+                       (HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 1))))
+           in Right (MkSelectStmt cs (BodySingle core) [] NoLimit offset)
+        (Right _, Right _, []) => Left NoOutputColumns
+        (Left why, _, _) => Left why
+        (_, Left why, _) => Left why
+    else case (sharedCtes st shared, nodeStatement st shape offset node) of
+      (Right cs, Right (MkSelectStmt own body order limit off)) => Right (MkSelectStmt (cs ++ own) body order limit off)
+      (Left why, _) => Left why
+      (_, Left why) => Left why
 
   ||| One arm of a union: `SELECT q_k.l1 AS l1, ... FROM (arm OFFSET 0) AS q_k`, so the arm is planned under its
   ||| own plan name q_k (planner.c choose_plan_name keeps a unique subquery alias).
@@ -1025,7 +1112,36 @@ mutual
       orderItems : List (SqlIdent, SortDir) -> List (OrderItem ar)
       orderItems = map (\ld => MkOrderItem (EUnqualCol (fst ld)) (snd ld))
   nodeStatement _ DuplicateItems _ (UnionArms _ _ _ _) = Left ShapeOverArms
-  nodeStatement _ (OrderedByItems _) _ (UnionArms _ _ _ _) = Left ShapeOverArms
+  nodeStatement st (OrderedByItems by) offset (UnionArms rk (a0 ::: as) order lim) =
+    case armPlanLabels a0 of
+      [] => Left NoOutputColumns
+      (l0 :: ls) => case by (map EUnqualCol (l0 ::: ls)) of
+        Left why => Left why
+        Right extra =>
+          -- PostgreSQL accepts plain output column names directly in a UNION's ORDER BY clause (zero wrapper needed,
+          -- preserving exact adviceUnder (Subplan qs) for DmlInsert). Compound expressions over UNION require wrapping.
+          if all isUnqualCol (forget extra)
+            then case (armCore st a0, armCores st as, unionLimit lim) of
+              (Right c0, Right cs, Right l) =>
+                let ord = map (\ld => MkOrderItem (EUnqualCol (fst ld)) (snd ld)) order
+                          ++ map (\e => MkOrderItem e SortAsc) (forget extra) in
+                case cs of
+                  [] => Right (MkSelectStmt [] (BodySingle (singleArm (unionKind rk) c0)) ord l offset)
+                  (c1 :: cs') => Right (MkSelectStmt [] (BodyUnion (unionKind rk) c0 (c1 ::: cs')) ord l offset)
+              (Left why, _, _) => Left why
+              (_, Left why, _) => Left why
+              (_, _, Left why) => Left why
+            else Left ShapeOverArms
+    where
+      isUnqualCol : SqlExpr ar NotNull -> Bool
+      isUnqualCol (EUnqualCol _) = True
+      isUnqualCol _ = False
+      unionLimit : RowLimit r -> Out (LimitClause ar)
+      unionLimit AllRows = Right NoLimit
+      unionLimit (FirstRows sp) = map LimitExpr (spellIn {ip = ip} st [] sp)
+      singleArm : UnionKind -> SelectCore ar -> SelectCore ar
+      singleArm UnionDistinct (MkSelectCore _ xs fr wh gb hv) = MkSelectCore SelectDistinctAll xs fr wh gb hv
+      singleArm UnionAll c = c
   nodeStatement _ UnderParents _ (UnionArms _ _ _ _) = Left ParentRowsBelowTop
 
 ||| The statement of a plan entry (entryStatement's), closed: it stands alone (a whole query, a CTE's body, a source
@@ -1510,7 +1626,23 @@ adviceOf e = map MkAdvice (adviceUnder Outermost e)
 ||| The statement and its complete advice, printed from one walk of the entry's join plans.
 export
 projectPlan : (StatementSpelling r) ar -> SelectShape ar -> PlanEntry {r} ip h -> Projection {r} ar
-projectPlan st shape e = case (statementOf st shape NoOffset e, adviceOf e) of
+projectPlan st shape e = case (statementOf st shape NoOffset e, adviceForShape shape e) of
   (Right s, Right a) => Projected {r} s a
   (Left why, _) => ProjectionFailed why
   (_, Left why) => ProjectionFailed why
+  where
+    adviceForShape : SelectShape ar -> PlanEntry {r} ip h -> Out Advice
+    adviceForShape sh ent@(MkPlanEntry node shared) =
+      if needsDupWrap sh node then
+        let wId = fenceIdent (dupWrapName ent)
+            occPlans = numberImportOccs (entryImportOccs ent)
+            importPlan = \o, v => case findFirst (\(o', _) => o' == o) occPlans of
+                                    Found (_, p) => p
+                                    Missing => Subplan v
+         in case sharedAdvice importPlan 1 shared of
+              Left why => Left why
+              Right (sItems, k1) => case nodeAdvice importPlan (Subplan wId) k1 node of
+                Left why => Left why
+                Right (nItems, _) =>
+                  Right (MkAdvice (sItems ++ [NoGatherItem (MkAdviceTarget wId Outermost)] ++ unionItemsUnder (Subplan wId) node ++ nItems))
+      else adviceOf ent

@@ -22,6 +22,7 @@ import Grizzle.Refusal
 import Grizzle.Sql.Ast
 import Decidable.Equality
 import Grizzle.Logical.Expr
+import Grizzle.Logical.Tuple
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Logical.Program
@@ -1838,12 +1839,37 @@ setPositions c = go Z c.assignment
     go i (AssignNow _ rest) = (if elem i key then [] else [i]) ++ go (S i) rest
     go i (AssignKept rest) = go (S i) rest
 
--- The positions of a relation a unique index or a reference reads: its keys', and those an inclusion lands on (each
--- native inclusion into it, and each set-wise check whose parent it is).
+-- Whether a relation holds any unique or exclusion index beside its primary key (excluding reference-implied
+-- supersets of the primary key, which can never induce a secondary-index deadlock under PK-ordered inserts):
+-- a declared secondary UNIQUE, a partial unique index (including a hierarchy's slots), or a WITHOUT OVERLAPS GiST key.
+hasSecondaryUnique : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Bool
+hasSecondaryUnique s r = any isSecondary (uniqueIndexesOf s r) || not (isNil (overlapKeys s r))
+  where
+    isSecondary : UniqueIndex s r -> Bool
+    isSecondary ix = case ix.origin of
+      UniquePrimary => False
+      UniqueImplied _ => False
+      UniqueDeclared _ _ => True
+      UniqueSelected _ => True
+
+-- The positions of a relation a unique index, exclusion index, or reference reads: every primary/secondary/partial
+-- unique index's columns (and partial-index predicate columns), every overlap key's equality and range columns, and
+-- those an inclusion lands on (each native inclusion into it, and each set-wise check whose parent it is).
 keyColumns : (s : CheckedSchema) -> List (SetWiseCheck s) -> (r : Decl (envOf s) KRelation) -> List Nat
 keyColumns s checks r =
-  concatMap neToList (neToList (keyPositions s r)) ++ concatMap native (inclusionsIn s r) ++ concatMap probed checks
+  concatMap uniqueCols (uniqueIndexesOf s r)
+    ++ concatMap overlapCols (overlapKeys s r)
+    ++ concatMap native (inclusionsIn s r)
+    ++ concatMap probed checks
   where
+    uniqueCols : UniqueIndex s r -> List Nat
+    uniqueCols ix =
+      map columnPos (neToList ix.columns)
+        ++ (case ix.rows of
+              UniqueOverEvery => []
+              UniqueOverSelected tc => map snd (exprCols (tupleCheckPred tc)))
+    overlapCols : OverlapKeyEntry s r -> List Nat
+    overlapCols k = columnPos k.period :: map columnPos (neToList k.equal)
     native : CheckedInclusion s -> List Nat
     native (NativeInclusion i) = map (\pr => columnPos pr.parentColumn) (neToList (nativePairs i))
     native (SetWise _) = []
@@ -1853,7 +1879,7 @@ keyColumns s checks r =
       No _ => []
 
 -- An upsert is an insert and a key update in one statement; a first-writer-wins insert reads the stored row back.
--- Its relation's declared keys beside its primary key are unique indexes an insert also takes a slot in.
+-- Its relation's secondary unique, partial unique, and overlap exclusion keys are indexes an insert also takes a slot in.
 targetAccesses : (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> List (SetWiseCheck s) -> (r : Decl (envOf s) KRelation) -> List GroupBinding -> Write.Change (rosterOf (envOf s)) ls
               -> NonEmpty Access
 targetAccesses s checks r bs c =
@@ -1862,9 +1888,7 @@ targetAccesses s checks r bs c =
       MkNonEmpty pk _ = relRefKeys c.target
       set = setPositions c
       reach = if any (\p => elem p (keyColumns s checks r)) set then KeyColumns else NonKeyColumns
-      slots = case keys s r of
-        MkNonEmpty _ [] => KeySlotOnly
-        MkNonEmpty _ (_ :: _) => WithSecondaryUnique
+      slots = if hasSecondaryUnique s r then WithSecondaryUnique else KeySlotOnly
       one = \op => MkAccess q op bs ProgramAccess
   in case c.op of
        InsertOp RefuseConflict => MkNonEmpty (one (Ins rows slots)) []
@@ -3068,9 +3092,7 @@ writeFacts s defs storage checks keyings lockeds w =
                     pkAttrs = attrsAt hd pkList
                     nonKeyAttrs = attrsAt hd nonKeyPos
                     reach = if any (\p => elem p (keyColumns s checks r)) nonKeyPos then KeyColumns else NonKeyColumns
-                    slots = case keys s r of
-                      MkNonEmpty _ [] => KeySlotOnly
-                      MkNonEmpty _ (_ :: _) => WithSecondaryUnique
+                    slots = if hasSecondaryUnique s r then WithSecondaryUnique else KeySlotOnly
                     selfRead = MkAccess (MkRelRef rel) (PredSel AllAttrs AllAttrs) [] ProgramAccess
                     reads = MkNonEmpty selfRead (map readAccess srcRs)
                     kernelStmt : KernelStatement -> List Statement

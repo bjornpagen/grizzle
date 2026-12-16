@@ -1165,17 +1165,18 @@ Ord Degree where
   compare (ArrayLength a) (ArrayLength b) = compare a b
   compare x y = compare (degreeKey x) (degreeKey y)
 
-||| A product of sizes times a positive count, its sizes sorted (a multiset).
+||| A product of sizes times a positive count, its sizes sorted (a multiset), with cached degree (`length sizes`).
 public export
 record Monomial where
   constructor MkMonomial
   count : Nat
+  deg : Nat
   sizes : List Degree
 
 ||| The count 1, of no size.
 export
 unitMonomial : Monomial
-unitMonomial = MkMonomial 1 []
+unitMonomial = MkMonomial 1 0 []
 
 -- Two sorted multisets merged.
 mergeSizes : List Degree -> List Degree -> List Degree
@@ -1186,17 +1187,18 @@ mergeSizes (x :: xs) (y :: ys) = if x <= y then x :: mergeSizes xs (y :: ys) els
 ||| The product of two monomials.
 export
 timesMonomial : Monomial -> Monomial -> Monomial
-timesMonomial a b = MkMonomial (a.count * b.count) (mergeSizes a.sizes b.sizes)
+timesMonomial a b = MkMonomial (a.count * b.count) (a.deg + b.deg) (mergeSizes a.sizes b.sizes)
 
 ||| A scan's rows per probe as a monomial: a constant count, the arrays' lengths, and, where the bound grows with N, the
 ||| scan's own size (`own`) in place of N.
 export
 monomialOf : Degree -> CardBound -> Monomial
 monomialOf own b =
-  MkMonomial b.factor (foldr (\a, ds => mergeSizes [ArrayLength a] ds) (if b.tables.num == 0 then [] else [own]) b.arrays)
+  let ds = foldr (\a, acc => mergeSizes [ArrayLength a] acc) (if b.tables.num == 0 then [] else [own]) b.arrays in
+  MkMonomial b.factor (length ds) ds
 
 ||| The work of a plan: the rows its scans visit in all, a sum of monomials, at most one of each multiset of sizes,
-||| every count positive.
+||| every count positive, sorted ascending by `(deg, sizes)`.
 public export
 record Work where
   constructor MkWork
@@ -1207,12 +1209,30 @@ export
 noWork : Work
 noWork = MkWork []
 
+compareMonomialKey : Monomial -> Monomial -> Ordering
+compareMonomialKey a b = case compare a.deg b.deg of
+  EQ => compare a.sizes b.sizes
+  o => o
+
+-- Insert a monomial into a strictly-ascending-by-(deg, sizes) list, merging counts on equal keys.
 addMonomial : Monomial -> List Monomial -> List Monomial
 addMonomial m ms = if m.count == 0 then ms else go ms
   where
     go : List Monomial -> List Monomial
     go [] = [m]
-    go (x :: rest) = if x.sizes == m.sizes then { count := x.count + m.count } x :: rest else x :: go rest
+    go (x :: rest) = case compareMonomialKey m x of
+      LT => m :: x :: rest
+      EQ => { count := x.count + m.count } x :: rest
+      GT => x :: go rest
+
+-- Linear-time merge of two strictly-ascending-by-(deg, sizes) monomial lists.
+mergeMonomials : List Monomial -> List Monomial -> List Monomial
+mergeMonomials [] ys = ys
+mergeMonomials xs [] = xs
+mergeMonomials (x :: xs) (y :: ys) = case compareMonomialKey x y of
+  LT => x :: mergeMonomials xs (y :: ys)
+  GT => y :: mergeMonomials (x :: xs) ys
+  EQ => { count := x.count + y.count } x :: mergeMonomials xs ys
 
 ||| One monomial's work.
 export
@@ -1222,30 +1242,54 @@ oneWork m = MkWork (addMonomial m [])
 ||| The sum of two works.
 export
 addWork : Work -> Work -> Work
-addWork (MkWork a) (MkWork b) = MkWork (foldr addMonomial a b)
+addWork (MkWork a) (MkWork b) = MkWork (mergeMonomials a b)
 
 ||| A work run once per row of `m`: each term times `m`.
 export
 timesWork : Monomial -> Work -> Work
-timesWork m (MkWork ts) = MkWork (foldr (\t => addMonomial (timesMonomial m t)) [] ts)
+timesWork m (MkWork ts) = MkWork (foldl (\acc, t => addMonomial (timesMonomial m t) acc) [] ts)
 
--- Whether multiset `xs` is a proper sub-multiset of `ys` (both sorted).
+-- Whether multiset `xs` is a proper sub-multiset of `ys` (both sorted ascending).
 properSub : List Degree -> List Degree -> Bool
-properSub xs ys = andB (sub xs ys) (length xs < length ys)
+properSub = go False
   where
-    sub : List Degree -> List Degree -> Bool
-    sub [] _ = True
-    sub (_ :: _) [] = False
-    sub (a :: as) (b :: bs) = case compare a b of
-      EQ => sub as bs
-      GT => sub (a :: as) bs
+    go : Bool -> List Degree -> List Degree -> Bool
+    go strict [] [] = strict
+    go _ [] (_ :: _) = True
+    go _ (_ :: _) [] = False
+    go strict (a :: as) (b :: bs) = case compare a b of
+      EQ => go strict as bs
+      GT => go True (a :: as) bs
       LT => False
 
--- Each term of `a` with the counts of `b`'s term of its sizes taken off (none where `b`'s is as large).
-cancel : List Monomial -> List Monomial -> List Monomial
-cancel a b = concatMap (\m => case filter (\n => n.sizes == m.sizes) b of
-                                (n :: _) => if m.count > n.count then [{ count := minus m.count n.count } m] else []
-                                [] => [m]) a
+-- Cancel matching monomials between two sorted lists in one O(|a| + |b|) pass, returning (a - b, maxDeg(a - b), b - a, maxDeg(b - a)).
+cancelBothMax : List Monomial -> List Monomial -> (List Monomial, Nat, List Monomial, Nat)
+cancelBothMax [] ys = ([], 0, ys, maxDeg ys)
+  where
+    maxDeg : List Monomial -> Nat
+    maxDeg [] = 0
+    maxDeg (z :: zs) = foldl (\acc, m => if m.deg > acc then m.deg else acc) z.deg zs
+cancelBothMax xs [] = (xs, maxDeg xs, [], 0)
+  where
+    maxDeg : List Monomial -> Nat
+    maxDeg [] = 0
+    maxDeg (z :: zs) = foldl (\acc, m => if m.deg > acc then m.deg else acc) z.deg zs
+cancelBothMax (x :: xs) (y :: ys) = case compareMonomialKey x y of
+  LT => let (ax, ma, by, mb) = cancelBothMax xs (y :: ys) in (x :: ax, if x.deg > ma then x.deg else ma, by, mb)
+  GT => let (ax, ma, by, mb) = cancelBothMax (x :: xs) ys in (ax, ma, y :: by, if y.deg > mb then y.deg else mb)
+  EQ =>
+    let (ax, ma, by, mb) = cancelBothMax xs ys in
+    if x.count > y.count then ({ count := minus x.count y.count } x :: ax, if x.deg > ma then x.deg else ma, by, mb)
+    else if y.count > x.count then (ax, ma, { count := minus y.count x.count } y :: by, if y.deg > mb then y.deg else mb)
+    else (ax, ma, by, mb)
+
+-- Whether every monomial in `as` properly divides some monomial in `bs` (checking cached degree strictly first).
+allProperlyDivide : List Monomial -> List Monomial -> Bool
+allProperlyDivide [] _ = True
+allProperlyDivide (m :: ms) bs =
+  if any (\n => m.deg < n.deg && properSub m.sizes n.sizes) bs
+    then allProperlyDivide ms bs
+    else False
 
 ||| Work `a` is asymptotically less than work `b`, every size at least 1 and growing: their common terms cancelled, what
 ||| is left of `a` is less than what is left of `b` for all large enough sizes, which holds exactly when something of
@@ -1253,35 +1297,38 @@ cancel a b = concatMap (\m => case filter (\n => n.sizes == m.sizes) b of
 ||| neither is less the two are apart: no sizes decide them, and nothing orders them here.
 export
 workBelow : Work -> Work -> Bool
-workBelow (MkWork a) (MkWork b) =
-  let a' = cancel a b
-      b' = cancel b a in
-  andB (not (isNil b')) (all (\m => any (\n => properSub m.sizes n.sizes) b') a')
+workBelow (MkWork a) (MkWork b) = case cancelBothMax a b of
+  (_, _, [], _) => False
+  ([], _, (_ :: _), _) => True
+  (a', maxA, b', maxB) => maxA < maxB && allProperlyDivide a' b'
 
 ||| How two works or two row counts compare asymptotically: below, the same, above, or apart (no sizes decide them).
 public export
 data SizeOrder = SizeBelow | SizeSame | SizeAbove | SizeApart
 
-||| Two works compared (workBelow both ways).
+||| Two works compared in one linear cancellation pass with O(1) max-degree rejection of SizeApart pairs.
 export
 workOrder : Work -> Work -> SizeOrder
-workOrder x@(MkWork a) y@(MkWork b) =
-  if andB (isNil (cancel a b)) (isNil (cancel b a)) then SizeSame
-    else if workBelow x y then SizeBelow
-    else if workBelow y x then SizeAbove
-    else SizeApart
+workOrder (MkWork a) (MkWork b) = case cancelBothMax a b of
+  ([], _, [], _) => SizeSame
+  ([], _, (_ :: _), _) => SizeBelow
+  ((_ :: _), _, [], _) => SizeAbove
+  (a', maxA, b', maxB) => case compare maxA maxB of
+    LT => if allProperlyDivide a' b' then SizeBelow else SizeApart
+    GT => if allProperlyDivide b' a' then SizeAbove else SizeApart
+    EQ => SizeApart
 
 ||| Two row counts compared: one product of sizes by its count, a proper divisor below, else apart.
 export
 sizedOrder : Monomial -> Monomial -> SizeOrder
-sizedOrder a b =
-  if a.sizes == b.sizes then (case compare a.count b.count of
-                                LT => SizeBelow
-                                EQ => SizeSame
-                                GT => SizeAbove)
-    else if properSub a.sizes b.sizes then SizeBelow
-    else if properSub b.sizes a.sizes then SizeAbove
-    else SizeApart
+sizedOrder a b = case compare a.deg b.deg of
+  EQ => if a.sizes == b.sizes then (case compare a.count b.count of
+                                      LT => SizeBelow
+                                      EQ => SizeSame
+                                      GT => SizeAbove)
+        else SizeApart
+  LT => if properSub a.sizes b.sizes then SizeBelow else SizeApart
+  GT => if properSub b.sizes a.sizes then SizeAbove else SizeApart
 
 ||| PlanCost: the asymptotic class; the largest worst-case row bound of any input or intermediate result (by
 ||| compareBound, so N^(3/2) beats N^2 within one class); the work, the rows its scans visit in all (each scan's visits per
@@ -1322,8 +1369,9 @@ compareCost a b =
 export
 outranks : PlanCost -> PlanCost -> Bool
 outranks x y =
-  andB (growthRank x.growth <= growthRank y.growth)
-    (andB (not (compareBound x.worstRows y.worstRows == GT)) (workBelow x.work y.work))
+  if growthRank x.growth > growthRank y.growth then False
+  else if compareBound x.worstRows y.worstRows == GT then False
+  else workBelow x.work y.work
 
 ||| The least of plans in two steps: those no other outranks, then the least of them by compareCost.
 export
@@ -1483,17 +1531,18 @@ methodViable rg m sh o i =
       probed = not (disjoint params (relsOf o))
       across = edgesAcross rg (relsOf o) (relsOf i)
       hashOk = any hasEquiKeys across
-      mergeOk = hashOk
-      ordered = any (\e => case e.equi of
-                            HasEquiKeys ks => inKeyOrderOf rg o i (relsOf o) e (map (\kp => (kp.keyLeft, kp.keyRight)) ks)
-                            NoEquiKeys => False) across
    in if andB (sh == ShapeSemiUniqueInner) probed then False else case m of
         NestedLoopPlain => True
         NestedLoopMemoize => andB probed (andB hashOk (subsetOf params (outputRels o)))
         NestedLoopMaterialize => not probed
         HashJoin => andB (not probed) hashOk
-        MergeJoinMaterialize => andB (not probed) (andB mergeOk ordered)
-        MergeJoinPlain => andB (not probed) (andB mergeOk (andB ordered (restorableInner rg i)))
+        MergeJoinMaterialize => andB (not probed) (andB hashOk (isOrdered across))
+        MergeJoinPlain => andB (not probed) (andB hashOk (andB (restorableInner rg i) (isOrdered across)))
+  where
+    isOrdered : List (Edge {r} n) -> Bool
+    isOrdered across = any (\e => case e.equi of
+      HasEquiKeys ks => inKeyOrderOf rg o i (relsOf o) e (map (\kp => (kp.keyLeft, kp.keyRight)) ks)
+      NoEquiKeys => False) across
 
 ||| A join's shape is one its edges admit: a semijoin or antijoin shape only where such an edge applies, an inner
 ||| shape only where none does.

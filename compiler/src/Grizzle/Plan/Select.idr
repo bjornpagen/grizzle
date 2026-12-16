@@ -246,7 +246,17 @@ finish rg c =
       if isBounded c.rows then c.cost.growth
       else sortedGrowth c.cost.growth
 
-||| The frontier of a region's finished candidates: each complete plan's cost after `finish`, kept unless another's
+-- The finished cost of a candidate (adding the top sort when `c.ordering` does not deliver `rg.want`), without
+-- re-walking `c.plan` via `topSortOf`/`deliveredOrder`.
+finishCost : (rg : JoinRegion {r} ip fv n) -> Cand {r} rg -> PlanCost
+finishCost rg c =
+  if isOrderPrefix rg.want c.ordering then c.cost
+  else
+    { growth := if isBounded c.rows then c.cost.growth else sortedGrowth c.cost.growth
+    , unboundedPasses := if isBounded c.rows then c.cost.unboundedPasses else S c.cost.unboundedPasses
+    , materializations := S c.cost.materializations } c.cost
+
+||| The frontier of a region's finished candidates: each complete plan's cost after `finishCost`, kept unless another's
 ||| dominates it (Plan.Enumerate.costDominates). Every complete plan of a region may stand for any other above it (a
 ||| fence's scan delivers no order and reads nothing of its plan but its cost), so the root is one class.
 finishedFrontier : (rg : JoinRegion {r} ip fv n) -> List (Cand {r} rg) -> List (Cand {r} rg, PlanCost)
@@ -254,7 +264,7 @@ finishedFrontier {r} rg = foldl keep []
   where
     keep : List (Cand {r} rg, PlanCost) -> Cand {r} rg -> List (Cand {r} rg, PlanCost)
     keep fr c =
-      let (_, k) = finish rg c
+      let k = finishCost rg c
        in if any (\d => costDominates (snd d) k) fr then fr
           else (c, k) :: filter (\d => not (costDominates k (snd d))) fr
 
@@ -271,17 +281,21 @@ record Alternative {0 r : Roster} {0 s : CheckedSchema} {0 ip : IndexPlan s} (rg
 leastOf : (a -> PlanCost) -> List1 a -> a
 leastOf = leastPlan
 
-||| Plan one region of at most eight relations, `fenceAlts` holding the frontier costs of each fence below it: the
-||| frontier of its finished plans, each plan's rows, order and cost recomputed from the plan itself
-||| (Plan.Enumerate.candOf) and the plan validated.
-export
-planAlternatives : {n : Nat} -> ProblemSpot -> (rg : JoinRegion {r} ip fv n) -> (0 fits : LeNat n Grizzle.Plan.Node.joinProblemCap) -> Vect fv (List PlanCost) -> Either PlanRefusal (List1 (Alternative {r} rg))
-planAlternatives {r} spot rg fits fenceAlts =
-  case finishedFrontier rg (dphyp rg fits fenceAlts) of
-    [] => Left (NoJoinPlan spot (map member (everyRel n)) (map edgeOf' rg.edges))
-    (c :: cs) => realizeAll (c ::: cs)
+-- Realize and validate one candidate from a region's frontier: recomputes rows, order and cost afresh via `candOf`
+-- and checks every invariant via `validatePlan`.
+realizeCand : ProblemSpot -> (rg : JoinRegion {r} ip fv n) -> Vect fv (List PlanCost) -> Cand {r} rg -> Either PlanRefusal (Alternative {r} rg)
+realizeCand spot rg fenceAlts picked =
+  case candOf rg fenceAlts picked.fenceChoice picked.plan of
+    Missing => Left (NoCompletePlan spot)
+    Found c =>
+      let (sort, cost) = finish rg c
+       in case validatePlan rg c.plan of
+            Invalid found => Left (PlanInvalid spot found)
+            Valid ok => Right (MkAlternative (MkRegionPlan rg c.plan ok sort c.rows cost) Refl c.fenceChoice)
+
+noJoinRefusal : {n : Nat} -> ProblemSpot -> JoinRegion {r} ip fv n -> PlanRefusal
+noJoinRefusal {r} spot rg = NoJoinPlan spot (map member (everyRel n)) (map edgeOf' rg.edges)
   where
-    -- the region as the internal error states it (NoJoinPlan)
     member : Fin n -> RegionMember
     member i =
       let rr = index i rg.rels
@@ -296,29 +310,64 @@ planAlternatives {r} spot rg fits fenceAlts =
     edgeOf' : Edge {r} n -> RegionEdge
     edgeOf' e = MkRegionEdge (case e.kind of { JoinInner => EdgeInner; JoinSemi => EdgeSemi; JoinAnti => EdgeAnti })
                              (map finToNat (members e.left)) (map finToNat (members e.right))
-    realize : (Cand {r} rg, PlanCost) -> Either PlanRefusal (Alternative {r} rg)
-    realize (picked, _) =
-      case candOf rg fenceAlts picked.fenceChoice picked.plan of
-        Missing => Left (NoCompletePlan spot)
-        Found c =>
-          let (sort, cost) = finish rg c
-           in case validatePlan rg c.plan of
-                Invalid found => Left (PlanInvalid spot found)
-                Valid ok => Right (MkAlternative (MkRegionPlan rg c.plan ok sort c.rows cost) Refl c.fenceChoice)
 
+||| Plan one region of at most eight relations, `fenceAlts` holding the frontier costs of each fence below it: the
+||| frontier of its finished plans, each plan's rows, order and cost recomputed from the plan itself
+||| (Plan.Enumerate.candOf) and the plan validated.
+export
+planAlternatives : {n : Nat} -> ProblemSpot -> (rg : JoinRegion {r} ip fv n) -> (0 fits : LeNat n Grizzle.Plan.Node.joinProblemCap) -> Vect fv (List PlanCost) -> Either PlanRefusal (List1 (Alternative {r} rg))
+planAlternatives {r} spot rg fits fenceAlts =
+  case finishedFrontier rg (dphyp rg fits fenceAlts) of
+    [] => Left (noJoinRefusal spot rg)
+    (c :: cs) => realizeAll (c ::: cs)
+  where
     realizeAll : List1 (Cand {r} rg, PlanCost) -> Either PlanRefusal (List1 (Alternative {r} rg))
     realizeAll (x ::: xs) =
-      case (realize x, realizeRest xs) of
+      case (realizeCand spot rg fenceAlts (fst x), realizeRest xs) of
         (Right a, Right as) => Right (a ::: as)
         (Left why, _) => Left why
         (_, Left why) => Left why
       where
         realizeRest : List (Cand {r} rg, PlanCost) -> Either PlanRefusal (List (Alternative {r} rg))
         realizeRest [] = Right []
-        realizeRest (y :: ys) = case (realize y, realizeRest ys) of
+        realizeRest (y :: ys) = case (realizeCand spot rg fenceAlts (fst y), realizeRest ys) of
           (Right a, Right as) => Right (a :: as)
           (Left why, _) => Left why
           (_, Left why) => Left why
+
+-- Select the unique minimum-cost non-outranked candidate in O(F log F) instead of O(F^2) finishedFrontier + leastPlan:
+-- sorting by `compareCost` puts every potential outranker of `y` (which must have `growthRank <=` and `worstRows <=`)
+-- in the prefix up through `y`'s own `(growthRank, worstRows)` group, so the first non-outranked candidate wins.
+selectBestCand : (rg : JoinRegion {r} ip fv n) -> List1 (Cand {r} rg) -> Cand {r} rg
+selectBestCand rg (c0 ::: cs0) =
+  let sorted = sortBy (\a, b => compareCost (snd a) (snd b)) (map (\c => (c, finishCost rg c)) (c0 :: cs0))
+   in pick [] sorted
+  where
+    sameOrBetterBound : PlanCost -> PlanCost -> Bool
+    sameOrBetterBound x y =
+      case compare (growthRank x.growth) (growthRank y.growth) of
+        LT => True
+        GT => False
+        EQ => compareBound x.worstRows y.worstRows /= GT
+
+    takeGroup : PlanCost -> List (Cand {r} rg, PlanCost) -> List PlanCost
+    takeGroup _ [] = []
+    takeGroup k ((_, z) :: zs) = if sameOrBetterBound z k then z :: takeGroup k zs else []
+
+    pick : List PlanCost -> List (Cand {r} rg, PlanCost) -> Cand {r} rg
+    pick _ [] = c0
+    pick prev ((cand, k) :: rest) =
+      let rivals = takeGroup k rest in
+      if any (\z => outranks z k) prev || any (\z => outranks z k) rivals
+        then pick (k :: prev) rest
+        else cand
+
+-- Select and validate the single least-cost plan of a top region without realizing losing frontier candidates.
+selectBestAlternative : {n : Nat} -> ProblemSpot -> (rg : JoinRegion {r} ip fv n) -> (0 fits : LeNat n Grizzle.Plan.Node.joinProblemCap) -> Vect fv (List PlanCost) -> Either PlanRefusal (Alternative {r} rg)
+selectBestAlternative spot rg fits fenceAlts =
+  case dphyp rg fits fenceAlts of
+    [] => Left (noJoinRefusal spot rg)
+    (c :: cs) => realizeCand spot rg fenceAlts (selectBestCand rg (c ::: cs))
 
 ||| A rule reading no relation's cost: one row, of no work beyond its constant probes (each one key seek, run once).
 export
@@ -429,6 +478,22 @@ export
 planProblem : (p : Problem {r} ip) -> (RegionSql r) -> (0 d : RowsDistinct {r} q p.top.rowsKind) -> Either PlanRefusal (List1 (PlannedProblem {r} p))
 planProblem p sql d = planProblemWith (if isNil sql.select then LacksOutputs else HasOutputs) p sql d
 
+-- Select the single least-cost plan of a problem (validating and resolving fences only for the winner).
+selectOneProblemWith : OutputPresence -> (p : Problem {r} ip) -> (RegionSql r) -> (0 d : RowsDistinct {r} q p.top.rowsKind) -> Either PlanRefusal (PlannedProblem {r} p)
+selectOneProblemWith {r} out p sql d =
+  case problemFaults out p of
+    (f :: fs) => Left (ProblemMalformed (f ::: fs))
+    [] =>
+      case planFences p.fences of
+        Left why => Left why
+        Right fas =>
+          case selectBestAlternative TopRegion p.top p.topFits (altCosts fas) of
+            Left why => Left why
+            Right a => case resolveFences fas a.choice of
+              Left why => Left why
+              Right fps => Right (MkPlannedProblem (MkProblemPlan a.chosen (cong (.output) a.isOf)
+                                  (replace {p = RowsDistinct {r} q} (sym (cong (.rowsKind) a.isOf)) d) sql fps))
+
 ||| Choose the plan of a statement: its fenced problem, its SQL (one for the top region and every fence), and,
 ||| at quantity 0, the proof that its rows are a set where its top region's rows are one. The least of the top's
 ||| frontier by the root comparison.
@@ -436,11 +501,8 @@ export
 selectPlan :
   (p : Problem {r} ip) -> (RegionSql r) -> (0 d : RowsDistinct {r} q p.top.rowsKind) -> Either PlanRefusal (PlanEntry {r} ip p.top.output)
 selectPlan p sql d =
-  case planProblem p sql d of
-    Left why => Left why
-    Right pps =>
-      let pp = leastOf (\x => x.planned.top.cost) pps
-       in Right (MkPlanEntry (OneProblem pp.planned) [])
+  map (\pp => MkPlanEntry (OneProblem pp.planned) [])
+    (selectOneProblemWith (if isNil sql.select then LacksOutputs else HasOutputs) p sql d)
 
 ||| Choose the plan of a grouped statement over its inner problem: its fences and top region planned as `selectPlan`
 ||| does, with its output columns supplied by `items` rather than `sql.select` (so an empty inner heading for bare
@@ -452,11 +514,8 @@ selectGrouped :
   -> GroupItems {r} inner hd.attributes -> List (SqlIdent, SortDir) -> RowLimit r
   -> Either PlanRefusal (PlanEntry {r} ip hd)
 selectGrouped p sql d out items order limit =
-  case planProblemWith (itemsOutput items sql) p sql d of
-    Left why => Left why
-    Right pps =>
-      let pp = leastOf (\x => x.planned.top.cost) pps
-       in Right (MkPlanEntry (Grouped (replace {p = ProblemPlan ip} out pp.planned) items order limit) [])
+  map (\pp => MkPlanEntry (Grouped (replace {p = ProblemPlan ip} out pp.planned) items order limit) [])
+    (selectOneProblemWith (itemsOutput items sql) p sql d)
 
 ||| A join problem as the region builder states it: its problem (whose output is the statement's) and its SQL.
 public export
@@ -615,9 +674,8 @@ selectArms {r} h arms order limit rk =
     (f :: fs) => Left (ProblemMalformed (f ::: fs))
     [] => case planArms arms of
         Left why => Left why
-        Right plannedArms =>
-          let planned = map (leastOf (choiceCost . snd)) plannedArms
-              names = concatMap (\np => fst np :: choiceFences (snd np)) (forget planned)
+        Right planned =>
+          let names = concatMap (\np => fst np :: choiceFences (snd np)) (forget planned)
            in case filter (\nm => length (filter (== nm) names) > 1) names of
                 (nm :: _) => Left (ProblemMalformed (PlanNameTwice nm ::: []))
                 [] => map (\aps => MkPlanEntry (UnionArms rk aps order limit) []) (armPlans rk planned)
@@ -638,17 +696,19 @@ selectArms {r} h arms order limit rk =
                                   (True, AllRows) => [ArmOrdered a.name])) (forget arms)
           ++ (if all (\od => elem (fst od) first) order then [] else [OrderLabelUnknown])
 
-    ||| One arm's frontier of plans: its problem's, its one row, or its grouped problem's.
-    planArm : ArmInput {r} ip h -> Either PlanRefusal (List1 (PlanName, ArmChoice {r} ip h))
+    ||| One arm's least-cost plan: its problem's, its one row, or its grouped problem's.
+    planArm : ArmInput {r} ip h -> Either PlanRefusal (PlanName, ArmChoice {r} ip h)
     planArm a = case a.body of
-      ProblemBody p => map (map (\pp => (a.name, ChoseProblem (replace {p = ProblemPlan ip} p.outIs pp.planned)))) (planProblem p.problem p.sql p.distinct)
-      RowBody row => Right ((a.name, ChoseRow row) ::: [])
+      ProblemBody p =>
+        map (\pp => (a.name, ChoseProblem (replace {p = ProblemPlan ip} p.outIs pp.planned)))
+            (selectOneProblemWith (if isNil p.sql.select then LacksOutputs else HasOutputs) p.problem p.sql p.distinct)
+      RowBody row => Right (a.name, ChoseRow row)
       GroupedBody g =>
-        map (map (\pp => (a.name, ChoseGrouped (replace {p = ProblemPlan ip} g.outIs pp.planned) g.items g.order g.limit)))
-            (planProblemWith (itemsOutput g.items g.sql) g.problem g.sql g.distinct)
+        map (\pp => (a.name, ChoseGrouped (replace {p = ProblemPlan ip} g.outIs pp.planned) g.items g.order g.limit))
+            (selectOneProblemWith (itemsOutput g.items g.sql) g.problem g.sql g.distinct)
 
-    ||| Each arm's frontier of plans, in the arms' order.
-    planArms : List1 (ArmInput {r} ip h) -> Either PlanRefusal (List1 (List1 (PlanName, ArmChoice {r} ip h)))
+    ||| Each arm's chosen plan, in the arms' order.
+    planArms : List1 (ArmInput {r} ip h) -> Either PlanRefusal (List1 (PlanName, ArmChoice {r} ip h))
     planArms (a ::: as) = case planArm a of
       Left why => Left why
       Right p => map (p :::) (traverse planArm as)

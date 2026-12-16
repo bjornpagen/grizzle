@@ -1643,6 +1643,53 @@ export
 planTerm : WriteTerm {r} s h -> Rel {r} [] [] h
 planTerm t = optimizedTerm t.optimized
 
+-- Result of restricting any relation by a predicate over its output heading: never fails with TestStands.
+data RestrictedRel : {0 r : Roster} -> List (Heading r) -> Heading r -> Type where
+  RestrictedTerm : Rel {r} renv [] h -> RestrictedRel {r} renv h
+  RestrictedToEmpty : RestrictedRel {r} renv h
+
+-- Restrict any relation `rg` by predicate `p` over its output heading `h`: fuses into `Join` via `Opt.restrict`, pushes
+-- into `FacetUnion` arms, `Let` bodies, and (for total predicates) `DJoin DSemi`/`DAnti` left sides, and falls back to
+-- `Let rg (σ_p(AtomLet 0))` for any other shape (`GroupBy`, `OrderLimit`, non-total predicate over `DJoin`), never
+-- raising `ShapeNotOneBlock`.
+mutual
+  restrictTotal : {0 renv : List (Heading r)} -> {0 h : Heading r} -> Rel {r} renv [] h -> Expr {r} [h] TyBool -> RestrictedRel {r} renv h
+  restrictTotal rg p = case restrict rg p of
+    Restricted rg' _ _ _ => RestrictedTerm rg'
+    RestrictedEmpty _ => RestrictedToEmpty
+    TestStands => case rg of
+      DJoin DSemi l right SemiOut _ => case graded (exprGrade p) of
+        IsTotal _ => case restrictTotal l p of
+          RestrictedTerm l' => RestrictedTerm (mkDJoin DSemi l' right SemiOut)
+          RestrictedToEmpty => RestrictedToEmpty
+        MayRaises => wrapFilter rg p
+      DJoin DAnti l right AntiOut _ => case graded (exprGrade p) of
+        IsTotal _ => case restrictTotal l p of
+          RestrictedTerm l' => RestrictedTerm (mkDJoin DAnti l' right AntiOut)
+          RestrictedToEmpty => RestrictedToEmpty
+        MayRaises => wrapFilter rg p
+      FacetUnion a b rest _ =>
+        let rA = case restrictTotal a p of { RestrictedTerm x => [x]; RestrictedToEmpty => [] }
+            rB = case restrictTotal b p of { RestrictedTerm x => [x]; RestrictedToEmpty => [] }
+         in case rA ++ rB ++ restrictTotalArms rest p of
+          [] => RestrictedToEmpty
+          [x] => RestrictedTerm x
+          (x :: y :: more) => RestrictedTerm (mkFacetUnion x y more)
+      Let bound body _ => case restrictTotal body p of
+        RestrictedTerm b' => RestrictedTerm (mkLet bound b')
+        RestrictedToEmpty => RestrictedToEmpty
+      _ => wrapFilter rg p
+    where
+      wrapFilter : Rel {r} renv [] h -> Expr {r} [h] TyBool -> RestrictedRel {r} renv h
+      wrapFilter r0 p0 = case headingOfRel r0 of
+        MkHeadingOf hd => RestrictedTerm (mkLet r0 (mkJoin hd (AtomsSnoc AtomsNil (AtomLet hd (MkLetIx Z Refl))) [p0] (identityProj {ctx = []} hd) BagHead))
+
+  restrictTotalArms : {0 renv : List (Heading r)} -> {0 h : Heading r} -> List (Rel {r} renv [] h) -> Expr {r} [h] TyBool -> List (Rel {r} renv [] h)
+  restrictTotalArms [] _ = []
+  restrictTotalArms (a :: as) p = case restrictTotal a p of
+    RestrictedTerm a' => a' :: restrictTotalArms as p
+    RestrictedToEmpty => restrictTotalArms as p
+
 ||| A term a write states, optimized and its demands read off the optimized term.
 writeTerm : (cs : CheckedSchema) -> {0 h : Heading (rosterOf (envOf cs))} -> OptFacts (rosterOf (envOf cs)) -> Dependencies -> DeclaredScans -> DeclPath -> JsonPath
          -> Rel {r = rosterOf (envOf cs)} [] [] h -> Outcome (WriteTerm {r = rosterOf (envOf cs)} cs h)
@@ -1842,6 +1889,9 @@ record InsertReady {0 r : Roster} (0 s : CheckedSchema) where
   growth : (GrowthReady {r} s)
   ||| Each unique index of its relation beside its primary key a row could meet, checked after the insert.
   uniques : List (UniqueReady {r} s)
+  ||| Whether the target relation holds an overlap key (WITHOUT OVERLAPS): an insert must name its primary key
+  ||| arbiter on ON CONFLICT so PostgreSQL raises 23P01 instead of silently skipping overlapping rows.
+  hasOverlap : Bool
 
 ||| What a keyed change does to the stored rows of its submitted keys: sets some of their caller-written columns, or
 ||| deletes them.
@@ -1911,7 +1961,7 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
         andThen (appendOf rg atoms sel through row arrivals) $ \ap =>
         andThen (growthOf rg arrivals) $ \gr =>
         andThen (uniqueChecks rg arrivals (neToList key)) $ \us =>
-        mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored query arrivals (neToList key) fact (filter (not . checkedBy ap) fks) cf ccs arity ap gr us)
+        mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored query arrivals (neToList key) fact (filter (not . checkedBy ap) fks) cf ccs arity ap gr us (not (isNil (overlapKeys cs rg))))
           (conflictOf row.callerGiven arrivals (neToList key))
   (_, _ :: _, _) => refuseAt at (NotImplemented WriteUnplannedGuards)
   (_, [], _) => refuseAt at (NotImplemented WriteBeyondOneRegion)
@@ -1932,11 +1982,19 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
                 -> Outcome (List (UniqueReady {r = rosterOf (envOf cs)} cs))
     uniqueChecks rg arrivals key = case decEq c.targetHeading (heading (envOf cs) rg) of
       No _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectRelation (relRefName c.target)))))
-      Yes same => case concatMap probed (uniqueIndexesOf cs rg) of
-        [] => Done []
-        ps => case c.op of
-          InsertOp RefuseConflict => mapOutcome concat (gatherAll (check (replace {p = \h => Rel {r = rosterOf (envOf cs)} [] [] h} same arrivals)) ps)
-          _ => refuseAt at (NotImplemented PutBesideUniqueIndex)
+      Yes same =>
+        let hasOverlap = not (isNil (overlapKeys cs rg)) in
+        case (hasOverlap, concatMap probed (uniqueIndexesOf cs rg)) of
+          (False, []) => Done []
+          (True, []) => case c.op of
+            InsertOp RefuseConflict => Done []
+            _ => refuseAt at (NotImplemented PutBesideUniqueIndex)
+          (True, _ :: _) => case c.op of
+            InsertOp RefuseConflict => refuseAt at (NotImplemented InsertOverlapBesideUniqueIndex)
+            _ => refuseAt at (NotImplemented PutBesideUniqueIndex)
+          (False, ps) => case c.op of
+            InsertOp RefuseConflict => mapOutcome concat (gatherAll (check (replace {p = \h => Rel {r = rosterOf (envOf cs)} [] [] h} same arrivals)) ps)
+            _ => refuseAt at (NotImplemented PutBesideUniqueIndex)
       where
         probed : UniqueIndex cs rg -> List (ConstraintRef, UniqueIndex cs rg)
         probed ix = case ix.origin of
@@ -1961,14 +2019,13 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
                 mapOutcome (\u => [MkUniqueReady ref u])
                   (ready subject (probeTerm StoredRowDiffers ph arr ph (relRef cs rg) pairs [disjoin (MkNonEmpty d ds)] key))
               -- a partial index: only the rows it selects, on both sides
-              UniqueOverSelected t => case restrict arr (tupleCheckPred t) of
-                Restricted selected _ _ _ =>
+              UniqueOverSelected t => case restrictTotal arr (tupleCheckPred t) of
+                RestrictedTerm selected =>
                   mapOutcome (\u => [MkUniqueReady ref u])
                     (ready subject (probeTerm StoredRowDiffers ph selected ph (relRef cs rg) pairs
                                            [disjoin (MkNonEmpty d ds), substExpr (SubstKeep (SubstThin (Drop ThinId))) (tupleCheckPred t)] key))
                 -- no inserted row is one it selects: none can meet it
-                RestrictedEmpty _ => Done []
-                TestStands => Internal (MkIce InPlanCatalogue (Unproduced ShapeNotOneBlock (SubjectDecl path)))
+                RestrictedToEmpty => Done []
             _ => Internal (MkIce InPlanCatalogue (PastItsEnd MKey subject))
     -- the hierarchy its relation grows: none, or its parents advanced past their new members' positions after the insert
     -- (Plan.Dml's DmlGrow), its members the arrivals the hierarchy's selection picks (start above 0); its laws are its
@@ -1983,10 +2040,9 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
             let pairName : ColumnPair cs q.relation q.relation -> (IdentName, IdentName)
                 pairName pr = (columnName cs (childColumn pr), columnName cs (parentColumn pr))
                 growth = MkHierarchyGrowth (relRefName c.target) (pairName q.group.neHead ::: map pairName q.group.neTail) (columnName cs q.position) (columnName cs q.count)
-            in case restrict (replace {p = \h => Rel {r = rosterOf (envOf cs)} [] [] h} same arrivals) (tupleCheckPred q.members) of
-                 Restricted members _ _ _ => mapOutcome (\query => Grows growth (MkProbeTerm (heading (envOf cs) q.relation) query)) (writeTerm cs facts deps sc path at members)
-                 RestrictedEmpty _ => Done NoGrowth
-                 TestStands => Internal (MkIce InPlanCatalogue (Unproduced ShapeNotOneBlock (SubjectDecl path)))
+            in case restrictTotal (replace {p = \h => Rel {r = rosterOf (envOf cs)} [] [] h} same arrivals) (tupleCheckPred q.members) of
+                 RestrictedTerm members => mapOutcome (\query => Grows growth (MkProbeTerm (heading (envOf cs) q.relation) query)) (writeTerm cs facts deps sc path at members)
+                 RestrictedToEmpty => Done NoGrowth
         _ => refuseAt at (NotImplemented PutIntoSequenceMembers)
     -- the family its member relation appends to: none, or its sequence's owner, group, position and ends (the count
     -- first, then each fold's), with the arrivals' groups (whose owners it locks) and its new members (the arrivals the
@@ -2543,8 +2599,11 @@ keyedReady deps sc cs facts at path i fact c op = case (c.guards, c.input) of
               (UniquePrimary, _) => False
               (UniqueImplied _, _) => False
               (_, UniqueOverSelected _) => True
-              (_, UniqueOverEvery) => any (\col => any (isAuthored (columnName cs col)) sets) (neToList ix.columns) in
-        if any touches (uniqueIndexesOf cs rg) then refuseAt at (NotImplemented UpdateBesideUniqueIndex) else Done ()
+              (_, UniqueOverEvery) => any (\col => any (isAuthored (columnName cs col)) sets) (neToList ix.columns)
+            touchesOverlap : OverlapKeyEntry cs rg -> Bool
+            touchesOverlap k = any (\col => any (isAuthored (columnName cs col)) sets) (k.period :: neToList k.equal) in
+        if any touches (uniqueIndexesOf cs rg) || any touchesOverlap (overlapKeys cs rg)
+          then refuseAt at (NotImplemented UpdateBesideUniqueIndex) else Done ()
     kindOf : List1 AttrName -> Outcome KeyedKind
     kindOf names = case op of
       DeleteOf => Done DeleteRows
@@ -3545,10 +3604,9 @@ plainArrivals deps ls facts w irs k = mapOutcome (\p => [p]) $
                  Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))) $ \childSel =>
       andThen (case childSel of
                  [] => Done ir.arrivals
-                 (c :: more) => case restrict ir.arrivals (conjoin (c :: more)) of
-                   Restricted rg _ _ _ => Done rg
-                   RestrictedEmpty _ => Done (emptyOf ir.head)
-                   TestStands => Internal (MkIce InPlanCatalogue (Unproduced ShapeNotOneBlock (SubjectDecl path)))) $ \arrivals =>
+                 (c :: more) => case restrictTotal ir.arrivals (conjoin (c :: more)) of
+                   RestrictedTerm rg => Done rg
+                   RestrictedToEmpty => Done (emptyOf ir.head)) $ \arrivals =>
       -- each pair by its readings, then the parent's selection under the arrival
       case readPaired (refinementBase (schemaOf ls)) (heading (envOf (schemaOf ls)) (checkParent k)) ir.head (neToList (probePairs k)) of
         Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))
@@ -4968,10 +5026,11 @@ planInsert names sp sz w params ir ss =
   andThen (keyIdents ir.head ir.keyColumns) $ \keys =>
   let onKey = case conflict of
         ReplaceByKey attrs _ => ReplaceConflict keys attrs
-        _ => SkipConflict in
+        _ => if ir.hasOverlap then SkipKeyConflict keys else SkipConflict in
   case projectDml sp.watched statement (DmlInsert (catTable sp.catalogue ir.target) cols onKey (map (\c => (c, c)) returned) (shapeOf cols ir.arity)) pr of
     DmlFailed (TermRefused rs) => Refused rs
     DmlFailed (TermInternal ice) => Internal ice
+    DmlFailed ShapeOverArms => refuseAt w.at (NotImplemented OrderBeyondOneRegion)
     DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
     DmlProjected stmt advice adv =>
       Done (appends ++ [ChangeStmt ir.change (InsertRows (arityOf keys ir.arity) OnPrimaryKey conflict inputChecks returned)
