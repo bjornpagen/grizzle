@@ -36,6 +36,14 @@ record SomePlan {0 r : Roster} (renv : List (Heading r)) (cenv : List (Heading r
 public export
 data ReadPremise = NoPremise | HeldRow QualName
 
+||| What a read carries for cardinality proof before its non-stored derived relations are unfolded: none for a Many or
+||| unpremised read (`UnfoldedView`), or the read's root built with derived relations kept as atoms (`PreservedDerived`)
+||| so Analysis.Cardinality sees derived relations read as atoms rather than their unfolded definitions.
+public export
+data CardinalityView : (0 r : Roster) -> Type where
+  UnfoldedView : CardinalityView r
+  PreservedDerived : SomeRel r -> CardinalityView r
+
 public export
 record ReadIR (0 r : Roster) where
   constructor MkReadIR
@@ -53,6 +61,8 @@ record ReadIR (0 r : Roster) where
   readScans : DeclaredScans
   ||| The row its call holds, the premise a proof of at least one row rests on (Desc PremiseDesc).
   readPremise : ReadPremise
+  ||| The read's root before non-stored derived relations are unfolded, for Analysis.Cardinality.
+  readCardinalityView : CardinalityView r
 
 public export
 data LogicalProgram : (0 r : Roster) -> Type where
@@ -126,7 +136,7 @@ travChange f (MkChange op th tref ih irel gs asg) = andThen (f irel) (\ir =>
 ||| Every relation of a read replaced by a pass, at every nesting depth: the read stays a read.
 export
 traverseReadRels : Visit r a -> (ReadIR r) -> Outcome ((ReadIR r), List a)
-traverseReadRels f (MkReadIR p at card ps ty plan pg gs sc pr) = mapOutcome (\x => (MkReadIR p at card ps ty (Builtin.fst x) pg gs sc pr, Builtin.snd x)) (travPlan f plan)
+traverseReadRels f (MkReadIR p at card ps ty plan pg gs sc pr cv) = mapOutcome (\x => (MkReadIR p at card ps ty (Builtin.fst x) pg gs sc pr cv, Builtin.snd x)) (travPlan f plan)
 
 ||| Every relation of a program replaced by a pass, in `programTerms`' order: a read's plan at every nesting depth, a
 ||| write's inputs and guards, then its read-backs.

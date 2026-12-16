@@ -874,22 +874,37 @@ ready deps cs defs facts pr =
   -- once as a let of its own statement, before the read is optimized
   andThen (optimizeRead (declaredCallBounds cs) facts ({ readPlan $= boundPlan } (provedReadIR pr))) $ \o =>
   case optimizedRead o of
-    ir@(MkReadIR _ _ _ _ _ (MkNestedPlan {h} root _ kids) Unpaged _ _ _) =>
+    ir@(MkReadIR _ _ _ _ _ (MkNestedPlan {h} root _ kids) Unpaged _ _ _ _) =>
       readyAs o ir h root kids (Done WholeRead)
-    ir@(MkReadIR _ _ _ _ _ (MkNestedPlan {h} root _ kids) (Paged PageKeyset) _ _ _) =>
+    ir@(MkReadIR _ _ _ _ _ (MkNestedPlan {h} root _ kids) (Paged PageKeyset) _ _ _ _) =>
       readyAs o ir h root kids (Done KeysetRead)
-    MkReadIR _ at _ _ _ _ (Paged PageBidirectional) _ _ _ => refuseAt at (NotImplemented PlanBidirectionalPage)
-    ir@(MkReadIR _ _ _ _ _ (MkNestedPlan {h} root _ kids) (Paged PagePositioned) _ _ _) =>
+    MkReadIR _ at _ _ _ _ (Paged PageBidirectional) _ _ _ _ => refuseAt at (NotImplemented PlanBidirectionalPage)
+    ir@(MkReadIR _ _ _ _ _ (MkNestedPlan {h} root _ kids) (Paged PagePositioned) _ _ _ _) =>
       readyAs o ir h root kids (mapOutcome PositionedRead (rankDemandOf ir.readAt root))
   where
     boundPlan : NestedPlan {r = rosterOf (envOf cs)} [] [] t -> NestedPlan {r = rosterOf (envOf cs)} [] [] t
     boundPlan (MkNestedPlan root order kids) = MkNestedPlan (bindDerivedReads defs root) order kids
 
+    -- Prove cardinality on the pre-derived-unfold term first when present (so derived relations read as atoms are
+    -- checked before their definitions unfold), falling back to the optimized root if needed.
+    checkCard : (ir : ReadIR (rosterOf (envOf cs))) -> {0 h : Heading (rosterOf (envOf cs))} -> Rel {r = rosterOf (envOf cs)} [] [] h -> Outcome ()
+    checkCard ir root = case ir.readCardinalityView of
+      UnfoldedView => provedCardinality cs defs ir.readPath.declName ir.readAt ir.readCardinality ir.readPremise root
+      PreservedDerived (MkSomeRel _ _ _ pre) =>
+        case provedCardinality cs defs ir.readPath.declName ir.readAt ir.readCardinality ir.readPremise pre of
+          Done () => Done ()
+          preErr => case provedCardinality cs defs ir.readPath.declName ir.readAt ir.readCardinality ir.readPremise root of
+            Done () => Done ()
+            rootErr => case preErr of
+              Refused (MkNonEmpty (MkRefusal _ (CardinalityUnproved _ _ (Unreached _))) _) => preErr
+              Refused (MkNonEmpty (MkRefusal _ (CardinalityUnproved _ _ (NotFixed _))) _) => preErr
+              _ => rootErr
+
     -- the read's root of heading `h` and its children made ready, its root read as `paging` reads it
     readyAs : OptimizedRead (rosterOf (envOf cs)) -> (ir : ReadIR (rosterOf (envOf cs))) -> (h : Heading (rosterOf (envOf cs))) -> Rel {r = rosterOf (envOf cs)} [] [] h
            -> {kids : List (OutChild (rosterOf (envOf cs)))} -> Children {r = rosterOf (envOf cs)} [] [h] kids -> Outcome ReadPaging -> Outcome ((Ready {r = rosterOf (envOf cs)} cs) v)
     readyAs o ir h root kids paging =
-      andThen (provedCardinality cs ir.readPath.declName ir.readAt ir.readCardinality ir.readPremise root) $ \_ =>
+      andThen (checkCard ir root) $ \_ =>
       andThen paging $ \pg =>
       andThen (termReads cs deps ir.readScans ir.readPath ir.readAt root) $ \tr =>
       andThen (readyChildren cs deps ir.readScans facts ir.readPath ir.readAt h [] kids) $ \(children, cw) =>
@@ -5223,9 +5238,9 @@ backDemands rb = rb.demands ++ childDemands rb.children
 
 readBackReady : Dependencies -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf cs)) -> (w : WriteIR (rosterOf (envOf cs))) -> Vect (length w.letEnv) Nat -> (ReadBack (rosterOf (envOf cs)) w.letEnv) -> Outcome (ReadBackReady {r = rosterOf (envOf cs)} cs)
 readBackReady deps cs facts w ns (MkReadBack n ty plan) =
-  andThen (optimizeRead (declaredCallBounds cs) facts (MkReadIR w.path w.at Many w.params ty (closePlan w.letEnv ns plan) Unpaged [] noScans NoPremise)) $ \o =>
+  andThen (optimizeRead (declaredCallBounds cs) facts (MkReadIR w.path w.at Many w.params ty (closePlan w.letEnv ns plan) Unpaged [] noScans NoPremise UnfoldedView)) $ \o =>
   case optimizedRead o of
-    MkReadIR path at _ _ _ (MkNestedPlan {h} root _ kids) _ _ _ _ =>
+    MkReadIR path at _ _ _ (MkNestedPlan {h} root _ kids) _ _ _ _ _ =>
       andThen (demandsOfRel cs deps noScans path at root) $ \ds =>
       mapOutcome (\(children, _) => MkReadBackReady n (optimizedSizes o) h root ds children)
         (readyChildren cs deps noScans facts path at h [] kids)
@@ -5235,9 +5250,9 @@ readBackReady deps cs facts w ns (MkReadBack n ty plan) =
 armReady : Dependencies -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf cs)) -> (WriteIR (rosterOf (envOf cs))) -> (Nat, OutcomeArm (rosterOf (envOf cs)) wr)
         -> Outcome (ReadBackReady {r = rosterOf (envOf cs)} cs)
 armReady deps cs facts w (j, MkOutcomeArm n h t) =
-  andThen (optimizeRead (declaredCallBounds cs) facts (MkReadIR w.path w.at Many w.params (OutNode h []) (MkNestedPlan t ByResultKey NoChildren) Unpaged [] noScans NoPremise)) $ \o =>
+  andThen (optimizeRead (declaredCallBounds cs) facts (MkReadIR w.path w.at Many w.params (OutNode h []) (MkNestedPlan t ByResultKey NoChildren) Unpaged [] noScans NoPremise UnfoldedView)) $ \o =>
   case optimizedRead o of
-    MkReadIR path at _ _ _ (MkNestedPlan {h = h'} root _ NoChildren) _ _ _ _ =>
+    MkReadIR path at _ _ _ (MkNestedPlan {h = h'} root _ NoChildren) _ _ _ _ _ =>
       andThen (atMostOneRow root) $ \one => case one of
         Left f => refuseAt (w.at ++ [AtKey "outcome", AtIndex j]) (OutcomeArmRefused (armTagName n) f)
         Right () => mapOutcome (\ds => MkReadBackReady (armTagName n) (optimizedSizes o) h' root ds []) (demandsOfRel cs deps noScans path at root)
@@ -6082,9 +6097,9 @@ releaseReady deps ls facts k rl reader q =
         -- walks its key index for, which its reader's advice re-roots (a release's entry orders nothing)
         andThen (case k of { ForPublication => orderedRoot ByResultKey body0; ForRelease => Done body0; ForFill => Done body0 }) $ \body =>
         andThen (optimizeRead (declaredCallBounds (schemaOf ls)) facts
-                   (MkReadIR path at Many [] (OutNode _ []) (MkNestedPlan (bindDerivedReads (definitionsOf ls) body) ByResultKey NoChildren) Unpaged [] scans NoPremise)) $ \o =>
+                   (MkReadIR path at Many [] (OutNode _ []) (MkNestedPlan (bindDerivedReads (definitionsOf ls) body) ByResultKey NoChildren) Unpaged [] scans NoPremise UnfoldedView)) $ \o =>
         case optimizedRead o of
-          MkReadIR _ _ _ _ _ (MkNestedPlan {h = h'} root _ NoChildren) _ _ _ _ =>
+          MkReadIR _ _ _ _ _ (MkNestedPlan {h = h'} root _ NoChildren) _ _ _ _ _ =>
             andThen (readingWith (MkSite reader path at) (refinementEqOf (rosterOf (envOf (schemaOf ls)))) owned [MkSomeRel [] [] h' root]) $ \reading =>
             andThen (columnsOf reading.readColumns) $ \cols =>
             mapOutcome (\ds => MkReleaseReady rl path (releasedGates ls (declPath (envOf (schemaOf ls)) d.relDecl)) at (optimizedSizes o) scans h' root ds cols)
@@ -6180,9 +6195,9 @@ pubKeyReady deps ls facts (pub, q) =
     prefixReady path at scans body0 ks j =
       andThen (keyedTerm _ body0 (take j ks)) $ \(term, params) =>
       andThen (optimizeRead (declaredCallBounds (schemaOf ls)) facts
-                 (MkReadIR path at Many params (OutNode _ []) (MkNestedPlan (bindDerivedReads (definitionsOf ls) term) ByResultKey NoChildren) Unpaged [] scans NoPremise)) $ \o =>
+                 (MkReadIR path at Many params (OutNode _ []) (MkNestedPlan (bindDerivedReads (definitionsOf ls) term) ByResultKey NoChildren) Unpaged [] scans NoPremise UnfoldedView)) $ \o =>
       case optimizedRead o of
-        MkReadIR _ _ _ ps _ (MkNestedPlan {h = h'} root _ NoChildren) _ _ _ _ =>
+        MkReadIR _ _ _ ps _ (MkNestedPlan {h = h'} root _ NoChildren) _ _ _ _ _ =>
           mapOutcome (\ds => MkPubKeyReady pub j path at (optimizedSizes o) scans ps h' root ds)
             (demandsOfRel (schemaOf ls) deps scans path at root)
         _ => Internal (MkIce InPlanCatalogue (Missed (LookupDecl path)))

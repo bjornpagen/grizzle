@@ -182,6 +182,9 @@ record ProgramQueries where
   ||| The installation's storage plan (Analysis.Storage, decided once before any program): a derived relation it stores
   ||| is a table, read as one; any other is read through its definition.
   storage : StoragePlan
+  ||| Whether a program's rule unfolds non-stored derived relations of rules inline (`True` for executable IR; `False`
+  ||| when building a read's pre-unfold cardinality view so Analysis.Cardinality sees derived relations as atoms).
+  unfoldDerived : Bool
 
 ||| Where a rule stands, which decides the atoms it reads and the terms it writes: a program's rule (the slice: relation,
 ||| relation-parameter and named-query atoms, SliceTerm terms), a derived relation's rule (every term; a function's rows;
@@ -306,7 +309,7 @@ siteQueries RowRule = Missing
 recursiveArm : RuleSite -> RuleSite
 recursiveArm (ProgramRule qs) = DerivedRule (RecursiveArm 0) qs
 recursiveArm (DerivedRule _ qs) = DerivedRule (RecursiveArm 0) qs
-recursiveArm RowRule = DerivedRule (RecursiveArm 0) (MkProgramQueries (const Missing) Z nothingStored)
+recursiveArm RowRule = DerivedRule (RecursiveArm 0) (MkProgramQueries (const Missing) Z nothingStored True)
 
 ||| An author's term refused, at the node the environment points at.
 refuse : {s : CheckedSchema} -> (Env s) -> RefusalKind -> Outcome a
@@ -1837,7 +1840,7 @@ record DerivedAtom (s : CheckedSchema) where
 -- refused by its name by the planner), and outside a program's rule.
 derivedRules : {s : CheckedSchema} -> (Env s) -> Name -> Lookup (Decl (envOf s) KRelation, NonEmpty RuleDesc)
 derivedRules env n = case envSite env of
-  ProgramRule qs => case lookupName (envNames env) KRelation n of
+  ProgramRule qs => if not qs.unfoldDerived then Missing else case lookupName (envNames env) KRelation n of
     Found r => case (definition s r, storageOf qs.storage (declName (envOf s) r)) of
       (_, Found (Stored _)) => Missing
       (DerivedBody dr, _) => case dr.body of
@@ -3710,14 +3713,24 @@ readBuilt : (c : CheckedSchema) -> NameTable (envOf c) -> ProgramQueries -> Decl
 readBuilt c nt qs p at params' readAt bodyAt n card body gates scans' premise =
   let layer = layerOf p
       penv = paramsEnv c nt qs layer at params'
-      env = under penv bodyAt in
+      env = under penv bodyAt
+      cardView : CardinalityView (rosterOf (envOf c))
+      cardView = case (card, premise) of
+        (Many, _) => UnfoldedView
+        (_, NoPremise) => UnfoldedView
+        _ =>
+          let env' = under (paramsEnv c nt ({ unfoldDerived := False } qs) layer at params') bodyAt in
+          case buildRelExpr env' [] [] (Inferred (OfLocal layer (n.text))) body `andThen` orderedShape of
+            Done sh' => case toPlan sh' of
+              MkSomePlan (OutNode h' _) (MkNestedPlan root' _ _) => PreservedDerived (MkSomeRel [] [] h' root')
+            _ => UnfoldedView in
   andThen (both (buildRelExpr env [] [] (Inferred (OfLocal layer (n.text))) body `andThen` orderedShape)
                 (gatesOf c nt penv at gates)) (\(sh, gs) =>
     andThen (resultWires c nt (paramWires params'.specs params'.facts) body) (\ws => case toPlan sh of
       MkSomePlan (OutNode h kids) plan =>
-        let ir0 = MkReadIR p readAt card params'.specs (OutNode h kids) plan (shPage sh) gs scans' premise in
+        let ir0 = MkReadIR p readAt card params'.specs (OutNode h kids) plan (shPage sh) gs scans' premise cardView in
         andThen (inheritedGatesOf c nt penv (namedRelations qs (S qs.remaining) (exprSources body)) (ReadLogical ir0)) (\igs =>
-        mapOutcome (\rf => MkBuiltRead (MkReadIR p readAt card params'.specs (OutNode h kids) plan (shPage sh) (gs ++ igs) scans' premise) params'.facts rf)
+        mapOutcome (\rf => MkBuiltRead (MkReadIR p readAt card params'.specs (OutNode h kids) plan (shPage sh) (gs ++ igs) scans' premise cardView) params'.facts rf)
           (factsAlong (attributes h) (\a => case authoredAssoc a.attributeName ws of
             Found w => Done w
             Missing => Done NoWireFacts)))))
@@ -4746,7 +4759,7 @@ admittedWrite ap d = findFirst (\w => w.decl == d) ap.writes
 ||| (each its layer, node and description), all of them left to read, and the storage plan.
 export
 programQueries : (c : CheckedSchema) -> Admission c -> StoragePlan -> ProgramQueries
-programQueries c adm sp = MkProgramQueries called (declarationCount (envOf c) KQuery) sp
+programQueries c adm sp = MkProgramQueries called (declarationCount (envOf c) KQuery) sp True
   where
     called : Name -> Lookup CalledQuery
     called n = mapLookup (\d => let (p, q) = queryNode adm d in MkCalledQuery (layerOf (declPath (envOf c) d)) p q)

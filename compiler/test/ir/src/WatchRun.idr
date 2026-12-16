@@ -183,7 +183,7 @@ nowHeading = MkHeading [MkAttribute (Authored (identLit (userNameLit "now"))) Ty
 nowRead : ReadIR r
 nowRead = MkReadIR (MkDeclPath DeclQuery (MkQualName (MkSchemaName "Web") (userNameLit "nowRead"))) [] One []
   (OutNode nowHeading []) (MkNestedPlan (mkJoin nowHeading AtomsNil [] (ProjCons ETransactionTime ProjNil) BagHead)
-                                         ByResultKey NoChildren) Unpaged [] noScans NoPremise
+                                         ByResultKey NoChildren) Unpaged [] noScans NoPremise UnfoldedView
 
 clockWatched : (0 pg : Pg19Assumed) -> String -> String
 clockWatched pg text = case decodeInputBytes (bytesFromUtf8 text) of
@@ -283,7 +283,7 @@ echo = MkHeading [MkAttribute (Authored (identLit (userNameLit "t"))) TyText] Re
 echoRead : ReadIR r
 echoRead = MkReadIR (MkDeclPath DeclQuery (MkQualName (MkSchemaName "Web") (userNameLit "echoRead"))) [] Many []
   (OutNode echo []) (MkNestedPlan (mkJoin echo (AtomsSnoc AtomsNil (AtomCall "echo" echo (NamedCons "t" TyText (EParam "t" TyText) NamedNil))) []
-                                        (ProjCons (ECol (MkRowIx Z Refl) (MkColIx Z TyText Refl)) ProjNil) BagHead) ByResultKey NoChildren) Unpaged [] noScans NoPremise
+                                        (ProjCons (ECol (MkRowIx Z Refl) (MkColIx Z TyText Refl)) ProjNil) BagHead) ByResultKey NoChildren) Unpaged [] noScans NoPremise UnfoldedView
 
 callWatched : (0 pg : Pg19Assumed) -> String -> String -> String
 callWatched pg vol text = case decodeInputBytes (bytesFromUtf8 (replaceFirst "\"functions\":[]" (echoFunction vol) text)) of

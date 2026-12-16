@@ -36,6 +36,7 @@ import Grizzle.Check.Installation
 import Grizzle.Check.Schema.Stamp
 import Grizzle.Lower.LawCheck
 import Grizzle.Check.Published
+import Grizzle.Check.Program as CP
 import Grizzle.Check.Access
 import Grizzle.Logical.Program
 import Grizzle.Logical.Build
@@ -219,12 +220,22 @@ documentsOf root lw = mapOutcome (mapFromList . concat) (gatherAll document lw.e
 exportsComputed : CheckedInstallation -> Lowered -> Outcome ()
 exportsComputed c lw = mapOutcome (const ()) (gatherAll (computed (installationSchema c)) (exports (installationSchema c)))
   where
-    -- Each lowered program by its declaration; each lowered login by its declared name.
+    -- Each lowered program by its declaration; each lowered login by its declared name; each definition-only helper
+    -- query (read by another program and served by no principal, so Logical.Build.programs intentionally emits no
+    -- standalone statement for it).
     programs : TotalMap DeclPath ()
     programs = foldl (\m, p => insertMap p.programPath () m) emptyMap lw.programs
+    servedQueries : List DeclPath
+    servedQueries =
+      let s = installationSchema c in
+      concatMap (\p => concatMap (\t => case t of { ReadsQuery q => [declPath (envOf s) q]; _ => [] }) (principalReads s p))
+                (declarations (envOf s) KPrincipal)
+    inlinedQueries : List DeclPath
+    inlinedQueries = CP.queriesRead (admittedOf (installationLogical c))
     lowered : DeclPath -> Bool
     lowered path =
       if path.declKind == DeclLoginRole then any (\l => identUser l.login.declared == path.declName.name) lw.logins
+      else if path.declKind == DeclQuery && elem path inlinedQueries && not (elem path servedQueries) then True
       else not (isProgram path.declKind) || memberMap path programs
     computed : (s : CheckedSchema) -> CheckedExport s -> Outcome ()
     computed s x = let (_ ** d) = x.decl
@@ -365,7 +376,7 @@ generatedOf b ks (MkChecked i _ c den origin) =
 
 -- A draft's answer: its folder's files by name and the snapshot after it. Its interface record is none: what an
 -- installation publishes stands in its snapshot's description, which the next migration re-checks as the committed bundle.
-changeOf : {0 prior : History Snapshot} -> {0 goal : Target lockEv} -> Draft prior goal -> Change
+changeOf : {0 prior : History Snapshot} -> {0 goal : Grizzle.Migrate.Draft.Target lockEv} -> Draft prior goal -> Change
 changeOf Unchanged = Unchanged
 changeOf (Restamped next) = Folder emptyMap (snapshotJson next) NoExports
 changeOf d@(Drafted _ _ _ next) =

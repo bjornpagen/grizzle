@@ -24,6 +24,7 @@ import Grizzle.Check.Schema.SetWise
 import Grizzle.Schema.Env
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
+import Grizzle.Logical.Definitions
 import Grizzle.Logical.Program
 import Grizzle.Logical.Write
 import Grizzle.Analysis.Closure
@@ -52,12 +53,106 @@ hopsOf s = concatMap out (declarations (envOf s) KRelation)
         one (NativeInclusion i) =
           [MkHop (declName (envOf s) (nativeChild i)) (declName (envOf s) (nativeParent i))
                  (map (\pr => (pos pr.childColumn, pos pr.parentColumn)) (neToList (nativePairs i)))]
-        one (SetWise w) = case w.childRows of
+        one (SetWise {child} {parent} w) = case w.childRows of
           EveryRowOf => case w.pairs of
-            EqualPairs ps => [MkHop w.child w.parent (neToList ps)]
+            -- Resolve column positions through CheckedSchema's sorted heading (`columnPos`, as
+            -- Logical.SetWiseCheck.fromSetWise does), never raw `headingIn` positions (`w.pairs`).
+            EqualPairs _ => case allPairs (neToList w.columns) of
+              Found ps@(_ :: _) => [MkHop (declName (envOf s) child) (declName (envOf s) parent) ps]
+              _ => []
             -- a predecessor read pairs no column with its equal: no hop
             ShiftedPairs => []
           Filtered _ _ => []
+          where
+            colPosOf : (rel : Decl (envOf s) KRelation) -> String -> Lookup Bits32
+            colPosOf rel attr = case identName attr of
+              IsIdentName u => mapLookup pos (column s rel u)
+              NotIdentName _ => Missing
+            allPairs : List PairedAttributes -> Lookup (List (Bits32, Bits32))
+            allPairs [] = Found []
+            allPairs (pa :: rest) = case (colPosOf child pa.childAttribute, colPosOf parent pa.parentAttribute, allPairs rest) of
+              (Found c, Found p, Found more) => Found ((c, p) :: more)
+              _ => Missing
+
+-- Each base or derived relation atom of a region with its row position (0 = last atom, matching Logical.Rel.Atoms).
+atomTargets : Atoms {r} renv c out -> List (Nat, QualName)
+atomTargets AtomsNil = []
+atomTargets (AtomsSnoc rest a) =
+  let here = case a of
+        AtomRel (MkRelRef q _ _ _) => [(0, q)]
+        AtomDerived (MkDerivedRef q _ _) => [(0, q)]
+        _ => []
+  in here ++ map (\(i, q) => (S i, q)) (atomTargets rest)
+atomTargets (AtomsBuiltin rest _ _) = map (\(i, q) => (S i, q)) (atomTargets rest)
+
+-- Each output column projected directly from a region atom's column: (outCol, (rowIdx, atomCol)).
+projCols : Bits32 -> Proj {r} ctx fs -> List (Bits32, (Nat, Bits32))
+projCols _ ProjNil = []
+projCols k (ProjCons e rest) =
+  let here = case e of
+        ECol (MkRowIx row _) (MkColIx col _ _) => [(k, (row, cast col))]
+        _ => []
+  in here ++ projCols (k + 1) rest
+
+-- Symmetric column-to-column equalities stated in a region's selection.
+selColEqs : List (Expr {r} ctx TyBool) -> List ((Nat, Bits32), (Nat, Bits32))
+selColEqs es = concatMap one (concatMap conjuncts es)
+  where
+    one : Expr {r} ctx TyBool -> List ((Nat, Bits32), (Nat, Bits32))
+    one e = case equalityRead e of
+      EqualityOf (ECol (MkRowIx r1 _) (MkColIx c1 _ _)) (ECol (MkRowIx r2 _) (MkColIx c2 _ _)) =>
+        [((r1, cast c1), (r2, cast c2)), ((r2, cast c2), (r1, cast c1))]
+      _ => []
+
+-- Transitive closure of column-to-column equalities from a starting (row, col).
+eqClass : List ((Nat, Bits32), (Nat, Bits32)) -> (Nat, Bits32) -> List (Nat, Bits32)
+eqClass eqs start = go (length eqs) [start]
+  where
+    step : List (Nat, Bits32) -> List (Nat, Bits32)
+    step cs = nub (cs ++ concatMap (\(a, b) => if elem a cs then [b] else []) eqs)
+    go : Nat -> List (Nat, Bits32) -> List (Nat, Bits32)
+    go Z cs = cs
+    go (S k) cs = let cs' = step cs in if length cs' == length cs then cs else go k cs'
+
+-- Output grouping keys of a GroupBy: whether at least one GroupKey is present (so empty input yields no group) and each
+-- output column projected directly from an input column (outCol, inCol).
+groupKeyPairs : Bits32 -> Grouping {r} ctx fs -> (Bool, List (Bits32, Bits32))
+groupKeyPairs _ GroupNil = (False, [])
+groupKeyPairs k (GroupKey e rest) =
+  let (_, ps) = groupKeyPairs (k + 1) rest
+      here = case e of
+        ECol (MkRowIx Z _) (MkColIx c _ _) => [(k, cast c)]
+        _ => []
+  in (True, here ++ ps)
+groupKeyPairs k (GroupAgg _ _ _ rest) = groupKeyPairs (k + 1) rest
+
+-- Definitional witness hops of a derived relation's body: every row of the body comes from a witnessing row of each
+-- positive atom agreeing on the projected (and equated) columns.
+termWitnesses : Rel {r} [] [] h -> List (QualName, List (Bits32, Bits32))
+termWitnesses (Join _ atoms sel proj _ _) =
+  let pcols = projCols 0 proj
+      eqs = selColEqs sel in
+  concatMap (\(rowIdx, target) =>
+    case nub (concatMap (\(outCol, src) =>
+           concatMap (\(r', c') => if r' == rowIdx then [(outCol, c')] else []) (eqClass eqs src)) pcols) of
+      [] => []
+      ps => [(target, ps)]) (atomTargets atoms)
+termWitnesses (OrderLimit input _ _) = termWitnesses input
+termWitnesses (DJoin DSemi left _ SemiOut _) = termWitnesses left
+termWitnesses (DJoin DAnti left _ AntiOut _) = termWitnesses left
+termWitnesses (GroupBy _ input g _) = case groupKeyPairs 0 g of
+  (False, _) => []
+  (True, kps) =>
+    concatMap (\(target, inPairs) =>
+      case nub (concatMap (\(oc, ic) => concatMap (\(ic', tc) => if ic == ic' then [(oc, tc)] else []) inPairs) kps) of
+        [] => []
+        ps => [(target, ps)]) (termWitnesses input)
+termWitnesses _ = []
+
+||| Definitional witness inclusions implied by derived relations' bodies (e.g. `LeafyCell = π(CellLeaf)` proves
+||| `LeafyCell(blueprint, version, cell) ⊆ CellLeaf(blueprint, version, cell)`).
+defHops : Definitions r -> List Hop
+defHops defs = concatMap (\(from, def) => map (\(to, ps) => MkHop from to ps) (termWitnesses def.defBody)) (mapToList defs)
 
 -- A conjunct's operand the chain reads through: an attribute or a parameter (no constant, claim or computed term).
 plainSide : Expr {r} ctx tp -> Bool
@@ -111,10 +206,11 @@ within xs ys = all (\x => elem x ys) xs
 ||| where the premise, the chain and (for One) the keys prove it, else refused CardinalityUnproved naming the half that
 ||| fails.
 export
-provedCardinality : {0 renv, cenv : List (Heading r)} -> {0 h : Heading r} -> (s : CheckedSchema) -> (read : QualName)
+provedCardinality : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 h : Heading r} -> (s : CheckedSchema)
+                 -> Definitions r -> (read : QualName)
                  -> JsonPath -> Cardinality -> ReadPremise -> Rel {r} renv cenv h -> Outcome ()
-provedCardinality _ _ _ Many _ _ = Done ()
-provedCardinality s q at card premise root = case yieldsOne root of
+provedCardinality _ _ _ _ Many _ _ = Done ()
+provedCardinality s defs q at card premise root = case yieldsOne root of
   YieldsOneRow _ => Done ()
   MayYieldNone => case premise of
     NoPremise => no NoPremise
@@ -133,7 +229,7 @@ provedCardinality s q at card premise root = case yieldsOne root of
     region : {0 q' : SomeRel r} -> {0 sub : SomeRel r} -> {0 at' : RegionAt {r} q' sub} -> QualName -> Facts {r} q' at' -> Outcome ()
     region held f =
       let atoms = atomsOf f
-          hops = hopsOf s
+          hops = hopsOf s ++ defHops defs
           bound = boundClassesOf f
           -- every class an atom's column shares with another atom, a second column of its own, or a fixed term
           constrained : AtomAt {r} q' at' -> List Bits32
