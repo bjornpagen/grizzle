@@ -334,15 +334,17 @@ export
 checkedTransition : Complete expected -> Transition
 checkedTransition (Exact t _ _) = t
 
--- The committed reads whose offer the incoming generations no longer make: a read of a publication withdrawn, or of a
--- grant narrowed past its principal. Every generation a reader's window keeps reads no more than its committed one
--- (Migrate.Coordinated's Covers, checked when the window was kept), so the committed candidate's edges are every
--- installed read. A publisher absent from the incoming generations leaves by `uninstall`, never here.
+-- The committed reads whose offer the incoming generations no longer make: a read of a publication withdrawn from its
+-- consumer installation (every generation a reader's window keeps reads no more than its committed one, Migrate.Coordinated's
+-- Covers, so the committed candidate's edges are every installed read). Narrowing a grant off one principal while its
+-- installation still holds an offer of the publication is atomic principal revocation (no consumer-side two-step path
+-- exists when another principal of the same installation still imports the publication). A publisher absent from the
+-- incoming generations leaves by `uninstall`, never here.
 withdrawn : Candidate -> List Generation -> List ReadEdge
 withdrawn prior incoming = filter gone prior.edges
   where
     offers : PublishedRead -> PublishedRelation -> Bool
-    offers (ReadOf r who ref) (Publish s u _ pub) = r == s && who == u && ref.refName == pub.refName
+    offers (ReadOf r _ ref) (Publish s _ _ pub) = r == s && ref.refName == pub.refName
 
     gone : ReadEdge -> Bool
     gone (Matched _ p read) = case findFirst (\g => (versionOf g).root == p.root) incoming of

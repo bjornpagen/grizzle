@@ -663,11 +663,16 @@ preparedOf b ks k@(MkChecked i prev c _ origin) =
     m :: ms => case mkContract (m ::: ms) of
       RepeatedLogin n => refuseNotYet [] (LoginRepeated (catalogText n))
       ContractIs bundle =>
-        let retaining = predecessorOf (snapshotsOf prev) bundle
-            objects = map (carryObject (toBundle (loweredRobust lp))) (loweredObjects lp) ++ crossing in
+        let retaining = case i.retires of
+              RetiresPredecessor _ => []
+              NoRetirement => predecessorOf (snapshotsOf prev) bundle
+            objects = map (carryObject (toBundle (loweredRobust lp))) (loweredObjects lp) ++ crossing
+            ownKeys = mapFromList (map (\o => (objKey o, ())) objects) in
         Done (publisherOf c lp, MkPrepared k root bundle retaining
-               (\committed, kept, held => MkTarget root i.input.description i.advice bundle retaining (objects ++ kept) (loweredCatalogue lp)
-                                (loweredRobust lp) committed (installationCodebook c) laws held))))))
+               (\committed, kept, held =>
+                  let keptNew = filter (\o => not (memberMap (objKey o) ownKeys)) kept in
+                  MkTarget root i.input.description i.advice bundle retaining (objects ++ keptNew) (loweredCatalogue lp)
+                    (loweredRobust lp) committed (installationCodebook c) laws held))))))
 
 -- The generation an installation advances to when its draft writes, sealed from the current checked bundle
 -- (Migrate.Installation.sealedGeneration: its publications and reads are that bundle's grants of it): its first (a
@@ -827,13 +832,38 @@ coordinatedOf pg auth b ps =
   let all = neToList ps
       firstRoot = case ps of MkNonEmpty p _ => p.root
       inv = MkInventory (concatMap (\p => case p.checked.history of { Installed _ => [p.root]; Fresh => [] }) all)
-                        (concatMap (\p => case p.checked.history of { Fresh => [p.root]; Installed _ => [] }) all) in
+                        (concatMap (\p => case p.checked.history of { Fresh => [p.root]; Installed _ => [] }) all)
+      schemasOf : Prepared -> List String
+      schemasOf p =
+        map (\s => s.name.text) (neToList (layerList p.checked.installation.input.description))
+          ++ (case snapshotsOf p.checked.history of
+                Fresh => []
+                Installed snap => concatMap (\o => case o of
+                  MkStoredObject (SchemaKey s) KSchema _ _ _ _ _ _ _ => [catalogText s]
+                  MkStoredObject (TypeRelKey q) KTable _ _ _ _ _ _ _ => [catalogText q.schema]
+                  _ => []) (snapshotObjects snap))
+      allSchemas = concatMap schemasOf all
+      dropSchema : DropEntry -> String
+      dropSchema d = case d.name of
+        MkTarget (RelTarget q) => q.schema.schemaText
+        MkTarget (AttrTarget q _) => q.schema.schemaText
+      forRoot : Prepared -> MigrationAuth
+      forRoot p =
+        let own = schemasOf p
+            mine : String -> Bool
+            mine s = elem s own || (not (elem s allSchemas) && p.root == firstRoot) in
+        { drops := filter (mine . dropSchema) auth.drops
+        , fills := filter (\f => mine f.relation.schema.schemaText) auth.fills
+        , renames := filter (\r => case r.target of
+            RenameRelationTo f _ => mine f.schema.schemaText
+            RenameColumnTo q _ _ => mine q.schema.schemaText) auth.renames
+        , retires := p.checked.installation.retires
+        , steps := p.checked.installation.steps } auth in
   case heldOf pg all of
     Left a => a
     Right held => case traverse (\p =>
       let (comm, heldLaws) = planOf held p.root in
-      map (\g => MkRequest (snapshotsOf p.checked.history) g (p.goal comm (keptOf held all p) heldLaws)
-                           ({ retires := p.checked.installation.retires, steps := p.checked.installation.steps } auth))
+      map (\g => MkRequest (snapshotsOf p.checked.history) g (p.goal comm (keptOf held all p) heldLaws) (forRoot p))
           (successorOf b p)) all of
      Left ice => AnswerIce ice
      Right rqs => case coordinate pg inv held.generations rqs of

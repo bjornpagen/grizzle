@@ -188,6 +188,43 @@ keptKeys goal = case (goal.retained, goal.committed) of
   (_, CommittedPlan _ _ _ others) => others
   _ => []
 
+-- The keys other installations' committed objects depend on (a publisher's source views their barrier views read).
+readByOthersOf : Target ev -> List ObjKey
+readByOthersOf goal = case goal.committed of
+  CommittedPlan _ _ _ others => others
+  NothingCommitted => []
+
+-- Whether a stored object is a publisher's content-addressed source view (`__grizzle__<root>__published.ps__*`).
+isSourceView : StoredObject -> Bool
+isSourceView (MkStoredObject (TypeRelKey q) KView _ _ _ _ _ _ _) =
+  case (parse SchemaSpace (catalogText q.schema), parse PublishedSpace (catalogText q.name)) of
+    (Found (PublishedSchema _), Found (Content SourceContent _)) => True
+    _ => False
+isSourceView _ = False
+
+-- Whether a stored object is a publisher's support object a kept source view relies on (its schema, publisher role,
+-- or the grants its creation resolved), never an author's relation.
+isSourceSupport : StoredObject -> Bool
+isSourceSupport o = case o.kind of
+  KSchema => True
+  KRole   => True
+  KGrant  => True
+  _       => False
+
+-- A publisher's previous source views that another installation's committed objects still depend on (`readByOthers`),
+-- and the publisher support objects (schema, publisher role, grants) those kept views depend on, when the target no
+-- longer states them itself: kept installed while readers still point at them (until their barrier views move off them
+-- in this migration and the next migration sees no reader depending on them).
+keptSourcesOf : History Snapshot -> List StoredObject -> Target ev -> List StoredObject
+keptSourcesOf prior next goal =
+  let others = readByOthersOf goal
+      nextNames = mapFromList (map (\o => (o.key, ())) next)
+      olds = previousObjects prior
+      sources = filter (\o => isSourceView o && elem o.key others && not (memberMap o.key nextNames)) olds
+      depKeys = mapFromList (map (\k => (k, ())) (concatMap (.deps) sources))
+      supports = filter (\o => isSourceSupport o && memberMap o.key depKeys && not (memberMap o.key nextNames)) olds in
+  sources ++ supports
+
 -- A content-addressed table holds rows: never released by a migration.
 holdsRows : StoredObject -> Bool
 holdsRows o = case o.kind of
@@ -201,17 +238,21 @@ holdsRows o = case o.kind of
 export
 releasedOf : History Snapshot -> Target ev -> List StoredObject
 releasedOf prior goal =
-  let kept = keptKeys goal in
-  filter (\o => not (holdsRows o) && not (elem o.key kept)) (retainedOf prior (map storedOf (targetObjects goal)))
+  let next = map storedOf (targetObjects goal)
+      sources = keptSourcesOf prior next goal
+      kept = keptKeys goal ++ concatMap (.deps) sources in
+  filter (\o => not (holdsRows o) && not (elem o.key kept)) (retainedOf prior (next ++ sources))
 
-||| The objects the installation holds after the migration: the target's, and the unnamed content-addressed ones the
-||| window keeps (the committed generation's own, while it serves beside) and every content-addressed table.
+||| The objects the installation holds after the migration: the target's, any previous published source views (and their
+||| publisher support objects) that other installations' committed objects still depend on, the unnamed content-addressed
+||| ones the window keeps (the committed generation's own, while it serves beside), and every content-addressed table.
 export
 nextObjects : History Snapshot -> Target ev -> List StoredObject
 nextObjects prior goal =
   let next = map storedOf (targetObjects goal)
-      kept = keptKeys goal in
-  next ++ filter (\o => holdsRows o || elem o.key kept) (retainedOf prior next)
+      sources = keptSourcesOf prior next goal
+      kept = keptKeys goal ++ concatMap (.deps) sources in
+  next ++ sources ++ filter (\o => holdsRows o || elem o.key kept) (retainedOf prior (next ++ sources))
 
 ||| Whether a target's write functions may serve beside its committed generation's: a fresh installation has none; an
 ||| installed one's recorded generation (the locks its deployed write functions take, stored in its snapshot, never
@@ -353,6 +394,26 @@ loginAltered goal old@(MkStoredObject k KRole _ _ _ (RoleParts (LoginSessions wa
     alter _ = Missing
 loginAltered _ _ = Missing
 
+-- A consumer barrier view whose read edge kept its content name (`Check.Published.readViewName` v4) while its
+-- publisher's source view moved under it: replaced in place (`CREATE OR REPLACE VIEW`), keeping its OID, columns,
+-- owner and grants.
+viewAltered : List (DbObject ev) -> StoredObject -> Lookup (DdlChange ev)
+viewAltered goal (MkStoredObject k KView _ _ _ _ _ _ _) =
+  firstFound replace goal
+  where
+    replace : DbObject ev -> Lookup (DdlChange ev)
+    replace (DbView v@(MkViewObj n ConsumerBarrierView (ImporterOwns _ _) _)) =
+      if typeRelKey n == k then Found (ReplaceView v) else Missing
+    replace _ = Missing
+viewAltered _ _ = Missing
+
+-- An object altered in place under its own key: a login whose CONNECTION LIMIT alone changed, or a consumer barrier
+-- view whose source view moved under its unchanged read edge.
+inPlaceAltered : List (DbObject ev) -> StoredObject -> Lookup (DdlChange ev)
+inPlaceAltered goal o = case loginAltered goal o of
+  Found c => Found c
+  Missing => viewAltered goal o
+
 -- An object replaced under its key by one of another kind: its drop would leave the key empty while the plan runs.
 replacedRefusal : StoredObject -> Refusal
 replacedRefusal o = notYet (InDescription []) (ReplacingInstalled o.kind (keyParts o.key))
@@ -421,9 +482,9 @@ newLaws : History Snapshot -> Target ev -> List LawCheck
 newLaws Fresh _ = []
 newLaws (Installed _) t = filter (\l => not (any (\h => h.name == l.name && render h.exists == render l.exists) t.heldLaws)) t.laws
 
--- The transaction's changes: every creation in install order, every login altered in place, every data step in the
--- order the author gave them (each calls a function the target installs, over the target's tables), then every drop,
--- dependents first.
+-- The transaction's changes: every creation in install order, every object altered in place (a login's connection limit
+-- or a consumer barrier view replaced over a moved source view), every data step in the order the author gave them
+-- (each calls a function the target installs, over the target's tables), then every drop, dependents first.
 changes : (drops : List StoredObject) -> (creates : List (DbObject ev)) -> (alters : List (DdlChange ev))
        -> (steps : List (DdlChange ev)) -> List (DdlChange ev)
 changes drops creates alters steps =
@@ -569,13 +630,15 @@ draft pg previous target auth =
       let createdKeys = mapFromList (map (\k => (k, ())) (concatMap (\c => case c of { Created n => [n.key]; _ => [] }) nominal))
           droppedAll = concatMap (\c => case c of { Dropped o => [o]; _ => [] }) nominal
           replaced = filter (\o => memberMap o.key createdKeys) droppedAll
-          revoked = revokedOf previous (map storedOf (targetObjects target))
+          revoked = revokedOf previous news
           dropped = filter (\o => not (memberMap o.key createdKeys)) droppedAll
           released = releasedOf previous target
           changed = concatMap (\c => case c of { Changed o _ => [o]; _ => [] }) nominal
-          altered = map (\o => (o, loginAltered (targetObjects target) o)) changed
+          altered = map (\o => (o, inPlaceAltered (targetObjects target) o)) changed
           alters = concatMap (\(_, a) => case a of { Found c => [c]; Missing => [] }) altered
-          retained = contentObjects news
+          contentNews = contentObjects news
+          contentNewsKeys = mapFromList (map (\o => (o.key, ())) contentNews)
+          retained = contentNews ++ filter (\o => isSourceView o && not (memberMap o.key contentNewsKeys)) news
           installs = concatMap (\c => case c of { Install n => [(n.key, ())]; _ => [] }) content
           creating = unionMapWith (\a, _ => a) createdKeys (mapFromList installs)
           refusals = concatMap (\(o, a) => case a of { Found _ => []; Missing => [changedRefusal o] }) altered ++ map replacedRefusal replaced

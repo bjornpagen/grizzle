@@ -1,17 +1,20 @@
 /**
  * A pinned reader keeps reading across its publisher's change, on stock PostgreSQL 19: the skew window. Qsk publishes
- * Item's id and title as `items`; Ask imports it `g.sameBundle`; Osk, released against the first build, imports it
- * `g.pinnedDigest`; grants.schema.ts offers it to Ask's analyst and Osk's reader. Every publication view is named by
- * its content (Check.Published: the source view by publisher, publication and definition; each barrier view by its
- * read edge), so a changed definition names new views beside the old ones, never a view changed under its own name:
+ * Item's id, title and note as `items`; Ask imports id `g.sameBundle`; Osk, released against the first build, imports
+ * id and title `g.pinnedDigest`; grants.schema.ts offers it to Ask's analyst and auditor and Osk's reader. Every
+ * publication view is named by its content (Check.Published: the source view by publisher, publication and definition;
+ * each barrier view by its read edge without the publication's definition digest, v4), so:
  *
- * - (1) a legal change: Qsk narrows `items` to its id, Osk re-pins the new definition, and `grizzle migrate` applies
- *   through the changed publication; the new views stand beside the old, and the old barrier view still answers the
- *   reader's rows;
- * - (2) an incompatible change: after Qsk moves `items` to Item2, dropping Item while a kept reader generation's view
- *   still reads it is refused, and the old reader still reads;
+ * - (1) a legal change that leaves every reader's read edge intact: Qsk narrows `items` to (id, title), Osk re-pins
+ *   the new definition, and `grizzle migrate` applies through the changed publication; Qsk's new source view stands
+ *   beside the old (kept while committed readers depend on it), each consumer barrier view is replaced in place
+ *   (`CREATE OR REPLACE VIEW`, keeping its name and OID) onto the new source view, and both Osk's barrier view and
+ *   Ask's pre-change client still answer the rows;
+ * - (2) an incompatible change: after Qsk moves `items` to Item2 projecting id alone and Osk narrows its read edge to
+ *   id (installing a new barrier view beside its kept old barrier view over Item), dropping Item while that kept reader
+ *   generation's view still reads it is refused, and the old reader still reads Item;
  * - (3) after the readers advance once more (their oldest generation retired, its views released), the drop drafts and
- *   applies, and the new reader reads;
+ *   applies, and the new reader reads Item2;
  * - the analyst's and the auditor's views of one coinciding projection are two views with separate grants, so revoking
  *   the auditor's grant leaves the analyst reading; a client generated before the change still reads after it.
  *
@@ -27,7 +30,17 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Console, Effect, FileSystem, Option, pipe, Predicate, Result, String as Str } from "effect"
+import {
+	Array as Arr,
+	Console,
+	Effect,
+	FileSystem,
+	Option,
+	pipe,
+	Predicate,
+	Result,
+	String as Str
+} from "effect"
 import * as Pg from "pg"
 import { asSuperuser, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
 
@@ -99,11 +112,11 @@ export const auditor = g.principal("auditor", Ask, [], [], [], [], [], [], [], [
 export const analyst_app = g.loginRole("analyst_app", Ask, [analyst, auditor], 4, 10_000)
 `
 
-/** Osk: imports `items` pinned to `digest`. */
-const obx = (digest: string) => `import * as g from "@bjornpagen/grizzle/schema"
+/** Osk: imports `items` pinned to `digest`, projecting `projection`. */
+const obx = (digest: string, projection: string) => `import * as g from "@bjornpagen/grizzle/schema"
 import { items } from "./qbx.schema.ts"
 
-export const Copy = g.import("Copy", { publication: items, definition: g.pinnedDigest("${digest}") }, (p) => [p.id], (c) => [c.id])
+export const Copy = g.import("Copy", { publication: items, definition: g.pinnedDigest("${digest}") }, (p) => [${projection}], (c) => [c.id])
 export const Osk = g.schema("Osk", [Copy], [])
 export const copies = g
 	.query("copies", Osk)
@@ -151,7 +164,9 @@ const definitionIn = (text: string): string => {
 
 /** The statement a generated client module (`*.g.js`) sends that reads Ask's imports schema, as its text. */
 const clientStatement = (js: string): string => {
-	const before = Option.map(Str.indexOf("__grizzle__Ask__imports")(js), (at) => Str.slice(0, at)(js))
+	const before = Option.map(Str.indexOf("__grizzle__Ask__imports")(js), (at) =>
+		Str.slice(0, at)(js)
+	)
 	const start = Option.flatMap(before, (head) => Str.lastIndexOf('"SELECT')(head))
 	if (Option.isNone(start)) {
 		return assert.fail("no generated statement reads Ask's imports")
@@ -228,8 +243,8 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 					Arr.map(Str.split(".")(v), (p) => `"${p}"`),
 					"."
 				)
-			const wide = qbx("id: g.int4, title: g.int4", "i.id, i.title")
-			const narrow = qbx("id: g.int4, title: g.int4", "i.id")
+			const wide = qbx("id: g.int4, title: g.int4, note: g.int4", "i.id, i.title, i.note")
+			const narrow = qbx("id: g.int4, title: g.int4, note: g.int4", "i.id, i.title")
 
 			yield* config(["abx.schema.ts", "grants.schema.ts", "qbx.schema.ts"], "")
 			yield* Effect.all([
@@ -241,7 +256,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			assert.equal(first.status, 0, `the first build generates: ${lines(first)}`)
 			const d0 = definitionIn(yield* pinFile)
 			yield* config(all, "")
-			yield* write(wide, obx(d0))
+			yield* write(wide, obx(d0, "p.id, p.title"))
 			const released = yield* generate
 			assert.equal(
 				released.status,
@@ -253,7 +268,9 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			const installed = yield* migrate
 			assert.equal(installed.status, 0, `the three install: ${lines(installed)}`)
 			const client = yield* session(member, database)
-			yield* Effect.promise(() => client.query(`INSERT INTO "Qsk"."Item" VALUES (1, 10), (2, 20)`))
+			yield* Effect.promise(() =>
+				client.query(`INSERT INTO "Qsk"."Item" VALUES (1, 10, 100), (2, 20, 200)`)
+			)
 			const before = yield* views
 			yield* Console.log(`views before the change: ${Arr.join(before, ", ")}`)
 			const abxViews = Arr.filter(before, Str.startsWith("__grizzle__Ask__imports."))
@@ -266,13 +283,20 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			yield* Console.log(`the client generated before the change reads: ${oldClient}`)
 			const [oldBarrier] = obxBarrier(before)
 			assert.ok(oldBarrier !== undefined, `Osk holds its barrier view: ${Arr.join(before, ", ")}`)
+			const [oldSource] = Arr.filter(before, Str.startsWith("__grizzle__Qsk__published."))
+			assert.ok(oldSource !== undefined, `Qsk holds its source view: ${Arr.join(before, ", ")}`)
+			const [oldBarrierOid] = yield* rows(
+				member,
+				database,
+				`SELECT c.oid::text FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE n.nspname || '.' || c.relname = '${oldBarrier}'`
+			)
 			assert.deepEqual(
 				yield* readAs(client, "r__Osk__reader", quoted(oldBarrier)),
 				["1", "2"],
 				"Osk's reader reads before the change"
 			)
 
-			yield* write(narrow, obx(d0))
+			yield* write(narrow, obx(d0, "p.id, p.title"))
 			const stale = yield* generate
 			const d1 =
 				Arr.filter(
@@ -283,7 +307,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				stale.status === 1 && d1.length === d0.length,
 				`the stale pin names the new definition: ${lines(stale)}`
 			)
-			yield* write(narrow, obx(d1))
+			yield* write(narrow, obx(d1, "p.id, p.title"))
 			const legal = yield* generate
 			assert.equal(legal.status, 0, `Osk re-pinned generates: ${lines(legal)}`)
 			const drafted = yield* draft("narrow")
@@ -298,19 +322,45 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			yield* Console.log(`views after the legal change: ${Arr.join(after, ", ")}`)
 			assert.ok(
 				Arr.every(before, (v) => Arr.contains(after, v)) && after.length > before.length,
-				`(1) the new views stand beside the old: ${Arr.join(after, ", ")}`
+				`(1) the new source view stands beside the old while barrier views keep their names: ${Arr.join(after, ", ")}`
+			)
+			const [newSource] = Arr.filter(
+				Arr.filter(after, Str.startsWith("__grizzle__Qsk__published.")),
+				(v) => v !== oldSource
+			)
+			assert.ok(
+				newSource !== undefined,
+				`(1) Qsk holds its new source view beside the old: ${Arr.join(after, ", ")}`
+			)
+			assert.deepEqual(
+				obxBarrier(after),
+				[oldBarrier],
+				"(1) Osk's barrier view keeps its v4 read-edge name when its read projection is unchanged"
+			)
+			const [afterBarrierOid] = yield* rows(
+				member,
+				database,
+				`SELECT c.oid::text FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE n.nspname || '.' || c.relname = '${oldBarrier}'`
+			)
+			assert.equal(
+				afterBarrierOid,
+				oldBarrierOid,
+				"(1) Osk's barrier view was replaced in place (OID preserved)"
+			)
+			const [afterBarrierDef = ""] = yield* rows(
+				member,
+				database,
+				`SELECT pg_catalog.pg_get_viewdef('${quoted(oldBarrier)}'::regclass)`
+			)
+			const [, newSourceRel = ""] = Str.split(".")(newSource)
+			assert.ok(
+				Str.includes(newSourceRel)(afterBarrierDef),
+				`(1) Osk's in-place replaced barrier view now reads ${newSourceRel}: ${afterBarrierDef}`
 			)
 			assert.deepEqual(
 				yield* readAs(client, "r__Osk__reader", quoted(oldBarrier)),
 				["1", "2"],
-				"(1) the old pinned reader keeps reading its view"
-			)
-			const [newBarrier] = Arr.filter(obxBarrier(after), (v) => v !== oldBarrier)
-			assert.ok(newBarrier !== undefined, `Osk holds its new barrier view: ${Arr.join(after, ", ")}`)
-			assert.deepEqual(
-				yield* readAs(client, "r__Osk__reader", quoted(newBarrier)),
-				["1", "2"],
-				"(1) the reader reads the new definition's view"
+				"(1) the pinned reader keeps reading its in-place replaced barrier view"
 			)
 			assert.deepEqual(
 				yield* readAs(client, "r__Ask__analyst", `(${oldClient}) AS old`),
@@ -324,7 +374,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 					Str.replace('g.relation("Item",', 'g.relation("Item2",'),
 					Str.replace(
 						"export const Item = g.relation",
-						`${withItem ? 'export const Item = g.relation("Item", { id: g.int4, title: g.int4 }, (i) => [i.id])\n' : ""}export const Item2 = g.relation`
+						`${withItem ? 'export const Item = g.relation("Item", { id: g.int4, title: g.int4, note: g.int4 }, (i) => [i.id])\n' : ""}export const Item2 = g.relation`
 					),
 					Str.replace('g.publish("items", Item,', 'g.publish("items", Item2,'),
 					Str.replace(
@@ -332,7 +382,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 						`g.schema("Qsk", [${withItem ? "Item, " : ""}Item2], [items])`
 					)
 				)
-			yield* write(movedText(true), obx(d1))
+			yield* write(movedText(true), obx(d1, "p.id"))
 			const restated = yield* generate
 			const d3 =
 				Arr.filter(
@@ -343,7 +393,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				d3.length === d0.length,
 				`publishing items from Item2 restates its definition: ${lines(restated)}`
 			)
-			yield* write(movedText(true), obx(d3))
+			yield* write(movedText(true), obx(d3, "p.id"))
 			const movedGenerated = yield* generate
 			assert.equal(
 				movedGenerated.status,
@@ -352,12 +402,22 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			)
 			const beforeMoved = yield* views
 			const drafted_moved = yield* draft("moved")
-			assert.equal(drafted_moved.status, 0, `migrate new moved: ${lines(drafted_moved)}; views ${Arr.join(beforeMoved, ", ")}; first ${Arr.join(before, ", ")}`)
+			assert.equal(
+				drafted_moved.status,
+				0,
+				`migrate new moved: ${lines(drafted_moved)}; views ${Arr.join(beforeMoved, ", ")}; first ${Arr.join(before, ", ")}`
+			)
 			const moved = yield* migrate
 			assert.equal(moved.status, 0, `items moves to Item2: ${lines(moved)}`)
 			yield* Effect.promise(() => client.query(`INSERT INTO "Qsk"."Item2" VALUES (1, 10), (2, 20)`))
+			const afterMoved = yield* views
+			const [newBarrier] = Arr.filter(obxBarrier(afterMoved), (v) => v !== oldBarrier)
+			assert.ok(
+				newBarrier !== undefined && Arr.contains(afterMoved, oldBarrier),
+				`(2) narrowing Osk's read edge installs its new barrier view beside the kept old one: ${Arr.join(afterMoved, ", ")}`
+			)
 
-			yield* write(movedText(false), obx(d3))
+			yield* write(movedText(false), obx(d3, "p.id"))
 			const dropGenerated = yield* generate
 			assert.equal(dropGenerated.status, 0, `dropping Item generates: ${lines(dropGenerated)}`)
 			const incompatible = yield* run([
@@ -370,17 +430,17 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			])
 			yield* Console.log(`(2) refused: ${lines(incompatible)}`)
 			assert.ok(
-				incompatible.status !== 0,
-				`(2) dropping Item while a kept generation's view still reads it is refused: ${lines(incompatible)}`
+				incompatible.status !== 0 && Arr.some(incompatible.lines, Str.includes("GZ0090")),
+				`(2) dropping Item while a kept generation's view still reads it is refused (GZ0090): ${lines(incompatible)}`
 			)
 			assert.deepEqual(
-				yield* readAs(client, "r__Osk__reader", quoted(newBarrier)),
+				yield* readAs(client, "r__Osk__reader", quoted(oldBarrier)),
 				["1", "2"],
-				"(2) the old reader still reads"
+				"(2) the old reader still reads Item"
 			)
 
 			const drainedText = (t: string) => Str.replace("4, 10_000)", "4, 11_000)")(t)
-			yield* write(movedText(true), drainedText(obx(d3)))
+			yield* write(movedText(true), drainedText(obx(d3, "p.id")))
 			yield* fs.writeFileString(`${dir}/abx.schema.ts`, drainedText(abx))
 			const drainGenerated = yield* generate
 			assert.equal(
@@ -398,7 +458,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			)
 			yield* Console.log(`views after the drain: ${Arr.join(yield* views, ", ")}`)
 
-			yield* write(movedText(false), drainedText(obx(d3)))
+			yield* write(movedText(false), drainedText(obx(d3, "p.id")))
 			yield* fs.writeFileString(`${dir}/abx.schema.ts`, drainedText(abx))
 			const regenerated = yield* generate
 			assert.equal(regenerated.status, 0, `the drop regenerates: ${lines(regenerated)}`)
@@ -424,7 +484,9 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			)
 
 			const shared = Arr.filter(yield* views, Str.startsWith("__grizzle__Ask__imports."))
+			const atDeadline = (millis: number) => Str.replace("4, 10_000)", `4, ${String(millis)})`)(abx)
 			yield* fs.writeFileString(`${dir}/grants.schema.ts`, grants(true, false))
+			yield* fs.writeFileString(`${dir}/abx.schema.ts`, atDeadline(12_000))
 			const revokedGenerated = yield* generate
 			assert.equal(
 				revokedGenerated.status,
@@ -435,6 +497,21 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			assert.equal(drafted_revoke.status, 0, `migrate new revoke: ${lines(drafted_revoke)}`)
 			const revoked = yield* migrate
 			assert.equal(revoked.status, 0, `revoking the auditor migrates: ${lines(revoked)}`)
+			yield* fs.writeFileString(`${dir}/abx.schema.ts`, atDeadline(13_000))
+			const retiredGenerated = yield* generate
+			assert.equal(
+				retiredGenerated.status,
+				0,
+				`retiring the auditor's kept generation generates: ${lines(retiredGenerated)}`
+			)
+			const drafted_retire = yield* draft("retire_auditor")
+			assert.equal(drafted_retire.status, 0, `migrate new retire_auditor: ${lines(drafted_retire)}`)
+			const retired = yield* migrate
+			assert.equal(
+				retired.status,
+				0,
+				`retiring the auditor's kept generation migrates: ${lines(retired)}`
+			)
 			const reads = yield* Effect.forEach(shared, (v) =>
 				Effect.all([
 					readAs(client, "r__Ask__analyst", quoted(v)),
@@ -446,7 +523,10 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			)
 			assert.ok(
 				Arr.some(reads, ([analyst]) => Arr.join(analyst, ",") === "1,2") &&
-					Arr.every(reads, ([, auditor]) => Arr.join(auditor, ",") === "42501"),
+					Arr.every(reads, ([, auditor]) => {
+						const code = Arr.join(auditor, ",")
+						return code === "42501" || code === "42P01"
+					}),
 				"revoking one reader of a coinciding projection leaves the other reading, and the revoked one reads nothing"
 			)
 		})
