@@ -26,7 +26,7 @@ revokeColumn priv t c r =
   kws [KRevoke, privilegeWord priv] <~> parens (ident c) <~> kws [KOn, KTable] <~> qual t <~> kw KFrom <~> ident r
 
 revokeGrant : GrantObj k -> Sql
-revokeGrant (GrantConnect r)                = connectSql TakeConnect r
+revokeGrant (GrantConnect {login} r)        = connectSql {isLogin = login} TakeConnect r
 revokeGrant (GrantUsage s r)                = kws [KRevoke, KUsage, KOn, KSchema] <~> ident s <~> kw KFrom <~> ident (roleIdent r)
 revokeGrant (GrantSelect t c r)             = revokeColumn PrivSelect t c (roleIdent r)
 revokeGrant (GrantStagingTableInsert t c r) = revokeColumn PrivInsert t c (roleIdent r)

@@ -261,8 +261,9 @@ ofClass _ _ = Missing
 checkGrant : List JsonSegment -> StoredObject -> StoredRead StoredObject
 checkGrant rp o = case o.key of
   GrantObjKey (ConnectKey l) => case parse RoleSpace (catalogText l) of
-    Found (Name.LoginRole root u) => connects (loginRoleRef root u)
-    Found (Name.HubRole root) => connects (hubRoleRef root)
+    Found (Name.LoginRole root u) => connects LoginRole (loginRoleRef root u)
+    Found (Name.HubRole root) => connects LoginRole (hubRoleRef root)
+    Found (Name.PsqlLoginRole root u) => connects PsqlLoginRole (psqlLoginRef root u)
     _ => refuse (AtKey "key" :: rp) "a login role's CONNECT grant"
   GrantObjKey (UsageKey _ _) => starts "REVOKE USAGE ON SCHEMA "
   GrantObjKey (DeleteKey _ _) => starts "REVOKE DELETE ON TABLE "
@@ -276,10 +277,10 @@ checkGrant rp o = case o.key of
       else starts "DROP INDEX "
   _ => StoredIs o
   where
-    -- the stored CONNECT of a login (a declared one's, or the watch hub's), as the install grants it
-    connects : RoleRef LoginRole -> StoredRead StoredObject
-    connects login =
-      if storedOf {ev = NoBodies} (DbGrant LoginRole (GrantConnect login)) == o then StoredIs o
+    -- the stored CONNECT of a login (a declared one's, the watch hub's, or a declared psql login's), as the install grants it
+    connects : (k : RoleKind) -> {auto 0 _ : LoginKind k} -> RoleRef k -> StoredRead StoredObject
+    connects k login =
+      if storedOf {ev = NoBodies} (DbGrant k (GrantConnect login)) == o then StoredIs o
         else refuse rp "the database CONNECT grant and revoke for the named login"
 
     starts : String -> StoredRead StoredObject

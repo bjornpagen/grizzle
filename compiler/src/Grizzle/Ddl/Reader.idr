@@ -1,7 +1,8 @@
 ||| The installation's read-only psql surface (Bjorn's rulings of 10-11 Dec): one-off reads by people and agents under
 ||| the read-only psql logins the schema declares (`Layer.psqlLogin(name, principals)`, a login of its own kind, so the
-||| schema is the one source of an installation's logins), whose only privileges are EXECUTE on the surface's entries
-||| of their principals' reads and USAGE on its schema; no write path. A schema that declares none has no surface.
+||| schema is the one source of an installation's logins), whose only privileges are CONNECT on the database, EXECUTE on
+||| the surface's entries of their principals' reads and USAGE on its schema; no write path. A schema that declares none
+||| has no surface.
 |||
 ||| The surface is a function of the principals' typed views (Access.Views, built once from the checked policies and
 ||| the logical set), so it holds exactly the reads the policies grant and keeps no list of its own. Each principal's
@@ -13,7 +14,8 @@
 |||
 ||| The two roles' privileges are what their kinds allow: the reader owner (NOLOGIN, NOINHERIT, NOBYPASSRLS) holds
 ||| SELECT on exactly the columns some entry reads, USAGE on their schemas and a FOR SELECT policy USING true on their
-||| tables; the psql login (LOGIN, a member of no role) holds USAGE on the reader schema and EXECUTE on the entries
+||| tables; the psql login (LOGIN, a member of no role) holds CONNECT on the database, USAGE on the reader schema and
+||| EXECUTE on the entries
 ||| (PUBLIC's EXECUTE revoked by each function's print). No TableWriter names either kind, so no table write privilege
 ||| to them can be stated. Stock PostgreSQL lets every login write large objects, which persist: EXECUTE on lo_create
 ||| and the other writers is PUBLIC's, and creating one checks no privilege (PostgreSQL 19's inv_create). The surface
@@ -336,8 +338,8 @@ catalogRevokes installer = case catalogReach installer of
 ||| A surface's objects from its entries (readerObjects reads them off the principals' typed views): the reader schema,
 ||| the reader owner and each declared psql login (its sessions read-only), the large-object revoke where the installer
 ||| can make it take effect, each table's SELECT and FOR SELECT policy for the reader owner (with USAGE on its schema, and on
-||| the reader schema, where its entries call the guard), the large-object guard, each entry's function, and USAGE on the
-||| reader schema for each login.
+||| the reader schema, where its entries call the guard), CONNECT on the database and USAGE on the reader schema for each
+||| login, the large-object guard, and each entry's function.
 surfaceWith : {sch : CheckedSchema} -> (0 ax : Holds AxNameDataLen) -> InstallerPrivilege -> AdviceMode -> RootName -> (CatalogRender (rosterOf (envOf sch))) -> NonEmpty PsqlReader
            -> List (ReaderEntry sch) -> List (ReleasedEntry (rosterOf (envOf sch)))
            -> Outcome (List (DbObject ev))
@@ -356,7 +358,8 @@ surfaceWith ax installer advice root cat logins entries released =
            ++ catalogRevokes installer
            ++ map (\s => DbGrant ReaderOwnerRole (GrantUsage s (roleRef (ownerObj root)))) schemas
            ++ concat perTable
-           ++ map (\l => DbGrant PsqlLoginRole (GrantUsage schema (loginRef root l))) (neToList logins)
+           ++ concatMap (\l => [ DbGrant PsqlLoginRole (GrantConnect (loginRef root l))
+                               , DbGrant PsqlLoginRole (GrantUsage schema (loginRef root l)) ]) (neToList logins)
            ++ [ DbFunction (guardFunction root cat) ]
            ++ map DbFunction fns))))))
   where

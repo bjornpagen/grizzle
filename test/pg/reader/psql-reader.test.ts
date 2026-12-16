@@ -135,7 +135,8 @@ const withoutStanding = (sql: string, standing: ReadonlyArray<string>): string =
 
 /** The rows each check reads, and row security on every table (as an installation's authority enables it). */
 const seeded = (
-	root: string
+	root: string,
+	database: string
 ): string => `INSERT INTO "${root}"."Item" (id, title) VALUES ('i1', 'First'), ('i2', 'Second');
 INSERT INTO "${root}"."Tag" (item, tag) VALUES ('i1', 'red'), ('i2', 'blue');
 INSERT INTO "${root}"."Note" (owner, body) VALUES ('alice', 'a-note-1'), ('alice', 'a-note-2'), ('bob', 'b-note-1');
@@ -145,6 +146,7 @@ ALTER TABLE "${root}"."Note" ENABLE ROW LEVEL SECURITY;
 ALTER ROLE "p__${root}__ops" PASSWORD 'psql';
 DO $$ BEGIN CREATE ROLE "probe__principal" LOGIN NOINHERIT NOBYPASSRLS; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 ALTER ROLE "probe__principal" PASSWORD 'probe';
+GRANT CONNECT ON DATABASE "${database}" TO "probe__principal";
 GRANT USAGE ON SCHEMA "${root}" TO "probe__principal";
 GRANT SELECT ON TABLE "${root}"."Item", "${root}"."Note" TO "probe__principal";
 CREATE POLICY "probe__principal__policy" ON "${root}"."Item" AS PERMISSIVE FOR SELECT TO "probe__principal" USING (id = 'i1');
@@ -152,18 +154,18 @@ CREATE POLICY "probe__principal__policy" ON "${root}"."Note" AS PERMISSIVE FOR S
 
 /**
  * The managed administrator, made by the bootstrap superuser as the service makes its default role: CREATEROLE and
- * CREATEDB, CREATE on the database, owning no pg_catalog function, so its REVOKE on one revokes nothing. One grant of
- * the superuser's stands in for what grizzle's managed-installer policy will need and does not install yet
- * (Compile.Pipeline refuses a managed installer's migration as not yet implemented), touching no large object: SET on
- * grizzle's two custom settings, which a function's SET clauses name and PostgreSQL 19 lets only a superuser or a
- * holder of SET on the parameter name (guc.c validate_option_array_item).
+ * CREATEDB, CREATE and CONNECT WITH GRANT OPTION on the database, owning no pg_catalog function, so its REVOKE on one
+ * revokes nothing. One grant of the superuser's stands in for what grizzle's managed-installer policy will need and
+ * does not install yet (Compile.Pipeline refuses a managed installer's migration as not yet implemented), touching no
+ * large object: SET on grizzle's two custom settings, which a function's SET clauses name and PostgreSQL 19 lets only
+ * a superuser or a holder of SET on the parameter name (guc.c validate_option_array_item).
  */
 const managedAdministrator = (
 	database: string
 ): string => `DO $$ BEGIN CREATE ROLE "${managedInstaller}" LOGIN NOSUPERUSER CREATEROLE CREATEDB NOBYPASSRLS; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 ALTER ROLE "${managedInstaller}" PASSWORD 'installer';
 GRANT SET ON PARAMETER grizzle_w.claims, pg_plan_advice.advice TO "${managedInstaller}";
-GRANT CREATE ON DATABASE "${database}" TO "${managedInstaller}"`
+GRANT CREATE, CONNECT ON DATABASE "${database}" TO "${managedInstaller}" WITH GRANT OPTION`
 
 /**
  * The printed DDL as the managed administrator runs it, with the two steps of that policy it can take itself: its
@@ -264,6 +266,7 @@ const installedBy = (installer: Installer) =>
 				const sql = yield* printedDdl(installer)
 				const owner = superuser(target.member, target.name)
 				const standing = yield* standingRoles(owner, surfaceRoles(root))
+				yield* ranAs(owner, [`REVOKE ALL ON DATABASE "${target.name}" FROM PUBLIC`])
 				if (installer === "managed") {
 					yield* ranAs(owner, [managedAdministrator(target.name)])
 				}
@@ -274,7 +277,7 @@ const installedBy = (installer: Installer) =>
 							asManaged(root, ddl)
 						)
 					: ranAs(owner, [ddl])
-				yield* ranAs(owner, [seeded(root)])
+				yield* ranAs(owner, [seeded(root, target.name)])
 			})
 	})
 
@@ -406,6 +409,20 @@ const commonChecks = (installer: Installer, root: string): Readonly<Record<strin
 	],
 	"an entry reads in a session that set its read-only default back": [
 		{ ...itemsRead(root, everyItem), as: "writing" }
+	],
+	"PUBLIC has no CONNECT on the database": [
+		{
+			as: "superuser",
+			sql: "SELECT has_database_privilege('public', current_database(), 'CONNECT')::text",
+			answer: "false"
+		}
+	],
+	"the psql login holds CONNECT on the database by name": [
+		{
+			as: "superuser",
+			sql: `SELECT has_database_privilege('p__${root}__ops', current_database(), 'CONNECT')::text`,
+			answer: "true"
+		}
 	],
 	"the psql login's sessions are read-only by default": [
 		{ as: "psql", sql: "SHOW default_transaction_read_only", answer: "on" }
@@ -681,6 +698,11 @@ export const aManagedInstallerGetsTheSurfaceWithoutTheCatalogRevoke = property.e
 						assert.ok(
 							Str.includes('ALTER ROLE "p__Web__ops" SET default_transaction_read_only = on')(out),
 							`the login's sessions are read-only: ${out}`
+						)
+						assert.ok(
+							Str.includes("GRANT CONNECT ON DATABASE")(out) &&
+								Str.includes("E''p__Web__ops''")(out),
+							`the login is granted CONNECT on the database by name: ${out}`
 						)
 						assert.ok(
 							Str.includes('"__grizzle__Web__read".no_large_object()')(out),

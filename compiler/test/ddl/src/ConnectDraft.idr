@@ -29,6 +29,7 @@ import Grizzle.Ddl.Key
 import Grizzle.Ddl.Alter
 import Grizzle.Migrate.Gate
 import Grizzle.Migrate.Kinds
+import Grizzle.Migrate.Demand
 import Grizzle.Migrate.RoleCatalog
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
@@ -81,19 +82,26 @@ roundTrips o = case readStored [] (storedJson o) of
 main : IO ()
 main = do
   pg <- assumePg19
-  let (IsIdentName q, IsIdentName a, IsIdentName who) =
-         (identName "Qti", identName "App", identName "Reader") | _ => exitFailure
+  let (IsIdentName q, IsIdentName a, IsIdentName who, IsIdentName ops) =
+         (identName "Qti", identName "App", identName "Reader", identName "Ops") | _ => exitFailure
   let reader = roleRef (MkRoleObj (spell (Name.ReadRole q who)) Role.ReadRole ())
       login = roleRef (MkRoleObj (spell (Name.LoginRole q a)) Role.LoginRole (MkConnLimit 4 Refl Refl))
+      psqlLogin = roleRef (MkRoleObj (spell (Name.PsqlLoginRole q ops)) Role.PsqlLoginRole (MkConnLimit 2 Refl Refl))
       schema = DbSchema (spell (InternalsSchema q))
       grant = DbGrant Role.LoginRole (GrantConnect login)
+      psqlGrant = DbGrant Role.PsqlLoginRole (GrantConnect psqlLogin)
       common = [schema, DbRole (MkRoleObj (roleIdent reader) Role.ReadRole ())]
       start = target q "old" common
       middle = target q "new" (common ++ [grant, DbMembership (MkMembershipObj reader login),
                             DbRole (MkRoleObj (roleIdent login) Role.LoginRole (MkConnLimit 4 Refl Refl))])
+      withPsql = target q "psql" (common ++ [psqlGrant,
+                            DbRole (MkRoleObj (roleIdent psqlLogin) Role.PsqlLoginRole (MkConnLimit 2 Refl Refl))])
       held = storedOf {ev=Ev} grant
       user = storedOf {ev=Ev} (DbRole (MkRoleObj (roleIdent login) Role.LoginRole (MkConnLimit 4 Refl Refl)))
+      psqlHeld = storedOf {ev=Ev} psqlGrant
+      psqlUser = storedOf {ev=Ev} (DbRole (MkRoleObj (roleIdent psqlLogin) Role.PsqlLoginRole (MkConnLimit 2 Refl Refl)))
   let roleName = identText (roleIdent login)
+      psqlName = identText (roleIdent psqlLogin)
       readName = identText (roleIdent reader)
       col = spell (UserColumn who)
       rel = spellIn (UserSchema q) (UserRelation who)
@@ -101,10 +109,19 @@ main = do
       wrong = [ { deps := [] } held, { drop := held.drop ++ " " } held
               , { statements := column.statements } held
               ]
-  unless (roundTrips held && roundTrips column && all (not . roundTrips) wrong
-          && not (readable (asKind "membership" held)) && not (readable (keyed [readName, "CONNECT"] held)) && not (readable (keyed [roleName, "CONNECT", "0"] held)))
+      wrongPsql = [ { deps := [] } psqlHeld, { drop := psqlHeld.drop ++ " " } psqlHeld
+                  , { statements := column.statements } psqlHeld
+                  ]
+  unless (roundTrips held && roundTrips psqlHeld && roundTrips column && all (not . roundTrips) wrong && all (not . roundTrips) wrongPsql
+          && not (readable (asKind "membership" held)) && not (readable (asKind "membership" psqlHeld))
+          && not (readable (keyed [readName, "CONNECT"] held)) && not (readable (keyed [roleName, "CONNECT", "0"] held))
+          && not (readable (keyed [psqlName, "CONNECT", "0"] psqlHeld))
+          && not (readable (keyed [psqlName, "SELECT TABLE", "3", identText rel.schema, identText rel.name] psqlHeld)))
     (die "accepted an inconsistent database grant or refused a valid grant")
-  let selected = grantsOnColumn rel col [held, column]
+  unless (createdHeld (\_ => Missing) psqlGrant == createdHeld (\_ => Missing) grant
+          && not (isNil (createdHeld (\_ => Missing) psqlGrant)))
+    (die "psql login CONNECT lock demand differs from login CONNECT")
+  let selected = grantsOnColumn rel col [held, psqlHeld, column]
   let change = neToList (printChange {ev=Ev} (DropColumn rel col selected))
       alone = neToList (printChange {ev=Ev} (DropColumn rel col (grantsOnColumn rel col [column])))
   unless (change == alone && length change == 2) (die "a database grant is among column privilege changes")
@@ -117,8 +134,20 @@ main = do
     | _ => die "accepted a login drop ahead of the revoke"
   unless (actual == user.key && held.deps == [user.key] && opKindOf {ev=Ev} (DropStored held) == RevokeOnDatabase)
     (die "wrong database dependency")
+  let prematurePsql : List (Transaction Ev) = [InOne (MkNonEmpty (DropStored psqlUser) [DropStored psqlHeld]) (allInTransaction [DropStored psqlUser, DropStored psqlHeld])]
+  let RolesFail (RoleStillUsed actualPsql) = decideRoles [psqlUser, psqlHeld] [] prematurePsql
+    | _ => die "accepted a psql login drop ahead of the revoke"
+  unless (actualPsql == psqlUser.key && psqlHeld.deps == [psqlUser.key] && opKindOf {ev=Ev} (DropStored psqlHeld) == RevokeOnDatabase)
+    (die "wrong psql database dependency")
   removed@(Drafted _ _ _ back) <- required (draft pg (Installed installed) start noAuthorization) | _ => exitFailure
   unless (length (draftFiles removed) == 4 && printJson (JArray (map storedJson (snapshotObjects back))) == printJson (JArray (map storedJson (snapshotObjects s)))
             && (snapshotGeneration back).ordinal == 2 && digestHex (snapshotGeneration back).contract == digestHex (snapshotGeneration s).contract)
     (die "wrong withdrawal result")
+  addedPsql@(Drafted _ _ _ mp) <- required (draft pg (Installed s) withPsql noAuthorization) | _ => exitFailure
+  unless (length (draftFiles addedPsql) == 3) (die "expected the extensions, psql login and CONNECT grant")
+  let SnapshotIs installedPsql = readSnapshot (snapshotJson mp) | _ => die "could not roundtrip psql CONNECT in snapshot"
+  removedPsql@(Drafted _ _ _ backPsql) <- required (draft pg (Installed installedPsql) start noAuthorization) | _ => exitFailure
+  unless (length (draftFiles removedPsql) == 3 && printJson (JArray (map storedJson (snapshotObjects backPsql))) == printJson (JArray (map storedJson (snapshotObjects s)))
+            && (snapshotGeneration backPsql).ordinal == 2 && digestHex (snapshotGeneration backPsql).contract == digestHex (snapshotGeneration s).contract)
+    (die "wrong psql withdrawal result")
   putStrLn "grizzle-ddl-connect: every check holds"

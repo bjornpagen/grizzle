@@ -455,7 +455,7 @@ public export
 data ConnectChange = GiveConnect | TakeConnect
 
 export
-connectSql : ConnectChange -> RoleRef LoginRole -> Sql
+connectSql : {0 k : RoleKind} -> {auto 0 isLogin : LoginKind k} -> ConnectChange -> RoleRef k -> Sql
 connectSql change login =
   let role = esc (EscIdent (roleIdent login))
       currentDb = pgc (catalogFn FnCurrentDatabase <+> parens neutral)
@@ -481,7 +481,7 @@ connectSql change login =
               <~> after <~> kw KEnd <+> semi))
 
 grantSql : GrantObj k -> Sql
-grantSql (GrantConnect r)                 = connectSql GiveConnect r
+grantSql (GrantConnect {login} r)         = connectSql {isLogin = login} GiveConnect r
 grantSql (GrantUsage s r)                 = kws [KGrant, KUsage, KOn, KSchema] <~> ident s <~> kw KTo <~> ident (roleIdent r)
 grantSql (GrantSelect t c r)              = columnGrant PrivSelect t c (roleIdent r)
 grantSql (GrantStagingTableInsert t c r)  = columnGrant PrivInsert t c (roleIdent r)

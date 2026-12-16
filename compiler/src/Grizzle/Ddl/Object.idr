@@ -217,9 +217,10 @@ data GrantObj : RoleKind -> Type where
   GrantInsert             : TableWriter k -> QualIdent -> SqlIdent -> RoleRef k -> GrantObj k
   GrantUpdate             : TableWriter k -> QualIdent -> SqlIdent -> RoleRef k -> GrantObj k
   GrantDelete             : TableWriter k -> QualIdent -> RoleRef k -> GrantObj k
-  ||| CONNECT on the installation's database (the one the statement runs in), to a login and to nothing else: a
-  ||| database whose PUBLIC lost CONNECT (an earlier installation's least privilege) admits exactly the declared logins.
-  GrantConnect            : RoleRef LoginRole -> GrantObj LoginRole
+  ||| CONNECT on the installation's database (the one the statement runs in), to a login (a declared login role, the
+  ||| watch hub's login, or a declared psql login) and to nothing else: a database whose PUBLIC lost CONNECT (an earlier
+  ||| installation's least privilege) admits exactly the declared logins.
+  GrantConnect            : {auto 0 login : LoginKind k} -> RoleRef k -> GrantObj k
   ||| SELECT on the call gate (a view of no rows, Migrate.AdminFunctions), to a login, for its LOCK ... IN ACCESS SHARE MODE
   ||| (PostgreSQL 19 lockcmds.c: SELECT permits ACCESS SHARE; a column grant does not), which every call takes right
   ||| after BEGIN, before its prologue (Program.callGate). Never a table's.

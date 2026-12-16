@@ -371,7 +371,7 @@ createdHeld _ o@(DbWriteFunction w) =
   let types : List SqlType
       types = map (.type) (toList (writeSpec w).params) ++ returnsTypes (fnReturns (writeSpec w).body) in
   functionHeld (writeSpec w).name types True (definitionLength o)
-createdHeld _ (DbGrant LoginRole (GrantConnect _)) = connectHeld
+createdHeld _ (DbGrant _ (GrantConnect _)) = connectHeld
 createdHeld _ (DbGrant _ _) = []
 createdHeld _ (DbRlsEnable _) = []
 createdHeld _ (DbRlsPolicy _) = []

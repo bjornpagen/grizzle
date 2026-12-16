@@ -268,22 +268,31 @@ readNames (t :: ts) = case (readCatalogName t, readNames ts) of
   (Found n, Found ns) => Found (n :: ns)
   _ => Missing
 
--- The roles that log in, which alone are granted CONNECT and the call gate's lock: a declared login's, and the
--- watch hub's.
+-- The roles that log in to run programs (and lock the call gate): a declared login's, and the watch hub's.
 isLogin : Obj -> Bool
 isLogin (Name.LoginRole _ _) = True
 isLogin (Name.HubRole _) = True
 isLogin _ = False
 
+-- Every role that logs in, which alone is granted CONNECT on the database: a declared login's, the watch hub's, and a
+-- declared psql login's.
+canConnect : Obj -> Bool
+canConnect (Name.PsqlLoginRole _ _) = True
+canConnect o = isLogin o
+
 loginNamed : Lookup Obj -> Bool
 loginNamed (Found o) = isLogin o
 loginNamed Missing = False
 
+connectNamed : Lookup Obj -> Bool
+connectNamed (Found o) = canConnect o
+connectNamed Missing = False
+
 -- One of GrantKey's shapes exactly, its literals as keyParts writes them (a grouped or table-wide SELECT, INSERT or
 -- UPDATE key, whose REVOKE would cascade over the table's column grants, is none of them); a CONNECT grantee a login
--- role's name.
+-- role's or psql login's name.
 grantFromParts : List String -> Lookup GrantKey
-grantFromParts [r, "CONNECT"] = case (loginNamed (parse RoleSpace r), readCatalogName r) of
+grantFromParts [r, "CONNECT"] = case (connectNamed (parse RoleSpace r), readCatalogName r) of
   (True, Found l) => Found (ConnectKey l)
   _ => Missing
 grantFromParts ["PUBLIC", "REVOKE EXECUTE", "largeObjectWrites"] = Found (PublicRevokeKey LargeObjectWrites)
