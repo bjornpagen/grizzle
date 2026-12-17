@@ -44,8 +44,9 @@ import Grizzle.Desc.Separator
 ||| row per repeated item tuple asked of a grouped statement, whose GROUP BY is its own. `GroupItemPast`: a grouped
 ||| item naming a column past its inner problem's select list. `AggregateOfNoGroup`: a mean, min or max with no group
 ||| key, which over no input has no value (Check.Program refuses it). `ParentRowsBelowTop`: a nested read child's
-||| statement whose top region reads no parent rows (they sit under a union or a fence, which expose no
-||| ordinal), or a grouping of no key under parent rows: a form the planner does not plan yet. `StatementFenceLateral`:
+||| statement that reads no parent rows in any FROM scope or non-tested fence (or a grouping of no key and no
+||| row-requiring aggregate under parent rows, which would need one row per empty parent): a form the planner does not
+||| plan yet. `StatementFenceLateral`:
 ||| a lateral read of a statement fence of no correlation row, which is laid only as a materialized CTE. `ShapeOverMarks`: a shape
 ||| that reads the select items' terms (GROUP BY or ORDER BY them) asked of a select list printing a mark, whose EXISTS
 ||| stands in the select list alone (Sql.Ast's ItemExpr). `ColumnOutOfScope`: a key of the
@@ -78,15 +79,40 @@ data SelectShape : (ar : Nat) -> Type where
   AsPlanned : SelectShape ar
   DuplicateItems : SelectShape ar
   OrderedByItems : (List1 (SqlExpr ar NotNull) -> Either ProjectionFault (List1 (SqlExpr ar NotNull))) -> SelectShape ar
-  ||| A nested read child's statement: its rows led by the ordinal of the parent row each belongs to (its top region's
-  ||| parent-rows occurrence's `nestOrdinal`) and ordered by it first, then as planned.
+  ||| A nested read child's statement: its rows led by the ordinal of the parent row each belongs to (`nestOrdinal`,
+  ||| read directly from its parent-rows occurrence or propagated through fences and union arms) and ordered by it
+  ||| first, then as planned.
   UnderParents : SelectShape ar
 
-||| What a grouped statement's groups are over: its inner rows, or a nested child's parent rows, each parent row's
-||| groups its own (grouped by its parent-row number, the term given).
-data GroupedOver : (ar : Nat) -> Type where
-  OverRows : GroupedOver ar
-  OverParents : SqlExpr ar NotNull -> GroupedOver ar
+||| Internal projection mode: `SelectShape` plus `ModeCarryParents` for intermediate sub-statements (union arms and
+||| statement fences below `UnderParents`) that propagate `nestOrdinal` (and group by it when grouped) without forcing
+||| an extra inner `ORDER BY nestOrdinal`.
+data ShapeMode : (ar : Nat) -> Type where
+  ModeAsPlanned : ShapeMode ar
+  ModeDuplicateItems : ShapeMode ar
+  ModeOrderedByItems : (List1 (SqlExpr ar NotNull) -> Either ProjectionFault (List1 (SqlExpr ar NotNull))) -> ShapeMode ar
+  ModeUnderParents : ShapeMode ar
+  ModeCarryParents : ShapeMode ar
+
+modeOfShape : SelectShape ar -> ShapeMode ar
+modeOfShape AsPlanned = ModeAsPlanned
+modeOfShape DuplicateItems = ModeDuplicateItems
+modeOfShape (OrderedByItems by) = ModeOrderedByItems by
+modeOfShape UnderParents = ModeUnderParents
+
+||| How a problem or grouped statement carries its nested parent-row ordinal: not a nested child (`OverRows`), an
+||| outermost nested child (led by the ordinal, grouped by it if grouped, and ordered by it first), or an intermediate
+||| child under a union or statement fence (led by the ordinal and grouped by it if grouped, leaving ordering to the
+||| enclosing statement).
+data ParentLead : (ar : Nat) -> Type where
+  OverRows : ParentLead ar
+  OverParentsOrdered : SqlExpr ar NotNull -> ParentLead ar
+  OverParentsCarried : SqlExpr ar NotNull -> ParentLead ar
+
+isOverParents : ParentLead ar -> Bool
+isOverParents OverRows = False
+isOverParents (OverParentsOrdered _) = True
+isOverParents (OverParentsCarried _) = True
 
 public export
 data Projection : {0 r : Roster} -> (ar : Nat) -> Type where
@@ -571,12 +597,13 @@ plainItem (ItemPlain e) = Right e
 plainItem _ = Left ShapeOverMarks
 
 -- The grouping, its condition and the order the caller's shape states over a statement's items' terms.
-shapedOver : {0 ar : Nat} -> SelectShape ar -> List1 (SqlExpr ar NotNull) -> List (OrderItem ar)
+shapedOver : {0 ar : Nat} -> ShapeMode ar -> List1 (SqlExpr ar NotNull) -> List (OrderItem ar)
           -> Out (List (SqlExpr ar NotNull), HavingClause ar, List (OrderItem ar))
-shapedOver AsPlanned _ order = Right ([], NoHaving, order)
-shapedOver DuplicateItems items order = Right (forget items, HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 1))), order)
-shapedOver (OrderedByItems by) items order = map (\es => ([], NoHaving, order ++ map (\e => MkOrderItem e SortAsc) (forget es))) (by items)
-shapedOver UnderParents _ _ = Left ParentRowsBelowTop
+shapedOver ModeAsPlanned _ order = Right ([], NoHaving, order)
+shapedOver ModeDuplicateItems items order = Right (forget items, HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 1))), order)
+shapedOver (ModeOrderedByItems by) items order = map (\es => ([], NoHaving, order ++ map (\e => MkOrderItem e SortAsc) (forget es))) (by items)
+shapedOver ModeUnderParents _ _ = Left ParentRowsBelowTop
+shapedOver ModeCarryParents _ _ = Left ParentRowsBelowTop
 
 -- A select item: a term printing no mark as an expression (SelectExpr, the form every reader of a statement's items
 -- reads), one printing a mark as its ItemExpr (SelectTerm).
@@ -586,20 +613,20 @@ selectItemOf i l = SelectTerm i l
 
 -- The grouping, its condition and the order the caller's shape states over a statement's items (read again only
 -- where the shape reads them).
-itemsShaped : {0 ar : Nat} -> SelectShape ar -> List1 (ItemExpr ar) -> List (OrderItem ar)
+itemsShaped : {0 ar : Nat} -> ShapeMode ar -> List1 (ItemExpr ar) -> List (OrderItem ar)
            -> Out (List (SqlExpr ar NotNull), HavingClause ar, List (OrderItem ar))
-itemsShaped AsPlanned _ order = Right ([], NoHaving, order)
-itemsShaped shape (i ::: is) order = case (plainItem i, traverseOut plainItem is) of
-  (Right e, Right es) => shapedOver shape (e ::: es) order
+itemsShaped ModeAsPlanned _ order = Right ([], NoHaving, order)
+itemsShaped mode (i ::: is) order = case (plainItem i, traverseOut plainItem is) of
+  (Right e, Right es) => shapedOver mode (e ::: es) order
   (Left why, _) => Left why
   (_, Left why) => Left why
 
 ||| A statement reading no relation (ConstRow): its select list over no FROM, its constant conjuncts and probes as its
 ||| WHERE, its limit, and the shape its caller states over its items.
-oneRowStatement : {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> ConstRow {r} ip
+oneRowStatement : {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 ar : Nat} -> (StatementSpelling r) ar -> ShapeMode ar -> ConstRow {r} ip
                -> OffsetClause
                -> Out (SelectStmt ar)
-oneRowStatement {r} st shape row offset =
+oneRowStatement {r} st mode row offset =
   case ( constantConjuncts {ip = ip} st [] row.rowConstants row.rowProbes
        , traverseOut (\lc => map (\e => (e, fst lc)) (itemSpellIn {ip = ip} st [] (snd lc))) row.rowSql.select
        , limitOf row.rowLimit ) of
@@ -607,13 +634,15 @@ oneRowStatement {r} st shape row offset =
       map (\(gb, hv, order) => MkSelectStmt []
             (BodySingle (MkSelectCore SelectAll (map (\(e, l) => selectItemOf e (Labelled l)) (t ::: ts)) [] (whereOf ws) gb hv))
             order limit offset)
-        (itemsShaped shape (map fst (t ::: ts)) [])
+        (itemsShaped mode (map fst (t ::: ts)) [])
     -- A 0-column truth row (e.g. a hoisted closed guard like noClauseOf / noAlternativeOf inside a SharedTest CTE)
     -- holds one row (`SELECT 1 AS "c__0" WHERE ...`) where its constant predicates and probes hold, none otherwise.
-    (Right ws, Right [], Right limit) => case shape of
-      AsPlanned => Right (MkSelectStmt []
+    (Right ws, Right [], Right limit) => case mode of
+      ModeAsPlanned => Right (MkSelectStmt []
         (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) (Labelled (spell (FenceColumn 0))) ::: []) [] (whereOf ws) [] NoHaving))
         [] limit offset)
+      ModeUnderParents => Left ParentRowsBelowTop
+      ModeCarryParents => Left ParentRowsBelowTop
       _ => Left NoOutputColumns
     (Left why, _, _) => Left why
     (_, Left why, _) => Left why
@@ -634,12 +663,94 @@ parentOccurrence (rr :: rs) = case rr.source of
     OfConstants => parentOccurrence rs
   _ => parentOccurrence rs
 
-||| The parent-row ordinal column in `sc` (`g_o.__ordinal`), or `ParentRowsBelowTop` when the top FROM holds no
-||| parent-rows occurrence.
-parentOrdinal : {0 ar : Nat} -> Scope {r} ip -> Out (SqlExpr ar NotNull)
-parentOrdinal (MkScope rg held) = case parentOccurrence (map (\k => index k rg.rels) held) of
-  Found o => Right (ECol (aliasIdent o) nestOrdinal)
-  Missing => Left ParentRowsBelowTop
+||| Whether a grouped statement's items hold an aggregate (`mean`, `min`, `max`) that has a value only over some input
+||| row: over no input it yields no row, so grouping by parent ordinal over an inner join is exact even with no group key.
+groupNeedsRows : GroupItems {r} inner gs -> Bool
+groupNeedsRows NoGroupItems = False
+groupNeedsRows (GroupKeyItem _ _ rest) = groupNeedsRows rest
+groupNeedsRows (GroupCountItem _ _ rest) = groupNeedsRows rest
+groupNeedsRows (GroupAggItem _ fn _ _ rest) = case fn of
+  Grizzle.Logical.Rel.AggCount => groupNeedsRows rest
+  Grizzle.Logical.Rel.AggSum => groupNeedsRows rest
+  _ => True
+
+||| Whether a grouped statement admits `GROUP BY __ordinal, <keys>` over an inner join with parent rows: any keyed
+||| grouping, or an unkeyed grouping holding a row-requiring aggregate (`mean`, `min`, `max`). An unkeyed grouping of
+||| only `count`/`sum` would need one row per empty parent, which an inner join does not produce.
+groupAdmitsParents : GroupItems {r} inner gs -> Bool
+groupAdmitsParents items = not (isNil (groupKeyColumns items)) || groupNeedsRows items
+
+-- The members of a `RelSet (S j)` below `last`, narrowed to `RelSet j`.
+dropLast : {j : Nat} -> RelSet (S j) -> RelSet j
+dropLast s = fromMembers (filter (\i => member (weaken i) s) (everyRel j))
+
+mutual
+  ||| Whether a planned entry reads parent rows (directly, across every union arm, or through a non-tested fence) in a
+  ||| form that can carry `nestOrdinal`.
+  entryHasParent : PlanEntry {r} ip h -> Bool
+  entryHasParent (MkPlanEntry node _) = nodeHasParent node
+
+  nodeHasParent : PlanNode {r} ip h -> Bool
+  nodeHasParent (OneProblem pp) = problemHasParent pp
+  nodeHasParent (Grouped pp items _ _) = groupAdmitsParents items && problemHasParent pp
+  nodeHasParent (UnionArms _ (a0 ::: as) _ _) = armHasParent a0 && armsHasParent as
+  nodeHasParent (OneRow _) = False
+
+  armHasParent : ArmPlan {r} ip h rk -> Bool
+  armHasParent (ProblemArm _ pp _) = problemHasParent pp
+  armHasParent (GroupedArm _ pp items _ _ _) = groupAdmitsParents items && problemHasParent pp
+  armHasParent (RowArm _ _ _) = False
+
+  armsHasParent : List (ArmPlan {r} ip h rk) -> Bool
+  armsHasParent [] = True
+  armsHasParent (a :: as) = armHasParent a && armsHasParent as
+
+  problemHasParent : ProblemPlan {r} ip h -> Bool
+  problemHasParent (MkProblemPlan top _ _ _ fences) = isFound (regionParent {ar = 0} fences top)
+
+  ||| The parent-row ordinal expression in `rp` (either `g_o.__ordinal` directly from `RowsOfParent` in `scopeOf
+  ||| rp.plan`, or `q_k.__ordinal` through the first non-tested fence in `scopeOf rp.plan` carrying it), paired with the
+  ||| set of fences in `env` that must expose `nestOrdinal`.
+  regionParent : {0 ar : Nat} -> {fv, n : Nat} -> Tele (FencePlan {r} ip) fv -> RegionPlan {r} ip fv n
+              -> Lookup (SqlExpr ar NotNull, RelSet fv)
+  regionParent env rp =
+    let held = scopeOf rp.plan in
+    case parentOccurrence (map (\k => index k rp.region.rels) held) of
+      Found o => Found (ECol (aliasIdent o) nestOrdinal, noRels)
+      Missing => findFenced env rp.region held
+
+  findFenced : {0 ar : Nat} -> {fv, n : Nat} -> Tele (FencePlan {r} ip) fv -> JoinRegion {r} ip fv n -> List (Fin n)
+            -> Lookup (SqlExpr ar NotNull, RelSet fv)
+  findFenced _ _ [] = Missing
+  findFenced env rg (k :: ks) = case (index k rg.rels).source of
+    FencedRel sig f =>
+      if sig.kind == TestedOffsetZero
+        then findFenced env rg ks
+        else case fenceCarry env f of
+          Found carry => Found (ECol (fenceIdent sig.name) nestOrdinal, carry)
+          Missing => findFenced env rg ks
+    _ => findFenced env rg ks
+
+  ||| If fence `f` in `env` carries parent rows (directly, via an earlier region fence, or inside a statement fence that
+  ||| can expose `nestOrdinal`), return the set of fences in `env` (including `f` and transitive region-fence
+  ||| dependencies) that must expose `nestOrdinal`.
+  fenceCarry : {fv : Nat} -> Tele (FencePlan {r} ip) fv -> Fin fv -> Lookup (RelSet fv)
+  fenceCarry {fv = Z} Lin f = absurd f
+  fenceCarry {fv = S j} (t :< fp) f = case peel f of
+    LastOne => case fp of
+      MkFencePlan (MkFence kind _ (RegionBody _ _) _) (ChosenRegion rp) =>
+        if kind == TestedOffsetZero
+          then Missing
+          else case regionParent {ar = 0} t rp of
+            Found (_, sub) => Found (union (single last) (mapSet weaken sub))
+            Missing => Missing
+      MkFencePlan (MkFence kind _ (StatementBody row entry) ex) ChosenStatement =>
+        if kind == TestedOffsetZero
+          then Missing
+          else case row of
+            NoRow => if not (isNil ex) && entryHasParent entry then Found (single last) else Missing
+            RowAt _ _ => if entryHasParent entry then Found (single last) else Missing
+    Earlier e => mapLookup (mapSet weaken) (fenceCarry t e)
 
 ||| A planned problem's CTEs, top FROM scope, FROM item, WHERE conjuncts and spelled select items: shared by
 ||| `problemStatement` (which requires at least one select item) and `groupedStatement` (whose inner problem's select
@@ -826,25 +937,38 @@ needsShapeWrap shape node = case shapeWrap shape node of
   WrapOrdered _ => True
 
 mutual
-  ||| A fence's sub-select: its exposed columns as c_0, c_1, ..., its relations, its conjuncts (spelled in the fence's own
-  ||| scope, then in `outer`, the scopes of the FROM a lateral fence stands in; none for a materialized one), and OFFSET 0
-  ||| when it is lateral. Each exposed column is found among the relations the fence's FROM holds (its scope), never one
-  ||| its EXISTS alone reads, which the fence's select list cannot name.
+  ||| A fence's sub-select: its exposed columns as c_0, c_1, ..., plus `nestOrdinal` when `carryThis` holds, its
+  ||| relations, its conjuncts (spelled in the fence's own scope, then in `outer`, the scopes of the FROM a lateral
+  ||| fence stands in; none for a materialized one), and OFFSET 0 when it is lateral. Each exposed column is found among
+  ||| the relations the fence's FROM holds (its scope), never one its EXISTS alone reads, which the fence's select list
+  ||| cannot name.
   fenceSelect : {lv, w : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) lv -> (RegionSql r) -> List (Scope {r} ip)
-                -> FenceKind -> List (OccId, SqlIdent) -> RegionPlan {r} ip lv w -> Out (SelectStmt ar)
-  fenceSelect st env sql outer kind exposes rp =
-    case andThen (constantsIn st (scopeAt rp.region rp.plan :: outer) rp.region) (\cs =>
-           map (\iw => (fst iw, snd iw ++ cs)) (fromOf st env sql (scopeAt rp.region rp.plan :: outer) rp.region rp.plan)) of
-      Left why => Left why
-      Right (item, ws) =>
-        case traverseOut (exposedItem (scopeAt rp.region rp.plan)) (zip (natsBelow (length exposes)) exposes) of
-          Left why => Left why
-          Right [] => Left NoOutputColumns
-          Right (i :: is) =>
-            Right (MkSelectStmt []
-                     (BodySingle (MkSelectCore SelectAll (i ::: is) [item] (whereOf ws) [] NoHaving))
-                     [] NoLimit (if isLateral kind then OffsetFence else NoOffset))
+                -> FenceKind -> List (OccId, SqlIdent) -> Bool -> RelSet lv -> RegionPlan {r} ip lv w -> Out (SelectStmt ar)
+  fenceSelect st env sql outer kind exposes carryThis subCarry rp =
+    let sc = scopeAt rp.region rp.plan in
+    case ( andThen (constantsIn st (sc :: outer) rp.region) (\cs =>
+             map (withConstants cs) (fromOf st env sql (sc :: outer) subCarry rp.region rp.plan))
+         , traverseOut (exposedItem sc) (zip (natsBelow (length exposes)) exposes)
+         , ordItem ) of
+      (Right (item, ws), Right es, Right ord) => case es ++ ord of
+        [] => Left NoOutputColumns
+        (i :: is) =>
+          Right (MkSelectStmt []
+                   (BodySingle (MkSelectCore SelectAll (i ::: is) [item] (whereOf ws) [] NoHaving))
+                   [] NoLimit (if isLateral kind then OffsetFence else NoOffset))
+      (Left why, _, _) => Left why
+      (_, Left why, _) => Left why
+      (_, _, Left why) => Left why
     where
+      withConstants : List (Conjunct ar) -> (FromItem ar, List (Conjunct ar)) -> (FromItem ar, List (Conjunct ar))
+      withConstants cs (item, ws) = (item, ws ++ cs)
+
+      ordItem : Out (List (SelectItem ar))
+      ordItem = if not carryThis then Right []
+                else case regionParent env rp of
+                  Found (e, _) => Right [SelectExpr e (Labelled nestOrdinal)]
+                  Missing => Left ParentRowsBelowTop
+
       exposedItem : Scope {r} ip -> (Nat, (OccId, SqlIdent)) -> Out (SelectItem ar)
       exposedItem (MkScope rg held) (n, (o, c)) =
         case findMember (\k => isFound (positionOf (o, c) (index k rg.rels).columns)) held of
@@ -854,8 +978,8 @@ mutual
 
   ||| The FROM item of a relation, its terms spelled in `here` (the scope of the FROM it stands in first): a builtin's
   ||| arguments, and a lateral or tested fence's correlation with its providers.
-  relItem : {n, fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> (RegionSql r) -> List (Scope {r} ip) -> JoinRegion {r} ip fv n -> Fin n -> Out (FromItem ar)
-  relItem st env sql here rg k =
+  relItem : {n, fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> (RegionSql r) -> List (Scope {r} ip) -> RelSet fv -> JoinRegion {r} ip fv n -> Fin n -> Out (FromItem ar)
+  relItem st env sql here carry rg k =
     let rr = index k rg.rels in
       case rr.source of
         TableRel o _ q => Right (FromTable (Named q) (aliasIdent o))
@@ -865,62 +989,67 @@ mutual
         BuiltinRows o call => builtinItem (spellIn st here) (aliasIdent o) call
         FencedRel sig f => case sig.kind of
           MaterializedCte => Right (FromCte (fenceIdent sig.name) (fenceIdent sig.name))
-          LateralOffsetZero => map (\q => FromSubquery Lateral q (fenceIdent sig.name)) (fenceItem st env sql here f)
-          TestedOffsetZero => map (\q => FromSubquery Lateral q (fenceIdent sig.name)) (fenceItem st env sql here f)
+          LateralOffsetZero => map (\q => FromSubquery Lateral q (fenceIdent sig.name)) (fenceItem st env sql here carry f)
+          TestedOffsetZero => map (\q => FromSubquery Lateral q (fenceIdent sig.name)) (fenceItem st env sql here noRels f)
 
   ||| A lateral fence's sub-select, the fence found by walking the fences before the region reading it, each move into a
   ||| shorter telescope.
-  fenceItem : {fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> (RegionSql r) -> List (Scope {r} ip) -> Fin fv
+  fenceItem : {fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> (RegionSql r) -> List (Scope {r} ip) -> RelSet fv -> Fin fv
               -> Out (SelectStmt ar)
-  fenceItem {fv = Z} _ Lin _ _ f = absurd f
-  fenceItem {fv = S j} st (t :< fp) sql outer f = case peel f of
-    LastOne => case fp of
-      MkFencePlan (MkFence kind _ (RegionBody _ _) exposes) (ChosenRegion rp) => fenceSelect st t sql outer kind exposes rp
-      MkFencePlan (MkFence _ _ (StatementBody (RowAt depth row) (MkPlanEntry node shared)) _) _ =>
-        andThen (traverseOut (\(p, sp) => map (\e => (p, e)) (spellIn st outer sp)) row)
-                (\cols => planStatement (rowReadAt depth cols st) AsPlanned OffsetFence node shared)
-      MkFencePlan (MkFence _ _ (StatementBody NoRow _) _) _ => Left StatementFenceLateral
-    Earlier e => fenceItem st t sql outer e
+  fenceItem {fv = Z} _ Lin _ _ _ f = absurd f
+  fenceItem {fv = S j} st (t :< fp) sql outer carry f = case peel f of
+    LastOne =>
+      let carryThis = member last carry
+          subCarry = dropLast carry in
+      case fp of
+        MkFencePlan (MkFence kind _ (RegionBody _ _) exposes) (ChosenRegion rp) =>
+          fenceSelect st t sql outer kind exposes carryThis subCarry rp
+        MkFencePlan (MkFence _ _ (StatementBody (RowAt depth row) (MkPlanEntry node shared)) _) _ =>
+          andThen (traverseOut (\(p, sp) => map (\e => (p, e)) (spellIn st outer sp)) row)
+                  (\cols => planStatement (rowReadAt depth cols st) (if carryThis then ModeCarryParents else ModeAsPlanned) OffsetFence node shared)
+        MkFencePlan (MkFence _ _ (StatementBody NoRow _) _) _ => Left StatementFenceLateral
+    Earlier e => fenceItem st t sql outer (dropLast carry) e
 
   ||| The FROM item of a join plan of region `rg` and the conjuncts its WHERE takes: each scanned relation's own
   ||| predicates and each semijoin's EXISTS and antijoin's NOT EXISTS. Its terms are spelled in `here`, the scope of the
   ||| FROM it is printed into first; an EXISTS body's in its own scope (scopeOf the side it prints) pushed onto `here`, so
   ||| a relation only the EXISTS reads is named nowhere outside it.
-  fromOf : {n, fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> (RegionSql r) -> List (Scope {r} ip) -> (rg : JoinRegion {r} ip fv n) -> JoinPlan {r} rg ->
+  fromOf : {n, fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> (RegionSql r) -> List (Scope {r} ip) -> RelSet fv -> (rg : JoinRegion {r} ip fv n) -> JoinPlan {r} rg ->
            Out ((FromItem ar), List (Conjunct ar))
-  fromOf st env sql here rg (Scan k _) =
-    case relItem st env sql here rg k of
+  fromOf st env sql here carry rg (Scan k _) =
+    case relItem st env sql here carry rg k of
       Left why => Left why
       Right item => map (\ws => (item, ws))
                       (traverseOut (predConjunct st here) (map (.pred) (filter (\l => l.rel == k) rg.locals)))
-  fromOf st env sql here rg (Join _ ShapeInner ps o i) =
+  fromOf st env sql here carry rg (Join _ ShapeInner ps o i) =
     map (\(fo, wo, fi, wi, pe) => (FromJoin (InnerJoin (conj pe)) fo fi, wo ++ wi))
-        (sides (fromOf st env sql here rg o) (fromOf st env sql here rg i) (traverseOut (predExpr st here) ps))
-  fromOf st env sql here rg (Join _ ShapeAnti ps o i) =
+        (sides (fromOf st env sql here carry rg o) (fromOf st env sql here carry rg i) (traverseOut (predExpr st here) ps))
+  fromOf st env sql here carry rg (Join _ ShapeAnti ps o i) =
     map (\(fo, wo, fi, wi, pe) => (fo, wo ++ [NotExistsIn (existsBody fi (wi ++ map Holds pe))]))
-        (sides (fromOf st env sql here rg o) (fromOf st env sql (scopeAt rg i :: here) rg i)
+        (sides (fromOf st env sql here carry rg o) (fromOf st env sql (scopeAt rg i :: here) noRels rg i)
                (traverseOut (predExpr st (scopeAt rg i :: here)) ps))
-  fromOf st env sql here rg (Join _ ShapeSemi ps o i) =
+  fromOf st env sql here carry rg (Join _ ShapeSemi ps o i) =
     map (\(fo, wo, fi, wi, pe) => (fo, wo ++ [ExistsIn (existsBody fi (wi ++ map Holds pe))]))
-        (sides (fromOf st env sql here rg o) (fromOf st env sql (scopeAt rg i :: here) rg i)
+        (sides (fromOf st env sql here carry rg o) (fromOf st env sql (scopeAt rg i :: here) noRels rg i)
                (traverseOut (predExpr st (scopeAt rg i :: here)) ps))
-  fromOf st env sql here rg (Join _ ShapeSemiUniqueInner ps o i) =
+  fromOf st env sql here carry rg (Join _ ShapeSemiUniqueInner ps o i) =
     map (\(fo, wo, fi, wi, pe) => (fo, wo ++ [ExistsIn (existsBody fi (wi ++ map Holds pe))]))
-        (sides (fromOf st env sql here rg o) (fromOf st env sql (scopeAt rg i :: here) rg i)
+        (sides (fromOf st env sql here carry rg o) (fromOf st env sql (scopeAt rg i :: here) noRels rg i)
                (traverseOut (predExpr st (scopeAt rg i :: here)) ps))
-  fromOf st env sql here rg (Join _ ShapeSemiUniqueOuter ps o i) =
+  fromOf st env sql here carry rg (Join _ ShapeSemiUniqueOuter ps o i) =
     map (\(fo, wo, fi, wi, pe) => (fi, wi ++ [ExistsIn (existsBody fo (wo ++ map Holds pe))]))
-        (sides (fromOf st env sql (scopeAt rg o :: here) rg o) (fromOf st env sql here rg i)
+        (sides (fromOf st env sql (scopeAt rg o :: here) noRels rg o) (fromOf st env sql here carry rg i)
                (traverseOut (predExpr st (scopeAt rg o :: here)) ps))
 
-  ||| A planned problem's CTEs, top scope, FROM item, WHERE conjuncts and spelled select items: the parts shared by a
-  ||| standalone problem statement and a grouped statement over its inner problem.
-  problemParts : {0 ar : Nat} -> (StatementSpelling r) ar -> ProblemPlan {r} ip h -> Out (ProblemParts {r} ip ar)
-  problemParts st (MkProblemPlan top _ _ sql fences) =
+  ||| A planned problem's CTEs, top scope, FROM item, WHERE conjuncts and spelled select items, exposing `nestOrdinal`
+  ||| through every fence in `carry`.
+  problemPartsOver : {0 ar : Nat} -> {fv, n : Nat} -> (StatementSpelling r) ar -> RegionPlan {r} ip fv n -> RegionSql r
+                  -> Tele (FencePlan {r} ip) fv -> RelSet fv -> Out (ProblemParts {r} ip ar)
+  problemPartsOver st top sql fences carry =
     let sc = scopeAt top.region top.plan in
-    case ( fenceCtes st sql fences
+    case ( fenceCtes st sql carry fences
          , andThen (constantsIn st [sc] top.region) (\cs =>
-             map (withConstants cs) (fromOf st fences sql [sc] top.region top.plan))
+             map (withConstants cs) (fromOf st fences sql [sc] carry top.region top.plan))
          , traverseOut (\lc => map (\e => (e, fst lc)) (itemSpellIn st [sc] (snd lc))) sql.select ) of
       (Right ctes, Right (item, ws), Right items) => Right (MkProblemParts ctes sc item ws items)
       (Left why, _, _) => Left why
@@ -930,15 +1059,29 @@ mutual
       withConstants : List (Conjunct ar) -> ((FromItem ar), List (Conjunct ar)) -> ((FromItem ar), List (Conjunct ar))
       withConstants cs (item, ws) = (item, ws ++ cs)
 
+  ||| A planned problem's CTEs, top scope, FROM item, WHERE conjuncts and spelled select items: the parts shared by a
+  ||| standalone problem statement and a grouped statement over its inner problem.
+  problemParts : {0 ar : Nat} -> (StatementSpelling r) ar -> ProblemPlan {r} ip h -> Out (ProblemParts {r} ip ar)
+  problemParts st (MkProblemPlan top _ _ sql fences) = problemPartsOver st top sql fences noRels
+
+  ||| A nested child's planned problem parts alongside its parent-row ordinal expression (`g_o.__ordinal` directly or
+  ||| `q_k.__ordinal` through a fence carrying it), or `ParentRowsBelowTop` when no FROM scope or non-tested fence holds
+  ||| parent rows.
+  problemPartsUnderParents : {0 ar : Nat} -> (StatementSpelling r) ar -> ProblemPlan {r} ip h
+                          -> Out (ProblemParts {r} ip ar, SqlExpr ar NotNull)
+  problemPartsUnderParents st (MkProblemPlan top _ _ sql fences) = case regionParent fences top of
+    Missing => Left ParentRowsBelowTop
+    Found (ord, carry) => map (\parts => (parts, ord)) (problemPartsOver st top sql fences carry)
+
   ||| One problem's statement: its materialized fences as CTEs, its top region's FROM and WHERE (with the constant
   ||| predicates), its output columns and its wanted order (always written: the order is the statement's contract, a sort
   ||| the plan avoids is still stated), the shape its caller states over its items, and OFFSET 0 when it is an arm of a
   ||| split semijoin.
-  problemStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> ProblemPlan {r} ip h -> OffsetClause -> Out (SelectStmt ar)
-  problemStatement {r} st shape pp offset =
-    case problemParts st pp of
+  problemStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> ShapeMode ar -> ProblemPlan {r} ip h -> OffsetClause -> Out (SelectStmt ar)
+  problemStatement {r} st mode pp offset =
+    case partsAndLead mode of
       Left why => Left why
-      Right parts => case pp of
+      Right (parts, lead) => case pp of
         MkProblemPlan top _ _ _ _ =>
           case ( traverseOut (\k => map (\x => MkOrderItem x k.dir) (sortExpr top.region (scopeOf top.plan) k.term)) top.region.want
                , limitOf parts.partScope top.region.limit ) of
@@ -947,21 +1090,28 @@ mutual
             (Right order, Right limit) =>
               case parts.partSelect of
                 [] => Left NoOutputColumns
-                (t :: ts) => andThen (numbered shape parts.partScope (t ::: ts) order) (\(items, order0, shape0) =>
-                             map (\(gb, hv, order') => MkSelectStmt parts.partCtes
-                               (BodySingle (MkSelectCore (distinctOf top.region.rowsKind) (map (\(e, l) => selectItemOf e (Labelled l)) items)
-                                  [parts.partFrom] (whereOf parts.partWhere) gb hv))
-                               order' limit offset)
-                             (itemsShaped shape0 (map fst items) order0))
+                (t :: ts) =>
+                  let (items, order0, mode0) = numbered lead mode (t ::: ts) order in
+                  map (\(gb, hv, order') => MkSelectStmt parts.partCtes
+                        (BodySingle (MkSelectCore (distinctOf top.region.rowsKind) (map (\(e, l) => selectItemOf e (Labelled l)) items)
+                           [parts.partFrom] (whereOf parts.partWhere) gb hv))
+                        order' limit offset)
+                      (itemsShaped mode0 (map fst items) order0)
     where
-      -- A child statement's items led by its parent-row number and its order by it first (the parent-rows occurrence the
-      -- top FROM holds; none there is a form not planned yet), then shaped as planned; any other shape's items as they are.
-      numbered : SelectShape ar -> Scope {r} ip -> List1 (ItemExpr ar, SqlIdent) -> List (OrderItem ar)
-              -> Out (List1 (ItemExpr ar, SqlIdent), List (OrderItem ar), SelectShape ar)
-      numbered UnderParents sc items order =
-        map (\n => ((ItemPlain n, nestOrdinal) ::: forget items, MkOrderItem n SortAsc :: order, AsPlanned))
-            (parentOrdinal sc)
-      numbered sh _ items order = Right (items, order, sh)
+      partsAndLead : ShapeMode ar -> Out (ProblemParts {r} ip ar, ParentLead ar)
+      partsAndLead ModeUnderParents = map (\(p, n) => (p, OverParentsOrdered n)) (problemPartsUnderParents st pp)
+      partsAndLead ModeCarryParents = map (\(p, n) => (p, OverParentsCarried n)) (problemPartsUnderParents st pp)
+      partsAndLead _ = map (\p => (p, OverRows)) (problemParts st pp)
+
+      -- A child statement's items led by its parent-row number (and ordered by it first at the outermost query, left in its own
+      -- order inside a union arm or statement fence), then shaped as planned; any other shape's items as they are.
+      numbered : ParentLead ar -> ShapeMode ar -> List1 (ItemExpr ar, SqlIdent) -> List (OrderItem ar)
+              -> (List1 (ItemExpr ar, SqlIdent), List (OrderItem ar), ShapeMode ar)
+      numbered (OverParentsOrdered n) _ items order =
+        ((ItemPlain n, nestOrdinal) ::: forget items, MkOrderItem n SortAsc :: order, ModeAsPlanned)
+      numbered (OverParentsCarried n) _ items order =
+        ((ItemPlain n, nestOrdinal) ::: forget items, order, ModeAsPlanned)
+      numbered OverRows sh items order = (items, order, sh)
 
       -- A set head whose region's rows may repeat removes duplicates in its own SELECT, before its LIMIT.
       distinctOf : RowsKind -> SelectDistinct
@@ -980,38 +1130,31 @@ mutual
   ||| items), limited by `limit`. With no key it is one row, also over no input, but where it holds a mean, min or max,
   ||| which has a value only over some row: then it is that row where the input holds one (HAVING count(*) > 0), none
   ||| where it holds none, as an absent value is an absent row.
-  groupedStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> {inner : Heading r} -> ProblemPlan {r} ip inner -> GroupItems {r} inner fs
+  groupedStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> ShapeMode ar -> {inner : Heading r} -> ProblemPlan {r} ip inner -> GroupItems {r} inner fs
                   -> List (SqlIdent, SortDir) -> (RowLimit r) -> OffsetClause -> Out (SelectStmt ar)
-  groupedStatement _ DuplicateItems _ _ _ _ _ = Left ShapeOverGroups
-  groupedStatement {r} st shape {inner} pp items order lim offset =
+  groupedStatement _ ModeDuplicateItems _ _ _ _ _ = Left ShapeOverGroups
+  groupedStatement {r} st mode {inner} pp items order lim offset =
     case grouping pp of
       Left why => Left why
       Right (ctes, over, terms, from, wh) =>
         let keyed = not (isNil (groupKeyColumns items))
-            -- a mean, min or max of no group key has a value only over some row: its one row stands where one does
-            nonEmpty = keyed || needsRows items
-            having = if keyed || not nonEmpty then NoHaving else HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 0))) in
+            overParents = isOverParents over
+            -- a mean, min or max of no group key has a value only over some row: its one row stands where one does;
+            -- under parents, GROUP BY __ordinal forms only non-empty groups so no HAVING is needed
+            nonEmpty = keyed || overParents || groupNeedsRows items
+            having = if keyed || overParents || not nonEmpty then NoHaving else HavingExpr (EBinOp OpGt EAggCountStar (ELit (LitInt 0))) in
         case (traverseOut (termAt terms) (groupKeyColumns items), selectOf terms nonEmpty items, limitOf lim) of
           (Right keys, Right (t :: ts), Right limit) =>
             map (\extra => MkSelectStmt ctes
                   (BodySingle (MkSelectCore SelectAll (led over (map (\(e, l) => SelectExpr e (Labelled l)) (t ::: ts))) from wh
                      (groupedBy over keys) having))
                   (orderedBy over (map (\ld => MkOrderItem (EUnqualCol (fst ld)) (snd ld)) order ++ extra)) limit offset)
-              (byShape shape (map fst (t ::: ts)))
+              (byShape mode (map fst (t ::: ts)))
           (Right _, Right [], _) => Left NoOutputColumns
           (Left why, _, _) => Left why
           (_, Left why, _) => Left why
           (_, _, Left why) => Left why
     where
-      needsRows : GroupItems {r} inner gs -> Bool
-      needsRows NoGroupItems = False
-      needsRows (GroupKeyItem _ _ rest) = needsRows rest
-      needsRows (GroupCountItem _ _ rest) = needsRows rest
-      needsRows (GroupAggItem _ fn _ _ rest) = case fn of
-        Grizzle.Logical.Rel.AggCount => needsRows rest
-        Grizzle.Logical.Rel.AggSum => needsRows rest
-        _ => True
-
       termAt : List (Out (SqlExpr ar NotNull)) -> Nat -> Out (SqlExpr ar NotNull)
       termAt ts k = case drop k ts of
         (t :: _) => t
@@ -1031,63 +1174,79 @@ mutual
       limitOf AllRows = Right NoLimit
       limitOf (FirstRows sp) = map LimitExpr (spellIn {ip = ip} st [] sp)
 
-      byShape : SelectShape ar -> List1 (SqlExpr ar NotNull) -> Out (List (OrderItem ar))
-      byShape (OrderedByItems by) es = map (\bs => map (\b => MkOrderItem b SortAsc) (forget bs)) (by es)
+      byShape : ShapeMode ar -> List1 (SqlExpr ar NotNull) -> Out (List (OrderItem ar))
+      byShape (ModeOrderedByItems by) es = map (\bs => map (\b => MkOrderItem b SortAsc) (forget bs)) (by es)
       byShape _ _ = Right []
 
       -- A nested child's groups are each parent row's own: led by the parent-row number, grouped by it, then the
-      -- keys, and ordered by it first.
-      led : GroupedOver ar -> List1 (SelectItem ar) -> List1 (SelectItem ar)
+      -- keys, and ordered by it first at the outermost query.
+      led : ParentLead ar -> List1 (SelectItem ar) -> List1 (SelectItem ar)
       led OverRows is = is
-      led (OverParents n) is = SelectExpr n (Labelled nestOrdinal) ::: forget is
+      led (OverParentsOrdered n) is = SelectExpr n (Labelled nestOrdinal) ::: forget is
+      led (OverParentsCarried n) is = SelectExpr n (Labelled nestOrdinal) ::: forget is
 
-      groupedBy : GroupedOver ar -> List (SqlExpr ar NotNull) -> List (SqlExpr ar NotNull)
+      groupedBy : ParentLead ar -> List (SqlExpr ar NotNull) -> List (SqlExpr ar NotNull)
       groupedBy OverRows ks = ks
-      groupedBy (OverParents n) ks = n :: ks
+      groupedBy (OverParentsOrdered n) ks = n :: ks
+      groupedBy (OverParentsCarried n) ks = n :: ks
 
-      orderedBy : GroupedOver ar -> List (OrderItem ar) -> List (OrderItem ar)
+      orderedBy : ParentLead ar -> List (OrderItem ar) -> List (OrderItem ar)
       orderedBy OverRows os = os
-      orderedBy (OverParents n) os = MkOrderItem n SortAsc :: os
+      orderedBy (OverParentsOrdered n) os = MkOrderItem n SortAsc :: os
+      orderedBy (OverParentsCarried _) os = os
 
       -- the rows grouped: the problem's CTEs, FROM, WHERE and inner terms (empty for bare COUNT(*), which reads no
-      -- inner column); a nested child's (UnderParents) led by its parent-row number, which it groups by. A grouping of
-      -- no key under parents would be one row per parent also over no row of its own, which a join over the parent
-      -- rows does not give: a form not planned.
+      -- inner column); a nested child's (UnderParents / CarryParents) led by its parent-row number (direct or through a
+      -- fence), which it groups by. An unkeyed grouping holding only count/sum would need one row per empty parent,
+      -- which an inner join over parent rows does not give: refused ParentRowsBelowTop.
       grouping : ProblemPlan {r} ip inner
-              -> Out (List (Cte ar), GroupedOver ar, List (Out (SqlExpr ar NotNull)), List (FromItem ar), WhereClause ar)
-      grouping p = case shape of
-        UnderParents =>
-          if isNil (groupKeyColumns items) then Left ParentRowsBelowTop else
-          case problemParts st p of
-            Left why => Left why
-            Right parts =>
-              map (\n => (parts.partCtes, OverParents n, map (\x => plainItem (fst x)) parts.partSelect, [parts.partFrom], whereOf parts.partWhere))
-                  (parentOrdinal parts.partScope)
+              -> Out (List (Cte ar), ParentLead ar, List (Out (SqlExpr ar NotNull)), List (FromItem ar), WhereClause ar)
+      grouping p = case mode of
+        ModeUnderParents => groupedParent OverParentsOrdered p
+        ModeCarryParents => groupedParent OverParentsCarried p
         _ => case problemParts st p of
           Left why => Left why
           Right parts =>
             Right (parts.partCtes, OverRows, map (\x => plainItem (fst x)) parts.partSelect, [parts.partFrom], whereOf parts.partWhere)
+        where
+          groupedParent : (SqlExpr ar NotNull -> ParentLead ar) -> ProblemPlan {r} ip inner
+                       -> Out (List (Cte ar), ParentLead ar, List (Out (SqlExpr ar NotNull)), List (FromItem ar), WhereClause ar)
+          groupedParent mkLead p' =
+            if not (groupAdmitsParents items) then Left ParentRowsBelowTop else
+            case problemPartsUnderParents st p' of
+              Left why => Left why
+              Right (parts, n) =>
+                Right (parts.partCtes, mkLead n, map (\x => plainItem (fst x)) parts.partSelect, [parts.partFrom], whereOf parts.partWhere)
 
   ||| A statement's fences as CTEs, the first laid first: each materialized region fence's sub-select, each statement
-  ||| fence's own statement, its columns named the fence's (c_0, c_1, ...). A lateral fence is read in its reader's FROM.
-  fenceCtes : {0 ar : Nat} -> {lv : Nat} -> (StatementSpelling r) ar -> (RegionSql r) -> Tele (FencePlan {r} ip) lv -> Out (List (Cte ar))
-  fenceCtes _ _ Lin = Right []
-  fenceCtes st sql (t :< MkFencePlan (MkFence kind nm (RegionBody _ _) exposes) (ChosenRegion rp)) =
-    andThen (fenceCtes st sql t) (\cs =>
+  ||| fence's own statement, its columns named the fence's (c_0, c_1, ..., led by `nestOrdinal` when in `carry`). A
+  ||| lateral fence is read in its reader's FROM.
+  fenceCtes : {0 ar : Nat} -> {lv : Nat} -> (StatementSpelling r) ar -> (RegionSql r) -> RelSet lv -> Tele (FencePlan {r} ip) lv -> Out (List (Cte ar))
+  fenceCtes _ _ _ Lin = Right []
+  fenceCtes {lv = S j} st sql carry (t :< MkFencePlan (MkFence kind nm (RegionBody _ _) exposes) (ChosenRegion rp)) =
+    let subCarry = dropLast carry
+        carryThis = member last carry in
+    andThen (fenceCtes st sql subCarry t) (\cs =>
       if isLateral kind then Right cs
-        else map (\q => cs ++ [MkCte (fenceIdent nm) [] CteMaterialized (BodySelect q)]) (fenceSelect st t sql [] kind exposes rp))
-  fenceCtes st sql (t :< MkFencePlan (MkFence _ _ (StatementBody (RowAt _ _) _) _) _) = fenceCtes st sql t
-  fenceCtes st sql (t :< MkFencePlan (MkFence _ nm (StatementBody NoRow (MkPlanEntry node shared)) ex) _) =
-    andThen (fenceCtes st sql t) (\cs =>
-      map (\q => cs ++ [MkCte (fenceIdent nm) (map (\n => spell (FenceColumn (fromInteger (natToInteger n)))) (natsBelow (length ex)))
-                          CteMaterialized (BodySelect q)])
-          (planStatement st AsPlanned NoOffset node shared))
+        else map (\q => cs ++ [MkCte (fenceIdent nm) [] CteMaterialized (BodySelect q)])
+                 (fenceSelect st t sql [] kind exposes carryThis subCarry rp))
+  fenceCtes {lv = S j} st sql carry (t :< MkFencePlan (MkFence _ _ (StatementBody (RowAt _ _) _) _) _) =
+    fenceCtes st sql (dropLast carry) t
+  fenceCtes {lv = S j} st sql carry (t :< MkFencePlan (MkFence _ nm (StatementBody NoRow (MkPlanEntry node shared)) ex) _) =
+    let subCarry = dropLast carry
+        carryThis = member last carry
+        baseCols = map (\n => spell (FenceColumn (fromInteger (natToInteger n)))) (natsBelow (length ex))
+        cteCols = if carryThis then nestOrdinal :: baseCols else baseCols
+        innerMode = if carryThis then ModeCarryParents else ModeAsPlanned in
+    andThen (fenceCtes st sql subCarry t) (\cs =>
+      map (\q => cs ++ [MkCte (fenceIdent nm) cteCols CteMaterialized (BodySelect q)])
+          (planStatement st innerMode NoOffset node shared))
 
   ||| A statement's shared tests as its first CTEs, each `q_<name> AS MATERIALIZED (SELECT 1 FROM (<its body> OFFSET 0)
   ||| AS q_<bodyName> LIMIT 1)`: one row where its body holds one, none elsewhere, computed once.
   sharedCtes : {0 ar : Nat} -> (StatementSpelling r) ar -> List (SharedTest {r} ip) -> Out (List (Cte ar))
   sharedCtes _ [] = Right []
-  sharedCtes st (MkShared name bodyName body _ :: ts) = case (entryStatement st AsPlanned OffsetFence body, sharedCtes st ts) of
+  sharedCtes st (MkShared name bodyName body _ :: ts) = case (entryStatement st ModeAsPlanned OffsetFence body, sharedCtes st ts) of
     (Right q, Right cs) =>
       let core = MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: []) [FromSubquery NonLateral q (fenceIdent bodyName)] NoWhere [] NoHaving
        in Right (MkCte (fenceIdent name) [] CteMaterialized (BodySelect (MkSelectStmt [] (BodySingle core) [] (LimitExpr (ELit (LitInt 1))) NoOffset)) :: cs)
@@ -1095,26 +1254,31 @@ mutual
     (_, Left why) => Left why
 
   ||| The statement of a plan entry: its plan's, its shared tests' CTEs before any of its own.
-  entryStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> OffsetClause -> PlanEntry {r} ip h -> Out (SelectStmt ar)
-  entryStatement st shape offset (MkPlanEntry node shared) = planStatement st shape offset node shared
+  entryStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> ShapeMode ar -> OffsetClause -> PlanEntry {r} ip h -> Out (SelectStmt ar)
+  entryStatement st mode offset (MkPlanEntry node shared) = planStatement st mode offset node shared
 
-  planStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> OffsetClause -> PlanNode {r} ip h -> List (SharedTest {r} ip) -> Out (SelectStmt ar)
-  planStatement st shape offset node shared = case (sharedCtes st shared, nodeStatement st shape offset node) of
+  planStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> ShapeMode ar -> OffsetClause -> PlanNode {r} ip h -> List (SharedTest {r} ip) -> Out (SelectStmt ar)
+  planStatement st mode offset node shared = case (sharedCtes st shared, nodeStatement st mode offset node) of
     (Right cs, Right (MkSelectStmt own body order limit off)) => Right (MkSelectStmt (cs ++ own) body order limit off)
     (Left why, _) => Left why
     (_, Left why) => Left why
 
-  ||| One arm of a union: `SELECT q_k.l1 AS l1, ... FROM (arm OFFSET 0) AS q_k`, so the arm is planned under its
-  ||| own plan name q_k (planner.c choose_plan_name keeps a unique subquery alias).
-  armCore : {0 ar : Nat} -> (StatementSpelling r) ar -> ArmPlan {r} ip h rk -> Out (SelectCore ar)
-  armCore st (ProblemArm nm pp _) = armLabelsOver nm (map fst pp.sql.select) (problemStatement st AsPlanned pp OffsetFence)
-  armCore st (RowArm nm row _) =
+  ||| One arm of a union: `SELECT q_k.l1 AS l1, ... FROM (arm OFFSET 0) AS q_k`, led by `q_k.__ordinal AS __ordinal`
+  ||| when `carryParent` holds, so the arm is planned under its own plan name q_k (planner.c choose_plan_name keeps a
+  ||| unique subquery alias).
+  armCore : {0 ar : Nat} -> (StatementSpelling r) ar -> Bool -> ArmPlan {r} ip h rk -> Out (SelectCore ar)
+  armCore st False (ProblemArm nm pp _) = armLabelsOver nm (map fst pp.sql.select) (problemStatement st ModeAsPlanned pp OffsetFence)
+  armCore st True (ProblemArm nm pp _) = armLabelsOver nm (nestOrdinal :: map fst pp.sql.select) (problemStatement st ModeCarryParents pp OffsetFence)
+  armCore st False (RowArm nm row _) =
     let lbls = case map fst row.rowSql.select of
                  [] => [spell (FenceColumn 0)]
                  ls => ls in
-    armLabelsOver nm lbls (oneRowStatement {ip = ip} st AsPlanned row OffsetFence)
-  armCore st (GroupedArm nm pp items order lim _) =
-    armLabelsOver nm (groupItemLabels items) (groupedStatement st AsPlanned pp items order lim OffsetFence)
+    armLabelsOver nm lbls (oneRowStatement {ip = ip} st ModeAsPlanned row OffsetFence)
+  armCore _ True (RowArm _ _ _) = Left ParentRowsBelowTop
+  armCore st False (GroupedArm nm pp items order lim _) =
+    armLabelsOver nm (groupItemLabels items) (groupedStatement st ModeAsPlanned pp items order lim OffsetFence)
+  armCore st True (GroupedArm nm pp items order lim _) =
+    armLabelsOver nm (nestOrdinal :: groupItemLabels items) (groupedStatement st ModeCarryParents pp items order lim OffsetFence)
 
   ||| An arm's core over its statement `q` (fenced by OFFSET 0), read under its plan name at its output labels.
   armLabelsOver : {0 ar : Nat} -> PlanName -> List SqlIdent -> Out (SelectStmt ar) -> Out (SelectCore ar)
@@ -1125,24 +1289,26 @@ mutual
         [] => Left NoOutputColumns
         (i :: is) => Right (MkSelectCore SelectAll (i ::: is) [FromSubquery NonLateral q (fenceIdent nm)] NoWhere [] NoHaving)
 
-  armCores : {0 ar : Nat} -> (StatementSpelling r) ar -> List (ArmPlan {r} ip h rk) -> Out (List (SelectCore ar))
-  armCores _ [] = Right []
-  armCores st (a :: as) = case (armCore st a, armCores st as) of
+  armCores : {0 ar : Nat} -> (StatementSpelling r) ar -> Bool -> List (ArmPlan {r} ip h rk) -> Out (List (SelectCore ar))
+  armCores _ _ [] = Right []
+  armCores st carry (a :: as) = case (armCore st carry a, armCores st carry as) of
     (Right c, Right cs) => Right (c :: cs)
     (Left why, _) => Left why
     (_, Left why) => Left why
 
-  ||| A statement by its plan: its one problem's, shaped as its caller states over its items, or the union of its arms
-  ||| ordered by the wanted output labels (a union's items are no one SELECT's, so it takes no shape).
-  nodeStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> SelectShape ar -> OffsetClause -> PlanNode {r} ip h -> Out (SelectStmt ar)
-  nodeStatement st shape offset (OneProblem pp) = problemStatement st shape pp offset
-  nodeStatement st shape offset (OneRow row) = oneRowStatement {ip = ip} st shape row offset
-  nodeStatement st shape offset (Grouped pp items order lim) = groupedStatement st shape pp items order lim offset
-  nodeStatement st AsPlanned offset (UnionArms rk (a0 ::: as) order lim) =
-    case (armCore st a0, armCores st as, unionLimit lim) of
-      (Right c0, Right cs, Right l) => case cs of
-        [] => Right (MkSelectStmt [] (BodySingle (singleArm (unionKind rk) c0)) (orderItems order) l offset)
-        (c1 :: cs') => Right (MkSelectStmt [] (BodyUnion (unionKind rk) c0 (c1 ::: cs')) (orderItems order) l offset)
+  ||| A union of arms, optionally carrying `nestOrdinal` as column 0 of each arm and ordering the union by `nestOrdinal`
+  ||| first before its own wanted labels and any `extra` order items.
+  unionStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> Bool -> Bool -> OffsetClause -> (rk : ArmRows)
+                -> List1 (ArmPlan {r} ip h rk) -> List (SqlIdent, SortDir) -> List (OrderItem ar) -> RowLimit r
+                -> Out (SelectStmt ar)
+  unionStatement st carryParent orderByParent offset rk (a0 ::: as) order extra lim =
+    case (armCore st carryParent a0, armCores st carryParent as, unionLimit lim) of
+      (Right c0, Right cs, Right l) =>
+        let baseOrd = map (\ld => MkOrderItem (EUnqualCol (fst ld)) (snd ld)) order ++ extra
+            ord = if orderByParent then MkOrderItem (EUnqualCol nestOrdinal) SortAsc :: baseOrd else baseOrd in
+        case cs of
+          [] => Right (MkSelectStmt [] (BodySingle (singleArm (unionKind rk) c0)) ord l offset)
+          (c1 :: cs') => Right (MkSelectStmt [] (BodyUnion (unionKind rk) c0 (c1 ::: cs')) ord l offset)
       (Left why, _, _) => Left why
       (_, Left why, _) => Left why
       (_, _, Left why) => Left why
@@ -1156,10 +1322,21 @@ mutual
       singleArm UnionDistinct (MkSelectCore _ xs fr wh gb hv) = MkSelectCore SelectDistinctAll xs fr wh gb hv
       singleArm UnionAll c = c
 
-      orderItems : List (SqlIdent, SortDir) -> List (OrderItem ar)
-      orderItems = map (\ld => MkOrderItem (EUnqualCol (fst ld)) (snd ld))
-  nodeStatement _ DuplicateItems _ (UnionArms _ _ _ _) = Left ShapeOverArms
-  nodeStatement st (OrderedByItems by) offset (UnionArms rk (a0 ::: as) order lim) =
+  ||| A statement by its plan: its one problem's, shaped as its caller states over its items, or the union of its arms
+  ||| ordered by the wanted output labels (and led and ordered by `nestOrdinal` under `ModeUnderParents`, or carrying it
+  ||| under `ModeCarryParents`).
+  nodeStatement : {0 ar : Nat} -> (StatementSpelling r) ar -> ShapeMode ar -> OffsetClause -> PlanNode {r} ip h -> Out (SelectStmt ar)
+  nodeStatement st mode offset (OneProblem pp) = problemStatement st mode pp offset
+  nodeStatement st mode offset (OneRow row) = oneRowStatement {ip = ip} st mode row offset
+  nodeStatement st mode offset (Grouped pp items order lim) = groupedStatement st mode pp items order lim offset
+  nodeStatement st ModeAsPlanned offset (UnionArms rk (a0 ::: as) order lim) =
+    unionStatement st False False offset rk (a0 ::: as) order [] lim
+  nodeStatement st ModeCarryParents offset (UnionArms rk (a0 ::: as) order lim) =
+    unionStatement st True False offset rk (a0 ::: as) order [] lim
+  nodeStatement st ModeUnderParents offset (UnionArms rk (a0 ::: as) order lim) =
+    unionStatement st True True offset rk (a0 ::: as) order [] lim
+  nodeStatement _ ModeDuplicateItems _ (UnionArms _ _ _ _) = Left ShapeOverArms
+  nodeStatement st (ModeOrderedByItems by) offset (UnionArms rk (a0 ::: as) order lim) =
     case armPlanLabels a0 of
       [] => Left NoOutputColumns
       (l0 :: ls) => case by (map EUnqualCol (l0 ::: ls)) of
@@ -1168,28 +1345,8 @@ mutual
           -- PostgreSQL accepts plain output column names directly in a UNION's ORDER BY clause (zero wrapper needed,
           -- preserving exact adviceUnder (Subplan qs) for DmlInsert). Compound expressions over UNION require wrapping.
           if all isUnqualCol (forget extra)
-            then case (armCore st a0, armCores st as, unionLimit lim) of
-              (Right c0, Right cs, Right l) =>
-                let ord = map (\ld => MkOrderItem (EUnqualCol (fst ld)) (snd ld)) order
-                          ++ map (\e => MkOrderItem e SortAsc) (forget extra) in
-                case cs of
-                  [] => Right (MkSelectStmt [] (BodySingle (singleArm (unionKind rk) c0)) ord l offset)
-                  (c1 :: cs') => Right (MkSelectStmt [] (BodyUnion (unionKind rk) c0 (c1 ::: cs')) ord l offset)
-              (Left why, _, _) => Left why
-              (_, Left why, _) => Left why
-              (_, _, Left why) => Left why
+            then unionStatement st False False offset rk (a0 ::: as) order (map (\e => MkOrderItem e SortAsc) (forget extra)) lim
             else Left ShapeOverArms
-    where
-      isUnqualCol : SqlExpr ar NotNull -> Bool
-      isUnqualCol (EUnqualCol _) = True
-      isUnqualCol _ = False
-      unionLimit : RowLimit r -> Out (LimitClause ar)
-      unionLimit AllRows = Right NoLimit
-      unionLimit (FirstRows sp) = map LimitExpr (spellIn {ip = ip} st [] sp)
-      singleArm : UnionKind -> SelectCore ar -> SelectCore ar
-      singleArm UnionDistinct (MkSelectCore _ xs fr wh gb hv) = MkSelectCore SelectDistinctAll xs fr wh gb hv
-      singleArm UnionAll c = c
-  nodeStatement _ UnderParents _ (UnionArms _ _ _ _) = Left ParentRowsBelowTop
 
 ||| The statement of a plan entry with an explicit wrapper plan name (used when `shapeWrap shape node` wraps the node
 ||| in a fenced subquery), closed: every alias it names is bound by a FROM scope inside it (Sql.Scope), else an internal
@@ -1202,9 +1359,9 @@ statementWithWrap st wrapName shape offset (MkPlanEntry node shared) =
   where
     raw : Out (SelectStmt ar)
     raw = case shapeWrap shape node of
-      NoWrap => planStatement st shape offset node shared
+      NoWrap => planStatement st (modeOfShape shape) offset node shared
       WrapDuplicates =>
-        case (sharedCtes st shared, nodeStatement st AsPlanned OffsetFence node, nodeOutputLabels node) of
+        case (sharedCtes st shared, nodeStatement st ModeAsPlanned OffsetFence node, nodeOutputLabels node) of
           (Right cs, Right inner, l0 :: ls) =>
             let wId = fenceIdent wrapName
                 cols = map (\l => ECol wId l) (l0 ::: ls)
@@ -1216,7 +1373,7 @@ statementWithWrap st wrapName shape offset (MkPlanEntry node shared) =
           (Left why, _, _) => Left why
           (_, Left why, _) => Left why
       WrapOrdered by =>
-        case (sharedCtes st shared, nodeStatement st AsPlanned OffsetFence node, nodeOutputLabels node) of
+        case (sharedCtes st shared, nodeStatement st ModeAsPlanned OffsetFence node, nodeOutputLabels node) of
           (Right cs, Right inner, l0 :: ls) =>
             let wId = fenceIdent wrapName
                 cols = map (\l => ECol wId l) (l0 ::: ls)
