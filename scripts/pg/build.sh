@@ -75,17 +75,24 @@ refuse_foreign_postmasters
 rm -rf "$stage_root"
 trap 'rm -rf "$stage_root"' EXIT
 
-# Puts the directory $1 at the path $2 in one renameat2: exchanged with the tree already there, which then sits at $1,
-# or moved there when there is none. $2 never names a missing or a partial tree.
+# Puts the directory $1 at the path $2 in one atomic rename (Linux renameat2 or macOS renamex_np): exchanged with the
+# tree already there, which then sits at $1, or moved there when there is none. $2 never names a missing or partial tree.
 exchange() {
 	python3 -I -c '
 import ctypes, os, sys
-AT_FDCWD, RENAME_NOREPLACE, RENAME_EXCHANGE = -100, 0x1, 0x2
 source, target = sys.argv[1:]
 libc = ctypes.CDLL(None, use_errno=True)
-libc.renameat2.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
-flags = RENAME_EXCHANGE if os.path.lexists(target) else RENAME_NOREPLACE
-if libc.renameat2(AT_FDCWD, os.fsencode(source), AT_FDCWD, os.fsencode(target), flags) != 0:
+if sys.platform == "darwin":
+	RENAME_SWAP, RENAME_EXCL = 0x2, 0x4
+	libc.renamex_np.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+	flags = RENAME_SWAP if os.path.lexists(target) else RENAME_EXCL
+	rc = libc.renamex_np(os.fsencode(source), os.fsencode(target), flags)
+else:
+	AT_FDCWD, RENAME_NOREPLACE, RENAME_EXCHANGE = -100, 0x1, 0x2
+	libc.renameat2.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+	flags = RENAME_EXCHANGE if os.path.lexists(target) else RENAME_NOREPLACE
+	rc = libc.renameat2(AT_FDCWD, os.fsencode(source), AT_FDCWD, os.fsencode(target), flags)
+if rc != 0:
 	sys.exit(f"Could not move {source} to {target}: {os.strerror(ctypes.get_errno())}")
 ' "$1" "$2"
 }

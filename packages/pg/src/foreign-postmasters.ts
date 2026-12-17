@@ -1,5 +1,5 @@
-import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime"
+import * as NodeServices from "@effect/platform-node/NodeServices"
 import { Console, Effect } from "effect"
 import { postmastersOf } from "#pg/postmasters.ts"
 
@@ -22,6 +22,6 @@ const main = Effect.gen(function* () {
 			),
 		{ discard: true }
 	)
-}).pipe(Effect.provide(NodeFileSystem.layer))
+}).pipe(Effect.provide(NodeServices.layer))
 
 NodeRuntime.runMain(main)
