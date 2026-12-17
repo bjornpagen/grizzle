@@ -41,6 +41,7 @@ import {
 } from "@bjornpagen/grizzle-run"
 import {
 	Array as Arr,
+	Deferred,
 	Duration,
 	Effect,
 	Number as Num,
@@ -49,7 +50,6 @@ import {
 	Queue,
 	Result,
 	type Scope,
-	Semaphore,
 	String as Str
 } from "effect"
 import {
@@ -427,6 +427,53 @@ export interface CopyInsert {
 export type ParsedCopyInsert =
 	| { readonly kind: "copy"; readonly copy: CopyInsert }
 	| { readonly kind: "other" }
+
+/** One executable copy slice in the global work-stealing copy queue; `toastTable` is empty when uncapped. */
+export interface CopyTask {
+	readonly sql: string
+	readonly toastTable: string
+}
+
+/** Closed result of selecting the next runnable copy slice from the global queue without head-of-line blocking. */
+export type CopyPick =
+	| {
+			readonly kind: "task"
+			readonly task: CopyTask
+			readonly remaining: ReadonlyArray<CopyTask>
+	  }
+	| { readonly kind: "blocked" }
+	| { readonly kind: "done" }
+
+/**
+ * Picks the first pending copy slice whose destination table is either uncapped (`toastTable === ""`) or below
+ * `toastSliceLimit` active slices, returning `"blocked"` only when every remaining slice belongs to a TOASTed table
+ * already at its cap. Keeps all idle workers busy on subsequent tables instead of blocking behind a capped TOAST table.
+ */
+export const pickReadyCopyTask = (
+	pending: ReadonlyArray<CopyTask>,
+	activePerToast: ReadonlyMap<string, number>,
+	toastSliceLimit: number
+): CopyPick => {
+	if (Arr.isReadonlyArrayEmpty(pending)) {
+		return { kind: "done" }
+	}
+	const readyIdx = Arr.findFirstIndex(
+		pending,
+		(t) => t.toastTable === "" || (activePerToast.get(t.toastTable) ?? 0) < toastSliceLimit
+	)
+	if (Option.isNone(readyIdx)) {
+		return { kind: "blocked" }
+	}
+	const picked = Arr.get(pending, readyIdx.value)
+	if (Option.isNone(picked)) {
+		return { kind: "done" }
+	}
+	return {
+		kind: "task",
+		task: picked.value,
+		remaining: Arr.remove(pending, readyIdx.value)
+	}
+}
 
 /** One disjoint `Tid Range Scan` partition of a heap table covering `[0, ∞)` without gaps or overlaps. */
 export type CtidSlice =
@@ -1892,11 +1939,6 @@ const executePlanPhases = (
 										: 0
 							}))
 						)
-						const toastSemaphores = new Map<string, Semaphore.Semaphore>()
-						interface CopyTask {
-							readonly sql: string
-							readonly toastTable: string
-						}
 						const tasks: Array<CopyTask> = []
 						for (const { sql, parsed } of orderedEntries) {
 							if (parsed.kind === "copy") {
@@ -1909,12 +1951,6 @@ const executePlanPhases = (
 								const slices = ctidSlicesOf(parsed.copy.src, totalPages, config.pagesPerSlice)
 								copySlices += slices.length
 								const useToastCap = size.hasToast && slices.length > 1
-								if (useToastCap && !toastSemaphores.has(parsed.copy.dest)) {
-									toastSemaphores.set(
-										parsed.copy.dest,
-										yield* Semaphore.make(sizing.toastSliceLimit)
-									)
-								}
 								for (const slice of slices) {
 									tasks.push({
 										sql: sliceCopySql(parsed.copy, slice),
@@ -1926,17 +1962,55 @@ const executePlanPhases = (
 								tasks.push({ sql, toastTable: "" })
 							}
 						}
-						yield* Effect.forEach(
-							tasks,
-							(task) => {
-								const run = withWorker((conn) =>
-									runStatementOnWorker(conn, "01-cross.sql", "copy", task.sql)
+						let pending: ReadonlyArray<CopyTask> = tasks
+						const activeToast = new Map<string, number>()
+						let wake = yield* Deferred.make<void>()
+						const signalWake = Effect.gen(function* () {
+							const previous = wake
+							wake = yield* Deferred.make<void>()
+							yield* Deferred.succeed(previous, undefined)
+						})
+						const workerLoop: Effect.Effect<void, CliError> = Effect.gen(function* () {
+							for (;;) {
+								const picked = pickReadyCopyTask(pending, activeToast, sizing.toastSliceLimit)
+								if (picked.kind === "done") {
+									return
+								}
+								if (picked.kind === "blocked") {
+									yield* Deferred.await(wake)
+									continue
+								}
+								pending = picked.remaining
+								const table = picked.task.toastTable
+								if (table !== "") {
+									activeToast.set(table, (activeToast.get(table) ?? 0) + 1)
+								}
+								yield* withWorker((conn) =>
+									runStatementOnWorker(conn, "01-cross.sql", "copy", picked.task.sql)
+								).pipe(
+									Effect.ensuring(
+										Effect.gen(function* () {
+											if (table !== "") {
+												const nextActive = (activeToast.get(table) ?? 1) - 1
+												if (nextActive <= 0) {
+													activeToast.delete(table)
+												} else {
+													activeToast.set(table, nextActive)
+												}
+											}
+											yield* signalWake
+										})
+									)
 								)
-								const sem =
-									task.toastTable === "" ? undefined : toastSemaphores.get(task.toastTable)
-								return sem === undefined ? run : sem.withPermits(1)(run)
-							},
-							{ concurrency: sizing.workers, discard: true }
+							}
+						})
+						yield* Effect.forEach(
+							Array.from({ length: sizing.workers }, (_, i) => i),
+							() => workerLoop,
+							{
+								concurrency: sizing.workers,
+								discard: true
+							}
 						)
 					}
 

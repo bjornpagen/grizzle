@@ -23,6 +23,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Number as Num, Result, String as Str } from "effect"
 import {
 	computeWorkerSizing,
+	type CopyTask,
 	type CtidSlice,
 	ctidSlicesOf,
 	defaultPagesPerSlice,
@@ -35,6 +36,7 @@ import {
 	parseCrossingPhases,
 	partitionIndexWaves,
 	type PhaseTag,
+	pickReadyCopyTask,
 	type RefillPhaseKind,
 	type ServerCapabilities,
 	sliceCopySql,
@@ -733,6 +735,86 @@ export const indexWavePartitionAndTableGroupingPreserveOrderAndLocality = proper
 				original: "\t\tconst dest = mainBytes > largeIndexTableBytes ? wave1 : wave2",
 				replacement: "\t\tconst dest = wave2",
 				why: "Routing all indexes to Wave 2 starves multi-GiB tables of parallel maintenance workers and 4 GiB sort buffers."
+			}
+		]
+	}
+)
+
+/**
+ * `pickReadyCopyTask` never head-of-line blocks behind a TOASTed table at `toastSliceLimit`: idle workers immediately
+ * skip capped TOAST slices and steal slices from subsequent uncapped or under-cap tables, returning `"blocked"` only
+ * when every remaining slice belongs to a TOAST table already at its cap.
+ */
+export const workStealingCopyQueueSkipsCappedToastTables = property.exhaust(
+	finite((source) => ({
+		toastCap: source.draw(element([1, 2, 6] as const)),
+		hasSecondTable: source.draw(boolean),
+		secondIsToast: source.draw(boolean)
+	})),
+	{
+		needs: {},
+		situations: [],
+		check:
+			() =>
+			({ toastCap, hasSecondTable, secondIsToast }) =>
+				Effect.sync(() => {
+					const toastA = '"Revisions"."SourceBytes"'
+					const tableB = secondIsToast ? '"Revisions"."ContentJson"' : '"Documents"."Scope"'
+					const slicesA: ReadonlyArray<CopyTask> = Array.from({ length: toastCap + 3 }, (_, i) => ({
+						sql: `A_${String(i)}`,
+						toastTable: toastA
+					}))
+					const slicesB: ReadonlyArray<CopyTask> = hasSecondTable
+						? Array.from({ length: 4 }, (_, i) => ({
+								sql: `B_${String(i)}`,
+								toastTable: secondIsToast ? tableB : ""
+							}))
+						: []
+					let pending: ReadonlyArray<CopyTask> = [...slicesA, ...slicesB]
+					const active = new Map<string, number>()
+
+					for (let i = 0; i < toastCap; i += 1) {
+						const p = pickReadyCopyTask(pending, active, toastCap)
+						assert.equal(p.kind, "task")
+						if (p.kind !== "task") {
+							return
+						}
+						assert.equal(p.task.sql, `A_${String(i)}`)
+						active.set(toastA, (active.get(toastA) ?? 0) + 1)
+						pending = p.remaining
+					}
+
+					const next = pickReadyCopyTask(pending, active, toastCap)
+					if (hasSecondTable) {
+						assert.equal(
+							next.kind,
+							"task",
+							"idle worker steals table B instead of head-of-line blocking behind capped table A"
+						)
+						if (next.kind === "task") {
+							assert.equal(next.task.sql, "B_0")
+							assert.equal(next.remaining.length, pending.length - 1)
+						}
+					} else {
+						assert.equal(next.kind, "blocked", "only capped table A slices remain -> blocked")
+					}
+
+					assert.deepEqual(pickReadyCopyTask([], active, toastCap), { kind: "done" })
+				}),
+		oracle: {
+			kind: "specification",
+			name: "packages/cli/src/parallel-cross.ts pickReadyCopyTask zero head-of-line blocking"
+		},
+		box: "capped TOAST table followed by uncapped or distinct TOAST table, or alone",
+		kept: [],
+		kills: [
+			{
+				file: "packages/cli/src/parallel-cross.ts",
+				original:
+					'\tconst readyIdx = Arr.findFirstIndex(\n\t\tpending,\n\t\t(t) => t.toastTable === "" || (activePerToast.get(t.toastTable) ?? 0) < toastSliceLimit\n\t)',
+				replacement:
+					'\tconst readyIdx = (pending[0]?.toastTable === "" || (activePerToast.get(pending[0]?.toastTable ?? "") ?? 0) < toastSliceLimit) ? Option.some(0) : Option.none()',
+				why: "Checking only the head task causes head-of-line blocking whenever a TOAST table reaches toastSliceLimit."
 			}
 		]
 	}
