@@ -94,6 +94,14 @@ preconditionTracked (FnRange Width _) = True
 preconditionTracked (FnTime _) = True
 preconditionTracked _ = False
 
+isFixed32Digest : {0 r : Roster} -> ScalarFn r -> Bool
+isFixed32Digest (FnHmacSha256 _ _) = True
+isFixed32Digest _ = False
+
+isFixed32Arg : {0 r : Roster} -> {0 ctx : List (Heading r)} -> {0 ts : List (ScalarTy r)} -> Args {r} ctx ts -> Bool
+isFixed32Arg (ArgCons (EApply g _) ArgNil) = isFixed32Digest g
+isFixed32Arg _ = False
+
 mutual
   export
   effectsOfWith : RefinementEq r -> Computed.Guards r -> Expr {r} ctx t -> Effects
@@ -115,6 +123,12 @@ mutual
     else if leakproofFn eq f then argEff
     else case f of
       FnRange Make _ => argEff
+      -- RFC 2104 HMAC-SHA-256 always produces exactly 32 bytes, so casting its bytea output to sha256 never fails the
+      -- 32-byte length invariant.
+      FnCast TyBytea TySha256 =>
+        if isFixed32Arg as || (preconditionTracked f && Computed.fnProvedUnder env f as)
+          then argEff
+          else joinEffects MayRaise argEff
       _ =>
         if preconditionTracked f && Computed.fnProvedUnder env f as
           then argEff

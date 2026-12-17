@@ -1569,9 +1569,9 @@ crossingFiles x =
         ++ phase "copy" (concatMap insertOf x.carries)
         ++ phase "indexes" indexStmts
         ++ phase "attach-keys" attachKeyStmts
+        ++ phase "analyze" (map (\c => analyzeOf c.next.table) x.carries)
         ++ phase "attach-not-valid" attachNotValidStmts
         ++ phase "validate" validateStmts
-        ++ phase "analyze" (map (\c => analyzeOf c.next.table) x.carries)
         ++ phase "seeds" (seeds x)
         ++ phase "seed-analyze" seedAnalyzes
         ++ emitWaves 0 x.rebuilt.fillWaves

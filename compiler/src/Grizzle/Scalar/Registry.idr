@@ -1013,6 +1013,8 @@ fnLeakproof _ (FnGreatest t) = if leakproofCmp t then IsLeakproof else NotLeakpr
 fnLeakproof _ (FnAtBase _ _ _) = IsLeakproof
 fnLeakproof _ (FnAsRefinement _ _) = IsLeakproof
 fnLeakproof _ (FnCast TySha256 TyText) = IsLeakproof
+fnLeakproof _ (FnCast TyUuid TyText) = IsLeakproof
+fnLeakproof eq (FnCast (TyRefinement d) TyText) = if eq.eqLeakproof d then IsLeakproof else NotLeakproof
 fnLeakproof _ (FnCast a b) = if a == b then IsLeakproof else case widens a b of
   Found _ => IsLeakproof
   Missing => NotLeakproof
@@ -1022,6 +1024,7 @@ fnLeakproof _ (FnRange Lower _) = IsLeakproof
 fnLeakproof _ (FnRange Upper _) = IsLeakproof
 fnLeakproof _ (FnRange PointIn _) = IsLeakproof
 fnLeakproof _ (FnRange Allen _) = IsLeakproof
+fnLeakproof _ (FnText Concat) = IsLeakproof
 fnLeakproof _ (FnText StartsWith) = IsLeakproof
 fnLeakproof _ (FnText EndsWith) = IsLeakproof
 fnLeakproof _ (FnText Contains) = IsLeakproof
