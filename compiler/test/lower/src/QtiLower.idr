@@ -276,7 +276,6 @@ refusedCases : List (String, List String)
 refusedCases =
   [ ("fixtures/wide.desc", ["GZ0091 $.schemas[0].queries[0] a statement of this program takes 1802 columns of a result row"])
   , ("fixtures/load-readback.desc", ["updatePrograms[0]"])
-  , ("fixtures/derived-leaver.desc", ["GZ0090 $.schemas[0].updatePrograms[1] this engine does not implement planning a probe of the rows a write removes from a derived parent"])
   , ("fixtures/derived-shaped-whole.desc", ["GZ0307 $.schemas[0].queries[3] `Shop.reviewsBySku` reads `Shop.Review` whole"])
   , ("fixtures/derived-shaped-unserved.desc", ["GZ0307 $.schemas[0].queries[3] `Shop.topSold` reads `Shop.Review` whole"])
   -- a change reading the tuples its own stratum adds: no change before it inserts into the relation (lane N-ADDED)
@@ -289,12 +288,9 @@ refusedCases =
   , ("fixtures/unread-rows-param.desc", ["GZ0090 $.schemas[0].queries[0].params[0] this engine does not implement a relation parameter no statement of its program reads yet"])
   -- two branches of one change to Attempt that no selection proves disjoint (the third lacks its antijoin of banned)
   , ("fixtures/branches-overlap.desc", ["GZ0606 $.schemas[0].updatePrograms[0].strata[0].changes[0] branches 0 and 1 of this change to `Branches.Attempt` may write one key"])
-  -- a read the planner refuses (GZ0307, made ready before any write) and a write it refuses (GZ0090, made ready after
-  -- every read) in one installation: each statement is made ready on its own, so the read's refusal hides not the
-  -- write's and both are answered in one run
+  -- a read the planner refuses (GZ0307) in an installation whose writes now lower cleanly
   , ("fixtures/whole-and-leaver.desc",
-     [ "GZ0307 $.schemas[0].queries[1] `Web.allTags` reads `Web.Tag` whole"
-     , "GZ0090 $.schemas[0].updatePrograms[1] this engine does not implement planning a probe of the rows a write removes from a derived parent" ]) ]
+     [ "GZ0307 $.schemas[0].queries[1] `Web.allTags` reads `Web.Tag` whole" ]) ]
 
 covering
 runRefused : (0 pg : Pg19Assumed) -> (String, List String) -> IO Nat

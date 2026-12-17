@@ -1,0 +1,192 @@
+||| Regression tests for derived commit-time probes in Plan.Catalogue:
+||| 1. `ProbeDerivedGainsOtherwise`: PutOp / UpdateOp / DeleteOp against derived tuple constraints and derived keys
+|||    reading mutable base tables positively or negatively (`ClockCheck`, `ClockOpen`, `ClockActive`, `ClockKeyView`).
+||| 2. `ProbeDerivedRowsOtherwise`: DerivedLeavers through nested antijoins (`Valid = Item |> (Hold |> Lift)`) and
+|||    multi-atom antijoins (`OpenSnap = Snap |> (Closer >< Item)`), plus `SeekChildrenOfLeavers` over
+|||    `ProbeThroughDefinitions` (`TagChild -> Valid` on `UpdateOp` / `PutOp`).
+||| 3. `ProbeDerivedKeyArm` & `ProbeUnfusedDerivedArrivals`: derived keys whose arms hold nested antijoins
+|||    (`Standing = (Hold |> Lift) U (Event |> (Hold |> Lift)) U (Item |> (Hold |> Lift) |> Event)`) or derived-relation
+|||    antijoins (`LimitedAttempt = Attempt |> ExemptMember`, where `ExemptMember` aggregates over `MemberRule`).
+||| 4. `GZ0307` on twice-read plain derived joins (`MemberPair` joining `MemberView = BaseMember >< BaseRoot` twice).
+||| 5. Negative fail-closed (`fixtures/derived-probes-refused.desc`): antijoin correlating on a modified non-key column
+|||    of a `PutOp` table (`Untagged`) MUST remain refused `ProbeDerivedGainsOtherwise`.
+module DerivedProbesTest
+
+import Data.List
+import Data.String
+import System
+import System.File
+import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
+import Grizzle.Types
+import Grizzle.Roster
+import Grizzle.PgAxiom
+import Grizzle.Refusal
+import Grizzle.Refusal.Format
+import Grizzle.Name
+import Grizzle.Json
+import Grizzle.Desc.Ast
+import Grizzle.Desc.Encode
+import Grizzle.Desc.Decode
+import Grizzle.Sql.Ast
+import Grizzle.Sql.Print
+import Grizzle.Sql.Advice
+import Grizzle.Scalar.Sql
+import Grizzle.Desc.History
+import Grizzle.Check.Codebook
+import Grizzle.Logical.Claim
+import Grizzle.Logical.Sql
+import Grizzle.Logical.Program
+import Grizzle.Logical.Build
+import Grizzle.Check.Schema
+import Grizzle.Schema.Env
+import Grizzle.Check.Access
+import Grizzle.Check.Installation
+import Grizzle.Watch.Tables
+import Grizzle.Access.Endpoint
+import Grizzle.Access.Views
+import Grizzle.Access.Program
+import Grizzle.Analysis.Catalogue
+import Grizzle.Analysis.Robust
+import Grizzle.Analysis.Entails
+import Grizzle.Analysis.Storage
+import Grizzle.Analysis.Index
+import Grizzle.Ddl.Objects
+import Grizzle.Ddl.ConstraintName
+import Grizzle.Plan.Catalogue
+import Grizzle.Plan.Statement
+
+%default total
+
+user : String -> Outcome IdentName
+user s = case identName s of
+  IsIdentName u => Done u
+  NotIdentName _ => Internal (MkIce InTestDriver (Unadmitted (AdmittedName WholeInstallation)))
+
+spellingOf : CheckedSchema -> CatalogRender r -> Watched -> Spelling r
+spellingOf cs cat w = MkSpelling cat stmt (constraintRefIdent cs) Grizzle.Ddl.ConstraintName.computedCheckIdent w
+  where
+    stmt : {0 a : Nat} -> ClaimSide -> StatementSpelling r a
+    stmt _ = MkStmtSpelling
+               (\_, _ => Done (EVar (spell (Variable 0))))
+               (\_, _ => Done (EVar (spell (Variable 1))))
+               (\_, _ => Done (RowArray (EVar (spell (Variable 4)))))
+               (\_ => Done (EVar (spell (Variable 1))))
+               (\_ => Done (EVar (spell (Variable 3))))
+               (Done (EVar (spell (Variable 2))))
+
+renderOf : (cs : CheckedSchema) -> Outcome (CatalogRender (rosterOf (envOf cs)))
+renderOf cs = andThen (user "derivedprobes") (\root =>
+  andThen (nextCodebook emptyCodebook cs) (\book =>
+    baseRender cs (MkSqlNames root (\_ => spellIn (UserSchema root) (UserRelation root)) (enumCodeOf book) InStatement)))
+
+record ProbeSummary where
+  constructor MkProbeSummary
+  constraint : String
+  sql : String
+  advice : String
+
+record WriteSummary where
+  constructor MkWriteSummary
+  writeName : String
+  probes : List ProbeSummary
+
+planWrites : (0 pg : Pg19Assumed) -> SemanticDesc -> Outcome (List WriteSummary)
+planWrites pg d =
+  andThen (checkInstallation pg Fresh authorsOnly (unspanned d (MkEmitMap []))) $ \ci =>
+  let ls = installationLogical ci
+      cs = schemaOf ls
+      sp = storagePlanOf ls in
+  andThen (entailConstraints cs ls) $ \cpl =>
+  andThen (proveAccess cpl sp ls) $ \proofs =>
+  andThen (renderOf (schemaOf ls)) $ \cat =>
+  andThen (watchedOf ci cat.catTable) $ \watched =>
+  mapOutcome (\pc => map writeSummary (plannedWrites pc))
+    (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls))
+      (noImports (identNameText (schemaRoot (envOf (schemaOf ls))))) []))
+  where
+    probeSummary : PlannedProbe {r} p ar -> ProbeSummary
+    probeSummary pr = MkProbeSummary (identText pr.violation.name) (printBody pr.probe.sql) (printAdvice pr.probe.advice)
+
+    writeSummary : PlannedWrite {r} v p c rp -> WriteSummary
+    writeSummary w =
+      let nm = case writeRef w of MkProgramRef (MkDeclPath _ q) _ => q.name.userNameText in
+      MkWriteSummary nm (map probeSummary (writeProbes w))
+
+checkPositive : List WriteSummary -> List String
+checkPositive ws =
+  -- 1. ProbeDerivedGainsOtherwise: PutOp / UpdateOp / DeleteOp on positive & negative reads + derived key
+  checkWrite "putClock" "ClockCheck_ge_lo" 1 ["Anchor__pkey"]
+  ++ checkWrite "putClock" "ClockActive_non_neg" 2 ["NOT EXISTS", "Clock__pkey", "Anchor__pkey"]
+  ++ checkWrite "putClock" "ClockOpen_non_neg" 0 []
+  ++ checkWrite "updClock" "ClockCheck_ge_lo" 1 ["Anchor__pkey"]
+  ++ checkWrite "updClock" "ClockActive_non_neg" 2 ["NOT EXISTS", "Clock__pkey", "Anchor__pkey"]
+  ++ checkWrite "updClock" "ClockOpen_non_neg" 0 []
+  ++ checkWrite "updClock" "ClockKeyView__pkey" 3 ["Clock__pkey", "Anchor__pkey", "Item__pkey"]
+  ++ checkWrite "delClock" "ClockOpen_non_neg" 1 ["NOT EXISTS", "Anchor__pkey", "Clock__pkey"]
+  ++ checkWrite "delClock" "ClockKeyView__pkey" 3 ["NOT EXISTS", "Anchor__pkey", "Item__pkey"]
+  -- 2. ProbeDerivedRowsOtherwise: nested & multi-atom & FacetUnion+computed-col DerivedLeavers + SeekChildrenOfLeavers
+  ++ checkWrite "addHold" "Event_in_Valid" 1 ["NOT EXISTS", "Event__pkey", "Item__pkey", "Hold__pkey", "Lift__pkey"]
+  ++ checkWrite "addHold" "Budget_in_CastLimit" 1 ["NOT EXISTS", "Budget__pkey", "Anchor__pkey"]
+  ++ checkWrite "addCloser" "Mark_in_OpenSnap" 1 ["NOT EXISTS", "Mark__pkey", "Snap__pkey"]
+  ++ checkWrite "addCloser" "Budget_in_CastLimit" 1 ["NOT EXISTS", "Budget__pkey", "Anchor__pkey"]
+  ++ checkWrite "updTagChild" "TagChild_in_Valid" 1 ["NOT EXISTS", "Item__pkey", "Hold__pkey", "Lift__pkey"]
+  ++ checkWrite "putTagChild" "TagChild_in_Valid" 1 ["NOT EXISTS", "Item__pkey", "Hold__pkey", "Lift__pkey"]
+  -- 3. ProbeDerivedKeyArm & ProbeUnfusedDerivedArrivals: Standing + LimitedAttempt
+  ++ checkWrite "addHold" "Standing__pkey" 3 ["NOT EXISTS", "Hold__pkey", "Lift__pkey"]
+  ++ checkWrite "addEvent" "Standing__pkey" 3 ["NOT EXISTS", "Hold__pkey", "Lift__pkey"]
+  ++ checkWrite "addAttempt" "LimitedAttempt__pkey" 1 ["NOT EXISTS", "Attempt__pkey", "MemberRule__"]
+  -- 4. GZ0307 twice-read plain derived Join: MemberPair reading MemberView twice
+  ++ checkWrite "addStep" "MemberPair_same_grp" 1 ["BaseMember__pkey", "BaseRoot__pkey"]
+  where
+    checkWrite : String -> String -> Nat -> List String -> List String
+    checkWrite wn cn minCount required = case filter (\w => w.writeName == wn) ws of
+      [w] =>
+        let ps = filter (\p => p.constraint == cn) w.probes
+            combined = concatMap (\p => p.sql ++ " " ++ p.advice ++ "\n") ps in
+        (if (minCount == 0 && isNil ps) || (minCount > 0 && length ps >= minCount) then []
+         else [wn ++ " has " ++ show (length ps) ++ " probes for " ++ cn ++ ", expected " ++ (if minCount == 0 then "0" else ">= " ++ show minCount)])
+        ++ concatMap (\p => if isInfixOf "SEQ_SCAN(" p.advice then [wn ++ "/" ++ cn ++ " advises SEQ_SCAN: " ++ p.advice] else []) ps
+        ++ concatMap (\tok => if isInfixOf tok combined then [] else [wn ++ "/" ++ cn ++ " missing " ++ tok ++ " in: " ++ combined]) required
+      other => [wn ++ " planned " ++ show (length other) ++ " times, expected 1"]
+
+covering
+runPositive : (0 pg : Pg19Assumed) -> IO (List String)
+runPositive pg = do
+  Right text <- readFile "fixtures/derived-probes.desc"
+    | Left e => pure ["positive fixture unreadable: " ++ show e]
+  pure $ case decodeInputBytes (bytesFromUtf8 (trim text)) of
+    NotDecoded u => ["positive fixture decode failed at " ++ printJsonPath u.path ++ ": " ++ u.message]
+    Decoded i => case planWrites pg i.description of
+      Done ws => checkPositive ws
+      Refused (MkNonEmpty r rs) => map (\x => "positive fixture refused: " ++ renderDoc (refusalMessage x)) (r :: rs)
+      Internal ice => ["positive fixture internal: " ++ renderDoc (iceDoc ice)]
+
+covering
+runNegative : (0 pg : Pg19Assumed) -> IO (List String)
+runNegative pg = do
+  Right text <- readFile "fixtures/derived-probes-refused.desc"
+    | Left e => pure ["negative fixture unreadable: " ++ show e]
+  pure $ case decodeInputBytes (bytesFromUtf8 (trim text)) of
+    NotDecoded u => ["negative fixture decode failed at " ++ printJsonPath u.path ++ ": " ++ u.message]
+    Decoded i => case planWrites pg i.description of
+      Done _ => ["negative fixture planned, expected 1x ProbeDerivedGainsOtherwise"]
+      Refused (MkNonEmpty r rs) =>
+        let msgs = map (renderDoc . refusalMessage) (r :: rs)
+            gains = filter (isInfixOf "planning a probe of the rows a derived relation gains otherwise than by an insert") msgs in
+        if length gains == 1 && length msgs == 1 then []
+        else ["negative fixture expected 1x ProbeDerivedGainsOtherwise, got: " ++ show msgs]
+      Internal ice => ["negative fixture internal: " ++ renderDoc (iceDoc ice)]
+
+covering
+main : IO ()
+main = do
+  pg <- assumePg19
+  pos <- runPositive pg
+  neg <- runNegative pg
+  case pos ++ neg of
+    [] => putStrLn "DerivedProbesTest: PASS (all 4 derived-probe categories + twice-read join + fail-closed negative)"
+    fs => do
+      putStrLn ("FAIL DerivedProbesTest: " ++ show (length fs) ++ " failures")
+      traverse_ (\f => putStrLn ("  " ++ f)) fs
+      exitFailure
