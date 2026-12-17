@@ -8,7 +8,7 @@ import { canonical } from "@bjornpagen/grizzle-schema/wire"
  * PostgreSQL alone checks every domain, pattern and constraint, and a call one refuses answers DomainRefused or Refused.
  */
 import { type Read, readCanonical, textOf } from "@bjornpagen/grizzle-text/protocol"
-import { Array as Arr, Data, Result } from "effect"
+import { Array as Arr, Data, Record as Rec, Result } from "effect"
 
 /** A snapshot text that is no snapshot grizzle wrote: why, at the node that is not one. */
 export class SnapshotUnreadable extends Data.TaggedError("SnapshotUnreadable")<{
@@ -75,6 +75,57 @@ const nodes = (v: unknown, what: string): Result.Result<ReadonlyArray<Node>, Sna
 
 type Snapshot = Node & { readonly root: string; readonly description: SemanticDesc }
 
+/**
+ * Default `statement_timeout` (milliseconds) supplied when reading pre-v6 snapshots whose `psqlLogins` lacked an
+ * explicit `statementTimeoutMillis` member (matching `Grizzle.Ddl.Role.defaultPsqlStatementTimeoutMillis` and
+ * `packages/schema/src/program.ts`).
+ *
+ * @limitKind provisional
+ * @owner packages/cli/src/snapshot.ts (v5 snapshot psqlLogin carry-forward)
+ * @unit milliseconds
+ * @scope one pre-v6 snapshot's psqlLogin entry read by `grizzle migrate` / `grizzle check`
+ * @guards backward compatibility for committed version 5 snapshots predating explicit `statementTimeoutMillis`
+ * @measure remove only when no committed installation holds a pre-v6 snapshot lacking `statementTimeoutMillis`
+ * @origin SWAT MCP-READER v5 snapshot carry-forward (2026-12-17)
+ * @recorded 2026-12-17
+ */
+const legacyPsqlStatementTimeoutMillis = 30_000
+
+const normalizeLegacyPsqlLogin = (entry: unknown): unknown => {
+	if (!isNode(entry)) {
+		return entry
+	}
+	const keys = Rec.keys(entry)
+	if (
+		keys.length === 3 &&
+		keys[0] === "connections" &&
+		keys[1] === "name" &&
+		keys[2] === "principals"
+	) {
+		return {
+			connections: entry["connections"],
+			name: entry["name"],
+			principals: entry["principals"],
+			statementTimeoutMillis: legacyPsqlStatementTimeoutMillis
+		}
+	}
+	return entry
+}
+
+const normalizeLegacyDesc = (description: unknown): unknown => {
+	if (!isNode(description) || !Arr.isArray(description["schemas"])) {
+		return description
+	}
+	return {
+		...description,
+		schemas: Arr.map(description["schemas"], (schema) =>
+			isNode(schema) && Arr.isArray(schema["psqlLogins"])
+				? { ...schema, psqlLogins: Arr.map(schema["psqlLogins"], normalizeLegacyPsqlLogin) }
+				: schema
+		)
+	}
+}
+
 /** The description's sets must already be in the schema writer's order, under the declared installation. */
 export const readSnapshot = (
 	text: string
@@ -91,7 +142,7 @@ export const readSnapshot = (
 				"expected a version 5 grizzle snapshot (an older one: purge and regenerate at the pin that wrote it)"
 		}
 	}
-	const description = top["description"]
+	const description = normalizeLegacyDesc(top["description"])
 	const written = canonical(descShape, description, "$.description")
 	if (written.kind === "refused") {
 		const { path, message } = written.refusal

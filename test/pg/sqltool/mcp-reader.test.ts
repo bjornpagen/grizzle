@@ -16,13 +16,22 @@
  * bundle and seeded rows.
  */
 
-import { isArray, isObject, type Json, readJson, writeJson } from "@bjornpagen/grizzle-text/json"
+import {
+	isArray,
+	isObject,
+	type Json,
+	jsonArray,
+	jsonNumber,
+	jsonObject,
+	readJson,
+	writeJson
+} from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, FileSystem, String as Str } from "effect"
+import { Array as Arr, Effect, FileSystem, Option, String as Str } from "effect"
 import * as Pg from "pg"
 import { asSuperuser, dropRoles, grizzle, node, rows } from "#test/pg/cli/cli.fixtures.ts"
 
@@ -491,6 +500,304 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				"changing statementTimeoutMillis alters the psqlLogin role in place"
 			)
 		})
+	)
+
+const v5Root = "V5Up"
+
+const v5SchemaText = `import * as g from "@bjornpagen/grizzle/schema"
+
+export const ItemKey = g.refinement("ItemKey", g.str.bytes(64))
+export const Item = g.relation("Item", { id: ItemKey, label: g.str.bytes(200) }, (i) => [i.id])
+export const V5Up = g.schema("V5Up", [Item], [])
+export const staff = g.principal("staff", V5Up, [], [], [], [], [], [g.policy(Item, g.allTuples)], [], [])
+export const app = g.loginRole("app", V5Up, [staff], 2, 10_000)
+export const reader = g.psqlLogin("reader", V5Up, [staff], 2)
+`
+
+const v5ConfigText = `import type * as gConfig from "@bjornpagen/grizzle"
+
+export default {
+	modules: ["v5.schema.ts"],
+	planAdvice: "off",
+	installer: "managedAdministrator",
+	retirements: []
+} satisfies gConfig.Config
+`
+
+const withoutKey = (obj: Json, drop: string): Json =>
+	isObject(obj)
+		? jsonObject(Arr.filter(Arr.fromIterable(obj.members.entries()), ([k]) => k !== drop))
+		: obj
+
+const withUpdatedMember = (obj: Json, key: string, f: (v: Json) => Json): Json =>
+	isObject(obj)
+		? jsonObject(
+				Arr.map(Arr.fromIterable(obj.members.entries()), ([k, v]): readonly [string, Json] => [
+					k,
+					k === key ? f(v) : v
+				])
+			)
+		: obj
+
+const downgradeSnapshotToV5 = (snap: Json): Json => {
+	const withoutTimeout = withUpdatedMember(snap, "description", (desc) =>
+		withUpdatedMember(desc, "schemas", (schemas) =>
+			jsonArray(
+				Arr.map(itemsOf(schemas), (sch) =>
+					withUpdatedMember(sch, "psqlLogins", (pls) =>
+						jsonArray(Arr.map(itemsOf(pls), (pl) => withoutKey(pl, "statementTimeoutMillis")))
+					)
+				)
+			)
+		)
+	)
+	const readerRole = `p__${v5Root}__reader`
+	const ownerRole = `${v5Root}__reader_owner`
+	const readSchema = `__grizzle__${v5Root}__read`
+	return withUpdatedMember(withoutTimeout, "objects", (objs) =>
+		jsonArray(
+			Arr.map(itemsOf(objs), (o) => {
+				const kind = textOf(at(o, "kind"))
+				const keyObj = at(o, "key")
+				const parts = Arr.map(itemsOf(at(keyObj, "parts")), textOf)
+				if (kind === "role" && parts[0] === readerRole) {
+					const stmts = Arr.filter(
+						Arr.map(itemsOf(at(o, "statements")), textOf),
+						(s) => !Str.includes("SET statement_timeout =")(s)
+					)
+					const withParts = withUpdatedMember(o, "parts", () =>
+						jsonObject([
+							["connections", jsonNumber("2")],
+							["kind", "login"]
+						])
+					)
+					return withUpdatedMember(withParts, "statements", () => jsonArray(stmts))
+				}
+				if (kind === "view" && parts[0] === readSchema && parts[1] === "Item") {
+					const v5Stmt = `CREATE VIEW "${readSchema}"."Item" WITH (security_invoker = true, security_barrier = true) AS SELECT g__0."id" AS "id", g__0."label" AS "label" FROM "${readSchema}"."staff__Item"() AS g__0`
+					const v5Deps = jsonArray([
+						jsonObject([
+							["class", "schema"],
+							["parts", jsonArray([readSchema])]
+						]),
+						jsonObject([
+							["class", "function"],
+							["parts", jsonArray([readSchema, "staff__Item"])]
+						])
+					])
+					return withUpdatedMember(
+						withUpdatedMember(
+							withUpdatedMember(o, "deps", () => v5Deps),
+							"drop",
+							() => `DROP VIEW "${readSchema}"."Item"`
+						),
+						"statements",
+						() => jsonArray([v5Stmt])
+					)
+				}
+				if (kind === "function" && parts[0] === readSchema && parts[1] === "no_large_object") {
+					const stmts = Arr.filter(
+						Arr.map(itemsOf(at(o, "statements")), textOf),
+						(s) => !Str.includes(`TO "${readerRole}"`)(s)
+					)
+					const deps = Arr.filter(
+						itemsOf(at(o, "deps")),
+						(d) => Arr.map(itemsOf(at(d, "parts")), textOf)[0] !== readerRole
+					)
+					return withUpdatedMember(
+						withUpdatedMember(
+							withUpdatedMember(o, "deps", () => jsonArray(deps)),
+							"parts",
+							(p) => withUpdatedMember(p, "callers", () => jsonArray([ownerRole]))
+						),
+						"statements",
+						() => jsonArray(stmts)
+					)
+				}
+				if (
+					kind === "grant" &&
+					parts[0] === readerRole &&
+					parts[1] === "SELECT" &&
+					parts[3] === readSchema &&
+					parts[4] === "Item"
+				) {
+					const col = parts[5] ?? ""
+					return withUpdatedMember(
+						withUpdatedMember(
+							o,
+							"drop",
+							() => `REVOKE SELECT ("${col}") ON TABLE "${readSchema}"."Item" FROM "${readerRole}"`
+						),
+						"statements",
+						() =>
+							jsonArray([
+								`GRANT SELECT ("${col}") ON TABLE "${readSchema}"."Item" TO "${readerRole}"`
+							])
+					)
+				}
+				return o
+			})
+		)
+	)
+}
+
+const downgradeSqlToV5 = (sql: string): string => {
+	const readerRole = `p__${v5Root}__reader`
+	const ownerRole = `${v5Root}__reader_owner`
+	const readSchema = `__grizzle__${v5Root}__read`
+	if (Str.includes(`ALTER ROLE "${readerRole}" SET statement_timeout =`)(sql)) {
+		return Arr.join(
+			Arr.filter(
+				Str.split("\n")(sql),
+				(line) => !Str.includes(`ALTER ROLE "${readerRole}" SET statement_timeout =`)(line)
+			),
+			"\n"
+		)
+	}
+	if (Str.includes(`CREATE VIEW "${readSchema}"."Item"`)(sql)) {
+		return `CREATE VIEW "${readSchema}"."Item" WITH (security_invoker = true, security_barrier = true) AS SELECT g__0."id" AS "id", g__0."label" AS "label" FROM "${readSchema}"."staff__Item"() AS g__0;\n`
+	}
+	if (Str.includes(`CREATE FUNCTION "${readSchema}".no_large_object()`)(sql)) {
+		return Arr.join(
+			Arr.filter(Str.split("\n")(sql), (line) => !Str.includes(`TO "${readerRole}"`)(line)),
+			"\n"
+		)
+	}
+	if (
+		Str.includes(`ON TABLE "${readSchema}"."Item" TO "${readerRole}"`)(sql) &&
+		Str.includes(`GRANT "${ownerRole}" TO CURRENT_USER`)(sql)
+	) {
+		const found = Arr.findFirst(Str.split("\n")(sql), (line) =>
+			Str.includes(`GRANT SELECT (`)(line)
+		)
+		return Option.isSome(found) ? `${found.value}\n` : sql
+	}
+	return sql
+}
+
+const v5UpgradeSequence = (checkoutRoot: string, member: PgMember, database: string) =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
+			const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-v5-upgrade-" })
+			yield* fs.writeFileString(`${dir}/v5.schema.ts`, v5SchemaText)
+			yield* fs.writeFileString(`${dir}/grizzle.config.ts`, v5ConfigText)
+			yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
+			const run = (argv: ReadonlyArray<string>) =>
+				grizzle(checkoutRoot, dir, argv, member, database, asSuperuser)
+			const generated = yield* run(["generate", "grizzle.config.ts"])
+			assert.equal(generated.status, 0, `generate: ${Arr.join(generated.lines, "; ")}`)
+			const init = yield* run(["migrate", "new", "grizzle.config.ts", "init"])
+			assert.equal(init.status, 0, `migrate new init: ${Arr.join(init.lines, "; ")}`)
+
+			const initDir = `${dir}/migrations/${v5Root}/1_init`
+			const rawSnap = yield* fs.readFileString(`${initDir}/snapshot.json`)
+			const v5Snap = downgradeSnapshotToV5(jsonOf(rawSnap, "1_init/snapshot.json"))
+			yield* fs.writeFileString(`${initDir}/snapshot.json`, writeJson(v5Snap))
+			const files = yield* fs.readDirectory(initDir)
+			for (const file of Arr.filter(files, Str.endsWith(".sql"))) {
+				const text = yield* fs.readFileString(`${initDir}/${file}`)
+				yield* fs.writeFileString(`${initDir}/${file}`, downgradeSqlToV5(text))
+			}
+
+			const appliedV5 = yield* run(["migrate", "grizzle.config.ts", "--lock-wait", "2"])
+			assert.equal(appliedV5.status, 0, `apply v5 baseline: ${Arr.join(appliedV5.lines, "; ")}`)
+			yield* rows(
+				member,
+				database,
+				`INSERT INTO "${v5Root}"."Item" (id, label) SELECT 'k-' || lpad(g::text, 4, '0'), 'Item ' || g::text FROM generate_series(1, 2000) AS g`
+			)
+			yield* rows(member, database, `ANALYZE "${v5Root}"."Item"`)
+
+			const upgraded = yield* run(["migrate", "new", "grizzle.config.ts", "upgrade_v6"])
+			assert.equal(upgraded.status, 0, `migrate new upgrade_v6: ${Arr.join(upgraded.lines, "; ")}`)
+			const appliedV6 = yield* run(["migrate", "grizzle.config.ts", "--lock-wait", "2"])
+			assert.equal(appliedV6.status, 0, `apply upgrade_v6: ${Arr.join(appliedV6.lines, "; ")}`)
+
+			const count = yield* rows(member, database, `SELECT count(*) FROM "${v5Root}"."Item"`)
+			assert.equal(count[0], "2000", "all existing rows preserved across v5 -> v6 upgrade")
+
+			const timeout = yield* queryAsRole(
+				member,
+				database,
+				`p__${v5Root}__reader`,
+				"SHOW statement_timeout"
+			)
+			assert.deepEqual(
+				timeout,
+				{ tag: "Rows", lines: ["30s"] },
+				"upgraded psqlLogin enforces default 30s statement_timeout"
+			)
+
+			const meta = yield* rows(
+				member,
+				database,
+				`SELECT pg_get_userbyid(c.relowner) || ':' || coalesce(array_to_string(c.reloptions, ','), '') FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = '__grizzle__${v5Root}__read' AND c.relname = 'Item'`
+			)
+			assert.equal(
+				meta[0],
+				`${v5Root}__reader_owner:security_barrier=true`,
+				"bare view upgraded from InvokerView to reader_owner-owned security_barrier view"
+			)
+
+			const explain = yield* queryAsRole(
+				member,
+				database,
+				`p__${v5Root}__reader`,
+				`EXPLAIN (COSTS OFF) SELECT id, label FROM "Item" WHERE id = 'k-0042'`
+			)
+			assert.equal(
+				explain.tag,
+				"Rows",
+				`EXPLAIN after upgrade: ${explain.tag === "Failed" ? explain.code : "rows"}`
+			)
+			if (explain.tag === "Rows") {
+				const plan = Arr.join(explain.lines, "\n")
+				assert.ok(
+					Str.includes("Index Scan")(plan) || Str.includes("Index Only Scan")(plan),
+					`upgraded bare view pushes predicate to B-tree index:\n${plan}`
+				)
+				assert.ok(
+					!Str.includes("Function Scan")(plan) && !Str.includes("Seq Scan")(plan),
+					`upgraded bare view avoids Function Scan / Seq Scan:\n${plan}`
+				)
+			}
+		})
+	)
+
+/**
+ * A committed pre-v6 (`version: 5`) snapshot whose `psqlLogins` lacked `statementTimeoutMillis`, whose `p__*` role was
+ * stored as `LoginSessions`, whose bare reader view was an installer-owned `InvokerView` over a domain-typed SRF, and
+ * whose `no_large_object()` granted EXECUTE only to `reader_owner` migrates cleanly in place on PostgreSQL 19 while
+ * preserving existing rows, enforcing `statement_timeout`, and switching the bare view to B-tree Index Scan pushdown.
+ */
+export const legacyV5SnapshotUpgradesInPlaceToReaderBarrierViewAndStatementTimeout =
+	property.exhaust(
+		finite((source) => source.draw(element(["V5Up v5 -> v6 carry-forward"]))),
+		{
+			needs: { db: Database.fresh(empty), checkout: Checkout.dir },
+			situations: [],
+			check:
+				({ db, checkout }) =>
+				() =>
+					Effect.scoped(
+						Effect.gen(function* () {
+							const checkoutRoot = yield* checkout
+							const clone = yield* db
+							yield* dropRoles(clone.member, clone.name, v5Root)
+							yield* v5UpgradeSequence(checkoutRoot, clone.member, clone.name).pipe(
+								Effect.ensuring(dropRoles(clone.member, clone.name, v5Root))
+							)
+						})
+					),
+			oracle: {
+				kind: "specification",
+				name: "PostgreSQL 19 catalog, row preservation, statement_timeout, and EXPLAIN after v5 -> v6 migration"
+			},
+			box: "v5 snapshot carry-forward with refined-domain PK column, LoginSessions p__* role, InvokerView, and single-caller guard",
+			kept: [],
+			kills: []
+		}
 	)
 
 /**

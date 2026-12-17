@@ -228,12 +228,6 @@ export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Desc
 				: []
 		)
 	}
-	appendAll(
-		refusals,
-		duplicateNames([...listing.keys(), ...readers.map((r) => r.info)], (info) =>
-			info.locus.kind === "reads" ? info.locus.layer : listing.get(info)
-		)
-	)
 	const bases = new Set([...layers.values()].flatMap((s) => s.bases.map((b) => b.name)))
 	const roots = new Map([...layers].filter(([name]) => !bases.has(name)))
 	const inputs = [...roots.values()]
@@ -394,6 +388,15 @@ const inputOf = (
 	const readers = new Set(
 		found.readers.flatMap((r) =>
 			r.info.locus.kind === "reads" && inLayers.has(r.info.locus.layer.name) ? [r.info] : []
+		)
+	)
+	const installationListed = [...found.listing.entries()]
+		.filter(([, s]) => inLayers.has(s.name))
+		.map(([info]) => info)
+	appendAll(
+		refusals,
+		duplicateNames([...installationListed, ...readers], (info) =>
+			info.locus.kind === "reads" ? info.locus.layer : found.listing.get(info)
 		)
 	)
 	const spans = new Map<object, SourceSpan>()

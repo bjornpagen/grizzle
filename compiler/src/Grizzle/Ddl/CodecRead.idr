@@ -281,8 +281,15 @@ checkGrant rp o = case o.key of
   GrantObjKey (LockShareKey _ _) => starts "REVOKE SELECT ON TABLE "
   GrantObjKey (ColumnKey _ p t _) =>
     let rev = "REVOKE " ++ privilegeText p ++ " (" in
-    case (p, barrierViewOwnerSchema (catalogText t.schema)) of
-      (PrivSelect, Found owner) => starts (render (neHead (actingFor owner [])) ++ "; " ++ rev)
+    case (p, parse SchemaSpace (catalogText t.schema)) of
+      (PrivSelect, Found (ReaderSchema root)) =>
+        let owner = spell (Grizzle.Name.ReaderOwnerRole root)
+            acting = render (neHead (actingFor owner [])) ++ "; " ++ rev in
+        if isPrefixOf acting o.drop || isPrefixOf rev o.drop then StoredIs o
+        else refuse (AtKey "drop" :: rp) ("a drop beginning " ++ acting ++ " or " ++ rev)
+      (PrivSelect, _) => case barrierViewOwnerSchema (catalogText t.schema) of
+        Found owner => starts (render (neHead (actingFor owner [])) ++ "; " ++ rev)
+        Missing => starts rev
       _ => starts rev
   GrantObjKey (PublicRevokeKey r) =>
     if o.drop == render (publicRevokeDrop r) then StoredIs o else refuse (AtKey "drop" :: rp) ("the grant back " ++ render (publicRevokeDrop r))

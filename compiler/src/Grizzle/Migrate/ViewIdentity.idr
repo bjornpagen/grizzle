@@ -75,13 +75,20 @@ renamed content olds m binding = if memberMap (typeRelKey (bindingFrom binding))
       Found o => if isView o then Left (InvalidViewRename r) else Right m
       Missing => Right m
 
+isReaderView : StoredObject -> Bool
+isReaderView o = case (o.kind, o.key) of
+  (KView, TypeRelKey q) => case parse SchemaSpace (catalogText q.schema) of
+    Found (ReaderSchema _) => True
+    _ => False
+  _ => False
+
 destinations : List StoredObject -> List StoredObject -> Renames -> Either ViewFailure Live
 destinations old new rs = do
   olds <- byKey old
   news <- byKey new
   let content = mapFromList (map (\o => (o.key, ())) (contentObjects old))
   moves <- foldlM (renamed content olds) emptyMap (fst (renameUses rs old new))
-  Right (mapFromList [(o.key, if memberMap o.key content then contentDestination news o else destination moves news o.key)
+  Right (mapFromList [(o.key, if memberMap o.key content then contentDestination news o else if isReaderView o then readerDestination news o else destination moves news o.key)
                      | o <- old, isView o])
   where
     -- A content-addressed view: kept under its unchanged definition, recreated under another, released when gone.
@@ -89,6 +96,13 @@ destinations old new rs = do
     contentDestination news o = case lookupMap o.key news of
       Found n => if neToList n.statements == neToList o.statements then Keep o.key o.key else Recreate o.key Standing
       Missing => Release o.key
+
+    -- A leaf reader-schema view (`__grizzle__<root>__read`): kept when unchanged, recreated when its definition changes
+    -- (e.g. v5 InvokerView over SRF -> v6 ReaderBarrierView over base/import columns), retired when removed.
+    readerDestination : TotalMap ObjKey StoredObject -> StoredObject -> Destination
+    readerDestination news o = case lookupMap o.key news of
+      Found n => if neToList n.statements == neToList o.statements then Keep o.key o.key else Recreate o.key Standing
+      Missing => Retire o.key
 
     destination : TotalMap ObjKey ObjKey -> TotalMap ObjKey StoredObject -> ObjKey -> Destination
     destination moves news k = case lookupMap k moves of
@@ -102,6 +116,12 @@ move live from to =
   if memberMap to live then Left (OccupiedViewName to) else case lookupMap from live of
     Missing => Right live
     Found dest => Right (insertMap to dest (deleteMap from live))
+
+replaceViewIn : Live -> ViewObj -> Either ViewFailure Live
+replaceViewIn live v = case lookupMap (typeRelKey v.name) live of
+  Found (Recreate k Standing) => Right (insertMap (typeRelKey v.name) (Recreate k Rebuilt) live)
+  Found (Recreate k DroppedForRebuild) => Right (insertMap (typeRelKey v.name) (Recreate k Rebuilt) live)
+  _ => Right live
 
 -- CREATE cannot overwrite a tracked object. CREATE OR REPLACE preserves a view's identity.
 advanceView : Live -> DdlChange ev -> Either ViewFailure Live
@@ -122,10 +142,8 @@ advanceView live (Create o _) = case lookupMap (objKey o) live of
   Found (Recreate k _) => Left (RecreatedOutOfOrder k)
   Found _ => Left (OccupiedViewName (objKey o))
   Missing => Right live
-advanceView live (ReplaceView v) = case lookupMap (typeRelKey v.name) live of
-  Found (Recreate k Standing) => Right (insertMap (typeRelKey v.name) (Recreate k Rebuilt) live)
-  Found (Recreate k DroppedForRebuild) => Right (insertMap (typeRelKey v.name) (Recreate k Rebuilt) live)
-  _ => Right live
+advanceView live (ReplaceView v) = replaceViewIn live v
+advanceView live (TransferReplaceView v) = replaceViewIn live v
 advanceView live (AddNotValid _) = Right live
 advanceView live (ValidateConstraint _) = Right live
 advanceView live (DropConstraint _ _) = Right live
@@ -137,6 +155,7 @@ advanceView live (DropDefault _ _) = Right live
 advanceView live (DropColumn _ _ _) = Right live
 advanceView live (RenameColumn _ _ _ _ _) = Right live
 advanceView live (ReplaceFunction _) = Right live
+advanceView live (ReplaceGrant _) = Right live
 advanceView live (RevokeExecute _ _) = Right live
 advanceView live (AlterPolicy _) = Right live
 advanceView live (AlterDomainAddNotValid _ _) = Right live

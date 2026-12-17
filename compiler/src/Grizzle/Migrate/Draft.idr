@@ -36,9 +36,12 @@ import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Role
+import Grizzle.Ddl.Function
 import Grizzle.Ddl.Key
 import Grizzle.Ddl.Graph
 import Grizzle.Ddl.Codec
+import Grizzle.Ddl.Print
+import Grizzle.Ddl.Drop
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.Alter
 import Grizzle.Ddl.Law
@@ -432,17 +435,26 @@ changedRefusal : StoredObject -> Refusal
 changedRefusal o = notYet (InDescription []) (ChangingInstalled o.kind (keyParts o.key))
 
 -- A login whose session bounds (CONNECTION LIMIT, and statement_timeout for a psql login) alone changed, as the target
--- states it: altered in place when its previous stored form is exactly the target's role with its previous bounds (any
--- other change to a role is not drafted yet).
+-- states it: altered in place when its previous stored form is exactly the target's role with its previous bounds, or
+-- when a pre-v6 stored `PsqlLoginRole` (`LoginSessions`, lacking `statement_timeout`) upgrades to `PsqlSessions`.
 loginAltered : List (DbObject ev) -> StoredObject -> Lookup (DdlChange ev)
 loginAltered goal old@(MkStoredObject k KRole _ _ _ (RoleParts (LoginSessions was)) _ _ _) =
   firstFound alter goal
   where
     same : RoleObj -> Bool
     same r = storedOf {ev} (DbRole r) == old
+    sameLegacyPsql : SqlIdent -> RoleObj -> Bool
+    sameLegacyPsql n r =
+      null old.deps
+        && old.drop == render (dropSql {ev} (DbRole r))
+        && neToList old.statements == neToList (neMap render (legacyPsqlRoleSql n was))
     alter : DbObject ev -> Lookup (DdlChange ev)
     alter (DbRole (MkRoleObj n LoginRole c)) =
       if andB (roleKey n == k) (same (MkRoleObj n LoginRole was)) then Found (AlterLoginLimit (MkRoleObj n LoginRole c) IsLoginRole) else Missing
+    alter (DbRole (MkRoleObj n PsqlLoginRole s)) =
+      if andB (roleKey n == k) (sameLegacyPsql n (MkRoleObj n PsqlLoginRole s))
+        then Found (AlterLoginLimit (MkRoleObj n PsqlLoginRole s) IsPsqlLogin)
+        else Missing
     alter _ = Missing
 loginAltered goal old@(MkStoredObject k KRole _ _ _ (RoleParts (PsqlSessions wasConn wasTimeout)) _ _ _) =
   firstFound alter goal
@@ -458,24 +470,70 @@ loginAltered goal old@(MkStoredObject k KRole _ _ _ (RoleParts (PsqlSessions was
 loginAltered _ _ = Missing
 
 -- A consumer barrier view whose read edge kept its content name (`Check.Published.readViewName` v4) while its
--- publisher's source view moved under it: replaced in place (`CREATE OR REPLACE VIEW`), keeping its OID, columns,
--- owner and grants.
+-- publisher's source view moved under it, or a reader barrier view replaced in place (transferring ownership from the
+-- installer when upgrading a pre-v6 InvokerView whose stored deps held no role): keeps its OID and columns.
 viewAltered : List (DbObject ev) -> StoredObject -> Lookup (DdlChange ev)
-viewAltered goal (MkStoredObject k KView _ _ _ _ _ _ _) =
+viewAltered goal (MkStoredObject k KView ds _ _ _ _ _ _) =
   firstFound replace goal
   where
     replace : DbObject ev -> Lookup (DdlChange ev)
     replace (DbView v@(MkViewObj n ConsumerBarrierView (ImporterOwns _ _) _)) =
       if typeRelKey n == k then Found (ReplaceView v) else Missing
+    replace (DbView v@(MkViewObj n ReaderBarrierView (ReaderOwns _ _) _)) =
+      if typeRelKey n == k
+        then Found (if any isRole ds then ReplaceView v else TransferReplaceView v)
+        else Missing
     replace _ = Missing
 viewAltered _ _ = Missing
 
--- An object altered in place under its own key: a login whose CONNECTION LIMIT alone changed, or a consumer barrier
--- view whose source view moved under its unchanged read edge.
+-- A function whose CREATE FUNCTION body is identical and whose callers only grew (e.g. `no_large_object()` or a helper
+-- gaining EXECUTE for a psql login when bare views switch to ReaderBarrierView): replaced in place (`CREATE OR REPLACE
+-- FUNCTION` + `GRANT EXECUTE`), never losing OID or dependents.
+functionAltered : List (DbObject ev) -> StoredObject -> Lookup (DdlChange ev)
+functionAltered goal old@(MkStoredObject k KFunction _ _ _ (FunctionParts _ oldCallers) _ _ _) =
+  firstFound replace goal
+  where
+    replace : DbObject ev -> Lookup (DdlChange ev)
+    replace o@(DbFunction fn) =
+      let next = storedOf {ev} o
+          sameBody = neHead old.statements == neHead next.statements
+          keepsCallers = all (\r => any (\c => catalogName c == r) (fnCallers fn)) oldCallers in
+      if fnKey (fnName fn) == k && sameBody && keepsCallers
+        then Found (ReplaceFunction fn)
+        else Missing
+    replace _ = Missing
+functionAltered _ _ = Missing
+
+-- A column SELECT grant on a reader-schema view whose key and deps match while its statement/drop spelling transitions
+-- from pre-v6 installer-owned `GRANT`/`REVOKE` to `actingFor <root>__reader_owner`: re-issued in place after view
+-- ownership transfer.
+grantAltered : List (DbObject ev) -> StoredObject -> Lookup (DdlChange ev)
+grantAltered goal old@(MkStoredObject k@(GrantObjKey (ColumnKey _ PrivSelect t _)) KGrant ds _ _ _ ow _ _) =
+  case parse SchemaSpace (catalogText t.schema) of
+    Found (ReaderSchema _) => firstFound replace goal
+    _ => Missing
+  where
+    replace : DbObject ev -> Lookup (DdlChange ev)
+    replace o@(DbGrant _ g) = case storedOf {ev} o of
+      MkStoredObject nk KGrant nds _ _ _ now _ _ =>
+        if nk == k && now == ow && nds == ds
+          then Found (ReplaceGrant g)
+          else Missing
+      _ => Missing
+    replace _ = Missing
+grantAltered _ _ = Missing
+
+-- An object altered in place under its own key: a login whose session bounds changed, a consumer or reader barrier
+-- view replaced in place, a function whose callers grew with an identical body, or a reader-view grant whose owner
+-- spelling upgraded.
 inPlaceAltered : List (DbObject ev) -> StoredObject -> Lookup (DdlChange ev)
 inPlaceAltered goal o = case loginAltered goal o of
   Found c => Found c
-  Missing => viewAltered goal o
+  Missing => case viewAltered goal o of
+    Found c => Found c
+    Missing => case functionAltered goal o of
+      Found c => Found c
+      Missing => grantAltered goal o
 
 -- An object replaced under its key by one of another kind: its drop would leave the key empty while the plan runs.
 replacedRefusal : StoredObject -> Refusal

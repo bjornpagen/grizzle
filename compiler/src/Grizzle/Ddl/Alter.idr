@@ -128,7 +128,11 @@ data DdlChange : (0 ev : Evidence) -> Type where
                           -> (granted : ColumnGrants table to) -> DdlChange ev
   MoveToSchema                : (table : QualIdent) -> (schema : SqlIdent) -> DdlChange ev
   ReplaceView              : ViewObj -> DdlChange ev
+  ||| Transfers an installer-owned reader view to its barrier owner and replaces it in place (v5 -> v6 upgrade).
+  TransferReplaceView      : ViewObj -> DdlChange ev
   ReplaceFunction          : FunctionObj -> DdlChange ev
+  ||| Re-applies an existing grant under its current owner's spelling (e.g. after transferring view ownership).
+  ReplaceGrant             : {k : RoleKind} -> GrantObj k -> DdlChange ev
   ||| A caller a replaced function no longer has (CREATE OR REPLACE keeps every grant it had).
   RevokeExecute            : FunctionObj -> (role : SqlIdent) -> DdlChange ev
   AlterPolicy              : RlsPolicyObj -> DdlChange ev
@@ -206,7 +210,9 @@ printChange (RenameColumn t from to r g) =
   appendRest (appendLast (revokesOf r) (alterTable t (kws [KRename, KColumn] <~> ident from <~> kw KTo <~> ident to))) (grantsOf g)
 printChange (MoveToSchema t s)          = one (alterTable t (kws [KSet, KSchema] <~> ident s))
 printChange (ReplaceView v)             = neMap render (viewSql CreateOrReplace v)
+printChange (TransferReplaceView v)     = neMap render (transferViewSql v)
 printChange (ReplaceFunction f)         = neMap render (functionSql CreateOrReplace f)
+printChange (ReplaceGrant {k} g)        = neMap render (ddlSql {ev} (DbGrant k g))
 printChange (RevokeExecute f r)         =
   let revoke = kws [KRevoke, KExecute, KOn, KFunction] <~> signature (fnName f) (fnParams f) <~> kw KFrom <~> ident r in
   case fnSecurity f of

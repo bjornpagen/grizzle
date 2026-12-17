@@ -197,3 +197,78 @@ export const aSqlOnlyMcpEndpointIsDescribedWithEmptyTools = property.exhaust(
 		kills: []
 	}
 )
+
+export const separateInstallationsMayReuseRelationAndImportNames = property.exhaust(
+	finite((source) =>
+		source.draw(element(["cross-installation reuse", "same-installation duplicate"]))
+	),
+	{
+		needs: {},
+		situations: [],
+		check: () => (mode) =>
+			Effect.sync(() => {
+				if (mode === "cross-installation reuse") {
+					const Framework = g.relation("Framework", { id: g.str.bytes(64) }, (f) => [f.id])
+					const pubFramework = g.publish("pubFramework", Framework, (f) => [f.id])
+					const Pub = g.schema("Pub", [Framework], [pubFramework])
+					const ImportedFramework = g.import(
+						"Framework",
+						{ publication: pubFramework, definition: g.sameBundle },
+						(p) => [p.id],
+						(f) => [f.id]
+					)
+					const Con = g.schema("Con", [ImportedFramework], [])
+					const reader = g.principal("reader", Con, [], [], [], [], [], [], [], [])
+					const grant = g.grant(pubFramework, [reader])
+					const described = descOf(repoRoot, [
+						{ module: "pub.schema.ts", export: "Pub", value: Pub },
+						{ module: "con.schema.ts", export: "Con", value: Con },
+						{ module: "con.schema.ts", export: "reader", value: reader },
+						{ module: "con.schema.ts", export: "grant", value: grant }
+					])
+					assert.equal(
+						described.kind,
+						"described",
+						"separate installations may share a relation name"
+					)
+					if (described.kind !== "described") {
+						return
+					}
+					assert.equal(described.inputs.length, 2, "two installations described")
+					return
+				}
+				const FrameworkA = g.relation("Framework", { id: g.str.bytes(64) }, (f) => [f.id])
+				const FrameworkB = g.relation("Framework", { id: g.str.bytes(64) }, (f) => [f.id])
+				const Base = g.schema("Base", [FrameworkA], [])
+				const Above = g.layer("Above", [Base], [FrameworkB], [])
+				const described = descOf(repoRoot, [
+					{ module: "same.schema.ts", export: "Base", value: Base },
+					{ module: "same.schema.ts", export: "Above", value: Above }
+				])
+				assert.equal(
+					described.kind,
+					"refused",
+					"duplicate relation name in one installation is refused"
+				)
+				if (described.kind !== "refused") {
+					return
+				}
+				assert.ok(
+					Arr.some(described.refusals, (r) => r.code === "GZ0104"),
+					"duplicate relation name in one installation refuses with GZ0104"
+				)
+			}),
+		oracle: { kind: "specification", name: "per-installation duplicateNames scoping" },
+		box: "cross-installation base relation + g.import sharing a bare name vs same-installation duplicate",
+		kept: [],
+		kills: [
+			{
+				file: "packages/schema/src/desc-of.ts",
+				original:
+					"const installationListed = [...found.listing.entries()]\n\t\t.filter(([, s]) => inLayers.has(s.name))\n\t\t.map(([info]) => info)",
+				replacement: "const installationListed = [...found.listing.keys()]",
+				why: "Checking duplicateNames across all installations would reject a consumer installation importing a published relation under its bare name."
+			}
+		]
+	}
+)

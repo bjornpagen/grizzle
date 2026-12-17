@@ -108,6 +108,7 @@ advanceRoles destination sc (DropStored obj) = case obj.kind of
     (ks, Found current) => if ks == current then Right (forget obj.key sc) else Left (DroppedUsesDiffer obj.key)
     (_ :: _, Missing) => Left (DroppedUsesDiffer obj.key)
 advanceRoles {ev} _ sc (ReplaceFunction f) = replaceUses {ev} sc (DbFunction f)
+advanceRoles {ev} _ sc (ReplaceGrant {k} g) = replaceUses {ev} sc (DbGrant k g)
 advanceRoles _ sc (RevokeExecute _ r) =
   if memberMap (roleKey r) sc.names then Right sc else Left (MissingRole (roleKey r))
 advanceRoles {ev} _ sc (AlterPolicy p) = replaceUses {ev} sc (DbRlsPolicy p)
@@ -123,7 +124,8 @@ advanceRoles _ rs (DropColumn _ _ _) = Right rs
 advanceRoles _ rs (RenameTable _ _) = Right rs
 advanceRoles _ rs (RenameColumn _ _ _ _ _) = Right rs
 advanceRoles _ rs (MoveToSchema _ _) = Right rs
-advanceRoles _ rs (ReplaceView _) = Right rs
+advanceRoles {ev} _ sc (ReplaceView v) = replaceUses {ev} sc (DbView v)
+advanceRoles {ev} _ sc (TransferReplaceView v) = replaceUses {ev} sc (DbView v)
 advanceRoles _ rs (AlterDomainAddNotValid _ _) = Right rs
 advanceRoles _ rs (AlterDomainValidate _ _) = Right rs
 advanceRoles _ rs (AlterDomainDropCheck _ _) = Right rs

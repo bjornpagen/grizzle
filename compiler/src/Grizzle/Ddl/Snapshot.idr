@@ -20,6 +20,7 @@ import Grizzle.Encoding.Sha256
 import Grizzle.Encoding.Text
 import Grizzle.Name
 import Grizzle.Ddl.Key
+import Grizzle.Ddl.Role
 import Grizzle.Ddl.Codec
 import Grizzle.Ddl.CodecRead
 import Grizzle.Desc.Ast
@@ -463,9 +464,33 @@ readContract rp v =
         let c = MkInstallationContract (m ::: rest) p in
         if contractId c == i then StoredIs c else refuse (AtKey "id" :: rp) "the framed SHA-256 of its members")))
 
+-- Legacy v5 snapshots recorded `psqlLogins` entries with `["connections", "name", "principals"]` before
+-- `statementTimeoutMillis` became a required member. Carry those snapshots forward by supplying the default
+-- `statementTimeoutMillis` in canonical member order before strict decoding (live compile requests bypass readDesc).
+normalizeLegacyPsqlLogin : Json -> Json
+normalizeLegacyPsqlLogin (JObject [("connections", c), ("name", n), ("principals", ps)]) =
+  JObject [("connections", c), ("name", n), ("principals", ps), ("statementTimeoutMillis", JInt (natToInteger defaultPsqlStatementTimeoutMillis))]
+normalizeLegacyPsqlLogin v = v
+
+normalizeLegacySchema : Json -> Json
+normalizeLegacySchema (JObject ms) = JObject (map patch ms)
+  where
+    patch : (String, Json) -> (String, Json)
+    patch ("psqlLogins", JArray xs) = ("psqlLogins", JArray (map normalizeLegacyPsqlLogin xs))
+    patch kv = kv
+normalizeLegacySchema v = v
+
+normalizeLegacyDesc : Json -> Json
+normalizeLegacyDesc (JObject ms) = JObject (map patch ms)
+  where
+    patch : (String, Json) -> (String, Json)
+    patch ("schemas", JArray xs) = ("schemas", JArray (map normalizeLegacySchema xs))
+    patch kv = kv
+normalizeLegacyDesc v = v
+
 -- The description's own reader (Desc.Decode.decodeDescription) names its failing node below the member.
 readDesc : List JsonSegment -> Json -> StoredRead SemanticDesc
-readDesc rp v = case decodeDescription v of
+readDesc rp v = case decodeDescription (normalizeLegacyDesc v) of
   Right d => StoredIs d
   Left (p, what) => refuse (reverse p ++ rp) what
 

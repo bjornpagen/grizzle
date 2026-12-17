@@ -102,6 +102,19 @@ export
 psqlStatementTimeout : Desc.PositiveInt -> Sql
 psqlStatementTimeout t = setTo (StatementTimeout, nat (integerToNat t.value))
 
+||| The pre-statement_timeout statements of a `PsqlLoginRole` as v5 snapshots recorded them (used by `Migrate.Draft`
+||| to verify a legacy `LoginSessions` stored role differs only by the added `statement_timeout`).
+export
+legacyPsqlRoleSql : SqlIdent -> ConnLimit -> NonEmpty Sql
+legacyPsqlRoleSql n c =
+  MkNonEmpty (kws [KCreate, KRole] <~> ident n <~> roleAttributes PsqlLoginRole <~> connectionLimit c)
+    (map (\st => kws [KAlter, KRole] <~> ident n <~> setTo st)
+      ([ psqlReadOnly
+       , (DefaultTransactionIsolation, plain PlainReadCommitted)
+       , (IdleSessionTimeout, nat loginIdleSessionTimeoutMillis)
+       , (IdleInTransactionSessionTimeout, nat loginIdleInTransactionTimeoutMillis) ]
+       ++ psqlSearchPath n))
+
 roleSql : RoleObj -> NonEmpty Sql
 roleSql (MkRoleObj n LoginRole c) =
   MkNonEmpty (kws [KCreate, KRole] <~> ident n <~> roleAttributes LoginRole <~> connectionLimit c)
@@ -356,6 +369,16 @@ viewSql mode (MkViewObj name _ owner query) = case owner of
         , kws [KReset, KRole]
         , kws [KRevoke, KCreate, KOn, KSchema] <~> ident name.schema <~> kw KFrom <~> ident o
         , kw KRevoke <~> ident o <~> kws [KFrom, KCurrentUser] ]
+
+||| Replaces an existing installer-owned v5 reader `InvokerView` with its v6 `ReaderOwnerRole`-owned
+||| `ReaderBarrierView` (`DROP VIEW` as installer clears legacy `security_invoker`, domain-typed SRF columns, and
+||| installer-granted ACLs; `viewSql CreateNew` immediately recreates the barrier view as `<root>__reader_owner` in the
+||| same transaction, followed by `ReplaceGrant` re-issuing column SELECT grants as `<root>__reader_owner`).
+export
+transferViewSql : ViewObj -> NonEmpty Sql
+transferViewSql v@(MkViewObj name _ (ReaderOwns _ _) _) =
+  MkNonEmpty (kws [KDrop, KView] <~> qual name) (neToList (viewSql CreateNew v))
+transferViewSql v = viewSql CreateOrReplace v
 
 -- Functions ---------------------------------------------------------------------------------------------------------
 
