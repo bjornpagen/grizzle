@@ -296,9 +296,11 @@ export const everyCallLeasesWithinItsDeadlineAndAFrozenInstanceHoldsNoSession = 
 		kills: [
 			{
 				file: "packages/run/src/lessor.ts",
-				original: "\t\topener.end(client)\n\t}\n\t/**\n\t * One opening.",
-				replacement: "\t}\n\t/**\n\t * One opening.",
-				why: "A session whose call ended would stay open with no one to take it: a frozen instance would hold it."
+				original:
+					'\t\tif (closed || policy.kind === "none" || policy.maxIdle <= 0 || policy.idleMillis <= 0) {\n\t\t\topener.end(client)\n\t\t\treturn\n\t\t}',
+				replacement:
+					'\t\tif (closed || policy.kind === "none" || policy.maxIdle <= 0 || policy.idleMillis <= 0) {\n\t\t\treturn\n\t\t}',
+				why: "A session whose call ended on a Freezable host would stay open with no one to take it: a frozen instance would hold it."
 			},
 			{
 				file: "packages/run/src/lessor.ts",

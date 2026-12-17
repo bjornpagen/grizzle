@@ -3,8 +3,10 @@
  * instances of a deployment, each its own layer, run more calls at once than the login's CONNECTION LIMIT admits, and
  * - every call answers within its deadline: a call refused for the budget (53300) waits for a hand-back in its instance
  *   or opens again, never failing while the deadline lasts;
- * - once the calls have ended, the server holds no session of the login while every instance is still built, so an
- *   instance frozen between requests (a Vercel function, `Freezable`) holds none, on either host kind.
+ * - on a `Freezable` host (a Vercel function), the server holds zero sessions of the login once calls end even while
+ *   every instance remains built;
+ * - on a `LongLived` host, idle retention stays bounded per instance while layers live and drops to zero as soon as
+ *   their scope closes (`closeAll`).
  *
  * The login is a role of each case's own, LOGIN with the limit, that inherits the web fixture's login's grants: a role is
  * the cluster's, so a limit on the shared fixture login would bound every other test's sessions.
@@ -64,11 +66,13 @@ const installed = Template.database({
 		})
 })
 
-/** The case's login's CONNECTION LIMIT. */
-const limit = 2
+/** The case's login's CONNECTION LIMIT on a Freezable host (strictly fewer than `instances`). */
+const freezableLimit = 2
+/** The case's login's CONNECTION LIMIT on a LongLived host (fewer than total concurrent calls, above per-instance idle retention). */
+const longLivedLimit = 4
 /** The deployment's instances, each its own layer and lessor. */
 const instances = 3
-/** The calls each instance runs at once: together more than the limit admits. */
+/** The calls each instance runs at once: together more than either limit admits. */
 const callsPerInstance = 3
 
 type HostKind = Host["tag"]
@@ -79,19 +83,20 @@ const asSuperuser = <R extends Pg.QueryResultRow>(
 	database: string,
 	text: string,
 	values: ReadonlyArray<unknown>
-): Effect.Effect<Pg.QueryResult<R>> => {
-	const client = new Pg.Client({
-		host: member.socket,
-		port: member.port,
-		user: bootstrapSuperuser(),
-		database
+): Effect.Effect<Pg.QueryResult<R>> =>
+	Effect.suspend(() => {
+		const client = new Pg.Client({
+			host: member.socket,
+			port: member.port,
+			user: bootstrapSuperuser(),
+			database
+		})
+		return Effect.acquireUseRelease(
+			Effect.promise(() => client.connect()),
+			() => Effect.promise(() => client.query<R>(text, [...values])),
+			() => Effect.promise(() => client.end())
+		)
 	})
-	return Effect.acquireUseRelease(
-		Effect.promise(() => client.connect()),
-		() => Effect.promise(() => client.query<R>(text, [...values])),
-		() => Effect.promise(() => client.end())
-	)
-}
 
 /** Every call of several instances answers under the login's limit, and no instance holds a session once they end. */
 export const everyCallLeasesWithinItsDeadlineAndNoInstanceHoldsASessionAfterIt = property.exhaust(
@@ -104,6 +109,7 @@ export const everyCallLeasesWithinItsDeadlineAndNoInstanceHoldsASessionAfterIt =
 			(kind) =>
 				Effect.scoped(
 					Effect.gen(function* () {
+						const limit = kind === "Freezable" ? freezableLimit : longLivedLimit
 						const clone = yield* db
 						const member = clone.member
 						const drawn = yield* Random.nextIntBetween(0, Number.MAX_SAFE_INTEGER)
@@ -141,47 +147,63 @@ export const everyCallLeasesWithinItsDeadlineAndNoInstanceHoldsASessionAfterIt =
 							kind === "LongLived"
 								? { tag: "LongLived" }
 								: { tag: "Freezable", waitUntil: () => undefined }
-						/** Each instance, signed in as its own role (a member of the web login), serving the web login's programs. */
-						const built = yield* Effect.forEach(Arr.range(1, instances), (i) =>
-							Layer.build(
-								NodeDb.layer({
-									login: { ...web, name: role },
-									reach: reachOf(member, clone.name, { tag: "Direct" }, memberCa),
-									credential: {
-										tag: "Password",
-										secret: () => Effect.succeed(Redacted.make("web"))
-									},
-									host,
-									deploymentId: `d_lease_${String(i)}`
-								})
-							).pipe(
-								Effect.map((services) =>
-									Context.make(QueryDb.of(web.name), Context.get(services, QueryDb.of(role)))
+						yield* Effect.scoped(
+							Effect.gen(function* () {
+								const built = yield* Effect.forEach(Arr.range(1, instances), (i) =>
+									Layer.build(
+										NodeDb.layer({
+											login: { ...web, name: role },
+											reach: reachOf(member, clone.name, { tag: "Direct" }, memberCa),
+											credential: {
+												tag: "Password",
+												secret: () => Effect.succeed(Redacted.make("web"))
+											},
+											host,
+											deploymentId: `d_lease_${String(i)}`
+										})
+									).pipe(
+										Effect.map((services) =>
+											Context.make(QueryDb.of(web.name), Context.get(services, QueryDb.of(role)))
+										)
+									)
 								)
-							)
-						)
-						const answered = yield* Effect.forEach(
-							built,
-							(services) =>
-								Effect.forEach(
-									Arr.range(1, callsPerInstance),
-									() =>
-										Effect.result(
-											read(titles, { standard: "S.1" }, principal(author, { sub: "user_1" })).pipe(
-												Deadline.within(Duration.seconds(20)),
-												Effect.provideContext(services)
-											)
+								const answered = yield* Effect.forEach(
+									built,
+									(services) =>
+										Effect.forEach(
+											Arr.range(1, callsPerInstance),
+											() =>
+												Effect.result(
+													read(
+														titles,
+														{ standard: "S.1" },
+														principal(author, { sub: "user_1" })
+													).pipe(
+														Deadline.within(Duration.seconds(20)),
+														Effect.provideContext(services)
+													)
+												),
+											{ concurrency: "unbounded" }
 										),
 									{ concurrency: "unbounded" }
-								),
-							{ concurrency: "unbounded" }
+								)
+								for (const outcome of Arr.flatten(answered)) {
+									assert.ok(
+										Result.isSuccess(outcome),
+										`a call over ${String(instances * callsPerInstance)} at once and a limit of ${String(limit)} answers within its deadline: ${Result.isFailure(outcome) ? `${outcome.failure._tag} ${"detail" in outcome.failure ? outcome.failure.detail : ""}` : ""}`
+									)
+								}
+								if (kind === "Freezable") {
+									yield* noneHeld
+								} else {
+									const held = yield* sessions
+									assert.ok(
+										held <= instances,
+										`LongLived idle retention stays bounded by instances (${String(held)} <= ${String(instances)})`
+									)
+								}
+							})
 						)
-						for (const outcome of Arr.flatten(answered)) {
-							assert.ok(
-								Result.isSuccess(outcome),
-								`a call over ${String(instances * callsPerInstance)} at once and a limit of ${String(limit)} answers within its deadline: ${Result.isFailure(outcome) ? `${outcome.failure._tag} ${"detail" in outcome.failure ? outcome.failure.detail : ""}` : ""}`
-							)
-						}
 						yield* noneHeld
 					})
 				),
@@ -194,9 +216,11 @@ export const everyCallLeasesWithinItsDeadlineAndNoInstanceHoldsASessionAfterIt =
 		kills: [
 			{
 				file: "packages/run/src/lessor.ts",
-				original: "\t\topener.end(client)\n\t}",
-				replacement: "\t}",
-				why: "A session no call waits for would be kept open, so an instance would hold idle sessions between calls."
+				original:
+					'\t\tif (closed || policy.kind === "none" || policy.maxIdle <= 0 || policy.idleMillis <= 0) {\n\t\t\topener.end(client)\n\t\t\treturn\n\t\t}',
+				replacement:
+					'\t\tif (closed || policy.kind === "none" || policy.maxIdle <= 0 || policy.idleMillis <= 0) {\n\t\t\treturn\n\t\t}',
+				why: "A session on a Freezable host (policy none) would stay open with no one to take it, holding idle sessions between calls."
 			},
 			{
 				file: "packages/run/src/lessor.ts",

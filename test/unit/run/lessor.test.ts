@@ -1,0 +1,658 @@
+/**
+ * Session leasing and warm idle reuse (packages/run/src/lessor.ts, layers.ts):
+ * - `idlePolicyOf` maps `Freezable` always to `{ kind: "none" }` and `LongLived` to a bounded policy that stays
+ *   strictly below a login's server-wide budget even at rolling-deploy peak;
+ * - `lessorOf` obeys a pure reference model across LIFO reuse, LRU eviction at `maxIdle`, `idleMillis` expiry via
+ *   Effect's `Clock`, immediate eviction on `watchIdle` socket death (both async and synchronous), forced `destroy` on
+ *   `lessor.end` (never parked), and complete teardown on `closeAll`;
+ * - Under `53300` contention on a shared server budget, waiters on the same instance take handed-back or newly parked
+ *   sessions immediately, and `idleMillis` expiry on one `LongLived` instance frees server slots to unblock another.
+ *
+ * Oracle: pure state-machine model over the drawn operation sequences, driven deterministically by `TestClock`.
+ */
+import { assert } from "@bjornpagen/testing/assert"
+import { type Reached } from "@bjornpagen/testing/features"
+import { array, element, finite, type Gen, int } from "@bjornpagen/testing/gen"
+import { type Case, property } from "@bjornpagen/testing/property"
+import {
+	Array as Arr,
+	Clock,
+	Context,
+	Duration,
+	Effect,
+	Exit,
+	Fiber,
+	Number as Num,
+	Scheduler
+} from "effect"
+import { TestClock } from "effect/testing"
+import { idlePolicyOf } from "#run/layers.ts"
+import { type Host, type IdlePolicy, lessorOf } from "#run/lessor.ts"
+import { SqlStateCode } from "#run/sqlstate.ts"
+
+/** A simulated PostgreSQL `53300` (`too_many_connections`) startup refusal. */
+const tooManyConnectionsError = (): Error =>
+	Object.assign(new Error("too many connections for role"), {
+		severity: "FATAL",
+		code: SqlStateCode.TooManyConnections
+	})
+
+/** Resolves after `millis` on `context`'s `Clock`, keeping unit tests deterministic under `TestClock`. */
+const delayOn = (context: Context.Context<never>, millis: number): Promise<void> =>
+	Effect.runPromiseWith(context)(Duration.millis(millis).pipe(Effect.sleep))
+
+/** Captures `Clock` and `Scheduler` from the active Effect fiber for deterministic test openers. */
+const clockContext: Effect.Effect<Context.Context<never>> = Effect.gen(function* () {
+	const clock = yield* Clock.Clock
+	const scheduler = yield* Scheduler.Scheduler
+	return Context.make(Clock.Clock, clock).pipe(Context.add(Scheduler.Scheduler, scheduler))
+})
+
+const hostKinds = ["LongLived", "Freezable"] as const
+
+/** `idlePolicyOf` holds `Freezable` at zero idle sessions and bounds `LongLived` idle slots by connection budget. */
+export const idlePolicyMatchesHostKindAndBoundedFraction = property.exhaust(
+	finite((source) => ({
+		hostKind: source.draw(element(hostKinds)),
+		connections: source.draw(element([0, 1, 2, 8, 15, 16, 31, 32, 40, 48, 64, 100, 128] as const))
+	})),
+	{
+		needs: {},
+		situations: [],
+		check:
+			() =>
+			({ hostKind, connections }) =>
+				Effect.sync(() => {
+					const host: Host =
+						hostKind === "LongLived"
+							? { tag: "LongLived" }
+							: { tag: "Freezable", waitUntil: () => undefined }
+					const policy = idlePolicyOf(host, connections)
+					if (hostKind === "Freezable") {
+						assert.deepEqual(
+							policy,
+							{ kind: "none" },
+							"Freezable host never retains idle sessions regardless of connections"
+						)
+						return
+					}
+					if (connections <= 0) {
+						assert.deepEqual(
+							policy,
+							{ kind: "none" },
+							"LongLived host with zero connections retains no idle sessions"
+						)
+						return
+					}
+					const expectedMaxIdle = Num.clamp(Math.floor(connections / 16), {
+						minimum: 1,
+						maximum: 4
+					})
+					assert.deepEqual(
+						policy,
+						{ kind: "bounded", maxIdle: expectedMaxIdle, idleMillis: 15_000 },
+						`LongLived host with ${String(connections)} connections uses bounded idle policy`
+					)
+					if (connections >= 16) {
+						assert.ok(
+							12 * expectedMaxIdle <= 0.75 * connections,
+							`12 rolling-deploy tasks * ${String(expectedMaxIdle)} <= 75% of ${String(connections)}`
+						)
+					}
+				}),
+		oracle: {
+			kind: "specification",
+			name: "Freezable -> none; LongLived -> bounded(clamp(floor(connections / 16), 1, 4), 15_000 ms)"
+		},
+		box: "both host kinds across connection limits from 0 to 128",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/layers.ts",
+				original: '\t\tcase "Freezable":\n\t\t\treturn { kind: "none" }',
+				replacement:
+					'\t\tcase "Freezable":\n\t\t\treturn { kind: "bounded", maxIdle: 1, idleMillis: longLivedIdleMillis }',
+				why: "Freezable hosts would retain idle sessions and leak connections while frozen."
+			},
+			{
+				file: "packages/run/src/layers.ts",
+				original: "const longLivedMaxIdleCeiling = 4",
+				replacement: "const longLivedMaxIdleCeiling = 10",
+				why: "High-limit logins would park more than 4 idle sessions per task."
+			},
+			{
+				file: "packages/run/src/layers.ts",
+				original: "const longLivedIdleMillis = 15_000",
+				replacement: "const longLivedIdleMillis = 60_000",
+				why: "Idle sessions would stay parked far past the 15 s eviction window."
+			}
+		]
+	}
+)
+
+type Action =
+	| { readonly tag: "AcquireGive" }
+	| { readonly tag: "AcquireEnd" }
+	| { readonly tag: "BurstGive"; readonly count: number }
+	| { readonly tag: "KillIdle"; readonly pick: "oldest" | "newest" }
+	| { readonly tag: "GiveAlreadyDead" }
+	| { readonly tag: "AdvanceHalf" }
+	| { readonly tag: "AdvanceFull" }
+	| { readonly tag: "CloseAll" }
+
+const actionGen: Gen<Action> = (source) => {
+	switch (source.draw(int(0, 7))) {
+		case 0:
+			return { tag: "AcquireGive" }
+		case 1:
+			return { tag: "AcquireEnd" }
+		case 2:
+			return { tag: "BurstGive", count: source.draw(int(2, 5)) }
+		case 3:
+			return { tag: "KillIdle", pick: source.draw(element(["oldest", "newest"] as const)) }
+		case 4:
+			return { tag: "GiveAlreadyDead" }
+		case 5:
+			return { tag: "AdvanceHalf" }
+		case 6:
+			return { tag: "AdvanceFull" }
+		default:
+			return { tag: "CloseAll" }
+	}
+}
+
+interface ModelIdle {
+	readonly id: number
+	readonly expiresAt: number
+}
+
+interface ModelState {
+	nextId: number
+	now: number
+	closed: boolean
+	readonly idle: Array<ModelIdle>
+	readonly ended: Array<number>
+	readonly destroyed: Array<number>
+}
+
+interface WatchedClient {
+	readonly id: number
+	readonly onDead: () => void
+}
+
+const modelAcquire = (model: ModelState): number => {
+	const warm = model.idle.pop()
+	if (warm !== undefined) {
+		return warm.id
+	}
+	model.nextId += 1
+	return model.nextId
+}
+
+const modelGive = (model: ModelState, policy: IdlePolicy, id: number): void => {
+	if (model.closed || policy.kind === "none" || policy.maxIdle <= 0 || policy.idleMillis <= 0) {
+		model.ended.push(id)
+		return
+	}
+	while (model.idle.length >= policy.maxIdle) {
+		const oldest = model.idle.shift()
+		if (oldest !== undefined) {
+			model.ended.push(oldest.id)
+		}
+	}
+	model.idle.push({ id, expiresAt: model.now + policy.idleMillis })
+}
+
+const modelAdvance = (model: ModelState, delta: number): void => {
+	model.now += delta
+	for (let i = 0; i < model.idle.length;) {
+		const entry = model.idle[i]
+		if (entry !== undefined && entry.expiresAt <= model.now) {
+			model.idle.splice(i, 1)
+			model.ended.push(entry.id)
+		} else {
+			i += 1
+		}
+	}
+}
+
+const modelCloseAll = (model: ModelState): void => {
+	model.closed = true
+	for (let entry = model.idle.pop(); entry !== undefined; entry = model.idle.pop()) {
+		model.ended.push(entry.id)
+	}
+}
+
+type LessorSituation =
+	| "none policy ends immediately"
+	| "LIFO warm reuse from multi-entry idle stack"
+	| "LRU eviction on maxIdle overflow"
+	| "async dead-socket eviction"
+	| "sync dead-socket refusal on full stack"
+	| "idleMillis TTL expiry"
+	| "closeAll drains active idle sessions"
+	| "give after closeAll ends immediately"
+
+const lessorSituations: ReadonlyArray<Reached<LessorSituation>> = [
+	"none policy ends immediately",
+	"LIFO warm reuse from multi-entry idle stack",
+	"LRU eviction on maxIdle overflow",
+	"async dead-socket eviction",
+	"sync dead-socket refusal on full stack",
+	"idleMillis TTL expiry",
+	"closeAll drains active idle sessions",
+	"give after closeAll ends immediately"
+]
+
+/**
+ * Over arbitrary operation sequences on `none` and `bounded` policies, `lessorOf` matches the pure LIFO/LRU/TTL/socket
+ * reference model on every opened, reused, gracefully ended, force-destroyed and watched session.
+ */
+export const lifoReuseLruEvictionDeadSocketsAndTeardownMatchTheModel = property.explore(
+	(source) => {
+		const policyKind = source.draw(element(["none", "bounded"] as const))
+		const maxIdle = source.draw(int(1, 4))
+		const idleMillis = source.draw(int(40, 200))
+		const policy: IdlePolicy =
+			policyKind === "none" ? { kind: "none" } : { kind: "bounded", maxIdle, idleMillis }
+		const actions = source.draw(array(actionGen, { min: 1, max: 20 }))
+		return { policy, idleMillis, actions }
+	},
+	{
+		needs: {},
+		situations: lessorSituations,
+		check:
+			(_, c: Case<LessorSituation>) =>
+			({ policy, idleMillis, actions }) =>
+				Effect.gen(function* () {
+					let nextId = 0
+					const ended: Array<number> = []
+					const destroyed: Array<number> = []
+					const watched: Array<WatchedClient> = []
+					const alreadyDead = new Set<number>()
+					const lessor = lessorOf<number>(
+						{
+							open: () => {
+								nextId += 1
+								return Promise.resolve(nextId)
+							},
+							end: (id) => {
+								ended.push(id)
+							},
+							destroy: (id) => {
+								destroyed.push(id)
+							},
+							watchIdle: (id, onDead) => {
+								if (alreadyDead.has(id)) {
+									onDead()
+									return () => undefined
+								}
+								const entry: WatchedClient = { id, onDead }
+								watched.push(entry)
+								return () => {
+									const at = watched.indexOf(entry)
+									if (at >= 0) {
+										watched.splice(at, 1)
+									}
+								}
+							}
+						},
+						policy
+					)
+					const model: ModelState = {
+						nextId: 0,
+						now: 0,
+						closed: false,
+						idle: [],
+						ended: [],
+						destroyed: []
+					}
+					const assertAligned = (step: string): void => {
+						assert.equal(nextId, model.nextId, `${step}: total opens match model`)
+						assert.deepEqual(ended, model.ended, `${step}: graceful ends match model`)
+						assert.deepEqual(destroyed, model.destroyed, `${step}: forced destroys match model`)
+						assert.deepEqual(
+							Arr.map(watched, (w) => w.id),
+							Arr.map(model.idle, (e) => e.id),
+							`${step}: active idle watchers match model idle stack`
+						)
+					}
+					for (const [stepIndex, action] of actions.entries()) {
+						const step = `step ${String(stepIndex)} (${action.tag})`
+						switch (action.tag) {
+							case "AcquireGive": {
+								const hadMultipleIdle = model.idle.length >= 2
+								const actualId = yield* lessor.acquire
+								const expectedId = modelAcquire(model)
+								assert.equal(actualId, expectedId, `${step}: LIFO acquire id`)
+								if (hadMultipleIdle) {
+									c.note("LIFO warm reuse from multi-entry idle stack")
+								}
+								const wasClosed = model.closed
+								lessor.give(actualId)
+								modelGive(model, policy, expectedId)
+								if (policy.kind === "none") {
+									c.note("none policy ends immediately")
+								}
+								if (wasClosed && policy.kind === "bounded") {
+									c.note("give after closeAll ends immediately")
+								}
+								break
+							}
+							case "AcquireEnd": {
+								const actualId = yield* lessor.acquire
+								const expectedId = modelAcquire(model)
+								assert.equal(actualId, expectedId, `${step}: acquire before error`)
+								lessor.end(actualId)
+								model.destroyed.push(expectedId)
+								break
+							}
+							case "BurstGive": {
+								const acquiredActual: Array<number> = []
+								const acquiredExpected: Array<number> = []
+								for (let k = 0; k < action.count; k += 1) {
+									acquiredActual.push(yield* lessor.acquire)
+									acquiredExpected.push(modelAcquire(model))
+								}
+								assert.deepEqual(acquiredActual, acquiredExpected, `${step}: burst acquire ids`)
+								for (const [i, id] of acquiredActual.entries()) {
+									const overflows =
+										!model.closed &&
+										policy.kind === "bounded" &&
+										model.idle.length >= policy.maxIdle
+									lessor.give(id)
+									modelGive(model, policy, Arr.getUnsafe(acquiredExpected, i))
+									if (overflows) {
+										c.note("LRU eviction on maxIdle overflow")
+									}
+								}
+								break
+							}
+							case "KillIdle": {
+								if (model.idle.length > 0) {
+									const idx = action.pick === "oldest" ? 0 : model.idle.length - 1
+									const targetWatcher = Arr.getUnsafe(watched, idx)
+									const targetModel = Arr.getUnsafe(model.idle, idx)
+									assert.equal(targetWatcher.id, targetModel.id, `${step}: watched id matches`)
+									targetWatcher.onDead()
+									model.idle.splice(idx, 1)
+									model.destroyed.push(targetModel.id)
+									targetWatcher.onDead()
+									c.note("async dead-socket eviction")
+								}
+								break
+							}
+							case "GiveAlreadyDead": {
+								const healthyActual = yield* lessor.acquire
+								const healthyExpected = modelAcquire(model)
+								const deadActual = yield* lessor.acquire
+								const deadExpected = modelAcquire(model)
+								assert.equal(healthyActual, healthyExpected, `${step}: healthy acquire id`)
+								assert.equal(deadActual, deadExpected, `${step}: dead acquire id`)
+								lessor.give(healthyActual)
+								modelGive(model, policy, healthyExpected)
+								const fullBefore =
+									!model.closed && policy.kind === "bounded" && model.idle.length >= policy.maxIdle
+								alreadyDead.add(deadActual)
+								lessor.give(deadActual)
+								if (model.closed || policy.kind === "none") {
+									model.ended.push(deadExpected)
+								} else {
+									model.destroyed.push(deadExpected)
+									if (fullBefore) {
+										c.note("sync dead-socket refusal on full stack")
+									}
+								}
+								break
+							}
+							case "AdvanceHalf": {
+								const delta = Math.max(1, Math.floor(idleMillis / 2))
+								const beforeEnded = model.ended.length
+								yield* TestClock.adjust(Duration.millis(delta))
+								modelAdvance(model, delta)
+								if (model.ended.length > beforeEnded) {
+									c.note("idleMillis TTL expiry")
+								}
+								break
+							}
+							case "AdvanceFull": {
+								const beforeEnded = model.ended.length
+								yield* TestClock.adjust(Duration.millis(idleMillis))
+								modelAdvance(model, idleMillis)
+								if (model.ended.length > beforeEnded) {
+									c.note("idleMillis TTL expiry")
+								}
+								break
+							}
+							case "CloseAll": {
+								const hadIdle = model.idle.length > 0
+								lessor.closeAll()
+								modelCloseAll(model)
+								lessor.closeAll()
+								if (hadIdle) {
+									c.note("closeAll drains active idle sessions")
+								}
+								break
+							}
+						}
+						assertAligned(step)
+					}
+					lessor.closeAll()
+					modelCloseAll(model)
+					assertAligned("final closeAll")
+				}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped),
+		oracle: {
+			kind: "second-implementation",
+			name: "pure LIFO/LRU/TTL/socket-watch reference model"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/lessor.ts",
+				original:
+					"\tconst takeIdle = (): IdleTake<C> => {\n\t\tfor (let entry = idle.pop(); entry !== undefined; entry = idle.pop()) {",
+				replacement:
+					"\tconst takeIdle = (): IdleTake<C> => {\n\t\tfor (let entry = idle.shift(); entry !== undefined; entry = idle.shift()) {",
+				why: "Popping FIFO instead of LIFO cools the hottest prepared-statement session instead of reusing MRU."
+			},
+			{
+				file: "packages/run/src/lessor.ts",
+				original: "const oldest = idle.shift()",
+				replacement: "const oldest = idle.pop()",
+				why: "Evicting MRU instead of LRU on overflow drops the warmest session."
+			},
+			{
+				file: "packages/run/src/lessor.ts",
+				original:
+					"\t\tconst detach = opener.watchIdle(client, () => {\n\t\t\tif (claim()) {\n\t\t\t\topener.destroy(client)\n\t\t\t}\n\t\t})",
+				replacement: "\t\tconst detach = opener.watchIdle(client, () => undefined)",
+				why: "Dead sockets stay parked in idle and get handed out to the next caller."
+			},
+			{
+				file: "packages/run/src/lessor.ts",
+				original:
+					"\t\tcancelTimer = startIdleTimer(timerContext, policy.idleMillis, () => {\n\t\t\tif (claim()) {\n\t\t\t\topener.end(client)\n\t\t\t}\n\t\t})",
+				replacement: "\t\tcancelTimer = () => undefined",
+				why: "Idle expiry timers never fire, leaking idle sessions indefinitely."
+			},
+			{
+				file: "packages/run/src/lessor.ts",
+				original:
+					'\t\tif (closed || policy.kind === "none" || policy.maxIdle <= 0 || policy.idleMillis <= 0) {',
+				replacement:
+					'\t\tif (policy.kind === "none" || policy.maxIdle <= 0 || policy.idleMillis <= 0) {',
+				why: "Clients returned after closeAll would re-park into a closed lessor and leak timers/sockets."
+			},
+			{
+				file: "packages/run/src/lessor.ts",
+				original:
+					"\tconst closeAll = (): void => {\n\t\tclosed = true\n\t\tfor (let entry = idle.pop(); entry !== undefined; entry = idle.pop()) {\n\t\t\tif (entry.claim()) {\n\t\t\t\topener.end(entry.client)\n\t\t\t}\n\t\t}\n\t}",
+				replacement: "\tconst closeAll = (): void => {\n\t\tclosed = true\n\t}",
+				why: "Scope teardown would leave parked idle sessions and timers running."
+			}
+		]
+	}
+)
+
+/**
+ * On a shared bounded server budget (`53300`), idle retention on one `LongLived` instance releases slots within
+ * `idleMillis` to unblock a contending instance, and within one instance a waiting caller always receives a handed-back
+ * session before it can park idle.
+ */
+export const boundedIdleExpiryUnblocksContendingInstanceAndWaitersPreemptIdle = property.exhaust(
+	finite((source) => ({
+		serverLimit: source.draw(int(1, 2)),
+		idleMillis: source.draw(element([60, 120] as const))
+	})),
+	{
+		needs: {},
+		situations: [],
+		check:
+			() =>
+			({ serverLimit, idleMillis }) =>
+				Effect.gen(function* () {
+					const ctx = yield* clockContext
+					const openMillis = 10
+					let activeServerConnections = 0
+					let nextId = 0
+					let refused53300 = 0
+					const makeOpener = () => ({
+						open: (): Promise<number> =>
+							delayOn(ctx, openMillis).then(() => {
+								if (activeServerConnections >= serverLimit) {
+									refused53300 += 1
+									throw tooManyConnectionsError()
+								}
+								activeServerConnections += 1
+								nextId += 1
+								return nextId
+							}),
+						end: (_id: number): void => {
+							activeServerConnections -= 1
+						},
+						destroy: (_id: number): void => {
+							activeServerConnections -= 1
+						},
+						watchIdle: (_id: number, _onDead: () => void) => () => undefined
+					})
+					const policy: IdlePolicy = { kind: "bounded", maxIdle: serverLimit, idleMillis }
+					const instanceA = lessorOf<number>(makeOpener(), policy)
+					const instanceB = lessorOf<number>(makeOpener(), policy)
+
+					const heldByA: Array<number> = []
+					const acquireAFibers = yield* Effect.forEach(
+						Array.from({ length: serverLimit }, (_, i) => i),
+						() => Effect.forkChild(instanceA.acquire)
+					)
+					yield* TestClock.adjust(Duration.millis(openMillis))
+					for (const f of acquireAFibers) {
+						heldByA.push(yield* Fiber.join(f))
+					}
+					assert.equal(activeServerConnections, serverLimit, "instance A fills the server limit")
+
+					const waiterOnA = yield* Effect.forkChild(instanceA.acquire)
+					yield* TestClock.adjust(Duration.millis(openMillis))
+					assert.ok(refused53300 >= 1, "waiter on A hits 53300 while limit is full")
+					const handedId = Arr.getUnsafe(heldByA, 0)
+					instanceA.give(handedId)
+					const receivedByWaiter = yield* Fiber.join(waiterOnA)
+					assert.equal(
+						receivedByWaiter,
+						handedId,
+						"give() hands directly to a waiting caller on the same instance before parking idle"
+					)
+
+					instanceA.give(receivedByWaiter)
+					for (const id of Arr.drop(heldByA, 1)) {
+						instanceA.give(id)
+					}
+					assert.equal(
+						activeServerConnections,
+						serverLimit,
+						"instance A holds all slots idle until idleMillis elapses"
+					)
+
+					const fiberB = yield* Effect.forkChild(instanceB.acquire)
+					yield* TestClock.adjust(Duration.millis(openMillis))
+					const beforeExpiry = yield* Fiber.await(fiberB).pipe(Effect.timeoutOption(Duration.zero))
+					assert.equal(
+						beforeExpiry._tag,
+						"None",
+						"instance B is still waiting while instance A holds idle sessions"
+					)
+
+					for (let step = 0; step < 20; step += 1) {
+						yield* TestClock.adjust(
+							Duration.millis(Math.max(openMillis, Math.ceil(idleMillis / 2)))
+						)
+					}
+					const exitB = yield* Fiber.await(fiberB)
+					assert.ok(
+						Exit.isSuccess(exitB),
+						"instance B acquires cleanly after instance A's idle sessions expire"
+					)
+					instanceB.give(exitB.value)
+					instanceA.closeAll()
+					instanceB.closeAll()
+					assert.equal(
+						activeServerConnections,
+						0,
+						"all server connections close cleanly after closeAll"
+					)
+
+					let concurrentOpenCount = 0
+					const concurrentLessor = lessorOf<number>(
+						{
+							open: (): Promise<number> => {
+								concurrentOpenCount += 1
+								if (concurrentOpenCount === 1) {
+									return Promise.resolve(1)
+								}
+								return delayOn(ctx, openMillis).then(() => {
+									throw tooManyConnectionsError()
+								})
+							},
+							end: () => undefined,
+							destroy: () => undefined,
+							watchIdle: () => () => undefined
+						},
+						{ kind: "bounded", maxIdle: 2, idleMillis }
+					)
+					const firstSession = yield* concurrentLessor.acquire
+					const caller2 = yield* Effect.forkChild(concurrentLessor.acquire)
+					yield* TestClock.adjust(Duration.millis(Math.floor(openMillis / 2)))
+					concurrentLessor.give(firstSession)
+					yield* TestClock.adjust(Duration.millis(openMillis - Math.floor(openMillis / 2)))
+					const drained = yield* Fiber.await(caller2).pipe(Effect.timeoutOption(Duration.zero))
+					assert.ok(
+						drained._tag === "Some" &&
+							Exit.isSuccess(drained.value) &&
+							drained.value.value === firstSession,
+						"caller hitting 53300 immediately drains a session parked idle while its opening was in flight"
+					)
+					concurrentLessor.closeAll()
+				}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped),
+		oracle: {
+			kind: "specification",
+			name: "idle expiry releases server connection budget back to contending instances; waiters and post-53300 drain preempt sleeping"
+		},
+		box: "shared server limits 1..2 with idleMillis 60 and 120 across two LongLived instances under TestClock",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/lessor.ts",
+				original:
+					"\t\tfor (let w = waiters.shift(); w !== undefined; w = waiters.shift()) {\n\t\t\tif (w.take(client)) {\n\t\t\t\treturn\n\t\t\t}\n\t\t}",
+				replacement: "\t\tvoid waiters",
+				why: "Parking a session instead of waking a waiting caller leaves same-instance waiters stuck on 53300."
+			},
+			{
+				file: "packages/run/src/lessor.ts",
+				original:
+					'\t\t\tconst warm = takeIdle()\n\t\t\tif (warm.tag === "Hit") {\n\t\t\t\treturn Effect.succeed<Handed<C>>({ tag: "Handed", client: warm.client })\n\t\t\t}',
+				replacement: "\t\t\tvoid takeIdle",
+				why: "A caller hitting 53300 after a sibling parked an idle session would sleep for the full backoff pause instead of taking the parked session immediately."
+			}
+		]
+	}
+)

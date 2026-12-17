@@ -1,0 +1,454 @@
+/**
+ * Warm idle session reuse on PostgreSQL 19 for `Host = LongLived` (packages/run/src/lessor.ts, layers.ts):
+ * - Sequential `read` and `write` calls on one `LongLived` `NodeDb.layer` reuse the exact same `pg_backend_pid()`,
+ *   keep named prepared statements (`s_*`) warm with zero `42P05` errors, and preserve `SET LOCAL` role and
+ *   `grizzle_r.claims` isolation between calls;
+ * - Warm calls on `LongLived` spend strictly less CPU than cold `Freezable` calls and stay well under the cold
+ *   connect-cost floor (test/pg/run/connect-cost.test.ts), while `Freezable` holds zero idle sessions between calls;
+ * - Terminating the parked idle backend (`pg_terminate_backend`) triggers `watchIdle` socket eviction immediately so
+ *   the very next call opens a fresh healthy backend (`newPid !== killedPid`) and succeeds on the first try;
+ * - Closing the layer's scope (`closeAll`) ends every parked idle backend cleanly (`pg_stat_activity` drops to 0).
+ *
+ * @unit warm idle session reuse and socket eviction (packages/run/src/lessor.ts, layers.ts)
+ * @scope one database of the test cluster per case, one dedicated login role per case over TLS loopback
+ */
+import {
+	Deadline,
+	type Host,
+	NodeDb,
+	principal,
+	QueryDb,
+	read,
+	write
+} from "@bjornpagen/grizzle-run"
+import { assert } from "@bjornpagen/testing/assert"
+import { awaitFact } from "@bjornpagen/testing/fact"
+import { element, finite } from "@bjornpagen/testing/gen"
+import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
+import { property } from "@bjornpagen/testing/property"
+import { Database, Template, type TemplateDatabase } from "@bjornpagen/testing/resources"
+import {
+	Array as Arr,
+	Context,
+	Duration,
+	Effect,
+	FileSystem,
+	Layer,
+	Option,
+	Order,
+	Random,
+	Redacted,
+	String as Str
+} from "effect"
+import * as Pg from "pg"
+import { align, author, titles, web } from "#run-fixtures/web.schema.g.js"
+import { memberCa, reachOf } from "#test/pg/run/reach.fixtures.ts"
+
+/**
+ * The CPU a worker may spend building the template: the web fixture installed.
+ *
+ * @limitKind provisional
+ * @owner the runtime's PostgreSQL tests (test/pg/run)
+ * @unit milliseconds of CPU
+ * @scope one template build of the web fixture
+ * @guards a build that hangs holds a worker without bound
+ * @measure measure web.install.sql build CPU on this machine and replace with measured
+ * @origin matches test/pg/run/connect-cost.test.ts templateBudgetMillis
+ * @recorded 2026-12-17
+ */
+const templateBudgetMillis = 30_000
+
+/**
+ * Median CPU budget for one warm reused `LongLived` read on loopback (client + backend CPU): a warm call skips TCP,
+ * TLS 1.3 ML-KEM/X25519, SCRAM-SHA-256 4096-iteration PBKDF2, backend fork, and SQL Parse, so its CPU is a small
+ * fraction of `connect-cost.test.ts`'s 25 ms cold open floor.
+ *
+ * @limitKind derived
+ * @owner the runtime's long-lived session lessor (packages/run/src/lessor.ts, layers.ts)
+ * @unit milliseconds of CPU, median of sequential warm reads (client user+system plus backend `/proc/<pid>/schedstat`
+ *   delta)
+ * @scope one warm `read(titles, ...)` over TLS loopback on a reused `LongLived` `pg.Client`
+ * @derivation a warm extended-protocol Bind+Execute+Sync pipeline does none of the 25 ms cold-open CPU budget
+ *   (connect-cost.test.ts openBudgetMillis); one-fifth of that floor (5 ms) gives generous headroom for loopback TLS
+ *   record encryption while proving the cold open path was bypassed
+ */
+const warmCallBudgetMillis = 5
+
+/** How many sequential warm reads the median CPU measurement covers. */
+const warmSamples = 31
+
+/** How many sequential cold `Freezable` reads the cold comparison covers. */
+const coldSamples = 7
+
+/** Exact unit conversion from microseconds (`process.cpuUsage`) to milliseconds. */
+const microsPerMilli = 1_000
+
+/** Exact unit conversion from nanoseconds (`/proc/<pid>/schedstat`) to milliseconds. */
+const nanosPerMilli = 1_000_000
+
+const installFile = new URL("../../../packages/run/test/fixtures/web.install.sql", import.meta.url)
+	.pathname
+
+const installed = Template.database({
+	declaredIn: import.meta,
+	name: "web-warm-reuse",
+	content: "packages/run/test/fixtures/web.install.sql",
+	from: Template.cluster,
+	budget: templateBudgetMillis,
+	build: (target: TemplateDatabase) =>
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
+			const sql = yield* Effect.orDie(fs.readFileString(installFile))
+			const client = new Pg.Client({
+				host: target.member.socket,
+				port: target.member.port,
+				user: bootstrapSuperuser(),
+				database: target.name
+			})
+			yield* Effect.acquireUseRelease(
+				Effect.promise(() => client.connect()),
+				() => Effect.promise(() => client.query(sql)),
+				() => Effect.promise(() => client.end())
+			)
+		})
+})
+
+const asSuperuser = <R extends Pg.QueryResultRow>(
+	member: { readonly socket: string; readonly port: number },
+	database: string,
+	text: string,
+	values: ReadonlyArray<unknown>
+): Effect.Effect<Pg.QueryResult<R>> =>
+	Effect.suspend(() => {
+		const client = new Pg.Client({
+			host: member.socket,
+			port: member.port,
+			user: bootstrapSuperuser(),
+			database
+		})
+		return Effect.acquireUseRelease(
+			Effect.promise(() => client.connect()),
+			() => Effect.promise(() => client.query<R>(text, [...values])),
+			() => Effect.promise(() => client.end())
+		)
+	})
+
+const backendCpuNanos = (fs: FileSystem.FileSystem, pid: number): Effect.Effect<number> =>
+	fs.readFileString(`/proc/${String(pid)}/schedstat`).pipe(
+		Effect.orDie,
+		Effect.map((schedstat) => Number(Arr.getUnsafe(Str.split(Str.trim(schedstat), " "), 0)))
+	)
+
+const medianOf = (values: ReadonlyArray<number>): number =>
+	Arr.getUnsafe(Arr.sort(values, Order.Number), Math.floor(values.length / 2))
+
+/**
+ * On live PostgreSQL 19 over TLS loopback, `LongLived` reuses one backend across sequential reads and writes with
+ * warm prepared statements, clean `SET LOCAL` role/claims isolation, sub-floor warm CPU, immediate eviction on
+ * `pg_terminate_backend`, and zero held backends after scope close; `Freezable` holds zero idle sessions between calls.
+ */
+export const longLivedReusesWarmBackendsEvictsKilledSocketsAndBeatsColdConnectCost =
+	property.exhaust(
+		finite((source) => source.draw(element(["tls loopback"] as const))),
+		{
+			needs: { db: Database.fresh(installed) },
+			situations: [],
+			check:
+				({ db }) =>
+				() =>
+					Effect.scoped(
+						Effect.gen(function* () {
+							const clone = yield* db
+							const member = clone.member
+							assert.equal(member.tls.kind, "tls", "the test cluster serves TLS")
+							const fs = yield* FileSystem.FileSystem
+							const drawn = yield* Random.nextIntBetween(0, Number.MAX_SAFE_INTEGER)
+							const role = `l_warm_${String(drawn)}`
+							yield* Effect.acquireRelease(
+								asSuperuser(
+									member,
+									clone.name,
+									`CREATE ROLE "${role}" LOGIN NOINHERIT NOBYPASSRLS PASSWORD 'web' CONNECTION LIMIT 8; GRANT "${web.name}" TO "${role}" WITH INHERIT TRUE, SET TRUE; ALTER ROLE "${role}" SET plan_cache_mode = force_generic_plan; INSERT INTO qti."Item" (id, title, standard) VALUES ('i_w1', 'Warm One', 'S.1'), ('i_w2', 'Warm Two', 'S.1')`,
+									[]
+								),
+								() =>
+									asSuperuser(
+										member,
+										clone.name,
+										"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = $1",
+										[role]
+									).pipe(
+										Effect.andThen(asSuperuser(member, clone.name, `DROP ROLE "${role}"`, [])),
+										Effect.ignore
+									)
+							)
+							const activePids = asSuperuser<{ pid: number; state: string }>(
+								member,
+								clone.name,
+								"SELECT pid, coalesce(state, '') AS state FROM pg_stat_activity WHERE usename = $1 ORDER BY pid",
+								[role]
+							).pipe(Effect.map((r) => Arr.map(r.rows, (row) => row.pid)))
+							const noneHeld = awaitFact(
+								activePids.pipe(
+									Effect.map((pids) => (pids.length === 0 ? Option.some(undefined) : Option.none()))
+								)
+							)
+							const reach = reachOf(member, clone.name, { tag: "Direct" }, memberCa)
+							const credential = {
+								tag: "Password" as const,
+								secret: () => Effect.succeed(Redacted.make("web"))
+							}
+							const buildLayer = (host: Host, deploymentId: string) =>
+								Layer.build(
+									NodeDb.layer({
+										login: { ...web, name: role },
+										reach,
+										credential,
+										host,
+										deploymentId
+									})
+								).pipe(
+									Effect.map((services) => ({
+										services: Context.make(
+											QueryDb.of(web.name),
+											Context.get(services, QueryDb.of(role))
+										),
+										session: Context.get(services, QueryDb.of(role))
+									}))
+								)
+
+							const user1 = principal(author, { sub: "user_1" })
+							const user2 = principal(author, { sub: "user_2" })
+
+							const freezableClientCpu = yield* Effect.scoped(
+								Effect.gen(function* () {
+									const { services } = yield* buildLayer(
+										{ tag: "Freezable", waitUntil: () => undefined },
+										"d_warm_freezable"
+									)
+									const coldPids: Array<number> = []
+									const samples: Array<number> = []
+									for (let i = 0; i < coldSamples; i += 1) {
+										const before = process.cpuUsage()
+										const got = yield* read(titles, { standard: "S.1" }, user1).pipe(
+											Deadline.within(Duration.seconds(10)),
+											Effect.provideContext(services)
+										)
+										const own = process.cpuUsage(before)
+										assert.deepEqual(got, ["Warm One", "Warm Two"], "Freezable read returns rows")
+										samples.push((own.user + own.system) / microsPerMilli)
+										yield* noneHeld
+										coldPids.push(i)
+									}
+									assert.equal(coldPids.length, coldSamples, "Freezable completed every cold call")
+									return medianOf(samples)
+								})
+							)
+
+							yield* Effect.scoped(
+								Effect.gen(function* () {
+									const { services, session } = yield* buildLayer(
+										{ tag: "LongLived" },
+										"d_warm_longlived"
+									)
+									const firstRead = yield* read(titles, { standard: "S.1" }, user1).pipe(
+										Deadline.within(Duration.seconds(10)),
+										Effect.provideContext(services)
+									)
+									assert.deepEqual(
+										firstRead,
+										["Warm One", "Warm Two"],
+										"initial LongLived read returns expected rows"
+									)
+									const pidsAfterFirst = yield* activePids
+									assert.equal(
+										pidsAfterFirst.length,
+										1,
+										"LongLived retains exactly one idle backend after first sequential call"
+									)
+									const pid1 = Arr.getUnsafe(pidsAfterFirst, 0)
+
+									const aligned1 = yield* write(align, { item: "i_w1" }, user1).pipe(
+										Deadline.within(Duration.seconds(10)),
+										Effect.provideContext(services)
+									)
+									assert.deepEqual(
+										aligned1,
+										{ item: "i_w1", standard: "S.1" },
+										"write on reused LongLived session succeeds"
+									)
+									const aligned2 = yield* write(align, { item: "i_w2" }, user2).pipe(
+										Deadline.within(Duration.seconds(10)),
+										Effect.provideContext(services)
+									)
+									assert.deepEqual(
+										aligned2,
+										{ item: "i_w2", standard: "S.1" },
+										"second write with distinct principal succeeds without 42P05"
+									)
+									assert.deepEqual(
+										yield* activePids,
+										[pid1],
+										"reads and writes reused exact same backend pid1 with zero new opens"
+									)
+
+									const warmTotalCpu: Array<number> = []
+									const warmClientCpu: Array<number> = []
+									for (let i = 0; i < warmSamples; i += 1) {
+										const who = i % 2 === 0 ? user1 : user2
+										const backendBefore = yield* backendCpuNanos(fs, pid1)
+										const ownBefore = process.cpuUsage()
+										const got = yield* read(titles, { standard: "S.1" }, who).pipe(
+											Deadline.within(Duration.seconds(10)),
+											Effect.provideContext(services)
+										)
+										const own = process.cpuUsage(ownBefore)
+										const backendAfter = yield* backendCpuNanos(fs, pid1)
+										assert.deepEqual(got, ["Warm One", "Warm Two"], "warm read returns exact rows")
+										const clientMs = (own.user + own.system) / microsPerMilli
+										const totalMs = clientMs + (backendAfter - backendBefore) / nanosPerMilli
+										warmClientCpu.push(clientMs)
+										warmTotalCpu.push(totalMs)
+									}
+									assert.deepEqual(
+										yield* activePids,
+										[pid1],
+										"all 31 sequential warm reads ran on pid1 with zero new backend opens"
+									)
+									const medianWarmTotal = medianOf(warmTotalCpu)
+									const medianWarmClient = medianOf(warmClientCpu)
+									assert.ok(
+										medianWarmTotal <= warmCallBudgetMillis,
+										`warm LongLived read median CPU ${medianWarmTotal.toFixed(2)} ms <= ${String(warmCallBudgetMillis)} ms`
+									)
+									assert.ok(
+										medianWarmClient < freezableClientCpu,
+										`warm LongLived client CPU (${medianWarmClient.toFixed(2)} ms) beats cold Freezable (${freezableClientCpu.toFixed(2)} ms)`
+									)
+
+									const inspectIsolation = (setSub: string) =>
+										Effect.acquireUseRelease(
+											session.transport.acquire,
+											(lease) =>
+												Effect.gen(function* () {
+													assert.equal(
+														lease.connection.key.pid,
+														pid1,
+														"direct acquire reuses warm pid1"
+													)
+													const results = yield* Effect.promise(() =>
+														Promise.all([
+															lease.connection.utility("BEGIN"),
+															lease.connection.utility(
+																"SELECT current_user, coalesce(current_setting('grizzle_r.claims', true), ''), pg_backend_pid()::text, count(*)::text FROM pg_prepared_statements WHERE name LIKE 's_%'"
+															),
+															lease.connection.statement(
+																"",
+																"SELECT set_config('role', $1, true), set_config('grizzle_r.claims', $2, true)",
+																["r_qti_author", JSON.stringify({ sub: setSub })]
+															),
+															lease.connection.utility("COMMIT")
+														])
+													)
+													return Arr.getUnsafe(Arr.getUnsafe(results, 1).rows, 0)
+												}),
+											(lease) => lease.release("clean")
+										)
+
+									const beforeCall1 = yield* inspectIsolation("user_iso_1")
+									assert.equal(
+										Arr.getUnsafe(beforeCall1, 0),
+										role,
+										"role resets to login role between transactions"
+									)
+									assert.equal(
+										Arr.getUnsafe(beforeCall1, 1),
+										"",
+										"grizzle_r.claims is empty before SET LOCAL"
+									)
+									assert.equal(
+										Number(Arr.getUnsafe(beforeCall1, 2)),
+										pid1,
+										"pg_backend_pid() confirms exact pid1"
+									)
+									assert.ok(
+										Number(Arr.getUnsafe(beforeCall1, 3)) >= 2,
+										"named prepared statements stay warm in pg_prepared_statements on pid1"
+									)
+
+									const beforeCall2 = yield* inspectIsolation("user_iso_2")
+									assert.equal(
+										Arr.getUnsafe(beforeCall2, 0),
+										role,
+										"SET LOCAL role from prior transaction did not leak across reused session"
+									)
+									assert.equal(
+										Arr.getUnsafe(beforeCall2, 1),
+										"",
+										"SET LOCAL grizzle_r.claims from prior transaction did not leak across reused session"
+									)
+
+									yield* asSuperuser(member, clone.name, "SELECT pg_terminate_backend($1)", [pid1])
+									yield* noneHeld
+									yield* Effect.yieldNow
+
+									const afterKill = yield* read(titles, { standard: "S.1" }, user1).pipe(
+										Deadline.within(Duration.seconds(10)),
+										Effect.provideContext(services)
+									)
+									assert.deepEqual(
+										afterKill,
+										["Warm One", "Warm Two"],
+										"first call after pg_terminate_backend succeeds immediately on a fresh session"
+									)
+									const pidsAfterKill = yield* activePids
+									assert.equal(
+										pidsAfterKill.length,
+										1,
+										"one fresh idle backend is parked after recovery"
+									)
+									const pid2 = Arr.getUnsafe(pidsAfterKill, 0)
+									assert.ok(
+										pid2 !== pid1,
+										`evicted dead backend ${String(pid1)} was replaced by fresh backend ${String(pid2)}`
+									)
+								})
+							)
+
+							const closedPromptly = yield* noneHeld.pipe(Effect.timeoutOption(Duration.seconds(2)))
+							assert.equal(
+								closedPromptly._tag,
+								"Some",
+								"scope close ends every parked idle backend promptly instead of waiting for idleMillis"
+							)
+						})
+					),
+			oracle: {
+				kind: "specification",
+				name: "PostgreSQL 19 pg_backend_pid(), pg_prepared_statements, pg_stat_activity, SET LOCAL isolation, and pg_terminate_backend recovery"
+			},
+			box: "sequential reads, writes, role/claims isolation, warm CPU, pg_terminate_backend eviction and scope teardown on TLS loopback PostgreSQL 19",
+			kept: [],
+			kills: [
+				{
+					file: "packages/run/src/layers.ts",
+					original:
+						'\t\tcase "LongLived": {\n\t\t\tif (connections <= 0) {\n\t\t\t\treturn { kind: "none" }\n\t\t\t}',
+					replacement: '\t\tcase "LongLived": {\n\t\t\treturn { kind: "none" }',
+					why: "Disabling bounded idle policy on LongLived prevents backend PID reuse and prepared statement caching."
+				},
+				{
+					file: "packages/run/src/layers.ts",
+					original: '\t\t\t\tclient.on("error", dead)\n\t\t\t\tclient.on("end", dead)',
+					replacement: "\t\t\t\tvoid dead",
+					why: "Skipping watchIdle listeners leaves terminated idle backends parked so the next call fails instead of opening a fresh session."
+				},
+				{
+					file: "packages/run/src/layers.ts",
+					original: "(lessor) => Effect.sync(lessor.closeAll)",
+					replacement: "() => Effect.void",
+					why: "Omitting closeAll from the layer scope finalizer leaks idle PostgreSQL backends past scope close."
+				}
+			]
+		}
+	)
