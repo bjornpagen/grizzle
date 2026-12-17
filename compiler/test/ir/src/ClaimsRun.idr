@@ -40,12 +40,12 @@ import Grizzle.Desc.History
 -- A held claim forged outside the check: its constructor is Check.Claims' own.
 failing "MkHeldClaim"
   forgedHeld : (p : Decl (envOf s) KPrincipal) -> (c : Decl (envOf s) KClaims) -> ClaimField s c -> HeldClaim s p
-  forgedHeld p c f = MkHeldClaim c ?held f
+  forgedHeld p c f = MkHeldClaim c () f
 
 -- A field forged outside the check.
 failing "MkClaimField"
   forgedField : (c : Decl (envOf s) KClaims) -> ClaimField s c
-  forgedField c = MkClaimField ?name ?type
+  forgedField c = MkClaimField () ()
 
 -- A policy's rows forged outside the check, claims and all: its constructor is Check.Access's own.
 failing "RowsWhere"

@@ -44,10 +44,9 @@ import TestDesc
 0 Ev : Evidence
 Ev = NoBodies
 
-target : RootName -> String -> List (DbObject Ev) -> Target Ev
-target r tag objs =
-  let cat = MkCatalogue [] [] in
-  MkTarget r testDesc AdviceOff (singleContract (MkMember (testLogin "l__test__app") (sha256Utf8 tag))) [] objs cat (plannedOf cat) (committedOwn cat) emptyCodebook [] []
+target : RobustPlan (MkCatalogue [] []) -> Committed -> RootName -> String -> List (DbObject Ev) -> Target Ev
+target rp cm r tag objs =
+  MkTarget r testDesc AdviceOff (singleContract (MkMember (testLogin "l__test__app") (sha256Utf8 tag))) [] objs (MkCatalogue [] []) rp cm emptyCodebook [] []
 
 required : Outcome a -> IO a
 required (Done x) = pure x
@@ -84,6 +83,8 @@ main = do
   pg <- assumePg19
   let (IsIdentName q, IsIdentName a, IsIdentName who, IsIdentName ops) =
          (identName "Qti", identName "App", identName "Reader", identName "Ops") | _ => exitFailure
+  rp <- required (plannedOf (MkCatalogue [] []))
+  cm <- required (committedOwn (MkCatalogue [] []))
   let reader = roleRef (MkRoleObj (spell (Name.ReadRole q who)) Role.ReadRole ())
       login = roleRef (MkRoleObj (spell (Name.LoginRole q a)) Role.LoginRole (MkConnLimit 4 Refl Refl))
       psqlLogin = roleRef (MkRoleObj (spell (Name.PsqlLoginRole q ops)) Role.PsqlLoginRole (MkConnLimit 2 Refl Refl))
@@ -91,10 +92,10 @@ main = do
       grant = DbGrant Role.LoginRole (GrantConnect login)
       psqlGrant = DbGrant Role.PsqlLoginRole (GrantConnect psqlLogin)
       common = [schema, DbRole (MkRoleObj (roleIdent reader) Role.ReadRole ())]
-      start = target q "old" common
-      middle = target q "new" (common ++ [grant, DbMembership (MkMembershipObj reader login),
+      start = target rp cm q "old" common
+      middle = target rp cm q "new" (common ++ [grant, DbMembership (MkMembershipObj reader login),
                             DbRole (MkRoleObj (roleIdent login) Role.LoginRole (MkConnLimit 4 Refl Refl))])
-      withPsql = target q "psql" (common ++ [psqlGrant,
+      withPsql = target rp cm q "psql" (common ++ [psqlGrant,
                             DbRole (MkRoleObj (roleIdent psqlLogin) Role.PsqlLoginRole (MkConnLimit 2 Refl Refl))])
       held = storedOf {ev=Ev} grant
       user = storedOf {ev=Ev} (DbRole (MkRoleObj (roleIdent login) Role.LoginRole (MkConnLimit 4 Refl Refl)))

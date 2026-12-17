@@ -307,7 +307,7 @@ export const doorResources: McpResources = {
 
 /** The caller's verified payload: the JSON object of the test's `x-door-token` header as a credential's claims. */
 const doorSessions: Sessions<never> = {
-	endpoint: (request) => tokenOf(request),
+	endpoint: (request, decode) => Effect.map(tokenOf(request), decode),
 	mcp: (request) => tokenOf(request)
 }
 

@@ -103,20 +103,19 @@ user s = case identName s of
   IsIdentName u => Done u
   NotIdentName _ => Internal (MkIce InTestDriver (Unadmitted (AdmittedName WholeInstallation)))
 
--- A parameter as a placeholder variable: a scalar x__1, a relation parameter's one array x__4.
-placeholderParam : {0 a : Nat} -> (k : (ParamKind r)) -> Outcome (ParamSql a k)
-placeholderParam (ParamScalar _) = Done (EVar (spell (Variable 1)))
-placeholderParam (ParamRows _) = Done (RowArray (EVar (spell (Variable 4))))
-placeholderParam (ParamPage _) = Done (EVar (spell (Variable 1)))
-
 -- A read spelled as a prepared statement: a relation parameter's arrays are its parameters in heading order; no
 -- scalar parameter, claim or stamp is read by these programs.
 spellingOf : CheckedSchema -> (CatalogRender r) -> Watched -> (Spelling r)
 spellingOf cs cat w = MkSpelling cat stmt (constraintRefIdent cs) Grizzle.Ddl.ConstraintName.computedCheckIdent w
   where
     stmt : {0 a : Nat} -> ClaimSide -> (StatementSpelling r) a
-    stmt _ = MkStatementSpelling (\_, _ => Done (EVar (spell (Variable 0)))) (\_, k => placeholderParam k)
-               (\_ => Done (EVar (spell (Variable 3)))) (Done (EVar (spell (Variable 2))))
+    stmt _ = MkStmtSpelling
+               (\_, _ => Done (EVar (spell (Variable 0))))
+               (\_, _ => Done (EVar (spell (Variable 1))))
+               (\_, _ => Done (RowArray (EVar (spell (Variable 4)))))
+               (\_ => Done (EVar (spell (Variable 1))))
+               (\_ => Done (EVar (spell (Variable 3))))
+               (Done (EVar (spell (Variable 2))))
 
 renderOf : (cs : CheckedSchema) -> Outcome (CatalogRender (rosterOf (envOf cs)))
 renderOf cs = andThen (user "timeback") (\root =>
@@ -863,34 +862,34 @@ lookupChecks pg d = case (checkSchema pg) (unspanned d (MkEmitMap [])) of
             [_] => []
             _ => ["Review's one native foreign key is not found"])
           Missing => ["probe.desc declares no Review"])
-    ++ (case paramAt {r = EmptyRoster} [SplitColumn 0 (MkAttribute (Authored (identLit (userNameLit "sku"))) TyInt4), ScalarArg "n" TyInt4] (ByName "absent") (ParamScalar TyInt4) of
+    ++ (case scalarParamAt {r = EmptyRoster} [SplitColumn 0 (MkAttribute (Authored (identLit (userNameLit "sku"))) TyInt4), ScalarArg "n" TyInt4] "absent" TyInt4 of
           Internal _ => []
           Done e => ["an unbound scalar parameter spells " ++ printExpr e ++ ", not an internal error"]
           Refused _ => ["an unbound scalar parameter is refused, not an internal error"])
-    ++ (case paramAt {r = EmptyRoster} [SplitColumn 0 (MkAttribute (Authored (identLit (userNameLit "sku"))) TyInt4), ScalarArg "n" TyInt4] (ByName "n") (ParamScalar TyInt4) of
+    ++ (case scalarParamAt {r = EmptyRoster} [SplitColumn 0 (MkAttribute (Authored (identLit (userNameLit "sku"))) TyInt4), ScalarArg "n" TyInt4] "n" TyInt4 of
           Done e => if printExpr e == "$2" then [] else ["the scalar parameter n spells " ++ printExpr e ++ ", not $2"]
           _ => ["the bound scalar parameter n is not spelled"])
-    ++ (case paramAt {r = EmptyRoster} [ScalarArg "n" TyInt4] (ByName "n") (ParamScalar TyText) of
+    ++ (case scalarParamAt {r = EmptyRoster} [ScalarArg "n" TyInt4] "n" TyText of
           Internal _ => []
           _ => ["a scalar parameter read at another type than its slot's is spelled, not an internal error"])
     ++ (case (relationNamed cs (MkQualName shop (userNameLit "Review")), relationNamed cs (MkQualName shop (userNameLit "Product"))) of
-          (Found rg, Found pg) => (case paramAt [ScalarArg "n" TyInt4] (ByName "absent") (ParamRows (heading (envOf cs) rg)) of
+          (Found rg, Found pg) => (case rowsParamAt [ScalarArg "n" TyInt4] (ByName "absent") (heading (envOf cs) rg) of
               Internal _ => []
               Done _ => ["an unbound relation parameter spells an array, not an internal error"]
               Refused _ => ["an unbound relation parameter is refused, not an internal error"])
-            ++ (case paramAt [RowsArg "rows" (heading (envOf cs) pg)] (ByName "rows") (ParamRows (heading (envOf cs) rg)) of
+            ++ (case rowsParamAt [RowsArg "rows" (heading (envOf cs) pg)] (ByName "rows") (heading (envOf cs) rg) of
               Internal _ => []
               _ => ["a relation parameter read at another heading than its own is spelled, not an internal error"])
             -- ROW-ABI: a relation parameter is one array of its heading's row type
-            ++ (case paramAt [RowsArg "rows" (heading (envOf cs) rg)] (ByName "rows") (ParamRows (heading (envOf cs) rg)) of
+            ++ (case rowsParamAt [RowsArg "rows" (heading (envOf cs) rg)] (ByName "rows") (heading (envOf cs) rg) of
               Done (RowArray e) => if printExpr e == "$1" then [] else ["the relation parameter rows spells " ++ printExpr e ++ ", not $1"]
               Done (ColumnArrays _) => ["the relation parameter rows spells one array a field, not one row array"]
               _ => ["the bound relation parameter rows is not spelled"])
-            ++ (case paramAt (map ParentField (heading (envOf cs) rg).attributes) ParentKey (ParamRows (heading (envOf cs) rg)) of
+            ++ (case rowsParamAt (map ParentField (heading (envOf cs) rg).attributes) ParentKey (heading (envOf cs) rg) of
               Done (ColumnArrays es) => if length (forget es) == length (heading (envOf cs) rg).attributes then [] else ["a child's parent rows spell " ++ show (length (forget es)) ++ " arrays, not one per parent column"]
               Done (RowArray _) => ["a child's parent rows spell one row array, not one array a parent column"]
               _ => ["a child's parent rows are not spelled"])
-            ++ (case paramAt [RowsArg "rows" (heading (envOf cs) rg)] ParentKey (ParamRows (heading (envOf cs) rg)) of
+            ++ (case rowsParamAt [RowsArg "rows" (heading (envOf cs) rg)] ParentKey (heading (envOf cs) rg) of
               Internal _ => []
               _ => ["an author's relation parameter is read as a child's parent rows"])
           _ => ["probe.desc declares no Review or no Product"])

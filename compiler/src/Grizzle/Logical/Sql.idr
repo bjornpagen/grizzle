@@ -93,13 +93,6 @@ data RowsBound : Nat -> Type where
   ColumnArrays : List1 (SqlExpr ar NotNull) -> RowsBound ar
   RowArray : SqlExpr ar NotNull -> RowsBound ar
 
-||| The SQL a parameter of its kind is bound as.
-public export
-ParamSql : Nat -> ParamKind r -> Type
-ParamSql ar (ParamScalar _) = SqlExpr ar NotNull
-ParamSql ar (ParamRows _) = RowsBound ar
-ParamSql ar (ParamPage _) = SqlExpr ar NotNull
-
 ||| What a statement's parameter is looked up by: a program's parameter (or a split read's rows) by its name, a nested
 ||| read's parent rows, which no name spells, or a page's own (its PageParam names which).
 public export
@@ -121,15 +114,20 @@ rowsKey RowsOfParent = ParentKey
 rowsKey (RowsAdded q) = AddedKey q
 
 ||| One statement's half of a rendering, the lowering's, complete for every statement (no default to forget):
-||| `stmtColumn row attr` is attribute `attr` (by position) of the context's row `row`; its parameters, the claims
-||| accessor and the transaction-time stamp as that statement binds them. Each answers its SQL or an internal error:
-||| a term reading what its statement does not bind is a compiler bug, never a name PostgreSQL is left to refuse.
+||| `stmtColumn row attr` is attribute `attr` (by position) of the context's row `row`; its scalar, relation and page
+||| parameters, the claims accessor and the transaction-time stamp as that statement binds them. Each answers its SQL
+||| or an internal error: a term reading what its statement does not bind is a compiler bug, never a name PostgreSQL is
+||| left to refuse.
 public export
 record StatementSpelling (0 r : Roster) (ar : Nat) where
-  constructor MkStatementSpelling
+  constructor MkStmtSpelling
   stmtColumn : Nat -> Nat -> Outcome (SqlExpr ar NotNull)
-  ||| A parameter, by its name, as the statement binds it (its kind's SQL).
-  stmtParam : ParamKey -> (k : ParamKind r) -> Outcome (ParamSql ar k)
+  ||| A scalar parameter, by its name and type, as the statement binds it.
+  stmtScalarParam : String -> ScalarTy r -> Outcome (SqlExpr ar NotNull)
+  ||| A relation parameter, by its key and heading, as the statement binds its rows.
+  stmtRowsParam : ParamKey -> Heading r -> Outcome (RowsBound ar)
+  ||| A page statement's own parameter, as the statement binds it.
+  stmtPageParam : PageParam r -> Outcome (SqlExpr ar NotNull)
   ||| A claim as the statement reads it: its accessor, named by the claim's checked names (no name is parsed here).
   stmtClaim : (ClaimSpec r) -> Outcome (SqlExpr ar NotNull)
   stmtTransactionTime : Outcome (SqlExpr ar NotNull)
@@ -243,7 +241,7 @@ mutual
   export
   exprSql : SqlRender r ar -> Expr {r} ctx tp -> Outcome (SqlExpr ar NotNull)
   exprSql r (ECol row c) = renderColumn r (rowPos row) (colPos c)
-  exprSql r (EParam n t) = stmtParam (statement r) (ByName n) (ParamScalar t)
+  exprSql r (EParam n t) = stmtScalarParam (statement r) n t
   exprSql r (EClaim c) = stmtClaim (statement r) c
   exprSql r (ELit t v) = sqlLit (catSpell (catalogue r)) (sqlNames (catalogue r)) t v
   exprSql r ETransactionTime = stmtTransactionTime (statement r)

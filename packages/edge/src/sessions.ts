@@ -1,8 +1,10 @@
+import type { Encoded } from "@bjornpagen/grizzle-run"
 import type { JsonObject } from "@bjornpagen/grizzle-text/json"
 import { regex } from "arkregex"
 import { Effect, Result, String as Str } from "effect"
 import type { Signature } from "effect/crypto"
 import type { HttpClient } from "effect/http"
+import { tryTokenOnly } from "#edge/authorize.ts"
 import { bearerToken, type ClerkKeys, verifyClerkSession } from "#edge/clerk.ts"
 import { RequestRefused } from "#edge/errors.ts"
 import { attestedMemberships, principalPayload } from "#edge/oauth/attest.ts"
@@ -11,16 +13,20 @@ import { grantClaims, opaqueGrantPrefix, verifyGrant } from "#edge/oauth/grant.t
 import type { ProtectedResource } from "#edge/oauth/resource.ts"
 
 /**
- * Where a request's caller comes from: the payload every endpoint's role decodes its claims from (oauth/attest.ts
- * principalPayload: the credential's verified claims beside the server's attestation), or the refusal of the request.
- * Each kind of endpoint admits its own credential: an HTTP endpoint a Clerk session token; an MCP endpoint, an OAuth
- * 2.1 protected resource, a Clerk OAuth grant issued for its resource alone (MCP 2026-07-28 basic/authorization, "MCP
- * servers MUST NOT accept or transit any other tokens"). A host serves with one source for its whole life: a
- * production host's is Clerk's (clerkSessions), the only source `mount` takes; the oracle's test host (oracle.ts) has
- * its own entry and its own.
+ * Where a request's caller comes from: for an HTTP endpoint, its verified session decoded by the endpoint's role
+ * decoder (attesting memberships only when the decoder reads `attested`); for an MCP endpoint, the payload every role
+ * decodes its claims from (oauth/attest.ts principalPayload: the verified grant's claims beside the server's
+ * attestation), or the refusal of the request. Each kind of endpoint admits its own credential: an HTTP endpoint a
+ * Clerk session token; an MCP endpoint, an OAuth 2.1 protected resource, a Clerk OAuth grant issued for its resource
+ * alone (MCP 2026-07-28 basic/authorization, "MCP servers MUST NOT accept or transit any other tokens"). A host serves
+ * with one source for its whole life: a production host's is Clerk's (clerkSessions), the only source `mount` takes;
+ * the oracle's test host (oracle.ts) has its own entry and its own.
  */
 export interface Sessions<R> {
-	readonly endpoint: (request: Request) => Effect.Effect<JsonObject, RequestRefused, R>
+	readonly endpoint: <A>(
+		request: Request,
+		decode: (payload: JsonObject) => Encoded<A>
+	) => Effect.Effect<Encoded<A>, RequestRefused, R>
 	readonly mcp: (
 		request: Request,
 		resource: ProtectedResource
@@ -35,22 +41,29 @@ export interface ClerkSources {
 }
 
 /**
- * A Clerk session token's payload as every endpoint's role reads it: the token verified networkless (clerk.ts
- * verifyClerkSession), then its user's memberships attested (oauth/attest.ts). The one reader of a session token: an
- * HTTP endpoint's caller (clerkSessions) and a host's own (mount.ts callerPrincipal) both pass here.
+ * A Clerk session token decoded by `decode`: the token verified networkless (clerk.ts verifyClerkSession), then decoded
+ * against its token claims alone (authorize.ts tryTokenOnly); only when `decode` reads `attested` are the user's
+ * memberships attested from Clerk's Backend API (oauth/attest.ts) and decoded again against `principalPayload`. A role
+ * reading `token` alone makes zero Backend API calls. The one reader of a session token: an HTTP endpoint's caller
+ * (clerkSessions) and a host's own (mount.ts callerPrincipal) both pass here.
  */
-export const sessionPayload = (
+export const sessionDecode = <A>(
 	sources: ClerkSources,
-	token: string
-): Effect.Effect<JsonObject, RequestRefused, Signature.Signature | HttpClient.HttpClient> =>
+	token: string,
+	decode: (payload: JsonObject) => Encoded<A>
+): Effect.Effect<Encoded<A>, RequestRefused, Signature.Signature | HttpClient.HttpClient> =>
 	Effect.gen(function* () {
 		const session = yield* verifyClerkSession(sources.keys, token)
+		const tried = tryTokenOnly(session.payload, decode)
+		if (tried.kind === "done") {
+			return tried.encoded
+		}
 		const memberships = yield* attestedMemberships(
 			sources.backend,
 			sources.organizations,
 			session.subject
 		)
-		return principalPayload(session.payload, memberships)
+		return decode(principalPayload(session.payload, memberships))
 	})
 
 /**
@@ -76,7 +89,7 @@ export const grantPayload = (
 /**
  * A presented bearer credential, read once at the boundary by its form: a Clerk session token (a compact JWS, three
  * base64url segments) or a Clerk OAuth access token (opaque, `oat_` and its body). Each kind has its one verifier
- * (sessionPayload, grantPayload); nothing else is a credential.
+ * (sessionDecode, grantPayload); nothing else is a credential.
  */
 export type Credential =
 	| { readonly kind: "session"; readonly token: string }
@@ -99,15 +112,15 @@ export const credentialOf = (token: string): Result.Result<Credential, RequestRe
 
 /**
  * Clerk's sessions: the request's `Authorization: Bearer` token, verified as its endpoint's credential (a session token
- * networkless, clerk.ts verifyClerkSession; a grant by the Backend API, oauth/grant.ts verifyGrant), then its user's
- * memberships attested (oauth/attest.ts), every call.
+ * networkless, clerk.ts verifyClerkSession, attesting memberships only when the role reads `attested`; a grant by the
+ * Backend API, oauth/grant.ts verifyGrant, with its user's memberships attested on every call).
  */
 export const clerkSessions = (
 	sources: ClerkSources
 ): Sessions<Signature.Signature | HttpClient.HttpClient> => ({
-	endpoint: (request) =>
+	endpoint: (request, decode) =>
 		Effect.flatMap(bearerToken(request.headers.get("authorization")), (token) =>
-			sessionPayload(sources, token)
+			sessionDecode(sources, token, decode)
 		),
 	mcp: (request, resource) =>
 		Effect.flatMap(bearerToken(request.headers.get("authorization")), (token) =>

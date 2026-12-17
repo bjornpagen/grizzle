@@ -33,7 +33,7 @@ const oracleCaller = (request: Request): Effect.Effect<JsonObject, RequestRefuse
 }
 
 const oracleSessions: Sessions<never> = {
-	endpoint: oracleCaller,
+	endpoint: (request, decode) => Effect.map(oracleCaller(request), decode),
 	mcp: (request) => oracleCaller(request)
 }
 

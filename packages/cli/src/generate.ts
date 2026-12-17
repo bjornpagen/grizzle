@@ -12,13 +12,13 @@
  * and generate never writes a package module the list does not name.
  */
 
+import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
 import {
 	type Answer,
 	jsonString,
 	readCanonical,
 	requestLine
-} from "@bjornpagen/grizzle-engine/protocol"
-import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
+} from "@bjornpagen/grizzle-text/protocol"
 import {
 	Array as Arr,
 	Effect,

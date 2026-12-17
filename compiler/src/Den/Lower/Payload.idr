@@ -333,13 +333,13 @@ inputOf at vs ns stem s n o (MkValue (p :: ps)) = let k = nodeName s n in inputP
 public export
 record FlowInputs (0 s : FlowSigs) where
   constructor MkFlowInputs
-  ofTasks  : FinVect s.nTasks (\i => NodeInput OfTask (taskAt s i).input)
-  ofGroups : FinVect s.nGroups (\i => NodeInput OfGroup (groupAt s i).input)
+  ofTasks  : Per (\t => NodeInput OfTask t.input) s.tasks
+  ofGroups : Per (\g => NodeInput OfGroup g.input) s.groups
 
 export
 inputAt : FlowInputs s -> (n : NodeIx s) -> NodeInput (nodeOwner n) (nodeInput s n)
-inputAt ins (TaskIx i) = fvIndex i ins.ofTasks
-inputAt ins (GroupIx i) = fvIndex i ins.ofGroups
+inputAt ins (TaskIx i) = perAt i ins.ofTasks
+inputAt ins (GroupIx i) = perAt i ins.ofGroups
 
 ||| The input relation a node's input holds, as a list of none or one.
 export
@@ -350,24 +350,17 @@ heldInput (HasInput i) = [i]
 ||| Every input relation of a flow: the tasks', then the groups'.
 export
 inputsList : FlowInputs s -> List TaskInput
-inputsList ins = concat (fvToList (\_, x => heldInput x) ins.ofTasks) ++ concat (fvToList (\_, x => heldInput x) ins.ofGroups)
-
-||| A table over the indices below `n`, each slot made by `g`.
-export
-gatherFinVect : {n : Nat} -> {0 p : Fin n -> Type} -> ((i : Fin n) -> Outcome (p i)) -> Outcome (FinVect n p)
-gatherFinVect {n = Z} _ = Done FVNil
-gatherFinVect {n = S _} g =
-  both (g FZ) (gatherFinVect {p = \j => p (FS j)} (\j => g (FS j))) `andThen` \(x, xs) => Done (FVCons x xs)
+inputsList ins = concat (perToList heldInput ins.ofTasks) ++ concat (perToList heldInput ins.ofGroups)
 
 ||| Every task kind's and group kind's input relation of a flow.
 export
 taskInputsOf : JsonPath -> FlowValues -> FlowNames -> (f : Flow) -> Outcome (FlowInputs f.sigs)
 taskInputsOf at vs ns f = both ofTasks ofGroups `andThen` \(ts, gs) => Done (MkFlowInputs ts gs)
   where
-    ofTasks : Outcome (FinVect f.sigs.nTasks (\i => NodeInput OfTask (taskAt f.sigs i).input))
-    ofTasks = gatherFinVect {p = \i => NodeInput OfTask (taskAt f.sigs i).input} (\i => inputOf at vs ns f.stem f.sigs (TaskIx i) OfTask (taskAt f.sigs i).input)
-    ofGroups : Outcome (FinVect f.sigs.nGroups (\i => NodeInput OfGroup (groupAt f.sigs i).input))
-    ofGroups = gatherFinVect {p = \i => NodeInput OfGroup (groupAt f.sigs i).input} (\i => inputOf at vs ns f.stem f.sigs (GroupIx i) OfGroup (groupAt f.sigs i).input)
+    ofTasks : Outcome (Per (\t => NodeInput OfTask t.input) f.sigs.tasks)
+    ofTasks = gatherPer (\i, t => inputOf at vs ns f.stem f.sigs (TaskIx i) OfTask t.input) f.sigs.tasks
+    ofGroups : Outcome (Per (\g => NodeInput OfGroup g.input) f.sigs.groups)
+    ofGroups = gatherPer (\i, g => inputOf at vs ns f.stem f.sigs (GroupIx i) OfGroup g.input) f.sigs.groups
 
 -- Outputs and typed failures ----------------------------------------------------------------------------------------
 
@@ -567,32 +560,32 @@ taskOutputOf at vs ns stem s kx role (MkValue (p :: ps)) = outputParts at vs (Mk
 public export
 record FlowOutputs (0 s : FlowSigs) where
   constructor MkFlowOutputs
-  outTasks  : FinVect s.nTasks (\i => LoweredValue (taskAt s i).output)
-  outGroups : FinVect s.nGroups (\i => LoweredValue (groupAt s i).finish.output)
-  outRoots  : FinVect (S s.nExtraRoots) (\i => LoweredValue (rootAt s i).finish.output)
-  errTasks  : FinVect s.nTasks (\i => LoweredFailure (taskAt s i).failure)
-  errGroups : FinVect s.nGroups (\i => LoweredFailure (groupAt s i).finish.failure)
-  errRoots  : FinVect (S s.nExtraRoots) (\i => LoweredFailure (rootAt s i).finish.failure)
+  outTasks  : Per (\t => LoweredValue t.output) s.tasks
+  outGroups : Per (\g => LoweredValue g.finish.output) s.groups
+  outRoots  : Per (\r => LoweredValue r.finish.output) s.roots
+  errTasks  : Per (\t => LoweredFailure t.failure) s.tasks
+  errGroups : Per (\g => LoweredFailure g.finish.failure) s.groups
+  errRoots  : Per (\r => LoweredFailure r.finish.failure) s.roots
 
 export
 outputAt : FlowOutputs s -> (k : KindIx s) -> LoweredValue (kindOutput s k)
-outputAt os (TaskKindIx i) = fvIndex i os.outTasks
-outputAt os (GroupFinishIx i) = fvIndex i os.outGroups
-outputAt os (RootFinishIx i) = fvIndex i os.outRoots
+outputAt os (TaskKindIx i) = perAt i os.outTasks
+outputAt os (GroupFinishIx i) = perAt i os.outGroups
+outputAt os (RootFinishIx i) = perAt i os.outRoots
 
 export
 failureAt : FlowOutputs s -> (k : KindIx s) -> LoweredFailure (kindFailure s k)
-failureAt os (TaskKindIx i) = fvIndex i os.errTasks
-failureAt os (GroupFinishIx i) = fvIndex i os.errGroups
-failureAt os (RootFinishIx i) = fvIndex i os.errRoots
+failureAt os (TaskKindIx i) = perAt i os.errTasks
+failureAt os (GroupFinishIx i) = perAt i os.errGroups
+failureAt os (RootFinishIx i) = perAt i os.errRoots
 
 ||| Every output relation of a flow, then every typed failure's, each in kind order (tasks, groups, roots).
 export
 outputsList : FlowOutputs s -> List TaskOutput
 outputsList os =
-  concat (fvToList (\_, x => heldValue x) os.outTasks) ++ concat (fvToList (\_, x => heldValue x) os.outGroups) ++ concat (fvToList (\_, x => heldValue x) os.outRoots)
-  ++ concat (fvToList (\_, x => heldFailure x) os.errTasks) ++ concat (fvToList (\_, x => heldFailure x) os.errGroups)
-  ++ concat (fvToList (\_, x => heldFailure x) os.errRoots)
+  concat (perToList heldValue os.outTasks) ++ concat (perToList heldValue os.outGroups) ++ concat (perToList heldValue os.outRoots)
+  ++ concat (perToList heldFailure os.errTasks) ++ concat (perToList heldFailure os.errGroups)
+  ++ concat (perToList heldFailure os.errRoots)
 
 ||| Every kind of a flow with its failure, in declaration order.
 export
@@ -611,15 +604,15 @@ taskOutputsOf at vs ns f =
     errorOf : KindIx f.sigs -> (x : Failure) -> Outcome (LoweredFailure x)
     errorOf _ NeverFails = Done NoErrorEnd
     errorOf k (FailsWith v) = mapOutcome ErrorEnd (taskOutputOf at vs ns f.stem f.sigs k PayloadError v)
-    outTasks : Outcome (FinVect f.sigs.nTasks (\i => LoweredValue (taskAt f.sigs i).output))
-    outTasks = gatherFinVect (\i => out (TaskKindIx i) (taskAt f.sigs i).output)
-    outGroups : Outcome (FinVect f.sigs.nGroups (\i => LoweredValue (groupAt f.sigs i).finish.output))
-    outGroups = gatherFinVect (\i => out (GroupFinishIx i) (groupAt f.sigs i).finish.output)
-    outRoots : Outcome (FinVect (S f.sigs.nExtraRoots) (\i => LoweredValue (rootAt f.sigs i).finish.output))
-    outRoots = gatherFinVect (\i => out (RootFinishIx i) (rootAt f.sigs i).finish.output)
-    errTasks : Outcome (FinVect f.sigs.nTasks (\i => LoweredFailure (taskAt f.sigs i).failure))
-    errTasks = gatherFinVect (\i => errorOf (TaskKindIx i) (taskAt f.sigs i).failure)
-    errGroups : Outcome (FinVect f.sigs.nGroups (\i => LoweredFailure (groupAt f.sigs i).finish.failure))
-    errGroups = gatherFinVect (\i => errorOf (GroupFinishIx i) (groupAt f.sigs i).finish.failure)
-    errRoots : Outcome (FinVect (S f.sigs.nExtraRoots) (\i => LoweredFailure (rootAt f.sigs i).finish.failure))
-    errRoots = gatherFinVect (\i => errorOf (RootFinishIx i) (rootAt f.sigs i).finish.failure)
+    outTasks : Outcome (Per (\t => LoweredValue t.output) f.sigs.tasks)
+    outTasks = gatherPer (\i, t => out (TaskKindIx i) t.output) f.sigs.tasks
+    outGroups : Outcome (Per (\g => LoweredValue g.finish.output) f.sigs.groups)
+    outGroups = gatherPer (\i, g => out (GroupFinishIx i) g.finish.output) f.sigs.groups
+    outRoots : Outcome (Per (\r => LoweredValue r.finish.output) f.sigs.roots)
+    outRoots = gatherPer (\i, r => out (RootFinishIx i) r.finish.output) f.sigs.roots
+    errTasks : Outcome (Per (\t => LoweredFailure t.failure) f.sigs.tasks)
+    errTasks = gatherPer (\i, t => errorOf (TaskKindIx i) t.failure) f.sigs.tasks
+    errGroups : Outcome (Per (\g => LoweredFailure g.finish.failure) f.sigs.groups)
+    errGroups = gatherPer (\i, g => errorOf (GroupFinishIx i) g.finish.failure) f.sigs.groups
+    errRoots : Outcome (Per (\r => LoweredFailure r.finish.failure) f.sigs.roots)
+    errRoots = gatherPer (\i, r => errorOf (RootFinishIx i) r.finish.failure) f.sigs.roots

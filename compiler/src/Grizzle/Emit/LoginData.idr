@@ -56,7 +56,7 @@ footprintJson ms fp =
           , ("perRow", JArray (map (\(i, n) => JObject [("input", jstr (keyText (memberName (index' ms i)))), ("entries", JInt (natToInteger n))]) fp.perRow)) ]
 
 header : String -> (ProgramSpec ev) -> List (String, Json)
-header tag p = [("tag", jstr tag), ("name", jstr (exportName p)), ("roles", JArray (map (\r => jstr r.userNameText) (mapKeys p.roles)))
+header tag p = [("tag", jstr tag), ("name", jstr (exportName p)), ("roles", JArray (map (\r => jstr r.userNameText) (roleNames p)))
                , ("patterns", JArray (map (\(c, path) => JObject [("constraint", jstr c), ("path", JArray (map jstr (forget path)))]) (inputPatterns p.input)))]
 
 ||| A program's JSON in its login's data file, by its case: a read's statement and cardinality, a page's statements, a write's calls (one a
@@ -75,22 +75,23 @@ childrenJson (MkChildSpec key c csp _ grand :: rest) =
 
 export
 programJson : (ProgramSpec ev) -> Json
-programJson p@(MkProgramSpec _ _ _ _ _ _ _ (ReadCase card sp kids) _ g _) =
-  JObject (header "Read" p ++ [("prepared", prepared sp), ("gate", gateJson g), ("cardinality", cardinalityJson card), ("children", JArray (childrenJson kids))])
-programJson p@(MkProgramSpec _ _ _ _ _ _ _ (RoleReadCase card) calls g _) =
-  JObject (header "RoleRead" p ++ [ ("calls", JObject (map (\(r, sp) => (r.userNameText, prepared sp)) (mapToList calls)))
-                                  , ("gate", gateJson g), ("cardinality", cardinalityJson card) ])
-programJson p@(MkProgramSpec _ _ _ _ _ _ _ (PageCase f kids) _ g _) =
-  JObject (header "Page" p ++ [("form", formJson f), ("gate", gateJson g), ("children", JArray (childrenJson kids))])
-programJson p@(MkProgramSpec _ _ _ _ _ _ _ (WriteCase rs bs fp _) calls _ _) =
-  JObject (header "Write" p ++ [ ("calls", JObject (map (\(r, sp) => (r.userNameText, prepared sp)) (mapToList calls)))
-                               , ("refusals", JArray (map refusalJson rs)), ("footprint", footprintJson p.input fp) ])
-programJson p@(MkProgramSpec _ _ _ _ _ _ _ (LoadCase cs rs fp _) calls _ _) =
-  JObject (header "Load" p ++ [ ("stagingTables", JArray (map stagingTableJson (forget cs)))
-                              , ("calls", JObject (map (\(r, sp) => (r.userNameText, prepared sp)) (mapToList calls)))
-                              , ("refusals", JArray (map refusalJson rs)), ("footprint", footprintJson p.input fp) ])
-programJson p@(MkProgramSpec _ _ _ _ _ _ _ (SnapshotCase bs) _ _ _) =
-  JObject (header "Snapshot" p ++ [("bodies", JArray (map body (forget bs)))])
+programJson p = case p.shape of
+  ReadCase card sp kids _ =>
+    JObject (header "Read" p ++ [("prepared", prepared sp), ("gate", gateJson p.gate), ("cardinality", cardinalityJson card), ("children", JArray (childrenJson kids))])
+  RoleReadCase card calls =>
+    JObject (header "RoleRead" p ++ [ ("calls", JObject (map (\(r, sp) => (r.userNameText, prepared sp)) (mapToList calls)))
+                                    , ("gate", gateJson p.gate), ("cardinality", cardinalityJson card) ])
+  PageCase f kids _ =>
+    JObject (header "Page" p ++ [("form", formJson f), ("gate", gateJson p.gate), ("children", JArray (childrenJson kids))])
+  WriteCase rs bs fp _ calls =>
+    JObject (header "Write" p ++ [ ("calls", JObject (map (\(r, sp) => (r.userNameText, prepared sp)) (mapToList calls)))
+                                 , ("refusals", JArray (map refusalJson rs)), ("footprint", footprintJson p.input fp) ])
+  LoadCase cs rs fp _ calls =>
+    JObject (header "Load" p ++ [ ("stagingTables", JArray (map stagingTableJson (forget cs)))
+                                , ("calls", JObject (map (\(r, sp) => (r.userNameText, prepared sp)) (mapToList calls)))
+                                , ("refusals", JArray (map refusalJson rs)), ("footprint", footprintJson p.input fp) ])
+  SnapshotCase bs _ =>
+    JObject (header "Snapshot" p ++ [("bodies", JArray (map body (forget bs)))])
   where
     body : BodySpec ev k -> Json
     body b = JObject [ ("name", JString (keyText b.bodyKey)), ("cardinality", cardinalityJson b.cardinality), ("children", JArray (childrenJson b.children))

@@ -33,7 +33,7 @@ import Grizzle.Edsl.Type
 ||| heading `h` (its attributes and claims).
 public export
 data Ctx : Type where
-  InRule : (s : Type) -> (ps : RelHeading) -> Ctx
+  InRule : (0 s : Type) -> (ps : RelHeading) -> Ctx
   InTuple : (h : RelHeading) -> Ctx
   InValue : (ty : Ty) -> Ctx
   InGuard : (h : RelHeading) -> (ps : RelHeading) -> Ctx

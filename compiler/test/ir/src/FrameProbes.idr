@@ -11,6 +11,7 @@ import Data.List1
 import Data.Vect
 import Data.Fin
 import Data.String
+import System
 import Grizzle.Base.Prelude
 import Grizzle.Json
 import Grizzle.Types
@@ -27,14 +28,10 @@ import Grizzle.Schema.Names
 %default total
 
 rootName : IdentName
-rootName = case identName "frames" of
-  IsIdentName u => u
-  NotIdentName _ => assert_total (idris_crash "frames is a user name")
+rootName = identLit (userNameLit "frames")
 
 kindName : IdentName
-kindName = case identName "Kind" of
-  IsIdentName u => u
-  NotIdentName _ => assert_total (idris_crash "Kind is a user name")
+kindName = identLit (userNameLit "Kind")
 
 ||| Every named type is the one enumeration's domain over its codes, `frames.Kind`.
 names : SqlNames
@@ -82,23 +79,23 @@ typeName SendTimestamp = "timestamptz"
 typeName (SendEnum _) = "enum"
 
 ||| The digest's SELECT over parameters $1..$n, each cast to its type: its value as hex.
-caseSql : List1 (SendTy R) -> String
+caseSql : List1 (SendTy R) -> Either String String
 caseSql ts = over (length (forget ts))
   where
     -- $1 .. $n, in order.
     fins : (n : Nat) -> List (Fin n)
     fins Z = []
     fins (S k) = FZ :: map FS (fins k)
-    over : (n : Nat) -> String
+    over : (n : Nat) -> Either String String
     over n =
       let args : List (SqlExpr n NotNull)
           args = map (\(i, t) => ECast (EParam i) (sqlTypeOf speller names (sendScalar t))) (zip (fins n) (forget ts))
           f = FnFramedSha256 ts in
       case toVect (fnArity f) args of
         Just v => case scalarSql speller names f v of
-          Done e => "SELECT pg_catalog.encode(" ++ printExpr e ++ ", 'hex')"
-          _ => assert_total (idris_crash "a frame reads no codebook")
-        Nothing => assert_total (idris_crash "a case's arity is its types'")
+          Done e => Right ("SELECT pg_catalog.encode(" ++ printExpr e ++ ", 'hex')")
+          _ => Left "a frame reads no codebook"
+        Nothing => Left "a case's arity is its types'"
 
 ||| The installed helper's CREATE FUNCTION, from its one definition (Scalar.Helpers).
 helperDdl : HelperDef -> String
@@ -115,6 +112,6 @@ setup =
 
 covering
 main : IO ()
-main = putStrLn (printJson (JObject
-  [ ("setup", JArray (map JString setup))
-  , ("cases", JArray (map (\ts => JObject [("types", JArray (map (JString . typeName) (forget ts))), ("sql", JString (caseSql ts))]) cases)) ]))
+main = case traverse (\ts => map (\sql => JObject [("types", JArray (map (JString . typeName) (forget ts))), ("sql", JString sql)]) (caseSql ts)) cases of
+  Right cs => putStrLn (printJson (JObject [ ("setup", JArray (map JString setup)), ("cases", JArray cs) ]))
+  Left err => die err

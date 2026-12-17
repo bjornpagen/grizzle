@@ -22,6 +22,8 @@
 		"./sha256": "./src/sha256.ts",
 		"./digest": "./src/digest.ts",
 		"./decimal": "./src/decimal.ts",
+		"./protocol": "./src/protocol.ts",
+		"./engine-manifest": "./src/engine-manifest.ts",
 		"./package.json": "./package.json"
 	},
 	"sideEffects": false,

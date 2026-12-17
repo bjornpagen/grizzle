@@ -41,12 +41,6 @@ import Grizzle.UserName
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
 
--- A test's author's name, written by the test (a text that breaks the naming rule is the test's own bug).
-testName : String -> UserName
-testName s = case textUserName s of
-  Found u => u
-  Missing => assert_total (idris_crash ("not an author's name: " ++ s))
-
 %default total
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -55,8 +49,8 @@ testName s = case textUserName s of
 ir : Digest
 ir = sha256 emptyBytes
 
-path : DeclKind -> String -> DeclPath
-path k n = MkDeclPath k (MkQualName (MkSchemaName "qti") (testName n))
+path : DeclKind -> (n : String) -> {auto 0 ok : followsNameRule (nameRule n) = True} -> DeclPath
+path k n = MkDeclPath k (MkQualName (MkSchemaName "qti") (userNameLit n))
 
 text : Bits64 -> Wire
 text n = Text (MkTextFacts n CheckNfc PlainText)
@@ -120,8 +114,8 @@ part : Wire
 part = Record [("n", Scalar WInt4), ("body", Bytea 64 ContentOpaque)]
 
 ||| Roles that run a program of a case with no call each (a read, a page).
-readers : List String -> TotalMap UserName ()
-readers = foldl (\m, r => insertMap (testName r) () m) emptyMap
+readers : List UserName -> TotalMap UserName ()
+readers = foldl (\m, r => insertMap r () m) emptyMap
 
 shape : Wire
 shape = Sum ((0, "Circle") ::: [(1, "Square"), (2, "Dot")]) (("Circle", [("radius", Scalar WFloat8)]) ::: [("Square", [("side", Scalar WInt4)]), ("Dot", [])])
@@ -136,7 +130,7 @@ nested =
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "nested") ir "nested" input
       [("id", itemIdWire), ("title", text 128), ("meta", meta), ("parts", Array part), ("at", Scalar WTimestamp)]
-      Columns 1024 (ReadCase Many st []) (readers ["author", "reader"]) Ungated Open)
+      Columns 1024 (ReadCase Many st [] (readers [userNameLit "author", userNameLit "reader"])) Ungated Open)
     (prepared [tText]
        [col "id" (qtiType "ItemId"), col "title" tText, col "meta" (qtiType "meta")
        , col "parts" (TyArray (qtiType "part")), col "at" tTimestamp]
@@ -149,7 +143,7 @@ itemsAt =
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "itemsAt") ir "itemsAt" input
       [("position", Scalar WNatural), ("title", text 128)]
-      Columns 256 (PageCase (PositionedSpec st) []) (readers ["reader"]) Ungated Open)
+      Columns 256 (PageCase (PositionedSpec st) [] (readers [userNameLit "reader"])) Ungated Open)
     (prepared [tText, tInt8, tInt8] [col "position" tInt8, col "title" tText]
        input (everyMember input ++ [PositionFrom 1, LimitPlusOne]))
 
@@ -164,8 +158,8 @@ tagItem =
     MkProgramSpec (path DeclUpdateProgram "tagItem") ir "tagItem" input
       [("tagged", Array (Record taggedRow))]
       Columns 64 (WriteCase [MkRefusalSpec SqlUniqueViolation "Tag__pkey" "Tag.key" (("item", itemIdWire) ::: [("tag", text 1)]) ViolatingFromDetail]
-                            [MkReadBackSpec "tagged" taggedRow []] (MkCallFootprint 3 []) [])
-      (singletonMap (userNameLit "author") call) Ungated Open)
+                            [MkReadBackSpec "tagged" taggedRow []] (MkCallFootprint 3 []) [] (singletonMap (userNameLit "author") call))
+      Ungated Open)
     (prepared [(qtiType "ItemId"), (TyArray tText)]
        [col "o_0" (TyBuiltin TXid8), col "o_1" (TyArray (qtiType "ItemId")), col "o_2" (TyArray tText)] input (everyMember input))
 
@@ -178,7 +172,7 @@ measure =
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "measure") ir "measure" input
       [("shape", shape), ("area", Scalar (WNumeric NumericAny)), ("copies", Scalar (WNumeric NumericIntegral))]
-      Columns 128 (ReadCase One st []) (readers ["reader"]) Ungated Open)
+      Columns 128 (ReadCase One st [] (readers [userNameLit "reader"])) Ungated Open)
     (prepared [(qtiType "shape"), tNumeric, tNumeric]
        [col "shape" (qtiType "shape"), col "area" tNumeric, col "copies" tNumeric] input (everyMember input))
 
@@ -192,7 +186,7 @@ byKind =
   let input = [FieldInput "kind" kind] in
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "byKind") ir "byKind" input [("kind", kind), ("title", text 128)]
-      Columns 128 (ReadCase Many st []) (readers ["reader"]) Ungated Open)
+      Columns 128 (ReadCase Many st [] (readers [userNameLit "reader"])) Ungated Open)
     (prepared [qtiType "Kind"] [col "kind" (qtiType "Kind"), col "title" tText] input (everyMember input))
 
 ||| A load: one stage streamed by COPY from its documents' relation input, a refinement staged at its base, an
@@ -211,8 +205,8 @@ loadItems =
       refused = [col "document" (TyBuiltin TInt4), col "pass" (TyBuiltin TInt4), col "sqlstate" tText, col "constraint" tText, col "detail" tText]
   in mapOutcome (\apply => MkProgramSpec (path DeclUpdateProgram "loadItems") ir "loadItems" loadInput
     [("document", Scalar WInt4), ("pass", Scalar WInt4), ("sqlstate", text 5), ("constraint", text 63), ("detail", text 4096)]
-    Columns 4096 (LoadCase (MkCopySpec table FZ ::: []) [] (MkCallFootprint 3 [(FZ, 1)]) [MkExpectedArmSpec (ident "items_pkey") (identLit (userNameLit "itemTaken"))])
-      (singletonMap (userNameLit "author") apply) Ungated Open)
+    Columns 4096 (LoadCase (MkCopySpec table FZ ::: []) [] (MkCallFootprint 3 [(FZ, 1)]) [MkExpectedArmSpec (ident "items_pkey") (identLit (userNameLit "itemTaken"))] (singletonMap (userNameLit "author") apply))
+      Ungated Open)
        (prepared [tText] refused loadInput (fieldMembers loadInput))
 
 ||| A vector read with `NonZeroVectors` on its query vector (`c.vectorNonZero`) and a vector column decoded (`R.wire.vector`).
@@ -222,7 +216,7 @@ nearest =
   mapOutcome (\st =>
     MkProgramSpec (path DeclQuery "nearest") ir "nearest" input
       [("id", itemIdWire), ("embedding", Vector 3 Refl AnyVector), ("distance", Scalar WFloat8)]
-      Columns 128 (ReadCase Many st []) (readers ["reader"]) Ungated Open)
+      Columns 128 (ReadCase Many st [] (readers [userNameLit "reader"])) Ungated Open)
     (prepared [Sql.Ast.TyVector 3]
        [col "id" (qtiType "ItemId"), col "embedding" (Sql.Ast.TyVector 3), col "distance" (TyBuiltin TFloat8)]
        input (everyMember input))
@@ -239,8 +233,8 @@ loadEmbeddings =
       refused = [col "document" (TyBuiltin TInt4), col "pass" (TyBuiltin TInt4), col "sqlstate" tText, col "constraint" tText, col "detail" tText]
   in mapOutcome (\apply => MkProgramSpec (path DeclUpdateProgram "loadEmbeddings") ir "loadEmbeddings" loadEmbeddingsInput
     [("document", Scalar WInt4), ("pass", Scalar WInt4), ("sqlstate", text 5), ("constraint", text 63), ("detail", text 4096)]
-    Columns 16384 (LoadCase (MkCopySpec table FZ ::: []) [] (MkCallFootprint 3 [(FZ, 1)]) [])
-      (singletonMap (userNameLit "author") apply) Ungated Open)
+    Columns 16384 (LoadCase (MkCopySpec table FZ ::: []) [] (MkCallFootprint 3 [(FZ, 1)]) [] (singletonMap (userNameLit "author") apply))
+      Ungated Open)
        (prepared [] refused loadEmbeddingsInput (fieldMembers loadEmbeddingsInput))
 
 programs : Outcome (List (ProgramSpec NoBodies))

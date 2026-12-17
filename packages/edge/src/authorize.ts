@@ -25,7 +25,85 @@ export interface Caller<L extends string, Name extends string, C> {
 	readonly claims: C
 }
 
+const tokenOnlyPayloads = new WeakSet<JsonObject>()
+
+/**
+ * The outcome of decoding a role or endpoint authorization against a verified session's token claims alone
+ * (`{ token }`, omitting `"attested"`):
+ * - `done`: the decoder finished (`Encoded` or `InputRefused`) without reading `"attested"`, so no Clerk Backend API
+ *   attestation is needed;
+ * - `needsAttestation`: the decoder read `"attested"` (whether it refused or fell through to a later arm of a claims
+ *   sum), so the caller must attest memberships from Clerk's Backend API and decode against `principalPayload`.
+ */
+export type TokenOnly<A> =
+	| { readonly kind: "done"; readonly encoded: R.Encoded<A> }
+	| { readonly kind: "needsAttestation" }
+
+/**
+ * Runs `decode` against a token-only principal payload (`{ token }`, omitting `"attested"`), observing whether `decode`
+ * inspects `"attested"`. Neither a forged `"attested"` claim inside `token` nor any token-only arm reaches `"attested"`
+ * through `"token"`, while any role — a claims sum with an attested arm before a token-only arm included — marks
+ * attestation needed as soon as it reads `"attested"`.
+ */
+export const tryTokenOnly = <A>(
+	token: JsonObject,
+	decode: (payload: JsonObject) => R.Encoded<A>
+): TokenOnly<A> => {
+	const state = { readAttested: false }
+	const base = new Map<string, Json>([["token", token]])
+	const observe = (): void => {
+		state.readAttested = true
+	}
+	const members: ReadonlyMap<string, Json> = {
+		size: base.size,
+		get: (key) => {
+			if (key === "attested") {
+				observe()
+				return undefined
+			}
+			return base.get(key)
+		},
+		has: (key) => {
+			if (key === "attested") {
+				observe()
+				return false
+			}
+			return base.has(key)
+		},
+		forEach: (callbackfn) => {
+			observe()
+			base.forEach(callbackfn)
+		},
+		entries: () => {
+			observe()
+			return base.entries()
+		},
+		keys: () => {
+			observe()
+			return base.keys()
+		},
+		values: () => {
+			observe()
+			return base.values()
+		},
+		[Symbol.iterator]: () => {
+			observe()
+			return base[Symbol.iterator]()
+		}
+	}
+	const payload: JsonObject = { tag: "JsonObject", members }
+	tokenOnlyPayloads.add(payload)
+	const encoded = decode(payload)
+	if (state.readAttested) {
+		return { kind: "needsAttestation" }
+	}
+	return { kind: "done", encoded }
+}
+
 const attestedViewsOf = (payload: JsonObject): Arr.NonEmptyReadonlyArray<JsonObject> => {
+	if (tokenOnlyPayloads.has(payload)) {
+		return [payload]
+	}
 	const attested = payload.members.get("attested")
 	if (attested === undefined || !isObject(attested)) {
 		return [payload]

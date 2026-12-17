@@ -12,7 +12,7 @@ import {
 	type NonEmpty,
 	type RetireDeclaration,
 	requestLine
-} from "@bjornpagen/grizzle-engine/protocol"
+} from "@bjornpagen/grizzle-text/protocol"
 import { Array as Arr, Console, Effect, FileSystem, Path, String as Str } from "effect"
 import type { ChildProcessSpawner } from "effect/process"
 import { argumentAt, type Declared } from "#cli/command.ts"

@@ -30,12 +30,6 @@ import Grizzle.Analysis.Bounds.Term
 import Grizzle.Logical.Computed
 import Grizzle.Logical.Position
 
--- A test's author's name, written by the test (a text that breaks the naming rule is the test's own bug).
-testName : String -> UserName
-testName s = case textUserName s of
-  Found u => u
-  Missing => assert_total (idris_crash ("not an author's name: " ++ s))
-
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -86,12 +80,12 @@ H = MkHeading [MkAttribute (Authored (identLit (userNameLit "a"))) TyInt8, MkAtt
 litRow : Integer -> Integer -> LitRow (attributes H)
 litRow x y = LitCons (LitInteger x) (LitCons (LitInteger y) LitNil)
 
-atomOfQ : QAtom -> Atom [] [] H
-atomOfQ (MkQAtom KeyBoth r) = AtomRel (MkRelRef (MkQualName schema (testName r)) H (MkNonEmpty (MkNonEmpty 0 [1]) []) [])
-atomOfQ (MkQAtom Key0 r) = AtomRel (MkRelRef (MkQualName schema (testName r)) H (MkNonEmpty (MkNonEmpty 0 []) []) [])
-atomOfQ (MkQAtom Key1 r) = AtomRel (MkRelRef (MkQualName schema (testName r)) H (MkNonEmpty (MkNonEmpty 1 []) []) [])
-atomOfQ (MkQAtom Param r) = AtomRows (RowsOfParam r) H
-atomOfQ (MkQAtom Lit _) = AtomValues H [litRow 0 0, litRow 0 0, litRow 1 0]
+atomOfQ : QAtom -> Lookup (Atom [] [] H)
+atomOfQ (MkQAtom KeyBoth r) = mapLookup (\u => AtomRel (MkRelRef (MkQualName schema u) H (MkNonEmpty (MkNonEmpty 0 [1]) []) [])) (textUserName r)
+atomOfQ (MkQAtom Key0 r) = mapLookup (\u => AtomRel (MkRelRef (MkQualName schema u) H (MkNonEmpty (MkNonEmpty 0 []) []) [])) (textUserName r)
+atomOfQ (MkQAtom Key1 r) = mapLookup (\u => AtomRel (MkRelRef (MkQualName schema u) H (MkNonEmpty (MkNonEmpty 1 []) []) [])) (textUserName r)
+atomOfQ (MkQAtom Param r) = Found (AtomRows (RowsOfParam r) H)
+atomOfQ (MkQAtom Lit _) = Found (AtomValues H [litRow 0 0, litRow 0 0, litRow 1 0])
 
 numbered : List a -> List (Nat, a)
 numbered = go 0
@@ -160,9 +154,15 @@ joinOf rows atoms q =
 
 relOfQuery : Query -> Lookup (Rel [] [] H)
 relOfQuery q = case q.atoms of
-  [a] => joinOf rows1 (AtomsSnoc AtomsNil (atomOfQ a)) q
-  [a, b] => joinOf rows2 (AtomsSnoc (AtomsSnoc AtomsNil (atomOfQ a)) (atomOfQ b)) q
-  [a, b, c] => joinOf rows3 (AtomsSnoc (AtomsSnoc (AtomsSnoc AtomsNil (atomOfQ a)) (atomOfQ b)) (atomOfQ c)) q
+  [a] => case atomOfQ a of
+    Found x => joinOf rows1 (AtomsSnoc AtomsNil x) q
+    Missing => Missing
+  [a, b] => case (atomOfQ a, atomOfQ b) of
+    (Found x, Found y) => joinOf rows2 (AtomsSnoc (AtomsSnoc AtomsNil x) y) q
+    _ => Missing
+  [a, b, c] => case (atomOfQ a, atomOfQ b, atomOfQ c) of
+    (Found x, Found y, Found z) => joinOf rows3 (AtomsSnoc (AtomsSnoc (AtomsSnoc AtomsNil x) y) z) q
+    _ => Missing
   _ => Missing
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -370,16 +370,18 @@ keyEdges = check "key(a) given a" (MkQAtom Key0 "r0") 1 True
     isOne (NotOneRowPer _) = False
 
     check : String -> QAtom -> Nat -> Bool -> List String
-    check what a given expected = case single (atomOfQ a) of
-      Join _ as sel p sb m => case closureAt H as sel p sb m (AtRoot {q = whole (Join H as sel p sb m)}) of
-        Done (Consistent f) => case atomsOf f of
-          [x] => case columnClasses f x of
-            cs@(_ :: _) => if isOne (oneRowPer (MkAtomSizes (const (Unknown NotComputed)) noCalls.callRows noCalls.relationRows) f [x] (classesOf (take given cs))) == expected
-                          then [] else [what ++ ": expected " ++ show expected]
-            [] => [what ++ ": no class"]
-          _ => [what ++ ": not one atom"]
-        _ => [what ++ ": region not closed"]
-      _ => [what ++ ": not a join"]
+    check what a given expected = case atomOfQ a of
+      Missing => [what ++ ": invalid relation name"]
+      Found atom => case single atom of
+        Join _ as sel p sb m => case closureAt H as sel p sb m (AtRoot {q = whole (Join H as sel p sb m)}) of
+          Done (Consistent f) => case atomsOf f of
+            [x] => case columnClasses f x of
+              cs@(_ :: _) => if isOne (oneRowPer (MkAtomSizes (const (Unknown NotComputed)) noCalls.callRows noCalls.relationRows) f [x] (classesOf (take given cs))) == expected
+                            then [] else [what ++ ": expected " ++ show expected]
+              [] => [what ++ ": no class"]
+            _ => [what ++ ": not one atom"]
+          _ => [what ++ ": region not closed"]
+        _ => [what ++ ": not a join"]
 
 ||| A rows parameter is a set, keyed by its whole heading: its rows projected onto both columns are distinct (no DISTINCT
 ||| needed), onto one column they are not; a VALUES list (which may repeat) is distinct on no projection.
@@ -389,16 +391,18 @@ setParams = unique "rows parameter onto a and b" (MkQAtom Param "p0") ["a", "b"]
             ++ unique "VALUES onto a and b" (MkQAtom Lit "v0") ["a", "b"] False
   where
     unique : String -> QAtom -> List String -> Bool -> List String
-    unique what a cols expected = case single (atomOfQ a) of
-      Join _ as sel p sb m => case closureAt H as sel p sb m (AtRoot {q = whole (Join H as sel p sb m)}) of
-        Done (Consistent f) => case atomsOf f of
-          [x] => let terms = map snd (filter (\(n, _) => elem n cols) (zip ["a", "b"] (atomColumns x))) in
-                 case uniqueOutput f terms of
-                   IsUnique _ => if expected then [] else [what ++ ": unique, expected not"]
-                   NotUnique _ => if expected then [what ++ ": not unique, expected unique"] else []
-          _ => [what ++ ": not one atom"]
-        _ => [what ++ ": region not closed"]
-      _ => [what ++ ": not a join"]
+    unique what a cols expected = case atomOfQ a of
+      Missing => [what ++ ": invalid relation name"]
+      Found atom => case single atom of
+        Join _ as sel p sb m => case closureAt H as sel p sb m (AtRoot {q = whole (Join H as sel p sb m)}) of
+          Done (Consistent f) => case atomsOf f of
+            [x] => let terms = map snd (filter (\(n, _) => elem n cols) (zip ["a", "b"] (atomColumns x))) in
+                   case uniqueOutput f terms of
+                     IsUnique _ => if expected then [] else [what ++ ": unique, expected not"]
+                     NotUnique _ => if expected then [what ++ ": not unique, expected unique"] else []
+            _ => [what ++ ": not one atom"]
+          _ => [what ++ ": region not closed"]
+        _ => [what ++ ": not a join"]
 
 ||| A derived relation is never sized as a table: d = r0 x r1 (keyed tables, no equality) holds |r0| * |r1| rows, up to
 ||| N^2. Sized by its definition through the catalogue it is Proved N^2 and never below the count on any database; the
@@ -410,8 +414,8 @@ derived =
    in case relOfQuery defQ of
         Missing => ["derived: definition not built"]
         Found def =>
-          let base : String -> CatalogueExtent EmptyRoster
-              base n = BaseExtent (MkQualName schema (testName n))
+          let base : (n : String) -> {auto 0 ok : followsNameRule (nameRule n) = True} -> CatalogueExtent EmptyRoster
+              base n = BaseExtent (MkQualName schema (userNameLit n))
               cat : List (CatalogueExtent EmptyRoster)
               cat = [base "r0", base "r1", DerivedExtent (MkQualName schema (userNameLit "d")) def]
               byDefinition = relSize (catalogueSizes (\_ => NoRowBound) cat) NoBindings readD
@@ -433,22 +437,24 @@ falseDerivedKey =
   let defQ = MkQuery [MkQAtom Key0 "r0", MkQAtom Key0 "r1"] [0, 1, 2, 3] []
       dAtom = AtomRel (MkRelRef (MkQualName schema (userNameLit "d")) H (MkNonEmpty (MkNonEmpty 0 []) []) [])
       q = MkQuery [MkQAtom KeyBoth "d", MkQAtom Key0 "r2"] [0, 1, 0, 2] []
-   in case (relOfQuery defQ, joinOf rows2 (AtomsSnoc (AtomsSnoc AtomsNil dAtom) (atomOfQ (MkQAtom Key0 "r2"))) q) of
-        (Found def, Found region) =>
-          let base : String -> CatalogueExtent EmptyRoster
-              base n = BaseExtent (MkQualName schema (testName n))
-              cat : List (CatalogueExtent EmptyRoster)
-              cat = [base "r0", base "r1", base "r2", DerivedExtent (MkQualName schema (userNameLit "d")) def]
-           in case relSize (catalogueSizes (\_ => NoRowBound) cat) NoBindings region of
-                Proved c =>
-                  let b = certifiedValue c
-                      dbs = databases [MkQAtom Key0 "r0", MkQAtom Key0 "r1", MkQAtom Key0 "r2"]
-                      actual = \db => let d = concatMap (\_ => relOf db "r0") (relOf db "r1")
-                                       in length [ () | (x, _) <- d, (y, _) <- relOf db "r2", x == y ]
-                      rows = \db => foldl max 0 (map (\n => length (relOf db n)) (the (List String) ["r0", "r1", "r2"]))
-                   in if all (\db => actual db <= evalBound b (rows db) (const 0)) dbs then []
-                        else ["false derived key: under-bound"]
-                _ => ["false derived key: not proved"]
+   in case (relOfQuery defQ, atomOfQ (MkQAtom Key0 "r2")) of
+        (Found def, Found r2) => case joinOf rows2 (AtomsSnoc (AtomsSnoc AtomsNil dAtom) r2) q of
+          Found region =>
+            let base : (n : String) -> {auto 0 ok : followsNameRule (nameRule n) = True} -> CatalogueExtent EmptyRoster
+                base n = BaseExtent (MkQualName schema (userNameLit n))
+                cat : List (CatalogueExtent EmptyRoster)
+                cat = [base "r0", base "r1", base "r2", DerivedExtent (MkQualName schema (userNameLit "d")) def]
+             in case relSize (catalogueSizes (\_ => NoRowBound) cat) NoBindings region of
+                  Proved c =>
+                    let b = certifiedValue c
+                        dbs = databases [MkQAtom Key0 "r0", MkQAtom Key0 "r1", MkQAtom Key0 "r2"]
+                        actual = \db => let d = concatMap (\_ => relOf db "r0") (relOf db "r1")
+                                         in length [ () | (x, _) <- d, (y, _) <- relOf db "r2", x == y ]
+                        rows = \db => foldl max 0 (map (\n => length (relOf db n)) (the (List String) ["r0", "r1", "r2"]))
+                     in if all (\db => actual db <= evalBound b (rows db) (const 0)) dbs then []
+                          else ["false derived key: under-bound"]
+                  _ => ["false derived key: not proved"]
+          Missing => ["false derived key: not built"]
         _ => ["false derived key: not built"]
 
 ||| A congruent immutable function application establishes a one-way functional dependency from its arguments' classes to

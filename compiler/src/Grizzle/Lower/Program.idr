@@ -351,9 +351,11 @@ headingWires env at aws = traverseO (\aw => mapOutcome (\w => (propKey (attrName
 ||| copies the prologue's claims into grizzle_w.claims).
 statementSpelling : {0 r : Roster} -> {0 ar : Nat} -> RootName -> ClaimSide -> StatementSpelling r ar
 statementSpelling root side =
-  MkStatementSpelling
+  MkStmtSpelling
     (\_, _ => Internal (MkIce InLowerProgram (PastItsEnd MRow WholeInstallation)))
     (\_, _ => Internal (MkIce InLowerProgram (Missed (LookupMember MParameter WholeInstallation))))
+    (\_, _ => Internal (MkIce InLowerProgram (Missed (LookupMember MParameter WholeInstallation))))
+    (\_ => Internal (MkIce InLowerProgram (Missed (LookupMember MParameter WholeInstallation))))
     (\c => Done (accessorCall root side c))
     (Done (EFnCall (Catalog FnNow) []))
 
@@ -590,7 +592,7 @@ readSpecs ps = traverseO (\(p, qs) => specOf p qs) (groups ps)
     -- one role's statement of a read of an import, at the first read's input (every read of the program binds the
     -- one IR's members)
     callOf : (first : ProgramSpec ev) -> ProgramSpec ev -> Outcome (UserName, PreparedSpec ev (length (input first)) WholeInput)
-    callOf first (MkProgramSpec path _ _ ms _ _ _ (ReadCase _ prepared []) roles _ _) =
+    callOf first (MkProgramSpec path _ _ ms _ _ _ (ReadCase _ prepared [] roles) _ _) =
       case (mapKeys roles, decEq (length ms) (length (input first))) of
         ([r], Yes eq) => Done (r, rewrite sym eq in prepared)
         _ => ice (TwoWhereOne TwiceArtifact (SubjectDecl path))
@@ -600,20 +602,22 @@ readSpecs ps = traverseO (\(p, qs) => specOf p qs) (groups ps)
     specOf (p, _) qs =
       andThen (cardOf p) (\card =>
       mapOutcome (\calls => MkProgramSpec p.programPath p.programDigest p.exportName p.input p.output p.source p.maxInputBytes
-                              (RoleReadCase card) (mapFromList calls) p.gate p.admission)
+                              (RoleReadCase card (mapFromList calls)) p.gate p.admission)
         (traverseO (callOf p) (p :: map fst qs)))
       where
         cardOf : ProgramSpec ev -> Outcome Cardinality
-        cardOf (MkProgramSpec _ _ _ _ _ _ _ (ReadCase card _ _) _ _ _) = Done card
+        cardOf (MkProgramSpec _ _ _ _ _ _ _ (ReadCase card _ _ _) _ _) = Done card
         cardOf _ = notYet [] PageOfImport
 
 ||| A gate's SQL: its claims its side's accessors (a read's the read side the prologue sets; a write function's the
 ||| writer side it copies the prologue's claims into), its literals the catalogue's. A gate's context is empty, so it
 ||| names no column; a parameter is not read by a gate yet.
 gateSqlOf : {0 ar : Nat} -> RootName -> CatalogRender r -> ClaimSide -> JsonPath -> Expr {r} [] TyBool -> Outcome (SqlExpr ar NotNull)
-gateSqlOf root cr side at g = exprSql (MkSqlRender cr (MkStatementSpelling
+gateSqlOf root cr side at g = exprSql (MkSqlRender cr (MkStmtSpelling
     (\_, _ => ice (PastItsEnd MRow (SubjectNode at)))
     (\_, _ => notYet at GateReadingParameter)
+    (\_, _ => notYet at GateReadingParameter)
+    (\_ => notYet at GateReadingParameter)
     (\c => Done (accessorCall root side c))
     (Done (EFnCall (Catalog FnNow) [])))) g
 
@@ -655,7 +659,7 @@ lowerRead cs admitted env root cr pr =
             NoPage =>
               andThen (preparedFor members cols wholeRoot (readParams pr) (readPrinted pr)) (\prepared =>
               mapOutcome (\kids => (MkProgramSpec path (readRef pr).digest path.declName.name.userNameText members outs Columns varlenaMax
-                                      (ReadCase r.readCardinality prepared kids) roles gate adm, imports))
+                                      (ReadCase r.readCardinality prepared kids roles) gate adm, imports))
                 (childrenOf members (readChildren pr)))
             KeysetPage after cursor =>
               andThen (cursorWires outs cursor) (\wires =>
@@ -663,12 +667,12 @@ lowerRead cs admitted env root cr pr =
               andThen (preparedFor members cols rootOf (readParams pr) (readPrinted pr)) (\first =>
               andThen (preparedFor members cols rootOf (afterParams after) (afterPrinted after)) (\next =>
               mapOutcome (\kids => (MkProgramSpec path (readRef pr).digest path.declName.name.userNameText members outs Columns varlenaMax
-                                      (PageCase (KeysetSpec first next wires) kids) roles gate adm, imports))
+                                      (PageCase (KeysetSpec first next wires) kids roles) gate adm, imports))
                 (childrenOf members (readChildren pr)))))
             PositionedPage _ _ =>
               andThen (preparedFor members cols (pageRoot []) (readParams pr) (readPrinted pr)) (\at =>
               mapOutcome (\kids => (MkProgramSpec path (readRef pr).digest path.declName.name.userNameText members outs Columns varlenaMax
-                                      (PageCase (PositionedSpec at) kids) roles gate adm, imports))
+                                      (PageCase (PositionedSpec at) kids roles) gate adm, imports))
                 (childrenOf members (readChildren pr))))))
       (_, Missing) => ice (Missed (LookupDecl path))
   where
@@ -731,7 +735,7 @@ lowerSnapshot cs admitted env root cr planned a =
     let bodies = body0 ::: rest in
     Done (MkProgramSpec path (readRef pr0).digest path.declName.name.userNameText first.input
             (map (\x => (x.bodyKey, x.cardinality `delivering` x.output)) (forget bodies)) Columns varlenaMax
-            (SnapshotCase bodies) (mapFromList (map (\r => (r, ())) (mapKeys first.roles))) Ungated Open))))
+            (SnapshotCase bodies (mapFromList (map (\r => (r, ())) (roleNames first)))) Ungated Open))))
   where
     delivering : Cardinality -> List (PropKey, Wire) -> Wire
     delivering Many out = Array (Record out)
@@ -753,7 +757,7 @@ lowerSnapshot cs admitted env root cr planned a =
     -- carried to `ms` (the same members, the same list) by its members' length.
     bodyAt : (first : ProgramSpec (installationEvidence rp)) -> IdentName -> ProgramSpec (installationEvidence rp)
           -> Outcome (BodySpec (installationEvidence rp) (length first.input))
-    bodyAt first n (MkProgramSpec path _ _ ms outs _ _ (ReadCase card prepared kids) _ _ _) =
+    bodyAt first n (MkProgramSpec path _ _ ms outs _ _ (ReadCase card prepared kids _) _ _) =
       case decEq (length ms) (length first.input) of
         Yes eq => Done (MkBodySpec (propKey (identNameText n)) card (rewrite sym eq in prepared) (rewrite sym eq in kids) outs)
         No _ => ice (LengthsDiffer PairTableSlots (SubjectDecl path))
@@ -1601,7 +1605,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
                 mapOutcome (\roles =>
                   (MkProgramSpec path (writeRef w).digest path.declName.name.userNameText members
                      (map (\b => (b.readKey, Array (Record (b.output ++ childWires b.children)))) backs) Columns varlenaMax
-                     (WriteCase refusals backs footprint arms) roles Ungated adm, map (.object) calls, concatMap snd judged, pack.bundles, bundledWriters))
+                     (WriteCase refusals backs footprint arms roles) Ungated adm, map (.object) calls, concatMap snd judged, pack.bundles, bundledWriters))
                   (rolesMap (map (\c => (c.principal, c.call)) calls))
               LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged, pack.bundles, bundledWriters)) (loadOf pack.layout members refusals footprint arms calls adm)))))))))))))))))))))
   where
@@ -1853,7 +1857,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
         (c :: cc) =>
           mapOutcome (\roles =>
             (MkProgramSpec path (writeRef w).digest path.declName.name.userNameText members [] Columns varlenaMax
-               (LoadCase (c ::: cc) refusals footprint arms) roles Ungated adm,
+               (LoadCase (c ::: cc) refusals footprint arms roles) Ungated adm,
              map (.object) calls ++ map snd applies ++ stageObjects (forget stages.tables) (forget stages.copies) stages.paramsFill calls))
             (rolesMap (map fst applies))
 
@@ -2491,15 +2495,15 @@ referencedSchemaUsage root userSchemas roles programs bundledWriters claims exis
     admissionSchemas (GatedOn e) = schemasOfKeys (objectRefs (exprRefs e []))
 
     programSchemas : ProgramSpec ev -> List SqlIdent
-    programSchemas (MkProgramSpec _ _ _ _ _ _ _ shape calls gate adm) =
-      let stmts = gateStmts gate ++ case shape of
-            ReadCase _ sp kids => sp.statement :: childrenStmts kids
-            RoleReadCase _ => map (\(_, sp) => sp.statement) (mapToList calls)
-            PageCase form kids => pageStmts form ++ childrenStmts kids
-            SnapshotCase bodies => concatMap (\b => b.prepared.statement :: childrenStmts b.children) (forget bodies)
-            WriteCase rs _ _ _ => map (\(_, sp) => sp.statement) (mapToList calls) ++ refusalStmts rs
-            LoadCase _ rs _ _ => map (\(_, sp) => sp.statement) (mapToList calls) ++ refusalStmts rs in
-      concatMap stmtSchemas stmts ++ admissionSchemas adm
+    programSchemas p =
+      let stmts = gateStmts p.gate ++ case p.shape of
+            ReadCase _ sp kids _ => sp.statement :: childrenStmts kids
+            RoleReadCase _ calls => map (\(_, sp) => sp.statement) (mapToList calls)
+            PageCase form kids _ => pageStmts form ++ childrenStmts kids
+            SnapshotCase bodies _ => concatMap (\b => b.prepared.statement :: childrenStmts b.children) (forget bodies)
+            WriteCase rs _ _ _ calls => map (\(_, sp) => sp.statement) (mapToList calls) ++ refusalStmts rs
+            LoadCase _ rs _ _ calls => map (\(_, sp) => sp.statement) (mapToList calls) ++ refusalStmts rs in
+      concatMap stmtSchemas stmts ++ admissionSchemas p.admission
 
     readRolesOfName : UserName -> List (RoleRef ReadRole)
     readRolesOfName u =

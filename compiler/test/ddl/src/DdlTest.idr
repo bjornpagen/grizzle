@@ -68,8 +68,8 @@ installed s = singleContract (MkMember (testLogin "l__q__app") (contract s))
 book : Codebook
 book = MkCodebook [MkEnumCodes (MkQualName (MkSchemaName "s") (userNameLit "Mode")) Ordered [Live "draft", Retired, Live "live"]]
 
-built : IdentName -> List StoredObject -> SnapshotBuild
-built r os = mkSnapshot r testDesc AdviceOff 3 (installed "b") (KeepsPrevious (installed "a")) os emptyRecorded book
+built : RecordedGeneration -> IdentName -> List StoredObject -> SnapshotBuild
+built rec r os = mkSnapshot r testDesc AdviceOff 3 (installed "b") (KeepsPrevious (installed "a")) os rec book
 
 -- The accepted contracts' JSON with the first one's members replaced.
 withMembers : Json -> Json -> Json
@@ -106,62 +106,64 @@ asVersion2 (JObject ms) = withMember "version" (JInt 2) (JObject (filter (\(k, _
 asVersion2 j = j
 
 snapshotChecks : IdentName -> StoredObject -> StoredObject -> List (String, Bool)
-snapshotChecks q z a = case built q [z, a] of
-  DuplicateObject _ => [("two distinct objects build", False)]
-  DuplicateContract _ => [("two distinct contract ids build", False)]
-  WindowUnheld _ _ => [("an adjacent window at generation 3 builds", False)]
-  Built s =>
-    let j = snapshotJson s in
-    [ ("a snapshot reads back as itself", readsBack s)
-    , ("accepted contracts are put in id order", map (digestHex . contractId) (snapshotAccepted s) == sort (map (digestHex . contractId) [installed "a", installed "b"]))
-    , ("the generation holds its ordinal and its own contract", (snapshotGeneration s).ordinal == 3
-        && digestHex (snapshotGeneration s).contract == digestHex (contractId (installed "b")))
-    , ("objects are put in key order", map (\o => o.key) (snapshotObjects s) == sort (map (\o => o.key) (snapshotObjects s)))
-    , ("objects out of key order are refused",
-        refused (withMember "objects" (JArray (reverse (map storedJson (snapshotObjects s)))) j))
-    , ("contracts out of id order are refused",
-        refused (withMember "accepted" (JArray (reverse (map contractJson (snapshotAccepted s)))) j))
-    , ("a generation whose contract the snapshot does not accept is refused",
-        refused (withMember "generation" (JObject [("contract", JString (digestHex (contract "z"))), ("ordinal", JInt 3)]) j))
-    , ("a negative ordinal is refused",
-        refused (withMember "generation" (JObject [("contract", JString (digestHex (contractId (installed "b")))), ("ordinal", JInt (-1))]) j))
-    , ("a contract whose id is not its members' framed digest is refused",
-        refused (withMember "accepted" (withMembers (JArray [memberJson "l__q__app" (contract "z")]) (JArray (map contractJson (snapshotAccepted s)))) j))
-    , ("a contract of no member is refused",
-        refused (withMember "accepted" (withMembers (JArray []) (JArray (map contractJson (snapshotAccepted s)))) j))
-    , ("a version 4 snapshot (no window) is refused at its version, naming its regeneration",
-        refusedAtVersion (case j of { JObject ms => withMember "version" (JInt 4) (JObject (filter (\(k, _) => k /= "window") ms)); _ => j }))
-    , ("a version 2 snapshot is refused at its version, naming its regeneration", refusedAtVersion (asVersion2 j))
-    , ("a version 1 snapshot is refused at its version, naming its regeneration", refusedAtVersion (withMember "version" (JInt 1) (asVersion2 j)))
-    , ("a description that is no description is refused", refused (withMember "description" (JString "abcd") j))
-    , ("a window alone over two accepted contracts is refused",
-        refused (withMember "window" (JObject [("kind", JString "alone"), ("why", JString "same")]) j))
-    , ("an initial window past generation 0 is refused",
-        refused (withMember "window" (JObject [("kind", JString "alone"), ("why", JString "initial")]) j))
-    , ("an adjacent window naming a contract the snapshot does not accept is refused",
-        refused (withMember "window" (JObject [("kind", JString "adjacent"), ("previous", JString (digestHex (contract "z")))]) j))
-    , ("a breaking window not right after the generation it retires is refused",
-        refused (withMember "window" (JObject [("kind", JString "alone"), ("retires", JInt 0), ("why", JString "breaking")]) j))
-    , ("a window of another shape is refused",
-        refused (withMember "window" (JObject [("kind", JString "alone"), ("why", JString "breaking")]) j))
-    , ("a window its ordinal cannot hold is refused when built", case mkSnapshot q testDesc AdviceOff 3 (installed "a") (KeepsAlone AloneInitial) [z] emptyRecorded emptyCodebook of
-        WindowUnheld _ _ => True
-        _ => False)
-    , ("a repeated contract id is refused when built", case mkSnapshot q testDesc AdviceOff 1 (installed "a") (KeepsPrevious (installed "a")) [z] emptyRecorded emptyCodebook of
-        DuplicateContract _ => True
-        _ => False)
-    , ("another format is refused", refused (withMember "format" (JString "grizzle.snapshot.v0") j))
-    , ("a codebook whose live handle repeats is refused",
-        refused (withMember "codebook" (JArray [JObject [("codes", JArray [JObject [("handle", JString "a"), ("kind", JString "live")], JObject [("handle", JString "a"), ("kind", JString "live")]]), ("layer", JString "s"), ("name", JString "Mode"), ("order", JString "ordered")]]) j))
-    , ("another version is refused", refused (withMember "version" (JInt (snapshotVersion + 1)) j))
-    , ("a stored catalogue or lock plan is refused: the snapshot holds neither", case j of { JObject ms => refused (JObject (("catalogue", JObject []) :: ms)) && refused (JObject (ms ++ [("locks", JArray [])])); _ => False })
-    , ("an unknown advice mode is refused", refused (withMember "adviceMode" (JString "auto") j))
-    , ("a member past its own is refused", case j of
-        JObject ms => refused (JObject (("extra", JBool True) :: ms))
-        _ => False)
-    , ("a repeated object is refused when built", case built q [a, a] of
-        DuplicateObject _ => True
-        _ => False) ]
+snapshotChecks q z a = case emptyRecorded of
+  Done rec => case built rec q [z, a] of
+    DuplicateObject _ => [("two distinct objects build", False)]
+    DuplicateContract _ => [("two distinct contract ids build", False)]
+    WindowUnheld _ _ => [("an adjacent window at generation 3 builds", False)]
+    Built s =>
+      let j = snapshotJson s in
+      [ ("a snapshot reads back as itself", readsBack s)
+      , ("accepted contracts are put in id order", map (digestHex . contractId) (snapshotAccepted s) == sort (map (digestHex . contractId) [installed "a", installed "b"]))
+      , ("the generation holds its ordinal and its own contract", (snapshotGeneration s).ordinal == 3
+          && digestHex (snapshotGeneration s).contract == digestHex (contractId (installed "b")))
+      , ("objects are put in key order", map (\o => o.key) (snapshotObjects s) == sort (map (\o => o.key) (snapshotObjects s)))
+      , ("objects out of key order are refused",
+          refused (withMember "objects" (JArray (reverse (map storedJson (snapshotObjects s)))) j))
+      , ("contracts out of id order are refused",
+          refused (withMember "accepted" (JArray (reverse (map contractJson (snapshotAccepted s)))) j))
+      , ("a generation whose contract the snapshot does not accept is refused",
+          refused (withMember "generation" (JObject [("contract", JString (digestHex (contract "z"))), ("ordinal", JInt 3)]) j))
+      , ("a negative ordinal is refused",
+          refused (withMember "generation" (JObject [("contract", JString (digestHex (contractId (installed "b")))), ("ordinal", JInt (-1))]) j))
+      , ("a contract whose id is not its members' framed digest is refused",
+          refused (withMember "accepted" (withMembers (JArray [memberJson "l__q__app" (contract "z")]) (JArray (map contractJson (snapshotAccepted s)))) j))
+      , ("a contract of no member is refused",
+          refused (withMember "accepted" (withMembers (JArray []) (JArray (map contractJson (snapshotAccepted s)))) j))
+      , ("a version 4 snapshot (no window) is refused at its version, naming its regeneration",
+          refusedAtVersion (case j of { JObject ms => withMember "version" (JInt 4) (JObject (filter (\(k, _) => k /= "window") ms)); _ => j }))
+      , ("a version 2 snapshot is refused at its version, naming its regeneration", refusedAtVersion (asVersion2 j))
+      , ("a version 1 snapshot is refused at its version, naming its regeneration", refusedAtVersion (withMember "version" (JInt 1) (asVersion2 j)))
+      , ("a description that is no description is refused", refused (withMember "description" (JString "abcd") j))
+      , ("a window alone over two accepted contracts is refused",
+          refused (withMember "window" (JObject [("kind", JString "alone"), ("why", JString "same")]) j))
+      , ("an initial window past generation 0 is refused",
+          refused (withMember "window" (JObject [("kind", JString "alone"), ("why", JString "initial")]) j))
+      , ("an adjacent window naming a contract the snapshot does not accept is refused",
+          refused (withMember "window" (JObject [("kind", JString "adjacent"), ("previous", JString (digestHex (contract "z")))]) j))
+      , ("a breaking window not right after the generation it retires is refused",
+          refused (withMember "window" (JObject [("kind", JString "alone"), ("retires", JInt 0), ("why", JString "breaking")]) j))
+      , ("a window of another shape is refused",
+          refused (withMember "window" (JObject [("kind", JString "alone"), ("why", JString "breaking")]) j))
+      , ("a window its ordinal cannot hold is refused when built", case mkSnapshot q testDesc AdviceOff 3 (installed "a") (KeepsAlone AloneInitial) [z] rec emptyCodebook of
+          WindowUnheld _ _ => True
+          _ => False)
+      , ("a repeated contract id is refused when built", case mkSnapshot q testDesc AdviceOff 1 (installed "a") (KeepsPrevious (installed "a")) [z] rec emptyCodebook of
+          DuplicateContract _ => True
+          _ => False)
+      , ("another format is refused", refused (withMember "format" (JString "grizzle.snapshot.v0") j))
+      , ("a codebook whose live handle repeats is refused",
+          refused (withMember "codebook" (JArray [JObject [("codes", JArray [JObject [("handle", JString "a"), ("kind", JString "live")], JObject [("handle", JString "a"), ("kind", JString "live")]]), ("layer", JString "s"), ("name", JString "Mode"), ("order", JString "ordered")]]) j))
+      , ("another version is refused", refused (withMember "version" (JInt (snapshotVersion + 1)) j))
+      , ("a stored catalogue or lock plan is refused: the snapshot holds neither", case j of { JObject ms => refused (JObject (("catalogue", JObject []) :: ms)) && refused (JObject (ms ++ [("locks", JArray [])])); _ => False })
+      , ("an unknown advice mode is refused", refused (withMember "adviceMode" (JString "auto") j))
+      , ("a member past its own is refused", case j of
+          JObject ms => refused (JObject (("extra", JBool True) :: ms))
+          _ => False)
+      , ("a repeated object is refused when built", case built rec q [a, a] of
+          DuplicateObject _ => True
+          _ => False) ]
+  _ => [("empty catalogue plans for snapshotChecks", False)]
 
 checks : List (String, Bool)
 checks = case (identName "qti", identName "zeta", identName "alpha") of

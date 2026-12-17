@@ -72,14 +72,13 @@ idOf : String -> Digest
 idOf = contractId . serving
 
 -- An installation's objects: its own schema, `extra` beside it when its schema grows.
-target : RootName -> String -> Target Ev
-target r contract =
-  let cat = MkCatalogue [] [] in
-  MkTarget r testDesc AdviceOff (serving contract) [] [DbSchema (spell (UserSchema r))] cat (plannedOf cat) (committedOwn cat) emptyCodebook [] []
+target : RobustPlan (MkCatalogue [] []) -> Committed -> RootName -> String -> Target Ev
+target rp cm r contract =
+  MkTarget r testDesc AdviceOff (serving contract) [] [DbSchema (spell (UserSchema r))] (MkCatalogue [] []) rp cm emptyCodebook [] []
 
-grown : RootName -> String -> Target Ev
-grown r contract =
-  let t = target r contract in { objects $= (DbSchema (spell (InternalsSchema r)) ::) } t
+grown : RobustPlan (MkCatalogue [] []) -> Committed -> RootName -> String -> Target Ev
+grown rp cm r contract =
+  let t = target rp cm r contract in { objects $= (DbSchema (spell (InternalsSchema r)) ::) } t
 
 request : History Snapshot -> Generation -> Target Ev -> Request Ev
 request p g t = MkRequest p g t noAuthorization
@@ -124,51 +123,53 @@ committedOf pg t = case draft pg Fresh t noAuthorization of
   Done (Restamped s) => Installed s
   _ => Fresh
 
-checks : (0 pg : Pg19Assumed) -> RootName -> RootName -> IdentName -> List (String, Bool)
-checks pg q a who =
-  let pub0 = MkGeneration (Initial q) (idOf "qti-0") [offer a who wide] []
+checks : (0 pg : Pg19Assumed) -> RobustPlan (MkCatalogue [] []) -> Committed -> RootName -> RootName -> IdentName -> List (String, Bool)
+checks pg rp cm q a who =
+  let tOf = target rp cm
+      gOf = grown rp cm
+      pub0 = MkGeneration (Initial q) (idOf "qti-0") [offer a who wide] []
       read0 = MkGeneration (Initial a) (idOf "analytics-0") [] [Reads q (wholeRead (offer a who wide))]
       fresh = \w => coordinate pg (MkInventory [] [q, a]) w
-                [request Fresh read0 (target a "analytics-0"), request Fresh pub0 (target q "qti-0")]
+                [request Fresh read0 (tOf a "analytics-0"), request Fresh pub0 (tOf q "qti-0")]
       pub1 = MkGeneration (Following (versionOf pub0)) (idOf "qti-1") [offer a who narrow] []
       read1 = MkGeneration (Following (versionOf read0)) (idOf "analytics-1") [] [Reads q (wholeRead (offer a who narrow))]
-      qPrev = committedOf pg (target q "qti-0")
-      aPrev = committedOf pg (target a "analytics-0")
+      qPrev = committedOf pg (tOf q "qti-0")
+      aPrev = committedOf pg (tOf a "analytics-0")
       alone = MkGeneration (Initial q) (idOf "qti-0") [] []
       restamp = MkGeneration (Following (versionOf alone)) (idOf "qti-1") [] []
       emptyWorld = the (List Generation) []
       committed = [pub0, read0]
       qOnly = [alone]
       advanced = case qPrev of
-        Installed s => case draft pg (Installed s) (target q "qti-1") noAuthorization of
+        Installed s => case draft pg (Installed s) (tOf q "qti-1") noAuthorization of
           Done (Restamped s1) => Installed s1
           _ => Fresh
         Fresh => Fresh in
       [ ("a fresh database drafts both installations, the publisher first", firstFolder (fresh emptyWorld) == [q, a])
       , ("the publisher narrowing what its unchanged reader requires is refused (Incompatible)",
           incompatible (coordinate pg (MkInventory [q, a] []) committed
-            [request qPrev pub1 (grown q "qti-1"), request aPrev read0 (target a "analytics-0")]))
+            [request qPrev pub1 (gOf q "qti-1"), request aPrev read0 (tOf a "analytics-0")]))
       , ("with the reader's repair in the same request both are drafted in one transaction",
           ok (coordinate pg (MkInventory [q, a] []) committed
-            [request qPrev pub1 (grown q "qti-1"), request aPrev read1 (grown a "analytics-1")]))
+            [request qPrev pub1 (gOf q "qti-1"), request aPrev read1 (gOf a "analytics-1")]))
       , ("an inventory naming an installation no request carries is refused",
-          rootsDiffer (coordinate pg (MkInventory [] [q, a]) emptyWorld [request Fresh pub0 (target q "qti-0")]))
+          rootsDiffer (coordinate pg (MkInventory [] [q, a]) emptyWorld [request Fresh pub0 (tOf q "qti-0")]))
       , ("a generation stating another contract than its target serves is refused",
           mismatched (coordinate pg (MkInventory [] [q]) emptyWorld
-            [request Fresh (MkGeneration (Initial q) (idOf "qti-1") [] []) (target q "qti-0")]))
+            [request Fresh (MkGeneration (Initial q) (idOf "qti-1") [] []) (tOf q "qti-0")]))
       , ("a committed snapshot that is not the generation's predecessor is refused",
           wrongPredecessor (coordinate pg (MkInventory [q] []) qOnly
-            [request (committedOf pg (target q "other-0")) restamp (target q "qti-1")]))
+            [request (committedOf pg (tOf q "other-0")) restamp (tOf q "qti-1")]))
       , ("a committed snapshot already at the advancing generation is refused: it is not the committed candidate's",
-          wrongPredecessor (coordinate pg (MkInventory [q] []) qOnly [request advanced restamp (target q "qti-1")]))
+          wrongPredecessor (coordinate pg (MkInventory [q] []) qOnly [request advanced restamp (tOf q "qti-1")]))
       , ("a fresh installation's request for a root the database holds is refused",
-          wrongPredecessor (coordinate pg (MkInventory [q] []) qOnly [request Fresh alone (target q "qti-0")]))
+          wrongPredecessor (coordinate pg (MkInventory [q] []) qOnly [request Fresh alone (tOf q "qti-0")]))
       , ("a zero-DDL restamp to another contract publishes its generation in one folder of no file",
-          fileCounts (coordinate pg (MkInventory [q] []) qOnly [request qPrev restamp (target q "qti-1")]) == [(q, 0)])
+          fileCounts (coordinate pg (MkInventory [q] []) qOnly [request qPrev restamp (tOf q "qti-1")]) == [(q, 0)])
       , ("installations reading each other cannot be ordered",
           cycle (coordinate pg (MkInventory [] [q, a]) emptyWorld
-            [ request Fresh (MkGeneration (Initial q) (idOf "q") [offer a who wide] [Reads a (wholeRead (offer q who wide))]) (target q "q")
-            , request Fresh (MkGeneration (Initial a) (idOf "a") [offer q who wide] [Reads q (wholeRead (offer a who wide))]) (target a "a") ])) ]
+            [ request Fresh (MkGeneration (Initial q) (idOf "q") [offer a who wide] [Reads a (wholeRead (offer q who wide))]) (tOf q "q")
+            , request Fresh (MkGeneration (Initial a) (idOf "a") [offer q who wide] [Reads q (wholeRead (offer a who wide))]) (tOf a "a") ])) ]
 
 -- 64-case overlap matrix (v4 read identity + skew window): qti publishes ItemRevision to analytics' analyst,
 -- analytics v0 reads it whole (revision, title), metis publishes the same; every combination of analytics keeping its
@@ -177,8 +178,8 @@ checks pg q a who =
 -- unchanged (samePolicy: omitted from v4 PublishedRead), analytics' new read using title, its old read also declared,
 -- and its new read switched to metis. The oracle: the next world must check (current); when it does not, the refusal
 -- is Incompatible. 44 accepted, 20 refused.
-overlapMatrix : (0 pg : Pg19Assumed) -> RootName -> RootName -> RootName -> IdentName -> List (String, Bool)
-overlapMatrix pg q a m who =
+overlapMatrix : (0 pg : Pg19Assumed) -> RobustPlan (MkCatalogue [] []) -> Committed -> RootName -> RootName -> RootName -> IdentName -> List (String, Bool)
+overlapMatrix pg rp cm q a m who =
   let verdicts = [ (keeps, title, samePolicy, usesTitle, alsoOld, switch)
                  | keeps <- bools, title <- bools, samePolicy <- bools, usesTitle <- bools, alsoOld <- bools, switch <- bools ]
       results = map (\c => (c, verdict c, expectedOf c)) verdicts in
@@ -207,7 +208,7 @@ overlapMatrix pg q a m who =
     service r label = singleContract (MkMember (catalogName (spell (LoginRole r who))) (sha256Utf8 label))
 
     serve : RootName -> InstallationContract -> List InstallationContract -> Target Ev
-    serve r c held = let cat = MkCatalogue [] [] in MkTarget r testDesc AdviceOff c held [DbSchema (spell (UserSchema r))] cat (plannedOf cat) (committedOwn cat) emptyCodebook [] []
+    serve r c held = MkTarget r testDesc AdviceOff c held [DbSchema (spell (UserSchema r))] (MkCatalogue [] []) rp cm emptyCodebook [] []
 
     expectedOf : (Bool, Bool, Bool, Bool, Bool, Bool) -> Bool
     expectedOf (_, title, _, usesTitle, alsoOld, switch) =
@@ -238,8 +239,8 @@ overlapMatrix pg q a m who =
 -- changes auditor's contract ("u0" -> "u1") while analyst keeps its committed binding ("a0"). Migrate.Coordinated's
 -- `readers` must require every committed read to stand in the next generation's reads under v4 read identity (omitting
 -- the publisher's definition digest): 10 accepted, 12 refused RetainedReads, 10 refused Incompatible.
-survivingMemberMatrix : (0 pg : Pg19Assumed) -> RootName -> RootName -> RootName -> IdentName -> IdentName -> List (String, Bool)
-survivingMemberMatrix pg q a m who other =
+survivingMemberMatrix : (0 pg : Pg19Assumed) -> RobustPlan (MkCatalogue [] []) -> Committed -> RootName -> RootName -> RootName -> IdentName -> IdentName -> List (String, Bool)
+survivingMemberMatrix pg rp cm q a m who other =
   case (pairContract "a0" "u0", pairContract "a0" "u1") of
     (ContractIs c0, ContractIs c1) =>
       let verdicts = [ (title, samePolicy, usesTitle, alsoOld, switch)
@@ -277,7 +278,7 @@ survivingMemberMatrix pg q a m who other =
                   ::: [MkMember (catalogName (spell (LoginRole a other))) (sha256Utf8 l2)])
 
     serve : RootName -> InstallationContract -> Target Ev
-    serve r c = let cat = MkCatalogue [] [] in MkTarget r testDesc AdviceOff c [] [DbSchema (spell (UserSchema r))] cat (plannedOf cat) (committedOwn cat) emptyCodebook [] []
+    serve r c = MkTarget r testDesc AdviceOff c [] [DbSchema (spell (UserSchema r))] (MkCatalogue [] []) rp cm emptyCodebook [] []
 
     expectedOf : (Bool, Bool, Bool, Bool, Bool) -> (Bool, Bool)
     expectedOf (title, _, usesTitle, alsoOld, switch) =
@@ -312,8 +313,8 @@ survivingMemberMatrix pg q a m who other =
 
 -- One window per installation. Hold analytics at its second generation or advance it while any
 -- subset of qti and metis advances. Its reader still needs qti's projection in every case.
-windowChecks : (0 pg : Pg19Assumed) -> RootName -> RootName -> RootName -> IdentName -> List (String, Bool)
-windowChecks pg q a m who =
+windowChecks : (0 pg : Pg19Assumed) -> RobustPlan (MkCatalogue [] []) -> Committed -> RootName -> RootName -> RootName -> IdentName -> List (String, Bool)
+windowChecks pg rp cm q a m who =
   let offered = offer a who wide
       q0 = MkGeneration (Initial q) (idOf "q0") [offered] []
       m0 = MkGeneration (Initial m) (idOf "m0") [] []
@@ -322,7 +323,7 @@ windowChecks pg q a m who =
       a2 = MkGeneration (Following (versionOf a1)) (idOf "a2") [] a1.reads
       window = keep "a1" ["a0"]
       retained = subsets ["a0", "a1"]
-      start = committedOf pg (target a "a0")
+      start = committedOf pg (target rp cm a "a0")
       saved = \h, g, label, kept, valid =>
         let t = keep label kept
             stationary = \s => agrees valid [m] (coordinate pg (MkInventory [q, a, m] []) [q0, g, m0]
@@ -361,14 +362,14 @@ windowChecks pg q a m who =
     subsets (x :: xs) = let rest = subsets xs in rest ++ map (x ::) rest
 
     keep : String -> List String -> Target Ev
-    keep own kept = { retained := map serving kept } (target a own)
+    keep own kept = { retained := map serving kept } (target rp cm a own)
 
     advanceRequest : List RootName -> RootName -> Generation -> String -> String -> Request Ev
     advanceRequest changed r g prev next =
-      let h = committedOf pg (target r prev) in
+      let h = committedOf pg (target rp cm r prev) in
       if elem r changed
-        then request h (MkGeneration (Following (versionOf g)) (idOf next) g.published g.reads) (target r next)
-        else request h g (target r prev)
+        then request h (MkGeneration (Following (versionOf g)) (idOf next) g.published g.reads) (target rp cm r next)
+        else request h g (target rp cm r prev)
 
     agrees : Bool -> List RootName -> Either CoordinationError (Coordinated inv Ev) -> Bool
     agrees False _ (Left (RetainedReads r)) = r == a
@@ -380,13 +381,16 @@ export
 checkCoordinated : IO ()
 checkCoordinated = do
   pg <- assumePg19
-  case (identName "qti", identName "analytics", identName "read", identName "metis", identName "analyst") of
-    (IsIdentName q, IsIdentName a, IsIdentName who, IsIdentName m, IsIdentName analyst) =>
-      case identName "auditor" of
-        IsIdentName auditor =>
-          let all = checks pg q a who ++ overlapMatrix pg q a m analyst ++ survivingMemberMatrix pg q a m analyst auditor ++ windowChecks pg q a m analyst ++ besideChecks pg q ++ columnAddedChecks pg q ++ retireChecks pg q in
-          case filter (not . snd) all of
-            [] => putStrLn ("grizzle-ddl: a coordinated migration is one transaction, partial plans refused (" ++ show (length all) ++ " checks)")
-            fs => do traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs; exitFailure
-        NotIdentName _ => do putStrLn "FAILED: the test's names"; exitFailure
-    _ => do putStrLn "FAILED: the test's names"; exitFailure
+  case (plannedOf (MkCatalogue [] []), committedOwn (MkCatalogue [] [])) of
+    (Done rp, Done cm) =>
+      case (identName "qti", identName "analytics", identName "read", identName "metis", identName "analyst") of
+        (IsIdentName q, IsIdentName a, IsIdentName who, IsIdentName m, IsIdentName analyst) =>
+          case identName "auditor" of
+            IsIdentName auditor =>
+              let all = checks pg rp cm q a who ++ overlapMatrix pg rp cm q a m analyst ++ survivingMemberMatrix pg rp cm q a m analyst auditor ++ windowChecks pg rp cm q a m analyst ++ besideChecks pg q ++ columnAddedChecks pg q ++ retireChecks pg q in
+              case filter (not . snd) all of
+                [] => putStrLn ("grizzle-ddl: a coordinated migration is one transaction, partial plans refused (" ++ show (length all) ++ " checks)")
+                fs => do traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs; exitFailure
+            NotIdentName _ => do putStrLn "FAILED: the test's names"; exitFailure
+        _ => do putStrLn "FAILED: the test's names"; exitFailure
+    _ => do putStrLn "FAILED: empty catalogue lock plan"; exitFailure

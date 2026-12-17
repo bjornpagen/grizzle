@@ -137,7 +137,7 @@ sourceOf root s derived p =
   case definition s r of
     DerivedBody _ => case findFirst (\d => d.publication == pub) derived of
       Found d =>
-        andThen (mapOutcome (\xs => (concatMap fst xs, concatMap snd xs)) (traverseO (readsOf owner) d.reads)) (\(reach, policies) =>
+        andThen (mapOutcome (\xs => (concatMap Builtin.fst xs, concatMap Builtin.snd xs)) (traverseO (readsOf owner) d.reads)) (\(reach, policies) =>
           Done (granted reach ++ policies ++ [DbView (MkViewObj view SourceBarrierView (PublisherOwns owner reach) d.body)]))
       Missing => Internal (MkIce InDdlPublished (Missed (LookupDecl (MkDeclPath DeclPublication pub))))
     _ =>

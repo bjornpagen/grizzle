@@ -6,6 +6,8 @@ module McpTest
 
 import Data.Fin
 import Data.List1
+import Grizzle.Base.Collections
+import Grizzle.UserName
 import Grizzle.Types
 import Grizzle.Desc.Ast
 import Grizzle.Emit.Runtime
@@ -18,12 +20,12 @@ import Grizzle.Access.Endpoint
 %default total
 
 -- Control: a read asks no confirmation.
-readUnconfirmed : Confirm k (ReadCase c ps kids)
+readUnconfirmed : Confirm k (ReadCase c ps kids rs)
 readUnconfirmed = NoConfirm
 
 -- bug B23 (control readUnconfirmed): a confirmation on a read's tool, refused at run time by checkMcp (ConfirmationField).
 failing "Mismatch between: WriteCase"
-  readElicits : Message -> Confirm k (ReadCase c ps kids)
+  readElicits : Message -> Confirm k (ReadCase c ps kids rs)
   readElicits m = Elicit m []
 
 -- Control: a message that says something.
@@ -56,13 +58,13 @@ failing "Mismatch between: S ?k and 0"
   inNoView = AppUi FZ ModelAndApp
 
 -- Control: under `apps: reads`, a read any app may call.
-readUnderReads : {0 ok : AppsRead e} -> AppLegal (AppsReadsOnly {e} ok) NoUi (ReadCase c ps kids)
+readUnderReads : {0 ok : AppsRead e} -> AppLegal (AppsReadsOnly {e} ok) NoUi (ReadCase c ps kids rs)
 readUnderReads = ReadsOnly Refl
 
 -- bug B23 (control readUnderReads): under `apps: reads`, a write an app may call, refused at run time by checkMcp
 -- (AppToolWritesUnderReads).
 failing "Mismatch between: False and True"
-  writeUnderReads : {0 ok : AppsRead e} -> AppLegal (AppsReadsOnly {e} ok) NoUi (WriteCase rs bs fp es)
+  writeUnderReads : {0 ok : AppsRead e} -> AppLegal (AppsReadsOnly {e} ok) NoUi (WriteCase rs bs fp es calls)
   writeUnderReads = ReadsOnly Refl
 
 -- ---------------------------------------------------------------------------------------------------------------

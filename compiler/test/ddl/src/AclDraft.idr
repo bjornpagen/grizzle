@@ -59,8 +59,8 @@ NoLocks = NoBodies
 
 data Projection = IdOnly | IdAndTitle | IdAndTitleTwice | TitleDropped
 
-target : RootName -> IdentName -> IdentName -> IdentName -> IdentName -> Projection -> Target NoLocks
-target root rel user key title projection =
+target : RobustPlan (MkCatalogue [] []) -> Committed -> RootName -> IdentName -> IdentName -> IdentName -> IdentName -> Projection -> Target NoLocks
+target rp cm root rel user key title projection =
   let schema = spell (UserSchema root)
       table = spellIn (UserSchema root) (UserRelation rel)
       rn = spell (ReadRole root user)
@@ -77,7 +77,7 @@ target root rel user key title projection =
        ([DbSchema schema, DbTable tableObj, DbRole (MkRoleObj rn ReadRole ()),
         DbGrant ReadRole (GrantUsage schema ref)] ++
         map (\c => DbGrant ReadRole (GrantSelect table c ref)) (neToList selection))
-       cat (plannedOf cat) (committedOwn cat) emptyCodebook [] []
+       (MkCatalogue [] []) rp cm emptyCodebook [] []
 
 covering
 draftText : (0 pg : Pg19Assumed) -> History Snapshot -> Target NoLocks -> Either String (String, History Snapshot)
@@ -295,14 +295,13 @@ schemaUsageChecks pg = case schemaUsageResult pg of
         countUsage : String -> String -> Nat
         countUsage sc role = length (filter (== (sc, role)) pairs)
         draftsClean : Bool
-        draftsClean = case identName "App" of
-          IsIdentName r =>
-            let cat = MkCatalogue [] []
-                goal = MkTarget r testDesc AdviceOff (singleContract (MkMember (testLogin "l__App__web") (sha256Utf8 "schema-usage"))) [] allObjs cat (plannedOf cat) (committedOwn cat) emptyCodebook [] [] in
+        draftsClean = case (identName "App", plannedOf (MkCatalogue [] []), committedOwn (MkCatalogue [] [])) of
+          (IsIdentName r, Done rp, Done cm) =>
+            let goal = MkTarget r testDesc AdviceOff (singleContract (MkMember (testLogin "l__App__web") (sha256Utf8 "schema-usage"))) [] allObjs (MkCatalogue [] []) rp cm emptyCodebook [] [] in
             case draft pg Fresh goal noAuthorization of
               Done (Drafted _ _ _ _) => True
               _ => False
-          NotIdentName _ => False in
+          _ => False in
     [ ("staffReader read role receives USAGE on claim enum schema Flow (FAN-2 Bug #2)",
         hasUsage "Flow" "r__App__staffReader")
     , ("flowAdmin read role receives USAGE on claim enum schema Flow even though only its writer touches Flow tables",
@@ -331,20 +330,23 @@ main : IO ()
 main = do
   pg <- assumePg19
   args <- getArgs
-  case the (IdentNameCheck, IdentNameCheck, IdentNameCheck, IdentNameCheck, IdentNameCheck, IdentNameCheck)
-         (identName "aclproof", identName "item", identName "reader", identName "id", identName "title", identName "headline") of
-    (IsIdentName root, IsIdentName rel, IsIdentName reader, IsIdentName key, IsIdentName title, IsIdentName headline) =>
-      case cases pg (target root rel reader key title) of
-        Left err => do putStrLn ("grizzle-ddl-acl: " ++ err); exitFailure
-        Right cs => case drop 1 args of
-          ["sql"] => traverse_ (\(label, t1, t2) => do
-                        putStrLn ("-- " ++ label); putStrLn "BEGIN;"; putStr t1; putStrLn state; putStr t2; putStrLn state
-                        putStrLn "ROLLBACK;") cs
-          [] => let dup = twice pg (target root rel reader key title)
-                    dr = columnDropRefused pg (target root rel reader key title)
-                    cols = columnChanges root rel title headline (target root rel reader key title IdAndTitle)
-                    all = checks cols dr dup cs ++ schemaUsageChecks pg in case filter (not . snd) all of
-            [] => putStrLn ("grizzle-ddl-acl: every check holds (" ++ show (length all) ++ ")")
-            fs => do traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs; exitFailure
-          _ => exitFailure
-    _ => exitFailure
+  case (plannedOf (MkCatalogue [] []), committedOwn (MkCatalogue [] [])) of
+    (Done rp, Done cm) =>
+      case the (IdentNameCheck, IdentNameCheck, IdentNameCheck, IdentNameCheck, IdentNameCheck, IdentNameCheck)
+             (identName "aclproof", identName "item", identName "reader", identName "id", identName "title", identName "headline") of
+        (IsIdentName root, IsIdentName rel, IsIdentName reader, IsIdentName key, IsIdentName title, IsIdentName headline) =>
+          case cases pg (target rp cm root rel reader key title) of
+            Left err => do putStrLn ("grizzle-ddl-acl: " ++ err); exitFailure
+            Right cs => case drop 1 args of
+              ["sql"] => traverse_ (\(label, t1, t2) => do
+                            putStrLn ("-- " ++ label); putStrLn "BEGIN;"; putStr t1; putStrLn state; putStr t2; putStrLn state
+                            putStrLn "ROLLBACK;") cs
+              [] => let dup = twice pg (target rp cm root rel reader key title)
+                        dr = columnDropRefused pg (target rp cm root rel reader key title)
+                        cols = columnChanges root rel title headline (target rp cm root rel reader key title IdAndTitle)
+                        all = checks cols dr dup cs ++ schemaUsageChecks pg in case filter (not . snd) all of
+                [] => putStrLn ("grizzle-ddl-acl: every check holds (" ++ show (length all) ++ ")")
+                fs => do traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs; exitFailure
+              _ => exitFailure
+        _ => exitFailure
+    _ => do putStrLn "grizzle-ddl-acl: empty catalogue lock plan failed"; exitFailure

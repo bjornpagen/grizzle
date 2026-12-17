@@ -1,8 +1,9 @@
 import type * as R from "@bjornpagen/grizzle-run"
-import { type JsonObject, writeJson } from "@bjornpagen/grizzle-text/json"
+import { writeJson } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Context, Effect, type Layer, Order, Record as Rec, Result } from "effect"
 import { HttpEffect, type HttpServerRequest, HttpServerResponse } from "effect/http"
 import * as Http from "effect/http"
+import { notRoleClaims } from "#edge/authorize.ts"
 import { requestJson } from "#edge/body.ts"
 import { type CallError, errorJson, refusalStatus, RequestRefused } from "#edge/errors.ts"
 import type { Endpoints } from "#edge/generated.ts"
@@ -22,11 +23,11 @@ import {
 	type McpResources
 } from "#edge/oauth/resource.ts"
 import {
-	callEndpoint,
 	inputJson,
 	type McpRoute,
 	pathParts,
 	routesAt,
+	runAuthorized,
 	type Tables,
 	tablesOf
 } from "#edge/serve.ts"
@@ -91,17 +92,15 @@ const methodRefused = (
 /**
  * Where a routed request goes, before any service is built: an answer of its own (a refusal, or a protected resource's
  * metadata, which no credential opens); or a mounted call or exchange, its caller verified as its endpoint's credential
- * admits (`verify`), every refusal challenged as its endpoint challenges (`challenger`).
+ * admits and every refusal challenged as its endpoint challenges (`challenger`).
  */
 type Routed<S> =
 	| { readonly tag: "answered"; readonly answer: Effect.Effect<Answer> }
 	| {
 			readonly tag: "mounted"
-			readonly verify: (sessions: Sessions<S>) => Effect.Effect<JsonObject, RequestRefused, S>
-			readonly slaMillis: number
 			readonly challenger: Challenger
-			readonly answer: (
-				payload: JsonObject,
+			readonly serve: (
+				sessions: Sessions<S>,
 				run: Runner<S>
 			) => Effect.Effect<Answer, RequestRefused | CallError>
 	  }
@@ -218,39 +217,46 @@ const route = <S>(
 		const target = endpoint.value
 		return {
 			tag: "mounted",
-			verify: (sessions) => sessions.endpoint(request),
-			slaMillis: target.slaMillis,
 			challenger: plain,
-			answer: (payload, run) =>
-				run(
-					callEndpoint(
-						target.endpoint,
-						payload,
-						inputJson(target, parts.success, requestJson(request, target.endpoint.maxBodyBytes))
-					),
-					target.slaMillis
-				).pipe(
-					Effect.map((output): Answer => ({
+			serve: (sessions, run) =>
+				Effect.gen(function* () {
+					const decoded = yield* run(
+						sessions.endpoint(request, target.endpoint.authorize),
+						target.slaMillis
+					)
+					if (decoded.tag === "InputRefused") {
+						return yield* notRoleClaims(target.endpoint.role, decoded.fault)
+					}
+					const output = yield* run(
+						runAuthorized(
+							decoded.value,
+							inputJson(target, parts.success, requestJson(request, target.endpoint.maxBodyBytes))
+						),
+						target.slaMillis
+					)
+					return {
 						status: 200,
 						headers: [],
 						body: { kind: "json", json: output }
-					}))
-				)
+					} satisfies Answer
+				})
 		}
 	}
 	if (request.method !== "POST") {
 		return { tag: "answered", answer: methodRefused(path, ["POST"]) }
 	}
 	if (mcp !== undefined && originAdmitted(request, serving.authorizedParties)) {
+		const slaMillis = Arr.max(
+			Arr.map(mcp.route.parts, (part) => part.slaMillis),
+			Order.Number
+		)
 		return {
 			tag: "mounted",
-			verify: (sessions) => sessions.mcp(request, mcp.resource),
-			slaMillis: Arr.max(
-				Arr.map(mcp.route.parts, (part) => part.slaMillis),
-				Order.Number
-			),
 			challenger: { kind: "resource", resource: mcp.resource },
-			answer: (payload, run) => answerMcp(mcp.route, payload, request, run)
+			serve: (sessions, run) =>
+				run(sessions.mcp(request, mcp.resource), slaMillis).pipe(
+					Effect.flatMap((payload) => answerMcp(mcp.route, payload, request, run))
+				)
 		}
 	}
 	return { tag: "answered", answer: refused("origin", "the Origin is no authorized party") }
@@ -289,10 +295,13 @@ export const handlerOf = <S>(
 			const answered =
 				routed.tag === "answered"
 					? yield* routed.answer
-					: yield* serving.provide(routed.verify(serving.sessions), routed.slaMillis).pipe(
-							Effect.flatMap((payload) => routed.answer(payload, serving.provide)),
-							Effect.catch((error) => error.pipe(refusalAnswer(routed.challenger), Effect.succeed))
-						)
+					: yield* routed
+							.serve(serving.sessions, serving.provide)
+							.pipe(
+								Effect.catch((error) =>
+									error.pipe(refusalAnswer(routed.challenger), Effect.succeed)
+								)
+							)
 			return toResponse(answered)
 		})
 	return (request, serving) =>

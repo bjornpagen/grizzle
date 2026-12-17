@@ -15,12 +15,12 @@
 
 import { registerHooks } from "node:module"
 import { fileURLToPath, pathToFileURL } from "node:url"
-import { jsonString } from "@bjornpagen/grizzle-engine/protocol"
 import * as g from "@bjornpagen/grizzle-schema"
 import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
 import { descOf, type ModuleExport } from "@bjornpagen/grizzle-schema/desc-of"
 import { SurfaceRefusal } from "@bjornpagen/grizzle-schema/surface"
 import { encodeInput } from "@bjornpagen/grizzle-schema/wire"
+import { jsonString } from "@bjornpagen/grizzle-text/protocol"
 import { Array as Arr, Effect, Path, Predicate, Record as Rec, String as Str } from "effect"
 import { type Config, isPackageModule, schemaImports } from "#cli/config.ts"
 import {

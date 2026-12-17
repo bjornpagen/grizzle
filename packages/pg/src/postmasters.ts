@@ -86,22 +86,24 @@ const deleted = " (deleted)"
 const startedFrom = (executable: string): string =>
 	Str.endsWith(deleted)(executable) ? Str.slice(0, -deleted.length)(executable) : executable
 
-/** A process discovered on macOS by `lsof -nP -d txt,cwd -F pfn`. */
+/** A process discovered on macOS by `lsof -nP -d txt,cwd -F pfn` whose working directory was reported. */
 interface DarwinProcess {
 	readonly pid: string
-	readonly cwd: Option.Option<string>
+	readonly cwd: string
 	readonly executables: ReadonlyArray<string>
 }
 
+type LsofCwd = { readonly tag: "Unreported" } | { readonly tag: "Known"; readonly path: string }
+type LsofField = "none" | "cwd" | "txt"
+type LsofEntry = { pid: string; cwd: LsofCwd; executables: Array<string> }
+
 /** Parses `lsof -nP -d txt,cwd -F pfn` output into per-process pid, cwd and text image paths. */
 const parseDarwinLsof = (output: string): ReadonlyArray<DarwinProcess> => {
-	const results: Array<{
-		pid: string
-		cwd: Option.Option<string>
-		executables: Array<string>
-	}> = []
-	let current: { pid: string; cwd: Option.Option<string>; executables: Array<string> } | undefined
-	let field: "cwd" | "txt" | undefined
+	const entries: Array<LsofEntry> = []
+	let current: { readonly tag: "None" } | { readonly tag: "Entry"; readonly entry: LsofEntry } = {
+		tag: "None"
+	}
+	let field: LsofField = "none"
 	for (const line of Str.split("\n")(output)) {
 		if (line.length === 0) {
 			continue
@@ -109,17 +111,24 @@ const parseDarwinLsof = (output: string): ReadonlyArray<DarwinProcess> => {
 		const tag = line[0]
 		const value = Str.slice(1)(line)
 		if (tag === "p") {
-			current = { pid: value, cwd: Option.none(), executables: [] }
-			results.push(current)
-			field = undefined
+			const entry: LsofEntry = { pid: value, cwd: { tag: "Unreported" }, executables: [] }
+			entries.push(entry)
+			current = { tag: "Entry", entry }
+			field = "none"
 		} else if (tag === "f") {
-			field = value === "cwd" || value === "txt" ? value : undefined
-		} else if (tag === "n" && current !== undefined) {
+			field = value === "cwd" ? "cwd" : value === "txt" ? "txt" : "none"
+		} else if (tag === "n" && current.tag === "Entry") {
 			if (field === "cwd") {
-				current.cwd = Option.some(value)
+				current.entry.cwd = { tag: "Known", path: value }
 			} else if (field === "txt") {
-				current.executables.push(value)
+				current.entry.executables.push(value)
 			}
+		}
+	}
+	const results: Array<DarwinProcess> = []
+	for (const entry of entries) {
+		if (entry.cwd.tag === "Known") {
+			results.push({ pid: entry.pid, cwd: entry.cwd.path, executables: entry.executables })
 		}
 	}
 	return results
@@ -169,10 +178,10 @@ const darwinPostmastersOf = (
 						const executable = Arr.findFirst(proc.executables, (exe) =>
 							Arr.contains(binaries, startedFrom(exe))
 						)
-						if (Option.isNone(executable) || Option.isNone(proc.cwd)) {
+						if (Option.isNone(executable)) {
 							return Option.none()
 						}
-						const lock = `${proc.cwd.value}/postmaster.pid`
+						const lock = `${proc.cwd}/postmaster.pid`
 						const text = yield* fs.readFileString(lock).pipe(
 							whileRunning,
 							Effect.mapError((cause) => new Unreadable({ path: lock, cause }))

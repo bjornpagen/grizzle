@@ -46,20 +46,14 @@ import Grizzle.Refusal
 import System
 import System.Clock
 
--- A test's author's name, written by the test (a text that breaks the naming rule is the test's own bug).
-testName : String -> UserName
-testName s = case textUserName s of
-  Found u => u
-  Missing => assert_total (idris_crash ("not an author's name: " ++ s))
-
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Fixtures: n tables T0 .. T(n-1) of a checked catalogue, each one int8 column `a` and keyed by it, each read by an
 -- index walk of its key's index.
 
-qn : Nat -> QualName
-qn i = MkQualName (MkSchemaName "S") (testName ("T" ++ show i))
+qn : Nat -> Lookup QualName
+qn i = mapLookup (MkQualName (MkSchemaName "S")) (textUserName ("T" ++ show i))
 
 headingOf : Nat -> (Heading r)
 headingOf i = MkHeading [MkAttribute (Authored (identLit (userNameLit "a_column_named_by_a_very_long_attribute_of_sixty_two_bytes_xyz"))) TyInt8] Refl
@@ -103,15 +97,17 @@ seekAt {ds = _ :: _} (Lost _) Z = Missing
 seekAt {ds = _ :: _} (Lost ss) (S k) = seekAt ss k
 
 ||| Table i's probe of its key's index, binding its key (a seek binding no column is a declared scan's alone).
-demandOf : (s : CheckedSchema) -> (Nat, Decl (envOf s) KRelation) -> SeekDemand s
-demandOf s (i, rg) = MkSeekDemand rg [(columns s rg).neHead] NoRange [] (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0]) (MkDeclPath DeclSchema (qn i)) [] []
+demandOf : (s : CheckedSchema) -> (QualName, Decl (envOf s) KRelation) -> SeekDemand s
+demandOf s (q, rg) = MkSeekDemand rg [(columns s rg).neHead] NoRange [] (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0]) (MkDeclPath DeclSchema q) [] []
 
 ||| Each table's declaration, by its name.
-tablesOf : (s : CheckedSchema) -> List Nat -> Lookup (List (Nat, Decl (envOf s) KRelation))
+tablesOf : (s : CheckedSchema) -> List Nat -> Lookup (List (QualName, Decl (envOf s) KRelation))
 tablesOf _ [] = Found []
-tablesOf s (i :: is) = case relationNamed s (qn i) of
-  Found rg => mapLookup ((i, rg) ::) (tablesOf s is)
+tablesOf s (i :: is) = case qn i of
   Missing => Missing
+  Found q => case relationNamed s q of
+    Found rg => mapLookup ((q, rg) ::) (tablesOf s is)
+    Missing => Missing
 
 fixtureOf : (0 pg : Pg19Assumed) -> Either String Fixture
 fixtureOf pg = case decodeInputBytes (bytesFromUtf8 desc) of
@@ -161,9 +157,9 @@ parameters (fx : Fixture)
   tableOf i = MkQualIdent (spell (SubplanName 0)) (spell (Alias (occOf i).occNumber))
 
   ||| Table i's key-index access, its probes reading the relations `needs` (a parameterized seek when nonempty).
-  probeOf : (i : Nat) -> RelSet n -> List (Access {r = R0} TestPlan n (TableRel (occOf i) (qn i) (tableOf i)))
-  probeOf i needs = case fx.seekOf i of
-    Found (d ** s) => case decEq (declName (envOf fx.schema) (seekIndex s).indexRel) (qn i) of
+  probeOf : (i : Nat) -> (q : QualName) -> RelSet n -> List (Access {r = R0} TestPlan n (TableRel (occOf i) q (tableOf i)))
+  probeOf i q needs = case fx.seekOf i of
+    Found (d ** s) => case decEq (declName (envOf fx.schema) (seekIndex s).indexRel) q of
       Yes onRel =>
         map (\rs => MkAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl rs) onRel (tableOf i) SortAsc KeySeek HeapRows))
                   needs (MkCardBound 1 [] exponentOne) []) (restrictionsOf d)
@@ -173,10 +169,12 @@ parameters (fx : Fixture)
   relNeeding : Fin n -> RelSet n -> Lookup (RegionRel {r = R0} TestPlan 0 n)
   relNeeding f needs =
     let i = finToNat f in
-    case probeOf i needs of
-      (a :: as) => Found (MkRegionRel (TableRel (occOf i) (qn i) (tableOf i))
-                                      (headingOf i) [(occOf i, spell (FenceColumn 0))] (MkNonEmpty a as))
-      [] => Missing
+    case qn i of
+      Missing => Missing
+      Found q => case probeOf i q needs of
+        (a :: as) => Found (MkRegionRel (TableRel (occOf i) q (tableOf i))
+                                        (headingOf i) [(occOf i, spell (FenceColumn 0))] (MkNonEmpty a as))
+        [] => Missing
 
   ||| Every value found, or Missing.
   allFound : Vect k (Lookup a) -> Lookup (Vect k a)
@@ -511,17 +509,16 @@ parameters (fx : Fixture)
   chainSql : Nat -> (RegionSql R0)
   chainSql n = MkRegionSql [(spell (FenceColumn 0), itemOf (MkSpell [(occOf 0, [spell (FenceColumn 0)])] (\_, cols => cols (occOf 0) 0)))] []
 
-  -- A parameter as a placeholder variable: a scalar x__1, a relation parameter's one array x__4.
-  placeholderParam : {0 a : Nat} -> (k : (ParamKind R0)) -> Outcome (ParamSql a k)
-  placeholderParam (ParamScalar _) = Done (EVar (spell (Variable 1)))
-  placeholderParam (ParamRows _) = Done (RowArray (EVar (spell (Variable 4))))
-  placeholderParam (ParamPage _) = Done (EVar (spell (Variable 1)))
-
   ||| The spelling of a statement of no parameters, claims or transaction time (the chain and the imports spell only their
   ||| fences' columns, never these).
   unspelled : (StatementSpelling R0) 0
-  unspelled = MkStatementSpelling (\_, _ => Done (EVar (spell (Variable 0)))) (\_, k => placeholderParam k)
-                 (\_ => Done (EVar (spell (Variable 3)))) (Done (EVar (spell (Variable 2))))
+  unspelled = MkStmtSpelling
+                (\_, _ => Done (EVar (spell (Variable 0))))
+                (\_, _ => Done (EVar (spell (Variable 1))))
+                (\_, _ => Done (RowArray (EVar (spell (Variable 4)))))
+                (\_ => Done (EVar (spell (Variable 1))))
+                (\_ => Done (EVar (spell (Variable 3))))
+                (Done (EVar (spell (Variable 2))))
 
   ||| The term the fixtures' problems stand for: a rule of no atom, whose rows are a bag.
   chainQuery : (SomeRel R0)
@@ -552,9 +549,11 @@ parameters (fx : Fixture)
   soughtBy : Fin 9 -> RelSet 9 -> RelSet 9 -> Lookup (RegionRel {r = R0} TestPlan 0 9)
   soughtBy f a b =
     let i = finToNat f in
-    case probeOf i a ++ probeOf i b of
-      (x :: xs) => Found (MkRegionRel (TableRel (occOf i) (qn i) (tableOf i)) (headingOf i) [(occOf i, spell (FenceColumn 0))] (MkNonEmpty x xs))
-      [] => Missing
+    case qn i of
+      Missing => Missing
+      Found q => case probeOf i q a ++ probeOf i q b of
+        (x :: xs) => Found (MkRegionRel (TableRel (occOf i) q (tableOf i)) (headingOf i) [(occOf i, spell (FenceColumn 0))] (MkNonEmpty x xs))
+        [] => Missing
 
   ||| The nine relations: 0 .. 6 each walked needing nothing, 7 and 8 the antijoin's inner side.
   crossedRels : Lookup (Vect 9 (RegionRel {r = R0} TestPlan 0 9))
@@ -601,10 +600,10 @@ parameters (fx : Fixture)
   -- Imports: two barrier views joined, inner and anti, each read as itself under its own alias.
 
   ||| Barrier view `v` read as occurrence o: one column c_0, rows bounded by N.
-  importRel : Nat -> String -> RegionRel {r = R0} TestPlan 0 n
+  importRel : Nat -> UserName -> RegionRel {r = R0} TestPlan 0 n
   importRel o v =
     let occ = occOf o
-     in (MkRegionRel (ImportView occ (MkQualName (MkSchemaName "s") (testName v)) (MkQualIdent (spell (SubplanName 0)) (spell (Alias (fromInteger (natToInteger (100 + o)))))) (KeyedImport (MkQualIdent (spell (SubplanName 0)) (spell (Alias 300)))))
+     in (MkRegionRel (ImportView occ (MkQualName (MkSchemaName "s") v) (MkQualIdent (spell (SubplanName 0)) (spell (Alias (fromInteger (natToInteger (100 + o)))))) (KeyedImport (MkQualIdent (spell (SubplanName 0)) (spell (Alias 300)))))
                  (headingOf o) [(occ, spell (FenceColumn 0))]
                  (MkNonEmpty (MkAccess ViewScan noRels (MkCardBound 1 [] exponentOne) []) []))
 
@@ -615,7 +614,7 @@ parameters (fx : Fixture)
         p = MkPredRef 0 (equiSpell 0 1)
         k = HasEquiKeys (MkEquiPair (colOf 0) (colOf 1) (union (single 0) (single 1)) ::: [])
         e = if anti then AntiEdge (side 0) (side 1) p k else InnerEdge (side 0) (side 1) p k
-     in MkJoinRegion (headingOf 0) unbounded [importRel 0 "a", importRel 1 "b"] [e] [] [] [] [] AllRows BagRows
+     in MkJoinRegion (headingOf 0) unbounded [importRel 0 (userNameLit "a"), importRel 1 (userNameLit "b")] [e] [] [] [] [] AllRows BagRows
 
   importsSql : (RegionSql R0)
   importsSql = MkRegionSql [(spell (FenceColumn 0), itemOf (MkSpell [(occOf 0, [spell (FenceColumn 0)])] (\_, cols => cols (occOf 0) 0)))] []

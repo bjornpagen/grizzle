@@ -10,10 +10,9 @@ import {
 	artifactDigest,
 	readManifest,
 	type Target,
-	targetDirectory,
 	targetOf
-} from "@bjornpagen/grizzle-engine"
-import { type Answer, readAnswer } from "@bjornpagen/grizzle-engine/protocol"
+} from "@bjornpagen/grizzle-text/engine-manifest"
+import { type Answer, readAnswer } from "@bjornpagen/grizzle-text/protocol"
 import { Array as Arr, Effect, FileSystem, Path, Stream, String as Str } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { type CliError, cliError, EngineFault } from "#cli/errors.ts"
@@ -85,16 +84,29 @@ export const engineIn = (
 		return { executable: path.join(directory, read.manifest.entry), args: [] }
 	})
 
-/** The packaged engine for the platform and architecture Node reports: its target's artifact in the engine package. */
+/**
+ * The packaged engine for the platform and architecture Node reports: its target's artifact in the engine package,
+ * loaded lazily so runtime consumers without `@bjornpagen/grizzle-engine` never load the prebuilt engine package until
+ * a compile command runs.
+ */
 export const packagedEngine = (
 	platform: string,
 	arch: string
-): Effect.Effect<Engine, CliError, FileSystem.FileSystem | Path.Path> => {
-	const of = targetOf(platform, arch)
-	return of.kind === "unsupported"
-		? Effect.fail(fault(`no engine is built for ${of.platform}-${of.arch}`))
-		: engineIn(targetDirectory(of.target), of.target)
-}
+): Effect.Effect<Engine, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.gen(function* () {
+		const of = targetOf(platform, arch)
+		if (of.kind === "unsupported") {
+			return yield* fault(`no engine is built for ${of.platform}-${of.arch}`)
+		}
+		const { targetDirectory } = yield* Effect.tryPromise({
+			try: () => import("@bjornpagen/grizzle-engine"),
+			catch: (cause) =>
+				fault(
+					`@bjornpagen/grizzle-engine is not installed (install it as a devDependency to run grizzle generate, check, plan or migrate new): ${Error.isError(cause) ? cause.message : String(cause)}`
+				)
+		})
+		return yield* engineIn(targetDirectory(of.target), of.target)
+	})
 
 /**
  * Sends the engine one request line and reads its one answer line: an exit other than 0, or output other than one

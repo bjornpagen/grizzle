@@ -20,22 +20,20 @@ testDesc =
   let layer = MkName "Test" Refl in
   oneLayer (MkSchema layer noNames [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [])
 
-||| The proved lock plan of a test's catalogue: one the planner refuses is the test's own fault.
+||| The proved lock plan of a test's catalogue.
 export
-plannedOf : (cat : Catalogue) -> RobustPlan cat
-plannedOf cat = case planLocks cat of
-  Done rp => rp
-  _ => assert_total (idris_crash "TestDesc: a test catalogue the lock planner refuses")
+plannedOf : (cat : Catalogue) -> Outcome (RobustPlan cat)
+plannedOf = planLocks
 
 ||| The recorded generation of no programs, for a test snapshot built by hand.
 export
-emptyRecorded : RecordedGeneration
-emptyRecorded = recordGeneration (plannedOf (MkCatalogue [] []))
+emptyRecorded : Outcome RecordedGeneration
+emptyRecorded = mapOutcome recordGeneration (planLocks (MkCatalogue [] []))
 
 ||| The committed generation's plan as a generation of the same catalogue.
 export
-committedOwn : Catalogue -> Committed
-committedOwn cat = CommittedPlan cat (plannedOf cat) [] []
+committedOwn : Catalogue -> Outcome Committed
+committedOwn cat = mapOutcome (\rp => CommittedPlan cat rp [] []) (planLocks cat)
 
 ||| A fixture's login name as a catalog name (each fixture's literal is one; any other reads as g_0).
 export

@@ -136,7 +136,7 @@ export const everyAnswerLineThatBreaksTheProtocolIsRefused = property.exhaust(
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/protocol.ts",
+				file: "packages/text/src/protocol.ts",
 				original: "\treturn canonicalJson(parsed.value) === text\n",
 				replacement: "\treturn true\n",
 				why: "A reader that skips the canonical check reads whitespace and unsorted members."

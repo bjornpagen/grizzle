@@ -3,7 +3,7 @@
  * the exit status it ends the process with.
  */
 
-import { jsonString } from "@bjornpagen/grizzle-engine/protocol"
+import { jsonString } from "@bjornpagen/grizzle-text/protocol"
 import { Array as Arr, Data, String as Str } from "effect"
 import type { ConfigFault } from "#cli/config.ts"
 import { faultText, schemaImports } from "#cli/config.ts"

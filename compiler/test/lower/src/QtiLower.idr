@@ -384,12 +384,13 @@ callArity fs program = do
       (_, r) => Just (substr (length k) (length r) r)
       where
         breakOn : String -> String -> (String, String)
-        breakOn k' s' = go 0
+        breakOn k' s' = go (S (length s')) 0
           where
-            go : Nat -> (String, String)
-            go i = if i > length s' then (s', "")
-                   else if isPrefixOf k' (substr i (length s') s') then (substr 0 i s', substr i (length s') s')
-                   else assert_total (go (S i))
+            go : Nat -> Nat -> (String, String)
+            go Z _ = (s', "")
+            go (S rem) i =
+              if isPrefixOf k' (substr i (length s') s') then (substr 0 i s', substr i (length s') s')
+              else go rem (S i)
 
 covering
 runArityPin : (0 pg : Pg19Assumed) -> (String, String, Nat) -> IO Nat

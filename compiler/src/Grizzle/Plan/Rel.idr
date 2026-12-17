@@ -1669,7 +1669,7 @@ addTests {r} inp lf base sizes n occOf columnsOf predBase relBase tests =
                     Right (MkDraftAccess (WholeScan _) _ _ _ :: MkDraftAccess (IndexScan seek) _ _ _ :: _) =>
                       Right ({ probes := [BySeek (MkSeekProbe (probedBy t.kind) occ rel (catTable inp.catalogue rel) seek (MkPredRef nx.pred (Condition spell)))] } noTests, nx')
                     Right (MkDraftAccess (WholeScan _) _ _ _ :: _) => Left (SeekNotPlanned nx.occ)
-              InnerRows param h => constRows h (OfRows param) (\st0 => st0.stmtParam (rowsKey param) (ParamRows h))
+              InnerRows param h => constRows h (OfRows param) (\st0 => st0.stmtRowsParam (rowsKey param) h)
               -- a values list's rows reading none of the region's: its constants, run once alike
               InnerValues h rows => constRows h OfConstants (\_ => valuesArrays inp.catalogue h rows)
               -- a let's rows reading none of the region's: its statement fence is read by a region relation only
@@ -1687,7 +1687,7 @@ addTests {r} inp lf base sizes n occOf columnsOf predBase relBase tests =
                 Right [] => Left (SeekNotPlanned (nx.occ + j))
                 Right (a :: as) => Right (MkDraftRel (TableRel occ rel (catTable inp.catalogue rel)) h (map (\c => (occ, c)) cols) (MkNonEmpty a as))
           ownRel sz _ _ (j, MkSomeRead (InnerRows param h)) =
-            map (arraysRel inp.catalogue (occOf (nx.occ + j)) h (OfRows param) (\st0 => st0.stmtParam (rowsKey param) (ParamRows h)))
+            map (arraysRel inp.catalogue (occOf (nx.occ + j)) h (OfRows param) (\st0 => st0.stmtRowsParam (rowsKey param) h))
                 (sized (sz.atomRows j))
           -- a values list: its constants, at most as many rows as it lists
           ownRel _ _ _ (j, MkSomeRead (InnerValues h rows)) =
@@ -2135,7 +2135,7 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
           in RowAtOrPast side [(occ, names)] (\st, cols =>
                andThen (gatherAll (\c => cols occ (toNat c)) (forget cs)) (\lhs =>
                andThen (gatherAll (\t => t.spelling st cols) terms) (\args =>
-               andThen (st.stmtParam PageKey (ParamPage PagePosition)) (\pos =>
+               andThen (st.stmtPageParam PagePosition) (\pos =>
                andThen (positionOf st cols args pos) (\(fn, at) =>
                let found = rankSelectRow occ fn (args ++ [at]) (length (forget cs)) in
                case lhs of
@@ -2180,7 +2180,7 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
                     parts = zip (natsBelow (length (forget cs))) (forget cs)
                     partOf : {0 ar : Nat} -> (StatementSpelling r) ar -> (Nat, Bits32) -> Outcome (SqlExpr ar NotNull)
                     partOf st (j, c) = case indexList (toNat c) h.attributes of
-                      Found at => st.stmtParam PageKey (ParamPage (AnchorPart j at.attributeTy))
+                      Found at => st.stmtPageParam (AnchorPart j at.attributeTy)
                       Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn WholeInstallation))
                     spell = MkSpell [(occ, names)] (\st, cols =>
                               andThen (gatherAll (\c => cols occ (toNat c)) (forget cs)) (\lhs =>
@@ -2196,7 +2196,7 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
           let occ = occOf a
               partOf : {0 ar : Nat} -> (StatementSpelling r) ar -> (Nat, Bits32) -> Outcome (SqlExpr ar NotNull)
               partOf st (j, c) = case indexList (toNat c) h.attributes of
-                Found at => st.stmtParam PageKey (ParamPage (AnchorPart j at.attributeTy))
+                Found at => st.stmtPageParam (AnchorPart j at.attributeTy)
                 Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn WholeInstallation))
               eqPred : Nat -> (Nat, Bits32) -> (PredRef r, Nat)
               eqPred k (j, c) =
@@ -2327,7 +2327,7 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
                 Right [] => Left (SeekNotPlanned i)
                 Right (a :: as) => Right (MkDraftRel (TableRel occ rel (catTable inp.catalogue rel)) h cols (MkNonEmpty a as))
     relOf f _ n reads locals crossing occOf (i, RowsRead p h) =
-      Right (arraysRel inp.catalogue (occOf i) h (OfRows p) (\st => st.stmtParam (rowsKey p) (ParamRows h))
+      Right (arraysRel inp.catalogue (occOf i) h (OfRows p) (\st => st.stmtRowsParam (rowsKey p) h)
                        (boundOf inp.sizes f (filterMapLookup (atomAt f) [i]) noClasses))
     -- a values list: its constants unnested as a rows parameter's arrays are, written in the statement, at most as many
     -- rows as it lists
@@ -3086,9 +3086,9 @@ orderedBy _ _ sh = Right sh
 ||| PageRows, the page's size + 1, so the runtime learns whether a next page exists) for a page.
 pageLimit : PageStmt -> (RowLimit r)
 pageLimit WholeResult = AllRows
-pageLimit FirstPage = FirstRows (MkSpell [] (\st, _ => st.stmtParam PageKey (ParamPage PageRows)))
-pageLimit AfterAnchor = FirstRows (MkSpell [] (\st, _ => st.stmtParam PageKey (ParamPage PageRows)))
-pageLimit (AtPosition _) = FirstRows (MkSpell [] (\st, _ => st.stmtParam PageKey (ParamPage PageRows)))
+pageLimit FirstPage = FirstRows (MkSpell [] (\st, _ => st.stmtPageParam PageRows))
+pageLimit AfterAnchor = FirstRows (MkSpell [] (\st, _ => st.stmtPageParam PageRows))
+pageLimit (AtPosition _) = FirstRows (MkSpell [] (\st, _ => st.stmtPageParam PageRows))
 
 ||| One arm or standalone rule, its rows wanted in `want` (Analysis.Closure's wanted order of its first region, the one
 ||| its demands asked an index for). The binding region and its tests share a base probe offset.

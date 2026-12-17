@@ -1010,23 +1010,29 @@ wholeHeading = MkHeading [MkAttribute (Positional 0 0) TyInt4] Refl
 -- A name the statement does not bind, or binds at another type or heading, is an internal error: its terms are its
 -- program's own, typed by the same check that made its parameters.
 export
-paramAt : (ps : List (StmtParam r)) -> ParamKey -> (k : (ParamKind r)) -> Outcome (ParamSql (length ps) k)
-paramAt {r} ps key (ParamScalar t) = mapOutcome EParam (go ps)
+scalarParamAt : (ps : List (StmtParam r)) -> String -> ScalarTy r -> Outcome (SqlExpr (length ps) NotNull)
+scalarParamAt {r} ps name t = mapOutcome EParam (go ps)
   where
     go : (qs : List (StmtParam r)) -> Outcome (Fin (length qs))
     go [] = Internal (MkIce InPlanCatalogue (Missed (LookupMember MParameter WholeInstallation)))
     go (ScalarArg m t' :: rest) =
-      if ByName m == key
+      if m == name
         then if t' == t then Done FZ else Internal (MkIce InPlanCatalogue (Mistyping (TermType (icedTy t) (icedTy t'))))
         else mapOutcome FS (go rest)
     go (_ :: rest) = mapOutcome FS (go rest)
-paramAt {r} ps _ (ParamPage pp) = mapOutcome EParam (go ps)
+
+export
+pageParamAt : (ps : List (StmtParam r)) -> PageParam r -> Outcome (SqlExpr (length ps) NotNull)
+pageParamAt {r} ps pp = mapOutcome EParam (go ps)
   where
     go : (qs : List (StmtParam r)) -> Outcome (Fin (length qs))
     go [] = Internal (MkIce InPlanCatalogue (Missed (LookupMember MParameter WholeInstallation)))
     go (PageArg pp' :: rest) = if pp' == pp then Done FZ else mapOutcome FS (go rest)
     go (_ :: rest) = mapOutcome FS (go rest)
-paramAt {r} ps key (ParamRows h) = case rowArg ps of
+
+export
+rowsParamAt : (ps : List (StmtParam r)) -> ParamKey -> Heading r -> Outcome (RowsBound (length ps))
+rowsParamAt {r} ps key h = case rowArg ps of
   Found (h', k) => if h'.attributes == h.attributes then Done (RowArray (EParam k))
                    else Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings WholeInstallation)))
   Missing => case go ps of
@@ -1052,7 +1058,10 @@ paramAt {r} ps key (ParamRows h) = case rowArg ps of
 -- A statement's spelling over its parameters: the program's claims and stamp (the lowering's), each parameter the
 -- `$n` its position binds.
 paramSpelling : (Spelling r) -> ClaimSide -> (ps : List (StmtParam r)) -> (StatementSpelling r) (length ps)
-paramSpelling sp side ps = { stmtParam := paramAt ps } (sp.statement side)
+paramSpelling sp side ps =
+  { stmtScalarParam := scalarParamAt ps
+  , stmtRowsParam := rowsParamAt ps
+  , stmtPageParam := pageParamAt ps } (sp.statement side)
 
 -- Every relation occurrence of a region's chosen plan, with its owner, probe and scan predicates; a fence's
 -- occurrences are its chosen plan's, found by walking the fences before the region reading it, each move into a
@@ -6155,12 +6164,12 @@ planMaintenances names sp sz fns (m :: ms) ss =
       params = maintenanceParams m.keys capturedAttrs in
   andThen (planKernels names sp sz site params hookedIdents m.kernels ss) $ \(sts, afterKernels) =>
   andThen (planCallStmts names sp sz site params fns m.cascades afterKernels) $ \(cascades, rest) =>
-  andThen (paramAt params (ByName reachedParam) (ParamRows m.keys)) $ \bound =>
+  andThen (rowsParamAt params (ByName reachedParam) m.keys) $ \bound =>
   -- the reached keys are the function's own column arrays (ColumnOf), never a caller's row array
   andThen (case bound of
              ColumnArrays as => Done as
              RowArray _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectRelation m.relation))))) $ \arrays =>
-  andThen (paramAt params (ByName (show MkWholeGroups)) (ParamRows wholeHeading)) $ \wholeBound =>
+  andThen (rowsParamAt params (ByName (show MkWholeGroups)) wholeHeading) $ \wholeBound =>
   andThen (case wholeBound of
              ColumnArrays (w ::: _) => Done w
              RowArray _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectRelation m.relation))))) $ \whole =>

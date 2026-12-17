@@ -286,11 +286,6 @@ scalarParams = go 0
     go k (ScalarParam n t :: ps) = (n, spell (ParamName (cast (S k))), t) :: go (S k) ps
     go k (RowsParam _ _ :: ps) = go (S k) ps
 
--- A scalar parameter as a statement of the apply function reads it: `byName` its spelling.
-paramBy : (String -> Outcome (SqlExpr 0 NotNull)) -> ParamKey -> (k : ParamKind r) -> Outcome (ParamSql 0 k)
-paramBy byName (ByName n) (ParamScalar _) = byName n
-paramBy _ _ _ = ice (Missed (LookupMember MParameter WholeInstallation))
-
 -- The parameter stage's name and its key's, content-named by the program.
 paramsObj, paramsKeyObj : DeclPath -> Obj
 paramsObj p = Content StagingTable (contentOf StagingTable (bytesFromUtf8 ("params\n" ++ schemaText p.declName.schema ++ "\n" ++ p.declName.name.userNameText ++ "\n")))
@@ -308,11 +303,13 @@ paramsStageOf render p scalars =
       cols = map (\(i, (n, v, t)) => (n, v, spell (FenceColumn (cast i)), sqlTypeOf render.catSpell render.sqlNames t)) (numbered 0 scalars)
       own = map (\(i, (_, _, c, ty)) => StoredColumn c ty (spell (LowerAlias (cast (S i)))) Supplied) (numbered 0 cols)
       tobj = MkTableObj table Unlogged (MkNonEmpty (XactColumn xactCol (spell (LowerAlias 0))) own) (key.name, PlainKey (MkNonEmpty xactCol []) Refl) [] Written FullPages
-      spelling = \a => MkStatementSpelling
+      spelling = \a => MkStmtSpelling
                          (\_, _ => ice (PastItsEnd MAttribute WholeInstallation))
-                         (paramBy (\n => case findFirst (\(m, _, _, _) => m == n) cols of
-                                           Found (_, _, c, _) => Done (ECol a c)
-                                           Missing => ice (Missed (LookupMember MParameter WholeInstallation))))
+                         (\n, _ => case findFirst (\(m, _, _, _) => m == n) cols of
+                                     Found (_, _, c, _) => Done (ECol a c)
+                                     Missing => ice (Missed (LookupMember MParameter WholeInstallation)))
+                         (\_, _ => ice (Missed (LookupMember MParameter WholeInstallation)))
+                         (\_ => ice (Missed (LookupMember MParameter WholeInstallation)))
                          (\_ => ice (Missed (LookupMember MClaim WholeInstallation)))
                          (Done (EFnCall (Catalog FnNow) []))
       fill = FillParams table ref (xactCol ::: map (\(_, _, c, _) => c) cols)
@@ -375,13 +372,15 @@ loadStagesOf cs render rowType objs overParams w =
     -- (by its name), the transaction time now(); a load's laws read no claim
     rowSpelling : List (String, SqlIdent, ScalarTy (rosterOf (envOf cs))) -> InputStage (rosterOf (envOf cs)) -> SqlIdent -> StatementSpelling (rosterOf (envOf cs)) 0
     rowSpelling scalars x a =
-      MkStatementSpelling
+      MkStmtSpelling
         (\row, i => case (row, drop i x.staged) of
            (Z, sc :: _) => Done (cellOf (sc.attr a))
            _ => ice (PastItsEnd MAttribute WholeInstallation))
-        (paramBy (\n => case findFirst (\(m, _, _) => m == n) scalars of
-                          Found (_, v, _) => Done (EVar v)
-                          Missing => ice (Missed (LookupMember MParameter WholeInstallation))))
+        (\n, _ => case findFirst (\(m, _, _) => m == n) scalars of
+                    Found (_, v, _) => Done (EVar v)
+                    Missing => ice (Missed (LookupMember MParameter WholeInstallation)))
+        (\_, _ => ice (Missed (LookupMember MParameter WholeInstallation)))
+        (\_ => ice (Missed (LookupMember MParameter WholeInstallation)))
         (\_ => ice (Missed (LookupMember MClaim WholeInstallation)))
         (Done (EFnCall (Catalog FnNow) []))
       where

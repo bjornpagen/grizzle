@@ -95,26 +95,26 @@ outputOf cs s =
 callOf : List (Served ev) -> Name -> List (Name, Name) -> List (Name, Name) -> Served ev -> Outcome TsExpr
 callOf ps ended cs conflicts s = exportedName (exportName s.spec) `andThen` \p =>
   case (shape s.spec, conflicts) of
-    (LoadCase _ _ _ [], []) =>
+    (LoadCase _ _ _ [] _, []) =>
       let params' = EObject (map member (filter isField (input s.spec)))
           doc' = EObject (map member (filter (not . isField) (input s.spec)))
           noExpected = EArrow [tsNameLit "a"] (EName (tsNameLit "a")) in
       mapOutcome (\(q, _) => ERun DenBindLoad [EName p, params', doc', q, noExpected]) (programIn ps ended)
-    (LoadCase _ _ _ expected@(_ :: _), c0 :: cs') =>
+    (LoadCase _ _ _ expected@(_ :: _) _, c0 :: cs') =>
       if covers expected (c0 :: cs')
         then let params' = EObject (map member (filter isField (input s.spec)))
                  doc' = EObject (map member (filter (not . isField) (input s.spec))) in
              both (programIn ps ended) (onExpectedExpr c0 cs')
                `andThen` \((q, _), handler) => Done (ERun DenBindLoad [EName p, params', doc', q, handler])
         else ice (Unproduced ShapeDeclarationRefusal WholeInstallation)
-    (LoadCase _ _ _ _, _) => ice (Unproduced ShapeDeclarationRefusal WholeInstallation)
-    (WriteCase _ _ _ [], []) => Done (ERun DenBind [EName p, EObject (map member (input s.spec))])
-    (WriteCase _ _ _ expected@(_ :: _), c0 :: cs') =>
+    (LoadCase _ _ _ _ _, _) => ice (Unproduced ShapeDeclarationRefusal WholeInstallation)
+    (WriteCase _ _ _ [] _, []) => Done (ERun DenBind [EName p, EObject (map member (input s.spec))])
+    (WriteCase _ _ _ expected@(_ :: _) _, c0 :: cs') =>
       if covers expected (c0 :: cs')
         then mapOutcome (\handler => ERun DenBindExpected [EName p, EObject (map member (input s.spec)), handler])
                         (onExpectedExpr c0 cs')
         else ice (Unproduced ShapeDeclarationRefusal WholeInstallation)
-    (WriteCase _ _ _ _, _) => ice (Unproduced ShapeDeclarationRefusal WholeInstallation)
+    (WriteCase _ _ _ _ _, _) => ice (Unproduced ShapeDeclarationRefusal WholeInstallation)
     (_, []) => Done (ERun DenBind [EName p, EObject (map member (input s.spec))])
     (_, _ :: _) => ice (Unproduced ShapeDeclarationRefusal WholeInstallation)
   where

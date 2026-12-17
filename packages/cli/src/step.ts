@@ -9,7 +9,7 @@
  */
 
 import { registerHooks } from "node:module"
-import type { DataStep } from "@bjornpagen/grizzle-engine/protocol"
+import type { DataStep } from "@bjornpagen/grizzle-text/protocol"
 import { Array as Arr, Effect, Path, Predicate } from "effect"
 import { type CliError, cliError, StepRefused, StepUnloaded } from "#cli/errors.ts"
 

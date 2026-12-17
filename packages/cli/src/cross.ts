@@ -12,6 +12,7 @@
  * v1 installation's.
  */
 
+import { adminConnection, type Connection, failureOf } from "@bjornpagen/grizzle-run"
 import {
 	type CrossSource,
 	jsonString,
@@ -20,8 +21,7 @@ import {
 	type V1Snapshot,
 	readV1Snapshot,
 	type V1Stored
-} from "@bjornpagen/grizzle-engine/protocol"
-import { adminConnection, type Connection, failureOf } from "@bjornpagen/grizzle-run"
+} from "@bjornpagen/grizzle-text/protocol"
 import { Array as Arr, Console, Effect, FileSystem, Path, Result, String as Str } from "effect"
 import type { ChildProcessSpawner } from "effect/process"
 import { type Engine, exchange } from "#cli/engine.ts"

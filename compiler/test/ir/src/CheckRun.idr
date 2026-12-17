@@ -29,12 +29,6 @@ import SideRun
 import DerivedRun
 import KeysTest
 
--- A test's author's name, written by the test (a text that breaks the naming rule is the test's own bug).
-testName : String -> UserName
-testName s = case textUserName s of
-  Found u => u
-  Missing => assert_total (idris_crash ("not an author's name: " ++ s))
-
 %default total
 
 su : PatternFlags
@@ -167,12 +161,12 @@ publishedChecks = case names of
         case targetCatalog ns.qti (v1 ++ v1) of { Left _ => True; Right _ => False }) ]
 
 -- A plain side of a mutable relation (what SetWise receives): its columns, each a name and a type.
-mutableSide : String -> NonEmpty (String, TypeDesc) -> ResolvedSide
+mutableSide : (rel : String) -> {auto 0 ok : followsNameRule (nameRule rel) = True} -> NonEmpty (String, TypeDesc) -> ResolvedSide
 mutableSide rel cols =
   let attr : (String, TypeDesc) -> BaseAttributeDesc
       attr (a, t) = MkBaseAttribute (nameOf a) t WritingCaller
       r = MkRelation (nameOf rel) (DefinitionBase (neMap (\(a, _) => nameOf a) cols) (WriteMutable (nameOf "G")) (neMap attr cols))
-  in MkResolvedSide (MkQualName (MkSchemaName "s") (testName rel)) r
+  in MkResolvedSide (MkQualName (MkSchemaName "s") (userNameLit rel)) r
        (neMap (\(a, t) => MkSideColumn a 0 t) cols) AllRows AttributesOnly
   where
     nameOf : String -> Name
@@ -250,10 +244,8 @@ keyRefused pg text rest =
 
 -- A key over a sum (QTI's ObjectiveRef in metis analytics): the cell keyed as itself, its tag and its arm's fields,
 -- sized at its widest arm; `field` the type of its first arm's field.
-nameOf : String -> Name
-nameOf s = case mkName s of
-  IsName n => n
-  EmptyName => assert_total (idris_crash "a test's name is not empty")
+nameOf : (s : String) -> {auto 0 ok : isNameText s = True} -> Name
+nameOf s = MkName s ok
 
 refSum : TypeDesc -> SumTypeDesc
 refSum field = MkSumType (nameOf "Ref") (nameOf "RefKind")

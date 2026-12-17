@@ -45,12 +45,6 @@ import Grizzle.Base.Bytes
 import Grizzle.PgAxiom
 import Grizzle.TypeSpelling
 
--- A test's author's name, written by the test (a text that breaks the naming rule is the test's own bug).
-testName : String -> UserName
-testName s = case textUserName s of
-  Found u => u
-  Missing => assert_total (idris_crash ("not an author's name: " ++ s))
-
 %default total
 
 -- Access.ErrorChannel.relationConstraints classifies every declared constraint by an exhaustive case over
@@ -98,8 +92,8 @@ failing "forgetsHierarchy is not covering"
 -- Fixtures
 ------------------------------------------------------------------------------------------------------------------------
 
-qual : String -> QualName
-qual n = MkQualName (MkSchemaName "T") (testName n)
+qual : (n : String) -> {auto 0 ok : followsNameRule (nameRule n) = True} -> QualName
+qual n = MkQualName (MkSchemaName "T") (userNameLit n)
 
 hDoc : (Heading EmptyRoster)
 hDoc = MkHeading [MkAttribute (Authored (identLit (userNameLit "id"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "org"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "v"))) TyInt8] Refl
@@ -139,7 +133,7 @@ divide a b = applied (FnArith Div TyInt8) TyInt8 [MkAnyExpr TyInt8 a, MkAnyExpr 
 -- The claim C.org, an int8 field of a token's payload (a fixture spec: the checker mints real ones from HeldClaims).
 claimOf : String -> String -> Lookup (ClaimSpec EmptyRoster)
 claimOf c f = case (identName c, identName f) of
-  (IsIdentName cu, IsIdentName fu) => Found (mintClaimSpec (MkQualName (MkSchemaName "S") (testName c)) cu fu (FromToken AtPayload) TyInt8 TyInt8 InEveryArm)
+  (IsIdentName cu, IsIdentName fu) => Found (mintClaimSpec (MkQualName (MkSchemaName "S") cu.identUser) cu fu (FromToken AtPayload) TyInt8 TyInt8 InEveryArm)
   _ => Missing
 
 orgClaim : Lookup (ClaimSpec EmptyRoster)

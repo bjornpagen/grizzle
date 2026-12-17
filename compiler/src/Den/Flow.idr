@@ -5,6 +5,7 @@
 module Den.Flow
 
 import Grizzle.Base.Prelude
+import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Data.Fin
 import Data.Vect
@@ -453,15 +454,15 @@ data GroupKindIx : (0 s : FlowSigs) -> Type where
 
 -- Reading a node -----------------------------------------------------------------------------------------------------
 
-export
+public export
 taskAt : (s : FlowSigs) -> Fin s.nTasks -> TaskKind
 taskAt s i = index i s.tasks
 
-export
+public export
 groupAt : (s : FlowSigs) -> Fin s.nGroups -> GroupKind
 groupAt s i = index i s.groups
 
-export
+public export
 rootAt : (s : FlowSigs) -> Fin (S s.nExtraRoots) -> RootKind
 rootAt s i = index i s.roots
 
@@ -568,23 +569,34 @@ export
 rootIxs : (s : FlowSigs) -> List (Fin (S s.nExtraRoots))
 rootIxs s = toList (indices (S s.nExtraRoots))
 
-||| A table over the indices below `n`, the type of each slot its index's: what a lowering holds of each kind, typed by
-||| that kind's declaration (a kind of no field holds no relation, by its type, not by a lookup that may miss).
+||| A table over a vector `xs`, the type of each slot given by `p` at its element: what a lowering holds of each kind,
+||| typed by that kind's declaration (a kind of no field holds no relation, by its type, not by a lookup that may miss).
 public export
-data FinVect : (n : Nat) -> (Fin n -> Type) -> Type where
-  FVNil : FinVect Z p
-  FVCons : p FZ -> FinVect n (\j => p (FS j)) -> FinVect (S n) p
+data Per : {0 a : Type} -> {0 n : Nat} -> (0 p : a -> Type) -> Vect n a -> Type where
+  PerNil  : Per p []
+  PerCons : {0 x : a} -> {0 xs : Vect n a} -> p x -> Per p xs -> Per p (x :: xs)
 
 public export
-fvIndex : (i : Fin n) -> FinVect n p -> p i
-fvIndex FZ (FVCons x _) = x
-fvIndex (FS j) (FVCons _ xs) = fvIndex j xs
+perAt : {0 a : Type} -> {0 n : Nat} -> {0 p : a -> Type} -> {0 xs : Vect n a} -> (i : Fin n) -> Per p xs -> p (index i xs)
+perAt FZ (PerCons y _) = y
+perAt (FS j) (PerCons _ ys) = perAt j ys
 
-||| Each slot, read through `g`, in index order.
+||| Each slot, read through `g`, in declaration order.
 public export
-fvToList : ((i : Fin n) -> p i -> b) -> FinVect n p -> List b
-fvToList _ FVNil = []
-fvToList g (FVCons x xs) = g FZ x :: fvToList (\j, y => g (FS j) y) xs
+perToList : {0 a : Type} -> {0 b : Type} -> {0 n : Nat} -> {0 p : a -> Type} -> {0 xs : Vect n a}
+         -> ({0 x : a} -> p x -> b) -> Per p xs -> List b
+perToList _ PerNil = []
+perToList g (PerCons y ys) = g y :: perToList g ys
+
+||| A table over `xs`, each slot made by `g` with its index in `xs`, in declaration order.
+export
+gatherPer : {0 a : Type} -> {0 p : a -> Type} -> {n : Nat}
+         -> ((i : Fin n) -> (x : a) -> Outcome (p x)) -> (xs : Vect n a) -> Outcome (Per p xs)
+gatherPer g xs = go (indices n) xs
+  where
+    go : {0 k : Nat} -> Vect k (Fin n) -> (ys : Vect k a) -> Outcome (Per p ys)
+    go [] [] = Done PerNil
+    go (i :: is) (y :: ys) = both (g i y) (go is ys) `andThen` \(z, zs) => Done (PerCons z zs)
 
 ||| Every edge of a flow with the node it leaves: each task's, then each group's.
 export

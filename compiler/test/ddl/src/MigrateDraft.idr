@@ -97,9 +97,13 @@ schemaOf pg prior i =
 -- The draft's target over the prior codes: the schema's objects, no program (an empty catalogue, its coarse lock plan), no
 -- contract.
 targetOf : (0 pg : Pg19Assumed) -> Codebook -> CompileInput -> Outcome (Target NoLocks)
-targetOf pg prior i = mapOutcome (\(r, book, os) =>
+targetOf pg prior i =
   let cat = MkCatalogue [] [] in
-  MkTarget r i.description AdviceOff (singleContract (MkMember (testLogin "l__test__app") (descDigest i.description))) [] (schemaDbObjects os) cat (plannedOf cat) (committedOwn cat) book [] []) ((schemaOf pg) prior i)
+  andThen ((schemaOf pg) prior i) (\(r, book, os) =>
+  andThen (plannedOf cat) (\rp =>
+  mapOutcome (\cm =>
+    MkTarget r i.description AdviceOff (singleContract (MkMember (testLogin "l__test__app") (descDigest i.description))) [] (schemaDbObjects os) cat rp cm book [] [])
+    (committedOwn cat)))
 
 -- Whether a JSON value holds a string of `ns`.
 mutual

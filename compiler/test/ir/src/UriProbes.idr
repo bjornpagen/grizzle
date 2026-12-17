@@ -17,14 +17,10 @@ import Grizzle.Scalar.Helpers.Uri
 %default total
 
 rootName : IdentName
-rootName = case identName "uris" of
-  IsIdentName u => u
-  NotIdentName _ => assert_total (idris_crash "uris is a user name")
+rootName = identLit (userNameLit "uris")
 
 fnName : IdentName
-fnName = case identName "resolve_reference" of
-  IsIdentName u => u
-  NotIdentName _ => assert_total (idris_crash "resolve_reference is a user name")
+fnName = identLit (userNameLit "resolve_reference")
 
 schema : SqlIdent
 schema = spell (UserSchema rootName)

@@ -19,7 +19,6 @@
  */
 
 import { registerHooks } from "node:module"
-import { compareText, contractId, type Installer } from "@bjornpagen/grizzle-engine/protocol"
 import {
 	type Admin,
 	type AdminHistory,
@@ -30,6 +29,7 @@ import {
 	SqlStateCode,
 	sqlStateText
 } from "@bjornpagen/grizzle-run"
+import { compareText, contractId, type Installer } from "@bjornpagen/grizzle-text/protocol"
 import {
 	Array as Arr,
 	Clock,

@@ -29,30 +29,33 @@ import Grizzle.Logical.Write
 import Grizzle.Analysis.Cover
 import Grizzle.Analysis.Entails
 
--- A test's author's name, written by the test (a text that breaks the naming rule is the test's own bug).
-testName : String -> UserName
-testName s = case textUserName s of
-  Found u => u
-  Missing => assert_total (idris_crash ("not an author's name: " ++ s))
-
 %default total
+
+-- A numbered test name (`pfx ++ show i` follows the naming rule for every UserName prefix and Nat).
+indexedName : UserName -> Nat -> UserName
+indexedName pfx i = lookupElim pfx id (textUserName (pfx.userNameText ++ show i))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Builders
 
 rel : Nat -> QualName
-rel i = MkQualName (MkSchemaName "t") (testName ("r" ++ show i))
+rel i = MkQualName (MkSchemaName "t") (indexedName (userNameLit "r") i)
 
-cpath : String -> DeclPath
-cpath n = MkDeclPath DeclConstraint (MkQualName (MkSchemaName "t") (testName n))
+cpath : (n : String) -> {auto 0 ok : followsNameRule (nameRule n) = True} -> DeclPath
+cpath n = MkDeclPath DeclConstraint (MkQualName (MkSchemaName "t") (userNameLit n))
 
 incDepOf : Nat -> Nat -> List (Bits32, Bits32) -> InclusionDep
 incDepOf a b [] = MkInclusionDep (rel a) (rel b) (MkNonEmpty (0, 0) [])
 incDepOf a b (p :: ps) = MkInclusionDep (rel a) (rel b) (MkNonEmpty p ps)
 
 ||| A declaration; a repeated target is no declaration (`mkInclusion` refuses it), so the builders never state one.
-decl : String -> InclusionDep -> Boundary -> InclusionAction -> List Inclusion
+decl : (n : String) -> {auto 0 ok : followsNameRule (nameRule n) = True} -> InclusionDep -> Boundary -> InclusionAction -> List Inclusion
 decl n c e a = case mkInclusion (cpath n) c e a of
+  IsInclusion d => [d]
+  TargetRepeats => []
+
+declAt : UserName -> Nat -> InclusionDep -> Boundary -> InclusionAction -> List Inclusion
+declAt pfx i c e a = case mkInclusion (MkDeclPath DeclConstraint (MkQualName (MkSchemaName "t") (indexedName pfx i))) c e a of
   IsInclusion d => [d]
   TargetRepeats => []
 
@@ -112,8 +115,8 @@ unaryIncs : List Nat -> List Inclusion
 unaryIncs g = concatMap one (zip [0 .. 5] (zip edges g))
   where
     one : (Nat, (Nat, Nat), Nat) -> List Inclusion
-    one (i, (p, q), 1) = decl ("e" ++ show i) (incDepOf p q [(0, 0)]) StatementEnd RestrictChildren
-    one (i, (p, q), 2) = decl ("e" ++ show i) (incDepOf p q [(0, 0)]) TransactionEnd RestrictChildren
+    one (i, (p, q), 1) = declAt (userNameLit "e") i (incDepOf p q [(0, 0)]) StatementEnd RestrictChildren
+    one (i, (p, q), 2) = declAt (userNameLit "e") i (incDepOf p q [(0, 0)]) TransactionEnd RestrictChildren
     one _ = []
 
 record Tally where
@@ -226,8 +229,8 @@ binaryCheck =
 
     declsOf : List (Lookup (Nat, Bool)) -> List Inclusion
     declsOf g = concatMap (\(i, ((a, b), o)) => case o of
-                             Found (m, imm) => decl ("s" ++ show i) (incDepOf a b (nth m mappings [])) (if imm then StatementEnd else TransactionEnd) RestrictChildren
-                             Missing => []) (zip [0 .. 3] (zip slots g))
+                             Found (m, imm) => declAt (userNameLit "s") i (incDepOf a b (nth m mappings [])) (if imm then StatementEnd else TransactionEnd) RestrictChildren
+                             Missing => []) (zip (the (List Nat) [0 .. 3]) (zip slots g))
 
     decide : TotalMap (Nat, Nat, Nat) BitVec -> List (Lookup (Nat, Bool)) -> List (Bool, Verdict)
     decide atoms g =
@@ -362,7 +365,7 @@ entailChecks =
 chainCase : Nat -> Nat -> (List Inclusion, InclusionDep)
 chainCase n k =
   let ps = map (\c => (the Bits32 (cast c), the Bits32 (cast c))) (take k [0 .. 64])
-      incs = concatMap (\i => decl ("ch" ++ show i) (incDepOf i (S i) ps) StatementEnd RestrictChildren) (take (pred n) [0 .. 100000])
+      incs = concatMap (\i => declAt (userNameLit "ch") i (incDepOf i (S i) ps) StatementEnd RestrictChildren) (take (pred n) [0 .. 100000])
    in (incs, incDepOf 0 (pred n) ps)
 
 ||| Width-k declarations whose source repeats one column: r(i)[0, 0, ..] ⊆ r(i+1)[0, 1, ..], a chain of `n`; the
@@ -371,27 +374,27 @@ repeatedCase : Nat -> Nat -> (List Inclusion, InclusionDep)
 repeatedCase n k =
   let ts = map (\c => the Bits32 (cast c)) (take k [0 .. 64])
       rep = map (\t => (0, t)) ts
-      incs = concatMap (\i => decl ("rp" ++ show i) (incDepOf i (S i) rep) StatementEnd RestrictChildren) (take (pred n) [0 .. 100000])
+      incs = concatMap (\i => declAt (userNameLit "rp") i (incDepOf i (S i) rep) StatementEnd RestrictChildren) (take (pred n) [0 .. 100000])
    in (incs, incDepOf 0 (pred n) (map (\t => (0, t)) ts))
 
 ||| A ring of `n` unary declarations r0 -> r1 -> .. -> r0, and the goal r(n) -> r0 from a relation outside it (never
 ||| implied: the backward search walks the whole ring first).
 cycleCase : Nat -> (List Inclusion, InclusionDep)
 cycleCase n =
-  let incs = concatMap (\i => decl ("cy" ++ show i) (single i (if S i == n then 0 else S i)) StatementEnd RestrictChildren) (take n [0 .. 100000])
+  let incs = concatMap (\i => declAt (userNameLit "cy") i (single i (if S i == n then 0 else S i)) StatementEnd RestrictChildren) (take n [0 .. 100000])
    in (incs, single n 0)
 
 ||| `n` relations each declared into r0, and the goal r(n-1) -> r0.
 fanInCase : Nat -> (List Inclusion, InclusionDep)
 fanInCase n =
-  let incs = concatMap (\i => decl ("fi" ++ show i) (single (S i) 0) StatementEnd RestrictChildren) (take n [0 .. 100000])
+  let incs = concatMap (\i => declAt (userNameLit "fi") i (single (S i) 0) StatementEnd RestrictChildren) (take n [0 .. 100000])
    in (incs, single n 0)
 
 ||| A chain of 10 beside `n` irrelevant declarations among other relations.
 irrelevantCase : Nat -> (List Inclusion, InclusionDep)
 irrelevantCase n =
-  let chainIncs = concatMap (\i => decl ("ch" ++ show i) (single i (S i)) StatementEnd RestrictChildren) (take 9 [0 .. 10])
-      noise = concatMap (\i => decl ("ir" ++ show i) (single (10 + i) (11 + i)) StatementEnd RestrictChildren) (take n [0 .. 100000])
+  let chainIncs = concatMap (\i => declAt (userNameLit "ch") i (single i (S i)) StatementEnd RestrictChildren) (take 9 [0 .. 10])
+      noise = concatMap (\i => declAt (userNameLit "ir") i (single (10 + i) (11 + i)) StatementEnd RestrictChildren) (take n [0 .. 100000])
    in (noise ++ chainIncs, single 0 9)
 
 ||| Times the index build and the question apart; each forced before the clock is read.

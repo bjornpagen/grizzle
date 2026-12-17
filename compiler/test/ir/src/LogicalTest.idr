@@ -51,20 +51,14 @@ import Grizzle.Refusal
 import Grizzle.Ice
 import Grizzle.Logical.Tuple
 
--- A test's author's name, written by the test (a text that breaks the naming rule is the test's own bug).
-testName : String -> UserName
-testName s = case textUserName s of
-  Found u => u
-  Missing => assert_total (idris_crash ("not an author's name: " ++ s))
-
 %default total
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Fixtures
 ------------------------------------------------------------------------------------------------------------------------
 
-qual : String -> QualName
-qual n = MkQualName (MkSchemaName "Test") (testName n)
+qual : (n : String) -> {auto 0 ok : followsNameRule (nameRule n) = True} -> QualName
+qual n = MkQualName (MkSchemaName "Test") (userNameLit n)
 
 -- The roster the checks type against: the refinements Qti.Moment (over int8) and Test.Day (over date), each ranging
 -- natively; the sum Test.S of two arms; its tags, the ordered enumeration Test.Tag of two labels.

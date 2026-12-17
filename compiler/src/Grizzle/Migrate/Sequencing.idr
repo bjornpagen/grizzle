@@ -566,10 +566,10 @@ data Unsequenced : Type -> Type where
 ||| A list of effects decided: in order from one catalog to another (the proof erased, under the key order's laws), or
 ||| why not.
 public export
-data EffectsCheck : {k : Type} -> Ord k => Catalog k -> List (Effect k) -> Catalog k -> Type where
-  EffectsInOrder : {k : Type} -> {auto o : Ord k} -> {0 c, c' : Catalog k} -> {0 es : List (Effect k)}
+data EffectsCheck : {0 k : Type} -> {auto 0 _ : Ord k} -> Catalog k -> List (Effect k) -> Catalog k -> Type where
+  EffectsInOrder : {0 k : Type} -> {auto 0 o : Ord k} -> {0 c, c' : Catalog k} -> {0 es : List (Effect k)}
                 -> (0 ok : OrdLaws k Prelude.compare -> Sequenced c es c') -> EffectsCheck c es c'
-  EffectsOutOfOrder : {k : Type} -> {auto o : Ord k} -> {0 c, c' : Catalog k} -> {0 es : List (Effect k)}
+  EffectsOutOfOrder : {0 k : Type} -> {auto 0 o : Ord k} -> {0 c, c' : Catalog k} -> {0 es : List (Effect k)}
                    -> Unsequenced k -> EffectsCheck c es c'
 
 runEffects : {k : Type} -> {auto o : Ord k} -> (position : Nat) -> (m : FastCatalog k)

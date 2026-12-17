@@ -97,8 +97,8 @@
 			{ "from": "oracle", "allow": ["grizzle-text", "edge", "run", "schema"] },
 			{ "from": "edge", "allow": ["run", "grizzle-text"] },
 			{ "from": "engine", "allow": ["grizzle-text"] },
-			// The command line publishes the runtime and the edge as its ./run and ./edge, a generated module's two imports.
-			{ "from": "cli", "allow": ["schema", "engine", "run", "edge"] }
+			// The command line publishes the runtime and the edge as its ./run and ./edge, a generated module's two imports, and reads protocol/manifest helpers from grizzle-text.
+			{ "from": "cli", "allow": ["grizzle-text", "schema", "engine", "run", "edge"] }
 		],
 		"coverage": {
 			"requireAllFiles": true,

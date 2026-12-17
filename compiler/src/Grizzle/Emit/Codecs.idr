@@ -1193,36 +1193,32 @@ record BodySpec (0 ev : Evidence) (k : Nat) where
   children : List (ChildSpec ev k)
   output : List (PropKey, Wire)
 
-||| What a program is, by its case, with what each case alone holds.
+||| What a program is, by its case, with what each case alone holds, including the roles that may run it (each once in
+||| the map: unit for a shared-statement case, or each role's own prepared call for a per-role case, so a role without
+||| a call or a call without a role is not expressible).
 public export
 data CaseSpec : (0 ev : Evidence) -> Nat -> Type where
-  ||| A read: its cardinality, its statement and its children, each run after its parents' rows (none for a flat read).
-  ReadCase  : Cardinality -> PreparedSpec ev k WholeInput -> List (ChildSpec ev k) -> CaseSpec ev k
-  ||| A flat read whose statement is each role's own (the program's `roles`, `CallOf`): it reads an imported relation,
-  ||| which each principal reads through its own barrier view.
-  RoleReadCase : Cardinality -> CaseSpec ev k
-  ||| A page: its statements, one per start, and its children, each run after the page's rows (none for a flat page).
-  PageCase  : PageSpec ev k -> List (ChildSpec ev k) -> CaseSpec ev k
-  ||| A write: its refusals, its read-backs and its lock footprint (each role's call of its own write function is the
-  ||| program's `roles`, `CallOf`).
-  WriteCase : List (RefusalSpec ev k) -> List ReadBackSpec -> CallFootprint k -> List ExpectedArmSpec -> CaseSpec ev k
-  ||| A load: its COPYs, its refusals, its lock footprint and the expected conflicts it answers itself (each role's call of
-  ||| its own apply function is the program's `roles`, `CallOf`: a prepared call binding the load's scalars once, its
-  ||| field members in order (`fieldMembers`), and no relation input, which its COPYs stage).
-  LoadCase  : List1 (CopySpec k) -> List (RefusalSpec ev k) -> CallFootprint k -> List ExpectedArmSpec -> CaseSpec ev k
-  ||| A snapshot: its bodies, each a read, every one run in one READ ONLY REPEATABLE READ transaction.
-  SnapshotCase : List1 (BodySpec ev k) -> CaseSpec ev k
-
-||| What a role holds in a program of a case: a write's or a load's role its call of its own function (the role's
-||| writer owns it), any other case's role nothing.
-public export
-CallOf : {k : Nat} -> CaseSpec ev k -> Type
-CallOf (WriteCase _ _ _ _)  = PreparedSpec ev k WholeInput
-CallOf (LoadCase _ _ _ _) = PreparedSpec ev k WholeInput
-CallOf (ReadCase _ _ _) = ()
-CallOf (RoleReadCase _) = PreparedSpec ev k WholeInput
-CallOf (PageCase _ _)  = ()
-CallOf (SnapshotCase _) = ()
+  ||| A read: its cardinality, its statement, its children (each run after its parents' rows; none for a flat read) and
+  ||| the roles that may run it.
+  ReadCase  : Cardinality -> PreparedSpec ev k WholeInput -> List (ChildSpec ev k) -> TotalMap UserName () -> CaseSpec ev k
+  ||| A flat read whose statement is each role's own: it reads an imported relation, which each principal reads through
+  ||| its own barrier view.
+  RoleReadCase : Cardinality -> TotalMap UserName (PreparedSpec ev k WholeInput) -> CaseSpec ev k
+  ||| A page: its statements (one per start), its children (each run after the page's rows; none for a flat page) and
+  ||| the roles that may run it.
+  PageCase  : PageSpec ev k -> List (ChildSpec ev k) -> TotalMap UserName () -> CaseSpec ev k
+  ||| A write: its refusals, its read-backs, its lock footprint, its expected conflict arms and each role's call of its
+  ||| own write function.
+  WriteCase : List (RefusalSpec ev k) -> List ReadBackSpec -> CallFootprint k -> List ExpectedArmSpec
+           -> TotalMap UserName (PreparedSpec ev k WholeInput) -> CaseSpec ev k
+  ||| A load: its COPYs, its refusals, its lock footprint, the expected conflicts it answers itself and each role's call
+  ||| of its own apply function (a prepared call binding the load's scalars once, its field members in order
+  ||| (`fieldMembers`), and no relation input, which its COPYs stage).
+  LoadCase  : List1 (CopySpec k) -> List (RefusalSpec ev k) -> CallFootprint k -> List ExpectedArmSpec
+           -> TotalMap UserName (PreparedSpec ev k WholeInput) -> CaseSpec ev k
+  ||| A snapshot: its bodies (each a read, every one run in one READ ONLY REPEATABLE READ transaction) and the roles
+  ||| that may run it.
+  SnapshotCase : List1 (BodySpec ev k) -> TotalMap UserName () -> CaseSpec ev k
 
 ||| A child's rows of one parent row as its cardinality delivers them: `R.kit.many` (an array) or `R.kit.single` (the
 ||| row itself; a count other than one is the runtime's typed defect).
@@ -1342,8 +1338,8 @@ data RoleAdmission : Type where
 ||| One program of a generated module: its declaration (its program name is the declaration's) and (erased) the digest
 ||| of the IR it was lowered from (the access proofs' index), its export name, its input's members (each once; every
 ||| statement parameter that reads one names it by position) and output fields, where its result fields come from, its
-||| input's byte budget, its case, and the roles that may run it, each once by the map, a write's or load's each with
-||| its call, so a role without a call or a call without a role is not expressible.
+||| input's byte budget, and its case (which carries the roles that may run it, each once, with each role's own call
+||| for per-role cases).
 public export
 record ProgramSpec (0 ev : Evidence) where
   constructor MkProgramSpec
@@ -1355,7 +1351,6 @@ record ProgramSpec (0 ev : Evidence) where
   source : RowSource
   maxInputBytes : Bits64
   shape : CaseSpec ev (length input)
-  roles : TotalMap UserName (CallOf shape)
   gate : CallGate ev
   admission : Admission
 
@@ -1379,10 +1374,20 @@ export
 programName : (ProgramSpec ev) -> String
 programName p = p.programPath.declName.name.userNameText
 
+||| The names of the roles that may run a case, ascending.
+export
+caseRoleNames : CaseSpec ev k -> List UserName
+caseRoleNames (ReadCase _ _ _ rs) = mapKeys rs
+caseRoleNames (RoleReadCase _ cs) = mapKeys cs
+caseRoleNames (PageCase _ _ rs) = mapKeys rs
+caseRoleNames (WriteCase _ _ _ _ cs) = mapKeys cs
+caseRoleNames (LoadCase _ _ _ _ cs) = mapKeys cs
+caseRoleNames (SnapshotCase _ rs) = mapKeys rs
+
 ||| The names of the roles that may run a program, ascending.
 export
 roleNames : (ProgramSpec ev) -> List UserName
-roleNames p = mapKeys (roles p)
+roleNames p = caseRoleNames p.shape
 
 ||| A role of a login, by its name (the login's `TotalMap`): the PostgreSQL role its calls `SET ROLE` to, its claims.
 public export
@@ -1442,9 +1447,9 @@ loginRoles l = mapFromList (withClaims l.login.roles l.roleClaims l.roleAdmissio
 ||| Emit.Http's `RouteCase`).
 public export
 caseWrites : CaseSpec ev k -> Bool
-caseWrites (WriteCase _ _ _ _)  = True
-caseWrites (LoadCase _ _ _ _) = True
-caseWrites _                = False
+caseWrites (WriteCase _ _ _ _ _) = True
+caseWrites (LoadCase _ _ _ _ _)  = True
+caseWrites _                     = False
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The names and types Emit.Dts declares and Emit.Js's values are typed by
@@ -1489,25 +1494,25 @@ programType p logins =
       ls = literals (forget logins)
       rs = literals (map (.userNameText) (roleNames p))
   in case shape p of
-       ReadCase One _ _       => TRun TyRead [i, row, ls, rs]
-       ReadCase Many _ _      => TRun TyRead [i, TArray row, ls, rs]
-       ReadCase AtLeastOne _ _ => TRun TyRead [i, TRun TyNonEmpty [row], ls, rs]
-       RoleReadCase One       => TRun TyRoleRead [i, row, ls, rs]
-       RoleReadCase Many      => TRun TyRoleRead [i, TArray row, ls, rs]
-       RoleReadCase AtLeastOne => TRun TyRoleRead [i, TRun TyNonEmpty [row], ls, rs]
-       PageCase (KeysetSpec _ _ _) _ => TRun TyPage [i, row, TLitString "Keyset", ls, rs]
-       PageCase (BidirectionalSpec _ _ _ _ _) _ => TRun TyPage [i, row, TLitString "Bidirectional", ls, rs]
-       PageCase (PositionedSpec _) _ => TRun TyPage [i, row, TLitString "Positioned", ls, rs]
-       WriteCase refusals _ _ [] => TRun TyWrite [i, row, refusalKeys refusals, ls, rs]
+       ReadCase One _ _ _      => TRun TyRead [i, row, ls, rs]
+       ReadCase Many _ _ _     => TRun TyRead [i, TArray row, ls, rs]
+       ReadCase AtLeastOne _ _ _ => TRun TyRead [i, TRun TyNonEmpty [row], ls, rs]
+       RoleReadCase One _      => TRun TyRoleRead [i, row, ls, rs]
+       RoleReadCase Many _     => TRun TyRoleRead [i, TArray row, ls, rs]
+       RoleReadCase AtLeastOne _ => TRun TyRoleRead [i, TRun TyNonEmpty [row], ls, rs]
+       PageCase (KeysetSpec _ _ _) _ _ => TRun TyPage [i, row, TLitString "Keyset", ls, rs]
+       PageCase (BidirectionalSpec _ _ _ _ _) _ _ => TRun TyPage [i, row, TLitString "Bidirectional", ls, rs]
+       PageCase (PositionedSpec _) _ _ => TRun TyPage [i, row, TLitString "Positioned", ls, rs]
+       WriteCase refusals _ _ [] _ => TRun TyWrite [i, row, refusalKeys refusals, ls, rs]
        -- a program answering expected conflicts: its committed answer (tag `committed`, its read-backs its `row`) or an arm's
-       WriteCase refusals _ _ (a :: as) =>
+       WriteCase refusals _ _ (a :: as) _ =>
          TRun TyWrite [ i, TUnion (TRecord [MkTsField (propKey "tag") (TLitString "committed"), MkTsField (propKey "row") row]
                                   ::: map (\x => TRecord [MkTsField (propKey "tag") (TLitString (identNameText x.arm))]) (a :: as))
                       , refusalKeys refusals, ls, rs]
        -- a load: its scalars, one document, each expected arm's answer (`never` when none) and its refusals
-       LoadCase _ refusals _ arms =>
+       LoadCase _ refusals _ arms _ =>
          TRun TyLoad [named (paramsTypeName p), named (documentTypeName p), armAnswers arms, refusalKeys refusals, ls, rs]
-       SnapshotCase _         => TRun TySnapshot [i, row, ls, rs]
+       SnapshotCase _ _        => TRun TySnapshot [i, row, ls, rs]
   where
     -- Each refusal's constraint id with its key's type: `{ readonly "<id>": { readonly <column>: <type>; ... }; ... }`.
     refusalKeys : List (RefusalSpec ev k) -> TsType
@@ -1615,12 +1620,12 @@ moduleRefinements ps ls = case gathered of
       bodyRefinements (childRefinements (fieldRefinements acc b.output) b.children) bs
 
     caseRefinements : Refinements -> CaseSpec ev k -> Refinements
-    caseRefinements acc (ReadCase _ _ kids) = childRefinements acc kids
-    caseRefinements acc (RoleReadCase _) = acc
-    caseRefinements acc (PageCase _ kids) = childRefinements acc kids
-    caseRefinements acc (WriteCase refusals backs _ _) = readBackRefinements (refusalRefinements acc refusals) backs
-    caseRefinements acc (LoadCase _ refusals _ _) = refusalRefinements acc refusals
-    caseRefinements acc (SnapshotCase bodies) = bodyRefinements acc (forget bodies)
+    caseRefinements acc (ReadCase _ _ kids _) = childRefinements acc kids
+    caseRefinements acc (RoleReadCase _ _) = acc
+    caseRefinements acc (PageCase _ kids _) = childRefinements acc kids
+    caseRefinements acc (WriteCase refusals backs _ _ _) = readBackRefinements (refusalRefinements acc refusals) backs
+    caseRefinements acc (LoadCase _ refusals _ _ _) = refusalRefinements acc refusals
+    caseRefinements acc (SnapshotCase bodies _) = bodyRefinements acc (forget bodies)
 
     programRefinements : Refinements -> ProgramSpec ev -> Refinements
     programRefinements acc p =

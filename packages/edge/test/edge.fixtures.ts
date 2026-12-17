@@ -43,8 +43,9 @@ import {
 	listJson,
 	type Runs
 } from "#edge-test/qti.endpoints.ts"
-import { authorize, type Query } from "#edge/authorize.ts"
+import { authorize, callerOf, type Caller, type Query } from "#edge/authorize.ts"
 import { type ClerkConfig, clerkCrypto } from "#edge/clerk.ts"
+import type { RequestRefused } from "#edge/errors.ts"
 import type { Endpoints } from "#edge/generated.ts"
 import { handlerOf, providing } from "#edge/host.ts"
 import { kept } from "#edge/kept.ts"
@@ -2814,4 +2815,130 @@ export const elicitCommitRun = (c: ElicitCommitCase): Effect.Effect<ElicitCommit
 			signoffs: ledger.signoffs,
 			bare: ledger.bare
 		}
+	})
+
+/**
+ * The fixture's Clerk configuration with `staffOrganization` configured for attestation: the same config every
+ * production surface shares (token-only roles and attested roles alike).
+ */
+const staffClerk: ClerkConfig<Env> = {
+	...fixtureClerk,
+	organizations: [staffOrganization]
+}
+
+/** A signed active Clerk session token for `sub`, optionally holding extra JWT claims (such as forged `attested`). */
+export const signedSessionToken = (
+	sub: string,
+	extra: ReadonlyArray<readonly [string, Json]>
+): Effect.Effect<string> =>
+	Effect.flatMap(keys, (k) =>
+		signedText(
+			writeJson(
+				jsonObject([
+					["azp", appOrigin],
+					["exp", jsonNumber(String(farFuture))],
+					["iat", jsonNumber("0")],
+					["iss", issuer],
+					["nbf", jsonNumber("0")],
+					["sid", "sess_2abc"],
+					["sts", "active"],
+					["sub", sub],
+					["v", jsonNumber("2")],
+					...extra
+				])
+			),
+			k.current
+		)
+	)
+
+/** Runs `callerPrincipal` under `staffClerk` (`organizations: [staffOrganization]`) against the supplied `client`. */
+export const callerPrincipalWithClient = <L extends string, Name extends string, C>(
+	role: R.Role<L, Name, C>,
+	token: string,
+	client: HttpClient.HttpClient
+): Effect.Effect<Result.Result<Caller<L, Name, C>, RequestRefused>> =>
+	Effect.gen(function* () {
+		const k = yield* keys
+		const services = Layer.merge(clerkCrypto, Layer.succeed(HttpClient.HttpClient, client))
+		return yield* Effect.result(
+			callerPrincipal(staffClerk, envOf(k), role, sessionsAlone, token)
+		).pipe(Effect.provide(services))
+	})
+
+/**
+ * Mounts one HTTP endpoint (`POST /web/read`) authorized by `role` under `staffClerk` (`organizations:
+ * [staffOrganization]`) and sends a bearer-authenticated request using `client` as Clerk's Backend API.
+ */
+export const httpEndpointWithClient = <L extends string, Name extends string, C>(
+	role: R.Role<L, Name, C>,
+	token: string,
+	client: HttpClient.HttpClient
+): Effect.Effect<{ readonly status: number; readonly text: string }> =>
+	Effect.gen(function* () {
+		const k = yield* keys
+		const env = envOf(k)
+		const singleEndpointModule: Endpoints<string, never> = {
+			login: endpoints.login,
+			http: [
+				{
+					method: "POST",
+					path: "/web/read",
+					role: role.name,
+					program: { tag: "Read", name: "Item.read", roles: [role.name] },
+					segments: [
+						{ kind: "literal", text: "web" },
+						{ kind: "literal", text: "read" }
+					],
+					inputSchema: anyObjectSchema,
+					outputSchema: anyObjectSchema,
+					maxBodyBytes: 64,
+					authorize: (payload) => {
+						const decoded = callerOf(role, payload)
+						return decoded.tag === "InputRefused"
+							? decoded
+							: {
+									tag: "Encoded",
+									value: {
+										admitted: Effect.succeed(new Map([["Item.read", { tag: "Admitted" }]])),
+										input: () => ({
+											tag: "Encoded",
+											value: {
+												run: Effect.succeed(
+													jsonObject([["claims", decoded.value.principal.claims]])
+												)
+											}
+										})
+									}
+								}
+					}
+				}
+			],
+			mcp: []
+		}
+		const handler = handlerOf<Signature.Signature | HttpClient.HttpClient>(
+			[singleEndpointModule],
+			{},
+			{ authorizationServer: issuer, endpoints: {} }
+		)
+		const response = yield* Effect.promise(() =>
+			handler(post("/web/read", "{}", [bearer(token)]), {
+				sessions: clerkSessions({
+					keys: {
+						issuer,
+						pem: env.CLERK_JWT_KEY,
+						authorizedParties: [appOrigin],
+						tokenLifetimeSeconds: farFuture
+					},
+					backend: clerkApi,
+					organizations: [staffOrganization]
+				}),
+				authorizedParties: [appOrigin],
+				provide: (self, slaMillis) =>
+					providing(
+						Layer.mergeAll(clerkCrypto, Layer.succeed(HttpClient.HttpClient, client), R.noSqlTools)
+					)(self.pipe(R.Deadline.within(Duration.millis(slaMillis))))
+			})
+		)
+		const text = yield* Effect.promise(() => response.text())
+		return { status: response.status, text }
 	})

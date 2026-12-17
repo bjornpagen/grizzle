@@ -69,7 +69,7 @@ lockLine r = "lock\t\t" ++ utilityText (historyLock r)
 -- The test installation's one login: its role and its CONNECT on the database (Ddl.Object.GrantConnect), as an
 -- installation creates them.
 webLogin : RootName -> RoleObj
-webLogin r = MkRoleObj (spell (LoginRole r (case identName "web" of { IsIdentName u => u; _ => assert_total (idris_crash "web") }))) LoginRole (MkConnLimit 4 Refl Refl)
+webLogin r = MkRoleObj (spell (LoginRole r (identLit (userNameLit "web")))) LoginRole (MkConnLimit 4 Refl Refl)
 
 connectGrant : RootName -> DbObject Ev
 connectGrant r = DbGrant LoginRole (GrantConnect (roleRef (webLogin r)))
@@ -96,16 +96,16 @@ webName : RootName -> String
 webName r = identText (roleIdent (roleRef (webLogin r)))
 
 -- One installation contract of the given (login, member label) pairs.
-contractOf : List1 (String, String) -> InstallationContract
+contractOf : List1 (String, String) -> Either String InstallationContract
 contractOf ps = case mkContract (map (\(l, m) => MkMember (testLogin l) (memberOf m)) ps) of
-  ContractIs c => c
-  RepeatedLogin l => assert_total (idris_crash ("a test contract repeats " ++ catalogText l))
+  ContractIs c => Right c
+  RepeatedLogin l => Left ("a test contract repeats " ++ catalogText l)
 
 -- The test's contracts by label: A, C, D, W and Q each the web login's own member, X another login's member.
 fixtures : RootName -> List (String, InstallationContract)
 fixtures r =
-  map (\l => (l, contractOf ((webName r, l) ::: []))) ["A", "C", "D", "W", "Q"]
-    ++ [("X", contractOf (("l__Shop__other", "X") ::: []))]
+  map (\l => (l, singleContract (MkMember (testLogin (webName r)) (memberOf l)))) ["A", "C", "D", "W", "Q"]
+    ++ [("X", singleContract (MkMember (testLogin "l__Shop__other") (memberOf "X")))]
 
 -- `fixture <label> <id> <login> <member>`, one line per member, for test/pg/admin/admin.test.ts.
 contractLines : RootName -> List String
@@ -114,17 +114,16 @@ contractLines r =
 
 -- The framing's vectors, `vector <label> <part hex,...> <digest hex>`: no part, a multi-byte login and a member, and a
 -- contract of two members (its parts, in login order), which test/pg/admin/admin.test.ts recomputes in PostgreSQL.
-framedVectors : RootName -> List (String, List Bytes)
-framedVectors r =
-  [ ("empty", [])
-  , ("multibyte", [bytesFromUtf8 "l__Shop__w\233b\10003", digestBytes (memberOf "A")])
-  , ("contract", concatMap (\m => [bytesFromUtf8 (catalogText m.login), digestBytes m.member]) (forget (contractMembers pair))) ]
-  where
-    pair : InstallationContract
-    pair = contractOf ((webName r, "A") ::: [("l__Shop__other", "C")])
+framedVectors : RootName -> Either String (List (String, List Bytes))
+framedVectors r = do
+  pair <- contractOf ((webName r, "A") ::: [("l__Shop__other", "C")])
+  Right
+    [ ("empty", [])
+    , ("multibyte", [bytesFromUtf8 "l__Shop__w\233b\10003", digestBytes (memberOf "A")])
+    , ("contract", concatMap (\m => [bytesFromUtf8 (catalogText m.login), digestBytes m.member]) (forget (contractMembers pair))) ]
 
-framedLines : RootName -> List String
-framedLines r = map (\(l, ps) => joinBy "\t" ["vector", l, joinBy "," (map hex ps), digestHex (framedSha256 ps)]) (framedVectors r)
+framedLines : RootName -> Either String (List String)
+framedLines r = map (map (\(l, ps) => joinBy "\t" ["vector", l, joinBy "," (map hex ps), digestHex (framedSha256 ps)])) (framedVectors r)
 
 checks : RootName -> List (String, Bool)
 checks r =
@@ -149,8 +148,12 @@ checks r =
   , ("a login is one member of a contract: given twice, it is refused, never dropped",
       case mkContract (MkMember (testLogin "a") (memberOf "1") ::: [MkMember (testLogin "a") (memberOf "2")]) of { RepeatedLogin n => catalogText n == "a"; _ => False })
   , ("two logins with one member are two members, and the id is the login's too",
-      contractId (contractOf (("a", "1") ::: [("b", "1")])) /= contractId (contractOf (("a", "1") ::: []))
-        && contractId (contractOf (("a", "1") ::: [])) /= contractId (contractOf (("b", "1") ::: [])))
+      case contractOf (("a", "1") ::: [("b", "1")]) of
+        Right ab =>
+          let a1 = singleContract (MkMember (testLogin "a") (memberOf "1"))
+              b1 = singleContract (MkMember (testLogin "b") (memberOf "1")) in
+          contractId ab /= contractId a1 && contractId a1 /= contractId b1
+        Left _ => False)
   , ("a receipt's folder and file are unique together, its folder a generation's, and it holds no copy of the contract",
       isInfixOf "migration_history__folder__file__key" tables && isInfixOf "migration_history__folder__fkey" tables
         && not (isInfixOf "contract" (stmt "receipt")))
@@ -222,8 +225,8 @@ checks r =
     lease d l m = MkLeaseRow (MkDeployment d) l (memberOf m)
 
 -- Everything `sql <root>` prints, one line each.
-printed : RootName -> List String
-printed q = ddl q ++ ["-- statements", lockLine q, "revokeConnect\t\t" ++ printDrop {ev = Ev} (connectGrant q), "handshake\t\t" ++ stmtText (handshakeStmt q), "callGate\t\t" ++ printSql (callGateStmt q), "retirementLock\t\t" ++ utilityText (historyRetirementLock q)] ++ ["cacheProbeRead\t\t" ++ stmtText (cacheProbeReadStmt q), "cacheProbeBump\t\t" ++ stmtText (cacheProbeBumpStmt q), "recordVerdict\t" ++ joinBy "," (map printType (stmtParams (recordVerdictStmt q))) ++ "\t" ++ stmtText (recordVerdictStmt q)] ++ map stmtLine (statements q) ++ contractLines q ++ framedLines q
+printed : RootName -> Either String (List String)
+printed q = map (\fl => ddl q ++ ["-- statements", lockLine q, "revokeConnect\t\t" ++ printDrop {ev = Ev} (connectGrant q), "handshake\t\t" ++ stmtText (handshakeStmt q), "callGate\t\t" ++ printSql (callGateStmt q), "retirementLock\t\t" ++ utilityText (historyRetirementLock q)] ++ ["cacheProbeRead\t\t" ++ stmtText (cacheProbeReadStmt q), "cacheProbeBump\t\t" ++ stmtText (cacheProbeBumpStmt q), "recordVerdict\t" ++ joinBy "," (map printType (stmtParams (recordVerdictStmt q))) ++ "\t" ++ stmtText (recordVerdictStmt q)] ++ map stmtLine (statements q) ++ contractLines q ++ fl) (framedLines q)
 
 goldenPath : String
 goldenPath = "golden/admin.Shop.sql"
@@ -250,12 +253,16 @@ main = case identName "Shop" of
     args <- getArgs
     case drop 1 args of
       ["sql", root] => case identName root of
-        IsIdentName q => traverse_ putStrLn (printed q)
+        IsIdentName q => case printed q of
+          Right ls => traverse_ putStrLn ls
+          Left err => do putStrLn ("FAILED: " ++ err); exitFailure
         _ => exitFailure
       [] => do
         Right golden <- readFile goldenPath
           | Left _ => do putStrLn ("FAILED: " ++ goldenPath ++ " is unreadable (run from compiler/test/ddl)"); exitFailure
-        let fresh = unlines (printed r)
+        Right freshLines <- pure (printed r)
+          | Left err => do putStrLn ("FAILED: " ++ err); exitFailure
+        let fresh = unlines freshLines
         let all = checks r ++ [("golden/admin.Shop.sql is exactly what `sql Shop` prints (regenerate: ../build/tools/grizzle-ddl-admin sql Shop > golden/admin.Shop.sql)", golden == fresh)]
         case filter (not . snd) all of
           [] => putStrLn ("grizzle-ddl-admin: every check holds (" ++ show (length all) ++ ")")

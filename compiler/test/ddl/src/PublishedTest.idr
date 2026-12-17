@@ -51,13 +51,16 @@ replaceFirst old new s = pack (go (unpack s))
 
 -- The text with every occurrence of `old` replaced.
 replaceAll : String -> String -> String -> String
-replaceAll old new s = pack (go (unpack s))
+replaceAll old new s = case unpack old of
+  [] => s
+  pre@(_ :: _) => let cs = unpack s in pack (go (length cs) pre (unpack new) cs)
   where
-    pre : List Char
-    pre = unpack old
-    go : List Char -> List Char
-    go [] = []
-    go cs@(c :: rest) = if isPrefixOf pre cs then unpack new ++ go (assert_smaller cs (drop (length pre) cs)) else c :: go rest
+    go : Nat -> List Char -> List Char -> List Char -> List Char
+    go Z _ _ cs = cs
+    go (S _) _ _ [] = []
+    go (S fuel) pre rep cs@(c :: rest) =
+      if isPrefixOf pre cs then rep ++ go fuel pre rep (drop (length pre) cs)
+      else c :: go fuel pre rep rest
 
 -- QTI's publisher: Item(id int4, title int4) keyed by id, its publication `items` of both to each recipient's visitor.
 publisher : List String -> String

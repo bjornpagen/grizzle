@@ -33,7 +33,7 @@ import {
 	clerkSessions,
 	credentialOf,
 	grantPayload,
-	sessionPayload
+	sessionDecode
 } from "#edge/sessions.ts"
 
 /**
@@ -130,14 +130,14 @@ export type Admits =
 /**
  * Who a presented bearer token names as `role`, for a caller of the deployment that is no endpoint. The token is read
  * once into its kind (sessions.ts credentialOf) and verified by that kind's one verifier, the one its endpoints use: a
- * session token as an HTTP endpoint's caller is (sessions.ts sessionPayload), a grant as an MCP endpoint's caller is
- * (sessions.ts grantPayload), each under the Clerk configuration `mount` takes; then the role's claims decoded as a
- * generated endpoint's `authorize` decodes them (authorize.ts callerOf), answered as the principal its calls run as
- * beside its claims typed as the role types them, decoded once. Refused as an endpoint refuses: no Clerk credential, a
- * grant where `admits` takes sessions alone, a token Clerk did not issue, an expired one or another party's
- * `unauthenticated` (401), claims not the role's `forbidden` (403). A grant resource that is no canonical one is the
- * deployment's defect, as `mount` throws on it. It needs Clerk's services (clerkServices), which the application's
- * runtime provides once, at its entry point.
+ * session token as an HTTP endpoint's caller is (sessions.ts sessionDecode, attesting memberships only when `role`
+ * reads `attested`), a grant as an MCP endpoint's caller is (sessions.ts grantPayload), each under the Clerk
+ * configuration `mount` takes; then the role's claims decoded as a generated endpoint's `authorize` decodes them
+ * (authorize.ts callerOf), answered as the principal its calls run as beside its claims typed as the role types them,
+ * decoded once. Refused as an endpoint refuses: no Clerk credential, a grant where `admits` takes sessions alone, a
+ * token Clerk did not issue, an expired one or another party's `unauthenticated` (401), claims not the role's
+ * `forbidden` (403). A grant resource that is no canonical one is the deployment's defect, as `mount` throws on it. It
+ * needs Clerk's services (clerkServices), which the application's runtime provides once, at its entry point.
  */
 export const callerPrincipal = <Env, L extends string, Name extends string, C>(
 	clerk: ClerkConfig<Env>,
@@ -149,8 +149,8 @@ export const callerPrincipal = <Env, L extends string, Name extends string, C>(
 	Effect.gen(function* () {
 		const sources = clerkSources(clerk, env)
 		const credential = yield* Effect.fromResult(credentialOf(token))
-		const payload = yield* credential.kind === "session"
-			? sessionPayload(sources, credential.token)
+		const caller = yield* credential.kind === "session"
+			? sessionDecode(sources, credential.token, (payload) => callerOf(role, payload))
 			: admits.kind === "sessions"
 				? Effect.fail(
 						new RequestRefused({
@@ -159,9 +159,10 @@ export const callerPrincipal = <Env, L extends string, Name extends string, C>(
 						})
 					)
 				: Effect.flatMap(grantResource(admits.resource, clerk.issuer), (resource) =>
-						grantPayload(sources, resource, credential.token)
+						Effect.map(grantPayload(sources, resource, credential.token), (payload) =>
+							callerOf(role, payload)
+						)
 					)
-		const caller = callerOf(role, payload)
 		return caller.tag === "InputRefused"
 			? yield* notRoleClaims(role.name, caller.fault)
 			: caller.value

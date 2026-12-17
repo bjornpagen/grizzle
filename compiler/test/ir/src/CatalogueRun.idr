@@ -572,13 +572,16 @@ foldRule = webAt "constraints" 0 ++ [AtKey "rule"]
 
 -- Every occurrence replaced.
 replaceAll : String -> String -> String -> String
-replaceAll old new s = pack (go (unpack s))
+replaceAll old new s = case unpack old of
+  [] => s
+  pre@(_ :: _) => let cs = unpack s in pack (go (length cs) pre (unpack new) cs)
   where
-    pre : List Char
-    pre = unpack old
-    go : List Char -> List Char
-    go [] = []
-    go cs@(c :: rest) = if isPrefixOf pre cs then unpack new ++ go (assert_smaller cs (drop (length pre) cs)) else c :: go rest
+    go : Nat -> List Char -> List Char -> List Char -> List Char
+    go Z _ _ cs = cs
+    go (S _) _ _ [] = []
+    go (S fuel) pre rep cs@(c :: rest) =
+      if isPrefixOf pre cs then rep ++ go fuel pre rep (drop (length pre) cs)
+      else c :: go fuel pre rep rest
 
 -- The family's int4 accumulators made naturals (a count's plane).
 asNaturals : String -> String

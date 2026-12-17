@@ -84,12 +84,12 @@ contractIdOf decls l contracts =
 
 ||| The programs a login serves: each whose roles include one of its principals.
 programsOfPrincipals : List UserName -> List (ProgramSpec ev) -> List (ProgramSpec ev)
-programsOfPrincipals principals = filter (\p => any (\r => elem r principals) (mapKeys p.roles))
+programsOfPrincipals principals = filter (\p => any (\r => elem r principals) (roleNames p))
 
 -- Whether a program is a load (its staging tables stream on the login's load connections).
 isLoad : (ProgramSpec ev) -> Bool
 isLoad p = case p.shape of
-  LoadCase _ _ _ _ => True
+  LoadCase _ _ _ _ _ => True
   _ => False
 
 ||| A claim as a login role's claims record holds it: under its member (`<claims>__<field>`, the key its accessor reads
@@ -176,13 +176,14 @@ pageStmts (BidirectionalSpec f a l b _) = [f.statement, a.statement, l.statement
 pageStmts (PositionedSpec at) = [at.statement]
 
 programStmts : ProgramSpec ev -> List (Stmt ev)
-programStmts (MkProgramSpec _ _ _ _ _ _ _ (ReadCase _ sp kids) _ _ _) = sp.statement :: childrenStmts kids
-programStmts (MkProgramSpec _ _ _ _ _ _ _ (RoleReadCase _) calls _ _) = map (\(_, sp) => sp.statement) (mapToList calls)
-programStmts (MkProgramSpec _ _ _ _ _ _ _ (PageCase form kids) _ _ _) = pageStmts form ++ childrenStmts kids
-programStmts (MkProgramSpec _ _ _ _ _ _ _ (SnapshotCase bodies) _ _ _) =
-  concatMap (\b => b.prepared.statement :: childrenStmts b.children) (forget bodies)
-programStmts (MkProgramSpec _ _ _ _ _ _ _ (WriteCase _ _ _ _) _ _ _) = []
-programStmts (MkProgramSpec _ _ _ _ _ _ _ (LoadCase _ _ _ _) _ _ _) = []
+programStmts p = case p.shape of
+  ReadCase _ sp kids _ => sp.statement :: childrenStmts kids
+  RoleReadCase _ calls => map (\(_, sp) => sp.statement) (mapToList calls)
+  PageCase form kids _ => pageStmts form ++ childrenStmts kids
+  SnapshotCase bodies _ =>
+    concatMap (\b => b.prepared.statement :: childrenStmts b.children) (forget bodies)
+  WriteCase _ _ _ _ _ => []
+  LoadCase _ _ _ _ _ => []
 
 dedupStmts : List (Stmt ev) -> List (Stmt ev)
 dedupStmts = go []

@@ -66,17 +66,17 @@ user s = case identName s of
   IsIdentName u => Done u
   NotIdentName _ => Internal (MkIce InTestDriver (Unadmitted (AdmittedName WholeInstallation)))
 
-placeholderParam : {0 a : Nat} -> (k : ParamKind r) -> Outcome (ParamSql a k)
-placeholderParam (ParamScalar _) = Done (EVar (spell (Variable 1)))
-placeholderParam (ParamRows _) = Done (RowArray (EVar (spell (Variable 4))))
-placeholderParam (ParamPage _) = Done (EVar (spell (Variable 1)))
-
 spellingOf : CheckedSchema -> CatalogRender r -> Watched -> Spelling r
 spellingOf cs cat w = MkSpelling cat stmt (constraintRefIdent cs) Grizzle.Ddl.ConstraintName.computedCheckIdent w
   where
     stmt : {0 a : Nat} -> ClaimSide -> StatementSpelling r a
-    stmt _ = MkStatementSpelling (\_, _ => Done (EVar (spell (Variable 0)))) (\_, k => placeholderParam k)
-               (\_ => Done (EVar (spell (Variable 3)))) (Done (EVar (spell (Variable 2))))
+    stmt _ = MkStmtSpelling
+               (\_, _ => Done (EVar (spell (Variable 0))))
+               (\_, _ => Done (EVar (spell (Variable 1))))
+               (\_, _ => Done (RowArray (EVar (spell (Variable 4)))))
+               (\_ => Done (EVar (spell (Variable 1))))
+               (\_ => Done (EVar (spell (Variable 3))))
+               (Done (EVar (spell (Variable 2))))
 
 renderOf : (cs : CheckedSchema) -> Outcome (CatalogRender (rosterOf (envOf cs)))
 renderOf cs = andThen (user "tuplegroups") (\root =>

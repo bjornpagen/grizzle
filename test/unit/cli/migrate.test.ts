@@ -84,7 +84,7 @@ export const aDraftWritesItsFolderOnceAndARefusedEntryPrintsAtItsArgument = prop
 				why: "An installation's first generation is no longer the previous one after its third folder."
 			},
 			{
-				file: "packages/engine/src/protocol.ts",
+				file: "packages/text/src/protocol.ts",
 				original: "h.previous",
 				replacement: "h.snapshot",
 				why: "A predecessor cannot be recovered by repeating the current snapshot."

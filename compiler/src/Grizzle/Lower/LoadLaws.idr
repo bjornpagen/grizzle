@@ -681,8 +681,12 @@ amongOf sts y dx among =
 -- A table's row under an alias: attribute i of its heading its column; it reads no parameter, claim or time (a source's
 -- keep and columns are a stored relation's, row-local).
 tableRow : CatalogRender r -> Heading r -> SqlIdent -> StatementSpelling r 0
-tableRow cat bh a = MkStatementSpelling column (\_, _ => ice (Missed (LookupMember MParameter WholeInstallation)))
-                      (\_ => ice (Missed (LookupMember MBinding WholeInstallation))) (ice (Missed (LookupMember MBinding WholeInstallation)))
+tableRow cat bh a = MkStmtSpelling column
+                      (\_, _ => ice (Missed (LookupMember MParameter WholeInstallation)))
+                      (\_, _ => ice (Missed (LookupMember MParameter WholeInstallation)))
+                      (\_ => ice (Missed (LookupMember MParameter WholeInstallation)))
+                      (\_ => ice (Missed (LookupMember MBinding WholeInstallation)))
+                      (ice (Missed (LookupMember MBinding WholeInstallation)))
   where
     column : Nat -> Nat -> Outcome (SqlExpr 0 NotNull)
     column Z i = mapOutcome (\at => ECol a (cat.catAttribute at.attributeName)) (atPos WholeInstallation bh.attributes i)
@@ -733,7 +737,7 @@ sourceAt sts a (FromWriter hw w keep cols) =
 -- them (the staged row's spelling for a guard over the input row, the parameter stage's for one over the parameters).
 guardRender : Stages r -> (over : StatementSpelling r 0) -> (input : StatementSpelling r 0) -> SqlIdent -> Heading r -> List GuardRow -> SqlRender r 0
 guardRender sts over input probe ph rows =
-  MkSqlRender sts.catalogue (MkStatementSpelling column over.stmtParam over.stmtClaim over.stmtTransactionTime)
+  MkSqlRender sts.catalogue (MkStmtSpelling column over.stmtScalarParam over.stmtRowsParam over.stmtPageParam over.stmtClaim over.stmtTransactionTime)
   where
     column : Nat -> Nat -> Outcome (SqlExpr 0 NotNull)
     column row j = case indexList row rows of

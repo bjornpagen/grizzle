@@ -32,7 +32,7 @@ export const aPackedArtifactResolvesAndEveryChangeAfterPackingIsRefused = proper
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/index.ts",
+				file: "packages/text/src/engine-manifest.ts",
 				original: '\t\tfield(f.executable ? "x" : "-")',
 				replacement: '\t\tfield("x")',
 				why: "A digest blind to the execute bit passes an entry that can no longer run."

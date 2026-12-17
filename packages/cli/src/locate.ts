@@ -5,8 +5,8 @@
  * at its nearest spanned ancestor, with its path from there.
  */
 
-import { compareText } from "@bjornpagen/grizzle-engine/protocol"
 import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
+import { compareText } from "@bjornpagen/grizzle-text/protocol"
 
 const textOrder: Order.Order<string> = Order.make(compareText)
 import { Array as Arr, Order, Predicate, Record as Rec } from "effect"

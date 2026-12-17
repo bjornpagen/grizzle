@@ -114,7 +114,10 @@ const sessionsSince = (since: string): Sessions<never> => {
 		]),
 		[]
 	)
-	return { endpoint: () => Effect.succeed(payload), mcp: () => Effect.succeed(payload) }
+	return {
+		endpoint: (_request, decode) => Effect.succeed(decode(payload)),
+		mcp: () => Effect.succeed(payload)
+	}
 }
 
 /** A caller every gate admits at any clock: its membership `since` stands past any 90-day bound's reach. */

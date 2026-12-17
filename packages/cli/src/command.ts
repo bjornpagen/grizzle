@@ -11,7 +11,7 @@ import {
 	readCanonical,
 	renameText,
 	setElements
-} from "@bjornpagen/grizzle-engine/protocol"
+} from "@bjornpagen/grizzle-text/protocol"
 import { Array as Arr, String as Str } from "effect"
 import type { StepArgument } from "#cli/step.ts"
 

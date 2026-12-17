@@ -117,10 +117,10 @@ mutual
 ||| The programs an endpoint may serve: the cases `QueryDb` runs, so a load is not a route by type.
 public export
 data RouteCase : CaseSpec ev k -> Type where
-  RouteRead  : RouteCase (ReadCase c ps kids)
-  RouteRoleRead : RouteCase (RoleReadCase c)
-  RoutePage  : RouteCase (PageCase f kids)
-  RouteWrite : RouteCase (WriteCase rs bs fp es)
+  RouteRead  : RouteCase (ReadCase c ps kids rs)
+  RouteRoleRead : RouteCase (RoleReadCase c calls)
+  RoutePage  : RouteCase (PageCase f kids rs)
+  RouteWrite : RouteCase (WriteCase rs bs fp es calls)
 
 ||| A segment of a route's path over its program's input of `k` members: a literal, or a member the path binds, by
 ||| position, with its scalar wire (Check.Access proved it a scalar parameter of the program, bound once).
@@ -208,7 +208,7 @@ pageRequestDecoder form maxBytes fs =
 export
 inputSchemaOf : (ProgramSpec ev) -> Json
 inputSchemaOf p = case shape p of
-  PageCase f _ =>
+  PageCase f _ _ =>
     JObject [ ("type", JString "object")
         , ("properties", JObject [ ("input", objectSchema (inputFields (input p)))
                              , ("size", JObject [("type", JString "integer"), ("minimum", JInt 1)])
@@ -247,13 +247,13 @@ nestedSchema fs kids@(_ :: _) =
 export
 outputSchemaOf : (ProgramSpec ev) -> Json
 outputSchemaOf p = case shape p of
-  ReadCase One _ kids  => nestedSchema (output p) kids
-  ReadCase Many _ kids => JObject [("type", JString "array"), ("items", nestedSchema (output p) kids)]
-  ReadCase AtLeastOne _ kids => JObject [("type", JString "array"), ("items", nestedSchema (output p) kids)]
-  RoleReadCase One => objectSchema (output p)
-  RoleReadCase Many => JObject [("type", JString "array"), ("items", objectSchema (output p))]
-  RoleReadCase AtLeastOne => JObject [("type", JString "array"), ("items", objectSchema (output p))]
-  PageCase _ kids =>
+  ReadCase One _ kids _ => nestedSchema (output p) kids
+  ReadCase Many _ kids _ => JObject [("type", JString "array"), ("items", nestedSchema (output p) kids)]
+  ReadCase AtLeastOne _ kids _ => JObject [("type", JString "array"), ("items", nestedSchema (output p) kids)]
+  RoleReadCase One _ => objectSchema (output p)
+  RoleReadCase Many _ => JObject [("type", JString "array"), ("items", objectSchema (output p))]
+  RoleReadCase AtLeastOne _ => JObject [("type", JString "array"), ("items", objectSchema (output p))]
+  PageCase _ kids _ =>
     JObject [ ("type", JString "object")
         , ("properties", JObject [ ("rows", JObject [("type", JString "array"), ("items", nestedSchema (output p) kids)])
                              , ("before", edgeSchema), ("after", edgeSchema) ])
@@ -533,30 +533,30 @@ authorizeOf refs l role p routable = go (shape p) routable
     readOut kids = nestedJsonEncoder (output p) kids
 
     go : (c : CaseSpec ev k) -> (0 _ : RouteCase c) -> TsExpr
-    go (ReadCase One _ kids) RouteRead =
+    go (ReadCase One _ kids _) RouteRead =
       ERun AuthorizeRead [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), readOut kids]
-    go (ReadCase Many _ kids) RouteRead =
+    go (ReadCase Many _ kids _) RouteRead =
       ERun AuthorizeRead
         [ prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p))
         , EArrow [param POut] (ERun JsonList [EMap (local POut) (readOut kids)]) ]
-    go (ReadCase AtLeastOne _ kids) RouteRead =
+    go (ReadCase AtLeastOne _ kids _) RouteRead =
       ERun AuthorizeRead
         [ prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p))
         , EArrow [param POut] (ERun JsonList [EMap (local POut) (readOut kids)]) ]
-    go (RoleReadCase One) RouteRoleRead =
+    go (RoleReadCase One _) RouteRoleRead =
       ERun AuthorizeRead [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), rowOut]
-    go (RoleReadCase Many) RouteRoleRead =
+    go (RoleReadCase Many _) RouteRoleRead =
       ERun AuthorizeRead
         [ prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p))
         , EArrow [param POut] (ERun JsonList [EMap (local POut) rowOut]) ]
-    go (RoleReadCase AtLeastOne) RouteRoleRead =
+    go (RoleReadCase AtLeastOne _) RouteRoleRead =
       ERun AuthorizeRead
         [ prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p))
         , EArrow [param POut] (ERun JsonList [EMap (local POut) rowOut]) ]
-    go (PageCase f kids) RoutePage =
+    go (PageCase f kids _) RoutePage =
       ERun AuthorizePage
         [prog, roleExpr, pageRequestDecoder f (maxInputBytes p) (inputFields (input p)), ERun JsonPage [readOut kids]]
-    go (WriteCase _ _ _ _) RouteWrite =
+    go (WriteCase _ _ _ _ _) RouteWrite =
       ERun AuthorizeWrite [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), rowOut]
 
 ||| The most bytes a route's JSON body may hold: its input within the encoder's budget at its worst-case JSON, a
@@ -565,7 +565,7 @@ authorizeOf refs l role p routable = go (shape p) routable
 export
 bodyBytesOf : (ProgramSpec ev) -> Bits64
 bodyBytesOf p = case shape p of
-  PageCase f _ => maxBodyBytes (maxInputBytes p) (inputFields (input p)) (pageEnvelopeBytes (cursorOf f))
+  PageCase f _ _ => maxBodyBytes (maxInputBytes p) (inputFields (input p)) (pageEnvelopeBytes (cursorOf f))
   _ => maxBodyBytes (maxInputBytes p) (inputFields (input p)) 0
   where
     cursorOf : PageSpec ev k -> List (PropKey, ScalarWire)

@@ -26,20 +26,14 @@ import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Bounds.Term
 import System
 
--- A test's author's name, written by the test (a text that breaks the naming rule is the test's own bug).
-testName : String -> UserName
-testName s = case textUserName s of
-  Found u => u
-  Missing => assert_total (idris_crash ("not an author's name: " ++ s))
-
 %default total
 
 --------------------------------------------------------------------------------------------------------------------
 -- Fixtures: a relation t(flag bool, k int8) keyed by k (attributes ascend by name)
 
 public export
-qn : String -> QualName
-qn n = MkQualName (MkSchemaName "t") (testName n)
+qn : (n : String) -> {auto 0 ok : followsNameRule (nameRule n) = True} -> QualName
+qn n = MkQualName (MkSchemaName "t") (userNameLit n)
 
 public export
 keyF : Attribute EmptyRoster
@@ -333,11 +327,11 @@ pairK : NonEmpty (ColPair {r = EmptyRoster} HeadT HeadT)
 pairK = MkNonEmpty (MkColPair (MkColIx 1 TyInt8 Refl) (MkColIx 1 TyInt8 Refl)) []
 
 ||| `child(k) ⊆ t(k)`, a FOREIGN KEY checked at each statement.
-inT : String -> SomeFact EmptyRoster
+inT : (child : String) -> {auto 0 ok : followsNameRule (nameRule child) = True} -> SomeFact EmptyRoster
 inT child = MkSomeFact (MkInclusionFact EachStatement (qn child) HeadT (qn "t") HeadT pairK)
 
 ||| `child(k) ⊆ t(k)`, checked at commit by probes of t, whose rows only arrive.
-inTAtCommit : String -> SomeFact EmptyRoster
+inTAtCommit : (child : String) -> {auto 0 ok : followsNameRule (nameRule child) = True} -> SomeFact EmptyRoster
 inTAtCommit child = MkSomeFact (MkInclusionFact (AtCommit ParentOnlyGains [qn child, qn "t"]) (qn child) HeadT (qn "t") HeadT pairK)
 
 HeadK : Heading EmptyRoster
@@ -355,7 +349,7 @@ semijoinOver inner hd p =
         (mkJoin hd (AtomsSnoc AtomsNil (AtomLet HeadT (MkLetIx 0 Refl))) [] p BagHead)
 
 ||| A region over one relation of that name.
-readsOnly : String -> Rel {r = EmptyRoster} renv cenv h -> Bool
+readsOnly : (n : String) -> {auto 0 ok : followsNameRule (nameRule n) = True} -> Rel {r = EmptyRoster} renv cenv h -> Bool
 readsOnly n (Join _ (AtomsSnoc AtomsNil (AtomRel (MkRelRef q _ _ _))) _ _ _ _) = q == qn n
 readsOnly _ _ = False
 

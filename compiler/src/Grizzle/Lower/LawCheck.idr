@@ -122,14 +122,18 @@ aliasRow render al h i = case indexList i h.attributes of
   Missing => Internal (MkIce InLowerProgram (PastItsEnd MColumn WholeInstallation))
 
 stmtSpelling : CatalogRender r -> List RowCols -> StatementSpelling r 0
-stmtSpelling render rows = MkStatementSpelling col noParam noClaim (Done (EFnCall (Catalog FnNow) []))
+stmtSpelling render rows = MkStmtSpelling col noScalar noRows noPage noClaim (Done (EFnCall (Catalog FnNow) []))
   where
     col : Nat -> Nat -> Outcome (SqlExpr 0 NotNull)
     col rIdx cIdx = case indexList rIdx rows of
       Found f => f cIdx
       Missing => Internal (MkIce InLowerProgram (PastItsEnd MRow WholeInstallation))
-    noParam : ParamKey -> (k : ParamKind r) -> Outcome (ParamSql 0 k)
-    noParam _ _ = Internal (MkIce InLowerProgram (Missed (LookupMember MParameter WholeInstallation)))
+    noScalar : String -> ScalarTy r -> Outcome (SqlExpr 0 NotNull)
+    noScalar _ _ = Internal (MkIce InLowerProgram (Missed (LookupMember MParameter WholeInstallation)))
+    noRows : ParamKey -> Heading r -> Outcome (RowsBound 0)
+    noRows _ _ = Internal (MkIce InLowerProgram (Missed (LookupMember MParameter WholeInstallation)))
+    noPage : PageParam r -> Outcome (SqlExpr 0 NotNull)
+    noPage _ = Internal (MkIce InLowerProgram (Missed (LookupMember MParameter WholeInstallation)))
     noClaim : ClaimSpec r -> Outcome (SqlExpr 0 NotNull)
     noClaim _ = Internal (MkIce InLowerProgram (Missed (LookupMember MBinding WholeInstallation)))
 

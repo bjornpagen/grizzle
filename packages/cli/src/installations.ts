@@ -6,14 +6,14 @@
  * argument it came from).
  */
 
+import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
 import {
 	compareText,
 	type EngineRefusal,
 	type HistoryText,
 	type Installed,
 	type NonEmpty
-} from "@bjornpagen/grizzle-engine/protocol"
-import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
+} from "@bjornpagen/grizzle-text/protocol"
 import {
 	Array as Arr,
 	Effect,

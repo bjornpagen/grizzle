@@ -52,7 +52,7 @@ namedRecord n fs = DInterface n fs
 programInterfaces : (ProgramSpec ev) -> List TsDecl
 programInterfaces p = case shape p of
   -- a load: its scalars, which a call binds once, and one document, its relation inputs (`R.Load<P, D, ...>`)
-  LoadCase _ _ _ _ =>
+  LoadCase _ _ _ _ _ =>
     [ namedRecord (paramsTypeName p) (fieldTypes (inputFields (filter isField (input p))))
     , namedRecord (documentTypeName p) (fieldTypes (inputFields (filter (not . isField) (input p)))) ]
   sh =>
@@ -65,9 +65,9 @@ programInterfaces p = case shape p of
     -- A read's or a page's children are fields of its row (a Many child an array of its rows, a One child its row); a snapshot's
     -- row is its bodies' results, each delivered as its read's.
     rowFields : CaseSpec ev k -> List TsField
-    rowFields (ReadCase _ _ kids) = outputFieldTypes (output p) ++ childFieldTypes kids
-    rowFields (PageCase _ kids) = outputFieldTypes (output p) ++ childFieldTypes kids
-    rowFields (SnapshotCase bs) = map (\b => MkTsField b.bodyKey (deliveredType b.cardinality b.output b.children)) (forget bs)
+    rowFields (ReadCase _ _ kids _) = outputFieldTypes (output p) ++ childFieldTypes kids
+    rowFields (PageCase _ kids _) = outputFieldTypes (output p) ++ childFieldTypes kids
+    rowFields (SnapshotCase bs _) = map (\b => MkTsField b.bodyKey (deliveredType b.cardinality b.output b.children)) (forget bs)
     rowFields _ = outputFieldTypes (output p)
 
 claimsInterfaces : LoginSpec -> List TsDecl

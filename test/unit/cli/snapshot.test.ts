@@ -203,7 +203,9 @@ export const crossingPreservesV1Levels = property.exhaust(
 					assert.deepEqual(parsed.value.rosters, [
 						{ name: "State", slots: [{ kind: "retired", handle: "Old" }] }
 					])
-					const columns = [{ column: "id", generation: "plain", stored: { kind: "base", base: "int4" } }] as const
+					const columns = [
+						{ column: "id", generation: "plain", stored: { kind: "base", base: "int4" } }
+					] as const
 					const { tables, layers, ...contract } = parsed.value
 					const source = crossSourceText({
 						...contract,
@@ -237,19 +239,19 @@ export const crossingPreservesV1Levels = property.exhaust(
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/protocol.ts",
+				file: "packages/text/src/protocol.ts",
 				original: "layers.has(schema)",
 				replacement: "false",
 				why: "A repeated schema would replace its first layer before the compiler sees it."
 			},
 			{
-				file: "packages/engine/src/protocol.ts",
+				file: "packages/text/src/protocol.ts",
 				original: "names.has(name)",
 				replacement: "false",
 				why: "Two physical schemas would claim the same logical layer."
 			},
 			{
-				file: "packages/engine/src/protocol.ts",
+				file: "packages/text/src/protocol.ts",
 				original: "[...s.layers]",
 				replacement: "[...s.layers].reverse()",
 				why: "A reordered wire array loses the snapshot's declaration order."

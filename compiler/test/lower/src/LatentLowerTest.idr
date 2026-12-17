@@ -215,8 +215,7 @@ checkLatent8JsVectorSumArmWithWire armWire =
                []
                Columns
                65536
-               (LoadCase (copySpec ::: []) [] (MkCallFootprint 0 []) [])
-               emptyMap
+               (LoadCase (copySpec ::: []) [] (MkCallFootprint 0 []) [] emptyMap)
                Ungated
                Open in
   expectNoBinary (SpellVector 3 Refl) "payload" (programValue spec ("app" ::: []))

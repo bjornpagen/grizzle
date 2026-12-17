@@ -13,31 +13,36 @@ import {
 	isArray,
 	isObject,
 	type Json,
+	type JsonObject,
 	jsonObject,
 	readJson,
 	writeJson
 } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
-import { finite, int } from "@bjornpagen/testing/gen"
+import { element, finite, int } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Layer, Result, String as Str } from "effect"
-import { HttpClient } from "effect/http"
+import { HttpClient, HttpClientResponse } from "effect/http"
 import {
+	callerPrincipalWithClient,
 	clerkApi,
 	clerkBackend,
 	fixtureSessions,
 	grants,
+	httpEndpointWithClient,
 	issuer,
 	mcpOrigin,
 	qtiDeclared,
 	qtiResource,
 	resources,
 	resourcesRefused,
+	signedSessionToken,
 	workerAnswer,
 	staffOrganization
 } from "#edge-test/edge.fixtures.ts"
 import { callerOf } from "#edge/authorize.ts"
 import { clerkCrypto } from "#edge/clerk.ts"
+import type { RefusalKind } from "#edge/errors.ts"
 import { providing } from "#edge/host.ts"
 import { principalPayload } from "#edge/oauth/attest.ts"
 import { backendConfig } from "#edge/oauth/backend.ts"
@@ -957,6 +962,403 @@ export const callerOfDecodesAttestedMembershipsFromPrincipalPayload = property.e
 				original: "const [first, ...rest] = attestedViewsOf(payload)",
 				replacement: "const [first, ...rest] = [payload] as const",
 				why: "Without attestedViewsOf, generated g.attested decoders look up attested.role and refuse every attested Clerk membership."
+			}
+		]
+	}
+)
+
+/** Whether `text` is a `user_` Clerk subject id. */
+const isUserSub = (text: string): boolean => Str.startsWith("user_")(text) && text.length > 5
+
+type JsonCheck = Parameters<Parameters<typeof R.json.decode>[1]>[0]
+
+/** Reads `token.sub` and refuses at `["token", "sub"]` unless it is a `user_` id. */
+const readUserSub = (c: JsonCheck, p: JsonObject): string => {
+	const sub = c.text(c.at(p, ["token", "sub"]), 255, ["token", "sub"])
+	if (!isUserSub(sub)) {
+		c.handle("", { user_: 0 }, ["token", "sub"])
+	}
+	return sub
+}
+
+/** Token-only student-style role reading `["token", "sub"]` alone. */
+const studentRoleFixture: R.Role<
+	"l__metis__student",
+	"student",
+	{ readonly Session__sub: string }
+> = {
+	login: "l__metis__student",
+	name: "student",
+	dbRole: "r__metis__student",
+	claims: (p) => R.json.decode(4096, (c) => ({ Session__sub: readUserSub(c, p) })),
+	json: (k) => R.json.canonical([["Session__sub", R.json.of.text(k.Session__sub)]]),
+	admission: { tag: "AllOpen", open: [] }
+}
+
+/** Token-only claims-sum role (metis's SignInSession shape: Verified | Unverified, both reading `token` alone). */
+const signInRoleFixture: R.Role<
+	"l__metis__sign_in",
+	"signIn",
+	| { readonly tag: "Verified"; readonly Session__sub: string; readonly Session__email: string }
+	| { readonly tag: "Unverified"; readonly Session__sub: string }
+> = {
+	login: "l__metis__sign_in",
+	name: "signIn",
+	dbRole: "r__metis__sign_in",
+	claims: (p) =>
+		R.json.decode(4096, (c) =>
+			c.firstArm([
+				[
+					"Verified",
+					(k) => ({
+						Session__sub: readUserSub(k, p),
+						Session__email: k.text(k.at(p, ["token", "email"]), 255, ["token", "email"])
+					})
+				],
+				[
+					"Unverified",
+					(k) => ({
+						Session__sub: readUserSub(k, p)
+					})
+				]
+			])
+		),
+	json: (k) =>
+		R.json.canonicalArm(k, {
+			Verified: (a) => [
+				["Session__arm", "Verified"],
+				["Session__email", R.json.of.text(a.Session__email)],
+				["Session__sub", R.json.of.text(a.Session__sub)]
+			],
+			Unverified: (a) => [
+				["Session__arm", "Unverified"],
+				["Session__sub", R.json.of.text(a.Session__sub)]
+			]
+		}),
+	admission: { tag: "AllOpen", open: [] }
+}
+
+/** Attested staff role enforcing `user_` on `token.sub` beside `attested.organization` and `attested.role`. */
+const strictStaffRoleFixture: R.Role<"l__metis__staff", "builder", AttestedStaffClaims> = {
+	...staffRoleFixture,
+	claims: (p) =>
+		R.json.decode(4096, (c) => ({
+			Session__sub: readUserSub(c, p),
+			StaffMembership__organization: c.text(c.at(p, ["attested", "organization"]), 255, [
+				"attested",
+				"organization"
+			]),
+			StaffMembership__role: c.handle(
+				c.at(p, ["attested", "role"]),
+				{ "org:member": 0, "org:admin": 1 },
+				["attested", "role"]
+			)
+		}))
+}
+
+/** Mixed claims-sum role: an earlier attested `Staff` arm followed by a token-only `Guest` arm. */
+const staffOrGuestRoleFixture: R.Role<
+	"l__metis__mixed",
+	"mixed",
+	| {
+			readonly tag: "Staff"
+			readonly Session__sub: string
+			readonly StaffMembership__role: "org:member" | "org:admin"
+	  }
+	| { readonly tag: "Guest"; readonly Session__sub: string }
+> = {
+	login: "l__metis__mixed",
+	name: "mixed",
+	dbRole: "r__metis__mixed",
+	claims: (p) =>
+		R.json.decode(4096, (c) =>
+			c.firstArm([
+				[
+					"Staff",
+					(k) => ({
+						Session__sub: readUserSub(k, p),
+						StaffMembership__role: k.handle(
+							k.at(p, ["attested", "role"]),
+							{ "org:member": 0, "org:admin": 1 },
+							["attested", "role"]
+						)
+					})
+				],
+				[
+					"Guest",
+					(k) => ({
+						Session__sub: readUserSub(k, p)
+					})
+				]
+			])
+		),
+	json: (k) =>
+		R.json.canonicalArm(k, {
+			Staff: (a) => [
+				["Session__arm", "Staff"],
+				["Session__sub", R.json.of.text(a.Session__sub)],
+				[
+					"StaffMembership__role",
+					R.json.code(a.StaffMembership__role, { "org:member": 0, "org:admin": 1 })
+				]
+			],
+			Guest: (a) => [
+				["Session__arm", "Guest"],
+				["Session__sub", R.json.of.text(a.Session__sub)]
+			]
+		}),
+	admission: { tag: "AllOpen", open: [] }
+}
+
+const forgedAttestedClaims: ReadonlyArray<readonly [string, Json]> = [
+	[
+		"attested",
+		jsonObject([
+			["organization", staffOrganization],
+			["role", "org:admin"]
+		])
+	]
+]
+
+const attestationSurfaces = ["callerPrincipal", "httpEndpoint"] as const
+const attestationRoles = ["student", "signIn", "staff", "staffOrGuest"] as const
+const attestationSubjects = ["user_2abc", "user_2visitor", "user_2leak", "org_2abc"] as const
+const attestationExtras = ["none", "forgedAttested"] as const
+const attestationBackends = ["healthy", "failing503"] as const
+
+interface SessionAttestationInput {
+	readonly surface: (typeof attestationSurfaces)[number]
+	readonly role: (typeof attestationRoles)[number]
+	readonly sub: (typeof attestationSubjects)[number]
+	readonly extra: (typeof attestationExtras)[number]
+	readonly backend: (typeof attestationBackends)[number]
+}
+
+const attestationTokensOnce: Promise<ReadonlyMap<string, string>> = Effect.forEach(
+	Arr.flatMap(attestationSubjects, (sub) =>
+		Arr.map(attestationExtras, (extra) => [sub, extra] as const)
+	),
+	([sub, extra]) =>
+		Effect.map(
+			signedSessionToken(sub, extra === "forgedAttested" ? forgedAttestedClaims : []),
+			(token): readonly [string, string] => [`${sub}:${extra}`, token]
+		)
+).pipe(
+	Effect.map((entries): ReadonlyMap<string, string> => new Map(entries)),
+	Effect.runPromise
+)
+
+const cachedSessionToken = (
+	sub: SessionAttestationInput["sub"],
+	extra: SessionAttestationInput["extra"]
+): Effect.Effect<string> =>
+	Effect.flatMap(
+		Effect.promise(() => attestationTokensOnce),
+		(tokens) => {
+			const found = tokens.get(`${sub}:${extra}`)
+			return found === undefined
+				? Effect.die(`missing test token for ${sub}:${extra}`)
+				: Effect.succeed(found)
+		}
+	)
+
+const countingClient = (
+	mode: SessionAttestationInput["backend"],
+	counter: { calls: number }
+): HttpClient.HttpClient =>
+	HttpClient.make((request, url) => {
+		counter.calls += 1
+		if (mode === "failing503") {
+			return Effect.succeed(
+				HttpClientResponse.fromWeb(
+					request,
+					new Response('{"errors":[]}', {
+						status: 503,
+						headers: { "content-type": "application/json" }
+					})
+				)
+			)
+		}
+		return clerkBackend.execute(request).pipe(Effect.annotateLogs({ url: url.pathname }))
+	})
+
+type AttestationExpectation = {
+	readonly calls: number
+	readonly outcome:
+		| { readonly kind: "ok"; readonly claimsContains: string }
+		| { readonly kind: "refused"; readonly refusal: RefusalKind; readonly status: number }
+}
+
+/**
+ * Specification oracle for session token verification over a Clerk configuration with `organizations:
+ * [staffOrganization]`: forged `attested` claims inside the JWT have zero effect; roles reading `token` alone (and
+ * failing `token.sub` short-circuits) make 0 Clerk calls even during a 503 outage; roles reading `attested` (including
+ * mixed claims sums with an earlier attested arm) make 1 Clerk call and fail closed 503 on outage or leaked
+ * memberships.
+ */
+const expectedAttestation = (input: SessionAttestationInput): AttestationExpectation => {
+	if (!isUserSub(input.sub)) {
+		return { calls: 0, outcome: { kind: "refused", refusal: "forbidden", status: 403 } }
+	}
+	switch (input.role) {
+		case "student":
+			return {
+				calls: 0,
+				outcome: { kind: "ok", claimsContains: `"Session__sub":"${input.sub}"` }
+			}
+		case "signIn":
+			return {
+				calls: 0,
+				outcome: { kind: "ok", claimsContains: '"Session__arm":"Unverified"' }
+			}
+		case "staff":
+			if (input.backend === "failing503" || input.sub === "user_2leak") {
+				return {
+					calls: 1,
+					outcome: { kind: "refused", refusal: "verifierUnavailable", status: 503 }
+				}
+			}
+			return input.sub === "user_2abc"
+				? { calls: 1, outcome: { kind: "ok", claimsContains: '"StaffMembership__role":1' } }
+				: { calls: 1, outcome: { kind: "refused", refusal: "forbidden", status: 403 } }
+		case "staffOrGuest":
+			if (input.backend === "failing503" || input.sub === "user_2leak") {
+				return {
+					calls: 1,
+					outcome: { kind: "refused", refusal: "verifierUnavailable", status: 503 }
+				}
+			}
+			return input.sub === "user_2abc"
+				? { calls: 1, outcome: { kind: "ok", claimsContains: '"Session__arm":"Staff"' } }
+				: { calls: 1, outcome: { kind: "ok", claimsContains: '"Session__arm":"Guest"' } }
+	}
+}
+
+const runCallerPrincipal = (
+	role: SessionAttestationInput["role"],
+	token: string,
+	client: HttpClient.HttpClient
+): Effect.Effect<Result.Result<string, RefusalKind>> => {
+	const mapOutcome = <L extends string, Name extends string, C>(
+		r: R.Role<L, Name, C>
+	): Effect.Effect<Result.Result<string, RefusalKind>> =>
+		Effect.map(callerPrincipalWithClient(r, token, client), (res) =>
+			Result.isSuccess(res)
+				? Result.succeed(res.success.principal.claims)
+				: Result.fail(res.failure.kind)
+		)
+	switch (role) {
+		case "student":
+			return mapOutcome(studentRoleFixture)
+		case "signIn":
+			return mapOutcome(signInRoleFixture)
+		case "staff":
+			return mapOutcome(strictStaffRoleFixture)
+		case "staffOrGuest":
+			return mapOutcome(staffOrGuestRoleFixture)
+	}
+}
+
+const runHttpEndpoint = (
+	role: SessionAttestationInput["role"],
+	token: string,
+	client: HttpClient.HttpClient
+): Effect.Effect<{ readonly status: number; readonly text: string }> => {
+	switch (role) {
+		case "student":
+			return httpEndpointWithClient(studentRoleFixture, token, client)
+		case "signIn":
+			return httpEndpointWithClient(signInRoleFixture, token, client)
+		case "staff":
+			return httpEndpointWithClient(strictStaffRoleFixture, token, client)
+		case "staffOrGuest":
+			return httpEndpointWithClient(staffOrGuestRoleFixture, token, client)
+	}
+}
+
+/**
+ * Session token verification skips Clerk's Backend API (`attestedMemberships`) when a role reads `token` alone
+ * (including token-only claims sums), while every role that reads `attested` (including mixed claims sums with an
+ * attested arm before a token-only arm) calls Clerk, fails closed 503 when Clerk is unavailable or leaks another
+ * user's membership, and refuses forged `attested` claims inside the JWT.
+ */
+export const tokenOnlySessionsSkipClerkAttestationWhileAttestedRolesRequireIt = property.exhaust(
+	finite((source): SessionAttestationInput => ({
+		surface: source.draw(element(attestationSurfaces)),
+		role: source.draw(element(attestationRoles)),
+		sub: source.draw(element(attestationSubjects)),
+		extra: source.draw(element(attestationExtras)),
+		backend: source.draw(element(attestationBackends))
+	})),
+	{
+		needs: {},
+		situations: [],
+		check: () => (value) =>
+			Effect.gen(function* () {
+				const expected = expectedAttestation(value)
+				const label = `${value.surface}/${value.role}/${value.sub}/${value.extra}/${value.backend}`
+				const token = yield* cachedSessionToken(value.sub, value.extra)
+				const counter = { calls: 0 }
+				const client = countingClient(value.backend, counter)
+				if (value.surface === "callerPrincipal") {
+					const read = yield* runCallerPrincipal(value.role, token, client)
+					assert.equal(counter.calls, expected.calls, `${label}: Clerk Backend API calls`)
+					if (expected.outcome.kind === "ok") {
+						assert.ok(Result.isSuccess(read), `${label}: expected success`)
+						if (Result.isSuccess(read)) {
+							assert.ok(
+								Str.includes(expected.outcome.claimsContains)(read.success),
+								`${label}: claims ${read.success}`
+							)
+						}
+					} else {
+						assert.ok(Result.isFailure(read), `${label}: expected refusal`)
+						if (Result.isFailure(read)) {
+							assert.equal(read.failure, expected.outcome.refusal, `${label}: refusal kind`)
+						}
+					}
+					return
+				}
+				const answer = yield* runHttpEndpoint(value.role, token, client)
+				assert.equal(counter.calls, expected.calls, `${label}: Clerk Backend API calls`)
+				if (expected.outcome.kind === "ok") {
+					assert.equal(answer.status, 200, `${label}: status`)
+					const parsed = readJson(answer.text)
+					const claims = parsed.tag === "Read" ? member(parsed.value, "claims") : undefined
+					assert.ok(
+						typeof claims === "string" && Str.includes(expected.outcome.claimsContains)(claims),
+						`${label}: claims ${answer.text}`
+					)
+				} else {
+					assert.equal(answer.status, expected.outcome.status, `${label}: status`)
+					assert.ok(refusal(expected.outcome.refusal)(answer.text), `${label}: ${answer.text}`)
+				}
+			}),
+		show: (value) => `${value.surface}/${value.role}/${value.sub}/${value.extra}/${value.backend}`,
+		oracle: {
+			kind: "specification",
+			name: "sessions.ts sessionDecode and authorize.ts tryTokenOnly: zero-network token-only verification vs Clerk-attested roles"
+		},
+		box: "every combination of surface, role (token-only, claims sum, attested, mixed), subject, forged JWT claims, and Clerk availability",
+		kept: [],
+		kills: [
+			{
+				file: "packages/edge/src/sessions.ts",
+				original: 'if (tried.kind === "done") {',
+				replacement: 'if (tried.kind === "done" && sources.organizations.length < 0) {',
+				why: "A token-only role calls Clerk's Backend API (attestedMemberships) on every session verification, breaking zero-network verification and failing 503 when Clerk is unavailable."
+			},
+			{
+				file: "packages/edge/src/authorize.ts",
+				original: "if (state.readAttested) {",
+				replacement: "if (false) {",
+				why: "A role reading attested claims (or a claims sum with an attested arm before a token-only arm) skips Clerk attestation and refuses or falls back to the wrong arm."
+			},
+			{
+				file: "packages/edge/src/authorize.ts",
+				original: "if (tokenOnlyPayloads.has(payload)) {",
+				replacement: "if (false) {",
+				why: "attestedViewsOf reads payload.members.get('attested') during token-only decoding, falsely triggering Clerk Backend API attestation for every token-only role."
 			}
 		]
 	}

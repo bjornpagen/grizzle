@@ -23,37 +23,35 @@ import Grizzle.Analysis.LockId
 import Grizzle.Json
 import Grizzle.Name
 
--- A test's author's name, written by the test (a text that breaks the naming rule is the test's own bug).
-testName : String -> UserName
-testName s = case textUserName s of
-  Found u => u
-  Missing => assert_total (idris_crash ("not an author's name: " ++ s))
-
 %default total
+
+-- A numbered test name (`pfx ++ show i` follows the naming rule for every UserName prefix and Nat).
+indexedName : UserName -> Nat -> UserName
+indexedName pfx i = lookupElim pfx id (textUserName (pfx.userNameText ++ show i))
 
 -- Catalogue builders --------------------------------------------------------------------------------------
 
 sch : SchemaName
 sch = MkSchemaName "t"
 
-rel : String -> RelRef
-rel n = MkRelRef (MkQualName sch (testName n))
+rel : (n : String) -> {auto 0 ok : followsNameRule (nameRule n) = True} -> RelRef
+rel n = MkRelRef (MkQualName sch (userNameLit n))
 
-con : String -> ConstraintRef
-con c = ConstraintDecl (MkQualName sch (testName c))
+con : (c : String) -> {auto 0 ok : followsNameRule (nameRule c) = True} -> ConstraintRef
+con c = ConstraintDecl (MkQualName sch (userNameLit c))
 
-grp : String -> QualName
-grp n = MkQualName sch (testName n)
+grp : (n : String) -> {auto 0 ok : followsNameRule (nameRule n) = True} -> QualName
+grp n = MkQualName sch (userNameLit n)
 
-acc : String -> AccessOp -> Access
+acc : (r : String) -> {auto 0 ok : followsNameRule (nameRule r) = True} -> AccessOp -> Access
 acc r op = MkAccess (rel r) op [] ProgramAccess
 
 ||| The access binds lock group `g` at parameter `p`.
-inGroup : String -> String -> Access -> Access
+inGroup : (g : String) -> {auto 0 ok : followsNameRule (nameRule g) = True} -> String -> Access -> Access
 inGroup g p a = { binds $= (MkGroupBinding (Declared (grp g)) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam p :& KNil)) ::) } a
 
 ||| The access as a check's read of constraint `c` (a read or a locking read; a write stays the program's).
-checkRead : String -> CheckRead -> Access -> Access
+checkRead : (c : String) -> {auto 0 ok : followsNameRule (nameRule c) = True} -> CheckRead -> Access -> Access
 checkRead c r (MkAccess rl (KeySel x) bs _) = MkAccess rl (KeySel x) bs (CheckAccess (con c) r)
 checkRead c r (MkAccess rl (PredSel p x) bs _) = MkAccess rl (PredSel p x) bs (CheckAccess (con c) r)
 checkRead c r (MkAccess rl (KeyLock o m x) bs _) = MkAccess rl (KeyLock o m x) bs (CheckAccess (con c) r)
@@ -68,11 +66,17 @@ failing "Can't find an implementation for OriginOp (CheckAccess"
 stmt : Access -> List Access -> Statement
 stmt a as = MkStatement (MkNonEmpty a as)
 
-writer : String -> Statement -> List Statement -> ProgramFacts
-writer n s ss = MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch (testName n))) (WriteBody (MkNonEmpty (MkStratumBody [] (MkNonEmpty s ss)) []) [])
+writerU : UserName -> Statement -> List Statement -> ProgramFacts
+writerU n s ss = MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName sch n)) (WriteBody (MkNonEmpty (MkStratumBody [] (MkNonEmpty s ss)) []) [])
 
-reader : String -> ReadAccess -> List ReadAccess -> ProgramFacts
-reader n r rs = MkProgramFacts (MkDeclPath DeclQuery (MkQualName sch (testName n))) (SnapshotRead (MkNonEmpty r rs))
+writer : (n : String) -> {auto 0 ok : followsNameRule (nameRule n) = True} -> Statement -> List Statement -> ProgramFacts
+writer n = writerU (userNameLit n)
+
+readerU : UserName -> ReadAccess -> List ReadAccess -> ProgramFacts
+readerU n r rs = MkProgramFacts (MkDeclPath DeclQuery (MkQualName sch n)) (SnapshotRead (MkNonEmpty r rs))
+
+reader : (n : String) -> {auto 0 ok : followsNameRule (nameRule n) = True} -> ReadAccess -> List ReadAccess -> ProgramFacts
+reader n = readerU (userNameLit n)
 
 ||| The attributes of these names (each an author's name; a text that is none names every attribute).
 named : List String -> Attrs
@@ -182,7 +186,7 @@ expectNoReaderLock name cat readers = planned cat k name
       let got = planLocksHeld rp.plan
        in [MkOutcome (name ++ ": readers take no lock") (not (any (\(p, _) => elem p readers) got)) (showLocks got)]
 
-expectEnforcement : String -> Catalogue -> String -> String -> List Outcome
+expectEnforcement : String -> Catalogue -> (c : String) -> {auto 0 ok : followsNameRule (nameRule c) = True} -> String -> List Outcome
 expectEnforcement name cat c want =
   let co = decideCoordination cat
       got = case enforcementOf co (con c) of
@@ -194,7 +198,7 @@ expectEnforcement name cat c want =
    in [MkOutcome (name ++ ": " ++ c ++ " is " ++ want) (got == want) got]
 
 ||| The mode a RowLockEPQ constraint's probe takes.
-expectProbe : String -> Catalogue -> String -> String -> List Outcome
+expectProbe : String -> Catalogue -> (c : String) -> {auto 0 ok : followsNameRule (nameRule c) = True} -> String -> List Outcome
 expectProbe name cat c want =
   let got = case enforcementOf (decideCoordination cat) (con c) of
         Found (RowLockEPQ ForKeyShare _) => "for key share"
@@ -262,11 +266,13 @@ inclusionOpen = MkCatalogue
               (KeyedInclusion 0 1))]
 
 ||| The constraint's key binds the access at parameter `p` (a lock per key value).
-atKeyOf : String -> String -> Access -> Access
+atKeyOf : (c : String) -> {auto 0 ok : followsNameRule (nameRule c) = True} -> String -> Access -> Access
 atKeyOf c p a = { binds $= (MkGroupBinding (ConstraintKey (con c)) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam p :& KNil)) ::) } a
 
 -- A keyed inclusion child -> parent checked set-wise at commit.
-keyedInclusionFacts : String -> String -> String -> ConstraintFacts
+keyedInclusionFacts : (c : String) -> {auto 0 okC : followsNameRule (nameRule c) = True}
+                   -> (child : String) -> {auto 0 okCh : followsNameRule (nameRule child) = True}
+                   -> (parent : String) -> {auto 0 okP : followsNameRule (nameRule parent) = True} -> ConstraintFacts
 keyedInclusionFacts c child parent =
   MkConstraintFacts (con c)
     (SetWise (MkNonEmpty (MkAtom (rel child) PositiveAtom key) [MkAtom (rel parent) (NegativeAtom AtMostOneMatch) key])
@@ -479,7 +485,7 @@ nativeForeignKey = MkCatalogue
   ]
   [MkConstraintFacts (con "fk") NativeInclusion]
 
-upd : String -> String -> Access
+upd : (r : String) -> {auto 0 ok : followsNameRule (nameRule r) = True} -> String -> Access
 upd r k = inGroup "g" k (acc r (KeyUpd OneRow NonKeyColumns v v))
 
 ||| Two generations: the installed one updates R1 then R2 in one program and R2 then R1 in another, so its plan
@@ -716,7 +722,7 @@ pick : Bits64 -> Nat -> Nat
 pick s n = if n == 0 then 0 else cast ((shiftR s 33) `mod` cast n)
 
 benchRel : Nat -> RelRef
-benchRel i = MkRelRef (MkQualName bsch (testName ("r" ++ show i)))
+benchRel i = MkRelRef (MkQualName bsch (indexedName (userNameLit "r") i))
 
 accessOf : Bits64 -> Nat -> Access
 accessOf s rels =
@@ -730,7 +736,7 @@ accessOf s rels =
              3 => KeyUpd OneRow NonKeyColumns a1 a1
              4 => KeyDel OneRow
              _ => PredSel a1 a1
-      grp = MkGroupBinding (Declared (MkQualName bsch (testName ("g" ++ show (modNatNZ r 10 SIsNonZero))))) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam "org" :& KNil))
+      grp = MkGroupBinding (Declared (MkQualName bsch (indexedName (userNameLit "g") (modNatNZ r 10 SIsNonZero)))) (MkGroupKey (MkNonEmpty SpellInt8 []) (KeyParam "org" :& KNil))
    in MkAccess (benchRel r) op (if modNatNZ r 3 SIsNonZero == 0 then [] else [grp]) ProgramAccess
 
 accesses : Nat -> Bits64 -> Nat -> (Bits64, List Access)
@@ -744,11 +750,11 @@ writerOf i s rels n =
       body = case stmts of
                [] => WriteBody (MkNonEmpty (MkStratumBody [] (MkNonEmpty (MkStatement (MkNonEmpty (accessOf s rels) [])) [])) []) []
                (x :: xs) => WriteBody (MkNonEmpty (MkStratumBody [] (MkNonEmpty x xs)) []) []
-   in (s1, MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName bsch (testName ("w" ++ show i)))) body)
+   in (s1, MkProgramFacts (MkDeclPath DeclUpdateProgram (MkQualName bsch (indexedName (userNameLit "w") i))) body)
 
 readerOf : Nat -> Bits64 -> Nat -> ProgramFacts
 readerOf i s rels =
-  MkProgramFacts (MkDeclPath DeclQuery (MkQualName bsch (testName ("q" ++ show i))))
+  MkProgramFacts (MkDeclPath DeclQuery (MkQualName bsch (indexedName (userNameLit "q") i)))
     (SnapshotRead (MkNonEmpty (MkReadAccess (benchRel (pick s rels)) (PredRead (cols [0]) (cols [1])))
                               [MkReadAccess (benchRel (pick (lcg s) rels)) (KeyRead (cols [1]))]))
 
@@ -772,13 +778,13 @@ hotRelation n = MkCatalogue (ws n ++ rs n) []
     ws Z = []
     ws (S k) =
       (if modNatNZ k 2 SIsNonZero == 0
-         then writer ("w" ++ show k) (stmt (inGroup "shift" "shift" (acc "hot" (PredSel v v))) [])
+         then writerU (indexedName (userNameLit "w") k) (stmt (inGroup "shift" "shift" (acc "hot" (PredSel v v))) [])
                 [stmt (inGroup "shift" "shift" (acc "hot" (KeyUpd OneRow NonKeyColumns noAttrs v))) []]
-         else writer ("w" ++ show k) (stmt (inGroup "shift" "shift" (acc "hot" (KeyUpd OneRow NonKeyColumns v v))) []) [])
+         else writerU (indexedName (userNameLit "w") k) (stmt (inGroup "shift" "shift" (acc "hot" (KeyUpd OneRow NonKeyColumns v v))) []) [])
       :: ws k
     rs : Nat -> List ProgramFacts
     rs Z = []
-    rs (S k) = reader ("r" ++ show k) (MkReadAccess (rel "hot") (PredRead v v)) [] :: rs k
+    rs (S k) = readerU (indexedName (userNameLit "r") k) (MkReadAccess (rel "hot") (PredRead v v)) [] :: rs k
 
 ||| The planner's budget, in the terms of its cost bound (`PlanWork`: full passes over the summary graph and local
 ||| edges), deterministic and independent of the machine's load. @limitKind AlgorithmBound: each need costs at most

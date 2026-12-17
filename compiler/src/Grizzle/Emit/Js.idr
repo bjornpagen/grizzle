@@ -88,7 +88,7 @@ servedBy ls p =
 ||| `logins` the logins that serve it.
 export
 programValue : (ProgramSpec ev) -> List1 String -> Outcome TsExpr
-programValue p logins = valueOf (shape p) (roles p)
+programValue p logins = valueOf (shape p)
   where
     m : Bits64
     m = maxInputBytes p
@@ -267,30 +267,30 @@ programValue p logins = valueOf (shape p) (roles p)
       EObject [ ("fixed", EInteger (natToInteger fp.fixed))
               , ("perRow", EArray (map (\(i, n) => EObject [("input", EString (keyText (memberName (index' (input p) i)))), ("entries", EInteger (natToInteger n))]) fp.perRow)) ]
 
-    ||| The value of a program of each case, its roles' map typed by the case (a write's or load's role holds its call).
-    valueOf : (sh : CaseSpec ev (length (input p))) -> TotalMap UserName (CallOf sh) -> Outcome TsExpr
-    valueOf (ReadCase card ps kids) _ =
+    ||| The value of a program of each case (each per-role case carries its own map of role calls).
+    valueOf : CaseSpec ev (length (input p)) -> Outcome TsExpr
+    valueOf (ReadCase card ps kids _) =
       Done (EObject (common (EString "Read") ++
         [ ("prepared", prepared m ms ps), ("gate", gateValue p.gate), ("cardinality", cardinalityExpr card), ("children", children kids)
         , ("decode", readDecoder card out (shapesOf kids)) ]))
-    valueOf (RoleReadCase card) calls =
+    valueOf (RoleReadCase card calls) =
       Done (EObject (common (EString "RoleRead") ++
         [("calls", byRole calls), ("gate", gateValue p.gate), ("cardinality", cardinalityExpr card), ("decode", EArrow [param PLevel] (levelDecoder card out (local PLevel)))]))
-    valueOf (PageCase form kids) _ =
+    valueOf (PageCase form kids _) =
       Done (EObject (common (EString "Page") ++ [("form", pageForm form), ("gate", gateValue p.gate), ("children", children kids), ("decode", pageDecoder src out (shapesOf kids))]))
-    valueOf (WriteCase refusals backs fp arms) calls =
+    valueOf (WriteCase refusals backs fp arms calls) =
       Done (EObject (common (EString "Write") ++
           [ ("calls", byRole calls), ("outcome", writeOutcome arms backs)
           , ("expected", EArray (map expectedArm arms))
           , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ]))
-    valueOf (LoadCase copies refusals fp arms) calls =
+    valueOf (LoadCase copies refusals fp arms calls) =
       mapOutcome
         (\tables => EObject (common (EString "Load") ++
            [ ("stagingTables", EArray tables), ("calls", byRole calls)
            , ("expected", EArray (map expectedArm arms))
            , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ]))
         (gatherAll copyTable (forget copies))
-    valueOf (SnapshotCase bodies) _ =
+    valueOf (SnapshotCase bodies _) =
       Done (EObject (common (EString "Snapshot") ++
         [ ("bodies", EArray (map body (forget bodies)))
         , ("decode", EArrow [param PLevels] (EObject (map decodeBody (forget bodies)))) ]))

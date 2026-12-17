@@ -371,7 +371,8 @@ export default defineConfig(
 					{ file: "packages/cli/src/project.ts", specifier: "grizzle:config" },
 					{ file: "packages/cli/src/describe.ts", specifier: "grizzle:schemas" },
 					{ file: "packages/cli/src/apply.ts", specifier: "grizzle:admin" },
-					{ file: "packages/cli/src/step.ts", specifier: "grizzle:step" }
+					{ file: "packages/cli/src/step.ts", specifier: "grizzle:step" },
+					{ file: "packages/cli/src/engine.ts", specifier: "@bjornpagen/grizzle-engine" }
 				]
 			},
 			"test-no-prose-search": {
@@ -409,6 +410,7 @@ export default defineConfig(
 				/** A package's entry point is its public surface, the modules it re-exports. */
 				files: [
 					"packages/*/src/index.ts",
+					"packages/engine/src/protocol.ts",
 					"packages/cli/src/run.ts",
 					"packages/cli/src/edge.ts",
 					"packages/cli/src/schema.ts",

@@ -1,13 +1,13 @@
+import type { ConstraintRule, Schema, SemanticDesc } from "@bjornpagen/grizzle-schema/desc"
+import { descShape } from "@bjornpagen/grizzle-schema/shape"
+import { canonical } from "@bjornpagen/grizzle-schema/wire"
 /**
  * The committed snapshot's facts a consumer's tests and scripts read, read-only, from `migrations/<root>/<folder>/snapshot.json`
  * as `grizzle migrate new` committed it: the indexes the installation creates beside its tables' keys (indexesOf) and its
  * integrity constraints, each declared constraint and each relation's key (constraintsOf). Nothing here checks a value:
  * PostgreSQL alone checks every domain, pattern and constraint, and a call one refuses answers DomainRefused or Refused.
  */
-import { type Read, readCanonical, textOf } from "@bjornpagen/grizzle-engine/protocol"
-import type { ConstraintRule, Schema, SemanticDesc } from "@bjornpagen/grizzle-schema/desc"
-import { descShape } from "@bjornpagen/grizzle-schema/shape"
-import { canonical } from "@bjornpagen/grizzle-schema/wire"
+import { type Read, readCanonical, textOf } from "@bjornpagen/grizzle-text/protocol"
 import { Array as Arr, Data, Result } from "effect"
 
 /** A snapshot text that is no snapshot grizzle wrote: why, at the node that is not one. */

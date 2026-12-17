@@ -520,7 +520,8 @@ export const installConsumer = (
 			version
 		)
 		const wanted = ["@bjornpagen/grizzle", "@bjornpagen/grizzle-schema"]
-		const missing = Arr.filter(wanted, (w) => !Arr.some(named, ([n]) => n === w))
+		const wantedDev = ["@bjornpagen/grizzle-engine"]
+		const missing = Arr.filter([...wanted, ...wantedDev], (w) => !Arr.some(named, ([n]) => n === w))
 		if (Arr.isArrayNonEmpty(missing)) {
 			return yield* fail(`the packs hold no ${Arr.join(missing, ", ")}`)
 		}
@@ -528,6 +529,9 @@ export const installConsumer = (
 			...Arr.filter(named, ([n]) => Arr.some(wanted, (w) => w === n)),
 			...external
 		]
+		const devDependencies: ReadonlyArray<readonly [string, Json]> = Arr.filter(named, ([n]) =>
+			Arr.some(wantedDev, (w) => w === n)
+		)
 		yield* fs
 			.makeDirectory(consumer.dir, { recursive: true })
 			.pipe(Effect.mapError((e) => DevtoolFailure.make({ detail: e.message })))
@@ -540,7 +544,8 @@ export const installConsumer = (
 				["name", "e2e-consumer"],
 				["private", true],
 				["type", "module"],
-				["dependencies", jsonObject(dependencies)]
+				["dependencies", jsonObject(dependencies)],
+				["devDependencies", jsonObject(devDependencies)]
 			])
 		)
 		yield* write("package.json", `${manifest}\n`)

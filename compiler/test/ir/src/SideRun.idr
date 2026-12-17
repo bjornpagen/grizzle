@@ -39,12 +39,6 @@ import Grizzle.Logical.Arm
 import Grizzle.Check.Access
 import Grizzle.Schema.Env
 
--- A test's author's name, written by the test (a text that breaks the naming rule is the test's own bug).
-testName : String -> UserName
-testName s = case textUserName s of
-  Found u => u
-  Missing => assert_total (idris_crash ("not an author's name: " ++ s))
-
 %default total
 
 layer, k, a, b, parent, typed, child, key, pid, kind, flag : Name
@@ -142,7 +136,7 @@ childDesc = relation child key (field key text) [field pid text, field kind enum
 
 -- Every name a declaration of layer T (these cases name no undeclared one).
 inT : DeclKind -> Name -> Lookup QualName
-inT _ n = Found (MkQualName (MkSchemaName "T") (testName n.text))
+inT _ n = mapLookup (MkQualName (MkSchemaName "T")) (textUserName n.text)
 
 -- A selection of Child, checked directly.
 selectionOf : List ExprDesc -> Verdict Selection

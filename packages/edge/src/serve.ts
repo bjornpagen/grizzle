@@ -427,6 +427,23 @@ export const authorized = <S>(
 }
 
 /**
+ * An already-authorized call prepared with its JSON input read by `json`: the body read (`json`), then the input
+ * decoded (refused as InputRefused with the member's path). Nothing has run: the prepared call's `run` runs the
+ * program.
+ */
+export const prepareAuthorized = <S>(
+	call: EndpointCall<S>,
+	json: Effect.Effect<Json, RequestRefused>
+): Effect.Effect<PreparedCall<S>, RequestRefused | CallError> =>
+	Effect.gen(function* () {
+		const body = yield* json
+		const prepared = call.input(body)
+		return prepared.tag === "InputRefused"
+			? yield* new R.InputRefused({ fault: prepared.fault })
+			: prepared.value
+	})
+
+/**
  * A call prepared for a verified session's payload, its JSON input read by `json`, in this order, each refusal before
  * anything after it runs: the payload authorized as the call's role (its claims decoded, refused as `forbidden`); the
  * body read (`json`); the input decoded (refused as InputRefused with the member's path). Nothing has run: the
@@ -437,14 +454,14 @@ export const prepareEndpoint = <S>(
 	payload: JsonObject,
 	json: Effect.Effect<Json, RequestRefused>
 ): Effect.Effect<PreparedCall<S>, RequestRefused | CallError> =>
-	Effect.gen(function* () {
-		const call = yield* authorized(target, payload)
-		const body = yield* json
-		const prepared = call.input(body)
-		return prepared.tag === "InputRefused"
-			? yield* new R.InputRefused({ fault: prepared.fault })
-			: prepared.value
-	})
+	Effect.flatMap(authorized(target, payload), (call) => prepareAuthorized(call, json))
+
+/** One already-authorized call: its input prepared (prepareAuthorized), then run. */
+export const runAuthorized = <S>(
+	call: EndpointCall<S>,
+	json: Effect.Effect<Json, RequestRefused>
+): Effect.Effect<Json, RequestRefused | CallError, S> =>
+	Effect.flatMap(prepareAuthorized(call, json), (prepared) => prepared.run)
 
 /** One call: prepared (prepareEndpoint), then run. */
 export const callEndpoint = <S>(

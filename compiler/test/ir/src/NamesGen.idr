@@ -37,15 +37,16 @@ tag = MkPlaceholder "PlaceholderTag" "tag"
 ||| `text` with each placeholder's name the template's `${parameter}`, every other character as it is (escaped for a
 ||| template literal).
 template : List Placeholder -> String -> String
-template ps s = pack (go (unpack s))
+template ps s = let cs = unpack s in pack (go (length cs) cs)
   where
     escaped : Char -> List Char
     escaped c = if c == '`' || c == '\\' || c == '$' then ['\\', c] else [c]
-    go : List Char -> List Char
-    go [] = []
-    go cs@(c :: rest) = case find (\p => isPrefixOf (unpack p.name) cs) ps of
-      Just p => unpack ("${" ++ p.parameter ++ "}") ++ go (assert_smaller cs (drop (length (unpack p.name)) cs))
-      Nothing => escaped c ++ go rest
+    go : Nat -> List Char -> List Char
+    go Z cs = cs
+    go (S _) [] = []
+    go (S fuel) cs@(c :: rest) = case find (\p => case unpack p.name of { [] => False; pre@(_ :: _) => isPrefixOf pre cs }) ps of
+      Just p => unpack ("${" ++ p.parameter ++ "}") ++ go fuel (drop (length (unpack p.name)) cs)
+      Nothing => escaped c ++ go fuel rest
 
 ||| The declaration of `name`, a function of the placeholders `text` holds, in order, as TypeScript and as oxfmt writes
 ||| it: `export const name = (table: string, ...): string => \`...\``, the parameter alone where the text is one

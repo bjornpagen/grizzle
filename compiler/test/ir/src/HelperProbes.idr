@@ -13,6 +13,7 @@ import Data.Vect
 import Data.Fin
 import Data.String
 import Decidable.Equality
+import System
 import Grizzle.Base.Prelude
 import Grizzle.Json
 import Grizzle.Types
@@ -29,14 +30,10 @@ import Grizzle.Schema.Names
 %default total
 
 rootName : IdentName
-rootName = case identName "helpers" of
-  IsIdentName u => u
-  NotIdentName _ => assert_total (idris_crash "helpers is a user name")
+rootName = identLit (userNameLit "helpers")
 
 kindName : IdentName
-kindName = case identName "Kind" of
-  IsIdentName u => u
-  NotIdentName _ => assert_total (idris_crash "Kind is a user name")
+kindName = identLit (userNameLit "Kind")
 
 ||| Every named type is the one enumeration's domain over its codes, `helpers.Kind`.
 names : SqlNames
@@ -82,10 +79,8 @@ instant = ("timestamptz", TyBuiltin TTimestamptz)
 set : (String, SqlType)
 set = ("set", sqlTypeOf speller names (TySet kindSlot))
 
-shard : Bits32 -> Case
-shard n = case decEq (1 <= n && n <= 2147483647) True of
-  Yes ok => MkCase ("shard" ++ show n) [("bytea", TyBuiltin TBytea)] (FnShard n ok (SendBytea ::: [])) AsText
-  No _ => assert_total (idris_crash "a probe's shard count is 1 ... 2147483647")
+shard : (n : Bits32) -> {auto 0 ok : (1 <= n && n <= 2147483647) = True} -> Case
+shard n = MkCase ("shard" ++ show n) [("bytea", TyBuiltin TBytea)] (FnShard n ok (SendBytea ::: [])) AsText
 
 allen : String -> RangeBase -> Case
 allen n b =
@@ -115,21 +110,21 @@ read AsInstant e = EFnCall (Catalog FnEncode) [EFnCall (Catalog FnTimestamptzSen
 read AsCodes e = ECast (ECast e (TyArray (TyBuiltin TInt2))) (TyBuiltin TText)
 
 ||| The case's SELECT over parameters $1..$n, each cast to its type.
-caseSql : Case -> String
+caseSql : Case -> Either String String
 caseSql c = over (length c.types)
   where
     fins : (n : Nat) -> List (Fin n)
     fins Z = []
     fins (S k) = FZ :: map FS (fins k)
-    over : (n : Nat) -> String
+    over : (n : Nat) -> Either String String
     over n =
       let args : List (SqlExpr n NotNull)
           args = map (\(i, (_, t)) => ECast (EParam i) t) (zip (fins n) c.types) in
       case toVect (fnArity c.fn) args of
         Just v => case scalarSql speller names c.fn v of
-          Done e => "SELECT " ++ printExpr (read c.reading e)
-          _ => assert_total (idris_crash "a helper probe reads no codebook")
-        Nothing => assert_total (idris_crash "a case's arity is its types'")
+          Done e => Right ("SELECT " ++ printExpr (read c.reading e))
+          _ => Left "a helper probe reads no codebook"
+        Nothing => Left "a case's arity is its types'"
 
 ||| The installed helper's CREATE FUNCTION, from its one definition (Scalar.Helpers).
 helperDdl : HelperDef -> String
@@ -146,7 +141,6 @@ setup =
 
 covering
 main : IO ()
-main = putStrLn (printJson (JObject
-  [ ("setup", JArray (map JString setup))
-  , ("cases", JArray (map (\c => JObject [ ("name", JString c.name), ("types", JArray (map (JString . fst) c.types))
-                                          , ("sql", JString (caseSql c)) ]) cases)) ]))
+main = case traverse (\c => map (\sql => JObject [ ("name", JString c.name), ("types", JArray (map (JString . fst) c.types)), ("sql", JString sql) ]) (caseSql c)) cases of
+  Right cs => putStrLn (printJson (JObject [ ("setup", JArray (map JString setup)), ("cases", JArray cs) ]))
+  Left err => die err

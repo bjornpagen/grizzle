@@ -224,8 +224,12 @@ rowTermSqlOver cat h spellCol e _ = exprSql (MkSqlRender cat statement) e
     column (S _) _ = notRowLocal h (PastItsEnd MRow subject)
 
     statement : (StatementSpelling r) ar
-    statement = MkStatementSpelling column (\_, _ => notRowLocal h (Missed (LookupMember MParameter subject)))
-                  (\_ => notRowLocal h (Missed (LookupMember MClaim subject))) (notRowLocal h (Unproduced ShapeRowPredicate subject))
+    statement = MkStmtSpelling column
+                  (\_, _ => notRowLocal h (Missed (LookupMember MParameter subject)))
+                  (\_, _ => notRowLocal h (Missed (LookupMember MParameter subject)))
+                  (\_ => notRowLocal h (Missed (LookupMember MParameter subject)))
+                  (\_ => notRowLocal h (Missed (LookupMember MClaim subject)))
+                  (notRowLocal h (Unproduced ShapeRowPredicate subject))
 
 ||| A row term under bare columns of its own table (attribute i of row 0 is the column the catalogue spells for the
 ||| heading's i-th attribute): a table CHECK's predicate, a generated column's term.
