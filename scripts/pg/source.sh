@@ -13,7 +13,14 @@ here="$(cd "$(dirname "$0")" && pwd)"
 source "$here/pin.env"
 
 # Whether the file $1 is the pinned release: its SHA-256 is PG_PIN_SHA256.
-pinned_release() { echo "$PG_PIN_SHA256  $1" | sha256sum --check --quiet --strict - >/dev/null 2>&1; }
+sha256_of() {
+	if command -v sha256sum >/dev/null 2>&1; then
+		sha256sum "$1" | awk '{print $1}'
+	else
+		shasum -a 256 "$1" | awk '{print $1}'
+	fi
+}
+pinned_release() { [[ "$(sha256_of "$1")" == "$PG_PIN_SHA256" ]]; }
 
 if [[ ! -e "$GRIZZLE_PG_TARBALL" ]]; then
 	fetched="$GRIZZLE_PG_TARBALL.part"
@@ -21,7 +28,7 @@ if [[ ! -e "$GRIZZLE_PG_TARBALL" ]]; then
 	mkdir -p "$(dirname "$GRIZZLE_PG_TARBALL")"
 	curl --fail --silent --show-error --location --proto '=https' --output "$fetched" "$PG_PIN_TARBALL"
 	if ! pinned_release "$fetched"; then
-		echo "$PG_PIN_TARBALL is not the pinned release: its SHA-256 is $(sha256sum "$fetched" | cut -d' ' -f1), not $PG_PIN_SHA256" >&2
+		echo "$PG_PIN_TARBALL is not the pinned release: its SHA-256 is $(sha256_of "$fetched"), not $PG_PIN_SHA256" >&2
 		exit 1
 	fi
 	mv "$fetched" "$GRIZZLE_PG_TARBALL"
@@ -33,8 +40,22 @@ fi
 
 rm -rf "$GRIZZLE_PG_SRC"
 mkdir -p "$GRIZZLE_PG_SRC"
-tar --extract --bzip2 --file "$GRIZZLE_PG_TARBALL" --directory "$GRIZZLE_PG_SRC" --strip-components 1
+tar -xjf "$GRIZZLE_PG_TARBALL" -C "$GRIZZLE_PG_SRC" --strip-components 1
 echo "PostgreSQL $PG_PIN_VERSION at $GRIZZLE_PG_SRC: $PG_PIN_TARBALL, SHA-256 $PG_PIN_SHA256 ($PG_PIN_TAG, $PG_PIN_COMMIT)"
+
+# On macOS, Homebrew keeps openssl@3 and readline keg-only outside default pkg-config search paths.
+# Prepend /usr/local/opt first, then /opt/homebrew/opt so Apple Silicon arm64 Homebrew takes precedence.
+if [[ "$(uname -s)" == "Darwin" ]]; then
+	for keg_root in /usr/local/opt /opt/homebrew/opt; do
+		for pkg in openssl@3 readline lz4 zstd; do
+			pc="$keg_root/$pkg/lib/pkgconfig"
+			if [[ -d "$pc" ]]; then
+				PKG_CONFIG_PATH="$pc${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+			fi
+		done
+	done
+	export PKG_CONFIG_PATH
+fi
 
 # The OpenSSL the build links is the system's, which meson finds by pkg-config. Every network connection grizzle makes
 # negotiates TLS 1.3 with the key exchange X25519MLKEM768 alone (packages/grizzle/src/adapter/connection/tls-policy.ts),
@@ -46,7 +67,7 @@ if [[ -z "$openssl_version" ]]; then
 	exit 1
 fi
 if [[ "$(printf '%s\n' 3.5.0 "$openssl_version" | sort -V | head -n 1)" != 3.5.0 ]]; then
-	echo "PostgreSQL would link OpenSSL $openssl_version, older than 3.5, which has no X25519MLKEM768: grizzle's TLS policy needs it. Install OpenSSL 3.5 or later (Ubuntu 26.04's libssl-dev) and run this again." >&2
+	echo "PostgreSQL would link OpenSSL $openssl_version, older than 3.5, which has no X25519MLKEM768: grizzle's TLS policy needs it. Install OpenSSL 3.5 or later (Ubuntu 26.04's libssl-dev or Homebrew openssl@3) and run this again." >&2
 	exit 1
 fi
 
@@ -55,11 +76,15 @@ fi
 # prefix's lib as their run path, and the prefix holds the previous build or none. meson's test environment puts the
 # temporary installation's library directory first on LD_LIBRARY_PATH, which every program pg_regress starts inherits,
 # and the loader searches LD_LIBRARY_PATH before a RUNPATH, so the suites test this build alone. The link writes the run
-# path as RUNPATH: an RPATH would come before LD_LIBRARY_PATH.
+# path as RUNPATH on ELF linkers: an RPATH would come before LD_LIBRARY_PATH. Apple ld rejects --enable-new-dtags.
 rm -rf "$GRIZZLE_PG_BUILD"
 mkdir -p "$(dirname "$GRIZZLE_PG_BUILD")"
+meson_link_args=()
+if [[ "$(uname -s)" == "Linux" ]]; then
+	meson_link_args+=(-Dc_link_args=-Wl,--enable-new-dtags)
+fi
 meson setup "$GRIZZLE_PG_BUILD" "$GRIZZLE_PG_SRC" \
 	--prefix="$GRIZZLE_PG_PREFIX" --libdir=lib \
-	-Dc_link_args=-Wl,--enable-new-dtags \
+	"${meson_link_args[@]}" \
 	-Dllvm=disabled -Dssl=openssl -Dlz4=enabled -Dzstd=enabled -Dreadline=enabled \
 	-Dicu=disabled -Ddocs=disabled -Dtap_tests=disabled -Dcassert=false

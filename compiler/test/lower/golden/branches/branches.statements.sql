@@ -1,0 +1,3 @@
+SET pg_plan_advice.advice = E'INDEX_ONLY_SCAN(g__0 "Branches"."Banned__pkey") NO_GATHER(g__0)'; PREPARE s__w3pfunbivb33a3qfrcta7aa6wh6mibxswzkdz7dhdbrfrkxnsr5a(text) AS SELECT g__0."id" AS "id" FROM "Branches"."Banned" AS g__0 WHERE g__0."id" = $1::text;
+SET pg_plan_advice.advice = E'INDEX_ONLY_SCAN(g__0 "Branches"."Item__pkey") NO_GATHER(g__0)'; PREPARE s__7xty5f53aur3h46gapzqleihnwp2fz35xtv4codx5h7kvobsugga(text) AS SELECT g__0."id" AS "id" FROM "Branches"."Item" AS g__0 WHERE g__0."id" = $1::text;
+SET pg_plan_advice.advice = E''; PREPARE s__ap5zyzvzpwchcidlb4ygoqx3efkbadzsleoyyuerwmdtyhqknj5a(text) AS SELECT * FROM "__grizzle__Branches".w__lmqckv5tzaxu5gnxisshheorwknqr2nxjbaayklyzzp6hxemojca($1::text) AS __c;

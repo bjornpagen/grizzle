@@ -1,0 +1,373 @@
+||| An installation's logins lowered to the generated module's login values (Emit.Codecs' LoginSpec): each declared login
+||| role's Program Login, made by Program's mkLogin from its declaration and the installation's own facts, never written
+||| by hand. What a login holds beside its declaration:
+|||
+||| - its contract id, the content address of what it serves: SHA-256 (domain "grizzle.contract.v1") of its programs'
+|||   printed module (Emit.Js, the code its runtime executes), its members but the contract id and fingerprint
+|||   themselves, and every served principal's contract (Check.Contract.principalContract: claims, policies, scopes and
+|||   opened layers); its fingerprint is that digest's hex (one binding is one contract). N-MIGRATE's apply stores
+|||   exactly this id for each login it serves.
+||| - its domains: every CHECK of every domain the installation creates (each refinement type's and each enumerated type's), with
+|||   the domain's name, the pair the runtime answers DomainRefused by (a 23514's DATATYPE and CONSTRAINT).
+||| - its load connections: none unless a principal it serves runs a load, whose count the declaration does not state yet
+|||   (refused at the login until it does).
+||| - its verifier's lock key: the first eight bytes of the installation root's SHA-256 (domain "grizzle.verifier.v1"),
+|||   one key an installation, so one verifier is elected per installation.
+||| - its verifier's cases: each planned read, page and snapshot statement the login serves whose parameters admit
+|||   typed dummy literals (its PREPARE, EXPLAIN EXECUTE per mode, DEALLOCATE and expected plan JSON for cold-boot
+|||   verification under AdviceOff and mode changes).
+module Grizzle.Lower.Login
+
+import Grizzle.PgAxiom
+import Data.List
+import Data.List1
+import Data.String
+import Data.Vect
+import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
+import Grizzle.Base.Collections
+import Grizzle.Encoding.Sha256
+import Grizzle.Types
+import Grizzle.Refusal
+import Grizzle.Json
+import Grizzle.Desc.Ast
+import Grizzle.Name
+import Grizzle.Sql.Ast
+import Grizzle.Sql.Advice
+import Grizzle.Program
+import Grizzle.Ddl.Object
+import Grizzle.Emit.TsAst
+import Grizzle.Emit.Contract
+import Grizzle.Emit.Codecs
+import Grizzle.Emit.Js
+import Grizzle.Check.Catalogue
+import Grizzle.Roster
+import Grizzle.Schema.Env
+import Grizzle.Check.Access
+import Grizzle.Check.Claims
+import Grizzle.Check.Contract
+import Grizzle.Logical.Claim
+
+%default total
+
+notYet : JsonPath -> Unimplemented -> Outcome a
+notYet p what = Refused (neSingleton (MkRefusal (InDescription p) (NotImplemented what)))
+
+ice : Fault -> Outcome a
+ice f = Internal (MkIce InLowerLogin f)
+
+traverseO : (a -> Outcome b) -> List a -> Outcome (List b)
+traverseO _ [] = Done []
+traverseO f (x :: xs) = andThen (f x) (\y => mapOutcome (y ::) (traverseO f xs))
+
+||| The installation's verifier lock key: the first eight bytes of its root's SHA-256, big-endian, as a signed int8.
+verifierLockKeyOf : RootName -> Int64
+verifierLockKeyOf root =
+  let bytes = take 8 (bytesToList (digestBytes (sha256Domain (digestDomain "grizzle.verifier.v1" Refl) (bytesFromUtf8 (identNameText root)))))
+      unsigned = foldl (\acc, b => acc * 256 + cast {to = Integer} b) 0 bytes in
+  cast (if unsigned >= 9223372036854775808 then unsigned - 18446744073709551616 else unsigned)
+
+||| Every CHECK of every domain the installation creates, with its domain's name.
+domainChecksOf : List DomainObj -> List DomainCheck
+domainChecksOf = concatMap (\d => map (\c => MkDomainCheck d.name.schema c.name d.name.name) d.checks)
+
+||| A login's contract id: the SHA-256 (domain "grizzle.contract.v1") of its programs' printed module, its whole data
+||| JSON (its name, members, verifier and roles) minus the contract id and fingerprint themselves, and every served
+||| principal's contract (claims, RLS policies, scopes and opened layers, Check.Contract.principalContract).
+contractIdOf : List TsDecl -> Login -> List Json -> Digest
+contractIdOf decls l contracts =
+  let members = case loginJson l of
+        JObject ms => filter (\(k, _) => k /= "contractId" && k /= "fingerprint") ms
+        other => [("login", other)]
+      text = printTs Js (MkTsModule decls) ++ "\n" ++ printJson (JObject members) ++ "\n" ++ printJson (JArray contracts) in
+  sha256Domain (digestDomain "grizzle.contract.v1" Refl) (bytesFromUtf8 text)
+
+||| The programs a login serves: each whose roles include one of its principals.
+programsOfPrincipals : List UserName -> List (ProgramSpec ev) -> List (ProgramSpec ev)
+programsOfPrincipals principals = filter (\p => any (\r => elem r principals) (roleNames p))
+
+-- Whether a program is a load (its staging tables stream on the login's load connections).
+isLoad : (ProgramSpec ev) -> Bool
+isLoad p = case p.shape of
+  LoadCase _ _ _ _ _ => True
+  _ => False
+
+||| A claim as a login role's claims record holds it: under its member (`<claims>__<field>`, the key its accessor reads
+||| of the claims setting), read by the edge at its origin's member and path, by its wire.
+claimOf : (ClaimSpec r -> Outcome ClaimWire) -> ClaimSpec r -> Outcome (PropKey, Claim)
+claimOf wireOfClaim c =
+  mapOutcome (\w => (propKey (claimMember c), MkClaim (sourceOf (claimOrigin c)) (map propKey (claimJsonPath c)) w))
+    (wireOfClaim c)
+  where
+    sourceOf : ClaimOrigin -> ClaimSource
+    sourceOf (FromToken _) = Grizzle.Emit.Codecs.FromToken
+    sourceOf FromAttested = Grizzle.Emit.Codecs.FromAttested
+
+||| Every claim a principal holds (Check.Claims.principalSlice: none for an anonymous one), each under its member.
+||| A sum's arm the decoder tries is every combination of the arms of the claims sums a principal holds, in their order
+||| (the first sum's first arm with the next's first arm, ...), named by its arms' names joined by `/`: with one sum, its
+||| own arms. The first combination whose every member reads is the caller's, each sum's first decodable arm.
+principalClaimsOf : (s : CheckedSchema) -> (ClaimSpec (rosterOf (envOf s)) -> Outcome ClaimWire) -> Decl (envOf s) KPrincipal -> Outcome RoleClaimSet
+principalClaimsOf s wireOfClaim p = case principalSlice s p of
+  Anonymous => Done (ProductRole emptyMap)
+  Authenticated hs =>
+    andThen (traverseO (\h => mapOutcome (\c => (heldSpec s h, c)) (claimOf wireOfClaim (heldSpec s h))) (neToList hs)) $ \pairs =>
+    let common = mapFromList (map snd (filter (\(k, _) => claimPresence k == InEveryArm) pairs))
+        sums = concatMap sumArms (distinctClaims (map heldClaims (neToList hs))) in
+    case sums of
+      [] => Done (ProductRole common)
+      (a :: as) => Done (SumRole common (map (armOf pairs) (combos a as)))
+  where
+    distinctClaims : List (Decl (envOf s) KClaims) -> List (Decl (envOf s) KClaims)
+    distinctClaims = foldl (\acc, d => if elem d acc then acc else acc ++ [d]) []
+    -- a claims declaration's arms, each with its name, when it is a sum
+    sumArms : Decl (envOf s) KClaims -> List (List1 (QualName, IdentName))
+    sumArms d = case (claimsSig (envOf s) d).arms of
+      ProductClaims => []
+      SumClaims as => [map (\a => (declName (envOf s) d, a.name)) as]
+    -- every combination of one arm of each sum, in order
+    combos : List1 (QualName, IdentName) -> List (List1 (QualName, IdentName)) -> List1 (List1 (QualName, IdentName))
+    combos a [] = map singleton a
+    combos a (b :: bs) = do
+      x <- a
+      rest <- combos b bs
+      pure (x ::: forget rest)
+    -- a combination's arm: its name, the claims its arms carry alone, and each of its sums' `arm` member (ArmName)
+    -- with that sum's arm name
+    armOf : List (ClaimSpec (rosterOf (envOf s)), (PropKey, Claim)) -> List1 (QualName, IdentName) -> ClaimsArm
+    armOf pairs combo =
+      MkClaimsArm (joinBy "/" (map (\(_, n) => identNameText n) (forget combo)))
+        (mapFromList (map snd (filter (\(k, _) => inCombo k (forget combo)) pairs)))
+        (concatMap armNameOf pairs)
+      where
+        inCombo : ClaimSpec (rosterOf (envOf s)) -> List (QualName, IdentName) -> Bool
+        inCombo k cs = case claimPresence k of
+          InEveryArm => False
+          ArmName => False
+          InArms ns => any (\(q, n) => q == claimDeclaration k && elem n (forget ns)) cs
+        armNameOf : (ClaimSpec (rosterOf (envOf s)), (PropKey, Claim)) -> List (PropKey, String)
+        armNameOf (k, (m, _)) = case claimPresence k of
+          ArmName => map (\(_, n) => (m, identNameText n)) (filter (\(q, _) => q == claimDeclaration k) (forget combo))
+          _ => []
+
+-- The seconds of a list of pairs, as long as its firsts.
+seconds : (xs : List (a, b)) -> Vect (length (map Builtin.fst xs)) b
+seconds [] = []
+seconds ((_, y) :: xs) = y :: seconds xs
+
+-- Verifier cases for every planned read, page and snapshot statement a login serves.
+keepJust : (a -> Maybe b) -> List a -> List b
+keepJust _ [] = []
+keepJust f (x :: xs) = case f x of
+  Just y => y :: keepJust f xs
+  Nothing => keepJust f xs
+
+mutual
+  childStmts : ChildSpec ev k -> List (Stmt ev)
+  childStmts (MkChildSpec _ _ sp _ grand) = sp.statement :: childrenStmts grand
+
+  childrenStmts : List (ChildSpec ev k) -> List (Stmt ev)
+  childrenStmts [] = []
+  childrenStmts (c :: cs) = childStmts c ++ childrenStmts cs
+
+pageStmts : PageSpec ev k -> List (Stmt ev)
+pageStmts (KeysetSpec f a _) = [f.statement, a.statement]
+pageStmts (BidirectionalSpec f a l b _) = [f.statement, a.statement, l.statement, b.statement]
+pageStmts (PositionedSpec at) = [at.statement]
+
+programStmts : ProgramSpec ev -> List (Stmt ev)
+programStmts p = case p.shape of
+  ReadCase _ sp kids _ => sp.statement :: childrenStmts kids
+  RoleReadCase _ calls => map (\(_, sp) => sp.statement) (mapToList calls)
+  PageCase form kids _ => pageStmts form ++ childrenStmts kids
+  SnapshotCase bodies _ =>
+    concatMap (\b => b.prepared.statement :: childrenStmts b.children) (forget bodies)
+  WriteCase _ _ _ _ _ => []
+  LoadCase _ _ _ _ _ => []
+
+dedupStmts : List (Stmt ev) -> List (Stmt ev)
+dedupStmts = go []
+  where
+    go : List SqlIdent -> List (Stmt ev) -> List (Stmt ev)
+    go _ [] = []
+    go seen (s :: ss) =
+      let n = stmtName s in
+      if elem n seen then go seen ss else s :: go (n :: seen) ss
+
+dummyTextForBuiltin : BuiltinType -> Maybe String
+dummyTextForBuiltin TBool = Just "false"
+dummyTextForBuiltin TInt2 = Just "0"
+dummyTextForBuiltin TInt4 = Just "0"
+dummyTextForBuiltin TInt8 = Just "0"
+dummyTextForBuiltin TFloat4 = Just "0"
+dummyTextForBuiltin TFloat8 = Just "0"
+dummyTextForBuiltin TNumeric = Just "0"
+dummyTextForBuiltin TMoney = Just "0"
+dummyTextForBuiltin TXid8 = Just "0"
+dummyTextForBuiltin TText = Just ""
+dummyTextForBuiltin TBytea = Just "\\x"
+dummyTextForBuiltin TUuid = Just "00000000-0000-0000-0000-000000000000"
+dummyTextForBuiltin TDate = Just "2000-01-01"
+dummyTextForBuiltin TTime = Just "00:00:00"
+dummyTextForBuiltin TTimestamp = Just "2000-01-01 00:00:00"
+dummyTextForBuiltin TTimestamptz = Just "2000-01-01 00:00:00+00"
+dummyTextForBuiltin TInterval = Just "0"
+dummyTextForBuiltin TJson = Just "{}"
+dummyTextForBuiltin TJsonb = Just "{}"
+dummyTextForBuiltin TInet = Just "0.0.0.0/32"
+dummyTextForBuiltin TCidr = Just "0.0.0.0/32"
+dummyTextForBuiltin _ = Nothing
+
+isTrivialCheck : NamedCheck -> Bool
+isTrivialCheck (MkNamedCheck _ (ByteBoundCheck _)) = True
+isTrivialCheck (MkNamedCheck _ NfcCheck) = True
+isTrivialCheck (MkNamedCheck _ IntegralCheck) = True
+isTrivialCheck _ = False
+
+enumCodeOf : List NamedCheck -> Maybe Integer
+enumCodeOf [] = Nothing
+enumCodeOf (MkNamedCheck _ (PredCheck (EInList EDomainValue (ELit (LitInt c) ::: _))) :: _) = Just c
+enumCodeOf (_ :: rest) = enumCodeOf rest
+
+exactBytesOf : List NamedCheck -> Maybe Nat
+exactBytesOf [] = Nothing
+exactBytesOf (MkNamedCheck _ (ByteLengthCheck n) :: _) = Just n
+exactBytesOf (_ :: rest) = exactBytesOf rest
+
+isEnumOrTrivial : NamedCheck -> Bool
+isEnumOrTrivial (MkNamedCheck _ (PredCheck (EInList EDomainValue (ELit (LitInt _) ::: _)))) = True
+isEnumOrTrivial c = isTrivialCheck c
+
+isByteLenOrTrivial : NamedCheck -> Bool
+isByteLenOrTrivial (MkNamedCheck _ (ByteLengthCheck _)) = True
+isByteLenOrTrivial c = isTrivialCheck c
+
+dummyTextOf : List DomainObj -> Nat -> SqlType -> Maybe String
+dummyTextOf _ _ (TyBuiltin b) = dummyTextForBuiltin b
+dummyTextOf _ _ (TyNumeric _ _) = Just "0"
+-- Non-zero unit basis vector `[1,0,...]` so the verifier's dummy literal satisfies `NonZeroVectors`
+-- (`CHECK ((v <=> v) < 1::float8)`) and never evaluates cosine distance on a zero vector.
+dummyTextOf _ _ (TyVector d) = case cast {to = Nat} d of
+  Z => Nothing
+  S n => Just ("[" ++ joinBy "," ("1" :: Data.List.replicate n "0") ++ "]")
+dummyTextOf _ _ (TyArray _) = Just "{}"
+dummyTextOf _ Z (TyNamed _) = Nothing
+dummyTextOf doms (S fuel) (TyNamed q) = case findFirst (\d => d.name == q) doms of
+  Missing => Nothing
+  Found d =>
+    if all isTrivialCheck d.checks then dummyTextOf doms fuel d.base
+    else case (all isEnumOrTrivial d.checks, enumCodeOf d.checks) of
+      (True, Just c) => Just (show c)
+      _ => case (d.base, all isByteLenOrTrivial d.checks, exactBytesOf d.checks) of
+        (TyBuiltin TBytea, True, Just n) => Just ("\\x" ++ pack (Data.List.replicate (2 * n) '0'))
+        _ => Nothing
+
+dummyLit : List DomainObj -> SqlType -> Maybe SqlLit
+dummyLit _ (TyArray t) = Just (LitEmptyArray t)
+dummyLit _ (TyBuiltin TBool) = Just (LitBool False)
+dummyLit _ (TyBuiltin TInt2) = Just (LitInt 0)
+dummyLit _ (TyBuiltin TInt4) = Just (LitInt 0)
+dummyLit _ (TyBuiltin TInt8) = Just (LitInt 0)
+dummyLit _ (TyBuiltin TText) = Just (LitText (pgText ""))
+dummyLit _ (TyBuiltin TBytea) = Just (LitBytes emptyBytes)
+dummyLit _ (TyBuiltin TNumeric) = Just (LitNumeric False 0 0)
+dummyLit _ (TyNumeric _ _) = Just (LitNumeric False 0 0)
+dummyLit doms t = case dummyTextOf doms (length doms) t of
+  Nothing => Nothing
+  Just s => case typedLit t s of
+    IsTextLit l => Just l
+    TextHasNul => Nothing
+
+scanJson : AdviceItem -> Maybe Json
+scanJson (IndexScanItem (MkAdviceTarget _ Outermost) ix) =
+  Just (JObject [("Node Type", JString "Index Scan"), ("Index Name", JString (identText ix.name))])
+scanJson (IndexOnlyScanItem (MkAdviceTarget _ Outermost) ix) =
+  Just (JObject [("Node Type", JString "Index Only Scan"), ("Index Name", JString (identText ix.name))])
+scanJson (SeqScanItem (MkAdviceTarget _ Outermost)) =
+  Just (JObject [("Node Type", JString "Seq Scan")])
+scanJson (TidScanItem (MkAdviceTarget _ Outermost)) =
+  Just (JObject [("Node Type", JString "Tid Scan")])
+scanJson _ = Nothing
+
+expectedPlanJson : Stmt ev -> Json
+expectedPlanJson s =
+  let scans = keepJust scanJson (stmtAdvice s).items in
+  case stmtBody s of
+    (_ ** body) => case (body, scans) of
+      (BodySelect (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll _ [_] _ [] NoHaving)) [] NoLimit NoOffset), [sc]) => sc
+      (BodySelect (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll _ [_] _ [] NoHaving)) os (LimitExpr _) NoOffset), [sc]) =>
+        case (os, sc) of
+          ([], _) => JObject [("Node Type", JString "Limit"), ("Plans", JArray [sc])]
+          (_, JObject (("Node Type", JString "Index Scan") :: _)) =>
+            JObject [("Node Type", JString "Limit"), ("Plans", JArray [sc])]
+          (_, JObject (("Node Type", JString "Index Only Scan") :: _)) =>
+            JObject [("Node Type", JString "Limit"), ("Plans", JArray [sc])]
+          _ => JObject [("Node Type", JString "Limit")]
+      (BodySelect (MkSelectStmt _ _ _ (LimitExpr _) _), _) => JObject [("Node Type", JString "Limit")]
+      _ => JObject []
+
+verifyCasesOf : List DomainObj -> List (ProgramSpec ev) -> List VerifyCase
+verifyCasesOf doms ps = keepJust one (dedupStmts (concatMap programStmts ps))
+  where
+    one : Stmt ev -> Maybe VerifyCase
+    one s = if isNil (stmtAdvice s).items then Nothing else case traverse (dummyLit doms) (stmtParams s) of
+      Nothing => Nothing
+      Just lits => case verifyCase s lits (expectedPlanJson s) of
+        CaseOk vc => Just vc
+        ArgumentsDiffer _ _ => Nothing
+
+||| Each declared login of an installation as the module states it: its Login (mkLogin, its contract id the content
+||| address of what it serves), each role's claims (its principal's slice: the edge sets them per call in the prologue,
+||| so only a login role, whose calls are compiled programs, carries claims; a psql login reads claim-bound rows through
+||| entries taking them as arguments, Ddl.Reader), and its verifier's cases (every planned read, page and snapshot
+||| statement the login serves). A role is its principal's, so
+||| each role's claims are its principal's, carried beside it in the login's role order (Program.alongRoles), never
+||| looked up again by the role's name. `wireOfClaim` is a claim's wire by its declared type (Lower.Program's wires);
+||| `admissionOf` a role's admission of the programs it serves, by its principal's name (Lower.Program.roleAdmissionOf),
+||| carried beside each role likewise.
+export
+loginSpecsOf : AdviceMode -> (cs : CheckedSchema) -> CheckedPolicies cs -> (ClaimSpec (rosterOf (envOf cs)) -> Outcome ClaimWire) -> List DomainObj -> List (ProgramSpec ev)
+            -> (IdentName -> Outcome RoleAdmission) -> Outcome (List LoginSpec)
+loginSpecsOf advice cs cp wireOfClaim domains programs admissionOf = traverseO login (declarations (envOf cs) KLogin)
+  where
+    root : RootName
+    root = schemaRoot (envOf cs)
+
+    -- A principal's role (named for it) and its claims.
+    held : JsonPath -> Decl (envOf cs) KPrincipal -> Outcome (IdentName, RoleClaimSet)
+    held at p = let r = declIdent (envOf cs) p in mapOutcome (\c => (r, c)) (principalClaimsOf cs wireOfClaim p)
+
+    -- A login's declaration, its roles last: its `roles` is the list given, by reduction. A load's COPY session is one of
+    -- the login's own connections, so a login serving a load draws its load connections from its declared connections,
+    -- the pool its calls share; one serving none has none.
+    declOf : Decl (envOf cs) KLogin -> List (ProgramSpec ev) -> IdentName -> Digest -> List IdentName -> LoginDecl
+    declOf l served u cid rs =
+      let conns : ConnLimit
+          conns = loginConnections cs l in
+      MkLoginDecl u (digestHex cid) cid conns (if any isLoad served then cast conns.value else 0) (loginSlaMillis cs l)
+                             (verifierLockKeyOf root) (domainChecksOf domains) (verifyCasesOf domains served) rs
+
+    login : Decl (envOf cs) KLogin -> Outcome LoginSpec
+    login l =
+      let at = declAt (envOf cs) l
+          principals = neToList (loginPrincipals cs l)
+          names = map (\p => (declName (envOf cs) p).name) principals
+          programs' = programsOfPrincipals names programs in
+        let u = declIdent (envOf cs) l in
+        andThen (traverseO (held at) principals) (\hs =>
+        let draft = mkLogin advice root (declOf l programs' u (sha256 emptyBytes) (map fst hs))
+            contracts = map (principalContract cp) principals in
+        -- A login's contract states its programs as it serves them (its own name their logins), so another login
+        -- coming to serve one of them leaves this login's contract as it was.
+        andThen (moduleValues (\p => Done (MkServed p (identText draft.name ::: []))) programs' []) (\decls =>
+          let cid = contractIdOf decls draft contracts in
+          andThen (admissionsAlong hs) (\as =>
+          Done (MkLoginSpec (mkLogin advice root (declOf l programs' u cid (map fst hs)))
+                  (alongRoles advice root (declOf l programs' u cid (map fst hs)) (seconds hs))
+                  (alongRoles advice root (declOf l programs' u cid (map fst hs)) as)))))
+      where
+        -- Each role's admission, in the roles' order.
+        admissionsAlong : (xs : List (IdentName, RoleClaimSet)) -> Outcome (Vect (length (map Builtin.fst xs)) RoleAdmission)
+        admissionsAlong [] = Done []
+        admissionsAlong ((r, _) :: xs) = andThen (admissionOf r) (\a => mapOutcome (a ::) (admissionsAlong xs))
+

@@ -1,357 +1,252 @@
 /**
- * Composing relations into a schema (schema/schema.ts): relations are a list, so concatenating two libraries' lists
- * drops nothing, and the build holds every name to one meaning: within a level, against every level below, and for
- * every relation a statement was built over. Ownership then holds each level to the levels below it (schema/own.ts
- * #checkLevels, docs/schema.md "A level reaches the levels below it only where their writes need nothing of it"): a statement
- * that changes how a lower level's relation is written, such as `mutable`, is LevelRefused.
+ * Update programs composed (g.transition, g.parallel, g.sequential, bind): each is written into its description as
+ * its strata in order, each stratum its lets then its changes, the changes of one operation on one relation in one
+ * stratum one change of every branch; a bound relation parameter is a let of the stratum its transition starts at, read
+ * as the let's tuples, and the bound query's parameters are the program's.
  *
- * Oracle: a model of the declarations by name, variant and level, written apart from the builder. A drawn composition is
- * levels of lists over a pool of relations of a few drawn names, each name in two variants (another heading), each
- * relation the pool's own value or a copy built again, every one keyed by its id, under the unit of its id the root
- * states wherever some level lists a relation, since a unit holding none is refused (compose.fixtures.ts entity); each
- * level states `mutable` over relations, each a pool relation (some listed nowhere), one its own list holds, one a
- * lower level's list holds, or one a lower level states. The model walks the levels in order and predicts the build's first refusal, DuplicateIdentity at the later declaration with the
- * earlier's location, or a statement over a name no level declares. Over a composition that builds, it walks the
- * statements, each one statement however many levels state it, held at the lowest that does (own.ts
- * #collectStatements), and predicts the first that reaches below: one over a relation first declared at a level below
- * its own, LevelRefused at it, naming the relation, the statement's level and the relation's. A statement over a
- * relation its own level first declares, or one a lower level already states, changes no lower level's writes, so the
- * rest is the admitted schema: its record's names in first-declared order, each the value first declared under it, and
- * its fingerprint, which the composition's lists with every repeat removed, or each level's list reversed, own to as well.
- *
- * Features: as the search names them. The generator draws a statement over a relation its own level lists, one a lower
- * level lists and one a lower level states, so both sides of the level rule are drawn by construction.
+ * Oracle: the specification, program.ts's Transition JSDoc and desc.ts's UpdateProgram, Stratum, Let, Change and Branch.
  */
 
-import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { assert, defined } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
-import { array } from "@bjornpagen/testing/gen"
-import { agree, exact, set } from "@bjornpagen/testing/oracle"
-import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Record as Rec } from "effect"
-import { catchCompileError } from "#compiler/core/canonical.ts"
-import type { CompileError } from "#compiler/core/errors.ts"
-import type { SourceLoc } from "#compiler/core/loc.ts"
-import { relationDescOf } from "#compiler/schema/relation.ts"
-import { schemaBuilder as schema } from "#compiler/schema/schema.ts"
-import { mutableBuilder, statementDescOf } from "#compiler/schema/statements.ts"
-import type { AnyRelation } from "#compiler/types/schema/relation.ts"
-import type { AnySchema } from "#compiler/types/schema/schema.ts"
-import { placeOf, succeeded } from "#test/support/assert.ts"
-import {
-	type Drawn,
-	drawnGen,
-	entity,
-	type Feature,
-	type Held,
-	type Level,
-	levelNamesGen,
-	ownedOf,
-	type Predicted,
-	refusedReason,
-	relationOf,
-	statedGen,
-	wordGen,
-	type Written
-} from "#test/unit/schema/compose.fixtures.ts"
+import * as g from "@bjornpagen/grizzle-schema"
+import type * as D from "@bjornpagen/grizzle-schema/desc"
+import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
+import { assert } from "@bjornpagen/testing/assert"
+import { element, finite } from "@bjornpagen/testing/gen"
+import { property } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect, Option, Record as Rec } from "effect"
+import { repoRoot } from "#test/support/files.ts"
 
-/** Composing relations into a schema refuses two declarations of one name differing, at the later with the earlier's location, refuses a statement changing a lower level's writes, and admits one meaning as one declaration. Its budget is its suite's before it was a property (test/unit/schema/compose.test.ts at 4ca3036a): 600 runs and 600 steered cases. */
-export const composingRelationsIntoASchemaRefusesTwoDeclarationsOfOneNameDifferingAtTheLaterWithTheEarliersLocationRefusesAStatementChangingALowerLevelsWritesAndAdmitsOneMeaningAsOneDeclaration =
-	property.explore(
-		(source) => {
-			const names = Arr.dedupe(source.draw(array(wordGen, { min: 1, max: 3 })))
-			const levelNames = source.draw(levelNamesGen)
-			const item = drawnGen(names.length)
-			const levels = Arr.reduce(levelNames, Arr.empty<Level>(), (below): Array<Level> => {
-				const listed = source.draw(array(item, { min: 0, max: 4 }))
-				const stated = source.draw(array(statedGen(item, listed, below), { min: 0, max: 2 }))
-				return [...below, { listed, stated }]
-			})
-			return { names, levelNames, levels }
-		},
-		{
-			needs: {},
-			budget: { floor: 150, steered: 600 },
-			situations: [
-				"admitted",
-				"a clash within a level",
-				"a clash across levels",
-				"a clash through a statement",
-				"a statement over an undeclared name",
-				"one value listed twice",
-				"a copy beside its original",
-				"a level declaring a lower relation again",
-				"a statement over a lower level's relation",
-				"a statement over a lower relation its own level lists again",
-				"a statement at an extension over its own level's relation",
-				"a lower level's statement stated again above"
-			] satisfies ReadonlyArray<Reached<Feature>>,
-			check: (_, c: Case<Feature>) => (s) =>
-				Effect.gen(function* () {
-					const originals = Arr.map(
-						s.names,
-						(name) => [relationOf(name, 0), relationOf(name, 1)] as const
-					)
-					const nameOf = (d: Drawn): string => Arr.getUnsafe(s.names, d.name)
-					const valueOf = (d: Drawn): AnyRelation =>
-						d.copy ? relationOf(nameOf(d), d.variant) : Arr.getUnsafe(originals, d.name)[d.variant]
-					const built = Arr.map(s.levels, (level) => ({
-						listed: Arr.map(level.listed, (d) => ({ d, value: valueOf(d) })),
-						stated: Arr.map(level.stated, (d) => {
-							const value = valueOf(d)
-							return { d, value, statement: mutableBuilder(value, []) }
-						})
-					}))
-					const predicted = ((): Predicted => {
-						const held = new Map<string, Held>()
-						const order: Array<string> = []
-						const written: Array<Written> = []
-						for (const [index, level] of built.entries()) {
-							const own = new Set<string>()
-							for (const { d, value } of level.listed) {
-								const name = nameOf(d)
-								const prior = held.get(name)
-								if (prior !== undefined && prior.variant !== d.variant) {
-									c.note(own.has(name) ? "a clash within a level" : "a clash across levels")
-									return { kind: "clash", later: value, earlier: prior.value }
-								}
-								if (prior !== undefined && own.has(name)) {
-									c.note(
-										prior.value === value ? "one value listed twice" : "a copy beside its original"
-									)
-								} else if (prior !== undefined) {
-									c.note("a level declaring a lower relation again")
-								}
-								if (prior === undefined) {
-									held.set(name, { variant: d.variant, value, level: index })
-									order.push(name)
-								}
-								own.add(name)
-							}
-							for (const { d, value, statement } of level.stated) {
-								const name = nameOf(d)
-								const prior = held.get(name)
-								if (prior === undefined) {
-									c.note("a statement over an undeclared name")
-									return { kind: "undeclared", level: index }
-								}
-								if (prior.variant !== d.variant) {
-									c.note("a clash through a statement")
-									return { kind: "clash", later: value, earlier: prior.value }
-								}
-								written.push({
-									name,
-									level: index,
-									declared: prior.level,
-									relisted: own.has(name),
-									statement
-								})
-							}
-						}
-						const kept = new Map<string, Written>()
-						const sides = new Set<Feature>()
-						for (const w of written) {
-							const first = kept.get(w.name)
-							if (first !== undefined) {
-								if (w.level > first.level) {
-									sides.add("a lower level's statement stated again above")
-								}
-								continue
-							}
-							kept.set(w.name, w)
-							if (w.declared < w.level) {
-								c.note("a statement over a lower level's relation")
-								if (w.relisted) {
-									c.note("a statement over a lower relation its own level lists again")
-								}
-								return { kind: "reach", written: w }
-							}
-							if (w.level > 0) {
-								sides.add("a statement at an extension over its own level's relation")
-							}
-						}
-						c.noteAll(sides)
-						c.note("admitted")
-						return {
-							kind: "admitted",
-							names: order,
-							first: Arr.map(order, (name) => held.get(name)?.value)
-						}
-					})()
-					const compose = (
-						lists: ReadonlyArray<ReadonlyArray<AnyRelation>>
-					): Result.Result<AnySchema | undefined, CompileError> =>
-						catchCompileError(() => {
-							const units = Arr.some(lists, Arr.isReadonlyArrayNonEmpty) ? [entity] : []
-							let below: AnySchema | undefined
-							for (const [index, [list, level]] of Arr.zip(lists, built).entries()) {
-								const statements = Arr.map(level.stated, ({ statement }) => statement)
-								const name = Arr.getUnsafe(s.levelNames, index)
-								below =
-									below === undefined
-										? schema(name, list, [...units, ...statements], [])
-										: schema.extend([below], name, list, statements, [])
-							}
-							return below
-						})
-					const lists = Arr.map(built, (level) => Arr.map(level.listed, ({ value }) => value))
-					const result = compose(lists)
-					const locOf = (value: unknown): SourceLoc => relationDescOf(value, "a pool relation").loc
-					switch (predicted.kind) {
-						case "clash": {
-							const reason = refusedReason(result)
-							assert.equal(
-								reason?._tag,
-								"DuplicateIdentity",
-								"a clash is refused when the schema is built"
-							)
-							if (reason?._tag !== "DuplicateIdentity") {
-								return
-							}
-							assert.equal(reason.duplicate.kind, "relation")
-							assert.equal(reason.at, locOf(predicted.later), "refused at the later declaration")
-							assert.equal(
-								reason.duplicate.earlier,
-								locOf(predicted.earlier),
-								"naming the earlier declaration"
-							)
-							return
-						}
-						case "undeclared": {
-							const reason = refusedReason(result)
-							assert.deepEqual(
-								reason?._tag === "Refused" ? reason.refusal : reason?._tag,
-								"a statement names a relation no level of the schema declares"
-							)
-							return
-						}
-						case "reach": {
-							const { written } = predicted
-							const reason = refusedReason(Result.flatMap(result, ownedOf))
-							assert.equal(
-								reason?._tag,
-								"LevelRefused",
-								"a statement changing a lower level's writes is refused"
-							)
-							if (reason?._tag !== "LevelRefused") {
-								return
-							}
-							assert.deepEqual(
-								{
-									relation: reason.relation,
-									level: reason.level,
-									below: reason.below,
-									at: placeOf(reason.at)
-								},
-								{
-									relation: written.name,
-									level: Arr.getUnsafe(s.levelNames, written.level),
-									below: Arr.getUnsafe(s.levelNames, written.declared),
-									at: placeOf(defined(statementDescOf(written.statement), "a built statement").loc)
-								},
-								"at the statement, naming the relation, its level and the statement's"
-							)
-							return
-						}
-						case "admitted": {
-							const top = defined(succeeded(result), "a composition of at least one level")
-							yield* agree(
-								[
-									["the model's declared names", [...predicted.names]],
-									["the schema's record's names", Rec.keys(top.relations)]
-								],
-								set(exact)
-							)
-							for (const [name, value] of Arr.zip(predicted.names, predicted.first)) {
-								assert.equal<unknown>(
-									top.relations[name],
-									value,
-									`${name} is its first declaration`
-								)
-							}
-							const fingerprintOf = (value: AnySchema | undefined) =>
-								succeeded(ownedOf(value)).fingerprint
-							const once = Arr.map(lists, (list) =>
-								Arr.filter(list, (value, i) =>
-									Arr.every(Arr.take(list, i), (earlier) => {
-										const a = relationDescOf(earlier, "a pool relation")
-										const b = relationDescOf(value, "a pool relation")
-										return a.name !== b.name
-									})
-								)
-							)
-							const fingerprint = fingerprintOf(top)
-							assert.equal(fingerprintOf(succeeded(compose(once))), fingerprint)
-							assert.equal(
-								fingerprintOf(succeeded(compose(Arr.map(lists, (list) => Arr.reverse(list))))),
-								fingerprint
-							)
-							return
-						}
+const cases = [
+	"a sequential composition with a bind",
+	"a parallel composition",
+	"a stratum reading the tuples an earlier one added"
+] as const
+type Case = (typeof cases)[number]
+
+const Sitting = g.relation("Sitting", { id: g.int8, student: g.int8 }, (s) => [s.id])
+const Entry = g.relation("Entry", { sitting: g.int8, at: g.int8 }, (e) => [e.sitting, e.at])
+const Ledger = g.schema("Ledger", [Sitting, Entry], [])
+
+const ownSittings = g
+	.query("ownSittings", Ledger)
+	.params({ student: g.int8 })
+	.rule((r, p) => {
+		const { s } = r.vars({ s: Sitting })
+		return r.atom(Sitting, { id: s.id, student: p.student }).project({ sitting: s.id, at: s.id })
+	})
+
+const enter = g
+	.transition(Ledger)
+	.params({ sittings: g.tuplesOf(Entry) })
+	.changes((u, p) => [u.insert(Entry, p.sittings)])
+
+const start = g
+	.transition(Ledger)
+	.params({ rows: g.tuplesOf(Sitting) })
+	.changes((u, p) => [u.insert(Sitting, p.rows)])
+
+const extra = g
+	.transition(Ledger)
+	.params({ more: g.tuplesOf(Entry) })
+	.changes((u, p) => [u.insert(Entry, p.more)])
+
+const Visit = g.relation("Visit", { sitting: g.int8, at: g.int8 }, (v) => [v.sitting, v.at])
+const Visits = g.layer("Visits", [Ledger], [Visit], [])
+
+/** Each tuple entered is visited: its rows are the tuples the strata before added to Entry. */
+const visit = g.transition(Visits).changes((u) => [
+	u.insert(Visit, (r) => {
+		const { e } = r.vars({ e: g.added(Entry) })
+		return r
+			.atom(g.added(Entry), { sitting: e.sitting, at: e.at })
+			.project({ sitting: e.sitting, at: e.at })
+	})
+])
+
+const programs: Readonly<Record<Case, () => unknown>> = {
+	"a stratum reading the tuples an earlier one added": () =>
+		g.updateProgram("enterAndVisit", Visits, g.call, g.sequential(enter, visit), [], [], () => []),
+	"a sequential composition with a bind": () =>
+		g.updateProgram(
+			"startAndEnter",
+			Ledger,
+			g.call,
+			g.sequential(start, enter.bind({ sittings: ownSittings })),
+			[],
+			[],
+			() => []
+		),
+	"a parallel composition": () =>
+		g.updateProgram("enterBoth", Ledger, g.call, g.parallel(enter, extra), [], [], () => [])
+}
+
+/** A stratum with its spans dropped: its lets' names and its changes' operations, targets and branches' tuples. */
+const shapeOf = (s: D.Stratum) => ({
+	lets: Arr.map(s.lets, (l) => l.name),
+	changes: Arr.map(s.changes, (c) => ({
+		op: c.op,
+		target: c.target,
+		tuples: Arr.map(c.branches, (b): Read =>
+			b.tuples.kind === "expr" && b.tuples.body.kind === "rules"
+				? {
+						kind: "rules",
+						sources: Arr.flatMap(b.tuples.body.arms, (arm) => Arr.map(arm.atoms, (a) => a.source))
 					}
-				}),
-			oracle: {
-				kind: "second-implementation",
-				name: "a model of the declarations by name, variant and level"
+				: b.tuples
+		)
+	}))
+})
+
+/** A change's tuples as the test reads them: a parameter's or a let's, or rules by the sources their atoms read. */
+type Read = D.Tuples | { readonly kind: "rules"; readonly sources: ReadonlyArray<D.Source> }
+
+/** A program as the test reads it. */
+interface Shape {
+	readonly params: ReadonlyArray<string>
+	readonly strata: ReadonlyArray<{
+		readonly lets: ReadonlyArray<string>
+		readonly changes: ReadonlyArray<{
+			readonly op: D.ChangeOp
+			readonly target: D.Change["target"]
+			readonly tuples: ReadonlyArray<Read>
+		}>
+	}>
+}
+
+const expected: Readonly<Record<Case, Shape>> = {
+	"a sequential composition with a bind": {
+		params: ["rows", "student"],
+		strata: [
+			{
+				lets: [],
+				changes: [
+					{
+						op: "insert",
+						target: { kind: "relation", name: "Sitting" },
+						tuples: [{ kind: "param", name: "rows" }]
+					}
+				]
 			},
-			kept: [],
-			kills: [
-				{
-					file: "packages/engine/src/schema/schema.ts",
-					original: "\tif (prior !== undefined && !means(prior, d)) {\n\t\tdeclaredTwice(d, prior)",
-					replacement:
-						"\tif (prior !== undefined && !means(prior, d)) {\n\t\tdeclared.delete(d.desc.name)",
-					why: "A later declaration of a name replaces the earlier (schema/schema.ts declaresFirst)."
-				},
-				{
-					file: "packages/engine/src/schema/schema.ts",
-					original: "\tif (prior !== undefined && !means(prior, d)) {",
-					replacement: "\tif (prior !== undefined) {",
-					why: "Any repeat of a name refused, identical ones too."
-				},
-				{
-					file: "packages/engine/src/schema/schema.ts",
-					original: "\tif (prior !== undefined && !means(prior, d)) {",
-					replacement: "\tif (prior !== undefined && prior !== d.desc) {",
-					why: "Declarations compared as Descriptions, one object or another, not by meaning."
-				},
-				{
-					file: "packages/engine/src/schema/schema.ts",
-					original:
-						"): boolean => {\n\tconst prior = below.get(d.desc.name) ?? declared.get(d.desc.name)?.desc",
-					replacement: "): boolean => {\n\tconst prior = declared.get(d.desc.name)?.desc",
-					why: "An extension compares its list with itself alone."
-				},
-				{
-					file: "packages/engine/src/schema/schema.ts",
-					original:
-						'\t\tduplicate: { kind: "relation", name: later.desc.name, earlier: earlier.loc }',
-					replacement:
-						'\t\tduplicate: { kind: "relation", name: later.desc.name, earlier: later.desc.loc }',
-					why: "The refusal's earlier location is the later declaration's."
-				},
-				{
-					file: "packages/engine/src/schema/schema.ts",
-					original: "\tfor (const s of statements) {",
-					replacement: "\tfor (const s of statements.slice(0, 0)) {",
-					why: "No statement's relations held to the declarations (schema/schema.ts statementsDeclared)."
-				},
-				{
-					file: "packages/engine/src/schema/own.ts",
-					original:
-						"\t\t\tthis.#checkLevels(s, (relation) => this.#mutable.has(relation) || unitOf.has(relation))\n",
-					replacement: "",
-					why: "Ownership's level rule removed, so a statement over a lower level's relation is admitted."
-				},
-				{
-					file: "packages/engine/src/schema/own.ts",
-					original:
-						"\t\tconst at = new Map<string, Array<number>>()\n\t\tfor (const [level, statements] of this.#written.entries()) {",
-					replacement:
-						"\t\tfor (const [level, statements] of this.#written.entries()) {\n\t\t\tconst at = new Map<string, Array<number>>()",
-					why: "A statement held at every level that states it."
-				}
-			]
-		}
-	)
+			{
+				lets: ["sittings__1"],
+				changes: [
+					{
+						op: "insert",
+						target: { kind: "relation", name: "Entry" },
+						tuples: [{ kind: "let", name: "sittings__1" }]
+					}
+				]
+			}
+		]
+	},
+	"a stratum reading the tuples an earlier one added": {
+		params: ["sittings"],
+		strata: [
+			{
+				lets: [],
+				changes: [
+					{
+						op: "insert",
+						target: { kind: "relation", name: "Entry" },
+						tuples: [{ kind: "param", name: "sittings" }]
+					}
+				]
+			},
+			{
+				lets: [],
+				changes: [
+					{
+						op: "insert",
+						target: { kind: "relation", name: "Visit" },
+						tuples: [{ kind: "rules", sources: [{ kind: "added", relation: "Entry" }] }]
+					}
+				]
+			}
+		]
+	},
+	"a parallel composition": {
+		params: ["more", "sittings"],
+		strata: [
+			{
+				lets: [],
+				changes: [
+					{
+						op: "insert",
+						target: { kind: "relation", name: "Entry" },
+						tuples: [
+							{ kind: "param", name: "more" },
+							{ kind: "param", name: "sittings" }
+						]
+					}
+				]
+			}
+		]
+	}
+}
+
+export const aCompositionIsDescribedByItsStrata = property.exhaust(
+	finite((source) => source.draw(element(cases))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (c: Case) =>
+			Effect.sync(() => {
+				const described = descOf(
+					repoRoot,
+					Arr.map(
+						Rec.toEntries({ Ledger, Visits, ownSittings, program: programs[c]() }),
+						([name, value]) => ({
+							module: "compose.schema.ts",
+							export: name,
+							value
+						})
+					)
+				)
+				assert.ok(described.kind !== "refused", `${c} is described`)
+				const input = Option.getOrElse(Arr.head(described.inputs), () =>
+					assert.fail("one installation")
+				)
+				const program = Option.getOrElse(
+					Arr.head(Arr.flatMap(input.description.schemas, (s) => s.updatePrograms)),
+					() => assert.fail("the program")
+				)
+				assert.deepEqual<Shape>(
+					{
+						params: Arr.map(program.params, (p) => p.name),
+						strata: Arr.map(program.strata, shapeOf)
+					},
+					expected[c],
+					"the program's parameters and strata"
+				)
+			}),
+		oracle: { kind: "specification", name: "program.ts's Transition and desc.ts's Stratum" },
+		box: "a sequential composition binding a relation parameter, and a parallel composition of two inserts",
+		kept: [],
+		kills: [
+			{
+				file: "packages/schema/src/program.ts",
+				original: "const [first, ...rest] = ls.flatMap((x) => x.strata)",
+				replacement: "const [first, ...rest] = ls.flatMap((x) => x.strata).toReversed()",
+				why: "A sequential composition runs its transitions in the wrong order."
+			},
+			{
+				file: "packages/schema/src/program.ts",
+				original: "branches: [...held.branches, ...c.branches]",
+				replacement: "branches: held.branches",
+				why: "A parallel composition drops the branches of the second change of one relation."
+			},
+			{
+				file: "packages/schema/src/program.ts",
+				original: 'return found === undefined ? l.rows(name) : { kind: "let", name: found.name }',
+				replacement: "return l.rows(name)",
+				why: "A bound relation parameter is read as the caller's parameter, not its let."
+			},
+			{
+				file: "packages/schema/src/schema.ts",
+				original: 'source: (l) => ({ kind: "added", relation: l.ref(relation) })',
+				replacement: 'source: (l) => ({ kind: "relation", name: l.ref(relation) })',
+				why: "A read of the tuples the strata before added reads its whole relation."
+			}
+		]
+	}
+)

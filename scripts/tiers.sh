@@ -10,7 +10,7 @@
 #
 # Each tier's unit writes its output to a file of its own, never through the journal, which drops lines under the test
 # servers' logging: ${XDG_STATE_HOME:-~/.local/state}/grizzle-<check>/<key>/<UTC start>/<tier>.log. The check prints the
-# commit it judges first, follows each file, printing every line as it lands after its tier's name, reads each tier's
+# commit it checks first, follows each file, printing every line as it lands after its tier's name, reads each tier's
 # exit from systemd (systemd-run --wait answers its unit's; a oneshot unit, so a tier stopped or killed from outside
 # fails, where a plain service would count a stop's SIGTERM as a clean exit), and ends with each tier's exit, wall time
 # and summary line. It exits 1 when either tier fails. The units are grizzle-<check>-<key>-unit and
@@ -22,11 +22,25 @@ check=${1:?the check: release or kills}
 command=${2:?the toolchain-test command: run or kills}
 seed=2219874524
 root=$(pwd -P)
-key=$(printf %s "$root" | sha256sum | cut -c1-8)
+sha256_str() {
+	if command -v sha256sum > /dev/null 2>&1; then
+		printf %s "$1" | sha256sum | cut -c1-8
+	else
+		printf %s "$1" | shasum -a 256 | cut -c1-8
+	fi
+}
+now_ms() {
+	if [ -n "${EPOCHREALTIME:-}" ]; then
+		echo "$((${EPOCHREALTIME/./} / 1000))"
+	else
+		python3 -c 'import time; print(int(time.monotonic() * 1000))'
+	fi
+}
+key=$(sha256_str "$root")
 logs="${XDG_STATE_HOME:-$HOME/.local/state}/grizzle-$check/$key/$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$logs"
 units=("grizzle-$check-$key-unit" "grizzle-$check-$key-database")
-trap 'systemctl --user stop "${units[@]}" 2>/dev/null; exit 130' INT TERM
+trap 'if command -v systemctl >/dev/null 2>&1; then systemctl --user stop "${units[@]}" 2>/dev/null; fi; kill 0 2>/dev/null; exit 130' INT TERM
 
 # tier <name> <command...>: the command as the tier's unit, its output in <name>.log, each line printed after the
 # tier's name as it lands; then the tier's exit and wall time, written to <name>.exit, and its status returned.
@@ -35,17 +49,25 @@ tier() {
 	shift
 	local log="$logs/$name.log"
 	: > "$log"
-	local began=${EPOCHREALTIME/./}
-	systemd-run --user --quiet --wait --collect --slice=priority.slice -u "grizzle-$check-$key-$name" -p Type=oneshot \
-		--working-directory="$root" -E TEST_SEED=$seed \
-		-p StandardOutput="append:$log" -p StandardError="append:$log" -- "$@" < /dev/null &
+	local began
+	began=$(now_ms)
+	if command -v systemd-run > /dev/null 2>&1; then
+		systemd-run --user --quiet --wait --collect --slice=priority.slice -u "grizzle-$check-$key-$name" -p Type=oneshot \
+			--working-directory="$root" -E TEST_SEED=$seed \
+			-p StandardOutput="append:$log" -p StandardError="append:$log" -- "$@" < /dev/null &
+	else
+		(cd "$root" && TEST_SEED=$seed "$@" >> "$log" 2>&1) < /dev/null &
+	fi
 	local waiter=$!
-	tail -n +1 -F --pid="$waiter" "$log" 2> /dev/null | sed -u "s/^/$name | /" &
+	tail -n +1 -F "$log" 2> /dev/null | awk -v p="$name | " '{print p $0; fflush()}' &
 	local follower=$!
 	wait "$waiter"
 	local status=$?
-	local wall=$(((${EPOCHREALTIME/./} - began) / 1000))
-	wait "$follower"
+	local ended
+	ended=$(now_ms)
+	local wall=$((ended - began))
+	kill "$follower" 2> /dev/null || true
+	wait "$follower" 2> /dev/null || true
 	echo "exit $status, wall $((wall / 1000)).$(printf %03d $((wall % 1000))) s" > "$logs/$name.exit"
 	echo "$name | $(cat "$logs/$name.exit")"
 	return "$status"

@@ -1,0 +1,1205 @@
+||| What a program's terms read, checked against its principal's views: the one read check every proof of
+||| Access.ReadWrite rests on, over every term the program evaluates (a read's plan at every nesting depth, a write's
+||| inputs, guards and read-backs).
+|||
+||| The theorem it decides (grade 2 of the directive's four, a checked derivation per term; the finite check is
+||| compiler/test/analysis AccessTest). Let V_p(D) be the bag `π_cols σ_rows R` of every relation R the principal p has
+||| a Read grant on, at database D and p's claims. If every match region reading an occurrence of R
+|||
+||| 1. reads (in its selection and projection) only columns of R in the grant's columns or bound to a claim, and
+||| 2. for a claim-bound grant, states each binding `R.a = claims.f` among its selection's conjuncts,
+|||
+||| then that region equals the same region over σ_rows R (each surviving row satisfies the selection, which implies
+||| the binding) and reads only the view's columns, so it is a function of V_p(D); by induction over the term (every
+||| other node reads only its children's rows, its own terms and the correlation rows its children export) the
+||| program's rows, multiplicities and order are a function of V_p(D). Errors are part of the observation: a condition
+||| PostgreSQL may evaluate on a hidden row before the binding (it orders a scan's quals by cost, and pushes quals into
+||| subqueries) could raise there, so a program reading a claim-bound relation must have only leakproof conditions
+||| (AxLeakproofCatalog); one that may raise is refused. A function call's reads are not known to this check, so a call
+||| is refused wherever it stands. Permitted disclosures: none beyond V_p(D) (timing excluded).
+module Grizzle.Access.Terms
+
+import Data.List
+import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
+import Grizzle.Types
+import Grizzle.Refusal
+import Grizzle.Scalar.Registry
+import Grizzle.Scalar.Interval
+import Grizzle.Logical.Expr
+import Grizzle.Logical.Computed as Computed
+import Grizzle.Logical.Rel
+import Grizzle.Logical.Write
+import Grizzle.Access.Views
+import Grizzle.Logical.Build
+
+%default total
+
+||| Where a program's refusals point: its principal, its path and its node in the description.
+public export
+record Site where
+  constructor MkSite
+  sitePrincipal : DeclPath
+  siteProgram : DeclPath
+  siteAt : JsonPath
+
+export
+refuse : Site -> AccessReason -> Outcome a
+refuse s why = Refused (MkNonEmpty (MkRefusal (InDescription s.siteAt) (AccessRefused s.sitePrincipal s.siteProgram why)) [])
+
+export
+notYet : Site -> Unimplemented -> Outcome a
+notYet s what = Refused (MkNonEmpty (MkRefusal (InDescription s.siteAt) (NotImplemented what)) [])
+
+export
+allOf : List (Outcome ()) -> Outcome ()
+allOf xs = mapOutcome (const ()) (gatherAll id xs)
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Scalar terms: a call, or a term that can raise an error on a value
+
+||| What a scalar term may do beyond computing a value.
+public export
+data Effects = Pure | MayRaise | CallsFunction
+
+joinEffects : Effects -> Effects -> Effects
+joinEffects CallsFunction _ = CallsFunction
+joinEffects _ CallsFunction = CallsFunction
+joinEffects MayRaise _ = MayRaise
+joinEffects _ MayRaise = MayRaise
+joinEffects Pure Pure = Pure
+
+raisesUnless : Bool -> Effects
+raisesUnless True = Pure
+raisesUnless False = MayRaise
+
+-- Whether applying `f` to valid row values cannot raise an error: `fnLeakproof` plus `numeric` comparisons and
+-- `LEAST`/`GREATEST`, whose PostgreSQL `cmp_numerics` never raises (kept out of `Scalar.Registry.leakproofCmp` so
+-- claim-policy equality checks still follow `pg_proc.proleakproof`).
+leakproofFn : RefinementEq r -> (ScalarFn r) -> Bool
+leakproofFn _ (FnCompare _ (TyNumeric _)) = True
+leakproofFn _ (FnLeast (TyNumeric _)) = True
+leakproofFn _ (FnGreatest (TyNumeric _)) = True
+leakproofFn eq f = case fnLeakproof eq f of
+  IsLeakproof => True
+  NotLeakproof => False
+
+-- Functions whose only failure modes on valid row values are tracked in `Scalar.Registry.fnPreconditions`, so
+-- `Logical.Computed.fnProvedUnder` proving every precondition establishes that the application cannot raise.
+-- Never includes `FnMatches`, `FnText`, `FnSearch`, `FnCosineDistance`, etc.: those stay gated by `leakproofFn`.
+preconditionTracked : ScalarFn r -> Bool
+preconditionTracked (FnArith _ _) = True
+preconditionTracked (FnCast _ _) = True
+preconditionTracked (FnRange Width _) = True
+preconditionTracked (FnTime _) = True
+preconditionTracked _ = False
+
+mutual
+  export
+  effectsOfWith : RefinementEq r -> Computed.Guards r -> Expr {r} ctx t -> Effects
+  effectsOfWith _ _ (ECol _ _) = Pure
+  effectsOfWith _ _ (EParam _ _) = Pure
+  effectsOfWith _ _ (EClaim _) = Pure
+  effectsOfWith _ _ (ELit _ _) = Pure
+  effectsOfWith _ _ ETransactionTime = Pure
+  effectsOfWith _ _ (EStamp _ _ _) = CallsFunction
+  -- a term reading no row (a function of claims, parameters and literals) evaluates alike on every row, so whether it
+  -- raises reveals nothing of a hidden one: `folded = lowerAscii(Session.email)` is pure for the reading's purpose; its
+  -- arguments keep their own effects (a call among them still calls).
+  -- `FnRange Make _` is proved non-empty at typing (`EndsOrdered`, `rangePre Make _ = []`) so it never raises.
+  -- Functions whose only failure modes are in `fnPreconditions` are pure when `Logical.Computed.fnProvedUnder` proves
+  -- every precondition under the enclosing `ECond` guards.
+  effectsOfWith eq env e@(EApply f as) =
+    let argEff = argsEffectsWith eq env as in
+    if null (exprCols e) then argEff
+    else if leakproofFn eq f then argEff
+    else case f of
+      FnRange Make _ => argEff
+      _ =>
+        if preconditionTracked f && Computed.fnProvedUnder env f as
+          then argEff
+          else joinEffects MayRaise argEff
+  effectsOfWith _ _ (ECall _ _ _) = CallsFunction
+  effectsOfWith eq env (EAnd x y ys) =
+    joinEffects (effectsOfWith eq env x) (joinEffects (effectsOfWith eq env y) (listEffectsWith eq env ys))
+  effectsOfWith eq env (EOr x y ys) =
+    joinEffects (effectsOfWith eq env x) (joinEffects (effectsOfWith eq env y) (listEffectsWith eq env ys))
+  effectsOfWith eq env (ENot x) = effectsOfWith eq env x
+  effectsOfWith eq env (ECond c a b) =
+    let (holds, fails) = Computed.guardsOf c in
+    joinEffects (effectsOfWith eq env c)
+      (joinEffects (effectsOfWith eq (holds ++ env) a) (effectsOfWith eq (fails ++ env) b))
+  effectsOfWith eq env (EIn x _ _) =
+    joinEffects (raisesUnless (leakproofFn eq (FnCompare CmpEq (exprTy x)))) (effectsOfWith eq env x)
+  -- Sum tags, fields, constructors and exhaustive cases read composite slots and tags without raising (their inputs
+  -- keep their own effects).
+  effectsOfWith eq env (ESumTag _ x) = effectsOfWith eq env x
+  effectsOfWith eq env (ESumField x _ _ _) = effectsOfWith eq env x
+  effectsOfWith eq env (ESumMake _ _ as) = namedEffectsWith eq env as
+  effectsOfWith eq env (ECases x (MkCaseArm _ y) as) =
+    joinEffects (effectsOfWith eq env x) (joinEffects (effectsOfWith eq env y) (armsEffectsWith eq env as))
+
+  argsEffectsWith : RefinementEq r -> Computed.Guards r -> Args {r} ctx ts -> Effects
+  argsEffectsWith _ _ ArgNil = Pure
+  argsEffectsWith eq env (ArgCons x xs) = joinEffects (effectsOfWith eq env x) (argsEffectsWith eq env xs)
+
+  namedEffectsWith : RefinementEq r -> Computed.Guards r -> NamedArgs {r} ctx -> Effects
+  namedEffectsWith _ _ NamedNil = Pure
+  namedEffectsWith eq env (NamedCons _ _ x xs) = joinEffects (effectsOfWith eq env x) (namedEffectsWith eq env xs)
+
+  listEffectsWith : RefinementEq r -> Computed.Guards r -> List (Expr {r} ctx t) -> Effects
+  listEffectsWith _ _ [] = Pure
+  listEffectsWith eq env (x :: xs) = joinEffects (effectsOfWith eq env x) (listEffectsWith eq env xs)
+
+  armsEffectsWith : RefinementEq r -> Computed.Guards r -> List (CaseArm {r} ctx t) -> Effects
+  armsEffectsWith _ _ [] = Pure
+  armsEffectsWith eq env (MkCaseArm _ x :: rest) = joinEffects (effectsOfWith eq env x) (armsEffectsWith eq env rest)
+
+export
+effectsOf : RefinementEq r -> Expr {r} ctx t -> Effects
+effectsOf eq = effectsOfWith eq []
+
+projCols : Proj {r} ctx fs -> List (Nat, Nat)
+projCols ProjNil = []
+projCols (ProjCons e rest) = exprCols e ++ projCols rest
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- What the terms read
+
+||| Whether every condition of the terms is leakproof.
+public export
+data Conditions = AllLeakproof | SomeMayRaise
+
+||| Whether every order of the terms decides every row: an exact order over every column of the ordered relation (two
+||| rows it ties are equal, so their order is unobservable), or an order that may leave ties, which PostgreSQL breaks by
+||| the rows' physical layout, and a hidden row changes that layout (an update that cannot stay on its page moves its
+||| row), so a tie's order and a LIMIT's chosen rows are not a function of the view.
+public export
+data RowOrdering = OrdersDecided | TiesByLayout
+
+||| What a program's terms read: each relation with the columns read of it, the claim-bound relations among them, and
+||| whether every condition is leakproof.
+public export
+record Reading where
+  constructor MkReading
+  readColumns : TotalMap QualName (List AttrName)
+  claimBound : List QualName
+  conditions : Conditions
+  ordering : RowOrdering
+
+export
+nothingRead : Reading
+nothingRead = MkReading emptyMap [] AllLeakproof OrdersDecided
+
+joinConditions : Conditions -> Conditions -> Conditions
+joinConditions AllLeakproof AllLeakproof = AllLeakproof
+joinConditions _ _ = SomeMayRaise
+
+joinOrdering : RowOrdering -> RowOrdering -> RowOrdering
+joinOrdering OrdersDecided OrdersDecided = OrdersDecided
+joinOrdering _ _ = TiesByLayout
+
+export
+joinReading : Reading -> Reading -> Reading
+joinReading a b =
+  MkReading (unionMapWith unionInto a.readColumns b.readColumns) (unionInto a.claimBound b.claimBound)
+            (joinConditions a.conditions b.conditions) (joinOrdering a.ordering b.ordering)
+
+withConditions : Conditions -> Reading -> Reading
+withConditions c r = { conditions := joinConditions c r.conditions } r
+
+export
+joinAll : List Reading -> Reading
+joinAll = foldl joinReading nothingRead
+
+||| A binding's condition as the refusal names it.
+export
+bindingText : (ClaimBinding r) -> String
+bindingText b = attrNameText b.attribute ++ " = " ++ via b.via
+  where
+    claimText : String
+    claimText = foldr (\f, inner => (case f of { FoldLowerAscii => "lowerAscii("; FoldLowercase => "lowercase(" }) ++ inner ++ ")")
+                  (claimsText b.claim ++ "." ++ fieldText b.claim) b.folds
+    via : ClaimVia -> String
+    via ViaClaim = claimText
+    via (ViaMapping m src tgt) = qualText m ++ "." ++ attrNameText tgt ++ " where " ++ attrNameText src ++ " = " ++ claimText
+
+||| What a column of a region equals in every row it yields: a claim, directly or through a mapping.
+public export
+Bound : (0 r : Roster) -> Type
+Bound r = (ClaimSpec r, ClaimVia)
+
+||| What a region's selection states, as the bindings are read against it: its claim equalities, its column equalities
+||| (`(row, column) = (row', column')`), each catalogue relation it reads with its row and heading, and the column
+||| bounds already known for its atoms and outer rows (`AtomLet`, outer correlation rows, proved `RowsAdded`, and
+||| scoped derived output pins).
+public export
+record RegionFacts (0 r : Roster) where
+  constructor MkRegionFacts
+  claimFacts : List (ClaimEq r)
+  colFacts : List ((Nat, Nat), (Nat, Nat))
+  relFacts : List (Nat, QualName, List (Attribute r))
+  known : List ((Nat, Nat), Bound r)
+
+-- A call's argument, its type erased (only its shape is read).
+data AnyTerm : List (Heading r) -> Type where
+  MkAnyTerm : {0 t : ScalarTy r} -> Expr {r} ctx t -> AnyTerm ctx
+
+-- A projected term, its type erased (only its shape is read).
+data Projected : List (Heading r) -> Type where
+  MkProjected : {0 t : (ScalarTy r)} -> Expr {r} ctx t -> Projected ctx
+
+-- A projection's terms with their output positions.
+projTerms : Nat -> Proj {r} ctx fs -> List (Nat, Projected ctx)
+projTerms _ ProjNil = []
+projTerms i (ProjCons e rest) = (i, MkProjected e) :: projTerms (S i) rest
+
+notFloat : ScalarTy r -> Bool
+notFloat TyFloat4 = False
+notFloat TyFloat8 = False
+notFloat _ = True
+
+-- Unwraps strictly value-preserving conversions: refinement <-> base (`FnAtBase`, `FnAsRefinement`) and
+-- identity/relabel casts (`a == b || relabels a b`).
+mutual
+  unwrapRelabel : Expr {r} ctx t -> AnyTerm ctx
+  unwrapRelabel e@(EApply (FnAtBase _ _ _) args) = unwrapArg e args
+  unwrapRelabel e@(EApply (FnAsRefinement _ _) args) = unwrapArg e args
+  unwrapRelabel e@(EApply (FnCast a b) args) =
+    if a == b || relabels a b then unwrapArg e args else MkAnyTerm e
+  unwrapRelabel e = MkAnyTerm e
+
+  unwrapArg : Expr {r} ctx t -> Args {r} ctx ts -> AnyTerm ctx
+  unwrapArg _ (ArgCons x ArgNil) = unwrapRelabel x
+  unwrapArg e _ = MkAnyTerm e
+
+mutual
+  ||| The claims a scalar term equals in every row of its context, given the known bounds of its rows' columns.
+  ||| Unwraps strictly value-preserving conversions: refinement <-> base (`FnAtBase`, `FnAsRefinement`), identity/relabel
+  ||| casts (`a == b || relabels a b`), and casts between a direct claim's own refinement and base types.
+  termBounds : ((Nat, Nat) -> List (Bound r)) -> Expr {r} ctx t -> List (Bound r)
+  termBounds _ (EClaim k) = [(k, ViaClaim)]
+  termBounds lookupCol (ECol r c) = lookupCol (rowPos r, colPos c)
+  termBounds lookupCol (EApply (FnAtBase _ _ _) args) = soleBounds lookupCol args
+  termBounds lookupCol (EApply (FnAsRefinement _ _) args) = soleBounds lookupCol args
+  termBounds lookupCol (EApply (FnCast a b) args) =
+    let bs = soleBounds lookupCol args in
+    if a == b || relabels a b then bs
+    else filter (\(k, via) => case via of
+      ViaClaim => (a == claimType k && b == claimBase k) || (a == claimBase k && b == claimType k)
+      ViaMapping _ _ _ => False) bs
+  termBounds _ _ = []
+
+  soleBounds : ((Nat, Nat) -> List (Bound r)) -> Args {r} ctx ts -> List (Bound r)
+  soleBounds lookupCol (ArgCons x ArgNil) = termBounds lookupCol x
+  soleBounds _ _ = []
+
+termsOf : Args {r} ctx ts -> List (AnyTerm ctx)
+termsOf ArgNil = []
+termsOf (ArgCons x xs) = MkAnyTerm x :: termsOf xs
+
+||| The column equalities among a selection's conjuncts (through value-preserving relabels).
+colEqsOf : List (Expr {r} ctx TyBool) -> List ((Nat, Nat), (Nat, Nat))
+colEqsOf sel = concatMap one (conjuncts sel)
+  where
+    pair : List (AnyTerm ctx) -> List ((Nat, Nat), (Nat, Nat))
+    pair [MkAnyTerm a, MkAnyTerm b] = case (unwrapRelabel a, unwrapRelabel b) of
+      (MkAnyTerm (ECol r1 c1), MkAnyTerm (ECol r2 c2)) => [((rowPos r1, colPos c1), (rowPos r2, colPos c2))]
+      _ => []
+    pair _ = []
+    one : Expr {r} ctx TyBool -> List ((Nat, Nat), (Nat, Nat))
+    one (EApply (FnCompare CmpEq t) args) = if notFloat t then pair (termsOf args) else []
+    one _ = []
+
+-- Column-to-claim equalities stated through value-preserving casts (`FnAtBase`, `FnAsRefinement`, identity/relabel
+-- `FnCast`), where `claimEqs` only reads bare `ECol = EClaim`.
+castClaimFacts : List (Expr {r} ctx TyBool) -> List ((Nat, Nat), Bound r)
+castClaimFacts sel = concatMap one (conjuncts sel)
+  where
+    mutual
+      colForClaim : ClaimSpec r -> Expr {r} ctx u -> Lookup (Nat, Nat)
+      colForClaim _ (ECol r c) = Found (rowPos r, colPos c)
+      colForClaim k (EApply (FnAtBase _ _ _) args) = colForClaimArg k args
+      colForClaim k (EApply (FnAsRefinement _ _) args) = colForClaimArg k args
+      colForClaim k (EApply (FnCast a b) args) =
+        if a == b || relabels a b || (a == claimType k && b == claimBase k) || (a == claimBase k && b == claimType k)
+          then colForClaimArg k args else Missing
+      colForClaim _ _ = Missing
+
+      colForClaimArg : ClaimSpec r -> Args {r} ctx ts -> Lookup (Nat, Nat)
+      colForClaimArg k (ArgCons x ArgNil) = colForClaim k x
+      colForClaimArg _ _ = Missing
+    side : ScalarTy r -> Expr {r} ctx u -> Expr {r} ctx v -> List ((Nat, Nat), Bound r)
+    side t lhs rhs = concatMap (\b@(k, via) => case via of
+        ViaClaim =>
+          let cmpTy = if t == claimType k then claimBase k else t in
+          if not (leakproofCmp cmpTy) then [] else case colForClaim k lhs of
+            Found cell => [(cell, b)]
+            Missing => []
+        ViaMapping _ _ _ => []) (termBounds (\_ => []) rhs)
+    pair : ScalarTy r -> List (AnyTerm ctx) -> List ((Nat, Nat), Bound r)
+    pair t [MkAnyTerm a, MkAnyTerm b] = side t a b ++ side t b a
+    pair _ _ = []
+    one : Expr {r} ctx TyBool -> List ((Nat, Nat), Bound r)
+    one (EApply (FnCompare CmpEq t) args) = if notFloat t then pair t (termsOf args) else []
+    one _ = []
+
+||| A region's catalogue relations, each with its row (the last atom is row 0, a builtin taking a row of its own).
+relsOf : Nat -> Atoms {r} renv cenv out -> List (Nat, QualName, List (Attribute r))
+relsOf _ AtomsNil = []
+relsOf i (AtomsSnoc rest (AtomRel (MkRelRef q hd _ _))) = (i, q, attributes hd) :: relsOf (S i) rest
+relsOf i (AtomsSnoc rest (AtomDerived (MkDerivedRef q hd _))) = (i, q, attributes hd) :: relsOf (S i) rest
+relsOf i (AtomsSnoc rest _) = relsOf (S i) rest
+relsOf i (AtomsBuiltin rest _ _) = relsOf (S i) rest
+
+positionOf : AttrName -> List (Attribute r) -> Lookup Nat
+positionOf n as = indexWhere (\a => attributeName a == n) as
+
+sameBinding : ClaimBinding r -> ClaimBinding r -> Bool
+sameBinding a b =
+  andB (a.attribute == b.attribute)
+    (andB (a.claim == b.claim)
+      (andB (a.folds == b.folds) (a.via == b.via)))
+
+-- Whether every row admitted by `ins` satisfies every condition of `rd`.
+viewRowsCovers : ViewRows r -> ViewRows r -> Bool
+viewRowsCovers _ EveryRow = True
+viewRowsCovers EveryRow (ClaimBound _) = False
+viewRowsCovers (ClaimBound ibs) (ClaimBound rbs) =
+  all (\rb => any (sameBinding rb) (neToList ibs)) (neToList rbs)
+
+-- Unfolded claim bindings of a view, positioned on a heading at row `row`.
+rowsBindings : List (Attribute r) -> ViewRows r -> Nat -> List ((Nat, Nat), Bound r)
+rowsBindings _ EveryRow _ = []
+rowsBindings hd (ClaimBound bs) row = concatMap one (neToList bs)
+  where
+    one : ClaimBinding r -> List ((Nat, Nat), Bound r)
+    one b = if not (null b.folds) then [] else case positionOf b.attribute hd of
+      Found ci => [((row, ci), (b.claim, b.via))]
+      Missing => []
+
+-- Known bounds for a region's atoms (`AtomLet` from `renvClaims`, proved `RowsAdded` from `ins`) and its outer
+-- correlation rows (`cenvClaims`, starting at `atomsCount atoms`).
+atomsKnown : (QualName -> InsertGrant r) -> List (List (Nat, Bound r)) -> List (List (Nat, Bound r))
+          -> Nat -> Atoms {r} renv cenv out -> List ((Nat, Nat), Bound r)
+atomsKnown _ _ cenvClaims i AtomsNil =
+  concatMap (\(k, ps) => map (\(col, b) => ((i + k, col), b)) ps) (indexed cenvClaims)
+atomsKnown ins renvClaims cenvClaims i (AtomsSnoc rest (AtomLet _ ix)) =
+  let mine = case indexList (letPos ix) renvClaims of
+               Found ps => map (\(col, b) => ((i, col), b)) ps
+               Missing => [] in
+  mine ++ atomsKnown ins renvClaims cenvClaims (S i) rest
+atomsKnown ins renvClaims cenvClaims i (AtomsSnoc rest (AtomRows (RowsAdded q) hd)) =
+  let mine = case ins q of
+               InsertGranted rows => rowsBindings (attributes hd) rows i
+               NoInsert => [] in
+  mine ++ atomsKnown ins renvClaims cenvClaims (S i) rest
+atomsKnown ins renvClaims cenvClaims i (AtomsSnoc rest _) =
+  atomsKnown ins renvClaims cenvClaims (S i) rest
+atomsKnown ins renvClaims cenvClaims i (AtomsBuiltin rest _ _) =
+  atomsKnown ins renvClaims cenvClaims (S i) rest
+
+regionFactsWithOut : (QualName -> InsertGrant r) -> List (List (Nat, Bound r)) -> List (List (Nat, Bound r))
+                  -> Atoms {r} renv cenv out -> List (Expr {r} out TyBool) -> List ((Nat, Nat), Bound r) -> RegionFacts r
+regionFactsWithOut ins renvClaims cenvClaims atoms sel extra =
+  MkRegionFacts (claimEqs sel) (colEqsOf sel) (relsOf Z atoms)
+    (atomsKnown ins renvClaims cenvClaims Z atoms ++ castClaimFacts sel ++ extra)
+
+regionFacts : (QualName -> InsertGrant r) -> List (List (Nat, Bound r)) -> List (List (Nat, Bound r))
+           -> Atoms {r} renv cenv out -> List (Expr {r} out TyBool) -> RegionFacts r
+regionFacts ins renvClaims cenvClaims atoms sel = regionFactsWithOut ins renvClaims cenvClaims atoms sel []
+
+-- The columns a column equals through a region's column equalities (its class, itself included).
+classOf : List ((Nat, Nat), (Nat, Nat)) -> (Nat, Nat) -> List (Nat, Nat)
+classOf eqs c = if any (\(a, b) => a == c || b == c) eqs then go (S (length eqs)) [c] (singletonMap c ()) else [c]
+  where
+    addNew : (List (Nat, Nat), TotalMap (Nat, Nat) ()) -> (Nat, Nat) -> (List (Nat, Nat), TotalMap (Nat, Nat) ())
+    addNew st@(xs, seen) x = if memberMap x seen then st else (x :: xs, insertMap x () seen)
+    step : TotalMap (Nat, Nat) () -> (List (Nat, Nat), TotalMap (Nat, Nat) ()) -> List ((Nat, Nat), (Nat, Nat)) -> (List (Nat, Nat), TotalMap (Nat, Nat) ())
+    step _ acc [] = acc
+    step seen acc ((a, b) :: rest) =
+      let acc1 = if memberMap a seen then addNew acc b else acc
+          acc2 = if memberMap b seen then addNew acc1 a else acc1 in
+      step seen acc2 rest
+    go : Nat -> List (Nat, Nat) -> TotalMap (Nat, Nat) () -> List (Nat, Nat)
+    go Z cs _ = cs
+    go (S k) cs seen =
+      let (added, seen') = step seen ([], seen) eqs in
+      if null added then cs else go k (added ++ cs) seen'
+
+-- Precomputed bounds for every constrained cell `(row, col)` of a region: propagates `reg.claimFacts` and `reg.known`
+-- forward across `reg.colFacts`, then (only where a catalogue relation in `reg.relFacts` holds a `ViaClaim` column)
+-- derives its `ViaMapping` targets and propagates them across `reg.colFacts`. O(1) when a region has no seeds.
+buildBoundsMap : RegionFacts r -> TotalMap (Nat, Nat) (List (Bound r))
+buildBoundsMap reg =
+  let directSeeds : List ((Nat, Nat), Bound r)
+      directSeeds =
+        map (\q => ((q.eqRow, q.eqCol), (q.eqClaim, ViaClaim))) (filter (\q => null q.eqFolds) reg.claimFacts)
+        ++ reg.known in
+  if null directSeeds then emptyMap
+  else
+    let phase1 = propagate emptyMap directSeeds
+        mappedSeeds = concatMap (mappedForRel phase1) reg.relFacts in
+    if null mappedSeeds then phase1 else propagate phase1 mappedSeeds
+  where
+    addBounds : TotalMap (Nat, Nat) (List (Bound r)) -> (Nat, Nat) -> List (Bound r) -> TotalMap (Nat, Nat) (List (Bound r))
+    addBounds m cell bs = insertWithMap (\x, y => nub (x ++ y)) cell bs m
+    propagate : TotalMap (Nat, Nat) (List (Bound r)) -> List ((Nat, Nat), Bound r) -> TotalMap (Nat, Nat) (List (Bound r))
+    propagate base seeds =
+      let byCell = foldl (\m, (cell, b) => addBounds m cell [b]) emptyMap seeds in
+      foldl (\m, (cell, bs) => foldl (\acc, c' => addBounds acc c' bs) m (classOf reg.colFacts cell))
+            base (mapToList byCell)
+    mappedForRel : TotalMap (Nat, Nat) (List (Bound r)) -> (Nat, QualName, List (Attribute r)) -> List ((Nat, Nat), Bound r)
+    mappedForRel phase1 (j, m, hj) =
+      let cols = zip [0 .. length hj] hj
+          viaClaims = concatMap (\(s, a) => case lookupMap (j, s) phase1 of
+                        Missing => []
+                        Found bs => concatMap (\(k, via) => case via of
+                                      ViaClaim => [(s, attributeName a, k)]
+                                      ViaMapping _ _ _ => []) bs) cols in
+      if null viaClaims then []
+      else concatMap (\(t, ta) =>
+             concatMap (\(s, srcName, k) => if s == t then [] else [((j, t), (k, ViaMapping m srcName (attributeName ta)))]) viaClaims) cols
+
+lookupBounds : TotalMap (Nat, Nat) (List (Bound r)) -> (Nat, Nat) -> List (Bound r)
+lookupBounds bmap cell = case lookupMap cell bmap of
+  Found bs => bs
+  Missing => []
+
+||| Whether a selection states the binding of the atom at row `i` (heading `hd`): the column is named by the
+||| occurrence's own heading, so the binding and the occurrence agree by attribute name, never by a position. A binding
+||| is stated where the bound column equals, in every row, the claim (directly or through `bmap` when unfolded) or the
+||| mapping's target for the claim (`bmap`), the one recognition the write pins (`newRowPins`) read too.
+statesBinding : List (Attribute r) -> RegionFacts r -> TotalMap (Nat, Nat) (List (Bound r)) -> Nat -> (ClaimBinding r) -> Bool
+statesBinding hd reg bmap i b = case b.via of
+  ViaClaim =>
+    any (\q => andB (q.eqRow == i) (andB (nameAt hd q.eqCol == Found b.attribute)
+                   (andB (q.eqClaim == b.claim) (andB (q.eqFolds == b.folds) (q.eqTy == b.ty))))) reg.claimFacts
+    || (null b.folds && case positionOf b.attribute hd of
+          Found ci => any (\(k, via) => andB (k == b.claim) (via == ViaClaim)) (lookupBounds bmap (i, ci))
+          Missing => False)
+  ViaMapping _ _ _ => case positionOf b.attribute hd of
+    Found ci => andB (null b.folds) (any (\(k, via) => andB (k == b.claim) (via == b.via)) (lookupBounds bmap (i, ci)))
+    Missing => False
+  where
+    nameAt : List (Attribute r) -> Nat -> Lookup AttrName
+    nameAt as n = mapLookup attributeName (indexList n as)
+
+namesAt : List (Attribute r) -> List Nat -> List AttrName
+namesAt as ps = go Z as
+  where
+    go : Nat -> List (Attribute r) -> List AttrName
+    go _ [] = []
+    go n (a :: rest) = if elem n ps then attributeName a :: go (S n) rest else go (S n) rest
+
+||| One occurrence of a catalogue relation at row `i` of its region, against the principal's Read grant.
+occurrence : Site -> (QualName -> (ReadGrant r)) -> RegionFacts r -> TotalMap (Nat, Nat) (List (Bound r)) -> List (Nat, Nat) -> Nat -> QualName -> (Heading r) -> Outcome Reading
+occurrence s v eqs bmap used i q hd =
+  let cols = namesAt (attributes hd) (map snd (filter (\(r, _) => r == i) used)) in
+  case v q of
+    NoRead => refuse s (NoReadPolicy q)
+    ReadThroughBody => Done (MkReading (singletonMap q cols) [] AllLeakproof OrdersDecided)
+    -- a released relation is read only through the reader owner's entry, which runs its body as the owner
+    -- (Access.Views.Released, Plan.Catalogue's derived reads): a program runs as the principal's role, which holds no
+    -- grant of the base relations the body reads, so no program proof admits it
+    ReadReleased _ => refuse s (NoReadPolicy q)
+    -- an import read through the principal's barrier view
+    ReadThroughImport => Done (MkReading (singletonMap q cols) [] AllLeakproof OrdersDecided)
+    ReadGranted EveryRow => Done (MkReading (singletonMap q cols) [] AllLeakproof OrdersDecided)
+    ReadGranted (ClaimBound bs) =>
+      case map bindingText (filter (not . statesBinding (attributes hd) eqs bmap i) (neToList bs)) of
+        [] => Done (MkReading (singletonMap q cols) [q] AllLeakproof OrdersDecided)
+        (c :: cs) => refuse s (ReadOutsideView q (MissingConditions (MkNonEmpty c cs)) 0)
+
+||| A region's atoms, each with its row (the last atom is row 0).
+atomsAt : Site -> (QualName -> (ReadGrant r)) -> (QualName -> InsertGrant r) -> RegionFacts r -> TotalMap (Nat, Nat) (List (Bound r)) -> List (Nat, Nat) -> Nat -> Atoms {r} renv cenv out -> Outcome Reading
+atomsAt _ _ _ _ _ _ _ AtomsNil = Done nothingRead
+atomsAt s v ins eqs bmap used i (AtomsSnoc rest a) =
+  mapOutcome (\(x, y) => joinReading x y) (both (one a) (atomsAt s v ins eqs bmap used (S i) rest))
+  where
+    one : Atom {r} renv cenv h -> Outcome Reading
+    one (AtomRel (MkRelRef q hd _ _)) = occurrence s v eqs bmap used i q hd
+    one (AtomDerived (MkDerivedRef q hd _)) = occurrence s v eqs bmap used i q hd
+    one (AtomCall _ _ _) = notYet s CallWhereAccessProofReads
+    -- a let binding, a rows parameter and a VALUES list read no relation of the catalogue: their rows are the
+    -- program's own (a let's bound relation is read where it is bound).
+    -- The tuples this write added to a relation (`RowsAdded q`) are already proved within `insertGrant v q` by
+    -- `insertWithin` and hold no hidden rows; when that insert grant covers `readGrant v q`, reading them needs no
+    -- redundant claim join.
+    one (AtomRows (RowsAdded q) hd) = case (ins q, v q) of
+      (InsertGranted insertRows, ReadGranted readRows) =>
+        if viewRowsCovers insertRows readRows
+          then let cols = namesAt (attributes hd) (map snd (filter (\(r, _) => r == i) used)) in
+               Done (MkReading (singletonMap q cols) [] AllLeakproof OrdersDecided)
+          else occurrence s v eqs bmap used i q hd
+      _ => occurrence s v eqs bmap used i q hd
+    one (AtomLet _ _) = Done nothingRead
+    one (AtomRows _ _) = Done nothingRead
+    one (AtomValues _ _) = Done nothingRead
+atomsAt s v ins eqs bmap used i (AtomsBuiltin rest _ hd) = atomsAt s v ins eqs bmap used (S i) rest
+
+||| The effects of a node's scalar terms in selection position (a selection, a builtin argument, an order or limit, or a
+||| scan-order-sensitive aggregate): a call is refused, and a term that may raise is recorded, since PostgreSQL may
+||| evaluate a qual on a hidden row before the claim binding. Projections and aggregations evaluate only on surviving
+||| rows, so a raising output expression is tracked in `resRaising` and refused if any enclosing selection reads it.
+conditionsOf : Site -> Effects -> Outcome Conditions
+conditionsOf s CallsFunction = notYet s CallWhereAccessProofReads
+conditionsOf _ MayRaise = Done SomeMayRaise
+conditionsOf _ Pure = Done AllLeakproof
+
+||| A floating-point sum or mean depends on the order its rows are added in, and a hidden row can change the order a
+||| scan meets the visible ones (its position in the heap): such an aggregate is not a function of the view's bag.
+orderSensitive : AggFn -> (ScalarTy r) -> Bool
+orderSensitive AggSum TyFloat4 = True
+orderSensitive AggSum TyFloat8 = True
+orderSensitive AggMean TyFloat4 = True
+orderSensitive AggMean TyFloat8 = True
+orderSensitive _ _ = False
+
+-- Raising cells `(row, col)` in a `Join` from enclosing `AtomLet`s (`renvRaising`) and correlation rows
+-- (`cenvRaising`), positioned identically to `atomsKnown`.
+atomsRaisingCells : List (List Nat) -> List (List Nat) -> Nat -> Atoms {r} renv cenv out -> List (Nat, Nat)
+atomsRaisingCells _ cenvRaising i AtomsNil =
+  concatMap (\(k, cols) => map (\c => (i + k, c)) cols) (indexed cenvRaising)
+atomsRaisingCells renvRaising cenvRaising i (AtomsSnoc rest (AtomLet _ ix)) =
+  let mine = case indexList (letPos ix) renvRaising of
+               Found cols => map (\c => (i, c)) cols
+               Missing => [] in
+  mine ++ atomsRaisingCells renvRaising cenvRaising (S i) rest
+atomsRaisingCells renvRaising cenvRaising i (AtomsSnoc rest _) =
+  atomsRaisingCells renvRaising cenvRaising (S i) rest
+atomsRaisingCells renvRaising cenvRaising i (AtomsBuiltin rest _ _) =
+  atomsRaisingCells renvRaising cenvRaising (S i) rest
+
+-- Raising cells `(row, col)` from a row stack (`[row0Raising, row1Raising, ...]`).
+stackRaisingCells : List (List Nat) -> List (Nat, Nat)
+stackRaisingCells rows = concatMap (\(k, cols) => map (\c => (k, c)) cols) (indexed rows)
+
+-- Whether any cell in `cols` lies in `raisingCells`.
+readsAnyRaising : List (Nat, Nat) -> List (Nat, Nat) -> Bool
+readsAnyRaising [] _ = False
+readsAnyRaising raisingCells cols = any (\cell => elem cell raisingCells) cols
+
+-- Whether a scalar expression calls a function or may raise (directly or by reading a raising input cell).
+exprRaising : RefinementEq r -> List (Nat, Nat) -> Expr {r} ctx t -> (Bool, Bool)
+exprRaising eq raisingCells e = case effectsOf eq e of
+  CallsFunction => (True, True)
+  MayRaise => (False, True)
+  Pure => (False, readsAnyRaising raisingCells (exprCols e))
+
+-- Checks a projection's expressions: returns `(hasCall, raisingOutputCols)`.
+projRaisingAndCalls : RefinementEq r -> List (Nat, Nat) -> Nat -> Proj {r} ctx fs -> (Bool, List Nat)
+projRaisingAndCalls _ _ _ ProjNil = (False, [])
+projRaisingAndCalls eq raisingCells i (ProjCons e rest) =
+  let (c1, r1) = exprRaising eq raisingCells e
+      (c2, r2) = projRaisingAndCalls eq raisingCells (S i) rest in
+  (c1 || c2, if r1 then i :: r2 else r2)
+
+-- Checks a `Grouping`'s keys and aggregates: returns `(hasCall, hasOrderSensitive, raisingOutputCols)`.
+-- Floating-point `AggSum`/`AggMean` (`orderSensitive`) leaks scan order even on surviving rows, so it stays a
+-- region-level `SomeMayRaise` refusal rather than a deferred raising output column.
+groupingRaisingAndCalls : RefinementEq r -> List (Nat, Nat) -> Nat -> Grouping {r} ctx fs -> (Bool, Bool, List Nat)
+groupingRaisingAndCalls _ _ _ GroupNil = (False, False, [])
+groupingRaisingAndCalls eq raisingCells i (GroupKey e rest) =
+  let (c1, r1) = exprRaising eq raisingCells e
+      (c2, o2, rs) = groupingRaisingAndCalls eq raisingCells (S i) rest in
+  (c1 || c2, o2, if r1 then i :: rs else rs)
+groupingRaisingAndCalls eq raisingCells i (GroupAgg fn {a = t} e _ rest) =
+  let (c1, r1) = exprRaising eq raisingCells e
+      o1 = orderSensitive fn t
+      (c2, o2, rs) = groupingRaisingAndCalls eq raisingCells (S i) rest in
+  (c1 || c2, o1 || o2, if r1 then i :: rs else rs)
+
+-- Which output columns of a relation may evaluate a raising scalar expression (or depend on one from an enclosing
+-- `Let` or correlation row). Independent of claim pins (`outPins`), so `Let` and `Fix` compute it before checking
+-- their bodies.
+mutual
+  raisingCols : RefinementEq r -> List (List Nat) -> List (List Nat) -> Rel {r} renv cenv h -> List Nat
+  raisingCols eq renvR cenvR (Join _ atoms _ proj _ _) =
+    snd (projRaisingAndCalls eq (atomsRaisingCells renvR cenvR Z atoms) Z proj)
+  raisingCols eq renvR cenvR (GroupBy _ input g _) =
+    let inR = raisingCols eq renvR cenvR input
+        (_, _, rs) = groupingRaisingAndCalls eq (stackRaisingCells (inR :: cenvR)) Z g in
+    rs
+  raisingCols eq renvR cenvR (OrderLimit input _ _) =
+    raisingCols eq renvR cenvR input
+  raisingCols eq renvR cenvR (FacetUnion a b rest _) =
+    nub (raisingCols eq renvR cenvR a ++ raisingCols eq renvR cenvR b ++ armsRaising eq renvR cenvR rest)
+  raisingCols eq renvR cenvR (Let bound body _) =
+    let bR = raisingCols eq renvR cenvR bound in
+    raisingCols eq (bR :: renvR) cenvR body
+  raisingCols eq renvR cenvR (Fix base arm _) =
+    let r0 = raisingCols eq renvR cenvR base
+        cols = case headingOfRel base of MkHeadingOf h => length (attributes h) in
+    fixRaising eq renvR cenvR arm (S cols) r0
+  raisingCols eq renvR cenvR (DJoin DSemi left _ SemiOut _) =
+    raisingCols eq renvR cenvR left
+  raisingCols eq renvR cenvR (DJoin DAnti left _ AntiOut _) =
+    raisingCols eq renvR cenvR left
+  raisingCols eq renvR cenvR (DJoin DInner left right (InnerOut _ p) _) =
+    let lR = raisingCols eq renvR cenvR left
+        rR = raisingCols eq renvR (lR :: cenvR) right in
+    snd (projRaisingAndCalls eq (stackRaisingCells (rR :: lR :: cenvR)) Z p)
+  raisingCols eq renvR cenvR (DJoin DMark left _ (MarkOut _ p) _) =
+    let lR = raisingCols eq renvR cenvR left in
+    snd (projRaisingAndCalls eq (stackRaisingCells ([] :: lR :: cenvR)) Z p)
+
+  armsRaising : RefinementEq r -> List (List Nat) -> List (List Nat) -> List (Rel {r} renv cenv h) -> List Nat
+  armsRaising _ _ _ [] = []
+  armsRaising eq renvR cenvR (x :: xs) = raisingCols eq renvR cenvR x ++ armsRaising eq renvR cenvR xs
+
+  -- Least fixpoint of raising output columns for `Fix base arm`: monotonic over the finite set of column positions
+  -- `0 .. length (attributes h) - 1`, so it reaches a fixpoint within `S (length (attributes h))` steps.
+  fixRaising : RefinementEq r -> List (List Nat) -> List (List Nat)
+            -> Rel {r} (h :: renv) cenv h -> Nat -> List Nat -> List Nat
+  fixRaising _ _ _ _ Z rs = rs
+  fixRaising eq renvR cenvR arm (S fuel) rs =
+    let next = nub (rs ++ raisingCols eq (rs :: renvR) cenvR arm) in
+    if length next == length rs then rs else fixRaising eq renvR cenvR arm fuel next
+
+||| An exact order over every column of the ordered row (row 0 of its context) decides every row; any other may tie.
+orderingOf : (h : (Heading r)) -> OrderSpec {r} cenv h -> RowOrdering
+orderingOf _ (NearestFirst _ _) = TiesByLayout
+orderingOf h (ExactOrder (MkOrderBy k ks) _) =
+  let cols = concatMap colOf (k :: ks) in
+  if all (\i => elem i cols) (positions (length (attributes h))) then OrdersDecided else TiesByLayout
+  where
+    colOf : OrderKey {r} (h :: cenv) -> List Nat
+    colOf (MkOrderKey (ECol r c) _) = if rowPos r == 0 then [colPos c] else []
+    colOf _ = []
+    positions : Nat -> List Nat
+    positions Z = []
+    positions (S n) = n :: positions n
+
+orderEffects : RefinementEq r -> OrderBy {r} ctx -> Effects
+orderEffects eq (MkOrderBy k ks) = foldl (\acc, (MkOrderKey e _) => joinEffects acc (effectsOf eq e)) Pure (k :: ks)
+
+limitEffects : RefinementEq r -> Limit {r} cenv -> Effects
+limitEffects eq Unlimited = Pure
+limitEffects eq (LimitTo e) = effectsOf eq e
+
+-- What each builtin of a region reads: its arguments' columns, as rows of the region's whole row context (`above` atoms
+-- are written after it, and its own row is below them), and its arguments' effects (a builtin's own functions raise on
+-- none of their arguments).
+atomsUsed : Nat -> Atoms {r} renv cenv out -> List (Nat, Nat)
+atomsUsed _ AtomsNil = []
+atomsUsed above (AtomsSnoc rest _) = atomsUsed (S above) rest
+atomsUsed above (AtomsBuiltin rest b hd) = map (\(r, c) => (r + S above, c)) (builtinCols b) ++ atomsUsed (S above) rest
+  where
+    builtinCols : Builtin ctx f -> List (Nat, Nat)
+    builtinCols (BRest t s) = exprCols t ++ exprCols s
+    builtinCols (BSplit t _) = exprCols t
+    builtinCols (BSplitLast t _) = exprCols t
+    builtinCols (BTokens t) = exprCols t
+    builtinCols (BSeries l h) = exprCols l ++ exprCols h
+    builtinCols (BSumArm _ c _ _) = exprCols c
+
+atomsEffects : RefinementEq r -> Atoms {r} renv cenv out -> Effects
+atomsEffects eq AtomsNil = Pure
+atomsEffects eq (AtomsSnoc rest _) = atomsEffects eq rest
+atomsEffects eq (AtomsBuiltin rest b hd) = joinEffects (builtinEffects eq b) (atomsEffects eq rest)
+  where
+    builtinEffects : RefinementEq r -> Builtin {r} ctx f -> Effects
+    builtinEffects eq (BRest t s) = joinEffects (effectsOf eq t) (effectsOf eq s)
+    builtinEffects eq (BSplit t _) = effectsOf eq t
+    builtinEffects eq (BSplitLast t _) = effectsOf eq t
+    builtinEffects eq (BTokens t) = effectsOf eq t
+    builtinEffects eq (BSeries l h) = joinEffects (effectsOf eq l) (effectsOf eq h)
+    builtinEffects eq (BSumArm _ c _ _) = effectsOf eq c
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Single-pass claim propagation and read checking across relational operators
+
+||| The claims a term equals in every row of its region, read off the region's precomputed bounds map.
+claimOfTerm : TotalMap (Nat, Nat) (List (Bound r)) -> Expr {r} ctx t -> List (Bound r)
+claimOfTerm bmap = termBounds (lookupBounds bmap)
+
+meet : List (Nat, Bound r) -> List (Nat, Bound r) -> List (Nat, Bound r)
+meet xs ys = filter (\x => elem x ys) xs
+
+stackBound : List (List (Nat, Bound r)) -> (Nat, Nat) -> List (Bound r)
+stackBound stack (row, col) = case indexList row stack of
+  Found ps => map snd (filter (\(i, _) => i == col) ps)
+  Missing => []
+
+hasGroupKey : Grouping {r} ctx fs -> Bool
+hasGroupKey GroupNil = False
+hasGroupKey (GroupKey _ _) = True
+hasGroupKey (GroupAgg _ _ _ rest) = hasGroupKey rest
+
+groupClaims : List (List (Nat, Bound r)) -> Nat -> Grouping {r} ctx fs -> List (Nat, Bound r)
+groupClaims _ _ GroupNil = []
+groupClaims stack i (GroupKey e rest) =
+  map (\c => (i, c)) (termBounds (stackBound stack) e) ++ groupClaims stack (S i) rest
+groupClaims stack i (GroupAgg _ _ _ rest) = groupClaims stack (S i) rest
+
+-- Claims that must hold on enclosing correlation rows (indexed by correlation row position) whenever a term is non-empty.
+CorrReq : (0 r : Roster) -> Type
+CorrReq r = TotalMap Nat (List (Nat, Bound r))
+
+lookupMapList : Nat -> TotalMap Nat (List a) -> List a
+lookupMapList k m = case lookupMap k m of
+  Found xs => xs
+  Missing => []
+
+shiftNatMap : TotalMap Nat a -> TotalMap Nat a
+shiftNatMap m = mapFromList (concatMap one (mapToList m))
+  where
+    one : (Nat, a) -> List (Nat, a)
+    one (Z, _) = []
+    one (S k, v) = [(k, v)]
+
+unionReqs : CorrReq r -> CorrReq r -> CorrReq r
+unionReqs = unionMapWith (\a, b => nub (a ++ b))
+
+intersectReqs : CorrReq r -> CorrReq r -> CorrReq r
+intersectReqs a b = mapFromList (concatMap one (mapToList a))
+  where
+    one : (Nat, List (Nat, Bound r)) -> List (Nat, List (Nat, Bound r))
+    one (k, xs) = case lookupMap k b of
+      Found ys => case meet xs ys of
+        [] => []
+        zs => [(k, zs)]
+      Missing => []
+
+-- What a let-bound relation guarantees: its output column claims (`letOut`), the correlation-row claims required
+-- whenever the bound relation is non-empty (`letReq`), and its raising output column positions (`letRaising`).
+record LetInfo (0 r : Roster) where
+  constructor MkLetInfo
+  letOut : List (Nat, Bound r)
+  letReq : CorrReq r
+  letRaising : List Nat
+
+-- Known correlation-row bounds forced by `AtomLet`s appearing in a region (every atom in a `Join` must be non-empty).
+atomsLetReqCells : Nat -> List (LetInfo r) -> Atoms {r} renv cenv out -> List ((Nat, Nat), Bound r)
+atomsLetReqCells _ _ AtomsNil = []
+atomsLetReqCells base infos (AtomsSnoc rest (AtomLet _ ix)) =
+  let mine = case indexList (letPos ix) infos of
+               Found info => concatMap (\(k, ps) => map (\(c, b) => ((base + k, c), b)) ps) (mapToList info.letReq)
+               Missing => [] in
+  mine ++ atomsLetReqCells base infos rest
+atomsLetReqCells base infos (AtomsSnoc rest _) = atomsLetReqCells base infos rest
+atomsLetReqCells base infos (AtomsBuiltin rest _ _) = atomsLetReqCells base infos rest
+
+-- Correlation-row claims (for rows `>= base`, shifted down by `base`) implied whenever a `Join` is non-empty.
+regionCorrReqs : Nat -> TotalMap (Nat, Nat) (List (Bound r)) -> CorrReq r
+regionCorrReqs base bmap = foldl addCell emptyMap (mapToList bmap)
+  where
+    addCell : CorrReq r -> ((Nat, Nat), List (Bound r)) -> CorrReq r
+    addCell acc ((rw, cl), bs) =
+      if rw < base || null bs then acc
+      else insertWithMap (\x, y => nub (x ++ y)) (minus rw base) (map (\b => (cl, b)) bs) acc
+
+mutual
+  -- Single-pass computation of BOTH output column claims and non-emptiness correlation requirements: every subterm
+  -- (except fixpoint iterations) is visited at most once.
+  claimsAndReq : (QualName -> InsertGrant r) -> List (LetInfo r) -> List (List (Nat, Bound r))
+              -> Rel {r} renv cenv h -> (List (Nat, Bound r), CorrReq r)
+  claimsAndReq ins infos cenvClaims (Join _ atoms sel proj _ _) =
+    let base = atomsCount atoms
+        extra = atomsLetReqCells base infos atoms
+        reg = regionFactsWithOut ins (map (.letOut) infos) cenvClaims atoms sel extra
+        bmap = buildBoundsMap reg
+        out = nub (concatMap (\(i, MkProjected e) => map (\c => (i, c)) (claimOfTerm bmap e)) (projTerms Z proj))
+        req = regionCorrReqs base bmap in
+    (out, req)
+  claimsAndReq ins infos cenvClaims (FacetUnion a b rest _) =
+    let (oa, ra) = claimsAndReq ins infos cenvClaims a
+        (ob, rb) = claimsAndReq ins infos cenvClaims b in
+    armsClaimsReq ins infos cenvClaims (meet oa ob) (intersectReqs ra rb) rest
+  claimsAndReq ins infos cenvClaims (OrderLimit input _ _) =
+    claimsAndReq ins infos cenvClaims input
+  claimsAndReq ins infos cenvClaims (Let bound body _) =
+    let (bOut, bReq) = claimsAndReq ins infos cenvClaims bound in
+    claimsAndReq ins (MkLetInfo bOut bReq [] :: infos) cenvClaims body
+  claimsAndReq ins infos cenvClaims (GroupBy _ input g _) =
+    let (inOut, inReq) = claimsAndReq ins infos cenvClaims input in
+    (nub (groupClaims (inOut :: cenvClaims) Z g), if hasGroupKey g then inReq else emptyMap)
+  claimsAndReq ins infos cenvClaims (DJoin DSemi left right SemiOut _) =
+    let (l0, lReq) = claimsAndReq ins infos cenvClaims left
+        (_, rReq) = claimsAndReq ins infos (l0 :: cenvClaims) right
+        lOut = nub (l0 ++ lookupMapList Z rReq) in
+    (lOut, unionReqs lReq (shiftNatMap rReq))
+  claimsAndReq ins infos cenvClaims (DJoin DAnti left _ AntiOut _) =
+    claimsAndReq ins infos cenvClaims left
+  claimsAndReq ins infos cenvClaims (DJoin DInner left right (InnerOut _ p) _) =
+    let (l0, lReq) = claimsAndReq ins infos cenvClaims left
+        (rOut, rReq) = claimsAndReq ins infos (l0 :: cenvClaims) right
+        lOut = nub (l0 ++ lookupMapList Z rReq)
+        stack = rOut :: lOut :: cenvClaims
+        out = nub (concatMap (\(i, MkProjected e) => map (\c => (i, c)) (termBounds (stackBound stack) e)) (projTerms Z p)) in
+    (out, unionReqs lReq (shiftNatMap rReq))
+  claimsAndReq ins infos cenvClaims (DJoin DMark left _ (MarkOut _ p) _) =
+    let (lOut, lReq) = claimsAndReq ins infos cenvClaims left
+        stack = [] :: lOut :: cenvClaims
+        out = nub (concatMap (\(i, MkProjected e) => map (\c => (i, c)) (termBounds (stackBound stack) e)) (projTerms Z p)) in
+    (out, lReq)
+  claimsAndReq ins infos cenvClaims (Fix base arm _) =
+    let (p0, _) = claimsAndReq ins infos cenvClaims base in
+    (fixClaims ins infos cenvClaims arm (S (length p0)) (nub p0), emptyMap)
+
+  armsClaimsReq : (QualName -> InsertGrant r) -> List (LetInfo r) -> List (List (Nat, Bound r))
+               -> List (Nat, Bound r) -> CorrReq r -> List (Rel {r} renv cenv h) -> (List (Nat, Bound r), CorrReq r)
+  armsClaimsReq _ _ _ accOut accReq [] = (accOut, accReq)
+  armsClaimsReq ins infos cenvClaims accOut accReq (x :: xs) =
+    let (ox, rx) = claimsAndReq ins infos cenvClaims x in
+    armsClaimsReq ins infos cenvClaims (meet accOut ox) (intersectReqs accReq rx) xs
+
+  -- Greatest fixpoint inside `base`'s pins: when `next` keeps every element of `ps`, `ps` holds on `base` and is
+  -- preserved by `arm` under `ps :: infos`, so by induction it holds on every row of the least fixpoint.
+  fixClaims : (QualName -> InsertGrant r) -> List (LetInfo r) -> List (List (Nat, Bound r))
+           -> Rel {r} (h :: renv) cenv h -> Nat -> List (Nat, Bound r) -> List (Nat, Bound r)
+  fixClaims _ _ _ _ Z _ = []
+  fixClaims _ _ _ _ _ [] = []
+  fixClaims ins infos cenvClaims arm (S fuel) ps =
+    let (armOut, _) = claimsAndReq ins (MkLetInfo ps emptyMap [] :: infos) cenvClaims arm
+        next = meet ps armOut in
+    if length next == length ps then ps else fixClaims ins infos cenvClaims arm fuel next
+
+||| The claims each output column of a relation equals in every row it yields, given `ins` (insert grants for proved
+||| `RowsAdded`), `renvClaims` (output column claims of enclosing `Let`/`Fix` bindings, innermost first) and
+||| `cenvClaims` (column claims of enclosing correlation rows, innermost first). By output column position.
+export
+inputClaimsWith : (QualName -> InsertGrant r) -> List (List (Nat, Bound r)) -> List (List (Nat, Bound r))
+               -> Rel {r} renv cenv h -> List (Nat, Bound r)
+inputClaimsWith ins renvClaims cenvClaims rel =
+  fst (claimsAndReq ins (map (\ps => MkLetInfo ps emptyMap []) renvClaims) cenvClaims rel)
+
+-- Output column pins pulled back through a projection onto the cells its output terms copy (through relabels).
+projOutKnown : List (Nat, Bound r) -> Proj {r} ctx fs -> List ((Nat, Nat), Bound r)
+projOutKnown [] _ = []
+projOutKnown outPins proj = concatMap one (projTerms Z proj)
+  where
+    one : (Nat, Projected ctx) -> List ((Nat, Nat), Bound r)
+    one (i, MkProjected e) = case filter (\(j, _) => j == i) outPins of
+      [] => []
+      ps => case unwrapRelabel e of
+        MkAnyTerm (ECol rw cl) => map (\(_, b) => ((rowPos rw, colPos cl), b)) ps
+        _ => []
+
+-- Output column pins on a GroupBy's grouping keys pulled back onto `input` (row 0 of the grouping context).
+groupOutPins : List (Nat, Bound r) -> Grouping {r} ctx fs -> List (Nat, Bound r)
+groupOutPins [] _ = []
+groupOutPins outPins g = nub (go Z g)
+  where
+    go : Nat -> Grouping {r} ctx gs -> List (Nat, Bound r)
+    go _ GroupNil = []
+    go i (GroupKey e rest) =
+      let mine = case filter (\(j, _) => j == i) outPins of
+                   [] => []
+                   ps => case unwrapRelabel e of
+                     MkAnyTerm (ECol rw cl) => if rowPos rw == 0 then map (\(_, b) => (colPos cl, b)) ps else []
+                     _ => [] in
+      mine ++ go (S i) rest
+    go i (GroupAgg _ _ _ rest) = go (S i) rest
+
+-- Output column pins on `DJoin DInner`'s projection split into pins on `left` (row 1) and `right` (row 0).
+innerOutPins : List (Nat, Bound r) -> Proj {r} (rh :: l :: cenv) fs -> (List (Nat, Bound r), List (Nat, Bound r))
+innerOutPins [] _ = ([], [])
+innerOutPins outPins proj =
+  let pairs = projOutKnown outPins proj
+      leftPs = nub (concatMap (\((rw, cl), b) => if rw == 1 then [(cl, b)] else []) pairs)
+      rightPs = nub (concatMap (\((rw, cl), b) => if rw == 0 then [(cl, b)] else []) pairs) in
+  (leftPs, rightPs)
+
+-- Output column pins on `DJoin DMark`'s projection pulled back onto `left` (row 1).
+markOutPins : List (Nat, Bound r) -> Proj {r} (Rel.markRow :: l :: cenv) fs -> List (Nat, Bound r)
+markOutPins [] _ = []
+markOutPins outPins proj =
+  nub (concatMap (\((rw, cl), b) => if rw == 1 then [(cl, b)] else []) (projOutKnown outPins proj))
+
+atomsLetDemands : TotalMap (Nat, Nat) (List (Bound r)) -> Nat -> Atoms {r} renv cenv out -> TotalMap Nat (List (Nat, Bound r))
+atomsLetDemands bmap start atoms =
+  let byRow : TotalMap Nat (List (Nat, Bound r))
+      byRow = foldl (\acc, ((rw, cl), bs) =>
+                if null bs then acc
+                else insertWithMap (\x, y => nub (x ++ y)) rw (map (\b => (cl, b)) bs) acc) emptyMap (mapToList bmap) in
+  go start atoms byRow
+  where
+    go : Nat -> Atoms {r} renv cenv o -> TotalMap Nat (List (Nat, Bound r)) -> TotalMap Nat (List (Nat, Bound r))
+    go _ AtomsNil _ = emptyMap
+    go i (AtomsSnoc rest (AtomLet _ ix)) byRow =
+      insertWithMap meet (letPos ix) (lookupMapList i byRow) (go (S i) rest byRow)
+    go i (AtomsSnoc rest _) byRow = go (S i) rest byRow
+    go i (AtomsBuiltin rest _ _) byRow = go (S i) rest byRow
+
+record ReadResult (0 r : Roster) where
+  constructor MkReadResult
+  resReading : Outcome Reading
+  resOut : List (Nat, Bound r)
+  resReq : CorrReq r
+  resDemands : TotalMap Nat (List (Nat, Bound r))
+  resRaising : List Nat
+
+mutual
+  -- Unified single-pass read checker: carries enclosing `Let` info (`infos`), outer correlation-row claims
+  -- (`cenvClaims`), outer correlation-row raising columns (`cenvRaising`) and output claim bindings enforced by the
+  -- reader (`outPins`), returning the reading, output claims, correlation requirements, demands on enclosing `Let`
+  -- bindings and raising output column positions in one pass over the term.
+  -- At `Let bound body`, `body` is checked first under `bound`'s intrinsic claims (`claimsAndReq`) and raising columns
+  -- (`raisingCols`), yielding `req` (the intersection of pins holding across every read of `AtomLet 0` in `body`), and
+  -- `bound` is checked once under `outPins = req`: claim-free helper queries bound by `Let` inherit the caller's claim
+  -- filter on every read of them, while any outer selection reading a raising output column of `bound` is refused.
+  readPass : Site -> RefinementEq r -> (QualName -> (ReadGrant r)) -> (QualName -> InsertGrant r)
+          -> List (LetInfo r) -> List (List (Nat, Bound r)) -> List (List Nat) -> List (Nat, Bound r)
+          -> Rel {r} renv cenv h -> ReadResult r
+  readPass s eq v ins infos cenvClaims cenvRaising outPins (Join _ atoms sel proj _ _) =
+    let base = atomsCount atoms
+        selUsed = concatMap exprCols sel ++ atomsUsed Z atoms
+        used = selUsed ++ projCols proj
+        extra = atomsLetReqCells base infos atoms ++ projOutKnown outPins proj
+        reg = regionFactsWithOut ins (map (.letOut) infos) cenvClaims atoms sel extra
+        bmap = buildBoundsMap reg
+        raisingCells = atomsRaisingCells (map (.letRaising) infos) cenvRaising Z atoms
+        selEff = joinEffects (atomsEffects eq atoms) (listEffectsWith eq [] sel)
+        selTouchesRaising = readsAnyRaising raisingCells selUsed
+        (projHasCall, outRaising) = projRaisingAndCalls eq raisingCells Z proj
+        nodeEff = if projHasCall then CallsFunction
+                  else if selTouchesRaising then joinEffects selEff MayRaise
+                  else selEff
+        rd = andThen (both (atomsAt s v ins reg bmap used Z atoms)
+                           (conditionsOf s nodeEff)) $ \(r, c) =>
+             Done (withConditions c r)
+        out = nub (concatMap (\(i, MkProjected e) => map (\c => (i, c)) (claimOfTerm bmap e)) (projTerms Z proj))
+        req = regionCorrReqs base bmap
+        dem = atomsLetDemands bmap Z atoms in
+    MkReadResult rd out req dem outRaising
+  readPass s eq v ins infos cenvClaims cenvRaising outPins (GroupBy _ input g _) =
+    let rIn = readPass s eq v ins infos cenvClaims cenvRaising (groupOutPins outPins g) input
+        gCells = stackRaisingCells (rIn.resRaising :: cenvRaising)
+        (gHasCall, gOrderSens, outRaising) = groupingRaisingAndCalls eq gCells Z g
+        gEff = if gHasCall then CallsFunction else if gOrderSens then MayRaise else Pure
+        rd = mapOutcome (uncurry (flip withConditions)) (both rIn.resReading (conditionsOf s gEff)) in
+    MkReadResult rd (nub (groupClaims (rIn.resOut :: cenvClaims) Z g)) (if hasGroupKey g then rIn.resReq else emptyMap) rIn.resDemands outRaising
+  readPass s eq v ins infos cenvClaims cenvRaising outPins (OrderLimit input spec _) =
+    let ord = case headingOfRel input of MkHeadingOf h => orderingOf h spec
+        nextOut = case specLimit spec of { Unlimited => outPins; LimitTo _ => [] }
+        rIn = readPass s eq v ins infos cenvClaims cenvRaising nextOut input
+        rd = mapOutcome (\(r, c) => { ordering $= joinOrdering ord } (withConditions c r))
+               (both rIn.resReading (conditionsOf s (joinEffects (orderEffects eq (specOrder spec)) (limitEffects eq (specLimit spec))))) in
+    MkReadResult rd rIn.resOut rIn.resReq rIn.resDemands rIn.resRaising
+  readPass s eq v ins infos cenvClaims cenvRaising outPins (FacetUnion a b rest _) =
+    let ra = readPass s eq v ins infos cenvClaims cenvRaising outPins a
+        rb = readPass s eq v ins infos cenvClaims cenvRaising outPins b
+        rr = armsReadPass s eq v ins infos cenvClaims cenvRaising outPins
+               (meet ra.resOut rb.resOut) (intersectReqs ra.resReq rb.resReq)
+               (unionMapWith meet ra.resDemands rb.resDemands) (nub (ra.resRaising ++ rb.resRaising)) rest in
+    MkReadResult (mapOutcome (\(x, (y, z)) => joinReading x (joinReading y z)) (both ra.resReading (both rb.resReading rr.resReading)))
+                 rr.resOut rr.resReq rr.resDemands rr.resRaising
+  readPass s eq v ins infos cenvClaims cenvRaising outPins (Fix base arm _) =
+    let (p0, _) = claimsAndReq ins infos cenvClaims base
+        fp = fixClaims ins infos cenvClaims arm (S (length p0)) (nub p0)
+        renvR = map (.letRaising) infos
+        cols = case headingOfRel base of MkHeadingOf h => length (attributes h)
+        rFix = fixRaising eq renvR cenvRaising arm (S cols) (raisingCols eq renvR cenvRaising base)
+        armTry = readPass s eq v ins (MkLetInfo (nub (fp ++ outPins)) emptyMap rFix :: infos) cenvClaims cenvRaising outPins arm
+        pushes = not (null outPins) && (case lookupMap Z armTry.resDemands of
+                   Found req => all (\x => elem x req) outPins
+                   Missing => False) in
+    if pushes
+      then let br = readPass s eq v ins infos cenvClaims cenvRaising outPins base in
+           MkReadResult (mapOutcome (uncurry joinReading) (both br.resReading armTry.resReading))
+                        (nub (fp ++ outPins)) emptyMap (unionMapWith meet br.resDemands (shiftNatMap armTry.resDemands)) rFix
+      else let br = readPass s eq v ins infos cenvClaims cenvRaising [] base
+               ar = if null outPins then armTry else readPass s eq v ins (MkLetInfo fp emptyMap rFix :: infos) cenvClaims cenvRaising [] arm in
+           MkReadResult (mapOutcome (uncurry joinReading) (both br.resReading ar.resReading))
+                        fp emptyMap (unionMapWith meet br.resDemands (shiftNatMap ar.resDemands)) rFix
+  readPass s eq v ins infos cenvClaims cenvRaising outPins (Let bound body _) =
+    let (bOut, bReq) = claimsAndReq ins infos cenvClaims bound
+        bRaising = raisingCols eq (map (.letRaising) infos) cenvRaising bound
+        ry = readPass s eq v ins (MkLetInfo bOut bReq bRaising :: infos) cenvClaims cenvRaising outPins body
+        req = lookupMapList Z ry.resDemands
+        rb = readPass s eq v ins infos cenvClaims cenvRaising req bound in
+    MkReadResult (mapOutcome (uncurry joinReading) (both rb.resReading ry.resReading))
+                 ry.resOut ry.resReq (unionMapWith meet rb.resDemands (shiftNatMap ry.resDemands)) ry.resRaising
+  readPass s eq v ins infos cenvClaims cenvRaising outPins (DJoin DSemi left right SemiOut _) =
+    let rl = readPass s eq v ins infos cenvClaims cenvRaising outPins left
+        lKnown = nub (rl.resOut ++ outPins)
+        rr = readPass s eq v ins infos (lKnown :: cenvClaims) (rl.resRaising :: cenvRaising) [] right
+        lOut = nub (lKnown ++ lookupMapList Z rr.resReq)
+        rd = mapOutcome (uncurry joinReading) (both rl.resReading rr.resReading) in
+    MkReadResult rd lOut (unionReqs rl.resReq (shiftNatMap rr.resReq)) (unionMapWith meet rl.resDemands rr.resDemands) rl.resRaising
+  readPass s eq v ins infos cenvClaims cenvRaising outPins (DJoin DAnti left right AntiOut _) =
+    let rl = readPass s eq v ins infos cenvClaims cenvRaising outPins left
+        lKnown = nub (rl.resOut ++ outPins)
+        rr = readPass s eq v ins infos (lKnown :: cenvClaims) (rl.resRaising :: cenvRaising) [] right
+        rd = mapOutcome (uncurry joinReading) (both rl.resReading rr.resReading) in
+    MkReadResult rd lKnown rl.resReq (unionMapWith meet rl.resDemands rr.resDemands) rl.resRaising
+  readPass s eq v ins infos cenvClaims cenvRaising outPins (DJoin DInner left right (InnerOut _ p) _) =
+    let (leftOut, rightOut) = innerOutPins outPins p
+        rl = readPass s eq v ins infos cenvClaims cenvRaising leftOut left
+        lKnown = nub (rl.resOut ++ leftOut)
+        rr = readPass s eq v ins infos (lKnown :: cenvClaims) (rl.resRaising :: cenvRaising) rightOut right
+        lOut = nub (lKnown ++ lookupMapList Z rr.resReq)
+        stack = rr.resOut :: lOut :: cenvClaims
+        projOut = nub (concatMap (\(i, MkProjected e) => map (\c => (i, c)) (termBounds (stackBound stack) e)) (projTerms Z p))
+        (pHasCall, outRaising) = projRaisingAndCalls eq (stackRaisingCells (rr.resRaising :: rl.resRaising :: cenvRaising)) Z p
+        pEff = if pHasCall then CallsFunction else Pure
+        rd = mapOutcome (\(x, (y, c)) => withConditions c (joinReading x y))
+               (both rl.resReading (both rr.resReading (conditionsOf s pEff))) in
+    MkReadResult rd projOut (unionReqs rl.resReq (shiftNatMap rr.resReq)) (unionMapWith meet rl.resDemands rr.resDemands) outRaising
+  readPass s eq v ins infos cenvClaims cenvRaising outPins (DJoin DMark left right (MarkOut _ p) _) =
+    let leftOut = markOutPins outPins p
+        rl = readPass s eq v ins infos cenvClaims cenvRaising leftOut left
+        lKnown = nub (rl.resOut ++ leftOut)
+        rr = readPass s eq v ins infos (lKnown :: cenvClaims) (rl.resRaising :: cenvRaising) [] right
+        stack = [] :: lKnown :: cenvClaims
+        projOut = nub (concatMap (\(i, MkProjected e) => map (\c => (i, c)) (termBounds (stackBound stack) e)) (projTerms Z p))
+        (pHasCall, outRaising) = projRaisingAndCalls eq (stackRaisingCells ([] :: rl.resRaising :: cenvRaising)) Z p
+        pEff = if pHasCall then CallsFunction else Pure
+        rd = mapOutcome (\(x, (y, c)) => withConditions c (joinReading x y))
+               (both rl.resReading (both rr.resReading (conditionsOf s pEff))) in
+    MkReadResult rd projOut rl.resReq (unionMapWith meet rl.resDemands rr.resDemands) outRaising
+
+  armsReadPass : Site -> RefinementEq r -> (QualName -> (ReadGrant r)) -> (QualName -> InsertGrant r)
+              -> List (LetInfo r) -> List (List (Nat, Bound r)) -> List (List Nat) -> List (Nat, Bound r)
+              -> List (Nat, Bound r) -> CorrReq r -> TotalMap Nat (List (Nat, Bound r)) -> List Nat
+              -> List (Rel {r} renv cenv h) -> ReadResult r
+  armsReadPass _ _ _ _ _ _ _ _ accOut accReq accDem accRaising [] =
+    MkReadResult (Done nothingRead) accOut accReq accDem accRaising
+  armsReadPass s eq v ins infos cenvClaims cenvRaising outPins accOut accReq accDem accRaising (a :: as) =
+    let ra = readPass s eq v ins infos cenvClaims cenvRaising outPins a
+        rr = armsReadPass s eq v ins infos cenvClaims cenvRaising outPins
+               (meet accOut ra.resOut) (intersectReqs accReq ra.resReq)
+               (unionMapWith meet accDem ra.resDemands) (nub (accRaising ++ ra.resRaising)) as in
+    MkReadResult (mapOutcome (uncurry joinReading) (both ra.resReading rr.resReading))
+                 rr.resOut rr.resReq rr.resDemands rr.resRaising
+
+||| Every region of a term checked under enclosing `Let` and correlation-row claims, returning both its reading and its
+||| output column claims in one pass.
+export
+termReadingAndClaims : Site -> RefinementEq r -> (QualName -> (ReadGrant r)) -> (QualName -> InsertGrant r)
+                    -> List (List (Nat, Bound r)) -> List (List (Nat, Bound r)) -> Rel {r} renv cenv h
+                    -> (Outcome Reading, List (Nat, Bound r))
+termReadingAndClaims s eq v ins renvClaims cenvClaims rel =
+  let res = readPass s eq v ins (map (\ps => MkLetInfo ps emptyMap []) renvClaims) cenvClaims [] [] rel in
+  (res.resReading, res.resOut)
+
+||| Every region of a term checked under enclosing `Let` and correlation-row claims, and what the term reads.
+export
+termReadingWith : Site -> RefinementEq r -> (QualName -> (ReadGrant r)) -> (QualName -> InsertGrant r)
+               -> List (List (Nat, Bound r)) -> List (List (Nat, Bound r)) -> Rel {r} renv cenv h -> Outcome Reading
+termReadingWith s eq v ins renvClaims cenvClaims rel =
+  fst (termReadingAndClaims s eq v ins renvClaims cenvClaims rel)
+
+||| Every region of a term checked, and what the term reads.
+export
+termReading : Site -> RefinementEq r -> (QualName -> (ReadGrant r)) -> Rel {r} renv cenv h -> Outcome Reading
+termReading s eq v = termReadingWith s eq v (\_ => NoInsert) [] []
+
+||| Refuses a reading that reaches a claim-bound relation alongside a raising term or an undecided row order.
+export
+finishReading : Site -> Reading -> Outcome Reading
+finishReading s r = case (r.claimBound, r.conditions, r.ordering) of
+  (_ :: _, SomeMayRaise, _) =>
+    notYet s RaisingTermOverHiddenRow
+  (_ :: _, _, TiesByLayout) =>
+    notYet s UndecidedOrderOverHiddenRow
+  _ => Done r
+
+||| Every term of a program checked against a principal's Read grants: what they read, or every refusal. A program
+||| that reads a claim-bound relation and has a condition that may raise is refused (its evaluation order may reveal a
+||| hidden row through the error). It mints no proof (Access.ReadWrite does, from `readingOf`), so it is exported for
+||| the independent check (compiler/test/analysis AccessTest).
+export
+readingWith : Site -> RefinementEq r -> (QualName -> (ReadGrant r)) -> List (SomeRel r) -> Outcome Reading
+readingWith s eq grants terms =
+  andThen (mapOutcome joinAll (gatherAll (\(MkSomeRel _ _ _ r) => termReading s eq grants r) terms)) (finishReading s)
+
+||| The terms checked against the principal's own views.
+export
+readingOf : Site -> RefinementEq r -> ViewsFor {r} views p -> List (SomeRel r) -> Outcome Reading
+readingOf s eq v terms =
+  andThen (mapOutcome joinAll (gatherAll (\(MkSomeRel _ _ _ r) => termReadingWith s eq (readGrant v) (insertGrant v) [] [] r) terms)) (finishReading s)
+
+||| A derived relation's body checked under output claim bindings enforced by every reader of it.
+export
+readingUnderBindings : Site -> RefinementEq r -> (QualName -> (ReadGrant r)) -> (h : Heading r) -> List (ClaimBinding r)
+                    -> Rel {r} [] [] h -> Outcome Reading
+readingUnderBindings s eq grants h [] rel = andThen (termReading s eq grants rel) (finishReading s)
+readingUnderBindings s eq grants h bs rel =
+  let outPins = concatMap one bs in
+  andThen (readPass s eq grants (\_ => NoInsert) [] [] [] outPins rel).resReading (finishReading s)
+  where
+    one : ClaimBinding r -> List (Nat, Bound r)
+    one b = if not (null b.folds) then [] else case positionOf b.attribute (attributes h) of
+      Found ci => [(ci, (b.claim, b.via))]
+      Missing => []
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- What a change's new rows are pinned to
+
+||| An attribute of a change's new rows that equals, in every row the change writes, a claim (`ViaClaim`) or the target
+||| of a mapping relation's row whose source equals the claim (`ViaMapping`): an equality the typer admits only where `=`
+||| is identity, so the value is the claim's (or the mapped value's) whatever type it was compared at.
+public export
+record Pin (0 r : Roster) where
+  constructor MkPin
+  pinAttribute : String
+  pinClaim : (ClaimSpec r)
+  pinVia : ClaimVia
+
+||| The input columns a guard binds to a claim, directly or through a mapping (its predicate's non-emptiness over the
+||| checked row at correlation row 0).
+guardClaimsWith : (QualName -> InsertGrant r) -> RowPred {r} h -> List (Nat, Bound r)
+guardClaimsWith ins (MkRowPred _ body) = lookupMapList Z (snd (claimsAndReq ins [] [[]] body))
+
+||| The attributes a change's new rows equal a claim at, given `ins` (for proved `RowsAdded`) and `letClaims` (for
+||| enclosing program lets), by its assignment from the input row: the input column's claim, from the input relation or
+||| a guard every input row passes (else the call is refused).
+export
+newRowPinsWith : (QualName -> InsertGrant r) -> List (List (Nat, Bound r)) -> (Change r ls) -> List (Pin r)
+newRowPinsWith ins letClaims (MkChange _ th _ _ input guards asg) =
+  go (attributes th) asg
+  where
+    fromInput : List (Nat, Bound r)
+    fromInput = nub (inputClaimsWith ins letClaims [] input ++ concatMap (guardClaimsWith ins) guards)
+
+    pinsOf : String -> Expr {r} ctx t -> List (Pin r)
+    pinsOf a e = map (\(k, via) => MkPin a k via) (termBounds (stackBound [fromInput]) e)
+
+    go : (fs : List (Attribute r)) -> Assignment {r} ctx fs -> List (Pin r)
+    go [] AssignNil = []
+    go (f :: fs) (AssignFrom e rest) = pinsOf (attrNameText (attributeName f)) e ++ go fs rest
+    go (_ :: fs) (AssignFilled rest) = go fs rest
+    go (_ :: fs) (AssignStamped _ rest) = go fs rest
+    go (_ :: fs) (AssignChecked _ rest) = go fs rest
+    go (_ :: fs) (AssignNow _ rest) = go fs rest
+    go (_ :: fs) (AssignKept rest) = go fs rest
+
+||| The attributes a change's new rows equal a claim at, without program-level let bodies or insert grants.
+export
+newRowPins : (Change r ls) -> List (Pin r)
+newRowPins = newRowPinsWith (\_ => NoInsert) []
+
+||| The pins every stored row a keyed change reaches holds, given `ins` and `letClaims`.
+export
+keyPinsWith : (QualName -> InsertGrant r) -> List (List (Nat, Bound r)) -> (Change r ls) -> List (Pin r)
+keyPinsWith ins letClaims c = filter (\p => elem p.pinAttribute keyAttributes) (newRowPinsWith ins letClaims c)
+  where
+    keyAttributes : List String
+    keyAttributes = case relRefKeys (target c) of
+      MkNonEmpty pk _ => concatMap (\i => case indexList i (attributes (targetHeading c)) of
+                                            Found a => [attrNameText (attributeName a)]
+                                            Missing => []) (neToList pk)
+
+||| The pins every stored row a keyed change (a put, an update, a delete) reaches holds: those of its key's attributes,
+||| since the change reaches only the stored row agreeing with its input row on the key (a delete under a key, on the
+||| key's lead it assigns; every other attribute an update or a put assigns is its new image's, never the old one's).
+export
+keyPins : (Change r ls) -> List (Pin r)
+keyPins = keyPinsWith (\_ => NoInsert) []
+
+||| Whether the pins hold a binding: the same attribute equal to the same claim through the same mapping (or none; both
+||| equalities are identities, so the type each was compared at adds nothing: a pin at the claim's refinement holds a
+||| binding at its base).
+export
+pinned : List (Pin r) -> (ClaimBinding r) -> Bool
+pinned ps b = null b.folds && any (\p => andB (p.pinAttribute == attrNameText b.attribute) (andB (p.pinClaim == b.claim) (p.pinVia == b.via))) ps
+
+||| The bindings of a view's rows the pins do not hold: none for every row, or each claim-bound binding unpinned. A row
+||| every one of whose bindings is pinned satisfies them all, so it lies in the view's rows.
+export
+unpinned : List (Pin r) -> (ViewRows r) -> List (ClaimBinding r)
+unpinned _ EveryRow = []
+unpinned ps (ClaimBound bs) = filter (not . pinned ps) (neToList bs)

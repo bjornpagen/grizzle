@@ -1,0 +1,1365 @@
+/**
+ * An MCP endpoint is an OAuth 2.1 protected resource as the MCP specification (2026-07-28 basic/authorization and its
+ * authorization-server-discovery) and RFC 9728 state one, over the fixture's Worker (edge.fixtures.ts) and a model of
+ * Clerk's Backend API (edge.fixtures.ts clerkBackend) holding one grant per case.
+ *
+ * - The oracle is the specifications' text, quoted per case and written by hand: each request's status, its exact
+ *   `WWW-Authenticate` value (or none), and what its body holds, sharing no code with the edge.
+ * - The box, exhausted: every case of requestCases; every case of resourceConfigs; every grant of payloadCases.
+ */
+
+import * as R from "@bjornpagen/grizzle-run"
+import {
+	isArray,
+	isObject,
+	type Json,
+	type JsonObject,
+	jsonObject,
+	readJson,
+	writeJson
+} from "@bjornpagen/grizzle-text/json"
+import { assert } from "@bjornpagen/testing/assert"
+import { element, finite, int } from "@bjornpagen/testing/gen"
+import { property } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect, Layer, Result, String as Str } from "effect"
+import { HttpClient, HttpClientResponse } from "effect/http"
+import {
+	callerPrincipalWithClient,
+	clerkApi,
+	clerkBackend,
+	fixtureSessions,
+	grants,
+	httpEndpointWithClient,
+	issuer,
+	mcpOrigin,
+	qtiDeclared,
+	qtiResource,
+	resources,
+	resourcesRefused,
+	signedSessionToken,
+	workerAnswer,
+	staffOrganization
+} from "#edge-test/edge.fixtures.ts"
+import { callerOf } from "#edge/authorize.ts"
+import { clerkCrypto } from "#edge/clerk.ts"
+import type { RefusalKind } from "#edge/errors.ts"
+import { providing } from "#edge/host.ts"
+import { principalPayload } from "#edge/oauth/attest.ts"
+import { backendConfig } from "#edge/oauth/backend.ts"
+import {
+	type McpResources,
+	protectedResource,
+	type ResourceDeclaration
+} from "#edge/oauth/resource.ts"
+
+/** MCP endpoint qti's metadata URL: RFC 9728 §3.1, the well-known string inserted between the host and the path. */
+const metadataUrl = `${mcpOrigin}/.well-known/oauth-protected-resource/mcp/qti`
+
+/** The challenge of each error at qti, written out by hand (RFC 6750 §3, RFC 9728 §5.1, MCP Scope Selection Strategy). */
+const challenges = {
+	none: `Bearer resource_metadata="${metadataUrl}", scope="profile"`,
+	invalidToken: `Bearer resource_metadata="${metadataUrl}", scope="profile", error="invalid_token"`,
+	insufficientScope: `Bearer resource_metadata="${metadataUrl}", scope="profile", error="insufficient_scope"`
+} as const
+
+type Challenge = { readonly kind: "exactly"; readonly value: string } | { readonly kind: "none" }
+
+/** A request to the fixture's Worker and its answer. */
+interface RequestCase {
+	readonly name: string
+	readonly request: Parameters<typeof workerAnswer>[1]
+	readonly status: number
+	readonly challenge: Challenge
+	readonly body: (text: string) => boolean
+}
+
+const member = (json: Json, key: string): Json | undefined =>
+	isObject(json) ? json.members.get(key) : undefined
+
+/** A body that is one JSON text meeting `holds`. */
+const json =
+	(holds: (value: Json) => boolean) =>
+	(text: string): boolean => {
+		const read = readJson(text)
+		return read.tag === "Read" && holds(read.value)
+	}
+
+const refusal = (kind: string): ((text: string) => boolean) =>
+	json((value) => member(value, "_tag") === "RequestRefused" && member(value, "kind") === kind)
+
+/** A tools/list of MCP endpoint qti (MCP 2026-07-28 streamable-http), bearing `bearer`. */
+const toolsList =
+	(bearer: string): RequestCase["request"] =>
+	(s) =>
+		Effect.succeed(
+			s.post(
+				"/mcp/qti",
+				'{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}',
+				[
+					["accept", "application/json, text/event-stream"],
+					["mcp-protocol-version", "2026-07-28"],
+					["mcp-method", "tools/list"],
+					...(bearer === "" ? [] : [["authorization", `Bearer ${bearer}`] as const])
+				]
+			)
+		)
+
+const exactly = (value: string): Challenge => ({ kind: "exactly", value })
+const none: Challenge = { kind: "none" }
+
+/** The metadata document a GET at qti's metadata path answers (RFC 9728 §2, §3.2; MCP: at least one server). */
+const isQtiMetadata = (doc: Json): boolean => {
+	const servers = member(doc, "authorization_servers")
+	const scopes = member(doc, "scopes_supported")
+	const methods = member(doc, "bearer_methods_supported")
+	return (
+		isObject(doc) &&
+		member(doc, "resource") === qtiResource &&
+		servers !== undefined &&
+		isArray(servers) &&
+		servers.items.length === 1 &&
+		servers.items[0] === issuer &&
+		scopes !== undefined &&
+		isArray(scopes) &&
+		scopes.items.length === 1 &&
+		scopes.items[0] === "profile" &&
+		methods !== undefined &&
+		isArray(methods) &&
+		methods.items.length === 1 &&
+		methods.items[0] === "header" &&
+		doc.members.size === 4
+	)
+}
+
+/** Every request the property sends, with the specification's answer. */
+const requestCases: ReadonlyArray<RequestCase> = [
+	{
+		name: "RFC 9728 §3.1/§3.2: a GET of the metadata path answers the document, 200",
+		request: () => Effect.succeed(new Request(metadataUrl)),
+		status: 200,
+		challenge: none,
+		body: json(isQtiMetadata)
+	},
+	{
+		name: "RFC 9728 §3.1: the metadata is queried with GET; a POST is 405",
+		request: (s) =>
+			Effect.succeed(s.post("/.well-known/oauth-protected-resource/mcp/qti", "{}", [])),
+		status: 405,
+		challenge: none,
+		body: (text) => text === ""
+	},
+	{
+		name: "the root well-known path names no resource of the module (each MCP endpoint's is path-inserted)",
+		request: () => Effect.succeed(new Request(`${mcpOrigin}/.well-known/oauth-protected-resource`)),
+		status: 404,
+		challenge: none,
+		body: refusal("route")
+	},
+	{
+		name: "MCP: a 401 with no token names resource_metadata and the scope, and no error code (RFC 6750 §3.1)",
+		request: toolsList(""),
+		status: 401,
+		challenge: exactly(challenges.none),
+		body: refusal("noToken")
+	},
+	{
+		name: "a grant Clerk issued for this resource, holding profile, lists the tools",
+		request: toolsList(grants.staff),
+		status: 200,
+		challenge: none,
+		body: json((value) => member(value, "result") !== undefined)
+	},
+	{
+		name: "RFC 8707 / MCP audience: a grant issued for another resource is invalid_token",
+		request: toolsList(grants.elsewhere),
+		status: 401,
+		challenge: exactly(challenges.invalidToken),
+		body: refusal("unauthenticated")
+	},
+	{
+		name: "RFC 8707 / MCP audience: a grant naming no resource is invalid_token",
+		request: toolsList(grants.unbound),
+		status: 401,
+		challenge: exactly(challenges.invalidToken),
+		body: refusal("unauthenticated")
+	},
+	{
+		name: "MCP: an expired grant (Clerk's flag) is 401 invalid_token",
+		request: toolsList(grants.expired),
+		status: 401,
+		challenge: exactly(challenges.invalidToken),
+		body: refusal("tokenExpired")
+	},
+	{
+		name: "MCP: a grant whose expiration has passed by the edge's clock, whatever Clerk's flag, is 401 invalid_token",
+		request: toolsList(grants.lapsed),
+		status: 401,
+		challenge: exactly(challenges.invalidToken),
+		body: refusal("tokenExpired")
+	},
+	{
+		name: "a grant Clerk answers as no longer active is 401 invalid_token",
+		request: toolsList(grants.inactive),
+		status: 401,
+		challenge: exactly(challenges.invalidToken),
+		body: refusal("tokenExpired")
+	},
+	{
+		name: "a grant bounded by no expiry is 401 invalid_token (RFC 9068 §2.2 exp)",
+		request: toolsList(grants.endless),
+		status: 401,
+		challenge: exactly(challenges.invalidToken),
+		body: refusal("unauthenticated")
+	},
+	{
+		name: "a revoked grant is 401 invalid_token",
+		request: toolsList(grants.revoked),
+		status: 401,
+		challenge: exactly(challenges.invalidToken),
+		body: refusal("unauthenticated")
+	},
+	{
+		name: "a delegated grant (RFC 8693 act) is 401 invalid_token",
+		request: toolsList(grants.delegated),
+		status: 401,
+		challenge: exactly(challenges.invalidToken),
+		body: refusal("unauthenticated")
+	},
+	{
+		name: "wrong issuer: another instance's grant, which this instance's Clerk holds none by (404), is 401 invalid_token",
+		request: toolsList(grants.unknown),
+		status: 401,
+		challenge: exactly(challenges.invalidToken),
+		body: refusal("unauthenticated")
+	},
+	{
+		name: "MCP 'MUST NOT accept or transit any other tokens': a browser's Clerk session token at the MCP endpoint is 401 invalid_token",
+		request: (s) => Effect.flatMap(s.token, (token) => toolsList(token)(s)),
+		status: 401,
+		challenge: exactly(challenges.invalidToken),
+		body: refusal("unauthenticated")
+	},
+	{
+		name: "MCP Runtime Insufficient Scope: a grant lacking profile is 403 insufficient_scope, naming the scope and the metadata",
+		request: toolsList(grants.unscoped),
+		status: 403,
+		challenge: exactly(challenges.insufficientScope),
+		body: refusal("insufficientScope")
+	},
+	{
+		name: "Clerk not answering a grant's verify is 503, never a refusal of the grant",
+		request: toolsList(grants.outage),
+		status: 503,
+		challenge: none,
+		body: refusal("verifierUnavailable")
+	},
+	{
+		name: "a grant whose claims the role refuses (a subject that is no user_) is 403 forbidden, no challenge",
+		request: toolsList(grants.org),
+		status: 403,
+		challenge: none,
+		body: refusal("forbidden")
+	},
+	{
+		name: "a Clerk answering another user's membership is 503, never their role attested to the caller",
+		request: toolsList(grants.leak),
+		status: 503,
+		challenge: none,
+		body: refusal("verifierUnavailable")
+	},
+	{
+		name: "a 200 whose `active` is a text is no Clerk answer: 503, never the grant admitted",
+		request: toolsList(grants.activeText),
+		status: 503,
+		challenge: none,
+		body: refusal("verifierUnavailable")
+	},
+	{
+		name: "a 200 whose `expiration` is neither null nor milliseconds is no Clerk answer: 503",
+		request: toolsList(grants.expirationText),
+		status: 503,
+		challenge: none,
+		body: refusal("verifierUnavailable")
+	},
+	{
+		name: "a scope holding a space is no Clerk answer (it would pass for two in `scope`): 503",
+		request: toolsList(grants.spacedScope),
+		status: 503,
+		challenge: none,
+		body: refusal("verifierUnavailable")
+	},
+	{
+		name: "a bare oat_ prefix is no grant: 401 invalid_token, never sent to Clerk",
+		request: toolsList("oat_"),
+		status: 401,
+		challenge: exactly(challenges.invalidToken),
+		body: refusal("unauthenticated")
+	},
+	{
+		name: "RFC 9110 §11.1: the Bearer scheme in any case and RFC 6750 §2.1's spaces read the grant",
+		request: (s) =>
+			Effect.map(toolsList("")(s), (request) => {
+				request.headers.set("authorization", `bearer  ${grants.staff}`)
+				return request
+			}),
+		status: 200,
+		challenge: none,
+		body: json((value) => member(value, "result") !== undefined)
+	},
+	{
+		name: "RFC 6750 §3.1: an Authorization header holding no Bearer token is invalid_token, not a missing token",
+		request: (s) =>
+			Effect.map(toolsList("")(s), (request) => {
+				request.headers.set("authorization", "Basic dXNlcjpwYXNz")
+				return request
+			}),
+		status: 401,
+		challenge: exactly(challenges.invalidToken),
+		body: refusal("unauthenticated")
+	},
+	{
+		name: "an HTTP endpoint admits no grant: an OAuth access token where a session token is read is 401",
+		request: (s) =>
+			Effect.succeed(
+				s.post("/web/author/Item.list", "{}", [["authorization", `Bearer ${grants.staff}`]])
+			),
+		status: 401,
+		challenge: exactly('Bearer error="invalid_token"'),
+		body: refusal("unauthenticated")
+	}
+]
+
+/** Each request to the fixture's Worker answers its status, its exact challenge and its body, as the specifications state. */
+export const anMcpEndpointIsAnOAuthProtectedResource = property.exhaust(
+	finite((source) => Arr.getUnsafe(requestCases, source.draw(int(0, requestCases.length - 1)))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (value) =>
+			Effect.gen(function* () {
+				const answer = yield* workerAnswer(resources, value.request)
+				assert.equal(answer.status, value.status, `${value.name}: the status`)
+				const header = answer.headers.get("www-authenticate")
+				assert.equal(
+					header,
+					value.challenge.kind === "exactly" ? value.challenge.value : null,
+					`${value.name}: the challenge`
+				)
+				if (answer.status === 200 && Str.startsWith("RFC 9728")(value.name)) {
+					assert.equal(answer.headers.get("content-type"), "application/json", value.name)
+				}
+				assert.ok(value.body(answer.text), `${value.name}: the body ${answer.text}`)
+			}),
+		show: (value) => value.name,
+		oracle: {
+			kind: "specification",
+			name: "MCP 2026-07-28 basic/authorization and authorization-server-discovery; RFC 9728 §2, §3, §5.1; RFC 6750 §3.1; RFC 8707 §2"
+		},
+		box: "every request of requestCases",
+		kept: [],
+		kills: [
+			{
+				file: "packages/edge/src/oauth/grant.ts",
+				original:
+					"if (!Arr.isReadonlyArrayNonEmpty(audiences) || !Arr.contains(audiences, resource.uri)) {",
+				replacement: "if (!Arr.isReadonlyArrayNonEmpty(audiences)) {",
+				why: "A grant Clerk issued for another resource opens this one (RFC 8707 audience; MCP token passthrough): the elsewhere case answers 200."
+			},
+			{
+				file: "packages/edge/src/oauth/grant.ts",
+				original: "if (isExpired || expiresAt <= nowSeconds) {",
+				replacement: "if (isExpired) {",
+				why: "A grant past its expiration opens the endpoint while Clerk's flag lags: the lapsed case answers 200."
+			},
+			{
+				file: "packages/edge/src/oauth/grant.ts",
+				original: "if (revoked) {",
+				replacement: "if (revoked && isExpired) {",
+				why: "A grant revoked in Clerk keeps working until it expires: the revoked case answers 200."
+			},
+			{
+				file: "packages/edge/src/oauth/grant.ts",
+				original: 'if (body.members.has("act")) {',
+				replacement: 'if (body.members.has("actor")) {',
+				why: "A token exchanged for another party to act as the person opens the endpoint: the delegated case answers 200."
+			},
+			{
+				file: "packages/edge/src/oauth/grant.ts",
+				original:
+					"const missing = Arr.filter(resource.scopes, (scope) => !Arr.contains(scopes, scope))",
+				replacement: "const missing: ReadonlyArray<string> = []",
+				why: "A grant lacking a required scope opens the endpoint: the unscoped case answers 200, not 403 insufficient_scope."
+			},
+			{
+				file: "packages/edge/src/oauth/grant.ts",
+				original: "if (answer.status === 404) {",
+				replacement: "if (answer.status === 404 || answer.status === 503) {",
+				why: "Clerk's outage is answered as a refusal of the grant: the outage case answers 401, and the client signs in again for nothing."
+			},
+			{
+				file: "packages/edge/src/oauth/attest.ts",
+				original: 'publicUser.members.get("user_id") === user &&',
+				replacement: "",
+				why: "A Clerk answering another member's membership attests their role to the caller: the leak case answers 200 as admin."
+			},
+			{
+				file: "packages/edge/src/oauth/grant.ts",
+				original: "if (active !== undefined) {",
+				replacement: "if (active === null) {",
+				why: 'A 200 whose `active` is the text "false" admits the grant: the active-text case answers 200.'
+			},
+			{
+				file: "packages/edge/src/oauth/grant.ts",
+				original: "!Arr.every(scopes, isScopeToken) ||",
+				replacement: "",
+				why: "A scope holding a space passes into `scope` as two: the spaced-scope case answers 200."
+			},
+			{
+				file: "packages/edge/src/mcp.ts",
+				original: '\t\t\treturn [["www-authenticate", challenge(challenger.resource, error)]]',
+				replacement: '\t\t\treturn [["www-authenticate", "Bearer"]]',
+				why: "An MCP endpoint's 401 names no resource_metadata, so a client cannot discover its authorization server (MCP: MUST implement one discovery mechanism)."
+			},
+			{
+				file: "packages/edge/src/host.ts",
+				original: "if (described !== undefined) {",
+				replacement: 'if (described !== undefined && path === "") {',
+				why: "The protected resource metadata is not answered at its well-known path: the GET case answers 404."
+			}
+		]
+	}
+)
+
+/**
+ * Blueprint's MCP door as metis declares it and alphatest's staff sign-in reaches it, byte for byte: the door at /m/mcp
+ * of alphatest.alpha.school, its grants issued by Clerk's instance at clerk.alphatest.alpha.school, each holding
+ * `profile`. Written out by hand from v1's door, sharing no code with the edge.
+ */
+const blueprintOrigin = "https://alphatest.alpha.school"
+const blueprint: McpResources = {
+	authorizationServer: "https://clerk.alphatest.alpha.school",
+	endpoints: { qti: { uri: `${blueprintOrigin}/m/mcp`, scopes: ["profile"] } }
+}
+const blueprintMetadataUrl = `${blueprintOrigin}/.well-known/oauth-protected-resource/m/mcp`
+
+/** Each request to Blueprint's door and the exact bytes its status line, challenge and body must carry. */
+const blueprintCases: ReadonlyArray<{
+	readonly name: string
+	readonly request: RequestCase["request"]
+	readonly status: number
+	readonly challenge: Challenge
+	readonly body: string
+}> = [
+	{
+		name: "the metadata at /.well-known/oauth-protected-resource/m/mcp: resource /m/mcp, Clerk's instance its server",
+		request: () => Effect.succeed(new Request(blueprintMetadataUrl)),
+		status: 200,
+		challenge: none,
+		body: '{"resource":"https://alphatest.alpha.school/m/mcp","authorization_servers":["https://clerk.alphatest.alpha.school"],"scopes_supported":["profile"],"bearer_methods_supported":["header"]}'
+	},
+	{
+		name: "a call at /m/mcp with no token: 401 naming the metadata URL and scope profile, as v1's door",
+		request: (s) =>
+			Effect.map(toolsList("")(s), (request) => new Request(`${blueprintOrigin}/m/mcp`, request)),
+		status: 401,
+		challenge: exactly(
+			'Bearer resource_metadata="https://alphatest.alpha.school/.well-known/oauth-protected-resource/m/mcp", scope="profile"'
+		),
+		body: '{"_tag":"RequestRefused","kind":"noToken","message":"no Authorization: Bearer token"}'
+	}
+]
+
+/** Blueprint's door answers each request with exactly the bytes alphatest's sign-in reads. */
+export const blueprintsDoorAnswersItsDeclaredPaths = property.exhaust(
+	finite((source) => Arr.getUnsafe(blueprintCases, source.draw(int(0, blueprintCases.length - 1)))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (value) =>
+			Effect.gen(function* () {
+				const answer = yield* workerAnswer(blueprint, value.request)
+				assert.equal(answer.status, value.status, `${value.name}: the status`)
+				assert.equal(
+					answer.headers.get("www-authenticate"),
+					value.challenge.kind === "exactly" ? value.challenge.value : null,
+					`${value.name}: the challenge`
+				)
+				assert.equal(answer.headers.get("content-type"), "application/json", value.name)
+				assert.equal(answer.text, value.body, `${value.name}: the body`)
+			}),
+		show: (value) => value.name,
+		oracle: {
+			kind: "specification",
+			name: "Blueprint's MCP door paths (metis, 14 Dec), v1's door; RFC 9728 §2, §3.1, §5.1"
+		},
+		box: "every request of blueprintCases",
+		kept: [],
+		kills: [
+			{
+				file: "packages/edge/src/oauth/resource.ts",
+				original: "metadataUrl: `${origin}${metadataPrefix}${path}`,",
+				replacement: "metadataUrl: `${origin}${metadataPrefix}`,",
+				why: "The 401 at /m/mcp names the origin's metadata, not /m/mcp's: alphatest's sign-in discovers no resource."
+			}
+		]
+	}
+)
+
+/** A declared resource and its authorization server, and the metadata path it names, or its refusal. */
+interface DeclarationCase {
+	readonly name: string
+	readonly declared: ResourceDeclaration
+	readonly server: string
+	readonly resource:
+		| { readonly kind: "names"; readonly metadataUrl: string }
+		| { readonly kind: "refused" }
+}
+
+const declaring = (
+	name: string,
+	uri: string,
+	resource: DeclarationCase["resource"]
+): DeclarationCase => ({ name, declared: { ...qtiDeclared, uri }, server: issuer, resource })
+
+const refusedCase: DeclarationCase["resource"] = { kind: "refused" }
+
+const declarationCases: ReadonlyArray<DeclarationCase> = [
+	declaring("the fixture's", qtiResource, { kind: "names", metadataUrl }),
+	declaring(
+		"metis's, a path of its own (RFC 9728 §3.1 path insertion)",
+		"https://alphatest.alpha.school/m/mcp",
+		{
+			kind: "names",
+			metadataUrl: "https://alphatest.alpha.school/.well-known/oauth-protected-resource/m/mcp"
+		}
+	),
+	declaring("an origin alone", "https://edge.example", {
+		kind: "names",
+		metadataUrl: "https://edge.example/.well-known/oauth-protected-resource"
+	}),
+	declaring("on a port", "https://edge.example:8443/mcp", {
+		kind: "names",
+		metadataUrl: "https://edge.example:8443/.well-known/oauth-protected-resource/mcp"
+	}),
+	declaring("http", "http://edge.example/mcp/qti", refusedCase),
+	declaring("a trailing slash", "https://edge.example/mcp/qti/", refusedCase),
+	declaring("an origin's trailing slash", "https://edge.example/", refusedCase),
+	declaring("an uppercase host", "https://Edge.example/mcp/qti", refusedCase),
+	declaring("the default port spelled", "https://edge.example:443/mcp/qti", refusedCase),
+	declaring("userinfo", "https://u@edge.example/mcp/qti", refusedCase),
+	declaring("a query", "https://edge.example/mcp/qti?x=1", refusedCase),
+	declaring("a # part", "https://edge.example/mcp/qti#x", refusedCase),
+	declaring("a dot segment", "https://edge.example/mcp/../qti", refusedCase),
+	declaring("under /.well-known", "https://edge.example/.well-known/mcp", refusedCase),
+	{ ...declaring("an http issuer", qtiResource, refusedCase), server: "http://clerk.app.example" },
+	{
+		name: "offline_access required (MCP: SHOULD NOT be in scopes_supported)",
+		declared: { ...qtiDeclared, scopes: ["profile", "offline_access"] },
+		server: issuer,
+		resource: refusedCase
+	},
+	{
+		name: "a scope twice",
+		declared: { ...qtiDeclared, scopes: ["profile", "profile"] },
+		server: issuer,
+		resource: refusedCase
+	},
+	{
+		name: "a scope holding a quote",
+		declared: { ...qtiDeclared, scopes: ['pro"file'] },
+		server: issuer,
+		resource: refusedCase
+	},
+	{
+		name: "an empty scope",
+		declared: { ...qtiDeclared, scopes: [""] },
+		server: issuer,
+		resource: refusedCase
+	}
+]
+
+/** A declaration names a protected resource exactly when its URI, issuer and scopes are canonical. */
+export const aDeclaredResourceIsOneCanonicalResource = property.exhaust(
+	finite((source) =>
+		Arr.getUnsafe(declarationCases, source.draw(int(0, declarationCases.length - 1)))
+	),
+	{
+		needs: {},
+		situations: [],
+		check: () => (value) =>
+			Effect.sync(() => {
+				const read = protectedResource(value.declared, value.server)
+				if (value.resource.kind === "names") {
+					assert.ok(Result.isSuccess(read), `${value.name}: names a resource`)
+					assert.equal(
+						Result.isSuccess(read) ? read.success.metadataUrl : "",
+						value.resource.metadataUrl,
+						value.name
+					)
+				} else {
+					assert.ok(Result.isFailure(read), `${value.name}: refused`)
+				}
+			}),
+		show: (value) => value.name,
+		oracle: {
+			kind: "specification",
+			name: "MCP Canonical Server URI; RFC 9728 §3.1 path insertion and §3.3 identical resource; RFC 6749 §3.3 scope-token"
+		},
+		box: "every declaration of declarationCases",
+		kept: [],
+		kills: []
+	}
+)
+
+/** A mount's resources, each breaking the rule that every MCP endpoint declares one resource at a path of its own. */
+const brokenResources: ReadonlyArray<{ readonly name: string; readonly resources: McpResources }> =
+	[
+		{ name: "the MCP endpoint declares none", resources: { ...resources, endpoints: {} } },
+		{
+			name: "a declaration naming no MCP endpoint",
+			resources: { ...resources, endpoints: { qti: qtiDeclared, other: qtiDeclared } }
+		},
+		{
+			name: "a resource at an HTTP endpoint's path",
+			resources: {
+				...resources,
+				endpoints: { qti: { ...qtiDeclared, uri: `${mcpOrigin}/web/author/Item.list` } }
+			}
+		},
+		{
+			name: "a resource that is no canonical URI",
+			resources: { ...resources, endpoints: { qti: { ...qtiDeclared, uri: `${qtiResource}/` } } }
+		}
+	]
+
+/** Mounting resources that break the rule throws, so the Worker never deploys; the fixture's resources mount. */
+export const aMountDeclaresOneResourcePerMcpEndpoint = property.exhaust(
+	finite((source) =>
+		Arr.getUnsafe(brokenResources, source.draw(int(0, brokenResources.length - 1)))
+	),
+	{
+		needs: {},
+		situations: [],
+		check: () => (value) =>
+			Effect.sync(() => {
+				assert.ok(resourcesRefused(value.resources), `${value.name}: mount throws`)
+				assert.ok(!resourcesRefused(resources), "the fixture's resources mount")
+			}),
+		show: (value) => value.name,
+		oracle: {
+			kind: "specification",
+			name: "host.ts routesOf: one declared resource per MCP endpoint"
+		},
+		box: "every break of brokenResources",
+		kept: [],
+		kills: [
+			{
+				file: "packages/edge/src/host.ts",
+				original: "if (taken(resource.path) || taken(resource.metadataPath)) {",
+				replacement: "if (taken(resource.metadataPath)) {",
+				why: "An MCP endpoint's resource shadows an HTTP endpoint at its path: the colliding mount deploys."
+			}
+		]
+	}
+)
+
+/** A Clerk configuration's Backend API reads, and whether a mount takes them. */
+const backendConfigs: ReadonlyArray<{
+	readonly name: string
+	readonly apiUrl: string
+	readonly organizations: ReadonlyArray<string>
+	readonly mounts: boolean
+}> = [
+	{
+		name: "Clerk's",
+		apiUrl: "https://api.clerk.com",
+		organizations: [staffOrganization],
+		mounts: true
+	},
+	{ name: "no Organization", apiUrl: "https://api.clerk.com", organizations: [], mounts: true },
+	{
+		name: "a /v1 path, which doubles the version",
+		apiUrl: "https://api.clerk.com/v1",
+		organizations: [],
+		mounts: false
+	},
+	{ name: "a trailing slash", apiUrl: "https://api.clerk.com/", organizations: [], mounts: false },
+	{
+		name: "http, the secret key in the clear",
+		apiUrl: "http://api.clerk.com",
+		organizations: [],
+		mounts: false
+	},
+	{
+		name: "an Organization twice",
+		apiUrl: "https://api.clerk.com",
+		organizations: [staffOrganization, staffOrganization],
+		mounts: false
+	},
+	{
+		name: "a path segment for an Organization",
+		apiUrl: "https://api.clerk.com",
+		organizations: [".."],
+		mounts: false
+	},
+	{
+		name: "an empty Organization",
+		apiUrl: "https://api.clerk.com",
+		organizations: [""],
+		mounts: false
+	}
+]
+
+/** A mount takes a Clerk configuration exactly when its API URL is a canonical https origin and its Organizations ids, each once. */
+export const aClerkConfigurationIsReadOnceAtMount = property.exhaust(
+	finite((source) => Arr.getUnsafe(backendConfigs, source.draw(int(0, backendConfigs.length - 1)))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (value) =>
+			Effect.sync(() => {
+				assert.equal(
+					Result.isSuccess(backendConfig(value.apiUrl, value.organizations)),
+					value.mounts,
+					value.name
+				)
+			}),
+		show: (value) => value.name,
+		oracle: {
+			kind: "specification",
+			name: "backend.ts backendConfig: Clerk's Backend API origin and Organization ids"
+		},
+		box: "every configuration of backendConfigs",
+		kept: [],
+		kills: []
+	}
+)
+
+/** A grant's payload: the token claims Clerk verified and the memberships Clerk attests, as the role reads them. */
+interface PayloadCase {
+	readonly name: string
+	readonly grant: string
+	readonly secretKey: string
+	readonly payload:
+		| { readonly kind: "is"; readonly json: string }
+		| { readonly kind: "refused"; readonly refusal: string }
+}
+
+const payloadCases: ReadonlyArray<PayloadCase> = [
+	{
+		name: "a staff member's grant: the grant's claims, and their membership attested with Clerk's role key",
+		grant: grants.staff,
+		secretKey: clerkApi.secretKey,
+		payload: {
+			kind: "is",
+			json: `{"token":{"iss":"${issuer}","sub":"user_2abc","aud":["${qtiResource}"],"scope":"profile email offline_access","exp":1099511627776,"client_id":"client_fixture"},"attested":{"memberships":[{"organization":"${staffOrganization}","role":"org:admin"}]}}`
+		}
+	},
+	{
+		name: "a visitor's grant: no membership, the empty set (no maybe)",
+		grant: grants.visitor,
+		secretKey: clerkApi.secretKey,
+		payload: {
+			kind: "is",
+			json: `{"token":{"iss":"${issuer}","sub":"user_2visitor","aud":["${qtiResource}"],"scope":"profile email offline_access","exp":1099511627776,"client_id":"client_fixture"},"attested":{"memberships":[]}}`
+		}
+	},
+	{
+		name: "a Backend API refusing the edge's secret key is the verifier unavailable, never the grant refused",
+		grant: grants.staff,
+		secretKey: "sk_test_wrong",
+		payload: { kind: "refused", refusal: "verifierUnavailable" }
+	}
+]
+
+/** The attested producer: the payload a grant's caller is decoded from, exactly. */
+export const aGrantsPayloadIsItsClaimsAndItsAttestation = property.exhaust(
+	finite((source) => Arr.getUnsafe(payloadCases, source.draw(int(0, payloadCases.length - 1)))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (value) =>
+			Effect.gen(function* () {
+				const sessions = yield* fixtureSessions(value.secretKey)
+				const resource = yield* Effect.fromResult(protectedResource(qtiDeclared, issuer)).pipe(
+					Effect.orDie
+				)
+				const request = new Request(qtiResource, {
+					method: "POST",
+					headers: { authorization: `Bearer ${value.grant}` }
+				})
+				const read = yield* sessions
+					.mcp(request, resource)
+					.pipe(
+						providing(Layer.merge(clerkCrypto, Layer.succeed(HttpClient.HttpClient, clerkBackend))),
+						Effect.result
+					)
+				if (value.payload.kind === "is") {
+					assert.ok(Result.isSuccess(read), `${value.name}: verified`)
+					assert.equal(
+						Result.isSuccess(read) ? writeJson(read.success) : "",
+						value.payload.json,
+						value.name
+					)
+				} else {
+					assert.equal(
+						Result.isFailure(read) && read.failure._tag === "RequestRefused"
+							? read.failure.kind
+							: "",
+						value.payload.refusal,
+						value.name
+					)
+				}
+			}),
+		show: (value) => value.name,
+		oracle: {
+			kind: "specification",
+			name: "attest.ts principalPayload; RFC 9068 §2.2 claim names"
+		},
+		box: "every grant of payloadCases",
+		kept: [],
+		kills: [
+			{
+				file: "packages/edge/src/oauth/attest.ts",
+				original: 'query: [["user_id", user]],',
+				replacement: "query: [],",
+				why: "The membership read names no user, so Clerk answers the Organization's first member: a visitor is attested another's role."
+			}
+		]
+	}
+)
+
+interface AttestedStaffClaims {
+	readonly Session__sub: string
+	readonly StaffMembership__organization: string
+	readonly StaffMembership__role: "org:member" | "org:admin"
+}
+
+const staffRoleFixture: R.Role<"l__metis__staff", "builder", AttestedStaffClaims> = {
+	login: "l__metis__staff",
+	name: "builder",
+	dbRole: "r__metis__builder",
+	claims: (p) =>
+		R.json.decode(4096, (c) => ({
+			Session__sub: c.text(c.at(p, ["token", "sub"]), 255, ["token", "sub"]),
+			StaffMembership__organization: c.text(c.at(p, ["attested", "organization"]), 255, [
+				"attested",
+				"organization"
+			]),
+			StaffMembership__role: c.handle(
+				c.at(p, ["attested", "role"]),
+				{ "org:member": 0, "org:admin": 1 },
+				["attested", "role"]
+			)
+		})),
+	json: (k) =>
+		R.json.canonical([
+			["Session__sub", R.json.of.text(k.Session__sub)],
+			["StaffMembership__organization", R.json.of.text(k.StaffMembership__organization)],
+			[
+				"StaffMembership__role",
+				R.json.code(k.StaffMembership__role, { "org:member": 0, "org:admin": 1 })
+			]
+		]),
+	admission: { tag: "AllOpen", open: [] }
+}
+
+interface AttestedCase {
+	readonly name: string
+	readonly token: ReadonlyArray<readonly [string, Json]>
+	readonly memberships: ReadonlyArray<{ readonly organization: string; readonly role: string }>
+	readonly expected:
+		| {
+				readonly kind: "encoded"
+				readonly organization: string
+				readonly role: "org:member" | "org:admin"
+		  }
+		| { readonly kind: "refused" }
+}
+
+const attestedCases: ReadonlyArray<AttestedCase> = [
+	{
+		name: "single org:admin membership decodes via attested.memberships",
+		token: [["sub", "user_admin"]],
+		memberships: [{ organization: staffOrganization, role: "org:admin" }],
+		expected: { kind: "encoded", organization: staffOrganization, role: "org:admin" }
+	},
+	{
+		name: "single org:member membership decodes via attested.memberships",
+		token: [["sub", "user_editor"]],
+		memberships: [{ organization: staffOrganization, role: "org:member" }],
+		expected: { kind: "encoded", organization: staffOrganization, role: "org:member" }
+	},
+	{
+		name: "multiple memberships select the matching membership atomically",
+		token: [["sub", "user_multi"]],
+		memberships: [
+			{ organization: "org_other123", role: "org:viewer" },
+			{ organization: staffOrganization, role: "org:admin" }
+		],
+		expected: { kind: "encoded", organization: staffOrganization, role: "org:admin" }
+	},
+	{
+		name: "empty memberships refuse even when token forges organization and role",
+		token: [
+			["sub", "user_forged"],
+			["organization", staffOrganization],
+			["role", "org:admin"]
+		],
+		memberships: [],
+		expected: { kind: "refused" }
+	},
+	{
+		name: "unadmitted membership role refuses",
+		token: [["sub", "user_viewer"]],
+		memberships: [{ organization: staffOrganization, role: "org:viewer" }],
+		expected: { kind: "refused" }
+	}
+]
+
+/**
+ * `callerOf` projects each attested membership in `principalPayload`'s `attested.memberships` onto `attested`
+ * atomically so generated `g.attested` claim decoders (`c.at(p, ["attested", ...])`) accept valid staff memberships
+ * and refuse empty or forged ones.
+ */
+export const callerOfDecodesAttestedMembershipsFromPrincipalPayload = property.exhaust(
+	finite((source) => Arr.getUnsafe(attestedCases, source.draw(int(0, attestedCases.length - 1)))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (value) =>
+			Effect.sync(() => {
+				const payload = principalPayload(jsonObject(value.token), value.memberships)
+				const decoded = callerOf(staffRoleFixture, payload)
+				if (value.expected.kind === "encoded") {
+					assert.equal(decoded.tag, "Encoded", value.name)
+					if (decoded.tag === "Encoded") {
+						assert.equal(
+							decoded.value.claims.StaffMembership__organization,
+							value.expected.organization,
+							`${value.name}: organization`
+						)
+						assert.equal(
+							decoded.value.claims.StaffMembership__role,
+							value.expected.role,
+							`${value.name}: role`
+						)
+					}
+				} else {
+					assert.equal(decoded.tag, "InputRefused", value.name)
+				}
+			}),
+		show: (value) => value.name,
+		oracle: {
+			kind: "specification",
+			name: "authorize.ts callerOf over attest.ts principalPayload attested.memberships"
+		},
+		box: "every attested membership shape in attestedCases",
+		kept: [],
+		kills: [
+			{
+				file: "packages/edge/src/authorize.ts",
+				original: "const [first, ...rest] = attestedViewsOf(payload)",
+				replacement: "const [first, ...rest] = [payload] as const",
+				why: "Without attestedViewsOf, generated g.attested decoders look up attested.role and refuse every attested Clerk membership."
+			}
+		]
+	}
+)
+
+/** Whether `text` is a `user_` Clerk subject id. */
+const isUserSub = (text: string): boolean => Str.startsWith("user_")(text) && text.length > 5
+
+type JsonCheck = Parameters<Parameters<typeof R.json.decode>[1]>[0]
+
+/** Reads `token.sub` and refuses at `["token", "sub"]` unless it is a `user_` id. */
+const readUserSub = (c: JsonCheck, p: JsonObject): string => {
+	const sub = c.text(c.at(p, ["token", "sub"]), 255, ["token", "sub"])
+	if (!isUserSub(sub)) {
+		c.handle("", { user_: 0 }, ["token", "sub"])
+	}
+	return sub
+}
+
+/** Token-only student-style role reading `["token", "sub"]` alone. */
+const studentRoleFixture: R.Role<
+	"l__metis__student",
+	"student",
+	{ readonly Session__sub: string }
+> = {
+	login: "l__metis__student",
+	name: "student",
+	dbRole: "r__metis__student",
+	claims: (p) => R.json.decode(4096, (c) => ({ Session__sub: readUserSub(c, p) })),
+	json: (k) => R.json.canonical([["Session__sub", R.json.of.text(k.Session__sub)]]),
+	admission: { tag: "AllOpen", open: [] }
+}
+
+/** Token-only claims-sum role (metis's SignInSession shape: Verified | Unverified, both reading `token` alone). */
+const signInRoleFixture: R.Role<
+	"l__metis__sign_in",
+	"signIn",
+	| { readonly tag: "Verified"; readonly Session__sub: string; readonly Session__email: string }
+	| { readonly tag: "Unverified"; readonly Session__sub: string }
+> = {
+	login: "l__metis__sign_in",
+	name: "signIn",
+	dbRole: "r__metis__sign_in",
+	claims: (p) =>
+		R.json.decode(4096, (c) =>
+			c.firstArm([
+				[
+					"Verified",
+					(k) => ({
+						Session__sub: readUserSub(k, p),
+						Session__email: k.text(k.at(p, ["token", "email"]), 255, ["token", "email"])
+					})
+				],
+				[
+					"Unverified",
+					(k) => ({
+						Session__sub: readUserSub(k, p)
+					})
+				]
+			])
+		),
+	json: (k) =>
+		R.json.canonicalArm(k, {
+			Verified: (a) => [
+				["Session__arm", "Verified"],
+				["Session__email", R.json.of.text(a.Session__email)],
+				["Session__sub", R.json.of.text(a.Session__sub)]
+			],
+			Unverified: (a) => [
+				["Session__arm", "Unverified"],
+				["Session__sub", R.json.of.text(a.Session__sub)]
+			]
+		}),
+	admission: { tag: "AllOpen", open: [] }
+}
+
+/** Attested staff role enforcing `user_` on `token.sub` beside `attested.organization` and `attested.role`. */
+const strictStaffRoleFixture: R.Role<"l__metis__staff", "builder", AttestedStaffClaims> = {
+	...staffRoleFixture,
+	claims: (p) =>
+		R.json.decode(4096, (c) => ({
+			Session__sub: readUserSub(c, p),
+			StaffMembership__organization: c.text(c.at(p, ["attested", "organization"]), 255, [
+				"attested",
+				"organization"
+			]),
+			StaffMembership__role: c.handle(
+				c.at(p, ["attested", "role"]),
+				{ "org:member": 0, "org:admin": 1 },
+				["attested", "role"]
+			)
+		}))
+}
+
+/** Mixed claims-sum role: an earlier attested `Staff` arm followed by a token-only `Guest` arm. */
+const staffOrGuestRoleFixture: R.Role<
+	"l__metis__mixed",
+	"mixed",
+	| {
+			readonly tag: "Staff"
+			readonly Session__sub: string
+			readonly StaffMembership__role: "org:member" | "org:admin"
+	  }
+	| { readonly tag: "Guest"; readonly Session__sub: string }
+> = {
+	login: "l__metis__mixed",
+	name: "mixed",
+	dbRole: "r__metis__mixed",
+	claims: (p) =>
+		R.json.decode(4096, (c) =>
+			c.firstArm([
+				[
+					"Staff",
+					(k) => ({
+						Session__sub: readUserSub(k, p),
+						StaffMembership__role: k.handle(
+							k.at(p, ["attested", "role"]),
+							{ "org:member": 0, "org:admin": 1 },
+							["attested", "role"]
+						)
+					})
+				],
+				[
+					"Guest",
+					(k) => ({
+						Session__sub: readUserSub(k, p)
+					})
+				]
+			])
+		),
+	json: (k) =>
+		R.json.canonicalArm(k, {
+			Staff: (a) => [
+				["Session__arm", "Staff"],
+				["Session__sub", R.json.of.text(a.Session__sub)],
+				[
+					"StaffMembership__role",
+					R.json.code(a.StaffMembership__role, { "org:member": 0, "org:admin": 1 })
+				]
+			],
+			Guest: (a) => [
+				["Session__arm", "Guest"],
+				["Session__sub", R.json.of.text(a.Session__sub)]
+			]
+		}),
+	admission: { tag: "AllOpen", open: [] }
+}
+
+const forgedAttestedClaims: ReadonlyArray<readonly [string, Json]> = [
+	[
+		"attested",
+		jsonObject([
+			["organization", staffOrganization],
+			["role", "org:admin"]
+		])
+	]
+]
+
+const attestationSurfaces = ["callerPrincipal", "httpEndpoint"] as const
+const attestationRoles = ["student", "signIn", "staff", "staffOrGuest"] as const
+const attestationSubjects = ["user_2abc", "user_2visitor", "user_2leak", "org_2abc"] as const
+const attestationExtras = ["none", "forgedAttested"] as const
+const attestationBackends = ["healthy", "failing503"] as const
+
+interface SessionAttestationInput {
+	readonly surface: (typeof attestationSurfaces)[number]
+	readonly role: (typeof attestationRoles)[number]
+	readonly sub: (typeof attestationSubjects)[number]
+	readonly extra: (typeof attestationExtras)[number]
+	readonly backend: (typeof attestationBackends)[number]
+}
+
+const attestationTokensOnce: Promise<ReadonlyMap<string, string>> = Effect.forEach(
+	Arr.flatMap(attestationSubjects, (sub) =>
+		Arr.map(attestationExtras, (extra) => [sub, extra] as const)
+	),
+	([sub, extra]) =>
+		Effect.map(
+			signedSessionToken(sub, extra === "forgedAttested" ? forgedAttestedClaims : []),
+			(token): readonly [string, string] => [`${sub}:${extra}`, token]
+		)
+).pipe(
+	Effect.map((entries): ReadonlyMap<string, string> => new Map(entries)),
+	Effect.runPromise
+)
+
+const cachedSessionToken = (
+	sub: SessionAttestationInput["sub"],
+	extra: SessionAttestationInput["extra"]
+): Effect.Effect<string> =>
+	Effect.flatMap(
+		Effect.promise(() => attestationTokensOnce),
+		(tokens) => {
+			const found = tokens.get(`${sub}:${extra}`)
+			return found === undefined
+				? Effect.die(`missing test token for ${sub}:${extra}`)
+				: Effect.succeed(found)
+		}
+	)
+
+const countingClient = (
+	mode: SessionAttestationInput["backend"],
+	counter: { calls: number }
+): HttpClient.HttpClient =>
+	HttpClient.make((request, url) => {
+		counter.calls += 1
+		if (mode === "failing503") {
+			return Effect.succeed(
+				HttpClientResponse.fromWeb(
+					request,
+					new Response('{"errors":[]}', {
+						status: 503,
+						headers: { "content-type": "application/json" }
+					})
+				)
+			)
+		}
+		return clerkBackend.execute(request).pipe(Effect.annotateLogs({ url: url.pathname }))
+	})
+
+type AttestationExpectation = {
+	readonly calls: number
+	readonly outcome:
+		| { readonly kind: "ok"; readonly claimsContains: string }
+		| { readonly kind: "refused"; readonly refusal: RefusalKind; readonly status: number }
+}
+
+/**
+ * Specification oracle for session token verification over a Clerk configuration with `organizations:
+ * [staffOrganization]`: forged `attested` claims inside the JWT have zero effect; roles reading `token` alone (and
+ * failing `token.sub` short-circuits) make 0 Clerk calls even during a 503 outage; roles reading `attested` (including
+ * mixed claims sums with an earlier attested arm) make 1 Clerk call and fail closed 503 on outage or leaked
+ * memberships.
+ */
+const expectedAttestation = (input: SessionAttestationInput): AttestationExpectation => {
+	if (!isUserSub(input.sub)) {
+		return { calls: 0, outcome: { kind: "refused", refusal: "forbidden", status: 403 } }
+	}
+	switch (input.role) {
+		case "student":
+			return {
+				calls: 0,
+				outcome: { kind: "ok", claimsContains: `"Session__sub":"${input.sub}"` }
+			}
+		case "signIn":
+			return {
+				calls: 0,
+				outcome: { kind: "ok", claimsContains: '"Session__arm":"Unverified"' }
+			}
+		case "staff":
+			if (input.backend === "failing503" || input.sub === "user_2leak") {
+				return {
+					calls: 1,
+					outcome: { kind: "refused", refusal: "verifierUnavailable", status: 503 }
+				}
+			}
+			return input.sub === "user_2abc"
+				? { calls: 1, outcome: { kind: "ok", claimsContains: '"StaffMembership__role":1' } }
+				: { calls: 1, outcome: { kind: "refused", refusal: "forbidden", status: 403 } }
+		case "staffOrGuest":
+			if (input.backend === "failing503" || input.sub === "user_2leak") {
+				return {
+					calls: 1,
+					outcome: { kind: "refused", refusal: "verifierUnavailable", status: 503 }
+				}
+			}
+			return input.sub === "user_2abc"
+				? { calls: 1, outcome: { kind: "ok", claimsContains: '"Session__arm":"Staff"' } }
+				: { calls: 1, outcome: { kind: "ok", claimsContains: '"Session__arm":"Guest"' } }
+	}
+}
+
+const runCallerPrincipal = (
+	role: SessionAttestationInput["role"],
+	token: string,
+	client: HttpClient.HttpClient
+): Effect.Effect<Result.Result<string, RefusalKind>> => {
+	const mapOutcome = <L extends string, Name extends string, C>(
+		r: R.Role<L, Name, C>
+	): Effect.Effect<Result.Result<string, RefusalKind>> =>
+		Effect.map(callerPrincipalWithClient(r, token, client), (res) =>
+			Result.isSuccess(res)
+				? Result.succeed(res.success.principal.claims)
+				: Result.fail(res.failure.kind)
+		)
+	switch (role) {
+		case "student":
+			return mapOutcome(studentRoleFixture)
+		case "signIn":
+			return mapOutcome(signInRoleFixture)
+		case "staff":
+			return mapOutcome(strictStaffRoleFixture)
+		case "staffOrGuest":
+			return mapOutcome(staffOrGuestRoleFixture)
+	}
+}
+
+const runHttpEndpoint = (
+	role: SessionAttestationInput["role"],
+	token: string,
+	client: HttpClient.HttpClient
+): Effect.Effect<{ readonly status: number; readonly text: string }> => {
+	switch (role) {
+		case "student":
+			return httpEndpointWithClient(studentRoleFixture, token, client)
+		case "signIn":
+			return httpEndpointWithClient(signInRoleFixture, token, client)
+		case "staff":
+			return httpEndpointWithClient(strictStaffRoleFixture, token, client)
+		case "staffOrGuest":
+			return httpEndpointWithClient(staffOrGuestRoleFixture, token, client)
+	}
+}
+
+/**
+ * Session token verification skips Clerk's Backend API (`attestedMemberships`) when a role reads `token` alone
+ * (including token-only claims sums), while every role that reads `attested` (including mixed claims sums with an
+ * attested arm before a token-only arm) calls Clerk, fails closed 503 when Clerk is unavailable or leaks another
+ * user's membership, and refuses forged `attested` claims inside the JWT.
+ */
+export const tokenOnlySessionsSkipClerkAttestationWhileAttestedRolesRequireIt = property.exhaust(
+	finite((source): SessionAttestationInput => ({
+		surface: source.draw(element(attestationSurfaces)),
+		role: source.draw(element(attestationRoles)),
+		sub: source.draw(element(attestationSubjects)),
+		extra: source.draw(element(attestationExtras)),
+		backend: source.draw(element(attestationBackends))
+	})),
+	{
+		needs: {},
+		situations: [],
+		check: () => (value) =>
+			Effect.gen(function* () {
+				const expected = expectedAttestation(value)
+				const label = `${value.surface}/${value.role}/${value.sub}/${value.extra}/${value.backend}`
+				const token = yield* cachedSessionToken(value.sub, value.extra)
+				const counter = { calls: 0 }
+				const client = countingClient(value.backend, counter)
+				if (value.surface === "callerPrincipal") {
+					const read = yield* runCallerPrincipal(value.role, token, client)
+					assert.equal(counter.calls, expected.calls, `${label}: Clerk Backend API calls`)
+					if (expected.outcome.kind === "ok") {
+						assert.ok(Result.isSuccess(read), `${label}: expected success`)
+						if (Result.isSuccess(read)) {
+							assert.ok(
+								Str.includes(expected.outcome.claimsContains)(read.success),
+								`${label}: claims ${read.success}`
+							)
+						}
+					} else {
+						assert.ok(Result.isFailure(read), `${label}: expected refusal`)
+						if (Result.isFailure(read)) {
+							assert.equal(read.failure, expected.outcome.refusal, `${label}: refusal kind`)
+						}
+					}
+					return
+				}
+				const answer = yield* runHttpEndpoint(value.role, token, client)
+				assert.equal(counter.calls, expected.calls, `${label}: Clerk Backend API calls`)
+				if (expected.outcome.kind === "ok") {
+					assert.equal(answer.status, 200, `${label}: status`)
+					const parsed = readJson(answer.text)
+					const claims = parsed.tag === "Read" ? member(parsed.value, "claims") : undefined
+					assert.ok(
+						typeof claims === "string" && Str.includes(expected.outcome.claimsContains)(claims),
+						`${label}: claims ${answer.text}`
+					)
+				} else {
+					assert.equal(answer.status, expected.outcome.status, `${label}: status`)
+					assert.ok(refusal(expected.outcome.refusal)(answer.text), `${label}: ${answer.text}`)
+				}
+			}),
+		show: (value) => `${value.surface}/${value.role}/${value.sub}/${value.extra}/${value.backend}`,
+		oracle: {
+			kind: "specification",
+			name: "sessions.ts sessionDecode and authorize.ts tryTokenOnly: zero-network token-only verification vs Clerk-attested roles"
+		},
+		box: "every combination of surface, role (token-only, claims sum, attested, mixed), subject, forged JWT claims, and Clerk availability",
+		kept: [],
+		kills: [
+			{
+				file: "packages/edge/src/sessions.ts",
+				original: 'if (tried.kind === "done") {',
+				replacement: 'if (tried.kind === "done" && sources.organizations.length < 0) {',
+				why: "A token-only role calls Clerk's Backend API (attestedMemberships) on every session verification, breaking zero-network verification and failing 503 when Clerk is unavailable."
+			},
+			{
+				file: "packages/edge/src/authorize.ts",
+				original: "if (state.readAttested) {",
+				replacement: "if (false) {",
+				why: "A role reading attested claims (or a claims sum with an attested arm before a token-only arm) skips Clerk attestation and refuses or falls back to the wrong arm."
+			},
+			{
+				file: "packages/edge/src/authorize.ts",
+				original: "if (tokenOnlyPayloads.has(payload)) {",
+				replacement: "if (false) {",
+				why: "attestedViewsOf reads payload.members.get('attested') during token-only decoding, falsely triggering Clerk Backend API attestation for every token-only role."
+			}
+		]
+	}
+)

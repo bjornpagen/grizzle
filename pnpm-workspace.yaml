@@ -1,14 +1,7 @@
 packages:
-  # grizzle's packages by name, and each experiment, which is a package of its own until its verdict deletes it
-  # (packages/experiments/<name>); never the directory that holds the experiments.
-  - packages/engine
-  - packages/grizzle
-  - packages/openapi
-  - packages/pg
-  - packages/text
-  # The CLI generator: OpenAPI documents, grizzle's or any other, to standalone Effect CLIs. Nothing imports it.
-  - packages/cli-generator
-  - "packages/experiments/*"
+  # grizzle's packages, each a directory under packages/: v2's API, runtime, edge and oracle as their lanes add them,
+  # the text primitives and the PostgreSQL pin.
+  - "packages/*"
   # The toolchain, the submodule pinned at its commit: its dev tools and testing library join the workspace and run from
   # source, with their own gate, none of grizzle's.
   - vendor/toolchain/packages/devtools
@@ -29,17 +22,15 @@ minimumReleaseAgeExclude:
 overrides:
   "@types/node": "catalog:"
 catalog:
-  "@aws-sdk/rds-signer": 3.1172.0
-  "@clerk/backend": 3.31.1
   "@effect/language-service": ">=0.87.5"
   # Each entry the toolchain's catalog states too is at the toolchain's string, a `>=` or one of its holds, exact, for
   # the reason its pnpm-workspace.yaml gives (the catalog agreement reads them as stated).
   "@effect/platform-node": 4.1.7
   "@effect/tsgo": ">=0.76.2"
   "@effect/vitest": 4.1.7
-  "@hyperjump/json-schema": 1.18.1
   "@types/node": ">=26.6.11"
   "@types/pg": ">=8.23.1"
+  "@types/pg-copy-streams": ">=1.2.5"
   arkregex: ">=0.0.21"
   # Held at its newest 4.1, as the toolchain holds it, @effect/platform-node and @effect/vitest with it.
   effect: 4.1.7
@@ -50,13 +41,13 @@ catalog:
   # Held as the toolchain holds it: 1.97.0 crashes in its range-index traverse.
   oxlint: 1.96.0
   pg: ">=8.23.1"
+  pg-copy-streams: ">=7.0.0"
   # Held as the toolchain holds it: @effect/tsgo 0.76.2 ships tsrs4, tsrs7 and rc.2 alone, and a range takes each tsrs
   # once a day old, which @effect/tsgo may never ship (none of its releases ships rc.1).
   tsrs: 7.1.0-rc.2
   turbo: ">=2.11.14"
   typescript: ">=7.1.1-rc"
   vitest: ">=5.1.2"
-  yaml: 2.9.1
 # arkregex patched as the toolchain patches it (its patches/arkregex.patch, type-only, until upstream takes the draft in
 # upstream/arkregex-test-guard-widened): one patch through the tree (catalog-agreement).
 patchedDependencies:

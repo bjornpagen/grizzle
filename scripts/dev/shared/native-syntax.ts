@@ -1,10 +1,10 @@
 import { DevtoolFailure, failureFrom } from "@bjornpagen/devtools/devtool"
 import { nativeSession, openProject } from "@bjornpagen/devtools/native-api"
+import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 import { Array as Arr, Effect, type Scope, String as Str } from "effect"
 import type { SourceFile } from "typescript/ast"
 import { createFileSystem } from "typescript/fs"
 import type { Diagnostic } from "typescript/sync"
-import { jsonText } from "#compiler/core/trusted.ts"
 
 /**
  * The repository root, three directories above this module, wherever a tool is started from. The dev tools assume
@@ -22,7 +22,7 @@ type SyntaxInput = Readonly<{ file: string; text: string }>
  * An input with its tree, keeping whatever else its caller attached to the input, and its parse errors, none when it
  * parses.
  */
-export type SyntaxSource<I extends SyntaxInput> = I &
+type SyntaxSource<I extends SyntaxInput> = I &
 	Readonly<{ sourceFile: SourceFile; diagnostics: ReadonlyArray<Diagnostic> }>
 
 /** Only parsing happens here: no library, no module resolution, no checking. */

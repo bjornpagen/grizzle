@@ -9,5 +9,10 @@ packages/*/types/
 /.agents/skills/local/*
 /.agents/skills/local-*
 packages/*/out/
-packages/cli-generator/work/
+# A test's report (test/pg/run/den-lease.test.ts writes out/den-load.json): output, never source.
+/out/
 test/*/.layering/
+
+# Idris build outputs
+compiler/**/build/
+packages/engine/targets/

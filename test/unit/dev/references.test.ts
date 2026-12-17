@@ -34,10 +34,10 @@ export const everyCitationOfADocumentByHeadingNamesExactlyOneHeadingOfItsDocumen
 		kept: [],
 		kills: [
 			{
-				file: "docs/reads-and-writes.md",
-				original: "### Places\n",
-				replacement: "### Placing rows\n",
-				why: 'A heading renamed while the sources still cite it, docs/reads-and-writes.md "Places": a citation to a missing heading.'
+				file: "docs/desc.md",
+				original: "## 2. The nodes\n",
+				replacement: "## 2. Its nodes\n",
+				why: 'A heading renamed while the sources still cite it, docs/desc.md "2. The nodes": a citation to a missing heading.'
 			}
 		]
 	})

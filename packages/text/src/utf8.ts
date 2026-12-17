@@ -12,53 +12,66 @@ import { isWellFormedText, proved, type WellFormedText } from "#text/decode.ts"
 import { isHighSurrogate, isLowSurrogate } from "#text/text.ts"
 
 /**
- * A well-formed text written piece by piece, each piece well-formed, so the whole is, since no piece ends with a high
- * surrogate or begins with a low one, so no seam pairs or parts a surrogate: appended in place, never joined anew at
- * each piece. Unchecked: the pieces are the proof.
- */
-export class WellFormedWriter {
-	#text = ""
-
-	/** How many UTF-16 code units the text holds so far. */
-	get length(): number {
-		return this.#text.length
-	}
-
-	append(piece: WellFormedText): void {
-		this.#text += piece
-	}
-
-	/** The text written so far. */
-	text(): WellFormedText {
-		const text = this.#text
-		proved(text)
-		return text
-	}
-}
-
-/**
  * A JSON value (RFC 8259): what JSON text spells, and nothing it cannot. An object member that may be absent is
  * optional, never `undefined`, so a value of this type has exactly one text.
  */
-export type Json =
-	| null
-	| boolean
-	| number
-	| string
-	| ReadonlyArray<Json>
-	| { readonly [member: string]: Json }
+export type Json = null | boolean | number | string | ReadonlyArray<Json> | JsonMembers
+
+/** A JSON object: its members by name, each a JSON value. */
+export type JsonMembers = { readonly [member: string]: Json }
+
+/** Whether a JSON value is an object, of members by name (no array, no null). */
+export const isJsonMembers = (value: Json): value is JsonMembers =>
+	typeof value === "object" && value !== null && !Array.isArray(value)
 
 /**
- * The JSON text of a value, JSON.stringify's, compact, each object's members in the value's own order: the one door
- * every JSON text grizzle and its packages write from a value of their own goes through. Well-formed, since
- * JSON.stringify writes a lone surrogate as its \u escape (ECMA-262 QuoteJSONString, well-formed JSON.stringify), and
- * every other text it writes as it is. Unchecked: JSON.stringify is the proof.
+ * JSON.parse's value is a JSON value: ECMA-262's JSON.parse, given no reviver, builds nothing else. Unchecked:
+ * JSON.parse is the proof.
  */
-export const jsonText = (value: Json): WellFormedText => {
-	const text = JSON.stringify(value)
+const parsedJson: (value: unknown) => asserts value is Json = () => undefined
+
+/** The value a JSON text spells, as JSON.parse reads it; a text that is no JSON throws its SyntaxError. */
+export const jsonValue = (text: string): Json => {
+	const value: unknown = JSON.parse(text)
+	parsedJson(value)
+	return value
+}
+
+/**
+ * How a JSON text is laid out: compact, or a file a person reads, each member and element on its own line indented by
+ * a tab per depth and the text ended by a newline.
+ */
+interface JsonLayout {
+	/** The indent of one depth: none writes the value on one line (ECMA-262 SerializeJSONProperty's gap). */
+	readonly indent: "" | "\t"
+	/** What follows the value. */
+	readonly end: "" | "\n"
+}
+
+/**
+ * The JSON text of a value in a layout, JSON.stringify's, each object's members in the value's own order. Well-formed,
+ * since JSON.stringify writes a lone surrogate as its \u escape (ECMA-262 QuoteJSONString, well-formed JSON.stringify),
+ * and every other text it writes as it is. Unchecked: JSON.stringify is the proof.
+ */
+const laidOut = (value: Json, layout: JsonLayout): WellFormedText => {
+	const text = `${JSON.stringify(value, null, layout.indent)}${layout.end}`
 	proved(text)
 	return text
 }
+
+/**
+ * The JSON text of a value, compact: the one writer every JSON text grizzle and its packages write from a value of
+ * their own goes through, a string's JSON literal among them (which is also its TypeScript, JavaScript and YAML
+ * double-quoted literal).
+ */
+export const jsonText = (value: Json): WellFormedText => laidOut(value, { indent: "", end: "" })
+
+/**
+ * The text of a JSON file a person reads and edits (a package manifest), as pnpm and editors write one: tab-indented,
+ * newline-terminated, its members in the value's own order.
+ */
+export const jsonFileText = (value: Json): WellFormedText =>
+	laidOut(value, { indent: "\t", end: "\n" })
 
 /** How many bytes UTF-8 writes one code point in: a code unit's sequence, or a surrogate pair's. */
 type Width = 1 | 2 | 3 | 4
@@ -100,24 +113,6 @@ export const utf8Length = (text: string): number => {
 		at += unitsOf(width)
 	}
 	return bytes
-}
-
-/**
- * How many code units of a text, from its start, UTF-8 writes in at most `bytes` bytes, whole code points alone (`widthAt`):
- * the longest start of the text no longer than that, which parts no surrogate pair.
- */
-export const unitsWithin = (text: string, bytes: number): number => {
-	let used = 0
-	let at = 0
-	while (at < text.length) {
-		const width = widthAt(text, at)
-		if (used + width > bytes) {
-			return at
-		}
-		used += width
-		at += unitsOf(width)
-	}
-	return at
 }
 
 /**
@@ -253,55 +248,12 @@ const asciiEscapes: ReadonlyArray<string | undefined> = Array.from({ length: 0x8
 )
 
 /**
- * Whether a string holds a code unit JSON.stringify may write other than as itself: an ASCII unit it escapes
- * (asciiEscapes), or any surrogate, which it escapes where the surrogate is lone (ECMA-262 QuoteJSONString), so a
- * string that holds none is its literal's text between its quotation marks. Read unit by unit, at the first such unit.
- */
-const holdsEscapedUnit = (text: string): boolean => {
-	for (let i = 0; i < text.length; i++) {
-		const unit = text.charCodeAt(i)
-		if (
-			unit < 0x80 ? asciiEscapes[unit] !== undefined : isHighSurrogate(unit) || isLowSurrogate(unit)
-		) {
-			return true
-		}
-	}
-	return false
-}
-
-/**
- * `jsonText` of a string, its JSON literal: the string between quotation marks where it holds no unit JSON.stringify
- * may escape (holdsEscapedUnit), so its literal is built without a pass of the serializer, which a canonical text calls
- * for each of its strings; JSON.stringify's where it holds one. Well-formed, since a string with no surrogate is.
- */
-export const jsonStringText = (text: string): WellFormedText => {
-	if (holdsEscapedUnit(text)) {
-		return jsonText(text)
-	}
-	const literal = `"${text}"`
-	proved(literal)
-	return literal
-}
-
-/**
- * A record member's key as a JSON text writes it, its literal (jsonStringText) and the colon after it, as one piece:
- * the key's quoted text where it holds no unit JSON.stringify may escape, so a canonical text writes each of its keys in
- * one append, with no pass of the serializer.
- */
-export const jsonKeyText = (key: string): WellFormedText => {
-	const member = holdsEscapedUnit(key) ? `${jsonText(key)}:` : `"${key}":`
-	proved(member)
-	return member
-}
-
-/**
  * The JSON escape of one UTF-16 code unit inside a string literal, as JSON.stringify writes it (escapedUnit), read from
  * the escapes made once as the module loads, so no escape is spelled again for each unit; none for a unit JSON writes
  * as itself, a surrogate among them, which is escaped only where it is lone (Utf8Writer.jsonString). The one spelling
- * of JSON's escapes: the writer's, and the order of two literals without their texts (engine core/text.ts
- * compareQuoted).
+ * of JSON's escapes.
  */
-export const jsonEscape = (unit: number): string | undefined =>
+const jsonEscape = (unit: number): string | undefined =>
 	unit < 0x80 ? asciiEscapes[unit] : undefined
 
 /** An ASCII text's bytes written into `out` from `to`, one a code unit, and the position past them. */
@@ -437,17 +389,6 @@ export class Utf8Writer {
 		this.#reserve(text.length * utf8UnitMaxBytes)
 		this.#at = writeUtf8(this.#bytes, this.#at, text)
 		this.#units += text.length
-	}
-
-	/**
-	 * Bytes a writer wrote before, a text's UTF-8 of `units` UTF-16 code units, copied as they are: a template's piece
-	 * (core/canonical.ts writeTemplate).
-	 */
-	encoded(bytes: Uint8Array, units: number): void {
-		this.#reserve(bytes.length)
-		this.#bytes.set(bytes, this.#at)
-		this.#at += bytes.length
-		this.#units += units
 	}
 
 	/** An ASCII text's bytes, one a code unit: JSON's punctuation, literals and a number's text. */

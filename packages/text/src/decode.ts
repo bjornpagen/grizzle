@@ -5,10 +5,8 @@
  * character of the text, never stripped (`ignoreBOM`). U+FEFF is a scalar like any other, which a stored text, a JSON
  * body or a token may begin with, and a TextDecoder's defaults would drop it from the start of every decode, so the
  * text read would be another value than the one the bytes hold. It imports nothing and runs wherever JavaScript does, a
- * browser included: the CLI generator carries it into every package it emits as the generated runtime's
- * `runtime/utf8.ts` (packages/cli-generator/src/emit/runtime.ts), where no other module of grizzle-text is, so it is
- * written to the generated runtime's standard, Effect's diagnostics among it. grizzle-text's UTF-8 codec (utf8.ts)
- * writes the texts it reads, and mints the texts it makes by `proved`.
+ * browser included. grizzle-text's UTF-8 codec (utf8.ts) writes the texts it reads, and mints the texts it makes by
+ * `proved`.
  */
 
 declare const wellFormedBrand: unique symbol
@@ -16,8 +14,8 @@ declare const wellFormedBrand: unique symbol
 /**
  * A text of Unicode scalar values alone, no lone surrogate: a text UTF-8 writes (utf8.ts `writeUtf8`) and every text a
  * decode of UTF-8 reads (`utf8Text`). Checked by `isWellFormedText` alone, which a boundary that admits a text, or holds
- * one TypeScript cannot prove, reads; and minted unchecked by `proved` alone, where the making of a text is its proof: the strict decoder's every text here, and utf8.ts's JSON.stringify's (`jsonText`) and
- * text written of well-formed pieces (`WellFormedWriter`).
+ * one TypeScript cannot prove, reads; and minted unchecked by `proved` alone, where the making of a text is its proof:
+ * the strict decoder's every text here, and utf8.ts's JSON.stringify's (`jsonText`).
  */
 export type WellFormedText = string & { readonly [wellFormedBrand]: true }
 

@@ -1,0 +1,10 @@
+GRANT "TimebackLists__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
+GRANT CREATE ON SCHEMA "__grizzle__TimebackLists" TO "TimebackLists__internals";
+CREATE FUNCTION "__grizzle__TimebackLists".record_plan_verdict(p__0 text, p__1 text, p__2 text, p__3 text[]) RETURNS bool LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'INSERT INTO "__grizzle__TimebackLists".plan_verdict AS g__0 (mode, statement, verdict, notes) VALUES (p__0, p__1, p__2, p__3) ON CONFLICT (mode, statement) DO UPDATE SET verdict = excluded.verdict, notes = excluded.notes RETURNING true';
+REVOKE ALL ON FUNCTION "__grizzle__TimebackLists".record_plan_verdict(text, text, text, text[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION "__grizzle__TimebackLists".record_plan_verdict(text, text, text, text[]) TO "l__TimebackLists__timeback_loader_app";
+GRANT EXECUTE ON FUNCTION "__grizzle__TimebackLists".record_plan_verdict(text, text, text, text[]) TO "l__TimebackLists__timeback_writer_app";
+GRANT EXECUTE ON FUNCTION "__grizzle__TimebackLists".record_plan_verdict(text, text, text, text[]) TO "l__TimebackLists__timeback_reader_app";
+ALTER FUNCTION "__grizzle__TimebackLists".record_plan_verdict(text, text, text, text[]) OWNER TO "TimebackLists__internals";
+REVOKE CREATE ON SCHEMA "__grizzle__TimebackLists" FROM "TimebackLists__internals";
+REVOKE "TimebackLists__internals" FROM CURRENT_USER;

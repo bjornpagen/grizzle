@@ -1,0 +1,59 @@
+/** What the codemod leaves as gaps: constructs whose Next counterpart a fact the source does not state decides. */
+
+import * as g from "@bjornpagen/grizzle/schema"
+import { Order, Product, Shop } from "./shop.next.ts"
+
+/** A lock group: v1 states neither its first insert nor its retention. */
+export const rules = [g.lockGroup("Product", { sku: Product.fields.sku }, g.anyFirstInsert, g.keyed, g.kept), __v1_g_mutable__awaits_mutable_relation_under_its_lockGroup(/* v1: g.mutable(Product) */)]
+
+/** Aggregates in a head; a guarded term, which Next writes as a conditional. */
+export const orderCounts = g.query("orderCounts", Shop).rule((r) => {
+	const { sku, at } = r.vars({ order: Order }).order
+	return r.atom(Order, { sku, at }).project({
+		sku,
+		orders: r.count(),
+		atLeastOne: g.greatest(at, g.natural.of(1n)),
+		next: g.cond(g.between(at, 0n, 9n), g.cast(g.natural, g.add((at), 1n)), at)
+	})
+})
+
+/** An attachment of at most one: banned in Next. */
+export const latest = __v1_query_attach_option__awaits_variant_or_fact_relation_no_optional(/* v1: g
+	.query(Shop)
+	.rule((r) => {
+		const { sku } = g.v(Product, "product")
+		return r.match(Product, { sku }).find({ sku })
+	})
+	.attach("order", (p) => g.query(Shop).rule((r) => r.match(Order, { sku: p.sku }).find({ sku: p.sku })), "option") */)
+
+export const remove = g.updateProgram("remove", Shop, g.call, g.transition(Shop).params({ sku: Product.fields.sku }).changes((u, p) => [u.delete(Order, (r, p) => r.atom(Order, { sku: p.sku }).project({ sku: p.sku }))]), [], [], () => [])
+
+/** A workload: its live read becomes a watch, whose freshness v1 never states; its read answered once stays a read. */
+export const clerkWorkload = {
+	ordersNow: g.query("ordersNow", Shop).rule((r) => {
+		const { sku, at } = r.vars({ order: Order }).order
+		return r.atom(Order, { sku, at }).project({ sku, at })
+	}),
+	ordersOnce: g.query("ordersOnce", Shop).rule((r) => {
+			const { sku } = r.vars({ order: Order }).order
+			return r.atom(Order, { sku }).project({ sku })
+		})
+}
+
+/** A read ordered by a factory's terms, and a declared ordered read, each paged in the forms its callers read pages in. */
+const againstOf = { asc: "desc", desc: "asc" } as const
+const listed = g.query("listed", Shop).rule((r) => {
+	const { sku, at } = r.vars({ order: Order }).order
+	return r.atom(Order, { sku, at }).project({ sku, at })
+})
+const listingOf = (queryName: string, pageForm: g.PageForm, order: "asc" | "desc") => g.query(queryName, Shop).rule((r) => {const source = listed.bind({  }); const { row } = r.vars({ row: source }); return r.atom(source, { sku: row.sku, at: row.at }).project({ sku: row.sku, at: row.at }) }).page((h) => [(order === "asc" ? g.asc : g.desc)(h.at), (againstOf[order] === "asc" ? g.asc : g.desc)(h.sku)], pageForm)
+const recent = (queryName: string, pageForm: g.PageForm) => g.query(queryName, Shop).rule((r) => {
+	const { at } = r.vars({ order: Order }).order
+	return r.atom(Order, { at }).project({ at })
+}).page((h) => [g.desc(h.at)], pageForm)
+export const pages = {
+	ordersAsc: listingOf("ordersAsc", g.positioned, "asc"),
+	recent: recent("recent", g.positioned),
+	listedDesc: g.query("listedDesc", Shop).rule((r) => {const source = listed.bind({  }); const { row } = r.vars({ row: source }); return r.atom(source, { sku: row.sku, at: row.at }).project({ sku: row.sku, at: row.at }) }).page(((order: "asc" | "desc") => (h) => [(order === "asc" ? g.asc : g.desc)(h.at)])("desc"), g.positioned)
+}
+export const caller = (name: string) => db.workload[name].once({ window: { anchor: { kind: "at", position: 2 } } })

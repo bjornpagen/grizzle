@@ -26,11 +26,23 @@ export const fileText = (path: string): Effect.Effect<string> =>
 export const directoryEntries = (path: string): Effect.Effect<ReadonlyArray<string>> =>
 	Effect.orDie(files.readDirectory(path, { recursive: true }))
 
+/**
+ * The names of the entries directly under the directory at `path`, files and directories alike, read through Effect's
+ * FileSystem: a listing a run needs and cannot read is a defect of the run, as fileText's is.
+ */
+export const directoryNames = (path: string): Effect.Effect<ReadonlyArray<string>> =>
+	Effect.orDie(files.readDirectory(path))
+
+/** Whether the entry at `path` is a directory, read through Effect's FileSystem. */
+export const isDirectory = (path: string): Effect.Effect<boolean> =>
+	files.stat(path).pipe(
+		Effect.orDie,
+		Effect.map((info) => info.type === "Directory")
+	)
+
 /** `segments` joined into one normalized path, as Effect's Path joins them. */
 export const joinPath = (...segments: ReadonlyArray<string>): string =>
 	Arr.reduce(segments, "", (path, segment) => paths.join(path, segment))
-
-export { paths }
 
 /** The repository's root directory, ending in a slash. */
 export const repoRoot = `${joinPath(import.meta.dirname, "../..")}/`

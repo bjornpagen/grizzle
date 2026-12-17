@@ -1,7 +1,7 @@
 {
 	"name": "@bjornpagen/grizzle-text",
 	"private": true,
-	"description": "grizzle's text primitives and its one regex engine, dependency-free and browser-safe: code point order, UTF-8, SHA-256 and HMAC-SHA-256 and the one framing of byte fields for a digest, XML's whiteSpace collapse and replace, the regex IR, its parsers, automata and printer, and the base they stand on",
+	"description": "grizzle's text primitives, dependency-free and browser-safe: UTF-8 decode, length and writing, NFC's quick check (a fast accept over its code point set), and SHA-256 and HMAC-SHA-256 with the one framing of byte fields for a digest",
 	"license": "0BSD",
 	"author": "Bjorn Pagen <11238136+bjornpagen@users.noreply.github.com>",
 	"type": "module",
@@ -12,18 +12,18 @@
 		"#text/*": "./src/*"
 	},
 	"exports": {
-		"./base64": "./src/base64.ts",
 		"./text": "./src/text.ts",
 		"./nfc": "./src/nfc.ts",
-		"./uri": "./src/uri.ts",
-		"./resource": "./src/resource.ts",
+		"./codepoints": "./src/codepoints.ts",
 		"./utf8": "./src/utf8.ts",
 		"./decode": "./src/decode.ts",
-		"./chunks": "./src/chunks.ts",
+		"./json": "./src/json.ts",
 		"./framing": "./src/framing.ts",
 		"./sha256": "./src/sha256.ts",
-		"./base/*": "./src/base/*.ts",
-		"./regex/*": "./src/regex/*.ts",
+		"./digest": "./src/digest.ts",
+		"./decimal": "./src/decimal.ts",
+		"./protocol": "./src/protocol.ts",
+		"./engine-manifest": "./src/engine-manifest.ts",
 		"./package.json": "./package.json"
 	},
 	"sideEffects": false,

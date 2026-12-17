@@ -26,12 +26,17 @@
 			"dependsOn": ["^source"]
 		},
 		"typecheck": {
-			"description": "Every task's key holds every file its command reads: its package's files, its dependencies' keys, the root's configurations and the tools it runs (globalDependencies): the toolchain's packages (vendor/toolchain/packages, the checker toolchain-typecheck and the lint's preset and plugins among them, its .turbo logs aside) and .gitmodules, which the toolchain reads to tell the submodules' files from the repository's; the compiler and every other package the lockfile resolves turbo keys by itself (the root's external dependencies are in every task's key, a package's own in its tasks'). A key that left out the checker replayed a package's pass after the toolchain moved (TURBO-STALE-PASS, 2026-12-11). pnpm types and pnpm check's typecheck: each project checked from scratch by toolchain-typecheck, which reads no build info (TypeScript 7.1.0-beta's incremental check passed an unused import over an earlier version's build info, METIS-BOOT 2026-11-20; microsoft/TypeScript#64386, #64591). A composite package removes its types/ and checks its own project alone (tsrs -p), against the declarations its references' checks wrote, so it runs after theirs and writes nothing of theirs. Its outputs are the declarations it writes, so a cache hit restores exactly this tree's.",
-			"dependsOn": ["^typecheck"],
+			"description": "Every task's key holds every file its command reads: its package's files, its dependencies' keys, the root's configurations and the tools it runs (globalDependencies): the toolchain's packages (vendor/toolchain/packages, the checker toolchain-typecheck and the lint's preset and plugins among them, its .turbo logs aside) and .gitmodules, which the toolchain reads to tell the submodules' files from the repository's; the compiler and every other package the lockfile resolves turbo keys by itself (the root's external dependencies are in every task's key, a package's own in its tasks'). A key that left out the checker replayed a package's pass after the toolchain moved (TURBO-STALE-PASS, 2026-12-11). pnpm types and pnpm check's typecheck: each project checked from scratch by toolchain-typecheck, which reads no build info (TypeScript 7.1.0-beta's incremental check passed an unused import over an earlier version's build info, METIS-BOOT 2026-11-20; microsoft/TypeScript#64386, #64591). A composite package removes its types/ and checks its own project alone (tsrs -p), against the declarations its references' checks wrote, so it runs after theirs and writes nothing of theirs. Its outputs are the declarations it writes, so a cache hit restores exactly this tree's. A package with schema modules generates first (its own generate task), so the generated declarations its check reads are current; the TypeScript check daemon's verify runs the same task.",
+			"dependsOn": ["^typecheck", "generate"],
 			"outputs": ["types/**"]
 		},
-		"@bjornpagen/grizzle-cli-generator#typecheck": {
-			"description": "The generator's typecheck checks with the root's noEmit: it writes nothing, so there is no output.",
+		"@bjornpagen/grizzle-den-model#typecheck": {
+			"description": "The reference model reads the testing library from source and emits no files.",
+			"dependsOn": ["^source"],
+			"outputs": []
+		},
+		"@bjornpagen/grizzle-oracle#typecheck": {
+			"description": "The oracle checks with the root's noEmit: it writes nothing, so there is no output.",
 			"dependsOn": ["^typecheck"],
 			"outputs": []
 		},
@@ -40,63 +45,88 @@
 			"dependsOn": ["^typecheck"],
 			"outputs": []
 		},
+		"generate": {
+			"description": "`grizzle generate`: runs the package's schema modules, sends their compile inputs to grizzle-compile (packages/engine/src/protocol.ts), and writes the generated pair beside each module (<m>.schema.g.js, <m>.schema.g.d.ts), the openapi/ and mcp/ documents, each installation's admin/<key>.ts and its reports/, deleting the generated files the answer no longer names; it never reads or writes migrations/ (grizzle migrate new drafts there). Its key holds every input of the request: the package's files but those it writes and its migrations, the packages it depends on (^source: the TypeScript API, the command line, and each imported installation's package with its committed interface record), and the engine (the compiler's sources here; a consumer's lockfile holds @bjornpagen/grizzle-engine's version and integrity). A cache hit restores the generated files and deletes none; the generated task refuses a file a restore left stale. A package with schema modules declares a `generate` script; until one does, the task runs nowhere.",
+			"dependsOn": ["^source"],
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"!**/*.schema.g.js",
+				"!**/*.schema.g.d.ts",
+				"!openapi/**",
+				"!mcp/**",
+				"!admin/**",
+				"!reports/**",
+				"!migrations/**",
+				"!grizzle.generated.json",
+				"$TURBO_ROOT$/compiler/**"
+			],
+			"outputs": [
+				"**/*.schema.g.js",
+				"**/*.schema.g.d.ts",
+				"openapi/**",
+				"mcp/**",
+				"admin/**",
+				"reports/**",
+				"grizzle.generated.json"
+			]
+		},
+		"generated": {
+			"description": "`grizzle check` (packages/engine/src/protocol.ts): the same compile as generate, writing nothing, failing when a generated file is missing, differs or is no longer answered. Its key holds generate's inputs and every generated file, so it reruns whenever either changes. A package with schema modules declares a `generated` script.",
+			"dependsOn": ["^source"],
+			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/compiler/**"],
+			"outputs": []
+		},
 		"oxlint": {
 			"dependsOn": ["^source"]
 		},
-		"runtime-gate": {
-			"description": "The CLI generator's runtime gate (packages/cli-generator/scripts/runtime-gate.ts): it generates the runtime-gate fixture, whose operations reach every module of the runtime a generated CLI carries, into a scratch directory, typechecks the generated package against the installed dependencies and lints its sources with the shared lint's import and property bans, which the repository's lint never reads, since the emitter writes each module a generated CLI imports as a string.",
-			"dependsOn": ["^source"]
+		"oracle": {
+			"description": "The two-tier oracle's tier 1 over every corpus entry (packages/oracle, `oracle tier1 all`): the reference (main's frozen compiler at its pinned commit) and the candidate (this checkout's HEAD commit) each compile every entry, fresh and over each committed migration history, and every output must be byte-identical. It lays out commits from git stores and consumers' hubs outside the repository and keeps its runs under ~/.cache/grizzle/oracle, none of which turbo can hash, so it never caches; it runs by hand, outside pnpm check.",
+			"cache": false
 		},
-		"benchmark": {
-			"description": "The CLI generator's benchmark (packages/cli-generator/corpus/tools/benchmark.ts): it generates every corpus specification whose bytes are committed, builds each package against the installed dependencies, compares its verdict byte for byte and runs every command's --help and --dry-run against what its document describes.",
-			"dependsOn": ["^source"]
-		},
-		"corpus": {
-			"description": "The CLI generator's corpus (pnpm --filter @bjornpagen/grizzle-cli-generator corpus): it fetches each pinned public specification, generates and builds its package and compares its verdict byte for byte. It reads the network and its cache of the specifications, so it never caches, and it runs by hand, outside pnpm check.",
-			"cache": false,
-			"passThroughEnv": [
-				"HTTP_PROXY",
-				"HTTPS_PROXY",
-				"NO_PROXY",
-				"ALL_PROXY",
-				"http_proxy",
-				"https_proxy",
-				"no_proxy",
-				"all_proxy"
-			]
+		"oracle-tier2": {
+			"description": "The two-tier oracle's tier 2 over every corpus entry (packages/oracle, `oracle tier2 all`): a PostgreSQL 19 cluster of its own per side and configuration, one installed by each side, compared by catalog and whole-database state digest, and each side's drift and plan over the other's database. It holds clusters and reads stores outside the repository, so it never caches; it runs by hand, outside pnpm check.",
+			"cache": false
 		},
 		"//#typecheck": {
-			"description": "The tooling project (test, bench, scripts) checked alone and from scratch (tsrs -p), against the declarations both packages' checks wrote, so it runs after theirs. It writes nothing. A root task's inputs are the whole repository, the packages and the toolchain included; the root checks but format read no Markdown, so theirs leave it out.",
-			"dependsOn": ["@bjornpagen/grizzle-engine#typecheck", "@bjornpagen/grizzle#typecheck"],
+			"description": "The tooling project (test, scripts, the root's configurations) checked alone and from scratch (tsrs -p), against the declarations grizzle-text's check wrote, so it runs after it. It writes nothing. A root task's inputs are the whole repository, the packages and the toolchain included; the root checks but format read no Markdown, so theirs leave it out.",
+			"dependsOn": ["@bjornpagen/grizzle-text#typecheck"],
 			"inputs": ["$TURBO_DEFAULT$", "!**/*.md"],
 			"outputs": []
 		},
 		"//#oxlint": {
-			"description": "The root lint, then the property that lints probes under oxlint.config.ts's test-tier layering (test/unit/deps/layering.test.ts), which reads the configuration through oxlint, never by import.",
+			"description": "The root lint.",
 			"inputs": ["$TURBO_DEFAULT$", "!**/*.md"]
 		},
 		"//#workspace-gate": {
-			"description": "The toolchain's repository-wide checks (workspace-gate): every tsconfig's Effect plugin block and diagnostics, the Effect-free package's tsconfig and manifest, and the tree's file names, read as JSON and git's file list, never a TypeScript program. Uncached: it reads the whole tree in about a second, which a cache would have to hash.",
+			"description": "The toolchain checks the workspace manifests, TypeScript configurations and file names. compiler/test/negatives.sh checks compile-fail examples and their positive controls across both Idris and TypeScript. These scans read the whole tree and run uncached.",
 			"cache": false
+		},
+		"//#idris": {
+			"description": "The Idris gate builds compiler/grizzle.ipkg with --total and checks its tests and tools against the same package. compiler/test/build.sh uses the pinned Idris 2 in compiler/test/idris2.sh.",
+			"inputs": [
+				"compiler/**",
+				"!compiler/**/build/**",
+				"packages/schema/src/desc.ts",
+				"packages/schema/src/shape.ts",
+				"scripts/codemod/physical-names.ts"
+			],
+			"outputs": [],
+			"passThroughEnv": ["HOME"]
 		},
 		"//#format": {},
 		"//#load": {
 			"description": "toolchain-test load: every test module the runner includes loaded, together in a few processes and alone wherever a shared process cannot vouch for it (a closure holding an import cycle, an import that moved global state, a failure), failing on one that throws as it loads (a const read in its temporal dead zone, an initializer that throws, an export that is no property). Uncached by turbo: toolchain-test keeps each module's pass by its closure hash, so a check loads only what changed.",
 			"cache": false
 		},
-		"//#formats": {
-			"description": "Each file's format holds its roster's chain (record-shape.test.ts, core/crossing.test.ts): every formatted file's shape is the digest of the type it is written from, and each roster of crossings runs from its origin at grizzle 95f9bdfb to this grizzle's format, so no landing moves a file's shape without the crossing from the format it leaves; and the chain steps a record already at this grizzle's format to itself (manifest.test.ts, a crossed draft), so no step rewrites a node of the shape it writes. Uncached by turbo: toolchain-test keeps each property's pass by its closure hash.",
-			"cache": false
-		},
 		"//#documents": {
-			"description": "The properties that read the tree's texts as data, which no test's imports lead to: no file spells a retired name or word (old-names), every citation of a document names one heading of it (references), and the README's examples mirror, generate and check as the code does (test/types/examples blocks, generates and examples). Uncached by turbo: toolchain-test keeps each property's pass by its closure hash and the reads it made.",
+			"description": "The properties that read the tree's texts as data, which no test's imports lead to: every citation of a document names one heading of it (references), no package's source holds an optional member past its bound (optional-members), and each compiler module holds exactly its bound of String-typed positions and raw-Nat id aliases (string-bound). Uncached by turbo: toolchain-test keeps each property's pass by its closure hash and the reads it made.",
 			"cache": false
 		},
 		"//#dead-code": {
 			"inputs": ["$TURBO_DEFAULT$", "!**/*.md"]
 		},
 		"//#architecture": {
-			"description": "fallow's boundaries and cycles over .fallowrc.json, then the properties that read its zones as data (test/unit/entry runtime, domain and dsl, test/unit/cli/entry), which no test's imports lead to, so a zone change cannot land without them. Uncached by turbo: fallow's check takes about a second, and toolchain-test keeps each property's pass by its closure hash and the reads it made.",
+			"description": "fallow's boundaries and cycles over .fallowrc.json. Uncached by turbo: fallow's check takes about a second.",
 			"cache": false
 		},
 		"//#dedupe": {

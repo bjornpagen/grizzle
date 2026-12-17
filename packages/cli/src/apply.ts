@@ -1,0 +1,1421 @@
+/**
+ * `grizzle migrate <config> --lock-wait <seconds>`: applies every installation's committed folders
+ * (`migrations/<root>/<n>_<name>/`, by ordinal) to the database the process's PostgreSQL environment names (PGHOST,
+ * PGDATABASE, ...), over one non-pipelined client, with the history statements of each installation's generated admin
+ * module (`admin/<root>.ts`, packages/run's Admin), in ONE transaction, publishers before their readers (`migrate`).
+ * Each installation's history lock is taken NOWAIT in it, every transaction attempt bounds PostgreSQL lock waits with
+ * `SET LOCAL lock_timeout` (capped per attempt so a pending `ACCESS EXCLUSIVE` DDL request never wedges PostgreSQL's
+ * FIFO lock queue behind a slow reader), and any `55P03` lock refusal (history lock, retirement barrier, or DDL file
+ * lock timeout) rolls back and retries until the lock-wait budget, a monotonic deadline, runs out (`Busy` or
+ * `RetirementBusy`); each installation's recorded
+ * generations are read and held against its folders (every earlier folder's and none of this one's: pending; every
+ * earlier folder's and exactly this one's, its receipts its files': already applied; anything else: Diverged,
+ * refused). A pending folder holds every contract its snapshot accepts and each of its members, writes its generation
+ * (ordinal, folder, contract), runs every file in name order with one receipt each (folder, file, the SHA-256 of its
+ * text), installs the installation under the snapshot's advice mode or moves its state and sets that mode, withdraws
+ * the accepted contracts and accepts the snapshot's. A folder of no file, a restamp, writes its generation alike. The
+ * transaction COMMITs when any folder was pending; when none was, it is a no-op. Any error but the lock's is
+ * answered, never retried.
+ */
+
+import { registerHooks } from "node:module"
+import {
+	type Admin,
+	type AdminHistory,
+	adminConnection,
+	type Connection,
+	type Failure,
+	failureOf,
+	SqlStateCode,
+	sqlStateText
+} from "@bjornpagen/grizzle-run"
+import { compareText, contractId, type Installer } from "@bjornpagen/grizzle-text/protocol"
+import {
+	Array as Arr,
+	Clock,
+	Console,
+	Duration,
+	Effect,
+	FileSystem,
+	Path,
+	Option,
+	Order,
+	Predicate,
+	Result,
+	String as Str
+} from "effect"
+import type { LockWait } from "#cli/command.ts"
+import {
+	AdminUnloaded,
+	Busy,
+	type CliError,
+	ConnectNotGrantable,
+	ExtensionsAbsent,
+	AdvicePreloadMissing,
+	InstallerLacks,
+	type InstallerShortfall,
+	LargeObjectsStored,
+	LockTableShort,
+	type StoredLargeObject,
+	OwnerBridges,
+	cliError,
+	DatabaseFault,
+	Diverged,
+	Leased,
+	RetirementBusy
+} from "#cli/errors.ts"
+import { fileFault, type Installation, installationsOf, textOrder } from "#cli/installations.ts"
+import {
+	applyParallelCrossing,
+	type CrossingExecutionConfig,
+	defaultCrossingExecutionConfig,
+	isParallelCrossing
+} from "#cli/parallel-cross.ts"
+import type { Project } from "#cli/project.ts"
+import { sha256 } from "#cli/sha256.ts"
+
+/** One file of a committed folder, with its receipt's digest. */
+interface FolderFile {
+	readonly file: string
+	readonly text: string
+	readonly digest: string
+}
+
+/** A committed folder: its name and its files in name order, none for a restamp. */
+interface Folder {
+	readonly stated: Stated
+	readonly folder: string
+	readonly files: ReadonlyArray<FolderFile>
+}
+
+/** A receipt as the history holds it and as a folder's file states it. */
+interface Receipt {
+	readonly folder: string
+	readonly file: string
+	readonly digest: string
+}
+
+const receiptsOf = (f: Folder): ReadonlyArray<Receipt> =>
+	Arr.map(f.files, (x) => ({ folder: f.folder, file: x.file, digest: x.digest }))
+
+const sameReceipts = (a: ReadonlyArray<Receipt>, b: ReadonlyArray<Receipt>): boolean =>
+	a.length === b.length &&
+	Arr.every(
+		Arr.zip(a, b),
+		([x, y]) => x.folder === y.folder && x.file === y.file && x.digest === y.digest
+	)
+
+/** The SHA-256 of a text's UTF-8 bytes, in lower-case hex: a receipt's digest. */
+const sha256Hex = (text: string): string => sha256(new TextEncoder().encode(text)).toHex()
+
+/** Each committed folder of `root`, by ordinal, each with its files in name order (none for a restamp). */
+const foldersOf = (
+	project: Project,
+	installation: Installation
+): Effect.Effect<ReadonlyArray<Folder>, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		const at = `migrations/${installation.root}`
+		const dir = path.join(project.root, at)
+		const folders: Array<Folder> = []
+		if (Arr.isReadonlyArrayEmpty(installation.folders)) {
+			return yield* cliError(new Diverged({ at, detail: "no committed migration to apply" }))
+		}
+		for (const committed of installation.folders) {
+			const { folder } = committed
+			const stated = yield* statedOf(committed, folders)
+			const listed = yield* fs
+				.readDirectory(path.join(dir, folder))
+				.pipe(Effect.mapError(fileFault(`${at}/${folder}`)))
+			const names = Arr.sort(listed, textOrder)
+			const files: Array<FolderFile> = []
+			for (const file of Arr.filter(names, Str.endsWith(".sql"))) {
+				const text = yield* fs
+					.readFileString(path.join(dir, folder, file))
+					.pipe(Effect.mapError(fileFault(`${at}/${folder}/${file}`)))
+				const digest = sha256Hex(text)
+				files.push({ file, text, digest })
+			}
+			folders.push({ folder, files, stated })
+		}
+		return folders
+	})
+
+const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
+	Predicate.isObject(v) && !Arr.isArray(v)
+
+/** A thrown value's message, read without trusting its realm. */
+const messageOf = (e: unknown): string =>
+	isRecord(e) && typeof e["message"] === "string" ? e["message"] : String(e)
+
+const isStatementRecord = (v: unknown): boolean =>
+	isRecord(v) && typeof v["name"] === "string" && typeof v["text"] === "string"
+
+const isUtilityRecord = (v: unknown): boolean => isRecord(v) && typeof v["utility"] === "string"
+
+const historyStatementKeys = [
+	"lockCapacity",
+	"extensionsAbsent",
+	"installer",
+	"unadministered",
+	"largeObjects",
+	"ownerForeign",
+	"applied",
+	"receipt",
+	"install",
+	"fence",
+	"rollback",
+	"serveFromReady",
+	"serveRetry",
+	"adviceMode",
+	"withdraw",
+	"accept",
+	"contract",
+	"member",
+	"generation",
+	"live",
+	"drain",
+	"connectGrantable",
+	"installation",
+	"accepted",
+	"generations",
+	"members"
+] as const
+
+const isAdminHistory = (v: unknown): boolean => {
+	if (!isRecord(v)) {
+		return false
+	}
+	const retirement = v["retirement"]
+	return (
+		typeof v["migrationLocks"] === "number" &&
+		Number.isSafeInteger(v["migrationLocks"]) &&
+		v["migrationLocks"] >= 0 &&
+		isUtilityRecord(v["lock"]) &&
+		isRecord(retirement) &&
+		isUtilityRecord(retirement["lock"]) &&
+		Arr.every(historyStatementKeys, (k) => isStatementRecord(v[k]))
+	)
+}
+
+/** Validates that a loaded `admin/<root>.ts` export holds a complete `grizzle.admin` v3 record and all history statements. */
+export const isAdmin = (v: unknown): v is Admin =>
+	isRecord(v) &&
+	v["format"] === "grizzle.admin" &&
+	v["version"] === 3 &&
+	typeof v["root"] === "string" &&
+	typeof v["internals"] === "string" &&
+	typeof v["position"] === "number" &&
+	Number.isSafeInteger(v["position"]) &&
+	isAdminHistory(v["history"])
+
+/**
+ * The installation's generated admin module, `admin/<root>.ts`, imported by the one fixed specifier `grizzle:admin`
+ * (a resolve hook registered for this import alone, as the configuration's): its export `admin`, an Admin of `root`.
+ */
+const adminOf = (project: Project, root: string): Effect.Effect<Admin, CliError, Path.Path> =>
+	Effect.gen(function* () {
+		const path = yield* Path.Path
+		const at = `admin/${root}.ts`
+		const url = (yield* path.toFileUrl(path.join(project.root, at)).pipe(
+			Effect.mapError((e) =>
+				cliError(
+					new AdminUnloaded({
+						at,
+						detail: `does not load: ${e.message}; run grizzle generate`
+					})
+				)
+			)
+		)).href
+		const loaded = yield* Effect.tryPromise({
+			try: () => {
+				const hook = registerHooks({
+					resolve: (specifier, context, nextResolve) =>
+						specifier === "grizzle:admin" && context.parentURL === import.meta.url
+							? nextResolve(url, context)
+							: nextResolve(specifier, context)
+				})
+				return import("grizzle:admin").finally(() => hook.deregister())
+			},
+			catch: (e) =>
+				cliError(
+					new AdminUnloaded({
+						at,
+						detail: `does not load: ${messageOf(e)}; run grizzle generate`
+					})
+				)
+		})
+		const value: unknown = loaded.admin
+		if (!isAdmin(value) || value.root !== root) {
+			return yield* cliError(
+				new AdminUnloaded({
+					at,
+					detail: `its export admin is no grizzle.admin version 3 of ${root}; run grizzle generate`
+				})
+			)
+		}
+		return value
+	})
+
+/** A database failure, as the command line's fault: what was being done, and the server's SQLSTATE and message. */
+const faultOf = (what: string, failure: Failure): CliError =>
+	cliError(
+		new DatabaseFault({
+			detail: `${what}: ${failure.tag === "Lost" ? failure.message : `${sqlStateText(failure.code)} ${failure.message}`}`
+		})
+	)
+
+const databaseFault =
+	(what: string) =>
+	(e: unknown): CliError =>
+		faultOf(what, failureOf(e))
+
+/** A statement of no parameters (a folder's file, a transaction's control, a history read), its rows' text cells. */
+const utility = (db: Connection, what: string, text: string) =>
+	Effect.tryPromise({ try: () => db.utility(text), catch: databaseFault(what) })
+
+/** A statement with parameters, as the unnamed statement. */
+const statement = (db: Connection, what: string, text: string, values: ReadonlyArray<string>) =>
+	Effect.tryPromise({ try: () => db.statement("", text, values), catch: databaseFault(what) })
+
+/**
+ * What asking one installation's history lock NOWAIT met, inside the migration's one transaction: the lock; another
+ * session holding it (55P03), the one refusal the wait retries; or no installation's internals yet, their schema or a
+ * table of it missing (3F000, 42P01): a fresh installation.
+ */
+type Asked = "locked" | "held" | "fresh"
+
+/** What the history lock's refusal means: held, fresh, or the database's fault. */
+const lockRefusal =
+	(root: string) =>
+	(failure: Failure): Effect.Effect<Exclude<Asked, "locked">, CliError> => {
+		if (failure.tag === "Server" && failure.code.tag === SqlStateCode.LockNotAvailable) {
+			return Effect.succeed("held")
+		}
+		if (
+			failure.tag === "Server" &&
+			(failure.code.tag === SqlStateCode.InvalidSchemaName ||
+				failure.code.tag === SqlStateCode.UndefinedTable)
+		) {
+			return Effect.succeed("fresh")
+		}
+		return Effect.fail(faultOf(`${root}: taking the history lock`, failure))
+	}
+
+/**
+ * The history lock of one installation, taken NOWAIT under a savepoint of the migration's one transaction, so a refusal
+ * ends only the savepoint: locked; held by another session; or fresh, the installation's internals not there yet.
+ */
+const lockOf = (db: Connection, root: string, h: AdminHistory): Effect.Effect<Asked, CliError> =>
+	Effect.gen(function* () {
+		yield* utility(db, `${root}: marking the lock's savepoint`, "SAVEPOINT grizzle__lock")
+		const asked = yield* Effect.tryPromise({
+			try: () => db.utility(h.lock.utility),
+			catch: failureOf
+		}).pipe(Effect.as<Asked>("locked"), Effect.catch(lockRefusal(root)))
+		if (asked !== "locked") {
+			yield* utility(db, `${root}: undoing a refused lock`, "ROLLBACK TO SAVEPOINT grizzle__lock")
+		}
+		yield* utility(db, `${root}: releasing the lock's savepoint`, "RELEASE SAVEPOINT grizzle__lock")
+		return asked
+	})
+
+/**
+ * The owner fence, first in the migration's transaction and before any lock: a role that owns anything outside the
+ * installations the transaction migrates would bridge two installations by ownership (GZ0924).
+ */
+const fenced = (db: Connection, root: string, h: AdminHistory): Effect.Effect<void, CliError> =>
+	Effect.gen(function* () {
+		const foreign = yield* statement(
+			db,
+			`${root}: reading what its role owns outside it`,
+			h.ownerForeign.text,
+			[]
+		)
+		const schemas = Arr.map(foreign.rows, (row) => row[0] ?? "")
+		if (Arr.isReadonlyArrayNonEmpty(schemas)) {
+			return yield* cliError(new OwnerBridges({ at: root, foreign: schemas }))
+		}
+	})
+
+/**
+ * The superuser-only extensions an installation's types live in, read before the migration's transaction begins: only a
+ * superuser creates one, so a folder whose own CREATE EXTENSION would fail mid-transaction is refused first, naming
+ * each (GZ0925).
+ */
+const extensionsPresent = (
+	db: Connection,
+	root: string,
+	h: AdminHistory
+): Effect.Effect<void, CliError> =>
+	Effect.gen(function* () {
+		const absent = yield* statement(
+			db,
+			`${root}: reading which superuser-only extensions its database lacks`,
+			h.extensionsAbsent.text,
+			[]
+		)
+		const missing = Arr.map(absent.rows, (row) => ({
+			extension: row[0] ?? "",
+			schema: row[1] ?? ""
+		}))
+		if (Arr.isReadonlyArrayNonEmpty(missing)) {
+			return yield* cliError(new ExtensionsAbsent({ at: root, missing }))
+		}
+	})
+
+/**
+ * Whether an installation is installed, read before BEGIN: its applied receipts answer, or its internals' schema or
+ * history table is missing (3F000, 42P01), a fresh installation.
+ */
+const isFresh = (db: Connection, root: string, h: AdminHistory): Effect.Effect<boolean, CliError> =>
+	Effect.tryPromise({ try: () => db.statement("", h.applied.text, []), catch: failureOf }).pipe(
+		Effect.as(false),
+		Effect.catch((failure) =>
+			failure.tag === "Server" &&
+			(failure.code.tag === SqlStateCode.InvalidSchemaName ||
+				failure.code.tag === SqlStateCode.UndefinedTable)
+				? Effect.succeed(true)
+				: Effect.fail(faultOf(`${root}: reading whether it is installed`, failure))
+		)
+	)
+
+/**
+ * A first install's lock demand held against the server's whole lock table, before BEGIN: the sum of the fresh
+ * installations' migrationLocks (each exactly what its first install holds, the compiler's Migrate.Demand) against the
+ * table's capacity (lockCapacity, PostgreSQL 19's NLOCKENTS, every transaction's together). Past it no server state
+ * could run the install, so it is refused (LockTableShort); below it the transaction runs, and where live sessions crowd
+ * the table PostgreSQL's own 53200 rolls it back whole. An installed installation's pending folders take what their own
+ * statements lock, far below any table that holds its first install, so it adds nothing here.
+ */
+const lockTableHolds = (
+	db: Connection,
+	byRoot: ReadonlyArray<Loaded>
+): Effect.Effect<void, CliError> =>
+	Effect.gen(function* () {
+		const first = byRoot[0]
+		if (first === undefined) {
+			return
+		}
+		let demand = 0
+		for (const l of byRoot) {
+			if (yield* isFresh(db, l.root, l.admin.history)) {
+				demand += l.admin.history.migrationLocks
+			}
+		}
+		if (demand === 0) {
+			return
+		}
+		const read = yield* statement(
+			db,
+			"reading the lock table's capacity",
+			first.admin.history.lockCapacity.text,
+			[]
+		)
+		const capacity = Number(read.rows[0]?.[0] ?? "0")
+		if (demand > capacity) {
+			return yield* cliError(new LockTableShort({ demand, capacity }))
+		}
+	})
+
+/** One contract the committed snapshot accepts: its id and each login's member, every digest in lower-case hex. */
+interface Contract {
+	readonly id: string
+	readonly members: ReadonlyArray<Readonly<{ login: string; member: string }>>
+}
+
+/**
+ * What the installation's committed snapshot (`migrations/<root>/<n>_<name>/snapshot.json`, the engine's format, version 5) says a
+ * pending folder serves: its generation (the ordinal of the folder that wrote it and the contract it serves), every
+ * contract it accepts, and the advice mode its plans were made under, as the installation table holds it (Off, On).
+ */
+interface Stated {
+	readonly ordinal: bigint
+	readonly contract: string
+	readonly accepted: ReadonlyArray<Contract>
+	readonly advice: "Off" | "On"
+	/** The roles the snapshot's objects create, by name: the installation's own. */
+	readonly roles: ReadonlyArray<string>
+}
+
+const memberAt = (v: unknown, key: string): unknown =>
+	Predicate.isObject(v) && Predicate.hasProperty(v, key) ? v[key] : undefined
+
+/** The digits a digest's lower-case hex is written in. */
+const HEX = "0123456789abcdef"
+
+/** A SHA-256 digest's text: 64 lower-case hex digits. */
+const isHex32 = (v: unknown): v is string =>
+	typeof v === "string" &&
+	v.length === 64 &&
+	Arr.every(Str.split("")(v), (c) => Str.includes(c)(HEX))
+
+const contractOf = (v: unknown): Contract | undefined => {
+	const id = memberAt(v, "id")
+	const members = memberAt(v, "members")
+	if (!isHex32(id) || !Arr.isArray(members) || Arr.isReadonlyArrayEmpty(members)) {
+		return undefined
+	}
+	const read: Array<Readonly<{ login: string; member: string }>> = []
+	for (const m of members) {
+		const login = memberAt(m, "login")
+		const member = memberAt(m, "member")
+		const last = Arr.last(read)
+		if (
+			typeof login !== "string" ||
+			!isHex32(member) ||
+			(last._tag === "Some" && compareText(last.value.login, login) !== -1)
+		) {
+			return undefined
+		}
+		read.push({ login, member })
+	}
+	const digest = contractId(
+		Arr.map(read, (m) => ({ login: m.login, member: Uint8Array.fromHex(m.member) }))
+	)
+	return id === digest ? { id, members: read } : undefined
+}
+
+/** Each folder serves its own contract and may keep exactly its immediate predecessor's contract. */
+const statedOf = (
+	committed: Installation["folders"][number],
+	earlier: ReadonlyArray<Folder>
+): Effect.Effect<Stated, CliError> =>
+	Effect.gen(function* () {
+		const { snapshot: file, value: snapshot, ordinal } = committed
+		const prior = Arr.last(earlier)
+		const generation = memberAt(snapshot, "generation")
+		const contract = memberAt(generation, "contract")
+		const advice = memberAt(snapshot, "adviceMode")
+		const listed = memberAt(snapshot, "accepted")
+		const accepted = Arr.isArray(listed) ? Arr.map(listed, contractOf) : []
+		const contracts = Arr.filter(accepted, Predicate.isNotUndefined)
+		const objects = memberAt(snapshot, "objects")
+		const roles = Arr.filterMap(Arr.isArray(objects) ? objects : [], (o) => {
+			const key = memberAt(o, "key")
+			const parts = memberAt(key, "parts")
+			const name = Arr.isArray(parts) ? parts[0] : undefined
+			return memberAt(key, "class") === "role" && typeof name === "string"
+				? Result.succeed(name)
+				: Result.failVoid
+		})
+		return isHex32(contract) &&
+			(advice === "off" || advice === "on") &&
+			Arr.isArray(objects) &&
+			Arr.isArray(listed) &&
+			contracts.length === accepted.length &&
+			Arr.every(contracts, (c, index) => {
+				const previous = contracts[index - 1]
+				return (
+					(previous === undefined || previous.id < c.id) &&
+					(c.id === contract || (prior._tag === "Some" && prior.value.stated.contract === c.id))
+				)
+			}) &&
+			Arr.some(contracts, (c) => c.id === contract)
+			? {
+					ordinal,
+					contract,
+					accepted: contracts,
+					advice: advice === "off" ? "Off" : "On",
+					roles
+				}
+			: yield* cliError(
+					new Diverged({
+						at: file,
+						detail:
+							"expected the current contract and at most its predecessor, with ordered members matching each digest and a valid advice mode"
+					})
+				)
+	})
+
+/** The decision a folder's recorded generations make under the lock. */
+type Decision = "pending" | "applied"
+
+/** A digest as a bytea parameter's text. */
+const bytea = (hex: string): string => `\\x${hex}`
+
+/** A bytea cell's text (`\x` and its hex) as the digest's lower-case hex. */
+const hexOf = (cell: string): string => (Str.startsWith("\\x")(cell) ? Str.slice(2)(cell) : cell)
+
+/**
+ * Under the history lock each accepted contract must hold exactly its snapshot's login-to-member map.
+ * A contract may return after withdrawal. Its insert preserves existing rows, so the rows must agree
+ * before committing as well as on a repeat. Withdrawn contracts otherwise remain history.
+ */
+const holdsMembers = (
+	db: Connection,
+	h: AdminHistory,
+	at: string,
+	stated: Stated
+): Effect.Effect<void, CliError> =>
+	Effect.gen(function* () {
+		const missing = new Map<string, Map<string, string>>()
+		const differs = (id: string) =>
+			cliError(
+				new Diverged({ at, detail: `contract ${id}'s members differ from the committed snapshot` })
+			)
+		for (const c of stated.accepted) {
+			const members = new Map(Arr.map(c.members, (m) => [m.login, m.member] as const))
+			missing.set(c.id, members)
+		}
+		const held = yield* statement(db, `${at}: reading the contract members`, h.members.text, [])
+		for (const [contract, login, member] of held.rows) {
+			if (contract === undefined || login === undefined || member === undefined) {
+				return yield* cliError(new Diverged({ at, detail: "incomplete contract member" }))
+			}
+			const id = hexOf(contract)
+			const members = missing.get(id)
+			if (members !== undefined) {
+				if (members.get(login) !== hexOf(member)) {
+					return yield* differs(id)
+				}
+				members.delete(login)
+			}
+		}
+		for (const [id, members] of missing) {
+			if (members.size !== 0) {
+				return yield* differs(id)
+			}
+		}
+	})
+
+/**
+ * The longest one attempt of `grizzle migrate` may wait in PostgreSQL's lock queue (`SET LOCAL lock_timeout`): a
+ * pending `ACCESS EXCLUSIVE` DDL request sits behind any active reader and blocks every incoming query behind it in
+ * PostgreSQL's FIFO lock queue, so each attempt yields after at most this window, rolls back (releasing waiting
+ * application queries), and retries cleanly within the caller's `--lock-wait` budget.
+ *
+ * @limitKind provisional
+ * @owner grizzle's migration applier (packages/cli/src/apply.ts)
+ * @unit milliseconds
+ * @scope one transaction attempt's PostgreSQL `SET LOCAL lock_timeout` inside `migrate`
+ * @guards without a per-attempt cap below `--lock-wait`, an `ACCESS EXCLUSIVE` DDL statement behind a slow reader
+ *   holds PostgreSQL's FIFO lock queue for the whole `--lock-wait` (or forever when unset), stalling production traffic
+ * @measure run an `ACCESS EXCLUSIVE` DDL migration against a populated PostgreSQL 19 table under steady read/write
+ *   traffic beside a 5 s slow reader at 100, 250, 500, 1_000 and 2_000 ms attempt caps and keep the largest cap whose
+ *   p99 application query stall stays under the login SLA
+ * @origin PGL-04 pre-go-live lock safety audit (06-grizzle-apply-lock-timeout-and-retirement-retry.patch)
+ * @recorded 2026-12-15
+ */
+const attemptLockTimeoutMaxMillis = 1_000
+
+const nanosPerMillisecond = 1_000_000n
+
+/**
+ * Linear step per lock refusal when backing off between `grizzle migrate` retry attempts so contention does not
+ * spin at 1 ms intervals and flood PostgreSQL with aborted transactions.
+ *
+ * @limitKind provisional
+ * @owner grizzle's migration applier (packages/cli/src/apply.ts)
+ * @unit milliseconds
+ * @scope sleep increment per consecutive `55P03` lock refusal inside `migrate`'s retry loop
+ * @guards a 1 ms fixed sleep spins up to 1,000 aborted transactions/sec under sustained lock contention
+ * @measure contend `grizzle migrate --lock-wait 10` against a 3 s holder at 1, 5, 10 and 25 ms linear steps and
+ *   keep the smallest step whose aborted transaction rate stays below 50/s while adding < 50 ms post-release latency
+ * @origin PGL-05 pre-go-live CLI hardening audit (03-cli-apply-safety-and-hardening.patch)
+ * @recorded 2026-12-15
+ */
+const retryPauseStepMillis = 5
+
+/**
+ * Maximum pause between consecutive `grizzle migrate` lock-wait retry attempts so sustained contention caps
+ * transaction churn while still waking promptly when the blocking lock releases.
+ *
+ * @limitKind provisional
+ * @owner grizzle's migration applier (packages/cli/src/apply.ts)
+ * @unit milliseconds
+ * @scope maximum sleep between consecutive `55P03` retry attempts inside `migrate`
+ * @guards unbounded backoff misses short release windows within `--lock-wait`; too small a cap hammers PostgreSQL
+ * @measure contend `grizzle migrate --lock-wait 10` against a 5 s holder at 25, 50, 100 and 250 ms pause caps and
+ *   keep the largest cap whose post-release acquisition latency stays under 150 ms
+ * @origin PGL-05 pre-go-live CLI hardening audit (03-cli-apply-safety-and-hardening.patch)
+ * @recorded 2026-12-15
+ */
+const retryPauseMaxMillis = 100
+
+const retryPauseMaxSteps = Math.ceil(retryPauseMaxMillis / retryPauseStepMillis)
+
+/**
+ * Pause duration in nanoseconds before the next migration lock-wait retry after `refusals` prior refusals (0-based):
+ * scales linearly by `retryPauseStepMillis` up to `retryPauseMaxMillis`, clamped to `[0, remainingNanos]`.
+ */
+export const retryPauseNanos = (refusals: number, remainingNanos: bigint): bigint => {
+	if (remainingNanos <= 0n) {
+		return 0n
+	}
+	const steps =
+		refusals < 0 ? 1 : refusals + 1 < retryPauseMaxSteps ? refusals + 1 : retryPauseMaxSteps
+	const pauseNanos = BigInt(steps * retryPauseStepMillis) * nanosPerMillisecond
+	return pauseNanos < remainingNanos ? pauseNanos : remainingNanos
+}
+
+/**
+ * One attempt's `SET LOCAL lock_timeout` in milliseconds: at least 1 ms (never 0, which disables PostgreSQL's
+ * `lock_timeout`) and at most `attemptLockTimeoutMaxMillis`.
+ */
+export const attemptLockTimeoutMillis = (remainingNanos: bigint): number => {
+	const remainingMillis = remainingNanos / nanosPerMillisecond
+	if (remainingMillis <= 1n) {
+		return 1
+	}
+	const maxMillis = BigInt(attemptLockTimeoutMaxMillis)
+	return Number(remainingMillis < maxMillis ? remainingMillis : maxMillis)
+}
+
+const isLockNotAvailable = (failure: Failure): boolean =>
+	failure.tag === "Server" && failure.code.tag === SqlStateCode.LockNotAvailable
+
+/**
+ * What a pending folder writes, in its transaction, beside its files: every contract the snapshot accepts and each of
+ * its members, the folder's generation, one receipt per file (its ordinal the history's next, `first` the first's),
+ * the files themselves in name order, and, after `serve` (the installation's install or state move), the accepted
+ * contracts withdrawn and the snapshot's accepted.
+ */
+const writeFolder = (
+	db: Connection,
+	root: string,
+	h: AdminHistory,
+	f: Folder,
+	stated: Stated,
+	first: number,
+	serve: Effect.Effect<void, CliError>
+): Effect.Effect<void, CliError> =>
+	Effect.gen(function* () {
+		const at = `migrations/${root}/${f.folder}`
+		for (const x of f.files) {
+			yield* Effect.tryPromise({
+				try: () => db.utility(x.text),
+				catch: failureOf
+			}).pipe(
+				Effect.catch((failure) =>
+					isLockNotAvailable(failure)
+						? cliError(new Busy({ root, refusals: 1 }))
+						: Effect.fail(faultOf(`${at}/${x.file}`, failure))
+				)
+			)
+		}
+		for (const c of stated.accepted) {
+			yield* statement(db, `${root}: holding the contract ${c.id}`, h.contract.text, [bytea(c.id)])
+			for (const m of c.members) {
+				yield* statement(db, `${root}: holding ${m.login}'s member of ${c.id}`, h.member.text, [
+					bytea(c.id),
+					m.login,
+					bytea(m.member)
+				])
+			}
+		}
+		yield* statement(db, `${root}: recording ${f.folder}'s generation`, h.generation.text, [
+			String(stated.ordinal),
+			f.folder,
+			bytea(stated.contract)
+		])
+		for (const [n, r] of receiptsOf(f).entries()) {
+			yield* statement(db, `${root}: recording ${r.file}`, h.receipt.text, [
+				String(first + n),
+				r.folder,
+				r.file,
+				bytea(r.digest)
+			])
+		}
+		yield* serve
+		yield* statement(db, `${root}: withdrawing the accepted contracts`, h.withdraw.text, [])
+		for (const c of stated.accepted) {
+			yield* statement(db, `${root}: accepting ${c.id}`, h.accept.text, [bytea(c.id)])
+		}
+		yield* holdsMembers(db, h, at, stated)
+	})
+
+/**
+ * The last folder applied to the database must still hold under this lock, including its contracts, members and
+ * advice mode. Only a pending successor may resume from Migrating. The checked state selects its transition.
+ */
+const holdsStated = (
+	db: Connection,
+	root: string,
+	h: AdminHistory,
+	at: string,
+	stated: Stated,
+	generations: ReadonlyArray<ReadonlyArray<string>>,
+	action: "repeat" | "advance"
+): Effect.Effect<AdminHistory["serveFromReady"], CliError> =>
+	Effect.gen(function* () {
+		const accepted = yield* statement(
+			db,
+			`${root}: reading the accepted contracts`,
+			h.accepted.text,
+			[]
+		)
+		const installation = yield* statement(
+			db,
+			`${root}: reading the installation`,
+			h.installation.text,
+			[]
+		)
+		const [contract = ""] = Arr.lastNonEmpty([[], ...generations])
+		const ids = Arr.map(accepted.rows, ([id = ""]) => hexOf(id))
+		const wanted = Arr.sort(
+			Arr.map(stated.accepted, (c) => c.id),
+			Order.String
+		)
+		const [state = "", mode = ""] = installation.rows[0] ?? []
+		const validState = state === "ready" || (action === "advance" && state === "migrating")
+		const expected = action === "repeat" ? "ready" : "ready or migrating"
+		const differs = [
+			...(hexOf(contract) === stated.contract
+				? []
+				: [`its generation's contract is ${hexOf(contract)}, not ${stated.contract}`]),
+			...(ids.length === wanted.length && Arr.every(Arr.zip(ids, wanted), ([x, y]) => x === y)
+				? []
+				: [`the accepted contracts are ${Arr.join(ids, ", ")}, not ${Arr.join(wanted, ", ")}`]),
+			...(validState && mode === stated.advice
+				? []
+				: [`the installation is ${state} under ${mode}, not ${expected} under ${stated.advice}`])
+		]
+		if (Arr.isReadonlyArrayNonEmpty(differs)) {
+			const status = action === "repeat" ? "applied" : "the previous folder is applied"
+			return yield* cliError(
+				new Diverged({
+					at,
+					detail: `${status}, but the database differs from the committed snapshot: ${Arr.join(differs, "; ")}`
+				})
+			)
+		}
+		yield* holdsMembers(db, h, at, stated)
+		return state === "migrating" ? h.serveRetry : h.serveFromReady
+	})
+
+/**
+ * Decides one folder inside the migration's one transaction. For an installation whose internals are not there yet
+ * (lockOf's fresh), its first folder installs it: the installer must be able to grant CONNECT (connectGrantable),
+ * then writeFolder and install under the snapshot's advice mode. Otherwise, under the history lock, the recorded
+ * generations decide: already applied (they begin with every earlier folder's and this one's, and for the `last`
+ * folder are exactly those, so a generation of no committed folder is never passed over; this folder's receipts must
+ * be its files', or it is Diverged: a no-op), or pending (they are every earlier folder's): the folder the snapshot
+ * names, applies once every leased binding is one a contract it accepts admits (its login's member there,
+ * as the fence admits a session; Leased otherwise: a deployment the new contracts would refuse drains first), by
+ * writeFolder and a state move with the snapshot's advice mode; anything else is
+ * Diverged. The caller rolls the transaction back on any refusal or error, and commits it once every folder is decided.
+ */
+const applyFolder = (
+	db: Connection,
+	root: string,
+	h: AdminHistory,
+	earlier: ReadonlyArray<Folder>,
+	f: Folder,
+	last: boolean,
+	held: "locked" | "fresh"
+): Effect.Effect<Decision, CliError> =>
+	Effect.gen(function* () {
+		const { stated } = f
+		const at = `migrations/${root}/${f.folder}`
+		const fresh = Effect.gen(function* () {
+			if (stated.ordinal !== 0n) {
+				return yield* cliError(
+					new Diverged({
+						at,
+						detail:
+							"the database holds no installation, though the folders before this one are applied"
+					})
+				)
+			}
+			const grantable = yield* statement(
+				db,
+				`${root}: reading whether CONNECT is grantable`,
+				h.connectGrantable.text,
+				[]
+			)
+			if (grantable.rows[0]?.[0] !== "t") {
+				return yield* cliError(new ConnectNotGrantable({ at }))
+			}
+			yield* writeFolder(
+				db,
+				root,
+				h,
+				f,
+				stated,
+				0,
+				Effect.asVoid(statement(db, `${root}: installing`, h.install.text, [stated.advice]))
+			)
+			return "pending" as const
+		})
+		const locked = Effect.gen(function* () {
+			const recorded = yield* statement(
+				db,
+				`${root}: reading the generations`,
+				h.generations.text,
+				[]
+			)
+			const folders = Arr.map(recorded.rows, ([, folder = ""]) => folder)
+			const gap = Arr.findFirstIndex(
+				recorded.rows,
+				([, , ordinal = ""], n) => ordinal !== String(n)
+			)
+			if (Option.isSome(gap)) {
+				return yield* cliError(
+					new Diverged({
+						at,
+						detail: `the history's generations are not numbered 0 to ${recorded.rows.length - 1} in order: the one in position ${gap.value} is numbered ${recorded.rows[gap.value]?.[2] ?? ""}`
+					})
+				)
+			}
+			const applied = yield* statement(
+				db,
+				`${root}: reading the applied receipts`,
+				h.applied.text,
+				[]
+			)
+			const names = Arr.map(earlier, (folder) => folder.folder)
+			const through = [...names, f.folder]
+			const same = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
+				a.length === b.length && Arr.every(Arr.zip(a, b), ([x, y]) => x === y)
+			if (last ? same(folders, through) : same(Arr.take(folders, through.length), through)) {
+				const [contract = ""] = recorded.rows[earlier.length] ?? []
+				if (hexOf(contract) !== stated.contract) {
+					return yield* cliError(
+						new Diverged({
+							at,
+							detail:
+								"the recorded generation serves a different contract from its committed snapshot"
+						})
+					)
+				}
+				const mine = Arr.filter(
+					Arr.map(applied.rows, ([folder = "", file = "", digest = ""]) => ({
+						folder,
+						file,
+						digest: hexOf(digest)
+					})),
+					(r) => r.folder === f.folder
+				)
+				if (!sameReceipts(mine, receiptsOf(f))) {
+					return yield* cliError(
+						new Diverged({
+							at,
+							detail: `applied with other files than it holds now: its ${mine.length} receipts are not its ${f.files.length} files'`
+						})
+					)
+				}
+				if (last) {
+					yield* holdsStated(db, root, h, at, stated, recorded.rows, "repeat")
+				}
+				return "applied" as const
+			}
+			if (!same(folders, names)) {
+				return yield* cliError(
+					new Diverged({
+						at,
+						detail: `the history holds ${folders.length} generations that are neither every earlier folder's nor those and this folder's`
+					})
+				)
+			}
+			const previous = Arr.last(earlier)
+			if (Option.isNone(previous)) {
+				return yield* cliError(
+					new Diverged({ at, detail: "the installation exists without an applied generation" })
+				)
+			}
+			const serve = yield* holdsStated(
+				db,
+				root,
+				h,
+				at,
+				previous.value.stated,
+				recorded.rows,
+				"advance"
+			)
+			/**
+			 * A folder retiring a contract the previous generation accepts first takes the retirement barrier: the accepted
+			 * contracts and the leases ACCESS EXCLUSIVE NOWAIT, so no call is past its call gate while it retires (a 55P03
+			 * rolls the attempt back and retries cleanly within `--lock-wait`, refusing GZ0931 once the budget runs out so
+			 * the history stays as it was), and every call gated after it commits reads the retirement. The leases are read
+			 * under the barrier.
+			 */
+			const retired = Arr.filter(
+				previous.value.stated.accepted,
+				(c) => !Arr.some(stated.accepted, (n) => n.id === c.id)
+			)
+			if (Arr.isReadonlyArrayNonEmpty(retired)) {
+				yield* Effect.tryPromise({
+					try: () => db.utility(h.retirement.lock.utility),
+					catch: failureOf
+				}).pipe(
+					Effect.catch((failure) =>
+						isLockNotAvailable(failure)
+							? cliError(new RetirementBusy({ at, contracts: Arr.map(retired, (c) => c.id) }))
+							: Effect.fail(faultOf(`${root}: taking the retirement barrier`, failure))
+					)
+				)
+			}
+			const grantable = yield* statement(
+				db,
+				`${root}: reading whether CONNECT is grantable`,
+				h.connectGrantable.text,
+				[]
+			)
+			if (grantable.rows[0]?.[0] !== "t") {
+				return yield* cliError(new ConnectNotGrantable({ at }))
+			}
+			const live = yield* statement(db, `${root}: reading the leases`, h.live.text, [])
+			const admitted = (login: string, member: string) =>
+				Arr.some(stated.accepted, (c) =>
+					Arr.some(c.members, (m) => m.login === login && m.member === member)
+				)
+			const deployments = Arr.dedupe(
+				Arr.filterMap(live.rows, ([deployment = "", login = "", member = ""]) =>
+					admitted(login, hexOf(member)) ? Result.failVoid : Result.succeed(deployment)
+				)
+			)
+			if (Arr.isReadonlyArrayNonEmpty(deployments)) {
+				return yield* cliError(new Leased({ at, deployments }))
+			}
+			yield* writeFolder(
+				db,
+				root,
+				h,
+				f,
+				stated,
+				applied.rows.length,
+				Effect.gen(function* () {
+					yield* statement(db, `${root}: serving ${f.folder}`, serve.text, [])
+					yield* statement(db, `${root}: setting the advice mode`, h.adviceMode.text, [
+						stated.advice
+					])
+				})
+			)
+			return "pending" as const
+		})
+		return yield* held === "fresh" ? fresh : locked
+	})
+
+/** One installation as `grizzle migrate` reads it: its root, admin module and committed folders. */
+interface Loaded {
+	readonly root: string
+	readonly admin: Admin
+	readonly folders: ReadonlyArray<Folder>
+}
+
+/** An installation inside the migration's transaction: its history locked, or its internals not there yet. */
+interface Locked extends Loaded {
+	readonly state: "locked" | "fresh"
+}
+
+/**
+ * The installations in the bundle's one apply order, publishers before readers: the engine's, which each admin module
+ * states as its position (Migrate.Coordinated.applyOrder). The positions not exactly 0 to n - 1, one each, is Diverged:
+ * the admin modules were generated from different bundles.
+ */
+const inApplyOrder = <L extends Loaded>(
+	loaded: ReadonlyArray<L>
+): Effect.Effect<ReadonlyArray<L>, CliError> =>
+	Effect.gen(function* () {
+		const placed = Arr.sort(
+			loaded,
+			Order.mapInput(Order.Number, (l: L) => l.admin.position)
+		)
+		for (const [n, l] of placed.entries()) {
+			if (l.admin.position !== n) {
+				return yield* cliError(
+					new Diverged({
+						at: `admin/${l.root}.ts`,
+						detail: `its position ${l.admin.position} in the bundle's apply order is not the ${n} the installations' admin modules leave it: run grizzle generate`
+					})
+				)
+			}
+		}
+		return placed
+	})
+
+/**
+ * The installer the configuration states, held against the role running the migration before any folder: the bootstrap
+ * superuser must be a superuser (its large-object revoke takes effect only then); a managed administrator must create
+ * roles, create in the database, and hold ADMIN OPTION on every standing role of the installation, which it acts for
+ * (each definer function is created, replaced and dropped acting for its owner). Every lack is named (GZ0927).
+ */
+const installerHolds = (
+	db: Connection,
+	root: string,
+	h: AdminHistory,
+	installer: Installer,
+	advice: "Off" | "On",
+	roles: ReadonlyArray<string>
+): Effect.Effect<void, CliError> =>
+	Effect.gen(function* () {
+		const read = yield* statement(
+			db,
+			`${root}: reading the installer's standing`,
+			h.installer.text,
+			[]
+		)
+		const [superuser, createRole, createOnDatabase, serverAdvice, database = ""] =
+			read.rows[0] ?? []
+		const unadministered =
+			installer === "managedAdministrator"
+				? yield* Effect.forEach(roles, (role) =>
+						Effect.map(
+							statement(
+								db,
+								`${root}: reading whether the installer administers ${role}`,
+								h.unadministered.text,
+								[role]
+							),
+							(r): ReadonlyArray<InstallerShortfall> =>
+								Arr.map(r.rows, (row) => ({ tag: "NoAdminOption", role: row[0] ?? role }))
+						)
+					)
+				: []
+		const lacks: ReadonlyArray<InstallerShortfall> =
+			installer === "bootstrapSuperuser"
+				? superuser === "t"
+					? []
+					: [{ tag: "NotSuperuser" }]
+				: [
+						...(createRole === "t" ? [] : [{ tag: "NoCreateRole" } as const]),
+						...(createOnDatabase === "t" ? [] : [{ tag: "NoCreateOnDatabase" } as const]),
+						...Arr.flatten(unadministered)
+					]
+		if (Arr.isReadonlyArrayNonEmpty(lacks)) {
+			return yield* cliError(new InstallerLacks({ at: root, installer, lacks }))
+		}
+		if (advice === "On" && serverAdvice !== "On") {
+			return yield* cliError(new AdvicePreloadMissing({ at: root, database }))
+		}
+	})
+
+/**
+ * Every stored large object refused before any folder, each named with its owner and the statement that removes it
+ * (GZ0928): grizzle writes none, so one is a breach of the read-only surface or of "only grizzle writes". grizzle never
+ * removes one: deleting data is the operator's, who runs the named statements and migrates again.
+ */
+const largeObjectsRefused = (
+	db: Connection,
+	root: string,
+	h: AdminHistory
+): Effect.Effect<void, CliError> =>
+	Effect.gen(function* () {
+		const stored = yield* statement(
+			db,
+			`${root}: reading the stored large objects`,
+			h.largeObjects.text,
+			[]
+		)
+		const objects = Arr.map(stored.rows, ([id = "", owner = ""]): StoredLargeObject => ({
+			id,
+			owner
+		}))
+		if (Arr.isReadonlyArrayNonEmpty(objects)) {
+			return yield* cliError(new LargeObjectsStored({ at: root, objects }))
+		}
+	})
+
+/** Each installation's folders decided, in order, with what each decision was. */
+type Decided = ReadonlyArray<Readonly<{ at: string; decision: Decision }>>
+
+/** A pending parallel crossing folder that requires the 2-TX multi-worker executor outside the single-TX batch. */
+interface PendingParallelCrossing {
+	readonly root: string
+	readonly admin: Admin
+	readonly earlier: ReadonlyArray<Folder>
+	readonly folder: Folder
+}
+
+/** One pass of `decide`: finished every folder, or yielded right before a pending parallel crossing folder. */
+type DecidePass =
+	| { readonly kind: "done"; readonly decided: Decided }
+	| {
+			readonly kind: "crossing"
+			readonly decided: Decided
+			readonly target: PendingParallelCrossing
+	  }
+
+/**
+ * Inspects a parallel crossing folder inside a normal migration pass: validates it as already applied (contract,
+ * receipts, and final snapshot state), yields `"crossing"` when pending so the caller commits earlier folders and
+ * invokes `applyParallelCrossing`, or refuses `Diverged` otherwise.
+ */
+const inspectParallelFolder = (
+	db: Connection,
+	root: string,
+	h: AdminHistory,
+	earlier: ReadonlyArray<Folder>,
+	f: Folder,
+	last: boolean,
+	held: "locked" | "fresh"
+): Effect.Effect<"applied" | "crossing", CliError> =>
+	Effect.gen(function* () {
+		const { stated } = f
+		const at = `migrations/${root}/${f.folder}`
+		if (held === "fresh") {
+			return yield* cliError(
+				new Diverged({
+					at,
+					detail:
+						"the database holds no installation, though the folders before this one are applied"
+				})
+			)
+		}
+		const recorded = yield* statement(
+			db,
+			`${root}: reading the generations`,
+			h.generations.text,
+			[]
+		)
+		const folders = Arr.map(recorded.rows, ([, folder = ""]) => folder)
+		const gap = Arr.findFirstIndex(recorded.rows, ([, , ordinal = ""], n) => ordinal !== String(n))
+		if (Option.isSome(gap)) {
+			return yield* cliError(
+				new Diverged({
+					at,
+					detail: `the history's generations are not numbered 0 to ${recorded.rows.length - 1} in order: the one in position ${gap.value} is numbered ${recorded.rows[gap.value]?.[2] ?? ""}`
+				})
+			)
+		}
+		const applied = yield* statement(
+			db,
+			`${root}: reading the applied receipts`,
+			h.applied.text,
+			[]
+		)
+		const names = Arr.map(earlier, (folder) => folder.folder)
+		const through = [...names, f.folder]
+		const same = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
+			a.length === b.length && Arr.every(Arr.zip(a, b), ([x, y]) => x === y)
+		if (last ? same(folders, through) : same(Arr.take(folders, through.length), through)) {
+			const [contract = ""] = recorded.rows[earlier.length] ?? []
+			if (hexOf(contract) !== stated.contract) {
+				return yield* cliError(
+					new Diverged({
+						at,
+						detail:
+							"the recorded generation serves a different contract from its committed snapshot"
+					})
+				)
+			}
+			const mine = Arr.filter(
+				Arr.map(applied.rows, ([folder = "", file = "", digest = ""]) => ({
+					folder,
+					file,
+					digest: hexOf(digest)
+				})),
+				(r) => r.folder === f.folder
+			)
+			if (!sameReceipts(mine, receiptsOf(f))) {
+				return yield* cliError(
+					new Diverged({
+						at,
+						detail: `applied with other files than it holds now: its ${mine.length} receipts are not its ${f.files.length} files'`
+					})
+				)
+			}
+			if (last) {
+				yield* holdsStated(db, root, h, at, stated, recorded.rows, "repeat")
+			}
+			return "applied" as const
+		}
+		if (!same(folders, names)) {
+			return yield* cliError(
+				new Diverged({
+					at,
+					detail: `the history holds ${folders.length} generations that are neither every earlier folder's nor those and this folder's`
+				})
+			)
+		}
+		return "crossing" as const
+	})
+
+/**
+ * `grizzle migrate` with an explicit parallel crossing execution configuration (`pagesPerSlice` and `workerLimit`):
+ * non-crossing folders apply in ONE transaction; any pending parallel crossing folder commits earlier non-crossing
+ * folders first, runs `applyParallelCrossing`, and then continues with any remaining folders.
+ */
+const migrateWithCrossingConfig = (
+	project: Project,
+	lockWait: LockWait,
+	crossingConfig: CrossingExecutionConfig
+): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.gen(function* () {
+		const installations = yield* installationsOf(project)
+		const loaded: Array<Loaded> = []
+		for (const i of installations) {
+			const admin = yield* adminOf(project, i.root)
+			const folders = yield* foldersOf(project, i)
+			loaded.push({ root: i.root, admin, folders })
+		}
+		const byRoot = Arr.sort(
+			loaded,
+			Order.mapInput(textOrder, (l: Loaded) => l.root)
+		)
+		yield* Effect.gen(function* () {
+			const db = yield* Effect.mapError(adminConnection, (u) =>
+				cliError(new DatabaseFault({ detail: `connecting: ${u.detail}` }))
+			)
+			for (const l of byRoot) {
+				yield* extensionsPresent(db, l.root, l.admin.history)
+				const advice: "Off" | "On" = Arr.some(l.folders, (f) => f.stated.advice === "On")
+					? "On"
+					: "Off"
+				const roles = Arr.dedupe(Arr.flatMap(l.folders, (f) => f.stated.roles))
+				yield* installerHolds(db, l.root, l.admin.history, project.installer, advice, roles)
+				yield* largeObjectsRefused(db, l.root, l.admin.history)
+			}
+			yield* lockTableHolds(db, byRoot)
+			const now = yield* Clock.monotonicTimeNanos
+			const until = now + lockWait.nanos
+			const rollback = Effect.ignore(utility(db, "rolling back the migration", "ROLLBACK"))
+			const enter = Effect.gen(function* () {
+				const locked: Array<Locked> = []
+				for (const l of byRoot) {
+					const asked = yield* lockOf(db, l.root, l.admin.history)
+					if (asked === "held") {
+						return { kind: "contended", root: l.root } as const
+					}
+					locked.push({ ...l, state: asked })
+				}
+				for (const l of byRoot) {
+					yield* fenced(db, l.root, l.admin.history)
+				}
+				return { kind: "entered", locked } as const
+			})
+			const decide = (locked: ReadonlyArray<Locked>): Effect.Effect<DecidePass, CliError> =>
+				Effect.gen(function* () {
+					const decided: Array<Readonly<{ at: string; decision: Decision }>> = []
+					for (const l of yield* inApplyOrder(locked)) {
+						const earlier: Array<Folder> = []
+						for (const [n, f] of l.folders.entries()) {
+							if (isParallelCrossing(f)) {
+								const status = yield* inspectParallelFolder(
+									db,
+									l.root,
+									l.admin.history,
+									earlier,
+									f,
+									n === l.folders.length - 1,
+									n === 0 ? l.state : "locked"
+								)
+								if (status === "crossing") {
+									return {
+										kind: "crossing" as const,
+										decided,
+										target: { root: l.root, admin: l.admin, earlier, folder: f }
+									}
+								}
+								decided.push({ at: `migrations/${l.root}/${f.folder}`, decision: "applied" })
+								earlier.push(f)
+								continue
+							}
+							const decision = yield* applyFolder(
+								db,
+								l.root,
+								l.admin.history,
+								earlier,
+								f,
+								n === l.folders.length - 1,
+								n === 0 ? l.state : "locked"
+							)
+							decided.push({ at: `migrations/${l.root}/${f.folder}`, decision })
+							earlier.push(f)
+						}
+					}
+					return { kind: "done" as const, decided }
+				})
+			const attempt = (refusals: number): Effect.Effect<DecidePass, CliError> =>
+				Effect.gen(function* () {
+					const remainingMillis = attemptLockTimeoutMillis(
+						until - (yield* Clock.monotonicTimeNanos)
+					)
+					yield* utility(db, "beginning the migration", "BEGIN ISOLATION LEVEL READ COMMITTED")
+					yield* utility(
+						db,
+						"bounding migration lock wait",
+						`SET LOCAL lock_timeout = '${String(remainingMillis)}ms'`
+					)
+					const entered = yield* enter.pipe(Effect.tapError(() => rollback))
+					if (entered.kind === "contended") {
+						yield* utility(db, `${entered.root}: rolling back a refused lock`, "ROLLBACK")
+						const at = yield* Clock.monotonicTimeNanos
+						if (at >= until) {
+							return yield* cliError(new Busy({ root: entered.root, refusals: refusals + 1 }))
+						}
+						yield* Effect.sleep(Duration.nanos(retryPauseNanos(refusals, until - at)))
+						return yield* attempt(refusals + 1)
+					}
+					const outcome = yield* Effect.result(
+						decide(entered.locked).pipe(Effect.tapError(() => rollback))
+					)
+					if (Result.isFailure(outcome)) {
+						const err = outcome.failure
+						if (err.reason._tag === "Busy" || err.reason._tag === "RetirementBusy") {
+							const at = yield* Clock.monotonicTimeNanos
+							if (at < until) {
+								yield* Effect.sleep(Duration.nanos(retryPauseNanos(refusals, until - at)))
+								return yield* attempt(refusals + 1)
+							}
+							if (err.reason._tag === "Busy") {
+								return yield* cliError(new Busy({ root: err.reason.root, refusals: refusals + 1 }))
+							}
+						}
+						return yield* err
+					}
+					const pass = outcome.success
+					if (Arr.some(pass.decided, (d) => d.decision === "pending")) {
+						const committed = yield* utility(db, "committing the migration", "COMMIT")
+						if (committed.command !== "COMMIT") {
+							return yield* cliError(
+								new DatabaseFault({
+									detail: `committing the migration: COMMIT answered ${committed.command}`
+								})
+							)
+						}
+					} else {
+						yield* utility(db, "ending a no-op", "ROLLBACK")
+					}
+					return pass
+				})
+			const appliedAts = new Set<string>()
+			const openWorker = Effect.mapError(adminConnection, (u) =>
+				cliError(new DatabaseFault({ detail: `connecting parallel crossing worker: ${u.detail}` }))
+			)
+			let finalDecided: Decided = []
+			for (;;) {
+				const pass = yield* attempt(0)
+				for (const d of pass.decided) {
+					if (d.decision === "pending") {
+						appliedAts.add(d.at)
+					}
+				}
+				if (pass.kind === "done") {
+					finalDecided = Arr.map(pass.decided, (d) =>
+						appliedAts.has(d.at) ? { at: d.at, decision: "pending" as const } : d
+					)
+					break
+				}
+				const lockTimeoutMillis = attemptLockTimeoutMillis(
+					until - (yield* Clock.monotonicTimeNanos)
+				)
+				yield* applyParallelCrossing(
+					db,
+					pass.target.root,
+					pass.target.admin.history,
+					pass.target.earlier,
+					pass.target.folder,
+					lockTimeoutMillis,
+					crossingConfig,
+					openWorker
+				)
+				appliedAts.add(`migrations/${pass.target.root}/${pass.target.folder.folder}`)
+			}
+			for (const d of finalDecided) {
+				yield* Console.log(`${d.at} ${d.decision === "applied" ? "already applied" : "applied"}`)
+			}
+		}).pipe(Effect.scoped)
+	})
+
+/**
+ * `grizzle migrate`: every installation's committed folders applied in ONE transaction (with parallel crossing
+ * folders running through the atomic 2-TX parallel executor), publishers before their readers.
+ */
+export const migrate = (
+	project: Project,
+	lockWait: LockWait
+): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
+	migrateWithCrossingConfig(project, lockWait, defaultCrossingExecutionConfig)

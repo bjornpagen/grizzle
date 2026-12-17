@@ -18,18 +18,18 @@
 		"partitionByNewline": true
 	},
 	"ignorePatterns": [
-		"test/support/openapi/oas-3.2-schema-2025-09-17.json",
-		"test/unit/deploy/recorded-digests/**",
 		"pnpm-lock.yaml",
 		"*.md",
-		"test/pg/cli/.ws-*/**",
-		".probe-*/**",
 		"upstream/**",
 		"vendor/**",
-		"packages/cli-generator/src/validate/schemas/*.json",
-		"packages/cli-generator/test/fixtures/**",
-		"packages/cli-generator/corpus/fixtures/**",
-		"packages/cli-generator/corpus/specs/**",
-		"packages/cli-generator/corpus/verdicts/**"
+		"compiler/test/*/golden/**",
+		"test/fixtures/e2e-v1/request.json",
+		"test/fixtures/e2e-v1/refused.json",
+		"test/fixtures/consumers/blueprint/release.request.json",
+		"compiler/test/edsl/counterparts/*.desc.json",
+		"test/fixtures/apply/*/snapshot.json",
+		"test/unit/codemod/fixtures/**",
+		"packages/schema/src/desc.ts",
+		"packages/schema/src/shape.ts"
 	]
 }

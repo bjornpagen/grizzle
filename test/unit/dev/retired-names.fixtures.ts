@@ -1,0 +1,489 @@
+/**
+ * What retired-names.test.ts reads: the retired terms of docs/names.md, every file of the tree they are refused in, and
+ * the uses of a retired word that are ordinary English rather than the retired concept.
+ *
+ * The terms are generated from the table's first column: each `;`-separated term, its parenthesized qualifier and its
+ * backticked code spellings set apart, and each code spelling on its own. A term is a sequence of words, a text's words
+ * read as an identifier's parts are (camelCase, snake_case, kebab-case and paths split apart, lowercased), so `borrow`
+ * refuses `Borrow`, `borrowChecker` and `borrow_set` alike; a code spelling of several words is refused written as
+ * one word too (`ChangeSet`, `changeset`). A term's last word stands in its inflections: a plural (`s`, `es`, `ies`) and
+ * a past or a present participle (`sealed`, `staged`, `stepping`); a plural the table writes is not read back to its
+ * singular, which is another word (`records` and Effect's `Record`, `contexts` and its `Context`). A
+ * file is read as one stream of words, so a term a line break splits is still the term. A term whose words stand
+ * together in any row's other columns, a semantic or a PostgreSQL name, is a name kept, never refused (`relation` of
+ * base relation, `check` of CHECK constraint, `carrier` of an aggregate's carrier).
+ *
+ * A retired word in ordinary English (a UTF-16 code unit, git's working tree, an Effect Scope) stands only where an
+ * allowance names its file, its phrase and why it is not the retired concept; an allowance that admits no use the law
+ * would refuse without it, of a file the law reads, is itself refused, so the list never outlives the uses it admits.
+ */
+import { regex } from "arkregex"
+import { Array as Arr, Effect, Record as Rec, String as Str } from "effect"
+import {
+	directoryEntries,
+	directoryNames,
+	fileText,
+	isDirectory,
+	joinPath,
+	repoRoot
+} from "#test/support/files.ts"
+
+/** A retired term: its spellings' words, as read off a text, and the names each row the term retires it in gives. */
+interface RetiredTerm {
+	readonly spelled: string
+	readonly words: ReadonlyArray<string>
+	readonly replacements: ReadonlyArray<string>
+}
+
+/** The words of a text, as an identifier's parts: split at case changes and at every non-letter, lowercased. */
+const wordsOf = (text: string): ReadonlyArray<string> => Arr.map(wordsAt(text), (w) => w.word)
+
+/** The words of a text, each with its 1-based line. */
+const wordsAt = (text: string): ReadonlyArray<{ readonly word: string; readonly line: number }> =>
+	Arr.flatMap(Str.split(text, "\n"), (line, index) =>
+		Arr.map(
+			Arr.fromIterable(
+				Str.matchAll(regex("[A-Za-z]+", "g"))(
+					Str.replace(
+						regex("([A-Z]+)([A-Z][a-z]{2,})", "g"),
+						"$1 $2"
+					)(Str.replace(regex("([a-z0-9])([A-Z])", "g"), "$1 $2")(line))
+				)
+			),
+			(match) => ({ word: Str.toLowerCase(match[0]), line: index + 1 })
+		)
+	)
+
+/** The forms a term's last word stands in: itself, its plurals and its participles. */
+const formsOf = (word: string): ReadonlyArray<string> => {
+	const stem = Str.endsWith("e")(word) ? Str.slice(0, -1)(word) : word
+	const last = Str.slice(-1)(word)
+	const doubled = regex("[^aeiou][aeiou][bdgmnprt]$").test(word) ? `${word}${last}` : word
+	return Arr.dedupe([
+		word,
+		`${word}s`,
+		`${word}es`,
+		...(Str.endsWith("y")(word) ? [`${Str.slice(0, -1)(word)}ies`] : []),
+		`${stem}ed`,
+		`${doubled}ed`,
+		`${stem}ing`,
+		`${doubled}ing`
+	])
+}
+
+/** A term's word sequences: its words, each inflection of the last, and, for several words, the words written as one. */
+const sequencesOf = (words: ReadonlyArray<string>): ReadonlyArray<ReadonlyArray<string>> => {
+	const head = Arr.take(words, words.length - 1)
+	const last = words[words.length - 1] ?? ""
+	const inflected = Arr.map(formsOf(last), (form) => [...head, form])
+	return words.length > 1
+		? [...inflected, ...Arr.map(formsOf(Arr.join(words, "")), (form) => [form])]
+		: inflected
+}
+
+/** The indexes in `text` at which the words `words` stand together, exactly. */
+const exactly = (
+	text: ReadonlyArray<string>,
+	words: ReadonlyArray<string>
+): ReadonlyArray<number> =>
+	Arr.filter(
+		Array.from({ length: Math.max(0, text.length - words.length + 1) }, (_, i) => i),
+		(i) => Arr.every(words, (word, j) => text[i + j] === word)
+	)
+
+/** The cells of a row of a markdown table, an escaped `\|` kept inside its cell. */
+const cellsOf = (row: string): ReadonlyArray<string> =>
+	Arr.map(Str.split(Str.slice(1, -1)(Str.trim(row)), regex("(?<!\\\\)\\|")), (cell) =>
+		Str.replaceAll("\\|", "|")(Str.trim(cell))
+	)
+
+/** The table's rows: every line of docs/names.md that is a row of its table, its header and separator apart. */
+const tableRows = (names: string): ReadonlyArray<ReadonlyArray<string>> =>
+	Arr.map(
+		Arr.filter(
+			Str.split(names, "\n"),
+			(line) => Str.startsWith("| ")(line) && !Str.startsWith("| Old grizzle term")(line)
+		),
+		cellsOf
+	)
+
+/**
+ * The terms a first-column cell retires: each prose term, its qualifier and code apart, and each code spelling, a code
+ * spelling of alternatives (`array | one`) each alternative.
+ */
+const spellingsOf = (cell: string): ReadonlyArray<string> => [
+	...Arr.map(Str.split(cell, ";"), (part) =>
+		Str.trim(
+			Str.replace(regex("\\([^)]*\\)", "g"), "")(Str.replace(regex("`[^`]*`", "g"), "")(part))
+		)
+	),
+	...Arr.flatMap(Arr.fromIterable(Str.matchAll(regex("`([^`]*)`", "g"))(cell)), (m) =>
+		Arr.map(Str.split(m[1] ?? "", "|"), Str.trim)
+	)
+]
+
+/** A cell of the table as plain text: its bold marks dropped. */
+const plain = (cell: string): string => Str.replaceAll("**", "")(cell)
+
+/**
+ * The retired terms of docs/names.md's table, each once with the names of every row that retires it, a term the
+ * other columns name kept apart.
+ */
+const retiredTermsOf = (names: string): ReadonlyArray<RetiredTerm> => {
+	const rows = tableRows(names)
+	const kept = Arr.map(rows, (cells) => wordsOf(`${cells[1] ?? ""} ${cells[2] ?? ""}`))
+	const found = Arr.flatMap(rows, (cells) =>
+		Arr.flatMap(spellingsOf(cells[0] ?? ""), (spelled) => {
+			const words = wordsOf(spelled)
+			return words.length === 0 || Arr.some(kept, (text) => exactly(text, words).length > 0)
+				? []
+				: [
+						{
+							spelled,
+							words,
+							replacement: `${plain(cells[1] ?? "")} (semantic) and ${plain(cells[2] ?? "")} (PostgreSQL)`
+						}
+					]
+		})
+	)
+	const keyOf = (words: ReadonlyArray<string>): string => Arr.join(words, " ")
+	return Arr.map(
+		Arr.dedupeWith(found, (a, b) => keyOf(a.words) === keyOf(b.words)),
+		(term) => ({
+			spelled: term.spelled,
+			words: term.words,
+			replacements: Arr.dedupe(
+				Arr.map(
+					Arr.filter(found, (other) => keyOf(other.words) === keyOf(term.words)),
+					(other) => other.replacement
+				)
+			)
+		})
+	)
+}
+
+/**
+ * The retired terms that are the verbs of every language and library, which the law cannot read as the concept: the
+ * table retires them as the rule builder's members (`r.match`, `r.find`), which went with v1's API, while `String.match`
+ * and `Array.find` are JavaScript's.
+ */
+export const ordinaryVerbs: ReadonlyArray<string> = ["match", "find"]
+
+/** docs/names.md, read from the checkout once. */
+const namesText: string = await Effect.runPromise(fileText(joinPath(repoRoot, "docs/names.md")))
+
+/** Every term the table retires. */
+const tableTerms: ReadonlyArray<RetiredTerm> = retiredTermsOf(namesText)
+
+/**
+ * The names of several words the table gives: every bold or backticked name of its semantic and PostgreSQL columns,
+ * a name of alternatives (`a / b`, `a | b`) each alternative. Such a name is never a retired use, whatever retired word
+ * it holds (the staging table, whose `staging` the law would otherwise read as `stage`). A one-word name needs no
+ * entry: a retired term the table's columns name is no retired term at all (retiredTermsOf).
+ */
+const namesOf = (names: string): ReadonlyArray<ReadonlyArray<string>> =>
+	Arr.filter(
+		Arr.flatMap(tableRows(names), (cells) =>
+			Arr.flatMap(
+				Arr.fromIterable(
+					Str.matchAll(regex("\\*\\*([^*]+)\\*\\*|`([^`]+)`", "g"))(
+						`${cells[1] ?? ""} ${cells[2] ?? ""}`
+					)
+				),
+				(m) => Arr.map(Str.split(m[1] ?? m[2] ?? "", regex("\\s*[/|]\\s*")), wordsOf)
+			)
+		),
+		(words) => words.length > 1
+	)
+
+/** The names the table gives, read from the checkout's docs/names.md once. */
+const tableNames: ReadonlyArray<ReadonlyArray<string>> = namesOf(namesText)
+
+/** The retired terms the law refuses: the table's, its ordinary verbs apart. */
+const retiredTerms: ReadonlyArray<RetiredTerm> = Arr.filter(
+	tableTerms,
+	(term) => !Arr.contains(ordinaryVerbs, Arr.join(term.words, " "))
+)
+
+/**
+ * A retired word's ordinary use in one file: the phrase it stands in (its words read as a term's are), and why that
+ * phrase is not the retired concept.
+ */
+interface Allowance {
+	readonly file: string
+	readonly phrase: string
+	readonly why: string
+}
+
+const gitToplevel = "git's --show-toplevel flag (the checkout's root), never a claims source"
+/** A metis caller in the requirement matrix: its file path and declaration, quoted as metis writes them. */
+const metisCaller =
+	"metis's own file path or declaration name, quoted verbatim as the requirement's caller"
+
+const provenance =
+	"a bound's measured provenance, which names the v1 test files it was measured on (test/pg/laws)"
+
+const v1Api =
+	"v1's public API and file layout (servedLogin, served/, levelOrder, g.relation, ChangeSet, contexts, scope), which the oracle's reference side and its generated programs call as main's frozen compiler spells them"
+const v1Desc =
+	"v1's description vocabulary (its node kinds and members: stage, variant, roster, closed relation, unit, sealed, borrows, place, instant, series, attachment, tree, scope, contexts, topLevel, ChangeSet), which the importer reads to translate a v1 description into v2's"
+
+const metisCallers =
+	"metis's own code quoted as a requirement's caller (its paths, levels, declarations and v1 API calls: packages/*/src/level.ts, qti-pie's Ledger and Delivery, g.series, g.place, g.race, g.mirrors, g.contained, g.derived, change sets, drawn seeds) and the oracle importer's gap labels (an interior stage, a take stage), verbatim"
+
+/** The v1-to-Next codemod (scripts/codemod) and its fixtures: v1's API and description vocabulary (ChangeSet, g.contained, borrows, closed relation, topLevel), which it reads and rewrites, and the v1 author's comments it carries into the Next module. */
+const v1Codemod =
+	"the v1-to-Next codemod's input: v1's API and description vocabulary, which it reads and rewrites, and the v1 author's comments it carries"
+const v1Session =
+	"v1's session functions and its borrow lock (__borrow, __borrow_escalating), which the format migration drops by name and the lock table's history names"
+const topLevelWord =
+	"English's and PostgreSQL's top level (a top-level transaction, a list's top-level items, a plan's outermost read), never a claims source"
+const apiCredits = "a speech service's API credits, never a per-document row tally"
+const adjacentNames =
+	"two names standing side by side (constructors, a name ending a line beside one starting the next), never the retired concept"
+
+/** Every ordinary use of a retired word in the tree, by file and phrase. */
+const allowances: ReadonlyArray<Allowance> = [
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "ChangeSet", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "closed relation", why: metisCallers },
+	{ file: "packages/oracle/src/matrix/metis.ts", phrase: "g.contained", why: metisCallers },
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "borrow", why: v1Desc },
+	{ file: "packages/oracle/src/import/desc.ts", phrase: "closed relation", why: v1Desc },
+	{ file: "packages/oracle/src/import/expr.ts", phrase: "closed relation", why: v1Desc },
+	{ file: "test/unit/oracle/import.test.ts", phrase: "ChangeSet", why: v1Desc },
+	{ file: "test/unit/oracle/import.test.ts", phrase: "contexts", why: v1Desc },
+	{ file: "packages/oracle/src/import/logins.ts", phrase: "contexts", why: v1Desc },
+	{ file: "packages/oracle/src/import/logins.ts", phrase: "topLevel", why: v1Desc },
+	{ file: "packages/oracle/src/import/logins.ts", phrase: "ChangeSet", why: v1Desc },
+	{ file: "packages/oracle/src/import/dump.ts", phrase: "ChangeSet", why: v1Desc },
+	{ file: "packages/oracle/src/corpus/generated.ts", phrase: "ChangeSet", why: v1Api },
+	{ file: "packages/oracle/src/corpus/generated.ts", phrase: "contexts", why: v1Api },
+	{ file: "pg.config.ts", phrase: "plan laws", why: provenance },
+	{ file: "scripts/land-push.sh", phrase: "toplevel", why: gitToplevel },
+	{ file: "scripts/tree.sh", phrase: "toplevel", why: gitToplevel },
+	{ file: "packages/oracle/src/matrix/blueprint.ts", phrase: "contexts", why: metisCaller },
+	{ file: "compiler/src/Grizzle/LockTable.idr", phrase: "borrow", why: v1Session },
+	{ file: "compiler/test/core/src/LockTableTest.idr", phrase: "borrow", why: v1Session },
+	{ file: "compiler/src/Grizzle/Migrate/Crossing.idr", phrase: "borrow", why: v1Session },
+	{ file: "compiler/src/Den/Lower/Names.idr", phrase: "open relation", why: adjacentNames },
+	{ file: "compiler/src/Grizzle/Check/Claims.idr", phrase: "topLevel", why: topLevelWord },
+	{ file: "compiler/src/Grizzle/Lower/Founding.idr", phrase: "topLevel", why: topLevelWord },
+	{ file: "compiler/src/Grizzle/Lower/LoadLaws.idr", phrase: "topLevel", why: topLevelWord },
+	{ file: "compiler/src/Grizzle/Plan/Dml.idr", phrase: "ChangeSet", why: adjacentNames },
+	{ file: "compiler/src/Grizzle/Plan/Rel.idr", phrase: "topLevel", why: topLevelWord },
+	{ file: "packages/schema/src/surface.ts", phrase: "topLevel", why: topLevelWord },
+	{ file: "scripts/codemod/project.ts", phrase: "ChangeSet", why: v1Codemod },
+	{ file: "scripts/codemod/project.ts", phrase: "borrow", why: v1Codemod },
+	{ file: "scripts/codemod/project.ts", phrase: "closed relation", why: v1Codemod },
+	{ file: "scripts/codemod/project.ts", phrase: "generated field", why: v1Codemod },
+	{ file: "scripts/codemod/project.ts", phrase: "topLevel", why: v1Codemod },
+	{ file: "scripts/codemod/rewrite.ts", phrase: "ChangeSet", why: v1Codemod },
+	{ file: "scripts/codemod/rewrite.ts", phrase: "closed relation", why: v1Codemod },
+	{ file: "scripts/codemod/rewrite.ts", phrase: "g.contained", why: v1Codemod },
+	{ file: "scripts/codemod/rewrite.ts", phrase: "topLevel", why: v1Codemod },
+	{ file: "scripts/codemod/schema-split.ts", phrase: "topLevel", why: v1Codemod },
+	{ file: "scripts/codemod/specialize.ts", phrase: "topLevel", why: v1Codemod },
+	{ file: "test/pg/adopt/adopt.fixtures.ts", phrase: "advice-absent", why: v1Api },
+	{ file: "test/pg/cli/engine-scale.test.ts", phrase: "contexts", why: v1Desc },
+	{ file: "test/pg/cli/partial-key.test.ts", phrase: "ChangeSet", why: v1Desc },
+	{ file: "test/pg/cli/partial-key.test.ts", phrase: "contexts", why: v1Desc },
+	{ file: "test/pg/cli/stamp.test.ts", phrase: "ChangeSet", why: v1Desc },
+	{ file: "test/pg/cli/stamp.test.ts", phrase: "contexts", why: v1Desc },
+	{ file: "test/pg/load/load.fixtures.ts", phrase: "topLevel", why: topLevelWord },
+	{ file: "test/unit/codemod/fixtures/gaps.v1.txt", phrase: "ChangeSet", why: v1Codemod },
+	{ file: "test/unit/codemod/fixtures/login.v1.txt", phrase: "contexts", why: v1Codemod },
+	{ file: "test/unit/codemod/fixtures/shop.next.ts", phrase: "ChangeSet", why: v1Codemod },
+	{ file: "test/unit/codemod/fixtures/shop.v1.txt", phrase: "ChangeSet", why: v1Codemod },
+	{ file: "test/unit/codemod/fixtures/shop.v1.txt", phrase: "g.contained", why: v1Codemod },
+	{ file: "test/unit/schema/fixtures/speech.schema.ts", phrase: "credit", why: apiCredits },
+	{ file: "scripts/codemod/rewrite.ts", phrase: "borrow", why: v1Codemod },
+	{ file: "test/pg/cli/stamp.test.ts", phrase: "borrow", why: v1Desc },
+	{ file: "test/unit/oracle/import.test.ts", phrase: "borrow", why: v1Desc }
+]
+
+/** Where a scan of a markdown text's lines stands: in a fence or not, in a verbatim quotation or not. */
+interface QuoteScan {
+	readonly fenced: boolean
+	readonly quoting: boolean
+}
+
+/**
+ * A markdown text with its verbatim quotations blanked, each line kept so the lines after it keep their numbers. A
+ * verbatim quotation is a block quote that follows, past blank lines, an attribution line naming it verbatim and ending
+ * in a colon (`Bjorn, verbatim, 2026-12-09:`): a person's words quoted byte for byte, which no rename may touch. Any
+ * other block quote is prose the law reads, and a fenced code block is code it reads, whatever its lines begin with.
+ */
+const unquoted = (text: string): string => {
+	const lines = Str.split(text, "\n")
+	const fenceAt = (i: number): boolean => regex("^\\s*(```|~~~)").test(lines[i] ?? "")
+	const isQuote = (line: string): boolean => regex("^\\s{0,5}>").test(line)
+	const attribution = (line: string): boolean => regex("\\bverbatim\\b.*:\\s*$").test(line)
+	const start: QuoteScan = { fenced: false, quoting: false }
+	const [, kept] = Arr.mapAccum(lines, start, (state: QuoteScan, line, i): [QuoteScan, string] => {
+		const fenced = fenceAt(i) ? !state.fenced : state.fenced
+		const blank = Str.isEmpty(Str.trim(line))
+		const quoting =
+			!state.fenced && !fenceAt(i) && isQuote(line)
+				? state.quoting
+				: blank
+					? state.quoting
+					: !state.fenced && attribution(line)
+		const blanked = !state.fenced && isQuote(line) && state.quoting
+		return [{ fenced, quoting }, blanked ? "" : line]
+	})
+	return Arr.join(kept, "\n")
+}
+
+/**
+ * A sequence of words the scan looks for: a retired term's (each of its sequences, sequencesOf), whose occurrence is a
+ * hit, or a mask's (a name the table gives, an allowance's phrase), whose occurrence admits the words it covers.
+ */
+type Pattern =
+	| { readonly kind: "term"; readonly sequence: ReadonlyArray<string>; readonly term: RetiredTerm }
+	| { readonly kind: "mask"; readonly sequence: ReadonlyArray<string> }
+
+/** Patterns by their first word, so a scan looks each word of a text up once and checks only what starts with it. */
+type PatternIndex = ReadonlyMap<string, ReadonlyArray<Pattern>>
+
+/** The index of `patterns`, by first word, built in one pass. */
+const indexOf = (patterns: ReadonlyArray<Pattern>): PatternIndex =>
+	new Map(Rec.toEntries(Arr.groupBy(patterns, (p) => p.sequence[0] ?? "")))
+
+/** The masks of a phrase: each of its sequences, inflections included. */
+const masksOf = (words: ReadonlyArray<string>): ReadonlyArray<Pattern> =>
+	Arr.map(sequencesOf(words), (sequence): Pattern => ({ kind: "mask", sequence }))
+
+/** Every retired term's sequences and every name the table gives, in one index: the scan's fixed dictionary. */
+const tableIndex: PatternIndex = indexOf([
+	...Arr.flatMap(retiredTerms, (term) =>
+		Arr.map(sequencesOf(term.words), (sequence): Pattern => ({ kind: "term", sequence, term }))
+	),
+	...Arr.flatMap(tableNames, masksOf)
+])
+
+/** A pattern found in a text: where its first word stands. */
+interface Found {
+	readonly at: number
+	readonly pattern: Pattern
+}
+
+/**
+ * Every pattern of `indexes` in `words`, in one pass: each word is looked up in each index once, and only the
+ * patterns that start with it are checked against the words after it, so the work is the text's words times the few
+ * patterns one word starts.
+ */
+const scan = (
+	words: ReadonlyArray<string>,
+	indexes: ReadonlyArray<PatternIndex>
+): ReadonlyArray<Found> =>
+	Arr.flatMap(words, (word, at) =>
+		Arr.flatMap(indexes, (index) => {
+			const starting = index.get(word)
+			return starting === undefined
+				? []
+				: Arr.flatMap(starting, (pattern): ReadonlyArray<Found> =>
+						Arr.every(pattern.sequence, (expected, j) => j === 0 || words[at + j] === expected)
+							? [{ at, pattern }]
+							: []
+					)
+		})
+	)
+
+/** The word positions `found` spans, from its first word. */
+const spanOf = ({ at, pattern }: Found): ReadonlyArray<number> =>
+	Array.from({ length: pattern.sequence.length }, (_, i) => at + i)
+
+/**
+ * Each retired term `text` holds outside the allowances of `admitted`, by its line: the file is one stream of words,
+ * scanned once against the table's index and the file's allowances, a name the table gives and an allowed phrase
+ * masking the words they cover, and a term is admitted only where every word of it is masked.
+ */
+const hitsIn = (
+	file: string,
+	text: string,
+	admitted: ReadonlyArray<Allowance>
+): ReadonlyArray<string> => {
+	const stream = wordsAt(Str.endsWith(".md")(file) ? unquoted(text) : text)
+	const words = Arr.map(stream, (w) => w.word)
+	const allowed = indexOf(
+		Arr.flatMap(
+			Arr.filter(admitted, (a) => a.file === file),
+			(a: Allowance) => masksOf(wordsOf(a.phrase))
+		)
+	)
+	const found = scan(words, [tableIndex, allowed])
+	const masked: ReadonlySet<number> = new Set(
+		Arr.flatMap(found, (f) => (f.pattern.kind === "mask" ? spanOf(f) : []))
+	)
+	return Arr.flatMap(found, (f) =>
+		f.pattern.kind === "term" && !Arr.every(spanOf(f), (i) => masked.has(i))
+			? [
+					`${file}:${stream[f.at]?.line ?? 0}: "${f.pattern.term.spelled}" is retired; its names are ${Arr.join(f.pattern.term.replacements, "; or ")}`
+				]
+			: []
+	)
+}
+
+/** Each retired term in the file at `file` of the checkout at `checkout`, by its line, outside the allowances. */
+export const retiredUsesOf = (checkout: string, file: string) =>
+	Effect.map(fileText(joinPath(checkout, file)), (text) => hitsIn(file, text, allowances))
+
+/** Whether the table still retires `verb`: a verb it no longer retires would be kept from the law for nothing. */
+export const tableRetires = (verb: string): boolean =>
+	Arr.some(tableTerms, (term) => Arr.join(term.words, " ") === verb)
+
+/** An allowance by its key, `file: phrase`, as the allowances' box names it. */
+const allowanceKey = (a: Allowance): string => `${a.file}: ${a.phrase}`
+
+/** The cells of allowanceKeys, minted as a dictionary in its door (retired-names.dictionary.ts). */
+export const allowanceKeysItems: ReadonlyArray<string> = Arr.map(allowances, allowanceKey)
+
+/**
+ * What is stale of the allowance keyed `key` in the checkout at `checkout`: a file the law does not read, a why that
+ * says nothing, or no use the law would refuse in its file without it.
+ */
+export const staleAllowanceOf = (checkout: string, key: string) =>
+	Effect.forEach(
+		Arr.filter(allowances, (a) => allowanceKey(a) === key),
+		(a) =>
+			Effect.map(fileText(joinPath(checkout, a.file)), (text) => {
+				const others = Arr.filter(allowances, (other) => allowanceKey(other) !== key)
+				const admits = hitsIn(a.file, text, others).length > hitsIn(a.file, text, allowances).length
+				return [
+					...(Arr.contains(treeFilesItems, a.file) ? [] : [`${key}: the law reads no such file`]),
+					...(Str.isNonEmpty(Str.trim(a.why)) ? [] : [`${key}: its why is empty`]),
+					...(admits ? [] : [`${key}: it admits no use the law would refuse without it`])
+				]
+			})
+	).pipe(Effect.map(Arr.flatten))
+
+/** Whether a path lies apart from the law: vendored and recorded texts, build outputs, and the law's own files. */
+const isApart = (path: string): boolean =>
+	regex(
+		"(^|/)(node_modules|\\.turbo|\\.git|\\.jj)(/|$)|^packages/[^/]+/types(/|$)|^compiler/(.+/)?build(/|$)|^(vendor|research|upstream|handoff|patches)(/|$)|^docs/review(/|$)|^docs/names\\.md$|^docs/next-cut\\.md$|^test/unit/dev/retired-names\\.|^\\.(agents|claude|cursor)(/|$)|^pnpm-lock\\.yaml$"
+	).test(path)
+
+/** A file of the tree the law reads: a text of grizzle's own, by its kind, and none apart. */
+const isRead = (file: string): boolean =>
+	!isApart(file) &&
+	regex("\\.(ts|mts|cts|tsx|js|mjs|cjs|md|json|jsonc|sh|yaml|yml|toml|txt|ipkg|idr|sql)$").test(
+		file
+	)
+
+/** The cells of treeFiles, minted as a dictionary in its door (retired-names.dictionary.ts). */
+export const treeFilesItems: ReadonlyArray<string> = await Effect.flatMap(
+	directoryNames(repoRoot),
+	(names) =>
+		Effect.map(
+			Effect.forEach(names, (name) =>
+				Effect.flatMap(isDirectory(`${repoRoot}${name}`), (directory) =>
+					directory && !isApart(name)
+						? Effect.map(directoryEntries(`${repoRoot}${name}`), (entries) =>
+								Arr.map(entries, (entry) => `${name}/${entry}`)
+							)
+						: Effect.succeed([name])
+				)
+			),
+			(listed) => Arr.sort(Arr.filter(Arr.flatten(listed), isRead), Str.Order)
+		)
+).pipe(Effect.runPromise)

@@ -1,11 +1,8 @@
 /**
- * The normalization boundaries grizzle proves a generated text's NFC by (grizzle-text nfc.ts boundaryBefore and
- * boundaryAfter, nfc.generated.ts), held to what they claim over the running Node's normalization, Unicode 17 as
- * PostgreSQL 19's is_normalized reads it:
+ * The normalization boundary a text's NFC is accepted by (grizzle-text nfc.ts boundaryBefore, nfc.generated.ts), held
+ * to what it claims over the running Node's normalization, Unicode 17 as PostgreSQL 19's is_normalized reads it:
  * - before: for a drawn code point c of boundaryBefore and a drawn text p in NFC, p joined to c normalizes to p joined
  *   to c, so the NFC of a text joined before c is the NFCs of the two joined;
- * - after: for a drawn code point c of boundaryAfter and a drawn text s in NFC, c joined to s normalizes to c joined to
- *   s;
  * - the committed runs are the generator's (scripts/gen/unicode/generate.ts nfcRunsOfRunningNode), so a Node of
  *   another Unicode fails it until the table is regenerated (`node scripts/gen/unicode/main.ts`).
  *
@@ -14,13 +11,8 @@
  * Oracle: the running Node's String.prototype.normalize.
  */
 
-import {
-	boundaryAfter,
-	boundaryAfterRuns,
-	boundaryBefore,
-	boundaryBeforeRuns
-} from "@bjornpagen/grizzle-text/nfc"
-import { has } from "@bjornpagen/grizzle-text/regex/charset"
+import { has } from "@bjornpagen/grizzle-text/codepoints"
+import { boundaryBefore, boundaryBeforeRuns } from "@bjornpagen/grizzle-text/nfc"
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { array, codePoint, element, type Gen, map, weighted } from "@bjornpagen/testing/gen"
@@ -59,30 +51,21 @@ const caseGen: Gen<BoundaryCase> = (source) => ({
 	text: source.draw(nfcText)
 })
 
-type BoundaryFeature = "a boundary before" | "a boundary after" | "no boundary"
+type BoundaryFeature = "a boundary before" | "no boundary"
 
 /**
- * A text in NFC joined before a code point of boundaryBefore, or after one of boundaryAfter, normalizes to the two
- * joined; and the committed runs are the running Node's.
+ * A text in NFC joined before a code point of boundaryBefore normalizes to the two joined; and the committed runs are
+ * the running Node's.
  */
 export const aTextJoinedAtANormalizationBoundaryStaysInNfcAndTheCommittedBoundariesAreTheRunningNodes =
 	property.explore(caseGen, {
 		needs: {},
-		situations: ["a boundary before", "a boundary after", "no boundary"] satisfies ReadonlyArray<
+		situations: ["a boundary before", "no boundary"] satisfies ReadonlyArray<
 			Reached<BoundaryFeature>
 		>,
 		check: (_, k: Case<BoundaryFeature>) => (c) =>
 			Effect.sync(() => {
 				const point = String.fromCodePoint(c.point)
-				/** Every combining mark of U+0300-U+036F, each in NFC, and code points that compose with a letter before them. */
-				const after = [
-					...Arr.map(Arr.range(0x300, 0x36f), (m) => Str.normalize("NFC")(String.fromCodePoint(m))),
-					"\u1161",
-					"\u11a8",
-					"\u3099",
-					"\u0b3e",
-					"\u{16d67}"
-				]
 				/** Texts in NFC a code point composes with or reorders after: letters, a jamo, a syllable, a vowel sign's base. */
 				const before = [
 					"a",
@@ -112,42 +95,22 @@ export const aTextJoinedAtANormalizationBoundaryStaysInNfcAndTheCommittedBoundar
 				} else {
 					k.note("no boundary")
 				}
-				if (has(boundaryAfter, c.point)) {
-					for (const m of after) {
-						assert.equal(
-							Str.normalize("NFC")(`${point}${m}`),
-							`${point}${m}`,
-							`U+${c.point.toString(16)} before ${Formatter.format(m)}: a boundary after it`
-						)
-					}
-					assert.equal(
-						Str.normalize("NFC")(`${point}${c.text}`),
-						`${point}${c.text}`,
-						`U+${c.point.toString(16)} before ${Formatter.format(c.text)}: a boundary after it`
-					)
-					k.note("a boundary after")
-				}
 				const runs = generated(boundaryBefore)
-				assert.equal(
-					boundaryBeforeRuns,
-					runs.before,
-					"the committed runs before are the generator's"
-				)
-				assert.equal(boundaryAfterRuns, runs.after, "the committed runs after are the generator's")
+				assert.equal(boundaryBeforeRuns, runs, "the committed runs are the generator's")
 			}),
 		oracle: { kind: "specification", name: "the running Node's String.prototype.normalize" },
 		kept: [],
 		kills: [
 			{
 				file: "packages/text/src/nfc.ts",
-				original: "export const boundaryAfter: CharSet = setOf(boundaryAfterRuns)",
-				replacement: "export const boundaryAfter: CharSet = setOf(boundaryBeforeRuns)",
-				why: "A letter is taken for a code point a text has a boundary after, though a combining mark after it composes with it."
+				original: "\t\treturn [start, start + count - 1]",
+				replacement: "\t\treturn [start, start + count]",
+				why: "Each run is read one code point too long, so the code point after a run, a combining mark among them, is taken for a boundary before."
 			},
 			{
 				file: "scripts/gen/unicode/generate.ts",
-				original: "\t\t\tisStarter(head) &&\n\t\t\t!seconds.has(head)\n",
-				replacement: "\t\t\tisStarter(head)\n",
+				original: "\t\t\t\tisStarter(head) &&\n\t\t\t\t!seconds.has(head)\n",
+				replacement: "\t\t\t\tisStarter(head)\n",
 				why: "A Hangul vowel or a vowel sign that composes with the letter before it is taken for a boundary before it."
 			}
 		]

@@ -1,10 +1,10 @@
-import { defineRunner } from "@bjornpagen/testing/runner"
-import { grizzleCluster } from "#test/support/runner.ts"
+import { defineRunner, noMutation } from "@bjornpagen/testing/runner"
+import { grizzleCluster } from "#test/support/cluster.ts"
 
 /**
  * PLACEHOLDER, which PIN 3's final gate's whole run replaces: the CPU a whole run of grizzle's properties may spend
  * beyond its workers' starts and readyings and its run needs' opens (the runner's report.run, the toolchain's RunBudget
- * `run`): its parent's, and its cases' with their children's and the PostgreSQL backends their sessions were served. A
+ * `run`): its parent's, and its cases' with their children's and the PostgreSQL backends serving their sessions. A
  * run past it fails, naming what it spent: a regression to find, never a number to raise. It is the whole metered
  * budget it was, every readying and open inside it, so the run part it bounds is at most that.
  *
@@ -54,45 +54,27 @@ const importBudgetModules = 2_954
 
 /**
  * The modules that run on workers at about a sixth of Node's default stack (the runner's SMALL_STACK), on that stack
- * alone, each once. They are the engine's generative suites of the SQL printer and audit, the lowerings and their
- * rewrite passes, the migration drafter, the write compiler and the text refinements, and the canonical serializer's and
- * the shapes', which read values nested to any depth, so a per-element use of the stack fails at the widths generators
- * reach. Each suite area is a directory's every module, so a module added under one runs on the small stack by where it
- * stands, never by a name listed here (the serializer's, the lines' and the shapes' are one module each, in directories
- * of default-stack modules); the rewrite universe (test/unit/analysis/small/universe.test.ts), whose plans
- * are a few operators over facts of two rows and reach no width the stack bounds, stands outside them and runs on the
- * default stack.
+ * alone, each once: the text suites, whose generators reach widths where a per-element use of the stack fails. Each
+ * suite area is a directory's every module, so a module added under one runs on the small stack by where it stands.
  */
-const smallStackModules: ReadonlyArray<string> = [
-	"test/unit/sql/**/*.test.ts",
-	"test/unit/lower/**/*.test.ts",
-	"test/unit/deploy/**/*.test.ts",
-	"test/unit/write/**/*.test.ts",
-	"test/unit/text/**/*.test.ts",
-	"test/unit/core/lines.test.ts",
-	"test/unit/core/canonical.test.ts",
-	"test/unit/ir/shape.test.ts"
-]
+const smallStackModules: ReadonlyArray<string> = ["test/unit/text/**/*.test.ts"]
 
 /**
- * grizzle's tests, every test module under test/, which toolchain-test runs (`toolchain-test run [paths | ids]`): `run
- * test/unit test/types` the tiers that need no network, and `run test/pg test/schedules` the tiers that talk to the
- * local cluster; every property's cases on one queue over one worker a core, each
- * small-stack module's on small-stack workers instead. The layer is grizzle's cluster (test/support/runner.ts): the
- * local family as the PgCluster every database need clones from, each worker on one member under one connection budget,
- * built the first time a need reaches it, so a run of unit modules alone never reads the family. `toolchain-test
- * mutate` alone loads its mutation (test/support/mutation/mutation.ts): grizzle's two operator
- * families beside the library's operators, set-semantics, a bag and set slip in any file, and sql-world, a compiler bug
- * in the SQL that installs and enters a world (families.ts), and the mutants judged equivalent. The CLI generator's
- * test modules, every one under packages/cli-generator/test/, run here too, and `toolchain-test run packages/cli-generator/test`
- * runs them alone, its grizzle tier on the same cluster.
+ * grizzle's tests, every test module under test/, which toolchain-test runs (`toolchain-test run [paths | ids]`), every property's cases on one queue over one worker a
+ * core, each small-stack module's on small-stack workers instead. No property needs a cluster yet, so the layer is
+ * empty and no mutation family is grizzle's own; the runtime's and the oracle's database tiers bring theirs.
  */
 export default defineRunner({
 	budget: { run: runBudgetMillis, modules: importBudgetModules },
-	include: ["test/**/*.test.ts", "packages/cli-generator/test/**/*.test.ts"],
+	include: [
+		"test/**/*.test.ts",
+		"packages/den-model/test/**/*.test.ts",
+		"packages/edge/test/**/*.test.ts"
+	],
 	smallStack: smallStackModules,
 	conditions: [],
-	environment: [],
+	/** The QTI adoption test reads the archived T1 checkout and C4 bundle. */
+	environment: ["GRIZZLE_QTI_V1_ARCHIVE", "GRIZZLE_QTI_C4_BUNDLE"],
 	layer: grizzleCluster,
-	mutation: () => import("#test/support/mutation/mutation.ts")
+	mutation: noMutation
 })

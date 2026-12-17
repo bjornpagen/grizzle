@@ -1,17 +1,14 @@
 {
 	"extends": "../../tsconfig.base.json",
 	"compilerOptions": {
+		"lib": ["es2026", "esnext.disposable"],
 		"composite": true,
 		"noEmit": false,
 		"emitDeclarationOnly": true,
 		"declarationMap": true,
+		"isolatedDeclarations": true,
 		"rootDir": "src",
 		"outDir": "types"
 	},
-	"references": [
-		{
-			"path": "../text"
-		}
-	],
 	"include": ["src"]
 }

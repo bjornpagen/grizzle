@@ -1,0 +1,508 @@
+/**
+ * The command line's arguments, read into one closed command: every command names its configuration file, and nothing
+ * is defaulted. The exit statuses and codes are errors.ts's diagnosticOf.
+ */
+
+import {
+	type Authorization,
+	dropText,
+	fillText,
+	jsonString,
+	readCanonical,
+	renameText,
+	setElements
+} from "@bjornpagen/grizzle-text/protocol"
+import { Array as Arr, String as Str } from "effect"
+import type { StepArgument } from "#cli/step.ts"
+
+/**
+ * The renames, drops and fills a command declares, with the argument each entry came from by the entry's canonical
+ * text, so a refusal of an authorization entry prints at the argument that wrote it.
+ */
+export interface Declared {
+	readonly authorization: Authorization
+	readonly arguments: ReadonlyMap<string, string>
+}
+
+export type Command =
+	| { readonly kind: "help" }
+	| { readonly kind: "generate"; readonly config: string }
+	| { readonly kind: "check"; readonly config: string }
+	| {
+			readonly kind: "migrateNew"
+			readonly config: string
+			readonly name: string
+			readonly declared: Declared
+			readonly steps: ReadonlyArray<StepArgument>
+	  }
+	| { readonly kind: "plan"; readonly config: string; readonly declared: Declared }
+	| { readonly kind: "migrate"; readonly config: string; readonly lockWait: LockWait }
+	| {
+			readonly kind: "migrateCross"
+			readonly config: string
+			readonly root: string
+			readonly from: string
+			readonly renames: ReadonlyArray<{ readonly from: string; readonly to: string }>
+			readonly logins: ReadonlyArray<{ readonly from: string; readonly to: string }>
+			readonly emptyNext: ReadonlyArray<{ readonly layer: string; readonly relation: string }>
+			readonly derivedPairs: ReadonlyArray<{
+				readonly nextSchema: string
+				readonly nextTable: string
+				readonly v1Schema: string
+				readonly v1Table: string
+			}>
+	  }
+
+/** How long migrate waits for an installation's history lock: a positive whole number of seconds, in nanoseconds. */
+export interface LockWait {
+	readonly nanos: bigint
+}
+
+/** Arguments that are no command, and why. */
+interface Malformed {
+	readonly kind: "malformed"
+	readonly detail: string
+}
+
+export type Parsed = { readonly kind: "command"; readonly command: Command } | Malformed
+
+/** What `grizzle --help` prints. */
+export const usage = `Usage:
+  grizzle generate <config>
+      run the schema modules <config> lists, compile them, and write each module's generated pair
+      (<m>.schema.g.js, <m>.schema.g.d.ts), the openapi/ and mcp/ documents, admin/<key>.ts and reports/;
+      delete the generated files the compile no longer answers. Reads committed snapshots without
+      changing migrations/.
+  grizzle check <config>
+      the same compile, writing nothing: exit 1 if a generated file is missing, differs or is no longer
+      answered.
+  grizzle migrate new <config> <name> [--rename <from>=<to>]... [--drop <name>]... [--fill <column>=<value>]... [--step <key>=<module>]...
+      draft each changed installation's next migration as migrations/<key>/<n>_<name>/, containing its
+      snapshot.json and any interface.json; an existing folder is never rewritten. <name> is lowercase letters
+      and digits in words joined by _ or -. A rename keeps its class (<schema>.<relation> or
+      <schema>.<relation>.<attribute>); a fill's <value> is a JSON literal.
+      Each --step runs one call of a write program in the installation <key>'s folder, in the order given: <module>,
+      from the project root, default-exports { program, principal, input }, a write program of the installation's
+      generated module, a principal of one of its roles and the program's input, encoded by the program's own encoder.
+  grizzle plan <config> [--rename <from>=<to>]... [--drop <name>]... [--fill <column>=<value>]...
+      whether applying the drafts keeps every object a running binding still uses: one line per
+      installation, compatible or breaking with the objects it would break; exit 1 if any is breaking.
+  grizzle migrate cross <config> <key> --from <v1 migrations directory> [--rename <v1 layer>=<layer>]... [--replaces <v1 login>=<login>]... [--empty <layer>.<relation>]... [--verify-derived <v1 schema>.<v1 table>=<next schema>.<next table>]...
+      draft the crossing of the v1 installation <directory> holds (its snapshot.json, and its tables in the
+      database PostgreSQL's environment names) into the installed installation <key>, as
+      migrations/<key>/<n>_crossing/: grizzle migrate then carries every row in one transaction, or refuses
+      whatever it cannot carry. A rename maps a v1 layer to the installation's layer of another name. Each
+      --empty declares a Next base relation that has no v1 source and stays empty by design. Each
+      --verify-derived pairs a v1 stored table with a Next stored derived table to verify row-for-row after
+      refill. Each --replaces names the v1 login role a login role of the installation replaces: the crossing is
+      refused while that v1 login can still write a carried table, as any role it can act as (inherited, or SET
+      ROLE to), printing the REVOKE statements to run at v1, which end all of its reach; a login that only reads
+      keeps reading v1.
+  grizzle migrate <config> --lock-wait <seconds>
+      apply each installation's committed folders, in order, to the database PostgreSQL's environment
+      names (PGHOST, PGDATABASE, ...): each folder in one transaction under the installation's history
+      lock, waited for at most <seconds> (a positive whole number); an applied folder is a no-op.
+
+<config> is the configuration file, grizzle.config.ts by convention, absolute or relative to the directory
+grizzle runs in; its directory is the project root every path is read from.
+
+Exit status: 0 done, 1 refused (a schema's or the engine's refusal, a stale generated file, a breaking plan),
+2 malformed arguments or configuration, 70 an engine or internal fault.`
+
+const malformed = (detail: string): Malformed => ({ kind: "malformed", detail })
+
+const isNfc = (text: string): boolean =>
+	Str.isWellFormed(text) && Str.normalize("NFC")(text) === text
+
+/** A canonical non-negative integer's text: `0`, or digits with no leading zero. */
+const isIndexText = (text: string): boolean =>
+	text === "0" ||
+	(text !== "" &&
+		!Str.startsWith("0")(text) &&
+		Arr.every(Arr.fromIterable(text), (c) => c >= "0" && c <= "9"))
+
+/** A text split at its first separator: the text before it and after it, or whole where the separator is absent. */
+type Split =
+	| { readonly kind: "split"; readonly left: string; readonly right: string }
+	| { readonly kind: "whole" }
+
+/** `text` split at its first `sep`. */
+const splitAt = (text: string, sep: string): Split => {
+	const at = Str.indexOf(sep)(text)
+	return at._tag === "None"
+		? { kind: "whole" }
+		: {
+				kind: "split",
+				left: Str.slice(0, at.value)(text),
+				right: Str.slice(at.value + sep.length)(text)
+			}
+}
+
+const isLowerWordChar = (c: string): boolean => (c >= "a" && c <= "z") || (c >= "0" && c <= "9")
+
+/** A migration's name: lowercase letters and digits in words joined by `_` or `-`. */
+export const isMigrationName = (name: string): boolean => {
+	let previous = "_"
+	for (const c of name) {
+		const separator = c === "_" || c === "-"
+		if (!(separator ? previous !== "_" && previous !== "-" : isLowerWordChar(c))) {
+			return false
+		}
+		previous = c
+	}
+	return name !== "" && previous !== "_" && previous !== "-"
+}
+
+type DeclaredRead = { readonly kind: "read"; readonly declared: Declared } | Malformed
+
+/** The flags `migrate new` and `plan` declare an authorization by. */
+type DeclaredFlag = "--rename" | "--drop" | "--fill"
+
+const isDeclaredFlag = (flag: string): flag is DeclaredFlag =>
+	flag === "--rename" || flag === "--drop" || flag === "--fill"
+
+/** One flag as written: `--flag=value` in one argument or `--flag value` in two, and the arguments after it. */
+type FlagRead =
+	| {
+			readonly kind: "flag"
+			readonly flag: DeclaredFlag
+			readonly value: string
+			readonly written: string
+			readonly after: ReadonlyArray<string>
+	  }
+	| Malformed
+
+const readFlag = (command: string, arg: string, after: ReadonlyArray<string>): FlagRead => {
+	const split: Split = Str.startsWith("--")(arg) ? splitAt(arg, "=") : { kind: "whole" }
+	const flag = split.kind === "split" ? split.left : arg
+	if (!isDeclaredFlag(flag)) {
+		return {
+			kind: "malformed",
+			detail: `grizzle ${command} takes --rename, --drop and --fill, not ${jsonString(arg)}`
+		}
+	}
+	if (split.kind === "split") {
+		return { kind: "flag", flag, value: split.right, written: arg, after }
+	}
+	const [value, ...rest] = after
+	return value === undefined
+		? malformed(`${flag} takes a value`)
+		: { kind: "flag", flag, value, written: `${flag} ${value}`, after: rest }
+}
+
+/** Reads `--rename <from>=<to>`, `--drop <name>` and `--fill <column>=<value>`, as `--flag value` or `--flag=value`. */
+const readDeclared = (command: string, args: ReadonlyArray<string>): DeclaredRead => {
+	const renames: Array<{ readonly from: string; readonly to: string }> = []
+	const drops: Array<string> = []
+	const fills: Array<{ readonly column: string; readonly value: string }> = []
+	const byText = new Map<string, string>()
+	let left: ReadonlyArray<string> = args
+	while (Arr.isReadonlyArrayNonEmpty(left)) {
+		const [arg, ...after] = left
+		const read = readFlag(command, arg, after)
+		if (read.kind === "malformed") {
+			return read
+		}
+		const { flag, value, written } = read
+		left = read.after
+		if (value === "") {
+			return malformed(`${flag} takes a value`)
+		}
+		if (!isNfc(value)) {
+			return malformed(`${flag} ${value}: names are NFC text`)
+		}
+		if (flag === "--drop") {
+			drops.push(value)
+			byText.set(dropText(value), written)
+			continue
+		}
+		const pair = splitAt(value, "=")
+		if (pair.kind === "whole" || pair.left === "" || pair.right === "") {
+			return malformed(`${written}: ${flag} takes <left>=<right>`)
+		}
+		const { left: l, right } = pair
+		if (flag === "--rename") {
+			const r = { from: l, to: right }
+			renames.push(r)
+			byText.set(renameText(r), written)
+			continue
+		}
+		const literal = readCanonical(right)
+		if (literal.kind === "malformed") {
+			return {
+				kind: "malformed",
+				detail: `${written}: the value is no canonical JSON literal: ${literal.detail}`
+			}
+		}
+		const f = { column: l, value: right }
+		fills.push(f)
+		byText.set(fillText(f), written)
+	}
+	return { kind: "read", declared: { authorization: { renames, drops, fills }, arguments: byText } }
+}
+
+/** The argument an authorization path (`$.renames[0]`) of a request built from `declared` came from. */
+export const argumentAt =
+	(declared: Declared) =>
+	(path: string): string | undefined => {
+		const sets: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
+			["renames", setElements(Arr.map(declared.authorization.renames, renameText))],
+			["drops", setElements(Arr.map(declared.authorization.drops, dropText))],
+			["fills", setElements(Arr.map(declared.authorization.fills, fillText))]
+		]
+		for (const [set, texts] of sets) {
+			const prefix = `$.${set}[`
+			if (!Str.startsWith(prefix)(path)) {
+				continue
+			}
+			const close = Str.indexOf("]")(path)
+			const raw = close._tag === "Some" ? Str.slice(prefix.length, close.value)(path) : ""
+			const suffix = close._tag === "Some" ? Str.slice(close.value + 1)(path) : ""
+			const index = Number(raw)
+			const text = isIndexText(raw) && Number.isSafeInteger(index) ? texts[index] : undefined
+			const within = suffix === "" || Str.startsWith(".")(suffix) || Str.startsWith("[")(suffix)
+			return text === undefined || close._tag === "None" || !within
+				? undefined
+				: declared.arguments.get(text)
+		}
+		return undefined
+	}
+
+/** `--lock-wait <seconds>` or `--lock-wait=<seconds>`, a positive whole number, and nothing after it. */
+const readLockWait = (
+	args: ReadonlyArray<string>
+): { readonly kind: "read"; readonly lockWait: LockWait } | Malformed => {
+	const refused = malformed(
+		"grizzle migrate takes its configuration file and --lock-wait <seconds>, a positive whole number"
+	)
+	const [arg, ...after] = args
+	if (arg === undefined) {
+		return refused
+	}
+	const split = splitAt(arg, "=")
+	const flag = split.kind === "split" ? split.left : arg
+	const [value, ...extra] = split.kind === "split" ? [split.right, ...after] : after
+	if (flag !== "--lock-wait" || value === undefined || !isIndexText(value) || value === "0") {
+		return refused
+	}
+	return Arr.isArrayNonEmpty(extra)
+		? malformed(`grizzle migrate takes nothing after --lock-wait: ${Arr.join(extra, " ")}`)
+		: { kind: "read", lockWait: { nanos: BigInt(value) * 1_000_000_000n } }
+}
+
+/** A command's name: the words it is written as and the arguments after them, or no command's. */
+type Named =
+	| {
+			readonly kind: "named"
+			readonly sub: Exclude<Command["kind"], "help">
+			readonly words: string
+			readonly args: ReadonlyArray<string>
+	  }
+	| { readonly kind: "unnamed" }
+
+const namedOf = (name: string, after: ReadonlyArray<string>): Named => {
+	switch (name) {
+		case "generate":
+		case "check":
+		case "plan":
+			return { kind: "named", sub: name, words: name, args: after }
+		case "migrate": {
+			const [next, ...rest] = after
+			return next === "cross"
+				? { kind: "named", sub: "migrateCross", words: "migrate cross", args: rest }
+				: next === "new"
+					? { kind: "named", sub: "migrateNew", words: "migrate new", args: rest }
+					: { kind: "named", sub: "migrate", words: "migrate", args: after }
+		}
+		default:
+			return { kind: "unnamed" }
+	}
+}
+
+/** Reads the arguments after the program's own. */
+export const parseCommand = (argv: ReadonlyArray<string>): Parsed => {
+	if (argv.length === 1 && (argv[0] === "--help" || argv[0] === "-h")) {
+		return { kind: "command", command: { kind: "help" } }
+	}
+	const [name, ...after] = argv
+	if (name === undefined) {
+		return malformed("no command; grizzle --help lists them")
+	}
+	const named = namedOf(name, after)
+	if (named.kind === "unnamed") {
+		return malformed(`no command ${jsonString(name)}; grizzle --help lists them`)
+	}
+	const { sub, words } = named
+	const [config, ...rest] = named.args
+	if (config === undefined || config === "" || Str.startsWith("-")(config)) {
+		return malformed(`grizzle ${words} takes its configuration file`)
+	}
+	switch (sub) {
+		case "generate":
+		case "check":
+			return Arr.isArrayNonEmpty(rest)
+				? malformed(
+						`grizzle ${words} takes no argument after its configuration: ${Arr.join(rest, " ")}`
+					)
+				: { kind: "command", command: { kind: sub, config } }
+		case "migrateNew": {
+			const [migration, ...flags] = rest
+			if (migration === undefined || !isMigrationName(migration)) {
+				return malformed(
+					"grizzle migrate new takes its configuration file and the migration's name (lowercase letters and digits in words joined by _ or -)"
+				)
+			}
+			const stepped = readSteps(flags)
+			if (stepped.kind === "malformed") {
+				return stepped
+			}
+			const read = readDeclared(words, stepped.rest)
+			return read.kind === "malformed"
+				? read
+				: {
+						kind: "command",
+						command: {
+							kind: "migrateNew",
+							config,
+							name: migration,
+							declared: read.declared,
+							steps: stepped.steps
+						}
+					}
+		}
+		case "migrate": {
+			const read = readLockWait(rest)
+			return read.kind === "malformed"
+				? read
+				: { kind: "command", command: { kind: "migrate", config, lockWait: read.lockWait } }
+		}
+		case "migrateCross":
+			return readCross(config, rest)
+		case "plan": {
+			const read = readDeclared(words, rest)
+			return read.kind === "malformed"
+				? read
+				: { kind: "command", command: { kind: "plan", config, declared: read.declared } }
+		}
+	}
+}
+
+/** `migrate cross`'s arguments after the configuration: the installation's key, `--from <dir>`, then renames, replaced logins, empty targets and derived pairs. */
+const readCross = (config: string, args: ReadonlyArray<string>): Parsed => {
+	const refused = malformed(
+		"grizzle migrate cross takes its configuration file, the installation's key, --from <v1 migrations directory>, and any --rename <v1 layer>=<layer>, --replaces <v1 login>=<login>, --empty <layer>.<relation> and --verify-derived <v1 schema>.<v1 table>=<next schema>.<next table>"
+	)
+	const [root, flag, from, ...rest] = args
+	if (
+		root === undefined ||
+		Str.startsWith("-")(root) ||
+		flag !== "--from" ||
+		from === undefined ||
+		from === ""
+	) {
+		return refused
+	}
+	if (!isNfc(root)) {
+		return malformed(`${root}: names are NFC text`)
+	}
+	const renames: Array<{ readonly from: string; readonly to: string }> = []
+	const logins: Array<{ readonly from: string; readonly to: string }> = []
+	const emptyNext: Array<{ readonly layer: string; readonly relation: string }> = []
+	const derivedPairs: Array<{
+		readonly nextSchema: string
+		readonly nextTable: string
+		readonly v1Schema: string
+		readonly v1Table: string
+	}> = []
+	const dotPair = (text: string): Split => {
+		const parts = splitAt(text, ".")
+		return parts.kind === "split" &&
+			parts.left !== "" &&
+			parts.right !== "" &&
+			!Str.includes(".")(parts.right)
+			? parts
+			: { kind: "whole" }
+	}
+	for (let i = 0; i < rest.length; i += 2) {
+		const named = rest[i]
+		const value = rest[i + 1]
+		if (value === undefined) {
+			return refused
+		}
+		if (!isNfc(value)) {
+			return malformed(`${named} ${value}: names are NFC text`)
+		}
+		if (named === "--empty") {
+			const parts = dotPair(value)
+			if (parts.kind === "whole") {
+				return refused
+			}
+			emptyNext.push({ layer: parts.left, relation: parts.right })
+			continue
+		}
+		const split = splitAt(value, "=")
+		if (split.kind === "whole" || split.left === "" || split.right === "") {
+			return refused
+		}
+		if (named === "--rename") {
+			renames.push({ from: split.left, to: split.right })
+		} else if (named === "--replaces") {
+			logins.push({ from: split.left, to: split.right })
+		} else if (named === "--verify-derived") {
+			const v1 = dotPair(split.left)
+			const next = dotPair(split.right)
+			if (v1.kind === "whole" || next.kind === "whole") {
+				return refused
+			}
+			derivedPairs.push({
+				v1Schema: v1.left,
+				v1Table: v1.right,
+				nextSchema: next.left,
+				nextTable: next.right
+			})
+		} else {
+			return refused
+		}
+	}
+	return {
+		kind: "command",
+		command: { kind: "migrateCross", config, root, from, renames, logins, emptyNext, derivedPairs }
+	}
+}
+
+/**
+ * `migrate new`'s `--step <key>=<module>` flags (`--step value` or `--step=value`), in the order written, each an
+ * installation's key and a module path, and the other arguments, in order, for readDeclared.
+ */
+const readSteps = (
+	args: ReadonlyArray<string>
+):
+	| {
+			readonly kind: "read"
+			readonly steps: ReadonlyArray<StepArgument>
+			readonly rest: ReadonlyArray<string>
+	  }
+	| Malformed => {
+	const steps: Array<StepArgument> = []
+	const rest: Array<string> = []
+	let left: ReadonlyArray<string> = args
+	while (Arr.isReadonlyArrayNonEmpty(left)) {
+		const [arg, ...after] = left
+		const split = splitAt(arg, "=")
+		const inline = split.kind === "split" && split.left === "--step"
+		if (arg !== "--step" && !inline) {
+			rest.push(arg)
+			left = after
+			continue
+		}
+		const [next, ...more] = after
+		const value = inline ? split.right : next
+		left = inline ? after : more
+		const pair = value === undefined ? { kind: "whole" as const } : splitAt(value, "=")
+		if (pair.kind === "whole" || pair.left === "" || pair.right === "") {
+			return malformed("--step takes <key>=<module>")
+		}
+		steps.push({ root: pair.left, module: pair.right })
+	}
+	return { kind: "read", steps, rest }
+}

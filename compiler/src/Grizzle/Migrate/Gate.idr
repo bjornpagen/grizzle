@@ -1,0 +1,818 @@
+||| The gate a migration plan passes before it prints: every statement checked as the change it is, and every transaction
+||| checked over every lock it keeps until COMMIT.
+|||
+||| One representation, derived, never passed beside it: a change's statement kind (`opKindOf`, its row of Migrate.Axioms'
+||| lock and rewrite table, which gives its locks, costs and transaction mode), the tables its locks fall on
+||| (`subjectsOf`, read off the change: its table, a foreign key's referenced table, the relations a view, policy or
+||| SQL body reads, the tables a publication drops; and `stateSubjects`, read off the plan so far: a dropped table's
+||| foreign keys' referenced tables, and a data step's written tables' live foreign keys' referenced tables), the
+||| relations new in its transaction (whether empty tables created `Written` and not yet written to, or populated
+||| relations: invisible to other sessions; and for `AddForeignKey Validated` on a `CreatedEmpty` table, PostgreSQL 19's
+||| `RI_Initial_Check` reads zero rows of the referenced table, so an existing referenced table still records
+||| `ShareRowExclusive` with `CatalogOnly` cost rather than `ScanRows`),
+||| and the preconditions its row relies on, each established by the change or the plan before it (`holds`, over
+||| the forward pass `Prefix`): a constant missing-value default by the added column's type, a dropped column by the live
+||| foreign keys (the previous snapshot's, then the plan's adds and drops); a table the plan renamed, moved,
+||| renamed a column of or dropped a constraint of has no established fact (fail closed).
+|||
+||| A plan passes when no statement takes a traffic-stopping lock on an existing table while touching its rows, no
+||| precondition is missing (every change runs in a transaction block: inTransaction), no transaction keeps a
+||| traffic-stopping lock while any of its statements touches rows (so an ADD CHECK NOT VALID and its VALIDATE never
+||| share one), and every constraint added NOT VALID is validated in a later transaction of the plan
+||| (new writes enforced from the ADD's commit, old rows verified at the VALIDATE's). A lock on the tables holding a
+||| domain is not checked: the plan does not know them, so it fails closed. `PlanSafe` is made only by `decidePlan`.
+module Grizzle.Migrate.Gate
+
+import Data.List
+import public Data.List.Quantifiers
+import Grizzle.Base.Prelude
+import Grizzle.Types
+import Grizzle.PgAxiom
+import Grizzle.Sql.Ast
+import Grizzle.Sql.PlPgSql
+import Grizzle.Name
+import Grizzle.Ddl.Key
+import Grizzle.Ddl.Role
+import Grizzle.Ddl.Object
+import Grizzle.Ddl.Function
+import Grizzle.Ddl.Graph
+import Grizzle.Ddl.Codec
+import Grizzle.Ddl.Alter
+import Grizzle.Ddl.Law
+import Grizzle.Migrate.Locks
+import Grizzle.Migrate.Kinds
+import public Grizzle.Migrate.Axioms
+
+%default total
+
+-- What a change is
+
+public export
+addKind : NotValidAdd -> DdlOpKind
+addKind (CheckAdd _ _ _)   = AddCheck NotValid
+addKind (ForeignKeyAdd _)  = AddForeignKey NotValid
+addKind (NotNullAdd _ _ _) = AddNotNull NotValid
+
+public export
+validateKind : NotValidAdd -> DdlOpKind
+validateKind (CheckAdd _ _ _)   = ValidateCheck
+validateKind (ForeignKeyAdd _)  = ValidateForeignKey
+validateKind (NotNullAdd _ _ _) = ValidateNotNull
+
+||| Undoing a grant: revoking it, or granting back what a revoke from PUBLIC took.
+public export
+undoGrantKind : GrantKey -> DdlOpKind
+undoGrantKind (ConnectKey _)        = RevokeOnDatabase
+undoGrantKind (UsageKey _ _)        = RevokeOnSchema
+undoGrantKind (DeleteKey _ _)       = RevokeOnTable
+undoGrantKind (LockShareKey _ _)    = RevokeOnTable
+undoGrantKind (ColumnKey _ _ _ _)   = RevokeOnTable
+undoGrantKind (PublicRevokeKey _)   = GrantOnFunction
+
+||| A grant's row: USAGE on a schema, CONNECT on the database, any other privilege on a table (its grantee kind erased, so
+||| the row is decided by the grant alone).
+public export
+grantKind : {0 k : RoleKind} -> GrantObj k -> DdlOpKind
+grantKind (GrantUsage _ _) = GrantOnSchema
+grantKind (GrantConnect _) = GrantOnDatabase
+grantKind (GrantSelect _ _ _) = GrantOnTable
+grantKind (GrantStagingTableInsert _ _ _) = GrantOnTable
+grantKind (GrantInsert _ _ _ _) = GrantOnTable
+grantKind (GrantUpdate _ _ _ _) = GrantOnTable
+grantKind (GrantDelete _ _ _) = GrantOnTable
+grantKind (GrantLockShare _ _) = GrantOnTable
+
+||| A created table's row: a plain empty table (`CatalogOnly`), or a filled table (`FilledBy`, which runs
+||| `INSERT INTO ... SELECT ...` scanning its source tables inside the same transaction).
+public export
+tableCreateKind : TableFill -> DdlOpKind
+tableCreateKind Written        = CreateTable
+tableCreateKind (FilledBy _ _) = InsertSelect
+
+||| A stored object's drop's row of the lock and rewrite table, by its kind (a grant's by its key).
+public export
+dropKind : StoredObject -> DdlOpKind
+dropKind (MkStoredObject _ KSchema _ _ _ _ _ _ _)        = DropSchema
+dropKind (MkStoredObject _ KRole _ _ _ _ _ _ _)          = DropRole
+dropKind (MkStoredObject _ KMembership _ _ _ _ _ _ _)    = RevokeMembership
+dropKind (MkStoredObject _ KDomain _ _ _ _ _ _ _)        = DropDomain
+dropKind (MkStoredObject _ KComposite _ _ _ _ _ _ _)     = DropCompositeType
+dropKind (MkStoredObject _ KTable _ _ _ _ _ _ _)         = DropTable
+dropKind (MkStoredObject _ KForeignKey _ _ _ _ _ _ _)    = DropForeignKey
+dropKind (MkStoredObject _ KIndex _ _ _ _ _ _ _)         = DropIndex
+dropKind (MkStoredObject _ KView _ _ _ _ _ _ _)          = DropView
+dropKind (MkStoredObject _ KFunction _ _ _ _ _ _ _)      = DropFunction
+dropKind (MkStoredObject _ KWriteFunction _ _ _ _ _ _ _) = DropFunction
+dropKind (MkStoredObject k KGrant _ _ _ _ _ _ prf)       = undoGrantKind (grantOf k prf)
+dropKind (MkStoredObject _ KRlsEnable _ _ _ _ _ _ _)     = DisableRowSecurity
+dropKind (MkStoredObject _ KPolicy _ _ _ _ _ _ _)        = DropPolicy
+
+||| A change's row of the lock and rewrite table.
+public export
+opKindOf : DdlChange ev -> DdlOpKind
+opKindOf (Create (DbSchema _) _)        = CreateSchema
+opKindOf (Create (DbRole _) _)          = CreateRole
+opKindOf (Create (DbMembership _) _)    = GrantMembership
+opKindOf (Create (DbDomain _) _)        = CreateDomain
+opKindOf (Create (DbComposite _) _)     = CreateCompositeType
+opKindOf (Create (DbTable t) _)         = tableCreateKind t.fill
+opKindOf (Create (DbForeignKey _) Refl) impossible
+opKindOf (Create (DbIndex _) Refl) impossible
+opKindOf (Create (DbView _) _)          = CreateView
+opKindOf (Create (DbFunction _) _)      = CreateFunction
+opKindOf (Create (DbWriteFunction _) _) = CreateFunction
+opKindOf (Create (DbGrant _ g) _)       = grantKind g
+opKindOf (Create (DbRlsEnable _) _)     = EnableRowSecurity
+opKindOf (Create (DbRlsPolicy _) _)     = CreatePolicy
+opKindOf (Create (DbPublicRevoke _ _) _) = RevokeOnFunction
+opKindOf (DropStored s) = dropKind s
+opKindOf (AddNotValid a)               = addKind a
+opKindOf (ValidateConstraint a)        = validateKind a
+opKindOf (DropConstraint _ _)           = DropConstraint
+opKindOf (CreateIndexPlain _)           = CreateIndex
+opKindOf (AddForeignKeyValid _)         = AddForeignKey Validated
+opKindOf (AddColumn _ _ _ _ _ _)        = AddColumn MissingValueDefault
+opKindOf (DropDefault _ _)              = DropDefault
+opKindOf (DropColumn _ _ _)             = DropColumn
+opKindOf (RenameTable _ _)              = RenameTable
+opKindOf (RenameColumn _ _ _ _ _)         = RenameColumn
+opKindOf (MoveToSchema _ _)             = SetSchema
+opKindOf (ReplaceView _)                = ReplaceView
+opKindOf (ReplaceFunction _)            = ReplaceFunction
+opKindOf (RevokeExecute _ _)            = RevokeOnFunction
+opKindOf (AlterPolicy _)                = AlterPolicy
+opKindOf (AlterDomainAddNotValid _ _)   = AddDomainCheck NotValid
+opKindOf (AlterDomainValidate _ _)      = ValidateDomainCheck
+opKindOf (AlterDomainDropCheck _ _)     = DropDomainCheck
+opKindOf (AlterLoginLimit _ _)          = AlterRole
+opKindOf (InstallExtensions _)          = CreateExtension
+opKindOf (CallProgram _ _ _ _ _)        = UpdateRows
+opKindOf (CheckLaw _)                   = SelectRows
+
+||| The relations an object's definition reads (a view's query, a policy's expressions, a SQL body), its own table apart.
+public export
+reads : ObjKey -> DbObject ev -> List ObjKey
+reads self o = filter (\k => isRelation k && k /= self) (objDeps o)
+
+public export
+on : QualIdent -> List (LockSubject, ObjKey)
+on t = [(Target, typeRelKey t)]
+
+||| A foreign key as the plan knows it live: its constraint's key, its table, the table it references, and its
+||| columns paired with the referenced ones (every foreign key states at least one pair, stored or added).
+public export
+record LiveFk where
+  constructor MkLiveFk
+  key    : ObjKey
+  own    : ObjKey
+  target : ObjKey
+  pairs  : NonEmpty (CatalogName, CatalogName)
+
+||| A stored foreign key's live form (none for an object of another kind). Its table is its key's own; its referenced table the
+||| other relation it depends on, whatever order its dependencies are stored in, itself when it references its own
+||| table (the reader holds a foreign key to its own table and at most one other).
+public export
+storedFk : StoredObject -> List LiveFk
+storedFk (MkStoredObject k KForeignKey deps _ _ (ForeignKeyParts ps) _ _ prf) =
+  let own = TypeRelKey (constraintTable k prf)
+      targets = case filter (\d => isRelation d && d /= own) deps of
+                  [] => [own]
+                  ds => ds in
+  map (\t => MkLiveFk k own t ps) targets
+storedFk _ = []
+
+public export
+addedFk : ForeignKeyObj -> LiveFk
+addedFk fk =
+  MkLiveFk (ConstraintKey (catalogQual fk.table) (catalogName fk.name)) (typeRelKey fk.table) (typeRelKey fk.target)
+    (neMap (\(a, b) => (catalogName a, catalogName b)) (refPairs fk.shape))
+
+||| Whether a live foreign key has column `c` of table `t`, on its own side or the side it references.
+public export
+holdsColumn : ObjKey -> CatalogName -> LiveFk -> Bool
+holdsColumn t c fk =
+  (fk.own == t && any (\p => fst p == c) (neToList fk.pairs)) || (fk.target == t && any (\p => snd p == c) (neToList fk.pairs))
+
+||| The tables a NOT VALID constraint's ADD and VALIDATE lock: its table, and a foreign key's referenced table.
+public export
+constraintSubjects : NotValidAdd -> List (LockSubject, ObjKey)
+constraintSubjects (ForeignKeyAdd fk) = [(Target, typeRelKey fk.table), (Referenced, typeRelKey fk.target)]
+constraintSubjects (CheckAdd t _ _)   = on t
+constraintSubjects (NotNullAdd t _ _) = on t
+
+||| The table a grant or its revoke locks: a table's DELETE or column privilege's; none for CONNECT, USAGE on a schema
+||| or a revoke from PUBLIC.
+public export
+grantTables : GrantKey -> List (LockSubject, ObjKey)
+grantTables (DeleteKey _ t)       = [(Target, TypeRelKey t)]
+grantTables (LockShareKey _ t)    = [(Target, TypeRelKey t)]
+grantTables (ColumnKey _ _ t _)   = [(Target, TypeRelKey t)]
+grantTables (ConnectKey _)        = []
+grantTables (UsageKey _ _)        = []
+grantTables (PublicRevokeKey _)   = []
+
+||| The tables a stored object's drop locks: a table or view itself, an index's or grant's relations, a foreign key's table
+||| and referenced table, a policy's or row security's table (read off its key, which its kind fixes).
+public export
+droppedSubjects : StoredObject -> List (LockSubject, ObjKey)
+droppedSubjects (MkStoredObject k KTable _ _ _ _ _ _ _)          = [(Target, k)]
+droppedSubjects (MkStoredObject k KView _ _ _ _ _ _ _)           = [(Target, k)]
+droppedSubjects (MkStoredObject _ KIndex ds _ _ _ _ _ _)         = map (\d => (Target, d)) (filter isRelation ds)
+droppedSubjects s@(MkStoredObject _ KForeignKey _ _ _ _ _ _ _)     =
+  concatMap (\fk => [(Target, fk.own), (Referenced, fk.target)]) (storedFk s)
+droppedSubjects (MkStoredObject k KPolicy _ _ _ _ _ _ prf)       = [(Target, TypeRelKey (policyTable k prf))]
+droppedSubjects (MkStoredObject k KRlsEnable _ _ _ _ _ _ prf)    = [(Target, TypeRelKey (rlsTable k prf))]
+droppedSubjects (MkStoredObject k KGrant _ _ _ _ _ _ prf)        = grantTables (grantOf k prf)
+droppedSubjects (MkStoredObject _ KSchema _ _ _ _ _ _ _)           = []
+droppedSubjects (MkStoredObject _ KRole _ _ _ _ _ _ _)             = []
+droppedSubjects (MkStoredObject _ KMembership _ _ _ _ _ _ _)       = []
+droppedSubjects (MkStoredObject _ KDomain _ _ _ _ _ _ _)           = []
+droppedSubjects (MkStoredObject _ KComposite _ _ _ _ _ _ _)        = []
+droppedSubjects (MkStoredObject _ KFunction _ _ _ _ _ _ _)         = []
+droppedSubjects (MkStoredObject _ KWriteFunction _ _ _ _ _ _ _)    = []
+
+||| The tables a change's locks fall on, by subject, read off the change.
+public export
+subjectsOf : DdlChange ev -> List (LockSubject, ObjKey)
+subjectsOf (Create (DbTable t) _)       = case t.fill of
+  Written => on t.name
+  FilledBy rs _ => (Target, typeRelKey t.name) :: map (\r => (Source, typeRelKey r)) rs
+subjectsOf (Create (DbForeignKey _) Refl) impossible
+subjectsOf (Create (DbIndex _) Refl) impossible
+subjectsOf (Create o@(DbView v) _)      = (Target, typeRelKey v.name) :: map (\k => (Source, k)) (reads (typeRelKey v.name) o)
+subjectsOf (Create o@(DbFunction _) _)  = map (\k => (Source, k)) (reads (objKey o) o)
+subjectsOf (Create o@(DbWriteFunction _) _) = map (\k => (Source, k)) (reads (objKey o) o)
+subjectsOf (Create o@(DbRlsEnable t) _) = on t
+subjectsOf (Create o@(DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ _ _)) _) =
+  (Target, typeRelKey t) :: map (\k => (Source, k)) (reads (typeRelKey t) o)
+subjectsOf (Create (DbGrant _ g) _)     = grantTables (grantKeyOf g)
+subjectsOf (Create _ _)                 = []
+subjectsOf (DropStored s) = droppedSubjects s
+subjectsOf (AddNotValid a)              = constraintSubjects a
+subjectsOf (ValidateConstraint a)       = constraintSubjects a
+subjectsOf (DropConstraint t _)         = on t
+subjectsOf (CreateIndexPlain i)         = on i.table
+subjectsOf (AddForeignKeyValid fk)      = constraintSubjects (ForeignKeyAdd fk)
+subjectsOf (AddColumn t _ _ _ _ _)      = on t
+subjectsOf (DropDefault t _)            = on t
+subjectsOf (DropColumn t _ _)           = on t
+subjectsOf (RenameTable t _)            = on t
+subjectsOf (RenameColumn t _ _ _ _)       = on t
+subjectsOf (MoveToSchema t _)           = on t
+subjectsOf (ReplaceView v)              =
+  (Target, typeRelKey v.name) :: map (\k => (Source, k)) (reads (typeRelKey v.name) (DbView {ev} v))
+subjectsOf (ReplaceFunction f)          = map (\k => (Source, k)) (reads (fnKey (fnName f)) (DbFunction {ev} f))
+subjectsOf (RevokeExecute _ _)          = []
+subjectsOf (AlterPolicy p@(MkRlsPolicyObj _ t _ _ _ _ _)) =
+  (Target, typeRelKey t) :: map (\k => (Source, k)) (reads (typeRelKey t) (DbRlsPolicy {ev} p))
+subjectsOf (AlterDomainAddNotValid _ _) = []
+subjectsOf (AlterDomainValidate _ _)    = []
+subjectsOf (AlterDomainDropCheck _ _)   = []
+subjectsOf (AlterLoginLimit _ _)        = []
+subjectsOf (InstallExtensions _)         = []
+subjectsOf (CallProgram _ _ _ ws rs)     = map (\t => (Target, typeRelKey t)) ws ++ map (\t => (Source, typeRelKey t)) rs
+subjectsOf (CheckLaw l)                  = map (\t => (Target, typeRelKey t)) (lawPhysicalTables l)
+
+||| What a transaction knows about a relation it created: an empty table (created `Written` and not yet written to by
+||| any data step in this transaction: invisible to other sessions and holding zero rows), or a populated created
+||| relation (a `FilledBy` table, a table written to by a data step, or a view: invisible to other sessions, not
+||| guaranteed empty).
+public export
+data CreatedState = EmptyTable | PopulatedRelation
+
+||| Whether a change creates a relation: no other session sees it before its transaction commits.
+public export
+data CreatedRelation = CreatesRelation ObjKey CreatedState | CreatesNoRelation
+
+public export
+tableCreatedState : TableFill -> CreatedState
+tableCreatedState Written        = EmptyTable
+tableCreatedState (FilledBy _ _) = PopulatedRelation
+
+public export
+newRelation : DdlChange ev -> CreatedRelation
+newRelation (Create (DbTable t) _) = CreatesRelation (typeRelKey t.name) (tableCreatedState t.fill)
+newRelation (Create (DbView v) _)  = CreatesRelation (typeRelKey v.name) PopulatedRelation
+newRelation _ = CreatesNoRelation
+
+-- The relations created so far in a transaction, with this change's.
+public export
+withCreated : DdlChange ev -> List (ObjKey, CreatedState) -> List (ObjKey, CreatedState)
+withCreated c created = case newRelation c of
+  CreatesRelation k st => (k, st) :: created
+  CreatesNoRelation    => created
+
+-- Mark created tables written to by a statement as populated; existing tables (absent from `created`) stay absent.
+public export
+markPopulated : List ObjKey -> List (ObjKey, CreatedState) -> List (ObjKey, CreatedState)
+markPopulated ws = map (\(k, st) => (k, if any (== k) ws then PopulatedRelation else st))
+
+-- How a change updates the transaction's created-relation state for statements after it: a data step populates every
+-- created table it writes; a drop, rename or schema move retires the old key (fail closed).
+public export
+afterCreated : DdlChange ev -> List (ObjKey, CreatedState) -> List (ObjKey, CreatedState)
+afterCreated (CallProgram _ _ _ ws _) created = markPopulated (map typeRelKey ws) created
+afterCreated (DropStored s)           created = filter (\(k, _) => k /= s.key) created
+afterCreated (RenameTable t _)        created = filter (\(k, _) => k /= typeRelKey t) created
+afterCreated (MoveToSchema t _)       created = filter (\(k, _) => k /= typeRelKey t) created
+afterCreated _                        created = created
+
+-- The plan so far: a forward pass over its changes
+
+||| What the plan has done before a change, and what the installation held before the plan: the live foreign keys (the
+||| previous snapshot's, then the plan's adds and drops), the NOT NULLs it
+||| added NOT VALID and has not validated, the tables it renamed, moved, renamed a column of or dropped a constraint
+||| of (whose earlier facts no longer speak of them: fail closed), and the domains of the previous snapshot and the
+||| target (a column type naming one has a domain constraint, so its default is no missing value).
+public export
+record Prefix where
+  constructor MkPrefix
+  liveFks       : List LiveFk
+  notNullsOpen  : List (ObjKey, String)
+  reshaped      : List ObjKey
+  domains       : List ObjKey
+
+public export
+renamedKey : QualIdent -> SqlIdent -> ObjKey
+renamedKey t to = typeRelKey (MkQualIdent t.schema to)
+
+public export
+movedKey : QualIdent -> SqlIdent -> ObjKey
+movedKey t s = typeRelKey (MkQualIdent s t.name)
+
+public export
+notNullKey : QualIdent -> SqlIdent -> (ObjKey, String)
+notNullKey t n = (typeRelKey t, identText n)
+
+||| A live foreign key after its table, or the table it references, is renamed or moved: it is the same constraint on
+||| the table under its new name, so a later DROP CONSTRAINT of it under that name still names a live foreign key.
+public export
+relocatedFk : (from, to : QualIdent) -> LiveFk -> LiveFk
+relocatedFk from to fk =
+  let old = typeRelKey from
+      new = typeRelKey to
+      key = case fk.key of
+              ConstraintKey t n => if TypeRelKey t == old then ConstraintKey (catalogQual to) n else fk.key
+              k => k in
+  { key := key, own := (if fk.own == old then new else fk.own), target := (if fk.target == old then new else fk.target) } fk
+
+||| The plan after a change.
+public export
+advance : Prefix -> DdlChange ev -> Prefix
+advance p (AddNotValid (ForeignKeyAdd fk))       = { liveFks $= (addedFk fk ::) } p
+advance p (AddForeignKeyValid fk)                = { liveFks $= (addedFk fk ::) } p
+advance p (AddNotValid (NotNullAdd t n _))       = { notNullsOpen $= (notNullKey t n ::) } p
+advance p (ValidateConstraint (NotNullAdd t n _)) = { notNullsOpen $= filter (/= notNullKey t n) } p
+advance p (DropStored s)                         = case s.kind of
+  KTable => { liveFks $= filter (\fk => fk.own /= s.key && fk.key /= s.key) } p
+  _      => { liveFks $= filter (\fk => fk.key /= s.key) } p
+advance p (RenameTable t to)                     =
+  { liveFks $= map (relocatedFk t (MkQualIdent t.schema to)), reshaped $= (\r => typeRelKey t :: renamedKey t to :: r) } p
+advance p (MoveToSchema t s)                     =
+  { liveFks $= map (relocatedFk t (MkQualIdent s t.name)), reshaped $= (\r => typeRelKey t :: movedKey t s :: r) } p
+advance p (Create (DbDomain d) _)                = { domains $= (typeRelKey d.name ::) } p
+advance p (RenameColumn t _ _ _ _)                 = { reshaped $= (typeRelKey t ::) } p
+advance p (DropConstraint t _)                   = { reshaped $= (typeRelKey t ::) } p
+advance p _ = p
+
+public export
+unreshaped : Prefix -> QualIdent -> Bool
+unreshaped p t = not (any (== typeRelKey t) p.reshaped)
+
+||| Whether a type names no domain: every column holds a base type (ruling (a)), a composite or an enum.
+public export
+unconstrained : List ObjKey -> SqlType -> Bool
+unconstrained domains ty = not (any (\k => any (== k) domains) (objectRefs (typeRefs ty [])))
+
+||| Whether the change, or the plan before it, establishes a precondition its row relies on.
+public export
+holds : Prefix -> DdlChange ev -> Precondition -> Bool
+holds p c ConstantDefaultOfUnconstrainedType = case c of
+  AddColumn _ _ ty _ _ _ => unconstrained p.domains ty
+  _ => False
+holds _ _ ValidUniqueIndexOnNotNullColumns = False
+holds p c NoForeignKeyOnColumn = case c of
+  DropColumn t col _ => unreshaped p t && not (any (holdsColumn (typeRelKey t) (catalogName col)) p.liveFks)
+  _ => False
+holds _ _ TableInNoPublication = False
+holds _ _ NoValidCheckOnColumn = False
+holds _ _ NoViewOnColumn = False
+holds _ _ NoExpressionIndexOnColumn = False
+holds _ _ AddedWithoutNotNull = False
+
+||| The tables a change's locks fall on that the plan's state names: a dropped table's foreign keys' referenced tables,
+||| and a data step's written tables' live foreign keys' referenced tables (RI_FKey_check_ins probes them on write).
+public export
+stateSubjects : Prefix -> DdlChange ev -> List (LockSubject, ObjKey)
+stateSubjects p (DropStored s) = case s.kind of
+  KTable => map (\fk => (Referenced, fk.target)) (filter (\fk => fk.own == s.key) p.liveFks)
+  _      => []
+stateSubjects p (CallProgram _ _ _ ws _) =
+  let written = map typeRelKey ws in
+  map (\fk => (Source, fk.target)) (filter (\fk => any (== fk.own) written) p.liveFks)
+stateSubjects _ _ = []
+
+-- One statement
+
+||| What a lock falls on: an empty table created in this transaction (invisible to other sessions and holding zero
+||| rows), another relation created in this transaction (a `FilledBy` table, a table written by a data step, or a view:
+||| invisible to other sessions, not guaranteed empty), or a relation that existed before this transaction.
+public export
+data SubjectTable = CreatedEmpty ObjKey | CreatedInTransaction ObjKey | ExistingTable ObjKey
+
+public export
+tablesFor : LockSubject -> List (LockSubject, ObjKey) -> List ObjKey
+tablesFor x ts = map snd (filter (\st => fst st == x) ts)
+
+public export
+lookupCreated : ObjKey -> List (ObjKey, CreatedState) -> SubjectTable
+lookupCreated t [] = ExistingTable t
+lookupCreated t ((k, st) :: rest) =
+  if k == t
+    then case st of
+      EmptyTable        => CreatedEmpty t
+      PopulatedRelation => CreatedInTransaction t
+    else lookupCreated t rest
+
+public export
+subjectTables : List (ObjKey, CreatedState) -> List (LockSubject, ObjKey) -> LockSubject -> List SubjectTable
+subjectTables created ts s = map (\t => lookupCreated t created) (tablesFor s ts)
+
+||| A statement keeping a lock that stops traffic on an existing table: the table, the statement's kind, the effect.
+public export
+record StopEvidence where
+  constructor MkStopEvidence
+  table  : ObjKey
+  op     : DdlOpKind
+  effect : Effect
+
+||| A statement touching an existing table's rows (any cost past the catalog): the table, its kind, the effect.
+public export
+record TouchEvidence where
+  constructor MkTouchEvidence
+  table  : ObjKey
+  op     : DdlOpKind
+  effect : Effect
+
+||| Whether a transaction keeps a traffic-stopping lock, and its first; whether it touches rows, and its first.
+public export
+data TrafficStop = NoStop | FirstStop StopEvidence
+
+public export
+data RowTouch = NoTouch | FirstTouch TouchEvidence
+
+public export
+record Hazard where
+  constructor MkHazard
+  stop  : TrafficStop
+  touch : RowTouch
+
+public export
+quiet : Hazard
+quiet = MkHazard NoStop NoTouch
+
+||| The hazards of a statement, then of the one after it: each component's first.
+public export
+firstHazards : Hazard -> Hazard -> Hazard
+firstHazards (MkHazard s t) (MkHazard s' t') =
+  MkHazard (case s of { NoStop => s'; FirstStop _ => s }) (case t of { NoTouch => t'; FirstTouch _ => t })
+
+||| What makes a plan unsafe.
+public export
+data Unsafety : Type where
+  LockStopsTraffic    : (table : ObjKey) -> DdlOpKind -> Effect -> Unsafety
+  PreconditionNotHeld : DdlOpKind -> Precondition -> Unsafety
+  ||| A subject the row must name a table for (the target; a foreign key's referenced table) names none.
+  SubjectNotNamed     : DdlOpKind -> LockSubject -> Unsafety
+  ||| The tables holding a domain are not known to the plan, so a lock on them cannot be checked (fail closed).
+  DomainHoldersUnknown : DdlOpKind -> Unsafety
+  ||| DROP CONSTRAINT names a live foreign key, whose drop locks the referenced table too: it drops by its stored drop.
+  DropsForeignKeyAsConstraint : (table : ObjKey) -> Unsafety
+  ||| The transaction keeps a lock stopping traffic on an existing table while a statement of it touches rows.
+  StopsTrafficWhileTouchingRows : StopEvidence -> TouchEvidence -> Unsafety
+  ||| A VALIDATE whose constraint no earlier transaction of the plan added NOT VALID.
+  ValidatesUnadded    : DdlOpKind -> Unsafety
+  ||| A constraint the plan adds NOT VALID and never validates: a later plan would read it as valid.
+  LeftNotValid        : DdlOpKind -> Unsafety
+
+public export
+requiredSubject : DdlOpKind -> LockSubject -> Bool
+-- A law check over constant-only derived relations reads no physical table, so its SELECT locks none.
+requiredSubject SelectRows Target = False
+requiredSubject _ Target = True
+-- A dropped table references none when it has no foreign key; every other row locking a referenced table names one.
+requiredSubject DropTable Referenced = False
+requiredSubject _ Referenced = True
+requiredSubject _ Source = False
+requiredSubject _ TablesUsingDomain = False
+
+||| One statement's failures and hazards.
+public export
+record Verdict where
+  constructor MkVerdict
+  failures : List Unsafety
+  hazard   : Hazard
+
+public export
+alongside : Verdict -> Verdict -> Verdict
+alongside (MkVerdict f h) (MkVerdict f' h') = MkVerdict (f ++ f') (firstHazards h h')
+
+-- One effect on one table: on an existing one, a lock that is not online stops traffic, a cost past the catalog
+-- touches rows, and both at once fail the statement; a relation created in the transaction no other session sees.
+public export
+onTable : DdlOpKind -> Effect -> SubjectTable -> Verdict
+onTable _ _ (CreatedEmpty _)         = MkVerdict [] quiet
+onTable _ _ (CreatedInTransaction _) = MkVerdict [] quiet
+onTable k e (ExistingTable t) =
+  let stop = if online e.mode then NoStop else FirstStop (MkStopEvidence t k e)
+      touch = case e.cost of
+                CatalogOnly => NoTouch
+                _ => FirstTouch (MkTouchEvidence t k e) in
+  MkVerdict (case (stop, touch) of { (FirstStop _, FirstTouch _) => [LockStopsTraffic t k e]; _ => [] }) (MkHazard stop touch)
+
+||| Whether every table named as `Target` (and at least one) is a table created empty in this transaction.
+public export
+targetIsCreatedEmpty : List (ObjKey, CreatedState) -> List (LockSubject, ObjKey) -> Bool
+targetIsCreatedEmpty created ts = case tablesFor Target ts of
+  [] => False
+  targets => all (\t => case lookupCreated t created of { CreatedEmpty _ => True; _ => False }) targets
+
+||| A statement effect adjusted for a zero-row referencing table: on `AddForeignKey Validated`, when `Target` is
+||| `CreatedEmpty`, PostgreSQL 19's `validateForeignKeyConstraint` / `RI_Initial_Check` reads zero rows from
+||| `Referenced` (`ATAddForeignKeyConstraint` still takes `ShareRowExclusiveLock` on `Referenced` to attach its RI
+||| triggers, so an existing `Referenced` still records `FirstStop`, but its cost on `Referenced` is `CatalogOnly`).
+public export
+effectiveEffect : List (ObjKey, CreatedState) -> DdlOpKind -> List (LockSubject, ObjKey) -> Effect -> Effect
+effectiveEffect created (AddForeignKey Validated) ts e =
+  case e.subject of
+    Referenced => if targetIsCreatedEmpty created ts then { cost := CatalogOnly } e else e
+    _ => e
+effectiveEffect _ _ _ e = e
+
+||| One effect of a statement's row over the tables it falls on.
+public export
+effectVerdict : List (ObjKey, CreatedState) -> DdlOpKind -> List (LockSubject, ObjKey) -> Effect -> Verdict
+effectVerdict created k ts e =
+  let eff' = effectiveEffect created k ts e in
+  case eff'.subject of
+    TablesUsingDomain => MkVerdict [DomainHoldersUnknown k] quiet
+    s => alongside (MkVerdict (if requiredSubject k s && null (tablesFor s ts) then [SubjectNotNamed k s] else []) quiet)
+                   (foldr (\st, v => alongside (onTable k eff' st) v) (MkVerdict [] quiet) (subjectTables created ts s))
+
+public export
+allSubjects : Prefix -> DdlChange ev -> List (LockSubject, ObjKey)
+allSubjects p c = subjectsOf c ++ stateSubjects p c
+
+public export
+dropsLiveFk : Prefix -> DdlChange ev -> List Unsafety
+dropsLiveFk p (DropConstraint t n) =
+  let k = ConstraintKey (catalogQual t) (catalogName n) in
+  if any (\fk => fk.key == k) p.liveFks then [DropsForeignKeyAsConstraint (typeRelKey t)] else []
+dropsLiveFk _ _ = []
+
+||| A statement, checked once: its row's effects over the tables they fall on, its preconditions, a live foreign key it
+||| drops as a constraint.
+public export
+statementVerdict : List (ObjKey, CreatedState) -> Prefix -> DdlChange ev -> Verdict
+statementVerdict created p c =
+  let k = opKindOf c
+      row = axiomOf k
+      effects = foldr (\e, v => alongside (effectVerdict created k (allSubjects p c) e) v) (MkVerdict [] quiet) row.effects in
+  alongside effects (MkVerdict (map (PreconditionNotHeld k) (filter (not . holds p c) row.preconditions) ++ dropsLiveFk p c) quiet)
+
+-- Transactions and the plan
+
+||| A change PostgreSQL runs inside a transaction block, by its row's transaction mode.
+public export
+RunsInTransaction : DdlChange ev -> Type
+RunsInTransaction c = (axiomOf (opKindOf c)).txMode = InTransaction
+
+0 undoGrantInTransaction : (g : GrantKey) -> (axiomOf (undoGrantKind g)).txMode = InTransaction
+undoGrantInTransaction (ConnectKey _) = Refl
+undoGrantInTransaction (UsageKey _ _) = Refl
+undoGrantInTransaction (DeleteKey _ _) = Refl
+undoGrantInTransaction (LockShareKey _ _) = Refl
+undoGrantInTransaction (ColumnKey _ _ _ _) = Refl
+undoGrantInTransaction (PublicRevokeKey _) = Refl
+
+0 grantInTransaction : {0 k : RoleKind} -> (g : GrantObj k) -> (axiomOf (grantKind g)).txMode = InTransaction
+grantInTransaction (GrantUsage _ _) = Refl
+grantInTransaction (GrantConnect _) = Refl
+grantInTransaction (GrantSelect _ _ _) = Refl
+grantInTransaction (GrantStagingTableInsert _ _ _) = Refl
+grantInTransaction (GrantInsert _ _ _ _) = Refl
+grantInTransaction (GrantUpdate _ _ _ _) = Refl
+grantInTransaction (GrantDelete _ _ _) = Refl
+grantInTransaction (GrantLockShare _ _) = Refl
+
+0 dropInTransaction : (s : StoredObject) -> (axiomOf (dropKind s)).txMode = InTransaction
+dropInTransaction (MkStoredObject _ KSchema _ _ _ _ _ _ _) = Refl
+dropInTransaction (MkStoredObject _ KRole _ _ _ _ _ _ _) = Refl
+dropInTransaction (MkStoredObject _ KMembership _ _ _ _ _ _ _) = Refl
+dropInTransaction (MkStoredObject _ KDomain _ _ _ _ _ _ _) = Refl
+dropInTransaction (MkStoredObject _ KComposite _ _ _ _ _ _ _) = Refl
+dropInTransaction (MkStoredObject _ KTable _ _ _ _ _ _ _) = Refl
+dropInTransaction (MkStoredObject _ KForeignKey _ _ _ _ _ _ _) = Refl
+dropInTransaction (MkStoredObject _ KIndex _ _ _ _ _ _ _) = Refl
+dropInTransaction (MkStoredObject _ KView _ _ _ _ _ _ _) = Refl
+dropInTransaction (MkStoredObject _ KFunction _ _ _ _ _ _ _) = Refl
+dropInTransaction (MkStoredObject _ KWriteFunction _ _ _ _ _ _ _) = Refl
+dropInTransaction (MkStoredObject k KGrant _ _ _ _ _ _ prf) = undoGrantInTransaction (grantOf k prf)
+dropInTransaction (MkStoredObject _ KRlsEnable _ _ _ _ _ _ _) = Refl
+dropInTransaction (MkStoredObject _ KPolicy _ _ _ _ _ _ _) = Refl
+
+0 addInTransaction : (a : NotValidAdd) -> (axiomOf (addKind a)).txMode = InTransaction
+addInTransaction (CheckAdd _ _ _) = Refl
+addInTransaction (ForeignKeyAdd _) = Refl
+addInTransaction (NotNullAdd _ _ _) = Refl
+
+0 validateInTransaction : (a : NotValidAdd) -> (axiomOf (validateKind a)).txMode = InTransaction
+validateInTransaction (CheckAdd _ _ _) = Refl
+validateInTransaction (ForeignKeyAdd _) = Refl
+validateInTransaction (NotNullAdd _ _ _) = Refl
+
+0 tableCreateInTx : (f : TableFill) -> (axiomOf (tableCreateKind f)).txMode = InTransaction
+tableCreateInTx Written        = Refl
+tableCreateInTx (FilledBy _ _) = Refl
+
+||| Every change a folder can state runs inside its one transaction: DdlChange has no statement PostgreSQL refuses in
+||| a transaction block (no CREATE or DROP INDEX CONCURRENTLY; an index is built in the transaction, on a table it
+||| creates, and dropped plainly under its table's ACCESS EXCLUSIVE lock), so a folder needs no placement and none of
+||| its statements can fail 25001.
+export
+0 inTransaction : (c : DdlChange ev) -> RunsInTransaction c
+inTransaction (Create (DbSchema _) _) = Refl
+inTransaction (Create (DbRole _) _) = Refl
+inTransaction (Create (DbMembership _) _) = Refl
+inTransaction (Create (DbDomain _) _) = Refl
+inTransaction (Create (DbComposite _) _) = Refl
+inTransaction (Create (DbTable t) _) = tableCreateInTx t.fill
+inTransaction (Create (DbForeignKey _) Refl) impossible
+inTransaction (Create (DbIndex _) Refl) impossible
+inTransaction (Create (DbView _) _) = Refl
+inTransaction (Create (DbFunction _) _) = Refl
+inTransaction (Create (DbWriteFunction _) _) = Refl
+inTransaction (Create (DbGrant _ g) _) = grantInTransaction g
+inTransaction (Create (DbRlsEnable _) _) = Refl
+inTransaction (Create (DbRlsPolicy _) _) = Refl
+inTransaction (Create (DbPublicRevoke _ _) _) = Refl
+inTransaction (DropStored s) = dropInTransaction s
+inTransaction (AddNotValid a) = addInTransaction a
+inTransaction (ValidateConstraint a) = validateInTransaction a
+inTransaction (DropConstraint _ _) = Refl
+inTransaction (CreateIndexPlain _) = Refl
+inTransaction (AddForeignKeyValid _) = Refl
+inTransaction (AddColumn _ _ _ _ _ _) = Refl
+inTransaction (DropDefault _ _) = Refl
+inTransaction (DropColumn _ _ _) = Refl
+inTransaction (RenameTable _ _) = Refl
+inTransaction (RenameColumn _ _ _ _ _) = Refl
+inTransaction (MoveToSchema _ _) = Refl
+inTransaction (ReplaceView _) = Refl
+inTransaction (ReplaceFunction _) = Refl
+inTransaction (RevokeExecute _ _) = Refl
+inTransaction (AlterPolicy _) = Refl
+inTransaction (AlterDomainAddNotValid _ _) = Refl
+inTransaction (AlterDomainValidate _ _) = Refl
+inTransaction (AlterDomainDropCheck _ _) = Refl
+inTransaction (AlterLoginLimit _ _) = Refl
+inTransaction (InstallExtensions _) = Refl
+inTransaction (CallProgram _ _ _ _ _) = Refl
+inTransaction (CheckLaw _) = Refl
+
+||| Changes in a transaction block, each by inTransaction.
+export
+0 allInTransaction : (cs : List (DdlChange ev)) -> All RunsInTransaction cs
+allInTransaction [] = []
+allInTransaction (c :: cs) = inTransaction c :: allInTransaction cs
+
+||| What the runner executes as one: changes in one transaction.
+public export
+data Transaction : (0 ev : Evidence) -> Type where
+  InOne : (changes : NonEmpty (DdlChange ev)) -> (0 inTx : All RunsInTransaction (neToList changes)) -> Transaction ev
+
+public export
+changesOf : Transaction ev -> List (DdlChange ev)
+changesOf (InOne cs _) = neToList cs
+
+||| One change as the transaction it runs as.
+public export
+ownTransaction : DdlChange ev -> Transaction ev
+ownTransaction c = InOne (MkNonEmpty c []) [inTransaction c]
+
+||| Changes as one transaction (none for none).
+public export
+oneTransaction : (cs : List (DdlChange ev)) -> (0 inTx : All RunsInTransaction cs) -> List (Transaction ev)
+oneTransaction [] _ = []
+oneTransaction (c :: cs) inTx = [InOne (MkNonEmpty c cs) inTx]
+
+||| A transaction's statements, each checked with the relations created before it in the transaction and the plan
+||| before it; the result carries the transaction's first traffic-stopping lock and first row touch (PostgreSQL keeps
+||| every lock to COMMIT, so the two together fail the whole transaction whatever their order).
+public export
+record Walk where
+  constructor MkWalk
+  verdict : Verdict
+  after   : Prefix
+
+public export
+walk : List (ObjKey, CreatedState) -> Prefix -> List (DdlChange ev) -> Gate.Walk
+walk _ p [] = MkWalk (MkVerdict [] quiet) p
+walk created p (c :: rest) =
+  let createdFor = withCreated c created
+      w = walk (afterCreated c createdFor) (advance p c) rest in
+  MkWalk (alongside (statementVerdict createdFor p c) w.verdict) w.after
+
+public export
+planWalk : Prefix -> List (Transaction ev) -> List Unsafety
+planWalk _ [] = []
+planWalk p (t :: ts) =
+  let w = walk [] p (changesOf t) in
+  w.verdict.failures
+  ++ (case w.verdict.hazard of
+        MkHazard (FirstStop s) (FirstTouch touch) => [StopsTrafficWhileTouchingRows s touch]
+        _ => [])
+  ++ planWalk w.after ts
+
+||| Every lock and precondition failure of a plan's transactions, in order, given the previous snapshot's
+||| stored foreign keys and the domains of the previous snapshot and the target.
+public export
+planFailures : (previousForeignKeys : List StoredObject) -> (domains : List ObjKey) -> List (Transaction ev)
+            -> List Unsafety
+planFailures fks ds = planWalk (MkPrefix (concatMap storedFk fks) [] [] ds)
+
+-- Validation state
+
+||| A constraint added NOT VALID and not yet validated: a table's, or a domain's CHECK.
+public export
+data Pending = PendingOnTable NotValidAdd | PendingOnDomain QualIdent SqlIdent
+
+-- The object a pending constraint is on and its name, in that object's one constraint namespace.
+public export
+pendingKey : Pending -> (ObjKey, CatalogName)
+pendingKey (PendingOnTable a) = (typeRelKey (addedTable a), catalogName (addedName a))
+pendingKey (PendingOnDomain d n) = (typeRelKey d, catalogName n)
+
+public export
+leftKind : Pending -> DdlOpKind
+leftKind (PendingOnTable a) = addKind a
+leftKind (PendingOnDomain _ _) = AddDomainCheck NotValid
+
+public export
+validatedKind : Pending -> DdlOpKind
+validatedKind (PendingOnTable a) = validateKind a
+validatedKind (PendingOnDomain _ _) = ValidateDomainCheck
+
+-- What a change adds NOT VALID, and what it validates.
+public export
+addsPending : DdlChange ev -> List Pending
+addsPending (AddNotValid a) = [PendingOnTable a]
+addsPending (AlterDomainAddNotValid d c) = [PendingOnDomain d c.name]
+addsPending _ = []
+
+public export
+validates : DdlChange ev -> List Pending
+validates (ValidateConstraint a) = [PendingOnTable a]
+validates (AlterDomainValidate d n) = [PendingOnDomain d n]
+validates _ = []
+
+||| The constraints a plan adds NOT VALID validate in a later transaction of the same plan, and every one is validated
+||| by its end, so new writes are enforced from the ADD's commit, the rows before are verified at the VALIDATE's, and
+||| no plan leaves an installation holding a constraint a later plan would read as valid.
+public export
+validationWalk : (pending : List Pending) -> List (Transaction ev) -> List Unsafety
+validationWalk pending [] = map (LeftNotValid . leftKind) pending
+validationWalk pending (t :: ts) =
+  let cs = changesOf t
+      validated = concatMap validates cs
+      added = concatMap addsPending cs
+      unadded = filter (\v => not (any (\a => pendingKey a == pendingKey v) pending)) validated in
+  map (ValidatesUnadded . validatedKind) unadded
+  ++ validationWalk (added ++ filter (\a => not (any (\v => pendingKey a == pendingKey v) validated)) pending) ts
+
+public export
+validationFailures : List (Transaction ev) -> List Unsafety
+validationFailures = validationWalk []
+
+||| The proof term that a plan passes the gate: no lock or precondition failure given the previous
+||| snapshot's foreign keys and the domains, and every NOT VALID constraint validated in a later transaction of it.
+||| Its constructor is private: `decidePlan` is the one way to make it, under the erased DDL axiom.
+export
+data PlanSafe : (previousForeignKeys : List StoredObject) -> (domains : List ObjKey) -> List (Transaction ev)
+             -> Type where
+  MkPlanSafe : (0 table : Holds AxDdlLockTable) -> (0 safe : planFailures fks ds txs ++ validationFailures txs = [])
+            -> PlanSafe fks ds txs
+
+public export
+data PlanDecision : (previousForeignKeys : List StoredObject) -> (domains : List ObjKey) -> List (Transaction ev)
+                 -> Type where
+  PlanPasses : (0 ev : PlanSafe fks ds txs) -> PlanDecision fks ds txs
+  PlanFails  : (because : NonEmpty Unsafety) -> PlanDecision fks ds txs
+
+||| Decide the gate for a whole plan. O(changes x (effects x tables + live foreign keys + transactions' adds)).
+export
+decidePlan : (0 table : Holds AxDdlLockTable) -> (fks : List StoredObject) -> (ds : List ObjKey)
+          -> (txs : List (Transaction ev)) -> PlanDecision fks ds txs
+decidePlan table fks ds txs with (planFailures fks ds txs ++ validationFailures txs) proof p
+  _ | []        = PlanPasses (MkPlanSafe table p)
+  _ | (f :: fs) = PlanFails (MkNonEmpty f fs)

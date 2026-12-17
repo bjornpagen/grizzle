@@ -1,23 +1,6 @@
 import { toolchain } from "@bjornpagen/devtools/config"
 
 /**
- * Every experiment, a package of its own of scripts run by hand that nothing type-checks, until its verdict deletes it
- * (packages/experiments/<name>/README.md): the one plugin block's tsconfig is a package's to have, and an experiment has
- * none.
- */
-const experiments = { rule: "effect-plugin-block", files: ["packages/experiments/"] } as const
-
-/**
- * consumer-dump.sh's rewriters of a consumer copy's sources (scripts/consumer-dump/), JavaScript run by node over the
- * TypeScript 5 parser they load by path (TypeScript 7 ships no JavaScript API): another program's syntax read by its own
- * untyped API, nothing grizzle's typecheck could read, as the upstream repro is.
- */
-const consumerDumpRewriters = {
-	rule: "ts-only-extensions",
-	files: ["scripts/consumer-dump/"]
-} as const
-
-/**
  * grizzle's toolchain: the rules and diagnostics it rejects, the workspace gate's exceptions, its Effect-free packages
  * and its packs. The grizzle pack's names, and every lint rule's exceptions, are oxlint.config.ts's.
  */
@@ -35,7 +18,7 @@ export default toolchain({
 			"eslint/no-dupe-keys": "the compiler owns it (TS1117)",
 			"eslint/no-fallthrough": "the compiler owns it (noFallthroughCasesInSwitch)",
 			"eslint/no-func-assign": "the compiler owns it (TS2630)",
-			"eslint/no-implied-eval": "its type-aware twin typescript/no-implied-eval owns it",
+			"eslint/no-implied-eval": "its type-aware counterpart typescript/no-implied-eval owns it",
 			"eslint/no-import-assign": "the compiler owns it (TS2632, TS2540)",
 			"eslint/no-inner-declarations":
 				"it is an ES5-era rule: a block-level function is legal in a strict module",
@@ -110,15 +93,21 @@ export default toolchain({
 			"unicorn/explicit-length-check": "it is opinion",
 			"unicorn/no-array-for-each": "it misreads Effect's Arr.forEach and only enforces taste",
 			"unicorn/no-instanceof-array": "unicorn/no-instanceof-builtins covers it",
-			"unicorn/no-static-only-class": "its type-aware twin typescript/no-extraneous-class owns it",
-			"unicorn/no-unnecessary-await": "its type-aware twin typescript/await-thenable owns it",
+			"unicorn/no-static-only-class":
+				"its type-aware counterpart typescript/no-extraneous-class owns it",
+			"unicorn/no-unnecessary-await":
+				"its type-aware counterpart typescript/await-thenable owns it",
 			"unicorn/prefer-array-index-of": "it pushes toward indexOf, whose -1 is a sentinel",
 			"unicorn/prefer-date-now": "Effect's globalDate owns it",
 			"unicorn/prefer-string-starts-ends-with":
-				"its type-aware twin typescript/prefer-string-starts-ends-with owns it"
+				"its type-aware counterpart typescript/prefer-string-starts-ends-with owns it"
 		},
 		diagnostics: {
 			apiStabilityLeak: "unstable Effect APIs stay usable, so exposing one is no defect",
+			globalJson:
+				"Effect Schema is for types, never runtime validation (owner, 2026-11-04), so JSON is written through each boundary's one typed encoder, whose input type proves it serializable; the diagnostic's remedy is the runtime Schema grizzle bans (lead, 2026-12-15)",
+			globalJsonInEffect:
+				"Effect Schema is for types, never runtime validation (owner, 2026-11-04), so JSON is written through each boundary's one typed encoder, whose input type proves it serializable; the diagnostic's remedy is the runtime Schema grizzle bans (lead, 2026-12-15)",
 			experimentalApiUsage:
 				"unstable Effect APIs stay usable, so using an experimental one is no defect",
 			missingPipeableSignature:
@@ -129,11 +118,36 @@ export default toolchain({
 		}
 	},
 	exceptions: [
-		{ rule: "ts-only-extensions", files: ["upstream/v8-unicode-end-anchor-astral-class/repro.js"] },
-		experiments,
-		consumerDumpRewriters
+		{
+			rule: "ts-only-extensions",
+			files: [
+				"upstream/v8-unicode-end-anchor-astral-class/repro.js",
+				"packages/run/test/fixtures/web.schema.g.js",
+				"compiler/test/lower/golden/boundary/boundary.schema.g.js",
+				"scripts/boundary/consumer.mjs",
+				"scripts/boundary/surface.mjs"
+			]
+		},
+		{
+			rule: "root-files",
+			files: [
+				"test/e2e/consumer/blueprint/main.ts",
+				"test/e2e/consumer/v1/main.ts",
+				"test/e2e/consumer/v2/main.ts"
+			]
+		}
 	],
-	effectFree: ["packages/engine", "packages/openapi", "packages/text"],
+	effectFree: ["packages/engine", "packages/schema", "packages/text"],
 	packs: { grizzle: true },
-	bannedPackages: []
+	bannedPackages: [],
+	assertionModules: ["packages/schema/src/claim.ts"],
+	schemaModules: [
+		"test/e2e/consumer/v1",
+		"test/e2e/consumer/v2",
+		"test/fixtures/bound-query/qti",
+		"test/fixtures/consumers/blueprint",
+		"test/fixtures/consumers/qti",
+		"test/fixtures/e2e-v1",
+		"test/fixtures/next-gate/qti"
+	]
 })
