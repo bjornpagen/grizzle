@@ -44,8 +44,9 @@ tar -xjf "$GRIZZLE_PG_TARBALL" -C "$GRIZZLE_PG_SRC" --strip-components 1
 echo "PostgreSQL $PG_PIN_VERSION at $GRIZZLE_PG_SRC: $PG_PIN_TARBALL, SHA-256 $PG_PIN_SHA256 ($PG_PIN_TAG, $PG_PIN_COMMIT)"
 
 # On macOS, Homebrew keeps openssl@3 and readline keg-only outside default pkg-config search paths.
+# Prepend /usr/local/opt first, then /opt/homebrew/opt so Apple Silicon arm64 Homebrew takes precedence.
 if [[ "$(uname -s)" == "Darwin" ]]; then
-	for keg_root in /opt/homebrew/opt /usr/local/opt; do
+	for keg_root in /usr/local/opt /opt/homebrew/opt; do
 		for pkg in openssl@3 readline lz4 zstd; do
 			pc="$keg_root/$pkg/lib/pkgconfig"
 			if [[ -d "$pc" ]]; then

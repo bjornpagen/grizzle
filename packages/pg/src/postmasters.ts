@@ -131,7 +131,7 @@ const parseDarwinLsof = (output: string): ReadonlyArray<DarwinProcess> => {
  */
 const darwinPostmastersOf = (
 	fs: FileSystem.FileSystem,
-	binaries: ReadonlyArray<string>
+	trees: ReadonlyArray<string>
 ): Effect.Effect<
 	ReadonlyArray<Postmaster>,
 	Unreadable | LockFileUnparsed,
@@ -140,9 +140,20 @@ const darwinPostmastersOf = (
 	Effect.scoped(
 		Effect.gen(function* () {
 			const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+			const resolvedTrees = yield* Effect.forEach(trees, (tree) =>
+				fs.realPath(tree).pipe(Effect.orElseSucceed(() => tree))
+			)
+			const binaries = Arr.dedupe(
+				Arr.map([...trees, ...resolvedTrees], (tree) => `${tree}/bin/postgres`)
+			)
 			const lsof = "/usr/sbin/lsof"
 			const handle = yield* spawner
-				.spawn(ChildProcess.make(lsof, ["-nP", "-d", "txt,cwd", "-F", "pfn"]))
+				.spawn(
+					ChildProcess.make(lsof, ["-nP", "-d", "txt,cwd", "-F", "pfn"], {
+						stdin: "ignore",
+						stderr: "ignore"
+					})
+				)
 				.pipe(Effect.mapError((cause) => new Unreadable({ path: lsof, cause })))
 			const [stdout, exitCode] = yield* Effect.all(
 				[handle.stdout.pipe(Stream.decodeText, Stream.mkString), handle.exitCode],
@@ -208,7 +219,7 @@ export const postmastersOf = (
 		const fs = yield* FileSystem.FileSystem
 		const binaries = Arr.map(trees, (tree) => `${tree}/bin/postgres`)
 		if (process.platform === "darwin") {
-			return yield* darwinPostmastersOf(fs, binaries)
+			return yield* darwinPostmastersOf(fs, trees)
 		}
 		const postmaster = (
 			pid: string

@@ -76,7 +76,7 @@ reviewed() {
 		[ -n "$(tr -d '[:space:]' < "$file" 2> /dev/null)" ] && answered "$dir/call.log"
 		;;
 	combined.md)
-		last=$(find "$dir" -mindepth 1 -maxdepth 1 -type d -name 'cont-*' -printf '%f\n' | sort -V | tail -n 1)
+		last=$(find "$dir" -mindepth 1 -maxdepth 1 -type d -name 'cont-*' 2> /dev/null | while IFS= read -r d; do basename -- "$d"; done | sort -V | tail -n 1)
 		[ -n "$(tr -d '[:space:]' < "$file" 2> /dev/null)" ] && [ -n "$last" ] && answered "$dir/$last/call.log"
 		;;
 	exhausted.md)

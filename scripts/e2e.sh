@@ -10,15 +10,23 @@
 # never by systemd-run's status, which a loaded user manager has answered 0 for a service that failed.
 set -u
 root=$(pwd -P)
-key=$(printf %s "$root" | sha256sum | cut -c1-8)
+if command -v sha256sum > /dev/null 2>&1; then
+	key=$(printf %s "$root" | sha256sum | cut -c1-8)
+else
+	key=$(printf %s "$root" | shasum -a 256 | cut -c1-8)
+fi
 runs="${XDG_CACHE_HOME:-$HOME/.cache}/grizzle/e2e-runs"
 status="${XDG_CACHE_HOME:-$HOME/.cache}/grizzle/research/E2E"
 verdict="$runs/$key/verdict"
 mkdir -p "$runs"
 rm -f "$verdict"
-systemctl --user start postgres
-systemd-run --user --quiet --wait --collect --pipe --slice=grizzle.slice -u "grizzle-e2e-$key" \
-	--working-directory="$root" -- node "$root/test/e2e/run.ts" "$runs/$key" "$status"
+if command -v systemd-run > /dev/null 2>&1; then
+	systemctl --user start postgres
+	systemd-run --user --quiet --wait --collect --pipe --slice=grizzle.slice -u "grizzle-e2e-$key" \
+		--working-directory="$root" -- node "$root/test/e2e/run.ts" "$runs/$key" "$status"
+else
+	(cd "$root" && node "$root/test/e2e/run.ts" "$runs/$key" "$status")
+fi
 if [ ! -f "$verdict" ]; then
 	echo "scripts/e2e.sh: the run wrote no verdict ($verdict): it ended before its last line" >&2
 	exit 1

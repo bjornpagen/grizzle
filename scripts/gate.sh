@@ -21,8 +21,9 @@ mkdir -p "$tmp"
 # shellcheck source=scripts/service.sh
 . "$(dirname -- "$0")/service.sh"
 service="grizzle-gate-$$"
-trap 'systemctl --user stop "$service" 2> /dev/null || true' EXIT
+trap 'if command -v systemctl >/dev/null 2>&1; then systemctl --user stop "$service" 2> /dev/null || true; fi; [ -n "${gate_pid:-}" ] && kill -TERM "$gate_pid" 2> /dev/null || true' EXIT
 trap 'exit 143' HUP INT TERM
 RUN_SERVICE_PROPERTIES=(-E TMPDIR="$tmp")
 runService "$service" grizzle.slice "$top" "$top/node_modules/.bin/toolchain-test" run "$@" &
-wait "$!"
+gate_pid=$!
+wait "$gate_pid"
