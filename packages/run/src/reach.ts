@@ -162,58 +162,98 @@ const startupMessage = (code: number, words: ReadonlyArray<number>): Uint8Array 
 /**
  * Sends the CancelRequest naming `key` to `reach`: on its socket, or on the network inside TLS under the one policy
  * (SSLRequest, then the handshake, then the request), never in the clear. The server answers by closing the
- * connection; it opens no session, so the cancel takes nothing from the login's budget.
+ * connection; it opens no session, so the cancel takes nothing from the login's budget. Every socket/TLS callback is
+ * guarded and retains a permanent error listener so no network or TLS fault during cancellation can exit the process.
  */
 export const cancelRequest =
 	(reach: Reach) =>
 	(key: BackendKey): Effect.Effect<void> =>
 		Effect.callback<void>((resume) => {
-			const request = startupMessage(cancelRequestCode, [key.pid, key.secret])
-			const settle = (socket: Socket, destroy: () => void): void => {
-				socket.on("error", destroy)
-				socket.once("close", () => resume(Effect.void))
+			let settled = false
+			const finish = (): void => {
+				if (settled) {
+					return
+				}
+				settled = true
+				resume(Effect.void)
 			}
+			const sockets: Array<Socket> = []
+			const destroyAll = (): void => {
+				for (const socket of sockets) {
+					try {
+						socket.destroy()
+					} catch {
+						continue
+					}
+				}
+				finish()
+			}
+			const request = startupMessage(cancelRequestCode, [key.pid, key.secret])
 			switch (reach.tag) {
 				case "Socket": {
-					const socket = netConnect(`${reach.directory}/.s.PGSQL.${reach.port}`, () => {
-						socket.end(request)
-					})
-					const destroy = (): void => {
-						socket.destroy()
+					let socket: Socket
+					try {
+						socket = netConnect(`${reach.directory}/.s.PGSQL.${reach.port}`, () => {
+							try {
+								socket.end(request)
+							} catch {
+								destroyAll()
+							}
+						})
+					} catch {
+						finish()
+						return Effect.void
 					}
-					settle(socket, destroy)
-					return Effect.sync(destroy)
+					sockets.push(socket)
+					socket.on("error", destroyAll)
+					socket.once("close", finish)
+					return Effect.sync(destroyAll)
 				}
 				case "Network": {
-					const raw = netConnect(reach.port, reach.host, () => {
-						raw.write(startupMessage(sslRequestCode, []))
-					})
-					const sockets: Array<Socket> = [raw]
-					const destroyAll = (): void => {
-						for (const socket of sockets) {
-							socket.destroy()
-						}
+					let raw: Socket
+					try {
+						raw = netConnect(reach.port, reach.host, () => {
+							try {
+								raw.write(startupMessage(sslRequestCode, []))
+							} catch {
+								destroyAll()
+							}
+						})
+					} catch {
+						finish()
+						return Effect.void
 					}
-					settle(raw, destroyAll)
+					sockets.push(raw)
+					raw.on("error", destroyAll)
+					raw.once("close", finish)
 					raw.once("data", (answer) => {
 						if (raw.destroyed || answer[0] !== 0x53) {
 							destroyAll()
 							return
 						}
-						const secure = tlsConnect(
-							{
-								socket: raw,
-								...tlsPolicy,
-								secureContext: createSecureContext({ ...tlsPolicy, ca: [...reach.ca] }),
-								servername: reach.servername,
-								rejectUnauthorized: true
-							},
-							() => {
-								secure.end(request)
-							}
-						)
-						sockets.unshift(secure)
-						secure.on("error", destroyAll)
+						try {
+							const secure = tlsConnect(
+								{
+									socket: raw,
+									...tlsPolicy,
+									secureContext: createSecureContext({ ...tlsPolicy, ca: [...reach.ca] }),
+									servername: reach.servername,
+									rejectUnauthorized: true
+								},
+								() => {
+									try {
+										secure.end(request)
+									} catch {
+										destroyAll()
+									}
+								}
+							)
+							sockets.unshift(secure)
+							secure.on("error", destroyAll)
+							secure.once("close", finish)
+						} catch {
+							destroyAll()
+						}
 					})
 					return Effect.sync(destroyAll)
 				}

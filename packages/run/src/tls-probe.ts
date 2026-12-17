@@ -61,27 +61,51 @@ const requestTls = (
 	target: ProbeTarget
 ): Effect.Effect<{ readonly socket: Socket; readonly answer: number }, ProbeFault> =>
 	Effect.callback<{ readonly socket: Socket; readonly answer: number }, ProbeFault>((resume) => {
-		const socket = netConnect(target.port, target.host, () => socket.write(sslRequest()))
+		let settled = false
+		let socket: Socket
+		const finishFail = (detail: string): void => {
+			if (settled) {
+				return
+			}
+			settled = true
+			resume(Effect.fail(new ProbeFault({ detail })))
+		}
+		try {
+			socket = netConnect(target.port, target.host, () => {
+				try {
+					socket.write(sslRequest())
+				} catch (cause) {
+					socket.destroy()
+					finishFail(`connect: ${messageOf(cause)}`)
+				}
+			})
+		} catch (cause) {
+			finishFail(`connect: ${messageOf(cause)}`)
+			return Effect.void
+		}
 		const cleanup = (): void => {
-			socket.removeListener("error", failed)
 			socket.removeListener("end", closed)
 			socket.removeListener("close", closed)
 		}
 		const failed = (cause: unknown): void => {
 			cleanup()
 			socket.destroy()
-			resume(Effect.fail(new ProbeFault({ detail: `connect: ${messageOf(cause)}` })))
+			finishFail(`connect: ${messageOf(cause)}`)
 		}
 		const closed = (): void => {
 			cleanup()
 			socket.destroy()
-			resume(Effect.fail(new ProbeFault({ detail: "connect: closed before SSLRequest answer" })))
+			finishFail("connect: closed before SSLRequest answer")
 		}
-		socket.once("error", failed)
+		socket.on("error", failed)
 		socket.once("end", closed)
 		socket.once("close", closed)
 		socket.once("data", (data: Buffer) => {
 			cleanup()
+			if (settled) {
+				return
+			}
+			settled = true
 			const byte = data[0]
 			if (byte === undefined) {
 				socket.destroy()
@@ -91,6 +115,7 @@ const requestTls = (
 			resume(Effect.succeed({ socket, answer: byte }))
 		})
 		return Effect.sync(() => {
+			settled = true
 			cleanup()
 			socket.destroy()
 		})
@@ -103,37 +128,54 @@ const handshakeOn = (
 	offer: Offer
 ): Effect.Effect<TLSSocket, ProbeFault> =>
 	Effect.callback<TLSSocket, ProbeFault>((resume) => {
-		const trust = target.trust.tag === "Ca" ? { ca: [target.trust.pem] } : {}
-		const tls = tlsConnect(
-			{
-				socket,
-				servername: target.servername,
-				rejectUnauthorized: false,
-				...trust,
-				...(offer === "policy" ? tlsPolicy : {})
-			},
-			() => {
-				tls.removeListener("error", failed)
-				tls.removeListener("close", closed)
-				resume(Effect.succeed(tls))
+		let settled = false
+		const finishFail = (detail: string): void => {
+			if (settled) {
+				return
 			}
-		)
+			settled = true
+			resume(Effect.fail(new ProbeFault({ detail })))
+		}
+		const trust = target.trust.tag === "Ca" ? { ca: [target.trust.pem] } : {}
+		let tls: TLSSocket
+		try {
+			tls = tlsConnect(
+				{
+					socket,
+					servername: target.servername,
+					rejectUnauthorized: false,
+					...trust,
+					...(offer === "policy" ? tlsPolicy : {})
+				},
+				() => {
+					tls.removeListener("close", closed)
+					if (settled) {
+						return
+					}
+					settled = true
+					resume(Effect.succeed(tls))
+				}
+			)
+		} catch (cause) {
+			socket.destroy()
+			finishFail(`handshake: ${messageOf(cause)}`)
+			return Effect.void
+		}
 		const failed = (cause: unknown): void => {
 			tls.removeListener("close", closed)
 			tls.destroy()
 			socket.destroy()
-			resume(Effect.fail(new ProbeFault({ detail: `handshake: ${messageOf(cause)}` })))
+			finishFail(`handshake: ${messageOf(cause)}`)
 		}
 		const closed = (): void => {
-			tls.removeListener("error", failed)
 			tls.destroy()
 			socket.destroy()
-			resume(Effect.fail(new ProbeFault({ detail: "handshake: closed before TLS completed" })))
+			finishFail("handshake: closed before TLS completed")
 		}
-		tls.once("error", failed)
+		tls.on("error", failed)
 		tls.once("close", closed)
 		return Effect.sync(() => {
-			tls.removeListener("error", failed)
+			settled = true
 			tls.removeListener("close", closed)
 			tls.destroy()
 			socket.destroy()
@@ -155,11 +197,16 @@ export const probe = (target: ProbeTarget, offer: Offer): Effect.Effect<Handshak
 		const key = tls.getEphemeralKeyInfo()
 		const group =
 			typeof key === "object" && key !== null && "name" in key ? String(key.name) : "unknown"
+		const cipherInfo: unknown = tls.getCipher()
+		const cipher =
+			typeof cipherInfo === "object" && cipherInfo !== null && "name" in cipherInfo
+				? String(cipherInfo.name)
+				: "unknown"
 		const handshake: Handshake = {
 			tag: "Negotiated",
 			protocol: tls.getProtocol() ?? "unknown",
 			group,
-			cipher: tls.getCipher().name,
+			cipher,
 			verification: tls.authorized
 				? { tag: "Verified" }
 				: { tag: "Unverified", reason: String(tls.authorizationError) }

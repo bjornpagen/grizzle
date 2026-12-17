@@ -51,17 +51,25 @@ import { SqlToolDb, type SqlToolLogin, type SqlToolSession } from "#run/sql-tool
 
 /** Any login, as a layer takes it. */
 
+/** The one method `copyInOf` uses on a node-postgres client, kept structural so unit tests pass a fake directly. */
+export interface CopySubmitter {
+	readonly query: <T extends Pg.Submittable>(queryStream: T) => T
+}
+
 /**
  * COPY on a client out of pipeline mode, through pg-copy-streams: the chunks written into `COPY ... FROM STDIN` in
- * order, waiting for `drain` when the socket's buffer is full, settled when the server has taken the COPY. Every CopyDb
- * session's COPY is this one.
+ * order, waiting for `drain` when the socket's buffer is full, settled when the server has taken the COPY. Every
+ * CopyDb session's COPY is this one. Listeners attach to the CopyStreamQuery before `client.query` submits it so a
+ * dead client emitting `'error'` synchronously can never escape as an uncaught EventEmitter error, and every callback
+ * (`pump` on `'drain'`, `close`, and interrupt `destroy`) is guarded so no stream error can exit the process.
  */
 export const copyInOf =
-	(client: Pg.ClientBase): CopyIn =>
+	(client: CopySubmitter): CopyIn =>
 	(copy, chunks) =>
 		Effect.callback<void, StatementFailed>((resume) => {
 			let settled = false
-			const stream = client.query(copyFrom(copy))
+			const isSettled = (): boolean => settled
+			const stream = copyFrom(copy)
 			const fail = (cause: unknown): void => {
 				if (settled) {
 					return
@@ -77,36 +85,73 @@ export const copyInOf =
 				settled = true
 				resume(Effect.void)
 			})
-			const pending = chunks[Symbol.iterator]()
+			stream.on("close", () => {
+				fail(new Error("COPY stream closed before finish"))
+			})
+			try {
+				client.query(stream)
+			} catch (cause) {
+				fail(cause)
+				return Effect.void
+			}
+			if (isSettled()) {
+				return Effect.void
+			}
+			let pending: Iterator<Uint8Array>
+			try {
+				pending = chunks[Symbol.iterator]()
+			} catch (cause) {
+				fail(cause)
+				return Effect.void
+			}
 			const pump = (): void => {
-				for (let next = pending.next(); next.done !== true; next = pending.next()) {
-					if (settled) {
-						return
+				try {
+					for (let next = pending.next(); next.done !== true; next = pending.next()) {
+						if (settled) {
+							return
+						}
+						if (!stream.write(next.value)) {
+							stream.once("drain", pump)
+							return
+						}
 					}
-					if (!stream.write(next.value)) {
-						stream.once("drain", pump)
-						return
+					if (!settled) {
+						stream.end()
 					}
-				}
-				if (!settled) {
-					stream.end()
+				} catch (cause) {
+					fail(cause)
 				}
 			}
 			pump()
 			return Effect.sync(() => {
+				const alreadySettled = settled
 				settled = true
-				stream.destroy()
+				if (!alreadySettled && !stream.destroyed) {
+					try {
+						stream.destroy()
+					} catch {
+						return
+					}
+				}
 			})
 		})
 
 /**
- * Ends a client, whatever state it is in, never failing. On a freezable host, registers the closing promise with
- * `waitUntil` so the platform does not freeze the instance before PostgreSQL receives Terminate.
+ * Ends a client, whatever state it is in, never failing or throwing synchronously. On a freezable host, registers the
+ * closing promise with `waitUntil` so the platform does not freeze the instance before PostgreSQL receives Terminate.
  */
 const endOn =
 	(host: Host) =>
 	(client: Pg.Client): void => {
-		const closing = client.end().catch(() => undefined)
+		let closing: Promise<undefined>
+		try {
+			closing = client.end().then(
+				() => undefined,
+				() => undefined
+			)
+		} catch {
+			return
+		}
 		if (host.tag === "Freezable") {
 			host.waitUntil(closing)
 		}
@@ -121,15 +166,19 @@ const destroyOn =
 	(host: Host) =>
 	(client: Pg.Client): void => {
 		endOn(host)(client)
-		const connection: unknown = Reflect.get(client, "connection")
-		if (typeof connection === "object" && connection !== null) {
-			const stream: unknown = Reflect.get(connection, "stream")
-			if (typeof stream === "object" && stream !== null) {
-				const destroy: unknown = Reflect.get(stream, "destroy")
-				if (typeof destroy === "function") {
-					Reflect.apply(destroy, stream, [])
+		try {
+			const connection: unknown = Reflect.get(client, "connection")
+			if (typeof connection === "object" && connection !== null) {
+				const stream: unknown = Reflect.get(connection, "stream")
+				if (typeof stream === "object" && stream !== null) {
+					const destroy: unknown = Reflect.get(stream, "destroy")
+					if (typeof destroy === "function") {
+						Reflect.apply(destroy, stream, [])
+					}
 				}
 			}
+		} catch {
+			return
 		}
 	}
 
@@ -217,21 +266,25 @@ const clientsOf = (config: Pg.ClientConfig, host: Host, policy: IdlePolicy): Les
 	return lessorOf(
 		{
 			open: () => {
-				const client = new Pg.Client({ ...config, types: rawTypes })
-				const markDead = (): void => {
-					deadClients.add(client)
-				}
-				client.on("error", markDead)
-				client.on("end", markDead)
-				return client.connect().then(() => {
-					try {
-						backendKeyOf(client)
-					} catch (cause) {
-						destroy(client)
-						throw cause
+				try {
+					const client = new Pg.Client({ ...config, types: rawTypes })
+					const markDead = (): void => {
+						deadClients.add(client)
 					}
-					return client
-				})
+					client.on("error", markDead)
+					client.on("end", markDead)
+					return client.connect().then(() => {
+						try {
+							backendKeyOf(client)
+						} catch (cause) {
+							destroy(client)
+							throw cause
+						}
+						return client
+					})
+				} catch (cause) {
+					return Promise.reject(Error.isError(cause) ? cause : new Error(String(cause)))
+				}
 			},
 			end,
 			destroy,
@@ -524,7 +577,17 @@ export const adminConnection: Effect.Effect<Connection, Unavailable, Scope.Scope
 				},
 				catch: connectFailed
 			}),
-			(c) => Effect.promise(() => c.end().catch(() => undefined))
+			(c) =>
+				Effect.promise(() => {
+					try {
+						return c.end().then(
+							() => undefined,
+							() => undefined
+						)
+					} catch {
+						return Promise.resolve(undefined)
+					}
+				})
 		)
 		return connectionOf(pgClientOf(client), copyInOf(client))
 	}

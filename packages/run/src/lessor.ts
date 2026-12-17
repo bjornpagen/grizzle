@@ -60,15 +60,29 @@ export type IdlePolicy =
 	| { readonly kind: "none" }
 	| { readonly kind: "bounded"; readonly maxIdle: number; readonly idleMillis: number }
 
-/** Runs `work` after the response on `host`: a detached fiber, or through the platform's `waitUntil`. */
+/**
+ * Runs `work` after the response on `host`: a detached fiber, or through the platform's `waitUntil`. Every defect or
+ * error is caught and logged inside `work` so a background failure can never surface as an unhandled rejection on
+ * `waitUntil` or crash a detached fiber.
+ */
 export const backgroundOf =
 	(host: Host) =>
 	(work: Effect.Effect<void>): Effect.Effect<void> => {
+		const guarded = work.pipe(
+			Effect.catchCause((cause) => Effect.logError("grizzle background work failed", cause))
+		)
 		switch (host.tag) {
 			case "LongLived":
-				return work.pipe(Effect.forkDetach, Effect.asVoid)
+				return guarded.pipe(Effect.forkDetach, Effect.asVoid)
 			case "Freezable":
-				return Effect.sync(() => host.waitUntil(Effect.runPromise(work)))
+				return Effect.sync(() =>
+					host.waitUntil(
+						Effect.runPromise(guarded).then(
+							() => undefined,
+							() => undefined
+						)
+					)
+				)
 		}
 	}
 
@@ -168,7 +182,18 @@ const startIdleTimer = (
 	onExpire: () => void
 ): (() => void) => {
 	const fiber: Fiber.Fiber<void> = Effect.runForkWith(context)(
-		Duration.millis(idleMillis).pipe(Effect.sleep, Effect.andThen(Effect.sync(onExpire)))
+		Duration.millis(idleMillis).pipe(
+			Effect.sleep,
+			Effect.andThen(
+				Effect.sync(() => {
+					try {
+						onExpire()
+					} catch {
+						return
+					}
+				})
+			)
+		)
 	)
 	return () => {
 		fiber.interruptUnsafe()
@@ -183,6 +208,20 @@ export const lessorOf = <C>(opener: Opener<C>, policy: IdlePolicy): Lessor<C> =>
 	const idle: Array<IdleEntry<C>> = []
 	let closed = false
 	let timerContext: Context.Context<never> = Context.empty()
+	const safeEnd = (client: C): void => {
+		try {
+			opener.end(client)
+		} catch {
+			return
+		}
+	}
+	const safeDestroy = (client: C): void => {
+		try {
+			opener.destroy(client)
+		} catch {
+			return
+		}
+	}
 	const takeIdle = (): IdleTake<C> => {
 		for (let entry = idle.pop(); entry !== undefined; entry = idle.pop()) {
 			if (entry.claim()) {
@@ -198,7 +237,7 @@ export const lessorOf = <C>(opener: Opener<C>, policy: IdlePolicy): Lessor<C> =>
 			}
 		}
 		if (closed || policy.kind === "none" || policy.maxIdle <= 0 || policy.idleMillis <= 0) {
-			opener.end(client)
+			safeEnd(client)
 			return
 		}
 		let active = true
@@ -224,7 +263,7 @@ export const lessorOf = <C>(opener: Opener<C>, policy: IdlePolicy): Lessor<C> =>
 		const entry: IdleEntry<C> = { client, claim }
 		const detach = opener.watchIdle(client, () => {
 			if (claim()) {
-				opener.destroy(client)
+				safeDestroy(client)
 			}
 		})
 		if (!isActive()) {
@@ -235,7 +274,7 @@ export const lessorOf = <C>(opener: Opener<C>, policy: IdlePolicy): Lessor<C> =>
 		while (idle.length >= policy.maxIdle) {
 			const oldest = idle.shift()
 			if (oldest?.claim() === true) {
-				opener.end(oldest.client)
+				safeEnd(oldest.client)
 			}
 		}
 		if (!isActive()) {
@@ -245,7 +284,7 @@ export const lessorOf = <C>(opener: Opener<C>, policy: IdlePolicy): Lessor<C> =>
 		idle.push(entry)
 		cancelTimer = startIdleTimer(timerContext, policy.idleMillis, () => {
 			if (claim()) {
-				opener.end(client)
+				safeEnd(client)
 			}
 		})
 		if (!isActive()) {
@@ -256,7 +295,7 @@ export const lessorOf = <C>(opener: Opener<C>, policy: IdlePolicy): Lessor<C> =>
 		closed = true
 		for (let entry = idle.pop(); entry !== undefined; entry = idle.pop()) {
 			if (entry.claim()) {
-				opener.end(entry.client)
+				safeEnd(entry.client)
 			}
 		}
 	}
@@ -268,30 +307,35 @@ export const lessorOf = <C>(opener: Opener<C>, policy: IdlePolicy): Lessor<C> =>
 		Effect.callback<Opening<C>, Refused>((resume) => {
 			const started = clock.monotonicTimeNanosUnsafe()
 			let waiting = true
-			opener.open().then(
-				(client) => {
-					if (waiting) {
-						waiting = false
-						resume(Effect.succeed({ tag: "Opened", client }))
-					} else {
-						give(client)
-					}
-				},
-				(cause: unknown) => {
-					if (!waiting) {
-						return
-					}
-					waiting = false
-					resume(
-						budgetSpent(cause)
-							? Effect.succeed({
-									tag: "Spent",
-									took: Duration.nanos(clock.monotonicTimeNanosUnsafe() - started)
-								})
-							: Effect.fail(new Refused({ unavailable: connectFailed(cause) }))
-					)
+			const onRejected = (cause: unknown): void => {
+				if (!waiting) {
+					return
 				}
-			)
+				waiting = false
+				resume(
+					budgetSpent(cause)
+						? Effect.succeed({
+								tag: "Spent",
+								took: Duration.nanos(clock.monotonicTimeNanosUnsafe() - started)
+							})
+						: Effect.fail(new Refused({ unavailable: connectFailed(cause) }))
+				)
+			}
+			let opened: Promise<C>
+			try {
+				opened = opener.open()
+			} catch (cause) {
+				onRejected(cause)
+				return Effect.void
+			}
+			opened.then((client) => {
+				if (waiting) {
+					waiting = false
+					resume(Effect.succeed({ tag: "Opened", client }))
+				} else {
+					give(client)
+				}
+			}, onRejected)
 			return Effect.sync(() => {
 				waiting = false
 			})
@@ -373,5 +417,5 @@ export const lessorOf = <C>(opener: Opener<C>, policy: IdlePolicy): Lessor<C> =>
 			}
 		}
 	}).pipe(Effect.catchTag("Refused", (refused) => Effect.fail(refused.unavailable)))
-	return { acquire, give, end: opener.destroy, closeAll }
+	return { acquire, give, end: safeDestroy, closeAll }
 }
