@@ -2521,6 +2521,56 @@ distinctComputedPkInsertChecks pg = case decodeInputBytes (bytesFromUtf8 distinc
       mapOutcome (\pc => map writeSqlAdv (plannedWrites pc))
         (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (identNameText (schemaRoot (envOf (schemaOf ls))))) []))
 
+-- Multi-insert commit probes (`PlanProbeOverSeveralInserts`, `lockedArrivals`) and derived-parent over mutable base
+-- (`childProbes` / `PlanLockingProbe`):
+-- - addTwoPlainChildren: 2 inserts into PlainChild with PlainChild(code) ⊆ PlainParent(code) (ProbeArrivals)
+--   -> 2 plain NOT EXISTS probes seeking PlainParent__code__idx.
+-- - addTag: insert into Tag with Tag(item) ⊆ ActiveItem(id) where ActiveItem is derived over mutable LiveItem
+--   -> plain NOT EXISTS probe seeking LiveItem__pkey with active = true (serialized by Analysis.Robust).
+-- - addTwoModChildren: 2 inserts into ModChild with ModChild(parent) ⊆ ModParent(id) (ProbeBothWays KeyShareLock)
+--   -> 1 locking probe (DmlLockingProbe) unioning both inserts in q_s and locking ModParent in KeyOrder FOR KEY SHARE.
+multiInsertAndLockProbeDesc : String
+multiInsertAndLockProbeDesc = "{\"description\":{\"root\":\"MultiProbe\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"modChildInModParent\",\"rule\":{\"from\":{\"relation\":\"ModChild\",\"terms\":[{\"attribute\":\"parent\",\"kind\":\"attribute\"}],\"where\":[]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"ModParent\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"}],\"where\":[]}}},{\"disclosure\":\"hidden\",\"name\":\"plainChildInParent\",\"rule\":{\"from\":{\"relation\":\"PlainChild\",\"terms\":[{\"attribute\":\"code\",\"kind\":\"attribute\"}],\"where\":[]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"PlainParent\",\"terms\":[{\"attribute\":\"code\",\"kind\":\"attribute\"}],\"where\":[]}}},{\"disclosure\":\"hidden\",\"name\":\"tagInActive\",\"rule\":{\"from\":{\"relation\":\"Tag\",\"terms\":[{\"attribute\":\"item\",\"kind\":\"attribute\"}],\"where\":[]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"ActiveItem\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"}],\"where\":[]}}}],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[{\"firstInsert\":\"any\",\"key\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}],\"locking\":{\"kind\":\"keyed\"},\"name\":\"LiveItems\",\"retention\":{\"kind\":\"kept\"}},{\"firstInsert\":\"any\",\"key\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}],\"locking\":{\"kind\":\"keyed\"},\"name\":\"ModParents\",\"retention\":{\"kind\":\"kept\"}}],\"loginRoles\":[{\"connections\":4,\"name\":\"app\",\"principals\":[\"worker\"],\"slaMillis\":1000}],\"name\":\"MultiProbe\",\"policies\":[{\"principal\":\"worker\",\"relation\":\"LiveItem\",\"rows\":{\"kind\":\"all\"}},{\"principal\":\"worker\",\"relation\":\"ModChild\",\"rows\":{\"kind\":\"all\"}},{\"principal\":\"worker\",\"relation\":\"ModParent\",\"rows\":{\"kind\":\"all\"}},{\"principal\":\"worker\",\"relation\":\"PlainChild\",\"rows\":{\"kind\":\"all\"}},{\"principal\":\"worker\",\"relation\":\"PlainParent\",\"rows\":{\"kind\":\"all\"}},{\"principal\":\"worker\",\"relation\":\"Tag\",\"rows\":{\"kind\":\"all\"}}],\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"worker\",\"opens\":[],\"reads\":[],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[\"addTag\",\"addTwoModChildren\",\"addTwoPlainChildren\"]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"active\",\"type\":{\"kind\":\"bool\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"kind\":\"mutable\",\"lockGroup\":\"LiveItems\"}},\"name\":\"LiveItem\"},{\"definition\":{\"attributes\":[{\"name\":\"code\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"PlainChild\"},{\"definition\":{\"attributes\":[{\"name\":\"code\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"PlainParent\"},{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"item\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Tag\"},{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"parent\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"ModChild\"},{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"val\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"kind\":\"mutable\",\"lockGroup\":\"ModParents\"}},\"name\":\"ModParent\"},{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"LiveItem\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[{\"kind\":\"compare\",\"left\":{\"atom\":0,\"attribute\":\"active\",\"kind\":\"attribute\"},\"op\":\"eq\",\"right\":{\"kind\":\"literal\",\"value\":{\"boolean\":true,\"kind\":\"boolean\"}}}]}],\"kind\":\"rules\"},\"gates\":[],\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}],\"key\":{\"attributes\":[\"id\"],\"kind\":\"declared\"},\"kind\":\"derived\"},\"name\":\"ActiveItem\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"addTag\",\"outcome\":[],\"params\":[{\"name\":\"rows\",\"type\":{\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"item\",\"type\":{\"kind\":\"int4\"}}],\"kind\":\"relation\"}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"kind\":\"param\",\"name\":\"rows\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"Tag\"}}],\"lets\":[]}]},{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"addTwoModChildren\",\"outcome\":[],\"params\":[{\"name\":\"a\",\"type\":{\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"parent\",\"type\":{\"kind\":\"int4\"}}],\"kind\":\"relation\"}},{\"name\":\"b\",\"type\":{\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"parent\",\"type\":{\"kind\":\"int4\"}}],\"kind\":\"relation\"}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"kind\":\"param\",\"name\":\"a\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"ModChild\"}}],\"lets\":[]},{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"kind\":\"param\",\"name\":\"b\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"ModChild\"}}],\"lets\":[]}]},{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"addTwoPlainChildren\",\"outcome\":[],\"params\":[{\"name\":\"a\",\"type\":{\"heading\":[{\"name\":\"code\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}],\"kind\":\"relation\"}},{\"name\":\"b\",\"type\":{\"heading\":[{\"name\":\"code\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}],\"kind\":\"relation\"}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"kind\":\"param\",\"name\":\"a\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"PlainChild\"}}],\"lets\":[]},{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"kind\":\"param\",\"name\":\"b\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"PlainChild\"}}],\"lets\":[]}]}],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+
+multiInsertAndLockProbeChecks : (0 pg : Pg19Assumed) -> List String
+multiInsertAndLockProbeChecks pg = case decodeInputBytes (bytesFromUtf8 multiInsertAndLockProbeDesc) of
+  NotDecoded u => ["multiInsertAndLockProbeDesc failed to decode: " ++ u.message]
+  Decoded i => case (planned pg) i.description of
+    Refused (MkNonEmpty rg rs) => "multiInsertAndLockProbeDesc refused" :: map (renderDoc . refusalMessage) (rg :: rs)
+    Internal ice => ["multiInsertAndLockProbeDesc internal: " ++ renderDoc (iceDoc ice)]
+    Done (MkPlannedReads _ _ ws) =>
+      (case filter (\(w, _) => isSuffixOf "addTwoPlainChildren" w) ws of
+         [(_, sts)] =>
+           case filter (isPrefixOf "probe ") sts of
+             [p1, p2] =>
+               (if isInfixOf "unnest($1)" p1 && isInfixOf "own PlainParent seek PlainParent__code__idx" p1
+                   && isInfixOf "unnest($2)" p2 && isInfixOf "own PlainParent seek PlainParent__code__idx" p2
+                  then [] else ["addTwoPlainChildren probes unexpected: " ++ show [p1, p2]])
+             ps => ["addTwoPlainChildren expected 2 probes, got " ++ show (length ps) ++ ": " ++ show sts]
+         _ => ["addTwoPlainChildren is not planned once: " ++ show (map fst ws)])
+      ++ (case filter (\(w, _) => isSuffixOf "addTag" w) ws of
+            [(_, sts)] =>
+              case filter (isPrefixOf "probe ") sts of
+                [pr] =>
+                  (if isInfixOf "NOT EXISTS (SELECT 1 FROM \"MultiProbe\".\"LiveItem\"" pr
+                      && isInfixOf "own LiveItem seek LiveItem__pkey" pr
+                      && isInfixOf ".\"active\" = true" pr
+                     then [] else ["addTag derived-mutable probe unexpected: " ++ pr])
+                ps => ["addTag expected 1 probe, got " ++ show (length ps) ++ ": " ++ show sts]
+            _ => ["addTag is not planned once: " ++ show (map fst ws)])
+      ++ (case filter (\(w, _) => isSuffixOf "addTwoModChildren" w) ws of
+            [(_, sts)] =>
+              case filter (isPrefixOf "probe ") sts of
+                [pr] =>
+                  (if isInfixOf "FOR KEY SHARE OF " pr
+                      && isInfixOf "UNION" pr
+                      && isInfixOf "unnest($1)" pr
+                      && isInfixOf "unnest($2)" pr
+                      && isInfixOf "own ModParent seek ModParent__pkey" pr
+                     then [] else ["addTwoModChildren multi-insert locking probe unexpected: " ++ pr])
+                ps => ["addTwoModChildren expected 1 locking probe, got " ++ show (length ps) ++ ": " ++ show sts]
+            _ => ["addTwoModChildren is not planned once: " ++ show (map fst ws)])
+
 ||| The fixtures' failures, none when every check holds.
 export covering
 catalogueFailures : IO (List String)
@@ -2734,4 +2784,5 @@ catalogueFailures = do
   let uc = updateChildInclusionChecks pg
   let duo = distinctUnifiedOrderChecks pg
   let dci = distinctComputedPkInsertChecks pg
-  pure (pl ++ uc ++ duo ++ dci ++ anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ lo ++ ld ++ lc ++ lp ++ sv ++ sd2 ++ sd3 ++ si ++ sw ++ lt ++ mk ++ ds ++ dw ++ kg ++ ku ++ ko ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ zq ++ zr ++ zs ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
+  let mil = multiInsertAndLockProbeChecks pg
+  pure (mil ++ pl ++ uc ++ duo ++ dci ++ anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ lo ++ ld ++ lc ++ lp ++ sv ++ sd2 ++ sd3 ++ si ++ sw ++ lt ++ mk ++ ds ++ dw ++ kg ++ ku ++ ko ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ zq ++ zr ++ zs ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
