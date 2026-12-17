@@ -745,28 +745,6 @@ isKeyEdge rg e =
     one : CardBound -> Bool
     one b = andB (isConstantBound b) (b.factor <= 1)
 
-||| The clusters of a wide region, ordered by their least relations: each semijoin's and antijoin's inner side kept
-||| whole, then key edges, then the other inner edges, each merging the clusters it touches while they fit, and only
-||| while the region is still wider than `cap` clusters: a relation the parent can hold as itself stays one, so no fence
-||| is laid that the width does not need (a fenced join is one more pass over its rows, a CTE written and read). If no
-||| edge merges (a disconnected region), the first `cap` relations are merged, so every round shrinks the region.
-clusters : {n : Nat} -> Nat -> JoinRegion {r} ip fv n -> List (Cluster n)
-clusters cap rg =
-  let es = rg.edges
-      start = map Alone (everyRel n)
-      sides = foldl (\cs, e => if e.kind == JoinInner then cs else narrow e.right cs) start es
-      keyed = foldl (\cs, e => narrow (union e.left e.right) cs) sides (filter (isKeyEdge rg) es)
-      joined = foldl (\cs, e => if e.kind == JoinInner then narrow (union e.left e.right) cs else cs)
-                     keyed es
-      -- Disjoint clusters order by their least members exactly as by their member lists.
-      ordered = sortBy (\a, b => compare (members (clusterSet a)) (members (clusterSet b))) joined
-   in if length ordered < n then ordered
-      else Together (fromMembers (take cap (everyRel n))) :: map Alone (drop cap (everyRel n))
-  where
-    -- the clusters `touch` meets merged, while the region is wider than the cap
-    narrow : RelSet n -> List (Cluster n) -> List (Cluster n)
-    narrow touch cs = if length cs <= cap then cs else mergeTouching cap touch cs
-
 ||| The position of the first element satisfying `p`.
 findFin : (a -> Bool) -> Vect m a -> Lookup (Fin m)
 findFin _ [] = Missing
@@ -969,11 +947,13 @@ reached rels = go k noRels
     go (S f) s = go f (step s)
 
 ||| How a cluster is fenced: tested, the cluster an existence test's whole inner side (its one boundary edge the test,
-||| whose join, outer side and predicate it carries); lateral, every boundary edge a keyed probe from outside; or
-||| materialized.
+||| whose join, outer side and predicate it carries); lateral, every boundary edge a keyed probe from outside; grounded
+||| lateral, a non-self-grounded cluster reading static providers outside it while leaving non-probe boundary edges
+||| (such as outgoing existence tests or downstream joins) in the parent; or materialized.
 data FenceForm : {0 r : Roster} -> Nat -> Type where
   TestedForm : JoinType -> (outer : Side n) -> PredRef r -> FenceForm {r} n
   LateralForm : List1 (Probe {r} n) -> FenceForm {r} n
+  GroundedLateralForm : (providers : RelSet n) -> (inlinedEdges : List (Edge {r} n)) -> FenceForm {r} n
   MaterializedForm : FenceForm {r} n
 
 ||| The cluster `c` as the whole inner side of the existence test `e`, its outer side outside it: the test's join, its
@@ -1010,14 +990,117 @@ probesOf [] = Found []
 probesOf (Missing :: _) = Missing
 probesOf (Found x :: xs) = mapLookup (x ::) (probesOf xs)
 
+||| The relations of `c` reached by accesses whose needs outside `c` lie in `prov`: starting from `prov` (bound
+||| outside), each step adds every relation of `c` with an access whose needs are all reached. `setSize c` steps reach
+||| the full fixpoint.
+reachedWith : {n : Nat} -> JoinRegion {r} ip fv n -> RelSet n -> RelSet n -> RelSet n
+reachedWith rg c prov = without (go (setSize c) prov) prov
+  where
+    step : RelSet n -> RelSet n
+    step s = union prov (fromMembers (filter (\i => any (\a => subsetOf a.needs s) (neToList (index i rg.rels).accesses)) (members c)))
+    go : Nat -> RelSet n -> RelSet n
+    go Z s = s
+    go (S f) s = go f (step s)
+
+||| Whether every relation of `c` is reached by accesses needing only `c` and `prov`.
+isGroundedWith : {n : Nat} -> JoinRegion {r} ip fv n -> RelSet n -> RelSet n -> Bool
+isGroundedWith rg c prov = reachedWith rg c prov == c
+
+||| Every relation outside `c` that any access of a relation in `c` reads.
+readOutsideOf : {n : Nat} -> JoinRegion {r} ip fv n -> RelSet n -> RelSet n
+readOutsideOf rg c =
+  without (foldl (\acc, i => foldl (\a, x => union a x.needs) acc (neToList (index i rg.rels).accesses))
+                 noRels (members c)) c
+
+||| Whether a candidate cluster `s` respects every existence test in `rg`: never mixing part of a test's inner side
+||| with relations outside it (either disjoint from `e.right`, a subset of `e.right`, or enclosing the whole test).
+respectsTests : {n : Nat} -> JoinRegion {r} ip fv n -> RelSet n -> Bool
+respectsTests rg s =
+  all (\e => if e.kind == JoinInner then True
+             else orB (disjoint s e.right)
+                      (orB (subsetOf s e.right) (subsetOf (union e.left e.right) s)))
+      rg.edges
+
+||| Whether edge `e` is an enclosing existence test strictly containing cluster `c`: `e` applies at its own wider
+||| inner side in the parent, never across `c`'s own boundary.
+enclosingTest : RelSet n -> Edge {r} n -> Bool
+enclosingTest c e =
+  andB (not (e.kind == JoinInner))
+       (andB (subsetOf c e.right) (andB (not (c == e.right)) (disjoint c e.left)))
+
+||| A cluster's own boundary edges: every boundary edge except enclosing existence tests that strictly contain `c`.
+ownBoundaryOf : RelSet n -> List (Edge {r} n) -> List (Bounding {r} n)
+ownBoundaryOf c es = filter (\b => not (enclosingTest c b.edge)) (boundaryOf c es)
+
+||| Whether a cluster of `cl` will be built without lateral providers (kept as itself in the parent, or a self-grounded
+||| materialized CTE): safe to supply rows to a lateral fence in the same round without creating a dependency cycle.
+isStaticCluster : {n : Nat} -> JoinRegion {r} ip fv n -> List (Cluster n) -> Cluster n -> Bool
+isStaticCluster _ _ (Alone _) = True
+isStaticCluster _ _ (PerRow _) = False
+isStaticCluster rg cl (Together s) =
+  let bs = ownBoundaryOf s rg.edges in
+  case bs of
+    [] => isGroundedWith rg s noRels
+    [b] => if isFound (testedBy s b.edge) then False else materialized bs
+    _ => materialized bs
+  where
+    materialized : List (Bounding {r} n) -> Bool
+    materialized bs =
+      if not (isGroundedWith rg s noRels) then False
+      else if isBounded (rg.rowsOf s noRels) then True
+      else case probesOf (map (\b => probeOf False rg cl s b.edge) bs) of
+             Found (p :: ps) =>
+               let lProvs = foldl (\acc, x => union acc x.outside) noRels (p :: ps) in
+               not (andB (isGroundedWith rg s lProvs) (subsetOf lProvs (reachedWith rg (without (allRels n) s) noRels)))
+             _ => True
+
+||| Outside relations that may supply lateral probes to cluster `c` without escaping any enclosing existence test
+||| (`Select.LateralEscapesExists`), reading inside a disjoint existence test, or forming a cycle with any lateral or
+||| tested fence of `cl`.
+eligibleProviders : {n : Nat} -> JoinRegion {r} ip fv n -> List (Cluster n) -> RelSet n -> RelSet n
+eligibleProviders rg cl c =
+  let staticRels = foldl (\acc, k => if isStaticCluster rg cl k then union acc (clusterSet k) else acc) noRels cl
+      reachableStatic = reachedWith rg (without staticRels c) noRels
+      enclosing = foldl (\acc, e => if andB (not (e.kind == JoinInner)) (andB (not (disjoint c e.right)) (not (c == e.right)))
+                                      then inter acc e.right else acc)
+                        (allRels n) rg.edges
+      hidden = foldl (\acc, e => if andB (not (e.kind == JoinInner)) (disjoint c e.right)
+                                   then union acc e.right else acc)
+                     noRels rg.edges
+   in without (inter reachableStatic enclosing) (union c hidden)
+
+||| Boundary inner and lateral-provider edges into `c` whose outside sides lie in `eligibleProviders`, when those
+||| providers ground every relation of `c`: the cluster can then be built as `GroundedLateralForm`, leaving other
+||| boundary edges (such as outgoing existence tests or joins to downstream consumers) in the parent.
+groundedLateral : {n : Nat} -> JoinRegion {r} ip fv n -> List (Cluster n) -> RelSet n -> List (Bounding {r} n)
+               -> Lookup (RelSet n, List (Edge {r} n))
+groundedLateral rg cl c bs =
+  let elig = eligibleProviders rg cl c
+      ies = concatMap (pick elig) bs
+      provs = foldl (\acc, e => union acc (without (union e.left e.right) c)) noRels ies
+   in if andB (not (isNone provs)) (isGroundedWith rg c provs)
+        then Found (provs, ies)
+        else Missing
+  where
+    pick : RelSet n -> Bounding {r} n -> List (Edge {r} n)
+    pick elig b = case b.edge of
+      InnerEdge _ _ _ _ =>
+        let out = without (union b.edge.left b.edge.right) c in
+        if andB (not (isNone out)) (subsetOf out elig) then [b.edge] else []
+      LateralEdge JoinInner l r =>
+        let out = without (sideSet l) c in
+        if andB (subsetOf (sideSet r) c) (andB (not (isNone out)) (subsetOf out elig)) then [b.edge] else []
+      _ => []
+
 ||| Fence the cluster of relations `ms` (ascending; `c` as a set) of `r` as the fence after the `lv` laid (the region's own
 ||| fences at `lift`), named `nm`, its relations landing in the parent at `land`: tested when it is an existence test's
-||| whole inner side (its one boundary edge the test), materialized when its rows are bounded alone (key-bound),
-||| lateral when every boundary edge is a keyed probe from outside, else materialized with its boundary edges joined in
-||| the parent. A lateral or tested fence's providers are recorded in the parent's relations. A tested fence's
-||| providers are its test's outer side and every relation outside it an access of its relations reads, so it keeps
-||| every access of every relation (a test's inner side is keyed by its outer row): no relation of it is left without
-||| one.
+||| whole inner side (its one boundary edge the test), materialized when self-grounded and bounded alone (key-bound),
+||| lateral when every boundary edge is a keyed probe from outside, materialized when self-grounded, grounded lateral
+||| when static providers outside it ground it via inlined boundary edges, else materialized (which refuses ungrounded
+||| clusters via `FenceUngrounded`). A lateral or tested fence's providers are recorded in the parent's relations. A
+||| tested fence's providers are its test's outer side and every relation outside it an access of its relations reads, so
+||| it keeps every access of every relation (a test's inner side is keyed by its outer row): no relation of it is left
+||| without one.
 buildFence : {n, m, k, lv : Nat} -> (perRow : Bool) -> JoinRegion {r} ip fv n -> List (Cluster n) -> Vect m (Cluster n) -> Vect n (Fin m) -> (Fin fv -> Fin lv)
              -> PlanName -> Vect k (Fin n) -> Either FenceRefusal (Built {r} ip lv m)
 buildFence {r} perRow rg cl cs land lift nm ms =
@@ -1070,15 +1153,31 @@ buildFence {r} perRow rg cl cs land lift nm ms =
     shown rels = map snd (filter (\ir => not (any (\e => andB (not (e.kind == JoinInner)) (member (fst ir) e.right)) within))
                                  (zip (toList ms) (toList rels)))
 
-    -- the edges applying something across the cluster: a cross edge, applying nothing, never one (boundaryOf)
+    -- the edges applying something across the cluster: a cross edge, applying nothing, never one (boundaryOf), and an
+    -- enclosing existence test strictly containing `c` applies at its own wider inner side in the parent, never here
     boundary : List (Bounding {r} n)
-    boundary = boundaryOf c edgesNow
+    boundary = ownBoundaryOf c edgesNow
 
     probed : List (Bounding {r} n) -> FenceForm {r} n
-    probed es = if isBounded (rg.rowsOf c noRels) then MaterializedForm
-                else case probesOf (map (\b => probeOf perRow rg cl c b.edge) es) of
-                       Found (p :: ps) => LateralForm (p ::: ps)
-                       _ => MaterializedForm
+    probed es =
+      let selfOk = isGroundedWith rg c noRels in
+      if andB (not perRow) (andB selfOk (isBounded (rg.rowsOf c noRels)))
+        then MaterializedForm
+        else case probesOf (map (\b => probeOf perRow rg cl c b.edge) es) of
+               Found (p :: ps) =>
+                 let lProvs = foldl (\acc, x => union acc x.outside) noRels (p :: ps) in
+                 if orB perRow (andB (isGroundedWith rg c lProvs) (subsetOf lProvs (reachedWith rg (without (allRels n) c) noRels)))
+                   then LateralForm (p ::: ps)
+                   else fallbackForm selfOk es
+               _ => fallbackForm selfOk es
+      where
+        fallbackForm : Bool -> List (Bounding {r} n) -> FenceForm {r} n
+        fallbackForm selfOk bs =
+          if andB (not perRow) selfOk
+            then MaterializedForm
+            else case groundedLateral rg cl c bs of
+                   Found (provs, ies) => GroundedLateralForm provs ies
+                   Missing => MaterializedForm
 
     form : FenceForm {r} n
     form = case boundary of
@@ -1092,23 +1191,25 @@ buildFence {r} perRow rg cl cs land lift nm ms =
     kind = case form of
       TestedForm _ _ _ => TestedOffsetZero
       LateralForm _ => LateralOffsetZero
+      GroundedLateralForm _ _ => LateralOffsetZero
       MaterializedForm => MaterializedCte
 
     -- every relation outside the cluster an access of its relations reads
     readOutside : RelSet n
-    readOutside = without (foldl (\acc, i => foldl (\a, x => union a x.needs) acc (neToList (index i rg.rels).accesses))
-                                 noRels (toList ms)) c
+    readOutside = readOutsideOf rg c
 
     providers : RelSet n
     providers = case form of
       TestedForm _ outer _ => union (sideSet outer) readOutside
       LateralForm ps => foldl (\acc, p => union acc p.outside) noRels (forget ps)
+      GroundedLateralForm provs _ => provs
       MaterializedForm => noRels
 
     inlined : List (PredRef r)
     inlined = case form of
       TestedForm _ _ p => [p]
       LateralForm ps => concatMap (\p => edgePreds p.edge) (forget ps)
+      GroundedLateralForm _ ies => concatMap edgePreds ies
       MaterializedForm => []
 
     -- the parent's reference to the fence at its position there
@@ -1116,6 +1217,7 @@ buildFence {r} perRow rg cl cs land lift nm ms =
     reference pos = case form of
       TestedForm j outer _ => [LateralEdge j (MkSide (index outer.first land) (landSet cs providers)) (MkSide pos noRels)]
       LateralForm _ => map (\p => LateralEdge JoinInner (MkSide p noRels) (MkSide pos noRels)) (members (landSet cs providers))
+      GroundedLateralForm _ _ => map (\p => LateralEdge JoinInner (MkSide p noRels) (MkSide pos noRels)) (members (landSet cs providers))
       MaterializedForm => []
 
     -- whether predicate `p` reads a column of relation `i`
@@ -1132,14 +1234,28 @@ buildFence {r} perRow rg cl cs land lift nm ms =
         [j] => Right ([MkLocalPred p j], [])
         (j :: j' :: js) => Right ([], [InnerEdge (MkSide j (fromMembers (Data.List1.init (j' ::: js)))) (MkSide (Data.List1.last (j' ::: js)) noRels) p NoEquiKeys])
 
+    -- a boundary edge inlined into a grounded lateral fence: applied on its one relation inside `c`, or as an inner
+    -- edge among the relations of `c` it touches
+    inlineEdge : Edge {r} n -> Either FenceRefusal (List (LocalPred {r} k), List (Edge {r} k))
+    inlineEdge e = case edgePreds e of
+      [] => Right ([], [])
+      ps => case members (restrictTo ms (union e.left e.right)) of
+        [] => Left (EdgeSidesMet (map (.ord) ps))
+        [j] => Right (map (\q => MkLocalPred q j) ps, [])
+        (j :: j' :: js) =>
+          Right ([], map (\q => InnerEdge (MkSide j (fromMembers (Data.List1.init (j' ::: js))))
+                                          (MkSide (Data.List1.last (j' ::: js)) noRels) q NoEquiKeys) ps)
+
     -- the boundary predicates a lateral or tested fence applies inside itself: a lateral fence's on the relation each
-    -- probes, a tested fence's its test
+    -- probes, a grounded lateral fence's on its touched relations, a tested fence's its test
     applied : Either FenceRefusal (List (LocalPred {r} k), List (Edge {r} k))
     applied = case form of
       TestedForm _ _ p => testInside p
       LateralForm ps =>
         map (\ls => (concat ls, [])) (traverse (\p => map (\j => map (\q => MkLocalPred q j) (edgePreds p.edge)) (into p.inside))
                                                (forget ps))
+      GroundedLateralForm _ ies =>
+        map (\ls => (concatMap fst ls, concatMap snd ls)) (traverse inlineEdge ies)
       MaterializedForm => Right ([], [])
 
     keepAccess : Access {r} ip n source -> Bool
@@ -1249,6 +1365,83 @@ roundOver {r} firstName rg done cl cs =
                                     Alone i => i == l.rel
                                     Together _ => False
                                     PerRow _ => False) cl
+
+||| The clusters of a wide region, ordered by their least relations: each semijoin's and antijoin's inner side kept
+||| whole (unless nested inside a wider unfenced test whose side its providers would escape), then key edges and the
+||| other inner edges grown as self-grounded clusters (fixpoint, so edge order never splits a chain from its seed), and
+||| only while the region is still wider than `cap` clusters: a relation the parent can hold as itself stays one, so no
+||| fence is laid that the width does not need (a fenced join is one more pass over its rows, a CTE written and read).
+||| If those shrink nothing (e.g. a grounded relation beside more than `cap` single-relation tests, or a test inner side
+||| wider than `cap` with no inner seed), whole tests are absorbed into self-grounded clusters, then lateral-grounded
+||| clusters are grown whose static providers ground every fence without cycles or escaping any enclosing test. If no
+||| edge merges at all (a disconnected region), the first `cap` relations are merged, so every round shrinks the region.
+clusters : {n : Nat} -> Nat -> JoinRegion {r} ip fv n -> List (Cluster n)
+clusters cap rg =
+  let es = rg.edges
+      start = map Alone (everyRel n)
+      sides = foldl (\cs, e => if andB (not (e.kind == JoinInner)) (safeTestSide e)
+                                 then narrow e.right cs else cs)
+                    start es
+      keyEs = filter (isKeyEdge rg) es
+      innerEs = filter (\e => e.kind == JoinInner) es
+      keyed = fixpoint n (\cs => foldl (\acc, e => narrowWhen (\_, s => groundedOk s) (union e.left e.right) acc) cs keyEs) sides
+      joined = fixpoint n (\cs => foldl (\acc, e => narrowWhen (\_, s => groundedOk s) (union e.left e.right) acc) cs innerEs) keyed
+      absorbed = if length joined < n then joined
+                 else fixpoint n (\cs => foldl (\acc, e => if e.kind == JoinInner then acc
+                                                           else narrowWhen (\_, s => groundedOk s) (union e.left e.right) acc)
+                                               cs es) joined
+      lateraled = if length absorbed < n then absorbed
+                  else let lk = fixpoint n (\cs => foldl (\acc, e => narrowWhen lateralOk (union e.left e.right) acc) cs keyEs) absorbed in
+                       fixpoint n (\cs => foldl (\acc, e => narrowWhen lateralOk (union e.left e.right) acc) cs innerEs) lk
+      -- Disjoint clusters order by their least members exactly as by their member lists.
+      ordered = sortBy (\a, b => compare (members (clusterSet a)) (members (clusterSet b))) lateraled
+   in if length ordered < n then ordered
+      else Together (fromMembers (take cap (everyRel n))) :: map Alone (drop cap (everyRel n))
+  where
+    -- the clusters `touch` meets merged, while the region is wider than the cap
+    narrow : RelSet n -> List (Cluster n) -> List (Cluster n)
+    narrow touch cs = if length cs <= cap then cs else mergeTouching cap touch cs
+
+    narrowWhen : (List (Cluster n) -> RelSet n -> Bool) -> RelSet n -> List (Cluster n) -> List (Cluster n)
+    narrowWhen allow touch cs =
+      let next = narrow touch cs in
+      case next of
+        (Together merged :: _) => if andB (length next < length cs) (allow next merged) then next else cs
+        _ => next
+
+    fixpoint : Nat -> (List (Cluster n) -> List (Cluster n)) -> List (Cluster n) -> List (Cluster n)
+    fixpoint Z _ cs = cs
+    fixpoint (S f) step cs =
+      let cs' = step cs in
+      if length cs' < length cs then fixpoint f step cs' else cs
+
+    safeTestSide : Edge {r} n -> Bool
+    safeTestSide e =
+      let provs = union e.left (readOutsideOf rg e.right) in
+      all (\outer => if andB (not (outer.kind == JoinInner))
+                             (andB (subsetOf e.right outer.right) (not (e.right == outer.right)))
+                       then subsetOf provs outer.right
+                       else True)
+          rg.edges
+
+    groundedOk : RelSet n -> Bool
+    groundedOk s = andB (respectsTests rg s) (isGroundedWith rg s noRels)
+
+    allValid : List (Cluster n) -> Bool
+    allValid cs' = all clusterValid cs'
+      where
+        clusterValid : Cluster n -> Bool
+        clusterValid (Alone _) = True
+        clusterValid (PerRow _) = True
+        clusterValid (Together t) =
+          let bs = ownBoundaryOf t rg.edges in
+          case bs of
+            [b] => if isFound (testedBy t b.edge) then True
+                   else orB (isGroundedWith rg t noRels) (isFound (groundedLateral rg cs' t bs))
+            _ => orB (isGroundedWith rg t noRels) (isFound (groundedLateral rg cs' t bs))
+
+    lateralOk : List (Cluster n) -> RelSet n -> Bool
+    lateralOk cs' s = andB (respectsTests rg s) (allValid cs')
 
 ||| One round: the region's clusters fenced (roundOver).
 fenceRound : {n, fv : Nat} -> PlanName -> (rg : JoinRegion {r} ip fv n) -> Tele (Fence {r} ip) fv -> Either FenceRefusal (Round {r} rg)

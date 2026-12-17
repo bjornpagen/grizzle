@@ -597,6 +597,131 @@ parameters (fx : Fixture)
         _ => False
 
   -- ---------------------------------------------------------------------------------------------------------------
+  -- Grounded fencing of wide (>8-relation) regions whose non-seed relations are read only by seeks:
+  -- 1. An ungrounded mutually-seeking pair {7, 8} with an outgoing antijoin {3, 7} -> {9} in a 10-relation region
+  --    whose sole seed is 0 (answerEnding's shape: {TestPart, TestPart} with outgoing PartEnd antijoin).
+  -- 2. An antijoin whose inner side itself holds 10 (>8) mutually-seeking relations with no self-grounded seed inside
+  --    it (loadTestContent's shape): must fence a lateral sub-cluster inside the antijoin without escaping it, then
+  --    fence the shrunk antijoin as a tested fence.
+  -- 3. The same 10-relation shape when rowsOf bounds every subset by atMost 1, so key-bound materialization must not
+  --    bypass groundedness.
+
+  soughtByN : {n : Nat} -> Fin n -> RelSet n -> RelSet n -> Lookup (RegionRel {r = R0} TestPlan 0 n)
+  soughtByN f a b =
+    let i = finToNat f in
+    case qn i of
+      Missing => Missing
+      Found q => case probeOf i q a ++ probeOf i q b of
+        (x :: xs) => Found (MkRegionRel (TableRel (occOf i) q (tableOf i)) (headingOf i) [(occOf i, spell (FenceColumn 0))] (MkNonEmpty x xs))
+        [] => Missing
+
+  planAndPrint : {n : Nat} -> (rg : JoinRegion {r = R0} TestPlan 0 n) -> (0 bag : rg.rowsKind = BagRows) -> Either String (Nat, String)
+  planAndPrint rg bag =
+    case partitionFences (MkPlanName 100) rg Lin of
+      FenceRefused (FenceUngrounded us) => Left ("FenceUngrounded " ++ show us)
+      FenceRefused (NoAccessInsideFence i) => Left ("NoAccessInsideFence " ++ show i)
+      FenceRefused _ => Left "refused by the partitioner"
+      Fenced p kind _ => case selectPlan p (chainSql n) (replace {p = RowsDistinct chainQuery} (sym (trans kind bag)) RowsMayRepeat) of
+        Left _ => Left "no plan"
+        Right e => case projectPlan unspelled AsPlanned e of
+          ProjectionFailed _ => Left "not printed"
+          Projected stmt advice => Right (p.fenceCount, printSelect stmt ++ "\n" ++ printAdvice advice)
+
+  ungroundedPairRels : Lookup (Vect 10 (RegionRel {r = R0} TestPlan 0 10))
+  ungroundedPairRels = allFound (map rel (Data.Vect.allFins 10))
+    where
+      rel : Fin 10 -> Lookup (RegionRel {r = R0} TestPlan 0 10)
+      rel f = case finToNat f of
+        0 => relNeeding f noRels
+        1 => relNeeding f (single 0)
+        2 => relNeeding f (single 1)
+        3 => relNeeding f (single 2)
+        4 => relNeeding f (single 3)
+        5 => relNeeding f (single 4)
+        6 => relNeeding f (single 5)
+        7 => soughtByN f (single 3) (single 8)
+        8 => soughtByN f (single 3) (single 7)
+        _ => relNeeding f (union (single 3) (single 7))
+
+  ungroundedPairEdges : List (Edge {r = R0} 10)
+  ungroundedPairEdges =
+    [ equi 0 7 8, equi 1 0 1, equi 2 1 2, equi 3 2 3, equi 4 3 4, equi 5 4 5, equi 6 5 6, equi 7 3 7, equi 8 3 8
+    , AntiEdge (MkSide 3 (single 7)) (MkSide 9 noRels) (MkPredRef 9 (equiSpell 7 9))
+        (HasEquiKeys (MkEquiPair (colOf 7) (colOf 9) (union (single 7) (single 9)) ::: [])) ]
+
+  printedUngroundedPair : Either String (Nat, String)
+  printedUngroundedPair = case ungroundedPairRels of
+    Missing => Left "no fixture"
+    Found rels => planAndPrint (regionWith rels ungroundedPairEdges) Refl
+
+  printedBoundedUngrounded : Either String (Nat, String)
+  printedBoundedUngrounded = case ungroundedPairRels of
+    Missing => Left "no fixture"
+    Found rels => planAndPrint (MkJoinRegion (headingOf 0) (\_, _ => atMost 1) rels ungroundedPairEdges [] [] [] [] AllRows BagRows) Refl
+
+  wideAntijoinRels : Lookup (Vect 11 (RegionRel {r = R0} TestPlan 0 11))
+  wideAntijoinRels = allFound (map rel (Data.Vect.allFins 11))
+    where
+      rel : Fin 11 -> Lookup (RegionRel {r = R0} TestPlan 0 11)
+      rel f = case finToNat f of
+        0 => relNeeding f noRels
+        1 => soughtByN f (single 0) (single 2)
+        2 => soughtByN f (single 1) (single 3)
+        3 => soughtByN f (single 2) (single 4)
+        4 => soughtByN f (single 3) (single 5)
+        5 => soughtByN f (single 4) (single 6)
+        6 => soughtByN f (single 5) (single 7)
+        7 => soughtByN f (single 6) (single 8)
+        8 => soughtByN f (single 7) (single 9)
+        9 => soughtByN f (single 8) (single 10)
+        _ => soughtByN f (single 9) (single 8)
+
+  wideAntijoinEdges : List (Edge {r = R0} 11)
+  wideAntijoinEdges =
+    [ AntiEdge (MkSide 0 noRels) (MkSide 1 (fromMembers [2, 3, 4, 5, 6, 7, 8, 9, 10])) (MkPredRef 0 (equiSpell 0 1))
+        (HasEquiKeys (MkEquiPair (colOf 0) (colOf 1) (union (single 0) (single 1)) ::: []))
+    , equi 1 1 2, equi 2 2 3, equi 3 3 4, equi 4 4 5, equi 5 5 6, equi 6 6 7, equi 7 7 8, equi 8 8 9, equi 9 9 10 ]
+
+  printedWideAntijoin : Either String (Nat, String)
+  printedWideAntijoin = case wideAntijoinRels of
+    Missing => Left "no fixture"
+    Found rels => planAndPrint (regionWith rels wideAntijoinEdges) Refl
+
+  ||| Nested antijoin {7, 8, 9, 10} (size <= 8, 7 sought only by 6) inside an enclosing antijoin {1..10} (size 10 > 8):
+  ||| the enclosing antijoin must not count against {7, 8, 9, 10}'s own boundary, so {7, 8, 9, 10} takes TestedForm
+  ||| (keeping 7's seek of 6) and shrinks the enclosing antijoin within joinProblemCap.
+  nestedWideAntijoinRels : Lookup (Vect 11 (RegionRel {r = R0} TestPlan 0 11))
+  nestedWideAntijoinRels = allFound (map rel (Data.Vect.allFins 11))
+    where
+      rel : Fin 11 -> Lookup (RegionRel {r = R0} TestPlan 0 11)
+      rel f = case finToNat f of
+        0 => relNeeding f noRels
+        1 => relNeeding f (single 0)
+        2 => relNeeding f (single 1)
+        3 => relNeeding f (single 2)
+        4 => relNeeding f (single 3)
+        5 => relNeeding f (single 4)
+        6 => relNeeding f (single 5)
+        7 => relNeeding f (single 6)
+        8 => relNeeding f (single 7)
+        9 => relNeeding f (single 8)
+        _ => relNeeding f (single 9)
+
+  nestedWideAntijoinEdges : List (Edge {r = R0} 11)
+  nestedWideAntijoinEdges =
+    [ AntiEdge (MkSide 0 noRels) (MkSide 1 (fromMembers [2, 3, 4, 5, 6, 7, 8, 9, 10])) (MkPredRef 0 (equiSpell 0 1))
+        (HasEquiKeys (MkEquiPair (colOf 0) (colOf 1) (union (single 0) (single 1)) ::: []))
+    , equi 1 1 2, equi 2 2 3, equi 3 3 4, equi 4 4 5, equi 5 5 6
+    , AntiEdge (MkSide 6 noRels) (MkSide 7 (fromMembers [8, 9, 10])) (MkPredRef 6 (equiSpell 6 7))
+        (HasEquiKeys (MkEquiPair (colOf 6) (colOf 7) (union (single 6) (single 7)) ::: []))
+    , equi 7 7 8, equi 8 8 9, equi 9 9 10 ]
+
+  printedNestedWideAntijoin : Either String (Nat, String)
+  printedNestedWideAntijoin = case nestedWideAntijoinRels of
+    Missing => Left "no fixture"
+    Found rels => planAndPrint (regionWith rels nestedWideAntijoinEdges) Refl
+
+  -- ---------------------------------------------------------------------------------------------------------------
   -- Imports: two barrier views joined, inner and anti, each read as itself under its own alias.
 
   ||| Barrier view `v` read as occurrence o: one column c_0, rows bounded by N.
@@ -691,6 +816,30 @@ parameters (fx : Fixture)
     if ungroundedRefused then putStrLn "an ungrounded fence: refused FenceUngrounded [7, 8]"
       else do putStrLn "an ungrounded fence: FAIL, not refused FenceUngrounded [7, 8]"
               exitWith (ExitFailure 1)
+    case printedUngroundedPair of
+      Left why => do putStrLn ("wide region with mutually-seeking pair and outgoing antijoin: FAIL " ++ why)
+                     exitWith (ExitFailure 1)
+      Right (k, text) => do
+        putStrLn ("wide region with mutually-seeking pair and outgoing antijoin: " ++ show k ++ " fences")
+        putStrLn text
+    case printedBoundedUngrounded of
+      Left why => do putStrLn ("wide key-bound region with mutually-seeking pair: FAIL " ++ why)
+                     exitWith (ExitFailure 1)
+      Right (k, text) => do
+        putStrLn ("wide key-bound region with mutually-seeking pair: " ++ show k ++ " fences")
+        putStrLn text
+    case printedWideAntijoin of
+      Left why => do putStrLn ("wide antijoin inner side (>8 rels, no inner seed): FAIL " ++ why)
+                     exitWith (ExitFailure 1)
+      Right (k, text) => do
+        putStrLn ("wide antijoin inner side (>8 rels, no inner seed): " ++ show k ++ " fences")
+        putStrLn text
+    case printedNestedWideAntijoin of
+      Left why => do putStrLn ("nested antijoin inside >8-rel enclosing antijoin: FAIL " ++ why)
+                     exitWith (ExitFailure 1)
+      Right (k, text) => do
+        putStrLn ("nested antijoin inside >8-rel enclosing antijoin: " ++ show k ++ " fences")
+        putStrLn text
     (cx, c8) <- case (counterexample, chain8) of
       (Found cx, Found c8) => pure (cx, c8)
       _ => do putStrLn "FAIL: the fixtures built no region"
