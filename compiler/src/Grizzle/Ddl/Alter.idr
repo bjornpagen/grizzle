@@ -184,7 +184,11 @@ printChange (AddNotValid (ForeignKeyAdd fk)) = one (notValid (foreignKey fk))
 printChange (AddNotValid (NotNullAdd t n c)) =
   one (alterTable t (notValid (kws [KAdd, KConstraint] <~> ident n <~> kws [KNot, KNull] <~> ident c)))
 printChange (ValidateConstraint a)      = one (alterTable (addedTable a) (kws [KValidate, KConstraint] <~> ident (addedName a)))
-printChange (AlterLoginLimit r l)        = one (kws [KAlter, KRole] <~> ident r.name <~> connectionLimit (loginLimit r l))
+printChange (AlterLoginLimit (MkRoleObj n LoginRole c) IsLoginRole) =
+  one (kws [KAlter, KRole] <~> ident n <~> connectionLimit c)
+printChange (AlterLoginLimit (MkRoleObj n PsqlLoginRole s) IsPsqlLogin) =
+  MkNonEmpty (render (kws [KAlter, KRole] <~> ident n <~> connectionLimit s.connections))
+    [render (kws [KAlter, KRole] <~> ident n <~> psqlStatementTimeout s.statementTimeoutMillis)]
 printChange (DropConstraint t n)        = one (alterTable t (kws [KDrop, KConstraint] <~> ident n))
 printChange (CreateIndexPlain i)        = one (indexSql i)
 printChange (AddForeignKeyValid fk)     = one (foreignKey fk)

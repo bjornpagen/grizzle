@@ -212,7 +212,7 @@ rUpdate u =
     stratum s = MkStratumDesc (map (\l => MkLetDesc l.name (rRel l.body)) s.lets) (revNE (mapNE change s.changes))
 
 rEndpoint : EndpointDesc -> EndpointDesc
-rEndpoint (EndpointMcp n t d a ts qs rs) = EndpointMcp n t d a (revNE ts) (reverse qs) (reverse (map res rs))
+rEndpoint (EndpointMcp n t d a ts qs rs) = EndpointMcp n t d a (reverse ts) (reverse qs) (reverse (map res rs))
   where
     res : McpResourceDesc -> McpResourceDesc
     res (ResourceApp n' h c b) =
@@ -284,7 +284,7 @@ rSchema s =
     (reverse (map rUpdate s.updatePrograms))
     (reverse (map (\p => MkPrincipal p.name (reverse p.claims) (reverse p.reads) (reverse p.updates) (reverse p.releases) (reverse p.hiddenReads) (reverse p.requests) (reverse p.scopes) (reverse p.opens)) s.principals))
     (reverse (map (\l => MkLoginRole l.name (revNE l.principals) l.connections l.slaMillis) s.loginRoles))
-    (reverse (map (\l => MkPsqlLogin l.name (revNE l.principals) l.connections) s.psqlLogins))
+    (reverse (map (\l => MkPsqlLogin l.name (revNE l.principals) l.connections l.statementTimeoutMillis) s.psqlLogins))
     (reverse (map (\p => MkPublication p.name p.relation (revNE p.attributes) (revNE p.recipients)) s.publications))
     (reverse (map rEndpoint s.endpoints)) (reverse (map rFlow s.flows)) (reverse s.watches)
   where
@@ -963,18 +963,19 @@ schema n bases =
                   [MkScope (nm "R") (nm "C") (nm "a") ThroughClaim, MkScope (nm "R2") (nm "C") (nm "b") (ThroughMapping (nm "B") (nm "b") (nm "a"))] [nm "L2", nm "L1"]
     , MkPrincipal (nm "A") [] [] [] [] [] [] [] [] ]
     [MkLoginRole (nm "web") (ne (nm "P") [nm "A"]) (pos 20) (pos 5000)]
-    [MkPsqlLogin (nm "ops") (ne (nm "P") [nm "A"]) (pos 4), MkPsqlLogin (nm "audit") (ne (nm "A") []) (pos 1)]
+    [MkPsqlLogin (nm "ops") (ne (nm "P") [nm "A"]) (pos 4) (pos 30000), MkPsqlLogin (nm "audit") (ne (nm "A") []) (pos 1) (pos 5000)]
     [ MkPublication (nm "pubB") (nm "B") (ne (nm "b") [nm "a"])
         (ne (MkRecipient (nm "Metis") (nm "reader")) [MkRecipient (nm "Analytics") (nm "analyst")]) ]
     [ EndpointMcp (nm "m") (wording "M") (wording "an endpoint") AppsReads
-        (ne (MkTool (nm "Q0") (wording "q0") ConfirmNone UiNone)
-           [ MkTool (nm "Q1") (wording "q1") ConfirmNone (UiApp (nm "view") VisibleApp), MkTool (nm "Q2") (wording "q2") ConfirmNone (UiViewless VisibleBoth)
-           , MkTool (nm "U") (wording "u") (ConfirmElicit (wording "sure?") [ FieldText (nm "why") (wording "Why") (wording "a reason"), FieldBoolean (nm "ok") (wording "OK") (wording "yes or no")
+        [ MkTool (nm "Q0") (wording "q0") ConfirmNone UiNone
+        , MkTool (nm "Q1") (wording "q1") ConfirmNone (UiApp (nm "view") VisibleApp), MkTool (nm "Q2") (wording "q2") ConfirmNone (UiViewless VisibleBoth)
+        , MkTool (nm "U") (wording "u") (ConfirmElicit (wording "sure?") [ FieldText (nm "why") (wording "Why") (wording "a reason"), FieldBoolean (nm "ok") (wording "OK") (wording "yes or no")
                                                         , FieldChoice (nm "k") (wording "Kind") (wording "one kind") (ne (MkConfirmOption (pgText "b") (wording "B")) [MkConfirmOption (pgText "a") (wording "A")]) ])
-               (UiViewless VisibleModel) ])
+            (UiViewless VisibleModel) ]
         [MkSqlTool (nm "audit") (pos 40000) (nm "U"), MkSqlTool (nm "ops") (pos 1) (nm "U")]
         ([ResourceText (nm "doc") (pgText "hi")] ++ concatMap (\d => [ResourceApp (nm "view") d csp BorderPrefers, ResourceApp (nm "v2") d csp BorderNone]) (documentsOf bundle))
-    , EndpointMcp (nm "m2") (wording "M2") (wording "another endpoint") AppsReadsAndWrites (ne (MkTool (nm "U") (wording "U") (ConfirmElicit (wording "sure?") []) UiNone) []) [] []
+    , EndpointMcp (nm "m2") (wording "M2") (wording "another endpoint") AppsReadsAndWrites [MkTool (nm "U") (wording "U") (ConfirmElicit (wording "sure?") []) UiNone] [] []
+    , EndpointMcp (nm "mSql") (wording "M SQL") (wording "sql-only endpoint") AppsReads [] [MkSqlTool (nm "ops") (pos 10000) (nm "U")] []
     , EndpointHttp (nm "h") (nm "web") (nm "P") (ne (MkRoute MethodPost (ne (PathLiteral (nm "u")) []) (nm "U")) [MkRoute MethodGet (ne (PathLiteral (nm "q")) [PathParam (nm "x")]) (nm "Q0")]) ]
     [flow]
     [MkWatch (nm "w") (nm "Q1") (si 1000), MkWatch (nm "fresh") (nm "Q2") (si 50)]

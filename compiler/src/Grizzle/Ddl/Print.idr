@@ -10,6 +10,7 @@ import Data.Vect
 import Data.List1
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.Desc.Ast as Desc
 import Grizzle.PgAxiom
 import Grizzle.Name
 import Grizzle.Sql.Ast
@@ -96,17 +97,23 @@ export
 connectionLimit : ConnLimit -> Sql
 connectionLimit c = kws [KConnection, KLimit] <~> nat (integerToNat c.value)
 
+||| A psql login's `SET statement_timeout = <ms>`, as ALTER ROLE states it.
+export
+psqlStatementTimeout : Desc.PositiveInt -> Sql
+psqlStatementTimeout t = setTo (StatementTimeout, nat (integerToNat t.value))
+
 roleSql : RoleObj -> NonEmpty Sql
 roleSql (MkRoleObj n LoginRole c) =
   MkNonEmpty (kws [KCreate, KRole] <~> ident n <~> roleAttributes LoginRole <~> connectionLimit c)
     (map (\s => kws [KAlter, KRole] <~> ident n <~> setTo s) loginSettings)
-roleSql (MkRoleObj n PsqlLoginRole c) =
-  MkNonEmpty (kws [KCreate, KRole] <~> ident n <~> roleAttributes PsqlLoginRole <~> connectionLimit c)
-    (map (\s => kws [KAlter, KRole] <~> ident n <~> setTo s)
+roleSql (MkRoleObj n PsqlLoginRole s) =
+  MkNonEmpty (kws [KCreate, KRole] <~> ident n <~> roleAttributes PsqlLoginRole <~> connectionLimit s.connections)
+    (map (\st => kws [KAlter, KRole] <~> ident n <~> setTo st)
       ([ psqlReadOnly
        , (DefaultTransactionIsolation, plain PlainReadCommitted)
        , (IdleSessionTimeout, nat loginIdleSessionTimeoutMillis)
-       , (IdleInTransactionSessionTimeout, nat loginIdleInTransactionTimeoutMillis) ]
+       , (IdleInTransactionSessionTimeout, nat loginIdleInTransactionTimeoutMillis)
+       , (StatementTimeout, nat (integerToNat s.statementTimeoutMillis.value)) ]
        ++ psqlSearchPath n))
 roleSql (MkRoleObj n k _) = neSingleton (kws [KCreate, KRole] <~> ident n <~> roleAttributes k)
 
@@ -306,6 +313,7 @@ viewSql mode (MkViewObj name _ owner query) = case owner of
   InstallerOwns => neSingleton (create (commaSep [assign (kw KSecurityInvoker) (kw KTrue), barrier]))
   PublisherOwns r _ => asOwner (roleIdent r)
   ImporterOwns r _ => asOwner (roleIdent r)
+  ReaderOwns r _ => asOwner (roleIdent r)
   GateOwns => neSingleton (create barrier)
   where
     barrier : Sql
@@ -324,10 +332,10 @@ viewSql mode (MkViewObj name _ owner query) = case owner of
 
 -- Functions ---------------------------------------------------------------------------------------------------------
 
-volatilityWord : Volatility -> Sql
-volatilityWord Volatile  = kw KVolatile
-volatilityWord Stable    = kw KStable
-volatilityWord Immutable = kw KImmutable
+volatilityWord : Grizzle.Ddl.Function.Volatility -> Sql
+volatilityWord Grizzle.Ddl.Function.Volatile  = kw KVolatile
+volatilityWord Grizzle.Ddl.Function.Stable    = kw KStable
+volatilityWord Grizzle.Ddl.Function.Immutable = kw KImmutable
 
 -- The one proconfig of every SECURITY DEFINER function, and nothing else: callees never inherit a caller's
 -- search_path or advice, RLS stays on, statements plan generically. pg_temp is listed last: unlisted, it is searched
@@ -377,14 +385,23 @@ signature n ps = qual n <+> parens (commaSep (map (\p => sqlType p.type) ps))
 ||| privileges (so it may replace or drop what the role owns) and able to SET it (so it may make the role an owner),
 ||| then takes the membership back. A managed administrator holds no membership of the roles it creates
 ||| (createrole_self_grant is empty by default), and a non-superuser's ALTER ... OWNER TO needs both.
-||| The role owning a barrier view (`__grizzle__<pub>__published` -> `<pub>__publisher`,
-||| `__grizzle__<consumer>__imports` -> `<consumer>__importer`), or Missing for installer-owned relations.
+||| The role owning a barrier view by its schema name (`__grizzle__<pub>__published` -> `<pub>__publisher`,
+||| `__grizzle__<consumer>__imports` -> `<consumer>__importer`, `__grizzle__<root>__read` -> `<root>__reader_owner`),
+||| or Missing for installer-owned relations.
 export
-barrierViewOwner : QualIdent -> Lookup SqlIdent
-barrierViewOwner q = case parse SchemaSpace (identText q.schema) of
+barrierViewOwnerSchema : String -> Lookup SqlIdent
+barrierViewOwnerSchema s = case parse SchemaSpace s of
   Found (PublishedSchema root) => Found (spell (Grizzle.Name.PublisherRole root))
   Found (ImportsSchema root) => Found (spell (Grizzle.Name.ImportRole root))
+  Found (ReaderSchema root) => Found (spell (Grizzle.Name.ReaderOwnerRole root))
   _ => Missing
+
+||| The role owning a barrier view (`__grizzle__<pub>__published` -> `<pub>__publisher`,
+||| `__grizzle__<consumer>__imports` -> `<consumer>__importer`, `__grizzle__<root>__read` -> `<root>__reader_owner`),
+||| or Missing for installer-owned relations.
+export
+barrierViewOwner : QualIdent -> Lookup SqlIdent
+barrierViewOwner q = barrierViewOwnerSchema (identText q.schema)
 
 ||| Runs `stmts` while the installer holds `o`'s privileges (WITH INHERIT TRUE, SET TRUE), then revokes `o` from
 ||| CURRENT_USER. Only a role with `o`'s privileges may ALTER ... OWNER TO `o`, replace or drop what `o` owns, or

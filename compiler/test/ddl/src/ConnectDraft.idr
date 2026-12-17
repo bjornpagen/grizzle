@@ -13,6 +13,7 @@ import Grizzle.Check.Codebook
 import Grizzle.Base.Prelude
 import Grizzle.Encoding.Sha256
 import Grizzle.Types
+import Grizzle.Desc.Ast as Desc
 import Grizzle.Name
 import Grizzle.Refusal
 import Grizzle.Refusal.Format
@@ -87,7 +88,8 @@ main = do
   cm <- required (committedOwn (MkCatalogue [] []))
   let reader = roleRef (MkRoleObj (spell (Name.ReadRole q who)) Role.ReadRole ())
       login = roleRef (MkRoleObj (spell (Name.LoginRole q a)) Role.LoginRole (MkConnLimit 4 Refl Refl))
-      psqlLogin = roleRef (MkRoleObj (spell (Name.PsqlLoginRole q ops)) Role.PsqlLoginRole (MkConnLimit 2 Refl Refl))
+      psqlSession = MkPsqlSession (MkConnLimit 2 Refl Refl) (Desc.MkPositiveInt 30000 Refl)
+      psqlLogin = roleRef (MkRoleObj (spell (Name.PsqlLoginRole q ops)) Role.PsqlLoginRole psqlSession)
       schema = DbSchema (spell (InternalsSchema q))
       grant = DbGrant Role.LoginRole (GrantConnect login)
       psqlGrant = DbGrant Role.PsqlLoginRole (GrantConnect psqlLogin)
@@ -96,11 +98,11 @@ main = do
       middle = target rp cm q "new" (common ++ [grant, DbMembership (MkMembershipObj reader login),
                             DbRole (MkRoleObj (roleIdent login) Role.LoginRole (MkConnLimit 4 Refl Refl))])
       withPsql = target rp cm q "psql" (common ++ [psqlGrant,
-                            DbRole (MkRoleObj (roleIdent psqlLogin) Role.PsqlLoginRole (MkConnLimit 2 Refl Refl))])
+                            DbRole (MkRoleObj (roleIdent psqlLogin) Role.PsqlLoginRole psqlSession)])
       held = storedOf {ev=Ev} grant
       user = storedOf {ev=Ev} (DbRole (MkRoleObj (roleIdent login) Role.LoginRole (MkConnLimit 4 Refl Refl)))
       psqlHeld = storedOf {ev=Ev} psqlGrant
-      psqlUser = storedOf {ev=Ev} (DbRole (MkRoleObj (roleIdent psqlLogin) Role.PsqlLoginRole (MkConnLimit 2 Refl Refl)))
+      psqlUser = storedOf {ev=Ev} (DbRole (MkRoleObj (roleIdent psqlLogin) Role.PsqlLoginRole psqlSession))
   let roleName = identText (roleIdent login)
       psqlName = identText (roleIdent psqlLogin)
       readName = identText (roleIdent reader)

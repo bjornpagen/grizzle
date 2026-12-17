@@ -764,7 +764,7 @@ export type Endpoint =
 			readonly resources: ReadonlyArray<McpResource>
 			readonly sqlTools: ReadonlyArray<SqlTool>
 			readonly title: string
-			readonly tools: NonEmpty<Tool>
+			readonly tools: ReadonlyArray<Tool>
 	  }
 	| {
 			readonly kind: "http"
@@ -1273,12 +1273,14 @@ export type ScopeThrough =
 
 /**
  * A psql login: a login role a person (or an MCP endpoint's SQL tool) reads through, holding the reads of its
- * principals (a set), and the most sessions it opens at once (its role's CONNECTION LIMIT, a positive safe integer).
+ * principals (a set), the most sessions it opens at once (its role's CONNECTION LIMIT, a positive safe integer),
+ * and the statement timeout PostgreSQL enforces on its sessions in milliseconds (`statement_timeout`).
  */
 export interface PsqlLogin {
 	readonly connections: number
 	readonly name: string
 	readonly principals: NonEmpty<string>
+	readonly statementTimeoutMillis: number
 }
 
 /**

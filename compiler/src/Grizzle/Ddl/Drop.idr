@@ -55,6 +55,7 @@ joinRoleDrop o drop = case actingFor o [drop] of
 dropViewOwner : {0 s : ViewSecurity} -> ViewOwner s -> Sql -> Sql
 dropViewOwner (PublisherOwns r _) base = joinRoleDrop (roleIdent r) base
 dropViewOwner (ImporterOwns r _)  base = joinRoleDrop (roleIdent r) base
+dropViewOwner (ReaderOwns r _)    base = joinRoleDrop (roleIdent r) base
 dropViewOwner InstallerOwns       base = base
 dropViewOwner GateOwns            base = base
 

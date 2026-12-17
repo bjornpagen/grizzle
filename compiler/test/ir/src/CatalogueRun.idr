@@ -312,7 +312,7 @@ admitted pg text = case (checked pg) text of
 
 -- The e2e fixture with one psql login and one watch, each as given.
 withPsql : String -> String -> String
-withPsql principal = replaceFirst "\"psqlLogins\":[],\"publications\":[]" ("\"psqlLogins\":[{\"connections\":2,\"name\":\"ops\",\"principals\":[\"" ++ principal ++ "\"]}],\"publications\":[]")
+withPsql principal = replaceFirst "\"psqlLogins\":[],\"publications\":[]" ("\"psqlLogins\":[{\"connections\":2,\"name\":\"ops\",\"principals\":[\"" ++ principal ++ "\"],\"statementTimeoutMillis\":30000}],\"publications\":[]")
 
 -- The e2e fixture with an enumeration Mode of two handles, so its codebook holds codes.
 withMode : String -> String

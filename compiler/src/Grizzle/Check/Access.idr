@@ -510,9 +510,11 @@ public export
 data EndpointBody : (s : CheckedSchema) -> (pol : CheckedPolicies s) -> (progs : AdmittedPrograms s) -> Type where
   ||| An HTTP endpoint's login (which holds its principal) and its routes, each one of its principal's bindings.
   HttpBody : Decl (envOf s) KLogin -> NonEmpty (CheckedRoute s pol progs) -> EndpointBody s pol progs
-  ||| An MCP door: its node, its tools in its node's order, its SQL tools. It names no login of its own.
-  McpBody  : (node : EndpointDesc) -> (0 mcp : IsMcp node) -> NonEmpty (McpTool s pol progs)
-          -> List (CheckedSqlTool s pol progs) -> EndpointBody s pol progs
+  ||| An MCP door: its node, its tools in its node's order, its SQL tools, and the proof that at least one of the two
+  ||| is non-empty. It names no login of its own.
+  McpBody  : (node : EndpointDesc) -> (0 mcp : IsMcp node) -> (tools : List (McpTool s pol progs))
+          -> (sqlTools : List (CheckedSqlTool s pol progs))
+          -> (0 nonEmpty : (isNil tools && isNil sqlTools) = False) -> EndpointBody s pol progs
 
 ||| A checked endpoint: its declaration and what it serves.
 export
@@ -530,17 +532,17 @@ export
 endpointLogins : CheckedEndpoint s pol progs -> List (Decl (envOf s) KLogin)
 endpointLogins e = case e.body of
   HttpBody l _ => [l]
-  McpBody _ _ ts qs => nubBy (\a, b => decided (decEqDecl a b))
-                             (concatMap (\t => map (.login) (neToList t.served)) (neToList ts)
-                               ++ concatMap (\q => map (.login) (neToList q.audit)) qs)
+  McpBody _ _ ts qs _ => nubBy (\a, b => decided (decEqDecl a b))
+                               (concatMap (\t => map (.login) (neToList t.served)) ts
+                                 ++ concatMap (\q => map (.login) (neToList q.audit)) qs)
 
 export
 endpointKind : CheckedEndpoint s pol progs -> EndpointKind
 endpointKind e = case e.body of
   HttpBody _ _ => HttpEndpoint
-  McpBody (EndpointMcp _ _ _ AppsReads _ _ _) _ _ _ => McpReadsOnly
-  McpBody (EndpointMcp _ _ _ AppsReadsAndWrites _ _ _) _ _ _ => McpReadsAndWrites
-  McpBody (EndpointHttp _ _ _ _) ItIsMcp _ _ impossible
+  McpBody (EndpointMcp _ _ _ AppsReads _ _ _) _ _ _ _ => McpReadsOnly
+  McpBody (EndpointMcp _ _ _ AppsReadsAndWrites _ _ _) _ _ _ _ => McpReadsAndWrites
+  McpBody (EndpointHttp _ _ _ _) ItIsMcp _ _ _ impossible
 
 ||| Each member of an endpoint: a route's binding, or each binding a tool runs under with how an app reaches it (a
 ||| tool's every login's), then each SQL tool's audit's (the model's alone: no app calls it), each proved under its own
@@ -549,10 +551,15 @@ export
 endpointMembers : CheckedEndpoint s pol progs -> NonEmpty (Binding s pol progs, EndpointUse)
 endpointMembers e = case e.body of
   HttpBody _ rs => neMap (\r => (r.binding, RouteUse)) rs
-  McpBody _ _ (MkNonEmpty t ts) qs =>
+  McpBody _ _ (t :: ts) qs _ =>
     let one = \x => neMap (\sv => (sv.binding, x.use)) x.served
         MkNonEmpty b bs = one t in
     MkNonEmpty b (bs ++ concatMap (neToList . one) ts ++ concatMap (\q => map (\sv => (sv.binding, ModelTool)) (neToList q.audit)) qs)
+  McpBody _ _ [] (q :: qs) _ =>
+    let one = \x => neMap (\sv => (sv.binding, ModelTool)) x.audit
+        MkNonEmpty b bs = one q in
+    MkNonEmpty b (bs ++ concatMap (neToList . one) qs)
+  McpBody _ _ [] [] Refl impossible
 
 ||| One login's part of an endpoint: the login, its principal, and that principal's members on it (its bindings in the
 ||| endpoint's order, each with how an app reaches it). An HTTP endpoint is one slice; an MCP door has one per
@@ -569,17 +576,24 @@ export
 endpointSlices : CheckedEndpoint s pol progs -> NonEmpty (EndpointSlice s pol progs)
 endpointSlices e = case e.body of
   HttpBody l rs@(MkNonEmpty r _) => singleton (MkEndpointSlice l (bindingPrincipal r.binding) (neMap (\x => (x.binding, RouteUse)) rs))
-  McpBody _ _ ts qs =>
-    let all = concatMap (\t => map (\sv => (sv, t.use)) (neToList t.served)) (neToList ts)
+  McpBody _ _ ts qs nonEmpty =>
+    let all = concatMap (\t => map (\sv => (sv, t.use)) (neToList t.served)) ts
                 ++ concatMap (\q => map (\sv => (sv, ModelTool)) (neToList q.audit)) qs in
     case group all of
       (x :: xs) => MkNonEmpty x xs
-      [] => let MkNonEmpty t _ = ts
-                MkNonEmpty sv _ = t.served in
-            singleton (MkEndpointSlice sv.login (bindingPrincipal sv.binding) (singleton (sv.binding, t.use)))
+      [] => fallback ts qs nonEmpty
   where
     singleton : a -> NonEmpty a
     singleton x = MkNonEmpty x []
+    fallback : (ts : List (McpTool s pol progs)) -> (qs : List (CheckedSqlTool s pol progs))
+            -> (0 _ : (isNil ts && isNil qs) = False) -> NonEmpty (EndpointSlice s pol progs)
+    fallback (t :: _) _ _ =
+      let MkNonEmpty sv _ = t.served in
+      singleton (MkEndpointSlice sv.login (bindingPrincipal sv.binding) (singleton (sv.binding, t.use)))
+    fallback [] (q :: _) _ =
+      let MkNonEmpty sv _ = q.audit in
+      singleton (MkEndpointSlice sv.login (bindingPrincipal sv.binding) (singleton (sv.binding, ModelTool)))
+    fallback [] [] Refl impossible
     same : Served s pol progs -> EndpointSlice s pol progs -> Bool
     same sv sl = decided (decEqDecl sv.login sl.login) && decided (decEqDecl (bindingPrincipal sv.binding) sl.principal)
     add : List (EndpointSlice s pol progs) -> (Served s pol progs, EndpointUse) -> List (EndpointSlice s pol progs)
@@ -595,14 +609,14 @@ export
 endpointRoutes : CheckedEndpoint s pol progs -> List (CheckedRoute s pol progs)
 endpointRoutes e = case e.body of
   HttpBody _ rs => neToList rs
-  McpBody _ _ _ _ => []
+  McpBody _ _ _ _ _ => []
 
 ||| An MCP endpoint's SQL tools; an HTTP endpoint has none.
 export
 endpointSqlTools : CheckedEndpoint s pol progs -> List (CheckedSqlTool s pol progs)
 endpointSqlTools e = case e.body of
   HttpBody _ _ => []
-  McpBody _ _ _ qs => qs
+  McpBody _ _ _ qs _ => qs
 
 ||| What an endpoint serves.
 export
@@ -729,12 +743,18 @@ checkEndpoint s adm bs e =
               held = if holdsPrincipal s l p then [] else [refuseAt (at ++ [AtKey "loginRole"]) (EndpointPrincipalNotInLogin epath ppath (declPath (envOf s) l))] in
           refused held $ mapOutcome (MkCheckedEndpoint e . HttpBody l) (gatherNE (route epath ppath p at) (numbered routes))
     EndpointMcp nm ttl dsc apps tools sqls rs =>
-      andThen (both (gatherNE (\(j, t) => mapOutcome (MkMcpTool (toolUse t.ui)) (served epath (at ++ [AtKey "tools", AtIndex j, AtKey "program"]) t.program))
-                              (numbered tools))
-                    (gatherAll (sqlTool epath at (map (.program) (neToList tools)) (map (.login) sqls)) (zip [0 .. length sqls] sqls))) $ \(ts, qs) =>
-        let body = McpBody (EndpointMcp nm ttl dsc apps tools sqls rs) ItIsMcp ts qs
-            door = MkCheckedEndpoint e body in
-        refused (twoLogins epath at door) (Done door)
+      case (tools, sqls) of
+        ([], []) => Refused (neSingleton (refuseAt at (NothingGiven McpEndpointTools)))
+        _ =>
+          andThen (both (gatherAll (\(j, t) => mapOutcome (MkMcpTool (toolUse t.ui)) (served epath (at ++ [AtKey "tools", AtIndex j, AtKey "program"]) t.program))
+                                   (numberedList tools))
+                        (gatherAll (sqlTool epath at (map (.program) tools) (map (.login) sqls)) (numberedList sqls))) $ \(ts, qs) =>
+            case decEq (isNil ts && isNil qs) False of
+              Yes nonEmpty =>
+                let body = McpBody (EndpointMcp nm ttl dsc apps tools sqls rs) ItIsMcp ts qs nonEmpty
+                    door = MkCheckedEndpoint e body in
+                refused (twoLogins epath at door) (Done door)
+              No _ => Refused (neSingleton (refuseAt at (NothingGiven McpEndpointTools)))
   where
     nt : NameTable (envOf s)
     nt = admissionNames adm
@@ -825,7 +845,7 @@ checkEndpoint s adm bs e =
       where
         servedAll : CheckedEndpoint s pol progs -> List (Served s pol progs)
         servedAll d = case d.body of
-          McpBody _ _ ts qs => concatMap (\t => neToList t.served) (neToList ts) ++ concatMap (\q => neToList q.audit) qs
+          McpBody _ _ ts qs _ => concatMap (\t => neToList t.served) ts ++ concatMap (\q => neToList q.audit) qs
           HttpBody _ _ => []
         go : List (Decl (envOf s) KPrincipal, Decl (envOf s) KLogin) -> List (Binding s pol progs) -> List (Served s pol progs) -> List Refusal
         go _ _ [] = []
@@ -879,7 +899,7 @@ confirmsOnly s adm = concatMap confirmed tools
     nodes = map (\e => let (at, d) = endpointNode adm e in (declPath (envOf s) e, at, d)) (declarations (envOf s) KEndpoint)
     tools : List (DeclPath, JsonPath, Nat, ToolDesc)
     tools = concatMap (\(e, at, d) => case d of
-              EndpointMcp _ _ _ _ ts _ _ => map (\(j, t) => (e, at, j, t)) (neToList (numbered ts))
+              EndpointMcp _ _ _ _ ts _ _ => map (\(j, t) => (e, at, j, t)) (numberedList ts)
               EndpointHttp _ _ _ _ => []) nodes
     routes : List (DeclPath, Nat, Name)
     routes = concatMap (\(e, _, d) => case d of

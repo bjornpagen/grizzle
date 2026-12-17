@@ -492,11 +492,19 @@ const commonChecks = (installer: Installer, root: string): Readonly<Record<strin
 	"entering the reader owner is refused": [
 		{ as: "writing", sql: `SET ROLE "${root}__reader_owner"`, answer: "fails 42501" }
 	],
-	"the psql login cannot call the guard itself": [
+	"the psql login can call the read-only guard itself, which returns true while no large object exists":
+		[
+			{
+				as: "psql",
+				sql: `SELECT "__grizzle__${root}__read".no_large_object()`,
+				answer: "true"
+			}
+		],
+	"a bare barrier view reads every row without calling the SRF directly": [
 		{
 			as: "psql",
-			sql: `SELECT "__grizzle__${root}__read".no_large_object()`,
-			answer: "fails 42501"
+			sql: `SELECT id, title FROM "Item" ORDER BY id`,
+			answer: everyItem
 		}
 	],
 	"server-side lo_import is refused (PostgreSQL revokes it from PUBLIC itself)": [
@@ -512,8 +520,10 @@ const commonChecks = (installer: Installer, root: string): Readonly<Record<strin
 			},
 			{ as: "writing", sql: "SELECT lo_put(4242, 0, 'x')", answer: "fails 42501" },
 			itemsRead(root, "fails GZ003"),
+			{ as: "psql", sql: `SELECT id, title FROM "Item" ORDER BY id`, answer: "fails GZ003" },
 			{ as: "superuser", sql: "SELECT lo_unlink(4242)", answer: "1" },
-			itemsRead(root, everyItem)
+			itemsRead(root, everyItem),
+			{ as: "psql", sql: `SELECT id, title FROM "Item" ORDER BY id`, answer: everyItem }
 		],
 	"a principal's role reads only its own policy's rows of a claim-free table after the reader install":
 		[{ as: "principal", sql: `SELECT id FROM "${root}"."Item" ORDER BY id`, answer: "i1" }],
@@ -532,17 +542,18 @@ const commonChecks = (installer: Installer, root: string): Readonly<Record<strin
 			answer: "0"
 		}
 	],
-	"neither reader role holds a table-wide privilege": [
+	"neither reader role holds a table-wide privilege on any base table (and the psql login holds none anywhere)":
+		[
+			{
+				as: "superuser",
+				sql: `SELECT count(*) FROM information_schema.table_privileges WHERE grantee = 'p__${root}__ops' OR (grantee = '${root}__reader_owner' AND table_schema <> '__grizzle__${root}__read')`,
+				answer: "0"
+			}
+		],
+	"the reader owner holds SELECT alone, on base table columns": [
 		{
 			as: "superuser",
-			sql: `SELECT count(*) FROM information_schema.table_privileges WHERE grantee IN ('${root}__reader_owner', 'p__${root}__ops')`,
-			answer: "0"
-		}
-	],
-	"the reader owner holds SELECT alone, on columns": [
-		{
-			as: "superuser",
-			sql: `SELECT count(*) FROM information_schema.column_privileges WHERE grantee = '${root}__reader_owner' AND privilege_type <> 'SELECT'`,
+			sql: `SELECT count(*) FROM information_schema.column_privileges WHERE grantee = '${root}__reader_owner' AND table_schema <> '__grizzle__${root}__read' AND privilege_type <> 'SELECT'`,
 			answer: "0"
 		}
 	],

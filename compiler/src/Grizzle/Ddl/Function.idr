@@ -172,10 +172,10 @@ mintClockStamp n ps fits owner body ws advice =
 ||| calls it.
 export
 mintHelper : (name : QualIdent) -> (d : HelperDef) -> (writers : List (RoleRef WriterRole)) -> (readers : List (RoleRef ReaderOwnerRole))
-          -> (maintainers : List (RoleRef InternalsRole)) -> FunctionObj
-mintHelper n d ws rs is =
+          -> (psqlCallers : List (RoleRef PsqlLoginRole)) -> (maintainers : List (RoleRef InternalsRole)) -> FunctionObj
+mintHelper n d ws rs ps is =
   MkFunctionObj n (map helperParam (helperParams d)) (ResultType d.result) fits Immutable Invoker
-    (SqlSource (BodySelect (helperSelect d)) within) (map roleIdent ws ++ map roleIdent rs ++ map roleIdent is)
+    (SqlSource (BodySelect (helperSelect d)) within) (map roleIdent ws ++ map roleIdent rs ++ map roleIdent ps ++ map roleIdent is)
   where
     helperParam : (SqlIdent, SqlType) -> FnParam
     helperParam (p, t) = MkFnParam p t
@@ -204,14 +204,15 @@ mintReader n ps r fits owner q logins advice =
   MkFunctionObj n ps r fits Stable (DefinerOwnedBy (roleIdent owner) advice) (SqlSource (BodySelect q) reflexive)
     (map roleIdent (neToList logins))
 
-||| The psql surface's large-object guard (Ddl.Reader): STABLE PL/pgSQL of no argument, SECURITY INVOKER (it runs as the
-||| entry calling it, the reader owner, and reads only pg_largeobject_metadata, which PUBLIC reads), true when the
-||| database stores no large object and else raising LargeObjectStored; callable by the reader owner alone.
+||| The psql surface's large-object guard (Ddl.Reader): STABLE PL/pgSQL of no argument, SECURITY INVOKER (reads only
+||| pg_largeobject_metadata, which PUBLIC reads), true when the database stores no large object and else raising
+||| LargeObjectStored (GZ003); callable by the reader owner and the surface's psql logins (whose ReaderBarrierViews
+||| call it as a one-time filter under PostgreSQL's caller-checked function EXECUTE rule).
 export
-mintReaderGuard : (n : QualIdent) -> SelectStmt 0 -> RoleRef ReaderOwnerRole -> FunctionObj
-mintReaderGuard n q owner =
+mintReaderGuard : (n : QualIdent) -> SelectStmt 0 -> RoleRef ReaderOwnerRole -> List (RoleRef PsqlLoginRole) -> FunctionObj
+mintReaderGuard n q owner callers =
   MkFunctionObj n [] (ResultType (TyBuiltin TBool)) Refl Stable Invoker (RefusingSource LargeObjectStored (Fenced q))
-    [roleIdent owner]
+    (roleIdent owner :: map roleIdent callers)
 
 ||| A read's gate function (Lower.Program): STABLE PL/pgSQL of one boolean, SECURITY INVOKER (its argument, the gate
 ||| over the caller's claims, is evaluated by the caller before the call), true when the argument holds and else

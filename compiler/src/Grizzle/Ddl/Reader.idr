@@ -42,6 +42,7 @@ import Grizzle.Base.Collections
 import Grizzle.Base.Bytes
 import Grizzle.PgAxiom
 import Grizzle.Types
+import Grizzle.Desc.Ast as Desc
 import Grizzle.Name
 import Grizzle.Refusal
 import Grizzle.Sql.Ast
@@ -52,10 +53,12 @@ import Grizzle.Logical.Build
 import Grizzle.Ddl.Role
 import Grizzle.Ddl.Function
 import Grizzle.Ddl.Object
+import Grizzle.Ddl.Key
 import Grizzle.Access.Views
 import Grizzle.Logical.Claim
 import Grizzle.Logical.Expr
 import Grizzle.Check.Catalogue
+import Grizzle.Check.Published
 import Grizzle.Schema.Env
 import Grizzle.Schema.Names
 
@@ -115,6 +118,50 @@ readerEntries served rels views = mapOutcome concat (gatherAll principal (filter
     principal : (DeclPath, List (QualName, (RelationPolicy (rosterOf (envOf sch))))) -> Outcome (List (ReaderEntry sch))
     principal (p, pols) = mapOutcome concat (gatherAll (entry p) pols)
 
+||| One principal's read of one imported relation, through its consumer barrier view in ImportsSchema.
+public export
+record ImportedReaderEntry (0 r : Roster) where
+  constructor MkImportedReaderEntry
+  principal : DeclPath
+  relation : QualName
+  at : JsonPath
+  barrierView : QualIdent
+  columns : NonEmpty (Attribute r)
+
+||| Every imported relation read by a principal some psql login serves (`served`), derived from the bundle's checked
+||| import contracts (Check.Published.barrierViews), each bound to its consumer barrier view in ImportsSchema.
+export
+importedEntries : (s : CheckedSchema) -> List DeclPath -> PolicyViews (rosterOf (envOf s)) -> List ImportContract
+               -> Outcome (List (ImportedReaderEntry (rosterOf (envOf s))))
+importedEntries s served views contracts =
+  let root = schemaRoot (envOf s)
+      mine = filter (\k => contractConsumer k == root) contracts in
+  mapOutcome concat (gatherAll forContract mine)
+  where
+    principalFor : IdentName -> Lookup DeclPath
+    principalFor u = mapLookup (declPath (envOf s)) (findFirst (\d => declIdent (envOf s) d == u) (declarations (envOf s) KPrincipal))
+
+    forBarrier : (k : ImportContract) -> QualName -> JsonPath -> NonEmpty (Attribute (rosterOf (envOf s)))
+              -> (u : IdentName ** BarrierViewRef u k) -> Outcome (List (ImportedReaderEntry (rosterOf (envOf s))))
+    forBarrier _ q at cols (u ** bv) = case principalFor u of
+      Missing => ice (Missed (LookupDecl (MkDeclPath DeclPrincipal (MkQualName (MkSchemaName (identNameText (schemaRoot (envOf s)))) (identUser u)))))
+      Found p =>
+        if not (elem p served) then Done []
+        else case viewsOf views p of
+          NoViews => ice (Missed (LookupDecl p))
+          ViewsFound vf => case readGrant vf q of
+            ReadThroughImport => Done [MkImportedReaderEntry p q at (barrierViewName bv) cols]
+            _ => Done []
+
+    forContract : ImportContract -> Outcome (List (ImportedReaderEntry (rosterOf (envOf s))))
+    forContract k =
+      let q = contractRelation k in
+      case relationNamed s q of
+        Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
+        Found r => case attributes (Grizzle.Schema.Env.heading (envOf s) r) of
+          [] => ice (WasEmpty (EmptyOf MColumn) (SubjectRelation q))
+          (a :: as) => mapOutcome concat (gatherAll (forBarrier k q (declAt (envOf s) r) (MkNonEmpty a as)) (barrierViews k))
+
 -- The claims declarations gates read, each once, in first-read order, after those already gathered.
 addClaim : QualName -> List QualName -> List QualName
 addClaim q qs = if elem q qs then qs else qs ++ [q]
@@ -171,14 +218,16 @@ user s = case identName s of
   NotIdentName _ => ice (Unadmitted (AdmittedName WholeInstallation))
 
 ||| A read-only psql login the schema declares (`Layer.psqlLogin(name, principals)`), as the checked catalogue holds it:
-||| its name, the principals whose policy-granted reads it reads (at least one), and its declaration's node. Made only
-||| by psqlReaders, from the catalogue, so the schema is the one source of an installation's logins.
+||| its name, the principals whose policy-granted reads it reads (at least one), its connection limit, its DB-enforced
+||| statement timeout in milliseconds, and its declaration's node. Made only by psqlReaders, from the catalogue, so the
+||| schema is the one source of an installation's logins.
 export
 record PsqlReader where
   constructor MkPsqlReader
   name : IdentName
   principals : NonEmpty DeclPath
   connections : ConnLimit
+  statementTimeoutMillis : Desc.PositiveInt
   at : JsonPath
 
 ||| Every psql login the checked catalogue holds.
@@ -187,7 +236,8 @@ psqlReaders : (s : CheckedSchema) -> Outcome (List PsqlReader)
 psqlReaders s = gatherAll one (declarations (envOf s) KPsqlLogin)
   where
     one : Decl (envOf s) KPsqlLogin -> Outcome PsqlReader
-    one d = mapOutcome (\u => MkPsqlReader u (neMap (declPath (envOf s)) (psqlLoginPrincipals s d)) (psqlLoginConnections s d) (declAt (envOf s) d)) (Done (declIdent (envOf s) d))
+    one d = Done (MkPsqlReader (declIdent (envOf s) d) (neMap (declPath (envOf s)) (psqlLoginPrincipals s d))
+                    (psqlLoginConnections s d) (psqlLoginStatementTimeoutMillis s d) (declAt (envOf s) d))
 
 -- The installation's reader owner, and a declared psql login's role, created from these objects alone.
 ownerObj : RootName -> RoleObj
@@ -199,7 +249,7 @@ readerOwnerRef : RootName -> RoleRef ReaderOwnerRole
 readerOwnerRef root = roleRef (ownerObj root)
 
 loginObj : RootName -> PsqlReader -> RoleObj
-loginObj root l = MkRoleObj (spell (PsqlLoginRole root l.name)) PsqlLoginRole l.connections
+loginObj root l = MkRoleObj (spell (PsqlLoginRole root l.name)) PsqlLoginRole (MkPsqlSession l.connections l.statementTimeoutMillis)
 
 -- A declared psql login's role, named where its kind matters (its grants, a function's callers).
 loginRef : RootName -> PsqlReader -> RoleRef PsqlLoginRole
@@ -211,13 +261,13 @@ export
 guardName : RootName -> QualIdent
 guardName root = spellIn (ReaderSchema root) (Fixed LargeObjectGuardFn)
 
-guardFunction : RootName -> (CatalogRender r) -> FunctionObj
-guardFunction root cat =
+guardFunction : RootName -> (CatalogRender r) -> NonEmpty PsqlReader -> FunctionObj
+guardFunction root cat logins =
   let stored = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (trueItem ::: []) [FromLargeObjects (catAlias cat 0) (spell (Alias 1)) (spell (Alias 2))]
                                                          NoWhere [] NoHaving)) [] NoLimit NoOffset
       unbreached = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (trueItem ::: []) [] (WhereExpr (NotExistsIn stored ::: []))
                                                              [] NoHaving)) [] NoLimit NoOffset
-  in mintReaderGuard (guardName root) unbreached (roleRef (ownerObj root))
+  in mintReaderGuard (guardName root) unbreached (roleRef (ownerObj root)) (map (loginRef root) (neToList logins))
   where
     trueItem : SelectItem 0
     trueItem = SelectExpr (ELit (LitBool True)) DerivedLabel
@@ -240,19 +290,26 @@ entrySelect root cat columns source =
     toList1 : NonEmpty x -> List1 x
     toList1 (MkNonEmpty x xs) = x ::: xs
 
--- One reader entry's built function together with the facts needed to mirror it as a bare view when unambiguous.
+nubSchemas : List SqlIdent -> List SqlIdent -> List SqlIdent
+nubSchemas _ [] = []
+nubSchemas seen (s :: ss) = if elem s seen then nubSchemas seen ss else s :: nubSchemas (s :: seen) ss
+
+-- One reader entry's built function together with the direct SELECT and reader-owner grants needed to mirror it as a
+-- bare ReaderBarrierView (`WITH (security_barrier = true)` owned by `<root>__reader_owner`) when unambiguous.
 record BuiltEntry where
   constructor MkBuiltEntry
   principal : DeclPath
   relation : IdentName
   fn : FunctionObj
   columns : NonEmpty SqlIdent
+  viewQuery : SelectStmt 0
+  reach : List (GrantObj ReaderOwnerRole)
 
 -- An entry's function `<principal>__<relation>`: no argument, its columns as RETURNS TABLE, its SELECT, callable by the
 -- declared psql logins serving its principal; refused at `at` where its name or width passes PostgreSQL's.
 entryObject : (0 ax : Holds AxNameDataLen) -> AdviceMode -> RootName -> CatalogRender r -> NonEmpty PsqlReader -> JsonPath
-           -> DeclPath -> QualName -> NonEmpty (Attribute r) -> SelectStmt 0 -> Outcome BuiltEntry
-entryObject _ advice root cat logins at principal relation columns q =
+           -> DeclPath -> QualName -> NonEmpty (Attribute r) -> SelectStmt 0 -> List (GrantObj ReaderOwnerRole) -> Outcome BuiltEntry
+entryObject _ advice root cat logins at principal relation columns q reach =
   andThen (user principal.declName.name.userNameText) (\p =>
   andThen (user relation.name.userNameText) (\r =>
   andThen (callers (filter (\l => elem principal (neToList l.principals)) (neToList logins))) (\cs =>
@@ -264,18 +321,33 @@ entryObject _ advice root cat logins at principal relation columns q =
   in if utf8Length (identText name.name) > cast pgMaxIdentifierBytes
        then Refused (MkNonEmpty (MkRefusal (InDescription at) (DerivedNameTooLong relation.name.userNameText (identText name.name))) [])
      else case decEq (length (the (List FnParam) []) + outColumns result <= 100) True of
-       Yes fits => Done (MkBuiltEntry principal r (mintReader name [] result fits (roleRef (ownerObj root)) q cs advice) colIdents)
+       Yes fits => Done (MkBuiltEntry principal r (mintReader name [] result fits (roleRef (ownerObj root)) q cs advice) colIdents q reach)
        No _ => Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented (ReaderEntryTooWide (identText name.name)))) []))))
   where
     callers : List PsqlReader -> Outcome (NonEmpty (RoleRef PsqlLoginRole))
     callers (l :: ls) = Done (neMap (\x => loginRef root x) (MkNonEmpty l ls))
     callers [] = ice (WasEmpty (EmptyOf MPrincipal) (SubjectDecl principal))
 
--- A policy-granted read's function: its granted columns of its table.
+-- A policy-granted read's function and view query: its granted columns of its table.
 entryFunction : {sch : CheckedSchema} -> (0 ax : Holds AxNameDataLen) -> AdviceMode -> RootName -> (CatalogRender (rosterOf (envOf sch))) -> NonEmpty PsqlReader -> ReaderEntry sch -> Outcome BuiltEntry
 entryFunction ax advice root cat logins e =
+  let table = catTable cat (relationName e.relation)
+      owner = roleRef (ownerObj root)
+      cols = neMap (catAttribute cat . attributeName) e.columns
+      reach = GrantUsage table.schema owner :: GrantUsage (spell (ReaderSchema root)) owner
+              :: map (\c => GrantSelect table c owner) (neToList cols) in
   entryObject ax advice root cat logins (relationAt e.relation) e.principal (relationName e.relation) e.columns
-    (entrySelect root cat e.columns (FromTable (Named (catTable cat (relationName e.relation)))))
+    (entrySelect root cat e.columns (FromTable (Named table))) reach
+
+-- An imported relation's read function and view query: its columns from the consumer's ImportsSchema barrier view.
+importedFunction : (0 ax : Holds AxNameDataLen) -> AdviceMode -> RootName -> CatalogRender r -> NonEmpty PsqlReader -> ImportedReaderEntry r -> Outcome BuiltEntry
+importedFunction ax advice root cat logins e =
+  let owner = roleRef (ownerObj root)
+      cols = neMap (catAttribute cat . attributeName) e.columns
+      reach = GrantUsage (spell (ImportsSchema root)) owner :: GrantUsage (spell (ReaderSchema root)) owner
+              :: map (\c => GrantSelect e.barrierView c owner) (neToList cols) in
+  entryObject ax advice root cat logins e.at e.principal e.relation e.columns
+    (entrySelect root cat e.columns (FromTable (Named e.barrierView))) reach
 
 ||| A principal's released derived relation as Lower hands it to the surface: its principal and relation, its heading,
 ||| its planned read's gates and statement (Plan.Catalogue derivedReadEntry: the statement is reachable only beside its
@@ -311,21 +383,31 @@ releasedEntries logins rs = mapOutcome concat (gatherAll one rs)
         (a :: as) => Done [MkReleasedEntry x l (MkNonEmpty a as) none]
         [] => ice (WasEmpty (EmptyOf MColumn) (SubjectRelation x.relation)))
 
--- A released read's function: its heading over its planned, ungated statement, which the reader owner runs.
+-- A released read's function and view query: its heading over its planned, ungated statement, which the reader owner runs.
 releasedFunction : (0 ax : Holds AxNameDataLen) -> AdviceMode -> RootName -> CatalogRender r -> NonEmpty PsqlReader -> ReleasedEntry r
                 -> Outcome BuiltEntry
 releasedFunction ax advice root cat logins e =
+  let owner = roleRef (ownerObj root)
+      internals = spell (InternalsSchema root)
+      usesInternals = any (\k => case k of { FunctionKey qc => qc.schema == catalogName internals; _ => False })
+                          (objectRefs (selectRefs e.read.statement []))
+      schemas = nubSchemas [] (map (\(q, _) => (catTable cat q).schema) e.read.reads
+                               ++ [spell (ReaderSchema root)]
+                               ++ (if usesInternals then [internals] else []))
+      selects = concatMap (\(q, as) => map (\a => GrantSelect (catTable cat q) (catAttribute cat (attributeName a)) owner) as) e.read.reads
+      reach = map (\s => GrantUsage s owner) schemas ++ selects in
   entryObject ax advice root cat logins e.login.at e.read.principal e.read.relation e.columns
-    (entrySelect root cat e.columns (FromSubquery NonLateral e.read.statement))
+    (entrySelect root cat e.columns (FromSubquery NonLateral e.read.statement)) reach
 
--- Thin read-only views `"<relation>"` in the reader schema wrapping `<principal>__<relation>()`, with column-level
--- SELECT granted to each single-principal psql login serving `principal`. Emitted only when at least one
--- single-principal login serves `principal` and no other such entry shares `<relation>`, so bare names never collide
--- or blur two principals' policies. Each view is security_invoker + security_barrier, so PostgreSQL still checks the
--- caller's EXECUTE on the underlying SECURITY DEFINER entry function (enforcing `no_large_object()` and exact columns)
--- while keeping `information_schema.table_privileges` empty.
-bareViewObjects : RootName -> CatalogRender r -> NonEmpty PsqlReader -> List BuiltEntry -> List (DbObject ev)
-bareViewObjects root cat logins built =
+-- Read-only barrier views `"<relation>"` in the reader schema owned by `<root>__reader_owner` (`WITH (security_barrier = true)`,
+-- no `security_invoker`), querying the base table, consumer barrier view, or released subquery directly with
+-- `WHERE no_large_object()`, with column-level SELECT granted to each single-principal psql login serving `principal`.
+-- Because the view does not wrap a `SECURITY DEFINER SET ...` SRF, PostgreSQL pushes leakproof predicates into B-tree
+-- indexes (including through ConsumerBarrierView -> SourceBarrierView for cross-installation imports) while keeping
+-- `information_schema.table_privileges` empty. Emitted only when at least one single-principal login serves `principal`
+-- and no other such entry shares `<relation>`, so bare names never collide or blur two principals' policies.
+bareViewObjects : RootName -> NonEmpty PsqlReader -> List BuiltEntry -> List (DbObject ev)
+bareViewObjects root logins built =
   let singleLogins = filter isSingle (neToList logins)
       withReaders = concatMap (candidate singleLogins) built
   in concatMap (emit withReaders) withReaders
@@ -340,17 +422,6 @@ bareViewObjects root cat logins built =
       [] => []
       (r :: rs) => [(e, MkNonEmpty r rs)]
 
-    toList1 : NonEmpty x -> List1 x
-    toList1 (MkNonEmpty x xs) = x ::: xs
-
-    viewQuery : BuiltEntry -> SelectStmt 0
-    viewQuery e =
-      let alias = catAlias cat 0
-          items = neMap (\c => SelectExpr (ECol alias c) (Labelled c)) e.columns
-      in MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (toList1 items)
-                                       [FromInstalled (Named (fnName e.fn)) [] alias (FnCols [])]
-                                       NoWhere [] NoHaving)) [] NoLimit NoOffset
-
     uniqueName : List (BuiltEntry, NonEmpty (RoleRef PsqlLoginRole)) -> IdentName -> Bool
     uniqueName allCands rel = case filter (\(e, _) => e.relation == rel) allCands of
       [_] => True
@@ -361,7 +432,7 @@ bareViewObjects root cat logins built =
       if not (uniqueName allCands e.relation) then []
       else
         let viewName = spellIn (ReaderSchema root) (UserRelation e.relation)
-            view = DbView (MkViewObj viewName InvokerView InstallerOwns (viewQuery e))
+            view = DbView (MkViewObj viewName ReaderBarrierView (ReaderOwns (roleRef (ownerObj root)) e.reach) e.viewQuery)
             grants = concatMap (\reader => map (\col => DbGrant PsqlLoginRole (GrantSelect viewName col reader)) (neToList e.columns)) (neToList readers)
         in view :: grants
 
@@ -391,40 +462,49 @@ catalogRevokes installer = case catalogReach installer of
   CatalogRevocable authority => [ DbPublicRevoke authority LargeObjectWrites ]
   CatalogOutOfReach => []
 
-||| A surface's objects from its entries (readerObjects reads them off the principals' typed views): the reader schema,
-||| the reader owner and each declared psql login (its sessions read-only), the large-object revoke where the installer
-||| can make it take effect, each table's SELECT and FOR SELECT policy for the reader owner (with USAGE on its schema, and on
-||| the reader schema, where its entries call the guard), CONNECT on the database and USAGE on the reader schema for each
-||| login, the large-object guard, and each entry's function.
-surfaceWith : {sch : CheckedSchema} -> (0 ax : Holds AxNameDataLen) -> InstallerPrivilege -> AdviceMode -> RootName -> (CatalogRender (rosterOf (envOf sch))) -> NonEmpty PsqlReader
-           -> List (ReaderEntry sch) -> List (ReleasedEntry (rosterOf (envOf sch)))
+||| A surface's objects from its entries (readerObjects reads them off the principals' typed views and import contracts):
+||| the reader schema, the reader owner and each declared psql login (its sessions read-only with its declared
+||| statement_timeout), the large-object revoke where the installer can make it take effect, each table's SELECT and
+||| FOR SELECT policy for the reader owner (with USAGE on its schema, on the imports schema when imported entries exist,
+||| and on the reader schema), each imported consumer barrier view's SELECT for the reader owner, CONNECT on the database
+||| and USAGE on the reader schema for each login, the large-object guard, each entry's function, and each unambiguous
+||| bare ReaderBarrierView with column-level SELECT for its single-principal psql logins.
+surfaceWith : {sch : CheckedSchema} -> (0 ax : Holds AxNameDataLen) -> InstallerPrivilege -> AdviceMode -> RootName
+           -> (CatalogRender (rosterOf (envOf sch))) -> NonEmpty PsqlReader
+           -> List (ReaderEntry sch) -> List (ImportedReaderEntry (rosterOf (envOf sch)))
+           -> List (ReleasedEntry (rosterOf (envOf sch)))
            -> Outcome (List (DbObject ev))
-surfaceWith ax installer advice root cat logins entries released =
+surfaceWith ax installer advice root cat logins entries imported released =
   andThen (gatherAll (entryFunction ax advice root cat logins) entries) (\granted =>
+  andThen (gatherAll (importedFunction ax advice root cat logins) imported) (\fromImports =>
   andThen (gatherAll (releasedFunction ax advice root cat logins) released) (\declassified =>
-  let built = granted ++ declassified
+  let built = granted ++ fromImports ++ declassified
       fns = map (.fn) built
-      views = bareViewObjects root cat logins built
-      columns = readColumns cat entries released in
+      views = bareViewObjects root logins built
+      columns = readColumns cat entries released
+      owner = roleRef (ownerObj root)
+      importSelects = map (\(v, c) => DbGrant ReaderOwnerRole (GrantSelect v c owner))
+                        (nubSelects (concatMap (\e => map (\a => (e.barrierView, catAttribute cat (attributeName a))) (neToList e.columns)) imported)) in
   andThen (user "psql") (\pu =>
   andThen (user "reader") (\ru =>
   andThen (gatherAll (tableObjects pu ru) columns) (\perTable =>
   let schema = spell (ReaderSchema root)
-      schemas = nubSchemas [] (map (\(q, _) => (catTable cat q).schema) columns) ++ [schema]
+      importSchemas = case imported of { [] => []; _ :: _ => [spell (ImportsSchema root)] }
+      schemas = nubSchemas [] (map (\(q, _) => (catTable cat q).schema) columns ++ importSchemas ++ [schema])
       roles = map (loginObj root) (neToList logins)
   in Done ([ DbSchema schema, DbRole (ownerObj root) ] ++ map DbRole roles
            ++ catalogRevokes installer
-           ++ map (\s => DbGrant ReaderOwnerRole (GrantUsage s (roleRef (ownerObj root)))) schemas
+           ++ map (\s => DbGrant ReaderOwnerRole (GrantUsage s owner)) schemas
            ++ concat perTable
+           ++ importSelects
            ++ concatMap (\l => [ DbGrant PsqlLoginRole (GrantConnect (loginRef root l))
                                , DbGrant PsqlLoginRole (GrantUsage schema (loginRef root l)) ]) (neToList logins)
-           ++ [ DbFunction (guardFunction root cat) ]
+           ++ [ DbFunction (guardFunction root cat logins) ]
            ++ map DbFunction fns
-           ++ views))))))
+           ++ views)))))))
   where
-    nubSchemas : List SqlIdent -> List SqlIdent -> List SqlIdent
-    nubSchemas _ [] = []
-    nubSchemas seen (s :: ss) = if elem s seen then nubSchemas seen ss else s :: nubSchemas (s :: seen) ss
+    nubSelects : List (QualIdent, SqlIdent) -> List (QualIdent, SqlIdent)
+    nubSelects = foldl (\acc, x => if elem x acc then acc else acc ++ [x]) []
     -- A table's SELECT on the columns entries read and its FOR SELECT policy, both the reader owner's; the policy is
     -- named `psql__reader__policy` in the table's own namespace (no principal's policy is: their operations are the
     -- program operations, never `reader`).
@@ -442,22 +522,28 @@ surfaceWith ax installer advice root cat logins entries released =
 ||| surface under the installer the installation states (a deployment fact). Only the entries of a declared login's
 ||| principals are made.
 export
-surfaceObjects : {sch : CheckedSchema} -> (0 ax : Holds AxNameDataLen) -> List PsqlReader -> InstallerPrivilege -> AdviceMode -> RootName -> (CatalogRender (rosterOf (envOf sch))) -> List (ReaderEntry sch)
+surfaceObjects : {sch : CheckedSchema} -> (0 ax : Holds AxNameDataLen) -> List PsqlReader -> InstallerPrivilege -> AdviceMode -> RootName
+              -> (CatalogRender (rosterOf (envOf sch))) -> List (ReaderEntry sch) -> List (ImportedReaderEntry (rosterOf (envOf sch)))
               -> List (ReleasedEntry (rosterOf (envOf sch))) -> Outcome (List (DbObject ev))
-surfaceObjects _ [] _ _ _ _ _ _ = Done []
-surfaceObjects ax (l :: ls) installer advice root cat entries released =
+surfaceObjects _ [] _ _ _ _ _ _ _ = Done []
+surfaceObjects ax (l :: ls) installer advice root cat entries imported released =
   surfaceWith ax installer advice root cat (MkNonEmpty l ls)
-    (filter (\e => any (\x => elem e.principal (neToList x.principals)) (l :: ls)) entries) released
+    (filter (\e => any (\x => elem e.principal (neToList x.principals)) (l :: ls)) entries)
+    (filter (\e => any (\x => elem e.principal (neToList x.principals)) (l :: ls)) imported)
+    released
 
-||| The read-only psql surface's objects, its entries read off the principals' typed views, by the psql logins the
-||| checked catalogue holds and the installation's installer, with an entry for each released read (`released`, the
-||| planned catalogue's) of a principal a psql login serves. A schema that declares no psql login has no surface, and its
-||| entries are not derived.
+||| The read-only psql surface's objects, its entries read off the principals' typed views and import contracts, by the
+||| psql logins the checked catalogue holds and the installation's installer, with an entry for each released read
+||| (`released`, the planned catalogue's) and each imported relation offered to a served principal (`contracts`, the
+||| bundle's). A schema that declares no psql login has no surface, and its entries are not derived.
 export
-readerObjects : {sch : CheckedSchema} -> (s : CheckedSchema) -> InstallerPrivilege -> AdviceMode -> (CatalogRender (rosterOf (envOf sch))) -> List (RelationIR sch) -> (PolicyViews (rosterOf (envOf sch)))
-             -> List (ReleasedRead (rosterOf (envOf sch))) -> Outcome (List (DbObject ev))
-readerObjects s installer advice cat rels views released = andThen (psqlReaders s) (\logins => case logins of
+readerObjects : (s : CheckedSchema) -> InstallerPrivilege -> AdviceMode -> (CatalogRender (rosterOf (envOf s))) -> List (RelationIR s)
+             -> (PolicyViews (rosterOf (envOf s))) -> List (ReleasedRead (rosterOf (envOf s))) -> List ImportContract
+             -> Outcome (List (DbObject ev))
+readerObjects s installer advice cat rels views released contracts = andThen (psqlReaders s) (\logins => case logins of
   [] => Done []
-  _ => andThen (readerEntries (concatMap (\l => neToList l.principals) logins) rels views) (\entries =>
-       andThen (releasedEntries logins released)
-         (surfaceObjects (schemaAxiom s AxNameDataLen) logins installer advice (schemaRoot (envOf s)) cat entries)))
+  _ => let served = concatMap (\l => neToList l.principals) logins in
+       andThen (readerEntries served rels views) (\entries =>
+       andThen (importedEntries s served views contracts) (\imported =>
+       andThen (releasedEntries logins released) (\rels' =>
+         surfaceObjects (schemaAxiom s AxNameDataLen) logins installer advice (schemaRoot (envOf s)) cat entries imported rels'))))

@@ -298,6 +298,35 @@ export const blueprintPreview: Endpoints<"blueprint_preview", Ledger> = {
 /** The door's modules, one per login. */
 export const doorModules = [blueprintApp, blueprintPublish, blueprintPreview] as const
 
+/** A SQL-only MCP door module: `tools: []` and one SQL tool audited by `builder`'s write `stateBlueprint`. */
+export const sqlOnlyDoorModules = [
+	{
+		login: loginOf("blueprint_app"),
+		http: [],
+		mcp: [
+			{
+				name: "staff",
+				description,
+				appAccess: "reads",
+				maxRequestBytes: 4096,
+				tools: [],
+				sqlTools: [
+					{
+						name: "readonlySql",
+						login: "p__Blueprint__readonlySql",
+						call: 'SELECT x__0, x__1, x__2, x__3 FROM "__grizzle__Blueprint__read"."__sql__readonlySql"($1::text[])',
+						budget: 4_000,
+						audit: callOf(builder, "Write", "stateBlueprint"),
+						auditRows: "statements",
+						auditStatement: "statement"
+					}
+				],
+				resources: []
+			}
+		]
+	} satisfies Endpoints<"blueprint_app", Ledger>
+] as const
+
 const doorUri = "https://door.example/m/mcp"
 
 export const doorResources: McpResources = {

@@ -421,8 +421,9 @@ authorizationRefusals auth dropped =
 changedRefusal : StoredObject -> Refusal
 changedRefusal o = notYet (InDescription []) (ChangingInstalled o.kind (keyParts o.key))
 
--- A login whose CONNECTION LIMIT alone changed, as the target states it: altered in place when its previous stored form
--- is exactly the target's role with its previous limit (any other change to a role is not drafted yet).
+-- A login whose session bounds (CONNECTION LIMIT, and statement_timeout for a psql login) alone changed, as the target
+-- states it: altered in place when its previous stored form is exactly the target's role with its previous bounds (any
+-- other change to a role is not drafted yet).
 loginAltered : List (DbObject ev) -> StoredObject -> Lookup (DdlChange ev)
 loginAltered goal old@(MkStoredObject k KRole _ _ _ (RoleParts (LoginSessions was)) _ _ _) =
   firstFound alter goal
@@ -432,8 +433,17 @@ loginAltered goal old@(MkStoredObject k KRole _ _ _ (RoleParts (LoginSessions wa
     alter : DbObject ev -> Lookup (DdlChange ev)
     alter (DbRole (MkRoleObj n LoginRole c)) =
       if andB (roleKey n == k) (same (MkRoleObj n LoginRole was)) then Found (AlterLoginLimit (MkRoleObj n LoginRole c) IsLoginRole) else Missing
-    alter (DbRole (MkRoleObj n PsqlLoginRole c)) =
-      if andB (roleKey n == k) (same (MkRoleObj n PsqlLoginRole was)) then Found (AlterLoginLimit (MkRoleObj n PsqlLoginRole c) IsPsqlLogin) else Missing
+    alter _ = Missing
+loginAltered goal old@(MkStoredObject k KRole _ _ _ (RoleParts (PsqlSessions wasConn wasTimeout)) _ _ _) =
+  firstFound alter goal
+  where
+    same : RoleObj -> Bool
+    same r = storedOf {ev} (DbRole r) == old
+    alter : DbObject ev -> Lookup (DdlChange ev)
+    alter (DbRole (MkRoleObj n PsqlLoginRole s)) =
+      if andB (roleKey n == k) (same (MkRoleObj n PsqlLoginRole (MkPsqlSession wasConn wasTimeout)))
+        then Found (AlterLoginLimit (MkRoleObj n PsqlLoginRole s) IsPsqlLogin)
+        else Missing
     alter _ = Missing
 loginAltered _ _ = Missing
 

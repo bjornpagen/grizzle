@@ -2530,17 +2530,23 @@ loginRoleSlaMillis {l = MkLoginRole n p c s} = shapeStep loginRoleObj.shape
 
 export
 psqlLoginConnections : {l : PsqlLoginDesc} -> At l -> At l.connections
-psqlLoginConnections {l = MkPsqlLogin n p c} = shapeStep psqlLoginObj.shape (Here [c, n, p]) (InRecord MHere)
+psqlLoginConnections {l = MkPsqlLogin n p c t} = shapeStep psqlLoginObj.shape (Here [c, n, p, t]) (InRecord MHere)
 
 export
 psqlLoginName : {l : PsqlLoginDesc} -> At l -> At l.name
-psqlLoginName {l = MkPsqlLogin n p c} = shapeStep psqlLoginObj.shape (Here [c, n, p]) (InRecord (MThere MHere))
+psqlLoginName {l = MkPsqlLogin n p c t} = shapeStep psqlLoginObj.shape (Here [c, n, p, t]) (InRecord (MThere MHere))
 
 export
 psqlLoginPrincipals : {l : PsqlLoginDesc} -> At l -> At l.principals
-psqlLoginPrincipals {l = MkPsqlLogin n p c} = shapeStep psqlLoginObj.shape
-  (Here [c, n, p])
+psqlLoginPrincipals {l = MkPsqlLogin n p c t} = shapeStep psqlLoginObj.shape
+  (Here [c, n, p, t])
   (InRecord $ MThere $ MThere MHere)
+
+export
+psqlLoginStatementTimeoutMillis : {l : PsqlLoginDesc} -> At l -> At l.statementTimeoutMillis
+psqlLoginStatementTimeoutMillis {l = MkPsqlLogin n p c t} = shapeStep psqlLoginObj.shape
+  (Here [c, n, p, t])
+  (InRecord $ MThere $ MThere $ MThere MHere)
 
 export
 recipientInstallation : {r : RecipientDesc} -> At r -> At r.installation
@@ -2795,45 +2801,45 @@ routeProgram : {r : RouteDesc} -> At r -> At r.program
 routeProgram {r = MkRoute m pa pr} = shapeStep routeObj.shape (Here [m, pa, pr]) (InRecord (MThere (MThere MHere)))
 
 export
-endpointMcpApps : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
+endpointMcpApps : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : List ToolDesc} -> {qs : List SqlToolDesc}
                -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At a
 endpointMcpApps = shapeStep (Sum endpointArms) (Here [a, d, n, rs, qs, t, ts]) (InArm (ArmHere MHere))
 
 export
-endpointMcpDescription : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
+endpointMcpDescription : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : List ToolDesc} -> {qs : List SqlToolDesc}
                       -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At d
 endpointMcpDescription = shapeStep (Sum endpointArms) (Here [a, d, n, rs, qs, t, ts]) (InArm (ArmHere (MThere MHere)))
 
 export
-endpointMcpName : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
+endpointMcpName : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : List ToolDesc} -> {qs : List SqlToolDesc}
                -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At n
 endpointMcpName = shapeStep (Sum endpointArms)
   (Here [a, d, n, rs, qs, t, ts])
   (InArm $ ArmHere $ MThere $ MThere $ MKind MHere)
 
 export
-endpointMcpResources : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
+endpointMcpResources : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : List ToolDesc} -> {qs : List SqlToolDesc}
                     -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At rs
 endpointMcpResources = shapeStep (Sum endpointArms)
   (Here [a, d, n, rs, qs, t, ts])
   (InArm $ ArmHere $ MThere $ MThere $ MKind $ MThere MHere)
 
 export
-endpointMcpSqlTools : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
+endpointMcpSqlTools : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : List ToolDesc} -> {qs : List SqlToolDesc}
                    -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At qs
 endpointMcpSqlTools = shapeStep (Sum endpointArms)
   (Here [a, d, n, rs, qs, t, ts])
   (InArm $ ArmHere $ MThere $ MThere $ MKind $ MThere $ MThere MHere)
 
 export
-endpointMcpTitle : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
+endpointMcpTitle : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : List ToolDesc} -> {qs : List SqlToolDesc}
                 -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At t
 endpointMcpTitle = shapeStep (Sum endpointArms)
   (Here [a, d, n, rs, qs, t, ts])
   (InArm $ ArmHere $ MThere $ MThere $ MKind $ MThere $ MThere $ MThere MHere)
 
 export
-endpointMcpTools : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : NonEmpty ToolDesc} -> {qs : List SqlToolDesc}
+endpointMcpTools : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : List ToolDesc} -> {qs : List SqlToolDesc}
                 -> {rs : List McpResourceDesc} -> At (EndpointMcp n t d a ts qs rs) -> At ts
 endpointMcpTools = shapeStep (Sum endpointArms)
   (Here [a, d, n, rs, qs, t, ts])

@@ -240,8 +240,11 @@ const partOf = <S>(
 		}
 		resources.set(mounted.success.uri, mounted.success)
 	}
-	const [first, ...rest] = mcp.tools
-	if (first === undefined) {
+	const [firstTool, ...restTools] = mcp.tools
+	const [firstSql] = mcp.sqlTools
+	const admission =
+		firstTool !== undefined ? firstTool.call : firstSql !== undefined ? firstSql.audit : undefined
+	if (admission === undefined) {
 		return Result.fail(`${where} holds no tool`)
 	}
 	for (const tool of mcp.tools) {
@@ -268,16 +271,16 @@ const partOf = <S>(
 			)
 		}
 	}
-	const other = Arr.findFirst(rest, (tool) => tool.call.role !== first.call.role)
+	const other = Arr.findFirst(restTools, (tool) => tool.call.role !== admission.role)
 	if (other._tag === "Some") {
 		return Result.fail(
-			`${where} serves role ${first.call.role} and role ${other.value.call.role}: an MCP endpoint is one principal's`
+			`${where} serves role ${admission.role} and role ${other.value.call.role}: an MCP endpoint is one principal's`
 		)
 	}
 	for (const tool of mcp.sqlTools) {
-		if (tool.audit.program.tag !== "Write" || tool.audit.role !== first.call.role) {
+		if (tool.audit.program.tag !== "Write" || tool.audit.role !== admission.role) {
 			return Result.fail(
-				`${where}'s SQL tool ${tool.name} is audited by ${tool.audit.program.name}, which is no write of role ${first.call.role}`
+				`${where}'s SQL tool ${tool.name} is audited by ${tool.audit.program.name}, which is no write of role ${admission.role}`
 			)
 		}
 		if (!mayRun(tool.audit)) {
@@ -287,9 +290,9 @@ const partOf = <S>(
 	return Result.succeed({
 		part: {
 			login: login.name,
-			role: first.call.role,
+			role: admission.role,
 			slaMillis: login.slaMillis,
-			admission: first.call
+			admission
 		},
 		tools: mcp.tools,
 		resources: Arr.fromIterable(resources.values())

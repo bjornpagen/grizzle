@@ -2063,17 +2063,46 @@ export interface PsqlLogin extends Decl {
 }
 
 /**
+ * Default `statement_timeout` PostgreSQL enforces on a psql login's sessions when omitted, in milliseconds.
+ *
+ * @limitKind provisional
+ * @owner packages/schema (g.psqlLogin default statementTimeoutMillis)
+ * @unit milliseconds
+ * @scope one statement executed on a psql login's PostgreSQL backend
+ * @guards unbounded ad-hoc SQL queries from holding a psql login's connection slot and shared buffers indefinitely
+ * @measure observe p99 statement latency across LearningCommons and AlphaCurriculum MCP SQL-tool sessions; replace with an explicit per-login timeout or measured ceiling
+ * @origin mcp-reader lane (2026-12-17)
+ * @recorded 2026-12-17
+ */
+const defaultPsqlStatementTimeoutMillis = 30_000
+
+/**
+ * Maximum `statement_timeout` PostgreSQL accepts in milliseconds (`INT_MAX` in `guc_parameters.dat`).
+ *
+ * @limitKind published
+ * @owner PostgreSQL 19 (src/backend/utils/misc/guc_parameters.dat statement_timeout)
+ * @unit milliseconds
+ * @scope one PostgreSQL statement_timeout GUC value
+ * @source PostgreSQL 19.0 src/backend/utils/misc/guc_parameters.dat: statement_timeout type int, GUC_UNIT_MS, max INT_MAX (2147483647)
+ */
+const pgMaxStatementTimeoutMillis = 2_147_483_647
+
+/**
  * A psql login: a login for a person at a psql prompt (or an MCP endpoint's SQL tool), reading as each of its
- * principals (at least one) reads, and opening at most `connections` sessions at once.
+ * principals (at least one) reads, opening at most `connections` sessions at once, and enforcing
+ * `statementTimeoutMillis` on each session via `ALTER ROLE ... SET statement_timeout`.
  */
 export const psqlLogin = (
 	name: string,
 	layer: ReadLayer<string>,
 	principals: readonly [Principal, ...Array<Principal>],
-	connections: number
+	connections: number,
+	...timeout: readonly [] | readonly [statementTimeoutMillis: number]
 ): PsqlLogin => {
 	const span = here()
 	const [first, ...rest] = principals
+	const statementTimeoutMillis =
+		timeout.length === 1 ? timeout[0] : defaultPsqlStatementTimeoutMillis
 	return {
 		name,
 		decl: reads(
@@ -2081,16 +2110,31 @@ export const psqlLogin = (
 			layer.info,
 			name,
 			span,
-			refusedWhen(
-				!Number.isSafeInteger(connections) || connections < 1,
-				"GZ0102",
-				span,
-				"a psql login holds at least one connection"
-			),
+			[
+				...refusedWhen(
+					!Number.isSafeInteger(connections) || connections < 1,
+					"GZ0102",
+					span,
+					"a psql login holds at least one connection"
+				),
+				...refusedWhen(
+					!Number.isSafeInteger(statementTimeoutMillis) ||
+						statementTimeoutMillis < 1 ||
+						statementTimeoutMillis > pgMaxStatementTimeoutMillis,
+					"GZ0102",
+					span,
+					`a psql login's statementTimeoutMillis is a positive integer of at most ${String(pgMaxStatementTimeoutMillis)} milliseconds`
+				)
+			],
 			lowers((l) => ({
 				kind: "psqlLogin",
 				node: l.spanned(
-					{ name, principals: [l.ref(first), ...rest.map((p) => l.ref(p))], connections },
+					{
+						name,
+						principals: [l.ref(first), ...rest.map((p) => l.ref(p))],
+						connections,
+						statementTimeoutMillis
+					},
 					span
 				)
 			}))
@@ -2343,15 +2387,18 @@ const resourceName = (r: D.McpResource): string => r.name
  * `g.mcp("qti", Qti, "QTI items", "...", g.appsReadAndWrite, tools, sqlTools, texts)`: its resources are its text
  * resources and the app views its tools show (each once, by value), so no tool names a view the endpoint lacks. A door
  * names no login: each tool runs on every login whose principal serves its program, the caller's claims choosing one.
+ * Either `tools` or `sqlTools` must be non-empty (a SQL-only door passes `[]` for `tools` and at least one SQL tool).
  */
-export const mcp = (
+export const mcp = <const Ts extends ReadonlyArray<Tool>>(
 	name: string,
 	layer: ReadLayer<string>,
 	title: string,
 	description: string,
 	apps: Apps,
-	tools: readonly [Tool, ...Array<Tool>],
-	sqlTools: ReadonlyArray<SqlTool>,
+	tools: Ts,
+	sqlTools: Ts extends readonly [Tool, ...ReadonlyArray<Tool>]
+		? ReadonlyArray<SqlTool>
+		: readonly [SqlTool, ...Array<SqlTool>],
 	texts: ReadonlyArray<TextResource>
 ): Endpoint => {
 	const span = here()
@@ -2442,7 +2489,12 @@ export const mcp = (
 			`endpoint ${name}'s ${what} is empty: wording a person reads states something`
 		)
 	)
-	const [first, ...rest] = tools
+	const emptyRefusals = refusedWhen(
+		tools.length === 0 && sqlTools.length === 0,
+		"GZ0102",
+		span,
+		`endpoint ${name} holds at least one tool or SQL tool`
+	)
 	return {
 		name,
 		decl: reads(
@@ -2451,6 +2503,7 @@ export const mcp = (
 			name,
 			span,
 			[
+				...emptyRefusals,
 				...nameRefusals,
 				...budgetRefusals,
 				...confirmRefusals,
@@ -2479,7 +2532,7 @@ export const mcp = (
 							title,
 							description,
 							apps: apps.apps,
-							tools: [toolOf(first), ...rest.map(toolOf)],
+							tools: tools.map(toolOf),
 							sqlTools: sqlTools.map((q) => ({
 								login: l.ref(q.login),
 								budget: q.budget,

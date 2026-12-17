@@ -182,6 +182,7 @@ ordered os =
     ownerIs InstallerOwns _ = False
     ownerIs (PublisherOwns r _) n = roleIdent r == n
     ownerIs (ImporterOwns r _) n = roleIdent r == n
+    ownerIs (ReaderOwns r _) n = roleIdent r == n
     ownerIs GateOwns _ = False
     -- the view depends on a USAGE grant to its owner
     readsThrough : List (DbObject Ev) -> DbObject Ev -> Bool

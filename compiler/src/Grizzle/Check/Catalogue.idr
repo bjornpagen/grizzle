@@ -596,11 +596,13 @@ record LoginEntry (c : Counts) where
   connections : ConnLimit
   slaMillis : PositiveInt
 
--- A psql login: the principals whose reads it holds and its most connections (its role's CONNECTION LIMIT).
+-- A psql login: the principals whose reads it holds, its most connections (its role's CONNECTION LIMIT), and its
+-- statement timeout in milliseconds (`statement_timeout`).
 record PsqlEntry (c : Counts) where
   constructor MkPsqlEntry
   principals : NonEmpty (Fin c.nPrincipals)
   connections : ConnLimit
+  statementTimeoutMillis : PositiveInt
 
 -- A watch: its query's slot and its freshness in milliseconds, held as one less than the count so it is positive by
 -- construction.
@@ -1745,6 +1747,11 @@ psqlLoginPrincipals s p = neMap slotDecl (index (slotIn p) s.psqlLogins).princip
 export
 psqlLoginConnections : (s : CheckedSchema) -> Decl (envOf s) KPsqlLogin -> ConnLimit
 psqlLoginConnections s p = (index (slotIn p) s.psqlLogins).connections
+
+||| A psql login's statement timeout in milliseconds, as declared: its role's `statement_timeout`.
+export
+psqlLoginStatementTimeoutMillis : (s : CheckedSchema) -> Decl (envOf s) KPsqlLogin -> PositiveInt
+psqlLoginStatementTimeoutMillis s p = (index (slotIn p) s.psqlLogins).statementTimeoutMillis
 
 ||| The declared query a watch re-reads.
 export
@@ -4731,7 +4738,7 @@ loginOf c ds (MkLayered _ p l lname) =
 
 psqlLoginOf : (c : Counts) -> Declarations -> Layered PsqlLoginDesc -> Outcome (PsqlEntry c)
 psqlLoginOf c ds (MkLayered _ p l lname) =
-  andThen (principalsOf c ds p l.principals) (\ps => mapOutcome (MkPsqlEntry ps) (connectionsAt p l.connections))
+  andThen (principalsOf c ds p l.principals) (\ps => mapOutcome (\n => MkPsqlEntry ps n l.statementTimeoutMillis) (connectionsAt p l.connections))
 
 -- A watch: its query resolved to its slot (refused at `query` when no query has its name) and its freshness a positive
 -- count (refused at `freshnessMillis` otherwise).

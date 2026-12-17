@@ -188,13 +188,14 @@ record PsqlLogin (0 q : QualName) where
   psqlLoginDecl : Declared
 
 export
-psqlLogin : {q : QualName} -> Layer (schema q) -> Names -> (connections : Integer) -> {auto 0 pool : isPositiveSafe connections = True}
+psqlLogin : {q : QualName} -> Layer (schema q) -> Names -> (connections, statementTimeoutMillis : Integer)
+         -> {auto 0 pool : isPositiveSafe connections = True} -> {auto 0 timeout : isPositiveSafe statementTimeoutMillis = True}
          -> PsqlLogin q
-psqlLogin _ ps connections {pool} =
+psqlLogin _ ps connections statementTimeoutMillis {pool} {timeout} =
   let at = pathOf DeclPsqlLogin q
       n = nameOf at BearsPsqlLogin (name q).userNameText in
   MkPsqlLoginDecl n
-    (MkDecl at (lift2 (\nm, pns => NodePsqlLogin (MkPsqlLogin nm pns (MkPositiveInt connections pool))) n (principalNames at ps))
+    (MkDecl at (lift2 (\nm, pns => NodePsqlLogin (MkPsqlLogin nm pns (MkPositiveInt connections pool) (MkPositiveInt statementTimeoutMillis timeout))) n (principalNames at ps))
       neutral)
 
 ||| A watch (`g.watch`): a query its readers re-read at most every `freshnessMillis` milliseconds, in its query's layer.
@@ -333,9 +334,9 @@ mcp _ title {titleOk} description {descriptionOk} apps tools sqlTools resources 
   let at = pathOf DeclEndpoint q
       sqlToolDesc = \(MkSqlTool' l b ok a) => lift2 (\ln, an => MkSqlTool ln (MkPositiveInt b ok) an) (psqlLoginName l) (programName a)
       toolDesc = \(MkTool' prog ti c ui) => lift2 (\pn, cd => MkTool pn ti cd ui) (programNameOf prog) (confirmDesc at c)
-      built = case tools of
-                [] => refuseAt at (NothingGiven McpEndpointTools)
-                (t :: rest) => gatherNE toolDesc (MkNonEmpty t rest) in
+      built = case (tools, sqlTools) of
+                ([], []) => refuseAt at (NothingGiven McpEndpointTools)
+                _ => gatherAll toolDesc tools in
   MkEndpointDecl
     (MkDecl at
       (Done (\nm, ts, qs => NodeEndpoint (EndpointMcp nm (MkWording title titleOk) (MkWording description descriptionOk) apps ts qs resources))

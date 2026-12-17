@@ -12,6 +12,7 @@ import Data.Vect
 import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.Desc.Ast as Desc
 import Grizzle.PgAxiom
 import Grizzle.Json
 import Grizzle.Name
@@ -67,22 +68,24 @@ data Partless : ObjKind -> Type where
   PartlessRlsEnable  : Partless KRlsEnable
   PartlessPolicy     : Partless KPolicy
 
-||| A role's sessions as stored: a NOLOGIN role opens none; a login (a login role or a psql login) at most its
-||| CONNECTION LIMIT, so a migration tells a login whose limit alone changed (an ALTER ROLE) from any other change.
+||| A role's sessions as stored: a NOLOGIN role opens none; a login role its CONNECTION LIMIT; a psql login its
+||| CONNECTION LIMIT and statement timeout in milliseconds, so a migration tells a login whose session bounds alone
+||| changed (an ALTER ROLE) from any other change.
 public export
-data StoredSessions = NoSessions | LoginSessions ConnLimit
+data StoredSessions = NoSessions | LoginSessions ConnLimit | PsqlSessions ConnLimit Desc.PositiveInt
 
 export
 Eq StoredSessions where
   NoSessions == NoSessions = True
   LoginSessions a == LoginSessions b = a == b
+  PsqlSessions a t1 == PsqlSessions b t2 = a == b && t1.value == t2.value
   _ == _ = False
 
 ||| A role's sessions, from its kind's own field.
 export
 sessionsOf : RoleObj -> StoredSessions
 sessionsOf (MkRoleObj _ LoginRole c) = LoginSessions c
-sessionsOf (MkRoleObj _ PsqlLoginRole c) = LoginSessions c
+sessionsOf (MkRoleObj _ PsqlLoginRole s) = PsqlSessions s.connections s.statementTimeoutMillis
 sessionsOf (MkRoleObj _ _ _) = NoSessions
 
 ||| What a migration diffs an object of a kind by, the kind's own: a table's persistence, columns, primary key and
@@ -560,6 +563,7 @@ partsJson : StoredParts k -> Json
 partsJson (NoParts _) = JObject [("kind", JString "none")]
 partsJson (RoleParts NoSessions) = JObject [("kind", JString "nologin")]
 partsJson (RoleParts (LoginSessions c)) = JObject [("connections", JInt c.value), ("kind", JString "login")]
+partsJson (RoleParts (PsqlSessions c t)) = JObject [("connections", JInt c.value), ("kind", JString "psqlLogin"), ("statementTimeoutMillis", JInt t.value)]
 partsJson (TableParts l cs pk ks TableWritten) =
   JObject [ ("columns", JArray (map columnJson (neToList cs))), ("constraints", JArray (map constraintJson ks))
           , ("kind", JString "table"), ("logged", JBool (case l of { Logged => True; Unlogged => False }))

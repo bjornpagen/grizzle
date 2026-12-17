@@ -838,9 +838,10 @@ outerSteps OLoginRole FZ FZ = \[c, n, p, s] => loginRoleConnections {l = MkLogin
 outerSteps OLoginRole FZ (FS FZ) = \[c, n, p, s] => loginRoleName {l = MkLoginRole n p c s}
 outerSteps OLoginRole FZ (FS (FS FZ)) = \[c, n, p, s] => loginRolePrincipals {l = MkLoginRole n p c s}
 outerSteps OLoginRole FZ (FS (FS (FS FZ))) = \[c, n, p, s] => loginRoleSlaMillis {l = MkLoginRole n p c s}
-outerSteps OPsqlLogin FZ FZ = \[c, n, p] => psqlLoginConnections {l = MkPsqlLogin n p c}
-outerSteps OPsqlLogin FZ (FS FZ) = \[c, n, p] => psqlLoginName {l = MkPsqlLogin n p c}
-outerSteps OPsqlLogin FZ (FS (FS FZ)) = \[c, n, p] => psqlLoginPrincipals {l = MkPsqlLogin n p c}
+outerSteps OPsqlLogin FZ FZ = \[c, n, p, t] => psqlLoginConnections {l = MkPsqlLogin n p c t}
+outerSteps OPsqlLogin FZ (FS FZ) = \[c, n, p, t] => psqlLoginName {l = MkPsqlLogin n p c t}
+outerSteps OPsqlLogin FZ (FS (FS FZ)) = \[c, n, p, t] => psqlLoginPrincipals {l = MkPsqlLogin n p c t}
+outerSteps OPsqlLogin FZ (FS (FS (FS FZ))) = \[c, n, p, t] => psqlLoginStatementTimeoutMillis {l = MkPsqlLogin n p c t}
 outerSteps ORecipient FZ FZ = \[i, p] => recipientInstallation {r = MkRecipient i p}
 outerSteps ORecipient FZ (FS FZ) = \[i, p] => recipientPrincipal {r = MkRecipient i p}
 outerSteps OPublication FZ FZ = \[a, n, rs, r] => publicationAttributes {p = MkPublication n r a rs}
@@ -1158,7 +1159,7 @@ outerReach OScopeThrough = ((), ((), ((), ((), ()))))
 outerReach OScope = ((), ((), ((), ((OScopeThrough ** Refl), ()))))
 outerReach OPrincipal = ((), ((), ((), ((), ((), ((ORelease ** Refl), ((), ((OScope ** Refl), ((), ())))))))))
 outerReach OLoginRole = ((), ((), ((), ((), ()))))
-outerReach OPsqlLogin = ((), ((), ((), ())))
+outerReach OPsqlLogin = ((), ((), ((), ((), ()))))
 outerReach ORecipient = ((), ((), ()))
 outerReach OPublication = ((), ((), ((ORecipient ** Refl), ((), ()))))
 outerReach OWatch = ((), ((), ((), ())))

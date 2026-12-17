@@ -153,7 +153,7 @@ const pathSegmentShape: Shape = sum({
 const routeShape: Shape = rec({ method: oneOf(methods), path: seq1(pathSegmentShape), program: str })
 
 const endpointShape: Shape = sum({
-	mcp: { apps: oneOf(appsModes), description: str, name: str, resources: set(mcpResourceShape), sqlTools: set(sqlToolShape), title: str, tools: set1(toolShape) },
+	mcp: { apps: oneOf(appsModes), description: str, name: str, resources: set(mcpResourceShape), sqlTools: set(sqlToolShape), title: str, tools: set(toolShape) },
 	http: { loginRole: str, name: str, principal: str, routes: set1(routeShape) }
 })
 
@@ -305,7 +305,7 @@ const scopeShape: Shape = rec({ attribute: str, claims: str, refinement: str, th
 
 const principalShape: Shape = rec({ claims: set(str), hiddenReads: set(str), name: str, opens: set(str), reads: set(str), releases: set(releaseShape), requests: set(str), scopes: set(scopeShape), updates: set(str) })
 
-const psqlLoginShape: Shape = rec({ connections: int, name: str, principals: set1(str) })
+const psqlLoginShape: Shape = rec({ connections: int, name: str, principals: set1(str), statementTimeoutMillis: int })
 
 const recipientShape: Shape = rec({ installation: str, principal: str })
 

@@ -1374,7 +1374,8 @@ record LoginRoleDesc where
   slaMillis : PositiveInt
 
 ||| A psql login: a login role a person (or an MCP endpoint's SQL tool) reads through, holding the reads of its
-||| principals (a set), and the most sessions it may open at once (its role's CONNECTION LIMIT).
+||| principals (a set), the most sessions it may open at once (its role's CONNECTION LIMIT), and the statement timeout
+||| PostgreSQL enforces on each of its sessions in milliseconds (its role's `statement_timeout`).
 public export
 record PsqlLoginDesc where
   constructor MkPsqlLogin
@@ -1382,6 +1383,7 @@ record PsqlLoginDesc where
   ||| A set.
   principals : NonEmpty Name
   connections : PositiveInt
+  statementTimeoutMillis : PositiveInt
 
 ||| A consumer a publication is offered to: an installation's root and one of its principals.
 public export
@@ -1551,9 +1553,10 @@ record SqlToolDesc where
 public export
 data EndpointDesc : Type where
   ||| `tools`, `sqlTools` and `resources` sets. A door names no login of its own: each tool runs on every login whose
-  ||| principal serves its program, the call's claims choosing one (Check.Access).
+  ||| principal serves its program, the call's claims choosing one (Check.Access). At least one of `tools` or `sqlTools`
+  ||| is non-empty (Check.Access refuses an endpoint with neither).
   EndpointMcp : (name : Name) -> (title : Wording) -> (description : Wording) -> (apps : Apps)
-             -> (tools : NonEmpty ToolDesc) -> (sqlTools : List SqlToolDesc) -> (resources : List McpResourceDesc) -> EndpointDesc
+             -> (tools : List ToolDesc) -> (sqlTools : List SqlToolDesc) -> (resources : List McpResourceDesc) -> EndpointDesc
   ||| `routes` a set.
   EndpointHttp : (name : Name) -> (loginRole : Name) -> (principal : Name) -> (routes : NonEmpty RouteDesc)
               -> EndpointDesc

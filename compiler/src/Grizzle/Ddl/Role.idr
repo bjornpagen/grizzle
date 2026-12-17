@@ -8,6 +8,7 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.PgAxiom
 import Grizzle.Types
+import Grizzle.Desc.Ast
 import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
 import Grizzle.Name
@@ -27,13 +28,25 @@ public export
 data RoleKind = LoginRole | ReadRole | WriterRole | MaintainerRole | PolicyReaderRole | InternalsRole
               | PsqlLoginRole | ReaderOwnerRole | PublisherRole | ImportRole
 
-||| What a role of a kind states of its sessions: a login (a login role or a psql login) its CONNECTION LIMIT, every
-||| other role nothing (a NOLOGIN role opens no session), so no login is created unbounded and no other role carries a
-||| limit it could not use.
+||| A psql login's session bounds: its CONNECTION LIMIT and the statement timeout PostgreSQL enforces on its sessions
+||| in milliseconds (`ALTER ROLE ... SET statement_timeout = <ms>`).
+public export
+record PsqlSession where
+  constructor MkPsqlSession
+  connections : ConnLimit
+  statementTimeoutMillis : PositiveInt
+
+export
+Eq PsqlSession where
+  a == b = a.connections == b.connections && a.statementTimeoutMillis.value == b.statementTimeoutMillis.value
+
+||| What a role of a kind states of its sessions: a login role its CONNECTION LIMIT, a psql login its CONNECTION LIMIT
+||| and statement timeout, every other role nothing (a NOLOGIN role opens no session), so no login is created unbounded
+||| and no other role carries limits it could not use.
 public export
 Connections : RoleKind -> Type
 Connections LoginRole = ConnLimit
-Connections PsqlLoginRole = ConnLimit
+Connections PsqlLoginRole = PsqlSession
 Connections _ = ()
 
 public export
@@ -53,7 +66,7 @@ data LoginKind : RoleKind -> Type where
 export
 loginLimit : (r : RoleObj) -> (0 _ : LoginKind r.kind) -> ConnLimit
 loginLimit (MkRoleObj _ LoginRole c) IsLoginRole = c
-loginLimit (MkRoleObj _ PsqlLoginRole c) IsPsqlLogin = c
+loginLimit (MkRoleObj _ PsqlLoginRole s) IsPsqlLogin = s.connections
 
 ||| Server-side idle-session backstop emitted on every LoginRole (`ALTER ROLE ... SET idle_session_timeout`),
 ||| in milliseconds. Every login role also pins `default_transaction_isolation = 'read committed'` (Ddl.Print) so

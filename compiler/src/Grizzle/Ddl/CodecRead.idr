@@ -8,6 +8,7 @@ import Data.List
 import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.Desc.Ast as Desc
 import Grizzle.PgAxiom
 import Grizzle.Json
 import Grizzle.Sql.Ast
@@ -17,6 +18,7 @@ import Grizzle.Ddl.Role
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Key
 import Grizzle.Ddl.Codec
+import Grizzle.Ddl.Print
 import Grizzle.Ddl.Drop
 import Grizzle.Name
 
@@ -222,7 +224,11 @@ readParts KRole rp v@(JObject ms) = case member "kind" ms of
   Found (JString "nologin") => bind (exactly rp ["kind"] v) (\_ => StoredIs (RoleParts NoSessions))
   Found (JString "login") =>
     bind (exactly rp ["connections", "kind"] v) (\ms' => bind (field rp ms' "connections" limit) (StoredIs . RoleParts . LoginSessions))
-  _ => refuse (AtKey "kind" :: rp) "\"nologin\" or \"login\", a role's sessions"
+  Found (JString "psqlLogin") =>
+    bind (exactly rp ["connections", "kind", "statementTimeoutMillis"] v) (\ms' =>
+    bind (field rp ms' "connections" limit) (\c =>
+    bind (field rp ms' "statementTimeoutMillis" timeout) (\t => StoredIs (RoleParts (PsqlSessions c t)))))
+  _ => refuse (AtKey "kind" :: rp) "\"nologin\", \"login\" or \"psqlLogin\", a role's sessions"
   where
     limit : List JsonSegment -> Json -> StoredRead ConnLimit
     limit lp (JInt n) with (1 <= n) proof p
@@ -231,6 +237,11 @@ readParts KRole rp v@(JObject ms) = case member "kind" ms of
         _ | True = refuse lp "a CONNECTION LIMIT, 1 to 2147483647"
         _ | False = StoredIs (MkConnLimit n p q)
     limit lp _ = refuse lp "an integer"
+    timeout : List JsonSegment -> Json -> StoredRead Desc.PositiveInt
+    timeout tp (JInt n) = case Desc.mkPositiveInt n of
+      Desc.IsPositiveInt t => StoredIs t
+      Desc.NotPositiveInt => refuse tp "a statement_timeout in milliseconds, a positive safe integer"
+    timeout tp _ = refuse tp "an integer"
 readParts KRole rp _ = refuse rp "an object"
 readParts KMembership rp v = readNone PartlessMembership rp v
 readParts KComposite rp v = readNone PartlessComposite rp v
@@ -268,7 +279,11 @@ checkGrant rp o = case o.key of
   GrantObjKey (UsageKey _ _) => starts "REVOKE USAGE ON SCHEMA "
   GrantObjKey (DeleteKey _ _) => starts "REVOKE DELETE ON TABLE "
   GrantObjKey (LockShareKey _ _) => starts "REVOKE SELECT ON TABLE "
-  GrantObjKey (ColumnKey _ p _ _) => starts ("REVOKE " ++ privilegeText p ++ " (")
+  GrantObjKey (ColumnKey _ p t _) =>
+    let rev = "REVOKE " ++ privilegeText p ++ " (" in
+    case (p, barrierViewOwnerSchema (catalogText t.schema)) of
+      (PrivSelect, Found owner) => starts (render (neHead (actingFor owner [])) ++ "; " ++ rev)
+      _ => starts rev
   GrantObjKey (PublicRevokeKey r) =>
     if o.drop == render (publicRevokeDrop r) then StoredIs o else refuse (AtKey "drop" :: rp) ("the grant back " ++ render (publicRevokeDrop r))
   -- an index drops in the folder's one transaction (Ddl.Drop): never CONCURRENTLY, which no transaction block runs

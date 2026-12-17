@@ -32,6 +32,7 @@ import {
 	namesOf,
 	postDirect,
 	readResource,
+	sqlOnlyDoorModules,
 	toolPaths
 } from "#edge-test/door.fixtures.ts"
 
@@ -294,5 +295,46 @@ export const noToolOfTheDoorIsReachedByHttp = property.exhaust(
 		box: "every tool of the door's three modules",
 		kept: [],
 		kills: []
+	}
+)
+
+/**
+ * A SQL-only MCP door (`tools: []`, non-empty `sqlTools`) mounts cleanly, admits callers whose gates admit its SQL
+ * tool's audit (listing the SQL tool on `tools/list`), and refuses callers whose gates do not (403 forbidden).
+ */
+export const aSqlOnlyDoorMountsAndListsItsSqlTool = property.exhaust(
+	finite((source) => Arr.getUnsafe(callers, source.draw(int(0, callers.length - 1)))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (caller) =>
+			Effect.map(askDoor(sqlOnlyDoorModules, caller, listTools), (answer) => {
+				const admitted = caller === "member" || caller === "admin"
+				if (!admitted) {
+					assert.equal(forbidden(answer), "", `${caller} is refused on SQL-only door`)
+					return
+				}
+				assert.equal(answer.status, 200, `${caller}: tools/list status`)
+				assert.deepEqual(
+					namesOf(at(answer.json, "result", "tools"), "name"),
+					["readonlySql"],
+					`${caller}: SQL-only door lists its SQL tool`
+				)
+			}),
+		show: (caller) => caller,
+		oracle: {
+			kind: "specification",
+			name: "SQL-only MCP door admission and tools/list across every caller"
+		},
+		box: "every caller against tools/list on a SQL-only MCP door (tools: [], 1 sqlTool)",
+		kept: [],
+		kills: [
+			{
+				file: "packages/edge/src/serve.ts",
+				original: "firstSql !== undefined",
+				replacement: "false",
+				why: "A SQL-only MCP door with tools: [] is rejected at mount as holding no tool."
+			}
+		]
 	}
 )

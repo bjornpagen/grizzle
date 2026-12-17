@@ -1921,7 +1921,8 @@ public export
 psqlLoginTs : DescTsDecl
 psqlLoginTs = descTs "PsqlLogin"
   [ "A psql login: a login role a person (or an MCP endpoint's SQL tool) reads through, holding the reads of its"
-  , "principals (a set), and the most sessions it opens at once (its role's CONNECTION LIMIT, a positive safe integer)." ]
+  , "principals (a set), the most sessions it opens at once (its role's CONNECTION LIMIT, a positive safe integer),"
+  , "and the statement timeout PostgreSQL enforces on its sessions in milliseconds (`statement_timeout`)." ]
 
 public export
 recipientTs : DescTsDecl
@@ -2968,8 +2969,11 @@ loginRoleObj =
 
 public export
 psqlLoginObj : Obj PsqlLoginDesc
-psqlLoginObj = recordObj psqlLoginTs (member "connections" positiveS $ member "name" nameS $ member "principals" (set1 nameS) none)
-  (\[c, n, p] => MkPsqlLogin n p c) (\(MkPsqlLogin n p c) => [c, n, p]) (\[_, _, _] => Refl) (\(MkPsqlLogin _ _ _) => Refl) Refl
+psqlLoginObj =
+  recordObj psqlLoginTs (member "connections" positiveS $ member "name" nameS $ member "principals" (set1 nameS) $
+             member "statementTimeoutMillis" positiveS none)
+    (\[c, n, p, t] => MkPsqlLogin n p c t) (\(MkPsqlLogin n p c t) => [c, n, p, t]) (\[_, _, _, _] => Refl)
+    (\(MkPsqlLogin _ _ _ _) => Refl) Refl
 
 public export
 recipientObj : Obj RecipientDesc
@@ -3146,7 +3150,7 @@ routeObj =
 public export
 EndpointArms : List (List Type)
 EndpointArms =
-  [ [Apps, Wording, Name, List McpResourceDesc, List SqlToolDesc, Wording, NonEmpty ToolDesc]
+  [ [Apps, Wording, Name, List McpResourceDesc, List SqlToolDesc, Wording, List ToolDesc]
   , [Name, Name, Name, NonEmpty RouteDesc] ]
 
 public export
@@ -3156,7 +3160,7 @@ endpointArms =
                     member "name" nameS $
                     member "resources" (setOf (obj (sumObj resourceTs resourceArms resourceFrom resourceInj resourceCovers Refl))) $
                     member "sqlTools" (setOf (obj sqlToolObj)) $
-                    member "title" wordingS $ member "tools" (set1 (obj toolObj)) none)
+                    member "title" wordingS $ member "tools" (setOf (obj toolObj)) none)
           (\[a, d, n, rs, qs, t, ts] => EndpointMcp n t d a ts qs rs))
   $ ALast (arm "http" (kind $ member "loginRole" nameS $ member "name" nameS $ member "principal" nameS $
                        member "routes" (set1 (obj routeObj)) none)

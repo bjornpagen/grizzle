@@ -26,6 +26,7 @@ import Grizzle.Desc.Decode
 import Grizzle.Name
 import Grizzle.Scalar.Sql
 import Grizzle.Check.Catalogue
+import Grizzle.Check.Published
 import Grizzle.Schema.Env
 import Grizzle.Check.Installation
 import Grizzle.Sql.Ast
@@ -83,7 +84,7 @@ ddl pg installer i =
       andThen (Done (storagePlanOf ls)) (\sp =>
       andThen (schemaObjects (schemaOf ls) book render (MkIndexPlan []) sp []) (\os =>
       andThen (buildViews ls (impliedByBase ls)) (\views =>
-      andThen (readerObjects (schemaOf ls) installer AdviceOff render (relationsIR ls) views []) (\reader =>
+      andThen (readerObjects (schemaOf ls) installer AdviceOff render (relationsIR ls) views [] []) (\reader =>
       mapOutcome (\tools =>
           concatMap statements (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables
                                 ++ map DbForeignKey os.foreignKeys)

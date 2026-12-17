@@ -2371,13 +2371,23 @@ helperObjects cs render root authority surface functions tables =
       computed = concatMap fnHelpers (concatMap fst rels)
       surfaced = \h => any (calls h) surface
       readers = \h => if surfaced h then [readerOwnerRef root] else []
+      -- A ReaderBarrierView runs functions in its query under the calling psql login's EXECUTE privilege, so each psql
+      -- login granted SELECT on a bare view calling helper `h` holds EXECUTE on `h`.
+      viewReaders = \v => nubBy (\a, b => roleIdent a == roleIdent b)
+                            (concatMap (\o => case o of
+                               { DbGrant PsqlLoginRole (GrantSelect q _ r) => if q == v then [r] else []
+                               ; _ => [] }) surface)
+      psqlCallers = \h => nubBy (\a, b => roleIdent a == roleIdent b)
+                            (concatMap (\o => case o of
+                               { DbView v => if calls h o then viewReaders v.name else []
+                               ; _ => [] }) surface)
       -- a stored relation's maintenance (the internals role's) and its table's fill (the installer's) call a helper its
       -- definition's computed head calls
       maintained = \h => any (\o => case o of { DbFunction _ => calls h o; _ => False }) functions
       filled = \h => any (calls h) tables
       maintainers = \h => if maintained h then [roleRef (MkRoleObj (spell (InternalsRole root)) InternalsRole ())] else []
       installed = filter (\h => elem h computed || surfaced h || not (isNil (owners h)) || maintained h || filled h) allHelpers
-      helpers = map (\h => DbFunction (mintHelper (name h) (helperDefinition h) (callers h) (readers h) (maintainers h))) installed
+      helpers = map (\h => DbFunction (mintHelper (name h) (helperDefinition h) (callers h) (readers h) (psqlCallers h) (maintainers h))) installed
       writerUsage = map (\w => DbGrant WriterRole (GrantUsage (spell (InternalsSchema root)) w))
                       (nubBy (\a, b => roleIdent a == roleIdent b) (concatMap owners installed)) in
   -- the reader owner reaches a helper it executes through USAGE on the internals schema that holds it
@@ -2550,6 +2560,8 @@ referencedSchemaUsage root userSchemas roles programs bundledWriters claims exis
     readerOwnerSchemas o@(DbFunction f) = case fnSecurity f of
       DefinerOwnedBy owner _ => if owner == roleIdent readerOwner then schemasOfKeys (objDeps o) else []
       Invoker => []
+    readerOwnerSchemas o@(DbView (MkViewObj _ ReaderBarrierView (ReaderOwns r _) _)) =
+      if roleIdent r == roleIdent readerOwner then schemasOfKeys (objDeps o) else []
     readerOwnerSchemas _ = []
 
     readerOwnerGrants : List (DbObject ev)
@@ -2570,9 +2582,9 @@ referencedSchemaUsage root userSchemas roles programs bundledWriters claims exis
     dedup seen (o :: rest) = o :: dedup seen rest
 
 objectsOf : (ls : LogicalSet) -> List (WatchProgram (schemaOf ls)) -> PolicyViews (SetRoster ls) -> DerivedPrivileges -> SchemaObjects -> CatalogRender (SetRoster ls)
-         -> InstallerPrivilege -> AdviceMode -> List (ReleasedRead (SetRoster ls)) -> (ps : Parts)
+         -> InstallerPrivilege -> AdviceMode -> List (ReleasedRead (SetRoster ls)) -> List ImportContract -> (ps : Parts)
          -> Outcome (InstallationObjects (installationEvidence ps.robust))
-objectsOf ls watches views privileges schema render installer advice released ps =
+objectsOf ls watches views privileges schema render installer advice released contracts ps =
   andThen (authorityObjects render ps.roles views privileges) (\authority0 =>
   let existingRls = mapMaybe (\o => case o of { DbRlsEnable u => Just u; _ => Nothing }) authority0
       missingRls = filter (\t => not (any (== t) existingRls)) (nubBy (==) (map (.name) schema.tables))
@@ -2586,7 +2598,7 @@ objectsOf ls watches views privileges schema render installer advice released ps
   andThen (hubObjects (schemaOf ls) render.sqlNames render (roleRef (MkRoleObj (spell (InternalsRole ps.root)) InternalsRole ())) watches advice) (\hub =>
   let changes = changeTables ++ hub in
   andThen (claimAccessors (schemaOf ls) render.sqlNames ps.roles (readGatesOf ls)) (\claims =>
-  andThen (readerObjects (schemaOf ls) installer advice render (relationsIR ls) views released) (\surface =>
+  andThen (readerObjects (schemaOf ls) installer advice render (relationsIR ls) views released contracts) (\surface =>
   andThen (sqlToolObjects (schemaOf ls) ps.root (endpoints (bindingsOf ls))) (\tools =>
   andThen (maintenanceObjects (schemaOf ls) ps.root render authority (authority ++ clocks ++ claims) ps.maintained ps.judged) (\maintained =>
   andThen (rankObjects ps.root advice schema.tables authority ps.functions ps.ranks) (\ranked =>
@@ -2828,7 +2840,7 @@ lower installer advice i imports =
   -- the installation's schema objects, once: its tables and domains, which a load's stages read, and its DDL
   andThen (schemaObjects (schemaOf (installationLogical i)) cb spelling.catalogue (catalogueIndexes pc) sp (plannedFills pc)) (\schema =>
   andThen (lowerParts (installationLogical i) cb spelling schema advice pc loads) (\ps =>
-  andThen (objectsOf (installationLogical i) (installationWatches i) (proofViews proofs) (proofPrivileges proofs) schema spelling.catalogue installer advice (releasedReadsOf pc) ps) (\os =>
+  andThen (objectsOf (installationLogical i) (installationWatches i) (proofViews proofs) (proofPrivileges proofs) schema spelling.catalogue installer advice (releasedReadsOf pc) imports.contracts ps) (\os =>
   andThen (loginSpecsOf advice (schemaOf (installationLogical i)) (policyCheckOf (installationLogical i)) (claimWireOf (wireEnvOf cb (schemaOf (installationLogical i)))) os.schema.domains ps.programs (roleAdmissionOf {rp = ps.robust} ps.programs)) (\logins =>
   andThen (derivedSourcesOf pc) (\derived =>
   mapOutcome (\eps => MkLoweredPrograms cb ps.catalogue ps.robust ps.programs logins os eps derived (publisherPlansOf pc))

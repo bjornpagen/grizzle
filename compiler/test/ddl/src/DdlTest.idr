@@ -31,6 +31,7 @@ import VerifiedTest
 import CoordinatedTest
 import ConditionalKeysTest
 import Grizzle.Refusal
+import Grizzle.Desc.Ast as Desc
 import Grizzle.Ddl.Role
 import Grizzle.Types
 import Grizzle.Sql.Ast
@@ -193,13 +194,14 @@ loginChecks = case identName "probe" of
         (let n = spell (UserRelation u) in
            [ MkRoleObj n ReadRole (), MkRoleObj n WriterRole (), MkRoleObj n MaintainerRole (), MkRoleObj n PolicyReaderRole ()
            , MkRoleObj n InternalsRole () ]))
-    , ("a psql login is created with its CONNECTION LIMIT, its transactions read-only, READ COMMITTED, and idle timeouts",
-        neToList (printDdl {ev = NoBodies} (DbRole (MkRoleObj (spell (UserRelation u)) PsqlLoginRole (MkConnLimit 3 Refl Refl))))
+    , ("a psql login is created with its CONNECTION LIMIT, its transactions read-only, READ COMMITTED, idle timeouts, and statement_timeout",
+        neToList (printDdl {ev = NoBodies} (DbRole (MkRoleObj (spell (UserRelation u)) PsqlLoginRole (MkPsqlSession (MkConnLimit 3 Refl Refl) (Desc.MkPositiveInt 15000 Refl)))))
           == [ "CREATE ROLE \"probe\" LOGIN NOINHERIT NOBYPASSRLS CONNECTION LIMIT 3"
              , "ALTER ROLE \"probe\" SET default_transaction_read_only = on"
              , "ALTER ROLE \"probe\" SET default_transaction_isolation = 'read committed'"
              , "ALTER ROLE \"probe\" SET idle_session_timeout = 30000"
-             , "ALTER ROLE \"probe\" SET idle_in_transaction_session_timeout = 30000" ]) ]
+             , "ALTER ROLE \"probe\" SET idle_in_transaction_session_timeout = 30000"
+             , "ALTER ROLE \"probe\" SET statement_timeout = 15000" ]) ]
   _ => [("the probe login's name is an author name", False)]
 
 -- Every key over a few names chosen to tie on prefixes and on PUBLIC, in every shape: the typed order (Ord ObjKey) is

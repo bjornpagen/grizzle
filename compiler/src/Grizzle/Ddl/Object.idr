@@ -229,19 +229,21 @@ data GrantObj : RoleKind -> Type where
 ||| A view's security (Neon barrier-1 verdict Q1.3): an invoker view reads as its caller (security_invoker, and
 ||| security_barrier so no caller's leaky qual runs before its own); a barrier view reads as its owner (security_barrier
 ||| alone), its owner the one role holding SELECT on what it reads: a publisher's source view over its own relation,
-||| or a consumer's barrier view over a publisher's source view.
+||| a consumer's barrier view over a publisher's source view, or a reader surface's barrier view owned by the reader owner.
 public export
-data ViewSecurity = InvokerView | SourceBarrierView | ConsumerBarrierView | CallGateView
+data ViewSecurity = InvokerView | SourceBarrierView | ConsumerBarrierView | ReaderBarrierView | CallGateView
 
 ||| Who owns a view of each security: an invoker view is the installer's (its reads are its caller's); a source view
-||| its installation's publisher role; a consumer barrier view its installation's import role. A barrier view is
-||| created as its owner (Ddl.Print), so PostgreSQL checks the owner's reach when it is made; `reach` is the grants
-||| that creation relies on (its USAGE and SELECT on what it reads), so the view is ordered after them (Ddl.Graph).
+||| its installation's publisher role; a consumer barrier view its installation's import role; a reader barrier view its
+||| installation's reader owner. A barrier view is created as its owner (Ddl.Print), so PostgreSQL checks the owner's
+||| reach when it is made; `reach` is the grants that creation relies on (its USAGE and SELECT on what it reads), so the
+||| view is ordered after them (Ddl.Graph).
 public export
 data ViewOwner : ViewSecurity -> Type where
   InstallerOwns : ViewOwner InvokerView
   PublisherOwns : RoleRef PublisherRole -> (reach : List (GrantObj PublisherRole)) -> ViewOwner SourceBarrierView
   ImporterOwns  : RoleRef ImportRole -> (reach : List (GrantObj ImportRole)) -> ViewOwner ConsumerBarrierView
+  ReaderOwns    : RoleRef ReaderOwnerRole -> (reach : List (GrantObj ReaderOwnerRole)) -> ViewOwner ReaderBarrierView
   ||| The call gate (Migrate.AdminFunctions.callGate): the installer's, as the accepted contracts it reads over are, so a
   ||| login's LOCK of it in ACCESS SHARE mode locks the accepted contracts with the owner's reach (PostgreSQL 19
   ||| lockcmds.c LockViewRecurse checks a view's base relations as its owner unless it is security_invoker).

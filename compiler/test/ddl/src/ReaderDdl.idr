@@ -27,6 +27,7 @@ import Grizzle.Desc.Decode
 import Grizzle.Name
 import Grizzle.Scalar.Sql
 import Grizzle.Check.Catalogue
+import Grizzle.Check.Published
 import Grizzle.Schema.Env
 import Grizzle.Check.Installation
 import Grizzle.Sql.Ast
@@ -86,7 +87,7 @@ ddl pg installer i =
           concatMap statements (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables
                                 ++ map DbForeignKey os.foreignKeys)
           ++ concatMap statements reader)
-        (readerObjects (schemaOf ls) installer AdviceOff render (relationsIR ls) views []))))))))
+        (readerObjects (schemaOf ls) installer AdviceOff render (relationsIR ls) views [] []))))))))
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ renderDoc (refusalMessage r)

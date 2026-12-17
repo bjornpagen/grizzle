@@ -57,8 +57,10 @@ import { memberCa, reachOf } from "#test/pg/run/reach.fixtures.ts"
 const templateBudgetMillis = 30_000
 
 /** The driver the Idris gate builds (compiler/test/tests.list: built), and the description it prints the DDL of. */
-const driver = new URL("../../../compiler/test/build/tools/ddl/grizzle-ddl-sqltool", import.meta.url)
-	.pathname
+const driver = new URL(
+	"../../../compiler/test/build/tools/ddl/grizzle-ddl-sqltool",
+	import.meta.url
+).pathname
 const fixture = new URL("../../../compiler/test/ddl/sqltool/review.desc", import.meta.url).pathname
 
 /** The psql logins and reader owner are cluster-wide and may belong to another template too. */
@@ -458,8 +460,8 @@ export const theSqlToolsLoginIsAMemberOfNoRole = property.exhaust(
 						)
 						assert.equal(
 							callable,
-							"__sql__review,reviewer__Item,reviewer__ReviewRead",
-							"EXECUTE on the tool and its entries alone"
+							"__sql__review,no_large_object,reviewer__Item,reviewer__ReviewRead",
+							"EXECUTE on the tool, large-object guard, and entries alone"
 						)
 					})
 				),
