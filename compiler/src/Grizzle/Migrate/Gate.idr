@@ -5,7 +5,11 @@
 ||| lock and rewrite table, which gives its locks, costs and transaction mode), the tables its locks fall on
 ||| (`subjectsOf`, read off the change: its table, a foreign key's referenced table, the relations a view, policy or
 ||| SQL body reads, the tables a publication drops; and `stateSubjects`, read off the plan so far: a dropped table's
-||| foreign keys' referenced tables), the relations new in its transaction (those its transaction created before it),
+||| foreign keys' referenced tables, and a data step's written tables' live foreign keys' referenced tables), the
+||| relations new in its transaction (whether empty tables created `Written` and not yet written to, or populated
+||| relations: invisible to other sessions; and for `AddForeignKey Validated` on a `CreatedEmpty` table, PostgreSQL 19's
+||| `RI_Initial_Check` reads zero rows of the referenced table, so an existing referenced table still records
+||| `ShareRowExclusive` with `CatalogOnly` cost rather than `ScanRows`),
 ||| and the preconditions its row relies on, each established by the change or the plan before it (`holds`, over
 ||| the forward pass `Prefix`): a constant missing-value default by the added column's type, a dropped column by the live
 ||| foreign keys (the previous snapshot's, then the plan's adds and drops); a table the plan renamed, moved,
@@ -269,22 +273,49 @@ subjectsOf (InstallExtensions _)         = []
 subjectsOf (CallProgram _ _ _ ws rs)     = map (\t => (Target, typeRelKey t)) ws ++ map (\t => (Source, typeRelKey t)) rs
 subjectsOf (CheckLaw l)                  = map (\t => (Target, typeRelKey t)) (lawPhysicalTables l)
 
+||| What a transaction knows about a relation it created: an empty table (created `Written` and not yet written to by
+||| any data step in this transaction: invisible to other sessions and holding zero rows), or a populated created
+||| relation (a `FilledBy` table, a table written to by a data step, or a view: invisible to other sessions, not
+||| guaranteed empty).
+public export
+data CreatedState = EmptyTable | PopulatedRelation
+
 ||| Whether a change creates a relation: no other session sees it before its transaction commits.
 public export
-data CreatedRelation = CreatesRelation ObjKey | CreatesNoRelation
+data CreatedRelation = CreatesRelation ObjKey CreatedState | CreatesNoRelation
+
+public export
+tableCreatedState : TableFill -> CreatedState
+tableCreatedState Written        = EmptyTable
+tableCreatedState (FilledBy _ _) = PopulatedRelation
 
 public export
 newRelation : DdlChange ev -> CreatedRelation
-newRelation (Create (DbTable t) _) = CreatesRelation (typeRelKey t.name)
-newRelation (Create (DbView v) _)  = CreatesRelation (typeRelKey v.name)
+newRelation (Create (DbTable t) _) = CreatesRelation (typeRelKey t.name) (tableCreatedState t.fill)
+newRelation (Create (DbView v) _)  = CreatesRelation (typeRelKey v.name) PopulatedRelation
 newRelation _ = CreatesNoRelation
 
 -- The relations created so far in a transaction, with this change's.
 public export
-withCreated : DdlChange ev -> List ObjKey -> List ObjKey
+withCreated : DdlChange ev -> List (ObjKey, CreatedState) -> List (ObjKey, CreatedState)
 withCreated c created = case newRelation c of
-  CreatesRelation k => k :: created
-  CreatesNoRelation => created
+  CreatesRelation k st => (k, st) :: created
+  CreatesNoRelation    => created
+
+-- Mark created tables written to by a statement as populated; existing tables (absent from `created`) stay absent.
+public export
+markPopulated : List ObjKey -> List (ObjKey, CreatedState) -> List (ObjKey, CreatedState)
+markPopulated ws = map (\(k, st) => (k, if any (== k) ws then PopulatedRelation else st))
+
+-- How a change updates the transaction's created-relation state for statements after it: a data step populates every
+-- created table it writes; a drop, rename or schema move retires the old key (fail closed).
+public export
+afterCreated : DdlChange ev -> List (ObjKey, CreatedState) -> List (ObjKey, CreatedState)
+afterCreated (CallProgram _ _ _ ws _) created = markPopulated (map typeRelKey ws) created
+afterCreated (DropStored s)           created = filter (\(k, _) => k /= s.key) created
+afterCreated (RenameTable t _)        created = filter (\(k, _) => k /= typeRelKey t) created
+afterCreated (MoveToSchema t _)       created = filter (\(k, _) => k /= typeRelKey t) created
+afterCreated _                        created = created
 
 -- The plan so far: a forward pass over its changes
 
@@ -369,28 +400,43 @@ holds _ _ NoViewOnColumn = False
 holds _ _ NoExpressionIndexOnColumn = False
 holds _ _ AddedWithoutNotNull = False
 
-||| The tables a change's locks fall on that the plan's state names: a dropped table's foreign keys' referenced tables.
+||| The tables a change's locks fall on that the plan's state names: a dropped table's foreign keys' referenced tables,
+||| and a data step's written tables' live foreign keys' referenced tables (RI_FKey_check_ins probes them on write).
 public export
 stateSubjects : Prefix -> DdlChange ev -> List (LockSubject, ObjKey)
 stateSubjects p (DropStored s) = case s.kind of
   KTable => map (\fk => (Referenced, fk.target)) (filter (\fk => fk.own == s.key) p.liveFks)
   _      => []
+stateSubjects p (CallProgram _ _ _ ws _) =
+  let written = map typeRelKey ws in
+  map (\fk => (Source, fk.target)) (filter (\fk => any (== fk.own) written) p.liveFks)
 stateSubjects _ _ = []
 
 -- One statement
 
-||| What a lock falls on.
+||| What a lock falls on: an empty table created in this transaction (invisible to other sessions and holding zero
+||| rows), another relation created in this transaction (a `FilledBy` table, a table written by a data step, or a view:
+||| invisible to other sessions, not guaranteed empty), or a relation that existed before this transaction.
 public export
-data SubjectTable = CreatedInTransaction ObjKey | ExistingTable ObjKey
+data SubjectTable = CreatedEmpty ObjKey | CreatedInTransaction ObjKey | ExistingTable ObjKey
 
 public export
 tablesFor : LockSubject -> List (LockSubject, ObjKey) -> List ObjKey
 tablesFor x ts = map snd (filter (\st => fst st == x) ts)
 
 public export
-subjectTables : List ObjKey -> List (LockSubject, ObjKey) -> LockSubject -> List SubjectTable
-subjectTables created ts s =
-  map (\t => if any (== t) created then CreatedInTransaction t else ExistingTable t) (tablesFor s ts)
+lookupCreated : ObjKey -> List (ObjKey, CreatedState) -> SubjectTable
+lookupCreated t [] = ExistingTable t
+lookupCreated t ((k, st) :: rest) =
+  if k == t
+    then case st of
+      EmptyTable        => CreatedEmpty t
+      PopulatedRelation => CreatedInTransaction t
+    else lookupCreated t rest
+
+public export
+subjectTables : List (ObjKey, CreatedState) -> List (LockSubject, ObjKey) -> LockSubject -> List SubjectTable
+subjectTables created ts s = map (\t => lookupCreated t created) (tablesFor s ts)
 
 ||| A statement keeping a lock that stops traffic on an existing table: the table, the statement's kind, the effect.
 public export
@@ -472,9 +518,10 @@ alongside : Verdict -> Verdict -> Verdict
 alongside (MkVerdict f h) (MkVerdict f' h') = MkVerdict (f ++ f') (firstHazards h h')
 
 -- One effect on one table: on an existing one, a lock that is not online stops traffic, a cost past the catalog
--- touches rows, and both at once fail the statement; a table created in the transaction no other session sees.
+-- touches rows, and both at once fail the statement; a relation created in the transaction no other session sees.
 public export
 onTable : DdlOpKind -> Effect -> SubjectTable -> Verdict
+onTable _ _ (CreatedEmpty _)         = MkVerdict [] quiet
 onTable _ _ (CreatedInTransaction _) = MkVerdict [] quiet
 onTable k e (ExistingTable t) =
   let stop = if online e.mode then NoStop else FirstStop (MkStopEvidence t k e)
@@ -483,14 +530,34 @@ onTable k e (ExistingTable t) =
                 _ => FirstTouch (MkTouchEvidence t k e) in
   MkVerdict (case (stop, touch) of { (FirstStop _, FirstTouch _) => [LockStopsTraffic t k e]; _ => [] }) (MkHazard stop touch)
 
+||| Whether every table named as `Target` (and at least one) is a table created empty in this transaction.
+public export
+targetIsCreatedEmpty : List (ObjKey, CreatedState) -> List (LockSubject, ObjKey) -> Bool
+targetIsCreatedEmpty created ts = case tablesFor Target ts of
+  [] => False
+  targets => all (\t => case lookupCreated t created of { CreatedEmpty _ => True; _ => False }) targets
+
+||| A statement effect adjusted for a zero-row referencing table: on `AddForeignKey Validated`, when `Target` is
+||| `CreatedEmpty`, PostgreSQL 19's `validateForeignKeyConstraint` / `RI_Initial_Check` reads zero rows from
+||| `Referenced` (`ATAddForeignKeyConstraint` still takes `ShareRowExclusiveLock` on `Referenced` to attach its RI
+||| triggers, so an existing `Referenced` still records `FirstStop`, but its cost on `Referenced` is `CatalogOnly`).
+public export
+effectiveEffect : List (ObjKey, CreatedState) -> DdlOpKind -> List (LockSubject, ObjKey) -> Effect -> Effect
+effectiveEffect created (AddForeignKey Validated) ts e =
+  case e.subject of
+    Referenced => if targetIsCreatedEmpty created ts then { cost := CatalogOnly } e else e
+    _ => e
+effectiveEffect _ _ _ e = e
+
 ||| One effect of a statement's row over the tables it falls on.
 public export
-effectVerdict : List ObjKey -> DdlOpKind -> List (LockSubject, ObjKey) -> Effect -> Verdict
+effectVerdict : List (ObjKey, CreatedState) -> DdlOpKind -> List (LockSubject, ObjKey) -> Effect -> Verdict
 effectVerdict created k ts e =
-  case e.subject of
+  let eff' = effectiveEffect created k ts e in
+  case eff'.subject of
     TablesUsingDomain => MkVerdict [DomainHoldersUnknown k] quiet
     s => alongside (MkVerdict (if requiredSubject k s && null (tablesFor s ts) then [SubjectNotNamed k s] else []) quiet)
-                   (foldr (\st, v => alongside (onTable k e st) v) (MkVerdict [] quiet) (subjectTables created ts s))
+                   (foldr (\st, v => alongside (onTable k eff' st) v) (MkVerdict [] quiet) (subjectTables created ts s))
 
 public export
 allSubjects : Prefix -> DdlChange ev -> List (LockSubject, ObjKey)
@@ -506,7 +573,7 @@ dropsLiveFk _ _ = []
 ||| A statement, checked once: its row's effects over the tables they fall on, its preconditions, a live foreign key it
 ||| drops as a constraint.
 public export
-statementVerdict : List ObjKey -> Prefix -> DdlChange ev -> Verdict
+statementVerdict : List (ObjKey, CreatedState) -> Prefix -> DdlChange ev -> Verdict
 statementVerdict created p c =
   let k = opKindOf c
       row = axiomOf k
@@ -649,12 +716,12 @@ record Walk where
   after   : Prefix
 
 public export
-walk : List ObjKey -> Prefix -> List (DdlChange ev) -> Gate.Walk
+walk : List (ObjKey, CreatedState) -> Prefix -> List (DdlChange ev) -> Gate.Walk
 walk _ p [] = MkWalk (MkVerdict [] quiet) p
 walk created p (c :: rest) =
-  let created' = withCreated c created
-      w = walk created' (advance p c) rest in
-  MkWalk (alongside (statementVerdict created' p c) w.verdict) w.after
+  let createdFor = withCreated c created
+      w = walk (afterCreated c createdFor) (advance p c) rest in
+  MkWalk (alongside (statementVerdict createdFor p c) w.verdict) w.after
 
 public export
 planWalk : Prefix -> List (Transaction ev) -> List Unsafety

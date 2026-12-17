@@ -62,6 +62,7 @@ lower run grizzle-lower-qti QtiLower
 lower proved - CodecsTest McpTest
 lower proved - PlainReadTest
 migrate run grizzle-migrate-replaceview ReplaceViewTest
+migrate run grizzle-migrate-crossfk CrossInstallFkTest
 oracle run grizzle-oracle-test SemanticsTest Grizzle.Oracle.Semantics
 oracle built grizzle-oracle-audit Audit
 plan run grizzle-derived-tuple-gains-test DerivedTupleGainsTest

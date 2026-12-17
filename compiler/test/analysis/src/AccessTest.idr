@@ -32,9 +32,19 @@ import Grizzle.Access.Views
 import Grizzle.Access.Privileges
 import Grizzle.Access.Endpoint
 import Grizzle.Logical.Build
+import Grizzle.Logical.Sql
 import Grizzle.Access.Terms
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Entails
+import Grizzle.Analysis.Storage
+import Grizzle.Ddl.Access
+import Grizzle.Ddl.Role
+import Grizzle.Ddl.Object
+import Grizzle.Ddl.Print
+import Grizzle.Scalar.Sql
+import Grizzle.Sql.Ast
+import Grizzle.Sql.PlPgSql
+import Grizzle.Sql.Print
 import Grizzle.Schema.Env
 import Grizzle.Check.Catalogue
 import Grizzle.Check.Installation
@@ -895,11 +905,149 @@ accessProverRegressions pg =
     (schemaWith "" "" "" spanRel spanScoped "" "\"q\"" (queryReadsRaisingAggInSel ++ "," ++ helperAggSpan) "" "")
     (expectRaising "Fix 4 negative E: Let over GroupBy with raising aggregate read in outer selection refused GZ0090")
 
+-- Stored derived relations under `scopeThrough`: a stored derived relation (ordered read + FK target) carrying columns
+-- of a `scopeThrough` principal's scope refinement receives `StoredRows (ClaimBound [ViaMapping ...])` (emitting both
+-- reader and writer RLS SELECT policies in Ddl.Access) when its body is implied under those bindings, and still
+-- receives `NoRead` when its body reads an ungranted relation or leaks rows across scopes.
+storedScopedDerivedFailures : (0 pg : Pg19Assumed) -> List String
+storedScopedDerivedFailures pg =
+  let accountRel = "{\"definition\":{\"attributes\":[{\"name\":\"sub\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"uid\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"sub\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Account\"}"
+      closedRel = "{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"uid\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"uid\",\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Closed\"}"
+      respRel = "{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"uid\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"uid\",\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Resp\"}"
+      secretRel = "{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Secret\"}"
+      sessionRel = "{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"uid\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"uid\",\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Session\"}"
+      -- Valid scoped derived body: Session antijoin Closed on (id, uid)
+      activeValid =
+        "{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Session\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"uid\",\"kind\":\"attribute\"}},\"name\":\"uid\"}],\"selection\":[{\"bindings\":[{\"attribute\":\"id\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},{\"attribute\":\"uid\",\"value\":{\"atom\":0,\"attribute\":\"uid\",\"kind\":\"attribute\"}}],\"kind\":\"antijoin\",\"source\":{\"kind\":\"relation\",\"name\":\"Closed\"}}]}],\"kind\":\"rules\"},\"gates\":[],\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"uid\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"}}],\"key\":{\"kind\":\"inferred\"},\"kind\":\"derived\"},\"name\":\"ActiveSession\"}"
+      -- Negative body A: joins ungranted Secret base relation (NoRead) even under scope bindings
+      activeUngranted =
+        "{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Session\"}},{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Secret\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"uid\",\"kind\":\"attribute\"}},\"name\":\"uid\"}],\"selection\":[{\"kind\":\"compare\",\"left\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"},\"op\":\"eq\",\"right\":{\"atom\":1,\"attribute\":\"id\",\"kind\":\"attribute\"}}]}],\"kind\":\"rules\"},\"gates\":[],\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"uid\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"}}],\"key\":{\"kind\":\"inferred\"},\"kind\":\"derived\"},\"name\":\"ActiveSession\"}"
+      -- Negative body B: joins scoped Closed on id alone without linking uid (leaks other users' Closed rows)
+      activeCrossUser =
+        "{\"definition\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Session\"}},{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Closed\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"uid\",\"kind\":\"attribute\"}},\"name\":\"uid\"}],\"selection\":[{\"kind\":\"compare\",\"left\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"},\"op\":\"eq\",\"right\":{\"atom\":1,\"attribute\":\"id\",\"kind\":\"attribute\"}}]}],\"kind\":\"rules\"},\"gates\":[],\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"uid\",\"type\":{\"kind\":\"refinement\",\"name\":\"UserId\"}}],\"key\":{\"kind\":\"inferred\"},\"kind\":\"derived\"},\"name\":\"ActiveSession\"}"
+      fkScoped =
+        "{\"disclosure\":\"hidden\",\"name\":\"respInActive\",\"rule\":{\"from\":{\"relation\":\"Resp\",\"terms\":[{\"attribute\":\"uid\",\"kind\":\"attribute\"},{\"attribute\":\"id\",\"kind\":\"attribute\"}],\"where\":[]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"ActiveSession\",\"terms\":[{\"attribute\":\"uid\",\"kind\":\"attribute\"},{\"attribute\":\"id\",\"kind\":\"attribute\"}],\"where\":[]}}}"
+      fkMissingScope =
+        "{\"disclosure\":\"hidden\",\"name\":\"respIdInActive\",\"rule\":{\"from\":{\"relation\":\"Resp\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"}],\"where\":[]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"ActiveSession\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"}],\"where\":[]}}}"
+      queryPinned =
+        "{\"body\":{\"by\":[{\"attribute\":\"uid\",\"direction\":\"asc\"},{\"attribute\":\"id\",\"direction\":\"asc\"}],\"input\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"sub\",\"value\":{\"attribute\":\"sub\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Account\"}},{\"bindings\":[{\"attribute\":\"uid\",\"value\":{\"atom\":0,\"attribute\":\"uid\",\"kind\":\"attribute\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"ActiveSession\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":1,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":1,\"attribute\":\"uid\",\"kind\":\"attribute\"}},\"name\":\"uid\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"order\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
+      queryUnpinned =
+        "{\"body\":{\"by\":[{\"attribute\":\"uid\",\"direction\":\"asc\"},{\"attribute\":\"id\",\"direction\":\"asc\"}],\"input\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"ActiveSession\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"uid\",\"kind\":\"attribute\"}},\"name\":\"uid\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"order\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
+      submitResp =
+        "{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"submitResp\",\"outcome\":[],\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"sub\",\"value\":{\"attribute\":\"sub\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Account\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"uid\",\"kind\":\"attribute\"}},\"name\":\"uid\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"Resp\"}}],\"lets\":[]}]}"
+      mkDesc : String -> String -> String -> String -> String -> String
+      mkDesc derivedJson constraintsJson queryJson updateNames updatesJson =
+        "{\"description\":{\"root\":\"T\",\"schemas\":[{\"bases\":[],\"claims\":[{\"attributes\":[{\"name\":\"sub\",\"type\":{\"kind\":\"int4\"}}],\"name\":\"Sess\",\"shape\":{\"kind\":\"product\"},\"source\":{\"at\":{\"kind\":\"payload\"},\"kind\":\"token\"}}],\"constraints\":[" ++ constraintsJson ++ "],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[{\"connections\":10,\"name\":\"app\",\"principals\":[\"actor\"],\"slaMillis\":1000}],\"name\":\"T\",\"policies\":[],\"principals\":[{\"claims\":[\"Sess\"],\"hiddenReads\":[],\"name\":\"actor\",\"opens\":[],\"reads\":[\"q\"],\"releases\":[],\"requests\":[],\"scopes\":[{\"attribute\":\"sub\",\"claims\":\"Sess\",\"refinement\":\"UserId\",\"through\":{\"kind\":\"mapping\",\"relation\":\"Account\",\"source\":\"sub\",\"target\":\"uid\"}}],\"updates\":[" ++ updateNames ++ "]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[" ++ queryJson ++ "],\"refinements\":[{\"base\":{\"kind\":\"int4\"},\"check\":{\"kind\":\"none\"},\"name\":\"UserId\"}],\"relations\":[" ++ closedRel ++ "," ++ respRel ++ "," ++ sessionRel ++ "," ++ secretRel ++ "," ++ accountRel ++ "," ++ derivedJson ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[" ++ updatesJson ++ "],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+      actorPath : DeclPath
+      actorPath = MkDeclPath DeclPrincipal (qual "actor")
+      activeQ : QualName
+      activeQ = qual "ActiveSession"
+      accountQ : QualName
+      accountQ = qual "Account"
+      wantVia : ClaimVia
+      wantVia = ViaMapping accountQ (Authored (identLit (userNameLit "sub"))) (Authored (identLit (userNameLit "uid")))
+      checkMappingBinding : String -> ViewRows r -> List String
+      checkMappingBinding label (ClaimBound (MkNonEmpty b [])) =
+        (if attrNameText b.attribute == "uid" then [] else [label ++ ": expected binding on uid, got " ++ attrNameText b.attribute])
+        ++ (if b.via == wantVia then [] else [label ++ ": expected ViaMapping Account(sub->uid)"])
+      checkMappingBinding label _ = [label ++ ": expected single ClaimBound binding"]
+      checkDdlPolicies : String -> (ls : LogicalSet) -> AccessProofs (SetRoster ls) -> List String
+      checkDdlPolicies label ls ap =
+        let root = schemaRoot (envOf (schemaOf ls))
+            unsp = spell (Variable 4294967295)
+            named : QualName -> QualIdent
+            named q = case (identName q.schema.schemaText, identName q.name.userNameText) of
+              (IsIdentName l, IsIdentName n) => spellIn (UserSchema l) (UserRelation n)
+              _ => MkQualIdent unsp unsp
+            ns = MkSqlNames root named (\_, _ => Missing) InStatement
+            actorIdent = identLit (userNameLit "actor")
+            roles = ddlRoles [MkGrizzleRole actorPath (spell (ReadRole root actorIdent)) (spell (WriterRole root actorIdent))] in
+        case baseRender (schemaOf ls) ns of
+          Done cr => case authorityObjects {ev = NoBodies} cr roles (proofViews ap) (proofPrivileges ap) of
+            Done objs =>
+              let sqls = concatMap (\o => map Grizzle.Sql.Print.render (neToList (ddlSql o))) objs
+                  wantReaderPol = "CREATE POLICY \"actor__select__policy\" ON \"T\".\"ActiveSession\" AS PERMISSIVE FOR SELECT TO \"r__T__actor\" USING (\"uid\" = ANY (ARRAY(SELECT g__0.\"uid\" FROM \"T\".\"Account\" AS g__0 WHERE g__0.\"sub\" = \"__grizzle__T\".\"cr__Sess__sub\"())))"
+                  wantWriterPol = "CREATE POLICY \"actor__writer_select__policy\" ON \"T\".\"ActiveSession\" AS PERMISSIVE FOR SELECT TO \"w__T__actor\" USING (\"uid\" = ANY (ARRAY(SELECT g__0.\"uid\" FROM \"T\".\"Account\" AS g__0 WHERE g__0.\"sub\" = \"__grizzle__T\".\"cw__Sess__sub\"())))"
+                  hasRlsEnable = elem "ALTER TABLE \"T\".\"ActiveSession\" ENABLE ROW LEVEL SECURITY" sqls
+                  hasReaderPol = elem wantReaderPol sqls
+                  hasWriterPol = elem wantWriterPol sqls
+                  hasWriteGrantOnStored = any (\s => isInfixOf "\"ActiveSession\"" s && (isInfixOf "GRANT INSERT" s || isInfixOf "GRANT UPDATE" s || isInfixOf "GRANT DELETE" s)) sqls in
+              (if hasRlsEnable then [] else [label ++ ": missing ENABLE ROW LEVEL SECURITY on ActiveSession in:\n" ++ joinBy "\n" sqls])
+              ++ (if hasReaderPol then [] else [label ++ ": missing exact reader ViaMapping RLS SELECT policy on ActiveSession in:\n" ++ joinBy "\n" sqls])
+              ++ (if hasWriterPol then [] else [label ++ ": missing exact writer ViaMapping RLS SELECT policy on ActiveSession in:\n" ++ joinBy "\n" sqls])
+              ++ (if not hasWriteGrantOnStored then [] else [label ++ ": StoredRows must grant no write privilege on ActiveSession"])
+            Refused rs => [label ++ " authorityObjects refused: " ++ joinBy "," (map refusalCode (neToList rs))]
+            Internal _ => [label ++ " internal error in authorityObjects"]
+          Refused rs => [label ++ " baseRender refused: " ++ joinBy "," (map refusalCode (neToList rs))]
+          Internal _ => [label ++ " internal error in baseRender"]
+      withInstalled : String -> String -> ((ls : LogicalSet) -> List String) -> List String
+      withInstalled label desc f = case decodeInputBytes (bytesFromUtf8 desc) of
+        NotDecoded (MkUnreadable _ _ msg) => [label ++ " failed to decode: " ++ msg]
+        Decoded inp => case checkInstallation pg Fresh authorsOnly inp of
+          Done ci =>
+            let ls = installationLogical ci in
+            if not (isStored (storagePlanOf ls) activeQ)
+              then [label ++ ": expected ActiveSession to be decided Stored by Analysis.Storage"]
+              else f ls
+          Refused rs => [label ++ " failed checkInstallation: " ++ joinBy "," (map refusalCode (neToList rs))]
+          Internal _ => [label ++ " internal error in checkInstallation"]
+      checkViewAndAccess : String -> String -> Bool -> List String -> List String
+      checkViewAndAccess label desc wantStoredPolicy wantCodes = withInstalled label desc $ \ls =>
+        let viewErrs = case buildViews ls (impliedByBase ls) of
+              Done views => case viewsOf views actorPath of
+                ViewsFound v => case (wantStoredPolicy, readGrant v activeQ) of
+                  (True, ReadGranted rows) =>
+                    checkMappingBinding (label ++ " readGrant") rows
+                    ++ (case findFirst (\(p, _) => p == actorPath) (principalPolicies views) of
+                          Found (_, pols) => case lookupAssoc activeQ pols of
+                            Found rp => case policyRows rp of
+                              Found prows => checkMappingBinding (label ++ " policyRows") prows
+                              Missing => [label ++ ": StoredRows must expose table policyRows"]
+                            Missing => [label ++ ": ActiveSession missing from principalPolicies"]
+                          Missing => [label ++ ": actor missing from principalPolicies"])
+                  (True, _) => [label ++ ": expected ReadGranted (ClaimBound _) on stored ActiveSession"]
+                  (False, NoRead) => []
+                  (False, _) => [label ++ ": expected NoRead on ungranted/leaky stored ActiveSession"]
+                NoViews => [label ++ ": missing views for actor"]
+              Refused rs => [label ++ " buildViews refused: " ++ joinBy "," (map refusalCode (neToList rs))]
+              Internal _ => [label ++ " internal error in buildViews"]
+            accessErrs = case entailConstraints (schemaOf ls) ls of
+              Done cp => case proveAccess cp (storagePlanOf ls) ls of
+                Done ap => case wantCodes of
+                  [] => checkDdlPolicies label ls ap
+                  _ => [label ++ ": unexpectedly admitted (expected " ++ joinBy "," wantCodes ++ ")"]
+                Refused rs => case wantCodes of
+                  [] => [label ++ ": unexpectedly refused " ++ joinBy "; " (map (\r => refusalCode r ++ " (" ++ renderDoc (refusalMessage r) ++ ")") (neToList rs))]
+                  _ =>
+                    let got = map refusalCode (neToList rs)
+                        missing = filter (\c => not (elem c got)) wantCodes in
+                    if null missing then []
+                    else [label ++ ": expected " ++ joinBy "," wantCodes ++ ", got " ++ joinBy "," got]
+                Internal _ => [label ++ " internal error in proveAccess"]
+              Refused rs => [label ++ " failed entailConstraints: " ++ joinBy "," (map refusalCode (neToList rs))]
+              Internal _ => [label ++ " internal error in entailConstraints"] in
+        viewErrs ++ accessErrs in
+  -- 1. Positive: stored scoped derived relation under scopeThrough (ordered read + hidden FK from Resp)
+  checkViewAndAccess "Stored scopeThrough derived: StoredRows (ClaimBound ViaMapping) + query & FK write admitted + RLS DDL"
+    (mkDesc activeValid fkScoped queryPinned "\"submitResp\"" submitResp) True []
+  -- 2. Negative A: stored derived relation reading ungranted Secret stays NoRead -> GZ0702
+  ++ checkViewAndAccess "Stored scopeThrough negative A: body reading ungranted base stays NoRead"
+    (mkDesc activeUngranted "" queryPinned "" "") False ["GZ0702"]
+  -- 3. Negative B: stored derived relation leaking unscoped cross-user join stays NoRead -> GZ0702
+  ++ checkViewAndAccess "Stored scopeThrough negative B: body leaking unscoped second atom stays NoRead"
+    (mkDesc activeCrossUser "" queryPinned "" "") False ["GZ0702"]
+  -- 4. Negative C: unpinned read of stored scoped derived relation refused -> GZ0701
+  ++ checkViewAndAccess "Stored scopeThrough negative C: unpinned read of stored scoped derived refused"
+    (mkDesc activeValid "" queryUnpinned "" "") True ["GZ0701"]
+  -- 5. Negative D: hidden FK into stored scoped derived relation omitting scope column refused -> GZ0707
+  ++ checkViewAndAccess "Stored scopeThrough negative D: hidden FK omitting scope column refused GZ0707"
+    (mkDesc activeValid fkMissingScope queryPinned "\"submitResp\"" submitResp) True ["GZ0707"]
+
 covering
 main : IO ()
 main = do
   pg <- assumePg19
-  let failures = concatMap verdict cases ++ claimKeyFailures ++ putInsertReadsFailures pg ++ setWiseErrorChannelFailures pg ++ accessProverRegressions pg
+  let failures = concatMap verdict cases ++ claimKeyFailures ++ putInsertReadsFailures pg ++ setWiseErrorChannelFailures pg ++ accessProverRegressions pg ++ storedScopedDerivedFailures pg
   traverse_ putStrLn failures
   putStrLn ("access: " ++ show (length cases) ++ " cases over " ++ show (length databases) ++ " databases, "
             ++ show (length failures) ++ " failures")

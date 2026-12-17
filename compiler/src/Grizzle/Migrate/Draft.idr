@@ -6,8 +6,8 @@
 ||| non-empty list of changes, never a transaction boundary), and what it proves is exactly what runs: Migrate.Verified
 ||| over that one transaction (the lock gate, the views' identity and the roles), against the previous snapshot's
 ||| objects and the next ones. Its order is derived, never chosen per case: every creation, each after what its CREATE
-||| resolves, an index built in the transaction and a foreign key added and validated at once (both safe only where the
-||| transaction created the tables, which the gate checks); then every drop, dependents first (an index or foreign key
+||| resolves, an index built in the transaction and a foreign key added and validated at once (safe where the
+||| transaction created the referencing table empty, which the gate checks); then every drop, dependents first (an index or foreign key
 ||| of a dropped table goes with its table). A change that needs a statement outside a transaction (an index on a live
 ||| table, a foreign key over live rows) is refused where the gate finds it, typed, never split into a folder that
 ||| could stop half-way.
