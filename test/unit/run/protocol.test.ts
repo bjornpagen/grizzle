@@ -482,8 +482,10 @@ export const anExpectedConflictAnswersItsArmAndNoOtherConstraintDoes = property.
 			},
 			{
 				file: "packages/run/src/run.ts",
-				original: 'failure.code.tag !== "23505") return Option.none()',
-				replacement: 'failure.code.tag !== "23514") return Option.none()',
+				original:
+					'if (failure.tag !== "Server" || failure.code.tag !== "23505") {\n\t\treturn Option.none()\n\t}',
+				replacement:
+					'if (failure.tag !== "Server" || failure.code.tag !== "23514") {\n\t\treturn Option.none()\n\t}',
 				why: "A met expected conflict reads as a failure, never as the arm its program declares."
 			}
 		]
@@ -696,15 +698,19 @@ export const nodeErrnosMapToLostAndCommitUnknownAndDriftAndPostCommitLoadHold = 
 
 						const lifecycle: Array<string> = []
 						let nextClient = 0
-						const lessor = lessorOf<number>({
-							open: () => Promise.resolve(++nextClient),
-							end: (id) => {
-								lifecycle.push(`end:${id}`)
+						const lessor = lessorOf<number>(
+							{
+								open: () => Promise.resolve(++nextClient),
+								end: (id) => {
+									lifecycle.push(`end:${id}`)
+								},
+								destroy: (id) => {
+									lifecycle.push(`destroy:${id}`)
+								},
+								watchIdle: () => () => undefined
 							},
-							destroy: (id) => {
-								lifecycle.push(`destroy:${id}`)
-							}
-						})
+							{ kind: "none" }
+						)
 						const cleanClient = yield* lessor.acquire
 						lessor.give(cleanClient)
 						const failedClient = yield* lessor.acquire
@@ -750,16 +756,16 @@ export const nodeErrnosMapToLostAndCommitUnknownAndDriftAndPostCommitLoadHold = 
 			},
 			{
 				file: "packages/run/src/lessor.ts",
-				original: "return { acquire, give, end: opener.destroy }",
-				replacement: "return { acquire, give, end: opener.end }",
+				original: "return { acquire, give, end: opener.destroy, closeAll }",
+				replacement: "return { acquire, give, end: opener.end, closeAll }",
 				why: "Error/timeout teardown invokes graceful end() on pipelined clients instead of forced destroy(), leaking sockets."
 			},
 			{
 				file: "packages/run/src/layers.ts",
 				original:
-					"\t\tconst state = freshState()\n\t\tconst query: Session = {\n\t\t\tlogin,\n\t\t\ttransport: transportOf(reach, { ...config, pipeline: true }, host, deploymentId),\n\t\t\tstate\n\t\t}",
+					"\t\t\t\tconst query: Session = {\n\t\t\t\t\tlogin,\n\t\t\t\t\ttransport: queryTransport,\n\t\t\t\t\tstate\n\t\t\t\t}",
 				replacement:
-					"\t\tconst state = freshState()\n\t\tconst query: Session = {\n\t\t\tlogin,\n\t\t\ttransport: transportOf(reach, { ...config, pipeline: true }, host, deploymentId),\n\t\t\tstate: freshState()\n\t\t}",
+					"\t\t\t\tconst query: Session = {\n\t\t\t\t\tlogin,\n\t\t\t\t\ttransport: queryTransport,\n\t\t\t\t\tstate: freshState()\n\t\t\t\t}",
 				why: "QueryDb and CopyDb fail to share SessionState, repeating handshake, lease_binding, and verifier."
 			},
 			{

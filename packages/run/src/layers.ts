@@ -1,8 +1,9 @@
 /**
  * The deployments' layers. Each builds the Sessions of the capabilities its deployment has, over node-postgres, every
  * session leased per call from the login's one budget (lessor.ts): opened when a call needs it, handed to a waiting
- * call of the instance or ended when the call ends, so no instance holds a session idle and none takes a share of the
- * login's connections.
+ * call of the instance when the call ends, and otherwise governed by the host's `IdlePolicy` (`none` on `Freezable`,
+ * holding zero idle sessions; `bounded` on `LongLived`, retaining a small warm LIFO set bounded by count and idle
+ * timeout and torn down on scope close).
  *
  * - NodeDb: a Node process on its Host (lessor.ts): long-lived, or an instance that freezes between requests (a Vercel
  *   Fluid function). QueryDb's sessions run in pipeline mode; CopyDb's, for COPY, out of it.
@@ -12,11 +13,18 @@
  *   a session learns once (the handshake's facts and the lease) lives in an isolate made once at the top of the module,
  *   so it is learned once per isolate, not per request.
  */
-import { Array as Arr, Context, Effect, Layer, type Scope } from "effect"
+import { Array as Arr, Context, Effect, Layer, Number as Num, type Scope } from "effect"
 import * as Pg from "pg"
 import { from as copyFrom } from "pg-copy-streams"
 import { Unavailable } from "#run/errors.ts"
-import { backgroundOf, connectFailed, type Host, type Lessor, lessorOf } from "#run/lessor.ts"
+import {
+	backgroundOf,
+	connectFailed,
+	type Host,
+	type IdlePolicy,
+	type Lessor,
+	lessorOf
+} from "#run/lessor.ts"
 import {
 	backendKeyOf,
 	type Connection,
@@ -126,29 +134,133 @@ const destroyOn =
 	}
 
 /**
- * The lessor of sessions of `config`: each a pg.Client of its own, opened when a call needs one, its BackendKeyData
- * read as it opens (a session that sent none never leases).
+ * Share divisor of a login's declared `connections` that one `LongLived` instance may retain idle: dividing by 16 caps
+ * 6 steady-state tasks at 37.5% of the login's connection limit and 12 overlapping tasks during a rolling deploy at
+ * 75%, leaving at least 25% of the login's budget free for concurrent bursts.
+ *
+ * @limitKind derived
+ * @owner the runtime's long-lived session lessor (packages/run/src/layers.ts, `idlePolicyOf`)
+ * @unit connections per idle slot
+ * @scope each `LongLived` `NodeDb` transport (QueryDb or CopyDb) per login per process
+ * @guards idle sessions across long-lived tasks exhausting the login's server-wide CONNECTION LIMIT during rolling
+ *   deploys (12 overlapping tasks)
+ * @derivation 12 overlapping tasks / 16 = 0.75 <= 1, sizing a 40-connection login to 2 idle sessions per task
+ *   (6 * 2 = 12, leaving 70% free in steady state and 40% free at deploy peak)
  */
-const clientsOf = (config: Pg.ClientConfig, host: Host): Lessor<Pg.Client> => {
+const longLivedIdleBudgetDivisor = 16
+
+/**
+ * Upper bound on idle sessions retained per login per `LongLived` instance, even for large connection limits: 4 warm
+ * sessions per task cover typical per-task query concurrency without parking excess backend memory across a fleet.
+ *
+ * @limitKind derived
+ * @owner the runtime's long-lived session lessor (packages/run/src/layers.ts, `idlePolicyOf`)
+ * @unit idle sessions
+ * @scope one `LongLived` `NodeDb` transport (QueryDb or CopyDb) per login per process
+ * @guards high-limit logins (100+ connections) parking dozens of idle backends per task across a multi-task fleet
+ * @derivation at 6 steady-state tasks (12 during rolling deploy), 4 idle slots per task is 24 (48 at deploy peak)
+ *   slots, leaving over half of a 100-connection login free for concurrent calls
+ */
+const longLivedMaxIdleCeiling = 4
+
+/**
+ * Idle eviction window for a clean parked session on a `LongLived` host: under live traffic (4 req/s across 6
+ * Fargate tasks = 0.67 req/s/task), the Poisson p99.99 inter-arrival time is ln(10_000) / 0.67 ≈ 13.8 s, so 15 s
+ * keeps >99.99% warm session reuse while automatically releasing idle slots back to PostgreSQL within 15 s when a task
+ * goes quiet or another instance contends on 53300.
+ *
+ * @limitKind derived
+ * @owner the runtime's long-lived session lessor (packages/run/src/layers.ts, `idlePolicyOf`)
+ * @unit milliseconds
+ * @scope each clean session parked idle in one `LongLived` `NodeDb` lessor
+ * @guards idle sessions on quiet or draining `LongLived` tasks holding server connection slots indefinitely
+ * @derivation ceil(ln(10_000) / (4 / 6)) = 14 s -> 15_000 ms (>99.99% warm hit rate under live traffic, bounded
+ *   15 s release back to the login's server-wide CONNECTION LIMIT when quiet)
+ */
+const longLivedIdleMillis = 15_000
+
+/**
+ * The idle retention policy for `host` and a login's declared `connections`: `Freezable` always uses `none` (zero idle
+ * sessions, zero timers), while `LongLived` retains a small bounded LIFO set when `connections > 0`.
+ */
+export const idlePolicyOf = (host: Host, connections: number): IdlePolicy => {
+	switch (host.tag) {
+		case "Freezable":
+			return { kind: "none" }
+		case "LongLived": {
+			if (connections <= 0) {
+				return { kind: "none" }
+			}
+			const maxIdle = Num.clamp(Math.floor(connections / longLivedIdleBudgetDivisor), {
+				minimum: 1,
+				maximum: longLivedMaxIdleCeiling
+			})
+			return { kind: "bounded", maxIdle, idleMillis: longLivedIdleMillis }
+		}
+	}
+}
+
+/**
+ * The lessor of sessions of `config`: each a pg.Client of its own, opened when a call needs one, its BackendKeyData
+ * read as it opens (a session that sent none never leases). Under `policy`, a `LongLived` host may retain clean
+ * sessions idle between calls while watching each parked socket for unexpected errors or closure.
+ */
+const clientsOf = (config: Pg.ClientConfig, host: Host, policy: IdlePolicy): Lessor<Pg.Client> => {
 	const end = endOn(host)
 	const destroy = destroyOn(host)
-	return lessorOf({
-		open: () => {
-			const client = new Pg.Client({ ...config, types: rawTypes })
-			client.on("error", () => undefined)
-			return client.connect().then(() => {
-				try {
-					backendKeyOf(client)
-				} catch (cause) {
-					destroy(client)
-					throw cause
+	const deadClients = new WeakSet<Pg.Client>()
+	const isDead = (client: Pg.Client): boolean =>
+		deadClients.has(client) ||
+		Reflect.get(client, "_ended") === true ||
+		Reflect.get(client, "_ending") === true ||
+		Reflect.get(client, "_queryable") === false
+	return lessorOf(
+		{
+			open: () => {
+				const client = new Pg.Client({ ...config, types: rawTypes })
+				const markDead = (): void => {
+					deadClients.add(client)
 				}
-				return client
-			})
+				client.on("error", markDead)
+				client.on("end", markDead)
+				return client.connect().then(() => {
+					try {
+						backendKeyOf(client)
+					} catch (cause) {
+						destroy(client)
+						throw cause
+					}
+					return client
+				})
+			},
+			end,
+			destroy,
+			watchIdle: (client, onDead) => {
+				if (isDead(client)) {
+					onDead()
+					return () => undefined
+				}
+				let fired = false
+				const dead = (): void => {
+					if (fired) {
+						return
+					}
+					fired = true
+					client.off("error", dead)
+					client.off("end", dead)
+					onDead()
+				}
+				client.on("error", dead)
+				client.on("end", dead)
+				return () => {
+					fired = true
+					client.off("error", dead)
+					client.off("end", dead)
+				}
+			}
 		},
-		end,
-		destroy
-	})
+		policy
+	)
 }
 
 /** The lease of a session of `lessor`: handed on when its call ended cleanly, ended otherwise. */
@@ -159,18 +271,29 @@ const leaseOf = (lessor: Lessor<Pg.Client>): Effect.Effect<Lease, Unavailable> =
 			Effect.sync(() => (how === "clean" ? lessor.give(client) : lessor.end(client)))
 	}))
 
-/** A transport over `reach`: its sessions leased from `config`'s lessor, each cancelled by CancelRequest. */
-const transportOf = (
+/**
+ * A scoped transport over `reach`: its sessions leased from `config`'s lessor under `policy`, each cancelled by
+ * CancelRequest, and every parked idle session ended cleanly when the layer's scope closes.
+ */
+const scopedTransportOf = (
 	reach: Reach,
 	config: Pg.ClientConfig,
 	host: Host,
-	deploymentId: string
-): Transport => ({
-	mode: { tag: "Direct", cancel: cancelRequest(reach) },
-	acquire: leaseOf(clientsOf(config, host)),
-	background: backgroundOf(host),
-	deploymentId
-})
+	deploymentId: string,
+	policy: IdlePolicy
+): Effect.Effect<Transport, never, Scope.Scope> =>
+	Effect.map(
+		Effect.acquireRelease(
+			Effect.sync(() => clientsOf(config, host, policy)),
+			(lessor) => Effect.sync(lessor.closeAll)
+		),
+		(lessor): Transport => ({
+			mode: { tag: "Direct", cancel: cancelRequest(reach) },
+			acquire: leaseOf(lessor),
+			background: backgroundOf(host),
+			deploymentId
+		})
+	)
 
 /** What a deployment passes: the login, where its sessions go and how its role signs in, its host, and its id. */
 export interface DbOptions<L extends string> {
@@ -206,66 +329,85 @@ export interface SqlToolOptions {
 	readonly deploymentId: string
 }
 
-/** An SQL tool's session (NodeDb.sqlTool). */
+/** An SQL tool's session (NodeDb.sqlTool): every call destroys its session after ROLLBACK, so none is retained idle. */
 const sqlToolSession = (options: SqlToolOptions): SqlToolSession => {
 	const config = clientConfigOf(options.reach, options.credential, options.login.name)
 	return {
 		login: options.login,
-		transport: transportOf(
-			options.reach,
-			{ ...config, pipeline: true },
-			options.host,
-			options.deploymentId
-		)
+		transport: {
+			mode: { tag: "Direct", cancel: cancelRequest(options.reach) },
+			acquire: leaseOf(clientsOf({ ...config, pipeline: true }, options.host, { kind: "none" })),
+			background: backgroundOf(options.host),
+			deploymentId: options.deploymentId
+		}
 	}
 }
 
 /** A Node process's layers, on its host. */
 export const NodeDb = Object.freeze({
 	/** QueryDb (sessions in pipeline mode) and CopyDb (out of it, for COPY), sharing what they learn once. */
-	layer: <L extends string>(options: DbOptions<L>): Layer.Layer<QueryDb<L> | CopyDb<L>> => {
-		const { login, reach, credential, host, deploymentId } = options
-		const config = clientConfigOf(reach, credential, login.name)
-		const state = freshState()
-		const query: Session = {
-			login,
-			transport: transportOf(reach, { ...config, pipeline: true }, host, deploymentId),
-			state
-		}
-		const copy: Session = {
-			login,
-			transport:
-				login.loadConnections === 0
-					? {
-							...query.transport,
-							acquire: Effect.fail(
-								new Unavailable({
-									retry: "safe",
-									phase: "connect",
-									detail: "the login declares no load connections"
-								})
+	layer: <L extends string>(options: DbOptions<L>): Layer.Layer<QueryDb<L> | CopyDb<L>> =>
+		Layer.effectContext(
+			Effect.gen(function* () {
+				const { login, reach, credential, host, deploymentId } = options
+				const config = clientConfigOf(reach, credential, login.name)
+				const state = freshState()
+				const queryTransport = yield* scopedTransportOf(
+					reach,
+					{ ...config, pipeline: true },
+					host,
+					deploymentId,
+					idlePolicyOf(host, login.connections)
+				)
+				const query: Session = {
+					login,
+					transport: queryTransport,
+					state
+				}
+				const copyTransport: Transport =
+					login.loadConnections === 0
+						? {
+								...query.transport,
+								acquire: Effect.fail(
+									new Unavailable({
+										retry: "safe",
+										phase: "connect",
+										detail: "the login declares no load connections"
+									})
+								)
+							}
+						: yield* scopedTransportOf(
+								reach,
+								{ ...config, pipeline: false },
+								host,
+								deploymentId,
+								idlePolicyOf(host, login.loadConnections)
 							)
-						}
-					: transportOf(reach, { ...config, pipeline: false }, host, deploymentId),
-			state
-		}
-		return Layer.succeedContext(
-			Context.make(QueryDb.of(login.name), query).pipe(Context.add(CopyDb.of(login.name), copy))
-		)
-	},
+				const copy: Session = {
+					login,
+					transport: copyTransport,
+					state
+				}
+				return Context.make(QueryDb.of(login.name), query).pipe(
+					Context.add(CopyDb.of(login.name), copy)
+				)
+			})
+		),
 	/** A watch hub's layer: HubDb, its sessions in pipeline mode. */
-	hub: (options: HubOptions): Layer.Layer<HubDb> => {
-		const config = clientConfigOf(options.reach, options.credential, options.login.name)
-		return Layer.succeed(HubDb, {
-			login: options.login,
-			transport: transportOf(
+	hub: (options: HubOptions): Layer.Layer<HubDb> =>
+		Layer.effect(
+			HubDb,
+			scopedTransportOf(
 				options.reach,
-				{ ...config, pipeline: true },
+				{
+					...clientConfigOf(options.reach, options.credential, options.login.name),
+					pipeline: true
+				},
 				options.host,
-				options.deploymentId
-			)
-		})
-	},
+				options.deploymentId,
+				idlePolicyOf(options.host, 1)
+			).pipe(Effect.map((transport) => ({ login: options.login, transport })))
+		),
 	/** The SQL tools' sessions, one per psql login, by the login's name. */
 	sqlTools: (options: ReadonlyArray<SqlToolOptions>): Layer.Layer<SqlToolDb> =>
 		Layer.succeed(SqlToolDb, {
@@ -315,7 +457,9 @@ export const CloudflareDb = Object.freeze({
 			transport: {
 				mode: { tag: "Hyperdrive" },
 				acquire: leaseOf(
-					clientsOf({ connectionString: request.connectionString, pipeline: true }, host)
+					clientsOf({ connectionString: request.connectionString, pipeline: true }, host, {
+						kind: "none"
+					})
 				),
 				background: backgroundOf(host),
 				deploymentId: isolate.deploymentId

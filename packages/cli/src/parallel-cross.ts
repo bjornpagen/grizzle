@@ -2024,6 +2024,25 @@ const executePlanPhases = (
 						)
 					}
 
+					if (Arr.isReadonlyArrayNonEmpty(plan.analyze)) {
+						const targets = Arr.map(plan.analyze, (sql) => ({
+							sql,
+							target: extractAnalyzeTable(sql)
+						}))
+						const sizes = yield* queryTableSizes(
+							db,
+							at,
+							Arr.flatMap(targets, ({ target }) => (target.kind === "table" ? [target.table] : []))
+						)
+						const ordered = sortWeightedDescending(
+							Arr.map(targets, ({ sql, target }) => ({
+								item: sql,
+								weight: target.kind === "table" ? (sizes.get(target.table)?.totalBytes ?? 0) : 0
+							}))
+						)
+						yield* runStatementsParallel("01-cross.sql", "analyze", ordered, sizing.workers)
+					}
+
 					if (Arr.isReadonlyArrayNonEmpty(plan.attachNotValid)) {
 						const rollbackAttach = Effect.ignore(
 							runUtility(db, `${at}: rolling back attach-not-valid`, "ROLLBACK")
@@ -2057,6 +2076,16 @@ const executePlanPhases = (
 					}
 
 					if (Arr.isReadonlyArrayNonEmpty(plan.validate)) {
+						yield* applyToAllWorkers(
+							"validate",
+							Arr.join(
+								[
+									`SET work_mem = '${sizing.workMem}';`,
+									`SET max_parallel_workers_per_gather = '${String(sizing.maxParallelWorkersPerGather)}';`
+								],
+								"\n"
+							)
+						)
 						const groups = groupStatementsByTable(plan.validate)
 						const sizes = yield* queryTableSizes(
 							db,
@@ -2074,25 +2103,6 @@ const executePlanPhases = (
 							}))
 						)
 						yield* runGroupsParallel("01-cross.sql", "validate", ordered)
-					}
-
-					if (Arr.isReadonlyArrayNonEmpty(plan.analyze)) {
-						const targets = Arr.map(plan.analyze, (sql) => ({
-							sql,
-							target: extractAnalyzeTable(sql)
-						}))
-						const sizes = yield* queryTableSizes(
-							db,
-							at,
-							Arr.flatMap(targets, ({ target }) => (target.kind === "table" ? [target.table] : []))
-						)
-						const ordered = sortWeightedDescending(
-							Arr.map(targets, ({ sql, target }) => ({
-								item: sql,
-								weight: target.kind === "table" ? (sizes.get(target.table)?.totalBytes ?? 0) : 0
-							}))
-						)
-						yield* runStatementsParallel("01-cross.sql", "analyze", ordered, sizing.workers)
 					}
 
 					if (Arr.isReadonlyArrayNonEmpty(plan.seeds)) {
