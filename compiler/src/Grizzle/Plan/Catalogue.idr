@@ -4531,16 +4531,54 @@ probeReady _ _ _ w _ _ (DerivedKeyProbe _ RowsGainedOtherwise _) = refuseAt w.at
 -- it). Every read is bound by the reached keys, so a write of k rows costs O(k log n), never a scan of D or of a
 -- relation its definition reads.
 
-||| How one key column of a stored relation's arm is read off a changed relation's row: an attribute of that row, or a
-||| literal the arm projects (every row of the arm holds it, as each rule of a union states its own constant).
+||| How one key column of a stored relation's arm is read off a changed relation's row: an attribute of that row, a
+||| literal the arm projects (every row of the arm holds it, as each rule of a union states its own constant), or an
+||| immutable scalar application over them (such as a refinement cast `g.cast(Stage, number)`).
 data KeyCell : (0 r : Roster) -> Type where
   FromColumn : AttrName -> KeyCell r
   FromLiteral : ScalarTy r -> Literal -> KeyCell r
+  FromApply : ScalarFn r -> List (KeyCell r) -> KeyCell r
+
+mutual
+  eqKeyCell : KeyCell r -> KeyCell r -> Bool
+  eqKeyCell (FromColumn a) (FromColumn b) = a == b
+  eqKeyCell (FromLiteral t a) (FromLiteral u b) = andB (t == u) (a == b)
+  eqKeyCell (FromApply f xs) (FromApply g ys) = andB (f == g) (eqKeyCells xs ys)
+  eqKeyCell _ _ = False
+
+  eqKeyCells : List (KeyCell r) -> List (KeyCell r) -> Bool
+  eqKeyCells [] [] = True
+  eqKeyCells (x :: xs) (y :: ys) = andB (eqKeyCell x y) (eqKeyCells xs ys)
+  eqKeyCells _ _ = False
 
 Eq (KeyCell r) where
-  FromColumn a == FromColumn b = a == b
-  FromLiteral t a == FromLiteral u b = andB (t == u) (a == b)
-  _ == _ = False
+  a == b = eqKeyCell a b
+
+mutual
+  cellCols : KeyCell r -> List AttrName
+  cellCols (FromColumn n) = [n]
+  cellCols (FromLiteral _ _) = []
+  cellCols (FromApply _ cs) = cellColsList cs
+
+  cellColsList : List (KeyCell r) -> List AttrName
+  cellColsList [] = []
+  cellColsList (c :: cs) = cellCols c ++ cellColsList cs
+
+mutual
+  evalKeyCellAt : (ch : Heading r) -> RowIx {r} ctx ch -> KeyCell r -> Lookup (AnyExpr {r} ctx)
+  evalKeyCellAt ch ri (FromColumn rn) = case lookupColNamed ch rn of
+    ColFound t ix => Found (MkAnyExpr t (ECol ri ix))
+    ColMissing => Missing
+  evalKeyCellAt _ _ (FromLiteral t l) = Found (MkAnyExpr t (ELit t l))
+  evalKeyCellAt ch ri (FromApply f cs) = case evalKeyCellsAt ch ri cs of
+    Found es => applyFn f es
+    Missing => Missing
+
+  evalKeyCellsAt : (ch : Heading r) -> RowIx {r} ctx ch -> List (KeyCell r) -> Lookup (List (AnyExpr {r} ctx))
+  evalKeyCellsAt _ _ [] = Found []
+  evalKeyCellsAt ch ri (c :: cs) = case (evalKeyCellAt ch ri c, evalKeyCellsAt ch ri cs) of
+    (Found x, Found xs) => Found (x :: xs)
+    _ => Missing
 
 ||| How an arm reads a relation: its rows add rows to the arm (an atom, a semijoin's inner side) or take rows from it
 ||| (an antijoin's inner side).
@@ -4553,21 +4591,22 @@ Eq ReadSign where
 
 ||| Where an arm of a stored relation's definition reads a relation, whether that read names the stored relation's key:
 ||| each key column of the arm's output read off the read relation's row (in key order); some of them (each with its
-||| position in the key), the read's sign kept; none, the read an existence test binding each of its columns it names
-||| to a constant (den's pause target), so the rows it reaches are the arm's own (`arm`, its place among the definition's
-||| arms) wherever a changed row holds those constants (`held`, each a column of the read relation and its literal); or
-||| none.
+||| position in the key), the read's sign and arm index kept; none, the read an existence test binding each of its columns
+||| it names to a constant (den's pause target), so the rows it reaches are the arm's own (`arm`, its place among the
+||| definition's arms) wherever a changed row holds those constants (`held`, each a column of the read relation and its
+||| literal); or none (keeping its sign and arm index so positive arrivals can still evaluate the arm against the arriving
+||| rows).
 data KeyRead : (0 r : Roster) -> Type where
   KeyedBy : List (KeyCell r) -> KeyRead r
-  PartlyKeyed : ReadSign -> List (Nat, KeyCell r) -> KeyRead r
+  PartlyKeyed : ReadSign -> (arm : Nat) -> List (Nat, KeyCell r) -> KeyRead r
   ArmHeld : ReadSign -> (arm : Nat) -> (held : List1 (AttrName, ScalarTy r, Literal)) -> KeyRead r
-  NotKeyed : KeyRead r
+  NotKeyed : ReadSign -> (arm : Nat) -> KeyRead r
 
 Eq (KeyRead r) where
   KeyedBy a == KeyedBy b = a == b
-  PartlyKeyed s a == PartlyKeyed t b = andB (s == t) (a == b)
+  PartlyKeyed s i a == PartlyKeyed t j b = andB (s == t) (andB (i == j) (a == b))
   ArmHeld s i a == ArmHeld t j b = andB (s == t) (andB (i == j) (forget a == forget b))
-  NotKeyed == NotKeyed = True
+  NotKeyed s i == NotKeyed t j = andB (s == t) (i == j)
   _ == _ = False
 
 ||| An equality of a plain column (row, column) and a literal, either side.
@@ -4621,20 +4660,63 @@ armGroup h (ArmAsIs t) = armConstants h t
 armGroup h (ArmThrough b t p _) = throughConstants h b t p
 
 -- A read's key cells, each key column's or none: every one named, some, or none.
-keyedOf : ReadSign -> List (Lookup (KeyCell r)) -> KeyRead r
-keyedOf sign cells = case (everyFound id cells, concatMap named (indexed cells)) of
+keyedOf : ReadSign -> Nat -> List (Lookup (KeyCell r)) -> KeyRead r
+keyedOf sign arm cells = case (everyFound id cells, concatMap named (indexed cells)) of
   (Found all, _) => KeyedBy all
-  (Missing, []) => NotKeyed
-  (Missing, some) => PartlyKeyed sign some
+  (Missing, []) => NotKeyed sign arm
+  (Missing, some) => PartlyKeyed sign arm some
   where
     named : (Nat, Lookup (KeyCell r)) -> List (Nat, KeyCell r)
     named (j, Found c) = [(j, c)]
     named (_, Missing) = []
 
+-- Extract a KeyCell from an immutable expression over a region's row context whose columns each equate to a column of
+-- atom row `row` (heading `hd`).
+mutual
+  extractKeyCell : Heading r -> Nat -> List ((Nat, Nat), (Nat, Nat)) -> Expr {r} ctx tp -> Lookup (KeyCell r)
+  extractKeyCell hd row eqs (ECol rg c) =
+    case findFirst (\(rw, _) => rw == row) (equalClass eqs (rowPos rg, colPos c)) of
+      Found (_, col) => mapLookup FromColumn (attrAt hd col)
+      Missing => Missing
+  extractKeyCell _ _ _ (ELit tp l) = Found (FromLiteral tp l)
+  extractKeyCell hd row eqs (EApply f args) =
+    case fnStability f of
+      IsImmutable => mapLookup (FromApply f) (extractKeyCells hd row eqs args)
+      _ => Missing
+  extractKeyCell _ _ _ _ = Missing
+
+  extractKeyCells : Heading r -> Nat -> List ((Nat, Nat), (Nat, Nat)) -> Args {r} ctx ts -> Lookup (List (KeyCell r))
+  extractKeyCells _ _ _ ArgNil = Found []
+  extractKeyCells hd row eqs (ArgCons x xs) = case (extractKeyCell hd row eqs x, extractKeyCells hd row eqs xs) of
+    (Found c, Found cs) => Found (c :: cs)
+    _ => Missing
+
+-- Extract a KeyCell through an outer single-row projection `p : Expr [b] tp` by resolving each column of `b` against
+-- `t`'s own projection into `hd` at row `row`.
+mutual
+  extractThroughCell : (b : Heading r) -> Tested {r} b -> Heading r -> Nat -> List ((Nat, Nat), (Nat, Nat))
+                    -> Expr {r} [b] tp -> Lookup (KeyCell r)
+  extractThroughCell b t hd row eqs (ECol (MkRowIx Z Refl) (MkColIx c _ prf)) =
+    extractKeyCell hd row eqs (projAt t.proj c prf)
+  extractThroughCell _ _ _ _ _ (ELit tp l) = Found (FromLiteral tp l)
+  extractThroughCell b t hd row eqs (EApply f args) =
+    case fnStability f of
+      IsImmutable => mapLookup (FromApply f) (extractThroughCells b t hd row eqs args)
+      _ => Missing
+  extractThroughCell _ _ _ _ _ _ = Missing
+
+  extractThroughCells : (b : Heading r) -> Tested {r} b -> Heading r -> Nat -> List ((Nat, Nat), (Nat, Nat))
+                     -> Args {r} [b] ts -> Lookup (List (KeyCell r))
+  extractThroughCells _ _ _ _ _ ArgNil = Found []
+  extractThroughCells b t hd row eqs (ArgCons x xs) =
+    case (extractThroughCell b t hd row eqs x, extractThroughCells b t hd row eqs xs) of
+      (Found c, Found cs) => Found (c :: cs)
+      _ => Missing
+
 -- Each place a tested arm (output heading `h`, key columns `keys`) reads the relation `q`: an atom of its region, each
--- key column's projection equal under the region's selection to a column of that atom's row; or an existence test of
--- it, each key column of the tested output row equated with a column of the tested row by the test's conjuncts. A key
--- column the arm projects as a literal is that literal at either.
+-- key column's projection evaluated off that atom's row (plain column, literal, or immutable scalar expression over
+-- equated columns); or an existence test of it, each key column of the tested output row equated with a column of the
+-- tested row by the test's conjuncts. A key column the arm projects as a literal is that literal at either.
 armKeyReads : (h : Heading r) -> QualName -> List Nat -> Nat -> Tested {r} h -> List (KeyRead r)
 armKeyReads h q keys arm t =
   let reads = atomReads t.atoms
@@ -4645,12 +4727,6 @@ armKeyReads h q keys arm t =
     keyExpr k = case lookupColAt h k of
       ColFound tp (MkColIx pos _ prf) => Found (MkAnyExpr tp (projAt t.proj pos prf))
       ColMissing => Missing
-    keyCell : Nat -> Lookup (Nat, Nat)
-    keyCell k = case keyExpr k of
-      Found (MkAnyExpr _ e) => case plainCols e of
-        [cell] => Found cell
-        _ => Missing
-      Missing => Missing
     keyLiteral : Nat -> Lookup (KeyCell r)
     keyLiteral k = case keyExpr k of
       Found (MkAnyExpr _ (ELit tp l)) => Found (FromLiteral tp l)
@@ -4663,22 +4739,20 @@ armKeyReads h q keys arm t =
     atomKey n eqs (i, TableRead (MkRelRef q' hd _ _)) =
       if q' == q
         then let row = minus n (S i) in
-             [keyedOf Positively (map (\k => orLiteral k (case keyCell k of
-                      Found cell => case findFirst (\(rw, _) => rw == row) (equalClass eqs cell) of
-                        Found (_, c) => mapLookup FromColumn (attrAt hd c)
-                        Missing => Missing
-                      Missing => Missing)) keys)]
+             [keyedOf Positively arm (map (\k => case keyExpr k of
+                      Found (MkAnyExpr _ e) => extractKeyCell hd row eqs e
+                      Missing => Missing) keys)]
         else []
     atomKey _ _ _ = []
     -- a test naming no key column whose every conjunct binds a tested column (row 0) to a literal reaches the arm's
     -- rows wherever a changed row holds those literals
     heldOr : ReadSign -> SideTest {r} h -> KeyRead r -> KeyRead r
-    heldOr sign st NotKeyed =
+    heldOr sign st (NotKeyed _ _) =
       case everyFound (\c => case columnLiteral c of
                                Found ((0, col), lt, l) => mapLookup (\n => (n, lt, l)) (attrAt st.th col)
                                _ => Missing) st.conj of
         Found (x :: xs) => ArmHeld sign arm (x ::: xs)
-        _ => NotKeyed
+        _ => NotKeyed sign arm
     heldOr _ _ read = read
     -- a test's conjuncts are over [tested row, output row]
     testKey : SideTest {r} h -> List (KeyRead r)
@@ -4686,19 +4760,33 @@ armKeyReads h q keys arm t =
       if relRefName st.rel == q
         then let eqs = filterMapLookup columnEquality st.conj
                  sign = if st.anti then Negatively else Positively in
-             [heldOr sign st (keyedOf sign (map (\k => orLiteral k (firstFound (\((r1, c1), (r2, c2)) =>
+             [heldOr sign st (keyedOf sign arm (map (\k => orLiteral k (firstFound (\((r1, c1), (r2, c2)) =>
                       if andB (r1 == 0) (andB (r2 == 1) (c2 == k)) then mapLookup FromColumn (attrAt st.th c1)
                       else if andB (r2 == 0) (andB (r1 == 1) (c1 == k)) then mapLookup FromColumn (attrAt st.th c2)
                       else Missing) eqs)) keys))]
         else []
 
--- Each place a stored arm reads `q`, as armKeyReads: an ArmThrough's key columns are the binding row's its head
--- projects them from (each plainly, or the read is keyed by none).
+-- Each place a stored arm reads `q`, as armKeyReads: an ArmThrough's key columns are resolved through its head
+-- projection `p` over its binding row `b` (plain columns, literals, or immutable scalar applications over columns of `b`).
 storedArmKeyReads : (h : Heading r) -> QualName -> List Nat -> (Nat, StoredArm {r} h) -> List (KeyRead r)
 storedArmKeyReads h q keys (i, ArmAsIs t) = armKeyReads h q keys i t
 storedArmKeyReads h q keys (i, ArmThrough b t p _) = case everyFound (plainOf h p) keys of
   Found bks => armKeyReads b q bks i t
-  Missing => map (\_ => NotKeyed) (armKeyReads b q [] i t)
+  Missing =>
+    let reads = atomReads t.atoms
+        eqs = filterMapLookup columnEquality t.sel
+        atomKey : Nat -> (Nat, AtomRead r) -> List (KeyRead r)
+        atomKey n (idx, TableRead (MkRelRef q' hd _ _)) =
+          if q' == q
+            then let row = minus n (S idx) in
+                 [keyedOf Positively i (map (\k => case lookupColAt h k of
+                          ColFound _ (MkColIx pos _ prf) => extractThroughCell b t hd row eqs (projAt p pos prf)
+                          ColMissing => Missing) keys)]
+            else []
+        atomKey _ _ = []
+        testReads : List (KeyRead r)
+        testReads = concatMap (\st => if relRefName st.rel == q then [NotKeyed (if st.anti then Negatively else Positively) i] else []) t.tests
+     in concatMap (atomKey (length reads)) (indexed reads) ++ testReads
 
 ||| What a change does to its relation's rows: they arrive (an insert), leave (a delete), or have some attributes set
 ||| (an update; its rows hold only their new values, so a key read through one is not its rows').
@@ -4855,13 +4943,14 @@ data KernelReady : {0 r : Roster} -> (0 s : CheckedSchema) -> Type where
   ||| key's stored row where they differ.
   ChangedReady : QualName -> KeyTarget s -> (hd : Heading r) -> (key : List1 AttrName) -> (others : List1 AttrName)
               -> Rel {r} [] [] hd -> List (SeekDemand s) -> KernelReady {r} s
-  ||| InsertAdded: the definition's rows at the reached keys whose key D does not hold.
-  AddedReady : QualName -> (hd : Heading r) -> Rel {r} [] [] hd -> List (SeekDemand s) -> KernelReady {r} s
+  ||| InsertAdded: the definition's rows at the reached keys whose key D does not hold, skipping key conflicts for
+  ||| `Multiplicity` (Distinct) relations whose arms may project duplicate rows at one key.
+  AddedReady : QualName -> (hd : Heading r) -> InsertConflict -> Rel {r} [] [] hd -> List (SeekDemand s) -> KernelReady {r} s
 
 kernelDemands : KernelReady {r} s -> List (SeekDemand s)
 kernelDemands (RemovedReady _ t _ _ _ ds) = keyDemand t :: ds
 kernelDemands (ChangedReady _ t _ _ _ _ ds) = keyDemand t :: ds
-kernelDemands (AddedReady _ _ _ ds) = ds
+kernelDemands (AddedReady _ _ _ _ ds) = ds
 
 maintainDemands : List (KernelReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 maintainDemands [] ws = ws
@@ -4885,6 +4974,7 @@ record StoredRel (ls : LogicalSet) where
   constructor MkStoredRel
   rel : QualName
   at : JsonPath
+  rep : MultiplicityRep
   decl : Decl (envOf (schemaOf ls)) KRelation
   hd : Heading (SetRoster ls)
   table : RelRef {r = SetRoster ls} hd
@@ -4895,6 +4985,7 @@ record StoredRel (ls : LogicalSet) where
   key : List1 AttrName
   others : Lookup (List1 AttrName)
   body : Rel {r = SetRoster ls} [] [] hd
+  armRels : List (Rel {r = SetRoster ls} [] [] hd)
   arms : List (StoredArm {r = SetRoster ls} hd)
   ||| Its arms' groups, each once (armGroup): what a change reaching an arm's rows whole locks.
   groups : List (List1 (Nat, ScalarTy (SetRoster ls), Literal))
@@ -4910,9 +5001,9 @@ data Reach : {0 r : Roster} -> Heading r -> Type where
 groupsOf : (hd : Heading r) -> List (StoredArm {r} hd) -> List (List1 (Nat, ScalarTy r, Literal))
 groupsOf hd arms = nub (concatMap (\a => case armGroup hd a of { (x :: xs) => [x ::: xs]; [] => [] }) arms)
 
--- A keyed stored relation read off the logical set, at its node.
-storedRel : (ls : LogicalSet) -> QualName -> JsonPath -> Outcome (StoredRel ls)
-storedRel ls rel at = case relationNamed (schemaOf ls) rel of
+-- A keyed or multiplicity stored relation read off the logical set, at its node.
+storedRel : (ls : LogicalSet) -> QualName -> JsonPath -> MultiplicityRep -> Outcome (StoredRel ls)
+storedRel ls rel at rep = case relationNamed (schemaOf ls) rel of
     Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
     Found dr => withHeading dr (heading (envOf (schemaOf ls)) dr) (relRef (schemaOf ls) dr)
   where
@@ -4922,33 +5013,34 @@ storedRel ls rel at = case relationNamed (schemaOf ls) rel of
       let MkNonEmpty k ks = primaryKey (schemaOf ls) dr
           keys = map columnPos (k :: ks) in
       andThen (definitionAt (definitionsOf ls) rel hd) $ \body =>
+      let rawArms = armsOf body in
       andThen (gatherAll (\arm => case storedArmOf arm of
                             Found t => Done t
-                            Missing => refuseAt at (NotImplemented MaintainArmShape)) (armsOf body)) $ \arms =>
+                            Missing => refuseAt at (NotImplemented MaintainArmShape)) rawArms) $ \arms =>
       case (keyHeadOf hd keys, everyFound (\p => indexList p (attributes hd)) keys) of
         (Found (kh ** kp), Found keyAttrs) => case list1 (map attributeName keyAttrs) of
           Found key =>
             let others = list1 (filter (\n => not (elem n (map attributeName keyAttrs))) (map attributeName (attributes hd))) in
-            Done (MkStoredRel rel at dr hd table keys keyAttrs kh kp key others body arms (groupsOf hd arms) [])
+            Done (MkStoredRel rel at rep dr hd table keys keyAttrs kh kp key others body rawArms arms (groupsOf hd arms) [])
           Missing => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MKey) (SubjectRelation rel)))
         _ => Internal (MkIce InPlanCatalogue (PastItsEnd MKey (SubjectRelation rel)))
 
 ||| The keys of a stored relation a change reaches, as terms of its reached keys' heading: one per distinct way the
 ||| definition reads the changed relation at the key (KeyRead), each the change's own rows projected to the key (a
-||| column of its row, or an arm's literal), or, where the read names only some key columns and the change can only
-||| take rows from the arm (an insert into an antijoin's inner side, a delete from a positive read), the stored rows
-||| equal to the change's at those columns; where an existence test binds the changed relation's columns to constants
-||| (ArmHeld), the arm's rows wherever the changed rows hold them (its stored rows by its constant columns when the
-||| change only takes rows, else the arm read again); none where the definition does not read the changed relation. A read
-||| through another derived relation, one by a column the definition does not equate to the key, one naming some key
-||| columns by a change that can add rows, and one by a column the change itself sets (its rows hold only its new
-||| value) are refused at the relation's node.
+||| column of its row, a literal, or an immutable scalar application over them), or, where the read names only some key
+||| columns and the change can only take rows from the arm (an insert into an antijoin's inner side, a delete from a
+||| positive read), the stored rows equal to the change's at those columns; where a positive read names only some or no
+||| key columns on an arrival (or an update preserving the named columns), the arm evaluated with the arriving rows
+||| plugged in (`arrivalsThrough`) projected to the key; where an existence test binds the changed relation's columns to
+||| constants (ArmHeld), the arm's rows wherever the changed rows hold them (its stored rows by its constant columns
+||| when the change only takes rows, else the arm read again); none where the definition does not read the changed
+||| relation.
 reachedKeys : (ls : LogicalSet) -> (st : StoredRel ls) -> ChangedRows (SetRoster ls) -> Outcome (List (Reach {r = SetRoster ls} st.kh))
 reachedKeys ls st ch =
     if not (any (\(q, _) => q == ch.target) (sideReadsOf (definitionsOf ls) st.rel)) then Done []
     else case nub (concatMap (storedArmKeyReads st.hd ch.target st.keys) (indexed st.arms)) of
       [] => refuseAt st.at (NotImplemented MaintainKeyUnread)
-      reads => gatherAll (byKey ch) reads
+      reads => mapOutcome flatten (gatherAll (byKey ch) reads)
   where
     -- the table's key column `j` (row 0) equal to the change row's cell (row 1)
     heldAt : (ch : ChangedRows (SetRoster ls)) -> (Nat, KeyCell (SetRoster ls)) -> Lookup (Expr {r = SetRoster ls} [st.hd, ch.head] TyBool)
@@ -4957,12 +5049,7 @@ reachedKeys ls st ch =
       Found pos => case lookupColAt st.hd pos of
         ColMissing => Missing
         ColFound t c =>
-          let other = case cell of
-                FromColumn rn => case lookupColNamed ch.head rn of
-                  ColFound tc ix => Found (MkAnyExpr tc (ECol (MkRowIx 1 Refl) ix))
-                  ColMissing => Missing
-                FromLiteral tl l => Found (MkAnyExpr tl (ELit tl l)) in
-          case other of
+          case evalKeyCellAt ch.head (MkRowIx 1 Refl) cell of
             Missing => Missing
             Found o => case applyFn (FnCompare CmpEq t) [MkAnyExpr t (ECol (MkRowIx 0 Refl) c), o] of
               Found e => case asTyped TyBool e of
@@ -4989,29 +5076,178 @@ reachedKeys ls st ch =
             ColMissing => Missing
           Missing => Missing
         Missing => Missing)
-    byKey : ChangedRows (SetRoster ls) -> KeyRead (SetRoster ls) -> Outcome (Reach {r = SetRoster ls} st.kh)
-    byKey _ NotKeyed = refuseAt st.at (NotImplemented MaintainKeyUnread)
+    -- the stored keys an arm gains when `ch.rows` arrive at `ch.target`: each positive occurrence of `ch.target` in the
+    -- arm plugged with `ch.rows` (`arrivalsThrough`), projected to the stored key
+    armArrivals : Nat -> ChangedRows (SetRoster ls) -> Outcome (List (Reach {r = SetRoster ls} st.kh))
+    armArrivals arm ch = case indexList arm st.armRels of
+      Missing => refuseAt st.at (NotImplemented MaintainKeyUnread)
+      Found armRel =>
+        case arrivalsThrough (definitionsOf ls) ch.target ch.head ch.rows armRel of
+          [] => refuseAt st.at (NotImplemented MaintainKeyUnread)
+          gs => Done (map (\g => KeysReach (mkLet g (mkJoin st.kh (AtomsSnoc AtomsNil (AtomLet st.hd (MkLetIx 0 Refl))) [] st.keyProj SetHead))) gs)
+    -- A column of heading `from` matched by attribute name and type in `to` (for PK-only DELETE headings `ch.head`).
+    byAttrName : (from : Heading (SetRoster ls)) -> (to : Heading (SetRoster ls))
+              -> {0 tp : ScalarTy (SetRoster ls)} -> ColIx from tp -> Lookup (ColIx to tp)
+    byAttrName from to (MkColIx p t _) = case indexList p (attributes from) of
+      Found a => case lookupColNamed to (attributeName a) of
+        ColFound t' c => case decEq t' t of
+          Yes Refl => Found c
+          No _ => Missing
+        ColMissing => Missing
+      Missing => Missing
+    -- The strong conjuncts of a list under a narrowing: drops conjuncts reading columns absent from a PK-only DELETE
+    -- row (yielding a sound superset of the affected rows, which maintenance re-evaluates at every reached key).
+    strongConjuncts : Narrowing {r = SetRoster ls} xs ys -> List (Expr {r = SetRoster ls} ys TyBool) -> List (Expr {r = SetRoster ls} xs TyBool)
+    strongConjuncts _ [] = []
+    strongConjuncts nr (e :: es) = case strengthenExpr nr e of
+      Strong e' => e' :: strongConjuncts nr es
+      ReadsDropped => strongConjuncts nr es
+    thinToAtoms : Atoms {r = SetRoster ls} renv [] out -> Thin [] out
+    thinToAtoms AtomsNil = ThinId
+    thinToAtoms (AtomsSnoc rest _) = Drop (thinToAtoms rest)
+    thinToAtoms (AtomsBuiltin rest _ _) = Drop (thinToAtoms rest)
+    -- Replace one `AtomRel` matching `tgt` inside `atoms` with `AtomLet chHead (MkLetIx 0 Refl)` (inside `mkLet chRows`),
+    -- producing the new `Atoms` and the `Narrowing` from the old context `out` to the narrowed context `out'`.
+    data AtomSwapped : List (Heading (SetRoster ls)) -> List (Heading (SetRoster ls)) -> Type where
+      MkSwapped : (0 out' : List (Heading (SetRoster ls)))
+               -> Atoms {r = SetRoster ls} [chHead] [] out'
+               -> Narrowing {r = SetRoster ls} out' out
+               -> AtomSwapped [chHead] out
+    swapAtom : (tgt : QualName) -> (chHead : Heading (SetRoster ls)) -> {0 out : List (Heading (SetRoster ls))}
+            -> Atoms {r = SetRoster ls} [] [] out -> List (AtomSwapped [chHead] out)
+    swapAtom _ _ AtomsNil = []
+    swapAtom tgt chHead {out = hd :: mid} (AtomsSnoc rest a@(AtomRel (MkRelRef q hd _ _))) =
+      let here : List (AtomSwapped [chHead] (hd :: mid))
+          here = if q == tgt
+                   then [MkSwapped (chHead :: mid)
+                           (AtomsSnoc (letsAtoms (Drop ThinId) rest) (AtomLet chHead (MkLetIx 0 Refl)))
+                           (Narrow (byAttrName hd chHead) (Thinned ThinId))]
+                   else []
+          there = map (\(MkSwapped out' rest' nr) =>
+                        MkSwapped (hd :: out') (AtomsSnoc rest' (letsAtom (Drop ThinId) a)) (NKeep nr))
+                      (swapAtom tgt chHead rest) in
+      here ++ there
+    swapAtom tgt chHead {out = hd :: _} (AtomsSnoc rest a) =
+      map (\(MkSwapped out' rest' nr) =>
+            MkSwapped (hd :: out') (AtomsSnoc rest' (letsAtom (Drop ThinId) a)) (NKeep nr))
+          (swapAtom tgt chHead rest)
+    swapAtom tgt chHead {out = bh :: _} (AtomsBuiltin rest b prf) =
+      concatMap (\(MkSwapped out' rest' nr) =>
+        case strengthenBuiltin nr b of
+          StrongBuiltin b' => [MkSwapped (bh :: out') (AtomsBuiltin rest' b' prf) (NKeep nr)]
+          BuiltinReadsDropped => [])
+        (swapAtom tgt chHead rest)
+    -- the stored keys an arm's positive read of `ch.target` reaches on a PK-only DELETE whose key columns don't directly
+    -- name the stored key: replace the deleted table atom in the arm with `AtomLet ch.head`, keeping all predicates over
+    -- the deleted PK columns (a sound superset of the affected keys)
+    armLeaveReach : Nat -> ChangedRows (SetRoster ls) -> Outcome (List (Reach {r = SetRoster ls} st.kh))
+    armLeaveReach arm (MkChangedRows tgt chHead chRows _) = case indexList arm st.arms of
+      Missing => refuseAt st.at (NotImplemented MaintainKeyUnread)
+      Found (ArmAsIs t) => case leaveTerms st.hd t of
+        [] => refuseAt st.at (NotImplemented MaintainKeyUnread)
+        ms => Done (map (\m => KeysReach (mkLet m (mkJoin st.kh (AtomsSnoc AtomsNil (AtomLet st.hd (MkLetIx 0 Refl))) [] st.keyProj SetHead))) ms)
+      Found (ArmThrough b t p _) => case leaveTerms b t of
+        [] => refuseAt st.at (NotImplemented MaintainKeyUnread)
+        ms => Done (map (\m => KeysReach (mkLet m (mkLet (mkJoin st.hd (AtomsSnoc AtomsNil (AtomLet b (MkLetIx 0 Refl))) [] p BagHead)
+                                                   (mkJoin st.kh (AtomsSnoc AtomsNil (AtomLet st.hd (MkLetIx 0 Refl))) [] st.keyProj SetHead)))) ms)
+      where
+        leaveTerms : (h : Heading (SetRoster ls)) -> Tested {r = SetRoster ls} h -> List (Rel {r = SetRoster ls} [] [] h)
+        leaveTerms h t = concatMap (\(MkSwapped _ atoms' nr) =>
+          case strengthenProj nr t.proj of
+            StrongProj p' =>
+              let sel' = strongConjuncts nr t.sel
+                  base' = foldl (testOn h) (mkJoin h atoms' sel' p' BagHead) t.tests in
+              [mkLet chRows base']
+            ProjReadsDropped => []) (swapAtom tgt chHead t.atoms)
+    -- the stored keys an arm's existence test on `ch.target` reaches when `ch.rows` arrive or leave: fold `AtomLet
+    -- ch.head` directly into the arm's own match region under the test's narrowed conjuncts so `ch.rows` seeds the join
+    -- and every table in the arm is sought by key (never an unbound whole scan)
+    armTestReach : Nat -> ChangedRows (SetRoster ls) -> Outcome (List (Reach {r = SetRoster ls} st.kh))
+    armTestReach arm ch = case indexList arm st.arms of
+      Missing => refuseAt st.at (NotImplemented MaintainKeyUnread)
+      Found (ArmAsIs t) => case testMatches st.hd ch t of
+        [] => refuseAt st.at (NotImplemented MaintainKeyUnread)
+        ms => Done (map (\m => KeysReach (mkLet m (mkJoin st.kh (AtomsSnoc AtomsNil (AtomLet st.hd (MkLetIx 0 Refl))) [] st.keyProj SetHead))) ms)
+      Found (ArmThrough b t p _) => case testMatches b ch t of
+        [] => refuseAt st.at (NotImplemented MaintainKeyUnread)
+        ms => Done (map (\m => KeysReach (mkLet m (mkLet (mkJoin st.hd (AtomsSnoc AtomsNil (AtomLet b (MkLetIx 0 Refl))) [] p BagHead)
+                                                   (mkJoin st.kh (AtomsSnoc AtomsNil (AtomLet st.hd (MkLetIx 0 Refl))) [] st.keyProj SetHead)))) ms)
+      where
+        matchOne : (h : Heading (SetRoster ls)) -> (ch : ChangedRows (SetRoster ls)) -> Tested {r = SetRoster ls} h
+                -> List (SideTest {r = SetRoster ls} h) -> SideTest {r = SetRoster ls} h -> List (Rel {r = SetRoster ls} [] [] h)
+        matchOne h (MkChangedRows tgt chHead chRows _) t others (MkSideTest _ testTh testRel testConj _) =
+          if relRefName testRel == tgt
+            then let narrowed = strongConjuncts (Narrow (byAttrName testTh chHead) (NKeep (Thinned ThinId))) testConj in
+                 case narrowed of
+                   [] => []
+                   (_ :: _) =>
+                     let sub = SubstKeep (SubstRow t.proj (SubstThin (thinToAtoms t.atoms)))
+                         conj' = map (substExpr sub) narrowed
+                         atoms' = AtomsSnoc (letsAtoms (Drop ThinId) t.atoms) (AtomLet chHead (MkLetIx 0 Refl))
+                         sel' = map (thinExpr (Drop ThinId)) t.sel ++ conj'
+                         proj' = thinProj (Drop ThinId) t.proj
+                         base' = foldl (testOn h) (mkJoin h atoms' sel' proj' BagHead) others in
+                     [mkLet chRows base']
+            else []
+        testMatches : (h : Heading (SetRoster ls)) -> (ch : ChangedRows (SetRoster ls)) -> Tested {r = SetRoster ls} h
+                   -> List (Rel {r = SetRoster ls} [] [] h)
+        testMatches h ch t = go [] t.tests
+          where
+            go : List (SideTest {r = SetRoster ls} h) -> List (SideTest {r = SetRoster ls} h) -> List (Rel {r = SetRoster ls} [] [] h)
+            go _ [] = []
+            go prev (x :: xs) = matchOne h ch t (reverse prev ++ xs) x ++ go (x :: prev) xs
+    byKey : ChangedRows (SetRoster ls) -> KeyRead (SetRoster ls) -> Outcome (List (Reach {r = SetRoster ls} st.kh))
+    byKey ch (NotKeyed Positively arm) = case ch.go of
+      Arrive => armArrivals arm ch
+      Leave => armLeaveReach arm ch
+      _ => refuseAt st.at (NotImplemented MaintainKeyUnread)
+    byKey ch (NotKeyed Negatively arm) = case ch.go of
+      Arrive => armTestReach arm ch
+      Leave => armTestReach arm ch
+      _ => refuseAt st.at (NotImplemented MaintainKeyUnread)
     byKey ch (KeyedBy cells) =
       let assoc = zip (map attributeName st.keyAttrs) cells in
-      if any (\c => case c of { FromColumn n => elem n (setsOf ch.go); FromLiteral _ _ => False }) cells
+      if any (\c => any (\n => elem n (setsOf ch.go)) (cellCols c)) cells
         then refuseAt st.at (NotImplemented MaintainKeyUnread)
       else case projNamed (attributes st.kh) (\u => case lookupAssoc u assoc of
-               Found (FromColumn rn) => case lookupColNamed ch.head rn of
-                 ColFound t ix => Found (MkAnyExpr t (ECol (MkRowIx 0 Refl) ix))
-                 ColMissing => Missing
-               Found (FromLiteral t l) => Found (MkAnyExpr t (ELit t l))
+               Found cell => evalKeyCellAt ch.head (MkRowIx 0 Refl) cell
                Missing => Missing) of
-        Missing => refuseAt st.at (NotImplemented MaintainKeyUnread)
-        Found proj => Done (KeysReach (probeOn ch.rows (mkJoin st.kh (AtomsSnoc AtomsNil (AtomLet ch.head (MkLetIx 0 Refl))) [] proj SetHead)))
-    -- a read naming some key columns, by a change that only takes rows from the arm: the stored rows it can take, the
-    -- table's rows equal to the change's rows at those columns (a seek of the table by them), at their keys
-    byKey ch (PartlyKeyed sign named) =
-      if not (onlyTakes sign ch.go) then refuseAt st.at (NotImplemented MaintainKeyUnread)
-      else case everyFound (heldAt ch) named of
-        Missing => refuseAt st.at (NotImplemented MaintainKeyUnread)
-        Found eqs =>
-          Done (KeysReach (probeOn ch.rows (mkJoin st.kh (AtomsSnoc (AtomsSnoc AtomsNil (AtomLet ch.head (MkLetIx 0 Refl))) (AtomRel st.table))
-                                  eqs (substProj (SubstThin (Keep (Drop ThinId))) st.keyProj) SetHead)))
+        Found proj => Done [KeysReach (probeOn ch.rows (mkJoin st.kh (AtomsSnoc AtomsNil (AtomLet ch.head (MkLetIx 0 Refl))) [] proj SetHead))]
+        Missing => case ch.go of
+          -- PK-only DELETE where a stored key attribute reads a non-PK column absent from `ch.head`: seek `st.table`
+          -- on every key cell that `ch.head` does supply.
+          Leave => case filterMapLookup (heldAt ch) (indexed cells) of
+            [] => refuseAt st.at (NotImplemented MaintainKeyUnread)
+            eqs => Done [KeysReach (probeOn ch.rows (mkJoin st.kh (AtomsSnoc (AtomsSnoc AtomsNil (AtomLet ch.head (MkLetIx 0 Refl))) (AtomRel st.table))
+                                    eqs (substProj (SubstThin (Keep (Drop ThinId))) st.keyProj) SetHead))]
+          _ => refuseAt st.at (NotImplemented MaintainKeyUnread)
+    -- a read naming some key columns: when the change only takes rows from the arm, seek the stored rows equal to the
+    -- change's at those columns (falling back to `armLeaveReach` when a PK-only DELETE omits a named non-PK column);
+    -- when positive rows arrive, evaluate the arm with `ch.rows` plugged in (`armArrivals`); when a negative read loses
+    -- rows, run `armTestReach`; when a positive update preserves the named columns, combine both
+    byKey ch (PartlyKeyed sign arm named) =
+      if any (\(_, c) => any (\n => elem n (setsOf ch.go)) (cellCols c)) named
+        then refuseAt st.at (NotImplemented MaintainKeyUnread)
+      else if onlyTakes sign ch.go then
+        case filterMapLookup (heldAt ch) named of
+          eqs@(_ :: _) =>
+            Done [KeysReach (probeOn ch.rows (mkJoin st.kh (AtomsSnoc (AtomsSnoc AtomsNil (AtomLet ch.head (MkLetIx 0 Refl))) (AtomRel st.table))
+                                    eqs (substProj (SubstThin (Keep (Drop ThinId))) st.keyProj) SetHead))]
+          [] => case (sign, ch.go) of
+            (Positively, Leave) => armLeaveReach arm ch
+            (Negatively, Arrive) => armTestReach arm ch
+            _ => refuseAt st.at (NotImplemented MaintainKeyUnread)
+      else case (sign, ch.go) of
+        (Positively, Arrive) => armArrivals arm ch
+        (Negatively, Leave) => armTestReach arm ch
+        (Positively, SetTo _) =>
+          case everyFound (heldAt ch) named of
+            Missing => refuseAt st.at (NotImplemented MaintainKeyUnread)
+            Found eqs =>
+              let taken = KeysReach (probeOn ch.rows (mkJoin st.kh (AtomsSnoc (AtomsSnoc AtomsNil (AtomLet ch.head (MkLetIx 0 Refl))) (AtomRel st.table))
+                                      eqs (substProj (SubstThin (Keep (Drop ThinId))) st.keyProj) SetHead)) in
+              mapOutcome (taken ::) (armArrivals arm ch)
+        _ => refuseAt st.at (NotImplemented MaintainKeyUnread)
     -- a test binding its tested columns to constants (den's pause target): it reaches its arm's rows wherever a changed
     -- row holds those constants, the rows of the arm's group (armGroup), which its call locks whole. A change that only
     -- takes rows from the arm (an insert into an antijoin's inner side) reaches the stored rows of the group (a seek of
@@ -5026,7 +5262,7 @@ reachedKeys ls st ch =
           [] => refuseAt st.at (NotImplemented MaintainKeyUnread)
           g@(x :: xs) => case indexWhere (\h => h == (x ::: xs)) st.groups of
             Missing => Internal (MkIce InPlanCatalogue (Missed (LookupMember MKey (SubjectRelation st.rel))))
-            Found group => mapOutcome (GroupReach group) (if onlyTakes sign ch.go then takes g else refills a)
+            Found group => mapOutcome (\r => [GroupReach group r]) (if onlyTakes sign ch.go then takes g else refills a)
       where
         takes : List (Nat, ScalarTy (SetRoster ls), Literal) -> Outcome (Rel {r = SetRoster ls} [] [] st.kh)
         takes g = case (everyFound (changeHeld ch) (forget held), everyFound (tableHeld ch) g) of
@@ -5142,7 +5378,7 @@ maintenanceReady deps ls cascades st =
                  Found os => gatherAll (\n => let t = asRows st.hd (rowsOf n) in mapOutcome (ChangedReady st.rel target st.hd st.key os t) (demands path t)) rows
                  Missing => Done []) $ \changes =>
       andThen (gatherAll (\n => case unheldRows st.hd st.table st.keys n of
-                                Found t => mapOutcome (AddedReady st.rel st.hd t) (demands path t)
+                                Found t => mapOutcome (AddedReady st.rel st.hd (case st.rep of { Multiplicity => SkipConflict; _ => RefuseConflict }) t) (demands path t)
                                 Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MKey (SubjectRelation st.rel)))) rows) $ \adds =>
       Done (MkMaintenanceReady st.rel st.at st.kh (removes ++ changes ++ adds) cascades st.groups st.hd st.hooks)
     _ => Internal (MkIce InPlanCatalogue (PastItsEnd MKey (SubjectRelation st.rel)))
@@ -5153,17 +5389,19 @@ maintenanceReady deps ls cascades st =
     demands : DeclPath -> Rel {r = SetRoster ls} [] [] h -> Outcome (List (SeekDemand (schemaOf ls)))
     demands path t = demandsOfRel (schemaOf ls) deps noScans path st.at t
 
-||| The keyed stored relations some write maintains (Analysis.Storage.StoragePlan's maintenance), each once, at its node.
-maintainedRelations : StoragePlan -> List (QualName, JsonPath)
+||| The keyed or multiplicity stored relations some write maintains (Analysis.Storage.StoragePlan's maintenance), each
+||| once, at its node.
+maintainedRelations : StoragePlan -> List (QualName, JsonPath, MultiplicityRep)
 maintainedRelations sp = nubBy (\a, b => fst a == fst b) (concatMap (\(_, plan) => concatMap keyed plan) sp.maintenance)
   where
-    keyed : MaintenanceAction -> List (QualName, JsonPath)
-    keyed (Maintain rel at Keyed _) = [(rel, at)]
+    keyed : MaintenanceAction -> List (QualName, JsonPath, MultiplicityRep)
+    keyed (Maintain rel at Keyed _) = [(rel, at, Keyed)]
+    keyed (Maintain rel at Multiplicity _) = [(rel, at, Multiplicity)]
     keyed _ = []
 
 ||| A write's maintenance made ready (Analysis.Storage.maintenanceOf, in its order, dependencies first): for each keyed
-||| stored relation it changes, a call of the relation's maintenance with the keys each of its changes reaches. A counted
-||| relation's kernel and a denial constraint's delta check are refused at their node.
+||| or multiplicity stored relation it changes, a call of the relation's maintenance with the keys each of its changes
+||| reaches. A group-counted aggregate's kernel and a denial constraint's delta check are refused at their node.
 callsReady : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> StoragePlan -> (WriteIR (SetRoster ls))
           -> List (ChangeReady {r = SetRoster ls} (schemaOf ls)) -> Outcome (List (CallReady {r = SetRoster ls} (schemaOf ls)))
 callsReady deps ls facts sp w changes = mapOutcome flatten (gatherAll action (maintenanceOf sp w.path))
@@ -5174,9 +5412,9 @@ callsReady deps ls facts sp w changes = mapOutcome flatten (gatherAll action (ma
       andThen (mapOutcome flatten (gatherAll (\c => reachedKeys ls st (changedRows c)) changes)) $ \reached =>
       callsOf st reached (writeTerm (schemaOf ls) facts deps noScans w.path w.at)
     action : MaintenanceAction -> Outcome (List (CallReady {r = SetRoster ls} (schemaOf ls)))
-    action (Maintain rel at Keyed _) = andThen (storedRel ls rel at) calls
+    action (Maintain rel at Keyed _) = andThen (storedRel ls rel at Keyed) calls
+    action (Maintain rel at Multiplicity _) = andThen (storedRel ls rel at Multiplicity) calls
     action (Maintain _ at GroupCount _) = refuseAt at (NotImplemented MaintainCountedRelation)
-    action (Maintain _ at Multiplicity _) = refuseAt at (NotImplemented MaintainCountedRelation)
     action (CheckDenial _ at _ _) = refuseAt at (NotImplemented MaintainDenialCheck)
 
 ||| A stored relation's calls of its dependents' maintenance (each maintained stored relation whose definition reads its
@@ -6107,7 +6345,7 @@ planKernel names sp sz site params hooked (ChangedReady rel t hd key others rows
 -- a kernel's target seek is its key's, never a candidate: one the pruned plan lost is the usage walk's miss
 planKernel _ _ _ site _ _ (RemovedReady _ _ _ _ _ _) (Lost _) = Internal (MkIce InPlanCatalogue (Disagreed SeekPruned (SubjectDecl site.path)))
 planKernel _ _ _ site _ _ (ChangedReady _ _ _ _ _ _ _) (Lost _) = Internal (MkIce InPlanCatalogue (Disagreed SeekPruned (SubjectDecl site.path)))
-planKernel names sp sz site params hooked (AddedReady rel hd rows ds) ss =
+planKernel names sp sz site params hooked (AddedReady rel hd conflict rows ds) ss =
   let (mine, rest) = splitSeeks {xs = ds} ss in
   andThen (rowsPlanned names sp sz site ds mine rows) $ \(pr, occs) =>
   case map (\a => catAttribute sp.catalogue a.attributeName) (attributes hd) of
@@ -6115,7 +6353,7 @@ planKernel names sp sz site params hooked (AddedReady rel hd rows ds) ss =
     (c :: more) =>
       mapOutcome (\st => ((InsertAdded, st), rest))
         (dmlStmt site.path sp.watched (paramSpelling sp WriterClaims params) occs pr
-           (DmlInsert (catTable sp.catalogue rel) (c ::: more) RefuseConflict (hookColumns 0 hooked) AsPlanned))
+           (DmlInsert (catTable sp.catalogue rel) (c ::: more) conflict (hookColumns 0 hooked) AsPlanned))
 
 planKernels : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> PlanSite
            -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (hooked : List SqlIdent) -> (ks : List (KernelReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)}
@@ -6528,7 +6766,7 @@ planCatalogue ls ap sp indexName iv laws =
   siftAll (pubKeyReady deps ls anyTx) derivedPublications $ \keyed =>
   let keyeds = concat keyed in
   -- a stored relation's maintenance calls its dependents', so they are made ready together, every refusal gathered
-  andThen (gatherAll (\(rel, at) => mapOutcome (\st => { hooks := hooksOn rowHooks rel } st) (storedRel ls rel at)) (maintainedRelations storage)) $ \sts =>
+  andThen (gatherAll (\(rel, at, rep) => mapOutcome (\st => { hooks := hooksOn rowHooks rel } st) (storedRel ls rel at rep)) (maintainedRelations storage)) $ \sts =>
   andThen (gatherAll (\st => andThen (cascadesOf deps ls anyTx sts st) (\cs => maintenanceReady deps ls cs st)) sts) $ \unordered =>
   andThen (calleesFirst unordered) $ \mrs =>
   andThen (guardLocks (concatMap (guardSources . admission) wrs) prior) $ \rp =>

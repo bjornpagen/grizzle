@@ -100,7 +100,7 @@ export
 kernelOf : MultiplicityRep -> NonEmpty KernelStatement
 kernelOf Keyed = MkNonEmpty DeleteRemoved [UpdateChanged, InsertAdded]
 kernelOf GroupCount = MkNonEmpty AddWeights [DropZeros, InsertNew]
-kernelOf Multiplicity = MkNonEmpty AddWeights [DropZeros, InsertNew]
+kernelOf Multiplicity = MkNonEmpty DeleteRemoved [UpdateChanged, InsertAdded]
 
 ||| The node of the description an action serves.
 export
