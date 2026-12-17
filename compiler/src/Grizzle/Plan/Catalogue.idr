@@ -4452,7 +4452,7 @@ lockingPairs s at path k =
   if not (andB (all plain (neToList pairs))
             (andB (length (nub parentAts) == length parentAts) (length (nub childAts) == length childAts)))
     then refuseAt at (NotImplemented PlanLockingProbe)
-    else mapOutcome (\eqs => (pairs, MkSeekDemand (checkParent k) eqs NoRange [] TargetRow path at []))
+    else mapOutcome (\eqs => (pairs, MkSeekDemand (checkParent k) eqs NoRange [] TargetRow path at [] BtreeSeek))
            (columnsAt s (checkParent k) (map cast parentAts))
   where
     plain : ProbePair -> Bool
@@ -4551,7 +4551,7 @@ lockedLeavers deps ls facts w irs paired k lock =
           andThen (columnsAt (schemaOf ls) (checkChild k) (map (cast . (.childAt)) (neToList pairs))) $ \childEqs =>
           mapOutcome (\query => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) (declName (envOf (schemaOf ls)) (checkChild k)) c.inputHeading query
                                (LocksParents (checkParent k) parentSeek (MkNonEmpty v vs) (neMap (.parentAt) pairs) parentRows lock
-                                  (ChildrenAnswer (checkChild k) (MkSeekDemand (checkChild k) childEqs NoRange [] TargetRow w.path w.at [])
+                                  (ChildrenAnswer (checkChild k) (MkSeekDemand (checkChild k) childEqs NoRange [] TargetRow w.path w.at [] BtreeSeek)
                                      (MkNonEmpty cp cps) childRows)))
             (writeTerm (schemaOf ls) facts deps noScans w.path w.at c.input)
         _ => refuseAt w.at (NotImplemented PlanChildrenProbe)
@@ -4574,9 +4574,9 @@ lockedLeavers deps ls facts w irs paired k lock =
                   andThen (columnsAt (schemaOf ls) (checkParent k) (map cast pkPos)) $ \pkEqs =>
                   andThen (columnsAt (schemaOf ls) (checkChild k) (map (cast . (.childAt)) pkPairs)) $ \childKeyEqs =>
                   mapOutcome (\query => MkProbeReady (declaredRef (schemaOf ls) (checkPath k)) (declName (envOf (schemaOf ls)) (checkChild k)) kh query
-                                       (LocksParents (checkParent k) (MkSeekDemand (checkParent k) pkEqs NoRange [] TargetRow w.path w.at [])
+                                       (LocksParents (checkParent k) (MkSeekDemand (checkParent k) pkEqs NoRange [] TargetRow w.path w.at [] BtreeSeek)
                                           (MkNonEmpty lv lvs) (neMap (.parentAt) pairs) parentRows lock
-                                          (KeyedChildrenAnswer (checkChild k) (MkSeekDemand (checkChild k) childKeyEqs NoRange [] TargetRow w.path w.at [])
+                                          (KeyedChildrenAnswer (checkChild k) (MkSeekDemand (checkChild k) childKeyEqs NoRange [] TargetRow w.path w.at [] BtreeSeek)
                                              (MkNonEmpty kv kvs) (neMap (\pr => (pr.childAt, pr.parentAt)) pairs) childRows)))
                     (writeTerm (schemaOf ls) facts deps noScans w.path w.at keyTerm)
                 _ => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation parent)))
@@ -6113,7 +6113,7 @@ record KeyTarget (0 s : CheckedSchema) where
   at : JsonPath
 
 keyDemand : KeyTarget s -> SeekDemand s
-keyDemand t = MkSeekDemand t.rel (t.k :: t.ks) NoRange [] TargetRow t.origin t.at []
+keyDemand t = MkSeekDemand t.rel (t.k :: t.ks) NoRange [] TargetRow t.origin t.at [] BtreeSeek
 
 ||| One statement of a stored relation's keyed kernel made ready: its rows' term and the demands its plan reads (a
 ||| keyed one's target seek first).
@@ -7954,25 +7954,45 @@ planCatalogue ls ap sp indexName iv laws =
   andThen (calleesFirst unordered) $ \mrs =>
   andThen (guardLocks (concatMap (guardSources . admission) wrs) prior) $ \rp =>
   siftAll (writeDemands (schemaOf ls)) (writes (logicalPrograms ls)) $ \targets =>
-  let ws = concat targets in
+  let ws = concat targets
+      allDs = allDemands rds (releaseDemands rels (releaseDemands pubs (releaseDemands fls (pubKeyDemands keyeds (maintenancesDemands mrs (writesDemands wrs (ws ++ laws))))))) in
   andThen (planIndexes (schemaOf ls) deps (allDemands rds (releaseDemands rels (releaseDemands pubs (releaseDemands fls (pubKeyDemands keyeds (maintenancesDemands mrs (writesDemands wrs (ws ++ laws))))))))) $ \(MkPlanned ixp seeks) =>
   andThen (statementsOn sp indexName iv sz cat rp rds rels pubs fls keyeds mrs wrs ws laws ixp seeks) $ \first =>
   -- the plan planned every probe an atom could make; the statements chose one each. A planned index none of them seeks
   -- would cost every write its maintenance: the plan is cut to the sought ones (its keys kept) and the statements planned
   -- against it again, each candidate it no longer serves lost. They choose as they did (each access costs what it did,
   -- seeks the index it did, and only accesses no statement chose are gone), which the check of the second round holds.
-  case unusedIndexes ixp (usedBy first) of
+  case unusedIndexes ixp (usedBy allDs first) of
     [] => Done first
     (_ :: _) =>
-      let pruned = prunedPlan ixp (usedBy first) in
+      let pruned = prunedPlan ixp (usedBy allDs first) in
       andThen (statementsOn sp indexName iv sz cat rp rds rels pubs fls keyeds mrs wrs ws laws pruned
                  (reseek pruned (allDemands rds (releaseDemands rels (releaseDemands pubs (releaseDemands fls (pubKeyDemands keyeds (maintenancesDemands mrs (writesDemands wrs (ws ++ laws)))))))))) $ \second =>
-      mapOutcome (const second) (everyIndexSought (schemaOf ls) pruned (usedBy second))
+      mapOutcome (const second) (everyIndexSought (schemaOf ls) pruned (usedBy allDs second))
   where
+    -- A disjunctive `Contains` demand (`title OR identifier`) is chosen via its lead column's `TrigramIndex`, while
+    -- PostgreSQL's BitmapOr scans every companion column's `TrigramIndex` beside it. Retain every companion
+    -- `TrigramIndex` of each chosen trigram seek so `prunedPlan` never drops another arm's GIN index.
+    expandTrigramCompanions : IndexPlan (schemaOf ls) -> List (SeekDemand (schemaOf ls)) -> List (Index (schemaOf ls)) -> List (Index (schemaOf ls))
+    expandTrigramCompanions plan ds used = used ++ concatMap companionsOf ds
+      where
+        isTrigramOn : (rg : Decl (envOf (schemaOf ls)) KRelation) -> Column (schemaOf ls) rg -> Index (schemaOf ls) -> Bool
+        isTrigramOn rg col (MkIndex q (MkNonEmpty c []) (TrigramIndex _)) = case decEq q rg of
+          Yes Refl => c == col
+          No _ => False
+        isTrigramOn _ _ _ = False
+
+        companionsOf : SeekDemand (schemaOf ls) -> List (Index (schemaOf ls))
+        companionsOf d = case (d.seekKind, d.eqCols) of
+          (TrigramSeek comps, [c0]) =>
+            if any (isTrigramOn d.demandRel c0) used
+              then concatMap (\comp => filter (isTrigramOn d.demandRel comp) plan.indexes) comps
+              else []
+          _ => []
     -- the indexes a planned catalogue's statements and its law probes seek (every law seek: each is a law statement's
     -- table probe, Lower.LoadLaws.bindNeeds)
-    usedBy : (pc : PlannedCatalogue {r = SetRoster ls} (schemaOf ls) ap ** Seeks (catalogueIndexes pc) laws) -> List (Index (schemaOf ls))
-    usedBy (pc ** lawSeeks) = catalogueSeekIndexes pc ++ seekIndexes lawSeeks
+    usedBy : List (SeekDemand (schemaOf ls)) -> (pc : PlannedCatalogue {r = SetRoster ls} (schemaOf ls) ap ** Seeks (catalogueIndexes pc) laws) -> List (Index (schemaOf ls))
+    usedBy ds (pc ** lawSeeks) = expandTrigramCompanions (catalogueIndexes pc) ds (catalogueSeekIndexes pc ++ seekIndexes lawSeeks)
     -- each publication of a derived relation, by its name and its relation's: its source view reads the relation's every
     -- row as the publisher
     derivedPublications : List (QualName, QualName)

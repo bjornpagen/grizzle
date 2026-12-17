@@ -65,7 +65,8 @@ data Kw
   -- the stored CONNECT grant's catalog aliases, spelled as every committed snapshot holds them (Ddl.CodecRead.checkGrant)
   | KAliasD | KAliasA | KAliasR
   | KLoCreate | KLoCreat | KLoFromBytea | KLowrite | KLoPut | KLoTruncate | KLoTruncate64 | KLoUnlink | KLoImport
-  | KInteger | KDisable | KDrop | KValidate | KValid | KColumn | KRename | KExtension | KBtreeGist | KExtname
+  | KInteger | KDisable | KDrop | KValidate | KValid | KColumn | KRename | KExtension | KBtreeGist | KPgTrgm | KExtname
+  | KGinTrgmOps | KFastupdate | KOffWord | KLike | KEscape
   -- the owner fence's catalogue reads
   | KPgNamespace | KPgClass | KPgProc | KPgType | KPgDepend | KNspname | KNspowner | KRelnamespace | KRelowner
   | KRelkind | KPronamespace | KProowner | KTypnamespace | KTypowner | KTyprelid | KTypelem | KObjid | KDeptype
@@ -439,12 +440,19 @@ kwText KRename = "RENAME"
 kwText KExtension = "EXTENSION"
 kwText KExtname = "extname"
 kwText KBtreeGist = "btree_gist"
+kwText KPgTrgm = "pg_trgm"
+kwText KGinTrgmOps = "gin_trgm_ops"
+kwText KFastupdate = "fastupdate"
+kwText KOffWord = "off"
+kwText KLike = "LIKE"
+kwText KEscape = "ESCAPE"
 
 ||| An extension's name, the keyword CREATE EXTENSION and pg_extension.extname spell.
 export
 extensionKw : Extension -> Kw
 extensionKw BtreeGist = KBtreeGist
 extensionKw PgVector = KVector
+extensionKw PgTrgm = KPgTrgm
 
 -- A hexadecimal digit, of a number below 16.
 hexDigit : Int -> Char
@@ -750,7 +758,8 @@ export
 identList : List SqlIdent -> Sql
 identList is = commaSep (map ident is)
 
--- pgvector's type and operator, qualified by the schema it is installed in, so they resolve under any search_path
+-- The shared extensions schema, so extension types, operators and operator classes resolve under any search_path.
+export
 extensions : Sql
 extensions = ident (spell (Fixed ExtensionsSchema))
 
@@ -1178,6 +1187,7 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
     expr (EEqAny a b) = (at PBetween a <~> op OpEq <~> kw KAny <~> parens (fst (expr b)), PCmp)
     expr (EInList a (b ::: bs)) = (at POp a <~> kw KIn <~> parens (commaSep (fst (expr b) :: args bs)), PBetween)
     expr (EBetween a lo hi) = (at POp a <~> kw KBetween <~> at POp lo <~> kw KAnd <~> at POp hi, PBetween)
+    expr (ELike s pat esc) = (at POp s <~> kw KLike <~> at POp pat <~> kw KEscape <~> at POp esc, PBetween)
     expr (EIsNfc e) = (at PBetween e <~> kws [KIs, KNfc, KNormalized], PIs)
     expr (ERunning a ps (o ::: os)) = (running a <~> window ps o os [KCurrent, KRow], PAtom)
     expr (ERunningBefore a ps (o ::: os)) = (running a <~> window ps o os [], PAtom)
@@ -2170,6 +2180,7 @@ mutual
   noAggExpr (EEqAny a b) = noAggExpr a && noAggExpr b
   noAggExpr (EInList e (a ::: as)) = noAggExpr e && noAggExpr a && noAggExprs as
   noAggExpr (EBetween e a b) = noAggExpr e && noAggExpr a && noAggExpr b
+  noAggExpr (ELike e a b) = noAggExpr e && noAggExpr a && noAggExpr b
   noAggExpr (EIsNfc e) = noAggExpr e
   noAggExpr _ = False
 

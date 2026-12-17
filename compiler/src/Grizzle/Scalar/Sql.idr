@@ -289,7 +289,14 @@ textSql Utf16Length [a] = done (EBinOp OpAdd (cat FnCharLength [a]) (cat FnRegex
 textSql Concat [a, b] = done (EBinOp OpConcat a b)
 textSql StartsWith [a, b] = done (cat FnStartsWith [a, b])
 textSql EndsWith [a, b] = done (EBinOp OpEq (cat FnRight [a, cat FnCharLength [b]]) b)
-textSql Contains [a, b] = done (EBinOp OpGt (cat FnStrpos [a, b]) (int 0))
+-- Escaped LIKE (`%<escaped>%` with ESCAPE '\'): escapes `\`, `%` and `_` (backslash first) so every character of `b`
+-- matches literally under C.UTF-8 (agreeing with `strpos(a, b) > 0` for all strings, including `""`, wildcards,
+-- backslashes and multibyte UTF-8) while matching pg_trgm's `gin_trgm_ops` directly.
+textSql Contains [a, b] =
+  let esc = text "\\"
+      escaped = cat FnReplace [cat FnReplace [cat FnReplace [b, esc, text "\\\\"], text "%", text "\\%"], text "_", text "\\_"]
+      pat = EBinOp OpConcat (EBinOp OpConcat (text "%") escaped) (text "%")
+   in done (ELike a pat esc)
 textSql Translate [a, f, t] = done (cat FnTranslate [a, f, t])
 textSql LowerAscii [a] = done (lowerAsciiSql a)
 textSql Lowercase [a] = done (lowercaseSql a)

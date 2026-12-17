@@ -130,6 +130,7 @@ advanceView live (AddNotValid _) = Right live
 advanceView live (ValidateConstraint _) = Right live
 advanceView live (DropConstraint _ _) = Right live
 advanceView live (CreateIndexPlain _) = Right live
+advanceView live (CreateIndexOnline _) = Right live
 advanceView live (AddForeignKeyValid _) = Right live
 advanceView live (AddColumn _ _ _ _ _ _) = Right live
 advanceView live (DropDefault _ _) = Right live

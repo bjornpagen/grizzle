@@ -504,6 +504,7 @@ mutual
   exprRefs (EEqAny a b)                 acc = exprRefs a (exprRefs b acc)
   exprRefs (EInList a (b ::: bs))       acc = exprRefs a (exprRefs b (exprsRefs bs acc))
   exprRefs (EBetween a b c)             acc = exprRefs a (exprRefs b (exprRefs c acc))
+  exprRefs (ELike a b c)                acc = exprRefs a (exprRefs b (exprRefs c acc))
   exprRefs (EIsNfc e)                   acc = exprRefs e acc
   exprRefs (ERunning a ps (MkOrderItem e _ ::: os)) acc = runningRefs a (exprsRefs ps (exprRefs e (ordersRefs os acc)))
   exprRefs (ERunningBefore a ps (MkOrderItem e _ ::: os)) acc = runningRefs a (exprsRefs ps (exprRefs e (ordersRefs os acc)))

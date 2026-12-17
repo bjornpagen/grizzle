@@ -57,6 +57,7 @@ mutual
   rExpr f (EEqAny a b) = EEqAny <$> rExpr f a <*> rExpr f b
   rExpr f (EInList a bs) = EInList <$> rExpr f a <*> rExprs1 f bs
   rExpr f (EBetween a b c) = EBetween <$> rExpr f a <*> rExpr f b <*> rExpr f c
+  rExpr f (ELike a b c) = ELike <$> rExpr f a <*> rExpr f b <*> rExpr f c
   rExpr f (EIsNfc e) = EIsNfc <$> rExpr f e
   rExpr f (ERunning a ps os) = ERunning <$> rRunning f a <*> rExprs f ps <*> rOrders1 f os
   rExpr f (ERunningBefore a ps os) = ERunningBefore <$> rRunning f a <*> rExprs f ps <*> rOrders1 f os

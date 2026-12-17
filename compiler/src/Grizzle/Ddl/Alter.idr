@@ -108,6 +108,9 @@ data DdlChange : (0 ev : Evidence) -> Type where
   ||| An index built in the transaction (SHARE on its table while it builds): safe only on a table the same
   ||| transaction created, which no other session sees; the gate refuses it on any other.
   CreateIndexPlain         : IndexObj -> DdlChange ev
+  ||| An index built online outside a transaction block (`CREATE [UNIQUE] INDEX CONCURRENTLY`, SHARE UPDATE EXCLUSIVE
+  ||| on its table): safe on an already-existing table, emitted in its own `-- grizzle: no-transaction` SQL file.
+  CreateIndexOnline        : IndexObj -> DdlChange ev
   ||| A foreign key added and validated at once (both tables scanned): safe only where both tables are the
   ||| transaction's own; the gate refuses it on any other.
   AddForeignKeyValid       : ForeignKeyObj -> DdlChange ev
@@ -191,6 +194,7 @@ printChange (AlterLoginLimit (MkRoleObj n PsqlLoginRole s) IsPsqlLogin) =
     [render (kws [KAlter, KRole] <~> ident n <~> psqlStatementTimeout s.statementTimeoutMillis)]
 printChange (DropConstraint t n)        = one (alterTable t (kws [KDrop, KConstraint] <~> ident n))
 printChange (CreateIndexPlain i)        = one (indexSql i)
+printChange (CreateIndexOnline i)       = one (indexSqlConcurrently i)
 printChange (AddForeignKeyValid fk)     = one (foreignKey fk)
 printChange (AddColumn t n ty nn d g)   =
   MkNonEmpty (render (alterTable t (kws [KAdd, KColumn] <~> columnDef (StoredColumn n ty nn Supplied) <~> kw KDefault

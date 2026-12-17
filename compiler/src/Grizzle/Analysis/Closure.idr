@@ -229,6 +229,9 @@ record Region (0 r : Roster) where
   ||| Each comparison its selection states of a term with a literal, the term first: a seek's literal bounds, which a
   ||| partial index's selection is implied by (Analysis.Index).
   literals : List ((Term r), CmpOp, (Constant r))
+  ||| Each `Contains` conjunct (or pure disjunction of `Contains` conjuncts) on columns of one atom whose needles are
+  ||| fixed for the region: `(atomPos, distinct column positions)` served by `pg_trgm` GIN indexes (Analysis.Index).
+  trigrams : List (Bits32, NonEmpty Bits32)
 
 ||| What binds a class for one evaluation of the region: a fixed term, or nothing. A class holding several fixed terms
 ||| takes the first of a constant, a parameter, a claim and an outer column (`fixedRank`); any of them fixes the class
@@ -908,6 +911,52 @@ literalsOf atoms (c :: cs) = case literalComparisonRead c of
   AgainstLiteral a op t v => (termOfExpr atoms a, op, constantOf t v) :: literalsOf atoms cs
   NotAgainstLiteral => literalsOf atoms cs
 
+mutual
+  disjunctsOf : Expr {r} out TyBool -> List (Expr {r} out TyBool)
+  disjunctsOf (EOr a b rest) = disjunctsOf a ++ disjunctsOf b ++ disjunctsList rest
+  disjunctsOf e = [e]
+
+  disjunctsList : List (Expr {r} out TyBool) -> List (Expr {r} out TyBool)
+  disjunctsList [] = []
+  disjunctsList (e :: es) = disjunctsOf e ++ disjunctsList es
+
+gatherLookup : (a -> Lookup b) -> List a -> Lookup (List b)
+gatherLookup _ [] = Found []
+gatherLookup f (x :: xs) = case (f x, gatherLookup f xs) of
+  (Found y, Found ys) => Found (y :: ys)
+  _ => Missing
+
+distinctBits32 : List Bits32 -> List Bits32
+distinctBits32 = go []
+  where
+    go : List Bits32 -> List Bits32 -> List Bits32
+    go acc [] = reverse acc
+    go acc (x :: xs) = if elem x acc then go acc xs else go (x :: acc) xs
+
+pairContains : Atoms {r} renv cenv out -> Args {r} out ts -> Lookup (Bits32, Bits32)
+pairContains atoms (ArgCons subj (ArgCons needle ArgNil)) =
+  case (termOfExpr atoms subj, termOfExpr atoms needle) of
+    (TSlot (MkSlot a c _), TFixed _) => Found (a, c)
+    _ => Missing
+pairContains _ _ = Missing
+
+containsSlot : Atoms {r} renv cenv out -> Expr {r} out TyBool -> Lookup (Bits32, Bits32)
+containsSlot atoms (EApply (FnText Contains) args) = pairContains atoms args
+containsSlot _ _ = Missing
+
+||| Each `Contains` conjunct (or disjunction of `Contains` conjuncts on one atom) whose needles are fixed for the
+||| region: `(atomPos, distinct column positions)` indexable by `pg_trgm`'s `gin_trgm_ops`.
+trigramsOf : Atoms {r} renv cenv out -> List (Expr {r} out TyBool) -> List (Bits32, NonEmpty Bits32)
+trigramsOf _ [] = []
+trigramsOf atoms (c :: cs) = case gatherLookup (containsSlot atoms) (disjunctsOf c) of
+  Found ((a, col) :: rest) =>
+    if all (\(a', _) => a' == a) rest
+      then case distinctBits32 (col :: map snd rest) of
+             (c0 :: more) => (a, MkNonEmpty c0 more) :: trigramsOf atoms cs
+             [] => trigramsOf atoms cs
+      else trigramsOf atoms cs
+  _ => trigramsOf atoms cs
+
 ||| The terms a region's head states, in attribute order.
 headTermsOf : Atoms {r} renv cenv out -> Proj out fs -> List (Term r)
 headTermsOf _ ProjNil = []
@@ -1256,8 +1305,9 @@ closedOf _ (KeyPastArity _ _) =
 ||| terms its head states, every column read off the atoms themselves (`slotTerm`).
 regionOf : Atoms {r} renv cenv out -> List (Expr out TyBool) -> Proj out fs -> (Region r)
 regionOf atoms sel p =
-  MkRegion (map atomOfView (viewAtoms atoms)) (equalitiesOf atoms (concatMap conjuncts sel)) (headTermsOf atoms p)
-           (rangesOf atoms (concatMap conjuncts sel)) (literalsOf atoms (concatMap conjuncts sel))
+  let cs = concatMap conjuncts sel in
+  MkRegion (map atomOfView (viewAtoms atoms)) (equalitiesOf atoms cs) (headTermsOf atoms p)
+           (rangesOf atoms cs) (literalsOf atoms cs) (trigramsOf atoms cs)
 
 ||| The closure of one match region of `q`, at its path: for a pass that walks `q` itself (a Join where a rule stands,
 ||| at `AtRoot` of the Join's own term, or a region a structural walk reaches). The same facts `decompose` gives there.
@@ -1537,6 +1587,14 @@ columnsIn fs s a = map fst (filter (\(_, c) => memberOf c s) (zip (range32 0 (at
 export
 fixedColumns : Facts {r} q at -> (given : List (ClassAt {r} q at)) -> AtomAt {r} q at -> List Bits32
 fixedColumns fs given a = columnsIn fs (availableFrom fs given) a
+
+||| The trigram-indexed column groups of atom `a`: each entry holds the distinct columns of `a` queried together in one
+||| `Contains` conjunct (a single `Contains`, or a disjunction of `Contains` on `a` whose needles are fixed for the
+||| region).
+export
+trigramGroups : Facts {r} q at -> AtomAt {r} q at -> List (NonEmpty Bits32)
+trigramGroups (MkFacts f _ _) a =
+  concatMap (\(atPos, cols) => if atPos == atomPosition a then [cols] else []) f.region.trigrams
 
 ||| The literal bounds of atom `a`'s columns, by position: each comparison the region states of one of its columns with a
 ||| literal, then each column whose class a constant binds, as `= c`. What a seek of `a` knows of its rows before it

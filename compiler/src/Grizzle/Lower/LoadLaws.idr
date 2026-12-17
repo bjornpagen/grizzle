@@ -1062,7 +1062,7 @@ probeFetch = ReadsColumns (MkReadProbe 0 0 BoundAlone []) []
 export
 needDemands : DeclPath -> JsonPath -> List (Need cs) -> List (SeekDemand cs)
 needDemands _ _ [] = []
-needDemands o at (TableNeed _ rg _ _ bound _ :: ns) = MkSeekDemand rg (map fst bound) NoRange [] probeFetch o at [] :: needDemands o at ns
+needDemands o at (TableNeed _ rg _ _ bound _ :: ns) = MkSeekDemand rg (map fst bound) NoRange [] probeFetch o at [] BtreeSeek :: needDemands o at ns
 needDemands o at (StageNeed _ _ _ _ below :: ns) = needDemands o at below ++ needDemands o at ns
 
 ||| Every table probe of a load's law statements, as the demands of the index plan they ask (its seeks, Seeks, come

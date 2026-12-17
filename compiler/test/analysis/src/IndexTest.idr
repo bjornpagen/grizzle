@@ -98,7 +98,7 @@ holdsTitle fx ix = ix.indexRel == fx.itemRel && elem 2 (map columnAt (neToList i
 
 parameters (fx : Fixture)
   demand : List Nat -> SeekDemand fx.schema
-  demand eqs = MkSeekDemand fx.itemRel (colsAt fx.schema fx.itemRel eqs) NoRange [] (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0, 1, 2]) origin nodeAt []
+  demand eqs = MkSeekDemand fx.itemRel (colsAt fx.schema fx.itemRel eqs) NoRange [] (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0, 1, 2]) origin nodeAt [] BtreeSeek
 
   noTitleIndex : Planned fx.schema ds -> Bool
   noTitleIndex p = all (not . holdsTitle fx) p.plan.indexes
@@ -119,7 +119,7 @@ parameters (fx : Fixture)
   -- Ordering by the unbounded text needs a btree over it: refused the same way.
   orderedTextRefused : List Failure
   orderedTextRefused =
-    case planIndexes fx.schema fx.deps [MkSeekDemand fx.itemRel [] NoRange (map (\c => (c, False)) (colsAt fx.schema fx.itemRel [2])) (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0, 1, 2]) origin nodeAt []] of
+    case planIndexes fx.schema fx.deps [MkSeekDemand fx.itemRel [] NoRange (map (\c => (c, False)) (colsAt fx.schema fx.itemRel [2])) (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0, 1, 2]) origin nodeAt [] BtreeSeek] of
       Refused (MkNonEmpty rg []) => if isUndigested rg then [] else [MkFailure "ORDER BY title refused, but not as UndigestedText title"]
       _ => [MkFailure "ORDER BY title alone must be refused UndigestedText"]
 
@@ -532,7 +532,7 @@ btreeLimitChecks pg = case decodeInputBytes (bytesFromUtf8 btreeLimitsJson) of
           holdsCol relDecl colPos ix = ix.indexRel == relDecl && elem colPos (map columnAt (neToList ix.indexCols))
           docDemand : List Nat -> SeekDemand s
           docDemand eqs = MkSeekDemand docDecl (colsAt s docDecl eqs) NoRange []
-                            (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0, 1, 2, 3, 4, 5, 6, 7, 8]) origin nodeAt []
+                            (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0, 1, 2, 3, 4, 5, 6, 7, 8]) origin nodeAt [] BtreeSeek
           -- 1. Cover.dependenciesOf classifies blob(2), body(3), edgeOver(6), refBody(8) as exceeding a B-tree entry,
           --    and keeps a(0), b(1), digest(4), edgeFit(5), id(7) indexable.
           depsCheck : List Failure
@@ -664,7 +664,7 @@ btreeLimitChecks pg = case decodeInputBytes (bytesFromUtf8 btreeLimitsJson) of
           tooManyKeysCheck : List Failure
           tooManyKeysCheck =
             let cols33 = colsAt s manyDecl [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]
-                dem = MkSeekDemand manyDecl cols33 NoRange [] TargetRow origin nodeAt []
+                dem = MkSeekDemand manyDecl cols33 NoRange [] TargetRow origin nodeAt [] BtreeSeek
              in case planIndexes s deps [dem] of
                   Refused (MkNonEmpty rg []) => case rg.kind of
                     KeyTooManyAttributes q cnt lim _ =>

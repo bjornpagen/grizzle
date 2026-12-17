@@ -73,3 +73,17 @@ export
 0 validatesUnadded : (t : QualIdent) -> (n : SqlIdent) -> (e : SqlExpr 0 NotNull)
                   -> validationFailures [InOne (MkNonEmpty (validate t n e) []) [Refl]] = [ValidatesUnadded ValidateCheck]
 validatesUnadded t n e = Refl
+
+-- Online concurrent index creation (`CreateIndexOnline`) is refused inside a transaction block (`InOne`) at the type
+-- level, and admitted in its own `OutsideTx` execution unit on an already-existing table.
+failing "Mismatch between: InTransaction and OutsideTransaction"
+  onlineIndexInOne : (i : IndexObj) -> Transaction Ev
+  onlineIndexInOne i = InOne (MkNonEmpty (CreateIndexOnline i) []) [Refl]
+
+export
+onlineIndexOutside : (i : IndexObj) -> Transaction Ev
+onlineIndexOutside i = OutsideTx (CreateIndexOnline i) Refl
+
+export
+0 onlineIndexPasses : (i : IndexObj) -> planFailures {ev = Ev} [] [] [OutsideTx (CreateIndexOnline i) Refl] = []
+onlineIndexPasses i = Refl

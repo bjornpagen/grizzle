@@ -385,7 +385,7 @@ generatedOf b ks (MkChecked i _ c den origin) =
 changeOf : {0 prior : History Snapshot} -> {0 goal : Grizzle.Migrate.Draft.Target lockEv} -> Draft prior goal -> Change
 changeOf Unchanged = Unchanged
 changeOf (Restamped next) = Folder emptyMap (snapshotJson next) NoExports
-changeOf d@(Drafted _ _ _ next) =
+changeOf d@(Drafted _ _ next) =
   Folder (mapFromList (map (\f => (folderFileName f, folderFileText f)) (draftFiles d))) (snapshotJson next) NoExports
 
 -- An installation's committed snapshot's description checked again under its own codebook, its flows expanded as the

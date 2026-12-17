@@ -644,6 +644,11 @@ indexName s ix@(MkIndex r _ kind) =
         let cols = neToList (indexColumns s ix) in
         case plannedIndexName (indexOn t cols) (definitionOf l t cols) of
           Found n => Done (spellIn (UserSchema l) (plannedObj n))
+          Missing => ice (Unadmitted (AdmittedWidth MIndex (SubjectRelation q)))
+      TrigramIndex _ =>
+        let col = fst (neHead (indexColumns s ix)) in
+        case plannedIndexName (OnUserTrgm t col) (trgmDefinitionOf l t col) of
+          Found n => Done (spellIn (UserSchema l) (plannedObj n))
           Missing => ice (Unadmitted (AdmittedWidth MIndex (SubjectRelation q)))))
   where
     -- what identifies a planned index: its table and its columns, each with its direction
@@ -651,6 +656,9 @@ indexName s ix@(MkIndex r _ kind) =
     definitionOf l t cols =
       bytesFromUtf8 (identNameText l ++ "." ++ identNameText t ++ "("
         ++ concatMap (\(c, d) => identNameText c ++ (if d then " desc," else ",")) cols ++ ")")
+    trgmDefinitionOf : IdentName -> IdentName -> IdentName -> Bytes
+    trgmDefinitionOf l t col =
+      bytesFromUtf8 (identNameText l ++ "." ++ identNameText t ++ "(" ++ identNameText col ++ " gin_trgm_ops)")
 
 ||| A unique index over a base relation's selected rows: CREATE UNIQUE INDEX <name> ON <table> (<columns>) WHERE <selection>,
 ||| named as its constraint (ConstraintName.uniqueIndexIdent), so a duplicate among the selected rows is 23505 under that name
@@ -695,6 +703,13 @@ indexOf s ix@(MkIndex r _ (PlannedIndex _ _)) =
     mapOutcome (\i => [i])
       (btree n.name (spellIn (UserSchema l) (UserRelation t))
         (neMap (\(u, d) => KeyColumn (spell (UserColumn u)) DefaultOpClass (if d then SortDesc else SortAsc)) (indexColumns s ix))))))
+indexOf s ix@(MkIndex r _ (TrigramIndex _)) =
+  let q = declName (envOf s) r
+      col = fst (neHead (indexColumns s ix)) in
+  andThen (indexName s ix) (\n =>
+  andThen (user q.schema.schemaText) (\l => andThen (user q.name.userNameText) (\t =>
+    Done [MkIndexObj n.name (spellIn (UserSchema l) (UserRelation t))
+            (GinIndex (MkNonEmpty (KeyColumn (spell (UserColumn col)) GinTrgmOps SortAsc) []) GinFastUpdateOff Refl) AllRows])))
 
 -- The schema's objects ------------------------------------------------------------------------------------------------
 

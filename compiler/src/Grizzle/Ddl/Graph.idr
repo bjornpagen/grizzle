@@ -83,16 +83,21 @@ constraintsRefs (RowCheck _ e :: cs)              acc = exprRefs e (constraintsR
 constraintsRefs (ColumnCheck _ _ _ p :: cs)   acc = checkRefs p (constraintsRefs cs acc)
 constraintsRefs (UniqueKey _ _ :: cs)             acc = constraintsRefs cs acc
 
+opClassRefs : OpClass -> Acc
+opClassRefs DefaultOpClass   acc = acc
+opClassRefs (NamedOpClass _) acc = acc
+opClassRefs GinTrgmOps       acc = OnExtension PgTrgm :: acc
+
 indexKeysRefs : List IndexKey -> Acc
 indexKeysRefs []                    acc = acc
-indexKeysRefs (KeyColumn _ _ _ :: ks) acc = indexKeysRefs ks acc
-indexKeysRefs (KeyExpr e _ :: ks)   acc = exprRefs e (indexKeysRefs ks acc)
+indexKeysRefs (KeyColumn _ o _ :: ks) acc = opClassRefs o (indexKeysRefs ks acc)
+indexKeysRefs (KeyExpr e o :: ks)   acc = exprRefs e (opClassRefs o (indexKeysRefs ks acc))
 
 specKeys : IndexSpec -> List IndexKey
 specKeys (BtreeIndex _ ks _ _) = neToList ks
 specKeys (HashIndex k)         = [k]
 specKeys (GistIndex ks _ _)    = neToList ks
-specKeys (GinIndex ks _)       = neToList ks
+specKeys (GinIndex ks _ _)     = neToList ks
 
 rowsRefs' : IndexRows -> Acc
 rowsRefs' AllRows     acc = acc

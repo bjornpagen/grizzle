@@ -229,8 +229,8 @@ checksWith pg cat rp =
       ask0 = freshTarget cat rp ask "ask-0" (consumerObjects "v0")
       ask1 = mkTarget cat rp ask "ask-0" (consumerObjects "v1") []
       barrierChecks = case draft pg Fresh ask0 noAuthorization of
-        Done (Drafted _ _ _ s0) => case draft pg (Installed s0) ask1 noAuthorization of
-          Done d@(Drafted plan _ _ _) =>
+        Done (Drafted _ _ s0) => case draft pg (Installed s0) ask1 noAuthorization of
+          Done d@(Drafted plan _ _) =>
             let cs = neToList plan
                 sql = concatMap folderFileText (draftFiles d)
                 newGrantPos = findIndexWhere (\c => case c of { Create (DbGrant _ (GrantSelect q _ _)) _ => q == sourceViewIdent "v1"; _ => False }) cs
@@ -248,14 +248,14 @@ checksWith pg cat rp =
 
       -- 2. Non-barrier InvokerView changed under its own key is still refused GZ0090
       invokerCheck = case draft pg Fresh (freshTarget cat rp ask "inv-0" (invokerObjects True)) noAuthorization of
-        Done (Drafted _ _ _ s0) =>
+        Done (Drafted _ _ s0) =>
           ("changed InvokerView under its own key is still refused GZ0090",
             refusedCode "GZ0090" (draft pg (Installed s0) (mkTarget cat rp ask "inv-0" (invokerObjects False) []) noAuthorization))
         _ => ("fresh InvokerView installation drafts", False)
 
       -- 3. SourceBarrierView changed under its own key fails closed (content-addressed ContentDiffers -> SnapshotsDoNotDiff)
       sourceControlCheck = case draft pg Fresh (freshTarget cat rp qsk "src-0" (sourceChangedObjects True)) noAuthorization of
-        Done (Drafted _ _ _ s0) =>
+        Done (Drafted _ _ s0) =>
           let nextTarget = mkTarget cat rp qsk "src-0" (sourceChangedObjects False) []
               fixedKey = typeRelKey (sourceViewIdent "fixed") in
           ("changed SourceBarrierView under its own key fails closed (ContentDiffers -> SnapshotsDoNotDiff)",
@@ -271,8 +271,8 @@ checksWith pg cat rp =
       qskDropWhileKept = mkTarget cat rp qsk "qsk-0" (publisherObjects False "v1" (MkNonEmpty idIdent [])) [ps0Key]
       qsk2Released = mkTarget cat rp qsk "qsk-0" (publisherObjects True "v1" (MkNonEmpty idIdent [])) [ps1Key]
       sourceRetentionChecks = case draft pg Fresh qsk0 noAuthorization of
-        Done (Drafted _ _ _ sq0) => case draft pg (Installed sq0) qsk1Kept noAuthorization of
-          d1@(Done (Drafted plan1 _ _ sq1)) =>
+        Done (Drafted _ _ sq0) => case draft pg (Installed sq0) qsk1Kept noAuthorization of
+          d1@(Done (Drafted plan1 _ sq1)) =>
             let keptKeys = map (.key) (snapshotObjects sq1)
                 dropsPs0 = any (\c => case c of { DropStored o => o.key == ps0Key; _ => False }) (neToList plan1) in
             [ ("publisher keeps ps__v0 while readByOthers names it (no premature DROP VIEW)",
@@ -281,7 +281,7 @@ checksWith pg cat rp =
                 refusedCode "GZ0090" (draft pg (Installed sq0) qskDropWhileKept (dropAuth "Qsk.Item")))
             , ("publisher drops ps__v0 once readByOthers moves to ps__v1",
                 case draft pg (Installed sq1) qsk2Released noAuthorization of
-                  Done (Drafted plan2 _ _ sq2) =>
+                  Done (Drafted plan2 _ sq2) =>
                     any (\c => case c of { DropStored o => o.key == ps0Key; _ => False }) (neToList plan2)
                       && not (elem ps0Key (map (.key) (snapshotObjects sq2)))
                   _ => False) ]
@@ -298,15 +298,15 @@ checksWith pg cat rp =
       gA1 = MkGeneration (Following (versionOf gA0)) (contractId (contractOf ask "ask-0")) [] [readDep]
       gQ2 = MkGeneration (Following (versionOf gQ1)) (contractId (contractOf qsk "qsk-0")) [pubOffer "v1" narrowCols] []
       coordinatedChecks = case (draft pg Fresh qsk0 noAuthorization, draft pg Fresh ask0 noAuthorization) of
-        (Done (Drafted _ _ _ sq0), Done (Drafted _ _ _ sa0)) =>
+        (Done (Drafted _ _ sq0), Done (Drafted _ _ sa0)) =>
           case coordinate pg (MkInventory [qsk, ask] []) [gQ0, gA0]
                  [ MkRequest (Installed sq0) gQ1 qsk1Kept noAuthorization
                  , MkRequest (Installed sa0) gA1 ask1 noAuthorization ] of
             Right c1 =>
               let fs1 = folders c1
                   askSql1 = concatMap (\(r, files) => if r == ask then concatMap folderFileText files else "") fs1
-                  qskSnap1 = concatMap (\p => if p.request.goal.root == qsk then case p.draft of { Drafted _ _ _ s => [s]; _ => [] } else []) (coordinatedParts c1)
-                  askSnap1 = concatMap (\p => if p.request.goal.root == ask then case p.draft of { Drafted _ _ _ s => [s]; _ => [] } else []) (coordinatedParts c1) in
+                  qskSnap1 = concatMap (\p => if p.request.goal.root == qsk then case p.draft of { Drafted _ _ s => [s]; _ => [] } else []) (coordinatedParts c1)
+                  askSnap1 = concatMap (\p => if p.request.goal.root == ask then case p.draft of { Drafted _ _ s => [s]; _ => [] } else []) (coordinatedParts c1) in
               [ ("coordinated narrowing drafts Qsk then Ask in one verified transaction with ReplaceView",
                   map fst fs1 == [qsk, ask] && isInfixOf "CREATE OR REPLACE VIEW" askSql1)
               , ("follow-up coordinated migration cleanly drops retired ps__v0 once Ask points at ps__v1",

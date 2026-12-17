@@ -104,6 +104,7 @@ mutual
   rExpr (EEqAny a b) = Both (rExpr a) (rExpr b)
   rExpr (EInList a (b ::: bs)) = Both (rExpr a) (Both (rExpr b) (rExprs bs))
   rExpr (EBetween a b c) = Both (rExpr a) (Both (rExpr b) (rExpr c))
+  rExpr (ELike a b c) = Both (rExpr a) (Both (rExpr b) (rExpr c))
   rExpr (EIsNfc e) = rExpr e
   rExpr (ERunning a ps (MkOrderItem e _ ::: os)) = Both (rRunning a) (Both (rExprs ps) (Both (rExpr e) (rOrder os)))
   rExpr (ERunningBefore a ps (MkOrderItem e _ ::: os)) = Both (rRunning a) (Both (rExprs ps) (Both (rExpr e) (rOrder os)))

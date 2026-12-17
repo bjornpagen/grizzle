@@ -163,6 +163,9 @@ public export
 data OpClass : Type where
   DefaultOpClass : OpClass
   NamedOpClass   : QualIdent -> OpClass
+  ||| `pg_trgm`'s GIN trigram operator class (`__grizzle__shared__extensions.gin_trgm_ops`), carrying its extension
+  ||| dependency by construction.
+  GinTrgmOps     : OpClass
 
 public export
 data IndexKey : Type where
@@ -173,6 +176,11 @@ data IndexKey : Type where
 public export
 data Uniqueness = UniqueIndex | NonUniqueIndex
 
+||| GIN index `fastupdate` storage parameter: PostgreSQL's default, or `WITH (fastupdate = off)` so writes never
+||| accumulate a pending list whose cleanup stalls traffic on large trigram indexes.
+public export
+data GinFastUpdate = GinFastUpdateDefault | GinFastUpdateOff
+
 public export
 data IndexSpec : Type where
   BtreeIndex : Uniqueness -> (keys : NonEmpty IndexKey) -> (include : List SqlIdent)
@@ -180,7 +188,8 @@ data IndexSpec : Type where
   HashIndex  : IndexKey -> IndexSpec
   GistIndex  : (keys : NonEmpty IndexKey) -> (include : List SqlIdent)
             -> (0 fits : (neLength keys + length include <= 32) = True) -> IndexSpec
-  GinIndex   : (keys : NonEmpty IndexKey) -> (0 fits : (neLength keys <= 32) = True) -> IndexSpec
+  GinIndex   : (keys : NonEmpty IndexKey) -> (fastUpdate : GinFastUpdate)
+            -> (0 fits : (neLength keys <= 32) = True) -> IndexSpec
 
 public export
 data IndexRows : Type where

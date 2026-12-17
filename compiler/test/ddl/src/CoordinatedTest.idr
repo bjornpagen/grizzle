@@ -119,7 +119,7 @@ fileCounts _ = []
 -- The snapshot a fresh installation of `t` commits.
 committedOf : (0 pg : Pg19Assumed) -> Target Ev -> History Snapshot
 committedOf pg t = case draft pg Fresh t noAuthorization of
-  Done (Drafted _ _ _ s) => Installed s
+  Done (Drafted _ _ s) => Installed s
   Done (Restamped s) => Installed s
   _ => Fresh
 
@@ -329,7 +329,7 @@ windowChecks pg rp cm q a m who =
             stationary = \s => agrees valid [m] (coordinate pg (MkInventory [q, a, m] []) [q0, g, m0]
               [request (Installed s) g t, advanceRequest [] q q0 "q0" "q1", advanceRequest [m] m m0 "m0" "m1"]) in
         case draft pg h t noAuthorization of
-          Done (Drafted _ _ _ s) => stationary s
+          Done (Drafted _ _ s) => stationary s
           Done (Restamped s) => stationary s
           _ => False
       archived = [ ("replay initial with " ++ show held, saved Fresh a0 "a0" held (null held))

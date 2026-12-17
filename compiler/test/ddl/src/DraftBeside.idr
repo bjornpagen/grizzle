@@ -161,7 +161,7 @@ besideChecks : (0 pg : Pg19Assumed) -> RootName -> List (String, Bool)
 besideChecks pg r = case (committedOwn oldGeneration, targetOf r oldGeneration NothingCommitted) of
   (Done committed, Done initial) =>
     case draft pg Fresh initial noAuthorization of
-      Done (Drafted _ _ _ s) =>
+      Done (Drafted _ _ s) =>
         [ ("a generation whose write functions deadlock beside the committed ones is refused before it is drafted",
             withTarget (targetOf r newGeneration committed) False (\t => refusedBeside (draft pg (Installed s) t noAuthorization)))
         , ("the committed generation again runs beside itself: nothing to write",
@@ -183,7 +183,7 @@ columnAddedChecks pg r = case (committedOwn skewOld, targetOf r skewOld NothingC
   (Done committed, Done initial) =>
     let baseContract = contractOf "beside" in
     case draft pg Fresh initial noAuthorization of
-      Done (Drafted _ _ _ s) =>
+      Done (Drafted _ _ s) =>
         [ ("adding column m before x shifts x from ordinal 1 to ordinal 2 while preserving its name",
             attrsAt oldHeading [1] == attrsAt widenedHeading [2]
               && attrsAt oldHeading [1] /= attrsAt widenedHeading [1])
@@ -200,7 +200,7 @@ columnAddedChecks pg r = case (committedOwn skewOld, targetOf r skewOld NothingC
 -- The snapshot a draft writes, when it writes one.
 written : Outcome (Draft p t) -> Lookup Snapshot
 written (Done (Restamped s)) = Found s
-written (Done (Drafted _ _ _ s)) = Found s
+written (Done (Drafted _ _ s)) = Found s
 written _ = Missing
 
 -- Whether a draft is refused once, with this code.

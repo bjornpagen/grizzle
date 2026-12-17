@@ -247,7 +247,7 @@ leafCand rg ints fenceAlts i k =
       pk = ScanKey (finToNat i) (accessNumber k)
       om = orderMaskOf ints a.order
       rest = restorableInner rg plan
-      ld = MkLead a.needs (not (isBounded a.visits))
+      ld = MkLead a.needs (isTrigramAccess a || not (isBounded a.visits))
       s1 = single i
       mk = \sz, c, ch => MkCand plan s1 a.needs noRels s1 rows sz a.order om rest ld pk c ch
    in case ra.rel.source of
@@ -285,7 +285,9 @@ data InnerLead = Driven | Rereads
 
 export
 leadOf : (rg : JoinRegion {r} ip fv n) -> JoinPlan {r} rg -> Lead n
-leadOf rg (Scan rel k) = let a = (accessOf rg rel k).access in MkLead a.needs (not (isBounded a.visits))
+leadOf rg (Scan rel k) =
+  let a = (accessOf rg rel k).access in
+  MkLead a.needs (isTrigramAccess a || not (isBounded a.visits))
 leadOf rg (Join _ _ _ x _) = leadOf rg x
 
 ||| An inner plan's lead under outer relations `o`: Rereads where its leading scan needs none of `o` and visits

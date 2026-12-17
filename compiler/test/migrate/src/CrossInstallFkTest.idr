@@ -220,7 +220,7 @@ nextTarget cat rp r label objs =
   MkTarget r emptyDesc AdviceOff (contractOf r label) [] objs cat rp (CommittedPlan cat rp [] []) emptyCodebook [] []
 
 oneTx : List (DdlChange Ev) -> List (Transaction Ev)
-oneTx cs = oneTransaction cs (allInTransaction cs)
+oneTx = planTransactions
 
 public export
 hasLockStopsTrafficOn : ObjKey -> List Unsafety -> Bool
@@ -307,7 +307,7 @@ checksWith pg cat rp =
       bpFresh = draft pg Fresh (freshTarget cat rp bp "bp-0" bpInitObjs) noAuthorization
       freshChecks : List (String, Bool)
       freshChecks = case bpFresh of
-        Done d@(Drafted _ _ _ sBp0) =>
+        Done d@(Drafted _ _ sBp0) =>
           let sql = concatMap folderFileText (draftFiles d)
               -- 2. Advance migration adding a brand-new empty child table referencing BOTH existing imported Edition
               --    and existing intra-installation ReleaseUse
@@ -317,12 +317,12 @@ checksWith pg cat rp =
               --    already installed without FK, then adding FK to existing Edition) MUST still be refused GZ0090
               bpWithAuditNoFk = bpInitObjs ++ [DbTable auditTableObj]
               existingChildControl = case draft pg (Installed sBp0) (nextTarget cat rp bp "bp-a0" bpWithAuditNoFk) noAuthorization of
-                Done (Drafted _ _ _ sWithAudit) =>
+                Done (Drafted _ _ sWithAudit) =>
                   refusedCode "GZ0090" (draft pg (Installed sWithAudit) (nextTarget cat rp bp "bp-a1" bpAdvObjs) noAuthorization)
                 _ => False
               -- 4. Control: existing child table adding FK to a BRAND-NEW parent table MUST still be refused GZ0090
               existingChildToNewParentControl = case draft pg (Installed sBp0) (nextTarget cat rp bp "bp-a0" bpWithAuditNoFk) noAuthorization of
-                Done (Drafted _ _ _ sWithAudit) =>
+                Done (Drafted _ _ sWithAudit) =>
                   let newParentIdent = ident "NewParent"
                       newParentTbl = spellIn (UserSchema bp) (UserRelation newParentIdent)
                       newParentObj = mkTable newParentIdent newParentTbl (MkNonEmpty idColIdent []) Written
@@ -333,7 +333,7 @@ checksWith pg cat rp =
           [ ("fresh 1_init with cross-installation FKs (CreatedEmpty -> ExistingTable) is admitted with valid FOREIGN KEY SQL",
               isInfixOf "FOREIGN KEY" sql && not (isInfixOf "NOT VALID" sql))
           , ("advance migration adding brand-new empty child table referencing existing parents is admitted",
-              case bpAdv of { Done (Drafted _ _ _ _) => True; _ => False })
+              case bpAdv of { Done (Drafted _ _ _) => True; _ => False })
           , ("advance migration adding validated FK on existing child -> existing parent is still refused GZ0090",
               existingChildControl)
           , ("advance migration adding validated FK on existing child -> brand-new parent is still refused GZ0090",
@@ -347,7 +347,7 @@ checksWith pg cat rp =
       gLc0 = MkGeneration (Initial lc) (contractId (contractOf lc "lc-0")) [] []
       gBp0 = MkGeneration (Initial bp) (contractId (contractOf bp "bp-0")) [] []
       coordinatedCheck = case draft pg Fresh lcTarget0 noAuthorization of
-        Done (Drafted _ _ _ sLc0) =>
+        Done (Drafted _ _ sLc0) =>
           case coordinate pg (MkInventory [lc] [bp]) [gLc0]
                  [ MkRequest (Installed sLc0) gLc0 lcTargetStay noAuthorization
                  , MkRequest Fresh gBp0 bpTarget0 noAuthorization ] of

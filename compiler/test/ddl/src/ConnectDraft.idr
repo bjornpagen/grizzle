@@ -128,28 +128,28 @@ main = do
   let change = neToList (printChange {ev=Ev} (DropColumn rel col selected))
       alone = neToList (printChange {ev=Ev} (DropColumn rel col (grantsOnColumn rel col [column])))
   unless (change == alone && length change == 2) (die "a database grant is among column privilege changes")
-  Drafted _ _ _ s <- required (draft pg Fresh start noAuthorization) | _ => exitFailure
-  added@(Drafted _ _ _ m) <- required (draft pg (Installed s) middle noAuthorization) | _ => exitFailure
+  Drafted _ _ s <- required (draft pg Fresh start noAuthorization) | _ => exitFailure
+  added@(Drafted _ _ m) <- required (draft pg (Installed s) middle noAuthorization) | _ => exitFailure
   unless (length (draftFiles added) == 4) (die "expected the extensions, login, grant and membership")
   let SnapshotIs installed = readSnapshot (snapshotJson m) | _ => die "could not roundtrip CONNECT in snapshot"
-  let premature : List (Transaction Ev) = [InOne (MkNonEmpty (DropStored user) [DropStored held]) (allInTransaction [DropStored user, DropStored held])]
+  let premature : List (Transaction Ev) = planTransactions [DropStored user, DropStored held]
   let RolesFail (RoleStillUsed actual) = decideRoles [user, held] [] premature
     | _ => die "accepted a login drop ahead of the revoke"
   unless (actual == user.key && held.deps == [user.key] && opKindOf {ev=Ev} (DropStored held) == RevokeOnDatabase)
     (die "wrong database dependency")
-  let prematurePsql : List (Transaction Ev) = [InOne (MkNonEmpty (DropStored psqlUser) [DropStored psqlHeld]) (allInTransaction [DropStored psqlUser, DropStored psqlHeld])]
+  let prematurePsql : List (Transaction Ev) = planTransactions [DropStored psqlUser, DropStored psqlHeld]
   let RolesFail (RoleStillUsed actualPsql) = decideRoles [psqlUser, psqlHeld] [] prematurePsql
     | _ => die "accepted a psql login drop ahead of the revoke"
   unless (actualPsql == psqlUser.key && psqlHeld.deps == [psqlUser.key] && opKindOf {ev=Ev} (DropStored psqlHeld) == RevokeOnDatabase)
     (die "wrong psql database dependency")
-  removed@(Drafted _ _ _ back) <- required (draft pg (Installed installed) start noAuthorization) | _ => exitFailure
+  removed@(Drafted _ _ back) <- required (draft pg (Installed installed) start noAuthorization) | _ => exitFailure
   unless (length (draftFiles removed) == 4 && printJson (JArray (map storedJson (snapshotObjects back))) == printJson (JArray (map storedJson (snapshotObjects s)))
             && (snapshotGeneration back).ordinal == 2 && digestHex (snapshotGeneration back).contract == digestHex (snapshotGeneration s).contract)
     (die "wrong withdrawal result")
-  addedPsql@(Drafted _ _ _ mp) <- required (draft pg (Installed s) withPsql noAuthorization) | _ => exitFailure
+  addedPsql@(Drafted _ _ mp) <- required (draft pg (Installed s) withPsql noAuthorization) | _ => exitFailure
   unless (length (draftFiles addedPsql) == 3) (die "expected the extensions, psql login and CONNECT grant")
   let SnapshotIs installedPsql = readSnapshot (snapshotJson mp) | _ => die "could not roundtrip psql CONNECT in snapshot"
-  removedPsql@(Drafted _ _ _ backPsql) <- required (draft pg (Installed installedPsql) start noAuthorization) | _ => exitFailure
+  removedPsql@(Drafted _ _ backPsql) <- required (draft pg (Installed installedPsql) start noAuthorization) | _ => exitFailure
   unless (length (draftFiles removedPsql) == 3 && printJson (JArray (map storedJson (snapshotObjects backPsql))) == printJson (JArray (map storedJson (snapshotObjects s)))
             && (snapshotGeneration backPsql).ordinal == 2 && digestHex (snapshotGeneration backPsql).contract == digestHex (snapshotGeneration s).contract)
     (die "wrong psql withdrawal result")

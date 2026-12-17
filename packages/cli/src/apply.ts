@@ -43,6 +43,7 @@ import {
 	Order,
 	Predicate,
 	Result,
+	type Scope,
 	String as Str
 } from "effect"
 import type { LockWait } from "#cli/command.ts"
@@ -671,22 +672,23 @@ const isLockNotAvailable = (failure: Failure): boolean =>
 
 /**
  * What a pending folder writes, in its transaction, beside its files: every contract the snapshot accepts and each of
- * its members, the folder's generation, one receipt per file (its ordinal the history's next, `first` the first's),
- * the files themselves in name order, and, after `serve` (the installation's install or state move), the accepted
- * contracts withdrawn and the snapshot's accepted.
+ * its members, the folder's generation, one receipt per file of `f` (its ordinal the history's next, `first` the
+ * first's), the SQL files `filesToRun` in name order, and, after `serve` (the installation's install or state move),
+ * the accepted contracts withdrawn and the snapshot's accepted.
  */
 const writeFolder = (
 	db: Connection,
 	root: string,
 	h: AdminHistory,
 	f: Folder,
+	filesToRun: ReadonlyArray<FolderFile>,
 	stated: Stated,
 	first: number,
 	serve: Effect.Effect<void, CliError>
 ): Effect.Effect<void, CliError> =>
 	Effect.gen(function* () {
 		const at = `migrations/${root}/${f.folder}`
-		for (const x of f.files) {
+		for (const x of filesToRun) {
 			yield* settled(() => db.utility(x.text)).pipe(
 				Effect.catch((failure) =>
 					isLockNotAvailable(failure)
@@ -833,6 +835,7 @@ const applyFolder = (
 				root,
 				h,
 				f,
+				f.files,
 				stated,
 				0,
 				Effect.asVoid(statement(db, `${root}: installing`, h.install.text, [stated.advice]))
@@ -971,6 +974,7 @@ const applyFolder = (
 				root,
 				h,
 				f,
+				f.files,
 				stated,
 				applied.rows.length,
 				Effect.gen(function* () {
@@ -1105,6 +1109,224 @@ const largeObjectsRefused = (
 		}
 	})
 
+/** Exact first line marking a migration SQL file that PostgreSQL must execute outside any transaction block. */
+export const noTransactionHeader = "-- grizzle: no-transaction\n"
+
+const isNoTransactionFile = (f: FolderFile): boolean => Str.startsWith(noTransactionHeader)(f.text)
+
+const hasNoTransactionFiles = (f: Folder): boolean => Arr.some(f.files, isNoTransactionFile)
+
+const isAsciiDigit = (c: string): boolean => c >= "0" && c <= "9"
+const isAsciiLetter = (c: string): boolean => (c >= "a" && c <= "z") || (c >= "A" && c <= "Z")
+const isPgIdentStart = (c: string): boolean => isAsciiLetter(c) || c === "_"
+const isPgIdentChar = (c: string): boolean =>
+	isAsciiLetter(c) || isAsciiDigit(c) || c === "_" || c === "$"
+const isSqlSpace = (c: string): boolean => c === " " || c === "\t" || c === "\n" || c === "\r"
+
+const skipSqlLeading = (text: string, start: number): number => {
+	let i = start
+	while (i < text.length) {
+		const ch = text[i] ?? ""
+		if (isSqlSpace(ch)) {
+			i += 1
+			continue
+		}
+		if (ch === "-" && text[i + 1] === "-") {
+			const nl = Str.indexOf("\n")(Str.slice(i)(text))
+			i = Option.isSome(nl) ? i + nl.value + 1 : text.length
+			continue
+		}
+		break
+	}
+	return i
+}
+
+const matchSqlKeyword = (text: string, start: number, keyword: string): Option.Option<number> => {
+	const at = skipSqlLeading(text, start)
+	const end = at + keyword.length
+	if (end > text.length || Str.toUpperCase(Str.slice(at, end)(text)) !== keyword) {
+		return Option.none()
+	}
+	const after = text[end]
+	return after === undefined || !isPgIdentChar(after) ? Option.some(end) : Option.none()
+}
+
+type PgIdentRead =
+	| { readonly kind: "ident"; readonly name: string; readonly next: number }
+	| { readonly kind: "none" }
+
+const readPgIdent = (text: string, start: number): PgIdentRead => {
+	const at = skipSqlLeading(text, start)
+	const first = text[at]
+	if (first === undefined) {
+		return { kind: "none" }
+	}
+	if (first === '"') {
+		let name = ""
+		let i = at + 1
+		while (i < text.length) {
+			const ch = text[i] ?? ""
+			if (ch === '"') {
+				if (text[i + 1] === '"') {
+					name += '"'
+					i += 2
+					continue
+				}
+				return { kind: "ident", name, next: i + 1 }
+			}
+			name += ch
+			i += 1
+		}
+		return { kind: "none" }
+	}
+	if (!isPgIdentStart(first)) {
+		return { kind: "none" }
+	}
+	let j = at + 1
+	while (j < text.length && isPgIdentChar(text[j] ?? "")) {
+		j += 1
+	}
+	return { kind: "ident", name: Str.toLowerCase(Str.slice(at, j)(text)), next: j }
+}
+
+const quotePgIdent = (name: string): string => `"${Str.replaceAll('"', '""')(name)}"`
+
+/** Closed result of parsing a `-- grizzle: no-transaction` SQL file's leading statement. */
+export type ParsedNoTxStatement =
+	| {
+			readonly kind: "createIndexConcurrently"
+			readonly indexName: string
+			readonly tableSchema: string
+			readonly tableName: string
+	  }
+	| { readonly kind: "malformed"; readonly detail: string }
+	| { readonly kind: "other" }
+
+/**
+ * Extracts the index name and schema-qualified target table from a `CREATE [UNIQUE] INDEX CONCURRENTLY` file so the
+ * applier can verify `pg_index.indisvalid`, skip already-valid indexes on re-runs, and drop/rebuild leftover invalid
+ * indexes cleanly via `DROP INDEX CONCURRENTLY`.
+ */
+export const parseConcurrentIndexCreate = (sql: string): ParsedNoTxStatement => {
+	const afterCreate = matchSqlKeyword(sql, 0, "CREATE")
+	if (Option.isNone(afterCreate)) {
+		return { kind: "other" }
+	}
+	let cursor = afterCreate.value
+	const afterUnique = matchSqlKeyword(sql, cursor, "UNIQUE")
+	if (Option.isSome(afterUnique)) {
+		cursor = afterUnique.value
+	}
+	const afterIndex = matchSqlKeyword(sql, cursor, "INDEX")
+	if (Option.isNone(afterIndex)) {
+		return { kind: "other" }
+	}
+	const afterConcurrently = matchSqlKeyword(sql, afterIndex.value, "CONCURRENTLY")
+	if (Option.isNone(afterConcurrently)) {
+		return { kind: "other" }
+	}
+	cursor = afterConcurrently.value
+	const afterIf = matchSqlKeyword(sql, cursor, "IF")
+	if (Option.isSome(afterIf)) {
+		const afterNot = matchSqlKeyword(sql, afterIf.value, "NOT")
+		const afterExists = Option.flatMap(afterNot, (n) => matchSqlKeyword(sql, n, "EXISTS"))
+		if (Option.isNone(afterExists)) {
+			return { kind: "malformed", detail: "malformed IF NOT EXISTS in CREATE INDEX CONCURRENTLY" }
+		}
+		cursor = afterExists.value
+	}
+	const indexIdent = readPgIdent(sql, cursor)
+	if (indexIdent.kind === "none") {
+		return { kind: "malformed", detail: "CREATE INDEX CONCURRENTLY is missing an index name" }
+	}
+	const afterOn = matchSqlKeyword(sql, indexIdent.next, "ON")
+	if (Option.isNone(afterOn)) {
+		return { kind: "malformed", detail: "CREATE INDEX CONCURRENTLY is missing ON <table>" }
+	}
+	cursor = afterOn.value
+	const afterOnly = matchSqlKeyword(sql, cursor, "ONLY")
+	if (Option.isSome(afterOnly)) {
+		cursor = afterOnly.value
+	}
+	const schemaIdent = readPgIdent(sql, cursor)
+	if (schemaIdent.kind === "none") {
+		return {
+			kind: "malformed",
+			detail: "CREATE INDEX CONCURRENTLY must name a schema-qualified target table"
+		}
+	}
+	const dotAt = skipSqlLeading(sql, schemaIdent.next)
+	if (sql[dotAt] !== ".") {
+		return {
+			kind: "malformed",
+			detail: "CREATE INDEX CONCURRENTLY must name a schema-qualified target table"
+		}
+	}
+	const tableIdent = readPgIdent(sql, dotAt + 1)
+	if (tableIdent.kind === "none") {
+		return {
+			kind: "malformed",
+			detail: "CREATE INDEX CONCURRENTLY must name a schema-qualified target table"
+		}
+	}
+	return {
+		kind: "createIndexConcurrently",
+		indexName: indexIdent.name,
+		tableSchema: schemaIdent.name,
+		tableName: tableIdent.name
+	}
+}
+
+/** One execution unit of a folder containing `-- grizzle: no-transaction` files. */
+export type OnlineSegment =
+	| { readonly kind: "tx"; readonly files: Arr.NonEmptyReadonlyArray<FolderFile> }
+	| { readonly kind: "noTx"; readonly file: FolderFile }
+
+/**
+ * Splits a folder's SQL files into pre-final segments (short transactional runs and standalone non-transactional
+ * statements executed in file order) and the trailing transactional files that commit atomically with history.
+ */
+export const partitionOnlineFiles = (
+	files: ReadonlyArray<FolderFile>
+): Readonly<{
+	readonly preSegments: ReadonlyArray<OnlineSegment>
+	readonly finalTxFiles: ReadonlyArray<FolderFile>
+}> => {
+	const segments: Array<OnlineSegment> = []
+	let pendingTx: Array<FolderFile> = []
+	const flushTx = (): void => {
+		if (Arr.isReadonlyArrayNonEmpty(pendingTx)) {
+			segments.push({ kind: "tx", files: pendingTx })
+			pendingTx = []
+		}
+	}
+	for (const file of files) {
+		if (isNoTransactionFile(file)) {
+			flushTx()
+			segments.push({ kind: "noTx", file })
+		} else {
+			pendingTx.push(file)
+		}
+	}
+	flushTx()
+	const tail = Arr.last(segments)
+	if (Option.isSome(tail) && tail.value.kind === "tx") {
+		return {
+			preSegments: Arr.dropRight(segments, 1),
+			finalTxFiles: tail.value.files
+		}
+	}
+	return { preSegments: segments, finalTxFiles: [] }
+}
+
+/** A pending folder containing `-- grizzle: no-transaction` statements that must run outside the single-TX batch. */
+interface PendingOnlineFolder {
+	readonly root: string
+	readonly admin: Admin
+	readonly earlier: ReadonlyArray<Folder>
+	readonly folder: Folder
+}
+
 /** Each installation's folders decided, in order, with what each decision was. */
 type Decided = ReadonlyArray<Readonly<{ at: string; decision: Decision }>>
 
@@ -1116,7 +1338,10 @@ interface PendingParallelCrossing {
 	readonly folder: Folder
 }
 
-/** One pass of `decide`: finished every folder, or yielded right before a pending parallel crossing folder. */
+/**
+ * One pass of `decide`: finished every folder, yielded right before a pending parallel crossing folder, or yielded
+ * right before a pending folder containing `-- grizzle: no-transaction` statements.
+ */
 type DecidePass =
 	| { readonly kind: "done"; readonly decided: Decided }
 	| {
@@ -1124,6 +1349,532 @@ type DecidePass =
 			readonly decided: Decided
 			readonly target: PendingParallelCrossing
 	  }
+	| {
+			readonly kind: "online"
+			readonly decided: Decided
+			readonly target: PendingOnlineFolder
+	  }
+
+const isRetryableLock = (err: CliError): boolean =>
+	err.reason._tag === "Busy" || err.reason._tag === "RetirementBusy"
+
+const checkOnlineLeases = (
+	db: Connection,
+	root: string,
+	h: AdminHistory,
+	at: string,
+	stated: Stated
+): Effect.Effect<void, CliError> =>
+	Effect.gen(function* () {
+		const live = yield* statement(db, `${root}: reading the leases`, h.live.text, [])
+		const isAdmitted = (login: string, member: string) =>
+			Arr.some(stated.accepted, (c) =>
+				Arr.some(c.members, (m) => m.login === login && m.member === member)
+			)
+		const deployments = Arr.dedupe(
+			Arr.filterMap(live.rows, ([deployment = "", login = "", member = ""]) =>
+				isAdmitted(login, hexOf(member)) ? Result.failVoid : Result.succeed(deployment)
+			)
+		)
+		if (Arr.isReadonlyArrayNonEmpty(deployments)) {
+			return yield* cliError(new Leased({ at, deployments }))
+		}
+	})
+
+const indexStateQuery =
+	"SELECT ix.indisvalid, tn.nspname, tc.relname FROM pg_catalog.pg_class ic JOIN pg_catalog.pg_namespace in_ns ON in_ns.oid = ic.relnamespace JOIN pg_catalog.pg_index ix ON ix.indexrelid = ic.oid JOIN pg_catalog.pg_class tc ON tc.oid = ix.indrelid JOIN pg_catalog.pg_namespace tn ON tn.oid = tc.relnamespace WHERE ic.relkind IN ('i', 'I') AND in_ns.nspname = $1 AND ic.relname = $2"
+
+/**
+ * Inspects a folder containing `-- grizzle: no-transaction` files inside a normal migration pass: validates it as
+ * already applied (contract, all receipts, and final snapshot state), validates all preconditions (predecessor
+ * snapshot, CONNECT WITH GRANT OPTION, and active deployment leases) before yielding `"online"`, or refuses
+ * `Diverged` / `ConnectNotGrantable` / `Leased` otherwise.
+ */
+const inspectNoTxFolder = (
+	db: Connection,
+	root: string,
+	h: AdminHistory,
+	earlier: ReadonlyArray<Folder>,
+	f: Folder,
+	last: boolean,
+	held: "locked" | "fresh"
+): Effect.Effect<"applied" | "online", CliError> =>
+	Effect.gen(function* () {
+		const { stated } = f
+		const at = `migrations/${root}/${f.folder}`
+		if (held === "fresh") {
+			return yield* cliError(
+				new Diverged({
+					at,
+					detail:
+						"the database holds no installation, though the folders before this one are applied"
+				})
+			)
+		}
+		const recorded = yield* statement(
+			db,
+			`${root}: reading the generations`,
+			h.generations.text,
+			[]
+		)
+		const folders = Arr.map(recorded.rows, ([, folder = ""]) => folder)
+		const gap = Arr.findFirstIndex(recorded.rows, ([, , ordinal = ""], n) => ordinal !== String(n))
+		if (Option.isSome(gap)) {
+			return yield* cliError(
+				new Diverged({
+					at,
+					detail: `the history's generations are not numbered 0 to ${recorded.rows.length - 1} in order: the one in position ${gap.value} is numbered ${recorded.rows[gap.value]?.[2] ?? ""}`
+				})
+			)
+		}
+		const applied = yield* statement(
+			db,
+			`${root}: reading the applied receipts`,
+			h.applied.text,
+			[]
+		)
+		const names = Arr.map(earlier, (folder) => folder.folder)
+		const through = [...names, f.folder]
+		const same = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
+			a.length === b.length && Arr.every(Arr.zip(a, b), ([x, y]) => x === y)
+		if (last ? same(folders, through) : same(Arr.take(folders, through.length), through)) {
+			const [contract = ""] = recorded.rows[earlier.length] ?? []
+			if (hexOf(contract) !== stated.contract) {
+				return yield* cliError(
+					new Diverged({
+						at,
+						detail:
+							"the recorded generation serves a different contract from its committed snapshot"
+					})
+				)
+			}
+			const mine = Arr.filter(
+				Arr.map(applied.rows, ([folder = "", file = "", digest = ""]) => ({
+					folder,
+					file,
+					digest: hexOf(digest)
+				})),
+				(r) => r.folder === f.folder
+			)
+			if (!sameReceipts(mine, receiptsOf(f))) {
+				return yield* cliError(
+					new Diverged({
+						at,
+						detail: `applied with other files than it holds now: its ${mine.length} receipts are not its ${f.files.length} files'`
+					})
+				)
+			}
+			if (last) {
+				yield* holdsStated(db, root, h, at, stated, recorded.rows, "repeat")
+			}
+			return "applied" as const
+		}
+		if (!same(folders, names)) {
+			return yield* cliError(
+				new Diverged({
+					at,
+					detail: `the history holds ${folders.length} generations that are neither every earlier folder's nor those and this folder's`
+				})
+			)
+		}
+		const previous = Arr.last(earlier)
+		if (Option.isNone(previous)) {
+			return yield* cliError(
+				new Diverged({ at, detail: "the installation exists without an applied generation" })
+			)
+		}
+		yield* holdsStated(db, root, h, at, previous.value.stated, recorded.rows, "advance")
+		const grantable = yield* statement(
+			db,
+			`${root}: reading whether CONNECT is grantable`,
+			h.connectGrantable.text,
+			[]
+		)
+		if (grantable.rows[0]?.[0] !== "t") {
+			return yield* cliError(new ConnectNotGrantable({ at }))
+		}
+		yield* checkOnlineLeases(db, root, h, at, stated)
+		return "online" as const
+	})
+
+const acquireOnlineAdvisoryLock = (
+	db: Connection,
+	root: string,
+	until: bigint
+): Effect.Effect<void, CliError, Scope.Scope> =>
+	Effect.acquireRelease(
+		Effect.gen(function* () {
+			const lockKey = `grizzle:online:${root}`
+			let refusals = 0
+			for (;;) {
+				const res = yield* statement(
+					db,
+					`${root}: acquiring the online migration advisory lock`,
+					"SELECT pg_catalog.pg_try_advisory_lock(pg_catalog.hashtextextended($1, 0))",
+					[lockKey]
+				)
+				if (res.rows[0]?.[0] === "t") {
+					return lockKey
+				}
+				const now = yield* Clock.monotonicTimeNanos
+				if (now >= until) {
+					return yield* cliError(new Busy({ root, refusals: refusals + 1 }))
+				}
+				yield* Effect.sleep(Duration.nanos(retryPauseNanos(refusals, until - now)))
+				refusals += 1
+			}
+		}),
+		(lockKey) =>
+			Effect.ignore(
+				statement(
+					db,
+					`${root}: releasing the online migration advisory lock`,
+					"SELECT pg_catalog.pg_advisory_unlock(pg_catalog.hashtextextended($1, 0))",
+					[lockKey]
+				)
+			)
+	)
+
+const runPreFinalTxSegment = (
+	db: Connection,
+	root: string,
+	at: string,
+	files: Arr.NonEmptyReadonlyArray<FolderFile>,
+	until: bigint
+): Effect.Effect<void, CliError> => {
+	const rollback = Effect.ignore(utility(db, "rolling back the migration", "ROLLBACK"))
+	const run = (refusals: number): Effect.Effect<void, CliError> =>
+		Effect.gen(function* () {
+			const remainingMillis = attemptLockTimeoutMillis(until - (yield* Clock.monotonicTimeNanos))
+			yield* utility(db, "beginning the migration", "BEGIN ISOLATION LEVEL READ COMMITTED")
+			yield* utility(
+				db,
+				"bounding migration lock wait",
+				`SET LOCAL lock_timeout = '${String(remainingMillis)}ms'`
+			)
+			const outcome = yield* Effect.result(
+				Effect.gen(function* () {
+					for (const x of files) {
+						yield* settled(() => db.utility(x.text)).pipe(
+							Effect.catch((failure) =>
+								isLockNotAvailable(failure)
+									? cliError(new Busy({ root, refusals: 1 }))
+									: Effect.fail(faultOf(`${at}/${x.file}`, failure))
+							)
+						)
+					}
+				}).pipe(Effect.tapError(() => rollback))
+			)
+			if (Result.isFailure(outcome)) {
+				const err = outcome.failure
+				if (err.reason._tag === "Busy") {
+					const now = yield* Clock.monotonicTimeNanos
+					if (now < until) {
+						yield* Effect.sleep(Duration.nanos(retryPauseNanos(refusals, until - now)))
+						return yield* run(refusals + 1)
+					}
+					return yield* cliError(new Busy({ root, refusals: refusals + 1 }))
+				}
+				return yield* err
+			}
+			const committed = yield* utility(db, "committing pre-online statements", "COMMIT")
+			if (committed.command !== "COMMIT") {
+				return yield* cliError(
+					new DatabaseFault({
+						detail: `committing pre-online statements: COMMIT answered ${committed.command}`
+					})
+				)
+			}
+		})
+	return run(0)
+}
+
+const runNoTransactionFile = (
+	db: Connection,
+	at: string,
+	file: FolderFile
+): Effect.Effect<void, CliError> =>
+	Effect.gen(function* () {
+		const fileAt = `${at}/${file.file}`
+		const parsed = parseConcurrentIndexCreate(file.text)
+		if (parsed.kind === "malformed") {
+			return yield* cliError(new Diverged({ at: fileAt, detail: parsed.detail }))
+		}
+		if (parsed.kind === "other") {
+			yield* utility(db, fileAt, file.text)
+			return
+		}
+		const current = yield* statement(
+			db,
+			`${fileAt}: inspecting ${parsed.tableSchema}.${parsed.indexName}`,
+			indexStateQuery,
+			[parsed.tableSchema, parsed.indexName]
+		)
+		if (current.rows.length > 1) {
+			return yield* cliError(
+				new Diverged({
+					at: fileAt,
+					detail: `multiple pg_index entries named ${parsed.tableSchema}.${parsed.indexName}`
+				})
+			)
+		}
+		if (current.rows.length === 1) {
+			const [indisvalid = "", tblSchema = "", tblName = ""] = current.rows[0] ?? []
+			if (tblSchema !== parsed.tableSchema || tblName !== parsed.tableName) {
+				return yield* cliError(
+					new Diverged({
+						at: fileAt,
+						detail: `index ${parsed.tableSchema}.${parsed.indexName} belongs to ${tblSchema}.${tblName}, not ${parsed.tableSchema}.${parsed.tableName}`
+					})
+				)
+			}
+			if (indisvalid === "t") {
+				return
+			}
+			const dropSql = `DROP INDEX CONCURRENTLY ${quotePgIdent(parsed.tableSchema)}.${quotePgIdent(parsed.indexName)}`
+			yield* utility(
+				db,
+				`${fileAt}: dropping invalid index ${parsed.tableSchema}.${parsed.indexName}`,
+				dropSql
+			)
+		}
+		yield* utility(db, fileAt, file.text)
+		const verified = yield* statement(
+			db,
+			`${fileAt}: verifying ${parsed.tableSchema}.${parsed.indexName} is valid`,
+			indexStateQuery,
+			[parsed.tableSchema, parsed.indexName]
+		)
+		const [validAfter = "", tblSchemaAfter = "", tblNameAfter = ""] = verified.rows[0] ?? []
+		if (
+			verified.rows.length !== 1 ||
+			validAfter !== "t" ||
+			tblSchemaAfter !== parsed.tableSchema ||
+			tblNameAfter !== parsed.tableName
+		) {
+			return yield* cliError(
+				new DatabaseFault({
+					detail: `${fileAt}: index ${parsed.tableSchema}.${parsed.indexName} is not valid after CREATE INDEX CONCURRENTLY`
+				})
+			)
+		}
+	})
+
+const commitOnlineFolder = (
+	db: Connection,
+	root: string,
+	h: AdminHistory,
+	earlier: ReadonlyArray<Folder>,
+	f: Folder,
+	finalTxFiles: ReadonlyArray<FolderFile>,
+	until: bigint
+): Effect.Effect<"applied" | "alreadyApplied", CliError> => {
+	const at = `migrations/${root}/${f.folder}`
+	const rollback = Effect.ignore(utility(db, "rolling back the migration", "ROLLBACK"))
+	const run = (refusals: number): Effect.Effect<"applied" | "alreadyApplied", CliError> =>
+		Effect.gen(function* () {
+			const remainingMillis = attemptLockTimeoutMillis(until - (yield* Clock.monotonicTimeNanos))
+			yield* utility(db, "beginning the migration", "BEGIN ISOLATION LEVEL READ COMMITTED")
+			yield* utility(
+				db,
+				"bounding migration lock wait",
+				`SET LOCAL lock_timeout = '${String(remainingMillis)}ms'`
+			)
+			const asked = yield* lockOf(db, root, h).pipe(Effect.tapError(() => rollback))
+			if (asked === "held") {
+				yield* utility(db, `${root}: rolling back a refused lock`, "ROLLBACK")
+				const now = yield* Clock.monotonicTimeNanos
+				if (now >= until) {
+					return yield* cliError(new Busy({ root, refusals: refusals + 1 }))
+				}
+				yield* Effect.sleep(Duration.nanos(retryPauseNanos(refusals, until - now)))
+				return yield* run(refusals + 1)
+			}
+			if (asked === "fresh") {
+				yield* rollback
+				return yield* cliError(
+					new Diverged({
+						at,
+						detail:
+							"the database holds no installation, though the folders before this one are applied"
+					})
+				)
+			}
+			const outcome = yield* Effect.result(
+				Effect.gen(function* () {
+					yield* fenced(db, root, h)
+					const recorded = yield* statement(
+						db,
+						`${root}: reading the generations`,
+						h.generations.text,
+						[]
+					)
+					const folders = Arr.map(recorded.rows, ([, folder = ""]) => folder)
+					const gap = Arr.findFirstIndex(
+						recorded.rows,
+						([, , ordinal = ""], n) => ordinal !== String(n)
+					)
+					if (Option.isSome(gap)) {
+						return yield* cliError(
+							new Diverged({
+								at,
+								detail: `the history's generations are not numbered 0 to ${recorded.rows.length - 1} in order: the one in position ${gap.value} is numbered ${recorded.rows[gap.value]?.[2] ?? ""}`
+							})
+						)
+					}
+					const applied = yield* statement(
+						db,
+						`${root}: reading the applied receipts`,
+						h.applied.text,
+						[]
+					)
+					const names = Arr.map(earlier, (folder) => folder.folder)
+					const through = [...names, f.folder]
+					const same = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
+						a.length === b.length && Arr.every(Arr.zip(a, b), ([x, y]) => x === y)
+					if (same(Arr.take(folders, through.length), through)) {
+						return "alreadyApplied" as const
+					}
+					if (!same(folders, names)) {
+						return yield* cliError(
+							new Diverged({
+								at,
+								detail: `the history holds ${folders.length} generations that are neither every earlier folder's nor those and this folder's`
+							})
+						)
+					}
+					const previous = Arr.last(earlier)
+					if (Option.isNone(previous)) {
+						return yield* cliError(
+							new Diverged({
+								at,
+								detail: "the installation exists without an applied generation"
+							})
+						)
+					}
+					const { stated } = f
+					const serve = yield* holdsStated(
+						db,
+						root,
+						h,
+						at,
+						previous.value.stated,
+						recorded.rows,
+						"advance"
+					)
+					const retired = Arr.filter(
+						previous.value.stated.accepted,
+						(c) => !Arr.some(stated.accepted, (n) => n.id === c.id)
+					)
+					if (Arr.isReadonlyArrayNonEmpty(retired)) {
+						yield* settled(() => db.utility(h.retirement.lock.utility)).pipe(
+							Effect.catch((failure) =>
+								isLockNotAvailable(failure)
+									? cliError(new RetirementBusy({ at, contracts: Arr.map(retired, (c) => c.id) }))
+									: Effect.fail(faultOf(`${root}: taking the retirement barrier`, failure))
+							)
+						)
+					}
+					const grantable = yield* statement(
+						db,
+						`${root}: reading whether CONNECT is grantable`,
+						h.connectGrantable.text,
+						[]
+					)
+					if (grantable.rows[0]?.[0] !== "t") {
+						return yield* cliError(new ConnectNotGrantable({ at }))
+					}
+					yield* checkOnlineLeases(db, root, h, at, stated)
+					yield* writeFolder(
+						db,
+						root,
+						h,
+						f,
+						finalTxFiles,
+						stated,
+						applied.rows.length,
+						Effect.gen(function* () {
+							yield* statement(db, `${root}: serving ${f.folder}`, serve.text, [])
+							yield* statement(db, `${root}: setting the advice mode`, h.adviceMode.text, [
+								stated.advice
+							])
+						})
+					)
+					return "applied" as const
+				}).pipe(Effect.tapError(() => rollback))
+			)
+			if (Result.isFailure(outcome)) {
+				const err = outcome.failure
+				if (isRetryableLock(err)) {
+					const now = yield* Clock.monotonicTimeNanos
+					if (now < until) {
+						yield* Effect.sleep(Duration.nanos(retryPauseNanos(refusals, until - now)))
+						return yield* run(refusals + 1)
+					}
+					if (err.reason._tag === "Busy") {
+						return yield* cliError(new Busy({ root: err.reason.root, refusals: refusals + 1 }))
+					}
+				}
+				return yield* err
+			}
+			if (outcome.success === "alreadyApplied") {
+				yield* utility(db, "ending a no-op", "ROLLBACK")
+				return "alreadyApplied" as const
+			}
+			const committed = yield* utility(db, "committing the migration", "COMMIT")
+			if (committed.command !== "COMMIT") {
+				return yield* cliError(
+					new DatabaseFault({
+						detail: `committing the migration: COMMIT answered ${committed.command}`
+					})
+				)
+			}
+			return "applied" as const
+		})
+	return run(0)
+}
+
+/**
+ * Applies one pending migration folder containing `-- grizzle: no-transaction` files (e.g. `CREATE INDEX
+ * CONCURRENTLY`): acquires a session advisory lock for the installation, runs pre-final transactional segments and
+ * non-transactional index builds (skipping already-valid indexes and dropping/rebuilding any invalid leftovers), and
+ * finishes in one atomic history-locked commit transaction recording all contracts, generation, and receipts.
+ */
+const applyOnlineFolder = (
+	db: Connection,
+	root: string,
+	h: AdminHistory,
+	earlier: ReadonlyArray<Folder>,
+	f: Folder,
+	until: bigint
+): Effect.Effect<"applied" | "alreadyApplied", CliError> =>
+	Effect.gen(function* () {
+		yield* acquireOnlineAdvisoryLock(db, root, until)
+		const recorded = yield* statement(
+			db,
+			`${root}: reading the generations`,
+			h.generations.text,
+			[]
+		)
+		const folders = Arr.map(recorded.rows, ([, folder = ""]) => folder)
+		const through = [...Arr.map(earlier, (folder) => folder.folder), f.folder]
+		if (
+			folders.length >= through.length &&
+			Arr.every(Arr.zip(Arr.take(folders, through.length), through), ([x, y]) => x === y)
+		) {
+			return "alreadyApplied" as const
+		}
+		const at = `migrations/${root}/${f.folder}`
+		const { preSegments, finalTxFiles } = partitionOnlineFiles(f.files)
+		for (const segment of preSegments) {
+			if (segment.kind === "tx") {
+				yield* runPreFinalTxSegment(db, root, at, segment.files, until)
+			} else {
+				yield* runNoTransactionFile(db, at, segment.file)
+			}
+		}
+		return yield* commitOnlineFolder(db, root, h, earlier, f, finalTxFiles, until)
+	}).pipe(Effect.scoped)
 
 /**
  * Inspects a parallel crossing folder inside a normal migration pass: validates it as already applied (contract,
@@ -1300,6 +2051,27 @@ const migrateWithCrossingConfig = (
 								earlier.push(f)
 								continue
 							}
+							if (hasNoTransactionFiles(f)) {
+								const status = yield* inspectNoTxFolder(
+									db,
+									l.root,
+									l.admin.history,
+									earlier,
+									f,
+									n === l.folders.length - 1,
+									n === 0 ? l.state : "locked"
+								)
+								if (status === "online") {
+									return {
+										kind: "online" as const,
+										decided,
+										target: { root: l.root, admin: l.admin, earlier, folder: f }
+									}
+								}
+								decided.push({ at: `migrations/${l.root}/${f.folder}`, decision: "applied" })
+								earlier.push(f)
+								continue
+							}
 							const decision = yield* applyFolder(
 								db,
 								l.root,
@@ -1385,6 +2157,20 @@ const migrateWithCrossingConfig = (
 						appliedAts.has(d.at) ? { at: d.at, decision: "pending" as const } : d
 					)
 					break
+				}
+				if (pass.kind === "online") {
+					const status = yield* applyOnlineFolder(
+						db,
+						pass.target.root,
+						pass.target.admin.history,
+						pass.target.earlier,
+						pass.target.folder,
+						until
+					)
+					if (status === "applied") {
+						appliedAts.add(`migrations/${pass.target.root}/${pass.target.folder.folder}`)
+					}
+					continue
 				}
 				const lockTimeoutMillis = attemptLockTimeoutMillis(
 					until - (yield* Clock.monotonicTimeNanos)

@@ -83,7 +83,7 @@ covering
 draftText : (0 pg : Pg19Assumed) -> History Snapshot -> Target NoLocks -> Either String (String, History Snapshot)
 draftText pg prior goal =
   case draft pg prior goal noAuthorization of
-    Done d@(Drafted _ _ _ next) => Right (concatMap folderFileText (draftFiles d), Installed next)
+    Done d@(Drafted _ _ next) => Right (concatMap folderFileText (draftFiles d), Installed next)
     Done _ => Left "an empty draft"
     Internal err => Left (renderDoc (iceDoc err))
     Refused errs => Left (joinBy "\n" (map (renderDoc . refusalMessage) (neToList errs)))
@@ -299,7 +299,7 @@ schemaUsageChecks pg = case schemaUsageResult pg of
           (IsIdentName r, Done rp, Done cm) =>
             let goal = MkTarget r testDesc AdviceOff (singleContract (MkMember (testLogin "l__App__web") (sha256Utf8 "schema-usage"))) [] allObjs (MkCatalogue [] []) rp cm emptyCodebook [] [] in
             case draft pg Fresh goal noAuthorization of
-              Done (Drafted _ _ _ _) => True
+              Done (Drafted _ _ _) => True
               _ => False
           _ => False in
     [ ("staffReader read role receives USAGE on claim enum schema Flow (FAN-2 Bug #2)",

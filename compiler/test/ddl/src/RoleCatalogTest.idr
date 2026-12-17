@@ -54,7 +54,7 @@ catalog f = [f.usage, f.member, f.login, f.reader, f.schema]
 
 transactions : Bool -> List Change -> List (Transaction Ev)
 transactions _ [] = []
-transactions True (c :: cs) = [InOne (MkNonEmpty c cs) (allInTransaction (c :: cs))]
+transactions True cs = planTransactions cs
 transactions False cs = map ownTransaction cs
 
 passes : List StoredObject -> List StoredObject -> List (Transaction Ev) -> Bool

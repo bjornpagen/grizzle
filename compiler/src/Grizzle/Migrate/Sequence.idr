@@ -426,6 +426,7 @@ effectOf (ValidateConstraint (ForeignKeyAdd fk)) = Requires [objKey {ev} (DbFore
 effectOf (ValidateConstraint (NotNullAdd t _ _)) = Requires [typeRelKey t]
 effectOf (DropConstraint t _)                  = Requires [typeRelKey t]
 effectOf (CreateIndexPlain i)                  = creates (describeObject {ev} (DbIndex i))
+effectOf (CreateIndexOnline i)                 = creates (describeObject {ev} (DbIndex i))
 effectOf (AddForeignKeyValid fk)               = creates (describeObject {ev} (DbForeignKey fk))
 effectOf c@(AddColumn _ _ _ _ _ _)             = Unmodeled (opKindOf c)
 effectOf (DropDefault t _)                     = Requires [typeRelKey t]

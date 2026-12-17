@@ -233,7 +233,7 @@ data Written = WritesNothing | WritesSnapshot Snapshot | WritesFolder (List Fold
 written : Draft prior goal -> Written
 written Unchanged = WritesNothing
 written (Restamped s) = WritesSnapshot s
-written d@(Drafted _ _ _ s) = WritesFolder (draftFiles d) s
+written d@(Drafted _ _ s) = WritesFolder (draftFiles d) s
 
 -- The codes the prior installation holds: none for a fresh one, its snapshot's once installed.
 priorCodes : History Snapshot -> Codebook

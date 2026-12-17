@@ -130,6 +130,7 @@ opKindOf (AddNotValid a)               = addKind a
 opKindOf (ValidateConstraint a)        = validateKind a
 opKindOf (DropConstraint _ _)           = DropConstraint
 opKindOf (CreateIndexPlain _)           = CreateIndex
+opKindOf (CreateIndexOnline _)          = CreateIndexConcurrently
 opKindOf (AddForeignKeyValid _)         = AddForeignKey Validated
 opKindOf (AddColumn _ _ _ _ _ _)        = AddColumn MissingValueDefault
 opKindOf (DropDefault _ _)              = DropDefault
@@ -252,6 +253,7 @@ subjectsOf (AddNotValid a)              = constraintSubjects a
 subjectsOf (ValidateConstraint a)       = constraintSubjects a
 subjectsOf (DropConstraint t _)         = on t
 subjectsOf (CreateIndexPlain i)         = on i.table
+subjectsOf (CreateIndexOnline i)        = on i.table
 subjectsOf (AddForeignKeyValid fk)      = constraintSubjects (ForeignKeyAdd fk)
 subjectsOf (AddColumn t _ _ _ _ _)      = on t
 subjectsOf (DropDefault t _)            = on t
@@ -587,6 +589,18 @@ public export
 RunsInTransaction : DdlChange ev -> Type
 RunsInTransaction c = (axiomOf (opKindOf c)).txMode = InTransaction
 
+||| A change PostgreSQL runs only outside a transaction block (`CREATE INDEX CONCURRENTLY`, `DROP INDEX CONCURRENTLY`),
+||| by its row's transaction mode (`PreventInTransactionBlock`).
+public export
+RunsOutsideTransaction : DdlChange ev -> Type
+RunsOutsideTransaction c = (axiomOf (opKindOf c)).txMode = OutsideTransaction
+
+||| Whether a change runs inside a transaction block or must stand alone outside one, decided from its axiom.
+public export
+data ChangeTxMode : DdlChange ev -> Type where
+  ChangeInTx      : (0 ok : RunsInTransaction c) -> ChangeTxMode c
+  ChangeOutsideTx : (0 ok : RunsOutsideTransaction c) -> ChangeTxMode c
+
 0 undoGrantInTransaction : (g : GrantKey) -> (axiomOf (undoGrantKind g)).txMode = InTransaction
 undoGrantInTransaction (ConnectKey _) = Refl
 undoGrantInTransaction (UsageKey _ _) = Refl
@@ -635,76 +649,96 @@ validateInTransaction (NotNullAdd _ _ _) = Refl
 tableCreateInTx Written        = Refl
 tableCreateInTx (FilledBy _ _) = Refl
 
-||| Every change a folder can state runs inside its one transaction: DdlChange has no statement PostgreSQL refuses in
-||| a transaction block (no CREATE or DROP INDEX CONCURRENTLY; an index is built in the transaction, on a table it
-||| creates, and dropped plainly under its table's ACCESS EXCLUSIVE lock), so a folder needs no placement and none of
-||| its statements can fail 25001.
-export
-0 inTransaction : (c : DdlChange ev) -> RunsInTransaction c
-inTransaction (Create (DbSchema _) _) = Refl
-inTransaction (Create (DbRole _) _) = Refl
-inTransaction (Create (DbMembership _) _) = Refl
-inTransaction (Create (DbDomain _) _) = Refl
-inTransaction (Create (DbComposite _) _) = Refl
-inTransaction (Create (DbTable t) _) = tableCreateInTx t.fill
-inTransaction (Create (DbForeignKey _) Refl) impossible
-inTransaction (Create (DbIndex _) Refl) impossible
-inTransaction (Create (DbView _) _) = Refl
-inTransaction (Create (DbFunction _) _) = Refl
-inTransaction (Create (DbWriteFunction _) _) = Refl
-inTransaction (Create (DbGrant _ g) _) = grantInTransaction g
-inTransaction (Create (DbRlsEnable _) _) = Refl
-inTransaction (Create (DbRlsPolicy _) _) = Refl
-inTransaction (Create (DbPublicRevoke _ _) _) = Refl
-inTransaction (DropStored s) = dropInTransaction s
-inTransaction (AddNotValid a) = addInTransaction a
-inTransaction (ValidateConstraint a) = validateInTransaction a
-inTransaction (DropConstraint _ _) = Refl
-inTransaction (CreateIndexPlain _) = Refl
-inTransaction (AddForeignKeyValid _) = Refl
-inTransaction (AddColumn _ _ _ _ _ _) = Refl
-inTransaction (DropDefault _ _) = Refl
-inTransaction (DropColumn _ _ _) = Refl
-inTransaction (RenameTable _ _) = Refl
-inTransaction (RenameColumn _ _ _ _ _) = Refl
-inTransaction (MoveToSchema _ _) = Refl
-inTransaction (ReplaceView _) = Refl
-inTransaction (ReplaceFunction _) = Refl
-inTransaction (RevokeExecute _ _) = Refl
-inTransaction (AlterPolicy _) = Refl
-inTransaction (AlterDomainAddNotValid _ _) = Refl
-inTransaction (AlterDomainValidate _ _) = Refl
-inTransaction (AlterDomainDropCheck _ _) = Refl
-inTransaction (AlterLoginLimit _ _) = Refl
-inTransaction (InstallExtensions _) = Refl
-inTransaction (CallProgram _ _ _ _ _) = Refl
-inTransaction (CheckLaw _) = Refl
+||| Decides each change's PostgreSQL transaction mode from its axiom: `CreateIndexOnline` runs outside a transaction
+||| block (`OutsideTransaction`); every other `DdlChange` runs inside a transaction block (`InTransaction`).
+public export
+changeTxMode : (c : DdlChange ev) -> ChangeTxMode c
+changeTxMode (Create (DbSchema _) _) = ChangeInTx Refl
+changeTxMode (Create (DbRole _) _) = ChangeInTx Refl
+changeTxMode (Create (DbMembership _) _) = ChangeInTx Refl
+changeTxMode (Create (DbDomain _) _) = ChangeInTx Refl
+changeTxMode (Create (DbComposite _) _) = ChangeInTx Refl
+changeTxMode (Create (DbTable t) _) = ChangeInTx (tableCreateInTx t.fill)
+changeTxMode (Create (DbForeignKey _) Refl) impossible
+changeTxMode (Create (DbIndex _) Refl) impossible
+changeTxMode (Create (DbView _) _) = ChangeInTx Refl
+changeTxMode (Create (DbFunction _) _) = ChangeInTx Refl
+changeTxMode (Create (DbWriteFunction _) _) = ChangeInTx Refl
+changeTxMode (Create (DbGrant _ g) _) = ChangeInTx (grantInTransaction g)
+changeTxMode (Create (DbRlsEnable _) _) = ChangeInTx Refl
+changeTxMode (Create (DbRlsPolicy _) _) = ChangeInTx Refl
+changeTxMode (Create (DbPublicRevoke _ _) _) = ChangeInTx Refl
+changeTxMode (DropStored s) = ChangeInTx (dropInTransaction s)
+changeTxMode (AddNotValid a) = ChangeInTx (addInTransaction a)
+changeTxMode (ValidateConstraint a) = ChangeInTx (validateInTransaction a)
+changeTxMode (DropConstraint _ _) = ChangeInTx Refl
+changeTxMode (CreateIndexPlain _) = ChangeInTx Refl
+changeTxMode (CreateIndexOnline _) = ChangeOutsideTx Refl
+changeTxMode (AddForeignKeyValid _) = ChangeInTx Refl
+changeTxMode (AddColumn _ _ _ _ _ _) = ChangeInTx Refl
+changeTxMode (DropDefault _ _) = ChangeInTx Refl
+changeTxMode (DropColumn _ _ _) = ChangeInTx Refl
+changeTxMode (RenameTable _ _) = ChangeInTx Refl
+changeTxMode (RenameColumn _ _ _ _ _) = ChangeInTx Refl
+changeTxMode (MoveToSchema _ _) = ChangeInTx Refl
+changeTxMode (ReplaceView _) = ChangeInTx Refl
+changeTxMode (ReplaceFunction _) = ChangeInTx Refl
+changeTxMode (RevokeExecute _ _) = ChangeInTx Refl
+changeTxMode (AlterPolicy _) = ChangeInTx Refl
+changeTxMode (AlterDomainAddNotValid _ _) = ChangeInTx Refl
+changeTxMode (AlterDomainValidate _ _) = ChangeInTx Refl
+changeTxMode (AlterDomainDropCheck _ _) = ChangeInTx Refl
+changeTxMode (AlterLoginLimit _ _) = ChangeInTx Refl
+changeTxMode (InstallExtensions _) = ChangeInTx Refl
+changeTxMode (CallProgram _ _ _ _ _) = ChangeInTx Refl
+changeTxMode (CheckLaw _) = ChangeInTx Refl
 
-||| Changes in a transaction block, each by inTransaction.
-export
-0 allInTransaction : (cs : List (DdlChange ev)) -> All RunsInTransaction cs
-allInTransaction [] = []
-allInTransaction (c :: cs) = inTransaction c :: allInTransaction cs
-
-||| What the runner executes as one: changes in one transaction.
+||| What the runner executes as one execution unit: one or more transactional changes in a single transaction (`InOne`),
+||| or a single non-transactional statement outside any transaction block (`OutsideTx`, emitted with
+||| `-- grizzle: no-transaction`).
 public export
 data Transaction : (0 ev : Evidence) -> Type where
-  InOne : (changes : NonEmpty (DdlChange ev)) -> (0 inTx : All RunsInTransaction (neToList changes)) -> Transaction ev
+  InOne     : (changes : NonEmpty (DdlChange ev)) -> (0 inTx : All RunsInTransaction (neToList changes)) -> Transaction ev
+  OutsideTx : (change : DdlChange ev) -> (0 outsideTx : RunsOutsideTransaction change) -> Transaction ev
 
 public export
 changesOf : Transaction ev -> List (DdlChange ev)
-changesOf (InOne cs _) = neToList cs
+changesOf (InOne cs _)    = neToList cs
+changesOf (OutsideTx c _) = [c]
 
-||| One change as the transaction it runs as.
+||| One change as its own execution unit (transactional or outside a transaction, by its axiom).
 public export
 ownTransaction : DdlChange ev -> Transaction ev
-ownTransaction c = InOne (MkNonEmpty c []) [inTransaction c]
+ownTransaction c = case changeTxMode c of
+  ChangeInTx ok      => InOne (MkNonEmpty c []) [ok]
+  ChangeOutsideTx ok => OutsideTx c ok
 
 ||| Changes as one transaction (none for none).
 public export
 oneTransaction : (cs : List (DdlChange ev)) -> (0 inTx : All RunsInTransaction cs) -> List (Transaction ev)
 oneTransaction [] _ = []
 oneTransaction (c :: cs) inTx = [InOne (MkNonEmpty c cs) inTx]
+
+data RevTx : (0 ev : Evidence) -> Type where
+  RevNil  : RevTx ev
+  RevCons : (c : DdlChange ev) -> (0 ok : RunsInTransaction c) -> RevTx ev -> RevTx ev
+
+flushRev : RevTx ev -> (acc : List (DdlChange ev)) -> (0 ok : All RunsInTransaction acc) -> List (Transaction ev)
+flushRev RevNil [] _ = []
+flushRev RevNil (x :: xs) ok = [InOne (MkNonEmpty x xs) ok]
+flushRev (RevCons c p rest) acc ok = flushRev rest (c :: acc) (p :: ok)
+
+||| Partitions a list of changes into execution units: maximal consecutive runs of transactional changes (`InOne`)
+||| interspersed with standalone non-transactional changes (`OutsideTx`), preserving exact statement order.
+public export
+planTransactions : List (DdlChange ev) -> List (Transaction ev)
+planTransactions = go RevNil
+  where
+    go : RevTx ev -> List (DdlChange ev) -> List (Transaction ev)
+    go acc [] = flushRev acc [] []
+    go acc (c :: rest) = case changeTxMode c of
+      ChangeInTx ok      => go (RevCons c ok acc) rest
+      ChangeOutsideTx ok => flushRev acc [] [] ++ OutsideTx c ok :: go RevNil rest
 
 ||| A transaction's statements, each checked with the relations created before it in the transaction and the plan
 ||| before it; the result carries the transaction's first traffic-stopping lock and first row touch (PostgreSQL keeps

@@ -344,8 +344,7 @@ data Draft : {0 ev : Evidence} -> History Snapshot -> Target ev -> Type where
            -> {0 settled : OrdLaws ObjKey Prelude.compare -> Ordered {ev} (storedCatalog (previousObjects prior)) [] (storedCatalog (nextObjects prior goal))}
            -> (next : Snapshot) -> Draft prior goal
   Drafted   : {0 prior : History Snapshot} -> {0 goal : Target ev} -> {0 admitted : Admitted prior goal} -> (plan : NonEmpty (DdlChange ev))
-           -> (0 inTx : All RunsInTransaction (neToList plan))
-           -> (0 ok : Verified (previousObjects prior) (nextObjects prior goal) Graph.noRenames [InOne plan inTx])
+           -> (0 ok : Verified (previousObjects prior) (nextObjects prior goal) Graph.noRenames (planTransactions (neToList plan)))
            -> (next : Snapshot) -> Draft prior goal
 
 -- Printing a plan ---------------------------------------------------------------------------------------------------
@@ -356,16 +355,27 @@ digitsOf n = length (show n)
 padded : Nat -> Nat -> String
 padded width n = let s = show n in replicate (minus width (length s)) '0' ++ s
 
--- One change's file: its statements, each ended. Every file of a folder runs in the folder's one transaction, in name
--- order; the ordinals are zero-padded to one width, so the names ascend in the plan's order.
-fileOf : Nat -> (Nat, DdlChange ev) -> FolderFile
-fileOf width (i, c) = MkFolderFile (padded width i ++ ".sql") (concatMap (\s => s ++ ";\n") (neToList (printChange c)))
+||| Exact first line marking a migration SQL file that PostgreSQL must execute outside any transaction block
+||| (`CREATE [UNIQUE] INDEX CONCURRENTLY`).
+export
+noTransactionHeader : String
+noTransactionHeader = "-- grizzle: no-transaction\n"
 
-||| A draft's folder files, one per change of its one transaction, in the plan's order, numbered from 1; none for a
+-- One change's file: its statements, each ended. Transactional files run inside a transaction in name order;
+-- non-transactional changes (e.g. `CreateIndexOnline`) carry `-- grizzle: no-transaction` on their first line and run
+-- outside any transaction block. Ordinals are zero-padded to one width so names ascend in the plan's order.
+fileOf : Nat -> (Nat, DdlChange ev) -> FolderFile
+fileOf width (i, c) =
+  let header = case changeTxMode c of
+                 ChangeInTx _      => ""
+                 ChangeOutsideTx _ => noTransactionHeader in
+  MkFolderFile (padded width i ++ ".sql") (header ++ concatMap (\s => s ++ ";\n") (neToList (printChange c)))
+
+||| A draft's folder files, one per change of its plan, in the plan's order, numbered from 1; none for a
 ||| draft that writes no folder. Only a verified plan prints.
 export
 draftFiles : Draft prior goal -> List FolderFile
-draftFiles (Drafted plan _ _ _) =
+draftFiles (Drafted plan _ _) =
   let width = max 3 (digitsOf (neLength plan))
       MkNonEmpty c cs = plan in
   fileOf width (1, c) :: map (fileOf width) (zip [2 .. S (length cs)] cs)
@@ -500,24 +510,26 @@ ordered keyOf depsOf os =
     Cyclic (MkNonEmpty k ks) =>
       Internal (MkIce InMigrateDraft (FuelRanOut (FuelCycle (MkNonEmpty WholeInstallation []))))
 
--- How one created object enters the transaction: created by its own CREATE, an index built in the transaction, a
--- foreign key added and validated at once.
-createChange : DbObject ev -> DdlChange ev
-createChange (DbForeignKey fk)     = AddForeignKeyValid fk
-createChange (DbIndex i)           = CreateIndexPlain i
-createChange o@(DbSchema _)        = Create o Refl
-createChange o@(DbRole _)          = Create o Refl
-createChange o@(DbMembership _)    = Create o Refl
-createChange o@(DbDomain _)        = Create o Refl
-createChange o@(DbComposite _)     = Create o Refl
-createChange o@(DbTable _)         = Create o Refl
-createChange o@(DbView _)          = Create o Refl
-createChange o@(DbFunction _)      = Create o Refl
-createChange o@(DbWriteFunction _) = Create o Refl
-createChange o@(DbGrant _ _)       = Create o Refl
-createChange o@(DbRlsEnable _)     = Create o Refl
-createChange o@(DbRlsPolicy _)     = Create o Refl
-createChange o@(DbPublicRevoke _ _) = Create o Refl
+-- How one created object enters the plan: created by its own CREATE, an index built plainly when its table is created
+-- in the same folder or CONCURRENTLY outside a transaction when its table already exists, a foreign key added and
+-- validated at once.
+createChange : TotalMap ObjKey () -> DbObject ev -> DdlChange ev
+createChange _ (DbForeignKey fk)        = AddForeignKeyValid fk
+createChange creating (DbIndex i)       =
+  if memberMap (typeRelKey i.table) creating then CreateIndexPlain i else CreateIndexOnline i
+createChange _ o@(DbSchema _)           = Create o Refl
+createChange _ o@(DbRole _)             = Create o Refl
+createChange _ o@(DbMembership _)       = Create o Refl
+createChange _ o@(DbDomain _)           = Create o Refl
+createChange _ o@(DbComposite _)        = Create o Refl
+createChange _ o@(DbTable _)            = Create o Refl
+createChange _ o@(DbView _)             = Create o Refl
+createChange _ o@(DbFunction _)         = Create o Refl
+createChange _ o@(DbWriteFunction _)    = Create o Refl
+createChange _ o@(DbGrant _ _)          = Create o Refl
+createChange _ o@(DbRlsEnable _)        = Create o Refl
+createChange _ o@(DbRlsPolicy _)        = Create o Refl
+createChange _ o@(DbPublicRevoke _ _)   = Create o Refl
 
 -- Whether an object belongs to a dropped table and depends on nothing outside that table: an index or self-referencing
 -- foreign key whose DROP TABLE removes it without leaving another dropped table (parent/mutual FK) or dropped function
@@ -542,14 +554,20 @@ newLaws : History Snapshot -> Target ev -> List LawCheck
 newLaws Fresh _ = []
 newLaws (Installed _) t = filter (\l => not (any (\h => h.name == l.name && render h.exists == render l.exists) t.heldLaws)) t.laws
 
--- The transaction's changes: every creation in install order, every object altered in place (a login's connection limit
--- or a consumer barrier view replaced over a moved source view), every data step in the order the author gave them
--- (each calls a function the target installs, over the target's tables), then every drop, dependents first.
-changes : (drops : List StoredObject) -> (creates : List (DbObject ev)) -> (alters : List (DdlChange ev))
-       -> (steps : List (DdlChange ev)) -> List (DdlChange ev)
-changes drops creates alters steps =
-  let gone = mapFromList (map (\o => (o.key, ())) (filter (\o => case o.kind of { KTable => True; _ => False }) drops)) in
-  map createChange creates ++ alters ++ steps ++ map DropStored (filter (not . ofDroppedTable gone) drops)
+-- The plan's changes: online CONCURRENTLY indexes on already-existing tables first (when their object deps already
+-- stand, so brand-new tables and their in-transaction indexes/FKs remain grouped in one transaction), then every other
+-- creation in install order, every object altered in place, every data step and law check, then every drop, dependents
+-- first.
+changes : TotalMap ObjKey () -> TotalMap ObjKey () -> (drops : List StoredObject) -> (creates : List (DbObject ev))
+       -> (alters : List (DdlChange ev)) -> (steps : List (DdlChange ev)) -> List (DdlChange ev)
+changes existing creating drops creates alters steps =
+  let gone = mapFromList (map (\o => (o.key, ())) (filter (\o => case o.kind of { KTable => True; _ => False }) drops))
+      isEarlyOnline = \o : DbObject ev => case o of
+        DbIndex i => not (memberMap (typeRelKey i.table) creating) && all (\d => memberMap d existing) (objDeps o)
+        _ => False
+      (onlineIndexes, restCreates) = partition isEarlyOnline creates in
+  map (createChange creating) (onlineIndexes ++ restCreates) ++ alters ++ steps
+    ++ map DropStored (filter (not . ofDroppedTable gone) drops)
 
 -- The next snapshot at an ordinal, keeping this window, or the engine's own fault (a contract id or an object key given
 -- twice, or a window the ordinal cannot hold).
@@ -611,11 +629,11 @@ lockRefusal u = notYet (InDescription []) (StatementOutsideTransaction (unsafeSt
 -- installation's own catalog holds), verified as the one transaction it prints: the lock gate, the views' identity and the roles. A lock
 -- refusal is the author's change needing a non-transactional statement; a view or role refusal is the drafter's own fault.
 verified : (0 pg : Pg19Assumed) -> (prior : History Snapshot) -> (goal : Target ev) -> (0 _ : Admitted prior goal)
-        -> (plan : NonEmpty (DdlChange ev)) -> (0 inTx : All RunsInTransaction (neToList plan)) -> Snapshot
+        -> (plan : NonEmpty (DdlChange ev)) -> Snapshot
         -> Outcome (Draft prior goal)
-verified pg prior goal admitted plan inTx next =
-  case decideMigration (axiomHolds pg AxDdlLockTable) (previousObjects prior) (nextObjects prior goal) noRenames [InOne plan inTx] of
-    MigrationPasses ok => Done (Drafted {admitted} plan inTx ok next)
+verified pg prior goal admitted plan next =
+  case decideMigration (axiomHolds pg AxDdlLockTable) (previousObjects prior) (nextObjects prior goal) noRenames (planTransactions (neToList plan)) of
+    MigrationPasses ok => Done (Drafted {admitted} plan ok next)
     LocksRejected (MkNonEmpty u us) => Refused (MkNonEmpty (lockRefusal u) (map lockRefusal us))
     ViewsRejected _ => Internal (MkIce InMigrateDraft (Rejected ViewIdentityLost WholeInstallation))
     RolesRejected _ => Internal (MkIce InMigrateDraft (Rejected RoleBroken WholeInstallation))
@@ -705,13 +723,14 @@ draft pg previous target auth =
                        ++ concatMap (retainedRefusals retained) dropped
                        ++ concatMap (dropRefusals auth.drops) dropped
                        ++ authorizationRefusals auth dropped in
+      let existingKeys = mapFromList (map (\o => (o.key, ())) olds) in
       refusedOr refusals (
         andThen (ordered (.key) (.deps) (dropped ++ released ++ revoked)) (\dropOrder =>
         andThen (ordered objKey objDeps (filter (\o => memberMap (objKey o) creating) (targetObjects target))) (\createOrder =>
-        case neFromList (changes (reverse dropOrder) createOrder alters (steps ++ map CheckLaw (newLaws previous target))) of
+        case neFromList (changes existingKeys creating (reverse dropOrder) createOrder alters (steps ++ map CheckLaw (newLaws previous target))) of
           EmptyList => case sequenced {ev} (previousObjects previous) (nextObjects previous target) [] of
             EffectsOutOfOrder _ => Internal (MkIce InMigrateDraft (Rejected PlanOutOfOrder WholeInstallation))
             EffectsInOrder settled =>
               Done (case decided of { SnapshotUnchanged _ => Unchanged {settled}; SnapshotAdvanced s => Restamped {admitted} {settled} s })
           HasElements (MkNonEmpty c cs) => let plan = MkNonEmpty (InstallExtensions (objExtensions (targetObjects target))) (c :: cs) in
-            verified pg previous target admitted plan (allInTransaction (neToList plan)) next))))))
+            verified pg previous target admitted plan next))))))

@@ -41,9 +41,9 @@ hops a b =
   (if a == middle then [] else [(RenameTable a b.name, middle)]) ++
   (if b == middle then [] else [(MoveToSchema middle b.schema, b)])
 
--- Changes as one transaction (every change runs in one: Migrate.Gate.inTransaction).
+-- Changes partitioned into their execution units.
 grouped : NonEmpty (DdlChange Ev) -> List (Transaction Ev)
-grouped cs = [InOne cs (allInTransaction (neToList cs))]
+grouped cs = planTransactions (neToList cs)
 
 groupings : NonEmpty (DdlChange Ev) -> List (List (Transaction Ev))
 groupings cs = [grouped cs, map ownTransaction (neToList cs)]

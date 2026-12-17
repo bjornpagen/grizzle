@@ -1461,6 +1461,7 @@ namesSubplan (JoinOrder (x ::: xs)) = orderSubplan x || ordersSubplan xs
 namesSubplan (JoinMethodItem _ s) = sideSubplan s
 namesSubplan (IndexScanItem t _) = subplanTarget t
 namesSubplan (IndexOnlyScanItem t _) = subplanTarget t
+namesSubplan (BitmapHeapScanItem t) = subplanTarget t
 namesSubplan (SeqScanItem t) = subplanTarget t
 namesSubplan (TidScanItem t) = subplanTarget t
 namesSubplan (SemijoinUniqueItem s) = sideSubplan s
@@ -1499,7 +1500,9 @@ nodeItems {r} importPlan rg tgt (Scan k ak) =
         KeyedDerivedImport items => NoGatherItem view :: map (rerootItemPlan bp) items
     importItems _ _ = []
     scanItem : AdviceTarget -> ScanFor {r} ip source -> List AdviceItem
-    scanItem t (IndexScan ts) = [seekItem ts.reads t ts.spelled]
+    scanItem t (IndexScan ts) = case ts.index.indexKind of
+      TrigramIndex _ => [BitmapHeapScanItem t]
+      _ => [seekItem ts.reads t ts.spelled]
     scanItem t (WholeScan _) = [SeqScanItem t]
     scanItem _ ValuesScan = []
     scanItem _ FunctionScan = []
@@ -1536,8 +1539,11 @@ sublinkNamedAdvice k name = [NoGatherItem (MkAdviceTarget (fenceIdent name) (sub
 ||| occurrence>, and the subquery's NO_GATHER under exists_<k>; of a shared test its CTE scan's NO_GATHER under exists_<k>.
 probeAdvice : Bits32 -> ConstProbe {r} ip -> List AdviceItem
 probeAdvice k (BySeek p) =
-  let t = MkAdviceTarget (aliasIdent p.occurrence) (Subplan (viewPlanName p.occurrence)) in
-  [seekItem p.seek.reads t p.seek.spelled, NoGatherItem t, NoGatherItem (MkAdviceTarget (viewPlanName p.occurrence) (sublinkPlan k))]
+  let t = MkAdviceTarget (aliasIdent p.occurrence) (Subplan (viewPlanName p.occurrence))
+      scan = case p.seek.index.indexKind of
+               TrigramIndex _ => BitmapHeapScanItem t
+               _ => seekItem p.seek.reads t p.seek.spelled in
+  [scan, NoGatherItem t, NoGatherItem (MkAdviceTarget (viewPlanName p.occurrence) (sublinkPlan k))]
 probeAdvice k (ByShared _ name) = sublinkNamedAdvice k name
 
 ||| An existence test over a relation parameter's rows (a constant predicate), its sublink the `k`th: its unnest's

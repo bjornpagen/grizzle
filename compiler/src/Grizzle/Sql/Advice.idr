@@ -42,7 +42,7 @@ data JoinMethodTag
   = HashJoinTag | NestedLoopPlainTag | NestedLoopMaterializeTag | NestedLoopMemoizeTag | MergeJoinPlainTag
   | MergeJoinMaterializeTag
 
-||| One advice item. BITMAP_HEAP_SCAN, FOREIGN_JOIN, PARTITIONWISE, GATHER, GATHER_MERGE and DO_NOT_SCAN have no
+||| One advice item. FOREIGN_JOIN, PARTITIONWISE, GATHER, GATHER_MERGE and DO_NOT_SCAN have no
 ||| constructor: grizzle's plans never choose them.
 public export
 data AdviceItem
@@ -50,6 +50,7 @@ data AdviceItem
   | JoinMethodItem JoinMethodTag InnerSide
   | IndexScanItem AdviceTarget QualIdent
   | IndexOnlyScanItem AdviceTarget QualIdent
+  | BitmapHeapScanItem AdviceTarget
   | SeqScanItem AdviceTarget
   | TidScanItem AdviceTarget
   | SemijoinUniqueItem InnerSide
@@ -108,6 +109,7 @@ rerootItemPlan p (JoinOrder (x ::: xs)) = JoinOrder (rerootOrder p x ::: rerootO
 rerootItemPlan p (JoinMethodItem m s) = JoinMethodItem m (rerootSide p s)
 rerootItemPlan p (IndexScanItem t q) = IndexScanItem (rerootTarget p t) q
 rerootItemPlan p (IndexOnlyScanItem t q) = IndexOnlyScanItem (rerootTarget p t) q
+rerootItemPlan p (BitmapHeapScanItem t) = BitmapHeapScanItem (rerootTarget p t)
 rerootItemPlan p (SeqScanItem t) = SeqScanItem (rerootTarget p t)
 rerootItemPlan p (TidScanItem t) = TidScanItem (rerootTarget p t)
 rerootItemPlan p (SemijoinUniqueItem s) = SemijoinUniqueItem (rerootSide p s)
@@ -182,6 +184,7 @@ printItem (JoinOrder (x ::: xs)) = "JOIN_ORDER(" ++ spaced (printOrderItem x :: 
 printItem (JoinMethodItem m s) = methodTagName m ++ "(" ++ printInner s ++ ")"
 printItem (IndexScanItem t i) = "INDEX_SCAN(" ++ printTarget t ++ " " ++ printQual i ++ ")"
 printItem (IndexOnlyScanItem t i) = "INDEX_ONLY_SCAN(" ++ printTarget t ++ " " ++ printQual i ++ ")"
+printItem (BitmapHeapScanItem t) = "BITMAP_HEAP_SCAN(" ++ printTarget t ++ ")"
 printItem (SeqScanItem t) = "SEQ_SCAN(" ++ printTarget t ++ ")"
 printItem (TidScanItem t) = "TID_SCAN(" ++ printTarget t ++ ")"
 printItem (SemijoinUniqueItem s) = "SEMIJOIN_UNIQUE(" ++ printInner s ++ ")"
@@ -287,6 +290,7 @@ data ParsedItem
   | ParsedJoinMethod JoinMethodTag ParsedInner
   | ParsedIndexScan ParsedTarget ParsedIndex
   | ParsedIndexOnlyScan ParsedTarget ParsedIndex
+  | ParsedBitmapHeapScan ParsedTarget
   | ParsedSeqScan ParsedTarget
   | ParsedTidScan ParsedTarget
   | ParsedSemijoinUnique ParsedInner
@@ -420,6 +424,7 @@ item k "join_order" ts = case orderItems1 k ts of
   Read xs rest => Read [ParsedJoinOrder xs] rest
   Unread => Unread
 item k "seq_scan" ts = scans k ParsedSeqScan ts
+item k "bitmap_heap_scan" ts = scans k ParsedBitmapHeapScan ts
 item k "tid_scan" ts = scans k ParsedTidScan ts
 item k "no_gather" ts = scans k ParsedNoGather ts
 item k "index_scan" ts = indexScans k ParsedIndexScan ts

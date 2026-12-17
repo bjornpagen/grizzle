@@ -115,6 +115,7 @@ advanceRoles _ rs (AddNotValid _) = Right rs
 advanceRoles _ rs (ValidateConstraint _) = Right rs
 advanceRoles _ rs (DropConstraint _ _) = Right rs
 advanceRoles _ rs (CreateIndexPlain _) = Right rs
+advanceRoles _ rs (CreateIndexOnline _) = Right rs
 advanceRoles _ rs (AddForeignKeyValid _) = Right rs
 advanceRoles _ rs (AddColumn _ _ _ _ _ _) = Right rs
 advanceRoles _ rs (DropDefault _ _) = Right rs

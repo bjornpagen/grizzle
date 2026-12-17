@@ -283,6 +283,8 @@ scanJson (IndexScanItem (MkAdviceTarget _ Outermost) ix) =
   Just (JObject [("Node Type", JString "Index Scan"), ("Index Name", JString (identText ix.name))])
 scanJson (IndexOnlyScanItem (MkAdviceTarget _ Outermost) ix) =
   Just (JObject [("Node Type", JString "Index Only Scan"), ("Index Name", JString (identText ix.name))])
+scanJson (BitmapHeapScanItem (MkAdviceTarget _ Outermost)) =
+  Just (JObject [("Node Type", JString "Bitmap Heap Scan")])
 scanJson (SeqScanItem (MkAdviceTarget _ Outermost)) =
   Just (JObject [("Node Type", JString "Seq Scan")])
 scanJson (TidScanItem (MkAdviceTarget _ Outermost)) =

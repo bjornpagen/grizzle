@@ -134,6 +134,7 @@ revokedTag LoImportOid = 9
 extensionTag : Extension -> Nat
 extensionTag BtreeGist = 0
 extensionTag PgVector = 1
+extensionTag PgTrgm = 2
 
 heldTag : LockTag -> Nat
 heldTag (HeldRelation _) = 0
@@ -378,13 +379,14 @@ createdHeld _ (DbRlsPolicy _) = []
 createdHeld _ (DbPublicRevoke _ r) = map HeldLargeObjectFn (neToList (revokedFunctions r))
 
 ||| The objects an extension's script creates and keeps locked, beside its schema and pg_description: on stock
-||| PostgreSQL 19.0, btree_gist 1.8's 283 (its functions, operators, operator classes and families, types and the
-||| extension itself), held by test/pg/cli/migration-locks.test.ts. pgvector is never created by a migration (a superuser
-||| creates it first), so a migration creates no object of it.
+||| PostgreSQL 19.0, btree_gist 1.9's 283 and pg_trgm 1.6's 38 (its functions, operators, operator classes and
+||| families, types and the extension itself), held by test/pg/cli/migration-locks.test.ts. pgvector is never created
+||| by a migration (a superuser creates it first), so a migration creates no object of it.
 public export
 extensionObjects : Extension -> Nat
 extensionObjects BtreeGist = 283
 extensionObjects PgVector = 0
+extensionObjects PgTrgm = 38
 
 below : Nat -> List Nat
 below Z = []
@@ -399,6 +401,8 @@ extensionsHeld es = concatMap one es
     one BtreeGist = [HeldNamespace (spell (Fixed ExtensionsSchema)), HeldSystem PgDescription]
                       ++ map (HeldExtensionObject BtreeGist) (below (extensionObjects BtreeGist))
     one PgVector = []
+    one PgTrgm = [HeldNamespace (spell (Fixed ExtensionsSchema)), HeldSystem PgDescription]
+                   ++ map (HeldExtensionObject PgTrgm) (below (extensionObjects PgTrgm))
 
 ||| The lock tags of a fresh installation's one transaction: its extensions and every object it creates, beside its
 ||| transaction ids, `own` what the migration's runner holds of its own (the history it writes).

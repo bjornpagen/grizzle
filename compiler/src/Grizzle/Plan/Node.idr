@@ -636,12 +636,14 @@ accessGrowth fenceGrowth a =
     ValuesScan => OConst
     ViewScan => if isBounded a.visits then OConst else OFullScan
     WholeScan _ => OFullScan
-    IndexScan ts => case ts.shape of
-      KeySeek => OLogSeek
-      PrefixSeek => if isBounded a.visits then OLogSeek else OOutputSeek
-      RangeSeek => if isBounded a.visits then OLogSeek else OOutputSeek
-      FilteredSeek => if isBounded a.visits then OLogSeek else OFullScan
-      IndexWalk => OFullScan
+    IndexScan ts => case ts.index.indexKind of
+      TrigramIndex _ => OOutputSeek
+      _ => case ts.shape of
+        KeySeek => OLogSeek
+        PrefixSeek => if isBounded a.visits then OLogSeek else OOutputSeek
+        RangeSeek => if isBounded a.visits then OLogSeek else OOutputSeek
+        FilteredSeek => if isBounded a.visits then OLogSeek else OFullScan
+        IndexWalk => OFullScan
 
 ||| Whether the scan reads heap pages beside the index.
 export
@@ -654,12 +656,27 @@ fetchesHeap a = case a.scan of
   FencedScan => False
   ViewScan => False
 
+||| Whether the access scans a GIN trigram index (a bitmap heap scan, never an ordered B-tree walk).
+export
+isTrigramAccess : Access {r} ip n source -> Bool
+isTrigramAccess a = case a.scan of
+  IndexScan ts => case ts.index.indexKind of
+    TrigramIndex _ => True
+    _ => False
+  WholeScan _ => False
+  ValuesScan => False
+  FencedScan => False
+  ViewScan => False
+  FunctionScan => False
+
 ||| Whether the path supports mark and restore, so a plain merge join may have it as its inner side: a btree index
 ||| scan not parameterized by the outer side (ExecSupportsMarkRestore; CTE, subquery and function scans do not).
 export
 restorable : Access {r} ip n source -> Bool
 restorable a = case a.scan of
-  IndexScan _ => isNone a.needs
+  IndexScan ts => case ts.index.indexKind of
+    TrigramIndex _ => False
+    _ => isNone a.needs
   WholeScan _ => False
   ValuesScan => False
   FencedScan => False

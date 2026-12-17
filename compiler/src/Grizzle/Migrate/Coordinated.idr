@@ -68,7 +68,7 @@ record Part (0 ev : Evidence) where
 public export
 partChanges : Part ev -> List (DdlChange ev)
 partChanges p = case p.draft of
-  Drafted plan _ _ _ => neToList plan
+  Drafted plan _ _ => neToList plan
   _ => []
 
 ||| Every installation's previous objects, and their next ones, in the parts' order.
@@ -187,7 +187,7 @@ revision : Part ev -> Revision
 revision p = case p.draft of
   Unchanged => Staying
   Restamped s => Writing s
-  Drafted _ _ _ s => Writing s
+  Drafted _ _ s => Writing s
 
 snapshotVersion : Snapshot -> Version
 snapshotVersion s = MkVersion (snapshotRoot s) (snapshotGeneration s).ordinal (snapshotGeneration s).contract
@@ -269,27 +269,26 @@ data Coordinated : Inventory -> (0 ev : Evidence) -> Type where
                -> (0 exact : Roots (partRoots parts) (after (checkedTransition complete)))
                -> (0 bindings : All (Bound (checkedTransition complete)) parts)
                -> (0 publishes : NonEmpty (publishedParts parts))
-               -> (0 inTx : All RunsInTransaction (allChanges parts))
                -> (0 ordered : OrdLaws ObjKey Prelude.compare
                                 -> Grizzle.Migrate.Sequence.Ordered (storedCatalog (allPrevious parts)) (allChanges parts) (storedCatalog (allNext parts)))
-               -> (0 ok : Verified (allPrevious parts) (allNext parts) Graph.noRenames (oneTransaction (allChanges parts) inTx))
+               -> (0 ok : Verified (allPrevious parts) (allNext parts) Graph.noRenames (planTransactions (allChanges parts)))
                -> Coordinated inv ev
 
 ||| The transition a coordinated migration carries.
 export
 transition : Coordinated inv ev -> Transition
-transition (MkCoordinated c _ _ _ _ _ _ _) = checkedTransition c
+transition (MkCoordinated c _ _ _ _ _ _) = checkedTransition c
 
 ||| Each folder the migration writes, publishers before readers, with its files: a restamp's has none, and an
 ||| installation that writes nothing has no folder.
 export
 folders : Coordinated inv ev -> List (RootName, List FolderFile)
-folders (MkCoordinated _ parts _ _ _ _ _ _) = map (\p => (p.request.goal.root, draftFiles p.draft)) (publishedParts parts)
+folders (MkCoordinated _ parts _ _ _ _ _) = map (\p => (p.request.goal.root, draftFiles p.draft)) (publishedParts parts)
 
 ||| Every installation's part, publishers before readers: each one's draft, which writes its folder (or nothing).
 export
 coordinatedParts : Coordinated inv ev -> List (Part ev)
-coordinatedParts (MkCoordinated _ parts _ _ _ _ _ _) = parts
+coordinatedParts (MkCoordinated _ parts _ _ _ _ _) = parts
 
 ||| The bundle's one apply order: every installation after each it reads from (each pair publisher, reader), the least
 ||| root first among the ready, or the cycle. The coordinated migration orders its parts by it, and `grizzle generate`
@@ -318,7 +317,7 @@ generationOf held r Unchanged = case findFirst (\g => (versionOf g).root == r.go
     else Left (GenerationMismatch r.goal.root)
   Missing => Left (PredecessorMismatch r.goal.root)
 generationOf _ r (Restamped _) = Right r.successor
-generationOf _ r (Drafted _ _ _ _) = Right r.successor
+generationOf _ r (Drafted _ _ _) = Right r.successor
 
 -- Every request drafted first, its generation taken from its draft; or every installation's refusals, each under its
 -- root, or the first internal error.
@@ -344,8 +343,8 @@ verifiedAll pg c parts exact bindings with (publishedParts parts) proof written
   _ | (_ :: _) = case sequenced (allPrevious parts) (allNext parts) (allChanges parts) of
      EffectsOutOfOrder u => Left (OutOfOrder u)
      EffectsInOrder ordered =>
-       case decideMigration (axiomHolds pg AxDdlLockTable) (allPrevious parts) (allNext parts) Graph.noRenames (oneTransaction (allChanges parts) (allInTransaction (allChanges parts))) of
-        MigrationPasses ok => Right (MkCoordinated c parts exact bindings (rewrite written in IsNonEmpty) (allInTransaction (allChanges parts)) ordered ok)
+       case decideMigration (axiomHolds pg AxDdlLockTable) (allPrevious parts) (allNext parts) Graph.noRenames (planTransactions (allChanges parts)) of
+        MigrationPasses ok => Right (MkCoordinated c parts exact bindings (rewrite written in IsNonEmpty) ordered ok)
         LocksRejected us => Left (Locks us)
         ViewsRejected v => Left (Views v)
         RolesRejected r => Left (Roles r)

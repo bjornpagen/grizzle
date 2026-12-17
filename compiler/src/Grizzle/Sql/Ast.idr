@@ -89,19 +89,21 @@ data SqlType : Type where
   TyArray : SqlType -> SqlType
 
 ||| An extension grizzle installs in the database's one extensions schema (Name.ExtensionsSchema): btree_gist, whose GiST
-||| operator classes hold a WITHOUT OVERLAPS key's non-range equality columns (every installation's), and pgvector,
-||| whose `vector` type a vector column or parameter is.
+||| operator classes hold a WITHOUT OVERLAPS key's non-range equality columns (every installation's), pgvector,
+||| whose `vector` type a vector column or parameter is, and pg_trgm, whose `gin_trgm_ops` operator class indexes
+||| `Contains` (escaped `LIKE`) substring searches on text columns.
 public export
-data Extension = BtreeGist | PgVector
+data Extension = BtreeGist | PgVector | PgTrgm
 
 export
 Eq Extension where
   BtreeGist == BtreeGist = True
   PgVector == PgVector = True
+  PgTrgm == PgTrgm = True
   _ == _ = False
 
 ||| Who may create an extension (its control file's `trusted`): any role with CREATE on the database, or a superuser
-||| alone. btree_gist is trusted; pgvector is not, so a database holding a vector needs a superuser to create it before
+||| alone. btree_gist and pg_trgm are trusted; pgvector is not, so a database holding a vector needs a superuser to create it before
 ||| `grizzle migrate` runs, which reads that first (Migrate.Admin historyExtensionsAbsent) and refuses before any
 ||| statement when it is absent.
 public export
@@ -112,6 +114,7 @@ export
 extensionTrust : Extension -> ExtensionTrust
 extensionTrust BtreeGist = Trusted
 extensionTrust PgVector = SuperuserOnly
+extensionTrust PgTrgm = Trusted
 
 ||| Where a type lives: PostgreSQL's own catalog, the installation's own schemas (a domain, composite or row type it
 ||| creates), or an extension, which the installation's migrations install before any object names the type.
@@ -676,6 +679,9 @@ mutual
     EEqAny : SqlExpr p NotNull -> SqlExpr p NotNull -> SqlExpr p NotNull
     EInList : SqlExpr p NotNull -> List1 (SqlExpr p NotNull) -> SqlExpr p NotNull
     EBetween : SqlExpr p NotNull -> SqlExpr p NotNull -> SqlExpr p NotNull -> SqlExpr p NotNull
+    ||| `subject LIKE pattern ESCAPE escape`: PostgreSQL LIKE with an explicit escape character (used by `Contains` so
+    ||| `pg_trgm`'s `gin_trgm_ops` indexes substring predicates directly).
+    ELike : SqlExpr p NotNull -> SqlExpr p NotNull -> SqlExpr p NotNull -> SqlExpr p NotNull
     ||| `x IS NFC NORMALIZED`: a test of the value's form, never of NULL.
     EIsNfc : SqlExpr p NotNull -> SqlExpr p NotNull
     ||| A running aggregate through this row: `agg OVER (PARTITION BY … ORDER BY … ROWS BETWEEN UNBOUNDED PRECEDING AND
@@ -964,6 +970,7 @@ mutual
   wExpr (EEqAny a b) = join (wExpr a) (wExpr b)
   wExpr (EInList a (b ::: bs)) = join (wExpr a) (join (wExpr b) (wExprs bs))
   wExpr (EBetween a b c) = join (wExpr a) (join (wExpr b) (wExpr c))
+  wExpr (ELike a b c) = join (wExpr a) (join (wExpr b) (wExpr c))
   wExpr (EIsNfc e) = wExpr e
   wExpr (ERunning a ps (MkOrderItem e _ ::: os)) = join (wRunning a) (join (wExprs ps) (join (wExpr e) (wOrder os)))
   wExpr (ERunningBefore a ps (MkOrderItem e _ ::: os)) = join (wRunning a) (join (wExprs ps) (join (wExpr e) (wOrder os)))

@@ -138,6 +138,7 @@ mutual
   substValue v (EEqAny a b)           = EEqAny (substValue v a) (substValue v b)
   substValue v (EInList a (b ::: bs)) = EInList (substValue v a) (substValue v b ::: substAll v bs)
   substValue v (EBetween a b c)       = EBetween (substValue v a) (substValue v b) (substValue v c)
+  substValue v (ELike a b c)          = ELike (substValue v a) (substValue v b) (substValue v c)
   substValue v (EIsNfc e)             = EIsNfc (substValue v e)
   substValue v (EArray t es)          = EArray t (substAll v es)
   substValue v (ERow (e ::: es))      = ERow (substValue v e ::: substAll v es)
@@ -266,6 +267,7 @@ foreignKey fk =
 opClass : OpClass -> Sql
 opClass DefaultOpClass   = neutral
 opClass (NamedOpClass q) = sp <+> qual q
+opClass GinTrgmOps       = sp <+> extensions <+> pu PDot <+> kw KGinTrgmOps
 
 indexKey : IndexKey -> Sql
 indexKey (KeyColumn c o SortAsc) = ident c <+> opClass o
@@ -279,21 +281,46 @@ includeWords cs = sp <+> kw KInclude <~> parens (identList cs)
 keysWords : NonEmpty IndexKey -> Sql
 keysWords ks = parens (commaSep (map indexKey (neToList ks)))
 
-||| An index built in the statement's transaction (never CONCURRENTLY: a folder is one transaction,
-||| Migrate.Gate.inTransaction).
+ginStorageWords : GinFastUpdate -> Sql
+ginStorageWords GinFastUpdateDefault = neutral
+ginStorageWords GinFastUpdateOff     = sp <+> kw KWith <~> parens (assign (kw KFastupdate) (kw KOffWord))
+
+||| Whether CREATE INDEX builds inside a transaction block (brand-new table) or CONCURRENTLY outside one (existing table).
+public export
+data IndexBuildMode = IndexInTx | IndexConcurrently
+
+createIndexHead : IndexBuildMode -> Uniqueness -> Sql
+createIndexHead IndexInTx NonUniqueIndex         = kws [KCreate, KIndex]
+createIndexHead IndexInTx UniqueIndex            = kws [KCreate, KUnique, KIndex]
+createIndexHead IndexConcurrently NonUniqueIndex = kws [KCreate, KIndex, KConcurrently]
+createIndexHead IndexConcurrently UniqueIndex    = kws [KCreate, KUnique, KIndex, KConcurrently]
+
+||| An index built in the given build mode (in-transaction or CONCURRENTLY outside a transaction block).
 export
-indexSql : IndexObj -> Sql
-indexSql i =
+indexSqlMode : IndexBuildMode -> IndexObj -> Sql
+indexSqlMode mode i =
   let on = ident i.name <~> kw KOn <~> qual i.table
       rows = case i.rows of { AllRows => neutral; Partial e => sp <+> kw KWhere <~> exprOf e }
       method = \m => sp <+> kw KUsing <~> kw m <+> sp in
   case i.spec of
     BtreeIndex u ks inc _ =>
-      (case u of { UniqueIndex => kws [KCreate, KUnique, KIndex]; NonUniqueIndex => kws [KCreate, KIndex] })
-        <~> on <+> method KBtree <+> keysWords ks <+> includeWords inc <+> rows
-    HashIndex k => kws [KCreate, KIndex] <~> on <+> method KHash <+> parens (indexKey k) <+> rows
-    GistIndex ks inc _ => kws [KCreate, KIndex] <~> on <+> method KGist <+> keysWords ks <+> includeWords inc <+> rows
-    GinIndex ks _ => kws [KCreate, KIndex] <~> on <+> method KGin <+> keysWords ks <+> rows
+      createIndexHead mode u <~> on <+> method KBtree <+> keysWords ks <+> includeWords inc <+> rows
+    HashIndex k =>
+      createIndexHead mode NonUniqueIndex <~> on <+> method KHash <+> parens (indexKey k) <+> rows
+    GistIndex ks inc _ =>
+      createIndexHead mode NonUniqueIndex <~> on <+> method KGist <+> keysWords ks <+> includeWords inc <+> rows
+    GinIndex ks fu _ =>
+      createIndexHead mode NonUniqueIndex <~> on <+> method KGin <+> keysWords ks <+> ginStorageWords fu <+> rows
+
+||| An index built inside a transaction (fresh install or brand-new table created in the same transaction).
+export
+indexSql : IndexObj -> Sql
+indexSql = indexSqlMode IndexInTx
+
+||| An index built online outside a transaction block (`CREATE [UNIQUE] INDEX CONCURRENTLY`) on an existing table.
+export
+indexSqlConcurrently : IndexObj -> Sql
+indexSqlConcurrently = indexSqlMode IndexConcurrently
 
 ||| Whether a CREATE makes a new object or replaces the one of its name (CREATE OR REPLACE).
 public export

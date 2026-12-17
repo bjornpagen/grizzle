@@ -957,6 +957,9 @@ public export
 data DerivedOn : Type where
   OnUser : IdentName -> List IdentName -> DerivedOn
   OnUserOrdered : IdentName -> (cols : List (IdentName, Bool)) -> (0 someDescending : any snd cols = True) -> DerivedOn
+  ||| A GIN trigram index on one column, tagged with `0trgm` (no author name starts with a digit) so it stays
+  ||| disjoint from any B-tree index on the same column and parses back unambiguously.
+  OnUserTrgm : IdentName -> IdentName -> DerivedOn
 
 eqUserNames : List IdentName -> List IdentName -> Bool
 eqUserNames [] [] = True
@@ -980,6 +983,7 @@ export
 Eq DerivedOn where
   OnUser t cs == OnUser u ds = andB (t == u) (eqUserNames cs ds)
   OnUserOrdered t cs _ == OnUserOrdered u ds _ = andB (t == u) (eqOrdered cs ds)
+  OnUserTrgm t c == OnUserTrgm u d = andB (t == u) (c == d)
   _ == _ = False
 
 ||| Which claims setting a claim accessor reads: the read role's `grizzle_r.claims` (set by the prologue) or the writer
@@ -1733,6 +1737,7 @@ derivedOnText : DerivedOn -> String
 derivedOnText (OnUser t cs) = underscored (identNameText t :: map identNameText cs)
 derivedOnText (OnUserOrdered t cs _) =
   underscored (identNameText t :: concatMap (\(c, d) => if d then [identNameText c, "0desc"] else [identNameText c]) cs)
+derivedOnText (OnUserTrgm t c) = underscored [identNameText t, identNameText c, "0trgm"]
 
 
 
@@ -2032,6 +2037,9 @@ contentIn sp [p, b] = case (kindOfPrefix p, parseContent b) of
 contentIn _ _ = Missing
 
 derivedOn : List String -> Lookup DerivedOn
+derivedOn [t, c, "0trgm"] = case (userSeg t, userSeg c) of
+  (Found tu, Found cu) => Found (OnUserTrgm tu cu)
+  _ => Missing
 derivedOn (t :: cs) =
   if elem "0desc" cs
     then case (userSeg t, orderedSegs cs) of
