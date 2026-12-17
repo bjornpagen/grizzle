@@ -65,6 +65,12 @@ import {
 	RetirementBusy
 } from "#cli/errors.ts"
 import { fileFault, type Installation, installationsOf, textOrder } from "#cli/installations.ts"
+import {
+	applyParallelCrossing,
+	type CrossingExecutionConfig,
+	defaultCrossingExecutionConfig,
+	isParallelCrossing
+} from "#cli/parallel-cross.ts"
 import type { Project } from "#cli/project.ts"
 import { sha256 } from "#cli/sha256.ts"
 
@@ -1105,24 +1111,127 @@ const largeObjectsRefused = (
 /** Each installation's folders decided, in order, with what each decision was. */
 type Decided = ReadonlyArray<Readonly<{ at: string; decision: Decision }>>
 
+/** A pending parallel crossing folder that requires the 2-TX multi-worker executor outside the single-TX batch. */
+interface PendingParallelCrossing {
+	readonly root: string
+	readonly admin: Admin
+	readonly earlier: ReadonlyArray<Folder>
+	readonly folder: Folder
+}
+
+/** One pass of `decide`: finished every folder, or yielded right before a pending parallel crossing folder. */
+type DecidePass =
+	| { readonly kind: "done"; readonly decided: Decided }
+	| {
+			readonly kind: "crossing"
+			readonly decided: Decided
+			readonly target: PendingParallelCrossing
+	  }
+
 /**
- * `grizzle migrate`: every installation's committed folders applied in ONE transaction, publishers before their
- * readers, so a bundle's installations (a publisher, the readers its publications are offered to) install and change
- * together or not at all. Before it, each installation's superuser-only extensions are read (extensionsPresent). In
- * it, each attempt bounds PostgreSQL lock waits with `SET LOCAL lock_timeout` (capped at `attemptLockTimeoutMaxMillis`
- * so a pending `ACCESS EXCLUSIVE` DDL request never wedges PostgreSQL's FIFO lock queue behind a slow reader), then
- * visits every installation by ascending root, one global order (so two migrations never wait on each other in a
- * cycle): its history lock NOWAIT (lockOf: a fresh installation has none yet), then its owner fence (fenced). Each
- * installation's folders are then decided in order, publishers first (applyFolder, whose leases are read and held
- * against the accepted contracts under the lock, in this transaction; a fresh installation's later folders find the
- * internals its first created in this transaction). Any `55P03` lock refusal (history lock, retirement barrier, or DDL
- * file lock timeout) rolls the transaction back and retries until the lock-wait budget, a monotonic deadline, runs out
- * (`Busy` or `RetirementBusy`). The transaction COMMITs when any folder was pending, or is rolled back, a no-op, when
- * every one was already applied. Any other error rolls it back and is answered, never retried.
+ * Inspects a parallel crossing folder inside a normal migration pass: validates it as already applied (contract,
+ * receipts, and final snapshot state), yields `"crossing"` when pending so the caller commits earlier folders and
+ * invokes `applyParallelCrossing`, or refuses `Diverged` otherwise.
  */
-export const migrate = (
+const inspectParallelFolder = (
+	db: Connection,
+	root: string,
+	h: AdminHistory,
+	earlier: ReadonlyArray<Folder>,
+	f: Folder,
+	last: boolean,
+	held: "locked" | "fresh"
+): Effect.Effect<"applied" | "crossing", CliError> =>
+	Effect.gen(function* () {
+		const { stated } = f
+		const at = `migrations/${root}/${f.folder}`
+		if (held === "fresh") {
+			return yield* cliError(
+				new Diverged({
+					at,
+					detail:
+						"the database holds no installation, though the folders before this one are applied"
+				})
+			)
+		}
+		const recorded = yield* statement(
+			db,
+			`${root}: reading the generations`,
+			h.generations.text,
+			[]
+		)
+		const folders = Arr.map(recorded.rows, ([, folder = ""]) => folder)
+		const gap = Arr.findFirstIndex(recorded.rows, ([, , ordinal = ""], n) => ordinal !== String(n))
+		if (Option.isSome(gap)) {
+			return yield* cliError(
+				new Diverged({
+					at,
+					detail: `the history's generations are not numbered 0 to ${recorded.rows.length - 1} in order: the one in position ${gap.value} is numbered ${recorded.rows[gap.value]?.[2] ?? ""}`
+				})
+			)
+		}
+		const applied = yield* statement(
+			db,
+			`${root}: reading the applied receipts`,
+			h.applied.text,
+			[]
+		)
+		const names = Arr.map(earlier, (folder) => folder.folder)
+		const through = [...names, f.folder]
+		const same = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
+			a.length === b.length && Arr.every(Arr.zip(a, b), ([x, y]) => x === y)
+		if (last ? same(folders, through) : same(Arr.take(folders, through.length), through)) {
+			const [contract = ""] = recorded.rows[earlier.length] ?? []
+			if (hexOf(contract) !== stated.contract) {
+				return yield* cliError(
+					new Diverged({
+						at,
+						detail:
+							"the recorded generation serves a different contract from its committed snapshot"
+					})
+				)
+			}
+			const mine = Arr.filter(
+				Arr.map(applied.rows, ([folder = "", file = "", digest = ""]) => ({
+					folder,
+					file,
+					digest: hexOf(digest)
+				})),
+				(r) => r.folder === f.folder
+			)
+			if (!sameReceipts(mine, receiptsOf(f))) {
+				return yield* cliError(
+					new Diverged({
+						at,
+						detail: `applied with other files than it holds now: its ${mine.length} receipts are not its ${f.files.length} files'`
+					})
+				)
+			}
+			if (last) {
+				yield* holdsStated(db, root, h, at, stated, recorded.rows, "repeat")
+			}
+			return "applied" as const
+		}
+		if (!same(folders, names)) {
+			return yield* cliError(
+				new Diverged({
+					at,
+					detail: `the history holds ${folders.length} generations that are neither every earlier folder's nor those and this folder's`
+				})
+			)
+		}
+		return "crossing" as const
+	})
+
+/**
+ * `grizzle migrate` with an explicit parallel crossing execution configuration (`pagesPerSlice` and `workerLimit`):
+ * non-crossing folders apply in ONE transaction; any pending parallel crossing folder commits earlier non-crossing
+ * folders first, runs `applyParallelCrossing`, and then continues with any remaining folders.
+ */
+const migrateWithCrossingConfig = (
 	project: Project,
-	lockWait: LockWait
+	lockWait: LockWait,
+	crossingConfig: CrossingExecutionConfig
 ): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
 		const installations = yield* installationsOf(project)
@@ -1167,12 +1276,33 @@ export const migrate = (
 				}
 				return { kind: "entered", locked } as const
 			})
-			const decide = (locked: ReadonlyArray<Locked>) =>
+			const decide = (locked: ReadonlyArray<Locked>): Effect.Effect<DecidePass, CliError> =>
 				Effect.gen(function* () {
 					const decided: Array<Readonly<{ at: string; decision: Decision }>> = []
 					for (const l of yield* inApplyOrder(locked)) {
 						const earlier: Array<Folder> = []
 						for (const [n, f] of l.folders.entries()) {
+							if (isParallelCrossing(f)) {
+								const status = yield* inspectParallelFolder(
+									db,
+									l.root,
+									l.admin.history,
+									earlier,
+									f,
+									n === l.folders.length - 1,
+									n === 0 ? l.state : "locked"
+								)
+								if (status === "crossing") {
+									return {
+										kind: "crossing" as const,
+										decided,
+										target: { root: l.root, admin: l.admin, earlier, folder: f }
+									}
+								}
+								decided.push({ at: `migrations/${l.root}/${f.folder}`, decision: "applied" })
+								earlier.push(f)
+								continue
+							}
 							const decision = yield* applyFolder(
 								db,
 								l.root,
@@ -1186,9 +1316,9 @@ export const migrate = (
 							earlier.push(f)
 						}
 					}
-					return decided
+					return { kind: "done" as const, decided }
 				})
-			const attempt = (refusals: number): Effect.Effect<Decided, CliError> =>
+			const attempt = (refusals: number): Effect.Effect<DecidePass, CliError> =>
 				Effect.gen(function* () {
 					const remainingMillis = attemptLockTimeoutMillis(
 						until - (yield* Clock.monotonicTimeNanos)
@@ -1226,8 +1356,8 @@ export const migrate = (
 						}
 						return yield* err
 					}
-					const decided = outcome.success
-					if (Arr.some(decided, (d) => d.decision === "pending")) {
+					const pass = outcome.success
+					if (Arr.some(pass.decided, (d) => d.decision === "pending")) {
 						const committed = yield* utility(db, "committing the migration", "COMMIT")
 						if (committed.command !== "COMMIT") {
 							return yield* cliError(
@@ -1239,11 +1369,53 @@ export const migrate = (
 					} else {
 						yield* utility(db, "ending a no-op", "ROLLBACK")
 					}
-					return decided
+					return pass
 				})
-			const decided = yield* attempt(0)
-			for (const d of decided) {
+			const appliedAts = new Set<string>()
+			const openWorker = Effect.mapError(adminConnection, (u) =>
+				cliError(new DatabaseFault({ detail: `connecting parallel crossing worker: ${u.detail}` }))
+			)
+			let finalDecided: Decided = []
+			for (;;) {
+				const pass = yield* attempt(0)
+				for (const d of pass.decided) {
+					if (d.decision === "pending") {
+						appliedAts.add(d.at)
+					}
+				}
+				if (pass.kind === "done") {
+					finalDecided = Arr.map(pass.decided, (d) =>
+						appliedAts.has(d.at) ? { at: d.at, decision: "pending" as const } : d
+					)
+					break
+				}
+				const lockTimeoutMillis = attemptLockTimeoutMillis(
+					until - (yield* Clock.monotonicTimeNanos)
+				)
+				yield* applyParallelCrossing(
+					db,
+					pass.target.root,
+					pass.target.admin.history,
+					pass.target.earlier,
+					pass.target.folder,
+					lockTimeoutMillis,
+					crossingConfig,
+					openWorker
+				)
+				appliedAts.add(`migrations/${pass.target.root}/${pass.target.folder.folder}`)
+			}
+			for (const d of finalDecided) {
 				yield* Console.log(`${d.at} ${d.decision === "applied" ? "already applied" : "applied"}`)
 			}
 		}).pipe(Effect.scoped)
 	})
+
+/**
+ * `grizzle migrate`: every installation's committed folders applied in ONE transaction (with parallel crossing
+ * folders running through the atomic 2-TX parallel executor), publishers before their readers.
+ */
+export const migrate = (
+	project: Project,
+	lockWait: LockWait
+): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
+	migrateWithCrossingConfig(project, lockWait, defaultCrossingExecutionConfig)

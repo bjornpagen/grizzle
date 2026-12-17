@@ -184,14 +184,22 @@ emittedSqlChecks =
                            drvV1 (Copied vSt Refl :: Nil)
         headSeed = MkHeadSeed (MkQualCatalog ns khT) (MkNonEmpty stC []) []
         foundSeed = MkFoundSeed (MkQualCatalog ns fdT) (MkNonEmpty stC []) []
-        cr = MkCrossing C4 [carryOut] [empRel] [drvCheck] [] [] [headSeed] [foundSeed] (MkRebuilt [] [] []) [] in
+        cr = MkCrossing C4 [carryOut] [empRel] [drvCheck] [] [] [headSeed] [foundSeed] (MkRebuilt [] [] [] []) [] in
     case crossingFiles cr of
       [("01-cross.sql", crossSql), ("02-verify.sql", verifySql)] =>
-        Found (isInfixOf "m.\"start\" > 0" crossSql
+        Found (isPrefixOf "-- grizzle-crossing-parallel: 1\n" crossSql
+               && isPrefixOf "-- grizzle-crossing-parallel: 1\n" verifySql
+               && isInfixOf "m.\"start\" > 0" crossSql
                && isInfixOf "\"ns\".\"empty_rel\"" crossSql
                && isInfixOf "\"ns\".\"kh_c\"" crossSql
                && isInfixOf "\"ns\".\"fd_g\"" crossSql
-               && isInfixOf "pg_catalog.count(*)" verifySql
+               && isInfixOf "a.attgenerated <> 's'" crossSql
+               && isInfixOf "pg_catalog.count(*)::bigint" verifySql
+               && isInfixOf "pg_catalog.bit_xor(pg_catalog.hashtextextended(r, 0))" verifySql
+               && isInfixOf "pg_catalog.sum(pg_catalog.hashtextextended(r, 0))" verifySql
+               && isInfixOf "pg_catalog.sum(pg_catalog.hashtextextended(r, 1))" verifySql
+               && isInfixOf "ROW(\"start\"::int8, \"parent\"::int8, \"children\"::int8)::text AS r" verifySql
+               && not (isInfixOf "FULL JOIN" verifySql)
                && isInfixOf "\"ns\".\"derived_rel\"" verifySql
                && isInfixOf "\"v1s\".\"v1_derived\"" verifySql
                && isInfixOf "a.attgenerated <> 's'" verifySql
@@ -279,7 +287,7 @@ emittedSwatChecks =
         derivedLaw = MkLawCheck lawName (DerivedSide drvQ [tblQ]) (PhysicalSide tblQ)
                        (kw KSelect <~> kw KFalse) (kw KSelect <~> kw KFalse)
         cr = MkCrossing C4 [carry] [] [] [] [loginPair] [] [foundSeed]
-               (MkRebuilt [] [] [MkFilledTable drvObj [drvIxObj]]) [derivedLaw] in
+               (MkRebuilt [] [] [] [[MkFilledTable drvObj [drvIxObj]]]) [derivedLaw] in
     case crossingFiles cr of
       [("01-cross.sql", crossSql), ("02-verify.sql", verifySql)] =>
         Found (isInfixOf "pg_catalog.pg_prepared_xacts" crossSql
@@ -288,13 +296,235 @@ emittedSwatChecks =
                && isInfixOf "REVOKE EXECUTE ON FUNCTION %I.%I(%s) FROM PUBLIC;" crossSql
                && isInfixOf "ANALYZE \"ns\".\"tbl\";" crossSql
                && isInfixOf "ANALYZE \"ns\".\"fd_u\";" crossSql
+               && isInfixOf "-- grizzle-phase: refill-drop 0" crossSql
                && isInfixOf "DROP INDEX \"ns\".\"ix_drv\";" crossSql
+               && isInfixOf "-- grizzle-phase: refill-copy 0" crossSql
+               && isInfixOf "-- grizzle-phase: refill-indexes 0" crossSql
                && isInfixOf "CREATE INDEX \"ix_drv\" ON \"ns\".\"drv\" (\"id\");" crossSql
+               && isInfixOf "-- grizzle-phase: refill-analyze 0" crossSql
                && isInfixOf "ANALYZE \"ns\".\"drv\";" crossSql
                && isInfixOf "the founding table \"ns\".\"fd_u\" does not hold exactly the carried write-once keys" verifySql
+               && isInfixOf "OR EXISTS (SELECT FROM \"ns\".\"fd_u\" WHERE \"__xact\" IS NULL OR \"__xact\" > pg_catalog.pg_current_xact_id())" verifySql
+               && not (isInfixOf "__xact\" = pg_catalog.pg_current_xact_id()" verifySql)
                && isInfixOf "drv_held" verifySql
+               && isInfixOf "ALTER TABLE \"ns\".\"tbl\" SET (autovacuum_enabled = false);" crossSql
+               && isInfixOf "ALTER TABLE \"ns\".\"drv\" SET (autovacuum_enabled = false);" crossSql
+               && isInfixOf "ALTER TABLE \"ns\".\"tbl\" RESET (autovacuum_enabled);" verifySql
+               && isInfixOf "ALTER TABLE \"ns\".\"drv\" RESET (autovacuum_enabled);" verifySql
+               && isInfixOf "-- grizzle-phase: verify" verifySql
+               && isInfixOf "-- grizzle-phase: finalize" verifySql
                && isInfixOf "pg_catalog.pg_prepared_xacts" verifySql)
       _ => Found False
+  where
+    withCat : String -> (CatalogName -> Lookup a) -> Lookup a
+    withCat s f = case readCatalogName s of
+      Found x => f x
+      Missing => Missing
+    withUser : String -> (UserName -> Lookup a) -> Lookup a
+    withUser s f = case textUserName s of
+      Found x => f x
+      Missing => Missing
+
+-- Check that substrings appear in strict left-to-right order in `hay`.
+orderedIn : List String -> String -> Bool
+orderedIn needles hay = go needles (unpack hay)
+  where
+    prefixOf : List Char -> List Char -> Lookup (List Char)
+    prefixOf [] ys = Found ys
+    prefixOf _ [] = Missing
+    prefixOf (x :: xs) (y :: ys) = if x == y then prefixOf xs ys else Missing
+    after : List Char -> List Char -> Lookup (List Char)
+    after _ [] = Missing
+    after pat cs@(_ :: rest) = case prefixOf pat cs of
+      Found tail => Found tail
+      Missing => after pat rest
+    go : List String -> List Char -> Bool
+    go [] _ = True
+    go (n :: ns) cs = case after (unpack n) cs of
+      Found rest => go ns rest
+      Missing => False
+
+-- Parallel bare-heap crossing checks:
+-- - prepare disables autovacuum and drops FKs, secondary indexes, UNIQUEs, and PKs after fail-fast guards/logins/attrCheck
+--   while leaving table CHECK/RefinementConstraints intact for parallel evaluation during copy;
+-- - indexes creates UNIQUE INDEX for plain PK/UNIQUE (skipping temporal WITHOUT OVERLAPS) plus secondary indexes;
+-- - attach-keys attaches plain PK/UNIQUE via USING INDEX and temporal PK/UNIQUE directly;
+-- - attach-not-valid emits FKs NOT VALID; validate validates each FK via ConstraintKey;
+-- - finalize resets autovacuum_enabled before commit;
+-- - fillWaves partitions a diamond DAG into level-by-level waves (omitting empty wave phases) and refuses cycles.
+parallelBareHeapChecks : Lookup Bool
+parallelBareHeapChecks =
+  withCat "ns" $ \ns =>
+  withCat "tbl" $ \tbl =>
+  withCat "span" $ \spanT =>
+  withCat "v1s" $ \v1s =>
+  withCat "v1_tbl" $ \v1Tbl =>
+  withCat "v1_span" $ \v1Span =>
+  withCat "id" $ \idC =>
+  withCat "code" $ \codeC =>
+  withCat "during" $ \durC =>
+  withCat "pk_tbl" $ \pkTbl =>
+  withCat "uq_tbl" $ \uqTbl =>
+  withCat "ck_pos" $ \ckPos =>
+  withCat "rf_id" $ \rfId =>
+  withCat "pk_span" $ \pkSpan =>
+  withCat "uq_span" $ \uqSpan =>
+  withCat "ix_tbl" $ \ixTbl =>
+  withCat "fk_ref" $ \fkRef =>
+  withCat "w0a" $ \w0a =>
+  withCat "w0b" $ \w0b =>
+  withCat "w1c" $ \w1c =>
+  withCat "w2d" $ \w2d =>
+  withCat "ix_w0a" $ \ixW0a =>
+  withCat "pk_w" $ \pkW =>
+  withUser "Tbl" $ \tblU =>
+  withUser "Span" $ \spanU =>
+    let int8 = V1Base (MkName "int8" Refl)
+        vId = MkV1Column idC V1Plain int8
+        vCode = MkV1Column codeC V1Plain int8
+        vDur = MkV1Column durC V1Plain (V1Base (MkName "tstzrange" Refl))
+        carryTbl = MkCarry
+          (MkNextRelation (MkQualName (MkSchemaName "ns") tblU) (MkQualCatalog ns tbl)
+            (MkNonEmpty (MkStoredColumn idC "int8" idC FillSupplied) [MkStoredColumn codeC "int8" codeC FillSupplied])
+            (MkNonEmpty idC []))
+          (MkV1Relation [] (InLayer (MkName "L" Refl)) (MkName "Tbl" Refl) (MkQualCatalog v1s v1Tbl) [vId, vCode])
+          (Copied vId Refl :: Copied vCode Refl :: Nil)
+        carrySpan = MkCarry
+          (MkNextRelation (MkQualName (MkSchemaName "ns") spanU) (MkQualCatalog ns spanT)
+            (MkNonEmpty (MkStoredColumn idC "int8" idC FillSupplied) [MkStoredColumn durC "tstzrange" durC FillSupplied])
+            (MkNonEmpty idC [durC]))
+          (MkV1Relation [] (InLayer (MkName "L" Refl)) (MkName "Span" Refl) (MkQualCatalog v1s v1Span) [vId, vDur])
+          (Copied vId Refl :: Copied vDur Refl :: Nil)
+        tcTbl = MkTableConstraints (MkQualCatalog ns tbl)
+          (MkStoredPart pkTbl "CONSTRAINT \"pk_tbl\" PRIMARY KEY (\"id\")")
+          [ MkStoredConstraint UniqueConstraint (MkStoredPart uqTbl "CONSTRAINT \"uq_tbl\" UNIQUE (\"code\")")
+          , MkStoredConstraint CheckConstraint (MkStoredPart ckPos "CONSTRAINT \"ck_pos\" CHECK (\"id\" > 0)")
+          , MkStoredConstraint (RefinementConstraint idC) (MkStoredPart rfId "CONSTRAINT \"rf_id\" CHECK (\"id\" < 100)") ]
+        tcSpan = MkTableConstraints (MkQualCatalog ns spanT)
+          (MkStoredPart pkSpan "CONSTRAINT \"pk_span\" PRIMARY KEY (\"id\", \"during\" WITHOUT OVERLAPS)")
+          [ MkStoredConstraint UniqueConstraint (MkStoredPart uqSpan "CONSTRAINT \"uq_span\" UNIQUE (\"id\", \"during\" WITHOUT OVERLAPS)") ]
+        ixObj = MkStoredObject (IndexKey (MkQualCatalog ns ixTbl)) KIndex [TypeRelKey (MkQualCatalog ns tbl)]
+          (MkNonEmpty "CREATE INDEX \"ix_tbl\" ON \"ns\".\"tbl\" USING btree (\"code\")" [])
+          "DROP INDEX \"ns\".\"ix_tbl\""
+          (NoParts PartlessIndex)
+          (OwnedBy AttachedIndex (TypeRelKey (MkQualCatalog ns tbl)))
+          AuthorNamed Refl
+        fkObj = MkStoredObject (ConstraintKey (MkQualCatalog ns tbl) fkRef) KForeignKey
+          [TypeRelKey (MkQualCatalog ns tbl), TypeRelKey (MkQualCatalog ns spanT)]
+          (MkNonEmpty "ALTER TABLE \"ns\".\"tbl\" ADD CONSTRAINT \"fk_ref\" FOREIGN KEY (\"id\") REFERENCES \"ns\".\"span\" (\"id\")" [])
+          "ALTER TABLE \"ns\".\"tbl\" DROP CONSTRAINT \"fk_ref\""
+          (ForeignKeyParts (MkNonEmpty (idC, idC) []))
+          (OwnedBy AttachedForeignKey (TypeRelKey (MkQualCatalog ns tbl)))
+          AuthorNamed Refl
+        mkFill : CatalogName -> List ObjKey -> StoredObject
+        mkFill n deps = MkStoredObject (TypeRelKey (MkQualCatalog ns n)) KTable deps
+          (MkNonEmpty ("CREATE TABLE \"ns\"." ++ "\"" ++ catalogText n ++ "\" (\"id\" int8)") [])
+          ("DROP TABLE \"ns\"." ++ "\"" ++ catalogText n ++ "\"")
+          (TableParts Logged (MkNonEmpty (MkStoredColumn idC "int8" idC FillSupplied) [])
+                      (MkStoredPart pkW "CONSTRAINT \"pk_w\" PRIMARY KEY (\"id\")") []
+                      (TableFilled ("INSERT INTO \"ns\".\"" ++ catalogText n ++ "\" SELECT \"id\" FROM \"ns\".\"tbl\"")))
+          (OwnObject StandaloneTable) AuthorNamed Refl
+        ftA = MkFilledTable (mkFill w0a [])
+                [MkStoredObject (IndexKey (MkQualCatalog ns ixW0a)) KIndex [TypeRelKey (MkQualCatalog ns w0a)]
+                  (MkNonEmpty "CREATE INDEX \"ix_w0a\" ON \"ns\".\"w0a\" (\"id\")" [])
+                  "DROP INDEX \"ns\".\"ix_w0a\""
+                  (NoParts PartlessIndex)
+                  (OwnedBy AttachedIndex (TypeRelKey (MkQualCatalog ns w0a)))
+                  AuthorNamed Refl]
+        ftB = MkFilledTable (mkFill w0b []) []
+        ftC = MkFilledTable (mkFill w1c [TypeRelKey (MkQualCatalog ns w0a), TypeRelKey (MkQualCatalog ns w0b)]) []
+        ftD = MkFilledTable (mkFill w2d [TypeRelKey (MkQualCatalog ns w1c)]) []
+        cycA = MkFilledTable (mkFill w0a [TypeRelKey (MkQualCatalog ns w0b)]) []
+        cycB = MkFilledTable (mkFill w0b [TypeRelKey (MkQualCatalog ns w0a)]) []
+        wavesRes = fillWaves [ftD, ftC, ftB, ftA]
+        cycleRes = fillWaves [cycA, cycB]
+        emptyRes = fillWaves [] in
+    Found $ case (wavesRes, cycleRes, emptyRes) of
+      (Right waves@[w0, w1, w2], Left [MkRefusal (InSnapshot [AtKey "objects"]) (SnapshotUnreadable _)], Right []) =>
+        let waveKeys = \ws => map (\ft => ft.table.key) ws
+            dagOk = waveKeys w0 == [TypeRelKey (MkQualCatalog ns w0a), TypeRelKey (MkQualCatalog ns w0b)]
+                    && waveKeys w1 == [TypeRelKey (MkQualCatalog ns w1c)]
+                    && waveKeys w2 == [TypeRelKey (MkQualCatalog ns w2d)]
+            cr = MkCrossing C4 [carryTbl, carrySpan] [] [] [] [] [] []
+                   (MkRebuilt [tcTbl, tcSpan] [ixObj] [fkObj] waves) [] in
+        case crossingFiles cr of
+          [("01-cross.sql", crossSql), ("02-verify.sql", verifySql)] =>
+            dagOk
+            && orderedIn
+                 [ "-- grizzle-crossing-parallel: 1"
+                 , "-- grizzle-phase: prepare"
+                 , "a.attgenerated <> 's'"
+                 , "ALTER TABLE \"ns\".\"tbl\" SET (autovacuum_enabled = false);"
+                 , "ALTER TABLE \"ns\".\"span\" SET (autovacuum_enabled = false);"
+                 , "ALTER TABLE \"ns\".\"w0a\" SET (autovacuum_enabled = false);"
+                 , "ALTER TABLE \"ns\".\"tbl\" DROP CONSTRAINT \"fk_ref\";"
+                 , "DROP INDEX \"ns\".\"ix_tbl\";"
+                 , "ALTER TABLE \"ns\".\"tbl\" DROP CONSTRAINT \"uq_tbl\";"
+                 , "ALTER TABLE \"ns\".\"tbl\" DROP CONSTRAINT \"pk_tbl\";"
+                 , "ALTER TABLE \"ns\".\"span\" DROP CONSTRAINT \"uq_span\";"
+                 , "ALTER TABLE \"ns\".\"span\" DROP CONSTRAINT \"pk_span\";"
+                 , "-- grizzle-phase: copy"
+                 , "INSERT INTO \"ns\".\"tbl\" (\"id\", \"code\") SELECT \"id\"::int8, \"code\"::int8 FROM \"v1s\".\"v1_tbl\";"
+                 , "-- grizzle-phase: indexes"
+                 , "CREATE UNIQUE INDEX \"pk_tbl\" ON \"ns\".\"tbl\" (\"id\");"
+                 , "CREATE UNIQUE INDEX \"uq_tbl\" ON \"ns\".\"tbl\" (\"code\");"
+                 , "CREATE INDEX \"ix_tbl\" ON \"ns\".\"tbl\" USING btree (\"code\");"
+                 , "-- grizzle-phase: attach-keys"
+                 , "ALTER TABLE \"ns\".\"tbl\" ADD CONSTRAINT \"pk_tbl\" PRIMARY KEY USING INDEX \"pk_tbl\";"
+                 , "ALTER TABLE \"ns\".\"span\" ADD CONSTRAINT \"pk_span\" PRIMARY KEY (\"id\", \"during\" WITHOUT OVERLAPS);"
+                 , "ALTER TABLE \"ns\".\"tbl\" ADD CONSTRAINT \"uq_tbl\" UNIQUE USING INDEX \"uq_tbl\";"
+                 , "ALTER TABLE \"ns\".\"span\" ADD CONSTRAINT \"uq_span\" UNIQUE (\"id\", \"during\" WITHOUT OVERLAPS);"
+                 , "-- grizzle-phase: attach-not-valid"
+                 , "ALTER TABLE \"ns\".\"tbl\" ADD CONSTRAINT \"fk_ref\" FOREIGN KEY (\"id\") REFERENCES \"ns\".\"span\" (\"id\") NOT VALID;"
+                 , "-- grizzle-phase: validate"
+                 , "ALTER TABLE \"ns\".\"tbl\" VALIDATE CONSTRAINT \"fk_ref\";"
+                 , "-- grizzle-phase: analyze"
+                 , "ANALYZE \"ns\".\"tbl\";"
+                 , "-- grizzle-phase: refill-drop 0"
+                 , "DROP INDEX \"ns\".\"ix_w0a\";"
+                 , "-- grizzle-phase: refill-copy 0"
+                 , "INSERT INTO \"ns\".\"w0a\""
+                 , "INSERT INTO \"ns\".\"w0b\""
+                 , "-- grizzle-phase: refill-indexes 0"
+                 , "CREATE INDEX \"ix_w0a\" ON \"ns\".\"w0a\" (\"id\");"
+                 , "-- grizzle-phase: refill-analyze 0"
+                 , "ANALYZE \"ns\".\"w0a\";"
+                 , "ANALYZE \"ns\".\"w0b\";"
+                 , "-- grizzle-phase: refill-copy 1"
+                 , "INSERT INTO \"ns\".\"w1c\""
+                 , "-- grizzle-phase: refill-analyze 1"
+                 , "ANALYZE \"ns\".\"w1c\";"
+                 , "-- grizzle-phase: refill-copy 2"
+                 , "INSERT INTO \"ns\".\"w2d\""
+                 , "-- grizzle-phase: refill-analyze 2"
+                 , "ANALYZE \"ns\".\"w2d\";"
+                 ] crossSql
+            && not (isInfixOf "DROP CONSTRAINT \"ck_pos\"" crossSql)
+            && not (isInfixOf "DROP CONSTRAINT \"rf_id\"" crossSql)
+            && not (isInfixOf "VALIDATE CONSTRAINT \"ck_pos\"" crossSql)
+            && not (isInfixOf "VALIDATE CONSTRAINT \"rf_id\"" crossSql)
+            && not (isInfixOf "CREATE UNIQUE INDEX \"pk_span\"" crossSql)
+            && not (isInfixOf "CREATE UNIQUE INDEX \"uq_span\"" crossSql)
+            && not (isInfixOf "-- grizzle-phase: refill-drop 1" crossSql)
+            && not (isInfixOf "-- grizzle-phase: refill-indexes 1" crossSql)
+            && orderedIn
+                 [ "-- grizzle-crossing-parallel: 1"
+                 , "-- grizzle-phase: verify"
+                 , "DO $grizzle$ DECLARE differs text; BEGIN"
+                 , "pg_catalog.bit_xor(pg_catalog.hashtextextended(r, 0))"
+                 , "pg_catalog.sum(pg_catalog.hashtextextended(r, 0))"
+                 , "pg_catalog.sum(pg_catalog.hashtextextended(r, 1))"
+                 , "END $grizzle$;"
+                 , "DO $grizzle$ DECLARE differs text; BEGIN"
+                 , "\"ns\".\"span\""
+                 , "END $grizzle$;"
+                 , "-- grizzle-phase: finalize"
+                 , "ALTER TABLE \"ns\".\"tbl\" RESET (autovacuum_enabled);"
+                 , "ALTER TABLE \"ns\".\"span\" RESET (autovacuum_enabled);"
+                 , "ALTER TABLE \"ns\".\"w0a\" RESET (autovacuum_enabled);"
+                 ] verifySql
+          _ => False
+      _ => False
   where
     withCat : String -> (CatalogName -> Lookup a) -> Lookup a
     withCat s f = case readCatalogName s of
@@ -317,15 +547,16 @@ main = do
       emitted = emittedSqlChecks
       recoded = recodeChecks
       swat = emittedSwatChecks
+      parallel = parallelBareHeapChecks
       listsOk = null badSpell && null badDecl && null badPairs && null accepted
       checksOk = declarationsRead && generation == (Found True, Found False) && emitted == Found True
-                 && recoded == Found True && swat == Found True
+                 && recoded == Found True && swat == Found True && parallel == Found True
   if listsOk && checksOk
     then
       putStrLn ("crossing: " ++ show (length spellings) ++ " spellings, " ++ show (length declared) ++ " formats, "
                 ++ show (length pairs) ++ " namespaces, " ++ show (length malformed) ++ " malformed sources, "
                 ++ "derivedPairs/emptyNext read, undeclared generated column skipped & plain refused, "
-                ++ "hierarchy/empty-dest/derived-verify/attgenerated/recode/S1-SWAT SQL checked")
+                ++ "hierarchy/empty-dest/derived-verify/attgenerated/recode/S1-SWAT/parallel-bare-heap SQL checked")
     else do
       traverse_ (\(n, want) => putStrLn ("v1Spelled " ++ n ++ " = " ++ v1Spelled n ++ ", not " ++ want)) badSpell
       traverse_ (\(f, _) => putStrLn ("readFormat " ++ printJson f ++ " decided wrong")) badDecl
@@ -336,6 +567,7 @@ main = do
       putStrLn ("emitted crossing SQL checks: " ++ showLookup emitted)
       putStrLn ("recode checks (F18a): " ++ showLookup recoded)
       putStrLn ("SWAT S1 emitted checks (F6a/F6b/F18b/F27/F32): " ++ showLookup swat)
+      putStrLn ("parallel bare-heap / NOT VALID / fillWaves / 192-bit hash verify checks: " ++ showLookup parallel)
       exitFailure
   where
     showLookup : Lookup Bool -> String

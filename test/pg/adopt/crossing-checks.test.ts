@@ -477,14 +477,27 @@ export const checksMiscountRefused = property.exhaust(
 						yield* installNext(run, nextFixture)
 						const drafted = yield* nextOf(run, crossArgv(v1))
 						const refusal = drafted.status === 0 ? yield* nextOf(run, migrate) : drafted
-						const left = yield* rows(a.member, a.name, `SELECT count(*) FROM "${stored}"."Pull"`)
+						const stateAfter = yield* rows(
+							a.member,
+							a.name,
+							`SELECT state FROM "__grizzle__${root}"."installation"`
+						)
+						const appliedAfter = yield* rows(
+							a.member,
+							a.name,
+							`SELECT count(*) FROM "__grizzle__${root}"."generation"`
+						)
+						const reuseRefusal = yield* nextOf(run, migrate)
 						yield* dropNext(a.member, a.name, root, installer)
 						assert.ok(
 							refusal.status !== 0 &&
 								Arr.some(refusal.lines, Str.includes("the carried rows break the law")) &&
 								Arr.some(refusal.lines, Str.includes("PullDone_tests_held")) &&
-								Arr.join(left, "") === "0",
-							`the crossing of a miscounted close: ${linesText(refusal)}; Pull rows: ${Arr.join(left, "")}`
+								Arr.join(stateAfter, "") === "migrating" &&
+								Arr.join(appliedAfter, "") === "1" &&
+								reuseRefusal.status !== 0 &&
+								Arr.some(reuseRefusal.lines, Str.includes("GZ0917")),
+							`the crossing of a miscounted close: ${linesText(refusal)}; state: ${Arr.join(stateAfter, "")}; generations: ${Arr.join(appliedAfter, "")}; reuse: ${linesText(reuseRefusal)}`
 						)
 					})
 				),
@@ -720,18 +733,27 @@ export const checksComputedDerivedLawRefused = property.exhaust(
 							"02-verify.sql retains the Computed derived law ClosedPullCheck_tests_held"
 						)
 						const refusal = yield* nextOf(run, migrate)
-						const leftAfterRefusal = yield* rows(
+						const stateAfterRefusal = yield* rows(
 							a.member,
 							a.name,
-							`SELECT count(*) FROM "${stored}"."Pull"`
+							`SELECT state FROM "__grizzle__${root}"."installation"`
 						)
+						const appliedAfterRefusal = yield* rows(
+							a.member,
+							a.name,
+							`SELECT count(*) FROM "__grizzle__${root}"."generation"`
+						)
+						const reuseRefusal = yield* nextOf(run, migrate)
 						assert.ok(
 							refusal.status !== 0 &&
 								Arr.some(refusal.lines, Str.includes("the carried rows break the law")) &&
 								Arr.some(refusal.lines, Str.includes("ClosedPullCheck_tests_held")) &&
 								!Arr.some(refusal.lines, Str.includes("42P01")) &&
-								Arr.join(leftAfterRefusal, "") === "0",
-							`Computed derived law refusal: ${linesText(refusal)}; Pull rows: ${Arr.join(leftAfterRefusal, "")}`
+								Arr.join(stateAfterRefusal, "") === "migrating" &&
+								Arr.join(appliedAfterRefusal, "") === "1" &&
+								reuseRefusal.status !== 0 &&
+								Arr.some(reuseRefusal.lines, Str.includes("GZ0917")),
+							`Computed derived law refusal: ${linesText(refusal)}; state: ${Arr.join(stateAfterRefusal, "")}; generations: ${Arr.join(appliedAfterRefusal, "")}; reuse: ${linesText(reuseRefusal)}`
 						)
 						yield* rows(
 							a.member,
@@ -741,6 +763,9 @@ export const checksComputedDerivedLawRefused = property.exhaust(
 								"UPDATE checks_checks.pull_done SET tests = 1 WHERE store = 'alpha' AND source = 0"
 							)
 						)
+						yield* dropNext(a.member, a.name, root, installer)
+						yield* rows(a.member, a.name, `DROP ROLE "${installer}"`)
+						yield* makeInstaller(a.member, a.name, installer)
 						yield* nextHeld(run, migrate)
 						yield* dropNext(a.member, a.name, root, installer)
 					})

@@ -44,8 +44,18 @@ import { Database, type PgMember } from "@bjornpagen/testing/resources"
  *
  * Oracle: the specification, the bounds above.
  */
-import { Array as Arr, Config, Effect, FileSystem, Option, Redacted, String as Str } from "effect"
+import {
+	Array as Arr,
+	Config,
+	Effect,
+	FileSystem,
+	Option,
+	Redacted,
+	Result,
+	String as Str
+} from "effect"
 import * as Pg from "pg"
+import { parallelCrossingHeader, parseCrossingPhases } from "#cli/parallel-cross.ts"
 import {
 	codeOf,
 	crossingFiles,
@@ -180,6 +190,7 @@ type Phase =
 	| "drop"
 	| "copy"
 	| "index"
+	| "attach"
 	| "foreignKey"
 	| "analyze"
 	| "seed"
@@ -241,13 +252,65 @@ const sortUnits = (rowCount: number): number => rowCount * Math.log2(rowCount)
  */
 const accumulatorsOf = (sql: string): number => Str.split(sql, "coalesce((SELECT ").length - 1
 
+const indexUnits = (shape: Shape, n: number, sql: string): number => {
+	const tail = Option.match(Str.indexOf(" ON ")(sql), {
+		onNone: () => sql,
+		onSome: (at) => Str.slice(at)(sql)
+	})
+	return sortUnits(rowsNamed(shape, n, tail))
+}
+
 /**
- * 01-cross.sql's statements by phase, each with its units of work in a state of size `n`: an insert into the
- * installation's internals (a clock head or a founding table) seeds, its units the stamped rows it aggregates; every other
- * insert copies.
+ * 01-cross.sql's statements by phase, each with its units of work in a state of size `n`: handles both parallel
+ * (`-- grizzle-crossing-parallel: 1` with `-- grizzle-phase:` markers, bare-heap `DROP CONSTRAINT` / `CREATE UNIQUE
+ * INDEX` / `ADD CONSTRAINT ... USING INDEX` / `NOT VALID` / `VALIDATE CONSTRAINT`) and legacy single-TX folders.
  */
-const crossSteps = (shape: Shape, text: string, n: number): ReadonlyArray<Step> =>
-	Arr.map(statementsOf(text), (lines): Step => {
+const crossSteps = (shape: Shape, text: string, n: number): ReadonlyArray<Step> => {
+	if (Str.startsWith(parallelCrossingHeader)(text)) {
+		const parsed = parseCrossingPhases("01-cross.sql", text)
+		if (Result.isFailure(parsed)) {
+			return assert.fail(`01-cross.sql failed to parse: ${parsed.failure.message}`)
+		}
+		return Arr.flatMap(parsed.success, (section) =>
+			Arr.map(section.statements, (sql): Step => {
+				switch (section.tag.kind) {
+					case "prepare":
+						return Str.startsWith("DROP INDEX ")(sql) ||
+							(Str.startsWith("ALTER TABLE ")(sql) && Str.includes(" DROP CONSTRAINT ")(sql))
+							? { phase: "drop", sql, units: 0 }
+							: { phase: "guard", sql, units: 0 }
+					case "copy":
+						return {
+							phase: "copy",
+							sql,
+							units: rowsNamed(shape, n, sql) * (1 + accumulatorsOf(sql))
+						}
+					case "indexes":
+					case "refill-indexes":
+						return { phase: "index", sql, units: indexUnits(shape, n, sql) }
+					case "attach-keys":
+					case "attach-not-valid":
+						return { phase: "attach", sql, units: 0 }
+					case "validate":
+						return { phase: "foreignKey", sql, units: rowsNamed(shape, n, sql) }
+					case "analyze":
+					case "seed-analyze":
+					case "refill-analyze":
+						return { phase: "analyze", sql, units: 0 }
+					case "seeds":
+						return { phase: "seed", sql, units: rowsNamed(shape, n, sql) }
+					case "refill-drop":
+						return { phase: "drop", sql, units: 0 }
+					case "refill-copy":
+						return { phase: "copy", sql, units: rowsNamed(shape, n, sql) }
+					case "verify":
+					case "finalize":
+						return assert.fail(`unexpected ${section.tag.kind} phase in 01-cross.sql`)
+				}
+			})
+		)
+	}
+	return Arr.map(statementsOf(text), (lines): Step => {
 		const sql = Arr.join(lines, "\n")
 		const first = lines[0] ?? ""
 		if (lines.length > 1) {
@@ -260,17 +323,18 @@ const crossSteps = (shape: Shape, text: string, n: number): ReadonlyArray<Step> 
 			return { phase: "drop", sql, units: 0 }
 		}
 		if (Str.startsWith("CREATE INDEX ")(first) || Str.startsWith("CREATE UNIQUE INDEX ")(first)) {
-			const tail = Option.match(Str.indexOf(" ON ")(first), {
-				onNone: () => first,
-				onSome: (at) => Str.slice(at)(first)
-			})
-			return {
-				phase: "index",
-				sql,
-				units: sortUnits(rowsNamed(shape, n, tail))
-			}
+			return { phase: "index", sql, units: indexUnits(shape, n, first) }
 		}
-		if (Str.startsWith("ALTER TABLE ")(first) && Str.includes(" FOREIGN KEY ")(first)) {
+		if (
+			Str.startsWith("ALTER TABLE ")(first) &&
+			(Str.includes(" USING INDEX ")(first) || Str.includes(" NOT VALID")(first))
+		) {
+			return { phase: "attach", sql, units: 0 }
+		}
+		if (
+			Str.startsWith("ALTER TABLE ")(first) &&
+			(Str.includes(" FOREIGN KEY ")(first) || Str.includes(" VALIDATE CONSTRAINT ")(first))
+		) {
 			return { phase: "foreignKey", sql, units: rowsNamed(shape, n, first) }
 		}
 		if (Str.startsWith("ANALYZE ")(first)) {
@@ -284,6 +348,7 @@ const crossSteps = (shape: Shape, text: string, n: number): ReadonlyArray<Step> 
 		}
 		return assert.fail(`a statement of 01-cross.sql of no known phase: ${first}`)
 	})
+}
 
 /** The law a law check names: its child relation, from its refusal's `(child in parent)`. */
 const lawChildRows = (shape: Shape, n: number, line: string): number => {
@@ -298,17 +363,51 @@ const lawChildRows = (shape: Shape, n: number, line: string): number => {
 }
 
 /**
- * 02-verify.sql's statements by phase: its one DO block split by check, each group run as a DO block of its own; a clock
- * head's check (the head set-compared with its stamped rows' aggregate, both ways) is the seed's, its units the stamped
- * rows.
+ * 02-verify.sql's statements by phase: handles both parallel (`-- grizzle-crossing-parallel: 1` with standalone
+ * 192-bit `hashtextextended` multiset hash-aggregate verify blocks and `finalize` blocks) and legacy single-DO
+ * verification files.
  */
 const verifySteps = (shape: Shape, text: string, n: number): ReadonlyArray<Step> => {
+	if (Str.startsWith(parallelCrossingHeader)(text)) {
+		const parsed = parseCrossingPhases("02-verify.sql", text)
+		if (Result.isFailure(parsed)) {
+			return assert.fail(`02-verify.sql failed to parse: ${parsed.failure.message}`)
+		}
+		return Arr.flatMap(parsed.success, (section) =>
+			Arr.map(section.statements, (sql): Step => {
+				if (section.tag.kind === "finalize") {
+					return { phase: "access", sql, units: 0 }
+				}
+				if (
+					Str.includes("hashtextextended")(sql) ||
+					Str.includes("does not hold exactly the rows")(sql)
+				) {
+					return {
+						phase: "keyJoin",
+						sql,
+						units: rowsNamed(shape, n, sql) * (2 + accumulatorsOf(sql))
+					}
+				}
+				if (Str.includes("the carried rows break the law ")(sql)) {
+					return { phase: "law", sql, units: lawChildRows(shape, n, sql) }
+				}
+				if (Str.includes("the clock head ")(sql) || Str.includes("the founding table ")(sql)) {
+					return { phase: "seed", sql, units: rowsNamed(shape, n, sql) }
+				}
+				return { phase: "verifyRest", sql, units: 0 }
+			})
+		)
+	}
 	const [checks, ...after] = statementsOf(text)
 	const lines = checks ?? assert.fail("02-verify.sql holds its checks' block")
 	const body = lines.slice(1, -1)
 	const wrap = (ls: ReadonlyArray<string>): string =>
 		Arr.join([lines[0] ?? "", ...ls, "END $grizzle$;"], "\n")
-	const joins = Arr.filter(body, Str.startsWith("  IF (SELECT pg_catalog.count(*)"))
+	const joins = Arr.filter(
+		body,
+		(l) =>
+			Str.startsWith("  IF (SELECT pg_catalog.count(*)")(l) || Str.includes("hashtextextended")(l)
+	)
 	const laws = Arr.filter(body, Str.includes("the carried rows break the law "))
 	const heads = Arr.filter(
 		body,
@@ -448,14 +547,22 @@ const leastOf = (all: ReadonlyArray<ReadonlyMap<Phase, Spent>>): ReadonlyMap<Pha
 const trials = 3
 
 /** The phases whose work grows with the state, each held to its bound; every other phase of the folder costs no work. */
-const bounded = ["copy", "foreignKey", "keyJoin", "law", "seed"] as const
+const bounded = ["copy", "index", "foreignKey", "keyJoin", "law", "seed"] as const
 type Bounded = (typeof bounded)[number]
 
 /**
- * The phases whose work does not scale linearly with the state's row count: O(1) guards, drops, ANALYZE reservoir
- * sampling (at most 300 * default_statistics_target = 30,000 rows per table), catalog checks and access checks.
+ * The phases whose work does not scale linearly with the state's row count: O(1) guards, drops, metadata constraint
+ * attachments (`USING INDEX`, `NOT VALID`), ANALYZE reservoir sampling (at most 300 * default_statistics_target =
+ * 30,000 rows per table), catalog checks and access checks.
  */
-const unbounded: ReadonlyArray<Phase> = ["guard", "drop", "analyze", "verifyRest", "access"]
+const unbounded: ReadonlyArray<Phase> = [
+	"guard",
+	"drop",
+	"attach",
+	"analyze",
+	"verifyRest",
+	"access"
+]
 
 /** Where the bounds below were measured: the run reports, the law probes and this test's command. */
 const evidence =
@@ -559,9 +666,27 @@ const lawBudgetNanos = 330
  */
 const seedBudgetNanos = 8600
 
+/**
+ * The backend CPU one `n log2 n` sort comparison unit of a bare-heap `CREATE [UNIQUE] INDEX` build may cost.
+ *
+ * @limitKind provisional
+ * @owner the crossing's budget (test/pg/adopt/crossing-budget.test.ts)
+ * @unit nanoseconds of backend CPU, user and system, per `n log2 n` sort unit
+ * @scope the `indexes` phase of one crossing of next-checks after bare-heap copy drops PKs/UNIQUEs
+ * @guards catches a B-tree index build regressing past O(n log n) while `ratioBound` holds scaling across 200k vs 400k
+ *   subjects
+ * @measure run `toolchain-test run test/pg/adopt/crossing-budget.test.ts` with `GRIZZLE_QTI_C4_BUNDLE` set on
+ *   metis-box once bare-heap PK index builds are emitted, take the larger size's least `index` ns/unit across three
+ *   trials times four, and replace this provisional bound with a `@limitKind measured` record
+ * @origin bare-heap crossing optimization (PK/UNIQUE indexes built in bulk after copy)
+ * @recorded 2026-12-16
+ */
+const indexBudgetNanos = 1000
+
 /** Each bounded phase's budget, nanoseconds a unit of its work. */
 const budgets: Readonly<Record<Bounded, number>> = {
 	copy: copyBudgetNanos,
+	index: indexBudgetNanos,
 	foreignKey: foreignKeyBudgetNanos,
 	keyJoin: keyJoinBudgetNanos,
 	law: lawBudgetNanos,
@@ -734,7 +859,13 @@ export const theCrossingCostsItsBound = property.exhaust(
 							Effect.asVoid(grown(smaller, 2 * smaller))
 						)
 						yield* dropNext(a.member, a.name, root, installer)
-						heldToBudgets(m, ["copy", "foreignKey", "keyJoin", "law"], [])
+						heldToBudgets(
+							m,
+							m.large.has("index")
+								? ["copy", "index", "foreignKey", "keyJoin", "law"]
+								: ["copy", "foreignKey", "keyJoin", "law"],
+							[]
+						)
 					})
 				),
 		oracle: {
@@ -829,7 +960,11 @@ export const theClockSeedCostsItsBound = property.exhaust(
 							Effect.asVoid(grown(smaller, 2 * smaller))
 						)
 						yield* dropNext(a.member, a.name, historyRoot, run.installer)
-						heldToBudgets(m, ["seed"], ["copy", "keyJoin"])
+						heldToBudgets(
+							m,
+							["seed"],
+							m.large.has("index") ? ["copy", "index", "keyJoin"] : ["copy", "keyJoin"]
+						)
 					})
 				),
 		oracle: {
