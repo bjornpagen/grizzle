@@ -56,6 +56,7 @@ import Grizzle.Access.Program
 import Grizzle.Access.ReadWrite
 import Grizzle.Access.Endpoint
 import Grizzle.Opt.Passes
+import Grizzle.Opt.GroupPush
 import Grizzle.Opt.Inclusion
 import Grizzle.Plan.Node
 import Grizzle.Plan.Select
@@ -833,6 +834,18 @@ columnsRead p own =
       StrongRel _ => Prelude.Nil
       RelReadsDropped => [i]
 
+-- Optimize a term, push outer bindings into unbound GroupBy/Let subterms (and correlate join-bound unbound Lets),
+-- and re-optimize if any rewrite fired so newly exposed simplifications (SelectDuplicate, SelfJoinCollapse,
+-- KeyedAggregation) settle cleanly.
+pushAndOptimize : {0 r : Roster} -> {0 cenv : List (Heading r)} -> {0 h : Heading r}
+               -> Dependencies -> (facts : OptFacts r) -> Rel {r} [] cenv h
+               -> Outcome (st : Rel {r} [] cenv h ** Optimizing facts st)
+pushAndOptimize deps facts t0 =
+  andThen (optimizeRel facts t0) $ \o1 =>
+  case pushGroupBindings deps (optimizedTerm o1) of
+    Unchanged => Done (t0 ** o1)
+    Pushed t1 => mapOutcome (\o2 => (t1 ** o2)) (optimizeRel facts t1)
+
 -- Each child of a parent of heading `p` made ready, `above` the rows over that parent: the child's relation reads its
 -- parent's row as correlation row 0, so dependently joined to the parent rows it is a relation of its own. It is sent
 -- only the parent columns it reads (its correlation row narrowed to them, `sent`, at their positions `read` in the
@@ -854,7 +867,7 @@ readyChildren cs deps scans facts path at p above (Child n card (MkNestedPlan {h
                        OrderLimit input (ExactOrder _ Unlimited) _ => input
                        _ => own
               joined = orderedRootBy (resultOrderBy ch order body) (mkDJoin DInner (parentRowsRel sent) body (InnerOut ch (identityProj {ctx = [sent]} ch))) in
-          andThen (optimizeRel facts joined) $ \o =>
+          andThen (pushAndOptimize deps facts joined) $ \(_ ** o) =>
           let term = optimizedTerm o in
           -- its seeks are demanded of the regions its plan reads (a grouped child's one fused region, Plan.Rel)
           andThen (planned at (plannedRegions term)) $ \(RegionsOf regions) =>
@@ -874,13 +887,16 @@ ready deps cs defs facts pr =
   -- once as a let of its own statement, before the read is optimized
   andThen (optimizeRead (declaredCallBounds cs) facts ({ readPlan $= boundPlan } (provedReadIR pr))) $ \o =>
   case optimizedRead o of
-    ir@(MkReadIR _ _ _ _ _ (MkNestedPlan {h} root _ kids) Unpaged _ _ _ _) =>
-      readyAs o ir h root kids (Done WholeRead)
-    ir@(MkReadIR _ _ _ _ _ (MkNestedPlan {h} root _ kids) (Paged PageKeyset) _ _ _ _) =>
-      readyAs o ir h root kids (Done KeysetRead)
-    MkReadIR _ at _ _ _ _ (Paged PageBidirectional) _ _ _ _ => refuseAt at (NotImplemented PlanBidirectionalPage)
-    ir@(MkReadIR _ _ _ _ _ (MkNestedPlan {h} root _ kids) (Paged PagePositioned) _ _ _ _) =>
-      readyAs o ir h root kids (mapOutcome PositionedRead (rankDemandOf ir.readAt root))
+    ir@(MkReadIR _ _ _ _ _ (MkNestedPlan {h} root0 _ kids) paging _ _ _ _) =>
+      andThen (checkCard ir root0) $ \_ =>
+      andThen (case pushGroupBindings deps root0 of
+                 Unchanged => Done root0
+                 Pushed t1 => mapOutcome optimizedTerm (optimizeRel facts t1)) $ \root =>
+      case paging of
+        Unpaged => readyAs o ir h root kids (Done WholeRead)
+        Paged PageKeyset => readyAs o ir h root kids (Done KeysetRead)
+        Paged PageBidirectional => refuseAt ir.readAt (NotImplemented PlanBidirectionalPage)
+        Paged PagePositioned => readyAs o ir h root kids (mapOutcome PositionedRead (rankDemandOf ir.readAt root))
   where
     boundPlan : NestedPlan {r = rosterOf (envOf cs)} [] [] t -> NestedPlan {r = rosterOf (envOf cs)} [] [] t
     boundPlan (MkNestedPlan root order kids) = MkNestedPlan (bindDerivedReads defs root) order kids
@@ -904,7 +920,6 @@ ready deps cs defs facts pr =
     readyAs : OptimizedRead (rosterOf (envOf cs)) -> (ir : ReadIR (rosterOf (envOf cs))) -> (h : Heading (rosterOf (envOf cs))) -> Rel {r = rosterOf (envOf cs)} [] [] h
            -> {kids : List (OutChild (rosterOf (envOf cs)))} -> Children {r = rosterOf (envOf cs)} [] [h] kids -> Outcome ReadPaging -> Outcome ((Ready {r = rosterOf (envOf cs)} cs) v)
     readyAs o ir h root kids paging =
-      andThen (checkCard ir root) $ \_ =>
       andThen paging $ \pg =>
       andThen (termReads cs deps ir.readScans ir.readPath ir.readAt root) $ \tr =>
       andThen (readyChildren cs deps ir.readScans facts ir.readPath ir.readAt h [] kids) $ \(children, cw) =>
@@ -1718,7 +1733,7 @@ mutual
 writeTerm : (cs : CheckedSchema) -> {0 h : Heading (rosterOf (envOf cs))} -> OptFacts (rosterOf (envOf cs)) -> Dependencies -> DeclaredScans -> DeclPath -> JsonPath
          -> Rel {r = rosterOf (envOf cs)} [] [] h -> Outcome (WriteTerm {r = rosterOf (envOf cs)} cs h)
 writeTerm cs facts deps sc path at t =
-  andThen (optimizeRel facts t) $ \o => mapOutcome (MkWriteTerm o) (demandsOfRel cs deps sc path at (optimizedTerm o))
+  andThen (pushAndOptimize deps facts t) $ \(_ ** o) => mapOutcome (MkWriteTerm o) (demandsOfRel cs deps sc path at (optimizedTerm o))
 
 ||| The facts every statement of a write is optimized under: those holding after the call's writes, each of its changes'
 ||| targets (a statement inside the call follows a subset of them, so what holds after all of them holds there).
@@ -5391,7 +5406,10 @@ readBackReady : Dependencies -> (cs : CheckedSchema) -> OptFacts (rosterOf (envO
 readBackReady deps cs facts w ns (MkReadBack n ty plan) =
   andThen (optimizeRead (declaredCallBounds cs) facts (MkReadIR w.path w.at Many w.params ty (closePlan w.letEnv ns plan) Unpaged [] noScans NoPremise UnfoldedView)) $ \o =>
   case optimizedRead o of
-    MkReadIR path at _ _ _ (MkNestedPlan {h} root _ kids) _ _ _ _ _ =>
+    MkReadIR path at _ _ _ (MkNestedPlan {h} root0 _ kids) _ _ _ _ _ =>
+      andThen (case pushGroupBindings deps root0 of
+                 Unchanged => Done root0
+                 Pushed t1 => mapOutcome optimizedTerm (optimizeRel facts t1)) $ \root =>
       andThen (demandsOfRel cs deps noScans path at root) $ \ds =>
       mapOutcome (\(children, _) => MkReadBackReady n (optimizedSizes o) h root ds children)
         (readyChildren cs deps noScans facts path at h [] kids)
@@ -5403,10 +5421,14 @@ armReady : Dependencies -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf cs)
 armReady deps cs facts w (j, MkOutcomeArm n h t) =
   andThen (optimizeRead (declaredCallBounds cs) facts (MkReadIR w.path w.at Many w.params (OutNode h []) (MkNestedPlan t ByResultKey NoChildren) Unpaged [] noScans NoPremise UnfoldedView)) $ \o =>
   case optimizedRead o of
-    MkReadIR path at _ _ _ (MkNestedPlan {h = h'} root _ NoChildren) _ _ _ _ _ =>
-      andThen (atMostOneRow root) $ \one => case one of
+    MkReadIR path at _ _ _ (MkNestedPlan {h = h'} root0 _ NoChildren) _ _ _ _ _ =>
+      andThen (atMostOneRow root0) $ \one => case one of
         Left f => refuseAt (w.at ++ [AtKey "outcome", AtIndex j]) (OutcomeArmRefused (armTagName n) f)
-        Right () => mapOutcome (\ds => MkReadBackReady (armTagName n) (optimizedSizes o) h' root ds []) (demandsOfRel cs deps noScans path at root)
+        Right () =>
+          andThen (case pushGroupBindings deps root0 of
+                     Unchanged => Done root0
+                     Pushed t1 => mapOutcome optimizedTerm (optimizeRel facts t1)) $ \root =>
+          mapOutcome (\ds => MkReadBackReady (armTagName n) (optimizedSizes o) h' root ds []) (demandsOfRel cs deps noScans path at root)
     _ => Internal (MkIce InPlanCatalogue (Rejected PlanFailed (SubjectNode w.at)))
 
 readBackDemands : List (ReadBackReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
@@ -6377,7 +6399,10 @@ pubKeyReady deps ls facts (pub, q) =
       andThen (optimizeRead (declaredCallBounds (schemaOf ls)) facts
                  (MkReadIR path at Many params (OutNode _ []) (MkNestedPlan (bindDerivedReads (definitionsOf ls) term) ByResultKey NoChildren) Unpaged [] scans NoPremise UnfoldedView)) $ \o =>
       case optimizedRead o of
-        MkReadIR _ _ _ ps _ (MkNestedPlan {h = h'} root _ NoChildren) _ _ _ _ _ =>
+        MkReadIR _ _ _ ps _ (MkNestedPlan {h = h'} root0 _ NoChildren) _ _ _ _ _ =>
+          andThen (case pushGroupBindings deps root0 of
+                     Unchanged => Done root0
+                     Pushed t1 => mapOutcome optimizedTerm (optimizeRel facts t1)) $ \root =>
           mapOutcome (\ds => MkPubKeyReady pub j path at (optimizedSizes o) scans ps h' root ds)
             (demandsOfRel (schemaOf ls) deps scans path at root)
         _ => Internal (MkIce InPlanCatalogue (Missed (LookupDecl path)))

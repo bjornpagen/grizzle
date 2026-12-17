@@ -377,6 +377,19 @@ signature n ps = qual n <+> parens (commaSep (map (\p => sqlType p.type) ps))
 ||| privileges (so it may replace or drop what the role owns) and able to SET it (so it may make the role an owner),
 ||| then takes the membership back. A managed administrator holds no membership of the roles it creates
 ||| (createrole_self_grant is empty by default), and a non-superuser's ALTER ... OWNER TO needs both.
+||| The role owning a barrier view (`__grizzle__<pub>__published` -> `<pub>__publisher`,
+||| `__grizzle__<consumer>__imports` -> `<consumer>__importer`), or Missing for installer-owned relations.
+export
+barrierViewOwner : QualIdent -> Lookup SqlIdent
+barrierViewOwner q = case parse SchemaSpace (identText q.schema) of
+  Found (PublishedSchema root) => Found (spell (Grizzle.Name.PublisherRole root))
+  Found (ImportsSchema root) => Found (spell (Grizzle.Name.ImportRole root))
+  _ => Missing
+
+||| Runs `stmts` while the installer holds `o`'s privileges (WITH INHERIT TRUE, SET TRUE), then revokes `o` from
+||| CURRENT_USER. Only a role with `o`'s privileges may ALTER ... OWNER TO `o`, replace or drop what `o` owns, or
+||| grant/revoke privileges on it (e.g. barrier views owned by `<pub>__publisher` or `<consumer>__importer`, while
+||| keeping CURRENT_USER as schema owner so schema USAGE is preserved under non-superuser managedAdministrator).
 export
 actingFor : SqlIdent -> List Sql -> NonEmpty Sql
 actingFor o stmts =
@@ -556,6 +569,9 @@ ddlSql (DbIndex i)          = neSingleton (indexSql i)
 ddlSql (DbView v)           = viewSql CreateNew v
 ddlSql (DbFunction f)       = functionSql CreateNew f
 ddlSql (DbWriteFunction w)  = writeFunctionSql w
+ddlSql (DbGrant _ g@(GrantSelect t _ _)) = case barrierViewOwner t of
+  Found o => actingFor o [grantSql g]
+  Missing => neSingleton (grantSql g)
 ddlSql (DbGrant _ g)        = neSingleton (grantSql g)
 ddlSql (DbRlsEnable t)      = neSingleton (kws [KAlter, KTable] <~> qual t <~> kws [KEnable, KRow, KLevel, KSecurity])
 ddlSql (DbRlsPolicy p)      = neSingleton (policySql p)

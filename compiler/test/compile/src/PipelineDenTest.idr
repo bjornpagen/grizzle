@@ -4,9 +4,11 @@
 module PipelineDenTest
 
 import Data.List
+import Data.String
 import System
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
+import Grizzle.Base.Collections
 import Grizzle.PgAxiom
 import Grizzle.Types
 import Grizzle.Json
@@ -191,11 +193,150 @@ checkClean pg d = do
     AnswerRefused rs => Left ("clean migrateNew: unexpected refusals: " ++ show (map refusalKey (neToList rs)))
     _ => Left "clean migrateNew: unexpected answer"
 
+migrateNewWithHistory : String -> Json -> SemanticDesc -> Bytes
+migrateNewWithHistory folder history d =
+  envelopeOf (JObject
+    [ ("authorization", JObject [("drops", JArray []), ("fills", JArray []), ("renames", JArray [])])
+    , ("installations", JArray
+        [ JObject
+            [ ("folder", JString folder)
+            , ("history", history)
+            , ("input", encodeInputJson (unspanned d (MkEmitMap [])))
+            , ("installer", JString "managedAdministrator")
+            , ("planAdvice", JString "off")
+            , ("retirePredecessor", JObject [("kind", JString "none")])
+            , ("steps", JArray []) ] ])
+    , ("kind", JString "migrateNew") ])
+
+-- Case 4: expand-then-contract when a compiler change alters a content-addressed `w__*` function's hash and drops a
+-- previously synthesized nominal index while the committed generation serves beside (`WindowAdjacent`).
+-- Gen 0 installs `Note` + `addNote` (`w__*`) + `byLabel` (synthesizes `Note__label__id__idx`); we mutate Gen 0's snapshot
+-- to simulate an older compiler's `w__*` hash. Gen 1 (`2_expand`, `WindowAdjacent`) must emit ZERO `DROP FUNCTION` and
+-- ZERO `DROP INDEX` while keeping both in the snapshot; Gen 2 (`3_contract`, retiring Gen 0) must drop both.
+noteRelation : RelationDesc
+noteRelation =
+  MkRelation (nm "Note")
+    (DefinitionBase (MkNonEmpty (nm "id") []) (WriteInsertOnly ClockOwnRows)
+      (MkNonEmpty (MkBaseAttribute (nm "id") sha256 WritingCaller)
+        [MkBaseAttribute (nm "label") sha256 WritingCaller]))
+
+addNoteProg : UpdateProgramDesc
+addNoteProg =
+  oneStratumProgram (nm "addNote") ModeCall
+    [MkParam (nm "rows") (ParamRelation (MkNonEmpty (MkAttribute (nm "id") sha256) [MkAttribute (nm "label") sha256]))]
+    (MkNonEmpty (oneBranch ChangeInsert (nm "Note") (TuplesParam (nm "rows")) []) [])
+    [] [] []
+
+noteQuery : Name -> Name -> QueryDesc
+noteQuery qName col =
+  MkQuery qName Many
+    [MkParam col (ParamScalar sha256)]
+    (RelRules (MkNonEmpty
+      (MkRule [MkAtom (SourceRelation (nm "Note")) []]
+        [ExprCompare CompareEq (ExprAttribute (safeNat 0) col) (ExprParam col)]
+        (MkNonEmpty (MkProjected (nm "id") (HeadTerm (ExprAttribute (safeNat 0) (nm "id")))) []))
+      []))
+    [] [] PremiseNone
+
+noteDescV1 : SemanticDesc
+noteDescV1 =
+  baseSchema [noteRelation] [MkPolicy (nm "app") (nm "Note") PolicyAll]
+    [noteQuery (nm "byLabel") (nm "label")] [addNoteProg] [nm "byLabel"] [nm "addNote"] []
+
+noteDescV2 : SemanticDesc
+noteDescV2 =
+  baseSchema [noteRelation] [MkPolicy (nm "app") (nm "Note") PolicyAll]
+    [noteQuery (nm "byId") (nm "id")] [addNoteProg] [nm "byId"] [nm "addNote"] []
+
+noteDescV3 : SemanticDesc
+noteDescV3 =
+  baseSchema [noteRelation] [MkPolicy (nm "app") (nm "Note") PolicyAll]
+    [noteQuery (nm "byId") (nm "id"), noteQuery (nm "byIdAgain") (nm "id")] [addNoteProg]
+    [nm "byId", nm "byIdAgain"] [nm "addNote"] []
+
+findWriteFnName : List Char -> Lookup String
+findWriteFnName [] = Missing
+findWriteFnName cs@('w' :: '_' :: '_' :: rest) =
+  let body = take 52 rest in
+  if length body == 52 && all isBase32 body then Found (pack ('w' :: '_' :: '_' :: body))
+  else findWriteFnName rest
+  where
+    isBase32 : Char -> Bool
+    isBase32 c = (c >= 'a' && c <= 'z') || (c >= '2' && c <= '7')
+findWriteFnName (_ :: rest) = findWriteFnName rest
+
+flipLastChar : String -> String
+flipLastChar s = case reverse (unpack s) of
+  [] => s
+  (c :: rs) => pack (reverse ((if c == 'a' then 'b' else 'a') :: rs))
+
+replaceAllText : String -> String -> String -> String
+replaceAllText old new src = case unpack old of
+  [] => src
+  pat@(_ :: _) => let cs = unpack src in pack (go (length cs) pat (unpack new) cs)
+  where
+    go : Nat -> List Char -> List Char -> List Char -> List Char
+    go Z _ _ cs = cs
+    go (S _) _ _ [] = []
+    go (S fuel) pat rep cs@(c :: rest) =
+      if isPrefixOf pat cs then rep ++ go fuel pat rep (drop (length pat) cs)
+      else c :: go fuel pat rep rest
+
+extractFolder : String -> Answer -> Either String (String, Json)
+extractFolder tag (AnswerMigrations (MkNonEmpty (_, Folder files snap _) _)) =
+  Right (concat (map snd (mapToList files)), snap)
+extractFolder tag (AnswerMigrations _) = Left (tag ++ ": expected Folder, got Unchanged")
+extractFolder tag (AnswerRefused rs) = Left (tag ++ ": unexpected refusals: " ++ show (map refusalKey (neToList rs)))
+extractFolder tag (AnswerIce ice) = Left (tag ++ ": unexpected ICE: " ++ renderDoc (iceDoc ice))
+extractFolder tag (AnswerUnreadable u) = Left (tag ++ ": unreadable: " ++ u.message)
+extractFolder tag (AnswerGenerated _) = Left (tag ++ ": unexpected generated")
+
+checkExpandContractAdjacent : (0 pg : Pg19Assumed) -> Either String ()
+checkExpandContractAdjacent pg = do
+  ans0 <- runReq pg (migrateNewWithHistory "1_init" (JObject [("kind", JString "fresh")]) noteDescV1)
+  (sql0, snap0) <- extractFolder "gen0" ans0
+  let snap0Text = printJson snap0
+  oldName <- case findWriteFnName (unpack snap0Text) of
+    Found n => Right n
+    Missing => Left "gen0: no content-addressed w__* function in snapshot"
+  let mutatedName = flipLastChar oldName
+      mutatedText = replaceAllText oldName mutatedName snap0Text
+  snap0Mutated <- case readCanonical (bytesFromUtf8 mutatedText) of
+    Canonical j => Right j
+    NotCanonical p _ => Left ("gen0 mutated snapshot not canonical at " ++ printJsonPath p)
+  if not (isInfixOf "Note__label__id__idx" sql0)
+    then Left ("gen0: expected Note__label__id__idx in sql0, got CREATE INDEX lines: " ++ unlines (filter (isInfixOf "INDEX") (lines sql0)))
+    else Right ()
+  ans1 <- runReq pg (migrateNewWithHistory "2_expand" (JObject [("kind", JString "installed"), ("snapshot", snap0Mutated)]) noteDescV2)
+  (sql1, snap1) <- extractFolder "gen1" ans1
+  let snap1Text = printJson snap1
+  if isInfixOf "DROP FUNCTION" sql1
+    then Left ("gen1 (expand): must not DROP FUNCTION while adjacent generation serves beside: " ++ sql1)
+    else Right ()
+  if isInfixOf "DROP INDEX" sql1
+    then Left ("gen1 (expand): must not DROP INDEX while adjacent generation serves beside: " ++ sql1)
+    else Right ()
+  if not (isInfixOf oldName sql1)
+    then Left "gen1 (expand): expected new compiler w__* function to be created"
+    else Right ()
+  if not (isInfixOf mutatedName snap1Text && isInfixOf "Note__label__id__idx" snap1Text)
+    then Left "gen1 (expand): snapshot must retain adjacent generation's w__* and Note__label__id__idx"
+    else Right ()
+  ans2 <- runReq pg (migrateNewWithHistory "3_contract" (JObject [("kind", JString "following"), ("previous", snap0Mutated), ("snapshot", snap1)]) noteDescV3)
+  (sql2, _) <- extractFolder "gen2" ans2
+  if not (isInfixOf ("DROP FUNCTION \"__grizzle__Jobs\"." ++ mutatedName) sql2)
+    then Left ("gen2 (contract): expected DROP FUNCTION for retired w__* " ++ mutatedName ++ ", got: " ++ sql2)
+    else Right ()
+  if not (isInfixOf "DROP INDEX \"Jobs\".\"Note__label__id__idx\"" sql2)
+    then Left ("gen2 (contract): expected DROP INDEX for retired Note__label__id__idx, got: " ++ sql2)
+    else Right ()
+
 runAll : (0 pg : Pg19Assumed) -> List String
 runAll pg = concatMap one
   [ checkRefusedAtFlow pg "denQueryRefusal" "GZ0307" denQueryRefusalDesc
   , checkRefusedAtFlow pg "denUpdateRefusal" "GZ0703" denUpdateRefusalDesc
-  , checkClean pg denCleanDesc ]
+  , checkClean pg denCleanDesc
+  , checkExpandContractAdjacent pg ]
   where
     one : Either String () -> List String
     one (Right ()) = []
@@ -205,7 +346,7 @@ main : IO ()
 main = do
   pg <- assumePg19
   case runAll pg of
-    [] => putStrLn "grizzle-compile-den-test: 3/3 cases passed"
+    [] => putStrLn "grizzle-compile-den-test: 4/4 cases passed"
     errs => do
       traverse_ (\e => putStrLn ("FAIL: " ++ e)) errs
       exitWith (ExitFailure 1)

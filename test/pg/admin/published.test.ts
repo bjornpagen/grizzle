@@ -47,19 +47,26 @@ const empty = Template.database({
 	build: () => Effect.void
 })
 
-const superuser = (member: PgMember, database: string) =>
+const connectAs = (member: PgMember, database: string, user: string, password: string) =>
 	Effect.acquireRelease(
 		Effect.promise(() => {
 			const client = new Pg.Client({
 				host: member.socket,
 				port: member.port,
-				user: bootstrapSuperuser(),
+				user,
+				password,
 				database
 			})
 			return client.connect().then(() => client)
 		}),
 		(client) => Effect.promise(() => client.end())
 	)
+
+const superuser = (member: PgMember, database: string) =>
+	connectAs(member, database, bootstrapSuperuser(), "")
+
+/** The non-superuser installer role exercising managedAdministrator barrier grants and drops. */
+const managedAdmin = "published__managed_admin"
 
 /** The cluster's roles the install makes and the test's own, each dropped after the case. */
 const roles = ["Qti__publisher", "Wbr__importer", "r__Wbr__visitor", "r__Wbr__other"] as const
@@ -74,13 +81,13 @@ const stateOf = (client: Pg.Client, sql: string) =>
 	)
 
 export const aConsumerReadsAPublisherThroughItsBarrierViewAlone = property.exhaust(
-	finite((source) => source.draw(element(["Qti publishing to Wbr"]))),
+	finite((source) => source.draw(element(["bootstrapSuperuser", "managedAdministrator"] as const))),
 	{
 		needs: { checkout: Checkout.dir, db: Database.fresh(empty) },
 		situations: [],
 		check:
 			({ checkout, db }) =>
-			() =>
+			(installerKind) =>
 				Effect.scoped(
 					Effect.gen(function* () {
 						const fs = yield* FileSystem.FileSystem
@@ -88,21 +95,35 @@ export const aConsumerReadsAPublisherThroughItsBarrierViewAlone = property.exhau
 							fs.readFileString(`${yield* checkout}/${goldenFile}`)
 						)
 						const clone = yield* db
-						const client = yield* superuser(clone.member, clone.name)
-						const q = (sql: string) => Effect.promise(() => client.query(sql))
+						const admin = yield* superuser(clone.member, clone.name)
+						const qAdmin = (sql: string) => Effect.promise(() => admin.query(sql))
 						yield* Effect.acquireRelease(
-							q(
-								`CREATE ROLE "r__Wbr__visitor" NOLOGIN; CREATE ROLE "r__Wbr__other" NOLOGIN; CREATE SCHEMA "Qti"; CREATE TABLE "Qti"."Item" (id int4 PRIMARY KEY, title int4 NOT NULL); INSERT INTO "Qti"."Item" VALUES (1, 10), (2, 20)`
-							),
+							installerKind === "managedAdministrator"
+								? qAdmin(
+										`DO $$ BEGIN CREATE ROLE "${managedAdmin}" LOGIN NOSUPERUSER CREATEROLE CREATEDB NOBYPASSRLS PASSWORD 'installer'; EXCEPTION WHEN duplicate_object THEN NULL; END $$; GRANT CREATE, CONNECT ON DATABASE "${clone.name}" TO "${managedAdmin}" WITH GRANT OPTION`
+									)
+								: Effect.void,
 							() =>
 								Effect.promise(() =>
-									client.query(
+									admin.query(
 										`RESET ROLE; DROP SCHEMA IF EXISTS "__grizzle__Wbr__imports", "__grizzle__Qti__published", "Qti" CASCADE; ${Arr.join(
 											Arr.map(roles, (r) => `DROP OWNED BY "${r}"; DROP ROLE IF EXISTS "${r}"`),
 											"; "
-										)}`
+										)}${
+											installerKind === "managedAdministrator"
+												? `; DROP OWNED BY "${managedAdmin}"; DROP ROLE IF EXISTS "${managedAdmin}"`
+												: ""
+										}`
 									)
 								)
+						)
+						const client =
+							installerKind === "managedAdministrator"
+								? yield* connectAs(clone.member, clone.name, managedAdmin, "installer")
+								: admin
+						const q = (sql: string) => Effect.promise(() => client.query(sql))
+						yield* q(
+							`CREATE ROLE "r__Wbr__visitor" NOLOGIN; CREATE ROLE "r__Wbr__other" NOLOGIN; CREATE SCHEMA "Qti"; CREATE TABLE "Qti"."Item" (id int4 PRIMARY KEY, title int4 NOT NULL); INSERT INTO "Qti"."Item" VALUES (1, 10), (2, 20)`
 						)
 						const uncommented = Arr.join(
 							Arr.filter(Str.split(golden, "\n"), (l) => !Str.startsWith("--")(l)),
@@ -123,7 +144,7 @@ export const aConsumerReadsAPublisherThroughItsBarrierViewAlone = property.exhau
 							)
 						)
 						const sourceViews = yield* Effect.promise(() =>
-							client.query<{ relname: string }>(
+							admin.query<{ relname: string }>(
 								`SELECT c.relname FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE n.nspname = '__grizzle__Qti__published' AND c.relkind = 'v' ORDER BY 1`
 							)
 						)
@@ -137,9 +158,9 @@ export const aConsumerReadsAPublisherThroughItsBarrierViewAlone = property.exhau
 							sourceViews.rows.length === 1 && Str.startsWith("ps__")(sourceView),
 							`__grizzle__Qti__published holds one content-named source view (ps__…): ${sourceView}`
 						)
-						yield* q(`SET ROLE "r__Wbr__visitor"`)
+						yield* qAdmin(`SET ROLE "r__Wbr__visitor"`)
 						const read = yield* Effect.promise(() =>
-							client.query<{ id: number }>(
+							admin.query<{ id: number }>(
 								`SELECT id FROM "__grizzle__Wbr__imports".${visitorView} ORDER BY id`
 							)
 						)
@@ -149,15 +170,15 @@ export const aConsumerReadsAPublisherThroughItsBarrierViewAlone = property.exhau
 							"the visitor reads the publisher's rows through its barrier view"
 						)
 						const sourceRead = yield* stateOf(
-							client,
+							admin,
 							`SELECT id FROM "__grizzle__Qti__published"."${sourceView}"`
 						)
 						assert.equal(sourceRead, "42501", "the visitor is refused the source view")
-						const relationRead = yield* stateOf(client, `SELECT id FROM "Qti"."Item"`)
+						const relationRead = yield* stateOf(admin, `SELECT id FROM "Qti"."Item"`)
 						assert.equal(relationRead, "42501", "the visitor is refused the publisher's relation")
-						yield* q(`RESET ROLE; SET ROLE "r__Wbr__other"`)
+						yield* qAdmin(`RESET ROLE; SET ROLE "r__Wbr__other"`)
 						const otherRead = yield* stateOf(
-							client,
+							admin,
 							`SELECT id FROM "__grizzle__Wbr__imports".${visitorView}`
 						)
 						assert.equal(
@@ -165,12 +186,15 @@ export const aConsumerReadsAPublisherThroughItsBarrierViewAlone = property.exhau
 							"42501",
 							"a principal the publication is not offered to is refused the visitor's view"
 						)
-						yield* q(`RESET ROLE`)
+						yield* qAdmin(`RESET ROLE`)
 						const dropped = yield* stateOf(client, `ALTER TABLE "Qti"."Item" DROP COLUMN title`)
 						assert.equal(
 							dropped,
 							"2BP01",
 							"the publisher dropping a column the offered source reads is refused"
+						)
+						yield* q(
+							`BEGIN; GRANT "Wbr__importer" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE; REVOKE SELECT ("id") ON TABLE "__grizzle__Wbr__imports".${visitorView} FROM "r__Wbr__visitor"; DROP VIEW "__grizzle__Wbr__imports".${visitorView}; REVOKE "Wbr__importer" FROM CURRENT_USER; GRANT "Qti__publisher" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE; REVOKE SELECT ("id") ON TABLE "__grizzle__Qti__published"."${sourceView}" FROM "Wbr__importer"; DROP VIEW "__grizzle__Qti__published"."${sourceView}"; REVOKE "Qti__publisher" FROM CURRENT_USER; COMMIT`
 						)
 					})
 				),
@@ -195,6 +219,14 @@ export const aConsumerReadsAPublisherThroughItsBarrierViewAlone = property.exhau
 				replacement:
 					'GRANT USAGE ON SCHEMA "__grizzle__Wbr__imports" TO "r__Wbr__visitor";\nGRANT USAGE ON SCHEMA "__grizzle__Wbr__imports" TO "r__Wbr__other";\nGRANT SELECT ("id") ON TABLE "__grizzle__Wbr__imports".pb__njdbgiiqlqwzsquitcxtpivewqv6unljy75gfhgx7hnp5amujy7a TO "r__Wbr__other";',
 				why: "A principal the publication was not offered to reads through another principal's barrier view."
+			},
+			{
+				file: "compiler/test/ddl/golden/published.Qti-Wbr.sql",
+				original:
+					'GRANT "Qti__publisher" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;\nGRANT SELECT ("id") ON TABLE "__grizzle__Qti__published".ps__w3omqa2cnwu2bfqazpmvlpgx6srjvcstjq3x4vwqemymxlgutzmq TO "Wbr__importer";\nREVOKE "Qti__publisher" FROM CURRENT_USER;',
+				replacement:
+					'GRANT SELECT ("id") ON TABLE "__grizzle__Qti__published".ps__w3omqa2cnwu2bfqazpmvlpgx6srjvcstjq3x4vwqemymxlgutzmq TO "Wbr__importer";',
+				why: "A bare GRANT SELECT on a publisher-owned barrier view fails 42501 under a non-superuser managedAdministrator installer."
 			}
 		]
 	}

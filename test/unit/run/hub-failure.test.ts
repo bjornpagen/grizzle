@@ -13,7 +13,7 @@ import { Clock, Duration, Effect, Exit, Fiber, Result, Stream, String as Str } f
 import { TestClock } from "effect/testing"
 import { Deadline } from "#run/deadline.ts"
 import { type Hub, hubFailed, serve } from "#run/hub.ts"
-import { type Answer, type Failure, type ServerFailure, StatementFailed } from "#run/pg.ts"
+import { type Failure, type ServerFailure, type StatementOutcome } from "#run/pg.ts"
 import { HubDb, type HubSession } from "#run/session.ts"
 import { type SqlTool, type SqlToolSession, sqlTool } from "#run/sql-tool.ts"
 import { type KnownSqlState, SqlStateCode } from "#run/sqlstate.ts"
@@ -101,7 +101,7 @@ const testTool: SqlTool = {
 	budget: 1024
 }
 
-const hubSessionOf = (onStatement: () => Promise<Answer>): HubSession => ({
+const hubSessionOf = (onStatement: () => Promise<StatementOutcome>): HubSession => ({
 	login: { name: "hub", slaMillis: 50 },
 	transport: {
 		mode: { tag: "Direct", cancel: () => Effect.void },
@@ -110,14 +110,19 @@ const hubSessionOf = (onStatement: () => Promise<Answer>): HubSession => ({
 				statement: () => onStatement(),
 				utility: (text) =>
 					Promise.resolve({
-						command: Str.startsWith("BEGIN")(text)
-							? "BEGIN"
-							: Str.startsWith("LOCK")(text)
-								? "LOCK"
-								: text === "COMMIT"
-									? "COMMIT"
-									: "SELECT",
-						rows: Str.startsWith("SELECT pg_catalog.pg_current_snapshot")(text) ? [["10:11:"]] : []
+						tag: "Answered" as const,
+						answer: {
+							command: Str.startsWith("BEGIN")(text)
+								? "BEGIN"
+								: Str.startsWith("LOCK")(text)
+									? "LOCK"
+									: text === "COMMIT"
+										? "COMMIT"
+										: "SELECT",
+							rows: Str.startsWith("SELECT pg_catalog.pg_current_snapshot")(text)
+								? [["10:11:"]]
+								: []
+						}
 					}),
 				copyIn: () => Effect.void,
 				key: { pid: 1, secret: 2 }
@@ -176,7 +181,7 @@ export const hubAndSqlToolHonorDeadlinesAndNeverHangOnTerminalFaults = property.
 						terminal === "Stale" ? SqlStateCode.InvalidSchemaName : SqlStateCode.UndefinedFunction
 					const hubSession = hubSessionOf(() => {
 						pollCalls += 1
-						return Promise.reject(new StatementFailed({ failure: failure(hubFailCode) }))
+						return Promise.resolve({ tag: "Failed", failure: failure(hubFailCode) })
 					})
 					yield* Effect.scoped(
 						Effect.gen(function* () {
@@ -237,8 +242,16 @@ export const hubAndSqlToolHonorDeadlinesAndNeverHangOnTerminalFaults = property.
 						sqlToolSessionOf(
 							Effect.succeed({
 								connection: {
-									statement: () => Promise.resolve({ command: "SELECT", rows: [] }),
-									utility: () => Promise.resolve({ command: "ROLLBACK", rows: [] }),
+									statement: () =>
+										Promise.resolve({
+											tag: "Answered" as const,
+											answer: { command: "SELECT", rows: [] }
+										}),
+									utility: () =>
+										Promise.resolve({
+											tag: "Answered" as const,
+											answer: { command: "ROLLBACK", rows: [] }
+										}),
 									copyIn: () => Effect.void,
 									key: { pid: 1, secret: 2 }
 								},
@@ -267,11 +280,15 @@ export const hubAndSqlToolHonorDeadlinesAndNeverHangOnTerminalFaults = property.
 						sqlToolSessionOf(
 							Effect.succeed({
 								connection: {
-									statement: () => Promise.reject(new StatementFailed({ failure: timeoutFailure })),
+									statement: () =>
+										Promise.resolve({ tag: "Failed" as const, failure: timeoutFailure }),
 									utility: (text) =>
 										Promise.resolve({
-											command: Str.startsWith("BEGIN")(text) ? "BEGIN" : "ROLLBACK",
-											rows: []
+											tag: "Answered" as const,
+											answer: {
+												command: Str.startsWith("BEGIN")(text) ? "BEGIN" : "ROLLBACK",
+												rows: []
+											}
 										}),
 									copyIn: () => Effect.void,
 									key: { pid: 1, secret: 2 }
@@ -294,13 +311,17 @@ export const hubAndSqlToolHonorDeadlinesAndNeverHangOnTerminalFaults = property.
 							Effect.succeed({
 								connection: {
 									statement: () =>
-										Promise.reject(
-											new StatementFailed({ failure: failure(SqlStateCode.InsufficientPrivilege) })
-										),
+										Promise.resolve({
+											tag: "Failed" as const,
+											failure: failure(SqlStateCode.InsufficientPrivilege)
+										}),
 									utility: (text) =>
 										Promise.resolve({
-											command: Str.startsWith("BEGIN")(text) ? "BEGIN" : "ROLLBACK",
-											rows: []
+											tag: "Answered" as const,
+											answer: {
+												command: Str.startsWith("BEGIN")(text) ? "BEGIN" : "ROLLBACK",
+												rows: []
+											}
 										}),
 									copyIn: () => Effect.void,
 									key: { pid: 1, secret: 2 }

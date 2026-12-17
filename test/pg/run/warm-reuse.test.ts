@@ -38,10 +38,12 @@ import {
 	Order,
 	Random,
 	Redacted,
+	Result,
 	String as Str
 } from "effect"
 import * as Pg from "pg"
 import { align, author, titles, web } from "#run-fixtures/web.schema.g.js"
+import { exchanged, leased } from "#run/run.ts"
 import { memberCa, reachOf } from "#test/pg/run/reach.fixtures.ts"
 
 /**
@@ -350,7 +352,12 @@ export const longLivedReusesWarmBackendsEvictsKilledSocketsAndBeatsColdConnectCo
 															lease.connection.utility("COMMIT")
 														])
 													)
-													return Arr.getUnsafe(Arr.getUnsafe(results, 1).rows, 0)
+													const second = Arr.getUnsafe(results, 1)
+													assert.equal(second.tag, "Answered", "inspection query answered")
+													return Arr.getUnsafe(
+														second.tag === "Answered" ? second.answer.rows : [],
+														0
+													)
 												}),
 											(lease) => lease.release("clean")
 										)
@@ -452,3 +459,253 @@ export const longLivedReusesWarmBackendsEvictsKilledSocketsAndBeatsColdConnectCo
 			]
 		}
 	)
+
+/**
+ * Kills on live PostgreSQL 19 (packages/run/src/pg.ts, layers.ts, run.ts):
+ * - An idle warm session killed via `pg_terminate_backend` is evicted with zero unhandled rejections;
+ * - An in-flight pipelined query whose backend is killed mid-statement settles as typed `Failed` (`Lost`/`Ended`)
+ *   with zero unhandled rejections, and the very next call succeeds;
+ * - A pipelined call blocked on a held `pg_advisory_lock` whose deadline expires (`Silent` -> `destroyOn` destroying
+ *   the socket while queued promises are pending, the exact production failure shape) settles as typed `Unavailable`
+ *   with zero unhandled rejections, and the very next call succeeds.
+ */
+export const killedBackendsAndDeadlineDestroysNeverRejectUnhandled = property.exhaust(
+	finite((source) => source.draw(element(["killedAndTimedOut"] as const))),
+	{
+		needs: { db: Database.fresh(installed) },
+		situations: [],
+		check:
+			({ db }) =>
+			() =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						const unhandled: Array<unknown> = []
+						const onUnhandled = (reason: unknown): void => {
+							unhandled.push(reason)
+						}
+						yield* Effect.acquireRelease(
+							Effect.sync(() => {
+								process.on("unhandledRejection", onUnhandled)
+							}),
+							() =>
+								Effect.sync(() => {
+									process.off("unhandledRejection", onUnhandled)
+								})
+						)
+
+						const clone = yield* db
+						const { member } = clone
+						assert.equal(member.tls.kind, "tls", "the test cluster serves TLS")
+						const drawn = yield* Random.nextIntBetween(0, Number.MAX_SAFE_INTEGER)
+						const role = `l_kill_${String(drawn)}`
+						yield* Effect.acquireRelease(
+							asSuperuser(
+								member,
+								clone.name,
+								`CREATE ROLE "${role}" LOGIN NOINHERIT NOBYPASSRLS PASSWORD 'web' CONNECTION LIMIT 16; GRANT "${web.name}" TO "${role}" WITH INHERIT TRUE, SET TRUE; ALTER ROLE "${role}" SET plan_cache_mode = force_generic_plan`,
+								[]
+							),
+							() =>
+								asSuperuser(
+									member,
+									clone.name,
+									"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = $1",
+									[role]
+								).pipe(
+									Effect.andThen(asSuperuser(member, clone.name, `DROP ROLE "${role}"`, [])),
+									Effect.ignore
+								)
+						)
+						const reach = reachOf(member, clone.name, { tag: "Direct" }, memberCa)
+						const credential = {
+							tag: "Password" as const,
+							secret: () => Effect.succeed(Redacted.make("web"))
+						}
+						const login = { ...web, name: role, connections: 16, slaMillis: 250 }
+						const user1 = principal(author, { sub: "kill_user_1" })
+
+						const built = yield* Layer.build(
+							NodeDb.layer({
+								login,
+								reach,
+								credential,
+								host: { tag: "LongLived" },
+								deploymentId: `dep_${role}`
+							})
+						)
+						const session = Context.get(built, QueryDb.of(role))
+						const services = Context.make(QueryDb.of(web.name), session)
+
+						const activePids = asSuperuser<{ pid: number }>(
+							member,
+							clone.name,
+							"SELECT pid FROM pg_stat_activity WHERE usename = $1 ORDER BY pid",
+							[role]
+						).pipe(Effect.map((r) => Arr.map(r.rows, (row) => row.pid)))
+						const noneHeld = awaitFact(
+							activePids.pipe(
+								Effect.map((pids) => (pids.length === 0 ? Option.some(undefined) : Option.none()))
+							)
+						)
+						const waitRunning = (pid: number) =>
+							awaitFact(
+								asSuperuser<{ state: string }>(
+									member,
+									clone.name,
+									"SELECT coalesce(state, '') AS state FROM pg_stat_activity WHERE pid = $1",
+									[pid]
+								).pipe(
+									Effect.map((r) =>
+										r.rows[0]?.state === "active" ? Option.some(undefined) : Option.none()
+									)
+								)
+							)
+
+						const initial = yield* read(titles, { standard: "S.1" }, user1).pipe(
+							Deadline.within(Duration.seconds(10)),
+							Effect.provideContext(services)
+						)
+						assert.deepEqual(initial, [], "initial warm read succeeds")
+
+						const idlePid = yield* Effect.scoped(
+							Effect.acquireUseRelease(
+								session.transport.acquire,
+								(lease) => Effect.succeed(lease.connection.key.pid),
+								(lease) => lease.release("clean")
+							)
+						)
+						yield* asSuperuser(member, clone.name, "SELECT pg_terminate_backend($1)", [idlePid])
+						yield* noneHeld
+						yield* Effect.yieldNow
+
+						const afterIdleKill = yield* read(titles, { standard: "S.1" }, user1).pipe(
+							Deadline.within(Duration.seconds(10)),
+							Effect.provideContext(services)
+						)
+						assert.deepEqual(
+							afterIdleKill,
+							[],
+							"read after idle warm backend kill opens fresh session and succeeds"
+						)
+
+						const inflightResult = yield* leased(session, (lease) => {
+							const pid = lease.connection.key.pid
+							const c = lease.connection
+							const p1 = c.utility("BEGIN")
+							const p2 = c.utility("SELECT pg_catalog.pg_sleep(5)")
+							const p3 = c.utility("SELECT 1")
+							const p4 = c.utility("COMMIT")
+							const killer = waitRunning(pid).pipe(
+								Effect.andThen(
+									asSuperuser(member, clone.name, "SELECT pg_terminate_backend($1)", [pid])
+								),
+								Effect.forkScoped
+							)
+							return killer.pipe(
+								Effect.andThen(exchanged(session, c, [p1, p2, p3, p4])),
+								Effect.filterOrFail(
+									(ran) => ran.tag === "Answered",
+									(ran) => ran
+								)
+							)
+						}).pipe(Deadline.within(Duration.seconds(5)), Effect.scoped, Effect.result)
+
+						assert.ok(
+							Result.isFailure(inflightResult),
+							"in-flight killed pipelined statement fails cleanly in the typed error channel"
+						)
+
+						const lockHolder = yield* Effect.acquireRelease(
+							Effect.promise(() => {
+								const c = new Pg.Client({
+									host: member.socket,
+									port: member.port,
+									user: bootstrapSuperuser(),
+									database: clone.name
+								})
+								c.on("error", () => undefined)
+								return c.connect().then(() => c)
+							}),
+							(c) => Effect.promise(() => c.end().catch(() => undefined))
+						)
+						yield* Effect.promise(() =>
+							lockHolder.query("SELECT pg_catalog.pg_advisory_lock(99887766)")
+						)
+
+						const timedOutPipelined = yield* leased(session, (lease) => {
+							const c = lease.connection
+							const p1 = c.utility("BEGIN")
+							const p2 = c.utility("SELECT pg_catalog.pg_advisory_xact_lock(99887766)")
+							const p3 = c.utility("SELECT 1")
+							const p4 = c.utility("COMMIT")
+							return exchanged(session, c, [p1, p2, p3, p4]).pipe(
+								Effect.filterOrFail(
+									(ran) => ran.tag === "Answered",
+									(ran) => ran
+								)
+							)
+						}).pipe(Deadline.within(Duration.millis(120)), Effect.result)
+
+						assert.ok(
+							Result.isFailure(timedOutPipelined),
+							"deadline-expired pipelined call under held advisory lock fails cleanly"
+						)
+
+						const unawaitedDestroy = yield* Effect.acquireUseRelease(
+							session.transport.acquire,
+							(lease) => {
+								const c = lease.connection
+								void c.utility("BEGIN")
+								void c.utility("SELECT pg_catalog.pg_advisory_xact_lock(99887766)")
+								void c.utility("SELECT 1")
+								void c.utility("COMMIT")
+								return Effect.void
+							},
+							(lease) => lease.release("destroy")
+						).pipe(Effect.result)
+						assert.ok(
+							Result.isSuccess(unawaitedDestroy),
+							"destroying a pipelined client with unawaited queued statements never rejects unhandled"
+						)
+
+						yield* noneHeld
+						yield* Effect.yieldNow
+						yield* Effect.promise(() =>
+							lockHolder.query("SELECT pg_catalog.pg_advisory_unlock(99887766)")
+						)
+
+						const afterRecovery = yield* read(titles, { standard: "S.1" }, user1).pipe(
+							Deadline.within(Duration.seconds(10)),
+							Effect.provideContext(services)
+						)
+						assert.deepEqual(
+							afterRecovery,
+							[],
+							"next call after in-flight kill and deadline destroyOn succeeds cleanly"
+						)
+
+						assert.equal(
+							unhandled.length,
+							0,
+							`zero unhandledRejection events across idle kill, in-flight kill, and deadline destroyOn (saw ${String(unhandled.length)})`
+						)
+					})
+				),
+		oracle: {
+			kind: "specification",
+			name: "PostgreSQL 19 pg_terminate_backend and held pg_advisory_lock deadline destroyOn produce zero unhandledRejection events"
+		},
+		box: "idle warm kill, in-flight pipelined kill, deadline-expired advisory-lock destroyOn, and unawaited queued pipeline destroy on PostgreSQL 19",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/pg.ts",
+				original:
+					'const settledFailure = (cause: unknown): StatementOutcome => ({\n\ttag: "Failed",\n\tfailure: failureOf(cause)\n})',
+				replacement:
+					"const settledFailure = (cause: unknown): StatementOutcome => {\n\tthrow new StatementFailed({ failure: failureOf(cause) })\n}",
+				why: "Re-throwing StatementFailed from pg.ts on a destroyed pipelined client triggers unhandledRejection and crashes the process."
+			}
+		]
+	}
+)

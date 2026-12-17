@@ -52,18 +52,33 @@ export type Failure =
 	| { readonly tag: "Ended"; readonly code: SqlState; readonly message: string }
 	| { readonly tag: "Lost"; readonly message: string }
 
-/** A failure carried as a rejection, so a pipeline's promises keep their order. */
+/** A failure carried as a rejection (used by COPY streams and startup BackendKeyData). */
 export class StatementFailed extends Data.TaggedError("StatementFailed")<{
 	readonly failure: Failure
 }> {}
 
 /**
- * A leased session. `statement` and `utility` only queue their message and return its answer's promise, so calls made
- * without awaiting go out in one pipeline on a pipelined client. `copyIn` needs a client out of pipeline mode on a direct connection.
+ * What a queued statement settled with: its rows, or a typed failure. Carrying failures as values makes an unhandled
+ * Promise rejection on a pipelined connection unrepresentable, even when a timeout, interruption or socket drop
+ * destroys the client before every queued promise is awaited.
+ */
+export type StatementOutcome =
+	| { readonly tag: "Answered"; readonly answer: Answer }
+	| { readonly tag: "Failed"; readonly failure: Failure }
+
+/**
+ * A leased session. `statement` and `utility` only queue their message and return a never-rejecting promise of its
+ * `StatementOutcome`, so calls made without awaiting go out in one pipeline on a pipelined client and a dropped
+ * connection can never surface as an unhandled rejection. `copyIn` needs a client out of pipeline mode on a direct
+ * connection.
  */
 export interface Connection {
-	readonly statement: (name: string, text: string, values: ReadonlyArray<Param>) => Promise<Answer>
-	readonly utility: (text: string) => Promise<Answer>
+	readonly statement: (
+		name: string,
+		text: string,
+		values: ReadonlyArray<Param>
+	) => Promise<StatementOutcome>
+	readonly utility: (text: string) => Promise<StatementOutcome>
 	readonly copyIn: CopyIn
 	/** The key the session's BackendKeyData gave it, which a CancelRequest names it by. */
 	readonly key: BackendKey
@@ -157,8 +172,29 @@ const answerOf = (result: PgResult): Answer => ({
 const utilityAnswerOf = (result: PgResult | Arr.NonEmptyReadonlyArray<PgResult>): Answer =>
 	answerOf("command" in result ? result : Arr.lastNonEmpty(result))
 
-const rejected = (cause: unknown): never => {
-	throw new StatementFailed({ failure: failureOf(cause) })
+const settledAnswer = (
+	result: PgResult | Arr.NonEmptyReadonlyArray<PgResult>
+): StatementOutcome => {
+	try {
+		return { tag: "Answered", answer: utilityAnswerOf(result) }
+	} catch (cause) {
+		return { tag: "Failed", failure: failureOf(cause) }
+	}
+}
+
+const settledFailure = (cause: unknown): StatementOutcome => ({
+	tag: "Failed",
+	failure: failureOf(cause)
+})
+
+const runSettled = (
+	send: () => Promise<PgResult | Arr.NonEmptyReadonlyArray<PgResult>>
+): Promise<StatementOutcome> => {
+	try {
+		return send().then(settledAnswer, settledFailure)
+	} catch (cause) {
+		return Promise.resolve(settledFailure(cause))
+	}
 }
 
 /** One query as pg takes it: named (or `""`, the unnamed statement), array rows, text results, raw cells. */
@@ -201,16 +237,16 @@ export type CopyIn = (
 	chunks: Iterable<Uint8Array>
 ) => Effect.Effect<void, StatementFailed>
 
-/** A Connection over a pg client. */
+/** A Connection over a pg client whose queued queries never reject. */
 export const connectionOf = (client: PgClient, copyIn: CopyIn): Connection => ({
 	statement: (name, text, values) =>
-		client
-			.query({ name, text, values: [...values], rowMode: "array", types: rawTypes })
-			.then(utilityAnswerOf, rejected),
+		runSettled(() =>
+			client.query({ name, text, values: [...values], rowMode: "array", types: rawTypes })
+		),
 	utility: (text) =>
-		client
-			.query({ name: "", text, values: [], rowMode: "array", types: rawTypes })
-			.then(utilityAnswerOf, rejected),
+		runSettled(() =>
+			client.query({ name: "", text, values: [], rowMode: "array", types: rawTypes })
+		),
 	copyIn,
 	key: client.key
 })

@@ -33,12 +33,14 @@ export {
 	tlsPolicy
 } from "#run/reach.ts"
 export {
+	type Answer,
 	type BackendKey,
 	type Connection,
 	type ErrorTarget,
 	type Failure,
 	failureOf,
-	type ServerFailure
+	type ServerFailure,
+	type StatementOutcome
 } from "#run/pg.ts"
 export {
 	type KnownSqlState,

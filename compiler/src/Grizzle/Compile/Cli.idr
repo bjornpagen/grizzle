@@ -147,6 +147,10 @@ chainCurrent : Chain -> Snapshot
 chainCurrent = current
 
 export
+chainPrevious : Chain -> History Snapshot
+chainPrevious = previous
+
+export
 chainPredecessor : Chain -> Predecessor
 chainPredecessor chain = case chain.previous of
   Fresh => Initial (snapshotRoot chain.current)

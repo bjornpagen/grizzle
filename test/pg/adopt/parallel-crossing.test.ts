@@ -134,13 +134,15 @@ const openPgConnection = (
 		const pid = Number(pidRow.rows[0]?.pid ?? "0")
 		return {
 			statement: (name, text, values) =>
-				client
-					.query({ name, text, values: [...values], rowMode: "array", types: rawTypes })
-					.then(toAnswer),
+				client.query({ name, text, values: [...values], rowMode: "array", types: rawTypes }).then(
+					(res) => ({ tag: "Answered" as const, answer: toAnswer(res) }),
+					(err: unknown) => ({ tag: "Failed" as const, failure: failureOf(err) })
+				),
 			utility: (text) =>
-				client
-					.query({ name: "", text, values: [], rowMode: "array", types: rawTypes })
-					.then(toAnswer),
+				client.query({ name: "", text, values: [], rowMode: "array", types: rawTypes }).then(
+					(res) => ({ tag: "Answered" as const, answer: toAnswer(res) }),
+					(err: unknown) => ({ tag: "Failed" as const, failure: failureOf(err) })
+				),
 			copyIn: () => Effect.die("copyIn unused in parallel crossing tests"),
 			key: { pid, secret: 0 }
 		}
@@ -811,33 +813,20 @@ export const hashAggregateVerifyCatchesAllTamperClasses = property.exhaust(
 							Redacted.value(a.member.password)
 						)
 
-						yield* Effect.tryPromise({
-							try: () => coord.utility(verifySql),
-							catch: (e) => cliError(new DatabaseFault({ detail: String(e) }))
-						})
-						yield* Effect.tryPromise({
-							try: () => coord.utility(tamperSql),
-							catch: (e) => cliError(new DatabaseFault({ detail: String(e) }))
-						})
-						const err = yield* Effect.flip(
-							Effect.tryPromise({
-								try: () => coord.utility(verifySql),
-								catch: (e) => {
-									const f = failureOf(e)
-									return cliError(
-										new DatabaseFault({
-											detail: f.tag === "Lost" ? f.message : `${sqlStateText(f.code)} ${f.message}`
-										})
-									)
-								}
-							})
-						)
-						assert.equal(err.reason._tag, "DatabaseFault")
-						if (err.reason._tag === "DatabaseFault") {
+						const verifyOk = yield* Effect.promise(() => coord.utility(verifySql))
+						assert.equal(verifyOk.tag, "Answered", "verify succeeds before tamper")
+						const tamperOk = yield* Effect.promise(() => coord.utility(tamperSql))
+						assert.equal(tamperOk.tag, "Answered", "tamper succeeds")
+						const verifyAfter = yield* Effect.promise(() => coord.utility(verifySql))
+						assert.equal(verifyAfter.tag, "Failed", `${mutation}: expected verify failure`)
+						if (verifyAfter.tag === "Failed") {
+							const detail =
+								verifyAfter.failure.tag === "Lost"
+									? verifyAfter.failure.message
+									: `${sqlStateText(verifyAfter.failure.code)} ${verifyAfter.failure.message}`
 							assert.ok(
-								Str.includes("P0001")(err.reason.detail) &&
-									Str.includes("first differing rows")(err.reason.detail),
-								`${mutation}: expected P0001 with 'first differing rows', got: ${err.reason.detail}`
+								Str.includes("P0001")(detail) && Str.includes("first differing rows")(detail),
+								`${mutation}: expected P0001 with 'first differing rows', got: ${detail}`
 							)
 						}
 					})

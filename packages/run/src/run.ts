@@ -38,8 +38,8 @@ import {
 	type Answer,
 	type Connection,
 	type Failure,
-	failureOf,
-	type StatementFailed
+	StatementFailed,
+	type StatementOutcome
 } from "#run/pg.ts"
 import {
 	type Cells,
@@ -98,17 +98,10 @@ export type Ran =
 /** A statement that did not answer: failed inside its lease, so the client is destroyed before its failure is read. */
 export class NotAnswered extends Data.TaggedError("NotAnswered")<{ readonly ran: Ran }> {}
 
-/** One message's settlement, as `Promise.allSettled` reports it. */
-const settledOf = (message: Promise<Answer>): Promise<PromiseSettledResult<Answer>> =>
-	message.then(
-		(value): PromiseSettledResult<Answer> => ({ status: "fulfilled", value }),
-		(reason: unknown): PromiseSettledResult<Answer> => ({ status: "rejected", reason })
-	)
-
 /** The first failure of settled messages that is not 25P02 (in failed transaction), else the first. */
-const firstFailure = (settled: ReadonlyArray<PromiseSettledResult<Answer>>): Ran => {
+const firstFailure = (settled: ReadonlyArray<StatementOutcome>): Ran => {
 	const failures = Arr.flatMap(settled, (s, at) =>
-		s.status === "rejected" ? [{ failure: failureOf(s.reason), at }] : []
+		s.tag === "Failed" ? [{ failure: s.failure, at }] : []
 	)
 	const first = Arr.findFirst(
 		failures,
@@ -117,7 +110,7 @@ const firstFailure = (settled: ReadonlyArray<PromiseSettledResult<Answer>>): Ran
 	return Option.match(first, {
 		onNone: (): Ran => ({
 			tag: "Answered",
-			answers: Arr.flatMap(settled, (s) => (s.status === "fulfilled" ? [s.value] : []))
+			answers: Arr.flatMap(settled, (s) => (s.tag === "Answered" ? [s.answer] : []))
 		}),
 		onSome: ({ failure, at }): Ran => ({ tag: "Failed", failure, at })
 	})
@@ -125,11 +118,11 @@ const firstFailure = (settled: ReadonlyArray<PromiseSettledResult<Answer>>): Ran
 
 /** Waits for every message until the deadline plus `grace`. */
 const waitAll = (
-	messages: ReadonlyArray<Promise<Answer>>,
+	messages: ReadonlyArray<Promise<StatementOutcome>>,
 	grace: Duration.Duration
 ): Effect.Effect<Ran, never, Deadline> =>
 	Effect.flatMap(remaining, (left) =>
-		Effect.forEach(messages, (m) => Effect.promise(() => settledOf(m)), {
+		Effect.forEach(messages, (m) => Effect.promise(() => m), {
 			concurrency: "unbounded"
 		}).pipe(
 			Effect.map(firstFailure),
@@ -550,14 +543,19 @@ const probeCache = (session: Session, lease: Lease): Effect.Effect<void, Unavail
 				return Effect.flatMap(
 					Effect.all([Effect.promise(() => before), Effect.promise(() => after)]),
 					([x, y]) =>
-						onlyCell(x, "the cache probe's read") === onlyCell(y, "the cache probe's read")
-							? Effect.fail(
-									unavailable(
-										"cache",
-										"the Hyperdrive binding caches reads; grizzle needs --caching-disabled"
-									)
-								)
-							: Effect.void
+						x.tag !== "Answered"
+							? Effect.fail(unavailable("handshake", x.failure.message))
+							: y.tag !== "Answered"
+								? Effect.fail(unavailable("handshake", y.failure.message))
+								: onlyCell(x.answer, "the cache probe's read") ===
+									  onlyCell(y.answer, "the cache probe's read")
+									? Effect.fail(
+											unavailable(
+												"cache",
+												"the Hyperdrive binding caches reads; grizzle needs --caching-disabled"
+											)
+										)
+									: Effect.void
 				)
 			case "Failed":
 				return Effect.fail(unavailable("handshake", ran.failure.message))
@@ -708,7 +706,12 @@ const handshake = (
 	)
 
 /** One awaited message, as an Effect that never fails (its failure is a defect of the background work it serves). */
-const sent = (message: () => Promise<Answer>): Effect.Effect<Answer> => Effect.promise(message)
+const sent = (message: () => Promise<StatementOutcome>): Effect.Effect<Answer> =>
+	Effect.flatMap(Effect.promise(message), (outcome) =>
+		outcome.tag === "Answered"
+			? Effect.succeed(outcome.answer)
+			: Effect.die(new StatementFailed({ failure: outcome.failure }))
+	)
 
 /** A verdict's notes: what differs, or which advice items did not match; none for an agreeing or matched plan. */
 const notesOf = (verdict: PlanVerdict): ReadonlyArray<string> => {
@@ -724,8 +727,10 @@ const notesOf = (verdict: PlanVerdict): ReadonlyArray<string> => {
 }
 
 /** One awaited message whose failure is typed as a Failure, for savepoint-guarded verifier probes. */
-const attempt = (message: () => Promise<Answer>): Effect.Effect<Answer, Failure> =>
-	Effect.tryPromise({ try: message, catch: failureOf })
+const attempt = (message: () => Promise<StatementOutcome>): Effect.Effect<Answer, Failure> =>
+	Effect.flatMap(Effect.promise(message), (outcome) =>
+		outcome.tag === "Answered" ? Effect.succeed(outcome.answer) : Effect.fail(outcome.failure)
+	)
 
 /** The read roles a login enters by SET LOCAL ROLE, read off its frozen roles object. */
 const verifyRolesOf = (roles: unknown): ReadonlyArray<string> => {
@@ -920,8 +925,8 @@ export const beginOf: { readonly [F in TxForm]: LegalBegin } = {
  * while a call holds the gate is refused by its NOWAIT.
  */
 export interface Opening {
-	readonly begin: Promise<Answer>
-	readonly gate: Promise<Answer>
+	readonly begin: Promise<StatementOutcome>
+	readonly gate: Promise<StatementOutcome>
 }
 
 /** Opens a call transaction of `form` on `connection` under `callGate`. */
@@ -947,10 +952,22 @@ const openedOf = (begin: Answer, gate: Answer): Opened =>
 			? { tag: "Violated", detail: `the call gate answered ${gate.command}` }
 			: { tag: "Opened" }
 
+/** Reads one already-answered message's Answer, failing NotAnswered if it settled Failed. */
+export const outcomeAnswer = (
+	message: Promise<StatementOutcome>
+): Effect.Effect<Answer, NotAnswered> =>
+	Effect.flatMap(
+		Effect.promise(() => message),
+		(outcome) =>
+			outcome.tag === "Answered"
+				? Effect.succeed(outcome.answer)
+				: Effect.fail(new NotAnswered({ ran: { tag: "Failed", failure: outcome.failure, at: 0 } }))
+	)
+
 /** Fails NotAnswered with a protocol violation unless an answered opening opened. */
 export const opens = (opening: Opening): Effect.Effect<void, NotAnswered> =>
 	Effect.flatMap(
-		Effect.all([Effect.promise(() => opening.begin), Effect.promise(() => opening.gate)]),
+		Effect.all([outcomeAnswer(opening.begin), outcomeAnswer(opening.gate)]),
 		([begin, gate]) => {
 			const opened = openedOf(begin, gate)
 			return opened.tag === "Opened"
@@ -974,7 +991,7 @@ export const currentSnapshot = "SELECT pg_catalog.pg_current_snapshot()::text"
 export const exchanged = (
 	session: { readonly transport: Transport; readonly login: { readonly slaMillis: number } },
 	connection: Connection,
-	messages: ReadonlyArray<Promise<Answer>>
+	messages: ReadonlyArray<Promise<StatementOutcome>>
 ): Effect.Effect<Ran, never, Deadline> =>
 	waitAll(messages, Duration.zero).pipe(
 		Effect.filterOrElse(
@@ -1066,13 +1083,22 @@ export const transact = (
 										Effect.promise(() => closing)
 									]),
 									([b, g, closed]): Ran => {
-										const opened = openedOf(b, g)
+										if (b.tag !== "Answered") {
+											return { tag: "Failed", failure: b.failure, at: 0 }
+										}
+										if (g.tag !== "Answered") {
+											return { tag: "Failed", failure: g.failure, at: 0 }
+										}
+										if (closed.tag !== "Answered") {
+											return { tag: "Failed", failure: closed.failure, at: 0 }
+										}
+										const opened = openedOf(b.answer, g.answer)
 										return opened.tag === "Violated"
 											? { tag: "Failed", failure: protocolViolation(opened.detail), at: 0 }
-											: closed.command !== last
+											: closed.answer.command !== last
 												? {
 														tag: "Failed",
-														failure: protocolViolation(`${last} answered ${closed.command}`),
+														failure: protocolViolation(`${last} answered ${closed.answer.command}`),
 														at: 0
 													}
 												: ungatedAnswers({ ...ran, answers: Arr.remove(ran.answers, 1) }, gate)
@@ -1214,10 +1240,10 @@ interface Forest {
 	readonly tail: ReadonlyArray<Answer>
 }
 
-/** A statement as a round trip sent it: what it is for, and its answer, read once the round trip answered. */
+/** A statement as a round trip sent it: what it is for, and its outcome, read once the round trip answered. */
 interface Sent<A> {
 	readonly of: A
-	readonly answer: Promise<Answer>
+	readonly answer: Promise<StatementOutcome>
 }
 
 /**
@@ -1258,14 +1284,14 @@ const readForest = <X, I>(
 		const ran = yield* leased(session, (lease) =>
 			Effect.gen(function* () {
 				const c = lease.connection
-				const closing = (): ReadonlyArray<Promise<Answer>> => [
+				const closing = (): ReadonlyArray<Promise<StatementOutcome>> => [
 					...(snapshot ? [c.utility(currentSnapshot)] : []),
 					...(end === "Measure" ? [c.utility(tableCounters)] : []),
 					c.utility(last)
 				]
-				const round = (messages: ReadonlyArray<Promise<Answer>>) =>
+				const round = (messages: ReadonlyArray<Promise<StatementOutcome>>) =>
 					Effect.flatMap(exchanged(session, c, messages), answered)
-				const answerOf = (m: Promise<Answer>) => Effect.promise(() => m)
+				const answerOf = outcomeAnswer
 				const p = session.login.prologue
 				const opening = openCall(
 					c,
@@ -1313,7 +1339,11 @@ const readForest = <X, I>(
 					const kids = yield* Effect.forEach(pending, (q) =>
 						Effect.map(
 							encoded(q.child.prepared.encode({ input, parents: q.parents })),
-							(values): Sent<Pending<I>> & { readonly advised: ReadonlyArray<Promise<Answer>> } => {
+							(
+								values
+							): Sent<Pending<I>> & {
+								readonly advised: ReadonlyArray<Promise<StatementOutcome>>
+							} => {
 								const s = q.child.prepared.statement
 								return {
 									advised: facts.mode === "Off" ? [] : [c.statement("", childAdvice, [s.advice])],

@@ -179,6 +179,7 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Opt.Decorrelate
         , Grizzle.Opt.Rules
         , Grizzle.Opt.Passes
+        , Grizzle.Opt.GroupPush
         , Grizzle.Plan.Node
         , Grizzle.Plan.Enumerate
         , Grizzle.Plan.Select
