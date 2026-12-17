@@ -41,16 +41,26 @@ export const branchIdOf = (text: string): Result.Result<BranchId, "notLowercaseA
 
 /**
  * How a network connection names its role in the startup packet's `user`: `Direct`, the role's own name; `Branch`,
- * `<role>.<branch>`, which the router strips before the server reads it. The server signs the session in as the role
- * itself either way, so every name grizzle compares with the server's is the role's.
+ * `<role>.<branch>`, which the router strips before the server reads it; `BranchReplica`, `<role>.<branch>|replica`,
+ * which routes read-only sessions to a branch's read replica (PlanetScale PostgreSQL). The server signs the session in
+ * as the role itself in every case, so every name grizzle compares with the server's is the role's.
  */
 export type Routing =
 	| { readonly tag: "Direct" }
 	| { readonly tag: "Branch"; readonly branch: BranchId }
+	| { readonly tag: "BranchReplica"; readonly branch: BranchId }
 
 /** The startup packet's `user` that `routing` names `role` by. */
-export const startupUser = (routing: Routing, role: string): string =>
-	routing.tag === "Direct" ? role : Arr.join([role, routing.branch.id], ".")
+export const startupUser = (routing: Routing, role: string): string => {
+	switch (routing.tag) {
+		case "Direct":
+			return role
+		case "Branch":
+			return Arr.join([role, routing.branch.id], ".")
+		case "BranchReplica":
+			return Arr.join([Arr.join([role, routing.branch.id], "."), "replica"], "|")
+	}
+}
 
 /**
  * A login role's password could not be had now: the secret's source (a password command, a secret manager) failed for

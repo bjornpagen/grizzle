@@ -59,13 +59,16 @@ const installed = Template.database({
 		})
 })
 
-type Way = "policy" | "wrongCa" | "branch" | "noSecret"
+type Way = "policy" | "wrongCa" | "branch" | "branchReplica" | "noSecret"
 
 const branch: Routing = { tag: "Branch", branch: { tag: "BranchId", id: "b1" } }
+const branchReplica: Routing = { tag: "BranchReplica", branch: { tag: "BranchId", id: "b1" } }
 
 /** Each way a deployment reaches its server, read once: answered by its policy, or refused where it says. */
 export const theRuntimeReachesItsServerOnlyAsItsReachStates = property.exhaust(
-	finite((source) => source.draw(element<Way>(["policy", "wrongCa", "branch", "noSecret"]))),
+	finite((source) =>
+		source.draw(element<Way>(["policy", "wrongCa", "branch", "branchReplica", "noSecret"]))
+	),
 	{
 		needs: { db: Database.fresh(installed) },
 		situations: [],
@@ -84,7 +87,9 @@ export const theRuntimeReachesItsServerOnlyAsItsReachStates = property.exhaust(
 									? reachOf(member, clone.name, { tag: "Direct" }, (tls) => tls.wrongCa)
 									: way === "branch"
 										? reachOf(member, clone.name, branch, memberCa)
-										: reachOf(member, clone.name, { tag: "Direct" }, memberCa),
+										: way === "branchReplica"
+											? reachOf(member, clone.name, branchReplica, memberCa)
+											: reachOf(member, clone.name, { tag: "Direct" }, memberCa),
 							credential: {
 								tag: "Password",
 								secret: (role) =>
@@ -136,6 +141,15 @@ export const theRuntimeReachesItsServerOnlyAsItsReachStates = property.exhaust(
 									`the startup packet names ${web.name}.b1, which a server with no router refuses: ${String(answered)}`
 								)
 								return
+							case "branchReplica":
+								assert.equal(startupUser(branchReplica, web.name), `${web.name}.b1|replica`)
+								assert.ok(
+									Result.isFailure(answered) &&
+										answered.failure instanceof Unavailable &&
+										answered.failure.phase === "signInRefused",
+									`the startup packet names ${web.name}.b1|replica, which a server with no router refuses: ${String(answered)}`
+								)
+								return
 						}
 					})
 				),
@@ -154,9 +168,15 @@ export const theRuntimeReachesItsServerOnlyAsItsReachStates = property.exhaust(
 			},
 			{
 				file: "packages/run/src/reach.ts",
-				original: 'Arr.join([role, routing.branch.id], ".")',
-				replacement: "role",
+				original: 'return Arr.join([role, routing.branch.id], ".")',
+				replacement: "return role",
 				why: "A branch's sessions would name the bare role, so the router would send them to its default branch."
+			},
+			{
+				file: "packages/run/src/reach.ts",
+				original: 'return Arr.join([Arr.join([role, routing.branch.id], "."), "replica"], "|")',
+				replacement: 'return Arr.join([role, routing.branch.id], ".")',
+				why: "A branch replica's sessions would drop the |replica suffix and route read-only load onto the primary."
 			},
 			{
 				file: "packages/run/src/reach.ts",
