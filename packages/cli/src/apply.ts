@@ -23,11 +23,12 @@ import {
 	type Admin,
 	type AdminHistory,
 	adminConnection,
+	type Answer,
 	type Connection,
 	type Failure,
-	failureOf,
 	SqlStateCode,
-	sqlStateText
+	sqlStateText,
+	type StatementOutcome
 } from "@bjornpagen/grizzle-run"
 import { compareText, contractId, type Installer } from "@bjornpagen/grizzle-text/protocol"
 import {
@@ -266,18 +267,20 @@ const faultOf = (what: string, failure: Failure): CliError =>
 		})
 	)
 
-const databaseFault =
-	(what: string) =>
-	(e: unknown): CliError =>
-		faultOf(what, failureOf(e))
+const settled = (run: () => Promise<StatementOutcome>): Effect.Effect<Answer, Failure> =>
+	Effect.flatMap(Effect.promise(run), (outcome) =>
+		outcome.tag === "Answered" ? Effect.succeed(outcome.answer) : Effect.fail(outcome.failure)
+	)
 
 /** A statement of no parameters (a folder's file, a transaction's control, a history read), its rows' text cells. */
 const utility = (db: Connection, what: string, text: string) =>
-	Effect.tryPromise({ try: () => db.utility(text), catch: databaseFault(what) })
+	settled(() => db.utility(text)).pipe(Effect.mapError((failure) => faultOf(what, failure)))
 
 /** A statement with parameters, as the unnamed statement. */
 const statement = (db: Connection, what: string, text: string, values: ReadonlyArray<string>) =>
-	Effect.tryPromise({ try: () => db.statement("", text, values), catch: databaseFault(what) })
+	settled(() => db.statement("", text, values)).pipe(
+		Effect.mapError((failure) => faultOf(what, failure))
+	)
 
 /**
  * What asking one installation's history lock NOWAIT met, inside the migration's one transaction: the lock; another
@@ -310,10 +313,10 @@ const lockRefusal =
 const lockOf = (db: Connection, root: string, h: AdminHistory): Effect.Effect<Asked, CliError> =>
 	Effect.gen(function* () {
 		yield* utility(db, `${root}: marking the lock's savepoint`, "SAVEPOINT grizzle__lock")
-		const asked = yield* Effect.tryPromise({
-			try: () => db.utility(h.lock.utility),
-			catch: failureOf
-		}).pipe(Effect.as<Asked>("locked"), Effect.catch(lockRefusal(root)))
+		const asked = yield* settled(() => db.utility(h.lock.utility)).pipe(
+			Effect.as<Asked>("locked"),
+			Effect.catch(lockRefusal(root))
+		)
 		if (asked !== "locked") {
 			yield* utility(db, `${root}: undoing a refused lock`, "ROLLBACK TO SAVEPOINT grizzle__lock")
 		}
@@ -370,7 +373,7 @@ const extensionsPresent = (
  * history table is missing (3F000, 42P01), a fresh installation.
  */
 const isFresh = (db: Connection, root: string, h: AdminHistory): Effect.Effect<boolean, CliError> =>
-	Effect.tryPromise({ try: () => db.statement("", h.applied.text, []), catch: failureOf }).pipe(
+	settled(() => db.statement("", h.applied.text, [])).pipe(
 		Effect.as(false),
 		Effect.catch((failure) =>
 			failure.tag === "Server" &&
@@ -684,10 +687,7 @@ const writeFolder = (
 	Effect.gen(function* () {
 		const at = `migrations/${root}/${f.folder}`
 		for (const x of f.files) {
-			yield* Effect.tryPromise({
-				try: () => db.utility(x.text),
-				catch: failureOf
-			}).pipe(
+			yield* settled(() => db.utility(x.text)).pipe(
 				Effect.catch((failure) =>
 					isLockNotAvailable(failure)
 						? cliError(new Busy({ root, refusals: 1 }))
@@ -936,10 +936,7 @@ const applyFolder = (
 				(c) => !Arr.some(stated.accepted, (n) => n.id === c.id)
 			)
 			if (Arr.isReadonlyArrayNonEmpty(retired)) {
-				yield* Effect.tryPromise({
-					try: () => db.utility(h.retirement.lock.utility),
-					catch: failureOf
-				}).pipe(
+				yield* settled(() => db.utility(h.retirement.lock.utility)).pipe(
 					Effect.catch((failure) =>
 						isLockNotAvailable(failure)
 							? cliError(new RetirementBusy({ at, contracts: Arr.map(retired, (c) => c.id) }))

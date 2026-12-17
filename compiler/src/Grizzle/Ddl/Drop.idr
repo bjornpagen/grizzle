@@ -48,6 +48,16 @@ ownedDrop Invoker drop = drop
 ownedDrop (DefinerOwnedBy o _) drop = case actingFor o [drop] of
   MkNonEmpty s ss => foldl (\a, b => a <+> semi <~> b) s ss
 
+joinRoleDrop : SqlIdent -> Sql -> Sql
+joinRoleDrop o drop = case actingFor o [drop] of
+  MkNonEmpty s ss => foldl (\a, b => a <+> semi <~> b) s ss
+
+dropViewOwner : {0 s : ViewSecurity} -> ViewOwner s -> Sql -> Sql
+dropViewOwner (PublisherOwns r _) base = joinRoleDrop (roleIdent r) base
+dropViewOwner (ImporterOwns r _)  base = joinRoleDrop (roleIdent r) base
+dropViewOwner InstallerOwns       base = base
+dropViewOwner GateOwns            base = base
+
 ||| The one statement dropping an object (no CASCADE).
 export
 dropSql : DbObject ev -> Sql
@@ -59,10 +69,13 @@ dropSql (DbComposite c)     = kws [KDrop, KType] <~> qual c.name
 dropSql (DbTable t)         = kws [KDrop, KTable] <~> qual t.name
 dropSql (DbForeignKey fk)   = kws [KAlter, KTable] <~> qual fk.table <~> kws [KDrop, KConstraint] <~> ident fk.name
 dropSql (DbIndex i)         = kws [KDrop, KIndex] <~> qual (MkQualIdent i.table.schema i.name)
-dropSql (DbView v)          = kws [KDrop, KView] <~> qual v.name
+dropSql (DbView v)          = dropViewOwner v.owner (kws [KDrop, KView] <~> qual v.name)
 dropSql (DbFunction f)      = ownedDrop (fnSecurity f) (kws [KDrop, KFunction] <~> signature (fnName f) (fnParams f))
 dropSql (DbWriteFunction w) =
   ownedDrop (DefinerOwnedBy (writeOwner w) (writeAdvice w)) (kws [KDrop, KFunction] <~> signature (writeSpec w).name (toList (writeSpec w).params))
+dropSql (DbGrant _ g@(GrantSelect t _ _)) = case barrierViewOwner t of
+  Found o => joinRoleDrop o (revokeGrant g)
+  Missing => revokeGrant g
 dropSql (DbGrant _ g)       = revokeGrant g
 dropSql (DbRlsEnable t)     = kws [KAlter, KTable] <~> qual t <~> kws [KDisable, KRow, KLevel, KSecurity]
 dropSql (DbRlsPolicy (MkRlsPolicyObj n t _ _ _ _ _)) = kws [KDrop, KPolicy] <~> ident n <~> kw KOn <~> qual t

@@ -12,7 +12,7 @@
  * v1 installation's.
  */
 
-import { adminConnection, type Connection, failureOf } from "@bjornpagen/grizzle-run"
+import { adminConnection, type Connection } from "@bjornpagen/grizzle-run"
 import {
 	type CrossSource,
 	jsonString,
@@ -94,13 +94,13 @@ const relationsOf = (
 ): Effect.Effect<ReadonlyArray<V1Relation>, CliError> =>
 	Effect.gen(function* () {
 		const schemas = Arr.dedupe(Arr.map(v1.tables, (t) => t.schema))
-		const answer = yield* Effect.tryPromise({
-			try: () => db.utility(columnsSql(schemas)),
-			catch: (e) => {
-				const f = failureOf(e)
-				return cliError(new DatabaseFault({ detail: `reading v1's catalogue: ${f.message}` }))
-			}
-		})
+		const outcome = yield* Effect.promise(() => db.utility(columnsSql(schemas)))
+		if (outcome.tag === "Failed") {
+			return yield* cliError(
+				new DatabaseFault({ detail: `reading v1's catalogue: ${outcome.failure.message}` })
+			)
+		}
+		const answer = outcome.answer
 		type Columns = Array<V1Relation["columns"][number]>
 		const bySchema = new Map<string, Map<string, Columns>>()
 		for (const [

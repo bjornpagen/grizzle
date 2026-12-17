@@ -33,11 +33,12 @@
 
 import {
 	type AdminHistory,
+	type Answer,
 	type Connection,
 	type Failure,
-	failureOf,
 	SqlStateCode,
-	sqlStateText
+	sqlStateText,
+	type StatementOutcome
 } from "@bjornpagen/grizzle-run"
 import {
 	Array as Arr,
@@ -1568,16 +1569,18 @@ const faultOf = (what: string, failure: Failure): CliError =>
 		})
 	)
 
-const databaseFault =
-	(what: string) =>
-	(e: unknown): CliError =>
-		faultOf(what, failureOf(e))
+const settled = (run: () => Promise<StatementOutcome>): Effect.Effect<Answer, Failure> =>
+	Effect.flatMap(Effect.promise(run), (outcome) =>
+		outcome.tag === "Answered" ? Effect.succeed(outcome.answer) : Effect.fail(outcome.failure)
+	)
 
 const runUtility = (db: Connection, what: string, text: string) =>
-	Effect.tryPromise({ try: () => db.utility(text), catch: databaseFault(what) })
+	settled(() => db.utility(text)).pipe(Effect.mapError((failure) => faultOf(what, failure)))
 
 const runStatement = (db: Connection, what: string, text: string, values: ReadonlyArray<string>) =>
-	Effect.tryPromise({ try: () => db.statement("", text, values), catch: databaseFault(what) })
+	settled(() => db.statement("", text, values)).pipe(
+		Effect.mapError((failure) => faultOf(what, failure))
+	)
 
 const isLockNotAvailable = (failure: Failure): boolean =>
 	failure.tag === "Server" && failure.code.tag === SqlStateCode.LockNotAvailable
@@ -2217,10 +2220,7 @@ const lockHistory = (
 ): Effect.Effect<"locked" | "held" | "fresh", CliError> =>
 	Effect.gen(function* () {
 		yield* runUtility(db, `${root}: marking the lock's savepoint`, "SAVEPOINT grizzle__lock")
-		const asked = yield* Effect.tryPromise({
-			try: () => db.utility(h.lock.utility),
-			catch: failureOf
-		}).pipe(
+		const asked = yield* settled(() => db.utility(h.lock.utility)).pipe(
 			Effect.as<"locked" | "held" | "fresh">("locked"),
 			Effect.catch((failure) => {
 				if (isLockNotAvailable(failure)) {
@@ -2494,10 +2494,7 @@ export const applyParallelCrossing = (
 				(c) => !Arr.some(folder.stated.accepted, (n) => n.id === c.id)
 			)
 			if (Arr.isReadonlyArrayNonEmpty(retired)) {
-				yield* Effect.tryPromise({
-					try: () => db.utility(h.retirement.lock.utility),
-					catch: failureOf
-				}).pipe(
+				yield* settled(() => db.utility(h.retirement.lock.utility)).pipe(
 					Effect.catch((failure) =>
 						isLockNotAvailable(failure)
 							? cliError(new RetirementBusy({ at, contracts: Arr.map(retired, (c) => c.id) }))
@@ -2532,10 +2529,7 @@ export const applyParallelCrossing = (
 
 			yield* runStatement(db, `${root}: fencing ${folder.folder}`, h.fence.text, [])
 			for (const sql of plan.prepare) {
-				yield* Effect.tryPromise({
-					try: () => db.utility(sql),
-					catch: failureOf
-				}).pipe(
+				yield* settled(() => db.utility(sql)).pipe(
 					Effect.catch((failure) =>
 						isLockNotAvailable(failure)
 							? cliError(new Busy({ root, refusals: 1 }))

@@ -2111,6 +2111,127 @@ maintainSql mode (MkMaintainBody own arrays stmts hooks) =
     run : (SqlBody (own + length arrays), Advice, Capture) -> List Line
     run (b, a, c) = runLines mode param a b c
 
+-- Single-array `unnest($k)` parameter indices required by every row of a non-aggregating `SelectStmt`, plus whether
+-- the query contains a `LATERAL` subquery or `UNION` (where short-circuiting empty delta arrays avoids whole-union
+-- materialization without altering simple single-probe judges).
+mutual
+  hasUnionOrLateralFrom : FromItem p -> Bool
+  hasUnionOrLateralFrom (FromSubquery Lateral _ _) = True
+  hasUnionOrLateralFrom (FromSubquery NonLateral s _) = hasUnionOrLateralStmt s
+  hasUnionOrLateralFrom (FromJoin _ l r) = hasUnionOrLateralFrom l || hasUnionOrLateralFrom r
+  hasUnionOrLateralFrom _ = False
+
+  hasUnionOrLateralFroms : List (FromItem p) -> Bool
+  hasUnionOrLateralFroms [] = False
+  hasUnionOrLateralFroms (x :: xs) = hasUnionOrLateralFrom x || hasUnionOrLateralFroms xs
+
+  hasUnionOrLateralCore : SelectCore p -> Bool
+  hasUnionOrLateralCore (MkSelectCore _ _ from _ _ _) = hasUnionOrLateralFroms from
+
+  hasUnionOrLateralCtes : List (Cte p) -> Bool
+  hasUnionOrLateralCtes [] = False
+  hasUnionOrLateralCtes (MkCte _ _ _ (BodySelect s) :: rest) = hasUnionOrLateralStmt s || hasUnionOrLateralCtes rest
+  hasUnionOrLateralCtes (_ :: rest) = hasUnionOrLateralCtes rest
+
+  hasUnionOrLateralStmt : SelectStmt p -> Bool
+  hasUnionOrLateralStmt (MkSelectStmt ctes (BodySingle core) _ _ _) = hasUnionOrLateralCtes ctes || hasUnionOrLateralCore core
+  hasUnionOrLateralStmt (MkSelectStmt _ (BodyUnion _ _ _) _ _ _) = True
+
+  requiredUnnestFrom : List (String, List (Fin p)) -> FromItem p -> List (Fin p)
+  requiredUnnestFrom _ (FromUnnest (EParam k ::: []) _ _) = [k]
+  requiredUnnestFrom cteMap (FromJoin (InnerJoin _) l r) = requiredUnnestFrom cteMap l ++ requiredUnnestFrom cteMap r
+  requiredUnnestFrom cteMap (FromJoin CrossJoin l r) = requiredUnnestFrom cteMap l ++ requiredUnnestFrom cteMap r
+  requiredUnnestFrom _ (FromSubquery _ s _) = requiredUnnestStmt s
+  requiredUnnestFrom cteMap (FromCte name _) = lookupCte (identText name) cteMap
+  requiredUnnestFrom _ _ = []
+
+  lookupCte : String -> List (String, List (Fin p)) -> List (Fin p)
+  lookupCte _ [] = []
+  lookupCte target ((n, ks) :: rest) = if n == target then ks else lookupCte target rest
+
+  requiredUnnestFroms : List (String, List (Fin p)) -> List (FromItem p) -> List (Fin p)
+  requiredUnnestFroms _ [] = []
+  requiredUnnestFroms cteMap (x :: xs) = requiredUnnestFrom cteMap x ++ requiredUnnestFroms cteMap xs
+
+  noAggExpr : SqlExpr p nullability -> Bool
+  noAggExpr (ELit _) = True
+  noAggExpr (EParam _) = True
+  noAggExpr (ECol _ _) = True
+  noAggExpr (EExcluded _) = True
+  noAggExpr (EFieldAccess e _) = noAggExpr e
+  noAggExpr (ESumArm e _) = noAggExpr e
+  noAggExpr (EUnOp _ e) = noAggExpr e
+  noAggExpr (EBinOp _ a b) = noAggExpr a && noAggExpr b
+  noAggExpr (ECast e _) = noAggExpr e
+  noAggExpr (EFnCall _ es) = noAggExprs es
+  noAggExpr (ECoalesce a b) = noAggExpr a && noAggExpr b
+  noAggExpr (EArray _ es) = noAggExprs es
+  noAggExpr (ERow (e ::: es)) = noAggExpr e && noAggExprs es
+  noAggExpr (EEqAny a b) = noAggExpr a && noAggExpr b
+  noAggExpr (EInList e (a ::: as)) = noAggExpr e && noAggExpr a && noAggExprs as
+  noAggExpr (EBetween e a b) = noAggExpr e && noAggExpr a && noAggExpr b
+  noAggExpr (EIsNfc e) = noAggExpr e
+  noAggExpr _ = False
+
+  noAggExprs : List (SqlExpr p NotNull) -> Bool
+  noAggExprs [] = True
+  noAggExprs (e :: es) = noAggExpr e && noAggExprs es
+
+  noAggItem : SelectItem p -> Bool
+  noAggItem (SelectExpr e _) = noAggExpr e
+  noAggItem (SelectTerm (ItemPlain e) _) = noAggExpr e
+  noAggItem _ = False
+
+  noAggItemList : List (SelectItem p) -> Bool
+  noAggItemList [] = True
+  noAggItemList (x :: xs) = noAggItem x && noAggItemList xs
+
+  noAggItems : List1 (SelectItem p) -> Bool
+  noAggItems (x ::: xs) = noAggItem x && noAggItemList xs
+
+  requiredUnnestCore : List (String, List (Fin p)) -> SelectCore p -> List (Fin p)
+  requiredUnnestCore cteMap (MkSelectCore _ items from _ [] NoHaving) =
+    if noAggItems items then requiredUnnestFroms cteMap from else []
+  requiredUnnestCore _ (MkSelectCore _ _ _ _ [] (HavingExpr _)) = []
+  requiredUnnestCore cteMap (MkSelectCore _ _ from _ (_ :: _) _) = requiredUnnestFroms cteMap from
+
+  requiredUnnestCtes : List (Cte p) -> List (String, List (Fin p))
+  requiredUnnestCtes [] = []
+  requiredUnnestCtes (MkCte n _ _ (BodySelect s) :: rest) = (identText n, requiredUnnestStmt s) :: requiredUnnestCtes rest
+  requiredUnnestCtes (_ :: rest) = requiredUnnestCtes rest
+
+  requiredUnnestArms : List (String, List (Fin p)) -> List (Fin p) -> List (SelectCore p) -> List (Fin p)
+  requiredUnnestArms _ acc [] = acc
+  requiredUnnestArms cteMap acc (arm :: rest) =
+    let armKs = requiredUnnestCore cteMap arm in
+    requiredUnnestArms cteMap (filter (\k => elem k armKs) acc) rest
+
+  requiredUnnestStmt : SelectStmt p -> List (Fin p)
+  requiredUnnestStmt (MkSelectStmt ctes (BodySingle core) _ _ _) =
+    requiredUnnestCore (requiredUnnestCtes ctes) core
+  requiredUnnestStmt (MkSelectStmt ctes (BodyUnion _ c (c1 ::: cs)) _ _ _) =
+    let cteMap = requiredUnnestCtes ctes
+        ks0 = requiredUnnestCore cteMap c
+        ks1 = requiredUnnestCore cteMap c1 in
+    requiredUnnestArms cteMap (filter (\k => elem k ks1) ks0) cs
+
+dedupFin : List (Fin p) -> List (Fin p)
+dedupFin = go []
+  where
+    go : List (Fin p) -> List (Fin p) -> List (Fin p)
+    go _ [] = []
+    go seen (x :: xs) = if elem x seen then go seen xs else x :: go (x :: seen) xs
+
+emptyUnnestGuards : SelectStmt p -> List Line
+emptyUnnestGuards v =
+  if hasUnionOrLateralStmt v
+    then concatMap (\k =>
+           line (kw KIf <~> kw KCoalesce <+> parens (commaSep [cardinality (dollar k), nat 0]) <~> op OpEq <~> nat 0 <~> kw KThen)
+             ++ deeper (line (kw KReturn <~> castTo (plain PlainEmptyArray) (TyArray (TyBuiltin TText)) <+> semi))
+             ++ endIf)
+           (dedupFin (requiredUnnestStmt v))
+    else []
+
 ||| A law's judge's body (Ddl.Function's JudgeSource), `DECLARE … BEGIN … END`: its violation query under its plan's
 ||| advice (when AdviceOn), binding the judge's own parameters (`$1` …), its violating keys' texts gathered as a write's check gathers them
 ||| and answered (none: `{}`). No subtransaction: a law's terms are total, so its query raises nothing of a row.
@@ -2120,7 +2241,7 @@ judgeSql mode v a ks =
   kw KDeclare <+> nl
     <+> block (line (local LocalKeys <~> sqlType (TyArray (TyBuiltin TText)) <+> semi))
     <+> kw KBegin <+> nl
-    <+> block (keysInto mode bare ks v a ++ line (kw KReturn <~> local LocalKeys <+> semi))
+    <+> block (emptyUnnestGuards v ++ keysInto mode bare ks v a ++ line (kw KReturn <~> local LocalKeys <+> semi))
     <+> kw KEnd
 
 ||| An MCP endpoint's SQL tool's body (Ddl.Function's CursorSource), `DECLARE … BEGIN … END`, its one variable its answer's

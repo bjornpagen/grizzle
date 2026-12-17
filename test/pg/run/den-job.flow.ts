@@ -92,9 +92,12 @@ const calledBy =
 					Effect.zipWith(monotonicMillis, (lease, leasedAt) => ({ lease, leasedAt }))
 				),
 				({ lease }) =>
-					Effect.map(
+					Effect.flatMap(
 						Effect.promise(() => lease.connection.statement("", text, values)),
-						(answer) => answer.rows
+						(outcome) =>
+							outcome.tag === "Answered"
+								? Effect.succeed(outcome.answer.rows)
+								: Effect.die(outcome.failure)
 					),
 				({ lease, leasedAt }, exit) =>
 					lease.release(Exit.isSuccess(exit) ? "clean" : "destroy").pipe(

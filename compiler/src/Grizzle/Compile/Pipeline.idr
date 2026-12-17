@@ -798,8 +798,17 @@ heldOf pg ps = case concatMap installed ps of
     planned b0 readBy ks (i, (r, h, c)) = let s = chainCurrent h in case lower i.installer (snapshotAdviceMode s) c ks of
       Done lp =>
         andThen (lawsOf r (snapshotCodebook s) c) (\laws =>
+        let prevMap = case chainPrevious h of
+              Fresh => emptyMap {k = ObjKey} {v = ()}
+              Installed p => mapFromList (map (\o => (o.key, ())) (snapshotObjects p))
+            -- Keep the committed snapshot's actual installed content-addressed keys (not just what the new compiler
+            -- re-lowers from `s.description`), so a compiler change to `w__*`/`j__*` hashes stays expand-only while
+            -- `s` serves beside, and the following contraction drops them automatically.
+            actualCommitted = case snapshotWindow s of
+              WindowAlone _ => map (.key) (snapshotObjects s)
+              WindowAdjacent _ => map (.key) (filter (\o => not (memberMap o.key prevMap)) (snapshotObjects s)) in
         mapOutcome (\objs => (publisherOf c lp, (r, (CommittedPlan (loweredCatalogue lp) (loweredRobust lp)
-                                                       (map objKey (loweredObjects lp) ++ map objKey objs) (readBy r), laws),
+                                                       (actualCommitted ++ map objKey (loweredObjects lp) ++ map objKey objs) (readBy r), laws),
                                                 (nub (map contractPublisher (filter (\k => contractConsumer k == r) (bundleContracts b0))), objs))))
           (publishedObjects r (installationSchema c) (loweredDerivedSources lp) (bundleContracts b0) (bundleReferences b0)))
       Refused _ => Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "description"])

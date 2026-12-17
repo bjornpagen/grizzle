@@ -39,7 +39,7 @@ import {
 	String as Str
 } from "effect"
 import { TestClock } from "effect/testing"
-import { type Answer, type BackendKey, failureOf, StatementFailed } from "#run/pg.ts"
+import { type BackendKey, failureOf, type StatementOutcome } from "#run/pg.ts"
 import type { Lease, Session } from "#run/session.ts"
 
 const statement = (name: string, text: string, advice: string): Statement => ({
@@ -241,29 +241,32 @@ export const ordinary = (sent: Sent): Reply => {
 	}
 }
 
-const promised = (reply: Reply): Promise<Answer> => {
+const promised = (reply: Reply): Promise<StatementOutcome> => {
 	switch (reply.tag) {
 		case "Ok":
-			return Promise.resolve({ command: reply.command, rows: reply.rows })
+			return Promise.resolve({
+				tag: "Answered",
+				answer: { command: reply.command, rows: reply.rows }
+			})
 		case "Server":
-			return Promise.reject(
-				new StatementFailed({
-					failure: failureOf(
-						Object.assign(new Error(reply.code), {
-							code: reply.code,
-							schema: reply.schema,
-							dataType: reply.dataType,
-							constraint: reply.constraint,
-							detail: reply.detail,
-							severity: reply.fatal ? "FATAL" : "ERROR"
-						})
-					)
-				})
-			)
+			return Promise.resolve({
+				tag: "Failed",
+				failure: failureOf(
+					Object.assign(new Error(reply.code), {
+						code: reply.code,
+						schema: reply.schema,
+						dataType: reply.dataType,
+						constraint: reply.constraint,
+						detail: reply.detail,
+						severity: reply.fatal ? "FATAL" : "ERROR"
+					})
+				)
+			})
 		case "Lost":
-			return Promise.reject(
-				new StatementFailed({ failure: { tag: "Lost", message: "connection lost" } })
-			)
+			return Promise.resolve({
+				tag: "Failed",
+				failure: { tag: "Lost", message: "connection lost" }
+			})
 		case "Silent":
 			return Effect.runPromise(Effect.never)
 	}
@@ -283,7 +286,7 @@ interface Trace {
 
 /** A Session over a fake transport whose server answers by `script`. */
 const scripted = (script: (sent: Sent) => Reply, record: Trace): Session => {
-	const answer = (sent: Sent): Promise<Answer> => {
+	const answer = (sent: Sent): Promise<StatementOutcome> => {
 		record.sent.push(sent)
 		const reply = script(sent)
 		if (reply.tag === "Silent") {
@@ -953,13 +956,10 @@ export const runNodeErrnoWrite = (errno: string): Effect.Effect<Outcome> =>
 						...lease.connection,
 						statement: (name, statementText, values) =>
 							name === "s_align"
-								? Promise.reject(
-										new StatementFailed({
-											failure: failureOf(
-												Object.assign(new Error(`write ${errno}`), { code: errno })
-											)
-										})
-									)
+								? Promise.resolve({
+										tag: "Failed" as const,
+										failure: failureOf(Object.assign(new Error(`write ${errno}`), { code: errno }))
+									})
 								: lease.connection.statement(name, statementText, values)
 					}
 				}))

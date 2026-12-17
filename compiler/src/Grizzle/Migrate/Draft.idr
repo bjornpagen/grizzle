@@ -269,17 +269,33 @@ releasedOf prior goal =
       kept = keptRetained pool sources goal in
   filter (\o => not (memberMap o.key kept)) pool
 
+-- Nominal indexes of the committed generation while it serves beside (`goal.retained` non-empty) whose owning table
+-- stays in `next`: kept installed so the live serving generation and rollback image keep their exact index plans until
+-- the following contraction retires the committed generation and drops them together with its old functions.
+keptIndexesOf : History Snapshot -> List StoredObject -> Target ev -> List StoredObject
+keptIndexesOf prior next goal = case goal.retained of
+  [] => []
+  _ :: _ =>
+    let kept = mapFromList (map (\k => (k, ())) (keptKeys goal))
+        nextNames = mapFromList (map (\o => (o.key, ())) next) in
+    filter (\o => case o.kind of
+                    KIndex => memberMap o.key kept && not (memberMap o.key nextNames) && all (\d => memberMap d nextNames) o.deps
+                    _ => False)
+           (previousObjects prior)
+
 ||| The objects the installation holds after the migration: the target's, any previous published source views (and their
-||| publisher support objects) that other installations' committed objects still depend on, the unnamed content-addressed
-||| ones the window keeps (the committed generation's own, while it serves beside), and every content-addressed table.
+||| publisher support objects) that other installations' committed objects still depend on, any nominal indexes the
+||| committed generation holds while it serves beside, the unnamed content-addressed ones the window keeps (the
+||| committed generation's own, while it serves beside), and every content-addressed table.
 export
 nextObjects : History Snapshot -> Target ev -> List StoredObject
 nextObjects prior goal =
   let next = map storedOf (targetObjects goal)
       sources = keptSourcesOf prior next goal
+      indexes = keptIndexesOf prior next goal
       pool = retainedOf prior (next ++ sources)
       kept = keptRetained pool sources goal in
-  next ++ sources ++ filter (\o => memberMap o.key kept) pool
+  next ++ sources ++ indexes ++ filter (\o => memberMap o.key kept) pool
 
 ||| Whether a target's write functions may serve beside its committed generation's: a fresh installation has none; an
 ||| installed one's recorded generation (the locks its deployed write functions take, stored in its snapshot, never

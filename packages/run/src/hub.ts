@@ -51,6 +51,7 @@ import {
 	currentSnapshot,
 	openCall,
 	opens,
+	outcomeAnswer,
 	exchanged,
 	leased,
 	NotAnswered,
@@ -243,7 +244,7 @@ const roundOf = (
 				Effect.flatMap(answered),
 				Effect.andThen(opens(opening))
 			)
-			const snapshotRows = (yield* Effect.promise(() => snapshotRead)).rows
+			const snapshotRows = (yield* outcomeAnswer(snapshotRead)).rows
 			const [snapshotRow] = snapshotRows
 			const [snapshotCell] = snapshotRow ?? []
 			if (snapshotCell === undefined) {

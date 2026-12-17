@@ -13,7 +13,6 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Duration, Effect, String as Str } from "effect"
 import { author, courseTree, web } from "#run-fixtures/web.schema.g.js"
-import type { Answer } from "#run/pg.ts"
 import type { Lease, Session } from "#run/session.ts"
 
 /**
@@ -108,7 +107,10 @@ const runTree = (units: ReadonlyArray<number>) =>
 			connection: {
 				statement: (name, text, values) => {
 					note(name, text)
-					return Promise.resolve<Answer>({ command: "SELECT", rows: answerOf(name, values) })
+					return Promise.resolve({
+						tag: "Answered" as const,
+						answer: { command: "SELECT", rows: answerOf(name, values) }
+					})
 				},
 				utility: (text) => {
 					note("", text)
@@ -120,7 +122,7 @@ const runTree = (units: ReadonlyArray<number>) =>
 								: Str.startsWith("LOCK TABLE")(text)
 									? "LOCK"
 									: "SELECT"
-					return Promise.resolve<Answer>({ command, rows: [] })
+					return Promise.resolve({ tag: "Answered" as const, answer: { command, rows: [] } })
 				},
 				copyIn: () => Effect.void,
 				key: { pid: 7, secret: 11 }

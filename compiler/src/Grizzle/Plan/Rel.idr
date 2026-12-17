@@ -228,6 +228,7 @@ public export
 data BindingSide : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> Type where
   TestedSide : (globalReg : Nat) -> SharedTest {r} ip -> BindingSide {r} ip
   CorrelatedSide : LetBody {r} ip -> BindingSide {r} ip
+  UncorrelatedSide : LetBody {r} ip -> BindingSide {r} ip
   FencedTestSide : FencedTest {r} ip -> BindingSide {r} ip
 
 -- Deduplicate shared tests by their CTE plan name, preserving first-seen order (matching PG19 WITH order).
@@ -248,6 +249,7 @@ sharedOf xs = nubShared (raw xs)
     raw [] = []
     raw ((_, TestedSide _ t) :: rest) = t :: raw rest
     raw ((_, CorrelatedSide _) :: rest) = raw rest
+    raw ((_, UncorrelatedSide _) :: rest) = raw rest
     raw ((_, FencedTestSide ft) :: rest) = ft.hoisted ++ raw rest
 
 ||| The statement-global region keys of every shared test among a binding's sides.
@@ -255,6 +257,7 @@ sharedRegionsOf : List (Nat, BindingSide {r} ip) -> List (Nat, SharedTest {r} ip
 sharedRegionsOf [] = []
 sharedRegionsOf ((_, TestedSide g t) :: rest) = (g, t) :: sharedRegionsOf rest
 sharedRegionsOf ((_, CorrelatedSide _) :: rest) = sharedRegionsOf rest
+sharedRegionsOf ((_, UncorrelatedSide _) :: rest) = sharedRegionsOf rest
 sharedRegionsOf ((_, FencedTestSide ft) :: rest) = ft.hoistedRegions ++ sharedRegionsOf rest
 
 ||| What planRel reads besides the term: the program's declaration path; the demands and their planned seeks in the
@@ -1369,6 +1372,10 @@ lateralFences inp next occOf (MkLetFences {count} fs by) ((i, reg, row) :: rest)
     let fence = MkFence LateralOffsetZero (MkPlanName (next.planNumber + toB32 count)) (StatementBody (RowAt 0 (zip (natsBelow (length row)) row)) body.entry)
                   (map (\a => (occOf i, columnIdent a.attributeName)) body.bodyHeading.attributes)
      in lateralFences inp next occOf (MkLetFences (fs :< fence) ((i, last) :: map (map weaken) by)) rest
+  Found (UncorrelatedSide body) =>
+    let fence = MkFence MaterializedCte (MkPlanName (next.planNumber + toB32 count)) (StatementBody NoRow body.entry)
+                  (map (\a => (occOf i, columnIdent a.attributeName)) body.bodyHeading.attributes)
+     in lateralFences inp next occOf (MkLetFences (fs :< fence) ((i, last) :: map (map weaken) by)) rest
   _ => Left (FormNotPlanned DependentJoinPlanned)
 
 ||| A projection's terms as Spells of a region of `k` rows before them (Plan.Rel.termSpell, each term over those rows).
@@ -2362,8 +2369,10 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
         Missing => Left (TermBroken (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation)))
         Found visits =>
           let t = teleAt lf.fences f
-           in Right (MkDraftRel (FencedRel (sigOf t.item) f) rh t.item.exposes
-                       (MkNonEmpty (MkDraftAccess FencedScan (atomsReadBy k (projMask p)) visits []) []))
+              sig = sigOf t.item
+              needs = if isLateral sig.kind then atomsReadBy k (projMask p) else []
+           in Right (MkDraftRel (FencedRel sig f) rh t.item.exposes
+                       (MkNonEmpty (MkDraftAccess FencedScan needs visits []) []))
     relOf _ _ _ _ _ _ _ (_, OtherRead what) = Left (FormNotPlanned what)
 
 
@@ -3100,6 +3109,7 @@ planShape inp base facts vs want (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLe
   planTested inp base facts vs bound hd selB projB sob want AllRows
 planShape inp base facts vs want q@(DJoin DSemi _ _ SemiOut _) = planChain inp base facts vs q want AllRows
 planShape inp base facts vs want q@(DJoin DAnti _ _ AntiOut _) = planChain inp base facts vs q want AllRows
+planShape inp base facts vs want q@(DJoin DInner _ _ (InnerOut _ _) _) = planChain inp base facts vs q want AllRows
 planShape inp base facts vs want (OrderLimit rg (ExactOrder ob lim) _) =
   case lim of
     Unlimited => planOrdered inp base facts vs rg want (pageLimit inp.page) >>= orderedBy rg ob
@@ -3689,13 +3699,17 @@ mutual
             -> Either PlanRefusal (List (Nat, BindingSide {r} ip), Nat, Bits32, SharedCache {r} ip)
   chainSides pre inp free start (DJoin DSemi l rg SemiOut _) = sideUnder pre True inp free start l rg
   chainSides pre inp free start (DJoin DAnti l rg AntiOut _) = sideUnder pre True inp free start l rg
-  -- a correlated set (Check.Program's stepChain): planned as its own statement over its correlation row, which its
-  -- binding's region reads as a lateral statement fence (lateralFences), by the region its rows start at
+  -- a correlated set (Check.Program's stepChain): planned as its own statement over its correlation row (when it reads
+  -- from its correlation context, laid as a lateral fence) or as an uncorrelated materialized CTE (when it reads
+  -- nothing from its correlation context, e.g. atom 0 of a multi-arm stepChain over a 0-atom base, keeping FenceKind == needs).
   chainSides pre inp free start (DJoin DInner l rg (InnerOut _ _) _) = case chainSides pre inp free start l of
     Left why => Left why
     Right (sides, next, free', c1) => case headingOfRel rg of
-      MkHeadingOf hh => map (\(pr, _) => (sides ++ [(next, CorrelatedSide (MkLetBody {bodyHeading = hh} pr.entry))], next + regionCount rg, pr.nextFree, c1))
-                            (planRelWith emptySharedCache ({ firstFree := free', regionBase := inp.regionBase + next, page := WholeResult, closed := [], multiplicity := KeepDeclaredRows } inp) rg)
+      MkHeadingOf hh =>
+        let sideCtor : LetBody {r} ip -> BindingSide {r} ip
+            sideCtor = if maskIsEmpty (relMask rg) then UncorrelatedSide else CorrelatedSide in
+        map (\(pr, _) => (sides ++ [(next, sideCtor (MkLetBody {bodyHeading = hh} pr.entry))], next + regionCount rg, pr.nextFree, c1))
+            (planRelWith emptySharedCache ({ firstFree := free', regionBase := inp.regionBase + next, page := WholeResult, closed := [], multiplicity := KeepDeclaredRows } inp) rg)
   -- a mark's inner side, numbered as planPeeled's markTests number it (after the chain, in its order): only closed sides
   chainSides pre inp free start (DJoin DMark l rg (MarkOut _ _) _) = sideUnder pre False inp free start l rg
   chainSides pre _ free start _ = Right ([], S start, free, pre)
@@ -3929,8 +3943,10 @@ planRelWith pre inp q@(GroupBy hd input g _) = do
   pr <- planGrouped ({ closed := sides, firstFree := free } inp) hd q input items [] AllRows
   Right (withShared (sharedOf sides) pr, c1)
 -- a nested child's groups over its parent rows (Plan.Catalogue readyChildren); any other dependent join is planned as
--- its regions
-planRelWith pre inp q@(DJoin DInner _ _ _ _) = map (\pr => (pr, pre)) (groupedOr inp q)
+-- its regions (with its lateral correlated sides planned first via closedThen)
+planRelWith pre inp q@(DJoin DInner _ _ _ _) = case groupedChild q of
+  MkGroupedChild _ _ _ _ _ _ _ => map (\pr => (pr, pre)) (groupedOr inp q)
+  NotGroupedChild => closedThen pre inp q
 -- a let its reader does not inline: the bound planned as its own statement, laid as the statement fence every region
 -- reading the let reads it through (PlanInputs.lets). A rule that aggregates over a set its read binds (Check.Program's
 -- set let) groups the region reading it; any other bound but a binding region (a match region of a bag, or one under its
