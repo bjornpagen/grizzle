@@ -93,25 +93,33 @@ export const rowsAdvised = (member: PgMember, database: string, advice: string, 
  * The roles an installation of `root` creates, dropped where they stand (a role is the cluster's): what each owns or is
  * granted in the case's database dropped first, skipping any role that still holds objects in another database on the
  * same cluster member (such as another suite's cached Template.database, e.g. psql-reader's Web__reader_owner).
+ * A managed installer can grant database privileges to a login. Release every grantor's dependencies
+ * before dropping any grantee, independently of the catalogue's row order.
  */
 export const dropRoles = (member: PgMember, database: string, root: string) =>
-	Effect.flatMap(
-		rows(
+	Effect.gen(function* () {
+		const roles = yield* rows(
 			member,
 			database,
-			`SELECT r.rolname FROM pg_catalog.pg_roles AS r WHERE r.rolname LIKE '%${root}%' AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_shdepend AS sd WHERE sd.refobjid = r.oid AND sd.dbid <> 0 AND sd.dbid <> (SELECT oid FROM pg_catalog.pg_database WHERE datname = pg_catalog.current_database()))`
-		),
-		(roles) =>
-			Effect.forEach(
-				roles,
-				(role) =>
-					Effect.andThen(
-						rows(member, database, `DROP OWNED BY "${role}" CASCADE`),
-						rows(member, database, `DROP ROLE "${role}"`)
-					),
-				{ discard: true }
-			)
-	)
+			`SELECT r.rolname FROM pg_catalog.pg_roles AS r
+WHERE pg_catalog.strpos(r.rolname, '${Str.replaceAll("'", "''")(root)}') > 0
+  AND NOT EXISTS (
+    SELECT FROM pg_catalog.pg_shdepend AS sd
+    WHERE sd.refclassid = 'pg_catalog.pg_authid'::pg_catalog.regclass
+      AND sd.refobjid = r.oid
+      AND (sd.dbid <> 0 AND sd.dbid <> (SELECT oid FROM pg_catalog.pg_database WHERE datname = pg_catalog.current_database())
+        OR sd.dbid = 0 AND sd.classid = 'pg_catalog.pg_database'::pg_catalog.regclass
+           AND sd.objid <> (SELECT oid FROM pg_catalog.pg_database WHERE datname = pg_catalog.current_database()))
+  )`
+		)
+		const names = Arr.map(roles, (role) => `"${Str.replaceAll('"', '""')(role)}"`)
+		for (const name of names) {
+			yield* rows(member, database, `DROP OWNED BY ${name} CASCADE`)
+		}
+		if (Arr.isReadonlyArrayNonEmpty(names)) {
+			yield* rows(member, database, `DROP ROLE ${Arr.join(names, ", ")}`)
+		}
+	})
 
 /** A file's text written at `to`, a file of the case's own: the checkout's are read-only. */
 export const copied = Effect.fn("copied")(function* (from: string, to: string) {
@@ -410,7 +418,7 @@ export const rowParamSpec = (c: Pg.Client, fn: string) =>
 			`SELECT pg_catalog.format_type(t.oid, NULL), pg_catalog.format_type(e.oid, NULL), coalesce((SELECT string_agg(a.attname, ',' ORDER BY a.attnum) FROM pg_catalog.pg_attribute a WHERE a.attrelid = e.typrelid AND a.attnum > 0 AND NOT a.attisdropped), '') FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_type t ON t.oid = (SELECT u.arg_oid FROM pg_catalog.unnest(p.proargtypes::oid[]) WITH ORDINALITY AS u(arg_oid, ord) WHERE u.ord = 1) JOIN pg_catalog.pg_type e ON e.oid = t.typelem WHERE p.oid = '${fn}'::regproc`
 		),
 		(found): RowParamSpec => {
-			const [arrayType = "", elemType = "", attrs = ""] = Str.split(
+			const [arrayType, elemType = "", attrs = ""] = Str.split(
 				defined(Arr.head(found).pipe(Option.getOrUndefined), `${fn}'s ROW-ABI parameter`),
 				"|"
 			)
