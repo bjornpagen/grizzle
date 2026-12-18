@@ -125,8 +125,9 @@ const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: s
  * this process's own Node as an application runs it; then learner 1's while the client, holding Learner's table
  * exclusively, waits for the call to block on it (its names body, after the call's snapshot is taken) and commits a day
  * of learner 1 releasing the lock, so a body run after the commit reads it only if it reads a snapshot of its own; then
- * learner 1's again. Lock rows span the whole cluster. Match the database, holder, reader and active snapshot
- * before releasing it. A second reader deliberately blocks first. One JSON line, each answer (bigints as text) or the failure's tag.
+ * learner 1's again. The background plan verifier can PREPARE the very same statement under the same login before
+ * the snapshot starts. A second connection deliberately does that first. Release the writer only on the generated
+ * names query itself, with the right database, holder, login and active snapshot.
  */
 const clientProgram = Arr.join(
 	[
@@ -145,10 +146,13 @@ const clientProgram = Arr.join(
 		`await admin.query("BEGIN")`,
 		`await admin.query('LOCK TABLE "Snapshots"."Learner" IN ACCESS EXCLUSIVE MODE')`,
 		`const blocker = (await admin.query("SELECT pg_catalog.pg_backend_pid() AS pid")).rows[0].pid`,
-		`const unrelated = new pg.Client()`,
+		`const names = T.activity.bodies.find((b) => b.name === "names").prepared.statement.text`,
+		`const unrelated = new pg.Client({ user: T.coaches.name })`,
 		`await unrelated.connect()`,
+		`await unrelated.query("BEGIN READ ONLY")`,
+		`await unrelated.query("SELECT pg_catalog.set_config('role', $1, true)", [T.coaches.roles.coach.dbRole])`,
 		`const otherPid = (await unrelated.query("SELECT pg_catalog.pg_backend_pid() AS pid")).rows[0].pid`,
-		`const otherRead = unrelated.query('SELECT FROM "Snapshots"."Learner"')`,
+		`const otherRead = unrelated.query('PREPARE other_names AS ' + names)`,
 		`for (;;) {
 			const blocked = await probe.query("SELECT $1 = ANY(pg_catalog.pg_blocking_pids($2)) AS waiting", [blocker, otherPid])
 			if (blocked.rows[0].waiting) break
@@ -159,11 +163,11 @@ const clientProgram = Arr.join(
 			for (;;) {
 				const r = await probe.query(\`SELECT FROM pg_catalog.pg_locks l
 					JOIN pg_catalog.pg_stat_activity a ON a.pid = l.pid AND a.datid = l.database
-					WHERE a.datname = pg_catalog.current_database() AND a.usename = 'l__Snapshots__coaches'
+					WHERE a.datname = pg_catalog.current_database() AND a.usename = $2 AND a.query = $3
 					  AND a.backend_xmin IS NOT NULL AND l.locktype = 'relation'
 					  AND l.relation = '"Snapshots"."Learner"'::regclass
 					  AND l.mode = 'AccessShareLock' AND NOT l.granted
-					  AND $1 = ANY(pg_catalog.pg_blocking_pids(l.pid))\`, [blocker])
+					  AND $1 = ANY(pg_catalog.pg_blocking_pids(l.pid))\`, [blocker, T.coaches.name, names])
 				if (r.rowCount === 1) return
 				await new Promise((f) => setTimeout(f, 10))
 			}
@@ -172,6 +176,7 @@ const clientProgram = Arr.join(
 		`await admin.query('INSERT INTO "Snapshots"."Day" (learner, day, xp) VALUES (1, 15, 2)')`,
 		`await admin.query("COMMIT")`,
 		`await otherRead`,
+		`await unrelated.query("COMMIT")`,
 		`await unrelated.end()`,
 		`const during = await pending`,
 		`out.push(during._tag === "Success" ? during.success : during._tag)`,
