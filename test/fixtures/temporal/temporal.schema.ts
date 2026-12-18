@@ -9,6 +9,9 @@ const Booking = g.relation(
 	(r) => [r.id]
 )
 
+const Seasons = g.lockGroup("Seasons", { id: g.int8 }, g.anyFirstInsert, g.keyed, g.kept)
+const Season = g.mutable(Seasons, "Season", { id: g.int8, span: g.range(g.date) }, (r) => [r.id])
+
 const Return = g.relation(
 	"Return",
 	{ batch: g.int8, id: g.int8, form: g.int8, span: g.range(g.date) },
@@ -17,8 +20,24 @@ const Return = g.relation(
 
 export const Calendar = g.schema(
 	"Calendar",
-	[Window, Booking, Return],
+	[Window, Booking, Return, Season],
 	[
+		Seasons,
+		g.key(
+			"SeasonSpan",
+			g.hidden,
+			g.on(Season, (r) => [g.overlap(r.span)])
+		),
+		g.key(
+			"SeasonCoverage",
+			g.hidden,
+			g.on(Season, (r) => [r.id, g.overlap(r.span)])
+		),
+		g.key(
+			"ReturnSupport",
+			g.hidden,
+			g.on(Return, (r) => [r.batch, r.id, g.overlap(r.span)])
+		),
 		g.key(
 			"ReturnId",
 			g.hidden,
@@ -104,15 +123,33 @@ export const fileReturn = g.updateProgram(
 	() => []
 )
 
+export const register = g.updateProgram(
+	"register",
+	Calendar,
+	g.call,
+	g
+		.transition(Calendar)
+		.params({ rows: g.tuplesOf(Season) })
+		.changes((u, p) => [u.insert(Season, p.rows)]),
+	[],
+	[],
+	() => []
+)
+
 export const agent = g.principal(
 	"agent",
 	Calendar,
 	[],
 	[windows, bookings],
-	[book, publish, fileReturn],
+	[book, publish, fileReturn, register],
 	[],
 	[],
-	[g.policy(Booking, g.allTuples), g.policy(Window, g.allTuples), g.policy(Return, g.allTuples)],
+	[
+		g.policy(Booking, g.allTuples),
+		g.policy(Window, g.allTuples),
+		g.policy(Return, g.allTuples),
+		g.policy(Season, g.allTuples)
+	],
 	[],
 	[]
 )

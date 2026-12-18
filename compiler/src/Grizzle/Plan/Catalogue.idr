@@ -2078,23 +2078,36 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
       Yes same =>
         let ps = concatMap probed (uniqueIndexesOf cs rg)
             proposed = replace {p = \h => Rel {r = rosterOf (envOf cs)} [] [] h} same arrivals
-            others = mapOutcome concat (gatherAll (check proposed) ps) in
-        case (overlapKeys cs rg, ps, c.op) of
+            others = mapOutcome concat (gatherAll (check proposed) ps)
+            -- A temporal key supporting a PERIOD reference can include the whole primary key
+            -- among its equality columns. Such a conflict implies that the primary key is present.
+            -- It therefore cannot explain a skipped insert whose primary key is absent.
+            independent : OverlapKeyEntry cs rg -> Bool
+            independent k = not (all (\j => elem j (map columnPos k.equal)) key)
+            candidates = case c.op of
+              InsertOp RefuseConflict => filter independent (overlapKeys cs rg)
+              _ => overlapKeys cs rg in
+        case (candidates, ps, c.op) of
           ([], [], _) => Done []
           -- The primary key selects a winner. A different primary key may never steal a secondary
           -- identity. Check those indexes before the winner is read back, including on a retry.
           ([], _, InsertOp _) => others
-          -- PostgreSQL can skip a row only on a conflicting index. It waits for each competing
-          -- writer first. On a retained table the conflicting row cannot disappear before the next
-          -- statement. Check all ordinary indexes first. A missing primary key can then identify
-          -- exactly one remaining exclusion. Never guess between several exclusion constraints.
-          ([k], _, InsertOp RefuseConflict) => case (definition cs rg, erasableGroupOf cs rg) of
-            (BaseInsertOnly _, Missing) =>
+          -- A missing submitted key identifies the sole independent exclusion once every ordinary
+          -- index has been checked. A secondary identity must stay fixed between PostgreSQL skipping
+          -- the row and our probe. With no secondary identity the probe need only see the submitted
+          -- keys, serialized by their group locks even for a mutable owner. It never rereads the
+          -- conflicting span, which could already have changed under a different group key.
+          ([k], _, InsertOp RefuseConflict) =>
+            let stable = case (definition cs rg, erasableGroupOf cs rg) of
+                  (BaseInsertOnly _, Missing) => True
+                  (BaseMutable _ _, Missing) => isNil ps
+                  _ => False in
+            if stable then
               andThen others $ \us =>
               mapOutcome (\p => us ++ [MkUniqueReady ExcludedByRange (declaredRef cs k.decl) p])
                 (ready (SubjectRelation (relRefName c.target))
                        (probeTerm NoParentHolds ph proposed ph (relRef cs rg) (map (\j => (j, j)) key) [] key))
-            _ => if isNil ps then Done [] else refuseAt at (NotImplemented InsertOverlapBesideUniqueIndex)
+            else if isNil ps then Done [] else refuseAt at (NotImplemented InsertOverlapBesideUniqueIndex)
           (_, [], InsertOp RefuseConflict) => Done []
           (_, _, InsertOp RefuseConflict) => refuseAt at (NotImplemented InsertOverlapBesideUniqueIndex)
           _ => refuseAt at (NotImplemented PutBesideUniqueIndex)

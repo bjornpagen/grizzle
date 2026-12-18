@@ -62,10 +62,13 @@ const clientProgram = Arr.join(
 		`const book=await write(T.book,{id,account,stay})`,
 		`const invalid=await write(T.book,{id:11n,account,stay:{start:19782,end:19782}})`,
 		`const received=await call(G.read(T.bookings,{id},p))`,
-		`const file = async (batch,id,span) => {const result=await call(G.write(T.fileReturn,{rows:[{batch,id,form:1n,span}]},p)); return result._tag==="Success" ? "ok": result.failure._tag==="Refused"?[result.failure._tag,result.failure.constraint,result.failure.violating.tag]:result.failure._tag}`,
+		`const insert = async (program,rows) => {const result=await call(G.write(program,{rows},p)); return result._tag==="Success" ? "ok": result.failure._tag==="Refused"?[result.failure._tag,result.failure.constraint,result.failure.violating.tag]:result.failure._tag}`,
 		`const next={start:19784,end:19785}`,
+		`const file = (batch,id,span) => insert(T.fileReturn,[{batch,id,form:1n,span}])`,
+		`const season = (...rows) => insert(T.register,rows)`,
+		`const years=[await season({id:1n,span}),await season({id:1n,span}),await season({id:2n,span:next},{id:3n,span:stay}),await season({id:4n,span:next})]`,
 		`const cases=[await file(1n,1n,span),await file(1n,1n,span),await file(2n,1n,next),await file(2n,2n,stay),await file(2n,2n,next)]`,
-		`console.log(JSON.stringify({cases,publish,book,invalid,rows:received._tag==="Success"?received.success:received.failure._tag},(_,v)=>typeof v==="bigint"?String(v):v))`
+		`console.log(JSON.stringify({years,cases,publish,book,invalid,rows:received._tag==="Success"?received.success:received.failure._tag},(_,v)=>typeof v==="bigint"?String(v):v))`
 	],
 	"\n"
 )
@@ -174,6 +177,7 @@ const sequence = (checkoutRoot: string, member: Parameters<typeof client>[0], da
 			assert.deepEqual(
 				printedJson(answer),
 				jsonOf({
+					years: ["ok", "ok", ["Refused", "constraint Calendar.SeasonSpan", "Confirmed"], "ok"],
 					cases: [
 						"ok",
 						"ok",
@@ -187,6 +191,11 @@ const sequence = (checkoutRoot: string, member: Parameters<typeof client>[0], da
 					rows: [{ account: "8", stay: { start: 19782, end: 19783 } }]
 				}),
 				"the generated login writes and reads a leap day with an exclusive end"
+			)
+			assert.deepEqual(
+				yield* query(c, `SELECT id FROM "Calendar"."Season" ORDER BY id`),
+				["1", "4"],
+				"the overlapping batch rolls back its adjacent season too"
 			)
 			assert.deepEqual(
 				yield* query(c, `SELECT batch,id,span FROM "Calendar"."Return" ORDER BY batch,id`),
