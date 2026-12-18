@@ -325,6 +325,33 @@ type Outcome =
 	| { readonly tag: "Value"; readonly value: unknown }
 	| { readonly tag: "Error"; readonly error: string; readonly detail: string }
 
+/** Model a JavaScript caller with a wider set of principal names than the generated declarations.
+ * A rejected program must send nothing, including the login prologue. */
+export const runUnserved = (mismatch: "login" | "role") =>
+	Effect.gen(function* () {
+		const trace: Trace = { sent: [], silences: [], releases: [], cancels: [], background: [] }
+		const session = scripted(ordinary, trace)
+		const role: Role<string, string, { readonly sub: string }> = {
+			...author,
+			login: mismatch === "login" ? "service" : "web",
+			name: mismatch === "role" ? "reader" : "author"
+		}
+		const who = principal(role, { sub: "user_1" })
+		const query: Read<{ readonly standard: string }, ReadonlyArray<string>, string, string> = titles
+		const change: Write<{ readonly item: string }, string, AlignKeys, string, string> = align
+		const run = <A, E>(op: Effect.Effect<A, E, QueryDb<string> | Deadline>) =>
+			op.pipe(
+				Deadline.within(Duration.millis(deadlineMillis)),
+				Effect.provideService(QueryDb.of(who.login), session),
+				Effect.result
+			)
+		const inputs = { standard: "S.1" }
+		const rows = yield* run(read(query, inputs, who))
+		const atSnapshot = yield* run(readAtSnapshot(query, inputs, who))
+		const written = yield* run(write(change, { item: "item" }, who))
+		return { rows, atSnapshot, written, sent: trace.sent.length }
+	})
+
 /**
  * Runs `call` under a fresh record against `script`, with a deadline of `deadlineMillis`, on a test clock: time stands
  * still until a silent reply is handed out, so no case's outcome depends on how fast its worker ran, and then moves on

@@ -48,6 +48,12 @@ members ("Codecs") are printed from the wire types the data names. In the JSON f
 `web.program.json` is the first, and `web.install.sql` beside it the installation it binds, written by hand in the
 shape this page states, for the runtime's PostgreSQL tests.
 
+A program names the logins and roles that may call it. Before acquiring a database session, the
+runtime checks both lists against the principal and fails with `NotPermitted` on either mismatch.
+This applies to JavaScript and TypeScript callers, including measurement calls. Call gates, row
+policies and PostgreSQL privileges still apply to every admitted call. A service must derive the
+principal from its authenticated caller and use trusted generated program definitions.
+
 ### Statements
 
 ```ts

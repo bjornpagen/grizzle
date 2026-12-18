@@ -1781,6 +1781,19 @@ const statementsAs = <I, O, L extends string, R extends string>(
 				children: []
 			}
 
+/**
+ * Enforce each program's declared callers before acquiring a session, binding input or choosing
+ * a role-specific statement. Different programs can read the same columns. The database grants
+ * that let one run do not establish membership in the other's list of callers.
+ */
+export const requireCaller = (
+	program: { readonly logins: ReadonlyArray<string>; readonly roles: ReadonlyArray<string> },
+	who: Principal<string, string>
+): Effect.Effect<void, NotPermitted> =>
+	Arr.contains(program.logins, who.login) && Arr.contains(program.roles, who.role)
+		? Effect.void
+		: Effect.fail(new NotPermitted())
+
 /** Runs a read as `who`. */
 export const read = <I, O, L extends string, R extends string, P extends L>(
 	program: Read<I, O, L, R> | RoleRead<I, O, L, R>,
@@ -1788,6 +1801,7 @@ export const read = <I, O, L extends string, R extends string, P extends L>(
 	who: Principal<P, NoInfer<R>>
 ): Effect.Effect<O, ReadError, QueryDb<P> | Deadline> =>
 	Effect.gen(function* () {
+		yield* requireCaller(program, who)
 		const session = yield* QueryDb.of(who.login)
 		const tree = yield* readTree(
 			session,
@@ -1869,6 +1883,7 @@ export const readAtSnapshot = <I, O, L extends string, R extends string, P exten
 	QueryDb<P> | Deadline
 > =>
 	Effect.gen(function* () {
+		yield* requireCaller(program, who)
 		const session = yield* QueryDb.of(who.login)
 		const tree = yield* readTree(session, who, program, input, true, "Commit")
 		const cell = tree.tail[0]?.rows[0]?.[0]
@@ -1904,6 +1919,7 @@ export const snapshot = <I, O, L extends string, R extends string, P extends L>(
 	who: Principal<P, NoInfer<R>>
 ): Effect.Effect<O, ReadError, QueryDb<P> | Deadline> =>
 	Effect.gen(function* () {
+		yield* requireCaller(program, who)
 		const session = yield* QueryDb.of(who.login)
 		const forest = yield* readForest(
 			session,
@@ -1984,6 +2000,7 @@ export const page = <
 	who: Principal<P, NoInfer<R>>
 ): Effect.Effect<PageOf<Row>, ReadError, QueryDb<P> | Deadline> =>
 	Effect.gen(function* () {
+		yield* requireCaller(program, who)
 		const session = yield* QueryDb.of(who.login)
 		const form: PageForm<I, Row> = program.form
 		const prepared = pagePrepared(form, call.from)
@@ -2180,6 +2197,7 @@ export const write = <
 	who: Principal<P, NoInfer<R>>
 ): Effect.Effect<O, WriteError<Ks>, QueryDb<P> | Deadline> =>
 	Effect.gen(function* () {
+		yield* requireCaller(program, who)
 		const session = yield* QueryDb.of(who.login)
 		return yield* withinLogin(session.login)(
 			Effect.gen(function* () {
@@ -2360,6 +2378,7 @@ export const load = <
 	who: Principal<P, NoInfer<R>>
 ): Effect.Effect<LoadOutcome<Ks, A>, WriteError<Ks>, CopyDb<P> | Deadline> =>
 	Effect.gen(function* () {
+		yield* requireCaller(program, who)
 		const session = yield* CopyDb.of(who.login)
 		return yield* withinLogin(session.login)(
 			Effect.gen(function* () {

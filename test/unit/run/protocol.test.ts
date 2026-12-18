@@ -24,6 +24,7 @@ import {
 	deadlineMillis,
 	login,
 	runNodeErrnoWrite,
+	runUnserved,
 	runPostCommitLoad,
 	runShared,
 	runProbe,
@@ -786,5 +787,32 @@ export const nodeErrnosMapToLostAndCommitUnknownAndDriftAndPostCommitLoadHold = 
 				why: "A post-COMMIT Read-violating lookup failure fails an already-committed load with retry-safe Unavailable."
 			}
 		]
+	}
+)
+
+export const programMembershipPrecedesAnyDatabaseWork = property.exhaust(
+	finite((source) => source.draw(element(["login" as const, "role" as const]))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (mismatch) =>
+			Effect.gen(function* () {
+				const r = yield* runUnserved(mismatch)
+				for (const result of [r.rows, r.atSnapshot, r.written]) {
+					assert.equal(
+						result._tag === "Failure" ? result.failure._tag : "success",
+						"NotPermitted",
+						"the mismatched caller gets one typed refusal"
+					)
+				}
+				assert.equal(r.sent, 0, "an unserved call sends no SQL")
+			}),
+		oracle: {
+			kind: "specification",
+			name: "only a login and role served by the program may make the call"
+		},
+		box: "a wrong login with the correct role or a wrong role on the correct login",
+		kept: [],
+		kills: []
 	}
 )

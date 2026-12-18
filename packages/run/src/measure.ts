@@ -29,6 +29,7 @@ import {
 	failedWrite,
 	readAnswers,
 	readMeasured,
+	requireCaller,
 	transact,
 	withinLogin
 } from "#run/run.ts"
@@ -193,6 +194,7 @@ export const measure = <I, O, L extends string, R extends string, P extends L>(
 	who: Principal<P, NoInfer<R>>
 ): Effect.Effect<CallMeasure<O>, ReadError, QueryDb<P> | Deadline> =>
 	Effect.gen(function* () {
+		yield* requireCaller(program, who)
 		const session = yield* QueryDb.of(who.login)
 		const tree = yield* readMeasured(session, who, program, input)
 		const output = yield* decoded(() => program.decode(tree.level))
@@ -207,6 +209,7 @@ export const explain = <I, O, L extends string, R extends string, P extends L>(
 	who: Principal<P, NoInfer<R>>
 ): Effect.Effect<ExecutedPlan, ReadError, QueryDb<P> | Deadline> =>
 	Effect.gen(function* () {
+		yield* requireCaller(program, who)
 		const session = yield* QueryDb.of(who.login)
 		const params = yield* encoded(program.prepared.encode(input))
 		const answers = yield* readAnswers(
@@ -243,6 +246,7 @@ export const measureWrite = <
 	QueryDb<P> | Deadline
 > =>
 	Effect.gen(function* () {
+		yield* requireCaller(program, who)
 		const session = yield* QueryDb.of(who.login)
 		return yield* withinLogin(session.login)(
 			Effect.gen(function* () {
