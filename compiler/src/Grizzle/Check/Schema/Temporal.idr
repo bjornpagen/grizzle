@@ -50,6 +50,7 @@ termAt rel cols at (j, t) = case t of
     Found _ => declinedAt (at ++ [AtIndex j]) (OverlapNotRange rel a.text)
     Missing => column a.text (\_ => True)
   TermPred _ => declinedAt (at ++ [AtIndex j]) (NotImplemented PredecessorBesideOverlap)
+  TermSumField _ _ _ => declinedAt (at ++ [AtIndex j]) (NotImplemented PredecessorBesideOverlap)
   where
     column : String -> (() -> Bool) -> Verdict (SideColumn, Bool)
     column a overlap = case lookupAssoc a cols of

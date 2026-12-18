@@ -1762,19 +1762,24 @@ data ConflictReady : {0 r : Roster} -> (0 s : CheckedSchema) -> Type where
   ReplayProbe : ProbeTerm {r} s -> ConflictReady {r} s
   ReplaceProbe : List1 AttrName -> ProbeTerm {r} s -> ConflictReady {r} s
 
-||| A fold's step, as the advance aggregates it: one per new member (count), or a member column.
+||| A fold's step, as the advance aggregates it: one per new member (count), a member column, or one field of one arm
+||| of a sum-typed member column.
 public export
-data StepSpell = StepCounted | StepValued IdentName
+data StepSpell : CheckedSchema -> Type where
+  StepCounted : StepSpell cs
+  StepValued : IdentName -> StepSpell cs
+  StepArmValued : IdentName -> ScalarTy (rosterOf (envOf cs)) -> Name -> Name -> StepSpell cs
 
 ||| An end of a family's owner, as the append advances it: its monoid, its identity (the value over no member, what an
-||| owner's insert writes), its step, and its column on the owner. A sequence's count is one: the count fold of its
-||| members.
+||| owner's insert writes), its step, its optional row-local member filter, and its column on the owner. A sequence's
+||| count is one: the count fold of its members.
 public export
-record EndSpell where
+record EndSpell (cs : CheckedSchema) where
   constructor MkEndSpell
   monoid : MonoidDesc
   identity : Integer
-  step : StepSpell
+  step : StepSpell cs
+  filter : Maybe (m : Decl (envOf cs) KRelation ** TupleCheck (heading (envOf cs) m))
   end : IdentName
 
 ||| What an append checks of its new members' positions: that they continue their owner's count (a sequence), or nothing
@@ -1791,30 +1796,69 @@ checkedNames UnpositionedMembers = []
 ||| owner's key (member column, owner column), its position, its ends (the count first), and the sequence whose rule
 ||| its positions' check refuses under, named on the member relation.
 public export
-record FamilyAppend where
+record FamilyAppend (cs : CheckedSchema) where
   constructor MkFamilyAppend
   sequence : QualName
   member : QualName
   owner : QualName
   group : List1 (IdentName, IdentName)
   positions : PositionCheck
-  ends : List1 EndSpell
+  ends : List1 (EndSpell cs)
 
--- A fold's step as the advance aggregates it, and the member column it reads (none for count).
-stepSpellOf : (s : CheckedSchema) -> {0 rg : Decl (envOf s) KRelation} -> FoldStep s rg m -> StepSpell
+-- A fold's step as the advance aggregates it, and every member column its step or filter reads (none for an unfiltered count).
+stepSpellOf : (s : CheckedSchema) -> {0 rg : Decl (envOf s) KRelation} -> FoldStep s rg m -> StepSpell s
 stepSpellOf _ StepOneEach = StepCounted
 stepSpellOf s (StepOf _ v) = StepValued (columnName s v)
+stepSpellOf s (StepArmField _ v tag fld) = StepArmValued (columnName s v) (columnType s v) tag fld
 
-stepNamesOf : (s : CheckedSchema) -> {0 rg : Decl (envOf s) KRelation} -> FoldStep s rg m -> List IdentName
-stepNamesOf _ StepOneEach = []
-stepNamesOf s (StepOf _ v) = [columnName s v]
+stepDirectNames : (s : CheckedSchema) -> {0 rg : Decl (envOf s) KRelation} -> {0 m : MonoidDesc} -> FoldStep s rg m -> List IdentName
+stepDirectNames _ StepOneEach = []
+stepDirectNames s (StepOf _ v) = [columnName s v]
+stepDirectNames s (StepArmField _ v _ _) = [columnName s v]
+
+foldDirectNames : (s : CheckedSchema) -> CheckedFold s -> List IdentName
+foldDirectNames s f =
+  let stepCs = stepDirectNames s f.step
+      fltCs = case f.filter of
+        Nothing => []
+        Just flt => concatMap (\(_, p) => case findFirst (\c => columnPos c == p) (neToList (columns s f.member)) of
+                                            Found c => [columnName s c]
+                                            Missing => []) (exprCols (tupleCheckPred flt))
+  in nub (stepCs ++ fltCs)
+
+stepTouchPositions : (s : CheckedSchema) -> {rg : Decl (envOf s) KRelation} -> {0 m : MonoidDesc} -> FoldStep s rg m -> List Nat
+stepTouchPositions _ StepOneEach = the (List Nat) []
+stepTouchPositions s (StepOf _ v) = colDeps v
+  where
+    colDeps : Column s rg -> List Nat
+    colDeps c = columnPos c :: (case columnRole s c of
+      Computed ct => concatMap (\nm => case findFirst (\x => identNameText (columnName s x) == nm) (neToList (columns s rg)) of
+                                         Found x => [columnPos x]
+                                         Missing => []) (computedInputs ct)
+      _ => [])
+stepTouchPositions s (StepArmField _ v _ _) = colDeps v
+  where
+    colDeps : Column s rg -> List Nat
+    colDeps c = columnPos c :: (case columnRole s c of
+      Computed ct => concatMap (\nm => case findFirst (\x => identNameText (columnName s x) == nm) (neToList (columns s rg)) of
+                                         Found x => [columnPos x]
+                                         Missing => []) (computedInputs ct)
+      _ => [])
+
+foldTouchPositions : (s : CheckedSchema) -> CheckedFold s -> List Nat
+foldTouchPositions s f =
+  let stepPs = stepTouchPositions s f.step
+      fltPs = case f.filter of
+        Nothing => the (List Nat) []
+        Just flt => tupleCheckDeps s f.member flt
+  in nub (stepPs ++ fltPs)
 
 ||| What an insert appends to: no family, or its member relation's family, with its owners' locks' term (the arrivals'
 ||| groups), and the new members' term (the arrivals its member relation does not already hold, by its key: a replay
 ||| advances nothing), each made ready.
 data AppendReady : {0 r : Roster} -> (0 s : CheckedSchema) -> Type where
   NoAppend : AppendReady {r} s
-  Appends : FamilyAppend -> ProbeTerm {r} s -> ProbeTerm {r} s -> AppendReady {r} s
+  Appends : FamilyAppend s -> ProbeTerm {r} s -> ProbeTerm {r} s -> AppendReady {r} s
 
 appendDemands : (AppendReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 appendDemands NoAppend ws = ws
@@ -2177,18 +2221,20 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
         -- owner and only a new key appends
         (InsertOp RefuseConflict, Unpositioned) => familyOf sq UnpositionedMembers
         (PutOp, Unpositioned) =>
-          if groupInKey sq then familyOf sq UnpositionedMembers else refuseAt at (NotImplemented PutIntoSequenceMembers)
+          if groupInKey sq && all (\f => case (f.monoid, f.filter) of { (MonoidCount, Nothing) => True; _ => False }) (foldsOver cs sq)
+            then familyOf sq UnpositionedMembers
+            else refuseAt at (NotImplemented PutIntoSequenceMembers)
         _ => refuseAt at (NotImplemented PutIntoSequenceMembers)
       where
         running : CheckedFold cs -> Bool
         running f = case f.pair of
           Running _ _ => True
           NoRunning => False
-        endOf : CheckedFold cs -> EndSpell
+        endOf : CheckedFold cs -> EndSpell cs
         endOf f = MkEndSpell f.monoid (identity f.admits)
-                    (stepSpellOf cs f.step) (columnName cs f.end)
+                    (stepSpellOf cs f.step) (map (\flt => (f.member ** flt)) f.filter) (columnName cs f.end)
         stepNames : CheckedFold cs -> List IdentName
-        stepNames f = stepNamesOf cs f.step
+        stepNames f = foldDirectNames cs f
         positionOf : IdentName -> Lookup Nat
         positionOf n = indexWhere (\a => isAuthored n a.attributeName) (attributes c.targetHeading)
         made : Lookup (kh ** Rel {r = rosterOf (envOf cs)} [] [] kh) -> Outcome (ProbeTerm {r = rosterOf (envOf cs)} cs)
@@ -2204,7 +2250,7 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
               pairName = \pr => (columnName cs (childColumn pr), columnName cs (parentColumn pr))
               group = pairName p0 ::: map pairName ps
               folds = foldsOver cs sq
-              ends = MkEndSpell MonoidCount 0 StepCounted (columnName cs sq.count) ::: map endOf folds
+              ends = MkEndSpell MonoidCount 0 StepCounted Nothing (columnName cs sq.count) ::: map endOf folds
               named = nub (map fst (forget group) ++ concatMap stepNames folds ++ checkedNames check)
               MkNonEmpty primaryKey _ = relRefKeys c.target
               keyPairs = map (\k => (k, k)) (neToList primaryKey) in
@@ -2671,40 +2717,77 @@ keyedReady deps sc cs facts at path i fact c op = case (c.guards, c.input) of
       Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation (relRefName c.target)))))
       Found rg => case sequenceOf cs rg of
         Missing => Done NoAppend
-        Found sq => case (op, sq.ordering, all counting (foldsOver cs sq)) of
-          (DeleteOf, Unpositioned, True) => removal sq
-          (UpdateOf, _, True) => Done NoAppend
-          (_, PositionedAt _, _) => refuseAt at (NotImplemented RemovingSequenceMember)
-          _ => refuseAt at (NotImplemented ChangingValuedFoldMember)
+        Found sq =>
+          let folds = foldsOver cs sq in
+          case (op, sq.ordering) of
+            (DeleteOf, Unpositioned) =>
+              if all invertible folds then removal sq folds else refuseAt at (NotImplemented ChangingValuedFoldMember)
+            (UpdateOf, _) =>
+              let MkNonEmpty pk _ = relRefKeys c.target
+                  setCols : List Nat
+                  setCols = filter (\p => not (elem p (neToList pk)))
+                              (concatMap (\a => case indexWhere (\b => b.attributeName == a) (attributes c.targetHeading) of
+                                                  Found p => [p]
+                                                  Missing => []) (assignedNames (attributes c.targetHeading) c.assignment))
+                  groupPos : List Nat
+                  groupPos = map (columnPos . childColumn) (neToList (nativePairs sq.inclusion)) in
+              if any (\p => elem p groupPos) setCols || any (\f => any (\p => elem p setCols) (foldTouchPositions cs f)) folds
+                then refuseAt at (NotImplemented ChangingValuedFoldMember)
+                else Done NoAppend
+            (_, PositionedAt _) => refuseAt at (NotImplemented RemovingSequenceMember)
+            _ => refuseAt at (NotImplemented ChangingValuedFoldMember)
       where
-        counting : CheckedFold cs -> Bool
-        counting f = case f.monoid of
-          MonoidCount => True
+        invertible : CheckedFold cs -> Bool
+        invertible f = case maintainsRemoval f.monoid of
+          Yes _ => True
+          No _ => False
+        plainCount : CheckedFold cs -> Bool
+        plainCount f = case (f.monoid, f.filter) of
+          (MonoidCount, Nothing) => True
           _ => False
         inputAt : IdentName -> Lookup Nat
         inputAt n = indexWhere (\a => isAuthored n a.attributeName) (attributes c.inputHeading)
-        removal : CheckedSequence cs -> Outcome (AppendReady {r = rosterOf (envOf cs)} cs)
-        removal sq =
+        targetAt : IdentName -> Lookup Nat
+        targetAt n = indexWhere (\a => isAuthored n a.attributeName) (attributes c.targetHeading)
+        removal : CheckedSequence cs -> List (CheckedFold cs) -> Outcome (AppendReady {r = rosterOf (envOf cs)} cs)
+        removal sq folds =
           let MkNonEmpty p0 ps = nativePairs sq.inclusion
               pairName = \pr => (columnName cs (childColumn pr), columnName cs (parentColumn pr))
               group = pairName p0 ::: map pairName ps
-              ends = MkEndSpell MonoidCount 0 StepCounted (columnName cs sq.count)
-                       ::: map (\f => MkEndSpell f.monoid (identity f.admits) (stepSpellOf cs f.step) (columnName cs f.end)) (foldsOver cs sq)
+              ends = MkEndSpell MonoidCount 0 StepCounted Nothing (columnName cs sq.count)
+                       ::: map (\f => MkEndSpell f.monoid (identity f.admits) (stepSpellOf cs f.step)
+                                        (map (\flt => (f.member ** flt)) f.filter) (columnName cs f.end)) folds
               MkNonEmpty primaryKey _ = relRefKeys c.target in
-          case (everyFound inputAt (map fst (forget group)),
-                everyFound (\k => case indexList k (attributes c.targetHeading) of
-                                     Found a => mapLookup (\i => (i, k)) (indexWhere (\b => b.attributeName == a.attributeName) (attributes c.inputHeading))
-                                     Missing => Missing)
-                  (neToList primaryKey)) of
-            (Found gpos, Found keyPairs) =>
-              case probeTerm StoredRowDiffers c.inputHeading term c.targetHeading c.target keyPairs [] gpos of
-                Found (kh ** t) =>
-                  mapOutcome (\query => let gone = MkProbeTerm kh query in
-                                     Appends (MkFamilyAppend (declName (envOf cs) (nativePath sq.inclusion)) (relRefName c.target) (declName (envOf cs) sq.owner)
-                                                group UnpositionedMembers ends) gone gone)
-                    (writeTerm cs facts deps sc path at t)
-                Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
-            _ => refuseAt at (NotImplemented ChangingValuedFoldMember)
+          case everyFound (\k => case indexList k (attributes c.targetHeading) of
+                                    Found a => mapLookup (\i => (i, k)) (indexWhere (\b => b.attributeName == a.attributeName) (attributes c.inputHeading))
+                                    Missing => Missing)
+                 (neToList primaryKey) of
+            Missing => refuseAt at (NotImplemented ChangingValuedFoldMember)
+            Found keyPairs =>
+              if all plainCount folds
+                then case everyFound inputAt (map fst (forget group)) of
+                  Missing => refuseAt at (NotImplemented ChangingValuedFoldMember)
+                  Found gpos =>
+                    case probeTerm StoredRowDiffers c.inputHeading term c.targetHeading c.target keyPairs [] gpos of
+                      Found (kh ** t) =>
+                        mapOutcome (\query => let gone = MkProbeTerm kh query in
+                                           Appends (MkFamilyAppend (declName (envOf cs) (nativePath sq.inclusion)) (relRefName c.target) (declName (envOf cs) sq.owner)
+                                                      group UnpositionedMembers ends) gone gone)
+                          (writeTerm cs facts deps sc path at t)
+                      Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
+                else
+                  let named = nub (map fst (forget group) ++ concatMap (foldDirectNames cs) folds) in
+                  case (pairedWith CmpEq c.targetHeading c.inputHeading keyPairs, everyFound targetAt named) of
+                    (Found eqs, Found npos) => case keyHeadOf c.targetHeading npos of
+                      Found (kh ** proj) =>
+                        let joined = mkLet term (mkJoin kh (AtomsSnoc (AtomsSnoc AtomsNil (AtomLet c.inputHeading (MkLetIx 0 Refl))) (AtomRel c.target))
+                                                          eqs (substProj (SubstThin (Keep (Drop ThinId))) proj) BagHead) in
+                        mapOutcome (\query => let gone = MkProbeTerm kh query in
+                                           Appends (MkFamilyAppend (declName (envOf cs) (nativePath sq.inclusion)) (relRefName c.target) (declName (envOf cs) sq.owner)
+                                                      group UnpositionedMembers ends) gone gone)
+                          (writeTerm cs facts deps sc path at joined)
+                      Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
+                    _ => refuseAt at (NotImplemented ChangingValuedFoldMember)
     -- an update setting a column of a unique index beside its relation's key, or any column of a relation holding a
     -- partial one (a set column may move its row into the index), would meet the index mid-statement, a violation its
     -- write could not name: refused until its check is planned (an insert's is UniqueCheck)
@@ -7381,19 +7464,36 @@ planAppend names sp sz w params change direction (Appends fa groups fresh) ss =
                    mapOutcome (\st => [AppendCheck change violation st])
                      (projected (projectDml sp.watched statement (DmlAppendCheck owner (MkOccId fp.nextFree) ix ixName member group (col p) count) fp) fOccs)
                  UnpositionedMembers => Done []) $ \checks =>
+      andThen (let rg = advanceAlias fp in
+               andThen (endOf rg (head fa.ends)) (\e0 => mapOutcome (e0 :::) (gatherAll (endOf rg) (tail fa.ends)))) $ \advEnds =>
       mapOutcome (\advance => (AppendRun change lock :: checks ++ [AppendRun change advance], rest))
-        (projected (projectDml sp.watched statement (DmlAdvance owner ix ixName member group (map endOf fa.ends) direction) fp) fOccs)
+        (projected (projectDml sp.watched statement (DmlAdvance owner ix ixName member group advEnds direction) fp) fOccs)
   where
     projected : DmlProjection (length params) -> List ((Occurrence {r = rosterOf (envOf cs)}) ixp) -> Outcome (Stmt {r = rosterOf (envOf cs)} ixp (length params))
     projected (DmlProjected s a adv) occs = Done (MkStmt s a adv occs [])
     projected (DmlFailed (TermRefused rs)) _ = Refused rs
     projected (DmlFailed (TermInternal ice)) _ = Internal ice
     projected (DmlFailed _) _ = Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
-    endOf : EndSpell -> OwnerEnd
-    endOf e = MkOwnerEnd (catAttribute sp.catalogue (Authored e.end)) (case (e.monoid, e.step) of
-      (_, StepCounted) => AdvanceCount
-      (MonoidMax, StepValued v) => AdvanceMax (catAttribute sp.catalogue (Authored v)) e.identity
-      (_, StepValued v) => AdvanceSum (catAttribute sp.catalogue (Authored v)))
+    endOf : SqlIdent -> EndSpell cs -> Outcome (OwnerEnd (length params))
+    endOf rg e =
+      andThen (case e.filter of
+                 Nothing => Done Nothing
+                 Just (m ** flt) => mapOutcome Just (tupleCheckSqlOver sp.catalogue (heading (envOf cs) m) (\i => Done (ECol rg i)) flt)) $ \fltSql =>
+      let colOut = catAttribute sp.catalogue (Authored e.end) in
+      case (e.monoid, e.step) of
+        (_, StepCounted) => Done (MkOwnerEnd colOut (case fltSql of { Nothing => AdvanceCount; Just flt => AdvanceCountWhere flt }))
+        (MonoidMax, StepValued v) => Done (MkOwnerEnd colOut (AdvanceMax (ECol rg (catAttribute sp.catalogue (Authored v))) fltSql e.identity))
+        (_, StepValued v) => Done (MkOwnerEnd colOut (AdvanceSum (ECol rg (catAttribute sp.catalogue (Authored v))) fltSql))
+        (mo, StepArmValued v sumTy tag fld) =>
+          let cellSql = ECol rg (catAttribute sp.catalogue (Authored v)) in
+          andThen (sp.catalogue.catSums.sumField sumTy cellSql tag fld) $ \valSql =>
+          mapOutcome (\tagLit =>
+            let tagGuard = EBinOp OpEq (sp.catalogue.catSums.sumTag cellSql) tagLit
+                guard = Just (case fltSql of { Nothing => tagGuard; Just flt => EBinOp OpAnd tagGuard flt }) in
+            MkOwnerEnd colOut (case mo of
+              MonoidMax => AdvanceMax valSql guard e.identity
+              _ => AdvanceSum valSql guard))
+            (sp.catalogue.catSums.sumTagOf sumTy tag)
 
 -- A hierarchy's growth planned, after its insert: its new members' parents, each advanced past its greatest new member's
 -- position (Plan.Dml's DmlGrow), one keyed update a parent over the members' planned rows, in the parents' key order:

@@ -65,6 +65,7 @@ import Grizzle.Schema.Env
 import Grizzle.Check.Catalogue
 import Grizzle.Check.Schema.Stamp
 import Grizzle.Check.Schema.Fold
+import Grizzle.Logical.Tuple
 import Grizzle.Logical.Write
 import Grizzle.Ddl.Law
 import Grizzle.Sql.Print
@@ -993,16 +994,17 @@ seedsOf layouts root cs stamps =
     owned o m inc col f z = case (tableOf cs o, tableOf cs m) of
       (Found ot, Found mt) => [MkAccumulation ot (columnIn cs col) mt (familyOn inc) AllMembers f z]
       _ => []
-    foldOf : CheckedFold cs -> AccFold
-    foldOf (MkCheckedFold _ _ _ MonoidCount _ _ _ _ _) = FoldCount
-    foldOf (MkCheckedFold _ _ _ MonoidSum _ _ (StepOf _ c) _ _) = FoldSum (columnIn cs c)
-    foldOf (MkCheckedFold _ _ _ MonoidMax _ _ (StepOf _ c) _ _) = FoldMax (columnIn cs c)
+    foldOf : CheckedFold cs -> Lookup AccFold
+    foldOf (MkCheckedFold _ _ _ MonoidCount _ _ _ Nothing _ _) = Found FoldCount
+    foldOf (MkCheckedFold _ _ _ MonoidSum _ _ (StepOf _ c) Nothing _ _) = Found (FoldSum (columnIn cs c))
+    foldOf (MkCheckedFold _ _ _ MonoidMax _ _ (StepOf _ c) Nothing _ _) = Found (FoldMax (columnIn cs c))
+    foldOf _ = Missing
     seqAndFoldAccs : List Accumulation
     seqAndFoldAccs =
       concatMap (\q => owned q.owner q.member q.inclusion q.count FoldCount 0) (checkedSequences cs)
-      ++ concatMap (\f => case findFirst (\q => nativePath q.inclusion == f.family) (checkedSequences cs) of
-                             Found q => owned f.owner f.member q.inclusion f.end (foldOf f) (identity f.admits)
-                             Missing => []) (checkedFolds cs)
+      ++ concatMap (\f => case (foldOf f, findFirst (\q => nativePath q.inclusion == f.family) (checkedSequences cs)) of
+                             (Found af, Found q) => owned f.owner f.member q.inclusion f.end af (identity f.admits)
+                             _ => []) (checkedFolds cs)
     -- A hierarchy's group ends with (parent, start), the unique pair whose child and parent columns differ; start > 0
     -- picks non-root members so the root row (start = 0, parent = 0) never counts itself.
     hierarchyAcc : CheckedHierarchy cs -> CrossDecided (List Accumulation)

@@ -16,6 +16,8 @@ import Grizzle.TypeSpelling
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema.Verdict
+import Grizzle.Check.Schema.Side
+import Grizzle.Check.Schema.TupleConstraint
 
 %default total
 
@@ -119,11 +121,12 @@ readsValue MonoidMax = Right MaxReads
 -- Decided over the description, by name
 --------------------------------------------------------------------------------
 
-||| A fold's step: one per member (count), or a member's attribute (every other monoid).
+||| A fold's step: one per member (count), a member's attribute, or a field of one arm of a sum-typed attribute.
 public export
 data StepAt : MonoidDesc -> Type where
   StepOne : StepAt MonoidCount
   StepValue : (0 reads : ReadsValue m) -> (attribute : Name) -> StepAt m
+  StepSumField : (0 reads : ReadsValue m) -> (attribute : Name) -> (tag : Name) -> (field : Name) -> StepAt m
 
 ||| A fold's running values on its members: none, or each member's (before, after).
 public export
@@ -144,16 +147,19 @@ record SequenceAt where
   ordering : OrderingAt
   count : String
 
-||| A fold admitted: its family, its monoid over its plane's type, its step, its pair and its end.
+||| A fold admitted: its constraint name, its family, its monoid over its plane's type, its step, its optional
+||| row-local filter over members, its pair and its end.
 public export
 record FoldAt (0 r : Roster) where
   constructor MkFoldAt
+  constraint : QualName
   family : String
   sequence : SequenceAt
   monoid : MonoidDesc
   plane : (ScalarTy r)
   admits : Carries {r} monoid plane
   step : StepAt monoid
+  filter : Maybe Selection
   pair : PairAt
   end : Name
 
@@ -281,69 +287,101 @@ accumulatorRefusals f rp plane admits as a = case attributeNamed as a.text of
     else if not (case startOf b.writing of { Found v => v == identity admits; Missing => False }) then [refuseAt rp (FamilyRefused f (FoldStartNotIdentity a))]
     else []
 
--- What a fold's step names after its group: the step (count's one, or a value) and the pair, at its monoid.
+-- What a fold's step names after its group: the step (count's one, a column value, or a sum-arm field) and the pair, at its monoid.
 data StepShape : MonoidDesc -> Type where
   Shaped : StepAt m -> PairAt -> StepShape m
 
-stepShape : (m : MonoidDesc) -> List Name -> Lookup (StepShape m)
+attrTerms : List TermDesc -> Lookup (List Name)
+attrTerms [] = Found []
+attrTerms (TermAttribute a :: rest) = mapLookup (a ::) (attrTerms rest)
+attrTerms (_ :: _) = Missing
+
+stepShape : (m : MonoidDesc) -> List TermDesc -> Lookup (StepShape m)
 stepShape m rest = case readsValue m of
   Left Refl => mapLookup (Shaped StepOne) (pairOf rest)
   Right reads => case rest of
-    (x :: more) => mapLookup (Shaped (StepValue reads x)) (pairOf more)
-    [] => Missing
+    (TermAttribute x :: more) => mapLookup (Shaped (StepValue reads x)) (pairOf more)
+    (TermSumField x tag fld :: more) => mapLookup (Shaped (StepSumField reads x tag fld)) (pairOf more)
+    _ => Missing
   where
-    pairOf : List Name -> Lookup PairAt
+    pairOf : List TermDesc -> Lookup PairAt
     pairOf [] = Found PairNone
-    pairOf [b, a] = Found (PairOf b a)
+    pairOf [TermAttribute b, TermAttribute a] = Found (PairOf b a)
     pairOf _ = Missing
 
+sumTypeNamed : List (Nat, SchemaDesc) -> String -> Lookup SumTypeDesc
+sumTypeNamed layers n =
+  firstFound (\(_, s) => findFirst (\st => st.name.text == n) s.sums) layers
+
 ||| A fold's check, given its layer's sequences by name (each admitted, or refused): its family an admitted one; its
-||| step over the family's member, its group's attributes then its value (none for count) then none or one (before,
-||| after) pair; its end over the family's owner, its key's attributes then one; its plane (count's natural, else its
-||| value's type) a type its monoid admits; every accumulator of the plane's type, written as accumulated from the
-||| monoid's identity.
+||| step over the family's member, its group's attributes then its value (none for count; an attribute or a sum-arm
+||| field for sum/max) then none or one (before, after) pair, optionally narrowed by a row-local `where` selection;
+||| its end over the family's owner, its key's attributes then one; its plane (count's natural, else its value's type)
+||| a type its monoid admits; every accumulator of the plane's type, written as accumulated from the monoid's identity.
 export
-checkFold : List (Nat, SchemaDesc) -> (sequences : List (String, Lookup SequenceAt)) -> (fold : QualName)
+checkFold : DeclaredNames -> List (Nat, SchemaDesc) -> (sequences : List (String, Lookup SequenceAt)) -> (fold : QualName)
          -> (rule : JsonPath) -> (family : Name) -> (monoid : MonoidDesc) -> (step : SideDesc) -> (end : SideDesc)
          -> Verdict (FoldAt r)
-checkFold layers sequences f rp family m step end = case lookupAssoc family.text sequences of
+checkFold declared layers sequences f rp family m step end = case lookupAssoc family.text sequences of
   Missing => declinedAt (rp ++ [AtKey "family"]) (FamilyRefused f (FoldFamilyNotSequence family))
   Found Missing => declinedAt (rp ++ [AtKey "family"]) (FamilyRefused f (FoldFamilyRefused family))
   Found (Found sq) =>
     if step.relation.text /= sq.member.name.userNameText then refused FoldStepNotMember
     else if end.relation.text /= sq.owner.name.userNameText then refused FoldEndNotOwner
     else case (relationNamed layers step.relation.text, relationNamed layers end.relation.text) of
-      (Found (_, md), Found (_, od)) => case (baseAttributes md, baseAttributes od, plainTerms step, plainTerms end) of
-        (Found (_, mas), Found (_, oas), Found sts, Found ets) =>
-          case (splitN (neLength sq.group) (neToList sts), splitN (neLength sq.group) (neToList ets)) of
-            (Found (sg, rest), Found (eg, ends)) =>
-              if map (.text) sg /= map fst (neToList sq.group) then refused FoldStepNotGrouped
-              else if map (.text) eg /= map snd (neToList sq.group) then refused FoldEndNotKeyed
-              else case ends of
-                [e] => case stepShape m rest of
-                  Missing => refused (FoldStepShape m)
-                  Found (Shaped st pr) => planed sq mas oas st pr e
-                _ => refused FoldEndShape
+      (Found (mq, md), Found (_, od)) => case (baseAttributes md, baseAttributes od, plainTerms end) of
+        (Found (_, mas), Found (_, oas), Found ets) =>
+          case (splitN (neLength sq.group) (neToList step.terms), splitN (neLength sq.group) (neToList ets)) of
+            (Found (sgTerms, rest), Found (eg, ends)) =>
+              case attrTerms sgTerms of
+                Missing => refused FoldSideNotPlain
+                Found sg =>
+                  if map (.text) sg /= map fst (neToList sq.group) then refused FoldStepNotGrouped
+                  else if map (.text) eg /= map snd (neToList sq.group) then refused FoldEndNotKeyed
+                  else case ends of
+                    [e] => case stepShape m rest of
+                      Missing => refused (FoldStepShape m)
+                      Found (Shaped st pr) =>
+                        let selVerdict : Verdict (Maybe Selection)
+                            selVerdict = case step.whereConjuncts of
+                              [] => Accepted Nothing
+                              (w :: ws) => case checkSelection declared f mq md (rp ++ [AtKey "step", AtKey "where"]) (MkNonEmpty w ws) of
+                                Accepted sel => Accepted (Just sel)
+                                Declined rs => Declined rs
+                        in case selVerdict of
+                             Declined rs => Declined rs
+                             Accepted sel => planed sq mas oas st sel pr e
+                    _ => refused FoldEndShape
             (Missing, _) => refused FoldStepNotGrouped
             (_, Missing) => refused FoldEndNotKeyed
-        (_, _, Missing, _) => refused FoldSideNotPlain
-        (_, _, _, Missing) => refused FoldSideNotPlain
+        (_, _, Missing) => refused FoldSideNotPlain
         _ => declinedAt rp (NotImplemented FoldOverDerivedOrImported)
       _ => refused FoldStepNotMember
   where
     refused : FamilyRule -> Verdict (FoldAt r)
     refused k = declinedAt rp (FamilyRefused f k)
 
-    -- the plane's type: count's natural, else its value's
+    -- the plane's type: count's natural, a plain attribute's scalar type, or a sum arm's field's scalar type
     planeOf : {0 m' : MonoidDesc} -> List BaseAttributeDesc -> StepAt m' -> Lookup (ScalarTy r)
     planeOf _ StepOne = Found TyNatural
     planeOf mas (StepValue _ x) = case attributeNamed mas x.text of
       Found b => planeType b.type
       Missing => Missing
+    planeOf mas (StepSumField _ x tag fld) = case attributeNamed mas x.text of
+      Found b => case b.type of
+        TypeSum sn => case sumTypeNamed layers sn.text of
+          Found sumDesc => case findFirst (\arm => arm.tag.text == tag.text) (neToList sumDesc.arms) of
+            Found arm => case findFirst (\fa => fa.name.text == fld.text) arm.attributes of
+              Found fa => planeType fa.type
+              Missing => Missing
+            Missing => Missing
+          Missing => Missing
+        _ => Missing
+      Missing => Missing
 
-    planed : SequenceAt -> List BaseAttributeDesc -> List BaseAttributeDesc -> StepAt m -> PairAt -> Name -> Verdict (FoldAt r)
-    planed sq mas oas st pr e =
-      let carrierRefused = refused (FoldCarrier m (case st of { StepOne => e; StepValue _ x => x })) in
+    planed : SequenceAt -> List BaseAttributeDesc -> List BaseAttributeDesc -> StepAt m -> Maybe Selection -> PairAt -> Name -> Verdict (FoldAt r)
+    planed sq mas oas st sel pr e =
+      let carrierRefused = refused (FoldCarrier m (case st of { StepOne => e; StepValue _ x => x; StepSumField _ _ _ fld => fld })) in
       case planeOf mas st of
         Missing => carrierRefused
         Found t => case carries m t of
@@ -353,7 +391,7 @@ checkFold layers sequences f rp family m step end = case lookupAssoc family.text
            _ =>
             let accs = (case pr of { PairNone => []; PairOf b a => [(mas, b), (mas, a)] }) ++ [(oas, e)] in
             case concatMap (\(as, a) => accumulatorRefusals f rp t admits as a) accs of
-              [] => Accepted (MkFoldAt family.text sq m t admits st pr e)
+              [] => Accepted (MkFoldAt f family.text sq m t admits st sel pr e)
               (r :: rs) => Declined (MkNonEmpty r rs)
 
 ||| The accumulated attributes a sequence, hierarchy or fold rule names, by relation: a sequence's or hierarchy's count; a fold's pair (what its
@@ -364,13 +402,16 @@ accumulatorsNamed : ConstraintRuleDesc -> List (String, String)
 accumulatorsNamed (RuleSequence _ slots _) = [(slots.owner.text, slots.count.text)]
 accumulatorsNamed (RuleCounted _ slots) = [(slots.owner.text, slots.count.text)]
 accumulatorsNamed (RuleHierarchy _ slots _ _) = [(slots.owner.text, slots.count.text)]
-accumulatorsNamed (RuleFold _ m step end) = case (plainTerms step, plainTerms end) of
-  (Found sts, Found ets) =>
+accumulatorsNamed (RuleFold _ m step end) = case plainTerms end of
+  Found ets =>
     let groupLen = minus (neLength ets) 1
         valueLen = case readsValue m of { Left _ => Z; Right _ => S Z }
-        (_, endAttr) = initLast ets in
-    map (\a => (step.relation.text, a.text)) (drop (groupLen + valueLen) (neToList sts)) ++ [(end.relation.text, endAttr.text)]
-  _ => []
+        (_, endAttr) = initLast ets
+        pairTerms = drop (groupLen + valueLen) (neToList step.terms) in
+    (case attrTerms pairTerms of
+       Found as => map (\a => (step.relation.text, a.text)) as
+       Missing => []) ++ [(end.relation.text, endAttr.text)]
+  Missing => []
 accumulatorsNamed _ = []
 
 ||| A counted family's check: its member and owner are base relations; its member terms, attributes alone, are its group,

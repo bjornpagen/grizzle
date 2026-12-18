@@ -2506,26 +2506,30 @@ relationObj =
 -- 2.4 Constraints, lock groups, functions
 
 public export
-termArms : Arms Outer TermDesc [[Name], [Name], [Name]]
+termArms : Arms Outer TermDesc [[Name], [Name], [Name], [Name, Name, Name]]
 termArms = ACons (arm "attribute" (member "attribute" nameS $ kind none) (\[a] => TermAttribute a))
          $ ACons (arm "overlap" (member "attribute" nameS $ kind none) (\[a] => TermOverlap a))
-         $ ALast (arm "pred" (member "attribute" nameS $ kind none) (\[a] => TermPred a))
+         $ ACons (arm "pred" (member "attribute" nameS $ kind none) (\[a] => TermPred a))
+         $ ALast (arm "sumField" (member "attribute" nameS $ member "field" nameS $ kind $ member "tag" nameS none) (\[a, f, t] => TermSumField a t f))
 
 public export
-termFrom : TermDesc -> Choice [[Name], [Name], [Name]]
+termFrom : TermDesc -> Choice [[Name], [Name], [Name], [Name, Name, Name]]
 termFrom (TermAttribute a) = Here [a]
 termFrom (TermOverlap a) = There (Here [a])
 termFrom (TermPred a) = There (There (Here [a]))
+termFrom (TermSumField a t f) = There (There (There (Here [a, f, t])))
 
-0 termInj : (c : Choice [[Name], [Name], [Name]]) -> termFrom (injectArms termArms c) = c
+0 termInj : (c : Choice [[Name], [Name], [Name], [Name, Name, Name]]) -> termFrom (injectArms termArms c) = c
 termInj (Here [_]) = Refl
 termInj (There (Here [_])) = Refl
 termInj (There (There (Here [_]))) = Refl
+termInj (There (There (There (Here [_, _, _])))) = Refl
 
 0 termCovers : (x : TermDesc) -> injectArms termArms (termFrom x) = x
 termCovers (TermAttribute _) = Refl
 termCovers (TermOverlap _) = Refl
 termCovers (TermPred _) = Refl
+termCovers (TermSumField _ _ _) = Refl
 
 public export
 sideObj : Obj SideDesc

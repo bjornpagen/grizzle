@@ -1954,7 +1954,19 @@ termOverlapAttribute = shapeStep (Sum termArms) (There (Here [a])) (InArm (ArmTh
 
 export
 termPredAttribute : {a : Name} -> At (TermPred a) -> At a
-termPredAttribute = shapeStep (Sum termArms) (There (There (Here [a]))) (InArm (ArmThere (ArmThere (ArmLast MHere))))
+termPredAttribute = shapeStep (Sum termArms) (There (There (Here [a]))) (InArm (ArmThere (ArmThere (ArmHere MHere))))
+
+export
+termSumFieldAttribute : {a, t, f : Name} -> At (TermSumField a t f) -> At a
+termSumFieldAttribute = shapeStep (Sum termArms) (There (There (There (Here [a, f, t])))) (InArm (ArmThere (ArmThere (ArmThere (ArmLast MHere)))))
+
+export
+termSumFieldField : {a, t, f : Name} -> At (TermSumField a t f) -> At f
+termSumFieldField = shapeStep (Sum termArms) (There (There (There (Here [a, f, t])))) (InArm (ArmThere (ArmThere (ArmThere (ArmLast (MThere MHere))))))
+
+export
+termSumFieldTag : {a, t, f : Name} -> At (TermSumField a t f) -> At t
+termSumFieldTag = shapeStep (Sum termArms) (There (There (There (Here [a, f, t])))) (InArm (ArmThere (ArmThere (ArmThere (ArmLast (MThere (MThere (MKind MHere))))))))
 
 export
 sideRelation : {s : SideDesc} -> At s -> At s.relation

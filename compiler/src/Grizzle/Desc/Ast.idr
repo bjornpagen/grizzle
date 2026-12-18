@@ -1040,11 +1040,11 @@ definedKey r = case r.definition of
 -- 2.4 Constraints, lock groups, functions
 ------------------------------------------------------------------------------------------------------------------------
 
-||| A side's term: an attribute; a range attribute read for overlap (a temporal key or dependency); or a natural
+||| A side's term: an attribute; a range attribute read for overlap (a temporal key or dependency); a natural
 ||| attribute's predecessor, its value less one, defined only above zero, so a tuple whose attribute is 0 is no tuple
-||| of the side.
+||| of the side; or a field of one arm of a sum-typed attribute.
 public export
-data TermDesc = TermAttribute Name | TermOverlap Name | TermPred Name
+data TermDesc = TermAttribute Name | TermOverlap Name | TermPred Name | TermSumField Name Name Name
 
 public export
 record SideDesc where

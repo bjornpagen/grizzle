@@ -258,7 +258,7 @@ OuterArms OImportPin = [[], [Digest]]
 OuterArms ODerivedKey = [[], [NonEmpty Name]]
 OuterArms ODefinition = DefinitionArms
 OuterArms ORelation = relationObj.arms
-OuterArms OTerm = [[Name], [Name], [Name]]
+OuterArms OTerm = [[Name], [Name], [Name], [Name, Name, Name]]
 OuterArms OSide = sideObj.arms
 OuterArms OSlots = slotsObj.arms
 OuterArms OConstraintRule = ConstraintRuleArms
@@ -725,6 +725,9 @@ outerSteps ORelation FZ (FS FZ) = \[d, n] => relationNameAt {r = MkRelation n d}
 outerSteps OTerm FZ FZ = \[a] => termAttributeAttribute {a}
 outerSteps OTerm (FS FZ) FZ = \[a] => termOverlapAttribute {a}
 outerSteps OTerm (FS (FS FZ)) FZ = \[a] => termPredAttribute {a}
+outerSteps OTerm (FS (FS (FS FZ))) FZ = \[a, f, t] => termSumFieldAttribute {a} {t} {f}
+outerSteps OTerm (FS (FS (FS FZ))) (FS FZ) = \[a, f, t] => termSumFieldField {a} {t} {f}
+outerSteps OTerm (FS (FS (FS FZ))) (FS (FS FZ)) = \[a, f, t] => termSumFieldTag {a} {t} {f}
 outerSteps OSide FZ FZ = \[r, t, w] => sideRelation {s = MkSide r t w}
 outerSteps OSide FZ (FS FZ) = \[r, t, w] => sideTerms {s = MkSide r t w}
 outerSteps OSide FZ (FS (FS FZ)) = \[r, t, w] => sideWhere {s = MkSide r t w}
@@ -1127,7 +1130,7 @@ outerReach OImportPin = ((), ((), ()))
 outerReach ODerivedKey = ((), ((), ()))
 outerReach ODefinition = (((OBaseAttribute ** Refl), ((), ((OWriteMode ** Refl), ()))), (((), ((), ((), ((ODerivedKey ** Refl), ())))), ((), ((), ((OImportSource ** Refl), ())))))
 outerReach ORelation = ((ODefinition ** Refl), ((), ()))
-outerReach OTerm = (((), ()), (((), ()), ((), ())))
+outerReach OTerm = (((), ()), (((), ()), (((), ()), ((), ((), ((), ()))))))
 outerReach OSide = ((), ((OTerm ** Refl), ((), ())))
 outerReach OSlots = ((), ((), ()))
 outerReach OConstraintRule = (((OSide ** Refl), ()), (((OSide ** Refl), ((OSide ** Refl), ())), (((), ((), ())), (((), ()), (((), ()), (((), ((), ((OSequenceWriting ** Refl), ()))), (((OSide ** Refl), ((OSlots ** Refl), ((OSequenceWriting ** Refl), ()))), (((OSide ** Refl), ((), ((OSlots ** Refl), ((OSequenceWriting ** Refl), ())))), (((OSide ** Refl), ((), ((), ((OSide ** Refl), ())))), ((OSide ** Refl), ((OSlots ** Refl), ())))))))))))

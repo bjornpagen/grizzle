@@ -473,10 +473,12 @@ data RawOrdering : RelEntry h -> Type where
   RPositioned : PlaneSlot e TyNatural -> RawOrdering e
   RCounted : RawOrdering e
 
--- A fold's step over its member's entry: one per member (count), or a value at the plane's type.
+-- A fold's step over its member's entry: one per member (count), a column at the plane's type, or a field of one arm
+-- of a sum-typed column at the plane's type.
 data RawStep : RelEntry h -> MonoidDesc -> (ScalarTy h.roster) -> Type where
   RStepOne : RawStep e MonoidCount t
   RStepValue : (0 reads : ReadsValue m) -> PlaneSlot e t -> RawStep e m t
+  RStepSumField : {0 e : RelEntry h} -> (0 reads : ReadsValue m) -> (col : Fin (Arity e.heading)) -> (tag : Name) -> (field : Name) -> RawStep e m t
 
 -- A fold's running values on its member's entry: none, or (before, after) at the plane's type.
 data RawPair : RelEntry h -> (ScalarTy h.roster) -> Type where
@@ -582,11 +584,12 @@ data RawConstraint : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (R
             -> (group : NonEmpty (Fin (Arity (index r rels).heading), Fin (Arity (index r rels).heading)))
             -> (position : PlaneSlot (index r rels) TyNatural) -> (count : PlaneSlot (index r rels) TyNatural)
             -> (parentLaw : SetWiseInclusion) -> (gapless : SetWiseInclusion) -> RawConstraint h rels us
-  ||| A fold over its family (a sequence constraint) by its monoid over its plane's type: its step and pair over the
-  ||| member, its end over the owner, every accumulator at the plane's type.
+  ||| A fold over its family (a sequence constraint) by its monoid over its plane's type: its step, optional row-local
+  ||| member filter, and pair over the member, its end over the owner, every accumulator at the plane's type.
   RFold : (family : Fin h.roster.counts.nConstraints) -> (member : Fin h.roster.counts.nRelations) -> (owner : Fin h.roster.counts.nRelations)
        -> (monoid : MonoidDesc) -> (plane : ScalarTy h.roster) -> Carries monoid plane
-       -> RawStep (index member rels) monoid plane -> RawPair (index member rels) plane -> PlaneSlot (index owner rels) plane
+       -> RawStep (index member rels) monoid plane -> Maybe (TupleCheck (index member rels).heading)
+       -> RawPair (index member rels) plane -> PlaneSlot (index owner rels) plane
        -> RawConstraint h rels us
 
 record ConstraintEntry (h : EnvBase) (rels : Vect h.roster.counts.nRelations (RelEntry h)) (us : PerRel h rels) where
@@ -1406,11 +1409,12 @@ record CheckedSequence (s : CheckedSchema) where
   count : Column s owner
   inclusion : ResolvedInclusion s
 
-||| A fold's step over its member: one per member (count), or a column (every other monoid).
+||| A fold's step over its member: one per member (count), a column (sum/max), or a field of one arm of a sum-typed column.
 public export
 data FoldStep : (s : CheckedSchema) -> Decl (envOf s) KRelation -> MonoidDesc -> Type where
   StepOneEach : FoldStep s r MonoidCount
   StepOf : (0 reads : ReadsValue m) -> Column s r -> FoldStep s r m
+  StepArmField : (0 reads : ReadsValue m) -> (col : Column s r) -> (tag : Name) -> (field : Name) -> FoldStep s r m
 
 ||| A fold's running values on its member: none, or each member's (before, after).
 public export
@@ -1419,7 +1423,8 @@ data FoldPair : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Type where
   Running : (before : Column s r) -> (after : Column s r) -> FoldPair s r
 
 ||| A fold, checked: its family (a sequence constraint), its member and owner, its monoid over its plane's type (every
-||| accumulator of that type, starting at `identity admits`), its step, its pair and its end.
+||| accumulator of that type, starting at `identity admits`), its step, its optional row-local member filter, its pair
+||| and its end.
 public export
 record CheckedFold (s : CheckedSchema) where
   constructor MkCheckedFold
@@ -1430,6 +1435,7 @@ record CheckedFold (s : CheckedSchema) where
   plane : (ScalarTy r)
   admits : Carries monoid plane
   step : FoldStep s member monoid
+  filter : Maybe (TupleCheck (heading (envOf s) member))
   pair : FoldPair s member
   end : Column s owner
 
@@ -1546,9 +1552,13 @@ constraintRole s d = case (index (slotIn d) s.constraints).role of
                   (case p of { RPositioned ps => PositionedAt (MkColumn (slotDecl m) ps.slot); RCounted => Unpositioned })
                   (MkColumn (slotDecl o) c.slot)
                   (MkResolvedInclusion (slotDecl (slotIn d)) (slotDecl m) (slotDecl o) pairs t e))
-  RFold f m o mo pl ad st pr e =>
+  RFold f m o mo pl ad st flt pr e =>
     FoldOf (MkCheckedFold (slotDecl f) (slotDecl m) (slotDecl o) mo pl ad
-              (case st of { RStepOne => StepOneEach; RStepValue rd v => StepOf rd (MkColumn (slotDecl m) v.slot) })
+              (case st of
+                 RStepOne => StepOneEach
+                 RStepValue rd v => StepOf rd (MkColumn (slotDecl m) v.slot)
+                 RStepSumField rd c tg fl => StepArmField rd (MkColumn (slotDecl m) c) tg fl)
+              (map (tupleAt s (slotDecl m)) flt)
               (case pr of { RPairNone => NoRunning; RPairOf b a => Running (MkColumn (slotDecl m) b.slot) (MkColumn (slotDecl m) a.slot) })
               (MkColumn (slotDecl o) e.slot))
   RHierarchy r rows sl mem grp pos cnt pl gl =>
@@ -1584,7 +1594,7 @@ allInclusions s = concatMap one (toList (zip (allFinsLinear s.envBase.roster.cou
       RProvedDenial => []
       RDenial _ _ _ => []
       RSequence m o _ _ pairs t e => [(m, o, inclusionOf s k (RNative m o pairs t e))]
-      RFold _ _ _ _ _ _ _ _ _ => []
+      RFold _ _ _ _ _ _ _ _ _ _ => []
       -- a hierarchy's two set-wise laws, each over its one relation
       RHierarchy r _ _ _ _ _ _ pl gl => [(r, r, inclusionOf s k (RSetWise r r pl)), (r, r, inclusionOf s k (RSetWise r r gl))]
 
@@ -2192,6 +2202,7 @@ nameRefusals ax root layers =
     termUser (TermAttribute n) = asUser n.text
     termUser (TermOverlap n) = asUser n.text
     termUser (TermPred n) = asUser n.text
+    termUser (TermSumField n _ _) = asUser n.text
 
     allUser : List TermDesc -> Lookup (List IdentName)
     allUser [] = Found []
@@ -3206,7 +3217,7 @@ inclusionErasureRefusals sc groups rels cons = concatMap one cons
     groupOf attrs = filter (\e => any (\a => heldBy sc a.type e) (neToList attrs)) groups
 
     names : NonEmpty TermDesc -> List Name
-    names ts = map (\t => case t of { TermAttribute n => n; TermOverlap n => n; TermPred n => n }) (neToList ts)
+    names ts = map (\t => case t of { TermAttribute n => n; TermOverlap n => n; TermPred n => n; TermSumField n _ _ => n }) (neToList ts)
 
     one : Layered ConstraintDesc -> List Refusal
     one (MkLayered layer p c lname) = case c.rule of
@@ -3798,6 +3809,7 @@ attributeTerms (MkNonEmpty t ts) = case (term t, go ts) of
     term (TermAttribute n) = Found n.text
     term (TermOverlap _) = Missing
     term (TermPred _) = Missing
+    term (TermSumField _ _ _) = Missing
 
     go : List TermDesc -> Lookup (List String)
     go [] = Found []
@@ -4355,7 +4367,7 @@ checkConstraint kl keys declared layers refs keyed inferDenial sequences l cn p 
       Accepted sq => Done (DSequence sq)
       Declined rs => Refused rs
     RuleFold family monoid step end =>
-      case checkFold layers (sequences l) (MkQualName l cn) rp family monoid step end of
+      case checkFold declared layers (sequences l) (MkQualName l cn) rp family monoid step end of
         Accepted fd => Done (DFold fd)
         Declined rs => Refused rs
     RuleHierarchy m slots root w => checkHierarchy kl declared layers refs (MkQualName l cn) p m slots root w
@@ -4632,6 +4644,19 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
     stepAt : (e : RelEntry h) -> (t : (ScalarTy h.roster)) -> StepAt m -> Outcome (RawStep e m t)
     stepAt _ _ StepOne = Done RStepOne
     stepAt e t (StepValue rd a) = mapOutcome (RStepValue rd) (planeSlot e t a.text)
+    stepAt e t (StepSumField rd a tag fld) =
+      andThen (slotOf e.heading a.text) (\j =>
+        case attributeTy (atSlot (attributes e.heading) j) of
+          TySum q => case res.typeEntry (res.spell.slotName q).name of
+            Found (SumType _ _ arms) => case lookupAssoc tag.text arms of
+              Found fields => case lookupAssoc fld.text fields of
+                Found ft => case decEq ft t of
+                  Yes _ => Done (RStepSumField rd j tag fld)
+                  No _ => ice (Mistyping (TwoHeadings WholeInstallation))
+                Missing => ice (Mistyping (TwoHeadings WholeInstallation))
+              Missing => ice (Mistyping (TwoHeadings WholeInstallation))
+            _ => ice (Mistyping (TwoHeadings WholeInstallation))
+          _ => ice (Mistyping (TwoHeadings WholeInstallation)))
     pairAt : (e : RelEntry h) -> (t : (ScalarTy h.roster)) -> PairAt -> Outcome (RawPair e t)
     pairAt _ _ PairNone = Done RPairNone
     pairAt e t (PairOf b a) = andThen (planeSlot e t b.text) (\pb => mapOutcome (RPairOf pb) (planeSlot e t a.text))
@@ -4719,9 +4744,15 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
         Found fam => andThen (finOf h.roster.counts.nConstraints fam.dSlot) (\fi =>
           andThen (relationSlot h ds fd.sequence.member) (\mi => andThen (relationSlot h ds fd.sequence.owner) (\oi =>
           andThen (stepAt (index mi rels) fd.plane fd.step) (\st =>
+          andThen (case fd.filter of
+                     Nothing => Done Nothing
+                     Just sel =>
+                       let faults = MkTermFaults (\a => UnknownAttribute (OfDecl (relQ mi)) a NoNearest) (TupleNotRowLocal fd.constraint) in
+                       mapOutcome Just (typeRowPredicate res faults (relQ mi) (index mi rels).heading
+                                          (MkDeclPath DeclConstraint fd.constraint) (ConjunctArray sel.at (neMap rowTerm sel.conjuncts)))) (\flt =>
           andThen (pairAt (index mi rels) fd.plane fd.pair) (\pr =>
-          mapOutcome (\e => MkConstraintEntry (RFold fi mi oi fd.monoid fd.plane fd.admits st pr e) x.disclosure)
-            (planeSlot (index oi rels) fd.plane fd.end.text))))))
+          mapOutcome (\e => MkConstraintEntry (RFold fi mi oi fd.monoid fd.plane fd.admits st flt pr e) x.disclosure)
+            (planeSlot (index oi rels) fd.plane fd.end.text)))))))
 --------------------------------------------------------------------------------
 -- The other tables
 --------------------------------------------------------------------------------

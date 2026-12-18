@@ -191,6 +191,19 @@ export type NoExtra<M, Allowed> = { readonly [K in Exclude<keyof M, keyof Allowe
 /** An enumeration's type tag: the type a sum's tags are. */
 export type TagTy = readonly ["enum", string, Order]
 
+/**
+ * One field of one arm of a sum-typed attribute of a row, for folds, keys and inclusions:
+ * `Allocation.field(t.allocation, "fixed", "perForm")`.
+ */
+export interface SumFieldTerm<T extends Ty> {
+	readonly sumField: true
+	readonly cell: Field<Ty, string>
+	readonly tag: string
+	readonly field: string
+	readonly ty: T
+	readonly refusals: ReadonlyArray<Refusal>
+}
+
 export interface Sum<N extends string, G extends TagTy, A extends Readonly<Record<string, Heading>>>
 	extends FieldType<readonly ["sum", N, G]>, Decl {
 	readonly name: N
@@ -233,6 +246,15 @@ export interface Sum<N extends string, G extends TagTy, A extends Readonly<Recor
 		cell: Expr<readonly ["sum", N, G], V>,
 		tag: K
 	) => Source<never, A[K], V>
+	/**
+	 * One field of one arm of a sum-typed column on a row, for folds, partial keys, and inclusions:
+	 * `Allocation.field(t.allocation, "fixed", "perForm")`.
+	 */
+	readonly field: <const K extends keyof A & string, const F extends keyof A[K] & string>(
+		cell: Field<readonly ["sum", N, G], string>,
+		tag: K,
+		field: F
+	) => SumFieldTerm<A[K][F]["ty"]>
 }
 
 const refinementOf = <const N extends string, B extends Ty, V, W extends object>(
@@ -660,6 +682,28 @@ export const sum = <
 				source: (l: Lower): D.Source => ({ kind: "sumArm", cell: cell.expr(l), tag })
 			})
 		},
+		field: (cell, tag, fieldName) => {
+			const span = here()
+			const fields = heads[tag]
+			const f = fields?.[fieldName]
+			return recordAs({
+				sumField: true as const,
+				cell,
+				tag,
+				field: fieldName,
+				ty: f?.ty ?? (["free"] as const),
+				refusals: [
+					...cell.refusals,
+					...refusedWhen(fields === undefined, "GZ0103", span, `${name} has no arm ${tag}`),
+					...refusedWhen(
+						fields !== undefined && f === undefined,
+						"GZ0103",
+						span,
+						`${name}.${tag} has no field ${fieldName}`
+					)
+				]
+			})
+		},
 		tag: recordAs(tags.value)
 	}
 }
@@ -707,6 +751,7 @@ export interface Relation<N extends string, H extends Heading, M extends Mode>
 	readonly row: Row<H>
 	/** Its key's attributes, in order. */
 	readonly key: ReadonlyArray<keyof H & string>
+	readonly narrow: (predicate: (row: Row<H>) => Expr<Bool, never>) => Selected<H>
 }
 
 /** A key's attributes: at least one field of the relation's row, in order. */
@@ -818,6 +863,7 @@ export const relationValue = <
 		mode,
 		row,
 		key: k.attributes.filter((a): a is keyof H & string => Object.hasOwn(heading, a)),
+		narrow: (predicate) => ({ relation: self, where: [predicate(row)] }),
 		relations: [name],
 		reads: [],
 		origins: [],
@@ -1593,11 +1639,17 @@ export interface Selected<H extends Heading> {
 	readonly where: ReadonlyArray<Expr<Bool, never>>
 }
 
-/** `g.select(R, (row) => pred)`: the tuples of R meeting a predicate over its own row (σ). */
-export const select = <H extends Heading>(
-	relation: Relation<string, H, Mode>,
+/** A family narrowed to the members meeting a row-local predicate, for filtered `g.fold`. */
+export interface SelectedFamily<HM extends Heading, HO extends Heading> {
+	readonly family: Family<HM, HO>
+	readonly where: ReadonlyArray<Expr<Bool, never>>
+}
+
+/** `g.select(R, (row) => pred)` or `g.select(family, (member) => pred)`: tuples meeting a row-local predicate (σ). */
+export const select = <H extends Heading, Out>(
+	target: { readonly narrow: (predicate: (row: Row<H>) => Expr<Bool, never>) => Out },
 	predicate: (row: Row<H>) => Expr<Bool, never>
-): Selected<H> => ({ relation, where: [predicate(relation.row)] })
+): Out => target.narrow(predicate)
 
 /**
  * One side of a key or inclusion dependency: a relation (or its selected tuples) and its terms, in order. `Tys` are
@@ -1877,6 +1929,7 @@ export interface Family<HM extends Heading, HO extends Heading> extends Constrai
 	readonly members: Relation<string, HM, Mode>
 	readonly owner: Relation<string, HO, Mode>
 	readonly group: Lowering<(l: Lower) => D.NonEmpty<D.Term>>
+	readonly narrow: (predicate: (member: Row<HM>) => Expr<Bool, never>) => SelectedFamily<HM, HO>
 }
 
 const familyOf = <HM extends Heading, HO extends Heading>(
@@ -1884,12 +1937,16 @@ const familyOf = <HM extends Heading, HO extends Heading>(
 	member: Side<HM, ReadonlyArray<Ty>>,
 	of: Slots<HO>,
 	group: (terms: D.NonEmpty<D.Term>) => D.NonEmpty<D.Term>
-): Family<HM, HO> => ({
-	...constraint,
-	members: member.relation,
-	owner: of.owner,
-	group: thenLower(member.lower, (_, m) => (l: Lower) => group(m(l).terms))
-})
+): Family<HM, HO> => {
+	const self: Family<HM, HO> = {
+		...constraint,
+		members: member.relation,
+		owner: of.owner,
+		group: thenLower(member.lower, (_, m) => (l: Lower) => group(m(l).terms)),
+		narrow: (predicate) => ({ family: self, where: [predicate(member.relation.row)] })
+	}
+	return self
+}
 
 /** A side's terms but its last, a sequence's position: at least its group's one term, which the checker requires. */
 const groupOfPositioned = (terms: D.NonEmpty<D.Term>): D.NonEmpty<D.Term> => {
@@ -2005,10 +2062,10 @@ export const valueStep = <V, P>(value: V, running: P): ValueStep<V, P> => ({
 	running
 })
 
-/** What a fold's step states of each member: a count, its running pair alone; a sum or a max, its value too. */
+/** What a fold's step states of each member: a count, its running pair alone; a sum or a max, its value (attribute or sum-arm field) too. */
 export type StepOf<M extends D.Monoid, HM extends Heading, T extends Ty> = M extends "count"
 	? CountStep<Running<HM, M, readonly ["prim", "natural"]>>
-	: ValueStep<Field<T, keyof HM & string>, Running<HM, M, T>>
+	: ValueStep<Field<T, keyof HM & string> | SumFieldTerm<T>, Running<HM, M, T>>
 
 /** The fold's plane: a count's natural, else its value's type. */
 type PlaneOf<M extends D.Monoid, T extends Ty> = M extends "count"
@@ -2017,9 +2074,9 @@ type PlaneOf<M extends D.Monoid, T extends Ty> = M extends "count"
 
 /**
  * `g.fold("lineTotal", g.hidden, lines, g.Monoid.sum, (l) => g.valueStep(l.w, g.running(l.before, l.after)),
- * (b) => b.total)`: the members of `family` combined by `monoid` in slot order, each owner's result in its end, an
- * attribute accumulated by the same monoid; the running pair, where stated, too. Its sides lead with the family's group
- * and its owner's key, read off the family.
+ * (b) => b.total)`: the members of `family` (or `g.select(family, pred)`) combined by `monoid` in slot order, each
+ * owner's result in its end, an attribute accumulated by the same monoid; the running pair, where stated, too. Its
+ * sides lead with the family's group and its owner's key, read off the family.
  */
 export const fold = <
 	HM extends Heading,
@@ -2029,22 +2086,37 @@ export const fold = <
 >(
 	name: string,
 	disclosure: Disclosure,
-	family: Family<HM, HO>,
+	of: Family<HM, HO> | SelectedFamily<HM, HO>,
 	monoid: M,
 	step: (member: Row<HM>) => StepOf<M, HM, T>,
 	end: (owner: Row<HO>) => Field<PlaneOf<M, T>, AccumulatedKeys<HO, M>>
 ): Constraint => {
 	const span = here()
+	const selected: SelectedFamily<HM, HO> = "family" in of ? of : { family: of, where: [] }
+	const family = selected.family
 	const s = step(family.members.row)
 	const e = end(family.owner.row)
-	const stepFields: ReadonlyArray<Field<Ty, string>> = [
-		...(s.step === "value" ? [s.value] : []),
-		...s.running.pair
-	]
+	const valueRef = s.step === "value" ? s.value : undefined
+	const valueFields: ReadonlyArray<Field<Ty, string>> =
+		valueRef === undefined ? [] : ["sumField" in valueRef ? valueRef.cell : valueRef]
+	const stepFields: ReadonlyArray<Field<Ty, string>> = [...valueFields, ...s.running.pair]
 	const attribute = (f: Field<Ty, string>): D.Term => ({
 		kind: "attribute",
 		attribute: f.attribute
 	})
+	const valueTerms: ReadonlyArray<D.Term> =
+		valueRef === undefined
+			? []
+			: [
+					"sumField" in valueRef
+						? {
+								kind: "sumField",
+								attribute: valueRef.cell.attribute,
+								field: valueRef.field,
+								tag: valueRef.tag
+							}
+						: attribute(valueRef)
+				]
 	const key = family.owner.key.map((a): D.Term => ({ kind: "attribute", attribute: a }))
 	const [k0, ...ks] = key
 	return constraintValue(
@@ -2052,8 +2124,14 @@ export const fold = <
 		disclosure,
 		span,
 		[
+			...(valueRef !== undefined && "sumField" in valueRef ? valueRef.refusals : []),
 			...attributesNamed(family.members.row, stepFields, span, `fold ${name}'s step`).refusals,
-			...attributesNamed(family.owner.row, [e], span, `fold ${name}'s end`).refusals
+			...attributesNamed(family.owner.row, [e], span, `fold ${name}'s end`).refusals,
+			...selected.where.flatMap((w) => [
+				...w.refusals,
+				...foreignFields(w, family.members.row, span, `fold ${name}'s selection`)
+			]),
+			...foreignOrigins(selected.where, [], span, `fold ${name}'s selection`)
 		],
 		thenLower(family.group, (_, group) => (l: Lower): D.ConstraintRule => {
 			const [g0, ...gs] = group(l)
@@ -2063,8 +2141,8 @@ export const fold = <
 				monoid,
 				step: {
 					relation: l.ref(family.members),
-					terms: [g0, ...gs, ...stepFields.map(attribute)],
-					where: []
+					terms: [g0, ...gs, ...valueTerms, ...s.running.pair.map(attribute)],
+					where: selected.where.map((w) => w.expr(l))
 				},
 				end: {
 					relation: l.ref(family.owner),

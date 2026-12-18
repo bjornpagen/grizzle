@@ -83,7 +83,8 @@ const claimsShape: Shape = rec({ attributes: set1(ref("attribute")), name: str, 
 const termShape: Shape = sum({
 	attribute: { attribute: str },
 	overlap: { attribute: str },
-	pred: { attribute: str }
+	pred: { attribute: str },
+	sumField: { attribute: str, field: str, tag: str }
 })
 
 const sideShape: Shape = rec({ relation: str, terms: seq1(termShape), where: set(ref("expr")) })

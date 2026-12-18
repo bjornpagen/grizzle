@@ -546,6 +546,7 @@ orderingText _ Unpositioned = "-"
 stepText : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> FoldStep s r m -> String
 stepText _ StepOneEach = "one"
 stepText s (StepOf _ c) = identNameText (columnName s c)
+stepText s (StepArmField _ c tag fld) = identNameText (columnName s c) ++ "." ++ tag.text ++ "." ++ fld.text
 
 -- The fold lineSum's and the sequence lines' checked roles, as text.
 familyOfText : (0 pg : Pg19Assumed) -> String -> String

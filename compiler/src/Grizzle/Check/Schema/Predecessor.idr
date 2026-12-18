@@ -92,6 +92,7 @@ termColumn rel hd p (k, t) =
       Found _ => declinedAt at (PredecessorNotNatural rel a.text)
       Missing => declinedAt at (UnknownAttribute (OfDecl rel) a.text NoNearest)
     TermOverlap _ => declinedAt at (NotImplemented OverlapBesidePredecessor)
+    TermSumField _ _ _ => declinedAt at (NotImplemented OverlapBesidePredecessor)
 
 indexedNe : NonEmpty a -> NonEmpty (Nat, a)
 indexedNe (MkNonEmpty x xs) = MkNonEmpty (0, x) (go 1 xs)

@@ -199,10 +199,105 @@ export const aFoldIsDescribedByItsFamilyMonoidAndSides = property.exhaust(
 			},
 			{
 				file: "packages/schema/src/schema.ts",
-				original: "terms: [g0, ...gs, ...stepFields.map(attribute)]",
-				replacement: "terms: [...stepFields.map(attribute), g0, ...gs]",
+				original: "terms: [g0, ...gs, ...valueTerms, ...s.running.pair.map(attribute)],",
+				replacement: "terms: [...valueTerms, ...s.running.pair.map(attribute), g0, ...gs],",
 				why: "A fold's step leads with its value instead of its family's group, so the checker pairs the value with the owner's key."
 			}
 		]
+	}
+)
+
+export const filteredAndSumArmFoldsDescribeSelectionAndSumFieldTerm = property.exhaust(
+	finite((source) => source.draw(element(["count", "sum", "max"] as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (monoid) =>
+			Effect.sync(() => {
+				const Kind = g.enumeration("Kind", ["fixed", "other"])
+				const Spec = g.sum(
+					"Spec",
+					Kind,
+					{ fixed: { weight: g.int4 }, other: {} },
+					{ fixed: g.noCheck, other: g.noCheck }
+				)
+				const Bag = g.relation(
+					"Bag",
+					{
+						bag: g.sha256,
+						n: g.accumulated(g.natural, g.Monoid.count),
+						fixedN: g.accumulated(g.natural, g.Monoid.count),
+						fixedAgg: g.accumulated(g.int4, monoid === "count" ? g.Monoid.sum : monoid)
+					},
+					(b) => [b.bag]
+				)
+				const Line = g.relation(
+					"Line",
+					{ bag: g.sha256, at: g.natural, tier: g.int4, spec: Spec },
+					(l) => [l.bag, l.at]
+				)
+				const lines = g.counted(
+					"lines",
+					g.hidden,
+					g.on(Line, (l) => [l.bag]),
+					g.slots(Bag, (b) => b.n)
+				)
+				const filtered = g.select(lines, (l) => g.ge(l.tier, g.int4.of(2n)))
+				const fold =
+					monoid === "count"
+						? g.fold(
+								"filteredFold",
+								g.hidden,
+								filtered,
+								g.Monoid.count,
+								() => g.countStep(g.notRunning),
+								(b) => b.fixedN
+							)
+						: g.fold(
+								"filteredFold",
+								g.hidden,
+								filtered,
+								monoid,
+								(l) => g.valueStep(Spec.field(l.spec, "fixed", "weight"), g.notRunning),
+								(b) => b.fixedAgg
+							)
+				const L = g.schema("L", [Bag, Line], [lines, fold])
+				const described = descOf(repoRoot, [{ module: "cases.schema.ts", export: "L", value: L }])
+				assert.ok(
+					described.kind !== "refused",
+					`filtered & sum-arm fold is described: ${described.kind === "refused" ? JSON.stringify(described.refusals) : ""}`
+				)
+				const input = Option.getOrElse(Arr.head(described.inputs), () =>
+					assert.fail("one installation")
+				)
+				const layer = Option.getOrElse(Arr.head(input.description.schemas), () =>
+					assert.fail("the layer L")
+				)
+				const f = Option.getOrElse(
+					Arr.findFirst(layer.constraints, (c) => c.name === "filteredFold"),
+					() => assert.fail("the fold filteredFold")
+				)
+				assert.ok(f.rule.kind === "fold", "filteredFold is a fold")
+				assert.equal(
+					f.rule.step.where.length,
+					1,
+					"g.select(family, pred) lowers its where conjunct"
+				)
+				if (monoid === "count") {
+					assert.deepEqual(f.rule.step.terms, [{ kind: "attribute", attribute: "bag" }])
+				} else {
+					assert.deepEqual(f.rule.step.terms, [
+						{ kind: "attribute", attribute: "bag" },
+						{ kind: "sumField", attribute: "spec", tag: "fixed", field: "weight" }
+					])
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "g.select(family, pred) and Sum.field(cell, tag, field) lower to step.where and TermSumField"
+		},
+		box: "a filtered and sum-arm fold across count, sum, and max",
+		kept: [],
+		kills: []
 	}
 )

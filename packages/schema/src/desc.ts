@@ -383,6 +383,7 @@ export type Term =
 	| { readonly kind: "attribute"; readonly attribute: string }
 	| { readonly kind: "overlap"; readonly attribute: string }
 	| { readonly kind: "pred"; readonly attribute: string }
+	| { readonly kind: "sumField"; readonly attribute: string; readonly field: string; readonly tag: string }
 
 /**
  * A term or predicate. Leaves name what a context binds: `attribute`, an attribute of a rule's atom by its index;

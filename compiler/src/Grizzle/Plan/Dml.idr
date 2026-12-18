@@ -37,11 +37,16 @@ data InsertConflict = RefuseConflict | SkipConflict | SkipKeyConflict (List1 Sql
 public export
 data KeyedChange = SetKeyed (List1 SqlIdent) | DeleteKeyed | DeleteUnderKeyed
 
-||| How an owner's end advances by its new members (Plan.Catalogue.planAppend): a count by how many; a sum by its value's
-||| sum over them; a max to the greater of it and its value's greatest, `identity` its least value (an aggregate over no
-||| member is its monoid's identity, never NULL).
+||| How an owner's end advances by its new members (Plan.Catalogue.planAppend): a count by how many (optionally
+||| narrowed by a row-local filter predicate over the CTE alias), a sum by its expression's sum (optionally filtered),
+||| or a max to the greater of it and its expression's greatest (`identity` its least value; an aggregate over no
+||| matching member is its monoid's identity, never NULL).
 public export
-data Advance = AdvanceCount | AdvanceSum SqlIdent | AdvanceMax SqlIdent Integer
+data Advance : (ar : Nat) -> Type where
+  AdvanceCount : Advance ar
+  AdvanceCountWhere : SqlExpr ar NotNull -> Advance ar
+  AdvanceSum : SqlExpr ar NotNull -> Maybe (SqlExpr ar NotNull) -> Advance ar
+  AdvanceMax : SqlExpr ar NotNull -> Maybe (SqlExpr ar NotNull) -> Integer -> Advance ar
 
 ||| Whether a change appends members (each end combined with their steps) or removes them (each step undone: count
 ||| and sum are groups, so removing is subtracting, Check.Schema.Fold.Maintains m RemoveMember).
@@ -50,10 +55,10 @@ data AdvanceDirection = Appending | Removing
 
 ||| An owner's end and how it advances.
 public export
-record OwnerEnd where
+record OwnerEnd (ar : Nat) where
   constructor MkOwnerEnd
   column : SqlIdent
-  advance : Advance
+  advance : Advance ar
 
 ||| What a locking probe answers (DmlLockingProbe):
 ||| - `ArrivingRows`: each planned row itself, by its key columns `key` (an arriving child row no locked parent holds);
@@ -108,7 +113,7 @@ data DmlShape : {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (ar : Nat) -> T
   ||| A family's owners advanced by the new members their change appends, each owner one keyed update of its ends.
   DmlAdvance :
     (owner : QualIdent) -> (keyIndex : Index s) -> (keyIndexIdent : QualIdent) ->
-    (0 member : Elem keyIndex ip.indexes) -> (group : List1 (SqlIdent, SqlIdent)) -> (ends : List1 OwnerEnd) ->
+    (0 member : Elem keyIndex ip.indexes) -> (group : List1 (SqlIdent, SqlIdent)) -> (ends : List1 (OwnerEnd ar)) ->
     (direction : AdvanceDirection) -> DmlShape ip ar
   ||| A hierarchy's parents its insert's new members name, each advanced to past its greatest new member's position (one
   ||| keyed update of its count, after the insert, so a parent the insert itself writes stands): the count is the greater
@@ -208,16 +213,22 @@ indexed1 (x ::: xs) = (0, x) ::: go 1 xs
     go _ [] = []
     go n (y :: ys) = (n, y) :: go (S n) ys
 
--- An end's aggregate over the new members (the CTE's rows under `r`): how many, its value's sum, its greatest, an
--- empty group's aggregate its monoid's identity.
-aggregate : {0 ar : Nat} -> SqlIdent -> Advance -> SqlExpr ar NotNull
-aggregate _ AdvanceCount = EAggCountStar
-aggregate rg (AdvanceSum v) = ECoalesce (EAggNullable (AggUnary AggSum AggAll (ECol rg v) [])) (ELit (LitInt 0))
-aggregate rg (AdvanceMax v least) = ECoalesce (EAggNullable (AggUnary AggMax AggAll (ECol rg v) [])) (ELit (LitInt least))
+-- An end's aggregate over the new members (the CTE's rows already qualified by `advanceAlias`): how many, its value's
+-- sum, or its greatest; an empty or filtered-out group's aggregate is its monoid's identity.
+aggregate : {0 ar : Nat} -> Advance ar -> SqlExpr ar NotNull
+aggregate AdvanceCount = EAggCountStar
+aggregate (AdvanceCountWhere pred) =
+  ECoalesce (EAggNullable (AggUnary AggSum AggAll (ECase ((pred, ELit (LitInt 1)) ::: []) (ELit (LitInt 0))) [])) (ELit (LitInt 0))
+aggregate (AdvanceSum v Nothing) = ECoalesce (EAggNullable (AggUnary AggSum AggAll v [])) (ELit (LitInt 0))
+aggregate (AdvanceSum v (Just pred)) =
+  ECoalesce (EAggNullable (AggUnary AggSum AggAll (ECase ((pred, v) ::: []) (ELit (LitInt 0))) [])) (ELit (LitInt 0))
+aggregate (AdvanceMax v Nothing least) = ECoalesce (EAggNullable (AggUnary AggMax AggAll v [])) (ELit (LitInt least))
+aggregate (AdvanceMax v (Just pred) least) =
+  ECoalesce (EAggNullable (AggUnary AggMax AggAll (ECase ((pred, v) ::: []) (ELit (LitInt least))) [])) (ELit (LitInt least))
 
 -- An end advanced by its aggregate: added (count, sum), or the greater kept (max).
-combined : {0 ar : Nat} -> AdvanceDirection -> Advance -> SqlExpr ar NotNull -> SqlExpr ar NotNull -> SqlExpr ar NotNull
-combined Appending (AdvanceMax _ _) old step = EFnCall (Catalog FnGreatest) [old, step]
+combined : {0 ar : Nat} -> AdvanceDirection -> Advance ar -> SqlExpr ar NotNull -> SqlExpr ar NotNull -> SqlExpr ar NotNull
+combined Appending (AdvanceMax _ _ _) old step = EFnCall (Catalog FnGreatest) [old, step]
 combined Appending _ old step = EBinOp OpAdd old step
 combined Removing _ old step = EBinOp OpSub old step
 
@@ -249,6 +260,22 @@ export
 targetOccurrence : PlannedRel {r} ip h -> OccId
 targetOccurrence pr = fst (takeOcc (namesPast pr))
 
+-- Names taken by `appendProjection` from the statement's supply, in order: the owner's alias, q_s, q_d, the CTE's scan
+-- alias `rg`, and the remaining supply for watch appends. Shared with `advanceAlias` so callers lowering fold step and
+-- filter expressions over `rg` use the exact same alias by construction.
+appendNamesOfRel : PlannedRel {r} ip h -> (OccId, PlanName, PlanName, OccId, Names)
+appendNamesOfRel pr =
+  let (o, s1) = takeOcc (namesPast pr)
+      (p1, s2) = takePlan s1
+      (p2, s3) = takePlan s2
+      (rg, s4) = takeOcc s3 in
+  (o, p1, p2, rg, s4)
+
+||| The CTE scan alias `rg` under which `DmlAdvance` evaluates each owner end's aggregate expression.
+export
+advanceAlias : PlannedRel {r} ip h -> SqlIdent
+advanceAlias pr = let (_, _, _, rg, _) = appendNamesOfRel pr in aliasIdent rg
+
 -- An owner update fed by its members' rows grouped per owner key, in key order (DmlLockOwners, DmlAdvance): the source
 -- the materialized CTE q_s of the plan's rows, the grouped q_d, its sets over the owner `g` and q_d, its aggregates.
 appendProjection : (StatementSpelling r) ar -> QualIdent -> List1 (SqlIdent, SqlIdent) -> PlannedRel {r} ip h
@@ -264,14 +291,8 @@ appendProjection st keyIdent group pr sets aggsOver owner printed =
     (Left why, _) => DmlFailed why
     (_, Left why) => DmlFailed why
   where
-    -- its names from the statement's supply, in order: the owner's alias, q_s, q_d, the CTE's scan r, then the appends'
     taken : (OccId, PlanName, PlanName, OccId, Names)
-    taken =
-      let (o, s1) = takeOcc (namesPast pr)
-          (p1, s2) = takePlan s1
-          (p2, s3) = takePlan s2
-          (r, s4) = takeOcc s3 in
-      (o, p1, p2, r, s4)
+    taken = appendNamesOfRel pr
     occ : OccId
     occ = fst taken
     g : SqlIdent
@@ -495,7 +516,7 @@ projectDml w st (DmlLockOwners owner _ keyIdent _ group count) pr =
 projectDml w st (DmlAdvance owner _ keyIdent _ group ends direction) pr =
   appendProjection st keyIdent group pr
     (\g, qd => map (\(i, end) => MkSetAssign end.column (combined direction end.advance (ECol g end.column) (ECol qd (aggLabel i)))) (indexed1 ends))
-    (\rg => map (\(i, end) => SelectExpr (aggregate rg end.advance) (Labelled (aggLabel i))) (forget (indexed1 ends))) owner
+    (\_ => map (\(i, end) => SelectExpr (aggregate end.advance) (Labelled (aggLabel i))) (forget (indexed1 ends))) owner
     (changed w)
 -- A hierarchy's growth changes each parent's count, which a watch of the relation sees.
 projectDml w st (DmlGrow owner _ keyIdent _ group position count) pr =
