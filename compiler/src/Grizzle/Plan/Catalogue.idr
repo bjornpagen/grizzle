@@ -5107,7 +5107,8 @@ movesMembersOp UpdateOp = False
 |||   probes post-update rows (`updateArrivals`) through `arrivalsThrough`.
 ||| - Negative reads (antijoins): for `PutOp`/`UpdateOp`, antijoins reading no modified column provably gain 0 rows;
 |||   antijoins reading a modified column (or `DeleteOp`/`DeleteUnderOp`) pin the outer arm to `delta` via unchanged/key
-|||   columns (`unblockArmTerms`). Unpinnable modified-column antijoins or family-owner advances fail closed.
+|||   columns (`unblockArmTerms`). Unpinnable modified-column antijoins fail closed.
+||| - Family inserts: probe positive reads at the advanced owners' keys in their post-write state.
 tupleGainsAtKeys : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> WriteIR (SetRoster ls)
                 -> List (InsertReady {r = SetRoster ls} (schemaOf ls))
                 -> List (Change (rosterOf (envOf (schemaOf ls))) [], Change (rosterOf (envOf (schemaOf ls))) [])
@@ -5119,9 +5120,8 @@ tupleGainsAtKeys deps ls facts w irs paired c =
       ref = ConstraintDecl (declName (envOf (schemaOf ls)) (tupleCheckPath c))
       rejects = exprNot (tupleCheckPred (tupleCheckOf c))
       reads = sideReadsOf d q
-      readNames = nub (map fst reads)
       activePaired = filter (\(_, ch) => not (elem (relRefName ch.target) (emptyRelations (schemaOf ls)))) paired
-  in if any (refusedGain (schemaOf ls) reads readNames) activePaired
+  in if any (refusedGain reads) activePaired
        then refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
        else andThen (definitionAt d q QH) $ \body =>
             case keyHeadOf QH (neToList key) of
@@ -5132,9 +5132,11 @@ tupleGainsAtKeys deps ls facts w irs paired c =
                            then mapOutcome flatten (gatherAll (armProbes d QH kh proj rejects) (map (bindDerivedReads d) (unionArms body)))
                            else Done []) $ \opaqueTerms =>
                 andThen (mapOutcome concat (gatherAll (nonOpaqueFor d QH kh proj rejects reads body) activePaired)) $ \nonOpqResults =>
+                andThen (mapOutcome concat (gatherAll (ownerGains d QH body reads) activePaired)) $ \postRows =>
+                andThen (mapOutcome concat (gatherAll (probeOfGained d QH kh proj rejects) postRows)) $ \advanced =>
                 let handledNonOpq = any fst nonOpqResults
                     nonOpqTerms = concatMap snd nonOpqResults
-                    allTerms = opaqueTerms ++ nonOpqTerms
+                    allTerms = opaqueTerms ++ nonOpqTerms ++ advanced
                 in case (allTerms, handledNonOpq) of
                      ([], False) => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
                      _ => gatherAll (\term => mapOutcome (\query => MkProbeReady ref q kh query ReadsPlainly)
@@ -5150,16 +5152,56 @@ tupleGainsAtKeys deps ls facts w irs paired c =
     flatten [] = []
     flatten (xs :: xss) = xs ++ flatten xss
 
-    -- Refuse family-owner accumulator advances, and non-insert changes on opaque reads (preserving fail-closed refusal
-    -- on UpdateOp/DeleteOp/PutOp against aggregations).
-    refusedGain : (s : CheckedSchema) -> List (QualName, ReadHow) -> List QualName -> (Change R [], Change R []) -> Bool
-    refusedGain s reads readNames (_, ch) =
+    refusedGain : List (QualName, ReadHow) -> (Change R [], Change R []) -> Bool
+    refusedGain reads (_, ch) = case ch.op of
+      InsertOp _ => False
+      _ => any (\(r', how) => andB (r' == relRefName ch.target) (how == ReadsOpaquely)) reads
+
+    -- A family insert advances its owner before the probes run. Seek each new owner by all
+    -- columns of the group's key, retaining the owner row after every change of this write.
+    -- A positive occurrence of that row can give the derived relation a new tuple.
+    -- Its member keys must come from the same immutable input at the commit probe.
+    -- Re-reading a relation changed by this write could silently omit just those keys.
+    fixedInput : {0 hs : List (Heading R)} -> Atoms {r = R} [] [] hs -> Bool
+    fixedInput (AtomsSnoc AtomsNil (AtomRows (RowsOfParam _) _)) = True
+    fixedInput (AtomsSnoc AtomsNil (AtomValues _ _)) = True
+    fixedInput _ = False
+
+    ownerRows : (d : Definitions R) -> (qh : Heading R) -> Rel {r = R} [] [] qh
+             -> (owner : Decl (envOf (schemaOf ls)) KRelation) -> QualName
+             -> (InsertReady {r = R} (schemaOf ls), List (Nat, Nat))
+             -> Outcome (List (Rel {r = R} [] [] qh))
+    ownerRows d qh body owner name (ir, pairs) =
+      case (ir.arrivals, pairedWith CmpEq (heading (envOf (schemaOf ls)) owner) ir.head pairs) of
+        (Join _ atoms sel proj _ _, Found eqs) =>
+          if not (fixedInput atoms) then refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise) else
+          let postRows = mkJoin (heading (envOf (schemaOf ls)) owner) (AtomsSnoc atoms (AtomRel (relRef (schemaOf ls) owner)))
+                            (map (thinExpr (Drop ThinId)) sel ++ map (substExpr (SubstKeep (throughHead atoms proj))) eqs)
+                            (identityProj (heading (envOf (schemaOf ls)) owner)) BagHead in
+          case arrivalsThrough d name (heading (envOf (schemaOf ls)) owner) postRows body of
+            [] => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+            rows => Done rows
+        _ => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+
+    -- Only plain inserts can use this path. An opaque or negative read, a missing
+    -- family pairing or a hierarchy requires its own proof of which rows changed.
+    ownerGains : (d : Definitions R) -> (qh : Heading R) -> Rel {r = R} [] [] qh
+              -> List (QualName, ReadHow) -> (Change R [], Change R []) -> Outcome (List (Rel {r = R} [] [] qh))
+    ownerGains d qh body reads (orig, ch) =
       let t = relRefName ch.target
-          advancesRead = andB (movesMembersOp ch.op) (any (\o => elem o readNames) (advancedOwnersOf s t))
-          opaqueNonInsert = case ch.op of
-            InsertOp _ => False
-            _ => any (\(r', how) => andB (r' == t) (how == ReadsOpaquely)) reads
-      in orB advancesRead opaqueNonInsert
+          owners = if movesMembersOp ch.op
+                     then nub (filter (\o => elem o (map fst reads)) (advancedOwnersOf (schemaOf ls) t))
+                     else [] in
+      mapOutcome concat $ gatherAll (\o => case (ch.op, orig.guards, relationNamed (schemaOf ls) o) of
+        (InsertOp RefuseConflict, [], Found owner) =>
+          if o == t || any (\(name, how) => name == o && how /= ReadsPositively) reads
+            then refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+            else let groups = filter (\(m, _) => m == t) (familiesOwnedBy (schemaOf ls) owner)
+                     parts = concatMap (\ir => map (\(_, ps) => (ir, ps)) groups) (filter (\ir => ir.target == t) irs) in
+                 case parts of
+                   [] => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+                   _ => mapOutcome concat $ gatherAll (ownerRows d qh body owner o) parts
+        _ => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)) owners
 
     -- Turn a closed gained-row term of `qh` into a tuple-check probe term ready for `writeTerm`.
     probeOfGained : Definitions R -> (qh : Heading R) -> (kh : Heading R) -> Proj {r = R} [qh] (attributes kh)
