@@ -138,7 +138,7 @@ const Allocation = g.sum(
 		rotating: { weight: g.int4 },
 		adaptive: {}
 	},
-	{ fixed: g.noCheck, rotating: g.noCheck, adaptive: g.noCheck }
+	{ fixed: g.armCheck((a) => g.ge(a.perForm, g.int4.of(0n))), rotating: g.noCheck, adaptive: g.noCheck }
 )
 
 export const Owner = g.mutable(
@@ -340,8 +340,12 @@ if (r._tag === "Success") {
 	console.log(JSON.stringify({ ok: true }))
 } else {
 	const e = r.failure
+	if (e._tag === "DomainRefused") {
+		console.log(JSON.stringify({tag:e._tag, schema:e.schema, domain:e.domain}))
+	} else {
 	const keys = e.violating?.tag === "Confirmed" ? e.violating.rows.map((row) => normalizeKey(row.key)) : []
 	console.log(JSON.stringify({ ok: false, tag: e._tag, constraint: e.constraint ?? null, keys }))
+	}
 }
 `
 
@@ -484,6 +488,25 @@ export const filteredAndSumArmFoldsOnPg19 = property.exhaust(scenarioBox, {
 								]
 							})
 							assert.ok(Str.includes('"ok":true')(replay), `replay+append commits: ${replay}`)
+
+							const refused = yield* call({
+								op: "addEntries",
+								entries: [
+									{
+										ownerId: 1,
+										entryId: 6,
+										tier: 1,
+										note: "invalid allocation",
+										allocation: { tag: "fixed", perForm: -1 }
+									}
+								]
+							})
+							assert.ok(
+								Str.includes('{"tag":"DomainRefused","schema":"FoldLab","domain":"Allocation"}')(
+									refused
+								),
+								refused
+							)
 
 							const afterReplay = yield* rows(
 								member,

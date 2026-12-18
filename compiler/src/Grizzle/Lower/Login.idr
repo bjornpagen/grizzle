@@ -7,7 +7,7 @@
 |||   themselves, and every served principal's contract (Check.Contract.principalContract: claims, policies, scopes and
 |||   opened layers); its fingerprint is that digest's hex (one binding is one contract). N-MIGRATE's apply stores
 |||   exactly this id for each login it serves.
-||| - its domains: every CHECK of every domain the installation creates (each refinement type's and each enumerated type's), with
+||| - its domains: every CHECK of every domain the installation creates (refinements, enumerations and sums), with
 |||   the domain's name, the pair the runtime answers DomainRefused by (a 23514's DATATYPE and CONSTRAINT).
 ||| - its load connections: none unless a principal it serves runs a load, whose count the declaration does not state yet
 |||   (refused at the login until it does).
