@@ -846,17 +846,17 @@ selectLabelsOf path (MkSelectStmt _ body _ _ _) =
     label (SelectTerm _ (Labelled x)) = Done x
     label _ = ice (Unproduced ShapeNotProjecting (SubjectDecl path))
 
-probeKeys : {0 ar : Nat} -> String -> Grizzle.Plan.Statement.Stmt {r} p ar -> Outcome (ProbeOf ar)
-probeKeys _ (MkStmt body@(BodySelect q) adv by _ _) =
+probeKeys : {0 ar : Nat} -> Grizzle.Plan.Statement.Stmt {r} p ar -> Outcome (ProbeOf ar)
+probeKeys (MkStmt body@(BodySelect q) adv by _ _) =
   mapOutcome (\(_, ks) => MkProbeOf q ks adv by) (probeBodyKeys body)
-probeKeys _ _ = ice (Unproduced ShapeNotOneBlock WholeInstallation)
+probeKeys _ = ice (Unproduced ShapeNotOneBlock WholeInstallation)
 
 -- A native foreign key's refusal arm: its planned probe, answering the submitted foreign-key projection no parent row
 -- holds, re-raised as 23503 naming the key.
 fkRefusal : NativeCheck {r} p ar -> Outcome (NativeRefusal (installationEvidence rp) ar)
 fkRefusal c =
   mapOutcome (\pk => MkNativeRefusal ForeignKeyViolation c.probe.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan))
-    (probeKeys "a foreign key's probe" c.probe.probe)
+    (probeKeys c.probe.probe)
 
 -- The changes the planner plans: an insert that skips a submitted row its key already holds (ON CONFLICT DO NOTHING),
 -- accepting it where the stored row is the same (ReplayIdentical's probe, a check) or where the key is the whole row
@@ -877,11 +877,11 @@ plannedChange _ (DeleteByKey _ _) = Done ()
 inputChecksOf : WriteAccess {r} p ar -> Outcome (List (PlStmt (installationEvidence rp) ar))
 inputChecksOf (InsertRows _ _ conflict ccs _) =
   andThen (traverseO (\cc => mapOutcome (\pk => PlCheck (MkCheckSpec CheckViolation cc.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan)))
-                                (probeKeys "an input check" cc.probe)) ccs) $ \checks =>
+                                (probeKeys cc.probe)) ccs) $ \checks =>
   case conflict of
     ReplaceByKey _ pr =>
       mapOutcome (\pk => checks ++ [PlCheck (MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan))])
-        (probeKeys "a put's input keys" pr.probe)
+        (probeKeys pr.probe)
     _ => Done checks
 inputChecksOf _ = Done []
 
@@ -925,22 +925,22 @@ plStmtOf at cap (ChangeStmt _ access st checks) =
       (c :: cs) => andThen (fkRefusal c) (\r => mapOutcome (\rs => PlNative st.sql (byPlan st.advice st.advised) cap (r ::: rs)) (traverseO fkRefusal cs)))))
 plStmtOf _ _ (GuardBeforeEffects v st) =
   mapOutcome (\pk => [PlCheck (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))])
-    (probeKeys "a required row's guard" st)
+    (probeKeys st)
 -- a family append's statements: its owners' lock and advance run for their effect, its positions' check raises 23514
 -- under the sequence's name with the members it refuses
 plStmtOf _ _ (AppendRun _ st) = Done [PlRun st.sql (byPlan st.advice st.advised) NoCapture]
 plStmtOf _ _ (AppendCheck _ v st) =
-  mapOutcome (\pk => [PlCheck (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))]) (probeKeys "a family's positions' check" st)
+  mapOutcome (\pk => [PlCheck (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))]) (probeKeys st)
 -- a call of a stored relation's maintenance: run for its effect, after every change, under its plan's advice
 plStmtOf _ _ (MaintainCall _ st) = Done [PlRun st.sql (byPlan st.advice st.advised) NoCapture]
 -- a unique index's check of an insert runs right after its insert (in planInsert's order: before later inserts' foreign
 -- keys, which would otherwise see a silently skipped parent row and raise 23503 instead of 23505 on the unique index)
 plStmtOf _ _ (ExclusionCheck _ v st) =
   mapOutcome (\pk => [PlCheck (MkCheckSpec RangeConflict v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))])
-    (probeKeys "an exclusion's check" st)
+    (probeKeys st)
 plStmtOf _ _ (UniqueCheck _ pr) =
   mapOutcome (\pk => [PlCheck (MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan))])
-    (probeKeys "a unique index's check" pr.probe)
+    (probeKeys pr.probe)
 
 ||| The body's checks the function runs itself, after every statement, each raising when its SELECT answers any row,
 ||| every violating row's key (its select list's columns, named by the planner) in DETAIL: each replayed insert's probe
@@ -952,7 +952,7 @@ checksOf sts = mapOutcome concat (traverseO one sts)
   where
     one : PlannedStmt {r} p ar -> Outcome (List (CheckSpec (installationEvidence rp) ar))
     one (ChangeStmt _ (InsertRows _ _ (ReplayIdentical pr) _ _) _ _) =
-      mapOutcome (\pk => [MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan)]) (probeKeys "a replayed insert's probe" pr.probe)
+      mapOutcome (\pk => [MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan)]) (probeKeys pr.probe)
     one _ = Done []
 
 stmtOfPlanned : PlannedStmt {r} p ar -> Grizzle.Plan.Statement.Stmt {r} p ar
@@ -1236,8 +1236,8 @@ refusalsOf cs changes env sts probes founded =
         ColFound tp _ => mapOutcome (\w => (propKey (identNameText u), w)) (wireOf env [] (MkWireType tp NoByteBound ContentOpaque))
         ColMissing => ice (Missed (LookupMember MAttribute (SubjectDecl (MkDeclPath DeclConstraint q))))
       NotIdentName _ => ice (Missed (LookupMember MAttribute (SubjectDecl (MkDeclPath DeclConstraint q))))
-    entry : String -> SqlState -> Violation -> Grizzle.Plan.Statement.Stmt {r = rosterOf (envOf cs)} p ar -> Outcome Entry
-    entry what s v st = andThen (probeKeys what st) (\pk => let l ::: ls = pk.keys in case relationNamed cs v.owner of
+    entry : SqlState -> Violation -> Grizzle.Plan.Statement.Stmt {r = rosterOf (envOf cs)} p ar -> Outcome Entry
+    entry s v st = andThen (probeKeys st) (\pk => let l ::: ls = pk.keys in case relationNamed cs v.owner of
       Found r => andThen (column r v.owner l) (\c => mapOutcome (\cs' => (s, identText v.name, violatedId v.ref, c ::: cs'))
                    (traverseO (column r v.owner) ls))
       Missing => case v.ref of
@@ -1259,28 +1259,24 @@ refusalsOf cs changes env sts probes founded =
       _ => q == relRefName c.target
     written : Decl (envOf cs) KRelation -> Bool
     written r = any (writes (declName (envOf cs) r)) changes
-    patternTag : (String, CheckPred) -> List String
-    patternTag (tag, PredCheck _) = [tag]
-    patternTag _ = []
-    patternTags : {0 r : Decl (envOf cs) KRelation} -> Column cs r -> List (IdentName, String)
+    patternTags : {0 r : Decl (envOf cs) KRelation} -> Column cs r -> Outcome (List (IdentName, IdentName))
     patternTags c = case (columnType cs c, columnFacts cs c) of
-      (TyText, TextFacts t) => map (\tag => (columnName cs c, tag)) (concatMap patternTag (textChecks t))
-      _ => []
+      (TyText, TextFacts t) => mapOutcome (map (\tag => (columnName cs c, tag))) (columnPatternNames t)
+      _ => Done []
     patternsFor : Decl (envOf cs) KRelation -> Outcome (List (RefusalSpec ev k))
     patternsFor r =
       let q = declName (envOf cs) r
           t = declIdent (envOf cs) r
           MkNonEmpty col cols = primaryKey cs r in
-      case concatMap patternTags (neToList (columns cs r)) of
+      andThen (traverseO patternTags (neToList (columns cs r))) $ \groups =>
+      case concat groups of
         [] => Done []
-        tags => andThen (keyCol col) (\c => andThen (traverseO keyCol cols) (\rest =>
-          traverseO (\(field, tag) => case author tag of
-            Missing => ice (Missed (LookupMember MAttribute (SubjectRelation q)))
-            Found suffix =>
-              let name = columnCheckIdent t field suffix
-                  cid = "column " ++ q.schema.schemaText ++ "." ++ identNameText t ++ "." ++ identNameText field ++ " " ++ tag in
-              Done (MkRefusalSpec (checkSqlstate CheckViolation) (identText name) cid (c ::: rest)
-                (ViolatingColumn q.schema.schemaText (identNameText t)))) tags))
+        tags => andThen (keyCol col) (\c => mapOutcome (\rest =>
+          map (\(field, tag) =>
+            let name = columnCheckIdent t field tag
+                cid = "column " ++ q.schema.schemaText ++ "." ++ identNameText t ++ "." ++ identNameText field ++ " " ++ identNameText tag in
+            MkRefusalSpec (checkSqlstate CheckViolation) (identText name) cid (c ::: rest) (ViolatingColumn q)) tags)
+          (traverseO keyCol cols))
     -- A child can need new coverage or a parent can withdraw it. The server checks PERIOD
     -- across all parents at commit. Its localized DETAIL is not a typed child key.
     affects : PeriodReference cs -> Write.Change (rosterOf (envOf cs)) ls -> Bool
@@ -1304,7 +1300,7 @@ refusalsOf cs changes env sts probes founded =
           cid = constraintId (ConstraintDecl (declName (envOf cs) ref.constraint)) in
       andThen (keyCol col) (\c => mapOutcome (\rest =>
         MkRefusalSpec (conditionSqlstate ForeignKeyViolation) (identText name) cid (c ::: rest)
-          (ViolatingPeriod child.schema.schemaText)) (traverseO keyCol cols))
+          (ViolatingPeriod child)) (traverseO keyCol cols))
     -- An update or delete by key: its unheld keys (P0002) and its doubled keys (21000), each its own refusal under the
     -- key constraint, keyed by the relation's key columns.
     keyed : KeyedRefusals -> Outcome (List Entry)
@@ -1316,25 +1312,25 @@ refusalsOf cs changes env sts probes founded =
                , (checkSqlstate (KeyRefused KeyTwice), identText rs.twice.name, "twice " ++ violatedId rs.twice.ref, c ::: cs') ]))
     replay : WriteAccess {r = rosterOf (envOf cs)} p ar -> Outcome (List Entry)
     replay (InsertRows _ _ (ReplayIdentical pr) _ _) =
-      mapOutcome (\e => [e]) (entry "a replayed insert's probe" (checkSqlstate KeyConflict) pr.violation pr.probe)
+      mapOutcome (\e => [e]) (entry (checkSqlstate KeyConflict) pr.violation pr.probe)
     replay (InsertRows _ _ (ReplaceByKey _ pr) _ _) =
-      mapOutcome (\e => [e]) (entry "a put's input keys" (checkSqlstate KeyConflict) pr.violation pr.probe)
+      mapOutcome (\e => [e]) (entry (checkSqlstate KeyConflict) pr.violation pr.probe)
     replay (UpdateByKey _ _ rs) = keyed rs
     replay (DeleteByKey _ rs) = keyed rs
     replay _ = Done []
     input : WriteAccess {r = rosterOf (envOf cs)} p ar -> Outcome (List Entry)
     input (InsertRows _ _ _ ccs _) =
-      traverseO (\cc => entry "an input check" (checkSqlstate CheckViolation) cc.violation cc.probe) ccs
+      traverseO (\cc => entry (checkSqlstate CheckViolation) cc.violation cc.probe) ccs
     input _ = Done []
     probe : PlannedProbe {r = rosterOf (envOf cs)} p ar -> Outcome Entry
-    probe pr = entry "a commit-time probe" (checkSqlstate CheckViolation) pr.violation pr.probe
+    probe pr = entry (checkSqlstate CheckViolation) pr.violation pr.probe
     one : PlannedStmt {r = rosterOf (envOf cs)} p ar -> Outcome (List Entry)
-    one (GuardBeforeEffects v st) = mapOutcome (\e => [e]) (entry "a required row's guard" (checkSqlstate CheckViolation) v st)
-    one (AppendCheck _ v st) = mapOutcome (\e => [e]) (entry "a family's positions' check" (checkSqlstate CheckViolation) v st)
-    one (ExclusionCheck _ v st) = mapOutcome (\e => [e]) (entry "an exclusion's check" (checkSqlstate RangeConflict) v st)
-    one (UniqueCheck _ pr) = mapOutcome (\e => [e]) (entry "a unique index's check" (checkSqlstate KeyConflict) pr.violation pr.probe)
+    one (GuardBeforeEffects v st) = mapOutcome (\e => [e]) (entry (checkSqlstate CheckViolation) v st)
+    one (AppendCheck _ v st) = mapOutcome (\e => [e]) (entry (checkSqlstate CheckViolation) v st)
+    one (ExclusionCheck _ v st) = mapOutcome (\e => [e]) (entry (checkSqlstate RangeConflict) v st)
+    one (UniqueCheck _ pr) = mapOutcome (\e => [e]) (entry (checkSqlstate KeyConflict) pr.violation pr.probe)
     one (ChangeStmt _ access _ checks) =
-      andThen (traverseO (\c => entry "a foreign key's probe" (conditionSqlstate ForeignKeyViolation) c.probe.violation c.probe.probe) checks)
+      andThen (traverseO (\c => entry (conditionSqlstate ForeignKeyViolation) c.probe.violation c.probe.probe) checks)
         (\fks => andThen (input access) (\ccs => mapOutcome (\rs => ccs ++ fks ++ rs) (replay access)))
     one _ = Done []
     go : List Entry -> List Entry -> Outcome (List (RefusalSpec ev k))
@@ -1581,7 +1577,7 @@ judgesOf root advice at writers binds fps probes = traverseO one probes
                                          (OwnRelation q _, _) => [q]
                                          _ => []) pr.probe.occurrences)
     one : PlannedProbe {r} p ar -> Outcome (FnCheck (installationEvidence rp) ar, List JudgedFn)
-    one pr = andThen (probeKeys "a commit-time probe" pr.probe) $ \pk => case readsOf pr of
+    one pr = andThen (probeKeys pr.probe) $ \pk => case readsOf pr of
      [] => Done (RunCheck (MkCheckSpec CheckViolation pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan)), [])
      reads =>
       -- the judge binds exactly the parameters its probe reads (Sql.Reparam), each at its place among them, so its arity
@@ -2574,7 +2570,7 @@ referencedSchemaUsage root userSchemas roles programs bundledWriters claims exis
 
     refusalStmts : List (RefusalSpec ev k) -> List (Stmt ev)
     refusalStmts = concatMap (\r => case r.violating of
-      ViolatingColumn _ _ => []
+      ViolatingColumn _ => []
       ViolatingPeriod _ => []
       ViolatingFromDetail => []
       ViolatingFromRead sp => [sp.statement])

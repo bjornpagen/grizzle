@@ -129,8 +129,8 @@ programValue p logins = valueOf (shape p)
               , ("keyJson", jsonRecordEncoder (forget r.key)) ]
       where
         violatingExpr : ViolatingSpec ev (length (input p)) -> TsExpr
-        violatingExpr (ViolatingColumn s t) = EObject [("tag", EString "Column"), ("schema", EString s), ("table", EString t)]
-        violatingExpr (ViolatingPeriod s) = EObject [("tag", EString "Period"), ("schema", EString s)]
+        violatingExpr (ViolatingColumn q) = EObject [("tag", EString "Column"), ("schema", EString q.schema.schemaText), ("table", EString q.name.userNameText)]
+        violatingExpr (ViolatingPeriod q) = EObject [("tag", EString "Period"), ("schema", EString q.schema.schemaText)]
         violatingExpr ViolatingFromDetail = EObject [("tag", EString "Detail"), ("decode", violatingDetail r.key)]
         violatingExpr (ViolatingFromRead ps) =
           EObject [("tag", EString "Read"), ("prepared", prepared m ms ps), ("decode", violatingRow r.key)]

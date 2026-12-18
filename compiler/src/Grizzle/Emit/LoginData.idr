@@ -38,8 +38,8 @@ formJson (BidirectionalSpec f a l b _) =
 formJson (PositionedSpec at) = JObject [("tag", jstr "Positioned"), ("at", prepared at)]
 
 violatingJson : ViolatingSpec ev k -> Json
-violatingJson (ViolatingColumn s t) = JObject [("tag", jstr "Column"), ("schema", jstr s), ("table", jstr t)]
-violatingJson (ViolatingPeriod s) = JObject [("tag", jstr "Period"), ("schema", jstr s)]
+violatingJson (ViolatingColumn q) = JObject [("tag", jstr "Column"), ("schema", jstr q.schema.schemaText), ("table", jstr q.name.userNameText)]
+violatingJson (ViolatingPeriod q) = JObject [("tag", jstr "Period"), ("schema", jstr q.schema.schemaText)]
 violatingJson ViolatingFromDetail = JObject [("tag", jstr "Detail")]
 violatingJson (ViolatingFromRead sp) = JObject [("tag", jstr "Read"), ("prepared", prepared sp)]
 

@@ -128,6 +128,12 @@ textChecks t =
       Included => []
       _ => [(tag j, PredCheck (EBinOp OpRegexMatch EDomainValue (ELit (LitAscii (patternAre pat)))))]
 
+||| The pattern labels used for this column after the DDL eliminates universal patterns.
+export
+columnPatternNames : CheckedText -> Outcome (List IdentName)
+columnPatternNames t =
+  traverseO user (concatMap (\(tag, pr) => case pr of { PredCheck _ => [tag]; _ => [] }) (textChecks t))
+
 -- A natural is an int8 of at least 0: VALUE >= 0.
 naturalFloor : CheckPred
 naturalFloor = PredCheck (EBinOp OpGte EDomainValue (ELit (LitInt 0)))
