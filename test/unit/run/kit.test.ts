@@ -447,3 +447,93 @@ export const aReadBacksArraysInTheCallsRowReadBackAsItsRows = property.explore(b
 	kept: [],
 	kills: []
 })
+
+/** PostgreSQL 19 daterange_out and range_send, including the ISO era suffix and leap day. */
+export const finiteDateRangeFitsThePostgresWire = property.exhaust(
+	finite((source) =>
+		source.draw(
+			element([
+				{
+					text: '["0001-12-31 BC",0001-01-01)',
+					start: -719163,
+					end: -719162,
+					hex: "0200000004fff4dbf800000004fff4dbf9"
+				},
+				{
+					text: "[2000-01-01,2000-01-02)",
+					start: 10957,
+					end: 10958,
+					hex: "0200000004000000000000000400000001"
+				},
+				{
+					text: "[2024-02-29,2024-03-01)",
+					start: 19782,
+					end: 19783,
+					hex: "020000000400002279000000040000227a"
+				}
+			])
+		)
+	),
+	{
+		needs: {},
+		situations: [],
+		check:
+			() =>
+			({ text, start, end, hex }) =>
+				Effect.sync(() => {
+					const value = { start, end }
+					assert.deepEqual(wire.dateRange(text), value, "the cell preserves both days")
+					assert.equal(
+						wire.writeDateRange(value).toHex(),
+						hex,
+						"the binary value matches range_send"
+					)
+					assert.deepEqual(
+						kit.encode(17, (c) => c.dateRange(value, [])),
+						{ tag: "Encoded", value: text },
+						"the text of both finite dates"
+					)
+					assert.deepEqual(
+						json.decode(17, (c) => c.dateRange(json.of.dateRange(value), [])),
+						{ tag: "Encoded", value },
+						"the ISO JSON endpoints"
+					)
+					assert.equal(
+						kit.encode(16, (c) => c.dateRange(value, [])).tag,
+						"InputRefused",
+						"charge the complete binary value"
+					)
+					for (const invalid of [
+						{ start, end: start },
+						{ start: end, end: start },
+						{ start: start + 0.5, end }
+					]) {
+						assert.equal(
+							kit.encode(17, (c) => c.dateRange(invalid, [])).tag,
+							"InputRefused",
+							"require ordered whole days"
+						)
+					}
+					for (const invalid of [
+						"empty",
+						"(,)",
+						"[2000-01-01,2000-01-02]",
+						"[2000-02-30,2000-03-01)",
+						"[2000-01-01,2000-01-01)"
+					]) {
+						assert.throws(
+							() => wire.dateRange(invalid),
+							wire.WireUnreadable,
+							"refuse a noncanonical or empty range"
+						)
+					}
+				}),
+		oracle: {
+			kind: "specification",
+			name: "PostgreSQL 19's canonical daterange output and its binary range_send"
+		},
+		box: "one day across the BC boundary, at the PostgreSQL epoch and on leap day",
+		kept: [],
+		kills: []
+	}
+)

@@ -61,6 +61,10 @@ mutual
   jsonSchema (Scalar (WNumeric NumericIntegral)) = JObject [("type", JString "integer")]
   jsonSchema (Scalar (WNumeric _)) = JObject [("type", JString "number")]
   jsonSchema (Scalar WTimestamp) = JObject [("type", JString "string"), ("description", JString "YYYY-MM-DD HH:MM:SS.ffffff, UTC")]
+  jsonSchema (Scalar WDateRange) =
+    let endpoint = JObject [("type", JString "string"), ("format", JString "date")] in
+    JObject [ ("type", JString "object"), ("properties", JObject [("start", endpoint), ("end", endpoint)])
+            , ("required", JArray [JString "start", JString "end"]), ("additionalProperties", JBool False) ]
   jsonSchema (Scalar WDate)      = JObject [("type", JString "string"), ("format", JString "date")]
   jsonSchema (Scalar WUuid)      = JObject [("type", JString "string"), ("format", JString "uuid")]
   jsonSchema (Scalar WInet)      = JObject [("type", JString "string")]

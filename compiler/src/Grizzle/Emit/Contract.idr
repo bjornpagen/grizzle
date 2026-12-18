@@ -31,7 +31,7 @@ import Grizzle.Emit.TsAst
 ||| PostgreSQL's cast round it.
 public export
 data WireScalar
-  = WBool | WInt2 | WInt4 | WInt8 | WNatural | WFloat4 | WFloat8 | WNumeric NumericPrecision | WTimestamp | WDate
+  = WBool | WInt2 | WInt4 | WInt8 | WNatural | WFloat4 | WFloat8 | WNumeric NumericPrecision | WTimestamp | WDate | WDateRange
   | WUuid | WInet | WCidr | WMoney | WSha256
 
 ||| Whether an encoder checks a text's NFC form (NFC quick check, ASCII fast path) or the compile proved it.

@@ -202,6 +202,10 @@ verifier.cases[i].verdictOf(mode, explain: string): PlanVerdict // from EXPLAIN 
   reader per scalar under the same checks, `record`, `array`, `sum` (by member `tag`), `page` and
   `pageBidirectional`; writers `of.<type>`, `object`, `array`, `page`, and `canonical` (the claims' JSON). Dates and
   timestamps travel as PostgreSQL's ISO text, bytes as base64 in its one spelling, numbers as their text.
+- **Date ranges.** The client represents a finite half-open `daterange` as `{ readonly start: number, readonly end: number }`
+  in days since 1970-01-01. JSON uses the same two required fields with PostgreSQL ISO dates. The range includes
+  `start` and excludes `end`. Both must be finite whole dates with `start < end`. PostgreSQL text uses `[start,end)`
+  with quoted BC bounds. Binary COPY uses the inclusive-lower flag and two length-prefixed binary dates.
 - Codecs keep no state between calls.
 
 ## Protocols

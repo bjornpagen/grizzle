@@ -50,6 +50,7 @@ export interface JsonCheck {
 	readonly numericIntegral: (json: Json, path: Path) => bigint
 	readonly bool: (json: Json, path: Path) => boolean
 	readonly date: (json: Json, path: Path) => number
+	readonly dateRange: (json: Json, path: Path) => calendar.DateRange
 	readonly timestamp: (json: Json, path: Path) => bigint
 	readonly uuid: (json: Json, path: Path) => string
 	readonly inet: (json: Json, path: Path) => string
@@ -130,6 +131,11 @@ const integerOf = (json: Json, path: Path): number => {
 	return Number.isSafeInteger(value) ? value : refuse(path, "an integer")
 }
 
+const dateOf = (json: Json, path: Path): number =>
+	Option.getOrElse(calendar.dateFromText(stringOf(json, path)), () =>
+		refuse(path, "a date, YYYY-MM-DD")
+	)
+
 const base64Of = (json: Json, path: Path): Uint8Array => {
 	const text = stringOf(json, path)
 	let bytes: Uint8Array
@@ -199,13 +205,14 @@ const readerOf = (budget: { spent: number; readonly max: number }): JsonCheck =>
 		numericIntegral: (json, path) => v.numericIntegral(exactInteger(json, path), path),
 		bool: (json, path) =>
 			v.bool(typeof json === "boolean" ? json : refuse(path, "a boolean"), path),
-		date: (json, path) =>
-			v.date(
-				Option.getOrElse(calendar.dateFromText(stringOf(json, path)), () =>
-					refuse(path, "a date, YYYY-MM-DD")
-				),
-				path
-			),
+		date: (json, path) => v.date(dateOf(json, path), path),
+		dateRange: (json, path) => {
+			if (objectOf(json, path).members.size !== 2) {
+				return refuse(path, "a range with exactly start and end")
+			}
+			const read = (name: string) => dateOf(memberOf(json, name, path), Arr.append(path, name))
+			return v.dateRange({ start: read("start"), end: read("end") }, path)
+		},
 		timestamp: (json, path) =>
 			v.timestamp(
 				Option.getOrElse(calendar.timestampFromText(stringOf(json, path)), () =>
@@ -336,6 +343,11 @@ export const of = Object.freeze({
 	numericIntegral: (value: bigint): Json => jsonNumber(value.toString()),
 	bool: (value: boolean): Json => value,
 	date: (days: number): Json => keyPart.date(days),
+	dateRange: (value: calendar.DateRange): Json =>
+		jsonObject([
+			["start", keyPart.date(value.start)],
+			["end", keyPart.date(value.end)]
+		]),
 	timestamp: (micros: bigint): Json => keyPart.timestamp(micros),
 	uuid: (value: string): Json => value,
 	inet: (value: string): Json => value,

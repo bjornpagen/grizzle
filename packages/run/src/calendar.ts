@@ -60,6 +60,21 @@ const civilText = (days: bigint, clock: string): string => {
 
 export const dateOf = (days: number): string => civilText(BigInt(days), "")
 
+/** A non-empty finite PostgreSQL daterange, measured in epoch days. The upper endpoint is exclusive. */
+export interface DateRange {
+	readonly start: number
+	readonly end: number
+}
+
+const dateBound = (days: number): string => {
+	const text = dateOf(days)
+	return Str.endsWith(" BC")(text) ? `"${text}"` : text
+}
+
+/** The range output function quotes dates containing a space, including every BC date. */
+export const dateRangeOf = (value: DateRange): string =>
+	`[${dateBound(value.start)},${dateBound(value.end)})`
+
 /** Microseconds since the Unix epoch as UTC ISO text with all six fractional digits. */
 export const timestampOf = (micros: bigint): string => {
 	const days = (micros >= 0n ? micros : micros - microsPerDay + 1n) / microsPerDay

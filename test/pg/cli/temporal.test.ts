@@ -7,6 +7,9 @@ import { Database, Template } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, FileSystem, String as Str } from "effect"
 import {
 	asSuperuser,
+	node,
+	printedJson,
+	jsonOf,
 	copied,
 	dropRoles,
 	grizzle,
@@ -45,6 +48,24 @@ const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: s
 	yield* copied(`${fixture}/temporal.schema.ts`, `${dir}/temporal.schema.ts`)
 	yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
 })
+
+const clientProgram = Arr.join(
+	[
+		`import { Effect } from "effect"`,
+		`import * as G from "@bjornpagen/grizzle/run"`,
+		`import * as T from "./temporal.schema.g.js"`,
+		`const call = op => Effect.runPromise(Effect.result(op).pipe(G.Deadline.within("20 seconds"), Effect.provide(G.NodeDb.layer({ login: T.calendaruser, deploymentId: "temporal", reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }, credential: { tag: "Peer" }, host: { tag: "LongLived" } }))))`,
+		`const p=G.principal(T.calendaruser.roles.agent,{})`,
+		`const write=async(op,row)=> { const r=await call(G.write(op,{rows:[row]},p));return r._tag==="Success" ? "ok":r.failure._tag }`,
+		`const account=8n,id=10n,span={start:19781,end:19784},stay={start:19782,end:19783}`,
+		`const publish=await write(T.publish,{id,account,span})`,
+		`const book=await write(T.book,{id,account,stay})`,
+		`const invalid=await write(T.book,{id:11n,account,stay:{start:19782,end:19782}})`,
+		`const received=await call(G.read(T.bookings,{id},p))`,
+		`console.log(JSON.stringify({publish,book,invalid,rows:received._tag==="Success"?received.success:received.failure._tag},(_,v)=>typeof v==="bigint"?String(v):v))`
+	],
+	"\n"
+)
 
 const sequence = (checkoutRoot: string, member: Parameters<typeof client>[0], database: string) =>
 	Effect.scoped(
@@ -144,6 +165,18 @@ const sequence = (checkoutRoot: string, member: Parameters<typeof client>[0], da
 				yield* query(c, `SELECT count(*) FROM ${bookings}`),
 				["1"],
 				"only the covered booking remains"
+			)
+			const answer = yield* node(dir, clientProgram, [], member, database, asSuperuser)
+			assert.equal(answer.status, 0, Arr.join(answer.lines, "; "))
+			assert.deepEqual(
+				printedJson(answer),
+				jsonOf({
+					publish: "ok",
+					book: "ok",
+					invalid: "InputRefused",
+					rows: [{ account: "8", stay: { start: 19782, end: 19783 } }]
+				}),
+				"the generated login writes and reads a leap day with an exclusive end"
 			)
 		})
 	)

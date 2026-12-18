@@ -46,7 +46,7 @@ importSpecifier Edge    = "@bjornpagen/grizzle/edge"
 public export
 data FixedTag
   = TagBool | TagInt2 | TagInt4 | TagInt8 | TagNatural | TagFloat4 | TagFloat8 | TagNumeric | TagNumericIntegral
-  | TagTimestamp | TagDate | TagUuid | TagInet | TagCidr | TagMoney | TagSha256
+  | TagTimestamp | TagDate | TagDateRange | TagUuid | TagInet | TagCidr | TagMoney | TagSha256
 
 ||| A wire type's one name in every kit: a fixed scalar, a text, bytes, or a vector.
 public export
@@ -65,6 +65,7 @@ fixedName TagNumeric   = "numeric"
 fixedName TagNumericIntegral = "numericIntegral"
 fixedName TagTimestamp = "timestamp"
 fixedName TagDate      = "date"
+fixedName TagDateRange = "dateRange"
 fixedName TagUuid      = "uuid"
 fixedName TagInet      = "inet"
 fixedName TagCidr      = "cidr"
@@ -82,7 +83,7 @@ export
 allFixed : List FixedTag
 allFixed =
   [ TagBool, TagInt2, TagInt4, TagInt8, TagNatural, TagFloat4, TagFloat8, TagNumeric, TagNumericIntegral, TagTimestamp
-  , TagDate, TagUuid, TagInet, TagCidr, TagMoney, TagSha256 ]
+  , TagDate, TagDateRange, TagUuid, TagInet, TagCidr, TagMoney, TagSha256 ]
 
 export
 allRead : List ReadTag
@@ -267,6 +268,7 @@ data BinaryWriter : FixedTag -> Type where
   BinNumericIntegral : BinaryWriter TagNumericIntegral
   BinTimestamp : BinaryWriter TagTimestamp
   BinDate      : BinaryWriter TagDate
+  BinDateRange : BinaryWriter TagDateRange
   BinUuid      : BinaryWriter TagUuid
   BinSha256    : BinaryWriter TagSha256
 
@@ -289,6 +291,7 @@ binaryWriter TagNumeric   = Writes BinNumeric
 binaryWriter TagNumericIntegral = Writes BinNumericIntegral
 binaryWriter TagTimestamp = Writes BinTimestamp
 binaryWriter TagDate      = Writes BinDate
+binaryWriter TagDateRange = Writes BinDateRange
 binaryWriter TagUuid      = Writes BinUuid
 binaryWriter TagSha256    = Writes BinSha256
 binaryWriter TagInet      = NoBinary

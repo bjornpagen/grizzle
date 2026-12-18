@@ -265,6 +265,23 @@ export const numeric = (cell: string): Decimal => {
 export const date = (cell: string): number =>
 	Option.getOrThrowWith(calendar.dateFromText(cell), () => unreadable(`not an ISO date: ${cell}`))
 
+const endpoint = (bound: string): number =>
+	date(Str.startsWith('"')(bound) && Str.endsWith('"')(bound) ? Str.slice(1, -1)(bound) : bound)
+
+/** PostgreSQL emits the discrete canonical [start,end) range. Compare its complete spelling
+ * to reject a missing bound, an invalid flag or noncanonical quoting. */
+export const dateRange = (cell: string): calendar.DateRange => {
+	const bounds = Str.split(",")(Str.slice(1, -1)(cell))
+	if (bounds.length !== 2 || bounds[1] === undefined) {
+		throw unreadable("expected two date bounds")
+	}
+	const value = { start: endpoint(bounds[0]), end: endpoint(bounds[1]) }
+	if (value.start >= value.end || cell !== calendar.dateRangeOf(value)) {
+		throw unreadable("expected a finite, nonempty, half-open date range")
+	}
+	return value
+}
+
 /** A timestamptz result includes +00 under the login's UTC setting. Cursor text omits it. */
 const utcSuffix = regex("([0-9])\\+00( BC)?$")
 
@@ -372,6 +389,16 @@ export const writeFloat4 = (value: number): Uint8Array => {
 /** A `date`'s binary form from days since the Unix epoch. */
 export const writeDate = (days: number): Uint8Array =>
 	fixed(4, (v) => v.setInt32(0, days - pgEpochDays))
+
+/** PostgreSQL range_send writes the inclusive-lower flag, then two length-prefixed date_send values. */
+export const writeDateRange = (value: calendar.DateRange): Uint8Array =>
+	fixed(17, (v) => {
+		v.setUint8(0, 2)
+		v.setInt32(1, 4)
+		v.setInt32(5, value.start - pgEpochDays)
+		v.setInt32(9, 4)
+		v.setInt32(13, value.end - pgEpochDays)
+	})
 
 /** A `float8`'s binary form. */
 export const writeFloat8 = (value: number): Uint8Array =>
