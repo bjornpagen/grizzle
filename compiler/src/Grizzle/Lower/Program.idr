@@ -866,7 +866,9 @@ plannedChange : JsonPath -> WriteAccess {r} p ar -> Outcome ()
 plannedChange _ (InsertRows _ _ IdenticalByKey _ _) = Done ()
 plannedChange _ (InsertRows _ _ (ReplayIdentical _) _ _) = Done ()
 plannedChange _ (InsertRows _ _ (ReplaceByKey _ _) _ _) = Done ()
-plannedChange at (InsertRows _ _ FirstWriterWins _ _) = notYet at FirstWriterWinsReadBack
+-- ON CONFLICT DO NOTHING leaves the winner intact. The program's subsequent read-back
+-- observes it in a new READ COMMITTED statement after any competing inserter resolves.
+plannedChange _ (InsertRows _ _ FirstWriterWins _ _) = Done ()
 plannedChange _ (UpdateByKey _ _ _) = Done ()
 plannedChange _ (DeleteByKey _ _) = Done ()
 

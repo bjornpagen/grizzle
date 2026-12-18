@@ -505,6 +505,8 @@ data RawConstraint : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (R
   RTuple : (r : Fin h.roster.counts.nRelations) -> TupleCheck (index r rels).heading -> RawConstraint h rels us
   ||| A dense sequence owning a position column: held by the column's stamp, so no write can break it.
   RDenseSequence : (r : Fin h.roster.counts.nRelations) -> Fin (Arity (index r rels).heading) -> RawConstraint h rels us
+  ||| Primary-key conflicts retain the first inserted tuple for the program's read-back.
+  RFirstWriter : (r : Fin h.roster.counts.nRelations) -> RawConstraint h rels us
   ||| A tuple constraint over a derived relation its body proves (Check.Schema.TupleConstraint): no write breaks it, so
   ||| nothing checks it.
   RProvedTuple : (r : Fin h.roster.counts.nRelations) -> RawConstraint h rels us
@@ -1205,11 +1207,15 @@ eraserOf s g = case lockGroupRetention s g of
   GroupErasable _ _ by => Found by
   GroupKept => Missing
 
-||| Whether the relation's key is first-writer-wins. A first-writer-wins key is refused (not decided yet), so no
-||| admitted relation holds one.
+||| A declared first-writer key keeps the existing tuple on a conflict. Only insert-only relations qualify.
 export
 firstWriterWins : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Bool
-firstWriterWins _ _ = False
+firstWriterWins s r = any keeps (toList s.constraints)
+  where
+    keeps : ConstraintEntry s.envBase s.relations s.uniques -> Bool
+    keeps entry = case entry.role of
+      RFirstWriter k => k == slotIn r
+      _ => False
 
 --------------------------------------------------------------------------------
 -- Constraints
@@ -1416,6 +1422,8 @@ data ConstraintRole : CheckedSchema -> Type where
   TupleOf : (r : Decl (envOf s) KRelation) -> TupleCheck (heading (envOf s) r) -> ConstraintRole s
   ||| A dense sequence owning a position column, held by its stamp: no write breaks it, so nothing checks it.
   DenseSequenceOf : (r : Decl (envOf s) KRelation) -> Column s r -> ConstraintRole s
+  ||| Primary-key conflicts retain the first inserted tuple for the program's read-back.
+  FirstWriterOf : (r : Decl (envOf s) KRelation) -> ConstraintRole s
   ||| A tuple constraint over a derived relation its body proves: no write breaks it, so nothing checks it.
   ProvedTupleOf : (r : Decl (envOf s) KRelation) -> ConstraintRole s
   ||| A tuple constraint over a derived relation its body does not prove: a commit-time probe of each write's arriving
@@ -1453,6 +1461,7 @@ constraintRole s d = case (index (slotIn d) s.constraints).role of
   RImportReference c p ps => ImportReferenceOf (slotDecl c) (slotDecl p) (pairsOf (slotDecl c) (slotDecl p) ps)
   RTuple r t => TupleOf (slotDecl r) (tupleAt s (slotDecl r) t)
   RDenseSequence r c => DenseSequenceOf (slotDecl r) (MkColumn (slotDecl r) c)
+  RFirstWriter r => FirstWriterOf (slotDecl r)
   RProvedTuple r => ProvedTupleOf (slotDecl r)
   RProbedTuple r t => ProbedTupleOf (slotDecl r) (tupleAt s (slotDecl r) t)
   RPartialKey r cs t => PartialKeyOf (slotDecl r) (neMap (MkColumn (slotDecl r)) cs) (tupleAt s (slotDecl r) t)
@@ -1490,6 +1499,7 @@ allInclusions s = concatMap one (toList (zip (allFinsLinear s.envBase.roster.cou
       ROverlapKey _ _ => []
       RTuple _ _ => []
       RDenseSequence _ _ => []
+      RFirstWriter _ => []
       RProvedTuple _ => []
       RPartialKey _ _ _ => []
       RProbedTuple _ _ => []
@@ -1604,6 +1614,7 @@ uniqueIndexesOf s r =
       ImportReferenceOf _ _ _ => []
       TupleOf _ _ => []
       DenseSequenceOf _ _ => []
+      FirstWriterOf _ => []
       ProvedTupleOf _ => []
       ProbedTupleOf _ _ => []
       SequenceOf _ => []
@@ -3776,6 +3787,8 @@ data Decided : (0 r : Roster) -> Type where
   DTuple : (relation : QualName) -> (constraint : QualName) -> (at : JsonPath) -> ExprDesc -> (Decided r)
   ||| A dense sequence owning its relation's position attribute.
   DDenseSequence : (relation : QualName) -> (attribute : Name) -> (Decided r)
+  ||| Primary-key conflicts retain the first inserted tuple for the program's read-back.
+  DFirstWriter : (relation : QualName) -> Decided r
   ||| A tuple constraint over a derived relation its body proves.
   DProvedTuple : (relation : QualName) -> (Decided r)
   ||| A tuple constraint over a derived relation its body does not prove, its predicate row-local, typed over the
@@ -4201,7 +4214,11 @@ checkConstraint kl keys declared layers refs keyed sequences l cn p k =
         Accepted fd => Done (DFold fd)
         Declined rs => Refused rs
     RuleHierarchy m slots root w => checkHierarchy kl declared layers refs (MkQualName l cn) p m slots root w
-    RuleFirstWriterWinsKey _ => refuse [refuseAt rp (NotImplemented ConstraintOtherThanKeyOrInclusion)]
+    RuleFirstWriterWinsKey r => case relationIn layers r.text of
+      Missing => refuse [refuseAt (rp ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation r.text NoNearest)]
+      Found (rel, rd) => case rd.definition of
+        DefinitionBase _ (WriteInsertOnly _) _ => Done (DFirstWriter rel)
+        _ => refuse [refuseAt rp (NotImplemented PlanFirstWriterWins)]
 
 -- The relations a constraint's rule names, each at its node under the rule.
 -- The relations a constraint's rule names on its sides, each at its node under the rule (a denial's body is refused
@@ -4432,6 +4449,7 @@ nativesOf h ds rels decided = outcomes (concatMap one decided)
       DImportReference _ _ _ => []
       DTuple _ _ _ _ => []
       DDenseSequence _ _ => []
+      DFirstWriter _ => []
       DProvedTuple _ => []
       DProbedTuple _ _ _ _ => []
       DPartialKey _ _ _ _ _ => []
@@ -4498,6 +4516,7 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
       DTuple r c at pr => tupleEntry RTuple x.disclosure r c at pr
       DDenseSequence r a => andThen (relationSlot h ds r) (\ri =>
         mapOutcome (\c => MkConstraintEntry (RDenseSequence ri c) x.disclosure) (slotOf (index ri rels).heading a.text))
+      DFirstWriter r => mapOutcome (\ri => MkConstraintEntry (RFirstWriter ri) x.disclosure) (relationSlot h ds r)
       DProvedTuple r => mapOutcome (\ri => MkConstraintEntry (RProvedTuple ri) x.disclosure) (relationSlot h ds r)
       DProbedTuple r c at pr => tupleEntry RProbedTuple x.disclosure r c at pr
       DPartialKey r cols c at sel => andThen (relationSlot h ds r) (\ri =>

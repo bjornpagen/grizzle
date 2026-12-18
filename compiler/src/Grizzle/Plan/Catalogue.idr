@@ -1756,6 +1756,7 @@ record ForeignKeyReady {0 r : Roster} (0 s : CheckedSchema) where
 ||| How an insert meets a stored row of its key: the relation stores nothing beyond its key (a row of the key is the
 ||| submitted row), or the probe of the submitted keys whose stored row differs on some column.
 data ConflictReady : {0 r : Roster} -> (0 s : CheckedSchema) -> Type where
+  KeepFirst : ConflictReady {r} s
   KeyAlone : ConflictReady {r} s
   ReplayProbe : ProbeTerm {r} s -> ConflictReady {r} s
   ReplaceProbe : List1 AttrName -> ProbeTerm {r} s -> ConflictReady {r} s
@@ -1974,7 +1975,6 @@ replayedColumns th given key = map fst (filter (\(p, a) => not (elem p key) && e
 insertReady : Dependencies -> DeclaredScans -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf cs)) -> JsonPath -> DeclPath -> Nat -> ChangeFact -> (Change (rosterOf (envOf cs)) [])
            -> Outcome (InsertReady {r = rosterOf (envOf cs)} cs)
 insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) of
-  (InsertOp FirstWriterWins, _, _) => refuseAt at (NotImplemented PlanFirstWriterWins)
   (UpdateOp, _, _) => Internal (MkIce InPlanCatalogue (Unproduced (ShapeWriteOp Update) (SubjectDecl path)))
   (DeleteOp, _, _) => Internal (MkIce InPlanCatalogue (Unproduced (ShapeWriteOp Delete) (SubjectDecl path)))
   (DeleteUnderOp, _, _) => Internal (MkIce InPlanCatalogue (Unproduced (ShapeWriteOp Delete) (SubjectDecl path)))
@@ -2210,7 +2210,7 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
     conflictOf : List AttrName -> Heading (rosterOf (envOf cs)) -> Rel {r = rosterOf (envOf cs)} [] [] c.targetHeading -> List Nat -> Outcome (ConflictReady {r = rosterOf (envOf cs)} cs)
     conflictOf given stored arrivals key = case siteOf c of
       InsertSite _ => replayOf given arrivals key
-      InsertOrSelectSite _ _ => refuseAt at (NotImplemented PlanFirstWriterWins)
+      InsertOrSelectSite _ _ => Done KeepFirst
       PutSite _ _ set => case filter (\n => any (\a => a.attributeName == n) stored.attributes) set of
         [] => refuseAt at (NotImplemented PutOfNoValues)
         (f :: fs) => case (arrivals, keyHeadOf c.targetHeading key) of
@@ -6969,6 +6969,7 @@ inputDemands [] ws = ws
 inputDemands (cc :: ccs) ws = cc.probe.query.demands ++ inputDemands ccs ws
 
 conflictDemands : (ConflictReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
+conflictDemands KeepFirst ws = ws
 conflictDemands KeyAlone ws = ws
 conflictDemands (ReplayProbe p) ws = p.query.demands ++ ws
 conflictDemands (ReplaceProbe _ p) ws = p.query.demands ++ ws
@@ -7061,6 +7062,7 @@ planForeignKeys names sp sz w params (fk :: fks) ss =
 planConflict : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
             -> (params : List (StmtParam (rosterOf (envOf cs)))) -> QualName -> (c : (ConflictReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)}
             -> Seeks ixp (conflictDemands c ws) -> Outcome (ConflictRead {r = rosterOf (envOf cs)} ixp (length params), Seeks ixp ws)
+planConflict _ _ _ _ _ _ KeepFirst ss = Done (FirstWriterWins, ss)
 planConflict _ _ _ _ _ _ KeyAlone ss = Done (IdenticalByKey, ss)
 planConflict names sp sz w params target (ReplayProbe p) ss =
   let (mine, rest) = splitSeeks {xs = p.query.demands} ss

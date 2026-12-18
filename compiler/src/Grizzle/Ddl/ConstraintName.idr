@@ -127,6 +127,7 @@ constraintIdent s d = case constraintRole s d of
     -- a dense sequence owning a position is held by the stamp and the primary key (group, position) it ends
     DenseSequenceOf r _ => primaryKeyOf s r
     -- a tuple constraint over a derived relation its body proves is never violated; its name is a CHECK's, never emitted
+    FirstWriterOf r => primaryKeyOf s r
     ProvedTupleOf r => Done (tupleCheckIdent (declIdent (envOf s) r) (declIdent (envOf s) d))
     -- a tuple constraint over a derived relation probed at commit: its probe's violation is named as its CHECK would be
     ProbedTupleOf r _ => Done (tupleCheckIdent (declIdent (envOf s) r) (declIdent (envOf s) d))

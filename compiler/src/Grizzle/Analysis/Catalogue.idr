@@ -1338,6 +1338,7 @@ nativeAtCommit k = case constraintRole s (checkPath k) of
   ProbedKeyOf _ _ => False
   TupleOf _ _ => False
   DenseSequenceOf _ _ => False
+  FirstWriterOf _ => False
   ProvedTupleOf _ => False
   ProbedTupleOf _ _ => False
   SequenceOf _ => True
@@ -1396,6 +1397,7 @@ constraintsOfSchema s d checks =
       ImportReferenceOf _ _ _ => gs
       TupleOf _ _ => { tuple $= (MkConstraintFacts (declaredRef s k) NativeTuple ::) } gs
       DenseSequenceOf _ _ => gs
+      FirstWriterOf _ => gs
       ProvedTupleOf _ => gs
       ProbedTupleOf r _ => { tuple $= (derivedFacts (declaredRef s k) (sideReadsOf d (declName (envOf s) r)) ++) } gs
       SequenceOf q => case nativeEnforcement q.inclusion of

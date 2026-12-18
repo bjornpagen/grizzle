@@ -223,6 +223,7 @@ relationConstraints cs r =
       -- a dense sequence owning a position is held by the stamp and the primary key: no write violates it
       DenseSequenceOf _ _ => []
       -- a tuple constraint over a derived relation its body proves: no write violates it
+      FirstWriterOf _ => []
       ProvedTupleOf _ => []
       -- a tuple constraint over a derived relation probed at commit: its violation is the probe's own refusal
       ProbedTupleOf _ _ => []
@@ -329,8 +330,8 @@ classify s cs v it = case it.reveal of
   ConflictKeyUnknown => Internal (MkIce InAccessErrorChannel (Missed (LookupMember MKey (SubjectRelation it.relation))))
   RowsOf holder cols pins => if inView v holder cols pins then within else disclosed holder
   GroupRows holder group pins => if inView v holder group pins then within else refuse s (ExistenceChannel it.constraint holder)
-  SelectedRow holder key pins => case definition cs holder of
-    BaseMutable _ lead =>
+  SelectedRow holder key pins => case leading holder of
+    Found lead =>
       let q = declName (envOf cs) holder in
       if not (startsWith (map (identNameText . columnName cs) (neToList lead)) key) then refuse s (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)
       else if andB (inView v q key pins) (inView v q (map (identNameText . columnName cs) (neToList (writtenColumns cs holder))) pins)
@@ -338,6 +339,14 @@ classify s cs v it = case it.reveal of
         else refuse s (ConflictSelectUnsafe it.constraint SelectDisclosed)
     _ => refuse s (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)
   where
+    -- An insert-only claim must hold the same keyed clock as a mutable row. Both
+    -- paths require a visible conflicting tuple and the group key as key prefix.
+    leading : (r : Decl (envOf cs) KRelation) -> Lookup (NonEmpty (Column cs r))
+    leading r = case definition cs r of
+      BaseMutable _ lead => Found lead
+      BaseInsertOnly (ClockedUnder _ lead) => Found lead
+      _ => Missing
+
     revealed : Revealed
     revealed = case it.reveal of
       RowsOf holder cols _ => RowsAgreeing holder cols
