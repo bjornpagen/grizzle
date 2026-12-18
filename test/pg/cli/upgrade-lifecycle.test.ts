@@ -647,6 +647,7 @@ const fullLifecycleSequence = (checkoutRoot: string, member: PgMember, database:
 				"new",
 				"grizzle.config.ts",
 				"drop_temp_note",
+				"--contract",
 				"--drop",
 				"Shop.TempNote"
 			])

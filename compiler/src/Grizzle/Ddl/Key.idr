@@ -395,6 +395,20 @@ rlsTable (FunctionKey _) Refl impossible
 rlsTable (GrantObjKey _) Refl impossible
 rlsTable (PolicyKey _ _) Refl impossible
 
+||| An index's schema-qualified catalog name.
+export
+indexQual : (k : ObjKey) -> (0 _ : objClass k = KeyIndex) -> QualCatalog
+indexQual (IndexKey q) _ = q
+indexQual (SchemaKey _) Refl impossible
+indexQual (RoleKey _) Refl impossible
+indexQual (MembershipKey _ _) Refl impossible
+indexQual (TypeRelKey _) Refl impossible
+indexQual (ConstraintKey _ _) Refl impossible
+indexQual (FunctionKey _) Refl impossible
+indexQual (GrantObjKey _) Refl impossible
+indexQual (RlsEnableKey _) Refl impossible
+indexQual (PolicyKey _ _) Refl impossible
+
 -- Keys of typed objects ----------------------------------------------------------------------------------------------
 
 public export

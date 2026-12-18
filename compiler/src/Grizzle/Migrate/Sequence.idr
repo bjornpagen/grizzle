@@ -418,6 +418,7 @@ public export
 effectOf : {0 ev : Evidence} -> DdlChange ev -> Effect ObjKey
 effectOf (Create o _)                          = creates (describeObject o)
 effectOf (DropStored s)                        = Drops s.key
+effectOf (DropIndexOnline s _)                 = Drops s.key
 effectOf (AddNotValid (CheckAdd t _ _))        = Requires [typeRelKey t]
 effectOf (AddNotValid (ForeignKeyAdd fk))      = creates (describeObject {ev} (DbForeignKey fk))
 effectOf (AddNotValid (NotNullAdd t _ _))      = Requires [typeRelKey t]

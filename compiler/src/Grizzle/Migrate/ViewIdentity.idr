@@ -133,6 +133,7 @@ advanceView live (DropStored o) = case lookupMap o.key live of
   Found (Recreate k DroppedForRebuild) => Left (RecreatedOutOfOrder k)
   Found (Release _) => if isView o then Right (deleteMap o.key live) else Left (WrongDropKind o.key)
   Missing => Right live
+advanceView live (DropIndexOnline _ _) = Right live
 advanceView live (RenameTable q name) = move live (typeRelKey q) (renamedKey q name)
 advanceView live (MoveToSchema q s) = move live (typeRelKey q) (movedKey q s)
 advanceView live (Create o _) = case lookupMap (objKey o) live of

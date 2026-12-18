@@ -24,8 +24,26 @@ trap cleanup EXIT
 fail=0
 newdb() { local d="gz_migrate_${1}_$$"; psql -X -q -d postgres -c "CREATE DATABASE $d"; dbs+=("$d"); echo "$d"; }
 sql() { psql -X -q -d "$1" -v ON_ERROR_STOP=1 "${@:2}"; }
-# apply <db> <folder>: the folder is one transaction, its files in name order.
-apply() { cat "$2"/*.sql | sql "$1" --single-transaction; }
+# apply <db> <folder>: transactional files run in --single-transaction; files marked `-- grizzle: no-transaction`
+# run standalone outside any transaction block, in name order.
+apply() {
+	local tx=() f
+	flush_tx() {
+		if [ "${#tx[@]}" -gt 0 ]; then
+			cat "${tx[@]}" | sql "$1" --single-transaction
+			tx=()
+		fi
+	}
+	for f in "$2"/*.sql; do
+		if head -n 1 "$f" | grep -qx -- '-- grizzle: no-transaction'; then
+			flush_tx "$1"
+			sql "$1" -f "$f"
+		else
+			tx+=("$f")
+		fi
+	done
+	flush_tx "$1"
+}
 catalog() { pg_dump --schema-only --no-owner --no-privileges -d "$1" | grep -v '^--' | grep -v '^SET \|^SELECT pg_catalog.set_config\|^\\restrict\|^\\unrestrict' | sed '/^$/d'; }
 same() {
 	if ! catalog "$3" | grep -q '^CREATE TABLE '; then echo "FAILED: $1: $3 holds no table"; fail=1; return; fi
@@ -73,24 +91,26 @@ rows=$(sql "$dropped" -Atc 'SELECT count(*) FROM "TimebackStored"."ModulePath"')
 if [ "$rows" = 1 ]; then echo "ok: ModulePath's rows stand"; else echo "FAILED: ModulePath holds $rows rows"; fail=1; fi
 
 # index dropped: a folder installing the slice with an extra index of ModulePath (on path), then the folder drafted
-# against its snapshot dropping it while ModulePath stays, a plain DROP INDEX in the folder's one transaction (never
-# CONCURRENTLY, which PostgreSQL refuses there: 25001). The dropping folder failing after the drop rolls back whole, the
-# index still standing; applied, the catalog is the slice's.
+# against its snapshot dropping it while ModulePath stays, via `-- grizzle: no-transaction` and
+# `DROP INDEX CONCURRENTLY IF EXISTS` (non-blocking SHARE UPDATE EXCLUSIVE on live tables, idempotent on retry).
 mkdir -p "$work/ixa" "$work/ixb"
 "$exe" index-drop "$work/full.desc" "$work/ixa" "$work/ixb" > /dev/null
 has_index() { sql "$1" -Atc "SELECT count(*) FROM pg_indexes WHERE schemaname = 'TimebackStored' AND indexname = 'ch__TimebackStored__ModulePath__pkey'"; }
-if grep -q '^DROP INDEX "TimebackStored"' "$work"/ixb/*.sql; then echo "ok: the dropping folder states a plain DROP INDEX"; else echo "FAILED: no plain DROP INDEX in $(cat "$work"/ixb/*.sql)"; fail=1; fi
+if grep -q '^-- grizzle: no-transaction$' "$work"/ixb/*.sql && grep -q '^DROP INDEX CONCURRENTLY IF EXISTS "TimebackStored"' "$work"/ixb/*.sql; then
+	echo "ok: the dropping folder states -- grizzle: no-transaction + DROP INDEX CONCURRENTLY IF EXISTS"
+else
+	echo "FAILED: expected -- grizzle: no-transaction + DROP INDEX CONCURRENTLY IF EXISTS in $(cat "$work"/ixb/*.sql)"
+	fail=1
+fi
 indexed=$(newdb indexed)
 apply "$indexed" "$work/ixa"
 sql "$indexed" -c "INSERT INTO \"TimebackStored\".\"MediaFile\" VALUES ('png', '\\x01')" \
 	-c "INSERT INTO \"TimebackStored\".\"ModulePath\" VALUES ('\\x01', 'm', 'p')"
 if [ "$(has_index "$indexed")" = 1 ]; then echo "ok: the first folder installs the index"; else echo "FAILED: the index is not installed"; fail=1; fi
-if { cat "$work"/ixb/*.sql; echo "SELECT 1 / 0;"; } | sql "$indexed" --single-transaction > "$work/ixfail.out" 2>&1; then
-	echo "FAILED: the dropping folder followed by a failing statement committed"; fail=1
-elif [ "$(has_index "$indexed")" = 1 ]; then echo "ok: the dropping folder failing after its drop rolls back, the index standing"
-else echo "FAILED: a failed dropping folder left the index dropped"; fail=1; fi
 apply "$indexed" "$work/ixb"
-if [ "$(has_index "$indexed")" = 0 ]; then echo "ok: the dropping folder applies in one transaction"; else echo "FAILED: the index stands after its drop"; fail=1; fi
+if [ "$(has_index "$indexed")" = 0 ]; then echo "ok: the online dropping folder drops the index"; else echo "FAILED: the index stands after its drop"; fail=1; fi
+apply "$indexed" "$work/ixb"
+if [ "$(has_index "$indexed")" = 0 ]; then echo "ok: re-applying the online dropping folder is idempotent (IF EXISTS)"; else echo "FAILED: re-apply failed"; fail=1; fi
 same "the slice with its extra index dropped equals the slice" "$ref_full" "$indexed"
 rows=$(sql "$indexed" -Atc 'SELECT count(*) FROM "TimebackStored"."ModulePath"')
 if [ "$rows" = 1 ]; then echo "ok: ModulePath's rows stand the index drop"; else echo "FAILED: ModulePath holds $rows rows after the index drop"; fail=1; fi

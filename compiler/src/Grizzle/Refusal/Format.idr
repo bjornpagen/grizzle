@@ -384,6 +384,7 @@ memberTarget AuthFills t = MkTarget t
 ||| The keys of an authorization's objects: the one table the reader reads them by and the messages name them by.
 public export
 authKey : AuthKey -> String
+authKey KeyContract = "contract"
 authKey KeyRenames = "renames"
 authKey KeyDrops = "drops"
 authKey KeyFills = "fills"
@@ -415,6 +416,7 @@ shapeKeys ShapeFill = [KeyColumn, KeyValue]
 ||| Each key is prose, so a message names a key from the one table.
 public export
 authKeyProse : (k : AuthKey) -> isAsciiProse (authKey k) = True
+authKeyProse KeyContract = Refl
 authKeyProse KeyRenames = Refl
 authKeyProse KeyDrops = Refl
 authKeyProse KeyFills = Refl
@@ -437,6 +439,7 @@ conflictDoc (WithinDropped a) = target a <+> " is an attribute of a relation thi
 
 malformedDoc : AuthMalformed -> Doc
 malformedDoc (NotShape s) = "an object with exactly the members " <+> joinDocs ", " (map keyDoc (shapeKeys s))
+malformedDoc ContractNotBoolean = keyDoc KeyContract <+> " is a boolean"
 malformedDoc (FieldNotString f) = keyDoc (fieldKey f) <+> " is a string"
 malformedDoc DropNotString = "a drop is a string"
 malformedDoc (MemberNotArray m) = keyDoc (memberKey m) <+> " is an array"

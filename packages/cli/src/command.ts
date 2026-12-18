@@ -76,11 +76,13 @@ export const usage = `Usage:
   grizzle check <config>
       the same compile, writing nothing: exit 1 if a generated file is missing, differs or is no longer
       answered.
-  grizzle migrate new <config> <name> [--rename <from>=<to>]... [--drop <name>]... [--fill <column>=<value>]... [--step <key>=<module>]...
+  grizzle migrate new <config> <name> [--contract] [--rename <from>=<to>]... [--drop <name>]... [--fill <column>=<value>]... [--step <key>=<module>]...
       draft each changed installation's next migration as migrations/<key>/<n>_<name>/, containing its
       snapshot.json and any interface.json; an existing folder is never rewritten. <name> is lowercase letters
-      and digits in words joined by _ or -. A rename keeps its class (<schema>.<relation> or
-      <schema>.<relation>.<attribute>); a fill's <value> is a JSON literal.
+      and digits in words joined by _ or -. Without --contract, drafting during an open compatibility window
+      is strictly expand-only and drops no previously kept contract, function or index; pass --contract to
+      retire kept predecessors and drop their obsolete objects. A rename keeps its class (<schema>.<relation>
+      or <schema>.<relation>.<attribute>); a fill's <value> is a JSON literal.
       Each --step runs one call of a write program in the installation <key>'s folder, in the order given: <module>,
       from the project root, default-exports { program, principal, input }, a write program of the installation's
       generated module, a principal of one of its roles and the program's input, encoded by the program's own encoder.
@@ -172,13 +174,21 @@ type FlagRead =
 	  }
 	| Malformed
 
-const readFlag = (command: string, arg: string, after: ReadonlyArray<string>): FlagRead => {
+const readFlag = (
+	command: "migrate new" | "plan",
+	arg: string,
+	after: ReadonlyArray<string>
+): FlagRead => {
 	const split: Split = Str.startsWith("--")(arg) ? splitAt(arg, "=") : { kind: "whole" }
 	const flag = split.kind === "split" ? split.left : arg
 	if (!isDeclaredFlag(flag)) {
+		const accepted =
+			command === "migrate new"
+				? "--contract, --rename, --drop and --fill"
+				: "--rename, --drop and --fill"
 		return {
 			kind: "malformed",
-			detail: `grizzle ${command} takes --rename, --drop and --fill, not ${jsonString(arg)}`
+			detail: `grizzle ${command} takes ${accepted}, not ${jsonString(arg)}`
 		}
 	}
 	if (split.kind === "split") {
@@ -190,8 +200,12 @@ const readFlag = (command: string, arg: string, after: ReadonlyArray<string>): F
 		: { kind: "flag", flag, value, written: `${flag} ${value}`, after: rest }
 }
 
-/** Reads `--rename <from>=<to>`, `--drop <name>` and `--fill <column>=<value>`, as `--flag value` or `--flag=value`. */
-const readDeclared = (command: string, args: ReadonlyArray<string>): DeclaredRead => {
+/** Reads `[--contract]`, `--rename <from>=<to>`, `--drop <name>` and `--fill <column>=<value>`, as `--flag value` or `--flag=value`. */
+const readDeclared = (
+	command: "migrate new" | "plan",
+	args: ReadonlyArray<string>
+): DeclaredRead => {
+	let contract = false
 	const renames: Array<{ readonly from: string; readonly to: string }> = []
 	const drops: Array<string> = []
 	const fills: Array<{ readonly column: string; readonly value: string }> = []
@@ -199,6 +213,14 @@ const readDeclared = (command: string, args: ReadonlyArray<string>): DeclaredRea
 	let left: ReadonlyArray<string> = args
 	while (Arr.isReadonlyArrayNonEmpty(left)) {
 		const [arg, ...after] = left
+		if (command === "migrate new" && arg === "--contract") {
+			contract = true
+			left = after
+			continue
+		}
+		if (command === "migrate new" && Str.startsWith("--contract=")(arg)) {
+			return malformed("--contract takes no value")
+		}
 		const read = readFlag(command, arg, after)
 		if (read.kind === "malformed") {
 			return read
@@ -238,13 +260,19 @@ const readDeclared = (command: string, args: ReadonlyArray<string>): DeclaredRea
 		fills.push(f)
 		byText.set(fillText(f), written)
 	}
-	return { kind: "read", declared: { authorization: { renames, drops, fills }, arguments: byText } }
+	return {
+		kind: "read",
+		declared: { authorization: { contract, renames, drops, fills }, arguments: byText }
+	}
 }
 
 /** The argument an authorization path (`$.renames[0]`) of a request built from `declared` came from. */
 export const argumentAt =
 	(declared: Declared) =>
 	(path: string): string | undefined => {
+		if (path === "$.contract") {
+			return declared.authorization.contract ? "--contract" : undefined
+		}
 		const sets: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
 			["renames", setElements(Arr.map(declared.authorization.renames, renameText))],
 			["drops", setElements(Arr.map(declared.authorization.drops, dropText))],
@@ -356,7 +384,7 @@ export const parseCommand = (argv: ReadonlyArray<string>): Parsed => {
 			if (stepped.kind === "malformed") {
 				return stepped
 			}
-			const read = readDeclared(words, stepped.rest)
+			const read = readDeclared("migrate new", stepped.rest)
 			return read.kind === "malformed"
 				? read
 				: {
@@ -379,7 +407,7 @@ export const parseCommand = (argv: ReadonlyArray<string>): Parsed => {
 		case "migrateCross":
 			return readCross(config, rest)
 		case "plan": {
-			const read = readDeclared(words, rest)
+			const read = readDeclared("plan", rest)
 			return read.kind === "malformed"
 				? read
 				: { kind: "command", command: { kind: "plan", config, declared: read.declared } }

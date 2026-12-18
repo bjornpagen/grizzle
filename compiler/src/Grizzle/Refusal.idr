@@ -81,13 +81,15 @@ data AuthField = FieldFrom | FieldTo | FieldColumn
 
 ||| A key of an authorization's objects: its members and its entries' members.
 public export
-data AuthKey = KeyRenames | KeyDrops | KeyFills | KeyFrom | KeyTo | KeyColumn | KeyValue
+data AuthKey = KeyContract | KeyRenames | KeyDrops | KeyFills | KeyFrom | KeyTo | KeyColumn | KeyValue
 
 ||| What an authorization's malformed node fails to be.
 public export
 data AuthMalformed : Type where
   ||| An object that does not hold exactly its shape's members.
   NotShape : AuthShape -> AuthMalformed
+  ||| The `contract` member is not a boolean.
+  ContractNotBoolean : AuthMalformed
   ||| A member that is not a string.
   FieldNotString : AuthField -> AuthMalformed
   ||| A drop that is not a string.

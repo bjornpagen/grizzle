@@ -1,14 +1,17 @@
 /**
- * Pure unit properties for `-- grizzle: no-transaction` SQL parsing (`parseConcurrentIndexCreate`) and
- * transactional/non-transactional file segmentation (`partitionOnlineFiles`) in `packages/cli/src/apply.ts`.
+ * Pure unit properties for `-- grizzle: no-transaction` SQL parsing (`parseConcurrentIndexCreate`),
+ * transactional/non-transactional file segmentation (`partitionOnlineFiles`) in `packages/cli/src/apply.ts`, and
+ * `migrate new`'s `--contract` flag parsing in `packages/cli/src/command.ts`.
  *
- * Oracle: PostgreSQL's `CREATE [UNIQUE] INDEX CONCURRENTLY` identifier quoting/folding rules and exact order-preserving
- * run-length segmentation of migration folder files.
+ * Oracle: PostgreSQL's `CREATE [UNIQUE] INDEX CONCURRENTLY` and `DROP INDEX CONCURRENTLY [IF EXISTS]` identifier
+ * quoting/folding rules, exact order-preserving run-length segmentation of migration folder files, and the engine
+ * protocol's `Authorization.contract` wire spelling.
  */
 
+import { requestLine } from "@bjornpagen/grizzle-engine/protocol"
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { array, boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { array, boolean, element, finite, type Gen, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import {
@@ -16,6 +19,7 @@ import {
 	parseConcurrentIndexCreate,
 	partitionOnlineFiles
 } from "#cli/apply.ts"
+import { parseCommand } from "#cli/command.ts"
 
 const identAlphabet = ["a", "b", "c", "X", "Z", "0", "9", "_", "$", '"'] as const
 
@@ -121,8 +125,12 @@ export const parseConcurrentIndexCreateRoundTripsIdentifiers = property.explore(
 						.kind,
 					"other"
 				)
+				assert.deepEqual(
+					parseConcurrentIndexCreate(`${noTransactionHeader}DROP INDEX CONCURRENTLY "s"."a";`),
+					{ kind: "dropIndexConcurrently", indexSchema: "s", indexName: "a" }
+				)
 				assert.equal(
-					parseConcurrentIndexCreate(`${noTransactionHeader}DROP INDEX CONCURRENTLY "s"."a";`).kind,
+					parseConcurrentIndexCreate(`${noTransactionHeader}DROP INDEX "s"."a";`).kind,
 					"other"
 				)
 				assert.equal(
@@ -219,6 +227,193 @@ export const partitionOnlineFilesPreservesOrderAndBoundaries = property.explore(
 			original: 'if (Option.isSome(tail) && tail.value.kind === "tx") {',
 			replacement: "if (false) {",
 			why: "Trailing transactional files would commit outside the final atomic history transaction."
+		}
+	]
+})
+
+interface DropIndexCase {
+	readonly ifExists: boolean
+	readonly quoted: boolean
+	readonly header: boolean
+	readonly schemaName: string
+	readonly indexName: string
+}
+
+const dropIndexCaseGen: Gen<DropIndexCase> = (source) => {
+	const quoted = source.draw(boolean)
+	const idGen = quoted ? identGen : unquotedIdentGen
+	return {
+		ifExists: source.draw(boolean),
+		quoted,
+		header: source.draw(boolean),
+		schemaName: source.draw(idGen),
+		indexName: source.draw(idGen)
+	}
+}
+
+type DropParseSituation =
+	| "quoted identifiers"
+	| "unquoted lowercase-folded identifiers"
+	| "if exists"
+
+/** Every valid `DROP INDEX CONCURRENTLY [IF EXISTS]` statement round-trips its exact schema and index identifiers. */
+export const parseConcurrentIndexDropRoundTripsIdentifiers = property.explore(dropIndexCaseGen, {
+	needs: {},
+	situations: [
+		"quoted identifiers",
+		"unquoted lowercase-folded identifiers",
+		"if exists"
+	] satisfies ReadonlyArray<Reached<DropParseSituation>>,
+	check: (_, c: Case<DropParseSituation>) => (input) =>
+		Effect.sync(() => {
+			if (input.quoted) {
+				c.note("quoted identifiers")
+			} else {
+				c.note("unquoted lowercase-folded identifiers")
+			}
+			if (input.ifExists) {
+				c.note("if exists")
+			}
+			const fmt = (s: string) => (input.quoted ? quoteIdent(s) : s)
+			const expected = (s: string) => (input.quoted ? s : Str.toLowerCase(s))
+			const sql = Arr.join(
+				[
+					input.header ? noTransactionHeader : "",
+					"DROP INDEX CONCURRENTLY ",
+					input.ifExists ? "IF EXISTS " : "",
+					fmt(input.schemaName),
+					".",
+					fmt(input.indexName),
+					";\n"
+				],
+				""
+			)
+			assert.deepEqual(parseConcurrentIndexCreate(sql), {
+				kind: "dropIndexConcurrently",
+				indexSchema: expected(input.schemaName),
+				indexName: expected(input.indexName)
+			})
+			assert.equal(
+				parseConcurrentIndexCreate(`${noTransactionHeader}DROP INDEX "s"."a";`).kind,
+				"other"
+			)
+			assert.equal(
+				parseConcurrentIndexCreate(`${noTransactionHeader}DROP TABLE "s"."a";`).kind,
+				"other"
+			)
+			assert.equal(
+				parseConcurrentIndexCreate(`${noTransactionHeader}DROP INDEX CONCURRENTLY "a";`).kind,
+				"malformed"
+			)
+			assert.equal(
+				parseConcurrentIndexCreate(`${noTransactionHeader}DROP INDEX CONCURRENTLY IF "s"."a";`)
+					.kind,
+				"malformed"
+			)
+			assert.equal(
+				parseConcurrentIndexCreate(`${noTransactionHeader}DROP INDEX CONCURRENTLY "unterminated`)
+					.kind,
+				"malformed"
+			)
+		}),
+	oracle: {
+		kind: "specification",
+		name: "PostgreSQL DROP INDEX CONCURRENTLY [IF EXISTS] identifier quoting and lowercase folding"
+	},
+	kept: [],
+	kills: [
+		{
+			file: "packages/cli/src/apply.ts",
+			original: 'const afterDrop = matchSqlKeyword(sql, 0, "DROP")',
+			replacement: 'const afterDrop = matchSqlKeyword(sql, 0, "NEVER")',
+			why: "DROP INDEX CONCURRENTLY files would fall through to other instead of validated idempotent online drop."
+		}
+	]
+})
+
+interface ContractFlagCase {
+	readonly contract: boolean
+	readonly withDrop: boolean
+	readonly withStep: boolean
+	readonly contractFirst: boolean
+}
+
+const contractFlagBox = finite<ContractFlagCase>((source) => ({
+	contract: source.draw(boolean),
+	withDrop: source.draw(boolean),
+	withStep: source.draw(boolean),
+	contractFirst: source.draw(boolean)
+}))
+
+type ContractFlagSituation = "expand-only default" | "explicit --contract"
+
+/** `grizzle migrate new` defaults `authorization.contract` to `false`, sets it to `true` only with `--contract`, and refuses `--contract=<value>` or `--contract` on `plan`. */
+export const migrateNewContractFlagDefaultsToExpandOnly = property.exhaust(contractFlagBox, {
+	needs: {},
+	situations: ["expand-only default", "explicit --contract"] satisfies ReadonlyArray<
+		Reached<ContractFlagSituation>
+	>,
+	box: "(contract: false | true) x (withDrop: false | true) x (withStep: false | true) x (contractFirst: false | true)",
+	check: (_, c: Case<ContractFlagSituation>) => (input) =>
+		Effect.sync(() => {
+			c.note(input.contract ? "explicit --contract" : "expand-only default")
+			const otherFlags = [
+				...(input.withDrop ? ["--drop", "Shop.Old"] : []),
+				...(input.withStep ? ["--step", "Shop=step.ts"] : [])
+			]
+			const flags = input.contract
+				? input.contractFirst
+					? ["--contract", ...otherFlags]
+					: [...otherFlags, "--contract"]
+				: otherFlags
+			const parsed = parseCommand(["migrate", "new", "grizzle.config.ts", "expand_step", ...flags])
+			assert.ok(
+				parsed.kind === "command" && parsed.command.kind === "migrateNew",
+				"migrate new arguments parse cleanly"
+			)
+			assert.equal(
+				parsed.command.declared.authorization.contract,
+				input.contract,
+				"authorization.contract matches --contract flag presence"
+			)
+			const wire = requestLine({
+				kind: "migrateNew",
+				installations: [
+					{
+						installed: {
+							input: "{}",
+							history: { kind: "fresh" },
+							planAdvice: "off",
+							installer: "managedAdministrator"
+						},
+						folder: "1_expand_step",
+						retirePredecessor: { kind: "none" },
+						steps: []
+					}
+				],
+				authorization: parsed.command.declared.authorization
+			})
+			assert.ok(
+				Str.includes(`"authorization":{"contract":${input.contract ? "true" : "false"},`)(wire),
+				`protocol wire text carries canonical contract boolean: ${wire}`
+			)
+			assert.equal(
+				parseCommand(["migrate", "new", "grizzle.config.ts", "x", "--contract=true"]).kind,
+				"malformed"
+			)
+			assert.equal(parseCommand(["plan", "grizzle.config.ts", "--contract"]).kind, "malformed")
+		}),
+	oracle: {
+		kind: "specification",
+		name: "packages/cli/src/command.ts --contract flag and packages/text/src/protocol.ts Authorization.contract"
+	},
+	kept: [],
+	kills: [
+		{
+			file: "packages/cli/src/command.ts",
+			original: '\t\tif (command === "migrate new" && arg === "--contract") {',
+			replacement: "\t\tif (false) {",
+			why: "Passing --contract to grizzle migrate new would be rejected as an unknown flag."
 		}
 	]
 })

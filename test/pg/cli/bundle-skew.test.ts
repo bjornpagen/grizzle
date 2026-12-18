@@ -229,6 +229,8 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			const generate = run(["generate", "grizzle.config.ts"])
 			const migrate = run(["migrate", "grizzle.config.ts", "--lock-wait", "2"])
 			const draft = (name: string) => run(["migrate", "new", "grizzle.config.ts", name])
+			const draftContract = (name: string) =>
+				run(["migrate", "new", "grizzle.config.ts", name, "--contract"])
 			const lines = (r: { readonly lines: ReadonlyArray<string> }) => Arr.join(r.lines, "; ")
 			const pinFile = fs.readFileString(`${dir}/publications/Qsk.json`)
 			const views = rows(
@@ -448,7 +450,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				0,
 				`the readers advancing generates: ${lines(drainGenerated)}`
 			)
-			const drafted_drain = yield* draft("drain")
+			const drafted_drain = yield* draftContract("drain")
 			assert.equal(drafted_drain.status, 0, `migrate new drain: ${lines(drafted_drain)}`)
 			const drained = yield* migrate
 			assert.equal(
@@ -504,7 +506,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				0,
 				`retiring the auditor's kept generation generates: ${lines(retiredGenerated)}`
 			)
-			const drafted_retire = yield* draft("retire_auditor")
+			const drafted_retire = yield* draftContract("retire_auditor")
 			assert.equal(drafted_retire.status, 0, `migrate new retire_auditor: ${lines(drafted_retire)}`)
 			const retired = yield* migrate
 			assert.equal(

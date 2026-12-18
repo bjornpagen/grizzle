@@ -431,12 +431,27 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				both,
 				"only a and b"
 			)
-			yield* fs.makeDirectory(`${folders}/4_stale`)
-			yield* invalid("4_stale", restamped(3, beside))
+			yield* q(`DELETE FROM ${internals}.binding_lease WHERE deployment = 'dep-old'`)
+			yield* fs.makeDirectory(`${folders}/4_close`)
+			yield* fs.writeFileString(`${folders}/4_close/snapshot.json`, restamped(3, [aRelease.own]))
+			const c4 = `migrations/${root}/4_close`
+			const closing = yield* m
+			assert.deepEqual(
+				[closing.status, ...closing.lines],
+				[...previous, `${c3} already applied`, `${c4} applied`],
+				"close the window back to a alone"
+			)
+			yield* holds(
+				`SELECT encode(contract, 'hex') FROM ${internals}.accepted_contract ORDER BY 1`,
+				[contractA],
+				"only a after closing the window"
+			)
+			yield* fs.makeDirectory(`${folders}/5_stale`)
+			yield* invalid("5_stale", restamped(4, beside))
 			yield* holds(
 				`SELECT count(*) FROM ${internals}.generation`,
-				["3"],
-				"b is no longer the predecessor"
+				["4"],
+				"b is retired and cannot be resurrected by a later folder"
 			)
 		})
 	)
@@ -523,21 +538,15 @@ export const migrateAppliesEachFolderOnce = property.exhaust(
 			},
 			{
 				file: "packages/cli/src/apply.ts",
-				original: 'prior._tag === "Some" && prior.value.stated.contract === c.id',
-				replacement: 'prior._tag === "None" || prior.value.stated.contract === c.id',
-				why: "The first folder can invent a predecessor."
-			},
-			{
-				file: "packages/cli/src/apply.ts",
 				original: "previous === undefined || previous.id < c.id",
 				replacement: "previous === undefined || previous.id !== c.id",
 				why: "The two accepted contracts can be out of digest order."
 			},
 			{
 				file: "packages/cli/src/apply.ts",
-				original: 'prior._tag === "Some" && prior.value.stated.contract === c.id',
-				replacement: 'prior._tag === "Some"',
-				why: "A later folder can keep the predecessor's predecessor."
+				original: "(c.id === contract || priorAccepted.has(c.id))",
+				replacement: '(c.id === contract || prior._tag === "Some")',
+				why: "A later folder can resurrect a retired contract no longer accepted by its predecessor."
 			}
 		]
 	}

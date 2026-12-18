@@ -142,20 +142,29 @@ covers root (r :: rs) new = case occurrence new of
         Differs e => Differs e
         Fits pos => Fits (There pos)
 
--- Retention belongs to an installation, not to a database-wide release. A new folder can keep only its
--- predecessor. An unchanged folder keeps its exact committed window even when a neighbour advances.
-data Window : Predecessor -> List InstallationContract -> Type where
-  Current : Window parent []
-  Beside : (0 prior : (contractId c == v.contract) = True) -> Window (Following v) [c]
+-- Retention belongs to an installation, not to a database-wide release. Every retained contract belongs to the prior
+-- snapshot's accepted set, and either the target keeps its predecessor's contract (adjacent or expand-only retained
+-- window) or serves that same contract again. A fresh installation (or an initial generation with no predecessor)
+-- retains none. An unchanged folder keeps its exact committed window even when a neighbour advances.
+windowHolds : History Snapshot -> Predecessor -> Digest -> List InstallationContract -> Bool
+windowHolds _ _ _ [] = True
+windowHolds Fresh _ _ (_ :: _) = False
+windowHolds _ (Initial _) _ (_ :: _) = False
+windowHolds (Installed s) (Following v) own cs =
+  let prevIds = map contractId (snapshotAccepted s)
+      keptIds = map contractId cs in
+  not (elem own keptIds)
+    && all (\d => elem d prevIds) keptIds
+    && (elem v.contract keptIds || own == (snapshotGeneration s).contract)
 
-window : (root : RootName) -> (h : Predecessor) -> (cs : List InstallationContract) ->
-         Match CoordinationError (Window h cs)
-window _ _ [] = Fits Current
-window root (Initial _) (_ :: _) = Differs (RetainedReads root)
-window root (Following v) [c] = case checkBool (contractId c == v.contract) of
-  IsTrue prior => Fits (Beside prior)
+data Window : History Snapshot -> Predecessor -> Digest -> List InstallationContract -> Type where
+  HeldWindow : (0 ok : windowHolds prior parent own cs = True) -> Window prior parent own cs
+
+window : (root : RootName) -> (prior : History Snapshot) -> (parent : Predecessor) -> (own : Digest)
+      -> (cs : List InstallationContract) -> Match CoordinationError (Window prior parent own cs)
+window root prior parent own cs = case checkBool (windowHolds prior parent own cs) of
+  IsTrue ok => Fits (HeldWindow ok)
   IsFalse _ => Differs (RetainedReads root)
-window root (Following _) (_ :: _ :: _) = Differs (RetainedReads root)
 
 survives : Snapshot -> Target ev -> Bool
 survives s t =
@@ -176,7 +185,9 @@ readers : (s : Snapshot) -> (t : Target ev) -> (old, new : List ReadDependency) 
 readers s t old new = case checkBool (survives s t) of
   IsFalse none => Fits (Disjoint none)
   IsTrue _ =>
-    let retained = if any (\c => contractId c == (snapshotGeneration s).contract) t.retained then old else [] in
+    let keepsPrior = any (\c => contractId c == (snapshotGeneration s).contract) t.retained
+                     || (not (null t.retained) && contractId t.contract == (snapshotGeneration s).contract)
+        retained = if keepsPrior then old else [] in
     case covers t.root old (new ++ retained) of
       Differs e => Differs e
       Fits prf => Fits (Serving retained prf)
@@ -238,7 +249,7 @@ align (Found old) (Installed s) t g (Writing next) with (g.predecessor) proof pr
 data Bound : Transition -> Part ev -> Type where
   Belongs : (0 found : ownedBy (after tr) p.request.goal.root = Found actual) ->
             (0 checked : (actual == p.generation) = True) ->
-            (0 held : Window p.generation.predecessor p.request.goal.retained) ->
+            (0 held : Window p.request.prior p.generation.predecessor (contractId p.request.goal.contract) p.request.goal.retained) ->
             (0 valid : Aligned (ownedBy (before tr) p.request.goal.root) p.request.prior p.request.goal
                                p.generation (revision p)) -> Bound tr p
 
@@ -251,7 +262,7 @@ bindParts tr (p :: ps) with (ownedBy (after tr) p.request.goal.root) proof found
     IsTrue checked => case align (ownedBy (before tr) p.request.goal.root) p.request.prior p.request.goal
                                  p.generation (revision p) of
       Differs e => Differs e
-      Fits valid => case window p.request.goal.root p.generation.predecessor p.request.goal.retained of
+      Fits valid => case window p.request.goal.root p.request.prior p.generation.predecessor (contractId p.request.goal.contract) p.request.goal.retained of
         Differs e => Differs e
         Fits held => case bindParts tr ps of
           Differs e => Differs e

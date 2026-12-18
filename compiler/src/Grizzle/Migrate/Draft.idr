@@ -309,13 +309,15 @@ RunsBeside : History Snapshot -> Target ev -> Type
 RunsBeside Fresh _ = ()
 RunsBeside (Installed s) t = checkAcross (snapshotRecorded s) t.locks = RunsTogether
 
-||| The window a generation that writes a folder keeps accepting beside its own contract: its immediate predecessor's
-||| (the committed generation's current contract) when that is another contract, else none. Two adjacent generations
-||| per installation, never more: the predecessor's own predecessor retires (a data-only A -> B -> B retires A).
+||| The contracts a draft keeps accepting beside its own contract, given whether contraction was requested:
+||| without `--contract`, every contract the committed snapshot accepts other than `own` stays accepted (monotone
+||| expand-only); with `--contract`, at most the committed generation's own contract stays (none when `own` is the
+||| committed contract, closing the window).
 export
-windowOf : History Snapshot -> InstallationContract -> List InstallationContract
-windowOf Fresh _ = []
-windowOf (Installed s) own = if contractId (snapshotCurrent s) == contractId own then [] else [snapshotCurrent s]
+windowOf : (contract : Bool) -> History Snapshot -> InstallationContract -> List InstallationContract
+windowOf _ Fresh _ = []
+windowOf False (Installed s) own = filter (\c => contractId c /= contractId own) (snapshotAccepted s)
+windowOf True (Installed s) own = if contractId (snapshotCurrent s) == contractId own then [] else [snapshotCurrent s]
 
 ||| Whether a target's write functions cannot serve beside the committed snapshot's recorded generation: checkAcross
 ||| found conflicts.
@@ -359,14 +361,14 @@ padded : Nat -> Nat -> String
 padded width n = let s = show n in replicate (minus width (length s)) '0' ++ s
 
 ||| Exact first line marking a migration SQL file that PostgreSQL must execute outside any transaction block
-||| (`CREATE [UNIQUE] INDEX CONCURRENTLY`).
+||| (`CREATE [UNIQUE] INDEX CONCURRENTLY` or `DROP INDEX CONCURRENTLY IF EXISTS`).
 export
 noTransactionHeader : String
 noTransactionHeader = "-- grizzle: no-transaction\n"
 
 -- One change's file: its statements, each ended. Transactional files run inside a transaction in name order;
--- non-transactional changes (e.g. `CreateIndexOnline`) carry `-- grizzle: no-transaction` on their first line and run
--- outside any transaction block. Ordinals are zero-padded to one width so names ascend in the plan's order.
+-- non-transactional changes (`CreateIndexOnline`, `DropIndexOnline`) carry `-- grizzle: no-transaction` on their first
+-- line and run outside any transaction block. Ordinals are zero-padded to one width so names ascend in the plan's order.
 fileOf : Nat -> (Nat, DdlChange ev) -> FolderFile
 fileOf width (i, c) =
   let header = case changeTxMode c of
@@ -613,19 +615,35 @@ newLaws Fresh _ = []
 newLaws (Installed _) t = filter (\l => not (any (\h => h.name == l.name && render h.exists == render l.exists) t.heldLaws)) t.laws
 
 -- The plan's changes: online CONCURRENTLY indexes on already-existing tables first (when their object deps already
--- stand, so brand-new tables and their in-transaction indexes/FKs remain grouped in one transaction), then every other
--- creation in install order, every object altered in place, every data step and law check, then every drop, dependents
--- first.
+-- stand, so brand-new tables and their in-transaction indexes/FKs remain grouped in one transaction), then online
+-- CONCURRENTLY drops of indexes on live tables (so all `-- grizzle: no-transaction` files stay in the idempotent
+-- pre-final segment and all transactional creates/alters/steps/drops commit atomically with history), then every other
+-- creation in install order, every object altered in place, every data step and law check, then every remaining drop,
+-- dependents first.
 changes : TotalMap ObjKey () -> TotalMap ObjKey () -> (drops : List StoredObject) -> (creates : List (DbObject ev))
        -> (alters : List (DdlChange ev)) -> (steps : List (DdlChange ev)) -> List (DdlChange ev)
 changes existing creating drops creates alters steps =
   let gone = mapFromList (map (\o => (o.key, ())) (filter (\o => case o.kind of { KTable => True; _ => False }) drops))
+      liveDrops = filter (not . ofDroppedTable gone) drops
+      (onlineIndexDrops, txDrops) = splitOnlineDrops liveDrops
       isEarlyOnline = \o : DbObject ev => case o of
         DbIndex i => not (memberMap (typeRelKey i.table) creating) && all (\d => memberMap d existing) (objDeps o)
         _ => False
       (onlineIndexes, restCreates) = partition isEarlyOnline creates in
-  map (createChange creating) (onlineIndexes ++ restCreates) ++ alters ++ steps
-    ++ map DropStored (filter (not . ofDroppedTable gone) drops)
+  map (createChange creating) onlineIndexes
+    ++ onlineIndexDrops
+    ++ map (createChange creating) restCreates
+    ++ alters
+    ++ steps
+    ++ map DropStored txDrops
+  where
+    splitOnlineDrops : List StoredObject -> (List (DdlChange ev), List StoredObject)
+    splitOnlineDrops [] = ([], [])
+    splitOnlineDrops (o :: os) =
+      let (online, rest) = splitOnlineDrops os in
+      case sameKind o.kind KIndex of
+        Found isIndex => (DropIndexOnline o isIndex :: online, rest)
+        Missing => (online, o :: rest)
 
 -- The next snapshot at an ordinal, keeping this window, or the engine's own fault (a contract id or an object key given
 -- twice, or a window the ordinal cannot hold).
@@ -642,17 +660,28 @@ committedOrdinal : History Snapshot -> Nat
 committedOrdinal Fresh = 0
 committedOrdinal (Installed s) = (snapshotGeneration s).ordinal
 
--- The committed snapshot's window as what it keeps: its previous contract is the one it accepts besides its own.
+-- The committed snapshot's window as what it keeps: its previous contract(s) are the ones it accepts besides its own.
 committedKeeps : Snapshot -> Outcome Keeps
 committedKeeps s = case snapshotWindow s of
   WindowAlone why => Done (KeepsAlone why)
   WindowAdjacent d => case filter (\c => contractId c == d) (snapshotAccepted s) of
     c :: _ => Done (KeepsPrevious c)
     [] => Internal (MkIce InMigrateDraft (Rejected WindowMisplaced WholeInstallation))
+  WindowRetained ds =>
+    let kept = filter (\c => elem (contractId c) ds) (snapshotAccepted s) in
+    if length kept == length ds && length kept >= 2
+      then Done (KeepsRetained kept)
+      else Internal (MkIce InMigrateDraft (Rejected WindowMisplaced WholeInstallation))
 
--- The next snapshot: the committed one itself when the target changes nothing and the folder runs no data step (no new
--- generation; it keeps its exact window), or the next generation's under the window this draft decided, one ordinal past the committed one's (0 for a
--- fresh installation's first folder).
+-- Whether a snapshot holds an open compatibility window (one or more retained predecessor contracts).
+isOpenWindow : SnapshotWindow -> Bool
+isOpenWindow (WindowAdjacent _) = True
+isOpenWindow (WindowRetained _) = True
+isOpenWindow (WindowAlone _) = False
+
+-- The next snapshot: the committed one itself when the target changes nothing, the folder runs no data step, and no
+-- open window contraction was requested (no new generation; it keeps its exact window), or the next generation's under
+-- the window this draft decided, one ordinal past the committed one's (0 for a fresh installation's first folder).
 data NextSnapshot = SnapshotUnchanged Snapshot | SnapshotAdvanced Snapshot
 
 nextOf : NextSnapshot -> Snapshot
@@ -660,13 +689,13 @@ nextOf (SnapshotUnchanged s) = s
 nextOf (SnapshotAdvanced s) = s
 
 -- The target's snapshot at the committed ordinal and window is the committed snapshot when its canonical text is the
--- committed one's (Snapshot holds no other equality). Only a target serving the committed contract can be it: one
--- serving another (back to the committed window's previous contract included, which the committed window cannot hold
--- beside itself) advances.
-nextSnapshot : History Snapshot -> Target ev -> Keeps -> (steps : List (DdlChange ev)) -> Outcome NextSnapshot
-nextSnapshot Fresh t keeps _ = mapOutcome SnapshotAdvanced (snapshotAt 0 keeps Fresh t)
-nextSnapshot prior@(Installed s) t keeps steps =
-  if contractId t.contract /= (snapshotGeneration s).contract || not (null steps)
+-- committed one's (Snapshot holds no other equality). Only a target serving the committed contract without contracting
+-- an open window can be it: one serving another (back to the committed window's previous contract included, which the
+-- committed window cannot hold beside itself) or explicitly contracting an open window advances.
+nextSnapshot : History Snapshot -> Target ev -> Keeps -> (contract : Bool) -> (steps : List (DdlChange ev)) -> Outcome NextSnapshot
+nextSnapshot Fresh t keeps _ _ = mapOutcome SnapshotAdvanced (snapshotAt 0 keeps Fresh t)
+nextSnapshot prior@(Installed s) t keeps contract steps =
+  if contractId t.contract /= (snapshotGeneration s).contract || not (null steps) || (contract && isOpenWindow (snapshotWindow s))
     then mapOutcome SnapshotAdvanced (snapshotAt (S (committedOrdinal prior)) keeps prior t) else
   andThen (committedKeeps s) (\kept =>
   andThen (snapshotAt (committedOrdinal prior) kept prior t) (\same =>
@@ -716,16 +745,24 @@ across s t with (checkAcross (snapshotRecorded s) t.locks) proof eq
   _ | RunsTogether = Together eq
   _ | Conflicts cs = Apart cs (cs ** eq)
 
--- The window a draft keeps and why it may activate its generation, under the installation's declared retirement: a
--- fresh installation's first generation alone; one serving the committed contract again alone (the predecessor
--- retires by itself); one serving beside the committed generation adjacent to it; one that cannot serve beside it
--- alone, retiring the committed generation, only when the installation declares exactly that retirement. A declaration
--- naming another generation is stale, and one this draft has no use for is unused; an undeclared one the conflicts
--- need is refused with them, naming the fix.
-place : (prior : History Snapshot) -> (t : Target ev) -> RetireDeclaration -> Outcome (Keeps, Admitted prior t)
-place Fresh _ NoRetirement = Done (KeepsAlone AloneInitial, ServesBeside ())
-place Fresh _ (RetiresPredecessor d) = retireRefusal (RetireUnused d NoCommittedGeneration)
-place (Installed s) t retires =
+-- Every contract in `cs` other than `own`, packaged into the exact `Keeps` arm its count states (so a revert to a
+-- still-accepted contract never duplicates `own` or forms a 1-element `WindowRetained`).
+keepsBesides : List InstallationContract -> InstallationContract -> AloneReason -> Keeps
+keepsBesides cs own ifNone = case filter (\c => contractId c /= contractId own) cs of
+  [] => KeepsAlone ifNone
+  [c] => KeepsPrevious c
+  (c1 :: c2 :: more) => KeepsRetained (c1 :: c2 :: more)
+
+-- The window a draft keeps and why it may activate its generation, under the installation's declared retirement and
+-- explicit contraction flag (`--contract`): a fresh installation's first generation alone; without `--contract`, every
+-- contract the committed snapshot already accepts stays accepted (monotone expand-only: zero contractions during an
+-- open window); with `--contract`, serving the committed contract closes the window (`AloneSame`) and serving a new
+-- contract retires generations older than the committed one (`KeepsPrevious`); one that cannot serve beside the
+-- committed generation runs alone, retiring it, only when the installation declares exactly that retirement.
+place : (prior : History Snapshot) -> (t : Target ev) -> RetireDeclaration -> (contract : Bool) -> Outcome (Keeps, Admitted prior t)
+place Fresh _ NoRetirement _ = Done (KeepsAlone AloneInitial, ServesBeside ())
+place Fresh _ (RetiresPredecessor d) _ = retireRefusal (RetireUnused d NoCommittedGeneration)
+place (Installed s) t retires contract =
   let n = (snapshotGeneration s).ordinal
       same = contractId t.contract == (snapshotGeneration s).contract in
   case retires of
@@ -739,7 +776,11 @@ place (Installed s) t retires =
       Apart _ ok => Done (KeepsAlone (AloneBreaking n), RetiresCommitted ok)
     undeclared : Nat -> Bool -> Outcome (Keeps, Admitted (Installed s) t)
     undeclared n same = case across s t of
-      Together ok => Done (if same then KeepsAlone AloneSame else KeepsPrevious (snapshotCurrent s), ServesBeside ok)
+      Together ok =>
+        let keeps = if contract
+                      then (if same then KeepsAlone AloneSame else KeepsPrevious (snapshotCurrent s))
+                      else keepsBesides (snapshotAccepted s) t.contract AloneSame in
+        Done (keeps, ServesBeside ok)
       Apart cs _ => retireRefusal (RetireUndeclared n (neMap besideConflict cs))
 
 ||| The next migration of an installation: its committed snapshot (or none) against the objects its accepted schema
@@ -754,9 +795,9 @@ draft pg previous target auth =
   if not (null (conflictingKeys target))
     then Internal (MkIce InMigrateDraft (TwoWhereOne TwiceObject WholeInstallation))
     else
-  andThen (place previous target auth.retires) (\(keeps, admitted) =>
+  andThen (place previous target auth.retires auth.contract) (\(keeps, admitted) =>
   andThen (traverseO (stepCall target.root (targetObjects target) target.catalogue) auth.steps) (\steps =>
-  andThen (nextSnapshot previous target keeps steps) (\decided =>
+  andThen (nextSnapshot previous target keeps auth.contract steps) (\decided =>
   let next = nextOf decided
       olds = previousObjects previous
       news = snapshotObjects next in

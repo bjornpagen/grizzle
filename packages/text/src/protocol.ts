@@ -53,13 +53,15 @@ export type HistoryText =
 	| { readonly kind: "following"; readonly previous: string; readonly snapshot: string }
 
 /**
- * What the author declares that no schema can state, for migrateNew and plan, request-wide: renames (`--rename
- * <from>=<to>`), drops (`--drop <name>`) and values for an attribute added to a relation that holds tuples (`--fill
- * <column>=<literal>`). Names are the schema's own identifiers joined by `.`, `<schema>.<relation>` or
- * `<schema>.<relation>.<attribute>`; a rename keeps its class; a fill's value is a Desc Value's canonical text. Each is
- * a set in canonical order; an entry no change uses is refused at its path.
+ * What the author declares that no schema can state, for migrateNew and plan, request-wide: whether to contract an
+ * open compatibility window (`--contract`), renames (`--rename <from>=<to>`), drops (`--drop <name>`) and values for
+ * an attribute added to a relation that holds tuples (`--fill <column>=<literal>`). Names are the schema's own
+ * identifiers joined by `.`, `<schema>.<relation>` or `<schema>.<relation>.<attribute>`; a rename keeps its class; a
+ * fill's value is a Desc Value's canonical text. Each is a set in canonical order; an entry no change uses is refused
+ * at its path.
  */
 export interface Authorization {
+	readonly contract: boolean
 	readonly renames: ReadonlyArray<{ readonly from: string; readonly to: string }>
 	readonly drops: ReadonlyArray<string>
 	readonly fills: ReadonlyArray<{ readonly column: string; readonly value: string }>
@@ -881,7 +883,7 @@ export const setElements = (texts: ReadonlyArray<string>): ReadonlyArray<string>
 	[...new Set(texts)].toSorted(compareText)
 
 const authorizationText = (a: Authorization): string =>
-	`{"drops":[${setElements(a.drops.map(dropText)).join(",")}],"fills":[${setElements(a.fills.map(fillText)).join(",")}],"renames":[${setElements(a.renames.map(renameText)).join(",")}]}`
+	`{"contract":${a.contract ? "true" : "false"},"drops":[${setElements(a.drops.map(dropText)).join(",")}],"fills":[${setElements(a.fills.map(fillText)).join(",")}],"renames":[${setElements(a.renames.map(renameText)).join(",")}]}`
 
 /**
  * A request's line (without its newline), written in canonical order around texts that are canonical already (compile

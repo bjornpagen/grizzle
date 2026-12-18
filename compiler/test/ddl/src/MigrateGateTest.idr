@@ -87,3 +87,13 @@ onlineIndexOutside i = OutsideTx (CreateIndexOnline i) Refl
 export
 0 onlineIndexPasses : (i : IndexObj) -> planFailures {ev = Ev} [] [] [OutsideTx (CreateIndexOnline i) Refl] = []
 onlineIndexPasses i = Refl
+
+-- Online concurrent index drop (`DropIndexOnline`) is refused inside a transaction block (`InOne`) at the type
+-- level, and admitted in its own `OutsideTx` execution unit on an already-existing table.
+failing "Mismatch between: InTransaction and OutsideTransaction"
+  onlineDropIndexInOne : (s : StoredObject) -> (0 isIndex : s.kind = KIndex) -> Transaction Ev
+  onlineDropIndexInOne s isIndex = InOne (MkNonEmpty (DropIndexOnline s isIndex) []) [Refl]
+
+export
+onlineDropIndexOutside : (s : StoredObject) -> (0 isIndex : s.kind = KIndex) -> Transaction Ev
+onlineDropIndexOutside s isIndex = OutsideTx (DropIndexOnline s isIndex) Refl

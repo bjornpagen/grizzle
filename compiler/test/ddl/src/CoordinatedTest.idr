@@ -352,7 +352,7 @@ windowChecks pg rp cm q a m who =
       first ++ archived ++ concat [ ("unchanged window beside " ++ show (map identNameText changed),
                           agrees True changed (moves changed a1 window))
                         :: [ ("advance beside " ++ show (map identNameText changed) ++ " retaining " ++ show held,
-                              agrees (not (elem "a0" held)) (a :: changed) (moves changed a2 (keep "a2" held)))
+                              agrees (null held || elem "a1" held) (a :: changed) (moves changed a2 (keep "a2" held)))
                            | held <- retained ]
                       | changed <- subsets [q, m] ]
     _ => [("the reader's second generation restamps its first", False)]

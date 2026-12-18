@@ -152,6 +152,15 @@ snapshotChecks q z a = case emptyRecorded of
       , ("a repeated contract id is refused when built", case mkSnapshot q testDesc AdviceOff 1 (installed "a") (KeepsPrevious (installed "a")) [z] rec emptyCodebook of
           DuplicateContract _ => True
           _ => False)
+      , ("a retained window with two predecessors round-trips", case mkSnapshot q testDesc AdviceOff 2 (installed "c") (KeepsRetained [installed "a", installed "b"]) [z] rec book of
+          Built sRet => readsBack sRet && length (snapshotAccepted sRet) == 3
+          _ => False)
+      , ("a retained window with fewer than two predecessors is refused when built", case mkSnapshot q testDesc AdviceOff 2 (installed "c") (KeepsRetained [installed "a"]) [z] rec book of
+          WindowUnheld _ _ => True
+          _ => False)
+      , ("a retained window with unsorted digests is refused when read",
+          let ds = sortBy compareDigest [contractId (installed "a"), contractId (installed "b")] in
+          refused (withMember "window" (JObject [("kind", JString "retained"), ("previous", JArray (map (JString . digestHex) (reverse ds)))]) j))
       , ("another format is refused", refused (withMember "format" (JString "grizzle.snapshot.v0") j))
       , ("a codebook whose live handle repeats is refused",
           refused (withMember "codebook" (JArray [JObject [("codes", JArray [JObject [("handle", JString "a"), ("kind", JString "live")], JObject [("handle", JString "a"), ("kind", JString "live")]]), ("layer", JString "s"), ("name", JString "Mode"), ("order", JString "ordered")]]) j))
@@ -294,7 +303,14 @@ gateChecks = case (identName "app", identName "orders", identName "items", ident
            (failures (oneOf [AlterDomainAddNotValid domain.name check])))
     , ("a domain CHECK validated never added is refused",
        any (\u => case u of { ValidatesUnadded ValidateDomainCheck => True; _ => False })
-           (failures (oneOf [AlterDomainValidate domain.name name]))) ]
+           (failures (oneOf [AlterDomainValidate domain.name name])))
+    , ("DropIndexOnline on an existing table passes the gate outside a transaction and prints DROP INDEX CONCURRENTLY IF EXISTS",
+       let idx = storedOf {ev = Ev} (DbIndex (MkIndexObj name orders (BtreeIndex NonUniqueIndex (MkNonEmpty (KeyColumn col DefaultOpClass SortAsc) []) [] Refl) AllRows)) in
+       case sameKind idx.kind KIndex of
+         Found isIdx =>
+           null (failures (oneOf [DropIndexOnline idx isIdx]))
+             && isPrefixOf "DROP INDEX CONCURRENTLY IF EXISTS " (neHead (printChange {ev = Ev} (DropIndexOnline idx isIdx)))
+         Missing => False) ]
   _ => [("the gate test's names are author names", False)]
 
 -- An authorization dropping a relation while another is renamed to its name and a column of that one is renamed: the
@@ -303,9 +319,16 @@ authChecks : List (String, Bool)
 authChecks =
   let rename = \f, t => JObject [("from", JString f), ("to", JString t)]
       auth = JObject [ ("drops", JArray [JString "Shop.Orders"]), ("fills", JArray [])
-                     , ("renames", JArray [rename "Shop.Old" "Shop.Orders", rename "Shop.Orders.note" "Shop.Orders.memo"]) ] in
+                     , ("renames", JArray [rename "Shop.Old" "Shop.Orders", rename "Shop.Orders.note" "Shop.Orders.memo"]) ]
+      withContract = \c => JObject [("contract", c), ("drops", JArray []), ("fills", JArray []), ("renames", JArray [])] in
   [ ("dropping a relation another is renamed to, a column of that one renamed, is no conflict",
-     case decodeAuthorization auth of { Done _ => True; _ => False }) ]
+     case decodeAuthorization auth of { Done a => not a.contract; _ => False })
+  , ("decodeAuthorization accepts contract: true",
+     case decodeAuthorization (withContract (JBool True)) of { Done a => a.contract; _ => False })
+  , ("decodeAuthorization accepts contract: false",
+     case decodeAuthorization (withContract (JBool False)) of { Done a => not a.contract; _ => False })
+  , ("decodeAuthorization refuses non-boolean contract",
+     case decodeAuthorization (withContract (JString "yes")) of { Refused _ => True; _ => False }) ]
 
 -- InstallExtensions creates the shared extensions schema, grants USAGE (never CREATE) to PUBLIC so non-superuser roles
 -- resolve extension types/operators under `search_path = pg_catalog`, and installs btree_gist + typed extensions.

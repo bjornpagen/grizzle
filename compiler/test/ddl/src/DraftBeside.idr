@@ -219,6 +219,10 @@ windowOf o = case written o of
 retiring : Nat -> MigrationAuth
 retiring n = { retires := RetiresPredecessor n } noAuthorization
 
+-- Explicit contraction authorization (`--contract`).
+contracting : MigrationAuth
+contracting = { contract := True } noAuthorization
+
 ||| An installation's declared retirement (retirePredecessor) and the window each draft keeps: a fresh installation alone
 ||| (initial); a generation serving beside the committed one adjacent to it; one that cannot, alone (breaking), only
 ||| under a declaration naming the committed generation, refused GZ1016 without one; a declaration naming another
@@ -264,6 +268,11 @@ retireChecks pg r =
                     Found s2 => case draft pg (Installed s2) unchangedTarget noAuthorization of
                       Done Unchanged => True
                       _ => False
+                    Missing => False)
+              , ("explicit --contract on an open adjacent window with same contract closes it to alone, same",
+                  case written adjacent of
+                    Found s2 => windowOf (draft pg (Installed s2) unchangedTarget contracting)
+                                  == "{\"kind\":\"alone\",\"why\":\"same\"} accepting 1"
                     Missing => False) ]
             _ => [("the retirement test catalogues plan", False)]
         Missing => [("the installed generation drafts from a fresh installation", False)]

@@ -107,6 +107,11 @@ advanceRoles destination sc (DropStored obj) = case obj.kind of
     ([], Missing) => Right sc
     (ks, Found current) => if ks == current then Right (forget obj.key sc) else Left (DroppedUsesDiffer obj.key)
     (_ :: _, Missing) => Left (DroppedUsesDiffer obj.key)
+advanceRoles _ sc (DropIndexOnline obj _) =
+  case (roleDeps obj.deps, lookupMap obj.key sc.outgoing) of
+    ([], Missing) => Right sc
+    (ks, Found current) => if ks == current then Right (forget obj.key sc) else Left (DroppedUsesDiffer obj.key)
+    (_ :: _, Missing) => Left (DroppedUsesDiffer obj.key)
 advanceRoles {ev} _ sc (ReplaceFunction f) = replaceUses {ev} sc (DbFunction f)
 advanceRoles {ev} _ sc (ReplaceGrant {k} g) = replaceUses {ev} sc (DbGrant k g)
 advanceRoles _ sc (RevokeExecute _ r) =

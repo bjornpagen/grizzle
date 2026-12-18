@@ -101,6 +101,9 @@ data DdlChange : (0 ev : Evidence) -> Type where
   Create                   : (o : DbObject ev) -> (0 online : createsOnline o = True) -> DdlChange ev
   ||| An installed object no longer planned, by its stored DROP.
   DropStored               : StoredObject -> DdlChange ev
+  ||| An installed index dropped online outside a transaction block (`DROP INDEX CONCURRENTLY IF EXISTS`,
+  ||| SHARE UPDATE EXCLUSIVE on its owning table): emitted in its own `-- grizzle: no-transaction` SQL file.
+  DropIndexOnline          : (s : StoredObject) -> (0 isIndex : s.kind = KIndex) -> DdlChange ev
   ||| A CHECK, foreign key or NOT NULL added NOT VALID (no scan), then validated in a later transaction.
   AddNotValid              : NotValidAdd -> DdlChange ev
   ValidateConstraint       : NotValidAdd -> DdlChange ev
@@ -181,11 +184,20 @@ appendRest (MkNonEmpty a as) xs = MkNonEmpty a (as ++ xs)
 notValid : Sql -> Sql
 notValid s = s <~> kws [KNot, KValid]
 
+quoteCatalog : CatalogName -> String
+quoteCatalog n = pack ('"' :: concatMap (\c => if c == '"' then ['"', '"'] else [c]) (unpack (catalogText n)) ++ ['"'])
+
+dropIndexOnlineSql : (s : StoredObject) -> (0 isIndex : s.kind = KIndex) -> String
+dropIndexOnlineSql s isIndex =
+  let q = indexQual s.key (keyClass s isIndex) in
+  "DROP INDEX CONCURRENTLY IF EXISTS " ++ quoteCatalog q.schema ++ "." ++ quoteCatalog q.name
+
 ||| A change's statements, in order, without terminators.
 export
 printChange : DdlChange ev -> NonEmpty String
 printChange (Create o _)                = neMap render (ddlSql o)
 printChange (DropStored s)              = neSingleton s.drop
+printChange (DropIndexOnline s isIndex) = neSingleton (dropIndexOnlineSql s isIndex)
 printChange (AddNotValid (CheckAdd t c _)) = one (alterTable t (notValid (kw KAdd <~> tableConstraint c)))
 printChange (AddNotValid (ForeignKeyAdd fk)) = one (notValid (foreignKey fk))
 printChange (AddNotValid (NotNullAdd t n c)) =

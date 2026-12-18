@@ -118,19 +118,27 @@ withinWindow previous s = all allowed (snapshotAccepted s) && linked (snapshotWi
   where
     current : Digest
     current = (snapshotGeneration s).contract
+    prevAccepted : Snapshot -> List Digest
+    prevAccepted p = map contractId (snapshotAccepted p)
     linked : SnapshotWindow -> History Snapshot -> Bool
     linked (WindowAlone AloneInitial) Fresh = True
     linked (WindowAlone AloneSame) (Installed p) = (snapshotGeneration p).contract == current
     linked (WindowAlone (AloneBreaking n)) (Installed p) =
       (snapshotGeneration p).ordinal == n && (snapshotGeneration p).contract /= current
-    linked (WindowAdjacent d) (Installed p) = (snapshotGeneration p).contract == d
+    linked (WindowAdjacent d) (Installed p) =
+      (snapshotGeneration p).contract == d
+        || ((snapshotGeneration p).contract == current && elem d (prevAccepted p))
+    linked (WindowRetained ds) (Installed p) =
+      length ds >= 2
+        && (elem (snapshotGeneration p).contract ds || (snapshotGeneration p).contract == current)
+        && all (\d => elem d (prevAccepted p)) ds
     linked _ _ = False
     allowed : InstallationContract -> Bool
     allowed c =
-      let d = contractId c in d == (snapshotGeneration s).contract ||
+      let d = contractId c in d == current ||
         case previous of
           Fresh => False
-          Installed p => d == (snapshotGeneration p).contract
+          Installed p => elem d (prevAccepted p)
 
 ||| The head and its immediate predecessor under one root. The preceding contract is read
 ||| from its own generation even when the current folder has retired it.
@@ -294,12 +302,20 @@ canonicalSet : JsonPath -> Json -> Reading ()
 canonicalSet at j = map (const ()) (setOf at (\_, _ => Ok ()) j)
 
 authorization : JsonPath -> Json -> Reading Authorization
+authorization at j@(JObject [("contract", c), ("drops", d), ("fills", f), ("renames", r)]) = do
+  case c of
+    JBool _ => Ok ()
+    _ => nonCanonical (at ++ [AtKey "contract"]) "not a boolean"
+  canonicalSet (at ++ [AtKey "drops"]) d
+  canonicalSet (at ++ [AtKey "fills"]) f
+  canonicalSet (at ++ [AtKey "renames"]) r
+  Ok (MkAuthorization j)
 authorization at j@(JObject [("drops", d), ("fills", f), ("renames", r)]) = do
   canonicalSet (at ++ [AtKey "drops"]) d
   canonicalSet (at ++ [AtKey "fills"]) f
   canonicalSet (at ++ [AtKey "renames"]) r
   Ok (MkAuthorization j)
-authorization at _ = nonCanonical at "not an authorization: {drops, fills, renames}"
+authorization at _ = nonCanonical at "not an authorization: {drops, fills, renames} or {contract, drops, fills, renames}"
 
 -- Where the installations' order stands: before the first, no root to follow; after one, its root.
 data After : Type where

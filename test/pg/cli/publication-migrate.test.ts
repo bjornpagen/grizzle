@@ -198,18 +198,19 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 					return Arr.join(chunks, "\n")
 				})
 
-			const applyStep = (name: string, p: string, r: string) =>
+			const applyStepWith = (name: string, p: string, r: string, extra: ReadonlyArray<string>) =>
 				Effect.gen(function* () {
 					yield* write(p, r)
 					const gen = yield* run(["generate", "grizzle.config.ts"])
 					assert.equal(gen.status, 0, `${name}: generate exits 0: ${lines(gen)}`)
-					const drafted = yield* run(["migrate", "new", "grizzle.config.ts", name])
+					const drafted = yield* run(["migrate", "new", "grizzle.config.ts", name, ...extra])
 					assert.equal(drafted.status, 0, `${name}: migrate new exits 0: ${lines(drafted)}`)
 					const sqlText = yield* folderSqlFor(name)
 					const applied = yield* run(["migrate", "grizzle.config.ts", "--lock-wait", "2"])
 					assert.equal(applied.status, 0, `${name}: migrate exits 0: ${lines(applied)}`)
 					return sqlText
 				})
+			const applyStep = (name: string, p: string, r: string) => applyStepWith(name, p, r, [])
 
 			const initSql = yield* applyStep(
 				"init",
@@ -310,7 +311,9 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 
 			yield* applyStep("unimport", pbx("i.id", true, false), rbx(false, true, false, 10_000))
 			assert.deepEqual(yield* itemRows(), expectedRows, "unimport preserves Pbx.Item rows")
-			yield* applyStep("drain", pbx("i.id", true, false), rbx(false, true, false, 11_000))
+			yield* applyStepWith("drain", pbx("i.id", true, false), rbx(false, true, false, 11_000), [
+				"--contract"
+			])
 			assert.deepEqual(yield* itemRows(), expectedRows, "drain preserves Pbx.Item rows")
 
 			const withdrawAllSql = yield* applyStep(

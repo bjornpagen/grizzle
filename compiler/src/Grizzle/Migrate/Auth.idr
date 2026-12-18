@@ -119,20 +119,22 @@ record DataStep where
   args      : List PgText
 
 ||| A migration's authorization. Every member present (empty when the author states none); `retires` and `steps` are the
-||| drafted installation's own declaration and data steps (Compile.Cli reads them from that installation's entry).
+||| drafted installation's own declaration and data steps (Compile.Cli reads them from that installation's entry);
+||| `contract` is whether the caller explicitly requested contracting an open compatibility window (`--contract`).
 public export
 record MigrationAuth where
   constructor MkMigrationAuth
-  renames : List RenameEntry
-  drops   : List DropEntry
-  fills   : List FillEntry
-  retires : RetireDeclaration
-  steps   : List DataStep
+  renames  : List RenameEntry
+  drops    : List DropEntry
+  fills    : List FillEntry
+  retires  : RetireDeclaration
+  steps    : List DataStep
+  contract : Bool
 
-||| An authorization stating nothing (every member empty, no retirement, no step).
+||| An authorization stating nothing (every member empty, no retirement, no step, expand-only).
 public export
 noAuthorization : MigrationAuth
-noAuthorization = MkMigrationAuth [] [] [] NoRetirement []
+noAuthorization = MkMigrationAuth [] [] [] NoRetirement [] False
 
 -- Decoding the request's member
 
@@ -317,25 +319,38 @@ conflicts a =
                       else if goneUnderName (relationText f.relation) then [refuse f.fillAt (WithinDropped (fillTarget f))]
                       else []) a.fills
 
-||| Decode the request's `authorization` member (paths relative to it, as InAuthorization locates them): `{renames:[{from,to}], drops:[name], fills:[{column,value}]}`,
-||| every member present. Refuses, each at its entry: a malformed member or name, a rename across classes (GZ1006) or
-||| relations (GZ1014), a rename to itself, a non-scalar fill (GZ1008), a name twice within one member, a name both
-||| renamed and dropped or filled.
+boolAt : JsonPath -> Json -> Outcome Bool
+boolAt _ (JBool b) = Done b
+boolAt p _ = malformed p ContractNotBoolean
+
+authorizationMembers : JsonPath -> Json -> Outcome (Bool, Json, Json, Json)
+authorizationMembers p (JObject ms) =
+  case (lookupMember (authKey KeyContract) ms, length ms, valuesOf ms [KeyRenames, KeyDrops, KeyFills]) of
+    (Missing, 3, Found [renames, drops, fills]) => Done (False, renames, drops, fills)
+    (Found c, 4, Found [renames, drops, fills]) =>
+      mapOutcome (\b => (b, renames, drops, fills)) (boolAt (p ++ [AtKey (authKey KeyContract)]) c)
+    _ => malformed p (NotShape ShapeAuthorization)
+authorizationMembers p _ = malformed p (NotShape ShapeAuthorization)
+
+||| Decode the request's `authorization` member (paths relative to it, as InAuthorization locates them):
+||| `{renames:[{from,to}], drops:[name], fills:[{column,value}]}` with optional `contract: boolean` (default `False`).
+||| Refuses, each at its entry: a malformed member or name, a rename across classes (GZ1006) or relations (GZ1014),
+||| a rename to itself, a non-scalar fill (GZ1008), a name twice within one member, a name both renamed and dropped or
+||| filled.
 export
 decodeAuthorization : Json -> Outcome MigrationAuth
 decodeAuthorization j =
   let p = the JsonPath [] in
-  exactly p ShapeAuthorization j `andThen` \vs => case vs of
-    [renames, drops, fills] =>
-      both (arrayAt (p ++ [AtKey (authKey KeyRenames)]) AuthRenames renames `andThen` gatherAll renameEntry)
-           (both (arrayAt (p ++ [AtKey (authKey KeyDrops)]) AuthDrops drops `andThen` gatherAll dropEntry)
-                 (arrayAt (p ++ [AtKey (authKey KeyFills)]) AuthFills fills `andThen` gatherAll fillEntry)) `andThen` \(rs, (ds, fs)) =>
-      let a = MkMigrationAuth rs ds fs NoRetirement []
-          problems = twice AuthRenames (map (\e => (e.renameAt ++ [AtKey "from"], fst (renameTargets e.target))) rs)
-                     ++ twice AuthRenames (map (\e => (e.renameAt ++ [AtKey "to"], snd (renameTargets e.target))) rs)
-                     ++ twice AuthDrops (map (\d => (d.dropAt, d.name)) ds)
-                     ++ twice AuthFills (map (\f => (f.fillAt, fillTarget f)) fs)
-                     ++ conflicts a in
-      case problems of
-        [] => Done a
-        (r :: more) => Refused (MkNonEmpty r more)
+  authorizationMembers p j `andThen` \(contract, renames, drops, fills) =>
+    both (arrayAt (p ++ [AtKey (authKey KeyRenames)]) AuthRenames renames `andThen` gatherAll renameEntry)
+         (both (arrayAt (p ++ [AtKey (authKey KeyDrops)]) AuthDrops drops `andThen` gatherAll dropEntry)
+               (arrayAt (p ++ [AtKey (authKey KeyFills)]) AuthFills fills `andThen` gatherAll fillEntry)) `andThen` \(rs, (ds, fs)) =>
+    let a = MkMigrationAuth rs ds fs NoRetirement [] contract
+        problems = twice AuthRenames (map (\e => (e.renameAt ++ [AtKey "from"], fst (renameTargets e.target))) rs)
+                   ++ twice AuthRenames (map (\e => (e.renameAt ++ [AtKey "to"], snd (renameTargets e.target))) rs)
+                   ++ twice AuthDrops (map (\d => (d.dropAt, d.name)) ds)
+                   ++ twice AuthFills (map (\f => (f.fillAt, fillTarget f)) fs)
+                   ++ conflicts a in
+    case problems of
+      [] => Done a
+      (r :: more) => Refused (MkNonEmpty r more)

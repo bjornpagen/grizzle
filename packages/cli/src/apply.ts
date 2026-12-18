@@ -481,7 +481,7 @@ const contractOf = (v: unknown): Contract | undefined => {
 	return id === digest ? { id, members: read } : undefined
 }
 
-/** Each folder serves its own contract and may keep exactly its immediate predecessor's contract. */
+/** Each folder serves its own contract and may keep contracts accepted by its immediate predecessor. */
 const statedOf = (
 	committed: Installation["folders"][number],
 	earlier: ReadonlyArray<Folder>
@@ -504,16 +504,26 @@ const statedOf = (
 				? Result.succeed(name)
 				: Result.failVoid
 		})
+		const priorAccepted =
+			prior._tag === "Some"
+				? new Set(Arr.map(prior.value.stated.accepted, (c) => c.id))
+				: new Set<string>()
+		const priorContract = prior._tag === "Some" ? prior.value.stated.contract : ""
+		const retainsValid =
+			contracts.length === 1 ||
+			(prior._tag === "Some" &&
+				(priorContract === contract || Arr.some(contracts, (c) => c.id === priorContract)))
 		return isHex32(contract) &&
 			(advice === "off" || advice === "on") &&
 			Arr.isArray(objects) &&
 			Arr.isArray(listed) &&
 			contracts.length === accepted.length &&
+			retainsValid &&
 			Arr.every(contracts, (c, index) => {
 				const previous = contracts[index - 1]
 				return (
 					(previous === undefined || previous.id < c.id) &&
-					(c.id === contract || (prior._tag === "Some" && prior.value.stated.contract === c.id))
+					(c.id === contract || priorAccepted.has(c.id))
 				)
 			}) &&
 			Arr.some(contracts, (c) => c.id === contract)
@@ -528,7 +538,7 @@ const statedOf = (
 					new Diverged({
 						at: file,
 						detail:
-							"expected the current contract and at most its predecessor, with ordered members matching each digest and a valid advice mode"
+							"expected the current contract and at most its predecessor's accepted contracts, with ordered members matching each digest and a valid advice mode"
 					})
 				)
 	})
@@ -1199,15 +1209,71 @@ export type ParsedNoTxStatement =
 			readonly tableSchema: string
 			readonly tableName: string
 	  }
+	| {
+			readonly kind: "dropIndexConcurrently"
+			readonly indexSchema: string
+			readonly indexName: string
+	  }
 	| { readonly kind: "malformed"; readonly detail: string }
 	| { readonly kind: "other" }
 
+const parseConcurrentIndexDrop = (sql: string, afterDrop: number): ParsedNoTxStatement => {
+	const afterIndex = matchSqlKeyword(sql, afterDrop, "INDEX")
+	if (Option.isNone(afterIndex)) {
+		return { kind: "other" }
+	}
+	const afterConcurrently = matchSqlKeyword(sql, afterIndex.value, "CONCURRENTLY")
+	if (Option.isNone(afterConcurrently)) {
+		return { kind: "other" }
+	}
+	let cursor = afterConcurrently.value
+	const afterIf = matchSqlKeyword(sql, cursor, "IF")
+	if (Option.isSome(afterIf)) {
+		const afterExists = matchSqlKeyword(sql, afterIf.value, "EXISTS")
+		if (Option.isNone(afterExists)) {
+			return { kind: "malformed", detail: "malformed IF EXISTS in DROP INDEX CONCURRENTLY" }
+		}
+		cursor = afterExists.value
+	}
+	const schemaIdent = readPgIdent(sql, cursor)
+	if (schemaIdent.kind === "none") {
+		return {
+			kind: "malformed",
+			detail: "DROP INDEX CONCURRENTLY must name a schema-qualified index"
+		}
+	}
+	const dotAt = skipSqlLeading(sql, schemaIdent.next)
+	if (sql[dotAt] !== ".") {
+		return {
+			kind: "malformed",
+			detail: "DROP INDEX CONCURRENTLY must name a schema-qualified index"
+		}
+	}
+	const indexIdent = readPgIdent(sql, dotAt + 1)
+	if (indexIdent.kind === "none") {
+		return {
+			kind: "malformed",
+			detail: "DROP INDEX CONCURRENTLY must name a schema-qualified index"
+		}
+	}
+	return {
+		kind: "dropIndexConcurrently",
+		indexSchema: schemaIdent.name,
+		indexName: indexIdent.name
+	}
+}
+
 /**
- * Extracts the index name and schema-qualified target table from a `CREATE [UNIQUE] INDEX CONCURRENTLY` file so the
- * applier can verify `pg_index.indisvalid`, skip already-valid indexes on re-runs, and drop/rebuild leftover invalid
- * indexes cleanly via `DROP INDEX CONCURRENTLY`.
+ * Extracts the index and schema-qualified identifiers from a `CREATE [UNIQUE] INDEX CONCURRENTLY` or
+ * `DROP INDEX CONCURRENTLY [IF EXISTS]` file so the applier can verify `pg_index.indisvalid`, skip already-valid
+ * indexes on re-runs, drop/rebuild leftover invalid indexes cleanly, and drop obsolete indexes idempotently outside a
+ * transaction block.
  */
 export const parseConcurrentIndexCreate = (sql: string): ParsedNoTxStatement => {
+	const afterDrop = matchSqlKeyword(sql, 0, "DROP")
+	if (Option.isSome(afterDrop)) {
+		return parseConcurrentIndexDrop(sql, afterDrop.value)
+	}
 	const afterCreate = matchSqlKeyword(sql, 0, "CREATE")
 	if (Option.isNone(afterCreate)) {
 		return { kind: "other" }
@@ -1602,6 +1668,24 @@ const runNoTransactionFile = (
 		}
 		if (parsed.kind === "other") {
 			yield* utility(db, fileAt, file.text)
+			return
+		}
+		if (parsed.kind === "dropIndexConcurrently") {
+			const dropSql = `DROP INDEX CONCURRENTLY IF EXISTS ${quotePgIdent(parsed.indexSchema)}.${quotePgIdent(parsed.indexName)}`
+			yield* utility(db, fileAt, dropSql)
+			const remaining = yield* statement(
+				db,
+				`${fileAt}: verifying ${parsed.indexSchema}.${parsed.indexName} is dropped`,
+				indexStateQuery,
+				[parsed.indexSchema, parsed.indexName]
+			)
+			if (remaining.rows.length !== 0) {
+				return yield* cliError(
+					new DatabaseFault({
+						detail: `${fileAt}: index ${parsed.indexSchema}.${parsed.indexName} still exists after DROP INDEX CONCURRENTLY`
+					})
+				)
+			}
 			return
 		}
 		const current = yield* statement(

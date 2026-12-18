@@ -397,14 +397,11 @@ recheck pg s = case expandFlows (snapshotDesc s) `andThen` (\e => checkInstallat
   Refused _ => Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "description"]) (SnapshotUnreadable "a description this compiler checks, to plan the generation still serving")) [])
   Internal ice => Internal ice
 
--- The contract a generation may keep beside its own: the committed generation's, when it serves another one. Whether
--- it does is the draft's (Migrate.Draft.place: adjacent, or alone when the generations cannot serve together and the
--- installation declares the retirement); a generation serving the committed contract again keeps none.
-predecessorOf : History Snapshot -> InstallationContract -> List InstallationContract
-predecessorOf Fresh _ = []
-predecessorOf (Installed old) bundle =
-  let committed = snapshotCurrent old in
-  if contractId committed == contractId bundle then [] else [committed]
+-- The contracts a generation keeps beside its own, given whether contraction was requested (`--contract`) and the
+-- installation's declared retirement (Migrate.Draft.windowOf).
+retainingOf : (contract : Bool) -> RetireDeclaration -> History Snapshot -> InstallationContract -> List InstallationContract
+retainingOf _ (RetiresPredecessor _) _ _ = []
+retainingOf contract NoRetirement prev bundle = windowOf contract prev bundle
 
 -- Each refusal at the object holding its path in the description the request carried (the installation's
 -- locateNodes, Desc.Encode.sourceNodes over the original canonical value): one walk for all of an installation's
@@ -651,15 +648,15 @@ outputsOf es = case shared (neToList es) emptyMap of
       Right (MkOutputs ms ds as o.reports ps)
 
 -- One installation's part of the bundle's coordinated migration, before the committed bundle is read: its check, its
--- root and contract, the contracts it retains, and its target once its committed plan is known (the objects its
--- lowering and its cross-installation objects, Ddl.Published, install).
+-- root and contract, the contracts it retains given whether contraction was requested, and its target once its
+-- committed plan is known (the objects its lowering and its cross-installation objects, Ddl.Published, install).
 record Prepared where
   constructor MkPrepared
   checked : Checked
   root : RootName
   contract : InstallationContract
-  retaining : List InstallationContract
-  goal : Committed -> List (DbObject Grizzle.Lower.Locks.bundleEvidence) -> List LawCheck -> Target Grizzle.Lower.Locks.bundleEvidence
+  retaining : Bool -> List InstallationContract
+  goal : Bool -> Committed -> List (DbObject Grizzle.Lower.Locks.bundleEvidence) -> List LawCheck -> Target Grizzle.Lower.Locks.bundleEvidence
 
 -- The laws no FOREIGN KEY checks that a checked installation holds, each as its check (Lower.LawCheck), its tables
 -- spelled as the installation spells them under its codebook and any non-stored derived side expanded from its logical
@@ -685,15 +682,13 @@ preparedOf b ks k@(MkChecked i prev c _ origin) =
     m :: ms => case mkContract (m ::: ms) of
       RepeatedLogin n => refuseNotYet [] (LoginRepeated (catalogText n))
       ContractIs bundle =>
-        let retaining = case i.retires of
-              RetiresPredecessor _ => []
-              NoRetirement => predecessorOf (snapshotsOf prev) bundle
+        let retaining = \contract => retainingOf contract i.retires (snapshotsOf prev) bundle
             objects = map (carryObject (toBundle (loweredRobust lp))) (loweredObjects lp) ++ crossing
             ownKeys = mapFromList (map (\o => (objKey o, ())) objects) in
         Done (publisherOf c lp, MkPrepared k root bundle retaining
-               (\committed, kept, held =>
+               (\contract, committed, kept, held =>
                   let keptNew = filter (\o => not (memberMap (objKey o) ownKeys)) kept in
-                  MkTarget root i.input.description i.advice bundle retaining (objects ++ keptNew) (loweredCatalogue lp)
+                  MkTarget root i.input.description i.advice bundle (retaining contract) (objects ++ keptNew) (loweredCatalogue lp)
                     (loweredRobust lp) committed (installationCodebook c) laws held))))))
 
 -- The generation an installation advances to when its draft writes, sealed from the current checked bundle
@@ -724,13 +719,13 @@ record Held where
 -- its committed generation serves beside its next (`retaining`), and its source views, when a reader's committed
 -- generation that reads them serves beside that reader's next. A kept view keeps its grants (Migrate.Draft revokes an
 -- authority object the target no longer states), so a committed reader reads through its views until it retires.
-keptOf : Held -> List Prepared -> Prepared -> List (DbObject Grizzle.Lower.Locks.bundleEvidence)
-keptOf h ps p = case filter (\(r, _) => r == p.root) h.crossing of
+keptOf : (contract : Bool) -> Held -> List Prepared -> Prepared -> List (DbObject Grizzle.Lower.Locks.bundleEvidence)
+keptOf contract h ps p = case filter (\(r, _) => r == p.root) h.crossing of
   (_, (_, objs)) :: _ => if retains p || any readsAndRetains ps then objs else []
   [] => []
   where
     retains : Prepared -> Bool
-    retains q = not (null q.retaining)
+    retains q = not (null (q.retaining contract))
     stillServingCommitted : Prepared -> Bool
     stillServingCommitted q = retains q || (case snapshotsOf q.checked.history of
       Installed s => contractId (snapshotCurrent s) == contractId q.contract
@@ -768,8 +763,8 @@ unresolvedAt cs (MkNonEmpty r rs) = do
 -- its snapshot), all of them checked together as the bundle they were (Check.Published.checkBundle: a committed bundle
 -- that no longer resolves is refused at each snapshot it names), then each lowered under that bundle's imports and its
 -- generation sealed from it.
-heldOf : (0 pg : Pg19Assumed) -> List Prepared -> Either Answer Held
-heldOf pg ps = case concatMap installed ps of
+heldOf : (0 pg : Pg19Assumed) -> (contract : Bool) -> List Prepared -> Either Answer Held
+heldOf pg contract ps = case concatMap installed ps of
   [] => Right (MkHeld [] [] [])
   (x :: xs) => case decideAll (\(p, _) => p.checked.installation) (\(p, h) => mapOutcome (\c => (p.root, h, c)) (recheck pg (chainCurrent h))) (MkNonEmpty x xs) of
     Left ice => Left (AnswerIce ice)
@@ -801,12 +796,16 @@ heldOf pg ps = case concatMap installed ps of
         let prevMap = case chainPrevious h of
               Fresh => emptyMap {k = ObjKey} {v = ()}
               Installed p => mapFromList (map (\o => (o.key, ())) (snapshotObjects p))
-            -- Keep the committed snapshot's actual installed content-addressed keys (not just what the new compiler
-            -- re-lowers from `s.description`), so a compiler change to `w__*`/`j__*` hashes stays expand-only while
-            -- `s` serves beside, and the following contraction drops them automatically.
-            actualCommitted = case snapshotWindow s of
-              WindowAlone _ => map (.key) (snapshotObjects s)
-              WindowAdjacent _ => map (.key) (filter (\o => not (memberMap o.key prevMap)) (snapshotObjects s)) in
+            -- Without `--contract`, keep EVERY installed object of `s` (all previously kept content-addressed functions
+            -- and nominal indexes) so drafting during an open window is strictly expand-only. With `--contract`, keep
+            -- only `s`'s own objects (excluding objects carried forward from `chainPrevious`) so obsolete objects from
+            -- retired predecessors drop cleanly.
+            actualCommitted =
+              if not contract then map (.key) (snapshotObjects s)
+              else case snapshotWindow s of
+                WindowAlone _ => map (.key) (snapshotObjects s)
+                WindowAdjacent _ => map (.key) (filter (\o => not (memberMap o.key prevMap)) (snapshotObjects s))
+                WindowRetained _ => map (.key) (filter (\o => not (memberMap o.key prevMap)) (snapshotObjects s)) in
         mapOutcome (\objs => (publisherOf c lp, (r, (CommittedPlan (loweredCatalogue lp) (loweredRobust lp)
                                                        (actualCommitted ++ map objKey (loweredObjects lp) ++ map objKey objs) (readBy r), laws),
                                                 (nub (map contractPublisher (filter (\k => contractConsumer k == r) (bundleContracts b0))), objs))))
@@ -896,11 +895,11 @@ coordinatedOf pg auth b ps =
             RenameColumnTo q _ _ => mine q.schema.schemaText) auth.renames
         , retires := p.checked.installation.retires
         , steps := p.checked.installation.steps } auth in
-  case heldOf pg all of
+  case heldOf pg auth.contract all of
     Left a => a
     Right held => case traverse (\p =>
       let (comm, heldLaws) = planOf held p.root in
-      map (\g => MkRequest (snapshotsOf p.checked.history) g (p.goal comm (keptOf held all p) heldLaws) (forRoot p))
+      map (\g => MkRequest (snapshotsOf p.checked.history) g (p.goal auth.contract comm (keptOf auth.contract held all p) heldLaws) (forRoot p))
           (successorOf b p)) all of
      Left ice => AnswerIce ice
      Right rqs => case coordinate pg inv held.generations rqs of

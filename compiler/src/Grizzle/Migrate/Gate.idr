@@ -126,6 +126,7 @@ opKindOf (Create (DbRlsEnable _) _)     = EnableRowSecurity
 opKindOf (Create (DbRlsPolicy _) _)     = CreatePolicy
 opKindOf (Create (DbPublicRevoke _ _) _) = RevokeOnFunction
 opKindOf (DropStored s) = dropKind s
+opKindOf (DropIndexOnline _ _) = DropIndexConcurrently
 opKindOf (AddNotValid a)               = addKind a
 opKindOf (ValidateConstraint a)        = validateKind a
 opKindOf (DropConstraint _ _)           = DropConstraint
@@ -251,6 +252,7 @@ subjectsOf (Create o@(DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ _ _)) _) =
 subjectsOf (Create (DbGrant _ g) _)     = grantTables (grantKeyOf g)
 subjectsOf (Create _ _)                 = []
 subjectsOf (DropStored s) = droppedSubjects s
+subjectsOf (DropIndexOnline s _) = droppedSubjects s
 subjectsOf (AddNotValid a)              = constraintSubjects a
 subjectsOf (ValidateConstraint a)       = constraintSubjects a
 subjectsOf (DropConstraint t _)         = on t
@@ -320,6 +322,7 @@ public export
 afterCreated : DdlChange ev -> List (ObjKey, CreatedState) -> List (ObjKey, CreatedState)
 afterCreated (CallProgram _ _ _ ws _) created = markPopulated (map typeRelKey ws) created
 afterCreated (DropStored s)           created = filter (\(k, _) => k /= s.key) created
+afterCreated (DropIndexOnline s _)    created = filter (\(k, _) => k /= s.key) created
 afterCreated (RenameTable t _)        created = filter (\(k, _) => k /= typeRelKey t) created
 afterCreated (MoveToSchema t _)       created = filter (\(k, _) => k /= typeRelKey t) created
 afterCreated _                        created = created
@@ -654,8 +657,9 @@ validateInTransaction (NotNullAdd _ _ _) = Refl
 tableCreateInTx Written        = Refl
 tableCreateInTx (FilledBy _ _) = Refl
 
-||| Decides each change's PostgreSQL transaction mode from its axiom: `CreateIndexOnline` runs outside a transaction
-||| block (`OutsideTransaction`); every other `DdlChange` runs inside a transaction block (`InTransaction`).
+||| Decides each change's PostgreSQL transaction mode from its axiom: `CreateIndexOnline` and `DropIndexOnline` run
+||| outside a transaction block (`OutsideTransaction`); every other `DdlChange` runs inside a transaction block
+||| (`InTransaction`).
 public export
 changeTxMode : (c : DdlChange ev) -> ChangeTxMode c
 changeTxMode (Create (DbSchema _) _) = ChangeInTx Refl
@@ -674,6 +678,7 @@ changeTxMode (Create (DbRlsEnable _) _) = ChangeInTx Refl
 changeTxMode (Create (DbRlsPolicy _) _) = ChangeInTx Refl
 changeTxMode (Create (DbPublicRevoke _ _) _) = ChangeInTx Refl
 changeTxMode (DropStored s) = ChangeInTx (dropInTransaction s)
+changeTxMode (DropIndexOnline _ _) = ChangeOutsideTx Refl
 changeTxMode (AddNotValid a) = ChangeInTx (addInTransaction a)
 changeTxMode (ValidateConstraint a) = ChangeInTx (validateInTransaction a)
 changeTxMode (DropConstraint _ _) = ChangeInTx Refl

@@ -148,13 +148,15 @@ public export
 data AloneReason = AloneInitial | AloneSame | AloneBreaking Nat
 
 ||| The contracts a snapshot accepts beside its own, as its folder decided them (Migrate.Draft): the preceding
-||| generation's contract (adjacent: its bindings still serve while this generation is installed), or none.
+||| generation's contract (adjacent: its bindings still serve while this generation is installed), multiple retained
+||| predecessors from an open window (retained: at least two in strictly increasing digest order), or none.
 public export
-data SnapshotWindow = WindowAdjacent Digest | WindowAlone AloneReason
+data SnapshotWindow = WindowAdjacent Digest | WindowRetained (List Digest) | WindowAlone AloneReason
 
-||| What a snapshot is built to keep beside its own contract: the preceding generation's contract, or none and why.
+||| What a snapshot is built to keep beside its own contract: the preceding generation's contract, multiple retained
+||| predecessors, or none and why.
 public export
-data Keeps = KeepsPrevious InstallationContract | KeepsAlone AloneReason
+data Keeps = KeepsPrevious InstallationContract | KeepsRetained (List InstallationContract) | KeepsAlone AloneReason
 
 -- The selected contract travels with both facts established when the snapshot
 -- is read. Advancing the same contract needs neither a search nor a partial cast.
@@ -268,22 +270,26 @@ nextOrdinal s =
              [own] Refl (Serving own Here eq) (WindowAlone AloneSame) s.objects s.objectsOrdered s.recorded s.codebook
 
 ||| Whether a generation of this ordinal can hold this window: the first generation (0) alone as initial, every later
-||| one adjacent or alone as same, and a breaking one exactly the generation after the one it retires.
+||| one adjacent, retained (at least two digests in strictly increasing order) or alone as same, and a breaking one
+||| exactly the generation after the one it retires.
 public export
 windowFits : Nat -> SnapshotWindow -> Bool
 windowFits n (WindowAlone AloneInitial) = n == 0
 windowFits n (WindowAlone AloneSame) = n /= 0
 windowFits n (WindowAlone (AloneBreaking k)) = n == S k
 windowFits n (WindowAdjacent _) = n /= 0
+windowFits n (WindowRetained ds) = n /= 0 && length ds >= 2 && increasing digestBelow ds
 
 -- The contracts kept beside the generation's own.
 keptContracts : Keeps -> List InstallationContract
 keptContracts (KeepsPrevious c) = [c]
+keptContracts (KeepsRetained cs) = cs
 keptContracts (KeepsAlone _) = []
 
 -- The window kept, as the snapshot states it.
 keptWindow : Keeps -> SnapshotWindow
 keptWindow (KeepsPrevious c) = WindowAdjacent (contractId c)
+keptWindow (KeepsRetained cs) = WindowRetained (sortBy compareDigest (map contractId cs))
 keptWindow (KeepsAlone why) = WindowAlone why
 
 ||| A snapshot of this generation (its ordinal, its own installation contract), what it keeps beside its own contract,
@@ -377,11 +383,13 @@ adviceModeOf _ = Missing
 adviceModeRoundTrip AdviceOff = Refl
 adviceModeRoundTrip AdviceOn = Refl
 
-||| A window as the snapshot states it: `{"kind":"adjacent","previous":<64 hex>}`, or `{"kind":"alone","why":...}` with
-||| why `initial`, `same`, or `breaking` beside `"retires":<ordinal>` (members in name order).
+||| A window as the snapshot states it: `{"kind":"adjacent","previous":<64 hex>}`,
+||| `{"kind":"retained","previous":[<64 hex>, ...]}`, or `{"kind":"alone","why":...}` with why `initial`, `same`, or
+||| `breaking` beside `"retires":<ordinal>` (members in name order).
 export
 windowJson : SnapshotWindow -> Json
 windowJson (WindowAdjacent d) = JObject [("kind", JString "adjacent"), ("previous", JString (digestHex d))]
+windowJson (WindowRetained ds) = JObject [("kind", JString "retained"), ("previous", JArray (map (JString . digestHex) ds))]
 windowJson (WindowAlone AloneInitial) = JObject [("kind", JString "alone"), ("why", JString "initial")]
 windowJson (WindowAlone AloneSame) = JObject [("kind", JString "alone"), ("why", JString "same")]
 windowJson (WindowAlone (AloneBreaking n)) =
@@ -527,23 +535,32 @@ readObjects rp v = bind (elements (\p, j => readStored (reverse p) j) rp v) (\os
 readWindow : List JsonSegment -> Json -> StoredRead SnapshotWindow
 readWindow rp (JObject [("kind", JString "adjacent"), ("previous", p)]) =
   bind (readDigest (AtKey "previous" :: rp) p) (\d => StoredIs (WindowAdjacent d))
+readWindow rp (JObject [("kind", JString "retained"), ("previous", ps)]) =
+  bind (elements readDigest (AtKey "previous" :: rp) ps) (\ds =>
+    if length ds >= 2 && increasing digestBelow ds
+      then StoredIs (WindowRetained ds)
+      else refuse (AtKey "previous" :: rp) "at least two SHA-256 digests in strictly increasing order")
 readWindow _ (JObject [("kind", JString "alone"), ("why", JString "initial")]) = StoredIs (WindowAlone AloneInitial)
 readWindow _ (JObject [("kind", JString "alone"), ("why", JString "same")]) = StoredIs (WindowAlone AloneSame)
 readWindow rp (JObject [("kind", JString "alone"), ("retires", r), ("why", JString "breaking")]) =
   bind (readOrdinal (AtKey "retires" :: rp) r) (\n => StoredIs (WindowAlone (AloneBreaking n)))
 readWindow rp _ =
-  refuse rp "a window: {kind: adjacent, previous}, or {kind: alone, why: initial or same}, or {kind: alone, retires, why: breaking}"
+  refuse rp "a window: {kind: adjacent, previous}, {kind: retained, previous: [...]}, {kind: alone, why: initial or same}, or {kind: alone, retires, why: breaking}"
 
 -- The window holds at the generation's ordinal and the accepted contracts are exactly the window's: the generation's
--- own alone, or its own and the previous one.
+-- own alone, its own and the previous one, or its own and its retained predecessors.
 windowAccepted : FolderGeneration -> SnapshotWindow -> List InstallationContract -> StoredRead ()
 windowAccepted g w cs =
   if not (windowFits g.ordinal w)
-    then refuse [AtKey "window"] "a window its generation's ordinal holds: alone initial at 0, adjacent or alone same after it, alone breaking right after the generation it retires"
+    then refuse [AtKey "window"] "a window its generation's ordinal holds: alone initial at 0, adjacent, retained or alone same after it, alone breaking right after the generation it retires"
     else case w of
       WindowAdjacent d =>
         if length cs == 2 && d /= g.contract && any (\c => contractId c == d) cs then StoredIs ()
           else refuse [AtKey "accepted"] "exactly the generation's contract and the window's previous one"
+      WindowRetained ds =>
+        if length cs == S (length ds) && not (elem g.contract ds) && all (\d => any (\c => contractId c == d) cs) ds
+          then StoredIs ()
+          else refuse [AtKey "accepted"] "exactly the generation's contract and the window's retained predecessors"
       WindowAlone _ =>
         if length cs == 1 then StoredIs () else refuse [AtKey "accepted"] "exactly the generation's contract: the window is alone"
 

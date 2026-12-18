@@ -213,7 +213,7 @@ contentDiffersAt _ _ = False
 
 dropAuth : String -> MigrationAuth
 dropAuth s = case parseTarget s of
-  Found t => MkMigrationAuth [] [MkDropEntry [AtKey "drops", AtIndex 0] t] [] NoRetirement []
+  Found t => MkMigrationAuth [] [MkDropEntry [AtKey "drops", AtIndex 0] t] [] NoRetirement [] False
   Missing => noAuthorization
 
 findIndexWhere : (a -> Bool) -> List a -> Lookup Nat

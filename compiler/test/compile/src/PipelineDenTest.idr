@@ -193,10 +193,13 @@ checkClean pg d = do
     AnswerRefused rs => Left ("clean migrateNew: unexpected refusals: " ++ show (map refusalKey (neToList rs)))
     _ => Left "clean migrateNew: unexpected answer"
 
-migrateNewWithHistory : String -> Json -> SemanticDesc -> Bytes
-migrateNewWithHistory folder history d =
+migrateNewWithHistory : String -> Json -> Bool -> SemanticDesc -> Bytes
+migrateNewWithHistory folder history contract d =
+  let auth = if contract
+               then JObject [("contract", JBool True), ("drops", JArray []), ("fills", JArray []), ("renames", JArray [])]
+               else JObject [("drops", JArray []), ("fills", JArray []), ("renames", JArray [])] in
   envelopeOf (JObject
-    [ ("authorization", JObject [("drops", JArray []), ("fills", JArray []), ("renames", JArray [])])
+    [ ("authorization", auth)
     , ("installations", JArray
         [ JObject
             [ ("folder", JString folder)
@@ -208,11 +211,16 @@ migrateNewWithHistory folder history d =
             , ("steps", JArray []) ] ])
     , ("kind", JString "migrateNew") ])
 
--- Case 4: expand-then-contract when a compiler change alters a content-addressed `w__*` function's hash and drops a
--- previously synthesized nominal index while the committed generation serves beside (`WindowAdjacent`).
+-- Case 4: expand-only during an open window (`WindowAdjacent` -> `WindowRetained`) and online `DROP INDEX CONCURRENTLY`
+-- on explicit `--contract`.
 -- Gen 0 installs `Note` + `addNote` (`w__*`) + `byLabel` (synthesizes `Note__label__id__idx`); we mutate Gen 0's snapshot
--- to simulate an older compiler's `w__*` hash. Gen 1 (`2_expand`, `WindowAdjacent`) must emit ZERO `DROP FUNCTION` and
--- ZERO `DROP INDEX` while keeping both in the snapshot; Gen 2 (`3_contract`, retiring Gen 0) must drop both.
+-- to simulate an older compiler's `w__*` hash.
+-- Gen 1 (`2_expand`, `WindowAdjacent`, no `--contract`) emits ZERO `DROP FUNCTION` and ZERO `DROP INDEX`.
+-- Gen 2 (`3_expand_open`, during open window, no `--contract`) produces `WindowRetained` holding [gen0, gen1], accepts
+-- [gen0, gen1, gen2], retains gen0's mutated `w__*` and `Note__label__id__idx`, and emits ZERO `DROP FUNCTION` / ZERO
+-- `DROP INDEX`.
+-- Gen 3 (`4_contract`, with `--contract`) drops gen0's `w__*` via `DROP FUNCTION` and drops `Note__label__id__idx` via
+-- `-- grizzle: no-transaction` + `DROP INDEX CONCURRENTLY IF EXISTS`, ordered before the transactional `DROP FUNCTION`.
 noteRelation : RelationDesc
 noteRelation =
   MkRelation (nm "Note")
@@ -282,19 +290,46 @@ replaceAllText old new src = case unpack old of
       if isPrefixOf pat cs then rep ++ go fuel pat rep (drop (length pat) cs)
       else c :: go fuel pat rep rest
 
-extractFolder : String -> Answer -> Either String (String, Json)
+extractFolder : String -> Answer -> Either String (List (String, String), String, Json)
 extractFolder tag (AnswerMigrations (MkNonEmpty (_, Folder files snap _) _)) =
-  Right (concat (map snd (mapToList files)), snap)
+  let fs = mapToList files in
+  Right (fs, concat (map snd fs), snap)
 extractFolder tag (AnswerMigrations _) = Left (tag ++ ": expected Folder, got Unchanged")
 extractFolder tag (AnswerRefused rs) = Left (tag ++ ": unexpected refusals: " ++ show (map refusalKey (neToList rs)))
 extractFolder tag (AnswerIce ice) = Left (tag ++ ": unexpected ICE: " ++ renderDoc (iceDoc ice))
 extractFolder tag (AnswerUnreadable u) = Left (tag ++ ": unreadable: " ++ u.message)
 extractFolder tag (AnswerGenerated _) = Left (tag ++ ": unexpected generated")
 
+contractOfSnap : String -> Json -> Either String String
+contractOfSnap tag (JObject ms) = case member "generation" ms of
+  Found (JObject gs) => case member "contract" gs of
+    Found (JString c) => Right c
+    _ => Left (tag ++ ": missing generation.contract")
+  _ => Left (tag ++ ": missing generation")
+contractOfSnap tag _ = Left (tag ++ ": snapshot not an object")
+
+acceptedContractsOf : String -> Json -> Either String (List String)
+acceptedContractsOf tag (JObject ms) = case member "accepted" ms of
+  Found (JArray cs) => traverse one cs
+  _ => Left (tag ++ ": missing accepted")
+  where
+    one : Json -> Either String String
+    one (JObject ks) = case member "id" ks of
+      Found (JString i) => Right i
+      _ => Left (tag ++ ": accepted contract missing id")
+    one _ = Left (tag ++ ": accepted entry not an object")
+acceptedContractsOf tag _ = Left (tag ++ ": snapshot not an object")
+
+windowOfSnap : String -> Json -> Either String Json
+windowOfSnap tag (JObject ms) = case member "window" ms of
+  Found w => Right w
+  Missing => Left (tag ++ ": missing window")
+windowOfSnap tag _ = Left (tag ++ ": snapshot not an object")
+
 checkExpandContractAdjacent : (0 pg : Pg19Assumed) -> Either String ()
 checkExpandContractAdjacent pg = do
-  ans0 <- runReq pg (migrateNewWithHistory "1_init" (JObject [("kind", JString "fresh")]) noteDescV1)
-  (sql0, snap0) <- extractFolder "gen0" ans0
+  ans0 <- runReq pg (migrateNewWithHistory "1_init" (JObject [("kind", JString "fresh")]) False noteDescV1)
+  (_, sql0, snap0) <- extractFolder "gen0" ans0
   let snap0Text = printJson snap0
   oldName <- case findWriteFnName (unpack snap0Text) of
     Found n => Right n
@@ -304,11 +339,13 @@ checkExpandContractAdjacent pg = do
   snap0Mutated <- case readCanonical (bytesFromUtf8 mutatedText) of
     Canonical j => Right j
     NotCanonical p _ => Left ("gen0 mutated snapshot not canonical at " ++ printJsonPath p)
+  c0 <- contractOfSnap "gen0" snap0Mutated
   if not (isInfixOf "Note__label__id__idx" sql0)
     then Left ("gen0: expected Note__label__id__idx in sql0, got CREATE INDEX lines: " ++ unlines (filter (isInfixOf "INDEX") (lines sql0)))
     else Right ()
-  ans1 <- runReq pg (migrateNewWithHistory "2_expand" (JObject [("kind", JString "installed"), ("snapshot", snap0Mutated)]) noteDescV2)
-  (sql1, snap1) <- extractFolder "gen1" ans1
+  ans1 <- runReq pg (migrateNewWithHistory "2_expand" (JObject [("kind", JString "installed"), ("snapshot", snap0Mutated)]) False noteDescV2)
+  (_, sql1, snap1) <- extractFolder "gen1" ans1
+  c1 <- contractOfSnap "gen1" snap1
   let snap1Text = printJson snap1
   if isInfixOf "DROP FUNCTION" sql1
     then Left ("gen1 (expand): must not DROP FUNCTION while adjacent generation serves beside: " ++ sql1)
@@ -322,14 +359,53 @@ checkExpandContractAdjacent pg = do
   if not (isInfixOf mutatedName snap1Text && isInfixOf "Note__label__id__idx" snap1Text)
     then Left "gen1 (expand): snapshot must retain adjacent generation's w__* and Note__label__id__idx"
     else Right ()
-  ans2 <- runReq pg (migrateNewWithHistory "3_contract" (JObject [("kind", JString "following"), ("previous", snap0Mutated), ("snapshot", snap1)]) noteDescV3)
-  (sql2, _) <- extractFolder "gen2" ans2
-  if not (isInfixOf ("DROP FUNCTION \"__grizzle__Jobs\"." ++ mutatedName) sql2)
-    then Left ("gen2 (contract): expected DROP FUNCTION for retired w__* " ++ mutatedName ++ ", got: " ++ sql2)
+  ans2 <- runReq pg (migrateNewWithHistory "3_expand_open" (JObject [("kind", JString "following"), ("previous", snap0Mutated), ("snapshot", snap1)]) False noteDescV3)
+  (_, sql2, snap2) <- extractFolder "gen2" ans2
+  c2 <- contractOfSnap "gen2" snap2
+  w2 <- windowOfSnap "gen2" snap2
+  acc2 <- acceptedContractsOf "gen2" snap2
+  let snap2Text = printJson snap2
+      expectedRetained = JObject [("kind", JString "retained"), ("previous", JArray (map JString (sort [c0, c1])))]
+  if isInfixOf "DROP FUNCTION" sql2
+    then Left ("gen2 (open window, no --contract): must not DROP FUNCTION: " ++ sql2)
     else Right ()
-  if not (isInfixOf "DROP INDEX \"Jobs\".\"Note__label__id__idx\"" sql2)
-    then Left ("gen2 (contract): expected DROP INDEX for retired Note__label__id__idx, got: " ++ sql2)
+  if isInfixOf "DROP INDEX" sql2
+    then Left ("gen2 (open window, no --contract): must not DROP INDEX: " ++ sql2)
     else Right ()
+  if printJson w2 /= printJson expectedRetained
+    then Left ("gen2 (open window, no --contract): expected WindowRetained [c0, c1], got " ++ printJson w2)
+    else Right ()
+  if acc2 /= sort [c0, c1, c2]
+    then Left ("gen2 (open window, no --contract): expected accepted [c0, c1, c2], got " ++ show acc2)
+    else Right ()
+  if not (isInfixOf mutatedName snap2Text && isInfixOf "Note__label__id__idx" snap2Text)
+    then Left "gen2 (open window, no --contract): snapshot must still retain gen0's w__* and Note__label__id__idx"
+    else Right ()
+  ans3 <- runReq pg (migrateNewWithHistory "4_contract" (JObject [("kind", JString "following"), ("previous", snap1), ("snapshot", snap2)]) True noteDescV3)
+  (files3, sql3, snap3) <- extractFolder "gen3" ans3
+  w3 <- windowOfSnap "gen3" snap3
+  acc3 <- acceptedContractsOf "gen3" snap3
+  let snap3Text = printJson snap3
+      dropIdxNeedle = "-- grizzle: no-transaction\nDROP INDEX CONCURRENTLY IF EXISTS \"Jobs\".\"Note__label__id__idx\";\n"
+      dropFnNeedle = "DROP FUNCTION \"__grizzle__Jobs\"." ++ mutatedName
+      idxFile = find (\(_, txt) => txt == dropIdxNeedle) files3
+      fnFile = find (\(_, txt) => isInfixOf dropFnNeedle txt) files3
+  if printJson w3 /= "{\"kind\":\"alone\",\"why\":\"same\"}"
+    then Left ("gen3 (--contract): expected alone/same window, got " ++ printJson w3)
+    else Right ()
+  if acc3 /= [c2]
+    then Left ("gen3 (--contract): expected accepted [c2], got " ++ show acc3)
+    else Right ()
+  if isInfixOf mutatedName snap3Text || isInfixOf "Note__label__id__idx" snap3Text
+    then Left "gen3 (--contract): snapshot must no longer retain gen0's w__* or Note__label__id__idx"
+    else Right ()
+  case (idxFile, fnFile) of
+    (Just (idxName, _), Just (fnName, _)) =>
+      if idxName < fnName
+        then Right ()
+        else Left ("gen3 (--contract): expected online DROP INDEX file (" ++ idxName ++ ") before DROP FUNCTION file (" ++ fnName ++ ")")
+    (Nothing, _) => Left ("gen3 (--contract): expected online DROP INDEX CONCURRENTLY IF EXISTS file, got:\n" ++ sql3)
+    (_, Nothing) => Left ("gen3 (--contract): expected DROP FUNCTION for retired w__* " ++ mutatedName ++ ", got:\n" ++ sql3)
 
 runAll : (0 pg : Pg19Assumed) -> List String
 runAll pg = concatMap one
