@@ -7,8 +7,10 @@ module PlanSearchTest
 
 import Data.List
 import Data.List1
+import Data.List.Elem
 import Data.Fin
 import Data.Vect
+import Data.Singleton
 import Data.String
 import Decidable.Decidable
 import Decidable.Equality
@@ -18,10 +20,12 @@ import Grizzle.Types
 import Grizzle.Roster
 import Grizzle.Name
 import Grizzle.Sql.Ast
+import Grizzle.Scalar.Sql
 import Grizzle.Analysis.Cover
 import Grizzle.Analysis.Index
 import Grizzle.PgAxiom
 import Grizzle.Base.Bytes
+import Grizzle.Desc.Ast
 import Grizzle.Desc.Decode
 import Grizzle.Json
 import Grizzle.Check.Schema
@@ -31,7 +35,9 @@ import Grizzle.Plan.Node
 import Grizzle.Plan.Enumerate
 import Grizzle.Plan.Select
 import Grizzle.Plan.Project
+import Grizzle.Plan.Rel
 import Grizzle.Logical.Sql
+import Grizzle.Logical.Scan
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Claim
@@ -1002,8 +1008,122 @@ parameters (fx : Fixture)
         ProjectionFailed ParentRowsBelowTop => Right ()
         _ => Left "UnderParents bare count over RowsOfParent was not refused ParentRowsBelowTop"
 
+  -- ---------------------------------------------------------------------------------------------------------------
+  -- FacetUnion holding OrderLimit (GroupBy ...) (ExactOrder ob lim):
+  -- 1. Unlimited arm `OrderLimit (GroupBy ...) (ExactOrder ob Unlimited)` under `WholeResult` drops the meaningless
+  --    arm order (`order = []`, `limit = AllRows`) rather than failing with `ArmOrdered`.
+  -- 2. Outer ordered unlimited union whose arm carries `OrderLimit (GroupBy ...) (ExactOrder ob Unlimited)` under
+  --    `WholeResult` keeps the union's outer `ORDER BY` while leaving the grouped arm unordered.
+  -- 3. Limited union `OrderLimit (FacetUnion (GroupBy ...) ...) (ExactOrder ob (LimitTo 5))` under `WholeResult`
+  --    preserves the grouped arm's `order` and `FirstRows` limit.
+  -- 4. Paged first-page union `OrderLimit (FacetUnion (GroupBy ...) ...) (ExactOrder ob Unlimited)` under `FirstPage`
+  --    preserves the grouped arm's `order` and `FirstRows` page limit.
+
+  unionOrderedGroupedArmChecks : Either String ()
+  unionOrderedGroupedArmChecks =
+    let emptyPlan : IndexPlan fx.schema
+        emptyPlan = MkIndexPlan []
+        cat : CatalogRender R0
+        cat =
+          MkCatalogRender
+            (MkSqlNames (identLit (userNameLit "s")) (\_ => MkQualIdent (spell (SubplanName 0)) (spell (Alias 0))) (\_, _ => Missing) InStatement)
+            (MkRosterSpell (\_ => MkQualName (MkSchemaName "S") (userNameLit "x")) (\_ => Unordered) (\_ => Unordered))
+            (\_ => MkQualIdent (spell (SubplanName 0)) (spell (Alias 0)))
+            (\a => spell (attrColumn a))
+            (\_, _, _ => ELit (LitInt 0))
+            (MkSumSpelling id (\_, _ => Done (ELit (LitInt 0))) (\_, e, _, _ => Done e) (\_, _, _ => Done (ELit (LitInt 0)))
+                           (\_, _ => Done (ArmTagOnly 0 (MkQualIdent (spell (SubplanName 0)) (spell (Alias 0))))))
+            (\n => spell (Alias (fromInteger (natToInteger n))))
+        sizes : AtomSizes
+        sizes = MkAtomSizes (\_ => Unknown NotComputed) (\_ => NoRowBound) (\_ => NotCatalogued)
+        inputsOf : PageStmt -> PlanInputs {r = R0} {s = fx.schema} emptyPlan
+        inputsOf pg =
+          MkPlanInputs (Val fx.schema) (MkDeclPath DeclQuery (MkQualName (MkSchemaName "S") (userNameLit "u")))
+            noScans [] [] sizes cat (\_, _ => MkQualIdent (spell (SubplanName 0)) (spell (Alias 0))) 0 pg emptyMap [] 0 [] KeepDeclaredRows
+        inHd : Heading R0
+        inHd = MkHeading [MkAttribute (Authored (identLit (userNameLit "k"))) TyInt8] Refl
+        outHd : Heading R0
+        outHd =
+          MkHeading [ MkAttribute (Authored (identLit (userNameLit "k"))) TyInt8
+                    , MkAttribute (Authored (identLit (userNameLit "n"))) TyInt8 ] Refl
+        inJoin : Rel {r = R0} [] [] inHd
+        inJoin =
+          mkJoin inHd (AtomsSnoc AtomsNil (AtomRows (RowsOfParam "R1") inHd)) [] (identityProj {ctx = []} inHd) BagHead
+        kIn : Expr {r = R0} [inHd] TyInt8
+        kIn = ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl)
+        grouped : Rel {r = R0} [] [] outHd
+        grouped =
+          mkGroupBy outHd inJoin (GroupKey kIn (GroupAgg AggCount (ELit TyInt8 (LitInteger 1)) CountRows GroupNil))
+        kOut : Expr {r = R0} [outHd] TyInt8
+        kOut = ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl)
+        ob : OrderBy {r = R0} [outHd]
+        ob = MkOrderBy (MkOrderKey kOut Asc) []
+        arm1Unlimited : Rel {r = R0} [] [] outHd
+        arm1Unlimited = mkOrderLimit grouped (ExactOrder ob Unlimited)
+        arm2 : Rel {r = R0} [] [] outHd
+        arm2 =
+          mkJoin outHd (AtomsSnoc AtomsNil (AtomRows (RowsOfParam "R2") outHd)) [] (identityProj {ctx = []} outHd) SetHead
+        unboundedUnion : Rel {r = R0} [] [] outHd
+        unboundedUnion = mkFacetUnion arm1Unlimited arm2 []
+        orderedOuterUnion : Rel {r = R0} [] [] outHd
+        orderedOuterUnion = mkOrderLimit unboundedUnion (ExactOrder ob Unlimited)
+        limitedUnion : Rel {r = R0} [] [] outHd
+        limitedUnion =
+          mkOrderLimit (mkFacetUnion grouped arm2 []) (ExactOrder ob (LimitTo (ELit TyInt8 (LitInteger 5))))
+        pagedUnion : Rel {r = R0} [] [] outHd
+        pagedUnion =
+          mkOrderLimit (mkFacetUnion grouped arm2 []) (ExactOrder ob Unlimited)
+        checkSql : String -> PlanEntry {r = R0} emptyPlan outHd -> List String -> List String -> Either String ()
+        checkSql label entry mustHave mustNotHave =
+          case projectPlan unspelled AsPlanned entry of
+            ProjectionFailed _ => Left (label ++ ": projection failed")
+            Projected stmt _ =>
+              let sql = printSelect stmt in
+              if not (isNil (strayAliases stmt))
+                then Left (label ++ ": stray aliases in " ++ sql)
+                else case filter (\s => not (isInfixOf s sql)) mustHave of
+                  (m :: _) => Left (label ++ ": missing '" ++ m ++ "' in " ++ sql)
+                  [] => case filter (\s => isInfixOf s sql) mustNotHave of
+                    (b :: _) => Left (label ++ ": unexpected '" ++ b ++ "' in " ++ sql)
+                    [] => Right ()
+        planOrFail : String -> PageStmt -> Rel {r = R0} [] [] outHd -> Either String (PlanEntry {r = R0} emptyPlan outHd)
+        planOrFail label pg rel = case planRel (inputsOf pg) rel of
+          Left (ProblemMalformed (ArmOrdered _ ::: _)) => Left (label ++ ": refused ArmOrdered")
+          Left (ProblemMalformed _) => Left (label ++ ": refused ProblemMalformed")
+          Left _ => Left (label ++ ": planRel failed")
+          Right pr => Right pr.entry
+     in do
+      -- 1. Unlimited union holding OrderLimit (GroupBy ...) (ExactOrder ob Unlimited) under WholeResult
+      e1 <- planOrFail "unlimited union arm" WholeResult unboundedUnion
+      case e1.node of
+        UnionArms _ (GroupedArm _ _ _ [] AllRows _ ::: [_]) [] AllRows =>
+          checkSql "unlimited union arm" e1 ["GROUP BY", "UNION"] ["ORDER BY"]
+        _ => Left "unlimited union arm: expected GroupedArm with empty order and AllRows"
+      -- 2. Ordered unlimited union holding OrderLimit (GroupBy ...) (ExactOrder ob Unlimited) under WholeResult
+      e2 <- planOrFail "ordered outer unlimited union" WholeResult orderedOuterUnion
+      case e2.node of
+        UnionArms _ (GroupedArm _ _ _ [] AllRows _ ::: [_]) [(_, SortAsc)] AllRows =>
+          checkSql "ordered outer unlimited union" e2 ["GROUP BY", "UNION", "ORDER BY \"k\""] ["ORDER BY \"k\" OFFSET 0"]
+        _ => Left "ordered outer unlimited union: expected unordered GroupedArm under ordered UnionArms"
+      -- 3. Limited union keeps GroupedArm ordered and limited
+      e3 <- planOrFail "limited union arm" WholeResult limitedUnion
+      case e3.node of
+        UnionArms _ (GroupedArm _ _ _ [(_, SortAsc)] (FirstRows _) _ ::: [_]) [(_, SortAsc)] (FirstRows _) =>
+          checkSql "limited union arm" e3 ["GROUP BY", "ORDER BY \"k\" LIMIT ", "OFFSET 0"] []
+        _ => Left "limited union arm: expected ordered FirstRows GroupedArm"
+      -- 4. FirstPage union keeps GroupedArm ordered and limited
+      e4 <- planOrFail "first-page union arm" FirstPage pagedUnion
+      case e4.node of
+        UnionArms _ (GroupedArm _ _ _ [(_, SortAsc)] (FirstRows _) _ ::: [_]) [(_, SortAsc)] (FirstRows _) =>
+          checkSql "first-page union arm" e4 ["GROUP BY", "ORDER BY \"k\" LIMIT ", "OFFSET 0"] []
+        _ => Left "first-page union arm: expected ordered FirstRows GroupedArm under FirstPage"
+
   runChecks : IO ()
   runChecks = do
+    case unionOrderedGroupedArmChecks of
+      Left why => do putStrLn ("FacetUnion ordered grouped arms: FAIL " ++ why)
+                     exitWith (ExitFailure 1)
+      Right () => putStrLn "FacetUnion ordered grouped arms (unlimited vs limited/paged): OK"
     case underParentsBelowTopChecks of
       Left why => do putStrLn ("UnderParents below top: FAIL " ++ why)
                      exitWith (ExitFailure 1)

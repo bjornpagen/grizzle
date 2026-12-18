@@ -3370,7 +3370,12 @@ prepareUnionArm inp base q@(OrderLimit (GroupBy hd input g _) (ExactOrder ob lim
     (Unlimited, FirstPage) => Right (pageLimit FirstPage)
     (Unlimited, AfterAnchor) => Left (FormNotPlanned AggregationRead)
     (Unlimited, AtPosition _) => Left (PositionedNotBounded PositionedResidual)
-  prepareGroupedArm inp base q hd input items order lim'
+  -- An unlimited union arm's own order is dropped (the union sorts once above the append, matching Plan.Select.armFaults);
+  -- a limited arm keeps its order so its first rows feed the merge.
+  let armOrder = case lim' of
+        AllRows => []
+        FirstRows _ => order
+  prepareGroupedArm inp base q hd input items armOrder lim'
 prepareUnionArm inp base q = prepareRegion inp base q
 
 -- The statement's probes have region numbers; SQL aliases have occurrence numbers.
