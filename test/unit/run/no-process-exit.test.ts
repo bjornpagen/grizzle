@@ -19,7 +19,8 @@ import { createServer, type Server, type Socket } from "node:net"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import { Array as Arr, Duration, Effect, Result, type Scope } from "effect"
+import { Array as Arr, Duration, Effect, Redacted, Result, type Scope, String as Str } from "effect"
+import { GateStream, type GateReach } from "#run/gate.ts"
 import { type CopySubmitter, copyInOf } from "#run/layers.ts"
 import { backgroundOf, lessorOf } from "#run/lessor.ts"
 import { cancelRequest } from "#run/reach.ts"
@@ -85,6 +86,13 @@ export const runtimeBoundariesNeverTurnDatabaseOrSocketEventsIntoProcessExits = 
 				"copyCleanClose",
 				"backgroundFreezableDefect",
 				"lessorSyncThrows",
+				"gateCancel",
+				"gateRefuses",
+				"gateSendFailure",
+				"gateOverflow",
+				"gateUrl",
+				"gateText",
+				"gateFetchFailure",
 				"cancelBrokenCaAndRst",
 				"tlsProbeRstAfterSslAccept"
 			] as const)
@@ -228,6 +236,122 @@ export const runtimeBoundariesNeverTurnDatabaseOrSocketEventsIntoProcessExits = 
 							brokenTeardown.closeAll()
 							break
 						}
+						case "gateCancel":
+						case "gateRefuses":
+						case "gateSendFailure":
+						case "gateOverflow":
+						case "gateUrl":
+						case "gateText":
+						case "gateFetchFailure": {
+							const frames: Array<ReadonlyArray<number>> = []
+							const requests: Array<string> = []
+							const events = new EventTarget()
+							const secret = "Bearer fixture"
+							let limit = 0
+							const socket = {
+								binaryType: "blob",
+								accept: () => requests.push(socket.binaryType),
+								addEventListener: events.addEventListener.bind(events),
+								send: (bytes: Uint8Array) => {
+									frames.push(Array.from(bytes))
+									if (scenario === "gateSendFailure") {
+										throw new Error(secret)
+									}
+									if (scenario === "gateOverflow") {
+										events.dispatchEvent(
+											Object.assign(new Event("message"), { data: new ArrayBuffer(limit) })
+										)
+									} else if (scenario === "gateText") {
+										events.dispatchEvent(Object.assign(new Event("message"), { data: secret }))
+									} else {
+										events.dispatchEvent(Object.assign(new Event("close"), { wasClean: true }))
+									}
+								},
+								close: () => requests.push("closed")
+							}
+							const reach: GateReach = {
+								tag: "Gate",
+								database: "db",
+								endpoint:
+									scenario === "gateUrl"
+										? "https://gate.invalid/#fragment"
+										: "https://gate.invalid/",
+								authorization: Redacted.make(secret),
+								fetch: (url, opt) => {
+									requests.push(
+										typeof url === "string" ? url : "unexpected URL type",
+										String(opt?.redirect),
+										String(new Headers(opt?.headers).get("authorization"))
+									)
+									if (scenario === "gateFetchFailure") {
+										return Promise.reject(new Error(secret))
+									}
+									if (scenario === "gateRefuses") {
+										return Promise.resolve(new Response(secret, { status: 403 }))
+									}
+									return Promise.resolve(
+										Object.defineProperties(new Response(), {
+											status: { value: 101 },
+											webSocket: { value: socket }
+										})
+									)
+								}
+							}
+							const writeFault =
+								scenario === "gateText" ||
+								scenario === "gateSendFailure" ||
+								scenario === "gateOverflow"
+							if (scenario === "gateCancel") {
+								const answer = yield* cancelRequest(reach)({ pid: 42, secret: 99 }).pipe(
+									Effect.timeoutOption(Duration.seconds(2))
+								)
+								assert.equal(
+									answer._tag,
+									"Some",
+									"the peer closing the cancel socket settles cancellation"
+								)
+								assert.deepEqual(
+									frames,
+									[[0, 0, 0, 16, 4, 210, 22, 46, 0, 0, 0, 42, 0, 0, 0, 99]],
+									"one complete CancelRequest before close"
+								)
+							} else {
+								const fault = yield* Effect.callback<string>((resume) => {
+									const stream = new GateStream(reach)
+									limit = stream.readableHighWaterMark
+									stream.on("error", (e) => resume(Effect.succeed(String(e))))
+									stream.once("connect", () => {
+										stream.write(Buffer.from([1]))
+									})
+									stream.ref().unref().setKeepAlive().setNoDelay().connect().connect()
+									return Effect.sync(() => {
+										stream.destroy()
+									})
+								}).pipe(Effect.timeoutOption(Duration.seconds(2)))
+								assert.ok(
+									fault._tag === "Some" && !Str.includes(secret)(fault.value),
+									"transport errors never echo a credential"
+								)
+								assert.equal(
+									frames.length,
+									writeFault ? 1 : 0,
+									"only an accepted socket is written"
+								)
+							}
+							assert.deepEqual(
+								requests,
+								scenario === "gateUrl"
+									? []
+									: [
+											reach.endpoint,
+											"error",
+											secret,
+											...(writeFault || scenario === "gateCancel" ? ["arraybuffer", "closed"] : [])
+										],
+								"an authenticated upgrade accepts binary data and never follows a redirect"
+							)
+							break
+						}
 						case "cancelBrokenCaAndRst": {
 							const port = yield* loopbackServer((sock) => {
 								sock.once("data", () => {
@@ -302,7 +426,7 @@ export const runtimeBoundariesNeverTurnDatabaseOrSocketEventsIntoProcessExits = 
 			kind: "specification",
 			name: "packages/run process-survival boundaries: zero unhandledRejection or uncaught EventEmitter errors across COPY, backgroundOf, lessorOf, cancelRequest and tls-probe"
 		},
-		box: "synthetic COPY stream faults, Freezable background defects, synchronous lessor opener throws, invalid-CA cancelRequest, and immediate-RST tls-probe",
+		box: "synthetic COPY stream faults, Freezable background defects, synchronous lessor opener throws, Gate upgrade, cancellation, overflow and framing failures, invalid-CA cancelRequest, and immediate-RST tls-probe",
 		kept: [],
 		kills: [
 			{

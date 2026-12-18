@@ -1,6 +1,7 @@
 /**
  * Where a deployment's sessions go and how each signs in, typed so every connection states each choice: the server's
- * Unix-domain socket, or the network under grizzle's one TLS policy; on the network, how the startup packet names the
+ * Unix-domain socket, a Gate WebSocket over authenticated HTTPS, or a network session under grizzle's TLS policy.
+ * On a network session the startup packet names the
  * role (Routing: the role itself, or `<role>.<branch>` for a router that picks a branch by it, as PlanetScale's
  * PostgreSQL does); and the credential the role signs in with. No setting is optional and none weakens the policy: a
  * reach is one of its arms, each holding exactly its own fields. The role is always the login's own name, so no
@@ -11,6 +12,7 @@ import { connect as tlsConnect, createSecureContext } from "node:tls"
 import { regex } from "arkregex"
 import { Array as Arr, Data, Effect, Redacted, Result } from "effect"
 import type * as Pg from "pg"
+import { type GateReach, GateStream } from "#run/gate.ts"
 import type { BackendKey } from "#run/pg.ts"
 
 /**
@@ -109,8 +111,8 @@ export interface NetworkReach {
 	readonly routing: Routing
 }
 
-/** Where sessions go: the server's socket, or the server over the network; every session is the server's own. */
-export type Reach = SocketReach | NetworkReach
+/** Where sessions go: a socket, an authenticated WebSocket or the server over TLS; every session is the server's own. */
+export type Reach = SocketReach | NetworkReach | GateReach
 
 /**
  * Startup timeout for `pg.Client.connect()` (TCP/socket connect, SSLRequest, TLS 1.3 handshake, SCRAM-SHA-256 sign-in,
@@ -150,6 +152,10 @@ export const connectTimeoutMillis = 3_000
 export const keepAliveInitialDelayMillis = 5_000
 
 /**
+ * Gate runs PostgreSQL inside a binary WebSocket. The Worker owns HTTPS, and the private socket uses peer
+ * authentication. The driver receives no database password and opens no second TLS session inside that socket.
+ * Every cancellation upgrades a new connection with the same authentication.
+ *
  * node-postgres's settings for a session of `role` over `reach`, signed in by `credential`. Sets a non-zero
  * `connectionTimeoutMillis` on every reach and enables TCP `keepAlive` (`keepAliveInitialDelayMillis` below
  * `longLivedIdleMillis`) on network reaches. Node 26's `net.Socket` API (`setKeepAlive`, `setTimeout`) does not expose
@@ -170,6 +176,19 @@ export const clientConfigOf = (
 				}
 			: {}
 	switch (reach.tag) {
+		case "Gate":
+			return {
+				host: "localhost",
+				database: reach.database,
+				user: role,
+				ssl: false,
+				password: () =>
+					Promise.reject(
+						new SecretUnavailable({ role, detail: "Gate requires peer authentication" })
+					),
+				stream: () => new GateStream(reach),
+				connectionTimeoutMillis: connectTimeoutMillis
+			}
 		case "Socket":
 			return {
 				host: reach.directory,
@@ -235,7 +254,7 @@ export const cancelRequest =
 				settled = true
 				resume(Effect.void)
 			}
-			const sockets: Array<Socket> = []
+			const sockets: Array<Socket | GateStream> = []
 			const destroyAll = (): void => {
 				for (const socket of sockets) {
 					try {
@@ -248,6 +267,17 @@ export const cancelRequest =
 			}
 			const request = startupMessage(cancelRequestCode, [key.pid, key.secret])
 			switch (reach.tag) {
+				case "Gate": {
+					const stream = new GateStream(reach)
+					sockets.push(stream)
+					stream.on("error", destroyAll)
+					stream.once("close", finish)
+					stream.once("connect", () => {
+						stream.write(request)
+					})
+					stream.connect()
+					return Effect.sync(destroyAll)
+				}
 				case "Socket": {
 					let socket: Socket
 					try {

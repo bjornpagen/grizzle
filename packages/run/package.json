@@ -21,6 +21,7 @@
 		"oxlint": "toolchain-oxlint"
 	},
 	"dependencies": {
+		"@bjornpagen/grizzle-pg-socket": "workspace:*",
 		"@bjornpagen/grizzle-text": "workspace:*",
 		"@types/pg": "catalog:",
 		"@types/pg-copy-streams": "catalog:",

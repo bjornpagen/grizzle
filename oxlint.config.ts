@@ -305,7 +305,13 @@ export default defineConfig(
 		unassignedImports: ["@bjornpagen/testing/calls-start"],
 		environment: {
 			/** The runtime's source, which reads no environment: a deployment passes what it needs as configuration. */
-			library: ["packages/run/src", "packages/edge/src", "packages/cli/src", "packages/engine/src"],
+			library: [
+				"packages/pg-socket/src",
+				"packages/run/src",
+				"packages/edge/src",
+				"packages/cli/src",
+				"packages/engine/src"
+			],
 			readers: ["packages/cli/src/bin.ts"]
 		},
 		ceremony: ["test/**", "scripts/**", "packages/pg/**"],

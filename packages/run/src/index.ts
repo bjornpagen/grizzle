@@ -19,6 +19,7 @@ export {
 	NodeDb,
 	type SqlToolOptions
 } from "#run/layers.ts"
+export type { GateReach } from "#run/gate.ts"
 export type { Host } from "#run/lessor.ts"
 export {
 	type BranchId,

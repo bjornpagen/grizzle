@@ -32,7 +32,7 @@ import {
 } from "@bjornpagen/grizzle-text/utf8"
 
 /** The packages a customer installs: the command line and the two modules a generated module imports, and theirs. */
-const published = ["text", "schema", "engine", "run", "edge", "cli"] as const
+const published = ["text", "schema", "engine", "pg-socket", "run", "edge", "cli"] as const
 
 const [outArg, version] = process.argv.slice(2)
 if (outArg === undefined || version === undefined) {

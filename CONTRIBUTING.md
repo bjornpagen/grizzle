@@ -19,6 +19,9 @@ the dev tools and the testing library beside them and the tests and scripts at i
   module, and reads no clock, randomness, environment or I/O.
 - **`packages/pg`** (`@bjornpagen/grizzle-pg`) is the PostgreSQL 19 pin and its build, and the postmasters the test
   clusters run.
+- **`packages/pg-socket`** (`@bjornpagen/grizzle-pg-socket`) supplies the Node Duplex required by node-postgres.
+  It owns binary framing, connection lifetime and cancellation of an in-flight upgrade. It has no dependencies.
+  The runtime owns the authenticated HTTPS upgrade and the errors a caller may see.
 - **`packages/run`** (`@bjornpagen/grizzle-run`) is the runtime: a thin Effect layer over node-postgres that runs the
   programs a generated `<m>.schema.g.js` exports. A write is one call of its installed function.
 - **The API, the edge and the oracle** (`packages/schema`, `packages/edge`, `packages/oracle`) join the workspace with
@@ -146,7 +149,7 @@ A lane's scripts are committed under `scripts/`, never kept under `~/.cache`.
   A person's words quoted verbatim (Bjorn's rulings) stand in a markdown block quote right after a line that ends
   `verbatim:`, byte for byte and nothing else, which the retired-names property skips; prose around them, an editor's
   narration included, speaks the table's names.
-- **Effect-free packages.** `packages/text` and `packages/schema`, the packages `toolchain.config.ts` lists as
+- **Effect-free packages.** `packages/engine`, `packages/pg-socket`, `packages/text` and `packages/schema`, the packages `toolchain.config.ts` lists as
   `effectFree`, load no Effect at run time; `packages/text` loads no Node module either and reads no clock, randomness,
   environment or I/O (`oxlint.config.ts`), so a browser loads all of it. Because the Effect language service never
   runs there, the bans Effect owns elsewhere hold on them by review: no `try` but a catch door, no `new Error`, no

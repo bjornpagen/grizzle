@@ -1,0 +1,20 @@
+{
+	"name": "@bjornpagen/grizzle-pg-socket",
+	"private": true,
+	"description": "A node-postgres duplex for a single upgraded binary WebSocket. The caller owns authentication, upgrade policy and error classification.",
+	"license": "0BSD",
+	"author": "Bjorn Pagen <11238136+bjornpagen@users.noreply.github.com>",
+	"type": "module",
+	"engines": {
+		"node": ">=26"
+	},
+	"exports": {
+		".": "./src/index.ts",
+		"./package.json": "./package.json"
+	},
+	"sideEffects": false,
+	"scripts": {
+		"typecheck": "rm -rf types && toolchain-typecheck -p tsconfig.json",
+		"oxlint": "toolchain-oxlint"
+	}
+}

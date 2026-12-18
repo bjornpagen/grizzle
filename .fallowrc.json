@@ -84,12 +84,13 @@
 	],
 	"boundaries": {
 		// One zone a package, each lane's package joining with its first source: grizzle-text and the PostgreSQL pin import
-		// no zone; the runtime and the API stand on grizzle-text alone; the edge serves through the runtime; the oracle
+		// no zone; the runtime adds the PostgreSQL socket driver; the edge serves through the runtime; the oracle
 		// drives the API and the runtime against the pin's clusters.
 		"zones": [
 			{ "name": "grizzle-text", "patterns": ["packages/text/**"] },
 			{ "name": "grizzle-pg", "patterns": ["packages/pg/**"] },
 			{ "name": "den-model", "patterns": ["packages/den-model/**"] },
+			{ "name": "pg-socket", "patterns": ["packages/pg-socket/**"] },
 			{ "name": "run", "patterns": ["packages/run/**"] },
 			{ "name": "schema", "patterns": ["packages/schema/**"] },
 			{ "name": "oracle", "patterns": ["packages/oracle/**"] },
@@ -101,7 +102,8 @@
 			{ "from": "grizzle-text", "allow": [] },
 			{ "from": "grizzle-pg", "allow": [] },
 			{ "from": "den-model", "allow": [] },
-			{ "from": "run", "allow": ["grizzle-text"] },
+			{ "from": "pg-socket", "allow": [] },
+			{ "from": "run", "allow": ["grizzle-text", "pg-socket"] },
 			{ "from": "schema", "allow": ["grizzle-text"] },
 			// The oracle runs each side's grizzle as a child process of the side's own tree, reads JSON through grizzle-text,
 			// and hosts the candidate's endpoints through the edge's test host.

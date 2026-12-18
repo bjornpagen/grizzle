@@ -137,7 +137,7 @@ export default toolchain({
 			]
 		}
 	],
-	effectFree: ["packages/engine", "packages/schema", "packages/text"],
+	effectFree: ["packages/engine", "packages/pg-socket", "packages/schema", "packages/text"],
 	packs: { grizzle: true },
 	bannedPackages: [],
 	assertionModules: ["packages/schema/src/claim.ts"],
