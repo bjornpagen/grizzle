@@ -1215,10 +1215,13 @@ RefusalEntry = (SqlState, String, String, List1 (PropKey, Wire))
 ||| each write-once group's founding (23503, `founded`). A constraint reachable from two statements is one refusal; one
 ||| identity (the write's refusal record's key) under two SQLSTATEs, names or keys is an internal error, so every case names
 ||| one constraint unambiguously.
-refusalsOf : {0 ar : Nat} -> (cs : CheckedSchema) -> WireEnv (rosterOf (envOf cs)) -> List (PlannedStmt {r = rosterOf (envOf cs)} p ar) -> List (PlannedProbe {r = rosterOf (envOf cs)} p ar) -> (founded : List RefusalEntry)
+refusalsOf : {0 ar : Nat} -> (cs : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf cs)))}
+          -> List (Write.Change (rosterOf (envOf cs)) ls) -> WireEnv (rosterOf (envOf cs)) -> List (PlannedStmt {r = rosterOf (envOf cs)} p ar) -> List (PlannedProbe {r = rosterOf (envOf cs)} p ar) -> (founded : List RefusalEntry)
           -> Outcome (List (RefusalSpec ev k))
-refusalsOf cs env sts probes founded =
-  andThen (traverseO one sts) (\xs => andThen (traverseO probe probes) (\ys => go [] (concat xs ++ ys ++ founded)))
+refusalsOf cs changes env sts probes founded =
+  andThen (traverseO period (filter reachable (periodReferences cs))) $ \periods =>
+  andThen (traverseO one sts) (\xs => andThen (traverseO probe probes) (\ys =>
+    mapOutcome (++ periods) (go [] (concat xs ++ ys ++ founded))))
   where
     Entry : Type
     Entry = RefusalEntry
@@ -1246,6 +1249,30 @@ refusalsOf cs env sts probes founded =
         _ => ice (Missed (LookupDecl (MkDeclPath DeclRelation v.owner))))
     keyCol : {0 r : Decl (envOf cs) KRelation} -> Column cs r -> Outcome (PropKey, Wire)
     keyCol c = mapOutcome (\w => (propKey (identNameText (Grizzle.Check.Catalogue.columnName cs c)), w)) (wireOf env [] (columnWireType cs c))
+    -- A child can need new coverage or a parent can withdraw it. The server checks PERIOD
+    -- across all parents at commit. Its localized DETAIL is not a typed child key.
+    affects : PeriodReference cs -> Write.Change (rosterOf (envOf cs)) ls -> Bool
+    affects ref c =
+      let q = relRefName c.target
+          child = q == declName (envOf cs) ref.child
+          parent = q == declName (envOf cs) ref.parent in
+      case c.op of
+        InsertOp _ => child
+        PutOp => child || parent
+        UpdateOp => child || parent
+        DeleteOp => parent
+        DeleteUnderOp => parent
+    reachable : PeriodReference cs -> Bool
+    reachable ref = any (affects ref) changes
+    period : PeriodReference cs -> Outcome (RefusalSpec ev k)
+    period ref =
+      let MkNonEmpty col cols = primaryKey cs ref.child
+          child = declName (envOf cs) ref.child
+          name = foreignKeyIdent (declIdent (envOf cs) ref.child) (declIdent (envOf cs) ref.constraint)
+          cid = constraintId (ConstraintDecl (declName (envOf cs) ref.constraint)) in
+      andThen (keyCol col) (\c => mapOutcome (\rest =>
+        MkRefusalSpec (conditionSqlstate ForeignKeyViolation) (identText name) cid (c ::: rest)
+          (ViolatingPeriod child.schema.schemaText)) (traverseO keyCol cols))
     -- An update or delete by key: its unheld keys (P0002) and its doubled keys (21000), each its own refusal under the
     -- key constraint, keyed by the relation's key columns.
     keyed : KeyedRefusals -> Outcome (List Entry)
@@ -1592,7 +1619,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
           andThen (backsOf 1 (zip (writeReadBacks w) (writeReadBackWires u))) (\answered =>
           let backs = map snd answered
               outs = map fst answered in
-          andThen (refusalsOf {k = length members} cs env sts probes (concatMap (\(_, _, es) => es) parts)) (\refusals =>
+          andThen (refusalsOf {k = length members} cs (writeChanges ir) env sts probes (concatMap (\(_, _, es) => es) parts)) (\refusals =>
           andThen (packWriteParams ir.at root env.speller ns (writeParams w) sent) (\pack =>
           andThen (fillsOf {rp} (writeParams w) (writeSplitReads w)) (\(fills, filled) =>
           -- Each fill tagged by the stratum of the change it feeds: the first stratum's lead the function, a later
@@ -2515,6 +2542,7 @@ referencedSchemaUsage root userSchemas roles programs bundledWriters claims exis
 
     refusalStmts : List (RefusalSpec ev k) -> List (Stmt ev)
     refusalStmts = concatMap (\r => case r.violating of
+      ViolatingPeriod _ => []
       ViolatingFromDetail => []
       ViolatingFromRead sp => [sp.statement])
 

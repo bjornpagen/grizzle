@@ -63,12 +63,14 @@ const clientProgram = Arr.join(
 		`const invalid=await write(T.book,{id:11n,account,stay:{start:19782,end:19782}})`,
 		`const received=await call(G.read(T.bookings,{id},p))`,
 		`const insert = async (program,rows) => {const result=await call(G.write(program,{rows},p)); return result._tag==="Success" ? "ok": result.failure._tag==="Refused"?[result.failure._tag,result.failure.constraint,result.failure.violating.tag]:result.failure._tag}`,
+		`const uncovered=await insert(T.book,[{id:12n,account:99n,stay}])`,
+		`const withdrawn=await insert(T.withdraw,[{id}])`,
 		`const next={start:19784,end:19785}`,
 		`const file = (batch,id,span) => insert(T.fileReturn,[{batch,id,form:1n,span}])`,
 		`const season = (...rows) => insert(T.register,rows)`,
 		`const years=[await season({id:1n,span}),await season({id:1n,span}),await season({id:2n,span:next},{id:3n,span:stay}),await season({id:4n,span:next})]`,
 		`const cases=[await file(1n,1n,span),await file(1n,1n,span),await file(2n,1n,next),await file(2n,2n,stay),await file(2n,2n,next)]`,
-		`console.log(JSON.stringify({years,cases,publish,book,invalid,rows:received._tag==="Success"?received.success:received.failure._tag},(_,v)=>typeof v==="bigint"?String(v):v))`
+		`console.log(JSON.stringify({uncovered,withdrawn,years,cases,publish,book,invalid,rows:received._tag==="Success"?received.success:received.failure._tag},(_,v)=>typeof v==="bigint"?String(v):v))`
 	],
 	"\n"
 )
@@ -177,6 +179,8 @@ const sequence = (checkoutRoot: string, member: Parameters<typeof client>[0], da
 			assert.deepEqual(
 				printedJson(answer),
 				jsonOf({
+					uncovered: ["Refused", "constraint Calendar.Booked", "NotReported"],
+					withdrawn: ["Refused", "constraint Calendar.Booked", "NotReported"],
 					years: ["ok", "ok", ["Refused", "constraint Calendar.SeasonSpan", "Confirmed"], "ok"],
 					cases: [
 						"ok",
@@ -191,6 +195,16 @@ const sequence = (checkoutRoot: string, member: Parameters<typeof client>[0], da
 					rows: [{ account: "8", stay: { start: 19782, end: 19783 } }]
 				}),
 				"the generated login writes and reads a leap day with an exclusive end"
+			)
+			assert.deepEqual(
+				yield* query(c, `SELECT count(*) FROM ${windows} WHERE id=10`),
+				["1"],
+				"withdrawing a booked window rolls back at commit"
+			)
+			assert.deepEqual(
+				yield* query(c, `SELECT count(*) FROM ${bookings} WHERE id=12`),
+				["0"],
+				"an uncovered booking rolls back at commit"
 			)
 			assert.deepEqual(
 				yield* query(c, `SELECT id FROM "Calendar"."Season" ORDER BY id`),

@@ -1,8 +1,12 @@
 import * as g from "@bjornpagen/grizzle/schema"
 
-const Window = g.relation("Window", { id: g.int8, account: g.int8, span: g.range(g.date) }, (r) => [
-	r.id
-])
+const Windows = g.lockGroup("Windows", { id: g.int8 }, g.anyFirstInsert, g.keyed, g.kept)
+const Window = g.mutable(
+	Windows,
+	"Window",
+	{ id: g.int8, account: g.int8, span: g.range(g.date) },
+	(r) => [r.id]
+)
 const Booking = g.relation(
 	"Booking",
 	{ id: g.int8, account: g.int8, stay: g.range(g.date) },
@@ -22,6 +26,7 @@ export const Calendar = g.schema(
 	"Calendar",
 	[Window, Booking, Return, Season],
 	[
+		Windows,
 		Seasons,
 		g.key(
 			"SeasonSpan",
@@ -92,6 +97,19 @@ export const publish = g.updateProgram(
 	() => []
 )
 
+export const withdraw = g.updateProgram(
+	"withdraw",
+	Calendar,
+	g.call,
+	g
+		.transition(Calendar)
+		.params({ rows: g.keysOf(Window) })
+		.changes((u, p) => [u.delete(Window, p.rows)]),
+	[],
+	[],
+	() => []
+)
+
 export const windows = g
 	.query("windows", Calendar)
 	.params({ id: g.int8 })
@@ -141,7 +159,7 @@ export const agent = g.principal(
 	Calendar,
 	[],
 	[windows, bookings],
-	[book, publish, fileReturn, register],
+	[book, publish, withdraw, fileReturn, register],
 	[],
 	[],
 	[

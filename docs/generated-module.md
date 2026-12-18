@@ -113,7 +113,10 @@ type NonEmpty<A> = [A, ...A[]]
   parameters), never OFFSET; its cursor names the next position.
 - **Refusal** data: `{ sqlstate, constraint, id, violating }`; `violating` is `{ tag: "Detail" }` (a checked invariant
   raised its violating keys in the error's DETAIL) or `{ tag: "Read", prepared: { statement } }` (a native constraint's
-  violating rows, read after the rollback under the same principal). `sqlstate` and `constraint` are what pg reports
+  violating rows, read after the rollback under the same principal). Native PERIOD coverage uses
+  `{ tag: "Period", schema }`. PostgreSQL reports the child schema and constraint but no typed keys, so
+  the refusal has `violating.tag === "NotReported"`. The client never parses the localized message.
+  `sqlstate` and `constraint` are what pg reports
   (`DatabaseError.code`, `.constraint`); `id` is the constraint's id in the schema, a member of `K`.
 - **Watch.** `snapshot` is one READ COMMITTED statement answering ONE row of two columns: `rows`, an array of the
   row composite in result-key order, and `snapshot`, `pg_current_snapshot()`, so an empty watch still answers its
@@ -317,7 +320,7 @@ answer twice means the binding caches, and the isolate is refused (`Unavailable`
 | an encoder refused | `InputRefused { fault }` (nothing sent) |
 | 23514 naming a constraint of `Login.domains` | `DomainRefused { domain }` |
 | GZ001 or catalog drift, diagnosed | `Stale { reason }` |
-| a write's or load's error matches a refusal `(sqlstate, constraint)` | `Refused { constraint: id, violating: Confirmed keys \| ConcurrentChange }` |
+| a write's or load's error matches a refusal `(sqlstate, constraint)` | `Refused { constraint: id, violating: Confirmed keys \| ConcurrentChange \| NotReported }` |
 | no connection (phase `connect`; `credentials` when the server refused the login's credentials, 28P01 or 28000); a read's lost connection; 57014, 55P03 or 25P04; any other server error | `Unavailable { retry: "safe", phase }` |
 | a write's or load's COMMIT handed to pg and nothing settled it, or a FATAL or PANIC answered that COMMIT | `CommitUnknown { retry: "never" }` |
 

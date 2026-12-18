@@ -26,6 +26,7 @@ import {
 	type RefusalKeys,
 	type RefusedFor,
 	type RefusedMap,
+	Refused,
 	refused,
 	EngineFault,
 	Stale,
@@ -2072,6 +2073,14 @@ const refusedFor = <I, Ks extends RefusalKeys, K extends keyof Ks & string>(
 	Deadline
 > => {
 	const w = refusal.violating
+	if (w.tag === "Period") {
+		return Effect.fail(
+			new Refused<{ readonly constraint: K; readonly key: Ks[K] }>({
+				constraint: refusal.id,
+				violating: { tag: "NotReported" }
+			})
+		)
+	}
 	if (w.tag === "Detail") {
 		return Effect.flatMap(
 			decoded(() => w.decode(detail)),
@@ -2138,7 +2147,13 @@ const classifyWriteFailure = <I, Ks extends RefusalKeys>(
 		return unclaimed(session, patterns, failure)
 	}
 	return Option.match(
-		Arr.findFirst(refusals, (r) => r.sqlstate === code.tag && r.constraint === target.constraint),
+		Arr.findFirst(
+			refusals,
+			(r) =>
+				r.sqlstate === code.tag &&
+				r.constraint === target.constraint &&
+				(r.violating.tag !== "Period" || r.violating.schema === target.schema)
+		),
 		{
 			onNone: () => unclaimed(session, patterns, failure),
 			onSome: (refusal) => refusedFor(session, who, refusal, failure.detail, inputs, postCommit)
@@ -2350,7 +2365,7 @@ const witnessFailure = (witness: {
 					domain: witness.domain,
 					constraint: witness.constraint
 				}
-			: { tag: "Constraint", constraint: witness.constraint },
+			: { tag: "Constraint", schema: witness.schema, constraint: witness.constraint },
 	detail: witness.detail,
 	message: `${witness.sqlstate} ${witness.constraint}`
 })

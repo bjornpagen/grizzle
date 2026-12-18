@@ -22,7 +22,7 @@ export interface Answer {
  */
 export type ErrorTarget =
 	| { readonly tag: "None" }
-	| { readonly tag: "Constraint"; readonly constraint: string }
+	| { readonly tag: "Constraint"; readonly schema: string; readonly constraint: string }
 	| {
 			readonly tag: "Domain"
 			readonly schema: string
@@ -119,7 +119,7 @@ const targetOf = (error: object): ErrorTarget => {
 	return constraint === ""
 		? { tag: "None" }
 		: domain === ""
-			? { tag: "Constraint", constraint }
+			? { tag: "Constraint", schema: textField(error, "schema"), constraint }
 			: { tag: "Domain", schema: textField(error, "schema"), domain, constraint }
 }
 

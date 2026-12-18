@@ -110,12 +110,13 @@ export interface ViolatingRow<Key> {
 }
 
 /**
- * What a refusal's violating found: the violating rows, at least one, or none left because a concurrent change supplied
- * what was missing.
+ * A refusal may name the violating rows. A fresh read can instead find a concurrent change.
+ * PostgreSQL native PERIOD violations identify the constraint without supplying typed row keys.
  */
 export type ViolatingRows<Key> =
 	| { readonly tag: "Confirmed"; readonly rows: Arr.NonEmptyReadonlyArray<ViolatingRow<Key>> }
 	| { readonly tag: "ConcurrentChange" }
+	| { readonly tag: "NotReported" }
 
 /** A constraint a write can be refused for: its id, and the key its violating rows are named by. */
 export interface Refusable {

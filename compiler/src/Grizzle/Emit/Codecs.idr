@@ -1109,9 +1109,10 @@ record CopySpec (k : Nat) where
   table : StagingTableCopy
   from : Fin k
 
-||| How a refusal's violating keys are learned: from the error's DETAIL, or by a read after the rollback.
+||| A refusal can supply keys in DETAIL or through a read. Native PERIOD errors identify the constraint only.
 public export
 data ViolatingSpec : (0 ev : Evidence) -> Nat -> Type where
+  ViolatingPeriod     : (schema : String) -> ViolatingSpec ev k
   ViolatingFromDetail : ViolatingSpec ev k
   ViolatingFromRead   : PreparedSpec ev k WholeInput -> ViolatingSpec ev k
 
