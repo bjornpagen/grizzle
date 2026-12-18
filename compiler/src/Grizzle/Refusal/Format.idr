@@ -503,6 +503,7 @@ namesOrNone (x :: xs) = joinDocs ", " (map named (x :: xs))
 ||| Why a crossing does not carry a relation.
 public export
 gapDoc : CrossGap -> Doc
+gapDoc (UnresolvedAccumulation a) = "the source members of its accumulated attribute " <+> named a <+> " cannot be resolved"
 gapDoc (ClockFilled a) = "its attribute " <+> named a <+> " is filled by the database clock, which would restamp every carried row"
 
 ||| A crossing's refusal: what the v1 installation holds that Next cannot take as it stands, and what to migrate first.

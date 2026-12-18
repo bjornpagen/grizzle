@@ -4,7 +4,8 @@ import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Database, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, FileSystem } from "effect"
+import { Array as Arr, Effect, FileSystem, String as Str } from "effect"
+import { installerPassword, makeInstaller } from "#test/pg/adopt/adopt.fixtures.ts"
 import { asSuperuser, copied, dropRoles, grizzle, node, rows } from "#test/pg/cli/cli.fixtures.ts"
 
 /**
@@ -28,6 +29,11 @@ const empty = Template.database({
 })
 
 const root = "Balances"
+const installer = {
+	kind: "installer",
+	role: "BalancesInstaller",
+	password: installerPassword
+} as const
 
 /** The project (test/fixtures/owner-put) in `dir`: its configuration and schema, the checkout's packages. */
 const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: string) {
@@ -37,6 +43,85 @@ const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: s
 	yield* copied(`${fixture}/balances.schema.ts`, `${dir}/balances.schema.ts`)
 	yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
 })
+
+const h14 = `{
+ "format":"14:863d47e543f2048983e64ab0cca07d2a8c2cf4e02e1837d188605b9e3dffa98b",
+ "levels":[{"name":"Balances","schema":"prior"}],
+ "derived":{"tables":{"prior":{"account":{"relation":"Account"},"line":{"relation":"Line"}}}},
+ "rosters":{}
+}`
+
+/** The owner has both a count and a signed fold at v1. A stale value must stop even a retry before copying. */
+const crossOwners = (
+	dir: string,
+	checkoutRoot: string,
+	member: Parameters<typeof node>[3],
+	database: string
+) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		yield* fs.makeDirectory(`${dir}/prior`)
+		yield* fs.writeFileString(`${dir}/prior/snapshot.json`, h14)
+		const sql = (text: string) => rows(member, database, text)
+		const run = (argv: ReadonlyArray<string>) =>
+			grizzle(checkoutRoot, dir, argv, member, database, installer)
+		const draft = () => run(["migrate", "cross", "grizzle.config.ts", root, "--from", "prior"])
+		const apply = () => run(["migrate", "grizzle.config.ts", "--lock-wait", "2"])
+		for (const stmt of [
+			'CREATE ROLE "BalancesV1" NOLOGIN',
+			'CREATE SCHEMA prior AUTHORIZATION "BalancesV1"',
+			'CREATE TABLE prior.account (account bigint PRIMARY KEY, "limit" bigint NOT NULL, lines bigint NOT NULL, total text NOT NULL)',
+			"CREATE TABLE prior.line (id bigint PRIMARY KEY, account bigint NOT NULL, amount bigint NOT NULL)",
+			"INSERT INTO prior.account VALUES (33,70,1,'4'), (44,80,0,'0')",
+			"INSERT INTO prior.line VALUES (4,33,12),(5,33,-17)"
+		]) {
+			yield* sql(stmt)
+		}
+		yield* sql('ALTER TABLE prior.account OWNER TO "BalancesV1"')
+		yield* sql('ALTER TABLE prior.line OWNER TO "BalancesV1"')
+		yield* sql(`GRANT USAGE ON SCHEMA prior TO "${installer.role}"`)
+		yield* sql(`GRANT SELECT ON ALL TABLES IN SCHEMA prior TO "${installer.role}"`)
+		const wrongType = yield* draft()
+		assert.ok(
+			wrongType.status !== 0 && Arr.some(wrongType.lines, (line) => Str.includes("total")(line)),
+			"a stored total of another type refuses the draft"
+		)
+		yield* sql("ALTER TABLE prior.account ALTER COLUMN total TYPE bigint USING total::bigint")
+		const crossed = yield* draft()
+		assert.equal(crossed.status, 0, Arr.join(crossed.lines, "; "))
+		const next = 'SELECT account,"limit",lines,total FROM "Balances"."Account" ORDER BY account'
+		for (const [column, fix] of [
+			["lines", "UPDATE prior.account SET lines=2 WHERE account=33"],
+			["total", "UPDATE prior.account SET total=-5 WHERE account=33"]
+		] as const) {
+			const refusal = yield* apply()
+			assert.ok(
+				refusal.status !== 0 &&
+					Arr.some(
+						refusal.lines,
+						(line) => Str.includes("stored total")(line) && Str.includes(column)(line)
+					),
+				Arr.join(refusal.lines, "; ")
+			)
+			assert.deepEqual(yield* sql(next), [], "neither owner was loaded on a mismatch")
+			yield* sql(fix)
+		}
+		const valid = yield* apply()
+		assert.equal(valid.status, 0, Arr.join(valid.lines, "; "))
+		const again = yield* apply()
+		assert.equal(again.status, 0, Arr.join(again.lines, "; "))
+		const expected = ["33|70|2|-5", "44|80|0|0"]
+		assert.deepEqual(
+			yield* sql(next),
+			expected,
+			"signed total and empty identities agree after a retry"
+		)
+		assert.deepEqual(
+			yield* sql('SELECT account,"limit",lines,total FROM prior.account ORDER BY account'),
+			expected,
+			"all source values remain intact"
+		)
+	})
 
 const clientProgram = Arr.join(
 	[
@@ -60,16 +145,18 @@ const sequence = (checkoutRoot: string, member: Parameters<typeof node>[3], data
 	Effect.scoped(
 		Effect.gen(function* () {
 			const fs = yield* FileSystem.FileSystem
+			yield* makeInstaller(member, database, installer.role)
 			const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-owner-put-" })
 			yield* projectAt(checkoutRoot, dir)
 			const run = (argv: ReadonlyArray<string>) =>
-				grizzle(checkoutRoot, dir, argv, member, database, asSuperuser)
+				grizzle(checkoutRoot, dir, argv, member, database, installer)
 			const generated = yield* run(["generate", "grizzle.config.ts"])
 			assert.equal(generated.status, 0, `generate: ${Arr.join(generated.lines, "; ")}`)
 			const drafted = yield* run(["migrate", "new", "grizzle.config.ts", "init"])
 			assert.equal(drafted.status, 0, `migrate new: ${Arr.join(drafted.lines, "; ")}`)
 			const applied = yield* run(["migrate", "grizzle.config.ts", "--lock-wait", "2"])
 			assert.equal(applied.status, 0, `migrate: ${Arr.join(applied.lines, "; ")}`)
+			yield* crossOwners(dir, checkoutRoot, member, database)
 			const answered = yield* node(dir, clientProgram, [], member, database, asSuperuser)
 			assert.equal(answered.status, 0, `the client: ${Arr.join(answered.lines, "; ")}`)
 			assert.deepEqual(
@@ -78,7 +165,7 @@ const sequence = (checkoutRoot: string, member: Parameters<typeof node>[3], data
 					database,
 					`SELECT account,"limit",lines,total FROM "Balances"."Account" ORDER BY account`
 				),
-				["11|25|3|21", "22|30|0|0"],
+				["11|25|3|21", "22|30|0|0", "33|70|2|-5", "44|80|0|0"],
 				"preserve counts and signed sums across replacement, replay, and a later append"
 			)
 		})

@@ -550,6 +550,9 @@ data Move : StoredColumn -> Type where
   ||| An accumulator no v1 column holds: folded from the carried members (the family's facts, from the checked
   ||| installation), so the laws stating it hold at the crossing's commit.
   Accumulated : (acc : Accumulating) -> (0 supplied : c.fill = FillSupplied) -> Move c
+  ||| The owner already holds the total. Refuse a discrepancy before loading and at verification.
+  ||| Populate Next by folding the members and compare its output against the original stored value.
+  Reconciled : (from : V1Column) -> (acc : Accumulating) -> (0 supplied : c.fill = FillSupplied) -> Move c
 
 ||| A carried relation: its Next relation, its one v1 source and a move for each of its columns, in the table's order.
 public export
@@ -744,30 +747,32 @@ moveOf rosters nr vr os cb c v with (c.fill) proof fill
           else Left [differs nr vr c v (textName (enumSpelled e))]
       _ => Left [differs nr vr c v (textName (enumSpelled e))]
 
--- A column no v1 column holds: an accumulator the family folds from its members, a supplied column, or none.
-accumulatedMove : (c : StoredColumn) -> Lookup Accumulating -> Lookup (Move c)
-accumulatedMove c Missing = Missing
-accumulatedMove c (Found a) with (c.fill) proof fill
-  _ | FillSupplied = Found (Accumulated a fill)
-  _ | _ = Missing
+-- Every accumulation is rebuilt from the source members. A same-named v1 column adds a proof
+-- obligation, never an alternative input. A different base type cannot serve as evidence.
+accumulatedMove : NextRelation -> V1Relation -> (c : StoredColumn) -> Accumulating -> Lookup V1Column -> CrossDecided (Move c)
+accumulatedMove nr vr c a old with (c.fill) proof fill
+  _ | FillSupplied = case old of
+    Missing => Right (Accumulated a fill)
+    Found v => if v1BaseOf v.stored == a.base then Right (Reconciled v a fill)
+               else Left [differs nr vr c v a.base]
+  _ | _ = Left [cross vr.at (CrossNotCarried nr.name (UnresolvedAccumulation (textName (catalogText c.name))))]
 
--- The moves of every column, in the table's order: an accumulated column is folded from its members before looking up v1
--- (consistent with columnsCheck excluding accumulated columns from `wanted`).
 movesOf : List V1Roster -> NextRelation -> V1Relation -> List StoredObject -> Codebook -> (StoredColumn -> Lookup Accumulating)
        -> (cs : List StoredColumn) -> CrossDecided (All Move cs)
 movesOf _ _ _ _ _ _ [] = Right []
 movesOf rosters nr vr os cb acc (c :: cs) =
-  case accumulatedMove c (acc c) of
-    Found m => case movesOf rosters nr vr os cb acc cs of
-      Right ms => Right (m :: ms)
-      Left b => Left b
-    Missing => case findFirst (\v => catalogText v.column == v1Spelled (catalogText c.name)) vr.columns of
-      Missing => Left [cross vr.at (CrossColumnsDiffer nr.name [] [textName (v1Spelled (catalogText c.name))])]
-      Found v => case (moveOf rosters nr vr os cb c v, movesOf rosters nr vr os cb acc cs) of
-        (Right m, Right ms) => Right (m :: ms)
-        (Left a, Left b) => Left (a ++ b)
-        (Left a, Right _) => Left a
-        (Right _, Left b) => Left b
+  let name = v1Spelled (catalogText c.name)
+      old = findFirst (\v => catalogText v.column == name) vr.columns
+      first = case acc c of
+        Found a => accumulatedMove nr vr c a old
+        Missing => case old of
+          Missing => Left [cross vr.at (CrossColumnsDiffer nr.name [] [textName name])]
+          Found v => moveOf rosters nr vr os cb c v in
+  case (first, movesOf rosters nr vr os cb acc cs) of
+    (Right m, Right ms) => Right (m :: ms)
+    (Left a, Left b) => Left (a ++ b)
+    (Left a, Right _) => Left a
+    (Right _, Left b) => Left b
 
 ||| The columns check: v1's columns are exactly the Next attributes as v1 spells them.
 plain : V1Generation -> Bool
@@ -777,12 +782,13 @@ plain V1Generated = False
 export
 columnsCheck : NextRelation -> V1Relation -> (StoredColumn -> Lookup Accumulating) -> CrossDecided ()
 columnsCheck nr vr acc =
-  -- an accumulator no v1 column holds is filled from its members (accumulatedMove), never asked of v1
-  let wanted = map (\c => v1Spelled (catalogText c.name)) (filter (\c => isMissing (acc c)) (neToList nr.columns))
+  -- Only a known accumulation can lack its source column. Any stored total is checked by accumulatedMove.
+  let known = map (\c => v1Spelled (catalogText c.name)) (neToList nr.columns)
+      wanted = map (\c => v1Spelled (catalogText c.name)) (filter (\c => isMissing (acc c)) (neToList nr.columns))
       held = map (\v => catalogText v.column) vr.columns
       -- a v1 column Next does not declare refuses the crossing, but one v1's catalogue generates (its data the row's
       -- other columns determine: C4's `__pred_…`, `__floor_…`, `__identifier_…`), which is neither carried nor compared
-      v1Only = map (\v => catalogText v.column) (filter (\v => plain v.generation && not (elem (catalogText v.column) wanted)) vr.columns)
+      v1Only = map (\v => catalogText v.column) (filter (\v => plain v.generation && not (elem (catalogText v.column) known)) vr.columns)
       nextOnly = filter (\w => not (elem w held)) wanted in
   case (v1Only, nextOnly) of
     ([], []) => Right ()
@@ -1078,7 +1084,12 @@ crossingOfDesc desc s facts laws src = case src.format of
               (_ :: _ :: _) => Missing
         carriedOf : NextRelation -> CrossDecided (List Carry)
         carriedOf n = case sourcesOf n of
-          [v] => map (\c => [c]) (carryOf src.rosters (snapshotObjects s) (snapshotCodebook s) (accumulating n v) n v)
+          [v] =>
+            let unresolved : StoredColumn -> Bool
+                unresolved = \c => any (\a => a.owner == n.table && a.column == c.name) facts.accumulations && isMissing (accumulating n v c) in
+            case findFirst unresolved (neToList n.columns) of
+              Found c => Left [cross v.at (CrossNotCarried n.name (UnresolvedAccumulation (textName (catalogText c.name))))]
+              Missing => map (\c => [c]) (carryOf src.rosters (snapshotObjects s) (snapshotCodebook s) (accumulating n v) n v)
           [] => if isDeclaredEmpty n then Right []
                 else Left [cross [AtKey "relations"] (CrossSourceMissing n.name)]
           (_ :: _ :: _) => Right []
@@ -1136,6 +1147,7 @@ inserted [] [] = []
 inserted (c :: cs) (Copied v _ :: ms) = (c.name, v1Col v ++ "::" ++ c.type) :: inserted cs ms
 inserted (c :: cs) (Recoded v codes _ :: ms) = (c.name, recodeExpr v codes ++ "::" ++ c.type) :: inserted cs ms
 inserted (c :: cs) (Recomputed _ _ :: ms) = inserted cs ms
+inserted (c :: cs) (Reconciled _ a _ :: ms) = (c.name, accumulatedExpr a ++ "::" ++ c.type) :: inserted cs ms
 inserted (c :: cs) (Accumulated a _ :: ms) = (c.name, accumulatedExpr a ++ "::" ++ c.type) :: inserted cs ms
 
 -- Each move's compared pair: the Next column and the v1 column, each read at v1's type (a recoded one at Next's codes),
@@ -1143,16 +1155,18 @@ inserted (c :: cs) (Accumulated a _ :: ms) = (c.name, accumulatedExpr a ++ "::" 
 compared : (cs : List StoredColumn) -> All Move cs -> List (String, String)
 compared [] [] = []
 compared (c :: cs) (Recoded v codes _ :: ms) = (sqlName c.name ++ "::int2", recodeExpr v codes) :: compared cs ms
+compared (c :: cs) (Reconciled v a _ :: ms) = (sqlName c.name ++ "::" ++ a.base.text, v1Col v ++ "::" ++ a.base.text) :: compared cs ms
 compared (c :: cs) (Accumulated a _ :: ms) = (sqlName c.name ++ "::" ++ a.base.text, accumulatedExpr a ++ "::" ++ a.base.text) :: compared cs ms
 compared (c :: cs) (Copied v _ :: ms) = let base = (v1BaseOf v.stored).text in (sqlName c.name ++ "::" ++ base, v1Col v ++ "::" ++ base) :: compared cs ms
 compared (c :: cs) (Recomputed v _ :: ms) = let base = (v1BaseOf v.stored).text in (sqlName c.name ++ "::" ++ base, v1Col v ++ "::" ++ base) :: compared cs ms
 
--- The v1 columns read by a carry's moves (an accumulated column reads none on this table).
+-- Each reconciled total reads the original owner column as well as folding its members.
 carriedV1Cols : {0 cs : List StoredColumn} -> All Move cs -> List CatalogName
 carriedV1Cols [] = []
 carriedV1Cols (Copied v _ :: ms) = v.column :: carriedV1Cols ms
 carriedV1Cols (Recoded v _ _ :: ms) = v.column :: carriedV1Cols ms
 carriedV1Cols (Recomputed v _ :: ms) = v.column :: carriedV1Cols ms
+carriedV1Cols (Reconciled v _ _ :: ms) = v.column :: carriedV1Cols ms
 carriedV1Cols (Accumulated _ _ :: ms) = carriedV1Cols ms
 
 commas : List String -> String
@@ -1166,6 +1180,12 @@ insertOf c = case inserted (neToList c.next.columns) c.moves of
 
 raise : String -> String
 raise m = "RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = " ++ sqlLiteral m ++ ";"
+
+-- Each original stored total and the independently declared member fold that must justify it.
+totalsOf : {0 cs : List StoredColumn} -> All Move cs -> List (V1Column, Accumulating)
+totalsOf [] = []
+totalsOf (Reconciled v a _ :: ms) = (v, a) :: totalsOf ms
+totalsOf (_ :: ms) = totalsOf ms
 
 guardEmpty : V1Relation -> String
 guardEmpty v =
@@ -1182,19 +1202,26 @@ block _ [] = []
 block d ls = [case d of { DeclaresNothing => "DO $grizzle$ BEGIN"; DeclaresDiffers => "DO $grizzle$ DECLARE differs text; BEGIN" }] ++ ls ++ ["END $grizzle$;"]
 
 -- Live pg_attribute check refusing any non-dropped v1 column outside the carried set that is not STORED generated.
-attrCheckOf : Carry -> String
-attrCheckOf c =
-  let keptArr = "ARRAY[" ++ commas (map (sqlLiteral . catalogText) (carriedV1Cols c.moves)) ++ "]::text[]"
+-- Check the catalog before using its columns in a proof. IS DISTINCT FROM refuses a missing
+-- stored total. Never include a private row in the diagnostic.
+sourceChecksOf : Carry -> List String
+sourceChecksOf c =
+  let confirm = \(v, a) =>
+        "  IF EXISTS (SELECT FROM " ++ sqlQual a.owner ++ " WHERE " ++ v1Col v ++ "::" ++ a.base.text
+        ++ " IS DISTINCT FROM " ++ accumulatedExpr a ++ ") THEN "
+        ++ raise ("grizzle crossing: stored total " ++ sqlQual a.owner ++ "." ++ sqlName v.column ++ " differs from its members")
+        ++ " END IF;"
+      keptArr = "ARRAY[" ++ commas (map (sqlLiteral . catalogText) (carriedV1Cols c.moves)) ++ "]::text[]"
       undeclared = "FROM pg_catalog.pg_attribute a WHERE a.attrelid = " ++ sqlLiteral (sqlQual c.source.table)
                    ++ "::pg_catalog.regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attname::text <> ALL ("
                    ++ keptArr ++ ") AND a.attgenerated <> 's'" in
-  "  IF EXISTS (SELECT " ++ undeclared ++ ") THEN "
+  ("  IF EXISTS (SELECT " ++ undeclared ++ ") THEN "
   ++ "SELECT pg_catalog.string_agg(a.attname || ' (attgenerated=' || pg_catalog.quote_literal(a.attgenerated::text) || ')', ', ' ORDER BY a.attnum) INTO differs "
   ++ undeclared ++ "; "
   ++ "RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = "
   ++ sqlLiteral ("grizzle crossing: v1's " ++ (placementName c.source.placement).text ++ "." ++ c.source.relation.text
                  ++ " (" ++ sqlQual c.source.table ++ ") holds undeclared non-generated columns: ")
-  ++ " || differs; END IF;"
+  ++ " || differs; END IF;") :: map confirm (totalsOf c.moves)
 
 -- Parallel-enabled order-independent 192-bit multiset hash aggregate over one side's projected ROW(...)::text rows:
 -- count(*), 64-bit XOR (seed 0), and two independent arbitrary-precision additive 64-bit sums (seeds 0 and 1,
@@ -1229,7 +1256,7 @@ rowCheckOf c =
 -- Standalone verification DO block for one carried base relation or paired stored derived relation:
 -- 192-bit multiset hash-aggregate check plus live pg_attribute check.
 verifyBlockOf : Carry -> List String
-verifyBlockOf c = block DeclaresDiffers [rowCheckOf c, attrCheckOf c]
+verifyBlockOf c = block DeclaresDiffers (sourceChecksOf c ++ [rowCheckOf c])
 
 layoutName : V1Layout -> Name
 layoutName T1 = textName "T1, grizzle 2248ec04"
@@ -1554,7 +1581,7 @@ crossingFiles x =
            ++ map (\fs => guardDest fs.table (sqlQual fs.table)) x.foundings)
         -- fail fast before dropping any constraint or index
         ++ loginsEnded x
-        ++ block DeclaresDiffers (map attrCheckOf x.carries)
+        ++ block DeclaresDiffers (concatMap sourceChecksOf x.carries)
         -- disable autovacuum during load and drop FKs, secondary indexes, UNIQUE constraints, and PKs (CHECKs stay intact)
         ++ map (\q => "ALTER TABLE " ++ sqlQual q ++ " SET (autovacuum_enabled = false);") loadedTables
         ++ map (ended . (.drop)) x.rebuilt.foreignKeys
