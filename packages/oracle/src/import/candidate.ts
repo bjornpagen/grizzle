@@ -1,4 +1,4 @@
-import { targetOf } from "@bjornpagen/grizzle-engine"
+import { targetOf } from "@bjornpagen/grizzle-text/engine-manifest"
 import { Array as Arr, Effect, FileSystem } from "effect"
 import { OracleError, RunBroken } from "#oracle/errors.ts"
 import { importedModule } from "#oracle/import/desc.ts"
