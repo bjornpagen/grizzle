@@ -390,7 +390,8 @@ export interface DbOptions<L extends string> {
 }
 
 /** A session's state, learned nothing yet. */
-const freshState = (): SessionState => ({ facts: { tag: "Unknown" } })
+const freshState = (): SessionState => ({ scope: "Shared", facts: { tag: "Unknown" } })
+const freshIsolatedState = (): SessionState => ({ scope: "PerRequest", facts: { tag: "Unknown" } })
 
 /** What a watch hub's deployment passes: the hub's login, where its session goes, how it signs in, its host and id. */
 export interface HubOptions {
@@ -533,7 +534,7 @@ export const CloudflareDb = Object.freeze({
 	): CloudflareIsolate<L> => ({
 		login,
 		deploymentId,
-		state: freshState()
+		state: freshIsolatedState()
 	}),
 	/** One request's session of the isolate's login (QueryDb's service). */
 	session: <L extends string>(

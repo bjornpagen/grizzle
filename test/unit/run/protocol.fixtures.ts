@@ -313,7 +313,7 @@ const scripted = (script: (sent: Sent) => Reply, record: Trace): Session => {
 			background: () => Effect.sync(() => record.background.push("task")),
 			deploymentId: "d_1"
 		},
-		state: { facts: { tag: "Unknown" } }
+		state: { scope: "Shared", facts: { tag: "Unknown" } }
 	}
 }
 

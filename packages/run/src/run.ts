@@ -741,7 +741,21 @@ const factsOf = (
 	session: Session
 ): Effect.Effect<ServerFacts, Stale | EngineFault | Unavailable, Deadline> =>
 	Effect.suspend(() => {
-		const learned = session.state.facts
+		if (session.state.scope === "PerRequest") {
+			const state = session.state
+			if (state.facts.tag === "Known") {
+				return Effect.succeed(state.facts.value)
+			}
+			return handshake(session).pipe(
+				Effect.tap((facts) =>
+					Effect.sync(() => {
+						state.facts = { tag: "Known", value: facts }
+					})
+				)
+			)
+		}
+		const state = session.state
+		const learned = state.facts
 		switch (learned.tag) {
 			case "Known":
 				return Effect.succeed(learned.value)
@@ -752,7 +766,7 @@ const factsOf = (
 				)
 			case "Unknown": {
 				const answer = Deferred.makeUnsafe<ServerFacts, Stale | EngineFault | Unavailable>()
-				session.state.facts = { tag: "Learning", answer }
+				state.facts = { tag: "Learning", answer }
 				return handshake(session).pipe(
 					Effect.onExit((exit) => {
 						const settled: Exit.Exit<ServerFacts, Stale | EngineFault | Unavailable> =
@@ -766,7 +780,7 @@ const factsOf = (
 											)
 										)
 									)
-						session.state.facts = Exit.isSuccess(exit)
+						state.facts = Exit.isSuccess(exit)
 							? { tag: "Known", value: exit.value }
 							: { tag: "Unknown" }
 						return Deferred.done(answer, settled)

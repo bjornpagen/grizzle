@@ -71,10 +71,29 @@ export type Learned<A, E> =
 	| { readonly tag: "Learning"; readonly answer: Deferred.Deferred<A, E> }
 	| { readonly tag: "Known"; readonly value: A }
 
-/** What a deployment's sessions learned once and keep: mutable cells, written only by run.ts. */
-export interface SessionState {
-	facts: Learned<ServerFacts, Stale | EngineFault | Unavailable>
-}
+/**
+ * A fact learned once on a request-isolated host (Cloudflare Workers): either not yet learned (`Unknown`) or its
+ * settled immutable value (`Known`). Omitting `Learning` makes sharing a `Deferred` across Worker requests
+ * unrepresentable by construction (Cloudflare forbids resolving promises or waking fibers across request I/O boundaries).
+ */
+export type IsolatedLearned<A> =
+	| { readonly tag: "Unknown" }
+	| { readonly tag: "Known"; readonly value: A }
+
+/**
+ * What a deployment's sessions learned once and keep: mutable cells, written only by run.ts. `Shared` coalesces
+ * concurrent cold handshakes behind one `Deferred` on long-lived hosts (`NodeDb`, `VercelDb`); `PerRequest` keeps only
+ * the settled immutable value on `CloudflareDb` isolates so concurrent cold requests never cross request I/O boundaries.
+ */
+export type SessionState =
+	| {
+			readonly scope: "Shared"
+			facts: Learned<ServerFacts, Stale | EngineFault | Unavailable>
+	  }
+	| {
+			readonly scope: "PerRequest"
+			facts: IsolatedLearned<ServerFacts>
+	  }
 
 /** A login's session over a transport. */
 export interface Session {

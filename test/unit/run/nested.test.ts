@@ -139,7 +139,7 @@ const runTree = (units: ReadonlyArray<number>) =>
 				background: () => Effect.void,
 				deploymentId: "d_1"
 			},
-			state: { facts: { tag: "Unknown" } }
+			state: { scope: "Shared", facts: { tag: "Unknown" } }
 		}
 		const out = yield* read(courseTree, { org: "o_1" }, principal(author, { sub: "user_1" })).pipe(
 			Deadline.within(Duration.seconds(5)),
