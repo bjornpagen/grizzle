@@ -3294,11 +3294,12 @@ orderedRoot o r = Done (orderedRootBy (resultOrderBy h o r) r)
 orderedShape : {0 r : Roster} -> {0 renv : List (Heading r)} -> Shaped {r} renv [] -> Outcome (Shaped {r} renv [])
 orderedShape sh = mapOutcome (\rel => { shRel := rel } sh) (orderedRoot (shOrder sh) (shRel sh))
 
--- A count: an int8 literal, or an int8 parameter (the checker types a count's parameter int8).
+-- The public take parameter is a natural. Widen it for the int8 limit without changing its input type.
 countOf : {s : CheckedSchema} -> {0 cenv : List (Heading (rosterOf (envOf s)))} -> Env s -> CountDesc -> Outcome (Expr cenv TyInt8)
 countOf _ (CountLiteral n) = Done (ELit TyInt8 (LitInteger (safeInteger n)))
 countOf env (CountParam p) = case lookupMap p (envParams env) of
   Found TyInt8 => Done (EParam (p.text) TyInt8)
+  Found TyNatural => Done (EApply (FnCast TyNatural TyInt8) (ArgCons (EParam p.text TyNatural) ArgNil))
   Found t => ice (Mistyping (TermType SpellInt8 (icedTy t)))
   Missing => ice (Missed (LookupMember MParameter (SubjectNode env.term.at)))
 

@@ -78,7 +78,13 @@ const keys: ReadonlyArray<readonly [number, string]> = [
 
 /** A chain of `n` changes of a key, seq 1..n, each naming the one before as its prior. */
 const chain = (kind: number, identifier: string, n: number, base: number): ReadonlyArray<Change> =>
-	Arr.map(Arr.range(1, n), (seq) => ({ kind, identifier, seq, prior: seq - 1, version: base + seq }))
+	Arr.map(Arr.range(1, n), (seq) => ({
+		kind,
+		identifier,
+		seq,
+		prior: seq - 1,
+		version: base + seq
+	}))
 
 /** Every key's changes but kind 1's `d`, which has none: each kind 2 key's latest change outranks its namesake's. */
 const changes: ReadonlyArray<Change> = [
@@ -115,7 +121,11 @@ const pagesOf = (written: ReadonlyArray<Change>) => {
 		(a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 	)
 	return Arr.map(Arr.chunksOf(ids, size), (page) =>
-		Arr.map(page, (identifier) => ({ identifier, kind: 1, latest: latestOf(written, 1, identifier) }))
+		Arr.map(page, (identifier) => ({
+			identifier,
+			kind: 1,
+			latest: latestOf(written, 1, identifier)
+		}))
 	)
 }
 
@@ -140,6 +150,11 @@ const readBackOf = (written: ReadonlyArray<Change>, kind: number, identifier: st
 
 /** The answers the client prints: kind 1's pages, `record`'s read-back of `c` and of a key not stored, then the pages again. */
 const expected: Printed = {
+	limited: [
+		[],
+		[{ identifier: "a" }, { identifier: "b" }],
+		Arr.map(["a", "b", "c", "d", "e"], (identifier) => ({ identifier }))
+	],
 	before: pagesOf(changes),
 	recorded: readBackOf([...changes, recorded], 1, "c"),
 	absent: readBackOf([...changes, recorded, { ...recorded, identifier: "zz" }], 1, "zz"),
@@ -170,7 +185,8 @@ const clientProgram = Arr.join(
 		`const p = G.principal(T.clerks.roles.clerk, {})`,
 		`const pages = async () => { const out = []; let from = { tag: "First" }; for (let n = 0; n < 10; n++) { const r = await call(G.page(T.keysOfKind, { input: { kind: 1 }, size: ${size}, from }, p)); if (r._tag !== "Success") return r._tag; out.push(r.success.rows); if (r.success.after.tag === "End") return out; from = { tag: "After", cursor: r.success.after.cursor } } return "unending" }`,
 		`const recordOf = async (identifier, change) => { const r = await call(G.write(T.record, { kind: 1, identifier, changes: [change] }, p)); return r._tag === "Success" ? r.success.key : r._tag }`,
-		`const out = {}`,
+		`const out = { limited: [] }`,
+		`for (const count of [0n, 2n, 4294967296n]) { const r = await call(G.snapshot(T.firstKeys, { kind: 1, count }, p)); out.limited.push(r._tag === "Success" ? r.success.first : r._tag) }`,
 		`out.before = await pages()`,
 		`out.recorded = await recordOf("c", { kind: 1, identifier: "c", seq: ${recorded.seq}n, prior: ${recorded.prior}n, version: ${recorded.version}n })`,
 		`out.absent = await recordOf("zz", { kind: 1, identifier: "zz", seq: ${recorded.seq}n, prior: ${recorded.prior}n, version: ${recorded.version}n })`,
@@ -206,7 +222,10 @@ const sequence = (checkoutRoot: string, member: Parameters<typeof node>[3], data
 				member,
 				database,
 				`INSERT INTO "${root}"."Change" (kind, identifier, seq, prior, version) VALUES ${Arr.join(
-					Arr.map(changes, (c) => `(${c.kind}, '${c.identifier}', ${c.seq}, ${c.prior}, ${c.version})`),
+					Arr.map(
+						changes,
+						(c) => `(${c.kind}, '${c.identifier}', ${c.seq}, ${c.prior}, ${c.version})`
+					),
 					", "
 				)}`
 			)
@@ -221,30 +240,33 @@ const sequence = (checkoutRoot: string, member: Parameters<typeof node>[3], data
 	)
 
 /** keysOfKind paged and record's read-back, drafted, generated, applied and called on stock PostgreSQL 19. */
-export const aPageAndAReadBackAnswerTheirOwnRowsChildrenThroughTheGeneratedModule = property.exhaust(
-	finite((source) => source.draw(element(["kind 1's keys in three pages, a key's change recorded"]))),
-	{
-		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
-		situations: [],
-		check:
-			({ db, checkout }) =>
-			() =>
-				Effect.scoped(
-					Effect.gen(function* () {
-						const checkoutRoot = yield* checkout
-						const clone = yield* db
-						yield* dropRoles(clone.member, clone.name, root)
-						yield* sequence(checkoutRoot, clone.member, clone.name).pipe(
-							Effect.ensuring(dropRoles(clone.member, clone.name, root))
-						)
-					})
-				),
-		oracle: {
-			kind: "second-implementation",
-			name: "each page's keys and each key's changes and latest change computed in JavaScript from the written rows"
-		},
-		box: "a keyset page of keys with a nested latest change, and a write's read-back with nested changes: generated, applied, called on PostgreSQL 19",
-		kept: [],
-		kills: []
-	}
-)
+export const aPageAndAReadBackAnswerTheirOwnRowsChildrenThroughTheGeneratedModule =
+	property.exhaust(
+		finite((source) =>
+			source.draw(element(["kind 1's keys in three pages, a key's change recorded"]))
+		),
+		{
+			needs: { db: Database.fresh(empty), checkout: Checkout.dir },
+			situations: [],
+			check:
+				({ db, checkout }) =>
+				() =>
+					Effect.scoped(
+						Effect.gen(function* () {
+							const checkoutRoot = yield* checkout
+							const clone = yield* db
+							yield* dropRoles(clone.member, clone.name, root)
+							yield* sequence(checkoutRoot, clone.member, clone.name).pipe(
+								Effect.ensuring(dropRoles(clone.member, clone.name, root))
+							)
+						})
+					),
+			oracle: {
+				kind: "second-implementation",
+				name: "each page's keys and each key's changes and latest change computed in JavaScript from the written rows"
+			},
+			box: "a keyset page of keys with a nested latest change, and a write's read-back with nested changes: generated, applied, called on PostgreSQL 19",
+			kept: [],
+			kills: []
+		}
+	)

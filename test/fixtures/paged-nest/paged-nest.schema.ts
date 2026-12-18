@@ -8,7 +8,10 @@
 
 import * as g from "@bjornpagen/grizzle/schema"
 
-const Key = g.relation("Key", { kind: g.int4, identifier: g.str.bytes(64) }, (k) => [k.kind, k.identifier])
+const Key = g.relation("Key", { kind: g.int4, identifier: g.str.bytes(64) }, (k) => [
+	k.kind,
+	k.identifier
+])
 
 const Change = g.relation(
 	"Change",
@@ -27,7 +30,9 @@ export const keysOfKind = g
 	.params({ kind: g.int4 })
 	.rule((r, p) => {
 		const { k } = r.vars({ k: Key })
-		return r.atom(Key, { kind: p.kind, identifier: k.identifier }).project({ identifier: k.identifier, kind: p.kind })
+		return r
+			.atom(Key, { kind: p.kind, identifier: k.identifier })
+			.project({ identifier: k.identifier, kind: p.kind })
 	})
 	.nest(
 		{
@@ -35,8 +40,16 @@ export const keysOfKind = g
 				child.rule((r) => {
 					const { c } = r.vars({ c: Change })
 					return r
-						.atom(Change, { kind: key.kind, identifier: key.identifier, seq: c.seq, prior: c.prior, version: c.version })
-						.select(r.antijoin(Change, { kind: key.kind, identifier: key.identifier, prior: c.seq }))
+						.atom(Change, {
+							kind: key.kind,
+							identifier: key.identifier,
+							seq: c.seq,
+							prior: c.prior,
+							version: c.version
+						})
+						.select(
+							r.antijoin(Change, { kind: key.kind, identifier: key.identifier, prior: c.seq })
+						)
 						.project({ seq: c.seq, version: c.version })
 				})
 		},
@@ -53,7 +66,9 @@ const recordOf = g
 		u.readBack("key", (q) =>
 			q
 				.rule((r) =>
-					r.atom(Key, { kind: p.kind, identifier: p.identifier }).project({ identifier: p.identifier, kind: p.kind })
+					r
+						.atom(Key, { kind: p.kind, identifier: p.identifier })
+						.project({ identifier: p.identifier, kind: p.kind })
 				)
 				.nest(
 					{
@@ -83,7 +98,9 @@ const recordOf = g
 										prior: c.prior,
 										version: c.version
 									})
-									.select(r.antijoin(Change, { kind: key.kind, identifier: key.identifier, prior: c.seq }))
+									.select(
+										r.antijoin(Change, { kind: key.kind, identifier: key.identifier, prior: c.seq })
+									)
 									.project({ seq: c.seq, version: c.version })
 							})
 					},
@@ -92,6 +109,22 @@ const recordOf = g
 		)
 	])
 
+/** A caller-supplied natural bounds the ordered result, including zero and values wider than int4. */
+export const firstKeys = g
+	.snapshot("firstKeys", Keys)
+	.params({ kind: g.int4, count: g.natural })
+	.bodies((q, p) => ({
+		first: q
+			.rule((r) => {
+				const { k } = r.vars({ k: Key })
+				return r
+					.atom(Key, { kind: p.kind, identifier: k.identifier })
+					.project({ identifier: k.identifier })
+			})
+			.orderBy((h) => [g.asc(h.identifier)])
+			.take(p.count)
+	}))
+
 /** Records a key's changes and answers the key with its changes. */
 export const record = g.updateProgram("record", Keys, g.call, recordOf, [], [], () => [])
 
@@ -99,7 +132,7 @@ export const clerk = g.principal(
 	"clerk",
 	Keys,
 	[],
-	[keysOfKind],
+	[keysOfKind, firstKeys],
 	[record],
 	[],
 	[],
