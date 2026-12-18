@@ -1219,9 +1219,10 @@ refusalsOf : {0 ar : Nat} -> (cs : CheckedSchema) -> {0 ls : List (Heading (rost
           -> List (Write.Change (rosterOf (envOf cs)) ls) -> WireEnv (rosterOf (envOf cs)) -> List (PlannedStmt {r = rosterOf (envOf cs)} p ar) -> List (PlannedProbe {r = rosterOf (envOf cs)} p ar) -> (founded : List RefusalEntry)
           -> Outcome (List (RefusalSpec ev k))
 refusalsOf cs changes env sts probes founded =
+  andThen (traverseO patternsFor (filter written (declarations (envOf cs) KRelation))) $ \patterns =>
   andThen (traverseO period (filter reachable (periodReferences cs))) $ \periods =>
   andThen (traverseO one sts) (\xs => andThen (traverseO probe probes) (\ys =>
-    mapOutcome (++ periods) (go [] (concat xs ++ ys ++ founded))))
+    mapOutcome (\rs => rs ++ periods ++ concat patterns) (go [] (concat xs ++ ys ++ founded))))
   where
     Entry : Type
     Entry = RefusalEntry
@@ -1249,6 +1250,37 @@ refusalsOf cs changes env sts probes founded =
         _ => ice (Missed (LookupDecl (MkDeclPath DeclRelation v.owner))))
     keyCol : {0 r : Decl (envOf cs) KRelation} -> Column cs r -> Outcome (PropKey, Wire)
     keyCol c = mapOutcome (\w => (propKey (identNameText (Grizzle.Check.Catalogue.columnName cs c)), w)) (wireOf env [] (columnWireType cs c))
+    -- A direct text column's pattern is enforced at the target table. Unlike a
+    -- refinement it has no domain. Derive each name from the same checks as the DDL.
+    writes : QualName -> Write.Change (rosterOf (envOf cs)) ls -> Bool
+    writes q c = case c.op of
+      DeleteOp => False
+      DeleteUnderOp => False
+      _ => q == relRefName c.target
+    written : Decl (envOf cs) KRelation -> Bool
+    written r = any (writes (declName (envOf cs) r)) changes
+    patternTag : (String, CheckPred) -> List String
+    patternTag (tag, PredCheck _) = [tag]
+    patternTag _ = []
+    patternTags : {0 r : Decl (envOf cs) KRelation} -> Column cs r -> List (IdentName, String)
+    patternTags c = case (columnType cs c, columnFacts cs c) of
+      (TyText, TextFacts t) => map (\tag => (columnName cs c, tag)) (concatMap patternTag (textChecks t))
+      _ => []
+    patternsFor : Decl (envOf cs) KRelation -> Outcome (List (RefusalSpec ev k))
+    patternsFor r =
+      let q = declName (envOf cs) r
+          t = declIdent (envOf cs) r
+          MkNonEmpty col cols = primaryKey cs r in
+      case concatMap patternTags (neToList (columns cs r)) of
+        [] => Done []
+        tags => andThen (keyCol col) (\c => andThen (traverseO keyCol cols) (\rest =>
+          traverseO (\(field, tag) => case author tag of
+            Missing => ice (Missed (LookupMember MAttribute (SubjectRelation q)))
+            Found suffix =>
+              let name = columnCheckIdent t field suffix
+                  cid = "column " ++ q.schema.schemaText ++ "." ++ identNameText t ++ "." ++ identNameText field ++ " " ++ tag in
+              Done (MkRefusalSpec (checkSqlstate CheckViolation) (identText name) cid (c ::: rest)
+                (ViolatingColumn q.schema.schemaText (identNameText t)))) tags))
     -- A child can need new coverage or a parent can withdraw it. The server checks PERIOD
     -- across all parents at commit. Its localized DETAIL is not a typed child key.
     affects : PeriodReference cs -> Write.Change (rosterOf (envOf cs)) ls -> Bool
@@ -2542,6 +2574,7 @@ referencedSchemaUsage root userSchemas roles programs bundledWriters claims exis
 
     refusalStmts : List (RefusalSpec ev k) -> List (Stmt ev)
     refusalStmts = concatMap (\r => case r.violating of
+      ViolatingColumn _ _ => []
       ViolatingPeriod _ => []
       ViolatingFromDetail => []
       ViolatingFromRead sp => [sp.statement])

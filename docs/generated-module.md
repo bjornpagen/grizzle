@@ -116,6 +116,8 @@ type NonEmpty<A> = [A, ...A[]]
   violating rows, read after the rollback under the same principal). Native PERIOD coverage uses
   `{ tag: "Period", schema }`. PostgreSQL reports the child schema and constraint but no typed keys, so
   the refusal has `violating.tag === "NotReported"`. The client never parses the localized message.
+  Text patterns enforced directly on columns use `{ tag: "Column", schema, table }`. The refusal
+  identifies the field and rule as `column <schema>.<table>.<field> <rule>`, with `NotReported` keys.
   `sqlstate` and `constraint` are what pg reports
   (`DatabaseError.code`, `.constraint`); `id` is the constraint's id in the schema, a member of `K`.
 - **Watch.** `snapshot` is one READ COMMITTED statement answering ONE row of two columns: `rows`, an array of the

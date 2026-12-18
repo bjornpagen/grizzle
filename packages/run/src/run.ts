@@ -2087,7 +2087,7 @@ const refusedFor = <I, Ks extends RefusalKeys, K extends keyof Ks & string>(
 	Deadline
 > => {
 	const w = refusal.violating
-	if (w.tag === "Period") {
+	if (w.tag === "Period" || w.tag === "Column") {
 		return Effect.fail(
 			new Refused<{ readonly constraint: K; readonly key: Ks[K] }>({
 				constraint: refusal.id,
@@ -2166,7 +2166,9 @@ const classifyWriteFailure = <I, Ks extends RefusalKeys>(
 			(r) =>
 				r.sqlstate === code.tag &&
 				r.constraint === target.constraint &&
-				(r.violating.tag !== "Period" || r.violating.schema === target.schema)
+				(r.violating.tag !== "Period" || r.violating.schema === target.schema) &&
+				(r.violating.tag !== "Column" ||
+					(r.violating.schema === target.schema && r.violating.table === target.table))
 		),
 		{
 			onNone: () => unclaimed(session, patterns, failure),
@@ -2379,7 +2381,7 @@ const witnessFailure = (witness: {
 					domain: witness.domain,
 					constraint: witness.constraint
 				}
-			: { tag: "Constraint", schema: witness.schema, constraint: witness.constraint },
+			: { tag: "Constraint", schema: witness.schema, table: "", constraint: witness.constraint },
 	detail: witness.detail,
 	message: `${witness.sqlstate} ${witness.constraint}`
 })

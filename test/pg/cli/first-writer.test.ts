@@ -56,10 +56,11 @@ const clientProgram = Arr.join(
 		`const p = G.principal(T.jobs.roles.worker, {})`,
 
 		`const claim = async (job,holder) => { const r = await call(G.write(T.claim,{job,holder},p)); if(r._tag!=="Success"||r.success.winner.length!==1) throw new Error("expected one holder: "+JSON.stringify(r,(_,v)=>typeof v==="bigint"?String(v):v)); return r.success.winner[0].holder }`,
-		`const store = async (holder) => { const r = await call(G.write(T.store,{rows:[{job:1n,holder}]},p)); return r._tag==="Success"?"ok":r.failure._tag }`,
+		`const store = async (holder) => { const r = await call(G.write(T.store,{rows:[{job:1n,holder,label:'valid'}]},p)); return r._tag==="Success"?"ok":r.failure._tag }`,
 		`const [a,b] = await Promise.all([claim(1n,11n),claim(1n,12n)])`,
 		`const duplicate = await call(G.write(T.claim,{job:3n,holder:a},p))`,
-		`const out = { duplicate:duplicate._tag==="Failure"?duplicate.failure._tag:"wrong",afterConflict:await claim(3n,15n),contenders: Number(a===11n || a===12n), agreed: Number(a===b), unchanged: Number(a===await claim(1n,13n)), independent:await claim(2n,14n), ordinary:[await store(1n),await store(1n),await store(2n)] }`,
+		`const invalid = await call(G.write(T.store,{rows:[{job:1n,holder:2n,label:'valid'},{job:2n,holder:3n,label:'1'}]},p))`,
+		`const out = { invalid:invalid._tag==="Failure" && invalid.failure._tag==="Refused"?[invalid.failure.constraint,invalid.failure.violating.tag]:"wrong",duplicate:duplicate._tag==="Failure"?duplicate.failure._tag:"wrong",afterConflict:await claim(3n,15n),contenders: Number(a===11n || a===12n), agreed: Number(a===b), unchanged: Number(a===await claim(1n,13n)), independent:await claim(2n,14n), ordinary:[await store(1n),await store(1n),await store(2n)] }`,
 		`console.log(JSON.stringify(out, (_, v) => (typeof v === "bigint" ? String(v) : v)))`
 	],
 	"\n"
@@ -99,6 +100,7 @@ const sequence = (checkoutRoot: string, member: Parameters<typeof node>[3], data
 			assert.deepEqual(
 				printedJson(answered),
 				jsonOf({
+					invalid: ["column Claims.Ordinary.label pattern", "NotReported"],
 					duplicate: "Refused",
 					afterConflict: "15",
 					contenders: 1,

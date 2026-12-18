@@ -111,7 +111,7 @@ export interface ViolatingRow<Key> {
 
 /**
  * A refusal may name the violating rows. A fresh read can instead find a concurrent change.
- * PostgreSQL native PERIOD violations identify the constraint without supplying typed row keys.
+ * PostgreSQL native PERIOD and column violations identify the constraint without supplying typed row keys.
  */
 export type ViolatingRows<Key> =
 	| { readonly tag: "Confirmed"; readonly rows: Arr.NonEmptyReadonlyArray<ViolatingRow<Key>> }

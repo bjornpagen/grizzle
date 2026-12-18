@@ -123,9 +123,11 @@ export interface Prepared<I> {
  * How a refusal's violating rows are learned. `Detail`: a checked invariant of the write function raises their keys
  * in its error's DETAIL, decoded here (no extra round trip, no window for a concurrent change). `Read`: a native constraint's violating rows are
  * read after the rollback by the violating statement, under the same principal. An empty result means a concurrent change.
+ * `Column` identifies a native text check by its schema, table and constraint.
  * `Period` marks a deferred native check that identifies the constraint in its child schema without typed keys.
  */
 export type Violating<I, Key> =
+	| { readonly tag: "Column"; readonly schema: string; readonly table: string }
 	| { readonly tag: "Period"; readonly schema: string }
 	| { readonly tag: "Detail"; readonly decode: (detail: string) => ReadonlyArray<Key> }
 	| {

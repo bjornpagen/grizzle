@@ -2,7 +2,11 @@ import * as g from "@bjornpagen/grizzle/schema"
 
 const Jobs = g.lockGroup("Jobs", { job: g.int8 }, g.anyFirstInsert, g.keyed, g.kept)
 const Claim = g.relationUnder(Jobs, "Claim", { job: g.int8, holder: g.int8 }, (row) => [row.job])
-const Ordinary = g.relation("Ordinary", { job: g.int8, holder: g.int8 }, (row) => [row.job])
+const Ordinary = g.relation(
+	"Ordinary",
+	{ job: g.int8, holder: g.int8, label: g.str.matching(g.regex("^[a-z]+$")) },
+	(row) => [row.job]
+)
 
 export const Claims = g.schema(
 	"Claims",
