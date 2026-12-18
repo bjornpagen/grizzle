@@ -38,6 +38,8 @@ import Grizzle.Logical.Build
 import Grizzle.Logical.Definitions
 import Grizzle.Logical.SetWiseCheck
 import Grizzle.Logical.DerivedCheck
+import Grizzle.Ddl.Object
+import Grizzle.Ddl.Codec
 import Grizzle.Ddl.ConstraintName
 import Grizzle.Check.Schema.Predecessor
 import Grizzle.Check.Schema.SetWise
@@ -562,7 +564,7 @@ checkOf ls defs render k =
             broken = andAll (map exprOf (childSel ++ concatMap snd pairs) ++ [unmet])
             rows = kw KSelect <~> ident ca <+> pu PDot <+> pu PStar <~> kw KFrom <~> lc.fromSql <~> kw KWhere <~> broken
             anyBroken = kw KSelect <~> kw KExists <~> parens (kws [KSelect, KFrom] <~> lc.fromSql <~> kw KWhere <~> broken) in
-        Done (MkLawCheck name lc.side lp.side anyBroken rows)))))))
+        Done (MkLawCheck name lc.side lp.side anyBroken rows Missing)))))))
 
 -- One probed tuple constraint over a derived relation (Check.Catalogue's ProbedTupleOf, Logical.DerivedCheck's
 -- derivedTupleChecks): neither Computed/Elided nor Stored derived relations carry a PostgreSQL table CHECK for it,
@@ -579,12 +581,14 @@ derivedTupleCheckOf ls defs render dc =
     let broken = kw KNot <~> parens (exprOf {p = 0} pred)
         rows = kw KSelect <~> ident ca <+> pu PDot <+> pu PStar <~> kw KFrom <~> lc.fromSql <~> kw KWhere <~> broken
         anyBroken = kw KSelect <~> kw KExists <~> parens (kws [KSelect, KFrom] <~> lc.fromSql <~> kw KWhere <~> broken) in
-    MkLawCheck name lc.side lc.side anyBroken rows)
+    MkLawCheck name lc.side lc.side anyBroken rows Missing)
     (tupleCheckSqlOver render (heading (envOf (schemaOf ls)) (tupleCheckRelation dc)) (\i => Done (Grizzle.Sql.Ast.ECol ca i)) (tupleCheckOf dc))))
 
 -- One commit-time tuple constraint over a base relation reading an accumulated column (Check.Catalogue's
 -- AccumulatedTupleOf, Logical.DerivedCheck's accumulatedTupleChecks): no PostgreSQL table CHECK holds it, so migrations
--- over populated tables and crossings check that no existing row breaks its predicate.
+-- over populated tables and crossings check that no existing row breaks its predicate. Also records the exact
+-- `RowCheck` `StoredConstraint` that `Ddl.Objects` would store for the same predicate, so migrating from a snapshot
+-- whose table already enforces that exact valid CHECK constraint needs no redundant row scan.
 accumulatedTupleCheckOf : (ls : LogicalSet) -> Definitions (SetRoster ls) -> CatalogRender (SetRoster ls)
                        -> AccumulatedTupleCheck (schemaOf ls) -> Outcome LawCheck
 accumulatedTupleCheckOf ls defs render ac =
@@ -593,12 +597,16 @@ accumulatedTupleCheckOf ls defs render ac =
       ca = render.catAlias 0 in
   andThen (lowerSide ls defs render at (accTupleRelation ac) ca 1) (\lc =>
   andThen (constraintIdent (schemaOf ls) k) (\name =>
+  andThen (tupleCheckSql render (heading (envOf (schemaOf ls)) (accTupleRelation ac)) (accTupleCheckOf ac)) (\rowPred =>
   mapOutcome (\pred =>
     let broken = kw KNot <~> parens (exprOf {p = 0} pred)
         rows = kw KSelect <~> ident ca <+> pu PDot <+> pu PStar <~> kw KFrom <~> lc.fromSql <~> kw KWhere <~> broken
-        anyBroken = kw KSelect <~> kw KExists <~> parens (kws [KSelect, KFrom] <~> lc.fromSql <~> kw KWhere <~> broken) in
-    MkLawCheck name lc.side lc.side anyBroken rows)
-    (tupleCheckSqlOver render (heading (envOf (schemaOf ls)) (accTupleRelation ac)) (\i => Done (Grizzle.Sql.Ast.ECol ca i)) (accTupleCheckOf ac))))
+        anyBroken = kw KSelect <~> kw KExists <~> parens (kws [KSelect, KFrom] <~> lc.fromSql <~> kw KWhere <~> broken)
+        eqCheck = case lc.side of
+          PhysicalSide tq => Found (tq, storedConstraint (RowCheck name rowPred))
+          DerivedSide _ _ => Missing in
+    MkLawCheck name lc.side lc.side anyBroken rows eqCheck)
+    (tupleCheckSqlOver render (heading (envOf (schemaOf ls)) (accTupleRelation ac)) (\i => Done (Grizzle.Sql.Ast.ECol ca i)) (accTupleCheckOf ac)))))
 
 -- One probed key over a derived relation (OwnKey KeyedByProbe or DeclaredKey ProbedKeyOf, Logical.DerivedCheck's
 -- derivedKeyChecks): two rows of the derived relation agreeing on every key column and differing on at least one
@@ -632,7 +640,7 @@ derivedKeyCheckOf ls defs render dk =
                 broken = kw KExists <~> parens other
                 rows = kw KSelect <~> ident ca <+> pu PDot <+> pu PStar <~> kw KFrom <~> lc.fromSql <~> kw KWhere <~> broken
                 anyBroken = kw KSelect <~> kw KExists <~> parens (kws [KSelect, KFrom] <~> lc.fromSql <~> kw KWhere <~> broken) in
-            Done [MkLawCheck name lc.side lp.side anyBroken rows]))))
+            Done [MkLawCheck name lc.side lp.side anyBroken rows Missing]))))
   where
     colIdentOf : Column (schemaOf ls) (keyCheckRelation dk) -> SqlIdent
     colIdentOf c = render.catAttribute (Authored (columnName (schemaOf ls) c))

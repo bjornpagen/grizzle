@@ -525,17 +525,57 @@ grantAltered goal old@(MkStoredObject k@(GrantObjKey (ColumnKey _ PrivSelect t _
     replace _ = Missing
 grantAltered _ _ = Missing
 
+-- A user table whose only change is dropping one or more valid table `CHECK` constraints (`RowCheck` /
+-- `CheckConstraint`, such as tuple constraints moving from immediate table CHECKs to commit-time enforcement over
+-- accumulated columns, or removed tuple constraints): persistence, columns, primary key, fill, fillfactor, deps,
+-- owner, naming, and all remaining constraints must match identically; each removed `CheckConstraint` emits one
+-- `ALTER TABLE ... DROP CONSTRAINT ...` (`AccessExclusive`, `CatalogOnly`).
+tableAltered : List (DbObject ev) -> StoredObject -> Lookup (List (DdlChange ev))
+tableAltered goal old@(MkStoredObject k@(TypeRelKey _) KTable ds _ dropSql (TableParts lp cols pk ks fill) ow nm _) =
+  firstFound alter goal
+  where
+    allFound : (a -> Lookup b) -> List a -> Lookup (List b)
+    allFound _ [] = Found []
+    allFound f (x :: xs) = case (f x, allFound f xs) of
+      (Found y, Found ys) => Found (y :: ys)
+      _ => Missing
+
+    dropCheck : IdentName -> QualIdent -> StoredConstraint -> Lookup (DdlChange ev)
+    dropCheck tn tq (MkStoredConstraint CheckConstraint part) =
+      case parse (TableConstraintSpace tn) (catalogText part.name) of
+        Found o@(TableConstraint _ (DeclaredConstraint _)) => Found (DropConstraint tq (spell o))
+        _ => Missing
+    dropCheck _ _ _ = Missing
+
+    alter : DbObject ev -> Lookup (List (DdlChange ev))
+    alter o@(DbTable t) = case (identObj t.name.name, t.pages, storedOf {ev} o) of
+      (UserRelation tn, FullPages, MkStoredObject nk KTable nds _ ndrop (TableParts nlp ncols npk nks nfill) now nnm _) =>
+        if nk == k && nds == ds && ndrop == dropSql && now == ow && nnm == nm
+            && nlp == lp && neToList ncols == neToList cols && npk == pk && nfill == fill
+          then
+            let dropped = filter (\c => not (elem c nks)) ks
+                added = filter (\c => not (elem c ks)) nks in
+            if null added && not (null dropped) && length dropped + length nks == length ks
+              then allFound (dropCheck tn t.name) dropped
+              else Missing
+          else Missing
+      _ => Missing
+    alter _ = Missing
+tableAltered _ _ = Missing
+
 -- An object altered in place under its own key: a login whose session bounds changed, a consumer or reader barrier
--- view replaced in place, a function whose callers grew with an identical body, or a reader-view grant whose owner
--- spelling upgraded.
-inPlaceAltered : List (DbObject ev) -> StoredObject -> Lookup (DdlChange ev)
+-- view replaced in place, a function whose callers grew with an identical body, a reader-view grant whose owner
+-- spelling upgraded, or a user table dropping valid table CHECK constraints.
+inPlaceAltered : List (DbObject ev) -> StoredObject -> Lookup (List (DdlChange ev))
 inPlaceAltered goal o = case loginAltered goal o of
-  Found c => Found c
+  Found c => Found [c]
   Missing => case viewAltered goal o of
-    Found c => Found c
+    Found c => Found [c]
     Missing => case functionAltered goal o of
-      Found c => Found c
-      Missing => grantAltered goal o
+      Found c => Found [c]
+      Missing => case grantAltered goal o of
+        Found c => Found [c]
+        Missing => tableAltered goal o
 
 -- An object replaced under its key by one of another kind: its drop would leave the key empty while the plan runs.
 replacedRefusal : StoredObject -> Refusal
@@ -605,6 +645,17 @@ ofDroppedTable gone o = case o.kind of
       OwnedBy _ k => memberMap k m && all (== k) obj.deps
       OwnObject _ => False
 
+-- Whether the committed snapshot's table already holds an exact valid PostgreSQL table CHECK constraint matching this
+-- law (same table, constraint name, and CHECK expression): every committed snapshot holds only validated constraints
+-- (`Migrate.Gate.validationWalk`), so PostgreSQL itself has already proved every existing row satisfies the law and no
+-- redundant `CheckLaw` row scan is needed (avoiding `StopsTrafficWhileTouchingRows` beside `DropConstraint`).
+heldAsTableCheck : List StoredObject -> LawCheck -> Bool
+heldAsTableCheck olds l = case l.equivalentCheck of
+  Missing => False
+  Found (tq, ck) => any (\o => case o of
+    MkStoredObject k KTable _ _ _ (TableParts _ _ _ ks _) _ _ _ => k == typeRelKey tq && elem ck ks
+    _ => False) olds
+
 -- The laws the target holds that the committed generation did not, by name and query: each is checked over the rows
 -- the folder's tables hold once its creations, alters and data steps have run (a new or changed law no write held yet;
 -- because Lower.LawCheck expands any Computed or Elided derived side into its logical definition, a change to a
@@ -612,7 +663,10 @@ ofDroppedTable gone o = case o.kind of
 -- A fresh installation's first folder creates every table it holds, empty, so it holds every law by construction.
 newLaws : History Snapshot -> Target ev -> List LawCheck
 newLaws Fresh _ = []
-newLaws (Installed _) t = filter (\l => not (any (\h => h.name == l.name && render h.exists == render l.exists) t.heldLaws)) t.laws
+newLaws (Installed s) t =
+  let olds = snapshotObjects s in
+  filter (\l => not (any (\h => h.name == l.name && render h.exists == render l.exists) t.heldLaws)
+                && not (heldAsTableCheck olds l)) t.laws
 
 -- The plan's changes: online CONCURRENTLY indexes on already-existing tables first (when their object deps already
 -- stand, so brand-new tables and their in-transaction indexes/FKs remain grouped in one transaction), then online
@@ -812,7 +866,7 @@ draft pg previous target auth =
           released = releasedOf previous target
           changed = concatMap (\c => case c of { Changed o _ => [o]; _ => [] }) nominal
           altered = map (\o => (o, inPlaceAltered (targetObjects target) o)) changed
-          alters = concatMap (\(_, a) => case a of { Found c => [c]; Missing => [] }) altered
+          alters = concatMap (\(_, a) => case a of { Found cs => cs; Missing => [] }) altered
           contentNews = contentObjects news
           contentNewsKeys = mapFromList (map (\o => (o.key, ())) contentNews)
           retained = contentNews ++ filter (\o => isSourceView o && not (memberMap o.key contentNewsKeys)) news

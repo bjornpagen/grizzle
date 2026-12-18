@@ -269,7 +269,7 @@ dummyStep ws rs = mapLookup (\args => CallProgram dummyWriteFn (MkPgText "{}" Re
 
 dummyLawOn : QualIdent -> LawCheck
 dummyLawOn t = MkLawCheck (spell (TableConstraint editionIdent (DeclaredConstraint (ident "checkEdition"))))
-  (PhysicalSide t) (PhysicalSide t) (kw KFalseWord) (kw KFalseWord)
+  (PhysicalSide t) (PhysicalSide t) (kw KFalseWord) (kw KFalseWord) Missing
 
 refusedCode : String -> Outcome a -> Bool
 refusedCode code (Refused rs) = any (\r => codeText (refusalCodeNumber r.kind) == code) (neToList rs)

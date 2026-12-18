@@ -4,9 +4,11 @@
 module Grizzle.Ddl.Law
 
 import Data.List
+import Grizzle.Base.Prelude
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Print
+import Grizzle.Ddl.Codec
 
 %default total
 
@@ -36,7 +38,10 @@ sidePhysicalTables (DerivedSide _ ts) = ts
 
 ||| A law: its name (the constraint its probe raises under), its child's and parent's sides (each either a physical
 ||| table or an expanded derived definition naming the physical tables it reads), whether any row breaks it (`exists`:
-||| one EXISTS), and the child rows that break it (`violations`, unlimited: the reader bounds it).
+||| one EXISTS), the child rows that break it (`violations`, unlimited: the reader bounds it), and (for a base-table
+||| tuple law whose predicate matches a PostgreSQL table `RowCheck`) the exact `(table, StoredConstraint)` that
+||| `Ddl.Objects` would store for that valid table CHECK — so a migration from a snapshot already enforcing that exact
+||| valid table CHECK needs no redundant row scan (`CheckLaw`).
 public export
 record LawCheck where
   constructor MkLawCheck
@@ -45,6 +50,7 @@ record LawCheck where
   parent : LawSide
   exists : Sql
   violations : Sql
+  equivalentCheck : Lookup (QualIdent, StoredConstraint)
 
 ||| Every physical table PostgreSQL reads when executing this law check, deduplicated: what Migrate.Sequence requires
 ||| standing, Migrate.Gate tracks under AccessShareLock, and Migrate.Crossing matches against carried and refilled tables.

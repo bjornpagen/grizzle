@@ -277,6 +277,7 @@ storedColumn (StoredColumn n t nn (GeneratedStored e)) =
   MkStoredColumn (catalogName n) (printType t) (catalogName nn) (FillGenerated (printExpr e))
 storedColumn (XactColumn n nn) = MkStoredColumn (catalogName n) "xid8" (catalogName nn) FillXact
 
+export
 storedConstraint : TableConstraint -> StoredConstraint
 storedConstraint c@(UniqueKey n _)            = MkStoredConstraint UniqueConstraint (MkStoredPart (catalogName n) (render (tableConstraint c)))
 storedConstraint c@(RowCheck n _)             = MkStoredConstraint CheckConstraint (MkStoredPart (catalogName n) (render (tableConstraint c)))
