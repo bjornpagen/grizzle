@@ -1005,6 +1005,14 @@ selectList {r} cat n occOf columnsOf hd mctx marks p = go hd.attributes p
       (_, Left why) => Left why
     go _ _ = Right ([], [])
 
+-- Inside an existence test (`ExistenceBagRows`), only row existence matters and no output column is read by the
+-- enclosing `EXISTS`/`NOT EXISTS`. A 0-column truth-heading region (`truthHeading`, e.g. `Check.Program`'s `innerOf`
+-- over a set-bound aggregating or ordered query) projects a single constant `1 AS c__0` so every planned problem and
+-- union arm carries one uniform SQL select item matching `Plan.Project`'s 0-column `RowArm`/`oneRowStatement` label.
+existenceSelect : {0 r : Roster} -> RowMultiplicity -> List (SqlIdent, ItemSpell r) -> List (SqlIdent, ItemSpell r)
+existenceSelect ExistenceBagRows [] = [(spell (FenceColumn 0), itemOf (MkSpell [] (\_, _ => Done (ELit (LitInt 1)))))]
+existenceSelect _ xs = xs
+
 ||| A relation parameter's columns as its `unnest` names them.
 ||| Rows read as column arrays as a region relation: a relation parameter's, spelled under the statement that binds
 ||| them, or a values list's constants, written in the statement; its one access reads them all, `visits` rows.
@@ -1895,7 +1903,7 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
                         (Right (added0, took), Right shut) => let added = { probes $= (++ shut) } added0 in case traverseE (\(j, m) => case m of { MarkSeeks t => map Seeks (markPrintOf inp base sizes n (markBase + j) (occOf (markBase + j)) t); MarkClosed g => case closedAt g inp.closed of { Found (TestedSide _ t) => Right (OfShared t.name); _ => Left (FormNotPlanned ExistenceOverOtherTerm) } }) (zip (natsBelow (length mp.marks)) mp.marks) >>= (\prints => selectList inp.catalogue n occOf columnsOf hd mp.mctx prints mp.proj) of
                          Left why => Left why
                          Right (select, marked) =>
-                            let sqlParts = MkRegionSql select marked
+                            let sqlParts = MkRegionSql (existenceSelect inp.multiplicity select) marked
                                 baseFenced = length counted + length added.rels
                                 allMembers = counted ++ map (\dr => (dr, BySeeks (seeksOf dr.accesses))) added.rels
                                              ++ map (\dr => (dr, ByVisits (atMost 1))) fencedRels
@@ -3784,21 +3792,19 @@ mutual
   fencedStatement : SharedCache {r} ip -> PlanInputs {r} ip -> Bits32 -> List (Nat, BindingSide {r} ip) -> Nat -> Nat -> Rel {r} renv ctx h
                  -> Either PlanRefusal (List (Nat, BindingSide {r} ip), Nat, Bits32, SharedCache {r} ip)
   fencedStatement pre inp free sides next depth rg = case headingOfRel rg of
-    MkHeadingOf hh => case attributes hh of
-      [] => Left (FormNotPlanned ExistenceOverOtherTerm)
-      (_ :: _) =>
-        let inp1 = { firstFree := free, regionBase := inp.regionBase + next, page := WholeResult, closed := [], multiplicity := ExistenceBagRows } inp in
-        case planRelWith pre inp1 rg of
-          Left why => Left why
-          Right (pr, pre') => case forExistence pr.entry of
-            (MkPlanEntry node shared ** shaped) =>
-              let replan : Bits32 -> Either PlanRefusal (e : PlanEntry {r} ip hh ** (ExistenceShaped e.node, Bits32))
-                  replan f = case planRelWith pre' ({ firstFree := f } inp1) rg of
-                    Left why => Left why
-                    Right (pr2, _) => case forExistence pr2.entry of
-                      (MkPlanEntry node2 _ ** shaped2) => Right (MkPlanEntry node2 [] ** (shaped2, pr2.nextFree))
-                  ft = MkFencedTest depth (outerColsRead depth rg) (MkPlanEntry node []) shaped shared pre'.byRegion replan
-               in Right (sides ++ [(next, FencedTestSide ft)], next + regionCount rg, pr.nextFree, pre')
+    MkHeadingOf hh =>
+      let inp1 = { firstFree := free, regionBase := inp.regionBase + next, page := WholeResult, closed := [], multiplicity := ExistenceBagRows } inp in
+      case planRelWith pre inp1 rg of
+        Left why => Left why
+        Right (pr, pre') => case forExistence pr.entry of
+          (MkPlanEntry node shared ** shaped) =>
+            let replan : Bits32 -> Either PlanRefusal (e : PlanEntry {r} ip hh ** (ExistenceShaped e.node, Bits32))
+                replan f = case planRelWith pre' ({ firstFree := f } inp1) rg of
+                  Left why => Left why
+                  Right (pr2, _) => case forExistence pr2.entry of
+                    (MkPlanEntry node2 _ ** shaped2) => Right (MkPlanEntry node2 [] ** (shaped2, pr2.nextFree))
+                ft = MkFencedTest depth (outerColsRead depth rg) (MkPlanEntry node []) shaped shared pre'.byRegion replan
+             in Right (sides ++ [(next, FencedTestSide ft)], next + regionCount rg, pr.nextFree, pre')
 
   ||| One arm of a 0-column disjunction union: a completely closed multi-test chain becomes a SharedTest CTE matching
   ||| `disjArmConj`; any other arm walks its inner sides with `armChain`.
