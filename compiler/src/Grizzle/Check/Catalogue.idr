@@ -400,7 +400,7 @@ public export
 record OverlapKeyed c d where
   constructor MkOverlapKeyed
   decl : d
-  equal : NonEmpty c
+  equal : List c
   period : c
 
 record RelEntry (hd : EnvBase) where
@@ -500,6 +500,11 @@ data RawConstraint : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (R
   ||| published row a child names.
   RImportReference : (child : Fin h.roster.counts.nRelations) -> (parent : Fin h.roster.counts.nRelations)
                   -> (pairs : NonEmpty (Fin (Arity (index child rels).heading), Fin (Arity (index parent rels).heading)))
+                  -> RawConstraint h rels us
+  ||| One or more equality pairs, then the two ranges whose coverage PostgreSQL checks at commit.
+  RPeriodReference : (child : Fin h.roster.counts.nRelations) -> (parent : Fin h.roster.counts.nRelations)
+                  -> (pairs : NonEmpty (Fin (Arity (index child rels).heading), Fin (Arity (index parent rels).heading)))
+                  -> (period : (Fin (Arity (index child rels).heading), Fin (Arity (index parent rels).heading)))
                   -> RawConstraint h rels us
   ||| A tuple constraint over a base relation, its predicate typed once over the relation's heading.
   RTuple : (r : Fin h.roster.counts.nRelations) -> TupleCheck (index r rels).heading -> RawConstraint h rels us
@@ -1057,12 +1062,12 @@ public export
 record OverlapKeyEntry (s : CheckedSchema) (r : Decl (envOf s) KRelation) where
   constructor MkOverlapKeyEntry
   decl : Decl (envOf s) KConstraint
-  equal : NonEmpty (Column s r)
+  equal : List (Column s r)
   period : Column s r
 
 overlapEntry : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> OverlapKeyed (Fin (Arity (relEntry s r).heading)) (Fin s.envBase.roster.counts.nConstraints)
             -> OverlapKeyEntry s r
-overlapEntry _ r k = MkOverlapKeyEntry (slotDecl k.decl) (columnsFrom r k.equal) (MkColumn r k.period)
+overlapEntry _ r k = MkOverlapKeyEntry (slotDecl k.decl) (map (MkColumn r) k.equal) (MkColumn r k.period)
 
 ||| The relation's declared keys whose last term is an overlap, in declaration order.
 export
@@ -1419,6 +1424,8 @@ data ConstraintRole : CheckedSchema -> Type where
   ||| bundle lays across the installations, violated as 23503 under its own name (a child row naming no published row).
   ImportReferenceOf : (child : Decl (envOf s) KRelation) -> (parent : Decl (envOf s) KRelation) -> NonEmpty (ColumnPair s child parent)
                    -> ConstraintRole s
+  PeriodReferenceOf : (child : Decl (envOf s) KRelation) -> (parent : Decl (envOf s) KRelation) -> NonEmpty (ColumnPair s child parent)
+                   -> ColumnPair s child parent -> ConstraintRole s
   TupleOf : (r : Decl (envOf s) KRelation) -> TupleCheck (heading (envOf s) r) -> ConstraintRole s
   ||| A dense sequence owning a position column, held by its stamp: no write breaks it, so nothing checks it.
   DenseSequenceOf : (r : Decl (envOf s) KRelation) -> Column s r -> ConstraintRole s
@@ -1450,6 +1457,16 @@ record ImportReference (s : CheckedSchema) where
   parent : Decl (envOf s) KRelation
   pairs : NonEmpty (ColumnPair s child parent)
 
+||| A temporal inclusion dependency keeps its range pair apart from the equality pairs.
+public export
+record PeriodReference (s : CheckedSchema) where
+  constructor MkPeriodReference
+  constraint : Decl (envOf s) KConstraint
+  child : Decl (envOf s) KRelation
+  parent : Decl (envOf s) KRelation
+  pairs : NonEmpty (ColumnPair s child parent)
+  period : ColumnPair s child parent
+
 export
 constraintRole : (s : CheckedSchema) -> Decl (envOf s) KConstraint -> ConstraintRole s
 constraintRole s d = case (index (slotIn d) s.constraints).role of
@@ -1459,6 +1476,9 @@ constraintRole s d = case (index (slotIn d) s.constraints).role of
   RInclusion inc@(RNative c _ _ _ _) => InclusionOf (slotDecl c) (inclusionOf s (slotIn d) inc)
   RInclusion inc@(RSetWise c _ _) => InclusionOf (slotDecl c) (inclusionOf s (slotIn d) inc)
   RImportReference c p ps => ImportReferenceOf (slotDecl c) (slotDecl p) (pairsOf (slotDecl c) (slotDecl p) ps)
+  RPeriodReference c p ps (a, b) =>
+    PeriodReferenceOf (slotDecl c) (slotDecl p) (pairsOf (slotDecl c) (slotDecl p) ps)
+      (MkColumnPair (MkColumn (slotDecl c) a) (MkColumn (slotDecl p) b))
   RTuple r t => TupleOf (slotDecl r) (tupleAt s (slotDecl r) t)
   RDenseSequence r c => DenseSequenceOf (slotDecl r) (MkColumn (slotDecl r) c)
   RFirstWriter r => FirstWriterOf (slotDecl r)
@@ -1495,6 +1515,7 @@ allInclusions s = concatMap one (toList (zip (allFinsLinear s.envBase.roster.cou
       RInclusion inc@(RNative c p _ _ _) => [(c, p, inclusionOf s k inc)]
       RInclusion inc@(RSetWise c p _) => [(c, p, inclusionOf s k inc)]
       RImportReference _ _ _ => []
+      RPeriodReference _ _ _ _ => []
       RKey _ _ _ => []
       ROverlapKey _ _ => []
       RTuple _ _ => []
@@ -1612,6 +1633,7 @@ uniqueIndexesOf s r =
       OverlapKeyOf _ _ => []
       InclusionOf _ _ => []
       ImportReferenceOf _ _ _ => []
+      PeriodReferenceOf _ _ _ _ => []
       TupleOf _ _ => []
       DenseSequenceOf _ _ => []
       FirstWriterOf _ => []
@@ -3775,13 +3797,14 @@ record HierarchyAt where
 data Decided : (0 r : Roster) -> Type where
   DKey : (relation : QualName) -> (columns : NonEmpty String) -> KeyHold -> (Decided r)
   ||| A declared key whose last term is an overlap: its equality columns and its range column.
-  DOverlapKey : (relation : QualName) -> (equal : NonEmpty String) -> (period : String) -> (Decided r)
+  DOverlapKey : (relation : QualName) -> (equal : List String) -> (period : String) -> (Decided r)
   DNative : (child : QualName) -> (parent : QualName) -> (pairs : NonEmpty (String, String)) -> (unique : Bool) -> (Decided r)
   ||| A set-wise inclusion, as Check.Schema.SetWise admitted it.
   DSetWise : (child : QualName) -> (parent : QualName) -> SetWiseInclusion -> (Decided r)
   ||| An inclusion of a base relation's columns into an imported relation's key, each child attribute with the key
   ||| attribute it names.
   DImportReference : (child : QualName) -> (parent : QualName) -> (pairs : NonEmpty (String, String)) -> (Decided r)
+  DPeriodReference : (child : QualName) -> (parent : QualName) -> (pairs : NonEmpty (String, String)) -> (String, String) -> (Decided r)
   ||| A tuple constraint over a base relation, its predicate row-local, typed over the relation's heading once its
   ||| slots exist.
   DTuple : (relation : QualName) -> (constraint : QualName) -> (at : JsonPath) -> ExprDesc -> (Decided r)
@@ -3874,8 +3897,8 @@ checkKeyConstraint kl keys declared layers refs c p s =
       case declaredKey kl refs rp over side of
         Accepted cols => case side.terms of
           WithOverlap _ => case splitLast (neMap (.attribute) cols) of
-            SplitAt eq p => Done (DOverlapKey side.relation eq p)
-            NoSplit => ice (Unproduced ShapeOverlapOfOne (SubjectDecl (MkDeclPath DeclConstraint c)))
+            SplitAt eq p => Done (DOverlapKey side.relation (neToList eq) p)
+            NoSplit => Done (DOverlapKey side.relation [] cols.neHead.attribute)
           _ => case side.rows of
             SelectedRows sel => Done (DPartialKey side.relation (neMap (.attribute) cols) c sel.at (neMap rowTerm sel.conjuncts))
             AllRows => Done (DKey side.relation (neMap (.attribute) cols) (holdOf over))
@@ -3923,6 +3946,29 @@ sidesAlignRefusals refs rp f t =
     go ((fa, (ft, tt)) :: rest) =
       if orB (typeWithin refs ft tt) (selectedWithin fa ft tt) then go rest
       else refuseAt rp (InclusionDependencyTypes f.relation t.relation fa) :: go rest
+
+-- A PERIOD foreign key relates two unfiltered base tables, each with one trailing range after the
+-- equality columns. The entire child range has to be covered, possibly by several adjacent parent rows.
+periodSide : ResolvedSide -> Lookup (NonEmpty String, String)
+periodSide side = case (side.desc.definition, side.rows, side.terms) of
+  (DefinitionBase _ _ _, AllRows, WithOverlap terms) =>
+    case (terms.overlaps, splitLast (neMap (.attribute) side.columns)) of
+      (MkNonEmpty j [], SplitAt eq p) => if j == neLength eq then Found (eq, p) else Missing
+      _ => Missing
+  _ => Missing
+
+periodInclusion : List (Decided r) -> JsonPath -> ResolvedSide -> ResolvedSide -> List Refusal -> Outcome (Decided r)
+periodInclusion _ _ _ _ (x :: xs) = Refused (MkNonEmpty x xs)
+periodInclusion keyed rp f t [] = case (periodSide f, periodSide t) of
+  (Found (cs, cp), Found (ps, pp)) =>
+    if any (matches (neToList ps) pp) keyed
+      then Done (DPeriodReference f.relation t.relation (zipNe cs ps) (cp, pp))
+      else Refused (MkNonEmpty (refuseAt (rp ++ [AtKey "to"]) (InclusionDependencyUnindexed f.relation t.relation)) [])
+  _ => Refused (MkNonEmpty (refuseAt rp (NotImplemented SetWiseOverlapTerm)) [])
+  where
+    matches : List String -> String -> Decided r -> Bool
+    matches cols period (DOverlapKey rel eq p) = andB (rel == t.relation) (andB (eq == cols) (p == period))
+    matches _ _ _ = False
 
 -- The admitted declared keys, by relation, as names in each key's order.
 keyedOf : List (Decided r) -> QualName -> List (Keyed String ())
@@ -4140,17 +4186,20 @@ checkConstraint kl keys declared layers refs keyed sequences l cn p k =
                                sideCheck declared layers (MkQualName l cn) (rp ++ [AtKey "to"]) t) of
       (SideOk fs, SideOk ts) =>
         let aligned = sidesAlignRefusals refs rp fs ts in
-        -- a parent whose paired accumulator an append moves is probed set-wise, after the write's appends
-        if andB (andB (plainSide fs) (insertOnlyBase fs.desc)) (andB (andB (plainSide ts) (insertOnlyBase ts.desc)) (not (holdsAccumulator ts)))
-          then nativeInclusion kl refs keyed rp fs ts aligned
-          else case aligned of
-            -- into a constant parent: the child's own CHECK (its members known at compile time), no probe
-            [] => case memberOfConstant fs ts of
-              Found member => Done (DTuple fs.relation (MkQualName l cn) rp member)
-              Missing => case checkSetWise kl (MkDeclPath DeclConstraint (MkQualName l cn)) SoleLaw refs rp fs ts of
-                Accepted sw => Done (DSetWise fs.relation ts.relation sw)
-                Declined rs => Refused rs
-            rs => refuse rs
+        case (fs.terms, ts.terms) of
+          (WithOverlap _, WithOverlap _) => periodInclusion keyed rp fs ts aligned
+          _ =>
+            -- a parent whose paired accumulator an append moves is probed set-wise, after the write's appends
+            if andB (andB (plainSide fs) (insertOnlyBase fs.desc)) (andB (andB (plainSide ts) (insertOnlyBase ts.desc)) (not (holdsAccumulator ts)))
+              then nativeInclusion kl refs keyed rp fs ts aligned
+              else case aligned of
+                -- into a constant parent: the child's own CHECK (its members known at compile time), no probe
+                [] => case memberOfConstant fs ts of
+                  Found member => Done (DTuple fs.relation (MkQualName l cn) rp member)
+                  Missing => case checkSetWise kl (MkDeclPath DeclConstraint (MkQualName l cn)) SoleLaw refs rp fs ts of
+                    Accepted sw => Done (DSetWise fs.relation ts.relation sw)
+                    Declined rs => Refused rs
+                rs => refuse rs
       (x, y) => refuse (sideRefusals x ++ sideRefusals y)
     RuleTuple r pr => case relationIn layers r.text of
       Missing => refuse [refuseAt (rp ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation r.text NoNearest)]
@@ -4423,7 +4472,7 @@ overlapKeysOf : (h : EnvBase) -> List (DecidedAt h) -> (name : QualName) -> (d :
 overlapKeysOf h decided name d =
   outcomes (concatMap (\x => case x.decided of
     DOverlapKey r eq p => if r == name
-      then [andThen (slotsOfNames d.heading eq) (\es => mapOutcome (MkOverlapKeyed x.slot es) (slotOf d.heading p))]
+      then [andThen (outcomes (map (slotOf d.heading) eq)) (\es => mapOutcome (MkOverlapKeyed x.slot es) (slotOf d.heading p))]
       else []
     _ => []) decided)
 
@@ -4447,6 +4496,7 @@ nativesOf h ds rels decided = outcomes (concatMap one decided)
       DOverlapKey _ _ _ => []
       DSetWise _ _ _ => []
       DImportReference _ _ _ => []
+      DPeriodReference _ _ _ _ => []
       DTuple _ _ _ _ => []
       DDenseSequence _ _ => []
       DFirstWriter _ => []
@@ -4513,6 +4563,11 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
         let pairSlot = \(a, b) => andThen (slotOf (index ci rels).heading a) (\fa => mapOutcome (\tb => (fa, tb)) (slotOf (index pi rels).heading b)) in
         andThen (pairSlot pairs.neHead) (\p0 =>
         mapOutcome (\ps => MkConstraintEntry (RImportReference ci pi (MkNonEmpty p0 ps)) x.disclosure) (outcomes (map pairSlot pairs.neTail)))))
+      DPeriodReference c p pairs period => andThen (relationSlot h ds c) (\ci => andThen (relationSlot h ds p) (\pi =>
+        let pairSlot = \(a, b) => andThen (slotOf (index ci rels).heading a) (\fa => mapOutcome (\tb => (fa, tb)) (slotOf (index pi rels).heading b)) in
+        andThen (pairSlot period) (\pp =>
+        andThen (pairSlot pairs.neHead) (\p0 =>
+        mapOutcome (\ps => MkConstraintEntry (RPeriodReference ci pi (MkNonEmpty p0 ps) pp) x.disclosure) (outcomes (map pairSlot pairs.neTail))))))
       DTuple r c at pr => tupleEntry RTuple x.disclosure r c at pr
       DDenseSequence r a => andThen (relationSlot h ds r) (\ri =>
         mapOutcome (\c => MkConstraintEntry (RDenseSequence ri c) x.disclosure) (slotOf (index ri rels).heading a.text))
@@ -5218,4 +5273,11 @@ export
 importReferences : (s : CheckedSchema) -> List (ImportReference s)
 importReferences s = concatMap (\d => case constraintRole s d of
   ImportReferenceOf c p ps => [MkImportReference d c p ps]
+  _ => []) (declarations (envOf s) KConstraint)
+
+||| The native PERIOD foreign keys, in declaration order. They establish coverage, never an equality join.
+export
+periodReferences : (s : CheckedSchema) -> List (PeriodReference s)
+periodReferences s = concatMap (\d => case constraintRole s d of
+  PeriodReferenceOf c p ps span => [MkPeriodReference d c p ps span]
   _ => []) (declarations (envOf s) KConstraint)

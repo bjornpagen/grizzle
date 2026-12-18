@@ -198,7 +198,7 @@ relationConstraints cs r =
       OverlapKeyOf r' k =>
         -- an overlap key (23P01) reveals the rows agreeing on its equality columns and its range, as a key its columns;
         -- no ON CONFLICT names it (it determines no row), so no conflict key ever absorbs it
-        if mine r' then [KeyOf (path d) (constraintDisclosure cs d) (map (identNameText . columnName cs) (neToList k.equal) ++ [identNameText (columnName cs k.period)])] else []
+        if mine r' then [KeyOf (path d) (constraintDisclosure cs d) (map (identNameText . columnName cs) (k.equal) ++ [identNameText (columnName cs k.period)])] else []
       PartialKeyOf r' cols _ =>
         -- a key over selected rows (23505 under its partial unique index's name) reveals the selected rows agreeing on its
         -- columns; no ON CONFLICT names it (its index holds only the selected rows), so no conflict key absorbs it
@@ -213,6 +213,14 @@ relationConstraints cs r =
         let cols = neToList sw.columns in
         (if relName == sw.child then [InclusionOut (path d) (constraintDisclosure cs d) sw.parent (map swOut cols)] else [])
         ++ (if relName == sw.parent then [InclusionIn (path d) (constraintDisclosure cs d) sw.child (map swIn cols)] else [])
+      -- Coverage reveals the other range, but it cannot propagate a pin through range equality.
+      PeriodReferenceOf c p ps span =>
+        let outgoing = map (\pr => EqualPair (identNameText (columnName cs pr.childColumn)) (identNameText (columnName cs pr.parentColumn))) (neToList ps)
+            incoming = map (\pr => EqualPair (identNameText (columnName cs pr.parentColumn)) (identNameText (columnName cs pr.childColumn))) (neToList ps) in
+        (if mine c then [InclusionOut (path d) (constraintDisclosure cs d) (declName (envOf cs) p)
+                          (outgoing ++ [ShiftedPair (identNameText (columnName cs span.parentColumn))])] else [])
+        ++ (if mine p then [InclusionIn (path d) (constraintDisclosure cs d) (declName (envOf cs) c)
+                          (incoming ++ [ShiftedPair (identNameText (columnName cs span.childColumn))])] else [])
       -- an inclusion into an import's key: its foreign key onto the publisher's key, violated as 23503 by a child row
       -- naming no published row (the import is never written here, so never the parent side of a change)
       ImportReferenceOf c p ps =>

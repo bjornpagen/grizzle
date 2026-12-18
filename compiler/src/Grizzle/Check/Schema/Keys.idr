@@ -282,13 +282,14 @@ declaredKey kl rs rule over side =
           OverBase => []
           OverDerived _ => [refuseAt (sideAt ++ [AtKey "where"]) (NotImplemented KeyOverSelectedRows)]
         (SelectedRows _, _) => [refuseAt (sideAt ++ [AtKey "where"]) (NotImplemented KeyOverSelectedRows)]
-        -- PostgreSQL holds one overlap term, last, after at least one equality column (WITHOUT OVERLAPS); its GiST index
+        -- PostgreSQL uses EXCLUDE for a range alone and WITHOUT OVERLAPS after equality columns. Its GiST index
         -- holds a non-range equality column by btree_gist's operator class, which every installation installs (Ddl.Alter
         -- InstallExtensions)
         (AllRows, WithOverlap t) => case (t.overlaps, length names) of
           (MkNonEmpty o [], S (S n)) => if o == S n then []
             else [refuseAt (termsAt ++ [AtIndex o]) (NotImplemented KeyOverlapBeforeLast)]
-          (MkNonEmpty _ [], _) => [refuseAt termsAt (NotImplemented KeyOfOverlapAlone)]
+          (MkNonEmpty Z [], 1) => []
+          (MkNonEmpty _ [], _) => [refuseAt termsAt (NotImplemented KeyOverlapBeforeLast)]
           (MkNonEmpty _ (o :: _), _) => [refuseAt (termsAt ++ [AtIndex o]) (NotImplemented KeyOfTwoOverlaps)]
         (AllRows, WithPredecessor _) => [refuseAt termsAt (NotImplemented KeyOverPredecessors)]
       overDerived = case over of

@@ -2,8 +2,8 @@
 |||
 ||| Contract with Check.Schema: `checkTemporalTerms` is called for every side (its selection admitted, or none) whose
 ||| terms hold an overlap term, `at` the side's `terms` node; an Accepted TemporalSide's `sideColumns` are the side's
-||| columns, in the side's order, and the side carries it (WithOverlap) into its constraint, which is never a native
-||| FOREIGN KEY side (Check.Schema routes it to SetWise; a declared key receives it in Keys.declaredKey).
+||| columns, in the side's order, and the side carries it (WithOverlap) into its constraint, where periodInclusion checks a PERIOD reference
+||| or Keys.declaredKey checks the exclusion.
 module Grizzle.Check.Schema.Temporal
 
 import Grizzle.Base.Prelude

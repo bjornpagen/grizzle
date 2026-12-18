@@ -39,8 +39,8 @@ public export
 data Kw
   = KAccess | KAll | KAnd | KAny | KArray | KArrayNdims | KAs | KBegin | KBetween | KBigint | KBinary | KBy | KCase
   | KCast | KCommitted | KCommit | KConflict | KConstraint | KConstraintName | KCopy | KCoalesce | KCosts | KCount
-  | KCross | KCurrentSetting | KDeallocate | KDeclare | KDelete | KDesc | KDetail | KDiagnostics | KDistinct | KDo | KElse | KElsif
-  | KEnd | KErrcode | KException | KExclusive | KExcluded | KExecute | KExists | KExplain | KFalse | KFilter | KFor
+  | KCross | KCurrentSetting | KDeallocate | KDeclare | KDeferrable | KInitially | KDeferred | KDelete | KDesc | KDetail | KDiagnostics | KDistinct | KDo | KElse | KElsif
+  | KEnd | KErrcode | KException | KExclusive | KExclude | KExcluded | KExecute | KExists | KExplain | KFalse | KFilter | KFor
   | KFormat | KFound | KFrom | KGet | KGreatest | KGroup | KHaving | KIf | KIn | KInsert | KInto | KIs | KIsolation
   | KJoin | KJson | KKey | KLateral | KLeast | KLevel | KLimit | KLocal | KLock | KLoop | KMaterialized | KMessage
   | KMode | KNew | KNfc | KNormalized | KNot | KNothing | KNowait | KNull | KOf | KOff | KOffset | KOld | KOn | KOnly
@@ -184,6 +184,9 @@ kwText KCross = "CROSS"
 kwText KCurrentSetting = "current_setting"
 kwText KDeallocate = "DEALLOCATE"
 kwText KDeclare = "DECLARE"
+kwText KDeferrable = "DEFERRABLE"
+kwText KInitially = "INITIALLY"
+kwText KDeferred = "DEFERRED"
 kwText KDelete = "DELETE"
 kwText KDesc = "DESC"
 kwText KDetail = "DETAIL"
@@ -196,6 +199,7 @@ kwText KEnd = "END"
 kwText KErrcode = "ERRCODE"
 kwText KException = "EXCEPTION"
 kwText KExclusive = "EXCLUSIVE"
+kwText KExclude = "EXCLUDE"
 kwText KExcluded = "excluded"
 kwText KExecute = "EXECUTE"
 kwText KExists = "EXISTS"

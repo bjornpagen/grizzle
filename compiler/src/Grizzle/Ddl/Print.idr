@@ -238,6 +238,8 @@ primaryKey (n, k) = named n <~> kws [KPrimary, KKey] <~> parens (keyColumns k)
 
 export
 tableConstraint : TableConstraint -> Sql
+tableConstraint (UniqueKey n (TemporalKey [] period _)) =
+  named n <~> kws [KExclude, KUsing, KGist] <~> parens (ident period <~> kw KWith <~> op OpOverlaps)
 tableConstraint (UniqueKey n k)         = named n <~> kw KUnique <~> parens (keyColumns k)
 tableConstraint (RowCheck n e)          = named n <~> kw KCheck <~> parens (exprOf e)
 tableConstraint (ColumnCheck n col _ p) = namedCheck n (EUnqualCol col) p
@@ -266,7 +268,7 @@ refColumns (PlainRef ps _ act) =
   , case act of { NoAction => neutral; Cascade => sp <+> kws [KOn, KDelete, KCascade] } )
 refColumns (PeriodRef ps p tp _) =
   ( commaSep (map (ident . fst) ps ++ [kw KPeriod <~> ident p])
-  , commaSep (map (ident . snd) ps ++ [kw KPeriod <~> ident tp]), neutral )
+  , commaSep (map (ident . snd) ps ++ [kw KPeriod <~> ident tp]), sp <+> kws [KDeferrable, KInitially, KDeferred] )
 
 export
 foreignKey : ForeignKeyObj -> Sql

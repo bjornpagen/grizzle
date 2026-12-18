@@ -201,6 +201,7 @@ setWiseChecks s = mapOutcome concat (gatherAll one (declarations (envOf s) KCons
         AtCommit => Done [atCommitCheck i]
         Immediate _ => Done []
       ImportReferenceOf _ _ _ => Done []
+      PeriodReferenceOf _ _ _ _ => Done []
       KeyOf _ _ => Done []
       OverlapKeyOf _ _ => Done []
       PartialKeyOf _ _ _ => Done []

@@ -562,6 +562,23 @@ foreignKeysOf s t tq (NativeInclusion i) = case nativeEnforcement i of
       Done [MkForeignKeyObj (foreignKeyIdent t (declIdent (envOf s) (nativePath i))) tq
               (spellIn (UserSchema psch) (UserRelation (declIdent (envOf s) (nativeParent i)))) shape]))
 
+-- The referenced WITHOUT OVERLAPS key bounds the entire reference, including the range, to INDEX_MAX_KEYS.
+periodShape : List (SqlIdent, SqlIdent) -> SqlIdent -> SqlIdent -> Outcome RefShape
+periodShape ps c p with ((S (length ps) <= 32)) proof fits
+  _ | True  = Done (PeriodRef ps c p fits)
+  _ | False = ice (Unadmitted (AdmittedWidth MInclusion WholeInstallation))
+
+periodKey : (s : CheckedSchema) -> IdentName -> QualIdent -> PeriodReference s -> Outcome ForeignKeyObj
+periodKey s t tq ref =
+  let parent = declName (envOf s) ref.parent
+      ps = map (\pr => (spell (UserColumn (columnName s pr.childColumn)), spell (UserColumn (columnName s pr.parentColumn))))
+               (neToList ref.pairs)
+      c = spell (UserColumn (columnName s ref.period.childColumn))
+      p = spell (UserColumn (columnName s ref.period.parentColumn)) in
+  andThen (user (schemaText parent.schema)) (\psch =>
+  mapOutcome (\shape => MkForeignKeyObj (foreignKeyIdent t (declIdent (envOf s) ref.constraint)) tq
+              (spellIn (UserSchema psch) (UserRelation (declIdent (envOf s) ref.parent))) shape) (periodShape ps c p))
+
 -- The relation's UNIQUE constraints beside its primary key, its tuple CHECKs (each the check's own typed predicate
 -- over the relation's heading, spelled under the catalogue render, named as its constraint: ConstraintName.constraintIdent,
 -- a hierarchy's row law as its slots' key), and its foreign keys to its parents.
@@ -571,13 +588,14 @@ constraintsOf s render r t tq =
   andThen (traverseO (uniqueConstraint s r) (relationUniques s r)) (\us =>
   andThen (traverseO overlapConstraint (overlapKeys s r)) (\os =>
   andThen (traverseO tupleCheck (tupleConstraints s r)) (\cks =>
-  mapOutcome (\fks => (us ++ os ++ cks, concat fks)) (traverseO (foreignKeysOf s t tq) (inclusionsOut s r)))))
+  andThen (traverseO (periodKey s t tq) (filter (\ref => ref.child == r) (periodReferences s))) (\periods =>
+  mapOutcome (\fks => (us ++ os ++ cks, concat fks ++ periods)) (traverseO (foreignKeysOf s t tq) (inclusionsOut s r))))))
   where
     -- A key whose last term is an overlap: UNIQUE (<equality columns>, <range> WITHOUT OVERLAPS), its GiST index
     -- named by its constraint.
     overlapConstraint : OverlapKeyEntry s r -> Outcome TableConstraint
     overlapConstraint k =
-      andThen (temporalShape (neToList (columnIdents s k.equal)) (spell (UserColumn (columnName s k.period)))) (\shape =>
+      andThen (temporalShape (map (spell . UserColumn . columnName s) k.equal) (spell (UserColumn (columnName s k.period)))) (\shape =>
       mapOutcome (\n => UniqueKey n shape) (overlapKeyIdent s r k))
 
     tupleCheck : (Decl (envOf s) KConstraint, TupleCheck {r = rosterOf (envOf s)} (heading (envOf s) r)) -> Outcome TableConstraint

@@ -2642,7 +2642,7 @@ keyedReady deps sc cs facts at path i fact c op = case (c.guards, c.input) of
               (_, UniqueOverSelected _) => True
               (_, UniqueOverEvery) => any (\col => any (isAuthored (columnName cs col)) sets) (neToList ix.columns)
             touchesOverlap : OverlapKeyEntry cs rg -> Bool
-            touchesOverlap k = any (\col => any (isAuthored (columnName cs col)) sets) (k.period :: neToList k.equal) in
+            touchesOverlap k = any (\col => any (isAuthored (columnName cs col)) sets) (k.period :: k.equal) in
         if any touches (uniqueIndexesOf cs rg) || any touchesOverlap (overlapKeys cs rg)
           then refuseAt at (NotImplemented UpdateBesideUniqueIndex) else Done ()
     kindOf : List1 AttrName -> Outcome KeyedKind

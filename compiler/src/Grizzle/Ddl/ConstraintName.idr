@@ -83,7 +83,7 @@ uniqueOf s r u = Done (uniqueIdent (declIdent (envOf s) r) (declIdent (envOf s) 
 export
 overlapKeyIdent : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> OverlapKeyEntry s r -> Outcome SqlIdent
 overlapKeyIdent s r k =
-  Done (spell (Derived ExclusionName (OnUser (declIdent (envOf s) r) (map (columnName s) (neToList k.equal ++ [k.period])))))
+  Done (spell (Derived ExclusionName (OnUser (declIdent (envOf s) r) (map (columnName s) (k.equal ++ [k.period])))))
 
 ||| A declared key's own name, as its UNIQUE is named (`<T>__<decl>__key`, in its schema's relation namespace): a key over
 ||| selected rows' partial unique index, the name PostgreSQL reports (CONSTRAINT_NAME) when a write puts two selected rows
@@ -123,6 +123,7 @@ constraintIdent s d = case constraintRole s d of
     InclusionOf child _ => Done (foreignKeyIdent (declIdent (envOf s) child) (declIdent (envOf s) d))
     -- an inclusion into an import's key: its foreign key onto the publisher's key, on the child's table
     ImportReferenceOf child _ _ => Done (foreignKeyIdent (declIdent (envOf s) child) (declIdent (envOf s) d))
+    PeriodReferenceOf child _ _ _ => Done (foreignKeyIdent (declIdent (envOf s) child) (declIdent (envOf s) d))
     TupleOf r _ => Done (tupleCheckIdent (declIdent (envOf s) r) (declIdent (envOf s) d))
     -- a dense sequence owning a position is held by the stamp and the primary key (group, position) it ends
     DenseSequenceOf r _ => primaryKeyOf s r

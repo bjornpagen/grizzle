@@ -1436,7 +1436,7 @@ uniquesOf : TableConstraints -> List StoredConstraint
 uniquesOf tc = filter isUniqueConstraint tc.constraints
 
 isTemporalKey : StoredPart -> Bool
-isTemporalKey p = isInfixOf "WITHOUT OVERLAPS" p.definition
+isTemporalKey p = isInfixOf "WITHOUT OVERLAPS" p.definition || isInfixOf "EXCLUDE USING gist" p.definition
 
 stripPrefixStr : String -> String -> Lookup String
 stripPrefixStr pfx s = mapLookup pack (go (unpack pfx) (unpack s))

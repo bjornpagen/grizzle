@@ -154,6 +154,15 @@ never stated here. Keys beyond `key` are `key` constraints.
 | `LockGroup` | `name`, `key: Attribute[]+` **seq** (the attributes every member relation's key leads with), `firstInsert: "writeOnce" \| "any"`, `locking: "keyed" \| "bulk"` |
 | `Fn` | `name`, `args: Attribute[]` **seq**, `returns: {kind:"scalar", type} \| {kind:"relation", heading: Attribute[]+ seq, rows: int}` (`rows`: the most tuples one call returns, at least 1; the optimizer keeps a correlated call under a proved outer cap by it, and a call that returns more is an error at run time), `language: "sql" \| "plpgsql"`, `volatility: "immutable" \| "stable" \| "volatile"`, `body: string` |
 
+A temporal key ends in one overlap term. With no preceding terms, the range must be disjoint from
+every other row's range. With preceding attributes, disjointness applies among rows with equal values
+of those attributes. Adjacent ranges may meet at an exclusive boundary.
+
+For a temporal inclusion dependency, each side names an unfiltered base relation and ends in one
+overlap term after at least one equality attribute. The referenced side must match a temporal key in
+declaration order. At commit, the union of the matching parent ranges must cover the entire child range.
+A gap, even inside a child range whose endpoints are both covered, violates the dependency.
+
 ### 2.5 Expressions
 
 `Value` (a literal's value): `{kind:"text", text}` \| `{kind:"integer", integer}` (decimal digits, a leading `-` for a

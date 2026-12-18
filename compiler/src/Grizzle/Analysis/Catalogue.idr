@@ -1332,6 +1332,7 @@ nativeAtCommit k = case constraintRole s (checkPath k) of
   InclusionOf _ (NativeInclusion _) => True
   InclusionOf _ (SetWise _) => False
   ImportReferenceOf _ _ _ => False
+  PeriodReferenceOf _ _ _ _ => False
   KeyOf _ _ => False
   OverlapKeyOf _ _ => False
   PartialKeyOf _ _ _ => False
@@ -1395,6 +1396,7 @@ constraintsOfSchema s d checks =
       InclusionOf _ (SetWise _) => gs
       -- held by its foreign key onto the publisher's key, whose rows no program here writes
       ImportReferenceOf _ _ _ => gs
+      PeriodReferenceOf _ _ _ _ => gs
       TupleOf _ _ => { tuple $= (MkConstraintFacts (declaredRef s k) NativeTuple ::) } gs
       DenseSequenceOf _ _ => gs
       FirstWriterOf _ => gs
@@ -1872,7 +1874,7 @@ keyColumns s checks r =
               UniqueOverEvery => []
               UniqueOverSelected tc => map snd (exprCols (tupleCheckPred tc)))
     overlapCols : OverlapKeyEntry s r -> List Nat
-    overlapCols k = columnPos k.period :: map columnPos (neToList k.equal)
+    overlapCols k = columnPos k.period :: map columnPos (k.equal)
     native : CheckedInclusion s -> List Nat
     native (NativeInclusion i) = map (\pr => columnPos pr.parentColumn) (neToList (nativePairs i))
     native (SetWise _) = []

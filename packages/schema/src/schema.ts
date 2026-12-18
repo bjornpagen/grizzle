@@ -13,8 +13,8 @@
 
 import { allReadingAs, readingAs, recordAs, resultAs } from "#schema/claim.ts"
 import type * as D from "#schema/desc.ts"
-import type { Prim, Refined } from "#schema/index.ts"
 import { languages, volatilities } from "#schema/desc.ts"
+import type { Prim, Refined } from "#schema/index.ts"
 import { armsLowering, noParams, type ReadLayer, type RuleBody, runRule } from "#schema/query.ts"
 import {
 	type HeadShape,
@@ -1572,7 +1572,10 @@ export const pred = <K extends string>(
 	field: Field<readonly ["prim", "natural"], K>
 ): ShiftedTerm<readonly ["prim", "natural"]> => ({ shift: "pred", field, ty: field.ty })
 
-/** `g.overlap(r.during)`: a range attribute, two tuples meeting where their ranges overlap. */
+/**
+ * The final range of a temporal key or inclusion dependency. A key requires disjoint ranges within
+ * each equality group. An inclusion requires matching parent ranges to cover the entire child range.
+ */
 export const overlap = <T extends Ty, K extends string>(
 	field: Field<readonly ["range", T], K>
 ): ShiftedTerm<readonly ["range", T]> => ({ shift: "overlap", field, ty: field.ty })
