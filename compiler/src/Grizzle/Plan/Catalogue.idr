@@ -1970,6 +1970,43 @@ replayedColumns th given key = map fst (filter (\(p, a) => not (elem p key) && e
     positions _ [] = []
     positions n (_ :: xs) = n :: positions (S n) xs
 
+-- Direct projection from an update's assignment when every attribute is caller-given (`AssignFrom`), avoiding an extra
+-- table seek on the child for full-row updates.
+allAssignedFrom : Assignment {r} ctx fs -> Lookup (Proj {r} ctx fs)
+allAssignedFrom AssignNil = Found ProjNil
+allAssignedFrom (AssignFrom e rest) = mapLookup (ProjCons e) (allAssignedFrom rest)
+allAssignedFrom _ = Missing
+
+-- The post-update rows of `child` produced by an unguarded update or owner put (orig pre-split, c post-split): when every
+-- column of `child` is `AssignFrom`, projects directly off `c.input`; otherwise (partial updates with `AssignKept`,
+-- computed or database-filled columns), joins `c.input` with `child` on `child`'s primary key and projects `child.*`
+-- (after the change has locked or inserted every submitted key).
+updateArrivals : (cs : CheckedSchema) -> (child : Decl (envOf cs) KRelation) -> JsonPath -> DeclPath
+              -> (orig, c : Change (rosterOf (envOf cs)) [])
+              -> Outcome (Rel {r = rosterOf (envOf cs)} [] [] (heading (envOf cs) child))
+updateArrivals cs child at path orig c = case (orig.guards, c.input) of
+  (_ :: _, _) => refuseAt at (NotImplemented PlanGuardedUpdateOrDelete)
+  ([], Join _ atoms sel proj _ _) =>
+    let through = throughHead atoms proj in
+    case decEq c.targetHeading (heading (envOf cs) child) of
+      No _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectRelation (declName (envOf cs) child)))))
+      Yes same => case allAssignedFrom (replace {p = \h => Assignment {r = rosterOf (envOf cs)} [c.inputHeading] (attributes h)} same c.assignment) of
+        Found full => Done (mkJoin (heading (envOf cs) child) atoms sel (substProj through full) BagHead)
+        Missing =>
+          let pkCols = neToList (primaryKey cs child)
+              inPos : Column cs child -> Lookup (Nat, Nat)
+              inPos col = mapLookup (\i => (i, columnPos col))
+                            (indexWhere (\a => a.attributeName == Authored (columnName cs col)) (attributes c.inputHeading)) in
+          case everyFound inPos pkCols of
+            Missing => Internal (MkIce InPlanCatalogue (Missed (LookupMember MColumn (SubjectDecl path))))
+            Found pkPairs => case pairedWith CmpEq (heading (envOf cs) child) c.inputHeading pkPairs of
+              Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))
+              Found conds =>
+                Done (mkJoin (heading (envOf cs) child) (AtomsSnoc atoms (AtomRel (relRef cs child)))
+                        (map (thinExpr (Drop ThinId)) sel ++ map (substExpr (SubstKeep through)) conds)
+                        (identityProj (heading (envOf cs) child)) BagHead)
+  ([], _) => refuseAt at (NotImplemented PlanUpdateOrDeleteBeyondOneRegion)
+
 -- A change made ready to plan as an insert of its input's rows, or its refusal: this slice plans an insert that
 -- refuses a key conflict, of one match region (a relation parameter's rows, its parameters, or a join), unguarded.
 insertReady : Dependencies -> DeclaredScans -> (cs : CheckedSchema) -> OptFacts (rosterOf (envOf cs)) -> JsonPath -> DeclPath -> Nat -> ChangeFact -> (Change (rosterOf (envOf cs)) [])
@@ -2000,11 +2037,24 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
         andThen (appendOf rg atoms sel through row arrivals) $ \ap =>
         andThen (growthOf rg arrivals) $ \gr =>
         andThen (uniqueChecks rg arrivals (neToList key)) $ \us =>
-        mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored query arrivals (neToList key) fact (filter (not . checkedBy ap) fks) cf ccs arity ap gr us (not (isNil (overlapKeys cs rg))))
+        -- The insert's proposed identities belong only to a new key. Later probes over a put
+        -- of an owner must see the actual row under lock, including a replaced key's stored totals.
+        andThen (postRows rg arrivals) $ \actual =>
+        mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored query actual (neToList key) fact (filter (not . checkedBy ap) fks) cf ccs arity ap gr us (not (isNil (overlapKeys cs rg))))
           (conflictOf row.callerGiven row.stored arrivals (neToList key))
   (_, _ :: _, _) => refuseAt at (NotImplemented WriteUnplannedGuards)
   (_, [], _) => refuseAt at (NotImplemented WriteBeyondOneRegion)
   where
+    postRows : (rg : Decl (envOf cs) KRelation) -> Rel {r = rosterOf (envOf cs)} [] [] c.targetHeading
+            -> Outcome (Rel {r = rosterOf (envOf cs)} [] [] c.targetHeading)
+    postRows rg proposed = case c.op of
+      PutOp => if any (\col => case columnRole cs col of { Accumulated => True; _ => False }) (neToList (columns cs rg))
+        then case decEq (heading (envOf cs) rg) c.targetHeading of
+          No _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectRelation (relRefName c.target)))))
+          Yes same => mapOutcome (\rows => replace {p = \h => Rel {r = rosterOf (envOf cs)} [] [] h} same rows) (updateArrivals cs rg at path c c)
+        else Done proposed
+      _ => Done proposed
+
     -- a sequence's own inclusion, when its new members' positions are checked: the check refuses a member of no owner
     -- (23514 under the sequence) before the insert, so its native foreign key never fires and no probe is planned
     checkedBy : (AppendReady {r = rosterOf (envOf cs)} cs) -> (ForeignKeyReady {r = rosterOf (envOf cs)} cs) -> Bool
@@ -4261,43 +4311,6 @@ derivedLeavers deps ls facts w irs k inserted =
     -- each pinned parent column's pin at the child column paired with it
     childPins : List (Nat, Nat) -> List (Nat, LeaverPin (SetRoster ls)) -> List (PinTarget (SetRoster ls), LeaverPin (SetRoster ls))
     childPins prs ps = concatMap (\(c, p) => map (\(_, pin) => (AtOutput c, pin)) (filter (\(p', _) => p' == p) ps)) prs
-
--- Direct projection from an update's assignment when every attribute is caller-given (`AssignFrom`), avoiding an extra
--- table seek on the child for full-row updates.
-allAssignedFrom : Assignment {r} ctx fs -> Lookup (Proj {r} ctx fs)
-allAssignedFrom AssignNil = Found ProjNil
-allAssignedFrom (AssignFrom e rest) = mapLookup (ProjCons e) (allAssignedFrom rest)
-allAssignedFrom _ = Missing
-
--- The post-update rows of `child` produced by one unguarded `UpdateOp` (orig pre-split, c post-split): when every
--- column of `child` is `AssignFrom`, projects directly off `c.input`; otherwise (partial updates with `AssignKept`,
--- computed or database-filled columns), joins `c.input` with `child` on `child`'s primary key and projects `child.*`
--- (running after DmlUpdate, which verified every submitted key existed and holds row locks on those rows).
-updateArrivals : (cs : CheckedSchema) -> (child : Decl (envOf cs) KRelation) -> JsonPath -> DeclPath
-              -> (orig, c : Change (rosterOf (envOf cs)) [])
-              -> Outcome (Rel {r = rosterOf (envOf cs)} [] [] (heading (envOf cs) child))
-updateArrivals cs child at path orig c = case (orig.guards, c.input) of
-  (_ :: _, _) => refuseAt at (NotImplemented PlanGuardedUpdateOrDelete)
-  ([], Join _ atoms sel proj _ _) =>
-    let through = throughHead atoms proj in
-    case decEq c.targetHeading (heading (envOf cs) child) of
-      No _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectRelation (declName (envOf cs) child)))))
-      Yes same => case allAssignedFrom (replace {p = \h => Assignment {r = rosterOf (envOf cs)} [c.inputHeading] (attributes h)} same c.assignment) of
-        Found full => Done (mkJoin (heading (envOf cs) child) atoms sel (substProj through full) BagHead)
-        Missing =>
-          let pkCols = neToList (primaryKey cs child)
-              inPos : Column cs child -> Lookup (Nat, Nat)
-              inPos col = mapLookup (\i => (i, columnPos col))
-                            (indexWhere (\a => a.attributeName == Authored (columnName cs col)) (attributes c.inputHeading)) in
-          case everyFound inPos pkCols of
-            Missing => Internal (MkIce InPlanCatalogue (Missed (LookupMember MColumn (SubjectDecl path))))
-            Found pkPairs => case pairedWith CmpEq (heading (envOf cs) child) c.inputHeading pkPairs of
-              Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))
-              Found conds =>
-                Done (mkJoin (heading (envOf cs) child) (AtomsSnoc atoms (AtomRel (relRef cs child)))
-                        (map (thinExpr (Drop ThinId)) sel ++ map (substExpr (SubstKeep through)) conds)
-                        (identityProj (heading (envOf cs) child)) BagHead)
-  ([], _) => refuseAt at (NotImplemented PlanUpdateOrDeleteBeyondOneRegion)
 
 -- Every arriving change's rows for a child base relation: each InsertOp/PutOp (`InsertReady`) and each unguarded
 -- UpdateOp (`updateArrivals`) targeting `child`.

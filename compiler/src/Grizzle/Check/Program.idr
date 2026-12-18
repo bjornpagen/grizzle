@@ -4381,6 +4381,23 @@ buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) branches) =
             _ => False in
       not (keyOnly || keyedLockable)
 
+    -- An owner's count and fold end start at their identity on insert. A replacement keeps the
+    -- stored values. Pre-insert tuple checks and computed expressions see the proposed insert
+    -- row, so refuse them on these owners until both versions of the row can be checked.
+    canPut : (d : Decl (envOf c) KRelation) -> Bool
+    canPut d =
+      let cols = neToList (columns c d)
+          owner = any (\col => case columnRole c col of { Accumulated => True; _ => False }) cols
+          admitted : Column c d -> Bool
+          admitted col = case columnRole c col of
+            ByCaller => True
+            Computed _ => not owner
+            Accumulated => case accumulatorAt c col of
+              Found (OwnerAccumulator _) => isNil (tupleConstraints c d)
+              _ => False
+            _ => False
+      in all admitted cols
+
     gates : Decl (envOf c) KRelation -> Outcome ChangeKind
     gates d = case definition c d of
      ImportedFrom _ => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "target", AtKey "name"]) (ImportNotHeld (declName (envOf c) d) WrittenTo)) [])
@@ -4394,11 +4411,10 @@ buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) branches) =
         -- whose parent side covers its primary key is enforced by a locking leavers' probe at commit; its other unique
         -- keys and its own inclusions out are met on its insert and its update as any insert's and update's are.
         -- Computed columns (`GENERATED ALWAYS AS (...) STORED`) are recomputed by PostgreSQL and excluded from
-        -- `PutSite`'s `DO UPDATE SET` list; all other database-filled attributes (transaction time, stamps, positions,
-        -- accumulators) stay refused.
+        -- `PutSite`'s `DO UPDATE SET` list; all other database-filled attributes (apart from owner accumulators) stay refused.
         else if any (overNonKey d) (inclusionsIn c d)
           then Refused (MkNonEmpty (notYetAt at PutBesideOtherConstraint) [])
-        else if not (all (\col => case columnRole c col of { ByCaller => True; Computed _ => True; _ => False }) (neToList (columns c d)))
+        else if not (canPut d)
           then Refused (MkNonEmpty (notYetAt at PutOfFilledAttribute) [])
         else Done InsertingChange
 
