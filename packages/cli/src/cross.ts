@@ -93,6 +93,106 @@ SELECT n.nspname, c.relname, a.attname, a.attgenerated::text,
  ORDER BY n.nspname, c.relname, a.attnum`
 
 /** The v1 relations with the catalogue's columns; a relation whose table the catalogue lacks is refused. */
+/** The ordered column pairs of each checked foreign key in the same schema. */
+const keysSql = (schemas: ReadonlyArray<string>) => `
+SELECT n.nspname, c.relname, k.conname, r.relname, a.attname, b.attname
+ FROM pg_catalog.pg_constraint k
+ JOIN pg_catalog.pg_class c ON c.oid=k.conrelid
+ JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+ JOIN pg_catalog.pg_class r ON r.oid=k.confrelid AND r.relnamespace=n.oid
+ CROSS JOIN LATERAL pg_catalog.generate_subscripts(k.conkey,1) i
+ JOIN pg_catalog.pg_attribute a ON a.attrelid=k.conrelid AND a.attnum=k.conkey[i] AND NOT a.attisdropped
+ JOIN pg_catalog.pg_attribute b ON b.attrelid=k.confrelid AND b.attnum=k.confkey[i] AND NOT b.attisdropped
+ WHERE k.contype='f' AND k.convalidated AND k.conenforced
+   AND n.nspname::text = ANY (ARRAY[${Arr.join(Arr.map(schemas, literal), ", ")}]::text[])
+ ORDER BY k.oid,i`
+
+interface ForeignKey {
+	readonly schema: string
+	readonly source: string
+	readonly name: string
+	readonly target: string
+	readonly local: Array<string>
+	readonly referenced: Array<string>
+}
+
+const referencesOf = (db: Connection, v1: V1Snapshot, schemas: ReadonlyArray<string>) =>
+	Effect.gen(function* () {
+		const keys: Array<ForeignKey> = []
+		if (v1.families.length === 0) {
+			return keys
+		}
+		const result = yield* Effect.promise(() => db.utility(keysSql(schemas)))
+		if (result.tag === "Failed") {
+			return yield* cliError(
+				new DatabaseFault({ detail: `reading v1's foreign keys: ${result.failure.message}` })
+			)
+		}
+		for (const [schema = "", source = "", name = "", target = "", local = "", remote = ""] of result
+			.answer.rows) {
+			const prior = keys.at(-1)
+			if (
+				prior === undefined ||
+				prior.schema !== schema ||
+				prior.source !== source ||
+				prior.name !== name ||
+				prior.target !== target
+			) {
+				keys.push({ schema, source, name, target, local: [local], referenced: [remote] })
+			} else {
+				prior.local.push(local)
+				prior.referenced.push(remote)
+			}
+		}
+		return keys
+	})
+
+const chainsOf = (
+	v1: V1Snapshot,
+	schema: string,
+	table: string,
+	keys: ReadonlyArray<ForeignKey>
+): V1Relation["chains"] => {
+	const chains: Array<V1Relation["chains"][number]> = []
+	for (const f of v1.families) {
+		if (f.member !== table || f.schema !== schema) {
+			continue
+		}
+		const matches = (source: string, names: ReadonlyArray<string>) =>
+			Arr.filter(
+				keys,
+				(k) =>
+					k.schema === schema &&
+					k.source === source &&
+					k.target === table &&
+					names.includes(k.name) &&
+					k.local.length === f.keys.length + 2 + f.sums.length
+			)
+		const heads = matches(f.owner, f.heads)
+		const links = matches(f.member, f.links)
+		const [head] = heads
+		const [link] = links
+		if (
+			heads.length === 1 &&
+			links.length === 1 &&
+			head !== undefined &&
+			link !== undefined &&
+			Arr.every(head.referenced, (c, i) => link.referenced[i] === c)
+		) {
+			chains.push({
+				count: f.count,
+				head: head.local,
+				keys: f.keys,
+				link: link.local,
+				owner: f.owner,
+				sums: f.sums,
+				target: head.referenced
+			})
+		}
+	}
+	return chains
+}
+
 const relationsOf = (
 	db: Connection,
 	at: string,
@@ -128,6 +228,7 @@ const relationsOf = (
 			byTable.set(table, held)
 			bySchema.set(schema, byTable)
 		}
+		const keys = yield* referencesOf(db, v1, schemas)
 		const relations: Array<V1Relation> = []
 		for (const t of v1.tables) {
 			const columns = bySchema.get(t.schema)?.get(t.table)
@@ -137,7 +238,7 @@ const relationsOf = (
 					`the database holds no table ${t.schema}.${t.table} for v1's ${t.relation}: it is not this v1 installation's catalogue`
 				)
 			}
-			relations.push({ ...t, columns })
+			relations.push({ ...t, columns, chains: chainsOf(v1, t.schema, t.table, keys) })
 		}
 		return relations
 	})

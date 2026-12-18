@@ -206,14 +206,15 @@ export const crossingPreservesV1Levels = property.exhaust(
 					const columns = [
 						{ column: "id", generation: "plain", stored: { kind: "base", base: "int4" } }
 					] as const
-					const { tables, layers, ...contract } = parsed.value
+					const { tables, layers, rosters } = parsed.value
+					const contract = { format: parsed.value.format, rosters }
 					const source = crossSourceText({
 						...contract,
 						derivedPairs: [],
 						emptyNext: [],
 						layers,
 						logins: [],
-						relations: Arr.map(tables, (t) => ({ ...t, columns })),
+						relations: Arr.map(tables, (t) => ({ ...t, columns, chains: [] })),
 						renames: []
 					})
 					assert.equal(

@@ -131,6 +131,20 @@ placementName : V1Placement -> Name
 placementName (InLayer l) = l
 placementName InInternals = MkName "internals" Refl
 
+||| The two H14 foreign keys sharing the member key. Names of count, member
+||| keys, steps and totals come from the snapshot. The three ordered vectors
+||| come from PostgreSQL's validated, enforced foreign keys.
+public export
+record V1Chain where
+  constructor MkV1Chain
+  countName : Name
+  headColumns : List CatalogName
+  keyNames : List Name
+  linkColumns : List CatalogName
+  ownerTable : CatalogName
+  sums : List (List Name, Name, Name)
+  targetColumns : List CatalogName
+
 ||| A v1 relation: its layer and name as v1's snapshot states them (derived.tables), the table holding it and its
 ||| columns as the restored catalogue holds them, and its node in the request's source.
 public export
@@ -141,6 +155,7 @@ record V1Relation where
   relation : Name
   table : QualCatalog
   columns : List V1Column
+  chains : List V1Chain
 
 ||| A v1 enumeration's code: its position in the roster, live, retired with a handle, or a hole without a handle.
 public export
@@ -258,8 +273,27 @@ uniqueLayers (l :: ls) = case findFirst (\x => x.schema == l.schema || x.name ==
   Found x => bad x.at "a distinct layer and PostgreSQL schema"
   Missing => uniqueLayers ls
 
-readRelation : List V1Layer -> JsonPath -> Json -> Reading V1Relation
-readRelation layers p (JObject [("columns", cs), ("relation", r), ("schema", s), ("table", t)]) = do
+readSum : JsonPath -> Json -> Reading (List Name, Name, Name)
+readSum p (JObject [("parents", ps), ("step", s), ("total", t)]) = do
+  parents <- readEach (p ++ [AtKey "parents"]) readName ps
+  a <- readName (p ++ [AtKey "step"]) s
+  b <- readName (p ++ [AtKey "total"]) t
+  Right (parents, a, b)
+readSum p _ = bad p "{parents, step, total}"
+
+readChain : JsonPath -> Json -> Reading V1Chain
+readChain p (JObject [("count", c), ("head", h), ("keys", ks), ("link", l), ("owner", o), ("sums", ss), ("target", t)]) =
+  [| MkV1Chain (readName (p ++ [AtKey "count"]) c)
+               (readEach (p ++ [AtKey "head"]) readCatalog h)
+               (readEach (p ++ [AtKey "keys"]) readName ks)
+               (readEach (p ++ [AtKey "link"]) readCatalog l)
+               (readCatalog (p ++ [AtKey "owner"]) o)
+               (readEach (p ++ [AtKey "sums"]) readSum ss)
+               (readEach (p ++ [AtKey "target"]) readCatalog t) |]
+readChain p _ = bad p "an H14 counted family"
+
+relationOf : List V1Layer -> JsonPath -> List V1Chain -> Json -> Json -> Json -> Json -> Reading V1Relation
+relationOf layers p chains cs r s t = do
   columns <- readEach (p ++ [AtKey "columns"]) readColumn cs
   rel <- readName (p ++ [AtKey "relation"]) r
   schema <- readCatalog (p ++ [AtKey "schema"]) s
@@ -267,8 +301,15 @@ readRelation layers p (JObject [("columns", cs), ("relation", r), ("schema", s),
   let placement = case findFirst (\l => l.schema == schema) layers of
         Found l => InLayer l.name
         Missing => InInternals
-  Right (MkV1Relation p placement rel (MkQualCatalog schema table) columns)
-readRelation _ p _ = bad p "{columns, relation, schema, table}"
+  Right (MkV1Relation p placement rel (MkQualCatalog schema table) columns chains)
+
+readRelation : V1Format -> List V1Layer -> JsonPath -> Json -> Reading V1Relation
+readRelation (FormatOf H14) layers p (JObject [("chains", hs), ("columns", cs), ("relation", r), ("schema", s), ("table", t)]) = do
+  chains <- readEach (p ++ [AtKey "chains"]) readChain hs
+  relationOf layers p chains cs r s t
+readRelation _ layers p (JObject [("columns", cs), ("relation", r), ("schema", s), ("table", t)]) =
+  relationOf layers p [] cs r s t
+readRelation _ _ p _ = bad p "{columns, relation, schema, table} or an H14 relation with chains"
 
 readRename : JsonPath -> Json -> Reading Rename
 readRename p (JObject [("from", f), ("to", t)]) = do
@@ -316,7 +357,7 @@ readSource (JObject [("derivedPairs", dps), ("emptyNext", ems), ("format", f), (
   layers <- readEach [AtKey "layers"] readLayer ls
   uniqueLayers layers
   [| MkSourceRead (pure derivedPairs) (pure emptyNext) (pure (readFormat f)) (pure layers)
-                  (readEach [AtKey "logins"] readRename gs) (readEach [AtKey "relations"] (readRelation layers) rs)
+                  (readEach [AtKey "logins"] readRename gs) (readEach [AtKey "relations"] (readRelation (readFormat f) layers) rs)
                   (readEach [AtKey "renames"] readRename ns) (readEach [AtKey "rosters"] (readRoster (readFormat f)) os) |]
 readSource _ = bad [] "a crossing source: {derivedPairs, emptyNext, format, layers, logins, relations, renames, rosters}"
 
@@ -525,6 +566,85 @@ record Accumulating where
   identity : Integer
   base : Name
 
+||| A sum whose H14 columns coincide with one checked Next sum.
+public export
+record MemberSum where
+  constructor MkMemberSum
+  stepColumn : CatalogName
+  beforeColumn : CatalogName
+  afterColumn : CatalogName
+
+||| The physical chain tied to one Next count. Its columns never supply Next
+||| data. Their full meaning must be established again on the fenced rows.
+public export
+record Membership where
+  constructor MkMembership
+  counter : Accumulating
+  countColumn : CatalogName
+  lastColumn : CatalogName
+  position : CatalogName
+  successor : CatalogName
+  predecessor : CatalogName
+  totals : List MemberSum
+
+chainColumns : Membership -> List CatalogName
+chainColumns m = m.position :: m.successor :: concatMap (\x => [x.beforeColumn, x.afterColumn]) m.totals
+
+SourceAccumulations : Type
+SourceAccumulations = List (CatalogName, Accumulating)
+
+sameFamily : QualCatalog -> QualCatalog -> Accumulating -> Bool
+sameFamily owner member a = case (a.member, a.scope) of
+  (Found t, AllMembers) => t == member && owner == a.owner && a.identity == 0
+  _ => False
+
+h14Column : V1Relation -> Bool -> CatalogName -> Bool
+h14Column v generated col = case findFirst (\c => c.column == col) v.columns of
+  Found c => case c.stored of
+    V1Base b => b.text == "int8" && (case c.generation of { V1Generated => generated; V1Plain => not generated })
+    _ => False
+  Missing => False
+
+matchesName : CatalogName -> Name -> Bool
+matchesName c n = catalogText c == v1Spelled n.text
+
+chainSums : SourceAccumulations -> V1Relation -> Accumulating -> List (List Name, Name, Name)
+         -> List CatalogName -> List CatalogName -> List CatalogName -> Lookup (List MemberSum)
+chainSums _ _ _ [] [] [] [] = Found []
+chainSums accs v count sums (t :: ts) (b :: bs) (e :: es) =
+  case (findFirst (\p => matchesName t (snd (snd p))) sums, findFirst (\p => fst p == t && (snd p).owner == count.owner) accs) of
+    (Found (parents, input, _), Found (_, a)) => case a.fold of
+      FoldSum x =>
+        if matchesName x input && map (catalogText . snd) count.on == map (\k => v1Spelled k.text) parents
+           && sameFamily count.owner v.table a && a.on == count.on
+          then mapLookup (MkMemberSum x b e ::) (chainSums accs v count (filter (\p => not (matchesName t (snd (snd p)))) sums) ts bs es)
+          else Missing
+      _ => Missing
+    _ => Missing
+chainSums _ _ _ _ _ _ _ = Missing
+
+membership : List V1Relation -> SourceAccumulations -> V1Relation -> V1Chain -> Lookup Membership
+membership vs accs v ch =
+  let own = MkQualCatalog v.table.schema ch.ownerTable
+      n = length ch.keyNames
+      keys = take n ch.targetColumns
+      parents = take n ch.headColumns
+      tails = (drop n ch.headColumns, drop n ch.linkColumns, drop n ch.targetColumns) in
+  case (findFirst (\r => r.table == own) vs,
+        findFirst (\p => matchesName (fst p) ch.countName && (snd p).owner == own) accs,
+        tails) of
+    (Found o, Found (col, a), (last :: alsoLast :: ts, prev :: idx :: bs, pos :: succ :: es)) =>
+      case (a.fold, chainSums accs v a ch.sums ts bs es) of
+        (FoldCount, Found totals) =>
+          let m = MkMembership a col last pos succ prev totals in
+          if n > 0 && sameFamily own v.table a && a.on == zip keys parents
+             && last == alsoLast && idx == pos && keys == take n ch.linkColumns
+             && map catalogText keys == map (\k => v1Spelled k.text) ch.keyNames
+             && h14Column o True last && h14Column v True prev && all (h14Column v False) (chainColumns m)
+            then Found m else Missing
+        _ => Missing
+    _ => Missing
+
 ||| How a v1 enumeration column's codes map to Next's codes:
 ||| - `CodeIdentity`: every slot of v1's roster is live (no retired entries or holes) and maps to the exact same numeric
 |||   code in Next, so bare `v::int2` is an exact bijection and can never reinterpret a retired v1 slot.
@@ -561,6 +681,7 @@ record Carry where
   next : NextRelation
   source : V1Relation
   moves : All Move (neToList next.columns)
+  memberships : List Membership
 
 ||| One relation stamping on its own clock (Check.Schema.Stamp's OwnClock): its table, the columns holding the clock's
 ||| key (in the head's order) and its stamped column. A stamp copied from a parent (Reference) follows the parent's head.
@@ -780,26 +901,28 @@ plain V1Plain = True
 plain V1Generated = False
 
 export
-columnsCheck : NextRelation -> V1Relation -> (StoredColumn -> Lookup Accumulating) -> CrossDecided ()
-columnsCheck nr vr acc =
+columnsCheck : List Membership -> NextRelation -> V1Relation -> (StoredColumn -> Lookup Accumulating) -> CrossDecided ()
+columnsCheck chains nr vr acc =
   -- Only a known accumulation can lack its source column. Any stored total is checked by accumulatedMove.
   let known = map (\c => v1Spelled (catalogText c.name)) (neToList nr.columns)
+      helpers = concatMap chainColumns chains
+      distinct = length helpers == length (nub helpers) && not (any (\h => elem (catalogText h) known) helpers)
       wanted = map (\c => v1Spelled (catalogText c.name)) (filter (\c => isMissing (acc c)) (neToList nr.columns))
       held = map (\v => catalogText v.column) vr.columns
       -- a v1 column Next does not declare refuses the crossing, but one v1's catalogue generates (its data the row's
       -- other columns determine: C4's `__pred_…`, `__floor_…`, `__identifier_…`), which is neither carried nor compared
-      v1Only = map (\v => catalogText v.column) (filter (\v => plain v.generation && not (elem (catalogText v.column) known)) vr.columns)
+      v1Only = map (\v => catalogText v.column) (filter (\v => plain v.generation && not (elem (catalogText v.column) known) && not (distinct && elem v.column helpers)) vr.columns)
       nextOnly = filter (\w => not (elem w held)) wanted in
   case (v1Only, nextOnly) of
     ([], []) => Right ()
     _ => Left [cross vr.at (CrossColumnsDiffer nr.name (map textName v1Only) (map textName nextOnly))]
 
-carryOf : List V1Roster -> List StoredObject -> Codebook -> (StoredColumn -> Lookup Accumulating) -> NextRelation -> V1Relation
+carryOf : List Membership -> List V1Roster -> List StoredObject -> Codebook -> (StoredColumn -> Lookup Accumulating) -> NextRelation -> V1Relation
        -> CrossDecided Carry
-carryOf rosters os cb acc nr vr = case columnsCheck nr vr acc of
+carryOf chains rosters os cb acc nr vr = case columnsCheck chains nr vr acc of
   Left rs => Left rs
   Right () => case movesOf rosters nr vr os cb acc (neToList nr.columns) of
-    Right ms => Right (MkCarry nr vr ms)
+    Right ms => Right (MkCarry nr vr ms chains)
     Left rs => Left rs
 
 -- The clocks and founding tables the carried rows bind ----------------------------------------------------------------
@@ -1082,6 +1205,16 @@ crossingOfDesc desc s facts laws src = case src.format of
                 Found mr => if isDeclaredEmpty mr then Found (MkAccumulating v.table Missing [] AllMembers FoldCount a.identity base) else Missing
                 Missing => Missing
               (_ :: _ :: _) => Missing
+        accsFor : NextRelation -> SourceAccumulations
+        accsFor n = case sourcesOf n of
+          [v] => filterMapLookup (\c => case (v1ColumnOf v c.name, accumulating n v c) of
+                     (Found col, Found a) => Found (col, a)
+                     _ => Missing) (neToList n.columns)
+          _ => []
+        sourceAccs : SourceAccumulations
+        sourceAccs = concatMap accsFor next
+        chainsFor : V1Relation -> List Membership
+        chainsFor v = filterMapLookup (membership src.relations sourceAccs v) v.chains
         carriedOf : NextRelation -> CrossDecided (List Carry)
         carriedOf n = case sourcesOf n of
           [v] =>
@@ -1089,7 +1222,7 @@ crossingOfDesc desc s facts laws src = case src.format of
                 unresolved = \c => any (\a => a.owner == n.table && a.column == c.name) facts.accumulations && isMissing (accumulating n v c) in
             case findFirst unresolved (neToList n.columns) of
               Found c => Left [cross v.at (CrossNotCarried n.name (UnresolvedAccumulation (textName (catalogText c.name))))]
-              Missing => map (\c => [c]) (carryOf src.rosters (snapshotObjects s) (snapshotCodebook s) (accumulating n v) n v)
+              Missing => map (\c => [c]) (carryOf (chainsFor v) src.rosters (snapshotObjects s) (snapshotCodebook s) (accumulating n v) n v)
           [] => if isDeclaredEmpty n then Right []
                 else Left [cross [AtKey "relations"] (CrossSourceMissing n.name)]
           (_ :: _ :: _) => Right []
@@ -1098,7 +1231,7 @@ crossingOfDesc desc s facts laws src = case src.format of
           let v1Label = textName (catalogText dp.v1.schema ++ "." ++ catalogText dp.v1.name)
               nextLabel = textName (catalogText dp.next.schema ++ "." ++ catalogText dp.next.name) in
           case (findFirst (\v => v.table == dp.v1) src.relations, findFirst (\nr => nr.table == dp.next) storedDerived) of
-            (Found vr, Found nr) => map (\c => [c]) (carryOf src.rosters (snapshotObjects s) (snapshotCodebook s) (const Missing) nr vr)
+            (Found vr, Found nr) => map (\c => [c]) (carryOf [] src.rosters (snapshotObjects s) (snapshotCodebook s) (const Missing) nr vr)
             (Missing, Found _) => Left [cross (dp.at ++ [AtKey "v1Table"]) (CrossDerivedPairUnheld v1Label)]
             (Found _, Missing) => Left [cross (dp.at ++ [AtKey "nextTable"]) (CrossDerivedPairUnheld nextLabel)]
             (Missing, Missing) => Left [cross (dp.at ++ [AtKey "v1Table"]) (CrossDerivedPairUnheld v1Label),
@@ -1201,6 +1334,35 @@ block : Declares -> List String -> List String
 block _ [] = []
 block d ls = [case d of { DeclaresNothing => "DO $grizzle$ BEGIN"; DeclaresDiffers => "DO $grizzle$ DECLARE differs text; BEGIN" }] ++ ls ++ ["END $grizzle$;"]
 
+||| The validated foreign keys establish which fields to read, never that their values
+||| agree. Check every predecessor, successor, running sum and owner, including
+||| the zero-member case. None of the diagnostics contains a private value.
+membershipCheck : QualCatalog -> Membership -> String
+membershipCheck table m =
+  let member = sqlQual table
+      owner = sqlQual m.counter.owner
+      pairs = m.counter.on
+      key = commas (map (\p => "m." ++ sqlName (fst p)) pairs)
+      eq = joinBy " AND " (map (\(x, y) => "m." ++ sqlName x ++ " = o." ++ sqlName y) pairs)
+      pos = "(pg_catalog.row_number() OVER w - 1)"
+      size = "pg_catalog.count(*) OVER (PARTITION BY " ++ key ++ ")"
+      indexed = "m." ++ sqlName m.position
+      badSum = \s =>
+        let step = "m." ++ sqlName s.stepColumn ++ "::pg_catalog.numeric"
+            run = "pg_catalog.sum(" ++ step ++ ") OVER w" in
+        step ++ " IS NULL OR m." ++ sqlName s.beforeColumn ++ " IS DISTINCT FROM " ++ run ++ " - " ++ step
+        ++ " OR m." ++ sqlName s.afterColumn ++ " IS DISTINCT FROM " ++ run
+      invalid = joinBy " OR " ([indexed ++ " IS DISTINCT FROM " ++ pos,
+                 "m." ++ sqlName m.successor ++ " IS DISTINCT FROM least(" ++ pos ++ " + 1, " ++ size ++ " - 1)",
+                 "m." ++ sqlName m.predecessor ++ " IS DISTINCT FROM nullif(" ++ pos ++ ", 0) - 1"] ++ map badSum m.totals) in
+  "  IF EXISTS (SELECT FROM " ++ member ++ " m WHERE (SELECT pg_catalog.count(*) FROM " ++ owner ++ " o WHERE " ++ eq ++ ") <> 1)"
+  ++ " OR EXISTS (SELECT FROM " ++ owner ++ " o WHERE o." ++ sqlName m.lastColumn
+  ++ " IS DISTINCT FROM nullif(o." ++ sqlName m.countColumn ++ ", 0) - 1)"
+  ++ " OR EXISTS (SELECT FROM (SELECT (" ++ invalid ++ ") AS wrong FROM " ++ member
+  ++ " m WINDOW w AS (PARTITION BY " ++ key ++ " ORDER BY " ++ indexed ++ " ROWS UNBOUNDED PRECEDING)) ranked WHERE ranked.wrong) THEN "
+  ++ raise ("grizzle crossing: inconsistent H14 membership of " ++ member ++ " in " ++ owner ++ "." ++ sqlName m.countColumn)
+  ++ " END IF;"
+
 -- Live pg_attribute check refusing any non-dropped v1 column outside the carried set that is not STORED generated.
 -- Check the catalog before using its columns in a proof. IS DISTINCT FROM refuses a missing
 -- stored total. Never include a private row in the diagnostic.
@@ -1211,7 +1373,7 @@ sourceChecksOf c =
         ++ " IS DISTINCT FROM " ++ accumulatedExpr a ++ ") THEN "
         ++ raise ("grizzle crossing: stored total " ++ sqlQual a.owner ++ "." ++ sqlName v.column ++ " differs from its members")
         ++ " END IF;"
-      keptArr = "ARRAY[" ++ commas (map (sqlLiteral . catalogText) (carriedV1Cols c.moves)) ++ "]::text[]"
+      keptArr = "ARRAY[" ++ commas (map (sqlLiteral . catalogText) (carriedV1Cols c.moves ++ concatMap chainColumns c.memberships)) ++ "]::text[]"
       undeclared = "FROM pg_catalog.pg_attribute a WHERE a.attrelid = " ++ sqlLiteral (sqlQual c.source.table)
                    ++ "::pg_catalog.regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attname::text <> ALL ("
                    ++ keptArr ++ ") AND a.attgenerated <> 's'" in
@@ -1221,18 +1383,18 @@ sourceChecksOf c =
   ++ "RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = "
   ++ sqlLiteral ("grizzle crossing: v1's " ++ (placementName c.source.placement).text ++ "." ++ c.source.relation.text
                  ++ " (" ++ sqlQual c.source.table ++ ") holds undeclared non-generated columns: ")
-  ++ " || differs; END IF;") :: map confirm (totalsOf c.moves)
+  ++ " || differs; END IF;") :: (map confirm (totalsOf c.moves) ++ map (membershipCheck c.source.table) c.memberships)
 
 -- Parallel-enabled order-independent 192-bit multiset hash aggregate over one side's projected ROW(...)::text rows:
 -- count(*), 64-bit XOR (seed 0), and two independent arbitrary-precision additive 64-bit sums (seeds 0 and 1,
 -- sensitive to even-multiplicity duplicate rows where XOR alone would cancel).
-hashAgg : String -> String -> String -> String
+hashAgg : String -> QualCatalog -> String -> String
 hashAgg cols tbl alias =
   "(SELECT (pg_catalog.count(*)::bigint, "
   ++ "coalesce(pg_catalog.bit_xor(pg_catalog.hashtextextended(r, 0)), 0::bigint), "
   ++ "coalesce(pg_catalog.sum(pg_catalog.hashtextextended(r, 0)), 0::numeric), "
   ++ "coalesce(pg_catalog.sum(pg_catalog.hashtextextended(r, 1)), 0::numeric)) "
-  ++ "FROM (SELECT ROW(" ++ cols ++ ")::text AS r FROM " ++ tbl ++ ") AS " ++ alias ++ ")"
+  ++ "FROM (SELECT ROW(" ++ cols ++ ")::text AS r FROM " ++ sqlQual tbl ++ ") AS " ++ alias ++ ")"
 
 -- Compares Next's and v1's multisets of rows (every column cast to v1's base type, recoded columns at Next's codes)
 -- via the 192-bit parallel hash aggregate; only a relation whose fingerprint differs runs EXCEPT ALL both ways to name
@@ -1246,8 +1408,8 @@ rowCheckOf c =
       v1Side = "SELECT " ++ v1Cols ++ " FROM " ++ sqlQual c.source.table
       what = "grizzle crossing: Next's " ++ c.next.name.schema.schemaText ++ "." ++ c.next.name.name.userNameText ++ " does not hold exactly the rows of v1's "
              ++ (placementName c.source.placement).text ++ "." ++ c.source.relation.text ++ " (" ++ sqlQual c.source.table ++ ")" in
-  "  IF " ++ hashAgg nextCols (sqlQual c.next.table) "n"
-  ++ " IS DISTINCT FROM " ++ hashAgg v1Cols (sqlQual c.source.table) "v" ++ " THEN "
+  "  IF " ++ hashAgg nextCols c.next.table "n"
+  ++ " IS DISTINCT FROM " ++ hashAgg v1Cols c.source.table "v" ++ " THEN "
   ++ "SELECT pg_catalog.string_agg(d, E'\\n') INTO differs FROM (SELECT 'only in Next: ' || r::text FROM ((" ++ nextSide ++ ") EXCEPT ALL (" ++ v1Side
   ++ ")) AS r UNION ALL SELECT 'only in v1: ' || r::text FROM ((" ++ v1Side ++ ") EXCEPT ALL (" ++ nextSide ++ ")) AS r LIMIT 20) AS ds(d); "
   ++ "RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = " ++ sqlLiteral (what ++ ", first differing rows:") ++ " || E'\\n' || coalesce(differs, '(none)');"

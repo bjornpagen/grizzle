@@ -166,8 +166,8 @@ undeclared gen = case (readCatalogName "t", readCatalogName "s", readCatalogName
         nr = MkNextRelation (MkQualName (MkSchemaName "s") tu) (MkQualCatalog sc t) (MkNonEmpty (MkStoredColumn idc "int8" idc FillSupplied) [])
                             (MkNonEmpty idc [])
         vr = MkV1Relation [] (InLayer (MkName "L" Refl)) (MkName "T" Refl) (MkQualCatalog sc t)
-                          [MkV1Column idc V1Plain int8, MkV1Column pred gen int8] in
-    Found (either (const False) (const True) (columnsCheck nr vr (const Missing)))
+                          [MkV1Column idc V1Plain int8, MkV1Column pred gen int8] [] in
+    Found (either (const False) (const True) (columnsCheck [] nr vr (const Missing)))
   _ => Missing
 
 -- crossingFiles emits: (a) HierarchyMembers `m."start" > 0` in 01-cross.sql (excluding root self-count), (b) empty
@@ -193,20 +193,20 @@ emittedSqlChecks =
     let int8 = V1Base (MkName "int8" Refl)
         vSt = MkV1Column stC V1Plain int8
         vPar = MkV1Column parC V1Plain int8
-        v1Out = MkV1Relation [] (InLayer (MkName "L" Refl)) (MkName "Outline" Refl) (MkQualCatalog v1s v1OutT) [vSt, vPar]
+        v1Out = MkV1Relation [] (InLayer (MkName "L" Refl)) (MkName "Outline" Refl) (MkQualCatalog v1s v1OutT) [vSt, vPar] []
         acc = MkAccumulating (MkQualCatalog v1s v1OutT) (Found (MkQualCatalog v1s v1OutT)) [(parC, stC)]
                 (HierarchyMembers stC) FoldCount 0 (MkName "int8" Refl)
         carryOut = MkCarry (MkNextRelation (MkQualName (MkSchemaName "ns") outU) (MkQualCatalog ns outT)
                               (MkNonEmpty (MkStoredColumn stC "int8" stC FillSupplied)
                                           [MkStoredColumn parC "int8" parC FillSupplied, MkStoredColumn cntC "int8" cntC FillSupplied])
                               (MkNonEmpty stC []))
-                           v1Out (Copied vSt Refl :: Copied vPar Refl :: Accumulated acc Refl :: Nil)
+                           v1Out (Copied vSt Refl :: Copied vPar Refl :: Accumulated acc Refl :: Nil) []
         empRel = MkNextRelation (MkQualName (MkSchemaName "ns") empU) (MkQualCatalog ns empT)
                    (MkNonEmpty (MkStoredColumn stC "int8" stC FillSupplied) []) (MkNonEmpty stC [])
-        drvV1 = MkV1Relation [] InInternals (MkName "DerivedRel" Refl) (MkQualCatalog v1s v1DrvT) [vSt]
+        drvV1 = MkV1Relation [] InInternals (MkName "DerivedRel" Refl) (MkQualCatalog v1s v1DrvT) [vSt] []
         drvCheck = MkCarry (MkNextRelation (MkQualName (MkSchemaName "ns") drvU) (MkQualCatalog ns drvT)
                               (MkNonEmpty (MkStoredColumn stC "int8" stC FillSupplied) []) (MkNonEmpty stC []))
-                           drvV1 (Copied vSt Refl :: Nil)
+                           drvV1 (Copied vSt Refl :: Nil) []
         headSeed = MkHeadSeed (MkQualCatalog ns khT) (MkNonEmpty stC []) []
         foundSeed = MkFoundSeed (MkQualCatalog ns fdT) (MkNonEmpty stC []) []
         cr = MkCrossing C4 [carryOut] [empRel] [drvCheck] [] [] [headSeed] [foundSeed] (MkRebuilt [] [] [] []) [] in
@@ -294,10 +294,10 @@ emittedSwatChecks =
   withUser "Tbl" $ \tblU =>
     let int8 = V1Base (MkName "int8" Refl)
         vId = MkV1Column idC V1Plain int8
-        v1Rel = MkV1Relation [] (InLayer (MkName "L" Refl)) (MkName "Tbl" Refl) (MkQualCatalog v1s v1Tbl) [vId]
+        v1Rel = MkV1Relation [] (InLayer (MkName "L" Refl)) (MkName "Tbl" Refl) (MkQualCatalog v1s v1Tbl) [vId] []
         carry = MkCarry (MkNextRelation (MkQualName (MkSchemaName "ns") tblU) (MkQualCatalog ns tbl)
                           (MkNonEmpty (MkStoredColumn idC "int8" idC FillSupplied) []) (MkNonEmpty idC []))
-                        v1Rel (Copied vId Refl :: Nil)
+                        v1Rel (Copied vId Refl :: Nil) []
         foundSeed = MkFoundSeed (MkQualCatalog ns fdT) (MkNonEmpty idC []) [(MkQualCatalog ns tbl, MkNonEmpty idC [])]
         drvObj = MkStoredObject (TypeRelKey (MkQualCatalog ns drvT)) KTable []
                    (MkNonEmpty "CREATE TABLE \"ns\".\"drv\" (\"id\" int8)" [])
@@ -419,14 +419,14 @@ parallelBareHeapChecks =
           (MkNextRelation (MkQualName (MkSchemaName "ns") tblU) (MkQualCatalog ns tbl)
             (MkNonEmpty (MkStoredColumn idC "int8" idC FillSupplied) [MkStoredColumn codeC "int8" codeC FillSupplied])
             (MkNonEmpty idC []))
-          (MkV1Relation [] (InLayer (MkName "L" Refl)) (MkName "Tbl" Refl) (MkQualCatalog v1s v1Tbl) [vId, vCode])
-          (Copied vId Refl :: Copied vCode Refl :: Nil)
+          (MkV1Relation [] (InLayer (MkName "L" Refl)) (MkName "Tbl" Refl) (MkQualCatalog v1s v1Tbl) [vId, vCode] [])
+          (Copied vId Refl :: Copied vCode Refl :: Nil) []
         carrySpan = MkCarry
           (MkNextRelation (MkQualName (MkSchemaName "ns") spanU) (MkQualCatalog ns spanT)
             (MkNonEmpty (MkStoredColumn idC "int8" idC FillSupplied) [MkStoredColumn durC "tstzrange" durC FillSupplied])
             (MkNonEmpty idC [durC]))
-          (MkV1Relation [] (InLayer (MkName "L" Refl)) (MkName "Span" Refl) (MkQualCatalog v1s v1Span) [vId, vDur])
-          (Copied vId Refl :: Copied vDur Refl :: Nil)
+          (MkV1Relation [] (InLayer (MkName "L" Refl)) (MkName "Span" Refl) (MkQualCatalog v1s v1Span) [vId, vDur] [])
+          (Copied vId Refl :: Copied vDur Refl :: Nil) []
         tcTbl = MkTableConstraints (MkQualCatalog ns tbl)
           (MkStoredPart pkTbl "CONSTRAINT \"pk_tbl\" PRIMARY KEY (\"id\")")
           [ MkStoredConstraint UniqueConstraint (MkStoredPart uqTbl "CONSTRAINT \"uq_tbl\" UNIQUE (\"code\")")

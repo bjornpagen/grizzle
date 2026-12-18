@@ -17,6 +17,7 @@
  */
 
 import { framed } from "#text/framing.ts"
+import { countedFamilies, type V1Family } from "#text/h14.ts"
 import {
 	canonicalJson,
 	compareCodePoints,
@@ -928,8 +929,21 @@ export type V1Stored =
 			readonly base: string
 	  }
 
+/** One H14 chain, witnessed by an owner's foreign key and the member's self reference to the same key. */
+interface V1Chain extends Pick<V1Family, "count" | "keys" | "owner" | "sums"> {
+	readonly head: ReadonlyArray<string>
+	readonly link: ReadonlyArray<string>
+	readonly target: ReadonlyArray<string>
+}
+const namesText = (xs: ReadonlyArray<string>) => `[${xs.map(jsonString).join(",")}]`
+const chainText = (c: V1Chain) =>
+	`{"count":${jsonString(c.count)},"head":${namesText(c.head)},"keys":${namesText(c.keys)},"link":${namesText(c.link)},"owner":${jsonString(c.owner)},"sums":[${c.sums.map((s) => `{"parents":${namesText(s.parents)},"step":${jsonString(s.step)},"total":${jsonString(s.total)}}`).join(",")}],"target":${namesText(c.target)}}`
+const chainsText = (r: V1Relation) =>
+	r.chains.length === 0 ? "" : `"chains":[${r.chains.map(chainText).join(",")}],`
+
 /** A v1 relation: where it stands and its name (the v1 snapshot's), its table and its columns in the catalogue's order. */
 export interface V1Relation {
+	readonly chains: ReadonlyArray<V1Chain>
 	readonly relation: string
 	readonly schema: string
 	readonly table: string
@@ -955,6 +969,7 @@ export interface V1Roster {
 
 /** What the v1 snapshot states that a crossing reads: its format, layers, relations' tables and rosters. */
 export interface V1Snapshot {
+	readonly families: ReadonlyArray<V1Family>
 	readonly format: string
 	/** Schema to layer name, in declaration order, including layers without stored relations. */
 	readonly layers: ReadonlyMap<string, string>
@@ -1055,7 +1070,13 @@ export const readV1Snapshot = (text: string): Read<V1Snapshot> => {
 		}
 		rostersRead.push({ name, slots: entries })
 	}
-	return read({ format, layers, tables, rosters: rostersRead })
+	return read({
+		format,
+		layers,
+		tables,
+		rosters: rostersRead,
+		families: format === h14Format ? countedFamilies(value, levels.items, tables) : []
+	})
 }
 
 /**
@@ -1098,7 +1119,7 @@ export const crossSourceText = (s: CrossSource): string =>
 		)}],"format":${jsonString(s.format)},"layers":[${[...s.layers].map(([schema, name]) => `{"name":${jsonString(name)},"schema":${jsonString(schema)}}`).join(",")}],"logins":[${s.logins.map(renameText).join(",")}],"relations":[${s.relations
 		.map(
 			(r) =>
-				`{"columns":[${r.columns.map((c) => `{"column":${jsonString(c.column)},"generation":${jsonString(c.generation)},"stored":${storedText(c.stored)}}`).join(",")}],"relation":${jsonString(r.relation)},"schema":${jsonString(r.schema)},"table":${jsonString(r.table)}}`
+				`{${chainsText(r)}"columns":[${r.columns.map((c) => `{"column":${jsonString(c.column)},"generation":${jsonString(c.generation)},"stored":${storedText(c.stored)}}`).join(",")}],"relation":${jsonString(r.relation)},"schema":${jsonString(r.schema)},"table":${jsonString(r.table)}}`
 		)
 		.join(",")}],"renames":[${s.renames.map(renameText).join(",")}],"rosters":[${s.rosters
 		.map(
