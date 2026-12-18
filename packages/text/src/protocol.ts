@@ -928,6 +928,13 @@ export type V1Stored =
 			readonly name: string
 			readonly base: string
 	  }
+	| {
+			readonly kind: "variant"
+			readonly schema: string
+			readonly name: string
+			readonly base: string
+			readonly fields: ReadonlyArray<{ readonly column: string; readonly type: string }>
+	  }
 
 /** One H14 chain, witnessed by an owner's foreign key and the member's self reference to the same key. */
 interface V1Chain extends Pick<V1Family, "count" | "keys" | "owner" | "sums"> {
@@ -1100,10 +1107,16 @@ export interface CrossSource extends Pick<V1Snapshot, "format" | "layers" | "ros
 	readonly renames: ReadonlyArray<{ readonly from: string; readonly to: string }>
 }
 
-const storedText = (s: V1Stored): string =>
-	s.kind === "base"
-		? `{"base":${jsonString(s.base)},"kind":"base"}`
-		: `{"base":${jsonString(s.base)},"kind":"domain","name":${jsonString(s.name)},"schema":${jsonString(s.schema)}}`
+const storedText = (s: V1Stored): string => {
+	switch (s.kind) {
+		case "base":
+			return `{"base":${jsonString(s.base)},"kind":"base"}`
+		case "domain":
+			return `{"base":${jsonString(s.base)},"kind":"domain","name":${jsonString(s.name)},"schema":${jsonString(s.schema)}}`
+		case "variant":
+			return `{"base":${jsonString(s.base)},"fields":[${s.fields.map((f) => `{"column":${jsonString(f.column)},"type":${jsonString(f.type)}}`).join(",")}],"kind":"variant","name":${jsonString(s.name)},"schema":${jsonString(s.schema)}}`
+	}
+}
 
 /** A crossing source's canonical text. */
 export const crossSourceText = (s: CrossSource): string =>

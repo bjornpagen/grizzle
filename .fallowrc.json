@@ -31,6 +31,8 @@
 		"test/fixtures/owner-probes/owner-probes.schema.ts",
 		"test/fixtures/cross-precision/amounts.schema.ts",
 		"test/fixtures/cross-precision/grizzle.config.ts",
+		"test/fixtures/cross-variant/grizzle.config.ts",
+		"test/fixtures/cross-variant/variants.schema.ts",
 		"test/fixtures/owner-put/balances.schema.ts",
 		"test/fixtures/owner-put/grizzle.config.ts",
 		"test/fixtures/temporal/grizzle.config.ts",

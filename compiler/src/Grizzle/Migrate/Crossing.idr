@@ -68,6 +68,7 @@ import Grizzle.Check.Schema.Fold
 import Grizzle.Logical.Write
 import Grizzle.Ddl.Law
 import Grizzle.Sql.Print
+import Grizzle.Migrate.Variant
 
 %default total
 
@@ -105,10 +106,12 @@ public export
 data V1Stored : Type where
   V1Base : (base : Name) -> V1Stored
   V1Domain : (domain : QualCatalog) -> (base : Name) -> V1Stored
+  V1Variant : QualCatalog -> Name -> List V1Field -> V1Stored
 
 v1BaseOf : V1Stored -> Name
 v1BaseOf (V1Base b) = b
 v1BaseOf (V1Domain _ b) = b
+v1BaseOf (V1Variant _ b _) = b
 
 ||| Whether v1's catalogue generates a column (pg_attribute.attgenerated = 's'): its data is a function of the row's
 ||| other columns, so a generated column the v1 snapshot does not declare loses nothing when the crossing leaves it.
@@ -246,6 +249,11 @@ readEach p one (JArray xs) = go 0 xs
     go i (y :: ys) = [| one (p ++ [AtIndex i]) y :: go (S i) ys |]
 readEach p _ _ = bad p "an array"
 
+readField : JsonPath -> Json -> Reading V1Field
+readField p (JObject [("column", n), ("type", t)]) =
+  [| MkV1Field (readCatalog (p ++ [AtKey "column"]) n) (readName (p ++ [AtKey "type"]) t) |]
+readField p _ = bad p "an H14 variant field"
+
 readStored : JsonPath -> Json -> Reading V1Stored
 readStored p (JObject [("base", b), ("kind", JString "base")]) = map V1Base (readName (p ++ [AtKey "base"]) b)
 readStored p (JObject [("base", b), ("kind", JString "domain"), ("name", n), ("schema", s)]) = do
@@ -253,6 +261,12 @@ readStored p (JObject [("base", b), ("kind", JString "domain"), ("name", n), ("s
   name <- readCatalog (p ++ [AtKey "name"]) n
   schema <- readCatalog (p ++ [AtKey "schema"]) s
   Right (V1Domain (MkQualCatalog schema name) base)
+readStored p (JObject [("base", b), ("fields", fs), ("kind", JString "variant"), ("name", n), ("schema", sc)]) = do
+  base <- readName (p ++ [AtKey "base"]) b
+  fields <- readEach (p ++ [AtKey "fields"]) readField fs
+  name <- readCatalog (p ++ [AtKey "name"]) n
+  schema <- readCatalog (p ++ [AtKey "schema"]) sc
+  Right (V1Variant (MkQualCatalog schema name) base fields)
 readStored p _ = bad p "{base, kind: base} or {base, kind: domain, name, schema}"
 
 readColumn : JsonPath -> Json -> Reading V1Column
@@ -665,6 +679,7 @@ data CodeRecode : Type where
 public export
 data Move : StoredColumn -> Type where
   Copied : (from : V1Column) -> (0 supplied : c.fill = FillSupplied) -> Move c
+  Converted : V1Column -> VariantMove -> (0 supplied : c.fill = FillSupplied) -> Move c
   Recoded : (from : V1Column) -> (codes : CodeRecode) -> (0 supplied : c.fill = FillSupplied) -> Move c
   Recomputed : (from : V1Column) -> (0 generated : IsGenerated c.fill) -> Move c
   ||| An accumulator no v1 column holds: folded from the carried members (the family's facts, from the checked
@@ -737,6 +752,7 @@ record CarryFacts where
   ||| Each owner's accumulated column (a sequence's count, a hierarchy's count, a fold's end), with its member's table,
   ||| the pairs of its family (member column, owner column), its member scope and its monoid, all Next's.
   accumulations : List Accumulation
+  variants : List VariantLayout
 
 ||| A carried table's own inline constraints (primary key, UNIQUE constraints, CHECK and refinement constraints) from its
 ||| snapshot `TableParts`: dropped in `prepare` so the table is a bare heap during bulk copy, then rebuilt via parallel
@@ -844,6 +860,7 @@ recodes enum r e = map classify (map concat (allOf (go 0 r.slots)))
 
 v1Text : V1Stored -> Name
 v1Text (V1Base b) = b
+v1Text (V1Variant d b _) = textName (sqlQual d ++ " over " ++ b.text)
 v1Text (V1Domain d b) = textName (sqlQual d ++ " over " ++ b.text)
 
 -- A column stored at another type in v1 than in Next.
@@ -851,16 +868,28 @@ differs : NextRelation -> V1Relation -> StoredColumn -> V1Column -> Name -> Refu
 differs nr vr c v n = cross vr.at (CrossTypeDiffers nr.name (textName (catalogText c.name)) (v1Text v.stored) n)
 
 ||| The move of one Next column from its v1 column.
-moveOf : List V1Roster -> NextRelation -> V1Relation -> List StoredObject -> Codebook -> (c : StoredColumn) -> V1Column
+variantRosters : List V1Roster -> VariantRosters
+variantRosters rs = map (\r => (r.name, live 0 r.slots)) rs
+  where
+    live : Nat -> List V1Slot -> List (Nat, Name)
+    live _ [] = []
+    live i (V1Live n :: rest) = (i, n) :: live (S i) rest
+    live i (_ :: rest) = live (S i) rest
+
+moveOf : List VariantLayout -> List V1Roster -> NextRelation -> V1Relation -> List StoredObject -> Codebook -> (c : StoredColumn) -> V1Column
       -> CrossDecided (Move c)
-moveOf rosters nr vr os cb c v with (c.fill) proof fill
+moveOf layouts rosters nr vr os cb c v with (c.fill) proof fill
   _ | FillXact = Left [cross vr.at (CrossNotCarried nr.name (ClockFilled (textName (catalogText c.name))))]
   _ | FillGenerated _ =
     let n = nextStoredOf cb os c in
     if nextBaseOf n == v1BaseOf v.stored then Right (Recomputed v (rewrite fill in ItIsGenerated))
       else Left [differs nr vr c v (nextBaseOf n)]
   _ | FillSupplied = case nextStoredOf cb os c of
-    NextBase b => if b == v1BaseOf v.stored then Right (Copied v fill) else Left [differs nr vr c v b]
+    NextBase b => case v.stored of
+      V1Variant d row fs => case variantMove (\n => readCatalogName (v1Spelled n.text)) (variantRosters rosters) cb layouts (textName c.type) d row fs of
+        Found m => Right (Converted v m fill)
+        Missing => Left [differs nr vr c v b]
+      _ => if b == v1BaseOf v.stored then Right (Copied v fill) else Left [differs nr vr c v b]
     NextEnum e => case (v.stored, findFirst (\r => r.name.text == e.name.name.userNameText) rosters) of
       (V1Domain d b, Found r) =>
         if b.text == "int2" && catalogText d.name == v1Spelled e.name.name.userNameText
@@ -878,18 +907,18 @@ accumulatedMove nr vr c a old with (c.fill) proof fill
                else Left [differs nr vr c v a.base]
   _ | _ = Left [cross vr.at (CrossNotCarried nr.name (UnresolvedAccumulation (textName (catalogText c.name))))]
 
-movesOf : List V1Roster -> NextRelation -> V1Relation -> List StoredObject -> Codebook -> (StoredColumn -> Lookup Accumulating)
+movesOf : List VariantLayout -> List V1Roster -> NextRelation -> V1Relation -> List StoredObject -> Codebook -> (StoredColumn -> Lookup Accumulating)
        -> (cs : List StoredColumn) -> CrossDecided (All Move cs)
-movesOf _ _ _ _ _ _ [] = Right []
-movesOf rosters nr vr os cb acc (c :: cs) =
+movesOf _ _ _ _ _ _ _ [] = Right []
+movesOf layouts rosters nr vr os cb acc (c :: cs) =
   let name = v1Spelled (catalogText c.name)
       old = findFirst (\v => catalogText v.column == name) vr.columns
       first = case acc c of
         Found a => accumulatedMove nr vr c a old
         Missing => case old of
           Missing => Left [cross vr.at (CrossColumnsDiffer nr.name [] [textName name])]
-          Found v => moveOf rosters nr vr os cb c v in
-  case (first, movesOf rosters nr vr os cb acc cs) of
+          Found v => moveOf layouts rosters nr vr os cb c v in
+  case (first, movesOf layouts rosters nr vr os cb acc cs) of
     (Right m, Right ms) => Right (m :: ms)
     (Left a, Left b) => Left (a ++ b)
     (Left a, Right _) => Left a
@@ -917,11 +946,11 @@ columnsCheck chains nr vr acc =
     ([], []) => Right ()
     _ => Left [cross vr.at (CrossColumnsDiffer nr.name (map textName v1Only) (map textName nextOnly))]
 
-carryOf : List Membership -> List V1Roster -> List StoredObject -> Codebook -> (StoredColumn -> Lookup Accumulating) -> NextRelation -> V1Relation
+carryOf : List VariantLayout -> List Membership -> List V1Roster -> List StoredObject -> Codebook -> (StoredColumn -> Lookup Accumulating) -> NextRelation -> V1Relation
        -> CrossDecided Carry
-carryOf chains rosters os cb acc nr vr = case columnsCheck chains nr vr acc of
+carryOf layouts chains rosters os cb acc nr vr = case columnsCheck chains nr vr acc of
   Left rs => Left rs
-  Right () => case movesOf rosters nr vr os cb acc (neToList nr.columns) of
+  Right () => case movesOf layouts rosters nr vr os cb acc (neToList nr.columns) of
     Right ms => Right (MkCarry nr vr ms chains)
     Left rs => Left rs
 
@@ -945,10 +974,10 @@ ownClock (Reference _ _ _ _) = False
 ||| (sequences, hierarchies and folds) of the checked installation `root`, named as its lowering names them
 ||| (Ddl.Objects), or the relation whose table it cannot name.
 export
-seedsOf : RootName -> (cs : CheckedSchema) -> CheckedStamps cs -> CrossDecided CarryFacts
-seedsOf root cs stamps =
+seedsOf : List VariantLayout -> RootName -> (cs : CheckedSchema) -> CheckedStamps cs -> CrossDecided CarryFacts
+seedsOf layouts root cs stamps =
   case (allOf (map head (clockHeads stamps)), allOf (map founding (writeOnceGroups cs)), allOf (map keyOf (declarations (envOf cs) KRelation)), allOf (map hierarchyAcc (checkedHierarchies cs))) of
-    (Right hs, Right fs, Right ks, Right hAccs) => Right (MkCarryFacts (concat hs) (concat fs) (concat ks) (seqAndFoldAccs ++ concat hAccs))
+    (Right hs, Right fs, Right ks, Right hAccs) => Right (MkCarryFacts (concat hs) (concat fs) (concat ks) (seqAndFoldAccs ++ concat hAccs) layouts)
     (a, b, k, c) => Left (either id (const []) a ++ either id (const []) b ++ either id (const []) k ++ either id (const []) c)
   where
     unnamed : Decl (envOf cs) KRelation -> Refusal
@@ -1215,6 +1244,8 @@ crossingOfDesc desc s facts laws src = case src.format of
         sourceAccs = concatMap accsFor next
         chainsFor : V1Relation -> List Membership
         chainsFor v = filterMapLookup (membership src.relations sourceAccs v) v.chains
+        layouts : List VariantLayout
+        layouts = case layout of { H14 => facts.variants; _ => [] }
         carriedOf : NextRelation -> CrossDecided (List Carry)
         carriedOf n = case sourcesOf n of
           [v] =>
@@ -1222,7 +1253,7 @@ crossingOfDesc desc s facts laws src = case src.format of
                 unresolved = \c => any (\a => a.owner == n.table && a.column == c.name) facts.accumulations && isMissing (accumulating n v c) in
             case findFirst unresolved (neToList n.columns) of
               Found c => Left [cross v.at (CrossNotCarried n.name (UnresolvedAccumulation (textName (catalogText c.name))))]
-              Missing => map (\c => [c]) (carryOf (chainsFor v) src.rosters (snapshotObjects s) (snapshotCodebook s) (accumulating n v) n v)
+              Missing => map (\c => [c]) (carryOf layouts (chainsFor v) src.rosters (snapshotObjects s) (snapshotCodebook s) (accumulating n v) n v)
           [] => if isDeclaredEmpty n then Right []
                 else Left [cross [AtKey "relations"] (CrossSourceMissing n.name)]
           (_ :: _ :: _) => Right []
@@ -1231,7 +1262,7 @@ crossingOfDesc desc s facts laws src = case src.format of
           let v1Label = textName (catalogText dp.v1.schema ++ "." ++ catalogText dp.v1.name)
               nextLabel = textName (catalogText dp.next.schema ++ "." ++ catalogText dp.next.name) in
           case (findFirst (\v => v.table == dp.v1) src.relations, findFirst (\nr => nr.table == dp.next) storedDerived) of
-            (Found vr, Found nr) => map (\c => [c]) (carryOf [] src.rosters (snapshotObjects s) (snapshotCodebook s) (const Missing) nr vr)
+            (Found vr, Found nr) => map (\c => [c]) (carryOf layouts [] src.rosters (snapshotObjects s) (snapshotCodebook s) (const Missing) nr vr)
             (Missing, Found _) => Left [cross (dp.at ++ [AtKey "v1Table"]) (CrossDerivedPairUnheld v1Label)]
             (Found _, Missing) => Left [cross (dp.at ++ [AtKey "nextTable"]) (CrossDerivedPairUnheld nextLabel)]
             (Missing, Missing) => Left [cross (dp.at ++ [AtKey "v1Table"]) (CrossDerivedPairUnheld v1Label),
@@ -1252,6 +1283,32 @@ crossingOf s = crossingOfDesc (snapshotDesc s) s
 
 v1Col : V1Column -> String
 v1Col v = sqlName v.column
+
+||| The same checked conversion supplies the value for insertion and comparison,
+||| and a predicate for source validation. Empty arrays have an explicit type.
+data VariantPart = SumValue | SourceValid
+
+variantProjection : VariantPart -> V1Column -> VariantMove -> String
+variantProjection part v m =
+  let col = v1Col v
+      tag = "(" ++ col ++ ").tag"
+      attr = \f => "(" ++ col ++ ")." ++ sqlName (the PayloadField f).attribute
+      mapped = \x, ps => "(CASE " ++ x ++ concatMap (\(a, b) => " WHEN " ++ show a ++ " THEN " ++ show b) (the (List (Nat, Nat)) ps) ++ " END)::int2"
+      field = \f => case (the PayloadField f).conversion of { SameBase => attr f; MapCode ps => mapped (attr f) ps }
+      casted = \f => field f ++ "::" ++ printType f.targetType
+      held = \n, f => "(CASE WHEN " ++ tag ++ " = " ++ show (the Nat n) ++ " THEN " ++ field f
+                       ++ " IS NOT NULL ELSE " ++ attr f ++ " IS NULL END)"
+      slot = \n, p => ", CASE WHEN " ++ tag ++ " = " ++ show (the Nat n) ++ " THEN ARRAY[ROW("
+                      ++ joinBy ", " (map casted (the Payload p).fields) ++ ")::" ++ printQual p.composite
+                      ++ "] ELSE ARRAY[]::" ++ printQual p.composite ++ "[] END"
+      arm = \c => concatMap (slot (the Choice c).sourceCode) c.slots in
+  case part of
+    SumValue =>
+      let code = mapped tag (map (\c => (c.sourceCode, c.targetCode)) m.choices) in
+      "ROW(" ++ code ++ "::" ++ printQual m.tagType ++ concatMap arm m.choices ++ ")::" ++ printQual m.domain
+    SourceValid =>
+      let guards = concatMap (\c => map (held c.sourceCode) (fieldsOf c)) m.choices in
+      joinBy " AND " ((tag ++ " IN (" ++ joinBy ", " (map (show . (.sourceCode)) m.choices) ++ ")") :: guards)
 
 ||| A recoded column read at Next's codes: bare `v::int2` only when `CodeIdentity` (every v1 slot live and identical to
 ||| Next's code), an explicit `CASE` with no `ELSE` when `CodeMap` (mapping any retired/unmapped code to NULL so NOT NULL
@@ -1277,6 +1334,7 @@ accumulatedExpr a = case (a.member, a.on) of
 -- Each move's INSERT column and the v1 expression it is filled by (a recomputed column is filled by Next).
 inserted : (cs : List StoredColumn) -> All Move cs -> List (CatalogName, String)
 inserted [] [] = []
+inserted (c :: cs) (Converted v m _ :: ms) = (c.name, variantProjection SumValue v m) :: inserted cs ms
 inserted (c :: cs) (Copied v _ :: ms) = (c.name, v1Col v ++ "::" ++ c.type) :: inserted cs ms
 inserted (c :: cs) (Recoded v codes _ :: ms) = (c.name, recodeExpr v codes ++ "::" ++ c.type) :: inserted cs ms
 inserted (c :: cs) (Recomputed _ _ :: ms) = inserted cs ms
@@ -1287,6 +1345,7 @@ inserted (c :: cs) (Accumulated a _ :: ms) = (c.name, accumulatedExpr a ++ "::" 
 -- so a value no cast carries back unchanged differs.
 compared : (cs : List StoredColumn) -> All Move cs -> List (String, String)
 compared [] [] = []
+compared (c :: cs) (Converted v m _ :: ms) = (sqlName c.name, variantProjection SumValue v m) :: compared cs ms
 compared (c :: cs) (Recoded v codes _ :: ms) = (sqlName c.name ++ "::int2", recodeExpr v codes) :: compared cs ms
 compared (c :: cs) (Reconciled v a _ :: ms) = (sqlName c.name ++ "::" ++ a.base.text, v1Col v ++ "::" ++ a.base.text) :: compared cs ms
 compared (c :: cs) (Accumulated a _ :: ms) = (sqlName c.name ++ "::" ++ a.base.text, accumulatedExpr a ++ "::" ++ a.base.text) :: compared cs ms
@@ -1296,6 +1355,7 @@ compared (c :: cs) (Recomputed v _ :: ms) = let base = (v1BaseOf v.stored).text 
 -- Each reconciled total reads the original owner column as well as folding its members.
 carriedV1Cols : {0 cs : List StoredColumn} -> All Move cs -> List CatalogName
 carriedV1Cols [] = []
+carriedV1Cols (Converted v _ _ :: ms) = v.column :: carriedV1Cols ms
 carriedV1Cols (Copied v _ :: ms) = v.column :: carriedV1Cols ms
 carriedV1Cols (Recoded v _ _ :: ms) = v.column :: carriedV1Cols ms
 carriedV1Cols (Recomputed v _ :: ms) = v.column :: carriedV1Cols ms
@@ -1363,12 +1423,20 @@ membershipCheck table m =
   ++ raise ("grizzle crossing: inconsistent H14 membership of " ++ member ++ " in " ++ owner ++ "." ++ sqlName m.countColumn)
   ++ " END IF;"
 
+variantMoves : {0 cs : List StoredColumn} -> All Move cs -> List (V1Column, VariantMove)
+variantMoves [] = []
+variantMoves (Converted v m _ :: ms) = (v, m) :: variantMoves ms
+variantMoves (_ :: ms) = variantMoves ms
+
 -- Live pg_attribute check refusing any non-dropped v1 column outside the carried set that is not STORED generated.
 -- Check the catalog before using its columns in a proof. IS DISTINCT FROM refuses a missing
 -- stored total. Never include a private row in the diagnostic.
 sourceChecksOf : Carry -> List String
 sourceChecksOf c =
-  let confirm = \(v, a) =>
+  let checkVariant = \(v, m) =>
+        "  IF EXISTS (SELECT FROM " ++ sqlQual c.source.table ++ " WHERE (" ++ variantProjection SourceValid v m ++ ") IS NOT TRUE) THEN "
+        ++ raise ("grizzle crossing: invalid H14 variant " ++ sqlQual c.source.table ++ "." ++ v1Col v) ++ " END IF;"
+      confirm = \(v, a) =>
         "  IF EXISTS (SELECT FROM " ++ sqlQual a.owner ++ " WHERE " ++ v1Col v ++ "::" ++ a.base.text
         ++ " IS DISTINCT FROM " ++ accumulatedExpr a ++ ") THEN "
         ++ raise ("grizzle crossing: stored total " ++ sqlQual a.owner ++ "." ++ sqlName v.column ++ " differs from its members")
@@ -1383,13 +1451,19 @@ sourceChecksOf c =
   ++ "RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = "
   ++ sqlLiteral ("grizzle crossing: v1's " ++ (placementName c.source.placement).text ++ "." ++ c.source.relation.text
                  ++ " (" ++ sqlQual c.source.table ++ ") holds undeclared non-generated columns: ")
-  ++ " || differs; END IF;") :: (map confirm (totalsOf c.moves) ++ map (membershipCheck c.source.table) c.memberships)
+  ++ " || differs; END IF;") :: (map confirm (totalsOf c.moves) ++ map (membershipCheck c.source.table) c.memberships ++ map checkVariant (variantMoves c.moves))
 
 -- Parallel-enabled order-independent 192-bit multiset hash aggregate over one side's projected ROW(...)::text rows:
 -- count(*), 64-bit XOR (seed 0), and two independent arbitrary-precision additive 64-bit sums (seeds 0 and 1,
 -- sensitive to even-multiplicity duplicate rows where XOR alone would cancel).
-hashAgg : String -> QualCatalog -> String -> String
-hashAgg cols tbl alias =
+data ComparisonSide = AtV1 | AtNext
+
+hashAgg : ComparisonSide -> Carry -> String
+hashAgg side c =
+  let pairs = compared (neToList c.next.columns) c.moves
+      (cols, tbl, alias) = case side of
+        AtV1 => (commas (map snd pairs), c.source.table, "v")
+        AtNext => (commas (map fst pairs), c.next.table, "n") in
   "(SELECT (pg_catalog.count(*)::bigint, "
   ++ "coalesce(pg_catalog.bit_xor(pg_catalog.hashtextextended(r, 0)), 0::bigint), "
   ++ "coalesce(pg_catalog.sum(pg_catalog.hashtextextended(r, 0)), 0::numeric), "
@@ -1408,8 +1482,8 @@ rowCheckOf c =
       v1Side = "SELECT " ++ v1Cols ++ " FROM " ++ sqlQual c.source.table
       what = "grizzle crossing: Next's " ++ c.next.name.schema.schemaText ++ "." ++ c.next.name.name.userNameText ++ " does not hold exactly the rows of v1's "
              ++ (placementName c.source.placement).text ++ "." ++ c.source.relation.text ++ " (" ++ sqlQual c.source.table ++ ")" in
-  "  IF " ++ hashAgg nextCols c.next.table "n"
-  ++ " IS DISTINCT FROM " ++ hashAgg v1Cols c.source.table "v" ++ " THEN "
+  "  IF " ++ hashAgg AtNext c
+  ++ " IS DISTINCT FROM " ++ hashAgg AtV1 c ++ " THEN "
   ++ "SELECT 'only in Next: ' || (SELECT pg_catalog.count(*) FROM ((" ++ nextSide ++ ") EXCEPT ALL (" ++ v1Side
   ++ ")) AS n)::text || ', only in v1: ' || (SELECT pg_catalog.count(*) FROM ((" ++ v1Side ++ ") EXCEPT ALL ("
   ++ nextSide ++ ")) AS v)::text INTO differs; "

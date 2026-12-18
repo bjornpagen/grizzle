@@ -193,6 +193,7 @@ modules = Grizzle.Base.Ascii
 -- layer ddl
         , Grizzle.Ddl.Law
         , Grizzle.Migrate.Auth
+        , Grizzle.Migrate.Variant
         , Grizzle.Migrate.Crossing
         , Grizzle.Ddl.Computed
         , Grizzle.Ddl.Outcomes

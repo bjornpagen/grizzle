@@ -69,7 +69,9 @@ const columnsSql = (schemas: ReadonlyArray<string>): string => `
 SELECT n.nspname, c.relname, a.attname, a.attgenerated::text,
        CASE WHEN t.typtype = 'd' THEN tn.nspname ELSE '' END,
        CASE WHEN t.typtype = 'd' THEN t.typname ELSE '' END,
-       b.spelling
+       b.spelling, coalesce(f.attname::text,''),
+       CASE WHEN ft.typnamespace = 'pg_catalog'::pg_catalog.regnamespace AND f.atttypmod < 0
+            THEN ft.typname::text ELSE '' END
   FROM pg_catalog.pg_class c
   JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
   JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
@@ -84,15 +86,18 @@ SELECT n.nspname, c.relname, a.attname, a.attgenerated::text,
         FROM chain JOIN pg_catalog.pg_type bt ON bt.oid = chain.typbasetype
        WHERE chain.typtype = 'd'
     )
-    SELECT CASE WHEN oid = 'pg_catalog.numeric'::pg_catalog.regtype AND modifier >= 0
+    SELECT oid, CASE WHEN oid = 'pg_catalog.numeric'::pg_catalog.regtype AND modifier >= 0
                 THEN pg_catalog.replace(pg_catalog.format_type(oid, modifier), ',', ', ')
                 ELSE typname::text END AS spelling
       FROM chain WHERE typtype <> 'd'
   ) b
+  JOIN pg_catalog.pg_type bt ON bt.oid = b.oid
+  LEFT JOIN pg_catalog.pg_attribute f ON bt.typtype = 'c' AND f.attrelid = bt.typrelid
+                                    AND f.attnum > 0 AND NOT f.attisdropped
+  LEFT JOIN pg_catalog.pg_type ft ON ft.oid = f.atttypid
  WHERE c.relkind IN ('r', 'p') AND n.nspname::text = ANY (ARRAY[${Arr.join(Arr.map(schemas, literal), ", ")}]::text[])
- ORDER BY n.nspname, c.relname, a.attnum`
+ ORDER BY n.nspname, c.relname, a.attnum, f.attnum`
 
-/** The v1 relations with the catalogue's columns; a relation whose table the catalogue lacks is refused. */
 /** The ordered column pairs of each checked foreign key in the same schema. */
 const keysSql = (schemas: ReadonlyArray<string>) => `
 SELECT n.nspname, c.relname, k.conname, r.relname, a.attname, b.attname
@@ -193,6 +198,7 @@ const chainsOf = (
 	return chains
 }
 
+/** The v1 relations with the catalogue's columns; a relation whose table the catalogue lacks is refused. */
 const relationsOf = (
 	db: Connection,
 	at: string,
@@ -216,14 +222,36 @@ const relationsOf = (
 			generated = "",
 			dSchema = "",
 			dName = "",
-			base = ""
+			base = "",
+			field = "",
+			fieldType = ""
 		] of answer.rows) {
 			const byTable = bySchema.get(schema) ?? new Map<string, Columns>()
+			const held = byTable.get(table) ?? []
+			const last = held.at(-1)
 			const stored: V1Stored =
 				dName === ""
 					? { kind: "base", base }
-					: { kind: "domain", schema: dSchema, name: dName, base }
-			const held = byTable.get(table) ?? []
+					: field === ""
+						? { kind: "domain", schema: dSchema, name: dName, base }
+						: {
+								kind: "variant",
+								schema: dSchema,
+								name: dName,
+								base,
+								fields: [
+									...(last?.column === column && last.stored.kind === "variant"
+										? last.stored.fields
+										: []),
+									{ column: field, type: fieldType }
+								]
+							}
+			if (last?.column === column) {
+				if (last.stored.kind !== "variant" || stored.kind !== "variant" || fieldType === "") {
+					return yield* unfit(at, `unsupported source composite ${schema}.${table}.${column}`)
+				}
+				held.pop()
+			}
 			held.push({ column, generation: generated === "s" ? "generated" : "plain", stored })
 			byTable.set(table, held)
 			bySchema.set(schema, byTable)

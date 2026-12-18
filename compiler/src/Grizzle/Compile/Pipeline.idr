@@ -55,6 +55,7 @@ import Grizzle.Emit.Mcp
 import Grizzle.Migrate.Draft
 import Grizzle.Migrate.Auth
 import Grizzle.Migrate.Crossing
+import Grizzle.Migrate.Variant
 import Grizzle.Migrate.Coordinated
 import Grizzle.Migrate.Kinds
 import Grizzle.Migrate.Gate
@@ -962,9 +963,10 @@ crossed pg x = case readSnapshot x.snapshot of
       andThen (checkStamps (schemaOf ls)) (\stamps =>
       andThen (baseRender (schemaOf ls) (sqlNamesOf (snapshotRoot s) (snapshotCodebook s))) (\render =>
       andThen (lawChecks ls render) (\laws =>
-      Done (case seedsOf (snapshotRoot s) (schemaOf ls) stamps of
+      andThen (variantLayouts (schemaOf ls) (snapshotCodebook s) render) (\layouts =>
+      Done (case seedsOf layouts (snapshotRoot s) (schemaOf ls) stamps of
               Left rs => Left rs
-              Right seeds => crossingOfDesc e.description s seeds laws x.source))))))
+              Right seeds => crossingOfDesc e.description s seeds laws x.source)))))))
 
 ||| The answer to one request: every installation checked once (Check.Installation.checkInstallation), the request's
 ||| installations checked together (Check.Published.checkBundle), and each installation's CheckedInstallation carried
