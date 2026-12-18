@@ -1168,6 +1168,13 @@ mutual
           Strong e' => (e' :: ls, rs)
           ReadsDropped => (ls, e :: rs)
 
+  -- Lift outer `Let`s from the left side of a `DJoin` above the `DJoin` (`(let b in y) ▷_k r ≡ let b in (y ▷_k r')`),
+  -- preserving `Plan.Rel`'s invariant that a `DJoin` chain rests on a `Join`/`DJoin` base rather than a `Let`.
+  liftLeftLets : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 l, rh, o : Heading r}
+              -> (k : DKind) -> Rel {r} renv cenv l -> Rel {r} renv (l :: cenv) rh -> DOut {r} k cenv l rh o -> Rel {r} renv cenv o
+  liftLeftLets k (Let b y _) right out = mkLet b (liftLeftLets k y (thinLets (Drop ThinId) right) out)
+  liftLeftLets k left right out = mkDJoin k left right out
+
   -- Replace the base `Join` of a tested/stepped chain reading `AtomLet 0` with a correlated `DJoin DInner`.
   correlateInChain : {0 r : Roster} -> {0 renv, cenv : List (Heading r)} -> {0 l, h : Heading r}
                   -> Nat -> Dependencies -> List RaiseGrade -> Bool -> Rel {r} renv cenv l -> Nat -> Rel {r} (l :: renv) cenv h
@@ -1181,19 +1188,19 @@ mutual
       Missing => Missing
   correlateInChain (S fuel) deps env deltaUnion bound uBound (DJoin DSemi left right SemiOut _) =
     case (dropLet right, correlateInChain fuel deps env deltaUnion bound uBound left) of
-      (Dropped right', Found left') => Found (mkDJoin DSemi left' right' SemiOut)
+      (Dropped right', Found left') => Found (liftLeftLets DSemi left' right' SemiOut)
       _ => Missing
   correlateInChain (S fuel) deps env deltaUnion bound uBound (DJoin DAnti left right AntiOut _) =
     case (dropLet right, correlateInChain fuel deps env deltaUnion bound uBound left) of
-      (Dropped right', Found left') => Found (mkDJoin DAnti left' right' AntiOut)
+      (Dropped right', Found left') => Found (liftLeftLets DAnti left' right' AntiOut)
       _ => Missing
   correlateInChain (S fuel) deps env deltaUnion bound uBound (DJoin DMark left right out _) =
     case (dropLet right, correlateInChain fuel deps env deltaUnion bound uBound left) of
-      (Dropped right', Found left') => Found (mkDJoin DMark left' right' out)
+      (Dropped right', Found left') => Found (liftLeftLets DMark left' right' out)
       _ => Missing
   correlateInChain (S fuel) deps env deltaUnion bound uBound (DJoin DInner left right out _) =
     case (dropLet right, correlateInChain fuel deps env deltaUnion bound uBound left) of
-      (Dropped right', Found left') => Found (mkDJoin DInner left' right' out)
+      (Dropped right', Found left') => Found (liftLeftLets DInner left' right' out)
       _ => Missing
   correlateInChain _ _ _ _ _ _ _ = Missing
 
@@ -1249,7 +1256,7 @@ mutual
           Dropped right' =>
             let (_, left0) = pushTopDown fuel deps (mkLet bound left)
                 (_, left') = sweepRel fuel deps env left0
-                cand = mkDJoin k left' right' out in
+                cand = liftLeftLets k left' right' out in
             if unboundTableCount deps cand < uOrig then Found cand else Missing
           ReadsLet => Missing
       Let b2 y2 _ => case dropOuterLet y2 of
@@ -1308,10 +1315,10 @@ mutual
               else Missing
           _ => Missing
     ReadsLet => case dropLet right of
-      Dropped right' => mapLookup (\l' => mkDJoin DInner l' right' out) (sinkIntoLateral fuel bound left)
+      Dropped right' => mapLookup (\l' => liftLeftLets DInner l' right' out) (sinkIntoLateral fuel bound left)
       ReadsLet => Missing
   sinkIntoLateral (S fuel) bound (DJoin k left right out _) = case dropLet right of
-    Dropped right' => mapLookup (\l' => mkDJoin k l' right' out) (sinkIntoLateral fuel bound left)
+    Dropped right' => mapLookup (\l' => liftLeftLets k l' right' out) (sinkIntoLateral fuel bound left)
     ReadsLet => Missing
   sinkIntoLateral (S fuel) bound (Let b2 y2 _) = case dropOuterLet y2 of
     Dropped y2' => mapLookup (\b2' => mkLet b2' y2') (sinkIntoLateral fuel bound b2)
@@ -1341,7 +1348,9 @@ mutual
   sweepRel (S fuel) deps env (DJoin k left right out _) =
     let (cl, left') = sweepRel fuel deps env left
         (cr, right') = sweepRel fuel deps env right in
-    (cl || cr, mkDJoin k left' right' out)
+    case left' of
+      Let _ _ _ => (True, liftLeftLets k left' right' out)
+      _ => (cl || cr, mkDJoin k left' right' out)
   sweepRel (S fuel) deps env (Let bound body _) =
     let (cb, bound0) = sweepRel fuel deps env bound
         gBound = relGradeIn env bound0

@@ -19,11 +19,13 @@
 module GroupPushTest
 
 import Data.List
+import Data.Singleton
 import Data.Vect
 import Data.String
 import System
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
+import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Roster
 import Grizzle.PgAxiom
@@ -44,6 +46,7 @@ import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Claim
 import Grizzle.Logical.Sql
+import Grizzle.Logical.Scan
 import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Check.Codebook
@@ -57,6 +60,8 @@ import Grizzle.Access.Endpoint
 import Grizzle.Access.Views
 import Grizzle.Access.Program
 import Grizzle.Analysis.Catalogue
+import Grizzle.Analysis.Cover
+import Grizzle.Analysis.Bounds
 import Grizzle.Analysis.Robust
 import Grizzle.Analysis.Entails
 import Grizzle.Analysis.Storage
@@ -64,6 +69,8 @@ import Grizzle.Analysis.Index
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.ConstraintName
 import Grizzle.Opt.GroupPush
+import Grizzle.Plan.Select
+import Grizzle.Plan.Rel
 import Grizzle.Plan.Dml
 import Grizzle.Plan.Catalogue
 import Grizzle.Plan.Statement
@@ -155,6 +162,102 @@ irAlgebraChecks =
          then [] else ["ungrouped GROUP BY () illegally pushed predicate: innerSel=" ++ show (innerSelCount uPushed) ++ " rem=" ++ show (length uRem)])
    ++ (if innerSelCount nPushed == 1 && length nRem == 1 && any (exprEq predNumCast) nRem
          then [] else ["numeric cast predicate check failed: innerSel=" ++ show (innerSelCount nPushed) ++ " rem=" ++ show (length nRem)])
+
+mutual
+  hasLeftLetDJoin : Rel {r} renv cenv h -> Bool
+  hasLeftLetDJoin (Join _ _ _ _ _ _) = False
+  hasLeftLetDJoin (GroupBy _ input _ _) = hasLeftLetDJoin input
+  hasLeftLetDJoin (OrderLimit input _ _) = hasLeftLetDJoin input
+  hasLeftLetDJoin (FacetUnion a b rest _) = hasLeftLetDJoin a || hasLeftLetDJoin b || hasLeftLetArms rest
+  hasLeftLetDJoin (Fix base arm _) = hasLeftLetDJoin base || hasLeftLetDJoin arm
+  hasLeftLetDJoin (Let b y _) = hasLeftLetDJoin b || hasLeftLetDJoin y
+  hasLeftLetDJoin (DJoin _ (Let _ _ _) _ _ _) = True
+  hasLeftLetDJoin (DJoin _ l rg _ _) = hasLeftLetDJoin l || hasLeftLetDJoin rg
+
+  hasLeftLetArms : List (Rel {r} renv cenv h) -> Bool
+  hasLeftLetArms [] = False
+  hasLeftLetArms (x :: xs) = hasLeftLetDJoin x || hasLeftLetArms xs
+
+isOuterLetOverSemi : Rel {r} renv cenv h -> Bool
+isOuterLetOverSemi (Let _ (DJoin DSemi _ _ SemiOut _) _) = True
+isOuterLetOverSemi _ = False
+
+rowDeps : Dependencies
+rowDeps = MkDependencies (mapFromList [(qn "row", MkRelDeps ["k1", "k2", "v"] (MkNonEmpty (MkNonEmpty 0 [1]) []) [] OwnTable)]) []
+
+-- Regression for G-4 (half 1): `liftLeftLets` lifts `Let` bindings out of the left side of a `DJoin` across
+-- `sinkUnboundLet`, `correlateInChain` (`SetHead`), and `sweepRel`, preserving `Plan.Rel`'s invariant that no
+-- `DJoin` rests directly on a `Let`.
+leftLetLiftChecks : List String
+leftLetLiftChecks =
+  let baseJoin = mkJoin HeadRow (AtomsSnoc AtomsNil (AtomRel RefRow)) [] (identityProj {ctx = []} HeadRow) BagHead
+      k1In : Expr {r = EmptyRoster} [HeadRow] TyInt8 = ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl)
+      k2In : Expr {r = EmptyRoster} [HeadRow] TyInt8 = ECol (MkRowIx 0 Refl) (MkColIx 1 TyInt8 Refl)
+      vIn  : Expr {r = EmptyRoster} [HeadRow] TyInt8 = ECol (MkRowIx 0 Refl) (MkColIx 2 TyInt8 Refl)
+      grouped = mkGroupBy HeadGrouped baseJoin
+                  (GroupKey k1In (GroupKey k2In (GroupAgg AggMax vIn (MaxOf {sp = slotSpeller} Refl) GroupNil)))
+
+      b2 : Rel {r = EmptyRoster} [HeadGrouped] [] HeadRow
+      b2 = mkJoin HeadRow (AtomsSnoc AtomsNil (AtomRel RefRow))
+             [eqInt8 k1In (EParam "p1" TyInt8), eqInt8 k2In (EParam "p2" TyInt8)]
+             (identityProj {ctx = []} HeadRow) BagHead
+
+      b2Closed : Rel {r = EmptyRoster} [] [] HeadRow
+      b2Closed = mkJoin HeadRow (AtomsSnoc AtomsNil (AtomRel RefRow))
+                   [eqInt8 k1In (EParam "p1" TyInt8), eqInt8 k2In (EParam "p2" TyInt8)]
+                   (identityProj {ctx = []} HeadRow) BagHead
+
+      y2 : Rel {r = EmptyRoster} [HeadRow, HeadGrouped] [] HeadRow
+      y2 = mkJoin HeadRow
+             (AtomsSnoc (AtomsSnoc AtomsNil (AtomLet HeadRow (MkLetIx Z Refl)))
+                        (AtomLet HeadGrouped (MkLetIx (S Z) Refl)))
+             [ eqInt8 (ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl)) (ECol (MkRowIx 1 Refl) (MkColIx 0 TyInt8 Refl))
+             , eqInt8 (ECol (MkRowIx 0 Refl) (MkColIx 1 TyInt8 Refl)) (ECol (MkRowIx 1 Refl) (MkColIx 1 TyInt8 Refl)) ]
+             (thinProj (Drop ThinId) (identityProj {ctx = []} HeadRow)) BagHead
+
+      rightSemi : Rel {r = EmptyRoster} [HeadGrouped] [HeadRow] HeadRow
+      rightSemi = mkJoin HeadRow (AtomsSnoc AtomsNil (AtomRel RefRow))
+                    [ eqInt8 (ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl)) (ECol (MkRowIx 1 Refl) (MkColIx 0 TyInt8 Refl))
+                    , eqInt8 (ECol (MkRowIx 0 Refl) (MkColIx 1 TyInt8 Refl)) (EParam "p3" TyInt8) ]
+                    (identityProj {ctx = [HeadRow]} HeadRow) BagHead
+
+      -- 1a. `sinkUnboundLet` path: unbound `GroupBy` let above `DJoin DSemi (Let b2 y2) rightSemi`
+      qSink = mkLet grouped (mkDJoin DSemi (mkLet b2 y2) rightSemi SemiOut)
+
+      -- 1b. `correlateInChain` (`SetHead`) path: `Join ... SetHead` on left of `DJoin DSemi` joins `grouped` on
+      -- non-param column `Row.v` so Step 1 cannot push fixed params and Step 2 correlates `SetHead` to `Let dj ...`.
+      leftSet : Rel {r = EmptyRoster} [HeadGrouped] [] HeadRow
+      leftSet = mkJoin HeadRow
+                  (AtomsSnoc (AtomsSnoc AtomsNil (AtomRel RefRow))
+                             (AtomLet HeadGrouped (MkLetIx Z Refl)))
+                  [ eqInt8 (ECol (MkRowIx 1 Refl) (MkColIx 0 TyInt8 Refl)) (EParam "p1" TyInt8)
+                  , eqInt8 (ECol (MkRowIx 1 Refl) (MkColIx 1 TyInt8 Refl)) (EParam "p2" TyInt8)
+                  , eqInt8 (ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl)) (ECol (MkRowIx 1 Refl) (MkColIx 2 TyInt8 Refl))
+                  , eqInt8 (ECol (MkRowIx 0 Refl) (MkColIx 1 TyInt8 Refl)) (ECol (MkRowIx 1 Refl) (MkColIx 2 TyInt8 Refl)) ]
+                  (thinProj (Drop ThinId) (identityProj {ctx = []} HeadRow)) SetHead
+      qSet = mkLet grouped (mkDJoin DSemi leftSet rightSemi SemiOut)
+
+      -- 1c. `sweepRel` direct path: `DJoin DSemi (Let b2Closed y2Plain) rightPlain`
+      y2Plain : Rel {r = EmptyRoster} [HeadRow] [] HeadRow
+      y2Plain = mkJoin HeadRow (AtomsSnoc AtomsNil (AtomLet HeadRow (MkLetIx Z Refl))) [] (identityProj {ctx = []} HeadRow) BagHead
+      rightPlain : Rel {r = EmptyRoster} [] [HeadRow] HeadRow
+      rightPlain = mkJoin HeadRow (AtomsSnoc AtomsNil (AtomRel RefRow))
+                     [ eqInt8 (ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl)) (ECol (MkRowIx 1 Refl) (MkColIx 0 TyInt8 Refl))
+                     , eqInt8 (ECol (MkRowIx 0 Refl) (MkColIx 1 TyInt8 Refl)) (EParam "p3" TyInt8) ]
+                     (identityProj {ctx = [HeadRow]} HeadRow) BagHead
+      qDirect = mkDJoin DSemi (mkLet b2Closed y2Plain) rightPlain SemiOut
+   in checkLifted "sinkUnboundLet-left-let" qSink
+      ++ checkLifted "correlateInChain-sethead-left-let" qSet
+      ++ checkLifted "sweepRel-direct-left-let" qDirect
+  where
+    checkLifted : String -> Rel {r = EmptyRoster} [] [] HeadRow -> List String
+    checkLifted label q = case pushGroupBindings rowDeps q of
+      Unchanged => [label ++ ": pushGroupBindings returned Unchanged (left Let was not lifted out of DJoin)"]
+      Pushed q' =>
+        (if hasLeftLetDJoin q' then [label ++ ": DJoin still has a Let directly on its left side"] else [])
+        ++ (if isOuterLetOverSemi q' then [] else [label ++ ": expected outer Let over DJoin DSemi after liftLeftLets"])
+        ++ (let u = unboundTableCount rowDeps q' in
+            if u == 0 then [] else [label ++ ": expected 0 unbound scans after lift, got " ++ show u])
 
 --------------------------------------------------------------------------------------------------------------------
 -- Part 2: End-to-end planCatalogue SQL & GZ0307 checks
@@ -259,17 +362,133 @@ checkExpectGZ0307 pg label raw wantRel = case decodeInputBytes (bytesFromUtf8 ra
       if has0307 then []
       else [label ++ " expected GZ0307 on " ++ wantRel ++ ", got: " ++ show (map (\x => refusalCode x ++ " " ++ renderDoc (refusalMessage x)) allRefs)]
 
+--------------------------------------------------------------------------------------------------------------------
+-- Part 3: Regression for G-4 (half 2) — Plan.Rel.chainSides region numbering past a multi-region left side
+
+sessionQual : QualName
+sessionQual = MkQualName (MkSchemaName "Gp") (userNameLit "Session")
+
+HeadSession : {0 r : Roster} -> Heading r
+HeadSession = MkHeading
+  [ MkAttribute (Authored (identLit (userNameLit "id"))) TyInt8
+  , MkAttribute (Authored (identLit (userNameLit "path"))) TyText
+  , MkAttribute (Authored (identLit (userNameLit "pkg"))) TyText ] Refl
+
+RefSession : {0 r : Roster} -> RelRef {r} (HeadSession {r})
+RefSession = MkRelRef sessionQual (HeadSession {r}) (MkNonEmpty (MkNonEmpty 0 []) []) []
+
+eqInt8Of : {0 r : Roster} -> {0 ctx : List (Heading r)} -> Expr {r} ctx TyInt8 -> Expr {r} ctx TyInt8 -> Expr {r} ctx TyBool
+eqInt8Of a b = EApply (FnCompare CmpEq TyInt8) (ArgCons a (ArgCons b ArgNil))
+
+planRefusalLabel : PlanRefusal -> String
+planRefusalLabel (SeekNotPlanned n) = "SeekNotPlanned " ++ show n
+planRefusalLabel (FormNotPlanned ExistenceBeyondOneRegion) = "FormNotPlanned ExistenceBeyondOneRegion"
+planRefusalLabel (FormNotPlanned _) = "FormNotPlanned <other>"
+planRefusalLabel RegionUnclosed = "RegionUnclosed"
+planRefusalLabel (PositionPastRegion n) = "PositionPastRegion " ++ show n
+planRefusalLabel (TermRefused _) = "TermRefused"
+planRefusalLabel (TermBroken _) = "TermBroken"
+planRefusalLabel _ = "PlanRefusal <other>"
+
+runPlanRel : (cs : CheckedSchema) -> {0 h : Heading (rosterOf (envOf cs))} -> Dependencies -> CatalogRender (rosterOf (envOf cs))
+          -> Rel {r = rosterOf (envOf cs)} [] [] h
+          -> (Either PlanRefusal () -> List String)
+          -> List String
+runPlanRel cs deps cat q inspect =
+  let origin = MkDeclPath DeclQuery sessionQual
+      at : JsonPath = [AtKey "queries", AtIndex 0] in
+  case demandsOfRel cs deps noScans origin at q of
+    Refused (MkNonEmpty rf rfs) => ["demandsOfRel refused: " ++ show (map (\x => refusalCode x ++ " " ++ renderDoc (refusalMessage x)) (rf :: rfs))]
+    Internal ice => ["demandsOfRel internal: " ++ renderDoc (iceDoc ice)]
+    Done ds => case planIndexes cs deps ds of
+      Refused (MkNonEmpty rf rfs) => ["planIndexes refused: " ++ show (map (\x => refusalCode x ++ " " ++ renderDoc (refusalMessage x)) (rf :: rfs))]
+      Internal ice => ["planIndexes internal: " ++ renderDoc (iceDoc ice)]
+      Done (MkPlanned plan seeks) => case namesOf (indexName cs) plan.indexes of
+        Refused (MkNonEmpty rf rfs) => ["namesOf refused: " ++ show (map (\x => refusalCode x ++ " " ++ renderDoc (refusalMessage x)) (rf :: rfs))]
+        Internal ice => ["namesOf internal: " ++ renderDoc (iceDoc ice)]
+        Done names =>
+          let sizes = MkAtomSizes (const (Unknown UnreadableView)) (const NoRowBound) (const BaseRows)
+              inp = MkPlanInputs (Val cs) origin noScans ds seeks sizes cat (nameAt names) 0 WholeResult emptyMap [] 0 [] KeepDeclaredRows in
+          inspect (map (const ()) (planRel inp q))
+
+chainSidesChecks : (0 pg : Pg19Assumed) -> List String
+chainSidesChecks pg = case decodeInputBytes (bytesFromUtf8 positiveDesc) of
+  NotDecoded u => ["chainSidesChecks failed to decode positiveDesc: " ++ u.message]
+  Decoded i => case checkInstallation pg Fresh authorsOnly (unspanned i.description (MkEmitMap [])) of
+    Refused (MkNonEmpty r rs) => "chainSidesChecks checkInstallation refused" :: map (\x => refusalCode x ++ " " ++ renderDoc (refusalMessage x)) (r :: rs)
+    Internal ice => ["chainSidesChecks checkInstallation internal: " ++ renderDoc (iceDoc ice)]
+    Done ci =>
+      let cs = schemaOf (installationLogical ci) in
+      case (dependenciesOf cs, renderOf cs) of
+        (Done deps, Done cat) => runAll cs deps cat
+        _ => ["chainSidesChecks failed to build dependencies or CatalogRender"]
+  where
+    expectNotSeekNotPlanned : String -> Either PlanRefusal a -> List String
+    expectNotSeekNotPlanned _ (Left (FormNotPlanned ExistenceBeyondOneRegion)) = []
+    expectNotSeekNotPlanned label (Left ref) = [label ++ ": expected FormNotPlanned ExistenceBeyondOneRegion (no SeekNotPlanned 0), got " ++ planRefusalLabel ref]
+    expectNotSeekNotPlanned label (Right _) = [label ++ ": unexpectedly planned without lifting multi-region left side"]
+
+    expectPlanned : String -> Either PlanRefusal a -> List String
+    expectPlanned _ (Right _) = []
+    expectPlanned label (Left ref) = [label ++ ": expected planRel Right after liftLeftLets, got " ++ planRefusalLabel ref]
+
+    runAll : (cs : CheckedSchema) -> Dependencies -> CatalogRender (rosterOf (envOf cs)) -> List String
+    runAll cs deps cat =
+      let sId0 : Expr {r = rosterOf (envOf cs)} [HeadSession {r = rosterOf (envOf cs)}] TyInt8
+          sId0 = ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl)
+          sIdInCenv : Expr {r = rosterOf (envOf cs)} [HeadSession {r = rosterOf (envOf cs)}, HeadSession {r = rosterOf (envOf cs)}] TyInt8
+          sIdInCenv = ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl)
+
+          -- Region 0: Session by primary key (id = $p0).
+          bSess : Rel {r = rosterOf (envOf cs)} [] [] (HeadSession {r = rosterOf (envOf cs)})
+          bSess = mkJoin (HeadSession {r = rosterOf (envOf cs)}) (AtomsSnoc AtomsNil (AtomRel (RefSession {r = rosterOf (envOf cs)})))
+                    [eqInt8Of sId0 (EParam "p0" TyInt8)] (identityProj {ctx = []} (HeadSession {r = rosterOf (envOf cs)})) BagHead
+
+          -- Region 1 (for Let): AtomLet 0 only (0 table atoms, 0 seeks at region 1).
+          ySess : Rel {r = rosterOf (envOf cs)} [HeadSession {r = rosterOf (envOf cs)}] [] (HeadSession {r = rosterOf (envOf cs)})
+          ySess = mkJoin (HeadSession {r = rosterOf (envOf cs)}) (AtomsSnoc AtomsNil (AtomLet (HeadSession {r = rosterOf (envOf cs)}) (MkLetIx Z Refl)))
+                    [] (identityProj {ctx = []} (HeadSession {r = rosterOf (envOf cs)})) BagHead
+
+          -- Region 1 (for FacetUnion): 0-atom constant row (0 table atoms, 0 seeks at region 1).
+          constSess : Rel {r = rosterOf (envOf cs)} [] [] (HeadSession {r = rosterOf (envOf cs)})
+          constSess = mkJoin (HeadSession {r = rosterOf (envOf cs)}) AtomsNil []
+                        (ProjCons (ELit TyInt8 (LitInteger 1))
+                          (ProjCons (ELit TyText (LitText "a"))
+                            (ProjCons (ELit TyText (LitText "b")) ProjNil))) BagHead
+
+          -- Region 2: Session by primary key (id = $p1), reading no correlation column (closed side).
+          rightSess : Rel {r = rosterOf (envOf cs)} [] [HeadSession {r = rosterOf (envOf cs)}] (HeadSession {r = rosterOf (envOf cs)})
+          rightSess = mkJoin (HeadSession {r = rosterOf (envOf cs)}) (AtomsSnoc AtomsNil (AtomRel (RefSession {r = rosterOf (envOf cs)})))
+                        [eqInt8Of sIdInCenv (EParam "p1" TyInt8)] (identityProj {ctx = [HeadSession {r = rosterOf (envOf cs)}]} (HeadSession {r = rosterOf (envOf cs)})) BagHead
+
+          qLeftLetDInner : Rel {r = rosterOf (envOf cs)} [] [] (HeadSession {r = rosterOf (envOf cs)})
+          qLeftLetDInner = mkDJoin DInner (mkLet bSess ySess) rightSess
+                             (InnerOut (HeadSession {r = rosterOf (envOf cs)}) (identityProj {ctx = [HeadSession {r = rosterOf (envOf cs)}]} (HeadSession {r = rosterOf (envOf cs)})))
+
+          qUnionDSemi : Rel {r = rosterOf (envOf cs)} [] [] (HeadSession {r = rosterOf (envOf cs)})
+          qUnionDSemi = mkDJoin DSemi (mkFacetUnion bSess constSess []) (mkFacetUnion rightSess rightSess []) SemiOut
+
+          liftedCheck : List String
+          liftedCheck = case pushGroupBindings deps qLeftLetDInner of
+            Unchanged => ["lifted-DJoin-planRel: pushGroupBindings did not lift Let out of DJoin DInner"]
+            Pushed qLifted => runPlanRel cs deps cat qLifted (expectPlanned "lifted-DJoin-planRel")
+       in runPlanRel cs deps cat qLeftLetDInner (expectNotSeekNotPlanned "chainSides-let-left-dinner")
+          ++ runPlanRel cs deps cat qUnionDSemi (expectNotSeekNotPlanned "chainSides-union-left-dsemi")
+          ++ liftedCheck
+
 covering
 main : IO ()
 main = do
   pg <- assumePg19
   let fs = irAlgebraChecks
+           ++ leftLetLiftChecks
            ++ checkPositive pg
            ++ checkExpectGZ0307 pg "negAggOnly" negAggOnlyDesc "Gp.Part"
            ++ checkExpectGZ0307 pg "negUngrouped" negUngroupedDesc "Gp.Part"
            ++ checkExpectGZ0307 pg "negUnbound" negUnboundDesc "Gp.Part"
+           ++ chainSidesChecks pg
   case fs of
-    [] => putStrLn "GroupPushTest: PASS (3 IR laws + 3 positive pushed/LATERAL/INDEX_SCAN + 3 negative GZ0307 controls)"
+    [] => putStrLn "GroupPushTest: PASS (3 IR laws + 3 liftLeftLets + 3 positive pushed/LATERAL/INDEX_SCAN + 3 negative GZ0307 controls + 3 chainSides/multi-region checks)"
     _ => do
       putStrLn ("FAIL GroupPushTest: " ++ show (length fs) ++ " failures")
       traverse_ (\f => putStrLn ("  " ++ f)) fs

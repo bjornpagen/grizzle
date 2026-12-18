@@ -3717,7 +3717,7 @@ mutual
             (planRelWith emptySharedCache ({ firstFree := free', regionBase := inp.regionBase + next, page := WholeResult, closed := [], multiplicity := KeepDeclaredRows } inp) rg)
   -- a mark's inner side, numbered as planPeeled's markTests number it (after the chain, in its order): only closed sides
   chainSides pre inp free start (DJoin DMark l rg (MarkOut _ _) _) = sideUnder pre False inp free start l rg
-  chainSides pre _ free start _ = Right ([], S start, free, pre)
+  chainSides pre _ free start q = Right ([], start + regionCount q, free, pre)
 
   sideUnder : SharedCache {r} ip -> Bool -> PlanInputs {r} ip -> Bits32 -> Nat -> Rel {r} renv cenv b -> Rel {r} renv (b :: cenv) h
            -> Either PlanRefusal (List (Nat, BindingSide {r} ip), Nat, Bits32, SharedCache {r} ip)
