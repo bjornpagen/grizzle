@@ -146,7 +146,7 @@ export const aSnapshotStatesItsIndexesAndConstraints = property.exhaust(
 	}
 )
 
-/** The two v1 snapshot formats, T1 and C4. */
+/** The two v1 snapshot formats with named retirements, T1 and C4. */
 const formats = [
 	"14:ba4b9a812d7619ee6027fa6b4f054d3c70463c41659d5330e7973ee3c6915e04",
 	"14:763fef4f100b2e18ced2bb2509e76bb1f41ac3090e48c2b217b1c67d4864f325"
@@ -255,6 +255,87 @@ export const crossingPreservesV1Levels = property.exhaust(
 				original: "[...s.layers]",
 				replacement: "[...s.layers].reverse()",
 				why: "A reordered wire array loses the snapshot's declaration order."
+			}
+		]
+	}
+)
+
+/** The v1 code of a live name following a hole must stay at one on the crossing wire. */
+export const crossingKeepsHolePositions = property.exhaust(
+	finite((s) => ({
+		format: s.draw(
+			element([
+				...formats,
+				"14:863d47e543f2048983e64ab0cca07d2a8c2cf4e02e1837d188605b9e3dffa98b"
+			] as const)
+		),
+		slot: s.draw(element(["hole", "hole with handle", "retired", "extra field"] as const))
+	})),
+	{
+		box: "three v1 layouts with a hole, a retired name and malformed holes",
+		needs: {},
+		situations: [],
+		check:
+			() =>
+			({ format, slot }) =>
+				Effect.sync(() => {
+					const h14 =
+						format === "14:863d47e543f2048983e64ab0cca07d2a8c2cf4e02e1837d188605b9e3dffa98b"
+					const first =
+						slot === "hole"
+							? { kind: "hole" }
+							: slot === "retired"
+								? { kind: "retired", handle: "Removed" }
+								: slot === "extra field"
+									? { kind: "hole", other: true }
+									: { kind: "hole", handle: "Removed" }
+					const parsed = readV1Snapshot(
+						textOf({
+							format,
+							levels: [],
+							derived: { tables: {} },
+							rosters: { State: [first, { kind: "live", handle: "Kept" }] }
+						})
+					)
+					if (slot !== (h14 ? "hole" : "retired")) {
+						assert.equal(parsed.kind, "malformed")
+						return
+					}
+					if (parsed.kind === "malformed") {
+						return assert.fail(parsed.detail)
+					}
+					const source = crossSourceText({
+						format,
+						layers: parsed.value.layers,
+						rosters: parsed.value.rosters,
+						relations: [],
+						derivedPairs: [],
+						emptyNext: [],
+						renames: [],
+						logins: []
+					})
+					assert.equal(
+						source,
+						textOf({
+							derivedPairs: [],
+							emptyNext: [],
+							format,
+							layers: [],
+							logins: [],
+							relations: [],
+							renames: [],
+							rosters: [{ name: "State", slots: [first, { handle: "Kept", kind: "live" }] }]
+						})
+					)
+				}),
+		oracle: { kind: "specification", name: "v1 code positions and layout-specific hole encodings" },
+		kept: [],
+		kills: [
+			{
+				file: "packages/text/src/protocol.ts",
+				original: "slot.members.size === 1",
+				replacement: "slot.members.size >= 1",
+				why: "A hole with a handle would silently drop the retired name."
 			}
 		]
 	}

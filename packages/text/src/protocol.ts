@@ -939,10 +939,16 @@ export interface V1Relation {
 	}>
 }
 
-/** A v1 enumeration's roster: each code's handle, by code, live or retired. */
+/** Positions are codes. H14 leaves a hole without a handle when a name is removed. */
+const h14Format = "14:863d47e543f2048983e64ab0cca07d2a8c2cf4e02e1837d188605b9e3dffa98b"
+
+type V1Slot =
+	| { readonly kind: "live" | "retired"; readonly handle: string }
+	| { readonly kind: "hole" }
+
 export interface V1Roster {
 	readonly name: string
-	readonly slots: ReadonlyArray<{ readonly kind: "live" | "retired"; readonly handle: string }>
+	readonly slots: ReadonlyArray<V1Slot>
 }
 
 /** What the v1 snapshot states that a crossing reads: its format, layers, relations' tables and rosters. */
@@ -1026,14 +1032,21 @@ export const readV1Snapshot = (text: string): Read<V1Snapshot> => {
 		if (!isArray(slots)) {
 			return malformed(`the roster ${name} is no array`)
 		}
-		const entries: Array<{ kind: "live" | "retired"; handle: string }> = []
+		const entries: Array<V1Slot> = []
 		for (const slot of slots.items) {
 			if (!isObject(slot)) {
 				return malformed(`the roster ${name} holds a slot of no handle and kind`)
 			}
 			const handle = slot.members.get("handle")
 			const kind = slot.members.get("kind")
-			if (typeof handle !== "string" || (kind !== "live" && kind !== "retired")) {
+			if (format === h14Format && kind === "hole" && slot.members.size === 1) {
+				entries.push({ kind })
+				continue
+			}
+			if (
+				typeof handle !== "string" ||
+				(kind !== "live" && (format === h14Format || kind !== "retired"))
+			) {
 				return malformed(`the roster ${name} holds a slot of no handle and kind`)
 			}
 			entries.push({ kind, handle })
@@ -1088,6 +1101,6 @@ export const crossSourceText = (s: CrossSource): string =>
 		.join(",")}],"renames":[${s.renames.map(renameText).join(",")}],"rosters":[${s.rosters
 		.map(
 			(r) =>
-				`{"name":${jsonString(r.name)},"slots":[${r.slots.map((x) => `{"handle":${jsonString(x.handle)},"kind":${jsonString(x.kind)}}`).join(",")}]}`
+				`{"name":${jsonString(r.name)},"slots":[${r.slots.map((x) => (x.kind === "hole" ? '{"kind":"hole"}' : `{"handle":${jsonString(x.handle)},"kind":${jsonString(x.kind)}}`)).join(",")}]}`
 		)
 		.join(",")}]}`

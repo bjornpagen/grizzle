@@ -506,7 +506,7 @@ gapDoc (ClockFilled a) = "its attribute " <+> named a <+> " is filled by the dat
 public export
 crossDoc : CrossFault -> Doc
 crossDoc CrossSourceUndeclared =
-  "the v1 snapshot states a format no declared crossing source reads (T1, grizzle 2248ec04; C4, grizzle 644629db): migrate the installation to one of them at v1 first"
+  "the v1 snapshot states a format no declared crossing source reads (T1 at 2248ec04, C4 at 644629db, H14 at 187ffed3c): migrate the installation to one of them at v1 first"
 crossDoc (CrossRenameUnheld l) =
   "the crossing's rename names the layer " <+> named l <+> ", which the v1 source or the Next installation does not hold"
 crossDoc (CrossSourceTwice r) = "two v1 relations land on " <+> qual r <+> ": rename one of their layers apart"

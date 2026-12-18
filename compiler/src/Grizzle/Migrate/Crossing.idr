@@ -8,7 +8,8 @@
 ||| relations each with the table and the columns the restored catalogue holds for it, its enumerations' rosters, the
 ||| author's renames of v1 layers to Next ones, explicit newly-empty Next base relations, and explicit v1-to-Next stored
 ||| derived pairings. The source is one of the declared ones (`V1Layout`, each pinned by the format text its v1 snapshot
-||| states): T1 (grizzle 2248ec04, QTI's folder 2_f) and C4 (grizzle 644629db, QTI's renamed layout 3_crossing + 4_v1).
+||| states): T1 (grizzle 2248ec04, QTI's folder 2_f), C4 (grizzle 644629db, QTI's renamed layout 3_crossing + 4_v1),
+||| and H14 (grizzle 187ffed3c, whose removed enumeration slots have no handle).
 ||| Any other is refused, naming what to migrate to first.
 |||
 ||| It derives, for every Next base relation, either a carry from exactly one v1 relation, each of its columns moved
@@ -74,10 +75,10 @@ import Grizzle.Sql.Print
 
 ||| The v1 layouts a crossing reads, each its own declared source.
 public export
-data V1Layout = T1 | C4
+data V1Layout = T1 | C4 | H14
 
 ||| A v1 snapshot's format: a declared source's, each pinned by the format text its v1 snapshot states (v1's own pin of
-||| its snapshot format: grizzle 2248ec04 for T1, 644629db for C4, never a version this compiler chose), or another.
+||| its snapshot format: grizzle 2248ec04 for T1, 644629db for C4, 187ffed3c for H14, never a version this compiler chose), or another.
 public export
 data V1Format = FormatOf V1Layout | FormatUndeclared
 
@@ -86,6 +87,7 @@ export
 readFormat : Json -> V1Format
 readFormat (JString "14:ba4b9a812d7619ee6027fa6b4f054d3c70463c41659d5330e7973ee3c6915e04") = FormatOf T1
 readFormat (JString "14:763fef4f100b2e18ced2bb2509e76bb1f41ac3090e48c2b217b1c67d4864f325") = FormatOf C4
+readFormat (JString "14:863d47e543f2048983e64ab0cca07d2a8c2cf4e02e1837d188605b9e3dffa98b") = FormatOf H14
 readFormat _ = FormatUndeclared
 
 -- A text a refusal names, as a Name: every text it is given is a catalog name, a declared name or a type's name, none
@@ -140,9 +142,9 @@ record V1Relation where
   table : QualCatalog
   columns : List V1Column
 
-||| A v1 enumeration's code: its position in the roster, live or retired, each with its handle.
+||| A v1 enumeration's code: its position in the roster, live, retired with a handle, or a hole without a handle.
 public export
-data V1Slot = V1Live Name | V1Retired Name
+data V1Slot = V1Live Name | V1Retired Name | V1Hole
 
 public export
 record V1Roster where
@@ -291,15 +293,17 @@ readDerivedPair p (JObject [("nextSchema", ns), ("nextTable", nt), ("v1Schema", 
   Right (MkDerivedPair p (MkQualCatalog v1Schema v1Table) (MkQualCatalog nextSchema nextTable))
 readDerivedPair p _ = bad p "{nextSchema, nextTable, v1Schema, v1Table}"
 
-readSlot : JsonPath -> Json -> Reading V1Slot
-readSlot p (JObject [("handle", h), ("kind", JString "live")]) = map V1Live (readName (p ++ [AtKey "handle"]) h)
-readSlot p (JObject [("handle", h), ("kind", JString "retired")]) = map V1Retired (readName (p ++ [AtKey "handle"]) h)
-readSlot p _ = bad p "{handle, kind: live or retired}"
+readSlot : V1Format -> JsonPath -> Json -> Reading V1Slot
+readSlot _ p (JObject [("handle", h), ("kind", JString "live")]) = map V1Live (readName (p ++ [AtKey "handle"]) h)
+readSlot (FormatOf H14) _ (JObject [("kind", JString "hole")]) = Right V1Hole
+readSlot (FormatOf H14) p _ = bad p "{handle, kind: live} or {kind: hole}"
+readSlot _ p (JObject [("handle", h), ("kind", JString "retired")]) = map V1Retired (readName (p ++ [AtKey "handle"]) h)
+readSlot _ p _ = bad p "{handle, kind: live or retired}"
 
-readRoster : JsonPath -> Json -> Reading V1Roster
-readRoster p (JObject [("name", n), ("slots", ss)]) =
-  [| MkV1Roster (readName (p ++ [AtKey "name"]) n) (readEach (p ++ [AtKey "slots"]) readSlot ss) |]
-readRoster p _ = bad p "{name, slots}"
+readRoster : V1Format -> JsonPath -> Json -> Reading V1Roster
+readRoster fmt p (JObject [("name", n), ("slots", ss)]) =
+  [| MkV1Roster (readName (p ++ [AtKey "name"]) n) (readEach (p ++ [AtKey "slots"]) (readSlot fmt) ss) |]
+readRoster _ p _ = bad p "{name, slots}"
 
 ||| The request's `source`, its paths from the source's root:
 ||| `{derivedPairs, emptyNext, format, layers, logins, relations, renames, rosters}`;
@@ -313,7 +317,7 @@ readSource (JObject [("derivedPairs", dps), ("emptyNext", ems), ("format", f), (
   uniqueLayers layers
   [| MkSourceRead (pure derivedPairs) (pure emptyNext) (pure (readFormat f)) (pure layers)
                   (readEach [AtKey "logins"] readRename gs) (readEach [AtKey "relations"] (readRelation layers) rs)
-                  (readEach [AtKey "renames"] readRename ns) (readEach [AtKey "rosters"] readRoster os) |]
+                  (readEach [AtKey "renames"] readRename ns) (readEach [AtKey "rosters"] (readRoster (readFormat f)) os) |]
 readSource _ = bad [] "a crossing source: {derivedPairs, emptyNext, format, layers, logins, relations, renames, rosters}"
 
 -- v1's spelling of a name -------------------------------------------------------------------------------------------
@@ -522,9 +526,9 @@ record Accumulating where
   base : Name
 
 ||| How a v1 enumeration column's codes map to Next's codes:
-||| - `CodeIdentity`: every slot of v1's roster is live (zero `V1Retired` entries) and maps to the exact same numeric
+||| - `CodeIdentity`: every slot of v1's roster is live (no retired entries or holes) and maps to the exact same numeric
 |||   code in Next, so bare `v::int2` is an exact bijection and can never reinterpret a retired v1 slot.
-||| - `CodeMap`: at least one v1 slot is retired or changes numeric code; emitted as an explicit `CASE` over live codes
+||| - `CodeMap`: at least one v1 slot is retired, a hole or changes numeric code; emitted as an explicit `CASE` over live codes
 |||   with no `ELSE` clause, so any retired or unmapped v1 code yields `NULL::int2` and is refused by `NOT NULL` (23502).
 ||| - `CodeNone`: v1's roster holds zero live slots (all retired or empty); emitted as `NULL::int2` so any live v1 row
 |||   is refused by `NOT NULL` (23502) while an empty table crosses cleanly without invalid `CASE ... END` SQL.
@@ -688,19 +692,21 @@ renamed rs l = case findFirst (\r => r.from == l) rs of
   Found r => r.to
   Missing => l
 
-hasRetired : List V1Slot -> Bool
-hasRetired [] = False
-hasRetired (V1Retired _ :: _) = True
-hasRetired (V1Live _ :: rest) = hasRetired rest
+hasGap : List V1Slot -> Bool
+hasGap [] = False
+hasGap (V1Hole :: _) = True
+hasGap (V1Retired _ :: _) = True
+hasGap (V1Live _ :: rest) = hasGap rest
 
 ||| Decide how a v1 enumeration's roster recodes to Next's codes: `CodeIdentity` only when v1's roster holds zero
-||| retired slots, at least one live slot, and every live slot keeps its exact numeric code in Next.
+||| retired slots or holes, at least one live slot, and every live slot keeps its exact numeric code in Next.
 export
 recodes : Name -> V1Roster -> EnumCodes -> CrossDecided CodeRecode
 recodes enum r e = map classify (map concat (allOf (go 0 r.slots)))
   where
     go : Nat -> List V1Slot -> List (CrossDecided (List (Nat, Nat)))
     go _ [] = []
+    go i (V1Hole :: rest) = go (S i) rest
     go i (V1Retired _ :: rest) = go (S i) rest
     go i (V1Live h :: rest) = (case codeOf e h.text of
       Found n => Right [(i, n)]
@@ -708,7 +714,7 @@ recodes enum r e = map classify (map concat (allOf (go 0 r.slots)))
     classify : List (Nat, Nat) -> CodeRecode
     classify [] = CodeNone
     classify (p :: ps) =
-      if not (hasRetired r.slots) && all (\(a, b) => a == b) (p :: ps)
+      if not (hasGap r.slots) && all (\(a, b) => a == b) (p :: ps)
         then CodeIdentity
         else CodeMap (MkNonEmpty p ps)
 
@@ -1228,6 +1234,7 @@ verifyBlockOf c = block DeclaresDiffers [rowCheckOf c, attrCheckOf c]
 layoutName : V1Layout -> Name
 layoutName T1 = textName "T1, grizzle 2248ec04"
 layoutName C4 = textName "C4, grizzle 644629db"
+layoutName H14 = textName "H14, grizzle 187ffed3c"
 
 -- The v1 logins the installation's logins replace: none may WRITE a moved v1 table any more, so Next's writers are the
 -- one writer from the commit on. A login writes a table through a write privilege (INSERT, UPDATE, DELETE, TRUNCATE)
@@ -1245,6 +1252,7 @@ layoutName C4 = textName "C4, grizzle 644629db"
 ||| carries (each format's seal_session writes only its sessions table). C4 keeps T1's, renamed by its 3_crossing.
 sessionFunctions : V1Layout -> List Name
 sessionFunctions T1 = map textName ["__claims", "__enter_claims", "__seal_session", "__snapshot_guard", "__refuse", "__borrow", "__borrow_escalating", "__borrow_counts"]
+sessionFunctions H14 = map textName ["__claims", "__enter_claims", "__seal_session", "__snapshot_guard", "__refuse", "__borrow", "__borrow_escalating"]
 sessionFunctions C4 = map textName ["claims", "enter_claims", "seal_session", "snapshot_guard", "refuse", "borrow", "borrow_escalating", "borrow_counts"]
 ||| The access, live-session, and prepared-transaction proof for a crossing: none when nothing moved.
 ||| Runs fail-fast in `01-cross.sql` (before any DROP or INSERT) and again at the end of `02-verify.sql` (before COMMIT):

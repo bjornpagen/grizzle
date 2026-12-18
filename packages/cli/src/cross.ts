@@ -5,7 +5,7 @@
  * any folder. The Next installation must be installed already (its first folder applied), in the database v1's
  * installation stands in, which the process's PostgreSQL environment names.
  *
- * The source it sends is read, never written: the v1 snapshot's format (which declared source it is: T1 or C4), its
+ * The source it sends is read, never written: the v1 snapshot's format (which declared source it is: T1, C4 or H14), its
  * layers' schemas, its relations' tables (derived.tables) and its enumerations' rosters, from `<dir>/snapshot.json`; and
  * each of those tables' columns as the database's catalogue holds them (name, and type: a base type, or a domain over
  * one). A relation the v1 snapshot names that the catalogue does not hold is refused (GZ0926): the catalogue is not this

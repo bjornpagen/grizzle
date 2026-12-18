@@ -53,10 +53,15 @@ spellings =
 c4 : Json
 c4 = JString "14:763fef4f100b2e18ced2bb2509e76bb1f41ac3090e48c2b217b1c67d4864f325"
 
+h14 : Json
+h14 = JString "14:863d47e543f2048983e64ab0cca07d2a8c2cf4e02e1837d188605b9e3dffa98b"
+
 declared : List (Json, Bool)
 declared =
   [ (JString "14:ba4b9a812d7619ee6027fa6b4f054d3c70463c41659d5330e7973ee3c6915e04", True)
   , (c4, True)
+  , (h14, True)
+  , (JString "14:863d47e543f2048983e64ab0cca07d2a8c2cf4e02e1837d188605b9e3dffa98a", False)
   , (JString "14:0000", False), (JInt 14, False) ]
 
 isDeclared : V1Format -> Bool
@@ -102,11 +107,31 @@ namespaces s target =
         _ => target == s && p == [AtKey "relations", AtIndex 0, AtKey "schema"]
     conflicts _ = False
 
+rosterSource : Json -> Json -> Json
+rosterSource f first =
+  let live = JObject [("handle", JString "NetPay"), ("kind", JString "live")]
+      roster = JObject [("name", JString "WireKind"), ("slots", JArray [first, live])] in
+  JObject [ ("derivedPairs", JArray []), ("emptyNext", JArray []), ("format", f)
+          , ("layers", JArray []), ("logins", JArray []), ("relations", JArray [])
+          , ("renames", JArray []), ("rosters", JArray [roster]) ]
+
+hole : Json
+hole = JObject [("kind", JString "hole")]
+
+holeRead : Bool
+holeRead = case readSource (rosterSource h14 hole) of
+  Right src => case src.rosters of
+    [MkV1Roster _ [V1Hole, V1Live n]] => n.text == "NetPay"
+    _ => False
+  _ => False
+
 -- Either duplicate makes placement ambiguous. Neither half of the former envelope is admissible.
 malformed : List Json
 malformed =
   let l = layer "History" "qti_history"
       old = JObject [("kind", JString "layer"), ("name", JString "History")] in
+  [rosterSource c4 hole, rosterSource h14 (JObject [("handle", JString "old"), ("kind", JString "hole")]),
+   rosterSource h14 (JObject [("handle", JString "old"), ("kind", JString "retired")])] ++
   [source [l, layer n s] "qti_history" [] | n <- ["History", "Archive"], s <- ["qti_history", "qti_archive"],
                                            n == "History" || s == "qti_history"] ++
   [source [JString "History"] "qti_history" [], source [l] "qti_history" [("placement", old)]]
@@ -225,6 +250,8 @@ recodeChecks = case (readCatalogName "kind", textUserName "Status") of
         liveOnly = MkV1Roster (MkName "Status" Refl) [V1Live (MkName "a" Refl), V1Live (MkName "b" Refl)]
         withRetiredTail = MkV1Roster (MkName "Status" Refl)
                             [V1Live (MkName "a" Refl), V1Live (MkName "b" Refl), V1Retired (MkName "old" Refl)]
+        withGap = MkV1Roster (MkName "Status" Refl) [V1Hole, V1Live (MkName "b" Refl)]
+        onlyGap = MkV1Roster (MkName "Status" Refl) [V1Hole]
         allRetired = MkV1Roster (MkName "Status" Refl) [V1Retired (MkName "old" Refl)]
         nextSame = MkEnumCodes (MkQualName (MkSchemaName "S") u) Ordered [Live "a", Live "b", Live "brand_new"]
         nextShifted = MkEnumCodes (MkQualName (MkSchemaName "S") u) Ordered [Live "b", Live "a"] in
@@ -238,6 +265,11 @@ recodeChecks = case (readCatalogName "kind", textUserName "Status") of
             && recodeExpr vCol rMap == "(CASE \"kind\"::int2 WHEN 0 THEN 0 WHEN 1 THEN 1 END)::int2"
             && recodeExpr vCol sMap == "(CASE \"kind\"::int2 WHEN 0 THEN 1 WHEN 1 THEN 0 END)::int2"
             && recodeExpr vCol CodeNone == "NULL::int2"
+            && (case (recodes (MkName "Status" Refl) withGap nextSame,
+                      recodes (MkName "Status" Refl) onlyGap nextSame) of
+                  (Right gMap@(CodeMap _), Right CodeNone) =>
+                    recodeExpr vCol gMap == "(CASE \"kind\"::int2 WHEN 1 THEN 1 END)::int2"
+                  _ => False)
           _ => False
       _ => False
   _ => Missing
@@ -549,7 +581,7 @@ main = do
       swat = emittedSwatChecks
       parallel = parallelBareHeapChecks
       listsOk = null badSpell && null badDecl && null badPairs && null accepted
-      checksOk = declarationsRead && generation == (Found True, Found False) && emitted == Found True
+      checksOk = holeRead && declarationsRead && generation == (Found True, Found False) && emitted == Found True
                  && recoded == Found True && swat == Found True && parallel == Found True
   if listsOk && checksOk
     then
@@ -562,6 +594,7 @@ main = do
       traverse_ (\(f, _) => putStrLn ("readFormat " ++ printJson f ++ " decided wrong")) badDecl
       traverse_ (\p => putStrLn ("incorrect placement or conflict for " ++ show p)) badPairs
       traverse_ (\s => putStrLn ("read malformed source " ++ printJson s)) accepted
+      if not holeRead then putStrLn "H14 hole lost its position" else pure ()
       if not declarationsRead then putStrLn "derivedPairs/emptyNext declaration parsing failed" else pure ()
       putStrLn ("undeclared v1 columns (generated carried past, plain refused): " ++ showLookup (fst generation) ++ " " ++ showLookup (snd generation))
       putStrLn ("emitted crossing SQL checks: " ++ showLookup emitted)
