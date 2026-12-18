@@ -141,6 +141,36 @@ interface Exported {
 	readonly module: string
 }
 
+/** Generated JavaScript has one value namespace per module. A login and a program can share
+ * a database name in different modules, but cannot both bind that name in one file. */
+const valueCollisions = (readers: ReadonlyArray<Exported>): ReadonlyArray<Refusal> => {
+	const modules = new Map<string, Map<string, DeclInfo>>()
+	const errors: Array<Refusal> = []
+	for (const { info, module } of readers) {
+		if (
+			info.kind !== "query" &&
+			info.kind !== "snapshot" &&
+			info.kind !== "updateProgram" &&
+			info.kind !== "loginRole"
+		) {
+			continue
+		}
+		const names = modules.get(module) ?? new Map<string, DeclInfo>()
+		modules.set(module, names)
+		const first = names.get(info.name)
+		if (first === undefined) {
+			names.set(info.name, info)
+		} else if (first.kind !== info.kind) {
+			errors.push({
+				code: "GZ0104",
+				span: info.span,
+				message: `${info.kind} ${info.name} and ${first.kind} ${first.name} (at ${spanText(first.span)}) bind the same generated value in ${module}. Give them distinct names or export them from separate schema modules.`
+			})
+		}
+	}
+	return errors
+}
+
 /**
  * The compile input of every installation the exports declare, its spans' files paths from `root` (the directory of
  * grizzle.config.ts); or every refusal met.
@@ -228,6 +258,7 @@ export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Desc
 				: []
 		)
 	}
+	appendAll(refusals, valueCollisions(readers))
 	const bases = new Set([...layers.values()].flatMap((s) => s.bases.map((b) => b.name)))
 	const roots = new Map([...layers].filter(([name]) => !bases.has(name)))
 	const inputs = [...roots.values()]

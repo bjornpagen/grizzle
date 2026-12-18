@@ -32,6 +32,8 @@ const sittingsOf = (floor: bigint) =>
 		})
 
 const cases = [
+	"one generated value name",
+	"same name in separate modules",
 	"built twice alike",
 	"built twice differently",
 	"built twice alike, exported in one array"
@@ -45,6 +47,45 @@ export const aNameDeclaredTwiceIsOneWhereItsDescriptionIsOne = property.exhaust(
 		situations: [],
 		check: () => (c: Case) =>
 			Effect.sync(() => {
+				if (c === "one generated value name" || c === "same name in separate modules") {
+					const read = sittingsOf(1n)
+					const role = g.principal(
+						"reader",
+						Delivery,
+						[],
+						[read],
+						[],
+						[],
+						[],
+						[g.policy(Sitting, g.allTuples)],
+						[],
+						[]
+					)
+					const login = g.loginRole("sittings", Delivery, [role], 2, 1000)
+					const same = c === "one generated value name"
+					const answer = descOf(repoRoot, [
+						{ module: "queries.schema.ts", export: "Delivery", value: Delivery },
+						{ module: "queries.schema.ts", export: "read", value: read },
+						{ module: "logins.schema.ts", export: "reader", value: role },
+						{
+							module: same ? "queries.schema.ts" : "logins.schema.ts",
+							export: "login",
+							value: login
+						}
+					])
+					return same
+						? assert.ok(
+								answer.kind === "refused" &&
+									Arr.some(
+										answer.refusals,
+										(r) =>
+											r.code === "GZ0104" &&
+											Str.includes("bind the same generated value")(r.message)
+									),
+								"a program and login cannot bind one module's value twice"
+							)
+						: assert.ok(answer.kind === "described", "modules own separate value namespaces")
+				}
 				if (c === "built twice alike, exported in one array") {
 					const both = descOf(repoRoot, [
 						{ module: "twice.schema.ts", export: "Delivery", value: Delivery },

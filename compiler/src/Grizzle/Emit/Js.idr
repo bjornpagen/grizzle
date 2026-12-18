@@ -434,8 +434,8 @@ admitBinding spec d m b = case lookupMap b.localName m.seen of
           , valueImports $= insertWithMap (\_, old => if elem b old then old else b :: old) spec [b] } m)
   Found (ImportName spec' imp', _) =>
     if spec == spec' && b.imported == imp' then Done m
-    else ice (TwoWhereOne TwiceArtifact WholeInstallation)
-  Found _ => ice (TwoWhereOne TwiceArtifact WholeInstallation)
+    else ice (TwoWhereOne TwiceArtifact (SubjectNode [AtKey (tsNameText b.localName)]))
+  Found _ => ice (TwoWhereOne TwiceArtifact (SubjectNode [AtKey (tsNameText b.localName)]))
 
 admitAll : (acc -> a -> Outcome acc) -> acc -> List a -> Outcome acc
 admitAll _ acc [] = Done acc
@@ -452,7 +452,7 @@ admit m d = case bindsOf d of
     Missing => Done ({ seen $= insertMap n (k, d), kept $= (d ::) } m)
     Found (k', e) =>
       if mergeable k k' && d == e then Done m
-      else ice (TwoWhereOne TwiceArtifact WholeInstallation)
+      else ice (TwoWhereOne TwiceArtifact (SubjectNode [AtKey (tsNameText n)]))
 
 valueImportDecls : TotalMap String (List ImportBinding) -> List TsDecl
 valueImportDecls vm = concatMap one (mapToList vm)
