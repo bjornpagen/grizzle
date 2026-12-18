@@ -7,7 +7,15 @@ const Ordinary = g.relation("Ordinary", { job: g.int8, holder: g.int8 }, (row) =
 export const Claims = g.schema(
 	"Claims",
 	[Claim, Ordinary],
-	[Jobs, g.firstWriterWinsKey("FirstClaim", g.hidden, Claim)]
+	[
+		Jobs,
+		g.key(
+			"OneJobPerHolder",
+			g.hidden,
+			g.on(Claim, (row) => [row.holder])
+		),
+		g.firstWriterWinsKey("FirstClaim", g.hidden, Claim)
+	]
 )
 
 /** Only a caller whose holder matches the row the program reads back owns the job. */

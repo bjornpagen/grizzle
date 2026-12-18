@@ -935,6 +935,9 @@ plStmtOf _ _ (AppendCheck _ v st) =
 plStmtOf _ _ (MaintainCall _ st) = Done [PlRun st.sql (byPlan st.advice st.advised) NoCapture]
 -- a unique index's check of an insert runs right after its insert (in planInsert's order: before later inserts' foreign
 -- keys, which would otherwise see a silently skipped parent row and raise 23503 instead of 23505 on the unique index)
+plStmtOf _ _ (ExclusionCheck _ v st) =
+  mapOutcome (\pk => [PlCheck (MkCheckSpec RangeConflict v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))])
+    (probeKeys "an exclusion's check" st)
 plStmtOf _ _ (UniqueCheck _ pr) =
   mapOutcome (\pk => [PlCheck (MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan))])
     (probeKeys "a unique index's check" pr.probe)
@@ -959,6 +962,7 @@ stmtOfPlanned (AppendRun _ s) = s
 stmtOfPlanned (AppendCheck _ _ s) = s
 stmtOfPlanned (MaintainCall _ s) = s
 stmtOfPlanned (UniqueCheck _ pr) = pr.probe
+stmtOfPlanned (ExclusionCheck _ _ st) = st
 
 ||| A relation input's guard: its row array, the function's parameter `p_k` of its `$k`, checked before any statement
 ||| (one-dimensional, holding no NULL row nor NULL column).
@@ -1255,6 +1259,7 @@ refusalsOf cs env sts probes founded =
     one : PlannedStmt {r = rosterOf (envOf cs)} p ar -> Outcome (List Entry)
     one (GuardBeforeEffects v st) = mapOutcome (\e => [e]) (entry "a required row's guard" (checkSqlstate CheckViolation) v st)
     one (AppendCheck _ v st) = mapOutcome (\e => [e]) (entry "a family's positions' check" (checkSqlstate CheckViolation) v st)
+    one (ExclusionCheck _ v st) = mapOutcome (\e => [e]) (entry "an exclusion's check" (checkSqlstate RangeConflict) v st)
     one (UniqueCheck _ pr) = mapOutcome (\e => [e]) (entry "a unique index's check" (checkSqlstate KeyConflict) pr.violation pr.probe)
     one (ChangeStmt _ access _ checks) =
       andThen (traverseO (\c => entry "a foreign key's probe" (conditionSqlstate ForeignKeyViolation) c.probe.violation c.probe.probe) checks)
@@ -1648,6 +1653,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
     changeOf (GuardBeforeEffects _ _) = []
     changeOf (MaintainCall _ _) = []
     changeOf (UniqueCheck i _) = [i]
+    changeOf (ExclusionCheck i _ _) = [i]
 
     -- The body: each statement's parts in order, each later stratum's fills placed right before the first statement of
     -- a change of that stratum (or one after it), so that stratum's changes read what the strata before it wrote. A

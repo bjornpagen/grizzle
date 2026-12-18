@@ -107,7 +107,7 @@ keyedFailureCodeInjective KeyTwice KeyUnheld Refl impossible
 ||| change by key's refusal of a submitted key, by its reason, or a write-once group's key another transaction founded
 ||| (23503, foreign_key_violation: the key's rows are that transaction's, Lower.Founding).
 public export
-data CheckState = CheckViolation | KeyConflict | KeyRefused KeyedFailure | KeyFoundedElsewhere
+data CheckState = CheckViolation | KeyConflict | RangeConflict | KeyRefused KeyedFailure | KeyFoundedElsewhere
 
 ||| The SQLSTATE a check raises: an unheld key P0002 (no_data_found), a key submitted twice 21000
 ||| (cardinality_violation, as PostgreSQL raises for a row changed twice).
@@ -115,6 +115,7 @@ public export
 checkSqlstate : CheckState -> SqlState
 checkSqlstate CheckViolation = SqlCheckViolation
 checkSqlstate KeyConflict = SqlUniqueViolation
+checkSqlstate RangeConflict = SqlExclusionViolation
 checkSqlstate (KeyRefused KeyUnheld) = SqlNoDataFound
 checkSqlstate (KeyRefused KeyTwice) = SqlCardinalityViolation
 checkSqlstate KeyFoundedElsewhere = SqlForeignKeyViolation

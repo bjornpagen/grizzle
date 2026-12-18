@@ -253,6 +253,9 @@ data PlannedStmt : {0 r : Roster} -> {0 s : CheckedSchema} -> IndexPlan s -> Nat
   ||| statement: the inserted rows the index skipped (its insert skips any conflict), each a row its index already holds
   ||| under another primary key, refusing the call 23505 under the index's name with their keys.
   UniqueCheck : (change : Nat) -> NativeProbe {r} UniqueViolation plan ar -> PlannedStmt {r} plan ar
+  ||| After the other indexes have answered, a missing key of a retained insert-only table
+  ||| with exactly one exclusion names a conflict of that exclusion (23P01).
+  ExclusionCheck : (change : Nat) -> Violation -> Stmt {r} plan ar -> PlannedStmt {r} plan ar
 
 ||| A split read: the stored rows a change writes from, read by their own statement (Analysis.Catalogue's SplitRead,
 ||| numbered in change order), before the write's lock statement where its lock point is late and right after it

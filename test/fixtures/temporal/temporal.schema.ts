@@ -9,10 +9,26 @@ const Booking = g.relation(
 	(r) => [r.id]
 )
 
+const Return = g.relation(
+	"Return",
+	{ batch: g.int8, id: g.int8, form: g.int8, span: g.range(g.date) },
+	(r) => [r.batch, r.id]
+)
+
 export const Calendar = g.schema(
 	"Calendar",
-	[Window, Booking],
+	[Window, Booking, Return],
 	[
+		g.key(
+			"ReturnId",
+			g.hidden,
+			g.on(Return, (r) => [r.id])
+		),
+		g.key(
+			"ReturnPeriod",
+			g.hidden,
+			g.on(Return, (r) => [r.form, g.overlap(r.span)])
+		),
 		g.key(
 			"Disjoint",
 			g.hidden,
@@ -75,15 +91,28 @@ export const bookings = g
 			.atom(Booking, { id: p.id, account: b.account, stay: b.stay })
 			.project({ account: b.account, stay: b.stay })
 	})
+export const fileReturn = g.updateProgram(
+	"fileReturn",
+	Calendar,
+	g.call,
+	g
+		.transition(Calendar)
+		.params({ rows: g.tuplesOf(Return) })
+		.changes((u, p) => [u.insert(Return, p.rows)]),
+	[],
+	[],
+	() => []
+)
+
 export const agent = g.principal(
 	"agent",
 	Calendar,
 	[],
 	[windows, bookings],
-	[book, publish],
+	[book, publish, fileReturn],
 	[],
 	[],
-	[g.policy(Booking, g.allTuples), g.policy(Window, g.allTuples)],
+	[g.policy(Booking, g.allTuples), g.policy(Window, g.allTuples), g.policy(Return, g.allTuples)],
 	[],
 	[]
 )

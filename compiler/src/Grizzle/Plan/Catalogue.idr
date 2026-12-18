@@ -691,6 +691,7 @@ plannedStmtIndexes (AppendRun _ st) = stmtIndexes st
 plannedStmtIndexes (AppendCheck _ _ st) = stmtIndexes st
 plannedStmtIndexes (MaintainCall _ st) = stmtIndexes st
 plannedStmtIndexes (UniqueCheck _ pr) = stmtIndexes pr.probe
+plannedStmtIndexes (ExclusionCheck _ _ st) = stmtIndexes st
 
 writeIndexes : {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> PlannedWrite {r} v p c rp -> List (Index s)
 writeIndexes w =
@@ -1841,12 +1842,16 @@ growthDemands : (GrowthReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand
 growthDemands NoGrowth ws = ws
 growthDemands (Grows _ members) ws = members.query.demands ++ ws
 
+public export
+data IndexConflict = UniqueAtOtherKey | ExcludedByRange
+
 ||| A unique index of an insert's relation beside its primary key, checked after the insert, which skips every conflict:
 ||| the constraint its refusal stands for, and its probe, the inserted rows a stored row of the index holds at its
 ||| columns under another primary key (`let a = (arrivals ⋉ σ_(columns ∧ key differs ∧ selection) relation) in π_key a`).
 public export
 record UniqueReady {0 r : Roster} (0 s : CheckedSchema) where
   constructor MkUniqueReady
+  conflict : IndexConflict
   stands : ConstraintRef
   probe : ProbeTerm {r} s
 
@@ -1929,9 +1934,8 @@ record InsertReady {0 r : Roster} (0 s : CheckedSchema) where
   growth : (GrowthReady {r} s)
   ||| Each unique index of its relation beside its primary key a row could meet, checked after the insert.
   uniques : List (UniqueReady {r} s)
-  ||| Whether the target relation holds an overlap key (WITHOUT OVERLAPS): an insert must name its primary key
-  ||| arbiter on ON CONFLICT so PostgreSQL raises 23P01 instead of silently skipping overlapping rows.
-  hasOverlap : Bool
+  ||| When no post-insert probe can identify an exclusion, PostgreSQL must raise it itself.
+  nativeExclusion : Bool
 
 ||| What a keyed change does to the stored rows of its submitted keys: sets some of their caller-written columns, or
 ||| deletes them.
@@ -2040,7 +2044,7 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
         -- The insert's proposed identities belong only to a new key. Later probes over a put
         -- of an owner must see the actual row under lock, including a replaced key's stored totals.
         andThen (postRows rg arrivals) $ \actual =>
-        mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored query actual (neToList key) fact (filter (not . checkedBy ap) fks) cf ccs arity ap gr us (not (isNil (overlapKeys cs rg))))
+        mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored query actual (neToList key) fact (filter (not . checkedBy ap) fks) cf ccs arity ap gr us (andB (not (isNil (overlapKeys cs rg))) (isNil us)))
           (conflictOf row.callerGiven row.stored arrivals (neToList key))
   (_, _ :: _, _) => refuseAt at (NotImplemented WriteUnplannedGuards)
   (_, [], _) => refuseAt at (NotImplemented WriteBeyondOneRegion)
@@ -2072,18 +2076,28 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
     uniqueChecks rg arrivals key = case decEq c.targetHeading (heading (envOf cs) rg) of
       No _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectRelation (relRefName c.target)))))
       Yes same =>
-        let hasOverlap = not (isNil (overlapKeys cs rg)) in
-        case (hasOverlap, concatMap probed (uniqueIndexesOf cs rg)) of
-          (False, []) => Done []
-          (True, []) => case c.op of
-            InsertOp RefuseConflict => Done []
-            _ => refuseAt at (NotImplemented PutBesideUniqueIndex)
-          (True, _ :: _) => case c.op of
-            InsertOp RefuseConflict => refuseAt at (NotImplemented InsertOverlapBesideUniqueIndex)
-            _ => refuseAt at (NotImplemented PutBesideUniqueIndex)
-          (False, ps) => case c.op of
-            InsertOp RefuseConflict => mapOutcome concat (gatherAll (check (replace {p = \h => Rel {r = rosterOf (envOf cs)} [] [] h} same arrivals)) ps)
-            _ => refuseAt at (NotImplemented PutBesideUniqueIndex)
+        let ps = concatMap probed (uniqueIndexesOf cs rg)
+            proposed = replace {p = \h => Rel {r = rosterOf (envOf cs)} [] [] h} same arrivals
+            others = mapOutcome concat (gatherAll (check proposed) ps) in
+        case (overlapKeys cs rg, ps, c.op) of
+          ([], [], _) => Done []
+          -- The primary key selects a winner. A different primary key may never steal a secondary
+          -- identity. Check those indexes before the winner is read back, including on a retry.
+          ([], _, InsertOp _) => others
+          -- PostgreSQL can skip a row only on a conflicting index. It waits for each competing
+          -- writer first. On a retained table the conflicting row cannot disappear before the next
+          -- statement. Check all ordinary indexes first. A missing primary key can then identify
+          -- exactly one remaining exclusion. Never guess between several exclusion constraints.
+          ([k], _, InsertOp RefuseConflict) => case (definition cs rg, erasableGroupOf cs rg) of
+            (BaseInsertOnly _, Missing) =>
+              andThen others $ \us =>
+              mapOutcome (\p => us ++ [MkUniqueReady ExcludedByRange (declaredRef cs k.decl) p])
+                (ready (SubjectRelation (relRefName c.target))
+                       (probeTerm NoParentHolds ph proposed ph (relRef cs rg) (map (\j => (j, j)) key) [] key))
+            _ => if isNil ps then Done [] else refuseAt at (NotImplemented InsertOverlapBesideUniqueIndex)
+          (_, [], InsertOp RefuseConflict) => Done []
+          (_, _, InsertOp RefuseConflict) => refuseAt at (NotImplemented InsertOverlapBesideUniqueIndex)
+          _ => refuseAt at (NotImplemented PutBesideUniqueIndex)
       where
         probed : UniqueIndex cs rg -> List (ConstraintRef, UniqueIndex cs rg)
         probed ix = case ix.origin of
@@ -2105,12 +2119,12 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
           case pairedWith CmpNe ph ph (map (\k => (k, k)) key) of
             Found (d :: ds) => case ix.rows of
               UniqueOverEvery =>
-                mapOutcome (\u => [MkUniqueReady ref u])
+                mapOutcome (\u => [MkUniqueReady UniqueAtOtherKey ref u])
                   (ready subject (probeTerm StoredRowDiffers ph arr ph (relRef cs rg) pairs [disjoin (MkNonEmpty d ds)] key))
               -- a partial index: only the rows it selects, on both sides
               UniqueOverSelected t => case restrictTotal arr (tupleCheckPred t) of
                 RestrictedTerm selected =>
-                  mapOutcome (\u => [MkUniqueReady ref u])
+                  mapOutcome (\u => [MkUniqueReady UniqueAtOtherKey ref u])
                     (ready subject (probeTerm StoredRowDiffers ph selected ph (relRef cs rg) pairs
                                            [disjoin (MkNonEmpty d ds), substExpr (SubstKeep (SubstThin (Drop ThinId))) (tupleCheckPred t)] key))
                 -- no inserted row is one it selects: none can meet it
@@ -7194,7 +7208,10 @@ planUniques names sp sz w params change target (u :: us) ss =
   let (mine, rest) = splitSeeks {xs = u.probe.query.demands} ss in
   andThen (sp.constraintIdent u.stands) $ \name =>
   andThen (planProbeStmt names sp sz w params AsPlanned u.probe mine) $ \st =>
-  mapOutcome (\(more, left) => (UniqueCheck change (MkNativeProbe (MkViolation (ViolatesUnique u.stands) name target) st) :: more, left))
+  let checked = case u.conflict of
+        UniqueAtOtherKey => UniqueCheck change (MkNativeProbe (MkViolation (ViolatesUnique u.stands) name target) st)
+        ExcludedByRange => ExclusionCheck change (MkViolation (ViolatesConstraint u.stands) name target) st in
+  mapOutcome (\(more, left) => (checked :: more, left))
     (planUniques names sp sz w params change target us rest)
 
 planInsert : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
@@ -7217,7 +7234,7 @@ planInsert names sp sz w params ir ss =
   andThen (keyIdents ir.head ir.keyColumns) $ \keys =>
   let onKey = case conflict of
         ReplaceByKey attrs _ => ReplaceConflict keys attrs
-        _ => if ir.hasOverlap then SkipKeyConflict keys else SkipConflict in
+        _ => if ir.nativeExclusion then SkipKeyConflict keys else SkipConflict in
   case projectDml sp.watched statement (DmlInsert (catTable sp.catalogue ir.target) cols onKey (map (\c => (c, c)) returned) (shapeOf cols ir.arity)) pr of
     DmlFailed (TermRefused rs) => Refused rs
     DmlFailed (TermInternal ice) => Internal ice
