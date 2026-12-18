@@ -5775,7 +5775,10 @@ accumulatedTupleProbes : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoste
 accumulatedTupleProbes deps ls facts w irs paired c =
   let q = declName (envOf (schemaOf ls)) (accTupleRelation c)
       ownerRel = relRef (schemaOf ls) (accTupleRelation c)
-      pk = neToList (primaryKeyOf (schemaOf ls) (accTupleRelation c))
+      -- keyHeadOf builds a heading in attribute-name order. RH is already
+      -- canonical, so these positions project the same order even when the
+      -- declared primary key lists its components in a different order.
+      pk = sort (neToList (primaryKeyOf (schemaOf ls) (accTupleRelation c)))
       ref = ConstraintDecl (declName (envOf (schemaOf ls)) (accTuplePath c))
       path = declPath (envOf (schemaOf ls)) (accTuplePath c)
       rejects = exprNot (tupleCheckPred (accTupleCheckOf c))
@@ -5784,7 +5787,7 @@ accumulatedTupleProbes deps ls facts w irs paired c =
     Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation q)))
     Found (kh ** ownerPkProj) =>
       andThen (gatherAll (directInsert kh RH pk q) irs) $ \insKeys =>
-      andThen (gatherAll (directUpdate kh (accTupleRelation c) q depsPos) paired) $ \updKeys =>
+      andThen (gatherAll (directUpdate kh q depsPos) paired) $ \updKeys =>
       andThen (gatherAll (familyKeys kh pk depsPos) (declarations (envOf (schemaOf ls)) KConstraint)) $ \famKeys =>
       andThen (gatherAll (hierarchyKeys kh (accTupleRelation c) RH pk q depsPos) (declarations (envOf (schemaOf ls)) KConstraint)) $ \hierKeys =>
       let allKeys = concat insKeys ++ concat updKeys ++ concat famKeys ++ concat hierKeys in
@@ -5837,15 +5840,15 @@ accumulatedTupleProbes deps ls facts w irs paired c =
         No _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectRelation q))))
         Yes eq => mapOutcome (\k => [k]) (keysFrom kh rh (replace {p = \h => Rel {r = R} [] [] h} eq ir.arrivals) pk)
 
-    directUpdate : (kh : Heading R) -> (rg : Decl (envOf (schemaOf ls)) KRelation) -> QualName -> List Nat
+    directUpdate : (kh : Heading R) -> QualName -> List Nat
                 -> (Change R [], Change R []) -> Outcome (List (Rel {r = R} [] [] kh))
-    directUpdate kh rg q depsPos (orig, ch) = case ch.op of
+    directUpdate kh q depsPos (orig, ch) = case ch.op of
       UpdateOp => if relRefName ch.target /= q || not (any (\p => elem p depsPos) (modifiedPositions ch)) then Done [] else
         case orig.guards of
           (_ :: _) => refuseAt w.at (NotImplemented PlanGuardedUpdateOrDelete)
           [] =>
-            let pkCols = neToList (primaryKey (schemaOf ls) rg)
-                inPos = everyFound (\col => indexWhere (\a => a.attributeName == Authored (columnName (schemaOf ls) col)) (attributes ch.inputHeading)) pkCols in
+            let inPos = everyFound (\key => indexWhere (\a => a.attributeName == key.attributeName) (attributes ch.inputHeading))
+                                   (attributes kh) in
             case inPos of
               Missing => Internal (MkIce InPlanCatalogue (Missed (LookupMember MColumn (SubjectRelation q))))
               Found ps => mapOutcome (\k => [k]) (keysFrom kh ch.inputHeading ch.input ps)

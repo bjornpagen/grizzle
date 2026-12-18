@@ -921,3 +921,86 @@ export const accumulatedTupleEnforcedAtCommitOnPg19 = property.exhaust(pgBox, {
 	kept: [],
 	kills: []
 })
+
+/** The authored key is edition then code. Canonical headings put code first,
+ * while a member names its edition column differently from its owner. */
+const compositeLedger = `import * as g from "@bjornpagen/grizzle/schema"
+const Owner = g.relation("Owner", {edition:g.int8, code:g.str.bytes(12), members:g.accumulated(g.natural,g.Monoid.count)}, x=>[x.edition,x.code])
+const Item = g.relation("Item",{revision:g.int8,code:g.str.bytes(12),idx:g.int8},x=>[x.revision,x.code,x.idx])
+export const Ledger = g.schema("Ledger",[Owner,Item],[
+ g.counted("countItems",g.hidden,g.on(Item,x=>[x.revision,x.code]),g.slots(Owner,x=>x.members)),
+ g.tupleConstraint("oneItem",g.hidden,Owner,x=>g.eq(x.members,1n))
+])
+export const publish=g.updateProgram("publish",Ledger,g.call,
+ g.transition(Ledger).params({owners:g.tuplesOf(Owner),items:g.tuplesOf(Item)}).changes((u,p)=>[u.insert(Owner,p.owners),u.insert(Item,p.items)]),
+ [],[],()=>[])
+export const writer = g.principal("writer",Ledger,[],[],[publish],[],[],[g.policy(Owner,g.allTuples),g.policy(Item,g.allTuples)],[],[])
+export const ledger_app=g.loginRole("ledger_app",Ledger,[writer],4,10000)
+`
+
+const compositeClient = `import { Effect } from "effect"
+import * as G from "@bjornpagen/grizzle/run"
+import * as T from "./ledger.schema.g.js"
+const p=G.principal(T.ledger_app.roles.writer,{})
+const send = async (owners,items) => {
+ const result=await Effect.runPromise(Effect.result(G.write(T.publish,{owners,items},p)).pipe(G.Deadline.within("20 seconds"),Effect.provide(G.NodeDb.layer({login:T.ledger_app,deploymentId:"keys",reach:{tag:"Socket",directory:process.env.PGHOST,port:Number(process.env.PGPORT),database:process.env.PGDATABASE},credential:{tag:"Peer"},host:{tag:"LongLived"}}))))
+ return result._tag==="Success" ? "ok" : result.failure._tag + "/" + result.failure.constraint
+}
+const a={edition:11n,code:"a"}
+const b={edition:11n,code:"b"}
+const c={edition:12n,code:"a"}
+const item=(x,idx)=>({revision:x.edition,code:x.code,idx})
+console.log([await send([a],[]), await send([a,b,c],[item(a,0n),item(b,0n),item(c,0n)]), await send([],[item(c,1n)])].join(","))
+`
+
+export const compositeOwnerCheckedByItsWholeKey = property.exhaust(
+	finite((source) => source.draw(element(["mixed primary key in noncanonical order"]))),
+	{
+		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
+		situations: [],
+		check:
+			({ db, checkout }) =>
+			() =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						const checkoutRoot = yield* checkout
+						const { member, name: database } = yield* db
+						const fs = yield* FileSystem.FileSystem
+						const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-acc-key-" })
+						yield* dropRoles(member, database, root)
+						yield* Effect.addFinalizer(() => dropRoles(member, database, root))
+						yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
+						yield* fs.writeFileString(`${dir}/grizzle.config.ts`, configText)
+						yield* fs.writeFileString(`${dir}/ledger.schema.ts`, compositeLedger)
+						for (const args of [
+							["generate", "grizzle.config.ts"],
+							["migrate", "new", "grizzle.config.ts", "initial"],
+							["migrate", "grizzle.config.ts", "--lock-wait", "3"]
+						]) {
+							yield* runCli(checkoutRoot, dir, args, member, database)
+						}
+						const result = yield* node(dir, compositeClient, [], member, database, asSuperuser)
+						assert.equal(result.status, 0, Arr.join(result.lines, "; "))
+						assert.equal(
+							result.lines.at(-1),
+							"Refused/constraint Ledger.oneItem,ok,Refused/constraint Ledger.oneItem"
+						)
+						assert.deepEqual(
+							yield* rows(
+								member,
+								database,
+								'SELECT edition,code,members FROM "Ledger"."Owner" ORDER BY edition,code'
+							),
+							["11|a|1", "11|b|1", "12|a|1"]
+						)
+					})
+				),
+		oracle: {
+			kind: "specification",
+			name: "a changed owner is looked up by all primary key columns in canonical heading order"
+		},
+		box: "direct arrivals and later family advances on composite keys",
+		kept: [],
+		kills: []
+	}
+)
