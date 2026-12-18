@@ -75,7 +75,7 @@ data ProbeAnswers : {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (ar : Nat) 
   ChildrenAt : (child : QualIdent) -> (childIndex : Index s) -> (childIndexIdent : QualIdent) -> (0 member : Elem childIndex ip.indexes)
             -> (pairs : List1 (SqlIdent, SqlIdent)) -> (childFilter : List (SqlExpr ar NotNull)) -> (key : List1 SqlIdent) -> ProbeAnswers ip ar
   ChildrenOfKeyed : (child : QualIdent) -> (childIndex : Index s) -> (childIndexIdent : QualIdent) -> (0 member : Elem childIndex ip.indexes)
-                 -> (keyPairs : List1 (SqlIdent, SqlIdent)) -> (checkPairs : List1 (SqlIdent, SqlIdent))
+                 -> (keyPairs : List1 (SqlIdent, SqlIdent)) -> (checkPairs : List1 (SqlExpr ar NotNull, SqlIdent))
                  -> (childFilter : List (SqlExpr ar NotNull)) -> (key : List1 SqlIdent) -> ProbeAnswers ip ar
 
 ||| The data-changing statement a planned query feeds. An INSERT reads the planned query as the fenced subquery
@@ -624,6 +624,10 @@ projectDml _ st (DmlLockingProbe parent occ _ pairIdent _ lockPairs parentProjec
     unheldBy side eqs = NotExistsIn (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
                             [FromCte ql l] (whereHolds (conjAll1 (map (\(v, p) => EBinOp OpEq (ECol l p) (ECol side v)) eqs))) [] NoHaving))
                           [] NoLimit NoOffset)
+    unheldByExpr : List1 (SqlExpr ar NotNull, SqlIdent) -> Conjunct ar
+    unheldByExpr eqs = NotExistsIn (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
+                            [FromCte ql l] (whereHolds (conjAll1 (map (\(e, p) => EBinOp OpEq (ECol l p) e) eqs))) [] NoHaving))
+                          [] NoLimit NoOffset)
     answering : ProbeAnswers ip ar -> SelectCore ar
     answering (ArrivingRows key) =
       MkSelectCore SelectAll (map (\k => SelectExpr (ECol r k) (Labelled k)) key) [FromCte qs r] (WhereExpr (unheldBy r lockPairs ::: [])) [] NoHaving
@@ -632,7 +636,7 @@ projectDml _ st (DmlLockingProbe parent occ _ pairIdent _ lockPairs parentProjec
         (WhereExpr (Holds (conjAll1 (map (\(v, k) => EBinOp OpEq (ECol c k) (ECol r v)) cpairs)) ::: (map Holds childFilter ++ [unheldBy r lockPairs]))) [] NoHaving
     answering (ChildrenOfKeyed child _ _ _ keyPairs checkPairs childFilter key) =
       MkSelectCore SelectDistinctAll (map (\k => SelectExpr (ECol c k) (Labelled k)) key) [FromCte qs r, FromTable (Named child) c]
-        (WhereExpr (Holds (conjAll1 (map (\(v, k) => EBinOp OpEq (ECol c k) (ECol r v)) keyPairs)) ::: (map Holds childFilter ++ [unheldBy c checkPairs]))) [] NoHaving
+        (WhereExpr (Holds (conjAll1 (map (\(v, k) => EBinOp OpEq (ECol c k) (ECol r v)) keyPairs)) ::: (map Holds childFilter ++ [unheldByExpr checkPairs]))) [] NoHaving
     lockAdvice : List AdviceItem
     lockAdvice =
       let dT = MkAdviceTarget qd (Subplan ql)

@@ -105,3 +105,68 @@ export const anArmIsASourceOfItsCellsArm = property.exhaust(
 		]
 	}
 )
+
+export const sumFieldInOnLowersToTermSumFieldForKeyAndInclusion = property.exhaust(
+	finite((source) => source.draw(element(["key", "inclusion"] as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (kind) =>
+			Effect.sync(() => {
+				const Target = g.relation("Target", { least: g.int4, greatest: g.int4 }, (t) => [
+					t.least,
+					t.greatest
+				])
+				const constraint =
+					kind === "key"
+						? g.key(
+								"UniquePair",
+								g.hidden,
+								g.on(Cell, (c) => [
+									QtiValue.field(c.value, "pair", "least"),
+									QtiValue.field(c.value, "pair", "greatest")
+								])
+							)
+						: g.inclusion(
+								"PairInTarget",
+								g.hidden,
+								g.on(Cell, (c) => [
+									QtiValue.field(c.value, "pair", "least"),
+									QtiValue.field(c.value, "pair", "greatest")
+								]),
+								g.on(Target, (t) => [t.least, t.greatest])
+							)
+				const S = g.schema("S", [Cell, Target], [constraint])
+				const described = descOf(repoRoot, [{ module: "arm.schema.ts", export: "S", value: S }])
+				assert.ok(
+					described.kind !== "refused",
+					`sum-arm key/inclusion is described: ${described.kind === "refused" ? JSON.stringify(described.refusals) : ""}`
+				)
+				const input = Option.getOrElse(Arr.head(described.inputs), () =>
+					assert.fail("one installation")
+				)
+				const layer = Option.getOrElse(Arr.head(input.description.schemas), () =>
+					assert.fail("the layer S")
+				)
+				const c = Option.getOrElse(Arr.head(layer.constraints), () => assert.fail("the constraint"))
+				const expectedTerms = [
+					{ kind: "sumField", attribute: "value", tag: "pair", field: "least" },
+					{ kind: "sumField", attribute: "value", tag: "pair", field: "greatest" }
+				] as const
+				if (kind === "key") {
+					assert.ok(c.rule.kind === "key", "constraint lowers as a key rule")
+					assert.deepEqual(c.rule.side.terms, expectedTerms)
+				} else {
+					assert.ok(c.rule.kind === "inclusion", "constraint lowers as an inclusion rule")
+					assert.deepEqual(c.rule.from.terms, expectedTerms)
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "Sum.field inside g.on lowers to TermSumField for g.key and g.inclusion"
+		},
+		box: "sum-arm field terms in g.key and g.inclusion",
+		kept: [],
+		kills: []
+	}
+)

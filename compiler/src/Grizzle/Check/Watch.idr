@@ -180,6 +180,8 @@ bindingOf (ViewClaim c) = [ToClaim (identNameText (claimClaims c)) (identNameTex
 bindingOf (ViewSlot _ _) = []
 bindingOf (ViewOuter _ _) = []
 bindingOf (ViewApp _ _ _ _) = []
+bindingOf (ViewSumTag _ _) = []
+bindingOf (ViewSumField _ _ _ _) = []
 bindingOf (ViewOpaque _) = []
 
 -- The bindings of atom `i`'s columns among a region's equalities, by column position.

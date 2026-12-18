@@ -24,6 +24,7 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema.Verdict
+import Grizzle.Check.Schema.Predecessor
 import Grizzle.Check.Schema.Resolved
 import Grizzle.Check.Schema.Temporal
 import Grizzle.Check.Schema.KeySize
@@ -272,13 +273,21 @@ declaredKey kl rs rule over side =
   let sideAt = rule ++ [AtKey "side"]
       termsAt = sideAt ++ [AtKey "terms"]
       names = map (.attribute) (neToList side.columns)
-      sizing = (keyCheck kl rs side.relation termsAt (neMap (\c => (c.attribute, Found c.type)) side.columns)).refusals
+      keyEntries = case side.terms of
+        WithSumFields sf => neMap (\c => case c of
+          SumPlainCol sc => (sc.attribute, Found sc.type)
+          SumArmCol a _ _ tg fl ft => (a.text ++ "." ++ tg.text ++ "." ++ fl.text, Found ft)) sf.columns
+        _ => neMap (\c => (c.attribute, Found c.type)) side.columns
+      sizing = (keyCheck kl rs side.relation termsAt keyEntries).refusals
       rowsAndTerms = case (side.rows, side.terms) of
         (AllRows, AttributesOnly) => []
         -- a key over selected rows of a base relation: a partial unique index over its columns WHERE its selection holds
         -- (Ddl.Objects), unique among the selected rows alone. Over a derived relation, or beside an overlap or a
         -- predecessor term, no index states it yet
         (SelectedRows _, AttributesOnly) => case over of
+          OverBase => []
+          OverDerived _ => [refuseAt (sideAt ++ [AtKey "where"]) (NotImplemented KeyOverSelectedRows)]
+        (_, WithSumFields _) => case over of
           OverBase => []
           OverDerived _ => [refuseAt (sideAt ++ [AtKey "where"]) (NotImplemented KeyOverSelectedRows)]
         (SelectedRows _, _) => [refuseAt (sideAt ++ [AtKey "where"]) (NotImplemented KeyOverSelectedRows)]

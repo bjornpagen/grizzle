@@ -1626,7 +1626,7 @@ export const overlap = <T extends Ty, K extends string>(
 	field: Field<readonly ["range", T], K>
 ): ShiftedTerm<readonly ["range", T]> => ({ shift: "overlap", field, ty: field.ty })
 
-export type SideTerm = Field<Ty, string> | ShiftedTerm<Ty>
+export type SideTerm = Field<Ty, string> | ShiftedTerm<Ty> | SumFieldTerm<Ty>
 
 /** The tags of a side's terms, in order. */
 export type TagsOfTerms<Ts> = {
@@ -1671,18 +1671,38 @@ export const on = <H extends Heading, const Ts extends readonly [SideTerm, ...Ar
 	const selected: Selected<H> = "where" in of ? of : { relation: of, where: [] }
 	const r = selected.relation
 	const ts = terms(r.row)
-	const fields = ts.map((t) => ("shift" in t ? t.field : t))
-	const named = attributesNamed(r.row, fields, span, `a side of ${r.name}`)
+	const fields = ts.map((t) => ("shift" in t ? t.field : "sumField" in t ? t.cell : t))
+	const termKeys = ts.flatMap((t) => {
+		const f = "shift" in t ? t.field : "sumField" in t ? t.cell : t
+		if (!isFieldOf(r.row, f)) {
+			return []
+		}
+		return ["sumField" in t ? `${t.cell.attribute}.${t.tag}.${t.field}` : f.attribute]
+	})
+	const sideRefusals: ReadonlyArray<Refusal> = [
+		...fields.flatMap((f) =>
+			refusedWhen(!isFieldOf(r.row, f), "GZ0103", span, `a side of ${r.name} names ${strayName(f)}`)
+		),
+		...refusedWhen(
+			new Set(termKeys).size !== termKeys.length,
+			"GZ0104",
+			span,
+			`a side of ${r.name} names an attribute twice`
+		)
+	]
 	const [first, ...rest] = ts
 	const term = (t: SideTerm): D.Term =>
 		"shift" in t
 			? { kind: t.shift, attribute: t.field.attribute }
-			: { kind: "attribute", attribute: t.attribute }
+			: "sumField" in t
+				? { kind: "sumField", attribute: t.cell.attribute, field: t.field, tag: t.tag }
+				: { kind: "attribute", attribute: t.attribute }
 	return {
 		relation: r,
 		tys: recordAs(ts.map((t) => t.ty)),
 		refusals: [
-			...named.refusals,
+			...ts.flatMap((t) => ("sumField" in t ? t.refusals : [])),
+			...sideRefusals,
 			...selected.where.flatMap((w) => [
 				...w.refusals,
 				...foreignFields(w, r.row, span, `the selection of ${r.name}`)

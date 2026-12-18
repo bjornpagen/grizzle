@@ -87,17 +87,25 @@ pairOf : (s : CheckedSchema) -> CatalogRender (rosterOf (envOf s)) -> (c, p : De
       -> ProbePair -> Outcome (SqlExpr 0 NotNull, List (SqlExpr 0 NotNull))
 pairOf s render c p ca pa pp =
   andThen (columnAt s c pp.childAt) (\cc =>
-  mapOutcome (\pc =>
+  andThen (columnAt s p pp.parentAt) (\pc =>
     let child = Grizzle.Sql.Ast.ECol ca (render.catAttribute (Authored (columnName s cc)))
         parent = Grizzle.Sql.Ast.ECol pa (render.catAttribute (Authored (columnName s pc)))
-        one = Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitInt 1)
-        guarded = case pp.childRead of { AsPredecessor => [EBinOp OpGt child (Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitInt 0))]; AsValue => [] } in
-    case (pp.childRead, pp.parentRead) of
-      (AsValue, AsValue) => (EBinOp OpEq parent child, guarded)
-      (AsPredecessor, AsPredecessor) => (EBinOp OpEq parent child, guarded)
-      (AsPredecessor, AsValue) => (EBinOp OpEq parent (EBinOp OpSub child one), guarded)
-      (AsValue, AsPredecessor) => (EBinOp OpEq parent (EBinOp OpAdd child one), guarded))
-  (columnAt s p pp.parentAt))
+        one = Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitInt 1) in
+    andThen (sideExpr (columnType s cc) child pp.childRead) (\(ce, cGuards) =>
+    andThen (sideExpr (columnType s pc) parent pp.parentRead) (\(pe, pGuards) =>
+      let eq = case (pp.childRead, pp.parentRead) of
+            (AsPredecessor, AsValue) => EBinOp OpEq pe (EBinOp OpSub ce one)
+            (AsValue, AsPredecessor) => EBinOp OpEq pe (EBinOp OpAdd ce one)
+            _ => EBinOp OpEq pe ce
+          cond = foldl (EBinOp OpAnd) eq pGuards in
+      Done (cond, cGuards)))))
+  where
+    sideExpr : ScalarTy (rosterOf (envOf s)) -> SqlExpr 0 NotNull -> SideRead -> Outcome (SqlExpr 0 NotNull, List (SqlExpr 0 NotNull))
+    sideExpr _ x AsValue = Done (x, [])
+    sideExpr _ x AsPredecessor = Done (x, [EBinOp OpGt x (Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitInt 0))])
+    sideExpr ty x (AsSumField tg fl) =
+      andThen (render.catSums.sumField ty x tg fl) (\v =>
+      mapOutcome (\tagLit => (v, [EBinOp OpEq (render.catSums.sumTag x) tagLit])) (render.catSums.sumTagOf ty tg))
 
 -- Whether a pair reads both its columns as their values.
 byValue : ProbePair -> Bool

@@ -16,10 +16,10 @@ import Grizzle.Check.Schema.Predecessor
 public export
 data SideRows = AllRows | SelectedRows Selection
 
-||| A side's terms: attributes only, attributes with admitted overlap terms, or attributes with admitted predecessor
-||| terms.
+||| A side's terms: attributes only, attributes with admitted overlap terms, attributes with admitted predecessor
+||| terms, or attributes with admitted sum-arm field terms.
 public export
-data SideTerms = AttributesOnly | WithOverlap TemporalSide | WithPredecessor PredecessorSide
+data SideTerms = AttributesOnly | WithOverlap TemporalSide | WithPredecessor PredecessorSide | WithSumFields SumFieldSide
 
 public export
 record ResolvedSide where

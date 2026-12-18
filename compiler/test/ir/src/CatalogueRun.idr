@@ -459,6 +459,7 @@ denseCheckOf pg name text = case (checked pg) text of
     readWord : SideRead -> String
     readWord AsValue = ""
     readWord AsPredecessor = "-1"
+    readWord (AsSumField tg fl) = "." ++ tg.text ++ "." ++ fl.text
 
 -- The e2e fixture with an insert-only Outline (at, its count children written as `children` gives, item, parent, start;
 -- keyed by `key`), a tree of each item's rows: the first relation, the relations being a set in their bytes' order.
@@ -492,6 +493,7 @@ hierarchyCheckOf pg name text = case (checked pg) text of
     readWord : SideRead -> String
     readWord AsValue = ""
     readWord AsPredecessor = "-1"
+    readWord (AsSumField tg fl) = "." ++ tg.text ++ "." ++ fl.text
     law : SetWiseInclusion -> String
     law sw = joinBy "," (map (\p => p.childAttribute ++ readWord p.childRead ++ "=" ++ p.parentAttribute ++ readWord p.parentRead) (neToList sw.columns))
       ++ (case sw.probes of { ProbeArrivals d => " arrivals by " ++ show (map (\b => the Nat (cast b)) (neToList d.leading)); _ => " other probes" })

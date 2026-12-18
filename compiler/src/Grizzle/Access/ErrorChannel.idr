@@ -199,10 +199,10 @@ relationConstraints cs r =
         -- an overlap key (23P01) reveals the rows agreeing on its equality columns and its range, as a key its columns;
         -- no ON CONFLICT names it (it determines no row), so no conflict key ever absorbs it
         if mine r' then [KeyOf (path d) (constraintDisclosure cs d) (map (identNameText . columnName cs) (k.equal) ++ [identNameText (columnName cs k.period)])] else []
-      PartialKeyOf r' cols _ =>
+      PartialKeyOf r' terms _ =>
         -- a key over selected rows (23505 under its partial unique index's name) reveals the selected rows agreeing on its
-        -- columns; no ON CONFLICT names it (its index holds only the selected rows), so no conflict key absorbs it
-        if mine r' then [KeyOf (path d) (constraintDisclosure cs d) (map (identNameText . columnName cs) (neToList cols))] else []
+        -- terms; no ON CONFLICT names it (its index holds only the selected rows), so no conflict key absorbs it
+        if mine r' then [KeyOf (path d) (constraintDisclosure cs d) (map (identNameText . columnName cs . keyTermCol) (neToList terms))] else []
       -- a self-referencing inclusion is both out of and into its relation
       InclusionOf _ (NativeInclusion i) =>
         (if mine (nativeChild i) then [InclusionOut (path d) (constraintDisclosure cs d) (declName (envOf cs) (nativeParent i)) (outPairs i)] else [])

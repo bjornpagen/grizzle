@@ -518,6 +518,11 @@ readsAccumulatedCol re t =
 public export
 data KeyHold = HeldAsKey | HeldByProbe
 
+-- A partial key's term over its relation: either a column slot or a field of one arm of a sum-typed column.
+data RawKeyTerm : (n : Nat) -> Type where
+  RKeyCol : Fin n -> RawKeyTerm n
+  RKeySumField : Fin n -> (tag : Name) -> (field : Name) -> RawKeyTerm n
+
 data RawConstraint : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (RelEntry h)) -> PerRel h rels -> Type where
   ||| A declared key, a member of its relation's declared keys (a functional dependency of every read over it), and how
   ||| it is held.
@@ -564,9 +569,9 @@ data RawConstraint : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (R
   ||| whenever any write can make a violation row arrive or persist.
   RDenial : (heading : Heading h.roster) -> (0 authored : AllAuthored (attributes heading))
          -> (body : RelationExprDesc) -> RawConstraint h rels us
-  ||| A key over the selected rows of a base relation: its columns in its order and its selection typed once over the
-  ||| relation's heading, enforced by a partial unique index (Ddl.Objects).
-  RPartialKey : (r : Fin h.roster.counts.nRelations) -> NonEmpty (Fin (Arity (index r rels).heading))
+  ||| A key over the selected rows of a base relation: its terms (columns or sum-arm fields) in order and its selection
+  ||| typed once over the relation's heading, enforced by a partial unique index (Ddl.Objects).
+  RPartialKey : (r : Fin h.roster.counts.nRelations) -> NonEmpty (RawKeyTerm (Arity (index r rels).heading))
              -> TupleCheck (index r rels).heading -> RawConstraint h rels us
   ||| A sequence: its member's group onto its owner's key (a native inclusion), its member's drawn position and its
   ||| owner's count, both naturals.
@@ -1458,6 +1463,32 @@ record CheckedHierarchy (s : CheckedSchema) where
   parentLaw : SetWiseInclusion
   gapless : SetWiseInclusion
 
+||| One key term of a partial unique index: a plain column or one field of one arm of a sum-typed column.
+public export
+data KeyTerm : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Type where
+  KeyCol : Column s r -> KeyTerm s r
+  KeySumField : (col : Column s r) -> (tag : Name) -> (field : Name) -> KeyTerm s r
+
+||| The underlying relation column a key term reads.
+public export
+keyTermCol : KeyTerm s r -> Column s r
+keyTermCol (KeyCol c) = c
+keyTermCol (KeySumField c _ _) = c
+
+||| All terms as plain columns when none reads a sum-arm field.
+export
+allPlainKeyTerms : NonEmpty (KeyTerm s r) -> Lookup (NonEmpty (Column s r))
+allPlainKeyTerms (MkNonEmpty t ts) = case (one t, go ts) of
+    (Found c, Found cs) => Found (MkNonEmpty c cs)
+    _ => Missing
+  where
+    one : KeyTerm s r -> Lookup (Column s r)
+    one (KeyCol c) = Found c
+    one (KeySumField _ _ _) = Missing
+    go : List (KeyTerm s r) -> Lookup (List (Column s r))
+    go [] = Found []
+    go (x :: xs) = case (one x, go xs) of { (Found c, Found cs) => Found (c :: cs); _ => Missing }
+
 ||| What a constraint is, with the checked value it was minted as.
 public export
 data ConstraintRole : CheckedSchema -> Type where
@@ -1497,7 +1528,7 @@ data ConstraintRole : CheckedSchema -> Type where
           -> RelationExprDesc -> ConstraintRole s
   ||| A key over a base relation's selected rows: unique among the rows its selection holds of, by a partial unique index
   ||| (CREATE UNIQUE INDEX ... WHERE), violated as 23505 under the index's name. It is no key of every row.
-  PartialKeyOf : (r : Decl (envOf s) KRelation) -> NonEmpty (Column s r) -> TupleCheck (heading (envOf s) r) -> ConstraintRole s
+  PartialKeyOf : (r : Decl (envOf s) KRelation) -> NonEmpty (KeyTerm s r) -> TupleCheck (heading (envOf s) r) -> ConstraintRole s
   ||| A sequence: the native inclusion of its member's group onto its owner's key, and its drawn slots.
   SequenceOf : CheckedSequence s -> ConstraintRole s
   ||| A hierarchy: its row law a CHECK, its slots' key a partial unique index, its set-wise laws probed at commit, its
@@ -1546,7 +1577,10 @@ constraintRole s d = case (index (slotIn d) s.constraints).role of
   RProbedTuple r t => ProbedTupleOf (slotDecl r) (tupleAt s (slotDecl r) t)
   RProvedDenial => ProvedDenialOf
   RDenial hd auth body => DenialOf hd auth body
-  RPartialKey r cs t => PartialKeyOf (slotDecl r) (neMap (MkColumn (slotDecl r)) cs) (tupleAt s (slotDecl r) t)
+  RPartialKey r cs t =>
+    PartialKeyOf (slotDecl r)
+      (neMap (\kt => case kt of { RKeyCol c => KeyCol (MkColumn (slotDecl r) c); RKeySumField c tg fl => KeySumField (MkColumn (slotDecl r) c) tg fl }) cs)
+      (tupleAt s (slotDecl r) t)
   RSequence m o p c pairs t e =>
     SequenceOf (MkCheckedSequence (slotDecl m) (slotDecl o)
                   (case p of { RPositioned ps => PositionedAt (MkColumn (slotDecl m) ps.slot); RCounted => Unpositioned })
@@ -1662,14 +1696,19 @@ data UniqueOrigin : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Type wher
   UniqueImplied : UniqueEntry (Column s r) (Decl (envOf s) KConstraint) -> UniqueOrigin s r
   UniqueSelected : Decl (envOf s) KConstraint -> UniqueOrigin s r
 
-||| A unique index the installation creates on a relation: why, its columns in order, and the rows it holds. A write
+||| A unique index the installation creates on a relation: why, its key terms in order, and the rows it holds. A write
 ||| meeting one is refused 23505 under its name.
 public export
 record UniqueIndex (s : CheckedSchema) (r : Decl (envOf s) KRelation) where
   constructor MkUniqueIndex
   origin : UniqueOrigin s r
-  columns : NonEmpty (Column s r)
+  terms : NonEmpty (KeyTerm s r)
   rows : UniqueRows s r
+
+||| The underlying columns a unique index reads (each term's column, in order).
+export
+uniqueColumns : UniqueIndex s r -> NonEmpty (Column s r)
+uniqueColumns ix = neMap keyTermCol ix.terms
 
 ||| Every unique index of a relation, the one enumeration the DDL creates them by and a write's refusals name them by:
 ||| its primary key's, each UNIQUE beside it, then each constraint's partial one in declaration order. Read off every
@@ -1678,8 +1717,8 @@ record UniqueIndex (s : CheckedSchema) (r : Decl (envOf s) KRelation) where
 export
 uniqueIndexesOf : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> List (UniqueIndex s r)
 uniqueIndexesOf s r =
-  MkUniqueIndex UniquePrimary (primaryKey s r) UniqueOverEvery
-    :: map (\u => MkUniqueIndex (beside u) u.columns UniqueOverEvery) (relationUniques s r)
+  MkUniqueIndex UniquePrimary (neMap KeyCol (primaryKey s r)) UniqueOverEvery
+    :: map (\u => MkUniqueIndex (beside u) (neMap KeyCol u.columns) UniqueOverEvery) (relationUniques s r)
     ++ concatMap selected (declarations (envOf s) KConstraint)
   where
     beside : UniqueEntry (Column s r) (Decl (envOf s) KConstraint) -> UniqueOrigin s r
@@ -1688,11 +1727,11 @@ uniqueIndexesOf s r =
       ReferencedUnique _ => UniqueImplied u
     selected : Decl (envOf s) KConstraint -> List (UniqueIndex s r)
     selected d = case constraintRole s d of
-      PartialKeyOf r' cols sel => case decEq r' r of
-        Yes Refl => [MkUniqueIndex (UniqueSelected d) cols (UniqueOverSelected sel)]
+      PartialKeyOf r' ts sel => case decEq r' r of
+        Yes Refl => [MkUniqueIndex (UniqueSelected d) ts (UniqueOverSelected sel)]
         No _ => []
       HierarchyOf q => case decEq q.relation r of
-        Yes Refl => [MkUniqueIndex (UniqueSelected d) q.slots (UniqueOverSelected q.members)]
+        Yes Refl => [MkUniqueIndex (UniqueSelected d) (neMap KeyCol q.slots) (UniqueOverSelected q.members)]
         No _ => []
       -- held by the primary key or a UNIQUE beside it (relationUniques)
       KeyOf _ _ => []
@@ -3852,7 +3891,11 @@ sideCheck declared layers c p s = case relationIn layers s.relation.text of
            Found as => case plainColumns rel r p as of
              Accepted cols => SideOk (MkResolvedSide rel r cols rows' AttributesOnly)
              Declined rs => SideRefused rs
-           Missing => if readsPredecessor s.terms
+           Missing => if readsSumField s.terms
+             then case checkSumFieldTerms layers rel r (p ++ [AtKey "terms"]) s.terms of
+               Accepted t => SideOk (MkResolvedSide rel r (neMap sumFieldColumnOf t.columns) rows' (WithSumFields t))
+               Declined rs => SideRefused rs
+             else if readsPredecessor s.terms
              then case checkPredecessorTerms rel r (p ++ [AtKey "terms"]) s.terms of
                Accepted t => SideOk (MkResolvedSide rel r (neMap columnOf t.columns) rows' (WithPredecessor t))
                Declined rs => SideRefused rs
@@ -3892,6 +3935,9 @@ record HierarchyAt where
   parentLaw : SetWiseInclusion
   gapless : SetWiseInclusion
 
+-- A partial key term as `Decided` carries it before relation slots exist.
+data KeyTermDesc = KeyDescCol String | KeyDescSumField String Name Name
+
 -- What a constraint's check decided, by name, before the relations' slots exist: a declared key of a relation (its
 -- columns in its order), or a native inclusion dependency (its child and parent, its pairs by name, and whether a
 -- UNIQUE on exactly its target can be built: at most pgIndexMaxKeys columns whose btree entry fits). Every other
@@ -3923,9 +3969,9 @@ data Decided : (0 r : Roster) -> Type where
   DProvedDenial : Decided r
   ||| A denial constraint whose violation query is probed at commit, carrying its inferred violation heading.
   DDenial : (heading : Heading r) -> (0 authored : AllAuthored (attributes heading)) -> (body : RelationExprDesc) -> Decided r
-  ||| A declared key over selected rows of a base relation: its columns in its order, and its selection's conjuncts at
-  ||| their `where` node, typed once over the relation's heading once its slots exist.
-  DPartialKey : (relation : QualName) -> (columns : NonEmpty String) -> (constraint : QualName) -> (at : JsonPath)
+  ||| A declared key over selected rows of a base relation: its terms (columns or sum-arm fields) in order, and its
+  ||| selection's conjuncts at their `where` node, typed once over the relation's heading once its slots exist.
+  DPartialKey : (relation : QualName) -> (terms : NonEmpty KeyTermDesc) -> (constraint : QualName) -> (at : JsonPath)
              -> (selection : NonEmpty ExprDesc) -> (Decided r)
   ||| A sequence: its member's group onto its owner's key, a native inclusion, and its drawn slots.
   DSequence : SequenceAt -> (Decided r)
@@ -4005,8 +4051,38 @@ checkKeyConstraint kl keys declared layers refs c p s =
           WithOverlap _ => case splitLast (neMap (.attribute) cols) of
             SplitAt eq p => Done (DOverlapKey side.relation (neToList eq) p)
             NoSplit => Done (DOverlapKey side.relation [] cols.neHead.attribute)
+          WithSumFields sf =>
+            let terms = neMap (\sc => case sc of
+                  SumPlainCol col => KeyDescCol col.attribute
+                  SumArmCol a _ _ tg fl _ => KeyDescSumField a.text tg fl) sf.columns
+                sameTagGuard : String -> String -> ExprDesc -> Bool
+                sameTagGuard attr tg (ExprCompare CompareEq (ExprSumTag (ExprField n)) (ExprLiteral v)) =
+                  andB (n.text == attr) (case handleText v of { Found h => h == tg; Missing => False })
+                sameTagGuard attr tg (ExprCompare CompareEq (ExprLiteral v) (ExprSumTag (ExprField n))) =
+                  andB (n.text == attr) (case handleText v of { Found h => h == tg; Missing => False })
+                sameTagGuard _ _ _ = False
+                collectGuards : List ExprDesc -> List (String, String) -> List SumFieldColumn -> List ExprDesc
+                collectGuards _ _ [] = []
+                collectGuards existing seen (SumPlainCol _ :: rest) = collectGuards existing seen rest
+                collectGuards existing seen (SumArmCol a _ tagEnum tg _ _ :: rest) =
+                  if elem (a.text, tg.text) seen || any (sameTagGuard a.text tg.text) existing
+                    then collectGuards existing seen rest
+                    else ExprCompare CompareEq (ExprSumTag (ExprField a)) (ExprLiteral (ValueTyped (TypeEnum tagEnum SubsetEvery) tg.text))
+                           :: collectGuards existing ((a.text, tg.text) :: seen) rest
+                existing : List ExprDesc
+                existing = case side.rows of
+                  AllRows => []
+                  SelectedRows sel => map rowTerm (neToList sel.conjuncts)
+                guards : List ExprDesc
+                guards = collectGuards existing [] (neToList sf.columns)
+                selAtAndPreds : (JsonPath, NonEmpty ExprDesc)
+                selAtAndPreds = case (side.rows, guards) of
+                  (SelectedRows sel, gs) => (sel.at, MkNonEmpty (rowTerm sel.conjuncts.neHead) (map rowTerm sel.conjuncts.neTail ++ gs))
+                  (AllRows, g0 :: gs) => (rp ++ [AtKey "side", AtKey "terms"], MkNonEmpty g0 gs)
+                  (AllRows, []) => (rp ++ [AtKey "side", AtKey "terms"], MkNonEmpty (ExprLiteral (ValueBoolean True)) [])
+            in Done (DPartialKey side.relation terms c (fst selAtAndPreds) (snd selAtAndPreds))
           _ => case side.rows of
-            SelectedRows sel => Done (DPartialKey side.relation (neMap (.attribute) cols) c sel.at (neMap rowTerm sel.conjuncts))
+            SelectedRows sel => Done (DPartialKey side.relation (neMap (\col => KeyDescCol col.attribute) cols) c sel.at (neMap rowTerm sel.conjuncts))
             AllRows => Done (DKey side.relation (neMap (.attribute) cols) (holdOf over))
         Declined rs => Refused rs
 
@@ -4716,11 +4792,15 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
       DProbedTuple r c at pr => tupleEntry RProbedTuple x.disclosure r c at pr
       DProvedDenial => Done (MkConstraintEntry RProvedDenial x.disclosure)
       DDenial hd auth body => Done (MkConstraintEntry (RDenial hd auth body) x.disclosure)
-      DPartialKey r cols c at sel => andThen (relationSlot h ds r) (\ri =>
-        andThen (slotsOfNames (index ri rels).heading cols) (\cs =>
-          mapOutcome (\t => MkConstraintEntry (RPartialKey ri cs t) x.disclosure)
+      DPartialKey r terms c at sel => andThen (relationSlot h ds r) (\ri =>
+        let oneTerm : KeyTermDesc -> Outcome (RawKeyTerm (Arity (index ri rels).heading))
+            oneTerm (KeyDescCol col) = mapOutcome RKeyCol (slotOf (index ri rels).heading col)
+            oneTerm (KeyDescSumField col tg fl) = mapOutcome (\j => RKeySumField j tg fl) (slotOf (index ri rels).heading col) in
+        andThen (oneTerm terms.neHead) (\t0 =>
+        andThen (gatherAll oneTerm terms.neTail) (\ts =>
+          mapOutcome (\t => MkConstraintEntry (RPartialKey ri (MkNonEmpty t0 ts) t) x.disclosure)
             (typeRowPredicate res (MkTermFaults (\a => UnknownAttribute (OfDecl (relQ ri)) a NoNearest) (TupleNotRowLocal c)) (relQ ri)
-               (index ri rels).heading (MkDeclPath DeclConstraint c) (ConjunctArray at sel))))
+               (index ri rels).heading (MkDeclPath DeclConstraint c) (ConjunctArray at sel)))))
       DSequence sq => case findFirst (\n => n.constraint == x.slot) natives of
         Missing => ice (Missed (LookupMember MInclusion WholeInstallation))
         Found n => andThen (orderingAt (index n.child rels) sq.ordering) (\p =>

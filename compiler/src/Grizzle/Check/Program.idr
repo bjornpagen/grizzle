@@ -40,6 +40,7 @@ import Grizzle.Check.Schema
 import Grizzle.Schema.Env
 import Grizzle.Check.Resolve
 import Grizzle.Check.Schema.Stamp
+import Grizzle.Check.Schema.Predecessor
 import Grizzle.Check.Schema.SetWise
 import Grizzle.Check.Reads
 import Grizzle.Logical.Expr
@@ -4368,16 +4369,25 @@ buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) branches) =
       let key = map (identNameText . columnName c) (neToList (primaryKey c d))
           cols = neToList sw.columns
           parentAttrs = map (.parentAttribute) cols
-          childAttrs = map (.childAttribute) cols
+          plainChildAttrs : List String
+          plainChildAttrs = concatMap (\pr => case pr.childRead of { AsValue => [pr.childAttribute]; _ => [] }) cols
+          admittedPair : PairedAttributes -> Bool
+          admittedPair pr = case (pr.childRead, pr.parentRead) of
+            (AsValue, AsValue) => True
+            (AsSumField _ _, AsValue) => True
+            _ => False
+          hasPlainKeyPair = any (\pr => case pr.childRead of { AsValue => elem pr.parentAttribute key; _ => False }) cols
           keyOnly = case sw.parentRows of
             EveryRowOf => all (\pr => elem pr.parentAttribute key) cols
             Filtered _ reads => all (\pr => elem pr.parentAttribute key) cols
                                 && all (\(attr, _) => elem attr key) (neToList reads)
-          keyedLockable = case (sw.probes, sw.pairs) of
-            (ProbeBothWays _ _ _, EqualPairs _) =>
-              length (nub parentAttrs) == length parentAttrs
-                && length (nub childAttrs) == length childAttrs
+          keyedLockable = case sw.probes of
+            ProbeBothWays _ _ _ =>
+              all admittedPair cols
+                && length (nub parentAttrs) == length parentAttrs
+                && length (nub plainChildAttrs) == length plainChildAttrs
                 && all (\k => elem k parentAttrs) key
+                && hasPlainKeyPair
             _ => False in
       not (keyOnly || keyedLockable)
 

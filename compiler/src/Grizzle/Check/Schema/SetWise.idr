@@ -329,11 +329,16 @@ sideReads : ResolvedSide -> SideReads
 sideReads s = case s.terms of
   AttributesOnly => ReadsOf (neMap (const AsValue) s.columns)
   WithPredecessor t => ReadsOf (neMap columnRead t.columns)
+  WithSumFields sf => ReadsOf (neMap sumFieldRead sf.columns)
   WithOverlap _ => OverlapSide
+
+-- Whether a side reads a non-plain term (predecessor or sum-arm field).
+readsNonPlain : NonEmpty SideRead -> Bool
+readsNonPlain rs = any (\r => case r of { AsValue => False; AsPredecessor => True; AsSumField _ _ => True }) (neToList rs)
 
 -- Whether a side reads a predecessor.
 readsAPredecessor : NonEmpty SideRead -> Bool
-readsAPredecessor rs = any (\r => case r of { AsPredecessor => True; AsValue => False }) (neToList rs)
+readsAPredecessor rs = any (\r => case r of { AsPredecessor => True; _ => False }) (neToList rs)
 
 ||| An inclusion dependency no native FOREIGN KEY checks unplanned, decided into its commit-time probes, or refused.
 ||| The child's demand is refused only where a probe makes it: where the parent may lose rows. A side reading a
@@ -356,7 +361,7 @@ checkSetWise kl k law refs rule c p =
         let derived = orB (cc == AsDefined) (pc == AsDefined)
             predecessorRefusals : List Refusal
             predecessorRefusals = if derived
-              then (if readsAPredecessor cr then [predecessorAt "from"] else []) ++ (if readsAPredecessor pr then [predecessorAt "to"] else [])
+              then (if readsNonPlain cr then [predecessorAt "from"] else []) ++ (if readsNonPlain pr then [predecessorAt "to"] else [])
               else []
             ownDemand = indexDemandOf p.relation (neMap (.position) p.columns)
             parentDemand = if derived then Accepted ownDemand else demandOf kl refs (rule ++ [AtKey "to"]) c.relation p.relation p
@@ -375,7 +380,7 @@ checkSetWise kl k law refs rule c p =
              [] => case both filters (both parentDemand childDemand) of
                Accepted ((cf, pf), (pd, cd)) =>
                  Accepted (MkSetWiseInclusion k law c.relation p.relation
-                             (if orB (readsAPredecessor cr) (readsAPredecessor pr) then ShiftedPairs
+                             (if orB (readsNonPlain cr) (readsNonPlain pr) then ShiftedPairs
                                 else EqualPairs (zipNe (neMap (.position) c.columns) (neMap (.position) p.columns)))
                              (neMap (\((ca, car), (pa, par)) => MkPairedAttributes ca car pa par) paired)
                              cf pf cc pc (if derived then ProbeDefinitions else probesOfChange pc (parentLock p) pd cd))
@@ -409,6 +414,7 @@ memberOfConstant c p =
   else case c.terms of
     WithOverlap _ => Missing
     WithPredecessor _ => Missing
+    WithSumFields _ => Missing
     AttributesOnly => case c.desc.definition of
       DefinitionBase _ _ attrs => case p.desc.definition of
         DefinitionDerived _ _ (RelValues hd _ tuples) _ => valuesRows attrs hd (map toList tuples)

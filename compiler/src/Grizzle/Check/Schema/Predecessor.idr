@@ -18,10 +18,51 @@ import Grizzle.Check.Schema.Verdict
 
 %default total
 
-||| How a constraint reads one column of its side: as its value, or as its predecessor (the value less one, defined
-||| only above zero, so a row whose value is 0 is no tuple of the side).
+||| How a constraint reads one column of its side: as its value, as its predecessor (the value less one, defined only
+||| above zero, so a row whose value is 0 is no tuple of the side), or as one field of one arm of a sum-typed column
+||| (defined only on rows whose sum column holds that tag).
 public export
-data SideRead = AsValue | AsPredecessor
+data SideRead = AsValue | AsPredecessor | AsSumField Name Name
+
+||| One column of a side reading sum-arm fields: either a plain column or one field of one arm of a sum-typed column.
+public export
+data SumFieldColumn : Type where
+  SumPlainCol : SideColumn -> SumFieldColumn
+  SumArmCol : (attribute : Name) -> (position : Bits32) -> (tagEnum : Name) -> (tag : Name) -> (field : Name) -> (fieldType : TypeDesc) -> SumFieldColumn
+
+||| Whether a column reads a sum-arm field.
+public export
+isSumFieldCol : SumFieldColumn -> Bool
+isSumFieldCol (SumArmCol _ _ _ _ _ _) = True
+isSumFieldCol (SumPlainCol _) = False
+
+||| A sum-field column as the side names it: its underlying column's name and position, and the arm field's type.
+public export
+sumFieldColumnOf : SumFieldColumn -> SideColumn
+sumFieldColumnOf (SumPlainCol c) = c
+sumFieldColumnOf (SumArmCol a pos _ _ _ ft) = MkSideColumn a.text pos ft
+
+||| How a column of a sum-field side is read.
+export
+sumFieldRead : SumFieldColumn -> SideRead
+sumFieldRead (SumPlainCol _) = AsValue
+sumFieldRead (SumArmCol _ _ _ tag fld _) = AsSumField tag fld
+
+||| An admitted side with sum-arm field terms: its columns in the side's order, at least one reading a sum-arm field.
+public export
+record SumFieldSide where
+  constructor MkSumFieldSide
+  columns : NonEmpty SumFieldColumn
+  0 reads : any Predecessor.isSumFieldCol (neToList columns) = True
+
+||| Whether a side's terms hold a sum-arm field term.
+export
+readsSumField : NonEmpty TermDesc -> Bool
+readsSumField ts = any isSF (neToList ts)
+  where
+    isSF : TermDesc -> Bool
+    isSF (TermSumField _ _ _) = True
+    isSF _ = False
 
 ||| One column of a predecessor side: read as itself, or as its predecessor, which only a natural column can be (a
 ||| refinement over natural is no natural: its predecessor need not be of its type, so its predecessor term is refused).
@@ -118,3 +159,61 @@ checkPredecessorTerms rel r at ts =
     Accepted cols => case withPredecessor cols of
       Found side => Accepted side
       Missing => declinedAt at (NotImplemented PredecessorSideWithoutPredecessor)
+
+-- Look up a sum type declaration across schema layers.
+sumTypeIn : List (Nat, SchemaDesc) -> String -> Lookup SumTypeDesc
+sumTypeIn layers n =
+  firstFound (\(_, sc) => findFirst (\st => st.name.text == n) sc.sums) layers
+
+-- One term of a sum-field side resolved against the relation's heading and the schema's declared sums.
+sumTermColumn : List (Nat, SchemaDesc) -> QualName -> List (String, TypeDesc) -> JsonPath -> (Nat, TermDesc)
+             -> Verdict SumFieldColumn
+sumTermColumn layers rel hd p (k, t) =
+  let at = p ++ [AtIndex k] in
+  case t of
+    TermAttribute a => case positionIn hd a.text of
+      Found (i, ty) => Accepted (SumPlainCol (MkSideColumn a.text i ty))
+      Missing => declinedAt at (UnknownAttribute (OfDecl rel) a.text NoNearest)
+    TermSumField a tag fld => case positionIn hd a.text of
+      Missing => declinedAt at (UnknownAttribute (OfDecl rel) a.text NoNearest)
+      Found (i, TypeSum sn) => case sumTypeIn layers sn.text of
+        Missing => declinedAt at (UnknownDeclaration DeclSum sn.text NoNearest)
+        Found st => case findFirst (\arm => arm.tag.text == tag.text) (neToList st.arms) of
+          Missing => declinedAt at (UnknownAttribute (OfDecl rel) tag.text NoNearest)
+          Found arm => case findFirst (\attr => attr.name.text == fld.text) arm.attributes of
+            Missing => declinedAt at (UnknownAttribute (OfDecl rel) fld.text NoNearest)
+            Found attr => Accepted (SumArmCol a i st.tags tag fld attr.type)
+      Found _ => declinedAt at (NotImplemented OverlapBesidePredecessor)
+    TermPred _ => declinedAt at (NotImplemented OverlapBesidePredecessor)
+    TermOverlap _ => declinedAt at (NotImplemented OverlapBesidePredecessor)
+
+-- Verify that no single sum column names two distinct arm tags in the same side.
+sameArmTags : JsonPath -> List (Nat, SumFieldColumn) -> List Refusal
+sameArmTags p cols = go [] cols
+  where
+    go : List (String, String) -> List (Nat, SumFieldColumn) -> List Refusal
+    go _ [] = []
+    go seen ((_, SumPlainCol _) :: rest) = go seen rest
+    go seen ((k, SumArmCol a _ _ tg _ _) :: rest) = case lookupAssoc a.text seen of
+      Found prev => if prev == tg.text then go seen rest
+                    else refuseAt (p ++ [AtIndex k]) (NotImplemented OverlapBesidePredecessor) :: go seen rest
+      Missing => go ((a.text, tg.text) :: seen) rest
+
+withSumField : (cols : NonEmpty SumFieldColumn) -> Lookup SumFieldSide
+withSumField cols with (any Predecessor.isSumFieldCol (neToList cols)) proof reads
+  _ | True = Found (MkSumFieldSide cols reads)
+  _ | False = Missing
+
+||| Resolves a side's terms when one reads a sum-arm field: each attribute and arm field known, no conflicting tags on
+||| the same sum column, refused at its term otherwise.
+export
+checkSumFieldTerms : List (Nat, SchemaDesc) -> (relation : QualName) -> RelationDesc -> (at : JsonPath)
+                  -> NonEmpty TermDesc -> Verdict SumFieldSide
+checkSumFieldTerms layers rel r at ts =
+  case allAccepted (neMap (sumTermColumn layers rel (headingOf r) at) (indexedNe ts)) of
+    Declined rs => Declined rs
+    Accepted cols => case sameArmTags at (neToList (indexedNe cols)) of
+      (r0 :: more) => Declined (MkNonEmpty r0 more)
+      [] => case withSumField cols of
+        Found side => Accepted side
+        Missing => declinedAt at (NotImplemented PredecessorSideWithoutPredecessor)

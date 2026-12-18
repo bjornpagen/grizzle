@@ -619,10 +619,10 @@ partialKeysOn s rg = concatMap one (declarations (envOf s) KConstraint)
   where
     one : Decl (envOf s) KConstraint -> List (Index s)
     one k = case constraintRole s k of
-      PartialKeyOf q cols sel => case decEq q rg of
-        Yes _ => case selectionBounds s q sel of
-          Found bs => [MkIndex q cols (PartialKeyIndex k bs)]
-          Missing => []
+      PartialKeyOf q terms sel => case decEq q rg of
+        Yes _ => case (allPlainKeyTerms terms, selectionBounds s q sel) of
+          (Found cols, Found bs) => [MkIndex q cols (PartialKeyIndex k bs)]
+          _ => []
         No _ => []
       -- a hierarchy's slots over its members (its partial unique index, Ddl.Objects.partialKeyIndexes)
       HierarchyOf h => case decEq h.relation rg of

@@ -97,6 +97,8 @@ regionShape from lets outer v =
     ofRow (ViewSlot _ _) = True
     ofRow (ViewConst _ _ _) = True
     ofRow (ViewApp _ _ _ args) = allOfRow args
+    ofRow (ViewSumTag _ x) = ofRow x
+    ofRow (ViewSumField x _ _ _) = ofRow x
     ofRow _ = False
     allOfRow [] = True
     allOfRow (a :: as) = andB (ofRow a) (allOfRow as)
@@ -106,6 +108,8 @@ regionShape from lets outer v =
     headLineage : (Nat -> Nat -> List ColRef) -> Nat -> ViewTerm r -> Lookup (Nat, List ColRef)
     headLineage refs k (ViewSlot i c) = Found (k, refs i c)
     headLineage _ k t@(ViewApp _ _ _ _) = if ofRow t then Found (k, []) else Missing
+    headLineage _ k t@(ViewSumTag _ _) = if ofRow t then Found (k, []) else Missing
+    headLineage _ k t@(ViewSumField _ _ _ _) = if ofRow t then Found (k, []) else Missing
     headLineage _ _ _ = Missing
 
 mutual

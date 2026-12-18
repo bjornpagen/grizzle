@@ -540,6 +540,8 @@ mutual
   viewSlots (ViewParam _ _) = Found []
   viewSlots (ViewClaim _) = Found []
   viewSlots (ViewApp _ _ _ as) = viewsSlots as
+  viewSlots (ViewSumTag _ x) = viewSlots x
+  viewSlots (ViewSumField x _ _ _) = viewSlots x
   viewSlots (ViewOpaque _) = Missing
 
   viewsSlots : List (ViewTerm r) -> Lookup (List (Nat, Nat))
@@ -554,19 +556,27 @@ lookupAll f (x :: xs) = case (f x, lookupAll f xs) of
   (Found y, Found ys) => Found (y :: ys)
   _ => Missing
 
-||| Pure functional-dependency rules from congruent immutable applications (`TOpaque (ViewApp ...)`): once every slot
+isCongruentView : ViewTerm r -> Bool
+isCongruentView (ViewApp _ _ _ _) = True
+isCongruentView (ViewSumTag _ _) = True
+isCongruentView (ViewSumField _ _ _ _) = True
+isCongruentView _ = False
+
+||| Pure functional-dependency rules from congruent immutable applications (`TOpaque (ViewApp / ViewSumTag / ViewSumField ...)`): once every slot
 ||| class an application reads is determined, the application's own class is determined too.
 appRules : (Bits32 -> Bits32) -> List (AtomInfo r) -> List (Bits32, (Term r)) -> List Rule
 appRules root infos nodes = concatMap one nodes
   where
     one : (Bits32, (Term r)) -> List Rule
-    one (n, TOpaque v@(ViewApp _ _ _ _)) = case viewSlots v of
-      Found ss => case lookupAll (\(a, c) => slotNodeOf infos (cast a) (cast c)) ss of
-        Found sns => case distinct (map root sns) of
-          [] => []
-          deps@(_ :: _) => [MkRule PureFn deps [root n]]
+    one (n, TOpaque v) =
+      if isCongruentView v then case viewSlots v of
+        Found ss => case lookupAll (\(a, c) => slotNodeOf infos (cast a) (cast c)) ss of
+          Found sns => case distinct (map root sns) of
+            [] => []
+            deps@(_ :: _) => [MkRule PureFn deps [root n]]
+          Missing => []
         Missing => []
-      Missing => []
+      else []
     one _ = []
 
 data SlotAtoms = NoSlots | OneAtom Bits32 | MultipleOrOpaque
@@ -585,6 +595,8 @@ mutual
   viewSlotAtoms (ViewParam _ _) = NoSlots
   viewSlotAtoms (ViewClaim _) = NoSlots
   viewSlotAtoms (ViewApp _ _ _ as) = viewsSlotAtoms as
+  viewSlotAtoms (ViewSumTag _ x) = viewSlotAtoms x
+  viewSlotAtoms (ViewSumField x _ _ _) = viewSlotAtoms x
   viewSlotAtoms (ViewOpaque _) = MultipleOrOpaque
 
   viewsSlotAtoms : List (ViewTerm r) -> SlotAtoms
@@ -598,9 +610,11 @@ atomAppClasses : (Bits32 -> Bits32) -> List (Bits32, (Term r)) -> TotalMap Bits3
 atomAppClasses root nodes = foldl add emptyMap nodes
   where
     add : TotalMap Bits32 (List ClassId) -> (Bits32, (Term r)) -> TotalMap Bits32 (List ClassId)
-    add m (n, TOpaque v@(ViewApp _ _ _ _)) = case viewSlotAtoms v of
-      OneAtom outer => insertMap outer (MkClassId (root n) :: entriesAt outer m) m
-      _ => m
+    add m (n, TOpaque v) =
+      if isCongruentView v then case viewSlotAtoms v of
+        OneAtom outer => insertMap outer (MkClassId (root n) :: entriesAt outer m) m
+        _ => m
+      else m
     add m _ = m
 
 ||| The rules numbered, and each class's rules waiting on it (the rule beside its number, so no rule is looked up again).
@@ -824,6 +838,8 @@ mutual
   viewFixed (ViewSlot _ _) = False
   viewFixed (ViewOpaque _) = False
   viewFixed (ViewApp _ _ _ as) = viewsFixed as
+  viewFixed (ViewSumTag _ x) = viewFixed x
+  viewFixed (ViewSumField x _ _ _) = viewFixed x
   viewFixed _ = True
 
   viewsFixed : List (ViewTerm r) -> Bool
@@ -847,6 +863,8 @@ readView (ViewConst SpellingOnly t v) = TermRead (TFixed (FConst (Syntactic t v)
 readView (ViewParam n t) = TermRead (TFixed (FParam n t))
 readView (ViewClaim c) = TermRead (TFixed (FClaim (claimDeclaration c) (claimField c)))
 readView v@(ViewApp _ _ _ _) = TermRead (appTerm v)
+readView v@(ViewSumTag _ _) = TermRead (appTerm v)
+readView v@(ViewSumField _ _ _ _) = TermRead (appTerm v)
 readView v@(ViewOpaque _) = TermRead (TOpaque v)
 
 ||| The columns of a region's atoms, counted: the first node of the next atom (rule order).

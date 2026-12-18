@@ -684,19 +684,27 @@ indexName s ix@(MkIndex r _ kind) =
     trgmDefinitionOf l t col =
       bytesFromUtf8 (identNameText l ++ "." ++ identNameText t ++ "(" ++ identNameText col ++ " gin_trgm_ops)")
 
-||| A unique index over a base relation's selected rows: CREATE UNIQUE INDEX <name> ON <table> (<columns>) WHERE <selection>,
+||| A unique index over a base relation's selected rows: CREATE UNIQUE INDEX <name> ON <table> (<keys>) WHERE <selection>,
 ||| named as its constraint (ConstraintName.uniqueIndexIdent), so a duplicate among the selected rows is 23505 under that name
-||| and rows outside the selection may repeat its columns.
+||| and rows outside the selection may repeat its terms. Each term is either a plain column or an extracted sum-arm field
+||| expression.
 partialKeyIndex : (s : CheckedSchema) -> (CatalogRender (rosterOf (envOf s))) -> SqlIdent
-               -> (r : Decl (envOf s) KRelation) -> NonEmpty (Column s r) -> TupleCheck {r = rosterOf (envOf s)} (heading (envOf s) r)
+               -> (r : Decl (envOf s) KRelation) -> NonEmpty (KeyTerm s r) -> TupleCheck {r = rosterOf (envOf s)} (heading (envOf s) r)
                -> Outcome IndexObj
-partialKeyIndex s render n r cols sel =
+partialKeyIndex s render n r terms sel =
   let q = declName (envOf s) r
-      keys = neMap (\i => KeyColumn i DefaultOpClass SortAsc) (columnIdents s cols) in
+      defRender = definitional render in
   andThen (user q.schema.schemaText) (\l => andThen (user q.name.userNameText) (\t =>
+  andThen (keyOf defRender terms.neHead) (\k0 =>
+  andThen (traverseO (keyOf defRender) terms.neTail) (\ks =>
   andThen (tupleCheckSql render (heading (envOf s) r) sel) (\pred =>
-    unique n (spellIn (UserSchema l) (UserRelation t)) keys (Partial pred))))
+    unique n (spellIn (UserSchema l) (UserRelation t)) (MkNonEmpty k0 ks) (Partial pred))))))
   where
+    keyOf : CatalogRender (rosterOf (envOf s)) -> KeyTerm s r -> Outcome IndexKey
+    keyOf _ (KeyCol c) = Done (KeyColumn (spell (UserColumn (columnName s c))) DefaultOpClass SortAsc)
+    keyOf rd (KeySumField c tg fl) =
+      mapOutcome (\e => KeyExpr e DefaultOpClass)
+        (rd.catSums.sumField (columnType s c) (EUnqualCol (rd.catAttribute (Authored (columnName s c)))) tg fl)
     unique : SqlIdent -> QualIdent -> NonEmpty IndexKey -> IndexRows -> Outcome IndexObj
     unique n tq ks rows with ((neLength ks + length (the (List SqlIdent) []) <= 32)) proof p
       _ | True  = Done (MkIndexObj n tq (BtreeIndex UniqueIndex ks [] p) rows)
@@ -710,7 +718,7 @@ partialKeyIndexes s render = mapOutcome concat (traverseO perRelation (declarati
     one : (r : Decl (envOf s) KRelation) -> UniqueIndex s r -> Outcome (List IndexObj)
     one r ix = case ix.rows of
       UniqueOverEvery => Done []
-      UniqueOverSelected sel => andThen (uniqueIndexIdent s r ix) (\n => mapOutcome (\i => [i]) (partialKeyIndex s render n r ix.columns sel))
+      UniqueOverSelected sel => andThen (uniqueIndexIdent s r ix) (\n => mapOutcome (\i => [i]) (partialKeyIndex s render n r ix.terms sel))
     perRelation : Decl (envOf s) KRelation -> Outcome (List IndexObj)
     perRelation r = mapOutcome concat (traverseO (one r) (uniqueIndexesOf s r))
 

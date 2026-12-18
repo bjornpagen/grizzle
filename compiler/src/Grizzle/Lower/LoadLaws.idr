@@ -338,19 +338,26 @@ loadLaws cs cat ins probes =
       where
         oneIndex : (rg : Decl (envOf cs) KRelation) -> heading (envOf cs) rg = w.targetHeading -> NonEmpty SqlIdent
                 -> UniqueIndex cs rg -> Outcome (List (Law R))
-        oneIndex rg prf ks ix =
-          let cols = neMap columnPos ix.columns in
-          if coversPrimary w.key cols then Done []
-          else case ix.origin of
-            UniquePrimary => Done []
-            UniqueImplied _ => Done []
-            UniqueDeclared _ u =>
-              andThen (uniqueOf cs rg u) (\n => mapOutcome (\l => [l]) (keyLaw hw w ks n [] cols))
-            UniqueSelected k => case ix.rows of
-              UniqueOverEvery =>
-                andThen (declaredKeyIdent cs rg k) (\n => mapOutcome (\l => [l]) (keyLaw hw w ks n [] cols))
-              UniqueOverSelected t =>
-                andThen (declaredKeyIdent cs rg k) (\n => mapOutcome (\l => [l]) (keyLaw hw w ks n [rewrite sym prf in tupleCheckPred t] cols))
+        oneIndex rg prf ks ix = case ix.origin of
+          UniquePrimary => Done []
+          UniqueImplied _ => Done []
+          UniqueDeclared _ u =>
+            let cols = neMap columnPos u.columns in
+            if coversPrimary w.key cols then Done []
+            else andThen (uniqueOf cs rg u) (\n => mapOutcome (\l => [l]) (keyLaw hw w ks n [] cols))
+          UniqueSelected k =>
+            let plainCols : List Nat
+                plainCols = concatMap (\kt => case kt of { KeyCol col => [columnPos col]; KeySumField _ _ _ => [] }) (neToList ix.terms) in
+            if all (\pk => elem pk plainCols) (neToList w.key) then Done []
+            else case allPlainKeyTerms ix.terms of
+              Missing => Refused (MkNonEmpty (MkRefusal (InDescription []) (NotImplemented LoadWrite)) [])
+              Found cols =>
+                let colPos = neMap columnPos cols in
+                case ix.rows of
+                  UniqueOverEvery =>
+                    andThen (declaredKeyIdent cs rg k) (\n => mapOutcome (\l => [l]) (keyLaw hw w ks n [] colPos))
+                  UniqueOverSelected t =>
+                    andThen (declaredKeyIdent cs rg k) (\n => mapOutcome (\l => [l]) (keyLaw hw w ks n [rewrite sym prf in tupleCheckPred t] colPos))
 
     atInsert : Ins R -> Outcome (List (Law R))
     atInsert w = case w of

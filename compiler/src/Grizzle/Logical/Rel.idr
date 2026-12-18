@@ -974,6 +974,8 @@ data ViewTerm : (0 r : Roster) -> Type where
   ViewClaim : (ClaimSpec r) -> (ViewTerm r)
   ViewApp : (f : (ScalarFn r)) -> (0 immutable : fnStability f = IsImmutable) -> (0 congruent : fnCongruence f = Congruent)
          -> List (ViewTerm r) -> (ViewTerm r)
+  ViewSumTag : (ScalarTy r) -> (ViewTerm r) -> (ViewTerm r)
+  ViewSumField : (ViewTerm r) -> (handle : String) -> (field : String) -> (ScalarTy r) -> (ViewTerm r)
   ViewOpaque : (ExprKey r) -> (ViewTerm r)
 
 viewTag : (ViewTerm r) -> Nat
@@ -983,7 +985,9 @@ viewTag (ViewConst _ _ _) = 2
 viewTag (ViewParam _ _) = 3
 viewTag (ViewClaim _) = 4
 viewTag (ViewApp _ _ _ _) = 5
-viewTag (ViewOpaque _) = 6
+viewTag (ViewSumTag _ _) = 6
+viewTag (ViewSumField _ _ _ _) = 7
+viewTag (ViewOpaque _) = 8
 
 identityRank : LitIdentity -> Nat
 identityRank ValueClass = 0
@@ -1002,6 +1006,9 @@ mutual
   viewCompare (ViewClaim c) (ViewClaim d) =
     thenCompare (compare (claimDeclaration c) (claimDeclaration d)) (compare (claimField c) (claimField d))
   viewCompare (ViewApp f _ _ as) (ViewApp g _ _ bs) = thenCompare (compare f g) (viewsCompare as bs)
+  viewCompare (ViewSumTag t a) (ViewSumTag u b) = thenCompare (compare t u) (viewCompare a b)
+  viewCompare (ViewSumField a h f t) (ViewSumField b i g u) =
+    thenCompare (viewCompare a b) (thenCompare (compare h i) (thenCompare (compare f g) (compare t u)))
   viewCompare (ViewOpaque k) (ViewOpaque l) = compare k l
   viewCompare x y = compare (viewTag x) (viewTag y)
 
@@ -1066,6 +1073,8 @@ mutual
     _ | IsImmutable with (fnCongruence f) proof congruent
       _ | Congruent = ViewApp f immutable congruent (viewArgs n as)
       _ | ObservesRepresentation = ViewOpaque (exprKey e)
+  viewTerm n (ESumTag t x) = ViewSumTag t (viewTerm n x)
+  viewTerm n (ESumField x h f t) = ViewSumField (viewTerm n x) (sumNameText h) (sumNameText f) t
   viewTerm _ e = ViewOpaque (exprKey e)
 
   viewArgs : (n : Nat) -> Args {r} ctx ts -> List (ViewTerm r)

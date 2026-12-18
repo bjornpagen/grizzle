@@ -1784,19 +1784,16 @@ lockedKeyings s = concatMap keying
       ColFound t _ => Found (spellTy (envOf s) t)
       ColMissing => Missing
 
-    byValue : ProbePair -> Bool
-    byValue (MkProbePair _ AsValue _ AsValue) = True
-    byValue _ = False
+    plainPair : SetWiseCheck s -> ProbePair -> List (Nat, Nat)
+    plainPair k (MkProbePair ca AsValue pa AsValue) = case (slotAt (checkParent k) pa, slotAt (checkChild k) ca) of
+      (Found pt, Found ct) => if pt == ct then [(ca, pa)] else []
+      _ => []
+    plainPair _ _ = []
 
     keyed : SetWiseCheck s -> List LockedKeying
-    keyed k =
-      let pairs = pairedPositions k in
-      case (neFound (slotAt (checkParent k) . snd) pairs, neFound (slotAt (checkChild k) . fst) pairs) of
-        (Found ps, Found cs) =>
-          if andB (neToList ps == neToList cs) (all byValue (neToList (probePairs k)))
-            then [MkLockedKeying (setWiseRef k) (declName (envOf s) (checkChild k)) (declName (envOf s) (checkParent k)) pairs]
-            else []
-        _ => []
+    keyed k = case concatMap (plainPair k) (neToList (probePairs k)) of
+      (p0 :: ps) => [MkLockedKeying (setWiseRef k) (declName (envOf s) (checkChild k)) (declName (envOf s) (checkParent k)) (MkNonEmpty p0 ps)]
+      [] => []
 
     keying : SetWiseCheck s -> List LockedKeying
     keying k = case checkObligation k of
@@ -1880,7 +1877,7 @@ keyColumns s checks r =
   where
     uniqueCols : UniqueIndex s r -> List Nat
     uniqueCols ix =
-      map columnPos (neToList ix.columns)
+      map columnPos (neToList (uniqueColumns ix))
         ++ (case ix.rows of
               UniqueOverEvery => []
               UniqueOverSelected tc => map snd (exprCols (tupleCheckPred tc)))
