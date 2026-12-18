@@ -525,7 +525,44 @@ export const CloudflareDb = Object.freeze({
 		isolate: CloudflareIsolate<L>,
 		request: CloudflareRequest
 	): Layer.Layer<QueryDb<L>> =>
-		Layer.succeed(QueryDb.of(isolate.login.name), CloudflareDb.session(isolate, request))
+		Layer.succeed(QueryDb.of(isolate.login.name), CloudflareDb.session(isolate, request)),
+	/**
+	 * One invocation's layer for a write-only den flow (`loadConnections === 0`) on Workers over Hyperdrive: provides
+	 * `QueryDb` for queries and writes plus a `CopyDb` that refuses COPY locally, satisfying `den.FlowEnv<L>`. Dies if
+	 * the login declares `loadConnections > 0`, since Hyperdrive serves no COPY.
+	 */
+	flowLayer: <L extends string>(
+		isolate: CloudflareIsolate<L>,
+		request: CloudflareRequest
+	): Layer.Layer<QueryDb<L> | CopyDb<L>> =>
+		Layer.effectContext(
+			Effect.suspend(() => {
+				if (isolate.login.loadConnections > 0) {
+					return Effect.die(
+						`CloudflareDb.flowLayer: login ${isolate.login.name} declares ${isolate.login.loadConnections} load connections, and Hyperdrive serves no COPY`
+					)
+				}
+				const query = CloudflareDb.session(isolate, request)
+				const copy: Session = {
+					...query,
+					transport: {
+						...query.transport,
+						acquire: Effect.fail(
+							new Unavailable({
+								retry: "safe",
+								phase: "connect",
+								detail: "Hyperdrive serves no COPY"
+							})
+						)
+					}
+				}
+				return Effect.succeed(
+					Context.make(QueryDb.of(isolate.login.name), query).pipe(
+						Context.add(CopyDb.of(isolate.login.name), copy)
+					)
+				)
+			})
+		)
 })
 
 /**

@@ -11,27 +11,28 @@
  */
 
 import {
-	isNumber,
-	isObject,
-	jsonNumber,
-	jsonObject,
-	readJson,
-	writeJson
-} from "@bjornpagen/grizzle-text/json"
-import {
 	Array as Arr,
 	Context,
 	Data,
 	Effect,
 	Exit,
+	Layer,
 	type ManagedRuntime,
 	Option,
 	Record as Rec,
 	Redacted,
-	Result,
 	String as Str
 } from "effect"
+import {
+	DenQueue,
+	type DeliveryMetadata,
+	dispatchWake,
+	encodeWake,
+	type WakeRequest
+} from "#run/den-wake.ts"
 import type * as den from "#run/den.ts"
+
+export type { DeliveryMetadata as MessageMetadata } from "#run/den-wake.ts"
 
 /** The one topic den's wakes travel on: one consumer group, one consumer function. */
 export const TOPIC = "den-wakes"
@@ -113,12 +114,6 @@ export type BatchSendResult =
 			readonly retryable: boolean
 	  }
 
-/** A delivery's metadata, as the queue hands it to the consumer. */
-export interface MessageMetadata {
-	readonly messageId: string
-	readonly deliveryCount: number
-}
-
 /** What the consumer answers a delivery it could not handle: den acknowledges it (the cron rings the flow again). */
 export interface RetryAnswer {
 	readonly acknowledge: true
@@ -131,7 +126,7 @@ export interface Queue {
 		messages: ReadonlyArray<BatchSendMessage>
 	) => Promise<ReadonlyArray<BatchSendResult>>
 	readonly handleCallback: (
-		handler: (payload: string, metadata: MessageMetadata) => Promise<void>,
+		handler: (payload: string, metadata: DeliveryMetadata) => Promise<void>,
 		options: {
 			readonly visibilityTimeoutSeconds: number
 			readonly retry: () => RetryAnswer
@@ -159,25 +154,14 @@ export const text = {
 export const messageOf = (
 	wake: den.Wake<string>,
 	delaySeconds: number
-): Effect.Effect<ReadonlyArray<BatchSendMessage>> => {
-	if (!Number.isFinite(wake.minuteMillis)) {
-		return Effect.die(`den wake minuteMillis is not finite: ${wake.minuteMillis}`)
-	}
-	const payload = writeJson(
-		jsonObject([
-			["flow", wake.flow],
-			["minuteMillis", jsonNumber(String(wake.minuteMillis))]
-		])
-	)
-	const idempotencyKey = `${wake.flow}:${wake.minuteMillis}`
-	return Effect.succeed(
+): Effect.Effect<ReadonlyArray<BatchSendMessage>> =>
+	Effect.map(encodeWake(wake), ({ payload, idempotencyKey }) =>
 		delaySeconds > maxDelaySeconds
 			? []
 			: delaySeconds > 0
 				? [{ payload, idempotencyKey, delaySeconds }]
 				: [{ payload, idempotencyKey }]
 	)
-}
 
 /** A send the queue did not take; logged, never failing the caller: the cron rings the flow at its next tick. */
 class SendFailed extends Data.TaggedError("SendFailed")<{ readonly cause: unknown }> {}
@@ -186,9 +170,7 @@ class SendFailed extends Data.TaggedError("SendFailed")<{ readonly cause: unknow
  * Rings `wakes` on the queue, each after its delay, in batches of at most `batchMessages`. A wake the queue does not
  * take is logged and dropped: the cron's next tick rings its flow.
  */
-export const ring = (
-	wakes: ReadonlyArray<{ readonly wake: den.Wake<string>; readonly delaySeconds: number }>
-): Effect.Effect<void, never, VercelQueue> =>
+export const ring = (wakes: ReadonlyArray<WakeRequest>): Effect.Effect<void, never, VercelQueue> =>
 	Effect.gen(function* () {
 		const queue = yield* VercelQueue
 		const made = yield* Effect.forEach(wakes, (w) => messageOf(w.wake, w.delaySeconds))
@@ -225,31 +207,23 @@ export const ring = (
 		)
 	})
 
-/** Reads a delivered wake's JSON text: an object with a string `flow` and a finite numeric `minuteMillis`. */
-const readWake = (
-	payload: string
-): Result.Result<{ readonly flow: string; readonly minuteMillis: number }, string> => {
-	const read = readJson(payload)
-	if (read.tag === "Refused") {
-		return Result.fail(read.fault.fault)
-	}
-	if (!isObject(read.value)) {
-		return Result.fail("a wake is a JSON object")
-	}
-	const flow = read.value.members.get("flow")
-	if (typeof flow !== "string") {
-		return Result.fail("a wake's flow is a string")
-	}
-	const minute = read.value.members.get("minuteMillis")
-	if (minute === undefined || !isNumber(minute)) {
-		return Result.fail("a wake's minuteMillis is a number")
-	}
-	const minuteMillis = Number(minute.text)
-	if (!Number.isFinite(minuteMillis)) {
-		return Result.fail("a wake's minuteMillis is finite")
-	}
-	return Result.succeed({ flow, minuteMillis })
-}
+/** Provides the unified `DenQueue` service over the deployment's `VercelQueue`. */
+export const denQueueLayer: Layer.Layer<DenQueue, never, VercelQueue> = VercelQueue.pipe(
+	Effect.map((queue) => ({
+		ring: (wakes: ReadonlyArray<WakeRequest>) =>
+			Effect.provideService(ring(wakes), VercelQueue, queue)
+	})),
+	(built) => Layer.effect(DenQueue, built)
+)
+
+/** Provides both `VercelQueue` and the unified `DenQueue` service from a Vercel queue client. */
+export const layer = (queue: Queue): Layer.Layer<VercelQueue | DenQueue> =>
+	Layer.merge(
+		Layer.succeed(VercelQueue, queue),
+		Layer.succeed(DenQueue, {
+			ring: (wakes) => Effect.provideService(ring(wakes), VercelQueue, queue)
+		})
+	)
 
 /**
  * The consumer route: each delivery decoded as a wake and served by its own flow's serve (`serves`, one a flow of the
@@ -265,39 +239,10 @@ export const consumer = <F extends string, A, E, R, ER>(
 	Effect.gen(function* () {
 		const app = yield* runtime.contextEffect
 		const queue = Context.get(app, VercelQueue)
-		const isFlow = (flow: string): flow is F => Arr.some(Rec.keys(serves), (k) => k === flow)
-		const served = (wake: { readonly flow: string; readonly minuteMillis: number }) => {
-			const flow = wake.flow
-			return isFlow(flow)
-				? serves[flow](wake.minuteMillis).pipe(
-						Effect.matchEffect({
-							onFailure: (error) =>
-								Effect.logWarning("a den wake failed; acknowledged, the cron rings its flow", {
-									wake,
-									error: String(error)
-								}),
-							onSuccess: () => Effect.logDebug("den wake served", { wake })
-						})
-					)
-				: Effect.logWarning("a den wake of no flow of this app, acknowledged", { wake })
-		}
-		const delivered = (payload: string, metadata: MessageMetadata): Effect.Effect<void, never, R> =>
-			Effect.fromResult(readWake(payload)).pipe(
-				Effect.matchEffect({
-					onFailure: (issue) =>
-						Effect.logWarning("a delivery that is no den wake, acknowledged", {
-							issue
-						}),
-					onSuccess: served
-				}),
-				Effect.catchCause((cause) =>
-					Effect.logError("den died serving a wake; acknowledged, the cron rings its flow", cause)
-				),
-				Effect.annotateLogs({
-					messageId: metadata.messageId,
-					deliveryCount: metadata.deliveryCount
-				})
-			)
+		const delivered = (
+			payload: string,
+			metadata: DeliveryMetadata
+		): Effect.Effect<void, never, R> => dispatchWake(serves, payload, metadata)
 		return queue.handleCallback(
 			(payload, metadata) => runtime.runPromise(delivered(payload, metadata)),
 			{ visibilityTimeoutSeconds: functionLifetimeSeconds, retry: () => ({ acknowledge: true }) }
