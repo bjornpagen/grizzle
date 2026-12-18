@@ -4,9 +4,15 @@ import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Database, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, FileSystem, String as Str } from "effect"
+import { Array as Arr, Effect, FileSystem, Option, String as Str } from "effect"
 import { installerPassword, makeInstaller } from "#test/pg/adopt/adopt.fixtures.ts"
-import { copied, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
+import {
+	copied,
+	dropRoles,
+	grizzle,
+	migrateAcrossObservedContention,
+	rows
+} from "#test/pg/cli/cli.fixtures.ts"
 
 /**
  * The CPU one template build of an empty database may take.
@@ -118,8 +124,32 @@ const crossing = (checkoutRoot: string, member: Parameters<typeof grizzle>[3], d
 				assert.deepEqual(yield* sql('SELECT id FROM "Variants"."Entry"'), [])
 			}
 			yield* change("3::int2,NULL::text,NULL::int2")
-			const moved = yield* apply()
+			/** Distinct phase 0 transactions seen waiting for the same relation lock. */
+			const waits = new Set<string>()
+			const moved = yield* migrateAcrossObservedContention(
+				member,
+				database,
+				'LOCK TABLE "Variants"."Entry" IN SHARE UPDATE EXCLUSIVE MODE',
+				(holder) =>
+					Effect.map(
+						Effect.promise(() =>
+							holder.query<{ virtualtransaction: string }>(`SELECT virtualtransaction FROM pg_locks
+					WHERE relation = '"Variants"."Entry"'::regclass
+					AND database = (SELECT oid FROM pg_database WHERE datname=current_database())
+					AND mode='ShareUpdateExclusiveLock' AND NOT granted`)
+						),
+						(xs) => {
+							for (const row of xs.rows) {
+								waits.add(row.virtualtransaction)
+							}
+							return waits.size >= 2 ? Option.some(true as const) : Option.none()
+						}
+					),
+				run(["migrate", "grizzle.config.ts", "--lock-wait", "8"]),
+				installer
+			)
 			assert.equal(moved.status, 0, Arr.join(moved.lines, "; "))
+			assert.ok(waits.size >= 2, "phase 0 retried after a lock refusal")
 			assert.deepEqual(
 				yield* sql(
 					`SELECT id,(outcome).c__0,cardinality((outcome).c__1),cardinality((outcome).c__2) FROM "Variants"."Entry" ORDER BY id`

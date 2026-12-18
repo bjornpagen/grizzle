@@ -2056,6 +2056,40 @@ const inspectParallelFolder = (
 	})
 
 /**
+ * Only the crossing's two coordinator transactions can signal a retryable lock refusal.
+ * Each has already rolled back before we sleep. Share migrate's original deadline across
+ * both, never repeating a committed fence, a worker, or a commit of unknown outcome.
+ */
+const withCrossingLock =
+	(until: bigint) =>
+	<A>(
+		transaction: (lockTimeoutMillis: number) => Effect.Effect<A, CliError>
+	): Effect.Effect<A, CliError> => {
+		const attempt = (refusals: number): Effect.Effect<A, CliError> =>
+			Effect.gen(function* () {
+				const remaining = until - (yield* Clock.monotonicTimeNanos)
+				const result = yield* Effect.result(transaction(attemptLockTimeoutMillis(remaining)))
+				if (Result.isSuccess(result)) {
+					return result.success
+				}
+				const err = result.failure
+				if (!isRetryableLock(err)) {
+					return yield* err
+				}
+				const now = yield* Clock.monotonicTimeNanos
+				if (now >= until) {
+					if (err.reason._tag === "Busy") {
+						return yield* cliError(new Busy({ root: err.reason.root, refusals: refusals + 1 }))
+					}
+					return yield* err
+				}
+				yield* Effect.sleep(Duration.nanos(retryPauseNanos(refusals, until - now)))
+				return yield* attempt(refusals + 1)
+			})
+		return attempt(0)
+	}
+
+/**
  * `grizzle migrate` with an explicit parallel crossing execution configuration (`pagesPerSlice` and `workerLimit`):
  * non-crossing folders apply in ONE transaction; any pending parallel crossing folder commits earlier non-crossing
  * folders first, runs `applyParallelCrossing`, and then continues with any remaining folders.
@@ -2256,16 +2290,13 @@ const migrateWithCrossingConfig = (
 					}
 					continue
 				}
-				const lockTimeoutMillis = attemptLockTimeoutMillis(
-					until - (yield* Clock.monotonicTimeNanos)
-				)
 				yield* applyParallelCrossing(
 					db,
 					pass.target.root,
 					pass.target.admin.history,
 					pass.target.earlier,
 					pass.target.folder,
-					lockTimeoutMillis,
+					withCrossingLock(until),
 					crossingConfig,
 					openWorker
 				)

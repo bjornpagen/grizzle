@@ -18,14 +18,20 @@
 import { readCanonical, textOf } from "@bjornpagen/grizzle-engine/protocol"
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
-import { awaitFact } from "@bjornpagen/testing/fact"
 import { finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, Fiber, FileSystem, Option, Predicate, String as Str } from "effect"
+import { Array as Arr, Effect, FileSystem, Option, Predicate, String as Str } from "effect"
 import * as Pg from "pg"
-import { asSuperuser, copied, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
+import {
+	asSuperuser,
+	copied,
+	dropRoles,
+	grizzle,
+	migrateAcrossObservedContention,
+	rows
+} from "#test/pg/cli/cli.fixtures.ts"
 
 /**
  * The CPU one template build of an empty database may take.
@@ -98,49 +104,6 @@ const lockHolder = (member: PgMember, database: string, lockSql: string) =>
 		}),
 		(client) => Effect.promise(() => client.query("ROLLBACK").then(() => client.end()))
 	)
-
-/** Runs `runMigrate` while a separate session holds `lockSql` until `ready` observes contention, then releases it. */
-const migrateAcrossObservedContention = <A, E, R>(
-	member: PgMember,
-	database: string,
-	lockSql: string,
-	ready: Effect.Effect<Option.Option<true>>,
-	runMigrate: Effect.Effect<A, E, R>
-): Effect.Effect<A, E, R> =>
-	Effect.gen(function* () {
-		const client = yield* Effect.promise(() => {
-			const c = new Pg.Client({
-				host: member.socket,
-				port: member.port,
-				user: bootstrapSuperuser(),
-				database
-			})
-			return c
-				.connect()
-				.then(() => c.query("BEGIN READ ONLY"))
-				.then(() => c.query(lockSql))
-				.then(() => c)
-		})
-		const release = Effect.promise(() => client.query("ROLLBACK").then(() => client.end()))
-		let done = false
-		const fiber = yield* Effect.forkChild(
-			runMigrate.pipe(
-				Effect.ensuring(
-					Effect.sync(() => {
-						done = true
-					})
-				)
-			)
-		)
-		const readyOrDone = Effect.gen(function* () {
-			if (done) {
-				return Option.some(true as const)
-			}
-			return yield* ready
-		})
-		yield* awaitFact(readyOrDone).pipe(Effect.ensuring(release))
-		return yield* Fiber.join(fiber)
-	})
 
 const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: string) {
 	const fs = yield* FileSystem.FileSystem
@@ -239,8 +202,9 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				member,
 				database,
 				`LOCK TABLE ${targetTable} IN ACCESS SHARE MODE`,
-				retriedDdl,
-				runMigrate(6)
+				() => retriedDdl,
+				runMigrate(6),
+				asSuperuser
 			)
 			assert.equal(
 				recovered.status,
@@ -278,8 +242,9 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				member,
 				database,
 				`LOCK TABLE ${internals}.call_gate IN ACCESS SHARE MODE`,
-				retriedRetirement,
-				runMigrate(5)
+				() => retriedRetirement,
+				runMigrate(5),
+				asSuperuser
 			)
 			assert.equal(
 				retired.status,

@@ -2436,7 +2436,9 @@ export const applyParallelCrossing = (
 	h: AdminHistory,
 	earlier: ReadonlyArray<CrossingFolder>,
 	folder: CrossingFolder,
-	lockTimeoutMillis: number,
+	withLock: <A>(
+		transaction: (lockTimeoutMillis: number) => Effect.Effect<A, CliError>
+	) => Effect.Effect<A, CliError>,
 	config: CrossingExecutionConfig,
 	openWorker: Effect.Effect<Connection, CliError, Scope.Scope>
 ): Effect.Effect<ParallelCrossingReport, CliError> =>
@@ -2456,9 +2458,16 @@ export const applyParallelCrossing = (
 			buildCrossingPlan(at, crossFile.value.text, verifyFile.value.text)
 		)
 		const sourceTables = sourceTablesOf(plan)
-		const rollback = Effect.ignore(runUtility(db, `${root}: rolling back crossing tx`, "ROLLBACK"))
+		const rollback = Effect.gen(function* () {
+			const rolledBack = yield* runUtility(db, `${root}: rolling back crossing tx`, "ROLLBACK")
+			if (rolledBack.command !== "ROLLBACK") {
+				return yield* cliError(
+					new DatabaseFault({ detail: `${root}: crossing ROLLBACK answered ${rolledBack.command}` })
+				)
+			}
+		})
 
-		const beforeSourceWrites = yield* Effect.gen(function* () {
+		const prepare = Effect.fn("crossing.prepare")(function* (lockTimeoutMillis: number) {
 			yield* runUtility(
 				db,
 				`${root}: beginning crossing phase 0`,
@@ -2551,11 +2560,14 @@ export const applyParallelCrossing = (
 				)
 			}
 			return counts
-		}).pipe(Effect.tapError(() => rollback))
+		})
 
+		const beforeSourceWrites = yield* withLock((millis) =>
+			prepare(millis).pipe(Effect.tapError(() => rollback))
+		)
 		const report = yield* executePlanPhases(db, at, plan, config, openWorker)
 
-		yield* Effect.gen(function* () {
+		const finalize = Effect.fn("crossing.finalize")(function* (lockTimeoutMillis: number) {
 			yield* runUtility(
 				db,
 				`${root}: beginning crossing finalize`,
@@ -2663,7 +2675,8 @@ export const applyParallelCrossing = (
 					})
 				)
 			}
-		}).pipe(Effect.tapError(() => rollback))
+		})
 
+		yield* withLock((millis) => finalize(millis).pipe(Effect.tapError(() => rollback)))
 		return report
 	})

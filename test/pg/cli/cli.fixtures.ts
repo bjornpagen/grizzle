@@ -15,11 +15,13 @@ import {
 	parseJson
 } from "@bjornpagen/grizzle-oracle/json"
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { awaitFact } from "@bjornpagen/testing/fact"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import type { PgMember } from "@bjornpagen/testing/resources"
 import {
 	Array as Arr,
 	Effect,
+	Fiber,
 	FileSystem,
 	Option,
 	Record as Rec,
@@ -36,6 +38,48 @@ const config = (member: PgMember, database: string): Pg.ClientConfig => ({
 	database,
 	types: { getTypeParser: () => (text: string) => text }
 })
+
+/** Runs `runMigrate` while a separate session holds `lockSql` until `ready` observes contention, then releases it. */
+export const migrateAcrossObservedContention = <A, E, R>(
+	member: PgMember,
+	database: string,
+	lockSql: string,
+	ready: (holder: Pg.Client) => Effect.Effect<Option.Option<true>>,
+	runMigrate: Effect.Effect<A, E, R>,
+	runner: Runner
+): Effect.Effect<A, E, R> =>
+	Effect.gen(function* () {
+		const client = yield* Effect.promise(() => {
+			const c = new Pg.Client({
+				...config(member, database),
+				...(runner.kind === "installer" ? { user: runner.role, password: runner.password } : {})
+			})
+			return c
+				.connect()
+				.then(() => c.query(runner.kind === "installer" ? "BEGIN" : "BEGIN READ ONLY"))
+				.then(() => c.query(lockSql))
+				.then(() => c)
+		})
+		const release = Effect.promise(() => client.query("ROLLBACK").then(() => client.end()))
+		let done = false
+		const fiber = yield* Effect.forkChild(
+			runMigrate.pipe(
+				Effect.ensuring(
+					Effect.sync(() => {
+						done = true
+					})
+				)
+			)
+		)
+		const readyOrDone = Effect.gen(function* () {
+			if (done) {
+				return Option.some(true as const)
+			}
+			return yield* ready(client)
+		})
+		yield* awaitFact(readyOrDone).pipe(Effect.ensuring(release))
+		return yield* Fiber.join(fiber)
+	})
 
 /** Each row's cells joined by `|`, of a statement run as the superuser on the database, after the session's `setup`. */
 const rowsAfter = (
