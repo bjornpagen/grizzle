@@ -104,6 +104,7 @@ const runTree = (units: ReadonlyArray<number>) =>
 		}
 		const answerOf = serverOf(units)
 		const lease: Lease = {
+			origin: "Fresh",
 			connection: {
 				statement: (name, text, values) => {
 					note(name, text)
@@ -134,6 +135,7 @@ const runTree = (units: ReadonlyArray<number>) =>
 			transport: {
 				mode: { tag: "Direct", cancel: () => Effect.void },
 				acquire: Effect.succeed(lease),
+				acquireFresh: Effect.succeed(lease),
 				background: () => Effect.void,
 				deploymentId: "d_1"
 			},

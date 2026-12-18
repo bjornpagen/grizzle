@@ -18,6 +18,7 @@ import * as Pg from "pg"
 import { from as copyFrom } from "pg-copy-streams"
 import { Unavailable } from "#run/errors.ts"
 import {
+	type Acquired,
 	backgroundOf,
 	connectFailed,
 	type Host,
@@ -36,7 +37,13 @@ import {
 	StatementFailed
 } from "#run/pg.ts"
 import type { Login } from "#run/program.ts"
-import { cancelRequest, type Credential, clientConfigOf, type Reach } from "#run/reach.ts"
+import {
+	cancelRequest,
+	type Credential,
+	clientConfigOf,
+	connectTimeoutMillis,
+	type Reach
+} from "#run/reach.ts"
 import {
 	CopyDb,
 	HubDb,
@@ -316,9 +323,13 @@ const clientsOf = (config: Pg.ClientConfig, host: Host, policy: IdlePolicy): Les
 	)
 }
 
-/** The lease of a session of `lessor`: handed on when its call ended cleanly, ended otherwise. */
-const leaseOf = (lessor: Lessor<Pg.Client>): Effect.Effect<Lease, Unavailable> =>
-	Effect.map(lessor.acquire, (client) => ({
+/** The lease of a session acquired from `lessor`: handed on when its call ended cleanly, destroyed otherwise. */
+const leaseFrom = (
+	lessor: Lessor<Pg.Client>,
+	acquired: Effect.Effect<Acquired<Pg.Client>, Unavailable>
+): Effect.Effect<Lease, Unavailable> =>
+	Effect.map(acquired, ({ client, origin }) => ({
+		origin,
 		connection: connectionOf(pgClientOf(client), copyInOf(client)),
 		release: (how) =>
 			Effect.sync(() => (how === "clean" ? lessor.give(client) : lessor.end(client)))
@@ -342,7 +353,8 @@ const scopedTransportOf = (
 		),
 		(lessor): Transport => ({
 			mode: { tag: "Direct", cancel: cancelRequest(reach) },
-			acquire: leaseOf(lessor),
+			acquire: leaseFrom(lessor, lessor.acquire),
+			acquireFresh: leaseFrom(lessor, lessor.acquireFresh),
 			background: backgroundOf(host),
 			deploymentId
 		})
@@ -385,11 +397,13 @@ export interface SqlToolOptions {
 /** An SQL tool's session (NodeDb.sqlTool): every call destroys its session after ROLLBACK, so none is retained idle. */
 const sqlToolSession = (options: SqlToolOptions): SqlToolSession => {
 	const config = clientConfigOf(options.reach, options.credential, options.login.name)
+	const lessor = clientsOf({ ...config, pipeline: true }, options.host, { kind: "none" })
 	return {
 		login: options.login,
 		transport: {
 			mode: { tag: "Direct", cancel: cancelRequest(options.reach) },
-			acquire: leaseOf(clientsOf({ ...config, pipeline: true }, options.host, { kind: "none" })),
+			acquire: leaseFrom(lessor, lessor.acquire),
+			acquireFresh: leaseFrom(lessor, lessor.acquireFresh),
 			background: backgroundOf(options.host),
 			deploymentId: options.deploymentId
 		}
@@ -417,17 +431,19 @@ export const NodeDb = Object.freeze({
 					transport: queryTransport,
 					state
 				}
+				const noLoads = Effect.fail(
+					new Unavailable({
+						retry: "safe",
+						phase: "connect",
+						detail: "the login declares no load connections"
+					})
+				)
 				const copyTransport: Transport =
 					login.loadConnections === 0
 						? {
 								...query.transport,
-								acquire: Effect.fail(
-									new Unavailable({
-										retry: "safe",
-										phase: "connect",
-										detail: "the login declares no load connections"
-									})
-								)
+								acquire: noLoads,
+								acquireFresh: noLoads
 							}
 						: yield* scopedTransportOf(
 								reach,
@@ -505,15 +521,22 @@ export const CloudflareDb = Object.freeze({
 		request: CloudflareRequest
 	): Session => {
 		const host: Host = { tag: "Freezable", waitUntil: request.waitUntil }
+		const lessor = clientsOf(
+			{
+				connectionString: request.connectionString,
+				pipeline: true,
+				connectionTimeoutMillis: connectTimeoutMillis
+			},
+			host,
+			{ kind: "none" }
+		)
+		const acquire = leaseFrom(lessor, lessor.acquireFresh)
 		return {
 			login: isolate.login,
 			transport: {
 				mode: { tag: "Hyperdrive" },
-				acquire: leaseOf(
-					clientsOf({ connectionString: request.connectionString, pipeline: true }, host, {
-						kind: "none"
-					})
-				),
+				acquire,
+				acquireFresh: acquire,
 				background: backgroundOf(host),
 				deploymentId: isolate.deploymentId
 			},
@@ -543,17 +566,19 @@ export const CloudflareDb = Object.freeze({
 					)
 				}
 				const query = CloudflareDb.session(isolate, request)
+				const noCopy = Effect.fail(
+					new Unavailable({
+						retry: "safe",
+						phase: "connect",
+						detail: "Hyperdrive serves no COPY"
+					})
+				)
 				const copy: Session = {
 					...query,
 					transport: {
 						...query.transport,
-						acquire: Effect.fail(
-							new Unavailable({
-								retry: "safe",
-								phase: "connect",
-								detail: "Hyperdrive serves no COPY"
-							})
-						)
+						acquire: noCopy,
+						acquireFresh: noCopy
 					}
 				}
 				return Effect.succeed(
@@ -586,12 +611,17 @@ export class AdminTlsConfig extends Context.Reference<AdminTls>(
 const adminClientConfigOf = (tls: AdminTls): Pg.ClientConfig => {
 	switch (tls.tag) {
 		case "Default":
-			return { types: rawTypes }
+			return { types: rawTypes, connectionTimeoutMillis: connectTimeoutMillis }
 		case "VerifyFull":
-			return { types: rawTypes, ssl: { ca: tls.ca, rejectUnauthorized: true } }
+			return {
+				types: rawTypes,
+				connectionTimeoutMillis: connectTimeoutMillis,
+				ssl: { ca: tls.ca, rejectUnauthorized: true }
+			}
 		case "VerifyCa":
 			return {
 				types: rawTypes,
+				connectionTimeoutMillis: connectTimeoutMillis,
 				ssl: { ca: tls.ca, rejectUnauthorized: true, checkServerIdentity: () => undefined }
 			}
 	}

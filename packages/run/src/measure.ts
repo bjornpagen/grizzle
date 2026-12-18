@@ -23,7 +23,15 @@ import {
 } from "#run/errors.ts"
 import type { Answer } from "#run/pg.ts"
 import { type Cells, type Principal, type Read, ungated, type Write } from "#run/program.ts"
-import { decoded, encoded, failedWrite, readAnswers, readMeasured, transact } from "#run/run.ts"
+import {
+	decoded,
+	encoded,
+	failedWrite,
+	readAnswers,
+	readMeasured,
+	transact,
+	withinLogin
+} from "#run/run.ts"
 import { QueryDb } from "#run/session.ts"
 import * as wire from "#run/wire.ts"
 
@@ -236,45 +244,61 @@ export const measureWrite = <
 > =>
 	Effect.gen(function* () {
 		const session = yield* QueryDb.of(who.login)
-		const call = program.calls[who.role]
-		const params = yield* encoded(call.encode(input))
-		const ran = yield* transact(session, who, "write", ungated, call.statement, params, "Measure")
-		switch (ran.tag) {
-			case "Answered": {
-				const rows: ReadonlyArray<Cells> = ran.answers[2]?.rows ?? []
-				const output = yield* decoded(() => program.outcome(rows))
-				const tables = yield* Effect.flatMap(answerAt(ran.answers, 3), tablesOf)
-				return { output, tables }
-			}
-			case "Failed":
-				return yield* ran.failure.tag !== "Server"
-					? Effect.fail(
-							new Unavailable({ retry: "safe", phase: "connection", detail: ran.failure.message })
-						)
-					: failedWrite(
-							session,
-							who,
-							program.refusals,
-							program.patterns,
-							ran.failure,
-							[input],
-							false
-						).pipe(
-							Effect.mapError((e): ReadError | NotPermitted | OverShare | RefusedFor<Ks> =>
-								e instanceof CommitUnknown
-									? new Unavailable({
-											retry: "safe",
-											phase: e.phase,
-											detail: "a measured write commits nothing"
-										})
-									: e
-							)
-						)
-			case "Silent":
-				return yield* new Unavailable({
-					retry: "safe",
-					phase: "deadline",
-					detail: `${call.statement.name} did not answer by the deadline`
-				})
-		}
+		return yield* withinLogin(session.login)(
+			Effect.gen(function* () {
+				const call = program.calls[who.role]
+				const params = yield* encoded(call.encode(input))
+				const ran = yield* transact(
+					session,
+					who,
+					"write",
+					ungated,
+					call.statement,
+					params,
+					"Measure"
+				)
+				switch (ran.tag) {
+					case "Answered": {
+						const rows: ReadonlyArray<Cells> = ran.answers[2]?.rows ?? []
+						const output = yield* decoded(() => program.outcome(rows))
+						const tables = yield* Effect.flatMap(answerAt(ran.answers, 3), tablesOf)
+						return { output, tables }
+					}
+					case "Failed":
+						return yield* ran.failure.tag !== "Server"
+							? Effect.fail(
+									new Unavailable({
+										retry: "safe",
+										phase: "connection",
+										detail: ran.failure.message
+									})
+								)
+							: failedWrite(
+									session,
+									who,
+									program.refusals,
+									program.patterns,
+									ran.failure,
+									[input],
+									false
+								).pipe(
+									Effect.mapError((e): ReadError | NotPermitted | OverShare | RefusedFor<Ks> =>
+										e instanceof CommitUnknown
+											? new Unavailable({
+													retry: "safe",
+													phase: e.phase,
+													detail: "a measured write commits nothing"
+												})
+											: e
+									)
+								)
+					case "Silent":
+						return yield* new Unavailable({
+							retry: "safe",
+							phase: "deadline",
+							detail: `${call.statement.name} did not answer by the deadline`
+						})
+				}
+			})
+		)
 	})

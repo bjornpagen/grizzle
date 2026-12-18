@@ -27,7 +27,8 @@ import {
 } from "effect"
 import { TestClock } from "effect/testing"
 import { idlePolicyOf } from "#run/layers.ts"
-import { type Host, type IdlePolicy, lessorOf } from "#run/lessor.ts"
+import { type Acquired, type Host, type IdlePolicy, lessorOf } from "#run/lessor.ts"
+import type { LeaseOrigin } from "#run/session.ts"
 import { SqlStateCode } from "#run/sqlstate.ts"
 
 /** A simulated PostgreSQL `53300` (`too_many_connections`) startup refusal. */
@@ -133,6 +134,7 @@ export const idlePolicyMatchesHostKindAndBoundedFraction = property.exhaust(
 type Action =
 	| { readonly tag: "AcquireGive" }
 	| { readonly tag: "AcquireEnd" }
+	| { readonly tag: "AcquireFreshGive" }
 	| { readonly tag: "BurstGive"; readonly count: number }
 	| { readonly tag: "KillIdle"; readonly pick: "oldest" | "newest" }
 	| { readonly tag: "GiveAlreadyDead" }
@@ -141,20 +143,22 @@ type Action =
 	| { readonly tag: "CloseAll" }
 
 const actionGen: Gen<Action> = (source) => {
-	switch (source.draw(int(0, 7))) {
+	switch (source.draw(int(0, 8))) {
 		case 0:
 			return { tag: "AcquireGive" }
 		case 1:
 			return { tag: "AcquireEnd" }
 		case 2:
-			return { tag: "BurstGive", count: source.draw(int(2, 5)) }
+			return { tag: "AcquireFreshGive" }
 		case 3:
-			return { tag: "KillIdle", pick: source.draw(element(["oldest", "newest"] as const)) }
+			return { tag: "BurstGive", count: source.draw(int(2, 5)) }
 		case 4:
-			return { tag: "GiveAlreadyDead" }
+			return { tag: "KillIdle", pick: source.draw(element(["oldest", "newest"] as const)) }
 		case 5:
-			return { tag: "AdvanceHalf" }
+			return { tag: "GiveAlreadyDead" }
 		case 6:
+			return { tag: "AdvanceHalf" }
+		case 7:
 			return { tag: "AdvanceFull" }
 		default:
 			return { tag: "CloseAll" }
@@ -180,13 +184,20 @@ interface WatchedClient {
 	readonly onDead: () => void
 }
 
-const modelAcquire = (model: ModelState): number => {
+const modelAcquire = (model: ModelState): { readonly id: number; readonly origin: LeaseOrigin } => {
 	const warm = model.idle.pop()
 	if (warm !== undefined) {
-		return warm.id
+		return { id: warm.id, origin: "Warm" }
 	}
 	model.nextId += 1
-	return model.nextId
+	return { id: model.nextId, origin: "Fresh" }
+}
+
+const modelAcquireFresh = (
+	model: ModelState
+): { readonly id: number; readonly origin: "Fresh" } => {
+	model.nextId += 1
+	return { id: model.nextId, origin: "Fresh" }
 }
 
 const modelGive = (model: ModelState, policy: IdlePolicy, id: number): void => {
@@ -226,6 +237,7 @@ const modelCloseAll = (model: ModelState): void => {
 type LessorSituation =
 	| "none policy ends immediately"
 	| "LIFO warm reuse from multi-entry idle stack"
+	| "acquireFresh bypasses warm idle stack"
 	| "LRU eviction on maxIdle overflow"
 	| "async dead-socket eviction"
 	| "sync dead-socket refusal on full stack"
@@ -236,6 +248,7 @@ type LessorSituation =
 const lessorSituations: ReadonlyArray<Reached<LessorSituation>> = [
 	"none policy ends immediately",
 	"LIFO warm reuse from multi-entry idle stack",
+	"acquireFresh bypasses warm idle stack",
 	"LRU eviction on maxIdle overflow",
 	"async dead-socket eviction",
 	"sync dead-socket refusal on full stack",
@@ -322,15 +335,16 @@ export const lifoReuseLruEvictionDeadSocketsAndTeardownMatchTheModel = property.
 						switch (action.tag) {
 							case "AcquireGive": {
 								const hadMultipleIdle = model.idle.length >= 2
-								const actualId = yield* lessor.acquire
-								const expectedId = modelAcquire(model)
-								assert.equal(actualId, expectedId, `${step}: LIFO acquire id`)
+								const actual = yield* lessor.acquire
+								const expected = modelAcquire(model)
+								assert.equal(actual.client, expected.id, `${step}: LIFO acquire id`)
+								assert.equal(actual.origin, expected.origin, `${step}: acquire origin`)
 								if (hadMultipleIdle) {
 									c.note("LIFO warm reuse from multi-entry idle stack")
 								}
 								const wasClosed = model.closed
-								lessor.give(actualId)
-								modelGive(model, policy, expectedId)
+								lessor.give(actual.client)
+								modelGive(model, policy, expected.id)
 								if (policy.kind === "none") {
 									c.note("none policy ends immediately")
 								}
@@ -340,28 +354,49 @@ export const lifoReuseLruEvictionDeadSocketsAndTeardownMatchTheModel = property.
 								break
 							}
 							case "AcquireEnd": {
-								const actualId = yield* lessor.acquire
-								const expectedId = modelAcquire(model)
-								assert.equal(actualId, expectedId, `${step}: acquire before error`)
-								lessor.end(actualId)
-								model.destroyed.push(expectedId)
+								const actual = yield* lessor.acquire
+								const expected = modelAcquire(model)
+								assert.equal(actual.client, expected.id, `${step}: acquire before error`)
+								assert.equal(actual.origin, expected.origin, `${step}: acquire origin before error`)
+								lessor.end(actual.client)
+								model.destroyed.push(expected.id)
+								break
+							}
+							case "AcquireFreshGive": {
+								const hadWarmIdle = model.idle.length > 0
+								const actual = yield* lessor.acquireFresh
+								const expected = modelAcquireFresh(model)
+								assert.equal(actual.client, expected.id, `${step}: acquireFresh opens new client`)
+								assert.equal(actual.origin, "Fresh", `${step}: acquireFresh always tags Fresh`)
+								if (hadWarmIdle) {
+									c.note("acquireFresh bypasses warm idle stack")
+								}
+								lessor.give(actual.client)
+								modelGive(model, policy, expected.id)
 								break
 							}
 							case "BurstGive": {
-								const acquiredActual: Array<number> = []
-								const acquiredExpected: Array<number> = []
+								const acquiredActual: Array<Acquired<number>> = []
+								const acquiredExpected: Array<{
+									readonly id: number
+									readonly origin: LeaseOrigin
+								}> = []
 								for (let k = 0; k < action.count; k += 1) {
 									acquiredActual.push(yield* lessor.acquire)
 									acquiredExpected.push(modelAcquire(model))
 								}
-								assert.deepEqual(acquiredActual, acquiredExpected, `${step}: burst acquire ids`)
-								for (const [i, id] of acquiredActual.entries()) {
+								assert.deepEqual(
+									Arr.map(acquiredActual, (a) => ({ id: a.client, origin: a.origin })),
+									acquiredExpected,
+									`${step}: burst acquire ids and origins`
+								)
+								for (const [i, acquired] of acquiredActual.entries()) {
 									const overflows =
 										!model.closed &&
 										policy.kind === "bounded" &&
 										model.idle.length >= policy.maxIdle
-									lessor.give(id)
-									modelGive(model, policy, Arr.getUnsafe(acquiredExpected, i))
+									lessor.give(acquired.client)
+									modelGive(model, policy, Arr.getUnsafe(acquiredExpected, i).id)
 									if (overflows) {
 										c.note("LRU eviction on maxIdle overflow")
 									}
@@ -387,18 +422,28 @@ export const lifoReuseLruEvictionDeadSocketsAndTeardownMatchTheModel = property.
 								const healthyExpected = modelAcquire(model)
 								const deadActual = yield* lessor.acquire
 								const deadExpected = modelAcquire(model)
-								assert.equal(healthyActual, healthyExpected, `${step}: healthy acquire id`)
-								assert.equal(deadActual, deadExpected, `${step}: dead acquire id`)
-								lessor.give(healthyActual)
-								modelGive(model, policy, healthyExpected)
+								assert.equal(
+									healthyActual.client,
+									healthyExpected.id,
+									`${step}: healthy acquire id`
+								)
+								assert.equal(
+									healthyActual.origin,
+									healthyExpected.origin,
+									`${step}: healthy origin`
+								)
+								assert.equal(deadActual.client, deadExpected.id, `${step}: dead acquire id`)
+								assert.equal(deadActual.origin, deadExpected.origin, `${step}: dead origin`)
+								lessor.give(healthyActual.client)
+								modelGive(model, policy, healthyExpected.id)
 								const fullBefore =
 									!model.closed && policy.kind === "bounded" && model.idle.length >= policy.maxIdle
-								alreadyDead.add(deadActual)
-								lessor.give(deadActual)
+								alreadyDead.add(deadActual.client)
+								lessor.give(deadActual.client)
 								if (model.closed || policy.kind === "none") {
-									model.ended.push(deadExpected)
+									model.ended.push(deadExpected.id)
 								} else {
-									model.destroyed.push(deadExpected)
+									model.destroyed.push(deadExpected.id)
 									if (fullBefore) {
 										c.note("sync dead-socket refusal on full stack")
 									}
@@ -464,14 +509,14 @@ export const lifoReuseLruEvictionDeadSocketsAndTeardownMatchTheModel = property.
 			{
 				file: "packages/run/src/lessor.ts",
 				original:
-					"\t\tconst detach = opener.watchIdle(client, () => {\n\t\t\tif (claim()) {\n\t\t\t\topener.destroy(client)\n\t\t\t}\n\t\t})",
+					"\t\tconst detach = opener.watchIdle(client, () => {\n\t\t\tif (claim()) {\n\t\t\t\tsafeDestroy(client)\n\t\t\t}\n\t\t})",
 				replacement: "\t\tconst detach = opener.watchIdle(client, () => undefined)",
 				why: "Dead sockets stay parked in idle and get handed out to the next caller."
 			},
 			{
 				file: "packages/run/src/lessor.ts",
 				original:
-					"\t\tcancelTimer = startIdleTimer(timerContext, policy.idleMillis, () => {\n\t\t\tif (claim()) {\n\t\t\t\topener.end(client)\n\t\t\t}\n\t\t})",
+					"\t\tcancelTimer = startIdleTimer(timerContext, policy.idleMillis, () => {\n\t\t\tif (claim()) {\n\t\t\t\tsafeEnd(client)\n\t\t\t}\n\t\t})",
 				replacement: "\t\tcancelTimer = () => undefined",
 				why: "Idle expiry timers never fire, leaking idle sessions indefinitely."
 			},
@@ -486,9 +531,25 @@ export const lifoReuseLruEvictionDeadSocketsAndTeardownMatchTheModel = property.
 			{
 				file: "packages/run/src/lessor.ts",
 				original:
-					"\tconst closeAll = (): void => {\n\t\tclosed = true\n\t\tfor (let entry = idle.pop(); entry !== undefined; entry = idle.pop()) {\n\t\t\tif (entry.claim()) {\n\t\t\t\topener.end(entry.client)\n\t\t\t}\n\t\t}\n\t}",
+					"\tconst closeAll = (): void => {\n\t\tclosed = true\n\t\tfor (let entry = idle.pop(); entry !== undefined; entry = idle.pop()) {\n\t\t\tif (entry.claim()) {\n\t\t\t\tsafeEnd(entry.client)\n\t\t\t}\n\t\t}\n\t}",
 				replacement: "\tconst closeAll = (): void => {\n\t\tclosed = true\n\t}",
 				why: "Scope teardown would leave parked idle sessions and timers running."
+			},
+			{
+				file: "packages/run/src/lessor.ts",
+				original:
+					'\t\tif (warm.tag === "Hit") {\n\t\t\treturn { client: warm.client, origin: "Warm" as const }\n\t\t}',
+				replacement:
+					'\t\tif (warm.tag === "Hit") {\n\t\t\treturn { client: warm.client, origin: "Fresh" as const }\n\t\t}',
+				why: "Tagging an idle-reused session as Fresh disables warm opening liveness and Warm -> Fresh recovery."
+			},
+			{
+				file: "packages/run/src/lessor.ts",
+				original:
+					"\tconst acquireFresh: Effect.Effect<Acquired<C>, Unavailable> = Effect.gen(function* () {\n\t\tconst clock = yield* syncTimerContext\n\t\tconst began = clock.monotonicTimeNanosUnsafe()",
+				replacement:
+					'\tconst acquireFresh: Effect.Effect<Acquired<C>, Unavailable> = Effect.gen(function* () {\n\t\tconst clock = yield* syncTimerContext\n\t\tconst warm = takeIdle()\n\t\tif (warm.tag === "Hit") {\n\t\t\treturn { client: warm.client, origin: "Fresh" as const }\n\t\t}\n\t\tconst began = clock.monotonicTimeNanosUnsafe()',
+				why: "acquireFresh popping from the idle stack hands back another cached warm socket instead of opening a fresh session."
 			}
 		]
 	}
@@ -546,7 +607,9 @@ export const boundedIdleExpiryUnblocksContendingInstanceAndWaitersPreemptIdle = 
 					)
 					yield* TestClock.adjust(Duration.millis(openMillis))
 					for (const f of acquireAFibers) {
-						heldByA.push(yield* Fiber.join(f))
+						const opened = yield* Fiber.join(f)
+						assert.equal(opened.origin, "Fresh", "initial opens on empty lessor are Fresh")
+						heldByA.push(opened.client)
 					}
 					assert.equal(activeServerConnections, serverLimit, "instance A fills the server limit")
 
@@ -557,12 +620,17 @@ export const boundedIdleExpiryUnblocksContendingInstanceAndWaitersPreemptIdle = 
 					instanceA.give(handedId)
 					const receivedByWaiter = yield* Fiber.join(waiterOnA)
 					assert.equal(
-						receivedByWaiter,
+						receivedByWaiter.client,
 						handedId,
 						"give() hands directly to a waiting caller on the same instance before parking idle"
 					)
+					assert.equal(
+						receivedByWaiter.origin,
+						"Warm",
+						"a session handed directly from a finished caller is tagged Warm"
+					)
 
-					instanceA.give(receivedByWaiter)
+					instanceA.give(receivedByWaiter.client)
 					for (const id of Arr.drop(heldByA, 1)) {
 						instanceA.give(id)
 					}
@@ -591,13 +659,45 @@ export const boundedIdleExpiryUnblocksContendingInstanceAndWaitersPreemptIdle = 
 						Exit.isSuccess(exitB),
 						"instance B acquires cleanly after instance A's idle sessions expire"
 					)
-					instanceB.give(exitB.value)
+					assert.equal(exitB.value.origin, "Fresh", "instance B newly opened its session")
+					instanceB.give(exitB.value.client)
 					instanceA.closeAll()
 					instanceB.closeAll()
 					assert.equal(
 						activeServerConnections,
 						0,
 						"all server connections close cleanly after closeAll"
+					)
+
+					const freshInstance = lessorOf<number>(makeOpener(), policy)
+					const seededIds: Array<number> = []
+					const seedFibers = yield* Effect.forEach(
+						Array.from({ length: serverLimit }, (_, i) => i),
+						() => Effect.forkChild(freshInstance.acquire)
+					)
+					yield* TestClock.adjust(Duration.millis(openMillis))
+					for (const f of seedFibers) {
+						seededIds.push((yield* Fiber.join(f)).client)
+					}
+					for (const id of seededIds) {
+						freshInstance.give(id)
+					}
+					const freshUnderFullLimit = yield* Effect.forkChild(freshInstance.acquireFresh)
+					for (let step = 0; step < 6; step += 1) {
+						yield* TestClock.adjust(Duration.millis(openMillis))
+					}
+					const freshGot = yield* Fiber.join(freshUnderFullLimit)
+					assert.equal(freshGot.origin, "Fresh", "acquireFresh under 53300 returns Fresh")
+					assert.ok(
+						!Arr.contains(seededIds, freshGot.client),
+						"acquireFresh under 53300 evicts a parked idle slot and opens a brand-new client"
+					)
+					freshInstance.give(freshGot.client)
+					freshInstance.closeAll()
+					assert.equal(
+						activeServerConnections,
+						0,
+						"freshInstance closes all server connections cleanly"
 					)
 
 					let concurrentOpenCount = 0
@@ -619,16 +719,18 @@ export const boundedIdleExpiryUnblocksContendingInstanceAndWaitersPreemptIdle = 
 						{ kind: "bounded", maxIdle: 2, idleMillis }
 					)
 					const firstSession = yield* concurrentLessor.acquire
+					assert.equal(firstSession.origin, "Fresh", "first open is Fresh")
 					const caller2 = yield* Effect.forkChild(concurrentLessor.acquire)
 					yield* TestClock.adjust(Duration.millis(Math.floor(openMillis / 2)))
-					concurrentLessor.give(firstSession)
+					concurrentLessor.give(firstSession.client)
 					yield* TestClock.adjust(Duration.millis(openMillis - Math.floor(openMillis / 2)))
 					const drained = yield* Fiber.await(caller2).pipe(Effect.timeoutOption(Duration.zero))
 					assert.ok(
 						drained._tag === "Some" &&
 							Exit.isSuccess(drained.value) &&
-							drained.value.value === firstSession,
-						"caller hitting 53300 immediately drains a session parked idle while its opening was in flight"
+							drained.value.value.client === firstSession.client &&
+							drained.value.value.origin === "Warm",
+						"caller hitting 53300 immediately drains a session parked idle while its opening was in flight as Warm"
 					)
 					concurrentLessor.closeAll()
 				}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped),

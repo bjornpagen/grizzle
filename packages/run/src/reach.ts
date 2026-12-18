@@ -112,7 +112,51 @@ export interface NetworkReach {
 /** Where sessions go: the server's socket, or the server over the network; every session is the server's own. */
 export type Reach = SocketReach | NetworkReach
 
-/** node-postgres's settings for a session of `role` over `reach`, signed in by `credential`. */
+/**
+ * Startup timeout for `pg.Client.connect()` (TCP/socket connect, SSLRequest, TLS 1.3 handshake, SCRAM-SHA-256 sign-in,
+ * ReadyForQuery): node-postgres defaults `connectionTimeoutMillis` to `0`, which waits until Linux's `tcp_syn_retries`
+ * (~127 s) or indefinitely after TCP accept on a stalled proxy.
+ *
+ * @limitKind provisional
+ * @owner the runtime's client configuration (packages/run/src/reach.ts, `clientConfigOf`)
+ * @unit milliseconds
+ * @scope each `pg.Client.connect()` call on a `Socket` or `Network` reach (and Hyperdrive in `layers.ts`)
+ * @guards a blackholed TCP connect or stalled TLS/SCRAM startup hanging `pg.Client.connect()` without bound
+ * @measure measure p99.99 remote cold-open duration including single-SYN-loss recovery from ECS to PlanetScale
+ *   PostgreSQL 19 (`us-east-1`) and replace with `@limitKind measured`
+ * @origin covers one RFC 6298 1 s initial SYN retransmit plus cold TLS 1.3 + SCRAM-SHA-256 open (measured 45-66 ms on
+ *   PlanetScale `us-east-1`, 25 ms loopback CPU floor in `test/pg/run/connect-cost.test.ts`)
+ * @recorded 2026-12-18
+ */
+export const connectTimeoutMillis = 3_000
+
+/**
+ * Initial idle delay before TCP keepalive probes begin on a `Network` connection: strictly below
+ * `longLivedIdleMillis` (`15_000 ms` in `layers.ts`) so probes fire while warm sessions sit parked idle, detecting
+ * middlebox or NAT drops before checkout.
+ *
+ * @limitKind provisional
+ * @owner the runtime's network client configuration (packages/run/src/reach.ts, `clientConfigOf`)
+ * @unit milliseconds
+ * @scope each idle TCP connection opened by `clientConfigOf` before the kernel sends its first keepalive probe
+ * @guards silent middlebox or NAT idle drops leaving a parked `LongLived` TCP socket undetected while idle
+ *   (node-postgres defaults `keepAlive` to `false`)
+ * @measure measure middlebox TCP idle-drop detection latency across AWS ECS -> PlanetScale port 5432 at 3_000, 5_000
+ *   and 10_000 ms keepalive delays and replace with `@limitKind measured`
+ * @origin one-third of `longLivedIdleMillis` (`15_000 ms`, `packages/run/src/layers.ts`), starting probes well inside
+ *   the 15 s warm idle retention window
+ * @recorded 2026-12-18
+ */
+export const keepAliveInitialDelayMillis = 5_000
+
+/**
+ * node-postgres's settings for a session of `role` over `reach`, signed in by `credential`. Sets a non-zero
+ * `connectionTimeoutMillis` on every reach and enables TCP `keepAlive` (`keepAliveInitialDelayMillis` below
+ * `longLivedIdleMillis`) on network reaches. Node 26's `net.Socket` API (`setKeepAlive`, `setTimeout`) does not expose
+ * Linux's `TCP_USER_TIMEOUT` socket option without native addons, so `connectionTimeoutMillis` bounds startup,
+ * `keepAlive` probes idle sockets, and userspace `warmOpeningLivenessMillis` (`run.ts`) detects half-open or
+ * blackholed warm sockets in milliseconds regardless of Linux's `tcp_retries2 = 15`.
+ */
 export const clientConfigOf = (
 	reach: Reach,
 	credential: Credential,
@@ -132,6 +176,7 @@ export const clientConfigOf = (
 				port: reach.port,
 				database: reach.database,
 				user: role,
+				connectionTimeoutMillis: connectTimeoutMillis,
 				...password
 			}
 		case "Network":
@@ -140,6 +185,9 @@ export const clientConfigOf = (
 				port: reach.port,
 				database: reach.database,
 				user: startupUser(reach.routing, role),
+				connectionTimeoutMillis: connectTimeoutMillis,
+				keepAlive: true,
+				keepAliveInitialDelayMillis,
 				...password,
 				ssl: {
 					...tlsPolicy,

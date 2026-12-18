@@ -208,17 +208,16 @@ export type Handlers<Kinds, S> = {
 	>
 }
 
-/** A deadline of `millis` for one program call. */
 /**
  * A deadline for one program call: `millis` from now, or the caller's deadline if it comes first, so no call outlives
  * the bound its caller holds.
  */
-const callWithin =
-	(millis: number) =>
-	<A, E, R>(self: Effect.Effect<A, E, R>): Effect.Effect<A, E, Exclude<R, Deadline> | Deadline> =>
-		Effect.flatMap(remaining, (left) =>
-			Deadline.within(Duration.min(left, Duration.millis(millis)))(self)
-		)
+const callWithin = (
+	millis: number
+): (<A, E, R>(
+	self: Effect.Effect<A, E, R>
+) => Effect.Effect<A, E, Exclude<R, Deadline> | Deadline>) =>
+	Deadline.clamp(Duration.millis(millis))
 
 /** A holder for one claim: 32 random bytes, the claim's own. */
 const mintHolder: Effect.Effect<Uint8Array> = Effect.sync(() =>

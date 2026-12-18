@@ -137,15 +137,171 @@ const unavailable = (phase: Unavailable["phase"], detail: string): Unavailable =
 export const encoded = <A>(e: Encoded<A>): Effect.Effect<A, InputRefused> =>
 	e.tag === "Encoded" ? Effect.succeed(e.value) : Effect.fail(new InputRefused({ fault: e.fault }))
 
-/** Runs `use` on a leased connection, returned clean only when `use` succeeded, destroyed otherwise. */
-export const leased = <A, E, R>(
-	session: { readonly transport: Transport },
+/**
+ * Opening-prefix liveness bound on a `Warm` lease: `BEGIN`, `LOCK TABLE call_gate`, and `prologue` are O(1)
+ * constant-time statements independent of query data size. If a `Warm` lease does not answer its opening prefix within
+ * this bound while deadline remains, the socket is proven stalled or half-open and is destroyed immediately rather
+ * than waiting for `idle_session_timeout` or the full call SLA.
+ *
+ * @limitKind measured
+ * @owner the runtime's warm-lease liveness guard (packages/run/src/run.ts, `awaitWarmOpening`)
+ * @unit milliseconds
+ * @scope opening prefix (`BEGIN`, `LOCK TABLE call_gate`, `prologue`) of Round 1 on each `Warm` lease
+ * @evidence PlanetScale PostgreSQL 19 Query Insights on `metis/prod` (`dqs0uzd4kguh`) and CloudWatch Logs Insights on
+ *   `metis-prod-qti-b` across 351,470 post-roll requests, plus the live PostgreSQL 19 blackhole-proxy test in
+ *   `test/pg/run/warm-reuse.test.ts`
+ * @observed 2026-12-18T01:19Z-06:50Z (UTC)
+ * @environment AWS ECS Fargate (`us-east-1`, Node 26, `pg` 8.23.1, 6 tasks) over direct port-5432 TLS 1.3 to
+ *   PlanetScale PostgreSQL 19 (`PS_1280_AWS_ARM`, `us-east-1`, ~5 ms RTT)
+ * @workload 3,462,328 `call_gate` locks and 3,462,288 `prologue` executions plus 351,470 HTTP requests at ~18 req/s
+ *   aggregate concurrency
+ * @result `call_gate` p50 0.013 ms, p99 0.109 ms, max 6.57 ms (0 errors); `prologue` p50 0.095 ms, p99 1.20 ms, max
+ *   9.42 ms (0 errors); Node event-loop delay max 28.5 ms; cold TLS+SCRAM open 45-66 ms; a stalled warm socket hung
+ *   24,850 ms until PostgreSQL `idle_session_timeout = 30,000 ms`
+ * @decision 500 ms sits an order of magnitude above worst-case live opening (~21 ms server + RTT plus ~30 ms
+ *   event-loop delay) so healthy warm sockets never trip, while bounding a blackholed warm socket plus fresh-open
+ *   recovery well under 1 s instead of stalling 25-30 s for `idle_session_timeout` or 120 s for ALB timeout; larger
+ *   values add tail latency on dead sockets, smaller values risk falsely destroying warm sockets during brief pauses
+ * @revalidate another region or higher-RTT topology, a PostgreSQL or `pg` major upgrade, or observed false
+ *   warm-opening timeouts on healthy sessions
+ */
+export const warmOpeningLivenessMillis = 500
+
+/**
+ * Upper bound on how long `exchanged` waits after a call's deadline expires for a `CancelRequest` (or Hyperdrive's
+ * server-side statement timeout) to settle the pipeline with `57014`: capping `session.login.slaMillis` keeps a
+ * silent or blackholed socket from doubling long-SLA logins (16-110 s) past their already-expired deadline.
+ *
+ * @limitKind provisional
+ * @owner the runtime's transaction exchange (packages/run/src/run.ts, `exchanged`)
+ * @unit milliseconds
+ * @scope each post-deadline cancel wait in `exchanged`
+ * @guards a silent or blackholed connection holding a timed-out call for an extra full `login.slaMillis` past its
+ *   deadline
+ * @measure measure p99.9 round-trip time from `CancelRequest` open to `57014` arrival on remote PostgreSQL under
+ *   active query load and replace with `@limitKind measured`
+ * @origin bounded ceiling so `Math.min(session.login.slaMillis, cancelGraceCeilingMillis)` caps long-SLA logins while
+ *   preserving shorter SLAs
+ * @recorded 2026-12-18
+ */
+export const cancelGraceCeilingMillis = 1_000
+
+/**
+ * Bounds `self` by the tighter of the caller's active `Deadline` and `login.slaMillis` from now, so no served call can
+ * acquire a lease, wait for a socket answer, or set PostgreSQL's `statement_timeout` / `lock_timeout` past its login's
+ * declared SLA.
+ */
+export const withinLogin = (login: {
+	readonly slaMillis: number
+}): (<A, E, R>(
+	self: Effect.Effect<A, E, R>
+) => Effect.Effect<A, E, Exclude<R, Deadline> | Deadline>) =>
+	Deadline.clamp(Duration.millis(login.slaMillis))
+
+/**
+ * A Round-1 connection or opening-liveness failure on a `Warm` lease of a side-effect-free `READ ONLY` call, raised
+ * before any query statement answered so `leasedReadOnly` destroys the warm socket and runs once on `acquireFresh`.
+ */
+class WarmRecoverable extends Data.TaggedError("WarmRecoverable")<{ readonly ran: Ran }> {}
+
+/** What checking a `Warm` lease's O(1) opening prefix ended in before waiting on the full pipeline. */
+type WarmOpening =
+	| { readonly tag: "Live" }
+	| { readonly tag: "Stalled" }
+	| { readonly tag: "DeadlineExpired" }
+	| { readonly tag: "Failed"; readonly failure: Failure; readonly at: number }
+
+/**
+ * Waits for a `Warm` lease's O(1) opening prefix (`BEGIN`, `LOCK TABLE call_gate`, `prologue`) under the tighter of
+ * the remaining deadline and `warmOpeningLivenessMillis`. Once the prefix answers, the main statement runs under the
+ * full clamped `Deadline`.
+ */
+const awaitWarmOpening = (
+	prefix: ReadonlyArray<Promise<StatementOutcome>>
+): Effect.Effect<WarmOpening, never, Deadline> =>
+	Effect.flatMap(remaining, (left) => {
+		const liveness = Duration.millis(warmOpeningLivenessMillis)
+		const cappedByDeadline = Duration.isLessThanOrEqualTo(left, liveness)
+		const window = cappedByDeadline ? left : liveness
+		return Effect.forEach(prefix, (m) => Effect.promise(() => m), {
+			concurrency: "unbounded"
+		}).pipe(
+			Effect.map(firstFailure),
+			Effect.timeoutOption(window),
+			Effect.map(
+				Option.match({
+					onNone: (): WarmOpening =>
+						cappedByDeadline ? { tag: "DeadlineExpired" } : { tag: "Stalled" },
+					onSome: (ran): WarmOpening =>
+						ran.tag === "Failed"
+							? { tag: "Failed", failure: ran.failure, at: ran.at }
+							: { tag: "Live" }
+				})
+			)
+		)
+	})
+
+/** Whether `failure` is a transport drop or session end at `phase: "connection"`, never a server error or `25P04`. */
+const isConnectionFailure = (failure: Failure): boolean =>
+	failure.tag !== "Server" && endedPhase(failure) === "connection"
+
+const warmStalledRan: Ran = {
+	tag: "Failed",
+	failure: {
+		tag: "Lost",
+		message: "warm session opening did not answer within liveness bound"
+	},
+	at: 0
+}
+
+/**
+ * Acquires a lease via `acquire` within `session.login.slaMillis` (clamped against the caller's active `Deadline`),
+ * runs `use`, and returns the lease clean only on success (destroyed on any failure or interruption).
+ */
+const leasedWith = <A, E, R>(
+	session: { readonly login: { readonly slaMillis: number } },
+	acquire: Effect.Effect<Lease, Unavailable>,
 	use: (lease: Lease) => Effect.Effect<A, E, R>
 ): Effect.Effect<A, E | Unavailable, R | Deadline> =>
-	Effect.acquireUseRelease(
-		waitWithin(session.transport.acquire, "no connection was free by the deadline"),
-		use,
-		(lease, exit) => lease.release(Exit.isSuccess(exit) ? "clean" : "destroy")
+	withinLogin(session.login)(
+		Effect.acquireUseRelease(
+			waitWithin(acquire, "no connection was free by the deadline"),
+			use,
+			(lease, exit) => lease.release(Exit.isSuccess(exit) ? "clean" : "destroy")
+		)
+	)
+
+/** Runs `use` on a leased connection, returned clean only when `use` succeeded, destroyed otherwise. */
+export const leased = <A, E, R>(
+	session: { readonly transport: Transport; readonly login: { readonly slaMillis: number } },
+	use: (lease: Lease) => Effect.Effect<A, E, R>
+): Effect.Effect<A, E | Unavailable, R | Deadline> =>
+	leasedWith(session, session.transport.acquire, use)
+
+/**
+ * Runs a side-effect-free `READ ONLY` call on `transport.acquire`: when the lease is `Warm`, runs `runWarm` (which
+ * may raise `WarmRecoverable` only on a Round-1 connection or opening-liveness failure before any statement answers);
+ * when `Fresh`, runs `runFresh` (which cannot raise `WarmRecoverable`). On `WarmRecoverable`, `leasedWith` has
+ * already destroyed the warm socket, and `runFresh` runs once on `transport.acquireFresh`. No loop, no counter, no
+ * backoff, and `Fresh -> Fresh` is unrepresentable in the types.
+ */
+const leasedReadOnly = <A, E, R>(
+	session: Session,
+	runWarm: (lease: Lease) => Effect.Effect<A, E | WarmRecoverable, R>,
+	runFresh: (lease: Lease) => Effect.Effect<A, E, R>
+): Effect.Effect<A, E | Unavailable, R | Deadline> =>
+	withinLogin(session.login)(
+		leasedWith(session, session.transport.acquire, (lease) =>
+			lease.origin === "Warm" ? runWarm(lease) : runFresh(lease)
+		).pipe(
+			Effect.catchIf(
+				(e): e is WarmRecoverable => e instanceof WarmRecoverable,
+				() =>
+					notPast.pipe(
+						Effect.andThen(leasedWith(session, session.transport.acquireFresh, runFresh))
+					)
+			)
+		)
 	)
 
 /** Each caller keeps its own deadline, including while another call opens the session. */
@@ -576,7 +732,7 @@ export const probeCacheOf = <L extends string>(
 ): Effect.Effect<void, Unavailable, QueryDb<L> | Deadline> =>
 	Effect.gen(function* () {
 		const session = yield* QueryDb.of(login)
-		yield* leased(session, (lease) => probeCache(session, lease))
+		yield* withinLogin(session.login)(leased(session, (lease) => probeCache(session, lease)))
 	})
 
 /** The server's facts, read once per session; a changed mode is logged and starts the verifier, never refusing. */
@@ -985,8 +1141,8 @@ export const currentSnapshot = "SELECT pg_catalog.pg_current_snapshot()::text"
 
 /**
  * Waits for `messages`, queued on `connection` in one pipeline, by the deadline. Past it, a direct connection asks the
- * server to cancel, and the runtime waits up to the login's SLA for the server's answer. A call's transaction and a
- * watch hub's round trips wait alike.
+ * server to cancel, and the runtime waits up to `Math.min(session.login.slaMillis, cancelGraceCeilingMillis)` for the
+ * server's answer. A call's transaction and a watch hub's round trips wait alike.
  */
 export const exchanged = (
 	session: { readonly transport: Transport; readonly login: { readonly slaMillis: number } },
@@ -997,7 +1153,8 @@ export const exchanged = (
 		Effect.filterOrElse(
 			(first) => first.tag !== "Silent",
 			() => {
-				const wait = waitAll(messages, Duration.millis(session.login.slaMillis))
+				const graceMillis = Math.min(session.login.slaMillis, cancelGraceCeilingMillis)
+				const wait = waitAll(messages, Duration.millis(graceMillis))
 				if (session.transport.mode.tag !== "Direct") {
 					return wait
 				}
@@ -1030,6 +1187,123 @@ export type TxEnd = "Commit" | "Measure" | "Explain"
 export const tableCounters =
 	"SELECT schemaname, relname, n_tup_ins::text, n_tup_upd::text, n_tup_del::text, seq_scan::text, (SELECT coalesce(json_agg(json_build_array(c.relname, pg_catalog.pg_stat_get_xact_numscans(c.oid)) ORDER BY c.relname), '[]') FROM pg_catalog.pg_index AS i JOIN pg_catalog.pg_class AS c ON c.oid = i.indexrelid WHERE i.indrelid = t.relid AND pg_catalog.pg_stat_get_xact_numscans(c.oid) > 0)::text FROM pg_catalog.pg_stat_xact_user_tables AS t WHERE n_tup_ins + n_tup_upd + n_tup_del + seq_scan + coalesce(idx_scan, 0) > 0 ORDER BY schemaname, relname"
 
+/**
+ * One transaction pipeline on `lease`. On a `Warm` lease, checks the O(1) opening prefix under
+ * `warmOpeningLivenessMillis` before waiting on the full clamped deadline. Returns `WarmRecoverable` only when
+ * `allowWarmRecovery` is `"Warm"` (strictly `READ ONLY` calls on their first `Warm` lease) and Round 1 failed before
+ * the statement answered.
+ */
+const transactAttempt = (
+	session: Session,
+	who: Principal<string, string>,
+	form: TxForm,
+	gate: Gate,
+	statement: Statement,
+	params: ReadonlyArray<Param>,
+	end: TxEnd,
+	facts: ServerFacts,
+	lease: Lease
+): Effect.Effect<
+	| { readonly tag: "Done"; readonly ran: Ran & { readonly tag: "Answered" } }
+	| { readonly tag: "PreAnswerConnection"; readonly ran: Ran }
+	| { readonly tag: "Unanswered"; readonly ran: Ran },
+	Unavailable,
+	Deadline
+> =>
+	Effect.gen(function* () {
+		const prologue = yield* prologueParams(session, who, statement.advice, facts.mode)
+		yield* notPast
+		const c = lease.connection
+		const p = session.login.prologue
+		const last = end === "Commit" ? "COMMIT" : "ROLLBACK"
+		const opening = openCall(c, session.login.callGate, form)
+		const prologued = c.statement(p.name, p.text, prologue)
+		const gated =
+			gate.tag === "Gated" ? [c.statement(gate.statement.name, gate.statement.text, [])] : []
+		const main =
+			end === "Explain"
+				? c.statement(
+						`${statement.name}_explained`,
+						`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${statement.text}`,
+						params
+					)
+				: c.statement(statement.name, statement.text, params)
+		const body = [
+			prologued,
+			...gated,
+			main,
+			...(form === "snapshot" ? [c.utility(currentSnapshot)] : []),
+			...(end === "Measure" ? [c.utility(tableCounters)] : [])
+		]
+		/** Sent last, after every message before it: COMMIT or ROLLBACK. */
+		const closing = c.utility(last)
+		const messages = [opening.begin, opening.gate, ...body, closing]
+		/**
+		 * The transaction as its readers number it, the call gate's message dropped (BEGIN, the prologue, then the call's
+		 * own): an answered one's opening and close checked; a failure at the gate is the opening's, at 0.
+		 */
+		const checked = (ran: Ran): Effect.Effect<Ran> =>
+			ran.tag === "Failed"
+				? Effect.succeed({ ...ran, at: ran.at > 1 ? ran.at - 1 : 0 })
+				: ran.tag === "Silent"
+					? Effect.succeed(ran)
+					: Effect.map(
+							Effect.all([
+								Effect.promise(() => opening.begin),
+								Effect.promise(() => opening.gate),
+								Effect.promise(() => closing)
+							]),
+							([b, g, closed]): Ran => {
+								if (b.tag !== "Answered") {
+									return { tag: "Failed", failure: b.failure, at: 0 }
+								}
+								if (g.tag !== "Answered") {
+									return { tag: "Failed", failure: g.failure, at: 0 }
+								}
+								if (closed.tag !== "Answered") {
+									return { tag: "Failed", failure: closed.failure, at: 0 }
+								}
+								const opened = openedOf(b.answer, g.answer)
+								return opened.tag === "Violated"
+									? { tag: "Failed", failure: protocolViolation(opened.detail), at: 0 }
+									: closed.answer.command !== last
+										? {
+												tag: "Failed",
+												failure: protocolViolation(`${last} answered ${closed.answer.command}`),
+												at: 0
+											}
+										: ungatedAnswers({ ...ran, answers: Arr.remove(ran.answers, 1) }, gate)
+							}
+						)
+		if (lease.origin === "Warm") {
+			const opened = yield* awaitWarmOpening([opening.begin, opening.gate, prologued])
+			if (opened.tag === "Stalled") {
+				return { tag: "PreAnswerConnection", ran: warmStalledRan }
+			}
+			if (opened.tag === "Failed") {
+				const failedRan: Ran = {
+					tag: "Failed",
+					failure: opened.failure,
+					at: opened.at > 1 ? opened.at - 1 : 0
+				}
+				return isConnectionFailure(opened.failure)
+					? { tag: "PreAnswerConnection", ran: failedRan }
+					: { tag: "Unanswered", ran: failedRan }
+			}
+		}
+		const ran = yield* exchanged(session, c, messages).pipe(Effect.flatMap(checked))
+		if (ran.tag === "Answered") {
+			return { tag: "Done", ran }
+		}
+		if (ran.tag === "Failed" && isConnectionFailure(ran.failure)) {
+			const mainOutcome = yield* Effect.promise(() => main)
+			if (mainOutcome.tag !== "Answered") {
+				return { tag: "PreAnswerConnection", ran }
+			}
+		}
+		return { tag: "Unanswered", ran }
+	})
+
 export const transact = (
 	session: Session,
 	who: Principal<string, string>,
@@ -1039,78 +1313,47 @@ export const transact = (
 	params: ReadonlyArray<Param>,
 	end: TxEnd
 ): Effect.Effect<Ran, Stale | EngineFault | Unavailable, Deadline> =>
-	Effect.flatMap(factsOf(session), (facts) =>
-		prologueParams(session, who, statement.advice, facts.mode)
-	).pipe(
-		Effect.tap(() => notPast),
-		Effect.flatMap((prologue) =>
-			leased(session, (lease) => {
-				const c = lease.connection
-				const p = session.login.prologue
-				const last = end === "Commit" ? "COMMIT" : "ROLLBACK"
-				const opening = openCall(c, session.login.callGate, form)
-				const body = [
-					c.statement(p.name, p.text, prologue),
-					...(gate.tag === "Gated"
-						? [c.statement(gate.statement.name, gate.statement.text, [])]
-						: []),
-					end === "Explain"
-						? c.statement(
-								`${statement.name}_explained`,
-								`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${statement.text}`,
-								params
-							)
-						: c.statement(statement.name, statement.text, params),
-					...(form === "snapshot" ? [c.utility(currentSnapshot)] : []),
-					...(end === "Measure" ? [c.utility(tableCounters)] : [])
-				]
-				/** Sent last, after every message before it: COMMIT or ROLLBACK. */
-				const closing = c.utility(last)
-				const messages = [opening.begin, opening.gate, ...body, closing]
-				/**
-				 * The transaction as its readers number it, the call gate's message dropped (BEGIN, the prologue, then the call's
-				 * own): an answered one's opening and close checked; a failure at the gate is the opening's, at 0.
-				 */
-				const checked = (ran: Ran): Effect.Effect<Ran> =>
-					ran.tag === "Failed"
-						? Effect.succeed({ ...ran, at: ran.at > 1 ? ran.at - 1 : 0 })
-						: ran.tag === "Silent"
-							? Effect.succeed(ran)
-							: Effect.map(
-									Effect.all([
-										Effect.promise(() => opening.begin),
-										Effect.promise(() => opening.gate),
-										Effect.promise(() => closing)
-									]),
-									([b, g, closed]): Ran => {
-										if (b.tag !== "Answered") {
-											return { tag: "Failed", failure: b.failure, at: 0 }
-										}
-										if (g.tag !== "Answered") {
-											return { tag: "Failed", failure: g.failure, at: 0 }
-										}
-										if (closed.tag !== "Answered") {
-											return { tag: "Failed", failure: closed.failure, at: 0 }
-										}
-										const opened = openedOf(b.answer, g.answer)
-										return opened.tag === "Violated"
-											? { tag: "Failed", failure: protocolViolation(opened.detail), at: 0 }
-											: closed.answer.command !== last
-												? {
-														tag: "Failed",
-														failure: protocolViolation(`${last} answered ${closed.answer.command}`),
-														at: 0
-													}
-												: ungatedAnswers({ ...ran, answers: Arr.remove(ran.answers, 1) }, gate)
-									}
-								)
-				return exchanged(session, c, messages).pipe(
-					Effect.flatMap(checked),
-					Effect.flatMap(answered)
+	withinLogin(session.login)(
+		Effect.gen(function* () {
+			const facts = yield* factsOf(session)
+			yield* notPast
+			const runFresh = (
+				lease: Lease
+			): Effect.Effect<Ran & { readonly tag: "Answered" }, NotAnswered | Unavailable, Deadline> =>
+				transactAttempt(session, who, form, gate, statement, params, end, facts, lease).pipe(
+					Effect.flatMap((step) =>
+						step.tag === "Done"
+							? Effect.succeed(step.ran)
+							: Effect.fail(new NotAnswered({ ran: step.ran }))
+					)
 				)
-			})
-		),
-		Effect.catchTag("NotAnswered", (e) => Effect.succeed(e.ran))
+			const runWarm = (
+				lease: Lease
+			): Effect.Effect<
+				Ran & { readonly tag: "Answered" },
+				NotAnswered | WarmRecoverable | Unavailable,
+				Deadline
+			> =>
+				transactAttempt(session, who, form, gate, statement, params, end, facts, lease).pipe(
+					Effect.flatMap(
+						(
+							step
+						): Effect.Effect<Ran & { readonly tag: "Answered" }, NotAnswered | WarmRecoverable> => {
+							switch (step.tag) {
+								case "Done":
+									return Effect.succeed(step.ran)
+								case "PreAnswerConnection":
+									return Effect.fail(new WarmRecoverable({ ran: step.ran }))
+								case "Unanswered":
+									return Effect.fail(new NotAnswered({ ran: step.ran }))
+							}
+						}
+					)
+				)
+			return yield* (
+				form === "write" ? leased(session, runFresh) : leasedReadOnly(session, runWarm, runFresh)
+			).pipe(Effect.catchTag("NotAnswered", (e) => Effect.succeed(e.ran)))
+		})
 	)
 
 /**
@@ -1137,18 +1380,21 @@ export const readAnswers = (
 	DomainRefused | InputRefused | NotPermitted | Stale | EngineFault | Unavailable,
 	Deadline
 > =>
-	Effect.flatMap(transact(session, who, form, gate, statement, params, end), (ran) => {
-		switch (ran.tag) {
-			case "Answered":
-				return Effect.succeed(ran.answers)
-			case "Failed":
-				return unclaimed(session, patterns, ran.failure)
-			case "Silent":
-				return Effect.fail(
-					unavailable("deadline", `${statement.name} did not answer by the deadline`)
-				)
-		}
-	})
+	transact(session, who, form, gate, statement, params, end).pipe(
+		Effect.flatMap((ran) => {
+			switch (ran.tag) {
+				case "Answered":
+					return Effect.succeed(ran.answers)
+				case "Failed":
+					return unclaimed(session, patterns, ran.failure)
+				case "Silent":
+					return Effect.fail(
+						unavailable("deadline", `${statement.name} did not answer by the deadline`)
+					)
+			}
+		}),
+		withinLogin(session.login)
+	)
 
 /** The statement's rows of a read's transaction, or the read's error. */
 const readRows = (
@@ -1267,150 +1513,225 @@ const readForest = <X, I>(
 	snapshot: boolean,
 	end: "Commit" | "Measure"
 ): Effect.Effect<Forest, ReadError, Deadline> =>
-	Effect.gen(function* () {
-		const bound = yield* Effect.forEach(roots, (root) =>
-			Effect.map(encoded(root.prepared.encode(rootInput)), (values) => ({ root, values }))
-		)
-		const facts = yield* factsOf(session)
-		const prologue = yield* prologueParams(
-			session,
-			who,
-			roots[0].prepared.statement.advice,
-			facts.mode
-		)
-		yield* notPast
-		const depth = Arr.reduce(roots, 0, (d, r) => Math.max(d, depthOf(r.children)))
-		const last = end === "Commit" ? "COMMIT" : "ROLLBACK"
-		const ran = yield* leased(session, (lease) =>
-			Effect.gen(function* () {
-				const c = lease.connection
-				const closing = (): ReadonlyArray<Promise<StatementOutcome>> => [
-					...(snapshot ? [c.utility(currentSnapshot)] : []),
-					...(end === "Measure" ? [c.utility(tableCounters)] : []),
-					c.utility(last)
-				]
-				const round = (messages: ReadonlyArray<Promise<StatementOutcome>>) =>
-					Effect.flatMap(exchanged(session, c, messages), answered)
-				const answerOf = outcomeAnswer
-				const p = session.login.prologue
-				const opening = openCall(
-					c,
-					session.login.callGate,
-					depth > 0 || snapshot || roots.length > 1 ? "snapshot" : "read"
-				)
-				const prologued = c.statement(p.name, p.text, prologue)
-				const gated =
-					gate.tag === "Gated" ? [c.statement(gate.statement.name, gate.statement.text, [])] : []
-				const sentRoots = Arr.map(bound, ({ root, values }, k) => {
-					const s = root.prepared.statement
-					return {
-						advised:
-							k === 0 || facts.mode === "Off" ? [] : [c.statement("", childAdvice, [s.advice])],
-						sent: { of: root, answer: c.statement(s.name, s.text, values) } satisfies Sent<
-							Root<X, I>
-						>
-					}
-				})
-				let closed = depth === 0 ? closing() : []
-				yield* round([
-					opening.begin,
-					opening.gate,
-					prologued,
-					...gated,
-					...Arr.flatMap(sentRoots, (x) => [...x.advised, x.sent.answer]),
-					...closed
-				])
-				yield* opens(opening)
-				const filled = yield* Effect.forEach(sentRoots, ({ sent: rootSent }) =>
-					Effect.map(answerOf(rootSent.answer), (a) => ({
-						root: rootSent.of,
-						filling: { rows: a.rows, kids: [] } satisfies Filling
-					}))
-				)
-				let pending: ReadonlyArray<Pending<I>> = Arr.flatMap(filled, ({ root, filling }) =>
-					Arr.map(root.children, (child, at) => ({
-						child,
-						parent: filling,
-						parents: root.parents(filling.rows),
-						at
-					}))
-				)
-				for (let d = 1; d <= depth; d++) {
-					const kids = yield* Effect.forEach(pending, (q) =>
-						Effect.map(
-							encoded(q.child.prepared.encode({ input, parents: q.parents })),
-							(
-								values
-							): Sent<Pending<I>> & {
-								readonly advised: ReadonlyArray<Promise<StatementOutcome>>
-							} => {
-								const s = q.child.prepared.statement
-								return {
-									advised: facts.mode === "Off" ? [] : [c.statement("", childAdvice, [s.advice])],
-									of: q,
-									answer: c.statement(s.name, s.text, values)
-								}
-							}
-						)
+	withinLogin(session.login)(
+		Effect.gen(function* () {
+			const bound = yield* Effect.forEach(roots, (root) =>
+				Effect.map(encoded(root.prepared.encode(rootInput)), (values) => ({ root, values }))
+			)
+			const facts = yield* factsOf(session)
+			yield* notPast
+			const depth = Arr.reduce(roots, 0, (d, r) => Math.max(d, depthOf(r.children)))
+			const last = end === "Commit" ? "COMMIT" : "ROLLBACK"
+			const forestAttempt = (
+				lease: Lease
+			): Effect.Effect<
+				| { readonly tag: "Forest"; readonly forest: Forest }
+				| { readonly tag: "PreAnswerConnection"; readonly ran: Ran }
+				| { readonly tag: "Unanswered"; readonly ran: Ran },
+				InputRefused | Unavailable,
+				Deadline
+			> =>
+				Effect.gen(function* () {
+					const prologue = yield* prologueParams(
+						session,
+						who,
+						roots[0].prepared.statement.advice,
+						facts.mode
 					)
-					closed = d === depth ? closing() : []
-					yield* round([...Arr.flatMap(kids, (x) => [...x.advised, x.answer]), ...closed])
-					const next: Array<Pending<I>> = []
-					for (const { of: q, answer } of kids) {
-						const rows = (yield* answerOf(answer)).rows
-						const g = yield* decoded(() => kit.grouped(q.parents.length, rows))
-						const level: Filling = { rows: g.rows, kids: [] }
-						q.parent.kids[q.at] = { starts: g.starts, level }
-						for (const [at, child] of q.child.children.entries()) {
-							next.push({ child, parent: level, parents: level.rows, at })
-						}
-					}
-					pending = next
-				}
-				const tail = yield* Effect.forEach(closed, answerOf)
-				if (
-					Arr.last(tail).pipe(
-						Option.map((a) => a.command),
-						Option.getOrElse(() => "")
-					) !== last
-				) {
-					return yield* new NotAnswered({
-						ran: {
-							tag: "Failed",
-							failure: protocolViolation(`${last} answered another command`),
-							at: 0
+					yield* notPast
+					const c = lease.connection
+					const closing = (): ReadonlyArray<Promise<StatementOutcome>> => [
+						...(snapshot ? [c.utility(currentSnapshot)] : []),
+						...(end === "Measure" ? [c.utility(tableCounters)] : []),
+						c.utility(last)
+					]
+					const round = (messages: ReadonlyArray<Promise<StatementOutcome>>) =>
+						Effect.flatMap(exchanged(session, c, messages), answered)
+					const answerOf = outcomeAnswer
+					const p = session.login.prologue
+					const opening = openCall(
+						c,
+						session.login.callGate,
+						depth > 0 || snapshot || roots.length > 1 ? "snapshot" : "read"
+					)
+					const prologued = c.statement(p.name, p.text, prologue)
+					const gated =
+						gate.tag === "Gated" ? [c.statement(gate.statement.name, gate.statement.text, [])] : []
+					const sentRoots = Arr.map(bound, ({ root, values }, k) => {
+						const s = root.prepared.statement
+						return {
+							advised:
+								k === 0 || facts.mode === "Off" ? [] : [c.statement("", childAdvice, [s.advice])],
+							sent: { of: root, answer: c.statement(s.name, s.text, values) } satisfies Sent<
+								Root<X, I>
+							>
 						}
 					})
-				}
-				const levels: Levels = new Map(
-					Arr.map(filled, ({ root, filling }) => [root.name, filling] as const)
+					let closed = depth === 0 ? closing() : []
+					const round1Messages = [
+						opening.begin,
+						opening.gate,
+						prologued,
+						...gated,
+						...Arr.flatMap(sentRoots, (x) => [...x.advised, x.sent.answer]),
+						...closed
+					]
+					if (lease.origin === "Warm") {
+						const opened = yield* awaitWarmOpening([opening.begin, opening.gate, prologued])
+						if (opened.tag === "Stalled") {
+							return { tag: "PreAnswerConnection", ran: warmStalledRan }
+						}
+						if (opened.tag === "Failed") {
+							const failedRan: Ran = { tag: "Failed", failure: opened.failure, at: opened.at }
+							return isConnectionFailure(opened.failure)
+								? { tag: "PreAnswerConnection", ran: failedRan }
+								: { tag: "Unanswered", ran: failedRan }
+						}
+					}
+					const round1 = yield* exchanged(session, c, round1Messages)
+					if (round1.tag !== "Answered") {
+						if (round1.tag === "Failed" && isConnectionFailure(round1.failure)) {
+							const rootOutcomes = yield* Effect.forEach(
+								sentRoots,
+								({ sent: rootSent }) => Effect.promise(() => rootSent.answer),
+								{ concurrency: "unbounded" }
+							)
+							const anyRootAnswered = Arr.some(rootOutcomes, (o) => o.tag === "Answered")
+							if (!anyRootAnswered) {
+								return { tag: "PreAnswerConnection", ran: round1 }
+							}
+						}
+						return { tag: "Unanswered", ran: round1 }
+					}
+					const afterRound1 = yield* Effect.gen(function* () {
+						yield* opens(opening)
+						const filled = yield* Effect.forEach(sentRoots, ({ sent: rootSent }) =>
+							Effect.map(answerOf(rootSent.answer), (a) => ({
+								root: rootSent.of,
+								filling: { rows: a.rows, kids: [] } satisfies Filling
+							}))
+						)
+						let pending: ReadonlyArray<Pending<I>> = Arr.flatMap(filled, ({ root, filling }) =>
+							Arr.map(root.children, (child, at) => ({
+								child,
+								parent: filling,
+								parents: root.parents(filling.rows),
+								at
+							}))
+						)
+						for (let d = 1; d <= depth; d++) {
+							const kids = yield* Effect.forEach(pending, (q) =>
+								Effect.map(
+									encoded(q.child.prepared.encode({ input, parents: q.parents })),
+									(
+										values
+									): Sent<Pending<I>> & {
+										readonly advised: ReadonlyArray<Promise<StatementOutcome>>
+									} => {
+										const s = q.child.prepared.statement
+										return {
+											advised:
+												facts.mode === "Off" ? [] : [c.statement("", childAdvice, [s.advice])],
+											of: q,
+											answer: c.statement(s.name, s.text, values)
+										}
+									}
+								)
+							)
+							closed = d === depth ? closing() : []
+							yield* round([...Arr.flatMap(kids, (x) => [...x.advised, x.answer]), ...closed])
+							const next: Array<Pending<I>> = []
+							for (const { of: q, answer } of kids) {
+								const rows = (yield* answerOf(answer)).rows
+								const g = yield* decoded(() => kit.grouped(q.parents.length, rows))
+								const level: Filling = { rows: g.rows, kids: [] }
+								q.parent.kids[q.at] = { starts: g.starts, level }
+								for (const [at, child] of q.child.children.entries()) {
+									next.push({ child, parent: level, parents: level.rows, at })
+								}
+							}
+							pending = next
+						}
+						const tail = yield* Effect.forEach(closed, answerOf)
+						if (
+							Arr.last(tail).pipe(
+								Option.map((a) => a.command),
+								Option.getOrElse(() => "")
+							) !== last
+						) {
+							return yield* new NotAnswered({
+								ran: {
+									tag: "Failed",
+									failure: protocolViolation(`${last} answered another command`),
+									at: 0
+								}
+							})
+						}
+						const levels: Levels = new Map(
+							Arr.map(filled, ({ root, filling }) => [root.name, filling] as const)
+						)
+						const params: ReadonlyMap<string, ReadonlyArray<Param>> = new Map(
+							Arr.map(bound, ({ root, values }) => [root.name, values] as const)
+						)
+						return { tag: "Forest" as const, forest: { levels, params, tail } satisfies Forest }
+					}).pipe(
+						Effect.catchTag("NotAnswered", (e) =>
+							Effect.succeed({ tag: "Unanswered" as const, ran: e.ran })
+						)
+					)
+					return afterRound1
+				})
+			const runFresh = (
+				lease: Lease
+			): Effect.Effect<Forest, InputRefused | NotAnswered | Unavailable, Deadline> =>
+				forestAttempt(lease).pipe(
+					Effect.flatMap((step) =>
+						step.tag === "Forest"
+							? Effect.succeed(step.forest)
+							: Effect.fail(new NotAnswered({ ran: step.ran }))
+					)
 				)
-				const params: ReadonlyMap<string, ReadonlyArray<Param>> = new Map(
-					Arr.map(bound, ({ root, values }) => [root.name, values] as const)
+			const runWarm = (
+				lease: Lease
+			): Effect.Effect<
+				Forest,
+				InputRefused | NotAnswered | WarmRecoverable | Unavailable,
+				Deadline
+			> =>
+				forestAttempt(lease).pipe(
+					Effect.flatMap((step): Effect.Effect<Forest, NotAnswered | WarmRecoverable> => {
+						switch (step.tag) {
+							case "Forest":
+								return Effect.succeed(step.forest)
+							case "PreAnswerConnection":
+								return Effect.fail(new WarmRecoverable({ ran: step.ran }))
+							case "Unanswered":
+								return Effect.fail(new NotAnswered({ ran: step.ran }))
+						}
+					})
 				)
-				return { levels, params, tail }
-			})
-		).pipe(
-			Effect.map((forest): Ran | { readonly tag: "Forest"; readonly forest: Forest } => ({
-				tag: "Forest",
-				forest
-			})),
-			Effect.catchTag("NotAnswered", (e) => Effect.succeed(e.ran))
-		)
-		switch (ran.tag) {
-			case "Forest":
-				return ran.forest
-			case "Answered":
-				return yield* Effect.die(wire.unreadable("a read's round trips answered no rows"))
-			case "Failed":
-				return yield* unclaimed(session, patterns, ran.failure)
-			case "Silent":
-				return yield* unavailable(
-					"deadline",
-					`${roots[0].prepared.statement.name} did not answer by the deadline`
-				)
-		}
-	})
+			const ran = yield* leasedReadOnly(session, runWarm, runFresh).pipe(
+				Effect.map((forest): Ran | { readonly tag: "Forest"; readonly forest: Forest } => ({
+					tag: "Forest",
+					forest
+				})),
+				Effect.catchTag("NotAnswered", (e) => Effect.succeed(e.ran))
+			)
+			switch (ran.tag) {
+				case "Forest":
+					return ran.forest
+				case "Answered":
+					return yield* Effect.die(wire.unreadable("a read's round trips answered no rows"))
+				case "Failed":
+					return yield* unclaimed(session, patterns, ran.failure)
+				case "Silent":
+					return yield* unavailable(
+						"deadline",
+						`${roots[0].prepared.statement.name} did not answer by the deadline`
+					)
+			}
+		})
+	)
 
 /** A read of one root (its own statement and its children) as readForest runs it: its rows and the tail. */
 const readTree = <I>(
@@ -1860,35 +2181,47 @@ export const write = <
 ): Effect.Effect<O, WriteError<Ks>, QueryDb<P> | Deadline> =>
 	Effect.gen(function* () {
 		const session = yield* QueryDb.of(who.login)
-		const call = program.calls[who.role]
-		const params = yield* encoded(call.encode(input))
-		const facts = yield* factsOf(session)
-		yield* admit(program.footprint, facts.lockShare, input)
-		const ran = yield* transact(session, who, "write", ungated, call.statement, params, "Commit")
-		switch (ran.tag) {
-			case "Answered": {
-				const rows = ran.answers[2]?.rows ?? []
-				const out = yield* decoded(() => program.outcome(rows))
-				return out
-			}
-			case "Failed": {
-				const met = expectedOf(program.expected, ran.failure)
-				if (Option.isSome(met)) {
-					return met.value
-				}
-				return yield* failedWrite(
+		return yield* withinLogin(session.login)(
+			Effect.gen(function* () {
+				const call = program.calls[who.role]
+				const params = yield* encoded(call.encode(input))
+				const facts = yield* factsOf(session)
+				yield* admit(program.footprint, facts.lockShare, input)
+				const ran = yield* transact(
 					session,
 					who,
-					program.refusals,
-					program.patterns,
-					ran.failure,
-					[input],
-					ran.at === commitAt
+					"write",
+					ungated,
+					call.statement,
+					params,
+					"Commit"
 				)
-			}
-			case "Silent":
-				return yield* new CommitUnknown({ retry: "never", phase: "deadline" })
-		}
+				switch (ran.tag) {
+					case "Answered": {
+						const rows = ran.answers[2]?.rows ?? []
+						const out = yield* decoded(() => program.outcome(rows))
+						return out
+					}
+					case "Failed": {
+						const met = expectedOf(program.expected, ran.failure)
+						if (Option.isSome(met)) {
+							return met.value
+						}
+						return yield* failedWrite(
+							session,
+							who,
+							program.refusals,
+							program.patterns,
+							ran.failure,
+							[input],
+							ran.at === commitAt
+						)
+					}
+					case "Silent":
+						return yield* new CommitUnknown({ retry: "never", phase: "deadline" })
+				}
+			})
+		)
 	})
 
 /** A transaction's share of the server's lock table, as the session's handshake read it: what `pack` packs a batch to. */
@@ -1896,7 +2229,10 @@ export const lockShare = <L extends string>(
 	login: L
 ): Effect.Effect<number, Stale | EngineFault | Unavailable, QueryDb<L> | Deadline> =>
 	Effect.flatMap(QueryDb.of(login), (session) =>
-		Effect.map(factsOf(session), (facts) => facts.lockShare)
+		factsOf(session).pipe(
+			Effect.map((facts) => facts.lockShare),
+			withinLogin(session.login)
+		)
 	)
 
 /** One staging table's COPY, settled by the deadline. */
@@ -2025,112 +2361,120 @@ export const load = <
 ): Effect.Effect<LoadOutcome<Ks, A>, WriteError<Ks>, CopyDb<P> | Deadline> =>
 	Effect.gen(function* () {
 		const session = yield* CopyDb.of(who.login)
-		const call = program.calls[who.role]
-		const bound = yield* encoded(call.encode(params))
-		const streams = yield* Effect.forEach(program.stagingTables, (stagingTable) =>
-			encoded(stagingTable.encode(documents))
-		)
-		const facts = yield* factsOf(session)
-		yield* admitDocuments(program.footprint, facts.lockShare, documents)
-		const prologue = yield* prologueParams(session, who, call.statement.advice, facts.mode)
-		yield* notPast
-		const ran = yield* leased(session, (lease) =>
+		return yield* withinLogin(session.login)(
 			Effect.gen(function* () {
-				const c = lease.connection
-				const beforeCommit = (
-					outcome: Ran
-				): Effect.Effect<ReadonlyArray<Answer>, Unavailable | LoadEnded> =>
-					outcome.tag === "Answered"
-						? Effect.succeed(outcome.answers)
-						: outcome.tag === "Silent"
-							? Effect.fail(
-									unavailable("deadline", `${program.name} did not finish by the deadline`)
+				const call = program.calls[who.role]
+				const bound = yield* encoded(call.encode(params))
+				const streams = yield* Effect.forEach(program.stagingTables, (stagingTable) =>
+					encoded(stagingTable.encode(documents))
+				)
+				const facts = yield* factsOf(session)
+				yield* admitDocuments(program.footprint, facts.lockShare, documents)
+				const prologue = yield* prologueParams(session, who, call.statement.advice, facts.mode)
+				yield* notPast
+				const ran = yield* leased(session, (lease) =>
+					Effect.gen(function* () {
+						const c = lease.connection
+						const beforeCommit = (
+							outcome: Ran
+						): Effect.Effect<ReadonlyArray<Answer>, Unavailable | LoadEnded> =>
+							outcome.tag === "Answered"
+								? Effect.succeed(outcome.answers)
+								: outcome.tag === "Silent"
+									? Effect.fail(
+											unavailable("deadline", `${program.name} did not finish by the deadline`)
+										)
+									: outcome.failure.tag !== "Server"
+										? Effect.fail(
+												unavailable(endedPhase(outcome.failure), sessionGone(outcome.failure))
+											)
+										: Effect.fail(new LoadEnded({ failure: outcome.failure, atCommit: false }))
+						const [begun] = yield* Effect.flatMap(
+							exchanged(session, c, [c.utility(beginOf.write)]),
+							beforeCommit
+						)
+						if (begun?.command !== "BEGIN") {
+							return yield* unavailable("server", `BEGIN answered ${begun?.command ?? "nothing"}`)
+						}
+						const [gated] = yield* Effect.flatMap(
+							exchanged(session, c, [c.utility(session.login.callGate.utility)]),
+							beforeCommit
+						)
+						if (gated?.command !== "LOCK") {
+							return yield* unavailable(
+								"server",
+								`the call gate answered ${gated?.command ?? "nothing"}`
+							)
+						}
+						yield* Effect.flatMap(
+							exchanged(session, c, [
+								c.statement(session.login.prologue.name, session.login.prologue.text, prologue)
+							]),
+							beforeCommit
+						)
+						for (const [i, stagingTable] of program.stagingTables.entries()) {
+							const chunks = streams[i] ?? []
+							yield* Effect.flatMap(c.copyIn(stagingTable.copy, chunks).pipe(copied), beforeCommit)
+						}
+						const [applied] = yield* Effect.flatMap(
+							exchanged(session, c, [c.statement(call.statement.name, call.statement.text, bound)]),
+							beforeCommit
+						)
+						const committed = yield* exchanged(session, c, [c.utility("COMMIT")])
+						switch (committed.tag) {
+							case "Answered":
+								return committed.answers[0]?.command === "COMMIT"
+									? (applied?.rows ?? [])
+									: yield* unavailable("server", "COMMIT rolled back")
+							case "Silent":
+								return yield* new CommitUnknown({ retry: "never", phase: "deadline" })
+							case "Failed":
+								return yield* new LoadEnded({ failure: committed.failure, atCommit: true })
+						}
+					}).pipe(Effect.map((rows) => ({ tag: "Settled" as const, rows })))
+				).pipe(
+					Effect.catchTag("LoadEnded", (ended) =>
+						Option.match(expectedOf(program.expected, ended.failure), {
+							onSome: (answer) => Effect.succeed({ tag: "Expected" as const, answer }),
+							onNone: () =>
+								failedWrite(
+									session,
+									who,
+									program.refusals,
+									program.patterns,
+									ended.failure,
+									Arr.map(documents, (document) => ({ ...params, ...document })),
+									ended.atCommit
 								)
-							: outcome.failure.tag !== "Server"
-								? Effect.fail(
-										unavailable(endedPhase(outcome.failure), sessionGone(outcome.failure))
-									)
-								: Effect.fail(new LoadEnded({ failure: outcome.failure, atCommit: false }))
-				const [begun] = yield* Effect.flatMap(
-					exchanged(session, c, [c.utility(beginOf.write)]),
-					beforeCommit
-				)
-				if (begun?.command !== "BEGIN") {
-					return yield* unavailable("server", `BEGIN answered ${begun?.command ?? "nothing"}`)
-				}
-				const [gated] = yield* Effect.flatMap(
-					exchanged(session, c, [c.utility(session.login.callGate.utility)]),
-					beforeCommit
-				)
-				if (gated?.command !== "LOCK") {
-					return yield* unavailable(
-						"server",
-						`the call gate answered ${gated?.command ?? "nothing"}`
+						})
 					)
-				}
-				yield* Effect.flatMap(
-					exchanged(session, c, [
-						c.statement(session.login.prologue.name, session.login.prologue.text, prologue)
-					]),
-					beforeCommit
 				)
-				for (const [i, stagingTable] of program.stagingTables.entries()) {
-					const chunks = streams[i] ?? []
-					yield* Effect.flatMap(c.copyIn(stagingTable.copy, chunks).pipe(copied), beforeCommit)
+				if (ran.tag === "Expected") {
+					return ran.answer
 				}
-				const [applied] = yield* Effect.flatMap(
-					exchanged(session, c, [c.statement(call.statement.name, call.statement.text, bound)]),
-					beforeCommit
+				const outcomes = yield* decoded(() => kit.settled(documents.length, ran.rows))
+				const settled = yield* Effect.forEach(
+					Arr.zip(documents, outcomes),
+					([document, outcome]): Effect.Effect<
+						DocumentOutcome<Ks, A>,
+						WriteError<Ks>,
+						Deadline
+					> => {
+						if (outcome.tag === "Applied") {
+							return Effect.succeed(outcome)
+						}
+						const failure = witnessFailure(outcome)
+						return Option.match(expectedOf(program.expected, failure), {
+							onSome: (answer) => Effect.succeed({ tag: "Expected", pass: outcome.pass, answer }),
+							onNone: () =>
+								Effect.map(
+									documentRefusal(session, who, program, failure, { ...params, ...document }),
+									(refusal) => ({ tag: "Refused", pass: outcome.pass, refusal })
+								)
+						})
+					}
 				)
-				const committed = yield* exchanged(session, c, [c.utility("COMMIT")])
-				switch (committed.tag) {
-					case "Answered":
-						return committed.answers[0]?.command === "COMMIT"
-							? (applied?.rows ?? [])
-							: yield* unavailable("server", "COMMIT rolled back")
-					case "Silent":
-						return yield* new CommitUnknown({ retry: "never", phase: "deadline" })
-					case "Failed":
-						return yield* new LoadEnded({ failure: committed.failure, atCommit: true })
-				}
-			}).pipe(Effect.map((rows) => ({ tag: "Settled" as const, rows })))
-		).pipe(
-			Effect.catchTag("LoadEnded", (ended) =>
-				Option.match(expectedOf(program.expected, ended.failure), {
-					onSome: (answer) => Effect.succeed({ tag: "Expected" as const, answer }),
-					onNone: () =>
-						failedWrite(
-							session,
-							who,
-							program.refusals,
-							program.patterns,
-							ended.failure,
-							Arr.map(documents, (document) => ({ ...params, ...document })),
-							ended.atCommit
-						)
-				})
-			)
+				return { tag: "committed" as const, documents: settled }
+			})
 		)
-		if (ran.tag === "Expected") {
-			return ran.answer
-		}
-		const outcomes = yield* decoded(() => kit.settled(documents.length, ran.rows))
-		const settled = yield* Effect.forEach(
-			Arr.zip(documents, outcomes),
-			([document, outcome]): Effect.Effect<DocumentOutcome<Ks, A>, WriteError<Ks>, Deadline> => {
-				if (outcome.tag === "Applied") {
-					return Effect.succeed(outcome)
-				}
-				const failure = witnessFailure(outcome)
-				return Option.match(expectedOf(program.expected, failure), {
-					onSome: (answer) => Effect.succeed({ tag: "Expected", pass: outcome.pass, answer }),
-					onNone: () =>
-						Effect.map(
-							documentRefusal(session, who, program, failure, { ...params, ...document }),
-							(refusal) => ({ tag: "Refused", pass: outcome.pass, refusal })
-						)
-				})
-			}
-		)
-		return { tag: "committed", documents: settled }
 	})

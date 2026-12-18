@@ -10,10 +10,18 @@ import type { Login, PlanAdviceMode } from "#run/program.ts"
 import * as wire from "#run/wire.ts"
 
 /**
+ * Whether a leased session came from idle retention or a same-instance hand-back (`Warm`) or was newly opened
+ * (`Fresh`). This closed two-arm union bounds read-only recovery to the single transition `Warm -> Fresh`, making
+ * retry loops and `Fresh -> Fresh` transitions unrepresentable by construction.
+ */
+export type LeaseOrigin = "Warm" | "Fresh"
+
+/**
  * A leased session and how to give it back when its call ends: clean (handed to a waiting call of the instance, or
  * ended) or destroyed (after any error or interruption). No session outlives its call unless another call takes it.
  */
 export interface Lease {
+	readonly origin: LeaseOrigin
 	readonly connection: Connection
 	readonly release: (how: "clean" | "destroy") => Effect.Effect<void>
 }
@@ -32,6 +40,11 @@ export interface Transport {
 	readonly mode: Reach
 	/** A lease of a session from the login's budget (lessor.ts); its caller bounds the wait by its deadline. */
 	readonly acquire: Effect.Effect<Lease, Unavailable>
+	/**
+	 * A lease of a newly opened (`Fresh`) session from the login's budget, bypassing idle retention and same-instance
+	 * hand-back so a `Warm -> Fresh` recovery never receives another cached socket.
+	 */
+	readonly acquireFresh: Effect.Effect<Lease, Unavailable>
 	/** Runs `work` after the response, without delaying it (Vercel's and Workers' `waitUntil`, a daemon on Node). */
 	readonly background: (work: Effect.Effect<void>) => Effect.Effect<void>
 	/** The deployment's id, the lease's key beside the calling login and its member. */

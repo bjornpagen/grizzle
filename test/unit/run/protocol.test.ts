@@ -712,9 +712,11 @@ export const nodeErrnosMapToLostAndCommitUnknownAndDriftAndPostCommitLoadHold = 
 							{ kind: "none" }
 						)
 						const cleanClient = yield* lessor.acquire
-						lessor.give(cleanClient)
+						assert.equal(cleanClient.origin, "Fresh", "first open has origin Fresh")
+						lessor.give(cleanClient.client)
 						const failedClient = yield* lessor.acquire
-						lessor.end(failedClient)
+						assert.equal(failedClient.origin, "Fresh", "none-policy second open has origin Fresh")
+						lessor.end(failedClient.client)
 						assert.deepEqual(
 							lifecycle,
 							["end:1", "destroy:2"],
@@ -756,8 +758,8 @@ export const nodeErrnosMapToLostAndCommitUnknownAndDriftAndPostCommitLoadHold = 
 			},
 			{
 				file: "packages/run/src/lessor.ts",
-				original: "return { acquire, give, end: opener.destroy, closeAll }",
-				replacement: "return { acquire, give, end: opener.end, closeAll }",
+				original: "return { acquire, acquireFresh, give, end: safeDestroy, closeAll }",
+				replacement: "return { acquire, acquireFresh, give, end: safeEnd, closeAll }",
 				why: "Error/timeout teardown invokes graceful end() on pipelined clients instead of forced destroy(), leaking sockets."
 			},
 			{

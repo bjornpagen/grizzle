@@ -19,6 +19,25 @@ export class Deadline extends Context.Service<Deadline, { readonly at: bigint }>
 				Effect.provideService(self, Deadline, { at: now + nanos })
 			)
 	}
+
+	/**
+	 * Runs `self` under the tighter of the active deadline and `bound` from now: a caller's tighter deadline stands, and
+	 * a looser one never outlives `bound`.
+	 */
+	static clamp(
+		bound: Duration.Input
+	): <A, E, R>(
+		self: Effect.Effect<A, E, R>
+	) => Effect.Effect<A, E, Exclude<R, Deadline> | Deadline> {
+		const nanos = Duration.toNanosUnsafe(Duration.fromInputUnsafe(bound))
+		return (self) =>
+			Effect.gen(function* () {
+				const { at } = yield* Deadline
+				const now = yield* Clock.monotonicTimeNanos
+				const ceiling = now + nanos
+				return yield* Effect.provideService(self, Deadline, { at: at < ceiling ? at : ceiling })
+			})
+	}
 }
 
 /** What remains of the call's deadline: zero once it passed. */

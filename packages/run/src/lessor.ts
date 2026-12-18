@@ -39,6 +39,7 @@ import {
 import { Unavailable } from "#run/errors.ts"
 import { failureOf } from "#run/pg.ts"
 import { SecretUnavailable } from "#run/reach.ts"
+import type { LeaseOrigin } from "#run/session.ts"
 import { SqlStateCode } from "#run/sqlstate.ts"
 
 /**
@@ -146,10 +147,21 @@ export interface Opener<C> {
 	readonly watchIdle: (client: C, onDead: () => void) => () => void
 }
 
+/** A session leased from a lessor, tagged with whether it came from warm reuse or a fresh open. */
+export interface Acquired<C> {
+	readonly client: C
+	readonly origin: LeaseOrigin
+}
+
 /** A login's sessions over one opener. */
 export interface Lessor<C> {
-	/** A session: popped from idle, handed back by a call of this instance, or newly opened within the budget. */
-	readonly acquire: Effect.Effect<C, Unavailable>
+	/** A session: popped from idle (`Warm`), handed back by a call of this instance (`Warm`), or newly opened (`Fresh`). */
+	readonly acquire: Effect.Effect<Acquired<C>, Unavailable>
+	/**
+	 * A newly opened (`Fresh`) session within the login's budget: skips idle retention and same-instance hand-back so a
+	 * `Warm -> Fresh` recovery never receives another cached session.
+	 */
+	readonly acquireFresh: Effect.Effect<Acquired<C>, Unavailable>
 	/** A session whose call ended cleanly: handed to a waiting call, parked under the idle policy, or ended. */
 	readonly give: (client: C) => void
 	/** A session after any error or interruption: force-destroyed, never parked idle. */
@@ -386,7 +398,7 @@ export const lessorOf = <C>(opener: Opener<C>, policy: IdlePolicy): Lessor<C> =>
 				)
 			)
 		})
-	const acquire: Effect.Effect<C, Unavailable> = Effect.gen(function* () {
+	const syncTimerContext: Effect.Effect<Clock.Clock> = Effect.gen(function* () {
 		const clock = yield* Clock.Clock
 		if (policy.kind === "bounded") {
 			const scheduler = yield* Scheduler.Scheduler
@@ -394,28 +406,50 @@ export const lessorOf = <C>(opener: Opener<C>, policy: IdlePolicy): Lessor<C> =>
 				Context.add(Scheduler.Scheduler, scheduler)
 			)
 		}
+		return clock
+	})
+	const acquire: Effect.Effect<Acquired<C>, Unavailable> = Effect.gen(function* () {
+		const clock = yield* syncTimerContext
 		const warm = takeIdle()
 		if (warm.tag === "Hit") {
-			return warm.client
+			return { client: warm.client, origin: "Warm" as const }
 		}
 		const began = clock.monotonicTimeNanosUnsafe()
 		for (;;) {
 			const reused = takeIdle()
 			if (reused.tag === "Hit") {
-				return reused.client
+				return { client: reused.client, origin: "Warm" as const }
 			}
 			const opened = yield* opening
 			if (opened.tag === "Opened") {
-				return opened.client
+				return { client: opened.client, origin: "Fresh" as const }
 			}
 			const took = Duration.toMillis(opened.took)
 			const waited = Number(clock.monotonicTimeNanosUnsafe() - began) / nanosPerMilli
 			const draw = yield* Random.next
 			const back = yield* handed(Duration.millis(took + draw * Math.max(0, waited - took)))
 			if (back.tag === "Handed") {
-				return back.client
+				return { client: back.client, origin: "Warm" as const }
 			}
 		}
 	}).pipe(Effect.catchTag("Refused", (refused) => Effect.fail(refused.unavailable)))
-	return { acquire, give, end: safeDestroy, closeAll }
+	const acquireFresh: Effect.Effect<Acquired<C>, Unavailable> = Effect.gen(function* () {
+		const clock = yield* syncTimerContext
+		const began = clock.monotonicTimeNanosUnsafe()
+		for (;;) {
+			const opened = yield* opening
+			if (opened.tag === "Opened") {
+				return { client: opened.client, origin: "Fresh" as const }
+			}
+			const parked = takeIdle()
+			if (parked.tag === "Hit") {
+				safeEnd(parked.client)
+			}
+			const took = Duration.toMillis(opened.took)
+			const waited = Number(clock.monotonicTimeNanosUnsafe() - began) / nanosPerMilli
+			const draw = yield* Random.next
+			yield* Effect.sleep(Duration.millis(took + draw * Math.max(0, waited - took)))
+		}
+	}).pipe(Effect.catchTag("Refused", (refused) => Effect.fail(refused.unavailable)))
+	return { acquire, acquireFresh, give, end: safeDestroy, closeAll }
 }

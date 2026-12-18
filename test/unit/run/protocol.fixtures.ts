@@ -70,7 +70,7 @@ export const login: Login<"web", { readonly author: typeof author }> = {
 	contractId: "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
 	connections: 2,
 	loadConnections: 1,
-	slaMillis: 20,
+	slaMillis: 10_000,
 	fence: {
 		sqlstate: "GZ001",
 		constraint: "grizzle__fence",
@@ -295,6 +295,7 @@ const scripted = (script: (sent: Sent) => Reply, record: Trace): Session => {
 		return promised(reply)
 	}
 	const lease: Lease = {
+		origin: "Fresh",
 		connection: {
 			statement: (name, t) => answer({ name, text: t }),
 			utility: (t) => answer({ name: "", text: t }),
@@ -308,6 +309,7 @@ const scripted = (script: (sent: Sent) => Reply, record: Trace): Session => {
 		transport: {
 			mode: { tag: "Direct", cancel: (key) => Effect.sync(() => record.cancels.push(key)) },
 			acquire: Effect.succeed(lease),
+			acquireFresh: Effect.succeed(lease),
 			background: () => Effect.sync(() => record.background.push("task")),
 			deploymentId: "d_1"
 		},
@@ -946,23 +948,29 @@ export const runNodeErrnoWrite = (errno: string): Effect.Effect<Outcome> =>
 	Effect.gen(function* () {
 		const record: Trace = { sent: [], silences: [], releases: [], cancels: [], background: [] }
 		const base = scripted(ordinary, record)
+		const errnoAcquire = Effect.map(base.transport.acquire, (lease) => ({
+			...lease,
+			connection: {
+				...lease.connection,
+				statement: (
+					name: string,
+					statementText: string,
+					values: ReadonlyArray<string | Uint8Array>
+				) =>
+					name === "s_align"
+						? Promise.resolve({
+								tag: "Failed" as const,
+								failure: failureOf(Object.assign(new Error(`write ${errno}`), { code: errno }))
+							})
+						: lease.connection.statement(name, statementText, values)
+			}
+		}))
 		const session: Session = {
 			...base,
 			transport: {
 				...base.transport,
-				acquire: Effect.map(base.transport.acquire, (lease) => ({
-					...lease,
-					connection: {
-						...lease.connection,
-						statement: (name, statementText, values) =>
-							name === "s_align"
-								? Promise.resolve({
-										tag: "Failed" as const,
-										failure: failureOf(Object.assign(new Error(`write ${errno}`), { code: errno }))
-									})
-								: lease.connection.statement(name, statementText, values)
-					}
-				}))
+				acquire: errnoAcquire,
+				acquireFresh: errnoAcquire
 			}
 		}
 		const who = principal(author, { sub: "user_1" })

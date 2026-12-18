@@ -56,7 +56,8 @@ import {
 	leased,
 	NotAnswered,
 	protocolViolation,
-	type Ran
+	type Ran,
+	withinLogin
 } from "#run/run.ts"
 import { HubDb, type HubSession, type QueryDb } from "#run/session.ts"
 import { SqlStateCode, sqlStateText } from "#run/sqlstate.ts"
@@ -235,74 +236,76 @@ const roundOf = (
 	since: Since,
 	collected: bigint
 ): Effect.Effect<Rounded, HubError, Deadline> =>
-	leased(session, (lease) =>
-		Effect.gen(function* () {
-			const c = lease.connection
-			const opening = openCall(c, hub.callGate, "snapshot")
-			const snapshotRead = c.utility(currentSnapshot)
-			yield* exchanged(session, c, [opening.begin, opening.gate, snapshotRead]).pipe(
-				Effect.flatMap(answered),
-				Effect.andThen(opens(opening))
-			)
-			const snapshotRows = (yield* outcomeAnswer(snapshotRead)).rows
-			const [snapshotRow] = snapshotRows
-			const [snapshotCell] = snapshotRow ?? []
-			if (snapshotCell === undefined) {
-				throw wire.unreadable("pg_current_snapshot() answers one row")
-			}
-			const s2 = wire.text(snapshotCell)
-			const state = yield* Ref.get(registry)
-			const copy = state.tag === "Serving" ? Arr.fromIterable(state.subscribers) : []
-			const everyone = Arr.map(copy, ([, subscriber]) => subscriber)
-			const woken = yield* since.tag === "Unread"
-				? exchanged(session, c, [c.utility("COMMIT")]).pipe(
-						Effect.flatMap(answered),
-						Effect.flatMap((ran) => commanded(ran, 0, "COMMIT")),
-						Effect.as(everyone)
-					)
-				: exchanged(session, c, [
-						c.statement(hub.poll.name, hub.poll.text, pollParams(hub, since.snapshot, copy)),
+	withinLogin(session.login)(
+		leased(session, (lease) =>
+			Effect.gen(function* () {
+				const c = lease.connection
+				const opening = openCall(c, hub.callGate, "snapshot")
+				const snapshotRead = c.utility(currentSnapshot)
+				yield* exchanged(session, c, [opening.begin, opening.gate, snapshotRead]).pipe(
+					Effect.flatMap(answered),
+					Effect.andThen(opens(opening))
+				)
+				const snapshotRows = (yield* outcomeAnswer(snapshotRead)).rows
+				const [snapshotRow] = snapshotRows
+				const [snapshotCell] = snapshotRow ?? []
+				if (snapshotCell === undefined) {
+					throw wire.unreadable("pg_current_snapshot() answers one row")
+				}
+				const s2 = wire.text(snapshotCell)
+				const state = yield* Ref.get(registry)
+				const copy = state.tag === "Serving" ? Arr.fromIterable(state.subscribers) : []
+				const everyone = Arr.map(copy, ([, subscriber]) => subscriber)
+				const woken = yield* since.tag === "Unread"
+					? exchanged(session, c, [c.utility("COMMIT")]).pipe(
+							Effect.flatMap(answered),
+							Effect.flatMap((ran) => commanded(ran, 0, "COMMIT")),
+							Effect.as(everyone)
+						)
+					: exchanged(session, c, [
+							c.statement(hub.poll.name, hub.poll.text, pollParams(hub, since.snapshot, copy)),
+							c.utility("COMMIT")
+						]).pipe(
+							Effect.flatMap(answered),
+							Effect.flatMap((ran) => commanded(ran, 1, "COMMIT")),
+							Effect.map((polled) => {
+								const row = polled.answers[0]?.rows[0]
+								if (row === undefined) {
+									throw wire.unreadable("watch_poll answers one row")
+								}
+								const [, exceeded, matched] = row
+								if (exceeded === undefined || matched === undefined) {
+									throw wire.unreadable(`watch_poll answers 4 columns, not ${row.length}`)
+								}
+								if (wire.bool(exceeded)) {
+									return everyone
+								}
+								const ids = new Set(Arr.map(wire.array(matched), wire.int8))
+								return Arr.flatMap(copy, ([id, subscriber]) => (ids.has(id) ? [subscriber] : []))
+							})
+						)
+				const window = xminOf(s2)
+				if (window > collected) {
+					const collecting = openCall(c, hub.callGate, "write")
+					yield* exchanged(session, c, [
+						collecting.begin,
+						collecting.gate,
+						c.statement(hub.gc.name, hub.gc.text, [String(window)]),
 						c.utility("COMMIT")
 					]).pipe(
 						Effect.flatMap(answered),
-						Effect.flatMap((ran) => commanded(ran, 1, "COMMIT")),
-						Effect.map((polled) => {
-							const row = polled.answers[0]?.rows[0]
-							if (row === undefined) {
-								throw wire.unreadable("watch_poll answers one row")
-							}
-							const [, exceeded, matched] = row
-							if (exceeded === undefined || matched === undefined) {
-								throw wire.unreadable(`watch_poll answers 4 columns, not ${row.length}`)
-							}
-							if (wire.bool(exceeded)) {
-								return everyone
-							}
-							const ids = new Set(Arr.map(wire.array(matched), wire.int8))
-							return Arr.flatMap(copy, ([id, subscriber]) => (ids.has(id) ? [subscriber] : []))
-						})
+						Effect.tap(() => opens(collecting)),
+						Effect.flatMap((ran) => commanded(ran, 3, "COMMIT"))
 					)
-			const window = xminOf(s2)
-			if (window > collected) {
-				const collecting = openCall(c, hub.callGate, "write")
-				yield* exchanged(session, c, [
-					collecting.begin,
-					collecting.gate,
-					c.statement(hub.gc.name, hub.gc.text, [String(window)]),
-					c.utility("COMMIT")
-				]).pipe(
-					Effect.flatMap(answered),
-					Effect.tap(() => opens(collecting)),
-					Effect.flatMap((ran) => commanded(ran, 3, "COMMIT"))
-				)
-			}
-			return {
-				since: { tag: "At", snapshot: s2 },
-				collected: window > collected ? window : collected,
-				woken
-			} satisfies Rounded
-		})
-	).pipe(Effect.catchTag("NotAnswered", (e) => Effect.fail(notAnswered(e.ran))))
+				}
+				return {
+					since: { tag: "At", snapshot: s2 },
+					collected: window > collected ? window : collected,
+					woken
+				} satisfies Rounded
+			})
+		).pipe(Effect.catchTag("NotAnswered", (e) => Effect.fail(notAnswered(e.ran))))
+	)
 
 /** The hub's period: the least freshness of its subscribers, or none while it has none. */
 const periodOf = (state: Registry): Option.Option<Duration.Duration> =>

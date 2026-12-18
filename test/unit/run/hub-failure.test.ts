@@ -101,44 +101,48 @@ const testTool: SqlTool = {
 	budget: 1024
 }
 
-const hubSessionOf = (onStatement: () => Promise<StatementOutcome>): HubSession => ({
-	login: { name: "hub", slaMillis: 50 },
-	transport: {
-		mode: { tag: "Direct", cancel: () => Effect.void },
-		acquire: Effect.succeed({
-			connection: {
-				statement: () => onStatement(),
-				utility: (text) =>
-					Promise.resolve({
-						tag: "Answered" as const,
-						answer: {
-							command: Str.startsWith("BEGIN")(text)
-								? "BEGIN"
-								: Str.startsWith("LOCK")(text)
-									? "LOCK"
-									: text === "COMMIT"
-										? "COMMIT"
-										: "SELECT",
-							rows: Str.startsWith("SELECT pg_catalog.pg_current_snapshot")(text)
-								? [["10:11:"]]
-								: []
-						}
-					}),
-				copyIn: () => Effect.void,
-				key: { pid: 1, secret: 2 }
-			},
-			release: () => Effect.void
-		}),
-		background: () => Effect.void,
-		deploymentId: "hub-test"
+const hubSessionOf = (onStatement: () => Promise<StatementOutcome>): HubSession => {
+	const acquire = Effect.succeed({
+		origin: "Fresh" as const,
+		connection: {
+			statement: () => onStatement(),
+			utility: (text: string) =>
+				Promise.resolve({
+					tag: "Answered" as const,
+					answer: {
+						command: Str.startsWith("BEGIN")(text)
+							? "BEGIN"
+							: Str.startsWith("LOCK")(text)
+								? "LOCK"
+								: text === "COMMIT"
+									? "COMMIT"
+									: "SELECT",
+						rows: Str.startsWith("SELECT pg_catalog.pg_current_snapshot")(text) ? [["10:11:"]] : []
+					}
+				}),
+			copyIn: () => Effect.void,
+			key: { pid: 1, secret: 2 }
+		},
+		release: () => Effect.void
+	})
+	return {
+		login: { name: "hub", slaMillis: 50 },
+		transport: {
+			mode: { tag: "Direct", cancel: () => Effect.void },
+			acquire,
+			acquireFresh: acquire,
+			background: () => Effect.void,
+			deploymentId: "hub-test"
+		}
 	}
-})
+}
 
 const sqlToolSessionOf = (acquire: SqlToolSession["transport"]["acquire"]): SqlToolSession => ({
 	login: { name: "reader", slaMillis: 50 },
 	transport: {
 		mode: { tag: "Direct", cancel: () => Effect.void },
 		acquire,
+		acquireFresh: acquire,
 		background: () => Effect.void,
 		deploymentId: "sqltool-test"
 	}
@@ -241,6 +245,7 @@ export const hubAndSqlToolHonorDeadlinesAndNeverHangOnTerminalFaults = property.
 					const badBegin = yield* sqlTool(
 						sqlToolSessionOf(
 							Effect.succeed({
+								origin: "Fresh",
 								connection: {
 									statement: () =>
 										Promise.resolve({
@@ -279,6 +284,7 @@ export const hubAndSqlToolHonorDeadlinesAndNeverHangOnTerminalFaults = property.
 					const timedOut = yield* sqlTool(
 						sqlToolSessionOf(
 							Effect.succeed({
+								origin: "Fresh",
 								connection: {
 									statement: () =>
 										Promise.resolve({ tag: "Failed" as const, failure: timeoutFailure }),
@@ -309,6 +315,7 @@ export const hubAndSqlToolHonorDeadlinesAndNeverHangOnTerminalFaults = property.
 					const sqlErr = yield* sqlTool(
 						sqlToolSessionOf(
 							Effect.succeed({
+								origin: "Fresh",
 								connection: {
 									statement: () =>
 										Promise.resolve({
@@ -369,14 +376,14 @@ export const hubAndSqlToolHonorDeadlinesAndNeverHangOnTerminalFaults = property.
 			{
 				file: "packages/run/src/sql-tool.ts",
 				original:
-					'\t\t\t\t\t\t\t\tif (ran.answers[0]?.command !== "BEGIN") {\n\t\t\t\t\t\t\t\t\treturn Effect.fail(\n\t\t\t\t\t\t\t\t\t\tunavailable("server", `BEGIN answered ${ran.answers[0]?.command ?? "nothing"}`)\n\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t}',
+					'\t\t\t\t\t\t\t\t\tif (ran.answers[0]?.command !== "BEGIN") {\n\t\t\t\t\t\t\t\t\t\treturn Effect.fail(\n\t\t\t\t\t\t\t\t\t\t\tunavailable(\n\t\t\t\t\t\t\t\t\t\t\t\t"server",\n\t\t\t\t\t\t\t\t\t\t\t\t`BEGIN answered ${ran.answers[0]?.command ?? "nothing"}`\n\t\t\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t\t}',
 				replacement: "",
 				why: "sqlTool ignores a BEGIN that answered another command."
 			},
 			{
 				file: "packages/run/src/sql-tool.ts",
-				original: '\t\t\t\t\t\t\t\t\t? callClassOf(ran.failure.code) === "Timeout"',
-				replacement: '\t\t\t\t\t\t\t\t\t? callClassOf(ran.failure.code) === "Deadlock"',
+				original: '\t\t\t\t\t\t\t\t\t\t? callClassOf(ran.failure.code) === "Timeout"',
+				replacement: '\t\t\t\t\t\t\t\t\t\t? callClassOf(ran.failure.code) === "Deadlock"',
 				why: "sqlTool misclassifies server timeouts (57014/55P03) as agent StatementRefused."
 			}
 		]

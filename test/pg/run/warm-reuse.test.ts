@@ -12,6 +12,7 @@
  * @unit warm idle session reuse and socket eviction (packages/run/src/lessor.ts, layers.ts)
  * @scope one database of the test cluster per case, one dedicated login role per case over TLS loopback
  */
+import { createConnection, createServer, type Server, type Socket } from "node:net"
 import {
 	Deadline,
 	type Host,
@@ -19,16 +20,19 @@ import {
 	principal,
 	QueryDb,
 	read,
+	Unavailable,
 	write
 } from "@bjornpagen/grizzle-run"
 import { assert } from "@bjornpagen/testing/assert"
 import { awaitFact } from "@bjornpagen/testing/fact"
 import { element, finite } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
 import { Database, Template, type TemplateDatabase } from "@bjornpagen/testing/resources"
 import {
 	Array as Arr,
+	Clock,
 	Context,
 	Duration,
 	Effect,
@@ -39,11 +43,14 @@ import {
 	Random,
 	Redacted,
 	Result,
+	type Scope,
 	String as Str
 } from "effect"
 import * as Pg from "pg"
 import { align, author, titles, web } from "#run-fixtures/web.schema.g.js"
-import { exchanged, leased } from "#run/run.ts"
+import { ungated } from "#run/program.ts"
+import { connectTimeoutMillis } from "#run/reach.ts"
+import { exchanged, leased, readAnswers, warmOpeningLivenessMillis } from "#run/run.ts"
 import { memberCa, reachOf } from "#test/pg/run/reach.fixtures.ts"
 
 /**
@@ -399,6 +406,25 @@ export const longLivedReusesWarmBackendsEvictsKilledSocketsAndBeatsColdConnectCo
 									yield* noneHeld
 									yield* Effect.yieldNow
 
+									const postKillLease = yield* Effect.acquireUseRelease(
+										session.transport.acquire,
+										(lease) =>
+											Effect.succeed({
+												origin: lease.origin,
+												pid: lease.connection.key.pid
+											}),
+										(lease) => lease.release("clean")
+									)
+									assert.equal(
+										postKillLease.origin,
+										"Fresh",
+										"watchIdle evicted terminated idle backend before checkout so next acquire opens Fresh"
+									)
+									assert.ok(
+										postKillLease.pid !== pid1,
+										`watchIdle evicted dead pid ${String(pid1)} before checkout (got ${String(postKillLease.pid)})`
+									)
+
 									const afterKill = yield* read(titles, { standard: "S.1" }, user1).pipe(
 										Deadline.within(Duration.seconds(10)),
 										Effect.provideContext(services)
@@ -415,8 +441,9 @@ export const longLivedReusesWarmBackendsEvictsKilledSocketsAndBeatsColdConnectCo
 										"one fresh idle backend is parked after recovery"
 									)
 									const pid2 = Arr.getUnsafe(pidsAfterKill, 0)
-									assert.ok(
-										pid2 !== pid1,
+									assert.equal(
+										pid2,
+										postKillLease.pid,
 										`evicted dead backend ${String(pid1)} was replaced by fresh backend ${String(pid2)}`
 									)
 								})
@@ -521,7 +548,7 @@ export const killedBackendsAndDeadlineDestroysNeverRejectUnhandled = property.ex
 							tag: "Password" as const,
 							secret: () => Effect.succeed(Redacted.make("web"))
 						}
-						const login = { ...web, name: role, connections: 16, slaMillis: 250 }
+						const login = { ...web, name: role, connections: 16, slaMillis: 2_000 }
 						const user1 = principal(author, { sub: "kill_user_1" })
 
 						const built = yield* Layer.build(
@@ -709,3 +736,450 @@ export const killedBackendsAndDeadlineDestroysNeverRejectUnhandled = property.ex
 		]
 	}
 )
+
+type ProxyConnFault = "Pass" | "BlackholeClientToServer" | "ResetOnClientData"
+
+interface ProxyConn {
+	readonly id: number
+	readonly setFault: (fault: ProxyConnFault) => void
+}
+
+interface TcpChaosProxy {
+	readonly port: number
+	readonly connections: () => ReadonlyArray<ProxyConn>
+}
+
+/**
+ * Raw L4 TCP passthrough proxy in front of PostgreSQL 19 (preserving end-to-end TLS 1.3 `verify-full`): each accepted
+ * connection forwards bytes transparently until faulted with `BlackholeClientToServer` (silently swallowing client ->
+ * server bytes while keeping TCP open, reproducing the 06:43:10Z edge-proxy stall) or `ResetOnClientData` (sending an
+ * immediate TCP RST on the next client write).
+ */
+const tcpChaosProxy = (targetPort: number): Effect.Effect<TcpChaosProxy, never, Scope.Scope> =>
+	Effect.acquireRelease(
+		Effect.callback<{
+			readonly server: Server
+			readonly sockets: Set<Socket>
+			readonly conns: Array<ProxyConn>
+		}>((resume) => {
+			const sockets = new Set<Socket>()
+			const conns: Array<ProxyConn> = []
+			let nextId = 0
+			const server = createServer((client) => {
+				nextId += 1
+				const id = nextId
+				let fault: ProxyConnFault = "Pass"
+				const upstream = createConnection({ host: "127.0.0.1", port: targetPort })
+				sockets.add(client)
+				sockets.add(upstream)
+				const cleanUp = (): void => {
+					sockets.delete(client)
+					sockets.delete(upstream)
+				}
+				client.on("error", () => {
+					upstream.destroy()
+				})
+				upstream.on("error", () => {
+					client.destroy()
+				})
+				client.once("close", () => {
+					cleanUp()
+					upstream.destroy()
+				})
+				upstream.once("close", () => {
+					cleanUp()
+					client.destroy()
+				})
+				client.on("data", (chunk) => {
+					if (fault === "BlackholeClientToServer") {
+						return
+					}
+					if (fault === "ResetOnClientData") {
+						client.resetAndDestroy()
+						upstream.destroy()
+						return
+					}
+					if (!upstream.destroyed) {
+						upstream.write(chunk)
+					}
+				})
+				upstream.on("data", (chunk) => {
+					if (!client.destroyed) {
+						client.write(chunk)
+					}
+				})
+				conns.push({
+					id,
+					setFault: (next) => {
+						fault = next
+					}
+				})
+			})
+			server.once("error", (err) => resume(Effect.die(err)))
+			server.listen(0, "127.0.0.1", () => resume(Effect.succeed({ server, sockets, conns })))
+		}),
+		({ server, sockets }) =>
+			Effect.callback<void>((resume) => {
+				for (const sock of sockets) {
+					sock.destroy()
+				}
+				server.close(() => resume(Effect.void))
+			})
+	).pipe(
+		Effect.map(({ server, conns }): TcpChaosProxy => {
+			const addr = server.address()
+			if (addr === null || typeof addr === "string") {
+				assert.fail("TCP chaos proxy has numeric port")
+			}
+			return { port: addr.port, connections: () => [...conns] }
+		})
+	)
+
+/** Loopback TCP server that accepts connections and never answers PostgreSQL's `SSLRequest`. */
+const stalledConnectServer: Effect.Effect<number, never, Scope.Scope> = Effect.acquireRelease(
+	Effect.callback<{ readonly server: Server; readonly sockets: Set<Socket> }>((resume) => {
+		const sockets = new Set<Socket>()
+		const server = createServer((sock) => {
+			sockets.add(sock)
+			sock.on("error", () => undefined)
+			sock.once("close", () => {
+				sockets.delete(sock)
+			})
+		})
+		server.once("error", (err) => resume(Effect.die(err)))
+		server.listen(0, "127.0.0.1", () => resume(Effect.succeed({ server, sockets })))
+	}),
+	({ server, sockets }) =>
+		Effect.callback<void>((resume) => {
+			for (const sock of sockets) {
+				sock.destroy()
+			}
+			server.close(() => resume(Effect.void))
+		})
+).pipe(
+	Effect.map(({ server }) => {
+		const addr = server.address()
+		if (addr === null || typeof addr === "string") {
+			assert.fail("stalled connect server has numeric port")
+		}
+		return addr.port
+	})
+)
+
+/**
+ * Wall-clock headroom above `warmOpeningLivenessMillis` or `connectTimeoutMillis` on loopback PostgreSQL 19 for a
+ * fresh TLS 1.3 + SCRAM-SHA-256 open and indexed read (cold connect + read is ~30 ms on loopback; 1_500 ms headroom
+ * avoids CI-load flakes while strictly preventing a 24.85-30 s `idle_session_timeout` or 120 s hang).
+ *
+ * @limitKind derived
+ * @owner the runtime's warm-lease chaos tests (test/pg/run/warm-reuse.test.ts)
+ * @unit milliseconds of wall time
+ * @scope one loopback recovery or connect-timeout assertion against live PostgreSQL 19
+ * @derivation `warmOpeningLivenessMillis * 3` (`1_500 ms`), an order of magnitude below `idle_session_timeout`
+ *   (`30_000 ms`) so any regression to waiting for PostgreSQL's idle reap fails deterministically
+ * @from {@link warmOpeningLivenessMillis}
+ */
+const recoveryHeadroomMillis = warmOpeningLivenessMillis * 3
+
+/**
+ * Live PostgreSQL 19 proxy chaos & latency budget verification (role configured with `idle_session_timeout = '30s'`,
+ * reproducing the exact 06:43:10Z production configuration):
+ * 1. Blackholed client->server warm socket (TCP kept open while client bytes are swallowed) recovers cleanly via
+ *    `Warm -> Fresh` in milliseconds (`< warmOpeningLivenessMillis + recoveryHeadroomMillis`, never 24-30 s);
+ * 2. Half-open warm socket sending abrupt TCP RST on Call #2's write recovers cleanly via `Warm -> Fresh`;
+ * 3. Server-observed `statement_timeout` (`pg_catalog.pg_settings`) stays `<= login.slaMillis` even when the caller
+ *    passes `Deadline.within(Duration.seconds(120))`, and stays `<= tighter` when the caller passes a tighter deadline;
+ * 4. An unresponsive connect endpoint fails with `Unavailable("connect")` within `connectTimeoutMillis + headroom`,
+ *    never hanging indefinitely.
+ */
+export const proxyChaosRecoversBlackholedAndResetWarmSocketsEnforcesConnectTimeoutAndClampsSla =
+	property.exhaust(
+		finite((source) => source.draw(element(["proxyChaosAndSlaClamp"] as const))),
+		{
+			needs: { db: Database.fresh(installed) },
+			situations: [],
+			check:
+				({ db }) =>
+				() =>
+					Effect.scoped(
+						Effect.gen(function* () {
+							const unhandled: Array<unknown> = []
+							const onUnhandled = (reason: unknown): void => {
+								unhandled.push(reason)
+							}
+							yield* Effect.acquireRelease(
+								Effect.sync(() => {
+									process.on("unhandledRejection", onUnhandled)
+									process.on("uncaughtException", onUnhandled)
+								}),
+								() =>
+									Effect.sync(() => {
+										process.off("unhandledRejection", onUnhandled)
+										process.off("uncaughtException", onUnhandled)
+									})
+							)
+
+							const clone = yield* db
+							const { member } = clone
+							assert.equal(member.tls.kind, "tls", "the test cluster serves TLS")
+							const ca = member.tls.kind === "tls" ? member.tls.ca : ""
+							const drawn = yield* Random.nextIntBetween(0, Number.MAX_SAFE_INTEGER)
+							const role = `l_chaos_${String(drawn)}`
+							const seedRows = Arr.join(
+								Arr.makeBy(200, (i) => {
+									const std = `S.${String((i % 10) + 1)}`
+									return `('i_c${String(i)}', 'Chaos Item ${String(i)}', '${std}')`
+								}),
+								", "
+							)
+							const expectedS1Titles = Arr.flatMap(
+								Arr.makeBy(200, (i) => i),
+								(i) => (i % 10 === 0 ? [`Chaos Item ${String(i)}`] : [])
+							)
+							yield* Effect.acquireRelease(
+								asSuperuser(
+									member,
+									clone.name,
+									`CREATE ROLE "${role}" LOGIN NOINHERIT NOBYPASSRLS PASSWORD 'web' CONNECTION LIMIT 16; GRANT "${web.name}" TO "${role}" WITH INHERIT TRUE, SET TRUE; ALTER ROLE "${role}" SET plan_cache_mode = force_generic_plan; ALTER ROLE "${role}" SET idle_session_timeout = '30s'; INSERT INTO qti."Item" (id, title, standard) VALUES ${seedRows}`,
+									[]
+								),
+								() =>
+									asSuperuser(
+										member,
+										clone.name,
+										"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = $1",
+										[role]
+									).pipe(
+										Effect.andThen(asSuperuser(member, clone.name, `DROP ROLE "${role}"`, [])),
+										Effect.ignore
+									)
+							)
+
+							const proxy = yield* tcpChaosProxy(member.port)
+							const loginSlaMillis = 4_000
+							const chaosLogin = {
+								...web,
+								name: role,
+								connections: 16,
+								slaMillis: loginSlaMillis
+							}
+							const proxyReach = {
+								tag: "Network" as const,
+								host: "127.0.0.1",
+								port: proxy.port,
+								database: clone.name,
+								servername: "localhost",
+								ca: [ca] as const,
+								routing: { tag: "Direct" as const }
+							}
+							const credential = {
+								tag: "Password" as const,
+								secret: () => Effect.succeed(Redacted.make("web"))
+							}
+							const built = yield* Layer.build(
+								NodeDb.layer({
+									login: chaosLogin,
+									reach: proxyReach,
+									credential,
+									host: { tag: "LongLived" },
+									deploymentId: `dep_${role}`
+								})
+							)
+							const session = Context.get(built, QueryDb.of(role))
+							const services = Context.make(QueryDb.of(web.name), session)
+							const user1 = principal(author, { sub: "chaos_user_1" })
+
+							const activePids = asSuperuser<{ pid: number }>(
+								member,
+								clone.name,
+								"SELECT pid FROM pg_stat_activity WHERE usename = $1 ORDER BY pid",
+								[role]
+							).pipe(Effect.map((r) => Arr.map(r.rows, (row) => row.pid)))
+
+							const firstRead = yield* read(titles, { standard: "S.1" }, user1).pipe(
+								Deadline.within(Duration.seconds(120)),
+								Effect.provideContext(services)
+							)
+							assertThat(
+								firstRead,
+								multisetOf(expectedS1Titles),
+								"initial warm-priming read returns all 20 indexed S.1 items"
+							)
+							const pidsAfterFirst = yield* activePids
+							assert.equal(pidsAfterFirst.length, 1, "one warm backend is parked after Call #1")
+							const pid1 = Arr.getUnsafe(pidsAfterFirst, 0)
+							const connsAfterFirst = proxy.connections()
+							assert.equal(connsAfterFirst.length, 1, "proxy holds one warm TCP connection")
+							Arr.getUnsafe(connsAfterFirst, 0).setFault("BlackholeClientToServer")
+
+							const blackholeStart = yield* Clock.monotonicTimeNanos
+							const blackholeRecovered = yield* read(titles, { standard: "S.1" }, user1).pipe(
+								Deadline.within(Duration.seconds(120)),
+								Effect.provideContext(services)
+							)
+							const blackholeElapsedMs =
+								Number((yield* Clock.monotonicTimeNanos) - blackholeStart) / nanosPerMilli
+							assertThat(
+								blackholeRecovered,
+								multisetOf(expectedS1Titles),
+								"Call #2 on blackholed warm socket recovers via Warm -> Fresh and returns all 20 S.1 items"
+							)
+							assert.ok(
+								blackholeElapsedMs >= warmOpeningLivenessMillis - 25 &&
+									blackholeElapsedMs < warmOpeningLivenessMillis + recoveryHeadroomMillis,
+								`blackholed warm recovery finished in ${blackholeElapsedMs.toFixed(1)} ms (expected ~${String(warmOpeningLivenessMillis)} ms, strictly < ${String(warmOpeningLivenessMillis + recoveryHeadroomMillis)} ms, never 24-30 s)`
+							)
+							const connsAfterBlackhole = proxy.connections()
+							assert.equal(
+								connsAfterBlackhole.length,
+								2,
+								"Warm -> Fresh opened exactly one fresh TCP connection through the proxy"
+							)
+
+							const warmStart = yield* Clock.monotonicTimeNanos
+							const warmRead = yield* read(titles, { standard: "S.1" }, user1).pipe(
+								Deadline.within(Duration.seconds(120)),
+								Effect.provideContext(services)
+							)
+							const warmElapsedMs =
+								Number((yield* Clock.monotonicTimeNanos) - warmStart) / nanosPerMilli
+							assertThat(
+								warmRead,
+								multisetOf(expectedS1Titles),
+								"subsequent warm read on recovered backend succeeds"
+							)
+							assert.ok(
+								warmElapsedMs < recoveryHeadroomMillis,
+								`warm indexed read finished in ${warmElapsedMs.toFixed(1)} ms`
+							)
+							assert.equal(
+								proxy.connections().length,
+								2,
+								"warm read reused Connection #2 with zero new opens"
+							)
+
+							Arr.getUnsafe(connsAfterBlackhole, 1).setFault("ResetOnClientData")
+							const rstStart = yield* Clock.monotonicTimeNanos
+							const rstRecovered = yield* read(titles, { standard: "S.1" }, user1).pipe(
+								Deadline.within(Duration.seconds(120)),
+								Effect.provideContext(services)
+							)
+							const rstElapsedMs =
+								Number((yield* Clock.monotonicTimeNanos) - rstStart) / nanosPerMilli
+							assertThat(
+								rstRecovered,
+								multisetOf(expectedS1Titles),
+								"abrupt TCP RST on warm socket recovers cleanly via Warm -> Fresh"
+							)
+							assert.ok(
+								rstElapsedMs < recoveryHeadroomMillis,
+								`RST warm recovery finished in ${rstElapsedMs.toFixed(1)} ms (< ${String(recoveryHeadroomMillis)} ms)`
+							)
+							assert.equal(
+								proxy.connections().length,
+								3,
+								"RST recovery opened exactly one fresh TCP connection"
+							)
+							const pidsAfterRst = yield* activePids
+							assert.ok(
+								Arr.some(pidsAfterRst, (p) => p !== pid1),
+								"fresh recovery backend has a new pg_backend_pid"
+							)
+
+							const showTimeoutStmt = {
+								name: "s_show_stmt_timeout",
+								text: "SELECT setting FROM pg_catalog.pg_settings WHERE name = 'statement_timeout'",
+								advice: "",
+								params: [] as const,
+								columns: [{ name: "setting", type: "text" as const }]
+							}
+							const clampedAnswers = yield* readAnswers(
+								session,
+								user1,
+								"read",
+								ungated,
+								[],
+								showTimeoutStmt,
+								[],
+								"Commit"
+							).pipe(Deadline.within(Duration.seconds(120)))
+							const clampedTimeoutMs = Number(clampedAnswers[2]?.rows[0]?.[0] ?? "0")
+							assert.ok(
+								clampedTimeoutMs > 0 && clampedTimeoutMs <= loginSlaMillis,
+								`PostgreSQL observed statement_timeout=${String(clampedTimeoutMs)} ms <= login.slaMillis=${String(loginSlaMillis)} ms even when caller passed 120_000 ms`
+							)
+
+							const tightCallerMs = 900
+							const tightAnswers = yield* readAnswers(
+								session,
+								user1,
+								"read",
+								ungated,
+								[],
+								showTimeoutStmt,
+								[],
+								"Commit"
+							).pipe(Deadline.within(Duration.millis(tightCallerMs)))
+							const tightTimeoutMs = Number(tightAnswers[2]?.rows[0]?.[0] ?? "0")
+							assert.ok(
+								tightTimeoutMs > 0 && tightTimeoutMs <= tightCallerMs,
+								`PostgreSQL observed tighter caller statement_timeout=${String(tightTimeoutMs)} ms <= ${String(tightCallerMs)} ms`
+							)
+
+							const stallPort = yield* stalledConnectServer
+							const stallBuilt = yield* Layer.build(
+								NodeDb.layer({
+									login: { ...web, name: role, connections: 16, slaMillis: 15_000 },
+									reach: {
+										tag: "Network",
+										host: "127.0.0.1",
+										port: stallPort,
+										database: clone.name,
+										servername: "localhost",
+										ca: [ca],
+										routing: { tag: "Direct" }
+									},
+									credential,
+									host: { tag: "LongLived" },
+									deploymentId: `dep_stall_${role}`
+								})
+							)
+							const stallServices = Context.make(
+								QueryDb.of(web.name),
+								Context.get(stallBuilt, QueryDb.of(role))
+							)
+							const stallStart = yield* Clock.monotonicTimeNanos
+							const stallResult = yield* read(titles, { standard: "S.1" }, user1).pipe(
+								Deadline.within(Duration.seconds(120)),
+								Effect.provideContext(stallServices),
+								Effect.result
+							)
+							const stallElapsedMs =
+								Number((yield* Clock.monotonicTimeNanos) - stallStart) / nanosPerMilli
+							assert.ok(
+								Result.isFailure(stallResult) &&
+									stallResult.failure instanceof Unavailable &&
+									stallResult.failure.phase === "connect",
+								`stalled connect fails with Unavailable("connect") (saw ${String(stallResult)})`
+							)
+							assert.ok(
+								stallElapsedMs < connectTimeoutMillis + recoveryHeadroomMillis,
+								`stalled connect failed in ${stallElapsedMs.toFixed(1)} ms (bounded by connectTimeoutMillis=${String(connectTimeoutMillis)} ms, never hanging 15 s or 120 s)`
+							)
+
+							assert.equal(
+								unhandled.length,
+								0,
+								`zero unhandledRejection/uncaughtException across all live proxy chaos scenarios (saw ${String(unhandled.length)})`
+							)
+						})
+					),
+			oracle: {
+				kind: "specification",
+				name: "live PostgreSQL 19 (idle_session_timeout=30s) behind L4 TCP chaos proxy: sub-second Warm -> Fresh recovery on blackhole and RST, server-observed statement_timeout <= login.slaMillis, and bounded connectTimeoutMillis"
+			},
+			box: "blackholed client->server warm socket, abrupt TCP RST warm socket, server-observed statement_timeout clamp, and stalled connect on live PostgreSQL 19",
+			kept: [],
+			kills: []
+		}
+	)

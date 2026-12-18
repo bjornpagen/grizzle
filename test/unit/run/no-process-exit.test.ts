@@ -222,7 +222,7 @@ export const runtimeBoundariesNeverTurnDatabaseOrSocketEventsIntoProcessExits = 
 								},
 								{ kind: "none" }
 							)
-							const c = yield* brokenTeardown.acquire
+							const { client: c } = yield* brokenTeardown.acquire
 							brokenTeardown.give(c)
 							brokenTeardown.end(c)
 							brokenTeardown.closeAll()
