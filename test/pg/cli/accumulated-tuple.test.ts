@@ -925,16 +925,24 @@ export const accumulatedTupleEnforcedAtCommitOnPg19 = property.exhaust(pgBox, {
 /** The authored key is edition then code. Canonical headings put code first,
  * while a member names its edition column differently from its owner. */
 const compositeLedger = `import * as g from "@bjornpagen/grizzle/schema"
-const Owner = g.relation("Owner", {edition:g.int8, code:g.str.bytes(12), members:g.accumulated(g.natural,g.Monoid.count)}, x=>[x.edition,x.code])
-const Item = g.relation("Item",{revision:g.int8,code:g.str.bytes(12),idx:g.int8},x=>[x.revision,x.code,x.idx])
-export const Ledger = g.schema("Ledger",[Owner,Item],[
+const Owner = g.relation("Owner", {edition:g.int8, code:g.str.bytes(12), mandatory:g.bool, members:g.accumulated(g.natural,g.Monoid.count)}, x=>[x.edition,x.code])
+const revisionKey=g.lockGroup("RevisionKey",{revision:g.int8},g.anyFirstInsert,g.keyed,g.kept)
+const Item = g.mutable(revisionKey,"Item",{revision:g.int8,code:g.str.bytes(12),idx:g.int8},x=>[x.revision,x.code,x.idx])
+const Revision = g.relation("Revision",{revision:g.int8,members:g.accumulated(g.natural,g.Monoid.count),total:g.accumulated(g.int8,g.Monoid.sum)},x=>[x.revision])
+const byRevision = g.counted("byRevision",g.hidden,g.on(Item,x=>[x.revision]),g.slots(Revision,x=>x.members))
+export const Ledger = g.schema("Ledger",[Owner,Item,Revision],[revisionKey,
+ byRevision,
+ g.fold("revisionTotal",g.hidden,byRevision,g.Monoid.sum,x=>g.valueStep(x.idx,g.notRunning),x=>x.total),
  g.counted("countItems",g.hidden,g.on(Item,x=>[x.revision,x.code]),g.slots(Owner,x=>x.members)),
- g.tupleConstraint("oneItem",g.hidden,Owner,x=>g.eq(x.members,1n))
+ g.tupleConstraint("oneItem",g.hidden,Owner,x=>g.or(g.not(x.mandatory),g.eq(x.members,1n)))
 ])
 export const publish=g.updateProgram("publish",Ledger,g.call,
- g.transition(Ledger).params({owners:g.tuplesOf(Owner),items:g.tuplesOf(Item)}).changes((u,p)=>[u.insert(Owner,p.owners),u.insert(Item,p.items)]),
+ g.transition(Ledger).params({revisions:g.tuplesOf(Revision),owners:g.tuplesOf(Owner),items:g.tuplesOf(Item)}).changes((u,p)=>[u.insert(Revision,p.revisions),u.insert(Owner,p.owners),u.insert(Item,p.items)]),
  [],[],()=>[])
-export const writer = g.principal("writer",Ledger,[],[],[publish],[],[],[g.policy(Owner,g.allTuples),g.policy(Item,g.allTuples)],[],[])
+export const withdraw=g.updateProgram("withdraw",Ledger,g.call,
+ g.transition(Ledger).params({items:g.keysOf(Item)}).changes((u,p)=>[u.delete(Item,p.items)]),
+ [],[],()=>[])
+export const writer = g.principal("writer",Ledger,[],[],[publish,withdraw],[],[],[g.policy(Revision,g.allTuples),g.policy(Owner,g.allTuples),g.policy(Item,g.allTuples)],[],[])
 export const ledger_app=g.loginRole("ledger_app",Ledger,[writer],4,10000)
 `
 
@@ -942,15 +950,24 @@ const compositeClient = `import { Effect } from "effect"
 import * as G from "@bjornpagen/grizzle/run"
 import * as T from "./ledger.schema.g.js"
 const p=G.principal(T.ledger_app.roles.writer,{})
-const send = async (owners,items) => {
- const result=await Effect.runPromise(Effect.result(G.write(T.publish,{owners,items},p)).pipe(G.Deadline.within("20 seconds"),Effect.provide(G.NodeDb.layer({login:T.ledger_app,deploymentId:"keys",reach:{tag:"Socket",directory:process.env.PGHOST,port:Number(process.env.PGPORT),database:process.env.PGDATABASE},credential:{tag:"Peer"},host:{tag:"LongLived"}}))))
+const run = async (op) => {
+ const result=await Effect.runPromise(Effect.result(op).pipe(G.Deadline.within("20 seconds"),Effect.provide(G.NodeDb.layer({login:T.ledger_app,deploymentId:"keys",reach:{tag:"Socket",directory:process.env.PGHOST,port:Number(process.env.PGPORT),database:process.env.PGDATABASE},credential:{tag:"Peer"},host:{tag:"LongLived"}}))))
  return result._tag==="Success" ? "ok" : result.failure._tag + "/" + result.failure.constraint
 }
-const a={edition:11n,code:"a"}
-const b={edition:11n,code:"b"}
-const c={edition:12n,code:"a"}
+const send=(revisions,owners,items)=>run(G.write(T.publish,{revisions,owners,items},p))
+const remove=(...items)=>run(G.write(T.withdraw,{items},p))
+const a={mandatory:true,edition:11n,code:"a"}
+const b={mandatory:true,edition:11n,code:"b"}
+const c={mandatory:true,edition:12n,code:"a"}
+const d={mandatory:false,edition:12n,code:"b"}
 const item=(x,idx)=>({revision:x.edition,code:x.code,idx})
-console.log([await send([a],[]), await send([a,b,c],[item(a,0n),item(b,0n),item(c,0n)]), await send([],[item(c,1n)])].join(","))
+console.log([await send([{revision:11n}],[a],[]),
+ await send([{revision:11n},{revision:12n}],[a,b,c],[item(a,2n),item(b,3n),item(c,7n)]),
+ await send([],[],[item(c,1n)]),
+ await send([],[d],[item(d,4n),item(d,6n)]),
+ await remove(item(d,4n),item(c,7n)),
+ await remove(item(d,4n),item(d,6n)),
+ await remove(item(d,4n))].join(","))
 `
 
 export const compositeOwnerCheckedByItsWholeKey = property.exhaust(
@@ -983,7 +1000,7 @@ export const compositeOwnerCheckedByItsWholeKey = property.exhaust(
 						assert.equal(result.status, 0, Arr.join(result.lines, "; "))
 						assert.equal(
 							result.lines.at(-1),
-							"Refused/constraint Ledger.oneItem,ok,Refused/constraint Ledger.oneItem"
+							"Refused/constraint Ledger.oneItem,ok,Refused/constraint Ledger.oneItem,ok,Refused/constraint Ledger.oneItem,ok,Refused/missing key Ledger.Item"
 						)
 						assert.deepEqual(
 							yield* rows(
@@ -991,15 +1008,31 @@ export const compositeOwnerCheckedByItsWholeKey = property.exhaust(
 								database,
 								'SELECT edition,code,members FROM "Ledger"."Owner" ORDER BY edition,code'
 							),
-							["11|a|1", "11|b|1", "12|a|1"]
+							["11|a|1", "11|b|1", "12|a|1", "12|b|0"]
+						)
+						assert.deepEqual(
+							yield* rows(
+								member,
+								database,
+								'SELECT revision,members,total FROM "Ledger"."Revision" ORDER BY revision'
+							),
+							["11|2|5", "12|1|7"]
+						)
+						assert.deepEqual(
+							yield* rows(
+								member,
+								database,
+								'SELECT revision,code,idx FROM "Ledger"."Item" ORDER BY revision,code'
+							),
+							["11|a|2", "11|b|3", "12|a|7"]
 						)
 					})
 				),
 		oracle: {
 			kind: "specification",
-			name: "a changed owner is looked up by all primary key columns in canonical heading order"
+			name: "every owner advances by its whole key and a refusal rolls back all counts and sums"
 		},
-		box: "direct arrivals and later family advances on composite keys",
+		box: "direct arrivals, appends, removals and missing keys on composite keys",
 		kept: [],
 		kills: []
 	}

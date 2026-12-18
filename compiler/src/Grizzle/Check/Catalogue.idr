@@ -1737,11 +1737,10 @@ accumulatorAt s c =
         Running b a => if same b || same a then Found MemberAccumulator else Missing
         NoRunning => Missing
 
-||| The sequence a relation is the member relation of, if any: a relation is the member of at most one family its
-||| inserts append to.
+||| Every sequence a change to this member relation reaches, in declaration order.
 export
-sequenceOf : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Lookup (CheckedSequence s)
-sequenceOf s r = findFirst (\q => q.member == r) (checkedSequences s)
+memberSequences : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> List (CheckedSequence s)
+memberSequences s r = filter (\q => q.member == r) (checkedSequences s)
 
 ||| The folds over a sequence (its constraint), in declaration order.
 export

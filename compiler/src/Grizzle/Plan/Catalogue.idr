@@ -1853,16 +1853,15 @@ foldTouchPositions s f =
         Just flt => tupleCheckDeps s f.member flt
   in nub (stepPs ++ fltPs)
 
-||| What an insert appends to: no family, or its member relation's family, with its owners' locks' term (the arrivals'
+||| One family an insert appends to, with its owners' locks' term (the arrivals'
 ||| groups), and the new members' term (the arrivals its member relation does not already hold, by its key: a replay
 ||| advances nothing), each made ready.
 data AppendReady : {0 r : Roster} -> (0 s : CheckedSchema) -> Type where
-  NoAppend : AppendReady {r} s
   Appends : FamilyAppend s -> ProbeTerm {r} s -> ProbeTerm {r} s -> AppendReady {r} s
 
-appendDemands : (AppendReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
-appendDemands NoAppend ws = ws
-appendDemands (Appends _ groups fresh) ws = groups.query.demands ++ fresh.query.demands ++ ws
+appendDemands : List (AppendReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
+appendDemands [] ws = ws
+appendDemands (Appends _ groups fresh :: xs) ws = groups.query.demands ++ fresh.query.demands ++ appendDemands xs ws
 
 ||| A hierarchy's relation, as an insert of it grows the hierarchy: its group, each member column paired with the owner
 ||| column it names (the root's columns themselves, the parent the start); its position and its count.
@@ -1973,7 +1972,7 @@ record InsertReady {0 r : Roster} (0 s : CheckedSchema) where
   ||| How many rows it writes, and how a batch's are put in its key's order.
   arity : (InsertArity r)
   ||| The family its member relation appends to, if any: its owners locked, checked and advanced before the insert.
-  append : (AppendReady {r} s)
+  append : List (AppendReady {r} s)
   ||| The hierarchy its relation grows, if any: its parents advanced after the insert.
   growth : (GrowthReady {r} s)
   ||| Each unique index of its relation beside its primary key a row could meet, checked after the insert.
@@ -2001,7 +2000,7 @@ record KeyedReady {0 r : Roster} (0 s : CheckedSchema) where
   kind : KeyedKind
   fact : ChangeFact
   ||| The family its member relation removes from, if any: its owners locked and their counts undone before the delete.
-  remove : (AppendReady {r} s)
+  remove : List (AppendReady {r} s)
 
 ||| A change made ready: an insert, or an update or delete by key.
 data ChangeReady : {0 r : Roster} -> (0 s : CheckedSchema) -> Type where
@@ -2088,7 +2087,7 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
         -- The insert's proposed identities belong only to a new key. Later probes over a put
         -- of an owner must see the actual row under lock, including a replaced key's stored totals.
         andThen (postRows rg arrivals) $ \actual =>
-        mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored query actual (neToList key) fact (filter (not . checkedBy ap) fks) cf ccs arity ap gr us (andB (not (isNil (overlapKeys cs rg))) (isNil us)))
+        mapOutcome (\cf => MkInsertReady i q c.targetHeading row.stored query actual (neToList key) fact (filter (\fk => not (any (\a => checkedBy a fk) ap)) fks) cf ccs arity ap gr us (andB (not (isNil (overlapKeys cs rg))) (isNil us)))
           (conflictOf row.callerGiven row.stored arrivals (neToList key))
   (_, _ :: _, _) => refuseAt at (NotImplemented WriteUnplannedGuards)
   (_, [], _) => refuseAt at (NotImplemented WriteBeyondOneRegion)
@@ -2109,7 +2108,6 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
     checkedBy (Appends fa _ _) fk = case (fa.positions, fk.inclusion.fkConstraint) of
       (CheckPositions _, ConstraintDecl q) => q == fa.sequence
       _ => False
-    checkedBy NoAppend _ = False
     -- each unique index of the relation a row can meet on its own (Check.Catalogue.uniqueIndexesOf: a declared key's
     -- UNIQUE, a partial unique index), checked after the insert, which skips every conflict: the inserted rows its index
     -- selects that a stored row it selects holds at its columns under another primary key. The primary key's is the
@@ -2209,22 +2207,8 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
     -- relation does not hold by its key), each made ready. A drawn position, a fold's running pair and a put into the
     -- members are not yet appended to, refused at the change.
     appendOf : Decl (envOf cs) KRelation -> Atoms {r = rosterOf (envOf cs)} [] [] out -> List (Expr {r = rosterOf (envOf cs)} out TyBool) -> Subst {r = rosterOf (envOf cs)} [c.inputHeading] out
-            -> InsertRow {r = rosterOf (envOf cs)} c.inputHeading c.targetHeading -> Rel {r = rosterOf (envOf cs)} [] [] c.targetHeading -> Outcome (AppendReady {r = rosterOf (envOf cs)} cs)
-    appendOf rg atoms sel through row arrivals = case sequenceOf cs rg of
-      Missing => Done NoAppend
-      Found sq => case (c.op, sq.ordering) of
-        (InsertOp RefuseConflict, PositionedAt pos) => case (columnRole cs pos, any running (foldsOver cs sq)) of
-          (ByCaller, False) => familyOf sq (CheckPositions (columnName cs pos))
-          (ByCaller, True) => refuseAt at (NotImplemented FoldRunningPairAppended)
-          _ => refuseAt at (NotImplemented SequenceDrawingPositions)
-        -- a counted family's members: inserted, or put where its group lies in the key, so a replaced row keeps its
-        -- owner and only a new key appends
-        (InsertOp RefuseConflict, Unpositioned) => familyOf sq UnpositionedMembers
-        (PutOp, Unpositioned) =>
-          if groupInKey sq && all (\f => case (f.monoid, f.filter) of { (MonoidCount, Nothing) => True; _ => False }) (foldsOver cs sq)
-            then familyOf sq UnpositionedMembers
-            else refuseAt at (NotImplemented PutIntoSequenceMembers)
-        _ => refuseAt at (NotImplemented PutIntoSequenceMembers)
+            -> InsertRow {r = rosterOf (envOf cs)} c.inputHeading c.targetHeading -> Rel {r = rosterOf (envOf cs)} [] [] c.targetHeading -> Outcome (List (AppendReady {r = rosterOf (envOf cs)} cs))
+    appendOf rg atoms sel through row arrivals = gatherAll oneFamily (memberSequences cs rg)
       where
         running : CheckedFold cs -> Bool
         running f = case f.pair of
@@ -2262,6 +2246,20 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
                                               group check ends) groups fresh)
                 (made (probeTerm NoParentHolds c.targetHeading arrivals c.targetHeading c.target keyPairs [] npos))
             _ => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
+        oneFamily : CheckedSequence cs -> Outcome (AppendReady {r = rosterOf (envOf cs)} cs)
+        oneFamily sq = case (c.op, sq.ordering) of
+            (InsertOp RefuseConflict, PositionedAt pos) => case (columnRole cs pos, any running (foldsOver cs sq)) of
+              (ByCaller, False) => familyOf sq (CheckPositions (columnName cs pos))
+              (ByCaller, True) => refuseAt at (NotImplemented FoldRunningPairAppended)
+              _ => refuseAt at (NotImplemented SequenceDrawingPositions)
+            -- a counted family's members: inserted, or put where its group lies in the key, so a replaced row keeps its
+            -- owner and only a new key appends
+            (InsertOp RefuseConflict, Unpositioned) => familyOf sq UnpositionedMembers
+            (PutOp, Unpositioned) =>
+              if groupInKey sq && all (\f => case (f.monoid, f.filter) of { (MonoidCount, Nothing) => True; _ => False }) (foldsOver cs sq)
+                then familyOf sq UnpositionedMembers
+                else refuseAt at (NotImplemented PutIntoSequenceMembers)
+            _ => refuseAt at (NotImplemented PutIntoSequenceMembers)
 
     -- a batch's key order: the planned query's ORDER BY where every key column is written, else its SELECT's ORDER BY
     -- over the select list, a computed key column by its term (the planner orders by output columns alone)
@@ -2656,8 +2654,8 @@ loadChangeOf cs at i c =
   case (c.op, c.guards) of
     (InsertOp RefuseConflict, []) =>
       andThen (loadInputOf at c.input) $ \inp =>
-      andThen (relationAt cs (relRefName c.target)) $ \rg => case (sequenceOf cs rg, hierarchyOf cs rg, overlapKeys cs rg) of
-        (Missing, Missing, []) =>
+      andThen (relationAt cs (relRefName c.target)) $ \rg => case (memberSequences cs rg, hierarchyOf cs rg, overlapKeys cs rg) of
+        ([], Missing, []) =>
           andThen (insertRow cs rg c.inputHeading c.targetHeading c.assignment inp.through) $ \found => case found of
             Missing => refuseAt at (NotImplemented LoadWrite)
             Found row =>
@@ -2707,35 +2705,15 @@ keyedReady deps sc cs facts at path i fact c op = case (c.guards, c.input) of
   (_ :: _, _) => refuseAt at (NotImplemented PlanGuardedUpdateOrDelete)
   _ => refuseAt at (NotImplemented PlanUpdateOrDeleteBeyondOneRegion)
   where
-    -- the family its member relation removes from: none; a counted family whose every fold counts, its stored members
+    -- For each counted family, find the stored members
     -- of the submitted keys (the input semijoin the relation, by its key) the owners it locks and undoes, each count
     -- less their number (a group, Check.Schema.Fold.Maintains MonoidCount RemoveMember). A sequence's member, a member
     -- a fold reads a value of, and a delete under a key are refused at the change, never guessed. The submitted keys are
     -- read unordered: the probe's members are counted per owner, never ordered; the delete alone locks rows in key order.
-    removeOf : Rel {r = rosterOf (envOf cs)} [] [] c.inputHeading -> Outcome (AppendReady {r = rosterOf (envOf cs)} cs)
+    removeOf : Rel {r = rosterOf (envOf cs)} [] [] c.inputHeading -> Outcome (List (AppendReady {r = rosterOf (envOf cs)} cs))
     removeOf term = case relationNamed cs (relRefName c.target) of
       Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation (relRefName c.target)))))
-      Found rg => case sequenceOf cs rg of
-        Missing => Done NoAppend
-        Found sq =>
-          let folds = foldsOver cs sq in
-          case (op, sq.ordering) of
-            (DeleteOf, Unpositioned) =>
-              if all invertible folds then removal sq folds else refuseAt at (NotImplemented ChangingValuedFoldMember)
-            (UpdateOf, _) =>
-              let MkNonEmpty pk _ = relRefKeys c.target
-                  setCols : List Nat
-                  setCols = filter (\p => not (elem p (neToList pk)))
-                              (concatMap (\a => case indexWhere (\b => b.attributeName == a) (attributes c.targetHeading) of
-                                                  Found p => [p]
-                                                  Missing => []) (assignedNames (attributes c.targetHeading) c.assignment))
-                  groupPos : List Nat
-                  groupPos = map (columnPos . childColumn) (neToList (nativePairs sq.inclusion)) in
-              if any (\p => elem p groupPos) setCols || any (\f => any (\p => elem p setCols) (foldTouchPositions cs f)) folds
-                then refuseAt at (NotImplemented ChangingValuedFoldMember)
-                else Done NoAppend
-            (_, PositionedAt _) => refuseAt at (NotImplemented RemovingSequenceMember)
-            _ => refuseAt at (NotImplemented ChangingValuedFoldMember)
+      Found rg => mapOutcome concat (gatherAll oneRemoval (memberSequences cs rg))
       where
         invertible : CheckedFold cs -> Bool
         invertible f = case maintainsRemoval f.monoid of
@@ -2788,6 +2766,26 @@ keyedReady deps sc cs facts at path i fact c op = case (c.guards, c.input) of
                           (writeTerm cs facts deps sc path at joined)
                       Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
                     _ => refuseAt at (NotImplemented ChangingValuedFoldMember)
+        oneRemoval : CheckedSequence cs -> Outcome (List (AppendReady {r = rosterOf (envOf cs)} cs))
+        oneRemoval sq =
+          let folds = foldsOver cs sq in
+          case (op, sq.ordering) of
+            (DeleteOf, Unpositioned) =>
+              if all invertible folds then mapOutcome (\x => [x]) (removal sq folds) else refuseAt at (NotImplemented ChangingValuedFoldMember)
+            (UpdateOf, _) =>
+              let MkNonEmpty pk _ = relRefKeys c.target
+                  setCols : List Nat
+                  setCols = filter (\p => not (elem p (neToList pk)))
+                              (concatMap (\a => case indexWhere (\b => b.attributeName == a) (attributes c.targetHeading) of
+                                                  Found p => [p]
+                                                  Missing => []) (assignedNames (attributes c.targetHeading) c.assignment))
+                  groupPos : List Nat
+                  groupPos = map (columnPos . childColumn) (neToList (nativePairs sq.inclusion)) in
+              if any (\p => elem p groupPos) setCols || any (\f => any (\p => elem p setCols) (foldTouchPositions cs f)) folds
+                then refuseAt at (NotImplemented ChangingValuedFoldMember)
+                else Done []
+            (_, PositionedAt _) => refuseAt at (NotImplemented RemovingSequenceMember)
+            _ => refuseAt at (NotImplemented ChangingValuedFoldMember)
     -- an update setting a column of a unique index beside its relation's key, or any column of a relation holding a
     -- partial one (a set column may move its row into the index), would meet the index mid-statement, a violation its
     -- write could not name: refused until its check is planned (an insert's is UniqueCheck)
@@ -7437,10 +7435,10 @@ planInputChecks names sp sz w params target (cc :: ccs) ss =
 -- relation does not hold by its key, read after the locks, so a replay advances nothing). One keyed update an owner,
 -- each member read once: O(1) work per appended member, whatever its family holds.
 planAppend : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs))) -> (params : List (StmtParam (rosterOf (envOf cs))))
-          -> (change : Nat) -> AdvanceDirection -> (a : (AppendReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)} -> Seeks ixp (appendDemands a ws)
+          -> (change : Nat) -> AdvanceDirection -> (a : List (AppendReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)} -> Seeks ixp (appendDemands a ws)
           -> Outcome (List (PlannedStmt {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
-planAppend _ _ _ _ _ _ _ NoAppend ss = Done ([], ss)
-planAppend names sp sz w params change direction (Appends fa groups fresh) ss =
+planAppend _ _ _ _ _ _ _ [] ss = Done ([], ss)
+planAppend names sp sz w params change direction (Appends fa groups fresh :: remaining) {ws} ss =
   let (gSeeks, rest1) = splitSeeks {xs = groups.query.demands} ss
       (fSeeks, rest) = splitSeeks {xs = fresh.query.demands} rest1
       statement = paramSpelling sp WriterClaims params
@@ -7466,8 +7464,9 @@ planAppend names sp sz w params change direction (Appends fa groups fresh) ss =
                  UnpositionedMembers => Done []) $ \checks =>
       andThen (let rg = advanceAlias fp in
                andThen (endOf rg (head fa.ends)) (\e0 => mapOutcome (e0 :::) (gatherAll (endOf rg) (tail fa.ends)))) $ \advEnds =>
-      mapOutcome (\advance => (AppendRun change lock :: checks ++ [AppendRun change advance], rest))
-        (projected (projectDml sp.watched statement (DmlAdvance owner ix ixName member group advEnds direction) fp) fOccs)
+      andThen (projected (projectDml sp.watched statement (DmlAdvance owner ix ixName member group advEnds direction) fp) fOccs) $ \advance =>
+      mapOutcome (\(more, finalSeeks) => (AppendRun change lock :: checks ++ (AppendRun change advance :: more), finalSeeks))
+        (planAppend names sp sz w params change direction remaining {ws = ws} rest)
   where
     projected : DmlProjection (length params) -> List ((Occurrence {r = rosterOf (envOf cs)}) ixp) -> Outcome (Stmt {r = rosterOf (envOf cs)} ixp (length params))
     projected (DmlProjected s a adv) occs = Done (MkStmt s a adv occs [])

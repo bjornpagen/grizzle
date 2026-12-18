@@ -170,11 +170,9 @@ authorityObjects cat roles views privileges =
         familySchemas : Decl (envOf sch) KRelation -> Privileges -> List SchemaName
         familySchemas r pv =
           if isReader || not (changesMembers pv) then []
-          else (case sequenceOf sch r of
-                  Missing => []
-                  Found sq =>
-                    concatMap (\c => tySchemas typeFuel (columnType sch c)) (sq.count :: neToList (primaryKey sch sq.owner))
-                      ++ concatMap (\f => tySchemas typeFuel (columnType sch f.end)) (foldsOver sch sq))
+          else concatMap (\sq =>
+                 concatMap (\c => tySchemas typeFuel (columnType sch c)) (sq.count :: neToList (primaryKey sch sq.owner))
+                   ++ concatMap (\f => tySchemas typeFuel (columnType sch f.end)) (foldsOver sch sq)) (memberSequences sch r)
                ++ (case hierarchyOf sch r of
                      Missing => []
                      Found (q ** _) =>
@@ -213,21 +211,21 @@ authorityObjects cat roles views privileges =
     usageGrant : (k : RoleKind) -> RoleRef k -> SchemaName -> Outcome (DbObject ev)
     usageGrant k role sc = mapOutcome (\u => DbGrant k (GrantUsage (spell (UserSchema u)) role)) (user (schemaText sc))
 
-    -- one family a principal's inserts reach: its owner's and member's tables and the columns each is read or updated at
+    -- Tables and columns read or updated for every family reached by a principal's writes.
     familyOf : (QualName, Privileges) -> Outcome (List ((QualName, QualIdent), (QualName, QualIdent), List SqlIdent, List SqlIdent, List SqlIdent))
     familyOf (rel, pv) = case changesMembers pv of
      False => Done []
      True => case relationNamed sch rel of
       Missing => Internal (MkIce InDdlAccess (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
-      Found r => mapOutcome (++ grows r) $ case sequenceOf sch r of
-        Missing => Done []
-        Found sq =>
+      Found r => Done (map (family r) (memberSequences sch r) ++ grows r)
+      where
+        family : Decl (envOf sch) KRelation -> CheckedSequence sch -> ((QualName, QualIdent), (QualName, QualIdent), List SqlIdent, List SqlIdent, List SqlIdent)
+        family r sq =
           let oq = declName (envOf sch) sq.owner
               accs = catAttribute cat (Authored $ columnName sch sq.count) :: map (\f => catAttribute cat (Authored $ columnName sch f.end)) (foldsOver sch sq)
               okey = map (\c => catAttribute cat (Authored $ columnName sch c)) (neToList (primaryKey sch sq.owner))
               mkey = map (\c => catAttribute cat (Authored $ columnName sch c)) (neToList (primaryKey sch r)) in
-          Done [((oq, catTable cat oq), (rel, catTable cat rel), okey ++ accs, accs, mkey)]
-      where
+          ((oq, catTable cat oq), (rel, catTable cat rel), okey ++ accs, accs, mkey)
         -- a hierarchy's relation is its own members' owner: an insert advances its parents' count, each parent read by
         -- its key and its count
         grows : Decl (envOf sch) KRelation -> List ((QualName, QualIdent), (QualName, QualIdent), List SqlIdent, List SqlIdent, List SqlIdent)
