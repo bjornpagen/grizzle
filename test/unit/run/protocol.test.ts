@@ -26,7 +26,7 @@ import {
 	runNodeErrnoWrite,
 	runUnserved,
 	runPostCommitLoad,
-	runShared,
+	runOverlappingReads,
 	runProbe,
 	runSnapshotRead,
 	type ProbeReads,
@@ -262,7 +262,7 @@ export const aFollowerWaitingOnAnotherCallsHandshakeEndsAtItsOwnDeadline = prope
 		situations: [],
 		check: () => (followerMillis) =>
 			Effect.gen(function* () {
-				const run = yield* runShared(leaderMillis, followerMillis)
+				const run = yield* runOverlappingReads(leaderMillis, followerMillis, "Shared")
 				assert.deepEqual(
 					run.follower,
 					{ tag: "Error", error: "Unavailable", detail: "deadline" },
@@ -271,6 +271,14 @@ export const aFollowerWaitingOnAnotherCallsHandshakeEndsAtItsOwnDeadline = prope
 				assert.ok(run.followerFirst, "the follower ends while the leader still waits")
 				assert.equal(run.followerSent, 0, "the follower sends nothing")
 				assert.equal(run.leader.tag, "Error", "the leader's handshake is never answered")
+				const isolated = yield* runOverlappingReads(leaderMillis, followerMillis, "PerRequest")
+				assert.ok(
+					isolated.followerFirst,
+					"a Worker request finishes while another handshake is pending"
+				)
+				assert.ok(isolated.followerSent > 0, "the Worker sends its own handshake")
+				assert.equal(isolated.follower.tag, "Value", "independent request can read")
+				assert.equal(isolated.leader.tag, "Error", "the stalled handshake still times out")
 			}),
 		oracle: {
 			kind: "specification",

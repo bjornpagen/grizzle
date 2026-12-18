@@ -415,17 +415,30 @@ const outcomeOfExit = (exit: Exit.Exit<unknown, WriteError<AlignKeys>>): Outcome
 	})
 
 /**
- * Two reads on one cold session whose handshake the server never answers: the leader, of `leaderMillis`, sends the
- * handshake; the follower, of `followerMillis` (shorter), joins it while it is pending. The test clock moves to the
- * follower's deadline, then on until the leader ends.
+ * A cold session's first handshake never answers. A shared follower joins it with its own
+ * deadline. An isolated Worker request must make its own handshake, which succeeds.
  */
-export const runShared = (leaderMillis: number, followerMillis: number): Effect.Effect<SharedRun> =>
+export const runOverlappingReads = (
+	leaderMillis: number,
+	followerMillis: number,
+	scope: "Shared" | "PerRequest"
+): Effect.Effect<SharedRun> =>
 	Effect.gen(function* () {
 		const record: Trace = { sent: [], silences: [], releases: [], cancels: [], background: [] }
-		const session = scripted(
-			(sent) => (sent.name === "s_handshake" ? { tag: "Silent" } : ordinary(sent)),
+		const shared = scripted(
+			(sent) =>
+				sent.name === "s_handshake" && (scope === "Shared" || record.silences.length === 0)
+					? { tag: "Silent" }
+					: ordinary(sent),
 			record
 		)
+		const session: Session =
+			scope === "Shared"
+				? shared
+				: {
+						...shared,
+						state: { scope, facts: { tag: "Unknown" } }
+					}
 		const who = principal(author, { sub: "user_1" })
 		const call = (millis: number) =>
 			read(titles, { standard: "S.1" }, who).pipe(

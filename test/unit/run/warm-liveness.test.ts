@@ -400,7 +400,7 @@ export const deadlineClampsEveryCallToLoginSlaAndPreservesTighterCallerDeadlines
 							background: () => Effect.void,
 							deploymentId: "d_clamp"
 						},
-						state: { facts: knownFacts }
+						state: { scope: "Shared", facts: knownFacts }
 					}
 
 					const runCall = (): Effect.Effect<
@@ -970,7 +970,7 @@ export const warmLeaseLivenessAndOneShotWarmToFreshObeyTheProtocolStateMachine =
 							background: () => Effect.void,
 							deploymentId: "d_matrix"
 						},
-						state: { facts: knownFacts }
+						state: { scope: "Shared", facts: knownFacts }
 					}
 
 					const runSurface = (): Effect.Effect<
@@ -1209,7 +1209,7 @@ export const slowStatementsPastWarmOpeningLivenessSucceedAndTightCallerDeadlineW
 								background: () => Effect.void,
 								deploymentId: "d_slow"
 							},
-							state: { facts: knownFacts }
+							state: { scope: "Shared", facts: knownFacts }
 						}
 
 						const callEffect: Effect.Effect<
@@ -1267,7 +1267,7 @@ export const slowStatementsPastWarmOpeningLivenessSucceedAndTightCallerDeadlineW
 								background: () => Effect.void,
 								deploymentId: "d_tight"
 							},
-							state: { facts: knownFacts }
+							state: { scope: "Shared", facts: knownFacts }
 						}
 						const tightFiber = yield* read(itemRead, { id: "x" }, who).pipe(
 							Deadline.within(Duration.millis(tightDeadlineMillis)),
