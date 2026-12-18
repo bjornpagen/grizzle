@@ -3257,15 +3257,15 @@ writeFacts s defs storage checks denials keyings lockeds w =
       Found (_, _, leave) => leave
       Missing => ([], [])
 
-    -- A family owner's accumulator update statement (SequenceOf / FoldOf before the change, HierarchyOf growth after):
-    -- KeySel on the owner's primary key as neHead (opWrites = False, so Plan.WriteFacts skips it) beside the KeyUpd of
-    -- its accumulator column, exposing the owner update to SummaryGraph and RowOrder in runtime lock order.
-    ownerUpdateStmt : Decl (envOf s) KRelation -> Nat -> Statement
+    -- A family owner's accumulator update statement (each SequenceOf with its folds before the change, HierarchyOf growth
+    -- after): KeySel on the owner's primary key as neHead (opWrites = False, so Plan.WriteFacts skips it) beside the
+    -- KeyUpd of its accumulator columns, exposing the owner update to SummaryGraph and RowOrder in runtime lock order.
+    ownerUpdateStmt : Decl (envOf s) KRelation -> List Nat -> Statement
     ownerUpdateStmt owner accPos =
       let oh = heading (envOf s) owner
           MkNonEmpty opk _ = keyPositions s owner
           pkA = attrsAt oh (neToList opk)
-          accA = attrsAt oh [accPos]
+          accA = attrsAt oh accPos
           oq = MkRelRef (declName (envOf s) owner) in
       MkStatement (MkNonEmpty (MkAccess oq (KeySel pkA) [] ProgramAccess)
                               [MkAccess oq (KeyUpd KeyOrder NonKeyColumns pkA accA) [] ProgramAccess])
@@ -3280,17 +3280,16 @@ writeFacts s defs storage checks denials keyings lockeds w =
 
     appendsBefore : Write.Change (rosterOf (envOf s)) w.letEnv -> List Statement
     appendsBefore c = if not (movesChange c) then [] else
-      let member = relRefName c.target in
-      concatMap (\k => case constraintRole s k of
-        SequenceOf q => if declName (envOf s) q.member == member then [ownerUpdateStmt q.owner (columnPos q.count)] else []
-        FoldOf f => if declName (envOf s) f.member == member then [ownerUpdateStmt f.owner (columnPos f.end)] else []
-        _ => []) (declarations (envOf s) KConstraint)
+      case relationNamed s (relRefName c.target) of
+        Missing => []
+        Found r => map (\q => ownerUpdateStmt q.owner (columnPos q.count :: map (\f => columnPos f.end) (foldsOver s q)))
+                       (memberSequences s r)
 
     growsAfter : Write.Change (rosterOf (envOf s)) w.letEnv -> List Statement
     growsAfter c = if not (movesChange c) then [] else
       let member = relRefName c.target in
       concatMap (\k => case constraintRole s k of
-        HierarchyOf q => if declName (envOf s) q.relation == member then [ownerUpdateStmt q.relation (columnPos q.count)] else []
+        HierarchyOf q => if declName (envOf s) q.relation == member then [ownerUpdateStmt q.relation [columnPos q.count]] else []
         _ => []) (declarations (envOf s) KConstraint)
 
     -- a change's statement: its relation's access and its native foreign key checks, each read off its relation's

@@ -2746,18 +2746,16 @@ keyedReady deps sc cs facts at path i fact c op = case (c.guards, c.input) of
                  (neToList primaryKey) of
             Missing => refuseAt at (NotImplemented ChangingValuedFoldMember)
             Found keyPairs =>
-              if all plainCount folds
-                then case everyFound inputAt (map fst (forget group)) of
-                  Missing => refuseAt at (NotImplemented ChangingValuedFoldMember)
-                  Found gpos =>
-                    case probeTerm StoredRowDiffers c.inputHeading term c.targetHeading c.target keyPairs [] gpos of
-                      Found (kh ** t) =>
-                        mapOutcome (\query => let gone = MkProbeTerm kh query in
-                                           Appends (MkFamilyAppend (declName (envOf cs) (nativePath sq.inclusion)) (relRefName c.target) (declName (envOf cs) sq.owner)
-                                                      group UnpositionedMembers ends) gone gone)
-                          (writeTerm cs facts deps sc path at t)
-                      Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
-                else
+              case (all plainCount folds, everyFound inputAt (map fst (forget group))) of
+                (True, Found gpos) =>
+                  case probeTerm StoredRowDiffers c.inputHeading term c.targetHeading c.target keyPairs [] gpos of
+                    Found (kh ** t) =>
+                      mapOutcome (\query => let gone = MkProbeTerm kh query in
+                                         Appends (MkFamilyAppend (declName (envOf cs) (nativePath sq.inclusion)) (relRefName c.target) (declName (envOf cs) sq.owner)
+                                                    group UnpositionedMembers ends) gone gone)
+                        (writeTerm cs facts deps sc path at t)
+                    Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation (relRefName c.target))))
+                _ =>
                   let named = nub (map fst (forget group) ++ concatMap (foldDirectNames cs) folds) in
                   case (pairedWith CmpEq c.targetHeading c.inputHeading keyPairs, everyFound targetAt named) of
                     (Found eqs, Found npos) => case keyHeadOf c.targetHeading npos of

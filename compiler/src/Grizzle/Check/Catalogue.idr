@@ -1737,10 +1737,16 @@ accumulatorAt s c =
         Running b a => if same b || same a then Found MemberAccumulator else Missing
         NoRunning => Missing
 
-||| Every sequence a change to this member relation reaches, in declaration order.
+||| Every sequence or counted family a change to this member relation reaches, ordered canonically by owner relation
+||| name then constraint name so every write advancing several owners locks them in one global order across the
+||| installation.
 export
 memberSequences : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> List (CheckedSequence s)
-memberSequences s r = filter (\q => q.member == r) (checkedSequences s)
+memberSequences s r =
+  sortBy (\a, b => case compare (declName (envOf s) a.owner) (declName (envOf s) b.owner) of
+                     EQ => compare (declName (envOf s) (nativePath a.inclusion)) (declName (envOf s) (nativePath b.inclusion))
+                     ord => ord)
+         (filter (\q => q.member == r) (checkedSequences s))
 
 ||| The folds over a sequence (its constraint), in declaration order.
 export
