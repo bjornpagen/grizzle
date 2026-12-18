@@ -1397,8 +1397,8 @@ hashAgg cols tbl alias =
   ++ "FROM (SELECT ROW(" ++ cols ++ ")::text AS r FROM " ++ sqlQual tbl ++ ") AS " ++ alias ++ ")"
 
 -- Compares Next's and v1's multisets of rows (every column cast to v1's base type, recoded columns at Next's codes)
--- via the 192-bit parallel hash aggregate; only a relation whose fingerprint differs runs EXCEPT ALL both ways to name
--- up to 20 differing rows.
+-- via the parallel aggregate. On a mismatch report only per-side counts. The migration error can reach logs
+-- outside the database and must never include private row values.
 rowCheckOf : Carry -> String
 rowCheckOf c =
   let ps = compared (neToList c.next.columns) c.moves
@@ -1410,9 +1410,10 @@ rowCheckOf c =
              ++ (placementName c.source.placement).text ++ "." ++ c.source.relation.text ++ " (" ++ sqlQual c.source.table ++ ")" in
   "  IF " ++ hashAgg nextCols c.next.table "n"
   ++ " IS DISTINCT FROM " ++ hashAgg v1Cols c.source.table "v" ++ " THEN "
-  ++ "SELECT pg_catalog.string_agg(d, E'\\n') INTO differs FROM (SELECT 'only in Next: ' || r::text FROM ((" ++ nextSide ++ ") EXCEPT ALL (" ++ v1Side
-  ++ ")) AS r UNION ALL SELECT 'only in v1: ' || r::text FROM ((" ++ v1Side ++ ") EXCEPT ALL (" ++ nextSide ++ ")) AS r LIMIT 20) AS ds(d); "
-  ++ "RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = " ++ sqlLiteral (what ++ ", first differing rows:") ++ " || E'\\n' || coalesce(differs, '(none)');"
+  ++ "SELECT 'only in Next: ' || (SELECT pg_catalog.count(*) FROM ((" ++ nextSide ++ ") EXCEPT ALL (" ++ v1Side
+  ++ ")) AS n)::text || ', only in v1: ' || (SELECT pg_catalog.count(*) FROM ((" ++ v1Side ++ ") EXCEPT ALL ("
+  ++ nextSide ++ ")) AS v)::text INTO differs; "
+  ++ "RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = " ++ sqlLiteral (what ++ ", differing row counts, ") ++ " || differs;"
   ++ " END IF;"
 
 -- Standalone verification DO block for one carried base relation or paired stored derived relation:
@@ -1772,16 +1773,15 @@ crossingFiles x =
         ++ phase "seeds" (seeds x)
         ++ phase "seed-analyze" seedAnalyzes
         ++ emitWaves 0 x.rebuilt.fillWaves
-      -- each law no foreign key checks, over the carried and refilled rows: refused by its name, its first breaking rows named
-      lawHeld = \l => "  IF (" ++ render l.exists ++ ") THEN SELECT pg_catalog.string_agg(r::text, E'\\n') INTO differs FROM ("
-                      ++ render l.violations ++ " LIMIT 20) AS r; RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = "
-                      ++ sqlLiteral ("grizzle crossing: the carried rows break the law " ++ printIdent l.name ++ " (" ++ printQual (sideLabel l.child)
-                                     ++ " in " ++ printQual (sideLabel l.parent) ++ "), first breaking rows:")
-                      ++ " || E'\\n' || differs; END IF;"
+      -- Name the law and relations, never the rows which broke the law.
+      lawHeld = \l => "  IF (" ++ render l.exists ++ ") THEN "
+                      ++ raise ("grizzle crossing: the carried rows break the law " ++ printIdent l.name ++ " (" ++ printQual (sideLabel l.child)
+                                ++ " in " ++ printQual (sideLabel l.parent) ++ ")")
+                      ++ " END IF;"
       verifyStmts =
         concatMap verifyBlockOf x.carries
         ++ concatMap verifyBlockOf x.derivedChecks
-        ++ concatMap (\l => block DeclaresDiffers [lawHeld l]) x.laws
+        ++ concatMap (\l => block DeclaresNothing [lawHeld l]) x.laws
         ++ concatMap (\h => block DeclaresNothing (headHeld h)) x.heads
         ++ concatMap (\fs => block DeclaresNothing (foundingHeld fs)) x.foundings
       finalizeStmts =

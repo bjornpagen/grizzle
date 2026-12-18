@@ -220,6 +220,10 @@ emittedSqlChecks =
                && isInfixOf "\"ns\".\"fd_g\"" crossSql
                && isInfixOf "a.attgenerated <> 's'" crossSql
                && isInfixOf "pg_catalog.count(*)::bigint" verifySql
+               && isInfixOf "only in Next: ' || (SELECT pg_catalog.count(*)" verifySql
+               && isInfixOf "only in v1: ' || (SELECT pg_catalog.count(*)" verifySql
+               && not (isInfixOf "|| r::text" verifySql)
+               && not (isInfixOf "pg_catalog.string_agg(r::text" verifySql)
                && isInfixOf "pg_catalog.bit_xor(pg_catalog.hashtextextended(r, 0))" verifySql
                && isInfixOf "pg_catalog.sum(pg_catalog.hashtextextended(r, 0))" verifySql
                && isInfixOf "pg_catalog.sum(pg_catalog.hashtextextended(r, 1))" verifySql

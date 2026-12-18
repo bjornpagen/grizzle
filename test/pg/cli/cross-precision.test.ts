@@ -4,8 +4,8 @@ import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Database, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, FileSystem, String as Str } from "effect"
-import { installerPassword, makeInstaller } from "#test/pg/adopt/adopt.fixtures.ts"
+import { Array as Arr, Effect, FileSystem, Option, String as Str } from "effect"
+import { installerPassword, makeInstaller, transact } from "#test/pg/adopt/adopt.fixtures.ts"
 import { copied, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
 
 /**
@@ -99,6 +99,29 @@ const crossing = (checkoutRoot: string, member: Parameters<typeof grizzle>[3], d
 				yield* sql('SELECT held,posted FROM "Amounts"."Value"'),
 				["999999999999.123456|-0.000001"],
 				"the final fractional unit is exact in both columns"
+			)
+			const verify = yield* fs.readFileString(`${dir}/migrations/${root}/2_crossing/02-verify.sql`)
+			const mismatch = yield* transact(
+				member,
+				database,
+				"superuser",
+				`UPDATE prior.value SET held = 222222222222.666666 WHERE id = 1;
+${verify}`
+			)
+			const message = Option.getOrElse(mismatch, () =>
+				assert.fail("a differing decimal must fail verification")
+			)
+			assert.ok(
+				Str.includes("only in Next: 1, only in v1: 1")(message),
+				"both directions report one differing row"
+			)
+			for (const value of ["999999999999.123456", "222222222222.666666", "-0.000001"]) {
+				assert.ok(!Str.includes(value)(message), "row values stay out of the database error")
+			}
+			assert.deepEqual(
+				yield* sql("SELECT held FROM prior.value"),
+				["999999999999.123456"],
+				"failed verification rolled back the change"
 			)
 		})
 	)
