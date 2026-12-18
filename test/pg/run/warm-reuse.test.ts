@@ -341,7 +341,9 @@ export const longLivedReusesWarmBackendsEvictsKilledSocketsAndBeatsColdConnectCo
 											(lease) =>
 												Effect.gen(function* () {
 													assert.equal(
-														lease.connection.key.pid,
+														lease.connection.key.tag === "Backend"
+															? lease.connection.key.key.pid
+															: -1,
 														pid1,
 														"direct acquire reuses warm pid1"
 													)
@@ -411,7 +413,8 @@ export const longLivedReusesWarmBackendsEvictsKilledSocketsAndBeatsColdConnectCo
 										(lease) =>
 											Effect.succeed({
 												origin: lease.origin,
-												pid: lease.connection.key.pid
+												pid:
+													lease.connection.key.tag === "Backend" ? lease.connection.key.key.pid : -1
 											}),
 										(lease) => lease.release("clean")
 									)
@@ -597,7 +600,10 @@ export const killedBackendsAndDeadlineDestroysNeverRejectUnhandled = property.ex
 						const idlePid = yield* Effect.scoped(
 							Effect.acquireUseRelease(
 								session.transport.acquire,
-								(lease) => Effect.succeed(lease.connection.key.pid),
+								(lease) =>
+									Effect.succeed(
+										lease.connection.key.tag === "Backend" ? lease.connection.key.key.pid : -1
+									),
 								(lease) => lease.release("clean")
 							)
 						)
@@ -616,7 +622,7 @@ export const killedBackendsAndDeadlineDestroysNeverRejectUnhandled = property.ex
 						)
 
 						const inflightResult = yield* leased(session, (lease) => {
-							const pid = lease.connection.key.pid
+							const pid = lease.connection.key.tag === "Backend" ? lease.connection.key.key.pid : -1
 							const c = lease.connection
 							const p1 = c.utility("BEGIN")
 							const p2 = c.utility("SELECT pg_catalog.pg_sleep(5)")

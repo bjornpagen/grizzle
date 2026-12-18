@@ -37,6 +37,7 @@ export {
 	type Answer,
 	type BackendKey,
 	type Connection,
+	type ConnectionKey,
 	type ErrorTarget,
 	type Failure,
 	failureOf,

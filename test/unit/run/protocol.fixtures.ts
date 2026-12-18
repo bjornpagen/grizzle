@@ -300,7 +300,7 @@ const scripted = (script: (sent: Sent) => Reply, record: Trace): Session => {
 			statement: (name, t) => answer({ name, text: t }),
 			utility: (t) => answer({ name: "", text: t }),
 			copyIn: () => Effect.void,
-			key: { pid: 7, secret: 11 }
+			key: { tag: "Backend", key: { pid: 7, secret: 11 } }
 		},
 		release: (how) => Effect.sync(() => record.releases.push(how))
 	}

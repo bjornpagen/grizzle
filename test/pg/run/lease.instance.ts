@@ -85,7 +85,17 @@ const call = (
 			} satisfies Answered
 		}
 		const lease = leased.success
-		const slot = { _tag: "Backend", pid: lease.connection.key.pid } as const
+		if (lease.connection.key.tag !== "Backend") {
+			yield* lease.release("destroy")
+			return {
+				_tag: "Failed",
+				instance,
+				role,
+				slot: { _tag: "NoSession" },
+				detail: "direct lease missing BackendKeyData"
+			} satisfies Answered
+		}
+		const slot = { _tag: "Backend", pid: lease.connection.key.key.pid } as const
 		const ran = yield* Effect.exit(
 			Effect.promise(() =>
 				Promise.all([

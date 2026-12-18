@@ -121,7 +121,7 @@ const hubSessionOf = (onStatement: () => Promise<StatementOutcome>): HubSession 
 					}
 				}),
 			copyIn: () => Effect.void,
-			key: { pid: 1, secret: 2 }
+			key: { tag: "Backend" as const, key: { pid: 1, secret: 2 } }
 		},
 		release: () => Effect.void
 	})
@@ -258,7 +258,7 @@ export const hubAndSqlToolHonorDeadlinesAndNeverHangOnTerminalFaults = property.
 											answer: { command: "ROLLBACK", rows: [] }
 										}),
 									copyIn: () => Effect.void,
-									key: { pid: 1, secret: 2 }
+									key: { tag: "Backend" as const, key: { pid: 1, secret: 2 } }
 								},
 								release: () => Effect.void
 							})
@@ -297,7 +297,7 @@ export const hubAndSqlToolHonorDeadlinesAndNeverHangOnTerminalFaults = property.
 											}
 										}),
 									copyIn: () => Effect.void,
-									key: { pid: 1, secret: 2 }
+									key: { tag: "Backend" as const, key: { pid: 1, secret: 2 } }
 								},
 								release: () => Effect.void
 							})
@@ -331,7 +331,7 @@ export const hubAndSqlToolHonorDeadlinesAndNeverHangOnTerminalFaults = property.
 											}
 										}),
 									copyIn: () => Effect.void,
-									key: { pid: 1, secret: 2 }
+									key: { tag: "Backend" as const, key: { pid: 1, secret: 2 } }
 								},
 								release: () => Effect.void
 							})

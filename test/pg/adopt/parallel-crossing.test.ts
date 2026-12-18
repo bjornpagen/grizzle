@@ -144,7 +144,7 @@ const openPgConnection = (
 					(err: unknown) => ({ tag: "Failed" as const, failure: failureOf(err) })
 				),
 			copyIn: () => Effect.die("copyIn unused in parallel crossing tests"),
-			key: { pid, secret: 0 }
+			key: { tag: "Backend" as const, key: { pid, secret: 0 } }
 		}
 	})
 

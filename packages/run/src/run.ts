@@ -1155,10 +1155,10 @@ export const exchanged = (
 			() => {
 				const graceMillis = Math.min(session.login.slaMillis, cancelGraceCeilingMillis)
 				const wait = waitAll(messages, Duration.millis(graceMillis))
-				if (session.transport.mode.tag !== "Direct") {
+				if (session.transport.mode.tag !== "Direct" || connection.key.tag !== "Backend") {
 					return wait
 				}
-				const cancel = session.transport.mode.cancel(connection.key)
+				const cancel = session.transport.mode.cancel(connection.key.key)
 				return cancel.pipe(
 					Effect.forkScoped,
 					Effect.andThen(Effect.yieldNow),

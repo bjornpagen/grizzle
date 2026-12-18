@@ -386,7 +386,7 @@ export const deadlineClampsEveryCallToLoginSlaAndPreservesTighterCallerDeadlines
 							},
 							utility: (text) => Promise.resolve(defaultOutcome("", text, "Behind")),
 							copyIn: () => Effect.void,
-							key: { pid: 10, secret: 20 }
+							key: { tag: "Backend", key: { pid: 10, secret: 20 } }
 						},
 						release: () => Effect.void
 					}
@@ -489,7 +489,7 @@ export const deadlineClampsEveryCallToLoginSlaAndPreservesTighterCallerDeadlines
 							},
 							utility: (text) => Promise.resolve(defaultOutcome("", text, "Behind")),
 							copyIn: () => Effect.void,
-							key: { pid: 11, secret: 22 }
+							key: { tag: "Backend", key: { pid: 11, secret: 22 } }
 						},
 						release: () => Effect.void
 					}
@@ -941,7 +941,10 @@ export const warmLeaseLivenessAndOneShotWarmToFreshObeyTheProtocolStateMachine =
 								statement: (name, text) => replyFor(name, text),
 								utility: (text) => replyFor("", text),
 								copyIn: () => Effect.void,
-								key: { pid: which === "first" ? 1 : which === "fresh" ? 2 : 3, secret: 99 }
+								key: {
+									tag: "Backend",
+									key: { pid: which === "first" ? 1 : which === "fresh" ? 2 : 3, secret: 99 }
+								}
 							},
 							release: (how) =>
 								Effect.sync(() => {
@@ -1187,7 +1190,7 @@ export const slowStatementsPastWarmOpeningLivenessSucceedAndTightCallerDeadlineW
 										: delayOutcome(ctx, 5, defaultOutcome(name, text, "Behind")),
 								utility: (text) => delayOutcome(ctx, 5, defaultOutcome("", text, "Behind")),
 								copyIn: () => Effect.void,
-								key: { pid: 50, secret: 60 }
+								key: { tag: "Backend", key: { pid: 50, secret: 60 } }
 							},
 							release: (how) =>
 								Effect.sync(() => {
@@ -1242,7 +1245,7 @@ export const slowStatementsPastWarmOpeningLivenessSucceedAndTightCallerDeadlineW
 								statement: () => neverSettlingOutcome(),
 								utility: () => neverSettlingOutcome(),
 								copyIn: () => Effect.void,
-								key: { pid: 51, secret: 61 }
+								key: { tag: "Backend", key: { pid: 51, secret: 61 } }
 							},
 							release: () => Effect.void
 						}

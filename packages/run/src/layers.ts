@@ -33,6 +33,7 @@ import {
 	connectionOf,
 	failureOf,
 	pgClientOf,
+	pooledPgClientOf,
 	rawTypes,
 	StatementFailed
 } from "#run/pg.ts"
@@ -257,11 +258,24 @@ export const idlePolicyOf = (host: Host, connections: number): IdlePolicy => {
 }
 
 /**
- * The lessor of sessions of `config`: each a pg.Client of its own, opened when a call needs one, its BackendKeyData
- * read as it opens (a session that sent none never leases). Under `policy`, a `LongLived` host may retain clean
- * sessions idle between calls while watching each parked socket for unexpected errors or closure.
+ * Whether opening a connection requires PostgreSQL startup `BackendKeyData` (`Backend`, for direct transports that
+ * cancel queries with `CancelRequest`) or connects through a transaction pooler such as Cloudflare Hyperdrive that
+ * omits `BackendKeyData` (`Pooled`).
  */
-const clientsOf = (config: Pg.ClientConfig, host: Host, policy: IdlePolicy): Lessor<Pg.Client> => {
+type BackendKeyMode = "Backend" | "Pooled"
+
+/**
+ * The lessor of sessions of `config`: each a pg.Client of its own, opened when a call needs one. Under `Backend`,
+ * its BackendKeyData is read as it opens (a session that sent none never leases); under `Pooled` (Hyperdrive), no
+ * BackendKeyData is demanded. Under `policy`, a `LongLived` host may retain clean sessions idle between calls while
+ * watching each parked socket for unexpected errors or closure.
+ */
+const clientsOf = (
+	config: Pg.ClientConfig,
+	host: Host,
+	policy: IdlePolicy,
+	keyMode: BackendKeyMode
+): Lessor<Pg.Client> => {
 	const end = endOn(host)
 	const destroy = destroyOn(host)
 	const deadClients = new WeakSet<Pg.Client>()
@@ -281,11 +295,13 @@ const clientsOf = (config: Pg.ClientConfig, host: Host, policy: IdlePolicy): Les
 					client.on("error", markDead)
 					client.on("end", markDead)
 					return client.connect().then(() => {
-						try {
-							backendKeyOf(client)
-						} catch (cause) {
-							destroy(client)
-							throw cause
+						if (keyMode === "Backend") {
+							try {
+								backendKeyOf(client)
+							} catch (cause) {
+								destroy(client)
+								throw cause
+							}
 						}
 						return client
 					})
@@ -326,11 +342,15 @@ const clientsOf = (config: Pg.ClientConfig, host: Host, policy: IdlePolicy): Les
 /** The lease of a session acquired from `lessor`: handed on when its call ended cleanly, destroyed otherwise. */
 const leaseFrom = (
 	lessor: Lessor<Pg.Client>,
-	acquired: Effect.Effect<Acquired<Pg.Client>, Unavailable>
+	acquired: Effect.Effect<Acquired<Pg.Client>, Unavailable>,
+	keyMode: BackendKeyMode
 ): Effect.Effect<Lease, Unavailable> =>
 	Effect.map(acquired, ({ client, origin }) => ({
 		origin,
-		connection: connectionOf(pgClientOf(client), copyInOf(client)),
+		connection: connectionOf(
+			keyMode === "Backend" ? pgClientOf(client) : pooledPgClientOf(client),
+			copyInOf(client)
+		),
 		release: (how) =>
 			Effect.sync(() => (how === "clean" ? lessor.give(client) : lessor.end(client)))
 	}))
@@ -348,13 +368,13 @@ const scopedTransportOf = (
 ): Effect.Effect<Transport, never, Scope.Scope> =>
 	Effect.map(
 		Effect.acquireRelease(
-			Effect.sync(() => clientsOf(config, host, policy)),
+			Effect.sync(() => clientsOf(config, host, policy, "Backend")),
 			(lessor) => Effect.sync(lessor.closeAll)
 		),
 		(lessor): Transport => ({
 			mode: { tag: "Direct", cancel: cancelRequest(reach) },
-			acquire: leaseFrom(lessor, lessor.acquire),
-			acquireFresh: leaseFrom(lessor, lessor.acquireFresh),
+			acquire: leaseFrom(lessor, lessor.acquire, "Backend"),
+			acquireFresh: leaseFrom(lessor, lessor.acquireFresh, "Backend"),
 			background: backgroundOf(host),
 			deploymentId
 		})
@@ -397,13 +417,13 @@ export interface SqlToolOptions {
 /** An SQL tool's session (NodeDb.sqlTool): every call destroys its session after ROLLBACK, so none is retained idle. */
 const sqlToolSession = (options: SqlToolOptions): SqlToolSession => {
 	const config = clientConfigOf(options.reach, options.credential, options.login.name)
-	const lessor = clientsOf({ ...config, pipeline: true }, options.host, { kind: "none" })
+	const lessor = clientsOf({ ...config, pipeline: true }, options.host, { kind: "none" }, "Backend")
 	return {
 		login: options.login,
 		transport: {
 			mode: { tag: "Direct", cancel: cancelRequest(options.reach) },
-			acquire: leaseFrom(lessor, lessor.acquire),
-			acquireFresh: leaseFrom(lessor, lessor.acquireFresh),
+			acquire: leaseFrom(lessor, lessor.acquire, "Backend"),
+			acquireFresh: leaseFrom(lessor, lessor.acquireFresh, "Backend"),
 			background: backgroundOf(options.host),
 			deploymentId: options.deploymentId
 		}
@@ -528,9 +548,10 @@ export const CloudflareDb = Object.freeze({
 				connectionTimeoutMillis: connectTimeoutMillis
 			},
 			host,
-			{ kind: "none" }
+			{ kind: "none" },
+			"Pooled"
 		)
-		const acquire = leaseFrom(lessor, lessor.acquireFresh)
+		const acquire = leaseFrom(lessor, lessor.acquireFresh, "Pooled")
 		return {
 			login: isolate.login,
 			transport: {

@@ -80,8 +80,8 @@ export interface Connection {
 	) => Promise<StatementOutcome>
 	readonly utility: (text: string) => Promise<StatementOutcome>
 	readonly copyIn: CopyIn
-	/** The key the session's BackendKeyData gave it, which a CancelRequest names it by. */
-	readonly key: BackendKey
+	/** The key the session's BackendKeyData gave it (`Backend`), or `Pooled` when a pooler such as Hyperdrive sends none. */
+	readonly key: ConnectionKey
 }
 
 /**
@@ -92,6 +92,14 @@ export interface BackendKey {
 	readonly pid: number
 	readonly secret: number
 }
+
+/**
+ * Whether a leased connection carries a PostgreSQL BackendKeyData cancellation key (`Backend`) or connects through a
+ * transaction pooler such as Cloudflare Hyperdrive that omits BackendKeyData and admits no CancelRequest (`Pooled`).
+ */
+export type ConnectionKey =
+	| { readonly tag: "Backend"; readonly key: BackendKey }
+	| { readonly tag: "Pooled" }
 
 /** Every type parser the identity: a cell arrives as the text the server sent, untouched. */
 export const rawTypes: Pg.CustomTypesConfig = { getTypeParser: () => (value: unknown) => value }
@@ -210,7 +218,7 @@ export interface PgQuery {
 export interface PgClient {
 	/** One result per statement: a text of several, which only the simple protocol runs, answers each in turn. */
 	readonly query: (query: PgQuery) => Promise<PgResult | Arr.NonEmptyReadonlyArray<PgResult>>
-	readonly key: BackendKey
+	readonly key: ConnectionKey
 }
 
 /** The BackendKeyData pg read (pg keeps it on the client; its types leave it out). */
@@ -225,10 +233,16 @@ export const backendKeyOf = (client: Pg.ClientBase): BackendKey => {
 	return { pid, secret }
 }
 
-/** A pg client as a PgClient. */
+/** A direct pg client as a PgClient carrying its verified BackendKeyData cancellation key. */
 export const pgClientOf = (client: Pg.ClientBase): PgClient => ({
 	query: (query) => client.query(query),
-	key: backendKeyOf(client)
+	key: { tag: "Backend", key: backendKeyOf(client) }
+})
+
+/** A pooled pg client (such as Cloudflare Hyperdrive) as a PgClient that requires no BackendKeyData. */
+export const pooledPgClientOf = (client: Pg.ClientBase): PgClient => ({
+	query: (query) => client.query(query),
+	key: { tag: "Pooled" }
 })
 
 /** The COPY entry a CopyDb layer supplies (pg-copy-streams' `from` over its client). */

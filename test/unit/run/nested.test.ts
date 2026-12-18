@@ -126,7 +126,7 @@ const runTree = (units: ReadonlyArray<number>) =>
 					return Promise.resolve({ tag: "Answered" as const, answer: { command, rows: [] } })
 				},
 				copyIn: () => Effect.void,
-				key: { pid: 7, secret: 11 }
+				key: { tag: "Backend", key: { pid: 7, secret: 11 } }
 			},
 			release: () => Effect.void
 		}

@@ -1802,7 +1802,9 @@ const executePlanPhases = (
 				const workers: Array<Connection> = []
 				for (let w = 0; w < sizing.workers; w += 1) {
 					const conn = yield* openWorker
-					workerPids.push(conn.key.pid)
+					if (conn.key.tag === "Backend") {
+						workerPids.push(conn.key.key.pid)
+					}
 					yield* configureWorkerSession(conn, at, sizing)
 					workers.push(conn)
 					yield* Queue.offer(idle, conn)
