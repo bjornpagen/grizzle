@@ -2154,12 +2154,16 @@ insertReady deps sc cs facts at path i fact c = case (c.op, c.guards, c.input) o
           (_, _, InsertOp RefuseConflict) => refuseAt at (NotImplemented InsertOverlapBesideUniqueIndex)
           _ => refuseAt at (NotImplemented PutBesideUniqueIndex)
       where
+        -- Any index whose columns cover the primary key cannot hold a row under another primary key (every column is
+        -- NOT NULL and key columns have reflexive value equality, so equal index columns imply equal primary key).
         probed : UniqueIndex cs rg -> List (ConstraintRef, UniqueIndex cs rg)
-        probed ix = case ix.origin of
-          UniquePrimary => []
-          UniqueImplied _ => []
-          UniqueDeclared d _ => [(ConstraintDecl (declName (envOf cs) d), ix)]
-          UniqueSelected d => [(ConstraintDecl (declName (envOf cs) d), ix)]
+        probed ix =
+          if all (\j => elem j (map columnPos (neToList ix.columns))) key then []
+          else case ix.origin of
+            UniquePrimary => []
+            UniqueImplied _ => []
+            UniqueDeclared d _ => [(ConstraintDecl (declName (envOf cs) d), ix)]
+            UniqueSelected d => [(ConstraintDecl (declName (envOf cs) d), ix)]
         ph : Heading (rosterOf (envOf cs))
         ph = heading (envOf cs) rg
         -- a probe's term made ready, as an insert's replay probe is

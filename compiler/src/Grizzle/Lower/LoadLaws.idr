@@ -273,22 +273,6 @@ armSources cat ins a =
 tableArm : QualName -> (h : Heading r) -> LoadArm {r} h
 tableArm q h = MkLoadArm q h [] (identityProj {ctx = []} h)
 
--- Each partial key of a relation: its constraint, its columns and its condition.
-partialKeysOf : (cs : CheckedSchema) -> (rg : Decl (envOf cs) KRelation)
-             -> List (Decl (envOf cs) KConstraint, NonEmpty (Column cs rg), TupleCheck (heading (envOf cs) rg))
-partialKeysOf cs rg = concatMap one (declarations (envOf cs) KConstraint)
-  where
-    one : Decl (envOf cs) KConstraint -> List (Decl (envOf cs) KConstraint, NonEmpty (Column cs rg), TupleCheck (heading (envOf cs) rg))
-    one k = case constraintRole cs k of
-      PartialKeyOf r cols t => case decEqDecl r rg of
-        Yes Refl => [(k, cols, t)]
-        No _ => []
-      -- a hierarchy's slots' key over its members
-      HierarchyOf q => case decEqDecl q.relation rg of
-        Yes Refl => [(k, q.slots, q.members)]
-        No _ => []
-      _ => []
-
 ||| A load's laws, in the order the per-call write runs them: each insert's input checks, its UNIQUE and partial keys
 ||| and the foreign keys PostgreSQL checks at it (in the order its table's foreign keys are created, inclusionsOut's),
 ||| in change order; then each insert's key replay; then the commit-time probes (Plan.Catalogue.loadProbesOf, the
@@ -331,9 +315,18 @@ loadLaws cs cat ins probes =
                               (UniqueKey (hw ** w) w.targetHeading keep cols (cat.catTable w.target) ucols ks (writersOf w.target ins)))
         (tableCols cat w.target w.targetHeading cols)
 
-    -- an insert's UNIQUE keys, then its partial keys, in the order their indexes are created (the table's UNIQUEs,
-    -- then the partial keys' indexes), each its own set-wise UniqueCheck (23505 under the index's name, DETAIL the
-    -- violating rows' primary keys), matching Program.idr's UniqueCheck right after the insert
+    -- Whether `cols` covers every column of the insert's primary key (`w.key`): since every Grizzle column is NOT NULL
+    -- and every key column has reflexive value equality (Check.Schema.KeySize refuses floats), equal `cols` implies
+    -- equal primary key, so `cols1 = cols2 ∧ pk1 ≠ pk2` is tautologically FALSE.
+    coversPrimary : NonEmpty Nat -> NonEmpty Nat -> Bool
+    coversPrimary pk cols = all (\k => elem k (neToList cols)) (neToList pk)
+
+    -- an insert's UNIQUE keys, then its partial keys, in the order their indexes are created (Check.Catalogue's
+    -- uniqueIndexesOf: each declared UNIQUE, then each partial unique index), skipping the primary key (KeyReplay),
+    -- every reference-implied UNIQUE (whose columns cover the primary key or an earlier declared UNIQUE, as
+    -- Plan.Catalogue's uniqueChecks skips them), and any key whose columns cover the primary key (tautologically FALSE),
+    -- each its own set-wise UniqueCheck (23505 under the index's name, DETAIL the violating rows' primary keys),
+    -- matching Program.idr's UniqueCheck right after the insert
     uniqueLaws : Ins R -> Outcome (List (Law R))
     uniqueLaws (hw ** w) = case relationNamed cs w.target of
       Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation w.target)))
@@ -341,11 +334,23 @@ loadLaws cs cat ins probes =
         No _ => ice (Mistyping (TwoHeadings (SubjectRelation w.target)))
         Yes prf =>
           andThen (tableCols cat w.target w.targetHeading w.key) $ \ks =>
-          andThen (gatherAll (\u => andThen (uniqueOf cs rg u) (\n => keyLaw hw w ks n [] (neMap columnPos u.columns))) (relationUniques cs rg)) $ \us =>
-          mapOutcome (\ps => us ++ ps)
-            (gatherAll (\(k, cols, t) => andThen (declaredKeyIdent cs rg k) (\n =>
-                          keyLaw hw w ks n [rewrite sym prf in tupleCheckPred t] (neMap columnPos cols)))
-                       (partialKeysOf cs rg))
+          mapOutcome concat (gatherAll (oneIndex rg prf ks) (uniqueIndexesOf cs rg))
+      where
+        oneIndex : (rg : Decl (envOf cs) KRelation) -> heading (envOf cs) rg = w.targetHeading -> NonEmpty SqlIdent
+                -> UniqueIndex cs rg -> Outcome (List (Law R))
+        oneIndex rg prf ks ix =
+          let cols = neMap columnPos ix.columns in
+          if coversPrimary w.key cols then Done []
+          else case ix.origin of
+            UniquePrimary => Done []
+            UniqueImplied _ => Done []
+            UniqueDeclared _ u =>
+              andThen (uniqueOf cs rg u) (\n => mapOutcome (\l => [l]) (keyLaw hw w ks n [] cols))
+            UniqueSelected k => case ix.rows of
+              UniqueOverEvery =>
+                andThen (declaredKeyIdent cs rg k) (\n => mapOutcome (\l => [l]) (keyLaw hw w ks n [] cols))
+              UniqueOverSelected t =>
+                andThen (declaredKeyIdent cs rg k) (\n => mapOutcome (\l => [l]) (keyLaw hw w ks n [rewrite sym prf in tupleCheckPred t] cols))
 
     atInsert : Ins R -> Outcome (List (Law R))
     atInsert w = case w of
