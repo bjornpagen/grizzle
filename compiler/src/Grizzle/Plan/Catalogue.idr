@@ -5762,6 +5762,144 @@ derivedRowsOtherwise deps ls facts w irs paired k =
                      DeleteUnderOp => Done []
                in andThen posOut (\ps => mapOutcome (ps ++) negOut)
 
+||| Commit-time PK-keyed probe for a base-table tuple constraint reading an accumulated column (directly or through a
+||| computed column): collects every primary key of the constraint's relation touched by the write (direct inserts/puts,
+||| updates of depended-on columns, family member inserts/puts/deletes advancing a depended-on accumulator, and hierarchy
+||| parent growth), deduplicates them into one key set, and joins against the live base table by primary key at commit
+||| (`WHERE NOT (pred)`), after all INSERTs, UPDATEs, and AppendRun/Growth updates have completed.
+accumulatedTupleProbes : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> WriteIR (SetRoster ls)
+                      -> List (InsertReady {r = SetRoster ls} (schemaOf ls))
+                      -> List (Change (rosterOf (envOf (schemaOf ls))) [], Change (rosterOf (envOf (schemaOf ls))) [])
+                      -> AccumulatedTupleCheck (schemaOf ls)
+                      -> Outcome (List (ProbeReady {r = SetRoster ls} (schemaOf ls)))
+accumulatedTupleProbes deps ls facts w irs paired c =
+  let q = declName (envOf (schemaOf ls)) (accTupleRelation c)
+      ownerRel = relRef (schemaOf ls) (accTupleRelation c)
+      pk = neToList (primaryKeyOf (schemaOf ls) (accTupleRelation c))
+      ref = ConstraintDecl (declName (envOf (schemaOf ls)) (accTuplePath c))
+      path = declPath (envOf (schemaOf ls)) (accTuplePath c)
+      rejects = exprNot (tupleCheckPred (accTupleCheckOf c))
+      depsPos = tupleCheckDeps (schemaOf ls) (accTupleRelation c) (accTupleCheckOf c) in
+  case keyHeadOf RH pk of
+    Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation q)))
+    Found (kh ** ownerPkProj) =>
+      andThen (gatherAll (directInsert kh RH pk q) irs) $ \insKeys =>
+      andThen (gatherAll (directUpdate kh (accTupleRelation c) q depsPos) paired) $ \updKeys =>
+      andThen (gatherAll (familyKeys kh pk depsPos) (declarations (envOf (schemaOf ls)) KConstraint)) $ \famKeys =>
+      andThen (gatherAll (hierarchyKeys kh (accTupleRelation c) RH pk q depsPos) (declarations (envOf (schemaOf ls)) KConstraint)) $ \hierKeys =>
+      let allKeys = concat insKeys ++ concat updKeys ++ concat famKeys ++ concat hierKeys in
+      case combineKeys kh allKeys of
+        [] => Done []
+        touched :: _ =>
+          case pairedWith CmpEq RH kh (zip (positionsOf kh) pk) of
+            Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))
+            Found eqs =>
+              let body = mkJoin kh (AtomsSnoc (AtomsSnoc AtomsNil (AtomLet kh (MkLetIx 0 Refl))) (AtomRel ownerRel))
+                           (eqs ++ [underArrival rejects])
+                           (substProj (SubstKeep (SubstThin (Drop ThinId))) ownerPkProj) BagHead
+                  term = probeOn touched body in
+              mapOutcome (\query => [MkProbeReady ref q kh query ReadsPlainly])
+                (writeTerm (schemaOf ls) facts deps noScans w.path w.at term)
+  where
+    0 R : Roster
+    R = SetRoster ls
+
+    RH : Heading R
+    RH = heading (envOf (schemaOf ls)) (accTupleRelation c)
+
+    -- Project positions `pos` of `src` onto heading `dst` (same types in order).
+    projectTo : (src : Heading R) -> (dst : Heading R) -> List Nat -> Lookup (Proj {r = R} [src] (attributes dst))
+    projectTo src dst ps = go (attributes dst) ps
+      where
+        go : (fs : List (Attribute R)) -> List Nat -> Lookup (Proj {r = R} [src] fs)
+        go [] [] = Found ProjNil
+        go (a :: as) (p :: more) = case lookupColAt src p of
+          ColFound tp ix => case decEq tp (attributeTy a) of
+            Yes Refl => mapLookup (ProjCons (ECol (MkRowIx 0 Refl) ix)) (go as more)
+            No _ => Missing
+          ColMissing => Missing
+        go _ _ = Missing
+
+    keysFrom : (kh : Heading R) -> (srcH : Heading R) -> Rel {r = R} [] [] srcH -> List Nat -> Outcome (Rel {r = R} [] [] kh)
+    keysFrom kh srcH src ps = case projectTo srcH kh ps of
+      Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl (declPath (envOf (schemaOf ls)) (accTuplePath c)))))
+      Found proj => Done (probeOn src (mkJoin kh (AtomsSnoc AtomsNil (AtomLet srcH (MkLetIx 0 Refl))) [] proj SetHead))
+
+    combineKeys : (kh : Heading R) -> List (Rel {r = R} [] [] kh) -> List (Rel {r = R} [] [] kh)
+    combineKeys _ [] = []
+    combineKeys _ [t] = [t]
+    combineKeys kh (a :: b :: rest) =
+      [mkLet (mkFacetUnion a b rest) (mkJoin kh (AtomsSnoc AtomsNil (AtomLet kh (MkLetIx 0 Refl))) [] (identityProj {ctx = []} kh) SetHead)]
+
+    directInsert : (kh : Heading R) -> (rh : Heading R) -> List Nat -> QualName -> InsertReady {r = R} (schemaOf ls) -> Outcome (List (Rel {r = R} [] [] kh))
+    directInsert kh rh pk q ir = if ir.target /= q then Done [] else
+      case decEq ir.head rh of
+        No _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectRelation q))))
+        Yes eq => mapOutcome (\k => [k]) (keysFrom kh rh (replace {p = \h => Rel {r = R} [] [] h} eq ir.arrivals) pk)
+
+    directUpdate : (kh : Heading R) -> (rg : Decl (envOf (schemaOf ls)) KRelation) -> QualName -> List Nat
+                -> (Change R [], Change R []) -> Outcome (List (Rel {r = R} [] [] kh))
+    directUpdate kh rg q depsPos (orig, ch) = case ch.op of
+      UpdateOp => if relRefName ch.target /= q || not (any (\p => elem p depsPos) (modifiedPositions ch)) then Done [] else
+        case orig.guards of
+          (_ :: _) => refuseAt w.at (NotImplemented PlanGuardedUpdateOrDelete)
+          [] =>
+            let pkCols = neToList (primaryKey (schemaOf ls) rg)
+                inPos = everyFound (\col => indexWhere (\a => a.attributeName == Authored (columnName (schemaOf ls) col)) (attributes ch.inputHeading)) pkCols in
+            case inPos of
+              Missing => Internal (MkIce InPlanCatalogue (Missed (LookupMember MColumn (SubjectRelation q))))
+              Found ps => mapOutcome (\k => [k]) (keysFrom kh ch.inputHeading ch.input ps)
+      _ => Done []
+
+    familyKeys : (kh : Heading R) -> List Nat -> List Nat -> Decl (envOf (schemaOf ls)) KConstraint -> Outcome (List (Rel {r = R} [] [] kh))
+    familyKeys kh pk depsPos k = case constraintRole (schemaOf ls) k of
+      SequenceOf sq =>
+        let advancesDep = elem (columnPos sq.count) depsPos || any (\f => elem (columnPos f.end) depsPos) (foldsOver (schemaOf ls) sq) in
+        if declName (envOf (schemaOf ls)) sq.owner /= declName (envOf (schemaOf ls)) (accTupleRelation c) || not advancesDep
+          then Done []
+          else
+            let memberName = declName (envOf (schemaOf ls)) sq.member
+                memberHead = heading (envOf (schemaOf ls)) sq.member
+                gp = map (\pr => (parentPos pr, childPos pr)) (neToList (nativePairs sq.inclusion)) in
+            case everyFound (\o => lookupAssoc o gp) pk of
+              Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation memberName)))
+              Found mPos =>
+                andThen (gatherAll (\ir => if ir.target == memberName then mapOutcome (\t => [t]) (keysFrom kh ir.head ir.arrivals mPos) else Done []) irs) $ \insKs =>
+                mapOutcome (\delKs => concat insKs ++ concat delKs)
+                  (gatherAll (\(orig, ch) => if relRefName ch.target /= memberName then Done [] else case ch.op of
+                    DeleteOp => case orig.guards of
+                      (_ :: _) => refuseAt w.at (NotImplemented PlanGuardedUpdateOrDelete)
+                      [] =>
+                        let inPos = everyFound (\mp => case indexList mp (attributes memberHead) of
+                                                         Found ma => indexWhere (\a => a.attributeName == ma.attributeName) (attributes ch.inputHeading)
+                                                         Missing => Missing) mPos in
+                        case inPos of
+                          Missing => refuseAt w.at (NotImplemented ChangingValuedFoldMember)
+                          Found ps => mapOutcome (\t => [t]) (keysFrom kh ch.inputHeading ch.input ps)
+                    DeleteUnderOp => refuseAt w.at (NotImplemented ChangingValuedFoldMember)
+                    _ => Done []) paired)
+      _ => Done []
+
+    hierarchyKeys : (kh : Heading R) -> (rg : Decl (envOf (schemaOf ls)) KRelation) -> (rh : Heading R) -> List Nat -> QualName -> List Nat
+                 -> Decl (envOf (schemaOf ls)) KConstraint -> Outcome (List (Rel {r = R} [] [] kh))
+    hierarchyKeys kh rg rh pk q depsPos k = case constraintRole (schemaOf ls) k of
+      HierarchyOf hy =>
+        if declName (envOf (schemaOf ls)) hy.relation /= q || not (elem (columnPos hy.count) depsPos)
+          then Done []
+          else
+            let gp = map (\pr => (parentPos pr, childPos pr)) (neToList hy.group) in
+            case everyFound (\o => lookupAssoc o gp) pk of
+              Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation q)))
+              Found mPos =>
+                mapOutcome concat $
+                gatherAll (\ir => if ir.target /= q then Done [] else
+                  case decEq ir.head (heading (envOf (schemaOf ls)) hy.relation) of
+                    No _ => Internal (MkIce InPlanCatalogue (Mistyping (TwoHeadings (SubjectRelation q))))
+                    Yes eq => case restrictTotal (replace {p = \h => Rel {r = R} [] [] h} eq ir.arrivals) (tupleCheckPred hy.members) of
+                      RestrictedToEmpty => Done []
+                      RestrictedTerm members => mapOutcome (\t => [t]) (keysFrom kh (heading (envOf (schemaOf ls)) hy.relation) members mPos)) irs
+      _ => Done []
+
 probeReady : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) ->  (WriteIR (rosterOf (envOf (schemaOf ls)))) -> List (InsertReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls))
           -> (paired : List (Change (rosterOf (envOf (schemaOf ls))) [], Change (rosterOf (envOf (schemaOf ls))) [])) -> CommitProbe (schemaOf ls)
           -> Outcome (List (ProbeReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)))
@@ -5780,6 +5918,7 @@ probeReady deps ls facts w irs paired (MkCommitProbe k SeekChildrenOfLeavers) = 
 probeReady deps ls facts w irs _ (DerivedLeavers k inserted) = derivedLeavers deps ls facts w irs k inserted
 probeReady deps ls facts w irs _ (DerivedTupleProbe c RowsArrive _) = tupleArrivals deps ls facts w irs c
 probeReady deps ls facts w irs paired (DerivedTupleProbe c RowsGainedOtherwise _) = tupleGainsAtKeys deps ls facts w irs paired c
+probeReady deps ls facts w irs paired (AccumulatedTupleProbe c) = accumulatedTupleProbes deps ls facts w irs paired c
 probeReady deps ls facts w irs _ (DerivedKeyProbe c RowsArrive _) = keyArrivals deps ls facts w irs c
 probeReady deps ls facts w irs paired (DerivedKeyProbe c RowsGainedOtherwise _) = keyGainsOtherwise deps ls facts w irs paired c
 
@@ -6809,6 +6948,11 @@ loadProbesOf ls staged checks w = mapOutcome concat (gatherAll oneOf (commitProb
     one (DerivedLeavers _ _) = refused
     one (DerivedTupleProbe c RowsArrive _) = rejecting (tupleCheckRelation c) (ConstraintDecl (declName (envOf (schemaOf ls)) (tupleCheckPath c))) (tupleCheckOf c)
     one (DerivedTupleProbe _ RowsGainedOtherwise _) = refused
+    one (AccumulatedTupleProbe c) =
+      let members = map fst (familiesOwnedBy (schemaOf ls) (accTupleRelation c)) in
+      if any (\ch => andB (movesMembersOp ch.op) (elem (relRefName ch.target) members)) (writeChanges w)
+        then refused
+        else rejecting (accTupleRelation c) (ConstraintDecl (declName (envOf (schemaOf ls)) (accTuplePath c))) (accTupleCheckOf c)
     one (DerivedKeyProbe c RowsArrive _) = keyHeld c
     one (DerivedKeyProbe _ RowsGainedOtherwise _) = refused
 
@@ -6826,6 +6970,9 @@ loadProbesOf ls staged checks w = mapOutcome concat (gatherAll oneOf (commitProb
     probed (MkCommitProbe k _) = involved (checkChild k) ++ involved (checkParent k)
     probed (DerivedLeavers k _) = involved (checkChild k) ++ involved (checkParent k)
     probed (DerivedTupleProbe c _ _) = involved (tupleCheckRelation c)
+    probed (AccumulatedTupleProbe c) =
+      let rg = accTupleRelation c in
+      declName (envOf (schemaOf ls)) rg :: map fst (familiesOwnedBy (schemaOf ls) rg)
     probed (DerivedKeyProbe c _ _) = involved (keyCheckRelation c)
 
     oneOf : CommitProbe (schemaOf ls) -> Outcome (List (LoadProbe R))

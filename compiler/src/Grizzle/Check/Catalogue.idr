@@ -483,6 +483,34 @@ data RawPair : RelEntry h -> (ScalarTy h.roster) -> Type where
   RPairNone : RawPair e t
   RPairOf : (before : PlaneSlot e t) -> (after : PlaneSlot e t) -> RawPair e t
 
+-- The attribute names of a relation's columns whose role is RAccumulated.
+accumulatedNames : {h : EnvBase} -> {n : Nat} -> {st : Heading h.roster} -> {as : List (Attribute h.roster)}
+                -> Cols h n st as -> List String
+accumulatedNames ColsNil = []
+accumulatedNames {as = a :: _} (ColsCons e rest) =
+  (case e.role of
+     RAccumulated => [attrNameText (attributeName a)]
+     _ => []) ++ accumulatedNames rest
+
+-- Heading positions of columns that are accumulated or computed from an accumulated column.
+accumulatedPositions : {h : EnvBase} -> {n : Nat} -> {st : Heading h.roster} -> {as : List (Attribute h.roster)}
+                    -> List String -> Nat -> Cols h n st as -> List Nat
+accumulatedPositions _ _ ColsNil = []
+accumulatedPositions accNames i (ColsCons e rest) =
+  let mine = case e.role of
+               RAccumulated => True
+               RComputed rt => any (\nm => elem nm accNames) (computedInputs rt)
+               _ => False
+  in (if mine then [i] else []) ++ accumulatedPositions accNames (S i) rest
+
+-- Whether a tuple constraint's predicate over a relation reads any accumulated column (directly or through a computed
+-- column that depends on one). Such a constraint cannot be checked before a write's family appends advance the row's
+-- accumulators, so it is minted as RAccumulatedTuple (probed at commit) and never as RTuple (table CHECK).
+readsAccumulatedCol : {h : EnvBase} -> (re : RelEntry h) -> TupleCheck re.heading -> Bool
+readsAccumulatedCol re t =
+  let accPos = accumulatedPositions (accumulatedNames re.cols) 0 re.cols in
+  any (\(_, p) => elem p accPos) (exprCols (tupleCheckPred t))
+
 ||| How a declared key is held: as a key (a base relation's, by its index; a derived relation's its body proves, which
 ||| nothing checks), or by a commit-time probe of a derived relation's arriving rows (a key its body does not prove).
 public export
@@ -506,8 +534,17 @@ data RawConstraint : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (R
                   -> (pairs : NonEmpty (Fin (Arity (index child rels).heading), Fin (Arity (index parent rels).heading)))
                   -> (period : (Fin (Arity (index child rels).heading), Fin (Arity (index parent rels).heading)))
                   -> RawConstraint h rels us
-  ||| A tuple constraint over a base relation, its predicate typed once over the relation's heading.
-  RTuple : (r : Fin h.roster.counts.nRelations) -> TupleCheck (index r rels).heading -> RawConstraint h rels us
+  ||| A tuple constraint over a base relation reading no accumulated column (directly or through a computed column), its
+  ||| predicate typed once over the relation's heading: enforced by a PostgreSQL table CHECK and pre-INSERT check.
+  RTuple : (r : Fin h.roster.counts.nRelations) -> (t : TupleCheck (index r rels).heading)
+        -> (0 noAcc : readsAccumulatedCol (index r rels) t = False)
+        -> RawConstraint h rels us
+  ||| A tuple constraint over a base relation reading at least one accumulated column (directly or through a computed
+  ||| column): never a PostgreSQL table CHECK or pre-INSERT check; enforced by a PK-keyed commit-time probe after all
+  ||| writes and accumulator advances complete.
+  RAccumulatedTuple : (r : Fin h.roster.counts.nRelations) -> (t : TupleCheck (index r rels).heading)
+                   -> (0 hasAcc : readsAccumulatedCol (index r rels) t = True)
+                   -> RawConstraint h rels us
   ||| A dense sequence owning a position column: held by the column's stamp, so no write can break it.
   RDenseSequence : (r : Fin h.roster.counts.nRelations) -> Fin (Arity (index r rels).heading) -> RawConstraint h rels us
   ||| Primary-key conflicts retain the first inserted tuple for the program's read-back.
@@ -1427,6 +1464,10 @@ data ConstraintRole : CheckedSchema -> Type where
   PeriodReferenceOf : (child : Decl (envOf s) KRelation) -> (parent : Decl (envOf s) KRelation) -> NonEmpty (ColumnPair s child parent)
                    -> ColumnPair s child parent -> ConstraintRole s
   TupleOf : (r : Decl (envOf s) KRelation) -> TupleCheck (heading (envOf s) r) -> ConstraintRole s
+  ||| A tuple constraint over a base relation reading at least one accumulated column (directly or through a computed
+  ||| column): no PostgreSQL table CHECK and no pre-INSERT check; enforced by a PK-keyed commit-time probe after all
+  ||| writes and accumulator advances complete.
+  AccumulatedTupleOf : (r : Decl (envOf s) KRelation) -> TupleCheck (heading (envOf s) r) -> ConstraintRole s
   ||| A dense sequence owning a position column, held by its stamp: no write breaks it, so nothing checks it.
   DenseSequenceOf : (r : Decl (envOf s) KRelation) -> Column s r -> ConstraintRole s
   ||| Primary-key conflicts retain the first inserted tuple for the program's read-back.
@@ -1479,7 +1520,8 @@ constraintRole s d = case (index (slotIn d) s.constraints).role of
   RPeriodReference c p ps (a, b) =>
     PeriodReferenceOf (slotDecl c) (slotDecl p) (pairsOf (slotDecl c) (slotDecl p) ps)
       (MkColumnPair (MkColumn (slotDecl c) a) (MkColumn (slotDecl p) b))
-  RTuple r t => TupleOf (slotDecl r) (tupleAt s (slotDecl r) t)
+  RTuple r t _ => TupleOf (slotDecl r) (tupleAt s (slotDecl r) t)
+  RAccumulatedTuple r t _ => AccumulatedTupleOf (slotDecl r) (tupleAt s (slotDecl r) t)
   RDenseSequence r c => DenseSequenceOf (slotDecl r) (MkColumn (slotDecl r) c)
   RFirstWriter r => FirstWriterOf (slotDecl r)
   RProvedTuple r => ProvedTupleOf (slotDecl r)
@@ -1518,7 +1560,8 @@ allInclusions s = concatMap one (toList (zip (allFinsLinear s.envBase.roster.cou
       RPeriodReference _ _ _ _ => []
       RKey _ _ _ => []
       ROverlapKey _ _ => []
-      RTuple _ _ => []
+      RTuple _ _ _ => []
+      RAccumulatedTuple _ _ _ => []
       RDenseSequence _ _ => []
       RFirstWriter _ => []
       RProvedTuple _ => []
@@ -1635,6 +1678,7 @@ uniqueIndexesOf s r =
       ImportReferenceOf _ _ _ => []
       PeriodReferenceOf _ _ _ _ => []
       TupleOf _ _ => []
+      AccumulatedTupleOf _ _ => []
       DenseSequenceOf _ _ => []
       FirstWriterOf _ => []
       ProvedTupleOf _ => []
@@ -4535,6 +4579,13 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
     pairAt : (e : RelEntry h) -> (t : (ScalarTy h.roster)) -> PairAt -> Outcome (RawPair e t)
     pairAt _ _ PairNone = Done RPairNone
     pairAt e t (PairOf b a) = andThen (planeSlot e t b.text) (\pb => mapOutcome (RPairOf pb) (planeSlot e t a.text))
+    -- a base-table tuple constraint: RTuple only when it reads no accumulated column (directly or through a computed
+    -- column), RAccumulatedTuple otherwise, proved by construction on the typed TupleCheck.
+    baseTupleEntry : (ri : Fin h.roster.counts.nRelations) -> (t : TupleCheck (index ri rels).heading) -> Disclosure -> ConstraintEntry h rels us
+    baseTupleEntry ri t dis with (readsAccumulatedCol (index ri rels) t) proof eq
+      _ | False = MkConstraintEntry (RTuple ri t eq) dis
+      _ | True  = MkConstraintEntry (RAccumulatedTuple ri t eq) dis
+
     -- a tuple constraint's entry, its predicate typed over its relation's heading: a table's CHECK, or a derived
     -- relation's commit-time probe
     tupleEntry : ((ri : Fin h.roster.counts.nRelations) -> TupleCheck (index ri rels).heading -> RawConstraint h rels us)
@@ -4568,7 +4619,10 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
         andThen (pairSlot period) (\pp =>
         andThen (pairSlot pairs.neHead) (\p0 =>
         mapOutcome (\ps => MkConstraintEntry (RPeriodReference ci pi (MkNonEmpty p0 ps) pp) x.disclosure) (outcomes (map pairSlot pairs.neTail))))))
-      DTuple r c at pr => tupleEntry RTuple x.disclosure r c at pr
+      DTuple r c at pr => andThen (relationSlot h ds r) (\ri =>
+        mapOutcome (\t => baseTupleEntry ri t x.disclosure)
+          (typeRowPredicate res (MkTermFaults (\a => UnknownAttribute (OfDecl (relQ ri)) a NoNearest) (TupleNotRowLocal c)) (relQ ri)
+             (index ri rels).heading (MkDeclPath DeclConstraint c) (PredicateNode at pr)))
       DDenseSequence r a => andThen (relationSlot h ds r) (\ri =>
         mapOutcome (\c => MkConstraintEntry (RDenseSequence ri c) x.disclosure) (slotOf (index ri rels).heading a.text))
       DFirstWriter r => mapOutcome (\ri => MkConstraintEntry (RFirstWriter ri) x.disclosure) (relationSlot h ds r)
@@ -5203,7 +5257,8 @@ checkSchema pg input =
 -- After the mint
 --------------------------------------------------------------------------------
 
-||| A relation's tuple constraints, each with its declaration and its typed predicate over the relation's heading.
+||| A relation's native tuple constraints (reading no accumulated column), each with its declaration and its typed
+||| predicate over the relation's heading.
 export
 tupleConstraints : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> List (Decl (envOf s) KConstraint, TupleCheck (heading (envOf s) r))
 tupleConstraints s r = concatMap one (declarations (envOf s) KConstraint)
@@ -5218,6 +5273,23 @@ tupleConstraints s r = concatMap one (declarations (envOf s) KConstraint)
         Yes Refl => [(d, q.rows)]
         No _ => []
       _ => []
+
+||| Every column position of `r` that a tuple check depends on: each column read directly by its predicate, plus every
+||| stored column feeding a computed column read by its predicate.
+export
+tupleCheckDeps : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> TupleCheck (heading (envOf s) r) -> List Nat
+tupleCheckDeps s r tc =
+  let direct = nub (map snd (exprCols (tupleCheckPred tc)))
+      cols = neToList (columns s r)
+      inputPos : String -> List Nat
+      inputPos nm = concatMap (\c => if identNameText (columnName s c) == nm then [columnPos c] else []) cols
+      fromComputed : Column s r -> List Nat
+      fromComputed c = if elem (columnPos c) direct
+        then case columnRole s c of
+               Computed rt => concatMap inputPos (computedInputs rt)
+               _ => []
+        else []
+  in nub (direct ++ concatMap fromComputed cols)
 
 ||| A type an admission pass reads off a program's node (a parameter's, a relation parameter's attribute), resolved
 ||| against the catalogue by the admission's name table: its scalar type, or its refusals at the node (an unknown

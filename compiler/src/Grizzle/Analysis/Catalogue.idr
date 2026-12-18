@@ -1338,6 +1338,7 @@ nativeAtCommit k = case constraintRole s (checkPath k) of
   PartialKeyOf _ _ _ => False
   ProbedKeyOf _ _ => False
   TupleOf _ _ => False
+  AccumulatedTupleOf _ _ => False
   DenseSequenceOf _ _ => False
   FirstWriterOf _ => False
   ProvedTupleOf _ => False
@@ -1398,6 +1399,10 @@ constraintsOfSchema s d checks =
       ImportReferenceOf _ _ _ => gs
       PeriodReferenceOf _ _ _ _ => gs
       TupleOf _ _ => { tuple $= (MkConstraintFacts (declaredRef s k) NativeTuple ::) } gs
+      -- a base-table tuple constraint reading an accumulated column is checked at commit on the transaction's own
+      -- exclusively row-locked rows of its relation (inserted, updated, or advanced by AppendRun), so it is held by the
+      -- row's own lock just like a table CHECK
+      AccumulatedTupleOf _ _ => { tuple $= (MkConstraintFacts (declaredRef s k) NativeTuple ::) } gs
       DenseSequenceOf _ _ => gs
       FirstWriterOf _ => gs
       ProvedTupleOf _ => gs
@@ -2002,6 +2007,7 @@ data CommitProbe : CheckedSchema -> Type where
   MkCommitProbe : SetWiseCheck s -> SetWiseProbe -> CommitProbe s
   DerivedLeavers : SetWiseCheck s -> (inserted : NonEmpty QualName) -> CommitProbe s
   DerivedTupleProbe : DerivedTupleCheck s -> DerivedGain -> (reads : NonEmpty QualName) -> CommitProbe s
+  AccumulatedTupleProbe : AccumulatedTupleCheck s -> CommitProbe s
   DerivedKeyProbe : DerivedKeyCheck s -> DerivedGain -> (reads : NonEmpty QualName) -> CommitProbe s
 
 -- What a write does to a relation, as a set-wise check over a derived side reads it.
@@ -2804,13 +2810,23 @@ definedProbes d effects = definedProbesWith d effects (\_ => False) (\_ => False
 -- relation gain rows. Arrivals the write's founded keys prove empty (arrivalsNone), leavers they prove none of
 -- (leaversNone), and derived relations proved unchanged or leaver-free by FreshKeyInvariance are probed by none.
 probesFor : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> Effects -> List (Founded s) -> List (SetWiseCheck s)
-         -> List (DerivedTupleCheck s) -> List (DerivedKeyCheck s) -> List (CommitProbe s)
-probesFor s d effects founded checks tuples keys =
+         -> List (DerivedTupleCheck s) -> List (AccumulatedTupleCheck s) -> List (DerivedKeyCheck s) -> List (CommitProbe s)
+probesFor s d effects founded checks tuples accTuples keys =
   let invs = computeInvariances s d checks effects founded in
   concatMap (probesOf invs) checks
     ++ concatMap (\c => gained invs (tupleCheckRelation c) (DerivedTupleProbe c)) tuples
+    ++ concatMap accProbe accTuples
     ++ concatMap (\c => gained invs (keyCheckRelation c) (DerivedKeyProbe c)) keys
   where
+    accProbe : AccumulatedTupleCheck s -> List (CommitProbe s)
+    accProbe c =
+      let deps = tupleCheckDeps s (accTupleRelation c) (accTupleCheckOf c)
+          es = effectsAt effects (declName (envOf s) (accTupleRelation c))
+          touched = any (\e => case e of
+            Inserts => True
+            Updates cols => any (\p => elem p deps) (neToList cols)
+            Deletes => False) es
+      in if touched then [AccumulatedTupleProbe c] else []
     none : List GroupInvariance -> QualName -> QualName -> Bool
     none invs t q = arrivalsNoneWith s d checks effects founded invs t q
     -- one probe per way the write makes the derived relation gain rows, each with the relations its definition reads
@@ -2845,6 +2861,7 @@ commitProbesOf d checks founded w =
   probesFor s d (effectsOf s (filter (\c => not (elem (relRefName c.target) (emptyRelations s))) (writeChanges w))) founded
     (filter (\k => mayHoldRows (checkChild k)) checks)
     (filter (\c => mayHoldRows (tupleCheckRelation c)) (derivedTupleChecks s))
+    (filter (\c => mayHoldRows (accTupleRelation c)) (accumulatedTupleChecks s))
     (filter (\c => mayHoldRows (keyCheckRelation c)) (derivedKeyChecks s))
   where
     mayHoldRows : Decl (envOf s) KRelation -> Bool
@@ -2924,6 +2941,9 @@ probeStatement d bound _ lockedArrive lockedLeave (MkCommitProbe k p) = case (ch
     boundBy bs a = { binds $= (bs ++) } a
 probeStatement d _ leaving _ _ (DerivedLeavers k _) = derivedLeaversStatement d (leaving (setWiseRef k)) k
 probeStatement _ _ _ _ _ (DerivedTupleProbe c _ reads) = [definedStatement (ConstraintDecl (declName (envOf s) (tupleCheckPath c))) (\_ => []) reads]
+probeStatement _ _ _ _ _ (AccumulatedTupleProbe c) =
+  let cols = attrsAt (heading (envOf s) (accTupleRelation c)) (tupleCheckDeps s (accTupleRelation c) (accTupleCheckOf c))
+  in [MkStatement (MkNonEmpty (MkAccess (sideRel s (accTupleRelation c)) (KeySel cols) [] (CheckAccess (declaredRef s (accTuplePath c)) ViolationRead)) [])]
 probeStatement _ _ _ _ _ (DerivedKeyProbe c _ reads) = [definedStatement (keyCheckRef c) (\_ => []) reads]
 
 -- A change's native foreign key checks: each inclusion out of its relation onto a key, probed (FOR KEY SHARE, as

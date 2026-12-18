@@ -48,6 +48,41 @@ derivedTupleChecks s = concatMap one (declarations (envOf s) KConstraint)
       ProbedTupleOf r t => [MkDerivedTupleCheck k r t]
       _ => []
 
+||| One commit-time tuple constraint over a base relation reading at least one accumulated column (directly or through
+||| a computed column): its constraint, its relation, and its predicate typed over the relation's heading. No PostgreSQL
+||| table CHECK or pre-INSERT check holds it (an insert initializes accumulators to their monoid identity before the
+||| write's family appends advance them); instead, every write that inserts, updates a depended-on column, or advances
+||| a depended-on accumulator runs a PK-keyed probe at commit after all writes and appends complete.
+export
+record AccumulatedTupleCheck (s : CheckedSchema) where
+  constructor MkAccumulatedTupleCheck
+  path : Decl (envOf s) KConstraint
+  relation : Decl (envOf s) KRelation
+  check : TupleCheck (heading (envOf s) relation)
+
+export
+accTuplePath : AccumulatedTupleCheck s -> Decl (envOf s) KConstraint
+accTuplePath = (.path)
+
+export
+accTupleRelation : AccumulatedTupleCheck s -> Decl (envOf s) KRelation
+accTupleRelation = (.relation)
+
+export
+accTupleCheckOf : (c : AccumulatedTupleCheck s) -> TupleCheck (heading (envOf s) (accTupleRelation c))
+accTupleCheckOf c = c.check
+
+||| Every base-table tuple constraint reading an accumulated column, read off the checker's admission
+||| (Check.Catalogue's AccumulatedTupleOf), in declaration order.
+export
+accumulatedTupleChecks : (s : CheckedSchema) -> List (AccumulatedTupleCheck s)
+accumulatedTupleChecks s = concatMap one (declarations (envOf s) KConstraint)
+  where
+    one : Decl (envOf s) KConstraint -> List (AccumulatedTupleCheck s)
+    one k = case constraintRole s k of
+      AccumulatedTupleOf r t => [MkAccumulatedTupleCheck k r t]
+      _ => []
+
 ||| Which key of a derived relation a probe holds: its own key (Check.Schema.Derived's KeyedByProbe), or a key declared
 ||| over it (Check.Catalogue's ProbedKeyOf, the declaration and its entry).
 public export

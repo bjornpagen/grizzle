@@ -582,6 +582,24 @@ derivedTupleCheckOf ls defs render dc =
     MkLawCheck name lc.side lc.side anyBroken rows)
     (tupleCheckSqlOver render (heading (envOf (schemaOf ls)) (tupleCheckRelation dc)) (\i => Done (Grizzle.Sql.Ast.ECol ca i)) (tupleCheckOf dc))))
 
+-- One commit-time tuple constraint over a base relation reading an accumulated column (Check.Catalogue's
+-- AccumulatedTupleOf, Logical.DerivedCheck's accumulatedTupleChecks): no PostgreSQL table CHECK holds it, so migrations
+-- over populated tables and crossings check that no existing row breaks its predicate.
+accumulatedTupleCheckOf : (ls : LogicalSet) -> Definitions (SetRoster ls) -> CatalogRender (SetRoster ls)
+                       -> AccumulatedTupleCheck (schemaOf ls) -> Outcome LawCheck
+accumulatedTupleCheckOf ls defs render ac =
+  let k = accTuplePath ac
+      at = declAt (envOf (schemaOf ls)) k
+      ca = render.catAlias 0 in
+  andThen (lowerSide ls defs render at (accTupleRelation ac) ca 1) (\lc =>
+  andThen (constraintIdent (schemaOf ls) k) (\name =>
+  mapOutcome (\pred =>
+    let broken = kw KNot <~> parens (exprOf {p = 0} pred)
+        rows = kw KSelect <~> ident ca <+> pu PDot <+> pu PStar <~> kw KFrom <~> lc.fromSql <~> kw KWhere <~> broken
+        anyBroken = kw KSelect <~> kw KExists <~> parens (kws [KSelect, KFrom] <~> lc.fromSql <~> kw KWhere <~> broken) in
+    MkLawCheck name lc.side lc.side anyBroken rows)
+    (tupleCheckSqlOver render (heading (envOf (schemaOf ls)) (accTupleRelation ac)) (\i => Done (Grizzle.Sql.Ast.ECol ca i)) (accTupleCheckOf ac))))
+
 -- One probed key over a derived relation (OwnKey KeyedByProbe or DeclaredKey ProbedKeyOf, Logical.DerivedCheck's
 -- derivedKeyChecks): two rows of the derived relation agreeing on every key column and differing on at least one
 -- non-key column break the key. A key covering every attribute of the heading cannot be broken by a set.
@@ -633,7 +651,8 @@ derivedKeyCheckOf ls defs render dk =
 
 ||| Every law of the installation no native FOREIGN KEY, table CHECK, or unique index holds, each as its check:
 ||| every set-wise / at-commit inclusion (Logical.SetWiseCheck.setWiseChecks), every probed tuple constraint over a
-||| derived relation (Logical.DerivedCheck.derivedTupleChecks), and every probed key over a derived relation
+||| derived relation (Logical.DerivedCheck.derivedTupleChecks), every base-table tuple constraint reading an accumulated
+||| column (Logical.DerivedCheck.accumulatedTupleChecks), and every probed key over a derived relation
 ||| (Logical.DerivedCheck.derivedKeyChecks), with any Computed or Elided derived side expanded from its logical
 ||| definition over the physical tables it reads.
 export
@@ -643,5 +662,6 @@ lawChecks ls render =
   andThen (setWiseChecks (schemaOf ls)) (\ks =>
   andThen (gatherAll (checkOf ls defs render) ks) (\swLaws =>
   andThen (gatherAll (derivedTupleCheckOf ls defs render) (derivedTupleChecks (schemaOf ls))) (\dtLaws =>
-  mapOutcome (\dkLaws => swLaws ++ dtLaws ++ concat dkLaws)
-    (gatherAll (derivedKeyCheckOf ls defs render) (derivedKeyChecks (schemaOf ls))))))
+  andThen (gatherAll (accumulatedTupleCheckOf ls defs render) (accumulatedTupleChecks (schemaOf ls))) (\atLaws =>
+  mapOutcome (\dkLaws => swLaws ++ dtLaws ++ atLaws ++ concat dkLaws)
+    (gatherAll (derivedKeyCheckOf ls defs render) (derivedKeyChecks (schemaOf ls)))))))

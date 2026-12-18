@@ -207,6 +207,7 @@ setWiseChecks s = mapOutcome concat (gatherAll one (declarations (envOf s) KCons
       PartialKeyOf _ _ _ => Done []
       ProbedKeyOf _ _ => Done []
       TupleOf _ _ => Done []
+      AccumulatedTupleOf _ _ => Done []
       DenseSequenceOf _ _ => Done []
       FirstWriterOf _ => Done []
       ProvedTupleOf _ => Done []

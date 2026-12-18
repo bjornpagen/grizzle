@@ -228,6 +228,8 @@ relationConstraints cs r =
                           (map (\pr => EqualPair (identNameText (columnName cs pr.childColumn)) (identNameText (columnName cs pr.parentColumn))) (neToList ps))]
         else []
       TupleOf r' _ => if mine r' then [TupleOf (path d)] else []
+      -- a base-table tuple constraint over an accumulated column probed at commit: its violation is the probe's own refusal
+      AccumulatedTupleOf _ _ => []
       -- a dense sequence owning a position is held by the stamp and the primary key: no write violates it
       DenseSequenceOf _ _ => []
       -- a tuple constraint over a derived relation its body proves: no write violates it

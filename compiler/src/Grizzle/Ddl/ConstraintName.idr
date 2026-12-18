@@ -125,6 +125,8 @@ constraintIdent s d = case constraintRole s d of
     ImportReferenceOf child _ _ => Done (foreignKeyIdent (declIdent (envOf s) child) (declIdent (envOf s) d))
     PeriodReferenceOf child _ _ _ => Done (foreignKeyIdent (declIdent (envOf s) child) (declIdent (envOf s) d))
     TupleOf r _ => Done (tupleCheckIdent (declIdent (envOf s) r) (declIdent (envOf s) d))
+    -- a base-table tuple constraint over an accumulated column probed at commit: its probe raises 23514 under its CHECK name
+    AccumulatedTupleOf r _ => Done (tupleCheckIdent (declIdent (envOf s) r) (declIdent (envOf s) d))
     -- a dense sequence owning a position is held by the stamp and the primary key (group, position) it ends
     DenseSequenceOf r _ => primaryKeyOf s r
     -- a tuple constraint over a derived relation its body proves is never violated; its name is a CHECK's, never emitted
