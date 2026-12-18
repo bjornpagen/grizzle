@@ -275,7 +275,7 @@ const requestCases: ReadonlyArray<RequestCase> = [
 		body: refusal("verifierUnavailable")
 	},
 	{
-		name: "a 200 whose `expiration` is neither null nor milliseconds is no Clerk answer: 503",
+		name: "a 200 whose `expiration` is neither null nor Unix seconds is no Clerk answer: 503",
 		request: toolsList(grants.expirationText),
 		status: 503,
 		challenge: none,
@@ -364,6 +364,12 @@ export const anMcpEndpointIsAnOAuthProtectedResource = property.exhaust(
 					"if (!Arr.isReadonlyArrayNonEmpty(audiences) || !Arr.contains(audiences, resource.uri)) {",
 				replacement: "if (!Arr.isReadonlyArrayNonEmpty(audiences)) {",
 				why: "A grant Clerk issued for another resource opens this one (RFC 8707 audience; MCP token passthrough): the elsewhere case answers 200."
+			},
+			{
+				file: "packages/edge/src/oauth/grant.ts",
+				original: "const expiresAt = expiration.seconds",
+				replacement: "const expiresAt = Math.floor(expiration.seconds / 1000)",
+				why: "Dividing Clerk's Unix-seconds expiration by 1000 turns every live OAuth access token into Jan 1970 and refuses it as tokenExpired."
 			},
 			{
 				file: "packages/edge/src/oauth/grant.ts",

@@ -66,17 +66,18 @@ const textsAt = (
 }
 
 /**
- * A grant's expiration as Clerk states it: milliseconds since the epoch, a safe integer; `never` for JSON's null, a
- * grant Clerk bounds by no expiry; or none where it is anything else, which is no Clerk answer.
+ * A grant's expiration as Clerk states it: whole seconds since the epoch, a safe integer (matching Clerk's live
+ * `POST /v1/oauth_applications/access_tokens/verify` response and `@clerk/backend` `IdPOAuthAccessToken`); `never` for
+ * JSON's null, a grant Clerk bounds by no expiry; or none where it is anything else, which is no Clerk answer.
  */
 const expirationOf = (
 	value: Json
-): { readonly kind: "at"; readonly millis: number } | { readonly kind: "never" } | undefined => {
+): { readonly kind: "at"; readonly seconds: number } | { readonly kind: "never" } | undefined => {
 	if (typeof value === "object" && value.tag === "JsonNull") {
 		return { kind: "never" }
 	}
-	const millis = safeInteger(value)
-	return millis === undefined ? undefined : { kind: "at", millis }
+	const seconds = safeInteger(value)
+	return seconds === undefined ? undefined : { kind: "at", seconds }
 }
 
 /**
@@ -86,7 +87,7 @@ const expirationOf = (
  * - `aud` absent, as Clerk writes it for a grant naming no resource: the empty set;
  * - `404`, Clerk holding no token by it: refused (`invalid_token`); any other status, or a body that is not Clerk's
  *   token, is the verifier unavailable (503), since it says nothing of the token (Clerk's OpenAPI lists 200, 400, 404);
- * - `{ active: false }`, or `expired`, or an `expiration` (milliseconds) not past now: expired (`invalid_token`); a
+ * - `{ active: false }`, or `expired`, or an `expiration` (Unix seconds) not past now: expired (`invalid_token`); a
  *   200 holding `active` of any other value, a `subject` empty, a scope that is no scope-token (so a space in one could
  *   not pass for two in `scope`) or an `expiration` neither null nor a safe integer is no Clerk answer (503);
  * - `revoked`: refused; an `expiration` of null, a grant bounded by no expiry, refused: an MCP endpoint holds every grant to an
@@ -151,7 +152,7 @@ const grantOf = (
 	if (expiration.kind === "never") {
 		return Result.fail(invalid("the OAuth access token is bounded by no expiry"))
 	}
-	const expiresAt = Math.floor(expiration.millis / 1000)
+	const expiresAt = expiration.seconds
 	if (isExpired || expiresAt <= nowSeconds) {
 		return Result.fail(expired("the OAuth access token has expired"))
 	}

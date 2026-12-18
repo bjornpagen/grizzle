@@ -88,7 +88,9 @@ interface HeldGrant {
 	readonly scopes: ReadonlyArray<string>
 	readonly revoked: boolean
 	readonly expired: boolean
-	readonly expiration: { readonly kind: "at"; readonly millis: number } | { readonly kind: "never" }
+	readonly expiration:
+		| { readonly kind: "at"; readonly seconds: number }
+		| { readonly kind: "never" }
 	readonly act: boolean
 }
 
@@ -98,7 +100,7 @@ const staffGrant: HeldGrant = {
 	scopes: ["profile", "email", "offline_access"],
 	revoked: false,
 	expired: false,
-	expiration: { kind: "at", millis: farFuture * 1000 },
+	expiration: { kind: "at", seconds: farFuture },
 	act: false
 }
 
@@ -114,7 +116,10 @@ const grantJson = (token: string, g: HeldGrant): Json =>
 		["revoked", g.revoked],
 		["revocation_reason", jsonNull],
 		["expired", g.expired],
-		["expiration", g.expiration.kind === "at" ? jsonNumber(String(g.expiration.millis)) : jsonNull],
+		[
+			"expiration",
+			g.expiration.kind === "at" ? jsonNumber(String(g.expiration.seconds)) : jsonNull
+		],
 		...(g.act ? [["act", jsonObject([["sub", "client_other"]])] as const] : []),
 		["created_at", jsonNumber("0")],
 		["updated_at", jsonNumber("0")]
@@ -156,7 +161,7 @@ const heldGrants: ReadonlyMap<string, readonly [number, Json]> = new Map<
 			[grants.elsewhere, { ...staffGrant, aud: ["https://other.example/mcp/qti"] }],
 			[grants.unbound, { ...staffGrant, aud: [] }],
 			[grants.expired, { ...staffGrant, expired: true }],
-			[grants.lapsed, { ...staffGrant, expiration: { kind: "at", millis: 1000 } }],
+			[grants.lapsed, { ...staffGrant, expiration: { kind: "at", seconds: 1 } }],
 			[grants.revoked, { ...staffGrant, revoked: true }],
 			[grants.unscoped, { ...staffGrant, scopes: ["email"] }],
 			[grants.delegated, { ...staffGrant, act: true }],
