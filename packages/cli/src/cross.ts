@@ -61,27 +61,33 @@ const literal = (s: string): string => `'${Str.replaceAll("'", "''")(s)}'`
 /**
  * Each column of the tables of `schemas`, in attribute order: schema, table, column, its generation (pg_attribute's
  * attgenerated: 's' for a generated column, empty otherwise), the domain's schema and name (empty
- * for a column of a base type), and the base type its chain of domains ends at.
+ * for a column of a base type), and the base type its chain of domains ends at. Direct numeric
+ * attributes carry their precision and scale in atttypmod. For domains the modifier belongs to the
+ * domain over the base. PostgreSQL formats that modifier, with Next's space after the comma.
  */
 const columnsSql = (schemas: ReadonlyArray<string>): string => `
 SELECT n.nspname, c.relname, a.attname, a.attgenerated::text,
        CASE WHEN t.typtype = 'd' THEN tn.nspname ELSE '' END,
        CASE WHEN t.typtype = 'd' THEN t.typname ELSE '' END,
-       b.typname
+       b.spelling
   FROM pg_catalog.pg_class c
   JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
   JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
   JOIN pg_catalog.pg_type t ON t.oid = a.atttypid
   JOIN pg_catalog.pg_namespace tn ON tn.oid = t.typnamespace
   CROSS JOIN LATERAL (
-    WITH RECURSIVE chain(oid, typtype, typbasetype, typname) AS (
-      SELECT t.oid, t.typtype, t.typbasetype, t.typname
+    WITH RECURSIVE chain(oid, typtype, typbasetype, typname, typtypmod, modifier) AS (
+      SELECT t.oid, t.typtype, t.typbasetype, t.typname, t.typtypmod, a.atttypmod
       UNION ALL
-      SELECT bt.oid, bt.typtype, bt.typbasetype, bt.typname
+      SELECT bt.oid, bt.typtype, bt.typbasetype, bt.typname, bt.typtypmod,
+             CASE WHEN chain.typtypmod >= 0 THEN chain.typtypmod ELSE chain.modifier END
         FROM chain JOIN pg_catalog.pg_type bt ON bt.oid = chain.typbasetype
        WHERE chain.typtype = 'd'
     )
-    SELECT typname FROM chain WHERE typtype <> 'd'
+    SELECT CASE WHEN oid = 'pg_catalog.numeric'::pg_catalog.regtype AND modifier >= 0
+                THEN pg_catalog.replace(pg_catalog.format_type(oid, modifier), ',', ', ')
+                ELSE typname::text END AS spelling
+      FROM chain WHERE typtype <> 'd'
   ) b
  WHERE c.relkind IN ('r', 'p') AND n.nspname::text = ANY (ARRAY[${Arr.join(Arr.map(schemas, literal), ", ")}]::text[])
  ORDER BY n.nspname, c.relname, a.attnum`
