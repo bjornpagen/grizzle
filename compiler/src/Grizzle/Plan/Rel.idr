@@ -230,6 +230,7 @@ data BindingSide : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan 
   CorrelatedSide : LetBody {r} ip -> BindingSide {r} ip
   UncorrelatedSide : LetBody {r} ip -> BindingSide {r} ip
   FencedTestSide : FencedTest {r} ip -> BindingSide {r} ip
+  EmptyTestSide : BindingSide {r} ip
 
 -- Deduplicate shared tests by their CTE plan name, preserving first-seen order (matching PG19 WITH order).
 nubShared : List (SharedTest {r} ip) -> List (SharedTest {r} ip)
@@ -251,6 +252,7 @@ sharedOf xs = nubShared (raw xs)
     raw ((_, CorrelatedSide _) :: rest) = raw rest
     raw ((_, UncorrelatedSide _) :: rest) = raw rest
     raw ((_, FencedTestSide ft) :: rest) = ft.hoisted ++ raw rest
+    raw ((_, EmptyTestSide) :: rest) = raw rest
 
 ||| The statement-global region keys of every shared test among a binding's sides.
 sharedRegionsOf : List (Nat, BindingSide {r} ip) -> List (Nat, SharedTest {r} ip)
@@ -259,6 +261,7 @@ sharedRegionsOf ((_, TestedSide g t) :: rest) = (g, t) :: sharedRegionsOf rest
 sharedRegionsOf ((_, CorrelatedSide _) :: rest) = sharedRegionsOf rest
 sharedRegionsOf ((_, UncorrelatedSide _) :: rest) = sharedRegionsOf rest
 sharedRegionsOf ((_, FencedTestSide ft) :: rest) = ft.hoistedRegions ++ sharedRegionsOf rest
+sharedRegionsOf ((_, EmptyTestSide) :: rest) = sharedRegionsOf rest
 
 ||| What planRel reads besides the term: the program's declaration path; the demands and their planned seeks in the
 ||| installation's index plan `ip` (Analysis.Index.planIndexes of the program's demandsOfRel); the atoms' sizes
@@ -1174,6 +1177,11 @@ record RegionSize where
   atomRows : Nat -> Lookup CardBound
   seekRows : Nat -> Lookup (List Bits32 -> CardBound)
 
+||| One inner region entry from `Analysis.Closure.decompose`: either a consistent region with its row bounds, or an
+||| unsatisfiable (`EmptyRegion`) inner arm (such as a dead union arm inside an already-planned `FencedTestSide` or
+||| `SharedTest` that `planUnion` already dropped).
+data InnerRegionSize = ConsistentRegion RegionSize | EmptyInnerRegion
+
 ||| What a region's existence tests add to it: the inner relations a correlated test joins (after the region's own),
 ||| its semijoin or antijoin edge and the inner edges among its atoms, the constant predicates of the tests over a
 ||| relation parameter that read no relation of the region (an uncorrelated EXISTS, which PostgreSQL runs once), and the
@@ -1472,9 +1480,10 @@ literalLimit _ = Missing
 ||| Analysis.Bounds.Term sizes a term (an order cut to a literal limit, a union's arms summed, a dependent join's sides
 ||| multiplied, a grouping's groups no more than its input's rows and one), so a fence re-run per row costs what its
 ||| rows bound.
-termBound : List RegionSize -> (reg : Nat) -> Rel {r} renv cenv h -> Either PlanRefusal CardBound
+termBound : List InnerRegionSize -> (reg : Nat) -> Rel {r} renv cenv h -> Either PlanRefusal CardBound
 termBound sizes reg (Join _ _ _ _ _ _) = case indexList (pred reg) sizes of
-  Found z => Right z.whole
+  Found (ConsistentRegion z) => Right z.whole
+  Found EmptyInnerRegion => Right (atMost 0)
   Missing => Left (TermBroken (MkIce InPlanRel (Unproduced ShapeExistsWithoutRegion WholeInstallation)))
 termBound sizes reg (OrderLimit q (ExactOrder _ (LimitTo e)) _) = case literalLimit e of
   Found n => Right (atMost n)
@@ -1515,14 +1524,15 @@ letReadersOf o (t@(MkRawTest _ _ as _ _ nested _) :: ts) =
 ||| tests nested in it planned inside it the same way, their edges' right sides inside its own; one of one atom that
 ||| reads none of the region's relations a constant: over a relation parameter an EXISTS (or NOT EXISTS) over its own
 ||| rows under its own conjuncts, which PostgreSQL runs once, over a relation its planned key seek (ConstProbe).
-addTests : PlanInputs {r} ip -> (lf : LetFences {r} ip) -> (base : Nat) -> List RegionSize -> (n : Nat) -> (Nat -> OccId) -> List (Nat, List SqlIdent)
+addTests : PlanInputs {r} ip -> (lf : LetFences {r} ip) -> (base : Nat) -> List InnerRegionSize -> (n : Nat) -> (Nat -> OccId) -> List (Nat, List SqlIdent)
           -> (predBase : Nat) -> (relBase : Nat) -> List (RawTest {r} out) -> Either PlanRefusal (TestsAdded {r} ip lf.count, Next)
 addTests {r} inp lf base sizes n occOf columnsOf predBase relBase tests =
     many TopLevel (MkStack n id occOf columnsOf) (MkNext predBase n relBase) tests
   where
     sizeAt : Nat -> Either PlanRefusal RegionSize
     sizeAt reg = case indexList (pred reg) sizes of
-      Found z => Right z
+      Found (ConsistentRegion z) => Right z
+      Found EmptyInnerRegion => Left RegionUnclosed
       Missing => Left (TermBroken (MkIce InPlanRel (Unproduced ShapeExistsWithoutRegion WholeInstallation)))
 
     sized : Lookup a -> Either PlanRefusal a
@@ -1806,11 +1816,12 @@ plainProj p = MkMarkedProj [] [] p
 ||| table, nesting no test), its relation read by its planned key seek in its region (RawTest.region), bound by the
 ||| region's row alone (inside its SubPlan the region's columns are parameters), as a constant probe's is: one keyed
 ||| probe per row its select list prints it for, O(log n). A test of any other inner side is not planned yet.
-markPrintOf : PlanInputs {r} ip -> (base : Nat) -> List RegionSize -> (n : Nat) -> (i : Nat) -> OccId -> RawTest {r} out -> Either PlanRefusal (SeekMark {r} out)
+markPrintOf : PlanInputs {r} ip -> (base : Nat) -> List InnerRegionSize -> (n : Nat) -> (i : Nat) -> OccId -> RawTest {r} out -> Either PlanRefusal (SeekMark {r} out)
 markPrintOf inp base sizes n i occ (MkRawTest _ [h] (InnerLast (InnerTable rel _) InnerNone) _ conj [] reg) =
   case indexList (pred reg) sizes of
     Missing => Left (TermBroken (MkIce InPlanRel (Unproduced ShapeExistsWithoutRegion WholeInstallation)))
-    Found sz => case sz.seekRows 0 of
+    Found EmptyInnerRegion => Left RegionUnclosed
+    Found (ConsistentRegion sz) => case sz.seekRows 0 of
       Missing => Left (TermBroken (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation)))
       Found visits =>
         let tbl = catTable inp.catalogue rel
@@ -1855,7 +1866,7 @@ rankSelectRow occ fn args width =
 planRegionOf :
   {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 q, sub : (SomeRel r)} -> {0 at : RegionAt q sub} ->
   PlanInputs {r} ip -> Nat -> Facts q at -> (hd : (Heading r)) -> Atoms renv cenv out0 -> Laterals renv cenv out0 out -> List (Expr out TyBool)
-  -> MarkedProj out hd -> SetOrBag -> Want WantedKey -> (RowLimit r) -> List RegionSize -> List (RawTest out) -> List (TestKind, Nat) -> FencedSpecs {r} out -> Anchor -> Either PlanRefusal (Prepared ip hd)
+  -> MarkedProj out hd -> SetOrBag -> Want WantedKey -> (RowLimit r) -> List InnerRegionSize -> List (RawTest out) -> List (TestKind, Nat) -> FencedSpecs {r} out -> Anchor -> Either PlanRefusal (Prepared ip hd)
 planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests closedTests fencedSpecs anchor =
   let -- each read with how its relation's rows are counted: an atom through the closure, a correlated set by the
       -- visits its relation's one access states
@@ -1900,7 +1911,7 @@ planRegionOf {r} inp base facts hd atoms lats sel mp sob want limit sizes tests 
                        case (addTests inp lf base sizes n occOf columnsOf (length conjs) (length rels) tests, traverseE (closedProbe inp.closed) closedTests) of
                         (Left why, _) => Left why
                         (_, Left why) => Left why
-                        (Right (added0, took), Right shut) => let added = { probes $= (++ shut) } added0 in case traverseE (\(j, m) => case m of { MarkSeeks t => map Seeks (markPrintOf inp base sizes n (markBase + j) (occOf (markBase + j)) t); MarkClosed g => case closedAt g inp.closed of { Found (TestedSide _ t) => Right (OfShared t.name); _ => Left (FormNotPlanned ExistenceOverOtherTerm) } }) (zip (natsBelow (length mp.marks)) mp.marks) >>= (\prints => selectList inp.catalogue n occOf columnsOf hd mp.mctx prints mp.proj) of
+                        (Right (added0, took), Right shut) => let added = { probes $= (++ shut) } added0 in case traverseE (\(j, m) => case m of { MarkSeeks t => map Seeks (markPrintOf inp base sizes n (markBase + j) (occOf (markBase + j)) t); MarkClosed g => case closedAt g inp.closed of { Found (TestedSide _ t) => Right (OfShared t.name); Found EmptyTestSide => Left RegionUnclosed; _ => Left (FormNotPlanned ExistenceOverOtherTerm) } }) (zip (natsBelow (length mp.marks)) mp.marks) >>= (\prints => selectList inp.catalogue n occOf columnsOf hd mp.mctx prints mp.proj) of
                          Left why => Left why
                          Right (select, marked) =>
                             let sqlParts = MkRegionSql (existenceSelect inp.multiplicity select) marked
@@ -2845,6 +2856,12 @@ data Shape : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> 
   Split : (arms : List1 (ArmInput {r} ip h)) -> (order : List (SqlIdent, SortDir)) -> RowLimit r -> (rk : ArmRows)
           -> Shape {r} ip h
 
+||| The shape of a prepared region or arm: either live (`LiveShape`), or proved empty (`EmptyShape`, every binding row
+||| eliminated by `EmptyRegion` or a `MustExist` test over an empty inner side).
+data PreparedShape : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (Heading r) -> Type where
+  LiveShape : Shape {r} ip h -> PreparedShape {r} ip h
+  EmptyShape : PreparedShape {r} ip h
+
 shapeArms : Shape {r} ip h -> List1 (ArmInput {r} ip h)
 shapeArms (OneRegion p) = p.arm ::: []
 shapeArms (Split as _ _ _) = as
@@ -2942,9 +2959,9 @@ peel rel = case headingOfRel rel of
 ||| each region's select list.
 planPeeled :
   {0 q, sub : (SomeRel r)} -> {0 at : RegionAt q sub} ->
-  (PlanInputs {r} ip) -> Nat -> Facts {r} q at -> List RegionSize -> Rel {r} renv cenv b -> (hd : (Heading r)) -> List (Expr {r} (b :: cenv) TyBool)
+  (PlanInputs {r} ip) -> Nat -> Facts {r} q at -> List InnerRegionSize -> Rel {r} renv cenv b -> (hd : (Heading r)) -> List (Expr {r} (b :: cenv) TyBool)
   -> (mctx : List (Heading r)) -> List (MarkSide {r} renv cenv b) -> Proj {r} (mctx ++ (b :: cenv)) (attributes hd) -> SetOrBag -> Want WantedKey -> (RowLimit r)
-  -> Either PlanRefusal (Shape {r} ip hd)
+  -> Either PlanRefusal (PreparedShape {r} ip hd)
 planPeeled {r} inp base facts sizes bound hd selB mctx ms projB sob want limit = case tested 0 bound of
   Left why => Left why
   Right (MkBase _ _ atoms sel0 lats proj, steps, next) =>
@@ -2962,17 +2979,57 @@ planPeeled {r} inp base facts sizes bound hd selB mctx ms projB sob want limit =
             want' = unifyWant isTable facts want in
         case anchorsOf inp.page want' of
           Left why => Left why
-          Right ancs =>
-            let arms0 = live (expand steps)
-                pairs = bind1 arms0 (\a => map (\anc => (a, anc)) ancs) in
-            case pairs of
-              (a, anc) ::: [] => map OneRegion (region atoms lats proj sel s marked inp a want' limit [] anc)
-              p0 ::: (p1 :: ps) =>
-                let hasDisjunction = case arms0 of { _ ::: [] => False; _ => True }
-                    mkSplit = if hasDisjunction then splitOf limit sob else splitDisjoint limit sob
-                    taggedPairs = tagUsed [] (p0 ::: p1 :: ps) in
-                map mkSplit (planSeqArms inp taggedPairs (\i, (usedRegs, (a, anc)) => region atoms lats proj sel s marked i a (armWantOf want') limit usedRegs anc))
+          Right ancs => case live (expand steps) of
+            Nothing => Right EmptyShape
+            Just arms0 =>
+              let pairs = bind1 arms0 (\a => map (\anc => (a, anc)) ancs) in
+              case pairs of
+                (a, anc) ::: [] => map (LiveShape . OneRegion) (region atoms lats proj sel s marked inp a want' limit [] anc)
+                p0 ::: (p1 :: ps) =>
+                  let hasDisjunction = case arms0 of { _ ::: [] => False; _ => True }
+                      mkSplit = if hasDisjunction then splitOf limit sob else splitDisjoint limit sob
+                      taggedPairs = tagUsed [] (p0 ::: p1 :: ps) in
+                  map (LiveShape . mkSplit) (planSeqArms inp taggedPairs (\i, (usedRegs, (a, anc)) => region atoms lats proj sel s marked i a (armWantOf want') limit usedRegs anc))
   where
+    isEmptyReg : Nat -> Bool
+    isEmptyReg reg = case indexList (pred reg) sizes of
+      Found EmptyInnerRegion => True
+      _ => False
+
+    isEmptySide : Nat -> Bool
+    isEmptySide reg = case closedAt reg inp.closed of
+      Found EmptyTestSide => True
+      _ => False
+
+    mutual
+      simplifyTest : RawTest {r} ctx -> Maybe (RawTest {r} ctx)
+      simplifyTest (MkRawTest k ins as ne conj nested reg) =
+        if isEmptyReg reg then Nothing
+        else map (\ns => MkRawTest k ins as ne conj ns reg) (simplifyTestList nested)
+
+      simplifyTestList : List (RawTest {r} ctx) -> Maybe (List (RawTest {r} ctx))
+      simplifyTestList [] = Just []
+      simplifyTestList (t :: ts) = case simplifyTest t of
+        Nothing => case t.kind of
+          MustExist => Nothing
+          MustNotExist => simplifyTestList ts
+        Just t' => map (t' ::) (simplifyTestList ts)
+
+    simplifySideList : List (TestKind, Nat) -> Maybe (List (TestKind, Nat))
+    simplifySideList [] = Just []
+    simplifySideList ((k, reg) :: rest) =
+      if isEmptySide reg then case k of
+        MustExist => Nothing
+        MustNotExist => simplifySideList rest
+      else map ((k, reg) ::) (simplifySideList rest)
+
+    simplifyArm : ArmSteps {r} cenv b -> Maybe (ArmSteps {r} cenv b)
+    simplifyArm a = do
+      ts <- simplifyTestList a.tests
+      cs <- simplifySideList a.closedTests
+      fs <- simplifySideList a.fencedTests
+      Just ({ tests := ts, closedTests := cs, fencedTests := fs } a)
+
     -- Tag each (arm, anchor) pair with the fenced-test region IDs already consumed by earlier arms, so the FIRST arm
     -- that actually references a FencedTestSide uses its pre-planned `firstEntry` rather than wasting it on an arm
     -- whose `fencedTests` is empty (such as `noClauseOf` Arm 0).
@@ -2994,13 +3051,19 @@ planPeeled {r} inp base facts sizes bound hd selB mctx ms projB sob want limit =
         Left why => Left why
         Right t => map (MarkSeeks t ::) (markTests (reg + regionCount inner) rest)
 
-    -- The arms that can hold a row, each with its implied tests dropped (pruneTests) and closed/fenced tests
-    -- deduplicated (arms contradicting on one closed or fenced region dropped); every arm empty is one arm planned as
-    -- written, which holds none.
-    live : List1 (ArmSteps {r} cenv b) -> List1 (ArmSteps {r} cenv b)
-    live arms@(first ::: _) = case concatMap pruned (forget arms) of
-        [] => first ::: []
-        (x :: xs) => x ::: xs
+    -- The arms that can hold a row: tests over proved-empty inner regions (`EmptyInnerRegion`) or proved-empty
+    -- closed/fenced sides (`EmptyTestSide`) are simplified (`MustExist` over empty drops the arm; `MustNotExist` over
+    -- empty drops the test), then implied tests are dropped (`pruneTests`) and closed/fenced tests deduplicated. If
+    -- every arm is eliminated by an empty test, return Nothing (`EmptyShape`) so an enclosing union can drop the dead
+    -- arm; if arms only contradict via `pruneTests`, keep the first as before.
+    live : List1 (ArmSteps {r} cenv b) -> Maybe (List1 (ArmSteps {r} cenv b))
+    live arms =
+      let nonEmpty = mapMaybe simplifyArm (forget arms) in
+      case nonEmpty of
+        [] => Nothing
+        (first :: _) => case concatMap pruned nonEmpty of
+          [] => Just (first ::: [])
+          (x :: xs) => Just (x ::: xs)
       where
         contradictsRegion : List (TestKind, Nat) -> Bool
         contradictsRegion ks =
@@ -3035,9 +3098,9 @@ planPeeled {r} inp base facts sizes bound hd selB mctx ms projB sob want limit =
 -- through its head as the region's tests are, printed in every arm's select list (MarkedProj); its selection reads none.
 planTested :
   {0 q, sub : (SomeRel r)} -> {0 at : RegionAt q sub} ->
-  (PlanInputs {r} ip) -> Nat -> Facts {r} q at -> List RegionSize -> Rel {r} renv cenv b' -> (hd : (Heading r)) -> List (Expr {r} (b' :: cenv) TyBool)
+  (PlanInputs {r} ip) -> Nat -> Facts {r} q at -> List InnerRegionSize -> Rel {r} renv cenv b' -> (hd : (Heading r)) -> List (Expr {r} (b' :: cenv) TyBool)
   -> Proj {r} (b' :: cenv) (attributes hd) -> SetOrBag -> Want WantedKey -> (RowLimit r)
-  -> Either PlanRefusal (Shape {r} ip hd)
+  -> Either PlanRefusal (PreparedShape {r} ip hd)
 planTested inp base facts sizes bound hd selB projB sob want limit = case peel bound of
   Left why => Left why
   Right (MkPeeled bb chain mctx ms sub) => case strengthenList (Thinned (dropInto mctx ThinId)) (map (substExpr sub) selB) of
@@ -3056,8 +3119,8 @@ unionOrder hd (MkOrderKey e dir) = case plainCols e of
 ||| (tested, stepsOf, innerSide).
 planChain :
   {0 q, sub : (SomeRel r)} -> {0 at : RegionAt q sub} ->
-  (PlanInputs {r} ip) -> Nat -> Facts {r} q at -> List RegionSize -> Rel {r} renv cenv h -> Want WantedKey -> (RowLimit r)
-  -> Either PlanRefusal (Shape {r} ip h)
+  (PlanInputs {r} ip) -> Nat -> Facts {r} q at -> List InnerRegionSize -> Rel {r} renv cenv h -> Want WantedKey -> (RowLimit r)
+  -> Either PlanRefusal (PreparedShape {r} ip h)
 planChain inp base facts sizes chain want limit = case headingOfRel chain of
   MkHeadingOf hd => planTested inp base facts sizes chain hd [] (identityProj {ctx = cenv} hd) BagHead want limit
 
@@ -3083,9 +3146,9 @@ planRegionShape inp base facts hd atoms sel proj sob want limit =
 
 -- An ordered (and limited) term: one match region, or a rule with existence tests.
 planOrdered :
-  {0 q, sub : (SomeRel r)} -> {0 at : RegionAt q sub} -> PlanInputs {r} ip -> Nat -> Facts {r} q at -> List RegionSize -> Rel {r} renv cenv h ->
-  Want WantedKey -> (RowLimit r) -> Either PlanRefusal (Shape {r} ip h)
-planOrdered inp base facts _ (Join hd atoms sel proj sob _) o l = planRegionShape inp base facts hd atoms sel proj sob o l
+  {0 q, sub : (SomeRel r)} -> {0 at : RegionAt q sub} -> PlanInputs {r} ip -> Nat -> Facts {r} q at -> List InnerRegionSize -> Rel {r} renv cenv h ->
+  Want WantedKey -> (RowLimit r) -> Either PlanRefusal (PreparedShape {r} ip h)
+planOrdered inp base facts _ (Join hd atoms sel proj sob _) o l = map LiveShape (planRegionShape inp base facts hd atoms sel proj sob o l)
 planOrdered inp base facts vs (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) selB projB sob _) _) o l =
   planTested inp base facts vs bound hd selB projB sob o l
 planOrdered inp base facts vs q@(DJoin DSemi _ _ SemiOut _) o l = planChain inp base facts vs q o l
@@ -3094,9 +3157,9 @@ planOrdered inp base facts vs q@(DJoin DInner _ _ (InnerOut _ _) _) o l = planCh
 planOrdered _ _ _ _ _ _ _ = Left (FormNotPlanned OrderBeyondOneRegion)
 
 -- A split ordered by the order its term is wanted in, as its output labels; one region orders itself.
-orderedBy : Rel {r} renv cenv h -> OrderBy {r} (h :: cenv) -> Shape {r} ip h -> Either PlanRefusal (Shape {r} ip h)
-orderedBy rg ob (Split as _ lim rk) = case headingOfRel rg of
-  MkHeadingOf hd => map (\o => Split as o lim rk) (traverseE (unionOrder hd) (ob.firstKey :: ob.laterKeys))
+orderedBy : Rel {r} renv cenv h -> OrderBy {r} (h :: cenv) -> PreparedShape {r} ip h -> Either PlanRefusal (PreparedShape {r} ip h)
+orderedBy rg ob (LiveShape (Split as _ lim rk)) = case headingOfRel rg of
+  MkHeadingOf hd => map (\o => LiveShape (Split as o lim rk)) (traverseE (unionOrder hd) (ob.firstKey :: ob.laterKeys))
 orderedBy _ _ sh = Right sh
 
 ||| The rows a statement of a read asks of its ordered root: all for its whole result, a page's rows (Logical.Sql's
@@ -3110,9 +3173,9 @@ pageLimit (AtPosition _) = FirstRows (MkSpell [] (\st, _ => st.stmtPageParam Pag
 ||| One arm or standalone rule, its rows wanted in `want` (Analysis.Closure's wanted order of its first region, the one
 ||| its demands asked an index for). The binding region and its tests share a base probe offset.
 planShape :
-  {0 q, sub : (SomeRel r)} -> {0 at : RegionAt q sub} -> PlanInputs {r} ip -> Nat -> Facts {r} q at -> List RegionSize -> Want WantedKey ->
-  Rel renv cenv h -> Either PlanRefusal (Shape {r} ip h)
-planShape inp base facts _ want (Join hd atoms sel proj sob _) = planRegionShape inp base facts hd atoms sel proj sob want AllRows
+  {0 q, sub : (SomeRel r)} -> {0 at : RegionAt q sub} -> PlanInputs {r} ip -> Nat -> Facts {r} q at -> List InnerRegionSize -> Want WantedKey ->
+  Rel renv cenv h -> Either PlanRefusal (PreparedShape {r} ip h)
+planShape inp base facts _ want (Join hd atoms sel proj sob _) = map LiveShape (planRegionShape inp base facts hd atoms sel proj sob want AllRows)
 planShape inp base facts vs want (Let bound (Join hd (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) selB projB sob _) _) =
   planTested inp base facts vs bound hd selB projB sob want AllRows
 planShape inp base facts vs want q@(DJoin DSemi _ _ SemiOut _) = planChain inp base facts vs q want AllRows
@@ -3195,19 +3258,30 @@ record SharedCache {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) whe
 emptySharedCache : SharedCache {r} ip
 emptySharedCache = MkSharedCache [] []
 
-planRelWith : SharedCache {r} ip -> PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (PlannedRel {r} ip h, SharedCache {r} ip)
+||| The outcome of planning a subterm inside `planRelWith`: either a live planned statement (`LiveTerm`), or a term
+||| proved to admit no row (`EmptyTerm`), which enclosing unions drop (`A ∪ ∅ = A`) and enclosing existence tests
+||| simplify (`MustExist` over empty drops the arm; `MustNotExist` over empty drops the test), while a top-level
+||| `EmptyTerm` refuses `RegionUnclosed` (`GZ0090`).
+data PlannedTerm : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> Heading r -> Type where
+  LiveTerm : PlannedRel {r} ip h -> PlannedTerm {r} ip h
+  EmptyTerm : PlannedTerm {r} ip h
+
+planRelWith : SharedCache {r} ip -> PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (PlannedTerm {r} ip h, SharedCache {r} ip)
 
 export
 planRel : PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (PlannedRel {r} ip h)
-planRel inp q = map fst (planRelWith emptySharedCache inp q)
+planRel inp q = case planRelWith emptySharedCache inp q of
+  Left why => Left why
+  Right (EmptyTerm, _) => Left RegionUnclosed
+  Right (LiveTerm pr, _) => Right pr
 
 ||| A term planned as its regions (Closure's): one match region, or the arms of a split.
-planRegions : PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (PlannedRel {r} ip h)
+planRegions : PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (PlannedTerm {r} ip h)
 
 ||| Closure enumerates every region of one arm before the next, including the body of a let. `whole` is the term whose
 ||| walk wants its regions' orders (Analysis.Closure's regionsUnder, the term the read's seeks were demanded of): `q`
 ||| itself, or an aggregation over `q` (its input wanted in its group keys' order), its regions `q`'s.
-prepareRegionIn : PlanInputs {r} ip -> Nat -> (whole : Rel {r} renv cenv w) -> Rel {r} renv cenv h -> Either PlanRefusal (Shape {r} ip h, Nat)
+prepareRegionIn : PlanInputs {r} ip -> Nat -> (whole : Rel {r} renv cenv w) -> Rel {r} renv cenv h -> Either PlanRefusal (PreparedShape {r} ip h, Nat)
 prepareRegionIn inp base whole q =
   case decompose whole of
     Refused rs => Left (TermRefused rs)
@@ -3216,19 +3290,20 @@ prepareRegionIn inp base whole q =
       -- the first region is the binding region (Closure visits a let's binding, then a dependent join's left side,
       -- first); the others are its tests' inner sides, then the body, each sized by its own closure
       (e :: es) => case e.closure of
-        EmptyRegion _ => Left RegionUnclosed
-        Consistent facts => case traverseE sizeOf es of
-          Left why => Left why
-          Right vs => map (\rg => (rg, base + length rs.regions)) (planShape inp base facts vs e.want q)
+        EmptyRegion _ => Right (EmptyShape, base + length rs.regions)
+        Consistent facts =>
+          map (\rg => (rg, base + length rs.regions)) (planShape inp base facts (map sizeOf es) e.want q)
       [] => Left (TermBroken (MkIce InPlanRel (WasEmpty (EmptyOf MRegion) WholeInstallation)))
   where
-    -- An inner side proved empty is the optimizer's to remove (EmptyDependentJoin): one left is its error.
-    sizeOf : RegionEntry rg -> Either PlanRefusal RegionSize
+    -- Inner regions inside already-planned `FencedTestSide` or `SharedTest` unions may hold dead (`EmptyRegion`)
+    -- arms that `planUnion` already dropped; carry `EmptyInnerRegion` so only an actually-inlined empty test refuses
+    -- `RegionUnclosed`, while `termBound` bounds a dead arm at 0 rows.
+    sizeOf : RegionEntry rg -> InnerRegionSize
     sizeOf e = case e.closure of
-      Consistent f => Right (MkRegionSize (boundOf inp.sizes f (atomsOf f) noClasses)
+      Consistent f => ConsistentRegion (MkRegionSize (boundOf inp.sizes f (atomsOf f) noClasses)
                                (\i => mapLookup (\a => boundOf inp.sizes f [a] noClasses) (atomAt f i))
                                (\i => mapLookup (seekVisits inp.sizes f) (atomAt f i)))
-      EmptyRegion _ => Left RegionUnclosed
+      EmptyRegion _ => EmptyInnerRegion
 
 ||| How a union arm reads a let. Inlined: its bound a binding under its chain of tests (a match region of a bag, or a
 ||| semijoin, antijoin or mark over one) read by a body of that binding alone, planned as the binding's regions
@@ -3265,7 +3340,7 @@ armInputs inp a = { lets := a.lets, regionBase := a.base, closed := a.sides } in
 armOrdered : OrderSpec {r} cenv h -> UnionArm {r} ip cenv h -> UnionArm {r} ip cenv h
 armOrdered spec (MkUnionArm ls b ss t) = MkUnionArm ls b ss (mkOrderLimit t spec)
 
-prepareRegion : PlanInputs {r} ip -> Nat -> Rel {r} renv cenv h -> Either PlanRefusal (Shape {r} ip h, Nat)
+prepareRegion : PlanInputs {r} ip -> Nat -> Rel {r} renv cenv h -> Either PlanRefusal (PreparedShape {r} ip h, Nat)
 prepareRegion inp base q = prepareRegionIn inp base q q
 
 -- Parameter-to-literal equality conjuncts in an arm's binding selection: used to prove FacetUnion arms mutually
@@ -3348,24 +3423,72 @@ rowLimitOf : (CatalogRender r) -> Limit {r} cenv -> (RowLimit r)
 rowLimitOf _ Unlimited = AllRows
 rowLimitOf cat (LimitTo e) = FirstRows (MkSpell [] (\st, _ => exprSql (MkSqlRender cat st) e))
 
+-- SharedTest CTE plan numbers referenced by a PlanEntry (through probes, marks, and RegionBody / StatementBody fences).
+sharedRefsOf : PlanEntry {r} ip h -> List Bits32
+sharedRefsOf entry = concatMap (partRefs . snd) (entryProblems entry)
+  where
+    probeRefs : List (ConstProbe {r} ip) -> List Bits32
+    probeRefs [] = []
+    probeRefs (ByShared _ nm :: rest) = nm.planNumber :: probeRefs rest
+    probeRefs (BySeek _ :: rest) = probeRefs rest
+
+    markRefs : List MarkSql -> List Bits32
+    markRefs [] = []
+    markRefs (MarkOfShared nm :: rest) = nm.planNumber :: markRefs rest
+    markRefs (MarkBySeek _ _ :: rest) = markRefs rest
+
+    fenceRefs : Tele (FencePlan {r} ip) fv -> List Bits32
+    fenceRefs Lin = []
+    fenceRefs (fs :< MkFencePlan (MkFence _ _ (RegionBody rg _) _) _) =
+      fenceRefs fs ++ probeRefs rg.probes
+    fenceRefs (fs :< MkFencePlan (MkFence _ _ (StatementBody _ _) _) _) = fenceRefs fs
+
+    partRefs : PlanPart {r} ip -> List Bits32
+    partRefs (ProblemPart (MkProblemPlan top _ _ sql fences)) =
+      probeRefs top.region.probes ++ markRefs sql.marks ++ fenceRefs fences
+    partRefs (RowPart row) = probeRefs row.rowProbes ++ markRefs row.rowSql.marks
+    partRefs (SharedPart _ _ _) = []
+
+-- Keep only SharedTest CTEs transitively referenced by `entry` (preserving original declaration order, so a dropped
+-- dead arm never leaves an unreferenced WITH CTE whose advice PostgreSQL omits).
+liveSharedOf : PlanEntry {r} ip h -> List (SharedTest {r} ip) -> List (SharedTest {r} ip)
+liveSharedOf entry ts =
+  let needed = collect (sharedRefsOf entry) (reverse ts) in
+  filter (\sh => elem sh.name.planNumber needed) ts
+  where
+    collect : List Bits32 -> List (SharedTest {r} ip) -> List Bits32
+    collect acc [] = acc
+    collect acc (sh :: rest) =
+      if elem sh.name.planNumber acc
+        then collect (sharedRefsOf sh.body ++ acc) rest
+        else collect acc rest
+
+hasGroupKey : GroupItems {r} inner fs -> Bool
+hasGroupKey NoGroupItems = False
+hasGroupKey (GroupKeyItem _ _ _) = True
+hasGroupKey (GroupCountItem _ _ rest) = hasGroupKey rest
+hasGroupKey (GroupAggItem _ _ _ _ rest) = hasGroupKey rest
+
 -- A grouped aggregation prepared as one union arm (GroupedBody): its inner problem planned as one region under
 -- `whole`'s wanted group-key order, its output items carried on `GroupedInput`.
 prepareGroupedArm : PlanInputs {r} ip -> Nat -> (whole : Rel {r} renv cenv w) -> (hd : Heading r) -> Rel {r} renv cenv inner
                  -> GroupItems {r} inner (attributes hd) -> List (SqlIdent, SortDir) -> RowLimit r
-                 -> Either PlanRefusal (Shape {r} ip hd, Nat)
+                 -> Either PlanRefusal (PreparedShape {r} ip hd, Nat)
 prepareGroupedArm inp base whole hd input items order limit = case headingOfRel input of
   MkHeadingOf _ => do
     (sh, nextReg) <- prepareRegionIn ({ page := WholeResult, multiplicity := KeepDeclaredRows } inp) base whole input
     case sh of
-      OneRegion (MkPrepared (MkArmInput next (ProblemBody (MkProblemInput p out sql d)))) =>
-        Right (OneRegion (MkPrepared (MkArmInput next (GroupedBody (MkGroupedInput p out sql d items order limit)))), nextReg)
-      OneRegion (MkPrepared (MkArmInput _ (RowBody _))) => Left (FormNotPlanned AggregationOverNoRelation)
-      OneRegion (MkPrepared (MkArmInput _ (GroupedBody _))) => Left (FormNotPlanned AggregationRead)
-      Split _ _ _ _ => Left (FormNotPlanned AggregationOverSplitSemijoin)
+      EmptyShape =>
+        if hasGroupKey items then Right (EmptyShape, nextReg) else Left RegionUnclosed
+      LiveShape (OneRegion (MkPrepared (MkArmInput next (ProblemBody (MkProblemInput p out sql d))))) =>
+        Right (LiveShape (OneRegion (MkPrepared (MkArmInput next (GroupedBody (MkGroupedInput p out sql d items order limit))))), nextReg)
+      LiveShape (OneRegion (MkPrepared (MkArmInput _ (RowBody _)))) => Left (FormNotPlanned AggregationOverNoRelation)
+      LiveShape (OneRegion (MkPrepared (MkArmInput _ (GroupedBody _)))) => Left (FormNotPlanned AggregationRead)
+      LiveShape (Split _ _ _ _) => Left (FormNotPlanned AggregationOverSplitSemijoin)
 
 -- One arm of a FacetUnion prepared: a grouped aggregation (or ordered grouped aggregation) as GroupedBody; any other
 -- arm as its region(s).
-prepareUnionArm : PlanInputs {r} ip -> Nat -> Rel {r} renv cenv h -> Either PlanRefusal (Shape {r} ip h, Nat)
+prepareUnionArm : PlanInputs {r} ip -> Nat -> Rel {r} renv cenv h -> Either PlanRefusal (PreparedShape {r} ip h, Nat)
 prepareUnionArm inp base q@(GroupBy hd input g _) = do
   items <- groupItems (attributes hd) g
   prepareGroupedArm inp base q hd input items [] AllRows
@@ -3386,28 +3509,75 @@ prepareUnionArm inp base q@(OrderLimit (GroupBy hd input g _) (ExactOrder ob lim
   prepareGroupedArm inp base q hd input items armOrder lim'
 prepareUnionArm inp base q = prepareRegion inp base q
 
--- The statement's probes have region numbers; SQL aliases have occurrence numbers.
--- Each arm consumes all its regions and reserves one plan name beyond its occurrences and fences.
-moreArms : PlanInputs {r} ip -> List (UnionArm {r} ip cenv h) -> Either PlanRefusal (List (ArmInput {r} ip h), Bool, Bits32)
-moreArms inp [] = Right ([], True, inp.firstFree)
-moreArms inp (a :: as) = do
-  (rg, _) <- prepareUnionArm (armInputs inp a) a.base a.term
-  (arms, disj, free) <- moreArms ({ firstFree := freeAfter rg } inp) as
-  Right (forget (shapeArms rg) ++ arms, andB (shapeDisjoint rg) disj, free)
+-- Prepare every satisfiable arm of a union, dropping proved-empty (`EmptyShape`) arms since A ∪ ∅ = A. Each surviving
+-- arm consumes all its regions and reserves plan names past its occurrences and fences.
+prepareLiveArms : PlanInputs {r} ip -> List (UnionArm {r} ip cenv h)
+               -> Either PlanRefusal (List (UnionArm {r} ip cenv h, Shape {r} ip h), Bits32)
+prepareLiveArms inp [] = Right ([], inp.firstFree)
+prepareLiveArms inp (a :: as) = case prepareUnionArm (armInputs inp a) a.base a.term of
+  Left why => Left why
+  Right (EmptyShape, _) => prepareLiveArms inp as
+  Right (LiveShape rg, _) =>
+    map (\(more, free) => ((a, rg) :: more, free))
+        (prepareLiveArms ({ firstFree := freeAfter rg } inp) as)
 
-||| A union of rules: each arm planned as its own statement (under its fenced lets, beside its closed test sides: armOf),
-||| the union ordered by the output labels its keys name and limited by `limit`.
-planUnion : PlanInputs {r} ip -> SharedCache {r} ip -> List1 (UnionArm {r} ip cenv h) -> List (OrderKey (h :: cenv)) -> RowLimit r -> Bool
-         -> Either PlanRefusal (PlannedRel ip h, SharedCache {r} ip)
-planUnion inp cache arms@(a ::: rest) keys limit disjoint = case headingOfRel a.term of
+selectSingleProblem : RowMultiplicity -> (hd : Heading r) -> (p : Problem {r} ip) -> (0 out : p.top.output = hd)
+                   -> RegionSql r -> (0 d : RowsDistinct {r} q p.top.rowsKind) -> Either PlanRefusal (PlanEntry {r} ip hd)
+selectSingleProblem KeepDeclaredRows hd (MkProblem (MkJoinRegion outH rOf rels edges locals consts probes want lim BagRows) fits fs) out sql _ =
+  map (\e => replace {p = PlanEntry ip} out e)
+      (selectPlan (MkProblem (MkJoinRegion outH rOf rels edges locals consts probes want lim DedupedRows) fits fs) sql (RowsDeduped {q = q}))
+selectSingleProblem _ hd p out sql d =
+  map (\e => replace {p = PlanEntry ip} out e) (selectPlan p sql d)
+
+-- Select a single surviving shape of a `FacetUnion` directly as a standalone statement (avoiding a 1-arm UNION /
+-- setop_1 mismatch in pg_plan_advice) while preserving `FacetUnion`'s declared set deduplication when `KeepDeclaredRows`.
+selectSingleUnionShape : RowMultiplicity -> (hd : Heading r) -> Shape {r} ip hd
+                      -> Either PlanRefusal (PlanEntry {r} ip hd)
+selectSingleUnionShape mult hd (OneRegion (MkPrepared (MkArmInput _ (ProblemBody (MkProblemInput p out sql d))))) =
+  selectSingleProblem mult hd p out sql d
+selectSingleUnionShape _ _ (OneRegion (MkPrepared (MkArmInput _ (RowBody row)))) =
+  Right (MkPlanEntry (OneRow row) [])
+selectSingleUnionShape _ _ (OneRegion (MkPrepared (MkArmInput _ (GroupedBody g)))) =
+  selectGrouped g.problem g.sql g.distinct g.outIs g.items g.order g.limit
+selectSingleUnionShape mult hd (Split subArms subOrder subLim subRk) =
+  let rk = case (mult, subRk) of
+        (KeepDeclaredRows, ArmBag) =>
+          if all (\a => case armInputRows a of { BagRows => False; _ => True }) (forget subArms)
+            then ArmBag
+            else RuleSet
+        _ => subRk in
+  selectArms hd subArms subOrder subLim rk
+
+||| A union of rules: each satisfiable arm planned as its own statement (under its fenced lets, beside its closed test
+||| sides: armOf), proved-empty arms dropped, the union ordered by the output labels its keys name and limited by
+||| `limit`. If exactly one arm survives, it is emitted directly as a single statement (applying `wholeOrder` when the
+||| union was ordered as a whole); if none survive, `EmptyTerm` is returned.
+planUnion : PlanInputs {r} ip -> SharedCache {r} ip -> List1 (UnionArm {r} ip cenv h)
+         -> List (OrderKey (h :: cenv)) -> Maybe (OrderSpec {r} cenv h) -> RowLimit r -> Bool
+         -> Either PlanRefusal (PlannedTerm {r} ip h, SharedCache {r} ip)
+planUnion inp cache arms@(a ::: _) keys wholeOrder limit disjoint = case headingOfRel a.term of
   MkHeadingOf hd => do
     order <- traverseE (unionOrder hd) keys
-    (first, _) <- prepareUnionArm (armInputs inp a) a.base a.term
-    (others, restDisj, free) <- moreArms ({ firstFree := freeAfter first } inp) rest
-    let allArms = case shapeArms first of { x ::: xs => x ::: (xs ++ others) }
-        rk = unionArmRows (andB disjoint (andB (shapeDisjoint first) restDisj)) allArms
-    entry <- selectArms hd allArms order limit rk
-    Right (withShared (concatMap (\u => sharedOf u.sides) (forget arms)) (MkPlannedRel entry free), cache)
+    (live, free) <- prepareLiveArms inp (forget arms)
+    case live of
+      [] => Right (EmptyTerm, cache)
+      [(u, sh0)] => case wholeOrder of
+        Nothing => do
+          entry <- selectSingleUnionShape inp.multiplicity hd sh0
+          Right (LiveTerm (withShared (liveSharedOf entry (sharedOf u.sides)) (MkPlannedRel entry free)), cache)
+        Just spec => case prepareUnionArm (armInputs inp u) u.base (mkOrderLimit u.term spec) of
+          Left why => Left why
+          Right (EmptyShape, _) => Right (EmptyTerm, cache)
+          Right (LiveShape sh, _) => do
+            entry <- selectSingleUnionShape inp.multiplicity hd sh
+            Right (LiveTerm (withShared (liveSharedOf entry (sharedOf u.sides)) (MkPlannedRel entry (freeAfter sh))), cache)
+      ((u1, rg1) :: rest@(_ :: _)) => do
+        let allArms = case shapeArms rg1 of { x ::: xs => x ::: (xs ++ concatMap (\(_, r0) => forget (shapeArms r0)) rest) }
+            allDisj = andB disjoint (andB (shapeDisjoint rg1) (all (\(_, r0) => shapeDisjoint r0) rest))
+            rk = unionArmRows allDisj allArms
+            shs = nubShared (concatMap (\(u, _) => sharedOf u.sides) ((u1, rg1) :: rest))
+        entry <- selectArms hd allArms order limit rk
+        Right (LiveTerm (withShared (liveSharedOf entry shs) (MkPlannedRel entry free)), cache)
 
 ||| An aggregation (γ) over one region: the region planned as its inner problem (its seeks and fences as any read's),
 ||| its head the grouped items, ordered by the output labels `order` and limited by `limit`. Its rows are distinct by
@@ -3416,17 +3586,18 @@ planUnion inp cache arms@(a ::: rest) keys limit disjoint = case headingOfRel a.
 ||| keys' order, so an index in (equality columns, keys) order hands it over grouped, no sort above it.
 planGrouped : PlanInputs {r} ip -> (hd : (Heading r)) -> (whole : Rel {r} renv cenv w) -> Rel {r} renv cenv inner
            -> GroupItems {r} inner (attributes hd) -> List (SqlIdent, SortDir) -> (RowLimit r)
-           -> Either PlanRefusal (PlannedRel {r} ip hd)
+           -> Either PlanRefusal (PlannedTerm {r} ip hd)
 planGrouped inp hd whole input items order limit = case headingOfRel input of
  MkHeadingOf _ => do
   (sh, _) <- prepareRegionIn ({ page := WholeResult, multiplicity := KeepDeclaredRows } inp) inp.regionBase whole input
   case sh of
-    OneRegion (MkPrepared (MkArmInput next (ProblemBody (MkProblemInput p out sql d)))) => do
+    EmptyShape => if hasGroupKey items then Right EmptyTerm else Left RegionUnclosed
+    LiveShape (OneRegion (MkPrepared (MkArmInput next (ProblemBody (MkProblemInput p out sql d))))) => do
       entry <- selectGrouped p sql d out items order limit
-      Right (MkPlannedRel entry next.planNumber)
-    OneRegion (MkPrepared (MkArmInput _ (RowBody _))) => Left (FormNotPlanned AggregationOverNoRelation)
-    OneRegion (MkPrepared (MkArmInput _ (GroupedBody _))) => Left (FormNotPlanned AggregationRead)
-    Split _ _ _ _ => Left (FormNotPlanned AggregationOverSplitSemijoin)
+      Right (LiveTerm (MkPlannedRel entry next.planNumber))
+    LiveShape (OneRegion (MkPrepared (MkArmInput _ (RowBody _)))) => Left (FormNotPlanned AggregationOverNoRelation)
+    LiveShape (OneRegion (MkPrepared (MkArmInput _ (GroupedBody _)))) => Left (FormNotPlanned AggregationRead)
+    LiveShape (Split _ _ _ _) => Left (FormNotPlanned AggregationOverSplitSemijoin)
 
 ||| One grouped item, the item at some position of a grouping's head: a key's inner column, a count, or an aggregate
 ||| of an inner column, each of the type that position holds.
@@ -3528,7 +3699,7 @@ plannedRegions q = case groupedChild q of
 
 ||| A dependent join planned: a grouped child (`groupedChild`) as one Grouped over its fused region; any other as its
 ||| regions.
-groupedOr : PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (PlannedRel {r} ip h)
+groupedOr : PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (PlannedTerm {r} ip h)
 groupedOr inp q = case groupedChild q of
   MkGroupedChild ch left hd input g p keys => do
     over <- childGroups left hd input g
@@ -3704,12 +3875,57 @@ mutual
   closedRelKeys [] = []
   closedRelKeys (q :: qs) = closedRelKey q :: closedRelKeys qs
 
+-- Whether an empty let at position `k` proves the body itself yields 0 rows (positive factor in FROM, left side of a
+-- dependent join, input of an OrderLimit or keyed GroupBy, or every arm of a FacetUnion). Conservative: returns False
+-- for ungrouped GROUP BY () (which yields 1 row over empty input) and antijoin/mark right-side-only uses.
+mutual
+  hasLetAtom : Nat -> Atoms {r} renv cenv out -> Bool
+  hasLetAtom _ AtomsNil = False
+  hasLetAtom k (AtomsSnoc rest (AtomLet _ ix)) = orB (letPos ix == k) (hasLetAtom k rest)
+  hasLetAtom k (AtomsSnoc rest _) = hasLetAtom k rest
+  hasLetAtom k (AtomsBuiltin rest _ _) = hasLetAtom k rest
+
+  hasGroupKeyRel : Grouping {r} ctx fs -> Bool
+  hasGroupKeyRel GroupNil = False
+  hasGroupKeyRel (GroupKey _ _) = True
+  hasGroupKeyRel (GroupAgg _ _ _ rest) = hasGroupKeyRel rest
+
+  letEmptiesBody : Nat -> Rel {r} renv cenv h -> Bool
+  letEmptiesBody k (Join _ atoms _ _ _ _) = hasLetAtom k atoms
+  letEmptiesBody k (OrderLimit input _ _) = letEmptiesBody k input
+  letEmptiesBody k (GroupBy _ input g _) = andB (hasGroupKeyRel g) (letEmptiesBody k input)
+  letEmptiesBody k (DJoin _ left _ _ _) = letEmptiesBody k left
+  letEmptiesBody k (Let _ body _) = letEmptiesBody (S k) body
+  letEmptiesBody k (FacetUnion a b rest _) =
+    andB (letEmptiesBody k a) (andB (letEmptiesBody k b) (letEmptiesList k rest))
+  letEmptiesBody _ _ = False
+
+  letEmptiesList : Nat -> List (Rel {r} renv cenv h) -> Bool
+  letEmptiesList _ [] = True
+  letEmptiesList k (q :: qs) = andB (letEmptiesBody k q) (letEmptiesList k qs)
+
+data ChainPrep : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> Type where
+  LiveChain : List (Nat, BindingSide {r} ip) -> Nat -> Bits32 -> SharedCache {r} ip -> ChainPrep {r} ip
+  EmptyChain : ChainPrep {r} ip
+
+data ArmPrep : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> List (Heading r) -> Heading r -> Type where
+  ArmReady : UnionArm {r} ip cenv h -> Bits32 -> SharedCache {r} ip -> ArmPrep {r} ip cenv h
+  ArmDead : ArmPrep {r} ip cenv h
+
+data UnionPrep : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> List (Heading r) -> Heading r -> Type where
+  LiveUnion : PlanInputs {r} ip -> List1 (UnionArm {r} ip cenv h) -> SharedCache {r} ip -> UnionPrep {r} ip cenv h
+  DeadUnion : UnionPrep {r} ip cenv h
+
+attachShared : List (SharedTest {r} ip) -> PlannedTerm {r} ip h -> PlannedTerm {r} ip h
+attachShared _ EmptyTerm = EmptyTerm
+attachShared ts (LiveTerm pr) = LiveTerm (withShared (liveSharedOf pr.entry ts) pr)
+
 mutual
   ||| A binding's closed and correlated fenced test sides, each planned as its own statement where it is a subterm, by
   ||| its test's inner region (tested's numbering from the binding's region `start`), its occurrences and plan names
   ||| from `free` on; the region after the chain's, the next free number, and the updated shared-test cache.
   chainSides : SharedCache {r} ip -> PlanInputs {r} ip -> Bits32 -> Nat -> Rel {r} renv cenv b
-            -> Either PlanRefusal (List (Nat, BindingSide {r} ip), Nat, Bits32, SharedCache {r} ip)
+            -> Either PlanRefusal (ChainPrep {r} ip)
   chainSides pre inp free start (DJoin DSemi l rg SemiOut _) = sideUnder pre True inp free start l rg
   chainSides pre inp free start (DJoin DAnti l rg AntiOut _) = sideUnder pre True inp free start l rg
   -- a correlated set (Check.Program's stepChain): planned as its own statement over its correlation row (when it reads
@@ -3717,43 +3933,52 @@ mutual
   -- nothing from its correlation context, e.g. atom 0 of a multi-arm stepChain over a 0-atom base, keeping FenceKind == needs).
   chainSides pre inp free start (DJoin DInner l rg (InnerOut _ _) _) = case chainSides pre inp free start l of
     Left why => Left why
-    Right (sides, next, free', c1) => case headingOfRel rg of
+    Right EmptyChain => Right EmptyChain
+    Right (LiveChain sides next free' c1) => case headingOfRel rg of
       MkHeadingOf hh =>
         let sideCtor : LetBody {r} ip -> BindingSide {r} ip
             sideCtor = if maskIsEmpty (relMask rg) then UncorrelatedSide else CorrelatedSide in
-        map (\(pr, _) => (sides ++ [(next, sideCtor (MkLetBody {bodyHeading = hh} pr.entry))], next + regionCount rg, pr.nextFree, c1))
-            (planRelWith emptySharedCache ({ firstFree := free', regionBase := inp.regionBase + next, page := WholeResult, closed := [], multiplicity := KeepDeclaredRows } inp) rg)
+        case planRelWith emptySharedCache ({ firstFree := free', regionBase := inp.regionBase + next, page := WholeResult, closed := [], multiplicity := KeepDeclaredRows } inp) rg of
+          Left why => Left why
+          Right (EmptyTerm, _) => Right EmptyChain
+          Right (LiveTerm pr, _) => Right (LiveChain (sides ++ [(next, sideCtor (MkLetBody {bodyHeading = hh} pr.entry))]) (next + regionCount rg) pr.nextFree c1)
   -- a mark's inner side, numbered as planPeeled's markTests number it (after the chain, in its order): only closed sides
   chainSides pre inp free start (DJoin DMark l rg (MarkOut _ _) _) = sideUnder pre False inp free start l rg
-  chainSides pre _ free start q = Right ([], start + regionCount q, free, pre)
+  chainSides pre _ free start q = Right (LiveChain [] (start + regionCount q) free pre)
 
   sideUnder : SharedCache {r} ip -> Bool -> PlanInputs {r} ip -> Bits32 -> Nat -> Rel {r} renv cenv b -> Rel {r} renv (b :: cenv) h
-           -> Either PlanRefusal (List (Nat, BindingSide {r} ip), Nat, Bits32, SharedCache {r} ip)
+           -> Either PlanRefusal (ChainPrep {r} ip)
   sideUnder pre allowFenced inp free start l rg = case chainSides pre inp free start l of
     Left why => Left why
-    Right (sides, next, free', c0) =>
-      if closedSide rg then closedStatement c0 inp free' sides next rg
-        else case rg of
-          FacetUnion a c rest _ =>
-            if isDisjunctionUnion rg
-              then case disjArmChain c0 inp free' next a of
-                     Left why => Left why
-                     Right (sa, _, f1, c1) => case disjArmChain c1 inp f1 (next + regionCount a) c of
+    Right EmptyChain => Right EmptyChain
+    Right (LiveChain sides next free' c0) =>
+      map (\(ss, nx, f, c) => LiveChain ss nx f c) (sideOf c0 sides next free')
+    where
+      sideOf : SharedCache {r} ip -> List (Nat, BindingSide {r} ip) -> Nat -> Bits32
+            -> Either PlanRefusal (List (Nat, BindingSide {r} ip), Nat, Bits32, SharedCache {r} ip)
+      sideOf c0 sides next free' =
+        if closedSide rg then closedStatement c0 inp free' sides next rg
+          else case rg of
+            FacetUnion a c rest _ =>
+              if isDisjunctionUnion rg
+                then case disjArmChain c0 inp free' next a of
                        Left why => Left why
-                       Right (sc, _, f2, c2) => map (\(sr, _, f3, c3) => (sides ++ sa ++ sc ++ sr, next + regionCount rg, f3, c3))
-                                                (disjArmChains c2 inp f2 (next + regionCount a + regionCount c) rest)
-              else if allInlineableArms (a :: c :: rest)
-                then case armChain c0 inp free' next a of
-                       Left why => Left why
-                       Right (sa, _, f1, c1) => case armChain c1 inp f1 (next + regionCount a) c of
+                       Right (sa, _, f1, c1) => case disjArmChain c1 inp f1 (next + regionCount a) c of
                          Left why => Left why
                          Right (sc, _, f2, c2) => map (\(sr, _, f3, c3) => (sides ++ sa ++ sc ++ sr, next + regionCount rg, f3, c3))
-                                                  (armChains c2 inp f2 (next + regionCount a + regionCount c) rest)
-              else if allowFenced then fencedStatement c0 inp free' sides next 0 rg
-              else Right (sides, next + regionCount rg, free', c0)
-          _ => if isInlineableNonUnion rg then Right (sides, next + regionCount rg, free', c0)
-               else if allowFenced then fencedStatement c0 inp free' sides next 0 rg
-               else Right (sides, next + regionCount rg, free', c0)
+                                                  (disjArmChains c2 inp f2 (next + regionCount a + regionCount c) rest)
+                else if allInlineableArms (a :: c :: rest)
+                  then case armChain c0 inp free' next a of
+                         Left why => Left why
+                         Right (sa, _, f1, c1) => case armChain c1 inp f1 (next + regionCount a) c of
+                           Left why => Left why
+                           Right (sc, _, f2, c2) => map (\(sr, _, f3, c3) => (sides ++ sa ++ sc ++ sr, next + regionCount rg, f3, c3))
+                                                    (armChains c2 inp f2 (next + regionCount a + regionCount c) rest)
+                else if allowFenced then fencedStatement c0 inp free' sides next 0 rg
+                else Right (sides, next + regionCount rg, free', c0)
+            _ => if isInlineableNonUnion rg then Right (sides, next + regionCount rg, free', c0)
+                 else if allowFenced then fencedStatement c0 inp free' sides next 0 rg
+                 else Right (sides, next + regionCount rg, free', c0)
 
   ||| A closed side planned as a statement of its own at inner region `next`, after the sides before it: a shared test of
   ||| the statement, read only for whether it holds a row (forExistence), its body planned under the plan name after the
@@ -3776,14 +4001,16 @@ mutual
           Missing => case headingOfRel rg of
             MkHeadingOf hh =>
               let outerNames = map (\(_, t) => t.name.planNumber) pre.byRegion in
-              map (\(pr, _) => case forExistence pr.entry of
-                    (MkPlanEntry node shs ** tested) =>
-                      let ownShared = filter (\t => not (elem t.name.planNumber outerNames)) shs
-                          sh = MkShared (MkPlanName (pr.nextFree + 1)) (MkPlanName pr.nextFree) {bodyHeading = hh} (MkPlanEntry node ownShared) tested
-                          pre' = MkSharedCache ((key, sh) :: pre.byRegion)
-                                   (if cacheable then (rKey, sh) :: pre.byTerm else pre.byTerm) in
-                      (sides ++ [(next, TestedSide key sh)], next + regionCount rg, pr.nextFree + 2, pre'))
-                (planRelWith pre ({ firstFree := free, regionBase := key, page := WholeResult, closed := [], multiplicity := ExistenceBagRows } inp) rg)
+              case planRelWith pre ({ firstFree := free, regionBase := key, page := WholeResult, closed := [], multiplicity := ExistenceBagRows } inp) rg of
+                Left why => Left why
+                Right (EmptyTerm, _) => Right (sides ++ [(next, EmptyTestSide)], next + regionCount rg, free, pre)
+                Right (LiveTerm pr, _) => case forExistence pr.entry of
+                  (MkPlanEntry node shs ** tested) =>
+                    let ownShared = filter (\t => not (elem t.name.planNumber outerNames)) shs
+                        sh = MkShared (MkPlanName (pr.nextFree + 1)) (MkPlanName pr.nextFree) {bodyHeading = hh} (MkPlanEntry node ownShared) tested
+                        pre' = MkSharedCache ((key, sh) :: pre.byRegion)
+                                 (if cacheable then (rKey, sh) :: pre.byTerm else pre.byTerm) in
+                    Right (sides ++ [(next, TestedSide key sh)], next + regionCount rg, pr.nextFree + 2, pre')
 
   ||| A correlated non-inlineable existence test planned as its own existence-shaped statement (UNION ALL, no order) at
   ||| inner region `next`, correlation depth `depth` (0 for sideUnder, 1 for armBelow under a 0-col chain row): closed
@@ -3796,12 +4023,14 @@ mutual
       let inp1 = { firstFree := free, regionBase := inp.regionBase + next, page := WholeResult, closed := [], multiplicity := ExistenceBagRows } inp in
       case planRelWith pre inp1 rg of
         Left why => Left why
-        Right (pr, pre') => case forExistence pr.entry of
+        Right (EmptyTerm, _) => Right (sides ++ [(next, EmptyTestSide)], next + regionCount rg, free, pre)
+        Right (LiveTerm pr, pre') => case forExistence pr.entry of
           (MkPlanEntry node shared ** shaped) =>
             let replan : Bits32 -> Either PlanRefusal (e : PlanEntry {r} ip hh ** (ExistenceShaped e.node, Bits32))
                 replan f = case planRelWith pre' ({ firstFree := f } inp1) rg of
                   Left why => Left why
-                  Right (pr2, _) => case forExistence pr2.entry of
+                  Right (EmptyTerm, _) => Left RegionUnclosed
+                  Right (LiveTerm pr2, _) => case forExistence pr2.entry of
                     (MkPlanEntry node2 _ ** shaped2) => Right (MkPlanEntry node2 [] ** (shaped2, pr2.nextFree))
                 ft = MkFencedTest depth (outerColsRead depth rg) (MkPlanEntry node []) shaped shared pre'.byRegion replan
              in Right (sides ++ [(next, FencedTestSide ft)], next + regionCount rg, pr.nextFree, pre')
@@ -3846,117 +4075,151 @@ mutual
 
   ||| A term's closed and correlated fenced test sides: its binding's (a tested let's bound, or a bare chain), under its
   ||| order or grouping; none for any other term.
-  closedSides : SharedCache {r} ip -> PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (List (Nat, BindingSide {r} ip), Bits32, SharedCache {r} ip)
+  closedSides : SharedCache {r} ip -> PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (ChainPrep {r} ip)
   closedSides pre inp (Let bound (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) =
-    map (\(sides, _, free, c) => (sides, free, c)) (chainSides pre inp inp.firstFree 0 bound)
+    chainSides pre inp inp.firstFree 0 bound
   closedSides pre inp (OrderLimit q _ _) = closedSides pre inp q
   closedSides pre inp (GroupBy _ q _ _) = closedSides pre inp q
-  closedSides pre inp q@(DJoin DSemi _ _ SemiOut _) = map (\(sides, _, free, c) => (sides, free, c)) (chainSides pre inp inp.firstFree 0 q)
-  closedSides pre inp q@(DJoin DAnti _ _ AntiOut _) = map (\(sides, _, free, c) => (sides, free, c)) (chainSides pre inp inp.firstFree 0 q)
-  closedSides pre inp q@(DJoin DInner _ _ (InnerOut _ _) _) = map (\(sides, _, free, c) => (sides, free, c)) (chainSides pre inp inp.firstFree 0 q)
-  closedSides pre inp _ = Right ([], inp.firstFree, pre)
+  closedSides pre inp q@(DJoin DSemi _ _ SemiOut _) = chainSides pre inp inp.firstFree 0 q
+  closedSides pre inp q@(DJoin DAnti _ _ AntiOut _) = chainSides pre inp inp.firstFree 0 q
+  closedSides pre inp q@(DJoin DInner _ _ (InnerOut _ _) _) = chainSides pre inp inp.firstFree 0 q
+  closedSides pre inp _ = Right (LiveChain [] 0 inp.firstFree pre)
 
   ||| A union arm whose regions start at `base`: each fenced let (letForm) its bound planned as its own statement before
   ||| the arm (its regions from `base`), the arm then its body (its regions after the bound's); then its closed/fenced
   ||| test sides (closedSides). Every call is on a subterm of the arm, the bound or the body.
-  armOf : SharedCache {r} ip -> PlanInputs {r} ip -> Nat -> Rel {r} renv cenv h -> Either PlanRefusal (UnionArm {r} ip cenv h, Bits32, SharedCache {r} ip)
+  armOf : SharedCache {r} ip -> PlanInputs {r} ip -> Nat -> Rel {r} renv cenv h -> Either PlanRefusal (ArmPrep {r} ip cenv h)
   armOf pre inp base q@(Let bound body _) = case letForm bound body of
     InlinedLet => armClosed pre inp base q
     FencedLet => case planRelWith emptySharedCache ({ regionBase := base, page := WholeResult, multiplicity := KeepDeclaredRows } inp) bound of
       Left why => Left why
-      Right (set, _) => armOf pre (underLet ({ regionBase := base } inp) bound set) (base + regionCount bound) body
+      Right (EmptyTerm, _) => if letEmptiesBody 0 body then Right ArmDead else Left RegionUnclosed
+      Right (LiveTerm set, _) => armOf pre (underLet ({ regionBase := base } inp) bound set) (base + regionCount bound) body
   armOf pre inp base q = armClosed pre inp base q
 
   -- An arm of no fenced let beside its closed and correlated fenced test sides.
-  armClosed : SharedCache {r} ip -> PlanInputs {r} ip -> Nat -> Rel {r} renv cenv h -> Either PlanRefusal (UnionArm {r} ip cenv h, Bits32, SharedCache {r} ip)
+  armClosed : SharedCache {r} ip -> PlanInputs {r} ip -> Nat -> Rel {r} renv cenv h -> Either PlanRefusal (ArmPrep {r} ip cenv h)
   armClosed pre inp base q = case closedSides pre ({ regionBase := base } inp) q of
     Left why => Left why
-    Right (sides, free, c1) => Right (MkUnionArm inp.lets base sides q, free, c1)
+    Right EmptyChain => Right ArmDead
+    Right (LiveChain sides _ free c1) => Right (ArmReady (MkUnionArm inp.lets base sides q) free c1)
 
-  ||| Each of a union's later arms (armOf), its regions after the arms' before it (`base`).
+  ||| Each satisfiable arm of a union (`armOf`), its regions after the arms' before it (`base`); proved-empty (`ArmDead`)
+  ||| arms are skipped while still advancing `base` by their region count.
   armSides : SharedCache {r} ip -> PlanInputs {r} ip -> Nat -> List (Rel {r} renv cenv h) -> Either PlanRefusal (List (UnionArm {r} ip cenv h), Bits32, SharedCache {r} ip)
   armSides pre inp _ [] = Right ([], inp.firstFree, pre)
   armSides pre inp base (q :: qs) = case armOf pre inp base q of
     Left why => Left why
-    Right (a, free, c1) => map (\(more, free', c2) => (a :: more, free', c2)) (armSides c1 ({ firstFree := free } inp) (base + regionCount q) qs)
+    Right ArmDead => armSides pre inp (base + regionCount q) qs
+    Right (ArmReady a free c1) => map (\(more, free', c2) => (a :: more, free', c2)) (armSides c1 ({ firstFree := free } inp) (base + regionCount q) qs)
 
-  ||| A union's arms (armOf), each's fenced lets and closed/fenced test sides planned before the arms, and the inputs after them.
+  ||| A union's satisfiable arms (`armOf`), each's fenced lets and closed/fenced test sides planned before the arms, and
+  ||| the inputs after them; `DeadUnion` if every arm was proved empty (`ArmDead`).
   unionSides : SharedCache {r} ip -> PlanInputs {r} ip -> Rel {r} renv cenv h -> Rel {r} renv cenv h -> List (Rel {r} renv cenv h)
-            -> Either PlanRefusal (PlanInputs {r} ip, List1 (UnionArm {r} ip cenv h), SharedCache {r} ip)
-  unionSides pre inp a b rest = case armOf pre inp inp.regionBase a of
-    Left why => Left why
-    Right (aa, f1, c1) => case armOf c1 ({ firstFree := f1 } inp) (inp.regionBase + regionCount a) b of
+            -> Either PlanRefusal (UnionPrep {r} ip cenv h)
+  unionSides pre inp a b rest =
+    let baseA = inp.regionBase
+        baseB = baseA + regionCount a
+        baseR = baseB + regionCount b in
+    case armOf pre inp baseA a of
       Left why => Left why
-      Right (ab, f2, c2) => case armSides c2 ({ firstFree := f2 } inp) (inp.regionBase + regionCount a + regionCount b) rest of
+      Right ArmDead => case armOf pre inp baseB b of
         Left why => Left why
-        Right (more, f3, c3) => Right ({ firstFree := f3, closed := [] } inp, aa ::: ab :: more, c3)
+        Right ArmDead => case armSides pre inp baseR rest of
+          Left why => Left why
+          Right ([], _, _) => Right DeadUnion
+          Right (x :: xs, f3, c3) => Right (LiveUnion ({ firstFree := f3, closed := [] } inp) (x ::: xs) c3)
+        Right (ArmReady ab f2 c2) => case armSides c2 ({ firstFree := f2 } inp) baseR rest of
+          Left why => Left why
+          Right (more, f3, c3) => Right (LiveUnion ({ firstFree := f3, closed := [] } inp) (ab ::: more) c3)
+      Right (ArmReady aa f1 c1) => case armOf c1 ({ firstFree := f1 } inp) baseB b of
+        Left why => Left why
+        Right ArmDead => case armSides c1 ({ firstFree := f1 } inp) baseR rest of
+          Left why => Left why
+          Right (more, f3, c3) => Right (LiveUnion ({ firstFree := f3, closed := [] } inp) (aa ::: more) c3)
+        Right (ArmReady ab f2 c2) => case armSides c2 ({ firstFree := f2 } inp) baseR rest of
+          Left why => Left why
+          Right (more, f3, c3) => Right (LiveUnion ({ firstFree := f3, closed := [] } inp) (aa ::: ab :: more) c3)
 
   ||| A term planned as its regions, its closed and correlated fenced test sides planned first, their numbers before the
   ||| region's, each closed one a shared test of its statement.
-  closedThen : SharedCache {r} ip -> PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (PlannedRel {r} ip h, SharedCache {r} ip)
+  closedThen : SharedCache {r} ip -> PlanInputs {r} ip -> Rel {r} renv cenv h -> Either PlanRefusal (PlannedTerm {r} ip h, SharedCache {r} ip)
   closedThen pre inp q = case closedSides pre inp q of
     Left why => Left why
-    Right (sides, free, c1) => map (\pr => (withShared (sharedOf sides) pr, c1)) (planRegions ({ closed := sides, firstFree := free } inp) q)
+    Right EmptyChain => Right (EmptyTerm, pre)
+    Right (LiveChain sides _ free c1) => map (\pt => (attachShared (sharedOf sides) pt, c1)) (planRegions ({ closed := sides, firstFree := free } inp) q)
 
   ||| An ordered term planned as its regions, its closed/fenced test sides read directly from `q` (structural subterm of
   ||| `OrderLimit q spec`, keeping mutual recursion strictly decreasing).
-  closedThenOrder : SharedCache {r} ip -> PlanInputs {r} ip -> Rel {r} renv cenv h -> OrderSpec {r} cenv h -> Either PlanRefusal (PlannedRel {r} ip h, SharedCache {r} ip)
+  closedThenOrder : SharedCache {r} ip -> PlanInputs {r} ip -> Rel {r} renv cenv h -> OrderSpec {r} cenv h -> Either PlanRefusal (PlannedTerm {r} ip h, SharedCache {r} ip)
   closedThenOrder pre inp q spec = case closedSides pre inp q of
     Left why => Left why
-    Right (sides, free, c1) => map (\pr => (withShared (sharedOf sides) pr, c1)) (planRegions ({ closed := sides, firstFree := free } inp) (mkOrderLimit q spec))
+    Right EmptyChain => Right (EmptyTerm, pre)
+    Right (LiveChain sides _ free c1) => map (\pt => (attachShared (sharedOf sides) pt, c1)) (planRegions ({ closed := sides, firstFree := free } inp) (mkOrderLimit q spec))
 
   -- An ordered term `OrderLimit body spec`: recurses structurally through fenced lets while preserving `inp.page` for the
   -- ordered body and resetting `page := WholeResult` on inner CTE bounds.
   planUnderOrder : SharedCache {r} ip -> PlanInputs {r} ip -> Rel {r} renv cenv h -> OrderSpec {r} cenv h
-                -> Either PlanRefusal (PlannedRel {r} ip h, SharedCache {r} ip)
-  planUnderOrder pre inp (FacetUnion a b rest _) spec@(ExactOrder ob Unlimited) = do
-    (inp', arms, c1) <- unionSides pre inp a b rest
-    case inp.page of
-      WholeResult => planUnion inp' c1 arms (ob.firstKey :: ob.laterKeys) AllRows (disjointByParam (a ::: b :: rest))
-      FirstPage => planUnion inp' c1 (map (armOrdered spec) arms) (ob.firstKey :: ob.laterKeys) (pageLimit inp.page) (disjointByParam (a ::: b :: rest))
-      AfterAnchor => planUnion inp' c1 (map (armOrdered spec) arms) (ob.firstKey :: ob.laterKeys) (pageLimit inp.page) (disjointByParam (a ::: b :: rest))
+                -> Either PlanRefusal (PlannedTerm {r} ip h, SharedCache {r} ip)
+  planUnderOrder pre inp (FacetUnion a b rest _) spec@(ExactOrder ob Unlimited) = case unionSides pre inp a b rest of
+    Left why => Left why
+    Right DeadUnion => Right (EmptyTerm, pre)
+    Right (LiveUnion inp' arms c1) => case inp.page of
+      WholeResult => planUnion inp' c1 arms (ob.firstKey :: ob.laterKeys) (Just spec) AllRows (disjointByParam (a ::: b :: rest))
+      FirstPage => planUnion inp' c1 (map (armOrdered spec) arms) (ob.firstKey :: ob.laterKeys) Nothing (pageLimit inp.page) (disjointByParam (a ::: b :: rest))
+      AfterAnchor => planUnion inp' c1 (map (armOrdered spec) arms) (ob.firstKey :: ob.laterKeys) Nothing (pageLimit inp.page) (disjointByParam (a ::: b :: rest))
       AtPosition _ => Left (PositionedNotBounded PositionedResidual)
   -- a limited union: each arm ordered and limited as the union is (the union's first rows are among its arms' first rows),
   -- so an arm reads only its own first rows, by one ordered walk where an index delivers its order, and the union merges
   -- them under its own order and limit
-  planUnderOrder pre inp (FacetUnion a b rest _) spec@(ExactOrder ob (LimitTo e)) = do
-    (inp', arms, c1) <- unionSides pre inp a b rest
-    planUnion inp' c1 (map (armOrdered spec) arms) (ob.firstKey :: ob.laterKeys) (rowLimitOf inp.catalogue (LimitTo e)) (disjointByParam (a ::: b :: rest))
+  planUnderOrder pre inp (FacetUnion a b rest _) spec@(ExactOrder ob (LimitTo e)) = case unionSides pre inp a b rest of
+    Left why => Left why
+    Right DeadUnion => Right (EmptyTerm, pre)
+    Right (LiveUnion inp' arms c1) =>
+      planUnion inp' c1 (map (armOrdered spec) arms) (ob.firstKey :: ob.laterKeys) Nothing (rowLimitOf inp.catalogue (LimitTo e)) (disjointByParam (a ::: b :: rest))
   planUnderOrder pre inp gb@(GroupBy hd input g _) (ExactOrder ob lim) = do
     order <- traverseE (unionOrder hd) (ob.firstKey :: ob.laterKeys)
     items <- groupItems (attributes hd) g
-    (sides, free, c1) <- closedSides pre inp input
-    pr <- planGrouped ({ closed := sides, firstFree := free } inp) hd (mkOrderLimit gb (ExactOrder ob lim)) input items order (rowLimitOf inp.catalogue lim)
-    Right (withShared (sharedOf sides) pr, c1)
+    cs <- closedSides pre inp input
+    case cs of
+      EmptyChain => if hasGroupKey items then Right (EmptyTerm, pre) else Left RegionUnclosed
+      LiveChain sides _ free c1 => do
+        pt <- planGrouped ({ closed := sides, firstFree := free } inp) hd (mkOrderLimit gb (ExactOrder ob lim)) input items order (rowLimitOf inp.catalogue lim)
+        Right (attachShared (sharedOf sides) pt, c1)
   planUnderOrder pre inp dj@(DJoin DInner _ _ _ _) spec = case groupedChild (mkOrderLimit dj spec) of
-    MkGroupedChild _ _ _ _ _ _ _ => map (\pr => (pr, pre)) (groupedOr inp (mkOrderLimit dj spec))
+    MkGroupedChild _ _ _ _ _ _ _ => map (\pt => (pt, pre)) (groupedOr inp (mkOrderLimit dj spec))
     NotGroupedChild => closedThenOrder pre inp dj spec
   planUnderOrder pre inp q@(Let bound body _) spec = case letForm bound body of
     InlinedLet => case bound of
-      Join _ _ _ _ BagHead _ => map (\pr => (pr, pre)) (planRegions inp (mkOrderLimit q spec))
+      Join _ _ _ _ BagHead _ => map (\pt => (pt, pre)) (planRegions inp (mkOrderLimit q spec))
       _ => case chainSides pre inp inp.firstFree 0 bound of
         Left why => Left why
-        Right (sides, _, free, c1) =>
-          map (\pr => (withShared (sharedOf sides) pr, c1)) (planRegions ({ closed := sides, firstFree := free } inp) (mkOrderLimit q spec))
-    FencedLet => do
-      (set, _) <- planRelWith emptySharedCache ({ page := WholeResult, multiplicity := KeepDeclaredRows } inp) bound
-      (res, cY) <- planUnderOrder pre (underLet inp bound set) body spec
-      Right (res, cY)
+        Right EmptyChain => Right (EmptyTerm, pre)
+        Right (LiveChain sides _ free c1) =>
+          map (\pt => (attachShared (sharedOf sides) pt, c1)) (planRegions ({ closed := sides, firstFree := free } inp) (mkOrderLimit q spec))
+    FencedLet => case planRelWith emptySharedCache ({ page := WholeResult, multiplicity := KeepDeclaredRows } inp) bound of
+      Left why => Left why
+      Right (EmptyTerm, _) => if letEmptiesBody 0 body then Right (EmptyTerm, pre) else Left RegionUnclosed
+      Right (LiveTerm set, _) => planUnderOrder pre (underLet inp bound set) body spec
   planUnderOrder pre inp q spec = closedThenOrder pre inp q spec
 
-planRelWith pre inp (FacetUnion a b rest _) = do
-  (inp', arms, c1) <- unionSides pre inp a b rest
-  planUnion inp' c1 arms [] AllRows (disjointByParam (a ::: b :: rest))
+planRelWith pre inp (FacetUnion a b rest _) = case unionSides pre inp a b rest of
+  Left why => Left why
+  Right DeadUnion => Right (EmptyTerm, pre)
+  Right (LiveUnion inp' arms c1) => planUnion inp' c1 arms [] Nothing AllRows (disjointByParam (a ::: b :: rest))
 planRelWith pre inp (OrderLimit body spec _) = planUnderOrder pre inp body spec
 planRelWith pre inp q@(GroupBy hd input g _) = do
   items <- groupItems (attributes hd) g
-  (sides, free, c1) <- closedSides pre inp input
-  pr <- planGrouped ({ closed := sides, firstFree := free } inp) hd q input items [] AllRows
-  Right (withShared (sharedOf sides) pr, c1)
+  cs <- closedSides pre inp input
+  case cs of
+    EmptyChain => if hasGroupKey items then Right (EmptyTerm, pre) else Left RegionUnclosed
+    LiveChain sides _ free c1 => do
+      pt <- planGrouped ({ closed := sides, firstFree := free } inp) hd q input items [] AllRows
+      Right (attachShared (sharedOf sides) pt, c1)
 -- a nested child's groups over its parent rows (Plan.Catalogue readyChildren); any other dependent join is planned as
 -- its regions (with its lateral correlated sides planned first via closedThen)
 planRelWith pre inp q@(DJoin DInner _ _ _ _) = case groupedChild q of
-  MkGroupedChild _ _ _ _ _ _ _ => map (\pr => (pr, pre)) (groupedOr inp q)
+  MkGroupedChild _ _ _ _ _ _ _ => map (\pt => (pt, pre)) (groupedOr inp q)
   NotGroupedChild => closedThen pre inp q
 -- a let its reader does not inline: the bound planned as its own statement, laid as the statement fence every region
 -- reading the let reads it through (PlanInputs.lets). A rule that aggregates over a set its read binds (Check.Program's
@@ -3965,32 +4228,40 @@ planRelWith pre inp q@(DJoin DInner _ _ _ _) = case groupedChild q of
 -- region.
 planRelWith pre inp (Let bound gb@(GroupBy hd input g _) _) = do
   items <- groupItems (attributes hd) g
-  (set, _) <- planRelWith emptySharedCache ({ page := WholeResult, multiplicity := KeepDeclaredRows } inp) bound
-  let inp' = underLet inp bound set
-  (sides, free, c1) <- closedSides pre inp' input
-  pr <- planGrouped ({ closed := sides, firstFree := free } inp') hd gb input items [] AllRows
-  Right (withShared (sharedOf sides) pr, c1)
+  res <- planRelWith emptySharedCache ({ page := WholeResult, multiplicity := KeepDeclaredRows } inp) bound
+  case res of
+    (EmptyTerm, _) => if andB (hasGroupKey items) (letEmptiesBody 0 input) then Right (EmptyTerm, pre) else Left RegionUnclosed
+    (LiveTerm set, _) => do
+      let inp' = underLet inp bound set
+      cs <- closedSides pre inp' input
+      case cs of
+        EmptyChain => if hasGroupKey items then Right (EmptyTerm, pre) else Left RegionUnclosed
+        LiveChain sides _ free c1 => do
+          pt <- planGrouped ({ closed := sides, firstFree := free } inp') hd gb input items [] AllRows
+          Right (attachShared (sharedOf sides) pt, c1)
 planRelWith pre inp q@(Let (Join _ _ _ _ BagHead _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) =
-  map (\pr => (pr, pre)) (planRegions inp q)
+  map (\pt => (pt, pre)) (planRegions inp q)
 planRelWith pre inp q@(Let (DJoin DSemi _ _ SemiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) = closedThen pre inp q
 planRelWith pre inp q@(Let (DJoin DAnti _ _ AntiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) = closedThen pre inp q
 planRelWith pre inp q@(Let (DJoin DInner _ _ (InnerOut _ _) _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) = closedThen pre inp q
 planRelWith pre inp q@(Let (DJoin DMark _ _ (MarkOut _ _) _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) = closedThen pre inp q
-planRelWith pre inp (Let bound body _) = do
-  (set, _) <- planRelWith emptySharedCache ({ page := WholeResult, multiplicity := KeepDeclaredRows } inp) bound
-  (res, cY) <- planRelWith pre (underLet inp bound set) body
-  Right (res, cY)
+planRelWith pre inp (Let bound body _) = case planRelWith emptySharedCache ({ page := WholeResult, multiplicity := KeepDeclaredRows } inp) bound of
+  Left why => Left why
+  Right (EmptyTerm, _) => if letEmptiesBody 0 body then Right (EmptyTerm, pre) else Left RegionUnclosed
+  Right (LiveTerm set, _) => planRelWith pre (underLet inp bound set) body
 planRelWith pre inp q = closedThen pre inp q
 
 planRegions inp q = do
   (sh, _) <- prepareRegion inp inp.regionBase q
   case sh of
-    OneRegion (MkPrepared (MkArmInput next (ProblemBody (MkProblemInput p out sql d)))) => do
+    EmptyShape => Right EmptyTerm
+    LiveShape (OneRegion (MkPrepared (MkArmInput next (ProblemBody (MkProblemInput p out sql d))))) => do
       entry <- selectPlan p sql d
-      Right (MkPlannedRel (replace {p = PlanEntry ip} out entry) next.planNumber)
-    OneRegion (MkPrepared (MkArmInput next (RowBody row))) => Right (MkPlannedRel (MkPlanEntry (OneRow row) []) next.planNumber)
-    OneRegion (MkPrepared (MkArmInput next (GroupedBody g))) => do
+      Right (LiveTerm (MkPlannedRel (replace {p = PlanEntry ip} out entry) next.planNumber))
+    LiveShape (OneRegion (MkPrepared (MkArmInput next (RowBody row)))) =>
+      Right (LiveTerm (MkPlannedRel (MkPlanEntry (OneRow row) []) next.planNumber))
+    LiveShape (OneRegion (MkPrepared (MkArmInput next (GroupedBody g)))) => do
       entry <- selectGrouped g.problem g.sql g.distinct g.outIs g.items g.order g.limit
-      Right (MkPlannedRel entry next.planNumber)
-    Split arms order lim rk => case headingOfRel q of
-      MkHeadingOf hd => map (\e => MkPlannedRel e (freeAfter sh)) (selectArms hd arms order lim rk)
+      Right (LiveTerm (MkPlannedRel entry next.planNumber))
+    LiveShape sh'@(Split arms order lim rk) => case headingOfRel q of
+      MkHeadingOf hd => map (\e => LiveTerm (MkPlannedRel e (freeAfter sh'))) (selectArms hd arms order lim rk)
