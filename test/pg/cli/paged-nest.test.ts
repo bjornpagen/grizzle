@@ -78,12 +78,12 @@ const keys: ReadonlyArray<readonly [number, string]> = [
 
 /** A chain of `n` changes of a key, seq 1..n, each naming the one before as its prior. */
 const chain = (kind: number, identifier: string, n: number, base: number): ReadonlyArray<Change> =>
-	Arr.map(Arr.range(1, n), (seq) => ({
+	Array.from({ length: n }, (_, prior) => ({
 		kind,
 		identifier,
-		seq,
-		prior: seq - 1,
-		version: base + seq
+		seq: prior + 1,
+		prior,
+		version: base + prior + 1
 	}))
 
 /** Every key's changes but kind 1's `d`, which has none: each kind 2 key's latest change outranks its namesake's. */
@@ -91,6 +91,7 @@ const changes: ReadonlyArray<Change> = [
 	...chain(1, "a", 2, 100),
 	...chain(1, "b", 1, 200),
 	...chain(1, "c", 3, 300),
+	...chain(1, "d", 0, 400),
 	...chain(1, "e", 2, 500),
 	...chain(2, "b", 4, 900),
 	...chain(2, "cc", 1, 950)

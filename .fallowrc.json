@@ -23,6 +23,17 @@
 		// The bound-query PostgreSQL test's project (test/pg/cli/bound-query.test.ts).
 		"test/fixtures/bound-query/grizzle.config.ts",
 		"test/fixtures/bound-query/qti/*.schema.ts",
+		// Projects copied by the PostgreSQL CLI tests and loaded by the compiler by file name.
+		"test/fixtures/first-writer/first-writer.schema.ts",
+		"test/fixtures/first-writer/grizzle.config.ts",
+		"test/fixtures/first-writer/unclocked.schema.ts",
+		"test/fixtures/owner-probes/grizzle.config.ts",
+		"test/fixtures/owner-probes/owner-probes.schema.ts",
+		"test/fixtures/owner-put/balances.schema.ts",
+		"test/fixtures/owner-put/grizzle.config.ts",
+		"test/fixtures/temporal/grizzle.config.ts",
+		"test/fixtures/temporal/temporal.schema.ts",
+		"test/fixtures/temporal/unindexed.schema.ts",
 		"oxlint.ast.config.ts",
 		"test.config.ts",
 		// The cluster configuration, which the testing library's toolchain-pg reads by its path.
