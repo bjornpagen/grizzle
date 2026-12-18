@@ -60,9 +60,16 @@ const conRoot = "CurMcp"
 
 const catalogSchema = `import * as g from "@bjornpagen/grizzle/schema"
 
+export const StatusTag = g.enumeration("StatusTag", ["draft", "approved"])
+export const StandardStatus = g.sum(
+	"StandardStatus",
+	StatusTag,
+	{ draft: {}, approved: { note: g.str.bytes(64) } },
+	{ draft: g.noCheck, approved: g.noCheck }
+)
 export const Standard = g.relation(
 	"Standard",
-	{ id: g.str.bytes(64), title: g.str.bytes(200), secret: g.str.bytes(200) },
+	{ id: g.str.bytes(64), title: g.str.bytes(200), secret: g.str.bytes(200), status: StandardStatus },
 	(s) => [s.id]
 )
 export const PrivateCatalog = g.relation(
@@ -70,7 +77,7 @@ export const PrivateCatalog = g.relation(
 	{ id: g.str.bytes(64), note: g.str.bytes(200) },
 	(p) => [p.id]
 )
-export const standards = g.publish("standards", Standard, (s) => [s.id, s.title])
+export const standards = g.publish("standards", Standard, (s) => [s.id, s.title, s.status])
 export const CatMcp = g.schema("CatMcp", [Standard, PrivateCatalog], [standards])
 export const catalogStaff = g.principal("catalogStaff", CatMcp, [], [], [], [], [], [], [], [])
 export const catalogApp = g.loginRole("catalogApp", CatMcp, [catalogStaff], 4, 10_000)
@@ -82,7 +89,7 @@ import { standards } from "./catalog.schema.ts"
 export const ImportedStandard = g.import(
 	"ImportedStandard",
 	{ publication: standards, definition: g.sameBundle },
-	(p) => [p.id, p.title],
+	(p) => [p.id, p.title, p.status],
 	(s) => [s.id]
 )
 export const LocalCourse = g.relation(
@@ -186,7 +193,7 @@ const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: s
 })
 
 const seeded: ReadonlyArray<string> = [
-	`INSERT INTO "${pubRoot}"."Standard" (id, title, secret) SELECT 'std-' || lpad(g::text, 4, '0'), 'Standard ' || lpad(g::text, 4, '0'), 'hidden-' || g::text FROM generate_series(1, 2000) AS g`,
+	`INSERT INTO "${pubRoot}"."Standard" (id, title, secret, status) SELECT 'std-' || lpad(g::text, 4, '0'), 'Standard ' || lpad(g::text, 4, '0'), 'hidden-' || g::text, ('(1,"{""(ok)""}")')::"${pubRoot}"."StandardStatus" FROM generate_series(1, 2000) AS g`,
 	`INSERT INTO "${pubRoot}"."PrivateCatalog" (id, note) VALUES ('priv-1', 'catalog-secret')`,
 	`INSERT INTO "${conRoot}"."LocalCourse" (id, title) SELECT 'crs-' || lpad(g::text, 4, '0'), 'Course ' || lpad(g::text, 4, '0') FROM generate_series(1, 2000) AS g`,
 	`INSERT INTO "${conRoot}"."LocalSecret" (id, note) VALUES ('sec-1', 'local-secret')`,
@@ -235,8 +242,8 @@ const agentProgram = (checkoutRoot: string) =>
 			`  const listed = yield* rpc("tools/list", {}, "")`,
 			`  const callSql = (statements) => rpc("tools/call", { name: "reader", arguments: { statements } }, "reader")`,
 			`  const localRow = yield* callSql(['SELECT id, title FROM "LocalCourse" WHERE id = \\'crs-0042\\''])`,
-			`  const importedRow = yield* callSql(['SELECT id, title FROM "ImportedStandard" WHERE id = \\'std-0042\\''])`,
-			`  const importedSrfRow = yield* callSql(['SELECT id, title FROM "__grizzle__CurMcp__read"."analyst__ImportedStandard"() WHERE id = \\'std-0042\\''])`,
+			`  const importedRow = yield* callSql(['SELECT id, title, status::text FROM "ImportedStandard" WHERE id = \\'std-0042\\''])`,
+			`  const importedSrfRow = yield* callSql(['SELECT id, title, status::text FROM "__grizzle__CurMcp__read"."analyst__ImportedStandard"() WHERE id = \\'std-0042\\''])`,
 			`  const secretCol = yield* callSql(['SELECT secret FROM "ImportedStandard"'])`,
 			`  const pubTable = yield* callSql(['SELECT secret FROM "CatMcp"."Standard"'])`,
 			`  const localSecret = yield* callSql(['SELECT note FROM "CurMcp"."LocalSecret"'])`,
@@ -430,13 +437,13 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			)
 			assert.equal(
 				writeJson(answeredRows(at(answer, "importedRow"))[0] ?? false),
-				'["std-0042","Standard 0042"]',
-				"SQL-only door reads cross-installation imported bare view"
+				'["std-0042","Standard 0042","(1,\\"{(ok)}\\")"]',
+				"SQL-only door reads cross-installation imported bare view including g.sum column"
 			)
 			assert.equal(
 				writeJson(answeredRows(at(answer, "importedSrfRow"))[0] ?? false),
-				'["std-0042","Standard 0042"]',
-				"SQL-only door reads cross-installation SRF"
+				'["std-0042","Standard 0042","(1,\\"{(ok)}\\")"]',
+				"SQL-only door reads cross-installation SRF including g.sum column"
 			)
 			assert.equal(
 				errorOf(at(answer, "secretCol")),
