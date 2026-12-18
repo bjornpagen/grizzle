@@ -1471,12 +1471,11 @@ export const aGrantsExpirationIsHeldToUnixSecondsAcrossYears = property.explore(
 			}
 		}),
 	show: (value) =>
-		`now=${value.nowSeconds}.${String(value.nowSubMillis).padStart(3, "0")} delta=${value.deltaSeconds}s`,
+		`now=${value.nowSeconds}.${Str.padStart(3, "0")(String(value.nowSubMillis))} delta=${value.deltaSeconds}s`,
 	oracle: {
 		kind: "specification",
 		name: "Clerk OpenAPI bapi/2025-11-10.yml verifyOAuthAccessToken (expiration in Unix seconds); RFC 9068 §2.2 / RFC 7519 §2 exp NumericDate"
 	},
-	box: "now in 2020..2040 with sub-second offsets and expiration across now ± 5 years",
 	kept: [],
 	kills: [
 		{
