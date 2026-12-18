@@ -14,6 +14,7 @@ import Data.List1
 import Data.List.Elem
 import Data.List.Quantifiers
 import Data.Fin
+import Data.String
 import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Types
@@ -1172,21 +1173,98 @@ planKey (Join m sh _ o i) = JoinKey (methodCost m) (shapeCode sh) (planKey o) (p
 public export
 data Degree = ScanDegree Nat Nat Nat Nat | ArrayLength RowsSource | FenceRows Nat Nat | FenceRun Nat Nat
 
-degreeKey : Degree -> (Nat, Nat, Nat, Nat, Nat)
-degreeKey (ScanDegree a b c d) = (0, a, b, c, d)
-degreeKey (ArrayLength _) = (1, 0, 0, 0, 0)
-degreeKey (FenceRows a b) = (2, a, b, 0, 0)
-degreeKey (FenceRun a b) = (3, a, b, 0, 0)
+compareRowsSource : RowsSource -> RowsSource -> Ordering
+compareRowsSource RowsOfParent RowsOfParent = EQ
+compareRowsSource RowsOfParent _ = LT
+compareRowsSource _ RowsOfParent = GT
+compareRowsSource (RowsOfParam a) (RowsOfParam b) = compare a b
+compareRowsSource (RowsOfParam _) _ = LT
+compareRowsSource _ (RowsOfParam _) = GT
+compareRowsSource (RowsAdded a) (RowsAdded b) =
+  case compare a.schema.schemaText b.schema.schemaText of
+    EQ => compare a.name.userNameText b.name.userNameText
+    o => o
+
+eqRowsSource : RowsSource -> RowsSource -> Bool
+eqRowsSource RowsOfParent RowsOfParent = True
+eqRowsSource (RowsOfParam a) (RowsOfParam b) = a == b
+eqRowsSource (RowsAdded a) (RowsAdded b) =
+  a.schema.schemaText == b.schema.schemaText && a.name.userNameText == b.name.userNameText
+eqRowsSource _ _ = False
+
+compareDegree : Degree -> Degree -> Ordering
+compareDegree (ScanDegree a1 b1 c1 d1) (ScanDegree a2 b2 c2 d2) =
+  case compare a1 a2 of
+    EQ => case compare b1 b2 of
+      EQ => case compare c1 c2 of
+        EQ => compare d1 d2
+        o => o
+      o => o
+    o => o
+compareDegree (ScanDegree _ _ _ _) _ = LT
+compareDegree _ (ScanDegree _ _ _ _) = GT
+compareDegree (ArrayLength a) (ArrayLength b) = compareRowsSource a b
+compareDegree (ArrayLength _) _ = LT
+compareDegree _ (ArrayLength _) = GT
+compareDegree (FenceRows a1 b1) (FenceRows a2 b2) =
+  case compare a1 a2 of
+    EQ => compare b1 b2
+    o => o
+compareDegree (FenceRows _ _) _ = LT
+compareDegree _ (FenceRows _ _) = GT
+compareDegree (FenceRun a1 b1) (FenceRun a2 b2) =
+  case compare a1 a2 of
+    EQ => compare b1 b2
+    o => o
+
+eqDegree : Degree -> Degree -> Bool
+eqDegree (ScanDegree a1 b1 c1 d1) (ScanDegree a2 b2 c2 d2) =
+  a1 == a2 && b1 == b2 && c1 == c2 && d1 == d2
+eqDegree (ArrayLength a) (ArrayLength b) = eqRowsSource a b
+eqDegree (FenceRows a1 b1) (FenceRows a2 b2) = a1 == a2 && b1 == b2
+eqDegree (FenceRun a1 b1) (FenceRun a2 b2) = a1 == a2 && b1 == b2
+eqDegree _ _ = False
+
+compareDegreeList : List Degree -> List Degree -> Ordering
+compareDegreeList [] [] = EQ
+compareDegreeList [] (_ :: _) = LT
+compareDegreeList (_ :: _) [] = GT
+compareDegreeList (x :: xs) (y :: ys) = case compareDegree x y of
+  EQ => compareDegreeList xs ys
+  o => o
+
+export
+eqDegreeList : List Degree -> List Degree -> Bool
+eqDegreeList [] [] = True
+eqDegreeList (x :: xs) (y :: ys) = eqDegree x y && eqDegreeList xs ys
+eqDegreeList _ _ = False
 
 export
 Eq Degree where
-  ArrayLength a == ArrayLength b = a == b
-  x == y = degreeKey x == degreeKey y
+  x == y = eqDegree x y
 
 export
 Ord Degree where
-  compare (ArrayLength a) (ArrayLength b) = compare a b
-  compare x y = compare (degreeKey x) (degreeKey y)
+  compare x y = compareDegree x y
+
+degreeHash : Degree -> Integer
+degreeHash (ScanDegree a b c d) =
+  let x = cast a * 131 + cast b
+      y = x * 131 + cast c
+   in (y * 131 + cast d) .&. 0x1FFFFFFFFFFFFF
+degreeHash (ArrayLength RowsOfParent) = 7919
+degreeHash (ArrayLength (RowsOfParam s)) =
+  foldl (\acc, ch => ((acc * 131 + cast (ord ch)) .&. 0x1FFFFFFFFFFFFF)) 104729 (fastUnpack s)
+degreeHash (ArrayLength (RowsAdded q)) =
+  let h1 = foldl (\acc, ch => ((acc * 131 + cast (ord ch)) .&. 0x1FFFFFFFFFFFFF)) 224737 (fastUnpack q.schema.schemaText)
+   in foldl (\acc, ch => ((acc * 131 + cast (ord ch)) .&. 0x1FFFFFFFFFFFFF)) h1 (fastUnpack q.name.userNameText)
+degreeHash (FenceRows a b) = ((2 * 1000003 + cast a) * 1000003 + cast b) .&. 0x1FFFFFFFFFFFFF
+degreeHash (FenceRun a b) = ((3 * 1000003 + cast a) * 1000003 + cast b) .&. 0x1FFFFFFFFFFFFF
+
+||| Deterministic bounded integer hash of a sorted multiset of `Degree` sizes (for bucketing equal-degree monomials).
+export
+hashSizes : List Degree -> Integer
+hashSizes = foldl (\acc, d => ((acc * 65599 + degreeHash d) .&. 0x1FFFFFFFFFFFFF)) 17
 
 ||| A product of sizes times a positive count, its sizes sorted (a multiset), with cached degree (`length sizes`).
 public export
@@ -1205,7 +1283,9 @@ unitMonomial = MkMonomial 1 0 []
 mergeSizes : List Degree -> List Degree -> List Degree
 mergeSizes [] ys = ys
 mergeSizes xs [] = xs
-mergeSizes (x :: xs) (y :: ys) = if x <= y then x :: mergeSizes xs (y :: ys) else y :: mergeSizes (x :: xs) ys
+mergeSizes (x :: xs) (y :: ys) = case compareDegree x y of
+  GT => y :: mergeSizes (x :: xs) ys
+  _ => x :: mergeSizes xs (y :: ys)
 
 ||| The product of two monomials.
 export
@@ -1220,21 +1300,25 @@ monomialOf own b =
   let ds = foldr (\a, acc => mergeSizes [ArrayLength a] acc) (if b.tables.num == 0 then [] else [own]) b.arrays in
   MkMonomial b.factor (length ds) ds
 
-||| The work of a plan: the rows its scans visit in all, a sum of monomials, at most one of each multiset of sizes,
-||| every count positive, sorted ascending by `(deg, sizes)`.
+||| The work of a plan: the rows its scans visit in all, normalized by dropping monomials strictly divided by a term of
+||| degree >= 3 (`terms`, sorted ascending by `(deg, sizes)`, positive counts) paired with its exact univariate degree
+||| profile (`profile`, sorted descending by `deg`, positive counts). Both components are exact semiring homomorphisms
+||| under `addWork` and `timesWork`, remaining identical to exact `Work` on every degree <= 2 plan while preserving
+||| probe-early vs probe-late ordering and collapsing n! prefix chains on wide cliques.
 public export
 record Work where
   constructor MkWork
   terms : List Monomial
+  profile : List (Nat, Nat)
 
 ||| No work.
 export
 noWork : Work
-noWork = MkWork []
+noWork = MkWork [] []
 
 compareMonomialKey : Monomial -> Monomial -> Ordering
 compareMonomialKey a b = case compare a.deg b.deg of
-  EQ => compare a.sizes b.sizes
+  EQ => compareDegreeList a.sizes b.sizes
   o => o
 
 -- Insert a monomial into a strictly-ascending-by-(deg, sizes) list, merging counts on equal keys.
@@ -1257,22 +1341,36 @@ mergeMonomials (x :: xs) (y :: ys) = case compareMonomialKey x y of
   GT => y :: mergeMonomials (x :: xs) ys
   EQ => { count := x.count + y.count } x :: mergeMonomials xs ys
 
+-- Merge two descending-by-degree univariate profiles, summing counts on equal degrees.
+addProfile : List (Nat, Nat) -> List (Nat, Nat) -> List (Nat, Nat)
+addProfile [] ys = ys
+addProfile xs [] = xs
+addProfile ((d1, c1) :: xs) ((d2, c2) :: ys) = case compare d1 d2 of
+  GT => (d1, c1) :: addProfile xs ((d2, c2) :: ys)
+  LT => (d2, c2) :: addProfile ((d1, c1) :: xs) ys
+  EQ => (d1, c1 + c2) :: addProfile xs ys
+
+timesProfile : Monomial -> List (Nat, Nat) -> List (Nat, Nat)
+timesProfile m ps = if m.count == 0 then [] else map (\(d, c) => (m.deg + d, m.count * c)) ps
+
+-- Lexicographic comparison of descending-by-degree univariate profiles (exact asymptotic order of W(N, ..., N)).
+compareProfile : List (Nat, Nat) -> List (Nat, Nat) -> Ordering
+compareProfile [] [] = EQ
+compareProfile [] (_ :: _) = LT
+compareProfile (_ :: _) [] = GT
+compareProfile ((d1, c1) :: xs) ((d2, c2) :: ys) = case compare d1 d2 of
+  EQ => case compare c1 c2 of
+    EQ => compareProfile xs ys
+    o => o
+  o => o
+
 ||| One monomial's work.
 export
 oneWork : Monomial -> Work
-oneWork m = MkWork (addMonomial m [])
-
-||| The sum of two works.
-export
-addWork : Work -> Work -> Work
-addWork (MkWork a) (MkWork b) = MkWork (mergeMonomials a b)
-
-||| A work run once per row of `m`: each term times `m`.
-export
-timesWork : Monomial -> Work -> Work
-timesWork m (MkWork ts) = MkWork (foldl (\acc, t => addMonomial (timesMonomial m t) acc) [] ts)
+oneWork m = if m.count == 0 then noWork else MkWork [m] [(m.deg, m.count)]
 
 -- Whether multiset `xs` is a proper sub-multiset of `ys` (both sorted ascending).
+export
 properSub : List Degree -> List Degree -> Bool
 properSub = go False
   where
@@ -1280,10 +1378,34 @@ properSub = go False
     go strict [] [] = strict
     go _ [] (_ :: _) = True
     go _ (_ :: _) [] = False
-    go strict (a :: as) (b :: bs) = case compare a b of
+    go strict (a :: as) (b :: bs) = case compareDegree a b of
       EQ => go strict as bs
       GT => go True (a :: as) bs
       LT => False
+
+-- Drop monomials strictly divided by a monomial of degree >= 3 in an ascending-by-(deg, sizes) list: exact semiring
+-- homomorphism under both `addWork` and `timesWork` (multiplying by any monomial preserves `y.deg >= 3` and
+-- `properSub`), leaving every degree <= 2 polynomial untouched while collapsing wide-clique prefix chains.
+maximalMonomials : List Monomial -> List Monomial
+maximalMonomials [] = []
+maximalMonomials (x :: xs) =
+  let rest = maximalMonomials xs in
+  if any (\y => y.deg >= 3 && x.deg < y.deg && properSub x.sizes y.sizes) rest
+    then rest
+    else x :: rest
+
+||| The sum of two works, preserving maximal high-degree monomials and exact degree profile.
+export
+addWork : Work -> Work -> Work
+addWork (MkWork a pa) (MkWork b pb) =
+  MkWork (maximalMonomials (mergeMonomials a b)) (addProfile pa pb)
+
+||| A work run once per row of `m`: each term times `m`.
+export
+timesWork : Monomial -> Work -> Work
+timesWork m (MkWork ts ps) =
+  if m.count == 0 then noWork
+  else MkWork (foldl (\acc, t => addMonomial (timesMonomial m t) acc) [] ts) (timesProfile m ps)
 
 -- Cancel matching monomials between two sorted lists in one O(|a| + |b|) pass, returning (a - b, maxDeg(a - b), b - a, maxDeg(b - a)).
 cancelBothMax : List Monomial -> List Monomial -> (List Monomial, Nat, List Monomial, Nat)
@@ -1314,41 +1436,89 @@ allProperlyDivide (m :: ms) bs =
     then allProperlyDivide ms bs
     else False
 
-||| Work `a` is asymptotically less than work `b`, every size at least 1 and growing: their common terms cancelled, what
-||| is left of `a` is less than what is left of `b` for all large enough sizes, which holds exactly when something of
-||| `b` is left and each term left of `a` divides properly some term left of `b` (a product of more sizes). Where
-||| neither is less the two are apart: no sizes decide them, and nothing orders them here.
-export
-workBelow : Work -> Work -> Bool
-workBelow (MkWork a) (MkWork b) = case cancelBothMax a b of
-  (_, _, [], _) => False
-  ([], _, (_ :: _), _) => True
-  (a', maxA, b', maxB) => maxA < maxB && allProperlyDivide a' b'
+-- Zero-allocation tail-recursive cancellation summary returning (hasA, maxDegA, hasB, maxDegB) for (a - b, b - a).
+cancelSummary : List Monomial -> List Monomial -> Bool -> Nat -> Bool -> Nat -> (Bool, Nat, Bool, Nat)
+cancelSummary [] [] ha ma hb mb = (ha, ma, hb, mb)
+cancelSummary [] (y :: ys) ha ma _ mb = cancelSummary [] ys ha ma True (if y.deg > mb then y.deg else mb)
+cancelSummary (x :: xs) [] _ ma hb mb = cancelSummary xs [] True (if x.deg > ma then x.deg else ma) hb mb
+cancelSummary (x :: xs) (y :: ys) ha ma hb mb = case compareMonomialKey x y of
+  LT => cancelSummary xs (y :: ys) True (if x.deg > ma then x.deg else ma) hb mb
+  GT => cancelSummary (x :: xs) ys ha ma True (if y.deg > mb then y.deg else mb)
+  EQ =>
+    if x.count > y.count then cancelSummary xs ys True (if x.deg > ma then x.deg else ma) hb mb
+    else if y.count > x.count then cancelSummary xs ys ha ma True (if y.deg > mb then y.deg else mb)
+    else cancelSummary xs ys ha ma hb mb
 
 ||| How two works or two row counts compare asymptotically: below, the same, above, or apart (no sizes decide them).
 public export
 data SizeOrder = SizeBelow | SizeSame | SizeAbove | SizeApart
 
-||| Two works compared in one linear cancellation pass with O(1) max-degree rejection of SizeApart pairs.
+maxWorkOrder : List Monomial -> List Monomial -> SizeOrder
+maxWorkOrder a b = case cancelSummary a b False 0 False 0 of
+  (False, _, False, _) => SizeSame
+  (False, _, True, _) => SizeBelow
+  (True, _, False, _) => SizeAbove
+  (True, maxA, True, maxB) => case compare maxA maxB of
+    EQ => SizeApart
+    LT => let (a', _, b', _) = cancelBothMax a b in if allProperlyDivide a' b' then SizeBelow else SizeApart
+    GT => let (a', _, b', _) = cancelBothMax a b in if allProperlyDivide b' a' then SizeAbove else SizeApart
+
+maxWorkDomOrder : List Monomial -> List Monomial -> SizeOrder
+maxWorkDomOrder a b = case cancelSummary a b False 0 False 0 of
+  (False, _, False, _) => SizeSame
+  (False, _, True, _) => SizeBelow
+  (True, _, False, _) => SizeAbove
+  (True, maxA, True, maxB) =>
+    if maxA < maxB
+      then let (a', _, b', _) = cancelBothMax a b in if allProperlyDivide a' b' then SizeBelow else SizeApart
+      else SizeApart
+
+||| Two works compared lexicographically on `(terms, univariate degree profile)`.
 export
 workOrder : Work -> Work -> SizeOrder
-workOrder (MkWork a) (MkWork b) = case cancelBothMax a b of
-  ([], _, [], _) => SizeSame
-  ([], _, (_ :: _), _) => SizeBelow
-  ((_ :: _), _, [], _) => SizeAbove
-  (a', maxA, b', maxB) => case compare maxA maxB of
-    LT => if allProperlyDivide a' b' then SizeBelow else SizeApart
-    GT => if allProperlyDivide b' a' then SizeAbove else SizeApart
-    EQ => SizeApart
+workOrder (MkWork a pa) (MkWork b pb) = case maxWorkOrder a b of
+  SizeBelow => SizeBelow
+  SizeAbove => SizeAbove
+  SizeApart => SizeApart
+  SizeSame => case compareProfile pa pb of
+    LT => SizeBelow
+    GT => SizeAbove
+    EQ => SizeSame
+
+||| Work `a` is asymptotically less than work `b` (strictly below in `workOrder`).
+export
+workBelow : Work -> Work -> Bool
+workBelow a b = case workOrder a b of
+  SizeBelow => True
+  _ => False
+
+||| Bellman-sound dominance verdict between two works: `WorkDomBelow` means `a` strictly beats `b` in every parent
+||| context (`max(a) <= max(b)` and `profile(a) < profile(b)`), `WorkDomSame` means equal profile and `max(a) <= max(b)`
+||| (falls through to counts/tieBreak), and `WorkDomNot` means `a` cannot dominate `b`.
+public export
+data WorkDom = WorkDomBelow | WorkDomSame | WorkDomNot
+
+export
+workDomCheck : Work -> Work -> WorkDom
+workDomCheck (MkWork a pa) (MkWork b pb) = case maxWorkDomOrder a b of
+  SizeBelow => case compareProfile pa pb of
+    LT => WorkDomBelow
+    EQ => WorkDomSame
+    GT => WorkDomNot
+  SizeSame => case compareProfile pa pb of
+    LT => WorkDomBelow
+    EQ => WorkDomSame
+    GT => WorkDomNot
+  _ => WorkDomNot
 
 ||| Two row counts compared: one product of sizes by its count, a proper divisor below, else apart.
 export
 sizedOrder : Monomial -> Monomial -> SizeOrder
 sizedOrder a b = case compare a.deg b.deg of
-  EQ => if a.sizes == b.sizes then (case compare a.count b.count of
-                                      LT => SizeBelow
-                                      EQ => SizeSame
-                                      GT => SizeAbove)
+  EQ => if eqDegreeList a.sizes b.sizes then (case compare a.count b.count of
+                                       LT => SizeBelow
+                                       EQ => SizeSame
+                                       GT => SizeAbove)
         else SizeApart
   LT => if properSub a.sizes b.sizes then SizeBelow else SizeApart
   GT => if properSub b.sizes a.sizes then SizeAbove else SizeApart
@@ -1547,6 +1717,16 @@ inKeyOrderOf rg o i so e keys =
 ||| outside itself, from the outer side's output); a hash join only
 ||| with a hashable equi-join key; a merge join only with a mergeable one whose order both sides deliver; a plain merge
 ||| join only over a restorable inner scan.
+||| Whether a join plan is a bare scan of a `MaterializedCte` fence: PostgreSQL 19 never places a `Materialize` node
+||| above a `CteScan` (`AS MATERIALIZED` is already materialized in a tuplestore), so `NESTED_LOOP_MATERIALIZE` over
+||| it cannot be enforced (`pg_plan_advice` reports `"matched, failed"`).
+export
+isMaterializedCteScan : (rg : JoinRegion {r} ip fv n) -> JoinPlan {r} rg -> Bool
+isMaterializedCteScan rg (Scan rel _) = case (index rel rg.rels).source of
+  FencedRel sig _ => sig.kind == MaterializedCte
+  _ => False
+isMaterializedCteScan _ _ = False
+
 export
 methodViable : (rg : JoinRegion {r} ip fv n) -> JoinMethod -> JoinShape -> JoinPlan {r} rg -> JoinPlan {r} rg -> Bool
 methodViable rg m sh o i =
@@ -1557,7 +1737,7 @@ methodViable rg m sh o i =
    in if andB (sh == ShapeSemiUniqueInner) probed then False else case m of
         NestedLoopPlain => True
         NestedLoopMemoize => andB probed (andB hashOk (subsetOf params (outputRels o)))
-        NestedLoopMaterialize => not probed
+        NestedLoopMaterialize => andB (not probed) (not (isMaterializedCteScan rg i))
         HashJoin => andB (not probed) hashOk
         MergeJoinMaterialize => andB (not probed) (andB hashOk (isOrdered across))
         MergeJoinPlain => andB (not probed) (andB hashOk (andB (restorableInner rg i) (isOrdered across)))

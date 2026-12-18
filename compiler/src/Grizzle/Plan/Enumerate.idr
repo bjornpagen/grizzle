@@ -181,6 +181,7 @@ record Cand {0 r : Roster} {0 s : CheckedSchema} {0 ip : IndexPlan s} {0 n : Nat
   outRels : RelSet n
   rows : CardBound
   sized : Monomial
+  sizedHash : Integer
   ordering : List (SortKey n)
   ordMask : Integer
   restorable : Bool
@@ -192,6 +193,7 @@ record Cand {0 r : Roster} {0 s : CheckedSchema} {0 ip : IndexPlan s} {0 n : Nat
   fenceChoice : List (Nat, Nat)
 
 -- Bitmask of interesting orders that `ord` delivers (each interesting order is non-empty, so [] maps to 0).
+export
 orderMaskOf : List (List (SortKey n)) -> List (SortKey n) -> Integer
 orderMaskOf _ [] = 0
 orderMaskOf ints ord = go 0 0 ints
@@ -219,6 +221,7 @@ fencedCost rows i k f j fc =
 ||| seek's shape and the index columns after its bound prefix (those the access delivers in order: a longer prefix bound,
 ||| fewer rows); a read of the relation whole, by a sequential scan or the walk of any index, its relation's place alone
 ||| (the same rows, one size).
+export
 degreeOf : Fin n -> Access {r} ip n source -> Degree
 degreeOf i a = case a.scan of
   IndexScan ts => if ts.shape == IndexWalk then whole else ScanDegree (finToNat i) (S (elemToNat ts.member)) (shapeNumber ts.shape) (length a.order)
@@ -249,7 +252,7 @@ leafCand rg ints fenceAlts i k =
       rest = restorableInner rg plan
       ld = MkLead a.needs (isTrigramAccess a || not (isBounded a.visits))
       s1 = single i
-      mk = \sz, c, ch => MkCand plan s1 a.needs noRels s1 rows sz a.order om rest ld pk c ch
+      mk = \sz, c, ch => MkCand plan s1 a.needs noRels s1 rows sz (hashSizes sz.sizes) a.order om rest ld pk c ch
    in case ra.rel.source of
         FencedRel _ f => let fcs = index f fenceAlts in
           zipWith (\j, fc => mk (monomialOf (FenceRows (finToNat f) j) rows) (fencedCost rows i k (finToNat f) j fc) [(finToNat f, j)])
@@ -411,7 +414,8 @@ joinWithRows rows m sh o i =
                     (_, ShapeSemiUniqueOuter) => (the (List (SortKey n)) [], the Integer 0)
                     _ => (o.ordering, o.ordMask)
       pk = JoinKey (methodCost m) (shapeCode sh.shape) o.planKey i.planKey
-   in MkCand plan s params consumed outRels rows (sizedOf sh.shape) ord om False o.lead pk
+      sz = sizedOf sh.shape
+   in MkCand plan s params consumed outRels rows sz (hashSizes sz.sizes) ord om False o.lead pk
         (joinCost pk m sh.shape probed rows o i) (o.fenceChoice ++ i.fenceChoice)
   where
     -- its rows over the work's sizes: an inner join's both sides' (each inner row per outer row, or the product of
@@ -463,6 +467,7 @@ interestingOrders rg =
                         NoEquiKeys => []) rg.edges
 
 -- Lexicographic comparison of the five tie-breaking counts without intermediate list allocation.
+export
 compareCostTail : PlanCost -> PlanCost -> Ordering
 compareCostTail x y =
   thenCompare (compare x.unboundedPasses y.unboundedPasses)
@@ -489,11 +494,10 @@ costDominates : PlanCost -> PlanCost -> Bool
 costDominates x y =
   if growthRank x.growth > growthRank y.growth then False
   else if compareBound x.worstRows y.worstRows == GT then False
-  else case workOrder x.work y.work of
-    SizeBelow => True
-    SizeAbove => False
-    SizeApart => False
-    SizeSame => case compareCostTail x y of
+  else case workDomCheck x.work y.work of
+    WorkDomBelow => True
+    WorkDomNot => False
+    WorkDomSame => case compareCostTail x y of
       LT => True
       GT => False
       EQ => not (compareKey x.tieBreak y.tieBreak == GT)
@@ -509,18 +513,18 @@ substitutesInBucket a b =
 dominates : {0 rg : JoinRegion {r} ip fv n} -> Cand {r} rg -> Cand {r} rg -> Bool
 dominates a b =
   if growthRank a.cost.growth > growthRank b.cost.growth then False
+  else if a.sized.deg > b.sized.deg then False
+  else if a.sized.deg == b.sized.deg && (a.sizedHash /= b.sizedHash || a.sized.count > b.sized.count) then False
   else if compareBound a.cost.worstRows b.cost.worstRows == GT then False
-  else case sizedOrder a.sized b.sized of
-    SizeAbove => False
-    SizeApart => False
-    _ => case workOrder a.cost.work b.cost.work of
-      SizeBelow => True
-      SizeAbove => False
-      SizeApart => False
-      SizeSame => case compareCostTail a.cost b.cost of
-        LT => True
-        GT => False
-        EQ => not (compareKey a.cost.tieBreak b.cost.tieBreak == GT)
+  else if a.sized.deg == b.sized.deg && not (eqDegreeList a.sized.sizes b.sized.sizes) then False
+  else if a.sized.deg < b.sized.deg && not (properSub a.sized.sizes b.sized.sizes) then False
+  else case workDomCheck a.cost.work b.cost.work of
+    WorkDomBelow => True
+    WorkDomNot => False
+    WorkDomSame => case compareCostTail a.cost b.cost of
+      LT => True
+      GT => False
+      EQ => not (compareKey a.cost.tieBreak b.cost.tieBreak == GT)
 
 -- Frontier for one subset, bucketed by (params, consumed): candidates in distinct buckets can never substitute.
 BucketTable : {0 r : Roster} -> {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> {0 fv, n : Nat} -> (0 rg : JoinRegion {r} ip fv n) -> Type
@@ -623,7 +627,7 @@ combinePair rg (m, rc0) (s1, s2) =
           then keepBestInBucket b1 (joinWithRows rows NestedLoopMemoize sh o i)
           else b1
       else
-        let b2 = keepBestInBucket b1 (joinWithRows rows NestedLoopMaterialize sh o i) in
+        let b2 = if isMaterializedCteScan rg i.plan then b1 else keepBestInBucket b1 (joinWithRows rows NestedLoopMaterialize sh o i) in
         if not hashOk then b2
         else
           let b3 = keepBestInBucket b2 (joinWithRows rows HashJoin sh o i)
@@ -682,10 +686,20 @@ combinePair rg (m, rc0) (s1, s2) =
 pairSize : {n : Nat} -> (RelSet n, RelSet n) -> Nat
 pairSize p = setSize (union (fst p) (snd p))
 
+-- Drop parameterized leaf accesses of a single relation when an unparameterized bounded (<= OOutputSeek) access of
+-- the same relation already dominates them on every frontier property: removing parameters only widens legal join
+-- orders and can never worsen join growth when the unparameterized access is bounded and at most OOutputSeek.
+pruneDominatedParamLeaves : {0 rg : JoinRegion {r} ip fv n} -> List (Cand {r} rg) -> List (Cand {r} rg)
+pruneDominatedParamLeaves cs =
+  let unparam = filter (\c => isNone c.params && isBounded c.rows && growthRank c.cost.growth <= growthRank OOutputSeek) cs in
+  case unparam of
+    [] => cs
+    _ => filter (\c => isNone c.params || not (any (\u => substitutesInBucket u c && dominates u c) unparam)) cs
+
 dphypBuckets : {n : Nat} -> (rg : JoinRegion {r} ip fv n) -> Vect fv (List PlanCost) -> TotalMap Integer (BucketTable {r} rg)
 dphypBuckets rg fenceAlts =
   let ints = interestingOrders rg
-      start = foldl (\m, i => insertMap (setKey (single i)) (foldl insertCand emptyMap (leafCands rg ints fenceAlts i)) m)
+      start = foldl (\m, i => insertMap (setKey (single i)) (foldl insertCand emptyMap (pruneDominatedParamLeaves (leafCands rg ints fenceAlts i))) m)
                     emptyMap (everyRel n)
       pairs = sortBy (\a, b => compare (pairSize a) (pairSize b)) (csgCmpPairs rg)
    in fst (foldl (combinePair rg) (start, emptyMap) pairs)
@@ -1106,7 +1120,11 @@ groundedLateral rg cl c bs =
 buildFence : {n, m, k, lv : Nat} -> (perRow : Bool) -> JoinRegion {r} ip fv n -> List (Cluster n) -> Vect m (Cluster n) -> Vect n (Fin m) -> (Fin fv -> Fin lv)
              -> PlanName -> Vect k (Fin n) -> Either FenceRefusal (Built {r} ip lv m)
 buildFence {r} perRow rg cl cs land lift nm ms =
-  case traverse innerRel ms of
+  let f = form
+      provs = providersOf f
+      knd = kindOf f
+      inl = inlinedOf f in
+  case traverse (innerRel f provs) ms of
     Left why => Left why
     Right rels => case the (Either FenceRefusal (as : List (Attribute r) ** HeadingCheck r as)) (map (\as => (as ** mkHeading as)) (map concat (traverse exposedAttributes (shown rels)))) of
      Left why => Left why
@@ -1114,14 +1132,14 @@ buildFence {r} perRow rg cl cs land lift nm ms =
      Right (_ ** HeadingOk heading _) =>
       case ( traverse (reEdge into (restrictTo ms) c) within
            , traverse (\l => map (MkLocalPred l.pred) (into l.rel)) (filter (\l => member l.rel c) rg.locals)
-           , applied ) of
+           , appliedOf f ) of
         (Left why, _, _) => Left why
         (_, Left why, _) => Left why
         (_, _, Left why) => Left why
         (Right inner, Right own, Right (probing, testing)) =>
           let region = MkJoinRegion
                          heading
-                         (\s, p => rg.rowsOf (mapSet (\j => index j ms) s) (union (mapSet (\j => index j ms) p) providers))
+                         (\s, p => rg.rowsOf (mapSet (\j => index j ms) s) (union (mapSet (\j => index j ms) p) provs))
                          rels (inner ++ testing) (own ++ probing) [] [] [] AllRows BagRows
               exposes = concatMap exposedOf (shown rels)
            in case checkBool (k <= joinProblemCap) of
@@ -1129,8 +1147,8 @@ buildFence {r} perRow rg cl cs land lift nm ms =
                 IsTrue fits => case members (without (allRels k) (reached rels)) of
                   -- no plan of the fence's region starts anywhere: refused here, never an empty frontier
                   (u :: us) => Left (FenceUngrounded (map (\j => finToNat (index j ms)) (u :: us)))
-                  [] => Right (MkBuilt (MkFence kind nm (RegionBody region fits) exposes) (landSet cs providers)
-                                       (rg.rowsOf c providers) inlined reference)
+                  [] => Right (MkBuilt (MkFence knd nm (RegionBody region fits) exposes) (landSet cs provs)
+                                       (rg.rowsOf c provs) inl (referenceOf f provs))
   where
     c : RelSet n
     c = fromMembers (toList ms)
@@ -1189,38 +1207,34 @@ buildFence {r} perRow rg cl cs land lift nm ms =
         Missing => probed [b]
       es => probed es
 
-    kind : FenceKind
-    kind = case form of
-      TestedForm _ _ _ => TestedOffsetZero
-      LateralForm _ => LateralOffsetZero
-      GroundedLateralForm _ _ => LateralOffsetZero
-      MaterializedForm => MaterializedCte
+    kindOf : FenceForm {r} n -> FenceKind
+    kindOf (TestedForm _ _ _) = TestedOffsetZero
+    kindOf (LateralForm _) = LateralOffsetZero
+    kindOf (GroundedLateralForm _ _) = LateralOffsetZero
+    kindOf MaterializedForm = MaterializedCte
 
     -- every relation outside the cluster an access of its relations reads
     readOutside : RelSet n
     readOutside = readOutsideOf rg c
 
-    providers : RelSet n
-    providers = case form of
-      TestedForm _ outer _ => union (sideSet outer) readOutside
-      LateralForm ps => foldl (\acc, p => union acc p.outside) noRels (forget ps)
-      GroundedLateralForm provs _ => provs
-      MaterializedForm => noRels
+    providersOf : FenceForm {r} n -> RelSet n
+    providersOf (TestedForm _ outer _) = union (sideSet outer) readOutside
+    providersOf (LateralForm ps) = foldl (\acc, p => union acc p.outside) noRels (forget ps)
+    providersOf (GroundedLateralForm provs _) = provs
+    providersOf MaterializedForm = noRels
 
-    inlined : List (PredRef r)
-    inlined = case form of
-      TestedForm _ _ p => [p]
-      LateralForm ps => concatMap (\p => edgePreds p.edge) (forget ps)
-      GroundedLateralForm _ ies => concatMap edgePreds ies
-      MaterializedForm => []
+    inlinedOf : FenceForm {r} n -> List (PredRef r)
+    inlinedOf (TestedForm _ _ p) = [p]
+    inlinedOf (LateralForm ps) = concatMap (\p => edgePreds p.edge) (forget ps)
+    inlinedOf (GroundedLateralForm _ ies) = concatMap edgePreds ies
+    inlinedOf MaterializedForm = []
 
     -- the parent's reference to the fence at its position there
-    reference : Fin m -> List (Edge {r} m)
-    reference pos = case form of
-      TestedForm j outer _ => [LateralEdge j (MkSide (index outer.first land) (landSet cs providers)) (MkSide pos noRels)]
-      LateralForm _ => map (\p => LateralEdge JoinInner (MkSide p noRels) (MkSide pos noRels)) (members (landSet cs providers))
-      GroundedLateralForm _ _ => map (\p => LateralEdge JoinInner (MkSide p noRels) (MkSide pos noRels)) (members (landSet cs providers))
-      MaterializedForm => []
+    referenceOf : FenceForm {r} n -> RelSet n -> Fin m -> List (Edge {r} m)
+    referenceOf (TestedForm j outer _) provs pos = [LateralEdge j (MkSide (index outer.first land) (landSet cs provs)) (MkSide pos noRels)]
+    referenceOf (LateralForm _) provs pos = map (\p => LateralEdge JoinInner (MkSide p noRels) (MkSide pos noRels)) (members (landSet cs provs))
+    referenceOf (GroundedLateralForm _ _) provs pos = map (\p => LateralEdge JoinInner (MkSide p noRels) (MkSide pos noRels)) (members (landSet cs provs))
+    referenceOf MaterializedForm _ _ = []
 
     -- whether predicate `p` reads a column of relation `i`
     readsOf : PredRef r -> Fin n -> Bool
@@ -1250,25 +1264,24 @@ buildFence {r} perRow rg cl cs land lift nm ms =
 
     -- the boundary predicates a lateral or tested fence applies inside itself: a lateral fence's on the relation each
     -- probes, a grounded lateral fence's on its touched relations, a tested fence's its test
-    applied : Either FenceRefusal (List (LocalPred {r} k), List (Edge {r} k))
-    applied = case form of
-      TestedForm _ _ p => testInside p
-      LateralForm ps =>
-        map (\ls => (concat ls, [])) (traverse (\p => map (\j => map (\q => MkLocalPred q j) (edgePreds p.edge)) (into p.inside))
-                                               (forget ps))
-      GroundedLateralForm _ ies =>
-        map (\ls => (concatMap fst ls, concatMap snd ls)) (traverse inlineEdge ies)
-      MaterializedForm => Right ([], [])
+    appliedOf : FenceForm {r} n -> Either FenceRefusal (List (LocalPred {r} k), List (Edge {r} k))
+    appliedOf (TestedForm _ _ p) = testInside p
+    appliedOf (LateralForm ps) =
+      map (\ls => (concat ls, [])) (traverse (\p => map (\j => map (\q => MkLocalPred q j) (edgePreds p.edge)) (into p.inside))
+                                             (forget ps))
+    appliedOf (GroundedLateralForm _ ies) =
+      map (\ls => (concatMap fst ls, concatMap snd ls)) (traverse inlineEdge ies)
+    appliedOf MaterializedForm = Right ([], [])
 
-    keepAccess : Access {r} ip n source -> Bool
-    keepAccess a = subsetOf a.needs (union c providers)
+    keepAccess : RelSet n -> Access {r} ip n source -> Bool
+    keepAccess provs a = subsetOf a.needs (union c provs)
 
-    innerRel : Fin n -> Either FenceRefusal (RegionRel {r} ip lv k)
-    innerRel i =
+    innerRel : FenceForm {r} n -> RelSet n -> Fin n -> Either FenceRefusal (RegionRel {r} ip lv k)
+    innerRel f provs i =
       let rr = index i rg.rels
-       in case form of
+       in case f of
             TestedForm _ _ _ => reRel lift into (restrictTo ms) rr rr.accesses
-            _ => case neFromList (filter keepAccess (neToList rr.accesses)) of
+            _ => case neFromList (filter (keepAccess provs) (neToList rr.accesses)) of
               HasElements kept => reRel lift into (restrictTo ms) rr kept
               EmptyList => Left (NoAccessInsideFence (finToNat i))
 
@@ -1351,16 +1364,29 @@ roundOver {r} firstName rg done cl cs =
                                Alone _ => False) cl
 
     ||| A landed hyperedge whose sides meet in one fence keeps only the right side's relations on the right, so it still
-    ||| connects (its predicate is applied where all its relations meet).
+    ||| connects (its predicate is applied where all its relations meet). Symmetric edges (`CrossEdge`, `InnerEdge`) whose
+    ||| left side landed inside their right side trim the right side instead; a `CrossEdge` whose two sides landed on the
+    ||| same multi-cluster set splits its first cluster from the rest to preserve connectivity with disjoint sides.
     apart : Edge {r} m -> Either FenceRefusal (Edge {r} m)
     apart e = case sideOf (without e.left e.right) of
-      Missing => Left (EdgeSidesMet (map (.ord) (edgePreds e)))
       Found l => Right (case e of
         InnerEdge _ rg p k => InnerEdge l rg p k
         SemiEdge _ rg p k => SemiEdge l rg p k
         AntiEdge _ rg p k => AntiEdge l rg p k
         LateralEdge k _ rg => LateralEdge k l rg
         CrossEdge _ rg => CrossEdge l rg)
+      Missing => case e of
+        CrossEdge l _ => case sideOf (without e.right e.left) of
+          Found rg => Right (CrossEdge l rg)
+          Missing => case sideOf (without e.left (single l.first)) of
+            Found rest => Right (CrossEdge (MkSide l.first noRels) rest)
+            Missing => Left (EdgeSidesMet [])
+        InnerEdge l _ p k => case sideOf (without e.right e.left) of
+          Found rg => Right (InnerEdge l rg p k)
+          Missing => case sideOf (without e.left (single l.first)) of
+            Found rest => Right (InnerEdge (MkSide l.first noRels) rest p NoEquiKeys)
+            Missing => Left (EdgeSidesMet (map (.ord) (edgePreds e)))
+        _ => Left (EdgeSidesMet (map (.ord) (edgePreds e)))
 
     singletonLocal : LocalPred {r} n -> Bool
     singletonLocal l = any (\c => case c of
