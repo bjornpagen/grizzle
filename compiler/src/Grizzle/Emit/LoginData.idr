@@ -94,6 +94,8 @@ programJson p = case p.shape of
                                 , ("refusals", JArray (map refusalJson rs)), ("footprint", footprintJson p.input fp) ])
   SnapshotCase bs _ =>
     JObject (header "Snapshot" p ++ [("bodies", JArray (map body (forget bs)))])
+  RoleSnapshotCase _ calls =>
+    JObject (header "RoleSnapshot" p ++ [("calls", JObject (map (\(r, bs) => (r.userNameText, JArray (map body (forget bs)))) (mapToList calls)))])
   where
     body : BodySpec ev k -> Json
     body b = JObject [ ("name", JString (keyText b.bodyKey)), ("cardinality", cardinalityJson b.cardinality), ("children", JArray (childrenJson b.children))

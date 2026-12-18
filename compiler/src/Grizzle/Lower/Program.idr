@@ -640,6 +640,23 @@ readWiresAt cs admitted at =
       Found (_, _, pws, rws) => Found (pws, rws)
       Missing => Missing
 
+isImportedOcc : {0 r : Roster} -> {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> Occurrence {r} p -> Bool
+isImportedOcc o = case o.owner of
+  Imported _ => True
+  _ => False
+
+mutual
+  childHasImport : {0 r : Roster} -> {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> PlannedChild {r} p -> Bool
+  childHasImport (MkPlannedChild _ _ _ _ _ _ occs _ _ grand) =
+    any isImportedOcc occs || childrenHaveImport grand
+
+  childrenHaveImport : {0 r : Roster} -> {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> List (PlannedChild {r} p) -> Bool
+  childrenHaveImport [] = False
+  childrenHaveImport (c :: cs) = childHasImport c || childrenHaveImport cs
+
+readHasImport : {0 r : Roster} -> {0 s : CheckedSchema} -> {0 v : PolicyViews r} -> {0 p : IndexPlan s} -> PlannedRead {r} v p -> Bool
+readHasImport pr = any isImportedOcc (readOccurrences pr) || childrenHaveImport (readChildren pr)
+
 ||| A planned read lowered: its parameters (the planner's `$n`, Plan.Catalogue's readParams), result type and
 ||| cardinality are the read the planner planned (its ReadIR, carried by the PlannedRead), never looked up again.
 lowerRead : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {p : IndexPlan cs} -> AdmittedPrograms cs -> WireEnv (rosterOf (envOf cs)) -> RootName -> CatalogRender (rosterOf (envOf cs))
@@ -655,7 +672,7 @@ lowerRead cs admitted env root cr pr =
         andThen (gateOf r.readGates) (\(gate, adm) =>
           let cols = map (\a => MkColumn (attrNameText a.attributeName) (sqlTypeOf env.speller ns a.attributeTy)) h.attributes
               roles = mapFromList (map (\p => ((readPrincipal p).declName.name, ())) (neToList (readProofs pr)))
-              imports = any (\o => case o.owner of { Imported _ => True; _ => False }) (readOccurrences pr) in
+              imports = readHasImport pr in
           case readPage pr of
             NoPage =>
               andThen (preparedFor members cols wholeRoot (readParams pr) (readPrinted pr)) (\prepared =>
@@ -720,39 +737,73 @@ lowerRead cs admitted env root cr pr =
             NotScalar kind => notYet (readIR pr).readAt (PageOrderOfNonScalar kind)
           Missing => ice (Missed (LookupMember MColumn WholeInstallation))
 
-||| A snapshot lowered: each body's planned read, found by the body's node among the planned reads, lowered as a read is
+||| One body of a snapshot lowered: shared across every serving principal when it reads no imported relation, or one
+||| BodySpec per principal when it reads an imported relation (each principal through its own barrier view).
+data LoweredBody : (0 ev : Evidence) -> Nat -> Type where
+  SharedBody : BodySpec ev k -> List UserName -> LoweredBody ev k
+  PerRoleBody : TotalMap UserName (BodySpec ev k) -> LoweredBody ev k
+
+||| A snapshot lowered: each body's planned reads, found by the body's node among the planned reads, lowered as a read is
 ||| (lowerRead: its statement, its children and its rows' wires), over the snapshot's one input (every body's members
-||| are its parameters', the same list), its roles the principals its first body was proved for (every body is served
-||| by the principals that read the snapshot, and proved for each). A snapshot runs ungated, so a body that inherits a
-||| gate is refused until a snapshot states its gates (GatedSnapshotBody).
+||| are its parameters', the same list). When no body reads an imported relation, every principal shares one
+||| SnapshotCase; when any body reads an imported relation, Plan.Catalogue planned that body once per principal over
+||| that principal's barrier views, and the snapshot lowers to RoleSnapshotCase holding each principal's own bodies
+||| (every local body shared, every imported body resolved to that principal's barrier view). A snapshot runs ungated,
+||| so a body that inherits a gate is refused until a snapshot states its gates (GatedSnapshotBody).
 lowerSnapshot : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {p : IndexPlan cs} -> AdmittedPrograms cs -> WireEnv (rosterOf (envOf cs))
              -> RootName -> CatalogRender (rosterOf (envOf cs)) -> List (PlannedRead {r = rosterOf (envOf cs)} v p) -> AdmittedSnapshot cs -> Outcome (ProgramSpec (installationEvidence rp))
 lowerSnapshot cs admitted env root cr planned a =
   let path = declPath (envOf cs) (snapshotDecl a)
       MkNonEmpty b0 bs = snapshotBodies a in
-  andThen (lowered b0) (\(n0, first, pr0) =>
-  andThen (spec0 n0 first) (\body0 =>
-  andThen (traverseO (\b => andThen (lowered b) (\(n, spec, _) => bodyAt first n spec)) bs) (\rest =>
-    let bodies = body0 ::: rest in
-    Done (MkProgramSpec path (readRef pr0).digest path.declName.name.userNameText first.input
-            (map (\x => (x.bodyKey, x.cardinality `delivering` x.output)) (forget bodies)) Columns varlenaMax
-            (SnapshotCase bodies (mapFromList (map (\r => (r, ())) (roleNames first)))) Ungated Open))))
+  andThen (loweredBody b0) (\(n0, pr0, specs0) =>
+  let first = fst (head specs0) in
+  andThen (classifyBody first n0 specs0) (\lb0 =>
+  andThen (traverseO (\b => andThen (loweredBody b) (\(n, _, specs) => classifyBody first n specs)) bs) (\lbs =>
+    let allRoles = rolesOf lb0 in
+    case allRoles of
+      [] => ice (WasEmpty (EmptyOf MPrincipal) (SubjectDecl path))
+      r0 :: rs =>
+        if any (\lb => rolesOf lb /= allRoles) lbs
+          then ice (Disagreed AdmissionAccess (SubjectDecl path))
+          else case allShared (lb0 ::: lbs) of
+            Just bodies =>
+              Done (MkProgramSpec path (readRef pr0).digest path.declName.name.userNameText first.input
+                      (map (\x => (x.bodyKey, x.cardinality `delivering` x.output)) (forget bodies)) Columns varlenaMax
+                      (SnapshotCase bodies (mapFromList (map (\r => (r, ())) (r0 :: rs)))) Ungated Open)
+            Nothing =>
+              andThen (traverseO (\r => mapOutcome (\rbs => (r, rbs)) (bodiesFor r (lb0 ::: lbs))) (r0 :: rs)) (\roleCalls =>
+                case roleCalls of
+                  [] => ice (WasEmpty (EmptyOf MPrincipal) (SubjectDecl path))
+                  (_, firstBodies) :: _ =>
+                    let shapes = map bodyShape firstBodies in
+                    Done (MkProgramSpec path (readRef pr0).digest path.declName.name.userNameText first.input
+                            (map (\x => (x.bodyKey, x.cardinality `delivering` x.output)) (forget firstBodies)) Columns varlenaMax
+                            (RoleSnapshotCase shapes (mapFromList roleCalls)) Ungated Open)))))
   where
     delivering : Cardinality -> List (PropKey, Wire) -> Wire
     delivering Many out = Array (Record out)
     delivering AtLeastOne out = Array (Record out)
     delivering One out = Record out
 
-    -- A body's planned read (by its node) lowered as a read, with its name and the planned read.
-    lowered : (IdentName, ReadIR (rosterOf (envOf cs)), List (ParamWire (rosterOf (envOf cs))), List (Attribute (rosterOf (envOf cs)), WireFacts))
-           -> Outcome (IdentName, ProgramSpec (installationEvidence rp), PlannedRead {r = rosterOf (envOf cs)} v p)
-    lowered (n, ir, _, _) = case findFirst (\pr => (readIR pr).readAt == ir.readAt) planned of
-      Missing => ice (Missed (LookupDecl (declPath (envOf cs) (snapshotDecl a))))
-      Found pr => andThen (lowerRead {rp} cs admitted env root cr pr) (\(spec, imports) =>
-        case (imports, spec.gate) of
-          (True, _) => notYet ir.readAt SnapshotBodyOfImport
-          (_, GatedBy _) => notYet ir.readAt GatedSnapshotBody
-          (False, Ungated) => Done (n, spec, pr))
+    isGated : ProgramSpec (installationEvidence rp) -> Bool
+    isGated spec = case spec.gate of
+      GatedBy _ => True
+      Ungated => False
+
+    -- Every planned read of one body (by its node) lowered as a read: one entry for a body reading no import, or one
+    -- entry per serving principal for a body reading an import (Plan.Catalogue.planReady).
+    loweredBody : (IdentName, ReadIR (rosterOf (envOf cs)), List (ParamWire (rosterOf (envOf cs))), List (Attribute (rosterOf (envOf cs)), WireFacts))
+               -> Outcome (IdentName, PlannedRead {r = rosterOf (envOf cs)} v p, List1 (ProgramSpec (installationEvidence rp), Bool))
+    loweredBody (n, ir, _, _) = case filter (\pr => (readIR pr).readAt == ir.readAt) planned of
+      [] => ice (Missed (LookupDecl (declPath (envOf cs) (snapshotDecl a))))
+      pr0 :: prs =>
+        andThen (traverseO (\pr => lowerRead {rp} cs admitted env root cr pr) (pr0 :: prs)) (\specs =>
+          case specs of
+            [] => ice (Missed (LookupDecl (declPath (envOf cs) (snapshotDecl a))))
+            s0 :: ss =>
+              if any (isGated . fst) (s0 :: ss)
+                then notYet ir.readAt GatedSnapshotBody
+                else Done (n, pr0, s0 ::: ss))
 
     -- A lowered body as its snapshot's body over the members `ms`: its read's case, its statement and children
     -- carried to `ms` (the same members, the same list) by its members' length.
@@ -765,8 +816,45 @@ lowerSnapshot cs admitted env root cr planned a =
     -- Check.Program refused a paged body at its node.
     bodyAt _ _ spec = ice (Disagreed AdmissionAccess (SubjectDecl spec.programPath))
 
-    spec0 : IdentName -> (first : ProgramSpec (installationEvidence rp)) -> Outcome (BodySpec (installationEvidence rp) (length first.input))
-    spec0 n first = bodyAt first n first
+    classifyBody : (first : ProgramSpec (installationEvidence rp)) -> IdentName -> List1 (ProgramSpec (installationEvidence rp), Bool)
+                -> Outcome (LoweredBody (installationEvidence rp) (length first.input))
+    classifyBody first n ((spec, False) ::: []) =
+      mapOutcome (\b => SharedBody b (roleNames spec)) (bodyAt first n spec)
+    classifyBody first n specs =
+      let path = declPath (envOf cs) (snapshotDecl a) in
+      andThen (traverseO one (forget specs)) (\pairs =>
+        let m = mapFromList pairs in
+        if length (mapKeys m) == length pairs
+          then Done (PerRoleBody m)
+          else ice (TwoWhereOne TwiceArtifact (SubjectDecl path)))
+      where
+        one : (ProgramSpec (installationEvidence rp), Bool) -> Outcome (UserName, BodySpec (installationEvidence rp) (length first.input))
+        one (spec, _) = case roleNames spec of
+          [r] => mapOutcome (\b => (r, b)) (bodyAt first n spec)
+          _ => ice (TwoWhereOne TwiceArtifact (SubjectDecl (declPath (envOf cs) (snapshotDecl a))))
+
+    rolesOf : LoweredBody (installationEvidence rp) k -> List UserName
+    rolesOf (SharedBody _ rs) = rs
+    rolesOf (PerRoleBody m) = mapKeys m
+
+    allShared : List1 (LoweredBody (installationEvidence rp) k) -> Maybe (List1 (BodySpec (installationEvidence rp) k))
+    allShared (SharedBody b0 _ ::: rest) = map (b0 :::) (go rest)
+      where
+        go : List (LoweredBody (installationEvidence rp) k) -> Maybe (List (BodySpec (installationEvidence rp) k))
+        go [] = Just []
+        go (SharedBody b _ :: more) = map (b ::) (go more)
+        go (PerRoleBody _ :: _) = Nothing
+    allShared (PerRoleBody _ ::: _) = Nothing
+
+    bodyFor : UserName -> LoweredBody (installationEvidence rp) k -> Outcome (BodySpec (installationEvidence rp) k)
+    bodyFor _ (SharedBody b _) = Done b
+    bodyFor r (PerRoleBody m) = case lookupMap r m of
+      Found b => Done b
+      Missing => ice (Missed (LookupDecl (declPath (envOf cs) (snapshotDecl a))))
+
+    bodiesFor : UserName -> List1 (LoweredBody (installationEvidence rp) k) -> Outcome (List1 (BodySpec (installationEvidence rp) k))
+    bodiesFor r (x ::: xs) =
+      andThen (bodyFor r x) (\b => mapOutcome (b :::) (traverseO (bodyFor r) xs))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The installation's grizzle roles and logins
@@ -2591,6 +2679,8 @@ referencedSchemaUsage root userSchemas roles programs bundledWriters claims exis
             RoleReadCase _ calls => map (\(_, sp) => sp.statement) (mapToList calls)
             PageCase form kids _ => pageStmts form ++ childrenStmts kids
             SnapshotCase bodies _ => concatMap (\b => b.prepared.statement :: childrenStmts b.children) (forget bodies)
+            RoleSnapshotCase _ calls =>
+              concatMap (\(_, bodies) => concatMap (\b => b.prepared.statement :: childrenStmts b.children) (forget bodies)) (mapToList calls)
             WriteCase rs _ _ _ calls => map (\(_, sp) => sp.statement) (mapToList calls) ++ refusalStmts rs
             LoadCase _ rs _ _ calls => map (\(_, sp) => sp.statement) (mapToList calls) ++ refusalStmts rs in
       concatMap stmtSchemas stmts ++ admissionSchemas p.admission

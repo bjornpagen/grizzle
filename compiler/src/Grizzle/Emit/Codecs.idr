@@ -1186,6 +1186,16 @@ record CallFootprint (k : Nat) where
   fixed : Nat
   perRow : List (Fin k, Nat)
 
+||| A snapshot's body as its rows decode: its field of the snapshot's result, its cardinality, its rows' wires and its
+||| children's shapes (shared across every role of a per-role snapshot).
+public export
+record BodyShape where
+  constructor MkBodyShape
+  bodyKey : PropKey
+  cardinality : Cardinality
+  output : List (PropKey, Wire)
+  children : List ChildShape
+
 ||| A snapshot's body as its module states it: its field of the snapshot's result, its read's cardinality, statement (over
 ||| the snapshot's whole input) and children, as a read's case holds them, and its rows' wires. Every body runs in the
 ||| snapshot's one transaction, at one snapshot.
@@ -1197,6 +1207,11 @@ record BodySpec (0 ev : Evidence) (k : Nat) where
   prepared : PreparedSpec ev k WholeInput
   children : List (ChildSpec ev k)
   output : List (PropKey, Wire)
+
+||| A snapshot body's shape (field, cardinality, output wires and children's shapes).
+export
+bodyShape : BodySpec ev k -> BodyShape
+bodyShape b = MkBodyShape b.bodyKey b.cardinality b.output (shapesOf b.children)
 
 ||| What a program is, by its case, with what each case alone holds, including the roles that may run it (each once in
 ||| the map: unit for a shared-statement case, or each role's own prepared call for a per-role case, so a role without
@@ -1224,6 +1239,10 @@ data CaseSpec : (0 ev : Evidence) -> Nat -> Type where
   ||| A snapshot: its bodies (each a read, every one run in one READ ONLY REPEATABLE READ transaction) and the roles
   ||| that may run it.
   SnapshotCase : List1 (BodySpec ev k) -> TotalMap UserName () -> CaseSpec ev k
+  ||| A snapshot whose bodies are each role's own: at least one body reads an imported relation, which each principal
+  ||| reads through its own barrier view. Every role's bodies share `shapes` and run in one READ ONLY REPEATABLE READ
+  ||| transaction under that role.
+  RoleSnapshotCase : List1 BodyShape -> TotalMap UserName (List1 (BodySpec ev k)) -> CaseSpec ev k
 
 ||| A child's rows of one parent row as its cardinality delivers them: `R.kit.many` (an array) or `R.kit.single` (the
 ||| row itself; a count other than one is the runtime's typed defect).
@@ -1291,6 +1310,21 @@ mutual
   childFieldTypes : List (ChildSpec ev k) -> List TsField
   childFieldTypes [] = []
   childFieldTypes (MkChildSpec key card _ out kids :: rest) = MkTsField key (deliveredType card out kids) :: childFieldTypes rest
+
+mutual
+  ||| A read's rows as their type states them, by its cardinality and its children's shapes.
+  export
+  deliveredShapeType : Cardinality -> List (PropKey, Wire) -> List ChildShape -> TsType
+  deliveredShapeType One out kids = TRecord (outputFieldTypes out ++ childShapeFieldTypes kids)
+  deliveredShapeType Many out kids = TArray (TRecord (outputFieldTypes out ++ childShapeFieldTypes kids))
+  deliveredShapeType AtLeastOne out kids = TRun TyNonEmpty [TRecord (outputFieldTypes out ++ childShapeFieldTypes kids)]
+
+  ||| A nested read's child shapes as its row type states them: each child at its field, its rows delivered by its
+  ||| cardinality.
+  export
+  childShapeFieldTypes : List ChildShape -> List TsField
+  childShapeFieldTypes [] = []
+  childShapeFieldTypes (MkChildShape key card out kids :: rest) = MkTsField key (deliveredShapeType card out kids) :: childShapeFieldTypes rest
 
 ||| A nested read's row as JSON: its fields, then each child at its field, a Many child's rows a list, a One child's row
 ||| an object.
@@ -1388,6 +1422,7 @@ caseRoleNames (PageCase _ _ rs) = mapKeys rs
 caseRoleNames (WriteCase _ _ _ _ cs) = mapKeys cs
 caseRoleNames (LoadCase _ _ _ _ cs) = mapKeys cs
 caseRoleNames (SnapshotCase _ rs) = mapKeys rs
+caseRoleNames (RoleSnapshotCase _ cs) = mapKeys cs
 
 ||| The names of the roles that may run a program, ascending.
 export
@@ -1518,6 +1553,7 @@ programType p logins =
        LoadCase _ refusals _ arms _ =>
          TRun TyLoad [named (paramsTypeName p), named (documentTypeName p), armAnswers arms, refusalKeys refusals, ls, rs]
        SnapshotCase _ _        => TRun TySnapshot [i, row, ls, rs]
+       RoleSnapshotCase _ _    => TRun TyRoleSnapshot [i, row, ls, rs]
   where
     -- Each refusal's constraint id with its key's type: `{ readonly "<id>": { readonly <column>: <type>; ... }; ... }`.
     refusalKeys : List (RefusalSpec ev k) -> TsType
@@ -1624,6 +1660,11 @@ moduleRefinements ps ls = case gathered of
     bodyRefinements acc (b :: bs) =
       bodyRefinements (childRefinements (fieldRefinements acc b.output) b.children) bs
 
+    bodyShapeRefinements : Refinements -> List BodyShape -> Refinements
+    bodyShapeRefinements acc [] = acc
+    bodyShapeRefinements acc (b :: bs) =
+      bodyShapeRefinements (childShapeRefinements (fieldRefinements acc b.output) b.children) bs
+
     caseRefinements : Refinements -> CaseSpec ev k -> Refinements
     caseRefinements acc (ReadCase _ _ kids _) = childRefinements acc kids
     caseRefinements acc (RoleReadCase _ _) = acc
@@ -1631,6 +1672,7 @@ moduleRefinements ps ls = case gathered of
     caseRefinements acc (WriteCase refusals backs _ _ _) = readBackRefinements (refusalRefinements acc refusals) backs
     caseRefinements acc (LoadCase _ refusals _ _ _) = refusalRefinements acc refusals
     caseRefinements acc (SnapshotCase bodies _) = bodyRefinements acc (forget bodies)
+    caseRefinements acc (RoleSnapshotCase shapes _) = bodyShapeRefinements acc (forget shapes)
 
     programRefinements : Refinements -> ProgramSpec ev -> Refinements
     programRefinements acc p =

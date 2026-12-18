@@ -67,6 +67,7 @@ import {
 	type Principal,
 	type Read,
 	type Snapshot,
+	type RoleSnapshot,
 	type RefusalMap,
 	type RefusalOf,
 	type RoleRead,
@@ -1929,17 +1930,18 @@ export const readMeasured = <I, O, L extends string, R extends string>(
  * no serialization failure); the call answers every body, by its name, or fails whole.
  */
 export const snapshot = <I, O, L extends string, R extends string, P extends L>(
-	program: Snapshot<I, O, L, R>,
+	program: Snapshot<I, O, L, R> | RoleSnapshot<I, O, L, R>,
 	input: NoInfer<I>,
 	who: Principal<P, NoInfer<R>>
 ): Effect.Effect<O, ReadError, QueryDb<P> | Deadline> =>
 	Effect.gen(function* () {
 		yield* requireCaller(program, who)
 		const session = yield* QueryDb.of(who.login)
+		const bodies = program.tag === "Snapshot" ? program.bodies : program.calls[who.role]
 		const forest = yield* readForest(
 			session,
 			who,
-			Arr.map(program.bodies, (body) => ({ ...body, parents: everyRow })),
+			Arr.map(bodies, (body) => ({ ...body, parents: everyRow })),
 			ungated,
 			program.patterns,
 			input,

@@ -746,8 +746,6 @@ data Unimplemented : Type where
   DerivedImportWithSubplans : Unimplemented
   ||| A snapshot's body that inherits a gate from a derived relation it reads (a snapshot runs ungated: it states no gates yet).
   GatedSnapshotBody : Unimplemented
-  ||| A snapshot's body reading an imported relation (each principal reads an import through its own barrier view).
-  SnapshotBodyOfImport : Unimplemented
   OwnRowsOutsideRecursion : Unimplemented
   ScalarFunctionAsRows : (function : Name) -> Unimplemented
   DenseSequenceOverDerivedOrImported : Unimplemented

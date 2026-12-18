@@ -175,13 +175,19 @@ pageStmts (KeysetSpec f a _) = [f.statement, a.statement]
 pageStmts (BidirectionalSpec f a l b _) = [f.statement, a.statement, l.statement, b.statement]
 pageStmts (PositionedSpec at) = [at.statement]
 
-programStmts : ProgramSpec ev -> List (Stmt ev)
-programStmts p = case p.shape of
+bodyStmts : BodySpec ev k -> List (Stmt ev)
+bodyStmts b = b.prepared.statement :: childrenStmts b.children
+
+programStmtsFor : List UserName -> ProgramSpec ev -> List (Stmt ev)
+programStmtsFor roles p = case p.shape of
   ReadCase _ sp kids _ => sp.statement :: childrenStmts kids
-  RoleReadCase _ calls => map (\(_, sp) => sp.statement) (mapToList calls)
+  RoleReadCase _ calls =>
+    concatMap (\(r, sp) => if elem r roles then [sp.statement] else []) (mapToList calls)
   PageCase form kids _ => pageStmts form ++ childrenStmts kids
   SnapshotCase bodies _ =>
-    concatMap (\b => b.prepared.statement :: childrenStmts b.children) (forget bodies)
+    concatMap bodyStmts (forget bodies)
+  RoleSnapshotCase _ calls =>
+    concatMap (\(r, bodies) => if elem r roles then concatMap bodyStmts (forget bodies) else []) (mapToList calls)
   WriteCase _ _ _ _ _ => []
   LoadCase _ _ _ _ _ => []
 
@@ -308,8 +314,8 @@ expectedPlanJson s =
       (BodySelect (MkSelectStmt _ _ _ (LimitExpr _) _), _) => JObject [("Node Type", JString "Limit")]
       _ => JObject []
 
-verifyCasesOf : List DomainObj -> List (ProgramSpec ev) -> List VerifyCase
-verifyCasesOf doms ps = keepJust one (dedupStmts (concatMap programStmts ps))
+verifyCasesOf : List DomainObj -> List UserName -> List (ProgramSpec ev) -> List VerifyCase
+verifyCasesOf doms roles ps = keepJust one (dedupStmts (concatMap (programStmtsFor roles) ps))
   where
     one : Stmt ev -> Maybe VerifyCase
     one s = if isNil (stmtAdvice s).items then Nothing else case traverse (dummyLit doms) (stmtParams s) of
@@ -347,7 +353,7 @@ loginSpecsOf advice cs cp wireOfClaim domains programs admissionOf = traverseO l
       let conns : ConnLimit
           conns = loginConnections cs l in
       MkLoginDecl u (digestHex cid) cid conns (if any isLoad served then cast conns.value else 0) (loginSlaMillis cs l)
-                             (verifierLockKeyOf root) (domainChecksOf domains) (verifyCasesOf domains served) rs
+                             (verifierLockKeyOf root) (domainChecksOf domains) (verifyCasesOf domains (map identUser rs) served) rs
 
     login : Decl (envOf cs) KLogin -> Outcome LoginSpec
     login l =

@@ -412,6 +412,7 @@ data RType : Nat -> Type where
   TyWrite     : RType 5
   TyLoad      : RType 6
   TySnapshot  : RType 4
+  TyRoleSnapshot : RType 4
   TyLogin     : RType 2
   TyRole      : RType 3
   TyPattern   : RType 1
@@ -437,6 +438,7 @@ typeRef TyPage      = (Runtime, "Page")
 typeRef TyWrite     = (Runtime, "Write")
 typeRef TyLoad      = (Runtime, "Load")
 typeRef TySnapshot  = (Runtime, "Snapshot")
+typeRef TyRoleSnapshot = (Runtime, "RoleSnapshot")
 typeRef TyLogin     = (Runtime, "Login")
 typeRef TyRole      = (Runtime, "Role")
 typeRef TyPattern   = (Runtime, "Pattern")
@@ -528,7 +530,7 @@ allMembers =
      , method EncodeKit MSumOf, method EncodeKit MRows, method EncodeKit MParents, method EncodeKit MLimit, method EncodeKit MAfter
      , method EncodeKit MPosition, method JsonKit JAt, method JsonKit JMember, method JsonKit JRecord
      , method JsonKit JArray, method JsonKit JSum, method JsonKit JPage, method JsonKit JPageBidirectional, method JsonKit JFirstArm ]
-  ++ [ type TyRead, type TyRoleRead, type TyPage, type TyWrite, type TyLoad, type TySnapshot, type TyLogin, type TyRole, type TyPattern, type TyNonEmpty
+  ++ [ type TyRead, type TyRoleRead, type TyPage, type TyWrite, type TyLoad, type TySnapshot, type TyRoleSnapshot, type TyLogin, type TyRole, type TyPattern, type TyNonEmpty
      , type TyQuery, type TyAdmin, type TyEndpoints, type TyDenEnd, type TyFlowOf, type TySha256, type TyVectorInput ]
 
 ||| An entry's identity: where it lives and its path (a type and a value never share a path's text).

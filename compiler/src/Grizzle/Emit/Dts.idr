@@ -68,6 +68,7 @@ programInterfaces p = case shape p of
     rowFields (ReadCase _ _ kids _) = outputFieldTypes (output p) ++ childFieldTypes kids
     rowFields (PageCase _ kids _) = outputFieldTypes (output p) ++ childFieldTypes kids
     rowFields (SnapshotCase bs _) = map (\b => MkTsField b.bodyKey (deliveredType b.cardinality b.output b.children)) (forget bs)
+    rowFields (RoleSnapshotCase bs _) = map (\b => MkTsField b.bodyKey (deliveredShapeType b.cardinality b.output b.children)) (forget bs)
     rowFields _ = outputFieldTypes (output p)
 
 claimsInterfaces : LoginSpec -> List TsDecl

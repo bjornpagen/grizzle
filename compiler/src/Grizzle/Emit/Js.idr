@@ -269,6 +269,18 @@ programValue p logins = valueOf (shape p)
       EObject [ ("fixed", EInteger (natToInteger fp.fixed))
               , ("perRow", EArray (map (\(i, n) => EObject [("input", EString (keyText (memberName (index' (input p) i)))), ("entries", EInteger (natToInteger n))]) fp.perRow)) ]
 
+    ||| A snapshot body: `{ name, prepared, cardinality, children }`, its statement over the snapshot's whole input and its
+    ||| children, as a read's.
+    snapshotBody : BodySpec ev (length (input p)) -> TsExpr
+    snapshotBody b =
+      EObject [ ("name", EString (keyText b.bodyKey)), ("prepared", prepared m ms b.prepared)
+              , ("cardinality", cardinalityExpr b.cardinality), ("children", children b.children) ]
+
+    ||| A snapshot body's field of the result: its level decoded as a read's (`R.kit.body(levels, name, decode)`).
+    decodeBodyShape : BodyShape -> (PropKey, TsExpr)
+    decodeBodyShape b =
+      (b.bodyKey, ERun KitBody [local PLevels, EString (keyText b.bodyKey), readDecoder b.cardinality b.output b.children])
+
     ||| The value of a program of each case (each per-role case carries its own map of role calls).
     valueOf : CaseSpec ev (length (input p)) -> Outcome TsExpr
     valueOf (ReadCase card ps kids _) =
@@ -294,17 +306,12 @@ programValue p logins = valueOf (shape p)
         (gatherAll copyTable (forget copies))
     valueOf (SnapshotCase bodies _) =
       Done (EObject (common (EString "Snapshot") ++
-        [ ("bodies", EArray (map body (forget bodies)))
-        , ("decode", EArrow [param PLevels] (EObject (map decodeBody (forget bodies)))) ]))
-      where
-        ||| A body: `{ name, prepared, cardinality, children }`, its statement over the snapshot's whole input and its
-        ||| children, as a read's.
-        body : BodySpec ev (length (input p)) -> TsExpr
-        body b = EObject [ ("name", EString (keyText b.bodyKey)), ("prepared", prepared m ms b.prepared)
-                         , ("cardinality", cardinalityExpr b.cardinality), ("children", children b.children) ]
-        ||| A body's field of the result: its level decoded as a read's (`R.kit.body(levels, name, decode)`).
-        decodeBody : BodySpec ev (length (input p)) -> (PropKey, TsExpr)
-        decodeBody b = (b.bodyKey, ERun KitBody [local PLevels, EString (keyText b.bodyKey), readDecoder b.cardinality b.output (shapesOf b.children)])
+        [ ("bodies", EArray (map snapshotBody (forget bodies)))
+        , ("decode", EArrow [param PLevels] (EObject (map (decodeBodyShape . bodyShape) (forget bodies)))) ]))
+    valueOf (RoleSnapshotCase shapes calls) =
+      Done (EObject (common (EString "RoleSnapshot") ++
+        [ ("calls", EObject (map (\(r, bs) => (propKey r.userNameText, EArray (map snapshotBody (forget bs)))) (mapToList calls)))
+        , ("decode", EArrow [param PLevels] (EObject (map decodeBodyShape (forget shapes)))) ]))
 
 export
 programDecl : Served ev -> Outcome TsDecl

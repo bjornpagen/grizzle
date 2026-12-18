@@ -285,6 +285,23 @@ export interface Snapshot<I, O, L extends string, R extends string> {
 	readonly decode: (levels: Levels) => O
 }
 
+/**
+ * A snapshot with at least one body reading an imported relation: like a snapshot, but its bodies are each role's own,
+ * since each principal reads an import through its own barrier view. `calls` holds each role's bodies, every one run in
+ * one READ ONLY REPEATABLE READ transaction on one connection under that role.
+ */
+export interface RoleSnapshot<I, O, L extends string, R extends string> {
+	readonly tag: "RoleSnapshot"
+	readonly name: string
+	/** Every login whose principal serves it, at least one: a call runs on its caller's login, one of these. */
+	readonly logins: NonEmpty<L>
+	readonly roles: ReadonlyArray<R>
+	/** Its caller patterns, in input order: a refusal of one names its input (InputRefused). */
+	readonly patterns: ReadonlyArray<PatternInput>
+	readonly calls: { readonly [K in R]: NonEmpty<Body<I>> }
+	readonly decode: (levels: Levels) => O
+}
+
 /** Where a keyset page starts. */
 export type KeysetFrom =
 	| { readonly tag: "First" }

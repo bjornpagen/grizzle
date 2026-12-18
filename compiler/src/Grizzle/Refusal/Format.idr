@@ -693,7 +693,6 @@ unimplementedDoc PublicationOfGated = "a publication of a derived relation stati
 unimplementedDoc KeyedReadOfDerivedImport = "a read of an imported derived relation binding its key"
 unimplementedDoc DerivedImportWithSubplans = "a read of an imported derived relation whose publisher's plan has subplans"
 unimplementedDoc GatedSnapshotBody = "a snapshot body inheriting a gate"
-unimplementedDoc SnapshotBodyOfImport = "a snapshot body reading an imported relation"
 unimplementedDoc OwnRowsOutsideRecursion = "the relation's own rows outside a recursive body"
 unimplementedDoc (ScalarFunctionAsRows fn) = "the scalar function " <+> Quote (QName fn.text) <+> " read as rows"
 unimplementedDoc DenseSequenceOverDerivedOrImported = "a dense sequence over a derived or imported relation"

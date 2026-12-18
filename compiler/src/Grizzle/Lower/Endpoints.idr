@@ -75,6 +75,7 @@ routable (PageCase _ _ _) = IsRoute RoutePage
 routable (WriteCase _ _ _ _ _) = IsRoute RouteWrite
 routable (LoadCase _ _ _ _ _) = IsLoad
 routable (SnapshotCase _ _) = IsSnapshot
+routable (RoleSnapshotCase _ _) = IsSnapshot
 
 -- Whether an input member is the one a parameter is (admission and the lowering name both by the parameter).
 isMember : ParamSpec r -> InputMember -> Bool
