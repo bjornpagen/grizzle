@@ -16,6 +16,7 @@ import {
 import {
 	Array as Arr,
 	Context,
+	DateTime,
 	Duration,
 	Effect,
 	Layer,
@@ -89,7 +90,7 @@ interface HeldGrant {
 	readonly revoked: boolean
 	readonly expired: boolean
 	readonly expiration:
-		| { readonly kind: "at"; readonly seconds: number }
+		| { readonly kind: "at"; readonly instant: DateTime.Utc }
 		| { readonly kind: "never" }
 	readonly act: boolean
 }
@@ -100,11 +101,15 @@ const staffGrant: HeldGrant = {
 	scopes: ["profile", "email", "offline_access"],
 	revoked: false,
 	expired: false,
-	expiration: { kind: "at", seconds: farFuture },
+	expiration: { kind: "at", instant: DateTime.fromEpochSeconds(farFuture) },
 	act: false
 }
 
-/** A held grant as `POST /v1/oauth_applications/access_tokens/verify` answers it (Clerk's IdPOAuthAccessToken). */
+/**
+ * A held grant as `POST /v1/oauth_applications/access_tokens/verify` answers it (`clerk_idp_oauth_access_token`,
+ * `clerk/openapi-specs` `bapi/2025-11-10.yml` `verifyOAuthAccessToken`): `expiration`, `created_at` and `updated_at`
+ * in whole Unix seconds.
+ */
 const grantJson = (token: string, g: HeldGrant): Json =>
 	jsonObject([
 		["object", "clerk_idp_oauth_access_token"],
@@ -118,11 +123,13 @@ const grantJson = (token: string, g: HeldGrant): Json =>
 		["expired", g.expired],
 		[
 			"expiration",
-			g.expiration.kind === "at" ? jsonNumber(String(g.expiration.seconds)) : jsonNull
+			g.expiration.kind === "at"
+				? jsonNumber(String(DateTime.toEpochSeconds(g.expiration.instant)))
+				: jsonNull
 		],
 		...(g.act ? [["act", jsonObject([["sub", "client_other"]])] as const] : []),
-		["created_at", jsonNumber("0")],
-		["updated_at", jsonNumber("0")]
+		["created_at", jsonNumber("1716883200")],
+		["updated_at", jsonNumber("1716883200")]
 	])
 
 /**
@@ -161,7 +168,10 @@ const heldGrants: ReadonlyMap<string, readonly [number, Json]> = new Map<
 			[grants.elsewhere, { ...staffGrant, aud: ["https://other.example/mcp/qti"] }],
 			[grants.unbound, { ...staffGrant, aud: [] }],
 			[grants.expired, { ...staffGrant, expired: true }],
-			[grants.lapsed, { ...staffGrant, expiration: { kind: "at", seconds: 1 } }],
+			[
+				grants.lapsed,
+				{ ...staffGrant, expiration: { kind: "at", instant: DateTime.fromEpochSeconds(1) } }
+			],
 			[grants.revoked, { ...staffGrant, revoked: true }],
 			[grants.unscoped, { ...staffGrant, scopes: ["email"] }],
 			[grants.delegated, { ...staffGrant, act: true }],

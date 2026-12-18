@@ -8,7 +8,7 @@ import {
 	jsonNumber,
 	jsonObject
 } from "@bjornpagen/grizzle-text/json"
-import { Array as Arr, Clock, Effect, Result, String as Str } from "effect"
+import { Array as Arr, DateTime, Effect, Option, Result, String as Str } from "effect"
 import type { HttpClient } from "effect/http"
 import { textClaim } from "#edge/clerk.ts"
 import { RequestRefused } from "#edge/errors.ts"
@@ -23,14 +23,14 @@ import { isScopeToken, type ProtectedResource } from "#edge/oauth/resource.ts"
 /**
  * A person's OAuth grant as Clerk's Backend API verified it and the MCP endpoint held it to its resource: the Clerk user
  * it acts for, the client it was issued to, the resources it was issued for (RFC 8707, its `aud`), the scopes it holds
- * and the time it expires, in whole seconds since the epoch.
+ * and the instant it expires, parsed once at Clerk's wire boundary into a typed `DateTime.Utc`.
  */
 interface Grant {
 	readonly subject: string
 	readonly clientId: string
 	readonly audiences: Arr.NonEmptyReadonlyArray<string>
 	readonly scopes: ReadonlyArray<string>
-	readonly expiresAt: number
+	readonly expiresAt: DateTime.Utc
 }
 
 /**
@@ -66,30 +66,55 @@ const textsAt = (
 }
 
 /**
- * A grant's expiration as Clerk states it: whole seconds since the epoch, a safe integer (matching Clerk's live
- * `POST /v1/oauth_applications/access_tokens/verify` response and `@clerk/backend` `IdPOAuthAccessToken`); `never` for
- * JSON's null, a grant Clerk bounds by no expiry; or none where it is anything else, which is no Clerk answer.
+ * Parses a Unix timestamp in whole seconds at Clerk's Backend API wire boundary into a typed `DateTime.Utc` instant,
+ * refusing anything outside ECMAScript's valid instant range (`DateTime.make`) so neither a malformed field nor a
+ * millisecond-scaled overflow constructs an invalid instant.
+ *
+ * Clerk's `POST /v1/oauth_applications/access_tokens/verify` (`verifyOAuthAccessToken`) returns `expiration`,
+ * `created_at` and `updated_at` in Unix seconds (e.g. `1716883200`), matching `@clerk/backend`'s
+ * `IdPOAuthAccessToken` ("The Unix timestamp (in seconds) when the access token expires").
+ *
+ * @see https://github.com/clerk/openapi-specs/blob/main/bapi/2025-11-10.yml (`verifyOAuthAccessToken`: `expiration`, `type: number`, `nullable: true`, `example: 1716883200`)
+ * @see https://clerk.com/docs/reference/backend-api (`POST /v1/oauth_applications/access_tokens/verify`)
  */
-const expirationOf = (
-	value: Json
-): { readonly kind: "at"; readonly seconds: number } | { readonly kind: "never" } | undefined => {
-	if (typeof value === "object" && value.tag === "JsonNull") {
-		return { kind: "never" }
-	}
+const clerkUnixSeconds = (value: Json): DateTime.Utc | undefined => {
 	const seconds = safeInteger(value)
-	return seconds === undefined ? undefined : { kind: "at", seconds }
+	if (seconds === undefined) {
+		return undefined
+	}
+	const instant = DateTime.fromEpochSeconds(seconds)
+	return Option.getOrUndefined(DateTime.make(instant.epochMilliseconds))
 }
 
 /**
- * What `POST /v1/oauth_applications/access_tokens/verify` answered, read as a grant held to `resource` at `nowSeconds`,
+ * A grant's expiration as Clerk's Backend API states it (`POST /v1/oauth_applications/access_tokens/verify`): a typed
+ * `DateTime.Utc` instant decoded from whole Unix seconds; `never` for JSON's null, a grant Clerk bounds by no expiry;
+ * or none where it is anything else, which is no Clerk answer.
+ */
+const expirationOf = (
+	value: Json
+):
+	| { readonly kind: "at"; readonly instant: DateTime.Utc }
+	| { readonly kind: "never" }
+	| undefined => {
+	if (typeof value === "object" && value.tag === "JsonNull") {
+		return { kind: "never" }
+	}
+	const instant = clerkUnixSeconds(value)
+	return instant === undefined ? undefined : { kind: "at", instant }
+}
+
+/**
+ * What `POST /v1/oauth_applications/access_tokens/verify` answered, read as a grant held to `resource` at `now`,
  * each check the edge's own, never Clerk's flags alone:
  *
  * - `aud` absent, as Clerk writes it for a grant naming no resource: the empty set;
  * - `404`, Clerk holding no token by it: refused (`invalid_token`); any other status, or a body that is not Clerk's
  *   token, is the verifier unavailable (503), since it says nothing of the token (Clerk's OpenAPI lists 200, 400, 404);
- * - `{ active: false }`, or `expired`, or an `expiration` (Unix seconds) not past now: expired (`invalid_token`); a
- *   200 holding `active` of any other value, a `subject` empty, a scope that is no scope-token (so a space in one could
- *   not pass for two in `scope`) or an `expiration` neither null nor a safe integer is no Clerk answer (503);
+ * - `{ active: false }`, or `expired`, or an `expiration` (Unix seconds, decoded to `DateTime.Utc`) not past `now`:
+ *   expired (`invalid_token`); a 200 holding `active` of any other value, a `subject` empty, a scope that is no
+ *   scope-token (so a space in one could not pass for two in `scope`) or an `expiration` neither null nor a valid Unix
+ *   seconds timestamp is no Clerk answer (503);
  * - `revoked`: refused; an `expiration` of null, a grant bounded by no expiry, refused: an MCP endpoint holds every grant to an
  *   expiry (RFC 9068 §2.2 `exp` REQUIRED);
  * - an `act` (a token exchange's, RFC 8693 §4.1: someone acting as the subject): refused, no MCP endpoint admits a delegate;
@@ -102,7 +127,7 @@ const expirationOf = (
 const grantOf = (
 	answer: BackendAnswer,
 	resource: ProtectedResource,
-	nowSeconds: number
+	now: DateTime.Utc
 ): Result.Result<Grant, RequestRefused> => {
 	const operation = "oauth_applications/access_tokens/verify"
 	if (answer.kind === "unanswered") {
@@ -152,8 +177,8 @@ const grantOf = (
 	if (expiration.kind === "never") {
 		return Result.fail(invalid("the OAuth access token is bounded by no expiry"))
 	}
-	const expiresAt = expiration.seconds
-	if (isExpired || expiresAt <= nowSeconds) {
+	const expiresAt = expiration.instant
+	if (isExpired || DateTime.isLessThanOrEqualTo(expiresAt, now)) {
 		return Result.fail(expired("the OAuth access token has expired"))
 	}
 	if (body.members.has("act")) {
@@ -193,13 +218,14 @@ export const verifyGrant = (
 			query: [],
 			body: { kind: "json", json: jsonObject([["access_token", token]]) }
 		})
-		const now = yield* Clock.currentTimeMillis
-		return yield* Effect.fromResult(grantOf(answer, resource, Math.floor(now / 1000)))
+		const now = yield* DateTime.now
+		return yield* Effect.fromResult(grantOf(answer, resource, now))
 	})
 
 /**
  * A grant's claims as its token states them, in RFC 9068 §2.2's names: `iss` (the resource's authorization server,
- * whose Backend API verified it), `sub`, `aud`, `scope` (space-separated), `exp` and `client_id`.
+ * whose Backend API verified it), `sub`, `aud`, `scope` (space-separated), `exp` (RFC 7519 §2 NumericDate, Unix
+ * seconds) and `client_id`.
  */
 export const grantClaims = (grant: Grant, resource: ProtectedResource): JsonObject =>
 	jsonObject([
@@ -207,6 +233,6 @@ export const grantClaims = (grant: Grant, resource: ProtectedResource): JsonObje
 		["sub", grant.subject],
 		["aud", jsonArray(grant.audiences)],
 		["scope", Arr.join(grant.scopes, " ")],
-		["exp", jsonNumber(String(grant.expiresAt))],
+		["exp", jsonNumber(String(DateTime.toEpochSeconds(grant.expiresAt)))],
 		["client_id", grant.clientId]
 	])

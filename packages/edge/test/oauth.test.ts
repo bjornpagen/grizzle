@@ -14,15 +14,20 @@ import {
 	isObject,
 	type Json,
 	type JsonObject,
+	jsonArray,
+	jsonNull,
+	jsonNumber,
 	jsonObject,
 	readJson,
+	safeInteger,
 	writeJson
 } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
-import { element, finite, int } from "@bjornpagen/testing/gen"
+import { element, finite, type Gen, int } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Layer, Result, String as Str } from "effect"
+import { Array as Arr, Clock, DateTime, Effect, Layer, Result, String as Str } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
+import { TestClock } from "effect/testing"
 import {
 	callerPrincipalWithClient,
 	clerkApi,
@@ -46,6 +51,7 @@ import type { RefusalKind } from "#edge/errors.ts"
 import { providing } from "#edge/host.ts"
 import { principalPayload } from "#edge/oauth/attest.ts"
 import { backendConfig } from "#edge/oauth/backend.ts"
+import { grantClaims, verifyGrant } from "#edge/oauth/grant.ts"
 import {
 	type McpResources,
 	protectedResource,
@@ -367,13 +373,7 @@ export const anMcpEndpointIsAnOAuthProtectedResource = property.exhaust(
 			},
 			{
 				file: "packages/edge/src/oauth/grant.ts",
-				original: "const expiresAt = expiration.seconds",
-				replacement: "const expiresAt = Math.floor(expiration.seconds / 1000)",
-				why: "Dividing Clerk's Unix-seconds expiration by 1000 turns every live OAuth access token into Jan 1970 and refuses it as tokenExpired."
-			},
-			{
-				file: "packages/edge/src/oauth/grant.ts",
-				original: "if (isExpired || expiresAt <= nowSeconds) {",
+				original: "if (isExpired || DateTime.isLessThanOrEqualTo(expiresAt, now)) {",
 				replacement: "if (isExpired) {",
 				why: "A grant past its expiration opens the endpoint while Clerk's flag lags: the lapsed case answers 200."
 			},
@@ -1369,3 +1369,139 @@ export const tokenOnlySessionsSkipClerkAttestationWhileAttestedRolesRequireIt = 
 		]
 	}
 )
+
+interface ExpirationCase {
+	readonly nowSeconds: number
+	readonly nowSubMillis: number
+	readonly deltaSeconds: number
+}
+
+const fiveYearsSeconds = 5 * 365 * 86_400
+
+const expirationBands = ["boundary", "minutes", "days", "years"] as const
+
+const expirationClient = (
+	expirationSeconds: number,
+	issuedSeconds: number
+): HttpClient.HttpClient =>
+	HttpClient.make((request) =>
+		Effect.succeed(
+			HttpClientResponse.fromWeb(
+				request,
+				new Response(
+					writeJson(
+						jsonObject([
+							["object", "clerk_idp_oauth_access_token"],
+							["id", "oat_0ef5a7a33d87ed87ee7954c845d80450"],
+							["client_id", "client_2xhFjEI5X2qWRvtV13BzSj8H6Dk"],
+							["subject", "user_2xhFjEI5X2qWRvtV13BzSj8H6Dk"],
+							["scopes", jsonArray(["profile"])],
+							["aud", jsonArray([qtiResource])],
+							["revoked", false],
+							["revocation_reason", jsonNull],
+							["expired", false],
+							["expiration", jsonNumber(String(expirationSeconds))],
+							["created_at", jsonNumber(String(issuedSeconds))],
+							["updated_at", jsonNumber(String(issuedSeconds))]
+						])
+					),
+					{ status: 200, headers: { "content-type": "application/json" } }
+				)
+			)
+		)
+	)
+
+const expirationGen: Gen<ExpirationCase> = (source) => {
+	const nowSeconds = source.draw(int(1_577_836_800, 2_208_988_800))
+	const band = source.draw(element(expirationBands))
+	const nowSubMillis =
+		band === "boundary" ? source.draw(element([0, 1, 500, 999] as const)) : source.draw(int(0, 999))
+	const deltaSeconds =
+		band === "boundary"
+			? source.draw(element([-1, 0, 1] as const))
+			: band === "minutes"
+				? source.draw(int(-3600, 3600))
+				: band === "days"
+					? source.draw(int(-30 * 86_400, 30 * 86_400))
+					: source.draw(int(-fiveYearsSeconds, fiveYearsSeconds))
+	return { nowSeconds, nowSubMillis, deltaSeconds }
+}
+
+/**
+ * Clerk's `POST /v1/oauth_applications/access_tokens/verify` encodes `expiration` in Unix seconds (OpenAPI
+ * `bapi/2025-11-10.yml` `verifyOAuthAccessToken`): across `now ± 5 years` and sub-second clock offsets, `verifyGrant`
+ * accepts iff `expiration * 1000 > nowMillis` and emits `exp` equal to `expiration` in Unix seconds, catching any
+ * seconds/milliseconds unit slip in either direction.
+ */
+export const aGrantsExpirationIsHeldToUnixSecondsAcrossYears = property.explore(expirationGen, {
+	needs: {},
+	situations: [],
+	check: () => (value) =>
+		Effect.gen(function* () {
+			const nowMillis = value.nowSeconds * 1000 + value.nowSubMillis
+			const expirationSeconds = value.nowSeconds + value.deltaSeconds
+			const resource = yield* Effect.fromResult(protectedResource(qtiDeclared, issuer)).pipe(
+				Effect.orDie
+			)
+			const result = yield* Effect.gen(function* () {
+				yield* TestClock.setTime(nowMillis)
+				return yield* verifyGrant(clerkApi, resource, "oat_live_unit")
+			}).pipe(
+				Effect.provideServiceEffect(Clock.Clock, TestClock.make()),
+				Effect.provideService(
+					HttpClient.HttpClient,
+					expirationClient(expirationSeconds, value.nowSeconds - 60)
+				),
+				Effect.result
+			)
+			const expiredByClock = expirationSeconds * 1000 <= nowMillis
+			if (expiredByClock) {
+				assert.ok(Result.isFailure(result), `expected expired at delta=${value.deltaSeconds}`)
+				if (Result.isFailure(result)) {
+					assert.equal(result.failure.kind, "tokenExpired")
+				}
+			} else {
+				assert.ok(Result.isSuccess(result), `expected valid at delta=${value.deltaSeconds}`)
+				if (Result.isSuccess(result)) {
+					assert.equal(DateTime.toEpochSeconds(result.success.expiresAt), expirationSeconds)
+					const claims = grantClaims(result.success, resource)
+					const exp = claims.members.get("exp")
+					assert.equal(exp === undefined ? undefined : safeInteger(exp), expirationSeconds)
+				}
+			}
+		}),
+	show: (value) =>
+		`now=${value.nowSeconds}.${String(value.nowSubMillis).padStart(3, "0")} delta=${value.deltaSeconds}s`,
+	oracle: {
+		kind: "specification",
+		name: "Clerk OpenAPI bapi/2025-11-10.yml verifyOAuthAccessToken (expiration in Unix seconds); RFC 9068 §2.2 / RFC 7519 §2 exp NumericDate"
+	},
+	box: "now in 2020..2040 with sub-second offsets and expiration across now ± 5 years",
+	kept: [],
+	kills: [
+		{
+			file: "packages/edge/src/oauth/grant.ts",
+			original: "const instant = DateTime.fromEpochSeconds(seconds)",
+			replacement: "const instant = DateTime.makeUnsafe(seconds)",
+			why: "Reading Clerk's Unix-seconds expiration as milliseconds turns every live future token into Jan 1970 and refuses it as tokenExpired."
+		},
+		{
+			file: "packages/edge/src/oauth/grant.ts",
+			original: "const instant = DateTime.fromEpochSeconds(seconds)",
+			replacement: "const instant = DateTime.fromEpochSeconds(seconds * 1000)",
+			why: "Scaling Unix-seconds expiration by 1000 pushes expired tokens millennia into the future and admits them."
+		},
+		{
+			file: "packages/edge/src/oauth/grant.ts",
+			original: "if (isExpired || DateTime.isLessThanOrEqualTo(expiresAt, now)) {",
+			replacement: "if (isExpired || DateTime.isLessThan(expiresAt, now)) {",
+			why: "A grant expiring at the exact current instant (delta=0, subMillis=0) is admitted instead of refused as expired."
+		},
+		{
+			file: "packages/edge/src/oauth/grant.ts",
+			original: '["exp", jsonNumber(String(DateTime.toEpochSeconds(grant.expiresAt)))],',
+			replacement: '["exp", jsonNumber(String(DateTime.toEpochMillis(grant.expiresAt)))],',
+			why: "Emitting RFC 9068 exp in milliseconds instead of NumericDate Unix seconds corrupts downstream claims."
+		}
+	]
+})
