@@ -14,6 +14,8 @@ module Grizzle.Lower.LoadApply
 -- - ONE call of the program's own write function (`w__`), each argument one column of every surviving document's rows,
 --   distinct, in heading order (Lower.LoadStage's argsOf): the per-call write's statements, natives, locks and
 --   read-backs exactly, run once over the whole load, O(rows);
+-- - cleanup of every stage table (each relation input's stage and, if filled, the parameter stage) for this transaction
+--   (`__xact = pg_current_xact_id()`), so zero staged rows remain after the load commits;
 -- - RETURN QUERY of the refused documents, in document order, each with its pass and the per-call witness of its first
 --   broken law (SQLSTATE, constraint, DETAIL).
 --
@@ -338,10 +340,28 @@ survivingQuery (d ::: ds) =
     (BodyUnion UnionAll noneRefused (survivingIn (stageTableOf d) ::: map (survivingIn . stageTableOf) ds))
     [] (LimitExpr (int 1)) NoOffset
 
+-- One stage's rows of this transaction deleted after `w__` finishes: `DELETE FROM <stage> AS l__0 WHERE l__0.__xact =
+-- pg_catalog.pg_current_xact_id()`, over the internals alone, using the stage's primary key (`(__xact, __o)` or
+-- `(__xact)`), so zero staged rows accumulate across calls.
+clearStage : ObjRef -> Outcome (PlStmt ev 0)
+clearStage tbl =
+  let del = MkDeleteStmt [] tbl (v 0) []
+              (DmlWhereExpr (Holds (EBinOp OpEq (col (v 0) xactCol) (EFnCall (Catalog FnPgCurrentXactId) [])) ::: []))
+              NoRowsReturned in
+  mapOutcome (\(MkAdvisedDelete d a) => PlRun (BodyDelete d) a NoCapture) (internalDelete del)
+
+-- Every stage table of this load (each relation input's stage, and the parameter stage when `fills` populated one)
+-- cleared of this transaction's rows.
+clearedStages : ParamsFill -> List1 (AdvisedDelete ev) -> Outcome (List (PlStmt ev 0))
+clearedStages fill ds =
+  let tables = map stageTableOf (forget ds) ++ (case fill of { NoParamsFill => []; FillParams _ ref _ _ => [ref] }) in
+  gatherAll clearStage tables
+
 ||| A load's apply function's body: its gates, the program's lock statement over the stages, the prepass and the passes
 ||| (`pass`, built over `applyVars`), the pass count, the one call of the program's write function `write` with the
 ||| stages' arguments (`args`, LoadStage's argsOf) gated on zero refused documents or at least one surviving staged row,
-||| and the refusals returned (resultColumns).
+||| cleanup of this transaction's rows from every stage table (and the parameter stage if filled), and the refusals
+||| returned (resultColumns).
 export
 applyBody : (gates : List (SqlExpr 0 NotNull)) -> (lock : LockStatement ev dp) -> (fill : ParamsFill) -> (pass : AdvisedPass ev) -> (write : FnRef)
          -> (args : List (SqlExpr 0 NotNull)) -> Outcome (FnBody ev dp 0)
@@ -355,6 +375,7 @@ applyBody gates lock fill p write args =
   andThen (noRelation (BodySelect passes)) $ \passesAdvice =>
   andThen (resultQuery p.witnesses) $ \out =>
   andThen (filled fill) $ \fills =>
+  andThen (clearedStages fill p.dropRefused) $ \clears =>
   mapOutcome (\outAdvice =>
     MkFnBody decls gates [] [] [] lock
       (fills ++ [PlAssign passV (int 1), into p.prepass (rDocs ::: [rLaws, rDetails])]
@@ -362,7 +383,8 @@ applyBody gates lock fill p write args =
        ++ drops p
        ++ [ PlLoop (passStmts p) noneLeft [PlAssign passV (EBinOp OpAdd (var passV) (int 1))]
           , PlRun (BodySelect passes) passesAdvice NoCapture
-          , PlRun (BodySelect callW) callAdvice NoCapture ])
+          , PlRun (BodySelect callW) callAdvice NoCapture ]
+       ++ clears)
       []
       (ReturnsTable resultColumns out outAdvice))
     (noRelation (BodySelect out))

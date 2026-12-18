@@ -1895,11 +1895,12 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
       map DbTable tables
         ++ concatMap (\rw => DbGrant WriterRole (GrantUsage (spell (InternalsSchema root)) rw.writer) :: concatMap (grantsOf rw) copies ++ paramsGrants rw fill) calls
       where
-        -- the parameter stage: its writer role, which owns the apply function, inserts its one row and reads it
+        -- the parameter stage: its writer role, which owns the apply function, inserts its one row, reads it and clears it after the load
         paramsGrants : RoleWrite (installationEvidence rp) k -> ParamsFill -> List (DbObject (installationEvidence rp))
         paramsGrants _ NoParamsFill = []
         paramsGrants rw (FillParams t _ cols _) =
           concatMap (\c => [DbGrant WriterRole (GrantInsert WriterWrites t c rw.writer), DbGrant WriterRole (GrantSelect t c rw.writer)]) (forget cols)
+            ++ [DbGrant WriterRole (GrantDelete WriterWrites t rw.writer)]
         grantsOf : RoleWrite (installationEvidence rp) k -> StagingTableCopy -> List (DbObject (installationEvidence rp))
         grantsOf rw (MkStagingTableCopy t cols) =
           map (\(c, _) => DbGrant ReadRole (GrantStagingTableInsert t c rw.reader)) (forget cols)

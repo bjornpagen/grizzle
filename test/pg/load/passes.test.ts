@@ -69,9 +69,9 @@ export const aLoadsPassesAreItsDependenceChainPlusOne = property.exhaust(
 			{
 				file: "compiler/test/lower/golden/load/load.ddl.sql",
 				original:
-					'\\n\\tDELETE FROM "__grizzle__Load".st__kqfmfhtb2oecvplugecoxpj3rhzur3srdqzofstnnpkkhjduugpa AS l__0 WHERE l__0.__xact',
+					'\\n\\tDELETE FROM "__grizzle__Load".st__kqfmfhtb2oecvplugecoxpj3rhzur3srdqzofstnnpkkhjduugpa AS l__0 WHERE l__0.__xact = pg_catalog.pg_current_xact_id() AND EXISTS',
 				replacement:
-					'\\n\\tDELETE FROM "__grizzle__Load".st__kqfmfhtb2oecvplugecoxpj3rhzur3srdqzofstnnpkkhjduugpa AS l__0 WHERE false AND l__0.__xact',
+					'\\n\\tDELETE FROM "__grizzle__Load".st__kqfmfhtb2oecvplugecoxpj3rhzur3srdqzofstnnpkkhjduugpa AS l__0 WHERE false AND l__0.__xact = pg_catalog.pg_current_xact_id() AND EXISTS',
 				why: "A document the domain prepass refuses left in Node's stage holds its dependents a pass longer than its refusal decides them."
 			}
 		]
