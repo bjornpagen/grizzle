@@ -556,6 +556,12 @@ data RawConstraint : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (R
   ||| heading: no table holds the relation's rows, so no CHECK; a commit-time probe of the rows each write makes arrive in
   ||| it refuses those that break it.
   RProbedTuple : (r : Fin h.roster.counts.nRelations) -> TupleCheck (index r rels).heading -> RawConstraint h rels us
+  ||| A denial constraint whose violation query is proved empty at compile time: no write breaks it, so nothing checks it.
+  RProvedDenial : RawConstraint h rels us
+  ||| A denial constraint whose violation query must be empty: its inferred violation heading and body, probed at commit
+  ||| whenever any write can make a violation row arrive or persist.
+  RDenial : (heading : Heading h.roster) -> (0 authored : AllAuthored (attributes heading))
+         -> (body : RelationExprDesc) -> RawConstraint h rels us
   ||| A key over the selected rows of a base relation: its columns in its order and its selection typed once over the
   ||| relation's heading, enforced by a partial unique index (Ddl.Objects).
   RPartialKey : (r : Fin h.roster.counts.nRelations) -> NonEmpty (Fin (Arity (index r rels).heading))
@@ -1477,6 +1483,12 @@ data ConstraintRole : CheckedSchema -> Type where
   ||| A tuple constraint over a derived relation its body does not prove: a commit-time probe of each write's arriving
   ||| rows of the relation (Logical.DerivedCheck) refuses those its predicate rejects.
   ProbedTupleOf : (r : Decl (envOf s) KRelation) -> TupleCheck (heading (envOf s) r) -> ConstraintRole s
+  ||| A denial constraint proved empty by its body: no write breaks it, so nothing checks it.
+  ProvedDenialOf : ConstraintRole s
+  ||| A denial constraint whose violation query must be empty: its violation heading (authored columns) and body, lowered
+  ||| in Logical.Build and probed at commit whenever any write can make a violation row appear.
+  DenialOf : (heading : Heading (rosterOf (envOf s))) -> (0 authored : AllAuthored (attributes heading))
+          -> RelationExprDesc -> ConstraintRole s
   ||| A key over a base relation's selected rows: unique among the rows its selection holds of, by a partial unique index
   ||| (CREATE UNIQUE INDEX ... WHERE), violated as 23505 under the index's name. It is no key of every row.
   PartialKeyOf : (r : Decl (envOf s) KRelation) -> NonEmpty (Column s r) -> TupleCheck (heading (envOf s) r) -> ConstraintRole s
@@ -1526,6 +1538,8 @@ constraintRole s d = case (index (slotIn d) s.constraints).role of
   RFirstWriter r => FirstWriterOf (slotDecl r)
   RProvedTuple r => ProvedTupleOf (slotDecl r)
   RProbedTuple r t => ProbedTupleOf (slotDecl r) (tupleAt s (slotDecl r) t)
+  RProvedDenial => ProvedDenialOf
+  RDenial hd auth body => DenialOf hd auth body
   RPartialKey r cs t => PartialKeyOf (slotDecl r) (neMap (MkColumn (slotDecl r)) cs) (tupleAt s (slotDecl r) t)
   RSequence m o p c pairs t e =>
     SequenceOf (MkCheckedSequence (slotDecl m) (slotDecl o)
@@ -1567,6 +1581,8 @@ allInclusions s = concatMap one (toList (zip (allFinsLinear s.envBase.roster.cou
       RProvedTuple _ => []
       RPartialKey _ _ _ => []
       RProbedTuple _ _ => []
+      RProvedDenial => []
+      RDenial _ _ _ => []
       RSequence m o _ _ pairs t e => [(m, o, inclusionOf s k (RNative m o pairs t e))]
       RFold _ _ _ _ _ _ _ _ _ => []
       -- a hierarchy's two set-wise laws, each over its one relation
@@ -1683,6 +1699,8 @@ uniqueIndexesOf s r =
       FirstWriterOf _ => []
       ProvedTupleOf _ => []
       ProbedTupleOf _ _ => []
+      ProvedDenialOf => []
+      DenialOf _ _ _ => []
       SequenceOf _ => []
       FoldOf _ => []
 
@@ -3449,7 +3467,7 @@ mutual
   relationAttributes cx _ _ p (DefinitionImported _ _ hd) = outcomes (map (\a => mapOutcome (\x => (a.name, x.ty)) (typeOf cx.typeNames p a.type)) (neToList hd))
   relationAttributes _ Z _ p (DefinitionDerived _ _ _ _) = Refused (MkNonEmpty (refuseAt p (NotImplemented InferredHeadOverBody)) [])
   relationAttributes cx (S less) at p (DefinitionDerived _ hd body _) =
-    andThen (inferredHead cx less at p emptyMap [] body) (\inferred =>
+    andThen (inferredHeadAt "body" cx less at p emptyMap [] body) (\inferred =>
       outcomes (map (\a => case a.type of
         TypeInferred => case lookupAssoc a.name.text (map (\(m, x) => (m.text, x)) inferred) of
           Found x => Done (a.name, x)
@@ -3463,7 +3481,7 @@ mutual
   queryHeading cx (S less) at p n = case cx.queriesAt n of
     Missing => Refused (MkNonEmpty (refuseAt p (UnknownDeclaration DeclQuery n.text NoNearest)) [])
     Found (MkLayered _ qp q lname) => andThen (paramsOf (MkQualName at.schema lname) qp q.params) (\(scalars, rows) =>
-      andThen (inferredHead cx less (MkQualName at.schema lname) qp scalars rows q.body) (\inferred =>
+      andThen (inferredHeadAt "body" cx less (MkQualName at.schema lname) qp scalars rows q.body) (\inferred =>
         mapOutcome (\(MkAuthoredHeading hd _) => (MkQualName at.schema lname, hd)) (headingFrom (MkQualName at.schema lname) inferred)))
     where
       paramsOf : QualName -> JsonPath -> List ParamDesc -> Outcome (TotalMap Name (ScalarTy h.roster), List (Name, Heading h.roster))
@@ -3475,16 +3493,16 @@ mutual
         andThen (headingFrom qq as) (\(MkAuthoredHeading phd _) =>
           mapOutcome (\(ss, rs) => (ss, (pn, phd) :: rs)) (paramsOf qq qp rest)))
 
-  ||| A derived relation's head attributes' types as its body infers them: its first rule's projected terms, each typed
+  ||| A derived relation's or denial's head attributes' types as its body infers them: its first rule's projected terms, each typed
   ||| over its atoms by the one term typer (Logical.Typing.inferRaw; an aggregate at Logical.Rel.aggTypingOf, a sum or a
   ||| mean of a refinement at its base), each atom a relation's, a bound query's or a relation parameter's heading, a
   ||| parameter at its declared type. What the description states as `inferred` takes this type; every rule's head is
   ||| then held to the heading by the IR's build (atHeading).
-  inferredHead : Ctx h -> Nat -> QualName -> JsonPath -> TotalMap Name (ScalarTy h.roster) -> List (Name, Heading h.roster)
-              -> RelationExprDesc -> Outcome (List (Name, ScalarTy h.roster))
-  inferredHead cx fuel rel p scalars rows (RelRules (MkNonEmpty rule _)) =
-    let rp = p ++ [AtKey "body", AtKey "arms", AtIndex 0] in
-    andThen (atomHeadings 0 (rule.atoms)) (\atoms =>
+  inferredHeadAt : String -> Ctx h -> Nat -> QualName -> JsonPath -> TotalMap Name (ScalarTy h.roster) -> List (Name, Heading h.roster)
+                -> RelationExprDesc -> Outcome (List (Name, ScalarTy h.roster))
+  inferredHeadAt bodyKey cx fuel rel p scalars rows (RelRules (MkNonEmpty rule _)) =
+    let rp = p ++ [AtKey bodyKey, AtKey "arms", AtIndex 0] in
+    andThen (atomHeadings 0 [] (rule.atoms)) (\atoms =>
       let n = length atoms
           ctx = reverse (map snd atoms)
           env = MkTermEnv (InProgram ReadsNoClaim) cx.resolver (schemaText rel.schema) (RegionAtoms n 0 atoms NoAtoms) Missing Missing Missing scalars (mapFromList rows) rp [] [] in
@@ -3496,21 +3514,38 @@ mutual
       builtinAtom (BuiltinSplitLast _ _) = (OfLocal rel.schema "splitLast", builtinHeading FSplitLast)
       builtinAtom (BuiltinTokens _) = (OfLocal rel.schema "tokens", builtinHeading FTokens)
       builtinAtom (BuiltinSeries _ _) = (OfLocal rel.schema "series", builtinHeading FSeries)
-      atomHeadings : Nat -> List AtomDesc -> Outcome (List (RuleSubject, Heading h.roster))
-      atomHeadings _ [] = Done []
-      atomHeadings k (MkAtom (SourceRelation n) _ :: rest) =
-        andThen (readHeading cx fuel rel (p ++ [AtKey "body", AtKey "arms", AtIndex 0, AtKey "atoms", AtIndex k, AtKey "source"]) n) (\qh =>
-          mapOutcome (\hs => (OfDecl (fst qh), snd qh) :: hs) (atomHeadings (S k) rest))
-      atomHeadings k (MkAtom (SourceQuery n _ _) _ :: rest) =
-        andThen (queryHeading cx fuel rel (p ++ [AtKey "body", AtKey "arms", AtIndex 0, AtKey "atoms", AtIndex k, AtKey "source"]) n) (\qh =>
-          mapOutcome (\hs => (OfDecl (fst qh), snd qh) :: hs) (atomHeadings (S k) rest))
-      atomHeadings k (MkAtom (SourceRelationParam n) _ :: rest) = case lookupAssoc n rows of
-        Found hd => mapOutcome (\hs => (OfLocal rel.schema n.text, hd) :: hs) (atomHeadings (S k) rest)
-        Missing => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "body", AtKey "arms", AtIndex 0, AtKey "atoms", AtIndex k, AtKey "source"]) (UnknownDeclaration DeclQuery n.text NoNearest)) [])
+      armHeadingOf : JsonPath -> List (String, ScalarTy h.roster) -> Outcome (Heading h.roster)
+      armHeadingOf at fs = andThen (gatherAll (\(fn, ft) => case identName fn of
+          IsIdentName u => Done (MkAttribute (Authored u) ft)
+          NotIdentName _ => ice (Unadmitted (AdmittedName (SubjectNode at)))) fs) (\as =>
+        case mkHeading as of
+          HeadingOk ah _ => Done ah
+          AttributeTwice _ => ice (Unadmitted (AdmittedName (SubjectNode at))))
+      atomHeadings : Nat -> List (RuleSubject, Heading h.roster) -> List AtomDesc -> Outcome (List (RuleSubject, Heading h.roster))
+      atomHeadings _ acc [] = Done (reverse acc)
+      atomHeadings k acc (MkAtom (SourceRelation n) _ :: rest) =
+        andThen (readHeading cx fuel rel (p ++ [AtKey bodyKey, AtKey "arms", AtIndex 0, AtKey "atoms", AtIndex k, AtKey "source"]) n) (\qh =>
+          atomHeadings (S k) ((OfDecl (fst qh), snd qh) :: acc) rest)
+      atomHeadings k acc (MkAtom (SourceQuery n _ _) _ :: rest) =
+        andThen (queryHeading cx fuel rel (p ++ [AtKey bodyKey, AtKey "arms", AtIndex 0, AtKey "atoms", AtIndex k, AtKey "source"]) n) (\qh =>
+          atomHeadings (S k) ((OfDecl (fst qh), snd qh) :: acc) rest)
+      atomHeadings k acc (MkAtom (SourceRelationParam n) _ :: rest) = case lookupAssoc n rows of
+        Found hd => atomHeadings (S k) ((OfLocal rel.schema n.text, hd) :: acc) rest
+        Missing => Refused (MkNonEmpty (refuseAt (p ++ [AtKey bodyKey, AtKey "arms", AtIndex 0, AtKey "atoms", AtIndex k, AtKey "source"]) (UnknownDeclaration DeclQuery n.text NoNearest)) [])
       -- a set-returning builtin's heading is its function's, whatever its arguments (Logical.Rel.builtinHeading)
-      atomHeadings k (MkAtom (SourceBuiltin c) _ :: rest) =
-        mapOutcome (\hs => builtinAtom c :: hs) (atomHeadings (S k) rest)
-      atomHeadings k (_ :: _) = Refused (MkNonEmpty (refuseAt (p ++ [AtKey "body", AtKey "arms", AtIndex 0, AtKey "atoms", AtIndex k, AtKey "source"]) (NotImplemented InferredHeadOverBody)) [])
+      atomHeadings k acc (MkAtom (SourceBuiltin c) _ :: rest) =
+        atomHeadings (S k) (builtinAtom c :: acc) rest
+      atomHeadings k acc (MkAtom (SourceSumArm cell tag) _ :: rest) =
+        let prior = reverse acc
+            n = length prior
+            ctx = map snd acc
+            sp = p ++ [AtKey bodyKey, AtKey "arms", AtIndex 0, AtKey "atoms", AtIndex k, AtKey "source"]
+            senv = MkTermEnv (InProgram ReadsNoClaim) cx.resolver (schemaText rel.schema) (RegionAtoms n 0 prior NoAtoms) Missing Missing Missing scalars (mapFromList rows) sp [] [] in
+        andThen (inferRaw (under senv [AtKey "cell"]) ctx cell) (\x =>
+        andThen (sumArmAttrs (under senv [AtKey "tag"]) (termTy cx.resolver x) tag.text) (\fs =>
+        andThen (armHeadingOf (sp ++ [AtKey "tag"]) fs) (\ah =>
+          atomHeadings (S k) ((OfLocal rel.schema tag.text, ah) :: acc) rest)))
+      atomHeadings k _ (_ :: _) = Refused (MkNonEmpty (refuseAt (p ++ [AtKey bodyKey, AtKey "arms", AtIndex 0, AtKey "atoms", AtIndex k, AtKey "source"]) (NotImplemented InferredHeadOverBody)) [])
       baseOf : ScalarTy h.roster -> ScalarTy h.roster
       baseOf t@(TyRefinement q) = case cx.resolver.typeEntry (cx.resolver.spell.slotName q).name of
         Found (RefinementType _ _ b _ _) => b
@@ -3526,7 +3561,13 @@ mutual
           case aggTypingOf cx.resolver.spell (headAgg fn) t (baseOf t) of
             AggDefined r _ => Done r
             AggUndefined => Refused (MkNonEmpty (refuseAt aenv.at (ComputeAtTypes (wireWord aggregateWords fn) [spellIn cx.resolver.spell t])) [])))
-  inferredHead _ _ _ p _ _ _ = Refused (MkNonEmpty (refuseAt (p ++ [AtKey "body"]) (NotImplemented InferredHeadOverBody)) [])
+  inferredHeadAt bodyKey cx _ _ p _ _ (RelValues hd _ _) =
+    outcomes (map (\a => mapOutcome (\x => (a.name, x.ty)) (typeOf cx.typeNames (p ++ [AtKey bodyKey]) a.type)) (neToList hd))
+  inferredHeadAt bodyKey _ _ _ p _ _ _ = Refused (MkNonEmpty (refuseAt (p ++ [AtKey bodyKey]) (NotImplemented InferredHeadOverBody)) [])
+
+inferredHead : Ctx h -> Nat -> QualName -> JsonPath -> TotalMap Name (ScalarTy h.roster) -> List (Name, Heading h.roster)
+            -> RelationExprDesc -> Outcome (List (Name, ScalarTy h.roster))
+inferredHead = inferredHeadAt "body"
 
 -- The description type of an inferred scalar type, for resolving `TypeInferred` attributes of derived headings before
 -- constraint, key-size, erasure and publication checks read them. Non-inferred attributes keep their stated TypeDesc
@@ -3861,6 +3902,10 @@ data Decided : (0 r : Roster) -> Type where
   ||| A tuple constraint over a derived relation its body does not prove, its predicate row-local, typed over the
   ||| relation's heading once its slots exist, probed at commit.
   DProbedTuple : (relation : QualName) -> (constraint : QualName) -> (at : JsonPath) -> ExprDesc -> (Decided r)
+  ||| A denial constraint whose violation query is proved empty at compile time.
+  DProvedDenial : Decided r
+  ||| A denial constraint whose violation query is probed at commit, carrying its inferred violation heading.
+  DDenial : (heading : Heading r) -> (0 authored : AllAuthored (attributes heading)) -> (body : RelationExprDesc) -> Decided r
   ||| A declared key over selected rows of a base relation: its columns in its order, and its selection's conjuncts at
   ||| their `where` node, typed once over the relation's heading once its slots exist.
   DPartialKey : (relation : QualName) -> (columns : NonEmpty String) -> (constraint : QualName) -> (at : JsonPath)
@@ -4216,9 +4261,10 @@ importReference refs layers rp f t = case relationIn layers t.relation.text of
 
 -- Every constraint but a declared key, given every admitted declared key.
 checkConstraint : (0 kl : KeyLimits) -> SourceKeys -> DeclaredNames -> List (Nat, SchemaDesc) -> KeyTypes -> List (Decided r)
+               -> (inferDenial : QualName -> JsonPath -> RelationExprDesc -> Outcome (AuthoredHeading r))
                -> (sequences : SchemaName -> List (String, Lookup SequenceAt)) -> SchemaName -> UserName -> JsonPath -> ConstraintDesc
                -> Outcome (Decided r)
-checkConstraint kl keys declared layers refs keyed sequences l cn p k =
+checkConstraint kl keys declared layers refs keyed inferDenial sequences l cn p k =
   let rp = p ++ [AtKey "rule"]
       refuse : List Refusal -> Outcome (Decided r)
       refuse rs = case rs of { (x :: xs) => Refused (MkNonEmpty x xs); [] => ice (WasEmpty NoRefusal (SubjectNode p)) }
@@ -4260,7 +4306,13 @@ checkConstraint kl keys declared layers refs keyed sequences l cn p k =
             [] => Done (DTuple rel c (rp ++ [AtKey "predicate"]) pr)
             rs => refuse rs
         DefinitionImported _ _ _ => ice (Unproduced ShapeImportedColumn (SubjectNode p))
-    RuleDenial _ => refuse [refuseAt rp (NotImplemented DenialConstraintDeclared)]
+    RuleDenial body =>
+      let c = MkQualName l cn in
+      andThen (inferDenial c rp body) (\(MkAuthoredHeading hd auth) =>
+        case checkDenial (\n => mapLookup snd (relationIn layers n.text)) (MkDeclPath DeclConstraint c) body rp of
+          Declined rs => Refused rs
+          Accepted ProvedByBody => Done DProvedDenial
+          Accepted ProbedAtCommit => Done (DDenial hd auth body))
     -- a dense sequence owning a position: the relation's check decides the position by its order (positionOwners)
     RuleDenseSequence r a (SequencePosition _) => case relationIn layers r.text of
       Missing => refuse [refuseAt (rp ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation r.text NoNearest)]
@@ -4346,8 +4398,10 @@ importSideRefusals layers p rule = concatMap (importSide layers p) (ruleRelation
 
 -- Every constraint, in declaration order: one over an imported relation refused at its sides, its declared keys first
 -- decided (Keys), then every other constraint given the admitted ones.
-checkConstraints : (0 kl : KeyLimits) -> SourceKeys -> DeclaredNames -> List (Nat, SchemaDesc) -> KeyTypes -> List (Layered ConstraintDesc) -> List (Outcome (Decided r))
-checkConstraints kl keys declared layers refs cs =
+checkConstraints : (0 kl : KeyLimits) -> SourceKeys -> DeclaredNames -> List (Nat, SchemaDesc) -> KeyTypes
+                -> (inferDenial : QualName -> JsonPath -> RelationExprDesc -> Outcome (AuthoredHeading r))
+                -> List (Layered ConstraintDesc) -> List (Outcome (Decided r))
+checkConstraints kl keys declared layers refs inferDenial cs =
   let firstPass = map (\c => case importSideRefusals layers c.lPath c.lDesc.rule of
                          (x :: xs) => Left (Refused (MkNonEmpty x xs))
                          [] => case c.lDesc.rule of
@@ -4371,7 +4425,7 @@ checkConstraints kl keys declared layers refs cs =
                       _ => []) cs
   in map (\x => case x of
              Left o => o
-             Right c => checkConstraint kl keys declared layers refs keyed sequences c.lLayer c.lName c.lPath c.lDesc) firstPass
+             Right c => checkConstraint kl keys declared layers refs keyed inferDenial sequences c.lLayer c.lName c.lPath c.lDesc) firstPass
 
 --------------------------------------------------------------------------------
 -- Assembly: the header, then the relations over it, then their keys, uniques and inclusions over the relations
@@ -4546,6 +4600,8 @@ nativesOf h ds rels decided = outcomes (concatMap one decided)
       DFirstWriter _ => []
       DProvedTuple _ => []
       DProbedTuple _ _ _ _ => []
+      DProvedDenial => []
+      DDenial _ _ _ => []
       DPartialKey _ _ _ _ _ => []
       DFold _ => []
       DHierarchy _ => []
@@ -4628,6 +4684,8 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
       DFirstWriter r => mapOutcome (\ri => MkConstraintEntry (RFirstWriter ri) x.disclosure) (relationSlot h ds r)
       DProvedTuple r => mapOutcome (\ri => MkConstraintEntry (RProvedTuple ri) x.disclosure) (relationSlot h ds r)
       DProbedTuple r c at pr => tupleEntry RProbedTuple x.disclosure r c at pr
+      DProvedDenial => Done (MkConstraintEntry RProvedDenial x.disclosure)
+      DDenial hd auth body => Done (MkConstraintEntry (RDenial hd auth body) x.disclosure)
       DPartialKey r cols c at sel => andThen (relationSlot h ds r) (\ri =>
         andThen (slotsOfNames (index ri rels).heading cols) (\cs =>
           mapOutcome (\t => MkConstraintEntry (RPartialKey ri cs t) x.disclosure)
@@ -5209,7 +5267,10 @@ checkSchema pg input =
          cx = MkCtx sc lGroups (checkResolver sc lGroups lSums lFns resolvedRels) lCons sourceKeys
                     (\n => findFirst (\l => l.lDesc.name.text == n.text) resolvedRels)
                     (\n => findFirst (\l => l.lDesc.name.text == n.text) lQueries) ds
-         constraints = checkConstraints (keyLimits pg) sourceKeys (declaredNameIn ds) resolvedLayers (MkKeyTypes refs (map (.lDesc) lSums)) lCons
+         inferDenial = \c, rp, body =>
+                         andThen (inferredHeadAt "violations" cx (h.roster.counts.nRelations + h.roster.counts.nQueries) c rp emptyMap [] body)
+                                 (headingFrom c)
+         constraints = checkConstraints (keyLimits pg) sourceKeys (declaredNameIn ds) resolvedLayers (MkKeyTypes refs (map (.lDesc) lSums)) inferDenial lCons
          principals = map (principalOf h.roster.counts ds) lPrincipals
          logins = map (loginOf h.roster.counts ds) lLogins
          psqls = map (psqlLoginOf h.roster.counts ds) lPsqls

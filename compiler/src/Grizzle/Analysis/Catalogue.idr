@@ -1343,6 +1343,8 @@ nativeAtCommit k = case constraintRole s (checkPath k) of
   FirstWriterOf _ => False
   ProvedTupleOf _ => False
   ProbedTupleOf _ _ => False
+  ProvedDenialOf => False
+  DenialOf _ _ _ => False
   SequenceOf _ => True
   FoldOf _ => False
   HierarchyOf _ => False
@@ -1366,11 +1368,12 @@ record DeclaredGroups where
 -- declared key, each inclusion dependency (native at each statement, else its one checked set-wise check) and each
 -- tuple constraint, each read off its checked declaration in one walk of the declarations; a native inclusion enforced
 -- at commit is its own check (Logical.SetWiseCheck.atCommitCheck, the check setWiseChecks holds for it).
-constraintsOfSchema : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> List (SetWiseCheck s) -> List ConstraintFacts
-constraintsOfSchema s d checks =
+constraintsOfSchema : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> List (SetWiseCheck s) -> List (DenialIR s) -> List ConstraintFacts
+constraintsOfSchema s d checks denials =
   let groups = foldr group (MkDeclaredGroups [] [] []) (declarations (envOf s) KConstraint)
       setWise = concatMap (setWiseFacts d) (filter (not . nativeAtCommit) checks)
-  in concatMap primary (declarations (envOf s) KRelation) ++ groups.keyed ++ groups.native ++ setWise ++ groups.tuple
+      denialFacts = concatMap (\dc => derivedFacts (declaredRef s dc.denialDecl) (readsOf d dc.denialBody)) denials
+  in concatMap primary (declarations (envOf s) KRelation) ++ groups.keyed ++ groups.native ++ setWise ++ groups.tuple ++ denialFacts
   where
     -- a base relation holds its key natively; a derived or an imported one is no table of this installation's
     primary : Decl (envOf s) KRelation -> List ConstraintFacts
@@ -1407,6 +1410,9 @@ constraintsOfSchema s d checks =
       FirstWriterOf _ => gs
       ProvedTupleOf _ => gs
       ProbedTupleOf r _ => { tuple $= (derivedFacts (declaredRef s k) (sideReadsOf d (declName (envOf s) r)) ++) } gs
+      ProvedDenialOf => gs
+      -- denial constraints' facts are built directly from their typed DenialIR bodies (denialFacts)
+      DenialOf _ _ _ => gs
       SequenceOf q => case nativeEnforcement q.inclusion of
         Immediate _ => { native $= (MkConstraintFacts (declaredRef s k) NativeInclusion ::) } gs
         AtCommit => { native $= (setWiseFacts d (atCommitCheck q.inclusion) ++) } gs
@@ -2007,6 +2013,7 @@ data CommitProbe : CheckedSchema -> Type where
   MkCommitProbe : SetWiseCheck s -> SetWiseProbe -> CommitProbe s
   DerivedLeavers : SetWiseCheck s -> (inserted : NonEmpty QualName) -> CommitProbe s
   DerivedTupleProbe : DerivedTupleCheck s -> DerivedGain -> (reads : NonEmpty QualName) -> CommitProbe s
+  DenialProbe : DenialIR s -> DerivedGain -> (reads : NonEmpty QualName) -> CommitProbe s
   AccumulatedTupleProbe : AccumulatedTupleCheck s -> CommitProbe s
   DerivedKeyProbe : DerivedKeyCheck s -> DerivedGain -> (reads : NonEmpty QualName) -> CommitProbe s
 
@@ -2810,11 +2817,12 @@ definedProbes d effects = definedProbesWith d effects (\_ => False) (\_ => False
 -- relation gain rows. Arrivals the write's founded keys prove empty (arrivalsNone), leavers they prove none of
 -- (leaversNone), and derived relations proved unchanged or leaver-free by FreshKeyInvariance are probed by none.
 probesFor : (s : CheckedSchema) -> Definitions (rosterOf (envOf s)) -> Effects -> List (Founded s) -> List (SetWiseCheck s)
-         -> List (DerivedTupleCheck s) -> List (AccumulatedTupleCheck s) -> List (DerivedKeyCheck s) -> List (CommitProbe s)
-probesFor s d effects founded checks tuples accTuples keys =
+         -> List (DerivedTupleCheck s) -> List (DenialIR s) -> List (AccumulatedTupleCheck s) -> List (DerivedKeyCheck s) -> List (CommitProbe s)
+probesFor s d effects founded checks tuples denials accTuples keys =
   let invs = computeInvariances s d checks effects founded in
   concatMap (probesOf invs) checks
     ++ concatMap (\c => gained invs (tupleCheckRelation c) (DerivedTupleProbe c)) tuples
+    ++ concatMap (denialGained invs) denials
     ++ concatMap accProbe accTuples
     ++ concatMap (\c => gained invs (keyCheckRelation c) (DerivedKeyProbe c)) keys
   where
@@ -2829,6 +2837,18 @@ probesFor s d effects founded checks tuples accTuples keys =
       in if touched then [AccumulatedTupleProbe c] else []
     none : List GroupInvariance -> QualName -> QualName -> Bool
     none invs t q = arrivalsNoneWith s d checks effects founded invs t q
+    denialGained : List GroupInvariance -> DenialIR s -> List (CommitProbe s)
+    denialGained _ dc =
+      let reads = readsOf d dc.denialBody
+          arrive = any (\(t, how) => andB (how == ReadsPositively) (inserts (effectsAt effects t))) reads
+          otherwise = any (\(t, how) => let es = effectsAt effects t in case how of
+            ReadsPositively => any (\e => case e of { Updates _ => True; _ => False }) es
+            ReadsNegatively => removes es
+            ReadsOpaquely => not (isNil es)) reads
+      in case nub (map fst reads) of
+           [] => []
+           (t :: ts) => map (\p => DenialProbe dc p (MkNonEmpty t ts))
+                            ((if arrive then [RowsArrive] else []) ++ (if otherwise then [RowsGainedOtherwise] else []))
     -- one probe per way the write makes the derived relation gain rows, each with the relations its definition reads
     gained : List GroupInvariance -> Decl (envOf s) KRelation -> (DerivedGain -> NonEmpty QualName -> CommitProbe s) -> List (CommitProbe s)
     gained invs r probe =
@@ -2855,12 +2875,13 @@ probesFor s d effects founded checks tuples accTuples keys =
 ||| refused by its column's type), so its changes are no effect; and a check whose violation needs a row of it (its
 ||| child, or the derived relation a probed tuple constraint or key is over) holds by construction and probes nothing.
 export
-commitProbesOf : {s : CheckedSchema} -> Definitions (rosterOf (envOf s)) -> List (SetWiseCheck s) -> (founded : List (Founded s))
+commitProbesOf : {s : CheckedSchema} -> Definitions (rosterOf (envOf s)) -> List (SetWiseCheck s) -> List (DenialIR s) -> (founded : List (Founded s))
               -> WriteIR (rosterOf (envOf s)) -> List (CommitProbe s)
-commitProbesOf d checks founded w =
+commitProbesOf d checks denials founded w =
   probesFor s d (effectsOf s (filter (\c => not (elem (relRefName c.target) (emptyRelations s))) (writeChanges w))) founded
     (filter (\k => mayHoldRows (checkChild k)) checks)
     (filter (\c => mayHoldRows (tupleCheckRelation c)) (derivedTupleChecks s))
+    denials
     (filter (\c => mayHoldRows (accTupleRelation c)) (accumulatedTupleChecks s))
     (filter (\c => mayHoldRows (keyCheckRelation c)) (derivedKeyChecks s))
   where
@@ -2941,6 +2962,7 @@ probeStatement d bound _ lockedArrive lockedLeave (MkCommitProbe k p) = case (ch
     boundBy bs a = { binds $= (bs ++) } a
 probeStatement d _ leaving _ _ (DerivedLeavers k _) = derivedLeaversStatement d (leaving (setWiseRef k)) k
 probeStatement _ _ _ _ _ (DerivedTupleProbe c _ reads) = [definedStatement (ConstraintDecl (declName (envOf s) (tupleCheckPath c))) (\_ => []) reads]
+probeStatement _ _ _ _ _ (DenialProbe dc _ reads) = [definedStatement (ConstraintDecl (declName (envOf s) dc.denialDecl)) (\_ => []) reads]
 probeStatement _ _ _ _ _ (AccumulatedTupleProbe c) =
   let cols = attrsAt (heading (envOf s) (accTupleRelation c)) (tupleCheckDeps s (accTupleRelation c) (accTupleCheckOf c))
   in [MkStatement (MkNonEmpty (MkAccess (sideRel s (accTupleRelation c)) (KeySel cols) [] (CheckAccess (declaredRef s (accTuplePath c)) ViolationRead)) [])]
@@ -2999,9 +3021,9 @@ record Numbering where
 -- A check locked at its paired values (`ParentKeying`) binds its probe's reads at the terms the write's one insert into
 -- its child writes its paired columns from, and an insert into a relation its parent's definition reads at the terms it
 -- writes their columns from.
-writeFacts : (s : CheckedSchema) -> (Definitions (rosterOf (envOf s))) -> StoragePlan -> List (SetWiseCheck s)
+writeFacts : (s : CheckedSchema) -> (Definitions (rosterOf (envOf s))) -> StoragePlan -> List (SetWiseCheck s) -> List (DenialIR s)
           -> List ParentKeying -> List LockedKeying -> (WriteIR (rosterOf (envOf s))) -> Outcome ProgramFacts
-writeFacts s defs storage checks keyings lockeds w =
+writeFacts s defs storage checks denials keyings lockeds w =
   andThen (gatherAll letFill lets) (\fills =>
   andThen (gatherAll changeReads changes) (\readsPer =>
   let (MkNumbering letNums changeNums) = numberSplits 0 0 0 [] [] (strata w) (map (not . null) readsPer)
@@ -3014,7 +3036,7 @@ writeFacts s defs storage checks keyings lockeds w =
   andThen (gatherAll (childKey (zip (map rowsOf [0 .. length changes]) changes)) keyings) (\childKeys =>
   andThen (gatherAll (leaverKey (zip (map rowsOf [0 .. length changes]) changes)) keyings) (\leaverKeys =>
   andThen (gatherAll (probeBinds (zip (map rowsOf [0 .. length changes]) changes)) lockeds) (\lockedBinds =>
-    let probes = concatMap (probeStatement defs (readerBinds (concat childKeys)) (leaverBinds (concat leaverKeys)) (lockedArriveOf lockedBinds) (lockedLeaveOf lockedBinds)) (commitProbesOf defs checks (foundedBy s w) w)
+    let probes = concatMap (probeStatement defs (readerBinds (concat childKeys)) (leaverBinds (concat leaverKeys)) (lockedArriveOf lockedBinds) (lockedLeaveOf lockedBinds)) (commitProbesOf defs checks denials (foundedBy s w) w)
         loadLeads = loadLawStatements probes
         splits = zip [0 .. length changes] readsPer in
     case bodiesOf 0 0 fills splits loadLeads stmts (strata w) of
@@ -3320,9 +3342,9 @@ readNode defs path at terms = mapOutcome (\rs => case rs of
 export
 catalogueOf : (ls : LogicalSet) -> List (SetWiseCheck (schemaOf ls)) -> Outcome Catalogue
 catalogueOf ls checks =
-  mapOutcome (\ps => MkCatalogue (nodeFacts ps) (constraintsOfSchema (schemaOf ls) (definitionsOf ls) checks))
+  mapOutcome (\ps => MkCatalogue (nodeFacts ps) (constraintsOfSchema (schemaOf ls) (definitionsOf ls) checks (denialsIR ls)))
              (gatherAll (program (parentKeyings (schemaOf ls) (definitionsOf ls) checks)) (logicalPrograms ls))
   where
     program : List ParentKeying -> LogicalProgram (SetRoster ls) -> Outcome ProgramNode
     program _ p@(ReadLogical _) = readNode (definitionsOf ls) (programPath p) (programAt p) (programTerms p)
-    program keyings (WriteLogical w) = mapOutcome ProgramNodeOf (writeFacts (schemaOf ls) (definitionsOf ls) (storagePlanOf ls) checks keyings (lockedKeyings (schemaOf ls) checks) w)
+    program keyings (WriteLogical w) = mapOutcome ProgramNodeOf (writeFacts (schemaOf ls) (definitionsOf ls) (storagePlanOf ls) checks (denialsIR ls) keyings (lockedKeyings (schemaOf ls) checks) w)

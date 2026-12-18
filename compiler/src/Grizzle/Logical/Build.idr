@@ -325,6 +325,29 @@ record ServedProgram (0 r : Roster) where
   servedProgram : (LogicalProgram r)
   servedBy : List DeclPath
 
+||| A checked denial constraint in logical IR: its constraint declaration, its violation heading (every attribute
+||| authored), and its typed violation query (whose tuples must be empty at every committed state).
+public export
+record DenialIR (s : CheckedSchema) where
+  constructor MkDenialIR
+  denialDecl : Decl (envOf s) KConstraint
+  denialHeading : Heading (rosterOf (envOf s))
+  0 denialAuthored : AllAuthored (attributes denialHeading)
+  denialBody : Rel {r = rosterOf (envOf s)} [] [] denialHeading
+
+buildDenial : (s : CheckedSchema) -> NameTable (envOf s) -> ProgramQueries -> Decl (envOf s) KConstraint -> Outcome (List (DenialIR s))
+buildDenial s nt qs k = case constraintRole s k of
+  DenialOf hd auth body =>
+    let env = declEnv s nt (DerivedRule NotRecursive qs) (declName (envOf s) k).schema (declAt (envOf s) k) in
+    andThen (buildRelExpr (under env [AtKey "rule", AtKey "violations"]) [] [] (Declared (OfDecl (declName (envOf s) k)) hd) body) (\sh =>
+      andThen (flatRel sh) (\o => case atHeading hd o of
+        Found rel => Done [MkDenialIR k hd auth rel]
+        Missing => ice (Mistyping (TwoHeadings (SubjectDecl (declPath (envOf s) k))))))
+  _ => Done []
+
+buildDenials : (s : CheckedSchema) -> Admission s -> StoragePlan -> Outcome (List (DenialIR s))
+buildDenials s adm sp = mapOutcome concat (gatherAll (buildDenial s (admissionNames adm) (programQueries s adm sp)) (declarations (envOf s) KConstraint))
+
 ||| Every relation, program and policy of an installation, in logical IR, with the checked bindings (principals,
 ||| endpoints) the later passes read.
 export
@@ -336,6 +359,7 @@ record LogicalSet where
   setAdmitted : AdmittedPrograms setSchema
   setBindings : CheckedBindings setSchema setPolicyCheck setAdmitted
   setRelations : List (RelationIR setSchema)
+  setDenials : List (DenialIR setSchema)
   setPrograms : List (ServedProgram (rosterOf (envOf setSchema)))
   setPolicies : List (BuiltPolicy (rosterOf (envOf setSchema)))
   ||| Each set-wise inclusion's two sides, typed once, by its constraint's path and which of its laws it is (Check.Schema's
@@ -367,6 +391,11 @@ inclusionSides s p law = lookupMap (p, law) (setInclusionSides s)
 export
 relationsIR : (ls : LogicalSet) -> List (RelationIR (schemaOf ls))
 relationsIR = setRelations
+
+||| Every denial constraint of the installation, in declaration order, with its typed violation query.
+export
+denialsIR : (ls : LogicalSet) -> List (DenialIR (schemaOf ls))
+denialsIR = setDenials
 
 ||| The derived relations (each with its defining query).
 export
@@ -423,8 +452,8 @@ bindingsOf = setBindings
 ||| serves, relations, policies and bindings kept.
 export
 traversePrograms : (ls : LogicalSet) -> (LogicalProgram (SetRoster ls) -> Outcome (LogicalProgram (SetRoster ls))) -> Outcome LogicalSet
-traversePrograms (MkLogicalSet sc pc ad bs rels ps pols sides rg sp) f =
-  mapOutcome (\ps' => MkLogicalSet sc pc ad bs rels ps' pols sides rg sp) (gatherAll one ps)
+traversePrograms (MkLogicalSet sc pc ad bs rels denials ps pols sides rg sp) f =
+  mapOutcome (\ps' => MkLogicalSet sc pc ad bs rels denials ps' pols sides rg sp) (gatherAll one ps)
   where
     one : ServedProgram (rosterOf (envOf sc)) -> Outcome (ServedProgram (rosterOf (envOf sc)))
     one (MkServed p who) = mapOutcome (\p' => MkServed p' who) (f p)
@@ -480,8 +509,9 @@ buildLogical s adm rels sp pol progs cb =
                              ruled ++ concatMap (openPolicies s coveredSet) (openedLayers pol))
                (gatherAll (buildPolicy s nt) (policies pol))) (\ps =>
       andThen (gatherAll (\r => mapOutcome (\gs => (declPath (envOf s) r, gs)) (releasedGatesOf s nt r)) released) (\rg =>
-      mapOutcome (\sides => MkLogicalSet s pol progs cb rels (programs serving) ps sides (mapFromList rg) sp)
-        (buildInclusionSides s (setWiseOf s))))
+      andThen (buildDenials s adm sp) (\denials =>
+      mapOutcome (\sides => MkLogicalSet s pol progs cb rels denials (programs serving) ps sides (mapFromList rg) sp)
+        (buildInclusionSides s (setWiseOf s)))))
   where
     -- every relation some principal releases, each once
     released : List (Decl (envOf s) KRelation)

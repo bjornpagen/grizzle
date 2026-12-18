@@ -1226,11 +1226,24 @@ refusalsOf cs env sts probes founded =
     column r q l = case (case identName (identText l) of { IsIdentName u => Grizzle.Check.Catalogue.column cs r u; NotIdentName _ => Missing }) of
       Found c => mapOutcome (\w => (propKey (identNameText (Grizzle.Check.Catalogue.columnName cs c)), w)) (wireOf env [] (columnWireType cs c))
       Missing => ice (Missed (LookupMember MAttribute (SubjectRelation q)))
+    denialColumn : Heading (rosterOf (envOf cs)) -> QualName -> SqlIdent -> Outcome (PropKey, Wire)
+    denialColumn hd q l = case identName (identText l) of
+      IsIdentName u => case lookupColNamed hd (Authored u) of
+        ColFound tp _ => mapOutcome (\w => (propKey (identNameText u), w)) (wireOf env [] (MkWireType tp NoByteBound ContentOpaque))
+        ColMissing => ice (Missed (LookupMember MAttribute (SubjectDecl (MkDeclPath DeclConstraint q))))
+      NotIdentName _ => ice (Missed (LookupMember MAttribute (SubjectDecl (MkDeclPath DeclConstraint q))))
     entry : String -> SqlState -> Violation -> Grizzle.Plan.Statement.Stmt {r = rosterOf (envOf cs)} p ar -> Outcome Entry
     entry what s v st = andThen (probeKeys what st) (\pk => let l ::: ls = pk.keys in case relationNamed cs v.owner of
-      Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation v.owner)))
       Found r => andThen (column r v.owner l) (\c => mapOutcome (\cs' => (s, identText v.name, violatedId v.ref, c ::: cs'))
-                   (traverseO (column r v.owner) ls)))
+                   (traverseO (column r v.owner) ls))
+      Missing => case v.ref of
+        ViolatesConstraint (ConstraintDecl cq) => case constraintNamed cs cq of
+          Found d => case constraintRole cs d of
+            DenialOf hd _ _ => andThen (denialColumn hd cq l) (\c => mapOutcome (\cs' => (s, identText v.name, violatedId v.ref, c ::: cs'))
+                                 (traverseO (denialColumn hd cq) ls))
+            _ => ice (Missed (LookupDecl (MkDeclPath DeclRelation v.owner)))
+          Missing => ice (Missed (LookupDecl (MkDeclPath DeclConstraint cq)))
+        _ => ice (Missed (LookupDecl (MkDeclPath DeclRelation v.owner))))
     keyCol : {0 r : Decl (envOf cs) KRelation} -> Column cs r -> Outcome (PropKey, Wire)
     keyCol c = mapOutcome (\w => (propKey (identNameText (Grizzle.Check.Catalogue.columnName cs c)), w)) (wireOf env [] (columnWireType cs c))
     -- An update or delete by key: its unheld keys (P0002) and its doubled keys (21000), each its own refusal under the

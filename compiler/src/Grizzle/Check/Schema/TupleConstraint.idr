@@ -431,3 +431,14 @@ checkDerivedTuple named rels c rel hd body rule p =
     [] => if bodyProves rels p body then Accepted ProvedByBody
             else if constantBody rels body then declinedAt rule (TupleRefutedByBody c.declName rel)
             else Accepted ProbedAtCommit
+
+||| A denial constraint `constraint` whose violation query is `body`, at the rule's node `rule`:
+||| proved empty where `body` provably produces no tuple (`ProvedByBody`, emitting nothing), refuted where a constant
+||| body produces a violation (`TupleRefutedByBody`), otherwise probed at commit (`ProbedAtCommit`) so no write may make
+||| any violation row arrive or persist.
+export
+checkDenial : Relations -> (constraint : DeclPath) -> RelationExprDesc -> (rule : JsonPath) -> Verdict DerivedTuple
+checkDenial rels c body rule =
+  if bodyProves rels (ExprLiteral (ValueBoolean False)) body then Accepted ProvedByBody
+  else if constantBody rels body then declinedAt rule (TupleRefutedByBody c.declName c.declName)
+  else Accepted ProbedAtCommit

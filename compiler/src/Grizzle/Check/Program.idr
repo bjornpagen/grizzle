@@ -5041,6 +5041,8 @@ admitPrograms c dens adm sp =
                                   (declarations (envOf c) KSnapshot)
                      ++ concatMap (\d => case definition c d of { DerivedBody dr => exprQueries dr.body; _ => [] })
                                   (declarations (envOf c) KRelation)
+                     ++ concatMap (\d => case constraintRole c d of { DenialOf _ _ body => exprQueries body; _ => [] })
+                                  (declarations (envOf c) KConstraint)
                      ++ concatMap (\d => updateQueries (snd (updateNode adm d))) (declarations (envOf c) KUpdate)) in
       map (declPath (envOf c)) (close (declarationCount (envOf c) KQuery) [] seeds)
       where
@@ -5060,8 +5062,10 @@ admitPrograms c dens adm sp =
                                (concatMap (\d => exprQueries (snd (queryNode adm d)).body) (declarations (envOf c) KQuery)
                                 ++ concatMap (\d => concatMap (exprQueries . (.body)) (neToList (snd (snapshotNode adm d)).bodies))
                                              (declarations (envOf c) KSnapshot)
-                                -- a query a derived relation's definition reads is built into the definition
+                                -- a query a derived relation's definition or a denial constraint reads is built into it
                                 ++ concatMap (\d => case definition c d of { DerivedBody dr => exprQueries dr.body; _ => [] })
                                              (declarations (envOf c) KRelation)
+                                ++ concatMap (\d => case constraintRole c d of { DenialOf _ _ body => exprQueries body; _ => [] })
+                                             (declarations (envOf c) KConstraint)
                                 -- and one an update program reads into its write
                                 ++ concatMap (\d => updateQueries (snd (updateNode adm d))) (declarations (envOf c) KUpdate))

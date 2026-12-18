@@ -1719,25 +1719,40 @@ export const tupleConstraint = <H extends Heading>(
 	)
 }
 
-/** A denial constraint: a rule whose tuples, its violations, are none. */
+/** A denial constraint: rules whose union of tuples, its violations, must be empty. `.rule` adds another arm. */
+export interface Denial<Tags extends object> extends Constraint {
+	readonly rule: (body: MemberRule<NoInfer<Tags>>) => Denial<Tags>
+}
+
+const denialValue = <Tags extends object>(
+	name: string,
+	disclosure: Disclosure,
+	span: SourceSpan,
+	denialArms: D.NonEmpty<Projected<Tags>>
+): Denial<Tags> => {
+	const base = constraintValue(
+		name,
+		disclosure,
+		span,
+		denialArms.flatMap((a) => a.refusals),
+		thenLower(armsLowering(denialArms), (_, rules) => (): D.ConstraintRule => ({
+			kind: "denial",
+			violations: { kind: "rules", arms: rules }
+		}))
+	)
+	return {
+		...base,
+		rule: (body) =>
+			denialValue(name, disclosure, span, [...denialArms, runRule(noParams.scope, body)])
+	}
+}
+
+/** A denial constraint: a rule (and with `.rule(...)`, further arms) whose tuples, its violations, are none. */
 export const denialConstraint = <Tags extends object>(
 	name: string,
 	disclosure: Disclosure,
 	violations: MemberRule<Tags>
-): Constraint => {
-	const span = here()
-	const body = runRule(noParams.scope, violations)
-	return constraintValue(
-		name,
-		disclosure,
-		span,
-		body.refusals,
-		thenLower(body.rule, (_, rule) => (): D.ConstraintRule => ({
-			kind: "denial",
-			violations: { kind: "rules", arms: [rule] }
-		}))
-	)
-}
+): Denial<Tags> => denialValue(name, disclosure, here(), [runRule(noParams.scope, violations)])
 
 /** A first-writer-wins key: of two writes inserting one key, the first stands and the second is answered with it. */
 export const firstWriterWinsKey = (

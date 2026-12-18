@@ -237,6 +237,9 @@ relationConstraints cs r =
       ProvedTupleOf _ => []
       -- a tuple constraint over a derived relation probed at commit: its violation is the probe's own refusal
       ProbedTupleOf _ _ => []
+      -- a denial constraint probed at commit: its violation is the probe's own refusal
+      ProvedDenialOf => []
+      DenialOf _ _ _ => []
       -- a key over a derived relation probed at commit: its violation is the probe's own refusal
       ProbedKeyOf _ _ => []
       -- a sequence's member group onto its owner's key is a native inclusion, violated as its foreign key; its slots are

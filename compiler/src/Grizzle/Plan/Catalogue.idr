@@ -4798,15 +4798,15 @@ coreRegionInfo _ = Missing
 
 -- Apply a tuple check's negated predicate and key projection to a restricted arm without stripping `SetHead` from
 -- enclosing `Let` bindings (in particular `keyedGroupsOn`'s distinct key sets `k`).
-applyTupleRejects : {0 renv : List (Heading r)} -> (qh : Heading r) -> (kh : Heading r) -> Proj {r} [qh] (attributes kh) -> Expr {r} [qh] TyBool
+applyTupleRejects : {0 renv : List (Heading r)} -> (qh : Heading r) -> (kh : Heading r) -> Proj {r} [qh] (attributes kh) -> List (Expr {r} [qh] TyBool)
                  -> Rel {r} renv [] qh -> Rel {r} renv [] kh
 applyTupleRejects qh kh proj rejects (Join _ atoms sel p _ _) =
   probeOn (mkJoin qh atoms sel p BagHead)
-          (mkJoin kh (AtomsSnoc AtomsNil (AtomLet qh (MkLetIx 0 Refl))) [rejects] proj BagHead)
+          (mkJoin kh (AtomsSnoc AtomsNil (AtomLet qh (MkLetIx 0 Refl))) rejects proj BagHead)
 applyTupleRejects qh kh proj rejects (Let bound body _) =
   mkLet bound (applyTupleRejects qh kh proj rejects body)
 applyTupleRejects qh kh proj rejects term =
-  probeOn term (mkJoin kh (AtomsSnoc AtomsNil (AtomLet qh (MkLetIx 0 Refl))) [rejects] proj BagHead)
+  probeOn term (mkJoin kh (AtomsSnoc AtomsNil (AtomLet qh (MkLetIx 0 Refl))) rejects proj BagHead)
 
 -- Non-primary-key column positions modified by a change's assignment (mirrors Analysis.Catalogue.setPositions).
 modifiedPositions : Change r [] -> List Nat
@@ -5149,44 +5149,38 @@ movesMembersOp UpdateOp = False
 |||   antijoins reading a modified column (or `DeleteOp`/`DeleteUnderOp`) pin the outer arm to `delta` via unchanged/key
 |||   columns (`unblockArmTerms`). Unpinnable modified-column antijoins fail closed.
 ||| - Family inserts: probe positive reads at the advanced owners' keys in their post-write state.
-tupleGainsAtKeys : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> WriteIR (SetRoster ls)
-                -> List (InsertReady {r = SetRoster ls} (schemaOf ls))
-                -> List (Change (rosterOf (envOf (schemaOf ls))) [], Change (rosterOf (envOf (schemaOf ls))) [])
-                -> DerivedTupleCheck (schemaOf ls) -> Outcome (List (ProbeReady {r = SetRoster ls} (schemaOf ls)))
-tupleGainsAtKeys deps ls facts w irs paired c =
+-- Shared core for keyed commit-time probes over a derived tuple constraint (`rejects = [¬pred]`) or a denial
+-- constraint (`rejects = []`, every gained violation row reported directly by its heading).
+tupleGainsBody : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> WriteIR (SetRoster ls)
+              -> List (InsertReady {r = SetRoster ls} (schemaOf ls))
+              -> List (Change (rosterOf (envOf (schemaOf ls))) [], Change (rosterOf (envOf (schemaOf ls))) [])
+              -> ConstraintRef -> QualName -> (qh : Heading (SetRoster ls)) -> (kh : Heading (SetRoster ls))
+              -> Proj {r = SetRoster ls} [qh] (attributes kh) -> List (Expr {r = SetRoster ls} [qh] TyBool)
+              -> List (QualName, ReadHow) -> Rel {r = SetRoster ls} [] [] qh
+              -> Outcome (List (ProbeReady {r = SetRoster ls} (schemaOf ls)))
+tupleGainsBody deps ls facts w irs paired ref owner qh kh proj rejects reads body =
   let d = definitionsOf ls
-      q = declName (envOf (schemaOf ls)) (tupleCheckRelation c)
-      MkNonEmpty key _ = keyPositions (schemaOf ls) (tupleCheckRelation c)
-      ref = ConstraintDecl (declName (envOf (schemaOf ls)) (tupleCheckPath c))
-      rejects = exprNot (tupleCheckPred (tupleCheckOf c))
-      reads = sideReadsOf d q
       activePaired = filter (\(_, ch) => not (elem (relRefName ch.target) (emptyRelations (schemaOf ls)))) paired
   in if any (refusedGain reads) activePaired
        then refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
-       else andThen (definitionAt d q QH) $ \body =>
-            case keyHeadOf QH (neToList key) of
-              Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation q)))
-              Found (kh ** proj) =>
-                let hasOpaqueChanges = any (\(_, ch) => any (\(r', how) => andB (r' == relRefName ch.target) (how == ReadsOpaquely)) reads) activePaired in
-                andThen (if hasOpaqueChanges
-                           then mapOutcome flatten (gatherAll (armProbes d QH kh proj rejects) (map (bindDerivedReads d) (unionArms body)))
-                           else Done []) $ \opaqueTerms =>
-                andThen (mapOutcome concat (gatherAll (nonOpaqueFor d QH kh proj rejects reads body) activePaired)) $ \nonOpqResults =>
-                andThen (mapOutcome concat (gatherAll (ownerGains d QH body reads) activePaired)) $ \postRows =>
-                andThen (mapOutcome concat (gatherAll (probeOfGained d QH kh proj rejects) postRows)) $ \advanced =>
-                let handledNonOpq = any fst nonOpqResults
-                    nonOpqTerms = concatMap snd nonOpqResults
-                    allTerms = opaqueTerms ++ nonOpqTerms ++ advanced
-                in case (allTerms, handledNonOpq) of
-                     ([], False) => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
-                     _ => gatherAll (\term => mapOutcome (\query => MkProbeReady ref q kh query ReadsPlainly)
-                                                         (writeTerm (schemaOf ls) facts deps noScans w.path w.at term)) allTerms
+       else
+         let hasOpaqueChanges = any (\(_, ch) => any (\(r', how) => andB (r' == relRefName ch.target) (how == ReadsOpaquely)) reads) activePaired in
+         andThen (if hasOpaqueChanges
+                    then mapOutcome flatten (gatherAll (armProbes d qh kh proj rejects) (map (bindDerivedReads d) (unionArms body)))
+                    else Done []) $ \opaqueTerms =>
+         andThen (mapOutcome concat (gatherAll (nonOpaqueFor d qh kh proj rejects reads body) activePaired)) $ \nonOpqResults =>
+         andThen (mapOutcome concat (gatherAll (ownerGains d qh body reads) activePaired)) $ \postRows =>
+         andThen (mapOutcome concat (gatherAll (probeOfGained d qh kh proj rejects) postRows)) $ \advanced =>
+         let handledNonOpq = any fst nonOpqResults
+             nonOpqTerms = concatMap snd nonOpqResults
+             allTerms = opaqueTerms ++ nonOpqTerms ++ advanced
+         in case (allTerms, handledNonOpq) of
+              ([], False) => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+              _ => gatherAll (\term => mapOutcome (\query => MkProbeReady ref owner kh query ReadsPlainly)
+                                                  (writeTerm (schemaOf ls) facts deps noScans w.path w.at term)) allTerms
   where
     0 R : Roster
     R = SetRoster ls
-
-    QH : Heading R
-    QH = heading (envOf (schemaOf ls)) (tupleCheckRelation c)
 
     flatten : List (List a) -> List a
     flatten [] = []
@@ -5245,14 +5239,14 @@ tupleGainsAtKeys deps ls facts w irs paired c =
 
     -- Turn a closed gained-row term of `qh` into a tuple-check probe term ready for `writeTerm`.
     probeOfGained : Definitions R -> (qh : Heading R) -> (kh : Heading R) -> Proj {r = R} [qh] (attributes kh)
-                 -> Expr {r = R} [qh] TyBool -> Rel {r = R} [] [] qh -> Outcome (List (Rel {r = R} [] [] kh))
+                 -> List (Expr {r = R} [qh] TyBool) -> Rel {r = R} [] [] qh -> Outcome (List (Rel {r = R} [] [] kh))
     probeOfGained d qh kh proj rejects gained = case arrivalLetsOf gained of
-      Found als => Done (map (\a => readyTerm d $ a.wrap (probeOn a.core (mkJoin kh (AtomsSnoc AtomsNil (AtomLet qh (MkLetIx 0 Refl))) [rejects] proj BagHead))) als)
+      Found als => Done (map (\a => readyTerm d $ a.wrap (probeOn a.core (mkJoin kh (AtomsSnoc AtomsNil (AtomLet qh (MkLetIx 0 Refl))) rejects proj BagHead))) als)
       Missing => refuseAt w.at (NotImplemented ProbeUnfusedDerivedArrivals)
 
     -- Handle non-opaque positive/negative gains from one change `(orig, ch)`. Returns `(handled, probeTerms)`.
     nonOpaqueFor : Definitions R -> (qh : Heading R) -> (kh : Heading R) -> Proj {r = R} [qh] (attributes kh)
-                -> Expr {r = R} [qh] TyBool -> List (QualName, ReadHow) -> Rel {r = R} [] [] qh
+                -> List (Expr {r = R} [qh] TyBool) -> List (QualName, ReadHow) -> Rel {r = R} [] [] qh
                 -> (Change R [], Change R []) -> Outcome (List (Bool, List (Rel {r = R} [] [] kh)))
     nonOpaqueFor d qh kh proj rejects reads body (orig, ch) =
       let t = relRefName ch.target
@@ -5319,8 +5313,8 @@ tupleGainsAtKeys deps ls facts w irs paired c =
     -- Restrict the let bindings of an outer arm around source binding `srcIdx` (at `sourcePairs`) and propagate key
     -- equalities through `coreRegionInfo` to other singly-read positive aggregation bindings in the arm, returning
     -- both the per-binding key restriction specs (for subsumption pruning) and the restricted bindings.
-    restrictArmLets : {0 env : List (Heading R)} -> InsertReady {r = R} (schemaOf ls) -> Nat -> List (Nat, Nat)
-                   -> Rel {r = R} env [] qh -> Lookup (List (Nat, ProbeAtomKind), List ((Nat, Nat), (Nat, Nat)))
+    restrictArmLets : {0 env : List (Heading R)} -> {0 armH : Heading R} -> InsertReady {r = R} (schemaOf ls) -> Nat -> List (Nat, Nat)
+                   -> Rel {r = R} env [] armH -> Lookup (List (Nat, ProbeAtomKind), List ((Nat, Nat), (Nat, Nat)))
                    -> ClosedLets {r = R} env -> Lookup (List (Nat, List (Nat, Nat)), ClosedLets {r = R} env)
     restrictArmLets ir srcIdx sourcePairs armCore coreInfo lets = go 0 lets
       where
@@ -5378,7 +5372,7 @@ tupleGainsAtKeys deps ls facts w irs paired c =
                else val :: go (sp :: kept) rest
 
     -- Collect all (letIndex, pairsLists) for bindings in `armLets` that read `t` opaquely inside `arm`.
-    opaqueLetSources : {0 env : List (Heading R)} -> Definitions R -> QualName -> Rel {r = R} env [] qh
+    opaqueLetSources : {0 env : List (Heading R)} -> {0 armH : Heading R} -> Definitions R -> QualName -> Rel {r = R} env [] armH
                     -> Lookup (List (Nat, ProbeAtomKind), List ((Nat, Nat), (Nat, Nat)))
                     -> ClosedLets {r = R} env -> Lookup (List (Nat, List (List (Nat, Nat))))
     opaqueLetSources d t armCore coreInfo lets = go 0 lets
@@ -5406,7 +5400,7 @@ tupleGainsAtKeys deps ls facts w irs paired c =
                            Missing => False
                    in if selfOk then Found ((k, pairLists) :: more) else Missing
 
-    armForInsert : Definitions R -> (qh : Heading R) -> (kh : Heading R) -> Proj {r = R} [qh] (attributes kh) -> Expr {r = R} [qh] TyBool
+    armForInsert : Definitions R -> (qh : Heading R) -> (kh : Heading R) -> Proj {r = R} [qh] (attributes kh) -> List (Expr {r = R} [qh] TyBool)
                 -> Rel {r = R} [] [] qh -> InsertReady {r = R} (schemaOf ls) -> Outcome (List (Rel {r = R} [] [] kh))
     armForInsert d qh kh proj rejects arm ir =
       case peelClosedLets NoClosedLets arm of
@@ -5431,12 +5425,66 @@ tupleGainsAtKeys deps ls facts w irs paired c =
                        _ => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
                    _ => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
 
-    armProbes : Definitions R -> (qh : Heading R) -> (kh : Heading R) -> Proj {r = R} [qh] (attributes kh) -> Expr {r = R} [qh] TyBool
+    armProbes : Definitions R -> (qh : Heading R) -> (kh : Heading R) -> Proj {r = R} [qh] (attributes kh) -> List (Expr {r = R} [qh] TyBool)
              -> Rel {r = R} [] [] qh -> Outcome (List (Rel {r = R} [] [] kh))
     armProbes d qh kh proj rejects arm =
       let armReads = readsOf d arm
           armOpaque = filter (\ir => any (\(q', how) => andB (q' == ir.target) (how == ReadsOpaquely)) armReads) irs
       in mapOutcome concat (gatherAll (armForInsert d qh kh proj rejects arm) armOpaque)
+
+tupleGainsAtKeys : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> WriteIR (SetRoster ls)
+                -> List (InsertReady {r = SetRoster ls} (schemaOf ls))
+                -> List (Change (rosterOf (envOf (schemaOf ls))) [], Change (rosterOf (envOf (schemaOf ls))) [])
+                -> DerivedTupleCheck (schemaOf ls) -> Outcome (List (ProbeReady {r = SetRoster ls} (schemaOf ls)))
+tupleGainsAtKeys deps ls facts w irs paired c =
+  let d = definitionsOf ls
+      q = declName (envOf (schemaOf ls)) (tupleCheckRelation c)
+      MkNonEmpty key _ = keyPositions (schemaOf ls) (tupleCheckRelation c)
+      ref = ConstraintDecl (declName (envOf (schemaOf ls)) (tupleCheckPath c))
+      rejects = [exprNot (tupleCheckPred (tupleCheckOf c))]
+      reads = sideReadsOf d q in
+  andThen (definitionAt d q (heading (envOf (schemaOf ls)) (tupleCheckRelation c))) $ \body =>
+  case keyHeadOf (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) (neToList key) of
+    Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation q)))
+    Found (kh ** proj) =>
+      tupleGainsBody deps ls facts w irs paired ref q (heading (envOf (schemaOf ls)) (tupleCheckRelation c)) kh proj rejects reads body
+
+||| Commit-time arrival probes for a denial constraint (`DenialProbe dc RowsArrive _`): every arriving violation tuple
+||| from inserts into relations read positively by the denial's body is reported by its violation heading.
+denialArrivals : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> WriteIR (SetRoster ls)
+              -> List (InsertReady {r = SetRoster ls} (schemaOf ls)) -> DenialIR (schemaOf ls)
+              -> Outcome (List (ProbeReady {r = SetRoster ls} (schemaOf ls)))
+denialArrivals deps ls facts w irs dc =
+  let d = definitionsOf ls
+      cq = declName (envOf (schemaOf ls)) dc.denialDecl
+      ref = ConstraintDecl cq
+      reads = readsOf d dc.denialBody
+      positive = \t => any (\(x, how) => andB (x == t) (how == ReadsPositively)) reads in
+  andThen (mapOutcome concat $
+           gatherAll (\ir => mapOutcome concat $
+             gatherAll (\t => case arrivalLetsOf t of
+               Found als => Done als
+               Missing => refuseAt w.at (NotImplemented ProbeUnfusedDerivedArrivals))
+               (arrivalsThrough d ir.target ir.head ir.arrivals dc.denialBody))
+             (filter (\ir => positive ir.target) irs)) $ \arrivals =>
+  gatherAll (\a =>
+    let term = readyTerm d $ a.wrap (asBag a.core) in
+    mapOutcome (\query => MkProbeReady ref cq dc.denialHeading query ReadsPlainly)
+      (writeTerm (schemaOf ls) facts deps noScans w.path w.at term)) arrivals
+
+||| Keyed commit-time probes for a denial constraint gaining violation rows otherwise than by a plain positive insert
+||| (`DenialProbe dc RowsGainedOtherwise _`): reuses `tupleGainsBody` with no extra predicate filter.
+denialGainsAtKeys : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> WriteIR (SetRoster ls)
+                 -> List (InsertReady {r = SetRoster ls} (schemaOf ls))
+                 -> List (Change (rosterOf (envOf (schemaOf ls))) [], Change (rosterOf (envOf (schemaOf ls))) [])
+                 -> DenialIR (schemaOf ls) -> Outcome (List (ProbeReady {r = SetRoster ls} (schemaOf ls)))
+denialGainsAtKeys deps ls facts w irs paired dc =
+  let d = definitionsOf ls
+      cq = declName (envOf (schemaOf ls)) dc.denialDecl
+      ref = ConstraintDecl cq
+      reads = readsOf d dc.denialBody in
+  tupleGainsBody deps ls facts w irs paired ref cq dc.denialHeading dc.denialHeading
+    (identityProj {ctx = []} dc.denialHeading) [] reads dc.denialBody
 
 ||| Commit-time probes for a derived relation's key gaining rows otherwise than by a plain positive insert
 ||| (`DerivedKeyProbe c RowsGainedOtherwise _`): handles `PutOp` on positive reads (already covered by `RowsArrive`),
@@ -5921,6 +5969,8 @@ probeReady deps ls facts w irs paired (MkCommitProbe k SeekChildrenOfLeavers) = 
 probeReady deps ls facts w irs _ (DerivedLeavers k inserted) = derivedLeavers deps ls facts w irs k inserted
 probeReady deps ls facts w irs _ (DerivedTupleProbe c RowsArrive _) = tupleArrivals deps ls facts w irs c
 probeReady deps ls facts w irs paired (DerivedTupleProbe c RowsGainedOtherwise _) = tupleGainsAtKeys deps ls facts w irs paired c
+probeReady deps ls facts w irs _ (DenialProbe dc RowsArrive _) = denialArrivals deps ls facts w irs dc
+probeReady deps ls facts w irs paired (DenialProbe dc RowsGainedOtherwise _) = denialGainsAtKeys deps ls facts w irs paired dc
 probeReady deps ls facts w irs paired (AccumulatedTupleProbe c) = accumulatedTupleProbes deps ls facts w irs paired c
 probeReady deps ls facts w irs _ (DerivedKeyProbe c RowsArrive _) = keyArrivals deps ls facts w irs c
 probeReady deps ls facts w irs paired (DerivedKeyProbe c RowsGainedOtherwise _) = keyGainsOtherwise deps ls facts w irs paired c
@@ -6898,7 +6948,7 @@ data LoadProbe : (0 r : Roster) -> Type where
 ||| once (Plan.Catalogue's OnceALoad), and a violation fails the whole load as it fails a call.
 export
 loadProbesOf : (ls : LogicalSet) -> (staged : List QualName) -> List (SetWiseCheck (schemaOf ls)) -> WriteIR (SetRoster ls) -> Outcome (List (LoadProbe (SetRoster ls)))
-loadProbesOf ls staged checks w = mapOutcome concat (gatherAll oneOf (commitProbesOf (definitionsOf ls) checks [] w))
+loadProbesOf ls staged checks w = mapOutcome concat (gatherAll oneOf (commitProbesOf (definitionsOf ls) checks (denialsIR ls) [] w))
   where
     0 R : Roster
     R = SetRoster ls
@@ -6951,6 +7001,13 @@ loadProbesOf ls staged checks w = mapOutcome concat (gatherAll oneOf (commitProb
     one (DerivedLeavers _ _) = refused
     one (DerivedTupleProbe c RowsArrive _) = rejecting (tupleCheckRelation c) (ConstraintDecl (declName (envOf (schemaOf ls)) (tupleCheckPath c))) (tupleCheckOf c)
     one (DerivedTupleProbe _ RowsGainedOtherwise _) = refused
+    one (DenialProbe dc RowsArrive _) = case (singleArms dc.denialBody, positionsOf dc.denialHeading) of
+      (Found (a :: as), p0 :: ps) =>
+        andThen (arm dc.denialHeading a) (\x =>
+        mapOutcome (\xs => ProbeRejects (ConstraintDecl (declName (envOf (schemaOf ls)) dc.denialDecl)) dc.denialHeading (x ::: xs) (MkNonEmpty p0 ps) (ELit TyBool (LitBool True)))
+          (gatherAll (arm dc.denialHeading) as))
+      _ => refused
+    one (DenialProbe _ RowsGainedOtherwise _) = refused
     one (AccumulatedTupleProbe c) =
       let members = map fst (familiesOwnedBy (schemaOf ls) (accTupleRelation c)) in
       if any (\ch => andB (movesMembersOp ch.op) (elem (relRefName ch.target) members)) (writeChanges w)
@@ -6973,6 +7030,7 @@ loadProbesOf ls staged checks w = mapOutcome concat (gatherAll oneOf (commitProb
     probed (MkCommitProbe k _) = involved (checkChild k) ++ involved (checkParent k)
     probed (DerivedLeavers k _) = involved (checkChild k) ++ involved (checkParent k)
     probed (DerivedTupleProbe c _ _) = involved (tupleCheckRelation c)
+    probed (DenialProbe dc _ _) = relationsRead dc.denialBody
     probed (AccumulatedTupleProbe c) =
       let rg = accTupleRelation c in
       declName (envOf (schemaOf ls)) rg :: map fst (familiesOwnedBy (schemaOf ls) rg)
@@ -7122,7 +7180,7 @@ writeReady deps ls inst cat checks pw =
           andThen (callsReady deps ls (writeFacts inst w) (storagePlanOf ls) w irs) $ \calls =>
           -- its probes, read-backs and arms read only its changes, each decided beside the others
           mapOutcome (\(prs, (rbs, arms)) => MkWriteReady pw admission ordered irs calls prs rbs arms)
-            (both (mapOutcome concat (gatherAll (probeReady deps ls (writeFacts inst w) w (insertsOf irs) (zip closed changes)) (commitProbesOf (definitionsOf ls) checks (foundedBy (schemaOf ls) w) w)))
+            (both (mapOutcome concat (gatherAll (probeReady deps ls (writeFacts inst w) w (insertsOf irs) (zip closed changes)) (commitProbesOf (definitionsOf ls) checks (denialsIR ls) (foundedBy (schemaOf ls) w) w)))
               (both (gatherAll (readBackReady deps (schemaOf ls) (writeFacts inst w) w ns) w.readBacks)
                     (gatherAll (armReady deps (schemaOf ls) (writeFacts inst w) w) (indexed (answerArms w.outcome)))))
   where

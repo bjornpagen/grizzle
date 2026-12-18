@@ -657,12 +657,30 @@ derivedKeyCheckOf ls defs render dk =
           op = if isVectorCol (schemaOf ls) (columnType (schemaOf ls) c) then OpVectorNeq else OpNeq in
       EBinOp op (Grizzle.Sql.Ast.ECol a cn) (Grizzle.Sql.Ast.ECol b cn)
 
+-- One denial constraint (Check.Catalogue's DenialOf, Logical.Build's denialsIR): its violation query must return no
+-- rows, so migrations over populated tables and crossings check that no existing violation row exists.
+denialCheckOf : (ls : LogicalSet) -> Definitions (SetRoster ls) -> CatalogRender (SetRoster ls)
+             -> DenialIR (schemaOf ls) -> Outcome LawCheck
+denialCheckOf ls defs render dc =
+  let k = dc.denialDecl
+      q = declName (envOf (schemaOf ls)) k
+      at = declAt (envOf (schemaOf ls)) k
+      ca = render.catAlias 0 in
+  andThen (relToSelect (schemaOf ls) render at [] [] 1 (bindDerivedReads defs dc.denialBody)) (\(stmt, reads, _) =>
+  mapOutcome (\name =>
+    let fromSql = parens (selectSql stmt) <~> kw KAs <~> ident ca
+        side = DerivedSide (render.catTable q) (nub reads)
+        rows = kw KSelect <~> ident ca <+> pu PDot <+> pu PStar <~> kw KFrom <~> fromSql
+        anyBroken = kw KSelect <~> kw KExists <~> parens (kws [KSelect, KFrom] <~> fromSql) in
+    MkLawCheck name side side anyBroken rows Missing)
+    (constraintIdent (schemaOf ls) k))
+
 ||| Every law of the installation no native FOREIGN KEY, table CHECK, or unique index holds, each as its check:
 ||| every set-wise / at-commit inclusion (Logical.SetWiseCheck.setWiseChecks), every probed tuple constraint over a
 ||| derived relation (Logical.DerivedCheck.derivedTupleChecks), every base-table tuple constraint reading an accumulated
-||| column (Logical.DerivedCheck.accumulatedTupleChecks), and every probed key over a derived relation
-||| (Logical.DerivedCheck.derivedKeyChecks), with any Computed or Elided derived side expanded from its logical
-||| definition over the physical tables it reads.
+||| column (Logical.DerivedCheck.accumulatedTupleChecks), every denial constraint (Logical.Build.denialsIR), and every
+||| probed key over a derived relation (Logical.DerivedCheck.derivedKeyChecks), with any Computed or Elided derived side
+||| expanded from its logical definition over the physical tables it reads.
 export
 lawChecks : (ls : LogicalSet) -> CatalogRender (SetRoster ls) -> Outcome (List LawCheck)
 lawChecks ls render =
@@ -671,5 +689,6 @@ lawChecks ls render =
   andThen (gatherAll (checkOf ls defs render) ks) (\swLaws =>
   andThen (gatherAll (derivedTupleCheckOf ls defs render) (derivedTupleChecks (schemaOf ls))) (\dtLaws =>
   andThen (gatherAll (accumulatedTupleCheckOf ls defs render) (accumulatedTupleChecks (schemaOf ls))) (\atLaws =>
-  mapOutcome (\dkLaws => swLaws ++ dtLaws ++ atLaws ++ concat dkLaws)
-    (gatherAll (derivedKeyCheckOf ls defs render) (derivedKeyChecks (schemaOf ls)))))))
+  andThen (gatherAll (denialCheckOf ls defs render) (denialsIR ls)) (\dnLaws =>
+  mapOutcome (\dkLaws => swLaws ++ dtLaws ++ atLaws ++ dnLaws ++ concat dkLaws)
+    (gatherAll (derivedKeyCheckOf ls defs render) (derivedKeyChecks (schemaOf ls))))))))

@@ -35,6 +35,11 @@ export
 foreignKeyIdent : IdentName -> IdentName -> SqlIdent
 foreignKeyIdent t k = spell (TableConstraint t (DeclaredConstraint k))
 
+||| A denial constraint's name (23514), spelled by the constraint's own name alone.
+export
+denialIdent : IdentName -> SqlIdent
+denialIdent k = spell (TableConstraint k (DeclaredConstraint k))
+
 ||| A table's CHECK of a tuple constraint, by the constraint's name alone, in the table's own constraint namespace.
 export
 tupleCheckIdent : IdentName -> IdentName -> SqlIdent
@@ -134,6 +139,9 @@ constraintIdent s d = case constraintRole s d of
     ProvedTupleOf r => Done (tupleCheckIdent (declIdent (envOf s) r) (declIdent (envOf s) d))
     -- a tuple constraint over a derived relation probed at commit: its probe's violation is named as its CHECK would be
     ProbedTupleOf r _ => Done (tupleCheckIdent (declIdent (envOf s) r) (declIdent (envOf s) d))
+    -- a denial constraint: its commit-time probe raises 23514 under the denial's own name
+    ProvedDenialOf => Done (denialIdent (declIdent (envOf s) d))
+    DenialOf _ _ _ => Done (denialIdent (declIdent (envOf s) d))
     -- a sequence's member group onto its owner's key: its foreign key, on the member's table
     SequenceOf q => Done (foreignKeyIdent (declIdent (envOf s) q.member) (declIdent (envOf s) d))
     -- a fold is held by the program appending its members, its accumulators no caller writes: the owner's primary key
