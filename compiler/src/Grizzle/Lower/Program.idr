@@ -2182,14 +2182,16 @@ maintainName MaintainDelete = identLit (userNameLit "maintain_delete")
 ||| under that policy, and USAGE on the internals schema for each writer role calling it. Each privilege and policy once,
 ||| however many functions need it, and none the installation's other objects already state (`prior`).
 maintenanceObjects : (cs : CheckedSchema) -> RootName -> CatalogRender (rosterOf (envOf cs)) -> (authority : List (DbObject ev))
-                  -> (prior : List (DbObject ev)) -> List MaintainedFn -> List JudgedFn -> Outcome (List (DbObject ev))
-maintenanceObjects cs root cr authority prior fns judges =
+                  -> (prior : List (DbObject ev)) -> List MaintainedFn -> List JudgedFn -> List (QualName, List (RoleRef WriterRole))
+                  -> Outcome (List (DbObject ev))
+maintenanceObjects cs root cr authority prior fns judges loadReads =
   andThen (traverseO objectsOf fns) $ \per =>
   andThen (traverseO reading (nub (concatMap (.reads) merged))) $ \judging =>
   andThen (traverseO readingImport (nub (concatMap (.importReads) merged))) $ \impJudging =>
   andThen (traverseO locking (nub (concatMap (.locks) merged))) $ \locked =>
+  andThen (traverseO loadLawReading (dedupLoadReads loadReads)) $ \loaded =>
   Done (map (DbFunction . (.function)) fns ++ map (DbFunction . (.function)) merged
-          ++ once (map keyOf prior) (concat per ++ concat judging ++ concat impJudging ++ concat locked ++ judgeCallers))
+          ++ once (map keyOf prior) (concat per ++ concat judging ++ concat impJudging ++ concat locked ++ concat loaded ++ judgeCallers))
   where
     -- A judge is named by its content (its query, advice and parameter types), so two writes checking one law over
     -- the same probe mint one function: created once, EXECUTE to every write's writer role, reading and locking what
@@ -2287,6 +2289,34 @@ maintenanceObjects cs root cr authority prior fns judges =
                  _ => ice (Unadmitted (AdmittedName (SubjectRelation q)))) $ \n =>
       Done (map (\c => DbGrant WriterRole (GrantSelect t c w)) cols
             ++ (if governed t then [DbRlsPolicy (MkRlsPolicyObj n t ForSelect WriterRole WriterCommand w (SelectUsing yes))] else []))
+    -- A load's apply function runs as its principal's writer role with row_security = on, judging commit-time probes
+    -- over base tables the load's inserts may not directly read (e.g. a multi-table denial constraint or derived
+    -- check). Grant USAGE/SELECT on those tables and a FOR SELECT USING (true) policy when the writer role does not
+    -- already hold one in `authority`, matching per-call law judges' whole-table visibility.
+    hasOpenWriterSelect : QualIdent -> RoleRef WriterRole -> Bool
+    hasOpenWriterSelect t w = any isOpen authority
+      where
+        isOpen : DbObject ev -> Bool
+        isOpen (DbRlsPolicy (MkRlsPolicyObj _ t' ForSelect WriterRole WriterCommand w' (SelectUsing (ELit (LitBool True))))) =
+          t' == t && roleIdent w' == roleIdent w
+        isOpen _ = False
+    dedupLoadReads : List (QualName, List (RoleRef WriterRole)) -> List (QualName, List (Nat, RoleRef WriterRole))
+    dedupLoadReads pairs =
+      let byRel = foldl (\acc, (q, ws) => insertWithMap (\a, b => nubBy (\x, y => roleIdent x == roleIdent y) (a ++ b)) q ws acc) emptyMap pairs in
+      map (\(q, ws) => (q, indexed ws)) (mapToList byRel)
+    loadLawReading : (QualName, List (Nat, RoleRef WriterRole)) -> Outcome (List (DbObject ev))
+    loadLawReading (q, ws) =
+      let t = cr.catTable q in
+      andThen (columnsOf q) $ \(_, cols) =>
+      mapOutcome concat $ traverseO (\(i, w) =>
+        andThen (case (identName q.name.userNameText, identName "writer", identName ("load_" ++ show i)) of
+                   (IsIdentName tn, IsIdentName p, IsIdentName o) => Done (spell (TableConstraint tn (PolicyOf p o)))
+                   _ => ice (Unadmitted (AdmittedName (SubjectRelation q)))) $ \n =>
+        Done (DbGrant WriterRole (GrantUsage t.schema w)
+              :: map (\c => DbGrant WriterRole (GrantSelect t c w)) cols
+              ++ (if governed t && not (hasOpenWriterSelect t w)
+                    then [DbRlsPolicy (MkRlsPolicyObj n t ForSelect WriterRole WriterCommand w (SelectUsing yes))]
+                    else []))) ws
     objectsOf : MaintainedFn -> Outcome (List (DbObject ev))
     objectsOf f =
       andThen (traverseO reading (nub (f.stored :: f.reads))) $ \rs =>
@@ -2422,6 +2452,8 @@ record Parts where
   rowTypes : List (DbObject (installationEvidence robust))
   ||| Writer roles of bundled (>100 parameter) writes: each needs USAGE on the internals schema to declare unpacked row-array locals.
   bundledWriters : List (RoleRef WriterRole)
+  ||| Base tables read directly by load apply functions' law probes, beside each load's writer roles.
+  loadReads : List (QualName, List (RoleRef WriterRole))
 
 ||| A role's admission of the programs it serves (those whose roles name it), in the programs' order: every open one by
 ||| name, and, where any is gated, one read-only statement selecting each gated program's admission term (Admission's
@@ -2470,13 +2502,21 @@ lowerParts ls cb sp objs advice pc loads =
         let bundleObjs : List (DbObject (installationEvidence (plannedRobust pc)))
             bundleObjs = map DbComposite (concatMap (\(_, _, _, bs, _) => bs) writes)
             allComposites = nubBy (\a, b => case (a, b) of { (DbComposite x, DbComposite y) => x.name == y.name; _ => False })
-                              (rowTypeObjs ++ bundleObjs) in
+                              (rowTypeObjs ++ bundleObjs)
+            loadReadList = concatMap (loadReadsOf rs (plannedWrites pc)) loads in
         Done (MkParts (plannedCatalogueOf pc) (plannedRobust pc) (reads ++ snapshots ++ map (\(s, _, _, _, _) => s) writes) rs
                 (map DbRole (concatMap (\g => [readRoleObj g, writerRoleObj g]) (grizzleRoles rs)) ++ loginObjs) logins
                 (the (List (DbObject (installationEvidence (plannedRobust pc)))) (internalsUsage root rs) ++ concatMap (\(_, os, _, _, _) => os) writes) root maintained
                 (concatMap (\(_, _, js, _, _) => js) writes) (rankUsesOf rs (plannedReads pc)) allComposites
-                (concatMap (\(_, _, _, _, bw) => bw) writes)))))))
+                (concatMap (\(_, _, _, _, bw) => bw) writes) loadReadList))))))
   where
+    loadReadsOf : {0 v : PolicyViews (SetRoster ls)} -> {0 ip : IndexPlan (schemaOf ls)} -> {0 cat : Catalogue} -> {0 rp : RobustPlan cat}
+               -> DdlRoles -> List (PlannedWrite {r = SetRoster ls} v ip cat rp) -> LoadSeeks (schemaOf ls) ip -> List (QualName, List (RoleRef WriterRole))
+    loadReadsOf rs pws (MkLoadSeeks lp _) =
+      let ws = concatMap (\w => if (writeRef w).path == lp.path
+                                  then concatMap (\wp => case rolesOf rs (writePrincipal wp) of { Found (_, wr) => [wr]; Missing => [] }) (neToList (writeProofs w))
+                                  else []) pws in
+      map (\q => (q, ws)) (coresTables lp.cores)
     -- A snapshot's body is a read of the snapshot's path: lowered with its snapshot's other bodies (lowerSnapshot),
     -- never as a program of its own.
     isSnapshotBody : PlannedRead {r = SetRoster ls} v q -> Bool
@@ -2806,7 +2846,7 @@ objectsOf ls watches views privileges schema render installer advice released co
   andThen (claimAccessors (schemaOf ls) render.sqlNames ps.roles (readGatesOf ls)) (\claims =>
   andThen (readerObjects (schemaOf ls) installer advice render (relationsIR ls) views released contracts) (\surface =>
   andThen (sqlToolObjects (schemaOf ls) ps.root (endpoints (bindingsOf ls))) (\tools =>
-  andThen (maintenanceObjects (schemaOf ls) ps.root render authority (authority ++ clocks ++ claims) ps.maintained ps.judged) (\maintained =>
+  andThen (maintenanceObjects (schemaOf ls) ps.root render authority (authority ++ clocks ++ claims) ps.maintained ps.judged ps.loadReads) (\maintained =>
   andThen (rankObjects ps.root advice schema.tables authority ps.functions ps.ranks) (\ranked =>
   let maintenance = maintained ++ ranked
       internalsObjs = internalsObjects ps.root ps.logins advice

@@ -693,13 +693,71 @@ projectDml _ st (DmlMaintainCall fn occ keys whole) pr =
 public export
 data LawAsk = Holding | Lacking
 
+||| One relation inner-joined into a load law statement's FROM clause (either the outer core's partners or a multi-table
+||| sublink's lead and joined partners):
+||| - `JoinTable`: a user table sought by the plan's index for its demand (`NESTED_LOOP_PLAIN` + `INDEX_SCAN`, O(log M));
+||| - `JoinStage`: a stage's rows of this transaction (`HASH_JOIN` when `equiJoin` holds, else `NESTED_LOOP_MATERIALIZE`;
+|||   `INDEX_SCAN` on its key index, O(N)).
+public export
+data LawJoin : {0 s : CheckedSchema} -> (ip : IndexPlan s) -> Type where
+  JoinTable : {0 d : SeekDemand s} -> (table : QualIdent) -> (sk : PlannedSeek ip d) -> (indexIdent : QualIdent)
+           -> (alias : SqlIdent) -> (onConds : List (SqlExpr 0 NotNull)) -> LawJoin ip
+  JoinStage : (stage : ObjRef) -> (stageKey : QualIdent) -> (alias : SqlIdent) -> (equiJoin : Bool)
+           -> (onConds : List (SqlExpr 0 NotNull)) -> LawJoin ip
+
+joinAlias : LawJoin ip -> SqlIdent
+joinAlias (JoinTable _ _ _ a _) = a
+joinAlias (JoinStage _ _ a _ _) = a
+
+joinRef : LawJoin ip -> ObjRef
+joinRef (JoinTable t _ _ _ _) = Named t
+joinRef (JoinStage st _ _ _ _) = st
+
+joinConds : LawJoin ip -> List (SqlExpr 0 NotNull)
+joinConds (JoinTable _ _ _ _ cs) = cs
+joinConds (JoinStage _ _ _ _ cs) = cs
+
+joinConjOrTrue : List (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
+joinConjOrTrue [] = ELit (LitBool True)
+joinConjOrTrue (c :: cs) = foldl (EBinOp OpAnd) c cs
+
+joinFrom : FromItem 0 -> List (LawJoin ip) -> FromItem 0
+joinFrom acc [] = acc
+joinFrom acc (j :: js) =
+  joinFrom (FromJoin (InnerJoin (joinConjOrTrue (joinConds j))) acc (FromTable (joinRef j) (joinAlias j))) js
+
+-- Inside an EXISTS/NOT EXISTS sublink, PostgreSQL's `convert_EXISTS_sublink_to_join` only pulls up outer variables
+-- standing in the subquery's WHERE clause, never inside a `JOIN ... ON (...)` clause. Keeping every inner join's ON
+-- clause `true` and placing partner predicates in WHERE guarantees pullup for both stage-stage and table-table joins.
+joinFromTrue : FromItem 0 -> List (LawJoin ip) -> FromItem 0
+joinFromTrue acc [] = acc
+joinFromTrue acc (j :: js) =
+  joinFromTrue (FromJoin (InnerJoin (ELit (LitBool True))) acc (FromTable (joinRef j) (joinAlias j))) js
+
+joinLeadScanAdvice : LawJoin ip -> List AdviceItem
+joinLeadScanAdvice (JoinTable _ _ ident a _) =
+  let t = MkAdviceTarget a Outermost in [IndexScanItem t ident, NoGatherItem t]
+joinLeadScanAdvice (JoinStage _ key a _ _) =
+  let t = MkAdviceTarget a Outermost in [IndexScanItem t key, NoGatherItem t]
+
+joinPartnerAdvice : LawJoin ip -> List AdviceItem
+joinPartnerAdvice (JoinTable _ _ ident a _) =
+  let t = MkAdviceTarget a Outermost in [JoinMethodItem NestedLoopPlainTag (InnerRel t), IndexScanItem t ident, NoGatherItem t]
+joinPartnerAdvice (JoinStage _ key a equi _) =
+  let t = MkAdviceTarget a Outermost
+      method = if equi then HashJoinTag else NestedLoopMaterializeTag in
+  [JoinMethodItem method (InnerRel t), IndexScanItem t key, NoGatherItem t]
+
 ||| One probe of a load law's statement:
 ||| - a user table's rows, sought by the plan's index for the probe's demand (`sk`: the index the plan planned for it,
 |||   its membership in the plan; `indexIdent` its name), filtered by `conj` (its bound key columns' equalities, then
 |||   its residual conditions): the inner side of a plain nested loop, an index scan per outer row;
 ||| - a stage's rows of this transaction (an internals table read by its key index, led by the transaction), filtered by
 |||   `conj`, holding probes of its own (`below`, over its rows and theirs, never over the outer rows): the inner side of
-|||   a hash join, built once.
+|||   a hash join, built once;
+||| - a multi-relation (or nested) sublink (`GroupProbe`): `lead` joined to `partners` in FROM, filtered by `whereConds`
+|||   and `below`, joined to the outer query via `outerMethod` (`NESTED_LOOP_PLAIN` for all-table seeks, `HASH_JOIN` or
+|||   `NESTED_LOOP_MATERIALIZE` for stage-led sublinks built once).
 ||| No table probe holds a probe below it, so no nested loop's inner side rebuilds a hash per outer row.
 public export
 data LawProbe : {0 s : CheckedSchema} -> (ip : IndexPlan s) -> Type where
@@ -707,6 +765,8 @@ data LawProbe : {0 s : CheckedSchema} -> (ip : IndexPlan s) -> Type where
             -> (alias : SqlIdent) -> (conj : List (SqlExpr 0 NotNull)) -> LawProbe ip
   StageProbe : LawAsk -> (stage : ObjRef) -> (stageKey : QualIdent) -> (alias : SqlIdent) -> (conj : List (SqlExpr 0 NotNull))
             -> (below : List (LawProbe ip)) -> LawProbe ip
+  GroupProbe : LawAsk -> (lead : LawJoin ip) -> (partners : List (LawJoin ip)) -> (outerMethod : JoinMethodTag)
+            -> (whereConds : List (SqlExpr 0 NotNull)) -> (below : List (LawProbe ip)) -> LawProbe ip
 
 -- A probe's sublink: `[NOT] EXISTS (SELECT 1 FROM <rows> AS <alias> WHERE <conj> AND <below>)`.
 mutual
@@ -714,6 +774,10 @@ mutual
   probeConjunct (TableProbe k t _ _ a cs) = asked k (MkSelectStmt [] (BodySingle (oneOf (FromTable (Named t) a) (map Holds cs))) [] NoLimit NoOffset)
   probeConjunct (StageProbe k st _ a cs below) =
     asked k (MkSelectStmt [] (BodySingle (oneOf (FromTable st a) (map Holds cs ++ probeConjuncts below))) [] NoLimit NoOffset)
+  probeConjunct (GroupProbe k lead partners _ whereConds below) =
+    let from = joinFromTrue (FromTable (joinRef lead) (joinAlias lead)) partners
+        cs = map Holds (joinConds lead ++ concatMap joinConds partners ++ whereConds) ++ probeConjuncts below in
+    asked k (MkSelectStmt [] (BodySingle (oneOf from cs)) [] NoLimit NoOffset)
 
   probeConjuncts : List (LawProbe ip) -> List (Conjunct 0)
   probeConjuncts [] = []
@@ -732,6 +796,8 @@ mutual
   probeAliases : LawProbe ip -> List1 SqlIdent
   probeAliases (TableProbe _ _ _ _ a _) = a ::: []
   probeAliases (StageProbe _ _ _ a _ below) = a ::: belowAliases below
+  probeAliases (GroupProbe _ lead partners _ _ below) =
+    joinAlias lead ::: (map joinAlias partners ++ belowAliases below)
 
   belowAliases : List (LawProbe ip) -> List SqlIdent
   belowAliases [] = []
@@ -744,6 +810,12 @@ mutual
   orderItem (TableProbe _ _ _ _ a _) = OrderRel (MkAdviceTarget a Outermost)
   orderItem (StageProbe _ _ _ a _ []) = OrderRel (MkAdviceTarget a Outermost)
   orderItem (StageProbe _ _ _ a _ (b :: bs)) = OrderFixed (OrderRel (MkAdviceTarget a Outermost) ::: orderItems (b :: bs))
+  orderItem (GroupProbe _ lead partners _ _ below) =
+    let leadItem = OrderRel (MkAdviceTarget (joinAlias lead) Outermost)
+        rest = map (\j => OrderRel (MkAdviceTarget (joinAlias j) Outermost)) partners ++ orderItems below in
+    case rest of
+      [] => leadItem
+      (_ :: _) => OrderFixed (leadItem ::: rest)
 
   orderItems : List (LawProbe ip) -> List JoinOrderItem
   orderItems [] = []
@@ -758,26 +830,40 @@ mutual
           [] => InnerRel t
           (_ :: _) => InnerSet (map (\x => MkAdviceTarget x Outermost) (probeAliases p)) in
     [JoinMethodItem HashJoinTag inner, IndexScanItem t key, NoGatherItem t] ++ probesAdvice below
+  probeAdvice p@(GroupProbe _ lead partners outerMethod _ below) =
+    let inner = case (partners, below) of
+          ([], []) => InnerRel (MkAdviceTarget (joinAlias lead) Outermost)
+          _ => InnerSet (map (\x => MkAdviceTarget x Outermost) (probeAliases p)) in
+    [JoinMethodItem outerMethod inner] ++ joinLeadScanAdvice lead ++ concatMap joinPartnerAdvice partners ++ probesAdvice below
 
   probesAdvice : List (LawProbe ip) -> List AdviceItem
   probesAdvice [] = []
   probesAdvice (p :: ps) = probeAdvice p ++ probesAdvice ps
 
 ||| A load law's statement and its complete advice, printed from one value: `SELECT <items> FROM <stage> AS <alias>
-||| WHERE <keeps> AND <each probe's sublink>`, the judged staged rows read by the stage's key index and each probe the
-||| next relation of the join order, its method and scans as the probe states them (LawProbe), so a table probe's index
-||| is the plan's for its demand and a missed index is the planner's internal error, never a plan PostgreSQL picks.
+||| [INNER JOIN <join> ...] WHERE <keeps> AND <each probe's sublink>`, the judged staged rows read by the stage's key
+||| index, each joined partner and probe the next relation of the join order, its method and scans as the join/probe
+||| states them, so a table probe's index is the plan's for its demand and a missed index is the planner's internal
+||| error, never a plan PostgreSQL picks.
+export
+projectLawCoreJoined : List1 (SelectItem 0) -> (stage : ObjRef) -> (stageKey : QualIdent) -> (alias : SqlIdent)
+                    -> (keeps : List (SqlExpr 0 NotNull)) -> List (LawJoin ip) -> List (LawProbe ip) -> PrintedSelect 0
+projectLawCoreJoined items stage key alias keeps joins probes =
+  let x = MkAdviceTarget alias Outermost
+      from = joinFrom (FromTable stage alias) joins
+      conj = map Holds keeps ++ probeConjuncts probes
+      stmt = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll items [from]
+                                            (case conj of { [] => NoWhere; (c :: cs) => WhereExpr (c ::: cs) }) [] NoHaving))
+               [] NoLimit NoOffset
+      joinOrderItems = map (\j => OrderRel (MkAdviceTarget (joinAlias j) Outermost)) joins ++ orderItems probes
+      order = case joinOrderItems of
+        [] => []
+        (o :: os) => [JoinOrder (OrderRel x ::: (o :: os))]
+      items' = order ++ [IndexScanItem x key, NoGatherItem x] ++ concatMap joinPartnerAdvice joins ++ probesAdvice probes in
+  MkPrintedSelect stmt (MkAdvice items') FromItsPlan
+
+||| Single-stage shorthand for `projectLawCoreJoined` with no joined partners.
 export
 projectLawCore : List1 (SelectItem 0) -> (stage : ObjRef) -> (stageKey : QualIdent) -> (alias : SqlIdent) -> (keeps : List (SqlExpr 0 NotNull))
               -> List (LawProbe ip) -> PrintedSelect 0
-projectLawCore items stage key alias keeps probes =
-  let x = MkAdviceTarget alias Outermost
-      conj = map Holds keeps ++ probeConjuncts probes
-      stmt = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll items [FromTable stage alias]
-                                            (case conj of { [] => NoWhere; (c :: cs) => WhereExpr (c ::: cs) }) [] NoHaving))
-               [] NoLimit NoOffset
-      order = case probes of
-        [] => []
-        (p :: ps) => [JoinOrder (OrderRel x ::: orderItems (p :: ps))]
-      items' = order ++ [IndexScanItem x key, NoGatherItem x] ++ probesAdvice probes in
-  MkPrintedSelect stmt (MkAdvice items') FromItsPlan
+projectLawCore items stage key alias keeps probes = projectLawCoreJoined items stage key alias keeps [] probes

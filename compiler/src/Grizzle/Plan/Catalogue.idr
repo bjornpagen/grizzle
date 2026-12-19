@@ -7194,23 +7194,242 @@ calleesFirst ms = rounds (length ms) [] ms
 -- ---------------------------------------------------------------------------------------------------------------
 -- A load's commit-time probes, as Lower.LoadLaws judges them over its stages
 
-||| One base relation's rows as a relation's (h) rows: the stored rows of `base` that `keep` holds of, each read as h's
-||| row through `cols`. A table's own rows are one arm of itself (no keep, its identity); a derived relation's are its
-||| definition's arms, each one selection and projection of one table (singleArms: a load judges no joined or
-||| aggregating arm, which the per-call probe plans); a selected side's arm keeps its selection.
+||| A sequence of base-table atoms over correlation context `cenv`, producing row context `out` (most-recently added
+||| atom at row 0, matching `Logical.Rel.Atoms`).
 public export
-record LoadArm {0 r : Roster} (h : Heading r) where
-  constructor MkLoadArm
-  base : QualName
-  baseHeading : Heading r
-  keep : List (Expr {r} [baseHeading] TyBool)
-  cols : Proj {r} [baseHeading] (attributes h)
+data BaseAtoms : (0 r : Roster) -> (cenv : List (Heading r)) -> (out : List (Heading r)) -> Type where
+  BaseNil : BaseAtoms r cenv cenv
+  BaseSnoc : BaseAtoms r cenv mid -> (base : QualName) -> (hd : Heading r) -> BaseAtoms r cenv (hd :: mid)
+
+export
+baseAtomsThin : BaseAtoms r cenv out -> Thin {r} cenv out
+baseAtomsThin BaseNil = ThinId
+baseAtomsThin (BaseSnoc rest _ _) = Drop (baseAtomsThin rest)
+
+export
+baseAtomsCount : BaseAtoms r cenv out -> Nat
+baseAtomsCount BaseNil = Z
+baseAtomsCount (BaseSnoc rest _ _) = S (baseAtomsCount rest)
+
+||| One negative existence test (antijoin `NOT EXISTS (...)`) attached to a `LoadArm` whose row context is `outer`:
+||| one or more base-table atoms (`atoms`, at least one) correlated with `outer`, filtered by `sel`.
+public export
+data LoadAnti : (0 r : Roster) -> (outer : List (Heading r)) -> Type where
+  MkLoadAnti : {0 inner : List (Heading r)}
+            -> (atoms : BaseAtoms r outer inner)
+            -> (sel : List (Expr {r} inner TyBool))
+            -> LoadAnti r outer
+
+||| One conjunctive arm of a relation's rows (heading `h`) as `Lower.LoadLaws` judges it over a load's stages:
+||| - `SingleArm`: one base table `base` filtered by `keep` and projected by `cols` (a table's own rows, or a
+|||   single-table derived arm without antijoins — preserves the single-table fast path);
+||| - `MultiArm`: one or more base tables (`atoms`, at least one: either 2+ base tables or 1+ base tables under
+|||   antijoin tests `antis`) filtered by `keep` and projected by `cols`.
+public export
+data LoadArm : {0 r : Roster} -> (h : Heading r) -> Type where
+  SingleArm : (base : QualName) -> (baseHeading : Heading r)
+           -> (keep : List (Expr {r} [baseHeading] TyBool))
+           -> (cols : Proj {r} [baseHeading] (attributes h))
+           -> LoadArm {r} h
+  MultiArm : {0 out : List (Heading r)}
+          -> (atoms : BaseAtoms r [] out)
+          -> (keep : List (Expr {r} out TyBool))
+          -> (antis : List (LoadAnti r out))
+          -> (cols : Proj {r} out (attributes h))
+          -> LoadArm {r} h
+
+record ThinnedBase (0 r : Roster) (c' : List (Heading r)) (out : List (Heading r)) where
+  constructor MkThinnedBase
+  {0 out' : List (Heading r)}
+  atoms : BaseAtoms r c' out'
+  thin : Thin {r} out out'
+
+thinBaseAtoms : Thin {r} c c' -> BaseAtoms r c out -> ThinnedBase r c' out
+thinBaseAtoms t BaseNil = MkThinnedBase BaseNil t
+thinBaseAtoms t (BaseSnoc rest q hd) = case thinBaseAtoms t rest of
+  MkThinnedBase rest' tl => MkThinnedBase (BaseSnoc rest' q hd) (Keep tl)
+
+record SubstBase (0 r : Roster) (c' : List (Heading r)) (out : List (Heading r)) where
+  constructor MkSubstBase
+  {0 out' : List (Heading r)}
+  atoms : BaseAtoms r c' out'
+  sub : Subst {r} out out'
+
+substBaseAtoms : Subst {r} c c' -> BaseAtoms r c out -> SubstBase r c' out
+substBaseAtoms s BaseNil = MkSubstBase BaseNil s
+substBaseAtoms s (BaseSnoc rest q hd) = case substBaseAtoms s rest of
+  MkSubstBase rest' sl => MkSubstBase (BaseSnoc rest' q hd) (SubstKeep sl)
+
+appendBaseAtoms : BaseAtoms r cenv mid -> BaseAtoms r mid out -> BaseAtoms r cenv out
+appendBaseAtoms xs BaseNil = xs
+appendBaseAtoms xs (BaseSnoc ys q hd) = BaseSnoc (appendBaseAtoms xs ys) q hd
+
+thinLoadAnti : Thin {r} outer outer' -> LoadAnti r outer -> LoadAnti r outer'
+thinLoadAnti t (MkLoadAnti atoms sel) = case thinBaseAtoms t atoms of
+  MkThinnedBase atoms' tl => MkLoadAnti atoms' (map (thinExpr tl) sel)
+
+substLoadAnti : Subst {r} outer outer' -> LoadAnti r outer -> LoadAnti r outer'
+substLoadAnti s (MkLoadAnti atoms sel) = case substBaseAtoms s atoms of
+  MkSubstBase atoms' sl => MkLoadAnti atoms' (map (substExpr sl) sel)
+
+record ConjArm (0 r : Roster) (cenv : List (Heading r)) (h : Heading r) where
+  constructor MkConjArm
+  {0 out : List (Heading r)}
+  atoms : BaseAtoms r cenv out
+  sel : List (Expr {r} out TyBool)
+  antis : List (LoadAnti r out)
+  cols : Proj {r} out (attributes h)
+
+thinConjArm : Thin {r} c c' -> ConjArm r c h -> ConjArm r c' h
+thinConjArm t (MkConjArm atoms sel antis cols) = case thinBaseAtoms t atoms of
+  MkThinnedBase atoms' tl => MkConjArm atoms' (map (thinExpr tl) sel) (map (thinLoadAnti tl) antis) (thinProj tl cols)
+
+data LetArms : (0 r : Roster) -> (renv : List (Heading r)) -> (cenv : List (Heading r)) -> Type where
+  LetArmsNil : LetArms r [] cenv
+  LetArmsCons : List (ConjArm r cenv l) -> LetArms r renv cenv -> LetArms r (l :: renv) cenv
+
+lookupLetArms : LetArms r renv cenv -> LetIx {r} renv h -> List (ConjArm r cenv h)
+lookupLetArms (LetArmsCons xs _) (MkLetIx Z Refl) = xs
+lookupLetArms (LetArmsCons _ rest) (MkLetIx (S k) prf) = lookupLetArms rest (MkLetIx k prf)
+lookupLetArms LetArmsNil (MkLetIx Z prf) impossible
+lookupLetArms LetArmsNil (MkLetIx (S _) prf) impossible
+
+thinLetArms : Thin {r} c c' -> LetArms r renv c -> LetArms r renv c'
+thinLetArms _ LetArmsNil = LetArmsNil
+thinLetArms t (LetArmsCons xs rest) = LetArmsCons (map (thinConjArm t) xs) (thinLetArms t rest)
+
+record ExpandedAtoms (0 r : Roster) (cenv : List (Heading r)) (out : List (Heading r)) where
+  constructor MkExpandedAtoms
+  {0 newOut : List (Heading r)}
+  atoms : BaseAtoms r cenv newOut
+  sel : List (Expr {r} newOut TyBool)
+  antis : List (LoadAnti r newOut)
+  sub : InlineSub {r} out newOut
+
+nilThinOf : (xs : List (Heading r)) -> Thin {r} [] xs
+nilThinOf [] = ThinId
+nilThinOf (_ :: xs) = Drop (nilThinOf xs)
+
+graftConjArm : {0 cenv, mid : List (Heading r)} -> {0 hd : Heading r}
+            -> ExpandedAtoms r cenv mid -> ConjArm r cenv hd -> ExpandedAtoms r cenv (hd :: mid)
+graftConjArm (MkExpandedAtoms ra rsel rantis rsub) (MkConjArm ba bsel bantis bcols) =
+  let MkThinnedBase ba' thB = thinBaseAtoms (baseAtomsThin ra) ba
+      newAtoms = appendBaseAtoms ra ba'
+      fromR = baseAtomsThin ba' in
+  MkExpandedAtoms newAtoms
+    (map (thinExpr fromR) rsel ++ map (thinExpr thB) bsel)
+    (map (thinLoadAnti fromR) rantis ++ map (thinLoadAnti thB) bantis)
+    (ISRow (thinProj thB bcols) (thinInlineSub fromR rsub))
+
+mutual
+  extractArms : {0 r : Roster} -> {renv, cenv : List (Heading r)} -> {0 h : Heading r} -> Nat -> Definitions r -> LetArms r renv cenv -> Rel {r} renv cenv h
+             -> Lookup (List (ConjArm r cenv h))
+  extractArms fuel d lenv (Join {out} hd atoms sel proj _ _) =
+    mapLookup (map finish) (extractJoinAtoms fuel d lenv atoms)
+    where
+      finish : ExpandedAtoms r cenv out -> ConjArm r cenv hd
+      finish (MkExpandedAtoms ba extraSel extraAntis isub) =
+        let s = inlineToSubst isub in
+        MkConjArm ba (extraSel ++ map (substExpr s) sel) extraAntis (substProj s proj)
+  extractArms fuel d lenv (FacetUnion a b rest _) =
+    case (extractArms fuel d lenv a, extractArms fuel d lenv b, extractArmsList fuel d lenv rest) of
+      (Found as, Found bs, Found rs) => Found (as ++ bs ++ rs)
+      _ => Missing
+  extractArms fuel d lenv (Let bound body _) = case headingOfRel bound of
+    MkHeadingOf _ => case extractArms fuel d lenv bound of
+      Found boundArms => extractArms fuel d (LetArmsCons boundArms lenv) body
+      Missing => Missing
+  extractArms fuel d lenv (DJoin {l} {rh} DSemi left right SemiOut _) = case headingOfRel left of
+    MkHeadingOf _ => case (extractArms fuel d lenv left, extractArms fuel d (thinLetArms (Drop ThinId) lenv) right) of
+      (Found lArms, Found rArms) => Found (concatMap (\la => map (joinSemi la) rArms) lArms)
+      _ => Missing
+    where
+      joinSemi : ConjArm r cenv l -> ConjArm r (l :: cenv) rh -> ConjArm r cenv l
+      joinSemi (MkConjArm la ls lantis lcols) (MkConjArm ra rs rantis _) =
+        let s0 = SubstRow lcols (SubstThin (baseAtomsThin la))
+            MkSubstBase ra' sl = substBaseAtoms s0 ra
+            fromL = baseAtomsThin ra' in
+        MkConjArm (appendBaseAtoms la ra')
+          (map (thinExpr fromL) ls ++ map (substExpr sl) rs)
+          (map (thinLoadAnti fromL) lantis ++ map (substLoadAnti sl) rantis)
+          (thinProj fromL lcols)
+  extractArms fuel d lenv (DJoin {l} {rh} DAnti left right AntiOut _) = case headingOfRel left of
+    MkHeadingOf _ => case (extractArms fuel d lenv left, extractArms fuel d (thinLetArms (Drop ThinId) lenv) right) of
+      (Found lArms, Found rArms) =>
+        if all positiveNonEmpty rArms
+          then Found (map (\la => addAntis la rArms) lArms)
+          else Missing
+      _ => Missing
+    where
+      positiveNonEmpty : ConjArm r (l :: cenv) rh -> Bool
+      positiveNonEmpty (MkConjArm (BaseSnoc _ _ _) _ [] _) = True
+      positiveNonEmpty _ = False
+      toAnti : {0 lOut : List (Heading r)} -> BaseAtoms r cenv lOut -> Proj {r} lOut (attributes l) -> ConjArm r (l :: cenv) rh -> LoadAnti r lOut
+      toAnti la lcols (MkConjArm ra rs _ _) =
+        let s0 = SubstRow lcols (SubstThin (baseAtomsThin la))
+            MkSubstBase ra' sl = substBaseAtoms s0 ra in
+        MkLoadAnti ra' (map (substExpr sl) rs)
+      addAntis : ConjArm r cenv l -> List (ConjArm r (l :: cenv) rh) -> ConjArm r cenv l
+      addAntis (MkConjArm la ls lantis lcols) rArms =
+        MkConjArm la ls (lantis ++ map (toAnti la lcols) rArms) lcols
+  extractArms _ _ _ _ = Missing
+
+  extractArmsList : {0 r : Roster} -> {renv, cenv : List (Heading r)} -> {0 h : Heading r} -> Nat -> Definitions r -> LetArms r renv cenv -> List (Rel {r} renv cenv h)
+                 -> Lookup (List (ConjArm r cenv h))
+  extractArmsList _ _ _ [] = Found []
+  extractArmsList fuel d lenv (x :: xs) = case (extractArms fuel d lenv x, extractArmsList fuel d lenv xs) of
+    (Found a, Found as) => Found (a ++ as)
+    _ => Missing
+
+  extractJoinAtoms : {0 r : Roster} -> {renv, cenv : List (Heading r)} -> {0 out : List (Heading r)} -> Nat -> Definitions r -> LetArms r renv cenv -> Atoms {r} renv cenv out
+                  -> Lookup (List (ExpandedAtoms r cenv out))
+  extractJoinAtoms _ _ _ AtomsNil = Found [MkExpandedAtoms BaseNil [] [] (ISThin ThinId)]
+  extractJoinAtoms fuel d lenv (AtomsSnoc rest a) = case extractJoinAtoms fuel d lenv rest of
+    Missing => Missing
+    Found prefixes => case a of
+      AtomRel (MkRelRef q th _ _) => Found (map (addRel q th) prefixes)
+      AtomLet _ ix =>
+        let arms = lookupLetArms lenv ix in
+        Found (concatMap (\pre => map (graftConjArm pre) arms) prefixes)
+      AtomDerived (MkDerivedRef q dh _) => case fuel of
+        Z => Missing
+        S f => case lookupMap q d of
+          Found def => case decEq def.defHeading dh of
+            Yes Refl => case extractArms f d LetArmsNil def.defBody of
+              Found arms =>
+                let lifted = map (thinConjArm (nilThinOf cenv)) arms in
+                Found (concatMap (\pre => map (graftConjArm pre) lifted) prefixes)
+              Missing => Missing
+            No _ => Missing
+          Missing => Missing
+      _ => Missing
+    where
+      addRel : {0 mid : List (Heading r)} -> QualName -> (th : Heading r) -> ExpandedAtoms r cenv mid -> ExpandedAtoms r cenv (th :: mid)
+      addRel q th (MkExpandedAtoms ba sel antis isub) =
+        MkExpandedAtoms (BaseSnoc ba q th)
+          (map (thinExpr (Drop ThinId)) sel)
+          (map (thinLoadAnti (Drop ThinId)) antis)
+          (ISRow (identityProj th) (thinInlineSub (Drop ThinId) isub))
+  extractJoinAtoms _ _ _ (AtomsBuiltin _ _ _) = Missing
+
+loadArmsOf : {0 r : Roster} -> Definitions r -> (h : Heading r) -> Rel {r} [] [] h -> Lookup (List (LoadArm {r} h))
+loadArmsOf d h body =
+  let inlined = inlineDerivedJoins d body in
+  case extractArms (S (mapSize d)) d LetArmsNil inlined of
+    Missing => Missing
+    Found arms => everyFound toLoadArm arms
+  where
+    toLoadArm : ConjArm r [] h -> Lookup (LoadArm {r} h)
+    toLoadArm (MkConjArm (BaseSnoc BaseNil q bh) sel [] cols) = Found (SingleArm q bh sel cols)
+    toLoadArm (MkConjArm atoms@(BaseSnoc _ _ _) sel antis cols) = Found (MultiArm atoms sel antis cols)
+    toLoadArm (MkConjArm BaseNil _ _ _) = Missing
 
 ||| One commit-time probe of a load, read off the per-call write's own (commitProbesOf, in its order), over arms:
 ||| - an inclusion `child ⊆ parent` at its pairs: each arriving child row (an arm of the child over a relation the load
 |||   inserts into) no parent row holds (an arm of the parent: a table's rows, or a staged row), named by the child's
 |||   key;
-||| - a probed tuple constraint over a derived relation: each arriving row it rejects, named by the relation's key;
+||| - a probed tuple constraint over a derived relation (or a denial constraint): each arriving row it rejects, named by
+|||   the relation's key (or the denial's violation heading);
 ||| - a derived relation's probed key: each arriving row another row of the relation agrees with on the key and differs
 |||   from at `others`, named by the key.
 public export
@@ -7224,13 +7443,13 @@ data LoadProbe : (0 r : Roster) -> Type where
 
 ||| A load's commit-time probes, in the order the per-call write runs them (commitProbesOf over the same checks; a load
 ||| founds no write-once key, so none is proved empty by a founding), each
-||| over the arms the per-call probe tests: a table side its own rows (its selection kept), a derived side its
-||| definition's arms of one table each (singleArms). What the per-call planner refuses here, a load refuses alike: a selected derived
-||| side, a derived parent arm reading several relations or aggregating, a probe of leavers or of rows gained otherwise (no insert
-||| makes them, but the probe stands), each NotImplemented (LoadWrite) at the program's node. A probe of relations no insert
-||| over a relation input touches (`staged`, those inserts' relations; a derived relation touched through any relation its
-||| definition reads) is the write function's alone, which runs it at commit as a call's: a load writes those relations
-||| once (Plan.Catalogue's OnceALoad), and a violation fails the whole load as it fails a call.
+||| over the arms the per-call probe tests: a table side its own rows (its selection kept), a derived side or denial
+||| constraint its conjunctive base-table arms (with joins, semijoins and non-nested antijoins, `loadArmsOf`). What a
+||| load does not judge here (a selected derived side, an aggregating/recursive arm, a probe of leavers or of rows gained
+||| otherwise) is refused NotImplemented (LoadWrite) at the program's node. A probe of relations no insert over a relation
+||| input touches (`staged`, those inserts' relations; a derived relation touched through any relation its definition
+||| reads) is the write function's alone, which runs it at commit as a call's: a load writes those relations once
+||| (Plan.Catalogue's OnceALoad), and a violation fails the whole load as it fails a call.
 export
 loadProbesOf : (ls : LogicalSet) -> (staged : List QualName) -> List (SetWiseCheck (schemaOf ls)) -> WriteIR (SetRoster ls) -> Outcome (List (LoadProbe (SetRoster ls)))
 loadProbesOf ls staged checks w = mapOutcome concat (gatherAll oneOf (commitProbesOf (definitionsOf ls) checks (denialsIR ls) [] w))
@@ -7241,19 +7460,15 @@ loadProbesOf ls staged checks w = mapOutcome concat (gatherAll oneOf (commitProb
     refused : Outcome a
     refused = refuseAt w.at (NotImplemented LoadWrite)
 
-    arm : (h : Heading R) -> Rel {r = R} [] [] h -> Outcome (LoadArm {r = R} h)
-    arm h (Join _ (AtomsSnoc AtomsNil (AtomRel ref@(MkRelRef q th _ _))) sel proj _ _) = Done (MkLoadArm q th sel proj)
-    arm _ _ = refused
-
     -- a side's arms: a table's own rows under its selection, or a derived relation's definition's arms (a selection on
     -- a derived side is refused, as the per-call probe refuses it)
     sideArms : QualName -> (h : Heading R) -> List (Expr {r = R} [h] TyBool) -> Outcome (List1 (LoadArm {r = R} h))
     sideArms q h sel = case lookupMap q (definitionsOf ls) of
-      Missing => Done (MkLoadArm q h sel (identityProj {ctx = []} h) ::: [])
+      Missing => Done (SingleArm q h sel (identityProj {ctx = []} h) ::: [])
       Found _ => case sel of
         (_ :: _) => refused
-        [] => andThen (definitionAt (definitionsOf ls) q h) $ \body => case singleArms body of
-          Found (a :: as) => andThen (arm h a) (\x => mapOutcome (x :::) (gatherAll (arm h) as))
+        [] => andThen (definitionAt (definitionsOf ls) q h) $ \body => case loadArmsOf (definitionsOf ls) h body of
+          Found (a :: as) => Done (a ::: as)
           _ => refused
 
     -- an inclusion of child into parent: the arriving child rows sought in the parent's arms
@@ -7286,11 +7501,9 @@ loadProbesOf ls staged checks w = mapOutcome concat (gatherAll oneOf (commitProb
     one (DerivedLeavers _ _) = refused
     one (DerivedTupleProbe c RowsArrive _) = rejecting (tupleCheckRelation c) (ConstraintDecl (declName (envOf (schemaOf ls)) (tupleCheckPath c))) (tupleCheckOf c)
     one (DerivedTupleProbe _ RowsGainedOtherwise _) = refused
-    one (DenialProbe dc RowsArrive _) = case (singleArms dc.denialBody, positionsOf dc.denialHeading) of
+    one (DenialProbe dc RowsArrive _) = case (loadArmsOf (definitionsOf ls) dc.denialHeading dc.denialBody, positionsOf dc.denialHeading) of
       (Found (a :: as), p0 :: ps) =>
-        andThen (arm dc.denialHeading a) (\x =>
-        mapOutcome (\xs => ProbeRejects (ConstraintDecl (declName (envOf (schemaOf ls)) dc.denialDecl)) dc.denialHeading (x ::: xs) (MkNonEmpty p0 ps) (ELit TyBool (LitBool True)))
-          (gatherAll (arm dc.denialHeading) as))
+        Done (ProbeRejects (ConstraintDecl (declName (envOf (schemaOf ls)) dc.denialDecl)) dc.denialHeading (a ::: as) (MkNonEmpty p0 ps) (ELit TyBool (LitBool True)))
       _ => refused
     one (DenialProbe _ RowsGainedOtherwise _) = refused
     one (AccumulatedTupleProbe c) =
@@ -7301,21 +7514,21 @@ loadProbesOf ls staged checks w = mapOutcome concat (gatherAll oneOf (commitProb
     one (DerivedKeyProbe c RowsArrive _) = keyHeld c
     one (DerivedKeyProbe _ RowsGainedOtherwise _) = refused
 
-    -- the relations a probed relation's rows come from: itself, and a derived relation's definition's reads
+    -- the relations a probed relation's rows come from: itself, and every base relation its definition reads
     involved : Decl (envOf (schemaOf ls)) KRelation -> List QualName
     involved rg =
       let q = declName (envOf (schemaOf ls)) rg in
       case lookupMap q (definitionsOf ls) of
         Missing => [q]
         Found _ => case definitionAt (definitionsOf ls) q (heading (envOf (schemaOf ls)) rg) of
-          Done body => q :: relationsRead body
+          Done body => q :: map fst (readsOf (definitionsOf ls) body)
           _ => [q]
 
     probed : CommitProbe (schemaOf ls) -> List QualName
     probed (MkCommitProbe k _) = involved (checkChild k) ++ involved (checkParent k)
     probed (DerivedLeavers k _) = involved (checkChild k) ++ involved (checkParent k)
     probed (DerivedTupleProbe c _ _) = involved (tupleCheckRelation c)
-    probed (DenialProbe dc _ _) = relationsRead dc.denialBody
+    probed (DenialProbe dc _ _) = map fst (readsOf (definitionsOf ls) dc.denialBody)
     probed (AccumulatedTupleProbe c) =
       let rg = accTupleRelation c in
       declName (envOf (schemaOf ls)) rg :: map fst (familiesOwnedBy (schemaOf ls) rg)

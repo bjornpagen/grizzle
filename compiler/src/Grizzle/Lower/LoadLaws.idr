@@ -39,7 +39,10 @@ import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Name
 import Grizzle.Sql.Ast
+import Grizzle.Sql.Advice
+import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
+import Grizzle.Logical.Rel
 import Grizzle.Logical.Sql
 import Grizzle.Logical.Write
 import Grizzle.Logical.Tuple
@@ -50,6 +53,7 @@ import Grizzle.Check.Schema.Keys
 import Grizzle.Check.Catalogue
 import Grizzle.Schema.Env
 import Grizzle.Analysis.Catalogue
+import Grizzle.Analysis.Cover
 import Grizzle.Plan.Catalogue
 import Grizzle.Plan.Dml
 import Grizzle.Analysis.Index
@@ -189,6 +193,12 @@ data LawShape : (0 r : Roster) -> Type where
           -> (parents : List (Source r ph)) -> (pairs : NonEmpty (Nat, Nat)) -> (judged : Judged) -> LawShape r
   Rejected : (dh : Heading r) -> (arrivals : List (Source r dh)) -> (key : NonEmpty Nat) -> (rejects : Expr {r} [dh] TyBool) -> LawShape r
   KeyHeld : (dh : Heading r) -> (rows : List (Source r dh)) -> (key : NonEmpty Nat) -> (others : NonEmpty Nat) -> LawShape r
+  MultiIncluded : (ch : Heading r) -> (child : List1 (LoadArm {r} ch)) -> (childKey : NonEmpty Nat) -> (ph : Heading r)
+               -> (parent : List1 (LoadArm {r} ph)) -> (pairs : NonEmpty (Nat, Nat)) -> (writers : List (Ins r)) -> LawShape r
+  MultiRejected : (dh : Heading r) -> (arms : List1 (LoadArm {r} dh)) -> (key : NonEmpty Nat)
+               -> (rejects : Expr {r} [dh] TyBool) -> (writers : List (Ins r)) -> LawShape r
+  MultiKeyHeld : (dh : Heading r) -> (arms : List1 (LoadArm {r} dh)) -> (key : NonEmpty Nat)
+              -> (others : NonEmpty Nat) -> (writers : List (Ins r)) -> LawShape r
   KeyReplay : (ins : Ins r) -> (replayed : NonEmpty Nat) -> (table : QualIdent) -> (keyCols : NonEmpty SqlIdent)
            -> (replayedCols : NonEmpty SqlIdent) -> (writers : List (Ins r)) -> LawShape r
   UniqueKey : (ins : Ins r) -> (th : Heading r) -> (keep : List (Expr {r} [th] TyBool)) -> (cols : NonEmpty Nat) -> (table : QualIdent)
@@ -260,18 +270,35 @@ throughRow hw w th = case decEq w.targetHeading th of
   Yes prf => Done (SubstRow (rewrite sym prf in w.full) (SubstThin (Drop ThinId)))
   No _ => ice (Mistyping (TwoHeadings (SubjectRelation w.target)))
 
-||| An arm's sources: its table's rows, then each insert of the load into its base, the arm read through the insert's
-||| stored row.
+isSingleArm : LoadArm {r} h -> Bool
+isSingleArm (SingleArm _ _ _ _) = True
+isSingleArm (MultiArm _ _ _ _) = False
+
+baseAtomsNames : BaseAtoms r cenv out -> List QualName
+baseAtomsNames BaseNil = []
+baseAtomsNames (BaseSnoc rest q _) = q :: baseAtomsNames rest
+
+armPositiveNames : LoadArm {r} h -> List QualName
+armPositiveNames (SingleArm base _ _ _) = [base]
+armPositiveNames (MultiArm atoms _ _ _) = baseAtomsNames atoms
+
+armAllNames : LoadArm {r} h -> List QualName
+armAllNames (SingleArm base _ _ _) = [base]
+armAllNames (MultiArm atoms _ antis _) = baseAtomsNames atoms ++ concatMap (\(MkLoadAnti a _) => baseAtomsNames a) antis
+
+||| A single-table arm's sources: its table's rows, then each insert of the load into its base, the arm read through the
+||| insert's stored row.
 armSources : CatalogRender r -> List (Ins r) -> LoadArm {r} h -> Outcome (List (Source r h))
-armSources cat ins a =
-  mapOutcome (\ws => FromTable a.base (cat.catTable a.base) a.baseHeading a.keep a.cols :: ws) (gatherAll onWriter (writersOf a.base ins))
+armSources cat ins (SingleArm base bh keep cols) =
+  mapOutcome (\ws => FromTable base (cat.catTable base) bh keep cols :: ws) (gatherAll onWriter (writersOf base ins))
   where
     onWriter : Ins r -> Outcome (Source r h)
-    onWriter (hw ** w) = mapOutcome (\sigma => FromWriter hw w (map (substExpr sigma) a.keep) (substProj sigma a.cols)) (throughRow hw w a.baseHeading)
+    onWriter (hw ** w) = mapOutcome (\sigma => FromWriter hw w (map (substExpr sigma) keep) (substProj sigma cols)) (throughRow hw w bh)
+armSources _ _ (MultiArm _ _ _ _) = ice (Unproduced ShapeNotProjecting WholeInstallation)
 
 -- A relation's own rows as one arm of itself.
 tableArm : QualName -> (h : Heading r) -> LoadArm {r} h
-tableArm q h = MkLoadArm q h [] (identityProj {ctx = []} h)
+tableArm q h = SingleArm q h [] (identityProj {ctx = []} h)
 
 ||| A load's laws, in the order the per-call write runs them: each insert's input checks, its UNIQUE and partial keys
 ||| and the foreign keys PostgreSQL checks at it (in the order its table's foreign keys are created, inclusionsOut's),
@@ -382,18 +409,24 @@ loadLaws cs cat ins probes =
     probe p = case p of
       ProbeIncludes ref ch child key ph parent pairs =>
         andThen (constraintRefIdent cs ref) $ \n =>
-        andThen (sources child) $ \cs' =>
-        mapOutcome (\ps => MkLaw (MkWitness SqlCheckViolation (ConstraintTarget n)) True OwnGroup (Included ch (arrivalsOf cs') key ph ps pairs AtCommit)) (sources parent)
+        if all isSingleArm (forget child) && all isSingleArm (forget parent)
+          then andThen (sources child) $ \cs' =>
+               mapOutcome (\ps => MkLaw (MkWitness SqlCheckViolation (ConstraintTarget n)) True OwnGroup (Included ch (arrivalsOf cs') key ph ps pairs AtCommit)) (sources parent)
+          else Done (MkLaw (MkWitness SqlCheckViolation (ConstraintTarget n)) True OwnGroup (MultiIncluded ch child key ph parent pairs ins))
       ProbeRejects ref dh arms key rejects =>
         andThen (constraintRefIdent cs ref) $ \n =>
-        mapOutcome (\ss => MkLaw (MkWitness SqlCheckViolation (ConstraintTarget n)) True OwnGroup (Rejected dh (arrivalsOf ss) key rejects)) (sources arms)
+        if all isSingleArm (forget arms)
+          then mapOutcome (\ss => MkLaw (MkWitness SqlCheckViolation (ConstraintTarget n)) True OwnGroup (Rejected dh (arrivalsOf ss) key rejects)) (sources arms)
+          else Done (MkLaw (MkWitness SqlCheckViolation (ConstraintTarget n)) True OwnGroup (MultiRejected dh arms key rejects ins))
       ProbeKeyHeld ref dh arms key others => case others of
         -- a key that is the whole row: no row agrees on it and differs elsewhere, so nothing to judge, as a probe of no
         -- column finds nothing
         [] => andThen (constraintRefIdent cs ref) (\n => Done (MkLaw (MkWitness SqlCheckViolation (ConstraintTarget n)) True OwnGroup (Rejected dh [] key (ELit TyBool (LitBool False)))))
         (o :: os) =>
           andThen (constraintRefIdent cs ref) $ \n =>
-          mapOutcome (\ss => MkLaw (MkWitness SqlCheckViolation (ConstraintTarget n)) True OwnGroup (KeyHeld dh ss key (MkNonEmpty o os))) (sources arms)
+          if all isSingleArm (forget arms)
+            then mapOutcome (\ss => MkLaw (MkWitness SqlCheckViolation (ConstraintTarget n)) True OwnGroup (KeyHeld dh ss key (MkNonEmpty o os))) (sources arms)
+            else Done (MkLaw (MkWitness SqlCheckViolation (ConstraintTarget n)) True OwnGroup (MultiKeyHeld dh arms key (MkNonEmpty o os) ins))
 
 ||| Whether a guard of the program reads the load's parameters alone (OverParameters): its apply function then fills the
 ||| parameter stage (Lower.LoadStage), which those guards' seeks read.
@@ -409,6 +442,15 @@ lawRelations (MkLaw _ _ _ shape) = case shape of
   Included _ children _ _ parents _ _ => (any isStaged children, map sourceName children ++ map sourceName parents)
   Rejected _ arrivals _ _ => (any isStaged arrivals, map sourceName arrivals)
   KeyHeld _ rows _ _ => (any isStaged rows, map sourceName rows)
+  MultiIncluded _ child _ _ parent _ writers =>
+    (any (\q => not (null (writersOf q writers))) (concatMap armPositiveNames (forget child)),
+     concatMap armAllNames (forget child) ++ concatMap armAllNames (forget parent))
+  MultiRejected _ arms _ _ writers =>
+    (any (\q => not (null (writersOf q writers))) (concatMap armPositiveNames (forget arms)),
+     concatMap armAllNames (forget arms))
+  MultiKeyHeld _ arms _ _ writers =>
+    (any (\q => not (null (writersOf q writers))) (concatMap armPositiveNames (forget arms)),
+     concatMap armAllNames (forget arms))
   KeyReplay ins _ _ _ _ _ => (True, [insTarget ins])
   UniqueKey ins _ _ _ _ _ _ _ => (True, [insTarget ins])
   where
@@ -639,21 +681,33 @@ stagedRows sts a (_ ** w) =
 ------------------------------------------------------------------------------------------------------------------------
 -- A law's statements: each one core over the judged staged row x, with probes of tables and stages
 
+||| One relation inner-joined onto a load law statement's outer anchor (or inside a multi-table sublink), before the
+||| index plan seeks its tables.
+public export
+data JoinNeed : CheckedSchema -> Type where
+  JoinTableNeed : (rg : Decl (envOf cs) KRelation) -> (table : QualIdent) -> (alias : SqlIdent)
+               -> (bound : List (Column cs rg, SqlExpr 0 NotNull)) -> (residual : List (SqlExpr 0 NotNull)) -> JoinNeed cs
+  JoinStageNeed : (stage : Stage (rosterOf (envOf cs))) -> (alias : SqlIdent) -> (equiJoin : Bool)
+               -> (onConds : List (SqlExpr 0 NotNull)) -> JoinNeed cs
+
 ||| A probe of a law's statement before the plan seeks it: a user table's rows, bound at columns of its relation (the
-||| seek its demand asks of the index plan) and filtered by `residual`; or a stage's rows of this transaction filtered
-||| by `conj`, holding probes of its own over its rows (never over x's, so its sub-join is built once). Its alias is
-||| unique in its statement (`aliasAt` of its path), as pg_plan_advice targets it.
+||| seek its demand asks of the index plan) and filtered by `residual`; a stage's rows of this transaction filtered by
+||| `conj`, holding probes of its own over its rows (never over x's, so its sub-join is built once); or a multi-relation
+||| sublink (`GroupNeed`) joining `lead` and `partners` in FROM under `whereConds` and `below`. Its alias is unique in
+||| its statement, as pg_plan_advice targets it.
 public export
 data Need : CheckedSchema -> Type where
   TableNeed : LawAsk -> (rg : Decl (envOf cs) KRelation) -> (table : QualIdent) -> (alias : SqlIdent)
            -> (bound : List (Column cs rg, SqlExpr 0 NotNull)) -> (residual : List (SqlExpr 0 NotNull)) -> Need cs
   StageNeed : LawAsk -> (stage : Stage (rosterOf (envOf cs))) -> (alias : SqlIdent) -> (conj : List (SqlExpr 0 NotNull))
            -> (below : List (Need cs)) -> Need cs
+  GroupNeed : LawAsk -> (lead : JoinNeed cs) -> (partners : List (JoinNeed cs)) -> (outerMethod : JoinMethodTag)
+           -> (whereConds : List (SqlExpr 0 NotNull)) -> (below : List (Need cs)) -> Need cs
 
-||| One statement of a law: its judged staged rows (x, of `stage`, kept by `keeps`), each its `needs` hold of answered as
-||| (document, group, rank, law, key, certain): the law's group, the row's rank there (its ordinal, for a law met row by
-||| row, which the judge ranks in its statement's order; 0 for every other), the law's place, the key's text and
-||| whether the row is certain.
+||| One statement of a law: its judged staged rows (x, of `stage`, kept by `keeps`, inner-joined with `joins`), each its
+||| `needs` hold of answered as (document, group, rank, law, key, certain): the law's group, the row's rank there (its
+||| ordinal, for a law met row by row, which the judge ranks in its statement's order; 0 for every other), the law's
+||| place, the key's text and whether the row is certain.
 public export
 record Core (cs : CheckedSchema) where
   constructor MkCore
@@ -664,7 +718,12 @@ record Core (cs : CheckedSchema) where
   key : SqlExpr 0 NotNull
   stage : Stage (rosterOf (envOf cs))
   keeps : List (SqlExpr 0 NotNull)
+  joins : List (JoinNeed cs)
   needs : List (Need cs)
+
+plainCore : Nat -> SqlExpr 0 NotNull -> Nat -> Bool -> SqlExpr 0 NotNull -> Stage (rosterOf (envOf cs))
+         -> List (SqlExpr 0 NotNull) -> List (Need cs) -> Core cs
+plainCore grp rank law cert key st keeps needs = MkCore grp rank law cert key st keeps [] needs
 
 -- A probe's alias, by its path in its statement (each step's place, 1-based, so no path spells x's l_0).
 aliasAt : List Nat -> SqlIdent
@@ -906,14 +965,599 @@ xOf sts w = mapOutcome (\x => (x.stage, map holdsOf x.keeps)) (stagedRows sts al
     holdsOf (Holds e) = e
     holdsOf _ = ELit (LitBool True)
 
+------------------------------------------------------------------------------------------------------------------------
+-- Multi-table derived arms: join ordering, sublinks and multi-document bounds
+
+record NormArm (0 r : Roster) (h : Heading r) where
+  constructor MkNormArm
+  {0 out : List (Heading r)}
+  atoms : BaseAtoms r [] out
+  keep : List (Expr {r} out TyBool)
+  antis : List (LoadAnti r out)
+  cols : Proj {r} out (attributes h)
+
+normArm : LoadArm {r} h -> NormArm r h
+normArm (SingleArm base bh keep cols) = MkNormArm (BaseSnoc BaseNil base bh) keep [] cols
+normArm (MultiArm atoms keep antis cols) = MkNormArm atoms keep antis cols
+
+record AtomInfo (0 r : Roster) where
+  constructor MkAtomInfo
+  rowIdx : Nat
+  base : QualName
+  heading : Heading r
+
+baseAtomList : BaseAtoms r cenv out -> List (AtomInfo r)
+baseAtomList = go 0
+  where
+    go : {0 mid : List (Heading r)} -> Nat -> BaseAtoms r cenv mid -> List (AtomInfo r)
+    go _ BaseNil = []
+    go i (BaseSnoc rest q h) = MkAtomInfo i q h :: go (S i) rest
+
+data AtomSrc : (0 r : Roster) -> Type where
+  SrcTable : (base : QualName) -> (hd : Heading r) -> AtomSrc r
+  SrcWriter : (writer : Ins r) -> AtomSrc r
+
+isSrcWriter : AtomSrc r -> Bool
+isSrcWriter (SrcWriter _) = True
+isSrcWriter (SrcTable _ _) = False
+
+atomAssignments : List (Ins r) -> List (AtomInfo r) -> List (List (Nat, AtomSrc r))
+atomAssignments _ [] = [[]]
+atomAssignments ins (a :: rest) =
+  let choices = SrcTable a.base a.heading :: map SrcWriter (writersOf a.base ins)
+      tails = atomAssignments ins rest in
+  concatMap (\c => map (\t => (a.rowIdx, c) :: t) tails) choices
+
+multiAlias : Nat -> SqlIdent
+multiAlias n = spell (LowerAlias (cast n))
+
+multiHoldsOf : Conjunct 0 -> SqlExpr 0 NotNull
+multiHoldsOf (Holds e) = e
+multiHoldsOf _ = ELit (LitBool True)
+
+multiGuardNeeds : (cs : CheckedSchema) -> Stages (rosterOf (envOf cs)) -> Nat -> SqlIdent -> Ins (rosterOf (envOf cs))
+               -> Outcome (List (Need cs), Nat)
+multiGuardNeeds cs sts next a (_ ** w) = case w.guards of
+  [] => Done ([], next)
+  gs@(_ :: _) =>
+    andThen (sts.stageOf w.rows) $ \st =>
+    let input = st.row a
+        overRow = filter (\g => case g.scope of { OverInputRow => True; OverParameters => False }) gs
+        overParams = filter (\g => case g.scope of { OverInputRow => False; OverParameters => True }) gs in
+    andThen (goGuards input input next overRow) $ \(rows, n1) =>
+    case (overParams, sts.params) of
+      ([], _) => Done (rows, n1)
+      (_ :: _, NoParamsStage) => ice (Missed (LookupMember MParameter WholeInstallation))
+      (_ :: _, ParamsRow ps) =>
+        let s = multiAlias n1
+            xact = spell (Fixed XactColumn) in
+        mapOutcome (\(below, n2) => (rows ++ [StageNeed Holding ps s [eq (col s xact) (col a xact)] below], n2))
+          (goGuards (ps.row s) input (S n1) overParams)
+  where
+    goGuards : StatementSpelling (rosterOf (envOf cs)) 0 -> StatementSpelling (rosterOf (envOf cs)) 0 -> Nat
+            -> List (LoadGuard (rosterOf (envOf cs))) -> Outcome (List (Need cs), Nat)
+    goGuards _ _ n [] = Done ([], n)
+    goGuards over input n (g :: rest) =
+      andThen (guardNeed cs sts over input (multiAlias n) g) $ \gd =>
+      mapOutcome (\(more, n') => (gd :: more, n')) (goGuards over input (S n) rest)
+
+multiRowSpelling : List (List (SqlExpr 0 NotNull)) -> StatementSpelling r 0
+multiRowSpelling rows = MkStmtSpelling column
+                          (\_, _ => ice (Missed (LookupMember MParameter WholeInstallation)))
+                          (\_, _ => ice (Missed (LookupMember MParameter WholeInstallation)))
+                          (\_ => ice (Missed (LookupMember MParameter WholeInstallation)))
+                          (\_ => ice (Missed (LookupMember MBinding WholeInstallation)))
+                          (ice (Missed (LookupMember MBinding WholeInstallation)))
+  where
+    column : Nat -> Nat -> Outcome (SqlExpr 0 NotNull)
+    column r c = andThen (atPos WholeInstallation rows r) (\cs => atPos WholeInstallation cs c)
+
+record BoundAtom (cs : CheckedSchema) where
+  constructor MkBoundAtom
+  rowIdx : Nat
+  alias : SqlIdent
+  src : AtomSrc (rosterOf (envOf cs))
+  rowCols : List (SqlExpr 0 NotNull)
+  stageKeeps : List (SqlExpr 0 NotNull)
+  stageRef : Maybe (Stage (rosterOf (envOf cs)))
+  guards : List (Need cs)
+
+bindOneAtom : (cs : CheckedSchema) -> Stages (rosterOf (envOf cs)) -> Nat -> SqlIdent -> Maybe (SqlExpr 0 NotNull, Among)
+           -> (Nat, AtomSrc (rosterOf (envOf cs))) -> Outcome (BoundAtom cs, Nat)
+bindOneAtom cs sts next a _ (idx, s@(SrcTable _ hd)) =
+  let cols = map (\at => ECol a (sts.catalogue.catAttribute at.attributeName)) hd.attributes in
+  Done (MkBoundAtom idx a s cols [] Nothing [], next)
+bindOneAtom cs sts next a maybeAmong (idx, s@(SrcWriter w@(hw ** ins))) =
+  andThen (stagedRows sts a w) $ \sr =>
+  andThen (projSql (render sts sr.stage a) ins.full) $ \cols =>
+  andThen (multiGuardNeeds cs sts next a w) $ \(gs, next') =>
+  let amConds = case maybeAmong of
+        Nothing => []
+        Just (dx, am) => amongOf sts a dx am in
+  Done (MkBoundAtom idx a s cols (map multiHoldsOf sr.keeps ++ amConds) (Just sr.stage) gs, next')
+
+record EqSide where
+  constructor MkEqSide
+  sideRows : List Nat
+  plainCol : Maybe (Nat, Nat)
+  sideSql : SqlExpr 0 NotNull
+
+record AnalyzedPred where
+  constructor MkAnalyzedPred
+  mentions : List Nat
+  eqSides : Maybe (EqSide, EqSide)
+  sql : SqlExpr 0 NotNull
+
+shiftSide : Nat -> EqSide -> EqSide
+shiftSide k s = MkEqSide (map (+ k) s.sideRows) (map (\(r, c) => (r + k, c)) s.plainCol) s.sideSql
+
+shiftPred : Nat -> AnalyzedPred -> AnalyzedPred
+shiftPred k p = MkAnalyzedPred (map (+ k) p.mentions) (map (\(a, b) => (shiftSide k a, shiftSide k b)) p.eqSides) p.sql
+
+mutual
+  flattenAnd : Expr {r} ctx TyBool -> List (Expr {r} ctx TyBool)
+  flattenAnd (EAnd a b rs) = flattenAnd a ++ flattenAnd b ++ flattenAndList rs
+  flattenAnd e = [e]
+
+  flattenAndList : List (Expr {r} ctx TyBool) -> List (Expr {r} ctx TyBool)
+  flattenAndList [] = []
+  flattenAndList (x :: xs) = flattenAnd x ++ flattenAndList xs
+
+maskRows : ThinMask -> Nat -> List Nat
+maskRows m n = go 0 n
+  where
+    go : Nat -> Nat -> List Nat
+    go _ Z = []
+    go i (S k) = if maskHas m i then i :: go (S i) k else go (S i) k
+
+plainColOf : Expr {r} ctx t -> Maybe (Nat, Nat)
+plainColOf (ECol r c) = Just (rowPos r, colPos c)
+plainColOf _ = Nothing
+
+hashableEqTy : ScalarTy r -> Bool
+hashableEqTy (TyVector _ _) = False
+hashableEqTy (TySearch _) = False
+hashableEqTy (TyPattern _) = False
+hashableEqTy (TySet _) = False
+hashableEqTy _ = True
+
+analyzeExpr : Nat -> SqlRender r 0 -> Expr {r} ctx TyBool -> Outcome AnalyzedPred
+analyzeExpr totalRows rd e =
+  let ms = maskRows (exprMask e) totalRows in
+  andThen (exprSql rd e) $ \s => case equalityRead e of
+    EqualityOf lhs rhs =>
+      if hashableEqTy (exprTy lhs)
+        then andThen (exprSql rd lhs) $ \ls =>
+             mapOutcome (\rs => MkAnalyzedPred ms (Just (MkEqSide (maskRows (exprMask lhs) totalRows) (plainColOf lhs) ls,
+                                                         MkEqSide (maskRows (exprMask rhs) totalRows) (plainColOf rhs) rs)) s)
+               (exprSql rd rhs)
+        else Done (MkAnalyzedPred ms Nothing s)
+    NotAnEquality => Done (MkAnalyzedPred ms Nothing s)
+
+analyzeExprs : Nat -> SqlRender r 0 -> List (Expr {r} ctx TyBool) -> Outcome (List AnalyzedPred)
+analyzeExprs totalRows rd es = gatherAll (analyzeExpr totalRows rd) (concatMap flattenAnd es)
+
+projAtPos : (h : Heading r) -> Proj {r} ctx (attributes h) -> Nat -> Lookup (AnyExpr {r} ctx)
+projAtPos h p pos = case lookupColAt h pos of
+  ColFound t (MkColIx pos' _ prf) => Found (MkAnyExpr t (projAt p pos' prf))
+  ColMissing => Missing
+
+isHashJoinEq : List Nat -> List Nat -> AnalyzedPred -> Bool
+isHashJoinEq inner outer p = case p.eqSides of
+  Nothing => False
+  Just (s1, s2) =>
+    let oneWay = \a, b =>
+          not (null a.sideRows) && all (\i => elem i inner) a.sideRows
+          && not (null b.sideRows) && all (\i => elem i outer) b.sideRows
+    in oneWay s1 s2 || oneWay s2 s1
+
+isPredReady : Nat -> List Nat -> AnalyzedPred -> Bool
+isPredReady r avail p = elem r p.mentions && all (\i => elem i (r :: avail)) p.mentions
+
+extractTableBound : (cs : CheckedSchema) -> (rg : Decl (envOf cs) KRelation) -> Nat -> List Nat -> List AnalyzedPred
+                 -> Outcome (List (Column cs rg, SqlExpr 0 NotNull), List (SqlExpr 0 NotNull), Bool)
+extractTableBound cs rg r avail preds = go [] [] False preds
+  where
+    tryBind : List (Column cs rg, SqlExpr 0 NotNull) -> Nat -> EqSide -> Outcome (Maybe (Column cs rg, SqlExpr 0 NotNull, Bool))
+    tryBind acc cPos other =
+      if all (\i => i /= r && elem i avail) other.sideRows
+        then andThen (columnAtPos cs rg cPos) $ \col =>
+             if not (elem col (map fst acc)) && columnsFitBtree cs (col :: map fst acc)
+               then Done (Just (col, other.sideSql, not (null other.sideRows)))
+               else Done Nothing
+        else Done Nothing
+    go : List (Column cs rg, SqlExpr 0 NotNull) -> List (SqlExpr 0 NotNull) -> Bool -> List AnalyzedPred
+      -> Outcome (List (Column cs rg, SqlExpr 0 NotNull), List (SqlExpr 0 NotNull), Bool)
+    go accB accR hasAvail [] = Done (reverse accB, reverse accR, hasAvail)
+    go accB accR hasAvail (p :: ps) = case p.eqSides of
+      Just (s1, s2) =>
+        let try1 = case s1.plainCol of
+              Just (r', cPos) => if r' == r then tryBind accB cPos s2 else Done Nothing
+              Nothing => Done Nothing in
+        andThen try1 $ \res1 => case res1 of
+          Just (col, val, usesAvail) => go ((col, val) :: accB) accR (hasAvail || usesAvail) ps
+          Nothing =>
+            let try2 = case s2.plainCol of
+                  Just (r', cPos) => if r' == r then tryBind accB cPos s1 else Done Nothing
+                  Nothing => Done Nothing in
+            andThen try2 $ \res2 => case res2 of
+              Just (col, val, usesAvail) => go ((col, val) :: accB) accR (hasAvail || usesAvail) ps
+              Nothing => go accB (p.sql :: accR) hasAvail ps
+      Nothing => go accB (p.sql :: accR) hasAvail ps
+
+-- Candidate placement priority: 0 = table bound by `avail` or stage equi-joined to `placed`; 1 = table bound by
+-- literal or stage non-equi; 2 = unbound table (cannot be placed yet).
+evalCandidate : (cs : CheckedSchema) -> Stages (rosterOf (envOf cs)) -> List Nat -> List Nat -> List AnalyzedPred -> BoundAtom cs
+             -> Outcome (Nat, Maybe (JoinNeed cs, List AnalyzedPred))
+evalCandidate cs sts avail placed preds atom =
+  let (ready, rest) = partition (isPredReady atom.rowIdx avail) preds in
+  case atom.src of
+    SrcTable q _ => case relationNamed cs q of
+      Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
+      Found rg =>
+        andThen (extractTableBound cs rg atom.rowIdx avail ready) $ \(bound, res, usesAvail) =>
+        case bound of
+          [] => Done (2, Nothing)
+          (_ :: _) =>
+            let prio = if usesAvail then 0 else 1 in
+            Done (prio, Just (JoinTableNeed rg (sts.catalogue.catTable q) atom.alias bound res, rest))
+    SrcWriter _ => case atom.stageRef of
+      Nothing => ice (Unproduced ShapeNotProjecting WholeInstallation)
+      Just st =>
+        let equi = any (isHashJoinEq [atom.rowIdx] placed) ready
+            prio = if equi then 0 else 1 in
+        Done (prio, Just (JoinStageNeed st atom.alias equi (atom.stageKeeps ++ map (.sql) ready), rest))
+
+loadWriteRefused : JsonPath -> Outcome a
+loadWriteRefused at = Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented LoadWrite)) [])
+
+-- Greedily order `remaining` atoms so every base table is bound by at least one B-tree-fitting equality and staged
+-- partners prefer equi-joins (`HASH_JOIN`) over `NESTED_LOOP_MATERIALIZE`.
+planJoinOrder : (cs : CheckedSchema) -> Stages (rosterOf (envOf cs)) -> JsonPath -> (avail : List Nat) -> (placed : List Nat)
+             -> List (BoundAtom cs) -> List AnalyzedPred -> Outcome (List (JoinNeed cs), List AnalyzedPred)
+planJoinOrder cs sts at avail0 placed0 atoms0 preds0 = go (length atoms0) avail0 placed0 atoms0 preds0
+  where
+    pickBest : List Nat -> List Nat -> List AnalyzedPred -> List (BoundAtom cs)
+            -> Outcome (Maybe (BoundAtom cs, JoinNeed cs, List AnalyzedPred))
+    pickBest _ _ _ [] = Done Nothing
+    pickBest av pl ps xs =
+      andThen (gatherAll (\a => mapOutcome (\r => (a, r)) (evalCandidate cs sts av pl ps a)) xs) $ \scored =>
+      let bestOf = \target => findFirst (\(_, (pr, j)) => pr == target && isJust j) scored in
+      case bestOf 0 of
+        Found (a, (_, Just (jn, rest))) => Done (Just (a, jn, rest))
+        _ => case bestOf 1 of
+          Found (a, (_, Just (jn, rest))) => Done (Just (a, jn, rest))
+          _ => Done Nothing
+      where
+        isJust : Maybe a -> Bool
+        isJust (Just _) = True
+        isJust Nothing = False
+
+    go : Nat -> List Nat -> List Nat -> List (BoundAtom cs) -> List AnalyzedPred
+      -> Outcome (List (JoinNeed cs), List AnalyzedPred)
+    go _ _ _ [] preds = Done ([], preds)
+    go Z _ _ (_ :: _) _ = loadWriteRefused at
+    go (S fuel) av pl rem preds =
+      andThen (pickBest av pl preds rem) $ \picked => case picked of
+        Nothing => loadWriteRefused at
+        Just (atom, jn, restPreds) =>
+          let rem' = filter (\x => x.rowIdx /= atom.rowIdx) rem in
+          mapOutcome (\(more, left) => (jn :: more, left))
+            (go fuel (atom.rowIdx :: av) (atom.rowIdx :: pl) rem' restPreds)
+
+-- Build one `[NOT] EXISTS` multi-relation sublink (`GroupNeed`) for `innerAtoms` (row indices `0 .. m-1`) against
+-- outer row indices `outerIdxs`, with predicates `preds` and nested probes `extraBelow`.
+planSublink : (cs : CheckedSchema) -> Stages (rosterOf (envOf cs)) -> JsonPath -> LawAsk
+           -> List (BoundAtom cs) -> List Nat -> List AnalyzedPred -> List (Need cs) -> Outcome (Need cs)
+planSublink cs sts at ask innerAtoms outerIdxs preds extraBelow =
+  let hasStaged = any (\a => isSrcWriter a.src) innerAtoms
+      innerIdxs = map (.rowIdx) innerAtoms
+      stageGuards = concatMap (.guards) innerAtoms in
+  if hasStaged
+    then case findFirst (\a => isSrcWriter a.src) innerAtoms of
+      Missing => ice (Unproduced ShapeNotProjecting WholeInstallation)
+      Found leadAtom => case leadAtom.stageRef of
+        Nothing => ice (Unproduced ShapeNotProjecting WholeInstallation)
+        Just st =>
+          let (localLead, rest0) = partition (\p => all (\i => i == leadAtom.rowIdx) p.mentions) preds
+              leadJoin = JoinStageNeed st leadAtom.alias False (leadAtom.stageKeeps ++ map (.sql) localLead)
+              remAtoms = filter (\a => a.rowIdx /= leadAtom.rowIdx) innerAtoms in
+          andThen (planJoinOrder cs sts at [leadAtom.rowIdx] [leadAtom.rowIdx] remAtoms rest0) $ \(partners, outerPreds) =>
+          let method = if any (isHashJoinEq innerIdxs outerIdxs) outerPreds then HashJoinTag else NestedLoopMaterializeTag in
+          Done (GroupNeed ask leadJoin partners method (map (.sql) outerPreds) (stageGuards ++ extraBelow))
+    else
+      -- Pure base-table sublink: must correlate with at least one outer row so PostgreSQL pulls it up into the join tree.
+      if not (any (\p => any (\i => elem i outerIdxs) p.mentions) preds)
+        then loadWriteRefused at
+        else
+          andThen (planJoinOrder cs sts at outerIdxs [] innerAtoms preds) $ \(joins, remPreds) => case joins of
+            [] => loadWriteRefused at
+            (leadJoin :: partnerJoins) =>
+              Done (GroupNeed ask leadJoin partnerJoins NestedLoopPlainTag (map (.sql) remPreds) extraBelow)
+
+bindInnerAtoms : (cs : CheckedSchema) -> Stages (rosterOf (envOf cs)) -> Nat -> Maybe (SqlExpr 0 NotNull, Among)
+              -> List (Nat, AtomSrc (rosterOf (envOf cs))) -> Outcome (List (BoundAtom cs), Nat)
+bindInnerAtoms _ _ next _ [] = Done ([], next)
+bindInnerAtoms cs sts next among (x :: xs) =
+  andThen (bindOneAtom cs sts (S next) (multiAlias next) among x) $ \(ba, n1) =>
+  mapOutcome (\(rest, n2) => (ba :: rest, n2)) (bindInnerAtoms cs sts n1 among xs)
+
+-- Build all `Lacking` sublink needs for a list of antijoins `antis` over `outerRowCols`, using `antiAmong` for any
+-- staged antijoin table (or forbidding staged antijoin tables when `forbidStaged` holds, as inside a parent sublink).
+buildAntiNeeds : (cs : CheckedSchema) -> Stages (rosterOf (envOf cs)) -> JsonPath -> List (Ins (rosterOf (envOf cs)))
+              -> Nat -> SqlExpr 0 NotNull -> Among -> Bool -> List (List (SqlExpr 0 NotNull))
+              -> {0 outer : List (Heading (rosterOf (envOf cs)))} -> List (LoadAnti (rosterOf (envOf cs)) outer) -> Outcome (List (Need cs), Nat)
+buildAntiNeeds _ _ _ _ next _ _ _ _ [] = Done ([], next)
+buildAntiNeeds cs sts at ins next dx antiAmong forbidStaged outerRowCols (MkLoadAnti antiAtoms antiSel :: rest) =
+  let infos = baseAtomList antiAtoms
+      asgns = atomAssignments ins infos in
+  if forbidStaged && any (\i => not (null (writersOf i.base ins))) infos
+    then loadWriteRefused at
+    else andThen (goAsgns next asgns) $ \(ns, n1) =>
+         mapOutcome (\(more, n2) => (ns ++ more, n2)) (buildAntiNeeds cs sts at ins n1 dx antiAmong forbidStaged outerRowCols rest)
+  where
+    kOuter : Nat
+    kOuter = length outerRowCols
+    goAsgns : Nat -> List (List (Nat, AtomSrc (rosterOf (envOf cs)))) -> Outcome (List (Need cs), Nat)
+    goAsgns n [] = Done ([], n)
+    goAsgns n (asgn :: as) =
+      andThen (bindInnerAtoms cs sts n (Just (dx, antiAmong)) asgn) $ \(boundAtoms, n1) =>
+      let m = length boundAtoms
+          rd = MkSqlRender sts.catalogue (multiRowSpelling (map (.rowCols) boundAtoms ++ outerRowCols))
+          outerIdxs = map (+ m) (take kOuter (iterateN kOuter S 0)) in
+      andThen (analyzeExprs (m + kOuter) rd antiSel) $ \preds =>
+      andThen (planSublink cs sts at Lacking boundAtoms outerIdxs preds []) $ \need =>
+      mapOutcome (\(more, n2) => (need :: more, n2)) (goAsgns n1 as)
+      where
+        iterateN : Nat -> (Nat -> Nat) -> Nat -> List Nat
+        iterateN Z _ _ = []
+        iterateN (S j) f x = x :: iterateN j f (f x)
+
+-- Bind the atoms of an arriving `NormArm` with `anchorIdx` bound to `aliasX` (`l__0`), and every other staged atom
+-- given `SettledOrOwn`/`SettledEarlier` (`certain = True`) or `UpToOwn`/`Earlier` (`certain = False`).
+bindAnchoredAtoms : (cs : CheckedSchema) -> Stages (rosterOf (envOf cs)) -> Nat -> Nat -> Bool -> SqlExpr 0 NotNull
+                 -> List (Nat, AtomSrc (rosterOf (envOf cs))) -> Outcome (List (BoundAtom cs), Nat)
+bindAnchoredAtoms _ _ next _ _ _ [] = Done ([], next)
+bindAnchoredAtoms cs sts next anchorIdx cert dx ((idx, src) :: rest) =
+  if idx == anchorIdx
+    then andThen (bindOneAtom cs sts next aliasX Nothing (idx, src)) $ \(ba, n1) =>
+         mapOutcome (\(more, n2) => (ba :: more, n2)) (bindAnchoredAtoms cs sts n1 anchorIdx cert dx rest)
+    else let am = if idx < anchorIdx
+                    then (if cert then SettledOrOwn else UpToOwn)
+                    else (if cert then SettledEarlier else Earlier) in
+         andThen (bindOneAtom cs sts (S next) (multiAlias next) (Just (dx, am)) (idx, src)) $ \(ba, n1) =>
+         mapOutcome (\(more, n2) => (ba :: more, n2)) (bindAnchoredAtoms cs sts n1 anchorIdx cert dx rest)
+
+armHasStagedAnti : List (Ins r) -> NormArm r h -> Bool
+armHasStagedAnti ins arm =
+  any (\(MkLoadAnti a _) => any (\q => not (null (writersOf q ins))) (baseAtomsNames a)) arm.antis
+
+armHasAnyStaged : List (Ins r) -> NormArm r h -> Bool
+armHasAnyStaged ins arm =
+  any (\q => not (null (writersOf q ins))) (baseAtomsNames arm.atoms) || armHasStagedAnti ins arm
+
+-- Build one anchored outer `FROM` (`stage`, `keeps`, `joins`, `guards`) + rendered heading columns `headCols`, row
+-- columns `rowCols`, and updated alias counter for an arriving assignment at `anchorIdx`.
+record AnchoredOuter (cs : CheckedSchema) where
+  constructor MkAnchoredOuter
+  stage : Stage (rosterOf (envOf cs))
+  keeps : List (SqlExpr 0 NotNull)
+  joins : List (JoinNeed cs)
+  guards : List (Need cs)
+  rowCols : List (List (SqlExpr 0 NotNull))
+  headCols : List (SqlExpr 0 NotNull)
+  nextAlias : Nat
+
+buildAnchoredOuter : (cs : CheckedSchema) -> Stages (rosterOf (envOf cs)) -> JsonPath -> (h : Heading (rosterOf (envOf cs)))
+                  -> NormArm (rosterOf (envOf cs)) h -> List (Nat, AtomSrc (rosterOf (envOf cs))) -> Nat -> Bool -> Nat
+                  -> Outcome (AnchoredOuter cs)
+buildAnchoredOuter cs sts at h arm asgn anchorIdx cert next0 =
+  let dx = col aliasX sts.document in
+  andThen (bindAnchoredAtoms cs sts next0 anchorIdx cert dx asgn) $ \(boundAtoms, n1) =>
+  case findFirst (\a => a.rowIdx == anchorIdx) boundAtoms of
+    Missing => ice (Unproduced ShapeNotProjecting WholeInstallation)
+    Found anchorAtom => case anchorAtom.stageRef of
+      Nothing => ice (Unproduced ShapeNotProjecting WholeInstallation)
+      Just st =>
+        let rCols = map (.rowCols) boundAtoms
+            rd = MkSqlRender sts.catalogue (multiRowSpelling rCols)
+            k = length boundAtoms in
+        andThen (analyzeExprs k rd arm.keep) $ \preds =>
+        andThen (projSql rd arm.cols) $ \hCols =>
+        let (localAnchor, restPreds) = partition (\p => all (\i => i == anchorIdx) p.mentions) preds
+            partners = filter (\a => a.rowIdx /= anchorIdx) boundAtoms in
+        andThen (planJoinOrder cs sts at [anchorIdx] [anchorIdx] partners restPreds) $ \(joins, leftPreds) =>
+        Done (MkAnchoredOuter st (anchorAtom.stageKeeps ++ map (.sql) localAnchor ++ map (.sql) leftPreds)
+                joins (concatMap (.guards) boundAtoms) rCols hCols n1)
+
+isLiteralTrue : Expr {r} ctx TyBool -> Bool
+isLiteralTrue (ELit TyBool (LitBool True)) = True
+isLiteralTrue _ = False
+
+multiRejectedCores : (cs : CheckedSchema) -> Stages (rosterOf (envOf cs)) -> JsonPath -> Nat -> Nat
+                  -> (dh : Heading (rosterOf (envOf cs))) -> List1 (LoadArm {r = rosterOf (envOf cs)} dh) -> NonEmpty Nat
+                  -> Expr {r = rosterOf (envOf cs)} [dh] TyBool -> List (Ins (rosterOf (envOf cs))) -> Outcome (List (Core cs))
+multiRejectedCores cs sts at law grp dh arms key rejects ins =
+  mapOutcome concat (gatherAll (onArm . normArm) (forget arms))
+  where
+    dx : SqlExpr 0 NotNull
+    dx = col aliasX sts.document
+
+    oneCore : NormArm (rosterOf (envOf cs)) dh -> List (Nat, AtomSrc (rosterOf (envOf cs))) -> Nat -> Bool -> Outcome (Core cs)
+    oneCore arm asgn anchorIdx cert =
+      andThen (buildAnchoredOuter cs sts at dh arm asgn anchorIdx cert 200) $ \o =>
+      andThen (atEach WholeInstallation o.headCols key) $ \ks =>
+      andThen (if isLiteralTrue rejects then Done [] else mapOutcome (\e => [e]) (exprSql (MkSqlRender sts.catalogue (multiRowSpelling [o.headCols])) rejects)) $ \rej =>
+      andThen (buildAntiNeeds cs sts at ins o.nextAlias dx (if cert then UpToOwn else SettledOrOwn) False o.rowCols arm.antis) $ \(antiNs, _) =>
+      Done (MkCore grp unranked law cert (keyText key ks) o.stage (o.keeps ++ rej) o.joins (o.guards ++ antiNs))
+
+    onArm : NormArm (rosterOf (envOf cs)) dh -> Outcome (List (Core cs))
+    onArm arm =
+      let infos = baseAtomList arm.atoms
+          asgns = filter (any (isSrcWriter . snd)) (atomAssignments ins infos)
+          stagedAnti = armHasStagedAnti ins arm in
+      mapOutcome concat $ gatherAll (\asgn =>
+        let stagedIdxs = map fst (filter (isSrcWriter . snd) asgn)
+            needsUncertain = length stagedIdxs > 1 || stagedAnti in
+        mapOutcome concat $ gatherAll (\p =>
+          if needsUncertain
+            then mapOutcome (\(c1, c2) => [c1, c2]) (both (oneCore arm asgn p True) (oneCore arm asgn p False))
+            else mapOutcome (\c => [c]) (oneCore arm asgn p True)) stagedIdxs) asgns
+
+-- Build all `Lacking` parent sublink needs for a list of parent `NormArm`s at `parentAmong` (`UpToOwn` for
+-- `certain = True`, `SettledOrOwn` for `certain = False`), matching `childCols` at `pairs`.
+buildParentNeeds : (cs : CheckedSchema) -> Stages (rosterOf (envOf cs)) -> JsonPath -> List (Ins (rosterOf (envOf cs)))
+                -> Nat -> SqlExpr 0 NotNull -> Among -> (ph : Heading (rosterOf (envOf cs)))
+                -> List (NormArm (rosterOf (envOf cs)) ph) -> NonEmpty (Nat, Nat) -> List (SqlExpr 0 NotNull)
+                -> Outcome (List (Need cs), Nat)
+buildParentNeeds _ _ _ _ next _ _ _ [] _ _ = Done ([], next)
+buildParentNeeds cs sts at ins next dx parentAmong ph (pArm :: rest) pairs childCols =
+  let infos = baseAtomList pArm.atoms
+      asgns = atomAssignments ins infos in
+  andThen (goAsgns next asgns) $ \(ns, n1) =>
+  mapOutcome (\(more, n2) => (ns ++ more, n2)) (buildParentNeeds cs sts at ins n1 dx parentAmong ph rest pairs childCols)
+  where
+    pairPred : Nat -> SqlRender (rosterOf (envOf cs)) 0 -> (Nat, Nat) -> Outcome AnalyzedPred
+    pairPred m rd (cPos, pPos) =
+      andThen (atPos WholeInstallation childCols cPos) $ \cSql =>
+      case projAtPos ph pArm.cols pPos of
+        Missing => ice (PastItsEnd MColumn WholeInstallation)
+        Found (MkAnyExpr t pExpr) =>
+          andThen (exprSql rd pExpr) $ \pSql =>
+          let pRows = maskRows (exprMask pExpr) m
+              eqS = if hashableEqTy t
+                      then Just (MkEqSide pRows (plainColOf pExpr) pSql, MkEqSide [m] Nothing cSql)
+                      else Nothing in
+          Done (MkAnalyzedPred (nub (pRows ++ [m])) eqS (eq pSql cSql))
+
+    goAsgns : Nat -> List (List (Nat, AtomSrc (rosterOf (envOf cs)))) -> Outcome (List (Need cs), Nat)
+    goAsgns n [] = Done ([], n)
+    goAsgns n (asgn :: as) =
+      andThen (bindInnerAtoms cs sts n (Just (dx, parentAmong)) asgn) $ \(boundAtoms, n1) =>
+      let m = length boundAtoms
+          pRowCols = map (.rowCols) boundAtoms
+          rd = MkSqlRender sts.catalogue (multiRowSpelling pRowCols) in
+      andThen (analyzeExprs m rd pArm.keep) $ \keepPreds =>
+      andThen (gatherAll (pairPred m rd) (neToList pairs)) $ \pairPreds =>
+      andThen (buildAntiNeeds cs sts at ins n1 dx parentAmong True pRowCols pArm.antis) $ \(antiNs, n2) =>
+      andThen (planSublink cs sts at Lacking boundAtoms [m] (keepPreds ++ pairPreds) antiNs) $ \need =>
+      mapOutcome (\(more, n3) => (need :: more, n3)) (goAsgns n2 as)
+
+multiIncludedCores : (cs : CheckedSchema) -> Stages (rosterOf (envOf cs)) -> JsonPath -> Nat -> Nat
+                  -> (ch : Heading (rosterOf (envOf cs))) -> List1 (LoadArm {r = rosterOf (envOf cs)} ch) -> NonEmpty Nat
+                  -> (ph : Heading (rosterOf (envOf cs))) -> List1 (LoadArm {r = rosterOf (envOf cs)} ph) -> NonEmpty (Nat, Nat)
+                  -> List (Ins (rosterOf (envOf cs))) -> Outcome (List (Core cs))
+multiIncludedCores cs sts at law grp ch childArms childKey ph parentArms pairs ins =
+  let pNorms = map normArm (forget parentArms)
+      parentHasStaged = any (armHasAnyStaged ins) pNorms in
+  mapOutcome concat (gatherAll (\ca => onChildArm pNorms parentHasStaged (normArm ca)) (forget childArms))
+  where
+    dx : SqlExpr 0 NotNull
+    dx = col aliasX sts.document
+
+    oneCore : List (NormArm (rosterOf (envOf cs)) ph) -> NormArm (rosterOf (envOf cs)) ch
+           -> List (Nat, AtomSrc (rosterOf (envOf cs))) -> Nat -> Bool -> Outcome (Core cs)
+    oneCore pNorms cArm asgn anchorIdx cert =
+      andThen (buildAnchoredOuter cs sts at ch cArm asgn anchorIdx cert 200) $ \o =>
+      andThen (atEach WholeInstallation o.headCols childKey) $ \ks =>
+      andThen (buildAntiNeeds cs sts at ins o.nextAlias dx (if cert then UpToOwn else SettledOrOwn) False o.rowCols cArm.antis) $ \(antiNs, n1) =>
+      andThen (buildParentNeeds cs sts at ins n1 dx (if cert then UpToOwn else SettledOrOwn) ph pNorms pairs o.headCols) $ \(parentNs, _) =>
+      Done (MkCore grp unranked law cert (keyText childKey ks) o.stage o.keeps o.joins (o.guards ++ antiNs ++ parentNs))
+
+    onChildArm : List (NormArm (rosterOf (envOf cs)) ph) -> Bool -> NormArm (rosterOf (envOf cs)) ch -> Outcome (List (Core cs))
+    onChildArm pNorms parentHasStaged cArm =
+      let infos = baseAtomList cArm.atoms
+          asgns = filter (any (isSrcWriter . snd)) (atomAssignments ins infos)
+          childStagedAnti = armHasStagedAnti ins cArm in
+      mapOutcome concat $ gatherAll (\asgn =>
+        let stagedIdxs = map fst (filter (isSrcWriter . snd) asgn)
+            needsUncertain = length stagedIdxs > 1 || childStagedAnti || parentHasStaged in
+        mapOutcome concat $ gatherAll (\p =>
+          if needsUncertain
+            then mapOutcome (\(c1, c2) => [c1, c2]) (both (oneCore pNorms cArm asgn p True) (oneCore pNorms cArm asgn p False))
+            else mapOutcome (\c => [c]) (oneCore pNorms cArm asgn p True)) stagedIdxs) asgns
+
+multiKeyHeldCores : (cs : CheckedSchema) -> Stages (rosterOf (envOf cs)) -> JsonPath -> Nat -> Nat
+                 -> (dh : Heading (rosterOf (envOf cs))) -> List1 (LoadArm {r = rosterOf (envOf cs)} dh)
+                 -> NonEmpty Nat -> NonEmpty Nat -> List (Ins (rosterOf (envOf cs))) -> Outcome (List (Core cs))
+multiKeyHeldCores cs sts at law grp dh arms key others ins =
+  let norms = map normArm (forget arms) in
+  mapOutcome concat (gatherAll (\xArm => mapOutcome concat (gatherAll (onPair xArm) norms)) norms)
+  where
+    dx : SqlExpr 0 NotNull
+    dx = col aliasX sts.document
+
+    iterateN : Nat -> (Nat -> Nat) -> Nat -> List Nat
+    iterateN Z _ _ = []
+    iterateN (S j) f x = x :: iterateN j f (f x)
+
+    keyEqPred : Nat -> Nat -> SqlRender (rosterOf (envOf cs)) 0 -> NormArm (rosterOf (envOf cs)) dh -> List (SqlExpr 0 NotNull) -> Nat -> Outcome AnalyzedPred
+    keyEqPred kx ky yRd yArm xCols kPos =
+      andThen (atPos WholeInstallation xCols kPos) $ \xSql =>
+      case projAtPos dh yArm.cols kPos of
+        Missing => ice (PastItsEnd MColumn WholeInstallation)
+        Found (MkAnyExpr t yExpr) =>
+          andThen (exprSql yRd yExpr) $ \ySql =>
+          let yRows = map (+ kx) (maskRows (exprMask yExpr) ky)
+              yPlain = map (\(r, c) => (r + kx, c)) (plainColOf yExpr)
+              xIdxs = iterateN kx S 0
+              eqS = if hashableEqTy t
+                      then Just (MkEqSide yRows yPlain ySql, MkEqSide xIdxs Nothing xSql)
+                      else Nothing in
+          Done (MkAnalyzedPred (nub (yRows ++ xIdxs)) eqS (eq ySql xSql))
+
+    oneCore : NormArm (rosterOf (envOf cs)) dh -> List (Nat, AtomSrc (rosterOf (envOf cs))) -> Nat
+           -> NormArm (rosterOf (envOf cs)) dh -> List (Nat, AtomSrc (rosterOf (envOf cs))) -> Bool -> Outcome (Core cs)
+    oneCore xArm xAsgn anchorIdx yArm yAsgn cert =
+      andThen (buildAnchoredOuter cs sts at dh xArm xAsgn anchorIdx cert 200) $ \ox =>
+      andThen (atEach WholeInstallation ox.headCols key) $ \xKs =>
+      andThen (atEach WholeInstallation ox.headCols others) $ \xOs =>
+      andThen (bindInnerAtoms cs sts ox.nextAlias (Just (dx, if cert then SettledOrOwn else UpToOwn)) yAsgn) $ \(yBoundRaw, n1) =>
+      let kx = length ox.rowCols
+          ky = length yBoundRaw
+          yBound = map (\b => { rowIdx $= (+ kx) } b) yBoundRaw
+          yRowCols = map (.rowCols) yBoundRaw
+          yRd = MkSqlRender sts.catalogue (multiRowSpelling yRowCols) in
+      andThen (analyzeExprs ky yRd yArm.keep) $ \yKeepRaw =>
+      andThen (projSql yRd yArm.cols) $ \yHeadCols =>
+      andThen (atEach WholeInstallation yHeadCols others) $ \yOs =>
+      andThen (gatherAll (keyEqPred kx ky yRd yArm ox.headCols) (neToList key)) $ \keyPreds =>
+      let xPlaced = iterateN kx S 0
+          yPreds = map (shiftPred kx) yKeepRaw ++ keyPreds in
+      andThen (planJoinOrder cs sts at xPlaced xPlaced yBound yPreds) $ \(yJoins, yLeft) =>
+      let antiAmong = if cert then UpToOwn else SettledOrOwn in
+      andThen (buildAntiNeeds cs sts at ins n1 dx antiAmong False ox.rowCols xArm.antis) $ \(xAntis, n2) =>
+      andThen (buildAntiNeeds cs sts at ins n2 dx antiAmong False yRowCols yArm.antis) $ \(yAntis, _) =>
+      let diff = rowDiffers cs dh others yOs xOs
+          yGuards = concatMap (.guards) yBound in
+      Done (MkCore grp unranked law cert (keyText key xKs) ox.stage
+              (ox.keeps ++ map (.sql) yLeft ++ [diff]) (ox.joins ++ yJoins)
+              (ox.guards ++ yGuards ++ xAntis ++ yAntis))
+
+    onPair : NormArm (rosterOf (envOf cs)) dh -> NormArm (rosterOf (envOf cs)) dh -> Outcome (List (Core cs))
+    onPair xArm yArm =
+      let xAsgns = filter (any (isSrcWriter . snd)) (atomAssignments ins (baseAtomList xArm.atoms))
+          yAsgns = atomAssignments ins (baseAtomList yArm.atoms)
+          xStagedAnti = armHasStagedAnti ins xArm
+          yStagedAnti = armHasStagedAnti ins yArm in
+      mapOutcome concat $ gatherAll (\xAsgn =>
+        let stagedIdxs = map fst (filter (isSrcWriter . snd) xAsgn) in
+        mapOutcome concat $ gatherAll (\p =>
+          mapOutcome concat $ gatherAll (\yAsgn =>
+            let yHasStaged = any (isSrcWriter . snd) yAsgn
+                needsUncertain = length stagedIdxs > 1 || xStagedAnti || yHasStaged || yStagedAnti in
+            if needsUncertain
+              then mapOutcome (\(c1, c2) => [c1, c2]) (both (oneCore xArm xAsgn p yArm yAsgn True) (oneCore xArm xAsgn p yArm yAsgn False))
+              else mapOutcome (\c => [c]) (oneCore xArm xAsgn p yArm yAsgn True)) yAsgns) stagedIdxs) xAsgns
+
 ||| A law's statements over the stages, one core per case it is broken in: each judged row violating it under the
 ||| lower bound, its key and whether it is certain.
-lawCores : (cs : CheckedSchema) -> Stages (rosterOf (envOf cs)) -> (law : Nat) -> (grp : Nat) -> Law (rosterOf (envOf cs)) -> Outcome (List (Core cs))
-lawCores cs sts law grp (MkLaw _ _ _ shape) = case shape of
+lawCores : (cs : CheckedSchema) -> Stages (rosterOf (envOf cs)) -> JsonPath -> (law : Nat) -> (grp : Nat) -> Law (rosterOf (envOf cs)) -> Outcome (List (Core cs))
+lawCores cs sts at law grp (MkLaw _ _ _ shape) = case shape of
   RowRule h w fails => andThen (guardsOf (h ** w)) $ \gs => mapOutcome (map (withNeeds gs)) $
     andThen (xOf sts (h ** w)) $ \(st, keeps) =>
     andThen (rowAt sts st aliasX (h ** w) Given w.key) $ \ks =>
-    mapOutcome (\f => [MkCore grp unranked law True (keyText w.key ks) st (keeps ++ [f]) []]) (exprSql (render sts st aliasX) fails)
+    mapOutcome (\f => [plainCore grp unranked law True (keyText w.key ks) st (keeps ++ [f]) []]) (exprSql (render sts st aliasX) fails)
   -- each arriving child row no parent row holds: certain where no table row and no staged row up to its document
   -- does; lower where none does in the table, a settled document up to its own or its own, but an unsettled earlier
   -- one may
@@ -923,6 +1567,12 @@ lawCores cs sts law grp (MkLaw _ _ _ shape) = case shape of
   -- each arriving row another row of the relation agrees with on the key and differs from elsewhere: certain against a
   -- table's row, a settled earlier document's or its own document's; lower against an unsettled earlier one's
   KeyHeld dh rows key others => mapOutcome concat (gatherAll (\c => andThen (keyHeld dh rows key others c) (guardedBy c)) (arrivalsOf rows))
+  MultiIncluded ch childArms childKey ph parentArms pairs writers =>
+    multiIncludedCores cs sts at law grp ch childArms childKey ph parentArms pairs writers
+  MultiRejected dh arms key rejects writers =>
+    multiRejectedCores cs sts at law grp dh arms key rejects writers
+  MultiKeyHeld dh arms key others writers =>
+    multiKeyHeldCores cs sts at law grp dh arms key others writers
   KeyReplay ins replayed table kcols qcols writers => andThen (guardsOf ins) $ \gs => mapOutcome (map (withNeeds gs)) $
     andThen (xOf sts ins) $ \(st, keeps) =>
     andThen (rowAt sts st aliasX ins Stored (insKey ins)) $ \ks =>
@@ -935,9 +1585,9 @@ lawCores cs sts law grp (MkLaw _ _ _ shape) = case shape of
     andThen (gatherAll (\(i, y) => differingNeed cs sts [3, i] dx replayed ks qs OwnDocument y) (numberedFrom 0 writers)) $ \own =>
     andThen (gatherAll (\(i, y) => differingNeed cs sts [4, i] dx replayed ks qs SettledEarlier y) (numberedFrom 0 writers)) $ \settledBefore =>
     andThen (gatherAll (\(i, y) => differingNeed cs sts [5, i] dx replayed ks qs UnsettledEarlier y) (numberedFrom 0 writers)) $ \awaited =>
-    Done (MkCore grp unranked law True (keyText (insKey ins) ks) st keeps [tDiffers]
-          :: map (\n => MkCore grp unranked law True (keyText (insKey ins) ks) st keeps [tNone, n]) (own ++ settledBefore)
-          ++ map (\n => MkCore grp unranked law False (keyText (insKey ins) ks) st keeps [tNone, n]) awaited)
+    Done (plainCore grp unranked law True (keyText (insKey ins) ks) st keeps [tDiffers]
+          :: map (\n => plainCore grp unranked law True (keyText (insKey ins) ks) st keeps [tNone, n]) (own ++ settledBefore)
+          ++ map (\n => plainCore grp unranked law False (keyText (insKey ins) ks) st keeps [tNone, n]) awaited)
   -- UniqueKey matches Program.idr's UniqueCheck (`ON CONFLICT DO NOTHING` + post-insert probe, 23505 with DETAIL):
   -- every submitted row x kept by the index fails where a stored row, a settled earlier document's inserted row, or
   -- an earlier row of x's own document in PK order (when neither the table nor any settled earlier document already
@@ -958,10 +1608,10 @@ lawCores cs sts law grp (MkLaw _ _ _ shape) = case shape of
     andThen (gatherAll (\(i, y) => holder q th keep cols table writers us ks Before [4, i] y) (numberedFrom 0 writers)) $ \ownBefore =>
     andThen (gatherAll (\(i, y) => holder q th keep cols table writers us ks UpTo [5, i] y) (numberedFrom 0 writers)) $ \upTo =>
     let kept = keeps ++ xKept in
-    Done (MkCore grp unranked law True key st kept [tHolds]
-          :: map (\n => MkCore grp unranked law True key st kept [n]) settledBefore
-          ++ map (\n => MkCore grp unranked law True key st kept (uLacking ++ [n])) ownBefore
-          ++ map (\n => MkCore grp unranked law False key st kept (uLacking ++ [n])) upTo)
+    Done (plainCore grp unranked law True key st kept [tHolds]
+          :: map (\n => plainCore grp unranked law True key st kept [n]) settledBefore
+          ++ map (\n => plainCore grp unranked law True key st kept (uLacking ++ [n])) ownBefore
+          ++ map (\n => plainCore grp unranked law False key st kept (uLacking ++ [n])) upTo)
   where
     -- The table and every settled earlier document lack x's unique value `us` (under `keep`), so an earlier row of
     -- x's own document (or an unsettled earlier document) is not blocked from inserting `us`.
@@ -1009,15 +1659,15 @@ lawCores cs sts law grp (MkLaw _ _ _ shape) = case shape of
             andThen (gatherAll (\(i, p) => holdingNeed cs sts [3, i] Lacking dx (if ownCounts judged p then SettledOrOwn else SettledEarlier) (neMap snd pairs) vals p) (numberedFrom 0 writersIn)) $ \lowNone =>
             andThen (gatherAll (\(i, p) => holdingNeed cs sts [4, i] Holding dx UnsettledEarlier (neMap snd pairs) vals p) (numberedFrom 0 writersIn)) $ \awaited =>
             let rank = (case judged of { AtInsertOf _ => col aliasX sts.ordinal; AtCommit => unranked }) in
-            Done (MkCore grp rank law True (keyText childKey ks) st keeps (inTables ++ none)
-                  :: map (\a => MkCore grp rank law False (keyText childKey ks) st keeps (inTables ++ lowNone ++ [a])) awaited)
+            Done (plainCore grp rank law True (keyText childKey ks) st keeps (inTables ++ none)
+                  :: map (\a => plainCore grp rank law False (keyText childKey ks) st keeps (inTables ++ lowNone ++ [a])) awaited)
       _ => Done []
     rejected : (dh : Heading (rosterOf (envOf cs))) -> NonEmpty Nat -> Expr {r = rosterOf (envOf cs)} [dh] TyBool -> Source (rosterOf (envOf cs)) dh -> Outcome (List (Core cs))
     rejected dh key rejects (FromWriter hw w keep cols) =
         andThen (sourceAt sts aliasX (FromWriter hw w keep cols)) $ \s => case s of
           StagedAt st keeps cs' _ =>
             andThen (atEach WholeInstallation cs' key) $ \ks =>
-            mapOutcome (\f => [MkCore grp unranked law True (keyText key ks) st (keeps ++ [f]) []])
+            mapOutcome (\f => [plainCore grp unranked law True (keyText key ks) st (keeps ++ [f]) []])
               (exprSql (render sts st aliasX) (substExpr (SubstRow cols (SubstThin (Drop ThinId))) rejects))
           TableAt _ _ _ _ _ => Done []
     rejected _ _ _ (FromTable _ _ _ _ _) = Done []
@@ -1033,8 +1683,8 @@ lawCores cs sts law grp (MkLaw _ _ _ shape) = case shape of
           andThen (gatherAll (\(i, src) => otherNeed cs {h = dh} sts [2, i] dx OwnDocument key others ks qs src) (numberedFrom 0 (filter isWriter rows))) $ \own =>
           andThen (gatherAll (\(i, src) => otherNeed cs {h = dh} sts [3, i] dx SettledEarlier key others ks qs src) (numberedFrom 0 (filter isWriter rows))) $ \settledBefore =>
           andThen (gatherAll (\(i, src) => otherNeed cs {h = dh} sts [4, i] dx UnsettledEarlier key others ks qs src) (numberedFrom 0 (filter isWriter rows))) $ \awaited =>
-          Done (map (\n => MkCore grp unranked law True (keyText key ks) st keeps [n]) (inTables ++ own ++ settledBefore)
-                ++ map (\n => MkCore grp unranked law False (keyText key ks) st keeps [n]) awaited)
+          Done (map (\n => plainCore grp unranked law True (keyText key ks) st keeps [n]) (inTables ++ own ++ settledBefore)
+                ++ map (\n => plainCore grp unranked law False (keyText key ks) st keeps [n]) awaited)
     -- writer y's staged rows (at `path`) holding the key's value `us` under another primary key than x's (`ks`), kept
     -- by its condition, inserted, at `at`: a settled earlier document's (certainly inserted), x's own document's before
     -- x in key order (certainly inserted), or any document's up to x (inserted as far as the settled documents say)
@@ -1069,6 +1719,16 @@ lawCores cs sts law grp (MkLaw _ _ _ shape) = case shape of
 probeFetch : Fetch
 probeFetch = ReadsColumns (MkReadProbe 0 0 BoundAlone []) []
 
+export
+joinDemand : DeclPath -> JsonPath -> JoinNeed cs -> List (SeekDemand cs)
+joinDemand o at (JoinTableNeed rg _ _ bound _) = [MkSeekDemand rg (map fst bound) NoRange [] probeFetch o at [] BtreeSeek]
+joinDemand _ _ (JoinStageNeed _ _ _ _) = []
+
+export
+joinsDemands : DeclPath -> JsonPath -> List (JoinNeed cs) -> List (SeekDemand cs)
+joinsDemands _ _ [] = []
+joinsDemands o at (j :: js) = joinDemand o at j ++ joinsDemands o at js
+
 ||| Each table probe of `needs` as a demand of the index plan, in the order its statement states them (a stage's probes
 ||| before the probes after it), asked by the load program at `origin` (its node `at`).
 export
@@ -1076,13 +1736,31 @@ needDemands : DeclPath -> JsonPath -> List (Need cs) -> List (SeekDemand cs)
 needDemands _ _ [] = []
 needDemands o at (TableNeed _ rg _ _ bound _ :: ns) = MkSeekDemand rg (map fst bound) NoRange [] probeFetch o at [] BtreeSeek :: needDemands o at ns
 needDemands o at (StageNeed _ _ _ _ below :: ns) = needDemands o at below ++ needDemands o at ns
+needDemands o at (GroupNeed _ lead partners _ _ below :: ns) =
+  joinDemand o at lead ++ (joinsDemands o at partners ++ (needDemands o at below ++ needDemands o at ns))
 
 ||| Every table probe of a load's law statements, as the demands of the index plan they ask (its seeks, Seeks, come
 ||| back in this order).
 export
 coresDemands : DeclPath -> JsonPath -> List (Core cs) -> List (SeekDemand cs)
 coresDemands _ _ [] = []
-coresDemands o at (c :: cs) = needDemands o at c.needs ++ coresDemands o at cs
+coresDemands o at (c :: cs) = joinsDemands o at c.joins ++ (needDemands o at c.needs ++ coresDemands o at cs)
+
+bindJoin : {cs : CheckedSchema} -> {ip : IndexPlan cs} -> (cat : CatalogRender (rosterOf (envOf cs))) -> IndexNames ip.indexes -> (o : DeclPath) -> (at : JsonPath)
+        -> (j : JoinNeed cs) -> Seeks ip (joinDemand o at j) -> Outcome (LawJoin ip)
+bindJoin cat names _ _ (JoinTableNeed rg t a bound residual) (sk :: []) =
+  Done (JoinTable t sk (nameAt names (seekIndex sk) (seekMember sk)) a
+          (map (\(c, v) => eq (ECol a (cat.catAttribute (Authored (columnName cs c)))) v) bound ++ residual))
+bindJoin _ _ o _ (JoinTableNeed _ _ _ _ _) (Lost _) = Internal (MkIce InLowerProgram (Disagreed SeekPruned (SubjectDecl o)))
+bindJoin _ _ _ _ (JoinStageNeed st a equi onConds) [] = Done (JoinStage st.table st.keyIndex a equi onConds)
+
+bindJoins : {cs : CheckedSchema} -> {ip : IndexPlan cs} -> (cat : CatalogRender (rosterOf (envOf cs))) -> IndexNames ip.indexes -> (o : DeclPath) -> (at : JsonPath)
+         -> (js : List (JoinNeed cs)) -> Seeks ip (joinsDemands o at js) -> Outcome (List (LawJoin ip))
+bindJoins _ _ _ _ [] [] = Done []
+bindJoins cat names o at (j :: js) sks =
+  let (sj, rest) = splitSeeks {xs = joinDemand o at j} sks in
+  andThen (bindJoin cat names o at j sj) $ \lj =>
+  mapOutcome (lj ::) (bindJoins cat names o at js rest)
 
 -- Each need with its seek: a table need the plan's seek of its demand (the index named by its place in the plan), a
 -- stage's with its own probes'. A law probe is its statement's own seek, never a candidate: one the pruned plan lost
@@ -1101,6 +1779,14 @@ bindNeeds cat names o at (StageNeed k st a conj below :: ns) sks =
   let (b, rest) = splitSeeks {xs = needDemands o at below} sks in
   andThen (bindNeeds cat names o at below b) $ \probes =>
   mapOutcome (StageProbe k st.table st.keyIndex a conj probes ::) (bindNeeds cat names o at ns rest)
+bindNeeds cat names o at (GroupNeed k lead partners method whereConds below :: ns) sks =
+  let (sLead, r1) = splitSeeks {xs = joinDemand o at lead} sks
+      (sPartners, r2) = splitSeeks {xs = joinsDemands o at partners} r1
+      (sBelow, rest) = splitSeeks {xs = needDemands o at below} r2 in
+  andThen (bindJoin cat names o at lead sLead) $ \leadJ =>
+  andThen (bindJoins cat names o at partners sPartners) $ \partnerJs =>
+  andThen (bindNeeds cat names o at below sBelow) $ \belowPs =>
+  mapOutcome (GroupProbe k leadJ partnerJs method whereConds belowPs ::) (bindNeeds cat names o at ns rest)
 ------------------------------------------------------------------------------------------------------------------------
 -- A pass
 
@@ -1380,22 +2066,40 @@ public export
 lawDemands : LawCores cs -> List (SeekDemand cs)
 lawDemands lc = coresDemands lc.origin lc.at (coresOnly lc.cores)
 
--- Each core with its probes' seeks, in order.
+joinTables : {cs : CheckedSchema} -> JoinNeed cs -> List QualName
+joinTables (JoinTableNeed rg _ _ _ _) = [declName (envOf cs) rg]
+joinTables (JoinStageNeed _ _ _ _) = []
+
+needTables : {cs : CheckedSchema} -> List (Need cs) -> List QualName
+needTables [] = []
+needTables (TableNeed _ rg _ _ _ _ :: ns) = declName (envOf cs) rg :: needTables ns
+needTables (StageNeed _ _ _ _ below :: ns) = needTables below ++ needTables ns
+needTables (GroupNeed _ lead partners _ _ below :: ns) =
+  joinTables lead ++ concatMap joinTables partners ++ needTables below ++ needTables ns
+
+||| Every base table any law statement of `lc` reads directly in its joins or probes (distinct).
+export
+coresTables : {cs : CheckedSchema} -> LawCores cs -> List QualName
+coresTables lc = nub (concatMap (\c => concatMap joinTables c.joins ++ needTables c.needs) (coresOnly lc.cores))
+
+-- Each core with its joins' and probes' seeks, in order.
 bindCores : {cs : CheckedSchema} -> {ip : IndexPlan cs} -> CatalogRender (rosterOf (envOf cs)) -> IndexNames ip.indexes -> (o : DeclPath) -> (at : JsonPath)
-         -> (cores : List (Bool, Core cs)) -> Seeks ip (coresDemands o at (coresOnly cores)) -> Outcome (List (Bool, Core cs, List (LawProbe ip)))
+         -> (cores : List (Bool, Core cs)) -> Seeks ip (coresDemands o at (coresOnly cores)) -> Outcome (List (Bool, Core cs, List (LawJoin ip), List (LawProbe ip)))
 bindCores _ _ _ _ [] _ = Done []
 bindCores cat names o at ((k, c) :: rest) sks =
-  let (mine, others) = splitSeeks {xs = needDemands o at c.needs} sks in
-  andThen (bindNeeds cat names o at c.needs mine) $ \probes =>
-  mapOutcome ((k, c, probes) ::) (bindCores cat names o at rest others)
+  let (jSeeks, r1) = splitSeeks {xs = joinsDemands o at c.joins} sks
+      (nSeeks, others) = splitSeeks {xs = needDemands o at c.needs} r1 in
+  andThen (bindJoins cat names o at c.joins jSeeks) $ \joins =>
+  andThen (bindNeeds cat names o at c.needs nSeeks) $ \probes =>
+  mapOutcome ((k, c, joins, probes) ::) (bindCores cat names o at rest others)
 
 -- A law statement printed with its plan's advice: its rows appended to the pass's six row arrays.
-printCore : {cs : CheckedSchema} -> {ip : IndexPlan cs} -> Stages (rosterOf (envOf cs)) -> PassVars -> (Core cs, List (LawProbe ip)) -> PrintedSelect 0
-printCore sts vars (c, probes) =
+printCore : {cs : CheckedSchema} -> {ip : IndexPlan cs} -> Stages (rosterOf (envOf cs)) -> PassVars -> (Core cs, List (LawJoin ip), List (LawProbe ip)) -> PrintedSelect 0
+printCore sts vars (c, joins, probes) =
   let items = appended vars.rowDocs (col aliasX sts.document) TInt4
               ::: [ appended vars.rowGroups (int4 c.grp) TInt4, appended vars.rowRanks c.rank TInt8, appended vars.rowLaws (int4 c.law) TInt4
                   , appended vars.rowKeys c.key TText, appended vars.rowCertain (ELit (LitBool c.certain)) TBool ] in
-  projectLawCore items c.stage.table c.stage.keyIndex aliasX (notE (col aliasX sts.settled) :: c.keeps) probes
+  projectLawCoreJoined items c.stage.table c.stage.keyIndex aliasX (notE (col aliasX sts.settled) :: c.keeps) joins probes
   where
     appended : SqlIdent -> SqlExpr 0 NotNull -> BuiltinType -> SelectItem 0
     appended var e t = SelectExpr (EBinOp OpConcat (EVar var) (ECoalesce (EAggNullable (AggUnary AggArray AggAll e [])) (ELit (LitEmptyArray (TyBuiltin t))))) DerivedLabel
@@ -1502,7 +2206,7 @@ loadLawCores : (cs : CheckedSchema) -> Stages (rosterOf (envOf cs)) -> List Doma
 loadLawCores cs sts doms prog =
   andThen (stagesOf sts prog) $ \stages =>
   mapOutcome (\css => MkLawCores prog.origin prog.at (concat css))
-    (gatherAll (\(k, g, l) => mapOutcome (map (\c => (isKey l, c))) (lawCores cs sts k g l)) (numberedLaws doms stages prog))
+    (gatherAll (\(k, g, l) => mapOutcome (map (\c => (isKey l, c))) (lawCores cs sts prog.at k g l)) (numberedLaws doms stages prog))
 
 ||| A load's pass over its stages, from its program (programLaws), its law statements (loadLawCores) and the seeks the
 ||| planner planned for their demands (lawDemands, in the installation's index plan `ip`, its indexes named by
@@ -1519,7 +2223,7 @@ loadPass sts doms vars names prog lc seeks =
       silent = map fst (filter (\(_, _, l) => not l.detailed) numbered)
       groups = numberedFrom 0 (rowGroups numbered) in
   andThen (bindCores sts.catalogue names lc.origin lc.at lc.cores seeks) $ \bound =>
-  let printed = map (\(k, c, ps) => (k, printCore sts vars (c, ps))) bound in
+  let printed = map (\(k, c, js, ps) => (k, printCore sts vars (c, js, ps))) bound in
   andThen (judgeOf sts vars silent keyLaws groups stages) $ \judge =>
   andThen (keyJudgeOf sts vars silent groups) $ \keyJudge =>
   Done (MkLoadPass (map (.witness) domainLaws ++ map (.witness) prog.laws) (prepassOf sts (numberedFrom 0 domainLaws))
