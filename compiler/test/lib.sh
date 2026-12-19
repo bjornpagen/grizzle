@@ -16,8 +16,9 @@ export IDRIS2_PACKAGE_PATH
 IDRIS2_PACKAGE_PATH=$("$idris2" --libdir)
 export IDRIS2_DATA="$IDRIS2_PACKAGE_PATH/support"
 export IDRIS2_LIBS="$IDRIS2_PACKAGE_PATH/lib"
+repo=$(cd "$compiler/.." && pwd -P)
 toolchain=$(dirname "$(dirname "$IDRIS2_PACKAGE_PATH")")
-build_id=$(cd "$toolchain" && find -H idris2 chez -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-64)
+build_id=$(toolchain_build_id "$toolchain")
 
 build_engine() {
 	build_snapshot grizzle "$compiler" "$compiler/grizzle.ipkg" --build
@@ -29,6 +30,7 @@ build_engine() {
 		if (format !== "grizzle.engine.answer" || version !== 2 ||
 		    answer?.kind !== "unreadable" || answer.code !== "GZ0001") throw Error("expected GZ0001");
 	'
+	write_engine_stamp "$snap" "$snap/build/exec/grizzle-compile_app/grizzle-compile.ss" "$build_id" "$repo"
 	publish
 	give_back
 	export IDRIS2_PATH="$compiler/build/ttc"

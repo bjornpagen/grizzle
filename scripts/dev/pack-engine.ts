@@ -173,6 +173,7 @@ const main = Effect.gen(function* () {
 	for (const file of files) {
 		if (
 			Str.endsWith(".ss")(file.path) ||
+			Str.endsWith(".stamp")(file.path) ||
 			Str.endsWith(".dylib")(file.path) ||
 			file.path === "compileChez" ||
 			Str.endsWith("/compileChez")(file.path)

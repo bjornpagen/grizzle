@@ -56,7 +56,78 @@ executables_of() {
 # sources_of <sourcedir>, run in a package's directory: its .idr files, NUL-separated and sorted (a package whose
 # source directory is its own directory never reads its build directory's record of sources).
 sources_of() {
-	find "$1" -path ./build -prune -o -name '*.idr' -type f -print0 | sort -z
+	find "$1" -path ./build -prune -o -name '*.idr' -type f -print0 | LC_ALL=C sort -z
+}
+# toolchain_build_id <toolchain>: canonical SHA-256 identity of the pinned idris2 and chez files.
+toolchain_build_id() {
+	local tc=$1
+	[ -d "$tc/idris2" ] && [ -d "$tc/chez" ] || {
+		echo "idris: toolchain_build_id: missing idris2 or chez under $tc" >&2
+		return 1
+	}
+	(cd "$tc" && find -H idris2 chez -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-64)
+}
+# engine_source_key <compiler_dir> [build_id]: canonical SHA-256 fingerprint of the pinned toolchain
+# (build_id), grizzle.ipkg, every .idr file under src/ (in LC_ALL=C sorted path order), and
+# tools/standalone-chez.c.
+engine_source_key() {
+	local dir=$1 bid=${2:-${build_id:-}}
+	[ -n "$bid" ] || { echo "idris: engine_source_key: empty build_id" >&2; return 1; }
+	[ -f "$dir/grizzle.ipkg" ] || { echo "idris: engine_source_key: missing $dir/grizzle.ipkg" >&2; return 1; }
+	[ -d "$dir/src" ] || { echo "idris: engine_source_key: missing $dir/src" >&2; return 1; }
+	[ -f "$dir/tools/standalone-chez.c" ] || { echo "idris: engine_source_key: missing $dir/tools/standalone-chez.c" >&2; return 1; }
+	{
+		printf 'grizzle.engine.source_key.v1\n'
+		printf 'build_id=%s\n' "$bid"
+		(
+			cd "$dir"
+			sha256sum grizzle.ipkg
+			sources_of src | xargs -0 -r sha256sum
+			sha256sum tools/standalone-chez.c
+		)
+	} | sha256sum | cut -c1-64
+}
+# git_worktree_root <dir>: succeeds (0) iff <dir> is itself the root of a git worktree (normal clone,
+# linked worktree with a .git file, or colocated jj workspace), never inheriting a parent repository.
+git_worktree_root() {
+	local dir=$1 prefix
+	[ -e "$dir/.git" ] || return 1
+	[ "$(git -C "$dir" rev-parse --is-inside-work-tree 2> /dev/null || true)" = "true" ] || return 1
+	prefix=$(git -C "$dir" rev-parse --show-prefix 2> /dev/null) || return 1
+	[ -z "$prefix" ]
+}
+# git_head_of <dir>: prints the 40..64-hex HEAD commit when <dir> is a git worktree root with a
+# committed HEAD, otherwise prints "unknown".
+git_head_of() {
+	local dir=$1 head
+	if git_worktree_root "$dir" && head=$(git -C "$dir" rev-parse --verify HEAD 2> /dev/null) &&
+		[[ "$head" =~ ^[0-9a-f]{40,64}$ ]]; then
+		printf '%s\n' "$head"
+	else
+		printf 'unknown\n'
+	fi
+}
+# write_engine_stamp <compiler_dir> <ss_path> <build_id> <repo_dir>: atomically writes <ss_path>.stamp
+# recording source_key (from <compiler_dir> and <build_id>), ss_sha256 (of <ss_path>) and git_head
+# (of <repo_dir>, or "unknown").
+write_engine_stamp() {
+	local cdir=$1 ss=$2 bid=$3 repo_dir=$4
+	local stamp="${ss}.stamp" tmp sk ss_hash head_sha
+	[ -f "$ss" ] || { echo "idris: write_engine_stamp: missing $ss" >&2; return 1; }
+	sk=$(engine_source_key "$cdir" "$bid")
+	ss_hash=$(sha256sum "$ss" | cut -c1-64)
+	head_sha=$(git_head_of "$repo_dir")
+	tmp=$(mktemp "${stamp}.tmp.XXXXXX")
+	if ! {
+		printf 'source_key=%s\n' "$sk"
+		printf 'ss_sha256=%s\n' "$ss_hash"
+		printf 'git_head=%s\n' "$head_sha"
+	} > "$tmp"; then
+		rm -f "$tmp"
+		return 1
+	fi
+	chmod 0644 "$tmp"
+	mv -f "$tmp" "$stamp"
 }
 # key_of <snapshot> <manifest name>: the SHA-256 of the pinned Idris 2's identity, the manifest, each source's path and
 # bytes. For test targets build_id is the key of the entire compiler they import.
@@ -142,6 +213,10 @@ take_snapshot() {
 	snap_name=$name
 	cp "$2" "$snap/$name"
 	(cd "$dir" && sources_of src | xargs -0 -r cp --parents --preserve=timestamps -t "$snap")
+	if [ -f "$dir/tools/standalone-chez.c" ]; then
+		mkdir -p "$snap/tools"
+		cp --preserve=timestamps "$dir/tools/standalone-chez.c" "$snap/tools/standalone-chez.c"
+	fi
 	snap_key=$(key_of "$snap" "$name")
 	if [ "$name" != tests.list ] && [ -d "$dir/build" ]; then mv -T "$dir/build" "$snap/build"; fi
 	if restore; then

@@ -3,6 +3,7 @@
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 "$compiler/test/structure.sh"
 "$compiler/test/snapshot-store.sh"
+"$compiler/test/pack-provenance.sh"
 "$compiler/test/edsl/counterparts-loud.sh"
 build_engine
 build_id=$snap_key
