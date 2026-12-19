@@ -273,11 +273,11 @@ dummyStep ws rs = mapLookup (\args => CallProgram dummyWriteFn (MkPgText "{}" Re
 
 dummyLawOn : QualIdent -> LawCheck
 dummyLawOn t = MkLawCheck (spell (TableConstraint editionIdent (DeclaredConstraint (ident "checkEdition"))))
-  (PhysicalSide t) (PhysicalSide t) (kw KFalseWord) (kw KFalseWord) Missing
+  (PhysicalSide t) (PhysicalSide t) (kw KFalseWord) (kw KFalseWord) Missing (VacuousTable t)
 
 dummyLawBetween : QualIdent -> QualIdent -> LawCheck
 dummyLawBetween child parent = MkLawCheck (spell (TableConstraint auditIdent (DeclaredConstraint (ident "checkAuditEdition"))))
-  (PhysicalSide child) (PhysicalSide parent) (kw KFalseWord) (kw KFalseWord) Missing
+  (PhysicalSide child) (PhysicalSide parent) (kw KFalseWord) (kw KFalseWord) Missing (VacuousTable parent)
 
 nextTargetWithLaws : (cat : Catalogue) -> RobustPlan cat -> RootName -> String -> List (DbObject Ev) -> List LawCheck -> Target Ev
 nextTargetWithLaws cat rp r label objs ls =
@@ -370,8 +370,8 @@ checksWith pg cat rp =
                       && isInfixOf "FOREIGN KEY" sqlB1
                       && not (isInfixOf "NOT VALID" sqlB1)
                   _ => False
-              -- 4c. Scenario B2a: brand-new empty Written child -> existing parent + CheckLaw referencing BOTH new child
-              --     and existing parent drafts 3 verified transactions (Create+CheckLaw, AddNotValid, ValidateConstraint).
+              -- 4c. Scenario B2a: brand-new empty Written child -> existing parent + non-vacuous CheckLaw referencing BOTH
+              --     new child and existing parent drafts 3 verified transactions (Create+CheckLaw, AddNotValid, ValidateConstraint).
               newChildWithJointLaw =
                 case draft pg (Installed sBp0) (nextTargetWithLaws cat rp bp "bp-b2a" bpAdvObjs [dummyLawBetween auditTbl releaseUseTbl]) noAuthorization of
                   Done dB2a@(Drafted txsB2a _ _) =>
@@ -394,7 +394,47 @@ checksWith pg cat rp =
                     length (neToList txsB2b) == 3
                       && isInfixOf "NOT VALID;" sqlB2b
                       && isInfixOf "-- grizzle: new-transaction\nALTER TABLE \"Blueprint\".\"DerivedExisting\" VALIDATE CONSTRAINT " sqlB2b
-                  _ => False in
+                  _ => False
+              -- 4e. Bug #13: vacuous law over CreatedEmpty auditTbl joining existing releaseUseTbl alongside
+              --     AddForeignKeyValid auditReleaseUseFk is elided cleanly into 1 TX (0 CheckLaw, 0 NOT VALID);
+              --     non-vacuous multi-arm, NeverVacuous, and FilledBy laws are NOT elided (CheckLaw kept, 3-TX split).
+              mkLaw : IdentName -> List QualIdent -> LawVacuity -> LawCheck
+              mkLaw nm reads v =
+                MkLawCheck (spell (TableConstraint auditIdent (DeclaredConstraint nm)))
+                  (DerivedSide auditTbl reads) (PhysicalSide releaseUseTbl) (kw KFalseWord) (kw KFalseWord) Missing v
+              vacuousLaw = mkLaw (ident "vacuousAuditJoin") [auditTbl, releaseUseTbl]
+                             (VacuousEither (VacuousTable auditTbl) (VacuousTable releaseUseTbl))
+              mixedMultiArmLaw = mkLaw (ident "mixedMultiArm") [auditTbl, releaseUseTbl]
+                                   (VacuousBoth (VacuousEither (VacuousTable auditTbl) (VacuousTable releaseUseTbl))
+                                                (VacuousTable releaseUseTbl))
+              neverVacuousLaw = mkLaw (ident "ungroupedCount") [auditTbl, releaseUseTbl] NeverVacuous
+              vacuousLawElided = case draft pg (Installed sBp0) (nextTargetWithLaws cat rp bp "bp-v1" bpAdvObjs [vacuousLaw]) noAuthorization of
+                Done d@(Drafted txs _ _) =>
+                  let sqlV1 = concatMap folderFileText (draftFiles d) in
+                  length (neToList txs) == 1
+                    && not (isInfixOf "vacuousAuditJoin" sqlV1)
+                    && not (isInfixOf "NOT VALID" sqlV1)
+                _ => False
+              mixedMultiArmKept = case draft pg (Installed sBp0) (nextTargetWithLaws cat rp bp "bp-v2" bpAdvObjs [mixedMultiArmLaw]) noAuthorization of
+                Done d@(Drafted txs _ _) =>
+                  let sqlV2 = concatMap folderFileText (draftFiles d) in
+                  length (neToList txs) == 3 && isInfixOf "mixedMultiArm" sqlV2
+                _ => False
+              neverVacuousKept = case draft pg (Installed sBp0) (nextTargetWithLaws cat rp bp "bp-v3" bpAdvObjs [neverVacuousLaw]) noAuthorization of
+                Done d@(Drafted txs _ _) =>
+                  let sqlV3 = concatMap folderFileText (draftFiles d) in
+                  length (neToList txs) == 3 && isInfixOf "ungroupedCount" sqlV3
+                _ => False
+              filledNewIdent = ident "FilledNew"
+              filledNewTbl = spellIn (UserSchema bp) (UserRelation filledNewIdent)
+              filledNewObj = mkTable filledNewIdent filledNewTbl (MkNonEmpty idColIdent []) (FilledBy [] constSelect)
+              filledLaw = mkLaw (ident "filledNewLaw") [filledNewTbl, releaseUseTbl]
+                            (VacuousEither (VacuousTable filledNewTbl) (VacuousTable releaseUseTbl))
+              filledNewKept = case draft pg (Installed sBp0) (nextTargetWithLaws cat rp bp "bp-v4" (bpAdvObjs ++ [DbTable filledNewObj]) [filledLaw]) noAuthorization of
+                Done d@(Drafted txs _ _) =>
+                  let sqlV4 = concatMap folderFileText (draftFiles d) in
+                  length (neToList txs) == 3 && isInfixOf "filledNewLaw" sqlV4
+                _ => False in
           [ ("fresh 1_init with cross-installation FKs (CreatedEmpty -> ExistingTable) is admitted with valid FOREIGN KEY SQL",
               isInfixOf "FOREIGN KEY" sql && not (isInfixOf "NOT VALID" sql))
           , ("advance migration adding brand-new empty child table referencing existing parents is admitted",
@@ -408,7 +448,15 @@ checksWith pg cat rp =
           , ("advance migration adding brand-new empty child -> existing parent + joint CheckLaw drafts verified 3-TX",
               newChildWithJointLaw)
           , ("advance migration adding FilledBy [existing] child -> existing parent drafts verified 3-TX",
-              filledChildToExisting) ]
+              filledChildToExisting)
+          , ("Bug #13: vacuous law joining CreatedEmpty table alongside FK on existing table is elided into 1 TX (0 CheckLaw, 0 NOT VALID)",
+              vacuousLawElided)
+          , ("Bug #13: multi-arm law with uncovered existing arm is NOT elided (CheckLaw kept, 3-TX split)",
+              mixedMultiArmKept)
+          , ("Bug #13: NeverVacuous law (ungrouped aggregate) is NOT elided (CheckLaw kept, 3-TX split)",
+              neverVacuousKept)
+          , ("Bug #13: law over newly created FilledBy table is NOT treated as CreatedEmpty (CheckLaw kept, 3-TX split)",
+              filledNewKept) ]
         _ => [("fresh 1_init with cross-installation FKs is admitted", False)]
 
       -- 5. Coordinated migration: LearningCommons already installed (Unchanged), Blueprint added Fresh with cross-install FKs;

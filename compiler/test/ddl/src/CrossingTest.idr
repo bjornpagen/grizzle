@@ -321,7 +321,7 @@ emittedSwatChecks =
         drvQ = MkQualIdent nsIdent (spell (UserRelation (identLit (userNameLit "Drv"))))
         lawName = spell (UserColumn (identLit (userNameLit "drv_held")))
         derivedLaw = MkLawCheck lawName (DerivedSide drvQ [tblQ]) (PhysicalSide tblQ)
-                       (kw KSelect <~> kw KFalse) (kw KSelect <~> kw KFalse) Missing
+                       (kw KSelect <~> kw KFalse) (kw KSelect <~> kw KFalse) Missing (VacuousTable tblQ)
         cr = MkCrossing C4 [carry] [] [] [] [loginPair] [] [foundSeed]
                (MkRebuilt [] [] [] [[MkFilledTable drvObj [drvIxObj]]]) [derivedLaw] in
     case crossingFiles cr of

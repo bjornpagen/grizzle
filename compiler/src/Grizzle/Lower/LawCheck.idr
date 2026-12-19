@@ -497,6 +497,61 @@ mutual
       (armsToCores s render importViews at uh lets rows n2 xs))
 
 ------------------------------------------------------------------------------------------------------------------------
+-- Relational-algebra vacuity witness (when empty physical tables prove a query empty)
+------------------------------------------------------------------------------------------------------------------------
+
+atomVacuity : (s : CheckedSchema) -> {0 renv, cenv : List (Heading (rosterOf (envOf s)))} -> {0 ah : Heading (rosterOf (envOf s))}
+           -> CatalogRender (rosterOf (envOf s)) -> Atom {r = rosterOf (envOf s)} renv cenv ah -> LawVacuity
+atomVacuity s render (AtomRel (MkRelRef q _ _ _)) = case relationNamed s q of
+  Found rel => case definition s rel of
+    ImportedFrom _ => NeverVacuous
+    _ => VacuousTable (render.catTable q)
+  Missing => NeverVacuous
+atomVacuity _ _ (AtomLet _ ix) = VacuousVar (letPos ix)
+atomVacuity _ _ (AtomDerived _) = NeverVacuous
+atomVacuity _ _ (AtomValues _ _) = NeverVacuous
+atomVacuity _ _ (AtomRows _ _) = NeverVacuous
+atomVacuity _ _ (AtomCall _ _ _) = NeverVacuous
+
+atomsVacuity : (s : CheckedSchema) -> {0 renv, cenv, out : List (Heading (rosterOf (envOf s)))}
+            -> CatalogRender (rosterOf (envOf s)) -> Atoms {r = rosterOf (envOf s)} renv cenv out -> LawVacuity
+atomsVacuity _ _ AtomsNil = NeverVacuous
+atomsVacuity s render (AtomsSnoc rest atom) = vacuousEither (atomsVacuity s render rest) (atomVacuity s render atom)
+atomsVacuity s render (AtomsBuiltin rest _ _) = atomsVacuity s render rest
+
+mutual
+  -- Pure relational-algebra vacuity witness over a closed or correlated logical `Rel` (with all `AtomDerived`
+  -- already bound via `bindDerivedReads`):
+  -- - `Join`: conjunctive over its positive atoms (`∅ ⋈ R = ∅`); `AtomsNil` and `AtomValues` alone yield `NeverVacuous`.
+  -- - `GroupBy`: grouped aggregation (`hasGroupKey g = True`) emits 0 rows on empty input; ungrouped aggregation
+  --   (`hasGroupKey g = False`, e.g. `COUNT(*)`, `SUM`) can still emit 1 row on empty input, so `NeverVacuous`.
+  -- - `OrderLimit`: preserves input vacuity (`ORDER BY` / `LIMIT` never creates rows from empty input).
+  -- - `FacetUnion`: disjunctive (`vacuousBoth`): empty ONLY when every union arm is empty.
+  -- - `Fix`: conservatively `NeverVacuous`.
+  -- - `Let`: binds `bound`'s vacuity at de Bruijn index 0 for `body` (`vacuousLet`), preserving DAG sharing.
+  -- - `DJoin`: `DSemi` (`EXISTS`) and `DInner` (`LATERAL`) are conjunctive (`vacuousEither`); `DAnti` (`NOT EXISTS`)
+  --   and `DMark` (boolean existence mark, always 1 row per left row) preserve `left`'s vacuity alone.
+  relVacuity : (s : CheckedSchema) -> {0 renv, cenv : List (Heading (rosterOf (envOf s)))} -> {0 h : Heading (rosterOf (envOf s))}
+            -> CatalogRender (rosterOf (envOf s)) -> Rel {r = rosterOf (envOf s)} renv cenv h -> LawVacuity
+  relVacuity s render (Join _ atoms _ _ _ _) = atomsVacuity s render atoms
+  relVacuity s render (GroupBy _ input g _) = if hasGroupKey g then relVacuity s render input else NeverVacuous
+  relVacuity s render (OrderLimit input _ _) = relVacuity s render input
+  relVacuity s render (FacetUnion a b rest _) =
+    relVacuityList s render (vacuousBoth (relVacuity s render a) (relVacuity s render b)) rest
+  relVacuity _ _ (Fix _ _ _) = NeverVacuous
+  relVacuity s render (Let bound body _) = vacuousLet (relVacuity s render bound) (relVacuity s render body)
+  relVacuity s render (DJoin DSemi left right _ _) = vacuousEither (relVacuity s render left) (relVacuity s render right)
+  relVacuity s render (DJoin DInner left right _ _) = vacuousEither (relVacuity s render left) (relVacuity s render right)
+  relVacuity s render (DJoin DAnti left _ _ _) = relVacuity s render left
+  relVacuity s render (DJoin DMark left _ _ _) = relVacuity s render left
+
+  relVacuityList : (s : CheckedSchema) -> {0 renv, cenv : List (Heading (rosterOf (envOf s)))} -> {0 h : Heading (rosterOf (envOf s))}
+                -> CatalogRender (rosterOf (envOf s)) -> LawVacuity
+                -> List (Rel {r = rosterOf (envOf s)} renv cenv h) -> LawVacuity
+  relVacuityList _ _ acc [] = acc
+  relVacuityList s render acc (x :: xs) = relVacuityList s render (vacuousBoth acc (relVacuity s render x)) xs
+
+------------------------------------------------------------------------------------------------------------------------
 -- Law side resolution and check construction
 ------------------------------------------------------------------------------------------------------------------------
 
@@ -509,11 +564,13 @@ isPhysicalRel ls r =
     BaseInsertOnly _ => True
     BaseMutable _ _ => True
 
--- One lowered side of a law check: its `LawSide`, its SQL FROM fragment under `alias`, and the next free alias number.
+-- One lowered side of a law check: its `LawSide`, its SQL FROM fragment under `alias`, its relational-algebra
+-- vacuity witness, and the next free alias number.
 record LoweredSide where
   constructor MkLoweredSide
   side : LawSide
   fromSql : Sql
+  vacuity : LawVacuity
   nextAlias : Nat
 
 lowerSide : (ls : LogicalSet) -> Definitions (SetRoster ls) -> CatalogRender (SetRoster ls) -> TotalMap QualName QualIdent -> JsonPath
@@ -523,21 +580,23 @@ lowerSide ls defs render importViews at r alias next =
       t = render.catTable q in
   case definition (schemaOf ls) r of
     DerivedBody _ => case storageOf (storagePlanOf ls) q of
-      Found (Stored _) => Done (MkLoweredSide (PhysicalSide t) (qual t <~> ident alias) next)
+      Found (Stored _) => Done (MkLoweredSide (PhysicalSide t) (qual t <~> ident alias) (VacuousTable t) next)
       Found (Computed _) => derivedFrom q t
       Found (Elided _) => derivedFrom q t
       Missing => Internal (MkIce InLowerProgram (Disagreed StorageUndecided (SubjectDecl (declPath (envOf (schemaOf ls)) r))))
     ImportedFrom _ => case lookupMap q importViews of
-      Found v => Done (MkLoweredSide (PhysicalSide v) (qual v <~> ident alias) next)
+      Found v => Done (MkLoweredSide (PhysicalSide v) (qual v <~> ident alias) NeverVacuous next)
       Missing => Refused (neSingleton (MkRefusal (InDescription at) (NotImplemented ConstraintSideOverImported)))
-    BaseInsertOnly _ => Done (MkLoweredSide (PhysicalSide t) (qual t <~> ident alias) next)
-    BaseMutable _ _ => Done (MkLoweredSide (PhysicalSide t) (qual t <~> ident alias) next)
+    BaseInsertOnly _ => Done (MkLoweredSide (PhysicalSide t) (qual t <~> ident alias) (VacuousTable t) next)
+    BaseMutable _ _ => Done (MkLoweredSide (PhysicalSide t) (qual t <~> ident alias) (VacuousTable t) next)
   where
     derivedFrom : QualName -> QualIdent -> Outcome LoweredSide
     derivedFrom q t = case lookupMap q defs of
       Found def =>
-        andThen (relToSelect (schemaOf ls) render importViews at [] [] next (bindDerivedReads defs def.defBody)) (\(stmt, reads, next') =>
-          Done (MkLoweredSide (DerivedSide t (nub reads)) (parens (selectSql stmt) <~> kw KAs <~> ident alias) next'))
+        let expanded = bindDerivedReads defs def.defBody in
+        andThen (relToSelect (schemaOf ls) render importViews at [] [] next expanded) (\(stmt, reads, next') =>
+          Done (MkLoweredSide (DerivedSide t (nub reads)) (parens (selectSql stmt) <~> kw KAs <~> ident alias)
+                              (relVacuity (schemaOf ls) render expanded) next'))
       Missing => Internal (MkIce InLowerProgram (Missed (LookupDecl (declPath (envOf (schemaOf ls)) r))))
 
 -- One law's check, its sides typed (a native inclusion's both name every row) and each side resolved to either its
@@ -576,7 +635,7 @@ checkOf ls defs render importViews k =
             broken = andAll (map exprOf (childSel ++ concatMap snd pairs) ++ [unmet])
             rows = kw KSelect <~> ident ca <+> pu PDot <+> pu PStar <~> kw KFrom <~> lc.fromSql <~> kw KWhere <~> broken
             anyBroken = kw KSelect <~> kw KExists <~> parens (kws [KSelect, KFrom] <~> lc.fromSql <~> kw KWhere <~> broken) in
-        Done (MkLawCheck name lc.side lp.side anyBroken rows Missing)))))))
+        Done (MkLawCheck name lc.side lp.side anyBroken rows Missing lc.vacuity)))))))
 
 -- One probed tuple constraint over a derived relation (Check.Catalogue's ProbedTupleOf, Logical.DerivedCheck's
 -- derivedTupleChecks): neither Computed/Elided nor Stored derived relations carry a PostgreSQL table CHECK for it,
@@ -593,7 +652,7 @@ derivedTupleCheckOf ls defs render importViews dc =
     let broken = kw KNot <~> parens (exprOf {p = 0} pred)
         rows = kw KSelect <~> ident ca <+> pu PDot <+> pu PStar <~> kw KFrom <~> lc.fromSql <~> kw KWhere <~> broken
         anyBroken = kw KSelect <~> kw KExists <~> parens (kws [KSelect, KFrom] <~> lc.fromSql <~> kw KWhere <~> broken) in
-    MkLawCheck name lc.side lc.side anyBroken rows Missing)
+    MkLawCheck name lc.side lc.side anyBroken rows Missing lc.vacuity)
     (tupleCheckSqlOver render (heading (envOf (schemaOf ls)) (tupleCheckRelation dc)) (\i => Done (Grizzle.Sql.Ast.ECol ca i)) (tupleCheckOf dc))))
 
 -- One commit-time tuple constraint over a base relation reading an accumulated column (Check.Catalogue's
@@ -617,7 +676,7 @@ accumulatedTupleCheckOf ls defs render importViews ac =
         eqCheck = case lc.side of
           PhysicalSide tq => Found (tq, storedConstraint (RowCheck name rowPred))
           DerivedSide _ _ => Missing in
-    MkLawCheck name lc.side lc.side anyBroken rows eqCheck)
+    MkLawCheck name lc.side lc.side anyBroken rows eqCheck lc.vacuity)
     (tupleCheckSqlOver render (heading (envOf (schemaOf ls)) (accTupleRelation ac)) (\i => Done (Grizzle.Sql.Ast.ECol ca i)) (accTupleCheckOf ac)))))
 
 -- One probed key over a derived relation (OwnKey KeyedByProbe or DeclaredKey ProbedKeyOf, Logical.DerivedCheck's
@@ -652,7 +711,7 @@ derivedKeyCheckOf ls defs render importViews dk =
                 broken = kw KExists <~> parens other
                 rows = kw KSelect <~> ident ca <+> pu PDot <+> pu PStar <~> kw KFrom <~> lc.fromSql <~> kw KWhere <~> broken
                 anyBroken = kw KSelect <~> kw KExists <~> parens (kws [KSelect, KFrom] <~> lc.fromSql <~> kw KWhere <~> broken) in
-            Done [MkLawCheck name lc.side lp.side anyBroken rows Missing]))))
+            Done [MkLawCheck name lc.side lp.side anyBroken rows Missing lc.vacuity]))))
   where
     colIdentOf : Column (schemaOf ls) (keyCheckRelation dk) -> SqlIdent
     colIdentOf c = render.catAttribute (Authored (columnName (schemaOf ls) c))
@@ -677,14 +736,15 @@ denialCheckOf ls defs render importViews dc =
   let k = dc.denialDecl
       q = declName (envOf (schemaOf ls)) k
       at = declAt (envOf (schemaOf ls)) k
-      ca = render.catAlias 0 in
-  andThen (relToSelect (schemaOf ls) render importViews at [] [] 1 (bindDerivedReads defs dc.denialBody)) (\(stmt, reads, _) =>
+      ca = render.catAlias 0
+      expanded = bindDerivedReads defs dc.denialBody in
+  andThen (relToSelect (schemaOf ls) render importViews at [] [] 1 expanded) (\(stmt, reads, _) =>
   mapOutcome (\name =>
     let fromSql = parens (selectSql stmt) <~> kw KAs <~> ident ca
         side = DerivedSide (render.catTable q) (nub reads)
         rows = kw KSelect <~> ident ca <+> pu PDot <+> pu PStar <~> kw KFrom <~> fromSql
         anyBroken = kw KSelect <~> kw KExists <~> parens (kws [KSelect, KFrom] <~> fromSql) in
-    MkLawCheck name side side anyBroken rows Missing)
+    MkLawCheck name side side anyBroken rows Missing (relVacuity (schemaOf ls) render expanded))
     (constraintIdent (schemaOf ls) k))
 
 ||| Every law of the installation no native FOREIGN KEY, table CHECK, or unique index holds, each as its check:

@@ -48,10 +48,11 @@ scoredDocRel = MkName "ScoredDoc" Refl
 unscoredDocRel = MkName "UnscoredDoc" Refl
 selectedDocRel = MkName "SelectedDoc" Refl
 
-docCountRel, maxSeqRel, sumAmtRel : Name
+docCountRel, maxSeqRel, sumAmtRel, groupedSumRel : Name
 docCountRel = MkName "DocCount" Refl
 maxSeqRel = MkName "MaxSeq" Refl
 sumAmtRel = MkName "SumAmt" Refl
+groupedSumRel = MkName "GroupedSum" Refl
 
 workOrderRel, scoredOrdersRel, liveScoredOrdersRel, ownerScoreRel : Name
 workOrderRel = MkName "WorkOrder" Refl
@@ -192,6 +193,14 @@ fixtureDesc = oneLayer (MkSchema
         [ MkAtom (SourceRelation docRel) [] ]
         []
         (MkNonEmpty (MkProjected totalCol (HeadAggregate AggregateSum (a0 amtCol))) [])) [])
+  -- 7b. Grouped SUM over Doc (GROUP BY id): emits 0 rows when Doc is empty
+  , derivedKeyedRel groupedSumRel (MkNonEmpty idCol [])
+      (MkNonEmpty (MkAttribute idCol shortText) [ MkAttribute totalCol int8Ty ])
+      (MkNonEmpty (MkRule
+        [ MkAtom (SourceRelation docRel) [] ]
+        []
+        (MkNonEmpty (MkProjected idCol (HeadTerm (a0 idCol)))
+          [ MkProjected totalCol (HeadAggregate AggregateSum (a0 amtCol)) ])) [])
   -- 8. PGL-10 F2 repro: base WorkOrder + derivedRelationKeyed ScoredOrders (with ProbedTupleOf HighScoreOnly &
   --    ProbedKeyOf UniqueScoreKey), LiveScoredOrders (with antijoin & ProbedTupleOf LiveHighScoreOnly), and
   --    OwnerScore (with KeyedByProbe OwnKey on owner).
@@ -226,9 +235,14 @@ fixtureDesc = oneLayer (MkSchema
   , incl (MkName "refInTaggedDoc" Refl) refRel idCol taggedDocRel idCol
   , incl (MkName "refInUnscoredDoc" Refl) refRel idCol unscoredDocRel idCol
   , incl (MkName "refInSelectedDoc" Refl) refRel idCol selectedDocRel idCol
+  , incl (MkName "taggedDocInRef" Refl) taggedDocRel idCol refRel idCol
+  , incl (MkName "unscoredDocInRef" Refl) unscoredDocRel idCol refRel idCol
+  , incl (MkName "selectedDocInRef" Refl) selectedDocRel idCol refRel idCol
   , incl (MkName "refCountInDocCount" Refl) refCountRel cntCol docCountRel cntCol
+  , incl (MkName "docCountInRefCount" Refl) docCountRel cntCol refCountRel cntCol
   , incl (MkName "refNatInMaxSeq" Refl) refNatRel topCol maxSeqRel topCol
   , incl (MkName "refSumInSumAmt" Refl) refSumRel totalCol sumAmtRel totalCol
+  , incl (MkName "sumAmtInRefSum" Refl) sumAmtRel totalCol refSumRel totalCol
   -- PGL-10 F2: derived-relation tuple constraints & derived-relation probed key
   , MkConstraint (MkName "HighScoreOnly" Refl) Hidden
       (RuleTuple scoredOrdersRel (ExprCompare CompareGe (ExprField scoreCol) fiveHundredInt))
@@ -236,6 +250,50 @@ fixtureDesc = oneLayer (MkSchema
       (RuleTuple liveScoredOrdersRel (ExprCompare CompareGe (ExprField scoreCol) fiveHundredInt))
   , MkConstraint (MkName "UniqueScoreKey" Refl) Hidden
       (RuleKey (MkSide scoredOrdersRel (MkNonEmpty (TermAttribute scoreCol) []) []))
+  -- Bug #13 vacuity witnesses on denial constraints: join+antijoin, multi-arm mixed, multi-arm all-empty,
+  -- grouped agg join, and ungrouped agg count.
+  , MkConstraint (MkName "DenialJoinAnti" Refl) Hidden
+      (RuleDenial (RelRules (MkNonEmpty (MkRule
+        [ MkAtom (SourceRelation tagRel) []
+        , MkAtom (SourceRelation docRel) [ MkBinding idCol (a0 idCol) ] ]
+        [ ExprAntijoin (SourceRelation excludedRel) [ MkBinding idCol (a0 idCol) ] ]
+        (MkNonEmpty (MkProjected idCol (HeadTerm (a0 idCol))) [])) [])))
+  , MkConstraint (MkName "DenialMultiArmMixed" Refl) Hidden
+      (RuleDenial (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation tagRel) []
+          , MkAtom (SourceRelation docRel) [ MkBinding idCol (a0 idCol) ] ]
+          []
+          (MkNonEmpty (MkProjected idCol (HeadTerm (a0 idCol))) []))
+        [ MkRule
+          [ MkAtom (SourceRelation docRel) [] ]
+          []
+          (MkNonEmpty (MkProjected idCol (HeadTerm (a0 idCol))) []) ])))
+  , MkConstraint (MkName "DenialMultiArmBoth" Refl) Hidden
+      (RuleDenial (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation tagRel) []
+          , MkAtom (SourceRelation docRel) [ MkBinding idCol (a0 idCol) ] ]
+          []
+          (MkNonEmpty (MkProjected idCol (HeadTerm (a0 idCol))) []))
+        [ MkRule
+          [ MkAtom (SourceRelation excludedRel) []
+          , MkAtom (SourceRelation docRel) [ MkBinding idCol (a0 idCol) ] ]
+          []
+          (MkNonEmpty (MkProjected idCol (HeadTerm (a0 idCol))) []) ])))
+  , MkConstraint (MkName "DenialGroupedAgg" Refl) Hidden
+      (RuleDenial (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation refRel) []
+          , MkAtom (SourceRelation groupedSumRel) [ MkBinding idCol (a0 idCol) ] ]
+          []
+          (MkNonEmpty (MkProjected idCol (HeadTerm (a0 idCol))) [])) [])))
+  , MkConstraint (MkName "DenialUngroupedCount" Refl) Hidden
+      (RuleDenial (RelRules (MkNonEmpty
+        (MkRule
+          [ MkAtom (SourceRelation docCountRel) [] ]
+          []
+          (MkNonEmpty (MkProjected cntCol (HeadTerm (a0 cntCol))) [])) [])))
   ]
   [] [] [] [] [] [] [] [] [] [] [] [] [] [])
 
@@ -279,21 +337,60 @@ runChecks pg =
     andThen (baseRender (schemaOf ls) (sqlNamesOf root (installationCodebook ci))) (\rd =>
       lawChecks ls rd emptyMap))
 
+vacuousWhen : List String -> LawCheck -> Bool
+vacuousWhen empty = vacuousOver (\q => elem (identText q.name) empty)
+
 assertions : List LawCheck -> List (String, Bool)
 assertions cs =
-  [ ("all 12 derived laws lowered (8 inclusions + 2 probed tuples + 2 probed keys)", length cs == 12)
+  [ ("all 22 derived and denial laws lowered", length cs == 22)
   , checkLaw "refInLiveDoc" (\c =>
       isDerivedNamed "LiveDoc" c.parent
       && elem "Doc" (sideReads c.parent)
       && elem "Excluded" (sideReads c.parent)
       && containsSub "1 AS c__0" (render c.exists)
-      && containsSub "NOT EXISTS" (render c.exists)) cs
+      && containsSub "NOT EXISTS" (render c.exists)
+      && vacuousWhen ["Ref"] c
+      && not (vacuousWhen ["Doc", "Excluded"] c)) cs
   , checkLaw "liveDocInRef" (\c =>
       isDerivedNamed "LiveDoc" c.child
       && elem "Doc" (sideReads c.child)
       && elem "Excluded" (sideReads c.child)
       && containsSub "1 AS c__0" (render c.violations)
-      && containsSub "NOT EXISTS" (render c.violations)) cs
+      && containsSub "NOT EXISTS" (render c.violations)
+      && vacuousWhen ["Doc"] c
+      && not (vacuousWhen ["Excluded", "Ref"] c)) cs
+  , checkLaw "taggedDocInRef" (\c =>
+      vacuousWhen ["Doc"] c
+      && vacuousWhen ["Tag"] c
+      && not (vacuousWhen ["Ref"] c)) cs
+  , checkLaw "unscoredDocInRef" (\c =>
+      vacuousWhen ["Doc"] c
+      && not (vacuousWhen ["Tag", "Ref"] c)) cs
+  , checkLaw "selectedDocInRef" (\c =>
+      vacuousWhen ["Doc"] c
+      && not (vacuousWhen ["Excluded", "Ref"] c)) cs
+  , checkLaw "docCountInRefCount" (\c =>
+      not (vacuousWhen ["Doc", "RefCount"] c)) cs
+  , checkLaw "sumAmtInRefSum" (\c =>
+      not (vacuousWhen ["Doc", "RefSum"] c)) cs
+  , checkLaw "DenialJoinAnti" (\c =>
+      vacuousWhen ["Tag"] c
+      && vacuousWhen ["Doc"] c
+      && not (vacuousWhen ["Excluded"] c)) cs
+  , checkLaw "DenialMultiArmMixed" (\c =>
+      vacuousWhen ["Doc"] c
+      && not (vacuousWhen ["Tag"] c)) cs
+  , checkLaw "DenialMultiArmBoth" (\c =>
+      vacuousWhen ["Tag", "Excluded"] c
+      && vacuousWhen ["Doc"] c
+      && not (vacuousWhen ["Tag"] c)
+      && not (vacuousWhen ["Excluded"] c)) cs
+  , checkLaw "DenialGroupedAgg" (\c =>
+      vacuousWhen ["Doc"] c
+      && vacuousWhen ["Ref"] c
+      && not (vacuousWhen ["Tag"] c)) cs
+  , checkLaw "DenialUngroupedCount" (\c =>
+      not (vacuousWhen ["Doc", "Tag", "Excluded", "Ref"] c)) cs
   , checkLaw "refInTaggedDoc" (\c =>
       isDerivedNamed "TaggedDoc" c.parent
       && elem "Doc" (sideReads c.parent)

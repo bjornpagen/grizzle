@@ -681,17 +681,40 @@ heldAsTableCheck olds l = case l.equivalentCheck of
     MkStoredObject k KTable _ _ _ (TableParts _ _ _ ks _) _ _ _ => k == typeRelKey tq && elem ck ks
     _ => False) olds
 
+-- Tables created empty in this folder (`Written`, never `FilledBy`, never already in the committed snapshot) that no
+-- data step writes to before `CheckLaw` runs: by relational algebra, every table here holds zero rows when the
+-- folder's law checks run.
+createdEmptyOf : TotalMap ObjKey () -> List (DbObject ev) -> List (DdlChange ev) -> TotalMap ObjKey ()
+createdEmptyOf existing creates steps =
+  let written = mapFromList (concatMap stepWrites steps) in
+  mapFromList (concatMap (emptyTable written) creates)
+  where
+    stepWrites : DdlChange ev -> List (ObjKey, ())
+    stepWrites (CallProgram _ _ _ ws _) = map (\t => (typeRelKey t, ())) ws
+    stepWrites _ = []
+
+    emptyTable : TotalMap ObjKey () -> DbObject ev -> List (ObjKey, ())
+    emptyTable written (DbTable t) =
+      let k = typeRelKey t.name in
+      case (tableCreatedState t.fill, memberMap k existing, memberMap k written) of
+        (EmptyTable, False, False) => [(k, ())]
+        _ => []
+    emptyTable _ _ = []
+
 -- The laws the target holds that the committed generation did not, by name and query: each is checked over the rows
 -- the folder's tables hold once its creations, alters and data steps have run (a new or changed law no write held yet;
 -- because Lower.LawCheck expands any Computed or Elided derived side into its logical definition, a change to a
 -- derived side's definition also changes `render l.exists` and re-verifies the law over its underlying physical tables).
--- A fresh installation's first folder creates every table it holds, empty, so it holds every law by construction.
-newLaws : History Snapshot -> Target ev -> List LawCheck
-newLaws Fresh _ = []
-newLaws (Installed s) t =
+-- A fresh installation's first folder creates every table it holds, empty, so it holds every law by construction; a law
+-- already held as an exact valid table CHECK in the committed snapshot, or proved vacuously empty over tables created
+-- empty in this folder (`createdEmpty`, `∅ ⋈ R = ∅` on every arm of its violation query), needs no `CheckLaw` scan.
+newLaws : History Snapshot -> TotalMap ObjKey () -> Target ev -> List LawCheck
+newLaws Fresh _ _ = []
+newLaws (Installed s) createdEmpty t =
   let olds = snapshotObjects s in
   filter (\l => not (any (\h => h.name == l.name && render h.exists == render l.exists) t.heldLaws)
-                && not (heldAsTableCheck olds l)) t.laws
+                && not (heldAsTableCheck olds l)
+                && not (vacuousOver (\q => memberMap (typeRelKey q) createdEmpty) l)) t.laws
 
 -- A newly created table whose fill is `Written` (empty in its creating transaction).
 writtenTableKey : DbObject ev -> List (ObjKey, ())
@@ -991,7 +1014,9 @@ draft pg previous target auth =
       refusedOr refusals (
         andThen (ordered (.key) (.deps) (dropped ++ released ++ revoked)) (\dropOrder =>
         andThen (ordered objKey objDeps (filter (\o => memberMap (objKey o) creating) (targetObjects target))) (\createOrder =>
-        case filter (not . null) (changeSegments existingKeys creating (reverse dropOrder) createOrder alters (steps ++ map CheckLaw (newLaws previous target))) of
+        let emptyCreated = createdEmptyOf existingKeys createOrder steps
+            lawSteps = map CheckLaw (newLaws previous emptyCreated target) in
+        case filter (not . null) (changeSegments existingKeys creating (reverse dropOrder) createOrder alters (steps ++ lawSteps)) of
           [] => case sequenced {ev} (previousObjects previous) (nextObjects previous target) [] of
             EffectsOutOfOrder _ => Internal (MkIce InMigrateDraft (Rejected PlanOutOfOrder WholeInstallation))
             EffectsInOrder settled =>
