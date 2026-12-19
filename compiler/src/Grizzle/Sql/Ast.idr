@@ -622,12 +622,24 @@ mutual
   data AggCall : (p : Nat) -> Type where
     AggUnary : (op : AggOp) -> AggQuantifier -> (arg : SqlExpr p NotNull) -> (orderBy : List (OrderItem p)) -> AggCall p
 
-  ||| What a running aggregate accumulates over its window's rows: how many, the sum of a value, or the greatest of one.
+  ||| What a running aggregate accumulates over its window's rows: how many, the sum, the least, the greatest, or the
+  ||| first value in window order.
   public export
   data RunningAgg : (p : Nat) -> Type where
     RunCount : RunningAgg p
     RunSum : SqlExpr p NotNull -> RunningAgg p
+    RunMin : SqlExpr p NotNull -> RunningAgg p
     RunMax : SqlExpr p NotNull -> RunningAgg p
+    RunFirst : SqlExpr p NotNull -> RunningAgg p
+
+  ||| An aggregate over a whole window partition (`agg OVER (PARTITION BY …)`): no ORDER BY and no frame, so over any
+  ||| non-empty partition (containing at least the current row) of NOT NULL values it is never NULL.
+  public export
+  data PartitionAgg : (p : Nat) -> Type where
+    PartCount : PartitionAgg p
+    PartMin : SqlExpr p NotNull -> PartitionAgg p
+    PartMax : SqlExpr p NotNull -> PartitionAgg p
+    PartBoolOr : SqlExpr p NotNull -> PartitionAgg p
 
   ||| An SQL expression of a statement binding `p` parameters, indexed by its nullity.
   public export
@@ -690,6 +702,9 @@ mutual
     ||| A running aggregate of the rows before this one (`... AND 1 PRECEDING`): NULL at a partition's first row, so it
     ||| prints only through `ECoalesce`.
     ERunningBefore : RunningAgg p -> (partition : List (SqlExpr p NotNull)) -> (order : List1 (OrderItem p)) -> SqlExpr p Nullable
+    ||| A whole-partition window aggregate (`agg OVER (PARTITION BY …)`): its partition holds at least this row, so over
+    ||| a NOT NULL value it is never NULL.
+    EWindow : PartitionAgg p -> (partition : List (SqlExpr p NotNull)) -> SqlExpr p NotNull
 
   ||| A select list's term: an expression, or one stating a mark (Logical.Rel's DMark), `EXISTS (query)` as a value,
   ||| whether its query holds a row for the row the term stands in, never NULL, under negation, conjunction, disjunction
@@ -974,12 +989,22 @@ mutual
   wExpr (EIsNfc e) = wExpr e
   wExpr (ERunning a ps (MkOrderItem e _ ::: os)) = join (wRunning a) (join (wExprs ps) (join (wExpr e) (wOrder os)))
   wExpr (ERunningBefore a ps (MkOrderItem e _ ::: os)) = join (wRunning a) (join (wExprs ps) (join (wExpr e) (wOrder os)))
+  wExpr (EWindow a ps) = join (wPartition a) (wExprs ps)
 
   public export
   wRunning : RunningAgg p -> Walk
   wRunning RunCount = none
   wRunning (RunSum e) = join (widths 1 0) (wExpr e)
+  wRunning (RunMin e) = join (widths 1 0) (wExpr e)
   wRunning (RunMax e) = join (widths 1 0) (wExpr e)
+  wRunning (RunFirst e) = join (widths 1 0) (wExpr e)
+
+  public export
+  wPartition : PartitionAgg p -> Walk
+  wPartition PartCount = none
+  wPartition (PartMin e) = join (widths 1 0) (wExpr e)
+  wPartition (PartMax e) = join (widths 1 0) (wExpr e)
+  wPartition (PartBoolOr e) = join (widths 1 0) (wExpr e)
 
   public export
   wExprs : List (SqlExpr p NotNull) -> Walk

@@ -175,6 +175,7 @@ mutual
   substValue _ (EArraySubquery q)     = EArraySubquery q
   substValue _ (ERunning a ps os)      = ERunning a ps os
   substValue _ (ERunningBefore a ps os) = ERunningBefore a ps os
+  substValue _ (EWindow a ps)          = EWindow a ps
 
   substAll : SqlExpr 0 NotNull -> List (SqlExpr 0 NotNull) -> List (SqlExpr 0 NotNull)
   substAll _ []        = []

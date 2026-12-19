@@ -75,7 +75,7 @@ data Kw
   | KForeach | KOpen | KNo | KScroll | KFetch | KExit | KMove | KForward | KClose | KNext | KRefcursor | KJsonEachText
   | KRowToJson | KArrayToJson | KArrayAppend | KBoolean
   -- a running aggregate's window
-  | KOver | KPartition | KRows | KUnbounded | KPreceding | KCurrent
+  | KOver | KPartition | KRows | KUnbounded | KPreceding | KCurrent | KFirstValue
 
 ||| Punctuation.
 public export
@@ -412,6 +412,7 @@ kwText KRows = "ROWS"
 kwText KUnbounded = "UNBOUNDED"
 kwText KPreceding = "PRECEDING"
 kwText KCurrent = "CURRENT"
+kwText KFirstValue = "first_value"
 kwText KPgDatabase = "pg_database"
 kwText KPgRoles = "pg_roles"
 kwText KDatacl = "datacl"
@@ -1195,12 +1196,23 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
     expr (EIsNfc e) = (at PBetween e <~> kws [KIs, KNfc, KNormalized], PIs)
     expr (ERunning a ps (o ::: os)) = (running a <~> window ps o os [KCurrent, KRow], PAtom)
     expr (ERunningBefore a ps (o ::: os)) = (running a <~> window ps o os [], PAtom)
+    expr (EWindow a ps) = (partAgg a <~> kw KOver <~> parens (case ps of
+      [] => neutral
+      (q :: qs) => kws [KPartition, KBy] <~> commaSep (sortKey q :: sortKeys qs)), PAtom)
 
     -- a running aggregate's call
     running : RunningAgg p -> Sql
     running RunCount = kw KCount <+> parens (pu PStar)
     running (RunSum e) = STok (TAgg AggSum) <+> parens (fst (expr e))
+    running (RunMin e) = STok (TAgg AggMin) <+> parens (fst (expr e))
     running (RunMax e) = STok (TAgg AggMax) <+> parens (fst (expr e))
+    running (RunFirst e) = kw KFirstValue <+> parens (fst (expr e))
+
+    partAgg : PartitionAgg p -> Sql
+    partAgg PartCount = kw KCount <+> parens (pu PStar)
+    partAgg (PartMin e) = STok (TAgg AggMin) <+> parens (fst (expr e))
+    partAgg (PartMax e) = STok (TAgg AggMax) <+> parens (fst (expr e))
+    partAgg (PartBoolOr e) = STok (TAgg AggBoolOr) <+> parens (fst (expr e))
 
     -- `OVER (PARTITION BY … ORDER BY … ROWS BETWEEN UNBOUNDED PRECEDING AND <end>)`: through this row (CURRENT ROW), or
     -- before it (1 PRECEDING, for an empty `end`)

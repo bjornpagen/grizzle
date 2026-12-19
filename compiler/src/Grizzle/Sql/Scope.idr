@@ -108,11 +108,20 @@ mutual
   rExpr (EIsNfc e) = rExpr e
   rExpr (ERunning a ps (MkOrderItem e _ ::: os)) = Both (rRunning a) (Both (rExprs ps) (Both (rExpr e) (rOrder os)))
   rExpr (ERunningBefore a ps (MkOrderItem e _ ::: os)) = Both (rRunning a) (Both (rExprs ps) (Both (rExpr e) (rOrder os)))
+  rExpr (EWindow a ps) = Both (rPartition a) (rExprs ps)
 
   rRunning : RunningAgg p -> Reads
   rRunning RunCount = None
   rRunning (RunSum e) = rExpr e
+  rRunning (RunMin e) = rExpr e
   rRunning (RunMax e) = rExpr e
+  rRunning (RunFirst e) = rExpr e
+
+  rPartition : PartitionAgg p -> Reads
+  rPartition PartCount = None
+  rPartition (PartMin e) = rExpr e
+  rPartition (PartMax e) = rExpr e
+  rPartition (PartBoolOr e) = rExpr e
 
   rExprs : List (SqlExpr p NotNull) -> Reads
   rExprs [] = None

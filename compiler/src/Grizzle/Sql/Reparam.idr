@@ -61,6 +61,7 @@ mutual
   rExpr f (EIsNfc e) = EIsNfc <$> rExpr f e
   rExpr f (ERunning a ps os) = ERunning <$> rRunning f a <*> rExprs f ps <*> rOrders1 f os
   rExpr f (ERunningBefore a ps os) = ERunningBefore <$> rRunning f a <*> rExprs f ps <*> rOrders1 f os
+  rExpr f (EWindow a ps) = EWindow <$> rPartition f a <*> rExprs f ps
 
   rExprs : (Fin p -> Re q (Fin q)) -> List (SqlExpr p NotNull) -> Re q (List (SqlExpr q NotNull))
   rExprs _ [] = pure []
@@ -83,7 +84,15 @@ mutual
   rRunning : (Fin p -> Re q (Fin q)) -> RunningAgg p -> Re q (RunningAgg q)
   rRunning _ RunCount = pure RunCount
   rRunning f (RunSum e) = RunSum <$> rExpr f e
+  rRunning f (RunMin e) = RunMin <$> rExpr f e
   rRunning f (RunMax e) = RunMax <$> rExpr f e
+  rRunning f (RunFirst e) = RunFirst <$> rExpr f e
+
+  rPartition : (Fin p -> Re q (Fin q)) -> PartitionAgg p -> Re q (PartitionAgg q)
+  rPartition _ PartCount = pure PartCount
+  rPartition f (PartMin e) = PartMin <$> rExpr f e
+  rPartition f (PartMax e) = PartMax <$> rExpr f e
+  rPartition f (PartBoolOr e) = PartBoolOr <$> rExpr f e
 
   rOrder : (Fin p -> Re q (Fin q)) -> OrderItem p -> Re q (OrderItem q)
   rOrder f (MkOrderItem e d) = (\e' => MkOrderItem e' d) <$> rExpr f e

@@ -212,12 +212,22 @@ mutual
     plainAnd (plainRunning a) (plainAnd (plainExprs ps) (plainAnd (plainExpr e) (plainOrders os)))
   plainExpr (ERunningBefore a ps (MkOrderItem e _ ::: os)) =
     plainAnd (plainRunning a) (plainAnd (plainExprs ps) (plainAnd (plainExpr e) (plainOrders os)))
+  plainExpr (EWindow a ps) = plainAnd (plainPartition a) (plainExprs ps)
 
   public export
   plainRunning : RunningAgg p -> Bool
   plainRunning RunCount = True
   plainRunning (RunSum e) = plainExpr e
+  plainRunning (RunMin e) = plainExpr e
   plainRunning (RunMax e) = plainExpr e
+  plainRunning (RunFirst e) = plainExpr e
+
+  public export
+  plainPartition : PartitionAgg p -> Bool
+  plainPartition PartCount = True
+  plainPartition (PartMin e) = plainExpr e
+  plainPartition (PartMax e) = plainExpr e
+  plainPartition (PartBoolOr e) = plainExpr e
 
   public export
   plainExprs : List (SqlExpr p NotNull) -> Bool

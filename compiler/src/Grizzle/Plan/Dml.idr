@@ -840,6 +840,22 @@ mutual
   probesAdvice [] = []
   probesAdvice (p :: ps) = probeAdvice p ++ probesAdvice ps
 
+coreAdvice : QualIdent -> SqlIdent -> List (LawProbe ip) -> List AdviceItem
+coreAdvice key alias probes =
+  let x = MkAdviceTarget alias Outermost
+      order = case probes of
+        [] => []
+        (p :: ps) => [JoinOrder (OrderRel x ::: orderItems (p :: ps))] in
+  order ++ [IndexScanItem x key, NoGatherItem x] ++ probesAdvice probes
+
+cteScanAdvice : SqlIdent -> List (LawProbe ip) -> List AdviceItem
+cteScanAdvice alias probes =
+  let x = MkAdviceTarget alias Outermost
+      order = case probes of
+        [] => []
+        (p :: ps) => [JoinOrder (OrderRel x ::: orderItems (p :: ps))] in
+  order ++ [NoGatherItem x] ++ probesAdvice probes
+
 ||| A load law's statement and its complete advice, printed from one value: `SELECT <items> FROM <stage> AS <alias>
 ||| [INNER JOIN <join> ...] WHERE <keeps> AND <each probe's sublink>`, the judged staged rows read by the stage's key
 ||| index, each joined partner and probe the next relation of the join order, its method and scans as the join/probe
@@ -867,3 +883,50 @@ export
 projectLawCore : List1 (SelectItem 0) -> (stage : ObjRef) -> (stageKey : QualIdent) -> (alias : SqlIdent) -> (keeps : List (SqlExpr 0 NotNull))
               -> List (LawProbe ip) -> PrintedSelect 0
 projectLawCore items stage key alias keeps probes = projectLawCoreJoined items stage key alias keeps [] probes
+
+||| One MATERIALIZED CTE of a windowed load-law statement:
+||| - `StageArmCte`: one stage's rows of this transaction, filtered by its keeps and probes (its own table guards and
+|||   any 1-row parameter stage), advised under its CTE subplan name;
+||| - `CteProbeCte`: a prior CTE's rows filtered by table probes (e.g., primary-key existence checks against the base
+|||   table), advised under its CTE subplan name;
+||| - `PlainCte`: a pure `UNION ALL` / window-aggregate transform over prior CTEs, reading no base table or stage table
+|||   directly and needing no join advice (PostgreSQL executes Sort + WindowAgg in O(s log s) regardless of pg_statistic
+|||   or plan_cache_mode).
+public export
+data LawCte : {0 s : CheckedSchema} -> (ip : IndexPlan s) -> Type where
+  StageArmCte : (name : SqlIdent) -> (items : List1 (SelectItem 0)) -> (stage : ObjRef) -> (stageKey : QualIdent)
+             -> (alias : SqlIdent) -> (keeps : List (SqlExpr 0 NotNull)) -> (probes : List (LawProbe ip)) -> LawCte ip
+  CteProbeCte : (name : SqlIdent) -> (items : List1 (SelectItem 0)) -> (source : SqlIdent)
+             -> (alias : SqlIdent) -> (keeps : List (SqlExpr 0 NotNull)) -> (probes : List (LawProbe ip)) -> LawCte ip
+  PlainCte : (name : SqlIdent) -> (query : SelectStmt 0) -> LawCte ip
+
+lawCteSql : LawCte ip -> Cte 0
+lawCteSql (StageArmCte name items stage _ alias keeps probes) =
+  let conj = map Holds keeps ++ probeConjuncts probes in
+  MkCte name [] CteMaterialized (BodySelect (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll items [FromTable stage alias]
+    (case conj of { [] => NoWhere; (c :: cs) => WhereExpr (c ::: cs) }) [] NoHaving)) [] NoLimit NoOffset))
+lawCteSql (CteProbeCte name items source alias keeps probes) =
+  let conj = map Holds keeps ++ probeConjuncts probes in
+  MkCte name [] CteMaterialized (BodySelect (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll items [FromCte source alias]
+    (case conj of { [] => NoWhere; (c :: cs) => WhereExpr (c ::: cs) }) [] NoHaving)) [] NoLimit NoOffset))
+lawCteSql (PlainCte name query) = MkCte name [] CteMaterialized (BodySelect query)
+
+lawCteAdvice : LawCte ip -> List AdviceItem
+lawCteAdvice (StageArmCte name _ _ key alias _ probes) = map (rerootItem name) (coreAdvice key alias probes)
+lawCteAdvice (CteProbeCte name _ _ alias _ probes) = map (rerootItem name) (cteScanAdvice alias probes)
+lawCteAdvice (PlainCte _ _) = []
+
+||| A windowed load-law statement and its complete advice: each stage-to-stage comparison runs as Sort + WindowAgg over
+||| MATERIALIZED CTEs (eliminating stage-to-stage joins by construction so O(s^2) nested loops are unrepresentable even
+||| under planAdvice "off" and force_generic_plan), while every base-table probe remains a planned index seek.
+export
+projectLawWindow : List (LawCte ip) -> List1 (SelectItem 0) -> (source : SqlIdent) -> (alias : SqlIdent)
+                -> (keeps : List (SqlExpr 0 NotNull)) -> List (LawProbe ip) -> PrintedSelect 0
+projectLawWindow ctes items source alias keeps probes =
+  let conj = map Holds keeps ++ probeConjuncts probes
+      stmt = MkSelectStmt (map lawCteSql ctes)
+               (BodySingle (MkSelectCore SelectAll items [FromCte source alias]
+                 (case conj of { [] => NoWhere; (c :: cs) => WhereExpr (c ::: cs) }) [] NoHaving))
+               [] NoLimit NoOffset
+      adv = concatMap lawCteAdvice ctes ++ cteScanAdvice alias probes in
+  MkPrintedSelect stmt (MkAdvice adv) FromItsPlan

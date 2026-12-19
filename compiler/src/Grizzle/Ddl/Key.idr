@@ -522,11 +522,20 @@ mutual
   exprRefs (EIsNfc e)                   acc = exprRefs e acc
   exprRefs (ERunning a ps (MkOrderItem e _ ::: os)) acc = runningRefs a (exprsRefs ps (exprRefs e (ordersRefs os acc)))
   exprRefs (ERunningBefore a ps (MkOrderItem e _ ::: os)) acc = runningRefs a (exprsRefs ps (exprRefs e (ordersRefs os acc)))
+  exprRefs (EWindow a ps) acc = partitionRefs a (exprsRefs ps acc)
 
   runningRefs : RunningAgg ar -> Acc
   runningRefs RunCount   acc = acc
   runningRefs (RunSum e) acc = exprRefs e acc
+  runningRefs (RunMin e) acc = exprRefs e acc
   runningRefs (RunMax e) acc = exprRefs e acc
+  runningRefs (RunFirst e) acc = exprRefs e acc
+
+  partitionRefs : PartitionAgg ar -> Acc
+  partitionRefs PartCount acc = acc
+  partitionRefs (PartMin e) acc = exprRefs e acc
+  partitionRefs (PartMax e) acc = exprRefs e acc
+  partitionRefs (PartBoolOr e) acc = exprRefs e acc
 
   exprsRefs : List (SqlExpr ar NotNull) -> Acc
   exprsRefs []        acc = acc
