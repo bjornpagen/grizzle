@@ -250,6 +250,7 @@ intervalOf _ = NotInterval
 
 -- An interval shape's integer interval over an integral base's: each bound narrows the base's interval, a decimal
 -- bound leaves no interval stated.
+export
 integerInterval : Scalar.Interval.Interval -> NonEmpty IntervalBound -> Lookup Scalar.Interval.Interval
 integerInterval base (MkNonEmpty b bs) = foldl step (one base b) bs
   where

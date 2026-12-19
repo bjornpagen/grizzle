@@ -359,6 +359,10 @@ export const refuse = (path: ReadonlyArray<string>, fault: string): never => {
 /** Whether `text` is NFC: its own normal form (well-formed first; never normalized, only refused). */
 const isNfc = (text: string): boolean => text.isWellFormed() && text === Str.normalize("NFC")(text)
 
+/** Refuses any text holding U+0000 (PostgreSQL text refuses NUL with 22021). */
+const noNul = (value: string, path: ReadonlyArray<string>): string =>
+	Str.includes("\u0000")(value) ? refuse(path, "text with no NUL") : value
+
 const floatText = (value: number): string =>
 	Number.isNaN(value)
 		? "NaN"
@@ -571,8 +575,13 @@ export const checkedWithin = (budget: { spent: number; readonly max: number }): 
 			spend(undefined, bytes, path)
 		},
 		text: (value, maxBytes, path) =>
-			isNfc(value) ? bounded(value, maxBytes, path) : refuse(path, "a well-formed NFC text"),
-		textNfc: (value, maxBytes, path) => bounded(value, maxBytes, path),
+			isNfc(noNul(value, path))
+				? bounded(value, maxBytes, path)
+				: refuse(path, "a well-formed NFC text"),
+		textNfc: (value, maxBytes, path) =>
+			noNul(value, path).isWellFormed()
+				? bounded(value, maxBytes, path)
+				: refuse(path, "a well-formed text"),
 		int2: (value, path) => spend(integerIn(-32_768, 32_767, "an int2")(value, path), 2, path),
 		int4: (value, path) =>
 			spend(integerIn(-2_147_483_648, 2_147_483_647, "an int4")(value, path), 4, path),
@@ -612,9 +621,9 @@ export const checkedWithin = (budget: { spent: number; readonly max: number }): 
 			calendar.finiteTimestamp(value) ? spend(value, 8, path) : refuse(path, "a finite timestamp"),
 		uuid: (value, path) =>
 			uuidShape(value) ? spend(value, 16, path) : refuse(path, "a lower-case hyphenated uuid"),
-		inet: (value, path) => sized(value, path),
-		cidr: (value, path) => sized(value, path),
-		money: (value, path) => sized(value, path),
+		inet: (value, path) => sized(noNul(value, path), path),
+		cidr: (value, path) => sized(noNul(value, path), path),
+		money: (value, path) => sized(noNul(value, path), path),
 		bytea: (value, maxBytes, content, path) => {
 			if (value.length > maxBytes) {
 				return refuse(path, `at most ${maxBytes} bytes`)

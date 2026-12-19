@@ -57,11 +57,21 @@ record TextFacts where
 public export
 data DomainPattern = Pattern String | NoPattern
 
+||| The proven integer bounds of a refinement type's predicate, stated in JSON Schema as `minimum` / `maximum` so MCP
+||| and OpenAPI clients see the refinement's narrowed range instead of only the underlying PostgreSQL type's range.
+public export
+data DomainBounds
+  = NoBounds
+  | AtLeastBound Integer
+  | AtMostBound Integer
+  | BetweenBounds Integer Integer
+
 public export
 record DomainRef where
   constructor MkDomainRef
   decl : QualName
   pattern : DomainPattern
+  bounds : DomainBounds
 
 ||| Whether a vector wire must satisfy `NonZeroVectors` (at least one non-zero binary32 component, as `cosineDistance`
 ||| requires) or may be any finite binary32 vector of its dimensions.

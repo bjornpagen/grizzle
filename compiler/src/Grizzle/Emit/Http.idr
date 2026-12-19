@@ -78,9 +78,11 @@ mutual
     JObject [ ("type", JString "array"), ("items", JObject [("type", JString "number")])
             , ("minItems", JInt (cast d)), ("maxItems", JInt (cast d)) ]
   jsonSchema (Text f)            = JObject [("type", JString "string"), ("maxLength", JInt (cast (maxBytes f)))]
-  jsonSchema (Domain d w)        = case pattern d of
-    Pattern src => withPattern src (jsonSchema w)
-    NoPattern   => jsonSchema w
+  jsonSchema (Domain d w)        =
+    let inner = withBounds d.bounds (jsonSchema w) in
+    case pattern d of
+      Pattern src => withPattern src inner
+      NoPattern   => inner
   jsonSchema (Record fs)       = objectSchema fs
   jsonSchema (Array w)           = JObject [("type", JString "array"), ("items", jsonSchema w)]
   jsonSchema (Sum _ (a ::: as)) = JObject [("oneOf", JArray (armSchema a :: armSchemas as))]
@@ -114,6 +116,18 @@ mutual
   ||| A pattern refining a schema: both must hold (`allOf`), so a refinement type over another keeps both patterns.
   withPattern : String -> Json -> Json
   withPattern src inner = JObject [("allOf", JArray [inner, JObject [("pattern", JString src)]])]
+
+  ||| Tightens a numeric schema with a refinement type's proven integer bounds, replacing the underlying type's wider
+  ||| `minimum` / `maximum` so clients see the refinement's real range.
+  withBounds : DomainBounds -> Json -> Json
+  withBounds NoBounds inner = inner
+  withBounds (AtLeastBound lo) (JObject ms) =
+    JObject (filter (\(k, _) => k /= "minimum") ms ++ [("minimum", JInt lo)])
+  withBounds (AtMostBound hi) (JObject ms) =
+    JObject (filter (\(k, _) => k /= "maximum") ms ++ [("maximum", JInt hi)])
+  withBounds (BetweenBounds lo hi) (JObject ms) =
+    JObject (filter (\(k, _) => k /= "minimum" && k /= "maximum") ms ++ [("minimum", JInt lo), ("maximum", JInt hi)])
+  withBounds _ inner = inner
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- What an endpoint serves
@@ -247,7 +261,12 @@ nestedSchema fs kids@(_ :: _) =
     kidSchemas (MkChildSpec key AtLeastOne _ out grand :: rest) =
       (keyText key, JObject [("type", JString "array"), ("items", nestedSchema out grand)]) :: kidSchemas rest
 
-||| A route's output JSON Schema: a read's row or rows, a page of rows with its edges, a write's read-back.
+||| The distinct arm tag names of a write's expected conflicts, in declaration order.
+uniqueArms : List ExpectedArmSpec -> List String
+uniqueArms = nub . map (identNameText . (.arm))
+
+||| A route's output JSON Schema: a read's row or rows, a page of rows with its edges, a write's read-back or tagged
+||| expected-conflict union.
 export
 outputSchemaOf : (ProgramSpec ev) -> Json
 outputSchemaOf p = case shape p of
@@ -263,6 +282,11 @@ outputSchemaOf p = case shape p of
                              , ("before", edgeSchema), ("after", edgeSchema) ])
         , ("required", JArray [JString "rows", JString "before", JString "after"])
         , ("additionalProperties", JBool False) ]
+  WriteCase _ _ _ arms@(_ :: _) _ =>
+    JObject [ ("type", JString "object")
+            , ("oneOf", JArray
+                (taggedSchema "committed" [("row", objectSchema (output p))]
+                 :: map (\arm => taggedSchema arm []) (uniqueArms arms))) ]
   _ => objectSchema (output p)
   where
     edgeSchema : Json
@@ -536,6 +560,21 @@ authorizeOf refs l role p routable = go (shape p) routable
     readOut : List (ChildSpec ev k) -> TsExpr
     readOut kids = nestedJsonEncoder (output p) kids
 
+    ||| A write answering expected conflicts: `{ tag: "committed", row }` or `{ tag: "<arm>" }`, dispatched via `R.json.sumOf`.
+    expectedOut : List String -> TsExpr
+    expectedOut arms =
+      EArrow [param POut]
+        (ERun JsonSumOf
+           [ local POut
+           , EObject
+               ( ("committed", EArrow [paramFor (output p) PArm]
+                   (ERun JsonObject [EArray [ EArray [EString "tag", EString "committed"]
+                                            , EArray [EString "row", ERun JsonObject [EArray (jsonFields (output p) (EProp (local PArm) "row"))]] ]]))
+               :: map (\arm => (propKey arm,
+                                EArrow [unread PArm]
+                                  (ERun JsonObject [EArray [EArray [EString "tag", EString arm]]])))
+                      arms ) ])
+
     go : (c : CaseSpec ev k) -> (0 _ : RouteCase c) -> TsExpr
     go (ReadCase One _ kids _) RouteRead =
       ERun AuthorizeRead [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), readOut kids]
@@ -560,8 +599,10 @@ authorizeOf refs l role p routable = go (shape p) routable
     go (PageCase f kids _) RoutePage =
       ERun AuthorizePage
         [prog, roleExpr, pageRequestDecoder f (maxInputBytes p) (inputFields (input p)), ERun JsonPage [readOut kids]]
-    go (WriteCase _ _ _ _ _) RouteWrite =
+    go (WriteCase _ _ _ [] _) RouteWrite =
       ERun AuthorizeWrite [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), rowOut]
+    go (WriteCase _ _ _ arms@(_ :: _) _) RouteWrite =
+      ERun AuthorizeWrite [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), expectedOut (uniqueArms arms)]
 
 ||| The most bytes a route's JSON body may hold: its input within the encoder's budget at its worst-case JSON, a
 ||| page's request envelope around it (Codecs' `maxBodyBytes`), so the edge's 413 never refuses a body the encoder

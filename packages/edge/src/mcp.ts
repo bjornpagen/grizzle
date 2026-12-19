@@ -13,7 +13,7 @@ import {
 	writeJson
 } from "@bjornpagen/grizzle-text/json"
 import { regex } from "arkregex"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Result, String as Str } from "effect"
 import { toolUi } from "#edge/apps.ts"
 import { requestJson } from "#edge/body.ts"
 import {
@@ -637,20 +637,143 @@ const toolOutput = (output: Json): ReadonlyArray<readonly [string, Json]> => [
 	["isError", false]
 ]
 
-/** A tool's error: its words, and the error as structured content. */
+/** A tool's error: its non-empty words, and the error as structured content. */
 const toolError = (message: string, error: Json): ReadonlyArray<readonly [string, Json]> => [
 	[
 		"content",
 		jsonArray([
 			jsonObject([
 				["type", "text"],
-				["text", message]
+				["text", message !== "" ? message : writeJson(error)]
 			])
 		])
 	],
 	["structuredContent", error],
 	["isError", true]
 ]
+
+/** Recursively refuses any string value or object key containing U+0000. */
+const checkNoNul = (
+	value: Json,
+	path: ReadonlyArray<string>
+): Result.Result<void, R.InputFault> => {
+	if (typeof value === "string") {
+		return Str.includes("\u0000")(value)
+			? Result.fail({ path, fault: "text with no NUL" })
+			: Result.void
+	}
+	if (isArray(value)) {
+		for (const [i, item] of value.items.entries()) {
+			const checked = checkNoNul(item, Arr.append(path, String(i)))
+			if (Result.isFailure(checked)) {
+				return checked
+			}
+		}
+		return Result.void
+	}
+	if (isObject(value)) {
+		for (const [key, member] of value.members) {
+			const next = Arr.append(path, key)
+			if (Str.includes("\u0000")(key)) {
+				return Result.fail({ path: next, fault: "text with no NUL" })
+			}
+			const checked = checkNoNul(member, next)
+			if (Result.isFailure(checked)) {
+				return checked
+			}
+		}
+	}
+	return Result.void
+}
+
+/** Finds the `oneOf` variant whose `properties.tag.const` equals `tag`, or none. */
+const taggedVariant = (variants: ReadonlyArray<Json>, tag: string): Json | undefined => {
+	for (const variant of variants) {
+		if (!isObject(variant)) {
+			continue
+		}
+		const props = variant.members.get("properties")
+		const tagSchema = props !== undefined && isObject(props) ? props.members.get("tag") : undefined
+		if (tagSchema !== undefined && isObject(tagSchema) && tagSchema.members.get("const") === tag) {
+			return variant
+		}
+	}
+	return undefined
+}
+
+/**
+ * Validates MCP tool arguments against the tool's declared JSON Schema before decoding: refuses U+0000 anywhere in
+ * string values or keys (`text with no NUL`) and enforces `additionalProperties: false` recursively across objects,
+ * arrays, `oneOf` tagged variants and `allOf` refinements, naming the exact offending path.
+ */
+const checkToolInput = (
+	schema: Json,
+	value: Json,
+	path: ReadonlyArray<string>,
+	extraTopKeys: ReadonlyArray<string>
+): Result.Result<void, R.InputFault> => {
+	if (typeof value === "string") {
+		return Str.includes("\u0000")(value)
+			? Result.fail({ path, fault: "text with no NUL" })
+			: Result.void
+	}
+	if (!isObject(schema)) {
+		return checkNoNul(value, path)
+	}
+	const allOf = schema.members.get("allOf")
+	if (allOf !== undefined && isArray(allOf)) {
+		for (const branch of allOf.items) {
+			const checked = checkToolInput(branch, value, path, extraTopKeys)
+			if (Result.isFailure(checked)) {
+				return checked
+			}
+		}
+		return Result.void
+	}
+	const oneOf = schema.members.get("oneOf")
+	if (oneOf !== undefined && isArray(oneOf)) {
+		if (isObject(value)) {
+			const tag = value.members.get("tag")
+			const variant = typeof tag === "string" ? taggedVariant(oneOf.items, tag) : undefined
+			if (variant !== undefined) {
+				return checkToolInput(variant, value, path, [])
+			}
+		}
+		return checkNoNul(value, path)
+	}
+	if (schema.members.get("type") === "object" && isObject(value)) {
+		const properties = schema.members.get("properties")
+		const closed = schema.members.get("additionalProperties") === false
+		for (const [key, member] of value.members) {
+			const next = Arr.append(path, key)
+			if (Str.includes("\u0000")(key)) {
+				return Result.fail({ path: next, fault: "text with no NUL" })
+			}
+			const declared =
+				properties !== undefined && isObject(properties) ? properties.members.get(key) : undefined
+			const allowedExtra = path.length === 0 && Arr.contains(extraTopKeys, key)
+			if (closed && declared === undefined && !allowedExtra) {
+				return Result.fail({ path: next, fault: "unknown property" })
+			}
+			const checked = checkToolInput(declared ?? jsonNull, member, next, [])
+			if (Result.isFailure(checked)) {
+				return checked
+			}
+		}
+		return Result.void
+	}
+	if (schema.members.get("type") === "array" && isArray(value)) {
+		const itemSchema = schema.members.get("items") ?? jsonNull
+		for (const [i, item] of value.items.entries()) {
+			const checked = checkToolInput(itemSchema, item, Arr.append(path, String(i)), [])
+			if (Result.isFailure(checked)) {
+				return checked
+			}
+		}
+		return Result.void
+	}
+	return checkNoNul(value, path)
+}
 
 /** A confirmation refused: never run; a decline or a bad form is final, a cancel may be asked again. */
 const unconfirmed = (
@@ -706,14 +829,20 @@ const callTool = <S>(
 			)
 		)
 	}
+	const extraConfirmKeys: ReadonlyArray<string> =
+		confirm.kind === "elicit" ? Arr.map(confirm.fields, (field) => field.name) : []
 	const runPrepared = (input: Json): Effect.Effect<Answer> =>
-		prepareEndpoint(tool.tool.call, payload, Effect.succeed(input)).pipe(
-			Effect.flatMap((prepared) =>
-				run(
-					Effect.map(prepared.run, (output) => complete(toolOutput(output))),
-					tool.part.slaMillis
-				)
-			),
+		Effect.gen(function* () {
+			const checked = checkToolInput(tool.tool.call.inputSchema, input, [], extraConfirmKeys)
+			if (Result.isFailure(checked)) {
+				return yield* new R.InputRefused({ fault: checked.failure })
+			}
+			const prepared = yield* prepareEndpoint(tool.tool.call, payload, Effect.succeed(input))
+			return yield* run(
+				Effect.map(prepared.run, (output) => complete(toolOutput(output))),
+				tool.part.slaMillis
+			)
+		}).pipe(
 			Effect.catch((error) => Effect.succeed(complete(toolError(error.message, errorJson(error)))))
 		)
 	if (confirm.kind === "none") {
@@ -747,7 +876,12 @@ const callTool = <S>(
 		)
 	const reply = confirmationOf(params)
 	switch (reply.kind) {
-		case "unasked":
+		case "unasked": {
+			const checked = checkToolInput(tool.tool.call.inputSchema, args, [], extraConfirmKeys)
+			if (Result.isFailure(checked)) {
+				const refused = new R.InputRefused({ fault: checked.failure })
+				return Effect.succeed(complete(toolError(refused.message, errorJson(refused))))
+			}
 			return prepareEndpoint(
 				tool.tool.call,
 				payload,
@@ -758,6 +892,7 @@ const callTool = <S>(
 					Effect.succeed(complete(toolError(error.message, errorJson(error))))
 				)
 			)
+		}
 		case "malformed":
 			return Effect.succeed(
 				rpcError(
@@ -788,16 +923,44 @@ export const originAdmitted = (
 	return origin === null || Arr.contains(authorizedParties, origin)
 }
 
-/** A call's statements: `arguments.statements`, at least one, each a text; or none, when the arguments are other. */
-const statementsOf = (args: Json): Arr.NonEmptyReadonlyArray<string> | undefined => {
-	const statements = isObject(args) ? args.members.get("statements") : undefined
-	if (statements === undefined || !isArray(statements)) {
-		return undefined
+/**
+ * A call's statements: `arguments` must be a closed object holding only `statements` (at least one text, none
+ * containing U+0000); otherwise returns the exact InputFault naming the offending path.
+ */
+const statementsOf = (
+	args: Json
+): Result.Result<Arr.NonEmptyReadonlyArray<string>, R.InputFault> => {
+	if (!isObject(args)) {
+		return Result.fail({ path: [], fault: "an object" })
 	}
-	const texts = Arr.flatMap(statements.items, (item) => (typeof item === "string" ? [item] : []))
-	return texts.length === statements.items.length && Arr.isReadonlyArrayNonEmpty(texts)
-		? texts
-		: undefined
+	for (const key of args.members.keys()) {
+		if (Str.includes("\u0000")(key)) {
+			return Result.fail({ path: [key], fault: "text with no NUL" })
+		}
+		if (key !== "statements") {
+			return Result.fail({ path: [key], fault: "unknown property" })
+		}
+	}
+	const statements = args.members.get("statements")
+	if (statements === undefined) {
+		return Result.fail({ path: ["statements"], fault: "a member" })
+	}
+	if (!isArray(statements)) {
+		return Result.fail({ path: ["statements"], fault: "an array" })
+	}
+	const texts: Array<string> = []
+	for (const [i, item] of statements.items.entries()) {
+		if (typeof item !== "string") {
+			return Result.fail({ path: ["statements", String(i)], fault: "a string" })
+		}
+		if (Str.includes("\u0000")(item)) {
+			return Result.fail({ path: ["statements", String(i)], fault: "text with no NUL" })
+		}
+		texts.push(item)
+	}
+	return Arr.isReadonlyArrayNonEmpty(texts)
+		? Result.succeed(texts)
+		: Result.fail({ path: ["statements"], fault: "at least one statement" })
 }
 
 /**
@@ -814,17 +977,12 @@ const callSqlTool = <S>(
 	complete: (members: ReadonlyArray<readonly [string, Json]>) => Answer,
 	run: Runner<S | R.SqlToolDb>
 ): Effect.Effect<Answer> => {
-	const statements = statementsOf(args)
-	if (statements === undefined) {
-		return Effect.succeed(
-			complete(
-				toolError(
-					"arguments.statements is at least one statement, each a text",
-					jsonObject([["_tag", "InputRefused"]])
-				)
-			)
-		)
+	const checked = statementsOf(args)
+	if (Result.isFailure(checked)) {
+		const refused = new R.InputRefused({ fault: checked.failure })
+		return Effect.succeed(complete(toolError(refused.message, errorJson(refused))))
 	}
+	const statements = checked.success
 	const { tool, part } = entry
 	const audited = jsonObject([
 		[tool.auditRows, jsonArray(Arr.map(statements, (s) => jsonObject([[tool.auditStatement, s]])))]

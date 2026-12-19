@@ -102,7 +102,7 @@ prepared : {root : InputRoot} -> List SqlType -> List Column -> (ms : List Input
 prepared ps cs = preparedOf (mkStmt selectOne (Planned noAdvice ()) (fromList ps) cs)
 
 itemId : DomainRef
-itemId = MkDomainRef (MkQualName (MkSchemaName "qti") (userNameLit "ItemId")) (Pattern "^i_[0-9a-z]{1,32}$")
+itemId = MkDomainRef (MkQualName (MkSchemaName "qti") (userNameLit "ItemId")) (Pattern "^i_[0-9a-z]{1,32}$") NoBounds
 
 itemIdWire : Wire
 itemIdWire = Domain itemId (text 34)

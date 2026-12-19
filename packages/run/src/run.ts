@@ -602,7 +602,11 @@ const unclaimed = (
 			: Option.none()
 	if (Option.isSome(domain)) {
 		return Effect.fail(
-			new DomainRefused({ schema: domain.value.schema, domain: domain.value.domain })
+			new DomainRefused({
+				schema: domain.value.schema,
+				domain: domain.value.domain,
+				constraint: domain.value.constraint
+			})
 		)
 	}
 	const suspicion = suspicionOf(session, failure)

@@ -42,6 +42,7 @@ import Grizzle.Emit.TsAst
 import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
 import Grizzle.Emit.Js
+import Grizzle.Emit.Http
 
 %default total
 
@@ -440,14 +441,31 @@ report ((name, Left msg) :: rest) = do
   _ <- report rest
   pure False
 
+checkDomainBoundsJsonSchema : Either String ()
+checkDomainBoundsJsonSchema =
+  let waldRef = MkDomainRef (MkQualName (MkSchemaName "App") (userNameLit "Wald")) NoPattern (BetweenBounds 1 999)
+      pointsRef = MkDomainRef (MkQualName (MkSchemaName "App") (userNameLit "Points")) NoPattern (BetweenBounds 1 2147483647)
+      bigRef = MkDomainRef (MkQualName (MkSchemaName "App") (userNameLit "BigPos")) NoPattern (AtLeastBound 1)
+      gotWald = jsonSchema (Domain waldRef (Scalar WInt4))
+      wantWald = JObject [("type", JString "integer"), ("minimum", JInt 1), ("maximum", JInt 999)]
+      gotPoints = jsonSchema (Domain pointsRef (Scalar WInt4))
+      wantPoints = JObject [("type", JString "integer"), ("minimum", JInt 1), ("maximum", JInt 2147483647)]
+      gotBig = jsonSchema (Domain bigRef (Scalar (WNumeric NumericIntegral)))
+      wantBig = JObject [("type", JString "integer"), ("minimum", JInt 1)] in
+  if gotWald /= wantWald then Left ("Wald schema mismatch: " ++ printJson gotWald)
+  else if gotPoints /= wantPoints then Left ("Points schema mismatch: " ++ printJson gotPoints)
+  else if gotBig /= wantBig then Left ("BigPos schema mismatch: " ++ printJson gotBig)
+  else Right ()
+
 main : IO ()
 main = do
   pg <- assumePg19
-  let dom = MkDomainRef (MkQualName (MkSchemaName "Load") (userNameLit "HostAddr")) NoPattern
-  let vecDom = MkDomainRef (MkQualName (MkSchemaName "Load") (userNameLit "Embedding")) NoPattern
+  let dom = MkDomainRef (MkQualName (MkSchemaName "Load") (userNameLit "HostAddr")) NoPattern NoBounds
+  let vecDom = MkDomainRef (MkQualName (MkSchemaName "Load") (userNameLit "Embedding")) NoPattern NoBounds
   let results : List (String, Either String ())
       results =
-        [ ("LATENT-1 probeBodyKeys BodyUnion UnionAll", checkLatent1UnionAll)
+        [ ("EDGE-MCP-5 DomainBounds tighten jsonSchema minimum/maximum", checkDomainBoundsJsonSchema)
+        , ("LATENT-1 probeBodyKeys BodyUnion UnionAll", checkLatent1UnionAll)
         , ("LATENT-1 probeBodyKeys BodyUnion UnionDistinct + SelectTerm", checkLatent1UnionDistinctWithMark)
         , ("LATENT-1 probeBodyKeys non-SELECT still ShapeNotOneBlock", checkLatent1NonSelectStillRefused)
         , ("LATENT-1 probeBodyKeys unlabelled still ShapeNotProjecting", checkLatent1UnlabelledStillRefused)

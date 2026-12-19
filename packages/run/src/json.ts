@@ -179,10 +179,65 @@ const provedArm: <Arms extends ReadonlyArray<readonly [string, (c: JsonCheck) =>
 
 const readerOf = (budget: { spent: number; readonly max: number }): JsonCheck => {
 	const v = checkedWithin(budget)
+	const tracked = new WeakMap<JsonObject, { readonly keys: Set<string>; open: boolean }>()
+	const recordStack: Array<{ readonly keys: Set<string>; open: boolean }> = []
+	const member = (json: Json, key: string, path: Path): Json => {
+		const obj = objectOf(json, path)
+		const entry = tracked.get(obj)
+		if (entry !== undefined) {
+			entry.keys.add(key)
+		}
+		return memberOf(obj, key, path)
+	}
+	const checkClosed = (obj: JsonObject, allowed: ReadonlySet<string>, path: Path): void => {
+		for (const key of obj.members.keys()) {
+			if (!allowed.has(key)) {
+				refuse(Arr.append(path, key), "unknown property")
+			}
+		}
+	}
+	const checkAllowedKeys = (obj: JsonObject, allowed: ReadonlyArray<string>, path: Path): void => {
+		for (const key of obj.members.keys()) {
+			if (!Arr.contains(allowed, key)) {
+				refuse(Arr.append(path, key), "unknown property")
+			}
+		}
+	}
+	const runClosed = <A>(
+		obj: JsonObject,
+		initialKeys: ReadonlyArray<string>,
+		path: Path,
+		allowOpen: boolean,
+		body: () => A
+	): A => {
+		const prev = tracked.get(obj)
+		const entry = { keys: new Set<string>(initialKeys), open: false }
+		tracked.set(obj, entry)
+		if (allowOpen) {
+			recordStack.push(entry)
+		}
+		let result: A
+		try {
+			result = body()
+		} finally {
+			if (allowOpen) {
+				recordStack.pop()
+			}
+			if (prev === undefined) {
+				tracked.delete(obj)
+			} else {
+				tracked.set(obj, prev)
+			}
+		}
+		if (!entry.open) {
+			checkClosed(obj, entry.keys, path)
+		}
+		return result
+	}
 	const c: JsonCheck = {
 		at: (payload, path) =>
 			Arr.reduce(path, payload, (json: Json, key, i) => memberOf(json, key, Arr.take(path, i))),
-		member: memberOf,
+		member,
 		text: (json, maxBytes, path) => v.text(stringOf(json, path), maxBytes, path),
 		textNfc: (json, maxBytes, path) => v.textNfc(stringOf(json, path), maxBytes, path),
 		int2: (json, path) => v.int2(integerOf(json, path), path),
@@ -207,10 +262,9 @@ const readerOf = (budget: { spent: number; readonly max: number }): JsonCheck =>
 			v.bool(typeof json === "boolean" ? json : refuse(path, "a boolean"), path),
 		date: (json, path) => v.date(dateOf(json, path), path),
 		dateRange: (json, path) => {
-			if (objectOf(json, path).members.size !== 2) {
-				return refuse(path, "a range with exactly start and end")
-			}
-			const read = (name: string) => dateOf(memberOf(json, name, path), Arr.append(path, name))
+			const obj = objectOf(json, path)
+			checkAllowedKeys(obj, ["start", "end"], path)
+			const read = (name: string) => dateOf(memberOf(obj, name, path), Arr.append(path, name))
 			return v.dateRange({ start: read("start"), end: read("end") }, path)
 		},
 		timestamp: (json, path) =>
@@ -235,20 +289,27 @@ const readerOf = (budget: { spent: number; readonly max: number }): JsonCheck =>
 			const text = stringOf(json, path)
 			return isHandleOf(codes, text) ? text : refuse(path, "one of its enumeration's handles")
 		},
-		record: (json, path, read) => read(objectOf(json, path), c),
+		record: (json, path, read) => {
+			const obj = objectOf(json, path)
+			return runClosed(obj, [], path, true, () => read(obj, c))
+		},
 		array: (json, path, read) =>
 			isArray(json) ? Arr.map(json.items, (e) => read(e, c)) : refuse(path, "an array"),
 		sum: (json, path, arms) => {
-			const object = objectOf(json, path)
-			const tag = stringOf(memberOf(object, "tag", path), Arr.append(path, "tag"))
+			const obj = objectOf(json, path)
+			const tag = stringOf(memberOf(obj, "tag", path), Arr.append(path, "tag"))
 			return Option.match(Rec.get(arms, tag), {
 				onNone: () => refuse(Arr.append(path, "tag"), `one of ${Arr.join(Rec.keys(arms), ", ")}`),
-				onSome: (arm) => arm(object, c)
+				onSome: (arm) => runClosed(obj, ["tag"], path, false, () => arm(obj, c))
 			})
 		},
 		firstArm: <const Arms extends NonEmpty<readonly [string, (c: JsonCheck) => object]>>(
 			arms: Arms
 		): ArmOf<Arms> => {
+			const active = recordStack[recordStack.length - 1]
+			if (active !== undefined) {
+				active.open = true
+			}
 			const tried = (
 				rest: ReadonlyArray<readonly [string, (c: JsonCheck) => object]>
 			): ArmOf<Arms> => {
@@ -279,31 +340,48 @@ const readerOf = (budget: { spent: number; readonly max: number }): JsonCheck =>
 			return tried(arms)
 		},
 		page: (json, read) => {
-			const start = startOf(json)
-			return {
-				input: read(memberOf(json, "input", []), c),
-				size: sizeOf(json),
-				from:
-					start.tag === "First"
-						? { tag: "First" }
-						: start.tag === "After"
-							? { tag: "After", cursor: start.cursor() }
-							: refuse(["from", "tag"], "First or After")
+			const obj = objectOf(json, [])
+			const start = startOf(obj)
+			let from: { readonly tag: "First" } | { readonly tag: "After"; readonly cursor: string }
+			if (start.tag === "First") {
+				checkAllowedKeys(start.from, ["tag"], ["from"])
+				from = { tag: "First" }
+			} else if (start.tag === "After") {
+				checkAllowedKeys(start.from, ["tag", "cursor"], ["from"])
+				from = { tag: "After", cursor: start.cursor() }
+			} else {
+				return refuse(["from", "tag"], "First or After")
 			}
+			const out = {
+				input: read(memberOf(obj, "input", []), c),
+				size: sizeOf(obj),
+				from
+			}
+			checkAllowedKeys(obj, ["input", "size", "from"], [])
+			return out
 		},
 		pageBidirectional: (json, read) => {
-			const start = startOf(json)
-			const from: BidirectionalFrom =
-				start.tag === "First"
-					? { tag: "First" }
-					: start.tag === "After"
-						? { tag: "After", cursor: start.cursor() }
-						: start.tag === "Last"
-							? { tag: "Last" }
-							: start.tag === "Before"
-								? { tag: "Before", cursor: start.cursor() }
-								: refuse(["from", "tag"], "First, After, Last or Before")
-			return { input: read(memberOf(json, "input", []), c), size: sizeOf(json), from }
+			const obj = objectOf(json, [])
+			const start = startOf(obj)
+			let from: BidirectionalFrom
+			if (start.tag === "First") {
+				checkAllowedKeys(start.from, ["tag"], ["from"])
+				from = { tag: "First" }
+			} else if (start.tag === "After") {
+				checkAllowedKeys(start.from, ["tag", "cursor"], ["from"])
+				from = { tag: "After", cursor: start.cursor() }
+			} else if (start.tag === "Last") {
+				checkAllowedKeys(start.from, ["tag"], ["from"])
+				from = { tag: "Last" }
+			} else if (start.tag === "Before") {
+				checkAllowedKeys(start.from, ["tag", "cursor"], ["from"])
+				from = { tag: "Before", cursor: start.cursor() }
+			} else {
+				return refuse(["from", "tag"], "First, After, Last or Before")
+			}
+			const out = { input: read(memberOf(obj, "input", []), c), size: sizeOf(obj), from }
+			checkAllowedKeys(obj, ["input", "size", "from"], [])
+			return out
 		}
 	}
 	return c
@@ -315,10 +393,13 @@ const sizeOf = (json: Json): number => {
 	return size >= 1 ? size : refuse(["size"], "at least 1")
 }
 
-/** A page request's start: its tag, and its cursor read only where the tag has one. */
-const startOf = (json: Json): { readonly tag: string; readonly cursor: () => string } => {
+/** A page request's start: its object, its tag, and its cursor read only where the tag has one. */
+const startOf = (
+	json: Json
+): { readonly from: JsonObject; readonly tag: string; readonly cursor: () => string } => {
 	const from = objectOf(memberOf(json, "from", []), ["from"])
 	return {
+		from,
 		tag: stringOf(memberOf(from, "tag", ["from"]), ["from", "tag"]),
 		cursor: () => stringOf(memberOf(from, "cursor", ["from"]), ["from", "cursor"])
 	}

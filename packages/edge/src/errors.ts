@@ -65,7 +65,7 @@ export class RequestRefused extends Data.TaggedError("RequestRefused")<{
 	readonly detail: string
 }> {
 	override get message(): string {
-		return this.detail
+		return this.detail !== "" ? this.detail : `RequestRefused: ${this.kind}`
 	}
 }
 
@@ -106,7 +106,8 @@ export const errorJson = (error: RequestRefused | CallError): Json => {
 			return jsonObject([
 				["_tag", error._tag],
 				["schema", error.schema],
-				["domain", error.domain]
+				["domain", error.domain],
+				["constraint", error.constraint]
 			])
 		case "Stale":
 			return jsonObject([

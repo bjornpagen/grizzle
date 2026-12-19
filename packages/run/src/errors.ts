@@ -3,14 +3,30 @@
  * constraints Ks answers WriteError<Ks>. Anything else (a broken generated module, a row a decoder cannot read) is a
  * defect, never an error a caller handles.
  */
-import type { Json } from "@bjornpagen/grizzle-text/json"
+import { type Json, writeJson } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Data } from "effect"
 import type { InputFault, StaleReason } from "#run/program.ts"
 
-/** The input broke a check its types cannot state (NFC or a byte bound); nothing was sent. */
+/** The input broke a check its types cannot state (NFC, NUL, unknown/missing property, or a byte bound); nothing was sent. */
 export class InputRefused extends Data.TaggedError("InputRefused")<{
 	readonly fault: InputFault
-}> {}
+}> {
+	override get message(): string {
+		const at = Arr.join(this.fault.path, ".")
+		if (this.fault.fault === "a member" && at !== "") {
+			return `InputRefused: missing required property ${at}`
+		}
+		if (this.fault.fault === "unknown property" && at !== "") {
+			return `InputRefused: unknown property ${at}`
+		}
+		if (this.fault.fault === "text with no NUL" && at !== "") {
+			return `InputRefused: NUL byte in text at ${at}`
+		}
+		return at === ""
+			? `InputRefused: ${this.fault.fault}`
+			: `InputRefused at ${at}: ${this.fault.fault}`
+	}
+}
 
 /**
  * PostgreSQL's CHECK of the domain `domain` refused a value of the input (check_violation naming one of the domain's
@@ -19,14 +35,25 @@ export class InputRefused extends Data.TaggedError("InputRefused")<{
 export class DomainRefused extends Data.TaggedError("DomainRefused")<{
 	readonly schema: string
 	readonly domain: string
-}> {}
+	readonly constraint: string
+}> {
+	override get message(): string {
+		return this.constraint === ""
+			? `DomainRefused: value violates refinement ${this.schema}.${this.domain}`
+			: `DomainRefused: value violates refinement ${this.schema}.${this.domain} (constraint ${this.constraint})`
+	}
+}
 
 /**
  * The program's gate refused the caller: its claims do not meet a gate (GZ004, raised before the call's own statements: a read's by
  * its gate statement, a write's first in its function, before its lock).
  * Nothing ran and nothing was committed; the same caller is refused again until its claims change.
  */
-export class NotPermitted extends Data.TaggedError("NotPermitted") {}
+export class NotPermitted extends Data.TaggedError("NotPermitted") {
+	override get message(): string {
+		return "NotPermitted: caller is not permitted to run this program"
+	}
+}
 
 /**
  * The call would take more of the server's lock table than its transaction's share (its `max_locks_per_transaction`):
@@ -37,7 +64,11 @@ export class NotPermitted extends Data.TaggedError("NotPermitted") {}
 export class OverShare extends Data.TaggedError("OverShare")<{
 	readonly taking: number
 	readonly share: number
-}> {}
+}> {
+	override get message(): string {
+		return `OverShare: call needs ${this.taking} lock entries, exceeding transaction share ${this.share}`
+	}
+}
 
 /**
  * A batch cannot be packed: one row of `along` alone, beside the rest of the input, takes `taking` entries of the lock
@@ -47,10 +78,18 @@ export class NoRowFits extends Data.TaggedError("NoRowFits")<{
 	readonly along: string
 	readonly taking: number
 	readonly share: number
-}> {}
+}> {
+	override get message(): string {
+		return `NoRowFits: one row of ${this.along} needs ${this.taking} lock entries, exceeding transaction share ${this.share}`
+	}
+}
 
 /** The installation does not serve this binding; `reason` says why (the fence's diagnosis). Retry after a deploy. */
-export class Stale extends Data.TaggedError("Stale")<{ readonly reason: StaleReason }> {}
+export class Stale extends Data.TaggedError("Stale")<{ readonly reason: StaleReason }> {
+	override get message(): string {
+		return `Stale: installation does not serve this binding (${this.reason})`
+	}
+}
 
 /**
  * The engine broke its own contract: a call's statement failed with `sqlstate` (an undefined table, function or column, a
@@ -86,7 +125,13 @@ export class Unavailable extends Data.TaggedError("Unavailable")<{
 	readonly retry: "safe"
 	readonly phase: UnavailablePhase
 	readonly detail: string
-}> {}
+}> {
+	override get message(): string {
+		return this.detail === ""
+			? `Unavailable (${this.phase}, retry: ${this.retry})`
+			: `Unavailable (${this.phase}, retry: ${this.retry}): ${this.detail}`
+	}
+}
 
 /**
  * A write's or load's COMMIT was handed to pg and nothing settled it: the connection was lost, or the deadline and the
@@ -95,7 +140,11 @@ export class Unavailable extends Data.TaggedError("Unavailable")<{
 export class CommitUnknown extends Data.TaggedError("CommitUnknown")<{
 	readonly retry: "never"
 	readonly phase: "deadline" | "connection"
-}> {}
+}> {
+	override get message(): string {
+		return `CommitUnknown (${this.phase}, retry: ${this.retry}): commit outcome is unknown`
+	}
+}
 
 /**
  * Each constraint a program can be refused for, by its id, with the key its violating rows are named by: the key's
@@ -128,7 +177,21 @@ export interface Refusable {
 export class Refused<C extends Refusable = Refusable> extends Data.TaggedError("Refused")<{
 	readonly constraint: C["constraint"]
 	readonly violating: ViolatingRows<C["key"]>
-}> {}
+}> {
+	override get message(): string {
+		switch (this.violating.tag) {
+			case "Confirmed": {
+				const [first, ...rest] = this.violating.rows
+				const suffix = rest.length > 0 ? ` (+${rest.length} more)` : ""
+				return `Refused (${this.constraint}): violating ${writeJson(first.json)}${suffix}`
+			}
+			case "ConcurrentChange":
+				return `Refused (${this.constraint}): concurrent change`
+			case "NotReported":
+				return `Refused (${this.constraint})`
+		}
+	}
+}
 
 /** Each constraint's refusal of Ks, by its id: indexed by one id K, the refusal for K alone. */
 export type RefusedMap<Ks extends RefusalKeys> = {

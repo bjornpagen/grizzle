@@ -31,6 +31,7 @@ import Grizzle.LockTable
 import Grizzle.TypeSpelling
 import Grizzle.Schema.Names
 import Grizzle.Scalar.Send
+import Grizzle.Scalar.Interval
 import Grizzle.Logical.Typing
 import Grizzle.Refusal
 import Grizzle.Json
@@ -229,22 +230,94 @@ record WireEnv (0 r : Roster) where
   constructor MkWireEnv
   codebook : Codebook
   speller : RosterSpell r
-  refinements : Slot r KRefinement -> WireType r
+  refinements : Slot r KRefinement -> (WireType r, DomainBounds)
   sums : Slot r KSum -> (Slot r KEnum, NonEmpty (Name, List (Name, WireType r)))
   ||| The number of sums, the longest chain of sums one nests in another's arm (the checker refuses a sum holding
   ||| itself, GZ0243), which bounds a nested sum's wire.
   nesting : Nat
 
-||| The catalogue's wire facts by declaration: each refinement type with its base's wire type, each sum with its arms'.
+-- Integer bounds from an IntervalShape on an unbounded exact integer (TyNumeric NumericIntegral).
+unboundedIntBounds : NonEmpty IntervalBound -> DomainBounds
+unboundedIntBounds (MkNonEmpty b0 bs) = finish (foldl step (one Missing Missing b0) bs)
+  where
+    maxL : Lookup Integer -> Integer -> Lookup Integer
+    maxL Missing k = Found k
+    maxL (Found a) k = Found (if k > a then k else a)
+    minL : Lookup Integer -> Integer -> Lookup Integer
+    minL Missing k = Found k
+    minL (Found a) k = Found (if k < a then k else a)
+    one : Lookup Integer -> Lookup Integer -> IntervalBound -> Lookup (Lookup Integer, Lookup Integer)
+    one lo hi (AtLeast (BoundInteger c)) = Found (maxL lo (cast c.text), hi)
+    one lo hi (Above (BoundInteger c)) = Found (maxL lo (cast c.text + 1), hi)
+    one lo hi (AtMost (BoundInteger c)) = Found (lo, minL hi (cast c.text))
+    one lo hi (Below (BoundInteger c)) = Found (lo, minL hi (cast c.text - 1))
+    one lo hi (Exactly (BoundInteger c)) = let k = cast c.text in Found (maxL lo k, minL hi k)
+    one _ _ _ = Missing
+    step : Lookup (Lookup Integer, Lookup Integer) -> IntervalBound -> Lookup (Lookup Integer, Lookup Integer)
+    step (Found (lo, hi)) b = one lo hi b
+    step Missing _ = Missing
+    finish : Lookup (Lookup Integer, Lookup Integer) -> DomainBounds
+    finish Missing = NoBounds
+    finish (Found (Found l, Found h)) = if l <= h then BetweenBounds l h else NoBounds
+    finish (Found (Found l, Missing)) = AtLeastBound l
+    finish (Found (Missing, Found h)) = AtMostBound h
+    finish (Found (Missing, Missing)) = NoBounds
+
+-- Inclusive integer bounds from an IntervalShape on a non-integer numeric base.
+inclusiveIntBounds : NonEmpty IntervalBound -> DomainBounds
+inclusiveIntBounds (MkNonEmpty b0 bs) = finish (foldl step (one Missing Missing b0) bs)
+  where
+    maxL : Lookup Integer -> Integer -> Lookup Integer
+    maxL Missing k = Found k
+    maxL (Found a) k = Found (if k > a then k else a)
+    minL : Lookup Integer -> Integer -> Lookup Integer
+    minL Missing k = Found k
+    minL (Found a) k = Found (if k < a then k else a)
+    one : Lookup Integer -> Lookup Integer -> IntervalBound -> (Lookup Integer, Lookup Integer)
+    one lo hi (AtLeast (BoundInteger c)) = (maxL lo (cast c.text), hi)
+    one lo hi (AtMost (BoundInteger c)) = (lo, minL hi (cast c.text))
+    one lo hi (Exactly (BoundInteger c)) = let k = cast c.text in (maxL lo k, minL hi k)
+    one lo hi _ = (lo, hi)
+    step : (Lookup Integer, Lookup Integer) -> IntervalBound -> (Lookup Integer, Lookup Integer)
+    step (lo, hi) b = one lo hi b
+    finish : (Lookup Integer, Lookup Integer) -> DomainBounds
+    finish (Found l, Found h) = if l <= h then BetweenBounds l h else NoBounds
+    finish (Found l, Missing) = AtLeastBound l
+    finish (Missing, Found h) = AtMostBound h
+    finish (Missing, Missing) = NoBounds
+
+-- Proven integer bounds of a refinement type's predicate over its base type.
+refinementBounds : (cs : CheckedSchema) -> Decl (envOf cs) KRefinement -> DomainBounds
+refinementBounds cs d =
+  let baseTy = refinementBaseTy cs d in
+  case refinementCheck cs d of
+    ValuesUnchecked => NoBounds
+    ValuesChecked _ NotInterval => NoBounds
+    ValuesChecked _ (IsInterval bs) =>
+      if Interval.integral baseTy then
+        case integerInterval (tyInterval baseTy) bs of
+          Found i => case Interval.bounds i of
+            Found (lo, hi) => if lo <= hi then BetweenBounds lo hi else NoBounds
+            Missing => NoBounds
+          Missing => NoBounds
+      else if Interval.exactInteger baseTy then
+        unboundedIntBounds bs
+      else
+        inclusiveIntBounds bs
+
+||| The catalogue's wire facts by declaration: each refinement type with its base's wire type and proven bounds, each
+||| sum with its arms'.
 export
 wireEnvOf : Codebook -> (cs : CheckedSchema) -> WireEnv (rosterOf (envOf cs))
 wireEnvOf cb cs = MkWireEnv cb (spellerOf (rosterNames (envOf cs))) refinement sum (declarationCount (envOf cs) KSum)
   where
     typedWire : Typed (rosterOf (envOf cs)) -> WireType (rosterOf (envOf cs))
     typedWire t = MkWireType t.ty t.bytes (contentOfFacts t.facts)
-    refinement : Slot (rosterOf (envOf cs)) KRefinement -> WireType (rosterOf (envOf cs))
-    refinement d = let facts = refinementFacts cs (MkDecl d) in
-                   MkWireType (refinementBaseTy cs (MkDecl d)) (bytesOfFacts facts) (contentOfFacts facts)
+    refinement : Slot (rosterOf (envOf cs)) KRefinement -> (WireType (rosterOf (envOf cs)), DomainBounds)
+    refinement d =
+      let decl = MkDecl {e = envOf cs} d
+          facts = refinementFacts cs decl in
+      (MkWireType (refinementBaseTy cs decl) (bytesOfFacts facts) (contentOfFacts facts), refinementBounds cs decl)
     sum : Slot (rosterOf (envOf cs)) KSum -> (Slot (rosterOf (envOf cs)) KEnum, NonEmpty (Name, List (Name, WireType (rosterOf (envOf cs)))))
     sum d = ((sumTags cs (MkDecl d)).declSlot, neMap (\(h, fs) => (h, map (\(n, t) => (n, typedWire t)) fs)) (sumArmFields cs (MkDecl d)))
 
@@ -291,7 +364,9 @@ plainWire _ p _ = notYet p TypeWireUnlowered
 
 ||| A refinement type's wire: a domain over its base's wire (a refinement over a refinement is not built).
 refinedWire : WireEnv r -> JsonPath -> Slot r KRefinement -> Outcome Wire
-refinedWire env p d = mapOutcome (Domain (MkDomainRef (env.speller.slotName d) NoPattern)) (plainWire env p (env.refinements d))
+refinedWire env p d =
+  let (baseWire, bounds) = env.refinements d in
+  mapOutcome (Domain (MkDomainRef (env.speller.slotName d) NoPattern bounds)) (plainWire env p baseWire)
 
 ||| A wire type's wire: its scalar, its text with its byte bound (NFC checked by the encoder), its bytes with theirs and
 ||| its content, an enumeration's enumerated type, a refinement type's domain over its base's wire; every other type is
