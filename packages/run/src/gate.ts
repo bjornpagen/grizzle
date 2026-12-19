@@ -50,7 +50,10 @@ class GateFailure extends Data.TaggedError("GateFailure")<{
  */
 const switchingProtocols = 101
 
-/** Gate owns authentication. Only the resulting binary socket crosses into the driver. */
+/**
+ * Workers can reject error mode before dispatch. Manual mode never forwards the credential
+ * to a redirect target. Only an HTTP 101 with a binary socket crosses into the driver.
+ */
 const dial = (reach: GateReach, signal: AbortSignal): Promise<Upgrade> => {
 	const { endpoint, authorization, fetch: upgrade } = reach
 	const target = new URL(endpoint)
@@ -64,7 +67,7 @@ const dial = (reach: GateReach, signal: AbortSignal): Promise<Upgrade> => {
 	}
 	return upgrade(endpoint, {
 		headers: { upgrade: "websocket", authorization: Redacted.value(authorization) },
-		redirect: "error",
+		redirect: "manual",
 		signal
 	}).then((response) =>
 		response.status === switchingProtocols &&

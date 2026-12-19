@@ -88,6 +88,7 @@ export const runtimeBoundariesNeverTurnDatabaseOrSocketEventsIntoProcessExits = 
 				"lessorSyncThrows",
 				"gateCancel",
 				"gateRefuses",
+				"gateRedirect",
 				"gateSendFailure",
 				"gateOverflow",
 				"gateUrl",
@@ -238,6 +239,7 @@ export const runtimeBoundariesNeverTurnDatabaseOrSocketEventsIntoProcessExits = 
 						}
 						case "gateCancel":
 						case "gateRefuses":
+						case "gateRedirect":
 						case "gateSendFailure":
 						case "gateOverflow":
 						case "gateUrl":
@@ -288,6 +290,9 @@ export const runtimeBoundariesNeverTurnDatabaseOrSocketEventsIntoProcessExits = 
 									}
 									if (scenario === "gateRefuses") {
 										return Promise.resolve(new Response(secret, { status: 403 }))
+									}
+									if (scenario === "gateRedirect") {
+										return Promise.resolve(Response.redirect("https://elsewhere.invalid/", 307))
 									}
 									return Promise.resolve(
 										Object.defineProperties(new Response(), {
@@ -344,7 +349,7 @@ export const runtimeBoundariesNeverTurnDatabaseOrSocketEventsIntoProcessExits = 
 									? []
 									: [
 											reach.endpoint,
-											"error",
+											"manual",
 											secret,
 											...(writeFault || scenario === "gateCancel" ? ["arraybuffer", "closed"] : [])
 										],
@@ -429,6 +434,12 @@ export const runtimeBoundariesNeverTurnDatabaseOrSocketEventsIntoProcessExits = 
 		box: "synthetic COPY stream faults, Freezable background defects, synchronous lessor opener throws, Gate upgrade, cancellation, overflow and framing failures, invalid-CA cancelRequest, and immediate-RST tls-probe",
 		kept: [],
 		kills: [
+			{
+				file: "packages/run/src/gate.ts",
+				original: 'redirect: "manual"',
+				replacement: 'redirect: "error"',
+				why: "The deployed Worker rejects error mode before the WebSocket upgrade reaches the gate."
+			},
 			{
 				file: "packages/run/src/layers.ts",
 				original: "const stream = copyFrom(copy)\n\t\t\tconst fail = (cause: unknown): void => {",
