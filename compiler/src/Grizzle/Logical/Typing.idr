@@ -348,6 +348,10 @@ candidate sums fn args =
         (Found k', Found m') => Found (Scalar.Registry.FnHmacSha256 k' m')
         _ => Missing
       _ => Missing
+    FnHex => case args of
+      [TySha256] => Found (FnText HexSha256)
+      [TyBytea] => Found (FnText HexBytes)
+      _ => Missing
   where
     hmacInput : ScalarTy r -> Lookup HmacInput
     hmacInput TyBytea = Found HmacBytea

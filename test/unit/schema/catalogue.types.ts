@@ -40,9 +40,21 @@ const during = g.typed(g.range(Moment), "[2026-01-01,2026-02-01)")
 const dates = g.typed(g.range(g.date), "[2026-01-01,2026-02-01)")
 const v3 = g.typed(g.vector(3), "[1,2,3]")
 const v4 = g.typed(g.vector(4), "[1,2,3,4]")
+const rawBytes = g.bytea.any.of("\\x000fff")
+const digestVal = g.sha256Of(txt)
+const DigestRef = g.refinement("DigestRef", g.sha256)
+const BytesRef = g.refinement("BytesRef", g.bytea.any)
+const digestRefVal = g.typed(
+	DigestRef,
+	"\\x0000000000000000000000000000000000000000000000000000000000000000"
+)
+const bytesRefVal = BytesRef.of("\\x000fff")
 
 declare const va: g.Expr<g.Prim<"int4">, "a.x">
 declare const vb: g.Expr<readonly ["refinement", "Score", g.Prim<"int4">], "b.y">
+declare const vd: g.Expr<g.Prim<"sha256">, "d.digest">
+declare const vdr: g.Expr<readonly ["refinement", "DigestRef", g.Prim<"sha256">], "d.ref">
+declare const vbr: g.Expr<readonly ["refinement", "BytesRef", g.Bytea], "b.raw">
 
 export const accepted = {
 	addition: g.add(i4, 1n) satisfies g.Expr<g.Prim<"int4">, never>,
@@ -55,11 +67,17 @@ export const accepted = {
 		never
 	>,
 	dateWidth: g.width(dates) satisfies g.Expr<g.Prim<"int4">, never>,
-	rangeOfMoments: g.rangeOf(Moment.of("2026-01-01 00:00:00+00"), Moment.of("2026-02-01 00:00:00+00")) satisfies g.Expr<
+	rangeOfMoments: g.rangeOf(
+		Moment.of("2026-01-01 00:00:00+00"),
+		Moment.of("2026-02-01 00:00:00+00")
+	) satisfies g.Expr<
 		readonly ["range", readonly ["refinement", "Moment", g.Prim<"timestamp">]],
 		never
 	>,
-	rangeOfInts: g.rangeOf(i8, g.add(i8, 1n)) satisfies g.Expr<readonly ["range", g.Prim<"int8">], never>,
+	rangeOfInts: g.rangeOf(i8, g.add(i8, 1n)) satisfies g.Expr<
+		readonly ["range", g.Prim<"int8">],
+		never
+	>,
 	enumOrder: g.lt(Kind.value.a, Kind.value.b) satisfies g.Expr<Bool, never>,
 	refinedEquality: g.eq(sc, Score.of(4n)) satisfies g.Expr<Bool, never>,
 	refinedOrder: g.lt(sc, Score.of(4n)) satisfies g.Expr<Bool, never>,
@@ -77,7 +95,15 @@ export const accepted = {
 	later: g.plusMillis(ts, 5n) satisfies g.Expr<g.Prim<"timestamp">, never>,
 	variables: g.greatest(va, g.mul(vb, 2n)) satisfies g.Expr<g.Prim<"int4">, "a.x" | "b.y">,
 	betweenVariables: g.between(va, 1n, g.cast(g.int4, vb)) satisfies g.Expr<Bool, "a.x" | "b.y">,
-	armTag: g.eq(g.sumTag(shape), Shape.tag.circle) satisfies g.Expr<Bool, never>
+	armTag: g.eq(g.sumTag(shape), Shape.tag.circle) satisfies g.Expr<Bool, never>,
+	hexBytes: g.hex(rawBytes) satisfies g.Expr<g.Text, never>,
+	hexSha256: g.hex(digestVal) satisfies g.Expr<g.Text, never>,
+	hexHmac: g.hex(g.hmacSha256(txt, digestVal)) satisfies g.Expr<g.Text, never>,
+	hexRefinedSha256Val: g.hex(digestRefVal) satisfies g.Expr<g.Text, never>,
+	hexRefinedBytesVal: g.hex(bytesRefVal) satisfies g.Expr<g.Text, never>,
+	hexRefinedSha256: g.hex(vdr) satisfies g.Expr<g.Text, "d.ref">,
+	hexRefinedBytes: g.hex(vbr) satisfies g.Expr<g.Text, "b.raw">,
+	hexVariables: g.hex(vd) satisfies g.Expr<g.Text, "d.digest">
 }
 
 export const refused = {
@@ -126,7 +152,13 @@ export const refused = {
 	// @ts-expect-error an arm tag is no text
 	tagAsText: g.eq(g.sumTag(shape), "circle"),
 	// @ts-expect-error the result reads b.y too
-	dropsVariable: g.add(va, vb) satisfies g.Expr<g.Prim<"int4">, "a.x">
+	dropsVariable: g.add(va, vb) satisfies g.Expr<g.Prim<"int4">, "a.x">,
+	// @ts-expect-error hex takes bytes or a sha256, never text
+	hexOfText: g.hex(txt),
+	// @ts-expect-error hex takes bytes or a sha256, never a host string
+	hexOfString: g.hex("deadbeef"),
+	// @ts-expect-error hex takes bytes or a sha256, never an int4
+	hexOfInt: g.hex(i4)
 }
 
 const Currency = g.str.bytes(3)

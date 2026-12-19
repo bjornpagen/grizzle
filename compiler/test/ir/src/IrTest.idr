@@ -259,6 +259,12 @@ printerGoldens =
   , ("in a statement, a text digest reads the UTF-8 bytes by convert_to, inside the statement's plan",
       printO (scalarSql spellR qtiNames (FnText Sha256Text) (the (Vect 1 (SqlExpr 3 NotNull)) [ELit (LitText (pgText "a"))])),
       "pg_catalog.sha256(pg_catalog.convert_to(E'a', E'UTF8'))")
+  , ("hex over bytea prints pg_catalog.encode(..., E'hex')",
+      printO (scalarSql spellR qtiNames (FnText HexBytes) (the (Vect 1 (SqlExpr 3 NotNull)) [p 0])),
+      "pg_catalog.encode($1, E'hex')")
+  , ("hex over sha256 prints pg_catalog.encode(..., E'hex')",
+      printO (scalarSql spellR qtiNames (FnText HexSha256) (the (Vect 1 (SqlExpr 3 NotNull)) [p 0])),
+      "pg_catalog.encode($1, E'hex')")
   , ("OR under AND", printE (EBinOp OpAnd (EBinOp OpOr (col 0 "a1") (col 0 "x")) (col 0 "ZZ")), "(g__0.\"a1\" OR g__0.\"x\") AND g__0.\"ZZ\"")
   , ("AND under OR", printE (EBinOp OpOr (EBinOp OpAnd (col 0 "a1") (col 0 "x")) (col 0 "ZZ")), "g__0.\"a1\" AND g__0.\"x\" OR g__0.\"ZZ\"")
   , ("right subtraction", printE (EBinOp OpSub (p 0) (EBinOp OpSub (p 1) (p 2))), "$1 - ($2 - $3)")
@@ -457,7 +463,9 @@ congruenceChecks =
   , ("a numeric division's precision follows its operands' scale", observes (FnArith Div (TyNumeric NumericAny)))
   , ("an integer's text is congruent", not (observes (FnCast TyInt4 TyText)))
   , ("numeric addition is congruent", not (observes (FnArith Add (TyNumeric NumericAny))))
-  , ("integer division is congruent", not (observes (FnArith Div TyInt8))) ]
+  , ("integer division is congruent", not (observes (FnArith Div TyInt8)))
+  , ("hex over bytea is congruent", not (observes (FnText HexBytes)))
+  , ("hex over sha256 is congruent", not (observes (FnText HexSha256))) ]
 
 -- numeric.c's result rules on numeric(p, s) operands (Scalar.Registry fixedResult, AxNumericResultScale's probes on
 -- PostgreSQL 19 hold the same facts): the result's values are exactly those of the numeric(p', s') it states.

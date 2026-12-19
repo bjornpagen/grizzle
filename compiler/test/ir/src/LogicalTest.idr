@@ -336,6 +336,16 @@ computeCases =
       epochSql ResolutionMillis == "pg_catalog.floor(pg_catalog.timestamptz_send(x__1)::int8 * 0.001)::int8 + 946684800000")
   , ("plusMillis at another type is no function", case resolveCompute spellR layoutR Desc.Ast.FnPlusMillis [TyTimestamp, TyText] of
       Missing => True
+      Found _ => False)
+  , ("hex(bytea) is text", resolved (resolveCompute spellR layoutR Desc.Ast.FnHex [TyBytea]) (FnText HexBytes)
+      && sigReturn (scalarSig {r = R} (FnText HexBytes)) == TyText)
+  , ("hex(sha256) is text", resolved (resolveCompute spellR layoutR Desc.Ast.FnHex [TySha256]) (FnText HexSha256)
+      && sigReturn (scalarSig {r = R} (FnText HexSha256)) == TyText)
+  , ("hex(text) is no function", case resolveCompute spellR layoutR Desc.Ast.FnHex [TyText] of
+      Missing => True
+      Found _ => False)
+  , ("hex of two arguments is no function", case resolveCompute spellR layoutR Desc.Ast.FnHex [TyBytea, TyBytea] of
+      Missing => True
       Found _ => False) ]
   where
     resolved : Lookup (ScalarFn R) -> ScalarFn R -> Bool

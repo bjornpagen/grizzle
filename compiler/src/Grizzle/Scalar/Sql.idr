@@ -317,6 +317,8 @@ textSql Utf8Text [a] = help HelperUtf8Text [a]
 textSql FromBase64 [a] = done (cat FnDecode [a, text "base64"])
 textSql Sha256Text [a] = around (\e => cat FnSha256 [e]) (help HelperUtf8Bytes [a])
 textSql Sha256Bytes [a] = done (cat FnSha256 [a])
+textSql HexBytes [a] = done (cat FnEncode [a, text "hex"])
+textSql HexSha256 [a] = done (cat FnEncode [a, text "hex"])
 
 searchSql : {0 ar : Nat} -> (op : SearchOp) -> SearchConfig -> Vect (searchArity op) (SqlExpr ar NotNull) -> SqlExpr ar NotNull
 searchSql TextDocument c [a] = cat FnToTsvector [regconfig c, a]

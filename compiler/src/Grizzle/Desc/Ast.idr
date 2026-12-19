@@ -518,7 +518,7 @@ data ComputeFn
   | FnWebsearchRankCd | FnPlainRankCd | FnUnion | FnIntersection | FnDifference | FnCardinality | FnSubset | FnDisjoint
   | FnSingleton | FnNetWithin | FnNetStrictlyWithin | FnNetContains | FnNetStrictlyContains | FnNetOverlaps | FnWall
   | FnEpoch Resolution | FnEpochDay | FnDateOfEpochDay | FnPointIn | FnAllen | FnRangeOf | FnPlusMillis | FnUtcHour
-  | FnFramedSha256 | FnShard | FnSumDigest | FnHmacSha256
+  | FnFramedSha256 | FnShard | FnSumDigest | FnHmacSha256 | FnHex
 
 public export
 computeFns : List ComputeFn
@@ -532,7 +532,7 @@ computeFns =
   , FnWebsearchRankCd, FnPlainRankCd, FnUnion, FnIntersection, FnDifference, FnCardinality, FnSubset, FnDisjoint
   , FnSingleton, FnNetWithin, FnNetStrictlyWithin, FnNetContains, FnNetStrictlyContains, FnNetOverlaps, FnWall
   , FnEpoch ResolutionMicros, FnEpoch ResolutionMillis, FnEpochDay, FnDateOfEpochDay, FnPointIn, FnAllen, FnRangeOf
-  , FnPlusMillis, FnUtcHour, FnFramedSha256, FnShard, FnSumDigest, FnHmacSha256 ]
+  , FnPlusMillis, FnUtcHour, FnFramedSha256, FnShard, FnSumDigest, FnHmacSha256, FnHex ]
 
 public export
 data Direction = Ascending | Descending

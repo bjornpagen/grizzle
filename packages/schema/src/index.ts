@@ -1705,6 +1705,14 @@ export const sha256Of = <V extends string = never>(
 ): Expr<Prim<"sha256">, NoInfer<V>> =>
 	fixed("sha256", sha256Ty, [[arg, typeof arg === "string" ? "text" : "poly"]])
 
+/**
+ * The lowercase hexadecimal text of bytes or a sha256 (`pg_catalog.encode(bytes, 'hex')`): two `[0-9a-f]` digits per
+ * byte, independent of the session's `bytea_output`.
+ */
+export const hex = <V extends string = never>(
+	arg: Term<Bytea | Prim<"sha256">, V>
+): Expr<Text, NoInfer<V>> => fixed("hex", textTy, [[arg, "poly"]])
+
 type SearchFn<R extends Ty> = <V1 extends string = never, V2 extends string = never>(
 	document: Term<Search, V1>,
 	query: TextArg<V2>
@@ -1853,7 +1861,11 @@ export const allen = <
  * (`g.lt(g.cast(g.int8, lo), g.cast(g.int8, hi))`), or by hi being `g.add(lo, k)` of an integer literal k of at least
  * 1. Anywhere else the engine refuses it.
  */
-export const rangeOf = <E extends RangeEndpoint, V1 extends string = never, V2 extends string = never>(
+export const rangeOf = <
+	E extends RangeEndpoint,
+	V1 extends string = never,
+	V2 extends string = never
+>(
 	lo: Expr<E, V1>,
 	hi: Operand<NoInfer<E>, V2>
 ): Expr<RangeTy<E>, NoInfer<V1 | V2>> =>

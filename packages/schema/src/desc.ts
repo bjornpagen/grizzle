@@ -469,7 +469,9 @@ export type Value =
  * has no sumDigest), so two values have one image exactly where they are of one arm and every field is one value.
  * `hmacSha256(key, message)` is a bytea, RFC 2104's HMAC-SHA256 of the message under the key, each a bytea or a
  * text (its UTF-8): the SHA-256 of the key padded to 64 bytes (a key of more than 64 bytes its SHA-256 first) XOR
- * 0x5c repeated, then the SHA-256 of that key XOR 0x36 repeated and the message, 32 bytes.
+ * 0x5c repeated, then the SHA-256 of that key XOR 0x36 repeated and the message, 32 bytes. `hex(bytes)` is a text,
+ * the lowercase hexadecimal encoding of a bytea or a sha256 (`pg_catalog.encode(bytes, 'hex')`), independent of
+ * the session's `bytea_output`.
  */
 export const computeFns = [
 	"add",
@@ -553,7 +555,8 @@ export const computeFns = [
 	"framedSha256",
 	"shard",
 	"sumDigest",
-	"hmacSha256"
+	"hmacSha256",
+	"hex"
 ] as const
 export type ComputeFn = (typeof computeFns)[number]
 

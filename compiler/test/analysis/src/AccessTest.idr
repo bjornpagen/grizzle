@@ -818,6 +818,11 @@ accessProverRegressions pg =
       -- Positive: rangeOf(at, end) in projection guarded by at < end in selection
       queryRangeOfProj =
         "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"org\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Beat\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"args\":[{\"atom\":0,\"attribute\":\"at\",\"kind\":\"attribute\"},{\"atom\":0,\"attribute\":\"end\",\"kind\":\"attribute\"}],\"fn\":\"rangeOf\",\"kind\":\"compute\"}},\"name\":\"during\"}],\"selection\":[{\"kind\":\"compare\",\"left\":{\"arg\":{\"atom\":0,\"attribute\":\"at\",\"kind\":\"attribute\"},\"kind\":\"cast\",\"to\":{\"kind\":\"int8\"}},\"op\":\"lt\",\"right\":{\"arg\":{\"atom\":0,\"attribute\":\"end\",\"kind\":\"attribute\"},\"kind\":\"cast\",\"to\":{\"kind\":\"int8\"}}}]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
+      -- Positive: hex(sha256) and hex(bytea) in selection on claim-bound relation (leakproof)
+      blobRel = "{\"definition\":{\"attributes\":[{\"name\":\"digest\",\"type\":{\"kind\":\"sha256\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"org\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"raw\",\"type\":{\"bytes\":{\"kind\":\"unbounded\"},\"content\":{\"kind\":\"opaque\"},\"kind\":\"bytea\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"org\",\"digest\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Blob\"}"
+      blobScoped = "{\"principal\":\"actor\",\"relation\":\"Blob\",\"rows\":" ++ orgPred ++ "}"
+      queryHexInSel =
+        "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"org\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Blob\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"digest\",\"kind\":\"attribute\"}},\"name\":\"digest\"}],\"selection\":[{\"kind\":\"compare\",\"left\":{\"args\":[{\"atom\":0,\"attribute\":\"digest\",\"kind\":\"attribute\"}],\"fn\":\"hex\",\"kind\":\"compute\"},\"op\":\"eq\",\"right\":{\"args\":[{\"atom\":0,\"attribute\":\"raw\",\"kind\":\"attribute\"}],\"fn\":\"hex\",\"kind\":\"compute\"}}]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
       -- Positive: raising int8 add ONLY in root projection (surviving rows only)
       queryRaisingProjOnly =
         "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"org\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Span\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"args\":[{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"},{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}],\"fn\":\"add\",\"kind\":\"compute\"}},\"name\":\"doubled\"}],\"selection\":[]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
@@ -942,6 +947,9 @@ accessProverRegressions pg =
   ++ checkAccess "Fix 4 positive E: rangeOf(at, end) in projection guarded by at < end in selection"
     (schemaWith "" clockRefs "" beatRel beatScoped "" "\"q\"" queryRangeOfProj "" "")
     (expectAdmitted "Fix 4 positive E: rangeOf(at, end) in projection guarded by at < end in selection")
+  ++ checkAccess "Fix 4 positive H: hex(sha256) and hex(bytea) in selection on claim-bound relation"
+    (schemaWith "" "" "" blobRel blobScoped "" "\"q\"" queryHexInSel "" "")
+    (expectAdmitted "Fix 4 positive H: hex(sha256) and hex(bytea) in selection on claim-bound relation")
   ++ checkAccess "Fix 4 positive F: raising int8 add only in root projection"
     (schemaWith "" "" "" spanRel spanScoped "" "\"q\"" queryRaisingProjOnly "" "")
     (expectAdmitted "Fix 4 positive F: raising int8 add only in root projection")

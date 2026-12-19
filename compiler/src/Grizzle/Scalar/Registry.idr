@@ -43,7 +43,7 @@ public export
 data TextOp
   = CharLength | OctetLength | Utf16Length | Concat | StartsWith | EndsWith | Contains | Translate
   | LowerAscii | Lowercase | Collapse | ResolveReference | CutBefore | CutFrom | Trim | Replace | IsXsdPattern
-  | ParseFloat8 | ParseNumeric | Utf8Text | FromBase64 | Sha256Text | Sha256Bytes
+  | ParseFloat8 | ParseNumeric | Utf8Text | FromBase64 | Sha256Text | Sha256Bytes | HexBytes | HexSha256
 
 ||| Text search, under one regconfig (Types' SearchConfig) so each function is IMMUTABLE.
 public export
@@ -453,6 +453,8 @@ textArity Utf8Text = 1
 textArity FromBase64 = 1
 textArity Sha256Text = 1
 textArity Sha256Bytes = 1
+textArity HexBytes = 1
+textArity HexSha256 = 1
 textArity Translate = 3
 textArity Replace = 3
 textArity _ = 2
@@ -624,6 +626,8 @@ textSig Utf8Text = MkScalarSig [TyBytea] TyText
 textSig FromBase64 = MkScalarSig [TyText] TyBytea
 textSig Sha256Text = MkScalarSig [TyText] TySha256
 textSig Sha256Bytes = MkScalarSig [TyBytea] TySha256
+textSig HexBytes = MkScalarSig [TyBytea] TyText
+textSig HexSha256 = MkScalarSig [TySha256] TyText
 
 public export
 searchSig : (op : SearchOp) -> SearchConfig -> (ScalarSig r) (searchArity op)
@@ -1035,6 +1039,8 @@ fnLeakproof _ (FnText LowerAscii) = IsLeakproof
 fnLeakproof _ (FnText Lowercase) = IsLeakproof
 fnLeakproof _ (FnText Trim) = IsLeakproof
 fnLeakproof _ (FnText Sha256Bytes) = IsLeakproof
+fnLeakproof _ (FnText HexBytes) = IsLeakproof
+fnLeakproof _ (FnText HexSha256) = IsLeakproof
 fnLeakproof _ (FnTime Wall) = IsLeakproof
 fnLeakproof _ (FnTime (Epoch ResolutionMillis)) = IsLeakproof
 fnLeakproof _ (FnTime EpochDay) = IsLeakproof
@@ -1117,6 +1123,8 @@ textKey Utf8Text = "utf8Text"
 textKey FromBase64 = "fromBase64"
 textKey Sha256Text = "sha256Text"
 textKey Sha256Bytes = "sha256Bytes"
+textKey HexBytes = "hexBytes"
+textKey HexSha256 = "hexSha256"
 
 searchKey : SearchOp -> String
 searchKey TextDocument = "textDocument"
@@ -1259,6 +1267,8 @@ textRank Utf8Text = 20
 textRank FromBase64 = 21
 textRank Sha256Text = 22
 textRank Sha256Bytes = 23
+textRank HexBytes = 24
+textRank HexSha256 = 25
 
 searchRank : SearchOp -> Nat
 searchRank TextDocument = 0
