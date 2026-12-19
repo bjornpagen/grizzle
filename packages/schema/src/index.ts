@@ -704,11 +704,16 @@ export const range = <E extends RangeEndpoint>(
 /** A pgvector vector of `dimensions` dimensions, its count in its tag, so cosineDistance takes two of one count. */
 export const vector = <const N extends number>(
 	dimensions: N
-): FieldType<readonly ["vector", N]> => ({
-	ty: ["vector", dimensions],
-	type: () => ({ kind: "vector", dimensions }),
-	refusals: []
-})
+): Typed<readonly ["vector", N], string> => {
+	const ty: readonly ["vector", N] = ["vector", dimensions]
+	const type = (): D.Type => ({ kind: "vector", dimensions })
+	return {
+		ty,
+		type,
+		refusals: [],
+		of: (value) => valued({ ty, type }, () => ({ kind: "typed", type: type(), text: value }), [])
+	}
+}
 
 export type Search = Prim<"search">
 
@@ -1927,8 +1932,8 @@ export const cosineDistance = <
 	V1 extends string = never,
 	V2 extends string = never
 >(
-	a: Expr<readonly ["vector", N], V1>,
-	b: Expr<readonly ["vector", NoInfer<N>], V2>
+	a: Term<readonly ["vector", N], V1>,
+	b: Term<readonly ["vector", NoInfer<N>], V2>
 ): Expr<Prim<"float8">, NoInfer<V1 | V2>> =>
 	fixed("cosineDistance", float8Ty, [
 		[a, "poly"],

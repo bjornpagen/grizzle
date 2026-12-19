@@ -134,6 +134,52 @@ export const aPgVectorRoundTripsAcrossTextBinaryCopyAndJsonWithFloat32Precision 
 				)
 				assert.equal(copied.tag, "Encoded", "kit.copy vector")
 
+				type VecArm = { readonly tag: "empty" } | { readonly tag: "held"; readonly v: VectorInput }
+				const armRows: ReadonlyArray<VecArm> = [{ tag: "empty" }, { tag: "held", v: input }]
+				const copyArmText = kit.copy(
+					[armRows],
+					(doc) => doc,
+					["payload"],
+					budget,
+					(row, k, p) => [
+						k.armField(row, "held", 25, (a, c2) => c2.vectorText(a.v, dims, Arr.append(p, "v")))
+					]
+				)
+				assert.equal(copyArmText.tag, "Encoded", "kit.copy armField vectorText")
+				if (copyArmText.tag === "Encoded") {
+					const chunks = Arr.fromIterable(copyArmText.value)
+					const emptyTuple = chunks[1]
+					const heldTuple = chunks[2]
+					assert.ok(emptyTuple !== undefined && heldTuple !== undefined, "two copied tuples")
+					const firstFieldPayloadOffset = 31
+					const emptyArr = emptyTuple.subarray(firstFieldPayloadOffset)
+					const heldArr = heldTuple.subarray(firstFieldPayloadOffset)
+					assert.deepEqual(emptyArr, wire.writeArray([], 25), "inactive arm writes empty text[]")
+					assert.deepEqual(
+						heldArr,
+						wire.writeArray([wire.writeText(expectedText)], 25),
+						"active arm writes UTF-8 vector literal in text[] (OID 25)"
+					)
+				}
+
+				const heldOnlyRows: ReadonlyArray<VecArm> = [{ tag: "held", v: input }]
+				const copyArmNonZero = kit.copy(
+					[heldOnlyRows],
+					(doc) => doc,
+					["payload"],
+					budget,
+					(row, k, p) => [
+						k.armField(row, "held", 25, (a, c2) =>
+							c2.vectorNonZeroText(a.v, dims, Arr.append(p, "v"))
+						)
+					]
+				)
+				assert.equal(
+					copyArmNonZero.tag,
+					zero ? "InputRefused" : "Encoded",
+					"kit.copy armField vectorNonZeroText matches NonZeroVectors"
+				)
+
 				const jsonValue = json.of.vector(input)
 				const reparsed = readJson(writeJson(jsonValue))
 				assert.equal(reparsed.tag, "Read", "json vector prints and reads back")
@@ -282,6 +328,21 @@ export const invalidVectorInputsAndMalformedWireValuesAreRefusedClosed = propert
 					).tag,
 					"InputRefused",
 					"copy refuses dimension mismatch"
+				)
+				assert.equal(
+					kit.copy(
+						[[{ tag: "held" as const, v: wrongVec }]],
+						(d) => d,
+						["payload"],
+						budget,
+						(row, k, p) => [
+							k.armField(row, "held", 25, (a, c2) =>
+								c2.vectorNonZeroText(a.v, sample.dims, Arr.append(p, "v"))
+							)
+						]
+					).tag,
+					"InputRefused",
+					"copy armField vectorNonZeroText refuses dimension mismatch"
 				)
 				assert.equal(
 					json.decode(budget, (j) =>

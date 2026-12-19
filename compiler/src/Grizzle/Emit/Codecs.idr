@@ -521,6 +521,24 @@ copyScalar w v p = case scalarCall {k = CopyKit} w of
     fixedSpelling TagMoney = SpellMoney
     fixedSpelling TagSha256 = SpellSha256
 
+||| Where a COPY value goes: a stage table's own column (a vector in pgvector's binary `vector_recv` form), or an
+||| element of a staged sum arm's array column (a vector as UTF-8 `[x1,x2,...]` text inside a `text[]` array, because
+||| pgvector's extension OID is not fixed across databases).
+public export
+data CopySite : Type where
+  AsColumn   : CopySite
+  InArmArray : CopySite
+
+||| A COPY scalar's check and binary form at `site`: top-level columns write vectors in pgvector binary `vector_recv`
+||| form (`copyScalar`), while sum arm array elements write vectors as UTF-8 `[x1,x2,...]` text for the staged `text[]`
+||| column (`c.vectorText` / `c.vectorNonZeroText`).
+public export
+copyScalarAt : CopySite -> ScalarWire -> TsExpr -> MemberPath -> Outcome TsExpr
+copyScalarAt InArmArray (DomainOf _ w) v p = copyScalarAt InArmArray w v p
+copyScalarAt InArmArray (VectorOf dims _ AnyVector) v p = Done (EKit MVectorText [v, EInteger (cast dims), pathExpr p])
+copyScalarAt InArmArray (VectorOf dims _ NonZeroVector) v p = Done (EKit MVectorNonZeroText [v, EInteger (cast dims), pathExpr p])
+copyScalarAt _ w v p = copyScalar w v p
+
 mutual
   ||| One member's check and parameter text on an encoder's kit: a scalar's (`writeScalar`), but bytes and a digest
   ||| inside a literal are their `\\x` text (`c.byteaText`, `c.sha256Text`). A composite is the literal of its fields'
@@ -768,7 +786,7 @@ copyEncoder maxBytes member cs =
     at : List PropKey -> MemberPath
     at ks = Under (param PPath) ks
     element : ElementWire -> TsExpr -> MemberPath -> Outcome TsExpr
-    element (ElementScalar w) v p = copyScalar w v p
+    element (ElementScalar w) v p = copyScalarAt InArmArray w v p
     element (ElementHandle hs) v p = Done (EKit {k = CopyKit} MHandle [v, handleCodes hs, pathExpr p])
     cell : CopyCell -> Outcome TsExpr
     cell (CopyScalar k w) = copyScalar w (EProp (local PElem) k) (at [k])

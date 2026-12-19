@@ -49,6 +49,10 @@ const digestRefVal = g.typed(
 	"\\x0000000000000000000000000000000000000000000000000000000000000000"
 )
 const bytesRefVal = BytesRef.of("\\x000fff")
+const Emb3 = g.refinement("Emb3", g.vector(3))
+const Near3 = g.checkedRefinement("Near3", g.vector(3), (v) =>
+	g.lt(g.cosineDistance(v, g.vector(3).of("[1,0,0]")), g.float8.of("0.5"))
+)
 
 declare const va: g.Expr<g.Prim<"int4">, "a.x">
 declare const vb: g.Expr<readonly ["refinement", "Score", g.Prim<"int4">], "b.y">
@@ -88,6 +92,10 @@ export const accepted = {
 	refinedVariables: g.gt(vb, vb) satisfies g.Expr<Bool, "b.y">,
 	text: g.charLength(g.concat(txt, "y")) satisfies g.Expr<g.Prim<"int4">, never>,
 	distance: g.cosineDistance(v3, v3) satisfies g.Expr<g.Prim<"float8">, never>,
+	distanceRefined: g.cosineDistance(Emb3.of("[1,0,0]"), Near3.of("[1,0,0]")) satisfies g.Expr<
+		g.Prim<"float8">,
+		never
+	>,
 	pointIn: g.pointIn(Moment.of("2026-01-15 00:00:00+00"), during) satisfies g.Expr<Bool, never>,
 	leastAtBase: g.least(sc, sc) satisfies g.Expr<g.Prim<"int4">, never>,
 	listed: g.isIn(i4, [1n, g.int4.of(2n)]) satisfies g.Expr<Bool, never>,
@@ -129,6 +137,8 @@ export const refused = {
 	unorderedRefinement: g.lt(Hue.of("red"), Hue.of("blue")),
 	// @ts-expect-error vectors of two dimension counts
 	dimensions: g.cosineDistance(v3, v4),
+	// @ts-expect-error refined vector and vector of two dimension counts
+	refinedVectorDimensions: g.cosineDistance(Emb3.of("[1,0,0]"), v4),
 	// @ts-expect-error a float's `=` is no identity (-0 = 0)
 	floatEquality: g.eq(g.float8.of("1"), g.float8.of("2")),
 	// @ts-expect-error no range type of text

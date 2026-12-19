@@ -997,6 +997,18 @@ export interface CopyCheck {
 		dimensions: number,
 		path: ReadonlyArray<string>
 	) => Uint8Array
+	/** A pgvector `vector(dimensions)` as UTF-8 text (`[x1,x2,...]`) for a staged sum arm's `text[]` column. */
+	readonly vectorText: (
+		value: wire.VectorInput,
+		dimensions: number,
+		path: ReadonlyArray<string>
+	) => Uint8Array
+	/** A non-zero pgvector `vector(dimensions)` (`NonZeroVectors`) as UTF-8 text (`[x1,x2,...]`) for a staged sum arm's `text[]` column. */
+	readonly vectorNonZeroText: (
+		value: wire.VectorInput,
+		dimensions: number,
+		path: ReadonlyArray<string>
+	) => Uint8Array
 	/** An enumeration's handle as its code's int2, refused unless one of `codes`' keys (a sum's tag is its tags' handle). */
 	readonly handle: (
 		value: string,
@@ -1047,6 +1059,10 @@ const copyCheckWithin = (budget: { spent: number; readonly max: number }): CopyC
 		vector: (value, dimensions, path) => wire.writeVector(v.vector(value, dimensions, path)),
 		vectorNonZero: (value, dimensions, path) =>
 			wire.writeVector(v.vectorNonZero(value, dimensions, path)),
+		vectorText: (value, dimensions, path) =>
+			wire.writeText(wire.vectorLiteral(v.vector(value, dimensions, path))),
+		vectorNonZeroText: (value, dimensions, path) =>
+			wire.writeText(wire.vectorLiteral(v.vectorNonZero(value, dimensions, path))),
 		handle: (value, codes, path) =>
 			Option.match(Rec.get(codes, value), {
 				onNone: () => refuse(path, "one of its enumeration's handles"),

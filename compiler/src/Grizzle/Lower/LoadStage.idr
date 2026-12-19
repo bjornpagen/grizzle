@@ -113,32 +113,46 @@ refuseNoBinary at render col t =
   let colNames = case mkName (identText col) of { IsName n => [n]; EmptyName => [] } in
   Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented (CopiedWithoutBinaryForm (Grizzle.Schema.Names.spellIn render.catSpell t) colNames))) [])
 
--- Whether a root-level staged scalar type has a binary COPY form on CopyCheck (inet, cidr and money have none; a
--- root-level vector streams via CopyCheck's binary vector writer).
-checkTopBinary : JsonPath -> CatalogRender r -> SqlIdent -> ScalarTy r -> Outcome ()
-checkTopBinary at render col t = case t of
+-- Whether a staged scalar type has a binary COPY form on CopyCheck (inet, cidr and money have none; a root-level
+-- vector streams via CopyCheck's binary vector writer, and a sum arm's vector stages as text[] cast back to vector(d)).
+checkCopyBinary : JsonPath -> CatalogRender r -> SqlIdent -> ScalarTy r -> Outcome ()
+checkCopyBinary at render col t = case t of
   TyInet => refuseNoBinary at render col t
   TyCidr => refuseNoBinary at render col t
   TyMoney => refuseNoBinary at render col t
   _ => Done ()
 
--- Whether a sum arm field's base type has a binary array COPY form (in addition to inet, cidr and money, a vector has
--- no fixed built-in PostgreSQL element OID for binary array COPY).
-checkArmBinary : JsonPath -> CatalogRender r -> SqlIdent -> ScalarTy r -> Outcome ()
-checkArmBinary at render col t = case t of
-  TyVector _ _ => refuseNoBinary at render col t
-  other => checkTopBinary at render col other
+-- How one field of a sum arm is staged in its array column and read back into the arm's composite:
+-- - DirectArmField t: staged as `t[]` (fixed built-in element OID), read straight as `u.c__<i>`;
+-- - VectorArmField d: staged as `text[]` (fixed built-in TEXTOID = 25, because pgvector's `vector` is an extension
+--   type without a fixed built-in element OID for binary array COPY), read back as
+--   `(u.c__<i>)::__grizzle__shared__extensions.vector(d)` via PostgreSQL's explicit I/O cast (`vector_in`, exact
+--   IEEE-754 binary32 round-trip).
+data StagedArmField : Type where
+  DirectArmField : SqlType -> StagedArmField
+  VectorArmField : (dimensions : Bits32) -> StagedArmField
 
--- A sum field's base SQL type: a refinement's base, an enumeration's code; a sum nested in an arm, or a type without a
--- binary array COPY form, is refused here.
-fieldBase : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> JsonPath -> SqlIdent -> ScalarTy (rosterOf (envOf cs)) -> Outcome SqlType
-fieldBase cs render at col t = case t of
-  TyRefinement d =>
-    let baseTy = refinementBaseTy cs (MkDecl d) in
-    andThen (checkArmBinary at render col baseTy) (\() => Done (sqlTypeOf render.catSpell render.sqlNames baseTy))
-  TyEnum _ => Done (TyBuiltin TInt2)
+stagedElementType : StagedArmField -> SqlType
+stagedElementType (DirectArmField t) = t
+stagedElementType (VectorArmField _) = TyBuiltin TText
+
+readArmElement : SqlIdent -> SqlIdent -> StagedArmField -> SqlExpr 0 NotNull
+readArmElement u col (DirectArmField _) = ECol u col
+readArmElement u col (VectorArmField d) = ECast (ECol u col) (TyVector d)
+
+-- How a sum field is staged: a refinement at its base, an enumeration at its int2 code, a vector (bare or refined) as
+-- text[] cast back to vector(d); a sum nested in an arm, or a type without a binary COPY form, is refused here.
+fieldStaging : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> JsonPath -> SqlIdent
+            -> ScalarTy (rosterOf (envOf cs)) -> Outcome StagedArmField
+fieldStaging cs render at col t = case t of
+  TyRefinement d => scalarStaging (refinementBaseTy cs (MkDecl d))
+  TyEnum _ => Done (DirectArmField (TyBuiltin TInt2))
   TySum _ => Refused (MkNonEmpty (MkRefusal (InDescription at) (NotImplemented (CopiedNonScalar WireNestedSum (identText col)))) [])
-  other => andThen (checkArmBinary at render col other) (\() => Done (sqlTypeOf render.catSpell render.sqlNames other))
+  other => scalarStaging other
+  where
+    scalarStaging : ScalarTy (rosterOf (envOf cs)) -> Outcome StagedArmField
+    scalarStaging (TyVector d _) = Done (VectorArmField d)
+    scalarStaging s = andThen (checkCopyBinary at render col s) (\() => Done (DirectArmField (sqlTypeOf render.catSpell render.sqlNames s)))
 
 -- The checks of a named domain, from the installation's objects.
 checksOf : List DomainObj -> QualIdent -> List NamedCheck
@@ -158,7 +172,7 @@ sumStaged : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> List 
 sumStaged cs render domains sumObjs at name c next =
   let tagCol = spell (FenceColumn (cast next)) in
   andThen (slotsFrom (S next) (slots c)) (\(armCols, after) =>
-    let columns = (tagCol, TyBuiltin TInt2) :: concatMap (\(_, fs) => map (\(n, t, _) => (n, TyArray t)) fs) armCols
+    let columns = (tagCol, TyBuiltin TInt2) :: concatMap (\(_, fs) => map (\(n, sf, _) => (n, TyArray (stagedElementType sf))) fs) armCols
         tagChecks = checksOf domains c.tagDomain
         armsChecks = concatMap (\o => case o of { SumDomain d => if d.name == c.domain then d.checks else []; _ => [] }) sumObjs
         attr = \a =>
@@ -170,27 +184,28 @@ sumStaged cs render domains sumObjs at name c next =
           in StagedSum (ECast raw (TyNamed c.domain)) (map (\k => (c.tagDomain, k.name, checkExpr tagged k.pred)) tagChecks ++ own)
     in Done (MkStagedColumns columns attr, after))
   where
-    -- each arm with fields: its slot's composite and its fields' staged columns (name, base type, field index)
-    slotsFrom : Nat -> List (ArmSlot (rosterOf (envOf cs))) -> Outcome (List (QualIdent, List (SqlIdent, SqlType, Nat)), Nat)
+    -- each arm with fields: its slot's composite and its fields' staged columns (name, staging, field index)
+    slotsFrom : Nat -> List (ArmSlot (rosterOf (envOf cs))) -> Outcome (List (QualIdent, List (SqlIdent, StagedArmField, Nat)), Nat)
     slotsFrom k [] = Done ([], k)
     slotsFrom k (s :: rest) =
       andThen (fieldsFrom k 0 (neToList s.fields)) (\(fs, k') =>
         mapOutcome (\(more, k'') => ((s.composite, fs) :: more, k'')) (slotsFrom k' rest))
       where
-        fieldsFrom : Nat -> Nat -> List (Name, Typed (rosterOf (envOf cs))) -> Outcome (List (SqlIdent, SqlType, Nat), Nat)
+        fieldsFrom : Nat -> Nat -> List (Name, Typed (rosterOf (envOf cs))) -> Outcome (List (SqlIdent, StagedArmField, Nat), Nat)
         fieldsFrom j _ [] = Done ([], j)
         fieldsFrom j i ((_, t) :: more) =
-          andThen (fieldBase cs render at name t.ty) (\b =>
-            mapOutcome (\(xs, j') => ((spell (FenceColumn (cast j)), b, i) :: xs, j')) (fieldsFrom (S j) (S i) more))
+          andThen (fieldStaging cs render at name t.ty) (\sf =>
+            mapOutcome (\(xs, j') => ((spell (FenceColumn (cast j)), sf, i) :: xs, j')) (fieldsFrom (S j) (S i) more))
     -- an arm's array, rebuilt from its fields' staged arrays zipped (unnest pads the shorter with NULL, so the arm's
     -- check sees every element count and every absent field): ARRAY(SELECT ROW(u.c__0, …)::<arm> FROM unnest(…) AS u)
-    armArray : SqlIdent -> (QualIdent, List (SqlIdent, SqlType, Nat)) -> SqlExpr 0 NotNull
+    armArray : SqlIdent -> (QualIdent, List (SqlIdent, StagedArmField, Nat)) -> SqlExpr 0 NotNull
     armArray a (comp, fs) = case fs of
       [] => EArray (TyNamed comp) []
-      ((n0, _, _) :: rest) =>
+      ((n0, sf0, i0) :: rest) =>
         let u = spell (LowerAlias 40)
             outs = map (\(_, _, i) => spell (FenceColumn (cast i))) fs
-            row = ECast (ERow (ECol u (spell (FenceColumn 0)) ::: map (\(_, _, i) => ECol u (spell (FenceColumn (cast i)))) (drop 1 fs))) (TyNamed comp)
+            readAt = \(_, sf, i) => readArmElement u (spell (FenceColumn (cast i))) sf
+            row = ECast (ERow (readArmElement u (spell (FenceColumn (cast i0))) sf0 ::: map readAt rest)) (TyNamed comp)
         in EArraySubquery (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr row DerivedLabel ::: [])
              [FromUnnest (ECol a n0 ::: map (\(n, _, _) => ECol a n) rest) u (FnCols outs)] NoWhere [] NoHaving)) [] NoLimit NoOffset)
 
@@ -201,7 +216,7 @@ attrStaged cs render domains sumObjs cells at a next = andThen (attrCol a) (\col
   TyRefinement d =>
     andThen (domainOf (sqlTypeOf render.catSpell render.sqlNames a.attributeTy)) (\dom =>
       let baseTy = refinementBaseTy cs (MkDecl d) in
-      andThen (checkTopBinary at render col baseTy) (\() =>
+      andThen (checkCopyBinary at render col baseTy) (\() =>
         let base = sqlTypeOf render.catSpell render.sqlNames baseTy in
         Done (MkStagedColumns [(col, base)] (\al => StagedDomain (ECol al col) dom), next)))
   TyEnum _ =>
@@ -211,7 +226,7 @@ attrStaged cs render domains sumObjs cells at a next = andThen (attrCol a) (\col
     Found c => sumStaged cs render domains sumObjs at col c next
     Missing => ice (Missed (LookupDecl (MkDeclPath DeclSum (render.catSpell.slotName d))))
   other =>
-    andThen (checkTopBinary at render col other) (\() =>
+    andThen (checkCopyBinary at render col other) (\() =>
       Done (MkStagedColumns [(col, sqlTypeOf render.catSpell render.sqlNames other)] (\al => StagedBuiltin (ECol al col)), next)))
 
 -- Every attribute of a heading staged, in heading order.

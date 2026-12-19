@@ -83,6 +83,16 @@ vectorNonZeroParam = Refl
       = Done (EKit {k = CopyKit} MVectorNonZero [local PValue, EInteger 1536, EArray [EString "e"]]) )
 vectorCopyScalar = (Refl, Refl)
 
+0 vectorCopyScalarAtArm :
+  (dom : DomainRef) ->
+  ( copyScalarAt InArmArray (VectorOf 1536 Refl AnyVector) (local PValue) (Static ["e"])
+      = Done (EKit MVectorText [local PValue, EInteger 1536, EArray [EString "e"]])
+  , copyScalarAt InArmArray (VectorOf 1536 Refl NonZeroVector) (local PValue) (Static ["e"])
+      = Done (EKit MVectorNonZeroText [local PValue, EInteger 1536, EArray [EString "e"]])
+  , copyScalarAt InArmArray (DomainOf dom (VectorOf 4 Refl NonZeroVector)) (local PValue) (Static ["e"])
+      = Done (EKit MVectorNonZeroText [local PValue, EInteger 4, EArray [EString "e"]]) )
+vectorCopyScalarAtArm _ = (Refl, Refl, Refl)
+
 0 vectorJsonCheck :
   ( writeScalar JsonKit JsonNotCopy (VectorOf 1536 Refl AnyVector) (local PValue) (Static ["e"])
       = EKit {k = JsonKit} MVector [local PValue, EInteger 1536, EArray [EString "e"]]

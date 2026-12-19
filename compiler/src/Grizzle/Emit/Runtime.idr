@@ -330,7 +330,13 @@ data Method : Kit -> Nat -> Type where
   MHandle     : Method k 3
   ||| `c.armField(value, tag, oid, element)`: a staged array of a sum's arm field, its one element `element(arm, c)` where
   ||| the value is in the arm `tag`, else empty, of the built-in type `oid`.
-  MArmField   : Method CopyKit 4
+  MArmField          : Method CopyKit 4
+  ||| `c.vectorText(value, dimensions, path)`: a pgvector `vector(dimensions)` as UTF-8 text (`[x1,x2,...]`) for a
+  ||| staged sum arm's `text[]` column (where pgvector's extension OID is not fixed across databases).
+  MVectorText        : Method CopyKit 3
+  ||| `c.vectorNonZeroText(value, dimensions, path)`: a non-zero pgvector `vector(dimensions)` (`NonZeroVectors`) as
+  ||| UTF-8 text (`[x1,x2,...]`) for a staged sum arm's `text[]` column.
+  MVectorNonZeroText : Method CopyKit 3
   ||| `c.byteaText(value, maxBytes, content, path)`: bytes inside a literal, as `\x` text.
   MByteaText  : Method EncodeKit 4
   ||| `c.sha256Text(value, path)`.
@@ -381,6 +387,8 @@ methodName MVector            = "vector"
 methodName MVectorNonZero     = "vectorNonZero"
 methodName MHandle            = "handle"
 methodName MArmField          = "armField"
+methodName MVectorText        = "vectorText"
+methodName MVectorNonZeroText = "vectorNonZeroText"
 methodName MByteaText         = "byteaText"
 methodName MSha256Text        = "sha256Text"
 methodName MRecord            = "record"
@@ -522,7 +530,7 @@ allMembers =
   , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, value NoParams, member KitDetailKeys
   , member DenFlow, member DenKind, member DenKindTyped, member DenBind, member DenBindExpected, member DenBindLoad ]
   ++ map (member . KitKeyPart) allRead ++ map (member . WireRead) allRead ++ map (member . JsonOf) allRead
-  ++ [method EncodeKit MHandle, method JsonKit MHandle, method CopyKit MHandle, method CopyKit MArmField]
+  ++ [method EncodeKit MHandle, method JsonKit MHandle, method CopyKit MHandle, method CopyKit MArmField, method CopyKit MVectorText, method CopyKit MVectorNonZeroText]
   ++ bounded EncodeKit ++ map (\t => method EncodeKit (MScalar t (EveryScalar EncodeNotCopy))) allFixed
   ++ bounded JsonKit ++ map (\t => method JsonKit (MScalar t (EveryScalar JsonNotCopy))) allFixed
   ++ bounded CopyKit ++ copyScalars
