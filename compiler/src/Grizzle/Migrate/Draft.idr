@@ -273,33 +273,66 @@ releasedOf prior goal =
       kept = keptRetained pool sources goal in
   filter (\o => not (memberMap o.key kept)) pool
 
--- Nominal indexes of the committed generation while it serves beside (`goal.retained` non-empty) whose owning table
--- stays in `next`: kept installed so the live serving generation and rollback image keep their exact index plans until
--- the following contraction retires the committed generation and drops them together with its old functions.
-keptIndexesOf : History Snapshot -> List StoredObject -> Target ev -> List StoredObject
-keptIndexesOf prior next goal = case goal.retained of
-  [] => []
-  _ :: _ =>
-    let kept = mapFromList (map (\k => (k, ())) (keptKeys goal))
-        nextNames = mapFromList (map (\o => (o.key, ())) next) in
-    filter (\o => case o.kind of
-                    KIndex => memberMap o.key kept && not (memberMap o.key nextNames) && all (\d => memberMap d nextNames) o.deps
-                    _ => False)
-           (previousObjects prior)
+-- Nominal indexes of the retained generation(s) while an open compatibility window stays open whose every dependency
+-- stays live: kept installed so the live serving generation and rollback image keep their exact index plans until
+-- `--contract` retires those generations and drops them together with their old functions.
+keptIndexesOf : TotalMap ObjKey () -> TotalMap ObjKey () -> List StoredObject -> List StoredObject
+keptIndexesOf kept liveNames =
+  filter (\o => case o.kind of
+                  KIndex => memberMap o.key kept && not (memberMap o.key liveNames) && all (\d => memberMap d liveNames) o.deps
+                  _ => False)
+
+-- Roles of the retained generation(s) while an open compatibility window stays open: kept installed so retained
+-- predecessor functions, views, grants, policies and memberships never lose a role they still depend on until
+-- `--contract` retires those generations.
+keptRolesOf : TotalMap ObjKey () -> TotalMap ObjKey () -> List StoredObject -> List StoredObject
+keptRolesOf kept liveNames =
+  filter (\o => case o.kind of
+                  KRole => memberMap o.key kept && not (memberMap o.key liveNames)
+                  _ => False)
+
+-- Access objects (grants, RLS policies, role memberships) of the retained generation(s) while an open compatibility
+-- window stays open whose every dependency stands in the post-migration catalog (`liveNames`): kept installed so
+-- retained predecessor functions (`w__*`, `a__*`, `j__*`, `m__*`), views and logins never lose a privilege, RLS
+-- policy or role membership during an expand-only rollout, and cleanly dropped once `--contract` closes the window
+-- or retires the predecessor generation.
+keptAccessOf : TotalMap ObjKey () -> TotalMap ObjKey () -> List StoredObject -> List StoredObject
+keptAccessOf kept liveNames =
+  filter (\o => case o.kind of
+                  KGrant      => keep o
+                  KPolicy     => keep o
+                  KMembership => keep o
+                  _ => False)
+  where
+    keep : StoredObject -> Bool
+    keep o = memberMap o.key kept && not (memberMap o.key liveNames) && all (\d => memberMap d liveNames) o.deps
 
 ||| The objects the installation holds after the migration: the target's, any previous published source views (and their
-||| publisher support objects) that other installations' committed objects still depend on, any nominal indexes the
-||| committed generation holds while it serves beside, the unnamed content-addressed ones the window keeps (the
-||| committed generation's own, while it serves beside), and every content-addressed table.
+||| publisher support objects) that other installations' committed objects still depend on, the unnamed content-addressed
+||| ones the window keeps (the committed generation's own, while it serves beside) and every content-addressed table,
+||| plus — while an open compatibility window stays open (`goal.retained` non-empty) — the retained generation(s)'
+||| nominal indexes, roles, grants, RLS policies and role memberships whose dependencies remain live.
 export
 nextObjects : History Snapshot -> Target ev -> List StoredObject
 nextObjects prior goal =
   let next = map storedOf (targetObjects goal)
       sources = keptSourcesOf prior next goal
-      indexes = keptIndexesOf prior next goal
       pool = retainedOf prior (next ++ sources)
-      kept = keptRetained pool sources goal in
-  next ++ sources ++ indexes ++ filter (\o => memberMap o.key kept) pool
+      kept = keptRetained pool sources goal
+      keptPool = filter (\o => memberMap o.key kept) pool
+      base = next ++ sources ++ keptPool in
+  case goal.retained of
+    [] => base
+    _ :: _ =>
+      let olds = previousObjects prior
+          keptMap = mapFromList (map (\k => (k, ())) (keptKeys goal))
+          baseNames = mapFromList (map (\o => (o.key, ())) base)
+          indexes = keptIndexesOf keptMap baseNames olds
+          roles = keptRolesOf keptMap baseNames olds
+          live = base ++ indexes ++ roles
+          liveNames = foldl (\m, o => insertMap o.key () m) baseNames (indexes ++ roles)
+          access = keptAccessOf keptMap liveNames olds in
+      live ++ access
 
 ||| Whether a target's write functions may serve beside its committed generation's: a fresh installation has none; an
 ||| installed one's recorded generation (the locks its deployed write functions take, stored in its snapshot, never

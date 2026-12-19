@@ -806,10 +806,10 @@ heldOf pg contract ps = case concatMap installed ps of
         let prevMap = case chainPrevious h of
               Fresh => emptyMap {k = ObjKey} {v = ()}
               Installed p => mapFromList (map (\o => (o.key, ())) (snapshotObjects p))
-            -- Without `--contract`, keep EVERY installed object of `s` (all previously kept content-addressed functions
-            -- and nominal indexes) so drafting during an open window is strictly expand-only. With `--contract`, keep
-            -- only `s`'s own objects (excluding objects carried forward from `chainPrevious`) so obsolete objects from
-            -- retired predecessors drop cleanly.
+            -- Without `--contract`, keep EVERY installed object of `s` (all previously kept content-addressed functions,
+            -- nominal indexes, roles, grants, RLS policies and role memberships) so drafting during an open window is
+            -- strictly expand-only. With `--contract`, keep only `s`'s own objects (excluding objects carried forward
+            -- from `chainPrevious`) so obsolete objects from retired predecessors drop cleanly.
             actualCommitted =
               if not contract then map (.key) (snapshotObjects s)
               else case snapshotWindow s of
