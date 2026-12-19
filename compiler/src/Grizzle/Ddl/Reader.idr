@@ -282,7 +282,7 @@ guardCall : {0 p : Nat} -> RootName -> SqlExpr p NotNull
 guardCall root = EFnCall (Installed (Named (guardName root))) []
 
 -- The schema of a consumer-local sum type, if `ty` is a `TySum`: `reader_owner` needs USAGE on that schema when
--- casting an imported sum column from the publisher's composite OID to the consumer's (`::text::<consumer_sum>`).
+-- declaring an imported SRF's `RETURNS TABLE` carrying that sum type.
 sumTypeSchemas : CatalogRender r -> NonEmpty (Attribute r) -> List SqlIdent
 sumTypeSchemas cat columns = concatMap one (neToList columns)
   where
@@ -317,23 +317,14 @@ constFilterSqls cat alias = gatherAll one
         (sqlLit cat.catSpell cat.sqlNames x.ty x.value)
 
 -- An entry's SELECT of `columns`, each labelled as its attribute, from `source` (alias catAlias 0), where the guard
--- and any constant policy equalities hold. When `castSums` holds (imported entries reading a publisher's composite OID
--- through `ImportsSchema`), `TySum` columns are cast through text (`::text::<consumer_sum>`) to the consumer's
--- identically shaped composite domain so PostgreSQL accepts both the SRF's `RETURNS TABLE` (`42P13`) and the
--- consumer's bare `ReaderBarrierView` while leaving non-sum columns uncast for B-tree index pushdown.
-entrySelectWith : Bool -> RootName -> CatalogRender r -> NonEmpty (Attribute r) -> (SqlIdent -> FromItem 0)
-               -> List (SqlExpr 0 NotNull) -> SelectStmt 0
-entrySelectWith castSums root cat columns source filters =
+-- and any constant policy equalities hold. Imported `TySum` columns are already projected at the consumer's own sum
+-- domain and codebook by `ConsumerBarrierView` (`Ddl.Published`), so every column is selected directly while
+-- preserving B-tree index pushdown.
+entrySelectFiltered : RootName -> CatalogRender r -> NonEmpty (Attribute r) -> (SqlIdent -> FromItem 0)
+                   -> List (SqlExpr 0 NotNull) -> SelectStmt 0
+entrySelectFiltered root cat columns source filters =
   let alias = catAlias cat 0
-      names = sqlNames cat
-      exprOf : Attribute r -> SqlExpr 0 NotNull
-      exprOf a =
-        let col = ECol alias (catAttribute cat (attributeName a)) in
-        if castSums then case attributeTy a of
-          TySum _ => ECast (ECast col (TyBuiltin TText)) (sqlTypeOf cat.catSpell names (attributeTy a))
-          _ => col
-        else col
-      items = neMap (\a => SelectExpr (exprOf a) (Labelled (catAttribute cat (attributeName a)))) columns
+      items = neMap (\a => SelectExpr (ECol alias (catAttribute cat (attributeName a))) (Labelled (catAttribute cat (attributeName a)))) columns
   in MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (toList1 items) [source alias]
                        (WhereExpr (Holds (guardCall root) ::: map Holds filters)) [] NoHaving))
                    [] NoLimit NoOffset
@@ -344,8 +335,7 @@ entrySelectWith castSums root cat columns source filters =
 -- An entry's SELECT of `columns`, each labelled as its attribute, from `source` (alias catAlias 0), every row, where the
 -- guard holds.
 entrySelect : RootName -> CatalogRender r -> NonEmpty (Attribute r) -> (SqlIdent -> FromItem 0) -> SelectStmt 0
-entrySelect root cat columns source = entrySelectWith False root cat columns source []
-
+entrySelect root cat columns source = entrySelectFiltered root cat columns source []
 nubSchemas : List SqlIdent -> List SqlIdent -> List SqlIdent
 nubSchemas _ [] = []
 nubSchemas seen (s :: ss) = if elem s seen then nubSchemas seen ss else s :: nubSchemas (s :: seen) ss
@@ -396,10 +386,10 @@ entryFunction ax advice root cat logins e =
               ++ map (\c => GrantSelect table c owner) (neToList cols) in
   andThen (constFilterSqls cat (catAlias cat 0) e.constFilters) $ \filters =>
   entryObject ax advice root cat logins (relationAt e.relation) e.principal (relationName e.relation) e.columns
-    (entrySelectWith False root cat e.columns (FromTable (Named table)) filters) reach
+    (entrySelectFiltered root cat e.columns (FromTable (Named table)) filters) reach
 
--- An imported relation's read function and view query: its columns from the consumer's ImportsSchema barrier view,
--- casting any `TySum` columns across the publisher/consumer composite-type OID boundary via `::text::<consumer_sum>`.
+-- An imported relation's read function and view query: its columns from the consumer's ImportsSchema barrier view
+-- (which already projects any imported `TySum` columns at the consumer's own sum domain and codebook).
 importedFunction : (0 ax : Holds AxNameDataLen) -> AdviceMode -> RootName -> CatalogRender r -> NonEmpty PsqlReader -> ImportedReaderEntry r -> Outcome BuiltEntry
 importedFunction ax advice root cat logins e =
   let owner = roleRef (ownerObj root)
@@ -409,7 +399,7 @@ importedFunction ax advice root cat logins e =
       reach = map (\s => GrantUsage s owner) usageSchemas
               ++ map (\c => GrantSelect e.barrierView c owner) (neToList cols) in
   entryObject ax advice root cat logins e.at e.principal e.relation e.columns
-    (entrySelectWith True root cat e.columns (FromTable (Named e.barrierView)) []) reach
+    (entrySelect root cat e.columns (FromTable (Named e.barrierView))) reach
 
 ||| A principal's released derived relation as Lower hands it to the surface: its principal and relation, its heading,
 ||| its planned read's gates and statement (Plan.Catalogue derivedReadEntry: the statement is reachable only beside its

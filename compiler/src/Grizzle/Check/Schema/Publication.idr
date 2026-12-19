@@ -64,8 +64,9 @@ needs TypeInferred = []
 depends : PublishedDomain k -> List Need
 depends (Refined r) = needs r.base ++ concatMap needs (checkTypes r.check)
 depends (Enumerated _) = []
-depends (Summed s) = concatMap (\a => concatMap (needs . (.type)) a.attributes ++
-                                        concatMap needs (checkTypes a.check)) (neToList s.arms)
+depends (Summed s) = (DeclEnumeration, s.tags)
+                     :: concatMap (\a => concatMap (needs . (.type)) a.attributes ++
+                                         concatMap needs (checkTypes a.check)) (neToList s.arms)
 
 canonical : PublishedDomain k -> Json
 canonical (Refined r) = encodeOut encodeKnot (SObj refinementObj) r

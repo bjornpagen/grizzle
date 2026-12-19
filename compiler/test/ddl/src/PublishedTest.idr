@@ -118,13 +118,57 @@ consumer root =
         ++ "\"source\":{\"definition\":{\"digest\":\"62bf8397d69e5277b89dc54e976d0819aca1ee7695197733088bc1b651e1c26b\",\"kind\":\"pinnedDigest\"},\"installation\":\"Qti\",\"publication\":\"items\",\"publicationSchema\":\"Qti\"}},"
         ++ "\"name\":\"Zone\"}],\"snapshots\":[],\"sums\":")
 
-installation : (0 pg : Pg19Assumed) -> String -> Either String CheckedInstallation
-installation pg text = case decodeInputBytes (bytesFromUtf8 (trim text)) of
+-- A publisher with a sum carrying an arm enum: PolicyTag(open, graded), Tier(standard, honors), Policy, PolicyRow.
+sumPublisher : String
+sumPublisher =
+  "{\"description\":{\"root\":\"Pub\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],"
+  ++ "\"enumerations\":[{\"name\":\"PolicyTag\",\"values\":{\"kind\":\"ordered\",\"values\":[\"open\",\"graded\"]}},"
+  ++ "{\"name\":\"Tier\",\"values\":{\"kind\":\"ordered\",\"values\":[\"standard\",\"honors\"]}}],"
+  ++ "\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Pub\",\"policies\":[],"
+  ++ "\"principals\":[],\"psqlLogins\":[],\"publications\":[{\"attributes\":[\"id\",\"policy\"],\"name\":\"policies\","
+  ++ "\"recipients\":[{\"installation\":\"Con\",\"principal\":\"visitor\"}],\"relation\":\"PolicyRow\"}],"
+  ++ "\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},"
+  ++ "\"writing\":{\"kind\":\"caller\"}},{\"name\":\"policy\",\"type\":{\"kind\":\"sum\",\"name\":\"Policy\"},\"writing\":{\"kind\":\"caller\"}}],"
+  ++ "\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"PolicyRow\"}],"
+  ++ "\"snapshots\":[],\"sums\":[{\"arms\":[{\"attributes\":[],\"check\":{\"kind\":\"none\"},\"tag\":\"open\"},"
+  ++ "{\"attributes\":[{\"name\":\"tier\",\"type\":{\"kind\":\"enum\",\"name\":\"Tier\",\"only\":{\"kind\":\"every\"}}}],"
+  ++ "\"check\":{\"kind\":\"none\"},\"tag\":\"graded\"}],\"name\":\"Policy\",\"tags\":\"PolicyTag\"}],\"updatePrograms\":[],\"watches\":[]}]},"
+  ++ "\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+
+-- A consumer importing Pub.policies with the given PolicyTag values list (ordered).
+sumConsumer : String -> String
+sumConsumer tagValues =
+  "{\"description\":{\"root\":\"Con\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],"
+  ++ "\"enumerations\":[{\"name\":\"PolicyTag\",\"values\":{\"kind\":\"ordered\",\"values\":[" ++ tagValues ++ "]}},"
+  ++ "{\"name\":\"Tier\",\"values\":{\"kind\":\"ordered\",\"values\":[\"standard\",\"honors\"]}}],"
+  ++ "\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Con\",\"policies\":[],"
+  ++ "\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"visitor\",\"opens\":[],\"reads\":[],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[]}],"
+  ++ "\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{"
+  ++ "\"heading\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"policy\",\"type\":{\"kind\":\"sum\",\"name\":\"Policy\"}}],"
+  ++ "\"key\":[\"id\"],\"kind\":\"imported\",\"source\":{\"definition\":{\"kind\":\"sameBundle\"},\"installation\":\"Pub\","
+  ++ "\"publication\":\"policies\",\"publicationSchema\":\"Pub\"}},\"name\":\"ImportedPolicy\"}],"
+  ++ "\"snapshots\":[],\"sums\":[{\"arms\":[{\"attributes\":[],\"check\":{\"kind\":\"none\"},\"tag\":\"open\"},"
+  ++ "{\"attributes\":[{\"name\":\"tier\",\"type\":{\"kind\":\"enum\",\"name\":\"Tier\",\"only\":{\"kind\":\"every\"}}}],"
+  ++ "\"check\":{\"kind\":\"none\"},\"tag\":\"graded\"}],\"name\":\"Policy\",\"tags\":\"PolicyTag\"}],\"updatePrograms\":[],\"watches\":[]}]},"
+  ++ "\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+
+-- Publisher history with retired slot 0 on both PolicyTag (open=1, graded=2) and Tier (standard=1, honors=2).
+shiftedPubCodebook : Codebook
+shiftedPubCodebook =
+  MkCodebook
+    [ MkEnumCodes (MkQualName (MkSchemaName "Pub") (userNameLit "PolicyTag")) Ordered [Retired, Live "open", Live "graded"]
+    , MkEnumCodes (MkQualName (MkSchemaName "Pub") (userNameLit "Tier")) Ordered [Retired, Live "standard", Live "honors"] ]
+
+installationWith : (0 pg : Pg19Assumed) -> History Codebook -> String -> Either String CheckedInstallation
+installationWith pg hist text = case decodeInputBytes (bytesFromUtf8 (trim text)) of
   NotDecoded (MkUnreadable _ _ m) => Left ("does not decode: " ++ m)
-  Decoded i => case (checkInstallation pg) Fresh authorsOnly i of
+  Decoded i => case (checkInstallation pg) hist authorsOnly i of
     Done c => Right c
     Refused (MkNonEmpty r _) => Left ("refused: " ++ refusalCode r)
     Internal ice => Left (renderDoc (iceDoc ice))
+
+installation : (0 pg : Pg19Assumed) -> String -> Either String CheckedInstallation
+installation pg = installationWith pg Fresh
 
 -- Each installation's objects of a checked bundle, by root.
 objectsOf : (0 pg : Pg19Assumed) -> List String -> Either String (List (String, List (DbObject Ev)))
@@ -132,7 +176,7 @@ objectsOf pg texts = case traverse (installation pg) texts of
   Left e => Left e
   Right [] => Left "no installation"
   Right (c :: cs) => case checkBundle (MkNonEmpty c cs) of
-    Bundled b => traverse (\(root, i) => case publishedObjects root (installationSchema i) [] (bundleContracts b) (bundleReferences b) of
+    Bundled b => traverse (\(root, i) => case publishedObjects root i (bundleMembers b) [] (bundleContracts b) (bundleReferences b) of
                             Done o => Right (identNameText root, o)
                             Refused (MkNonEmpty r _) => Left ("refused: " ++ refusalCode r)
                             Internal ice => Left (renderDoc (iceDoc ice))) (bundleMembers b)
@@ -218,14 +262,33 @@ checkPublished pg = do
   let one = objectsOf pg [publisher ["Wbr"], consumer "Wbr" e2e]
       two = objectsOf pg [publisher ["Web", "Wex"], consumer "Web" e2e, consumer "Wex" e2e]
       shared = objectsOf pg [twoPubsOnItem ["Wbr"], consumer "Wbr" e2e]
-  case (one, two, shared) of
-    (Right os, Right ts, Right ss) => do
+      shiftedSum = case (installationWith pg (Installed shiftedPubCodebook) sumPublisher,
+                         installationWith pg Fresh (sumConsumer "\"open\",\"graded\"")) of
+                     (Right pi, Right ci) => case checkBundle (MkNonEmpty pi [ci]) of
+                       Bundled b => traverse (\(root, i) => case publishedObjects root i (bundleMembers b) [] (bundleContracts b) (bundleReferences b) of
+                                               Done o => Right (identNameText root, o)
+                                               Refused (MkNonEmpty r _) => Left ("refused: " ++ refusalCode r)
+                                               Internal ice => Left (renderDoc (iceDoc ice))) (bundleMembers b)
+                       BundleRefused rs => Left ("bundle refused: " ++ joinBy "; " (map (\r => refusalCode r.refusal) (neToList rs)))
+                       BundleIce ice => Left (renderDoc (iceDoc ice))
+                     (Left e, _) => Left e
+                     (_, Left e) => Left e
+      reorderedTagRefused = case (installationWith pg Fresh sumPublisher,
+                                  installationWith pg Fresh (sumConsumer "\"graded\",\"open\"")) of
+                              (Right pi, Right ci) => case checkBundle (MkNonEmpty pi [ci]) of
+                                BundleRefused rs => any (\r => refusalCode r.refusal == "GZ1103") (neToList rs)
+                                _ => False
+                              _ => False
+  case (one, two, shared, shiftedSum) of
+    (Right os, Right ts, Right ss, Right sumOs) => do
       let qti = identLit (userNameLit "Qti")
           item = identLit (userNameLit "Item")
           qtiItem = spellIn (UserSchema qti) (UserRelation item)
           qtiPub = spell (PublisherRole qti)
           qtiObjs = concatMap (\(_, o) => o) (filter (\(r, _) => r == "Qti") os)
           sharedQtiObjs = concatMap (\(_, o) => o) (filter (\(r, _) => r == "Qti") ss)
+          conSumObjs = concatMap (\(_, o) => o) (filter (\(r, _) => r == "Con") sumOs)
+          conSumSql = joinBy "\n" (statements conSumObjs)
           wbr = identLit (userNameLit "Wbr")
           web = identLit (userNameLit "Web")
           wex = identLit (userNameLit "Wex")
@@ -249,15 +312,24 @@ checkPublished pg = do
             , ("a USAGE grant is given once per schema and role",
                 all (\(_, o) => let us = filter (isInfixOf " USAGE ") (grantsOf o) in length (nub us) == length us) ts)
             , ("each view is ordered after its owner and the grants its creation reads through: a source view after the publisher's grants, a barrier view after the offers to its import role",
-                ordered os)
+                ordered os && ordered sumOs)
             , ("each installation's objects read only its own and its publishers': the publisher's part, then each consumer's, install in order",
-                partsInOrder os && partsInOrder ts && partsInOrder ss) ]
+                partsInOrder os && partsInOrder ts && partsInOrder ss && partsInOrder sumOs)
+            , ("divergent publisher/consumer codebooks recode both sum tag codes (1->0, 2->1) and arm enum codes (1->0, 2->1) in ConsumerBarrierView with importer USAGE on consumer schemas",
+                isInfixOf "WHEN 1::int2 THEN ROW(0::\"Con\".\"PolicyTag\"" conSumSql
+                && isInfixOf "ELSE ROW(1::\"Con\".\"PolicyTag\"" conSumSql
+                && isInfixOf "WHEN 1::int2 THEN 0::\"Con\".\"Tier\" ELSE 1::\"Con\".\"Tier\"" conSumSql
+                && isInfixOf "GRANT USAGE ON SCHEMA \"Con\" TO \"Con__importer\"" conSumSql
+                && isInfixOf "GRANT USAGE ON SCHEMA \"__grizzle__Con\" TO \"Con__importer\"" conSumSql)
+            , ("a sum whose tag enumeration order differs across publisher and consumer is refused GZ1103",
+                reorderedTagRefused) ]
       case filter (not . snd) checks of
         [] => do
           Right () <- writeFile "golden/published.Qti-Wbr.sql" (golden os)
             | Left e => do putStrLn ("FAILED: writing the golden: " ++ show e); exitFailure
           putStrLn ("grizzle-ddl: published objects (" ++ show (length checks) ++ " checks; golden written)")
         fs => do traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs; exitFailure
-    (Left e, _, _) => do putStrLn ("FAILED: the one-consumer bundle: " ++ e); exitFailure
-    (_, Left e, _) => do putStrLn ("FAILED: the two-consumer bundle: " ++ e); exitFailure
-    (_, _, Left e) => do putStrLn ("FAILED: the two-publications-on-one-table bundle: " ++ e); exitFailure
+    (Left e, _, _, _) => do putStrLn ("FAILED: the one-consumer bundle: " ++ e); exitFailure
+    (_, Left e, _, _) => do putStrLn ("FAILED: the two-consumer bundle: " ++ e); exitFailure
+    (_, _, Left e, _) => do putStrLn ("FAILED: the two-publications-on-one-table bundle: " ++ e); exitFailure
+    (_, _, _, Left e) => do putStrLn ("FAILED: the shifted-codebook sum bundle: " ++ e); exitFailure

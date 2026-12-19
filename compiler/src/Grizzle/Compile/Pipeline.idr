@@ -121,7 +121,7 @@ loweredOf installer advice ks c =
         typed = objExtensions objects in
     mapOutcome (\crossing => (publisherOf c lp, MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp) typed
                                (demandOf (freshHeld runnerHeld (BtreeGist :: typed) (objects ++ crossing)))))
-      (publishedObjects (schemaRoot (envOf (installationSchema c))) (installationSchema c) (loweredDerivedSources lp) ks.contracts ks.references))
+      (publishedObjects (schemaRoot (envOf (installationSchema c))) c (map (\(r, p) => (r, publisherInstallation p)) ks.members) (loweredDerivedSources lp) ks.contracts ks.references))
 
 -- The kinds of declaration whose generated module value is a program's (Emit.Js's ProgramSpec).
 isProgram : DeclKind -> Bool
@@ -686,7 +686,7 @@ preparedOf b ks k@(MkChecked i prev c _ origin) =
   -- every refusal of a node den added (a lowering's, a law check's) stands at its flow, as a check's and generate's do
   fromOrigin origin (andThen (lower i.installer i.advice c ks) (\lp =>
   andThen (lawsOf root (installationCodebook c) (bundleContracts b) c) (\laws =>
-  andThen (publishedObjects root (installationSchema c) (loweredDerivedSources lp) (bundleContracts b) (bundleReferences b)) (\crossing =>
+  andThen (publishedObjects root c (bundleMembers b) (loweredDerivedSources lp) (bundleContracts b) (bundleReferences b)) (\crossing =>
   case map (\l => MkMember (catalogName l.login.name) l.login.contractId) (loweredLogins lp) of
     [] => refuseNotYet [] MigrationWithoutLoginContract
     m :: ms => case mkContract (m ::: ms) of
@@ -819,7 +819,7 @@ heldOf pg contract ps = case concatMap installed ps of
         mapOutcome (\objs => (publisherOf c lp, (r, (CommittedPlan (loweredCatalogue lp) (loweredRobust lp)
                                                        (actualCommitted ++ map objKey (loweredObjects lp) ++ map objKey objs) (readBy r), laws),
                                                 (nub (map contractPublisher (filter (\k => contractConsumer k == r) (bundleContracts b0))), objs))))
-          (publishedObjects r (installationSchema c) (loweredDerivedSources lp) (bundleContracts b0) (bundleReferences b0)))
+          (publishedObjects r c (bundleMembers b0) (loweredDerivedSources lp) (bundleContracts b0) (bundleReferences b0)))
       Refused _ => Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "description"])
                      (SnapshotUnreadable "a description this compiler checks and lowers, to plan the generation still serving")) [])
       Internal ice => Internal ice

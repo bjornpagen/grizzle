@@ -57,6 +57,7 @@ import Grizzle.Analysis.Entails
 import Grizzle.Analysis.Storage
 import Grizzle.Analysis.Storage.Decide
 import Grizzle.Access.Views
+import Grizzle.Access.ReadWrite
 import Grizzle.Access.Program
 import Grizzle.Access.Endpoint
 import Grizzle.Plan.Catalogue
@@ -2510,6 +2511,9 @@ record Parts where
   bundledWriters : List (RoleRef WriterRole)
   ||| Base tables read directly by load apply functions' law probes, beside each load's writer roles.
   loadReads : List (QualName, List (RoleRef WriterRole))
+  ||| Imported relations read by each principal's write programs: their writer roles need USAGE on ImportsSchema and
+  ||| SELECT on their principal's ConsumerBarrierView.
+  writerImports : List (RoleRef WriterRole, UserName, QualName)
 
 ||| A role's admission of the programs it serves (those whose roles name it), in the programs' order: every open one by
 ||| name, and, where any is gated, one read-only statement selecting each gated program's admission term (Admission's
@@ -2552,6 +2556,7 @@ lowerParts ls cb sp objs advice pc loads =
       andThen (both (andThen (gatherAll (lowerRead {rp = plannedRobust pc} (schemaOf ls) (admittedOf ls) env root sp.catalogue) (filter (not . isSnapshotBody) (plannedReads pc))) readSpecs)
               (both (gatherAll (lowerSnapshot {rp = plannedRobust pc} (schemaOf ls) (admittedOf ls) env root sp.catalogue (plannedReads pc)) (admittedSnapshots (admittedOf ls)))
                     (gatherAll (lowerWrite (schemaOf ls) (admittedOf ls) env root sp.catalogue objs (catalogueIndexNames pc) loads rs advice (plannedRobust pc)) (plannedWrites pc)))) (\(reads, (snapshots, writes)) =>
+      andThen (writeSpecs (map (\(s, _, _, _, _, _) => s) writes)) (\mergedWrites =>
       andThen (loginObjects (schemaOf ls) root rs) (\(logins, loginObjs) =>
       andThen (gatherAll (lowerMaintenance (schemaOf ls) root sp.catalogue rs advice (plannedWrites pc)) (plannedMaintenance pc)) (\maintained =>
       andThen inputRowTypes (\rowTypeObjs =>
@@ -2560,11 +2565,11 @@ lowerParts ls cb sp objs advice pc loads =
             allComposites = nubBy (\a, b => case (a, b) of { (DbComposite x, DbComposite y) => x.name == y.name; _ => False })
                               (rowTypeObjs ++ bundleObjs)
             loadReadList = concatMap (loadReadsOf rs (plannedWrites pc)) loads in
-        Done (MkParts (plannedCatalogueOf pc) (plannedRobust pc) (reads ++ snapshots ++ map (\(s, _, _, _, _, _) => s) writes) rs
+        Done (MkParts (plannedCatalogueOf pc) (plannedRobust pc) (reads ++ snapshots ++ mergedWrites) rs
                 (map DbRole (concatMap (\g => [readRoleObj g, writerRoleObj g]) (grizzleRoles rs)) ++ loginObjs) logins
                 (the (List (DbObject (installationEvidence (plannedRobust pc)))) (internalsUsage root rs) ++ concatMap (\(_, os, _, _, _, _) => os) writes) root maintained
                 (concatMap (\(_, _, js, _, _, _) => js) writes) (concatMap (\(_, _, _, mhs, _, _) => mhs) writes) (rankUsesOf rs (plannedReads pc)) allComposites
-                (concatMap (\(_, _, _, _, _, bw) => bw) writes) loadReadList))))))
+                (concatMap (\(_, _, _, _, _, bw) => bw) writes) loadReadList (writerImportsOf rs))))))))
   where
     loadReadsOf : {0 v : PolicyViews (SetRoster ls)} -> {0 ip : IndexPlan (schemaOf ls)} -> {0 cat : Catalogue} -> {0 rp : RobustPlan cat}
                -> DdlRoles -> List (PlannedWrite {r = SetRoster ls} v ip cat rp) -> LoadSeeks (schemaOf ls) ip -> List (QualName, List (RoleRef WriterRole))
@@ -2573,6 +2578,50 @@ lowerParts ls cb sp objs advice pc loads =
                                   then concatMap (\wp => case rolesOf rs (writePrincipal wp) of { Found (_, wr) => [wr]; Missing => [] }) (neToList (writeProofs w))
                                   else []) pws in
       map (\q => (q, ws)) (coresTables lp.cores)
+
+    -- A write reading an imported relation is planned once per principal (Plan.Catalogue.planWrite); merge its
+    -- per-principal WriteCase / LoadCase specs back into one ProgramSpec dispatching by principal role name.
+    writeSpecs : List (ProgramSpec ev) -> Outcome (List (ProgramSpec ev))
+    writeSpecs ps = traverseO (\(p, qs) => mergeGroup p qs) (groups ps)
+      where
+        groups : List (ProgramSpec ev) -> List (ProgramSpec ev, List (ProgramSpec ev))
+        groups [] = []
+        groups (p :: rest) = case groups rest of
+          (q, qs) :: gs => if q.programPath == p.programPath then (p, q :: qs) :: gs else (p, []) :: (q, qs) :: gs
+          [] => [(p, [])]
+
+        addCalls : (first : ProgramSpec ev) -> ProgramSpec ev -> Outcome (List (UserName, PreparedSpec ev (length (input first)) WholeInput))
+        addCalls first (MkProgramSpec path _ _ ms _ _ _ (WriteCase _ _ _ _ calls) _ _) =
+          case decEq (length ms) (length (input first)) of
+            Yes eq => Done (map (\(u, sp') => (u, rewrite sym eq in sp')) (mapToList calls))
+            No _ => ice (TwoWhereOne TwiceArtifact (SubjectDecl path))
+        addCalls first (MkProgramSpec path _ _ ms _ _ _ (LoadCase _ _ _ _ calls) _ _) =
+          case decEq (length ms) (length (input first)) of
+            Yes eq => Done (map (\(u, sp') => (u, rewrite sym eq in sp')) (mapToList calls))
+            No _ => ice (TwoWhereOne TwiceArtifact (SubjectDecl path))
+        addCalls _ p = ice (TwoWhereOne TwiceArtifact (SubjectDecl p.programPath))
+
+        mergeGroup : ProgramSpec ev -> List (ProgramSpec ev) -> Outcome (ProgramSpec ev)
+        mergeGroup p [] = Done p
+        mergeGroup p qs = andThen (traverseO (addCalls p) (p :: qs)) (\allCalls =>
+          let merged = mapFromList (concat allCalls) in
+          case p of
+            MkProgramSpec path dig exp ms out src maxB (WriteCase rs bs fp arms _) gate adm =>
+              Done (MkProgramSpec path dig exp ms out src maxB (WriteCase rs bs fp arms merged) gate adm)
+            MkProgramSpec path dig exp ms out src maxB (LoadCase cs rs fp arms _) gate adm =>
+              Done (MkProgramSpec path dig exp ms out src maxB (LoadCase cs rs fp arms merged) gate adm)
+            _ => ice (TwoWhereOne TwiceArtifact (SubjectDecl p.programPath)))
+
+    writerImportsOf : DdlRoles -> List (RoleRef WriterRole, UserName, QualName)
+    writerImportsOf rs =
+      concatMap (\w => concatMap (\wp =>
+        let p = writePrincipal wp in
+        case rolesOf rs p of
+          Found (_, wr) =>
+            concatMap (\t => case t of
+              TouchRead q _ => [(wr, p.declName.name, q)]
+              _ => []) (writePlan wp).report.readTouches
+          Missing => []) (neToList (writeProofs w))) (plannedWrites pc)
     -- A snapshot's body is a read of the snapshot's path: lowered with its snapshot's other bodies (lowerSnapshot),
     -- never as a program of its own.
     isSnapshotBody : PlannedRead {r = SetRoster ls} v q -> Bool
@@ -2883,6 +2932,35 @@ referencedSchemaUsage root userSchemas roles programs bundledWriters claims exis
         else o :: dedup ((sch, roleIdent r) :: seen) rest
     dedup seen (o :: rest) = o :: dedup seen rest
 
+-- USAGE on ImportsSchema and column SELECT on each principal's ConsumerBarrierView for writer roles whose write
+-- programs read imported relations.
+writerImportGrants : RootName -> List (RoleRef WriterRole, UserName, QualName) -> List ImportContract -> List (DbObject ev)
+writerImportGrants root reads contracts =
+  let mine = filter (\k => contractConsumer k == root) contracts
+      raw = concatMap (grantsFor mine) reads
+  in dedupGrants [] [] raw
+  where
+    grantsFor : List ImportContract -> (RoleRef WriterRole, UserName, QualName) -> List (DbObject ev)
+    grantsFor cs (wr, pName, rel) =
+      concatMap (\k =>
+        if contractRelation k /= rel then []
+        else concatMap (\(u ** bv) =>
+          if identUser u /= pName then []
+          else DbGrant WriterRole (GrantUsage (spell (ImportsSchema root)) wr)
+               :: concatMap (\col => case identName (attrNameText col.columnName) of
+                    IsIdentName cn => [DbGrant WriterRole (GrantSelect (barrierViewName bv) (spell (UserColumn cn)) wr)]
+                    NotIdentName _ => []) (contractHeading k)) (barrierViews k)) cs
+
+    dedupGrants : List (SqlIdent, SqlIdent) -> List (QualIdent, SqlIdent, SqlIdent) -> List (DbObject ev) -> List (DbObject ev)
+    dedupGrants _ _ [] = []
+    dedupGrants seenU seenS (o@(DbGrant _ (GrantUsage s r)) :: rest) =
+      let key = (s, roleIdent r) in
+      if elem key seenU then dedupGrants seenU seenS rest else o :: dedupGrants (key :: seenU) seenS rest
+    dedupGrants seenU seenS (o@(DbGrant _ (GrantSelect q c r)) :: rest) =
+      let key = (q, c, roleIdent r) in
+      if elem key seenS then dedupGrants seenU seenS rest else o :: dedupGrants seenU (key :: seenS) rest
+    dedupGrants seenU seenS (o :: rest) = o :: dedupGrants seenU seenS rest
+
 objectsOf : (ls : LogicalSet) -> List (WatchProgram (schemaOf ls)) -> PolicyViews (SetRoster ls) -> DerivedPrivileges -> SchemaObjects -> CatalogRender (SetRoster ls)
          -> InstallerPrivilege -> AdviceMode -> List (ReleasedRead (SetRoster ls)) -> List ImportContract -> (ps : Parts)
          -> Outcome (InstallationObjects (installationEvidence ps.robust))
@@ -2907,10 +2985,11 @@ objectsOf ls watches views privileges schema render installer advice released co
   let maintenance = maintained ++ ranked
       internalsObjs = internalsObjects ps.root ps.logins advice
       helpers = helperObjects (schemaOf ls) render ps.root authority surface (maintenance ++ ps.functions) (map DbTable schema.tables)
-      existing = internalsObjs ++ helpers ++ clocks ++ changes ++ claims ++ authority ++ maintenance ++ surface ++ tools ++ ps.functions
+      writerImpGrants = writerImportGrants ps.root ps.writerImports contracts
+      existing = internalsObjs ++ helpers ++ clocks ++ changes ++ claims ++ authority ++ writerImpGrants ++ maintenance ++ surface ++ tools ++ ps.functions
       extraUsage = referencedSchemaUsage ps.root schema.schemas ps.roles ps.programs ps.bundledWriters claims existing in
   Done (MkInstallationObjects ps.roleObjects internalsObjs helpers
-          schema clocks changes claims authority (ps.rowTypes ++ maintenance) (surface ++ tools) (extraUsage ++ ps.functions))))))))))))
+          schema clocks changes claims (authority ++ writerImpGrants) (ps.rowTypes ++ maintenance) (surface ++ tools) (extraUsage ++ ps.functions))))))))))))
 
 ||| What generating one checked installation writes, lowered from it once: every program's spec (its module value and
 ||| its prepared statements), every login's spec (its module value and data file), and every DDL object in creation
@@ -2959,6 +3038,11 @@ record LoweredPrograms (0 i : CheckedInstallation) where
 export
 publisherOf : (i : CheckedInstallation) -> LoweredPrograms i -> Publisher
 publisherOf i lp = MkPublisher i lp.published
+
+||| The checked installation a publisher holds.
+export
+publisherInstallation : Publisher -> CheckedInstallation
+publisherInstallation = (.installation)
 
 ||| Each publication of a derived relation as its source view reads it: its planned read's statement and what that reads.
 export
