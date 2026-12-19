@@ -1065,42 +1065,102 @@ keyedStmt at rs st = andThen (keyedLabels at st) (\(ks, r) =>
   if rs.missing.name /= rs.twice.name then ice (Disagreed RefusalSpecsDisagree (SubjectNode at))
   else Done [PlKeyed st.sql (byPlan st.advice st.advised) r ks rs.missing.name])
 
+||| A write's stored-relation maintenance call helper (`m__*`) as the installation's objects need it: the function
+||| (SECURITY DEFINER owned by the internals role), each local relation and imported barrier view its affected-key
+||| discovery reads (and any local relation it locks), and the writer roles calling it (each needs USAGE on the
+||| internals schema holding it).
+record MaintainHelper where
+  constructor MkMaintainHelper
+  function : FunctionObj
+  reads : List QualName
+  importReads : List (QualName, QualIdent)
+  locks : List QualName
+  callers : List (RoleRef WriterRole)
+
+||| One `MaintainCall` statement lowered: when its affected-key discovery reads no table or imported view (purely over
+||| submitted/local parameters), it runs inline in the writer function and calls the stored relation's maintenance
+||| function directly; when it reads any local relation or imported view, it is lifted into an internals-owned
+||| SECURITY DEFINER helper (`m__*`, Ddl.Function.mintMaintainCall) over the exact body parameters it uses, so the
+||| writer role never needs SELECT on those tables and no claim-scoped writer RLS policy can hide rows from maintenance.
+maintainCallOf : {ar, args : Nat} -> {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> RootName -> AdviceMode -> JsonPath
+              -> (writers : List (RoleRef WriterRole)) -> Vect ar (BodyParam args) -> Vect args FnParam
+              -> Grizzle.Plan.Statement.Stmt {r} p ar
+              -> Outcome (List (PlStmt (installationEvidence rp) ar), List MaintainHelper)
+maintainCallOf root advice at writers binds fps st = case (probeLocalReads st, probeImportReads st) of
+  ([], []) => Done ([PlRun st.sql (byPlan st.advice st.advised) NoCapture], [])
+  (reads, impReads) => case st.sql of
+    BodySelect q =>
+      let used = paramsUsed q in
+      case reparamSelect used q of
+        Nothing => ice (Missed (LookupMember MParameter WholeInstallation))
+        Just q0 =>
+          let (ps ** q') = reparamed used q0 in
+          case decEq (length ps + 0 <= 100) True of
+            No _ => notYet at WriteOverParameterLimit
+            Yes fits =>
+              let sortedWriters = sortBy (\a, b => compare (identText (roleIdent a)) (identText (roleIdent b))) writers
+                  content = contentOf MaintainCallFn (bytesFromUtf8 (render (maintainCallSql advice q0 st.advice) ++ "\n"
+                              ++ joinBy "," (map (\x => printType x.type) ps) ++ "\n"
+                              ++ joinBy "," (map (identText . roleIdent) sortedWriters)))
+                  name = spellIn (InternalsSchema root) (Content MaintainCallFn content)
+                  call = EFnCall (Installed (Named name)) (map EParam used) in
+              Done ([PlMaintainCall call],
+                    [MkMaintainHelper (mintMaintainCall name ps fits owner q' st.advice sortedWriters advice) reads impReads (probeLocks st) sortedWriters])
+    _ => ice (Unproduced ShapeNotProjecting (SubjectNode at))
+  where
+    owner : RoleRef InternalsRole
+    owner = roleRef (MkRoleObj (spell (InternalsRole root)) InternalsRole ())
+    paramTy : BodyParam args -> SqlType
+    paramTy (FromArg i) = (index i fps).type
+    paramTy (FromBundle _ _ ty) = ty
+    paramTy (FromLocal ty) = ty
+    helperParams : Bits32 -> List (Fin ar) -> List FnParam
+    helperParams _ [] = []
+    helperParams i (k :: ks) = MkFnParam (spell (ParamName i)) (paramTy (index k binds)) :: helperParams (i + 1) ks
+    helperParamsLength : (i : Bits32) -> (ks : List (Fin ar)) -> length (helperParams i ks) = length ks
+    helperParamsLength _ [] = Refl
+    helperParamsLength i (_ :: ks) = cong S (helperParamsLength (i + 1) ks)
+    reparamed : (ks : List (Fin ar)) -> SelectStmt (length ks) -> (ps : List FnParam ** SelectStmt (length ps))
+    reparamed ks s = (helperParams 1 ks ** replace {p = SelectStmt} (sym (helperParamsLength 1 ks)) s)
+
 ||| `capture` is how a change's statement keeps what it returns: an insert a read-back reads the added tuples of appends
 ||| its RETURNING columns to its relation's AddedColumn locals (Capture's AppendColumns), every other runs for its effect.
-plStmtOf : {ar, args : Nat} -> RootName -> AdviceMode -> JsonPath -> (writers : List (RoleRef WriterRole))
-        -> Vect ar (BodyParam args) -> Vect args FnParam -> Capture -> PlannedStmt {r} p ar
-        -> Outcome (List (PlStmt (installationEvidence rp) ar), List JudgedFn)
+plStmtOf : {ar, args : Nat} -> {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> RootName -> AdviceMode -> JsonPath
+        -> (writers : List (RoleRef WriterRole)) -> Vect ar (BodyParam args) -> Vect args FnParam
+        -> Capture -> PlannedStmt {r} p ar
+        -> Outcome (List (PlStmt (installationEvidence rp) ar), List JudgedFn, List MaintainHelper)
 -- A change's lock groups are the function's lock statement's (the robust plan's takes for this program), so its
 -- statement runs as it is.
-plStmtOf _ _ at _ _ _ _ (ChangeStmt _ (UpdateByKey _ _ rs) st []) = mapOutcome (\xs => (xs, [])) (keyedStmt at rs st)
-plStmtOf _ _ at _ _ _ _ (ChangeStmt _ (DeleteByKey _ rs) st []) = mapOutcome (\xs => (xs, [])) (keyedStmt at rs st)
+plStmtOf _ _ at _ _ _ _ (ChangeStmt _ (UpdateByKey _ _ rs) st []) = mapOutcome (\xs => (xs, [], [])) (keyedStmt at rs st)
+plStmtOf _ _ at _ _ _ _ (ChangeStmt _ (DeleteByKey _ rs) st []) = mapOutcome (\xs => (xs, [], [])) (keyedStmt at rs st)
 plStmtOf _ _ at _ _ _ _ (ChangeStmt _ (UpdateByKey _ _ _) _ (_ :: _)) = ice (Unproduced (ShapeWriteOp Update) (SubjectNode at))
 plStmtOf _ _ at _ _ _ _ (ChangeStmt _ (DeleteByKey _ _) _ (_ :: _)) = ice (Unproduced (ShapeWriteOp Delete) (SubjectNode at))
 plStmtOf root advice at writers binds fps cap (ChangeStmt _ access st checks) =
   andThen (plannedChange at access) (\_ => andThen (inputChecksOf access) (\pre =>
-    mapOutcome (\(run, js) => (pre ++ [run], js)) (case checks of
+    mapOutcome (\(run, js) => (pre ++ [run], js, [])) (case checks of
       [] => Done (PlRun st.sql (byPlan st.advice st.advised) cap, the (List JudgedFn) [])
       (c :: cs) =>
         andThen (fkRefusal {rp} root advice at writers binds fps c) (\(r, js0) =>
         mapOutcome (\rs => (PlNative st.sql (byPlan st.advice st.advised) cap (r ::: map fst rs), js0 ++ concatMap snd rs))
           (traverseO (fkRefusal {rp} root advice at writers binds fps) cs)))))
 plStmtOf _ _ _ _ _ _ _ (GuardBeforeEffects v st) =
-  mapOutcome (\pk => ([PlCheck (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], []))
+  mapOutcome (\pk => ([PlCheck (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], [], []))
     (probeKeys st)
 -- a family append's statements: its owners' lock and advance run for their effect, its positions' check raises 23514
 -- under the sequence's name with the members it refuses
-plStmtOf _ _ _ _ _ _ _ (AppendRun _ st) = Done ([PlRun st.sql (byPlan st.advice st.advised) NoCapture], [])
+plStmtOf _ _ _ _ _ _ _ (AppendRun _ st) = Done ([PlRun st.sql (byPlan st.advice st.advised) NoCapture], [], [])
 plStmtOf _ _ _ _ _ _ _ (AppendCheck _ v st) =
-  mapOutcome (\pk => ([PlCheck (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], [])) (probeKeys st)
--- a call of a stored relation's maintenance: run for its effect, after every change, under its plan's advice
-plStmtOf _ _ _ _ _ _ _ (MaintainCall _ st) = Done ([PlRun st.sql (byPlan st.advice st.advised) NoCapture], [])
+  mapOutcome (\pk => ([PlCheck (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], [], [])) (probeKeys st)
+-- a call of a stored relation's maintenance: run inline when it reads no table or import, or in an internals-owned helper otherwise
+plStmtOf root advice at writers binds fps _ (MaintainCall _ st) =
+  mapOutcome (\(ps, mhs) => (ps, [], mhs)) (maintainCallOf {rp} root advice at writers binds fps st)
 -- a unique index's check of an insert runs right after its insert (in planInsert's order: before later inserts' foreign
 -- keys, which would otherwise see a silently skipped parent row and raise 23503 instead of 23505 on the unique index)
 plStmtOf _ _ _ _ _ _ _ (ExclusionCheck _ v st) =
-  mapOutcome (\pk => ([PlCheck (MkCheckSpec RangeConflict v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], []))
+  mapOutcome (\pk => ([PlCheck (MkCheckSpec RangeConflict v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], [], []))
     (probeKeys st)
 plStmtOf _ _ _ _ _ _ _ (UniqueCheck _ pr) =
-  mapOutcome (\pk => ([PlCheck (MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], []))
+  mapOutcome (\pk => ([PlCheck (MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], [], []))
     (probeKeys pr.probe)
 
 ||| The body's checks the function runs itself, after every statement, each raising when its SELECT answers any row,
@@ -1725,7 +1785,7 @@ judgesOf root advice at writers binds fps probes = traverseO one probes
 ||| parameters alone.
 lowerWrite : (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {p : IndexPlan cs} -> AdmittedPrograms cs -> WireEnv (rosterOf (envOf cs)) -> RootName -> CatalogRender (rosterOf (envOf cs)) -> SchemaObjects
           -> IndexNames p.indexes -> List (LoadSeeks cs p) -> DdlRoles -> AdviceMode -> {cat : Catalogue} -> (rp : RobustPlan cat) -> PlannedWrite {r = rosterOf (envOf cs)} v p cat rp
-          -> Outcome (ProgramSpec (installationEvidence rp), List (DbObject (installationEvidence rp)), List JudgedFn, List CompositeObj, List (RoleRef WriterRole))
+          -> Outcome (ProgramSpec (installationEvidence rp), List (DbObject (installationEvidence rp)), List JudgedFn, List MaintainHelper, List CompositeObj, List (RoleRef WriterRole))
 lowerWrite cs admitted env root cr objs names loads rs advice rp w =
   let ir = writeIR w
       path = (writeRef w).path
@@ -1747,9 +1807,10 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
                  (map (.stmt) (writeSplitReads w) ++ map stmtOfPlanned sts ++ map (.probe) probes)) (\_ =>
       andThen (traverseO (\b => withinLimits ir.at (StmtSelect b.statement)) (writeReadBacks w)) (\_ =>
       andThen (packWriteParams ir.at root env.speller ns (writeParams w) sent) (\pack =>
-      -- a founding's keys are the rows its change added, read off the arrays the change's statement appends them to
-      andThen (traverseO (\st => andThen (captureFor st) (\cap => andThen (plStmtOf {rp} root advice ir.at writers pack.binds pack.fnParams cap st) (\(own, fkJudges) =>
-                 mapOutcome (\(fs, es) => (changeOf st, own ++ fs, es, fkJudges)) (foundingFor {rp} cs env root addedArrays path (writeChanges ir) st)))) sts) (\parts =>
+      -- a founding's keys are the rows its change added, read off the arrays the change's statement appends them to;
+      -- cross-installation FK probes and table-reading MaintainCalls are lowered into internals-owned helpers over `pack`'s parameters
+      andThen (traverseO (\st => andThen (captureFor st) (\cap => andThen (plStmtOf {rp} root advice ir.at writers pack.binds pack.fnParams cap st) (\(own, fkJudges, mhs) =>
+                 mapOutcome (\(fs, es) => (changeOf st, own ++ fs, es, fkJudges, mhs)) (foundingFor {rp} cs env root addedArrays path (writeChanges ir) st)))) sts) (\parts =>
       andThen (checksOf sts) (\runChecks =>
       andThen (traverseO (gateSqlOf {ar = length (writeParams w)} root cr WriterClaims ir.at) ir.gates) (\gates =>
       andThen (admissionOf root cr ir.at ir.gates) (\adm =>
@@ -1763,14 +1824,15 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
           andThen (backsOf 1 (zip (writeReadBacks w) (writeReadBackWires u))) (\answered =>
           let backs = map snd answered
               outs = map fst answered in
-          andThen (refusalsOf {k = length members} cs (writeChanges ir) env sts probes (concatMap (\(_, _, es, _) => es) parts)) (\refusals =>
+          andThen (refusalsOf {k = length members} cs (writeChanges ir) env sts probes (concatMap (\(_, _, es, _, _) => es) parts)) (\refusals =>
           andThen (fillsOf {rp} (writeParams w) (writeSplitReads w)) (\(fills, filled) =>
           -- Each fill tagged by the stratum of the change it feeds: the first stratum's lead the function, a later
           -- stratum's run right before that stratum's first statement, after every statement of the strata before it.
           let tagged = zip (map (\s => stratumOfFill s.feeds) (writeSplitReads w)) (zip fills filled)
               leading = map snd (filter (\(k, _) => k == 0) tagged)
               later = map (\(k, (f, _)) => (k, f)) (filter (\(k, _) => k > 0) tagged)
-              body = placed 0 later (map (\(c, ps, _, _) => (c, ps)) parts) in
+              body = placed 0 later (map (\(c, ps, _, _, _) => (c, ps)) parts)
+              maintainHelpers = concatMap (\(_, _, _, _, mhs) => mhs) parts in
           -- The leading fills run before the lock statement where the plan locks right after them (a lock key may
           -- read their rows), else first after it.
           andThen (case lockPlacementOf rp (writeProgramIx w) of
@@ -1785,7 +1847,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
                      Left _ => ice (Rejected KeyFromMixedSources (SubjectDecl path))) (\footprint =>
           andThen (judgesOf root advice ir.at writers pack.binds pack.fnParams probes) (\judged =>
           let checks = map RunCheck runChecks ++ map fst judged
-              allJudges = concatMap (\(_, _, _, js) => js) parts ++ concatMap snd judged
+              allJudges = concatMap (\(_, _, _, js, _) => js) parts ++ concatMap snd judged
               sentTypes = sentTypesOf env.speller ns sent
               bundledWriters = if isNil pack.bundles then [] else writers in
           andThen (traverseO (perRole members rps sentTypes pack gates before stmts checks outs lock) (neToList (writeProofs w))) (\calls =>
@@ -1797,9 +1859,9 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
                 mapOutcome (\roles =>
                   (MkProgramSpec path (writeRef w).digest path.declName.name.userNameText members
                      (map (\b => (b.readKey, Array (Record (b.output ++ childWires b.children)))) backs) Columns varlenaMax
-                     (WriteCase refusals backs footprint arms roles) Ungated adm, map (.object) calls, allJudges, pack.bundles, bundledWriters))
+                     (WriteCase refusals backs footprint arms roles) Ungated adm, map (.object) calls, allJudges, maintainHelpers, pack.bundles, bundledWriters))
                   (rolesMap (map (\c => (c.principal, c.call)) calls))
-              LoadMode => mapOutcome (\(s, os) => (s, os, allJudges, pack.bundles, bundledWriters)) (loadOf pack.layout members refusals footprint arms calls adm)))))))))))))))))))))
+              LoadMode => mapOutcome (\(s, os) => (s, os, allJudges, maintainHelpers, pack.bundles, bundledWriters)) (loadOf pack.layout members refusals footprint arms calls adm)))))))))))))))))))))
   where
     -- the writer roles of the principals the write serves: the callers of its judges
     writers : List (RoleRef WriterRole)
@@ -2064,11 +2126,10 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
 record MaintainedFn where
   constructor MkMaintainedFn
   function : FunctionObj
-  ||| The writer roles whose write functions call it (its EXECUTE grantees), each reaching it through the internals schema.
+  ||| The writer roles whose write functions call it directly inline (its EXECUTE grantees, when affected-key discovery
+  ||| reads no table), each reaching it through the internals schema. Calls that read any table go through an
+  ||| internals-owned MaintainHelper (`m__*`), which invokes this function as its owner without granting EXECUTE to writers.
   writers : List (RoleRef WriterRole)
-  ||| The writer roles whose calls read the stored relation's own rows to reach its keys (a change naming only some key
-  ||| columns, Plan.Catalogue's reachedKeys): each reads its key columns, every row.
-  keyReaders : List (RoleRef WriterRole)
   reads : List QualName
   stored : QualName
 
@@ -2088,34 +2149,28 @@ keyTypes cr h = map (\a => TyArray (sqlTypeOf cr.catSpell cr.sqlNames a.attribut
 keyTypesLength : (cr : CatalogRender r) -> (h : Heading r) -> length (keyTypes cr h) = length (attributes h)
 keyTypesLength cr h = lengthMap {f = \a => TyArray (sqlTypeOf cr.catSpell cr.sqlNames a.attributeTy)} (attributes h)
 
--- Which calls of a maintenance a write's statement is asked for: any, or one over keys it reads off the stored
--- relation's own rows.
-data CallOf = AnyCall | ReadingStored
-
--- Whether a write's statement calls the maintenance of `rel`, as `k` asks.
-callsMaintenanceOf : CallOf -> QualName -> PlannedStmt {r} p ar -> Bool
-callsMaintenanceOf AnyCall rel (MaintainCall q _) = q == rel
-callsMaintenanceOf ReadingStored rel (MaintainCall q st) =
-  andB (q == rel) (any (\o => case o.owner of { OwnRelation q' _ => q' == rel; _ => False }) st.occurrences)
-callsMaintenanceOf _ _ _ = False
+-- Whether a write's statement calls the maintenance of `rel` directly inline (reading no table or imported view; calls
+-- that read any table or imported view run inside an internals-owned `m__*` helper that calls `rel`'s maintenance as
+-- its owner).
+callsMaintenanceInline : QualName -> PlannedStmt {r} p ar -> Bool
+callsMaintenanceInline rel (MaintainCall q st) = andB (q == rel) (andB (isNil (probeLocalReads st)) (isNil (probeImportReads st)))
+callsMaintenanceInline _ _ = False
 
 ||| A stored relation's planned maintenance lowered: its function (Ddl.Function.mintMaintenance) in the internals schema,
 ||| its parameters the reached keys' arrays of the key attributes' types, its statements each under its plan's advice,
-||| callable by the writer roles of the writes whose statements call it; and the relations its statements read.
+||| callable by the writer roles of the writes whose statements call it inline; and the relations its statements read.
 lowerMaintenance : (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {0 ip : IndexPlan cs} -> {0 cat : Catalogue} -> {0 rp : RobustPlan cat}
                 -> RootName -> CatalogRender (rosterOf (envOf cs)) -> DdlRoles -> AdviceMode
                 -> List (PlannedWrite {r = rosterOf (envOf cs)} v ip cat rp) -> PlannedMaintenance {r = rosterOf (envOf cs)} ip
                 -> Outcome MaintainedFn
 lowerMaintenance cs root cr rs advice writes m =
   let owner = the (RoleRef InternalsRole) (roleRef (MkRoleObj (spell (InternalsRole root)) InternalsRole ()))
-      writersWhere = \k => nubBy (\a, b => roleIdent a == roleIdent b)
-                  (concatMap (\w => if any (callsMaintenanceOf k m.relation) (writeStatements w)
+      callers = nubBy (\a, b => roleIdent a == roleIdent b)
+                  (concatMap (\w => if any (callsMaintenanceInline m.relation) (writeStatements w)
                                       then concatMap (\wp => case rolesOf rs (writePrincipal wp) of
                                                                Found (_, writer) => [writer]
                                                                Missing => []) (neToList (writeProofs w))
                                       else []) writes)
-      callers = writersWhere AnyCall
-      keyReaders = writersWhere ReadingStored
       reads = nub (concatMap (\(_, st) => concatMap ownRelation st.occurrences) m.statements
                    ++ concatMap (\(_, st) => concatMap ownRelation st.occurrences) m.cascades)
       -- its own parameters: the reached keys' arrays, then the places of the groups the call reaches whole
@@ -2132,7 +2187,7 @@ lowerMaintenance cs root cr rs advice writes m =
       Yes same =>
         let stmts = replace {p = \n => List1 (SqlBody n, Advice, Capture)} same bodies in
         Done (MkMaintainedFn (mintMaintenance (spellIn (InternalsSchema root) m.name) ps fits owner (MkMaintainBody (length ps) hookArrays stmts hookCalls) Refl callers advice)
-                callers keyReaders reads m.relation)
+                callers reads m.relation)
   where
     ownRelation : Occurrence {r = rosterOf (envOf cs)} ip -> List QualName
     ownRelation o = case o.owner of
@@ -2178,20 +2233,21 @@ maintainName MaintainDelete = identLit (userNameLit "maintain_delete")
 ||| every column, UPDATE of each column outside its key and DELETE on the stored relation), and, on each of those
 ||| tables row security governs (`authority`'s), a policy for the internals role alone over every row
 ||| (`<relation>__internals__maintain_<command>__policy`), so no caller's view hides a row of the definition from its
-||| maintenance. Each law's judge (JudgedFn) likewise: the function, the internals role's reads of each relation it reads
-||| under that policy, and USAGE on the internals schema for each writer role calling it. Each privilege and policy once,
-||| however many functions need it, and none the installation's other objects already state (`prior`).
+||| maintenance. Each law's judge (JudgedFn) and each table-reading maintenance call helper (MaintainHelper) likewise:
+||| the function, the internals role's reads of each relation it reads under that policy, and USAGE on the internals
+||| schema for each writer role calling it. Each privilege and policy once, however many functions need it, and none the
+||| installation's other objects already state (`prior`).
 maintenanceObjects : (cs : CheckedSchema) -> RootName -> CatalogRender (rosterOf (envOf cs)) -> (authority : List (DbObject ev))
-                  -> (prior : List (DbObject ev)) -> List MaintainedFn -> List JudgedFn -> List (QualName, List (RoleRef WriterRole))
-                  -> Outcome (List (DbObject ev))
-maintenanceObjects cs root cr authority prior fns judges loadReads =
+                  -> (prior : List (DbObject ev)) -> List MaintainedFn -> List JudgedFn -> List MaintainHelper
+                  -> List (QualName, List (RoleRef WriterRole)) -> Outcome (List (DbObject ev))
+maintenanceObjects cs root cr authority prior fns judges callHelpers loadReads =
   andThen (traverseO objectsOf fns) $ \per =>
-  andThen (traverseO reading (nub (concatMap (.reads) merged))) $ \judging =>
-  andThen (traverseO readingImport (nub (concatMap (.importReads) merged))) $ \impJudging =>
-  andThen (traverseO locking (nub (concatMap (.locks) merged))) $ \locked =>
+  andThen (traverseO reading (nub (concatMap (.reads) merged ++ concatMap (.reads) mergedHelpers))) $ \judging =>
+  andThen (traverseO readingImport (nub (concatMap (.importReads) merged ++ concatMap (.importReads) mergedHelpers))) $ \impJudging =>
+  andThen (traverseO locking (nub (concatMap (.locks) merged ++ concatMap (.locks) mergedHelpers))) $ \locked =>
   andThen (traverseO loadLawReading (dedupLoadReads loadReads)) $ \loaded =>
-  Done (map (DbFunction . (.function)) fns ++ map (DbFunction . (.function)) merged
-          ++ once (map keyOf prior) (concat per ++ concat judging ++ concat impJudging ++ concat locked ++ concat loaded ++ judgeCallers))
+  Done (map (DbFunction . (.function)) fns ++ map (DbFunction . (.function)) merged ++ map (DbFunction . (.function)) mergedHelpers
+          ++ once (map keyOf prior) (concat per ++ concat judging ++ concat impJudging ++ concat locked ++ concat loaded ++ helperCallers))
   where
     -- A judge is named by its content (its query, advice and parameter types), so two writes checking one law over
     -- the same probe mint one function: created once, EXECUTE to every write's writer role, reading and locking what
@@ -2215,12 +2271,22 @@ maintenanceObjects cs root cr authority prior fns judges loadReads =
     oneJudgeEach = foldl insertJudge []
     merged : List JudgedFn
     merged = oneJudgeEach judges
+    -- Two writes with identical maintenance-call SQL, advice, parameter types and sorted caller set share one `m__*`
+    -- function: created once (callers are in the content hash, so matching names already carry the same callers).
+    insertHelper : List MaintainHelper -> MaintainHelper -> List MaintainHelper
+    insertHelper [] h = [MkMaintainHelper h.function (nub h.reads) (nub h.importReads) (nub h.locks) h.callers]
+    insertHelper (k :: ks) h =
+      if fnName k.function == fnName h.function
+        then MkMaintainHelper k.function (nub (k.reads ++ h.reads)) (nub (k.importReads ++ h.importReads)) (nub (k.locks ++ h.locks)) k.callers :: ks
+        else k :: insertHelper ks h
+    mergedHelpers : List MaintainHelper
+    mergedHelpers = foldl insertHelper [] callHelpers
     owner : RoleRef InternalsRole
     owner = roleRef (MkRoleObj (spell (InternalsRole root)) InternalsRole ())
-    -- each writer role calling a judge reaches the internals schema holding it
-    judgeCallers : List (DbObject ev)
-    judgeCallers = map (\w => DbGrant WriterRole (GrantUsage (spell (InternalsSchema root)) w))
-                  (nubBy (\a, b => roleIdent a == roleIdent b) (concatMap (.callers) merged))
+    -- each writer role calling a judge or maintenance-call helper reaches the internals schema holding it
+    helperCallers : List (DbObject ev)
+    helperCallers = map (\w => DbGrant WriterRole (GrantUsage (spell (InternalsSchema root)) w))
+                      (nubBy (\a, b => roleIdent a == roleIdent b) (concatMap (.callers) merged ++ concatMap (.callers) mergedHelpers))
     yes : SqlExpr 0 NotNull
     yes = ELit (LitBool True)
     governed : QualIdent -> Bool
@@ -2278,17 +2344,6 @@ maintenanceObjects cs root cr authority prior fns judges loadReads =
     -- each caller reaches the function through the internals schema
     calling : MaintainedFn -> List (DbObject ev)
     calling f = map (\w => DbGrant WriterRole (GrantUsage (spell (InternalsSchema root)) w)) f.writers
-    -- a caller reaching the keys from the stored relation's own rows reads them by any of its columns (its key, or a
-    -- column an arm holds constant, which an existence test at a constant reaches the arm's rows by), every row
-    keyReading : QualName -> (Nat, RoleRef WriterRole) -> Outcome (List (DbObject ev))
-    keyReading q (i, w) =
-      let t = cr.catTable q in
-      andThen (columnsOf q) $ \(_, cols) =>
-      andThen (case (identName q.name.userNameText, identName "writer", identName ("reach_" ++ show i)) of
-                 (IsIdentName tn, IsIdentName p, IsIdentName o) => Done (spell (TableConstraint tn (PolicyOf p o)))
-                 _ => ice (Unadmitted (AdmittedName (SubjectRelation q)))) $ \n =>
-      Done (map (\c => DbGrant WriterRole (GrantSelect t c w)) cols
-            ++ (if governed t then [DbRlsPolicy (MkRlsPolicyObj n t ForSelect WriterRole WriterCommand w (SelectUsing yes))] else []))
     -- A load's apply function runs as its principal's writer role with row_security = on, judging commit-time probes
     -- over base tables the load's inserts may not directly read (e.g. a multi-table denial constraint or derived
     -- check). Grant USAGE/SELECT on those tables and a FOR SELECT USING (true) policy when the writer role does not
@@ -2320,8 +2375,7 @@ maintenanceObjects cs root cr authority prior fns judges loadReads =
     objectsOf : MaintainedFn -> Outcome (List (DbObject ev))
     objectsOf f =
       andThen (traverseO reading (nub (f.stored :: f.reads))) $ \rs =>
-      andThen (traverseO (keyReading f.stored) (indexed f.keyReaders)) $ \ks =>
-      mapOutcome (\ws => calling f ++ concat rs ++ ws ++ concat ks) (writing f.stored)
+      mapOutcome (\ws => calling f ++ concat rs ++ ws) (writing f.stored)
     -- an object by its statements
     keyOf : DbObject ev -> List String
     keyOf o = map render (neToList (ddlSql o))
@@ -2446,6 +2500,8 @@ record Parts where
   maintained : List MaintainedFn
   ||| Each write's commit-time law judges.
   judged : List JudgedFn
+  ||| Each write's internals-owned maintenance call helpers (`m__*`).
+  maintainHelpers : List MaintainHelper
   ||| Each positioned page's rank index, by its pages' read roles.
   ranks : List RankUse
   ||| ROW-ABI: each relation input's row type and each bundled write's parameter composite, created before every function and judge that takes it.
@@ -2500,15 +2556,15 @@ lowerParts ls cb sp objs advice pc loads =
       andThen (gatherAll (lowerMaintenance (schemaOf ls) root sp.catalogue rs advice (plannedWrites pc)) (plannedMaintenance pc)) (\maintained =>
       andThen inputRowTypes (\rowTypeObjs =>
         let bundleObjs : List (DbObject (installationEvidence (plannedRobust pc)))
-            bundleObjs = map DbComposite (concatMap (\(_, _, _, bs, _) => bs) writes)
+            bundleObjs = map DbComposite (concatMap (\(_, _, _, _, bs, _) => bs) writes)
             allComposites = nubBy (\a, b => case (a, b) of { (DbComposite x, DbComposite y) => x.name == y.name; _ => False })
                               (rowTypeObjs ++ bundleObjs)
             loadReadList = concatMap (loadReadsOf rs (plannedWrites pc)) loads in
-        Done (MkParts (plannedCatalogueOf pc) (plannedRobust pc) (reads ++ snapshots ++ map (\(s, _, _, _, _) => s) writes) rs
+        Done (MkParts (plannedCatalogueOf pc) (plannedRobust pc) (reads ++ snapshots ++ map (\(s, _, _, _, _, _) => s) writes) rs
                 (map DbRole (concatMap (\g => [readRoleObj g, writerRoleObj g]) (grizzleRoles rs)) ++ loginObjs) logins
-                (the (List (DbObject (installationEvidence (plannedRobust pc)))) (internalsUsage root rs) ++ concatMap (\(_, os, _, _, _) => os) writes) root maintained
-                (concatMap (\(_, _, js, _, _) => js) writes) (rankUsesOf rs (plannedReads pc)) allComposites
-                (concatMap (\(_, _, _, _, bw) => bw) writes) loadReadList))))))
+                (the (List (DbObject (installationEvidence (plannedRobust pc)))) (internalsUsage root rs) ++ concatMap (\(_, os, _, _, _, _) => os) writes) root maintained
+                (concatMap (\(_, _, js, _, _, _) => js) writes) (concatMap (\(_, _, _, mhs, _, _) => mhs) writes) (rankUsesOf rs (plannedReads pc)) allComposites
+                (concatMap (\(_, _, _, _, _, bw) => bw) writes) loadReadList))))))
   where
     loadReadsOf : {0 v : PolicyViews (SetRoster ls)} -> {0 ip : IndexPlan (schemaOf ls)} -> {0 cat : Catalogue} -> {0 rp : RobustPlan cat}
                -> DdlRoles -> List (PlannedWrite {r = SetRoster ls} v ip cat rp) -> LoadSeeks (schemaOf ls) ip -> List (QualName, List (RoleRef WriterRole))
@@ -2846,7 +2902,7 @@ objectsOf ls watches views privileges schema render installer advice released co
   andThen (claimAccessors (schemaOf ls) render.sqlNames ps.roles (readGatesOf ls)) (\claims =>
   andThen (readerObjects (schemaOf ls) installer advice render (relationsIR ls) views released contracts) (\surface =>
   andThen (sqlToolObjects (schemaOf ls) ps.root (endpoints (bindingsOf ls))) (\tools =>
-  andThen (maintenanceObjects (schemaOf ls) ps.root render authority (authority ++ clocks ++ claims) ps.maintained ps.judged ps.loadReads) (\maintained =>
+  andThen (maintenanceObjects (schemaOf ls) ps.root render authority (authority ++ clocks ++ claims) ps.maintained ps.judged ps.maintainHelpers ps.loadReads) (\maintained =>
   andThen (rankObjects ps.root advice schema.tables authority ps.functions ps.ranks) (\ranked =>
   let maintenance = maintained ++ ranked
       internalsObjs = internalsObjects ps.root ps.logins advice

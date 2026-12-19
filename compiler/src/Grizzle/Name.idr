@@ -214,7 +214,7 @@ public export
 data TagClass = TagWriteFn | TagApplyFn | TagCompositeType | TagStagingTable | TagStoredTable | TagStatement
               | TagVerifyPrepared | TagClaimReader | TagClaimWriter | TagClaimDomain | TagChangeTable
               | TagParameterDomain | TagParameterCheck | TagClockHead | TagClockStamp | TagFounding | TagIndexContent
-              | TagJudgeFn | TagSourceContent | TagBarrierContent | TagRankTable | TagRankFunction
+              | TagJudgeFn | TagMaintainCallFn | TagSourceContent | TagBarrierContent | TagRankTable | TagRankFunction
 
 ||| A class's rank: its place in the table, so two classes are one exactly when their ranks are (decided by the type
 ||| checker on the table, as `tagListed` is).
@@ -242,6 +242,7 @@ tagClassRank TagSourceContent = 18
 tagClassRank TagBarrierContent = 19
 tagClassRank TagRankTable = 20
 tagClassRank TagRankFunction = 21
+tagClassRank TagMaintainCallFn = 22
 
 ||| Each class's tag: its word, and the class it leads.
 public export
@@ -250,8 +251,8 @@ nameTags =
   [ ("w", TagWriteFn), ("a", TagApplyFn), ("t", TagCompositeType), ("st", TagStagingTable), ("d", TagStoredTable)
   , ("s", TagStatement), ("v", TagVerifyPrepared), ("cr", TagClaimReader), ("cw", TagClaimWriter), ("cd", TagClaimDomain)
   , ("ch", TagChangeTable), ("pd", TagParameterDomain), ("pc", TagParameterCheck), ("kh", TagClockHead)
-  , ("ks", TagClockStamp), ("fd", TagFounding), ("i", TagIndexContent), ("j", TagJudgeFn), ("ps", TagSourceContent)
-  , ("pb", TagBarrierContent), ("rk", TagRankTable), ("rf", TagRankFunction) ]
+  , ("ks", TagClockStamp), ("fd", TagFounding), ("i", TagIndexContent), ("j", TagJudgeFn), ("m", TagMaintainCallFn)
+  , ("ps", TagSourceContent), ("pb", TagBarrierContent), ("rk", TagRankTable), ("rf", TagRankFunction) ]
 
 public export
 tagListed : String -> TagClass -> List (String, TagClass) -> Bool
@@ -289,6 +290,7 @@ data ContentKind = WriteFn | ApplyFn | CompositeType | StagingTable | StoredTabl
                  | ParameterDomain | ParameterCheck
                  | IndexContent
                  | JudgeFn
+                 | MaintainCallFn
                  | SourceContent | BarrierContent
                  | RankTable | RankFunction
 
@@ -306,6 +308,7 @@ contentNameTag ParameterDomain = MkNameTag "pd" TagParameterDomain Refl
 contentNameTag ParameterCheck = MkNameTag "pc" TagParameterCheck Refl
 contentNameTag IndexContent = MkNameTag "i" TagIndexContent Refl
 contentNameTag JudgeFn = MkNameTag "j" TagJudgeFn Refl
+contentNameTag MaintainCallFn = MkNameTag "m" TagMaintainCallFn Refl
 contentNameTag SourceContent = MkNameTag "ps" TagSourceContent Refl
 contentNameTag BarrierContent = MkNameTag "pb" TagBarrierContent Refl
 contentNameTag RankTable = MkNameTag "rk" TagRankTable Refl
@@ -317,7 +320,7 @@ contentPrefix k = (contentNameTag k).word
 
 ||| Every content kind, each once.
 allContentKinds : List ContentKind
-allContentKinds = [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared, ParameterDomain, ParameterCheck, IndexContent, JudgeFn, SourceContent, BarrierContent, RankTable, RankFunction]
+allContentKinds = [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared, ParameterDomain, ParameterCheck, IndexContent, JudgeFn, MaintainCallFn, SourceContent, BarrierContent, RankTable, RankFunction]
 
 ||| The leading tags of the classes of author-named internals objects.
 claimReaderTag, claimWriterTag, claimDomainTag, changeTableTag : NameTag
@@ -351,6 +354,7 @@ contentTag SourceContent = 11
 contentTag BarrierContent = 12
 contentTag RankTable = 13
 contentTag RankFunction = 14
+contentTag MaintainCallFn = 15
 
 -- Equality by constructor, independent of the spelling, so the round-trip and collision checks test the speller.
 export
@@ -1383,6 +1387,7 @@ contentSpace ParameterDomain = InternalRelationSpace
 contentSpace ParameterCheck = ConstraintSpace
 contentSpace IndexContent = RelationSpace
 contentSpace JudgeFn = InternalFunctionSpace
+contentSpace MaintainCallFn = InternalFunctionSpace
 contentSpace SourceContent = PublishedSpace
 contentSpace BarrierContent = ImportsSpace
 contentSpace RankTable = InternalRelationSpace
@@ -1582,6 +1587,7 @@ contentLead ParameterDomain = ByTag (contentNameTag ParameterDomain) Refl
 contentLead ParameterCheck = ByTag (contentNameTag ParameterCheck) Refl
 contentLead IndexContent = ByTag (contentNameTag IndexContent) Refl
 contentLead JudgeFn = ByTag (contentNameTag JudgeFn) Refl
+contentLead MaintainCallFn = ByTag (contentNameTag MaintainCallFn) Refl
 contentLead SourceContent = ByTag (contentNameTag SourceContent) Refl
 contentLead BarrierContent = ByTag (contentNameTag BarrierContent) Refl
 contentLead RankTable = ByTag (contentNameTag RankTable) Refl
@@ -1917,6 +1923,7 @@ contentOf k bs = contentNameOf (sha256Domain (kindDomain k) bs)
     kindDomain ParameterCheck = digestDomain "grizzle.name.pc" Refl
     kindDomain IndexContent = digestDomain "grizzle.name.i" Refl
     kindDomain JudgeFn = digestDomain "grizzle.name.j" Refl
+    kindDomain MaintainCallFn = digestDomain "grizzle.name.m" Refl
     kindDomain SourceContent = digestDomain "grizzle.name.ps" Refl
     kindDomain BarrierContent = digestDomain "grizzle.name.pb" Refl
     kindDomain RankTable = digestDomain "grizzle.name.rk" Refl

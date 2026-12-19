@@ -1834,6 +1834,7 @@ mutual
     line (kw KLoop)
       ++ deeper (stmtLines mode pr h ++ stmtsLines mode pr hs ++ line (kws [KExit, KWhen] <~> exprSql pr x <+> semi) ++ stmtsLines mode pr t)
       ++ line (kws [KEnd, KLoop] <+> semi)
+  stmtLines _ pr (PlMaintainCall call) = line (kw KPerform <~> exprSql pr call <+> semi)
 
   stmtsLines : AdviceMode -> (pr : Fin ar -> (Sql, SqlPrec)) -> List (PlStmt ev ar) -> List Line
   stmtsLines _ _ [] = []
@@ -2260,6 +2261,21 @@ judgeSql mode v a ks =
     <+> block (line (local LocalKeys <~> sqlType (TyArray (TyBuiltin TText)) <+> semi))
     <+> kw KBegin <+> nl
     <+> block (emptyUnnestGuards v ++ keysInto mode bare ks v a ++ line (kw KReturn <~> local LocalKeys <+> semi))
+    <+> kw KEnd
+
+||| A stored relation's maintenance call helper body (Ddl.Function's MaintainCallSource), `DECLARE … BEGIN … EXCEPTION …
+||| END`: runs the affected-key discovery query and its maintenance function call under its plan's advice (when
+||| AdviceOn), binding the helper's own parameters (`$1` …); any error raised is sanitized with its SQLSTATE and a fixed
+||| message, matching `maintainSql`, so no row from a table the caller cannot read leaks through an error.
+export
+maintainCallSql : AdviceMode -> SelectStmt p -> Advice -> Sql
+maintainCallSql mode q a =
+  kw KDeclare <+> nl
+    <+> block (line (local LocalDiscard <~> kw KBigint <+> semi))
+    <+> kw KBegin <+> nl
+    <+> block (countInto mode bare a (local LocalDiscard) q)
+    <+> kws [KException, KWhen, KOthers, KThen] <+> nl
+    <+> block (line (raise [ assign (kw KErrcode) (kw KSqlstateVar), assign (kw KMessage) (plain (PlainMessage MaintenanceFailed)) ]))
     <+> kw KEnd
 
 ||| An MCP endpoint's SQL tool's body (Ddl.Function's CursorSource), `DECLARE … BEGIN … END`, its one variable its answer's

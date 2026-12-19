@@ -398,6 +398,11 @@ data PlStmt : (0 ev : Evidence) -> (ar : Nat) -> Type where
   ||| then the exit's test, then the tail's, again until the test holds. What ends it is its statements' (a load's pass
   ||| decides at least one document while any is left, Lower.LoadLaws), so the loop holds no count of its own.
   PlLoop : (head : List1 (PlStmt ev ar)) -> (exit : LoopExit ar) -> (tail : List (PlStmt ev ar)) -> PlStmt ev ar
+  ||| A stored relation's maintenance call run through its internals helper (`m__*`, Ddl.Function.mintMaintainCall):
+  ||| `PERFORM <call>;` — names no relation and plans no advice in the caller, so affected-key discovery and
+  ||| maintenance run as the internals role under `row_security = on` with its own `USING (true)` policies, never
+  ||| under the writer's privileges or RLS.
+  PlMaintainCall : (call : SqlExpr ar NotNull) -> PlStmt ev ar
 
 ||| The lock statement every write and apply function has, with its erased proof. `ev.locks` is fixed by the pipeline
 ||| to the installation's lock order (Analysis.Robust's InstallationLocks), indexed by the function's own path, so a
@@ -652,6 +657,7 @@ mutual
   carryStmt c (PlKeyed q adv r ks k) = PlKeyed q (carryAdvised c adv) r ks k
   carryStmt c (PlFill fill) = PlFill (carryFill c fill)
   carryStmt c (PlLoop (h ::: hs) x t) = PlLoop (carryStmt c h ::: carryStmts c hs) x (carryStmts c t)
+  carryStmt _ (PlMaintainCall call) = PlMaintainCall call
 
   carryStmts : (0 c : Carry a b) -> List (PlStmt a ar) -> List (PlStmt b ar)
   carryStmts _ [] = []

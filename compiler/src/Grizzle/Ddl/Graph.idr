@@ -138,6 +138,7 @@ sourceRefs (DeclaredBody _ _ _) acc = acc
 sourceRefs (CursorSource _ _) acc = acc
 sourceRefs (MaintainSource m _) acc = foldr (\(b, _, _) => sqlBodyRefs b) acc (forget m.statements)
 sourceRefs (JudgeSource v _ _) acc = selectRefs v acc
+sourceRefs (MaintainCallSource q _) acc = selectRefs q acc
 sourceRefs (RankSource sh f) acc = OnObject (typeRelKey sh.table) :: OnObject (typeRelKey sh.nodes) :: rankCalls f acc
   where
     rankCalls : RankFn -> Acc
@@ -198,6 +199,7 @@ writeBodyRefs (MkFnSpec _ _ _ _ _ _ b) acc =
       stmtRefs (PlKeyed body _ _ _ _) a = sqlBodyRefs body a
       stmtRefs (PlFill f) a = selectRefs f.query a
       stmtRefs (PlLoop (h ::: hs) e t) a = stmtRefs h (stmtsRefs hs (exprRefs e.test (stmtsRefs t a)))
+      stmtRefs (PlMaintainCall call) a = exprRefs call a
       stmtsRefs : List (PlStmt ev' ar) -> Acc
       stmtsRefs [] a = a
       stmtsRefs (x :: xs) a = stmtRefs x (stmtsRefs xs a)

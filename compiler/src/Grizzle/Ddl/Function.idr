@@ -67,6 +67,9 @@ data FnSource : (arity : Nat) -> Type where
   ||| A write's commit-time law judge (Sql.Print.judgeSql): PL/pgSQL running the law's violation query under its plan's
   ||| advice, binding its own parameters, answering the violating keys' texts.
   JudgeSource : SelectStmt arity -> Advice -> List1 SqlIdent -> FnSource arity
+  ||| A write's stored-relation maintenance call helper (Sql.Print.maintainCallSql): PL/pgSQL running affected-key
+  ||| discovery and the stored relation's maintenance function under its plan's advice, binding its own parameters.
+  MaintainCallSource : SelectStmt arity -> Advice -> FnSource arity
   ||| A rank index's function (Sql.Print.rankSql): PL/pgSQL of its shape and kind, reading its node table and table.
   RankSource : RankShape -> RankFn -> FnSource arity
 
@@ -299,6 +302,18 @@ mintJudge : (name : QualIdent) -> (ps : List FnParam) -> (0 _ : (length ps + 0 <
          -> AdviceMode -> FunctionObj
 mintJudge n ps fits owner v a ks ws advice =
   MkFunctionObj n ps (ResultType (TyArray (TyBuiltin TText))) fits Volatile (DefinerOwnedBy (roleIdent owner) advice) (JudgeSource v a ks) (map roleIdent ws)
+
+||| A write's stored-relation maintenance call helper (`m__*`): VOLATILE PL/pgSQL of the body parameters the discovery
+||| query reads, SECURITY DEFINER owned by the internals role (a stored relation is a fact of the installation, so its
+||| affected-key discovery reads every row of every relation it touches under the internals role's `USING (true)`
+||| policies, never under a writer's privileges or claim-scoped RLS), returning nothing, callable by exactly `writers`,
+||| the writer roles of the write calling it.
+export
+mintMaintainCall : (name : QualIdent) -> (ps : List FnParam) -> (0 _ : (length ps + 0 <= 100) = True)
+                -> RoleRef InternalsRole -> SelectStmt (length ps) -> Advice -> (writers : List (RoleRef WriterRole))
+                -> AdviceMode -> FunctionObj
+mintMaintainCall n ps fits owner q a ws advice =
+  MkFunctionObj n ps ResultVoid fits Volatile (DefinerOwnedBy (roleIdent owner) advice) (MaintainCallSource q a) (map roleIdent ws)
 
 
 ||| A rank index's function's parameters: Insert's and Delete's a row's scope then order columns, Select's the scope's

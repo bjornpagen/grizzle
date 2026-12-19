@@ -332,6 +332,7 @@ isPlPgSql (DeclaredBody SqlLanguage _ _) = False
 isPlPgSql (CursorSource _ _) = True
 isPlPgSql (MaintainSource _ _) = True
 isPlPgSql (JudgeSource _ _ _) = True
+isPlPgSql (MaintainCallSource _ _) = True
 isPlPgSql (RankSource _ _) = True
 
 functionHeld : (name : QualIdent) -> (types : List SqlType) -> (plpgsql : Bool) -> (definition : Nat) -> List LockTag

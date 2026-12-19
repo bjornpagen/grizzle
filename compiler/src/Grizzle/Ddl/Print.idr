@@ -494,6 +494,7 @@ sourceWords _ (DeclaredBody SqlLanguage t p)     = (KSqlLanguage, esc (EscText (
 sourceWords _ (CursorSource b _)                 = (KPlpgsql, esc (EscSql (cursorSql (natToInteger b))))
 sourceWords mode (MaintainSource m _)            = (KPlpgsql, esc (EscSql (maintainSql mode m)))
 sourceWords mode (JudgeSource v a ks)            = (KPlpgsql, esc (EscSql (judgeSql mode v a ks)))
+sourceWords mode (MaintainCallSource q a)        = (KPlpgsql, esc (EscSql (maintainCallSql mode q a)))
 sourceWords _ (RankSource sh f)                  = (KPlpgsql, esc (EscSql (rankSql sh f)))
 
 securityWords : FnSecurity -> Sql
