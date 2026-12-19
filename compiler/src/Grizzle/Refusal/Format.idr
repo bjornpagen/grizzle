@@ -678,7 +678,7 @@ unimplementedDoc UndecidedOrderOverHiddenRow =
   "an order that does not decide every row in a program reading a claim-bound relation (ties are broken by the rows' physical layout, which a hidden row changes)"
 unimplementedDoc ChangeUnderCascade = "a change under a cascading inclusion dependency"
 unimplementedDoc PolicyOutsideClaimEqualities =
-  "a policy predicate outside the claim equalities (each conjunct " <+> Quote (QName "attribute = claims.field") <+> ")"
+  "a policy predicate outside claim or constant equalities (each conjunct " <+> Quote (QName "attribute = claims.field") <+> " or " <+> Quote (QName "attribute = literal") <+> ")"
 unimplementedDoc ClaimBoundReadPolicyOnDerived = "a claim-bound Read policy on a derived relation"
 unimplementedDoc (CallWhereConcurrencyProofReads fn) =
   "a call of " <+> Quote (QName fn) <+> " in a program the concurrency proof reads (its body's reads are not yet known)"

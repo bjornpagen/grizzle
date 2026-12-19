@@ -74,6 +74,7 @@ record ReaderEntry (0 sch : CheckedSchema) where
   principal : DeclPath
   relation : RelationIR sch
   columns : NonEmpty (Attribute (rosterOf (envOf sch)))
+  constFilters : List (ConstBinding (rosterOf (envOf sch)))
 
 ice : Fault -> Outcome a
 ice f = Internal (MkIce InDdlReader f)
@@ -111,8 +112,10 @@ readerEntries served rels views = mapOutcome concat (gatherAll principal (filter
       ReadGranted vr => case findFirst (\r => relationName r == q) rels of
         Missing => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
         Found r => case vr of
-          EveryRow => andThen (grantedColumns r (map (attrNameText . attributeName) (attributes (relationHeading r)))) (\cols => Done [MkReaderEntry p r cols])
-          ClaimBound (MkNonEmpty b bs) =>
+          EveryRow => andThen (grantedColumns r (map (attrNameText . attributeName) (attributes (relationHeading r)))) (\cols => Done [MkReaderEntry p r cols []])
+          ConstBound (MkNonEmpty c cs) =>
+            andThen (grantedColumns r (map (attrNameText . attributeName) (attributes (relationHeading r)))) (\cols => Done [MkReaderEntry p r cols (c :: cs)])
+          ClaimBound (MkNonEmpty b bs) _ =>
             Refused (neMap (\x => MkRefusal (InDescription (relationAt r)) (PsqlReadClaimBound p q (claimDeclaration x.claim) (claimField x.claim)))
                            (MkNonEmpty b bs))
     principal : (DeclPath, List (QualName, (RelationPolicy (rosterOf (envOf sch))))) -> Outcome (List (ReaderEntry sch))
@@ -290,13 +293,37 @@ sumTypeSchemas cat columns = concatMap one (neToList columns)
         _ => []
       _ => []
 
--- An entry's SELECT of `columns`, each labelled as its attribute, from `source` (alias catAlias 0), every row, where the
--- guard holds. When `castSums` holds (imported entries reading a publisher's composite OID through `ImportsSchema`),
--- `TySum` columns are cast through text (`::text::<consumer_sum>`) to the consumer's identically shaped composite
--- domain so PostgreSQL accepts both the SRF's `RETURNS TABLE` (`42P13`) and the consumer's bare `ReaderBarrierView`
--- while leaving non-sum columns uncast for B-tree index pushdown.
-entrySelectWith : Bool -> RootName -> CatalogRender r -> NonEmpty (Attribute r) -> (SqlIdent -> FromItem 0) -> SelectStmt 0
-entrySelectWith castSums root cat columns source =
+-- User type schemas referenced by a constant-bound reader policy's literals (enums and refinements, walking nested
+-- refinements so reader_owner holds USAGE on every schema named by the entry's WHERE casts).
+constTypeSchemas : {sch : CheckedSchema} -> CatalogRender (rosterOf (envOf sch)) -> List (ConstBinding (rosterOf (envOf sch))) -> List SqlIdent
+constTypeSchemas cat = concatMap (\c => go (S (declarationCount (envOf sch) KRefinement)) c.ty)
+  where
+    go : Nat -> ScalarTy (rosterOf (envOf sch)) -> List SqlIdent
+    go Z _ = []
+    go (S k) t@(TyRefinement d) =
+      let own = case sqlTypeOf cat.catSpell (sqlNames cat) t of { TyNamed q => [q.schema]; _ => [] } in
+      own ++ go k (refinementBaseTy sch (MkDecl d))
+    go (S _) t = case sqlTypeOf cat.catSpell (sqlNames cat) t of
+      TyNamed q => [q.schema]
+      _ => []
+
+-- Constant policy equalities as SQL conjuncts over `alias`.
+constFilterSqls : CatalogRender r -> SqlIdent -> List (ConstBinding r) -> Outcome (List (SqlExpr 0 NotNull))
+constFilterSqls cat alias = gatherAll one
+  where
+    one : ConstBinding r -> Outcome (SqlExpr 0 NotNull)
+    one x =
+      mapOutcome (\lit => EBinOp OpEq (ECol alias (catAttribute cat x.attribute)) lit)
+        (sqlLit cat.catSpell cat.sqlNames x.ty x.value)
+
+-- An entry's SELECT of `columns`, each labelled as its attribute, from `source` (alias catAlias 0), where the guard
+-- and any constant policy equalities hold. When `castSums` holds (imported entries reading a publisher's composite OID
+-- through `ImportsSchema`), `TySum` columns are cast through text (`::text::<consumer_sum>`) to the consumer's
+-- identically shaped composite domain so PostgreSQL accepts both the SRF's `RETURNS TABLE` (`42P13`) and the
+-- consumer's bare `ReaderBarrierView` while leaving non-sum columns uncast for B-tree index pushdown.
+entrySelectWith : Bool -> RootName -> CatalogRender r -> NonEmpty (Attribute r) -> (SqlIdent -> FromItem 0)
+               -> List (SqlExpr 0 NotNull) -> SelectStmt 0
+entrySelectWith castSums root cat columns source filters =
   let alias = catAlias cat 0
       names = sqlNames cat
       exprOf : Attribute r -> SqlExpr 0 NotNull
@@ -307,7 +334,8 @@ entrySelectWith castSums root cat columns source =
           _ => col
         else col
       items = neMap (\a => SelectExpr (exprOf a) (Labelled (catAttribute cat (attributeName a)))) columns
-  in MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (toList1 items) [source alias] (whereHolds (guardCall root)) [] NoHaving))
+  in MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (toList1 items) [source alias]
+                       (WhereExpr (Holds (guardCall root) ::: map Holds filters)) [] NoHaving))
                    [] NoLimit NoOffset
   where
     toList1 : NonEmpty x -> List1 x
@@ -316,7 +344,7 @@ entrySelectWith castSums root cat columns source =
 -- An entry's SELECT of `columns`, each labelled as its attribute, from `source` (alias catAlias 0), every row, where the
 -- guard holds.
 entrySelect : RootName -> CatalogRender r -> NonEmpty (Attribute r) -> (SqlIdent -> FromItem 0) -> SelectStmt 0
-entrySelect = entrySelectWith False
+entrySelect root cat columns source = entrySelectWith False root cat columns source []
 
 nubSchemas : List SqlIdent -> List SqlIdent -> List SqlIdent
 nubSchemas _ [] = []
@@ -356,16 +384,19 @@ entryObject _ advice root cat logins at principal relation columns q reach =
     callers (l :: ls) = Done (neMap (\x => loginRef root x) (MkNonEmpty l ls))
     callers [] = ice (WasEmpty (EmptyOf MPrincipal) (SubjectDecl principal))
 
--- A policy-granted read's function and view query: its granted columns of its table.
+-- A policy-granted read's function and view query: its granted columns of its table, filtered by any constant policy
+-- equalities.
 entryFunction : {sch : CheckedSchema} -> (0 ax : Holds AxNameDataLen) -> AdviceMode -> RootName -> (CatalogRender (rosterOf (envOf sch))) -> NonEmpty PsqlReader -> ReaderEntry sch -> Outcome BuiltEntry
 entryFunction ax advice root cat logins e =
   let table = catTable cat (relationName e.relation)
       owner = roleRef (ownerObj root)
       cols = neMap (catAttribute cat . attributeName) e.columns
-      reach = GrantUsage table.schema owner :: GrantUsage (spell (ReaderSchema root)) owner
-              :: map (\c => GrantSelect table c owner) (neToList cols) in
+      usageSchemas = nubSchemas [] (table.schema :: spell (ReaderSchema root) :: constTypeSchemas cat e.constFilters)
+      reach = map (\s => GrantUsage s owner) usageSchemas
+              ++ map (\c => GrantSelect table c owner) (neToList cols) in
+  andThen (constFilterSqls cat (catAlias cat 0) e.constFilters) $ \filters =>
   entryObject ax advice root cat logins (relationAt e.relation) e.principal (relationName e.relation) e.columns
-    (entrySelect root cat e.columns (FromTable (Named table))) reach
+    (entrySelectWith False root cat e.columns (FromTable (Named table)) filters) reach
 
 -- An imported relation's read function and view query: its columns from the consumer's ImportsSchema barrier view,
 -- casting any `TySum` columns across the publisher/consumer composite-type OID boundary via `::text::<consumer_sum>`.
@@ -378,7 +409,7 @@ importedFunction ax advice root cat logins e =
       reach = map (\s => GrantUsage s owner) usageSchemas
               ++ map (\c => GrantSelect e.barrierView c owner) (neToList cols) in
   entryObject ax advice root cat logins e.at e.principal e.relation e.columns
-    (entrySelectWith True root cat e.columns (FromTable (Named e.barrierView))) reach
+    (entrySelectWith True root cat e.columns (FromTable (Named e.barrierView)) []) reach
 
 ||| A principal's released derived relation as Lower hands it to the surface: its principal and relation, its heading,
 ||| its planned read's gates and statement (Plan.Catalogue derivedReadEntry: the statement is reachable only beside its
@@ -522,7 +553,8 @@ surfaceWith ax installer advice root cat logins entries imported released =
   let schema = spell (ReaderSchema root)
       importSchemas = case imported of { [] => []; _ :: _ => [spell (ImportsSchema root)] }
       importTypeSchemas = concatMap (sumTypeSchemas cat . (.columns)) imported
-      schemas = nubSchemas [] (map (\(q, _) => (catTable cat q).schema) columns ++ importSchemas ++ importTypeSchemas ++ [schema])
+      constSchemas = concatMap (constTypeSchemas cat . (.constFilters)) entries
+      schemas = nubSchemas [] (map (\(q, _) => (catTable cat q).schema) columns ++ importSchemas ++ importTypeSchemas ++ constSchemas ++ [schema])
       roles = map (loginObj root) (neToList logins)
   in Done ([ DbSchema schema, DbRole (ownerObj root) ] ++ map DbRole roles
            ++ catalogRevokes installer

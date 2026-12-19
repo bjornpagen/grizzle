@@ -66,11 +66,16 @@ classifiesEvery (OverlapKeyOf _ _) = [()]
 classifiesEvery (PartialKeyOf _ _ _) = [()]
 classifiesEvery (ProbedKeyOf _ _) = [()]
 classifiesEvery (InclusionOf _ _) = [()]
+classifiesEvery (PeriodReferenceOf _ _ _ _) = [()]
 classifiesEvery (ImportReferenceOf _ _ _) = [()]
 classifiesEvery (TupleOf _ _) = [()]
+classifiesEvery (AccumulatedTupleOf _ _) = [()]
 classifiesEvery (DenseSequenceOf _ _) = [()]
+classifiesEvery (FirstWriterOf _) = [()]
 classifiesEvery (ProvedTupleOf _) = [()]
 classifiesEvery (ProbedTupleOf _ _) = [()]
+classifiesEvery ProvedDenialOf = [()]
+classifiesEvery (DenialOf _ _ _) = [()]
 classifiesEvery (SequenceOf _) = [()]
 classifiesEvery (FoldOf _) = [()]
 classifiesEvery (HierarchyOf _) = [()]
@@ -389,9 +394,17 @@ viewOf ReadThroughImport _ = []
 viewOf (ReadGranted rows) db =
   sort (map (\r => map (\c => valueAt (colIndex c) r) ["id", "org", "v"]) (filter (holds rows) db))
   where
+    constMatches : ConstBinding EmptyRoster -> Row -> Bool
+    constMatches c r = case c.value of
+      LitInteger i => at (colIndex (attrNameText c.attribute)) r == Found i
+      LitBool b => at (colIndex (attrNameText c.attribute)) r == Found (if b then 1 else 0)
+      _ => False
     holds : (ViewRows EmptyRoster) -> Row -> Bool
     holds EveryRow _ = True
-    holds (ClaimBound bs) r = all (\b => at (colIndex (attrNameText b.attribute)) r == Found 1) (neToList bs)
+    holds (ClaimBound bs cs) r =
+      all (\b => at (colIndex (attrNameText b.attribute)) r == Found 1) (neToList bs)
+      && all (\c => constMatches c r) cs
+    holds (ConstBound cs) r = all (\c => constMatches c r) (neToList cs)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Cases
@@ -401,11 +414,26 @@ viewOf (ReadGranted rows) db =
 -- cases expecting a refusal would then fail).
 orgBound : (ViewRows EmptyRoster)
 orgBound = case orgClaim of
-  Found k => ClaimBound (MkNonEmpty (MkClaimBinding (Authored "org") TyInt8 k [] ViaClaim) [])
+  Found k => ClaimBound (MkNonEmpty (MkClaimBinding (Authored "org") TyInt8 k [] ViaClaim) []) []
   Missing => EveryRow
+
+constV1 : (ViewRows EmptyRoster)
+constV1 = ConstBound (MkNonEmpty (MkConstBinding (Authored "v") TyInt8 (LitInteger 1)) [])
+
+orgAndV1 : (ViewRows EmptyRoster)
+orgAndV1 = case orgClaim of
+  Found k => ClaimBound (MkNonEmpty (MkClaimBinding (Authored "org") TyInt8 k [] ViaClaim) [])
+                        [MkConstBinding (Authored "v") TyInt8 (LitInteger 1)]
+  Missing => constV1
 
 tenantAll : (ReadGrant EmptyRoster)
 tenantAll = ReadGranted orgBound
+
+constV1Grant : (ReadGrant EmptyRoster)
+constV1Grant = ReadGranted constV1
+
+tenantAndV1Grant : (ReadGrant EmptyRoster)
+tenantAndV1Grant = ReadGranted orgAndV1
 
 everyRow : (ReadGrant EmptyRoster)
 everyRow = ReadGranted EveryRow
@@ -476,6 +504,37 @@ cases =
               (NearestFirst (MkOrderBy (MkOrderKey (col [hTwo] 0 "x") Asc) [MkOrderKey (col [hTwo] 0 "y") Asc]) (lit 1)))) RefusedByLayout
   , MkCase "union with an unbound arm" tenantAll
       (top (mkFacetUnion (docOne [] [bound []] "id") (docOne [] [cmp CmpEq (col [hDoc] 0 "v") (lit 1)] "id") [])) RefusedWithChannel
+  , MkCase "const-bound read (v = 1)" constV1Grant
+      (top (docTwo [] [cmp CmpEq (col [hDoc] 0 "v") (lit 1), cmp CmpEq (col [hDoc] 0 "id") param] "id" "org")) Admitted
+  , MkCase "const-bound read, literal on the left (1 = v)" constV1Grant
+      (top (docOne [] [cmp CmpEq (lit 1) (col [hDoc] 0 "v")] "id")) Admitted
+  , MkCase "const-bound read without binding" constV1Grant
+      (top (docTwo [] [cmp CmpEq (col [hDoc] 0 "id") param] "id" "org")) RefusedWithChannel
+  , MkCase "const-bound read with wrong literal (v = 0)" constV1Grant
+      (top (docOne [] [cmp CmpEq (col [hDoc] 0 "v") (lit 0)] "id")) RefusedWithChannel
+  , MkCase "const-bound raising condition beside v = 1" constV1Grant
+      (top (docOne [] [cmp CmpEq (col [hDoc] 0 "v") (lit 1), cmp CmpGt (divide (lit 1) (col [hDoc] 0 "id")) (lit 0)] "id")) RefusedWithChannel
+  , MkCase "const-bound raising projection over v = 1" constV1Grant
+      (top (mkJoin hOne oneDoc [cmp CmpEq (col [hDoc] 0 "v") (lit 1)] (ProjCons (divide (lit 1) (col [hDoc] 0 "id")) ProjNil) BagHead)) Admitted
+  , MkCase "const-bound undecided order" constV1Grant
+      (top (mkOrderLimit (docTwo [] [cmp CmpEq (col [hDoc] 0 "v") (lit 1)] "id" "org")
+              (ExactOrder (MkOrderBy (MkOrderKey (col [hTwo] 0 "y") Asc) []) (LimitTo (lit 1))))) RefusedByLayout
+  , MkCase "const-bound decided order" constV1Grant
+      (top (mkOrderLimit (docTwo [] [cmp CmpEq (col [hDoc] 0 "v") (lit 1)] "id" "org")
+              (ExactOrder (MkOrderBy (MkOrderKey (col [hTwo] 0 "x") Asc) [MkOrderKey (col [hTwo] 0 "y") Asc]) (LimitTo (lit 1))))) Admitted
+  , MkCase "const-bound semijoin, right bound via left v" constV1Grant
+      (top (mkDJoin DSemi (docOne [] [cmp CmpEq (col [hDoc] 0 "v") (lit 1)] "v")
+              (underLeft [cmp CmpEq (col [hDoc, hOne] 0 "v") (col [hDoc, hOne] 1 "x")]) SemiOut)) Admitted
+  , MkCase "const-bound union with unbound arm" constV1Grant
+      (top (mkFacetUnion (docOne [] [cmp CmpEq (col [hDoc] 0 "v") (lit 1)] "id") (docOne [] [cmp CmpEq (col [hDoc] 0 "id") param] "id") [])) RefusedWithChannel
+  , MkCase "claim+const-bound read (both stated)" tenantAndV1Grant
+      (top (docOne [] [bound [], cmp CmpEq (col [hDoc] 0 "v") (lit 1)] "id")) Admitted
+  , MkCase "claim+const-bound read missing const" tenantAndV1Grant
+      (top (docOne [] [bound []] "id")) RefusedWithChannel
+  , MkCase "claim+const-bound read missing claim" tenantAndV1Grant
+      (top (docOne [] [cmp CmpEq (col [hDoc] 0 "v") (lit 1)] "id")) RefusedWithChannel
+  , MkCase "claim+const-bound read wrong const (v = 0)" tenantAndV1Grant
+      (top (docOne [] [bound [], cmp CmpEq (col [hDoc] 0 "v") (lit 0)] "id")) RefusedWithChannel
   ]
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -795,7 +854,7 @@ accessProverRegressions pg =
             case buildViews ls (impliedByBase ls) of
               Done views => case viewsOf views actorPath of
                 ViewsFound v => case (wantScoped, readGrant v openQ) of
-                  (True, ReadGranted (ClaimBound _)) =>
+                  (True, ReadGranted (ClaimBound _ _)) =>
                     case findFirst (\(p, _) => p == actorPath) (principalPolicies views) of
                       Found (_, pols) => case lookupAssoc openQ pols of
                         Found rp => case policyRows rp of
@@ -947,7 +1006,7 @@ storedScopedDerivedFailures pg =
       wantVia : ClaimVia
       wantVia = ViaMapping accountQ (Authored (identLit (userNameLit "sub"))) (Authored (identLit (userNameLit "uid")))
       checkMappingBinding : String -> ViewRows r -> List String
-      checkMappingBinding label (ClaimBound (MkNonEmpty b [])) =
+      checkMappingBinding label (ClaimBound (MkNonEmpty b []) []) =
         (if attrNameText b.attribute == "uid" then [] else [label ++ ": expected binding on uid, got " ++ attrNameText b.attribute])
         ++ (if b.via == wantVia then [] else [label ++ ": expected ViaMapping Account(sub->uid)"])
       checkMappingBinding label _ = [label ++ ": expected single ClaimBound binding"]

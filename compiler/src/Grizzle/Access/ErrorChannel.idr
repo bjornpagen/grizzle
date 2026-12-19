@@ -19,6 +19,7 @@ module Grizzle.Access.ErrorChannel
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
+import Grizzle.Scalar.Registry
 import Grizzle.Refusal
 import Grizzle.Encoding.Sha256
 import Grizzle.Desc.Ast
@@ -256,11 +257,11 @@ relationConstraints cs r =
         then [KeyOf (path d) (constraintDisclosure cs d) (map (identNameText . columnName cs) (neToList q.slots)), TupleOf (path d)]
         else []
 
-letsClaims : (QualName -> InsertGrant r) -> Lets r ls -> List (List (Nat, Bound r))
-letsClaims _ NoLets = []
-letsClaims ins (LetThen rest _ _ _ body) =
-  let prev = letsClaims ins rest in
-  inputClaimsWith ins prev [] body :: prev
+letsClaims : RefinementEq r -> (QualName -> InsertGrant r) -> Lets r ls -> List (List (Nat, Bound r))
+letsClaims _ _ NoLets = []
+letsClaims eq ins (LetThen rest _ _ _ body) =
+  let prev = letsClaims eq ins rest in
+  inputClaimsWith eq ins prev [] body :: prev
 
 ||| The constraints one change can violate. Every change but a delete counts as touching every constraint of its
 ||| relation: a change may recompute filled or computed attributes beside the ones it assigns. The changed relation is
@@ -275,6 +276,8 @@ itemsOf cs ins letClaims c = case relationNamed cs rel of
     let mine = relationConstraints cs r in
     Done (conflictKeyItems mine ++ concatMap (one r) mine)
   where
+    eq : RefinementEq (rosterOf (envOf cs))
+    eq = refinementEqOf (rosterOf (envOf cs))
     rel : QualName
     rel = relRefName (target c)
     site : WriteSite
@@ -284,10 +287,10 @@ itemsOf cs ins letClaims c = case relationNamed cs rel of
     -- (Access.Terms.keyPinsWith).
     pins : List (Pin (rosterOf (envOf cs)))
     pins = case site of
-      DeleteSite _ _ => keyPinsWith ins letClaims c
-      _ => newRowPinsWith ins letClaims c
+      DeleteSite _ _ => keyPinsWith eq ins letClaims c
+      _ => newRowPinsWith eq ins letClaims c
     reached : List (Pin (rosterOf (envOf cs)))
-    reached = keyPinsWith ins letClaims c
+    reached = keyPinsWith eq ins letClaims c
     item : DeclPath -> Disclosure -> Reveal cs -> List (Item cs)
     item k d rv = [MkItem k d rel rv]
 
@@ -335,7 +338,7 @@ inView v holder cols pins = case readGrant v holder of
   -- a write's holder is never a released relation (a derived relation holds no row a write touches)
   ReadReleased _ => False
   ReadThroughImport => True
-  ReadGranted (ClaimBound bs) => all (\b => andB (elem (attrNameText b.attribute) cols) (pinned pins b)) (neToList bs)
+  ReadGranted rows => all (\b => andB (elem (attrNameText (rowBindingAttr b)) cols) (pinnedRow pins b)) (viewBindings rows)
 
 classify : Site -> (cs : CheckedSchema) -> {0 vs : PolicyViews (rosterOf (envOf cs))} -> ViewsFor vs p -> (it : Item cs) -> Outcome (ChannelEntry p)
 classify s cs v it = case it.reveal of
@@ -378,7 +381,8 @@ export
 errorChannelWithin : Site -> (cs : CheckedSchema) -> {0 views : PolicyViews (rosterOf (envOf cs))} -> ViewsFor views principal -> (ir : WriteIR (rosterOf (envOf cs))) ->
                      Outcome (ChannelDecision views principal (programPath (WriteLogical ir)) (programDigest (spellerOf (rosterNames (envOf cs))) (WriteLogical ir)))
 errorChannelWithin s cs v ir =
-  let ins = insertGrant v
-      letClaims = letsClaims ins ir.lets in
+  let eq = refinementEqOf (rosterOf (envOf cs))
+      ins = insertGrant v
+      letClaims = letsClaims eq ins ir.lets in
   mapOutcome (ChannelsProved MkErrorChannelWithin)
     (andThen (mapOutcome concat (gatherAll (itemsOf cs ins letClaims) (writeChanges ir))) (gatherAll (classify s cs v)))

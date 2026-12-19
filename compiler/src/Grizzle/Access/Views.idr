@@ -5,11 +5,13 @@
 ||| missing. A relation no view reaches is no access (`NoRead`, `NoInsert`, ...), one encoding.
 |||
 ||| The rows of a view are resolved here, once, into `(ViewRows r)`, so every consumer (the program proofs, Ddl.Access's
-||| printed policies) reads one value and none walks a predicate again. The subset this cut decides is deliberately
-||| small: every row (`all`), or a conjunction of `attribute = claims.field` equalities (`ClaimBound`) at a type whose
-||| equality pg_proc marks leakproof (AxLeakproofCatalog), each claim the value itself or, through a scope's mapping, the
-||| value its key gives. Any other predicate (another relation, a disjunction, an order comparison, a function) and a
-||| claim-bound policy on a derived relation are refused NotImplemented at the policy's node.
+||| printed policies, Ddl.Reader's entries) reads one value and none walks a predicate again. The subset this cut decides
+||| is deliberately small: every row (`all`), or a non-empty conjunction of `attribute = claims.field` equalities and/or
+||| `attribute = literal` constant equalities (including boolean shorthand `attribute` / `not attribute`) at types whose
+||| equality pg_proc marks leakproof (AxLeakproofCatalog) and is value identity (never float or numeric), each claim the
+||| value itself or, through a scope's mapping, the value its key gives. Any other predicate (bare boolean literals,
+||| contradictory constants on one attribute, another relation, a disjunction, an order comparison, a function) and a
+||| restricted policy on a derived relation are refused NotImplemented at the policy's node.
 module Grizzle.Access.Views
 
 import Grizzle.Base.Prelude
@@ -131,6 +133,116 @@ claimEqs sel = concatMap one (conjuncts sel)
       NotClaimEq => []
 
 -- ---------------------------------------------------------------------------------------------------------------
+-- Constant equalities (row.attribute = literal, at leakproof non-float types)
+
+||| Whether a scalar type is not floating-point (`-0.0 = 0.0` is not identity).
+export
+notFloatTy : ScalarTy r -> Bool
+notFloatTy TyFloat4 = False
+notFloatTy TyFloat8 = False
+notFloatTy _ = True
+
+||| Whether two scalar types compare the same constant literal value without conversion (same type, or `natural`/`int8`
+||| relabel; never float or numeric).
+export
+constTyMatch : ScalarTy r -> ScalarTy r -> Bool
+constTyMatch a b = notFloatTy a && notFloatTy b && (a == b || relabels a b || relabels b a)
+
+||| Whether a literal can stand in a constant-equality row binding (never a decimal literal, whose `=` is not leakproof
+||| and whose spelling is not canonical).
+export
+isConstLit : Literal -> Bool
+isConstLit (LitDecimal _) = False
+isConstLit _ = True
+
+||| Whether a scalar type admits a constant-equality binding: non-float and leakproof `=`.
+export
+isConstBindableTy : RefinementEq r -> ScalarTy r -> Bool
+isConstBindableTy eq t =
+  notFloatTy t && (case fnLeakproof eq (FnCompare CmpEq t) of { IsLeakproof => True; NotLeakproof => False })
+
+||| Exact value equality for constant-binding literals at compatible non-float leakproof types (canonical across typed
+||| vs untyped spellings of bools, integers, texts and enumeration handles; false for decimals).
+export
+sameConstLit : Literal -> Literal -> Bool
+sameConstLit (LitBool a) (LitBool b) = a == b
+sameConstLit (LitBool True) (LitTyped "true") = True
+sameConstLit (LitBool False) (LitTyped "false") = True
+sameConstLit (LitTyped "true") (LitBool True) = True
+sameConstLit (LitTyped "false") (LitBool False) = True
+sameConstLit (LitInteger a) (LitInteger b) = a == b
+sameConstLit (LitInteger a) (LitTyped s) = isIntegerText s && cast s == a
+sameConstLit (LitTyped s) (LitInteger b) = isIntegerText s && cast s == b
+sameConstLit (LitText a) (LitText b) = a == b
+sameConstLit (LitText a) (LitTyped b) = a == b
+sameConstLit (LitTyped a) (LitText b) = a == b
+sameConstLit (LitTyped a) (LitTyped b) = a == b
+sameConstLit _ _ = False
+
+||| One conjunct `row.attribute = literal`: the attribute's row and position in a term's context, the compared type
+||| (leakproof, non-float), and the literal value.
+public export
+record ConstEq (0 r : Roster) where
+  constructor MkConstEq
+  constRow : Nat
+  constCol : Nat
+  constTy : (ScalarTy r)
+  constValue : Literal
+
+public export
+data ConstEqOf : (0 r : Roster) -> Type where
+  StatesConstEq : (ConstEq r) -> (ConstEqOf r)
+  NotConstEq : (ConstEqOf r)
+
+mutual
+  -- A column side of a policy constant equality: bare column, or relabeled (`natural` <-> `int8`) without changing value.
+  policyColOf : Expr {r} ctx u -> Lookup (Nat, Nat)
+  policyColOf (ECol r c) = Found (rowPos r, colPos c)
+  policyColOf (EApply (FnCast a b) args) =
+    if a == b || relabels a b then policyColArg args else Missing
+  policyColOf _ = Missing
+
+  policyColArg : Args {r} ctx ts -> Lookup (Nat, Nat)
+  policyColArg (ArgCons x ArgNil) = policyColOf x
+  policyColArg _ = Missing
+
+mutual
+  -- A literal side of a policy constant equality: bare literal, or relabeled (`natural` <-> `int8`) without changing value.
+  policyLitOf : Expr {r} ctx u -> Lookup Literal
+  policyLitOf (ELit _ v) = if isConstLit v then Found v else Missing
+  policyLitOf (EApply (FnCast a b) args) =
+    if a == b || relabels a b then policyLitArg args else Missing
+  policyLitOf _ = Missing
+
+  policyLitArg : Args {r} ctx ts -> Lookup Literal
+  policyLitArg (ArgCons x ArgNil) = policyLitOf x
+  policyLitArg _ = Missing
+
+||| The constant equality a policy conjunct states, if it is one: `=` at a leakproof non-float type between a column
+||| (bare or relabeled) and a literal (either side), or a boolean column / negated boolean column (`r.active` ->
+||| `r.active = true`, `not r.archived` -> `r.archived = false`, exact since every Grizzle column is NOT NULL).
+export
+policyConstEqOf : RefinementEq r -> (ScalarTy r -> Bool) -> Expr {r} ctx TyBool -> (ConstEqOf r)
+policyConstEqOf _ _ (ECol r c) = StatesConstEq (MkConstEq (rowPos r) (colPos c) TyBool (LitBool True))
+policyConstEqOf _ _ (ENot (ECol r c)) = StatesConstEq (MkConstEq (rowPos r) (colPos c) TyBool (LitBool False))
+policyConstEqOf eq notFloatBase (EApply (FnCompare CmpEq t) args) =
+  if not (isConstBindableTy eq t && notFloatBase t) then NotConstEq
+  else case argTerms args of
+    [MkArgTerm a, MkArgTerm b] => case side a b of
+      StatesConstEq q => StatesConstEq q
+      NotConstEq => side b a
+    _ => NotConstEq
+  where
+    side : Expr {r} ctx u -> Expr {r} ctx v -> (ConstEqOf r)
+    side lhs rhs = case (policyColOf lhs, policyLitOf rhs) of
+      (Found (rw, cl), Found v) => StatesConstEq (MkConstEq rw cl t v)
+      _ => NotConstEq
+    argTerms : Args {r} ctx ts -> List (ArgTerm ctx)
+    argTerms ArgNil = []
+    argTerms (ArgCons x xs) = MkArgTerm x :: argTerms xs
+policyConstEqOf _ _ _ = NotConstEq
+
+-- ---------------------------------------------------------------------------------------------------------------
 -- Views
 
 ||| One conjunct of a claim-bound view: the row's attribute (by name) equals the caller's claim, compared at `ty`,
@@ -145,11 +257,40 @@ record ClaimBinding (0 r : Roster) where
   folds : List ClaimFold
   via : ClaimVia
 
-||| The rows a view holds: every row, or those whose bound attributes equal the caller's claims.
+||| One constant-equality conjunct of a view: the row's attribute (by name) equals the literal `value`, compared at `ty`
+||| (a leakproof, non-float type).
+public export
+record ConstBinding (0 r : Roster) where
+  constructor MkConstBinding
+  attribute : AttrName
+  ty : (ScalarTy r)
+  value : Literal
+
+||| One conjunct of a restricted view: either a claim equality or a constant literal equality.
+public export
+data RowBinding : (0 r : Roster) -> Type where
+  ByClaim : ClaimBinding r -> RowBinding r
+  ByConst : ConstBinding r -> RowBinding r
+
+export
+rowBindingAttr : RowBinding r -> AttrName
+rowBindingAttr (ByClaim b) = b.attribute
+rowBindingAttr (ByConst c) = c.attribute
+
+||| The rows a view holds: every row, claim-bound rows (optionally alongside constant equalities), or constant-bound
+||| rows alone (session-independent).
 public export
 data ViewRows : (0 r : Roster) -> Type where
   EveryRow : (ViewRows r)
-  ClaimBound : NonEmpty (ClaimBinding r) -> (ViewRows r)
+  ClaimBound : NonEmpty (ClaimBinding r) -> List (ConstBinding r) -> (ViewRows r)
+  ConstBound : NonEmpty (ConstBinding r) -> (ViewRows r)
+
+||| Every binding a view requires of each admitted row (empty only for `EveryRow`).
+export
+viewBindings : ViewRows r -> List (RowBinding r)
+viewBindings EveryRow = []
+viewBindings (ClaimBound bs cs) = map ByClaim (neToList bs) ++ map ByConst cs
+viewBindings (ConstBound cs) = map ByConst (neToList cs)
 
 ||| What a principal reads of a relation. Its every attribute: a policy states rows alone.
 public export
@@ -210,7 +351,7 @@ export
 policyRead : (RelationPolicy r) -> (ReadGrant r)
 policyRead (BaseRows rows) = ReadGranted rows
 policyRead ThroughBody = ReadThroughBody
-policyRead (ThroughBodyScoped bs) = ReadGranted (ClaimBound bs)
+policyRead (ThroughBodyScoped bs) = ReadGranted (ClaimBound bs [])
 policyRead (StoredRows rows) = ReadGranted rows
 policyRead (ReleasedTo k) = ReadReleased k
 
@@ -351,26 +492,56 @@ attributeAt (a :: _) Z = Found a
 attributeAt (_ :: as) (S n) = attributeAt as n
 
 ||| A policy's rows resolved into a view: `all`; a predicate whose body reads no relation and whose selection is one or
-||| more claim equalities over the checked row (row 0 of its context) and nothing else; or a scope rule's bindings.
-resolveRows : {h : (Heading r)} -> JsonPath -> PolicyRows {r} h -> Outcome (ViewRows r)
-resolveRows _ AllRows = Done EveryRow
-resolveRows _ (RowsScoped (MkNonEmpty b bs)) = Done (ClaimBound (MkNonEmpty (scoped b) (map scoped bs)))
+||| more claim and/or constant equalities over the checked row (row 0 of its context) and nothing else (never bare
+||| boolean literals or contradictory constants on one attribute); or a scope rule's bindings.
+resolveRows : {h : (Heading r)} -> RefinementEq r -> (ScalarTy r -> Bool) -> JsonPath -> PolicyRows {r} h -> Outcome (ViewRows r)
+resolveRows _ _ _ AllRows = Done EveryRow
+resolveRows _ _ _ (RowsScoped (MkNonEmpty b bs)) = Done (ClaimBound (MkNonEmpty (scoped b) (map scoped bs)) [])
   where
     scoped : ScopeBinding r -> ClaimBinding r
     scoped x = MkClaimBinding x.attribute x.ty x.claim [] x.via
-resolveRows {h = row} at (RowsWhere (MkRowPred _ body)) = case body of
+resolveRows {h = row} eq notFloatBase at (RowsWhere (MkRowPred _ body)) = case body of
   Join _ AtomsNil sel _ _ _ => case conjuncts sel of
     [] => notYet at PolicyOutsideClaimEqualities
-    (c :: cs) => mapOutcome (\(b, bs) => ClaimBound (MkNonEmpty b bs)) (both (binding c) (gatherAll binding cs))
+    (c :: cs) => andThen (both (binding c) (gatherAll binding cs)) $ \(first, rest) =>
+      let allBinds = first :: rest
+          claims = concatMap claimOf allBinds
+          consts = dedupConsts (concatMap constOf allBinds) in
+      if hasContradiction consts
+        then notYet at PolicyOutsideClaimEqualities
+        else case (claims, consts) of
+          (b :: bs, cs') => Done (ClaimBound (MkNonEmpty b bs) cs')
+          ([], c' :: cs') => Done (ConstBound (MkNonEmpty c' cs'))
+          ([], []) => notYet at PolicyOutsideClaimEqualities
   _ => notYet at PolicyOutsideClaimEqualities
   where
-    binding : Expr {r} [row] TyBool -> Outcome (ClaimBinding r)
+    claimOf : RowBinding r -> List (ClaimBinding r)
+    claimOf (ByClaim b) = [b]
+    claimOf (ByConst _) = []
+    constOf : RowBinding r -> List (ConstBinding r)
+    constOf (ByConst c) = [c]
+    constOf (ByClaim _) = []
+    sameConst : ConstBinding r -> ConstBinding r -> Bool
+    sameConst a b = a.attribute == b.attribute && constTyMatch a.ty b.ty && sameConstLit a.value b.value
+    dedupConsts : List (ConstBinding r) -> List (ConstBinding r)
+    dedupConsts [] = []
+    dedupConsts (x :: xs) = if any (sameConst x) xs then dedupConsts xs else x :: dedupConsts xs
+    hasContradiction : List (ConstBinding r) -> Bool
+    hasContradiction [] = False
+    hasContradiction (x :: xs) =
+      any (\y => x.attribute == y.attribute && not (sameConstLit x.value y.value)) xs || hasContradiction xs
+    binding : Expr {r} [row] TyBool -> Outcome (RowBinding r)
     binding e = case claimEqOf e of
-      NotClaimEq => notYet at PolicyOutsideClaimEqualities
       StatesClaimEq q => if q.eqRow /= 0 then notYet at PolicyOutsideClaimEqualities else
         case attributeAt (attributes row) q.eqCol of
-          Found a => Done (MkClaimBinding (attributeName a) q.eqTy q.eqClaim q.eqFolds ViaClaim)
+          Found a => Done (ByClaim (MkClaimBinding (attributeName a) q.eqTy q.eqClaim q.eqFolds ViaClaim))
           Missing => Internal (MkIce InAccessViews (PastItsEnd MColumn (SubjectNode at)))
+      NotClaimEq => case policyConstEqOf eq notFloatBase e of
+        StatesConstEq q => if q.constRow /= 0 then notYet at PolicyOutsideClaimEqualities else
+          case attributeAt (attributes row) q.constCol of
+            Found a => Done (ByConst (MkConstBinding (attributeName a) q.constTy q.constValue))
+            Missing => Internal (MkIce InAccessViews (PastItsEnd MColumn (SubjectNode at)))
+        NotConstEq => notYet at PolicyOutsideClaimEqualities
 
 twice : Outcome a
 twice = Internal (MkIce InAccessViews (TwoWhereOne TwicePolicy WholeInstallation))
@@ -381,15 +552,18 @@ data Resolved : (0 r : Roster) -> Type where
   BaseArm : (DeclPath, QualName, RelationPolicy r) -> Resolved r
   DerivedRead : DeclPath -> QualName -> JsonPath -> Resolved r
 
-||| One built policy resolved. A policy on a derived relation reads every row of it (a claim-bound one is not in this
-||| cut: its rows are the body's, which no claim of the derived relation's names); it waits for the base grants.
-resolvePolicy : TotalMap QualName () -> BuiltPolicy r -> Outcome (Resolved r)
-resolvePolicy derived bp =
+||| One built policy resolved. A policy on a derived relation reads every row of it (a restricted one is not in this
+||| cut: its rows are the body's, which no claim or constant of the derived relation's names); it waits for the base
+||| grants.
+resolvePolicy : RefinementEq r -> (ScalarTy r -> Bool) -> TotalMap QualName () -> BuiltPolicy r -> Outcome (Resolved r)
+resolvePolicy eq notFloatBase derived bp =
   if memberMap bp.policyRelation derived
-    then andThen (resolveRows bp.policyAt bp.rows) (\rows => case rows of
+    then andThen (resolveRows eq notFloatBase bp.policyAt bp.rows) (\rows => case rows of
       EveryRow => Done (DerivedRead bp.principal bp.policyRelation bp.policyAt)
-      ClaimBound _ => notYet bp.policyAt ClaimBoundReadPolicyOnDerived)
-    else mapOutcome (\rows => BaseArm (bp.principal, bp.policyRelation, BaseRows rows)) (resolveRows bp.policyAt bp.rows)
+      ClaimBound _ _ => notYet bp.policyAt ClaimBoundReadPolicyOnDerived
+      ConstBound _ => notYet bp.policyAt ClaimBoundReadPolicyOnDerived)
+    else mapOutcome (\rows => BaseArm (bp.principal, bp.policyRelation, BaseRows rows))
+           (resolveRows eq notFloatBase bp.policyAt bp.rows)
 
 ||| Files one relation's policy. Two for one relation are the checker's bug (Check.Access refuses them as DeclaredTwice
 ||| or BesideScope, and an opened layer files only what nothing else reaches), an ICE: never silently overwritten.
@@ -412,18 +586,26 @@ buildViews : (ls : LogicalSet)
           -> (implied : DeclPath -> (QualName -> ReadGrant (SetRoster ls)) -> List (ClaimBinding (SetRoster ls)) -> QualName -> JsonPath -> Outcome ())
           -> Outcome (PolicyViews (SetRoster ls))
 buildViews ls implied =
-  let derived = mapFromList (map (\r => (relationName r, ())) (derivedRelations ls))
+  let eq = refinementEqOf (rosterOf (envOf (schemaOf ls)))
+      derived = mapFromList (map (\r => (relationName r, ())) (derivedRelations ls))
       imports = mapFromList (concatMap (\r => case definition (schemaOf ls) r of
                   ImportedFrom _ => [(declName (envOf (schemaOf ls)) r, ())]
                   _ => []) (declarations (envOf (schemaOf ls)) KRelation))
       empty = mapFromList (map (\d => (declPath (envOf (schemaOf ls)) d, MkPrincipalViews (declPath (envOf (schemaOf ls)) d) emptyMap imports))
                                (declarations (envOf (schemaOf ls)) KPrincipal)) in
-  andThen (gatherAll (resolvePolicy derived) (builtPolicies ls)) $ \rs =>
+  andThen (gatherAll (resolvePolicy eq notFloatBase derived) (builtPolicies ls)) $ \rs =>
   andThen (fileAll empty (concatMap base rs)) $ \baseViews =>
   andThen (throughBodies (concatMap derivedRead rs) baseViews ordered) $ \read =>
   andThen (gatherAll (released read) releases) $ \rels =>
   mapOutcome MkPolicyViews (fileAll read rels)
   where
+    notFloatBase : ScalarTy (SetRoster ls) -> Bool
+    notFloatBase = go (S (declarationCount (envOf (schemaOf ls)) KRefinement))
+      where
+        go : Nat -> ScalarTy (SetRoster ls) -> Bool
+        go Z (TyRefinement _) = False
+        go (S k) (TyRefinement d) = go k (refinementBaseTy (schemaOf ls) (MkDecl d))
+        go _ t = notFloatTy t
     base : Resolved (SetRoster ls) -> List (DeclPath, QualName, RelationPolicy (SetRoster ls))
     base (BaseArm a) = [a]
     base (DerivedRead _ _ _) = []
@@ -500,7 +682,8 @@ buildViews ls implied =
         let ok : ReadGrant (SetRoster ls) -> Bool
             ok g = case (rows, g) of
               (EveryRow, ReadGranted EveryRow) => True
-              (ClaimBound _, ReadGranted _) => True
+              (EveryRow, ReadGranted (ConstBound _)) => True
+              (ClaimBound _ _, ReadGranted _) => True
               _ => False in
         if all (\(b, _) => ok (grantsOf vs p b)) (readsOf (definitionsOf ls) body)
           then Done rows
@@ -547,7 +730,7 @@ buildViews ls implied =
           fileScoped : DeclPath -> NonEmpty (ClaimBinding (SetRoster ls))
                     -> Outcome (List (DeclPath, QualName, RelationPolicy (SetRoster ls)))
           fileScoped p bs =
-            if stored then mapOutcome (\rows => [(p, q, StoredRows rows)]) (storedRowsOf vs p r at (ClaimBound bs))
+            if stored then mapOutcome (\rows => [(p, q, StoredRows rows)]) (storedRowsOf vs p r at (ClaimBound bs []))
                       else Done [(p, q, ThroughBodyScoped bs)] in
       mapOutcome concat (gatherAll (\p => case findFirst (\(p', q', _) => p' == p && q' == q) declared of
         Found (_, _, dat) => andThen (implied p (grantsOf vs p) [] q dat) (\_ => fileUnscoped p dat)

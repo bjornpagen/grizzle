@@ -125,7 +125,7 @@ readsWithin _ eq s v ir =
 readsWhole : Site -> ViewsFor {r} vs p -> QualName -> List (Pin r) -> Outcome ()
 readsWhole s v rel reached = case readGrant v rel of
   NoRead => refuse s (NoReadPolicy rel)
-  ReadGranted rows => case map bindingText (unpinned reached rows) of
+  ReadGranted rows => case map rowBindingText (unpinned reached rows) of
     [] => Done ()
     (c :: cs) => refuse s (ReadOutsideView rel (MissingConditions (MkNonEmpty c cs)) 0)
   ReadThroughBody => Done ()
@@ -223,7 +223,7 @@ leaverTouches s cs v r = mapOutcome concat (gatherAll one (inclusionsIn cs r))
 imageWithin : Site -> QualName -> WriteImage -> List (Pin r) -> ViewRows r -> Outcome ()
 imageWithin s rel image pins rows = case unpinned pins rows of
   [] => Done ()
-  (b :: rest) => refuse s (ImageOutside rel image (MkNonEmpty (bindingText b) (map bindingText rest)))
+  (b :: rest) => refuse s (ImageOutside rel image (MkNonEmpty (rowBindingText b) (map rowBindingText rest)))
 
 ||| An insert's new rows in the Insert view: every binding pinned to its claim.
 insertWithin : Site -> ViewsFor {r} vs p -> QualName -> List (Pin r) -> Outcome ()
@@ -297,10 +297,12 @@ changeWithin s cs v letClaims c = case relationNamed cs rel of
     heading = map attributeName (attributes (targetHeading c))
     rel : QualName
     rel = relRefName (target c)
+    eq : RefinementEq (rosterOf (envOf cs))
+    eq = refinementEqOf (rosterOf (envOf cs))
     newPins : List (Pin (rosterOf (envOf cs)))
-    newPins = newRowPinsWith (insertGrant v) letClaims c
+    newPins = newRowPinsWith eq (insertGrant v) letClaims c
     oldPins : List (Pin (rosterOf (envOf cs)))
-    oldPins = keyPinsWith (insertGrant v) letClaims c
+    oldPins = keyPinsWith eq (insertGrant v) letClaims c
     bySite : Decl (envOf cs) KRelation -> WriteSite -> Outcome (List Touch)
     bySite r (InsertSite _) = mapOutcome (\(_, reads) => TouchInsert rel heading :: reads)
       (both (insertWithin s v rel newPins) (insertReads s cs v r heading))

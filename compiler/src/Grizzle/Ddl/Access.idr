@@ -35,10 +35,13 @@ import Grizzle.Ddl.Outcomes
 
 -- A view's rows as a policy's condition on one claims side: every row is `true`; a claim-bound view's rows are those
 -- whose every bound column equals its claim's accessor on the side of the role the policy is for (Ddl.Claims), or the
--- value a scope's mapping gives for it, so a missing claim raises in its accessor and never reads as every row.
+-- value a scope's mapping gives for it, conjoined with any constant column equalities; a constant-bound view's rows are
+-- those whose bound columns equal their typed SQL literals.
 rowsCondition : (CatalogRender r) -> ClaimSide -> (ViewRows r) -> Outcome (SqlExpr 0 NotNull)
 rowsCondition _ _ EveryRow = Done (ELit (LitBool True))
-rowsCondition cat side (ClaimBound (MkNonEmpty b bs)) = Done (foldl (\acc, x => EBinOp OpAnd acc (bound x)) (bound b) bs)
+rowsCondition cat side (ClaimBound (MkNonEmpty b bs) cs) =
+  mapOutcome (\ces => foldl (\acc, x => EBinOp OpAnd acc x) (bound b) (map bound bs ++ ces))
+    (gatherAll constBound cs)
   where
     -- the claim's folds, outermost first, spelled as every statement spells them (Scalar.Sql)
     folded : List ClaimFold -> SqlExpr 0 NotNull -> SqlExpr 0 NotNull
@@ -60,6 +63,19 @@ rowsCondition cat side (ClaimBound (MkNonEmpty b bs)) = Done (foldl (\acc, x => 
                 [FromTable (Named (catTable cat m)) a]
                 (WhereExpr (Holds (EBinOp OpEq (ECol a (catAttribute cat src)) (claimOf x)) ::: [])) [] NoHaving))
              [] NoLimit NoOffset))
+    constBound : ConstBinding r -> Outcome (SqlExpr 0 NotNull)
+    constBound x =
+      mapOutcome (\lit => EBinOp OpEq (EUnqualCol (catAttribute cat x.attribute)) lit)
+        (sqlLit cat.catSpell cat.sqlNames x.ty x.value)
+rowsCondition cat _ (ConstBound (MkNonEmpty c cs)) =
+  andThen (constBound c) $ \first =>
+  mapOutcome (\rest => foldl (\acc, x => EBinOp OpAnd acc x) first rest)
+    (gatherAll constBound cs)
+  where
+    constBound : ConstBinding r -> Outcome (SqlExpr 0 NotNull)
+    constBound x =
+      mapOutcome (\lit => EBinOp OpEq (EUnqualCol (catAttribute cat x.attribute)) lit)
+        (sqlLit cat.catSpell cat.sqlNames x.ty x.value)
 
 user : String -> Outcome IdentName
 user s = case identName s of
@@ -199,9 +215,12 @@ authorityObjects cat roles views privileges =
         bindingSchemas : ClaimBinding (rosterOf (envOf sch)) -> List SchemaName
         bindingSchemas x =
           tySchemas typeFuel x.ty ++ tySchemas typeFuel (claimType x.claim) ++ tySchemas typeFuel (claimBase x.claim) ++ viaSchema x.via
+        constSchemas : ConstBinding (rosterOf (envOf sch)) -> List SchemaName
+        constSchemas x = tySchemas typeFuel x.ty
         one : (QualName, Privileges) -> List SchemaName
         one (rel, pv) = if not (active pv) then [] else case mapLookup policyRows (lookupAssoc rel pols) of
-          Found (Found (ClaimBound (MkNonEmpty b bs))) => concatMap bindingSchemas (b :: bs)
+          Found (Found (ClaimBound (MkNonEmpty b bs) cs)) => concatMap bindingSchemas (b :: bs) ++ concatMap constSchemas cs
+          Found (Found (ConstBound (MkNonEmpty c cs))) => concatMap constSchemas (c :: cs)
           _ => []
 
     nubSchemas : List SchemaName -> List SchemaName -> List SchemaName
