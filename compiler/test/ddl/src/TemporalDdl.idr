@@ -65,8 +65,9 @@ main = do
             (exclusion pg) (withKey [term "attribute" "during", term "overlap" "title"] text), "GZ0232")
         , ("a key whose overlap term is not its last is refused",
             (exclusion pg) (withKey [term "overlap" "during", term "attribute" "title"] text), "GZ0090")
-        , ("a key of its overlap term alone is refused",
-            (exclusion pg) (withKey [term "overlap" "during"] text), "GZ0090")
+        , ("a key of its overlap term alone is EXCLUDE USING gist (range WITH &&), named <table>__<column>__excl",
+            (exclusion pg) (withKey [term "overlap" "during"] text),
+            "CONSTRAINT \"Item__during__excl\" EXCLUDE USING gist (\"during\" WITH &&)")
         , ("a key of two overlap terms is refused",
             (exclusion pg) (withKey [term "overlap" "during", term "attribute" "title", term "overlap" "during"] text), "GZ0303; GZ0090") ]
   results <- traverse (\(l, got, want) => do

@@ -1203,7 +1203,7 @@ export
 noImports : String -> ImportViews
 noImports root = MkImportViews root emptyMap
 
--- Each imported relation read by an installation-level law, mapped to its dedicated law barrier view and publisher plan.
+-- Each imported relation read by an installation-level law, mapped to its dedicated law barrier view and how the publisher holds its rows.
 lawImportTargets : ImportViews -> TotalMap QualName ImportTarget
 lawImportTargets iv = mapFromList (concatMap one (mapToList iv.byRelation))
   where

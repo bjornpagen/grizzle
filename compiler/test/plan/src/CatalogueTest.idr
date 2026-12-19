@@ -381,6 +381,7 @@ stmtText _ (AppendRun _ st) = "append " ++ printBody st.sql
 stmtText _ (AppendCheck _ _ st) = "append check " ++ printBody st.sql
 stmtText _ (MaintainCall rel st) = "maintain " ++ rel.name.userNameText ++ " " ++ printBody st.sql
 stmtText _ (UniqueCheck _ pr) = "unique check " ++ printBody pr.probe.sql
+stmtText _ (ExclusionCheck _ v st) = "exclusion check " ++ identText v.name ++ " " ++ printBody st.sql
 -- A commit-time probe as text: its violation, its SQL and its occurrences.
 probeText : List IndexFacts -> PlannedProbe {r} p ar -> String
 probeText names pr =
