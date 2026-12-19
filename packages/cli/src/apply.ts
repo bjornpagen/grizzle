@@ -1122,9 +1122,16 @@ const largeObjectsRefused = (
 /** Exact first line marking a migration SQL file that PostgreSQL must execute outside any transaction block. */
 export const noTransactionHeader = "-- grizzle: no-transaction\n"
 
+/** Exact first line marking a transactional migration SQL file that begins a new transaction block. */
+export const newTransactionHeader = "-- grizzle: new-transaction\n"
+
 const isNoTransactionFile = (f: FolderFile): boolean => Str.startsWith(noTransactionHeader)(f.text)
 
-const hasNoTransactionFiles = (f: Folder): boolean => Arr.some(f.files, isNoTransactionFile)
+const isNewTransactionFile = (f: FolderFile): boolean =>
+	Str.startsWith(newTransactionHeader)(f.text)
+
+const hasMultiTransactionFiles = (f: Folder): boolean =>
+	Arr.some(f.files, (file) => isNoTransactionFile(file) || isNewTransactionFile(file))
 
 const isAsciiDigit = (c: string): boolean => c >= "0" && c <= "9"
 const isAsciiLetter = (c: string): boolean => (c >= "a" && c <= "z") || (c >= "A" && c <= "Z")
@@ -1343,14 +1350,240 @@ export const parseConcurrentIndexCreate = (sql: string): ParsedNoTxStatement => 
 	}
 }
 
-/** One execution unit of a folder containing `-- grizzle: no-transaction` files. */
+/** Closed result of parsing an `ALTER TABLE ... ADD CONSTRAINT ... FOREIGN KEY ... NOT VALID` file. */
+export type ParsedAddFkNotValid =
+	| {
+			readonly kind: "addForeignKeyNotValid"
+			readonly tableSchema: string
+			readonly tableName: string
+			readonly constraintName: string
+			readonly columns: Arr.NonEmptyReadonlyArray<string>
+			readonly refSchema: string
+			readonly refTable: string
+			readonly refColumns: Arr.NonEmptyReadonlyArray<string>
+			readonly onDeleteCascade: boolean
+			readonly deferrable: boolean
+			readonly initiallyDeferred: boolean
+			readonly period: boolean
+	  }
+	| { readonly kind: "other" }
+
+type PgQualRead =
+	| {
+			readonly kind: "qual"
+			readonly schema: string
+			readonly name: string
+			readonly next: number
+	  }
+	| { readonly kind: "none" }
+
+const readPgQualIdent = (text: string, start: number): PgQualRead => {
+	const schemaIdent = readPgIdent(text, start)
+	if (schemaIdent.kind === "none") {
+		return { kind: "none" }
+	}
+	const dotAt = skipSqlLeading(text, schemaIdent.next)
+	if (text[dotAt] !== ".") {
+		return { kind: "none" }
+	}
+	const nameIdent = readPgIdent(text, dotAt + 1)
+	if (nameIdent.kind === "none") {
+		return { kind: "none" }
+	}
+	return {
+		kind: "qual",
+		schema: schemaIdent.name,
+		name: nameIdent.name,
+		next: nameIdent.next
+	}
+}
+
+type PgColumnListRead =
+	| {
+			readonly kind: "columns"
+			readonly columns: Arr.NonEmptyReadonlyArray<string>
+			readonly period: boolean
+			readonly next: number
+	  }
+	| { readonly kind: "none" }
+
+const readPgFkColumnList = (text: string, start: number): PgColumnListRead => {
+	const openAt = skipSqlLeading(text, start)
+	if (text[openAt] !== "(") {
+		return { kind: "none" }
+	}
+	let cursor = openAt + 1
+	const cols: Array<string> = []
+	let period = false
+	for (;;) {
+		const afterPeriod = matchSqlKeyword(text, cursor, "PERIOD")
+		const itemHasPeriod = Option.isSome(afterPeriod)
+		if (itemHasPeriod) {
+			period = true
+			cursor = afterPeriod.value
+		}
+		const col = readPgIdent(text, cursor)
+		if (col.kind === "none") {
+			return { kind: "none" }
+		}
+		cols.push(col.name)
+		const sepAt = skipSqlLeading(text, col.next)
+		const sep = text[sepAt]
+		if (sep === ")") {
+			if (!Arr.isReadonlyArrayNonEmpty(cols)) {
+				return { kind: "none" }
+			}
+			return { kind: "columns", columns: cols, period, next: sepAt + 1 }
+		}
+		if (sep === "," && !itemHasPeriod) {
+			cursor = sepAt + 1
+			continue
+		}
+		return { kind: "none" }
+	}
+}
+
+/**
+ * Extracts structured foreign-key metadata from a single-statement
+ * `ALTER TABLE "schema"."table" ADD CONSTRAINT "name" FOREIGN KEY (...) REFERENCES "refSchema"."refTable" (...) ... NOT VALID;`
+ * file so pre-final transactional segments can skip an already-added identical `NOT VALID` (or validated) constraint
+ * on retry after a failed `VALIDATE CONSTRAINT` or interrupted online migration, failing closed on any definition
+ * mismatch.
+ */
+export const parseAddForeignKeyNotValid = (sql: string): ParsedAddFkNotValid => {
+	const afterAlter = matchSqlKeyword(sql, 0, "ALTER")
+	if (Option.isNone(afterAlter)) {
+		return { kind: "other" }
+	}
+	const afterTable = matchSqlKeyword(sql, afterAlter.value, "TABLE")
+	if (Option.isNone(afterTable)) {
+		return { kind: "other" }
+	}
+	let cursor = afterTable.value
+	const afterOnly = matchSqlKeyword(sql, cursor, "ONLY")
+	if (Option.isSome(afterOnly)) {
+		cursor = afterOnly.value
+	}
+	const tableQual = readPgQualIdent(sql, cursor)
+	if (tableQual.kind === "none") {
+		return { kind: "other" }
+	}
+	const afterAdd = matchSqlKeyword(sql, tableQual.next, "ADD")
+	if (Option.isNone(afterAdd)) {
+		return { kind: "other" }
+	}
+	const afterConstraint = matchSqlKeyword(sql, afterAdd.value, "CONSTRAINT")
+	if (Option.isNone(afterConstraint)) {
+		return { kind: "other" }
+	}
+	const conIdent = readPgIdent(sql, afterConstraint.value)
+	if (conIdent.kind === "none") {
+		return { kind: "other" }
+	}
+	const afterForeign = matchSqlKeyword(sql, conIdent.next, "FOREIGN")
+	const afterKey = Option.flatMap(afterForeign, (n) => matchSqlKeyword(sql, n, "KEY"))
+	if (Option.isNone(afterKey)) {
+		return { kind: "other" }
+	}
+	const localCols = readPgFkColumnList(sql, afterKey.value)
+	if (localCols.kind === "none") {
+		return { kind: "other" }
+	}
+	const afterReferences = matchSqlKeyword(sql, localCols.next, "REFERENCES")
+	if (Option.isNone(afterReferences)) {
+		return { kind: "other" }
+	}
+	const refQual = readPgQualIdent(sql, afterReferences.value)
+	if (refQual.kind === "none") {
+		return { kind: "other" }
+	}
+	const refCols = readPgFkColumnList(sql, refQual.next)
+	if (
+		refCols.kind === "none" ||
+		refCols.columns.length !== localCols.columns.length ||
+		refCols.period !== localCols.period
+	) {
+		return { kind: "other" }
+	}
+	cursor = refCols.next
+	let onDeleteCascade = false
+	const afterOn = matchSqlKeyword(sql, cursor, "ON")
+	if (Option.isSome(afterOn)) {
+		const afterDelete = matchSqlKeyword(sql, afterOn.value, "DELETE")
+		if (Option.isNone(afterDelete)) {
+			return { kind: "other" }
+		}
+		const afterCascade = matchSqlKeyword(sql, afterDelete.value, "CASCADE")
+		if (Option.isSome(afterCascade)) {
+			onDeleteCascade = true
+			cursor = afterCascade.value
+		} else {
+			const afterNo = matchSqlKeyword(sql, afterDelete.value, "NO")
+			const afterAction = Option.flatMap(afterNo, (n) => matchSqlKeyword(sql, n, "ACTION"))
+			if (Option.isNone(afterAction)) {
+				return { kind: "other" }
+			}
+			cursor = afterAction.value
+		}
+	}
+	let deferrable = false
+	let initiallyDeferred = false
+	const afterDeferrable = matchSqlKeyword(sql, cursor, "DEFERRABLE")
+	if (Option.isSome(afterDeferrable)) {
+		deferrable = true
+		cursor = afterDeferrable.value
+		const afterInitially = matchSqlKeyword(sql, cursor, "INITIALLY")
+		if (Option.isSome(afterInitially)) {
+			const afterDeferred = matchSqlKeyword(sql, afterInitially.value, "DEFERRED")
+			if (Option.isSome(afterDeferred)) {
+				initiallyDeferred = true
+				cursor = afterDeferred.value
+			} else {
+				const afterImmediate = matchSqlKeyword(sql, afterInitially.value, "IMMEDIATE")
+				if (Option.isNone(afterImmediate)) {
+					return { kind: "other" }
+				}
+				cursor = afterImmediate.value
+			}
+		}
+	}
+	const afterNot = matchSqlKeyword(sql, cursor, "NOT")
+	const afterValid = Option.flatMap(afterNot, (n) => matchSqlKeyword(sql, n, "VALID"))
+	if (Option.isNone(afterValid)) {
+		return { kind: "other" }
+	}
+	let endAt = skipSqlLeading(sql, afterValid.value)
+	if (sql[endAt] === ";") {
+		endAt = skipSqlLeading(sql, endAt + 1)
+	}
+	if (endAt !== sql.length) {
+		return { kind: "other" }
+	}
+	return {
+		kind: "addForeignKeyNotValid",
+		tableSchema: tableQual.schema,
+		tableName: tableQual.name,
+		constraintName: conIdent.name,
+		columns: localCols.columns,
+		refSchema: refQual.schema,
+		refTable: refQual.name,
+		refColumns: refCols.columns,
+		onDeleteCascade,
+		deferrable,
+		initiallyDeferred,
+		period: localCols.period
+	}
+}
+
+/** One execution unit of a multi-transaction or online migration folder. */
 export type OnlineSegment =
 	| { readonly kind: "tx"; readonly files: Arr.NonEmptyReadonlyArray<FolderFile> }
 	| { readonly kind: "noTx"; readonly file: FolderFile }
 
 /**
- * Splits a folder's SQL files into pre-final segments (short transactional runs and standalone non-transactional
- * statements executed in file order) and the trailing transactional files that commit atomically with history.
+ * Splits a folder's SQL files into pre-final segments (short transactional runs separated by `-- grizzle: new-transaction`
+ * and standalone `-- grizzle: no-transaction` statements executed in file order) and the trailing transactional files
+ * that commit atomically with history.
  */
 export const partitionOnlineFiles = (
 	files: ReadonlyArray<FolderFile>
@@ -1370,6 +1603,9 @@ export const partitionOnlineFiles = (
 		if (isNoTransactionFile(file)) {
 			flushTx()
 			segments.push({ kind: "noTx", file })
+		} else if (isNewTransactionFile(file)) {
+			flushTx()
+			pendingTx.push(file)
 		} else {
 			pendingTx.push(file)
 		}
@@ -1601,6 +1837,82 @@ const acquireOnlineAdvisoryLock = (
 			)
 	)
 
+const pgArrayLiteral = (items: ReadonlyArray<string>): string =>
+	`{${Arr.join(
+		Arr.map(items, (s) => `"${Str.replaceAll('"', '\\"')(Str.replaceAll("\\", "\\\\")(s))}"`),
+		","
+	)}}`
+
+const foreignKeyStateQuery =
+	"SELECT c.contype::text, COALESCE(fn.nspname, ''), COALESCE(fr.relname, ''), COALESCE((SELECT pg_catalog.array_agg(a.attname::text ORDER BY u.ord) FROM pg_catalog.unnest(c.conkey) WITH ORDINALITY AS u(attnum, ord) JOIN pg_catalog.pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = u.attnum AND NOT a.attisdropped) = $4::text[], false), COALESCE((SELECT pg_catalog.array_agg(fa.attname::text ORDER BY u.ord) FROM pg_catalog.unnest(c.confkey) WITH ORDINALITY AS u(attnum, ord) JOIN pg_catalog.pg_attribute fa ON fa.attrelid = c.confrelid AND fa.attnum = u.attnum AND NOT fa.attisdropped) = $5::text[], false), c.confdeltype::text, c.condeferrable, c.condeferred, c.conperiod, c.conenforced FROM pg_catalog.pg_constraint c JOIN pg_catalog.pg_class r ON r.oid = c.conrelid JOIN pg_catalog.pg_namespace n ON n.oid = r.relnamespace LEFT JOIN pg_catalog.pg_class fr ON fr.oid = c.confrelid LEFT JOIN pg_catalog.pg_namespace fn ON fn.oid = fr.relnamespace WHERE n.nspname = $1 AND r.relname = $2 AND c.conname = $3"
+
+const checkExistingForeignKey = (
+	db: Connection,
+	fileAt: string,
+	parsed: Extract<ParsedAddFkNotValid, { readonly kind: "addForeignKeyNotValid" }>
+): Effect.Effect<"absent" | "matches", CliError> =>
+	Effect.gen(function* () {
+		const res = yield* statement(
+			db,
+			`${fileAt}: inspecting constraint ${parsed.tableSchema}.${parsed.tableName}.${parsed.constraintName}`,
+			foreignKeyStateQuery,
+			[
+				parsed.tableSchema,
+				parsed.tableName,
+				parsed.constraintName,
+				pgArrayLiteral(parsed.columns),
+				pgArrayLiteral(parsed.refColumns)
+			]
+		)
+		if (res.rows.length === 0) {
+			return "absent" as const
+		}
+		if (res.rows.length > 1) {
+			return yield* cliError(
+				new Diverged({
+					at: fileAt,
+					detail: `multiple pg_constraint entries named ${parsed.constraintName} on ${parsed.tableSchema}.${parsed.tableName}`
+				})
+			)
+		}
+		const [
+			contype = "",
+			refSchema = "",
+			refTable = "",
+			localColsMatch = "",
+			refColsMatch = "",
+			delType = "",
+			deferrable = "",
+			deferred = "",
+			period = "",
+			enforced = ""
+		] = res.rows[0] ?? []
+		const expectedDel = parsed.onDeleteCascade ? "c" : "a"
+		const expectedDeferrable = parsed.deferrable ? "t" : "f"
+		const expectedDeferred = parsed.initiallyDeferred ? "t" : "f"
+		const expectedPeriod = parsed.period ? "t" : "f"
+		if (
+			contype === "f" &&
+			refSchema === parsed.refSchema &&
+			refTable === parsed.refTable &&
+			localColsMatch === "t" &&
+			refColsMatch === "t" &&
+			delType === expectedDel &&
+			deferrable === expectedDeferrable &&
+			deferred === expectedDeferred &&
+			period === expectedPeriod &&
+			enforced === "t"
+		) {
+			return "matches" as const
+		}
+		return yield* cliError(
+			new Diverged({
+				at: fileAt,
+				detail: `constraint ${parsed.constraintName} on ${parsed.tableSchema}.${parsed.tableName} already exists with a different definition`
+			})
+		)
+	})
+
 const runPreFinalTxSegment = (
 	db: Connection,
 	root: string,
@@ -1621,6 +1933,13 @@ const runPreFinalTxSegment = (
 			const outcome = yield* Effect.result(
 				Effect.gen(function* () {
 					for (const x of files) {
+						const parsedFk = parseAddForeignKeyNotValid(x.text)
+						if (parsedFk.kind === "addForeignKeyNotValid") {
+							const state = yield* checkExistingForeignKey(db, `${at}/${x.file}`, parsedFk)
+							if (state === "matches") {
+								continue
+							}
+						}
 						yield* settled(() => db.utility(x.text)).pipe(
 							Effect.catch((failure) =>
 								isLockNotAvailable(failure)
@@ -2169,7 +2488,7 @@ const migrateWithCrossingConfig = (
 								earlier.push(f)
 								continue
 							}
-							if (hasNoTransactionFiles(f)) {
+							if (hasMultiTransactionFiles(f)) {
 								const status = yield* inspectNoTxFolder(
 									db,
 									l.root,

@@ -230,8 +230,8 @@ checksWith pg cat rp =
       ask1 = mkTarget cat rp ask "ask-0" (consumerObjects "v1") []
       barrierChecks = case draft pg Fresh ask0 noAuthorization of
         Done (Drafted _ _ s0) => case draft pg (Installed s0) ask1 noAuthorization of
-          Done d@(Drafted plan _ _) =>
-            let cs = neToList plan
+          Done d@(Drafted _ _ _) =>
+            let cs = draftChanges d
                 sql = concatMap folderFileText (draftFiles d)
                 newGrantPos = findIndexWhere (\c => case c of { Create (DbGrant _ (GrantSelect q _ _)) _ => q == sourceViewIdent "v1"; _ => False }) cs
                 replacePos = findIndexWhere isReplaceView cs
@@ -272,17 +272,17 @@ checksWith pg cat rp =
       qsk2Released = mkTarget cat rp qsk "qsk-0" (publisherObjects True "v1" (MkNonEmpty idIdent [])) [ps1Key]
       sourceRetentionChecks = case draft pg Fresh qsk0 noAuthorization of
         Done (Drafted _ _ sq0) => case draft pg (Installed sq0) qsk1Kept noAuthorization of
-          d1@(Done (Drafted plan1 _ sq1)) =>
+          Done d1@(Drafted _ _ sq1) =>
             let keptKeys = map (.key) (snapshotObjects sq1)
-                dropsPs0 = any (\c => case c of { DropStored o => o.key == ps0Key; _ => False }) (neToList plan1) in
+                dropsPs0 = any (\c => case c of { DropStored o => o.key == ps0Key; _ => False }) (draftChanges d1) in
             [ ("publisher keeps ps__v0 while readByOthers names it (no premature DROP VIEW)",
                 elem ps0Key keptKeys && elem ps1Key keptKeys && not dropsPs0)
             , ("dropping base table Item while kept ps__v0 depends on it is refused GZ0090",
                 refusedCode "GZ0090" (draft pg (Installed sq0) qskDropWhileKept (dropAuth "Qsk.Item")))
             , ("publisher drops ps__v0 once readByOthers moves to ps__v1",
                 case draft pg (Installed sq1) qsk2Released noAuthorization of
-                  Done (Drafted plan2 _ sq2) =>
-                    any (\c => case c of { DropStored o => o.key == ps0Key; _ => False }) (neToList plan2)
+                  Done d2@(Drafted _ _ sq2) =>
+                    any (\c => case c of { DropStored o => o.key == ps0Key; _ => False }) (draftChanges d2)
                       && not (elem ps0Key (map (.key) (snapshotObjects sq2)))
                   _ => False) ]
           _ => [("publisher narrowing with readByOthers drafts", False)]

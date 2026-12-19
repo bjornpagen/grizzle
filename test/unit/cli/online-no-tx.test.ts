@@ -15,7 +15,9 @@ import { array, boolean, element, finite, type Gen, int } from "@bjornpagen/test
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import {
+	newTransactionHeader,
 	noTransactionHeader,
+	parseAddForeignKeyNotValid,
 	parseConcurrentIndexCreate,
 	partitionOnlineFiles
 } from "#cli/apply.ts"
@@ -414,6 +416,206 @@ export const migrateNewContractFlagDefaultsToExpandOnly = property.exhaust(contr
 			original: '\t\tif (command === "migrate new" && arg === "--contract") {',
 			replacement: "\t\tif (false) {",
 			why: "Passing --contract to grizzle migrate new would be rejected as an unknown flag."
+		}
+	]
+})
+
+interface AddFkNotValidCase {
+	readonly header: boolean
+	readonly quoted: boolean
+	readonly columnCount: number
+	readonly onDeleteCascade: boolean
+	readonly period: boolean
+	readonly tableSchema: string
+	readonly tableName: string
+	readonly constraintName: string
+	readonly refSchema: string
+	readonly refTable: string
+	readonly localCols: Arr.NonEmptyReadonlyArray<string>
+	readonly refCols: Arr.NonEmptyReadonlyArray<string>
+}
+
+const addFkNotValidCaseGen: Gen<AddFkNotValidCase> = (source) => {
+	const quoted = source.draw(boolean)
+	const idGen = quoted ? identGen : unquotedIdentGen
+	const columnCount = source.draw(int(1, 3))
+	const period = source.draw(boolean)
+	const firstLocal = source.draw(idGen)
+	const firstRef = source.draw(idGen)
+	const restLocal: Array<string> = []
+	const restRef: Array<string> = []
+	for (let i = 1; i < columnCount; i += 1) {
+		restLocal.push(source.draw(idGen))
+		restRef.push(source.draw(idGen))
+	}
+	return {
+		header: source.draw(boolean),
+		quoted,
+		columnCount,
+		onDeleteCascade: period ? false : source.draw(boolean),
+		period,
+		tableSchema: source.draw(idGen),
+		tableName: source.draw(idGen),
+		constraintName: source.draw(idGen),
+		refSchema: source.draw(idGen),
+		refTable: source.draw(idGen),
+		localCols: [firstLocal, ...restLocal],
+		refCols: [firstRef, ...restRef]
+	}
+}
+
+type AddFkSituation = "plain FK" | "cascade FK" | "period deferred FK"
+
+/** Every valid `ALTER TABLE ... ADD CONSTRAINT ... FOREIGN KEY ... NOT VALID` statement round-trips its exact catalog metadata. */
+export const parseAddForeignKeyNotValidRoundTripsMetadata = property.explore(addFkNotValidCaseGen, {
+	needs: {},
+	situations: ["plain FK", "cascade FK", "period deferred FK"] satisfies ReadonlyArray<
+		Reached<AddFkSituation>
+	>,
+	check: (_, c: Case<AddFkSituation>) => (input) =>
+		Effect.sync(() => {
+			if (input.period) {
+				c.note("period deferred FK")
+			} else if (input.onDeleteCascade) {
+				c.note("cascade FK")
+			} else {
+				c.note("plain FK")
+			}
+			const fmt = (s: string) => (input.quoted ? quoteIdent(s) : s)
+			const expected = (s: string) => (input.quoted ? s : Str.toLowerCase(s))
+			const fmtCols = (cols: ReadonlyArray<string>) =>
+				Arr.join(
+					Arr.map(cols, (col, i) =>
+						input.period && i === cols.length - 1 ? `PERIOD ${fmt(col)}` : fmt(col)
+					),
+					", "
+				)
+			const tail = input.period
+				? " DEFERRABLE INITIALLY DEFERRED NOT VALID"
+				: input.onDeleteCascade
+					? " ON DELETE CASCADE NOT VALID"
+					: " NOT VALID"
+			const sql = `${input.header ? newTransactionHeader : ""}ALTER TABLE ${fmt(input.tableSchema)}.${fmt(input.tableName)} ADD CONSTRAINT ${fmt(input.constraintName)} FOREIGN KEY (${fmtCols(input.localCols)}) REFERENCES ${fmt(input.refSchema)}.${fmt(input.refTable)} (${fmtCols(input.refCols)})${tail};\n`
+			assert.deepEqual(parseAddForeignKeyNotValid(sql), {
+				kind: "addForeignKeyNotValid",
+				tableSchema: expected(input.tableSchema),
+				tableName: expected(input.tableName),
+				constraintName: expected(input.constraintName),
+				columns: Arr.map(input.localCols, expected),
+				refSchema: expected(input.refSchema),
+				refTable: expected(input.refTable),
+				refColumns: Arr.map(input.refCols, expected),
+				onDeleteCascade: input.onDeleteCascade,
+				deferrable: input.period,
+				initiallyDeferred: input.period,
+				period: input.period
+			})
+			assert.equal(
+				parseAddForeignKeyNotValid(
+					'ALTER TABLE "S"."C" ADD CONSTRAINT "fk" FOREIGN KEY ("a") REFERENCES "S"."P" ("id");'
+				).kind,
+				"other",
+				"validated FK without NOT VALID is not matched"
+			)
+			assert.equal(
+				parseAddForeignKeyNotValid(
+					'ALTER TABLE "S"."C" ADD CONSTRAINT "fk" FOREIGN KEY ("a") REFERENCES "S"."P" ("id") NOT VALID; SELECT 1;'
+				).kind,
+				"other",
+				"multi-statement file is not matched"
+			)
+			assert.equal(
+				parseAddForeignKeyNotValid('ALTER TABLE "S"."C" VALIDATE CONSTRAINT "fk";').kind,
+				"other",
+				"VALIDATE CONSTRAINT is not matched"
+			)
+		}),
+	oracle: {
+		kind: "specification",
+		name: "PostgreSQL ALTER TABLE ADD CONSTRAINT FOREIGN KEY NOT VALID structured parser"
+	},
+	kept: [],
+	kills: [
+		{
+			file: "packages/cli/src/apply.ts",
+			original: '\tconst afterNot = matchSqlKeyword(sql, cursor, "NOT")',
+			replacement: '\tconst afterNot = matchSqlKeyword(sql, cursor, "NEVER")',
+			why: "ADD CONSTRAINT FOREIGN KEY NOT VALID files would fall through to other and fail duplicate_object on retry."
+		}
+	]
+})
+
+type FileHeaderKind = "plain" | "noTx" | "newTx"
+
+const headerKindsGen: Gen<ReadonlyArray<FileHeaderKind>> = array(
+	element(["plain", "noTx", "newTx"] as const),
+	{ min: 1, max: 12 }
+)
+
+type MultiTxSituation = "consecutive newTx segments" | "mixed noTx and newTx"
+
+/** `partitionOnlineFiles` splits consecutive transactional runs cleanly at every `-- grizzle: new-transaction` header. */
+export const partitionOnlineFilesSplitsNewTransactionBoundaries = property.explore(headerKindsGen, {
+	needs: {},
+	situations: ["consecutive newTx segments", "mixed noTx and newTx"] satisfies ReadonlyArray<
+		Reached<MultiTxSituation>
+	>,
+	check: (_, c: Case<MultiTxSituation>) => (kinds) =>
+		Effect.sync(() => {
+			const files = Arr.map(kinds, (kind, idx) => ({
+				file: `${Str.padStart(3, "0")(String(idx + 1))}.sql`,
+				text:
+					kind === "noTx"
+						? `${noTransactionHeader}CREATE INDEX CONCURRENTLY "i${String(idx)}" ON "s"."t" ("c");\n`
+						: kind === "newTx"
+							? `${newTransactionHeader}ALTER TABLE "s"."t" VALIDATE CONSTRAINT "fk_${String(idx)}";\n`
+							: `SELECT ${String(idx)};\n`,
+				digest: Str.padStart(64, "0")(String(idx))
+			}))
+			if (Arr.some(kinds, (k) => k === "newTx") && Arr.some(kinds, (k) => k === "plain")) {
+				c.note("consecutive newTx segments")
+			}
+			if (Arr.some(kinds, (k) => k === "noTx") && Arr.some(kinds, (k) => k === "newTx")) {
+				c.note("mixed noTx and newTx")
+			}
+			const { preSegments, finalTxFiles } = partitionOnlineFiles(files)
+			const allSegments = [
+				...preSegments,
+				...(Arr.isReadonlyArrayNonEmpty(finalTxFiles)
+					? [{ kind: "tx" as const, files: finalTxFiles }]
+					: [])
+			]
+			const flattened = Arr.flatMap(allSegments, (seg) =>
+				seg.kind === "tx" ? seg.files : [seg.file]
+			)
+			assert.deepEqual(flattened, files, "flattening preserves exact file list and order")
+			for (const seg of allSegments) {
+				if (seg.kind === "noTx") {
+					assert.ok(Str.startsWith(noTransactionHeader)(seg.file.text))
+				} else {
+					for (const [pos, f] of seg.files.entries()) {
+						assert.ok(!Str.startsWith(noTransactionHeader)(f.text))
+						if (pos > 0) {
+							assert.ok(
+								!Str.startsWith(newTransactionHeader)(f.text),
+								"new-transaction header only appears on the first file of a tx segment"
+							)
+						}
+					}
+				}
+			}
+		}),
+	oracle: {
+		kind: "specification",
+		name: "order-preserving partitioning across plain, -- grizzle: no-transaction, and -- grizzle: new-transaction files"
+	},
+	kept: [],
+	kills: [
+		{
+			file: "packages/cli/src/apply.ts",
+			original: "\t\t} else if (isNewTransactionFile(file)) {",
+			replacement: "\t\t} else if (false) {",
+			why: "-- grizzle: new-transaction files would merge into the previous transaction instead of starting a new one."
 		}
 	]
 })

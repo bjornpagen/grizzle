@@ -752,6 +752,12 @@ planTransactions = go RevNil
       ChangeInTx ok      => go (RevCons c ok acc) rest
       ChangeOutsideTx ok => flushRev acc [] [] ++ OutsideTx c ok :: go RevNil rest
 
+||| Partitions a list of intended transaction groups into execution units, keeping each group's transaction boundary
+||| while splitting any non-transactional statement (`OutsideTx`) into its own standalone unit.
+public export
+segmentTransactions : List (List (DdlChange ev)) -> List (Transaction ev)
+segmentTransactions = concatMap planTransactions
+
 ||| A transaction's statements, each checked with the relations created before it in the transaction and the plan
 ||| before it; the result carries the transaction's first traffic-stopping lock and first row touch (PostgreSQL keeps
 ||| every lock to COMMIT, so the two together fail the whole transaction whatever their order).

@@ -1,22 +1,26 @@
-||| Regression tests for cross-installation and advance-migration foreign keys on newly created empty tables
-||| (`Grizzle.Migrate.Gate` + `Grizzle.Migrate.Draft` + `Grizzle.Migrate.Coordinated`):
+||| Regression tests for cross-installation and advance-migration foreign keys on both newly created empty tables and
+||| already-existing / populated tables (`Grizzle.Migrate.Gate` + `Grizzle.Migrate.Draft` + `Grizzle.Migrate.Coordinated`):
 |||
 ||| - Fresh `1_init` (Blueprint importing already-installed LearningCommons) creating empty `Written` tables with
 |||   `AddForeignKeyValid` referencing existing imported tables (`LearningCommonsFacts.{Edition, LeafStandard}`) is
-|||   ADMITTED (both standalone `Draft.draft` and coordinated `Coordinated.coordinate`), including alongside a
-|||   `FilledBy []` table (`WatchFloor`-style) and a `FilledBy` derived table reading only newly created empty tables;
+|||   ADMITTED in ONE transaction (both standalone `Draft.draft` and coordinated `Coordinated.coordinate`), including
+|||   alongside a `FilledBy []` table (`WatchFloor`-style) and a `FilledBy` derived table reading only newly created
+|||   empty tables;
 ||| - Advance migration adding a brand-new empty `Written` child table referencing an existing parent table (same
-|||   installation or imported) is ADMITTED;
-||| - Adding a validated FK on an existing non-empty child table (`ExistingTable` -> `ExistingTable`, and
-|||   `ExistingTable` -> `CreatedEmpty`) is STILL REFUSED (`GZ0090` / `LockStopsTraffic` + `StopsTrafficWhileTouchingRows`),
-|||   including a universal compile-time proof (`existingFkRefused`) for every `ForeignKeyObj`;
-||| - Adding a validated FK on a newly created table that is NOT empty (`FilledBy` table, or a `Written` table written by
-|||   `CallProgram` before the FK) referencing an `ExistingTable` parent is STILL REFUSED (`LockStopsTraffic` +
-|||   `StopsTrafficWhileTouchingRows`);
-||| - Mixing an empty-child -> `ExistingTable` FK (`FirstStop` via `ShareRowExclusiveLock` on the parent) with ANY
-|||   existing-table row touch in the same transaction (`FilledBy [ExistingTable]`, `CheckLaw` on `ExistingTable`, or
-|||   `CallProgram` writing to the child after the FK so `RI_FKey_check_ins` probes the existing parent) is STILL REFUSED
-|||   (`StopsTrafficWhileTouchingRows`), proving zero weakening of online safety.
+|||   installation or imported) is ADMITTED in ONE transaction;
+||| - Advance migration adding an FK on an ALREADY-EXISTING child table (`ExistingTable` -> `ExistingTable`, and
+|||   `ExistingTable` -> `CreatedEmpty`, and coordinated cross-installation `ExistingTable` -> already-installed
+|||   imported parent) is drafted as PG19-safe two-transaction `ADD CONSTRAINT ... FOREIGN KEY ... NOT VALID` +
+|||   `-- grizzle: new-transaction` + `VALIDATE CONSTRAINT` and proved through `Migrate.Verified`;
+||| - Advance migration adding a brand-new `Written` child table -> `ExistingTable` parent alongside a `CheckLaw`
+|||   (touching existing parent alone or touching both new child and existing parent) or a `FilledBy [ExistingTable]`
+|||   child -> `ExistingTable` parent is drafted across PG19-safe transaction boundaries and proved through
+|||   `Migrate.Verified`;
+||| - Direct `Migrate.Gate` online-safety controls remain 100% unweakened: `AddForeignKeyValid` on an existing child
+|||   (`existingFkRefused`, `directExistingFails`), on a `FilledBy` child (`filledChildFails`), after `CallProgram`
+|||   (`stepBeforeFkFails`), or in the SAME transaction as any existing-table row touch (`stepAfterFkFails`,
+|||   `filledExistingSourceSameTxFails`, `checkLawExistingSameTxFails`) is STILL REFUSED (`LockStopsTraffic` /
+|||   `StopsTrafficWhileTouchingRows`).
 module CrossInstallFkTest
 
 import Data.List
@@ -271,6 +275,14 @@ dummyLawOn : QualIdent -> LawCheck
 dummyLawOn t = MkLawCheck (spell (TableConstraint editionIdent (DeclaredConstraint (ident "checkEdition"))))
   (PhysicalSide t) (PhysicalSide t) (kw KFalseWord) (kw KFalseWord) Missing
 
+dummyLawBetween : QualIdent -> QualIdent -> LawCheck
+dummyLawBetween child parent = MkLawCheck (spell (TableConstraint auditIdent (DeclaredConstraint (ident "checkAuditEdition"))))
+  (PhysicalSide child) (PhysicalSide parent) (kw KFalseWord) (kw KFalseWord) Missing
+
+nextTargetWithLaws : (cat : Catalogue) -> RobustPlan cat -> RootName -> String -> List (DbObject Ev) -> List LawCheck -> Target Ev
+nextTargetWithLaws cat rp r label objs ls =
+  MkTarget r emptyDesc AdviceOff (contractOf r label) [] objs cat rp (CommittedPlan cat rp [] []) emptyCodebook ls []
+
 refusedCode : String -> Outcome a -> Bool
 refusedCode code (Refused rs) = any (\r => codeText (refusalCodeNumber r.kind) == code) (neToList rs)
 refusedCode _ _ = False
@@ -313,48 +325,125 @@ checksWith pg cat rp =
               --    and existing intra-installation ReleaseUse
               bpAdvObjs = bpInitObjs ++ [DbTable auditTableObj, DbForeignKey auditEditionFk, DbForeignKey auditReleaseUseFk]
               bpAdv = draft pg (Installed sBp0) (nextTarget cat rp bp "bp-1" bpAdvObjs) noAuthorization
-              -- 3. Control: advance migration adding a validated FK on an ALREADY-EXISTING child table (AuditEntry
-              --    already installed without FK, then adding FK to existing Edition) MUST still be refused GZ0090
+              -- 3. Scenario A1: advance migration adding FKs on an ALREADY-EXISTING child table (AuditEntry already
+              --    installed without FKs, then adding FKs to existing imported Edition and existing local ReleaseUse)
+              --    drafts two verified transactions: ADD CONSTRAINT ... NOT VALID, then -- grizzle: new-transaction VALIDATE CONSTRAINT.
               bpWithAuditNoFk = bpInitObjs ++ [DbTable auditTableObj]
-              existingChildControl = case draft pg (Installed sBp0) (nextTarget cat rp bp "bp-a0" bpWithAuditNoFk) noAuthorization of
+              existingChildTwoStep = case draft pg (Installed sBp0) (nextTarget cat rp bp "bp-a0" bpWithAuditNoFk) noAuthorization of
                 Done (Drafted _ _ sWithAudit) =>
-                  refusedCode "GZ0090" (draft pg (Installed sWithAudit) (nextTarget cat rp bp "bp-a1" bpAdvObjs) noAuthorization)
+                  case draft pg (Installed sWithAudit) (nextTarget cat rp bp "bp-a1" bpAdvObjs) noAuthorization of
+                    Done dA1@(Drafted txsA1 _ _) =>
+                      let sqlA1 = concatMap folderFileText (draftFiles dA1) in
+                      length (neToList txsA1) == 2
+                        && isInfixOf "FOREIGN KEY" sqlA1
+                        && isInfixOf "NOT VALID;" sqlA1
+                        && isInfixOf "-- grizzle: new-transaction\nALTER TABLE \"Blueprint\".\"AuditEntry\" VALIDATE CONSTRAINT " sqlA1
+                    _ => False
                 _ => False
-              -- 4. Control: existing child table adding FK to a BRAND-NEW parent table MUST still be refused GZ0090
-              existingChildToNewParentControl = case draft pg (Installed sBp0) (nextTarget cat rp bp "bp-a0" bpWithAuditNoFk) noAuthorization of
+              -- 4. Scenario A2: existing child table adding FK to a BRAND-NEW parent table drafts two verified
+              --    transactions: CREATE TABLE NewParent + ADD CONSTRAINT ... NOT VALID, then -- grizzle: new-transaction VALIDATE CONSTRAINT.
+              existingChildToNewParentTwoStep = case draft pg (Installed sBp0) (nextTarget cat rp bp "bp-a0" bpWithAuditNoFk) noAuthorization of
                 Done (Drafted _ _ sWithAudit) =>
                   let newParentIdent = ident "NewParent"
                       newParentTbl = spellIn (UserSchema bp) (UserRelation newParentIdent)
                       newParentObj = mkTable newParentIdent newParentTbl (MkNonEmpty idColIdent []) Written
                       fkToNew = fkObj auditIdent auditTbl editionCol newParentTbl idCol (ident "auditNewParent")
                       bpGrow = bpWithAuditNoFk ++ [DbTable newParentObj, DbForeignKey fkToNew] in
-                  refusedCode "GZ0090" (draft pg (Installed sWithAudit) (nextTarget cat rp bp "bp-a2" bpGrow) noAuthorization)
-                _ => False in
+                  case draft pg (Installed sWithAudit) (nextTarget cat rp bp "bp-a2" bpGrow) noAuthorization of
+                    Done dA2@(Drafted txsA2 _ _) =>
+                      let sqlA2 = concatMap folderFileText (draftFiles dA2) in
+                      length (neToList txsA2) == 2
+                        && isInfixOf "CREATE TABLE \"Blueprint\".\"NewParent\"" sqlA2
+                        && isInfixOf "NOT VALID;" sqlA2
+                        && isInfixOf "-- grizzle: new-transaction\nALTER TABLE \"Blueprint\".\"AuditEntry\" VALIDATE CONSTRAINT " sqlA2
+                    _ => False
+                _ => False
+              -- 4b. Scenario B1: brand-new empty Written child table -> existing parent + CheckLaw on existing parent
+              --     drafts two verified transactions: read-only CheckLaw first, then Create AuditEntry + valid FK (no NOT VALID).
+              newChildWithExistingLaw =
+                case draft pg (Installed sBp0) (nextTargetWithLaws cat rp bp "bp-b1" bpAdvObjs [dummyLawOn releaseUseTbl]) noAuthorization of
+                  Done dB1@(Drafted txsB1 _ _) =>
+                    let sqlB1 = concatMap folderFileText (draftFiles dB1) in
+                    length (neToList txsB1) == 2
+                      && isInfixOf "DO " sqlB1
+                      && isInfixOf "-- grizzle: new-transaction\nCREATE TABLE \"Blueprint\".\"AuditEntry\"" sqlB1
+                      && isInfixOf "FOREIGN KEY" sqlB1
+                      && not (isInfixOf "NOT VALID" sqlB1)
+                  _ => False
+              -- 4c. Scenario B2a: brand-new empty Written child -> existing parent + CheckLaw referencing BOTH new child
+              --     and existing parent drafts 3 verified transactions (Create+CheckLaw, AddNotValid, ValidateConstraint).
+              newChildWithJointLaw =
+                case draft pg (Installed sBp0) (nextTargetWithLaws cat rp bp "bp-b2a" bpAdvObjs [dummyLawBetween auditTbl releaseUseTbl]) noAuthorization of
+                  Done dB2a@(Drafted txsB2a _ _) =>
+                    let sqlB2a = concatMap folderFileText (draftFiles dB2a) in
+                    length (neToList txsB2a) == 3
+                      && isInfixOf "NOT VALID;" sqlB2a
+                      && isInfixOf "-- grizzle: new-transaction\nALTER TABLE \"Blueprint\".\"AuditEntry\" VALIDATE CONSTRAINT " sqlB2a
+                  _ => False
+              -- 4d. Scenario B2b: brand-new FilledBy [existing] child -> existing parent drafts 3 verified transactions
+              --     (Create FilledBy, AddNotValid, ValidateConstraint).
+              filledChildToExisting =
+                let filledIdent = ident "DerivedExisting"
+                    filledTbl = spellIn (UserSchema bp) (UserRelation filledIdent)
+                    filledObj = mkTable filledIdent filledTbl (MkNonEmpty idColIdent []) (FilledBy [editionTbl] (copyIdSelect editionTbl))
+                    filledFk = fkObj filledIdent filledTbl idCol editionTbl idCol (ident "derivedExistingEdition")
+                    bpFilled = bpInitObjs ++ [DbTable filledObj, DbForeignKey filledFk] in
+                case draft pg (Installed sBp0) (nextTarget cat rp bp "bp-b2b" bpFilled) noAuthorization of
+                  Done dB2b@(Drafted txsB2b _ _) =>
+                    let sqlB2b = concatMap folderFileText (draftFiles dB2b) in
+                    length (neToList txsB2b) == 3
+                      && isInfixOf "NOT VALID;" sqlB2b
+                      && isInfixOf "-- grizzle: new-transaction\nALTER TABLE \"Blueprint\".\"DerivedExisting\" VALIDATE CONSTRAINT " sqlB2b
+                  _ => False in
           [ ("fresh 1_init with cross-installation FKs (CreatedEmpty -> ExistingTable) is admitted with valid FOREIGN KEY SQL",
               isInfixOf "FOREIGN KEY" sql && not (isInfixOf "NOT VALID" sql))
           , ("advance migration adding brand-new empty child table referencing existing parents is admitted",
               case bpAdv of { Done (Drafted _ _ _) => True; _ => False })
-          , ("advance migration adding validated FK on existing child -> existing parent is still refused GZ0090",
-              existingChildControl)
-          , ("advance migration adding validated FK on existing child -> brand-new parent is still refused GZ0090",
-              existingChildToNewParentControl) ]
+          , ("advance migration adding FK on existing child -> existing parents drafts verified 2-TX NOT VALID + VALIDATE",
+              existingChildTwoStep)
+          , ("advance migration adding FK on existing child -> brand-new parent drafts verified 2-TX NOT VALID + VALIDATE",
+              existingChildToNewParentTwoStep)
+          , ("advance migration adding brand-new empty child -> existing parent + CheckLaw on existing parent drafts verified 2-TX",
+              newChildWithExistingLaw)
+          , ("advance migration adding brand-new empty child -> existing parent + joint CheckLaw drafts verified 3-TX",
+              newChildWithJointLaw)
+          , ("advance migration adding FilledBy [existing] child -> existing parent drafts verified 3-TX",
+              filledChildToExisting) ]
         _ => [("fresh 1_init with cross-installation FKs is admitted", False)]
 
-      -- 5. Coordinated migration: LearningCommons already installed (Unchanged), Blueprint added Fresh with cross-install FKs
+      -- 5. Coordinated migration: LearningCommons already installed (Unchanged), Blueprint added Fresh with cross-install FKs;
+      --    plus coordinated advance adding cross-install FK on already-existing Blueprint.AuditEntry -> LearningCommonsFacts.Edition
       lcTarget0 = freshTarget cat rp lc "lc-0" lcObjs
       lcTargetStay = nextTarget cat rp lc "lc-0" lcObjs
       bpTarget0 = freshTarget cat rp bp "bp-0" bpInitObjs
       gLc0 = MkGeneration (Initial lc) (contractId (contractOf lc "lc-0")) [] []
       gBp0 = MkGeneration (Initial bp) (contractId (contractOf bp "bp-0")) [] []
-      coordinatedCheck = case draft pg Fresh lcTarget0 noAuthorization of
+      coordinatedChecks = the (List (String, Bool)) (case draft pg Fresh lcTarget0 noAuthorization of
         Done (Drafted _ _ sLc0) =>
-          case coordinate pg (MkInventory [lc] [bp]) [gLc0]
+          let freshCoord = case coordinate pg (MkInventory [lc] [bp]) [gLc0]
                  [ MkRequest (Installed sLc0) gLc0 lcTargetStay noAuthorization
                  , MkRequest Fresh gBp0 bpTarget0 noAuthorization ] of
-            Right c => ("coordinated migration adding Fresh Blueprint with FKs to already-installed LearningCommons passes",
-                         map fst (folders c) == [bp])
-            Left _ => ("coordinated migration adding Fresh Blueprint with FKs to already-installed LearningCommons passes", False)
-        _ => ("fresh LearningCommons baseline drafts for coordinated check", False)
+                Right c => ("coordinated migration adding Fresh Blueprint with FKs to already-installed LearningCommons passes",
+                             map fst (folders c) == [bp])
+                Left _ => ("coordinated migration adding Fresh Blueprint with FKs to already-installed LearningCommons passes", False)
+              existingCoord = case draft pg Fresh (freshTarget cat rp bp "bp-e0" (bpInitObjs ++ [DbTable auditTableObj])) noAuthorization of
+                Done (Drafted _ _ sBpE0) =>
+                  let gBpE0 = MkGeneration (Initial bp) (contractId (contractOf bp "bp-e0")) [] []
+                      gBpE1 = MkGeneration (Following (versionOf gBpE0)) (contractId (contractOf bp "bp-e1")) [] []
+                      bpTargetE1 = nextTarget cat rp bp "bp-e1" (bpInitObjs ++ [DbTable auditTableObj, DbForeignKey auditEditionFk]) in
+                  case coordinate pg (MkInventory [lc, bp] []) [gLc0, gBpE0]
+                         [ MkRequest (Installed sLc0) gLc0 lcTargetStay noAuthorization
+                         , MkRequest (Installed sBpE0) gBpE1 bpTargetE1 noAuthorization ] of
+                    Right c =>
+                      let sqlE1 = concatMap (\(_, fs) => concatMap folderFileText fs) (folders c) in
+                      ("coordinated advance adding cross-install FK on existing AuditEntry -> LearningCommons.Edition passes with 2-TX NOT VALID + VALIDATE",
+                        map fst (folders c) == [bp]
+                          && isInfixOf "NOT VALID;" sqlE1
+                          && isInfixOf "-- grizzle: new-transaction\nALTER TABLE \"Blueprint\".\"AuditEntry\" VALIDATE CONSTRAINT " sqlE1)
+                    Left _ => ("coordinated advance adding cross-install FK on existing AuditEntry -> LearningCommons.Edition passes with 2-TX NOT VALID + VALIDATE", False)
+                _ => ("Blueprint baseline with AuditEntry drafts for coordinated existing-FK check", False) in
+          [freshCoord, existingCoord]
+        _ => [("fresh LearningCommons baseline drafts for coordinated check", False)])
 
       -- 6. Gate online-safety controls over non-empty created children & mixed existing-table row touches
       filledChildFails =
@@ -400,8 +489,8 @@ checksWith pg cat rp =
                           , CheckLaw (dummyLawOn editionTbl) ]) in
         ("CreatedEmpty -> existing parent combined with CheckLaw on existing table in same TX is refused (StopsTrafficWhileTouchingRows)",
           not (hasLockStopsTrafficOn (typeRelKey editionTbl) fs) && hasStopsWhileTouching fs) in
-  [directEmptyPasses, directExistingFails] ++ freshChecks
-    ++ [coordinatedCheck, filledChildFails, stepBeforeFkFails, stepAfterFkFails, filledExistingSourceSameTxFails, checkLawExistingSameTxFails]
+  [directEmptyPasses, directExistingFails] ++ freshChecks ++ coordinatedChecks
+    ++ [filledChildFails, stepBeforeFkFails, stepAfterFkFails, filledExistingSourceSameTxFails, checkLawExistingSameTxFails]
 
 export
 main : IO ()

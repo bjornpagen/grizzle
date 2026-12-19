@@ -64,12 +64,46 @@ record Part (0 ev : Evidence) where
   draft      : Draft request.prior request.goal
   generation : Generation
 
-||| The changes a part contributes to the one transaction (none for a part that writes no folder).
+||| The verified transactions a part contributes (none for a part that writes no folder).
 public export
-partChanges : Part ev -> List (DdlChange ev)
-partChanges p = case p.draft of
+partTransactions : Part ev -> List (Transaction ev)
+partTransactions p = case p.draft of
   Drafted plan _ _ => neToList plan
   _ => []
+
+||| The changes a part contributes, in execution order (none for a part that writes no folder).
+public export
+partChanges : Part ev -> List (DdlChange ev)
+partChanges p = concatMap changesOf (partTransactions p)
+
+0 concatAll : {0 p : a -> Type} -> {xs, ys : List a} -> All p xs -> All p ys -> All p (xs ++ ys)
+concatAll [] ys = ys
+concatAll (x :: xs) ys = x :: concatAll xs ys
+
+data AccTx : (0 ev : Evidence) -> Type where
+  NoAcc    : AccTx ev
+  AccInOne : (cs : NonEmpty (DdlChange ev)) -> (0 inTx : All RunsInTransaction (neToList cs)) -> AccTx ev
+
+||| Combines every part's transactions exactly as `grizzle migrate` (`apply.ts`) runs them: consecutive single-TX
+||| folders execute together in ONE `InOne` transaction, while any folder holding multiple transactions or an
+||| `OutsideTx` statement commits earlier folders first and runs its own verified transactions in sequence.
+public export
+allTransactions : List (Part ev) -> List (Transaction ev)
+allTransactions = go NoAcc
+  where
+    flushAcc : AccTx ev -> List (Transaction ev)
+    flushAcc NoAcc = []
+    flushAcc (AccInOne cs ok) = [InOne cs ok]
+
+    go : AccTx ev -> List (Part ev) -> List (Transaction ev)
+    go acc [] = flushAcc acc
+    go acc (p :: ps) = case partTransactions p of
+      [] => go acc ps
+      [InOne cs ok] => case acc of
+        NoAcc => go (AccInOne cs ok) ps
+        AccInOne (MkNonEmpty x xs) (okX :: okXs) =>
+          go (AccInOne (MkNonEmpty x (xs ++ neToList cs)) (okX :: concatAll okXs ok)) ps
+      txs => flushAcc acc ++ txs ++ go NoAcc ps
 
 ||| Every installation's previous objects, and their next ones, in the parts' order.
 public export
@@ -282,7 +316,7 @@ data Coordinated : Inventory -> (0 ev : Evidence) -> Type where
                -> (0 publishes : NonEmpty (publishedParts parts))
                -> (0 ordered : OrdLaws ObjKey Prelude.compare
                                 -> Grizzle.Migrate.Sequence.Ordered (storedCatalog (allPrevious parts)) (allChanges parts) (storedCatalog (allNext parts)))
-               -> (0 ok : Verified (allPrevious parts) (allNext parts) Graph.noRenames (planTransactions (allChanges parts)))
+               -> (0 ok : Verified (allPrevious parts) (allNext parts) Graph.noRenames (allTransactions parts))
                -> Coordinated inv ev
 
 ||| The transition a coordinated migration carries.
@@ -354,7 +388,7 @@ verifiedAll pg c parts exact bindings with (publishedParts parts) proof written
   _ | (_ :: _) = case sequenced (allPrevious parts) (allNext parts) (allChanges parts) of
      EffectsOutOfOrder u => Left (OutOfOrder u)
      EffectsInOrder ordered =>
-       case decideMigration (axiomHolds pg AxDdlLockTable) (allPrevious parts) (allNext parts) Graph.noRenames (planTransactions (allChanges parts)) of
+       case decideMigration (axiomHolds pg AxDdlLockTable) (allPrevious parts) (allNext parts) Graph.noRenames (allTransactions parts) of
         MigrationPasses ok => Right (MkCoordinated c parts exact bindings (rewrite written in IsNonEmpty) ordered ok)
         LocksRejected us => Left (Locks us)
         ViewsRejected v => Left (Views v)

@@ -1,16 +1,17 @@
 ||| `grizzle migrate new`'s drafter: an installation's next migration folder and snapshot, from its committed snapshot
 ||| (or none, a fresh installation) and the objects its accepted schema installs.
 |||
-||| A folder is one transaction (Bjorn, 14 Dec): its statements, every receipt and the binding it sets commit together or
-||| not at all, so a failure leaves nothing to recover. The plan is one transaction by construction (`Drafted` holds a
-||| non-empty list of changes, never a transaction boundary), and what it proves is exactly what runs: Migrate.Verified
-||| over that one transaction (the lock gate, the views' identity and the roles), against the previous snapshot's
-||| objects and the next ones. Its order is derived, never chosen per case: every creation, each after what its CREATE
-||| resolves, an index built in the transaction and a foreign key added and validated at once (safe where the
-||| transaction created the referencing table empty, which the gate checks); then every drop, dependents first (an index or foreign key
-||| of a dropped table goes with its table). A change that needs a statement outside a transaction (an index on a live
-||| table, a foreign key over live rows) is refused where the gate finds it, typed, never split into a folder that
-||| could stop half-way.
+||| A folder is one transaction whenever PostgreSQL can execute every change online in one transaction, or a verified
+||| sequence of transactions when online safety requires separate boundaries (`CREATE/DROP INDEX CONCURRENTLY` outside a
+||| transaction block with `-- grizzle: no-transaction`, or `ADD CONSTRAINT ... FOREIGN KEY ... NOT VALID` followed by
+||| `VALIDATE CONSTRAINT` in a subsequent transaction with `-- grizzle: new-transaction` so `ShareRowExclusiveLock` is
+||| released before the validating scan, or read-only `CheckLaw` separated from an empty-child FK attaching triggers to
+||| an existing parent). What `Drafted` holds (`NonEmpty (Transaction ev)`) is literally what `Migrate.Verified` proves
+||| (the lock gate, the views' identity and the roles, against the previous and next snapshots) and what `draftFiles`
+||| prints. Its order is derived, never chosen per case: online indexes on live tables, online two-step foreign keys on
+||| live tables, every creation each after what its CREATE resolves, in-place alters, data steps and law checks, then
+||| every drop, dependents first (an index or foreign key of a dropped table goes with its table). A change that still
+||| fails the lock gate is refused where the gate finds it, typed.
 |||
 ||| A table the committed snapshot holds and the next does not loses its rows: it is dropped only when the author's
 ||| authorization names it (`--drop`, GZ1001 otherwise), and an authorization entry the plan never uses is refused.
@@ -335,11 +336,12 @@ data Admitted : History Snapshot -> Target ev -> Type where
 
 ||| A migration drafted from a previous snapshot to a target: nothing to write (the next snapshot is the committed
 ||| one), the snapshot alone written (the description or the bound contracts changed and no installed object did, or a
-||| fresh installation installs no object), or a folder: one transaction's changes, verified (locks, views, roles) as
-||| exactly that transaction against the previous objects and the next ones, which its files are printed from, and the
-||| snapshot after it. A draft that changes nothing carries, erased, that its two catalogs are one (Migrate.Sequence). A
-||| folder's changes are a proposal of its installation's steps: their dependency order is proved by Migrate.Coordinated
-||| over every installation's catalog at once, since an import's steps read objects its publisher holds.
+||| fresh installation installs no object), or a folder: a verified sequence of transactions (locks, views, roles)
+||| against the previous objects and the next ones, which its files are printed from with exact transaction-boundary
+||| headers, and the snapshot after it. A draft that changes nothing carries, erased, that its two catalogs are one
+||| (Migrate.Sequence). A folder's changes are a proposal of its installation's steps: their dependency order is proved
+||| by Migrate.Coordinated over every installation's catalog at once, since an import's steps read objects its publisher
+||| holds.
 public export
 data Draft : {0 ev : Evidence} -> History Snapshot -> Target ev -> Type where
   Unchanged : {0 prior : History Snapshot} -> {0 goal : Target ev}
@@ -348,9 +350,16 @@ data Draft : {0 ev : Evidence} -> History Snapshot -> Target ev -> Type where
   Restamped : {0 prior : History Snapshot} -> {0 goal : Target ev} -> {0 admitted : Admitted prior goal}
            -> {0 settled : OrdLaws ObjKey Prelude.compare -> Ordered {ev} (storedCatalog (previousObjects prior)) [] (storedCatalog (nextObjects prior goal))}
            -> (next : Snapshot) -> Draft prior goal
-  Drafted   : {0 prior : History Snapshot} -> {0 goal : Target ev} -> {0 admitted : Admitted prior goal} -> (plan : NonEmpty (DdlChange ev))
-           -> (0 ok : Verified (previousObjects prior) (nextObjects prior goal) Graph.noRenames (planTransactions (neToList plan)))
+  Drafted   : {0 prior : History Snapshot} -> {0 goal : Target ev} -> {0 admitted : Admitted prior goal}
+           -> (plan : NonEmpty (Transaction ev))
+           -> (0 ok : Verified (previousObjects prior) (nextObjects prior goal) Graph.noRenames (neToList plan))
            -> (next : Snapshot) -> Draft prior goal
+
+||| Every change of a drafted plan, in execution order (none for a draft that writes no folder).
+export
+draftChanges : {0 ev : Evidence} -> {0 prior : History Snapshot} -> {0 goal : Target ev} -> Draft prior goal -> List (DdlChange ev)
+draftChanges (Drafted plan _ _) = concatMap Gate.changesOf (neToList plan)
+draftChanges _ = []
 
 -- Printing a plan ---------------------------------------------------------------------------------------------------
 
@@ -366,14 +375,30 @@ export
 noTransactionHeader : String
 noTransactionHeader = "-- grizzle: no-transaction\n"
 
+||| Exact first line marking a transactional migration SQL file that starts a new transaction block (committing any
+||| preceding transactional files first), so locks held by an earlier transaction (e.g. `ADD CONSTRAINT ... NOT VALID`)
+||| are released before the statements that follow (e.g. `VALIDATE CONSTRAINT`) run.
+export
+newTransactionHeader : String
+newTransactionHeader = "-- grizzle: new-transaction\n"
+
+headedChanges : Bool -> List (Transaction ev) -> List (String, DdlChange ev)
+headedChanges _ [] = []
+headedChanges _ (OutsideTx c _ :: rest) = (noTransactionHeader, c) :: headedChanges False rest
+headedChanges prevInTx (InOne (MkNonEmpty c cs) _ :: rest) =
+  let firstHeader = if prevInTx then newTransactionHeader else "" in
+  (firstHeader, c) :: map (\x => ("", x)) cs ++ headedChanges True rest
+
+numberFrom : Nat -> List a -> List (Nat, a)
+numberFrom _ [] = []
+numberFrom n (x :: xs) = (n, x) :: numberFrom (S n) xs
+
 -- One change's file: its statements, each ended. Transactional files run inside a transaction in name order;
 -- non-transactional changes (`CreateIndexOnline`, `DropIndexOnline`) carry `-- grizzle: no-transaction` on their first
--- line and run outside any transaction block. Ordinals are zero-padded to one width so names ascend in the plan's order.
-fileOf : Nat -> (Nat, DdlChange ev) -> FolderFile
-fileOf width (i, c) =
-  let header = case changeTxMode c of
-                 ChangeInTx _      => ""
-                 ChangeOutsideTx _ => noTransactionHeader in
+-- line and run outside any transaction block; the first file of a new transaction block immediately following another
+-- carries `-- grizzle: new-transaction`. Ordinals are zero-padded to one width so names ascend in the plan's order.
+fileOf : Nat -> (Nat, (String, DdlChange ev)) -> FolderFile
+fileOf width (i, (header, c)) =
   MkFolderFile (padded width i ++ ".sql") (header ++ concatMap (\s => s ++ ";\n") (neToList (printChange c)))
 
 ||| A draft's folder files, one per change of its plan, in the plan's order, numbered from 1; none for a
@@ -381,9 +406,9 @@ fileOf width (i, c) =
 export
 draftFiles : Draft prior goal -> List FolderFile
 draftFiles (Drafted plan _ _) =
-  let width = max 3 (digitsOf (neLength plan))
-      MkNonEmpty c cs = plan in
-  fileOf width (1, c) :: map (fileOf width) (zip [2 .. S (length cs)] cs)
+  let items = headedChanges False (neToList plan)
+      width = max 3 (digitsOf (length items)) in
+  map (fileOf width) (numberFrom 1 items)
 draftFiles _ = []
 
 -- Building the plan -------------------------------------------------------------------------------------------------
@@ -668,28 +693,114 @@ newLaws (Installed s) t =
   filter (\l => not (any (\h => h.name == l.name && render h.exists == render l.exists) t.heldLaws)
                 && not (heldAsTableCheck olds l)) t.laws
 
--- The plan's changes: online CONCURRENTLY indexes on already-existing tables first (when their object deps already
--- stand, so brand-new tables and their in-transaction indexes/FKs remain grouped in one transaction), then online
--- CONCURRENTLY drops of indexes on live tables (so all `-- grizzle: no-transaction` files stay in the idempotent
--- pre-final segment and all transactional creates/alters/steps/drops commit atomically with history), then every other
--- creation in install order, every object altered in place, every data step and law check, then every remaining drop,
--- dependents first.
-changes : TotalMap ObjKey () -> TotalMap ObjKey () -> (drops : List StoredObject) -> (creates : List (DbObject ev))
-       -> (alters : List (DdlChange ev)) -> (steps : List (DdlChange ev)) -> List (DdlChange ev)
-changes existing creating drops creates alters steps =
+-- A newly created table whose fill is `Written` (empty in its creating transaction).
+writtenTableKey : DbObject ev -> List (ObjKey, ())
+writtenTableKey (DbTable t) = case t.fill of
+  Written => [(typeRelKey t.name, ())]
+  FilledBy _ _ => []
+writtenTableKey _ = []
+
+-- Whether a created table populates itself by scanning an already-existing table (`FilledBy` reading a source outside
+-- `creating`: takes `AccessShare + ScanRows` = `FirstTouch`).
+isFilledExisting : TotalMap ObjKey () -> DbObject ev -> Bool
+isFilledExisting creating (DbTable t) = case t.fill of
+  Written => False
+  FilledBy rs _ => any (\r => not (memberMap (typeRelKey r) creating)) rs
+isFilledExisting _ _ = False
+
+-- Whether a created RLS object targets an already-existing table (`AccessExclusive`, `CatalogOnly` = `FirstStop`).
+isExistingRls : TotalMap ObjKey () -> DbObject ev -> Bool
+isExistingRls creating (DbRlsEnable t) = not (memberMap (typeRelKey t) creating)
+isExistingRls creating (DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ _ _)) = not (memberMap (typeRelKey t) creating)
+isExistingRls _ _ = False
+
+-- Whether a step is a read-only `CheckLaw` whose physical tables all already stand before this folder.
+isEarlyCheck : TotalMap ObjKey () -> DdlChange ev -> Bool
+isEarlyCheck creating (CheckLaw l) = all (\t => not (memberMap (typeRelKey t) creating)) (lawPhysicalTables l)
+isEarlyCheck _ _ = False
+
+-- Whether a step touches rows of at least one already-existing table (or probes one via an FK on write).
+touchesExistingStep : TotalMap ObjKey () -> DdlChange ev -> Bool
+touchesExistingStep creating (CheckLaw l) = any (\t => not (memberMap (typeRelKey t) creating)) (lawPhysicalTables l)
+touchesExistingStep _ (CallProgram _ _ _ _ _) = True
+touchesExistingStep _ _ = False
+
+-- How one created object enters a catalog-only segment when non-empty-child foreign keys use NOT VALID.
+createChangeOnlineFk : TotalMap ObjKey () -> TotalMap ObjKey () -> DbObject ev -> DdlChange ev
+createChangeOnlineFk creating creatingWritten (DbForeignKey fk) =
+  if memberMap (typeRelKey fk.table) creatingWritten
+    || (memberMap (typeRelKey fk.table) creating && memberMap (typeRelKey fk.target) creating)
+    then AddForeignKeyValid fk
+    else AddNotValid (ForeignKeyAdd fk)
+createChangeOnlineFk creating _ o = createChange creating o
+
+-- The plan's transaction groups: online CONCURRENTLY indexes and drops on live tables first; then any cross-table
+-- foreign keys whose child and parent tables already exist before this folder (`ADD CONSTRAINT ... NOT VALID` in one
+-- short catalog-only transaction, then `VALIDATE CONSTRAINT` online in a subsequent transaction); then the remaining
+-- creations, in-place alters, data steps/law checks, and transactional drops — kept in one transaction whenever online
+-- safety allows, or separated across transaction boundaries when adding foreign keys on non-empty/existing child tables
+-- (two-step `NOT VALID` + `VALIDATE CONSTRAINT`) or when an empty-child FK referencing an existing parent accompanies
+-- row-touching statements (`CheckLaw` / `FilledBy` / `CallProgram`) in the same folder.
+changeSegments : TotalMap ObjKey () -> TotalMap ObjKey () -> (drops : List StoredObject) -> (creates : List (DbObject ev))
+              -> (alters : List (DdlChange ev)) -> (steps : List (DdlChange ev)) -> List (List (DdlChange ev))
+changeSegments existing creating drops creates alters steps =
   let gone = mapFromList (map (\o => (o.key, ())) (filter (\o => case o.kind of { KTable => True; _ => False }) drops))
       liveDrops = filter (not . ofDroppedTable gone) drops
       (onlineIndexDrops, txDrops) = splitOnlineDrops liveDrops
+      creatingWritten = mapFromList (concatMap writtenTableKey creates)
       isEarlyOnline = \o : DbObject ev => case o of
         DbIndex i => not (memberMap (typeRelKey i.table) creating) && all (\d => memberMap d existing) (objDeps o)
         _ => False
-      (onlineIndexes, restCreates) = partition isEarlyOnline creates in
-  map (createChange creating) onlineIndexes
-    ++ onlineIndexDrops
-    ++ map (createChange creating) restCreates
-    ++ alters
-    ++ steps
-    ++ map DropStored txDrops
+      (onlineIndexes, afterIndexes) = partition isEarlyOnline creates
+      isEarlyFk = \o : DbObject ev => case o of
+        DbForeignKey fk => not (memberMap (typeRelKey fk.table) creating) && not (memberMap (typeRelKey fk.target) creating)
+        _ => False
+      (earlyFkObjs, restCreates) = partition isEarlyFk afterIndexes
+      earlyFks = the (List ForeignKeyObj) (concatMap (\o => case o of { DbForeignKey fk => [fk]; _ => [] }) earlyFkObjs)
+      onlinePrefix = map (createChange creating) onlineIndexes ++ onlineIndexDrops
+      earlyFkSegs = the (List (List (DdlChange ev))) (case earlyFks of
+        [] => []
+        fks => [map (AddNotValid . ForeignKeyAdd) fks, map (ValidateConstraint . ForeignKeyAdd) fks])
+      isLateNotValidFk = \o : DbObject ev => case o of
+        DbForeignKey fk =>
+          not (memberMap (typeRelKey fk.table) creatingWritten)
+            && not (memberMap (typeRelKey fk.table) creating && memberMap (typeRelKey fk.target) creating)
+        _ => False
+      isEmptyChildToExistingFk = \o : DbObject ev => case o of
+        DbForeignKey fk => memberMap (typeRelKey fk.table) creatingWritten && not (memberMap (typeRelKey fk.target) creating)
+        _ => False
+      lateNotValidFks = the (List ForeignKeyObj) (concatMap (\o => case o of { DbForeignKey fk => if isLateNotValidFk o then [fk] else []; _ => [] }) restCreates)
+      hasEmptyChildToExisting = any isEmptyChildToExistingFk restCreates
+      (earlyChecks, lateSteps) = partition (isEarlyCheck creating) steps
+      hasEarlyChecks = any (touchesExistingStep creating) earlyChecks
+      hasFilledExisting = any (isFilledExisting creating) restCreates
+      hasLateRowTouch = hasFilledExisting || any (touchesExistingStep creating) lateSteps
+      hasRemainingRowTouch = hasEarlyChecks || hasLateRowTouch
+      tailDrops = map DropStored txDrops
+      tailSegs = the (List (List (DdlChange ev))) (
+        if null lateNotValidFks && not (hasEmptyChildToExisting && hasRemainingRowTouch)
+          then [map (createChange creating) restCreates ++ alters ++ steps ++ tailDrops]
+        else if null lateNotValidFks && hasEmptyChildToExisting && hasEarlyChecks && not hasLateRowTouch
+          then [earlyChecks, map (createChange creating) restCreates ++ alters ++ lateSteps ++ tailDrops]
+        else if not hasLateRowTouch
+          then [ earlyChecks
+               , map (createChangeOnlineFk creating creatingWritten) restCreates
+               , map (ValidateConstraint . ForeignKeyAdd) lateNotValidFks
+               , alters ++ lateSteps ++ tailDrops ]
+        else
+          let isDeferredFk = \o : DbObject ev => isLateNotValidFk o || isEmptyChildToExistingFk o
+              (deferredObjs, mainCreates) = partition (\o => isDeferredFk o || isExistingRls creating o) restCreates
+              deferredFks = the (List ForeignKeyObj) (concatMap (\o => case o of { DbForeignKey fk => if isDeferredFk o then [fk] else []; _ => [] }) deferredObjs)
+              deferredRls = filter (isExistingRls creating) deferredObjs in
+          [ map (createChange creating) mainCreates ++ steps
+          , map (createChange creating) deferredRls ++ map (AddNotValid . ForeignKeyAdd) deferredFks
+          , map (ValidateConstraint . ForeignKeyAdd) deferredFks
+          , alters ++ tailDrops ]) in
+  case earlyFkSegs of
+    [] => case tailSegs of
+      [] => [onlinePrefix]
+      (t :: ts) => (onlinePrefix ++ t) :: ts
+    _ => onlinePrefix :: (earlyFkSegs ++ tailSegs)
   where
     splitOnlineDrops : List StoredObject -> (List (DdlChange ev), List StoredObject)
     splitOnlineDrops [] = ([], [])
@@ -766,14 +877,14 @@ lockRefusal : Unsafety -> Refusal
 lockRefusal u = notYet (InDescription []) (StatementOutsideTransaction (unsafeStatement u))
 
 -- The plan, a proposal of the installation's steps (its order is proved over every part's catalog at once by
--- Migrate.Coordinated, whose one transaction is what runs: an import's steps read its publisher's objects, which no
--- installation's own catalog holds), verified as the one transaction it prints: the lock gate, the views' identity and the roles. A lock
--- refusal is the author's change needing a non-transactional statement; a view or role refusal is the drafter's own fault.
+-- Migrate.Coordinated), verified over the exact transactions it prints: the lock gate, the views' identity and the
+-- roles. A lock refusal is the author's change needing a different transaction plan; a view or role refusal is the
+-- drafter's own fault.
 verified : (0 pg : Pg19Assumed) -> (prior : History Snapshot) -> (goal : Target ev) -> (0 _ : Admitted prior goal)
-        -> (plan : NonEmpty (DdlChange ev)) -> Snapshot
+        -> (plan : NonEmpty (Transaction ev)) -> Snapshot
         -> Outcome (Draft prior goal)
 verified pg prior goal admitted plan next =
-  case decideMigration (axiomHolds pg AxDdlLockTable) (previousObjects prior) (nextObjects prior goal) noRenames (planTransactions (neToList plan)) of
+  case decideMigration (axiomHolds pg AxDdlLockTable) (previousObjects prior) (nextObjects prior goal) noRenames (neToList plan) of
     MigrationPasses ok => Done (Drafted {admitted} plan ok next)
     LocksRejected (MkNonEmpty u us) => Refused (MkNonEmpty (lockRefusal u) (map lockRefusal us))
     ViewsRejected _ => Internal (MkIce InMigrateDraft (Rejected ViewIdentityLost WholeInstallation))
@@ -880,10 +991,14 @@ draft pg previous target auth =
       refusedOr refusals (
         andThen (ordered (.key) (.deps) (dropped ++ released ++ revoked)) (\dropOrder =>
         andThen (ordered objKey objDeps (filter (\o => memberMap (objKey o) creating) (targetObjects target))) (\createOrder =>
-        case neFromList (changes existingKeys creating (reverse dropOrder) createOrder alters (steps ++ map CheckLaw (newLaws previous target))) of
-          EmptyList => case sequenced {ev} (previousObjects previous) (nextObjects previous target) [] of
+        case filter (not . null) (changeSegments existingKeys creating (reverse dropOrder) createOrder alters (steps ++ map CheckLaw (newLaws previous target))) of
+          [] => case sequenced {ev} (previousObjects previous) (nextObjects previous target) [] of
             EffectsOutOfOrder _ => Internal (MkIce InMigrateDraft (Rejected PlanOutOfOrder WholeInstallation))
             EffectsInOrder settled =>
               Done (case decided of { SnapshotUnchanged _ => Unchanged {settled}; SnapshotAdvanced s => Restamped {admitted} {settled} s })
-          HasElements (MkNonEmpty c cs) => let plan = MkNonEmpty (InstallExtensions (objExtensions (targetObjects target))) (c :: cs) in
-            verified pg previous target admitted plan next))))))
+          (firstSeg :: moreSegs) =>
+            let ext = InstallExtensions (objExtensions (targetObjects target))
+                txs = segmentTransactions ((ext :: firstSeg) :: moreSegs) in
+            case neFromList txs of
+              EmptyList => Internal (MkIce InMigrateDraft (Rejected PlanOutOfOrder WholeInstallation))
+              HasElements plan => verified pg previous target admitted plan next))))))

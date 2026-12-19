@@ -318,8 +318,11 @@ checksOf pg raw = case (decodeJson (standIn (without accepted raw)), decodeJson 
                 _ => False))
     , ("redrafted against its own snapshot it is unchanged", isUnchanged again)
     , ("a slice without MediaFile drafts too", isDrafted small)
-    , ("growing it by MediaFile is refused: the inclusion over ModulePath's live rows needs a statement outside one transaction",
-        refusedWith "GZ0090" grown)
+    , ("growing it by MediaFile drafts two transactions: CREATE TABLE MediaFile + ADD CONSTRAINT ... NOT VALID, then -- grizzle: new-transaction VALIDATE CONSTRAINT",
+        isDrafted grown
+          && isInfixOf "CREATE TABLE \"TimebackStored\".\"MediaFile\"" (allText grown)
+          && isInfixOf "NOT VALID;" (allText grown)
+          && isInfixOf "-- grizzle: new-transaction\nALTER TABLE \"TimebackStored\".\"ModulePath\" VALIDATE CONSTRAINT " (allText grown))
     , ("growing the bare layer by both relations drafts a folder creating both and no schema",
         case draftOf pg (after (draftOf pg Fresh neither noAuthorization)) full noAuthorization of
           d@(Done (WritesFolder _ _)) => isInfixOf "CREATE TABLE \"TimebackStored\".\"MediaFile\"" (allText d)

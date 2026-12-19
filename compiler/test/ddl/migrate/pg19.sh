@@ -38,6 +38,9 @@ apply() {
 		if head -n 1 "$f" | grep -qx -- '-- grizzle: no-transaction'; then
 			flush_tx "$1"
 			sql "$1" -f "$f"
+		elif head -n 1 "$f" | grep -qx -- '-- grizzle: new-transaction'; then
+			flush_tx "$1"
+			tx+=("$f")
 		else
 			tx+=("$f")
 		fi
