@@ -31,7 +31,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { boolean, element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, FileSystem, Order, String as Str } from "effect"
+import { Array as Arr, Effect, FileSystem, Option, Order, String as Str } from "effect"
 import {
 	asSuperuser,
 	client,
@@ -1446,7 +1446,7 @@ const checkMigrationCases = [
 	"drop-same-check-single-pk",
 	"drop-same-check-composite-pk",
 	"drop-plain-check-clean",
-	"drop-check-with-tightened-law-refused"
+	"drop-check-with-tightened-law-split"
 ] as const
 
 type CheckMigrationCase = (typeof checkMigrationCases)[number]
@@ -1540,7 +1540,7 @@ export const migratingImmediateCheckToAccumulatedTupleOnPg19 = property.exhaust(
 						return
 					}
 
-					if (scenario === "drop-check-with-tightened-law-refused") {
+					if (scenario === "drop-check-with-tightened-law-split") {
 						const v1: SchemaVariant = {
 							withComputedLaw: false,
 							withWeightsLaw: false,
@@ -1566,27 +1566,77 @@ export const migratingImmediateCheckToAccumulatedTupleOnPg19 = property.exhaust(
 							database
 						)
 
+						yield* rows(
+							member,
+							database,
+							`INSERT INTO "Ledger"."Owner" (owner, cap, mode, "itemCount", "weightTotal", "cutCount", "servedCount", "gradedCount") VALUES (1, 10, 0, 1, 40, 0, 0, 0)`
+						)
+
 						const v2 = Str.replace(
 							`g.tupleConstraint("CapPositive", g.hidden, Owner, (o) => g.ge(o.cap, 1n)),`,
 							""
 						)(ledgerSchema({ ...v1, withWeightsLaw: true }))
 						yield* fs.writeFileString(`${dir}/ledger.schema.ts`, v2)
-						const refused = yield* grizzle(
+						yield* runCli(
 							checkoutRoot,
 							dir,
 							["migrate", "new", "grizzle.config.ts", "drop_and_add"],
+							member,
+							database
+						)
+						const v2Files = yield* sqlFilesIn(`${dir}/migrations/${root}/2_drop_and_add`)
+						const allV2 = Arr.join(
+							Arr.map(v2Files, (f) => f.sql),
+							"\n"
+						)
+						const checkPos = Str.indexOf("WeightsSumTo100")(allV2)
+						const splitPos = Str.indexOf("-- grizzle: new-transaction\n")(allV2)
+						const dropCkPos = Str.indexOf(
+							`ALTER TABLE "Ledger"."Owner" DROP CONSTRAINT "CapPositive"`
+						)(allV2)
+						assert.ok(
+							Option.isSome(checkPos) &&
+								Option.isSome(splitPos) &&
+								Option.isSome(dropCkPos) &&
+								splitPos.value > checkPos.value &&
+								dropCkPos.value > splitPos.value,
+							`unverified CheckLaw is NOT elided and is separated from DROP CONSTRAINT by -- grizzle: new-transaction:\n${allV2}`
+						)
+
+						yield* runCli(checkoutRoot, dir, ["generate", "grizzle.config.ts"], member, database)
+						const refusedApply = yield* grizzle(
+							checkoutRoot,
+							dir,
+							["migrate", "grizzle.config.ts", "--lock-wait", "5"],
 							member,
 							database,
 							asSuperuser
 						)
 						assert.ok(
-							refused.status !== 0,
-							`DropConstraint + unverified CheckLaw in one TX must be refused: ${Arr.join(refused.lines, "\n")}`
+							refusedApply.status !== 0 &&
+								Str.includes("23514")(Arr.join(refusedApply.lines, "\n")) &&
+								Str.includes("WeightsSumTo100")(Arr.join(refusedApply.lines, "\n")),
+							`dirty row refuses CheckLaw with 23514 before DROP CONSTRAINT runs: ${Arr.join(refusedApply.lines, "\n")}`
 						)
-						assert.ok(
-							Str.includes("GZ0090")(Arr.join(refused.lines, "\n")),
-							`lock gate refusal is GZ0090: ${Arr.join(refused.lines, "\n")}`
+
+						yield* rows(
+							member,
+							database,
+							`UPDATE "Ledger"."Owner" SET "weightTotal" = 100 WHERE owner = 1`
 						)
+						yield* runCli(
+							checkoutRoot,
+							dir,
+							["migrate", "grizzle.config.ts", "--lock-wait", "5"],
+							member,
+							database
+						)
+						const afterCk = yield* rows(
+							member,
+							database,
+							`SELECT conname FROM pg_catalog.pg_constraint c JOIN pg_catalog.pg_class r ON r.oid = c.conrelid JOIN pg_catalog.pg_namespace n ON n.oid = r.relnamespace WHERE n.nspname = 'Ledger' AND r.relname = 'Owner' AND c.conname = 'CapPositive'`
+						)
+						assert.deepEqual(afterCk, [])
 						return
 					}
 
@@ -1834,9 +1884,9 @@ export const migratingImmediateCheckToAccumulatedTupleOnPg19 = property.exhaust(
 			),
 	oracle: {
 		kind: "specification",
-		name: "Migrate.Draft.tableAltered drops table CheckConstraints in place; heldAsTableCheck omits redundant CheckLaw for exact already-validated CHECKs while Gate still refuses DropConstraint + unverified CheckLaw"
+		name: "Migrate.Draft.tableAltered drops table CheckConstraints in place; heldAsTableCheck omits redundant CheckLaw for exact already-validated CHECKs while unverified CheckLaw is separated from DropConstraint by -- grizzle: new-transaction"
 	},
-	box: "(scenario: drop-same-check-single-pk | drop-same-check-composite-pk | drop-plain-check-clean | drop-check-with-tightened-law-refused)",
+	box: "(scenario: drop-same-check-single-pk | drop-same-check-composite-pk | drop-plain-check-clean | drop-check-with-tightened-law-split)",
 	kept: [],
 	kills: []
 })

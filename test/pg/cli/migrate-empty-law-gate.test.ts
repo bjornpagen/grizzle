@@ -12,8 +12,9 @@
  *    existing populated `LeafStandard` alongside `CREATE POLICY` on `LeafStandard` emits 0 `CheckLaw` scans, migrates
  *    cleanly, and enforces the inclusion on subsequent writes (`23514`).
  * 3. Soundness control — multi-arm `.rule(...)` denial where arm 1 joins `CreatedEmpty` and arm 2 reads ONLY existing
- *    `LeafStandard`: `CheckLaw` IS NOT elided; with a policy on `LeafStandard`, `migrate new` refuses `GZ0090`; without
- *    a policy on `LeafStandard`, `CheckLaw` runs and refuses a pre-existing arm-2 violation with `23514` until repaired.
+ *    `LeafStandard`: `CheckLaw` IS NOT elided; even alongside `CREATE POLICY` on `LeafStandard`, `migrate new` splits
+ *    `CheckLaw` and `CREATE POLICY` across `-- grizzle: new-transaction` so `CheckLaw` still runs and refuses a
+ *    pre-existing arm-2 violation with `23514` until repaired.
  * 4. Soundness control — existing-only denial over populated `LeafStandard`: `CheckLaw` IS NOT elided and refuses dirty
  *    pre-existing rows with `23514` until repaired.
  * 5. Soundness control — ungrouped `COUNT(*)` denial (`cnt = 0`) over a brand-new `CreatedEmpty` table: ungrouped
@@ -31,7 +32,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, FileSystem, Option, String as Str } from "effect"
+import { Array as Arr, Effect, FileSystem, Option, Order, String as Str } from "effect"
 import { asSuperuser, dropRoles, grizzle, node, rows } from "#test/pg/cli/cli.fixtures.ts"
 
 /**
@@ -473,9 +474,12 @@ const readFolderSql = Effect.fn("readFolderSql")(function* (dir: string, prefix:
 	const folder = Option.getOrElse(Arr.findFirst(folders, Str.startsWith(prefix)), () =>
 		assert.fail(`missing migration folder starting with ${prefix}: ${Arr.join(folders, ", ")}`)
 	)
-	const files = Arr.filter(
-		yield* fs.readDirectory(`${dir}/migrations/${root}/${folder}`),
-		Str.endsWith(".sql")
+	const files = Arr.sort(
+		Arr.filter(
+			yield* fs.readDirectory(`${dir}/migrations/${root}/${folder}`),
+			Str.endsWith(".sql")
+		),
+		Order.String
 	)
 	return yield* Effect.forEach(files, (f) =>
 		fs.readFileString(`${dir}/migrations/${root}/${folder}/${f}`)
@@ -703,43 +707,37 @@ export const vacuousLawElisionInMigrationDraft = property.exhaust(scenarioBox, {
 								`${dir}/mig-empty-law.schema.ts`,
 								schemaText("multi-arm-mixed-with-policy")
 							)
-							const gateRefused = yield* grizzle(
+							yield* runCliOk(
 								checkoutRoot,
 								dir,
 								["migrate", "new", "grizzle.config.ts", "v2_mixed_pol"],
 								member,
-								database,
-								asSuperuser
-							)
-							assert.ok(
-								gateRefused.status !== 0 &&
-									Str.includes("GZ0090")(Arr.join(gateRefused.lines, "\n")),
-								`multi-arm denial with uncovered existing arm + CREATE POLICY must still fail GZ0090: ${Arr.join(gateRefused.lines, "\n")}`
-							)
-
-							yield* fs.writeFileString(
-								`${dir}/mig-empty-law.schema.ts`,
-								schemaText("multi-arm-mixed")
-							)
-							yield* runCliOk(
-								checkoutRoot,
-								dir,
-								["migrate", "new", "grizzle.config.ts", "v2_mixed"],
-								member,
 								database
 							)
 							const sqls = yield* readFolderSql(dir, "2_")
+							const allSql = Arr.join(sqls, "\n")
 							const checkLaws = Arr.filter(sqls, Str.startsWith("DO "))
 							assert.equal(
 								checkLaws.length,
 								1,
-								`multi-arm denial with uncovered existing arm keeps CheckLaw: ${Arr.join(checkLaws, "\n")}`
+								`multi-arm denial with uncovered existing arm + CREATE POLICY MUST keep CheckLaw: ${Arr.join(checkLaws, "\n")}`
 							)
 							assert.ok(
 								Str.includes("MixedArmViolation")(checkLaws[0] ?? ""),
 								`CheckLaw names MixedArmViolation: ${checkLaws[0] ?? ""}`
 							)
+							assert.ok(
+								Str.includes("-- grizzle: new-transaction\nCREATE POLICY")(allSql),
+								`CheckLaw and CREATE POLICY are separated by -- grizzle: new-transaction:\n${allSql}`
+							)
 
+							yield* runCliOk(
+								checkoutRoot,
+								dir,
+								["generate", "grizzle.config.ts"],
+								member,
+								database
+							)
 							const refusedApply = yield* grizzle(
 								checkoutRoot,
 								dir,

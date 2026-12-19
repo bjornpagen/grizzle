@@ -5,8 +5,10 @@
 ||| sequence of transactions when online safety requires separate boundaries (`CREATE/DROP INDEX CONCURRENTLY` outside a
 ||| transaction block with `-- grizzle: no-transaction`, or `ADD CONSTRAINT ... FOREIGN KEY ... NOT VALID` followed by
 ||| `VALIDATE CONSTRAINT` in a subsequent transaction with `-- grizzle: new-transaction` so `ShareRowExclusiveLock` is
-||| released before the validating scan, or read-only `CheckLaw` separated from an empty-child FK attaching triggers to
-||| an existing parent). What `Drafted` holds (`NonEmpty (Transaction ev)`) is literally what `Migrate.Verified` proves
+||| released before the validating scan, or row-touching statements — `CheckLaw`, `FilledBy` scanning existing tables,
+||| and `CallProgram` — separated from catalog-only traffic-stopping DDL on existing relations such as empty-child FKs,
+||| `CREATE POLICY` / `ENABLE ROW LEVEL SECURITY`, `DropConstraint`, `ReplaceView`, and traffic-stopping drops). What
+||| `Drafted` holds (`NonEmpty (Transaction ev)`) is literally what `Migrate.Verified` proves
 ||| (the lock gate, the views' identity and the roles, against the previous and next snapshots) and what `draftFiles`
 ||| prints. Its order is derived, never chosen per case: online indexes on live tables, online two-step foreign keys on
 ||| live tables, every creation each after what its CREATE resolves, in-place alters, data steps and law checks, then
@@ -54,6 +56,7 @@ import public Grizzle.Desc.Ast
 import public Grizzle.Desc.History
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
+import Grizzle.Migrate.Locks
 import Grizzle.Migrate.Graph
 import Grizzle.Migrate.Gate
 import Grizzle.Migrate.Verified
@@ -800,10 +803,36 @@ isExistingRls creating (DbRlsEnable t) = not (memberMap (typeRelKey t) creating)
 isExistingRls creating (DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ _ _)) = not (memberMap (typeRelKey t) creating)
 isExistingRls _ _ = False
 
--- Whether a step is a read-only `CheckLaw` whose physical tables all already stand before this folder.
-isEarlyCheck : TotalMap ObjKey () -> DdlChange ev -> Bool
-isEarlyCheck creating (CheckLaw l) = all (\t => not (memberMap (typeRelKey t) creating)) (lawPhysicalTables l)
-isEarlyCheck _ _ = False
+-- Whether a DDL change takes a traffic-stopping (non-online) table lock on an existing relation, read straight from
+-- `Migrate.Axioms` so no second lock table can drift from `Migrate.Gate`.
+stopsTrafficOp : DdlChange ev -> Bool
+stopsTrafficOp c = any (\e => not (online e.mode)) (axiomOf (opKindOf c)).effects
+
+-- A view replaced in place by `alters` (`ReplaceView` / `TransferReplaceView`): a `CheckLaw` reading it must run
+-- after `alters`, never hoisted into `earlyChecks` before its definition updates.
+replacedViewKey : DdlChange ev -> List (ObjKey, ())
+replacedViewKey (ReplaceView v)         = [(typeRelKey v.name, ())]
+replacedViewKey (TransferReplaceView v) = [(typeRelKey v.name, ())]
+replacedViewKey _                       = []
+
+-- Whether a step is a `CallProgram` data step (which may modify existing rows and requires all new RLS policies and
+-- in-place alters to stand before it runs).
+isDataStep : DdlChange ev -> Bool
+isDataStep (CallProgram _ _ _ _ _) = True
+isDataStep _                       = False
+
+-- Whether a step is a read-only `CheckLaw` whose physical tables all already stand before this folder and are not
+-- replaced in place by `alters` (valid to hoist before creations only when no `CallProgram` data step runs in the
+-- folder).
+isEarlyCheck : TotalMap ObjKey () -> TotalMap ObjKey () -> DdlChange ev -> Bool
+isEarlyCheck creating replaced (CheckLaw l) =
+  all (\t => not (memberMap (typeRelKey t) creating) && not (memberMap (typeRelKey t) replaced)) (lawPhysicalTables l)
+isEarlyCheck _ _ _ = False
+
+-- Whether a step is a `CheckLaw` reading at least one view replaced in place by `alters`.
+isPostAlterLaw : TotalMap ObjKey () -> DdlChange ev -> Bool
+isPostAlterLaw replaced (CheckLaw l) = any (\t => memberMap (typeRelKey t) replaced) (lawPhysicalTables l)
+isPostAlterLaw _ _ = False
 
 -- Whether a step touches rows of at least one already-existing table (or probes one via an FK on write).
 touchesExistingStep : TotalMap ObjKey () -> DdlChange ev -> Bool
@@ -824,9 +853,11 @@ createChangeOnlineFk creating _ o = createChange creating o
 -- foreign keys whose child and parent tables already exist before this folder (`ADD CONSTRAINT ... NOT VALID` in one
 -- short catalog-only transaction, then `VALIDATE CONSTRAINT` online in a subsequent transaction); then the remaining
 -- creations, in-place alters, data steps/law checks, and transactional drops — kept in one transaction whenever online
--- safety allows, or separated across transaction boundaries when adding foreign keys on non-empty/existing child tables
--- (two-step `NOT VALID` + `VALIDATE CONSTRAINT`) or when an empty-child FK referencing an existing parent accompanies
--- row-touching statements (`CheckLaw` / `FilledBy` / `CallProgram`) in the same folder.
+-- safety allows, or separated across `-- grizzle: new-transaction` boundaries whenever non-empty/existing-child foreign
+-- keys require two-step `NOT VALID` + `VALIDATE CONSTRAINT` or traffic-stopping catalog DDL on existing relations
+-- (`AddForeignKeyValid` on empty child -> existing parent, `CreatePolicy` / `EnableRowSecurity`, `DropConstraint`,
+-- `ReplaceView`, or traffic-stopping drops) accompanies row-touching statements (`CheckLaw` / `FilledBy` /
+-- `CallProgram`) in the same folder.
 changeSegments : TotalMap ObjKey () -> TotalMap ObjKey () -> (drops : List StoredObject) -> (creates : List (DbObject ev))
               -> (alters : List (DdlChange ev)) -> (steps : List (DdlChange ev)) -> List (List (DdlChange ev))
 changeSegments existing creating drops creates alters steps =
@@ -847,6 +878,10 @@ changeSegments existing creating drops creates alters steps =
       earlyFkSegs = the (List (List (DdlChange ev))) (case earlyFks of
         [] => []
         fks => [map (AddNotValid . ForeignKeyAdd) fks, map (ValidateConstraint . ForeignKeyAdd) fks])
+      isLateOnlineIndex = \o : DbObject ev => case o of
+        DbIndex i => not (memberMap (typeRelKey i.table) creating)
+        _ => False
+      (lateOnlineIndexes, restInTx) = partition isLateOnlineIndex restCreates
       isLateNotValidFk = \o : DbObject ev => case o of
         DbForeignKey fk =>
           not (memberMap (typeRelKey fk.table) creatingWritten)
@@ -855,33 +890,108 @@ changeSegments existing creating drops creates alters steps =
       isEmptyChildToExistingFk = \o : DbObject ev => case o of
         DbForeignKey fk => memberMap (typeRelKey fk.table) creatingWritten && not (memberMap (typeRelKey fk.target) creating)
         _ => False
-      lateNotValidFks = the (List ForeignKeyObj) (concatMap (\o => case o of { DbForeignKey fk => if isLateNotValidFk o then [fk] else []; _ => [] }) restCreates)
-      hasEmptyChildToExisting = any isEmptyChildToExistingFk restCreates
-      (earlyChecks, lateSteps) = partition (isEarlyCheck creating) steps
+      lateNotValidFks = the (List ForeignKeyObj) (concatMap (\o => case o of { DbForeignKey fk => if isLateNotValidFk o then [fk] else []; _ => [] }) restInTx)
+      hasEmptyChildToExisting = any isEmptyChildToExistingFk restInTx
+      hasExistingRls = any (isExistingRls creating) restInTx
+      replacedViews = mapFromList (concatMap replacedViewKey alters)
+      (dataSteps, lawSteps) = partition isDataStep steps
+      hasDataSteps = not (null dataSteps)
+      (earlyChecks, lateLaws) =
+        the (List (DdlChange ev), List (DdlChange ev))
+            (if hasDataSteps then ([], lawSteps) else partition (isEarlyCheck creating replacedViews) lawSteps)
+      (postAlterLaws, postCreateLaws) = partition (isPostAlterLaw replacedViews) lateLaws
       hasEarlyChecks = any (touchesExistingStep creating) earlyChecks
-      hasFilledExisting = any (isFilledExisting creating) restCreates
-      hasLateRowTouch = hasFilledExisting || any (touchesExistingStep creating) lateSteps
+      hasFilledExisting = any (isFilledExisting creating) restInTx
+      hasPostCreateTouch = any (touchesExistingStep creating) postCreateLaws
+      hasPostAlterTouch = any (touchesExistingStep creating) postAlterLaws
+      hasLateRowTouch = hasFilledExisting || hasDataSteps || hasPostCreateTouch || hasPostAlterTouch
       hasRemainingRowTouch = hasEarlyChecks || hasLateRowTouch
       tailDrops = map DropStored txDrops
-      tailSegs = the (List (List (DdlChange ev))) (
-        if null lateNotValidFks && not (hasEmptyChildToExisting && hasRemainingRowTouch)
-          then [map (createChange creating) restCreates ++ alters ++ steps ++ tailDrops]
-        else if null lateNotValidFks && hasEmptyChildToExisting && hasEarlyChecks && not hasLateRowTouch
-          then [earlyChecks, map (createChange creating) restCreates ++ alters ++ lateSteps ++ tailDrops]
-        else if not hasLateRowTouch
-          then [ earlyChecks
-               , map (createChangeOnlineFk creating creatingWritten) restCreates
-               , map (ValidateConstraint . ForeignKeyAdd) lateNotValidFks
-               , alters ++ lateSteps ++ tailDrops ]
+      hasCreateStop = hasEmptyChildToExisting || hasExistingRls
+      hasAlterStop = any stopsTrafficOp alters
+      hasDropStop = any stopsTrafficOp tailDrops
+      hasAnyStop = hasCreateStop || hasAlterStop || hasDropStop
+      tailSegs = filter (not . null) (the (List (List (DdlChange ev))) (
+        if null lateNotValidFks && not (hasAnyStop && hasRemainingRowTouch) then
+          if null lateOnlineIndexes
+            then [map (createChange creating) restInTx ++ alters ++ steps ++ tailDrops]
+            else [ map (createChange creating) restInTx ++ (if hasLateRowTouch then [] else postCreateLaws)
+                 , map (createChange creating) lateOnlineIndexes
+                 , alters ++ (if hasLateRowTouch then steps else earlyChecks) ++ tailDrops ]
+        else if null lateNotValidFks && not hasLateRowTouch then
+          if null lateOnlineIndexes
+            then [ earlyChecks
+                 , map (createChange creating) restInTx ++ alters ++ postCreateLaws ++ tailDrops ]
+            else [ earlyChecks
+                 , map (createChange creating) restInTx ++ postCreateLaws
+                 , map (createChange creating) lateOnlineIndexes
+                 , alters ++ tailDrops ]
+        else if not hasLateRowTouch then
+          [ earlyChecks
+          , map (createChangeOnlineFk creating creatingWritten) restInTx ++ postCreateLaws
+          , map (createChange creating) lateOnlineIndexes
+          , map (ValidateConstraint . ForeignKeyAdd) lateNotValidFks
+          , alters ++ tailDrops ]
+        else if hasDataSteps then
+          let dropSegs : List (List (DdlChange ev))
+              dropSegs = if hasDropStop then [tailDrops] else []
+              inlineDrops : List (DdlChange ev)
+              inlineDrops = if hasDropStop then [] else tailDrops in
+          if not hasFilledExisting then
+            if null lateNotValidFks && not hasCreateStop && not hasAlterStop then
+              if null lateOnlineIndexes
+                then [ map (createChange creating) restInTx ++ alters ++ dataSteps ++ lawSteps
+                     , tailDrops ]
+                else [ map (createChange creating) restInTx
+                     , map (createChange creating) lateOnlineIndexes
+                     , alters ++ dataSteps ++ lawSteps
+                     , tailDrops ]
+            else
+              [ map (createChangeOnlineFk creating creatingWritten) restInTx ++ alters
+              , map (createChange creating) lateOnlineIndexes
+              , dataSteps ++ map (ValidateConstraint . ForeignKeyAdd) lateNotValidFks ++ lawSteps ++ inlineDrops ]
+              ++ dropSegs
+          else
+            let isDeferredFk = \o : DbObject ev => isLateNotValidFk o || isEmptyChildToExistingFk o
+                (deferredObjs, mainCreates) = partition (\o => isDeferredFk o || isExistingRls creating o) restInTx
+                deferredFks = the (List ForeignKeyObj) (concatMap (\o => case o of { DbForeignKey fk => if isDeferredFk o then [fk] else []; _ => [] }) deferredObjs)
+                deferredRls = filter (isExistingRls creating) deferredObjs
+                catalogGate = map (createChange creating) deferredRls ++ map (AddNotValid . ForeignKeyAdd) deferredFks ++ alters in
+            if null catalogGate && null lateOnlineIndexes then
+              [ map (createChange creating) mainCreates ++ dataSteps ++ lawSteps ++ inlineDrops ] ++ dropSegs
+            else
+              [ map (createChange creating) mainCreates
+              , map (createChange creating) lateOnlineIndexes
+              , catalogGate
+              , dataSteps ++ map (ValidateConstraint . ForeignKeyAdd) deferredFks ++ lawSteps ++ inlineDrops ]
+              ++ dropSegs
         else
           let isDeferredFk = \o : DbObject ev => isLateNotValidFk o || isEmptyChildToExistingFk o
-              (deferredObjs, mainCreates) = partition (\o => isDeferredFk o || isExistingRls creating o) restCreates
+              (deferredObjs, mainCreates) = partition (\o => isDeferredFk o || isExistingRls creating o) restInTx
               deferredFks = the (List ForeignKeyObj) (concatMap (\o => case o of { DbForeignKey fk => if isDeferredFk o then [fk] else []; _ => [] }) deferredObjs)
-              deferredRls = filter (isExistingRls creating) deferredObjs in
-          [ map (createChange creating) mainCreates ++ steps
-          , map (createChange creating) deferredRls ++ map (AddNotValid . ForeignKeyAdd) deferredFks
-          , map (ValidateConstraint . ForeignKeyAdd) deferredFks
-          , alters ++ tailDrops ]) in
+              deferredRls = filter (isExistingRls creating) deferredObjs
+              alterAndDropSegs : List (List (DdlChange ev))
+              alterAndDropSegs =
+                if null postAlterLaws
+                  then [alters ++ tailDrops]
+                  else [alters, postAlterLaws, tailDrops] in
+          if null deferredFks then
+            let tailCatalog = map (createChange creating) deferredRls ++ alters in
+            if null postAlterLaws
+              then [ earlyChecks ++ map (createChange creating) mainCreates ++ postCreateLaws
+                   , map (createChange creating) lateOnlineIndexes
+                   , tailCatalog ++ tailDrops ]
+              else [ earlyChecks ++ map (createChange creating) mainCreates ++ postCreateLaws
+                   , map (createChange creating) lateOnlineIndexes
+                   , tailCatalog
+                   , postAlterLaws
+                   , tailDrops ]
+          else
+            [ earlyChecks ++ map (createChange creating) mainCreates ++ postCreateLaws
+            , map (createChange creating) lateOnlineIndexes
+            , map (createChange creating) deferredRls ++ map (AddNotValid . ForeignKeyAdd) deferredFks
+            , map (ValidateConstraint . ForeignKeyAdd) deferredFks ]
+            ++ alterAndDropSegs)) in
   case earlyFkSegs of
     [] => case tailSegs of
       [] => [onlinePrefix]
