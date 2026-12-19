@@ -73,6 +73,7 @@ import Grizzle.Sql.Ast
 import Grizzle.Desc.Encode
 import Grizzle.Sql.PlPgSql
 import Grizzle.Program
+import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
 import Grizzle.Analysis.LockId
 import Grizzle.Compile.Cli
@@ -398,11 +399,15 @@ recheck pg s = case expandFlows (snapshotDesc s) `andThen` (\e => checkInstallat
   Refused _ => Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "description"]) (SnapshotUnreadable "a description this compiler checks, to plan the generation still serving")) [])
   Internal ice => Internal ice
 
--- The contracts a generation keeps beside its own, given whether contraction was requested (`--contract`) and the
--- installation's declared retirement (Migrate.Draft.windowOf).
-retainingOf : (contract : Bool) -> RetireDeclaration -> History Snapshot -> InstallationContract -> List InstallationContract
-retainingOf _ (RetiresPredecessor _) _ _ = []
-retainingOf contract NoRetirement prev bundle = windowOf contract prev bundle
+-- The contracts a generation keeps beside its own, given whether contraction was requested (`--contract`), the
+-- installation's declared retirement, the recorded lock plans of earlier accepted generations, and the target's lock
+-- plan (Migrate.Draft.windowOf / Migrate.Draft.survivingForBreaking).
+retainingOf : {cat : Catalogue} -> (contract : Bool) -> RetireDeclaration -> TotalMap Digest RecordedGeneration -> RobustPlan cat
+           -> History Snapshot -> InstallationContract -> List InstallationContract
+retainingOf _ (RetiresPredecessor _) _ _ Fresh _ = []
+retainingOf contract (RetiresPredecessor _) recorded locks (Installed s) bundle =
+  survivingForBreaking recorded locks contract s bundle
+retainingOf contract NoRetirement _ _ prev bundle = windowOf contract prev bundle
 
 -- Each refusal at the object holding its path in the description the request carried (the installation's
 -- locateNodes, Desc.Encode.sourceNodes over the original canonical value): one walk for all of an installation's
@@ -692,7 +697,10 @@ preparedOf b ks k@(MkChecked i prev c _ origin) =
     m :: ms => case mkContract (m ::: ms) of
       RepeatedLogin n => refuseNotYet [] (LoginRepeated (catalogText n))
       ContractIs bundle =>
-        let retaining = \contract => retainingOf contract i.retires (snapshotsOf prev) bundle
+        let earlier = case prev of
+              Fresh => emptyMap
+              Installed ch => chainRecorded ch
+            retaining = \contract => retainingOf contract i.retires earlier (loweredRobust lp) (snapshotsOf prev) bundle
             objects = map (carryObject (toBundle (loweredRobust lp))) (loweredObjects lp) ++ crossing
             ownKeys = mapFromList (map (\o => (objKey o, ())) objects) in
         Done (publisherOf c lp, MkPrepared k root bundle retaining
@@ -815,9 +823,10 @@ heldOf pg contract ps = case concatMap installed ps of
               else case snapshotWindow s of
                 WindowAlone _ => map (.key) (snapshotObjects s)
                 WindowAdjacent _ => map (.key) (filter (\o => not (memberMap o.key prevMap)) (snapshotObjects s))
-                WindowRetained _ => map (.key) (filter (\o => not (memberMap o.key prevMap)) (snapshotObjects s)) in
+                WindowRetained _ => map (.key) (filter (\o => not (memberMap o.key prevMap)) (snapshotObjects s))
+                WindowBreakingRetained _ _ => map (.key) (filter (\o => not (memberMap o.key prevMap)) (snapshotObjects s)) in
         mapOutcome (\objs => (publisherOf c lp, (r, (CommittedPlan (loweredCatalogue lp) (loweredRobust lp)
-                                                       (actualCommitted ++ map objKey (loweredObjects lp) ++ map objKey objs) (readBy r), laws),
+                                                       (actualCommitted ++ map objKey (loweredObjects lp) ++ map objKey objs) (readBy r) (chainRecorded h), laws),
                                                 (nub (map contractPublisher (filter (\k => contractConsumer k == r) (bundleContracts b0))), objs))))
           (publishedObjects r c (bundleMembers b0) (loweredDerivedSources lp) (bundleContracts b0) (bundleReferences b0)))
       Refused _ => Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "description"])

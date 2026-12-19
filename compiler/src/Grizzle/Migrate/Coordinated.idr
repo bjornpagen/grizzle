@@ -176,27 +176,50 @@ covers root (r :: rs) new = case occurrence new of
         Differs e => Differs e
         Fits pos => Fits (There pos)
 
+data Revision = Staying | Writing Snapshot
+
+revision : Part ev -> Revision
+revision p = case p.draft of
+  Unchanged => Staying
+  Restamped s => Writing s
+  Drafted _ _ s => Writing s
+
 -- Retention belongs to an installation, not to a database-wide release. Every retained contract belongs to the prior
 -- snapshot's accepted set, and either the target keeps its predecessor's contract (adjacent or expand-only retained
--- window) or serves that same contract again. A fresh installation (or an initial generation with no predecessor)
--- retains none. An unchanged folder keeps its exact committed window even when a neighbour advances.
-windowHolds : History Snapshot -> Predecessor -> Digest -> List InstallationContract -> Bool
-windowHolds _ _ _ [] = True
-windowHolds Fresh _ _ (_ :: _) = False
-windowHolds _ (Initial _) _ (_ :: _) = False
-windowHolds (Installed s) (Following v) own cs =
+-- window), serves that same contract again, or selectively retires its breaking predecessor (`WindowBreakingRetained`)
+-- while keeping exactly the surviving lock-compatible earlier contracts `ds`. A fresh installation (or an initial
+-- generation with no predecessor) retains none. An unchanged folder keeps its exact committed window even when a
+-- neighbour advances.
+windowHolds : History Snapshot -> Predecessor -> Digest -> List InstallationContract -> Revision -> Bool
+windowHolds _ _ _ [] _ = True
+windowHolds Fresh _ _ (_ :: _) _ = False
+windowHolds _ (Initial _) _ (_ :: _) _ = False
+windowHolds (Installed s) (Following v) own cs rev =
   let prevIds = map contractId (snapshotAccepted s)
       keptIds = map contractId cs in
-  not (elem own keptIds)
-    && all (\d => elem d prevIds) keptIds
-    && (elem v.contract keptIds || own == (snapshotGeneration s).contract)
+  case rev of
+    Writing next => case snapshotWindow next of
+      WindowBreakingRetained n ds =>
+        n == v.ordinal
+          && not (elem own keptIds)
+          && not (elem v.contract keptIds)
+          && all (\d => elem d prevIds) keptIds
+          && sortBy compareDigest keptIds == ds
+      _ =>
+        not (elem own keptIds)
+          && all (\d => elem d prevIds) keptIds
+          && (elem v.contract keptIds || own == (snapshotGeneration s).contract)
+    Staying =>
+      not (elem own keptIds)
+        && all (\d => elem d prevIds) keptIds
+        && (elem v.contract keptIds || own == (snapshotGeneration s).contract)
 
-data Window : History Snapshot -> Predecessor -> Digest -> List InstallationContract -> Type where
-  HeldWindow : (0 ok : windowHolds prior parent own cs = True) -> Window prior parent own cs
+data Window : History Snapshot -> Predecessor -> Digest -> List InstallationContract -> Revision -> Type where
+  HeldWindow : (0 ok : windowHolds prior parent own cs rev = True) -> Window prior parent own cs rev
 
 window : (root : RootName) -> (prior : History Snapshot) -> (parent : Predecessor) -> (own : Digest)
-      -> (cs : List InstallationContract) -> Match CoordinationError (Window prior parent own cs)
-window root prior parent own cs = case checkBool (windowHolds prior parent own cs) of
+      -> (cs : List InstallationContract) -> (rev : Revision) -> Match CoordinationError (Window prior parent own cs rev)
+window root prior parent own cs rev = case checkBool (windowHolds prior parent own cs rev) of
   IsTrue ok => Fits (HeldWindow ok)
   IsFalse _ => Differs (RetainedReads root)
 
@@ -208,8 +231,9 @@ survives s t =
   any (\m => any (\n => n.login == m.login && n.member == m.member) active) (members (snapshotAccepted s))
 
 -- A login bound across the migration reads, through the next generation or through the committed generation the target
--- keeps beside it, everything the committed one read: a kept committed generation keeps its reads, their views and
--- their grants installed (Compile.Pipeline's keptOf), so its reads are served while it serves.
+-- keeps beside it, everything the committed one read: a kept committed generation (or surviving earlier contract kept
+-- in `t.retained`) keeps its reads, their views and their grants installed (Compile.Pipeline's keptOf), so its reads
+-- are served while it serves.
 data Readers : Bool -> List ReadDependency -> List ReadDependency -> Type where
   Disjoint : (0 none : kept = False) -> Readers kept old new
   Serving : (retained : List ReadDependency) -> (0 preserved : Covers old (new ++ retained)) -> Readers kept old new
@@ -219,20 +243,11 @@ readers : (s : Snapshot) -> (t : Target ev) -> (old, new : List ReadDependency) 
 readers s t old new = case checkBool (survives s t) of
   IsFalse none => Fits (Disjoint none)
   IsTrue _ =>
-    let keepsPrior = any (\c => contractId c == (snapshotGeneration s).contract) t.retained
-                     || (not (null t.retained) && contractId t.contract == (snapshotGeneration s).contract)
+    let keepsPrior = not (null t.retained)
         retained = if keepsPrior then old else [] in
     case covers t.root old (new ++ retained) of
       Differs e => Differs e
       Fits prf => Fits (Serving retained prf)
-
-data Revision = Staying | Writing Snapshot
-
-revision : Part ev -> Revision
-revision p = case p.draft of
-  Unchanged => Staying
-  Restamped s => Writing s
-  Drafted _ _ s => Writing s
 
 snapshotVersion : Snapshot -> Version
 snapshotVersion s = MkVersion (snapshotRoot s) (snapshotGeneration s).ordinal (snapshotGeneration s).contract
@@ -283,7 +298,7 @@ align (Found old) (Installed s) t g (Writing next) with (g.predecessor) proof pr
 data Bound : Transition -> Part ev -> Type where
   Belongs : (0 found : ownedBy (after tr) p.request.goal.root = Found actual) ->
             (0 checked : (actual == p.generation) = True) ->
-            (0 held : Window p.request.prior p.generation.predecessor (contractId p.request.goal.contract) p.request.goal.retained) ->
+            (0 held : Window p.request.prior p.generation.predecessor (contractId p.request.goal.contract) p.request.goal.retained (revision p)) ->
             (0 valid : Aligned (ownedBy (before tr) p.request.goal.root) p.request.prior p.request.goal
                                p.generation (revision p)) -> Bound tr p
 
@@ -296,7 +311,7 @@ bindParts tr (p :: ps) with (ownedBy (after tr) p.request.goal.root) proof found
     IsTrue checked => case align (ownedBy (before tr) p.request.goal.root) p.request.prior p.request.goal
                                  p.generation (revision p) of
       Differs e => Differs e
-      Fits valid => case window p.request.goal.root p.request.prior p.generation.predecessor (contractId p.request.goal.contract) p.request.goal.retained of
+      Fits valid => case window p.request.goal.root p.request.prior p.generation.predecessor (contractId p.request.goal.contract) p.request.goal.retained (revision p) of
         Differs e => Differs e
         Fits held => case bindParts tr ps of
           Differs e => Differs e

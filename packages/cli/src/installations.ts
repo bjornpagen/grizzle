@@ -22,6 +22,7 @@ import {
 	Order,
 	Path,
 	Predicate,
+	Result,
 	String as Str
 } from "effect"
 import { isMigrationName } from "#cli/command.ts"
@@ -270,7 +271,39 @@ export const installationsOf = (
 			: [first, ...rest]
 	})
 
-/** Even a generation that retains no older login contract has a predecessor after the first folder. */
+const snapshotContractOf = (value: unknown): Option.Option<string> => {
+	if (!Predicate.isObject(value) || !Predicate.hasProperty(value, "generation")) {
+		return Option.none()
+	}
+	const { generation } = value
+	return Predicate.isObject(generation) &&
+		Predicate.hasProperty(generation, "contract") &&
+		typeof generation.contract === "string"
+		? Option.some(generation.contract)
+		: Option.none()
+}
+
+const snapshotAcceptedIdsOf = (value: unknown): ReadonlyArray<string> => {
+	if (!Predicate.isObject(value) || !Predicate.hasProperty(value, "accepted")) {
+		return []
+	}
+	const { accepted } = value
+	if (!Arr.isArray(accepted)) {
+		return []
+	}
+	return Arr.filterMap(accepted, (entry) =>
+		Predicate.isObject(entry) && Predicate.hasProperty(entry, "id") && typeof entry.id === "string"
+			? Result.succeed(entry.id)
+			: Result.failVoid
+	)
+}
+
+/**
+ * Even a generation that retains no older login contract has a predecessor after the first folder. When the head
+ * snapshot's open window still accepts earlier contracts older than `previous`, carry only the committed ancestor
+ * snapshot(s) serving those remaining contracts (O(|open window|)) so the engine holds each surviving contract's
+ * recorded lock plan without bloating `snapshot.json`.
+ */
 const historyOf = ({ folders }: Installation): HistoryText => {
 	const head = Arr.last(folders)
 	if (Option.isNone(head)) {
@@ -278,8 +311,36 @@ const historyOf = ({ folders }: Installation): HistoryText => {
 	}
 	const snapshot = head.value.text
 	const previous = Arr.get(folders, folders.length - 2)
-	return Option.isNone(previous)
-		? { kind: "installed", snapshot }
+	if (Option.isNone(previous)) {
+		return { kind: "installed", snapshot }
+	}
+	const headContract = snapshotContractOf(head.value.value)
+	const previousContract = snapshotContractOf(previous.value.value)
+	const needed = new Set(snapshotAcceptedIdsOf(head.value.value))
+	if (Option.isSome(headContract)) {
+		needed.delete(headContract.value)
+	}
+	if (Option.isSome(previousContract)) {
+		needed.delete(previousContract.value)
+	}
+	if (needed.size === 0 || folders.length <= 2) {
+		return { kind: "following", previous: previous.value.text, snapshot }
+	}
+	const collected: Array<string> = []
+	for (let i = folders.length - 3; i >= 0 && needed.size > 0; i--) {
+		const candidate = folders[i]
+		if (candidate === undefined) {
+			continue
+		}
+		const contract = snapshotContractOf(candidate.value)
+		if (Option.isSome(contract) && needed.has(contract.value)) {
+			collected.push(candidate.text)
+			needed.delete(contract.value)
+		}
+	}
+	const ancestors = Arr.reverse(collected)
+	return Arr.isReadonlyArrayNonEmpty(ancestors)
+		? { kind: "followingWithAncestors", ancestors, previous: previous.value.text, snapshot }
 		: { kind: "following", previous: previous.value.text, snapshot }
 }
 

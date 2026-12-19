@@ -509,10 +509,29 @@ const statedOf = (
 				? new Set(Arr.map(prior.value.stated.accepted, (c) => c.id))
 				: new Set<string>()
 		const priorContract = prior._tag === "Some" ? prior.value.stated.contract : ""
+		const window = memberAt(snapshot, "window")
+		const windowRetires = memberAt(window, "retires")
+		const windowPrevious = memberAt(window, "previous")
+		const retainedBesidesOwn = Arr.filter(contracts, (c) => c.id !== contract)
+		const breakingRetainedValid =
+			prior._tag === "Some" &&
+			memberAt(window, "kind") === "breaking" &&
+			typeof windowRetires === "number" &&
+			Number.isSafeInteger(windowRetires) &&
+			windowRetires >= 0 &&
+			BigInt(windowRetires) === prior.value.stated.ordinal &&
+			priorContract !== contract &&
+			!Arr.some(contracts, (c) => c.id === priorContract) &&
+			Arr.isArray(windowPrevious) &&
+			Arr.isReadonlyArrayNonEmpty(windowPrevious) &&
+			windowPrevious.length === retainedBesidesOwn.length &&
+			Arr.every(windowPrevious, (id, index) => id === retainedBesidesOwn[index]?.id)
 		const retainsValid =
 			contracts.length === 1 ||
 			(prior._tag === "Some" &&
-				(priorContract === contract || Arr.some(contracts, (c) => c.id === priorContract)))
+				(priorContract === contract ||
+					Arr.some(contracts, (c) => c.id === priorContract) ||
+					breakingRetainedValid))
 		return isHex32(contract) &&
 			(advice === "off" || advice === "on") &&
 			Arr.isArray(objects) &&

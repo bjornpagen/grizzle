@@ -85,8 +85,8 @@ export const aDraftWritesItsFolderOnceAndARefusedEntryPrintsAtItsArgument = prop
 			},
 			{
 				file: "packages/text/src/protocol.ts",
-				original: "h.previous",
-				replacement: "h.snapshot",
+				original: '`{"kind":"following","previous":${h.previous},"snapshot":${h.snapshot}}`',
+				replacement: '`{"kind":"following","previous":${h.snapshot},"snapshot":${h.snapshot}}`',
 				why: "A predecessor cannot be recovered by repeating the current snapshot."
 			},
 			{

@@ -185,7 +185,7 @@ sourceChangedObjects flag =
 
 mkTarget : (cat : Catalogue) -> RobustPlan cat -> RootName -> String -> List (DbObject Ev) -> List ObjKey -> Target Ev
 mkTarget cat rp r label objs readByOthers =
-  MkTarget r emptyDesc AdviceOff (contractOf r label) [] objs cat rp (CommittedPlan cat rp [] readByOthers) emptyCodebook [] []
+  MkTarget r emptyDesc AdviceOff (contractOf r label) [] objs cat rp (CommittedPlan cat rp [] readByOthers emptyMap) emptyCodebook [] []
 
 freshTarget : (cat : Catalogue) -> RobustPlan cat -> RootName -> String -> List (DbObject Ev) -> Target Ev
 freshTarget cat rp r label objs =

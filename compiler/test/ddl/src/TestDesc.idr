@@ -4,6 +4,8 @@
 module TestDesc
 
 import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
+import Grizzle.Encoding.Sha256
 import Grizzle.Name
 import Grizzle.Ddl.Key
 import Grizzle.Refusal
@@ -33,7 +35,7 @@ emptyRecorded = mapOutcome recordGeneration (planLocks (MkCatalogue [] []))
 ||| The committed generation's plan as a generation of the same catalogue.
 export
 committedOwn : Catalogue -> Outcome Committed
-committedOwn cat = mapOutcome (\rp => CommittedPlan cat rp [] []) (planLocks cat)
+committedOwn cat = mapOutcome (\rp => CommittedPlan cat rp [] [] emptyMap) (planLocks cat)
 
 ||| A fixture's login name as a catalog name (each fixture's literal is one; any other reads as g_0).
 export

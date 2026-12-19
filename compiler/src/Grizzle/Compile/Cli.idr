@@ -21,6 +21,7 @@ import Grizzle.Desc.Decode
 import Grizzle.Desc.Encode
 import Grizzle.Ddl.Snapshot
 import Grizzle.Ddl.Object
+import Grizzle.Analysis.Robust
 import Grizzle.Migrate.Crossing
 import Grizzle.Migrate.Installation
 import Grizzle.Migrate.Auth
@@ -36,9 +37,10 @@ import public Grizzle.Desc.History
 -- The request
 
 
-||| The head folder, alone for generation zero, otherwise with its immediate predecessor.
+||| The head folder, alone for generation zero, otherwise with any earlier ancestor snapshots whose contracts remain
+||| accepted in the open window and its immediate predecessor.
 public export
-data Folders = FirstFolder Json | AdjacentFolders Json Json
+data Folders = FirstFolder Json | AdjacentFolders (List Json) Json Json
 
 ||| One installation of a request, at its position in the request's sequence: its CompileInput as
 ||| Grizzle.Desc.Decode read it, the path of that input in the request line, its history (its committed snapshot holds
@@ -113,6 +115,7 @@ positionAfter (Installed s) = S (snapshotGeneration s).ordinal
 -- Every other accepted digest must come from the previous folder, even after a restamp, and the window links to that
 -- folder: initial only first, same only serving its contract again, adjacent only to its contract, breaking only
 -- retiring its generation while serving another contract (a changed singleton A->B stating alone, same is refused).
+export
 withinWindow : History Snapshot -> Snapshot -> Bool
 withinWindow previous s = all allowed (snapshotAccepted s) && linked (snapshotWindow s) previous
   where
@@ -132,6 +135,12 @@ withinWindow previous s = all allowed (snapshotAccepted s) && linked (snapshotWi
       length ds >= 2
         && (elem (snapshotGeneration p).contract ds || (snapshotGeneration p).contract == current)
         && all (\d => elem d (prevAccepted p)) ds
+    linked (WindowBreakingRetained n ds) (Installed p) =
+      (snapshotGeneration p).ordinal == n
+        && (snapshotGeneration p).contract /= current
+        && not (null ds)
+        && not (elem (snapshotGeneration p).contract ds)
+        && all (\d => elem d (prevAccepted p)) ds
     linked _ _ = False
     allowed : InstallationContract -> Bool
     allowed c =
@@ -140,11 +149,13 @@ withinWindow previous s = all allowed (snapshotAccepted s) && linked (snapshotWi
           Fresh => False
           Installed p => elem d (prevAccepted p)
 
-||| The head and its immediate predecessor under one root. The preceding contract is read
-||| from its own generation even when the current folder has retired it.
+||| The head, its immediate predecessor, and any earlier ancestor snapshots carried for contracts still accepted in the
+||| head's open window, under one root. The preceding contract is read from its own generation even when the current
+||| folder has retired it.
 export
 record Chain where
   constructor Linked
+  ancestors : List Snapshot
   previous : History Snapshot
   current : Snapshot
   0 adjacent : ((snapshotGeneration current).ordinal == positionAfter previous) = True
@@ -157,6 +168,20 @@ chainCurrent = current
 export
 chainPrevious : Chain -> History Snapshot
 chainPrevious = previous
+
+export
+chainAncestors : Chain -> List Snapshot
+chainAncestors = ancestors
+
+||| Recorded lock plans of every predecessor snapshot carried by this chain (`previous` and `ancestors`), keyed by each
+||| snapshot's generation contract digest.
+export
+chainRecorded : Chain -> TotalMap Digest RecordedGeneration
+chainRecorded chain =
+  let fromAncestors = foldl (\m, s => insertMap (snapshotGeneration s).contract (snapshotRecorded s) m) emptyMap chain.ancestors in
+  case chain.previous of
+    Fresh => fromAncestors
+    Installed p => insertMap (snapshotGeneration p).contract (snapshotRecorded p) fromAncestors
 
 export
 chainPredecessor : Chain -> Predecessor
@@ -176,22 +201,32 @@ readFolder root path raw = case readSnapshot raw of
       then unreadableFolder (path ++ [AtKey "description", AtKey "root"]) "the requested installation root"
       else Done s
 
-linkFolders : History Snapshot -> Snapshot -> Outcome (History Chain)
-linkFolders previous s = case checkBool ((snapshotGeneration s).ordinal == positionAfter previous) of
+readAncestors : Name -> Nat -> Nat -> List Json -> Outcome (List Snapshot)
+readAncestors _ _ _ [] = Done []
+readAncestors root prevOrd idx (raw :: rest) =
+  let path = [AtKey "ancestors", AtIndex idx] in
+  andThen (readFolder root path raw) (\a =>
+    if (snapshotGeneration a).ordinal < prevOrd
+      then mapOutcome (a ::) (readAncestors root prevOrd (S idx) rest)
+      else unreadableFolder (path ++ [AtKey "generation", AtKey "ordinal"]) "an ancestor generation before the previous folder")
+
+linkFolders : List Snapshot -> History Snapshot -> Snapshot -> Outcome (History Chain)
+linkFolders ancs previous s = case checkBool ((snapshotGeneration s).ordinal == positionAfter previous) of
   IsFalse _ => unreadableFolder [AtKey "generation", AtKey "ordinal"] "generation zero or the generation immediately after the previous folder"
   IsTrue adjacent => case checkBool (withinWindow previous s) of
     IsFalse _ => unreadableFolder [AtKey "window"] "a window linked to the preceding folder: initial first, same serving its contract again, adjacent to its contract, breaking retiring its generation"
-    IsTrue retained => Done (Installed (Linked previous s adjacent retained))
+    IsTrue retained => Done (Installed (Linked ancs previous s adjacent retained))
 
 ||| Read the requested installation's own window once, before checking its description.
 export
 historyOf : Installation -> Outcome (History Chain)
 historyOf i = case i.history of
   Fresh => Done Fresh
-  Installed (FirstFolder raw) => andThen (readFolder (installationRoot i) [] raw) (linkFolders Fresh)
-  Installed (AdjacentFolders earlier raw) =>
+  Installed (FirstFolder raw) => andThen (readFolder (installationRoot i) [] raw) (linkFolders [] Fresh)
+  Installed (AdjacentFolders rawAncs earlier raw) =>
     andThen (readFolder (installationRoot i) [AtKey "previous"] earlier) (\p =>
-    andThen (readFolder (installationRoot i) [] raw) (linkFolders (Installed p)))
+    andThen (readAncestors (installationRoot i) (snapshotGeneration p).ordinal 0 rawAncs) (\ancs =>
+    andThen (readFolder (installationRoot i) [] raw) (linkFolders ancs (Installed p))))
 
 ||| The path of an installation's `input`, the prefix of every path into its CompileInput.
 export
@@ -263,8 +298,10 @@ readHistory at (JObject ms) = do
     (JString "installed", [("kind", _), ("snapshot", snapshot)]) => Ok (Installed (FirstFolder snapshot))
     (JString "installed", _) => nonCanonical at "not an installed history: {kind, snapshot}"
     (JString "following", [("kind", _), ("previous", earlier), ("snapshot", snapshot)]) =>
-      Ok (Installed (AdjacentFolders earlier snapshot))
-    (JString "following", _) => nonCanonical at "not a following history: {kind, previous, snapshot}"
+      Ok (Installed (AdjacentFolders [] earlier snapshot))
+    (JString "following", [("ancestors", JArray (a :: as)), ("kind", _), ("previous", earlier), ("snapshot", snapshot)]) =>
+      Ok (Installed (AdjacentFolders (a :: as) earlier snapshot))
+    (JString "following", _) => nonCanonical at "not a following history: {kind, previous, snapshot} or {ancestors: [...], kind, previous, snapshot}"
     _ => nonCanonical (at ++ [AtKey "kind"]) "not a history kind (fresh, installed or following)"
 readHistory at _ = nonCanonical at "not a history object"
 

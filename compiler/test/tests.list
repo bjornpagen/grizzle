@@ -64,6 +64,7 @@ lower proved - PlainReadTest
 migrate run grizzle-migrate-replaceview ReplaceViewTest
 migrate run grizzle-migrate-crossfk CrossInstallFkTest
 migrate run grizzle-migrate-retainaccess RetainWindowAccessTest
+migrate run grizzle-migrate-selective-retire SelectiveRetireTest
 oracle run grizzle-oracle-test SemanticsTest Grizzle.Oracle.Semantics
 oracle built grizzle-oracle-audit Audit
 plan run grizzle-derived-probes-test DerivedProbesTest

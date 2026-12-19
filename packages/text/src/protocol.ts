@@ -44,14 +44,22 @@ export const protocolVersion = 2
 export type NonEmpty<A> = readonly [A, ...Array<A>]
 
 /**
- * An installation's last two committed folders, as canonical snapshot texts. No folders is fresh, the first folder
- * alone is installed (generation zero), every later folder follows its immediate predecessor. A folder without a
- * snapshot or out of sequence is refused by the command line before any request.
+ * An installation's committed history as canonical snapshot texts: no folders is fresh, the first folder alone is
+ * installed (generation zero), and every later folder follows its immediate predecessor, carrying any earlier ancestor
+ * snapshots whose contracts remain accepted in the head's open window (`followingWithAncestors`, bounded by the open
+ * window size) so the engine holds each surviving contract's recorded lock plan without adding bytes to `snapshot.json`.
+ * A folder without a snapshot or out of sequence is refused by the command line before any request.
  */
 export type HistoryText =
 	| { readonly kind: "fresh" }
 	| { readonly kind: "installed"; readonly snapshot: string }
 	| { readonly kind: "following"; readonly previous: string; readonly snapshot: string }
+	| {
+			readonly kind: "followingWithAncestors"
+			readonly ancestors: NonEmpty<string>
+			readonly previous: string
+			readonly snapshot: string
+	  }
 
 /**
  * What the author declares that no schema can state, for migrateNew and plan, request-wide: whether to contract an
@@ -869,6 +877,8 @@ const historyText = (h: HistoryText): string => {
 			return `{"kind":"installed","snapshot":${h.snapshot}}`
 		case "following":
 			return `{"kind":"following","previous":${h.previous},"snapshot":${h.snapshot}}`
+		case "followingWithAncestors":
+			return `{"ancestors":[${h.ancestors.join(",")}],"kind":"following","previous":${h.previous},"snapshot":${h.snapshot}}`
 	}
 }
 

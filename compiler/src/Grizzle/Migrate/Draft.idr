@@ -23,6 +23,7 @@ module Grizzle.Migrate.Draft
 
 import Decidable.Equality
 import Data.List
+import Data.List1
 import Data.List.Quantifiers
 import Data.String
 import Grizzle.Base.Prelude
@@ -80,7 +81,12 @@ data Committed : Type where
   ||| only kept), so the window keeps exactly one generation's content-addressed objects.
   ||| `readByOthers`: the keys other installations' committed objects depend on (a publisher's source views their barrier
   ||| views read), which this installation never releases while they are read.
-  CommittedPlan : (cat : Catalogue) -> RobustPlan cat -> (named : List ObjKey) -> (readByOthers : List ObjKey) -> Committed
+  ||| `earlierRecorded`: recorded lock plans of earlier accepted generations (chain ancestors and immediate predecessor),
+  ||| keyed by contract digest, so a breaking retirement of the committed generation keeps every earlier accepted
+  ||| contract formally proved lock-compatible (`checkAcross == RunsTogether`) while retiring any conflicting or unproved
+  ||| one.
+  CommittedPlan : (cat : Catalogue) -> RobustPlan cat -> (named : List ObjKey) -> (readByOthers : List ObjKey)
+               -> (earlierRecorded : TotalMap Digest RecordedGeneration) -> Committed
 
 public export
 record Target (0 ev : Evidence) where
@@ -188,15 +194,20 @@ conflictingKeys goal = go (sortBy (\a, b => compare a.key b.key) (map storedOf g
 -- The keys the window keeps: the committed generation's own objects, when the target keeps it serving beside.
 keptKeys : Target ev -> List ObjKey
 keptKeys goal = case (goal.retained, goal.committed) of
-  (_ :: _, CommittedPlan _ _ named others) => named ++ others
-  (_, CommittedPlan _ _ _ others) => others
+  (_ :: _, CommittedPlan _ _ named others _) => named ++ others
+  (_, CommittedPlan _ _ _ others _) => others
   _ => []
 
 -- The keys other installations' committed objects depend on (a publisher's source views their barrier views read).
 readByOthersOf : Target ev -> List ObjKey
 readByOthersOf goal = case goal.committed of
-  CommittedPlan _ _ _ others => others
+  CommittedPlan _ _ _ others _ => others
   NothingCommitted => []
+
+-- Recorded lock plans of earlier accepted generations carried by the committed history.
+earlierRecordedOf : Committed -> TotalMap Digest RecordedGeneration
+earlierRecordedOf NothingCommitted = emptyMap
+earlierRecordedOf (CommittedPlan _ _ _ _ earlier) = earlier
 
 -- Whether a stored object is a publisher's content-addressed source view (`__grizzle__<root>__published.ps__*`).
 isSourceView : StoredObject -> Bool
@@ -352,6 +363,25 @@ windowOf : (contract : Bool) -> History Snapshot -> InstallationContract -> List
 windowOf _ Fresh _ = []
 windowOf False (Installed s) own = filter (\c => contractId c /= contractId own) (snapshotAccepted s)
 windowOf True (Installed s) own = if contractId (snapshotCurrent s) == contractId own then [] else [snapshotCurrent s]
+
+||| Earlier accepted contracts of `s` that survive a declared breaking retirement of `s`: none when `--contract`
+||| explicitly closes the window; otherwise every contract accepted by `s` other than `s`'s own (being retired) and
+||| `own` (serving as the new generation's contract) whose recorded lock plan in `recorded` is formally proved
+||| lock-compatible with `locks` (`Analysis.Robust.checkAcross rg locks == RunsTogether`). Any earlier contract whose
+||| recorded plan also conflicts with `locks` or lacks a recorded proof is retired alongside `s`.
+export
+survivingForBreaking : {cat : Catalogue} -> TotalMap Digest RecordedGeneration -> RobustPlan cat -> (contract : Bool)
+                    -> Snapshot -> InstallationContract -> List InstallationContract
+survivingForBreaking _ _ True _ _ = []
+survivingForBreaking recorded locks False s own =
+  filter (\c => contractId c /= (snapshotGeneration s).contract
+             && contractId c /= contractId own
+             && case lookupMap (contractId c) recorded of
+                  Found rg => case checkAcross rg locks of
+                    RunsTogether => True
+                    Conflicts _ => False
+                  Missing => False)
+         (snapshotAccepted s)
 
 ||| Whether a target's write functions cannot serve beside the committed snapshot's recorded generation: checkAcross
 ||| found conflicts.
@@ -893,11 +923,19 @@ committedKeeps s = case snapshotWindow s of
     if length kept == length ds && length kept >= 2
       then Done (KeepsRetained kept)
       else Internal (MkIce InMigrateDraft (Rejected WindowMisplaced WholeInstallation))
+  WindowBreakingRetained n ds =>
+    case filter (\c => elem (contractId c) ds) (snapshotAccepted s) of
+      (c :: cs) =>
+        if length (c :: cs) == length ds
+          then Done (KeepsBreakingRetained n (c ::: cs))
+          else Internal (MkIce InMigrateDraft (Rejected WindowMisplaced WholeInstallation))
+      [] => Internal (MkIce InMigrateDraft (Rejected WindowMisplaced WholeInstallation))
 
 -- Whether a snapshot holds an open compatibility window (one or more retained predecessor contracts).
 isOpenWindow : SnapshotWindow -> Bool
 isOpenWindow (WindowAdjacent _) = True
 isOpenWindow (WindowRetained _) = True
+isOpenWindow (WindowBreakingRetained _ _) = True
 isOpenWindow (WindowAlone _) = False
 
 -- The next snapshot: the committed one itself when the target changes nothing, the folder runs no data step, and no
@@ -994,7 +1032,9 @@ place (Installed s) t retires contract =
     declared n True = retireRefusal (RetireUnused n ServesCommittedContract)
     declared n False = case across s t of
       Together _ => retireRefusal (RetireUnused n GenerationsRunTogether)
-      Apart _ ok => Done (KeepsAlone (AloneBreaking n), RetiresCommitted ok)
+      Apart _ ok => case survivingForBreaking (earlierRecordedOf t.committed) t.locks contract s t.contract of
+        [] => Done (KeepsAlone (AloneBreaking n), RetiresCommitted ok)
+        (c :: cs) => Done (KeepsBreakingRetained n (c ::: cs), RetiresCommitted ok)
     undeclared : Nat -> Bool -> Outcome (Keeps, Admitted (Installed s) t)
     undeclared n same = case across s t of
       Together ok =>
