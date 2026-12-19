@@ -162,12 +162,16 @@ bindingsOf k =
       let columns = MkNonEmpty c cs
           source = contractSource k
           owner = importRole (contractConsumer k)
-          offer = reading source columns owner in
+          offer = reading source columns owner
+          lawBinding = case contractLawView k of
+            Nothing => []
+            Just lv => [DbView (MkViewObj lv ConsumerBarrierView (ImporterOwns owner offer) (projecting lv.name source columns))] in
       Done (granted offer
             ++ concatMap (\(u ** v) =>
                  DbView (MkViewObj (barrierViewName v) ConsumerBarrierView (ImporterOwns owner offer) (projecting (barrierViewName v).name source columns))
                  :: granted (reading (barrierViewName v) columns (principalRole (principalRead (contractConsumer k) u))))
-               views))
+               views
+            ++ lawBinding))
 
 -- One inclusion into an import's key as its foreign key: on the child's table, named by its constraint as a native
 -- inclusion's is (ConstraintName.foreignKeyIdent), onto the publisher's relation's primary key, NO ACTION, so

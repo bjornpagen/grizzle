@@ -215,6 +215,11 @@ record ImportContract where
   binding : NonEmpty (Fin (length projection))
   0 offers : List PublishedRelation
   0 exact : Grants (\u => requirement consumer u publication projection binding) offers (neToList offeredTo)
+  lawView : Maybe QualIdent
+
+export
+contractLawView : ImportContract -> Maybe QualIdent
+contractLawView = (.lawView)
 
 export
 contractConsumer : ImportContract -> RootName
@@ -271,6 +276,23 @@ readViewName pub (ReadOf consumer who (MkPublishedRef q cs keys)) =
 
     key : NonEmpty Nat -> Json
     key k = JArray (map (JInt . cast) (neToList k))
+
+||| A law read edge's content name: the exact imported projection a consumer's installation-level laws read of one
+||| publisher (independent of any individual principal so adding or revoking a principal never moves a law judge or
+||| migration LawCheck), the full SHA-256 in base32.
+export
+lawViewName : (publisher : RootName) -> (consumer : RootName) -> (publication : QualName)
+           -> (projection : List PublishedColumn) -> NonEmpty (Fin (length projection)) -> ContentName
+lawViewName pub consumer q cs key =
+  contentNameOf $ jsonDigest (digestDomain "grizzle.installation.law.v1" Refl) $
+    JArray [ JString (identNameText pub)
+           , JString (identNameText consumer)
+           , JString (qualNameKey q)
+           , JArray (map column cs)
+           , JArray [JArray (map (JInt . cast . finToNat) (neToList key))] ]
+  where
+    column : PublishedColumn -> Json
+    column a = JArray [JString (attrNameText a.columnName), JString (digestHex a.columnPin)]
 
 ||| A publication's source view at one definition: named by the publisher, the publication and its definition digest,
 ||| so each served definition has its own view and a definition the publisher no longer states keeps its view while a
@@ -469,7 +491,7 @@ contractWith catalogs e r src wanted key =
            Missing => case grants (\u => requirement consumer u src.publication wanted key) (p :: ps) of
             Fits prf => Right (MkImportContract consumer (declName e r) src.installation
                                    src.publication wanted
-                                   bound (MkNonEmpty (beneficiary p) (map beneficiary ps)) key (p :: ps) prf)
+                                   bound (MkNonEmpty (beneficiary p) (map beneficiary ps)) key (p :: ps) prf Nothing)
             Differs (_, MissingColumn name) => badColumn name
             Differs (_, ChangedType name _ _) => badColumn name
             Differs (_, ChangedKeys) => refused (at ++ [AtKey "key"]) (PublishedKeyUnused readerText publisherText src.publication)
@@ -510,8 +532,21 @@ importsOf catalogs i =
        [] => Right (concatMap (\x => case x of { Right c => [c]; Left _ => [] }) results)
        rs => Left rs
 
--- What one inclusion into an import's key comes to: its foreign key, or its refusal.
-data Referenced = ReferenceLaid BundleReference | ReferenceRefused BundleRefusal | ReferenceBroken Ice
+-- Whether a publisher's relation is closed: an insert-only base relation whose group is kept (never erasable),
+-- so no row it holds can ever leave underneath a committed consumer law.
+closedPublished : (ps : CheckedSchema) -> Decl (envOf ps) KRelation -> Bool
+closedPublished ps r = case (definition ps r, erasableGroupOf ps r) of
+  (BaseInsertOnly _, Missing) => True
+  _ => False
+
+-- Stamp the dedicated law barrier view onto an import contract once checkBundle proved the publisher's relation closed.
+withLawView : ImportContract -> ImportContract
+withLawView (MkImportContract c r p pub proj def off bnd offers ex _) =
+  let lv = spellIn (ImportsSchema c) (Content BarrierContent (lawViewName p c pub proj bnd)) in
+  MkImportContract c r p pub proj def off bnd offers ex (Just lv)
+
+-- What one inclusion into an import's key comes to: its foreign key (with the consumer's local import name), or its refusal.
+data Referenced = ReferenceLaid (RootName, QualName) BundleReference | ReferenceRefused BundleRefusal | ReferenceBroken Ice
 
 -- Every inclusion into an import's key of one installation, against its publisher's relation: the publication the
 -- import's contract binds, whose relation must be a closed base relation (ReferencedOpen otherwise) whose primary key is
@@ -539,14 +574,40 @@ referencesOf members contracts i =
               Missing => ReferenceBroken (MkIce InCheckPublished (Missed (LookupDecl (MkDeclPath DeclPublication (contractPublication k)))))
               Found p =>
                 let r = publicationRelation ps p
-                    closed = case (definition ps r, erasableGroupOf ps r) of
-                               (BaseInsertOnly _, Missing) => True
-                               _ => False
                     keyNames = map (identNameText . columnName ps) (neToList (primaryKey ps r))
                     namedKeys = map (identNameText . snd) (neToList named) in
-                if not closed then refused ReferencedOpen
+                if not (closedPublished ps r) then refused ReferencedOpen
                 else if not (andB (length keyNames == length namedKeys) (all (\c => elem c namedKeys) keyNames)) then refused ReferencedOffKey
-                else ReferenceLaid (MkBundleReference root (declName (envOf s) ref.constraint) (declName (envOf s) ref.child) (declName (envOf ps) r) named)
+                else ReferenceLaid (root, q) (MkBundleReference root (declName (envOf s) ref.constraint) (declName (envOf s) ref.child) (declName (envOf ps) r) named)
+
+-- What one non-FK law reading an imported relation comes to: proved closed on its publisher, refused (ReferencedOpen),
+-- or broken.
+data LawChecked = LawImportClosed (RootName, QualName) | LawImportRefused BundleRefusal | LawImportBroken Ice
+
+-- Every non-FK integrity law of one installation reading an imported relation (set-wise inclusion, denial constraint,
+-- probed derived tuple constraint, or probed derived key): its publisher's relation must be closed (BaseInsertOnly +
+-- non-erasable), else refused ReferencedOpen (GZ1108) at the law's node.
+lawClosedOf : List (RootName, CheckedInstallation) -> List ImportContract -> CheckedInstallation -> List LawChecked
+lawClosedOf members contracts i =
+  let s = installationSchema i
+      root = rootOf i in
+  map (one s root) (lawImportReads s)
+  where
+    one : (s : CheckedSchema) -> RootName -> LawImportRead s -> LawChecked
+    one s root lr =
+      let q = declName (envOf s) lr.relation in
+      case findFirst (\k => contractConsumer k == root && contractRelation k == q) contracts of
+        Missing => LawImportBroken (MkIce InCheckPublished (Missed (LookupDecl (MkDeclPath DeclRelation q))))
+        Found k => case findFirst (\(r, _) => r == contractPublisher k) members of
+          Missing => LawImportBroken (MkIce InCheckPublished (Missed (LookupDecl (MkDeclPath DeclRelation q))))
+          Found (_, pi) =>
+            let ps = installationSchema pi in
+            case findFirst (\p => declName (envOf ps) p == contractPublication k) (declarations (envOf ps) KPublication) of
+              Missing => LawImportBroken (MkIce InCheckPublished (Missed (LookupDecl (MkDeclPath DeclPublication (contractPublication k)))))
+              Found p =>
+                if closedPublished ps (publicationRelation ps p)
+                  then LawImportClosed (root, q)
+                  else LawImportRefused (MkBundleRefusal root (refuseAt lr.at (ImportNotHeld q ReferencedOpen)))
 
 ||| A request's installations checked together: each root once (two installations of one root is the request's bug,
 ||| an internal error), each installation's catalog of what it publishes, and every import's contract, its refusals
@@ -566,10 +627,22 @@ checkBundle is =
       case refusals of
         (r :: rs) => BundleRefused (MkNonEmpty r rs)
         [] =>
-          let referenced = concatMap (referencesOf members contracts) (neToList is) in
-          case findFirst (\x => case x of { ReferenceBroken _ => True; _ => False }) referenced of
-            Found (ReferenceBroken ice) => BundleIce ice
-            _ => case concatMap (\x => case x of { ReferenceRefused r => [r]; _ => [] }) referenced of
+          let referenced = concatMap (referencesOf members contracts) (neToList is)
+              lawChecked = concatMap (lawClosedOf members contracts) (neToList is)
+              broken : List Ice
+              broken = concatMap (\x => case x of { ReferenceBroken ice => [ice]; _ => [] }) referenced
+                         ++ concatMap (\x => case x of { LawImportBroken ice => [ice]; _ => [] }) lawChecked
+              lawRefusals : List BundleRefusal
+              lawRefusals = concatMap (\x => case x of { ReferenceRefused r => [r]; _ => [] }) referenced
+                              ++ concatMap (\x => case x of { LawImportRefused r => [r]; _ => [] }) lawChecked in
+          case broken of
+            (ice :: _) => BundleIce ice
+            [] => case lawRefusals of
               (r :: rs) => BundleRefused (MkNonEmpty r rs)
-              [] => Bundled (MkCheckedBundle members catalogs contracts
-                               (concatMap (\x => case x of { ReferenceLaid b => [b]; _ => [] }) referenced))
+              [] =>
+                let lawTargets : List (RootName, QualName)
+                    lawTargets = concatMap (\x => case x of { ReferenceLaid t _ => [t]; _ => [] }) referenced
+                                   ++ concatMap (\x => case x of { LawImportClosed t => [t]; _ => [] }) lawChecked
+                    sealed = map (\k => if elem (contractConsumer k, contractRelation k) lawTargets then withLawView k else k) contracts in
+                Bundled (MkCheckedBundle members catalogs sealed
+                           (concatMap (\x => case x of { ReferenceLaid _ b => [b]; _ => [] }) referenced))

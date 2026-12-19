@@ -154,13 +154,18 @@ conditionSqlstate UniqueViolation = SqlUniqueViolation
 ||| `key`), and the call re-raises the same SQLSTATE naming the constraint, the keys in DETAIL as a set-wise check's
 ||| are (an array literal of the keys' texts, sorted). The keys are the caller's own submitted projection, never a parent's.
 public export
-record NativeRefusal (0 ev : Evidence) (ar : Nat) where
-  constructor MkNativeRefusal
-  condition : NativeCondition
-  constraint : SqlIdent
-  key : List1 SqlIdent
-  probe : SelectStmt ar
-  advice : Advised ev (BodySelect probe)
+data NativeRefusal : (0 ev : Evidence) -> (ar : Nat) -> Type where
+  MkNativeRefusal : (condition : NativeCondition) -> (constraint : SqlIdent) -> (key : List1 SqlIdent)
+                 -> (probe : SelectStmt ar) -> (advice : Advised ev (BodySelect probe)) -> NativeRefusal ev ar
+  ||| A native constraint whose refusal probe reads an imported relation (a cross-installation foreign key): its
+  ||| probe runs in an InternalsRole law judge reading the consumer's law barrier view.
+  JudgeNativeRefusal : (condition : NativeCondition) -> (constraint : SqlIdent)
+                    -> (call : SqlExpr ar NotNull) -> NativeRefusal ev ar
+
+public export
+condition : NativeRefusal ev ar -> NativeCondition
+condition (MkNativeRefusal c _ _ _ _) = c
+condition (JudgeNativeRefusal c _ _) = c
 
 -- Eager boolean conjunction kept local to PlPgSql so `isPlainRead` reduces in callers' types without extra imports.
 public export
@@ -633,6 +638,7 @@ carryFnCheck _ (JudgeCheck st k call) = JudgeCheck st k call
 
 carryNative : (0 c : Carry a b) -> NativeRefusal a ar -> NativeRefusal b ar
 carryNative c (MkNativeRefusal cond k key probe adv) = MkNativeRefusal cond k key probe (carryAdvised c adv)
+carryNative _ (JudgeNativeRefusal cond k call) = JudgeNativeRefusal cond k call
 
 carryFill : (0 c : Carry a b) -> SplitFill a ar -> SplitFill b ar
 carryFill c (MkSplitFill q adv plain into) = MkSplitFill q (carryAdvised c adv) plain into

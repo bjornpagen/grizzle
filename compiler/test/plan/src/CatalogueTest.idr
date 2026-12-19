@@ -308,7 +308,7 @@ occurrenceText names o = owner o.owner ++ " " ++ probe o.probe ++ " at-scan " ++
   where
     owner : Owner -> String
     owner (OwnRelation q _) = "own " ++ q.name.userNameText
-    owner (Imported v) = "imported " ++ identText v.name
+    owner (Imported _ v) = "imported " ++ identText v.name
     owner StatementRows = "rows"
     shape : SeekShape -> String
     shape KeySeek = "key"

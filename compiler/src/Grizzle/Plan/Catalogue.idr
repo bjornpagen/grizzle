@@ -1102,7 +1102,7 @@ mutual
         WholeScan _ => one occ (OwnRelation rel spelled) TableScan
       scanned (ArrayRows occ _) _ = one occ StatementRows RowsScan
       scanned (BuiltinRows occ _) _ = one occ StatementRows RowsScan
-      scanned (ImportView occ _ v _) _ = one occ (Imported v) RowsScan
+      scanned (ImportView occ rel v _) _ = one occ (Imported rel v) RowsScan
 
   fenceOccurrences : {fv : Nat} -> (ixp : IndexPlan cs) -> Tele (FencePlan {r} ixp) fv -> Fin fv -> Outcome (List ((Occurrence {r}) ixp))
   fenceOccurrences {fv = Z} _ Lin f = absurd f
@@ -1168,13 +1168,15 @@ cursorOf at h rg = andThen (decompose rg) (\rs => case rs.regions of
   [] => Internal (MkIce InPlanCatalogue (WasEmpty (EmptyOf MRegion) WholeInstallation)))
 
 ||| One import's barrier views: its publisher, the publication it reads, each offered principal's view by the
-||| principal's name, and how the publisher holds the rows.
+||| principal's name, its dedicated law barrier view (when a consumer law reads it and Check.Published proved the
+||| publisher's relation closed), and how the publisher holds the rows.
 public export
 record ImportBarriers where
   constructor MkImportBarriers
   publisher : String
   publication : QualName
   views : TotalMap String QualIdent
+  lawView : Maybe QualIdent
   plan : ImportPlan
 
 ||| Each imported relation's barrier views (Ddl.Published, one per principal its publication is offered to): its
@@ -1189,6 +1191,15 @@ record ImportViews where
 export
 noImports : String -> ImportViews
 noImports root = MkImportViews root emptyMap
+
+-- Each imported relation read by an installation-level law, mapped to its dedicated law barrier view and publisher plan.
+lawImportTargets : ImportViews -> TotalMap QualName ImportTarget
+lawImportTargets iv = mapFromList (concatMap one (mapToList iv.byRelation))
+  where
+    one : (QualName, ImportBarriers) -> List (QualName, ImportTarget)
+    one (q, b) = case b.lawView of
+      Just v => [(q, MkImportTarget v b.plan)]
+      Nothing => []
 
 -- Each child of a nested statement planned over its parent's rows, a read's (whole or paged) and a write's read-back's
 -- alike: its statement binds the parameters of `own` its term reads (readBy: the read's, or the write's), then a
@@ -1316,11 +1327,12 @@ relationAt cs q = case relationNamed cs q of
   Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation q))))
 
 -- The native foreign keys out of a relation, in declaration order: each native inclusion the check enforces
--- Immediate (on a key's index); one enforced AtCommit is a commit-time probe, and a set-wise one its own. A write's
+-- Immediate (on a key's index), plus each cross-installation foreign key into an imported relation's key
+-- (`importReferences`); one enforced AtCommit is a commit-time probe, and a set-wise one its own. A write's
 -- target is its declaration, so no relation is without its foreign keys.
 export
 nativeFksOf : (cs : CheckedSchema) -> Decl (envOf cs) KRelation -> List (NativeFk (rosterOf (envOf cs)))
-nativeFksOf cs rg = concatMap native (inclusionsOut cs rg)
+nativeFksOf cs rg = concatMap native (inclusionsOut cs rg) ++ concatMap importedRef (importReferences cs)
   where
     native : CheckedInclusion cs -> List (NativeFk (rosterOf (envOf cs)))
     native (NativeInclusion i) = case nativeEnforcement i of
@@ -1329,6 +1341,13 @@ nativeFksOf cs rg = concatMap native (inclusionsOut cs rg)
                                  (heading (envOf cs) (nativeParent i)) (relRef cs (nativeParent i))]
       AtCommit => []
     native (SetWise _) = []
+    importedRef : ImportReference cs -> List (NativeFk (rosterOf (envOf cs)))
+    importedRef ref =
+      if ref.child == rg
+        then [MkNativeFk (declaredRef cs ref.constraint) (declName (envOf cs) ref.child) (declName (envOf cs) ref.parent)
+                (map (\p => (columnPos p.childColumn, columnPos p.parentColumn)) (neToList ref.pairs))
+                (heading (envOf cs) ref.parent) (relRef cs ref.parent)]
+        else []
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Writes
@@ -2737,6 +2756,9 @@ loadChangeOf cs at i c =
       andThen (loadInputOf at c.input) $ \inp =>
       andThen (relationAt cs (relRefName c.target)) $ \rg => case (memberSequences cs rg, hierarchyOf cs rg, overlapKeys cs rg) of
         ([], Missing, []) =>
+          if any (\ref => ref.child == rg) (importReferences cs)
+            then refuseAt at (NotImplemented LoadWrite)
+            else
           andThen (insertRow cs rg c.inputHeading c.targetHeading c.assignment inp.through) $ \found => case found of
             Missing => refuseAt at (NotImplemented LoadWrite)
             Found row =>
@@ -7299,8 +7321,17 @@ loadProbesOf ls staged checks w = mapOutcome concat (gatherAll oneOf (commitProb
       declName (envOf (schemaOf ls)) rg :: map fst (familiesOwnedBy (schemaOf ls) rg)
     probed (DerivedKeyProbe c _ _) = involved (keyCheckRelation c)
 
+    isImported : QualName -> Bool
+    isImported q = case relationNamed (schemaOf ls) q of
+      Found r => case definition (schemaOf ls) r of { ImportedFrom _ => True; _ => False }
+      Missing => False
+
     oneOf : CommitProbe (schemaOf ls) -> Outcome (List (LoadProbe R))
-    oneOf p = if any (\q => elem q staged) (probed p) then mapOutcome (\x => [x]) (one p) else Done []
+    oneOf p =
+      let ps = probed p in
+      if any (\q => elem q staged) ps
+        then if any isImported ps then refused else mapOutcome (\x => [x]) (one p)
+        else Done []
 
 -- A semijoin required of every submitted row holds exactly when its antijoin is empty.
 -- Substitute away the predicate's one-row term, retaining every typed equality.
@@ -7532,42 +7563,50 @@ keyIndexIn cs q (y :: ys) = if declName (envOf cs) y.indexRel == q && isKeyIndex
                             else mapLookup (\(z ** e) => (z ** There e)) (keyIndexIn cs q ys)
 
 -- A probe planned against the installation's index plan with its own seeks: one SELECT of the shape its caller states,
--- binding the write's parameters as its insert does, its facts the plan's occurrences.
-planProbeStmt : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs))) -> (params : List (StmtParam (rosterOf (envOf cs))))
+-- binding the write's parameters as its insert does, its facts the plan's occurrences. Any imported relation the probe
+-- reads is routed through `lawImports` (the consumer's closed law barrier views).
+planProbeStmt : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> TotalMap QualName ImportTarget -> SizeEnv -> (WriteIR (rosterOf (envOf cs))) -> (params : List (StmtParam (rosterOf (envOf cs))))
              -> SelectShape (length params) -> (p : (ProbeTerm {r = rosterOf (envOf cs)} cs)) -> Seeks ixp p.query.demands -> Outcome (Stmt {r = rosterOf (envOf cs)} ixp (length params))
-planProbeStmt names sp sz w params shape p seeks =
+planProbeStmt names sp lawImports sz w params shape p seeks =
   let statement = paramSpelling sp WriterClaims params
       inputs = MkPlanInputs (Val cs) w.path noScans p.query.demands seeks (topSizes sz)
-                 sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 [] KeepDeclaredRows in
+                 sp.catalogue (nameAt names) 0 WholeResult lawImports [] 0 [] KeepDeclaredRows in
   andThen (planned w.at (planRel inputs (planTerm p.query))) $ \pr =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
   mapOutcome (\p => MkStmt (BodySelect p.statement) p.advice p.advised occs []) (projected w.at statement shape pr.entry)
 
 -- A native foreign key's facts: its violation (its DDL name, its relation, its disclosure), the parent's key seek
--- PostgreSQL's ri_FastPathCheck makes, FOR KEY SHARE, and its probe.
-nativeCheck : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {0 ar : Nat} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> (NativeFk (rosterOf (envOf cs))) -> Stmt {r = rosterOf (envOf cs)} ixp ar
+-- PostgreSQL's ri_FastPathCheck makes, FOR KEY SHARE, and its probe. An imported parent has no local index in `ixp`;
+-- its occurrence names the consumer's law barrier view.
+nativeCheck : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {0 ar : Nat} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs)))
+           -> TotalMap QualName ImportTarget -> (NativeFk (rosterOf (envOf cs))) -> Stmt {r = rosterOf (envOf cs)} ixp ar
            -> Outcome (NativeCheck {r = rosterOf (envOf cs)} ixp ar)
-nativeCheck names sp inc probe =
+nativeCheck names sp lawImports inc probe =
   andThen (sp.constraintIdent inc.fkConstraint) $ \name =>
-  case keyIndexIn cs inc.fkParent ixp.indexes of
-    Missing => Internal (MkIce InPlanCatalogue (Missed (LookupMember MIndex (SubjectRelation inc.fkParent))))
-    Found (ix ** member) =>
-      let violation = MkViolation (ViolatesConstraint inc.fkConstraint) name inc.fkChild in
+  let violation = MkViolation (ViolatesConstraint inc.fkConstraint) name inc.fkChild in
+  case lookupMap inc.fkParent lawImports of
+    Found target =>
       Done (MkNativeCheck violation
-              (MkOccurrence (MkOccId 0) (OwnRelation inc.fkParent (catTable sp.catalogue inc.fkParent))
-                 (IndexSeek ix member (nameAt names ix member) KeySeek) KeyShare [])
+              (MkOccurrence (MkOccId 0) (Imported inc.fkParent target.view) RowsScan KeyShare [])
               (MkNativeProbe violation probe))
+    Missing => case keyIndexIn cs inc.fkParent ixp.indexes of
+      Missing => Internal (MkIce InPlanCatalogue (Missed (LookupMember MIndex (SubjectRelation inc.fkParent))))
+      Found (ix ** member) =>
+        Done (MkNativeCheck violation
+                (MkOccurrence (MkOccId 0) (OwnRelation inc.fkParent (catTable sp.catalogue inc.fkParent))
+                   (IndexSeek ix member (nameAt names ix member) KeySeek) KeyShare [])
+                (MkNativeProbe violation probe))
 
 -- Each foreign key's probe planned, in order, then its native check.
-planForeignKeys : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
+planForeignKeys : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> TotalMap QualName ImportTarget -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
                -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (fks : List (ForeignKeyReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)}
                -> Seeks ixp (foreignKeyDemands fks ws) -> Outcome (List (NativeCheck {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
-planForeignKeys _ _ _ _ _ [] ss = Done ([], ss)
-planForeignKeys names sp sz w params (fk :: fks) ss =
+planForeignKeys _ _ _ _ _ _ [] ss = Done ([], ss)
+planForeignKeys names sp lawImports sz w params (fk :: fks) ss =
   let (mine, rest) = splitSeeks {xs = fk.probe.query.demands} ss in
-  andThen (planProbeStmt names sp sz w params AsPlanned fk.probe mine) $ \st =>
-  andThen (nativeCheck names sp fk.inclusion st) $ \nc =>
-  mapOutcome (\(ncs, left) => (nc :: ncs, left)) (planForeignKeys names sp sz w params fks rest)
+  andThen (planProbeStmt names sp lawImports sz w params AsPlanned fk.probe mine) $ \st =>
+  andThen (nativeCheck names sp lawImports fk.inclusion st) $ \nc =>
+  mapOutcome (\(ncs, left) => (nc :: ncs, left)) (planForeignKeys names sp lawImports sz w params fks rest)
 
 -- The insert's replay probe runs after it. A put's duplicate probe runs before it.
 planConflict : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
@@ -7579,7 +7618,7 @@ planConflict names sp sz w params target (ReplayProbe p) ss =
   let (mine, rest) = splitSeeks {xs = p.query.demands} ss
       key = PrimaryKeyOf target in
   andThen (sp.constraintIdent key) $ \name =>
-  andThen (planProbeStmt names sp sz w params AsPlanned p mine) $ \st =>
+  andThen (planProbeStmt names sp emptyMap sz w params AsPlanned p mine) $ \st =>
   Done (ReplayIdentical (MkNativeProbe (MkViolation (ViolatesConstraint key) name target) st), rest)
 planConflict names sp sz w params target (ReplaceProbe attrs p) ss =
   let (mine, rest) = splitSeeks {xs = p.query.demands} ss
@@ -7587,7 +7626,7 @@ planConflict names sp sz w params target (ReplaceProbe attrs p) ss =
   andThen (sp.constraintIdent key) $ \name =>
   -- a duplicate key in the caller's own rows would let one statement replace its row twice: its probe answers each key
   -- more than one submitted row holds
-  andThen (planProbeStmt names sp sz w params DuplicateItems p mine) $ \dup =>
+  andThen (planProbeStmt names sp emptyMap sz w params DuplicateItems p mine) $ \dup =>
   Done (ReplaceByKey (map (catAttribute sp.catalogue) attrs)
           (MkNativeProbe (MkViolation (ViolatesConstraint key) name target) dup), rest)
 
@@ -7603,7 +7642,7 @@ planInputChecks _ _ _ _ _ _ [] ss = Done ([], ss)
 planInputChecks names sp sz w params target (cc :: ccs) ss =
   let (mine, rest) = splitSeeks {xs = cc.probe.query.demands} ss in
   andThen (inputViolation sp target cc.rule) $ \violation =>
-  andThen (planProbeStmt names sp sz w params AsPlanned cc.probe mine) $ \st =>
+  andThen (planProbeStmt names sp emptyMap sz w params AsPlanned cc.probe mine) $ \st =>
   mapOutcome (\(cs, left) => (MkInputCheck violation st :: cs, left))
     (planInputChecks names sp sz w params target ccs rest)
 
@@ -7709,17 +7748,17 @@ planUniques _ _ _ _ _ _ _ [] ss = Done ([], ss)
 planUniques names sp sz w params change target (u :: us) ss =
   let (mine, rest) = splitSeeks {xs = u.probe.query.demands} ss in
   andThen (sp.constraintIdent u.stands) $ \name =>
-  andThen (planProbeStmt names sp sz w params AsPlanned u.probe mine) $ \st =>
+  andThen (planProbeStmt names sp emptyMap sz w params AsPlanned u.probe mine) $ \st =>
   let checked = case u.conflict of
         UniqueAtOtherKey => UniqueCheck change (MkNativeProbe (MkViolation (ViolatesUnique u.stands) name target) st)
         ExcludedByRange => ExclusionCheck change (MkViolation (ViolatesConstraint u.stands) name target) st in
   mapOutcome (\(more, left) => (checked :: more, left))
     (planUniques names sp sz w params change target us rest)
 
-planInsert : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
+planInsert : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> TotalMap QualName ImportTarget -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
           -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (ir : (InsertReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)} -> Seeks ixp (oneInsertDemands ir ws)
           -> Outcome (List (PlannedStmt {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
-planInsert names sp sz w params ir ss =
+planInsert names sp lawImports sz w params ir ss =
   let (seeks, afterQuery) = splitSeeks {xs = ir.query.demands} ss
       statement = paramSpelling sp WriterClaims params
       inputs = MkPlanInputs (Val cs) w.path noScans ir.query.demands seeks (topSizes sz)
@@ -7727,7 +7766,7 @@ planInsert names sp sz w params ir ss =
   andThen (planned w.at (planRel inputs (planTerm ir.query))) $ \pr =>
   andThen (columnsOf ir.written.attributes) $ \cols =>
   andThen (occurrencesOf ixp pr.entry) $ \occs =>
-  andThen (planForeignKeys names sp sz w params ir.foreignKeys afterQuery) $ \(checks, afterKeys) =>
+  andThen (planForeignKeys names sp lawImports sz w params ir.foreignKeys afterQuery) $ \(checks, afterKeys) =>
   andThen (planConflict names sp sz w params ir.target ir.conflict afterKeys) $ \(conflict, afterConflict) =>
   andThen (planInputChecks names sp sz w params ir.target ir.inputChecks afterConflict) $ \(inputChecks, afterChecks) =>
   andThen (planAppend names sp sz w params ir.change Appending ir.append afterChecks) $ \(appends, rest) =>
@@ -7842,16 +7881,16 @@ planKeyed names sp sz w params kr ss =
         DmlFailed (TermInternal ice) => Internal ice
         DmlFailed _ => Internal (MkIce InPlanCatalogue (Rejected PlanNotProjecting (SubjectDecl w.path)))
 
-planInserts : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
+planInserts : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> TotalMap QualName ImportTarget -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
            -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (irs : List (ChangeReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)}
            -> Seeks ixp (insertDemands irs ws) -> Outcome (List (PlannedStmt {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
-planInserts _ _ _ _ _ [] ss = Done ([], ss)
-planInserts names sp sz w params (InsertChange ir :: irs) ss =
-  andThen (planInsert names sp sz w params ir ss) $ \(st, rest) =>
-  mapOutcome (\(sts, left) => (st ++ sts, left)) (planInserts names sp sz w params irs rest)
-planInserts names sp sz w params (KeyedChange kr :: irs) ss =
+planInserts _ _ _ _ _ _ [] ss = Done ([], ss)
+planInserts names sp lawImports sz w params (InsertChange ir :: irs) ss =
+  andThen (planInsert names sp lawImports sz w params ir ss) $ \(st, rest) =>
+  mapOutcome (\(sts, left) => (st ++ sts, left)) (planInserts names sp lawImports sz w params irs rest)
+planInserts names sp lawImports sz w params (KeyedChange kr :: irs) ss =
   andThen (planKeyed names sp sz w params kr ss) $ \(st, rest) =>
-  mapOutcome (\(sts, left) => (st ++ sts, left)) (planInserts names sp sz w params irs rest)
+  mapOutcome (\(sts, left) => (st ++ sts, left)) (planInserts names sp lawImports sz w params irs rest)
 
 -- The spelled column at a position of a heading; a position past it is the planner's error at the write.
 spelledAt : CatalogRender r -> DeclPath -> Heading r -> Nat -> Outcome SqlIdent
@@ -7886,15 +7925,15 @@ sideFilterSql cr alias h (SelectedIR tc) = mapOutcome (\e => [e]) (tupleCheckSql
 -- The locking probe's statement: its rows planned (q_s), the parent sought by the planned pair seek `psk` and locked in
 -- its key order (filtered by `parentRows` and projecting `parentProjected`), answering what `answers` states at the
 -- parent's occurrence.
-lockingStmt : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
+lockingStmt : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> TotalMap QualName ImportTarget -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
            -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (p : (ProbeReady {r = rosterOf (envOf cs)} cs)) -> Seeks ixp p.query.demands
            -> (parent : Decl (envOf cs) KRelation) -> NonEmpty (Nat, Nat) -> NonEmpty Nat
            -> SideRowsIR {r = rosterOf (envOf cs)} (heading (envOf cs) parent) -> ParentLock -> {d : SeekDemand cs} -> PlannedSeek ixp d
            -> (OccId -> Outcome (ProbeAnswers ixp (length params), List ((Occurrence {r = rosterOf (envOf cs)}) ixp)))
            -> Outcome (Stmt {r = rosterOf (envOf cs)} ixp (length params))
-lockingStmt names sp sz w params p mine parent lockPairs parentProjected parentRows share psk answers =
+lockingStmt names sp lawImports sz w params p mine parent lockPairs parentProjected parentRows share psk answers =
   let statement = paramSpelling sp WriterClaims params
-      inputs = MkPlanInputs (Val cs) w.path noScans p.query.demands mine (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult emptyMap [] 0 [] KeepDeclaredRows
+      inputs = MkPlanInputs (Val cs) w.path noScans p.query.demands mine (topSizes sz) sp.catalogue (nameAt names) 0 WholeResult lawImports [] 0 [] KeepDeclaredRows
       ph = heading (envOf cs) parent
       parentName = declName (envOf cs) parent
       table = catTable sp.catalogue parentName
@@ -7918,21 +7957,21 @@ lockingStmt names sp sz w params p mine parent lockPairs parentProjected parentR
 -- of the parent rows at their values (Plan.Dml's DmlLockingProbe), the parent sought by its pair seek and locked in its
 -- key order, a child's rows by theirs. The statement's facts: its rows' plan's occurrences, the parent's (locked in the
 -- check's mode) and the child's.
-planLocked : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
+planLocked : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> TotalMap QualName ImportTarget -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
           -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (p : (ProbeReady {r = rosterOf (envOf cs)} cs)) -> Seeks ixp p.query.demands
           -> (rd : ProbeRead cs) -> Seeks ixp (readDemands rd) -> Outcome (Stmt {r = rosterOf (envOf cs)} ixp (length params))
-planLocked names sp sz w params p mine ReadsPlainly _ =
-  planProbeStmt names sp sz w params AsPlanned (MkProbeTerm p.head p.query) mine
-planLocked names sp sz w params p mine (LocksParents parent _ lockPairs proj parentRows share (ArrivalsAnswer key)) (psk :: _) =
+planLocked names sp lawImports sz w params p mine ReadsPlainly _ =
+  planProbeStmt names sp lawImports sz w params AsPlanned (MkProbeTerm p.head p.query) mine
+planLocked names sp lawImports sz w params p mine (LocksParents parent _ lockPairs proj parentRows share (ArrivalsAnswer key)) (psk :: _) =
   andThen (gather1 (spelledAt sp.catalogue w.path p.head) key) $ \keyIdents =>
-  lockingStmt names sp sz w params p mine parent lockPairs proj parentRows share psk (\_ => Done (ArrivingRows keyIdents, []))
-planLocked names sp sz w params p mine (LocksParents parent _ lockPairs proj parentRows share (ChildrenAnswer child _ cpairs sumMatches childRows)) (psk :: csk :: _) =
+  lockingStmt names sp lawImports sz w params p mine parent lockPairs proj parentRows share psk (\_ => Done (ArrivingRows keyIdents, []))
+planLocked names sp lawImports sz w params p mine (LocksParents parent _ lockPairs proj parentRows share (ChildrenAnswer child _ cpairs sumMatches childRows)) (psk :: csk :: _) =
   let ch = heading (envOf cs) child
       childName = declName (envOf cs) child
       cname = nameAt names (seekIndex csk) (seekMember csk) in
   andThen (gather1 (\(v, c) => andThen (spelledAt sp.catalogue w.path p.head v) (\vi => mapOutcome (\ci => (vi, ci)) (spelledAt sp.catalogue w.path ch c))) cpairs) $ \cpairIdents =>
   andThen (gather1 (spelledAt sp.catalogue w.path ch) (ascending (primaryKeyOf cs child))) $ \keyIdents =>
-  lockingStmt names sp sz w params p mine parent lockPairs proj parentRows share psk (\occ =>
+  lockingStmt names sp lawImports sz w params p mine parent lockPairs proj parentRows share psk (\occ =>
     let rAlias = aliasIdent (MkOccId (occ.occNumber + 4))
         childOcc = MkOccId (occ.occNumber + 7)
         cAlias = aliasIdent childOcc
@@ -7951,14 +7990,14 @@ planLocked names sp sz w params p mine (LocksParents parent _ lockPairs proj par
        [MkOccurrence childOcc (OwnRelation childName (catTable sp.catalogue childName))
           (IndexSeek (seekIndex csk) (seekMember csk) cname (seekShapeOf csk)) Unlocked []]))
       (gatherAll sumConds sumMatches))
-planLocked names sp sz w params p mine (LocksParents parent _ lockPairs proj parentRows share (KeyedChildrenAnswer child _ keyPairs sumKeyMatches checkPairs childRows)) (psk :: csk :: _) =
+planLocked names sp lawImports sz w params p mine (LocksParents parent _ lockPairs proj parentRows share (KeyedChildrenAnswer child _ keyPairs sumKeyMatches checkPairs childRows)) (psk :: csk :: _) =
   let ch = heading (envOf cs) child
       ph = heading (envOf cs) parent
       childName = declName (envOf cs) child
       cname = nameAt names (seekIndex csk) (seekMember csk) in
   andThen (gather1 (\(v, c) => andThen (spelledAt sp.catalogue w.path p.head v) (\vi => mapOutcome (\ci => (vi, ci)) (spelledAt sp.catalogue w.path ch c))) keyPairs) $ \keyPairIdents =>
   andThen (gather1 (spelledAt sp.catalogue w.path ch) (ascending (primaryKeyOf cs child))) $ \keyIdents =>
-  lockingStmt names sp sz w params p mine parent lockPairs proj parentRows share psk (\occ =>
+  lockingStmt names sp lawImports sz w params p mine parent lockPairs proj parentRows share psk (\occ =>
     let rAlias = aliasIdent (MkOccId (occ.occNumber + 4))
         childOcc = MkOccId (occ.occNumber + 7)
         cAlias = aliasIdent childOcc
@@ -8000,33 +8039,33 @@ planLocked names sp sz w params p mine (LocksParents parent _ lockPairs proj par
           (IndexSeek (seekIndex csk) (seekMember csk) cname (seekShapeOf csk)) Unlocked []]))
       (gatherAll checkTagGuard (neToList checkPairs)))
 -- a lock's seek is its statement's own, never a candidate: one the pruned plan lost is the usage walk's miss
-planLocked _ _ _ w _ _ _ (LocksParents _ _ _ _ _ _ (ArrivalsAnswer _)) (Lost _) = Internal (MkIce InPlanCatalogue (Disagreed SeekPruned (SubjectDecl w.path)))
-planLocked _ _ _ w _ _ _ (LocksParents _ _ _ _ _ _ (ChildrenAnswer _ _ _ _ _)) (Lost _) = Internal (MkIce InPlanCatalogue (Disagreed SeekPruned (SubjectDecl w.path)))
-planLocked _ _ _ w _ _ _ (LocksParents _ _ _ _ _ _ (ChildrenAnswer _ _ _ _ _)) (_ :: Lost _) = Internal (MkIce InPlanCatalogue (Disagreed SeekPruned (SubjectDecl w.path)))
-planLocked _ _ _ w _ _ _ (LocksParents _ _ _ _ _ _ (KeyedChildrenAnswer _ _ _ _ _ _)) (Lost _) = Internal (MkIce InPlanCatalogue (Disagreed SeekPruned (SubjectDecl w.path)))
-planLocked _ _ _ w _ _ _ (LocksParents _ _ _ _ _ _ (KeyedChildrenAnswer _ _ _ _ _ _)) (_ :: Lost _) = Internal (MkIce InPlanCatalogue (Disagreed SeekPruned (SubjectDecl w.path)))
+planLocked _ _ _ _ w _ _ _ (LocksParents _ _ _ _ _ _ (ArrivalsAnswer _)) (Lost _) = Internal (MkIce InPlanCatalogue (Disagreed SeekPruned (SubjectDecl w.path)))
+planLocked _ _ _ _ w _ _ _ (LocksParents _ _ _ _ _ _ (ChildrenAnswer _ _ _ _ _)) (Lost _) = Internal (MkIce InPlanCatalogue (Disagreed SeekPruned (SubjectDecl w.path)))
+planLocked _ _ _ _ w _ _ _ (LocksParents _ _ _ _ _ _ (ChildrenAnswer _ _ _ _ _)) (_ :: Lost _) = Internal (MkIce InPlanCatalogue (Disagreed SeekPruned (SubjectDecl w.path)))
+planLocked _ _ _ _ w _ _ _ (LocksParents _ _ _ _ _ _ (KeyedChildrenAnswer _ _ _ _ _ _)) (Lost _) = Internal (MkIce InPlanCatalogue (Disagreed SeekPruned (SubjectDecl w.path)))
+planLocked _ _ _ _ w _ _ _ (LocksParents _ _ _ _ _ _ (KeyedChildrenAnswer _ _ _ _ _ _)) (_ :: Lost _) = Internal (MkIce InPlanCatalogue (Disagreed SeekPruned (SubjectDecl w.path)))
 
 -- One commit-time probe planned against the installation's index plan with its own seeks: a plain probe's statement the
 -- arrivals no parent holds (SELECT, the antijoin a NOT EXISTS over the parent's planned seek), its facts the plan's
 -- occurrences (the parent's seek unlocked); a locking probe's its rows' plan under the lock of the parent rows they
 -- rest on (planLocked); each binding the write's parameters as its insert does, with the violation a returned row is a
 -- counterexample of.
-planProbe : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
+planProbe : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> TotalMap QualName ImportTarget -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
          -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (p : (ProbeReady {r = rosterOf (envOf cs)} cs)) -> Seeks ixp (probeReadyDemands p) -> Outcome (PlannedProbe {r = rosterOf (envOf cs)} ixp (length params))
-planProbe names sp sz w params (MkProbeReady inc child hd q rd) seeks =
+planProbe names sp lawImports sz w params (MkProbeReady inc child hd q rd) seeks =
   let (mine, locks) = splitSeeks {xs = q.demands} seeks in
   andThen (sp.constraintIdent inc) $ \name =>
   mapOutcome (MkPlannedProbe (MkViolation (ViolatesConstraint inc) name child))
-    (planLocked names sp sz w params (MkProbeReady inc child hd q rd) mine rd locks)
+    (planLocked names sp lawImports sz w params (MkProbeReady inc child hd q rd) mine rd locks)
 
-planProbes : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
+planProbes : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> TotalMap QualName ImportTarget -> SizeEnv -> (WriteIR (rosterOf (envOf cs)))
           -> (params : List (StmtParam (rosterOf (envOf cs)))) -> (ps : List (ProbeReady {r = rosterOf (envOf cs)} cs)) -> {ws : List (SeekDemand cs)}
           -> Seeks ixp (probeDemands ps ws) -> Outcome (List (PlannedProbe {r = rosterOf (envOf cs)} ixp (length params)), Seeks ixp ws)
-planProbes _ _ _ _ _ [] ss = Done ([], ss)
-planProbes names sp sz w params (p :: ps) ss =
+planProbes _ _ _ _ _ _ [] ss = Done ([], ss)
+planProbes names sp lawImports sz w params (p :: ps) ss =
   let (mine, rest) = splitSeeks {xs = probeReadyDemands p} ss in
-  andThen (planProbe names sp sz w params p mine) $ \st =>
-  mapOutcome (\(sts, left) => (st :: sts, left)) (planProbes names sp sz w params ps rest)
+  andThen (planProbe names sp lawImports sz w params p mine) $ \st =>
+  mapOutcome (\(sts, left) => (st :: sts, left)) (planProbes names sp lawImports sz w params ps rest)
 
 -- Each split read planned, in change order: one SELECT of its stored rows, projecting its heading.
 planSplits : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs))) -> SizeEnv -> (WriteIR (rosterOf (envOf cs))) -> (params : List (StmtParam (rosterOf (envOf cs))))
@@ -8035,7 +8074,7 @@ planSplits : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> IndexNames ixp.inde
 planSplits _ _ _ _ _ [] ss = Done ([], ss)
 planSplits names sp sz w params (s :: rest) seeks =
   let (mine, others) = splitSeeks {xs = s.read.query.demands} seeks in
-  andThen (planProbeStmt names sp sz w params AsPlanned s.read mine) $ \st =>
+  andThen (planProbeStmt names sp emptyMap sz w params AsPlanned s.read mine) $ \st =>
   mapOutcome (\(rs, left) => (MkSplitRead s.feeds s.read.head st :: rs, left)) (planSplits names sp sz w params rest others)
 
 -- One read-back planned against the installation's index plan with its own seeks: a SELECT the write function runs
@@ -8261,13 +8300,13 @@ planGuard rp ix names sp sz w params (MatchRequired src v p) ss with (lockedAtEn
   _ | False = refuseAt w.at (NotImplemented GuardWithoutSourceLock)
   _ | True =
     let (mine, rest) = splitSeeks {xs = p.query.demands} ss in
-    mapOutcome (\st => (Require src ok v st, rest)) (planProbeStmt names sp sz w params AsPlanned p mine)
+    mapOutcome (\st => (Require src ok v st, rest)) (planProbeStmt names sp emptyMap sz w params AsPlanned p mine)
 
 -- One write planned against the installation's index plan with its own seeks (ownDemands).
 planWrite : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {cat : AC.Catalogue} -> (rp : RobustPlan cat) -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs)))
-         -> SizeEnv -> List (QualName, Obj) -> (wr : (WriteReady {r = rosterOf (envOf cs)} cs) v)
+         -> TotalMap QualName ImportTarget -> SizeEnv -> List (QualName, Obj) -> (wr : (WriteReady {r = rosterOf (envOf cs)} cs) v)
          -> Seeks ixp (ownDemands wr) -> Outcome (PlannedWrite {r = rosterOf (envOf cs)} v ixp cat rp)
-planWrite rp names sp sz fns wr ss =
+planWrite rp names sp lawImports sz fns wr ss =
   let w = provedWriteIR wr.proved
       params = stmtParamsOf w.params
                  ++ concatMap (\(n, s) => map (SplitColumn n) s.read.head.attributes) (zip [0 .. length wr.splits] wr.splits)
@@ -8281,10 +8320,10 @@ planWrite rp names sp sz fns wr ss =
     Found ix =>
       andThen (planGuard rp ix names sp sz w params wr.admission ss) $ \(decision, afterDecision) =>
       andThen (planSplits names sp sz w params wr.splits afterDecision) $ \(splits, afterSplits) =>
-      andThen (planInserts names sp sz w params wr.changes afterSplits) $ \(sts, afterInserts) =>
+      andThen (planInserts names sp lawImports sz w params wr.changes afterSplits) $ \(sts, afterInserts) =>
       andThen (mapOutcome (\(xs, left) => (map (\(q, st) => MaintainCall q st) xs, left))
                  (planCallStmts names sp sz (MkPlanSite w.path noScans w.at) params fns wr.maintenance afterInserts)) $ \(maintained, afterMaintenance) =>
-      andThen (planProbes names sp sz w params wr.probes afterMaintenance) $ \(probes, afterProbes) =>
+      andThen (planProbes names sp lawImports sz w params wr.probes afterMaintenance) $ \(probes, afterProbes) =>
       andThen (planReadBacks names sp w params wr.readBacks afterProbes) $ \(backs, afterBacks) =>
       mapOutcome (\(arms, _) => MkPlannedWrite (provedWriteRef wr.proved) w ix (provedWriteProofs wr.proved) params decision splits (sts ++ maintained) probes backs arms)
         (planReadBacks names sp w params wr.arms afterBacks)
@@ -8302,12 +8341,12 @@ planWrite rp names sp sz fns wr ss =
 -- Every write planned, each with its own seeks: a write the planner refuses is kept from the catalogue, and every other
 -- write is planned beside it.
 planWrites : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {cat : AC.Catalogue} -> (rp : RobustPlan cat) -> IndexNames ixp.indexes -> (Spelling (rosterOf (envOf cs)))
-          -> SizeEnv -> List (QualName, Obj) -> (wrs : List ((WriteReady {r = rosterOf (envOf cs)} cs) v)) -> {ws : List (SeekDemand cs)}
+          -> TotalMap QualName ImportTarget -> SizeEnv -> List (QualName, Obj) -> (wrs : List ((WriteReady {r = rosterOf (envOf cs)} cs) v)) -> {ws : List (SeekDemand cs)}
           -> Seeks ixp (writesDemands wrs ws) -> Sifted (List (PlannedWrite {r = rosterOf (envOf cs)} v ixp cat rp), Seeks ixp ws)
-planWrites _ _ _ _ _ [] ss = MkSifted Clear ([], ss)
-planWrites rp names sp sz fns (wr :: wrs) ss =
+planWrites _ _ _ _ _ _ [] ss = MkSifted Clear ([], ss)
+planWrites rp names sp lawImports sz fns (wr :: wrs) ss =
   let (mine, rest) = splitSeeks {xs = ownDemands wr} ss in
-  siftCons (planWrite rp names sp sz fns wr mine) (planWrites rp names sp sz fns wrs rest)
+  siftCons (planWrite rp names sp lawImports sz fns wr mine) (planWrites rp names sp lawImports sz fns wrs rest)
 
 -- A release made ready: its derived relation's body as a read of every row (no parameter, its result key's order),
 -- optimized as any read is, its demands read off the term that runs, every relation the body reads declared scanned
@@ -8528,7 +8567,7 @@ statementsOn sp indexName iv sz cat rp rds rels pubs fls keyeds mrs wrs ws laws 
   carryOn (planPubKeys names sp keyeds afterFilled) $ \(keyedAdvice, keyedOccs, afterKeyed) =>
   -- a maintenance function calls the ones planned before it, so one refused is every caller's refusal
   andThen (planMaintenances names sp sz [] mrs afterKeyed) $ \(maintained, rest) =>
-  carryOn (planWrites rp names sp sz (map (\m => (m.relation, m.name)) maintained) wrs rest) $ \(planned, left) =>
+  carryOn (planWrites rp names sp (lawImportTargets iv) sz (map (\m => (m.relation, m.name)) maintained) wrs rest) $ \(planned, left) =>
   Done (MkPlannedCatalogue ixp names reads released published keyedAdvice keyedOccs filled cat rp maintained planned ** snd (splitSeeks {xs = ws} left))
 
 ||| Every proved program of the catalogue planned, every refusal gathered: each read made ready (optimized) and each

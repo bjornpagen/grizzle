@@ -1819,6 +1819,9 @@ nativeLines mode pr run (r ::: rs) =
     arm k (MkNativeRefusal cond c ks v a) =
       deeper (line (kw k <~> assign (local LocalConstraint) (esc (EscIdent c)) <~> kw KThen))
         ++ deeper (deeper (keysInto mode pr ks v (adviceOf a) ++ raiseKeys (conditionSqlstate cond) c LocalKeys))
+    arm k (JudgeNativeRefusal cond c call) =
+      deeper (line (kw k <~> assign (local LocalConstraint) (esc (EscIdent c)) <~> kw KThen))
+        ++ deeper (deeper (line (local LocalKeys <~> pu PAssign <~> exprSql pr call <+> semi) ++ raiseKeys (conditionSqlstate cond) c LocalKeys))
 mutual
   stmtLines : AdviceMode -> (pr : Fin ar -> (Sql, SqlPrec)) -> PlStmt ev ar -> List Line
   stmtLines mode pr (PlRun s a c) = runLines mode pr (adviceOf a) s c

@@ -565,10 +565,10 @@ data RawConstraint : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (R
   RProbedTuple : (r : Fin h.roster.counts.nRelations) -> TupleCheck (index r rels).heading -> RawConstraint h rels us
   ||| A denial constraint whose violation query is proved empty at compile time: no write breaks it, so nothing checks it.
   RProvedDenial : RawConstraint h rels us
-  ||| A denial constraint whose violation query must be empty: its inferred violation heading and body, probed at commit
-  ||| whenever any write can make a violation row arrive or persist.
+  ||| A denial constraint whose violation query must be empty: its inferred violation heading, body, and resolved body
+  ||| reads, probed at commit whenever any write can make a violation row arrive or persist.
   RDenial : (heading : Heading h.roster) -> (0 authored : AllAuthored (attributes heading))
-         -> (body : RelationExprDesc) -> RawConstraint h rels us
+         -> (body : RelationExprDesc) -> (reads : List (RawBodyRead h.roster.counts)) -> RawConstraint h rels us
   ||| A key over the selected rows of a base relation: its terms (columns or sum-arm fields) in order and its selection
   ||| typed once over the relation's heading, enforced by a partial unique index (Ddl.Objects).
   RPartialKey : (r : Fin h.roster.counts.nRelations) -> NonEmpty (RawKeyTerm (Arity (index r rels).heading))
@@ -1576,7 +1576,7 @@ constraintRole s d = case (index (slotIn d) s.constraints).role of
   RProvedTuple r => ProvedTupleOf (slotDecl r)
   RProbedTuple r t => ProbedTupleOf (slotDecl r) (tupleAt s (slotDecl r) t)
   RProvedDenial => ProvedDenialOf
-  RDenial hd auth body => DenialOf hd auth body
+  RDenial hd auth body _ => DenialOf hd auth body
   RPartialKey r cs t =>
     PartialKeyOf (slotDecl r)
       (neMap (\kt => case kt of { RKeyCol c => KeyCol (MkColumn (slotDecl r) c); RKeySumField c tg fl => KeySumField (MkColumn (slotDecl r) c) tg fl }) cs)
@@ -1626,7 +1626,7 @@ allInclusions s = concatMap one (toList (zip (allFinsLinear s.envBase.roster.cou
       RPartialKey _ _ _ => []
       RProbedTuple _ _ => []
       RProvedDenial => []
-      RDenial _ _ _ => []
+      RDenial _ _ _ _ => []
       RSequence m o _ _ pairs t e => [(m, o, inclusionOf s k (RNative m o pairs t e))]
       RFold _ _ _ _ _ _ _ _ _ _ => []
       -- a hierarchy's two set-wise laws, each over its one relation
@@ -4309,15 +4309,16 @@ checkHierarchy kl declared layers refs c p m slots root w =
            Accepted ((_, sel), (pl, gl)) =>
              Done (DHierarchy (MkHierarchyAt rel c rp rowLaw slotNames sel.at (neMap rowTerm sel.conjuncts) group pos slots.count pl gl))
 
--- An inclusion into an imported relation, decided here (Found) where its parent is one, every other inclusion left to
--- the local checks (Missing): a base relation's plain columns, each at a type within the one it names, naming exactly
--- the import's key, all of it (ReferencedOffKey otherwise), as a foreign key onto its publisher's key can; any other
--- shape is ImportNotHeld Constrained. Whether the publisher's relation is closed is the bundle's to decide
--- (Check.Published's references), where the publisher is known.
+-- An inclusion into an imported relation, decided here (Found) where its child is an unfiltered insert-only base
+-- relation and its parent is an unfiltered imported relation naming plain attributes: naming exactly the import's key,
+-- all of it (ReferencedOffKey otherwise), laid as a native PostgreSQL foreign key onto its publisher's key. Any other
+-- shape (mutable child, derived child, filtered side, or predecessor term) returns Missing and flows to Check.Schema.SetWise
+-- (commit-time probe + migration LawCheck). Whether the publisher's relation is closed is the bundle's to decide
+-- (Check.Published), where the publisher is known.
 importReference : KeyTypes -> List (Nat, SchemaDesc) -> JsonPath -> SideDesc -> SideDesc -> Lookup (Outcome (Decided r))
 importReference refs layers rp f t = case relationIn layers t.relation.text of
   Found (parent, pd) => case pd.definition of
-    DefinitionImported key _ hd => Found (decide parent key hd)
+    DefinitionImported key _ hd => decide parent key hd
     _ => Missing
   Missing => Missing
   where
@@ -4329,11 +4330,11 @@ importReference refs layers rp f t = case relationIn layers t.relation.text of
     plainNames (TermAttribute n :: rest) = mapLookup (n.text ::) (plainNames rest)
     plainNames (_ :: _) = Missing
 
-    decide : QualName -> NonEmpty Name -> NonEmpty AttributeDesc -> Outcome (Decided r)
+    decide : QualName -> NonEmpty Name -> NonEmpty AttributeDesc -> Lookup (Outcome (Decided r))
     decide parent key hd = case relationIn layers f.relation.text of
-      Missing => refuseOne (rp ++ [AtKey "from", AtKey "relation"]) (UnknownDeclaration DeclRelation f.relation.text NoNearest)
+      Missing => Found (refuseOne (rp ++ [AtKey "from", AtKey "relation"]) (UnknownDeclaration DeclRelation f.relation.text NoNearest))
       Found (child, cd) => case (cd.definition, plainNames (neToList f.terms), plainNames (neToList t.terms), f.whereConjuncts, t.whereConjuncts) of
-        (DefinitionBase _ _ attrs, Found (c0 :: cs), Found (p0 :: ps), [], []) =>
+        (DefinitionBase _ (WriteInsertOnly _) attrs, Found (c0 :: cs), Found (p0 :: ps), [], []) =>
           let keyNames = map (.text) (neToList key)
               named = p0 :: ps
               childNames = c0 :: cs
@@ -4344,13 +4345,13 @@ importReference refs layers rp f t = case relationIn layers t.relation.text of
                            (Missing, _) => [refuseAt (rp ++ [AtKey "from"]) (UnknownAttribute (OfDecl child) c NoNearest)]
                            (_, Missing) => [refuseAt (rp ++ [AtKey "to"]) (UnknownAttribute (OfDecl parent) k NoNearest)]) (zip childNames named) in
           if not (andB (length named == length keyNames) (andB (all (\k => elem k named) keyNames) (length (nub named) == length named)))
-            then refuseOne (rp ++ [AtKey "to"]) (ImportNotHeld parent ReferencedOffKey)
+            then Found (refuseOne (rp ++ [AtKey "to"]) (ImportNotHeld parent ReferencedOffKey))
           else if length childNames /= length named
-            then refuseOne rp (InclusionDependencyArity (length childNames) (length named))
-          else case mistyped of
+            then Found (refuseOne rp (InclusionDependencyArity (length childNames) (length named)))
+          else Found (case mistyped of
             [] => Done (DImportReference child parent (zipNe (MkNonEmpty c0 cs) (MkNonEmpty p0 ps)))
-            (x :: xs) => Refused (MkNonEmpty x xs)
-        _ => refuseOne rp (ImportNotHeld parent Constrained)
+            (x :: xs) => Refused (MkNonEmpty x xs))
+        _ => Missing
 
 -- Every constraint but a declared key, given every admitted declared key.
 checkConstraint : (0 kl : KeyLimits) -> SourceKeys -> DeclaredNames -> List (Nat, SchemaDesc) -> KeyTypes -> List (Decided r)
@@ -4791,7 +4792,9 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
       DProvedTuple r => mapOutcome (\ri => MkConstraintEntry (RProvedTuple ri) x.disclosure) (relationSlot h ds r)
       DProbedTuple r c at pr => tupleEntry RProbedTuple x.disclosure r c at pr
       DProvedDenial => Done (MkConstraintEntry RProvedDenial x.disclosure)
-      DDenial hd auth body => Done (MkConstraintEntry (RDenial hd auth body) x.disclosure)
+      DDenial hd auth body =>
+        andThen (bodyReadsAt h ds ((index x.slot h.names.constraints).namedAt ++ [AtKey "rule", AtKey "violations"]) (derivedBodyReads body)) (\reads =>
+          Done (MkConstraintEntry (RDenial hd auth body reads) x.disclosure))
       DPartialKey r terms c at sel => andThen (relationSlot h ds r) (\ri =>
         let oneTerm : KeyTermDesc -> Outcome (RawKeyTerm (Arity (index ri rels).heading))
             oneTerm (KeyDescCol col) = mapOutcome RKeyCol (slotOf (index ri rels).heading col)
@@ -5523,6 +5526,73 @@ importReferences : (s : CheckedSchema) -> List (ImportReference s)
 importReferences s = concatMap (\d => case constraintRole s d of
   ImportReferenceOf c p ps => [MkImportReference d c p ps]
   _ => []) (declarations (envOf s) KConstraint)
+
+||| Everything a denial constraint's violation query reads, resolved once at the check (none for any other constraint).
+export
+denialReadsOf : (s : CheckedSchema) -> Decl (envOf s) KConstraint -> List (BodyReadOf s)
+denialReadsOf s d = case (constraintEntry s d).role of
+  RDenial _ _ _ rs => map one rs
+  _ => []
+  where
+    one : RawBodyRead s.envBase.roster.counts -> BodyReadOf s
+    one (RReadsRel i) = ReadsRelationOf (slotDecl i)
+    one (RCallsFn f) = CallsFunctionNamed f
+    one RReadsClock = ReadsClock
+
+||| One imported relation read by an integrity law of this installation (a set-wise inclusion, denial constraint,
+||| probed tuple constraint over a derived relation, or probed derived key): where a bundle refusal stands if the
+||| publisher's relation is not closed, and the imported relation read.
+public export
+record LawImportRead (s : CheckedSchema) where
+  constructor MkLawImportRead
+  at : JsonPath
+  relation : Decl (envOf s) KRelation
+
+||| Every imported relation read (directly or through derived relations) by a non-FK integrity law of `s`, in
+||| declaration order, deduplicated per law. `Check.Published.checkBundle` verifies every such imported relation is
+||| closed (`BaseInsertOnly` + non-erasable) on its publisher and mints its law barrier view.
+export
+lawImportReads : (s : CheckedSchema) -> List (LawImportRead s)
+lawImportReads s =
+  let fuel = S (declarationCount (envOf s) KRelation) in
+  concatMap (relLaw fuel) (declarations (envOf s) KRelation)
+    ++ concatMap (constraintLaw fuel) (declarations (envOf s) KConstraint)
+  where
+    nubDecls : List (Decl (envOf s) KRelation) -> List (Decl (envOf s) KRelation)
+    nubDecls = go []
+      where
+        go : List (Decl (envOf s) KRelation) -> List (Decl (envOf s) KRelation) -> List (Decl (envOf s) KRelation)
+        go _ [] = []
+        go seen (x :: xs) = if elem x seen then go seen xs else x :: go (x :: seen) xs
+
+    importsOfRel : Nat -> Decl (envOf s) KRelation -> List (Decl (envOf s) KRelation)
+    importsOfRel Z _ = []
+    importsOfRel (S f) r = case definition s r of
+      ImportedFrom _ => [r]
+      DerivedBody _ => concatMap (\b => case b of { ReadsRelationOf r' => importsOfRel f r'; _ => [] }) (derivedReadsOf s r)
+      _ => []
+
+    relLaw : Nat -> Decl (envOf s) KRelation -> List (LawImportRead s)
+    relLaw fuel r = case definition s r of
+      DerivedBody dr => case dr.key of
+        KeyedByProbe _ => map (MkLawImportRead (declAt (envOf s) r ++ [AtKey "definition", AtKey "key"])) (nubDecls (importsOfRel fuel r))
+        _ => []
+      _ => []
+
+    constraintLaw : Nat -> Decl (envOf s) KConstraint -> List (LawImportRead s)
+    constraintLaw fuel k =
+      let at = declAt (envOf s) k ++ [AtKey "rule"] in
+      case constraintRole s k of
+        InclusionOf c (SetWise {parent} _) =>
+          map (MkLawImportRead at) (nubDecls (importsOfRel fuel c ++ importsOfRel fuel parent))
+        ProbedTupleOf r _ =>
+          map (MkLawImportRead at) (nubDecls (importsOfRel fuel r))
+        ProbedKeyOf r _ =>
+          map (MkLawImportRead at) (nubDecls (importsOfRel fuel r))
+        DenialOf _ _ _ =>
+          let direct = concatMap (\b => case b of { ReadsRelationOf r => importsOfRel fuel r; _ => [] }) (denialReadsOf s k) in
+          map (MkLawImportRead at) (nubDecls direct)
+        _ => []
 
 ||| The native PERIOD foreign keys, in declaration order. They establish coverage, never an equality join.
 export

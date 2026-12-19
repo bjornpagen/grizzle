@@ -234,13 +234,15 @@ holdsAccumulator s = case s.desc.definition of
     accumulated _ = False
 
 -- What the writes the schema allows can do to a side's rows; a derived side's, as its definition's relations change. An
--- insert-only side holding an accumulator among its columns moves with each append (AccumulatorMoves).
+-- insert-only side holding an accumulator among its columns moves with each append (AccumulatorMoves). An imported
+-- parent side is verified closed (BaseInsertOnly + non-erasable) by Check.Published.checkBundle, so its rows only
+-- arrive; an imported child side is refused before this check (and here too).
 rowChange : JsonPath -> ResolvedSide -> Verdict RowChange
-rowChange rule s = case s.desc.definition of
+rowChange _ s = case s.desc.definition of
   DefinitionBase _ (WriteInsertOnly _) _ => Accepted (if holdsAccumulator s then AccumulatorMoves else OnlyArrive)
   DefinitionBase _ (WriteMutable _) _ => Accepted ArriveAndLeave
   DefinitionDerived _ _ _ _ => Accepted AsDefined
-  DefinitionImported _ _ _ => declinedAt rule (NotImplemented ConstraintSideOverImported)
+  DefinitionImported _ _ _ => Accepted OnlyArrive
 
 -- The heading positions as a set, ascending, each once.
 positionSet : NonEmpty Bits32 -> NonEmpty Bits32
@@ -289,12 +291,12 @@ probesOfChange AccumulatorMoves _ p c = ProbeAdvances p c
 probesOfChange AsDefined _ _ _ = ProbeDefinitions
 
 -- A relation's attributes by name with their heading positions (a base relation's declared attributes, a derived
--- one's heading).
+-- or imported one's heading).
 declaredPositions : RelationDesc -> List (String, Bits32)
 declaredPositions r = case r.definition of
   DefinitionBase _ _ attrs => go 0 (map (\a => a.name.text) (neToList attrs))
   DefinitionDerived _ hd _ _ => go 0 (map (\a => a.name.text) (neToList hd))
-  DefinitionImported _ _ _ => []
+  DefinitionImported _ _ hd => go 0 (map (\a => a.name.text) (neToList hd))
   where
     go : Bits32 -> List String -> List (String, Bits32)
     go _ [] = []
@@ -351,40 +353,52 @@ export
 checkSetWise : (0 kl : KeyLimits) -> (constraint : DeclPath) -> SetWiseLaw -> (keyTypes : KeyTypes) -> (rule : JsonPath) -> (from : ResolvedSide)
             -> (to : ResolvedSide) -> Verdict SetWiseInclusion
 checkSetWise kl k law refs rule c p =
-  case both (rowChange rule c) (rowChange rule p) of
-    Declined (MkNonEmpty r _) => Declined (MkNonEmpty r [])
-    Accepted (cc, pc) => case (sideReads c, sideReads p) of
-      -- an overlap term first (the child's, then the parent's)
-      (OverlapSide, _) => overlapAt "from"
-      (_, OverlapSide) => overlapAt "to"
-      (ReadsOf cr, ReadsOf pr) =>
-        let derived = orB (cc == AsDefined) (pc == AsDefined)
-            predecessorRefusals : List Refusal
-            predecessorRefusals = if derived
-              then (if readsNonPlain cr then [predecessorAt "from"] else []) ++ (if readsNonPlain pr then [predecessorAt "to"] else [])
-              else []
-            ownDemand = indexDemandOf p.relation (neMap (.position) p.columns)
-            parentDemand = if derived then Accepted ownDemand else demandOf kl refs (rule ++ [AtKey "to"]) c.relation p.relation p
-            childDemand = case pc of
-              OnlyArrive => Accepted (indexDemandOf c.relation (neMap (.position) c.columns))
-              ArriveAndLeave => demandOf kl refs (rule ++ [AtKey "from"]) c.relation p.relation c
-              AccumulatorMoves => demandOf kl refs (rule ++ [AtKey "from"]) c.relation p.relation c
-              AsDefined => Accepted (indexDemandOf c.relation (neMap (.position) c.columns))
-            filters = both (sideFilter (rule ++ [AtKey "from"]) c) (sideFilter (rule ++ [AtKey "to"]) p)
-            paired = zipNe (zipNe (neMap (.attribute) c.columns) cr) (zipNe (neMap (.attribute) p.columns) pr)
-            -- a child side whose accumulator moves arrives anew at each append: no probe of it is planned yet
-            childMoves : List Refusal
-            childMoves = if cc == AccumulatorMoves then [refuseAt (rule ++ [AtKey "from"]) (NotImplemented AccumulatorOnChildSide)] else []
-        in case predecessorRefusals ++ childMoves of
-             (x :: xs) => Declined (MkNonEmpty x xs)
-             [] => case both filters (both parentDemand childDemand) of
-               Accepted ((cf, pf), (pd, cd)) =>
-                 Accepted (MkSetWiseInclusion k law c.relation p.relation
-                             (if orB (readsNonPlain cr) (readsNonPlain pr) then ShiftedPairs
-                                else EqualPairs (zipNe (neMap (.position) c.columns) (neMap (.position) p.columns)))
-                             (neMap (\((ca, car), (pa, par)) => MkPairedAttributes ca car pa par) paired)
-                             cf pf cc pc (if derived then ProbeDefinitions else probesOfChange pc (parentLock p) pd cd))
-               Declined rs => Declined rs
+  case c.desc.definition of
+    DefinitionImported _ _ _ => declinedAt (rule ++ [AtKey "from", AtKey "relation"]) (ImportNotHeld c.relation Constrained)
+    _ => case both (rowChange rule c) (rowChange rule p) of
+      Declined (MkNonEmpty r _) => Declined (MkNonEmpty r [])
+      Accepted (cc, pc) => case (sideReads c, sideReads p) of
+        -- an overlap term first (the child's, then the parent's)
+        (OverlapSide, _) => overlapAt "from"
+        (_, OverlapSide) => overlapAt "to"
+        (ReadsOf cr, ReadsOf pr) =>
+          let derived = orB (cc == AsDefined) (pc == AsDefined)
+              predecessorRefusals : List Refusal
+              predecessorRefusals = if derived
+                then (if readsNonPlain cr then [predecessorAt "from"] else []) ++ (if readsNonPlain pr then [predecessorAt "to"] else [])
+                else []
+              ownDemand = indexDemandOf p.relation (neMap (.position) p.columns)
+              parentDemand : Verdict IndexDemand
+              parentDemand = case p.desc.definition of
+                DefinitionImported key _ _ =>
+                  -- An imported parent's commit-time probe seeks its publisher's key index through the consumer
+                  -- barrier view (Plan.Rel KeyedImport), so the paired columns must bind at least the leading key
+                  -- column directly (never a sum-arm subfield); an off-key target would have no index and is refused here.
+                  if any (\(col, rd) => andB (col.attribute == key.neHead.text) (case rd of { AsSumField _ _ => False; _ => True }))
+                       (zip (neToList p.columns) (neToList pr))
+                    then Accepted ownDemand
+                    else declinedAt (rule ++ [AtKey "to"]) (ImportNotHeld p.relation ReferencedOffKey)
+                _ => if derived then Accepted ownDemand else demandOf kl refs (rule ++ [AtKey "to"]) c.relation p.relation p
+              childDemand = case pc of
+                OnlyArrive => Accepted (indexDemandOf c.relation (neMap (.position) c.columns))
+                ArriveAndLeave => demandOf kl refs (rule ++ [AtKey "from"]) c.relation p.relation c
+                AccumulatorMoves => demandOf kl refs (rule ++ [AtKey "from"]) c.relation p.relation c
+                AsDefined => Accepted (indexDemandOf c.relation (neMap (.position) c.columns))
+              filters = both (sideFilter (rule ++ [AtKey "from"]) c) (sideFilter (rule ++ [AtKey "to"]) p)
+              paired = zipNe (zipNe (neMap (.attribute) c.columns) cr) (zipNe (neMap (.attribute) p.columns) pr)
+              -- a child side whose accumulator moves arrives anew at each append: no probe of it is planned yet
+              childMoves : List Refusal
+              childMoves = if cc == AccumulatorMoves then [refuseAt (rule ++ [AtKey "from"]) (NotImplemented AccumulatorOnChildSide)] else []
+          in case predecessorRefusals ++ childMoves of
+               (x :: xs) => Declined (MkNonEmpty x xs)
+               [] => case both filters (both parentDemand childDemand) of
+                 Accepted ((cf, pf), (pd, cd)) =>
+                   Accepted (MkSetWiseInclusion k law c.relation p.relation
+                               (if orB (readsNonPlain cr) (readsNonPlain pr) then ShiftedPairs
+                                  else EqualPairs (zipNe (neMap (.position) c.columns) (neMap (.position) p.columns)))
+                               (neMap (\((ca, car), (pa, par)) => MkPairedAttributes ca car pa par) paired)
+                               cf pf cc pc (if derived then ProbeDefinitions else probesOfChange pc (parentLock p) pd cd))
+                 Declined rs => Declined rs
   where
     overlapAt : String -> Verdict SetWiseInclusion
     overlapAt side = declinedAt (rule ++ [AtKey side, AtKey "terms"]) (NotImplemented SetWiseOverlapTerm)

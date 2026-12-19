@@ -33,7 +33,7 @@ public export
 data Owner : Type where
   OwnRelation : (relation : QualName) -> (table : QualIdent) -> Owner
   ||| Another installation's publication, read through this installation's import view of it.
-  Imported : (view : QualIdent) -> Owner
+  Imported : (relation : QualName) -> (view : QualIdent) -> Owner
   ||| A relation parameter's rows, or a delta's: the statement's own, owned by no relation.
   StatementRows : Owner
 

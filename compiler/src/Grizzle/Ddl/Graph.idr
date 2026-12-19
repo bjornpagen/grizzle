@@ -187,7 +187,8 @@ writeBodyRefs (MkFnSpec _ _ _ _ _ _ b) acc =
     checksRefs (c :: cs) a = checkRefs' c (checksRefs cs a)
     nativesRefs : List (NativeRefusal ev' ar) -> Acc
     nativesRefs [] a = a
-    nativesRefs (n :: ns) a = selectRefs n.probe (nativesRefs ns a)
+    nativesRefs (MkNativeRefusal _ _ _ probe _ :: ns) a = selectRefs probe (nativesRefs ns a)
+    nativesRefs (JudgeNativeRefusal _ _ call :: ns) a = exprRefs call (nativesRefs ns a)
     mutual
       stmtRefs : PlStmt ev' ar -> Acc
       stmtRefs (PlRun body _ _) a = sqlBodyRefs body a

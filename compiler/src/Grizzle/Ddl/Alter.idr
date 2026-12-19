@@ -244,7 +244,13 @@ printChange (CallProgram w claims args _ _) =
     , render (kw KSelect <~> exprOf {p = 0} (ESetConfig ClaimsRead AssignClaimsRead (ELit (LitText (MkPgText "" Refl)))))
     , render (kws [KReset, KRole])
     , render (kw KRevoke <~> ident r <~> kws [KFrom, KCurrentUser]) ]
-printChange (CheckLaw l)               = one (refuseWhen l.exists SqlCheckViolation l.name)
+printChange (CheckLaw l)               =
+  let check = refuseWhen l.exists SqlCheckViolation l.name
+      owners : List SqlIdent
+      owners = Data.List.nub (concatMap (\t => case barrierViewOwner t of { Found o => [o]; Missing => [] }) (lawPhysicalTables l)) in
+  case owners of
+    [] => one check
+    (o :: _) => neMap render (actingFor o [check])
 printChange (InstallExtensions es)      =
   let schema = ident (spell (Fixed ExtensionsSchema)) in
   MkNonEmpty (render (kws [KCreate, KSchema, KIf, KNot, KExists] <~> schema))

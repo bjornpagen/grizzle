@@ -144,8 +144,9 @@ readsColumns s v rel = case readGrant v rel of
   ReadThroughBody => Done ()
   -- a write never reads a released relation: the release is the reader owner's entry alone
   ReadReleased _ => refuse s (NoReadPolicy rel)
-  -- a write runs as its writer role, which reads no barrier view: an import is read by programs alone
-  ReadThroughImport => refuse s (NoReadPolicy rel)
+  -- a write's inclusion into an imported relation is probed in its law judge (InternalsRole) over the consumer
+  -- law barrier view; Access.Privileges drops imported relations from writer grants
+  ReadThroughImport => Done ()
 
 -- A set-wise check's attribute of relation `q`, which Check.Schema.SetWise holds by its author's text: the attribute it
 -- names (admission resolved each against the relation, so a text no author's name spells is an internal error).

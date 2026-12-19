@@ -642,7 +642,7 @@ readWiresAt cs admitted at =
 
 isImportedOcc : {0 r : Roster} -> {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> Occurrence {r} p -> Bool
 isImportedOcc o = case o.owner of
-  Imported _ => True
+  Imported _ _ => True
   _ => False
 
 mutual
@@ -939,12 +939,80 @@ probeKeys (MkStmt body@(BodySelect q) adv by _ _) =
   mapOutcome (\(_, ks) => MkProbeOf q ks adv by) (probeBodyKeys body)
 probeKeys _ = ice (Unproduced ShapeNotOneBlock WholeInstallation)
 
+||| A write's commit-time or imported-FK law judge as the installation's objects need it: the function, each local
+||| relation and imported barrier view its probe reads, and the writer roles calling it (each needs USAGE on the
+||| internals schema holding it).
+record JudgedFn where
+  constructor MkJudgedFn
+  function : FunctionObj
+  reads : List QualName
+  importReads : List (QualName, QualIdent)
+  ||| The relations whose rows its probe locks (a lock CTE, FOR SHARE or FOR KEY SHARE): PostgreSQL takes a row lock
+  ||| only for a role holding UPDATE on a column of the table, under its UPDATE policies.
+  locks : List QualName
+  callers : List (RoleRef WriterRole)
+
+-- A probe statement's reads: local tables, imported barrier views, and locked local tables.
+probeLocalReads : Grizzle.Plan.Statement.Stmt {r} p ar -> List QualName
+probeLocalReads st = nub (concatMap (\o => case o.owner of { OwnRelation q _ => [q]; _ => [] }) st.occurrences)
+
+probeImportReads : Grizzle.Plan.Statement.Stmt {r} p ar -> List (QualName, QualIdent)
+probeImportReads st = nub (concatMap (\o => case o.owner of { Imported q v => [(q, v)]; _ => [] }) st.occurrences)
+
+probeLocks : Grizzle.Plan.Statement.Stmt {r} p ar -> List QualName
+probeLocks st = nub (concatMap (\o => case (o.owner, o.lock) of
+                                        (_, Unlocked) => []
+                                        (OwnRelation q _, _) => [q]
+                                        _ => []) st.occurrences)
+
+-- Mint an InternalsRole law judge for one probe statement, binding only the body parameters the probe actually uses.
+mintJudgeStmt : {ar, args : Nat} -> RootName -> AdviceMode -> JsonPath
+             -> (writers : List (RoleRef WriterRole)) -> Vect ar (BodyParam args) -> Vect args FnParam
+             -> Grizzle.Plan.Statement.Stmt {r} p ar -> ProbeOf ar
+             -> Outcome (SqlExpr ar NotNull, JudgedFn)
+mintJudgeStmt root advice at writers binds fps st pk =
+  let owner = roleRef (MkRoleObj (spell (InternalsRole root)) InternalsRole ())
+      used = paramsUsed pk.query in
+  case reparamSelect used pk.query of
+    Nothing => ice (Missed (LookupMember MParameter WholeInstallation))
+    Just v0 =>
+      let (ps ** v) = judged used v0 in
+      case decEq (length ps + 0 <= 100) True of
+        No _ => notYet at WriteOverParameterLimit
+        Yes fits =>
+          let content = contentOf JudgeFn (bytesFromUtf8 (render (judgeSql advice v0 st.advice pk.keys) ++ "\n"
+                          ++ joinBy "," (map (\q => printType q.type) ps)))
+              name = spellIn (InternalsSchema root) (Content JudgeFn content)
+              call = EFnCall (Installed (Named name)) (map EParam used) in
+          Done (call, MkJudgedFn (mintJudge name ps fits owner v st.advice pk.keys writers advice)
+                        (probeLocalReads st) (probeImportReads st) (probeLocks st) writers)
+  where
+    param : (Fin ar, BodyParam args) -> FnParam
+    param (k, FromArg i) = MkFnParam (spell (ParamName (cast (S (finToNat k))))) (index i fps).type
+    param (k, FromBundle _ _ ty) = MkFnParam (spell (ParamName (cast (S (finToNat k))))) ty
+    param (k, FromLocal ty) = MkFnParam (spell (ParamName (cast (S (finToNat k))))) ty
+    judgeParams : List (Fin ar) -> List FnParam
+    judgeParams [] = []
+    judgeParams (k :: ks) = param (k, index k binds) :: judgeParams ks
+    judgeParamsLength : (ks : List (Fin ar)) -> length (judgeParams ks) = length ks
+    judgeParamsLength [] = Refl
+    judgeParamsLength (_ :: ks) = cong S (judgeParamsLength ks)
+    judged : (ks : List (Fin ar)) -> SelectStmt (length ks) -> (ps : List FnParam ** SelectStmt (length ps))
+    judged ks v = (judgeParams ks ** replace {p = SelectStmt} (sym (judgeParamsLength ks)) v)
+
 -- A native foreign key's refusal arm: its planned probe, answering the submitted foreign-key projection no parent row
--- holds, re-raised as 23503 naming the key.
-fkRefusal : NativeCheck {r} p ar -> Outcome (NativeRefusal (installationEvidence rp) ar)
-fkRefusal c =
-  mapOutcome (\pk => MkNativeRefusal ForeignKeyViolation c.probe.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan))
-    (probeKeys c.probe.probe)
+-- holds, re-raised as 23503 naming the key. A cross-installation FK probe reads an imported law barrier view and runs
+-- through an InternalsRole judge (`JudgeNativeRefusal`).
+fkRefusal : {ar, args : Nat} -> RootName -> AdviceMode -> JsonPath
+         -> (writers : List (RoleRef WriterRole)) -> Vect ar (BodyParam args) -> Vect args FnParam
+         -> NativeCheck {r} p ar -> Outcome (NativeRefusal (installationEvidence rp) ar, List JudgedFn)
+fkRefusal root advice at writers binds fps c =
+  andThen (probeKeys c.probe.probe) $ \pk =>
+  case probeImportReads c.probe.probe of
+    [] => Done (MkNativeRefusal ForeignKeyViolation c.probe.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan), [])
+    (_ :: _) =>
+      mapOutcome (\(call, jfn) => (JudgeNativeRefusal ForeignKeyViolation c.probe.violation.name call, [jfn]))
+        (mintJudgeStmt root advice at writers binds fps c.probe.probe pk)
 
 -- The changes the planner plans: an insert that skips a submitted row its key already holds (ON CONFLICT DO NOTHING),
 -- accepting it where the stored row is the same (ReplayIdentical's probe, a check) or where the key is the whole row
@@ -999,35 +1067,40 @@ keyedStmt at rs st = andThen (keyedLabels at st) (\(ks, r) =>
 
 ||| `capture` is how a change's statement keeps what it returns: an insert a read-back reads the added tuples of appends
 ||| its RETURNING columns to its relation's AddedColumn locals (Capture's AppendColumns), every other runs for its effect.
-plStmtOf : JsonPath -> Capture -> PlannedStmt {r} p ar -> Outcome (List (PlStmt (installationEvidence rp) ar))
+plStmtOf : {ar, args : Nat} -> RootName -> AdviceMode -> JsonPath -> (writers : List (RoleRef WriterRole))
+        -> Vect ar (BodyParam args) -> Vect args FnParam -> Capture -> PlannedStmt {r} p ar
+        -> Outcome (List (PlStmt (installationEvidence rp) ar), List JudgedFn)
 -- A change's lock groups are the function's lock statement's (the robust plan's takes for this program), so its
 -- statement runs as it is.
-plStmtOf at _ (ChangeStmt _ (UpdateByKey _ _ rs) st []) = keyedStmt at rs st
-plStmtOf at _ (ChangeStmt _ (DeleteByKey _ rs) st []) = keyedStmt at rs st
-plStmtOf at _ (ChangeStmt _ (UpdateByKey _ _ _) _ (_ :: _)) = ice (Unproduced (ShapeWriteOp Update) (SubjectNode at))
-plStmtOf at _ (ChangeStmt _ (DeleteByKey _ _) _ (_ :: _)) = ice (Unproduced (ShapeWriteOp Delete) (SubjectNode at))
-plStmtOf at cap (ChangeStmt _ access st checks) =
+plStmtOf _ _ at _ _ _ _ (ChangeStmt _ (UpdateByKey _ _ rs) st []) = mapOutcome (\xs => (xs, [])) (keyedStmt at rs st)
+plStmtOf _ _ at _ _ _ _ (ChangeStmt _ (DeleteByKey _ rs) st []) = mapOutcome (\xs => (xs, [])) (keyedStmt at rs st)
+plStmtOf _ _ at _ _ _ _ (ChangeStmt _ (UpdateByKey _ _ _) _ (_ :: _)) = ice (Unproduced (ShapeWriteOp Update) (SubjectNode at))
+plStmtOf _ _ at _ _ _ _ (ChangeStmt _ (DeleteByKey _ _) _ (_ :: _)) = ice (Unproduced (ShapeWriteOp Delete) (SubjectNode at))
+plStmtOf root advice at writers binds fps cap (ChangeStmt _ access st checks) =
   andThen (plannedChange at access) (\_ => andThen (inputChecksOf access) (\pre =>
-    mapOutcome (\run => pre ++ [run]) (case checks of
-      [] => Done (PlRun st.sql (byPlan st.advice st.advised) cap)
-      (c :: cs) => andThen (fkRefusal c) (\r => mapOutcome (\rs => PlNative st.sql (byPlan st.advice st.advised) cap (r ::: rs)) (traverseO fkRefusal cs)))))
-plStmtOf _ _ (GuardBeforeEffects v st) =
-  mapOutcome (\pk => [PlCheck (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))])
+    mapOutcome (\(run, js) => (pre ++ [run], js)) (case checks of
+      [] => Done (PlRun st.sql (byPlan st.advice st.advised) cap, the (List JudgedFn) [])
+      (c :: cs) =>
+        andThen (fkRefusal {rp} root advice at writers binds fps c) (\(r, js0) =>
+        mapOutcome (\rs => (PlNative st.sql (byPlan st.advice st.advised) cap (r ::: map fst rs), js0 ++ concatMap snd rs))
+          (traverseO (fkRefusal {rp} root advice at writers binds fps) cs)))))
+plStmtOf _ _ _ _ _ _ _ (GuardBeforeEffects v st) =
+  mapOutcome (\pk => ([PlCheck (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], []))
     (probeKeys st)
 -- a family append's statements: its owners' lock and advance run for their effect, its positions' check raises 23514
 -- under the sequence's name with the members it refuses
-plStmtOf _ _ (AppendRun _ st) = Done [PlRun st.sql (byPlan st.advice st.advised) NoCapture]
-plStmtOf _ _ (AppendCheck _ v st) =
-  mapOutcome (\pk => [PlCheck (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))]) (probeKeys st)
+plStmtOf _ _ _ _ _ _ _ (AppendRun _ st) = Done ([PlRun st.sql (byPlan st.advice st.advised) NoCapture], [])
+plStmtOf _ _ _ _ _ _ _ (AppendCheck _ v st) =
+  mapOutcome (\pk => ([PlCheck (MkCheckSpec CheckViolation v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], [])) (probeKeys st)
 -- a call of a stored relation's maintenance: run for its effect, after every change, under its plan's advice
-plStmtOf _ _ (MaintainCall _ st) = Done [PlRun st.sql (byPlan st.advice st.advised) NoCapture]
+plStmtOf _ _ _ _ _ _ _ (MaintainCall _ st) = Done ([PlRun st.sql (byPlan st.advice st.advised) NoCapture], [])
 -- a unique index's check of an insert runs right after its insert (in planInsert's order: before later inserts' foreign
 -- keys, which would otherwise see a silently skipped parent row and raise 23503 instead of 23505 on the unique index)
-plStmtOf _ _ (ExclusionCheck _ v st) =
-  mapOutcome (\pk => [PlCheck (MkCheckSpec RangeConflict v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))])
+plStmtOf _ _ _ _ _ _ _ (ExclusionCheck _ v st) =
+  mapOutcome (\pk => ([PlCheck (MkCheckSpec RangeConflict v.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], []))
     (probeKeys st)
-plStmtOf _ _ (UniqueCheck _ pr) =
-  mapOutcome (\pk => [PlCheck (MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan))])
+plStmtOf _ _ _ _ _ _ _ (UniqueCheck _ pr) =
+  mapOutcome (\pk => ([PlCheck (MkCheckSpec KeyConflict pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan))], []))
     (probeKeys pr.probe)
 
 ||| The body's checks the function runs itself, after every statement, each raising when its SELECT answers any row,
@@ -1614,17 +1687,6 @@ record RoleWrite (0 ev : Evidence) (k : Nat) where
   writer : RoleRef WriterRole
   reader : RoleRef ReadRole
 
-||| A write's commit-time law judge as the installation's objects need it: the function, each relation its probe reads, and
-||| the writer roles calling it (each needs USAGE on the internals schema holding it).
-record JudgedFn where
-  constructor MkJudgedFn
-  function : FunctionObj
-  reads : List QualName
-  ||| The relations whose rows its probe locks (a lock CTE, FOR SHARE or FOR KEY SHARE): PostgreSQL takes a row lock
-  ||| only for a role holding UPDATE on a column of the table, under its UPDATE policies.
-  locks : List QualName
-  callers : List (RoleRef WriterRole)
-
 -- A list of a vector's elements with the proof its length is the vector's.
 listOfVect : Vect n a -> (xs : List a ** length xs = n)
 listOfVect [] = ([] ** Refl)
@@ -1632,8 +1694,9 @@ listOfVect (x :: v) = let (xs ** prf) = listOfVect v in (x :: xs ** cong S prf)
 
 ||| Each commit-time probe of a write as its law's judge (Ddl.Function.mintJudge): a function of the body's parameters
 ||| (each `$k` of the probe as the write binds it: a sent argument's type, a split read's local's), owned by the internals
-||| role, reading every row of what the probe reads whatever the writer's view, answering the violating keys' texts; and
-||| the write's check calling it over its own parameters, refusing those keys with the law's SQLSTATE (23514) and name.
+||| role, reading every row of what the probe reads (local relations and imported law barrier views) whatever the
+||| writer's view, answering the violating keys' texts; and the write's check calling it over its own parameters,
+||| refusing those keys with the law's SQLSTATE (23514) and name.
 ||| No writer holds a grant for a law: the judge's reads are the internals role's (maintenanceObjects). A probe reading
 ||| no relation (a tuple law over the sent rows alone) reads nothing a view could hide, so the function runs it itself.
 judgesOf : {ar, args : Nat} -> {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> RootName -> AdviceMode -> JsonPath
@@ -1641,49 +1704,13 @@ judgesOf : {ar, args : Nat} -> {0 cat : Catalogue} -> {0 rp : RobustPlan cat} ->
         -> List (PlannedProbe {r} p ar) -> Outcome (List (FnCheck (installationEvidence rp) ar, List JudgedFn))
 judgesOf root advice at writers binds fps probes = traverseO one probes
   where
-    owner : RoleRef InternalsRole
-    owner = roleRef (MkRoleObj (spell (InternalsRole root)) InternalsRole ())
-    param : (Fin ar, BodyParam args) -> FnParam
-    param (k, FromArg i) = MkFnParam (spell (ParamName (cast (S (finToNat k))))) (index i fps).type
-    param (k, FromBundle _ _ ty) = MkFnParam (spell (ParamName (cast (S (finToNat k))))) ty
-    param (k, FromLocal ty) = MkFnParam (spell (ParamName (cast (S (finToNat k))))) ty
-    -- the judge's parameters: each body parameter it binds, at its type
-    judgeParams : List (Fin ar) -> List FnParam
-    judgeParams [] = []
-    judgeParams (k :: ks) = param (k, index k binds) :: judgeParams ks
-    judgeParamsLength : (ks : List (Fin ar)) -> length (judgeParams ks) = length ks
-    judgeParamsLength [] = Refl
-    judgeParamsLength (_ :: ks) = cong S (judgeParamsLength ks)
-    -- the judge's parameters beside its statement over them
-    judged : (ks : List (Fin ar)) -> SelectStmt (length ks) -> (ps : List FnParam ** SelectStmt (length ps))
-    judged ks v = (judgeParams ks ** replace {p = SelectStmt} (sym (judgeParamsLength ks)) v)
-    readsOf : PlannedProbe {r} p ar -> List QualName
-    readsOf pr = nub (concatMap (\o => case o.owner of { OwnRelation q _ => [q]; _ => [] }) pr.probe.occurrences)
-    locksOf : PlannedProbe {r} p ar -> List QualName
-    locksOf pr = nub (concatMap (\o => case (o.owner, o.lock) of
-                                         (_, Unlocked) => []
-                                         (OwnRelation q _, _) => [q]
-                                         _ => []) pr.probe.occurrences)
     one : PlannedProbe {r} p ar -> Outcome (FnCheck (installationEvidence rp) ar, List JudgedFn)
-    one pr = andThen (probeKeys pr.probe) $ \pk => case readsOf pr of
-     [] => Done (RunCheck (MkCheckSpec CheckViolation pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan)), [])
-     reads =>
-      -- the judge binds exactly the parameters its probe reads (Sql.Reparam), each at its place among them, so its arity
-      -- is its own statement's, never its write's
-      let used = paramsUsed pk.query in
-      case reparamSelect used pk.query of
-        Nothing => ice (Missed (LookupMember MParameter WholeInstallation))
-        Just v0 =>
-          let (ps ** v) = judged used v0 in
-          case decEq (length ps + 0 <= 100) True of
-            No _ => notYet at WriteOverParameterLimit
-            Yes fits =>
-              let content = contentOf JudgeFn (bytesFromUtf8 (render (judgeSql advice v0 pr.probe.advice pk.keys) ++ "\n"
-                              ++ joinBy "," (map (\q => printType q.type) ps)))
-                  name = spellIn (InternalsSchema root) (Content JudgeFn content)
-                  call = EFnCall (Installed (Named name)) (map EParam used) in
-              Done (JudgeCheck CheckViolation pr.violation.name call,
-                    [MkJudgedFn (mintJudge name ps fits owner v pr.probe.advice pk.keys writers advice) reads (locksOf pr) writers])
+    one pr = andThen (probeKeys pr.probe) $ \pk =>
+      case (probeLocalReads pr.probe, probeImportReads pr.probe) of
+        ([], []) => Done (RunCheck (MkCheckSpec CheckViolation pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan)), [])
+        _ =>
+          mapOutcome (\(call, jfn) => (JudgeCheck CheckViolation pr.violation.name call, [jfn]))
+            (mintJudgeStmt root advice at writers binds fps pr.probe pk)
 
 ||| A planned write lowered: one SECURITY DEFINER function a principal (owned by its writer role, callable by its read
 ||| role alone), its parameters the ones its caller sends (`p_k` for the statements' `$k`, one array a relation
@@ -1719,9 +1746,10 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
       andThen (traverseO (\st => withinLimits ir.at (stmtOfBody st.sql))
                  (map (.stmt) (writeSplitReads w) ++ map stmtOfPlanned sts ++ map (.probe) probes)) (\_ =>
       andThen (traverseO (\b => withinLimits ir.at (StmtSelect b.statement)) (writeReadBacks w)) (\_ =>
+      andThen (packWriteParams ir.at root env.speller ns (writeParams w) sent) (\pack =>
       -- a founding's keys are the rows its change added, read off the arrays the change's statement appends them to
-      andThen (traverseO (\st => andThen (captureFor st) (\cap => andThen (plStmtOf ir.at cap st) (\own =>
-                 mapOutcome (\(fs, es) => (changeOf st, own ++ fs, es)) (foundingFor {rp} cs env root addedArrays path (writeChanges ir) st)))) sts) (\parts =>
+      andThen (traverseO (\st => andThen (captureFor st) (\cap => andThen (plStmtOf {rp} root advice ir.at writers pack.binds pack.fnParams cap st) (\(own, fkJudges) =>
+                 mapOutcome (\(fs, es) => (changeOf st, own ++ fs, es, fkJudges)) (foundingFor {rp} cs env root addedArrays path (writeChanges ir) st)))) sts) (\parts =>
       andThen (checksOf sts) (\runChecks =>
       andThen (traverseO (gateSqlOf {ar = length (writeParams w)} root cr WriterClaims ir.at) ir.gates) (\gates =>
       andThen (admissionOf root cr ir.at ir.gates) (\adm =>
@@ -1735,15 +1763,14 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
           andThen (backsOf 1 (zip (writeReadBacks w) (writeReadBackWires u))) (\answered =>
           let backs = map snd answered
               outs = map fst answered in
-          andThen (refusalsOf {k = length members} cs (writeChanges ir) env sts probes (concatMap (\(_, _, es) => es) parts)) (\refusals =>
-          andThen (packWriteParams ir.at root env.speller ns (writeParams w) sent) (\pack =>
+          andThen (refusalsOf {k = length members} cs (writeChanges ir) env sts probes (concatMap (\(_, _, es, _) => es) parts)) (\refusals =>
           andThen (fillsOf {rp} (writeParams w) (writeSplitReads w)) (\(fills, filled) =>
           -- Each fill tagged by the stratum of the change it feeds: the first stratum's lead the function, a later
           -- stratum's run right before that stratum's first statement, after every statement of the strata before it.
           let tagged = zip (map (\s => stratumOfFill s.feeds) (writeSplitReads w)) (zip fills filled)
               leading = map snd (filter (\(k, _) => k == 0) tagged)
               later = map (\(k, (f, _)) => (k, f)) (filter (\(k, _) => k > 0) tagged)
-              body = placed 0 later (map (\(c, ps, _) => (c, ps)) parts) in
+              body = placed 0 later (map (\(c, ps, _, _) => (c, ps)) parts) in
           -- The leading fills run before the lock statement where the plan locks right after them (a lock key may
           -- read their rows), else first after it.
           andThen (case lockPlacementOf rp (writeProgramIx w) of
@@ -1758,6 +1785,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
                      Left _ => ice (Rejected KeyFromMixedSources (SubjectDecl path))) (\footprint =>
           andThen (judgesOf root advice ir.at writers pack.binds pack.fnParams probes) (\judged =>
           let checks = map RunCheck runChecks ++ map fst judged
+              allJudges = concatMap (\(_, _, _, js) => js) parts ++ concatMap snd judged
               sentTypes = sentTypesOf env.speller ns sent
               bundledWriters = if isNil pack.bundles then [] else writers in
           andThen (traverseO (perRole members rps sentTypes pack gates before stmts checks outs lock) (neToList (writeProofs w))) (\calls =>
@@ -1769,9 +1797,9 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
                 mapOutcome (\roles =>
                   (MkProgramSpec path (writeRef w).digest path.declName.name.userNameText members
                      (map (\b => (b.readKey, Array (Record (b.output ++ childWires b.children)))) backs) Columns varlenaMax
-                     (WriteCase refusals backs footprint arms roles) Ungated adm, map (.object) calls, concatMap snd judged, pack.bundles, bundledWriters))
+                     (WriteCase refusals backs footprint arms roles) Ungated adm, map (.object) calls, allJudges, pack.bundles, bundledWriters))
                   (rolesMap (map (\c => (c.principal, c.call)) calls))
-              LoadMode => mapOutcome (\(s, os) => (s, os, concatMap snd judged, pack.bundles, bundledWriters)) (loadOf pack.layout members refusals footprint arms calls adm)))))))))))))))))))))
+              LoadMode => mapOutcome (\(s, os) => (s, os, allJudges, pack.bundles, bundledWriters)) (loadOf pack.layout members refusals footprint arms calls adm)))))))))))))))))))))
   where
     -- the writer roles of the principals the write serves: the callers of its judges
     writers : List (RoleRef WriterRole)
@@ -2158,9 +2186,10 @@ maintenanceObjects : (cs : CheckedSchema) -> RootName -> CatalogRender (rosterOf
 maintenanceObjects cs root cr authority prior fns judges =
   andThen (traverseO objectsOf fns) $ \per =>
   andThen (traverseO reading (nub (concatMap (.reads) merged))) $ \judging =>
+  andThen (traverseO readingImport (nub (concatMap (.importReads) merged))) $ \impJudging =>
   andThen (traverseO locking (nub (concatMap (.locks) merged))) $ \locked =>
   Done (map (DbFunction . (.function)) fns ++ map (DbFunction . (.function)) merged
-          ++ once (map keyOf prior) (concat per ++ concat judging ++ concat locked ++ judgeCallers))
+          ++ once (map keyOf prior) (concat per ++ concat judging ++ concat impJudging ++ concat locked ++ judgeCallers))
   where
     -- A judge is named by its content (its query, advice and parameter types), so two writes checking one law over
     -- the same probe mint one function: created once, EXECUTE to every write's writer role, reading and locking what
@@ -2169,12 +2198,12 @@ maintenanceObjects cs root cr authority prior fns judges =
     mergeJudge a b =
       let callers = nubBy (\x, y => roleIdent x == roleIdent y) (a.callers ++ b.callers) in
       MkJudgedFn (calledAlsoBy (map roleIdent callers) a.function)
-        (nub (a.reads ++ b.reads)) (nub (a.locks ++ b.locks)) callers
+        (nub (a.reads ++ b.reads)) (nub (a.importReads ++ b.importReads)) (nub (a.locks ++ b.locks)) callers
 
     insertJudge : List JudgedFn -> JudgedFn -> List JudgedFn
     insertJudge [] j =
       let callers = nubBy (\x, y => roleIdent x == roleIdent y) j.callers in
-      [MkJudgedFn (calledAlsoBy (map roleIdent callers) j.function) (nub j.reads) (nub j.locks) callers]
+      [MkJudgedFn (calledAlsoBy (map roleIdent callers) j.function) (nub j.reads) (nub j.importReads) (nub j.locks) callers]
     insertJudge (k :: ks) j =
       if fnName k.function == fnName j.function
         then mergeJudge k j :: ks
@@ -2209,6 +2238,13 @@ maintenanceObjects cs root cr authority prior fns judges =
       andThen (policyName q MaintainSelect) $ \n =>
       Done (DbGrant InternalsRole (GrantUsage t.schema owner) :: map (\c => DbGrant InternalsRole (GrantSelect t c owner)) cols
             ++ (if governed t then [DbRlsPolicy (MkRlsPolicyObj n t ForSelect InternalsRole InternalsCommand owner (SelectUsing yes))] else []))
+    -- An imported relation read by a law judge through its consumer law barrier view in ImportsSchema: the internals
+    -- role holds USAGE on ImportsSchema and column-level SELECT on the barrier view (Ddl.Print wraps GrantSelect in
+    -- actingFor <root>__importer automatically).
+    readingImport : (QualName, QualIdent) -> Outcome (List (DbObject ev))
+    readingImport (q, v) =
+      andThen (columnsOf q) $ \(_, cols) =>
+      Done (DbGrant InternalsRole (GrantUsage v.schema owner) :: map (\c => DbGrant InternalsRole (GrantSelect v c owner)) cols)
     -- a relation a judge's probe locks rows of: UPDATE on its first column (PostgreSQL's privilege for a row lock) and,
     -- where row security governs it, the internals role's UPDATE policy over every row (a row lock reads under the
     -- UPDATE policies too), so no caller's view hides a parent row from its law
@@ -2974,7 +3010,7 @@ importViewsOf cs b =
     one : ImportContract -> Outcome (QualName, ImportBarriers)
     one k = let vs = barrierViews k in
         mapOutcome (\plan => (contractRelation k, MkImportBarriers (identNameText (contractPublisher k)) (contractPublication k)
-                  (mapFromList (map (\(u ** v) => (identNameText u, barrierViewName v)) vs)) plan)) (planOf k)
+                  (mapFromList (map (\(u ** v) => (identNameText u, barrierViewName v)) vs)) (contractLawView k) plan)) (planOf k)
 
 ||| The front half of an installation's lowering, each part derived once: its imports' views, its constraint plans,
 ||| storage, access proofs, spelling and planned catalogue, handed to `k`.

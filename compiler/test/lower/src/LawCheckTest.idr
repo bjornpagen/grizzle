@@ -8,6 +8,7 @@ import Data.List
 import Data.String
 import System
 import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
 import Grizzle.PgAxiom
 import Grizzle.Types
 import Grizzle.Name
@@ -276,7 +277,7 @@ runChecks pg =
     let ls = installationLogical ci
         root = schemaRoot (envOf (schemaOf ls)) in
     andThen (baseRender (schemaOf ls) (sqlNamesOf root (installationCodebook ci))) (\rd =>
-      lawChecks ls rd))
+      lawChecks ls rd emptyMap))
 
 assertions : List LawCheck -> List (String, Bool)
 assertions cs =

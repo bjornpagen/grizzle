@@ -1615,6 +1615,30 @@ addTests {r} rm inp lf base sizes n occOf columnsOf predBase relBase tests =
               else []
       Missing => []
 
+    -- Columns of inner atom `j` (at stack position `own0 + j`) bound by an equality in `cs` against an expression
+    -- reading no column of atom `j` itself, beside any other inner atoms (at or above `own0`) that expression reads.
+    boundOfInner : {0 ctx' : List (Heading r)} -> Stack -> Nat -> Nat -> List (Expr {r} ctx' TyBool) -> List (Bits32, List Nat)
+    boundOfInner st' own0 j = concatMap one
+      where
+        me : Nat
+        me = own0 + j
+        ownCol : {0 ty : ScalarTy r} -> Expr {r} ctx' ty -> List Bits32
+        ownCol (ECol rw cl) =
+          let rr = rowPos rw in
+          if rr < st'.depth && minus st'.depth (S rr) == me then [cast (colPos cl)] else []
+        ownCol (EApply (FnAtBase _ _ _) (ArgCons x ArgNil)) = ownCol x
+        ownCol _ = []
+        side : {0 ty : ScalarTy r} -> Expr {r} ctx' ty -> Expr {r} ctx' ty -> List (Bits32, List Nat)
+        side x y =
+          let ys = atomsReadBy st'.depth (exprMask y) in
+          if elem me ys then []
+          else let extra = map st'.relAt (filter (>= own0) ys) in
+               map (\c => (c, extra)) (ownCol x)
+        one : Expr {r} ctx' TyBool -> List (Bits32, List Nat)
+        one e = case equalityRead e of
+          EqualityOf a b => side a b ++ side b a
+          NotAnEquality => []
+
     -- A conjunct over two or more of the test's atoms (positions from `own0`) and nothing else, as an inner edge among
     -- them: its last atom on the right, the others on the left, an equality of two of their columns its key.
     innerEdge : Stack -> Nat -> Expr {r} ctx TyBool -> List (DraftEdge {r})
@@ -1715,26 +1739,56 @@ addTests {r} rm inp lf base sizes n occOf columnsOf predBase relBase tests =
               -- a let's rows reading none of the region's: its statement fence is read by a region relation only
               InnerLet _ _ => Left (FormNotPlanned ExistenceOverOtherTerm)
 
-          -- one region relation per atom j, read by its planned seeks (a relation's) or its rows (a parameter's)
-          ownRel : RegionSize -> List Nat -> (Nat -> List Bits32 -> Bool) -> (Nat, SomeRead r) -> Either PlanRefusal (DraftRel {r} ip lf.count)
-          ownRel sz left filtered (j, MkSomeRead (InnerTable rel h)) =
+          -- one region relation per atom j, read by its planned seeks (a relation's), its import barrier view (an
+          -- imported relation's), or its rows (a parameter's)
+          ownRel : Stack -> RegionSize -> List Nat -> (Nat -> List Bits32 -> Bool) -> (Nat, SomeRead r) -> Either PlanRefusal (DraftRel {r} ip lf.count)
+          ownRel st' sz left filtered (j, MkSomeRead (InnerTable rel h)) =
             let occ = occOf (nx.occ + j)
                 cols = map (\a => catAttribute inp.catalogue a.attributeName) h.attributes in
-            case sized (sz.seekRows j) of
-              Left why => Left why
-              Right visits => case tableAccesses inp (base + t.region) j visits left (nx.rel +) (nx.rel + j) rel occ (filtered j) [] SortAsc of
-                Left why => Left why
-                Right [] => Left (SeekNotPlanned (nx.occ + j))
-                Right (a :: as) => Right (MkDraftRel (TableRel occ rel (catTable inp.catalogue rel)) h (map (\c => (occ, c)) cols) (MkNonEmpty a as))
-          ownRel sz _ _ (j, MkSomeRead (InnerRows param h)) =
+            case lookupMap rel inp.imports of
+              Found impTarget =>
+                case sized (sz.seekRows j) of
+                  Left why => Left why
+                  Right visits =>
+                    let bindings = boundOfInner st' st.depth j t.conj
+                        draft : List Nat -> List Bits32 -> ImportRead rel -> Either PlanRefusal (DraftRel {r} ip lf.count)
+                        draft needs boundCs rd = Right (MkDraftRel (ImportView occ rel impTarget.view rd) h (map (\c => (occ, c)) cols)
+                                                         (MkNonEmpty (MkDraftAccess ViewScan needs (visits boundCs) []) [])) in
+                    case impTarget.plan of
+                      SeeksKey ix keyCols => case keyCols of
+                        c :: _ => case filter (\(col, _) => col == c) bindings of
+                          ((_, extra) :: _) => draft (nub (left ++ extra)) (map fst bindings) (KeyedImport ix)
+                          [] => case scanDecision inp.scans rel of
+                            Declared declared => draft left [] (WholeImport declared)
+                            Undeclared => Left (SeekNotPlanned (nx.occ + j))
+                        [] => case scanDecision inp.scans rel of
+                          Declared declared => draft left [] (WholeImport declared)
+                          Undeclared => Left (SeekNotPlanned (nx.occ + j))
+                      SeeksDerived wholeAdvice prefixes =>
+                        let boundCols = map fst bindings in
+                        case last' (filter (\p => all (\c => elem c boundCols) p.columns) prefixes) of
+                          Just p =>
+                            let extra = concatMap snd (filter (\(col, _) => elem col p.columns) bindings) in
+                            draft (nub (left ++ extra)) p.columns (KeyedDerivedImport p.advice)
+                          Nothing => case scanDecision inp.scans rel of
+                            Declared declared => draft left [] (DerivedImport wholeAdvice declared)
+                            Undeclared => Left (SeekNotPlanned (nx.occ + j))
+              Missing =>
+                case sized (sz.seekRows j) of
+                  Left why => Left why
+                  Right visits => case tableAccesses inp (base + t.region) j visits left (nx.rel +) (nx.rel + j) rel occ (filtered j) [] SortAsc of
+                    Left why => Left why
+                    Right [] => Left (SeekNotPlanned (nx.occ + j))
+                    Right (a :: as) => Right (MkDraftRel (TableRel occ rel (catTable inp.catalogue rel)) h (map (\c => (occ, c)) cols) (MkNonEmpty a as))
+          ownRel _ sz _ _ (j, MkSomeRead (InnerRows param h)) =
             map (arraysRel inp.catalogue (occOf (nx.occ + j)) h (OfRows param) (\st0 => st0.stmtRowsParam (rowsKey param) h))
                 (sized (sz.atomRows j))
           -- a values list: its constants, at most as many rows as it lists
-          ownRel _ _ _ (j, MkSomeRead (InnerValues h rows)) =
+          ownRel _ _ _ _ (j, MkSomeRead (InnerValues h rows)) =
             Right (arraysRel inp.catalogue (occOf (nx.occ + j)) h OfConstants (\_ => valuesArrays inp.catalogue h rows) (atMost (length rows)))
 
           -- a let's rows: its statement fence (letFences, at this atom's occurrence), read whole once
-          ownRel sz _ _ (j, MkSomeRead (InnerLet _ h)) = case (fenceReadBy (nx.occ + j) lf.readBy, sized (sz.atomRows j)) of
+          ownRel _ sz _ _ (j, MkSomeRead (InnerLet _ h)) = case (fenceReadBy (nx.occ + j) lf.readBy, sized (sz.atomRows j)) of
             (Found f, Right visits) =>
               let tf = teleAt lf.fences f in
               Right (MkDraftRel (FencedRel (sigOf tf.item) f) h tf.item.exposes (MkNonEmpty (MkDraftAccess FencedScan [] visits []) []))
@@ -1765,7 +1819,7 @@ addTests {r} rm inp lf base sizes n occOf columnsOf predBase relBase tests =
                          (MustExist, [_], [], GT) => JoinSemi
                          (MustExist, [_], [], _) => JoinInner
                          (other, _, _, _) => testJoin other in
-            case traverseE (ownRel sz left filtered) (zip (natsBelow k) reads) of
+            case traverseE (ownRel st' sz left filtered) (zip (natsBelow k) reads) of
               Left why => Left why
               Right rels =>
                   let right = nx.rel ::: map (S nx.rel +) (natsBelow (minus nx2.rel (S nx.rel)))

@@ -659,13 +659,22 @@ record Prepared where
   retaining : Bool -> List InstallationContract
   goal : Bool -> Committed -> List (DbObject Grizzle.Lower.Locks.bundleEvidence) -> List LawCheck -> Target Grizzle.Lower.Locks.bundleEvidence
 
+-- Each imported relation of `root` read by a law, mapped to its consumer law barrier view.
+lawImportViewsOf : RootName -> List ImportContract -> TotalMap QualName QualIdent
+lawImportViewsOf root contracts =
+  mapFromList (concatMap (\k => if contractConsumer k == root
+                                  then case contractLawView k of
+                                         Just v => [(contractRelation k, v)]
+                                         Nothing => []
+                                  else []) contracts)
+
 -- The laws no FOREIGN KEY checks that a checked installation holds, each as its check (Lower.LawCheck), its tables
--- spelled as the installation spells them under its codebook and any non-stored derived side expanded from its logical
--- definition.
-lawsOf : RootName -> Codebook -> CheckedInstallation -> Outcome (List LawCheck)
-lawsOf root book c =
+-- spelled as the installation spells them under its codebook, any non-stored derived side expanded from its logical
+-- definition, and any imported relation read through its consumer law barrier view.
+lawsOf : RootName -> Codebook -> List ImportContract -> CheckedInstallation -> Outcome (List LawCheck)
+lawsOf root book contracts c =
   let ls = installationLogical c in
-  andThen (baseRender (schemaOf ls) (sqlNamesOf root book)) (\render => lawChecks ls render)
+  andThen (baseRender (schemaOf ls) (sqlNamesOf root book)) (\render => lawChecks ls render (lawImportViewsOf root contracts))
 
 -- An installation's part prepared, from its one check and its one lowering under the current bundle: its target is the
 -- objects its lowering installs (each write function under its own plan, carried to the bundle's evidence) and its
@@ -676,7 +685,7 @@ preparedOf b ks k@(MkChecked i prev c _ origin) =
   let root = schemaRoot (envOf (installationSchema c)) in
   -- every refusal of a node den added (a lowering's, a law check's) stands at its flow, as a check's and generate's do
   fromOrigin origin (andThen (lower i.installer i.advice c ks) (\lp =>
-  andThen (lawsOf root (installationCodebook c) c) (\laws =>
+  andThen (lawsOf root (installationCodebook c) (bundleContracts b) c) (\laws =>
   andThen (publishedObjects root (installationSchema c) (loweredDerivedSources lp) (bundleContracts b) (bundleReferences b)) (\crossing =>
   case map (\l => MkMember (catalogName l.login.name) l.login.contractId) (loweredLogins lp) of
     [] => refuseNotYet [] MigrationWithoutLoginContract
@@ -793,7 +802,7 @@ heldOf pg contract ps = case concatMap installed ps of
            -> Outcome (Publisher, (RootName, (Committed, List LawCheck), (List RootName, List (DbObject Grizzle.Lower.Locks.bundleEvidence))))
     planned b0 readBy ks (i, (r, h, c)) = let s = chainCurrent h in case lower i.installer (snapshotAdviceMode s) c ks of
       Done lp =>
-        andThen (lawsOf r (snapshotCodebook s) c) (\laws =>
+        andThen (lawsOf r (snapshotCodebook s) (bundleContracts b0) c) (\laws =>
         let prevMap = case chainPrevious h of
               Fresh => emptyMap {k = ObjKey} {v = ()}
               Installed p => mapFromList (map (\o => (o.key, ())) (snapshotObjects p))
@@ -962,7 +971,7 @@ crossed pg x = case readSnapshot x.snapshot of
       let ls = installationLogical c in
       andThen (checkStamps (schemaOf ls)) (\stamps =>
       andThen (baseRender (schemaOf ls) (sqlNamesOf (snapshotRoot s) (snapshotCodebook s))) (\render =>
-      andThen (lawChecks ls render) (\laws =>
+      andThen (lawChecks ls render emptyMap) (\laws =>
       andThen (variantLayouts (schemaOf ls) (snapshotCodebook s) render) (\layouts =>
       Done (case seedsOf layouts (snapshotRoot s) (schemaOf ls) stamps of
               Left rs => Left rs

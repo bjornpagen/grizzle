@@ -342,12 +342,12 @@ headingVal : HeadingOf {r} h -> Heading r
 headingVal (MkHeadingOf hd) = hd
 
 atomsToFrom : (s : CheckedSchema) -> {0 renv : List (Heading (rosterOf (envOf s)))} -> {0 cenv : List (Heading (rosterOf (envOf s)))} -> {0 out : List (Heading (rosterOf (envOf s)))}
-           -> CatalogRender (rosterOf (envOf s)) -> JsonPath
+           -> CatalogRender (rosterOf (envOf s)) -> TotalMap QualName QualIdent -> JsonPath
            -> List LetSource -> List RowCols -> Nat -> Atoms {r = rosterOf (envOf s)} renv cenv out
            -> Outcome (List (FromItem 0), List RowCols, List QualIdent, Nat)
-atomsToFrom _ _ _ _ rows next AtomsNil = Done ([], rows, [], next)
-atomsToFrom s render at lets rows next (AtomsSnoc rest atom) =
-  andThen (atomsToFrom s render at lets rows next rest) (\(froms1, rowEnv1, reads1, n1) =>
+atomsToFrom _ _ _ _ _ rows next AtomsNil = Done ([], rows, [], next)
+atomsToFrom s render importViews at lets rows next (AtomsSnoc rest atom) =
+  andThen (atomsToFrom s render importViews at lets rows next rest) (\(froms1, rowEnv1, reads1, n1) =>
   let al = render.catAlias n1
       n2 = S n1 in
   andThen (oneAtom al atom) (\(item, rowFn, reads2) =>
@@ -357,7 +357,9 @@ atomsToFrom s render at lets rows next (AtomsSnoc rest atom) =
            -> SqlIdent -> Atom {r = rosterOf (envOf s)} renv' cenv' ah -> Outcome (FromItem 0, RowCols, List QualIdent)
     oneAtom al (AtomRel (MkRelRef q ah _ _)) = case relationNamed s q of
       Found rel => case definition s rel of
-        ImportedFrom _ => Refused (neSingleton (MkRefusal (InDescription at) (NotImplemented ConstraintSideOverImported)))
+        ImportedFrom _ => case lookupMap q importViews of
+          Found v => Done (FromTable (Named v) al, aliasRow render al ah, [v])
+          Missing => Refused (neSingleton (MkRefusal (InDescription at) (NotImplemented ConstraintSideOverImported)))
         _ => let t = render.catTable q in
              Done (FromTable (Named t) al, aliasRow render al ah, [t])
       Missing => Internal (MkIce InLowerProgram (Missed (LookupDecl (MkDeclPath DeclRelation q))))
@@ -373,8 +375,8 @@ atomsToFrom s render at lets rows next (AtomsSnoc rest atom) =
       Internal (MkIce InLowerProgram (Missed (LookupMember MParameter WholeInstallation)))
     oneAtom _ (AtomCall fn _ _) =
       Refused (neSingleton (MkRefusal (InDescription at) (NotImplemented (CallRead fn))))
-atomsToFrom s render at lets rows next (AtomsBuiltin rest b _) =
-  andThen (atomsToFrom s render at lets rows next rest) (\(froms1, rowEnv1, reads1, n1) =>
+atomsToFrom s render importViews at lets rows next (AtomsBuiltin rest b _) =
+  andThen (atomsToFrom s render importViews at lets rows next rest) (\(froms1, rowEnv1, reads1, n1) =>
   let bh = headingVal (builtinHeadingOf b)
       al = render.catAlias n1
       rd = MkSqlRender render (stmtSpelling render rowEnv1) in
@@ -383,13 +385,13 @@ atomsToFrom s render at lets rows next (AtomsBuiltin rest b _) =
 
 mutual
   -- Lower a closed or correlated logical `Rel` (with all `AtomDerived` already bound via `bindDerivedReads`) into a
-  -- SQL `SelectStmt 0`, collecting the exact list of physical tables read.
+  -- SQL `SelectStmt 0`, collecting the exact list of physical tables (and consumer law barrier views) read.
   relToSelect : (s : CheckedSchema) -> {0 renv, cenv : List (Heading (rosterOf (envOf s)))} -> {0 h : Heading (rosterOf (envOf s))}
-             -> CatalogRender (rosterOf (envOf s)) -> JsonPath
+             -> CatalogRender (rosterOf (envOf s)) -> TotalMap QualName QualIdent -> JsonPath
              -> List LetSource -> List RowCols -> Nat -> Rel {r = rosterOf (envOf s)} renv cenv h
              -> Outcome (SelectStmt 0, List QualIdent, Nat)
-  relToSelect s render at lets rows next (Join hd atoms sel p sb _) =
-    andThen (atomsToFrom s render at lets rows next atoms) (\(froms, rowEnv, reads, n1) =>
+  relToSelect s render importViews at lets rows next (Join hd atoms sel p sb _) =
+    andThen (atomsToFrom s render importViews at lets rows next atoms) (\(froms, rowEnv, reads, n1) =>
     let rd = MkSqlRender render (stmtSpelling render rowEnv)
         distinct = case (sb, froms) of
           (SetHead, _ :: _) => SelectDistinctAll
@@ -398,10 +400,10 @@ mutual
     mapOutcome (\ps =>
       (MkSelectStmt [] (BodySingle (MkSelectCore distinct (items1Of ps) froms (whereOf (map Holds selSql)) [] NoHaving)) [] NoLimit NoOffset, reads, n1))
       (projItems render rd hd.attributes p)))
-  relToSelect s render at lets rows next (GroupBy hd input g _) =
+  relToSelect s render importViews at lets rows next (GroupBy hd input g _) =
     case headingOfRel input of
       MkHeadingOf lh =>
-        andThen (relToSelect s render at lets rows next input) (\(inStmt, reads, n1) =>
+        andThen (relToSelect s render importViews at lets rows next input) (\(inStmt, reads, n1) =>
         let al = render.catAlias n1
             rd = MkSqlRender render (stmtSpelling render (aliasRow render al lh :: rows))
             keyed = hasGroupKey g
@@ -415,10 +417,10 @@ mutual
                   (_ :: _) => NoHaving in
           (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (items1Of selItems) [FromSubquery (latOf input) inStmt al] NoWhere grpExprs having)) [] NoLimit NoOffset, reads, S n1))
           (groupItems s render rd nonEmpty hd.attributes g))
-  relToSelect s render at lets rows next (OrderLimit input spec _) =
+  relToSelect s render importViews at lets rows next (OrderLimit input spec _) =
     case headingOfRel input of
       MkHeadingOf ih =>
-        andThen (relToSelect s render at lets rows next input) (\(inStmt, reads, n1) =>
+        andThen (relToSelect s render importViews at lets rows next input) (\(inStmt, reads, n1) =>
         let al = render.catAlias n1
             ordRd = MkSqlRender render (stmtSpelling render (aliasRow render al ih :: rows))
             limRd = MkSqlRender render (stmtSpelling render rows)
@@ -427,36 +429,36 @@ mutual
         mapOutcome (\lim =>
           (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (aliasItems render al ih) [FromSubquery (latOf input) inStmt al] NoWhere [] NoHaving)) ordItems lim NoOffset, reads, S n1))
           (limitOf limRd (specLimit spec))))
-  relToSelect s render at lets rows next (FacetUnion a b rest _) =
+  relToSelect s render importViews at lets rows next (FacetUnion a b rest _) =
     case headingOfRel a of
       MkHeadingOf uh =>
-        andThen (relToSelect s render at lets rows next a) (\(sa, ra, n1) =>
+        andThen (relToSelect s render importViews at lets rows next a) (\(sa, ra, n1) =>
         let (ca, n2) = asCore render uh (latOf a) sa n1 in
-        andThen (relToSelect s render at lets rows n2 b) (\(sb, rb, n3) =>
+        andThen (relToSelect s render importViews at lets rows n2 b) (\(sb, rb, n3) =>
         let (cb, n4) = asCore render uh (latOf b) sb n3 in
         mapOutcome (\(cs, rRest, n5) =>
           (MkSelectStmt [] (BodyUnion UnionDistinct ca (cb ::: cs)) [] NoLimit NoOffset, ra ++ rb ++ rRest, n5))
-          (armsToCores s render at uh lets rows n4 rest)))
-  relToSelect _ _ at _ _ _ (Fix _ _ _) =
+          (armsToCores s render importViews at uh lets rows n4 rest)))
+  relToSelect _ _ _ at _ _ _ (Fix _ _ _) =
     Refused (neSingleton (MkRefusal (InDescription at) (NotImplemented RecursiveRulePlanned)))
-  relToSelect s render at lets rows next (Let bound body _) =
-    andThen (relToSelect s render at lets rows next bound) (\(bStmt, bReads, n1) =>
+  relToSelect s render importViews at lets rows next (Let bound body _) =
+    andThen (relToSelect s render importViews at lets rows next bound) (\(bStmt, bReads, n1) =>
       if maskIsEmpty (relMask bound)
         then
           let cteName = render.catAlias n1 in
           mapOutcome (\(MkSelectStmt ctes b os l o, yReads, n2) =>
             (MkSelectStmt (MkCte cteName [] CteDefault (BodySelect bStmt) :: ctes) b os l o, bReads ++ yReads, n2))
-            (relToSelect s render at (CteSource cteName :: lets) rows (S n1) body)
+            (relToSelect s render importViews at (CteSource cteName :: lets) rows (S n1) body)
         else
           mapOutcome (\(yStmt, yReads, n2) => (yStmt, bReads ++ yReads, n2))
-            (relToSelect s render at (InlineSource bStmt :: lets) rows n1 body))
-  relToSelect s render at lets rows next (DJoin _ left right out _) =
+            (relToSelect s render importViews at (InlineSource bStmt :: lets) rows n1 body))
+  relToSelect s render importViews at lets rows next (DJoin _ left right out _) =
     case (headingOfRel left, headingOfRel right) of
       (MkHeadingOf lh, MkHeadingOf rh) =>
-        andThen (relToSelect s render at lets rows next left) (\(lStmt, lReads, n1) =>
+        andThen (relToSelect s render importViews at lets rows next left) (\(lStmt, lReads, n1) =>
         let la = render.catAlias n1
             rowsL = aliasRow render la lh :: rows in
-        andThen (relToSelect s render at lets rowsL (S n1) right) (\(rStmt, rReads, n2) =>
+        andThen (relToSelect s render importViews at lets rowsL (S n1) right) (\(rStmt, rReads, n2) =>
         let lFrom = FromSubquery (latOf left) lStmt la in
         case out of
           SemiOut =>
@@ -484,15 +486,15 @@ mutual
               (projItems render rd hd.attributes p)))
 
   armsToCores : (s : CheckedSchema) -> {0 renv, cenv : List (Heading (rosterOf (envOf s)))} -> {0 h : Heading (rosterOf (envOf s))}
-             -> CatalogRender (rosterOf (envOf s)) -> JsonPath -> Heading (rosterOf (envOf s))
+             -> CatalogRender (rosterOf (envOf s)) -> TotalMap QualName QualIdent -> JsonPath -> Heading (rosterOf (envOf s))
              -> List LetSource -> List RowCols -> Nat -> List (Rel {r = rosterOf (envOf s)} renv cenv h)
              -> Outcome (List (SelectCore 0), List QualIdent, Nat)
-  armsToCores _ _ _ _ _ _ next [] = Done ([], [], next)
-  armsToCores s render at uh lets rows next (x :: xs) =
-    andThen (relToSelect s render at lets rows next x) (\(sx, rx, n1) =>
+  armsToCores _ _ _ _ _ _ _ next [] = Done ([], [], next)
+  armsToCores s render importViews at uh lets rows next (x :: xs) =
+    andThen (relToSelect s render importViews at lets rows next x) (\(sx, rx, n1) =>
     let (cx, n2) = asCore render uh (latOf x) sx n1 in
     mapOutcome (\(cxs, rxs, n3) => (cx :: cxs, rx ++ rxs, n3))
-      (armsToCores s render at uh lets rows n2 xs))
+      (armsToCores s render importViews at uh lets rows n2 xs))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Law side resolution and check construction
@@ -514,9 +516,9 @@ record LoweredSide where
   fromSql : Sql
   nextAlias : Nat
 
-lowerSide : (ls : LogicalSet) -> Definitions (SetRoster ls) -> CatalogRender (SetRoster ls) -> JsonPath
+lowerSide : (ls : LogicalSet) -> Definitions (SetRoster ls) -> CatalogRender (SetRoster ls) -> TotalMap QualName QualIdent -> JsonPath
          -> (r : Decl (envOf (schemaOf ls)) KRelation) -> SqlIdent -> Nat -> Outcome LoweredSide
-lowerSide ls defs render at r alias next =
+lowerSide ls defs render importViews at r alias next =
   let q = declName (envOf (schemaOf ls)) r
       t = render.catTable q in
   case definition (schemaOf ls) r of
@@ -525,22 +527,24 @@ lowerSide ls defs render at r alias next =
       Found (Computed _) => derivedFrom q t
       Found (Elided _) => derivedFrom q t
       Missing => Internal (MkIce InLowerProgram (Disagreed StorageUndecided (SubjectDecl (declPath (envOf (schemaOf ls)) r))))
-    ImportedFrom _ => Refused (neSingleton (MkRefusal (InDescription at) (NotImplemented ConstraintSideOverImported)))
+    ImportedFrom _ => case lookupMap q importViews of
+      Found v => Done (MkLoweredSide (PhysicalSide v) (qual v <~> ident alias) next)
+      Missing => Refused (neSingleton (MkRefusal (InDescription at) (NotImplemented ConstraintSideOverImported)))
     BaseInsertOnly _ => Done (MkLoweredSide (PhysicalSide t) (qual t <~> ident alias) next)
     BaseMutable _ _ => Done (MkLoweredSide (PhysicalSide t) (qual t <~> ident alias) next)
   where
     derivedFrom : QualName -> QualIdent -> Outcome LoweredSide
     derivedFrom q t = case lookupMap q defs of
       Found def =>
-        andThen (relToSelect (schemaOf ls) render at [] [] next (bindDerivedReads defs def.defBody)) (\(stmt, reads, next') =>
+        andThen (relToSelect (schemaOf ls) render importViews at [] [] next (bindDerivedReads defs def.defBody)) (\(stmt, reads, next') =>
           Done (MkLoweredSide (DerivedSide t (nub reads)) (parens (selectSql stmt) <~> kw KAs <~> ident alias) next'))
       Missing => Internal (MkIce InLowerProgram (Missed (LookupDecl (declPath (envOf (schemaOf ls)) r))))
 
 -- One law's check, its sides typed (a native inclusion's both name every row) and each side resolved to either its
--- physical table or its expanded derived definition.
-checkOf : (ls : LogicalSet) -> Definitions (SetRoster ls) -> CatalogRender (SetRoster ls)
+-- physical table, imported law barrier view, or expanded derived definition.
+checkOf : (ls : LogicalSet) -> Definitions (SetRoster ls) -> CatalogRender (SetRoster ls) -> TotalMap QualName QualIdent
        -> SetWiseCheck (schemaOf ls) -> Outcome LawCheck
-checkOf ls defs render k =
+checkOf ls defs render importViews k =
   let c = checkChild k
       p = checkParent k
       at = declAt (envOf (schemaOf ls)) (checkPath k)
@@ -557,8 +561,8 @@ checkOf ls defs render k =
       typed = case inclusionSides ls (declPath (envOf (schemaOf ls)) (checkPath k)) (checkLaw k) of
                 Found t => t
                 Missing => MkInclusionSidesIR (heading (envOf (schemaOf ls)) c) EveryRowIR (heading (envOf (schemaOf ls)) p) EveryRowIR in
-  andThen (lowerSide ls defs render at c ca 2) (\lc =>
-  andThen (if onOwnKey then Done lc else lowerSide ls defs render at p pa lc.nextAlias) (\lp =>
+  andThen (lowerSide ls defs render importViews at c ca 2) (\lc =>
+  andThen (if onOwnKey then Done lc else lowerSide ls defs render importViews at p pa lc.nextAlias) (\lp =>
   andThen (constraintIdent (schemaOf ls) (checkPath k)) (\name =>
   andThen (gatherAll (pairOf (schemaOf ls) render c p ca pa) (neToList (probePairs k))) (\pairs =>
   andThen (sideSql render ca typed.childHeading typed.childRows) (\childSel =>
@@ -577,13 +581,13 @@ checkOf ls defs render k =
 -- One probed tuple constraint over a derived relation (Check.Catalogue's ProbedTupleOf, Logical.DerivedCheck's
 -- derivedTupleChecks): neither Computed/Elided nor Stored derived relations carry a PostgreSQL table CHECK for it,
 -- so migrations over populated tables and crossings check that no row of the derived relation breaks its predicate.
-derivedTupleCheckOf : (ls : LogicalSet) -> Definitions (SetRoster ls) -> CatalogRender (SetRoster ls)
+derivedTupleCheckOf : (ls : LogicalSet) -> Definitions (SetRoster ls) -> CatalogRender (SetRoster ls) -> TotalMap QualName QualIdent
                    -> DerivedTupleCheck (schemaOf ls) -> Outcome LawCheck
-derivedTupleCheckOf ls defs render dc =
+derivedTupleCheckOf ls defs render importViews dc =
   let k = tupleCheckPath dc
       at = declAt (envOf (schemaOf ls)) k
       ca = render.catAlias 0 in
-  andThen (lowerSide ls defs render at (tupleCheckRelation dc) ca 1) (\lc =>
+  andThen (lowerSide ls defs render importViews at (tupleCheckRelation dc) ca 1) (\lc =>
   andThen (constraintIdent (schemaOf ls) k) (\name =>
   mapOutcome (\pred =>
     let broken = kw KNot <~> parens (exprOf {p = 0} pred)
@@ -597,13 +601,13 @@ derivedTupleCheckOf ls defs render dc =
 -- over populated tables and crossings check that no existing row breaks its predicate. Also records the exact
 -- `RowCheck` `StoredConstraint` that `Ddl.Objects` would store for the same predicate, so migrating from a snapshot
 -- whose table already enforces that exact valid CHECK constraint needs no redundant row scan.
-accumulatedTupleCheckOf : (ls : LogicalSet) -> Definitions (SetRoster ls) -> CatalogRender (SetRoster ls)
+accumulatedTupleCheckOf : (ls : LogicalSet) -> Definitions (SetRoster ls) -> CatalogRender (SetRoster ls) -> TotalMap QualName QualIdent
                        -> AccumulatedTupleCheck (schemaOf ls) -> Outcome LawCheck
-accumulatedTupleCheckOf ls defs render ac =
+accumulatedTupleCheckOf ls defs render importViews ac =
   let k = accTuplePath ac
       at = declAt (envOf (schemaOf ls)) k
       ca = render.catAlias 0 in
-  andThen (lowerSide ls defs render at (accTupleRelation ac) ca 1) (\lc =>
+  andThen (lowerSide ls defs render importViews at (accTupleRelation ac) ca 1) (\lc =>
   andThen (constraintIdent (schemaOf ls) k) (\name =>
   andThen (tupleCheckSql render (heading (envOf (schemaOf ls)) (accTupleRelation ac)) (accTupleCheckOf ac)) (\rowPred =>
   mapOutcome (\pred =>
@@ -619,9 +623,9 @@ accumulatedTupleCheckOf ls defs render ac =
 -- One probed key over a derived relation (OwnKey KeyedByProbe or DeclaredKey ProbedKeyOf, Logical.DerivedCheck's
 -- derivedKeyChecks): two rows of the derived relation agreeing on every key column and differing on at least one
 -- non-key column break the key. A key covering every attribute of the heading cannot be broken by a set.
-derivedKeyCheckOf : (ls : LogicalSet) -> Definitions (SetRoster ls) -> CatalogRender (SetRoster ls)
+derivedKeyCheckOf : (ls : LogicalSet) -> Definitions (SetRoster ls) -> CatalogRender (SetRoster ls) -> TotalMap QualName QualIdent
                  -> DerivedKeyCheck (schemaOf ls) -> Outcome (List LawCheck)
-derivedKeyCheckOf ls defs render dk =
+derivedKeyCheckOf ls defs render importViews dk =
   let kpos = neToList (keyCheckPositions dk)
       nonKeys = filter (\c => not (elem (columnPos c) kpos)) (neToList (columns (schemaOf ls) (keyCheckRelation dk)))
       at = case keyCheckKey dk of
@@ -632,8 +636,8 @@ derivedKeyCheckOf ls defs render dk =
   case nonKeys of
     [] => Done []
     (nk0 :: nks) =>
-      andThen (lowerSide ls defs render at (keyCheckRelation dk) ca 2) (\lc =>
-      andThen (lowerSide ls defs render at (keyCheckRelation dk) pa lc.nextAlias) (\lp =>
+      andThen (lowerSide ls defs render importViews at (keyCheckRelation dk) ca 2) (\lc =>
+      andThen (lowerSide ls defs render importViews at (keyCheckRelation dk) pa lc.nextAlias) (\lp =>
       andThen (case keyCheckKey dk of
                  OwnKey => primaryKeyOf (schemaOf ls) (keyCheckRelation dk)
                  DeclaredKey k _ => constraintIdent (schemaOf ls) k) (\name =>
@@ -667,14 +671,14 @@ derivedKeyCheckOf ls defs render dk =
 
 -- One denial constraint (Check.Catalogue's DenialOf, Logical.Build's denialsIR): its violation query must return no
 -- rows, so migrations over populated tables and crossings check that no existing violation row exists.
-denialCheckOf : (ls : LogicalSet) -> Definitions (SetRoster ls) -> CatalogRender (SetRoster ls)
+denialCheckOf : (ls : LogicalSet) -> Definitions (SetRoster ls) -> CatalogRender (SetRoster ls) -> TotalMap QualName QualIdent
              -> DenialIR (schemaOf ls) -> Outcome LawCheck
-denialCheckOf ls defs render dc =
+denialCheckOf ls defs render importViews dc =
   let k = dc.denialDecl
       q = declName (envOf (schemaOf ls)) k
       at = declAt (envOf (schemaOf ls)) k
       ca = render.catAlias 0 in
-  andThen (relToSelect (schemaOf ls) render at [] [] 1 (bindDerivedReads defs dc.denialBody)) (\(stmt, reads, _) =>
+  andThen (relToSelect (schemaOf ls) render importViews at [] [] 1 (bindDerivedReads defs dc.denialBody)) (\(stmt, reads, _) =>
   mapOutcome (\name =>
     let fromSql = parens (selectSql stmt) <~> kw KAs <~> ident ca
         side = DerivedSide (render.catTable q) (nub reads)
@@ -688,15 +692,16 @@ denialCheckOf ls defs render dc =
 ||| derived relation (Logical.DerivedCheck.derivedTupleChecks), every base-table tuple constraint reading an accumulated
 ||| column (Logical.DerivedCheck.accumulatedTupleChecks), every denial constraint (Logical.Build.denialsIR), and every
 ||| probed key over a derived relation (Logical.DerivedCheck.derivedKeyChecks), with any Computed or Elided derived side
-||| expanded from its logical definition over the physical tables it reads.
+||| expanded from its logical definition over the physical tables it reads, and any imported relation read through its
+||| consumer law barrier view (`importViews`).
 export
-lawChecks : (ls : LogicalSet) -> CatalogRender (SetRoster ls) -> Outcome (List LawCheck)
-lawChecks ls render =
+lawChecks : (ls : LogicalSet) -> CatalogRender (SetRoster ls) -> TotalMap QualName QualIdent -> Outcome (List LawCheck)
+lawChecks ls render importViews =
   let defs = definitionsOf ls in
   andThen (setWiseChecks (schemaOf ls)) (\ks =>
-  andThen (gatherAll (checkOf ls defs render) ks) (\swLaws =>
-  andThen (gatherAll (derivedTupleCheckOf ls defs render) (derivedTupleChecks (schemaOf ls))) (\dtLaws =>
-  andThen (gatherAll (accumulatedTupleCheckOf ls defs render) (accumulatedTupleChecks (schemaOf ls))) (\atLaws =>
-  andThen (gatherAll (denialCheckOf ls defs render) (denialsIR ls)) (\dnLaws =>
+  andThen (gatherAll (checkOf ls defs render importViews) ks) (\swLaws =>
+  andThen (gatherAll (derivedTupleCheckOf ls defs render importViews) (derivedTupleChecks (schemaOf ls))) (\dtLaws =>
+  andThen (gatherAll (accumulatedTupleCheckOf ls defs render importViews) (accumulatedTupleChecks (schemaOf ls))) (\atLaws =>
+  andThen (gatherAll (denialCheckOf ls defs render importViews) (denialsIR ls)) (\dnLaws =>
   mapOutcome (\dkLaws => swLaws ++ dtLaws ++ atLaws ++ dnLaws ++ concat dkLaws)
-    (gatherAll (derivedKeyCheckOf ls defs render) (derivedKeyChecks (schemaOf ls))))))))
+    (gatherAll (derivedKeyCheckOf ls defs render importViews) (derivedKeyChecks (schemaOf ls))))))))

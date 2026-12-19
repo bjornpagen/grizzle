@@ -2899,6 +2899,8 @@ arrivesOnlyRel Z _ _ _ = False
 arrivesOnlyRel (S fuel) s d q = case relationNamed s q of
   Found r => case definition s r of
     BaseInsertOnly _ => True
+    -- An imported relation read by a law is proved closed (BaseInsertOnly + non-erasable) by Check.Published.
+    ImportedFrom _ => True
     DerivedBody _ => case lookupMap q d of
       Found def => all (\(r', how) => andB (how == ReadsPositively) (arrivesOnlyRel fuel s d r')) (readsOf d def.defBody)
       Missing => False
