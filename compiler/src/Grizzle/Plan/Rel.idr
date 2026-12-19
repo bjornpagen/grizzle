@@ -883,11 +883,26 @@ record SeekMark {0 r : Roster} (out : List (Heading r)) where
   index : QualIdent
   conj : List (Expr {r} (own :: out) TyBool)
 
-||| A mark as its select list prints it: a keyed probe of one relation (per row), or a closed side, a statement of its own
-||| read as its statement's shared test, by the shared test's CTE name (once per statement).
+||| An imported-relation mark of a region's head as its select list prints it: its occurrence, relation, barrier view,
+||| column names in heading order, publisher import read, and conjuncts over its own row (row 0) and the region's.
+public export
+record ImportMark {0 r : Roster} (out : List (Heading r)) where
+  constructor MkImportMark
+  {0 own : Heading r}
+  occurrence : OccId
+  relation : QualName
+  view : QualIdent
+  names : List SqlIdent
+  read : ImportRead relation
+  conj : List (Expr {r} (own :: out) TyBool)
+
+||| A mark as its select list prints it: a keyed probe of one local relation (per row), a probe of one imported relation
+||| through its barrier view, or a closed side, a statement of its own read as its statement's shared test, by the shared
+||| test's CTE name (once per statement).
 public export
 data MarkPrint : List (Heading r) -> Type where
   Seeks : SeekMark {r} out -> MarkPrint out
+  OfImport : ImportMark {r} out -> MarkPrint out
   OfShared : PlanName -> MarkPrint {r} out
 
 ||| A head term over the marks' rows (`k` of them above the region's, mark j row j) as its select item prints it: a term
@@ -974,6 +989,7 @@ selectList {r} rm cat n occOf columnsOf hd mctx marks p = go hd.attributes p
     markReads : Nat -> List (OccId, List SqlIdent)
     markReads j = case markAt j of
       Found (Seeks m) => readsAt (S n) (exprMask (conjoin m.conj))
+      Found (OfImport m) => readsAt (S n) (exprMask (conjoin m.conj))
       _ => []
 
     -- a term's columns: a region row its occurrence's column, a row past them the statement's (a plain term reads no
@@ -986,26 +1002,31 @@ selectList {r} rm cat n occOf columnsOf hd mctx marks p = go hd.attributes p
                       else if minus j k < n then cols (occOf (minus n (S (minus j k)))) q
                       else stmtColumn st' (minus (minus j k) n) q
 
+    markSelect : {0 ar : Nat} -> {0 own : Heading r} -> (StatementSpelling r) ar -> (OccId -> Nat -> Outcome (SqlExpr ar NotNull))
+              -> OccId -> QualIdent -> List SqlIdent -> List (Expr {r} (own :: out) TyBool) -> Outcome (SelectStmt ar)
+    markSelect st cols occ fromRel mnames conj =
+      let st' = mappedStmt rm st
+          ownCol = \i, q => if i == Z
+                              then (case indexList q mnames of
+                                      Found c => Done (ECol (aliasIdent occ) c)
+                                      Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn WholeInstallation)))
+                              else if minus i 1 < n then cols (occOf (minus n (S (minus i 1)))) q
+                              else stmtColumn st' (minus (minus i 1) n) q in
+      mapOutcome (\ws => MkSelectStmt []
+                     (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
+                        [FromTable (Named fromRel) (aliasIdent occ)]
+                        (case ws of { [] => NoWhere; (w :: rest) => WhereExpr (map Holds (w ::: rest)) }) [] NoHaving))
+                     [] NoLimit OffsetFence)
+        (gatherAll (exprSql (MkSqlRender cat ({ stmtColumn := ownCol } st'))) conj)
+
     -- mark j's query: its one relation under its occurrence, its conjuncts over that row (row 0) and the region's
     markStmt : {0 ar : Nat} -> (StatementSpelling r) ar -> (OccId -> Nat -> Outcome (SqlExpr ar NotNull)) -> (PlanName -> Outcome (SelectStmt ar))
             -> Nat -> Outcome (SelectStmt ar)
     markStmt st cols shared j = case markAt j of
       Missing => Internal (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation))
       Found (OfShared name) => shared name
-      Found (Seeks m) =>
-        let st' = mappedStmt rm st
-            own = \i, q => if i == Z
-                             then (case indexList q m.names of
-                                     Found c => Done (ECol (aliasIdent m.occurrence) c)
-                                     Missing => Internal (MkIce InPlanRel (PastItsEnd MColumn WholeInstallation)))
-                             else if minus i 1 < n then cols (occOf (minus n (S (minus i 1)))) q
-                             else stmtColumn st' (minus (minus i 1) n) q in
-        mapOutcome (\ws => MkSelectStmt []
-                       (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
-                          [FromTable (Named m.table) (aliasIdent m.occurrence)]
-                          (case ws of { [] => NoWhere; (w :: rest) => WhereExpr (map Holds (w ::: rest)) }) [] NoHaving))
-                       [] NoLimit OffsetFence)
-          (gatherAll (exprSql (MkSqlRender cat ({ stmtColumn := own } st'))) m.conj)
+      Found (Seeks m) => markSelect st cols m.occurrence m.table m.names m.conj
+      Found (OfImport m) => markSelect st cols m.occurrence m.view m.names m.conj
 
     itemOf' : Expr {r} (mctx ++ out) tp -> Either PlanRefusal (ItemSpell r, List MarkSql)
     itemOf' e = case markTree k e of
@@ -1013,7 +1034,11 @@ selectList {r} rm cat n occOf columnsOf hd mctx marks p = go hd.attributes p
       Right tree =>
         let order = treeMarks tree
             reads = nubBy (\x, y => fst x == fst y) (readsAt (k + n) (exprMask e) ++ concatMap markReads order)
-            printed = concatMap (\j => case markAt j of { Found (Seeks m) => [MarkBySeek m.occurrence m.index]; Found (OfShared name) => [MarkOfShared name]; Missing => [] }) order in
+            printed = concatMap (\j => case markAt j of
+              Found (Seeks m) => [MarkBySeek m.occurrence m.index]
+              Found (OfImport m) => [MarkByImport m.occurrence m.relation m.view m.read]
+              Found (OfShared name) => [MarkOfShared name]
+              Missing => []) order in
         Right (MkItemSpell reads (\st, cols, shared => treeSql (rendered st cols) (markStmt st cols shared) tree), printed)
 
     go : List (Attribute r) -> Proj {r} (mctx ++ out) gs -> Either PlanRefusal (List (SqlIdent, ItemSpell r), List MarkSql)
@@ -1531,6 +1556,42 @@ letReadersOf o (t@(MkRawTest _ _ as _ _ nested _) :: ts) =
    in concatMap (\jr => case snd jr of { MkSomeRead (InnerLet pos h) => [(o + fst jr, pos, h)]; _ => [] }) (zip (natsBelow (length reads)) reads)
         ++ letReadersOf (o + length reads) nested ++ letReadersOf (o + testOccurrences t) ts
 
+-- Columns of row 0 (the sole atom of a 1-atom existence probe or select-list mark) bound by an equality in `cs`
+-- against an expression reading no column of row 0 itself, unwrapping value-preserving `FnAtBase` refinements so
+-- B-tree index pushdown on refined keys matches `boundOfInner` and `Analysis.Closure`.
+boundOfRow0 : {0 ctx' : List (Heading r)} -> List (Expr {r} ctx' TyBool) -> List Bits32
+boundOfRow0 = concatMap one . concatMap conjuncts
+  where
+    ownCol : {0 ty : ScalarTy r} -> Expr {r} ctx' ty -> List Bits32
+    ownCol (ECol rw cl) = if rowPos rw == 0 then [cast (colPos cl)] else []
+    ownCol (EApply (FnAtBase _ _ _) (ArgCons x ArgNil)) = ownCol x
+    ownCol _ = []
+    side : {0 ty : ScalarTy r} -> Expr {r} ctx' ty -> Expr {r} ctx' ty -> List Bits32
+    side x y = if maskHas (exprMask y) 0 then [] else ownCol x
+    one : Expr {r} ctx' TyBool -> List Bits32
+    one e = case equalityRead e of
+      EqualityOf a b => side a b ++ side b a
+      NotAnEquality => []
+
+-- Choose how a single-atom import probe (constant probe or select-list mark) reads `rel` given the columns of `rel`
+-- bound by equality: a key seek (`KeyedImport` / `KeyedDerivedImport`) when a leading key prefix is bound, a declared
+-- whole scan (`WholeImport` / `DerivedImport`) when the program declared a whole scan of `rel`, or `SeekNotPlanned`.
+importReadFor : DeclaredScans -> (rel : QualName) -> Nat -> ImportTarget -> List Bits32 -> Either PlanRefusal (ImportRead rel)
+importReadFor scans rel occIdx impTarget boundCols = case impTarget.plan of
+  SeeksKey ix keyCols => case keyCols of
+    c :: _ => if elem c boundCols then Right (KeyedImport ix)
+              else wholeOrRefuse WholeImport
+    [] => wholeOrRefuse WholeImport
+  SeeksDerived wholeAdvice prefixes =>
+    case last' (filter (\p => all (\c => elem c boundCols) p.columns) prefixes) of
+      Just p => Right (KeyedDerivedImport p.advice)
+      Nothing => wholeOrRefuse (DerivedImport wholeAdvice)
+  where
+    wholeOrRefuse : ((0 _ : ScanDeclared rel) -> ImportRead rel) -> Either PlanRefusal (ImportRead rel)
+    wholeOrRefuse mk = case scanDecision scans rel of
+      Declared declared => Right (mk declared)
+      Undeclared => Left (SeekNotPlanned occIdx)
+
 ||| The region's existence tests added: test j at the next occurrence and predicate ordinal; a correlated one its
 ||| atoms relations of the region (from `relBase` on) under one semijoin or antijoin edge, the relations it reads outside
 ||| them its left side and its column equalities its keys, its conjuncts over two or more of its atoms (and nothing else)
@@ -1715,24 +1776,30 @@ addTests {r} rm inp lf base sizes n occOf columnsOf predBase relBase tests =
                 nx' = { pred $= S, occ $= S } nx in
             case rd of
               InnerTable rel h =>
-                -- a constant probe, its relation read by its planned key seek (none planned is SeekNotPlanned)
+                -- a constant probe: an imported relation is read through its barrier view (key seek or declared scan),
+                -- a local relation by its planned key seek (none planned is SeekNotPlanned)
                 let cols = map (\a => catAttribute inp.catalogue a.attributeName) h.attributes
                     spell = MkSpell [] (\st0, _ =>
                               let own = \o, p => if o == occ then mapOutcome (ECol (aliasIdent o)) (columnAt cols p)
                                                  else Internal (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation)) in
                               mapOutcome conj (gatherAll (exprSql (renderBound (MkSqlRender inp.catalogue (mappedStmt rm st0)) (S st.depth) occ' own)) t.conj)) in
-                case sized (sz.seekRows 0) of
-                  Left why => Left why
-                  Right visits => case tableAccesses {fv = 0} {tbl = catTable inp.catalogue rel} inp (base + t.region) 0 visits [] id nx.rel rel occ filtered [] SortAsc of
-                    Left why => Left why
-                    Right [] => Left (SeekNotPlanned nx.occ)
-                    Right (MkDraftAccess (IndexScan seek) _ _ _ :: _) =>
-                      Right ({ probes := [BySeek (MkSeekProbe (probedBy t.kind) occ rel (catTable inp.catalogue rel) seek (MkPredRef nx.pred (Condition spell)))] } noTests, nx')
-                    -- a declared whole read offers its sequential scan first and its index walk after it: a constant
-                    -- probe (one EXISTS, run once, its order unused) seeks by the walk
-                    Right (MkDraftAccess (WholeScan _) _ _ _ :: MkDraftAccess (IndexScan seek) _ _ _ :: _) =>
-                      Right ({ probes := [BySeek (MkSeekProbe (probedBy t.kind) occ rel (catTable inp.catalogue rel) seek (MkPredRef nx.pred (Condition spell)))] } noTests, nx')
-                    Right (MkDraftAccess (WholeScan _) _ _ _ :: _) => Left (SeekNotPlanned nx.occ)
+                case lookupMap rel inp.imports of
+                  Found impTarget =>
+                    map (\impRead => ({ probes := [ByImport (MkImportProbe (probedBy t.kind) occ rel impTarget.view impRead (MkPredRef nx.pred (Condition spell)))] } noTests, nx'))
+                        (importReadFor inp.scans rel nx.occ impTarget (boundOfRow0 t.conj))
+                  Missing =>
+                    case sized (sz.seekRows 0) of
+                      Left why => Left why
+                      Right visits => case tableAccesses {fv = 0} {tbl = catTable inp.catalogue rel} inp (base + t.region) 0 visits [] id nx.rel rel occ filtered [] SortAsc of
+                        Left why => Left why
+                        Right [] => Left (SeekNotPlanned nx.occ)
+                        Right (MkDraftAccess (IndexScan seek) _ _ _ :: _) =>
+                          Right ({ probes := [BySeek (MkSeekProbe (probedBy t.kind) occ rel (catTable inp.catalogue rel) seek (MkPredRef nx.pred (Condition spell)))] } noTests, nx')
+                        -- a declared whole read offers its sequential scan first and its index walk after it: a constant
+                        -- probe (one EXISTS, run once, its order unused) seeks by the walk
+                        Right (MkDraftAccess (WholeScan _) _ _ _ :: MkDraftAccess (IndexScan seek) _ _ _ :: _) =>
+                          Right ({ probes := [BySeek (MkSeekProbe (probedBy t.kind) occ rel (catTable inp.catalogue rel) seek (MkPredRef nx.pred (Condition spell)))] } noTests, nx')
+                        Right (MkDraftAccess (WholeScan _) _ _ _ :: _) => Left (SeekNotPlanned nx.occ)
               InnerRows param h => constRows h (OfRows param) (\st0 => st0.stmtRowsParam (rowsKey param) h)
               -- a values list's rows reading none of the region's: its constants, run once alike
               InnerValues h rows => constRows h OfConstants (\_ => valuesArrays inp.catalogue h rows)
@@ -1882,25 +1949,29 @@ plainProj : Proj {r} out (attributes hd) -> MarkedProj {r} out hd
 plainProj p = MkMarkedProj [] [] p
 
 ||| A mark as its select list prints it, under occurrence `occ`: a test of one relation (its inner side's one atom over a
-||| table, nesting no test), its relation read by its planned key seek in its region (RawTest.region), bound by the
-||| region's row alone (inside its SubPlan the region's columns are parameters), as a constant probe's is: one keyed
-||| probe per row its select list prints it for, O(log n). A test of any other inner side is not planned yet.
-markPrintOf : PlanInputs {r} ip -> (base : Nat) -> List InnerRegionSize -> (n : Nat) -> (i : Nat) -> OccId -> RawTest {r} out -> Either PlanRefusal (SeekMark {r} out)
+||| local or imported table, nesting no test), read by its planned key seek (or imported barrier view seek/declared scan)
+||| in its region (RawTest.region), bound by the region's row or parameters alone (inside its SubPlan the region's
+||| columns are parameters), as a constant probe's is: one keyed probe per row its select list prints it for, O(log n).
+||| A test of any other inner side is not planned yet.
+markPrintOf : PlanInputs {r} ip -> (base : Nat) -> List InnerRegionSize -> (n : Nat) -> (i : Nat) -> OccId -> RawTest {r} out -> Either PlanRefusal (MarkPrint {r} out)
 markPrintOf inp base sizes n i occ (MkRawTest _ [h] (InnerLast (InnerTable rel _) InnerNone) _ conj [] reg) =
-  case indexList (pred reg) sizes of
-    Missing => Left (TermBroken (MkIce InPlanRel (Unproduced ShapeExistsWithoutRegion WholeInstallation)))
-    Found EmptyInnerRegion => Left RegionUnclosed
-    Found (ConsistentRegion sz) => case sz.seekRows 0 of
-      Missing => Left (TermBroken (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation)))
-      Found visits =>
-        let tbl = catTable inp.catalogue rel
-            names = map (\a => catAttribute inp.catalogue a.attributeName) h.attributes
-            in
-        case tableAccesses {fv = 0} {tbl = tbl} inp (base + reg) 0 visits [] id 0 rel occ (filtersSeek (S n) n 1 conj 0) [] SortAsc of
-          Left why => Left why
-          Right (MkDraftAccess (IndexScan seek) _ _ _ :: _) => Right (MkSeekMark {own = h} occ tbl names seek.spelled conj)
-          Right (MkDraftAccess (WholeScan _) _ _ _ :: MkDraftAccess (IndexScan seek) _ _ _ :: _) => Right (MkSeekMark {own = h} occ tbl names seek.spelled conj)
-          Right _ => Left (SeekNotPlanned i)
+  let names = map (\a => catAttribute inp.catalogue a.attributeName) h.attributes in
+  case lookupMap rel inp.imports of
+    Found impTarget =>
+      map (\rd => OfImport (MkImportMark {own = h} occ rel impTarget.view names rd conj))
+          (importReadFor inp.scans rel i impTarget (boundOfRow0 conj))
+    Missing => case indexList (pred reg) sizes of
+      Missing => Left (TermBroken (MkIce InPlanRel (Unproduced ShapeExistsWithoutRegion WholeInstallation)))
+      Found EmptyInnerRegion => Left RegionUnclosed
+      Found (ConsistentRegion sz) => case sz.seekRows 0 of
+        Missing => Left (TermBroken (MkIce InPlanRel (PastItsEnd MAtom WholeInstallation)))
+        Found visits =>
+          let tbl = catTable inp.catalogue rel in
+          case tableAccesses {fv = 0} {tbl = tbl} inp (base + reg) 0 visits [] id 0 rel occ (filtersSeek (S n) n 1 conj 0) [] SortAsc of
+            Left why => Left why
+            Right (MkDraftAccess (IndexScan seek) _ _ _ :: _) => Right (Seeks (MkSeekMark {own = h} occ tbl names seek.spelled conj))
+            Right (MkDraftAccess (WholeScan _) _ _ _ :: MkDraftAccess (IndexScan seek) _ _ _ :: _) => Right (Seeks (MkSeekMark {own = h} occ tbl names seek.spelled conj))
+            Right _ => Left (SeekNotPlanned i)
 markPrintOf _ _ _ _ _ _ _ = Left (FormNotPlanned ExistenceOverOtherTerm)
 
 ||| One conjunct of a positioned page's read as its rank index reads it: a scope column bound by equality, or the
@@ -1980,7 +2051,7 @@ planRegionOf {r} rm inp base facts hd atoms lats sel mp sob want limit sizes tes
                        case (addTests rm inp lf base sizes n occOf columnsOf (length conjs) (length rels) tests, traverseE (closedProbe inp.closed) closedTests) of
                         (Left why, _) => Left why
                         (_, Left why) => Left why
-                        (Right (added0, took), Right shut) => let added = { probes $= (++ shut) } added0 in case traverseE (\(j, m) => case m of { MarkSeeks t => map Seeks (markPrintOf inp base sizes n (markBase + j) (occOf (markBase + j)) t); MarkClosed g => case closedAt g inp.closed of { Found (TestedSide _ t) => Right (OfShared t.name); _ => Left (FormNotPlanned ExistenceOverOtherTerm) } }) (zip (natsBelow (length mp.marks)) mp.marks) >>= (\prints => selectList rm inp.catalogue n occOf columnsOf hd mp.mctx prints mp.proj) of
+                        (Right (added0, took), Right shut) => let added = { probes $= (++ shut) } added0 in case traverseE (\(j, m) => case m of { MarkSeeks t => markPrintOf inp base sizes n (markBase + j) (occOf (markBase + j)) t; MarkClosed g => case closedAt g inp.closed of { Found (TestedSide _ t) => Right (OfShared t.name); _ => Left (FormNotPlanned ExistenceOverOtherTerm) } }) (zip (natsBelow (length mp.marks)) mp.marks) >>= (\prints => selectList rm inp.catalogue n occOf columnsOf hd mp.mctx prints mp.proj) of
                          Left why => Left why
                          Right (select, marked) =>
                             let sqlParts = MkRegionSql (existenceSelect inp.multiplicity select) marked

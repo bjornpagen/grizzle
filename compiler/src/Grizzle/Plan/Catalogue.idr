@@ -1079,6 +1079,20 @@ paramSpelling sp side ps =
   , stmtRowsParam := rowsParamAt ps
   , stmtPageParam := pageParamAt ps } (sp.statement side)
 
+-- A constant probe's occurrence: a local key seek, an imported barrier view probe, or none for a shared test (the
+-- shared test's body's occurrences are its parts', which entryProblems walks).
+probeOccurrence : {0 cs : CheckedSchema} -> {0 ixp : IndexPlan cs} -> ConstProbe {r} ixp -> List ((Occurrence {r}) ixp)
+probeOccurrence (BySeek p) = [MkOccurrence p.occurrence (OwnRelation p.relation p.table)
+                                (IndexSeek p.seek.index p.seek.member p.seek.spelled p.seek.shape) Unlocked [MkScanPredicate p.pred.spell]]
+probeOccurrence (ByImport p) = [MkOccurrence p.occurrence (Imported p.relation p.view) RowsScan Unlocked [MkScanPredicate p.pred.spell]]
+probeOccurrence (ByShared _ _) = []
+
+-- A select-list mark's imported-relation occurrence, so `readHasImport` and `probeImportReads` observe marks reading
+-- an imported barrier view.
+markOccurrence : {0 cs : CheckedSchema} -> {0 ixp : IndexPlan cs} -> MarkSql -> List ((Occurrence {r}) ixp)
+markOccurrence (MarkByImport occ rel v _) = [MkOccurrence occ (Imported rel v) RowsScan Unlocked []]
+markOccurrence _ = []
+
 -- Every relation occurrence of a region's chosen plan, with its owner, probe and scan predicates; a fence's
 -- occurrences are its chosen plan's, found by walking the fences before the region reading it, each move into a
 -- shorter telescope. A seek's index is its scan's own element of the installation's index plan.
@@ -1108,27 +1122,24 @@ mutual
   fenceOccurrences {fv = Z} _ Lin f = absurd f
   fenceOccurrences {fv = S j} ixp (t :< fp) f = case peel f of
     LastOne => case fp of
-      MkFencePlan (MkFence _ _ (RegionBody _ _) _) (ChosenRegion rp) => occurrencesIn ixp t rp.region rp.plan
+      MkFencePlan (MkFence _ _ (RegionBody _ _) _) (ChosenRegion rp) =>
+        mapOutcome (++ concatMap probeOccurrence rp.region.probes) (occurrencesIn ixp t rp.region rp.plan)
       -- a statement fence's occurrences are its own problems', which occurrencesOf walks (problemsOf)
       MkFencePlan (MkFence _ _ (StatementBody _ _) _) ChosenStatement => Done []
     Earlier e => fenceOccurrences ixp t e
 
 -- The occurrences of a planned statement: every part's (its own, each arm's, each statement fence's); a problem's are
--- its join plan's, then its constant probes' (each its relation's own key seek); a row's its constant probes' alone.
+-- its join plan's, then its marks' and constant probes'; a row's its marks' and constant probes' alone.
 occurrencesOf : (ixp : IndexPlan cs) -> PlanEntry {r} ixp h -> Outcome (List ((Occurrence {r}) ixp))
 occurrencesOf {r} ixp e = mapOutcome concat (gatherAll (\(_, p) => partOccurrences p) (entryProblems e))
   where
-    -- a probe over one relation is its key seek's occurrence; one of a shared test has none of its own (the shared
-    -- test's body's occurrences are its parts', which entryProblems walks)
-    probeOccurrence : ConstProbe {r} ixp -> List ((Occurrence {r}) ixp)
-    probeOccurrence (BySeek p) = [MkOccurrence p.occurrence (OwnRelation p.relation p.table)
-                                    (IndexSeek p.seek.index p.seek.member p.seek.spelled p.seek.shape) Unlocked [MkScanPredicate p.pred.spell]]
-    probeOccurrence (ByShared _ _) = []
     problemOccurrences : ProblemPlan {r} ixp h' -> Outcome (List ((Occurrence {r}) ixp))
-    problemOccurrences pp = mapOutcome (++ concatMap probeOccurrence pp.top.region.probes) (occurrencesIn ixp pp.fences pp.top.region pp.top.plan)
+    problemOccurrences pp =
+      mapOutcome (++ (concatMap markOccurrence pp.sql.marks ++ concatMap probeOccurrence pp.top.region.probes))
+        (occurrencesIn ixp pp.fences pp.top.region pp.top.plan)
     partOccurrences : PlanPart {r} ixp -> Outcome (List ((Occurrence {r}) ixp))
     partOccurrences (ProblemPart pp) = problemOccurrences pp
-    partOccurrences (RowPart row) = Done (concatMap probeOccurrence row.rowProbes)
+    partOccurrences (RowPart row) = Done (concatMap markOccurrence row.rowSql.marks ++ concatMap probeOccurrence row.rowProbes)
     partOccurrences (SharedPart _ _ _) = Done []
 
 -- A keyset page's cursor: the result columns its root region's wanted order reads (Analysis.Closure's, each key

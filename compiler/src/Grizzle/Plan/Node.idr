@@ -910,13 +910,30 @@ record SeekProbe {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
   seek : TableSeek ip relation
   pred : (PredRef r)
 
-||| An existence test reading none of its region's relations: over one relation by its key seek (SeekProbe), or over
-||| an inner side of several relations, nested tests or a union that reads no row of the region at all: a constant,
-||| the statement's shared test whose CTE `shared` names (SharedTest, computed once for the whole statement, however
-||| many arms test it), printed `[NOT] EXISTS (SELECT 1 FROM q_<shared>)` and run once, as an InitPlan.
+||| An existence test over one imported relation that reads none of its region's relations, its key seek (or declared
+||| whole scan) bound by parameters and constants alone: a constant predicate PostgreSQL runs once, as an InitPlan under
+||| its sublink plan name `exists_<n>`, printed `[NOT] EXISTS (SELECT 1 FROM (SELECT 1 FROM <view> AS g_<o> WHERE pred
+||| OFFSET 0) AS q_<o>)`, its barrier view planned under `q_<o>` and its publisher's relation under `<view>` (or
+||| `<view>_<k>` when repeated in the statement), advised by `read`.
+public export
+record ImportProbe (0 r : Roster) where
+  constructor MkImportProbe
+  probed : Probed
+  occurrence : OccId
+  relation : QualName
+  view : QualIdent
+  read : ImportRead relation
+  pred : (PredRef r)
+
+||| An existence test reading none of its region's relations: over one local relation by its key seek (SeekProbe), over
+||| one imported relation through its barrier view (ImportProbe), or over an inner side of several relations, nested
+||| tests or a union that reads no row of the region at all: a constant, the statement's shared test whose CTE `shared`
+||| names (SharedTest, computed once for the whole statement, however many arms test it), printed `[NOT] EXISTS (SELECT 1
+||| FROM q_<shared>)` and run once, as an InitPlan.
 public export
 data ConstProbe : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> Type where
   BySeek : SeekProbe {r} ip -> ConstProbe {r} ip
+  ByImport : ImportProbe r -> ConstProbe {r} ip
   ByShared : Probed -> (shared : PlanName) -> ConstProbe {r} ip
 
 ||| An existence test over a relation parameter's rows that reads no relation of its region (an uncorrelated EXISTS,
@@ -1583,12 +1600,14 @@ largerBound a b = case compareBound a b of
   LT => b
   _ => a
 
-||| A mark its select list prints (Plan.Rel's mark sublinks), PostgreSQL's SubPlan or InitPlan exists_<n>: one relation
-||| read under its occurrence by the index seek `index` (a keyed probe per row), or a closed side, a statement of its own
-||| read as its statement's shared test, by its CTE name (once per statement).
+||| A mark its select list prints (Plan.Rel's mark sublinks), PostgreSQL's SubPlan or InitPlan exists_<n>: one local
+||| relation read under its occurrence by the index seek `index` (a keyed probe per row), one imported relation read
+||| through its barrier view under its occurrence, or a closed side, a statement of its own read as its statement's
+||| shared test, by its CTE name (once per statement).
 public export
 data MarkSql : Type where
   MarkBySeek : (occurrence : OccId) -> (index : QualIdent) -> MarkSql
+  MarkByImport : (occurrence : OccId) -> (relation : QualName) -> (view : QualIdent) -> (read : ImportRead relation) -> MarkSql
   MarkOfShared : (shared : PlanName) -> MarkSql
 
 ||| The output columns a statement prints, each a (Spell r) (its predicates are held where they are applied, (PredRef r)),
