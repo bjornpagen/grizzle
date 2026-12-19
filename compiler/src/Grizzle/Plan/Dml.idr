@@ -9,6 +9,7 @@ import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
+import Grizzle.Sql.Reparam
 import Grizzle.Analysis.Index
 import Grizzle.Check.Schema
 import Grizzle.Schema.Env
@@ -162,6 +163,19 @@ data DmlShape : {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (ar : Nat) -> T
 export
 data PlanAdvised : SqlBody ar -> Advice -> Type where
   FromItsPlan : PlanAdvised s a
+
+||| Renaming a content-addressed installed function call inside an advised statement leaves every relation alias, CTE,
+||| subplan name, join order and scan target unchanged, so its plan advice remains exact.
+export
+renameInstalledFnAdvised : (f : ObjRef -> ObjRef) -> (0 _ : PlanAdvised s a) -> PlanAdvised (mapInstalledFn f s) a
+renameInstalledFnAdvised _ FromItsPlan = FromItsPlan
+
+||| Renaming a content-addressed installed function call inside an advised SELECT leaves every relation alias, CTE,
+||| subplan name, join order and scan target unchanged, so its plan advice remains exact.
+export
+renameInstalledFnSelectAdvised : (f : ObjRef -> ObjRef) -> (0 _ : PlanAdvised (BodySelect s) a)
+                              -> PlanAdvised (BodySelect (mapInstalledFnSelect f s)) a
+renameInstalledFnSelectAdvised _ FromItsPlan = FromItsPlan
 
 public export
 data DmlProjection : (ar : Nat) -> Type where

@@ -324,10 +324,6 @@ mkSnapshot r d m n own keeps os rg cb =
 
 -- Writing -----------------------------------------------------------------------------------------------------------
 
-adviceModeText : AdviceMode -> String
-adviceModeText AdviceOff = "off"
-adviceModeText AdviceOn = "on"
-
 ||| An installation contract as the snapshot holds it: its id and its members in login order.
 export
 contractJson : InstallationContract -> Json

@@ -79,6 +79,12 @@ Eq AdviceMode where
   AdviceOn == AdviceOn = True
   _ == _ = False
 
+||| A plan-advice mode's canonical text spelling ("off" or "on"), shared by content hashes and snapshots.
+public export
+adviceModeText : AdviceMode -> String
+adviceModeText AdviceOff = "off"
+adviceModeText AdviceOn = "on"
+
 ------------------------------------------------------------------------------------------------------------------------
 -- Re-rooting: a statement planned as a subplan of another
 

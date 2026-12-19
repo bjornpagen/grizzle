@@ -389,12 +389,13 @@ applyBody gates lock fill p write args =
       (ReturnsTable resultColumns out outAdvice))
     (noRelation (BodySelect out))
 
-||| A load's apply function's object in the internals schema: named by its content, the write function it calls (by its
-||| name), its body under its advice mode and its parameters' types.
+||| A load's apply function's object in the internals schema: named by its content, its advice mode (`definerConfig`),
+||| the write function it calls (by its name, which already hashes its writer and read roles), its body under its advice
+||| mode and its parameters' types.
 export
 applyObj : AdviceMode -> (params : List FnParam) -> (write : SqlIdent) -> FnBody ev path 0 -> Obj
 applyObj advice params write body =
-  Content ApplyFn (contentOf ApplyFn (bytesFromUtf8 (identText write ++ "\n" ++ printFnBody advice {args = 0} [] body ++ concatMap (\p => "\n" ++ printType p.type) params)))
+  Content ApplyFn (contentOf ApplyFn (bytesFromUtf8 (adviceModeText advice ++ "\n" ++ identText write ++ "\n" ++ printFnBody advice {args = 0} [] body ++ concatMap (\p => "\n" ++ identText p.name ++ ":" ++ printType p.type) params)))
 
 ||| A load's apply function (`fn`, applyObj's), in the internals schema of `root`, its parameters the load's scalar
 ||| parameters (`params`, the write function's of those names, each statement reading one by its name): its rows are the

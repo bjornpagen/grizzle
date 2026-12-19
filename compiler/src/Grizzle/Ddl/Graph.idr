@@ -136,7 +136,8 @@ sourceRefs (RefusingSource _ (WriteFenced i q)) acc = insertRefs i (selectRefs q
 sourceRefs (RefusingSource _ (Moved u)) acc = updateRefs u acc
 sourceRefs (DeclaredBody _ _ _) acc = acc
 sourceRefs (CursorSource _ _) acc = acc
-sourceRefs (MaintainSource m _) acc = foldr (\(b, _, _) => sqlBodyRefs b) acc (forget m.statements)
+sourceRefs (MaintainSource m _) acc =
+  foldr (\(b, _, _) => sqlBodyRefs b) (foldr (\(h, _) => (OnObject (fnKey h) ::)) acc m.hooks) (forget m.statements)
 sourceRefs (JudgeSource v _ _) acc = selectRefs v acc
 sourceRefs (MaintainCallSource q _) acc = selectRefs q acc
 sourceRefs (RankSource sh f) acc = OnObject (typeRelKey sh.table) :: OnObject (typeRelKey sh.nodes) :: rankCalls f acc

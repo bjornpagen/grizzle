@@ -30,6 +30,7 @@ import Grizzle.Refusal
 import Grizzle.Name
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
+import Grizzle.Sql.Reparam
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Sql
@@ -454,6 +455,26 @@ readProofs rg = rg.proved
 export
 readPrinted : (rg : PlannedRead {r} v p) -> PrintedSelect (length (readParams rg))
 readPrinted rg = MkPrintedSelect rg.statement rg.advice rg.advised
+
+||| Rewrite installed-function references in a planned read's statement (used by `Lower.Program` to substitute finalized
+||| caller- and advice-addressed `RankFunction` names on positioned pages while preserving `PlanAdvised`).
+export
+rewriteReadInstalledFns : (ObjRef -> ObjRef) -> PlannedRead {r} v p -> PlannedRead {r} v p
+rewriteReadInstalledFns f (MkPlannedRead ref ir proved params stmt adv advised page occs hd chosen kids) =
+  MkPlannedRead ref ir proved params (mapInstalledFnSelect f stmt) adv (renameInstalledFnSelectAdvised f advised)
+    page occs hd chosen kids
+
+||| Rewrite installed-function references in a planned write's `MaintainCall` statements (used by `Lower.Program` to
+||| substitute finalized caller- and advice-addressed `MaintainSource` names while preserving `PlanAdvised`).
+export
+rewriteWriteMaintainCalls : (ObjRef -> ObjRef) -> PlannedWrite {r} v p c rp -> PlannedWrite {r} v p c rp
+rewriteWriteMaintainCalls f w =
+  MkPlannedWrite w.ref w.ir w.ix w.proved w.params w.decision w.splitReads (map one w.statements) w.probes w.readBacks w.arms
+  where
+    one : PlannedStmt {r} p ar -> PlannedStmt {r} p ar
+    one (MaintainCall q (MkStmt sql adv advised occs binds)) =
+      MaintainCall q (MkStmt (mapInstalledFn f sql) adv (renameInstalledFnAdvised f advised) occs binds)
+    one st = st
 
 ||| A maintenance function's first statement: one exclusive transaction-scoped advisory lock per reached key, taken in
 ||| lock id order, so two writes reaching one key recompute it one after the other (each statement after it reads what
@@ -1296,9 +1317,13 @@ planReady names sp iv rd seeks =
         PositionedRead d =>
           let ps = base ++ [PageArg PagePosition, PageArg PageRows] in
           andThen (rankShapeOf rd.at cs sp.catalogue d) $ \shape =>
+          -- Provisional placeholder rank function names (AdviceOff, no callers); Lower.Program rewrites them once
+          -- AdviceMode, table column types, and every positioned page's canonical reader set are known.
           let root = sp.catalogue.sqlNames.root
-              at = MkRankAt (rankFnName root shape (RankSelect (rankDirection d.direction))) (rankFnName root shape (RankSelect SortAsc))
-                     (rankFnName root shape (RankCount Below)) (rankFnName root shape (RankCount AtOrBelow)) d.scope in
+              at = MkRankAt (rankFnName root AdviceOff [] shape (RankSelect (rankDirection d.direction)))
+                     (rankFnName root AdviceOff [] shape (RankSelect SortAsc))
+                     (rankFnName root AdviceOff [] shape (RankCount Below))
+                     (rankFnName root AdviceOff [] shape (RankCount AtOrBelow)) d.scope in
           andThen (planOne imports ps (AtPosition at)) $ \(p, occs, pr) =>
           mapOutcome (MkPlannedRead rd.ref rd.ir proved ps p.statement p.advice p.advised (PositionedPage shape d.direction) occs rd.head pr.entry) kids
 
@@ -8787,11 +8812,16 @@ rankHooksOf cs sp rds = case sifted (\rd => mapOutcome (\h => (rd, h)) (hookOf r
     hookOf : (Ready {r = rosterOf (envOf cs)} cs) v -> Outcome (List (QualName, RowHook))
     hookOf rd = case rd.paged of
       PositionedRead d =>
+        -- Provisional placeholder Apply name (AdviceOff, no callers); Lower.Program rewrites it to the finalized
+        -- AdviceMode- and typed-shape-addressed RankApply name before hashing MaintainSource.
         let root = sp.catalogue.sqlNames.root in
-        mapOutcome (\shape => [(d.relation, MkRowHook (rankFnName root shape (RankApply (rankFnName root shape RankInsert) (rankFnName root shape RankDelete)))
-                                                      (case d.scope of
-                                                         [] => d.order
-                                                         (s :: ss) => s ::: (ss ++ forget d.order)))])
+        mapOutcome (\shape =>
+          let ins = rankFnName root AdviceOff [] shape RankInsert
+              del = rankFnName root AdviceOff [] shape RankDelete in
+          [(d.relation, MkRowHook (rankFnName root AdviceOff [] shape (RankApply ins del))
+                          (case d.scope of
+                             [] => d.order
+                             (s :: ss) => s ::: (ss ++ forget d.order)))])
           (rankShapeOf rd.at cs sp.catalogue d)
       _ => Done []
 

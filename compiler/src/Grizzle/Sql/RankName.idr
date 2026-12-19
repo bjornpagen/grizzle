@@ -7,9 +7,11 @@ module Grizzle.Sql.RankName
 
 import Data.List
 import Data.List1
+import Data.String
 import Grizzle.Base.Prelude
 import Grizzle.Base.Bytes
 import Grizzle.Name
+import Grizzle.Sql.Advice
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Print
 import Grizzle.Sql.Rank
@@ -52,11 +54,25 @@ kindBytes (RankApply _ _) = bytesFromUtf8 "apply"
 kindBytes (RankCount Below) = bytesFromUtf8 "count-below"
 kindBytes (RankCount AtOrBelow) = bytesFromUtf8 "count-at-or-below"
 
-||| A rank function's name: its kind beside its index's identity, in the internals schema.
+||| A rank function's name: its kind, advice mode, canonically deduplicated and sorted callers, and typed index
+||| identity (plus Insert/Delete names for Apply), in the internals schema. Every field of its `FunctionObj`
+||| (`definerConfig advice`, `rankParams`, `rankResult`, `rankSql`, `GRANT EXECUTE`, `deps`, `parts.callers`) is
+||| covered by this digest.
 export
-rankFnName : RootName -> RankShape -> RankFn -> QualIdent
-rankFnName root sh f =
-  spellIn (InternalsSchema root) (Content RankFunction (contentOf RankFunction (joined [kindBytes f, newline, identity sh.table sh.scope sh.order])))
+rankFnName : RootName -> AdviceMode -> (callers : List SqlIdent) -> RankShape -> RankFn -> QualIdent
+rankFnName root advice callers sh f =
+  let sortedCallers = sortBy (\a, b => compare (identText a) (identText b)) (nub callers)
+      callerLine = bytesFromUtf8 (joinBy "," (map identText sortedCallers))
+      adviceLine = bytesFromUtf8 (adviceModeText advice)
+      capsLine = bytesFromUtf8 (show sh.caps.leaf ++ "," ++ show sh.caps.fan)
+      typedCol = \c => bytesFromUtf8 (printIdent c.name ++ ":" ++ printType c.type ++ "\n")
+      typedId = joined ([bytesFromUtf8 (printQual sh.table), newline, bytesFromUtf8 (printQual sh.nodes), newline, capsLine, newline]
+                        ++ map typedCol sh.scope ++ [bytesFromUtf8 "|\n"] ++ map typedCol (forget sh.order))
+      calleeLines = case f of
+        RankApply ins del => [bytesFromUtf8 (printQual ins), newline, bytesFromUtf8 (printQual del), newline]
+        _ => []
+  in spellIn (InternalsSchema root) (Content RankFunction (contentOf RankFunction
+       (joined ([kindBytes f, newline, adviceLine, newline, callerLine, newline, typedId] ++ calleeLines))))
 
 ||| The node table's key's index name, content-named beside the table (a schema holds one index of a name).
 export

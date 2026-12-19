@@ -210,13 +210,15 @@ filesOf pg c i = case (checkInstallation pg) Fresh authorsOnly i of
         (openApiDocument e.spec e.spec.login.contractId e.http)
 
 ||| The judges' content addressing, held on every case's DDL: a law's judge (`j__…`) is named by the digest of its whole
-||| definition, so each name is created once (one definition: two alike share it), and no two identical definitions stand
-||| under different names. Each line is a refusal of that law.
+||| definition including its caller set (`GRANT EXECUTE ... TO <caller>`), so each name is created once (one definition:
+||| two alike share it), and no two identical definitions with identical callers stand under different names. Each line
+||| is a refusal of that law.
 judgesAddressed : String -> List String
 judgesAddressed ddl =
-  let fns = mapMaybe judge (lines ddl) in
+  let ls = lines ddl
+      fns = mapMaybe judge ls in
   concatMap (\(n, _) => if length (filter (\(n', _) => n' == n) fns) > 1 then ["a judge named " ++ n ++ " is created twice"] else []) fns
-    ++ concatMap (\(n, d) => if any (\(n', d') => n' /= n && d' == d) fns then ["judge " ++ n ++ "'s definition stands under another name"] else []) fns
+    ++ concatMap (\(n, d) => if any (\(n', d') => n' /= n && d' == d && grantsOf ls n == grantsOf ls n') fns then ["judge " ++ n ++ "'s definition stands under another name"] else []) fns
   where
     -- a judge's name (its text up to its parameter list) and its definition (the rest)
     judge : String -> Maybe (String, String)
@@ -226,6 +228,11 @@ judgesAddressed ddl =
         then let rest = substr (length lead) (length l) l
                  (n, d) = break (== '(') rest in Just (n, d)
         else Nothing
+    -- every GRANT EXECUTE line for `n`, with the function name stripped so two differently-named judges compare by callers
+    grantsOf : List String -> String -> List String
+    grantsOf allLines n =
+      let grantLead = "GRANT EXECUTE ON FUNCTION " ++ n ++ "(" in
+      mapMaybe (\l => if isPrefixOf grantLead l then Just (substr (length grantLead) (length l) l) else Nothing) allLines
 
 covering
 runCase : (0 pg : Pg19Assumed) -> Bool -> Case -> IO Nat
