@@ -8,38 +8,35 @@
 
 import * as g from "@bjornpagen/grizzle-schema"
 import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
+import { SurfaceRefusal, parameterNames, surfaced } from "@bjornpagen/grizzle-schema/surface"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Order, Record as Rec } from "effect"
+import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } from "effect"
 import { repoRoot } from "#test/support/files.ts"
 
-const cases = ["default timeout", "explicit timeout"] as const
-type Case = (typeof cases)[number]
+const validTimeouts = [1, 5_000, 30_000, 2_147_483_647] as const
 
-/** A layer of one relation and two principals, and a psql login over both. */
-const exportsOf = (which: Case): Record<string, unknown> => {
+/** A layer of one relation and two principals, and a psql login over both with an explicit statement timeout. */
+const exportsOf = (statementTimeoutMillis: number): Record<string, unknown> => {
 	const R = g.relation("R", { k: g.sha256 }, (r) => [r.k])
 	const L = g.schema("L", [R], [])
 	const writer = g.principal("writer", L, [], [R], [], [], [], [], [], [])
 	const auditor = g.principal("auditor", L, [], [R], [], [], [], [], [], [])
-	const desk =
-		which === "default timeout"
-			? g.psqlLogin("desk", L, [writer, auditor], 4)
-			: g.psqlLogin("desk", L, [writer, auditor], 4, 5_000)
+	const desk = g.psqlLogin("desk", L, [writer, auditor], 4, statementTimeoutMillis)
 	return { L, writer, auditor, desk }
 }
 
 export const aPsqlLoginIsDescribedByItsPrincipals = property.exhaust(
-	finite((source) => source.draw(element(cases))),
+	finite((source) => source.draw(element(validTimeouts))),
 	{
 		needs: {},
 		situations: [],
-		check: () => (which: Case) =>
+		check: () => (statementTimeoutMillis: number) =>
 			Effect.sync(() => {
 				const described = descOf(
 					repoRoot,
-					Arr.map(Rec.toEntries(exportsOf(which)), ([name, value]) => ({
+					Arr.map(Rec.toEntries(exportsOf(statementTimeoutMillis)), ([name, value]) => ({
 						module: "cases.schema.ts",
 						export: name,
 						value
@@ -56,16 +53,18 @@ export const aPsqlLoginIsDescribedByItsPrincipals = property.exhaust(
 					Arr.map(layer.psqlLogins, (p) => ({
 						name: p.name,
 						principals: Arr.sort(p.principals, Order.String),
+						connections: p.connections,
 						statementTimeoutMillis: p.statementTimeoutMillis
 					})),
 					[
 						{
 							name: "desk",
 							principals: ["auditor", "writer"],
-							statementTimeoutMillis: which === "default timeout" ? 30_000 : 5_000
+							connections: 4,
+							statementTimeoutMillis
 						}
 					],
-					"the login, the principals it reads as, and its statementTimeoutMillis"
+					"the login, the principals it reads as, its connections, and its explicit statementTimeoutMillis"
 				)
 				assert.ok(
 					Arr.every(input.emit.exports, (e) => e.name !== "desk"),
@@ -73,7 +72,7 @@ export const aPsqlLoginIsDescribedByItsPrincipals = property.exhaust(
 				)
 			}),
 		oracle: { kind: "specification", name: "g.psqlLogin's JSDoc and the PsqlLogin node" },
-		box: "a psql login of two principals with default or explicit statementTimeoutMillis",
+		box: "a psql login of two principals with explicit statementTimeoutMillis across the valid PostgreSQL int4 range",
 		kept: [],
 		kills: [
 			{
@@ -92,7 +91,57 @@ export const aPsqlLoginIsDescribedByItsPrincipals = property.exhaust(
 	}
 )
 
-const badTimeouts = [0, -1, 1.5, 2_147_483_648] as const
+export const aPsqlLoginRequiresStatementTimeoutMillis = property.exhaust(
+	finite((source) =>
+		source.draw(element(["omitted 5th argument", "undefined 5th argument"] as const))
+	),
+	{
+		needs: {},
+		situations: [],
+		check: () => (mode: "omitted 5th argument" | "undefined 5th argument") =>
+			Effect.sync(() => {
+				assert.equal(g.psqlLogin.length, 5, "g.psqlLogin declares 5 required parameters")
+				assert.deepEqual(
+					parameterNames(g.psqlLogin),
+					["name", "layer", "principals", "connections", "statementTimeoutMillis"],
+					"g.psqlLogin names statementTimeoutMillis as its required 5th parameter"
+				)
+				const R = g.relation("R", { k: g.sha256 }, (r) => [r.k])
+				const L = g.schema("L", [R], [])
+				const auditor = g.principal("auditor", L, [], [R], [], [], [], [], [], [])
+				const guardedPsqlLogin: unknown = Reflect.get(surfaced(g), "psqlLogin")
+				assert.ok(typeof guardedPsqlLogin === "function", "surfaced(g).psqlLogin is guarded")
+				if (typeof guardedPsqlLogin !== "function") {
+					return
+				}
+				let refused: unknown = undefined
+				try {
+					if (mode === "omitted 5th argument") {
+						Reflect.apply(guardedPsqlLogin, undefined, ["desk", L, [auditor], 4])
+					} else {
+						Reflect.apply(guardedPsqlLogin, undefined, ["desk", L, [auditor], 4, undefined])
+					}
+				} catch (e) {
+					refused = e
+				}
+				assert.ok(
+					refused instanceof SurfaceRefusal &&
+						Str.includes("g.psqlLogin takes 5 arguments")(refused.message) &&
+						Str.includes("statementTimeoutMillis is missing")(refused.message),
+					`g.psqlLogin without statementTimeoutMillis (${mode}) is refused with SurfaceRefusal GZ0103`
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "g.psqlLogin requires statementTimeoutMillis as its 5th parameter (no library default)"
+		},
+		box: "omitting or passing undefined for g.psqlLogin's 5th argument",
+		kept: [],
+		kills: []
+	}
+)
+
+const badTimeouts = [0, -1, 1.5, 2_147_483_648, Number.NaN, Number.POSITIVE_INFINITY] as const
 
 export const aPsqlLoginRefusesNonPositiveOrOverflowingStatementTimeout = property.exhaust(
 	finite((source) => source.draw(element(badTimeouts))),
@@ -117,7 +166,7 @@ export const aPsqlLoginRefusesNonPositiveOrOverflowingStatementTimeout = propert
 				)
 			}),
 		oracle: { kind: "specification", name: "g.psqlLogin statementTimeoutMillis bounds (GZ0102)" },
-		box: "zero, negative, fractional, and above-int4 statementTimeoutMillis",
+		box: "zero, negative, fractional, above-int4, NaN, and Infinity statementTimeoutMillis",
 		kept: [],
 		kills: []
 	}

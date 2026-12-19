@@ -20,7 +20,6 @@ import Grizzle.Encoding.Sha256
 import Grizzle.Encoding.Text
 import Grizzle.Name
 import Grizzle.Ddl.Key
-import Grizzle.Ddl.Role
 import Grizzle.Ddl.Codec
 import Grizzle.Ddl.CodecRead
 import Grizzle.Desc.Ast
@@ -490,11 +489,24 @@ readContract rp v =
         if contractId c == i then StoredIs c else refuse (AtKey "id" :: rp) "the framed SHA-256 of its members")))
 
 -- Legacy v5 snapshots recorded `psqlLogins` entries with `["connections", "name", "principals"]` before
--- `statementTimeoutMillis` became a required member. Carry those snapshots forward by supplying the default
--- `statementTimeoutMillis` in canonical member order before strict decoding (live compile requests bypass readDesc).
+-- `statementTimeoutMillis` became a required member. Carry those committed on-disk snapshots forward by supplying this
+-- legacy carry-forward `statementTimeoutMillis` in canonical member order before strict decoding (live compile requests
+-- bypass readDesc; live `g.psqlLogin` requires an explicit `statementTimeoutMillis`).
+--
+-- @limitKind provisional
+-- @owner Grizzle.Ddl.Snapshot (v5 snapshot psqlLogin carry-forward)
+-- @unit milliseconds
+-- @scope one committed pre-v6 snapshot's psqlLogin entry read from disk by readSnapshot
+-- @guards backward compatibility for committed version 5 snapshots predating explicit `statementTimeoutMillis`
+-- @measure remove only when no committed installation holds a pre-v6 snapshot lacking `statementTimeoutMillis`
+-- @origin SWAT MCP-READER v5 snapshot carry-forward (2026-12-17, matching packages/cli/src/snapshot.ts)
+-- @recorded 2026-12-17
+legacyPsqlStatementTimeoutMillis : Nat
+legacyPsqlStatementTimeoutMillis = 30000
+
 normalizeLegacyPsqlLogin : Json -> Json
 normalizeLegacyPsqlLogin (JObject [("connections", c), ("name", n), ("principals", ps)]) =
-  JObject [("connections", c), ("name", n), ("principals", ps), ("statementTimeoutMillis", JInt (natToInteger defaultPsqlStatementTimeoutMillis))]
+  JObject [("connections", c), ("name", n), ("principals", ps), ("statementTimeoutMillis", JInt (natToInteger legacyPsqlStatementTimeoutMillis))]
 normalizeLegacyPsqlLogin v = v
 
 normalizeLegacySchema : Json -> Json

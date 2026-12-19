@@ -76,9 +76,10 @@ const nodes = (v: unknown, what: string): Result.Result<ReadonlyArray<Node>, Sna
 type Snapshot = Node & { readonly root: string; readonly description: SemanticDesc }
 
 /**
- * Default `statement_timeout` (milliseconds) supplied when reading pre-v6 snapshots whose `psqlLogins` lacked an
- * explicit `statementTimeoutMillis` member (matching `Grizzle.Ddl.Role.defaultPsqlStatementTimeoutMillis` and
- * `packages/schema/src/program.ts`).
+ * Carry-forward `statement_timeout` (milliseconds) supplied only when reading committed pre-v6 snapshots on disk whose
+ * `psqlLogins` lacked an explicit `statementTimeoutMillis` member (matching
+ * `Grizzle.Ddl.Snapshot.legacyPsqlStatementTimeoutMillis`). Live `g.psqlLogin` declarations require an explicit
+ * `statementTimeoutMillis`.
  *
  * @limitKind provisional
  * @owner packages/cli/src/snapshot.ts (v5 snapshot psqlLogin carry-forward)

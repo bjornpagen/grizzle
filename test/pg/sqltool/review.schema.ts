@@ -86,12 +86,18 @@ export const reviewer = g.principal(
 	[],
 	[]
 )
+/**
+ * Explicit `statement_timeout` (ms) for the review fixture's psql logins (`review`, `capped`, `peer`), matching the
+ * test fixture's read workload headroom.
+ */
+const reviewStatementTimeoutMillis = 30_000
+
 export const door = g.loginRole("door", Review, [staff], 4, 2_000)
-export const review = g.psqlLogin("review", Review, [reviewer], 64)
+export const review = g.psqlLogin("review", Review, [reviewer], 64, reviewStatementTimeoutMillis)
 /** A login only the connection-limit check opens sessions as: its role's CONNECTION LIMIT is 2. */
-export const capped = g.psqlLogin("capped", Review, [reviewer], 2)
+export const capped = g.psqlLogin("capped", Review, [reviewer], 2, reviewStatementTimeoutMillis)
 /** A second reviewer, beside `review`: both see one learner under one pseudonym. */
-export const peer = g.psqlLogin("peer", Review, [reviewer], 8)
+export const peer = g.psqlLogin("peer", Review, [reviewer], 8, reviewStatementTimeoutMillis)
 
 export const doorMcp = g.mcp(
 	"reviewDoor",

@@ -2063,20 +2063,6 @@ export interface PsqlLogin extends Decl {
 }
 
 /**
- * Default `statement_timeout` PostgreSQL enforces on a psql login's sessions when omitted, in milliseconds.
- *
- * @limitKind provisional
- * @owner packages/schema (g.psqlLogin default statementTimeoutMillis)
- * @unit milliseconds
- * @scope one statement executed on a psql login's PostgreSQL backend
- * @guards unbounded ad-hoc SQL queries from holding a psql login's connection slot and shared buffers indefinitely
- * @measure observe p99 statement latency across LearningCommons and AlphaCurriculum MCP SQL-tool sessions; replace with an explicit per-login timeout or measured ceiling
- * @origin mcp-reader lane (2026-12-17)
- * @recorded 2026-12-17
- */
-const defaultPsqlStatementTimeoutMillis = 30_000
-
-/**
  * Maximum `statement_timeout` PostgreSQL accepts in milliseconds (`INT_MAX` in `guc_parameters.dat`).
  *
  * @limitKind published
@@ -2097,12 +2083,10 @@ export const psqlLogin = (
 	layer: ReadLayer<string>,
 	principals: readonly [Principal, ...Array<Principal>],
 	connections: number,
-	...timeout: readonly [] | readonly [statementTimeoutMillis: number]
+	statementTimeoutMillis: number
 ): PsqlLogin => {
 	const span = here()
 	const [first, ...rest] = principals
-	const statementTimeoutMillis =
-		timeout.length === 1 ? timeout[0] : defaultPsqlStatementTimeoutMillis
 	return {
 		name,
 		decl: reads(

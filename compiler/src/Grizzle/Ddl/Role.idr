@@ -99,21 +99,6 @@ export
 loginIdleInTransactionTimeoutMillis : Nat
 loginIdleInTransactionTimeoutMillis = 30000
 
-||| Default `statement_timeout` (milliseconds) applied when reading pre-v6 snapshots whose `psqlLogins` lacked an
-||| explicit `statementTimeoutMillis` member (matching `packages/schema/src/program.ts` `defaultPsqlStatementTimeoutMillis`).
-|||
-||| @limitKind provisional
-||| @owner Grizzle.Ddl.Role (psql login statement timeout default)
-||| @unit milliseconds
-||| @scope one PostgreSQL backend signed in as a PsqlLoginRole upgraded from a pre-v6 snapshot
-||| @guards runaway ad-hoc SELECT queries on read-only psql logins that predate explicit per-login statement_timeout
-||| @measure observe interactive psql and read-only MCP SQL query latencies on production replicas; keep the smallest bound covering legitimate analytical reads
-||| @origin SWAT MCP-READER v5 snapshot carry-forward (2026-12-17)
-||| @recorded 2026-12-17
-export
-defaultPsqlStatementTimeoutMillis : Nat
-defaultPsqlStatementTimeoutMillis = 30000
-
 -- A role named where its kind matters (grants, owners, callers, policies, memberships): taken only from the RoleObj
 -- that creates it, so its kind is the kind it was created as.
 export

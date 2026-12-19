@@ -511,6 +511,12 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 
 const v5Root = "V5Up"
 
+/**
+ * Explicit `statement_timeout` (ms) declared by the upgraded schema, distinct from the 30_000 ms pre-v6 snapshot
+ * carry-forward so the upgrade test verifies PostgreSQL enforces the live schema's explicit timeout.
+ */
+const v5UpgradeStatementTimeoutMillis = 15_000
+
 const v5SchemaText = `import * as g from "@bjornpagen/grizzle/schema"
 
 export const ItemKey = g.refinement("ItemKey", g.str.bytes(64))
@@ -518,7 +524,7 @@ export const Item = g.relation("Item", { id: ItemKey, label: g.str.bytes(200) },
 export const V5Up = g.schema("V5Up", [Item], [])
 export const staff = g.principal("staff", V5Up, [], [], [], [], [], [g.policy(Item, g.allTuples)], [], [])
 export const app = g.loginRole("app", V5Up, [staff], 2, 10_000)
-export const reader = g.psqlLogin("reader", V5Up, [staff], 2)
+export const reader = g.psqlLogin("reader", V5Up, [staff], 2, ${String(v5UpgradeStatementTimeoutMillis)})
 `
 
 const v5ConfigText = `import type * as gConfig from "@bjornpagen/grizzle"
@@ -732,8 +738,8 @@ const v5UpgradeSequence = (checkoutRoot: string, member: PgMember, database: str
 			)
 			assert.deepEqual(
 				timeout,
-				{ tag: "Rows", lines: ["30s"] },
-				"upgraded psqlLogin enforces default 30s statement_timeout"
+				{ tag: "Rows", lines: ["15s"] },
+				"upgraded psqlLogin enforces its declared 15s statement_timeout"
 			)
 
 			const meta = yield* rows(

@@ -50,6 +50,8 @@
 		"test/unit/schema/reads.types.ts",
 		// Snapshots' compile-fail register (bodies of the layer, over declared parameters, each its own heading), which the typecheck alone runs.
 		"test/unit/schema/snapshot.types.ts",
+		// psql logins' compile-fail register (required statementTimeoutMillis and non-empty principals), which the typecheck alone runs.
+		"test/unit/schema/psql-login.types.ts",
 		// den flows' compile-fail register, which the typecheck alone runs.
 		"test/unit/schema/flow.types.ts",
 		// The runtime's login keys' compile-fail register (a program on another login's sessions), which the typecheck alone runs.
