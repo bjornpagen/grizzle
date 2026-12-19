@@ -1116,14 +1116,14 @@ headTermValue = shapeStep (knotShape KHead) (Here [v]) (InArm (ArmHere (MKind MH
 export
 headAggregateFn : {f : AggregateFn} -> {a : ExprDesc} -> At (HeadAggregate f a) -> At f
 headAggregateFn = shapeStep (knotShape KHead)
-  (There $ There $ Here [a, f])
-  (InArm $ ArmThere $ ArmThere $ ArmLast $ MThere MHere)
+  (There $ There $ There $ Here [a, f])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmLast $ MThere MHere)
 
 export
 headAggregateArg : {f : AggregateFn} -> {a : ExprDesc} -> At (HeadAggregate f a) -> At a
 headAggregateArg = shapeStep (knotShape KHead)
-  (There $ There $ Here [a, f])
-  (InArm $ ArmThere $ ArmThere $ ArmLast MHere)
+  (There $ There $ There $ Here [a, f])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmLast MHere)
 
 export
 projectedName : {n : Name} -> {h : HeadDesc} -> At (MkProjected n h) -> At n

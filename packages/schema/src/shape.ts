@@ -565,6 +565,7 @@ export const shapes: Readonly<Record<ShapeName, Shape>> = {
 	head: sum({
 		term: { value: ref("expr") },
 		count: {},
+		countNatural: {},
 		aggregate: { arg: ref("expr"), fn: oneOf(aggregateFns) }
 	}),
 	ordering: rec({ attribute: str, direction: oneOf(directions) }),

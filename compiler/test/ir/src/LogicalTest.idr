@@ -484,7 +484,8 @@ constantCases =
 -- fractional literals emit `GZ0205` `TypeMismatch` at the exact argument path, never `GZ0920` ICE.
 sumReprCases : List (String, Bool)
 sumReprCases =
-  [ ("aggTypingOf SUM(int2) is int8", aggResult AggSum TyInt2 == Found TyInt8)
+  [ ("aggTypingOf COUNT(*) is natural", aggResult AggCount TyInt8 == Found TyNatural)
+  , ("aggTypingOf SUM(int2) is int8", aggResult AggSum TyInt2 == Found TyInt8)
   , ("aggTypingOf SUM(int4) is int8", aggResult AggSum TyInt4 == Found TyInt8)
   , ("aggTypingOf SUM(int8) is NumericIntegral", aggResult AggSum TyInt8 == Found (TyNumeric NumericIntegral))
   , ("aggTypingOf SUM(natural) is NumericIntegral", aggResult AggSum TyNatural == Found (TyNumeric NumericIntegral))

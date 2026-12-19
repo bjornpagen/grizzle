@@ -471,10 +471,11 @@ export interface Rule<N extends string, B extends string, R extends string> exte
 	/** A conjunct of the rule's selection (σ). */
 	readonly select: <V extends string>(predicate: Expr<Bool, V>) => Rule<N, B, R | V>
 	/**
-	 * The count of the tuples of a head's group (γ, PostgreSQL's count(*)): int8, whatever it counts. A head holding an
-	 * aggregate groups the rule's tuples by its other attributes; with none, the rule is one group.
+	 * The count of the tuples of a head's group (γ, PostgreSQL's count(*)): natural (non-negative int8), whatever it
+	 * counts. A head holding an aggregate groups the rule's tuples by its other attributes; with none, the rule is one
+	 * group.
 	 */
-	readonly count: () => Aggregate<Prim<"int8">, never>
+	readonly count: () => Aggregate<Prim<"natural">, never>
 	/** The sum of a term over a head's group, at PostgreSQL's result type (index.ts SumOf). */
 	readonly sum: <T extends Additive, V extends string>(arg: Term<T, V>) => Aggregate<SumOf<T>, V>
 	/** The mean of a term over a head's group (PostgreSQL's avg), at its result type (index.ts MeanOf). */
@@ -709,7 +710,8 @@ export const ruleOf = <N extends string>(
 				selection.push({ span: here(), predicate })
 				return builder()
 			},
-			count: () => aggregateAs(aggregateOf(["prim", "int8"], [], () => ({ kind: "count" }))),
+			count: () =>
+				aggregateAs(aggregateOf(["prim", "natural"], [], () => ({ kind: "countNatural" }))),
 			sum: (arg) => aggregateAs(applied("sum", sumTy(baseOf(arg.ty)), arg)),
 			mean: (arg) => aggregateAs(applied("mean", meanTy(baseOf(arg.ty)), arg)),
 			min: (arg) => aggregateAs(applied("min", arg.ty, arg)),

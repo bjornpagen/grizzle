@@ -249,7 +249,7 @@ select e = let b = built e in MkRuleM (\(MkRuleState as sel n) => (MkRuleState a
 public export
 data HeadValue : (0 sc : Type) -> (0 ps : RelHeading) -> (0 t : Ty) -> Type where
   HeadOf : Expr (InRule sc ps) t -> HeadValue sc ps t
-  CountOf : HeadValue sc ps t
+  CountOf : HeadValue sc ps ENatural
   AggregateOf : AggregateFn -> Expr (InRule sc ps) argTy -> HeadValue sc ps t
 
 ||| A projected attribute: its name, which the output heading's attribute at its place must be, and its value.
@@ -264,9 +264,9 @@ export
 (~>) : (nm : String) -> Expr (InRule sc ps) t -> Head sc ps nm t
 nm ~> x = MkHead nm (HeadOf x)
 
-||| `countAs "items"`: the projected attribute `items`, the count of its group (`{ items: g.count() }`).
+||| `countAs "items"`: the projected attribute `items`, the count of its group (`{ items: r.count() }`), a natural.
 export
-countAs : (nm : String) -> Head sc ps nm t
+countAs : (nm : String) -> Head sc ps nm ENatural
 countAs nm = MkHead nm CountOf
 
 ||| `aggregateAs "total" AggregateSum (v o "amount")`: the projected attribute, an aggregate of a term over its group.
@@ -290,7 +290,7 @@ record Projected where
 
 headPieces : HeadValue sc ps t -> (DeclPath -> Sites -> Outcome HeadDesc, Uses)
 headPieces (HeadOf e) = let b = built e in (\at, s => mapOutcome HeadTerm (build b at s), uses b)
-headPieces CountOf = (\_, _ => Done HeadCount, neutral)
+headPieces CountOf = (\_, _ => Done HeadCountNatural, neutral)
 headPieces (AggregateOf fn e) = let b = built e in (\at, s => mapOutcome (HeadAggregate fn) (build b at s), uses b)
 
 projectedOf : Projection sc ps as -> List Projected

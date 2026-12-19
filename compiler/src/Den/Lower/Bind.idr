@@ -136,6 +136,7 @@ mutual
   renameProjected r (MkProjected n (HeadTerm v)) = mapOutcome (\w => MkProjected n (HeadTerm w)) (renameExpr r v)
   renameProjected r (MkProjected n (HeadAggregate f v)) = mapOutcome (\w => MkProjected n (HeadAggregate f w)) (renameExpr r v)
   renameProjected _ p@(MkProjected _ HeadCount) = Done p
+  renameProjected _ p@(MkProjected _ HeadCountNatural) = Done p
 
   renameProjection : Renaming -> NonEmpty ProjectedDesc -> Outcome (NonEmpty ProjectedDesc)
   renameProjection r (MkNonEmpty p ps) = lift2 MkNonEmpty (renameProjected r p) (go ps)

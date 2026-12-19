@@ -146,10 +146,10 @@ bareCountLabel : SqlIdent
 bareCountLabel = spell (UserColumn (identLit (userNameLit "found")))
 
 BareCountHeading : Heading R0
-BareCountHeading = MkHeading [MkAttribute (Authored (identLit (userNameLit "found"))) TyInt8] Refl
+BareCountHeading = MkHeading [MkAttribute (Authored (identLit (userNameLit "found"))) TyNatural] Refl
 
 bareCountItems : GroupItems {r = R0} EmptyInnerHeading (attributes BareCountHeading)
-bareCountItems = GroupCountItem bareCountLabel Refl NoGroupItems
+bareCountItems = GroupCountItem bareCountLabel CountNatural NoGroupItems
 
 MinItemHeading : Heading R0
 MinItemHeading = MkHeading [MkAttribute (Authored (identLit (userNameLit "least"))) TyInt8] Refl
@@ -1045,7 +1045,7 @@ parameters (fx : Fixture)
         outHd : Heading R0
         outHd =
           MkHeading [ MkAttribute (Authored (identLit (userNameLit "k"))) TyInt8
-                    , MkAttribute (Authored (identLit (userNameLit "n"))) TyInt8 ] Refl
+                    , MkAttribute (Authored (identLit (userNameLit "n"))) TyNatural ] Refl
         inJoin : Rel {r = R0} [] [] inHd
         inJoin =
           mkJoin inHd (AtomsSnoc AtomsNil (AtomRows (RowsOfParam "R1") inHd)) [] (identityProj {ctx = []} inHd) BagHead
@@ -1053,7 +1053,7 @@ parameters (fx : Fixture)
         kIn = ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl)
         grouped : Rel {r = R0} [] [] outHd
         grouped =
-          mkGroupBy outHd inJoin (GroupKey kIn (GroupAgg AggCount (ELit TyInt8 (LitInteger 1)) CountRows GroupNil))
+          mkGroupBy outHd inJoin (GroupKey kIn (GroupAgg AggCount (ELit TyInt8 (LitInteger 1)) (CountRows CountNatural) GroupNil))
         kOut : Expr {r = R0} [outHd] TyInt8
         kOut = ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl)
         ob : OrderBy {r = R0} [outHd]

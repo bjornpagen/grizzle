@@ -548,8 +548,8 @@ knotSteps KExpr (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS 
 knotSteps KExpr (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))))))))))))))))))))) FZ = \[as, s] => casesArms {as} {s}
 knotSteps KExpr (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ)))))))))))))))))))))))))))))) (FS FZ) = \[as, s] => casesSubject {as} {s}
 knotSteps KHead FZ FZ = \[v] => headTermValue {v}
-knotSteps KHead (FS (FS FZ)) FZ = \[a, f] => headAggregateArg {a} {f}
-knotSteps KHead (FS (FS FZ)) (FS FZ) = \[a, f] => headAggregateFn {a} {f}
+knotSteps KHead (FS (FS (FS FZ))) FZ = \[a, f] => headAggregateArg {a} {f}
+knotSteps KHead (FS (FS (FS FZ))) (FS FZ) = \[a, f] => headAggregateFn {a} {f}
 knotSteps KNumericPrecision (FS (FS FZ)) FZ = \[p, s] => fixedPrecision {p} {s}
 knotSteps KNumericPrecision (FS (FS FZ)) (FS FZ) = \[p, s] => fixedScale {p} {s}
 knotSteps KOrdering FZ FZ = \[a, d] => orderingAttribute {a} {d}
@@ -641,6 +641,7 @@ knotSteps KExpr (FS (FS (FS (FS FZ)))) FZ impossible
 knotSteps KExpr (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ))))))))) FZ impossible
 knotSteps KExpr (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS (FS FZ))))))))))) FZ impossible
 knotSteps KHead (FS FZ) FZ impossible
+knotSteps KHead (FS (FS FZ)) FZ impossible
 knotSteps KNumericPrecision FZ FZ impossible
 knotSteps KNumericPrecision (FS FZ) FZ impossible
 knotSteps KSource (FS (FS (FS (FS FZ)))) FZ impossible

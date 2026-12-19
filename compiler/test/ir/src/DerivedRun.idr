@@ -108,6 +108,12 @@ countName = MkName "n" Refl
 
 counted : NonEmpty Name -> RelationDesc
 counted key = MkRelation view (DefinitionDerived (DerivedKeyDeclared key)
+  (MkNonEmpty (MkAttribute countName (TypeScalar ScalarNatural)) [MkAttribute x boolT])
+  (RelRules (MkNonEmpty (MkRule [MkAtom (SourceRelation base) []] []
+     (MkNonEmpty (MkProjected countName HeadCountNatural) [MkProjected x (HeadTerm (ExprAttribute (safeNat 0) x))])) [])) [])
+
+countedLegacy : NonEmpty Name -> RelationDesc
+countedLegacy key = MkRelation view (DefinitionDerived (DerivedKeyDeclared key)
   (MkNonEmpty (MkAttribute countName (TypeScalar ScalarInt8)) [MkAttribute x boolT])
   (RelRules (MkNonEmpty (MkRule [MkAtom (SourceRelation base) []] []
      (MkNonEmpty (MkProjected countName HeadCount) [MkProjected x (HeadTerm (ExprAttribute (safeNat 0) x))])) [])) [])
@@ -169,8 +175,12 @@ derivedChecks = do
   k8 <- check "control: the same two arms unpinned are probed at commit"
           (probedKey pg [tagged (MkNonEmpty x [])
              (armOf base [] [] (ValueBoolean True)) (armOf base [] [] (ValueBoolean False))])
-  g1 <- check "a counting rule keyed by its group-by columns is admitted"
+  g1 <- check "a counting rule keyed by its group-by columns is admitted (natural count)"
           (case (checkSchema pg) (inputOf $ describe (counted (MkNonEmpty x []))) of
+             Done _ => True
+             _ => False)
+  g1b <- check "a legacy int8 counting rule keyed by its group-by columns is admitted"
+          (case (checkSchema pg) (inputOf $ describe (countedLegacy (MkNonEmpty x []))) of
              Done _ => True
              _ => False)
   g2 <- check "a counting rule keyed by its count is refused: the count is no key"
@@ -314,7 +324,7 @@ derivedChecks = do
                       (MkSide longParentName (MkNonEmpty (TermAttribute x) [TermAttribute y]) []))]) of
              Refused qs => any (\q => case q.kind of { DerivedNameTooLong _ _ => True; _ => False }) (neToList qs)
              _ => False)
-  pure (all id (the (List Bool) [d1, d2, k1, k2, k3, k4, k5, k6, k7, k8, g1, g2, s1, s2, s3, s4, s5, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, t1, t2, t3, t4, t5, t6, t7, dk1, dk2, dk3, dk4, dk5, dk6, inf1, inf2, inf3, inf4, inf5, ru1, ru2, ru3]))
+  pure (all id (the (List Bool) [d1, d2, k1, k2, k3, k4, k5, k6, k7, k8, g1, g1b, g2, s1, s2, s3, s4, s5, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, t1, t2, t3, t4, t5, t6, t7, dk1, dk2, dk3, dk4, dk5, dk6, inf1, inf2, inf3, inf4, inf5, ru1, ru2, ru3]))
   where
     longParentName, longChildName, longDerivedName, longInclName : Name
     longParentName = MkName "LongTargetParentTableName" Refl

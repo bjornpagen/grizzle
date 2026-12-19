@@ -205,6 +205,7 @@ mutual
   rq_head s (HeadTerm v) = mapOutcome HeadTerm (rq_expr s v)
   rq_head s (HeadAggregate fn v) = mapOutcome (HeadAggregate fn) (rq_expr s v)
   rq_head _ HeadCount = Done HeadCount
+  rq_head _ HeadCountNatural = Done HeadCountNatural
 
   rq_rule : Walk -> RuleDesc -> Outcome RuleDesc
   rq_rule s (MkRule as sel (MkNonEmpty p ps)) =

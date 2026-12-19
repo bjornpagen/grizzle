@@ -173,6 +173,7 @@ ruleReadsOfAtom k (MkRule atoms sel proj) =
     projReads (MkProjected _ (HeadTerm v)) = atomReads k v
     projReads (MkProjected _ (HeadAggregate _ v)) = atomReads k v
     projReads (MkProjected _ HeadCount) = []
+    projReads (MkProjected _ HeadCountNatural) = []
 
 ||| The attributes a term reads of any atom.
 export

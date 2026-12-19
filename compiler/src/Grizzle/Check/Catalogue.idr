@@ -3609,6 +3609,7 @@ mutual
       headTy : TermEnv h.roster -> (ctx : List (Heading h.roster)) -> HeadDesc -> Outcome (ScalarTy h.roster)
       headTy env ctx (HeadTerm v) = mapOutcome (\x => termTy cx.resolver x) (inferRaw (under env [AtKey "value"]) ctx v)
       headTy _ _ HeadCount = Done TyInt8
+      headTy _ _ HeadCountNatural = Done TyNatural
       headTy env ctx (HeadAggregate fn a) =
         let aenv = under env [AtKey "arg"] in
         andThen (inferRaw aenv ctx a) (\x => andThen (case fn of { AggregateSum => atBase aenv x; AggregateMean => atBase aenv x; _ => Done x }) (\x' =>

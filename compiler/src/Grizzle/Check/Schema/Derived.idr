@@ -251,6 +251,7 @@ checkTypes (CheckPredicate e) = concatMap (\r => case r of { ReadsType t => [t];
 headReads : JsonPath -> HeadDesc -> List BodyRead
 headReads p (HeadTerm v) = exprReads (AtKey "value" :: p) v
 headReads _ HeadCount = []
+headReads _ HeadCountNatural = []
 headReads p (HeadAggregate _ v) = exprReads (AtKey "arg" :: p) v
 
 eachRead : JsonPath -> (JsonPath -> a -> List BodyRead) -> List a -> List BodyRead

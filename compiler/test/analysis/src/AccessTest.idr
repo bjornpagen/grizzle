@@ -469,9 +469,9 @@ cases =
       (top (mkJoin hOne oneDoc [bound []] (ProjCons (divide (lit 1) (col [hDoc] 0 "id")) ProjNil) BagHead)) Admitted
   , MkCase "every row, every column" everyRow (top (docTwo [] [cmp CmpEq (col [hDoc] 0 "id") param] "id" "org")) Admitted
   , MkCase "count of the bound rows" tenantAll
-      (top (mkGroupBy hOne (docOne [] [bound []] "id") (GroupAgg AggCount (lit 1) CountRows GroupNil))) Admitted
+      (top (mkGroupBy hOne (docOne [] [bound []] "id") (GroupAgg AggCount (lit 1) (CountRows CountInt8) GroupNil))) Admitted
   , MkCase "count of all rows" tenantAll
-      (top (mkGroupBy hOne (docOne [] [] "id") (GroupAgg AggCount (lit 1) CountRows GroupNil))) RefusedWithChannel
+      (top (mkGroupBy hOne (docOne [] [] "id") (GroupAgg AggCount (lit 1) (CountRows CountInt8) GroupNil))) RefusedWithChannel
   , MkCase "semijoin, both sides bound" tenantAll
       (top (mkDJoin DSemi (docOne [] [bound []] "id")
               (underLeft [bound [hOne], cmp CmpNe (col [hDoc, hOne] 0 "id") (col [hDoc, hOne] 1 "x")]) SemiOut)) Admitted

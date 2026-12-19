@@ -1402,7 +1402,7 @@ export type GcdDomain = Prim<"numeric" | "int4" | "int8" | "natural">
 export type Real = Prim<"numeric" | "float8">
 
 /**
- * The aggregates a rule's head takes (rule.ts `r.sum`, `r.mean`, `r.min`, `r.max`; `r.count` is int8 whatever it
+ * The aggregates a rule's head takes (rule.ts `r.sum`, `r.mean`, `r.min`, `r.max`; `r.count` is natural whatever it
  * counts), at the argument types PostgreSQL 19 defines them for (pg_aggregate's sum, avg, min and max of one argument)
  * and at its result types, as the engine's Logical.Rel AggTyping states them: a sum is over Additive (int2 and int4 sum
  * to int8; int8, natural and integral numeric sum to an integral numeric (`bigint` on the wire), and fractional numeric

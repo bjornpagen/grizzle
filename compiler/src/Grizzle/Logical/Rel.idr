@@ -414,15 +414,24 @@ sumNumericPrecisionFits p with (numericFits p NumericIntegral)
   _ | True = Refl
   _ | False = Refl
 
+||| The scalar type a row-count (`COUNT(*)`) produces: `TyNatural` (non-negative int8, emitted by `r.count()` and
+||| Idris EDSL `countAs`), or legacy `TyInt8` (preserved for committed v5 snapshots holding `"kind":"count"` and
+||| den's internal `RSpent`).
+public export
+data CountTy : {0 r : Roster} -> ScalarTy r -> Type where
+  CountNatural : CountTy {r} TyNatural
+  CountInt8    : CountTy {r} TyInt8
+
 ||| The aggregates grizzle writes, at an argument type, with their result type, as PostgreSQL 19 defines them
-||| (pg_aggregate's sum, avg, min and max over one argument, and count(*), int8 whatever it counts). A min or a max is one
+||| (pg_aggregate's sum, avg, min and max over one argument, and count(*), natural whatever it counts, with legacy int8
+||| preserved for committed v5 snapshots). A min or a max is one
 ||| of its inputs, so it keeps its argument's type (a typmod, a natural, a refinement); a sum and a mean are new values at
 ||| PostgreSQL's result type, a sum of `int8`, `natural` or an integral numeric preserving integrality (`NumericIntegral`,
 ||| scale 0, arbitrary precision) and fitting any wider numeric (`numericFits`, i.e. `NumericIntegral` or `NumericAny`).
 ||| No other pair is a typing, so an aggregate PostgreSQL does not define is unwritable.
 public export
 data AggTyping : {0 r : Roster} -> AggFn -> (ScalarTy r) -> (ScalarTy r) -> Type where
-  CountRows : AggTyping AggCount t TyInt8
+  CountRows : (0 ct : CountTy {r} out) -> AggTyping AggCount t out
   SumInt2 : AggTyping AggSum TyInt2 TyInt8
   SumInt4 : AggTyping AggSum TyInt4 TyInt8
   SumInt8 : (0 fits : numericFits NumericIntegral q = True) -> AggTyping AggSum TyInt8 (TyNumeric q)
@@ -459,7 +468,7 @@ extremeOf _ _ _ = AggUndefined
 
 export
 aggTypingOf : (sp : RosterSpell r) -> (fn : AggFn) -> (t : ScalarTy r) -> (base : ScalarTy r) -> AggDecision {r} fn t
-aggTypingOf sp AggCount t _ = AggDefined TyInt8 CountRows
+aggTypingOf sp AggCount t _ = AggDefined TyNatural (CountRows CountNatural)
 aggTypingOf sp AggSum TyInt2 _ = AggDefined TyInt8 SumInt2
 aggTypingOf sp AggSum TyInt4 _ = AggDefined TyInt8 SumInt4
 aggTypingOf sp AggSum TyInt8 _ = AggDefined (TyNumeric NumericIntegral) (SumInt8 Refl)

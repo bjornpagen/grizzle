@@ -250,6 +250,7 @@ mutual
   headsReadState [] = False
   headsReadState (MkProjected _ (HeadTerm v) :: ps) = exprReadsState v || headsReadState ps
   headsReadState (MkProjected _ HeadCount :: ps) = headsReadState ps
+  headsReadState (MkProjected _ HeadCountNatural :: ps) = headsReadState ps
   headsReadState (MkProjected _ (HeadAggregate _ v) :: ps) = exprReadsState v || headsReadState ps
 
   rulesReadState : List RuleDesc -> Bool

@@ -256,7 +256,7 @@ export const ConsensusRuling = g.mutable(
 			const { c } = r.vars({ c: ActivationCount })
 			return r
 				.atom(ActivationCount, { cnt: c.cnt })
-				.select(g.eq(c.cnt, g.int8.of(0n)))
+				.select(g.eq(c.cnt, g.natural.of(0n)))
 				.project({ cnt: c.cnt })
 		})`)
 	}

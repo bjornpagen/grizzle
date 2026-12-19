@@ -34,6 +34,7 @@ const Fact = g.relation(
 const L = g.schema("Aggregates", [Fact], [])
 
 type I8 = g.Prim<"int8">
+type Nat = g.Prim<"natural">
 type F8 = g.Prim<"float8">
 
 /** Every aggregate grouped by `group`: the read whose heading the tests below read. */
@@ -58,10 +59,29 @@ const grouped = g.query("grouped", L).rule((r) => {
 	})
 })
 
+const PartQuestionsKind = g.unorderedEnumeration("AggPartQuestionsKind", ["memberless", "placed"])
+const PartQuestionsInt8 = g.sum(
+	"AggPartQuestionsInt8",
+	PartQuestionsKind,
+	{ memberless: {}, placed: { first: g.int8, last: g.natural } },
+	{ memberless: g.noCheck, placed: g.noCheck }
+)
+const PartQuestionsIntegral = g.sum(
+	"AggPartQuestionsIntegral",
+	PartQuestionsKind,
+	{ memberless: {}, placed: { first: g.integral, last: g.natural } },
+	{ memberless: g.noCheck, placed: g.noCheck }
+)
+
+const byGroup = g.query("byGroup", L).rule((r) => {
+	const { f } = r.vars({ f: Fact })
+	return r.atom(Fact, { id: f.id, group: f.group }).project({ group: f.group, n: r.count() })
+})
+
 export const accepted = {
 	grouped: grouped.tags satisfies {
 		readonly group: g.Prim<"text">
-		readonly rows: I8
+		readonly rows: Nat
 		readonly sum2: I8
 		readonly sum4: I8
 		readonly sum8: g.Numeric
@@ -80,7 +100,43 @@ export const accepted = {
 	total: g.query("total", L).rule((r) => {
 		const { f } = r.vars({ f: Fact })
 		return r.atom(Fact, { id: f.id }).project({ rows: r.count() })
-	}).tags satisfies { readonly rows: I8 }
+	}).tags satisfies { readonly rows: Nat },
+	/** Union of r.count() with g.natural.of(0n) stays natural. */
+	unionedWithZero: g
+		.query("unionedWithZero", L)
+		.rule((r) => {
+			const { f } = r.vars({ f: Fact })
+			return r.atom(Fact, { id: f.id, group: f.group }).project({ group: f.group, rows: r.count() })
+		})
+		.rule((r) => {
+			const { f } = r.vars({ f: Fact })
+			return r
+				.atom(Fact, { group: f.group })
+				.select(r.antijoin(Fact, { group: f.group, flag: true }))
+				.project({ group: f.group, rows: g.natural.of(0n) })
+		}).tags satisfies { readonly group: g.Prim<"text">; readonly rows: Nat },
+	/** PartRange arithmetic and sum arm construction: last is natural with zero casts/guards. */
+	partRangeInt8First: g.query("partRangeInt8First", L).rule((r) => {
+		const { a, b } = r.vars({ a: byGroup.bind({}), b: byGroup.bind({}) })
+		const first = g.add(g.sub(a.n, b.n), 1n)
+		const last = a.n
+		return r
+			.atom(byGroup.bind({}), { group: a.group, n: a.n })
+			.atom(byGroup.bind({}), { group: a.group, n: b.n })
+			.project({ group: a.group, questions: PartQuestionsInt8.make.placed({ first, last }) })
+	}).tags,
+	partRangeIntegralFirst: g.query("partRangeIntegralFirst", L).rule((r) => {
+		const { a, b } = r.vars({ a: byGroup.bind({}), b: byGroup.bind({}) })
+		const first = g.add(g.sub(a.n, b.n), 1n)
+		const last = a.n
+		return r
+			.atom(byGroup.bind({}), { group: a.group, n: a.n })
+			.atom(byGroup.bind({}), { group: a.group, n: b.n })
+			.project({
+				group: a.group,
+				questions: PartQuestionsIntegral.make.placed({ first: g.cast(g.integral, first), last })
+			})
+	}).tags
 }
 
 export const refused = {
@@ -116,6 +172,23 @@ export const refused = {
 	})
 		// @ts-expect-error a sum of int8 is a numeric, as PostgreSQL's sum(int8) returns
 		.tags satisfies { readonly s: I8 },
+	countIsNotInt8: g.query("q", L).rule((r) => {
+		const { f } = r.vars({ f: Fact })
+		return r.atom(Fact, { id: f.id }).project({ rows: r.count() })
+	})
+		// @ts-expect-error r.count() is natural, not int8
+		.tags satisfies { readonly rows: I8 },
+	countNotUnionedWithInt8Zero: g
+		.query("q", L)
+		.rule((r) => {
+			const { f } = r.vars({ f: Fact })
+			return r.atom(Fact, { id: f.id, group: f.group }).project({ group: f.group, rows: r.count() })
+		})
+		// @ts-expect-error r.count() is natural so a sibling rule cannot project int8
+		.rule((r) => {
+			const { f } = r.vars({ f: Fact })
+			return r.atom(Fact, { group: f.group }).project({ group: f.group, rows: g.int8.of(0n) })
+		}),
 	unboundArgument: g.query("q", L).rule((r) => {
 		const { f } = r.vars({ f: Fact })
 		const { o } = r.vars({ o: Fact })

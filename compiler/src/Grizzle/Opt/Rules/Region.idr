@@ -322,9 +322,36 @@ selfJoinCollapse _ = NoRedex
 --------------------------------------------------------------------------------------------------------------------
 -- KeyedAggregation
 
--- A count is an int8; a min or a max is one of its inputs, so its result type is its argument's (by their typings).
-0 countIsInt8 : AggTyping AggCount a t -> t = TyInt8
-countIsInt8 CountRows = Refl
+-- A count is a natural (or legacy int8); a min or a max is one of its inputs, so its result type is its argument's (by their typings).
+0 countTyOf : AggTyping {r} AggCount a t -> CountTy {r} t
+countTyOf (CountRows ct) = ct
+
+oneRowCount : (tp : ScalarTy r) -> (0 ct : CountTy {r} tp) -> Expr {r} out tp
+oneRowCount TyNatural _ = ELit TyNatural (LitInteger 1)
+oneRowCount TyInt8 _ = ELit TyInt8 (LitInteger 1)
+oneRowCount TyBool _ impossible
+oneRowCount TyInt2 _ impossible
+oneRowCount TyInt4 _ impossible
+oneRowCount TyFloat4 _ impossible
+oneRowCount TyFloat8 _ impossible
+oneRowCount TyMoney _ impossible
+oneRowCount TyDate _ impossible
+oneRowCount TyTimestamp _ impossible
+oneRowCount TyUuid _ impossible
+oneRowCount TyBytea _ impossible
+oneRowCount TySha256 _ impossible
+oneRowCount TyInet _ impossible
+oneRowCount TyCidr _ impossible
+oneRowCount (TyNumeric _) _ impossible
+oneRowCount TyText _ impossible
+oneRowCount (TyRange _) _ impossible
+oneRowCount (TyVector _ _) _ impossible
+oneRowCount (TySearch _) _ impossible
+oneRowCount (TyRefinement _) _ impossible
+oneRowCount (TySum _) _ impossible
+oneRowCount (TyEnum _) _ impossible
+oneRowCount (TySet _) _ impossible
+oneRowCount (TyPattern _) _ impossible
 
 0 minKeeps : AggTyping AggMin a t -> a = t
 minKeeps (MinOf _) = Refl
@@ -340,7 +367,8 @@ data OneRowAgg : List (Heading r) -> (ScalarTy r) -> Type where
   SingleRowExpr  : Expr {r} out tp -> OneRowAgg out tp
   StaysAggregate : OneRowAgg {r} out tp
 
-||| An aggregate's value over a group of exactly one row, at its attribute's type: count is 1 (an int8), min and max
+||| An aggregate's value over a group of exactly one row, at its attribute's type: count is 1 (at its count type, natural
+||| or legacy int8), min and max
 ||| their argument (their typing keeps its type), and sum its argument where its type is the attribute's (sum of int4
 ||| is int8 and of int8 numeric(integral), so those, needing a cast, are not read this way; sum of numeric(integral) is
 ||| its argument). Mean is never read this way: PG19's
@@ -349,8 +377,8 @@ data OneRowAgg : List (Heading r) -> (ScalarTy r) -> Type where
 ||| (`CountArgsTotal`).
 oneRowValue : (tp : (ScalarTy r)) -> (fn : AggFn) -> {a : (ScalarTy r)} -> Expr {r} out a -> (0 typing : AggTyping fn a tp)
            -> OneRowAgg out tp
-oneRowValue _ AggCount arg typing =
-  SingleRowExpr (replace {p = Expr out} (sym (countIsInt8 typing)) (ELit TyInt8 (LitInteger 1)))
+oneRowValue tp AggCount arg typing =
+  SingleRowExpr (oneRowCount tp (countTyOf typing))
 oneRowValue _ AggMean _ _ = StaysAggregate
 oneRowValue _ AggMin arg typing = SingleRowExpr (replace {p = Expr out} (minKeeps typing) arg)
 oneRowValue _ AggMax arg typing = SingleRowExpr (replace {p = Expr out} (maxKeeps typing) arg)

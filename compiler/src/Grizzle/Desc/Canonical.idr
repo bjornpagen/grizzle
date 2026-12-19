@@ -1702,6 +1702,7 @@ mutual
   0 acceptHead : PrimLaws -> (x : HeadDesc) -> Accepts (SKnot {v = Inner} KHead) (encodeHead x)
   acceptHead lw (HeadTerm v) = armAccept lw headTermA [v] (acceptExpr lw v, ())
   acceptHead lw HeadCount = armAccept lw headCountA [] ()
+  acceptHead lw HeadCountNatural = armAccept lw headCountNaturalA [] ()
   acceptHead lw (HeadAggregate f a) = armAccept lw headAggregateA [a, f] (acceptExpr lw a, (acceptIn lw ((word aggregateWords)) f, ()))
 
   0 acceptOrdering : PrimLaws -> (x : OrderingDesc) -> Accepts (SKnot {v = Inner} KOrdering) (encodeOrdering x)

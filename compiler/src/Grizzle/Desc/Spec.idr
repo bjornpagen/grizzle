@@ -1064,6 +1064,10 @@ headCountA : ArmSpec Inner HeadDesc []
 headCountA = arm "count" (kind none) (\[] => HeadCount)
 
 public export
+headCountNaturalA : ArmSpec Inner HeadDesc []
+headCountNaturalA = arm "countNatural" (kind none) (\[] => HeadCountNatural)
+
+public export
 headAggregateA : ArmSpec Inner HeadDesc [ExprDesc, AggregateFn]
 headAggregateA = arm "aggregate" (member "arg" (knot KExpr) $ member "fn" (word aggregateWords) $ kind none)
   (\[a, f] => HeadAggregate f a)
@@ -1202,7 +1206,7 @@ KnotArms KRelation =
 KnotArms KRule = [[List AtomDesc, NonEmpty ProjectedDesc, List ExprDesc]]
 KnotArms KAtom = [[List BindingDesc, SourceDesc]]
 KnotArms KProjected = [[HeadDesc, Name]]
-KnotArms KHead = [[ExprDesc], [], [ExprDesc, AggregateFn]]
+KnotArms KHead = [[ExprDesc], [], [], [ExprDesc, AggregateFn]]
 KnotArms KOrdering = [[Name, Direction]]
 KnotArms KCount = [[SafeInt], [Name]]
 KnotArms KSpawn = [[List ArgumentDesc, Name], [List ArgumentDesc, SpawnOf, Name, Name], [NonEmpty ArmSpawnsDesc, Name]]
@@ -1244,7 +1248,7 @@ knotShape KRelation = Sum $
 knotShape KRule = Record ruleF (\[a, p, s] => MkRule a s p)
 knotShape KAtom = Record atomF (\[b, s] => MkAtom s b)
 knotShape KProjected = Record projectedF (\[h, n] => MkProjected n h)
-knotShape KHead = Sum $ ACons headTermA $ ACons headCountA $ ALast headAggregateA
+knotShape KHead = Sum $ ACons headTermA $ ACons headCountA $ ACons headCountNaturalA $ ALast headAggregateA
 knotShape KOrdering = Record orderingF (\[a, d] => MkOrdering a d)
 knotShape KCount = Sum $ ACons countLiteralA $ ALast countParamA
 knotShape KSpawn = Sum $ ACons spawnOneA $ ACons spawnEachA $ ALast spawnByArmA
@@ -1538,6 +1542,7 @@ mutual
   encodeHead : HeadDesc -> Json
   encodeHead (HeadTerm v) = armNode headTermA [encodeExpr v]
   encodeHead HeadCount = armNode headCountA []
+  encodeHead HeadCountNatural = armNode headCountNaturalA []
   encodeHead (HeadAggregate f a) = armNode headAggregateA [encodeExpr a, encodeIn (word aggregateWords) f]
 
   public export
@@ -3771,7 +3776,7 @@ agree KRelation = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[MkValuesBo
 agree KRule = AgreeRecord (\[x1, x2, x3] => Refl)
 agree KAtom = AgreeRecord (\[x1, x2] => Refl)
 agree KProjected = AgreeRecord (\[x1, x2] => Refl)
-agree KHead = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[] => Refl) $ AgreeLast (\[x1, x2] => Refl)
+agree KHead = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeCons (\[] => Refl) $ AgreeCons (\[] => Refl) $ AgreeLast (\[x1, x2] => Refl)
 agree KOrdering = AgreeRecord (\[x1, x2] => Refl)
 agree KCount = AgreeSum $ AgreeCons (\[x1] => Refl) $ AgreeLast (\[x1] => Refl)
 agree KSpawn = AgreeSum $ AgreeCons (\[x1, x2] => Refl) $ AgreeCons (\[x1, x2, x3, x4] => Refl) $ AgreeLast (\[x1, x2] => Refl)

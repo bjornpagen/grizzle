@@ -678,6 +678,7 @@ export interface Projected {
 export type Head =
 	| { readonly kind: "term"; readonly value: Expr }
 	| { readonly kind: "count" }
+	| { readonly kind: "countNatural" }
 	| { readonly kind: "aggregate"; readonly arg: Expr; readonly fn: AggregateFn }
 
 export const aggregateFns = ["sum", "mean", "min", "max"] as const

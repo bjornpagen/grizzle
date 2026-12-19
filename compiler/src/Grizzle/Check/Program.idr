@@ -955,7 +955,7 @@ isAggregating (_ :: _) = True
 -- A head attribute and its term, before a heading is fixed.
 data HeadItem : List (Heading r) -> Type where
   KeyItem : IdentName -> AnyExpr {r} ctx -> HeadItem ctx
-  CountItem : IdentName -> HeadItem {r} ctx
+  CountItem : IdentName -> (out : ScalarTy r) -> (0 isCount : CountTy {r} out) -> HeadItem {r} ctx
   ||| An aggregate at the typing PostgreSQL defines for its argument's type (`Logical.Rel.aggTypingOf`), its result type
   ||| its attribute's.
   AggItem : IdentName -> (fn : AggFn) -> (result : (ScalarTy r)) -> {a : (ScalarTy r)} -> Expr {r} ctx a
@@ -1017,7 +1017,8 @@ headItems env target out j (MkProjected n h :: rest) = mapOutcome (\(i, is) => i
       SlicePredicate _ => notYet at PredicateAsTerm)
     item u _ (HeadTerm v) = let vat = under at [AtKey "value"] in
       mapOutcome (KeyItem u) (andThen (inferRaw vat.term out v) (headTerm vat target u))
-    item u _ HeadCount = mapOutcome (\_ => CountItem u) (declaredAt u TyInt8)
+    item u _ HeadCount = mapOutcome (\_ => CountItem u TyInt8 CountInt8) (declaredAt u TyInt8)
+    item u _ HeadCountNatural = mapOutcome (\_ => CountItem u TyNatural CountNatural) (declaredAt u TyNatural)
     item u site (HeadAggregate fn a) =
       let aat = under at [AtKey "arg"] in
       andThen (argument site aat) (\x => andThen (argOf fn x) (\x' => case termAny env.term.resolver x' of
@@ -1048,7 +1049,7 @@ projectionNames env ps = case envSite env of
 
 itemField : HeadItem {r} ctx -> (Attribute r)
 itemField (KeyItem n a) = MkAttribute (Authored n) (anyTy a)
-itemField (CountItem n) = MkAttribute (Authored n) TyInt8
+itemField (CountItem n out _) = MkAttribute (Authored n) out
 itemField (AggItem n _ r _ _) = MkAttribute (Authored n) r
 
 targetHeading : (Target r) -> List (HeadItem {r} ctx) -> Outcome (Heading r)
@@ -1062,7 +1063,7 @@ targetHeading (Into q _) items = headingNamed q (map itemField items)
 innerNamed : List (HeadItem {r} ctx) -> List (AttrName, AnyExpr ctx)
 innerNamed [] = []
 innerNamed (KeyItem n a :: rest) = (Authored n, a) :: innerNamed rest
-innerNamed (CountItem _ :: rest) = innerNamed rest
+innerNamed (CountItem _ _ _ :: rest) = innerNamed rest
 innerNamed (AggItem n _ _ {a} e _ :: rest) = (Authored n, MkAnyExpr a e) :: innerNamed rest
 
 grouping : (ctx : List (Heading r)) -> (fs : List (Attribute r)) -> List (HeadItem {r} out) -> Outcome (Grouping ctx fs)
@@ -1071,10 +1072,10 @@ grouping ctx (f :: fs) items = case filter (named (attributeName f)) items of
     (KeyItem n _ :: _) => andThen (colAt ctx 0 (Authored n)) (\a => case asTyped (attributeTy f) a of
       IsTyped e => mapOutcome (GroupKey e) (grouping ctx fs items)
       NotTyped t => ice (Mistyping (TermType (icedTy (attributeTy f)) (icedTy t))))
-    (CountItem _ :: _) =>
-      case decEq TyInt8 (attributeTy f) of
-        Yes same => mapOutcome (GroupAgg AggCount (ELit TyInt8 (LitInteger 1)) (rewrite sym same in CountRows)) (grouping ctx fs items)
-        No _ => ice (Mistyping (TermType (icedTy (attributeTy f)) (icedTy {r} TyInt8)))
+    (CountItem _ out isCount :: _) =>
+      case decEq out (attributeTy f) of
+        Yes same => mapOutcome (GroupAgg AggCount (ELit TyInt8 (LitInteger 1)) (rewrite sym same in CountRows isCount)) (grouping ctx fs items)
+        No _ => ice (Mistyping (TermType (icedTy (attributeTy f)) (icedTy out)))
     (AggItem n fn rt {a} _ typing :: _) => andThen (colAt ctx 0 (Authored n)) (\col => case (asTyped a col, decEq rt (attributeTy f)) of
       (IsTyped e, Yes same) => mapOutcome (GroupAgg fn e (rewrite sym same in typing)) (grouping ctx fs items)
       (NotTyped t, _) => ice (Mistyping (TermType (icedTy a) (icedTy t)))
@@ -1083,7 +1084,7 @@ grouping ctx (f :: fs) items = case filter (named (attributeName f)) items of
   where
     named : AttrName -> HeadItem {r} out -> Bool
     named s (KeyItem n _) = isAuthored n s
-    named s (CountItem n) = isAuthored n s
+    named s (CountItem n _ _) = isAuthored n s
     named s (AggItem n _ _ _ _) = isAuthored n s
 
 -- A head's plain terms, each by its attribute (its counts and aggregates are no term of a row).
@@ -1464,7 +1465,7 @@ bindingRowOver env cenv out atoms =
 
 substItem : Subst xs ys -> HeadItem {r} xs -> HeadItem ys
 substItem s (KeyItem n (MkAnyExpr t e)) = KeyItem n (MkAnyExpr t (substExpr s e))
-substItem _ (CountItem n) = CountItem n
+substItem _ (CountItem n out isCount) = CountItem n out isCount
 substItem s (AggItem n fn rt e typing) = AggItem n fn rt (substExpr s e) typing
 
 moveCorrelation : Subst (b :: c) (b' :: c') -> ParamSub (b' :: c') -> RowsSub renv (b' :: c') -> Correlation {r} renv c b
@@ -2181,6 +2182,7 @@ ruleTermsAt leaf source (MkRule atoms sel proj) =
     projected i (MkProjected _ (HeadTerm v)) = leafReadsAt term [AtKey "projection", AtIndex i, AtKey "head", AtKey "value"] v
     projected i (MkProjected _ (HeadAggregate _ v)) = leafReadsAt term [AtKey "projection", AtIndex i, AtKey "head", AtKey "arg"] v
     projected _ (MkProjected _ HeadCount) = []
+    projected _ (MkProjected _ HeadCountNatural) = []
 
 ||| What a rule's terms name by `leaf` and its sources by `source`, wherever it reads one: an atom's source, a test's at
 ||| any depth, and every term (the bound queries' arguments included).

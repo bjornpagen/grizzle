@@ -137,7 +137,7 @@ irAlgebraChecks =
       (gPushed, gRem) = pushPreds [predKey, predAgg] grouped
 
       -- Ungrouped GROUP BY () -> count(*)
-      ungrouped = mkGroupBy HeadUngrouped baseJoin (GroupAgg AggCount (ELit TyInt8 (LitInteger 1)) CountRows GroupNil)
+      ungrouped = mkGroupBy HeadUngrouped baseJoin (GroupAgg AggCount (ELit TyInt8 (LitInteger 1)) (CountRows CountInt8) GroupNil)
       cOut : Expr {r = EmptyRoster} [HeadUngrouped] TyInt8 = ECol (MkRowIx 0 Refl) (MkColIx 0 TyInt8 Refl)
       predCount = eqInt8 cOut (ELit TyInt8 (LitInteger 0))
       predConst = eqInt8 (EParam "p1" TyInt8) (ELit TyInt8 (LitInteger 1))
@@ -147,7 +147,7 @@ irAlgebraChecks =
       numJoin = mkJoin HeadNumRow (AtomsSnoc AtomsNil (AtomRel RefNumRow)) [] (identityProj {ctx = []} HeadNumRow) BagHead
       knIn : Expr {r = EmptyRoster} [HeadNumRow] (TyNumeric NumericAny) = ECol (MkRowIx 0 Refl) (MkColIx 0 (TyNumeric NumericAny) Refl)
       numGrouped = mkGroupBy HeadNumGrouped numJoin
-                     (GroupAgg AggCount (ELit TyInt8 (LitInteger 1)) CountRows (GroupKey knIn GroupNil))
+                     (GroupAgg AggCount (ELit TyInt8 (LitInteger 1)) (CountRows CountInt8) (GroupKey knIn GroupNil))
       knOut : Expr {r = EmptyRoster} [HeadNumGrouped] (TyNumeric NumericAny) =
         ECol (MkRowIx 0 Refl) (MkColIx 1 (TyNumeric NumericAny) Refl)
       predNumDirect = EApply (FnCompare CmpEq (TyNumeric NumericAny))

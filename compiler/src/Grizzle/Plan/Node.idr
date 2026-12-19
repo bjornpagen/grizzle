@@ -1862,7 +1862,7 @@ public export
 data GroupItems : {0 r : Roster} -> (inner : (Heading r)) -> List (Attribute r) -> Type where
   NoGroupItems : GroupItems {r} inner []
   GroupKeyItem : (label : SqlIdent) -> ColIx {r} inner (attributeTy f) -> GroupItems {r} inner fs -> GroupItems {r} inner (f :: fs)
-  GroupCountItem : (label : SqlIdent) -> (0 isInt8 : attributeTy f = TyInt8) -> GroupItems {r} inner fs
+  GroupCountItem : (label : SqlIdent) -> (0 isCount : CountTy {r} (attributeTy f)) -> GroupItems {r} inner fs
                 -> GroupItems {r} inner (f :: fs)
   GroupAggItem : (label : SqlIdent) -> (fn : AggFn) -> {a : (ScalarTy r)} -> ColIx {r} inner a
               -> (0 typing : AggTyping {r} fn a (attributeTy f)) -> GroupItems {r} inner fs -> GroupItems {r} inner (f :: fs)

@@ -3510,9 +3510,9 @@ unionArmRows True arms =
 0 rowZero : {0 inner, h : (Heading r)} -> Found inner = Found h -> h = inner
 rowZero Refl = Refl
 
--- count(*) is an int8 whatever it counts.
-0 countIsInt8 : AggTyping {r} AggCount a rg -> rg = TyInt8
-countIsInt8 CountRows = Refl
+-- count(*) is a natural (or legacy int8) whatever it counts.
+0 countTyOf : AggTyping {r} AggCount a rg -> CountTy {r} rg
+countTyOf (CountRows ct) = ct
 
 ||| An aggregation's head as a grouped statement's items: each grouping term and aggregate argument a column of the
 ||| aggregated input (row 0, Check.Program's inner relation of grouping terms and arguments), a count of no argument.
@@ -3523,7 +3523,7 @@ groupItems (f :: fs) (GroupKey (ECol (MkRowIx Z prf) c) rest) =
     (groupItems fs rest)
 groupItems (_ :: _) (GroupKey _ _) = Left (FormNotPlanned GroupingTermBeyondColumn)
 groupItems (f :: fs) (GroupAgg AggCount _ typing rest) =
-  map (GroupCountItem (columnIdent f.attributeName) (countIsInt8 typing)) (groupItems fs rest)
+  map (GroupCountItem (columnIdent f.attributeName) (countTyOf typing)) (groupItems fs rest)
 groupItems (f :: fs) (GroupAgg fn {a} (ECol (MkRowIx Z prf) c) typing rest) =
   map (GroupAggItem (columnIdent f.attributeName) fn (replace {p = \x => ColIx x a} (rowZero prf) c) typing)
     (groupItems fs rest)
@@ -3655,7 +3655,7 @@ planGrouped memo rm inp hd whole input items order limit = case headingOfRel inp
 ||| of an inner column, each of the type that position holds.
 data ItemAt : {0 r : Roster} -> (inner : Heading r) -> ScalarTy r -> Type where
   KeyAt : ColIx {r} inner tp -> ItemAt inner tp
-  CountAt : (0 isInt8 : tp = TyInt8) -> ItemAt {r} inner tp
+  CountAt : (0 isCount : CountTy {r} tp) -> ItemAt {r} inner tp
   AggAt : (fn : AggFn) -> {a : ScalarTy r} -> ColIx {r} inner a -> (0 typing : AggTyping {r} fn a tp) -> ItemAt inner tp
 
 itemAt : GroupItems {r} inner fs -> (pos : Nat) -> (0 prf : fieldTyAt fs pos = Found tp) -> ItemAt inner tp

@@ -52,6 +52,11 @@ public export
 HeadG : Heading EmptyRoster
 HeadG = MkHeading [MkAttribute (Authored (identLit (userNameLit "k"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "m"))) TyInt8] Refl
 
+||| The heading of t grouped by k with a natural count m.
+public export
+HeadGNat : Heading EmptyRoster
+HeadGNat = MkHeading [MkAttribute (Authored (identLit (userNameLit "k"))) TyInt8, MkAttribute (Authored (identLit (userNameLit "m"))) TyNatural] Refl
+
 ||| The heading of t grouped by k with its mean m (a mean of int8 is a numeric).
 public export
 HeadM : Heading EmptyRoster
@@ -505,9 +510,12 @@ callChecks =
        (mkOrderLimit (regionT {renv = []} {cenv = []} [eqInt8 key0 (ELit TyInt8 (LitInteger 1))] BagHead)
           (ExactOrder (MkOrderBy (MkOrderKey intCall Asc) []) Unlimited))
   ++ leaves "KeyedAggregation count of a call" KeyedAggregation
-       (mkGroupBy HeadG (regionT {renv = []} {cenv = []} [] BagHead) (GroupKey key0 (GroupAgg AggCount intCall CountRows GroupNil)))
-  ++ fires "KeyedAggregation count" Keys KeyedAggregation
-       (mkGroupBy HeadG (regionT {renv = []} {cenv = []} [] BagHead) (GroupKey key0 (GroupAgg AggCount key0 CountRows GroupNil)))
+       (mkGroupBy HeadG (regionT {renv = []} {cenv = []} [] BagHead) (GroupKey key0 (GroupAgg AggCount intCall (CountRows CountInt8) GroupNil)))
+  ++ fires "KeyedAggregation count (legacy int8)" Keys KeyedAggregation
+       (mkGroupBy HeadG (regionT {renv = []} {cenv = []} [] BagHead) (GroupKey key0 (GroupAgg AggCount key0 (CountRows CountInt8) GroupNil)))
+       (\x => atomsOf x == 1)
+  ++ fires "KeyedAggregation count (natural)" Keys KeyedAggregation
+       (mkGroupBy HeadGNat (regionT {renv = []} {cenv = []} [] BagHead) (GroupKey key0 (GroupAgg AggCount key0 (CountRows CountNatural) GroupNil)))
        (\x => atomsOf x == 1)
   ++ leaves "SemijoinOneRow, a call its predicate" SemijoinOneRow
        (mkDJoin DSemi (regionT {renv = []} {cenv = []} [] SetHead) (rowTest [scalarCall]) SemiOut)

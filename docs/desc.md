@@ -236,7 +236,7 @@ literal); `allen` takes its mask as its second argument (an `int4` literal) betw
 | `ParamType` | `{kind:"scalar", type: Type}` \| `{kind:"relation", heading: Attribute[]+ set}` \| `{kind:"pattern"}` (a regex a caller states, checked at the boundary) |
 | `Source` | `{kind:"relation", name}` \| `{kind:"query", name, bind: Argument[] set}` (a query, its parameters bound) \| `{kind:"relationParam", name}` \| `{kind:"self"}` (a recursive rule's own tuples) \| `{kind:"call", function, args: Argument[] set}` |
 | `Atom` | `source: Source`, `bindings: Binding[]` **set** (each an attribute of the source equated to a term) |
-| `Head` | `{kind:"term", value: Expr}` (a grouping term where the rule aggregates) \| `{kind:"count"}` \| `{kind:"aggregate", fn: "sum" \| "mean" \| "min" \| "max", arg: Expr}` |
+| `Head` | `{kind:"term", value: Expr}` (a grouping term where the rule aggregates) \| `{kind:"count"}` (legacy int8 count, preserved for committed v5 snapshots) \| `{kind:"countNatural"}` (natural count, emitted by `r.count()`) \| `{kind:"aggregate", fn: "sum" \| "mean" \| "min" \| "max", arg: Expr}` |
 | `Projected` | `name`, `head: Head` |
 | `Rule` | `atoms: Atom[]` **seq**, `selection: Expr[]` **set** (conjuncts), `projection: Projected[]+` **set** |
 | `Ordering` | `attribute`, `direction: "asc" \| "desc"` |

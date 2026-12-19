@@ -670,7 +670,10 @@ mutual
   public export
   data HeadDesc : Type where
     HeadTerm : (value : ExprDesc) -> HeadDesc
+    ||| Legacy int8 count (`{"kind":"count"}`), preserved for committed v5 snapshots and den's internal `RSpent`.
     HeadCount : HeadDesc
+    ||| Natural (non-negative int8) count (`{"kind":"countNatural"}`), emitted by `r.count()` and Idris EDSL `countAs`.
+    HeadCountNatural : HeadDesc
     HeadAggregate : (fn : AggregateFn) -> (arg : ExprDesc) -> HeadDesc
 
   public export

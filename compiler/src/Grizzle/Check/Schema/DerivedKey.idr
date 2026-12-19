@@ -282,6 +282,7 @@ headLiteral _ = Missing
 isAggregate : HeadDesc -> Bool
 isAggregate (HeadTerm _) = False
 isAggregate HeadCount = True
+isAggregate HeadCountNatural = True
 isAggregate (HeadAggregate _ _) = True
 
 -- Whether the arm determines every head from the key's heads.

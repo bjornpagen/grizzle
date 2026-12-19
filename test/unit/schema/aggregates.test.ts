@@ -77,6 +77,7 @@ const argumentOf: Readonly<Record<Exclude<HeadCase, "count">, string>> = {
 type Shape =
 	| { readonly kind: "term"; readonly attribute: string }
 	| { readonly kind: "count" }
+	| { readonly kind: "countNatural" }
 	| { readonly kind: "aggregate"; readonly fn: D.AggregateFn; readonly attribute: string }
 
 const attributeOf = (e: D.Expr): string => (e.kind === "attribute" ? e.attribute : `<${e.kind}>`)
@@ -87,13 +88,15 @@ const shapeOf = (h: D.Head): Shape => {
 			return { kind: "term", attribute: attributeOf(h.value) }
 		case "count":
 			return { kind: "count" }
+		case "countNatural":
+			return { kind: "countNatural" }
 		case "aggregate":
 			return { kind: "aggregate", fn: h.fn, attribute: attributeOf(h.arg) }
 	}
 }
 
 const expected = (c: HeadCase): Shape =>
-	c === "count" ? { kind: "count" } : { kind: "aggregate", fn: c, attribute: argumentOf[c] }
+	c === "count" ? { kind: "countNatural" } : { kind: "aggregate", fn: c, attribute: argumentOf[c] }
 
 export const anAggregateHeadIsDescribedAsItsFunctionOverItsArgument = property.exhaust(
 	finite((source) => source.draw(element(heads))),
@@ -133,9 +136,9 @@ export const anAggregateHeadIsDescribedAsItsFunctionOverItsArgument = property.e
 		kills: [
 			{
 				file: "packages/schema/src/rule.ts",
-				original: 'aggregateOf(["prim", "int8"], [], () => ({ kind: "count" }))',
+				original: 'aggregateOf(["prim", "natural"], [], () => ({ kind: "countNatural" }))',
 				replacement:
-					'aggregateOf(["prim", "int8"], [], () => ({ kind: "aggregate", fn: "sum", arg: { kind: "literal", value: { kind: "integer", integer: "1" } } }))',
+					'aggregateOf(["prim", "natural"], [], () => ({ kind: "aggregate", fn: "sum", arg: { kind: "literal", value: { kind: "integer", integer: "1" } } }))',
 				why: "A count lowers as a sum of ones: the description no longer states a count."
 			},
 			{
@@ -147,7 +150,7 @@ export const anAggregateHeadIsDescribedAsItsFunctionOverItsArgument = property.e
 			{
 				file: "packages/schema/src/rule.ts",
 				original: 'head: "head" in v ? v.head(l) : { kind: "term", value: v.expr(l) }',
-				replacement: 'head: { kind: "count" }',
+				replacement: 'head: { kind: "countNatural" }',
 				why: "Every head lowers as a count: a grouping term is lost."
 			}
 		]

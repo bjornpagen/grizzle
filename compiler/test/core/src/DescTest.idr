@@ -821,7 +821,8 @@ rule : RuleDesc
 rule =
   MkRule ([MkAtom (SourceRelation (nm "T")) [MkBinding (nm "k") ExprValue], MkAtom SourceSelf [], MkAtom (SourceRequest (nm "R3")) [], MkAtom (SourceRequestSequence (nm "R3") (nm "items")) []] ++ builtinAtoms) (drop 3 exprs)
          (ne (MkProjected (nm "c") HeadCount)
-             [ MkProjected (nm "t") (HeadTerm ExprValue)
+             [ MkProjected (nm "cn") HeadCountNatural
+             , MkProjected (nm "t") (HeadTerm ExprValue)
              , MkProjected (nm "s") (HeadAggregate AggregateSum ExprValue), MkProjected (nm "m") (HeadAggregate AggregateMean ExprValue)
              , MkProjected (nm "n") (HeadAggregate AggregateMin ExprValue), MkProjected (nm "x") (HeadAggregate AggregateMax ExprValue) ])
 
