@@ -89,11 +89,29 @@ grantsOnColumn t c os = MkColumnGrants (filter onColumn os)
       GrantObjKey (ColumnKey _ _ q col) => q == catalogQual t && col == catalogName c
       _ => False
 
+||| The grants carried by a `ColumnGrants` value.
+export
+columnGrantsList : ColumnGrants t c -> List StoredObject
+columnGrantsList g = g.grants
+
 revokesOf : ColumnGrants t c -> List String
 revokesOf g = map (.drop) g.grants
 
 grantsOf : ColumnGrants t c -> List String
 grantsOf g = concatMap (\o => neToList o.statements) g.grants
+
+||| One atomic in-place `ALTER TABLE` action executed inside `ReshapeEmptyTable`, after the runtime guard has proved
+||| under `ACCESS EXCLUSIVE` that the table holds zero rows.
+public export
+data ReshapeAction : Type where
+  ReshapeDropConstraint : (name : SqlIdent) -> ReshapeAction
+  ReshapeAddColumn      : ColumnObj -> ReshapeAction
+  ReshapeAlterType      : (column : SqlIdent) -> (type : SqlType) -> ReshapeAction
+  ReshapeSetExpression  : (column : SqlIdent) -> (expr : SqlExpr 0 NotNull) -> ReshapeAction
+  ReshapeDropExpression : (column : SqlIdent) -> ReshapeAction
+  ReshapeDropColumn     : (column : SqlIdent) -> ReshapeAction
+  ReshapeAddPrimaryKey  : (SqlIdent, KeyShape) -> ReshapeAction
+  ReshapeAddConstraint  : TableConstraint -> ReshapeAction
 
 public export
 data DdlChange : (0 ev : Evidence) -> Type where
@@ -108,6 +126,9 @@ data DdlChange : (0 ev : Evidence) -> Type where
   AddNotValid              : NotValidAdd -> DdlChange ev
   ValidateConstraint       : NotValidAdd -> DdlChange ev
   DropConstraint           : (table : QualIdent) -> (name : SqlIdent) -> DdlChange ev
+  ||| A UNIQUE constraint attached in-place over an existing unique B-tree index built CONCURRENTLY outside a
+  ||| transaction (`ALTER TABLE ... ADD CONSTRAINT ... UNIQUE USING INDEX ...`, ACCESS EXCLUSIVE, catalog-only).
+  AddUniqueUsingIndex      : (table : QualIdent) -> (name : SqlIdent) -> DdlChange ev
   ||| An index built in the transaction (SHARE on its table while it builds): safe only on a table the same
   ||| transaction created, which no other session sees; the gate refuses it on any other.
   CreateIndexPlain         : IndexObj -> DdlChange ev
@@ -141,7 +162,21 @@ data DdlChange : (0 ev : Evidence) -> Type where
   AlterPolicy              : RlsPolicyObj -> DdlChange ev
   AlterDomainAddNotValid   : (domain : QualIdent) -> NamedCheck -> DdlChange ev
   AlterDomainValidate      : (domain : QualIdent) -> (name : SqlIdent) -> DdlChange ev
+  ||| Validates a domain constraint after proving at runtime under ACCESS EXCLUSIVE that every table holding a column of
+  ||| the domain has zero rows (so PostgreSQL's `validateDomainCheckConstraint` scans zero heap pages).
+  AlterDomainValidateEmpty : (domain : QualIdent) -> (name : SqlIdent) -> (holders : List QualIdent) -> DdlChange ev
   AlterDomainDropCheck     : (domain : QualIdent) -> (name : SqlIdent) -> DdlChange ev
+  ||| A guarded empty-table in-place structural reshape (`--reshape <schema>.<table>`): atomically locks the table
+  ||| ACCESS EXCLUSIVE, refuses `GZ010` if any row exists, and executes its `ALTER TABLE` actions in place preserving
+  ||| the table's OID and updating its catalog dependencies to `next`.
+  ReshapeEmptyTable        : (actions : List ReshapeAction) -> (next : TableObj) -> DdlChange ev
+  ||| Clears stale derived rows from a `FilledBy` table whose definition changed and which holds a changed domain,
+  ||| refusing `GZ010` before deleting if any base source in `emptySources` holds a row.
+  ClearStoredTable         : (table : QualIdent) -> (emptySources : List QualIdent) -> DdlChange ev
+  ||| Idempotently refills a `FilledBy` derived table whose fill query changed (`INSERT INTO ... SELECT ... ON CONFLICT
+  ||| DO NOTHING`), preserving the table's OID, policies and grants.
+  RefillStored             : (table : QualIdent) -> (columns : NonEmpty ColumnObj) -> (reads : List QualIdent)
+                          -> (select : SelectStmt 0) -> DdlChange ev
   ||| A login whose CONNECTION LIMIT alone changed, altered in place (ALTER ROLE ... CONNECTION LIMIT): never dropped
   ||| and recreated, so its sessions, grants and memberships stand. The role object is the next one, its limit the new.
   AlterLoginLimit          : (role : RoleObj) -> (0 login : LoginKind role.kind) -> DdlChange ev
@@ -192,6 +227,38 @@ dropIndexOnlineSql s isIndex =
   let q = indexQual s.key (keyClass s isIndex) in
   "DROP INDEX CONCURRENTLY IF EXISTS " ++ quoteCatalog q.schema ++ "." ++ quoteCatalog q.name
 
+-- One table's empty-table check inside a PL/pgSQL DO block, optionally locking it ACCESS EXCLUSIVE first.
+emptyCheckStmt : (lockExclusive : Bool) -> QualIdent -> Sql
+emptyCheckStmt lockExclusive t =
+  let check =
+        kws [KIf, KExists]
+          <~> parens (kw KSelect <~> nat 1 <~> kw KFrom <~> qual t <~> kw KLimit <~> nat 1)
+          <~> kws [KThen, KRaise, KException, KUsing]
+          <~> commaSep [ assign (kw KErrcode) (plain PlainReshapeNonEmptyCode)
+                       , assign (kw KMessage) (esc (EscEmptyTableMsg t)) ]
+          <+> semi <~> kws [KEnd, KIf] <+> semi in
+  if lockExclusive
+    then kws [KLock, KTable] <~> qual t <~> kws [KIn, KAccess, KExclusive, KMode] <+> semi <~> check
+    else check
+
+emptyGuardBlock : (lockExclusive : Bool) -> List QualIdent -> Sql
+emptyGuardBlock lockExclusive ts =
+  let body = foldr (\t, acc => emptyCheckStmt lockExclusive t <~> acc) neutral ts in
+  kws [KDo, KLanguage, KPlpgsql] <~> esc (EscSql (kw KBegin <~> body <~> kw KEnd <+> semi))
+
+reshapeActionSql : QualIdent -> ReshapeAction -> Sql
+reshapeActionSql t (ReshapeDropConstraint n) = alterTable t (kws [KDrop, KConstraint] <~> ident n)
+reshapeActionSql t (ReshapeAddColumn c)      = alterTable t (kws [KAdd, KColumn] <~> columnDef c)
+reshapeActionSql t (ReshapeAlterType c ty)   =
+  alterTable t (kws [KAlter, KColumn] <~> ident c <~> kw KType <~> sqlType ty <~> kw KUsing <~> castTo (kw KNull) ty)
+reshapeActionSql t (ReshapeSetExpression c e) =
+  alterTable t (kws [KAlter, KColumn] <~> ident c <~> kws [KSet, KExpression, KAs] <~> parens (exprOf e))
+reshapeActionSql t (ReshapeDropExpression c) =
+  alterTable t (kws [KAlter, KColumn] <~> ident c <~> kws [KDrop, KExpression])
+reshapeActionSql t (ReshapeDropColumn c)     = alterTable t (kws [KDrop, KColumn] <~> ident c)
+reshapeActionSql t (ReshapeAddPrimaryKey pk) = alterTable t (kw KAdd <~> primaryKey pk)
+reshapeActionSql t (ReshapeAddConstraint c)  = alterTable t (kw KAdd <~> tableConstraint c)
+
 ||| A change's statements, in order, without terminators.
 export
 printChange : DdlChange ev -> NonEmpty String
@@ -209,6 +276,8 @@ printChange (AlterLoginLimit (MkRoleObj n PsqlLoginRole s) IsPsqlLogin) =
   MkNonEmpty (render (kws [KAlter, KRole] <~> ident n <~> connectionLimit s.connections))
     [render (kws [KAlter, KRole] <~> ident n <~> psqlStatementTimeout s.statementTimeoutMillis)]
 printChange (DropConstraint t n)        = one (alterTable t (kws [KDrop, KConstraint] <~> ident n))
+printChange (AddUniqueUsingIndex t n)   =
+  one (alterTable t (kws [KAdd, KConstraint] <~> ident n <~> kws [KUnique, KUsing, KIndex] <~> ident n))
 printChange (CreateIndexPlain i)        = one (indexSql i)
 printChange (CreateIndexOnline i)       = one (indexSqlConcurrently i)
 printChange (AddForeignKeyValid fk)     = one (foreignKey fk)
@@ -234,7 +303,21 @@ printChange (AlterPolicy (MkRlsPolicyObj n t _ _ _ r cl)) =
   one (kws [KAlter, KPolicy] <~> ident n <~> kw KOn <~> qual t <~> kw KTo <~> ident (roleIdent r) <~> clauses cl)
 printChange (AlterDomainAddNotValid d c) = one (notValid (kws [KAlter, KDomain] <~> qual d <~> kw KAdd <~> domainCheck c))
 printChange (AlterDomainValidate d n)   = one (kws [KAlter, KDomain] <~> qual d <~> kws [KValidate, KConstraint] <~> ident n)
+printChange (AlterDomainValidateEmpty d n hs) =
+  let validate = kws [KAlter, KDomain] <~> qual d <~> kws [KValidate, KConstraint] <~> ident n in
+  case hs of
+    [] => one validate
+    _  => MkNonEmpty (render (emptyGuardBlock True hs)) [render validate]
 printChange (AlterDomainDropCheck d n)  = one (kws [KAlter, KDomain] <~> qual d <~> kws [KDrop, KConstraint] <~> ident n)
+printChange (ReshapeEmptyTable actions next) =
+  MkNonEmpty (render (emptyGuardBlock True [next.name])) (map (render . reshapeActionSql next.name) actions)
+printChange (ClearStoredTable t srcs) =
+  let del = kws [KDelete, KFrom] <~> qual t in
+  case srcs of
+    [] => one del
+    _  => MkNonEmpty (render (emptyGuardBlock False srcs)) [render del]
+printChange (RefillStored t cols _ sel) =
+  one (fillInsert t cols sel <~> kws [KOn, KConflict, KDo, KNothing])
 printChange (CallProgram w claims args _ _) =
   let r = writeCaller w in
   MkNonEmpty (render (kw KGrant <~> ident r <~> kws [KTo, KCurrentUser] <~> commaSep [kws [KWith, KInherit, KFalseWord], kws [KSet, KTrueWord]]))

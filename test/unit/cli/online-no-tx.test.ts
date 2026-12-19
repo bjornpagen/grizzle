@@ -19,6 +19,7 @@ import {
 	noTransactionHeader,
 	parseAddForeignKeyNotValid,
 	parseConcurrentIndexCreate,
+	parsePreFinalDdl,
 	partitionOnlineFiles
 } from "#cli/apply.ts"
 import { parseCommand } from "#cli/command.ts"
@@ -616,6 +617,231 @@ export const partitionOnlineFilesSplitsNewTransactionBoundaries = property.explo
 			original: "\t\t} else if (isNewTransactionFile(file)) {",
 			replacement: "\t\t} else if (false) {",
 			why: "-- grizzle: new-transaction files would merge into the previous transaction instead of starting a new one."
+		}
+	]
+})
+
+const preFinalCases = [
+	"addCheckNotValid",
+	"addUniqueUsingIndex",
+	"dropTableConstraint",
+	"addColumn",
+	"dropColumn",
+	"dropDomainConstraint",
+	"addDomainCheckNotValid",
+	"other"
+] as const
+
+type PreFinalCase = (typeof preFinalCases)[number]
+
+const preFinalBox = finite<PreFinalCase>((source) => source.draw(element(preFinalCases)))
+
+/** `parsePreFinalDdl` recognizes single-statement online pre-final `ALTER TABLE`/`ALTER DOMAIN` DDL and refuses non-matching SQL. */
+export const parsePreFinalDdlRecognizesOnlinePreFinalStatements = property.exhaust(preFinalBox, {
+	needs: {},
+	situations: [...preFinalCases] satisfies ReadonlyArray<Reached<PreFinalCase>>,
+	check: (_, c: Case<PreFinalCase>) => (kind) =>
+		Effect.sync(() => {
+			c.note(kind)
+			if (kind === "addCheckNotValid") {
+				assert.deepEqual(
+					parsePreFinalDdl(
+						'ALTER TABLE "TblAlt"."Item" ADD CONSTRAINT "PricePositive" CHECK ("price" >= 1) NOT VALID;\n'
+					),
+					{
+						kind: "addCheckNotValid",
+						tableSchema: "TblAlt",
+						tableName: "Item",
+						constraintName: "PricePositive"
+					}
+				)
+				return
+			}
+			if (kind === "addUniqueUsingIndex") {
+				assert.deepEqual(
+					parsePreFinalDdl(
+						'ALTER TABLE "TblAlt"."Item" ADD CONSTRAINT "item_code_uk" UNIQUE USING INDEX "item_code_uk";\n'
+					),
+					{
+						kind: "addUniqueUsingIndex",
+						tableSchema: "TblAlt",
+						tableName: "Item",
+						constraintName: "item_code_uk"
+					}
+				)
+				return
+			}
+			if (kind === "dropTableConstraint") {
+				assert.deepEqual(
+					parsePreFinalDdl('ALTER TABLE "TblAlt"."Item" DROP CONSTRAINT "PricePositive";'),
+					{
+						kind: "dropTableConstraint",
+						tableSchema: "TblAlt",
+						tableName: "Item",
+						constraintName: "PricePositive"
+					}
+				)
+				return
+			}
+			if (kind === "addColumn") {
+				assert.deepEqual(
+					parsePreFinalDdl(
+						'ALTER TABLE "TblAlt"."Item" ADD COLUMN "tag" text CONSTRAINT "tag_nn" NOT NULL DEFAULT E\'x\';'
+					),
+					{
+						kind: "addColumn",
+						tableSchema: "TblAlt",
+						tableName: "Item",
+						columnName: "tag"
+					}
+				)
+				return
+			}
+			if (kind === "dropColumn") {
+				assert.deepEqual(parsePreFinalDdl('ALTER TABLE "TblAlt"."Item" DROP COLUMN "obsolete";'), {
+					kind: "dropColumn",
+					tableSchema: "TblAlt",
+					tableName: "Item",
+					columnName: "obsolete"
+				})
+				return
+			}
+			if (kind === "dropDomainConstraint") {
+				assert.deepEqual(
+					parsePreFinalDdl('ALTER DOMAIN "TblAlt"."KindDom" DROP CONSTRAINT "range_chk";'),
+					{
+						kind: "dropDomainConstraint",
+						domainSchema: "TblAlt",
+						domainName: "KindDom",
+						constraintName: "range_chk"
+					}
+				)
+				return
+			}
+			if (kind === "addDomainCheckNotValid") {
+				assert.deepEqual(
+					parsePreFinalDdl(
+						'ALTER DOMAIN "TblAlt"."KindDom" ADD CONSTRAINT "range_chk" CHECK (VALUE <= 10) NOT VALID;'
+					),
+					{
+						kind: "addDomainCheckNotValid",
+						domainSchema: "TblAlt",
+						domainName: "KindDom",
+						constraintName: "range_chk"
+					}
+				)
+				return
+			}
+			assert.deepEqual(
+				parsePreFinalDdl(
+					'ALTER TABLE "TblAlt"."Item" ADD CONSTRAINT "PricePositive" CHECK ("price" >= 1);'
+				),
+				{ kind: "other" }
+			)
+			assert.deepEqual(parsePreFinalDdl('SELECT 1 FROM "TblAlt"."Item";'), { kind: "other" })
+		}),
+	oracle: {
+		kind: "specification",
+		name: "PostgreSQL pre-final online DDL retry classifier"
+	},
+	box: "pre-final online DDL statement kind (8 cases)",
+	kept: [],
+	kills: [
+		{
+			file: "packages/cli/src/apply.ts",
+			original: '\t\tconst afterDrop = matchSqlKeyword(sql, domQual.next, "DROP")',
+			replacement: '\t\tconst afterDrop = matchSqlKeyword(sql, domQual.next, "NEVER")',
+			why: "ALTER DOMAIN DROP CONSTRAINT files would fall through to other instead of skipping cleanly on retry."
+		}
+	]
+})
+
+const reshapeFlagCases = ["none", "single", "multiple", "missing-value", "wrong-command"] as const
+type ReshapeFlagCase = (typeof reshapeFlagCases)[number]
+const reshapeFlagBox = finite<ReshapeFlagCase>((source) => source.draw(element(reshapeFlagCases)))
+
+/** `grizzle migrate new` parses repeatable `--reshape <schema>.<table>`, serializes `authorization.reshapes`, and refuses invalid invocations. */
+export const migrateNewReshapeFlagParsesAndValidates = property.exhaust(reshapeFlagBox, {
+	needs: {},
+	situations: [...reshapeFlagCases] satisfies ReadonlyArray<Reached<ReshapeFlagCase>>,
+	check: (_, c: Case<ReshapeFlagCase>) => (mode) =>
+		Effect.sync(() => {
+			c.note(mode)
+			if (mode === "none") {
+				const parsed = parseCommand(["migrate", "new", "grizzle.config.ts", "v2"])
+				assert.ok(parsed.kind === "command" && parsed.command.kind === "migrateNew")
+				assert.deepEqual(parsed.command.declared.authorization.reshapes, [])
+				return
+			}
+			if (mode === "single") {
+				const parsed = parseCommand([
+					"migrate",
+					"new",
+					"grizzle.config.ts",
+					"v2",
+					"--reshape",
+					"TblAlt.Config"
+				])
+				assert.ok(parsed.kind === "command" && parsed.command.kind === "migrateNew")
+				assert.deepEqual(parsed.command.declared.authorization.reshapes, ["TblAlt.Config"])
+				const wire = requestLine({
+					kind: "migrateNew",
+					installations: [
+						{
+							installed: {
+								input: "{}",
+								history: { kind: "fresh" },
+								planAdvice: "off",
+								installer: "managedAdministrator"
+							},
+							folder: "2_v2",
+							retirePredecessor: { kind: "none" },
+							steps: []
+						}
+					],
+					authorization: parsed.command.declared.authorization
+				})
+				assert.ok(Str.includes('"reshapes":["TblAlt.Config"]')(wire))
+				return
+			}
+			if (mode === "multiple") {
+				const parsed = parseCommand([
+					"migrate",
+					"new",
+					"grizzle.config.ts",
+					"v2",
+					"--contract",
+					"--reshape",
+					"S.A",
+					"--reshape=S.B"
+				])
+				assert.ok(parsed.kind === "command" && parsed.command.kind === "migrateNew")
+				assert.equal(parsed.command.declared.authorization.contract, true)
+				assert.deepEqual(parsed.command.declared.authorization.reshapes, ["S.A", "S.B"])
+				return
+			}
+			if (mode === "missing-value") {
+				const parsed = parseCommand(["migrate", "new", "grizzle.config.ts", "v2", "--reshape"])
+				assert.equal(parsed.kind, "malformed")
+				return
+			}
+			const onPlan = parseCommand(["plan", "grizzle.config.ts", "--reshape", "S.A"])
+			assert.ok(onPlan.kind === "command" && onPlan.command.kind === "plan")
+			const wrong = parseCommand(["generate", "grizzle.config.ts", "--reshape", "S.A"])
+			assert.equal(wrong.kind, "malformed")
+		}),
+	oracle: {
+		kind: "specification",
+		name: "grizzle migrate new --reshape CLI parser and wire serializer"
+	},
+	box: "--reshape CLI invocation shape (5 cases)",
+	kept: [],
+	kills: [
+		{
+			file: "packages/cli/src/command.ts",
+			original: '\t\tif (flag === "--reshape") {',
+			replacement: '\t\tif (flag === "--never-reshape") {',
+			why: "--reshape would be rejected as an unknown flag instead of populating authorization.reshapes."
 		}
 	]
 })

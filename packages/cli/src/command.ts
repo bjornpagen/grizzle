@@ -10,6 +10,7 @@ import {
 	jsonString,
 	readCanonical,
 	renameText,
+	reshapeText,
 	setElements
 } from "@bjornpagen/grizzle-text/protocol"
 import { Array as Arr, String as Str } from "effect"
@@ -76,17 +77,18 @@ export const usage = `Usage:
   grizzle check <config>
       the same compile, writing nothing: exit 1 if a generated file is missing, differs or is no longer
       answered.
-  grizzle migrate new <config> <name> [--contract] [--rename <from>=<to>]... [--drop <name>]... [--fill <column>=<value>]... [--step <key>=<module>]...
+  grizzle migrate new <config> <name> [--contract] [--rename <from>=<to>]... [--drop <name>]... [--fill <column>=<value>]... [--reshape <schema>.<table>]... [--step <key>=<module>]...
       draft each changed installation's next migration as migrations/<key>/<n>_<name>/, containing its
       snapshot.json and any interface.json; an existing folder is never rewritten. <name> is lowercase letters
       and digits in words joined by _ or -. Without --contract, drafting during an open compatibility window
       is strictly expand-only and drops no previously kept contract, function or index; pass --contract to
       retire kept predecessors and drop their obsolete objects. A rename keeps its class (<schema>.<relation>
-      or <schema>.<relation>.<attribute>); a fill's <value> is a JSON literal.
+      or <schema>.<relation>.<attribute>); a fill's <value> is a JSON literal; --reshape authorizes an
+      in-place empty-table structural reshape guarded at runtime (refused if the table holds any row).
       Each --step runs one call of a write program in the installation <key>'s folder, in the order given: <module>,
       from the project root, default-exports { program, principal, input }, a write program of the installation's
       generated module, a principal of one of its roles and the program's input, encoded by the program's own encoder.
-  grizzle plan <config> [--rename <from>=<to>]... [--drop <name>]... [--fill <column>=<value>]...
+  grizzle plan <config> [--rename <from>=<to>]... [--drop <name>]... [--fill <column>=<value>]... [--reshape <schema>.<table>]...
       whether applying the drafts keeps every object a running binding still uses: one line per
       installation, compatible or breaking with the objects it would break; exit 1 if any is breaking.
   grizzle migrate cross <config> <key> --from <v1 migrations directory> [--rename <v1 layer>=<layer>]... [--replaces <v1 login>=<login>]... [--empty <layer>.<relation>]... [--verify-derived <v1 schema>.<v1 table>=<next schema>.<next table>]...
@@ -158,10 +160,10 @@ export const isMigrationName = (name: string): boolean => {
 type DeclaredRead = { readonly kind: "read"; readonly declared: Declared } | Malformed
 
 /** The flags `migrate new` and `plan` declare an authorization by. */
-type DeclaredFlag = "--rename" | "--drop" | "--fill"
+type DeclaredFlag = "--rename" | "--drop" | "--fill" | "--reshape"
 
 const isDeclaredFlag = (flag: string): flag is DeclaredFlag =>
-	flag === "--rename" || flag === "--drop" || flag === "--fill"
+	flag === "--rename" || flag === "--drop" || flag === "--fill" || flag === "--reshape"
 
 /** One flag as written: `--flag=value` in one argument or `--flag value` in two, and the arguments after it. */
 type FlagRead =
@@ -184,8 +186,8 @@ const readFlag = (
 	if (!isDeclaredFlag(flag)) {
 		const accepted =
 			command === "migrate new"
-				? "--contract, --rename, --drop and --fill"
-				: "--rename, --drop and --fill"
+				? "--contract, --rename, --drop, --fill and --reshape"
+				: "--rename, --drop, --fill and --reshape"
 		return {
 			kind: "malformed",
 			detail: `grizzle ${command} takes ${accepted}, not ${jsonString(arg)}`
@@ -200,7 +202,7 @@ const readFlag = (
 		: { kind: "flag", flag, value, written: `${flag} ${value}`, after: rest }
 }
 
-/** Reads `[--contract]`, `--rename <from>=<to>`, `--drop <name>` and `--fill <column>=<value>`, as `--flag value` or `--flag=value`. */
+/** Reads `[--contract]`, `--rename <from>=<to>`, `--drop <name>`, `--fill <column>=<value>` and `--reshape <schema>.<table>`, as `--flag value` or `--flag=value`. */
 const readDeclared = (
 	command: "migrate new" | "plan",
 	args: ReadonlyArray<string>
@@ -209,6 +211,7 @@ const readDeclared = (
 	const renames: Array<{ readonly from: string; readonly to: string }> = []
 	const drops: Array<string> = []
 	const fills: Array<{ readonly column: string; readonly value: string }> = []
+	const reshapes: Array<string> = []
 	const byText = new Map<string, string>()
 	let left: ReadonlyArray<string> = args
 	while (Arr.isReadonlyArrayNonEmpty(left)) {
@@ -238,6 +241,11 @@ const readDeclared = (
 			byText.set(dropText(value), written)
 			continue
 		}
+		if (flag === "--reshape") {
+			reshapes.push(value)
+			byText.set(reshapeText(value), written)
+			continue
+		}
 		const pair = splitAt(value, "=")
 		if (pair.kind === "whole" || pair.left === "" || pair.right === "") {
 			return malformed(`${written}: ${flag} takes <left>=<right>`)
@@ -262,7 +270,7 @@ const readDeclared = (
 	}
 	return {
 		kind: "read",
-		declared: { authorization: { contract, renames, drops, fills }, arguments: byText }
+		declared: { authorization: { contract, renames, drops, fills, reshapes }, arguments: byText }
 	}
 }
 
@@ -276,7 +284,8 @@ export const argumentAt =
 		const sets: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
 			["renames", setElements(Arr.map(declared.authorization.renames, renameText))],
 			["drops", setElements(Arr.map(declared.authorization.drops, dropText))],
-			["fills", setElements(Arr.map(declared.authorization.fills, fillText))]
+			["fills", setElements(Arr.map(declared.authorization.fills, fillText))],
+			["reshapes", setElements(Arr.map(declared.authorization.reshapes, reshapeText))]
 		]
 		for (const [set, texts] of sets) {
 			const prefix = `$.${set}[`

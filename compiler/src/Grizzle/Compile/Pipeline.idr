@@ -909,6 +909,7 @@ coordinatedOf pg auth b ps =
             mine s = elem s own || (not (elem s allSchemas) && p.root == firstRoot) in
         { drops := filter (mine . dropSchema) auth.drops
         , fills := filter (\f => mine f.relation.schema.schemaText) auth.fills
+        , reshapes := filter (\sh => mine sh.relation.schema.schemaText) auth.reshapes
         , renames := filter (\r => case r.target of
             RenameRelationTo f _ => mine f.schema.schemaText
             RenameColumnTo q _ _ => mine q.schema.schemaText) auth.renames

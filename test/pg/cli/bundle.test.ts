@@ -215,7 +215,13 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 									installations: [
 										{ installed: installed(consumer), retirePredecessor: { kind: "none" } }
 									],
-									authorization: { contract: false, renames: [], drops: [], fills: [] }
+									authorization: {
+										contract: false,
+										renames: [],
+										drops: [],
+										fills: [],
+										reshapes: []
+									}
 								})
 							)
 							assert.deepEqual(refusedAt(a), ["GZ1109 Web"], "plan resolves every import")
@@ -547,7 +553,13 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 											steps: []
 										}
 									],
-									authorization: { contract: false, renames: [], drops: [], fills: [] }
+									authorization: {
+										contract: false,
+										renames: [],
+										drops: [],
+										fills: [],
+										reshapes: []
+									}
 								})
 							)
 							assert.ok(
@@ -616,7 +628,13 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 											steps: []
 										}
 									],
-									authorization: { contract: false, renames: [], drops: [], fills: [] }
+									authorization: {
+										contract: false,
+										renames: [],
+										drops: [],
+										fills: [],
+										reshapes: []
+									}
 								})
 							)
 							assert.deepEqual(
@@ -647,7 +665,7 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 								...installed(text),
 								history: { kind: "following", previous, snapshot }
 							})
-							const auth = { contract: false, renames: [], drops: [], fills: [] }
+							const auth = { contract: false, renames: [], drops: [], fills: [], reshapes: [] }
 							const q0 = snapshotIn(a, "Qti")
 							const w0 = snapshotIn(a, "Web")
 							const site2 = deadline(consumer, 1001)

@@ -1594,6 +1594,214 @@ export const parseAddForeignKeyNotValid = (sql: string): ParsedAddFkNotValid => 
 	}
 }
 
+/** Closed result of parsing single-statement online DDL files in pre-final transactions for idempotent retry. */
+export type ParsedPreFinalDdl =
+	| {
+			readonly kind: "addCheckNotValid"
+			readonly tableSchema: string
+			readonly tableName: string
+			readonly constraintName: string
+	  }
+	| {
+			readonly kind: "addUniqueUsingIndex"
+			readonly tableSchema: string
+			readonly tableName: string
+			readonly constraintName: string
+	  }
+	| {
+			readonly kind: "dropTableConstraint"
+			readonly tableSchema: string
+			readonly tableName: string
+			readonly constraintName: string
+	  }
+	| {
+			readonly kind: "addColumn"
+			readonly tableSchema: string
+			readonly tableName: string
+			readonly columnName: string
+	  }
+	| {
+			readonly kind: "dropColumn"
+			readonly tableSchema: string
+			readonly tableName: string
+			readonly columnName: string
+	  }
+	| {
+			readonly kind: "addDomainCheckNotValid"
+			readonly domainSchema: string
+			readonly domainName: string
+			readonly constraintName: string
+	  }
+	| {
+			readonly kind: "dropDomainConstraint"
+			readonly domainSchema: string
+			readonly domainName: string
+			readonly constraintName: string
+	  }
+	| { readonly kind: "other" }
+
+const endsWithNotValidSemicolon = (sql: string, start: number): boolean => {
+	let end = sql.length
+	while (end > start && isSqlSpace(sql[end - 1] ?? "")) {
+		end -= 1
+	}
+	if (end > start && sql[end - 1] === ";") {
+		end -= 1
+		while (end > start && isSqlSpace(sql[end - 1] ?? "")) {
+			end -= 1
+		}
+	}
+	const tail = Str.toUpperCase(Str.slice(start, end)(sql))
+	return Str.endsWith(" NOT VALID")(tail)
+}
+
+const isSingleStatementEnd = (sql: string, cursor: number): boolean => {
+	let endAt = skipSqlLeading(sql, cursor)
+	if (sql[endAt] === ";") {
+		endAt = skipSqlLeading(sql, endAt + 1)
+	}
+	return endAt === sql.length
+}
+
+/**
+ * Extracts structured metadata from single-statement online `ALTER TABLE` / `ALTER DOMAIN` files inside pre-final
+ * transactional segments so a retry after a failed `VALIDATE CONSTRAINT` or interrupted online migration resumes
+ * idempotently without failing on already-applied catalog changes.
+ */
+export const parsePreFinalDdl = (sql: string): ParsedPreFinalDdl => {
+	const afterAlter = matchSqlKeyword(sql, 0, "ALTER")
+	if (Option.isNone(afterAlter)) {
+		return { kind: "other" }
+	}
+	const afterDomain = matchSqlKeyword(sql, afterAlter.value, "DOMAIN")
+	if (Option.isSome(afterDomain)) {
+		const domQual = readPgQualIdent(sql, afterDomain.value)
+		if (domQual.kind === "none") {
+			return { kind: "other" }
+		}
+		const afterAdd = matchSqlKeyword(sql, domQual.next, "ADD")
+		if (Option.isSome(afterAdd)) {
+			const afterCon = matchSqlKeyword(sql, afterAdd.value, "CONSTRAINT")
+			const con = Option.isSome(afterCon)
+				? readPgIdent(sql, afterCon.value)
+				: { kind: "none" as const }
+			if (con.kind !== "none") {
+				const afterCheck = matchSqlKeyword(sql, con.next, "CHECK")
+				if (Option.isSome(afterCheck) && endsWithNotValidSemicolon(sql, afterCheck.value)) {
+					return {
+						kind: "addDomainCheckNotValid",
+						domainSchema: domQual.schema,
+						domainName: domQual.name,
+						constraintName: con.name
+					}
+				}
+			}
+		}
+		const afterDrop = matchSqlKeyword(sql, domQual.next, "DROP")
+		if (Option.isSome(afterDrop)) {
+			const afterCon = matchSqlKeyword(sql, afterDrop.value, "CONSTRAINT")
+			const con = Option.isSome(afterCon)
+				? readPgIdent(sql, afterCon.value)
+				: { kind: "none" as const }
+			if (con.kind !== "none" && isSingleStatementEnd(sql, con.next)) {
+				return {
+					kind: "dropDomainConstraint",
+					domainSchema: domQual.schema,
+					domainName: domQual.name,
+					constraintName: con.name
+				}
+			}
+		}
+		return { kind: "other" }
+	}
+	const afterTable = matchSqlKeyword(sql, afterAlter.value, "TABLE")
+	if (Option.isNone(afterTable)) {
+		return { kind: "other" }
+	}
+	let cursor = afterTable.value
+	const afterOnly = matchSqlKeyword(sql, cursor, "ONLY")
+	if (Option.isSome(afterOnly)) {
+		cursor = afterOnly.value
+	}
+	const tblQual = readPgQualIdent(sql, cursor)
+	if (tblQual.kind === "none") {
+		return { kind: "other" }
+	}
+	const afterAdd = matchSqlKeyword(sql, tblQual.next, "ADD")
+	if (Option.isSome(afterAdd)) {
+		const afterCol = matchSqlKeyword(sql, afterAdd.value, "COLUMN")
+		if (Option.isSome(afterCol)) {
+			const col = readPgIdent(sql, afterCol.value)
+			if (col.kind !== "none") {
+				return {
+					kind: "addColumn",
+					tableSchema: tblQual.schema,
+					tableName: tblQual.name,
+					columnName: col.name
+				}
+			}
+		}
+		const afterCon = matchSqlKeyword(sql, afterAdd.value, "CONSTRAINT")
+		if (Option.isSome(afterCon)) {
+			const con = readPgIdent(sql, afterCon.value)
+			if (con.kind !== "none") {
+				const afterCheck = matchSqlKeyword(sql, con.next, "CHECK")
+				if (Option.isSome(afterCheck) && endsWithNotValidSemicolon(sql, afterCheck.value)) {
+					return {
+						kind: "addCheckNotValid",
+						tableSchema: tblQual.schema,
+						tableName: tblQual.name,
+						constraintName: con.name
+					}
+				}
+				const afterUnique = matchSqlKeyword(sql, con.next, "UNIQUE")
+				const afterUsing = Option.flatMap(afterUnique, (n) => matchSqlKeyword(sql, n, "USING"))
+				const afterIndex = Option.flatMap(afterUsing, (n) => matchSqlKeyword(sql, n, "INDEX"))
+				if (Option.isSome(afterIndex)) {
+					const idx = readPgIdent(sql, afterIndex.value)
+					if (idx.kind !== "none" && isSingleStatementEnd(sql, idx.next)) {
+						return {
+							kind: "addUniqueUsingIndex",
+							tableSchema: tblQual.schema,
+							tableName: tblQual.name,
+							constraintName: con.name
+						}
+					}
+				}
+			}
+		}
+		return { kind: "other" }
+	}
+	const afterDrop = matchSqlKeyword(sql, tblQual.next, "DROP")
+	if (Option.isSome(afterDrop)) {
+		const afterCol = matchSqlKeyword(sql, afterDrop.value, "COLUMN")
+		if (Option.isSome(afterCol)) {
+			const col = readPgIdent(sql, afterCol.value)
+			if (col.kind !== "none" && isSingleStatementEnd(sql, col.next)) {
+				return {
+					kind: "dropColumn",
+					tableSchema: tblQual.schema,
+					tableName: tblQual.name,
+					columnName: col.name
+				}
+			}
+		}
+		const afterCon = matchSqlKeyword(sql, afterDrop.value, "CONSTRAINT")
+		if (Option.isSome(afterCon)) {
+			const con = readPgIdent(sql, afterCon.value)
+			if (con.kind !== "none" && isSingleStatementEnd(sql, con.next)) {
+				return {
+					kind: "dropTableConstraint",
+					tableSchema: tblQual.schema,
+					tableName: tblQual.name,
+					constraintName: con.name
+				}
+			}
+		}
+	}
+	return { kind: "other" }
+}
+
 /** One execution unit of a multi-transaction or online migration folder. */
 export type OnlineSegment =
 	| { readonly kind: "tx"; readonly files: Arr.NonEmptyReadonlyArray<FolderFile> }
@@ -1932,6 +2140,96 @@ const checkExistingForeignKey = (
 		)
 	})
 
+const tableConstraintStateQuery =
+	"SELECT c.contype::text, c.conenforced FROM pg_catalog.pg_constraint c JOIN pg_catalog.pg_class r ON r.oid = c.conrelid JOIN pg_catalog.pg_namespace n ON n.oid = r.relnamespace WHERE n.nspname = $1 AND r.relname = $2 AND c.conname = $3"
+
+const tableColumnExistsQuery =
+	"SELECT a.attnotnull FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class r ON r.oid = a.attrelid JOIN pg_catalog.pg_namespace n ON n.oid = r.relnamespace WHERE n.nspname = $1 AND r.relname = $2 AND a.attname = $3 AND NOT a.attisdropped"
+
+const domainConstraintStateQuery =
+	"SELECT c.contype::text FROM pg_catalog.pg_constraint c JOIN pg_catalog.pg_type t ON t.oid = c.contypid JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = $1 AND t.typname = $2 AND c.conname = $3"
+
+const shouldSkipPreFinalDdl = (
+	db: Connection,
+	fileAt: string,
+	parsed: ParsedPreFinalDdl
+): Effect.Effect<boolean, CliError> => {
+	switch (parsed.kind) {
+		case "other":
+			return Effect.succeed(false)
+		case "addCheckNotValid":
+			return Effect.map(
+				statement(
+					db,
+					`${fileAt}: inspecting check constraint ${parsed.tableSchema}.${parsed.tableName}.${parsed.constraintName}`,
+					tableConstraintStateQuery,
+					[parsed.tableSchema, parsed.tableName, parsed.constraintName]
+				),
+				(res) => res.rows.length === 1 && res.rows[0]?.[0] === "c" && res.rows[0][1] === "t"
+			)
+		case "addUniqueUsingIndex":
+			return Effect.map(
+				statement(
+					db,
+					`${fileAt}: inspecting unique constraint ${parsed.tableSchema}.${parsed.tableName}.${parsed.constraintName}`,
+					tableConstraintStateQuery,
+					[parsed.tableSchema, parsed.tableName, parsed.constraintName]
+				),
+				(res) => res.rows.length === 1 && res.rows[0]?.[0] === "u"
+			)
+		case "dropTableConstraint":
+			return Effect.map(
+				statement(
+					db,
+					`${fileAt}: inspecting constraint ${parsed.tableSchema}.${parsed.tableName}.${parsed.constraintName}`,
+					tableConstraintStateQuery,
+					[parsed.tableSchema, parsed.tableName, parsed.constraintName]
+				),
+				(res) => res.rows.length === 0
+			)
+		case "addColumn":
+			return Effect.map(
+				statement(
+					db,
+					`${fileAt}: inspecting column ${parsed.tableSchema}.${parsed.tableName}.${parsed.columnName}`,
+					tableColumnExistsQuery,
+					[parsed.tableSchema, parsed.tableName, parsed.columnName]
+				),
+				(res) => res.rows.length === 1 && res.rows[0]?.[0] === "t"
+			)
+		case "dropColumn":
+			return Effect.map(
+				statement(
+					db,
+					`${fileAt}: inspecting column ${parsed.tableSchema}.${parsed.tableName}.${parsed.columnName}`,
+					tableColumnExistsQuery,
+					[parsed.tableSchema, parsed.tableName, parsed.columnName]
+				),
+				(res) => res.rows.length === 0
+			)
+		case "addDomainCheckNotValid":
+			return Effect.map(
+				statement(
+					db,
+					`${fileAt}: inspecting domain constraint ${parsed.domainSchema}.${parsed.domainName}.${parsed.constraintName}`,
+					domainConstraintStateQuery,
+					[parsed.domainSchema, parsed.domainName, parsed.constraintName]
+				),
+				(res) => res.rows.length === 1 && res.rows[0]?.[0] === "c"
+			)
+		case "dropDomainConstraint":
+			return Effect.map(
+				statement(
+					db,
+					`${fileAt}: inspecting domain constraint ${parsed.domainSchema}.${parsed.domainName}.${parsed.constraintName}`,
+					domainConstraintStateQuery,
+					[parsed.domainSchema, parsed.domainName, parsed.constraintName]
+				),
+				(res) => res.rows.length === 0
+			)
+	}
+}
+
 const runPreFinalTxSegment = (
 	db: Connection,
 	root: string,
@@ -1956,6 +2254,11 @@ const runPreFinalTxSegment = (
 						if (parsedFk.kind === "addForeignKeyNotValid") {
 							const state = yield* checkExistingForeignKey(db, `${at}/${x.file}`, parsedFk)
 							if (state === "matches") {
+								continue
+							}
+						} else {
+							const parsedDdl = parsePreFinalDdl(x.text)
+							if (yield* shouldSkipPreFinalDdl(db, `${at}/${x.file}`, parsedDdl)) {
 								continue
 							}
 						}

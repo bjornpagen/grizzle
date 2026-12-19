@@ -98,6 +98,19 @@ export
 fillTarget : FillEntry -> MigrationTarget ClassAttribute
 fillTarget f = AttrTarget f.relation f.column
 
+||| A guarded empty-table reshape: a relation whose columns, types, generated expressions or primary key change in
+||| place under an atomic runtime empty-table guard (`LOCK TABLE ... ACCESS EXCLUSIVE` + `IF EXISTS ... RAISE GZ010`).
+public export
+record ReshapeEntry where
+  constructor MkReshapeEntry
+  reshapeAt : JsonPath
+  relation  : QualName
+
+||| The reshape's relation.
+export
+reshapeTarget : ReshapeEntry -> MigrationTarget ClassRelation
+reshapeTarget r = RelTarget r.relation
+
 ||| An installation's declared retirement of its committed generation (its request entry's `retirePredecessor`): none,
 ||| or the committed generation it retires by ordinal, so an advance whose write functions cannot serve beside the
 ||| committed ones accepts its own contract alone (the snapshot's window `alone`, why `breaking`).
@@ -127,6 +140,7 @@ record MigrationAuth where
   renames  : List RenameEntry
   drops    : List DropEntry
   fills    : List FillEntry
+  reshapes : List ReshapeEntry
   retires  : RetireDeclaration
   steps    : List DataStep
   contract : Bool
@@ -134,7 +148,7 @@ record MigrationAuth where
 ||| An authorization stating nothing (every member empty, no retirement, no step, expand-only).
 public export
 noAuthorization : MigrationAuth
-noAuthorization = MkMigrationAuth [] [] [] NoRetirement [] False
+noAuthorization = MkMigrationAuth [] [] [] [] NoRetirement [] False
 
 -- Decoding the request's member
 
@@ -244,22 +258,30 @@ fillEntry (p, j) =
         MkTarget (AttrTarget r c) => mapOutcome (MkFillEntry p r c) (fillValue (p ++ [AtKey "value"]) (AttrTarget r c) v)
         MkTarget (RelTarget r) => malformed at (FillOfRelation (RelTarget r))
 
+reshapeEntry : (JsonPath, Json) -> Outcome ReshapeEntry
+reshapeEntry (p, JString s) =
+  nameAt p s `andThen` \q => case q of
+    MkTarget (RelTarget r) => Done (MkReshapeEntry p r)
+    MkTarget (AttrTarget r c) => malformed p (ReshapeOfAttribute (AttrTarget r c))
+reshapeEntry (p, _) = malformed p ReshapeNotString
+
 ||| The text a member's target is compared by.
 memberKey : (m : AuthMember) -> AuthMemberTarget m -> String
 memberKey AuthRenames t = targetText t
 memberKey AuthDrops t = targetText t
 memberKey AuthFills t = targetText (MkTarget t)
+memberKey AuthReshapes t = targetText (MkTarget t)
 
 ||| A name given twice within one member's `names` (each with its path), the later one refused. O(n log n).
 twice : (m : AuthMember) -> List (JsonPath, AuthMemberTarget m) -> List Refusal
-twice member = go emptyMap
+twice m = go emptyMap
   where
-    go : TotalMap String () -> List (JsonPath, AuthMemberTarget member) -> List Refusal
+    go : TotalMap String () -> List (JsonPath, AuthMemberTarget m) -> List Refusal
     go _ [] = []
     go seen ((p, n) :: rest) =
-      let k = memberKey member n in
+      let k = memberKey m n in
       if memberMap k seen
-         then MkRefusal (InAuthorization p) (AuthorizationNameTwice member n) :: go seen rest
+         then MkRefusal (InAuthorization p) (AuthorizationNameTwice m n) :: go seen rest
          else go (insertMap k () seen) rest
 
 setOf : List String -> TotalMap String ()
@@ -300,6 +322,7 @@ conflicts a =
       droppedCols = setOf (concatMap (\d => case d.name of
                                               MkTarget (AttrTarget r c) => [fwd (relationText r) ++ "." ++ c]
                                               MkTarget (RelTarget _) => []) a.drops)
+      reshapedRels = setOf (map (\r => relationText r.relation) a.reshapes)
       goneUnderName = \r => memberMap r droppedRels && not (memberMap r relTos)
       refuse = \p, c => MkRefusal (InAuthorization p) (AuthorizationConflict c) in
   concatMap (\d => case d.name of
@@ -312,44 +335,63 @@ conflicts a =
                        let rel = relationText r in
                        if memberMap (fwd rel ++ "." ++ c) colFroms then [refuse d.dropAt (RenamedAndDropped d.name)]
                        else if memberMap rel droppedRels then [refuse d.dropAt (WithinDropped (AttrTarget r c))]
+                       else if memberMap rel reshapedRels then [refuse d.dropAt (WithinReshaped (AttrTarget r c))]
                        else []) a.drops
   ++ concatMap (\f => let n = targetText (MkTarget (fillTarget f)) in
                       if memberMap n colTos then [refuse f.fillAt (RenamedAndFilled (fillTarget f))]
                       else if memberMap n droppedCols then [refuse f.fillAt (DroppedAndFilled (fillTarget f))]
                       else if goneUnderName (relationText f.relation) then [refuse f.fillAt (WithinDropped (fillTarget f))]
+                      else if memberMap (relationText f.relation) reshapedRels then [refuse f.fillAt (WithinReshaped (fillTarget f))]
                       else []) a.fills
+  ++ concatMap (\r => let rel = relationText r.relation in
+                      if memberMap rel droppedRels then [refuse r.reshapeAt (DroppedAndReshaped (reshapeTarget r))]
+                      else if memberMap rel relFroms || memberMap rel relTos || memberMap rel colRenameTables
+                        then [refuse r.reshapeAt (RenamedAndReshaped (reshapeTarget r))]
+                      else []) a.reshapes
 
 boolAt : JsonPath -> Json -> Outcome Bool
 boolAt _ (JBool b) = Done b
 boolAt p _ = malformed p ContractNotBoolean
 
-authorizationMembers : JsonPath -> Json -> Outcome (Bool, Json, Json, Json)
+authorizationMembers : JsonPath -> Json -> Outcome (Bool, Json, Json, Json, Json)
 authorizationMembers p (JObject ms) =
-  case (lookupMember (authKey KeyContract) ms, length ms, valuesOf ms [KeyRenames, KeyDrops, KeyFills]) of
-    (Missing, 3, Found [renames, drops, fills]) => Done (False, renames, drops, fills)
-    (Found c, 4, Found [renames, drops, fills]) =>
-      mapOutcome (\b => (b, renames, drops, fills)) (boolAt (p ++ [AtKey (authKey KeyContract)]) c)
-    _ => malformed p (NotShape ShapeAuthorization)
+  let hasC = lookupMember (authKey KeyContract) ms
+      hasSh = lookupMember (authKey KeyReshapes) ms
+      extra : Nat
+      extra = (case hasC of { Found _ => 1; Missing => 0 }) + (case hasSh of { Found _ => 1; Missing => 0 }) in
+  if length ms == 3 + extra
+    then case valuesOf ms [KeyRenames, KeyDrops, KeyFills] of
+      Found [renames, drops, fills] =>
+        let reshapesJson = case hasSh of { Found s => s; Missing => JArray [] } in
+        case hasC of
+          Missing => Done (False, renames, drops, fills, reshapesJson)
+          Found c => mapOutcome (\b => (b, renames, drops, fills, reshapesJson)) (boolAt (p ++ [AtKey (authKey KeyContract)]) c)
+      Missing => malformed p (NotShape ShapeAuthorization)
+    else malformed p (NotShape ShapeAuthorization)
 authorizationMembers p _ = malformed p (NotShape ShapeAuthorization)
 
 ||| Decode the request's `authorization` member (paths relative to it, as InAuthorization locates them):
-||| `{renames:[{from,to}], drops:[name], fills:[{column,value}]}` with optional `contract: boolean` (default `False`).
+||| `{renames:[{from,to}], drops:[name], fills:[{column,value}]}` with optional `contract: boolean` (default `False`)
+||| and optional `reshapes: [relation]` (default `[]`).
 ||| Refuses, each at its entry: a malformed member or name, a rename across classes (GZ1006) or relations (GZ1014),
-||| a rename to itself, a non-scalar fill (GZ1008), a name twice within one member, a name both renamed and dropped or
-||| filled.
+||| a rename to itself, a non-scalar fill (GZ1008), a name twice within one member, a name both renamed and dropped,
+||| filled or reshaped.
 export
 decodeAuthorization : Json -> Outcome MigrationAuth
 decodeAuthorization j =
   let p = the JsonPath [] in
-  authorizationMembers p j `andThen` \(contract, renames, drops, fills) =>
+  authorizationMembers p j `andThen` \(contract, renames, drops, fills, reshapes) =>
     both (arrayAt (p ++ [AtKey (authKey KeyRenames)]) AuthRenames renames `andThen` gatherAll renameEntry)
          (both (arrayAt (p ++ [AtKey (authKey KeyDrops)]) AuthDrops drops `andThen` gatherAll dropEntry)
-               (arrayAt (p ++ [AtKey (authKey KeyFills)]) AuthFills fills `andThen` gatherAll fillEntry)) `andThen` \(rs, (ds, fs)) =>
-    let a = MkMigrationAuth rs ds fs NoRetirement [] contract
+               (both (arrayAt (p ++ [AtKey (authKey KeyFills)]) AuthFills fills `andThen` gatherAll fillEntry)
+                     (arrayAt (p ++ [AtKey (authKey KeyReshapes)]) AuthReshapes reshapes `andThen` gatherAll reshapeEntry)))
+    `andThen` \(rs, (ds, (fs, shs))) =>
+    let a = MkMigrationAuth rs ds fs shs NoRetirement [] contract
         problems = twice AuthRenames (map (\e => (e.renameAt ++ [AtKey "from"], fst (renameTargets e.target))) rs)
                    ++ twice AuthRenames (map (\e => (e.renameAt ++ [AtKey "to"], snd (renameTargets e.target))) rs)
                    ++ twice AuthDrops (map (\d => (d.dropAt, d.name)) ds)
                    ++ twice AuthFills (map (\f => (f.fillAt, fillTarget f)) fs)
+                   ++ twice AuthReshapes (map (\r => (r.reshapeAt, reshapeTarget r)) shs)
                    ++ conflicts a in
     case problems of
       [] => Done a

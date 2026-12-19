@@ -1,0 +1,668 @@
+||| Regression tests for online-safe in-place `ALTER TABLE`, `ALTER DOMAIN`, `FilledBy` refill, rebuilt reader
+||| views/SRFs, FK re-binding, and runtime-guarded empty-table `--reshape` in `Grizzle.Migrate.Draft` (and
+||| `Migrate.Verified`, `Migrate.Gate`, `Migrate.Sequence`, `Migrate.Auth`):
+|||
+||| 1. Table CHECK add/drop/replace on a populated table:
+|||    - add CHECK -> `ADD CONSTRAINT ... CHECK ... NOT VALID` + `-- grizzle: new-transaction` + `VALIDATE CONSTRAINT`;
+|||    - replace CHECK -> `DROP CONSTRAINT` + `ADD CONSTRAINT ... NOT VALID` + `VALIDATE CONSTRAINT`;
+|||    - drop CHECK -> `DROP CONSTRAINT` in place;
+||| 2. Table UNIQUE add/drop on a populated table:
+|||    - drop UNIQUE -> `DROP CONSTRAINT` in place;
+|||    - add plain UNIQUE -> `-- grizzle: no-transaction` `CREATE UNIQUE INDEX CONCURRENTLY` + `ADD CONSTRAINT ... UNIQUE USING INDEX`;
+||| 3. Add supplied column (`--fill`):
+|||    - missing `--fill` refuses `GZ1002`;
+|||    - type mismatch `--fill` refuses `GZ1005`;
+|||    - unused `--fill` refuses `GZ1004`;
+|||    - valid `--fill` drafts `ADD COLUMN ... NOT NULL DEFAULT ...` + `ALTER COLUMN ... DROP DEFAULT`;
+||| 4. Drop column (`--drop`):
+|||    - missing `--drop` refuses `GZ1001`;
+|||    - `--drop` while retained open-window writeFunction references the column refuses `GZ0090`;
+|||    - `--contract --drop` after closing the window drafts `DROP COLUMN`;
+||| 5. Domain check changes (`KDomain`) + `FilledBy` table refill:
+|||    - unreferenced domain check change drafts `ALTER DOMAIN ... DROP CONSTRAINT` + `ADD CONSTRAINT ... NOT VALID` + `VALIDATE CONSTRAINT`;
+|||    - domain held by a `FilledBy` table drafts `ClearStoredTable` -> `ALTER DOMAIN ... DROP/ADD NOT VALID` ->
+|||      `AlterDomainValidateEmpty` (locking holder `ACCESS EXCLUSIVE` + `GZ010` 0-row check) -> `RefillStored`;
+||| 6. Guarded empty-table `--reshape`:
+|||    - PK change / column type change without `--reshape` refuses `GZ1007`;
+|||    - unused `--reshape` refuses `GZ1022`;
+|||    - `--reshape` while retained open-window writeFunction depends on the table refuses `GZ0090`;
+|||    - authorized `--reshape` drafts atomic `LOCK TABLE ... ACCESS EXCLUSIVE` + `GZ010` empty guard + `ALTER COLUMN ... TYPE ... USING NULL::...` + PK swap;
+|||    - `--reshape` dropping a `UNIQUE` absorbed into the new PK automatically drops and re-binds an unchanged FK (`AddNotValid` + `ValidateConstraint`);
+||| 7. Rebuilt reader barrier view (`__grizzle__<root>__read.<View>`) + leaf `ReaderSchema` SRF drop+recreate;
+||| 8. `decodeAuthorization` refuses `--drop`+`--reshape` conflict (`GZ1010`), `--rename`+`--reshape` conflict (`GZ1010`),
+|||    and `--reshape` of a column (`GZ1012`);
+||| 9. 6,000-object synthetic reshape scaling budget: 300 tables (6,000+ objects including RLS, grants, FKs, domains,
+|||    reader views and SRFs), reshaping 30 tables (with 30 rebound FKs), dropping 10 tables, creating 30 tables,
+|||    altering 10 domains, online-altering 10 tables (CHECK + UNIQUE), and rebuilding 10 views + 10 SRFs must draft,
+|||    pass `Migrate.Verified`, and pass `Migrate.Sequencing.sequenced` well within 10 s (O(N log N) ceiling).
+module TableAlterTest
+
+import Data.List
+import Data.List1
+import Data.String
+import Data.Vect as V
+import System
+import System.Clock
+import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
+import Grizzle.Base.Bytes
+import Grizzle.Types
+import Grizzle.PgAxiom
+import Grizzle.Json
+import Grizzle.Refusal
+import Grizzle.Refusal.Format
+import Grizzle.Encoding.Sha256
+import Grizzle.Name
+import Grizzle.Sql.Ast
+import Grizzle.Sql.PlPgSql
+import Grizzle.Desc.Ast
+import Grizzle.Desc.History
+import Grizzle.Check.Codebook
+import Grizzle.Ddl.Role
+import Grizzle.Ddl.Function
+import Grizzle.Ddl.ConstraintName
+import Grizzle.Ddl.Object
+import Grizzle.Ddl.Key
+import Grizzle.Ddl.Graph
+import Grizzle.Ddl.Codec
+import Grizzle.Ddl.Law
+import Grizzle.Ddl.Alter
+import Grizzle.Ddl.Snapshot
+import Grizzle.Analysis.Catalogue
+import Grizzle.Analysis.Robust
+import Grizzle.Migrate.Auth
+import Grizzle.Migrate.Gate
+import Grizzle.Migrate.Sequence
+import Grizzle.Migrate.Sequencing
+import Grizzle.Migrate.Draft
+
+%default total
+
+0 Ev : Evidence
+Ev = NoBodies
+
+ident : (s : String) -> {auto 0 ok : IsIdent (identName s)} -> IdentName
+ident s with (identName s)
+  ident s | IsIdentName u = u
+  ident s | NotIdentName _ = void ok
+
+rt : RootName
+rt = ident "TblAlt"
+
+itemIdent : IdentName
+itemIdent = ident "Item"
+
+childIdent : IdentName
+childIdent = ident "Child"
+
+seedIdent : IdentName
+seedIdent = ident "Seed"
+
+kindDomIdent : IdentName
+kindDomIdent = ident "KindDom"
+
+freeDomIdent : IdentName
+freeDomIdent = ident "FreeDom"
+
+workerIdent : IdentName
+workerIdent = ident "worker"
+
+appIdent : IdentName
+appIdent = ident "app"
+
+idIdent : IdentName
+idIdent = ident "id"
+
+codeIdent : IdentName
+codeIdent = ident "code"
+
+tagIdent : IdentName
+tagIdent = ident "tag"
+
+priceIdent : IdentName
+priceIdent = ident "price"
+
+oldColIdent : IdentName
+oldColIdent = ident "obsolete"
+
+kindColIdent : IdentName
+kindColIdent = ident "kind"
+
+mainSchema : SqlIdent
+mainSchema = spell (UserSchema rt)
+
+internalsSchema : SqlIdent
+internalsSchema = spell (InternalsSchema rt)
+
+readerSchema : SqlIdent
+readerSchema = spell (ReaderSchema rt)
+
+itemTbl : QualIdent
+itemTbl = spellIn (UserSchema rt) (UserRelation itemIdent)
+
+childTbl : QualIdent
+childTbl = spellIn (UserSchema rt) (UserRelation childIdent)
+
+seedTbl : QualIdent
+seedTbl = spellIn (UserSchema rt) (UserRelation seedIdent)
+
+kindDomQual : QualIdent
+kindDomQual = spellIn (UserSchema rt) (UserRelation kindDomIdent)
+
+freeDomQual : QualIdent
+freeDomQual = spellIn (UserSchema rt) (UserRelation freeDomIdent)
+
+idCol : SqlIdent
+idCol = spell (UserColumn idIdent)
+
+codeCol : SqlIdent
+codeCol = spell (UserColumn codeIdent)
+
+tagCol : SqlIdent
+tagCol = spell (UserColumn tagIdent)
+
+priceCol : SqlIdent
+priceCol = spell (UserColumn priceIdent)
+
+oldCol : SqlIdent
+oldCol = spell (UserColumn oldColIdent)
+
+kindCol : SqlIdent
+kindCol = spell (UserColumn kindColIdent)
+
+colOf : IdentName -> IdentName -> SqlType -> ColumnObj
+colOf rel col ty =
+  StoredColumn (spell (UserColumn col)) ty (spell (TableConstraint rel (NotNullOf col))) Supplied
+
+pkOf1 : IdentName -> IdentName -> (SqlIdent, KeyShape)
+pkOf1 rel col =
+  ( primaryKeyIdent rel
+  , PlainKey (MkNonEmpty (spell (UserColumn col)) []) Refl )
+
+uniqOf1 : IdentName -> IdentName -> IdentName -> TableConstraint
+uniqOf1 rel keyName col =
+  UniqueKey (uniqueIdent rel keyName)
+            (PlainKey (MkNonEmpty (spell (UserColumn col)) []) Refl)
+
+uniqOf2 : IdentName -> IdentName -> IdentName -> IdentName -> TableConstraint
+uniqOf2 rel keyName col1 col2 =
+  UniqueKey (uniqueIdent rel keyName)
+            (PlainKey (MkNonEmpty (spell (UserColumn col1)) [spell (UserColumn col2)]) Refl)
+
+priceCheck : Integer -> TableConstraint
+priceCheck lo =
+  RowCheck (tupleCheckIdent itemIdent (ident "PriceMin"))
+           (EBinOp OpGte (EUnqualCol priceCol) (ELit (LitInt lo)))
+
+kindDomain : Integer -> DomainObj
+kindDomain hi =
+  MkDomainObj kindDomQual (TyBuiltin TInt4)
+    [MkNamedCheck (domainCheckIdent kindDomIdent (ident "range"))
+                  (PredCheck (EBinOp OpLte EDomainValue (ELit (LitInt hi))))]
+
+freeDomain : Integer -> DomainObj
+freeDomain hi =
+  MkDomainObj freeDomQual (TyBuiltin TInt4)
+    [MkNamedCheck (domainCheckIdent freeDomIdent (ident "bound"))
+                  (PredCheck (EBinOp OpLte EDomainValue (ELit (LitInt hi))))]
+
+selectConstInt : Integer -> SelectStmt 0
+selectConstInt v =
+  let item = SelectExpr (ELit (LitInt v)) (Labelled kindCol) in
+  MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (item ::: []) [] NoWhere [] NoHaving)) [] NoLimit NoOffset
+
+seedTable : Integer -> TableObj
+seedTable v =
+  MkTableObj seedTbl Logged
+    (MkNonEmpty (colOf seedIdent kindColIdent (TyNamed kindDomQual)) [])
+    (pkOf1 seedIdent kindColIdent)
+    [] (FilledBy [] (selectConstInt v)) FullPages
+
+selectColFrom : QualIdent -> SqlIdent -> SelectStmt 0
+selectColFrom src c =
+  let alias = spell (Alias 0)
+      item = SelectExpr (ECol alias c) (Labelled c) in
+  MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (item ::: []) [FromTable (Named src) alias] NoWhere [] NoHaving))
+    [] NoLimit NoOffset
+
+mkWriteFn : String -> Maybe (QualIdent, SqlIdent) -> WriteFunctionObj Ev
+mkWriteFn tag readsCol =
+  let dp = MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "TblAlt") (userNameLit "work"))
+      fnName = spellIn (InternalsSchema rt) (Content WriteFn (contentOf WriteFn (bytesFromUtf8 tag)))
+      lock = MkLockStatement [] 0 noAdvice ()
+      stmts = case readsCol of
+        Nothing => []
+        Just (tbl, c) => [PlRun (BodySelect (selectColFrom tbl c)) (Planned noAdvice ()) NoCapture]
+      body = MkFnBody [] [] [] [] [] lock stmts [] (ReturnsOut [])
+      spec = MkFnSpec WriteFunction dp fnName V.Nil Refl V.Nil body
+      wRef = principalRole (principalWriter rt workerIdent)
+      rRef = principalRole (principalRead rt workerIdent) in
+  mintWriteFunction spec wRef rRef AdviceOff
+
+emptyDesc : SemanticDesc
+emptyDesc =
+  let layer = MkName "Test" Refl in
+  oneLayer (MkSchema layer noNames [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [])
+
+emptyCat : Catalogue
+emptyCat = MkCatalogue [] []
+
+contractOf : String -> InstallationContract
+contractOf label =
+  let login = catalogName (spell (Grizzle.Name.LoginRole rt appIdent)) in
+  singleContract (MkMember login (sha256Utf8 label))
+
+freshTarget : (cat : Catalogue) -> RobustPlan cat -> String -> List (DbObject Ev) -> Target Ev
+freshTarget cat rp label objs =
+  MkTarget rt emptyDesc AdviceOff (contractOf label) [] objs cat rp NothingCommitted emptyCodebook [] []
+
+windowTarget : (cat : Catalogue) -> RobustPlan cat -> String -> List InstallationContract -> List ObjKey -> List (DbObject Ev) -> Target Ev
+windowTarget cat rp label retained keptNames objs =
+  MkTarget rt emptyDesc AdviceOff (contractOf label) retained objs cat rp (CommittedPlan cat rp keptNames [] emptyMap) emptyCodebook [] []
+
+contracting : MigrationAuth
+contracting = { contract := True } noAuthorization
+
+fillAuth : String -> FillValue -> MigrationAuth
+fillAuth colStr val = case parseTarget colStr of
+  Found (MkTarget (AttrTarget r c)) =>
+    MkMigrationAuth [] [] [MkFillEntry [AtKey "fills", AtIndex 0] r c val] [] NoRetirement [] False
+  _ => noAuthorization
+
+dropAuth : Bool -> String -> MigrationAuth
+dropAuth c s = case parseTarget s of
+  Found t => MkMigrationAuth [] [MkDropEntry [AtKey "drops", AtIndex 0] t] [] [] NoRetirement [] c
+  Missing => noAuthorization
+
+reshapeAuth : Bool -> String -> MigrationAuth
+reshapeAuth c s = case parseTarget s of
+  Found (MkTarget (RelTarget r)) =>
+    MkMigrationAuth [] [] [] [MkReshapeEntry [AtKey "reshapes", AtIndex 0] r] NoRetirement [] c
+  _ => noAuthorization
+
+refusedCode : String -> Outcome a -> Bool
+refusedCode code (Refused rs) = any (\r => codeText (refusalCodeNumber r.kind) == code) (neToList rs)
+refusedCode _ _ = False
+
+workerWriterRef : RoleRef WriterRole
+workerWriterRef = principalRole (principalWriter rt workerIdent)
+
+workerReadRef : RoleRef ReadRole
+workerReadRef = principalRole (principalRead rt workerIdent)
+
+appLoginRef : RoleRef LoginRole
+appLoginRef = loginRoleRef rt appIdent
+
+readerOwnerRoleObj : RoleObj
+readerOwnerRoleObj = MkRoleObj (spell (Grizzle.Name.ReaderOwnerRole rt)) ReaderOwnerRole ()
+
+readerOwnerRef : RoleRef ReaderOwnerRole
+readerOwnerRef = roleRef readerOwnerRoleObj
+
+psqlLoginObj : RoleObj
+psqlLoginObj = MkRoleObj (spell (Grizzle.Name.PsqlLoginRole rt (ident "sql"))) PsqlLoginRole (MkPsqlSession (MkConnLimit 4 Refl Refl) (MkPositiveInt 10000 Refl))
+
+psqlLoginRoleRef : RoleRef PsqlLoginRole
+psqlLoginRoleRef = roleRef psqlLoginObj
+
+baseEnv : List (DbObject Ev)
+baseEnv =
+  [ DbSchema mainSchema
+  , DbSchema internalsSchema
+  , DbRole (MkRoleObj (roleIdent workerReadRef) ReadRole ())
+  , DbRole (MkRoleObj (roleIdent workerWriterRef) WriterRole ())
+  , DbRole (MkRoleObj (roleIdent appLoginRef) LoginRole (MkConnLimit 4 Refl Refl))
+  , DbMembership (MkMembershipObj workerReadRef appLoginRef) ]
+
+sqlOf : Draft p t -> String
+sqlOf d = concatMap folderFileText (draftFiles d)
+
+srfFn : SqlType -> DbObject Ev
+srfFn ty =
+  let fnQ = spellIn (ReaderSchema rt) (ReaderEntry (ident "bp") itemIdent) in
+  DbFunction (mintReader fnQ [] (ResultTable (MkNonEmpty (MkCompositeField idCol ty) [])) Refl readerOwnerRef (selectColFrom itemTbl idCol) (MkNonEmpty psqlLoginRoleRef []) AdviceOff)
+
+runSuite : (0 pg : Pg19Assumed) -> List (String, Bool)
+runSuite pg =
+  case planLocks emptyCat of
+    Done rp =>
+      let
+        -- 1. Populated table CHECK add/replace/drop + UNIQUE add/drop + --fill + --drop
+        itemV1 = MkTableObj itemTbl Logged
+          (MkNonEmpty (colOf itemIdent idIdent (TyBuiltin TInt4))
+                      [ colOf itemIdent codeIdent (TyBuiltin TText)
+                      , colOf itemIdent priceIdent (TyBuiltin TInt4)
+                      , colOf itemIdent oldColIdent (TyBuiltin TText) ])
+          (pkOf1 itemIdent idIdent)
+          [uniqOf1 itemIdent (ident "ItemCode") codeIdent]
+          Written FullPages
+        wV1 = DbWriteFunction (mkWriteFn "tbl-v1" (Just (itemTbl, oldCol)))
+        v1Objs = baseEnv ++ [DbTable itemV1, wV1]
+
+        -- v2: add supplied column `tag: text`, add CHECK `PriceMin >= 1`, drop UNIQUE `ItemCode`, add UNIQUE `(code, tag)`
+        itemV2 = MkTableObj itemTbl Logged
+          (MkNonEmpty (colOf itemIdent idIdent (TyBuiltin TInt4))
+                      [ colOf itemIdent codeIdent (TyBuiltin TText)
+                      , colOf itemIdent priceIdent (TyBuiltin TInt4)
+                      , colOf itemIdent oldColIdent (TyBuiltin TText)
+                      , colOf itemIdent tagIdent (TyBuiltin TText) ])
+          (pkOf1 itemIdent idIdent)
+          [ uniqOf2 itemIdent (ident "ItemCodeTag") codeIdent tagIdent
+          , priceCheck 1 ]
+          Written FullPages
+        wV2 = DbWriteFunction (mkWriteFn "tbl-v2" Nothing)
+        v2Objs = baseEnv ++ [DbTable itemV2, wV2]
+
+        -- v2b: replace CHECK `PriceMin >= 1` with `PriceMin >= 10`
+        itemV2b = { constraints := [uniqOf2 itemIdent (ident "ItemCodeTag") codeIdent tagIdent, priceCheck 10] } itemV2
+        v2bObjs = baseEnv ++ [DbTable itemV2b, wV2]
+
+        -- v2c: drop CHECK `PriceMin`
+        itemV2c = { constraints := [uniqOf2 itemIdent (ident "ItemCodeTag") codeIdent tagIdent] } itemV2
+        v2cObjs = baseEnv ++ [DbTable itemV2c, wV2]
+
+        -- v3: drop `obsolete` column
+        itemV3 = MkTableObj itemTbl Logged
+          (MkNonEmpty (colOf itemIdent idIdent (TyBuiltin TInt4))
+                      [ colOf itemIdent codeIdent (TyBuiltin TText)
+                      , colOf itemIdent priceIdent (TyBuiltin TInt4)
+                      , colOf itemIdent tagIdent (TyBuiltin TText) ])
+          (pkOf1 itemIdent idIdent)
+          [uniqOf2 itemIdent (ident "ItemCodeTag") codeIdent tagIdent]
+          Written FullPages
+        v3Objs = baseEnv ++ [DbTable itemV3, wV2]
+
+        onlineChecks = case draft pg Fresh (freshTarget emptyCat rp "v1" v1Objs) noAuthorization of
+          Done (Drafted _ _ s1) =>
+            let s1Keys = map (.key) (snapshotObjects s1)
+                tV2 = windowTarget emptyCat rp "v2" [contractOf "v1"] s1Keys v2Objs
+                rNoFill = draft pg (Installed s1) tV2 noAuthorization
+                rBadFill = draft pg (Installed s1) tV2 (fillAuth "TblAlt.Item.tag" (FillBoolean True))
+                rUnusedFill = draft pg (Installed s1) (windowTarget emptyCat rp "v1" [] [] v1Objs) (fillAuth "TblAlt.Item.tag" (FillText "x"))
+                rOkV2 = draft pg (Installed s1) tV2 (fillAuth "TblAlt.Item.tag" (FillText "init")) in
+            [ ("add supplied column without --fill refuses GZ1002", refusedCode "GZ1002" rNoFill)
+            , ("add supplied column with wrong-type --fill refuses GZ1005", refusedCode "GZ1005" rBadFill)
+            , ("unused --fill refuses GZ1004", refusedCode "GZ1004" rUnusedFill)
+            , ("online alter drafts ADD COLUMN + DROP DEFAULT + DROP UNIQUE + CHECK NOT VALID + CONCURRENT UNIQUE + USING INDEX + VALIDATE",
+                case rOkV2 of
+                  Done d2@(Drafted _ _ _) =>
+                    let sql = sqlOf d2 in
+                    isInfixOf "ADD COLUMN \"tag\" text CONSTRAINT \"tag__not_null\" NOT NULL DEFAULT E'init'" sql
+                      && isInfixOf "ALTER COLUMN \"tag\" DROP DEFAULT" sql
+                      && isInfixOf "DROP CONSTRAINT \"Item__ItemCode__key\"" sql
+                      && isInfixOf "ADD CONSTRAINT \"PriceMin\" CHECK" sql
+                      && isInfixOf "NOT VALID" sql
+                      && isInfixOf "-- grizzle: no-transaction\nCREATE UNIQUE INDEX CONCURRENTLY \"Item__ItemCodeTag__key\"" sql
+                      && isInfixOf "ADD CONSTRAINT \"Item__ItemCodeTag__key\" UNIQUE USING INDEX \"Item__ItemCodeTag__key\"" sql
+                      && isInfixOf "VALIDATE CONSTRAINT \"PriceMin\"" sql
+                  _ => False) ]
+            ++ (case rOkV2 of
+                  Done (Drafted _ _ s2) =>
+                    let s2Keys = map (.key) (snapshotObjects s2)
+                        rReplCheck = draft pg (Installed s2) (windowTarget emptyCat rp "v2b" [contractOf "v1", contractOf "v2"] s2Keys v2bObjs) noAuthorization
+                        rDropCheck = draft pg (Installed s2) (windowTarget emptyCat rp "v2c" [contractOf "v1", contractOf "v2"] s2Keys v2cObjs) noAuthorization
+                        rNoDropCol = draft pg (Installed s2) (windowTarget emptyCat rp "v3" [contractOf "v1", contractOf "v2"] s2Keys v3Objs) noAuthorization
+                        rOpenDropCol = draft pg (Installed s2) (windowTarget emptyCat rp "v3" [contractOf "v1", contractOf "v2"] s2Keys v3Objs) (dropAuth False "TblAlt.Item.obsolete")
+                        rContractDropCol = draft pg (Installed s2) (windowTarget emptyCat rp "v3" [] [] v3Objs) (dropAuth True "TblAlt.Item.obsolete") in
+                    [ ("replacing table CHECK drafts DROP CONSTRAINT + ADD NOT VALID + VALIDATE",
+                        case rReplCheck of
+                          Done dr@(Drafted _ _ _) =>
+                            let sql = sqlOf dr in
+                            isInfixOf "DROP CONSTRAINT \"PriceMin\"" sql
+                              && isInfixOf "ADD CONSTRAINT \"PriceMin\" CHECK" sql
+                              && isInfixOf "VALIDATE CONSTRAINT \"PriceMin\"" sql
+                          _ => False)
+                    , ("dropping table CHECK drafts DROP CONSTRAINT in place",
+                        case rDropCheck of
+                          Done dd@(Drafted _ _ _) => isInfixOf "DROP CONSTRAINT \"PriceMin\"" (sqlOf dd)
+                          _ => False)
+                    , ("dropping column without --drop refuses GZ1001", refusedCode "GZ1001" rNoDropCol)
+                    , ("dropping column referenced by retained open-window writeFunction refuses GZ0090", refusedCode "GZ0090" rOpenDropCol)
+                    , ("--contract --drop drops obsolete column after closing window",
+                        case rContractDropCol of
+                          Done dc@(Drafted _ _ _) => isInfixOf "ALTER TABLE \"TblAlt\".\"Item\" DROP COLUMN \"obsolete\"" (sqlOf dc)
+                          _ => False) ]
+                  _ => [("v2 drafted for follow-up checks", False)])
+          _ => [("v1 fresh draft succeeded", False)]
+
+        -- 2. Domain check alter (0 holders + FilledBy holder)
+        domV1Objs = baseEnv ++ [DbDomain (freeDomain 5), DbDomain (kindDomain 2), DbTable (seedTable 1)]
+        domV2Objs = baseEnv ++ [DbDomain (freeDomain 10), DbDomain (kindDomain 4), DbTable (seedTable 3)]
+        domainChecks = case draft pg Fresh (freshTarget emptyCat rp "dom-v1" domV1Objs) noAuthorization of
+          Done (Drafted _ _ sd1) =>
+            case draft pg (Installed sd1) (windowTarget emptyCat rp "dom-v2" [] [] domV2Objs) contracting of
+              Done dd2@(Drafted _ _ _) =>
+                let sql = sqlOf dd2 in
+                [ ("unreferenced domain check alter emits ALTER DOMAIN DROP + ADD NOT VALID + VALIDATE",
+                    isInfixOf "ALTER DOMAIN \"TblAlt\".\"FreeDom\" DROP CONSTRAINT" sql
+                      && isInfixOf "ALTER DOMAIN \"TblAlt\".\"FreeDom\" ADD CONSTRAINT" sql
+                      && isInfixOf "ALTER DOMAIN \"TblAlt\".\"FreeDom\" VALIDATE CONSTRAINT" sql)
+                , ("domain held by FilledBy table clears, validates with GZ010 empty guard, and refills",
+                    isInfixOf "DELETE FROM \"TblAlt\".\"Seed\"" sql
+                      && isInfixOf "LOCK TABLE \"TblAlt\".\"Seed\" IN ACCESS EXCLUSIVE MODE" sql
+                      && isInfixOf "GZ010" sql
+                      && isInfixOf "ALTER DOMAIN \"TblAlt\".\"KindDom\" VALIDATE CONSTRAINT" sql
+                      && isInfixOf "INSERT INTO \"TblAlt\".\"Seed\"" sql) ]
+              _ => [("domain + FilledBy alter drafts cleanly", False)]
+          _ => [("domain v1 drafts cleanly", False)]
+
+        -- 3. Guarded empty-table --reshape + FK re-binding + rebuilt reader view & leaf SRF
+        parentV1 = MkTableObj itemTbl Logged
+          (MkNonEmpty (colOf itemIdent idIdent (TyBuiltin TInt4))
+                      [colOf itemIdent codeIdent (TyBuiltin TText)])
+          (pkOf1 itemIdent idIdent)
+          [uniqOf1 itemIdent (ident "ByCode") codeIdent]
+          Written FullPages
+        childTblObj = MkTableObj childTbl Logged
+          (MkNonEmpty (colOf childIdent idIdent (TyBuiltin TInt4))
+                      [colOf childIdent codeIdent (TyBuiltin TText)])
+          (pkOf1 childIdent idIdent)
+          [] Written FullPages
+        fkToCode = DbForeignKey (MkForeignKeyObj
+          (foreignKeyIdent childIdent (ident "ChildOfItem"))
+          childTbl itemTbl
+          (PlainRef (MkNonEmpty (codeCol, codeCol) []) Refl NoAction))
+        readViewV1 = DbView (MkViewObj
+          (spellIn (ReaderSchema rt) (UserRelation itemIdent))
+          ReaderBarrierView (ReaderOwns readerOwnerRef [])
+          (selectColFrom itemTbl idCol))
+        reshapeEnv = baseEnv ++ [DbSchema readerSchema, DbRole readerOwnerRoleObj, DbRole psqlLoginObj]
+        rV1Objs = reshapeEnv ++ [DbTable parentV1, DbTable childTblObj, fkToCode, readViewV1, srfFn (TyBuiltin TInt4), DbWriteFunction (mkWriteFn "r-v1" (Just (itemTbl, idCol)))]
+
+        -- v2: retype Item.id int4 -> int8, swap PK to (code) dropping UNIQUE ByCode (FK ChildOfItem stays unchanged!),
+        --     and update reader view + bp__Item RETURNS TABLE(id int8)
+        parentV2 = MkTableObj itemTbl Logged
+          (MkNonEmpty (colOf itemIdent idIdent (TyBuiltin TInt8))
+                      [colOf itemIdent codeIdent (TyBuiltin TText)])
+          (pkOf1 itemIdent codeIdent)
+          [] Written FullPages
+        readViewV2 = DbView (MkViewObj
+          (spellIn (ReaderSchema rt) (UserRelation itemIdent))
+          ReaderBarrierView (ReaderOwns readerOwnerRef [])
+          (selectColFrom itemTbl codeCol))
+        rV2Objs = reshapeEnv ++ [DbTable parentV2, DbTable childTblObj, fkToCode, readViewV2, srfFn (TyBuiltin TInt8)]
+
+        reshapeChecks = case draft pg Fresh (freshTarget emptyCat rp "r-v1" rV1Objs) noAuthorization of
+          Done (Drafted _ _ sr1) =>
+            let sr1Keys = map (.key) (snapshotObjects sr1)
+                rNoAuth = draft pg (Installed sr1) (windowTarget emptyCat rp "r-v2" [] [] rV2Objs) contracting
+                rUnused = draft pg (Installed sr1) (windowTarget emptyCat rp "r-v1" [] [] rV1Objs) (reshapeAuth True "TblAlt.Item")
+                rOpen = draft pg (Installed sr1) (windowTarget emptyCat rp "r-v2" [contractOf "r-v1"] sr1Keys rV2Objs) (reshapeAuth False "TblAlt.Item")
+                rOk = draft pg (Installed sr1) (windowTarget emptyCat rp "r-v2" [] [] rV2Objs) (reshapeAuth True "TblAlt.Item") in
+            [ ("PK/type change without --reshape refuses GZ1007", refusedCode "GZ1007" rNoAuth)
+            , ("unused --reshape refuses GZ1022", refusedCode "GZ1022" rUnused)
+            , ("--reshape while retained open-window writeFunction depends on table refuses GZ0090", refusedCode "GZ0090" rOpen)
+            , ("authorized --reshape emits GZ010 guard, ALTER COLUMN TYPE, PK swap, FK re-bind, and view/SRF drop+recreate",
+                case rOk of
+                  Done dr@(Drafted _ _ _) =>
+                    let sql = sqlOf dr in
+                    isInfixOf "LOCK TABLE \"TblAlt\".\"Item\" IN ACCESS EXCLUSIVE MODE" sql
+                      && isInfixOf "GZ010" sql
+                      && isInfixOf "ALTER COLUMN \"id\" TYPE int8 USING NULL::int8" sql
+                      && isInfixOf "DROP CONSTRAINT \"Item__ByCode__key\"" sql
+                      && isInfixOf "ADD CONSTRAINT \"Item__pkey\" PRIMARY KEY (\"code\")" sql
+                      && isInfixOf "DROP CONSTRAINT \"ChildOfItem\"" sql
+                      && isInfixOf "ADD CONSTRAINT \"ChildOfItem\" FOREIGN KEY (\"code\") REFERENCES \"TblAlt\".\"Item\" (\"code\") NOT VALID" sql
+                      && isInfixOf "VALIDATE CONSTRAINT \"ChildOfItem\"" sql
+                      && isInfixOf "DROP VIEW \"__grizzle__TblAlt__read\".\"Item\"" sql
+                      && isInfixOf "DROP FUNCTION \"__grizzle__TblAlt__read\".\"bp__Item\"()" sql
+                  _ => False) ]
+          _ => [("reshape v1 drafts cleanly", False)]
+
+        -- 4. Authorization decode conflicts for reshapes
+        authChecks =
+          let dropAndReshape = JObject
+                [ ("renames", JArray []), ("drops", JArray [JString "TblAlt.Item"])
+                , ("fills", JArray []), ("reshapes", JArray [JString "TblAlt.Item"]) ]
+              renameAndReshape = JObject
+                [ ("renames", JArray [JObject [("from", JString "TblAlt.Item"), ("to", JString "TblAlt.Item2")]])
+                , ("drops", JArray []), ("fills", JArray []), ("reshapes", JArray [JString "TblAlt.Item"]) ]
+              attrReshape = JObject
+                [ ("renames", JArray []), ("drops", JArray [])
+                , ("fills", JArray []), ("reshapes", JArray [JString "TblAlt.Item.id"]) ] in
+          [ ("--drop and --reshape on same table refuses GZ1010", refusedCode "GZ1010" (decodeAuthorization dropAndReshape))
+          , ("--rename and --reshape on same table refuses GZ1010", refusedCode "GZ1010" (decodeAuthorization renameAndReshape))
+          , ("--reshape naming a column refuses GZ1012", refusedCode "GZ1012" (decodeAuthorization attrReshape)) ] in
+      onlineChecks ++ domainChecks ++ reshapeChecks ++ authChecks
+    _ => [("empty catalogue plans locks", False)]
+
+-- Synthetic ~6,000-object reshape scale & O(N log N) budget test.
+mkIdentMaybe : String -> Maybe IdentName
+mkIdentMaybe s = case identName s of
+  IsIdentName u => Just u
+  NotIdentName _ => Nothing
+
+extraColIdents : List IdentName
+extraColIdents =
+  [ ident "c0", ident "c1", ident "c2", ident "c3", ident "c4", ident "c5", ident "c6", ident "c7" ]
+
+scaleTableBundle : (idx : Nat) -> (reshaped : Bool) -> (onlineAltered : Bool) -> List (DbObject Ev)
+scaleTableBundle idx reshaped onlineAltered =
+  case mkIdentMaybe ("Tbl" ++ show idx) of
+    Nothing => []
+    Just rel =>
+      let q = spellIn (UserSchema rt) (UserRelation rel)
+          idTy = if reshaped then TyBuiltin TInt8 else TyBuiltin TInt4
+          cols = MkNonEmpty (colOf rel idIdent idTy)
+                   (colOf rel codeIdent (TyBuiltin TText)
+                    :: map (\c => colOf rel c (TyBuiltin TInt4)) extraColIdents)
+          pk = if reshaped then pkOf1 rel codeIdent else pkOf1 rel idIdent
+          cons = (if reshaped then [] else [uniqOf1 rel (ident "ByCode") codeIdent])
+                   ++ (if onlineAltered
+                         then [ RowCheck (tupleCheckIdent rel (ident "PosC0")) (EBinOp OpGte (EUnqualCol (spell (UserColumn (ident "c0")))) (ELit (LitInt 0)))
+                              , uniqOf2 rel (ident "CodeC0") codeIdent (ident "c0") ]
+                         else [])
+          tbl = DbTable (MkTableObj q Logged cols pk cons Written FullPages)
+          rls = DbRlsEnable q
+          pol = DbRlsPolicy (MkRlsPolicyObj (spell (TableConstraint rel (PolicyOf workerIdent (ident "sel")))) q ForSelect ReadRole ReadsAsRead workerReadRef (SelectUsing (ELit (LitBool True))))
+          allColSqls = idCol :: codeCol :: map (\c => spell (UserColumn c)) extraColIdents
+          selGrants = map (\c => DbGrant ReadRole (GrantSelect q c workerReadRef)) allColSqls
+          insGrants = map (\c => DbGrant WriterRole (GrantInsert WriterWrites q c workerWriterRef)) allColSqls in
+      tbl :: rls :: pol :: (selGrants ++ insGrants)
+
+scaleFk : Nat -> List (DbObject Ev)
+scaleFk idx =
+  case (mkIdentMaybe ("Tbl" ++ show (idx + 30)), mkIdentMaybe ("Tbl" ++ show idx), mkIdentMaybe ("Fk" ++ show idx)) of
+    (Just childRel, Just parentRel, Just fkName) =>
+      let cq = spellIn (UserSchema rt) (UserRelation childRel)
+          pq = spellIn (UserSchema rt) (UserRelation parentRel) in
+      [DbForeignKey (MkForeignKeyObj (foreignKeyIdent childRel fkName) cq pq (PlainRef (MkNonEmpty (codeCol, codeCol) []) Refl NoAction))]
+    _ => []
+
+scaleDom : Nat -> Integer -> List (DbObject Ev)
+scaleDom idx hi =
+  case mkIdentMaybe ("Dom" ++ show idx) of
+    Nothing => []
+    Just d =>
+      let dq = spellIn (UserSchema rt) (UserRelation d) in
+      [DbDomain (MkDomainObj dq (TyBuiltin TInt4)
+        [MkNamedCheck (domainCheckIdent d (ident "bound")) (PredCheck (EBinOp OpLte EDomainValue (ELit (LitInt hi))))])]
+
+scaleReaderPair : Nat -> Bool -> List (DbObject Ev)
+scaleReaderPair idx v2 =
+  case mkIdentMaybe ("Tbl" ++ show idx) of
+    Nothing => []
+    Just rel =>
+      let tq = spellIn (UserSchema rt) (UserRelation rel)
+          v = DbView (MkViewObj (spellIn (ReaderSchema rt) (UserRelation rel))
+                ReaderBarrierView (ReaderOwns readerOwnerRef [])
+                (selectColFrom tq (if v2 then codeCol else idCol)))
+          fnQ = spellIn (ReaderSchema rt) (ReaderEntry (ident "bp") rel)
+          ty = if v2 then TyBuiltin TInt8 else TyBuiltin TInt4
+          fn = DbFunction (mintReader fnQ [] (ResultTable (MkNonEmpty (MkCompositeField idCol ty) []))
+                Refl readerOwnerRef (selectColFrom tq idCol) (MkNonEmpty psqlLoginRoleRef []) AdviceOff) in
+      [v, fn]
+
+scaleAuthEntries : MigrationAuth
+scaleAuthEntries =
+  let drops = mapMaybe (\i => case parseTarget ("TblAlt.Tbl" ++ show i) of
+        Found t => Just (MkDropEntry [AtKey "drops", AtIndex i] t)
+        Missing => Nothing) [280..289]
+      reshapes = mapMaybe (\i => case parseTarget ("TblAlt.Tbl" ++ show i) of
+        Found (MkTarget (RelTarget r)) => Just (MkReshapeEntry [AtKey "reshapes", AtIndex i] r)
+        _ => Nothing) [0..29] in
+  MkMigrationAuth [] drops [] reshapes NoRetirement [] True
+
+nanosOf : Clock Monotonic -> Integer
+nanosOf c = seconds c * 1000000000 + nanoseconds c
+
+-- Hard ceiling (milliseconds) for drafting + verifying + sequencing a ~6,000-object reshape migration.
+scaleBudgetMs : Integer
+scaleBudgetMs = 10000
+
+runScaleBudget : (0 pg : Pg19Assumed) -> IO (String, Bool)
+runScaleBudget pg =
+  case planLocks emptyCat of
+    Done rp => do
+      let env = baseEnv ++ [DbSchema readerSchema, DbRole readerOwnerRoleObj, DbRole psqlLoginObj]
+          v1Tables = concatMap (\i => scaleTableBundle i False False) [0..289]
+          v1Fks = concatMap scaleFk [0..29]
+          v1Doms = concatMap (\i => scaleDom i 10) [0..29]
+          v1Readers = concatMap (\i => scaleReaderPair i False) [0..9]
+          v1Objs = env ++ v1Doms ++ v1Tables ++ v1Fks ++ v1Readers
+          v2Tables = concatMap (\i => scaleTableBundle i True False) [0..29]
+                       ++ concatMap (\i => scaleTableBundle i False False) [30..59]
+                       ++ concatMap (\i => scaleTableBundle i False True) [60..69]
+                       ++ concatMap (\i => scaleTableBundle i False False) [70..279]
+                       ++ concatMap (\i => scaleTableBundle i False False) [300..329]
+          v2Doms = concatMap (\i => scaleDom i 20) [0..9] ++ concatMap (\i => scaleDom i 10) [10..29]
+          v2Readers = concatMap (\i => scaleReaderPair i True) [0..9]
+          v2Objs = env ++ v2Doms ++ v2Tables ++ v1Fks ++ v2Readers
+      case draft pg Fresh (freshTarget emptyCat rp "scale-v1" v1Objs) noAuthorization of
+        Done (Drafted _ _ s1) => do
+          let objCount = length v2Objs
+              tV2 = windowTarget emptyCat rp "scale-v2" [] [] v2Objs
+          t0 <- clockTime Monotonic
+          let drafted = draft pg (Installed s1) tV2 scaleAuthEntries
+          let sequencedOk = case drafted of
+                Done (Drafted plan _ s2) =>
+                  let changes = concatMap changesOf (neToList plan) in
+                  case sequenced {ev = Ev} (snapshotObjects s1) (snapshotObjects s2) changes of
+                    EffectsInOrder _ => Right (length changes)
+                    EffectsOutOfOrder _ => Left "sequenced failed"
+                Refused rs => Left ("refused: " ++ concatMap (\r => codeText (refusalCodeNumber r.kind) ++ " ") (neToList rs))
+                Internal _ => Left "internal error"
+                Done _ => Left "unexpected unchanged/restamped"
+          t1 <- clockTime Monotonic
+          let dtMs = (nanosOf t1 - nanosOf t0) `div` 1000000
+          case sequencedOk of
+            Right nChanges => do
+              let label = "6,000-object reshape budget (" ++ show objCount ++ " objs, " ++ show nChanges ++ " changes, " ++ show dtMs ++ " ms < " ++ show scaleBudgetMs ++ " ms)"
+              pure (label, objCount >= 6000 && dtMs < scaleBudgetMs)
+            Left err => pure ("6,000-object reshape budget failed: " ++ err, False)
+        _ => pure ("6,000-object scale v1 drafts cleanly", False)
+    _ => pure ("6,000-object scale catalogue locks", False)
+
+main : IO ()
+main = do
+  pg <- assumePg19
+  let results = runSuite pg
+  scaleResult <- runScaleBudget pg
+  let allResults = results ++ [scaleResult]
+      failed = filter (not . snd) allResults
+  traverse_ (\(label, ok) => putStrLn ((if ok then "PASS: " else "FAIL: ") ++ label)) allResults
+  case failed of
+    [] => putStrLn ("TableAlterTest: " ++ show (length allResults) ++ "/" ++ show (length allResults) ++ " PASS")
+    _ => do
+      putStrLn ("TableAlterTest: " ++ show (length failed) ++ " FAILED")
+      exitFailure

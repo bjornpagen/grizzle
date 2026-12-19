@@ -48,14 +48,15 @@ data AnyTarget : Type where
 
 ||| A member of a migration's authorization.
 public export
-data AuthMember = AuthRenames | AuthDrops | AuthFills
+data AuthMember = AuthRenames | AuthDrops | AuthFills | AuthReshapes
 
-||| The target a member's entries name: a fill names an attribute, a rename or a drop either class.
+||| The target a member's entries name: a fill names an attribute, a reshape a relation, a rename or a drop either class.
 public export
 AuthMemberTarget : AuthMember -> Type
 AuthMemberTarget AuthRenames = AnyTarget
 AuthMemberTarget AuthDrops = AnyTarget
 AuthMemberTarget AuthFills = MigrationTarget ClassAttribute
+AuthMemberTarget AuthReshapes = MigrationTarget ClassRelation
 
 ||| Two entries of an authorization that cannot both hold, refused at the later one, by what each states.
 public export
@@ -70,6 +71,12 @@ data AuthConflict : Type where
   DroppedAndFilled : MigrationTarget ClassAttribute -> AuthConflict
   ||| An attribute dropped or filled of a relation the same authorization drops.
   WithinDropped : MigrationTarget ClassAttribute -> AuthConflict
+  ||| A relation both dropped and reshaped.
+  DroppedAndReshaped : MigrationTarget ClassRelation -> AuthConflict
+  ||| A relation both renamed and reshaped.
+  RenamedAndReshaped : MigrationTarget ClassRelation -> AuthConflict
+  ||| An attribute dropped or filled of a relation the same authorization reshapes.
+  WithinReshaped : MigrationTarget ClassAttribute -> AuthConflict
 
 ||| An authorization object's shape: the members it holds exactly.
 public export
@@ -81,7 +88,7 @@ data AuthField = FieldFrom | FieldTo | FieldColumn
 
 ||| A key of an authorization's objects: its members and its entries' members.
 public export
-data AuthKey = KeyContract | KeyRenames | KeyDrops | KeyFills | KeyFrom | KeyTo | KeyColumn | KeyValue
+data AuthKey = KeyContract | KeyRenames | KeyDrops | KeyFills | KeyReshapes | KeyFrom | KeyTo | KeyColumn | KeyValue
 
 ||| What an authorization's malformed node fails to be.
 public export
@@ -94,6 +101,8 @@ data AuthMalformed : Type where
   FieldNotString : AuthField -> AuthMalformed
   ||| A drop that is not a string.
   DropNotString : AuthMalformed
+  ||| A reshape that is not a string.
+  ReshapeNotString : AuthMalformed
   ||| A member of the authorization that is not an array.
   MemberNotArray : AuthMember -> AuthMalformed
   ||| The author's text, which is not `<schema>.<relation>[.<attribute>]`.
@@ -102,8 +111,21 @@ data AuthMalformed : Type where
   NotIdentifiers : (text : String) -> AuthMalformed
   ||| A fill naming a relation, where it names an attribute.
   FillOfRelation : MigrationTarget ClassRelation -> AuthMalformed
+  ||| A reshape naming an attribute, where it names a relation.
+  ReshapeOfAttribute : MigrationTarget ClassAttribute -> AuthMalformed
   ||| A fill whose text holds NUL, which no text attribute stores.
   FillHoldsNul : MigrationTarget ClassAttribute -> AuthMalformed
+
+||| What scalar literal form a column type expects of a `--fill` value.
+public export
+data FillExpects
+  = FillExpectsBool
+  | FillExpectsInt2
+  | FillExpectsInt4
+  | FillExpectsInt8
+  | FillExpectsNumber
+  | FillExpectsText
+  | FillExpectsTyped
 
 ||| Which row image of an update a policy's condition reads.
 public export
@@ -1555,10 +1577,18 @@ data RefusalKind : Type where
   -- GZ10xx: migrations
   ||| A relation or attribute the next snapshot loses that no `--drop` names.
   DropNotAuthorized : AnyTarget -> RefusalKind
+  ||| A supplied attribute added to an existing table with no `--fill` literal for existing rows.
+  FillRequired : MigrationTarget ClassAttribute -> RefusalKind
   ||| A `--drop` the plan never used.
   DropUnused : AnyTarget -> RefusalKind
   ||| A `--fill` the plan never used.
   FillUnused : MigrationTarget ClassAttribute -> RefusalKind
+  ||| A `--fill` literal whose scalar kind or bounds do not match the added column's type.
+  FillTypeMismatch : MigrationTarget ClassAttribute -> FillExpects -> RefusalKind
+  ||| A table undergoing a non-online structural reshape (column type, PK, or generated expression) that no `--reshape` names.
+  ReshapeNotAuthorized : MigrationTarget ClassRelation -> RefusalKind
+  ||| A `--reshape` the plan never used.
+  ReshapeUnused : MigrationTarget ClassRelation -> RefusalKind
   ||| A rename between names of different classes (a relation to an attribute, or back).
   RenameAcrossClasses : {c1, c2 : TargetClass} -> (from : MigrationTarget c1) -> (to : MigrationTarget c2)
                      -> (0 differ : Not (c1 = c2)) -> RefusalKind
@@ -1759,8 +1789,12 @@ data RefusalTag : Type where
   TagBoundQueryRefused : RefusalTag
   TagPositionedUnbounded : RefusalTag
   TagDropNotAuthorized : RefusalTag
+  TagFillRequired : RefusalTag
   TagDropUnused : RefusalTag
   TagFillUnused : RefusalTag
+  TagFillTypeMismatch : RefusalTag
+  TagReshapeNotAuthorized : RefusalTag
+  TagReshapeUnused : RefusalTag
   TagRenameAcrossClasses : RefusalTag
   TagRenameAcrossRelations : RefusalTag
   TagSchemaModuleShared : RefusalTag
@@ -1915,9 +1949,13 @@ tagCode TagParameterOfScope = MkBelow32 719 Refl
 tagCode TagBoundQueryRefused = MkBelow32 501 Refl
 tagCode TagPositionedUnbounded = MkBelow32 502 Refl
 tagCode TagDropNotAuthorized = MkBelow32 1001 Refl
+tagCode TagFillRequired = MkBelow32 1002 Refl
 tagCode TagDropUnused = MkBelow32 1003 Refl
 tagCode TagFillUnused = MkBelow32 1004 Refl
+tagCode TagFillTypeMismatch = MkBelow32 1005 Refl
 tagCode TagRenameAcrossClasses = MkBelow32 1006 Refl
+tagCode TagReshapeNotAuthorized = MkBelow32 1007 Refl
+tagCode TagReshapeUnused = MkBelow32 1022 Refl
 tagCode TagRenameAcrossRelations = MkBelow32 1014 Refl
 tagCode TagSchemaModuleShared = MkBelow32 1015 Refl
 tagCode TagRetireUndeclared = MkBelow32 1016 Refl
@@ -2077,9 +2115,12 @@ codeOwner 810 = OwnedBy TagFlowRefused
 codeOwner 811 = OwnedBy TagRequestOfNoRoot
 codeOwner 812 = OwnedBy TagRequestSequenceOfNoField
 codeOwner 1001 = OwnedBy TagDropNotAuthorized
+codeOwner 1002 = OwnedBy TagFillRequired
 codeOwner 1003 = OwnedBy TagDropUnused
 codeOwner 1004 = OwnedBy TagFillUnused
+codeOwner 1005 = OwnedBy TagFillTypeMismatch
 codeOwner 1006 = OwnedBy TagRenameAcrossClasses
+codeOwner 1007 = OwnedBy TagReshapeNotAuthorized
 codeOwner 1008 = OwnedBy TagFillNotScalar
 codeOwner 1009 = OwnedBy TagAuthorizationNameTwice
 codeOwner 1010 = OwnedBy TagAuthorizationConflict
@@ -2094,6 +2135,7 @@ codeOwner 1018 = OwnedBy TagRetireUnused
 codeOwner 1019 = OwnedBy TagStepUnserved
 codeOwner 1020 = OwnedBy TagStepArity
 codeOwner 1021 = OwnedBy TagStepEmpty
+codeOwner 1022 = OwnedBy TagReshapeUnused
 codeOwner 1201 = OwnedBy TagCrossSourceUndeclared
 codeOwner 1202 = OwnedBy TagCrossRenameUnheld
 codeOwner 1203 = OwnedBy TagCrossSourceTwice
@@ -2233,9 +2275,13 @@ codesDistinct TagParameterOfScope = Refl
 codesDistinct TagBoundQueryRefused = Refl
 codesDistinct TagPositionedUnbounded = Refl
 codesDistinct TagDropNotAuthorized = Refl
+codesDistinct TagFillRequired = Refl
 codesDistinct TagDropUnused = Refl
 codesDistinct TagFillUnused = Refl
+codesDistinct TagFillTypeMismatch = Refl
 codesDistinct TagRenameAcrossClasses = Refl
+codesDistinct TagReshapeNotAuthorized = Refl
+codesDistinct TagReshapeUnused = Refl
 codesDistinct TagRenameAcrossRelations = Refl
 codesDistinct TagSchemaModuleShared = Refl
 codesDistinct TagRetireUndeclared = Refl
@@ -2393,9 +2439,13 @@ outsideCliBand TagParameterOfScope = Refl
 outsideCliBand TagBoundQueryRefused = Refl
 outsideCliBand TagPositionedUnbounded = Refl
 outsideCliBand TagDropNotAuthorized = Refl
+outsideCliBand TagFillRequired = Refl
 outsideCliBand TagDropUnused = Refl
 outsideCliBand TagFillUnused = Refl
+outsideCliBand TagFillTypeMismatch = Refl
 outsideCliBand TagRenameAcrossClasses = Refl
+outsideCliBand TagReshapeNotAuthorized = Refl
+outsideCliBand TagReshapeUnused = Refl
 outsideCliBand TagRenameAcrossRelations = Refl
 outsideCliBand TagSchemaModuleShared = Refl
 outsideCliBand TagRetireUndeclared = Refl
@@ -2551,8 +2601,12 @@ refusalTag (PolicyRefused _ _ _) = TagPolicyRefused
 refusalTag (BoundQueryRefused _ _) = TagBoundQueryRefused
 refusalTag (PositionedUnbounded _) = TagPositionedUnbounded
 refusalTag (DropNotAuthorized _) = TagDropNotAuthorized
+refusalTag (FillRequired _) = TagFillRequired
 refusalTag (DropUnused _) = TagDropUnused
 refusalTag (FillUnused _) = TagFillUnused
+refusalTag (FillTypeMismatch _ _) = TagFillTypeMismatch
+refusalTag (ReshapeNotAuthorized _) = TagReshapeNotAuthorized
+refusalTag (ReshapeUnused _) = TagReshapeUnused
 refusalTag (RenameAcrossClasses _ _ _) = TagRenameAcrossClasses
 refusalTag (RenameAcrossRelations _ _ _ _ _) = TagRenameAcrossRelations
 refusalTag (SchemaModuleShared _ _ _) = TagSchemaModuleShared

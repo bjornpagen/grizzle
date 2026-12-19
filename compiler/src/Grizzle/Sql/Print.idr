@@ -76,6 +76,8 @@ data Kw
   | KRowToJson | KArrayToJson | KArrayAppend | KBoolean
   -- a running aggregate's window
   | KOver | KPartition | KRows | KUnbounded | KPreceding | KCurrent | KFirstValue
+  -- generated column alteration
+  | KExpression
 
 ||| Punctuation.
 public export
@@ -103,6 +105,8 @@ data Plain
   | PlainOn
   -- the installer probe's: pg_has_role's MEMBER WITH ADMIN OPTION
   | PlainMemberAdmin
+  -- empty-table reshape runtime guard SQLSTATE
+  | PlainReshapeNonEmptyCode
 
 mutual
   ||| An escaped string constant, `E'…'`, by where its text comes from (a statement's own: a function's body).
@@ -117,6 +121,7 @@ mutual
     | EscExtension Extension
     | EscState SqlState
     | EscRaiseMessage InternalRaise
+    | EscEmptyTableMsg QualIdent
     | EscSql Sql
 
   ||| One token of statement text.
@@ -451,6 +456,7 @@ kwText KFastupdate = "fastupdate"
 kwText KOffWord = "off"
 kwText KLike = "LIKE"
 kwText KEscape = "ESCAPE"
+kwText KExpression = "EXPRESSION"
 
 ||| An extension's name, the keyword CREATE EXTENSION and pg_extension.extname spell.
 export
@@ -638,7 +644,8 @@ tokChars (TPlain p) = '\'' :: doubling '\'' (unpack (case p of
   PlainKindToast => "t"
   PlainOn => "on"
   PlainReadCommitted => "read committed"
-  PlainEmptyArray => "{}")) ++ ['\'']
+  PlainEmptyArray => "{}"
+  PlainReshapeNonEmptyCode => "GZ010")) ++ ['\'']
 tokChars (TEsc e) = unpack (printTextLiteral (case e of
   EscText s => raw s
   EscAscii t => pack (map character t)
@@ -649,6 +656,7 @@ tokChars (TEsc e) = unpack (printTextLiteral (case e of
   EscExtension x => kwText (extensionKw x)
   EscState s => pack (sqlstateChars s)
   EscRaiseMessage r => raiseMessage r
+  EscEmptyTableMsg q => "table \"" ++ identText q.schema ++ "\".\"" ++ identText q.name ++ "\" is not empty: empty-table reshape refused"
   EscSql s => pack (chars s [])))
   where
     hexByte : Bits8 -> List Char

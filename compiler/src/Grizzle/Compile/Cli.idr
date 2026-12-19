@@ -339,6 +339,15 @@ canonicalSet : JsonPath -> Json -> Reading ()
 canonicalSet at j = map (const ()) (setOf at (\_, _ => Ok ()) j)
 
 authorization : JsonPath -> Json -> Reading Authorization
+authorization at j@(JObject [("contract", c), ("drops", d), ("fills", f), ("renames", r), ("reshapes", sh)]) = do
+  case c of
+    JBool _ => Ok ()
+    _ => nonCanonical (at ++ [AtKey "contract"]) "not a boolean"
+  canonicalSet (at ++ [AtKey "drops"]) d
+  canonicalSet (at ++ [AtKey "fills"]) f
+  canonicalSet (at ++ [AtKey "renames"]) r
+  canonicalSet (at ++ [AtKey "reshapes"]) sh
+  Ok (MkAuthorization j)
 authorization at j@(JObject [("contract", c), ("drops", d), ("fills", f), ("renames", r)]) = do
   case c of
     JBool _ => Ok ()
@@ -347,12 +356,18 @@ authorization at j@(JObject [("contract", c), ("drops", d), ("fills", f), ("rena
   canonicalSet (at ++ [AtKey "fills"]) f
   canonicalSet (at ++ [AtKey "renames"]) r
   Ok (MkAuthorization j)
+authorization at j@(JObject [("drops", d), ("fills", f), ("renames", r), ("reshapes", sh)]) = do
+  canonicalSet (at ++ [AtKey "drops"]) d
+  canonicalSet (at ++ [AtKey "fills"]) f
+  canonicalSet (at ++ [AtKey "renames"]) r
+  canonicalSet (at ++ [AtKey "reshapes"]) sh
+  Ok (MkAuthorization j)
 authorization at j@(JObject [("drops", d), ("fills", f), ("renames", r)]) = do
   canonicalSet (at ++ [AtKey "drops"]) d
   canonicalSet (at ++ [AtKey "fills"]) f
   canonicalSet (at ++ [AtKey "renames"]) r
   Ok (MkAuthorization j)
-authorization at _ = nonCanonical at "not an authorization: {drops, fills, renames} or {contract, drops, fills, renames}"
+authorization at _ = nonCanonical at "not an authorization: {drops, fills, renames} with optional contract and reshapes"
 
 -- Where the installations' order stands: before the first, no root to follow; after one, its root.
 data After : Type where

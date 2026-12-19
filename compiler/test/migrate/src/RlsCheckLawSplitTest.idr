@@ -235,7 +235,7 @@ backfillStep : DataStep
 backfillStep = MkDataStep (MkName "backfillItems" Refl) migratorIdent (MkPgText "{}" Refl) []
 
 backfillAuth : MigrationAuth
-backfillAuth = MkMigrationAuth [] [] [] NoRetirement [backfillStep] False
+backfillAuth = MkMigrationAuth [] [] [] [] NoRetirement [backfillStep] False
 
 backfillCat : Catalogue
 backfillCat =

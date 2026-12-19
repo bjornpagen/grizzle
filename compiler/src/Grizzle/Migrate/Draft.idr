@@ -278,14 +278,16 @@ keptRetained pool sources goal =
 ||| with the generation that used them, dropped in the migration's own transaction. The window keeps the committed
 ||| generation's own objects while the target keeps it serving beside (Compile.Pipeline also states a serving reader's
 ||| views in the target itself), so an object only an older generation used is released; a table never is.
-export
-releasedOf : History Snapshot -> Target ev -> List StoredObject
-releasedOf prior goal =
-  let next = map storedOf (targetObjects goal)
-      sources = keptSourcesOf prior next goal
+releasedOfWith : History Snapshot -> List StoredObject -> Target ev -> List StoredObject
+releasedOfWith prior next goal =
+  let sources = keptSourcesOf prior next goal
       pool = retainedOf prior (next ++ sources)
       kept = keptRetained pool sources goal in
   filter (\o => not (memberMap o.key kept)) pool
+
+export
+releasedOf : History Snapshot -> Target ev -> List StoredObject
+releasedOf prior goal = releasedOfWith prior (map storedOf (targetObjects goal)) goal
 
 -- Nominal indexes of the retained generation(s) while an open compatibility window stays open whose every dependency
 -- stays live: kept installed so the live serving generation and rollback image keep their exact index plans until
@@ -495,6 +497,16 @@ dropsWhole q d = case d.name of
   MkTarget (RelTarget r) => sameRelation r q
   MkTarget (AttrTarget _ _) => False
 
+-- Whether a drop entry names this attribute of this relation.
+dropsAttr : QualName -> String -> DropEntry -> Bool
+dropsAttr q col d = case d.name of
+  MkTarget (AttrTarget r a) => sameRelation r q && a == col
+  MkTarget (RelTarget _) => False
+
+-- Whether a reshape entry names this relation.
+reshapesRel : QualName -> ReshapeEntry -> Bool
+reshapesRel q r = sameRelation r.relation q
+
 -- A dropped object's refusal when it loses rows no `--drop` names: a table dropped (or replaced under its key by an
 -- object of another kind) without its relation named whole.
 dropRefusals : List DropEntry -> StoredObject -> List Refusal
@@ -505,19 +517,33 @@ dropRefusals ds (MkStoredObject (TypeRelKey q) KTable _ _ _ _ _ _ _) =
     Missing => []
 dropRefusals _ _ = []
 
--- Whether some dropped table is the relation a drop entry names.
-usedBy : List StoredObject -> DropEntry -> Bool
-usedBy dropped d = any (\o => case o of
-                                MkStoredObject (TypeRelKey q) KTable _ _ _ _ _ _ _ => lookupElim False (\r => dropsWhole r d) (relationOf q)
-                                _ => False) dropped
+-- Whether some dropped table or dropped column of an altered table uses a drop entry.
+usedByDrop : List StoredObject -> List (QualName, String) -> DropEntry -> Bool
+usedByDrop dropped usedCols d =
+  any (\o => case o of
+               MkStoredObject (TypeRelKey q) KTable _ _ _ _ _ _ _ => lookupElim False (\r => dropsWhole r d) (relationOf q)
+               _ => False) dropped
+    || any (\(r, c) => dropsAttr r c d) usedCols
+
+-- Whether some added column uses a fill entry.
+usedByFill : List (QualName, String) -> FillEntry -> Bool
+usedByFill usedFills f = any (\(r, c) => sameRelation r f.relation && c == f.column) usedFills
+
+-- Whether some reshaped table uses a reshape entry.
+usedByReshape : List QualName -> ReshapeEntry -> Bool
+usedByReshape usedReshapes r = any (sameRelation r.relation) usedReshapes
 
 -- The authorization's entries the plan never uses, and the renames it does not apply yet.
-authorizationRefusals : MigrationAuth -> List StoredObject -> List Refusal
-authorizationRefusals auth dropped =
+authorizationRefusals : MigrationAuth -> List StoredObject -> List (QualName, String) -> List (QualName, String)
+                     -> List QualName -> List Refusal
+authorizationRefusals auth dropped usedCols usedFills usedReshapes =
   map (\r => notYet (InAuthorization r.renameAt) (renaming r.target)) auth.renames
     ++ map (\d => MkRefusal (InAuthorization d.dropAt) (DropUnused d.name))
-           (filter (not . usedBy dropped) auth.drops)
-    ++ map (\f => MkRefusal (InAuthorization f.fillAt) (FillUnused (fillTarget f))) auth.fills
+           (filter (not . usedByDrop dropped usedCols) auth.drops)
+    ++ map (\f => MkRefusal (InAuthorization f.fillAt) (FillUnused (fillTarget f)))
+           (filter (not . usedByFill usedFills) auth.fills)
+    ++ map (\r => MkRefusal (InAuthorization r.reshapeAt) (ReshapeUnused (reshapeTarget r)))
+           (filter (not . usedByReshape usedReshapes) auth.reshapes)
   where
     renaming : RenameTarget -> Unimplemented
     renaming (RenameRelationTo f t) = ApplyingRelationRename f t
@@ -530,9 +556,16 @@ changedRefusal o = notYet (InDescription []) (ChangingInstalled o.kind (keyParts
 -- A login whose session bounds (CONNECTION LIMIT, and statement_timeout for a psql login) alone changed, as the target
 -- states it: altered in place when its previous stored form is exactly the target's role with its previous bounds, or
 -- when a pre-v6 stored `PsqlLoginRole` (`LoginSessions`, lacking `statement_timeout`) upgrades to `PsqlSessions`.
-loginAltered : List (DbObject ev) -> StoredObject -> Lookup (DdlChange ev)
-loginAltered goal old@(MkStoredObject k KRole _ _ _ (RoleParts (LoginSessions was)) _ _ _) =
-  firstFound alter goal
+loginAltered : TotalMap ObjKey (DbObject ev) -> StoredObject -> Lookup (DdlChange ev)
+loginAltered goalByKey old@(MkStoredObject k KRole _ _ _ (RoleParts (LoginSessions was)) _ _ _) =
+  case lookupMap k goalByKey of
+    Found (DbRole (MkRoleObj n LoginRole c)) =>
+      if same (MkRoleObj n LoginRole was) then Found (AlterLoginLimit (MkRoleObj n LoginRole c) IsLoginRole) else Missing
+    Found (DbRole (MkRoleObj n PsqlLoginRole s)) =>
+      if sameLegacyPsql n (MkRoleObj n PsqlLoginRole s)
+        then Found (AlterLoginLimit (MkRoleObj n PsqlLoginRole s) IsPsqlLogin)
+        else Missing
+    _ => Missing
   where
     same : RoleObj -> Bool
     same r = storedOf {ev} (DbRole r) == old
@@ -541,142 +574,690 @@ loginAltered goal old@(MkStoredObject k KRole _ _ _ (RoleParts (LoginSessions wa
       null old.deps
         && old.drop == render (dropSql {ev} (DbRole r))
         && neToList old.statements == neToList (neMap render (legacyPsqlRoleSql n was))
-    alter : DbObject ev -> Lookup (DdlChange ev)
-    alter (DbRole (MkRoleObj n LoginRole c)) =
-      if andB (roleKey n == k) (same (MkRoleObj n LoginRole was)) then Found (AlterLoginLimit (MkRoleObj n LoginRole c) IsLoginRole) else Missing
-    alter (DbRole (MkRoleObj n PsqlLoginRole s)) =
-      if andB (roleKey n == k) (sameLegacyPsql n (MkRoleObj n PsqlLoginRole s))
+loginAltered goalByKey old@(MkStoredObject k KRole _ _ _ (RoleParts (PsqlSessions wasConn wasTimeout)) _ _ _) =
+  case lookupMap k goalByKey of
+    Found (DbRole (MkRoleObj n PsqlLoginRole s)) =>
+      if storedOf {ev} (DbRole (MkRoleObj n PsqlLoginRole (MkPsqlSession wasConn wasTimeout))) == old
         then Found (AlterLoginLimit (MkRoleObj n PsqlLoginRole s) IsPsqlLogin)
         else Missing
-    alter _ = Missing
-loginAltered goal old@(MkStoredObject k KRole _ _ _ (RoleParts (PsqlSessions wasConn wasTimeout)) _ _ _) =
-  firstFound alter goal
-  where
-    same : RoleObj -> Bool
-    same r = storedOf {ev} (DbRole r) == old
-    alter : DbObject ev -> Lookup (DdlChange ev)
-    alter (DbRole (MkRoleObj n PsqlLoginRole s)) =
-      if andB (roleKey n == k) (same (MkRoleObj n PsqlLoginRole (MkPsqlSession wasConn wasTimeout)))
-        then Found (AlterLoginLimit (MkRoleObj n PsqlLoginRole s) IsPsqlLogin)
-        else Missing
-    alter _ = Missing
+    _ => Missing
 loginAltered _ _ = Missing
 
--- A consumer barrier view whose read edge kept its content name (`Check.Published.readViewName` v4) while its
--- publisher's source view moved under it, or a reader barrier view replaced in place (transferring ownership from the
--- installer when upgrading a pre-v6 InvokerView whose stored deps held no role): keeps its OID and columns.
-viewAltered : List (DbObject ev) -> StoredObject -> Lookup (DdlChange ev)
-viewAltered goal (MkStoredObject k KView ds _ _ _ _ _ _) =
-  firstFound replace goal
-  where
-    replace : DbObject ev -> Lookup (DdlChange ev)
-    replace (DbView v@(MkViewObj n ConsumerBarrierView (ImporterOwns _ _) _)) =
-      if typeRelKey n == k then Found (ReplaceView v) else Missing
-    replace (DbView v@(MkViewObj n ReaderBarrierView (ReaderOwns _ _) _)) =
-      if typeRelKey n == k
-        then Found (if any isRole ds then ReplaceView v else TransferReplaceView v)
-        else Missing
-    replace _ = Missing
-viewAltered _ _ = Missing
-
--- A function whose CREATE FUNCTION body is identical and whose callers only grew (e.g. `no_large_object()` or a helper
--- gaining EXECUTE for a psql login when bare views switch to ReaderBarrierView): replaced in place (`CREATE OR REPLACE
--- FUNCTION` + `GRANT EXECUTE`), never losing OID or dependents.
-functionAltered : List (DbObject ev) -> StoredObject -> Lookup (DdlChange ev)
-functionAltered goal old@(MkStoredObject k KFunction _ _ _ (FunctionParts _ oldCallers) _ _ _) =
-  firstFound replace goal
-  where
-    replace : DbObject ev -> Lookup (DdlChange ev)
-    replace o@(DbFunction fn) =
+-- A function whose CREATE FUNCTION definition is identical (or an internals function whose signature and RETURNS clause
+-- match while only its proconfig/advice settings change, e.g. toggling `planAdvice` on `fence`/`diagnose`/`handshake`)
+-- and whose callers only grew: replaced in place (`CREATE OR REPLACE FUNCTION` + `GRANT EXECUTE`), never losing OID or
+-- dependents. A `ReaderSchema` SRF whose `RETURNS TABLE (...)` changed fails `sameSignature` and falls through to
+-- `planFunctionChange`'s drop-and-recreate path (PostgreSQL refuses `CREATE OR REPLACE` on changed return types, 42P13).
+functionAltered : TotalMap ObjKey (DbObject ev) -> StoredObject -> Lookup (DdlChange ev)
+functionAltered goalByKey old@(MkStoredObject k@(FunctionKey q) KFunction _ _ _ (FunctionParts _ oldCallers) _ _ _) =
+  case lookupMap k goalByKey of
+    Found o@(DbFunction fn) =>
       let next = storedOf {ev} o
-          sameBody = neHead old.statements == neHead next.statements
+          inInternals = case parse SchemaSpace (catalogText q.schema) of
+            Found (InternalsSchema _) => True
+            _ => False
+          sameBody = case (createStmtOf old, createStmtOf next) of
+            (Found a, Found b) =>
+              a == b || (inInternals && sigOf a == sigOf b && sigOf a /= "")
+            _ => False
           keepsCallers = all (\r => any (\c => catalogName c == r) (fnCallers fn)) oldCallers in
-      if fnKey (fnName fn) == k && sameBody && keepsCallers
-        then Found (ReplaceFunction fn)
-        else Missing
-    replace _ = Missing
+      if sameBody && keepsCallers then Found (ReplaceFunction fn) else Missing
+    _ => Missing
+  where
+    createStmtOf : StoredObject -> Lookup String
+    createStmtOf o = findFirst (isPrefixOf "CREATE FUNCTION ") (neToList o.statements)
+
+    beforeLang : List Char -> List Char -> String
+    beforeLang _ [] = ""
+    beforeLang acc cs@(c :: rest) =
+      if isPrefixOf (unpack " LANGUAGE ") cs
+        then pack (reverse acc)
+        else beforeLang (c :: acc) rest
+
+    sigOf : String -> String
+    sigOf s = beforeLang [] (unpack s)
 functionAltered _ _ = Missing
 
 -- A column SELECT grant on a reader-schema view whose key and deps match while its statement/drop spelling transitions
 -- from pre-v6 installer-owned `GRANT`/`REVOKE` to `actingFor <root>__reader_owner`: re-issued in place after view
 -- ownership transfer.
-grantAltered : List (DbObject ev) -> StoredObject -> Lookup (DdlChange ev)
-grantAltered goal old@(MkStoredObject k@(GrantObjKey (ColumnKey _ PrivSelect t _)) KGrant ds _ _ _ ow _ _) =
+grantAltered : TotalMap ObjKey (DbObject ev) -> StoredObject -> Lookup (DdlChange ev)
+grantAltered goalByKey old@(MkStoredObject k@(GrantObjKey (ColumnKey _ PrivSelect t _)) KGrant ds _ _ _ ow _ _) =
   case parse SchemaSpace (catalogText t.schema) of
-    Found (ReaderSchema _) => firstFound replace goal
-    _ => Missing
-  where
-    replace : DbObject ev -> Lookup (DdlChange ev)
-    replace o@(DbGrant _ g) = case storedOf {ev} o of
-      MkStoredObject nk KGrant nds _ _ _ now _ _ =>
-        if nk == k && now == ow && nds == ds
-          then Found (ReplaceGrant g)
-          else Missing
+    Found (ReaderSchema _) => case lookupMap k goalByKey of
+      Found o@(DbGrant _ g) => case storedOf {ev} o of
+        MkStoredObject nk KGrant nds _ _ _ now _ _ =>
+          if nk == k && now == ow && nds == ds then Found (ReplaceGrant g) else Missing
+        _ => Missing
       _ => Missing
-    replace _ = Missing
+    _ => Missing
 grantAltered _ _ = Missing
 
--- A user table whose only change is dropping one or more valid table `CHECK` constraints (`RowCheck` /
--- `CheckConstraint`, such as tuple constraints moving from immediate table CHECKs to commit-time enforcement over
--- accumulated columns, or removed tuple constraints): persistence, columns, primary key, fill, fillfactor, deps,
--- owner, naming, and all remaining constraints must match identically; each removed `CheckConstraint` emits one
--- `ALTER TABLE ... DROP CONSTRAINT ...` (`AccessExclusive`, `CatalogOnly`).
-tableAltered : List (DbObject ev) -> StoredObject -> Lookup (List (DdlChange ev))
-tableAltered goal old@(MkStoredObject k@(TypeRelKey _) KTable ds _ dropSql (TableParts lp cols pk ks fill) ow nm _) =
-  firstFound alter goal
+-- A user table's key column names extracted from its stored PRIMARY KEY or UNIQUE constraint definition
+-- (empty for temporal/exclusion constraints).
+extractKeyCols : String -> List CatalogName
+extractKeyCols def =
+  if isInfixOf "WITHOUT OVERLAPS" def || isInfixOf "EXCLUDE" def
+    then []
+    else sort (concatMap toCat (quotedIn Nothing (afterOpen (unpack def))))
   where
-    allFound : (a -> Lookup b) -> List a -> Lookup (List b)
-    allFound _ [] = Found []
-    allFound f (x :: xs) = case (f x, allFound f xs) of
-      (Found y, Found ys) => Found (y :: ys)
-      _ => Missing
+    afterOpen : List Char -> List Char
+    afterOpen [] = []
+    afterOpen ('(' :: cs) = cs
+    afterOpen (_ :: cs) = afterOpen cs
 
-    dropCheck : IdentName -> QualIdent -> StoredConstraint -> Lookup (DdlChange ev)
-    dropCheck tn tq (MkStoredConstraint CheckConstraint part) =
-      case parse (TableConstraintSpace tn) (catalogText part.name) of
-        Found o@(TableConstraint _ (DeclaredConstraint _)) => Found (DropConstraint tq (spell o))
-        _ => Missing
-    dropCheck _ _ _ = Missing
+    quotedIn : Maybe (List Char) -> List Char -> List String
+    quotedIn Nothing [] = []
+    quotedIn Nothing (')' :: _) = []
+    quotedIn Nothing ('"' :: cs) = quotedIn (Just []) cs
+    quotedIn Nothing (_ :: cs) = quotedIn Nothing cs
+    quotedIn (Just acc) [] = [pack (reverse acc)]
+    quotedIn (Just acc) ('"' :: '"' :: cs) = quotedIn (Just ('"' :: acc)) cs
+    quotedIn (Just acc) ('"' :: cs) = pack (reverse acc) :: quotedIn Nothing cs
+    quotedIn (Just acc) (c :: cs) = quotedIn (Just (c :: acc)) cs
 
-    alter : DbObject ev -> Lookup (List (DdlChange ev))
-    alter o@(DbTable t) = case (identObj t.name.name, t.pages, storedOf {ev} o) of
-      (UserRelation tn, FullPages, MkStoredObject nk KTable nds _ ndrop (TableParts nlp ncols npk nks nfill) now nnm _) =>
-        if nk == k && nds == ds && ndrop == dropSql && now == ow && nnm == nm
-            && nlp == lp && neToList ncols == neToList cols && npk == pk && nfill == fill
-          then
-            let dropped = filter (\c => not (elem c nks)) ks
-                added = filter (\c => not (elem c ks)) nks in
-            if null added && not (null dropped) && length dropped + length nks == length ks
-              then allFound (dropCheck tn t.name) dropped
-              else Missing
-          else Missing
-      _ => Missing
-    alter _ = Missing
-tableAltered _ _ = Missing
+    toCat : String -> List CatalogName
+    toCat s = case readCatalogName s of
+      Found c => [c]
+      Missing => []
 
--- An object altered in place under its own key: a login whose session bounds changed, a consumer or reader barrier
--- view replaced in place, a function whose callers grew with an identical body, a reader-view grant whose owner
--- spelling upgraded, or a user table dropping valid table CHECK constraints.
-inPlaceAltered : List (DbObject ev) -> StoredObject -> Lookup (List (DdlChange ev))
-inPlaceAltered goal o = case loginAltered goal o of
-  Found c => Found [c]
-  Missing => case viewAltered goal o of
-    Found c => Found [c]
-    Missing => case functionAltered goal o of
-      Found c => Found [c]
-      Missing => case grantAltered goal o of
-        Found c => Found [c]
-        Missing => tableAltered goal o
+keyShapeCols : KeyShape -> List CatalogName
+keyShapeCols (PlainKey cols _) = sort (map catalogName (neToList cols))
+keyShapeCols (TemporalKey _ _ _) = []
+
+-- Convert a `--fill` scalar value to a SQL literal of the added column's type.
+fillNumOrTyped : SqlType -> FillValue -> Either FillExpects SqlLit
+fillNumOrTyped _ (FillInteger n) = Right (LitInt n)
+fillNumOrTyped ty (FillText s) = case typedLit ty s of
+  IsTextLit l => Right l
+  TextHasNul => Left FillExpectsNumber
+fillNumOrTyped _ (FillBoolean _) = Left FillExpectsNumber
+
+fillSqlLit : SqlType -> FillValue -> Either FillExpects SqlLit
+fillSqlLit (TyBuiltin TBool) (FillBoolean b) = Right (LitBool b)
+fillSqlLit (TyBuiltin TBool) _ = Left FillExpectsBool
+fillSqlLit (TyBuiltin TInt2) (FillInteger n) =
+  if n >= -32768 && n <= 32767 then Right (LitInt n) else Left FillExpectsInt2
+fillSqlLit (TyBuiltin TInt2) _ = Left FillExpectsInt2
+fillSqlLit (TyBuiltin TInt4) (FillInteger n) =
+  if n >= -2147483648 && n <= 2147483647 then Right (LitInt n) else Left FillExpectsInt4
+fillSqlLit (TyBuiltin TInt4) _ = Left FillExpectsInt4
+fillSqlLit (TyBuiltin TInt8) (FillInteger n) =
+  if n >= -9223372036854775808 && n <= 9223372036854775807 then Right (LitInt n) else Left FillExpectsInt8
+fillSqlLit (TyBuiltin TInt8) _ = Left FillExpectsInt8
+fillSqlLit (TyBuiltin TText) (FillText s) = case textLit s of
+  IsTextLit l => Right l
+  TextHasNul => Left FillExpectsText
+fillSqlLit (TyBuiltin TText) _ = Left FillExpectsText
+fillSqlLit ty@(TyBuiltin TFloat4) v = fillNumOrTyped ty v
+fillSqlLit ty@(TyBuiltin TFloat8) v = fillNumOrTyped ty v
+fillSqlLit ty@(TyBuiltin TNumeric) v = fillNumOrTyped ty v
+fillSqlLit ty@(TyNumeric _ _) v = fillNumOrTyped ty v
+fillSqlLit ty (FillText s) = case typedLit ty s of
+  IsTextLit l => Right l
+  TextHasNul => Left FillExpectsTyped
+fillSqlLit _ _ = Left FillExpectsTyped
+
+-- Whether a stored constraint is a check (RowCheck / ColumnCheck) that can be added NOT VALID and validated online.
+checkAddOf : QualIdent -> TableConstraint -> Lookup NotValidAdd
+checkAddOf tq c@(RowCheck _ _) = Found (CheckAdd tq c Refl)
+checkAddOf tq c@(ColumnCheck _ _ _ _) = Found (CheckAdd tq c Refl)
+checkAddOf _ (UniqueKey _ _) = Missing
+
+-- Build the online unique B-tree IndexObj for an added plain UNIQUE constraint.
+uniqueIndexFor : QualIdent -> SqlIdent -> KeyShape -> Lookup IndexObj
+uniqueIndexFor tq n (PlainKey cols _) =
+  let keys = neMap (\c => KeyColumn c DefaultOpClass SortAsc) cols in
+  case checkBool (neLength keys + length (the (List SqlIdent) []) <= 32) of
+    IsTrue ok => Found (MkIndexObj n tq (BtreeIndex UniqueIndex keys [] ok) AllRows)
+    IsFalse _ => Missing
+uniqueIndexFor _ _ (TemporalKey _ _ _) = Missing
+
+-- Parse a stored table constraint's identifier back through Name.parse so DROP CONSTRAINT prints identically to CREATE.
+parseTableConstraintIdent : IdentName -> StoredConstraint -> Lookup SqlIdent
+parseTableConstraintIdent tn (MkStoredConstraint CheckConstraint part) =
+  case parse (TableConstraintSpace tn) (catalogText part.name) of
+    Found o@(TableConstraint _ (DeclaredConstraint _)) => Found (spell o)
+    _ => case parse RelationSpace (catalogText part.name) of
+           Found o@(Derived UniqueName (OnUser tn' _)) => if tn' == tn then Found (spell o) else Missing
+           _ => Missing
+parseTableConstraintIdent tn (MkStoredConstraint (RefinementConstraint _) part) =
+  case parse (TableConstraintSpace tn) (catalogText part.name) of
+    Found o@(TableConstraint _ (ColumnCheck _ _)) => Found (spell o)
+    _ => Missing
+parseTableConstraintIdent tn (MkStoredConstraint UniqueConstraint part) =
+  case parse RelationSpace (catalogText part.name) of
+    Found o@(Derived UniqueName (OnUser tn' _)) => if tn' == tn then Found (spell o) else Missing
+    Found o@(Derived ExclusionName (OnUser tn' _)) => if tn' == tn then Found (spell o) else Missing
+    _ => Missing
+
+parsePrimaryKeyIdent : IdentName -> StoredPart -> Lookup SqlIdent
+parsePrimaryKeyIdent tn part =
+  case parse RelationSpace (catalogText part.name) of
+    Found o@(Derived PrimaryKeyName (OnUser tn' _)) => if tn' == tn then Found (spell o) else Missing
+    _ => Missing
+
+parseUserColumnIdent : CatalogName -> Lookup SqlIdent
+parseUserColumnIdent c = case parse ColumnSpace (catalogText c) of
+  Found o@(UserColumn _) => Found (spell o)
+  _ => Missing
+
+parseDomainCheckIdent : IdentName -> StoredPart -> Lookup SqlIdent
+parseDomainCheckIdent dn part = case parse (TableConstraintSpace dn) (catalogText part.name) of
+  Found o@(TableConstraint _ (DomainCheck _)) => Found (spell o)
+  _ => Missing
+
+allFound : (a -> Lookup b) -> List a -> Lookup (List b)
+allFound _ [] = Found []
+allFound f (x :: xs) = case (f x, allFound f xs) of
+  (Found y, Found ys) => Found (y :: ys)
+  _ => Missing
+
+-- Whether a stored constraint is automatically dropped by PostgreSQL when any column in `droppedCols` is dropped.
+constraintTouchesDroppedCol : List CatalogName -> StoredConstraint -> Bool
+constraintTouchesDroppedCol droppedCols (MkStoredConstraint (RefinementConstraint col) _) =
+  any (== col) droppedCols
+constraintTouchesDroppedCol droppedCols (MkStoredConstraint _ part) =
+  any (\c => isInfixOf ("\"" ++ catalogText c ++ "\"") part.definition) droppedCols
+
+-- Whether a stored object is a column grant on `(tq, col)`.
+isColGrantOn : QualCatalog -> CatalogName -> StoredObject -> Bool
+isColGrantOn tq col (MkStoredObject (GrantObjKey (ColumnKey _ _ q c)) KGrant _ _ _ _ _ _ _) =
+  q == tq && c == col
+isColGrantOn _ _ _ = False
+
+-- Whether an object kept from the previous snapshot references column `col` of table `k`.
+keptObjectUsesColumn : ObjKey -> QualCatalog -> CatalogName -> StoredObject -> Bool
+keptObjectUsesColumn k tq col o =
+  if isColGrantOn tq col o then True
+  else if any (== k) o.deps then case o.kind of
+    KView => True
+    KFunction => isInfixOf ("\"" ++ catalogText col ++ "\"") (concat (neToList o.statements))
+    KWriteFunction => isInfixOf ("\"" ++ catalogText col ++ "\"") (concat (neToList o.statements))
+    KIndex => isInfixOf ("\"" ++ catalogText col ++ "\"") (concat (neToList o.statements))
+    KPolicy => isInfixOf ("\"" ++ catalogText col ++ "\"") (concat (neToList o.statements))
+    _ => False
+  else False
+
+-- Look up a table's QualIdent by its TypeRelKey in `goalByKey` or by parsing its stored schema & name.
+tableQualOf : TotalMap ObjKey (DbObject ev) -> ObjKey -> Lookup QualIdent
+tableQualOf goalByKey k = case lookupMap k goalByKey of
+  Found (DbTable t) => Found t.name
+  _ => case k of
+    TypeRelKey q => case parse SchemaSpace (catalogText q.schema) of
+      Found so =>
+        let rel = case so of
+                    InternalsSchema _ => parse InternalRelationSpace (catalogText q.name)
+                    _ => parse RelationSpace (catalogText q.name) in
+        mapLookup (\ro => MkQualIdent (spell so) (spell ro)) rel
+      Missing => Missing
+    _ => Missing
+
+-- The collected changes and metadata from classifying every `Changed` nominal object in a migration.
+record AlterPlan (0 ev : Evidence) where
+  constructor MkAlterPlan
+  clearStored      : List (DdlChange ev)
+  rebuiltDrops     : List StoredObject
+  rebuiltCreates   : List (DbObject ev)
+  reboundFks       : List ForeignKeyObj
+  domainPre        : List (DdlChange ev)
+  domainValidates  : List (DdlChange ev)
+  tablePre         : List (DdlChange ev)
+  uniqueBuild      : List (DdlChange ev)
+  uniqueAttach     : List (DdlChange ev)
+  checkValidates   : List (DdlChange ev)
+  tableReshapes    : List (DdlChange ev)
+  refills          : List (DdlChange ev)
+  inPlaceOthers    : List (DdlChange ev)
+  -- Old dependencies of objects handled by `inPlaceOthers` (must stay until `inPlaceOthers` runs).
+  protectedOldDeps : List ObjKey
+  alteredTableKeys : List ObjKey
+  -- For FK re-binding: (tableKey, dropped key col sets, new covering key col sets, retyped col names).
+  droppedTableKeys : List (ObjKey, List (List CatalogName), List (List CatalogName), List CatalogName)
+  usedAttrDrops    : List (QualName, String)
+  usedFills        : List (QualName, String)
+  usedReshapes     : List QualName
+  alterRefusals    : List Refusal
+
+emptyAlterPlan : AlterPlan ev
+emptyAlterPlan = MkAlterPlan [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] []
+
+mergeAlterPlan : AlterPlan ev -> AlterPlan ev -> AlterPlan ev
+mergeAlterPlan a b =
+  MkAlterPlan
+    (a.clearStored ++ b.clearStored)
+    (a.rebuiltDrops ++ b.rebuiltDrops)
+    (a.rebuiltCreates ++ b.rebuiltCreates)
+    (a.reboundFks ++ b.reboundFks)
+    (a.domainPre ++ b.domainPre)
+    (a.domainValidates ++ b.domainValidates)
+    (a.tablePre ++ b.tablePre)
+    (a.uniqueBuild ++ b.uniqueBuild)
+    (a.uniqueAttach ++ b.uniqueAttach)
+    (a.checkValidates ++ b.checkValidates)
+    (a.tableReshapes ++ b.tableReshapes)
+    (a.refills ++ b.refills)
+    (a.inPlaceOthers ++ b.inPlaceOthers)
+    (a.protectedOldDeps ++ b.protectedOldDeps)
+    (a.alteredTableKeys ++ b.alteredTableKeys)
+    (a.droppedTableKeys ++ b.droppedTableKeys)
+    (a.usedAttrDrops ++ b.usedAttrDrops)
+    (a.usedFills ++ b.usedFills)
+    (a.usedReshapes ++ b.usedReshapes)
+    (a.alterRefusals ++ b.alterRefusals)
+
+-- Precomputed O(N log N) catalog indexes built once in `planAllAlters` so classifying every changed object takes
+-- O(log N) per lookup instead of scanning `olds`, `news`, `keptFromOld`, or `goal`.
+record AlterIndex (0 ev : Evidence) where
+  constructor MkAlterIndex
+  goalByKey         : TotalMap ObjKey (DbObject ev)
+  oldGrantsByOwner  : TotalMap ObjKey (List StoredObject)
+  oldColGrants      : TotalMap (QualCatalog, CatalogName) (List StoredObject)
+  newColGrants      : TotalMap (QualCatalog, CatalogName) (List StoredObject)
+  keptByDep         : TotalMap ObjKey (List StoredObject)
+  newsNonGrantByDep : TotalMap ObjKey ()
+  newsAllByDep      : TotalMap ObjKey ()
+
+indexByDep : (StoredObject -> Bool) -> List StoredObject -> TotalMap ObjKey (List StoredObject)
+indexByDep keep objs =
+  foldl (\m, o => if keep o
+    then foldl (\m', d => if d == o.key then m' else insertWithMap (++) d [o] m') m o.deps
+    else m) emptyMap objs
+
+depPresence : (StoredObject -> Bool) -> List StoredObject -> TotalMap ObjKey ()
+depPresence keep objs =
+  foldl (\m, o => if keep o
+    then foldl (\m', d => if d == o.key then m' else insertMap d () m') m o.deps
+    else m) emptyMap objs
+
+indexColGrants : List StoredObject -> TotalMap (QualCatalog, CatalogName) (List StoredObject)
+indexColGrants objs =
+  foldl (\m, o => case o of
+    MkStoredObject (GrantObjKey (ColumnKey _ _ q c)) KGrant _ _ _ _ _ _ _ => insertWithMap (++) (q, c) [o] m
+    _ => m) emptyMap objs
+
+indexGrantsByOwner : List StoredObject -> TotalMap ObjKey (List StoredObject)
+indexGrantsByOwner objs =
+  foldl (\m, o => case (o.kind, o.owner) of
+    (KGrant, OwnedBy _ p) => insertWithMap (++) p [o] m
+    _ => m) emptyMap objs
+
+buildAlterIndex : List StoredObject -> List StoredObject -> List StoredObject -> List (DbObject ev) -> AlterIndex ev
+buildAlterIndex olds news keptFromOld goal =
+  MkAlterIndex
+    (mapFromList (map (\o => (objKey o, o)) goal))
+    (indexGrantsByOwner olds)
+    (indexColGrants olds)
+    (indexColGrants news)
+    (indexByDep (\_ => True) keptFromOld)
+    (depPresence (\n => case n.kind of { KGrant => False; _ => True }) news)
+    (depPresence (\_ => True) news)
+
+lookupList : Ord k => k -> TotalMap k (List a) -> List a
+lookupList k m = case lookupMap k m of
+  Found xs => xs
+  Missing => []
+
+-- Filter a small candidate list of old grants to those surviving unchanged in `goalByKey`.
+survivingGrants : List StoredObject -> TotalMap ObjKey (DbObject ev) -> (List StoredObject, List (DbObject ev))
+survivingGrants cands goalByKey =
+  foldr (\old, (ds, cs) => case lookupMap old.key goalByKey of
+    Found o => if storedOf {ev} o == old then (old :: ds, o :: cs) else (ds, cs)
+    Missing => (ds, cs)) ([], []) cands
+
+-- Classify one changed KView: ConsumerBarrierView (ReplaceView), v5->v6 ReaderBarrierView (TransferReplaceView),
+-- or v6 ReaderBarrierView whose columns/query changed (drop grants + drop view before alters, recreate after alters).
+planViewChange : AlterIndex ev -> StoredObject -> AlterPlan ev
+planViewChange ix old@(MkStoredObject k KView ds _ _ _ _ _ _) =
+  case lookupMap k ix.goalByKey of
+    Found (DbView v@(MkViewObj _ ConsumerBarrierView (ImporterOwns _ _) _)) =>
+      { inPlaceOthers := [ReplaceView v], protectedOldDeps := ds } emptyAlterPlan
+    Found (DbView v@(MkViewObj _ ReaderBarrierView (ReaderOwns _ _) _)) =>
+      if not (any isRole ds)
+        then { inPlaceOthers := [TransferReplaceView v], protectedOldDeps := ds } emptyAlterPlan
+        else
+          let hasRetainedDep = memberMap k ix.keptByDep
+              hasOtherDep = memberMap k ix.newsNonGrantByDep in
+          if hasRetainedDep || hasOtherDep
+            then { alterRefusals := [changedRefusal old] } emptyAlterPlan
+            else
+              let (gDrops, gCreates) = survivingGrants (lookupList k ix.oldGrantsByOwner) ix.goalByKey in
+              { rebuiltDrops := old :: gDrops, rebuiltCreates := DbView v :: gCreates } emptyAlterPlan
+    _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
+planViewChange _ old = { alterRefusals := [changedRefusal old] } emptyAlterPlan
+
+-- Classify one changed KFunction: identical body with growing callers (ReplaceFunction), or leaf ReaderSchema
+-- function (e.g. `bp__*` SRF whose RETURNS TABLE changed) dropped before table alters and recreated after.
+planFunctionChange : AlterIndex ev -> StoredObject -> AlterPlan ev
+planFunctionChange ix old@(MkStoredObject k@(FunctionKey q) KFunction ds _ _ _ _ _ _) =
+  case functionAltered ix.goalByKey old of
+    Found c => { inPlaceOthers := [c], protectedOldDeps := ds } emptyAlterPlan
+    Missing => case parse SchemaSpace (catalogText q.schema) of
+      Found (ReaderSchema _) =>
+        case lookupMap k ix.goalByKey of
+          Found (DbFunction fn) =>
+            let hasRetainedDep = memberMap k ix.keptByDep
+                hasOtherDep = memberMap k ix.newsAllByDep in
+            if hasRetainedDep || hasOtherDep
+              then { alterRefusals := [changedRefusal old] } emptyAlterPlan
+              else { rebuiltDrops := [old], rebuiltCreates := [DbFunction fn] } emptyAlterPlan
+          _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
+      _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
+planFunctionChange _ old = { alterRefusals := [changedRefusal old] } emptyAlterPlan
+
+-- Classify one changed KDomain: base type and deps unchanged, only named CHECK constraints added/dropped/replaced.
+-- `postPreHolders` holds the live domain-holder map after TX_PRE (dropped tables removed, reshaped tables updated).
+planDomainChange : DomainHolders -> TotalMap ObjKey (DbObject ev) -> StoredObject -> AlterPlan ev
+planDomainChange postPreHolders goalByKey old@(MkStoredObject k@(TypeRelKey _) KDomain ds _ dropSql (DomainParts obase ocks) ow nm _) =
+  case lookupMap k goalByKey of
+    Found o@(DbDomain d) =>
+      case (identObj d.name.name, storedOf {ev} o) of
+        (UserRelation dn, MkStoredObject nk KDomain nds _ ndrop (DomainParts nbase ncks) now nnm _) =>
+          if nk == k && nds == ds && ndrop == dropSql && now == ow && nnm == nm && nbase == obase
+            then
+              let droppedParts = filter (\c => not (elem c ncks)) ocks
+                  addedChecks = filter (\nc => not (elem (MkStoredPart (catalogName nc.name) (render (domainCheck nc))) ocks)) d.checks
+                  holderKeys = tablesHoldingDomain k postPreHolders in
+              case (allFound (parseDomainCheckIdent dn) droppedParts, allFound (tableQualOf goalByKey) holderKeys) of
+                (Found dropIds, Found holderQuals) =>
+                  let sortedHolders = sortBy (\a, b => compare (catalogQual a) (catalogQual b)) holderQuals
+                      drops = map (AlterDomainDropCheck d.name) dropIds
+                      adds = map (AlterDomainAddNotValid d.name) addedChecks
+                      vals = map (\nc => case sortedHolders of
+                                           [] => AlterDomainValidate d.name nc.name
+                                           hs => AlterDomainValidateEmpty d.name nc.name hs) addedChecks in
+                  { domainPre := drops ++ adds, domainValidates := vals } emptyAlterPlan
+                _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
+            else { alterRefusals := [changedRefusal old] } emptyAlterPlan
+        _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
+    _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
+planDomainChange _ _ old = { alterRefusals := [changedRefusal old] } emptyAlterPlan
+
+addColumnOnline : MigrationAuth -> QualName -> QualIdent -> StoredObject -> ColumnObj
+               -> (List (DdlChange ev), List (QualName, String), List Refusal)
+addColumnOnline auth relQual tblName old (StoredColumn cn ty nn Supplied) =
+  let colStr = identText cn in
+  case findFirst (\f => sameRelation f.relation relQual && f.column == colStr) auth.fills of
+    Missing => ([], [], [MkRefusal (InDescription []) (FillRequired (AttrTarget relQual colStr))])
+    Found fe => case fillSqlLit ty fe.value of
+      Left expects => ([], [(relQual, colStr)], [MkRefusal (InAuthorization fe.fillAt) (FillTypeMismatch (AttrTarget relQual colStr) expects)])
+      Right lit =>
+        ([AddColumn tblName cn ty nn lit (grantsOnColumn tblName cn []), DropDefault tblName cn], [(relQual, colStr)], [])
+addColumnOnline _ _ _ old _ = ([], [], [changedRefusal old])
+
+dropColumnOnline : MigrationAuth -> QualName -> QualIdent -> ObjKey -> QualCatalog -> StoredObject
+                -> List StoredObject -> TotalMap (QualCatalog, CatalogName) (List StoredObject) -> StoredColumn
+                -> (List (DdlChange ev), List (QualName, String), List Refusal)
+dropColumnOnline auth relQual tblName k tqCat old keptOnTable newColGrants oc =
+  let colStr = catalogText oc.name
+      hasAuth = any (dropsAttr relQual colStr) auth.drops
+      keptUsers = filter (keptObjectUsesColumn k tqCat oc.name) keptOnTable
+      liveGrants = lookupList (tqCat, oc.name) newColGrants
+      keptRef = map (\r => notYet (InDescription []) (DroppingRetainedDependency KTable (keyParts k) r.kind (keyParts r.key))) keptUsers
+      grantRef = map (\g => notYet (InDescription []) (DroppingRetainedDependency KTable (keyParts k) g.kind (keyParts g.key)))
+                     (filter (\g => not (any (\ku => ku.key == g.key) keptUsers)) liveGrants) in
+  if not hasAuth
+    then ([], [], [MkRefusal (InDescription []) (DropNotAuthorized (MkTarget (AttrTarget relQual colStr)))])
+  else if not (null keptRef) || not (null grantRef)
+    then ([], [(relQual, colStr)], keptRef ++ grantRef)
+  else case parseUserColumnIdent oc.name of
+    Found ci => ([DropColumn tblName ci (grantsOnColumn tblName ci [])], [(relQual, colStr)], [])
+    Missing => ([], [(relQual, colStr)], [changedRefusal old])
+
+-- Classify one changed user KTable across its three modes:
+--   Mode 0: FilledBy derived table whose fill query alone changed -> RefillStored (+ ClearStoredTable if holding a changed domain);
+--   Mode 2: Base Written table explicitly authorized via `--reshape <schema>.<table>` -> ReshapeEmptyTable;
+--   Mode 1: Populated base Written table -> online AddColumn+DropDefault (--fill), DropColumn (--drop),
+--           DropConstraint (CHECK/ColumnCheck/UNIQUE), AddNotValid+ValidateConstraint (CHECK/ColumnCheck),
+--           CreateIndexOnline+AddUniqueUsingIndex (plain UNIQUE).
+planTableChange : MigrationAuth -> TotalMap ObjKey () -> AlterIndex ev -> StoredObject -> AlterPlan ev
+planTableChange auth changedDomainSet ix
+  old@(MkStoredObject k@(TypeRelKey tqCat) KTable ds _ dropSql (TableParts lp ocols opk oks ofill) ow nm _) =
+  case lookupMap k ix.goalByKey of
+    Found o@(DbTable t) =>
+      case (identObj t.name.name, t.pages, storedOf {ev} o, relationOf tqCat) of
+        (UserRelation tn, FullPages, MkStoredObject nk KTable nds _ ndrop (TableParts nlp ncols npk nks nfill) now nnm _, Found relQual) =>
+          if not (nk == k && ndrop == dropSql && now == ow && nnm == nm && nlp == lp)
+            then { alterRefusals := [changedRefusal old] } emptyAlterPlan
+          else case (ofill, nfill, t.fill) of
+            -- Mode 0: FilledBy table whose fill query alone changed
+            (TableFilled _, TableFilled _, FilledBy rs sel) =>
+              if nds == ds && neToList ncols == neToList ocols && npk == opk && nks == oks
+                then
+                  let touchesChangedDom = any (\d => memberMap d changedDomainSet) nds
+                      clear = if touchesChangedDom then [ClearStoredTable t.name rs] else [] in
+                  { clearStored := clear, refills := [RefillStored t.name t.columns rs sel] } emptyAlterPlan
+                else { alterRefusals := [changedRefusal old] } emptyAlterPlan
+            -- Modes 1 & 2: Base Written table
+            (TableWritten, TableWritten, Written) =>
+              let ocolList = neToList ocols
+                  ncolList = neToList ncols
+                  tcolList = neToList t.columns
+                  findOldCol = \cn : CatalogName => findFirst (\c => c.name == cn) ocolList
+                  findNewCol = \cn : CatalogName => findFirst (\c => c.name == cn) ncolList
+                  droppedCols = filter (\oc => isMissing (findNewCol oc.name)) ocolList
+                  addedCols = filter (\tc => isMissing (findOldCol (catalogName (columnName tc)))) tcolList
+                  modifiedCols = filter (\tc => case findOldCol (catalogName (columnName tc)) of
+                    Found oc => storedColumn tc /= oc
+                    Missing => False) tcolList
+                  droppedCons = filter (\c => not (elem c nks)) oks
+                  addedCons = filter (\tc => not (elem (storedConstraint tc) oks)) t.constraints
+                  pkChanged = npk /= opk
+                  newCoverSets = keyShapeCols (snd t.primaryKey)
+                                   :: concatMap (\c => case c of { UniqueKey _ sh => [keyShapeCols sh]; _ => [] }) t.constraints
+                  droppedUniqueSets = (if pkChanged then [extractKeyCols opk.definition] else [])
+                                        ++ concatMap (\c => case c of { MkStoredConstraint UniqueConstraint p => [extractKeyCols p.definition]; _ => [] }) droppedCons in
+              if any (reshapesRel relQual) auth.reshapes
+                -- Mode 2: Guarded Empty-Table Reshape (`--reshape <schema>.<table>`)
+                then
+                  let keptDeps = lookupList k ix.keptByDep
+                      dropColGrantBlocked = concatMap (\oc =>
+                        map (\g => notYet (InDescription []) (DroppingRetainedDependency KTable (keyParts k) g.kind (keyParts g.key)))
+                            (lookupList (tqCat, oc.name) ix.newColGrants)) droppedCols
+                      keptRefs = map (\r => notYet (InDescription []) (DroppingRetainedDependency KTable (keyParts k) r.kind (keyParts r.key))) keptDeps
+                      -- Columns that must be dropped & re-added (Supplied -> GeneratedStored, or generated type changed)
+                      dropReaddNames = concatMap (\tc => case (tc, findOldCol (catalogName (columnName tc))) of
+                        (StoredColumn cn _ _ (GeneratedStored _), Found oc) =>
+                          case oc.fill of
+                            FillSupplied => [catalogName cn]
+                            FillGenerated _ => if printType (case tc of { StoredColumn _ ty _ _ => ty; _ => TyBuiltin TText }) /= oc.type then [catalogName cn] else []
+                            FillXact => [catalogName cn]
+                        _ => []) modifiedCols
+                      retypedNames = map (catalogName . columnName) modifiedCols
+                      dropReaddGrants = concatMap (\c => lookupList (tqCat, c) ix.oldColGrants) dropReaddNames
+                      (gDrops, gCreates) = survivingGrants dropReaddGrants ix.goalByKey
+                      dropConActs = allFound (\c => mapLookup ReshapeDropConstraint (parseTableConstraintIdent tn c)) droppedCons
+                      dropPkAct = if pkChanged then mapLookup (\p => [ReshapeDropConstraint p]) (parsePrimaryKeyIdent tn opk) else Found []
+                      addSupActs = concatMap (\tc => case tc of
+                        StoredColumn _ _ _ Supplied => [ReshapeAddColumn tc]
+                        _ => []) addedCols
+                      modActs = concatMap (\tc => case (tc, findOldCol (catalogName (columnName tc))) of
+                        (StoredColumn cn ty _ Supplied, Found oc) => case oc.fill of
+                          FillSupplied => [ReshapeAlterType cn ty]
+                          FillGenerated _ => ReshapeDropExpression cn :: (if printType ty /= oc.type then [ReshapeAlterType cn ty] else [])
+                          FillXact => [ReshapeAlterType cn ty]
+                        (StoredColumn cn ty _ (GeneratedStored e), Found oc) => case oc.fill of
+                          FillGenerated _ =>
+                            if printType ty == oc.type
+                              then [ReshapeSetExpression cn e]
+                              else [ReshapeDropColumn cn, ReshapeAddColumn tc]
+                          _ => [ReshapeDropColumn cn, ReshapeAddColumn tc]
+                        _ => []) modifiedCols
+                      addGenActs = concatMap (\tc => case tc of
+                        StoredColumn _ _ _ (GeneratedStored _) => [ReshapeAddColumn tc]
+                        _ => []) addedCols
+                      (dropGenCols, dropSupCols) = partition (\oc => case oc.fill of { FillGenerated _ => True; _ => False }) droppedCols
+                      dropColActs = allFound (\oc => mapLookup ReshapeDropColumn (parseUserColumnIdent oc.name)) (dropGenCols ++ dropSupCols)
+                      addPkAct = if pkChanged then [ReshapeAddPrimaryKey t.primaryKey] else []
+                      addConActs = map ReshapeAddConstraint addedCons in
+                  if not (null keptRefs) || not (null dropColGrantBlocked)
+                    then { usedReshapes := [relQual], alterRefusals := keptRefs ++ dropColGrantBlocked } emptyAlterPlan
+                    else case (dropConActs, dropPkAct, dropColActs) of
+                      (Found dcs, Found dpk, Found dcols) =>
+                        let acts = dcs ++ dpk ++ addSupActs ++ modActs ++ addGenActs ++ dcols ++ addPkAct ++ addConActs in
+                        { rebuiltDrops := gDrops
+                        , rebuiltCreates := gCreates
+                        , tableReshapes := [ReshapeEmptyTable acts t]
+                        , alteredTableKeys := [k]
+                        , droppedTableKeys := [(k, droppedUniqueSets, newCoverSets, retypedNames)]
+                        , usedReshapes := [relQual] } emptyAlterPlan
+                      _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
+                -- Mode 1: Online-Safe Populated Table Alter
+                else
+                  let hasNonSuppliedAdd = any (\tc => case tc of { StoredColumn _ _ _ Supplied => False; _ => True }) addedCols
+                      hasTemporalUniqueAdd = any (\c => case c of { UniqueKey _ (TemporalKey _ _ _) => True; _ => False }) addedCons
+                      needsReshape = pkChanged || not (null modifiedCols) || hasNonSuppliedAdd || hasTemporalUniqueAdd || nds /= ds in
+                  if needsReshape
+                    then { alterRefusals := [MkRefusal (InDescription []) (ReshapeNotAuthorized (RelTarget relQual))] } emptyAlterPlan
+                    else
+                      -- 1. Added supplied columns via --fill
+                      let addResults = map (addColumnOnline auth relQual t.name old) addedCols
+                          addChanges = concatMap fst addResults
+                          usedFills = concatMap (fst . snd) addResults
+                          addRefusals = concatMap (snd . snd) addResults
+                          -- 2. Dropped columns via --drop (with open-window & grant safety check!)
+                          dropSplit = partition (\oc => case oc.fill of { FillGenerated _ => True; _ => False }) droppedCols
+                          orderedDroppedCols = fst dropSplit ++ snd dropSplit
+                          droppedColNames = map (.name) orderedDroppedCols
+                          keptOnTable = lookupList k ix.keptByDep
+                          dropColResults = map (dropColumnOnline auth relQual t.name k tqCat old keptOnTable ix.newColGrants) orderedDroppedCols
+                          dropColChanges = concatMap fst dropColResults
+                          usedColDrops = concatMap (fst . snd) dropColResults
+                          dropColRefusals = concatMap (snd . snd) dropColResults
+                          -- 3. Dropped constraints NOT auto-dropped by DROP COLUMN
+                          explicitDropCons = filter (not . constraintTouchesDroppedCol droppedColNames) droppedCons
+                          -- 4. Added constraints: CHECK / ColumnCheck (NOT VALID + VALIDATE) and plain UNIQUE (CONCURRENTLY + USING INDEX)
+                          addConSplit = partition (\c => case c of { UniqueKey _ _ => False; _ => True }) addedCons
+                          addedChecks = fst addConSplit
+                          addedUniques = snd addConSplit in
+                      case (allFound (parseTableConstraintIdent tn) explicitDropCons,
+                            allFound (checkAddOf t.name) addedChecks,
+                            allFound (\c => case c of { UniqueKey n sh => mapLookup (\ix' => (ix', n)) (uniqueIndexFor t.name n sh); _ => Missing }) addedUniques) of
+                        (Found dropConIds, Found checkAdds, Found uniqPairs) =>
+                          let dropConChanges = map (DropConstraint t.name) dropConIds
+                              addCheckChanges = map AddNotValid checkAdds
+                              valCheckChanges = map ValidateConstraint checkAdds
+                              uniqBuilds = map (CreateIndexOnline . fst) uniqPairs
+                              uniqAttaches = map (AddUniqueUsingIndex t.name . snd) uniqPairs in
+                          { tablePre := addChanges ++ dropColChanges ++ dropConChanges ++ addCheckChanges
+                          , uniqueBuild := uniqBuilds
+                          , uniqueAttach := uniqAttaches
+                          , checkValidates := valCheckChanges
+                          , alteredTableKeys := [k]
+                          , droppedTableKeys := [(k, droppedUniqueSets, newCoverSets, [])]
+                          , usedAttrDrops := usedColDrops
+                          , usedFills := usedFills
+                          , alterRefusals := addRefusals ++ dropColRefusals } emptyAlterPlan
+                        _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
+            _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
+        _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
+    _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
+planTableChange _ _ _ old = { alterRefusals := [changedRefusal old] } emptyAlterPlan
+
+classifyNonDomain : MigrationAuth -> TotalMap ObjKey () -> AlterIndex ev -> StoredObject -> AlterPlan ev
+classifyNonDomain auth changedDomainSet ix o = case o.kind of
+  KRole => case loginAltered ix.goalByKey o of
+    Found c => { inPlaceOthers := [c], protectedOldDeps := o.deps } emptyAlterPlan
+    Missing => { alterRefusals := [changedRefusal o] } emptyAlterPlan
+  KGrant => case grantAltered ix.goalByKey o of
+    Found c => { inPlaceOthers := [c], protectedOldDeps := o.deps } emptyAlterPlan
+    Missing => { alterRefusals := [changedRefusal o] } emptyAlterPlan
+  KView => planViewChange ix o
+  KFunction => planFunctionChange ix o
+  KTable => planTableChange auth changedDomainSet ix o
+  _ => { alterRefusals := [changedRefusal o] } emptyAlterPlan
+
+rebindForeignKey : TotalMap ObjKey StoredObject
+                -> TotalMap ObjKey (List (List CatalogName), List (List CatalogName), List CatalogName)
+                -> DbObject ev -> (List StoredObject, List ForeignKeyObj, List Refusal)
+rebindForeignKey oldFkByKey droppedKeyMap o@(DbForeignKey fk) =
+  let tKey = typeRelKey fk.target
+      cKey = typeRelKey fk.table
+      hitTarget = lookupMap tKey droppedKeyMap
+      hitChild = lookupMap cKey droppedKeyMap in
+  case (hitTarget, hitChild) of
+    (Missing, Missing) => ([], [], [])
+    _ => case lookupMap (objKey o) oldFkByKey of
+      Found oldFk =>
+        if storedOf {ev} o /= oldFk then ([], [], [])
+        else
+          let ps = neToList (refPairs fk.shape)
+              tCols = sort (map (catalogName . snd) ps)
+              cCols = map (catalogName . fst) ps
+              droppedKeyHit = case hitTarget of
+                Found (droppedSets, coverSets, _) =>
+                  if any (== tCols) droppedSets
+                    then Just (any (== tCols) coverSets)
+                    else Nothing
+                Missing => Nothing
+              retypedHit =
+                (case hitTarget of { Found (_, _, rt) => any (\c => any (== c) rt) tCols; Missing => False })
+                  || (case hitChild of { Found (_, _, rt) => any (\c => any (== c) rt) cCols; Missing => False }) in
+          case droppedKeyHit of
+            Just False => ([], [], [notYet (InDescription []) (DroppingRetainedDependency KTable (keyParts tKey) KForeignKey (keyParts oldFk.key))])
+            Just True => ([oldFk], [fk], [])
+            Nothing => if retypedHit then ([oldFk], [fk], []) else ([], [], [])
+      Missing => ([], [], [])
+rebindForeignKey _ _ _ = ([], [], [])
+
+-- Classify every changed nominal object, then compute domain validation holders after TX_PRE and any unchanged
+-- surviving FKs that must be dropped before table alters and re-bound after (e.g. when a UNIQUE constraint is
+-- absorbed into a new PRIMARY KEY or renamed, or when an FK column is retyped in a reshaped table).
+planAllAlters : MigrationAuth -> List StoredObject -> List StoredObject -> List StoredObject -> List StoredObject
+             -> List (DbObject ev) -> List StoredObject -> AlterPlan ev
+planAllAlters auth olds news keptFromOld dropped goal changed =
+  let ix = buildAlterIndex olds news keptFromOld goal
+      changedDomains = filter (\o => case o.kind of { KDomain => True; _ => False }) changed
+      changedDomainSet = mapFromList (map (\o => (o.key, ())) changedDomains)
+      nonDomains = filter (\o => case o.kind of { KDomain => False; _ => True }) changed
+      basePlan = foldl (\acc, o => mergeAlterPlan acc (classifyNonDomain auth changedDomainSet ix o)) emptyAlterPlan nonDomains
+      -- Compute domain holders after TX_PRE (dropped tables not in protectedOldDeps removed; reshaped tables updated)
+      protectedMap = mapFromList (map (\k => (k, ())) basePlan.protectedOldDeps)
+      allDomains = dedupKeys (concatMap (\o => case o.kind of { KDomain => [o.key]; _ => [] }) (olds ++ news))
+      initPrefix = MkPrefix [] [] [] allDomains (domainHoldersOf olds news)
+      droppedTablesInPre = filter (\o => case o.kind of { KTable => not (memberMap o.key protectedMap); _ => False }) dropped
+      afterPreDrops = foldl (\p, s => advance {ev} p (DropStored s)) initPrefix droppedTablesInPre
+      afterPreReshapes = foldl (advance {ev}) afterPreDrops basePlan.tableReshapes
+      domainPlan = foldl (\acc, o => mergeAlterPlan acc (planDomainChange afterPreReshapes.domainHolders ix.goalByKey o)) emptyAlterPlan changedDomains
+      combined = mergeAlterPlan basePlan domainPlan
+      -- Re-bind unchanged surviving FKs targeting a dropped UNIQUE/PK or touching a retyped column on an altered table
+      oldFkByKey = mapFromList (concatMap (\o => case o.kind of { KForeignKey => [(o.key, o)]; _ => [] }) olds)
+      droppedKeyMap = mapFromList (map (\(tk, d, c, rt) => (tk, (d, c, rt))) combined.droppedTableKeys)
+      rebinds = map (rebindForeignKey oldFkByKey droppedKeyMap) goal
+      rebindDrops = concatMap fst rebinds
+      rebindAdds = concatMap (fst . snd) rebinds
+      rebindRefs = concatMap (snd . snd) rebinds in
+  { rebuiltDrops $= (++ rebindDrops)
+  , reboundFks $= (++ rebindAdds)
+  , alterRefusals $= (++ rebindRefs) } combined
+
+isLegacyAltersOnly : AlterPlan ev -> Bool
+isLegacyAltersOnly ap =
+  null ap.clearStored
+    && null ap.rebuiltDrops
+    && null ap.rebuiltCreates
+    && null ap.reboundFks
+    && null ap.domainPre
+    && null ap.domainValidates
+    && null ap.uniqueBuild
+    && null ap.uniqueAttach
+    && null ap.checkValidates
+    && null ap.tableReshapes
+    && null ap.refills
+    && null ap.usedAttrDrops
+    && null ap.usedFills
+    && null ap.usedReshapes
+    && all (\c => case c of { DropConstraint _ _ => True; _ => False }) ap.tablePre
 
 -- An object replaced under its key by one of another kind: its drop would leave the key empty while the plan runs.
 replacedRefusal : StoredObject -> Refusal
 replacedRefusal o = notYet (InDescription []) (ReplacingInstalled o.kind (keyParts o.key))
 
 -- A drop a retained content-addressed object (kept for `grizzle gc`) depends on: PostgreSQL refuses it (no CASCADE).
-retainedRefusals : List StoredObject -> StoredObject -> List Refusal
-retainedRefusals retained o =
+retainedRefusals : TotalMap ObjKey (List StoredObject) -> StoredObject -> List Refusal
+retainedRefusals retainedByDep o =
   map (\r => notYet (InDescription []) (DroppingRetainedDependency o.kind (keyParts o.key) r.kind (keyParts r.key)))
-      (filter (\r => any (== o.key) r.deps) retained)
+      (lookupList o.key retainedByDep)
 
 -- What the gate refused, as the facts its refusal names.
 export
@@ -691,12 +1272,13 @@ unsafeStatement (ValidatesUnadded k)                = OpValidatesUnadded (ddlOpN
 unsafeStatement (LeftNotValid k)                    = OpLeavesNotValid (ddlOpNumber k)
 
 -- The objects of `os` in an order where each follows every object of `os` it depends on, or a dependency cycle (an
--- internal error: the engine's objects never form one).
+-- internal error: the engine's objects never form one). Evaluates `keyOf` and `depsOf` once per element.
 ordered : (a -> ObjKey) -> (a -> List ObjKey) -> List a -> Outcome (List a)
 ordered keyOf depsOf os =
-  let byKey = mapFromList (map (\o => (keyOf o, o)) os)
-      edges = concatMap (\o => map (\d => (d, keyOf o)) (filter (\d => d /= keyOf o && memberMap d byKey) (depsOf o))) os in
-  case topoSort (graphFromEdges (map keyOf os) edges) of
+  let keyed = map (\o => (keyOf o, o, depsOf o)) os
+      byKey = mapFromList (map (\(k, o, _) => (k, o)) keyed)
+      edges = concatMap (\(k, _, ds) => map (\d => (d, k)) (filter (\d => d /= k && memberMap d byKey) ds)) keyed in
+  case topoSort (graphFromEdges (map fst keyed) edges) of
     Ordered ks => Done (concatMap (\k => case lookupMap k byKey of { Found o => [o]; Missing => [] }) ks)
     Cyclic (MkNonEmpty k ks) =>
       Internal (MkIce InMigrateDraft (FuelRanOut (FuelCycle (MkNonEmpty WholeInstallation []))))
@@ -740,12 +1322,12 @@ ofDroppedTable gone o = case o.kind of
 -- law (same table, constraint name, and CHECK expression): every committed snapshot holds only validated constraints
 -- (`Migrate.Gate.validationWalk`), so PostgreSQL itself has already proved every existing row satisfies the law and no
 -- redundant `CheckLaw` row scan is needed (avoiding `StopsTrafficWhileTouchingRows` beside `DropConstraint`).
-heldAsTableCheck : List StoredObject -> LawCheck -> Bool
-heldAsTableCheck olds l = case l.equivalentCheck of
+heldAsTableCheck : TotalMap ObjKey (List StoredConstraint) -> LawCheck -> Bool
+heldAsTableCheck oldTableCons l = case l.equivalentCheck of
   Missing => False
-  Found (tq, ck) => any (\o => case o of
-    MkStoredObject k KTable _ _ _ (TableParts _ _ _ ks _) _ _ _ => k == typeRelKey tq && elem ck ks
-    _ => False) olds
+  Found (tq, ck) => case lookupMap (typeRelKey tq) oldTableCons of
+    Found ks => elem ck ks
+    Missing => False
 
 -- Tables created empty in this folder (`Written`, never `FilledBy`, never already in the committed snapshot) that no
 -- data step writes to before `CheckLaw` runs: by relational algebra, every table here holds zero rows when the
@@ -777,9 +1359,12 @@ createdEmptyOf existing creates steps =
 newLaws : History Snapshot -> TotalMap ObjKey () -> Target ev -> List LawCheck
 newLaws Fresh _ _ = []
 newLaws (Installed s) createdEmpty t =
-  let olds = snapshotObjects s in
-  filter (\l => not (any (\h => h.name == l.name && render h.exists == render l.exists) t.heldLaws)
-                && not (heldAsTableCheck olds l)
+  let oldTableCons = mapFromList (concatMap (\o => case o of
+        MkStoredObject k KTable _ _ _ (TableParts _ _ _ ks _) _ _ _ => [(k, ks)]
+        _ => []) (snapshotObjects s))
+      heldSet = mapFromList (map (\h => ((catalogName h.name, render h.exists), ())) t.heldLaws) in
+  filter (\l => not (memberMap (catalogName l.name, render l.exists) heldSet)
+                && not (heldAsTableCheck oldTableCons l)
                 && not (vacuousOver (\q => memberMap (typeRelKey q) createdEmpty) l)) t.laws
 
 -- A newly created table whose fill is `Written` (empty in its creating transaction).
@@ -1006,6 +1591,207 @@ changeSegments existing creating drops creates alters steps =
         Found isIndex => (DropIndexOnline o isIndex :: online, rest)
         Missing => (online, o :: rest)
 
+-- Whether a dropped object is a schema/role/membership/type/database/usage object that belongs in `postAlterDrops`
+-- (never blocking table alters or reshapes, and dropped only after tables release dependencies on old types/domains).
+isPostAlterDropKind : StoredObject -> Bool
+isPostAlterDropKind o = case o.kind of
+  KSchema     => True
+  KRole       => True
+  KMembership => True
+  KDomain     => True
+  KComposite  => True
+  KGrant      => case o.key of
+    GrantObjKey (ConnectKey _)      => True
+    GrantObjKey (UsageKey _ _)      => True
+    GrantObjKey (PublicRevokeKey _) => True
+    _ => False
+  _ => False
+
+-- Downward closure of `postSet` over dependencies inside reverse-topologically-sorted `txDrops` (dependents appear
+-- before dependencies, so one left-to-right pass closes transitively in O((V + E) log V)), guaranteeing no object in
+-- `postAlterDrops` ever depends on an object dropped earlier in `preAlterDrops`.
+closePostDrops : List StoredObject -> TotalMap ObjKey () -> TotalMap ObjKey ()
+closePostDrops txDrops seeds =
+  let inDrops = mapFromList (map (\o => (o.key, ())) txDrops) in
+  foldl (\m, o => if memberMap o.key m
+                    then foldl (\m', d => if memberMap d inDrops then insertMap d () m' else m') m o.deps
+                    else m) seeds txDrops
+
+-- One created object paired with its precomputed key and dependency list (so `objDeps` is evaluated once per object,
+-- never re-walking giant PL/pgSQL write-function ASTs during partitioning and closure passes).
+KeyedCreate : (0 ev : Evidence) -> Type
+KeyedCreate ev = (ObjKey, DbObject ev, List ObjKey)
+
+-- Whether a created object is a prerequisite schema, role, membership, domain, composite, or table-free helper function
+-- that can safely be created before table reshapes and alters in TX_PRE.
+isPreAlterCreateCandidate : KeyedCreate ev -> Bool
+isPreAlterCreateCandidate (_, DbSchema _, _)     = True
+isPreAlterCreateCandidate (_, DbRole _, _)       = True
+isPreAlterCreateCandidate (_, DbMembership _, _) = True
+isPreAlterCreateCandidate (_, DbDomain _, _)     = True
+isPreAlterCreateCandidate (_, DbComposite _, _)  = True
+isPreAlterCreateCandidate (_, DbFunction _, ds)  = not (any isRelation ds)
+isPreAlterCreateCandidate _                      = False
+
+-- Partition topologically-sorted `creates` into prerequisite creates (`preAlterCreates`) and the remaining creates,
+-- putting an object into `preAlterCreates` iff it is a candidate and every dependency of it in `creates` is already
+-- in `preAlterCreates`.
+partitionPreCreates : List (KeyedCreate ev) -> (List (KeyedCreate ev), List (KeyedCreate ev))
+partitionPreCreates creates =
+  let allKeys = mapFromList (map (\(k, _, _) => (k, ())) creates) in
+  go allKeys emptyMap creates
+  where
+    go : TotalMap ObjKey () -> TotalMap ObjKey () -> List (KeyedCreate ev) -> (List (KeyedCreate ev), List (KeyedCreate ev))
+    go _ _ [] = ([], [])
+    go allKeys preSet (kc@(k, _, ds) :: os) =
+      let ready = isPreAlterCreateCandidate kc
+                    && all (\d => not (memberMap d allKeys) || memberMap d preSet) ds in
+      if ready
+        then let (pre, post) = go allKeys (insertMap k () preSet) os in (kc :: pre, post)
+        else let (pre, post) = go allKeys preSet os in (pre, kc :: post)
+
+-- Partition remaining creates into newly created `FilledBy` tables scanning existing tables (plus any created objects
+-- depending on them, which run in Phase 6 beside `ValidateConstraint` and `RefillStored`) and catalog-only creates
+-- (which run in Phase 5 `TX_POST_CAT`).
+partitionFilledCreates : TotalMap ObjKey () -> List (KeyedCreate ev) -> (List (KeyedCreate ev), List (KeyedCreate ev))
+partitionFilledCreates creating creates = go emptyMap creates
+  where
+    go : TotalMap ObjKey () -> List (KeyedCreate ev) -> (List (KeyedCreate ev), List (KeyedCreate ev))
+    go _ [] = ([], [])
+    go filledSet (kc@(k, o, ds) :: os) =
+      let isFilled = isFilledExisting creating o || any (\d => memberMap d filledSet) ds in
+      if isFilled
+        then let (fs, cs) = go (insertMap k () filledSet) os in (kc :: fs, cs)
+        else let (fs, cs) = go filledSet os in (fs, kc :: cs)
+
+-- Whether a `postAlterCreates` object takes a table lock (`FirstStop`) and must run in `TX_POST_CAT`
+-- (before `TX_FINAL`'s `ValidateConstraint` / `RefillStored` / `FilledBy` / `steps`).
+isCatPostCreateSeed : DbObject ev -> Bool
+isCatPostCreateSeed (DbTable _)      = True
+isCatPostCreateSeed (DbForeignKey _) = True
+isCatPostCreateSeed (DbIndex _)      = True
+isCatPostCreateSeed (DbRlsEnable _)  = True
+isCatPostCreateSeed (DbRlsPolicy _)  = True
+isCatPostCreateSeed _                = False
+
+-- Downward closure of `catSet` over cached `deps` inside topologically-sorted `objs` (dependencies appear before
+-- dependents, so one right-to-left pass closes transitively in O((V + E) log V)), ensuring no `TX_POST_CAT` object
+-- ever depends on a `quiet` object deferred to `TX_FINAL`.
+closeCatPostCreates : List (KeyedCreate ev) -> TotalMap ObjKey () -> TotalMap ObjKey ()
+closeCatPostCreates objs seeds =
+  foldr (\(k, _, ds), s =>
+    if memberMap k s
+      then foldl (\m, d => insertMap d () m) s ds
+      else s) seeds objs
+
+isCatPostInPlace : DdlChange ev -> Bool
+isCatPostInPlace (AlterPolicy _) = True
+isCatPostInPlace _               = False
+
+isCatPostDrop : StoredObject -> Bool
+isCatPostDrop o = case o.kind of
+  KTable      => True
+  KForeignKey => True
+  KRlsEnable  => True
+  KPolicy     => True
+  KIndex      => True
+  _           => False
+
+-- Full online-safe multi-phase segment layout for migrations with in-place table/domain alters, `FilledBy` refills,
+-- or guarded empty-table reshapes:
+--   1. `TX_CLEAR` (`ClearStoredTable` for `FilledBy` tables holding a changed domain);
+--   2. `NO_TX_DROP_IDX` (`DropIndexOnline`, each in its own `-- grizzle: no-transaction` file);
+--   3. `TX_PRE` (catalog-only): `preAlterDrops` (dependent views/SRFs/FKs/policies/functions/tables),
+--      `preAlterCreates` (new schemas/roles/memberships/domains/composites/helpers), `domainPre`, `tablePre`,
+--      and `tableReshapes` (`ReshapeEmptyTable`);
+--   4. `NO_TX_ADD_IDX` (`uniqueBuild` + online standalone `CreateIndexOnline`, each `-- grizzle: no-transaction`);
+--   5. `TX_POST_CAT` (catalog-only `FirstStop`): `uniqueAttach`, `domainValidates`, `FirstStop` `catPostCreates`
+--      (new Written tables, plain indexes, valid/NOT VALID FKs, RLS), `reboundFks` (`AddNotValid`), `AlterPolicy`;
+--   6. `TX_FINAL` (all `NoStop` row-touching + `quiet` objects, committed atomically with generation history):
+--      `checkValidates`, `ValidateConstraint` for `NOT VALID` FKs, `quiet` creates (functions, writeFunctions, views,
+--      grants), `quiet` in-place alters (`ReplaceView`/`ReplaceFunction`/`ReplaceGrant`/`AlterLoginLimit`),
+--      `refills`, new `FilledBy` tables, `steps`, and `quiet` `postAlterDrops`.
+onlineAlterSegments : TotalMap ObjKey () -> (drops : List StoredObject) -> (creates : List (KeyedCreate ev))
+                   -> AlterPlan ev -> (steps : List (DdlChange ev)) -> List (List (DdlChange ev))
+onlineAlterSegments creating drops creates ap steps =
+  let gone = mapFromList (map (\o => (o.key, ())) (filter (\o => case o.kind of { KTable => True; _ => False }) drops))
+      liveDrops = filter (not . ofDroppedTable gone) drops
+      (onlineIndexDrops, txDrops) = splitOnlineDrops liveDrops
+      protectedSet = mapFromList (map (\k => (k, ())) ap.protectedOldDeps)
+      postSeeds = mapFromList (concatMap (\o => if isPostAlterDropKind o || memberMap o.key protectedSet then [(o.key, ())] else []) txDrops)
+      postSet = closePostDrops txDrops postSeeds
+      preAlterDrops = filter (\o => not (memberMap o.key postSet)) txDrops
+      postAlterDrops = filter (\o => memberMap o.key postSet) txDrops
+      (preAlterCreatesK, restCreates0) = partitionPreCreates creates
+      isOnlineCreateIdx = \kc : KeyedCreate ev => case fst (snd kc) of
+        DbIndex i => not (memberMap (typeRelKey i.table) creating)
+        _ => False
+      (onlineIdxObjs, restCreates1) = partition isOnlineCreateIdx restCreates0
+      onlineCreateIndexes = the (List IndexObj) (concatMap (\(_, o, _) => case o of { DbIndex i => [i]; _ => [] }) onlineIdxObjs)
+      (newFilledAndDepsK, postAlterCreatesK) = partitionFilledCreates creating restCreates1
+      catSeeds = mapFromList (concatMap (\(k, o, _) => if isCatPostCreateSeed o then [(k, ())] else []) postAlterCreatesK)
+      catSet = closeCatPostCreates postAlterCreatesK catSeeds
+      (catPostCreatesK, quietPostCreatesK) = partition (\(k, _, _) => memberMap k catSet) postAlterCreatesK
+      preAlterCreates = map (fst . snd) preAlterCreatesK
+      catPostCreates = map (fst . snd) catPostCreatesK
+      quietPostCreates = map (fst . snd) quietPostCreatesK
+      newFilledAndDeps = map (fst . snd) newFilledAndDepsK
+      creatingWritten = mapFromList (concatMap writtenTableKey catPostCreates)
+      isPostNotValidFk = \o : DbObject ev => case o of
+        DbForeignKey fk =>
+          not (memberMap (typeRelKey fk.table) creatingWritten)
+            && not (memberMap (typeRelKey fk.table) creating && memberMap (typeRelKey fk.target) creating)
+        _ => False
+      postNotValidFks = the (List ForeignKeyObj) (concatMap (\o => case o of { DbForeignKey fk => if isPostNotValidFk o then [fk] else []; _ => [] }) catPostCreates)
+      hasCatPostDrop = any isCatPostDrop postAlterDrops
+      (catInPlace, quietInPlace) =
+        if hasCatPostDrop
+          then (ap.inPlaceOthers, the (List (DdlChange ev)) [])
+          else partition isCatPostInPlace ap.inPlaceOthers
+      (catPostDrops, quietPostDrops) =
+        if hasCatPostDrop
+          then (postAlterDrops, the (List StoredObject) [])
+          else (the (List StoredObject) [], postAlterDrops)
+      seg1Clear = ap.clearStored
+      seg2DropIdx = onlineIndexDrops
+      seg3PreCat = map DropStored preAlterDrops
+                     ++ map (createChange creating) preAlterCreates
+                     ++ ap.domainPre
+                     ++ ap.tablePre
+                     ++ ap.tableReshapes
+      seg4AddIdx = ap.uniqueBuild ++ map CreateIndexOnline onlineCreateIndexes
+      seg5PostCat = ap.uniqueAttach
+                      ++ ap.domainValidates
+                      ++ map (createChangeOnlineFk creating creatingWritten) catPostCreates
+                      ++ map (AddNotValid . ForeignKeyAdd) ap.reboundFks
+                      ++ catInPlace
+                      ++ map DropStored catPostDrops
+      hasRowTouch = not (null ap.checkValidates && null postNotValidFks && null ap.reboundFks
+                           && null ap.refills && null newFilledAndDeps && null steps)
+      seg6Final = ap.checkValidates
+                    ++ map (ValidateConstraint . ForeignKeyAdd) (postNotValidFks ++ ap.reboundFks)
+                    ++ map (createChange creating) quietPostCreates
+                    ++ quietInPlace
+                    ++ ap.refills
+                    ++ map (createChange creating) newFilledAndDeps
+                    ++ steps
+                    ++ map DropStored quietPostDrops in
+  if not hasRowTouch
+    then if null seg4AddIdx && null ap.domainValidates
+           then [seg1Clear, seg2DropIdx, seg3PreCat ++ seg5PostCat ++ seg6Final]
+           else [seg1Clear, seg2DropIdx, seg3PreCat, seg4AddIdx, seg5PostCat ++ seg6Final]
+    else if null seg4AddIdx && null ap.domainValidates
+           then [seg1Clear, seg2DropIdx, seg3PreCat ++ seg5PostCat, seg6Final]
+           else [seg1Clear, seg2DropIdx, seg3PreCat, seg4AddIdx, seg5PostCat, seg6Final]
+  where
+    splitOnlineDrops : List StoredObject -> (List (DdlChange ev), List StoredObject)
+    splitOnlineDrops [] = ([], [])
+    splitOnlineDrops (o :: os) =
+      let (online, rest) = splitOnlineDrops os in
+      case sameKind o.kind KIndex of
+        Found isIndex => (DropIndexOnline o isIndex :: online, rest)
+        Missing => (online, o :: rest)
+
 -- The next snapshot at an ordinal, keeping this window, or the engine's own fault (a contract id or an object key given
 -- twice, or a window the ordinal cannot hold).
 snapshotAt : Nat -> Keeps -> History Snapshot -> Target ev -> Outcome Snapshot
@@ -1072,7 +1858,7 @@ nextSnapshot prior@(Installed s) t keeps contract steps =
       then Done (SnapshotUnchanged same)
       else mapOutcome SnapshotAdvanced (snapshotAt (S (committedOrdinal prior)) keeps prior t)))
 
-refusedOr : List Refusal -> Outcome a -> Outcome a
+refusedOr : List Refusal -> Lazy (Outcome a) -> Outcome a
 refusedOr [] o = o
 refusedOr (r :: rs) _ = Refused (MkNonEmpty r rs)
 
@@ -1154,6 +1940,11 @@ place (Installed s) t retires contract =
         Done (keeps, ServesBeside ok)
       Apart cs _ => retireRefusal (RetireUndeclared n (neMap besideConflict cs))
 
+dedupByKey : (a -> ObjKey) -> List a -> List a
+dedupByKey keyOf xs = reverse (fst (foldl (\(acc, seen), x =>
+  let k = keyOf x in
+  if memberMap k seen then (acc, seen) else (x :: acc, insertMap k () seen)) ([], emptyMap) xs))
+
 ||| The next migration of an installation: its committed snapshot (or none) against the objects its accepted schema
 ||| installs, under the author's authorization, its data steps run after every creation and before every drop (a folder
 ||| running a step advances the generation even where nothing else changes). O((n + m) log (n + m)) in the previous and next objects, plus the
@@ -1180,33 +1971,55 @@ draft pg previous target auth =
           replaced = filter (\o => memberMap o.key createdKeys) droppedAll
           revoked = revokedOf previous news
           dropped = filter (\o => not (memberMap o.key createdKeys)) droppedAll
-          released = releasedOf previous target
           changed = concatMap (\c => case c of { Changed o _ => [o]; _ => [] }) nominal
-          altered = map (\o => (o, inPlaceAltered (targetObjects target) o)) changed
-          alters = concatMap (\(_, a) => case a of { Found cs => cs; Missing => [] }) altered
+          goalObjs = targetObjects target
+          goalKeyMap = mapFromList (map (\o => (objKey o, ())) goalObjs)
+          nextGoalStored = filter (\o => memberMap o.key goalKeyMap) news
+          released = releasedOfWith previous nextGoalStored target
+          keptFromOld = filter (\o => not (memberMap o.key goalKeyMap)) news
           contentNews = contentObjects news
           contentNewsKeys = mapFromList (map (\o => (o.key, ())) contentNews)
           retained = contentNews ++ filter (\o => isSourceView o && not (memberMap o.key contentNewsKeys)) news
+          retainedByDep = indexByDep (\_ => True) retained
+          ap = planAllAlters auth olds news keptFromOld dropped goalObjs changed
           installs = concatMap (\c => case c of { Install n => [(n.key, ())]; _ => [] }) content
           creating = unionMapWith (\a, _ => a) createdKeys (mapFromList installs)
-          refusals = concatMap (\(o, a) => case a of { Found _ => []; Missing => [changedRefusal o] }) altered ++ map replacedRefusal replaced
-                       ++ concatMap (retainedRefusals retained) dropped
+          refusals = ap.alterRefusals ++ map replacedRefusal replaced
+                       ++ concatMap (retainedRefusals retainedByDep) dropped
                        ++ concatMap (dropRefusals auth.drops) dropped
-                       ++ authorizationRefusals auth dropped in
-      let existingKeys = mapFromList (map (\o => (o.key, ())) olds) in
-      refusedOr refusals (
-        andThen (ordered (.key) (.deps) (dropped ++ released ++ revoked)) (\dropOrder =>
-        andThen (ordered objKey objDeps (filter (\o => memberMap (objKey o) creating) (targetObjects target))) (\createOrder =>
-        let emptyCreated = createdEmptyOf existingKeys createOrder steps
-            lawSteps = map CheckLaw (newLaws previous emptyCreated target) in
-        case filter (not . null) (changeSegments existingKeys creating (reverse dropOrder) createOrder alters (steps ++ lawSteps)) of
-          [] => case sequenced {ev} (previousObjects previous) (nextObjects previous target) [] of
-            EffectsOutOfOrder _ => Internal (MkIce InMigrateDraft (Rejected PlanOutOfOrder WholeInstallation))
-            EffectsInOrder settled =>
-              Done (case decided of { SnapshotUnchanged _ => Unchanged {settled}; SnapshotAdvanced s => Restamped {admitted} {settled} s })
-          (firstSeg :: moreSegs) =>
-            let ext = InstallExtensions (objExtensions (targetObjects target))
-                txs = segmentTransactions ((ext :: firstSeg) :: moreSegs) in
-            case neFromList txs of
-              EmptyList => Internal (MkIce InMigrateDraft (Rejected PlanOutOfOrder WholeInstallation))
-              HasElements plan => verified pg previous target admitted plan next))))))
+                       ++ authorizationRefusals auth dropped ap.usedAttrDrops ap.usedFills ap.usedReshapes in
+      case refusals of
+        (r :: rs) => Refused (MkNonEmpty r rs)
+        [] =>
+          let existingKeys = mapFromList (map (\o => (o.key, ())) olds)
+              dedupRebuiltDrops = dedupByKey (.key) ap.rebuiltDrops
+              dedupRebuiltCreates = dedupByKey objKey ap.rebuiltCreates
+              dedupReboundFks = dedupByKey (\fk => objKey {ev} (DbForeignKey fk)) ap.reboundFks
+              apDedup = { rebuiltDrops := dedupRebuiltDrops, rebuiltCreates := dedupRebuiltCreates, reboundFks := dedupReboundFks } ap
+              allDropInputs = dedupByKey (.key) (dropped ++ released ++ revoked ++ dedupRebuiltDrops)
+              allCreateInputs = dedupByKey objKey (filter (\o => memberMap (objKey o) creating) goalObjs ++ dedupRebuiltCreates)
+              keyedCreateInputs = map (\o => (objKey o, o, objDeps o)) allCreateInputs in
+          andThen (ordered (.key) (.deps) allDropInputs) (\dropOrder =>
+          andThen (ordered fst (\kc => snd (snd kc)) keyedCreateInputs) (\createOrderK =>
+          let createOrder = map (fst . snd) createOrderK
+              emptyCreated = createdEmptyOf existingKeys createOrder steps
+              lawSteps = map CheckLaw (newLaws previous emptyCreated target)
+              alteredSet = mapFromList (map (\tk => (tk, ())) apDedup.alteredTableKeys)
+              hasDroppedFkOnAltered = any (\o => case o.kind of
+                KForeignKey => any (\tk => memberMap tk alteredSet) o.deps
+                _ => False) dropped
+              rawSegs =
+                if isLegacyAltersOnly apDedup && not hasDroppedFkOnAltered
+                  then changeSegments existingKeys creating (reverse dropOrder) createOrder (apDedup.inPlaceOthers ++ apDedup.tablePre) (steps ++ lawSteps)
+                  else onlineAlterSegments creating (reverse dropOrder) createOrderK apDedup (steps ++ lawSteps) in
+          case filter (not . null) rawSegs of
+            [] => case sequenced {ev} (previousObjects previous) (nextObjects previous target) [] of
+              EffectsOutOfOrder _ => Internal (MkIce InMigrateDraft (Rejected PlanOutOfOrder WholeInstallation))
+              EffectsInOrder settled =>
+                Done (case decided of { SnapshotUnchanged _ => Unchanged {settled}; SnapshotAdvanced s => Restamped {admitted} {settled} s })
+            (firstSeg :: moreSegs) =>
+              let ext = InstallExtensions (objExtensions goalObjs)
+                  txs = segmentTransactions ((ext :: firstSeg) :: moreSegs) in
+              case neFromList txs of
+                EmptyList => Internal (MkIce InMigrateDraft (Rejected PlanOutOfOrder WholeInstallation))
+                HasElements plan => verified pg previous target admitted plan next)))))

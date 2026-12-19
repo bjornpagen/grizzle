@@ -271,6 +271,7 @@ refPairs (PeriodRef ps p tp _) = case ps of
 
 -- From an object ----------------------------------------------------------------------------------------------------
 
+export
 storedColumn : ColumnObj -> StoredColumn
 storedColumn (StoredColumn n t nn Supplied) = MkStoredColumn (catalogName n) (printType t) (catalogName nn) FillSupplied
 storedColumn (StoredColumn n t nn (GeneratedStored e)) =

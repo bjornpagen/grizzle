@@ -23,7 +23,7 @@ domainKeys = concatMap (\o => case o.kind of { KDomain => [o.key]; _ => [] })
 
 export
 data Verified : List StoredObject -> List StoredObject -> Renames -> List (Transaction ev) -> Type where
-  Checked : (0 locks : PlanSafe (foreignKeys old) (domainKeys old ++ domainKeys new) txs) ->
+  Checked : (0 locks : PlanSafe (foreignKeys old) (domainKeys old ++ domainKeys new) (domainHoldersOf old new) txs) ->
             (0 views : ViewSafe old new rs txs) ->
             (0 roles : RolesSafe old new txs) -> Verified old new rs txs
 
@@ -39,7 +39,7 @@ decideMigration : (0 table : Holds AxDdlLockTable) -> (previous, target : List S
                   (bindings : Renames) -> (txs : List (Transaction ev)) ->
                   MigrationDecision previous target bindings txs
 decideMigration table old new rs txs =
-  case decidePlan table (foreignKeys old) (domainKeys old ++ domainKeys new) txs of
+  case decidePlan table (foreignKeys old) (domainKeys old ++ domainKeys new) (domainHoldersOf old new) txs of
     PlanFails fs => LocksRejected fs
     PlanPasses locks => case decideViews old new rs txs of
       ViewsFail err => ViewsRejected err

@@ -741,7 +741,7 @@ const runScenario2 = (checkoutRoot: string, pg: PgMember, database: string) =>
 								steps: []
 							}
 						],
-						authorization: { contract: false, renames: [], drops: [], fills: [] }
+						authorization: { contract: false, renames: [], drops: [], fills: [], reshapes: [] }
 					})
 				)
 			)

@@ -74,6 +74,7 @@ export interface Authorization {
 	readonly renames: ReadonlyArray<{ readonly from: string; readonly to: string }>
 	readonly drops: ReadonlyArray<string>
 	readonly fills: ReadonlyArray<{ readonly column: string; readonly value: string }>
+	readonly reshapes: ReadonlyArray<string>
 }
 
 /**
@@ -888,13 +889,14 @@ export const fillText = (f: { readonly column: string; readonly value: string })
 	`{"column":${jsonString(f.column)},"value":${f.value}}`
 export const renameText = (r: { readonly from: string; readonly to: string }): string =>
 	`{"from":${jsonString(r.from)},"to":${jsonString(r.to)}}`
+export const reshapeText = (name: string): string => jsonString(name)
 
 /** A set's elements: their canonical texts, each once, in code point order (the request's `$.<set>[i]` is the i-th). */
 export const setElements = (texts: ReadonlyArray<string>): ReadonlyArray<string> =>
 	[...new Set(texts)].toSorted(compareText)
 
 const authorizationText = (a: Authorization): string =>
-	`{"contract":${a.contract ? "true" : "false"},"drops":[${setElements(a.drops.map(dropText)).join(",")}],"fills":[${setElements(a.fills.map(fillText)).join(",")}],"renames":[${setElements(a.renames.map(renameText)).join(",")}]}`
+	`{"contract":${a.contract ? "true" : "false"},"drops":[${setElements(a.drops.map(dropText)).join(",")}],"fills":[${setElements(a.fills.map(fillText)).join(",")}],"renames":[${setElements(a.renames.map(renameText)).join(",")}],"reshapes":[${setElements(a.reshapes.map(reshapeText)).join(",")}]}`
 
 /**
  * A request's line (without its newline), written in canonical order around texts that are canonical already (compile

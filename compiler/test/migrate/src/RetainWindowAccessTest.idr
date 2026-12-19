@@ -185,7 +185,7 @@ contracting = { contract := True } noAuthorization
 
 dropAuth : String -> MigrationAuth
 dropAuth s = case parseTarget s of
-  Found t => MkMigrationAuth [] [MkDropEntry [AtKey "drops", AtIndex 0] t] [] NoRetirement [] False
+  Found t => MkMigrationAuth [] [MkDropEntry [AtKey "drops", AtIndex 0] t] [] [] NoRetirement [] False
   Missing => noAuthorization
 
 refusedCode : String -> Outcome a -> Bool

@@ -254,82 +254,91 @@ partsInOrder os =
 golden : List (String, List (DbObject Ev)) -> String
 golden os = concatMap (\(root, o) => "-- " ++ root ++ "\n" ++ concatMap (++ ";\n") (statements o)) os
 
+shiftedSumOf : (0 pg : Pg19Assumed) -> Either String (List (String, List (DbObject Ev)))
+shiftedSumOf pg =
+  case (installationWith pg (Installed shiftedPubCodebook) sumPublisher,
+        installationWith pg Fresh (sumConsumer "\"open\",\"graded\"")) of
+    (Right pi, Right ci) => case checkBundle (MkNonEmpty pi [ci]) of
+      Bundled b => traverse (\(root, i) => case publishedObjects root i (bundleMembers b) [] (bundleContracts b) (bundleReferences b) of
+                              Done o => Right (identNameText root, o)
+                              Refused (MkNonEmpty r _) => Left ("refused: " ++ refusalCode r)
+                              Internal ice => Left (renderDoc (iceDoc ice))) (bundleMembers b)
+      BundleRefused rs => Left ("bundle refused: " ++ joinBy "; " (map (\r => refusalCode r.refusal) (neToList rs)))
+      BundleIce ice => Left (renderDoc (iceDoc ice))
+    (Left e, _) => Left e
+    (_, Left e) => Left e
+
+reorderedTagRefusedOf : (0 pg : Pg19Assumed) -> Bool
+reorderedTagRefusedOf pg =
+  case (installationWith pg Fresh sumPublisher,
+        installationWith pg Fresh (sumConsumer "\"graded\",\"open\"")) of
+    (Right pi, Right ci) => case checkBundle (MkNonEmpty pi [ci]) of
+      BundleRefused rs => any (\r => refusalCode r.refusal == "GZ1103") (neToList rs)
+      _ => False
+    _ => False
+
+publishedChecks : List (String, List (DbObject Ev)) -> List (String, List (DbObject Ev))
+               -> List (String, List (DbObject Ev)) -> List (String, List (DbObject Ev)) -> Bool -> List (String, Bool)
+publishedChecks os ts ss sumOs reorderedTagRefused =
+  let qti = identLit (userNameLit "Qti")
+      item = identLit (userNameLit "Item")
+      qtiItem = spellIn (UserSchema qti) (UserRelation item)
+      qtiPub = spell (PublisherRole qti)
+      qtiObjs = concatMap (\(_, o) => o) (filter (\(r, _) => r == "Qti") os)
+      sharedQtiObjs = concatMap (\(_, o) => o) (filter (\(r, _) => r == "Qti") ss)
+      conSumObjs = concatMap (\(_, o) => o) (filter (\(r, _) => r == "Con") sumOs)
+      conSumSql = joinBy "\n" (statements conSumObjs)
+      wbr = identLit (userNameLit "Wbr")
+      web = identLit (userNameLit "Web")
+      wex = identLit (userNameLit "Wex")
+      visitor = identLit (userNameLit "visitor") in
+  [ ("the publisher role alone reads the publisher's relation",
+      selectorsOn (UserSchema qti) os == [qtiPub])
+  , ("the publisher role holds one FOR SELECT USING (true) RLS policy on every published table",
+      length (publisherPoliciesOn qtiItem qtiPub qtiObjs) == 1)
+  , ("two publications over one table emit one publisher RLS policy and deduplicate column SELECT grants",
+      length (publisherPoliciesOn qtiItem qtiPub sharedQtiObjs) == 1
+      && let cs = selectsOn qtiItem qtiPub sharedQtiObjs in length (nub cs) == length cs)
+  , ("the consumer's import role alone reads the source view offered to it",
+      selectorsOn (PublishedSchema qti) os == [spell (ImportRole wbr)])
+  , ("the visitor's read role alone reads its barrier view, never the source or the relation",
+      selectorsOn (ImportsSchema wbr) os == [spell (ReadRole wbr visitor)])
+  , ("two consumers sharing one projection each hold only their own import role's grants",
+      selectorsOn (PublishedSchema qti) ts == [spell (ImportRole web), spell (ImportRole wex)]
+      && selectorsOn (ImportsSchema web) ts == [spell (ReadRole web visitor)]
+      && selectorsOn (ImportsSchema wex) ts == [spell (ReadRole wex visitor)])
+  , ("a USAGE grant is given once per schema and role",
+      all (\(_, o) => let us = filter (isInfixOf " USAGE ") (grantsOf o) in length (nub us) == length us) ts)
+  , ("each view is ordered after its owner and the grants its creation reads through: a source view after the publisher's grants, a barrier view after the offers to its import role",
+      ordered os && ordered sumOs)
+  , ("each installation's objects read only its own and its publishers': the publisher's part, then each consumer's, install in order",
+      partsInOrder os && partsInOrder ts && partsInOrder ss && partsInOrder sumOs)
+  , ("divergent publisher/consumer codebooks recode both sum tag codes (1->0, 2->1) and arm enum codes (1->0, 2->1) in ConsumerBarrierView with importer USAGE on consumer schemas",
+      isInfixOf "WHEN 1::int2 THEN ROW(0::\"Con\".\"PolicyTag\"" conSumSql
+      && isInfixOf "ELSE ROW(1::\"Con\".\"PolicyTag\"" conSumSql
+      && isInfixOf "WHEN 1::int2 THEN 0::\"Con\".\"Tier\" ELSE 1::\"Con\".\"Tier\"" conSumSql
+      && isInfixOf "GRANT USAGE ON SCHEMA \"Con\" TO \"Con__importer\"" conSumSql
+      && isInfixOf "GRANT USAGE ON SCHEMA \"__grizzle__Con\" TO \"Con__importer\"" conSumSql)
+  , ("a sum whose tag enumeration order differs across publisher and consumer is refused GZ1103",
+      reorderedTagRefused) ]
+
 export covering
 checkPublished : (0 pg : Pg19Assumed) -> IO ()
 checkPublished pg = do
   Right e2e <- readFile "../core/desc-corpus/e2e-v1-0.desc"
     | Left e => do putStrLn ("FAILED: the e2e fixture is unreadable: " ++ show e); exitFailure
-  let one = objectsOf pg [publisher ["Wbr"], consumer "Wbr" e2e]
-      two = objectsOf pg [publisher ["Web", "Wex"], consumer "Web" e2e, consumer "Wex" e2e]
-      shared = objectsOf pg [twoPubsOnItem ["Wbr"], consumer "Wbr" e2e]
-      shiftedSum = case (installationWith pg (Installed shiftedPubCodebook) sumPublisher,
-                         installationWith pg Fresh (sumConsumer "\"open\",\"graded\"")) of
-                     (Right pi, Right ci) => case checkBundle (MkNonEmpty pi [ci]) of
-                       Bundled b => traverse (\(root, i) => case publishedObjects root i (bundleMembers b) [] (bundleContracts b) (bundleReferences b) of
-                                               Done o => Right (identNameText root, o)
-                                               Refused (MkNonEmpty r _) => Left ("refused: " ++ refusalCode r)
-                                               Internal ice => Left (renderDoc (iceDoc ice))) (bundleMembers b)
-                       BundleRefused rs => Left ("bundle refused: " ++ joinBy "; " (map (\r => refusalCode r.refusal) (neToList rs)))
-                       BundleIce ice => Left (renderDoc (iceDoc ice))
-                     (Left e, _) => Left e
-                     (_, Left e) => Left e
-      reorderedTagRefused = case (installationWith pg Fresh sumPublisher,
-                                  installationWith pg Fresh (sumConsumer "\"graded\",\"open\"")) of
-                              (Right pi, Right ci) => case checkBundle (MkNonEmpty pi [ci]) of
-                                BundleRefused rs => any (\r => refusalCode r.refusal == "GZ1103") (neToList rs)
-                                _ => False
-                              _ => False
-  case (one, two, shared, shiftedSum) of
-    (Right os, Right ts, Right ss, Right sumOs) => do
-      let qti = identLit (userNameLit "Qti")
-          item = identLit (userNameLit "Item")
-          qtiItem = spellIn (UserSchema qti) (UserRelation item)
-          qtiPub = spell (PublisherRole qti)
-          qtiObjs = concatMap (\(_, o) => o) (filter (\(r, _) => r == "Qti") os)
-          sharedQtiObjs = concatMap (\(_, o) => o) (filter (\(r, _) => r == "Qti") ss)
-          conSumObjs = concatMap (\(_, o) => o) (filter (\(r, _) => r == "Con") sumOs)
-          conSumSql = joinBy "\n" (statements conSumObjs)
-          wbr = identLit (userNameLit "Wbr")
-          web = identLit (userNameLit "Web")
-          wex = identLit (userNameLit "Wex")
-          visitor = identLit (userNameLit "visitor")
-          checks =
-            [ ("the publisher role alone reads the publisher's relation",
-                selectorsOn (UserSchema qti) os == [qtiPub])
-            , ("the publisher role holds one FOR SELECT USING (true) RLS policy on every published table",
-                length (publisherPoliciesOn qtiItem qtiPub qtiObjs) == 1)
-            , ("two publications over one table emit one publisher RLS policy and deduplicate column SELECT grants",
-                length (publisherPoliciesOn qtiItem qtiPub sharedQtiObjs) == 1
-                && let cs = selectsOn qtiItem qtiPub sharedQtiObjs in length (nub cs) == length cs)
-            , ("the consumer's import role alone reads the source view offered to it",
-                selectorsOn (PublishedSchema qti) os == [spell (ImportRole wbr)])
-            , ("the visitor's read role alone reads its barrier view, never the source or the relation",
-                selectorsOn (ImportsSchema wbr) os == [spell (ReadRole wbr visitor)])
-            , ("two consumers sharing one projection each hold only their own import role's grants",
-                selectorsOn (PublishedSchema qti) ts == [spell (ImportRole web), spell (ImportRole wex)]
-                && selectorsOn (ImportsSchema web) ts == [spell (ReadRole web visitor)]
-                && selectorsOn (ImportsSchema wex) ts == [spell (ReadRole wex visitor)])
-            , ("a USAGE grant is given once per schema and role",
-                all (\(_, o) => let us = filter (isInfixOf " USAGE ") (grantsOf o) in length (nub us) == length us) ts)
-            , ("each view is ordered after its owner and the grants its creation reads through: a source view after the publisher's grants, a barrier view after the offers to its import role",
-                ordered os && ordered sumOs)
-            , ("each installation's objects read only its own and its publishers': the publisher's part, then each consumer's, install in order",
-                partsInOrder os && partsInOrder ts && partsInOrder ss && partsInOrder sumOs)
-            , ("divergent publisher/consumer codebooks recode both sum tag codes (1->0, 2->1) and arm enum codes (1->0, 2->1) in ConsumerBarrierView with importer USAGE on consumer schemas",
-                isInfixOf "WHEN 1::int2 THEN ROW(0::\"Con\".\"PolicyTag\"" conSumSql
-                && isInfixOf "ELSE ROW(1::\"Con\".\"PolicyTag\"" conSumSql
-                && isInfixOf "WHEN 1::int2 THEN 0::\"Con\".\"Tier\" ELSE 1::\"Con\".\"Tier\"" conSumSql
-                && isInfixOf "GRANT USAGE ON SCHEMA \"Con\" TO \"Con__importer\"" conSumSql
-                && isInfixOf "GRANT USAGE ON SCHEMA \"__grizzle__Con\" TO \"Con__importer\"" conSumSql)
-            , ("a sum whose tag enumeration order differs across publisher and consumer is refused GZ1103",
-                reorderedTagRefused) ]
-      case filter (not . snd) checks of
-        [] => do
-          Right () <- writeFile "golden/published.Qti-Wbr.sql" (golden os)
-            | Left e => do putStrLn ("FAILED: writing the golden: " ++ show e); exitFailure
-          putStrLn ("grizzle-ddl: published objects (" ++ show (length checks) ++ " checks; golden written)")
-        fs => do traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs; exitFailure
-    (Left e, _, _, _) => do putStrLn ("FAILED: the one-consumer bundle: " ++ e); exitFailure
-    (_, Left e, _, _) => do putStrLn ("FAILED: the two-consumer bundle: " ++ e); exitFailure
-    (_, _, Left e, _) => do putStrLn ("FAILED: the two-publications-on-one-table bundle: " ++ e); exitFailure
-    (_, _, _, Left e) => do putStrLn ("FAILED: the shifted-codebook sum bundle: " ++ e); exitFailure
+  Right os <- pure (objectsOf pg [publisher ["Wbr"], consumer "Wbr" e2e])
+    | Left e => do putStrLn ("FAILED: the one-consumer bundle: " ++ e); exitFailure
+  Right ts <- pure (objectsOf pg [publisher ["Web", "Wex"], consumer "Web" e2e, consumer "Wex" e2e])
+    | Left e => do putStrLn ("FAILED: the two-consumer bundle: " ++ e); exitFailure
+  Right ss <- pure (objectsOf pg [twoPubsOnItem ["Wbr"], consumer "Wbr" e2e])
+    | Left e => do putStrLn ("FAILED: the two-publications-on-one-table bundle: " ++ e); exitFailure
+  Right sumOs <- pure (shiftedSumOf pg)
+    | Left e => do putStrLn ("FAILED: the shifted-codebook sum bundle: " ++ e); exitFailure
+  let checks = publishedChecks os ts ss sumOs (reorderedTagRefusedOf pg)
+  case filter (not . snd) checks of
+    [] => do
+      Right () <- writeFile "golden/published.Qti-Wbr.sql" (golden os)
+        | Left e => do putStrLn ("FAILED: writing the golden: " ++ show e); exitFailure
+      putStrLn ("grizzle-ddl: published objects (" ++ show (length checks) ++ " checks; golden written)")
+    fs => do traverse_ (\c => putStrLn ("FAILED: " ++ fst c)) fs; exitFailure

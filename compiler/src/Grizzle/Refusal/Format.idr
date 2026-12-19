@@ -380,6 +380,7 @@ memberTarget : (m : AuthMember) -> AuthMemberTarget m -> AnyTarget
 memberTarget AuthRenames t = t
 memberTarget AuthDrops t = t
 memberTarget AuthFills t = MkTarget t
+memberTarget AuthReshapes t = MkTarget t
 
 ||| The keys of an authorization's objects: the one table the reader reads them by and the messages name them by.
 public export
@@ -388,6 +389,7 @@ authKey KeyContract = "contract"
 authKey KeyRenames = "renames"
 authKey KeyDrops = "drops"
 authKey KeyFills = "fills"
+authKey KeyReshapes = "reshapes"
 authKey KeyFrom = "from"
 authKey KeyTo = "to"
 authKey KeyColumn = "column"
@@ -398,6 +400,7 @@ memberKey : AuthMember -> AuthKey
 memberKey AuthRenames = KeyRenames
 memberKey AuthDrops = KeyDrops
 memberKey AuthFills = KeyFills
+memberKey AuthReshapes = KeyReshapes
 
 ||| An authorization entry's string member's key.
 public export
@@ -420,6 +423,7 @@ authKeyProse KeyContract = Refl
 authKeyProse KeyRenames = Refl
 authKeyProse KeyDrops = Refl
 authKeyProse KeyFills = Refl
+authKeyProse KeyReshapes = Refl
 authKeyProse KeyFrom = Refl
 authKeyProse KeyTo = Refl
 authKeyProse KeyColumn = Refl
@@ -436,17 +440,31 @@ conflictDoc (DroppedWithAttributeRenamed r) = target r <+> " is dropped while on
 conflictDoc (RenamedAndFilled a) = target a <+> " is both a rename's new name and filled; give it one of them"
 conflictDoc (DroppedAndFilled a) = target a <+> " is both dropped and filled; give it one of them"
 conflictDoc (WithinDropped a) = target a <+> " is an attribute of a relation this migration drops; name the relation alone"
+conflictDoc (DroppedAndReshaped r) = target r <+> " is both dropped and reshaped; give it one of them"
+conflictDoc (RenamedAndReshaped r) = target r <+> " is both renamed and reshaped; give it one of them"
+conflictDoc (WithinReshaped a) = target a <+> " is an attribute of a relation this migration reshapes; name --reshape on the relation alone"
 
 malformedDoc : AuthMalformed -> Doc
 malformedDoc (NotShape s) = "an object with exactly the members " <+> joinDocs ", " (map keyDoc (shapeKeys s))
 malformedDoc ContractNotBoolean = keyDoc KeyContract <+> " is a boolean"
 malformedDoc (FieldNotString f) = keyDoc (fieldKey f) <+> " is a string"
 malformedDoc DropNotString = "a drop is a string"
+malformedDoc ReshapeNotString = "a reshape is a string"
 malformedDoc (MemberNotArray m) = keyDoc (memberKey m) <+> " is an array"
 malformedDoc (NotQualified t) = Shown t <+> " is not <schema>.<table>[.<column>]"
 malformedDoc (NotIdentifiers t) = Shown t <+> " is not <schema>.<table>[.<column>] of identifiers"
 malformedDoc (FillOfRelation r) = "a fill names a column, not the relation " <+> target r
+malformedDoc (ReshapeOfAttribute a) = "a reshape names a relation, not the column " <+> target a
 malformedDoc (FillHoldsNul c) = "the fill of " <+> target c <+> " holds NUL, which no text column stores"
+
+fillExpectsDoc : FillExpects -> Doc
+fillExpectsDoc FillExpectsBool = "a boolean"
+fillExpectsDoc FillExpectsInt2 = "an int2 integer (-32768 to 32767)"
+fillExpectsDoc FillExpectsInt4 = "an int4 integer (-2147483648 to 2147483647)"
+fillExpectsDoc FillExpectsInt8 = "an int8 integer"
+fillExpectsDoc FillExpectsNumber = "an integer or text literal"
+fillExpectsDoc FillExpectsText = "a text string"
+fillExpectsDoc FillExpectsTyped = "a text literal in PostgreSQL input form"
 
 ||| Why an erasable lock group is refused.
 public export
@@ -1341,8 +1359,16 @@ refusalDoc (DropNotAuthorized (MkTarget (RelTarget r))) =
   "the next snapshot loses " <+> qual r <+> "; name it with --drop to drop it"
 refusalDoc (DropNotAuthorized (MkTarget (AttrTarget r a))) =
   "the next snapshot loses the attribute " <+> quoted a <+> " of " <+> qual r <+> "; name it with --drop to drop it"
+refusalDoc (FillRequired (AttrTarget r a)) =
+  "the next snapshot adds the attribute " <+> quoted a <+> " of " <+> qual r <+> "; give its existing-row value with --fill, or pass --reshape on the table if it is empty"
 refusalDoc (DropUnused t) = "--drop " <+> anyTarget t <+> " names nothing this migration drops; drop the flag"
 refusalDoc (FillUnused c) = "--fill " <+> target c <+> " names no attribute this migration adds; drop the flag"
+refusalDoc (FillTypeMismatch c e) =
+  "--fill " <+> target c <+> " does not match its column type: expected " <+> fillExpectsDoc e
+refusalDoc (ReshapeNotAuthorized (RelTarget r)) =
+  qual r <+> " changes in a way that cannot run online over populated rows (column type, primary key, generated expression, or domain dependency); pass --reshape "
+    <+> target (RelTarget r) <+> " if the table is empty (guarded at runtime)"
+refusalDoc (ReshapeUnused r) = "--reshape " <+> target r <+> " names no table this migration reshapes; drop the flag"
 refusalDoc (RetireUndeclared n cs) =
   "this generation's write functions cannot serve beside the committed ones: "
     <+> joinDocs "; " (map besideDoc (neToList cs))

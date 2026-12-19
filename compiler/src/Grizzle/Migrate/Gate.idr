@@ -26,6 +26,7 @@ module Grizzle.Migrate.Gate
 import Data.List
 import public Data.List.Quantifiers
 import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.PgAxiom
 import Grizzle.Sql.Ast
@@ -130,6 +131,7 @@ opKindOf (DropIndexOnline _ _) = DropIndexConcurrently
 opKindOf (AddNotValid a)               = addKind a
 opKindOf (ValidateConstraint a)        = validateKind a
 opKindOf (DropConstraint _ _)           = DropConstraint
+opKindOf (AddUniqueUsingIndex _ _)      = AddUniqueUsingIndex
 opKindOf (CreateIndexPlain _)           = CreateIndex
 opKindOf (CreateIndexOnline _)          = CreateIndexConcurrently
 opKindOf (AddForeignKeyValid _)         = AddForeignKey Validated
@@ -147,7 +149,11 @@ opKindOf (RevokeExecute _ _)            = RevokeOnFunction
 opKindOf (AlterPolicy _)                = AlterPolicy
 opKindOf (AlterDomainAddNotValid _ _)   = AddDomainCheck NotValid
 opKindOf (AlterDomainValidate _ _)      = ValidateDomainCheck
+opKindOf (AlterDomainValidateEmpty _ _ _) = ValidateDomainCheck
 opKindOf (AlterDomainDropCheck _ _)     = DropDomainCheck
+opKindOf (ReshapeEmptyTable _ _)        = CreateTable
+opKindOf (ClearStoredTable _ _)         = UpdateRows
+opKindOf (RefillStored _ _ _ _)         = InsertSelect
 opKindOf (AlterLoginLimit _ _)          = AlterRole
 opKindOf (InstallExtensions _)          = CreateExtension
 opKindOf (CallProgram _ _ _ _ _)        = UpdateRows
@@ -256,6 +262,7 @@ subjectsOf (DropIndexOnline s _) = droppedSubjects s
 subjectsOf (AddNotValid a)              = constraintSubjects a
 subjectsOf (ValidateConstraint a)       = constraintSubjects a
 subjectsOf (DropConstraint t _)         = on t
+subjectsOf (AddUniqueUsingIndex t _)    = on t
 subjectsOf (CreateIndexPlain i)         = on i.table
 subjectsOf (CreateIndexOnline i)        = on i.table
 subjectsOf (AddForeignKeyValid fk)      = constraintSubjects (ForeignKeyAdd fk)
@@ -276,7 +283,11 @@ subjectsOf (AlterPolicy p@(MkRlsPolicyObj _ t _ _ _ _ _)) =
   (Target, typeRelKey t) :: map (\k => (Source, k)) (reads (typeRelKey t) (DbRlsPolicy {ev} p))
 subjectsOf (AlterDomainAddNotValid _ _) = []
 subjectsOf (AlterDomainValidate _ _)    = []
+subjectsOf (AlterDomainValidateEmpty _ _ _) = []
 subjectsOf (AlterDomainDropCheck _ _)   = []
+subjectsOf (ReshapeEmptyTable _ t)      = on t.name
+subjectsOf (ClearStoredTable t srcs)    = (Target, typeRelKey t) :: map (\s => (Source, typeRelKey s)) srcs
+subjectsOf (RefillStored t _ rs _)      = (Target, typeRelKey t) :: map (\r => (Source, typeRelKey r)) rs
 subjectsOf (AlterLoginLimit _ _)        = []
 subjectsOf (InstallExtensions _)         = []
 subjectsOf (CallProgram _ _ _ ws rs)     = map (\t => (Target, typeRelKey t)) ws ++ map (\t => (Source, typeRelKey t)) rs
@@ -329,11 +340,118 @@ afterCreated _                        created = created
 
 -- The plan so far: a forward pass over its changes
 
+||| What the gate knows about which standing tables hold columns of each domain: `UnknownHolders` (standalone lock
+||| checks without snapshot catalogs: fail closed with `DomainHoldersUnknown`), or `KnownHolders` derived from the
+||| snapshots' tables and composites (`domainSet` holds every known domain key; `compositeDomains` maps each composite
+||| type to the domains its fields transitively hold; `tableDomains` maps each live table to its domains; and
+||| `domainToTables` is the inverted index from each domain to the live tables holding it, updated in O(d log V)).
+public export
+data DomainHolders : Type where
+  UnknownHolders : DomainHolders
+  KnownHolders   : (domainSet : TotalMap ObjKey ())
+                -> (compositeDomains : TotalMap ObjKey (List ObjKey))
+                -> (tableDomains : TotalMap ObjKey (List ObjKey))
+                -> (domainToTables : TotalMap ObjKey (TotalMap ObjKey ()))
+                -> DomainHolders
+
+public export
+dedupKeys : List ObjKey -> List ObjKey
+dedupKeys ks = map fst (mapToList (mapFromList (map (\k => (k, ())) ks)))
+
+public export
+domainsOfDeps : TotalMap ObjKey () -> TotalMap ObjKey (List ObjKey) -> List ObjKey -> List ObjKey
+domainsOfDeps domSet compDoms deps =
+  dedupKeys (concatMap (\d => (if memberMap d domSet then [d] else [])
+                              ++ (case lookupMap d compDoms of { Found cds => cds; Missing => [] })) deps)
+
+public export
+compositeDomainsOf : TotalMap ObjKey () -> List StoredObject -> TotalMap ObjKey (List ObjKey)
+compositeDomainsOf domSet objs =
+  let compMap = mapFromList (concatMap (\o => case o.kind of { KComposite => [(o.key, o.deps)]; _ => [] }) objs)
+      comps = mapToList compMap
+      init = mapFromList (map (\(k, ds) => (k, filter (\d => memberMap d domSet) ds)) comps) in
+  go (length comps) comps init
+  where
+    stepOne : List (ObjKey, List ObjKey) -> TotalMap ObjKey (List ObjKey) -> (Bool, TotalMap ObjKey (List ObjKey))
+    stepOne cs cur =
+      foldl (\(changed, m), (k, deps) =>
+        let prev = case lookupMap k cur of { Found ds => ds; Missing => [] }
+            next = domainsOfDeps domSet cur deps in
+        (changed || length next /= length prev, insertMap k next m)) (False, cur) cs
+
+    go : Nat -> List (ObjKey, List ObjKey) -> TotalMap ObjKey (List ObjKey) -> TotalMap ObjKey (List ObjKey)
+    go Z _ cur = cur
+    go (S k) cs cur =
+      let (changed, next) = stepOne cs cur in
+      if not changed then cur else go k cs next
+
+addTableD2t : ObjKey -> List ObjKey -> TotalMap ObjKey (TotalMap ObjKey ()) -> TotalMap ObjKey (TotalMap ObjKey ())
+addTableD2t tk ds d2t =
+  foldl (\m, d =>
+    let cur = case lookupMap d m of { Found s => s; Missing => emptyMap } in
+    insertMap d (insertMap tk () cur) m) d2t ds
+
+removeTableD2t : ObjKey -> List ObjKey -> TotalMap ObjKey (TotalMap ObjKey ()) -> TotalMap ObjKey (TotalMap ObjKey ())
+removeTableD2t tk ds d2t =
+  foldl (\m, d => case lookupMap d m of
+    Found s =>
+      let s' = deleteMap tk s in
+      if mapSize s' == 0 then deleteMap d m else insertMap d s' m
+    Missing => m) d2t ds
+
+||| Initial domain-holder map from the previous snapshot's tables and both snapshots' composites and domains.
+public export
+domainHoldersOf : (old, new : List StoredObject) -> DomainHolders
+domainHoldersOf old new =
+  let domSet = mapFromList (concatMap (\o => case o.kind of { KDomain => [(o.key, ())]; _ => [] }) (old ++ new))
+      compDoms = compositeDomainsOf domSet (old ++ new)
+      init = foldl (\(td, d2t), o => case o.kind of
+        KTable =>
+          let ds = domainsOfDeps domSet compDoms o.deps in
+          (insertMap o.key ds td, addTableD2t o.key ds d2t)
+        _ => (td, d2t)) (the (TotalMap ObjKey (List ObjKey)) emptyMap, the (TotalMap ObjKey (TotalMap ObjKey ())) emptyMap) old in
+  KnownHolders domSet compDoms (fst init) (snd init)
+
+public export
+tablesHoldingDomain : ObjKey -> DomainHolders -> List ObjKey
+tablesHoldingDomain _ UnknownHolders = []
+tablesHoldingDomain d (KnownHolders _ _ _ d2t) = case lookupMap d d2t of
+  Found ts => map fst (mapToList ts)
+  Missing => []
+
+addDomainToHolders : ObjKey -> DomainHolders -> DomainHolders
+addDomainToHolders _ UnknownHolders = UnknownHolders
+addDomainToHolders dk (KnownHolders domSet compDoms td d2t) =
+  KnownHolders (insertMap dk () domSet) compDoms td d2t
+
+updateTableDomains : ObjKey -> List ObjKey -> DomainHolders -> DomainHolders
+updateTableDomains _ _ UnknownHolders = UnknownHolders
+updateTableDomains tk deps (KnownHolders domSet compDoms td d2t) =
+  let oldDs = case lookupMap tk td of { Found ds => ds; Missing => [] }
+      d2t0 = removeTableD2t tk oldDs d2t
+      newDs = domainsOfDeps domSet compDoms deps in
+  KnownHolders domSet compDoms (insertMap tk newDs td) (addTableD2t tk newDs d2t0)
+
+dropTableDomains : ObjKey -> DomainHolders -> DomainHolders
+dropTableDomains _ UnknownHolders = UnknownHolders
+dropTableDomains tk (KnownHolders domSet compDoms td d2t) =
+  case lookupMap tk td of
+    Found oldDs => KnownHolders domSet compDoms (deleteMap tk td) (removeTableD2t tk oldDs d2t)
+    Missing => KnownHolders domSet compDoms td d2t
+
+relocateTableDomains : ObjKey -> ObjKey -> DomainHolders -> DomainHolders
+relocateTableDomains _ _ UnknownHolders = UnknownHolders
+relocateTableDomains old new (KnownHolders domSet compDoms td d2t) =
+  case lookupMap old td of
+    Found ds => KnownHolders domSet compDoms (insertMap new ds (deleteMap old td)) (addTableD2t new ds (removeTableD2t old ds d2t))
+    Missing => KnownHolders domSet compDoms td d2t
+
 ||| What the plan has done before a change, and what the installation held before the plan: the live foreign keys (the
 ||| previous snapshot's, then the plan's adds and drops), the NOT NULLs it
 ||| added NOT VALID and has not validated, the tables it renamed, moved, renamed a column of or dropped a constraint
-||| of (whose earlier facts no longer speak of them: fail closed), and the domains of the previous snapshot and the
-||| target (a column type naming one has a domain constraint, so its default is no missing value).
+||| of (whose earlier facts no longer speak of them: fail closed), the domains of the previous snapshot and the
+||| target (a column type naming one has a domain constraint, so its default is no missing value), and the standing
+||| tables holding each domain.
 public export
 record Prefix where
   constructor MkPrefix
@@ -341,6 +459,7 @@ record Prefix where
   notNullsOpen  : List (ObjKey, String)
   reshaped      : List ObjKey
   domains       : List ObjKey
+  domainHolders : DomainHolders
 
 public export
 renamedKey : QualIdent -> SqlIdent -> ObjKey
@@ -374,14 +493,27 @@ advance p (AddForeignKeyValid fk)                = { liveFks $= (addedFk fk ::) 
 advance p (AddNotValid (NotNullAdd t n _))       = { notNullsOpen $= (notNullKey t n ::) } p
 advance p (ValidateConstraint (NotNullAdd t n _)) = { notNullsOpen $= filter (/= notNullKey t n) } p
 advance p (DropStored s)                         = case s.kind of
-  KTable => { liveFks $= filter (\fk => fk.own /= s.key && fk.key /= s.key) } p
-  _      => { liveFks $= filter (\fk => fk.key /= s.key) } p
+  KTable      => { liveFks $= filter (\fk => fk.own /= s.key && fk.key /= s.key)
+                 , domainHolders $= dropTableDomains s.key } p
+  KForeignKey => { liveFks $= filter (\fk => fk.key /= s.key) } p
+  _           => p
 advance p (RenameTable t to)                     =
-  { liveFks $= map (relocatedFk t (MkQualIdent t.schema to)), reshaped $= (\r => typeRelKey t :: renamedKey t to :: r) } p
+  { liveFks $= map (relocatedFk t (MkQualIdent t.schema to))
+  , reshaped $= (\r => typeRelKey t :: renamedKey t to :: r)
+  , domainHolders $= relocateTableDomains (typeRelKey t) (renamedKey t to) } p
 advance p (MoveToSchema t s)                     =
-  { liveFks $= map (relocatedFk t (MkQualIdent s t.name)), reshaped $= (\r => typeRelKey t :: movedKey t s :: r) } p
-advance p (Create (DbDomain d) _)                = { domains $= (typeRelKey d.name ::) } p
-advance p (RenameColumn t _ _ _ _)                 = { reshaped $= (typeRelKey t ::) } p
+  { liveFks $= map (relocatedFk t (MkQualIdent s t.name))
+  , reshaped $= (\r => typeRelKey t :: movedKey t s :: r)
+  , domainHolders $= relocateTableDomains (typeRelKey t) (movedKey t s) } p
+advance p (Create (DbDomain d) _)                =
+  { domains $= (typeRelKey d.name ::)
+  , domainHolders $= addDomainToHolders (typeRelKey d.name) } p
+advance {ev} p (Create (DbTable t) _)            =
+  { domainHolders $= updateTableDomains (typeRelKey t.name) (objDeps {ev} (DbTable t)) } p
+advance {ev} p (ReshapeEmptyTable _ t)           =
+  { reshaped $= (typeRelKey t.name ::)
+  , domainHolders $= updateTableDomains (typeRelKey t.name) (objDeps {ev} (DbTable t)) } p
+advance p (RenameColumn t _ _ _ _)               = { reshaped $= (typeRelKey t ::) } p
 advance p (DropConstraint t _)                   = { reshaped $= (typeRelKey t ::) } p
 advance p _ = p
 
@@ -420,6 +552,10 @@ stateSubjects p (DropStored s) = case s.kind of
 stateSubjects p (CallProgram _ _ _ ws _) =
   let written = map typeRelKey ws in
   map (\fk => (Source, fk.target)) (filter (\fk => any (== fk.own) written) p.liveFks)
+stateSubjects p (AlterDomainValidate d _) =
+  map (\h => (TablesUsingDomain, h)) (tablesHoldingDomain (typeRelKey d) p.domainHolders)
+stateSubjects p (AlterDomainValidateEmpty d _ _) =
+  map (\h => (TablesUsingDomain, h)) (tablesHoldingDomain (typeRelKey d) p.domainHolders)
 stateSubjects _ _ = []
 
 -- One statement
@@ -561,11 +697,18 @@ effectiveEffect _ _ _ e = e
 
 ||| One effect of a statement's row over the tables it falls on.
 public export
-effectVerdict : List (ObjKey, CreatedState) -> DdlOpKind -> List (LockSubject, ObjKey) -> Effect -> Verdict
-effectVerdict created k ts e =
+effectVerdict : DomainHolders -> List ObjKey -> List (ObjKey, CreatedState) -> DdlOpKind -> List (LockSubject, ObjKey) -> Effect -> Verdict
+effectVerdict dh guardedEmpty created k ts e =
   let eff' = effectiveEffect created k ts e in
   case eff'.subject of
-    TablesUsingDomain => MkVerdict [DomainHoldersUnknown k] quiet
+    TablesUsingDomain => case dh of
+      UnknownHolders => MkVerdict [DomainHoldersUnknown k] quiet
+      KnownHolders _ _ _ _ =>
+        foldr (\st, v =>
+          let effOn = case st of
+                ExistingTable t => if any (== t) guardedEmpty then { mode := AccessExclusive, cost := CatalogOnly } eff' else eff'
+                _ => eff' in
+          alongside (onTable k effOn st) v) (MkVerdict [] quiet) (subjectTables created ts TablesUsingDomain)
     s => alongside (MkVerdict (if requiredSubject k s && null (tablesFor s ts) then [SubjectNotNamed k s] else []) quiet)
                    (foldr (\st, v => alongside (onTable k eff' st) v) (MkVerdict [] quiet) (subjectTables created ts s))
 
@@ -578,6 +721,15 @@ dropsLiveFk : Prefix -> DdlChange ev -> List Unsafety
 dropsLiveFk p (DropConstraint t n) =
   let k = ConstraintKey (catalogQual t) (catalogName n) in
   if any (\fk => fk.key == k) p.liveFks then [DropsForeignKeyAsConstraint (typeRelKey t)] else []
+dropsLiveFk p (ReshapeEmptyTable actions next) =
+  concatMap (\a => case a of
+    ReshapeDropConstraint n =>
+      let k = ConstraintKey (catalogQual next.name) (catalogName n) in
+      if any (\fk => fk.key == k) p.liveFks then [DropsForeignKeyAsConstraint (typeRelKey next.name)] else []
+    ReshapeDropColumn col =>
+      if any (holdsColumn (typeRelKey next.name) (catalogName col)) p.liveFks
+        then [PreconditionNotHeld DropColumn NoForeignKeyOnColumn] else []
+    _ => []) actions
 dropsLiveFk _ _ = []
 
 ||| A statement, checked once: its row's effects over the tables they fall on, its preconditions, a live foreign key it
@@ -587,7 +739,8 @@ statementVerdict : List (ObjKey, CreatedState) -> Prefix -> DdlChange ev -> Verd
 statementVerdict created p c =
   let k = opKindOf c
       row = axiomOf k
-      effects = foldr (\e, v => alongside (effectVerdict created k (allSubjects p c) e) v) (MkVerdict [] quiet) row.effects in
+      guardedEmpty = case c of { AlterDomainValidateEmpty _ _ hs => map typeRelKey hs; _ => [] }
+      effects = foldr (\e, v => alongside (effectVerdict p.domainHolders guardedEmpty created k (allSubjects p c) e) v) (MkVerdict [] quiet) row.effects in
   alongside effects (MkVerdict (map (PreconditionNotHeld k) (filter (not . holds p c) row.preconditions) ++ dropsLiveFk p c) quiet)
 
 -- Transactions and the plan
@@ -682,6 +835,7 @@ changeTxMode (DropIndexOnline _ _) = ChangeOutsideTx Refl
 changeTxMode (AddNotValid a) = ChangeInTx (addInTransaction a)
 changeTxMode (ValidateConstraint a) = ChangeInTx (validateInTransaction a)
 changeTxMode (DropConstraint _ _) = ChangeInTx Refl
+changeTxMode (AddUniqueUsingIndex _ _) = ChangeInTx Refl
 changeTxMode (CreateIndexPlain _) = ChangeInTx Refl
 changeTxMode (CreateIndexOnline _) = ChangeOutsideTx Refl
 changeTxMode (AddForeignKeyValid _) = ChangeInTx Refl
@@ -699,7 +853,11 @@ changeTxMode (RevokeExecute _ _) = ChangeInTx Refl
 changeTxMode (AlterPolicy _) = ChangeInTx Refl
 changeTxMode (AlterDomainAddNotValid _ _) = ChangeInTx Refl
 changeTxMode (AlterDomainValidate _ _) = ChangeInTx Refl
+changeTxMode (AlterDomainValidateEmpty _ _ _) = ChangeInTx Refl
 changeTxMode (AlterDomainDropCheck _ _) = ChangeInTx Refl
+changeTxMode (ReshapeEmptyTable _ _) = ChangeInTx Refl
+changeTxMode (ClearStoredTable _ _) = ChangeInTx Refl
+changeTxMode (RefillStored _ _ _ _) = ChangeInTx Refl
 changeTxMode (AlterLoginLimit _ _) = ChangeInTx Refl
 changeTxMode (InstallExtensions _) = ChangeInTx Refl
 changeTxMode (CallProgram _ _ _ _ _) = ChangeInTx Refl
@@ -787,11 +945,19 @@ planWalk p (t :: ts) =
   ++ planWalk w.after ts
 
 ||| Every lock and precondition failure of a plan's transactions, in order, given the previous snapshot's
-||| stored foreign keys and the domains of the previous snapshot and the target.
+||| stored foreign keys, the domains of the previous snapshot and the target, and the domain-holder map.
+public export
+planFailuresWith : (previousForeignKeys : List StoredObject) -> (domains : List ObjKey) -> (holders : DomainHolders)
+                -> List (Transaction ev) -> List Unsafety
+planFailuresWith fks ds dh = planWalk (MkPrefix (concatMap storedFk fks) [] [] ds dh)
+
+||| Every lock and precondition failure of a plan's transactions, in order, given the previous snapshot's
+||| stored foreign keys and the domains of the previous snapshot and the target (failing closed on unknown domain
+||| holders).
 public export
 planFailures : (previousForeignKeys : List StoredObject) -> (domains : List ObjKey) -> List (Transaction ev)
             -> List Unsafety
-planFailures fks ds = planWalk (MkPrefix (concatMap storedFk fks) [] [] ds)
+planFailures fks ds = planFailuresWith fks ds UnknownHolders
 
 -- Validation state
 
@@ -826,6 +992,7 @@ public export
 validates : DdlChange ev -> List Pending
 validates (ValidateConstraint a) = [PendingOnTable a]
 validates (AlterDomainValidate d n) = [PendingOnDomain d n]
+validates (AlterDomainValidateEmpty d n _) = [PendingOnDomain d n]
 validates _ = []
 
 ||| The constraints a plan adds NOT VALID validate in a later transaction of the same plan, and every one is validated
@@ -850,21 +1017,21 @@ validationFailures = validationWalk []
 ||| snapshot's foreign keys and the domains, and every NOT VALID constraint validated in a later transaction of it.
 ||| Its constructor is private: `decidePlan` is the one way to make it, under the erased DDL axiom.
 export
-data PlanSafe : (previousForeignKeys : List StoredObject) -> (domains : List ObjKey) -> List (Transaction ev)
-             -> Type where
-  MkPlanSafe : (0 table : Holds AxDdlLockTable) -> (0 safe : planFailures fks ds txs ++ validationFailures txs = [])
-            -> PlanSafe fks ds txs
+data PlanSafe : (previousForeignKeys : List StoredObject) -> (domains : List ObjKey) -> (holders : DomainHolders)
+             -> List (Transaction ev) -> Type where
+  MkPlanSafe : (0 table : Holds AxDdlLockTable) -> (0 safe : planFailuresWith fks ds dh txs ++ validationFailures txs = [])
+            -> PlanSafe fks ds dh txs
 
 public export
-data PlanDecision : (previousForeignKeys : List StoredObject) -> (domains : List ObjKey) -> List (Transaction ev)
-                 -> Type where
-  PlanPasses : (0 ev : PlanSafe fks ds txs) -> PlanDecision fks ds txs
-  PlanFails  : (because : NonEmpty Unsafety) -> PlanDecision fks ds txs
+data PlanDecision : (previousForeignKeys : List StoredObject) -> (domains : List ObjKey) -> (holders : DomainHolders)
+                 -> List (Transaction ev) -> Type where
+  PlanPasses : (0 ev : PlanSafe fks ds dh txs) -> PlanDecision fks ds dh txs
+  PlanFails  : (because : NonEmpty Unsafety) -> PlanDecision fks ds dh txs
 
 ||| Decide the gate for a whole plan. O(changes x (effects x tables + live foreign keys + transactions' adds)).
 export
 decidePlan : (0 table : Holds AxDdlLockTable) -> (fks : List StoredObject) -> (ds : List ObjKey)
-          -> (txs : List (Transaction ev)) -> PlanDecision fks ds txs
-decidePlan table fks ds txs with (planFailures fks ds txs ++ validationFailures txs) proof p
+          -> (dh : DomainHolders) -> (txs : List (Transaction ev)) -> PlanDecision fks ds dh txs
+decidePlan table fks ds dh txs with (planFailuresWith fks ds dh txs ++ validationFailures txs) proof p
   _ | []        = PlanPasses (MkPlanSafe table p)
   _ | (f :: fs) = PlanFails (MkNonEmpty f fs)

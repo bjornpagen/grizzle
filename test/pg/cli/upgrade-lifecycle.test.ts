@@ -49,6 +49,7 @@
  * Oracle: the specification, `Migrate.Draft`, `Lower.LawCheck`, and `apply.ts`'s transaction & lock-wait contract.
  */
 
+import { writeJson } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { finite } from "@bjornpagen/testing/gen"
@@ -472,12 +473,13 @@ const fullLifecycleSequence = (checkoutRoot: string, member: PgMember, database:
 					orphanRefused: orphan._tag === "Failure" && orphan.failure._tag === "Refused" && String(orphan.failure.constraint).includes("reviewedProduct")
 				}))`
 			)
+			const gen1RuntimeJson = writeJson(gen1Runtime)
 			assert.ok(
-				Str.includes('"productCount":5')(JSON.stringify(gen1Runtime)) &&
-					Str.includes('"wroteReviews":true')(JSON.stringify(gen1Runtime)) &&
-					Str.includes('"ada"')(JSON.stringify(gen1Runtime)) &&
-					Str.includes('"orphanRefused":true')(JSON.stringify(gen1Runtime)),
-				`Gen 1 runtime reads Product, writes/reads Review, and refuses orphan FK: ${JSON.stringify(gen1Runtime)}`
+				Str.includes('"productCount":5')(gen1RuntimeJson) &&
+					Str.includes('"wroteReviews":true')(gen1RuntimeJson) &&
+					Str.includes('"ada"')(gen1RuntimeJson) &&
+					Str.includes('"orphanRefused":true')(gen1RuntimeJson),
+				`Gen 1 runtime reads Product, writes/reads Review, and refuses orphan FK: ${gen1RuntimeJson}`
 			)
 			const reviewsGen1 = yield* tableSnapshot(
 				member,
@@ -651,6 +653,7 @@ const fullLifecycleSequence = (checkoutRoot: string, member: PgMember, database:
 				"--drop",
 				"Shop.TempNote"
 			])
+			yield* q(`DELETE FROM ${shopInternals}.binding_lease WHERE deployment = 'upgrade-lifecycle'`)
 			yield* okCli(migrate)
 			assert.deepEqual(
 				yield* generations(),
@@ -675,18 +678,19 @@ const fullLifecycleSequence = (checkoutRoot: string, member: PgMember, database:
 			)
 
 			const foldersBeforeGen4 = yield* fs.readDirectory(`${dir}/migrations/${shopRoot}`)
-			const assertRefusedGz0090 = (
+			const assertRefusedCode = (
 				label: string,
 				spec: ShopSpec,
-				extraArgs: ReadonlyArray<string>
+				extraArgs: ReadonlyArray<string>,
+				code: string
 			) =>
 				Effect.gen(function* () {
 					yield* fs.writeFileString(`${dir}/shop.schema.ts`, shopSchema(spec))
 					yield* okCli(["generate", "grizzle.config.ts"])
 					const res = yield* runCli(["migrate", "new", "grizzle.config.ts", label, ...extraArgs])
 					assert.ok(
-						res.status === 1 && Arr.some(res.lines, Str.includes("GZ0090")),
-						`${label} must refuse GZ0090: ${String(res.status)} ${Arr.join(res.lines, "; ")}`
+						res.status === 1 && Arr.some(res.lines, Str.includes(code)),
+						`${label} must refuse ${code}: ${String(res.status)} ${Arr.join(res.lines, "; ")}`
 					)
 					assert.deepEqual(
 						yield* fs.readDirectory(`${dir}/migrations/${shopRoot}`),
@@ -694,13 +698,25 @@ const fullLifecycleSequence = (checkoutRoot: string, member: PgMember, database:
 						`${label} refusal writes zero folders`
 					)
 				})
-			yield* assertRefusedGz0090("add_col", { ...gen3DropTempNote, withProductWeight: true }, [])
-			yield* assertRefusedGz0090("drop_col", { ...gen3DropTempNote, dropReviewBody: true }, [])
-			yield* assertRefusedGz0090("rename_col", gen3DropTempNote, [
-				"--rename",
-				"Shop.Product.name=Shop.Product.title"
-			])
-			assert.deepEqual(yield* generations(), ["5"], "GZ0090 refusals leave DB generation untouched")
+			yield* assertRefusedCode(
+				"add_col",
+				{ ...gen3DropTempNote, withProductWeight: true },
+				[],
+				"GZ1002"
+			)
+			yield* assertRefusedCode(
+				"drop_col",
+				{ ...gen3DropTempNote, dropReviewBody: true },
+				[],
+				"GZ1001"
+			)
+			yield* assertRefusedCode(
+				"rename_col",
+				gen3DropTempNote,
+				["--rename", "Shop.Product.name=Shop.Product.title"],
+				"GZ0090"
+			)
+			assert.deepEqual(yield* generations(), ["5"], "refusals leave DB generation untouched")
 
 			const gen5: ShopSpec = { ...gen3DropTempNote, withLedgerEvent: true }
 			yield* fs.writeFileString(`${dir}/shop.schema.ts`, shopSchema(gen5))
@@ -772,9 +788,10 @@ const fullLifecycleSequence = (checkoutRoot: string, member: PgMember, database:
 				const rd = await call(G.read(T.ledgerEvents, {}, who))
 				console.log(JSON.stringify({ ok: wr._tag === "Success" && rd._tag === "Success" && rd.success.length === 1 }))`
 			)
+			const gen5RuntimeJson = writeJson(gen5Runtime)
 			assert.ok(
-				Str.includes('"ok":true')(JSON.stringify(gen5Runtime)),
-				`Gen 5 runtime writes and reads LedgerEvent cleanly after retry: ${JSON.stringify(gen5Runtime)}`
+				Str.includes('"ok":true')(gen5RuntimeJson),
+				`Gen 5 runtime writes and reads LedgerEvent cleanly after retry: ${gen5RuntimeJson}`
 			)
 		})
 	)
