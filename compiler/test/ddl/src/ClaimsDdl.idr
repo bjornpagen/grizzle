@@ -96,6 +96,7 @@ ddl pg i =
           concatMap statements (map DbSchema os.schemas ++ map DbDomain os.domains ++ map DbTable os.tables
                                 ++ map DbForeignKey os.foreignKeys)
           ++ statements (DbSchema (spell (InternalsSchema r)))
+          ++ statements (DbRole (MkRoleObj (spell (InternalsRole r)) Role.InternalsRole ()))
           ++ concatMap statements (concatMap (\g => [DbRole (readRoleObj g), DbRole (writerRoleObj g)]) gs)
           ++ concatMap statements accessors
           ++ concatMap statements authority)

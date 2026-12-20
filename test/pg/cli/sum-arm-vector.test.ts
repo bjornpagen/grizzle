@@ -4,7 +4,7 @@
  *
  * - `SumArmVec` declares a 4-arm `g.sum` (`Payload`: fieldless `empty`, text `note`, `dense` with `g.vector(4)` +
  *   `g.int4` guarded by `g.armCheck((a) => g.gt(a.weight, 0n))`, and `aligned` with a `g.checkedRefinement` over
- *   `g.vector(4)` requiring `cosineDistance(v, [1,0,0,0]) < 0.5`). No relation declares a top-level vector column,
+ *   `g.vector(4)` requiring `cosineDistance(v, [1,0,0,0]) < 0.5`). No relation declares a direct vector column,
  *   also verifying `InstallExtensions` detects `PgVector` solely from sum arm composites.
  * - `g.load` (binary COPY): stages sum-arm vector columns as `text[]` (fixed built-in TEXTOID = 25), casts them back
  *   via `::__grizzle__shared__extensions.vector(4)` in `LoadStage.armArray`, round-trips bit-for-bit exact IEEE-754

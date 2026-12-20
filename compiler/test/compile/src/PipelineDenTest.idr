@@ -273,10 +273,11 @@ findWriteFnName cs@('w' :: '_' :: '_' :: rest) =
     isBase32 c = (c >= 'a' && c <= 'z') || (c >= '2' && c <= '7')
 findWriteFnName (_ :: rest) = findWriteFnName rest
 
+-- Flip the 256th bit of a 52-char base32 SHA-256 content name (valid last symbols are 'a' and 'q': Name.lastSymbolOk).
 flipLastChar : String -> String
 flipLastChar s = case reverse (unpack s) of
   [] => s
-  (c :: rs) => pack (reverse ((if c == 'a' then 'b' else 'a') :: rs))
+  (c :: rs) => pack (reverse ((if c == 'a' then 'q' else 'a') :: rs))
 
 replaceAllText : String -> String -> String -> String
 replaceAllText old new src = case unpack old of

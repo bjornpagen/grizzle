@@ -529,7 +529,7 @@ data CopySite : Type where
   AsColumn   : CopySite
   InArmArray : CopySite
 
-||| A COPY scalar's check and binary form at `site`: top-level columns write vectors in pgvector binary `vector_recv`
+||| A COPY scalar's check and binary form at `site`: stage columns write vectors in pgvector binary `vector_recv`
 ||| form (`copyScalar`), while sum arm array elements write vectors as UTF-8 `[x1,x2,...]` text for the staged `text[]`
 ||| column (`c.vectorText` / `c.vectorNonZeroText`).
 public export

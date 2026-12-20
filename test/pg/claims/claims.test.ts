@@ -43,7 +43,7 @@ const templateBudgetMillis = 30_000
 /**
  * The driver the Idris gate builds (compiler/test/tests.list) and the description whose DDL it prints.
  */
-const driver = new URL("../../../compiler/test/build/tools/ddl/grizzle-ddl-claims", import.meta.url)
+const driver = new URL("../../../compiler/test/build/tools/grizzle-ddl-claims", import.meta.url)
 	.pathname
 const description = new URL("../../../compiler/test/ir/claims/claims.desc", import.meta.url)
 	.pathname
@@ -54,6 +54,7 @@ const description = new URL("../../../compiler/test/ir/claims/claims.desc", impo
  * left out.
  */
 const fixtureRoles = [
+	"Web__internals",
 	"r__Web__member",
 	"w__Web__member",
 	"r__Web__visitor",
@@ -297,10 +298,10 @@ const checks: Readonly<Record<string, Check>> = {
 		answer:
 			"cr__Org__id:sfalse0 cr__Session__sub:sfalse0 cw__Org__id:sfalse0 cw__Session__sub:sfalse0"
 	},
-	"no role but the holders' may execute an accessor": {
+	"no role but the holders' and internals may execute an accessor": {
 		as: { kind: "superuser" },
 		sql: "SELECT string_agg(DISTINCT coalesce(r.rolname, 'PUBLIC'), ' ' ORDER BY coalesce(r.rolname, 'PUBLIC')) FROM pg_proc p CROSS JOIN LATERAL aclexplode(p.proacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee WHERE p.pronamespace = '\"__grizzle__Web\"'::regnamespace AND a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner",
-		answer: "r__Web__member w__Web__member"
+		answer: "Web__internals r__Web__member w__Web__member"
 	}
 }
 

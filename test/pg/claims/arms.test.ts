@@ -41,7 +41,7 @@ const templateBudgetMillis = 30_000
 /**
  * The driver the Idris gate builds (compiler/test/tests.list) and the description whose DDL it prints.
  */
-const driver = new URL("../../../compiler/test/build/tools/ddl/grizzle-ddl-claims", import.meta.url)
+const driver = new URL("../../../compiler/test/build/tools/grizzle-ddl-claims", import.meta.url)
 	.pathname
 const description = new URL("../../../compiler/test/ir/claims/claims-arms.desc", import.meta.url)
 	.pathname
@@ -51,7 +51,7 @@ const description = new URL("../../../compiler/test/ir/claims/claims-arms.desc",
  * build keeps a role that already stands and creates the others: each printed `CREATE ROLE` of a standing role is
  * left out.
  */
-const fixtureRoles = ["r__Web__member", "w__Web__member"] as const
+const fixtureRoles = ["Web__internals", "r__Web__member", "w__Web__member"] as const
 
 const withoutStanding = (sql: string, standing: ReadonlyArray<string>): string =>
 	Arr.join(
