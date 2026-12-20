@@ -36,7 +36,7 @@ cp src/A.idr build/ttc/v/A.ttc
 printf '#!/bin/sh\nexec "$(dirname "$0")/grizzle-compile_app/grizzle-compile.so" "$@"\n' > build/exec/grizzle-compile
 printf '#!/bin/sh\necho ok\n' > build/exec/grizzle-compile_app/grizzle-compile.so
 printf '#!/usr/bin/env scheme\n(load-shared-object "libidris2_support.so")\n' > build/exec/grizzle-compile_app/grizzle-compile.ss
-chmod +x build/exec/grizzle-compile build/exec/grizzle-compile_app/grizzle-compile.so
+chmod 0755 build/exec/grizzle-compile build/exec/grizzle-compile_app/grizzle-compile.so
 echo "$PWD" >> "$STUB_LOG"
 STUB
 chmod +x "$idris2"
@@ -73,8 +73,10 @@ grep -qx "source_key=$w0_expected_sk" "$w0_stamp" || fail "snapshot: w0 .stamp m
 grep -qx "ss_sha256=$w0_ss_hash" "$w0_stamp" || fail "snapshot: w0 .stamp missing expected ss_sha256"
 grep -qx "git_head=$w0_head" "$w0_stamp" || fail "snapshot: w0 .stamp missing expected git_head"
 
-cached_entry=$(find "$cache" -mindepth 1 -maxdepth 1 -type d -regex '.*/[0-9a-f]+' | head -n 1)
-[ -n "$cached_entry" ] || fail "snapshot: cache holds no published entry"
+cached_entry="$cache/$(key_of "$t/w0/compiler" grizzle.ipkg)"
+[ -d "$cached_entry" ] || { fail "snapshot: cache holds no matching entry"; exit 1; }
+grep -Fxq '755 ./exec/grizzle-compile' "$cached_entry/.seal" ||
+	fail "snapshot: seal did not preserve the executable mode"
 [ -f "$cached_entry/exec/grizzle-compile_app/grizzle-compile.ss.stamp" ] ||
 	fail "snapshot: published cache entry dropped grizzle-compile.ss.stamp"
 
@@ -94,6 +96,31 @@ w1_stamp="$t/w1/compiler/build/exec/grizzle-compile_app/grizzle-compile.ss.stamp
 grep -qx "source_key=$w0_expected_sk" "$w1_stamp" || fail "snapshot: restored .stamp lost source_key"
 grep -qx "ss_sha256=$w0_ss_hash" "$w1_stamp" || fail "snapshot: restored .stamp lost ss_sha256"
 
+# A mode-only change must invalidate the seal even if the program still runs.
+chmod 0700 "$cached_entry/exec/grizzle-compile"
+inventory "$cached_entry" > "$t/changed-mode"
+if cmp -s <(tail -n +2 "$cached_entry/.seal") "$t/changed-mode"; then
+	fail "snapshot: ignored a mode-only change"
+fi
+chmod 0755 "$cached_entry/exec/grizzle-compile"
+
+# A name spanning lines cannot be represented by a mode record. Even a matching
+# key-only seal must fail when the inventory cannot be completed.
+(
+	snap="$t/w1/compiler"
+	snap_name=grizzle.ipkg
+	snap_key=${cached_entry##*/}
+	bad_path="$cached_entry/"$'bad\nname'
+	: > "$bad_path"
+	if inventory "$cached_entry" > "$t/partial"; then exit 1; fi
+	mv "$cached_entry/.seal" "$t/good-seal"
+	echo "$snap_key" > "$cached_entry/.seal"
+	if restore > "$t/partial.out" 2>&1; then exit 1; fi
+	grep -q 'not the build it sealed' "$t/partial.out" || exit 1
+	mv "$t/good-seal" "$cached_entry/.seal"
+	rm "$bad_path"
+) || fail "snapshot: accepted an incomplete inventory or seal"
+
 # Tampering with the cached .stamp breaks .seal and causes restore to reject the entry.
 printf 'corrupted=1\n' >> "$cached_entry/exec/grizzle-compile_app/grizzle-compile.ss.stamp"
 : > "$stub_log"
@@ -106,6 +133,15 @@ make_snap_repo "$t/w2"
 grep -q "not used" "$t/w2.out" || fail "snapshot: corrupted cached .stamp was not rejected by .seal"
 [ "$(wc -l < "$stub_log")" = 1 ] || fail "snapshot: corrupted cached .stamp did not trigger rebuild"
 
+# A reader that opened the old lock before replacement cannot hold the new entry.
+mkdir "$t/replaced"
+: > "$t/replaced/.lock"
+hold "$t/replaced" -s || { fail "snapshot: could not hold the original lock"; exit 1; }
+mv "$t/replaced/.lock" "$t/replaced/.previous"
+: > "$t/replaced/.lock"
+if same_lock "$t/replaced/.lock" "$held"; then fail "snapshot: accepted a replaced lock"; fi
+release
+
 # --- Part 2: pack-standalone.sh provenance enforcement ---
 real_libdir=$("$here/idris2.sh" --libdir)
 real_toolchain=$(dirname "$(dirname "$real_libdir")")
@@ -113,11 +149,11 @@ real_build_id=$(toolchain_build_id "$real_toolchain")
 
 write_stub_ss() {
 	local dst=$1
+	shift
 	mkdir -p "$(dirname "$dst")"
-	cat > "$dst" <<'SCHEME'
-#!/usr/bin/env scheme
-(import (chezscheme))
-(load-shared-object "libidris2_support.so")
+	printf '#!/usr/bin/env scheme\n(import (chezscheme))\n' > "$dst"
+	printf '%s\n' "$@" >> "$dst"
+	cat >> "$dst" <<'SCHEME'
 (let ([line (get-line (current-input-port))])
   (if (equal? line "x")
       (display "{\"answer\":{\"code\":\"GZ0001\",\"kind\":\"unreadable\"},\"format\":\"grizzle.engine.answer\",\"version\":2}\n")
@@ -187,7 +223,9 @@ run_expect_fail() {
 repo_ok="$t/repo-ok"
 make_pack_repo "$repo_ok" "module Main"
 ok_ss="$repo_ok/compiler/build/exec/grizzle-compile_app/grizzle-compile.ss"
-write_stub_ss "$ok_ss"
+linux_load='(load-shared-object "libidris2_support.so")'
+darwin_load='(load-shared-object "libidris2_support.dylib")'
+write_stub_ss "$ok_ss" "$linux_load"
 write_engine_stamp "$repo_ok/compiler" "$ok_ss" "$real_build_id" "$repo_ok"
 ok_sk=$(engine_source_key "$repo_ok/compiler" "$real_build_id")
 ok_ss_hash=$(sha256sum "$ok_ss" | cut -c1-64)
@@ -201,6 +239,29 @@ else
 	printf '%s\n' "$out_ok" | grep -qx "$expected_line" ||
 		fail "clean-match: expected line '$expected_line', got: $out_ok"
 fi
+
+# A stamped program must load the Idris support library exactly once on either host.
+check_support_loads() {
+	local label=$1
+	shift
+	local src="$t/$label.ss"
+	write_stub_ss "$src" "$@"
+	write_engine_stamp "$repo_ok/compiler" "$src" "$real_build_id" "$repo_ok"
+	local pack=(bash "$repo_ok/compiler/test/pack-standalone.sh" --source-ss "$src" --build-only "$t/dist-$label")
+	if [ "$#" -eq 1 ] && [ "$1" = "$darwin_load" ]; then
+		"${pack[@]}" > "$t/out.$label.log" 2>&1 || fail "$label: $(cat "$t/out.$label.log")"
+	else
+		run_expect_fail "$label" "expected exactly one Idris support library load" "${pack[@]}"
+	fi
+}
+check_support_loads darwin "$darwin_load"
+check_support_loads absent
+check_support_loads duplicate-so "$linux_load" "$linux_load"
+check_support_loads duplicate-dylib "$darwin_load" "$darwin_load"
+check_support_loads mixed "$linux_load" "$darwin_load"
+check_support_loads commented "; $linux_load"
+check_support_loads hidden '#;' "$darwin_load"
+check_support_loads noncanonical "$darwin_load" '(load-shared-object  "libidris2_support.so")'
 
 # 2b. Missing .stamp under --no-rebuild, --verify-only, and --source-ss is refused.
 mv "${ok_ss}.stamp" "${ok_ss}.stamp.bak"

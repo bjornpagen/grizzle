@@ -318,7 +318,7 @@ if [[ "$copied_chez_sha256" != "$live_chez_sha256" ]] ||
 	exit 1
 fi
 
-# 1. Strip the line-1 machine-local shebang and switch libidris2_support.so to in-process FFI lookup
+# 1. Strip the line-1 machine-local shebang and switch the Idris support library to in-process FFI lookup
 #    `(load-shared-object #f)` so Chez resolves idris2_* symbols directly from the statically linked binary.
 python3 - "$work/build/grizzle-compile.orig.ss" "$work/build/grizzle-compile.ss" <<'PATCH_SS'
 import sys
@@ -326,13 +326,18 @@ src, dst = sys.argv[1], sys.argv[2]
 lines = open(src, 'r', encoding='utf-8').readlines()
 if lines and lines[0].startswith('#!'):
     lines = lines[1:]
-text = ''.join(lines)
-needle = '(load-shared-object "libidris2_support.so")'
-if needle not in text:
-    sys.stderr.write(f"ERROR: expected {needle!r} in {src}\n")
+# The pinned Chez backend emits one top-level support load on its own line.
+# Reject unknown forms and ambiguous references before replacing the line.
+loads = {'(load-shared-object "libidris2_support.so")',
+         '(load-shared-object "libidris2_support.dylib")'}
+refs = [i for i, line in enumerate(lines) if 'libidris2_support' in line]
+if (len(refs) != 1 or lines[refs[0]].rstrip('\n') not in loads
+        or any('#|' in line or '#;' in line for line in lines[:refs[0]])):
+    sys.stderr.write(f"ERROR: expected exactly one Idris support library load in {src}\n")
     sys.exit(1)
-text = text.replace(needle, '(load-shared-object #f)', 1)
-open(dst, 'w', encoding='utf-8').write(text)
+lines[refs[0]] = '(load-shared-object #f)\n'
+with open(dst, 'w', encoding='utf-8') as out:
+    out.writelines(lines)
 PATCH_SS
 
 # 2. Compile grizzle-compile.ss from relative path with inspector info disabled so the FASL carries

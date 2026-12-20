@@ -162,8 +162,14 @@ entry_is() {
 # one's SHA-256, in byte order, so the same build lists the same lines wherever it stands.
 inventory() {
 	(
-		cd "$1"
-		find . -type f ! -path ./.key ! -path ./.lock ! -path ./.seal -printf '%m %p\n' | LC_ALL=C sort
+		set -o pipefail
+		cd "$1" || return 1
+		# Each mode record occupies one line in the seal.
+		local multiline
+		multiline=$(find . -type f -path $'*\n*' -print -quit) || return 1
+		[[ -z "$multiline" ]] || return 1
+		find . -type f ! -path ./.key ! -path ./.lock ! -path ./.seal -print0 |
+			xargs -0 -r stat -c '%a %n' | LC_ALL=C sort || return 1
 		find . -type f ! -path ./.key ! -path ./.lock ! -path ./.seal -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum
 	)
 }
@@ -250,12 +256,24 @@ record() {
 	cp -a "$snap/$snap_name" "$snap/build/.sources/"
 	(cd "$snap" && sources_of src | xargs -0 -r cp -a --parents -t "$snap/build/.sources")
 }
+# Darwin's /dev/fd reports the device of the descriptor filesystem. Stat the open file
+# through stdin so the comparison still requires both device and inode.
+same_lock() {
+	if [[ $OSTYPE == darwin* ]]; then
+		local opened current
+		opened=$(stat -Lc '%d:%i' - <&"$2") || return 1
+		current=$(stat -Lc '%d:%i' "$1" 2>/dev/null) || return 1
+		[[ -n "$opened" && "$opened" == "$current" ]]
+	else
+		[ "$1" -ef "/dev/fd/$2" ]
+	fi
+}
 # hold <entry> <-s|-xn>: the entry's lock (its .lock, in the entry since publish) opened and taken, shared by a reader
 # or exclusive, never waiting, by an evictor; 0 when taken on the entry standing at that name now (a lock taken on
 # an entry renamed away meanwhile holds nothing), its descriptor in $held. release closes it.
 hold() {
 	{ exec {held}< "$1/.lock"; } 2> /dev/null || return 1
-	if flock "$2" "$held" && [ "$1/.lock" -ef "/dev/fd/$held" ]; then return 0; fi
+	if flock "$2" "$held" && same_lock "$1/.lock" "$held"; then return 0; fi
 	release
 	return 1
 }
@@ -290,7 +308,8 @@ restore() {
 		rm -rf "$tmp"
 		return 1
 	fi
-	if ! cmp -s <(tail -n +2 "$tmp/.seal") <(inventory "$tmp"); then
+	# A partial inventory must fail even when its prefix matches a truncated seal.
+	if ! (set -o pipefail; { echo "$snap_key"; inventory "$tmp"; } | cmp -s - "$tmp/.seal"); then
 		echo "idris: the stored build $snap_key is not the build it sealed (a file missing, changed or added): not used, and replaced" >&2
 		snap_unsealed=$(stat -c %i "$e" 2> /dev/null || true)
 		rm -rf "$tmp"
