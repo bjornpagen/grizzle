@@ -326,7 +326,7 @@ src, dst = sys.argv[1], sys.argv[2]
 lines = open(src, 'r', encoding='utf-8').readlines()
 if lines and lines[0].startswith('#!'):
     lines = lines[1:]
-# The pinned Chez backend emits one top-level support load on its own line.
+# The pinned Chez backend loads the Idris support library on its own line.
 # Reject unknown forms and ambiguous references before replacing the line.
 loads = {'(load-shared-object "libidris2_support.so")',
          '(load-shared-object "libidris2_support.dylib")'}
