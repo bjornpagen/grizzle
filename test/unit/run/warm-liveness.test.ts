@@ -1304,3 +1304,219 @@ export const slowStatementsPastWarmOpeningLivenessSucceedAndTightCallerDeadlineW
 			kills: []
 		}
 	)
+
+/**
+ * By-construction proof that the background plan verifier (`verify()`) runs every case in its own short transaction
+ * bounded by `SET LOCAL lock_timeout` and `SET LOCAL idle_in_transaction_session_timeout`, releases every advisory,
+ * `plan_verdict`, and table `AccessShareLock` between cases, stops immediately on `55P03` (`lock_not_available`) so
+ * concurrent DDL migrations never stall behind a full pass, and stops cleanly when another verifier holds `lockKey`.
+ */
+export const backgroundVerifierCommitsPerCaseAndYieldsOnLockContention = property.exhaust(
+	finite((source) => ({
+		outcome: source.draw(
+			element(["all-commit", "lock-busy-mid-pass", "advisory-lost", "skipped-case"] as const)
+		)
+	})),
+	{
+		box: "all 4 per-case verifier transaction outcomes (all-commit, lock-busy-mid-pass, advisory-lost, skipped-case)",
+		needs: {},
+		situations: [],
+		kept: [],
+		kills: [],
+		oracle: {
+			kind: "specification",
+			name: "verify() opens one short BEGIN..COMMIT per case with lock_timeout and idle_in_transaction_session_timeout, yields immediately on 55P03, stops when advisory lock is busy, and continues past non-lock role skips"
+		},
+		check:
+			() =>
+			({ outcome }) =>
+				Effect.gen(function* () {
+					const statements: Array<string> = []
+					const recorded: Array<string> = []
+					const bgEffects: Array<Effect.Effect<void>> = []
+					let leaseCount = 0
+
+					const baseLogin = makeLogin(5_000)
+					const verifyCases = Arr.map(["s_case_0", "s_case_1", "s_case_2"], (stmt) => ({
+						statement: stmt,
+						prepare: `PREPARE p_${stmt} AS SELECT 1`,
+						explain: {
+							Off: `EXPLAIN (COSTS OFF, FORMAT JSON) EXECUTE p_${stmt}`,
+							On: `EXPLAIN (COSTS OFF, FORMAT JSON, PLAN_ADVICE) EXECUTE p_${stmt}`
+						},
+						deallocate: `DEALLOCATE p_${stmt}`,
+						verdictOf: () => ({ tag: "Agrees" as const })
+					}))
+					const loginWithCases = {
+						...baseLogin,
+						verifier: {
+							...baseLogin.verifier,
+							cases: verifyCases
+						}
+					}
+
+					const makeVerifyConnection = () => ({
+						key: { tag: "Backend" as const, key: { pid: 1, secret: 1 } },
+						utility: (sql: string) => {
+							statements.push(sql)
+							if (
+								outcome === "lock-busy-mid-pass" &&
+								Str.includes("EXPLAIN")(sql) &&
+								Str.includes("p_s_case_1")(sql)
+							) {
+								return Promise.resolve(serverErrorOutcome("55P03", false, ""))
+							}
+							if (
+								outcome === "skipped-case" &&
+								Str.includes("EXPLAIN")(sql) &&
+								Str.includes("p_s_case_0")(sql)
+							) {
+								return Promise.resolve(serverErrorOutcome("42501", false, ""))
+							}
+							if (Str.includes("EXPLAIN")(sql)) {
+								return Promise.resolve(okOutcome("EXPLAIN", [['[{"Plan":{}}]']]))
+							}
+							return Promise.resolve(defaultOutcome("", sql, "Migrated"))
+						},
+						statement: (name: string, text: string, params: ReadonlyArray<Param>) => {
+							statements.push(text)
+							if (name === "s_handshake") {
+								return Promise.resolve(
+									okOutcome("SELECT", [
+										[
+											"Off",
+											"Off",
+											"190000",
+											"force_generic_plan",
+											"f",
+											"f",
+											"12",
+											"8",
+											"8",
+											"",
+											"64"
+										]
+									])
+								)
+							}
+							if (name === "s_lease") {
+								return Promise.resolve(okOutcome("SELECT", [["t"]]))
+							}
+							if (Str.includes("pg_try_advisory_xact_lock")(text)) {
+								return Promise.resolve(
+									okOutcome("SELECT", [[outcome === "advisory-lost" ? "f" : "t"]])
+								)
+							}
+							if (name === "s_record") {
+								const stmtName = params[1]
+								if (typeof stmtName === "string") {
+									recorded.push(stmtName)
+								}
+								return Promise.resolve(okOutcome("SELECT", [["t"]]))
+							}
+							if (name === "s_item") {
+								return Promise.resolve(okOutcome("SELECT", [["item-row"]]))
+							}
+							return Promise.resolve(okOutcome("SELECT", [["ok"]]))
+						},
+						copyIn: () => Effect.void,
+						end: () => Promise.resolve(),
+						destroy: () => Promise.resolve()
+					})
+
+					const session: Session = {
+						login: loginWithCases,
+						state: { scope: "Shared", facts: { tag: "Unknown" } },
+						transport: {
+							deploymentId: "verify-tx-test",
+							mode: { tag: "Pooled" },
+							acquire: Effect.sync((): Lease => {
+								leaseCount += 1
+								return {
+									origin: "Fresh",
+									connection: makeVerifyConnection(),
+									release: () => Effect.void
+								}
+							}),
+							acquireFresh: Effect.sync((): Lease => {
+								leaseCount += 1
+								return {
+									origin: "Fresh",
+									connection: makeVerifyConnection(),
+									release: () => Effect.void
+								}
+							}),
+							background: (eff) =>
+								Effect.sync(() => {
+									bgEffects.push(eff)
+								})
+						}
+					}
+
+					const who = principal(readerRole, { sub: "learner_1" })
+					yield* read(itemRead, { id: "a" }, who).pipe(
+						Deadline.within(Duration.seconds(5)),
+						Effect.provideService(QueryDb.of("qti"), session)
+					)
+					assert.equal(
+						bgEffects.length,
+						1,
+						"cold handshake schedules one deferred background verify pass"
+					)
+					const verifyStart = statements.length
+					for (const eff of bgEffects) {
+						yield* eff
+					}
+					const verifySql = statements.slice(verifyStart)
+					const begins = Arr.filter(verifySql, (s) => Str.startsWith("BEGIN")(s)).length
+					const commits = Arr.filter(verifySql, (s) => s === "COMMIT").length
+					const rollbacks = Arr.filter(verifySql, (s) => s === "ROLLBACK").length
+					const lockTimeouts = Arr.filter(verifySql, (s) =>
+						Str.includes("SET LOCAL lock_timeout")(s)
+					).length
+					const idleTimeouts = Arr.filter(verifySql, (s) =>
+						Str.includes("SET LOCAL idle_in_transaction_session_timeout")(s)
+					).length
+
+					assert.equal(
+						leaseCount,
+						2,
+						"cold call reuses 1 lease; deferred verifier acquires 1 separate lease"
+					)
+					assert.equal(
+						lockTimeouts,
+						begins,
+						"every per-case verifier transaction sets SET LOCAL lock_timeout"
+					)
+					assert.equal(
+						idleTimeouts,
+						begins,
+						"every per-case verifier transaction sets SET LOCAL idle_in_transaction_session_timeout"
+					)
+
+					if (outcome === "all-commit") {
+						assert.equal(begins, 3, "each of 3 verifier cases runs in its own transaction")
+						assert.equal(commits, 3, "each of 3 verifier cases commits separately")
+						assert.equal(rollbacks, 0, "0 rollbacks when uncontended")
+						assert.deepEqual(recorded, ["s_case_0", "s_case_1", "s_case_2"])
+					} else if (outcome === "lock-busy-mid-pass") {
+						assert.equal(
+							begins,
+							2,
+							"stops immediately after case 1 hits 55P03 (never touches case 2)"
+						)
+						assert.equal(commits, 1, "case 0 already committed before case 1 hit 55P03")
+						assert.equal(rollbacks, 1, "case 1 rolls back cleanly on 55P03")
+						assert.deepEqual(recorded, ["s_case_0"])
+					} else if (outcome === "advisory-lost") {
+						assert.equal(begins, 1, "stops immediately when another verifier holds lockKey")
+						assert.equal(commits, 1, "closes the single probe tx cleanly")
+						assert.deepEqual(recorded, [])
+					} else {
+						assert.equal(begins, 3, "non-lock role skip still proceeds through remaining cases")
+						assert.equal(commits, 3, "all 3 per-case transactions commit")
+						assert.deepEqual(recorded, ["s_case_1", "s_case_2"])
+					}
+				})
+	}
+)

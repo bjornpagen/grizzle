@@ -1063,7 +1063,48 @@ const verifyRolesOf = (roles: unknown): ReadonlyArray<string> => {
 	return out
 }
 
-/** The elected verifier: one instance per installation plans every case and stores the mode with the verdicts. */
+/**
+ * Maximum lock wait for one background plan-verifier case in milliseconds (`200` ms).
+ *
+ * @limitKind provisional
+ * @owner background plan verifier (this module)
+ * @unit milliseconds
+ * @scope per-case `SET LOCAL lock_timeout` inside `verify()`
+ * @guards preventing background plan verification from queuing behind or starving concurrent DDL migrations (`AccessExclusiveLock`)
+ * @measure verify concurrent DDL `ALTER TABLE` succeeds while `verify()` runs across cases
+ * @origin well below `grizzle migrate`'s minimum 1 s `--lock-wait` budget while allowing ordinary sub-millisecond reads
+ * @recorded 2026-12-21
+ */
+const verifyLockTimeoutMillis = 200
+
+/**
+ * Maximum idle-in-transaction ceiling for one background plan-verifier case in milliseconds (`5_000` ms).
+ *
+ * @limitKind provisional
+ * @owner background plan verifier (this module)
+ * @unit milliseconds
+ * @scope per-case `SET LOCAL idle_in_transaction_session_timeout` inside `verify()`
+ * @guards ensuring a hard-killed serverless background task never leaves a backend holding `AccessShareLock` or `plan_verdict` locks for minutes
+ * @measure verify terminated verifier socket releases locks within 5 s on PG19
+ * @origin short enough to clear within a standard 10–30 s `--lock-wait` window, well above one single-case EXPLAIN
+ * @recorded 2026-12-21
+ */
+const verifyIdleInTxTimeoutMillis = 5_000
+
+type VerifyProbe =
+	| { readonly tag: "Planned"; readonly json: string }
+	| { readonly tag: "Skipped" }
+	| { readonly tag: "LockBusy" }
+
+const isLockUnavailable = (failure: Failure): boolean =>
+	failure.tag === "Server" && failure.code.tag === SqlStateCode.LockNotAvailable
+
+/**
+ * The elected verifier: plans each case in its own short transaction (bounded `lock_timeout` and
+ * `idle_in_transaction_session_timeout`), releasing the advisory lock, `plan_verdict` row locks, and every
+ * planned table's `AccessShareLock` between cases so concurrent DDL migrations never stall behind a full pass;
+ * yields immediately if a case meets `55P03` (`lock_not_available`).
+ */
 const verify = (session: Session, mode: ServerFacts["mode"]): Effect.Effect<void> => {
 	const { verifier } = session.login
 	const dbRoles = verifyRolesOf(session.login.roles)
@@ -1072,7 +1113,7 @@ const verify = (session: Session, mode: ServerFacts["mode"]): Effect.Effect<void
 		c: Connection,
 		v: (typeof verifier.cases)[number],
 		dbRole: string
-	): Effect.Effect<Option.Option<string>> =>
+	): Effect.Effect<VerifyProbe> =>
 		Effect.gen(function* () {
 			yield* sent(() => c.utility("SAVEPOINT grizzle__verify"))
 			let prepared = false
@@ -1091,10 +1132,12 @@ const verify = (session: Session, mode: ServerFacts["mode"]): Effect.Effect<void
 					yield* attempt(() => c.utility("RESET ROLE"))
 				}
 				const json = plan.rows[0]?.[0]
-				return json === undefined ? Option.none<string>() : Option.some(wire.text(json))
+				return json === undefined
+					? ({ tag: "Skipped" } satisfies VerifyProbe)
+					: ({ tag: "Planned", json: wire.text(json) } satisfies VerifyProbe)
 			}).pipe(
 				Effect.matchEffect({
-					onFailure: () =>
+					onFailure: (failure) =>
 						sent(() => c.utility("ROLLBACK TO SAVEPOINT grizzle__verify")).pipe(
 							Effect.andThen(
 								prepared
@@ -1107,51 +1150,92 @@ const verify = (session: Session, mode: ServerFacts["mode"]): Effect.Effect<void
 									: Effect.void
 							),
 							Effect.andThen(sent(() => c.utility("RELEASE SAVEPOINT grizzle__verify"))),
-							Effect.as(Option.none<string>())
+							Effect.as<VerifyProbe>(
+								isLockUnavailable(failure) ? { tag: "LockBusy" } : { tag: "Skipped" }
+							)
 						),
 					onSuccess: (found) =>
 						sent(() => c.utility("RELEASE SAVEPOINT grizzle__verify")).pipe(Effect.as(found))
 				})
 			)
 		})
-	const elected = (lease: Lease) =>
+	const verifyOneCase = (
+		c: Connection,
+		v: (typeof verifier.cases)[number]
+	): Effect.Effect<"continue" | "stop", Failure> =>
 		Effect.gen(function* () {
-			const c = lease.connection
 			yield* sent(() => c.utility(beginOf.write))
+			yield* sent(() =>
+				c.utility(`SET LOCAL lock_timeout = '${String(verifyLockTimeoutMillis)}ms'`)
+			)
+			yield* sent(() =>
+				c.utility(
+					`SET LOCAL idle_in_transaction_session_timeout = '${String(verifyIdleInTxTimeoutMillis)}ms'`
+				)
+			)
 			const won = yield* sent(() =>
 				c.statement("", "SELECT pg_try_advisory_xact_lock($1::int8)", [verifier.lockKey])
 			)
 			const cell = won.rows[0]?.[0]
-			if (cell !== undefined && wire.bool(cell)) {
-				yield* Effect.forEach(verifier.cases, (v) =>
-					Effect.gen(function* () {
-						let planned: Option.Option<string> = Option.none()
-						for (const role of candidates) {
-							planned = yield* planAs(c, v, role)
-							if (Option.isSome(planned)) {
-								break
-							}
-						}
-						if (Option.isNone(planned)) {
-							yield* Effect.logWarning("PlanAdviceVerifyCaseSkipped", {
-								mode,
-								statement: v.statement
-							})
-							return
-						}
-						const verdict = v.verdictOf(mode, planned.value)
-						yield* sent(() =>
-							c.statement(verifier.record.name, verifier.record.text, [
-								mode,
-								v.statement,
-								verdict.tag,
-								wire.arrayLiteral(notesOf(verdict))
-							])
-						)
+			if (cell === undefined || !wire.bool(cell)) {
+				yield* sent(() => c.utility("COMMIT"))
+				return "stop" as const
+			}
+			let probe: VerifyProbe = { tag: "Skipped" }
+			for (const role of candidates) {
+				probe = yield* planAs(c, v, role)
+				if (probe.tag !== "Skipped") {
+					break
+				}
+			}
+			if (probe.tag === "LockBusy") {
+				yield* sent(() => c.utility("ROLLBACK"))
+				yield* Effect.logWarning("PlanAdviceVerifyYielded", {
+					mode,
+					statement: v.statement
+				})
+				return "stop" as const
+			}
+			if (probe.tag === "Skipped") {
+				yield* sent(() => c.utility("COMMIT"))
+				yield* Effect.logWarning("PlanAdviceVerifyCaseSkipped", {
+					mode,
+					statement: v.statement
+				})
+				return "continue" as const
+			}
+			const verdict = v.verdictOf(mode, probe.json)
+			const recorded = yield* attempt(() =>
+				c.statement(verifier.record.name, verifier.record.text, [
+					mode,
+					v.statement,
+					verdict.tag,
+					wire.arrayLiteral(notesOf(verdict))
+				])
+			).pipe(Effect.result)
+			if (recorded._tag === "Failure") {
+				yield* sent(() => c.utility("ROLLBACK"))
+				if (isLockUnavailable(recorded.failure)) {
+					yield* Effect.logWarning("PlanAdviceVerifyYielded", {
+						mode,
+						statement: v.statement
 					})
-				)
+					return "stop" as const
+				}
+				return yield* Effect.fail(recorded.failure)
 			}
 			yield* sent(() => c.utility("COMMIT"))
+			return "continue" as const
+		})
+	const elected = (lease: Lease) =>
+		Effect.gen(function* () {
+			const c = lease.connection
+			for (const v of verifier.cases) {
+				const step = yield* verifyOneCase(c, v)
+				if (step === "stop") {
+					break
+				}
+			}
 		})
 	return Effect.acquireUseRelease(session.transport.acquire, elected, (lease) =>
 		lease.release("destroy")
