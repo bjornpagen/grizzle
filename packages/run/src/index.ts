@@ -13,6 +13,7 @@ export {
 	AdminTlsConfig,
 	CloudflareDb,
 	type CloudflareIsolate,
+	type CloudflarePooler,
 	type CloudflareRequest,
 	type DbOptions,
 	type HubOptions,

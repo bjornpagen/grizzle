@@ -100,6 +100,11 @@ export type Ran =
 /** A statement that did not answer: failed inside its lease, so the client is destroyed before its failure is read. */
 export class NotAnswered extends Data.TaggedError("NotAnswered")<{ readonly ran: Ran }> {}
 
+/** A handshake or lease-registration statement that raised a fence or drift suspicion inside its lease. */
+class HandshakeNotAnswered extends Data.TaggedError("HandshakeNotAnswered")<{
+	readonly ran: Ran
+}> {}
+
 /** The first failure of settled messages that is not 25P02 (in failed transaction), else the first. */
 const firstFailure = (settled: ReadonlyArray<StatementOutcome>): Ran => {
 	const failures = Arr.flatMap(settled, (s, at) =>
@@ -741,6 +746,38 @@ export const probeCacheOf = <L extends string>(
 		yield* withinLogin(session.login)(leased(session, (lease) => probeCache(session, lease)))
 	})
 
+/** Whether a cold call's handshake requests a background plan-verification pass once the call completes. */
+type DeferredVerify =
+	| { readonly tag: "None" }
+	| { readonly tag: "Run"; readonly mode: PlanAdviceMode }
+
+const noDeferredVerify: DeferredVerify = { tag: "None" }
+
+const scheduleDeferredVerify = (session: Session, pending: DeferredVerify): Effect.Effect<void> =>
+	pending.tag === "Run" ? session.transport.background(verify(session, pending.mode)) : Effect.void
+
+const isHandshakeFailure = (error: unknown): error is Stale | EngineFault | Unavailable =>
+	error instanceof Stale || error instanceof EngineFault || error instanceof Unavailable
+
+const diagnoseHandshake = (
+	session: Session,
+	e: HandshakeNotAnswered
+): Effect.Effect<never, Stale | EngineFault | Unavailable, Deadline> =>
+	diagnose(
+		session,
+		e.ran.tag === "Failed"
+			? Option.getOrElse(suspicionOf(session, e.ran.failure), (): Suspicion => ({
+					tag: "Fenced"
+				}))
+			: { tag: "Fenced" }
+	)
+
+/** Waits for a Shared session's in-flight leader handshake within the follower's own deadline. */
+const awaitHandshake = (
+	answer: Deferred.Deferred<ServerFacts, Stale | EngineFault | Unavailable>
+): Effect.Effect<ServerFacts, Stale | EngineFault | Unavailable, Deadline> =>
+	waitWithin(Deferred.await(answer), "the handshake did not finish by the deadline")
+
 /** The server's facts, read once per session; a changed mode is logged and starts the verifier, never refusing. */
 const factsOf = (
 	session: Session
@@ -765,10 +802,7 @@ const factsOf = (
 			case "Known":
 				return Effect.succeed(learned.value)
 			case "Learning":
-				return waitWithin(
-					Deferred.await(learned.answer),
-					"the handshake did not finish by the deadline"
-				)
+				return awaitHandshake(learned.answer)
 			case "Unknown": {
 				const answer = Deferred.makeUnsafe<ServerFacts, Stale | EngineFault | Unavailable>()
 				state.facts = { tag: "Learning", answer }
@@ -811,7 +845,7 @@ const loginRow = (
 				return yield* unavailable("handshake", "the handshake did not answer by the deadline")
 			case "Failed":
 				if (Option.isSome(suspicionOf(session, ran.failure))) {
-					return yield* new NotAnswered({ ran })
+					return yield* new HandshakeNotAnswered({ ran })
 				}
 				return yield* unavailable("handshake", ran.failure.message)
 			case "Answered": {
@@ -826,60 +860,164 @@ const loginRow = (
 	})
 
 /**
- * The handshake itself, run by the one call that learns the session's facts (factsOf). A registered lease stands until
- * fenced, so the session is validated first (the server's facts) and only then is the lease registered, under the
- * installation's own check of a ready installation accepting the binding: a session the facts refuse leaves no lease,
- * and only an acknowledged registration publishes the facts and starts the verifier. A refusal under the fence's
- * SQLSTATE and constraint (or a drift code) is Stale, its reason the fence's diagnosis. A registration its caller's
- * deadline cut short is Unavailable yet may have committed its lease, so a timeout never proves a deployment holds no
- * lease (its retry under the same deployment registers none more). One more round trip, once per cold session.
+ * Runs the cold handshake (`handshake`, optional Hyperdrive `cacheProbe`, `lease_binding`) on an already-open `lease`
+ * so the caller's first transaction can reuse that same connection instead of opening a second TCP/TLS/SCRAM session.
+ * A registered lease stands until fenced, so the session is validated first (the server's facts) and only then is the
+ * lease registered; a refusal under the fence's SQLSTATE and constraint (or a drift code) raises `HandshakeNotAnswered`
+ * so the caller destroys `lease` and runs `diagnose`. Returns the validated facts and any deferred background verifier
+ * pass to schedule after the caller's own transaction finishes.
  */
+const handshakeOn = (
+	session: Session,
+	lease: Lease
+): Effect.Effect<
+	{ readonly facts: ServerFacts; readonly deferredVerify: DeferredVerify },
+	HandshakeNotAnswered | Unavailable,
+	Deadline
+> =>
+	Effect.gen(function* () {
+		const row = yield* loginRow(session, lease, session.login.handshake, [])
+		const facts = handshakeFacts(row)
+		if (facts instanceof Unavailable) {
+			return yield* facts
+		}
+		if (session.transport.mode.tag === "Hyperdrive") {
+			yield* probeCache(session, lease)
+		}
+		const registered = yield* loginRow(session, lease, session.login.lease, [
+			session.transport.deploymentId,
+			memberOf(session)
+		])
+		if (registered.length !== 1 || registered[0] !== "t") {
+			return yield* Effect.die(wire.unreadable("lease registration answers true"))
+		}
+		if (facts.mode !== facts.recorded) {
+			yield* Effect.logWarning("PlanAdviceModeChanged", {
+				recorded: facts.recorded,
+				server: facts.mode
+			})
+		}
+		const deferredVerify: DeferredVerify =
+			session.login.verifier.cases.length > 0 &&
+			(facts.mode !== facts.recorded || facts.mode === "Off")
+				? { tag: "Run", mode: facts.mode }
+				: noDeferredVerify
+		return { facts, deferredVerify }
+	})
+
+/** Standalone cold handshake for callers that need `ServerFacts` without running a query transaction (`lockShare`, `load`). */
 const handshake = (
 	session: Session
 ): Effect.Effect<ServerFacts, Stale | EngineFault | Unavailable, Deadline> =>
-	leased(session, (lease) =>
-		Effect.gen(function* () {
-			const row = yield* loginRow(session, lease, session.login.handshake, [])
-			const facts = handshakeFacts(row)
-			if (facts instanceof Unavailable) {
-				return yield* facts
-			}
-			if (session.transport.mode.tag === "Hyperdrive") {
-				yield* probeCache(session, lease)
-			}
-			const registered = yield* loginRow(session, lease, session.login.lease, [
-				session.transport.deploymentId,
-				memberOf(session)
-			])
-			if (registered.length !== 1 || registered[0] !== "t") {
-				return yield* Effect.die(wire.unreadable("lease registration answers true"))
-			}
-			if (facts.mode !== facts.recorded) {
-				yield* Effect.logWarning("PlanAdviceModeChanged", {
-					recorded: facts.recorded,
-					server: facts.mode
-				})
-			}
-			if (
-				session.login.verifier.cases.length > 0 &&
-				(facts.mode !== facts.recorded || facts.mode === "Off")
-			) {
-				yield* session.transport.background(verify(session, facts.mode))
-			}
-			return facts
-		})
-	).pipe(
-		Effect.catchTag("NotAnswered", (e) =>
-			diagnose(
-				session,
-				e.ran.tag === "Failed"
-					? Option.getOrElse(suspicionOf(session, e.ran.failure), (): Suspicion => ({
-							tag: "Fenced"
-						}))
-					: { tag: "Fenced" }
-			)
+	Effect.suspend(() => {
+		let pending: DeferredVerify = noDeferredVerify
+		return leased(session, (lease) =>
+			Effect.map(handshakeOn(session, lease), ({ facts, deferredVerify }) => {
+				pending = deferredVerify
+				return facts
+			})
+		).pipe(
+			Effect.catchTag("HandshakeNotAnswered", (e) => diagnoseHandshake(session, e)),
+			Effect.ensuring(Effect.suspend(() => scheduleDeferredVerify(session, pending)))
 		)
-	)
+	})
+
+/**
+ * Provides `ServerFacts` and an open `Lease` to a call: on a warm session (`Known`), leases directly as before; on a
+ * cold session (`Unknown`), acquires one lease, runs `handshakeOn` on it, publishes `Known` (and wakes any waiting
+ * `Shared` followers immediately), runs the call on that exact same open connection, and schedules any background plan
+ * verifier only after the call finishes so the verifier never competes with the first call's latency.
+ */
+const withLeasedFacts = <A, E, R>(
+	session: Session,
+	mode: "ReadOnly" | "Write",
+	runWarm: (facts: ServerFacts, lease: Lease) => Effect.Effect<A, E | WarmRecoverable, R>,
+	runFresh: (facts: ServerFacts, lease: Lease) => Effect.Effect<A, E, R>
+): Effect.Effect<A, E | Stale | EngineFault | Unavailable, R | Deadline> =>
+	Effect.suspend(() => {
+		const runKnown = (facts: ServerFacts) =>
+			notPast.pipe(
+				Effect.andThen(
+					mode === "Write"
+						? leased(session, (lease) => runFresh(facts, lease))
+						: leasedReadOnly(
+								session,
+								(lease) => runWarm(facts, lease),
+								(lease) => runFresh(facts, lease)
+							)
+				)
+			)
+		if (session.state.scope === "PerRequest") {
+			const state = session.state
+			if (state.facts.tag === "Known") {
+				return runKnown(state.facts.value)
+			}
+			let pending: DeferredVerify = noDeferredVerify
+			return leased(session, (lease) =>
+				Effect.gen(function* () {
+					const { facts, deferredVerify } = yield* handshakeOn(session, lease)
+					state.facts = { tag: "Known", value: facts }
+					pending = deferredVerify
+					yield* notPast
+					return yield* runFresh(facts, lease)
+				})
+			).pipe(
+				Effect.catchIf(
+					(e): e is HandshakeNotAnswered => e instanceof HandshakeNotAnswered,
+					(e) => diagnoseHandshake(session, e)
+				),
+				Effect.ensuring(Effect.suspend(() => scheduleDeferredVerify(session, pending)))
+			)
+		}
+		const state = session.state
+		const learned = state.facts
+		switch (learned.tag) {
+			case "Known":
+				return runKnown(learned.value)
+			case "Learning":
+				return awaitHandshake(learned.answer).pipe(Effect.flatMap(runKnown))
+			case "Unknown": {
+				const answer = Deferred.makeUnsafe<ServerFacts, Stale | EngineFault | Unavailable>()
+				state.facts = { tag: "Learning", answer }
+				let handshakeSettled = false
+				let pending: DeferredVerify = noDeferredVerify
+				return leased(session, (lease) =>
+					Effect.gen(function* () {
+						const { facts, deferredVerify } = yield* handshakeOn(session, lease)
+						handshakeSettled = true
+						state.facts = { tag: "Known", value: facts }
+						pending = deferredVerify
+						yield* Deferred.done(answer, Exit.succeed(facts))
+						yield* notPast
+						return yield* runFresh(facts, lease)
+					})
+				).pipe(
+					Effect.catchIf(
+						(e): e is HandshakeNotAnswered => e instanceof HandshakeNotAnswered,
+						(e) => diagnoseHandshake(session, e)
+					),
+					Effect.onExit((exit) => {
+						if (!handshakeSettled) {
+							const settled: Exit.Exit<ServerFacts, Stale | EngineFault | Unavailable> = Exit.fail(
+								Exit.isFailure(exit)
+									? exit.cause.pipe(
+											Cause.findErrorOption,
+											Option.filter(isHandshakeFailure),
+											Option.getOrElse(() =>
+												unavailable("handshake", "the handshake did not finish")
+											)
+										)
+									: unavailable("handshake", "the handshake did not finish")
+							)
+							state.facts = { tag: "Unknown" }
+							return Deferred.done(answer, settled)
+						}
+						return scheduleDeferredVerify(session, pending)
+					})
+				)
+			}
+		}
+	})
 
 /** One awaited message, as an Effect that never fails (its failure is a defect of the background work it serves). */
 const sent = (message: () => Promise<StatementOutcome>): Effect.Effect<Answer> =>
@@ -1324,6 +1462,55 @@ const transactAttempt = (
 		return { tag: "Unanswered", ran }
 	})
 
+const transactFresh = (
+	session: Session,
+	who: Principal<string, string>,
+	form: TxForm,
+	gate: Gate,
+	statement: Statement,
+	params: ReadonlyArray<Param>,
+	end: TxEnd,
+	facts: ServerFacts,
+	lease: Lease
+): Effect.Effect<Ran & { readonly tag: "Answered" }, NotAnswered | Unavailable, Deadline> =>
+	transactAttempt(session, who, form, gate, statement, params, end, facts, lease).pipe(
+		Effect.flatMap((step) =>
+			step.tag === "Done"
+				? Effect.succeed(step.ran)
+				: Effect.fail(new NotAnswered({ ran: step.ran }))
+		)
+	)
+
+const transactWarm = (
+	session: Session,
+	who: Principal<string, string>,
+	form: TxForm,
+	gate: Gate,
+	statement: Statement,
+	params: ReadonlyArray<Param>,
+	end: TxEnd,
+	facts: ServerFacts,
+	lease: Lease
+): Effect.Effect<
+	Ran & { readonly tag: "Answered" },
+	NotAnswered | WarmRecoverable | Unavailable,
+	Deadline
+> =>
+	transactAttempt(session, who, form, gate, statement, params, end, facts, lease).pipe(
+		Effect.flatMap(
+			(step): Effect.Effect<Ran & { readonly tag: "Answered" }, NotAnswered | WarmRecoverable> => {
+				switch (step.tag) {
+					case "Done":
+						return Effect.succeed(step.ran)
+					case "PreAnswerConnection":
+						return Effect.fail(new WarmRecoverable({ ran: step.ran }))
+					case "Unanswered":
+						return Effect.fail(new NotAnswered({ ran: step.ran }))
+				}
+			}
+		)
+	)
+
 export const transact = (
 	session: Session,
 	who: Principal<string, string>,
@@ -1334,46 +1521,14 @@ export const transact = (
 	end: TxEnd
 ): Effect.Effect<Ran, Stale | EngineFault | Unavailable, Deadline> =>
 	withinLogin(session.login)(
-		Effect.gen(function* () {
-			const facts = yield* factsOf(session)
-			yield* notPast
-			const runFresh = (
-				lease: Lease
-			): Effect.Effect<Ran & { readonly tag: "Answered" }, NotAnswered | Unavailable, Deadline> =>
-				transactAttempt(session, who, form, gate, statement, params, end, facts, lease).pipe(
-					Effect.flatMap((step) =>
-						step.tag === "Done"
-							? Effect.succeed(step.ran)
-							: Effect.fail(new NotAnswered({ ran: step.ran }))
-					)
-				)
-			const runWarm = (
-				lease: Lease
-			): Effect.Effect<
-				Ran & { readonly tag: "Answered" },
-				NotAnswered | WarmRecoverable | Unavailable,
-				Deadline
-			> =>
-				transactAttempt(session, who, form, gate, statement, params, end, facts, lease).pipe(
-					Effect.flatMap(
-						(
-							step
-						): Effect.Effect<Ran & { readonly tag: "Answered" }, NotAnswered | WarmRecoverable> => {
-							switch (step.tag) {
-								case "Done":
-									return Effect.succeed(step.ran)
-								case "PreAnswerConnection":
-									return Effect.fail(new WarmRecoverable({ ran: step.ran }))
-								case "Unanswered":
-									return Effect.fail(new NotAnswered({ ran: step.ran }))
-							}
-						}
-					)
-				)
-			return yield* (
-				form === "write" ? leased(session, runFresh) : leasedReadOnly(session, runWarm, runFresh)
-			).pipe(Effect.catchTag("NotAnswered", (e) => Effect.succeed(e.ran)))
-		})
+		withLeasedFacts(
+			session,
+			form === "write" ? "Write" : "ReadOnly",
+			(facts, lease) =>
+				transactWarm(session, who, form, gate, statement, params, end, facts, lease),
+			(facts, lease) =>
+				transactFresh(session, who, form, gate, statement, params, end, facts, lease)
+		).pipe(Effect.catchTag("NotAnswered", (e) => Effect.succeed(e.ran)))
 	)
 
 /**
@@ -1538,11 +1693,10 @@ const readForest = <X, I>(
 			const bound = yield* Effect.forEach(roots, (root) =>
 				Effect.map(encoded(root.prepared.encode(rootInput)), (values) => ({ root, values }))
 			)
-			const facts = yield* factsOf(session)
-			yield* notPast
 			const depth = Arr.reduce(roots, 0, (d, r) => Math.max(d, depthOf(r.children)))
 			const last = end === "Commit" ? "COMMIT" : "ROLLBACK"
 			const forestAttempt = (
+				facts: ServerFacts,
 				lease: Lease
 			): Effect.Effect<
 				| { readonly tag: "Forest"; readonly forest: Forest }
@@ -1702,9 +1856,10 @@ const readForest = <X, I>(
 					return afterRound1
 				})
 			const runFresh = (
+				facts: ServerFacts,
 				lease: Lease
 			): Effect.Effect<Forest, InputRefused | NotAnswered | Unavailable, Deadline> =>
-				forestAttempt(lease).pipe(
+				forestAttempt(facts, lease).pipe(
 					Effect.flatMap((step) =>
 						step.tag === "Forest"
 							? Effect.succeed(step.forest)
@@ -1712,13 +1867,14 @@ const readForest = <X, I>(
 					)
 				)
 			const runWarm = (
+				facts: ServerFacts,
 				lease: Lease
 			): Effect.Effect<
 				Forest,
 				InputRefused | NotAnswered | WarmRecoverable | Unavailable,
 				Deadline
 			> =>
-				forestAttempt(lease).pipe(
+				forestAttempt(facts, lease).pipe(
 					Effect.flatMap((step): Effect.Effect<Forest, NotAnswered | WarmRecoverable> => {
 						switch (step.tag) {
 							case "Forest":
@@ -1730,7 +1886,7 @@ const readForest = <X, I>(
 						}
 					})
 				)
-			const ran = yield* leasedReadOnly(session, runWarm, runFresh).pipe(
+			const ran = yield* withLeasedFacts(session, "ReadOnly", runWarm, runFresh).pipe(
 				Effect.map((forest): Ran | { readonly tag: "Forest"; readonly forest: Forest } => ({
 					tag: "Forest",
 					forest
@@ -2240,16 +2396,34 @@ export const write = <
 			Effect.gen(function* () {
 				const call = program.calls[who.role]
 				const params = yield* encoded(call.encode(input))
-				const facts = yield* factsOf(session)
-				yield* admit(program.footprint, facts.lockShare, input)
-				const ran = yield* transact(
-					session,
-					who,
-					"write",
-					ungated,
-					call.statement,
-					params,
-					"Commit"
+				if (session.state.facts.tag === "Known") {
+					yield* admit(program.footprint, session.state.facts.value.lockShare, input)
+				}
+				const runWrite = (
+					facts: ServerFacts,
+					lease: Lease
+				): Effect.Effect<
+					Ran & { readonly tag: "Answered" },
+					OverShare | NotAnswered | Unavailable,
+					Deadline
+				> =>
+					admit(program.footprint, facts.lockShare, input).pipe(
+						Effect.andThen(
+							transactFresh(
+								session,
+								who,
+								"write",
+								ungated,
+								call.statement,
+								params,
+								"Commit",
+								facts,
+								lease
+							)
+						)
+					)
+				const ran = yield* withLeasedFacts(session, "Write", runWrite, runWrite).pipe(
+					Effect.catchTag("NotAnswered", (e) => Effect.succeed(e.ran))
 				)
 				switch (ran.tag) {
 					case "Answered": {

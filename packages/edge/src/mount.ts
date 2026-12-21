@@ -298,6 +298,7 @@ const workers = <Env, L extends string>(
 			const deployment = host.deployment(env)
 			const workerRequest = {
 				connectionString: host.hyperdrive(env).connectionString,
+				pooler: "Hyperdrive" as const,
 				waitUntil: (promise: Promise<unknown>) => context.waitUntil(promise),
 				deploymentId: deployment
 			}

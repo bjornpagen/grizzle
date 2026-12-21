@@ -1098,3 +1098,118 @@ export const runPostCommitLoad = (
 		)
 		return { outcome: outcomeOfExit(exit), sent: record.sent }
 	}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped)
+
+/** Ordered trace of a cold call's lease acquisitions, cache probes, commit, release, and deferred verifier scheduling. */
+export interface ColdCallRun {
+	readonly outcome: Outcome
+	readonly acquires: number
+	readonly probeStatements: number
+	readonly events: ReadonlyArray<string>
+}
+
+/**
+ * Runs a cold read or write on a `PerRequest` or `Shared` session over `Hyperdrive` or direct `Pooled` transport with
+ * one plan-verifier case under mode `Off`, recording the exact order of acquire, probe, commit, release, and background
+ * verifier scheduling.
+ */
+export const runColdCall = (
+	scope: "PerRequest" | "Shared",
+	pooler: "Hyperdrive" | "Pooled",
+	call: Call
+): Effect.Effect<ColdCallRun> =>
+	Effect.gen(function* () {
+		const events: Array<string> = []
+		let acquires = 0
+		let probeStatements = 0
+		let probeReads = 0
+		const answer = (sent: Sent): Promise<StatementOutcome> => {
+			if (sent.name === "s_probe_read" || sent.name === "s_probe_bump") {
+				probeStatements += 1
+				events.push("probe")
+				if (sent.name === "s_probe_read") {
+					probeReads += 1
+					return promised({ tag: "Ok", command: "SELECT", rows: [[String(probeReads)]] })
+				}
+				return promised({ tag: "Ok", command: "SELECT", rows: [["1"]] })
+			}
+			if (sent.name === "s_handshake") {
+				events.push("handshake")
+				return promised(ordinary(sent))
+			}
+			if (sent.name === "s_lease") {
+				events.push("lease")
+			}
+			if (sent.name === "" && sent.text === "COMMIT") {
+				events.push("commit")
+			}
+			return promised(ordinary(sent))
+		}
+		const acquireLease: Effect.Effect<Lease> = Effect.sync(() => {
+			acquires += 1
+			events.push("acquire")
+			return {
+				origin: "Fresh" as const,
+				connection: {
+					statement: (name, text) => answer({ name, text }),
+					utility: (text) => answer({ name: "", text }),
+					copyIn: () => Effect.void,
+					key: { tag: "Pooled" as const }
+				},
+				release: (how) =>
+					Effect.sync(() => {
+						events.push(`release:${how}`)
+					})
+			}
+		})
+		const loginWithVerifier: Login<"web", { readonly author: typeof author }> = {
+			...login,
+			verifier: {
+				...login.verifier,
+				cases: [
+					{
+						statement: "s_titles",
+						prepare: "PREPARE v_titles AS SELECT 1",
+						explain: { On: "EXPLAIN SELECT 1", Off: "EXPLAIN SELECT 1" },
+						deallocate: "DEALLOCATE v_titles",
+						verdictOf: () => ({ tag: "Agrees" as const })
+					}
+				]
+			}
+		}
+		const session: Session = {
+			login: loginWithVerifier,
+			transport: {
+				mode: { tag: pooler },
+				acquire: acquireLease,
+				acquireFresh: acquireLease,
+				background: () =>
+					Effect.sync(() => {
+						events.push("verify")
+					}),
+				deploymentId: "d_cold"
+			},
+			state:
+				scope === "PerRequest"
+					? { scope: "PerRequest", facts: { tag: "Unknown" } }
+					: { scope: "Shared", facts: { tag: "Unknown" } }
+		}
+		const who = principal(author, { sub: "user_1" })
+		const effect: Effect.Effect<
+			unknown,
+			WriteError<AlignKeys>,
+			QueryDb<"web"> | Deadline
+		> = call === "read"
+			? read(titles, { standard: "S.1" }, who)
+			: write(align, { item: "i_1" }, who)
+		const exit = yield* effect.pipe(
+			Deadline.within(Duration.millis(deadlineMillis)),
+			Effect.provideService(QueryDb.of("web"), session),
+			Effect.exit
+		)
+		return {
+			outcome: outcomeOfExit(exit),
+			acquires,
+			probeStatements,
+			events
+		}
+	}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped)

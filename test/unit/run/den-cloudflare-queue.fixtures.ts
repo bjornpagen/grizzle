@@ -644,6 +644,7 @@ export const cloudflareDbFlowLayerWorksWithDenWorkerConsumer = (
 		const { ctx } = fakeCtx()
 		const request = {
 			connectionString: "postgres://localhost/test",
+			pooler: "Hyperdrive" as const,
 			waitUntil: (p: Promise<unknown>) => ctx.waitUntil(p)
 		}
 		if (mode === "load-bearing login dies") {
@@ -709,6 +710,7 @@ export const cloudflareDbFlowLayerWorksWithDenWorkerConsumer = (
 			(env: { readonly HYPERDRIVE: { readonly connectionString: string } }, invocationCtx) =>
 				CloudflareDb.flowLayer(isolate, {
 					connectionString: env.HYPERDRIVE.connectionString,
+					pooler: "Hyperdrive",
 					waitUntil: (p) => invocationCtx.waitUntil(p)
 				})
 		)

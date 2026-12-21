@@ -516,15 +516,23 @@ export interface CloudflareIsolate<L extends string> {
 	readonly state: SessionState
 }
 
-/** One request's part: the caching-disabled Hyperdrive binding's connection string and the request's `waitUntil`. */
+/**
+ * Which pooler sits between a Cloudflare Worker and PostgreSQL: `Hyperdrive` (Cloudflare Hyperdrive, which must pass
+ * the cold-isolate cache probe proving `--caching-disabled`) or `Pooled` (a direct non-caching transaction pooler such
+ * as PlanetScale's port-6432 PgBouncer, which skips the Hyperdrive cache probe).
+ */
+export type CloudflarePooler = "Hyperdrive" | "Pooled"
+
+/** One request's part: the pooler's connection string, which pooler it reaches, and the request's `waitUntil`. */
 export interface CloudflareRequest {
 	readonly connectionString: string
+	readonly pooler: CloudflarePooler
 	readonly waitUntil: (promise: Promise<unknown>) => void
 }
 
 /**
- * A Worker over Hyperdrive: QueryDb only, each call's session a pg.Client of its own over the binding, leased from the
- * login's budget like any other (an isolate freezes between requests, so it keeps none).
+ * A Worker over a transaction pooler (`Hyperdrive` or direct `Pooled`): QueryDb only, each call's session a pg.Client
+ * of its own, leased from the login's budget like any other (an isolate freezes between requests, so it keeps none).
  */
 export const CloudflareDb = Object.freeze({
 	/** The isolate's lasting part, made once at the top of the module. */
@@ -556,7 +564,7 @@ export const CloudflareDb = Object.freeze({
 		return {
 			login: isolate.login,
 			transport: {
-				mode: { tag: "Hyperdrive" },
+				mode: { tag: request.pooler },
 				acquire,
 				acquireFresh: acquire,
 				background: backgroundOf(host),

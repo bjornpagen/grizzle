@@ -299,8 +299,12 @@ reads one row of these columns, in this order:
 
 A server breaking a "must" is refused (`Unavailable`, phase `handshake`, naming the setting). `mode` differing from
 `recorded` is logged as the typed warning `PlanAdviceModeChanged { recorded, server }` and starts the verifier; it
-never refuses a call. On Hyperdrive the isolate also runs `cacheProbe` (read, bump, read, in autocommit): the same
-answer twice means the binding caches, and the isolate is refused (`Unavailable`, phase `connect`).
+never refuses a call. On `Hyperdrive` the isolate also runs `cacheProbe` (read, bump, read, in autocommit): the same
+answer twice means the binding caches, and the isolate is refused (`Unavailable`, phase `connect`); on `Pooled` (a
+direct non-caching transaction pooler such as PlanetScale's port-6432 PgBouncer), `cacheProbe` is omitted. A cold
+read, page, snapshot or write runs the handshake and its own transaction on one leased connection and schedules any
+background verifier pass after the call finishes so cold startup neither opens a second connection nor competes with
+the first call.
 
 ### Verifier, lease and fence
 
@@ -362,8 +366,8 @@ R.Deadline.within(duration)(effect)          // every call runs under a deadline
 Each deployment's layer provides the services it has: `R.NodeDb.layer({ login, reach, credential, host, deploymentId })`
 (`QueryDb` in pipeline mode, `CopyDb` out of it, each call's session leased from the login's connection limit and
 ended or handed to a waiting call of the instance when the call ends; `host` is `LongLived`, background work a
-detached fiber, or `Freezable` with its platform's `waitUntil`), and `R.CloudflareDb.layer(isolate, { connectionString, waitUntil })` with
-`isolate = R.CloudflareDb.isolate(login, deploymentId)` made once at the top of the module (a `pg.Client` per lease over a
-caching-disabled Hyperdrive binding, `nodejs_compat`: `QueryDb` only, so a `load` there fails to typecheck), and
+detached fiber, or `Freezable` with its platform's `waitUntil`), and `R.CloudflareDb.layer(isolate, { connectionString, pooler, waitUntil })` with
+`isolate = R.CloudflareDb.isolate(login, deploymentId)` made once at the top of the module (a `pg.Client` per lease over
+`pooler: "Hyperdrive"` or direct `pooler: "Pooled"`, `nodejs_compat`: `QueryDb` only, so a `load` there fails to typecheck), and
 `R.LiveLeader.layer({ login, connection })` for a long-lived process that runs live reads (`LiveDb`; the connection's
 role holds REPLICATION).

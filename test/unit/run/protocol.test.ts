@@ -23,6 +23,7 @@ import { failureOf } from "#run/pg.ts"
 import {
 	deadlineMillis,
 	login,
+	runColdCall,
 	runNodeErrnoWrite,
 	runUnserved,
 	runPostCommitLoad,
@@ -125,7 +126,7 @@ export const everyCallEndsAsTheContractStatesInProtocolOrderItsClientCleanOnlyAf
 					"one pipeline: BEGIN, the call gate, the prologue, the statement, COMMIT"
 				)
 				assert.equal(
-					record.releases[1] ?? "none",
+					record.releases[0] ?? "none",
 					outcome.tag === "Value" ? "clean" : "destroy",
 					"the call's client goes back clean only after a success"
 				)
@@ -239,9 +240,9 @@ export const aLeaseTheInstallationRefusesAtTheHandshakeIsStaleWithTheDiagnosis =
 			{
 				file: "packages/run/src/run.ts",
 				original:
-					'\t\tEffect.catchTag("NotAnswered", (e) =>\n\t\t\tdiagnose(\n\t\t\t\tsession,\n\t\t\t\te.ran.tag === "Failed"\n\t\t\t\t\t? Option.getOrElse(suspicionOf(session, e.ran.failure), (): Suspicion => ({\n\t\t\t\t\t\t\ttag: "Fenced"\n\t\t\t\t\t\t}))\n\t\t\t\t\t: { tag: "Fenced" }\n\t\t\t)\n\t\t)\n',
+					'const diagnoseHandshake = (\n\tsession: Session,\n\te: HandshakeNotAnswered\n): Effect.Effect<never, Stale | EngineFault | Unavailable, Deadline> =>\n\tdiagnose(\n\t\tsession,\n\t\te.ran.tag === "Failed"\n\t\t\t? Option.getOrElse(suspicionOf(session, e.ran.failure), (): Suspicion => ({\n\t\t\t\t\ttag: "Fenced"\n\t\t\t\t}))\n\t\t\t: { tag: "Fenced" }\n\t)',
 				replacement:
-					'\t\tEffect.catchTag("NotAnswered", () => Effect.fail(unavailable("handshake", "the lease was refused")))\n',
+					'const diagnoseHandshake = (\n\t_session: Session,\n\t_e: HandshakeNotAnswered\n): Effect.Effect<never, Stale | EngineFault | Unavailable, Deadline> =>\n\tEffect.fail(unavailable("handshake", "the lease was refused"))',
 				why: "A lease the installation refuses reads as an unavailable server, never as the stale binding it is."
 			}
 		]
@@ -290,8 +291,8 @@ export const aFollowerWaitingOnAnotherCallsHandshakeEndsAtItsOwnDeadline = prope
 			{
 				file: "packages/run/src/run.ts",
 				original:
-					'\t\t\t\treturn waitWithin(\n\t\t\t\t\tDeferred.await(learned.answer),\n\t\t\t\t\t"the handshake did not finish by the deadline"\n\t\t\t\t)',
-				replacement: "\t\t\t\treturn Deferred.await(learned.answer)",
+					'\twaitWithin(Deferred.await(answer), "the handshake did not finish by the deadline")',
+				replacement: "\tDeferred.await(answer)",
 				why: "A follower waits on another call's handshake past its own deadline, until the leader's ends."
 			}
 		]
@@ -824,3 +825,71 @@ export const programMembershipPrecedesAnyDatabaseWork = property.exhaust(
 		kills: []
 	}
 )
+
+/**
+ * A cold read or write runs its handshake and its own transaction on one leased connection (never opening a second
+ * session), skips the Hyperdrive cache probe on direct `Pooled` poolers while still probing `Hyperdrive`, and schedules
+ * the background plan verifier strictly after the call finishes and releases its lease.
+ */
+export const aColdCallReusesItsHandshakeLeaseSkipsCacheProbeWhenPooledAndDefersVerifier =
+	property.exhaust(
+		finite((source) => ({
+			scope: source.draw(element(["PerRequest", "Shared"] as const)),
+			pooler: source.draw(element(["Hyperdrive", "Pooled"] as const)),
+			call: source.draw(element(["read", "write"] as const))
+		})),
+		{
+			needs: {},
+			situations: [],
+			check:
+				() =>
+				({ scope, pooler, call }) =>
+					Effect.gen(function* () {
+						const run = yield* runColdCall(scope, pooler, call)
+						assert.equal(run.outcome.tag, "Value", "cold call succeeds")
+						assert.equal(
+							run.acquires,
+							1,
+							"cold call reuses its handshake lease instead of opening a second connection"
+						)
+						assert.equal(
+							run.probeStatements,
+							pooler === "Hyperdrive" ? 3 : 0,
+							"Hyperdrive runs cacheProbe (read, bump, read); direct Pooled skips it"
+						)
+						const commitAt = Arr.findFirstIndex(run.events, (e) => e === "commit")
+						const releaseAt = Arr.findFirstIndex(run.events, (e) => e === "release:clean")
+						const verifyAt = Arr.findFirstIndex(run.events, (e) => e === "verify")
+						assert.ok(
+							commitAt._tag === "Some" &&
+								releaseAt._tag === "Some" &&
+								verifyAt._tag === "Some" &&
+								verifyAt.value > commitAt.value &&
+								verifyAt.value > releaseAt.value,
+							`background verifier runs strictly after commit and lease release (${Arr.join(run.events, " -> ")})`
+						)
+					}),
+			oracle: {
+				kind: "specification",
+				name: "docs/generated-module.md Handshake: single-lease cold call, Hyperdrive-only cache probe, and post-call deferred verifier"
+			},
+			box: "all 8 combinations of (scope: PerRequest | Shared, pooler: Hyperdrive | Pooled, call: read | write)",
+			kept: [],
+			kills: [
+				{
+					file: "packages/run/src/run.ts",
+					original: 'if (session.transport.mode.tag === "Hyperdrive") {',
+					replacement: 'if (session.transport.mode.tag !== "Direct") {',
+					why: "Direct Pooled connections (such as PlanetScale port-6432 PgBouncer) run the Hyperdrive cache probe and contend on the cache_probe row."
+				},
+				{
+					file: "packages/run/src/run.ts",
+					original:
+						'const scheduleDeferredVerify = (session: Session, pending: DeferredVerify): Effect.Effect<void> =>\n\tpending.tag === "Run" ? session.transport.background(verify(session, pending.mode)) : Effect.void',
+					replacement:
+						"const scheduleDeferredVerify = (_session: Session, _pending: DeferredVerify): Effect.Effect<void> =>\n\tEffect.void",
+					why: "The deferred background plan verifier never runs after a cold call completes."
+				}
+			]
+		}
+	)

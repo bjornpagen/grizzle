@@ -28,11 +28,13 @@ export interface Lease {
 
 /**
  * How a deployment reaches PostgreSQL. `Direct`: by connections it opens itself, to the server, so it can cancel a
- * session by a CancelRequest naming its BackendKeyData; `Hyperdrive`: through Cloudflare's pooler, where only the
- * server's own timeouts end a statement.
+ * session by a CancelRequest naming its BackendKeyData; `Pooled`: through a non-caching transaction pooler (such as
+ * PlanetScale's port-6432 PgBouncer), which omits BackendKeyData and never caches reads; `Hyperdrive`: through
+ * Cloudflare's pooler, which omits BackendKeyData and runs the cache probe (`--caching-disabled`) on each cold isolate.
  */
 export type Reach =
 	| { readonly tag: "Direct"; readonly cancel: (key: BackendKey) => Effect.Effect<void> }
+	| { readonly tag: "Pooled" }
 	| { readonly tag: "Hyperdrive" }
 
 /** A deployment's way to PostgreSQL. */
