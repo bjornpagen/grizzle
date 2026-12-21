@@ -2175,19 +2175,19 @@ mutual
   hasUnionOrLateralStmt (MkSelectStmt ctes (BodySingle core) _ _ _) = hasUnionOrLateralCtes ctes || hasUnionOrLateralCore core
   hasUnionOrLateralStmt (MkSelectStmt _ (BodyUnion _ _ _) _ _ _) = True
 
-  requiredUnnestFrom : List (String, List (Fin p)) -> FromItem p -> List (Fin p)
+  requiredUnnestFrom : List (SqlIdent, List (Fin p)) -> FromItem p -> List (Fin p)
   requiredUnnestFrom _ (FromUnnest (EParam k ::: []) _ _) = [k]
   requiredUnnestFrom cteMap (FromJoin (InnerJoin _) l r) = requiredUnnestFrom cteMap l ++ requiredUnnestFrom cteMap r
   requiredUnnestFrom cteMap (FromJoin CrossJoin l r) = requiredUnnestFrom cteMap l ++ requiredUnnestFrom cteMap r
   requiredUnnestFrom _ (FromSubquery _ s _) = requiredUnnestStmt s
-  requiredUnnestFrom cteMap (FromCte name _) = lookupCte (identText name) cteMap
+  requiredUnnestFrom cteMap (FromCte name _) = lookupCte name cteMap
   requiredUnnestFrom _ _ = []
 
-  lookupCte : String -> List (String, List (Fin p)) -> List (Fin p)
+  lookupCte : SqlIdent -> List (SqlIdent, List (Fin p)) -> List (Fin p)
   lookupCte _ [] = []
-  lookupCte target ((n, ks) :: rest) = if n == target then ks else lookupCte target rest
+  lookupCte target ((n, ks) :: rest) = if identText n == identText target then ks else lookupCte target rest
 
-  requiredUnnestFroms : List (String, List (Fin p)) -> List (FromItem p) -> List (Fin p)
+  requiredUnnestFroms : List (SqlIdent, List (Fin p)) -> List (FromItem p) -> List (Fin p)
   requiredUnnestFroms _ [] = []
   requiredUnnestFroms cteMap (x :: xs) = requiredUnnestFrom cteMap x ++ requiredUnnestFroms cteMap xs
 
@@ -2228,18 +2228,18 @@ mutual
   noAggItems : List1 (SelectItem p) -> Bool
   noAggItems (x ::: xs) = noAggItem x && noAggItemList xs
 
-  requiredUnnestCore : List (String, List (Fin p)) -> SelectCore p -> List (Fin p)
+  requiredUnnestCore : List (SqlIdent, List (Fin p)) -> SelectCore p -> List (Fin p)
   requiredUnnestCore cteMap (MkSelectCore _ items from _ [] NoHaving) =
     if noAggItems items then requiredUnnestFroms cteMap from else []
   requiredUnnestCore _ (MkSelectCore _ _ _ _ [] (HavingExpr _)) = []
   requiredUnnestCore cteMap (MkSelectCore _ _ from _ (_ :: _) _) = requiredUnnestFroms cteMap from
 
-  requiredUnnestCtes : List (Cte p) -> List (String, List (Fin p))
+  requiredUnnestCtes : List (Cte p) -> List (SqlIdent, List (Fin p))
   requiredUnnestCtes [] = []
-  requiredUnnestCtes (MkCte n _ _ (BodySelect s) :: rest) = (identText n, requiredUnnestStmt s) :: requiredUnnestCtes rest
+  requiredUnnestCtes (MkCte n _ _ (BodySelect s) :: rest) = (n, requiredUnnestStmt s) :: requiredUnnestCtes rest
   requiredUnnestCtes (_ :: rest) = requiredUnnestCtes rest
 
-  requiredUnnestArms : List (String, List (Fin p)) -> List (Fin p) -> List (SelectCore p) -> List (Fin p)
+  requiredUnnestArms : List (SqlIdent, List (Fin p)) -> List (Fin p) -> List (SelectCore p) -> List (Fin p)
   requiredUnnestArms _ acc [] = acc
   requiredUnnestArms cteMap acc (arm :: rest) =
     let armKs = requiredUnnestCore cteMap arm in

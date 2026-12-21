@@ -11,6 +11,7 @@
  * is stated: no default stands for an absent one.
  */
 
+import { recordAs } from "#schema/claim.ts"
 import type * as D from "#schema/desc.ts"
 import * as g from "#schema/index.ts"
 import type {
@@ -85,9 +86,6 @@ const ownReads = (
 		what
 	)
 
-// ---------------------------------------------------------------------------------------------------------------
-// Attribute types
-
 /** A literal union of values, which den turns into an enumeration: its tag holds the values, so each union is its own type. */
 export interface Values<Vs extends D.NonEmpty<string>> {
 	readonly ty: ValuesTy<Vs>
@@ -117,7 +115,7 @@ const anyText: D.Type = { kind: "text", patterns: [], bytes: { kind: "unbounded"
 
 /** `den.values("fast", "slow")`: a den attribute's type that is one of these values. */
 export const values = <const Vs extends D.NonEmpty<string>>(...vs: Vs): Values<Vs> => {
-	const ty: ValuesTy<Vs> = ["enum", `values ${vs.join("|")}` as `values ${Joined<Vs>}`, "unordered"]
+	const ty: ValuesTy<Vs> = recordAs<ValuesTy<Vs>>(["enum", `values ${vs.join("|")}`, "unordered"])
 	return {
 		ty,
 		values: vs,
@@ -147,9 +145,6 @@ const flowAttributes = (attributes: Attributes): ReadonlyArray<Part<D.FlowAttrib
 		const ft = flowType(t)
 		return part(ft.refusals, (l) => ({ name, type: ft.lower(l) }))
 	})
-
-// ---------------------------------------------------------------------------------------------------------------
-// Payloads
 
 /** How a payload attribute lowers, given the name its payload gives it. */
 type AttributeLowering = (name: string, span: SourceSpan) => Part<D.PayloadAttribute>
@@ -297,8 +292,9 @@ export const payload = <const A extends Specs>(attributes: A): Payload<A> => {
 }
 
 /** The empty payload. */
-export const nothing: Payload<Record<never, never>> = {
-	attributes: {},
+const emptyAttributes = {}
+export const nothing: Payload<typeof emptyAttributes> = {
+	attributes: emptyAttributes,
 	refusals: [],
 	lower: () => ({ attributes: [] })
 }
@@ -307,9 +303,6 @@ export type ErrorOf = Part<D.ErrorPayload>
 export const never: ErrorOf = part([], () => ({ kind: "never" }))
 export const errors = <A extends Specs>(p: Payload<A>): ErrorOf =>
 	part(p.refusals, (l) => ({ kind: "payload", payload: p.lower(l) }))
-
-// ---------------------------------------------------------------------------------------------------------------
-// Handles
 
 /** Where a handle reads: a context's input or output, a sequence's element, or the matched arm. */
 export type Side = "input" | "output"
@@ -400,12 +393,8 @@ const leavesOf = <A extends Attributes, O extends "input" | "element" | "arm">(
  * built from the declaration's own keys, are asserted to be the mapped type's).
  */
 const recordOf = <R>(entries: ReadonlyArray<readonly [string, unknown]>): R => {
-	const record: unknown = Object.fromEntries(entries)
-	return record as R
+	return recordAs<R>(Object.fromEntries(entries))
 }
-
-// ---------------------------------------------------------------------------------------------------------------
-// Arguments
 
 /** The argument binding an attribute declared `S`: a term of its type, or a whole attribute of the same declaration. */
 export type ArgOf<S extends AttributeSpec> =
@@ -442,9 +431,6 @@ const argumentsOf = (
 
 const without = (reads: ReadonlyArray<object>, own: object): ReadonlyArray<object> =>
 	reads.filter((c) => c !== own)
-
-// ---------------------------------------------------------------------------------------------------------------
-// Task members read from the input
 
 export const untilSettled: D.Again = { kind: "untilSettled" }
 export const once: D.Again = { kind: "once" }
@@ -497,7 +483,7 @@ export const rowsOf = <
 	const span = here()
 	const own = {}
 	const spec: SequenceOf<FlowTypeOf> | SequenceOfTuples<Attributes> = sequence.spec
-	const element: unknown =
+	const element =
 		spec.kind === "sequence"
 			? attrOf(spec.ty, { kind: "element" }, "element", "element", own)
 			: leavesOf(
@@ -506,7 +492,7 @@ export const rowsOf = <
 					(attribute) => ({ kind: "elementAttribute", attribute }),
 					own
 				)
-	const tuple = row(element as ElementOf<S>)
+	const tuple = row(recordAs<ElementOf<S>>(element))
 	const args = argumentsOf(tuple, span, `the rows of ${sequence.attribute}`)
 	return {
 		row: (tys) => tys,
@@ -559,8 +545,10 @@ export const read = <P extends ParamSpecs, B extends SnapshotBodies>(
 	query: QueryProgram<P> | SnapshotProgram<P, B>,
 	bind: ReadArgs<P>
 ): Reading<D.FlowRead> => {
-	// ReadArgs<P> maps each parameter to a term or rows, which TypeScript cannot read back from the deferred mapped type.
-	const entries = Object.entries(bind as Readonly<Record<string, Expr<Ty, never> | AnyRows>>)
+	/** ReadArgs<P> maps each parameter to a term or rows, which TypeScript cannot read back from the deferred mapped type. */
+	const entries = Object.entries(
+		recordAs<Readonly<Record<string, Expr<Ty, never> | AnyRows>>>(bind)
+	)
 	const scalars = Object.fromEntries(
 		entries.flatMap(([k, v]) => (isRows(v) ? [] : [[k, v] as const]))
 	)
@@ -709,9 +697,6 @@ export const resource = (name: string, seats: number): Resource => {
 
 export const pauseHandle = (name: string): PauseHandle => ({ usable: "pauseHandle", name })
 
-// ---------------------------------------------------------------------------------------------------------------
-// Spawns
-
 /** A spawn's shape: one spawn, one per element of a sequence, or the spawns of a tagged output's arm. */
 export type Shape = "one" | "each" | "byArm"
 
@@ -779,7 +764,7 @@ export const each = <
 ): Spawn<T, "each"> => {
 	const own = {}
 	const spec: SequenceOf<FlowTypeOf> | SequenceOfTuples<Attributes> = sequence.spec
-	const element: unknown =
+	const element =
 		spec.kind === "sequence"
 			? attrOf(spec.ty, { kind: "element" }, "element", "element", own)
 			: leavesOf(
@@ -788,7 +773,7 @@ export const each = <
 					(attribute) => ({ kind: "elementAttribute", attribute }),
 					own
 				)
-	const one = spawn(element as ElementOf<S>)
+	const one = spawn(recordAs<ElementOf<S>>(element))
 	return {
 		targets: [one.target],
 		shape: "each",
@@ -873,9 +858,6 @@ export const byArm = <Arms extends Readonly<Record<string, Attributes>>, T exten
 		)
 	}
 }
-
-// ---------------------------------------------------------------------------------------------------------------
-// Tasks and task groups
 
 /** A task kind: every member of its declaration stated, those read from its input callbacks given its handles. */
 export interface TaskDeclaration<I extends Specs, O extends Specs> {
@@ -974,13 +956,13 @@ export type StartOf<I extends Specs> = (
 ) => ReadonlyArray<Spawn<string, "one" | "each">>
 
 const startOf = <I extends Specs>(
-	payload: Payload<I>,
+	taskPayload: Payload<I>,
 	start: StartOf<I>,
 	span: SourceSpan,
 	what: string
 ): Reading<ReadonlyArray<D.Spawn>> => {
 	const own = {}
-	const spawns = start(handlesOf(payload.attributes, "input", own))
+	const spawns = start(handlesOf(taskPayload.attributes, "input", own))
 	return reading([], [...all(spawns), ...ownReads(spawns, [own], span, what)], (l) =>
 		spawns.map((s) => s.lower(l))
 	)
@@ -1021,9 +1003,6 @@ export const group = <const N extends string, I extends Specs, O extends Specs>(
 	}
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Roots
-
 /** A cron schedule (UTC): each field every value, or the listed ones. */
 export const every: D.CronField = { kind: "every" }
 export const at = (first: number, ...rest: ReadonlyArray<number>): D.CronField => ({
@@ -1038,7 +1017,8 @@ export interface ScheduleKey extends Attributes {
 }
 
 /** A root's input given whole by its caller: its key is its input. */
-export type Given = "given"
+const givenKey = "given"
+export type Given = typeof givenKey
 
 /**
  * How a root starts: its trigger and its source, together, so a scheduled root is always derived from its
@@ -1059,7 +1039,7 @@ export interface SourceOf<K extends Given | Attributes> {
 }
 
 export const given: SourceOf<Given> = {
-	key: { kind: "given" },
+	key: { kind: givenKey },
 	source: part([], () => ({ kind: "given" }))
 }
 
@@ -1233,7 +1213,7 @@ export type Requests<H extends Heading> = Target<never, H, "insertOnly">
 /** Each sequence attribute of a given root's input, by name, its request sequence relation; a derived root's none. */
 export type RequestsOf<I extends Specs, K extends Given | Attributes> = K extends Given
 	? { readonly [X in SequenceNames<I>]: Requests<SequenceHeading<I[X]>> }
-	: Readonly<Record<never, never>>
+	: typeof emptyAttributes
 
 /** The one builder of a request relation: its heading, and the target it is written and read as. */
 const requestRelation = <H extends Heading>(
@@ -1342,7 +1322,7 @@ export const root = <
 	const start = startOf(r.input, r.start, span, `root ${name}'s start`)
 	const finish = finishOf(r.finish)
 	const own = {}
-	const keyHandles: unknown =
+	const keyHandles =
 		r.entry.key.kind === "given"
 			? handlesOf(r.input.attributes, "input", own)
 			: leavesOf(
@@ -1351,7 +1331,7 @@ export const root = <
 					(attribute) => ({ kind: "input", attribute }),
 					own
 				)
-	const exclusive = r.exclusive(keyHandles as KeyOf<K, I>)
+	const exclusive = r.exclusive(recordAs<KeyOf<K, I>>(keyHandles))
 	const self: RootKind<N, I, K> = {
 		name,
 		request: {
@@ -1391,9 +1371,6 @@ export const root = <
 	}
 	return self
 }
-
-// ---------------------------------------------------------------------------------------------------------------
-// Edges and flows
 
 /** An edge: what a finished `from` task or task group spawns of `to`, from `from`'s input and output. */
 export const edge = <

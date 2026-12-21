@@ -200,28 +200,28 @@ dedupStmts = go []
       let n = stmtName s in
       if elem n seen then go seen ss else s :: go (n :: seen) ss
 
-dummyTextForBuiltin : BuiltinType -> Maybe String
-dummyTextForBuiltin TBool = Just "false"
-dummyTextForBuiltin TInt2 = Just "0"
-dummyTextForBuiltin TInt4 = Just "0"
-dummyTextForBuiltin TInt8 = Just "0"
-dummyTextForBuiltin TFloat4 = Just "0"
-dummyTextForBuiltin TFloat8 = Just "0"
-dummyTextForBuiltin TNumeric = Just "0"
-dummyTextForBuiltin TMoney = Just "0"
-dummyTextForBuiltin TXid8 = Just "0"
-dummyTextForBuiltin TText = Just ""
-dummyTextForBuiltin TBytea = Just "\\x"
-dummyTextForBuiltin TUuid = Just "00000000-0000-0000-0000-000000000000"
-dummyTextForBuiltin TDate = Just "2000-01-01"
-dummyTextForBuiltin TTime = Just "00:00:00"
-dummyTextForBuiltin TTimestamp = Just "2000-01-01 00:00:00"
-dummyTextForBuiltin TTimestamptz = Just "2000-01-01 00:00:00+00"
-dummyTextForBuiltin TInterval = Just "0"
-dummyTextForBuiltin TJson = Just "{}"
-dummyTextForBuiltin TJsonb = Just "{}"
-dummyTextForBuiltin TInet = Just "0.0.0.0/32"
-dummyTextForBuiltin TCidr = Just "0.0.0.0/32"
+dummyTextForBuiltin : BuiltinType -> Maybe PgText
+dummyTextForBuiltin TBool = Just (pgText "false")
+dummyTextForBuiltin TInt2 = Just (pgText "0")
+dummyTextForBuiltin TInt4 = Just (pgText "0")
+dummyTextForBuiltin TInt8 = Just (pgText "0")
+dummyTextForBuiltin TFloat4 = Just (pgText "0")
+dummyTextForBuiltin TFloat8 = Just (pgText "0")
+dummyTextForBuiltin TNumeric = Just (pgText "0")
+dummyTextForBuiltin TMoney = Just (pgText "0")
+dummyTextForBuiltin TXid8 = Just (pgText "0")
+dummyTextForBuiltin TText = Just (pgText "")
+dummyTextForBuiltin TBytea = Just (pgText "\\x")
+dummyTextForBuiltin TUuid = Just (pgText "00000000-0000-0000-0000-000000000000")
+dummyTextForBuiltin TDate = Just (pgText "2000-01-01")
+dummyTextForBuiltin TTime = Just (pgText "00:00:00")
+dummyTextForBuiltin TTimestamp = Just (pgText "2000-01-01 00:00:00")
+dummyTextForBuiltin TTimestamptz = Just (pgText "2000-01-01 00:00:00+00")
+dummyTextForBuiltin TInterval = Just (pgText "0")
+dummyTextForBuiltin TJson = Just (pgText "{}")
+dummyTextForBuiltin TJsonb = Just (pgText "{}")
+dummyTextForBuiltin TInet = Just (pgText "0.0.0.0/32")
+dummyTextForBuiltin TCidr = Just (pgText "0.0.0.0/32")
 dummyTextForBuiltin _ = Nothing
 
 isTrivialCheck : NamedCheck -> Bool
@@ -248,24 +248,28 @@ isByteLenOrTrivial : NamedCheck -> Bool
 isByteLenOrTrivial (MkNamedCheck _ (ByteLengthCheck _)) = True
 isByteLenOrTrivial c = isTrivialCheck c
 
-dummyTextOf : List DomainObj -> Nat -> SqlType -> Maybe String
-dummyTextOf _ _ (TyBuiltin b) = dummyTextForBuiltin b
-dummyTextOf _ _ (TyNumeric _ _) = Just "0"
+checkedDummy : TextLit -> Maybe SqlLit
+checkedDummy (IsTextLit l) = Just l
+checkedDummy TextHasNul = Nothing
+
+dummyOf : SqlType -> List DomainObj -> Nat -> SqlType -> Maybe SqlLit
+dummyOf target _ _ (TyBuiltin b) = map (LitTyped target) (dummyTextForBuiltin b)
+dummyOf target _ _ (TyNumeric _ _) = Just (LitTyped target (pgText "0"))
 -- Non-zero unit basis vector `[1,0,...]` so the verifier's dummy literal satisfies `NonZeroVectors`
 -- (`CHECK ((v <=> v) < 1::float8)`) and never evaluates cosine distance on a zero vector.
-dummyTextOf _ _ (TyVector d) = case cast {to = Nat} d of
+dummyOf target _ _ (TyVector d) = case cast {to = Nat} d of
   Z => Nothing
-  S n => Just ("[" ++ joinBy "," ("1" :: Data.List.replicate n "0") ++ "]")
-dummyTextOf _ _ (TyArray _) = Just "{}"
-dummyTextOf _ Z (TyNamed _) = Nothing
-dummyTextOf doms (S fuel) (TyNamed q) = case findFirst (\d => d.name == q) doms of
+  S n => checkedDummy (typedLit target ("[" ++ joinBy "," ("1" :: Data.List.replicate n "0") ++ "]"))
+dummyOf target _ _ (TyArray _) = Just (LitTyped target (pgText "{}"))
+dummyOf target _ Z (TyNamed _) = Nothing
+dummyOf target doms (S fuel) (TyNamed q) = case findFirst (\d => d.name == q) doms of
   Missing => Nothing
   Found d =>
-    if all isTrivialCheck d.checks then dummyTextOf doms fuel d.base
+    if all isTrivialCheck d.checks then dummyOf target doms fuel d.base
     else case (all isEnumOrTrivial d.checks, enumCodeOf d.checks) of
-      (True, Just c) => Just (show c)
+      (True, Just c) => checkedDummy (typedLit target (show c))
       _ => case (d.base, all isByteLenOrTrivial d.checks, exactBytesOf d.checks) of
-        (TyBuiltin TBytea, True, Just n) => Just ("\\x" ++ pack (Data.List.replicate (2 * n) '0'))
+        (TyBuiltin TBytea, True, Just n) => checkedDummy (typedLit target ("\\x" ++ pack (Data.List.replicate (2 * n) '0')))
         _ => Nothing
 
 dummyLit : List DomainObj -> SqlType -> Maybe SqlLit
@@ -278,11 +282,7 @@ dummyLit _ (TyBuiltin TText) = Just (LitText (pgText ""))
 dummyLit _ (TyBuiltin TBytea) = Just (LitBytes emptyBytes)
 dummyLit _ (TyBuiltin TNumeric) = Just (LitNumeric False 0 0)
 dummyLit _ (TyNumeric _ _) = Just (LitNumeric False 0 0)
-dummyLit doms t = case dummyTextOf doms (length doms) t of
-  Nothing => Nothing
-  Just s => case typedLit t s of
-    IsTextLit l => Just l
-    TextHasNul => Nothing
+dummyLit doms t = dummyOf t doms (length doms) t
 
 scanJson : AdviceItem -> Maybe Json
 scanJson (IndexScanItem (MkAdviceTarget _ Outermost) ix) =

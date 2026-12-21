@@ -508,7 +508,7 @@ normalizeLegacyPsqlLogin v = v
 normalizeLegacySchema : Json -> Json
 normalizeLegacySchema (JObject ms) = JObject (map patch ms)
   where
-    patch : (String, Json) -> (String, Json)
+    patch : JsonMember -> JsonMember
     patch ("psqlLogins", JArray xs) = ("psqlLogins", JArray (map normalizeLegacyPsqlLogin xs))
     patch kv = kv
 normalizeLegacySchema v = v
@@ -516,7 +516,7 @@ normalizeLegacySchema v = v
 normalizeLegacyDesc : Json -> Json
 normalizeLegacyDesc (JObject ms) = JObject (map patch ms)
   where
-    patch : (String, Json) -> (String, Json)
+    patch : JsonMember -> JsonMember
     patch ("schemas", JArray xs) = ("schemas", JArray (map normalizeLegacySchema xs))
     patch kv = kv
 normalizeLegacyDesc v = v

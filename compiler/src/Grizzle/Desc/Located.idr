@@ -508,18 +508,6 @@ valueBooleanValue = shapeStep (knotShape KValue)
   (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmHere MHere)
 
 export
-typedValueType : {t : TypeDesc} -> {x : String} -> At (ValueTyped t x) -> At t
-typedValueType = shapeStep (knotShape KValue)
-  (There $ There $ There $ There $ Here [x, t])
-  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmLast $ MKind $ MThere MHere)
-
-export
-typedValueText : {t : TypeDesc} -> {x : String} -> At (ValueTyped t x) -> At x
-typedValueText = shapeStep (knotShape KValue)
-  (There $ There $ There $ There $ Here [x, t])
-  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmLast $ MKind MHere)
-
-export
 attributeAtom : {a : SafeNat} -> {n : Name} -> At (ExprAttribute a n) -> At a
 attributeAtom = shapeStep (knotShape KExpr) (Here [a, n]) (InArm (ArmHere MHere))
 

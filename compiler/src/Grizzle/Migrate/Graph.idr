@@ -96,9 +96,9 @@ isPublishedSchema s =
     Found (PublishedSchema _) => True
     _ => False
 
-contentIn : Space -> String -> Bool
+contentIn : Space -> CatalogName -> Bool
 contentIn sp n =
-  case parse sp n of
+  case parse sp (catalogText n) of
     Found o => isContentAddressed o
     Missing => False
 
@@ -111,7 +111,7 @@ ownContent o =
   case (o.kind, o.key) of
     (KTable, TypeRelKey q)          => named InternalRelationSpace q
     (KView, TypeRelKey q)           => named InternalRelationSpace q
-                                       || (isPublishedSchema (catalogText q.schema) && contentIn PublishedSpace (catalogText q.name))
+                                       || (isPublishedSchema (catalogText q.schema) && contentIn PublishedSpace q.name)
     (KDomain, TypeRelKey q)         => named InternalRelationSpace q
     (KComposite, TypeRelKey q)      => named InternalRelationSpace q
     (KFunction, FunctionKey q)      => named InternalFunctionSpace q
@@ -119,7 +119,7 @@ ownContent o =
     _ => False
   where
     named : Space -> QualCatalog -> Bool
-    named sp q = isInternalsSchema (catalogText q.schema) && contentIn sp (catalogText q.name)
+    named sp q = isInternalsSchema (catalogText q.schema) && contentIn sp q.name
 
 ||| The keys of the objects named by content, in one snapshot.
 contentKeys : List StoredObject -> TotalMap ObjKey ()

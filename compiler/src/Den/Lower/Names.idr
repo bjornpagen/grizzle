@@ -187,7 +187,7 @@ distinctWords : List String -> Bool
 distinctWords ws = distinct (map caseless ws)
   where
     -- each word folded once, then compared as it stands
-    distinct : List String -> Bool
+    distinct : Eq a => List a -> Bool
     distinct [] = True
     distinct (v :: vs) = if elem v vs then False else distinct vs
 
@@ -591,9 +591,9 @@ denConstraintDomain = digestDomain "grizzle.den.constraint" Refl
 
 ||| Deterministic compact Den internal constraint identifier (`dk` + `k` lowercase RFC 4648 base32 chars of SHA-256
 ||| over the full canonical name): valid Grizzle IdentName with no `__`, collision-free across all flow constraints.
-compactConstraintName : Nat -> String -> String
+compactConstraintName : Nat -> Bytes -> List Char
 compactConstraintName k fullName =
-  "dk" ++ pack (take k (unpack (base32 (digestBytes (sha256Domain denConstraintDomain (bytesFromUtf8 fullName))))))
+  ['d', 'k'] ++ take k (unpack (base32 (digestBytes (sha256Domain denConstraintDomain fullName))))
 
 ||| A flow's name for a word: its stem, then the word. A name past 63 bytes is refused at the flow's node; a minted
 ||| name is never empty (a stem is a `Name`), so `EmptyName` is the engine's own fault.
@@ -613,8 +613,8 @@ mintConstraintWithin : (at : JsonPath) -> (budget : Nat) -> (stem : Name) -> (wo
 mintConstraintWithin at budget stem w =
   let full = stem.text ++ w
       chosen = if utf8Length full <= budget then full
-               else if 14 <= budget then compactConstraintName 12 full
-               else if 10 <= budget then compactConstraintName 8 full
+               else if 14 <= budget then pack (compactConstraintName 12 (bytesFromUtf8 full))
+               else if 10 <= budget then pack (compactConstraintName 8 (bytesFromUtf8 full))
                else full in
   if utf8Length chosen > budget then Refused (MkNonEmpty (MkRefusal (InDescription at) (NameTooLong full)) [])
   else case mkName chosen of

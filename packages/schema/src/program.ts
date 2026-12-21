@@ -69,6 +69,7 @@ import {
 	type Expr,
 	type Field,
 	type FieldType,
+	hasLiteral,
 	type Heading,
 	headingOf,
 	type HeadingOf,
@@ -112,7 +113,8 @@ const reads = (
 export type ParamSpecs = Readonly<Record<string, ParamSpec>>
 
 /** No parameters. */
-export type NoParams = Record<never, never>
+const emptyParams = {}
+export type NoParams = typeof emptyParams
 
 /**
  * A program: a query or an update program, which principals, watches, endpoints and flows name. `params` is the record
@@ -127,9 +129,6 @@ export interface Program<P extends ParamSpecs> extends Decl {
 
 /** Any program, whatever its parameters: what principals, watches and endpoints take. */
 export type AnyProgram = Program<ParamSpecs>
-
-// ---------------------------------------------------------------------------------------------------------------
-// Queries
 
 /** What a query's stages hold: the query's declaration. */
 export interface QueryProgram<P extends ParamSpecs> extends Program<P> {
@@ -286,8 +285,6 @@ interface OverOf<P, Own extends ParamSpecs, Rows> {
 
 /** A lowering of a parameter's type alone: its references by name, nothing else a type reads. */
 const typeLower = (expanding: ReadonlySet<object>): Lower => ({
-	// a declared type by its definition, as describe compares two declarations of one name (desc-of
-	// sameDeclarations): two refinements of one name and two definitions are two types; one it is expanding, by name
 	ref: (decl) =>
 		expanding.has(decl.decl) || decl.decl.lowering.kind === "refused"
 			? `${decl.decl.kind} ${decl.decl.name}`
@@ -332,7 +329,7 @@ const overOf = <
 	site: string
 ): OverOf<OverParams<Ss, Own>, Own, ServedRows<Ts>> => {
 	const given = servedGiven<Ts>(served, at, site)
-	// the reader's own parameters as its JavaScript caller gave them: a record, or none, refused GZ0102 at the read
+	/** the reader's own parameters as its JavaScript caller gave them: a record, or none, refused GZ0102 at the read */
 	const ownGiven: unknown = own
 	const owned: ParamSpecs = typeof ownGiven === "object" && ownGiven !== null ? own : {}
 	const unowned = refusedWhen(
@@ -348,7 +345,7 @@ const overOf = <
 	const names = declared.flatMap(([who, ps]) =>
 		Object.entries(ps).map(([n, spec]) => [n, who, specKey(spec)] as const)
 	)
-	// A name two declare at one type is one parameter, bound once; at two types it is refused, naming both.
+	/** A name two declare at one type is one parameter, bound once; at two types it is refused, naming both. */
 	const twice = names.flatMap(([n, who, key], i) => {
 		const first = names.findIndex(([m]) => m === n)
 		const [, before, firstKey] = names[first] ?? [n, who, key]
@@ -363,10 +360,13 @@ const overOf = <
 			: []
 	})
 	const specs = recordAs<OverParams<Ss, Own>>(
-		Object.assign({}, ...given.queries.map((q) => q.params), owned)
+		Object.fromEntries([
+			...given.queries.flatMap((q) => Object.entries(q.params)),
+			...Object.entries(owned)
+		])
 	)
 	const made = paramsOf(specs, span)
-	// every declaration's refusals, the coalesced ones' too (the merged record keeps one spec of each name)
+	/** every declaration's refusals, the coalesced ones' too (the merged record keeps one spec of each name) */
 	const coalesced = declared.flatMap(([, ps]) =>
 		Object.entries(ps).flatMap(([n, spec]) => (Reflect.get(specs, n) === spec ? [] : spec.refusals))
 	)
@@ -500,7 +500,7 @@ const queryScanned = <N extends string>(
 				const entries: ReadonlyArray<readonly [string, unknown]> = Object.entries(given)
 				const scalars = entries.flatMap(([p, v]) => (isTerm(v) ? [[p, v] as const] : []))
 				const rows = entries.flatMap(([p, v]) => (isRows(v) ? [[p, v] as const] : []))
-				// A JavaScript caller's value that is neither (a host literal, a cell): refused where it is bound.
+				/** A JavaScript caller's value that is neither (a host literal, a cell): refused where it is bound. */
 				const strays = entries.flatMap(([p, v]) =>
 					isTerm(v) || isRows(v)
 						? []
@@ -606,9 +606,6 @@ export const queryNonEmpty = <N extends string>(name: string, layer: ReadLayer<N
 /** A read of exactly one tuple, proved where it is compiled (desc.ts Cardinality), else refused. */
 export const queryOne = <N extends string>(name: string, layer: ReadLayer<N>): QueryStart<N> =>
 	queryStart(name, layer, "one")
-
-// ---------------------------------------------------------------------------------------------------------------
-// Snapshots
 
 /**
  * What each stage of a snapshot body's read holds: its cardinality (every tuple, or exactly one) and the relations it
@@ -785,9 +782,6 @@ export const snapshot = <N extends string>(name: string, layer: ReadLayer<N>): S
 	}
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Update programs
-
 /** How an update program is called: once per call, or its relation parameters loaded by COPY then applied in one call. */
 export interface ProgramMode {
 	readonly mode: D.UpdateProgram["mode"]
@@ -950,7 +944,7 @@ const literalOf = (
 	span: SourceSpan,
 	attribute: string
 ): Valued<Ty> => {
-	if ("of" in spec && typeof spec.of === "function") {
+	if (hasLiteral(spec)) {
 		const made: unknown = spec.of(value)
 		if (isValued(made)) {
 			return made
@@ -1110,25 +1104,25 @@ export type ProgramBody<N extends string, P> = (
 const isChange = (item: Change | ReadBack): item is Change => "change" in item
 
 const updateOf = <N extends string, P>(stratum: ReadScope<P>): Update<N, P> => {
-	// a stratum's changes and read-backs read the tuples the call added (g.added), which no query reads
+	/** a stratum's changes and read-backs read the tuples the call added (g.added), which no query reads */
 	const scope: ReadScope<P> = { terms: stratum.terms, allowed: [...stratum.allowed, addedOrigin] }
 	const changeOf =
 		(op: D.ChangeOp) =>
 		<H extends Heading>(
 			r: Target<N, H, Writable>,
-			tuples: Tuples<N, P, H>
+			changes: Tuples<N, P, H>
 		): GuardedChange<N, H> => {
 			const span = here()
 			const t: { readonly refusals: ReadonlyArray<Refusal>; readonly tuples: Lowering<D.Tuples> } =
-				"literalTuples" in tuples
+				"literalTuples" in changes
 					? {
-							refusals: tuples.refusals,
-							tuples: thenLower(tuples.body, (_, body): D.Tuples => ({ kind: "expr", body }))
+							refusals: changes.refusals,
+							tuples: thenLower(changes.body, (_, body): D.Tuples => ({ kind: "expr", body }))
 						}
-					: "param" in tuples
+					: "param" in changes
 						? {
-								refusals: foreignOrigins([tuples], scope.allowed, span, `a change of ${r.name}`),
-								tuples: { kind: "lowers", lower: (l) => l.rows(tuples.param) }
+								refusals: foreignOrigins([changes], scope.allowed, span, `a change of ${r.name}`),
+								tuples: { kind: "lowers", lower: (l) => l.rows(changes.param) }
 							}
 						: ((p) => ({
 								refusals: p.refusals,
@@ -1136,7 +1130,7 @@ const updateOf = <N extends string, P>(stratum: ReadScope<P>): Update<N, P> => {
 									kind: "expr",
 									body: { kind: "rules", arms: [rule] }
 								}))
-							}))(runRule(scope, tuples))
+							}))(runRule(scope, changes))
 			const row = rowOfHeading(r.heading, (attribute) => ({ kind: "row", attribute }))
 			const guarded = (
 				guards: ReadonlyArray<Expr<Bool, TransactionClock>>,
@@ -1173,8 +1167,8 @@ const updateOf = <N extends string, P>(stratum: ReadScope<P>): Update<N, P> => {
 		insertEach: (relations, rows) => {
 			const byName = recordAs<Readonly<Record<string, RelationParam<Heading>>>>(rows)
 			return relations.flatMap((r) => {
-				const tuples = byName[r.name]
-				return tuples === undefined ? [] : [insert(r, tuples)]
+				const providedRows = byName[r.name]
+				return providedRows === undefined ? [] : [insert(r, providedRows)]
 			})
 		},
 		put: changeOf("put"),
@@ -1183,9 +1177,6 @@ const updateOf = <N extends string, P>(stratum: ReadScope<P>): Update<N, P> => {
 		readBack: (name, read) => ({ name, span: here(), readBack: read(readOf<N, P>(scope)) })
 	}
 }
-
-// ---------------------------------------------------------------------------------------------------------------
-// Transitions: what an update program applies, composed
 
 /** A stratum as a transition lowers it: its lets in order, then its changes (each of one branch until a program merges them). */
 interface LoweredStratum {
@@ -1336,10 +1327,7 @@ const allLowered = <T>(xs: D.NonEmpty<Lowering<T>>): Lowering<D.NonEmpty<T>> => 
 	}
 	return {
 		kind: "lowers",
-		lower: (l) => [
-			first.lower(l),
-			...rest.flatMap((x) => (x.kind === "lowers" ? [x.lower(l)] : []))
-		]
+		lower: (l) => [first.lower(l), ...rest.map((x) => x.lower(l))]
 	}
 }
 
@@ -1353,7 +1341,6 @@ const transitionOf = <N extends string, P extends ParamSpecs>(
 	params,
 	refusals,
 	lowering,
-	// bind's record is its parameter's, B, which the signature's refinements (Binds, NonEmptyBinds) only check: claim.ts recordAs.
 	bind: (bindings) => recordAs(bindOf(transitionOf(layers, params, refusals, lowering), bindings))
 })
 
@@ -1648,7 +1635,7 @@ export const parallel = <const Ts extends Transitions>(
 	...parts: Ts & Compatible<Ts>
 ): Transition<LayersOfAll<Ts>, ParamsOfAll<Ts>> =>
 	composed("parallel", parts, (ls) => {
-		const height = Math.max(...ls.map((x) => x.strata.length))
+		const height = ls.reduce((max, layer) => Math.max(max, layer.strata.length), 0)
 		const strata = Array.from({ length: height }, (_, k) =>
 			ls.flatMap((x) => {
 				const s = x.strata[k]
@@ -1738,7 +1725,7 @@ export const updateProgram = <N extends string, P extends ParamSpecs>(
 	layer: ReadLayer<N>,
 	mode: ProgramMode,
 	body: Transition<NoInfer<N>, P>,
-	expected: ReadonlyArray<ExpectedOutcome>,
+	outcomes: ReadonlyArray<ExpectedOutcome>,
 	gates: ReadonlyArray<Gate>,
 	outcome: (read: Read<N, P>) => ReadonlyArray<OutcomeArm>
 ): Program<P> => {
@@ -1765,15 +1752,15 @@ export const updateProgram = <N extends string, P extends ParamSpecs>(
 				...arms.flatMap((a) => a.body.refusals),
 				...arms.flatMap((a, i) =>
 					refusedWhen(
-						arms.some((o, j) => j < i && o.arm === a.arm) || expected.some((e) => e.arm === a.arm),
+						arms.some((o, j) => j < i && o.arm === a.arm) || outcomes.some((e) => e.arm === a.arm),
 						"GZ0104",
 						a.span,
 						`update program ${name} names the outcome arm ${JSON.stringify(a.arm)} twice`
 					)
 				),
-				...expected.flatMap((e, i) =>
+				...outcomes.flatMap((e, i) =>
 					refusedWhen(
-						expected.some((o, j) => j < i && (o.arm === e.arm || o.constraint === e.constraint)),
+						outcomes.some((o, j) => j < i && (o.arm === e.arm || o.constraint === e.constraint)),
 						"GZ0104",
 						span,
 						`update program ${name} names the arm ${JSON.stringify(e.arm)} or its constraint twice`
@@ -1797,7 +1784,7 @@ export const updateProgram = <N extends string, P extends ParamSpecs>(
 									params: params.lower(l),
 									strata: [stratumOf(first), ...rest.map(stratumOf)],
 									reads: lowered.reads,
-									expected: expected.map((e) => ({ constraint: l.ref(e.constraint), arm: e.arm })),
+									expected: outcomes.map((e) => ({ constraint: l.ref(e.constraint), arm: e.arm })),
 									gates: gates.map((g) => g.expr(l)),
 									outcome: armsLowered.map((a) =>
 										l.spanned({ arm: a.arm, body: a.lower(l) }, a.span)
@@ -1811,8 +1798,6 @@ export const updateProgram = <N extends string, P extends ParamSpecs>(
 		)
 	}
 }
-// ---------------------------------------------------------------------------------------------------------------
-// Principals and policies
 
 /** A principal: the claims its callers bring and what it may call, belonging to the layer it names. */
 export interface Principal extends Decl {
@@ -2004,9 +1989,6 @@ export const principal = (
 	}
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Logins, watches
-
 export interface LoginRole extends Decl {
 	readonly name: string
 }
@@ -2131,13 +2113,13 @@ export interface Watch extends Decl {
 }
 
 /** A watch: `query`, whose readers re-read it at most every `freshnessMillis` milliseconds, belonging to its layer. */
-export const watch = (name: string, query: AnyQueryProgram, freshnessMillis: number): Watch => {
+export const watch = (name: string, watched: AnyQueryProgram, freshnessMillis: number): Watch => {
 	const span = here()
 	return {
 		name,
 		decl: reads(
 			"watch",
-			query.layer,
+			watched.layer,
 			name,
 			span,
 			refusedWhen(
@@ -2148,14 +2130,11 @@ export const watch = (name: string, query: AnyQueryProgram, freshnessMillis: num
 			),
 			lowers((l) => ({
 				kind: "watch",
-				node: l.spanned({ name, query: l.ref(query), freshnessMillis }, span)
+				node: l.spanned({ name, query: l.ref(watched), freshnessMillis }, span)
 			}))
 		)
 	}
 }
-
-// ---------------------------------------------------------------------------------------------------------------
-// Endpoints
 
 export interface Endpoint extends Decl {
 	readonly name: string
@@ -2542,7 +2521,7 @@ export const POST: Method<"POST"> = { method: "POST" }
 /** The types a path segment's text can state: a primitive but a search document, a refinement, an enumeration value. */
 type Prim<K extends string> = readonly ["prim", K]
 
-export type PathTy =
+type PathTy =
 	| readonly ["prim", string]
 	| readonly ["refinement", string, Ty]
 	| readonly ["enum", string, "ordered" | "unordered"]
@@ -2671,8 +2650,8 @@ export const route = <
 export const http = (
 	name: string,
 	layer: ReadLayer<string>,
-	loginRole: LoginRole,
-	principal: Principal,
+	login: LoginRole,
+	actor: Principal,
 	routes: readonly [Route, ...Array<Route>]
 ): Endpoint => {
 	const span = here()
@@ -2697,8 +2676,8 @@ export const http = (
 						{
 							kind: "http",
 							name,
-							loginRole: l.ref(loginRole),
-							principal: l.ref(principal),
+							loginRole: l.ref(login),
+							principal: l.ref(actor),
 							routes: [routeOf(first), ...rest.map(routeOf)]
 						},
 						span
@@ -2709,4 +2688,4 @@ export const http = (
 	}
 }
 
-export type { Finish, Read, Rules }
+export type { Read, Rules }

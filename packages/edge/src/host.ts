@@ -45,7 +45,7 @@ interface Serving<S> {
 }
 
 /** A Web request handler over an endpoints module: a request and how it is mounted, to its response. */
-export type Handler<S> = (request: Request, serving: Serving<S>) => Promise<Response>
+type Handler<S> = (request: Request, serving: Serving<S>) => Promise<Response>
 
 const toResponse = (answer: Answer): HttpServerResponse.HttpServerResponse =>
 	answer.body.kind === "json"
@@ -185,7 +185,7 @@ const metadataAnswer = (request: Request, resource: ProtectedResource): Answer =
  * and, for a POST, its body (serve.ts inputJson).
  */
 /** What a module's calls need beyond its endpoints' own: an SQL tool's read on its login's session. */
-export type Served<S> = S | R.SqlToolDb
+type Served<S> = S | R.SqlToolDb
 
 const route = <S>(
 	routes: Routes<S>,

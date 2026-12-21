@@ -7,6 +7,7 @@
  * `g` is guarded as it is declared, never by a list kept beside it.
  */
 
+import { regex } from "arkregex"
 import { recordAs } from "#schema/claim.ts"
 import { callSpan, type SourceSpan } from "#schema/span.ts"
 
@@ -34,8 +35,12 @@ export const parameterNames = (f: (...args: never) => unknown): ReadonlyArray<st
 			names.push(current.trim())
 			break
 		}
-		if (c === "(" || c === "[" || c === "{" || c === "<") depth += 1
-		if (c === ")" || c === "]" || c === "}" || c === ">") depth -= 1
+		if (c === "(" || c === "[" || c === "{" || c === "<") {
+			depth += 1
+		}
+		if (c === ")" || c === "]" || c === "}" || c === ">") {
+			depth -= 1
+		}
 		if (depth === 0 && c === ",") {
 			names.push(current.trim())
 			current = ""
@@ -43,7 +48,7 @@ export const parameterNames = (f: (...args: never) => unknown): ReadonlyArray<st
 			current += c
 		}
 	}
-	return names.filter((n) => n.length > 0).map((n) => n.replace(/[=:].*$/s, "").trim())
+	return names.filter((n) => n.length > 0).map((n) => n.replace(regex("[=:].*$", "s"), "").trim())
 }
 
 /** `f` guarded: a call lacking any of its declared parameters throws a SurfaceRefusal at its caller's line. */
@@ -74,8 +79,10 @@ export const guarded = <F extends (...args: never) => unknown>(name: string, f: 
  */
 export const surfaced = (namespace: object): Readonly<Record<string, unknown>> =>
 	Object.fromEntries(
-		Object.entries(namespace).map(([name, value]): readonly [string, unknown] =>
-			typeof value === "function" && value.length > 0 && !isClass(value)
+		Object.entries(namespace).map(([name, value]: [string, unknown]): readonly [string, unknown] =>
+			typeof value === "function" &&
+			value.length > 0 &&
+			!isClass(recordAs<(...args: never) => unknown>(value))
 				? [name, guarded(name, recordAs<(...args: never) => unknown>(value))]
 				: [name, value]
 		)
@@ -83,4 +90,4 @@ export const surfaced = (namespace: object): Readonly<Record<string, unknown>> =
 
 /** A class (Decimal's namespace is an object, but a class's statics are its own): called with `new`, never guarded. */
 const isClass = (value: (...args: never) => unknown): boolean =>
-	/^class[\s{]/.test(Function.prototype.toString.call(value))
+	regex("^class[\\s{]").test(Function.prototype.toString.call(value))

@@ -13,10 +13,10 @@ import { regex } from "arkregex"
 import { declaredName, NAME_BYTES, uniqueName } from "#scripts/codemod/physical-names.ts"
 
 /** A run of non-word characters, one underscore in a name. */
-export const NON_WORD_RUN = regex("[^\\w]+", "gu")
+const NON_WORD_RUN = regex("[^\\w]+", "gu")
 
 /** Underscores at a name's edges, none in a name. */
-export const EDGE_UNDERSCORES = regex("^_+|_+$", "gu")
+const EDGE_UNDERSCORES = regex("^_+|_+$", "gu")
 
 /** A word of a relation's name in CamelCase: an upper-case run with its lower-case tail, or a digit run. */
 const NAME_WORD = regex("[A-Z]+[a-z]*|[a-z]+|[0-9]+", "gu")

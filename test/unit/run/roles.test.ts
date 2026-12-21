@@ -55,10 +55,8 @@ export const aCallTypechecksExactlyWhenItsPrincipalIsItsProgramsRole = property.
 		kills: [
 			{
 				file: "packages/run/src/run.ts",
-				original:
-					"\tprogram: Page<I, Row, F, L, R>,\n\tcall: PageRequest<I, F>,\n\twho: Principal<P, NoInfer<R>>\n",
-				replacement:
-					"\tprogram: Page<I, Row, F, L, R>,\n\tcall: PageRequest<I, F>,\n\twho: Principal<P, R>\n",
+				original: "call: PageRequest<NoInfer<I>, F>,\n\twho: Principal<P, NoInfer<R>>",
+				replacement: "call: PageRequest<NoInfer<I>, F>,\n\twho: Principal<P, R>",
 				why: "A page's role is inferred from its principal as well as its program, so the reader's page with the author's principal (one login, two roles) widens R to both roles and typechecks."
 			}
 		]

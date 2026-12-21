@@ -108,7 +108,7 @@ const finalLines: ReadonlyArray<string> = [
 	"pg19-qti: Ended_part_never_saved admits a save before its part's end and refuses one after it, its judge seeking PartEnd by its key",
 	"pg19-qti: claim-in: a caller holding editor or admin reads myRole's row and staffNotes' rows",
 	"pg19-qti: claim-in: a caller holding viewer reads no row of either",
-	"pg19-qti: claim-in: a code no live handle holds is refused by StaffRole's live__check"
+	"pg19-qti: claim-in: StaffRole's live code constraint refuses a code no live handle holds"
 ]
 
 /** pg19-qti.sh passes on a member of the test cluster: every golden it reads holds on PostgreSQL 19. */

@@ -17,7 +17,7 @@ export const isDescFixture = (file: string): boolean =>
 	regex("\\.desc$").test(file) && !regex("(^|/)(build|node_modules)/").test(file)
 
 /** The fixtures a test reads as refused inputs: each must not decode, for the reason its test states. */
-export const refusedFixtures: ReadonlyMap<string, string> = new Map([
+const refusedFixtures: ReadonlyMap<string, string> = new Map([
 	[
 		"compiler/test/ir/stamp/checked-heads-no-clock.desc",
 		"StampRun: a v5 insert-only relation that states no clock does not decode (has no member clock)"

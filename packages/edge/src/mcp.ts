@@ -351,7 +351,7 @@ export type Runner<S> = <A, E>(
  * admitted tool renders; the text resources of a part with an admitted tool. A tool outside it is answered as no tool at
  * all, so a confirmation is asked only of a caller its gates admit.
  */
-export interface Admitted<S> {
+interface Admitted<S> {
 	readonly tools: ReadonlyMap<string, DoorTool<S>>
 	readonly sqlTools: ReadonlyMap<string, DoorSqlTool<S>>
 	readonly resources: ReadonlyMap<string, DoorResource<S>>
@@ -372,7 +372,7 @@ const decoded = <S>(
  * login's admission statement on its login's session within its login's SLA, every part at once; or `forbidden` when it
  * is admitted to nothing, so a caller no principal's gates admit learns not even its tools.
  */
-export const admittedOf = <S>(
+const admittedOf = <S>(
 	door: McpRoute<S>,
 	payload: JsonObject,
 	run: Runner<S>

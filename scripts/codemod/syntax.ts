@@ -12,7 +12,7 @@ import type { AstNode } from "#scripts/codemod/ast.ts"
 import { withNativeSyntax } from "#scripts/dev/shared/native-syntax.ts"
 
 /** A module to read: its path and its text. */
-export interface ModuleText {
+interface ModuleText {
 	readonly file: string
 	readonly text: string
 }

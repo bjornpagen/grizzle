@@ -213,7 +213,7 @@ appendLast : List String -> Sql -> NonEmpty String
 appendLast [] x = one x
 appendLast (a :: as) x = MkNonEmpty a (as ++ [render x])
 
-appendRest : NonEmpty String -> List String -> NonEmpty String
+appendRest : NonEmpty a -> List a -> NonEmpty a
 appendRest (MkNonEmpty a as) xs = MkNonEmpty a (as ++ xs)
 
 notValid : Sql -> Sql

@@ -24,6 +24,11 @@ data Json : Type where
   JInt : Integer -> Json
   JBool : Bool -> Json
 
+||| A key and its value in a JSON object. The canonical writer orders these by the key's UTF-8 bytes.
+public export
+JsonMember : Type
+JsonMember = (String, Json)
+
 ||| The largest integer the reader admits: 2^53 - 1.
 export
 maxSafeInteger : Integer
@@ -113,7 +118,7 @@ mutual
   canonicalOrder (JArray xs) = JArray (orderElements xs)
   canonicalOrder v = v
 
-  orderMembers : List (String, Json) -> List (String, Json)
+  orderMembers : List JsonMember -> List JsonMember
   orderMembers [] = []
   orderMembers ((k, x) :: rest) = (k, canonicalOrder x) :: orderMembers rest
 
@@ -137,7 +142,7 @@ mutual
   elementsOnto [x] a = printOnto x a
   elementsOnto (x :: rest) a = elementsOnto rest ("," :: printOnto x a)
 
-  membersOnto : List (String, Json) -> List String -> List String
+  membersOnto : List JsonMember -> List String -> List String
   membersOnto [] a = a
   membersOnto [(k, x)] a = printOnto x (":" :: quoteJson k :: a)
   membersOnto ((k, x) :: rest) a = membersOnto rest ("," :: printOnto x (":" :: quoteJson k :: a))
@@ -445,7 +450,7 @@ mutual
 
   ||| Members, each name strictly after the one before it (the head of the members read) in code point order, so
   ||| sorted and distinct; the order is checked before anything after the name.
-  strictMembers : Nat -> List JsonSegment -> List Char -> Nat -> List (String, Json) -> Strict Json
+  strictMembers : Nat -> List JsonSegment -> List Char -> Nat -> List JsonMember -> Strict Json
   strictMembers Z revPath _ off _ = refuseAt revPath off NestedTooDeeply
   strictMembers (S f) revPath ('"' :: input) off acc = case strictString revPath input (S off) of
     Refuse p m => Refuse p m
@@ -481,7 +486,7 @@ readCanonical bs = case utf8Decode bs of
 
 ||| A member of an object by name.
 export
-member : String -> List (String, Json) -> Lookup Json
+member : String -> List JsonMember -> Lookup Json
 member _ [] = Missing
 member k ((k', v) :: ms) = if k == k' then Found v else member k ms
 

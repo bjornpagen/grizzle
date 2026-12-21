@@ -442,8 +442,8 @@ signature n ps = qual n <+> parens (commaSep (map (\p => sqlType p.type) ps))
 ||| `__grizzle__<consumer>__imports` -> `<consumer>__importer`, `__grizzle__<root>__read` -> `<root>__reader_owner`),
 ||| or Missing for installer-owned relations.
 export
-barrierViewOwnerSchema : String -> Lookup SqlIdent
-barrierViewOwnerSchema s = case parse SchemaSpace s of
+barrierViewOwnerSchema : CatalogName -> Lookup SqlIdent
+barrierViewOwnerSchema s = case parse SchemaSpace (catalogText s) of
   Found (PublishedSchema root) => Found (spell (Grizzle.Name.PublisherRole root))
   Found (ImportsSchema root) => Found (spell (Grizzle.Name.ImportRole root))
   Found (ReaderSchema root) => Found (spell (Grizzle.Name.ReaderOwnerRole root))
@@ -454,7 +454,7 @@ barrierViewOwnerSchema s = case parse SchemaSpace s of
 ||| or Missing for installer-owned relations.
 export
 barrierViewOwner : QualIdent -> Lookup SqlIdent
-barrierViewOwner q = barrierViewOwnerSchema (identText q.schema)
+barrierViewOwner q = barrierViewOwnerSchema (catalogName q.schema)
 
 ||| Runs `stmts` while the installer holds `o`'s privileges (WITH INHERIT TRUE, SET TRUE), then revokes `o` from
 ||| CURRENT_USER. Only a role with `o`'s privileges may ALTER ... OWNER TO `o`, replace or drop what `o` owns, or
@@ -652,50 +652,48 @@ ddlSql (DbPublicRevoke _ r) =
 
 -- Name verification over lowered DDL objects -------------------------------------------------------------------------
 
-columnObjs : String -> String -> ColumnObj -> List (String, Obj)
+columnObjs : ObjScope -> ObjScope -> ColumnObj -> List (ObjScope, Obj)
 columnObjs sc tbl (StoredColumn n _ nn _) = [(tbl, identObj n), (sc, identObj nn)]
 columnObjs sc tbl (XactColumn n nn)       = [(tbl, identObj n), (sc, identObj nn)]
 
-constraintObj : String -> TableConstraint -> (String, Obj)
+constraintObj : ObjScope -> TableConstraint -> (ObjScope, Obj)
 constraintObj sc (UniqueKey n _)         = (sc, identObj n)
 constraintObj sc (RowCheck n _)          = (sc, identObj n)
 constraintObj sc (ColumnCheck n _ _ _)   = (sc, identObj n)
 
-||| Every PostgreSQL identifier an installation DDL object declares, tagged by its PostgreSQL namespace scope ("" for
-||| cluster-global schemas and roles, schema name for schema-scoped objects, "schema.table" for table-scoped columns,
-||| composite fields and RLS policies), read directly off each `SqlIdent`'s `identObj`.
+||| Every PostgreSQL identifier an installation DDL object declares, tagged by its PostgreSQL namespace scope, read directly off each `SqlIdent`'s `identObj`.
 export
-objectObjs : DbObject ev -> List (String, Obj)
-objectObjs (DbSchema s)         = [("", identObj s)]
-objectObjs (DbRole (MkRoleObj n _ _)) = [("", identObj n)]
+objectObjs : DbObject ev -> List (ObjScope, Obj)
+objectObjs (DbSchema s)         = [(ClusterScope, identObj s)]
+objectObjs (DbRole (MkRoleObj n _ _)) = [(ClusterScope, identObj n)]
 objectObjs (DbMembership _)     = []
 objectObjs (DbDomain d)         =
-  let sc = identText d.name.schema in
+  let sc = SchemaScope d.name.schema in
   (sc, identObj d.name.name) :: map (\c => (sc, identObj c.name)) d.checks
 objectObjs (DbComposite c)      =
-  let sc = identText c.name.schema
-      ty = sc ++ "." ++ identText c.name.name in
+  let sc = SchemaScope c.name.schema
+      ty = RelationScope c.name in
   (sc, identObj c.name.name) :: map (\f => (ty, identObj f.name)) (neToList c.fields)
 objectObjs (DbTable t)          =
-  let sc = identText t.name.schema
-      tbl = sc ++ "." ++ identText t.name.name in
+  let sc = SchemaScope t.name.schema
+      tbl = RelationScope t.name in
   (sc, identObj t.name.name)
     :: (sc, identObj (fst t.primaryKey))
     :: (concatMap (columnObjs sc tbl) (neToList t.columns) ++ map (constraintObj sc) t.constraints)
-objectObjs (DbForeignKey fk)    = [(identText fk.table.schema, identObj fk.name)]
-objectObjs (DbIndex i)          = [(identText i.table.schema, identObj i.name)]
-objectObjs (DbView v)           = [(identText v.name.schema, identObj v.name.name)]
-objectObjs (DbFunction f)       = [(identText (fnName f).schema, identObj (fnName f).name)]
-objectObjs (DbWriteFunction w)  = [(identText (writeSpec w).name.schema, identObj (writeSpec w).name.name)]
+objectObjs (DbForeignKey fk)    = [(SchemaScope fk.table.schema, identObj fk.name)]
+objectObjs (DbIndex i)          = [(SchemaScope i.table.schema, identObj i.name)]
+objectObjs (DbView v)           = [(SchemaScope v.name.schema, identObj v.name.name)]
+objectObjs (DbFunction f)       = [(SchemaScope (fnName f).schema, identObj (fnName f).name)]
+objectObjs (DbWriteFunction w)  = [(SchemaScope (writeSpec w).name.schema, identObj (writeSpec w).name.name)]
 objectObjs (DbGrant _ _)        = []
 objectObjs (DbRlsEnable _)      = []
 objectObjs (DbRlsPolicy (MkRlsPolicyObj n t _ _ _ _ _)) =
-  [(identText t.schema ++ "." ++ identText t.name, identObj n)]
+  [(RelationScope t, identObj n)]
 objectObjs (DbPublicRevoke _ _) = []
 
 ||| Every identifier declared across an installation's DDL objects, with its PostgreSQL namespace scope.
 export
-ddlObjs : List (DbObject ev) -> List (String, Obj)
+ddlObjs : List (DbObject ev) -> List (ObjScope, Obj)
 ddlObjs = concatMap objectObjs
 
 ||| Decide `AllDistinctScopedObjs` over the complete lowered DDL object list: every emitted identifier fits
@@ -708,5 +706,5 @@ checkDdlNames ax os = checkScopedNames ax (ddlObjs os)
 ||| Print an installation's DDL statements only with the erased proof that every emitted identifier passed
 ||| `checkDdlNames` (<= 63 bytes, round-tripping, distinct per namespace).
 export
-checkedDdlSql : (os : List (DbObject ev)) -> (0 ok : AllDistinctScopedObjs (ddlObjs os)) -> List String
-checkedDdlSql os _ = map (++ ";") (concatMap (\o => map render (neToList (ddlSql o))) os)
+checkedDdlSql : (os : List (DbObject ev)) -> (0 ok : AllDistinctScopedObjs (ddlObjs os)) -> List Sql
+checkedDdlSql os _ = map (<+> semi) (concatMap (\o => neToList (ddlSql o)) os)

@@ -631,8 +631,12 @@ knotSteps KValue FZ FZ = \[t] => valueTextText {t}
 knotSteps KValue (FS FZ) FZ = \[i] => valueIntegerText {i}
 knotSteps KValue (FS (FS FZ)) FZ = \[d] => valueDecimalText {d}
 knotSteps KValue (FS (FS (FS FZ))) FZ = \[b] => valueBooleanValue {b}
-knotSteps KValue (FS (FS (FS (FS FZ)))) FZ = \[x, t] => typedValueText {x} {t}
-knotSteps KValue (FS (FS (FS (FS FZ)))) (FS FZ) = \[x, t] => typedValueType {x} {t}
+knotSteps KValue (FS (FS (FS (FS FZ)))) FZ = \[x, t] => shapeStep (knotShape KValue)
+  (There $ There $ There $ There $ Here [x, t])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmLast $ MKind MHere)
+knotSteps KValue (FS (FS (FS (FS FZ)))) (FS FZ) = \[x, t] => shapeStep (knotShape KValue)
+  (There $ There $ There $ There $ Here [x, t])
+  (InArm $ ArmThere $ ArmThere $ ArmThere $ ArmThere $ ArmLast $ MKind $ MThere MHere)
 knotSteps KByteBound FZ FZ impossible
 knotSteps KByteContent FZ FZ impossible
 knotSteps KByteContent (FS FZ) FZ impossible

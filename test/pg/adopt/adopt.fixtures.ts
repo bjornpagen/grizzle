@@ -76,7 +76,7 @@ export const exec = (
 
 export const ranText = (r: Ran): string => `exit ${String(r.exit)}\n${r.stdout}${r.stderr}`
 
-export const hex = (bytes: Uint8Array): string =>
+const hex = (bytes: Uint8Array): string =>
 	Arr.join(
 		Arr.map(Array.from(bytes), (b) => Str.padStart(2, "0")(b.toString(16))),
 		""
@@ -166,16 +166,14 @@ if (exit._tag === "Success") { console.log(JSON.stringify(exit.value)) } else { 
 `
 
 /** A former role space as c4Driver reads it: none stated, or v1's T1 roles under `prefix`. */
-export type Former =
-	| { readonly kind: "unstated" }
-	| { readonly kind: "prefixed"; readonly prefix: string }
+type Former = { readonly kind: "unstated" } | { readonly kind: "prefixed"; readonly prefix: string }
 
 /** The former space as the driver's last arguments. */
 const formerArgs = (former: Former): ReadonlyArray<string> =>
 	former.kind === "unstated" ? ["unstated"] : ["prefixed", former.prefix]
 
 /** One C4 deployment run: the driver written into `scratch`, the built pin, the migrations directory and its key. */
-export interface C4Run {
+interface C4Run {
 	readonly scratch: string
 	readonly pin: string
 	readonly migrations: string
@@ -552,7 +550,7 @@ export const makeInstaller = (member: PgMember, database: string, installer: str
 	})
 
 /** The catalogue of `schemas`: relations and columns, constraints, indexes and functions, one line each. */
-export const catalogueSql = (schemas: ReadonlyArray<string>): string => {
+const catalogueSql = (schemas: ReadonlyArray<string>): string => {
 	const names = Arr.join(Arr.map(schemas, sqlText), ", ")
 	return `
 SELECT n.nspname || '.' || c.relname || ' ' || c.relkind::text || ' ' ||
@@ -618,7 +616,7 @@ export const dropNext = (member: PgMember, database: string, root: string, insta
 	})
 
 /** Which cluster-wide roles a crossing case owns and may clean up at teardown without touching sibling workers. */
-export interface OwnedRoles {
+interface OwnedRoles {
 	readonly prefixes: ReadonlyArray<string>
 	readonly roots: ReadonlyArray<string>
 }

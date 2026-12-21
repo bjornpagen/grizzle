@@ -111,8 +111,7 @@ export const isPackageModule = (entry: string): boolean => {
 }
 
 /** A configured module: a schema module's path inside the project root, or a workspace package's module. */
-export const isModuleEntry = (entry: string): boolean =>
-	isModulePath(entry) || isPackageModule(entry)
+const isModuleEntry = (entry: string): boolean => isModulePath(entry) || isPackageModule(entry)
 
 type ModulesRead =
 	| { readonly kind: "read"; readonly modules: Config["modules"] }

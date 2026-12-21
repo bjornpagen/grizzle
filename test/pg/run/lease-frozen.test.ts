@@ -296,16 +296,14 @@ export const everyCallLeasesWithinItsDeadlineAndAFrozenInstanceHoldsNoSession = 
 		kills: [
 			{
 				file: "packages/run/src/lessor.ts",
-				original:
-					'\t\tif (closed || policy.kind === "none" || policy.maxIdle <= 0 || policy.idleMillis <= 0) {\n\t\t\topener.end(client)\n\t\t\treturn\n\t\t}',
-				replacement:
-					'\t\tif (closed || policy.kind === "none" || policy.maxIdle <= 0 || policy.idleMillis <= 0) {\n\t\t\treturn\n\t\t}',
+				original: "safeEnd(client)\n\t\t\treturn",
+				replacement: "return",
 				why: "A session whose call ended on a Freezable host would stay open with no one to take it: a frozen instance would hold it."
 			},
 			{
 				file: "packages/run/src/lessor.ts",
-				original: "Duration.millis(took + draw * Math.max(0, waited - took))",
-				replacement: "Duration.millis(took + 10_000)",
+				original: "handed(Duration.millis(took + draw * Math.max(0, waited - took)))",
+				replacement: "handed(Duration.millis(took + draw * Math.max(0, waited - took) + 10_000))",
 				why: "A call refused for the budget would sleep far past the moment a session frees, so past its deadline."
 			}
 		]

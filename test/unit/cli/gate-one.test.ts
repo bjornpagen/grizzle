@@ -60,8 +60,8 @@ export const theGateProjectWritesTheControlContent = property.exhaust(
 		kills: [
 			{
 				file: "packages/schema/src/schema.ts",
-				original: "\t\t\t\twhere: selected.where.map((w) => w.expr(l))",
-				replacement: "\t\t\t\twhere: []",
+				original: "...rest.map(term)],\n\t\t\t\twhere: selected.where.map((w) => w.expr(l))",
+				replacement: "...rest.map(term)],\n\t\t\t\twhere: []",
 				why: "A selected side is written over every tuple, so a verdict's mirror states every address."
 			},
 			{
@@ -106,8 +106,8 @@ export const aSelectionCarriesItsPredicatesRefusals = property.exhaust(
 		kills: [
 			{
 				file: "packages/schema/src/schema.ts",
-				original: "\t\t\t\t...w.refusals,\n",
-				replacement: "",
+				original: "...w.refusals,\n\t\t\t\t...foreignFields(w, r.row,",
+				replacement: "...foreignFields(w, r.row,",
 				why: "A malformed selection is written without its refusal, so the description states a predicate no checker read."
 			}
 		]

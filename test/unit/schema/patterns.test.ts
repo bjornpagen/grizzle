@@ -14,7 +14,7 @@ import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option } from "effect"
+import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { repoRoot } from "#test/support/files.ts"
 
 const Doc = g.relation("PatternDoc", { id: g.int8, title: g.str.any }, (d) => [d.id])
@@ -196,7 +196,7 @@ export const aSharedComputedPatternRefusalIsReportedOnce = property.exhaust(
 		situations: [],
 		check: () => () =>
 			Effect.sync(() => {
-				const word = g.str.matchingWithin(g.regexOf("^[a-z" + "+$"), 64)
+				const word = g.str.matchingWithin(g.regexOf(Str.concat("^[a-z", "+$")), 64)
 				const Word = g.relation("Word", { id: g.int8, word }, (w) => [w.id])
 				const Words = g.schema("Words", [Word], [])
 				const words = g

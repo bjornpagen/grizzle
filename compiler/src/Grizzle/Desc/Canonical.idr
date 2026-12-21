@@ -403,7 +403,7 @@ mutual
     (rewrite canonIn l s (AtIndex i :: h) j x got in rewrite eq in Refl, stepAscends prev (AtIndex i :: h) j js stepGot asc)
 
   canonShape : PrimLaws -> (sh : Shape Inner a tss) -> (enc : a -> Json) -> ShapeAgrees enc sh -> (h : Here)
-              -> (ms : List (String, Json)) -> (x : a) -> decodeShape KnotArms Grizzle.Desc.Spec.knotShape sh h ms = Got x -> enc x = JObject ms
+              -> (ms : List JsonMember) -> (x : a) -> decodeShape KnotArms Grizzle.Desc.Spec.knotShape sh h ms = Got x -> enc x = JObject ms
   canonShape l (Record fs build) enc (AgreeRecord agr) h ms _ prf =
     let (hs ** (fieldsGot, Refl)) = mapGot _ build prf in
     rewrite agr hs in cong JObject (canonFields l fs h "" ms hs fieldsGot)
@@ -416,7 +416,7 @@ mutual
     canonShape l (Sum as) enc (AgreeSum agrs) h ms x prf | Missing = absurd prf
 
   canonArms : PrimLaws -> (every : Arms Inner a uss) -> (as : Arms Inner a tss) -> (enc : a -> Json) -> ArmsAgree enc as
-             -> (t : String) -> (h : Here) -> (ms : List (String, Json)) -> (x : a)
+             -> (t : String) -> (h : Here) -> (ms : List JsonMember) -> (x : a)
              -> decodeArm KnotArms Grizzle.Desc.Spec.knotShape every as t h ms = Got x -> enc x = JObject ms
   canonArms l every (ALast arm) enc (AgreeLast agr) t h ms x prf with (arm.tag.text == t) proof e
     canonArms l every (ALast arm) enc (AgreeLast agr) t h ms x prf | True =
@@ -429,7 +429,7 @@ mutual
       rewrite agr hs in rewrite l.textEq arm.tag.text t e in cong JObject (canonFields l arm.fields h t ms hs fieldsGot)
     canonArms l every (ACons arm rest) enc (AgreeCons agr agrs) t h ms x prf | False = canonArms l every rest enc agrs t h ms x prf
 
-  canonFields : PrimLaws -> (fs : Fields Inner hk ts) -> (h : Here) -> (tag : String) -> (ms : List (String, Json))
+  canonFields : PrimLaws -> (fs : Fields Inner hk ts) -> (h : Here) -> (tag : String) -> (ms : List JsonMember)
                -> (hs : All ts) -> decodeFields KnotArms Grizzle.Desc.Spec.knotShape fs h tag ms = Got hs -> encodeFieldsIn fs tag hs = ms
   canonFields l FNil h tag [] [] Refl = Refl
   canonFields l FNil h tag ((_, _) :: _) hs prf = absurd prf
@@ -517,14 +517,14 @@ mutual
 
 ||| What an object's reading found: the arm and values it built, which the generic writer writes back as the node.
 public export
-record ChoiceRead (sh : Shape Outer a tss) (x : a) (ms : List (String, Json)) where
+record ChoiceRead (sh : Shape Outer a tss) (x : a) (ms : List JsonMember) where
   constructor MkChoiceRead
   choice : Choice tss
   builds : injectOf sh choice = x
   writes : encodeChoice Grizzle.Desc.Spec.encodeKnot sh choice = JObject ms
 
 public export
-record ArmRead (as : Arms Outer a tss) (x : a) (ms : List (String, Json)) where
+record ArmRead (as : Arms Outer a tss) (x : a) (ms : List JsonMember) where
   constructor MkArmRead
   choice : Choice tss
   builds : injectArms as choice = x
@@ -599,7 +599,7 @@ mutual
       canonSetOut l s h i prev (j :: js) _ prf | Got () | Bad _ _ = absurd prf
     canonSetOut l s h i prev (j :: js) _ prf | Bad _ _ = absurd prf
 
-  0 canonShapeOut : PrimLaws -> (sh : Shape Outer a tss) -> (h : Here) -> (ms : List (String, Json)) -> (x : a)
+  0 canonShapeOut : PrimLaws -> (sh : Shape Outer a tss) -> (h : Here) -> (ms : List JsonMember) -> (x : a)
                  -> decodeShape KnotArms Grizzle.Desc.Spec.knotShape sh h ms = Got x -> ChoiceRead sh x ms
   canonShapeOut l (Record fs build) h ms x prf with (decodeFields KnotArms Grizzle.Desc.Spec.knotShape fs h "" ms) proof got
     canonShapeOut l (Record fs build) h ms _ Refl | Got hs = MkChoiceRead (Here hs) Refl (cong JObject (canonFieldsOut l fs h "" ms hs got))
@@ -614,7 +614,7 @@ mutual
     canonShapeOut l (Sum as) h ms x prf | Missing = absurd prf
 
   0 canonArmsOut : PrimLaws -> (every : Arms Outer a uss) -> (as : Arms Outer a tss) -> (t : String) -> (h : Here)
-                -> (ms : List (String, Json)) -> (x : a) -> decodeArm KnotArms Grizzle.Desc.Spec.knotShape every as t h ms = Got x
+                -> (ms : List JsonMember) -> (x : a) -> decodeArm KnotArms Grizzle.Desc.Spec.knotShape every as t h ms = Got x
                 -> ArmRead as x ms
   canonArmsOut l every (ALast (MkArm tg fs inj _)) t h ms x prf with (tg.text == t) proof e
     canonArmsOut l every (ALast (MkArm tg fs inj _)) t h ms x prf | True with (decodeFields KnotArms Grizzle.Desc.Spec.knotShape fs h t ms) proof got
@@ -630,7 +630,7 @@ mutual
     canonArmsOut l every (ACons (MkArm tg fs inj _) rest) t h ms x prf | False =
       let MkArmRead c built written = canonArmsOut l every rest t h ms x prf in MkArmRead (There c) built written
 
-  0 canonFieldsOut : PrimLaws -> (fs : Fields Outer hk ts) -> (h : Here) -> (tag : String) -> (ms : List (String, Json))
+  0 canonFieldsOut : PrimLaws -> (fs : Fields Outer hk ts) -> (h : Here) -> (tag : String) -> (ms : List JsonMember)
                   -> (hs : All ts) -> decodeFields KnotArms Grizzle.Desc.Spec.knotShape fs h tag ms = Got hs
                   -> encodeFields Grizzle.Desc.Spec.encodeKnot fs tag hs = ms
   canonFieldsOut l FNil h tag [] [] Refl = Refl
@@ -811,14 +811,14 @@ stackedRaw l (MkRawDesc root ss) d prf with (stackInOrder ss) proof e
       rewrite sym sameRoot in rewrite sym sameLayers in rawEta (toRaw d)
 ||| The compile input's members, as read, written back (its format and version members as they were).
 public export
-record MembersWritten (ms : List (String, Json)) (i : CompileInput) where
+record MembersWritten (ms : List JsonMember) (i : CompileInput) where
   constructor MkMembersWritten
   formatJson : Json
   versionJson : Json
   members : ms = [ ("description", encodeDescJson i.description), ("emit", emitMap i.emit), ("format", formatJson)
                  , ("spans", Encode.spanTable i.spans), ("version", versionJson) ]
 
-0 inputWritten : PrimLaws -> (ms : List (String, Json)) -> (i : CompileInput) -> input ms = Holds i -> MembersWritten ms i
+0 inputWritten : PrimLaws -> (ms : List JsonMember) -> (i : CompileInput) -> input ms = Holds i -> MembersWritten ms i
 inputWritten l [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)] i prf
   with (andB (k1 == "description") (andB (k2 == "emit") (andB (k3 == "format") (andB (k4 == "spans") (k5 == "version"))))) proof keys
   inputWritten l [(k1, dj), (k2, ej), (k3, fj), (k4, sj), (k5, vj)] i prf | True =
@@ -857,7 +857,7 @@ Uninhabited (NotDecoded u = Decoded i) where
   uninhabited Refl impossible
 
 ||| The format and version members of a compile input whose members are known.
-0 envelope : (ms : List (String, Json)) -> (i : CompileInput) -> (w : MembersWritten ms i)
+0 envelope : (ms : List JsonMember) -> (i : CompileInput) -> (w : MembersWritten ms i)
           -> (memberNamed "format" ms = Found w.formatJson, memberNamed "version" ms = Found w.versionJson)
 envelope ms i (MkMembersWritten fj vj members) = rewrite members in (Refl, Refl)
 
@@ -1456,7 +1456,7 @@ FieldsAccept (FKind fs) xs = FieldsAccept fs xs
 FieldsAccept FValues [vb] = ValuesAccept vb
 
 0 memberGot : PrimLaws -> (n : WireName) -> (dc : DescTsDoc) -> (s : Spec v t) -> (fs : Fields v hk ts) -> (h : Here) -> (tag : String)
-           -> (j : Json) -> (ms : List (String, Json)) -> (y : t) -> (ys : All ts)
+           -> (j : Json) -> (ms : List JsonMember) -> (y : t) -> (ys : All ts)
            -> decode KnotArms Grizzle.Desc.Spec.knotShape s (AtKey n.text :: h) j = Got y
            -> decodeFields KnotArms Grizzle.Desc.Spec.knotShape fs h tag ms = Got ys
            -> decodeFields KnotArms Grizzle.Desc.Spec.knotShape (FMember n dc s fs) h tag ((n.text, j) :: ms) = Got (y :: ys)
@@ -1470,7 +1470,7 @@ memberGot l n dc s fs h tag j ms y ys p q with (n.text == n.text) proof e
     memberGot l n dc s fs h tag j ms y ys p q | True | Bad _ _ = absurd p
   memberGot l n dc s fs h tag j ms y ys p q | False = absurd (trans (sym e) (l.textRefl n.text))
 
-0 kindGot : PrimLaws -> (fs : Fields v NoKind ts) -> (h : Here) -> (tag : String) -> (ms : List (String, Json)) -> (ys : All ts)
+0 kindGot : PrimLaws -> (fs : Fields v NoKind ts) -> (h : Here) -> (tag : String) -> (ms : List JsonMember) -> (ys : All ts)
          -> decodeFields KnotArms Grizzle.Desc.Spec.knotShape fs h tag ms = Got ys
          -> decodeFields KnotArms Grizzle.Desc.Spec.knotShape (FKind fs) h tag (("kind", JString tag) :: ms) = Got ys
 kindGot l fs h tag ms ys q with (tag == tag) proof e
@@ -1764,7 +1764,7 @@ chosenTag (ACons _ rest) (There c) = chosenTag rest c
 
 ||| The members of the arm a choice picks, written.
 public export
-armMembers : Arms Outer a tss -> Choice tss -> List (String, Json)
+armMembers : Arms Outer a tss -> Choice tss -> List JsonMember
 armMembers (ALast (MkArm t fs _ _)) (Here hs) = encodeFields Grizzle.Desc.Spec.encodeKnot fs t.text hs
 armMembers (ALast _) (There c) = absurd c
 armMembers (ACons (MkArm t fs _ _) _) (Here hs) = encodeFields Grizzle.Desc.Spec.encodeKnot fs t.text hs

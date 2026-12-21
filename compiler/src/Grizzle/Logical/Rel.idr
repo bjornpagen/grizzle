@@ -10,6 +10,7 @@ import Grizzle.Scalar.Registry
 import Grizzle.Name
 import Grizzle.Logical.Expr
 import Grizzle.Desc.Separator
+import Grizzle.Desc.Ast as Desc
 
 %default total
 
@@ -545,7 +546,7 @@ data Direction : Type where
 ||| One key of an order: a term over the ordered row, and its direction.
 public export
 data OrderKey : List (Heading r) -> Type where
-  MkOrderKey : {tp : (ScalarTy r)} -> Expr {r} ctx tp -> Direction -> OrderKey ctx
+  MkOrderKey : {tp : (ScalarTy r)} -> Expr {r} ctx tp -> Grizzle.Logical.Rel.Direction -> OrderKey ctx
 
 ||| An order: at least one key. The builder completes every order a result leaves the database by with the ordered
 ||| relation's key, so ties never decide a row's position.
@@ -914,7 +915,7 @@ mutual
 ||| A column of a heading a result is ordered by, and its direction.
 public export
 data ColOrder : (Heading r) -> Type where
-  MkColOrder : {tp : (ScalarTy r)} -> ColIx {r} h tp -> Direction -> ColOrder h
+  MkColOrder : {tp : (ScalarTy r)} -> ColIx {r} h tp -> Grizzle.Logical.Rel.Direction -> ColOrder h
 
 ||| The order a result leaves the database in: its result key ascending (the canonical order; the key is the analysis'
 ||| to find), or the columns its author stated, completed by the result key so ties never decide a position.
@@ -984,7 +985,7 @@ data ViewTerm : (0 r : Roster) -> Type where
   ViewApp : (f : (ScalarFn r)) -> (0 immutable : fnStability f = IsImmutable) -> (0 congruent : fnCongruence f = Congruent)
          -> List (ViewTerm r) -> (ViewTerm r)
   ViewSumTag : (ScalarTy r) -> (ViewTerm r) -> (ViewTerm r)
-  ViewSumField : (ViewTerm r) -> (handle : String) -> (field : String) -> (ScalarTy r) -> (ViewTerm r)
+  ViewSumField : (ViewTerm r) -> (handle : Desc.Name) -> (field : Desc.Name) -> (ScalarTy r) -> (ViewTerm r)
   ViewOpaque : (ExprKey r) -> (ViewTerm r)
 
 viewTag : (ViewTerm r) -> Nat
@@ -1083,7 +1084,7 @@ mutual
       _ | Congruent = ViewApp f immutable congruent (viewArgs n as)
       _ | ObservesRepresentation = ViewOpaque (exprKey e)
   viewTerm n (ESumTag t x) = ViewSumTag t (viewTerm n x)
-  viewTerm n (ESumField x h f t) = ViewSumField (viewTerm n x) (sumNameText h) (sumNameText f) t
+  viewTerm n (ESumField x h f t) = ViewSumField (viewTerm n x) h f t
   viewTerm _ e = ViewOpaque (exprKey e)
 
   viewArgs : (n : Nat) -> Args {r} ctx ts -> List (ViewTerm r)

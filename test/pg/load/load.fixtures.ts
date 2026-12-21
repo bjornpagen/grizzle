@@ -29,45 +29,45 @@ import { addGraph } from "#lower-golden/load/load.schema.g.ts"
 import { domainCheckName, primaryKeyName } from "#scripts/codemod/physical-names.ts"
 
 /** A Validity cell as it is written: its tag (0 `invalid`, 1 `valid`, ValidityTag's codes) and its arm's array. */
-export type Cell = Readonly<{
+type Cell = Readonly<{
 	tag: 0 | 1
 	arm: ReadonlyArray<Readonly<{ change: number; note: string }>>
 }>
 
 /** A Node row as written: its id, its Label (a text refinement: at most 8 bytes, `^[a-z]+$`) and its cell. */
-export type NodeRow = Readonly<{
+type NodeRow = Readonly<{
 	id: string
 	slug: string
 	code: string
 	label: string
 	validity: Cell
 }>
-export type EdgeRow = Readonly<{ src: string; dst: string }>
+type EdgeRow = Readonly<{ src: string; dst: string }>
 
 /** A Node's keys from its id: its id, a slug and a code of its own (nodeSlug and nodeCode hold no other row's). */
-export const keyed = (id: string): Readonly<{ id: string; slug: string; code: string }> => ({
+const keyed = (id: string): Readonly<{ id: string; slug: string; code: string }> => ({
 	id,
 	slug: `s${id}`,
 	code: `c${id}`
 })
 
 /** One call's input: addGraph's two relation parameters. */
-export type Doc = Readonly<{ nodes: ReadonlyArray<NodeRow>; edges: ReadonlyArray<EdgeRow> }>
+type Doc = Readonly<{ nodes: ReadonlyArray<NodeRow>; edges: ReadonlyArray<EdgeRow> }>
 
 /** The rows the database holds before the batch, each valid, and the documents, in document order. */
-export type Batch = Readonly<{ seed: Doc; docs: ReadonlyArray<Doc> }>
+type Batch = Readonly<{ seed: Doc; docs: ReadonlyArray<Doc> }>
 
 /** What the per-call write raised: its SQLSTATE, its CONSTRAINT and its DETAIL ("" where PostgreSQL sends none). */
-export type Witness = Readonly<{ sqlstate: string; constraint: string; detail: string }>
+type Witness = Readonly<{ sqlstate: string; constraint: string; detail: string }>
 
 export type Verdict =
 	| Readonly<{ kind: "Applied" }>
 	| Readonly<{ kind: "Refused"; witness: Witness }>
 
 /** The relations' contents, each row as text, in the canonical order. */
-export type Contents = Readonly<{ nodes: ReadonlyArray<string>; edges: ReadonlyArray<string> }>
+type Contents = Readonly<{ nodes: ReadonlyArray<string>; edges: ReadonlyArray<string> }>
 
-export type Outcome = Readonly<{ verdicts: ReadonlyArray<Verdict>; contents: Contents }>
+type Outcome = Readonly<{ verdicts: ReadonlyArray<Verdict>; contents: Contents }>
 
 /** A cell's arm is its tag's: `invalid` holds exactly one field record within its bounds, `valid` none. */
 const cellHolds = (c: Cell): boolean =>
@@ -306,7 +306,7 @@ export const sequential = (batch: Batch): Outcome => {
  * primary key), one document breaking both keys (its first row in primary-key order, then index order decides), and
  * one clashing on the primary key and a UNIQUE (the insert meets the UNIQUE first).
  */
-export const shapes = [
+const shapes = [
 	"keyClash",
 	"inclusionMiss",
 	"badCell",
@@ -803,7 +803,7 @@ const asSet = (d: Doc): Doc => ({
  * A batch: a valid seed and filler documents over the shared ids, and `aim`'s shapes (each over ids of its own) laid
  * among them at drawn positions, each shape's documents in their own order.
  */
-export const batchOf =
+const batchOf =
 	(aim: ReadonlyArray<Shape>): Gen.Gen<Drawn> =>
 	(s) => {
 		/**
@@ -895,7 +895,7 @@ type RowParam = Readonly<{
  * addGraph's write function as the golden states it: its name, each ROW-ABI composite-array parameter (its columns read
  * off the unnest in the golden and its element type off the call statement) and the Validity arm's composite type.
  */
-export type WriteFunction = Readonly<{
+type WriteFunction = Readonly<{
 	name: string
 	args: ReadonlyArray<RowParam>
 	arm: string
@@ -1111,7 +1111,7 @@ type Stage = Readonly<{ table: string; columns: ReadonlyArray<StageColumn> }>
  * addGraphLoad's set-based load (addGraph's program in mode load) as the golden states it (lane N-SUMS2's LOAD-STAGE):
  * its apply function (a__), which returns one row per refused document and applies the rest through its own w__, and the stage of each relation parameter, Node's (the one holding `id`) and Edge's.
  */
-export type LoadFunction = Readonly<{ name: string; nodes: Stage; edges: Stage }>
+type LoadFunction = Readonly<{ name: string; nodes: Stage; edges: Stage }>
 
 /** A column list's top-level items: its definitions and its table constraints. */
 const items = (text: string): ReadonlyArray<string> => {
@@ -1265,7 +1265,7 @@ const stagingOf = (stage: Stage): string => {
 }
 
 /** What one load answers: each document's verdict, and the passes it took. */
-export type Loaded = Readonly<{ verdicts: ReadonlyArray<Verdict>; passes: number }>
+type Loaded = Readonly<{ verdicts: ReadonlyArray<Verdict>; passes: number }>
 
 /**
  * The set-based load of a whole batch: every document's rows staged, as the clerk, in one READ COMMITTED transaction,

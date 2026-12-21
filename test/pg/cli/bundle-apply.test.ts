@@ -237,7 +237,10 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				const [one, ...more] = Arr.filter(owners, Str.startsWith(`${schema}|`))
 				const [, name = "", role = ""] = Str.split("|")(one ?? "")
 				assert.ok(
-					one !== undefined && more.length === 0 && Str.startsWith(`${tag}__`)(name) && role === owner,
+					one !== undefined &&
+						more.length === 0 &&
+						Str.startsWith(`${tag}__`)(name) &&
+						role === owner,
 					`${schema} holds one view, named by its content (${tag}__…) and owned by ${owner}: ${Arr.join(owners, ", ")}`
 				)
 				return `"${schema}"."${name}"`
@@ -249,11 +252,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			const visitor = "r__Cbx__visitor"
 			const barrier = yield* stateAs(client, visitor, `SELECT id FROM ${barrierView}`)
 			assert.equal(barrier, "ok", "the visitor reads its barrier view")
-			const source = yield* stateAs(
-				client,
-				visitor,
-				`SELECT id FROM ${sourceView}`
-			)
+			const source = yield* stateAs(client, visitor, `SELECT id FROM ${sourceView}`)
 			assert.equal(source, "42501", "the visitor is refused the source view")
 			const relation = yield* stateAs(client, visitor, `SELECT id FROM "Pbx"."Item"`)
 			assert.equal(relation, "42501", "the visitor is refused the publisher's relation")

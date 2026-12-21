@@ -31,7 +31,7 @@ import { resolveImport } from "#scripts/codemod/resolve.ts"
 import type { ModuleTree } from "#scripts/codemod/syntax.ts"
 
 /** What specialization changes: each module's new text, by its path, the new modules among them. */
-export interface Specialized {
+interface Specialized {
 	readonly texts: ReadonlyMap<string, string>
 }
 

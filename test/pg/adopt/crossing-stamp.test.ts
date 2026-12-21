@@ -1,6 +1,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
+import { assertThat, isSortedBy, multisetOf } from "@bjornpagen/testing/matcher"
 import { property } from "@bjornpagen/testing/property"
 import { Database } from "@bjornpagen/testing/resources"
 /**
@@ -145,7 +146,7 @@ export const aCarriedStampPrecedesEveryLaterWrite = property.exhaust(
 									`SELECT identifier, max(at) FROM ${v1Changes} GROUP BY identifier`
 								),
 								(r) => {
-									const [identifier = "", at = ""] = Str.split(r, "|")
+									const [identifier, at = ""] = Str.split(r, "|")
 									return [identifier, BigInt(at)] as const
 								}
 							)
@@ -160,17 +161,17 @@ export const aCarriedStampPrecedesEveryLaterWrite = property.exhaust(
 							a.name,
 							`SELECT format('%I.%I', n.nspname, c.relname) || '|' || (SELECT attname FROM pg_catalog.pg_attribute WHERE attrelid = c.oid AND attnum > 0 AND atttypid = 'int8'::regtype) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = '__grizzle__${historyRoot}' AND c.relkind = 'r' AND c.relname LIKE 'kh\\_%'`
 						)
-						const [headTable = "", headColumn = ""] = Str.split(head, "|")
+						const [headTable, headColumn = ""] = Str.split(head, "|")
 						const heads = yield* rows(
 							a.member,
 							a.name,
 							`SELECT identifier || '|' || "${headColumn}" FROM ${headTable} ORDER BY identifier`
 						)
-						assert.deepEqual(
+						assertThat(heads, isSortedBy(Str.Order))
+						assertThat(
 							heads,
-							Arr.sort(
-								Arr.map(Array.from(carried), ([identifier, at]) => `${identifier}|${String(at)}`),
-								Str.Order
+							multisetOf(
+								Arr.map(Array.from(carried), ([identifier, at]) => `${identifier}|${String(at)}`)
 							),
 							"the crossing seeds each key's head with its greatest carried stamp"
 						)
@@ -205,11 +206,11 @@ export const aCarriedStampPrecedesEveryLaterWrite = property.exhaust(
 							`ROW-ABI write function ${write} exposes ${String(values.size + 1)} input row fields`
 						)
 						const parsedFields = Arr.map(rowFields, (row) => {
-							const [rowType = "", name = "", fieldType = ""] = Str.split(row, "|")
+							const [rowType, name = "", fieldType = ""] = Str.split(row, "|")
 							return { rowType, name, fieldType }
 						})
 						const rowType = defined(parsedFields[0]?.rowType, `${write} ROW-ABI composite row type`)
-						for (const i of Arr.range(1, pastDocuments + futureDocuments)) {
+						for (let i = 1; i <= pastDocuments + futureDocuments; i++) {
 							const identifier = identifierOf(i)
 							const cells = Arr.map(parsedFields, ({ name, fieldType }) => {
 								const value =

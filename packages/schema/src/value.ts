@@ -101,6 +101,12 @@ export interface FieldType<T extends Ty> extends Refused {
 	readonly type: (l: Lower) => D.Type
 }
 
+/** A JavaScript field supplies its own literal constructor. Its result still needs the caller's shape check. */
+export const hasLiteral = (
+	spec: FieldType<Ty>
+): spec is FieldType<Ty> & { readonly of: (value: unknown) => unknown } =>
+	"of" in spec && typeof spec.of === "function"
+
 /** How a base attribute is written other than by its caller: a database stamp, a computed attribute, a position, an
  * accumulator of a sequence or fold. */
 export type WriteKind = "transactionTime" | "stamp" | "computed" | "position" | "accumulated"
@@ -161,7 +167,8 @@ export interface Expr<T extends Ty, V extends string> extends Refused {
  * an `Expr<_, never>`, which binds no variable, so a term reading the clock is refused there by tsc, as the engine
  * refuses it (ReadsTransactionTime). No rule's variable has this id: theirs are `alias.column`.
  */
-export type TransactionClock = "transaction clock"
+const transactionClock = "transaction clock"
+export type TransactionClock = typeof transactionClock
 
 const freeTy: Free = ["free"]
 
@@ -176,8 +183,7 @@ export const expr = <T extends Ty, V extends string>(
 	others: ReadonlyArray<Refused>,
 	own: ReadonlyArray<Refusal>
 ): Expr<T, V> => {
-	// The writer's one guard (givenTerm): a JavaScript caller's operand that is no term refuses the whole term here,
-	// at its caller's line, before anything reads a member it lacks.
+	/** The writer's one guard (givenTerm): a JavaScript caller's operand that is no term refuses the whole term here, at its caller's line, before anything reads a member it lacks. */
 	const given: ReadonlyArray<unknown> = operands
 	const strays = given.filter((o) => !isTerm(o))
 	if (strays.length > 0) {

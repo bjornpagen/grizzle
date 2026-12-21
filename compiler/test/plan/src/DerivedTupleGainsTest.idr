@@ -106,7 +106,7 @@ planWrites pg d =
   andThen (watchedOf ci cat.catTable) $ \watched =>
   mapOutcome (\pc => map writeSummary (plannedWrites pc))
     (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls))
-      (noImports (identNameText (schemaRoot (envOf (schemaOf ls))))) []))
+      (noImports (schemaRoot (envOf (schemaOf ls)))) []))
   where
     probeSummary : PlannedProbe {r} p ar -> ProbeSummary
     probeSummary pr = MkProbeSummary (identText pr.violation.name) (printBody pr.probe.sql) (printAdvice pr.probe.advice)

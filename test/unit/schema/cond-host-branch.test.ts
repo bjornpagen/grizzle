@@ -90,8 +90,8 @@ export const aConditionalTakesAHostLiteralBranchAtItsSiblingsType = property.exh
 		kills: [
 			{
 				file: "packages/schema/src/index.ts",
-				original: "const f: Expr<Ty, V> = termOf(whenFalse, whenTrue)",
-				replacement: "const f: Expr<Ty, V> = termOf(whenTrue, whenFalse)",
+				original: "termOf<A | B | C>(whenFalse, whenTrue)",
+				replacement: "termOf<A | B | C>(whenTrue, whenFalse)",
 				why: "The false branch is built from the true one: a literal false branch reads the term instead."
 			}
 		]

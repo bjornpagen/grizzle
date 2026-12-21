@@ -207,18 +207,18 @@ framedBytes : Bytes -> Bytes
 framedBytes b = concatBytes (be32 (cast (byteLen b))) b
 
 -- Domain-separated SHA-256 tag under `grizzle.lock.v1` over length-framed kind and identity parts.
-domainTag : String -> List String -> Digest
+domainTag : Bytes -> List Bytes -> Digest
 domainTag kind parts =
   sha256Domain (digestDomain "grizzle.lock.v1" Refl)
-    (concatBytesList (map (framedBytes . bytesFromUtf8) (kind :: parts)))
+    (concatBytesList (map framedBytes (kind :: parts)))
 
 -- The frame a lock group's tag hashes: its kind, then its name's parts.
-groupFrame : LockGroupRef -> (String, List String)
-groupFrame (KeyedGroup (Declared (MkQualName (MkSchemaName s) n))) = ("group", [s, n.userNameText])
-groupFrame (KeyedGroup (ConstraintKey c)) = ("constraint", [constraintId c])
-groupFrame (KeyedGroup (GrainOf (MkQualName (MkSchemaName s) n) _)) = ("grain", [s, n.userNameText])
-groupFrame (KeyedGroup (StoredKey (MkQualName (MkSchemaName s) n))) = ("stored", [s, n.userNameText])
-groupFrame (WholeRelation (MkRelRef (MkQualName (MkSchemaName s) n))) = ("relation", [s, n.userNameText])
+groupFrame : LockGroupRef -> (Bytes, List Bytes)
+groupFrame (KeyedGroup (Declared (MkQualName (MkSchemaName s) n))) = (bytesFromUtf8 "group", map bytesFromUtf8 [s, n.userNameText])
+groupFrame (KeyedGroup (ConstraintKey c)) = (bytesFromUtf8 "constraint", map bytesFromUtf8 [constraintId c])
+groupFrame (KeyedGroup (GrainOf (MkQualName (MkSchemaName s) n) _)) = (bytesFromUtf8 "grain", map bytesFromUtf8 [s, n.userNameText])
+groupFrame (KeyedGroup (StoredKey (MkQualName (MkSchemaName s) n))) = (bytesFromUtf8 "stored", map bytesFromUtf8 [s, n.userNameText])
+groupFrame (WholeRelation (MkRelRef (MkQualName (MkSchemaName s) n))) = (bytesFromUtf8 "relation", map bytesFromUtf8 [s, n.userNameText])
 
 ||| The 32-byte canonical tag of a lock group: SHA-256 of a domain-separated frame of what it locks (a declared lock
 ||| group's qualified name, a constraint's key by the constraint's id, a bulk group's grain, a stored derived relation's

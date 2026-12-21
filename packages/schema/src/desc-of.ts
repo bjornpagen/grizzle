@@ -177,7 +177,7 @@ const valueCollisions = (readers: ReadonlyArray<Exported>): ReadonlyArray<Refusa
  */
 export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Described => {
 	const refusals: Array<Refusal> = []
-	// Every exported declaration, by name or in an exported array, each once, at the first module exporting it.
+	/** Every exported declaration, by name or in an exported array, each once, at the first module exporting it. */
 	const exported = new Map<DeclInfo, Exported>()
 	const grants = new Set<Grant>()
 	for (const e of exports) {
@@ -193,7 +193,7 @@ export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Desc
 			}
 		}
 	}
-	// The layers: every exported one and every one a reader names, with their bases.
+	/** The layers: every exported one and every one a reader names, with their bases. */
 	const layers = new Map<string, SchemaInfo>()
 	const layerModules = new Map<SchemaInfo, string>()
 	const readers: Array<Exported> = []
@@ -222,7 +222,7 @@ export const descOf = (root: string, exports: ReadonlyArray<ModuleExport>): Desc
 					]
 		)
 	}
-	// Each member at the one layer that lists it.
+	/** Each member at the one layer that lists it. */
 	const listing = new Map<DeclInfo, SchemaInfo>()
 	for (const s of layers.values()) {
 		for (const m of s.members) {
@@ -621,7 +621,7 @@ const inputOf = (
 			)
 		])
 	)
-	// Named types: each lowered once (what it reaches, reached too), then listing in the lowest layer reaching it.
+	/** Named types: each lowered once (what it reaches, reached too), then listing in the lowest layer reaching it. */
 	const typeNodes = new Map<DeclInfo, ReadonlyArray<Lowered>>()
 	for (let next = [...typeReach.keys()].find((t) => !typeNodes.has(t)); next !== undefined;) {
 		typeNodes.set(next, lowerIn({ kind: "type", info: next }))
@@ -636,19 +636,19 @@ const inputOf = (
 		const s = typeLayers.get(info)
 		if (s !== undefined) {
 			appendAll(lowered.get(s.name) ?? [], nodes)
-			emitted.push(...exportOf(info, modulesOf(found, s)))
+			appendAll(emitted, exportOf(info, modulesOf(found, s)))
 		}
 	}
 	for (const s of layers) {
 		for (const m of s.members) {
 			if (found.listing.get(m.decl) === s && kept.has(m.decl)) {
-				emitted.push(...exportOf(m.decl, modulesOf(found, s)))
+				appendAll(emitted, exportOf(m.decl, modulesOf(found, s)))
 			}
 		}
 	}
 	for (const r of found.readers) {
 		if (readers.has(r.info) && kept.has(r.info)) {
-			emitted.push(...exportOf(r.info, [r.module]))
+			appendAll(emitted, exportOf(r.info, [r.module]))
 		}
 	}
 	const schemaNodes = layers.map((s) => {
@@ -714,7 +714,6 @@ const typeLoci = (
 ): ReadonlyMap<DeclInfo, SchemaInfo> => {
 	const byName = new Map(layers.map((s) => [s.name, s]))
 	const reaching = new Map<DeclInfo, Set<string>>([...typeReach].map(([t, ls]) => [t, new Set(ls)]))
-	// The layers reaching a type through the types that reach it: a fixpoint over the (finite) reach sets.
 	for (let changed = true; changed;) {
 		changed = false
 		for (const [t, users] of typeUsers) {
@@ -807,7 +806,7 @@ const schemaOf = (layer: SchemaInfo, lowered: ReadonlyArray<Lowered>): D.Schema 
 				break
 			case "principal":
 				principals.push(x.node)
-				policies.push(...x.policies)
+				appendAll(policies, x.policies)
 				break
 			case "loginRole":
 				loginRoles.push(x.node)

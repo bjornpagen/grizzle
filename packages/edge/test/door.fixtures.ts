@@ -37,14 +37,14 @@ import type { McpResources } from "#edge/oauth/resource.ts"
 import type { Sessions } from "#edge/sessions.ts"
 
 /** Each call the model ran: the principal it ran as (its login and role) and its program. */
-export interface Served {
+interface Served {
 	readonly login: string
 	readonly role: string
 	readonly program: string
 }
 
 /** The model's ledger of calls, one per request. */
-export class Ledger extends Context.Service<
+class Ledger extends Context.Service<
 	Ledger,
 	{ readonly served: Array<Served>; readonly admissions: Array<string> }
 >()("@bjornpagen/grizzle-edge/test/door.fixtures/Ledger") {}
@@ -205,7 +205,7 @@ const staffPart = (
 	resources
 })
 
-export const blueprintApp: Endpoints<"blueprint_app", Ledger> = {
+const blueprintApp: Endpoints<"blueprint_app", Ledger> = {
 	login: loginOf("blueprint_app"),
 	http: [],
 	mcp: [
@@ -231,7 +231,7 @@ export const blueprintApp: Endpoints<"blueprint_app", Ledger> = {
 	]
 }
 
-export const blueprintPublish: Endpoints<"blueprint_publish", Ledger> = {
+const blueprintPublish: Endpoints<"blueprint_publish", Ledger> = {
 	login: loginOf("blueprint_publish"),
 	http: [],
 	mcp: [
@@ -261,7 +261,7 @@ export const blueprintPublish: Endpoints<"blueprint_publish", Ledger> = {
 	]
 }
 
-export const blueprintPreview: Endpoints<"blueprint_preview", Ledger> = {
+const blueprintPreview: Endpoints<"blueprint_preview", Ledger> = {
 	login: loginOf("blueprint_preview"),
 	http: [],
 	mcp: [
@@ -329,7 +329,7 @@ export const sqlOnlyDoorModules = [
 
 const doorUri = "https://door.example/m/mcp"
 
-export const doorResources: McpResources = {
+const doorResources: McpResources = {
 	authorizationServer: "https://clerk.door.example",
 	endpoints: { staff: { uri: doorUri, scopes: ["profile"] } }
 }

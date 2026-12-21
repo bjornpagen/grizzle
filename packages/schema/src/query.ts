@@ -9,16 +9,13 @@
 import { recordAs } from "#schema/claim.ts"
 import type * as D from "#schema/desc.ts"
 import {
-	type Aggregate,
-	type HeadShape,
 	type Joins,
 	type Projected,
 	type ProjectedHeading,
 	projectionHeading,
 	type Rule,
 	ruleOf,
-	type Source,
-	type TagsOf
+	type Source
 } from "#schema/rule.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
@@ -49,9 +46,6 @@ import {
 	thenLower,
 	type Ty
 } from "#schema/value.ts"
-
-// ---------------------------------------------------------------------------------------------------------------
-// Parameters
 
 /** A relation parameter's declaration: the heading of the tuples the caller sends. */
 export interface RelationParamType<H extends Heading> extends Refused {
@@ -162,7 +156,7 @@ export const paramsOf = <P extends Readonly<Record<string, ParamSpec>>>(
 	)
 	const refusals: Array<Refusal> = []
 	const terms = Object.fromEntries(
-		entries.map(([name, decoded]) => {
+		entries.map(([name, decoded]): readonly [string, unknown] => {
 			if (decoded.kind === "stray") {
 				refusals.push(decoded.refusal)
 				return [name, { ...givenTerm(undefined, span, `parameter ${name}`), refusals: [] }]
@@ -213,14 +207,11 @@ export const paramsOf = <P extends Readonly<Record<string, ParamSpec>>>(
 }
 
 /** No parameters: a derived relation's body, a denial's violations. */
-export const noParams: Params<Record<never, never>> = {
+export const noParams: Params<object> = {
 	scope: { terms: {}, allowed: [] },
 	lower: () => [],
 	refusals: []
 }
-
-// ---------------------------------------------------------------------------------------------------------------
-// Layers as rules read them
 
 /** What a read reads: a layer, by the names of the relations it and its bases hold. */
 export interface ReadLayer<N extends string> extends Decl {
@@ -235,7 +226,7 @@ export type RuleBody<N extends string, P, Tags> = (
 ) => Projected<Tags>
 
 /** Whether a rule body's result is a projection this surface made (`r.atom(...).project({...})`). */
-const isProjected = (value: unknown): boolean => {
+const isProjected = (value: unknown): value is object => {
 	const rule: unknown =
 		typeof value === "object" && value !== null ? Reflect.get(value, "rule") : undefined
 	return (
@@ -264,7 +255,7 @@ export const runRule = <N extends string, P, Tags>(
 	const made: unknown =
 		typeof given === "function" ? body({ ...rule, ...joins }, scope.terms) : given
 	return isProjected(made)
-		? recordAs<Projected<Tags>>(Object(made))
+		? recordAs<Projected<Tags>>(made)
 		: {
 				tags: recordAs<Tags>({}),
 				head: {},
@@ -281,9 +272,6 @@ export const runRule = <N extends string, P, Tags>(
 				]
 			}
 }
-
-// ---------------------------------------------------------------------------------------------------------------
-// Relational expressions
 
 /** A relational expression under construction: its heading's tags, its refusals, and its lowering. */
 export interface RelExpr<Tags extends object> extends Refused {
@@ -951,6 +939,11 @@ export interface ServedGiven<Ts extends ReadonlyArray<object>> {
 	readonly rows: (terms: Readonly<Record<string, unknown>>) => ServedRows<Ts>
 }
 
+const hasBinding = (q: object): boolean => {
+	const decl: unknown = Reflect.get(q, "decl")
+	return typeof decl === "object" && decl !== null && binders.has(decl)
+}
+
 export const servedGiven = <Ts extends ReadonlyArray<object>>(
 	served: unknown,
 	at: SourceSpan,
@@ -959,7 +952,7 @@ export const servedGiven = <Ts extends ReadonlyArray<object>>(
 	const given = (Array.isArray(served) ? served : [served]).map((q: unknown) =>
 		typeof q === "object" &&
 		q !== null &&
-		binders.has(Reflect.get(q, "decl")) &&
+		hasBinding(q) &&
 		typeof Reflect.get(q, "params") === "object"
 			? { kind: "query" as const, query: recordAs<AnyServed>(q) }
 			: { kind: "stray" as const, given: q }
@@ -1011,8 +1004,8 @@ const servedRefusals = (
 	terms: Readonly<Record<string, unknown>>,
 	at: SourceSpan,
 	site: string
-): ReadonlyArray<Refusal> => [
-	...Object.keys(q.params).flatMap((n) =>
+): ReadonlyArray<Refusal> =>
+	Object.keys(q.params).flatMap((n) =>
 		refusedWhen(
 			!Object.hasOwn(terms, n),
 			"GZ0103",
@@ -1020,7 +1013,6 @@ const servedRefusals = (
 			`${site} reads ${q.name} over, whose parameter ${n} the read does not declare`
 		)
 	)
-]
 
 /** A read's first rule over served queries: given the rule, its parameters and each served query's rows. */
 export interface ReadOver<N extends string, P, Ts extends ReadonlyArray<object>, X extends object> {
@@ -1081,5 +1073,3 @@ export const readOf = <N extends string, P>(scope: ReadScope<P>): Read<N, P> => 
 	over: overRead<N, P, object>(scope, "a nested relation's read", () => ({})),
 	recursiveRule: (arms) => recursiveOf(scope, arms, () => () => ({}))
 })
-
-export type { Aggregate, HeadShape, TagsOf }

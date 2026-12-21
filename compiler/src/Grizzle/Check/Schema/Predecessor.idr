@@ -106,29 +106,29 @@ readsPredecessor ts = any isPred (neToList ts)
     isPred _ = False
 
 -- An attribute's heading position and type.
-positionIn : List (String, TypeDesc) -> String -> Lookup (Bits32, TypeDesc)
+positionIn : List (Name, TypeDesc) -> Name -> Lookup (Bits32, TypeDesc)
 positionIn hd a = go 0 hd
   where
-    go : Bits32 -> List (String, TypeDesc) -> Lookup (Bits32, TypeDesc)
+    go : Bits32 -> List (Name, TypeDesc) -> Lookup (Bits32, TypeDesc)
     go _ [] = Missing
     go i ((n, t) :: rest) = if n == a then Found (i, t) else go (i + 1) rest
 
-headingOf : RelationDesc -> List (String, TypeDesc)
+headingOf : RelationDesc -> List (Name, TypeDesc)
 headingOf r = case r.definition of
-  DefinitionBase _ _ attrs => map (\a => (a.name.text, a.type)) (neToList attrs)
-  DefinitionDerived _ heading _ _ => map (\a => (a.name.text, a.type)) (neToList heading)
-  DefinitionImported _ _ heading => map (\a => (a.name.text, a.type)) (neToList heading)
+  DefinitionBase _ _ attrs => map (\a => (a.name, a.type)) (neToList attrs)
+  DefinitionDerived _ heading _ _ => map (\a => (a.name, a.type)) (neToList heading)
+  DefinitionImported _ _ heading => map (\a => (a.name, a.type)) (neToList heading)
 
 -- One term resolved to its column.
-termColumn : QualName -> List (String, TypeDesc) -> JsonPath -> (Nat, TermDesc)
+termColumn : QualName -> List (Name, TypeDesc) -> JsonPath -> (Nat, TermDesc)
           -> Verdict PredecessorColumn
 termColumn rel hd p (k, t) =
   let at = p ++ [AtIndex k] in
   case t of
-    TermAttribute a => case positionIn hd a.text of
+    TermAttribute a => case positionIn hd a of
       Found (i, ty) => Accepted (ReadsItself (MkSideColumn a.text i ty))
       Missing => declinedAt at (UnknownAttribute (OfDecl rel) a.text NoNearest)
-    TermPred a => case positionIn hd a.text of
+    TermPred a => case positionIn hd a of
       Found (i, TypeScalar ScalarNatural) => Accepted (ReadsPredecessor a.text i)
       Found _ => declinedAt at (PredecessorNotNatural rel a.text)
       Missing => declinedAt at (UnknownAttribute (OfDecl rel) a.text NoNearest)
@@ -161,22 +161,22 @@ checkPredecessorTerms rel r at ts =
       Missing => declinedAt at (NotImplemented PredecessorSideWithoutPredecessor)
 
 -- Look up a sum type declaration across schema layers.
-sumTypeIn : List (Nat, SchemaDesc) -> String -> Lookup SumTypeDesc
+sumTypeIn : List (Nat, SchemaDesc) -> Name -> Lookup SumTypeDesc
 sumTypeIn layers n =
-  firstFound (\(_, sc) => findFirst (\st => st.name.text == n) sc.sums) layers
+  firstFound (\(_, sc) => findFirst (\st => st.name == n) sc.sums) layers
 
 -- One term of a sum-field side resolved against the relation's heading and the schema's declared sums.
-sumTermColumn : List (Nat, SchemaDesc) -> QualName -> List (String, TypeDesc) -> JsonPath -> (Nat, TermDesc)
+sumTermColumn : List (Nat, SchemaDesc) -> QualName -> List (Name, TypeDesc) -> JsonPath -> (Nat, TermDesc)
              -> Verdict SumFieldColumn
 sumTermColumn layers rel hd p (k, t) =
   let at = p ++ [AtIndex k] in
   case t of
-    TermAttribute a => case positionIn hd a.text of
+    TermAttribute a => case positionIn hd a of
       Found (i, ty) => Accepted (SumPlainCol (MkSideColumn a.text i ty))
       Missing => declinedAt at (UnknownAttribute (OfDecl rel) a.text NoNearest)
-    TermSumField a tag fld => case positionIn hd a.text of
+    TermSumField a tag fld => case positionIn hd a of
       Missing => declinedAt at (UnknownAttribute (OfDecl rel) a.text NoNearest)
-      Found (i, TypeSum sn) => case sumTypeIn layers sn.text of
+      Found (i, TypeSum sn) => case sumTypeIn layers sn of
         Missing => declinedAt at (UnknownDeclaration DeclSum sn.text NoNearest)
         Found st => case findFirst (\arm => arm.tag.text == tag.text) (neToList st.arms) of
           Missing => declinedAt at (UnknownAttribute (OfDecl rel) tag.text NoNearest)

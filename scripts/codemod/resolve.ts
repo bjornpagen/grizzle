@@ -83,15 +83,14 @@ const above = (dir: string, name: string): string | undefined => {
 }
 
 /**
- * The file `specifier` names from the module `from`, or none where it leads to no TypeScript module. Read `lenient`ly, a
+ * The file `specifier` names from the module `from`, or none where it leads to no TypeScript module. A
  * schema module not written yet is the module it splits, and a package subpath no export names is the package's
- * `src/` module of that path (a hand port's manifest naming fewer exports than v1's did); read strictly, only what
- * exists and is exported resolves.
+ * `src/` module of that path (a hand port's manifest naming fewer exports than v1's did).
  */
-const resolveWith = (specifier: string, from: string, lenient: boolean): string | undefined => {
+export const resolveImport = (specifier: string, from: string): string | undefined => {
 	const dir = dirname(from)
 	const unwritten = (path: string): string | undefined =>
-		lenient && SCHEMA_SUBPATH.test(path) ? fileAt(path.replace(SCHEMA_SUBPATH, "")) : undefined
+		SCHEMA_SUBPATH.test(path) ? fileAt(path.replace(SCHEMA_SUBPATH, "")) : undefined
 	if (specifier.startsWith("./") || specifier.startsWith("../")) {
 		const path = join(dir, specifier)
 		return fileAt(path) ?? unwritten(path)
@@ -125,7 +124,7 @@ const resolveWith = (specifier: string, from: string, lenient: boolean): string 
 						: targetIn(exports, `.${sub}`)
 			const schemaPath = join(pkg, "src", sub.replace(TS_EXTENSION, ""))
 			const schemaModule =
-				target === undefined && lenient ? (fileAt(schemaPath) ?? unwritten(schemaPath)) : undefined
+				target === undefined ? (fileAt(schemaPath) ?? unwritten(schemaPath)) : undefined
 			return target === undefined ? schemaModule : fileAt(join(pkg, target))
 		}
 		if (dirname(at) === at) {
@@ -133,14 +132,6 @@ const resolveWith = (specifier: string, from: string, lenient: boolean): string 
 		}
 	}
 }
-
-/** The file `specifier` names from `from`, read leniently (resolveWith): what the codemod reads. */
-export const resolveImport = (specifier: string, from: string): string | undefined =>
-	resolveWith(specifier, from, true)
-
-/** The file `specifier` names from `from`, read strictly: what a module of the published tree resolves. */
-export const resolveExported = (specifier: string, from: string): string | undefined =>
-	resolveWith(specifier, from, false)
 
 /**
  * The specifier a module reads another module of its own package by (the repository's rule, devtools preset

@@ -431,6 +431,13 @@ export default defineConfig(
 				rules: active({ "devtools/grizzle-star-imports": "off" })
 			},
 			{
+				/** This historical crossing fixture models an isolated v1 DocumentChange dump. Its two parent tables
+				 * must stay empty because they have no target in next-history. Only the synthetic seed transaction in
+				 * the disposable v1 database may omit those parents. All Next writes run with triggers enabled. */
+				files: ["test/pg/adopt/history.fixtures.ts"],
+				rules: active({ "testing/no-trigger-switch": "off" })
+			},
+			{
 				files: ["test/**"],
 				rules: active({
 					/** A test's support modules name production identifiers through the naming door too. */

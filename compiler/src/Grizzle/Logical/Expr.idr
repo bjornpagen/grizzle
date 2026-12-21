@@ -233,11 +233,6 @@ record AnyExpr (ctx : List (Heading r)) where
   anyTy : (ScalarTy r)
   anyExpr : Expr ctx anyTy
 
-||| The text of a sum handle or field name carried by `ESumField` / `ESumMake`.
-export
-sumNameText : Name -> String
-sumNameText n = n.text
-
 ||| A term's type, read from the term (every leaf carries it at run time).
 export
 exprTy : Expr {r} ctx tp -> (ScalarTy r)

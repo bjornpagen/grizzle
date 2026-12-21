@@ -287,7 +287,7 @@ checkGrant rp o = case o.key of
             acting = render (neHead (actingFor owner [])) ++ "; " ++ rev in
         if isPrefixOf acting o.drop || isPrefixOf rev o.drop then StoredIs o
         else refuse (AtKey "drop" :: rp) ("a drop beginning " ++ acting ++ " or " ++ rev)
-      (PrivSelect, _) => case barrierViewOwnerSchema (catalogText t.schema) of
+      (PrivSelect, _) => case barrierViewOwnerSchema t.schema of
         Found owner => starts (render (neHead (actingFor owner [])) ++ "; " ++ rev)
         Missing => starts rev
       _ => starts rev

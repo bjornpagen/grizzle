@@ -66,10 +66,8 @@ export const aTextOfTwoPatternsHoldsBoth = property.exhaust(
 		kills: [
 			{
 				file: "packages/schema/src/index.ts",
-				original:
-					"\tmatchingAll: (patterns) =>\n\t\ttextType(\n\t\t\tpatterns.map((p) => p.pattern),",
-				replacement:
-					"\tmatchingAll: (patterns) =>\n\t\ttextType(\n\t\t\tpatterns.slice(0, 1).map((p) => p.pattern),",
+				original: "matchingAll: (patterns) => textType(patterns,",
+				replacement: "matchingAll: (patterns) => textType(patterns.slice(0, 1),",
 				why: "A text of two patterns keeps only its first, so a value matching only it passes."
 			}
 		]

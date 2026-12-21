@@ -145,7 +145,7 @@ export const counterpart = (
  * The reviewer door's SQL tool fixture (test/pg/sqltool/review.schema.ts) as the compile input grizzle-ddl-sqltool
  * prints the DDL of: compiler/test/ddl/sqltool/review.desc.
  */
-export const sqlToolInput: Effect.Effect<Written, WriterRefused> = Effect.flatMap(
+const sqlToolInput: Effect.Effect<Written, WriterRefused> = Effect.flatMap(
 	inputOf(
 		"compiler/test/ddl/sqltool/review.desc",
 		exportsOf("test/pg/sqltool/review.schema.ts", review)

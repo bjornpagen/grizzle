@@ -10,7 +10,7 @@
 import { Array as Arr, Number as Num, Option, String as Str } from "effect"
 
 /** XML 1.0's Char: `#x9 | #xA | #xD | [#x20-#xD7FF] | [#xE000-#xFFFD] | [#x10000-#x10FFFF]`. */
-export const isXmlChar = (c: number): boolean =>
+const isXmlChar = (c: number): boolean =>
 	c === 0x9 ||
 	c === 0xa ||
 	c === 0xd ||

@@ -306,7 +306,8 @@ const groupClock = (checkoutRoot: string, member: PgMember, database: string) =>
 		const write = yield* writeFunction(admin, "Snaps")
 		const spec = yield* rowParamSpec(admin, write)
 		const role = yield* readRole(admin, "Snaps")
-		const call = (child: number) => `SELECT ${write}(${rowArraySql(spec, [{ child: String(child) }])})`
+		const call = (child: number) =>
+			`SELECT ${write}(${rowArraySql(spec, [{ child: String(child) }])})`
 		const nows: Array<bigint> = []
 		for (const child of [7, 7, 8]) {
 			const c = yield* client(member, database)

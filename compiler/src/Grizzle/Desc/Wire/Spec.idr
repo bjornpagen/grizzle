@@ -37,8 +37,8 @@ isWireChars (c :: cs) = andB (isWireChar c) (isWireChars cs)
 
 ||| Code point order, the order of UTF-8 bytes (Grizzle.Json.compareNames, restated so the spec's literals reduce).
 public export
-compareWire : String -> String -> Ordering
-compareWire a b = go (unpack a) (unpack b)
+compareWire : List Char -> List Char -> Ordering
+compareWire a b = go a b
   where
     go : List Char -> List Char -> Ordering
     go [] [] = EQ
@@ -52,7 +52,7 @@ public export
 ascendingNames : List String -> Bool
 ascendingNames [] = True
 ascendingNames [_] = True
-ascendingNames (a :: b :: rest) = andB (compareWire a b == LT) (ascendingNames (b :: rest))
+ascendingNames (a :: b :: rest) = andB (compareWire (unpack a) (unpack b) == LT) (ascendingNames (b :: rest))
 
 ||| Whether a text is a member name or an arm tag of the format: ASCII letters and digits, non-empty, and not `kind`,
 ||| the member that holds a sum's tag.
@@ -132,20 +132,20 @@ data ArmTs : Type where
 
 ||| Whether no text of a list equals `t`, decided on the texts.
 public export
-notIn : String -> List String -> Bool
+notIn : Eq a => a -> List a -> Bool
 notIn _ [] = True
 notIn t (u :: us) = andB (u /= t) (notIn t us)
 
 ||| Whether no two texts of a list are equal, decided on the texts (literals reduce, so a vocabulary's check is
 ||| computed when it is compiled).
 public export
-distinctTexts : List String -> Bool
+distinctTexts : Eq a => List a -> Bool
 distinctTexts [] = True
 distinctTexts (t :: ts) = andB (notIn t ts) (distinctTexts ts)
 
 ||| The word of a vocabulary whose text is `s`: the first value whose text equals it.
 public export
-findWord : (a -> String) -> List a -> String -> Lookup a
+findWord : Eq k => (a -> k) -> List a -> k -> Lookup a
 findWord _ [] _ = Missing
 findWord text (c :: cs) s = if text c == s then Found c else findWord text cs s
 
@@ -358,7 +358,7 @@ width FValues = 2
 
 ||| An object's members from their values' encodings, in field order, the arm's `kind` at its place.
 public export
-membersOf : (fs : Fields v h ts) -> String -> Vect (width fs) Json -> List (String, Json)
+membersOf : (fs : Fields v h ts) -> String -> Vect (width fs) Json -> List JsonMember
 membersOf FNil _ [] = []
 membersOf (FMember n _ _ fs) tag (j :: js) = (n.text, j) :: membersOf fs tag js
 membersOf (FKind fs) tag js = ("kind", JString tag) :: membersOf fs tag js

@@ -24,7 +24,12 @@ import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, FileSystem, Option, String as Str } from "effect"
 import * as Pg from "pg"
-import { dropRoles, grizzleDescribed, rowArraySql, rowParamSpec } from "#test/pg/cli/cli.fixtures.ts"
+import {
+	dropRoles,
+	grizzleDescribed,
+	rowArraySql,
+	rowParamSpec
+} from "#test/pg/cli/cli.fixtures.ts"
 
 /**
  * The CPU one template build of an empty database may take.
@@ -214,7 +219,7 @@ export const aPartialKeyRefusesADuplicateUnderItsSelection = property.exhaust(
 							yield* installed(checkoutRoot, clone.member, clone.name)
 							const admin = yield* client(clone.member, clone.name)
 							const found = yield* writeFunction(admin)
-							const [write = ""] = Str.split(found, "|")
+							const [write] = Str.split(found, "|")
 							const spec = yield* rowParamSpec(admin, write)
 							const role = yield* readRole(admin)
 							const states = yield* Effect.forEach(cases[which].calls, (rows) =>

@@ -134,20 +134,21 @@ export const aSiblingAtAStoredSiblingsPositionIsRefusedByItsUniqueIndex = proper
 								write(loadOutline, { outlineRows: [row(2n, 0n, 0n, 3n, 12)] }, who).pipe(within)
 							)
 							assert.equal(e._tag, "Refused", "refused as a refusal of the program, never a fault")
-							if (e._tag === "Refused") {
-								assert.equal(
-									e.constraint,
-									"unique constraint Standards.Outline_tree",
-									"by the slots' unique index"
+							if (e._tag !== "Refused") {
+								return
+							}
+							assert.equal(
+								e.constraint,
+								"unique constraint Standards.Outline_tree",
+								"by the slots' unique index"
+							)
+							assert.equal(e.violating.tag, "Confirmed", "its violating rows are confirmed")
+							if (e.violating.tag === "Confirmed") {
+								assert.deepEqual(
+									Arr.map(e.violating.rows, (r) => r.key),
+									[{ framework, release: "v1.17.0", start: 2n }],
+									"its violating row the second child's key"
 								)
-								assert.equal(e.violating.tag, "Confirmed", "its violating rows are confirmed")
-								if (e.violating.tag === "Confirmed") {
-									assert.deepEqual(
-										Arr.map(e.violating.rows, (r) => r.key),
-										[{ framework, release: "v1.17.0", start: 2n }],
-										"its violating row the second child's key"
-									)
-								}
 							}
 						})
 						yield* Effect.provide(scenario, services)

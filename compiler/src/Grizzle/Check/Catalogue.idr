@@ -2757,8 +2757,8 @@ sumArmsWith sc d = case d.arms of
       _ => Missing
 
 -- The sums an arm's fields of a sum declaration are, by name.
-sumsHeld : SumTypeDesc -> List String
-sumsHeld d = concatMap (\a => concatMap (\f => case f.type of { TypeSum n => [n.text]; _ => [] }) a.attributes) (neToList d.arms)
+sumsHeld : SumTypeDesc -> List Name
+sumsHeld d = concatMap (\a => concatMap (\f => case f.type of { TypeSum n => [n]; _ => [] }) a.attributes) (neToList d.arms)
 
 -- Each sum that holds, through its arms' fields and the sums they are, a value of itself, refused at its node with
 -- the sums the chain passes through: such a sum has no finite value, and no cell composite can be created over it.
@@ -2766,17 +2766,17 @@ sumsHeld d = concatMap (\a => concatMap (\f => case f.type of { TypeSum n => [n.
 sumCycles : List (Layered SumTypeDesc) -> List Refusal
 sumCycles sums = concatMap cycleOf sums
   where
-    held : String -> List String
-    held n = case findFirst (\x => x.lDesc.name.text == n) sums of
+    held : Name -> List Name
+    held n = case findFirst (\x => x.lDesc.name == n) sums of
       Found x => sumsHeld x.lDesc
       Missing => []
     -- A chain's sum by its name (every name on a chain is a declared sum: `held` reaches only those).
-    qualOf : String -> List QualName
-    qualOf n = case findFirst (\x => x.lDesc.name.text == n) sums of
+    qualOf : Name -> List QualName
+    qualOf n = case findFirst (\x => x.lDesc.name == n) sums of
       Found x => [lQual x]
       Missing => []
     -- A chain from one of `from` back to `target`, the sums before it in order, within `fuel` steps.
-    reach : Nat -> String -> List String -> List String -> Lookup (List String)
+    reach : Nat -> Name -> List Name -> List Name -> Lookup (List Name)
     reach Z _ _ _ = Missing
     reach (S k) target seen [] = Missing
     reach (S k) target seen (n :: rest) =
@@ -2786,7 +2786,7 @@ sumCycles sums = concatMap cycleOf sums
           Found path => Found (n :: path)
           Missing => reach (S k) target (n :: seen) rest
     cycleOf : Layered SumTypeDesc -> List Refusal
-    cycleOf x = let n = x.lDesc.name.text in case reach (S (length sums)) n [] (sumsHeld x.lDesc) of
+    cycleOf x = let n = x.lDesc.name in case reach (S (length sums)) n [] (sumsHeld x.lDesc) of
       Found path => [refuseAt x.lPath (SumNestsItself (lQual x) (concatMap qualOf path))]
       Missing => []
 
@@ -2876,10 +2876,10 @@ claimsEntryOf tn (MkLayered layer p d lname) =
       case before of
         [] => MkNonEmpty armField after
         (g :: gs) => MkNonEmpty g (gs ++ armField :: after)
-    declared : List String
-    declared = map (\a => a.name.text) (neToList d.attributes)
-    armFields : ClaimArmDesc -> List String
-    armFields x = map (.text) (neToList x.attributes)
+    declared : List Name
+    declared = map (\a => a.name) (neToList d.attributes)
+    armFields : ClaimArmDesc -> List Name
+    armFields x = neToList x.attributes
     -- each arm after the first, with the arms before it
     withEarlier : List ClaimArmDesc -> List ClaimArmDesc -> List (ClaimArmDesc, List ClaimArmDesc)
     withEarlier _ [] = []
@@ -2893,10 +2893,10 @@ claimsEntryOf tn (MkLayered layer p d lname) =
     armsOf (ClaimsSum (MkNonEmpty a0 as)) =
       let arms0 = a0 :: as
           placed = withEarlier [] arms0
-          reserved = if elem "arm" declared then [armFault ArmAttributeReserved] else []
-          faults = concatMap (\x => map (\n => armFault (ArmUnknownAttribute x.name n)) (filter (\n => not (elem n.text declared)) (neToList x.attributes))) arms0
+          reserved = if any (\n => n.text == "arm") declared then [armFault ArmAttributeReserved] else []
+          faults = concatMap (\x => map (\n => armFault (ArmUnknownAttribute x.name n)) (filter (\n => not (elem n declared)) (neToList x.attributes))) arms0
                 ++ reserved
-                ++ map (\a => armFault (AttributeInNoArm a.name)) (filter (\a => not (any (\x => elem a.name.text (armFields x)) arms0)) (neToList d.attributes))
+                ++ map (\a => armFault (AttributeInNoArm a.name)) (filter (\a => not (any (\x => elem a.name (armFields x)) arms0)) (neToList d.attributes))
                 ++ concatMap (\(x, earlier) => if any (\e => e.name.text == x.name.text) earlier then [armFault (ArmNamedTwice x.name)] else []) placed
                 ++ concatMap (\(x, earlier) => case findFirst (\e => all (\n => elem n (armFields x)) (armFields e)) earlier of
                                                  Found e => [armFault (ArmUnreachable x.name e.name)]
@@ -2907,13 +2907,13 @@ claimsEntryOf tn (MkLayered layer p d lname) =
           (y :: ys) => Done (SumClaims (y ::: ys))
           [] => ice (WasEmpty (EmptyOf MField) (SubjectNode p)))
       where
-        user : String -> Outcome IdentName
-        user n = case asUser n of
+        user : Name -> Outcome IdentName
+        user n = case asUser n.text of
           Found u => Done u
           Missing => ice (Unadmitted (AdmittedName (SubjectNode p)))
         armOf : ClaimArmDesc -> Outcome ClaimArm
         armOf x = case filter (\n => elem n (armFields x)) declared of
-          (f :: fs) => andThen (user x.name.text) (\u => andThen (outcomes (map user (f :: fs))) (\l => case l of
+          (f :: fs) => andThen (user x.name) (\u => andThen (outcomes (map user (f :: fs))) (\l => case l of
             (g :: gs) => Done (MkClaimArm u (g ::: gs))
             [] => ice (WasEmpty (EmptyOf MField) (SubjectNode p))))
           [] => ice (WasEmpty (EmptyOf MField) (SubjectNode p))
@@ -3098,33 +3098,33 @@ checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function con
               _ => Missing
 
 -- A relation's keys as heading positions, primary first: its primary key, then each key its layer declares on it.
-keysAt : (Heading r) -> NonEmpty Name -> List ConstraintDesc -> String -> Lookup (NonEmpty (NonEmpty Nat))
+keysAt : (Heading r) -> NonEmpty Name -> List ConstraintDesc -> Name -> Lookup (NonEmpty (NonEmpty Nat))
 keysAt hd primary cs rel =
-  case (posOf (neMap (.text) primary), declared) of
+  case (posOf primary, declared) of
     (Found p, ds) => Found (MkNonEmpty p ds)
     _ => Missing
   where
-    posOf : NonEmpty String -> Lookup (NonEmpty Nat)
+    posOf : NonEmpty Name -> Lookup (NonEmpty Nat)
     posOf (MkNonEmpty x xs) =
-      case (slotWhere (\a => attrNameText (attributeName a) == x) (attributes hd), posOfList xs) of
+      case (slotWhere (\a => attrNameText (attributeName a) == x.text) (attributes hd), posOfList xs) of
         (Found j, Found js) => Found (MkNonEmpty (finToNat j) js)
         _ => Missing
       where
-        posOfList : List String -> Lookup (List Nat)
+        posOfList : List Name -> Lookup (List Nat)
         posOfList [] = Found []
-        posOfList (y :: ys) = case (slotWhere (\a => attrNameText (attributeName a) == y) (attributes hd), posOfList ys) of
+        posOfList (y :: ys) = case (slotWhere (\a => attrNameText (attributeName a) == y.text) (attributes hd), posOfList ys) of
           (Found j, Found js) => Found (finToNat j :: js)
           _ => Missing
 
     -- a side's attribute names, or none when it holds an overlap term (no key)
-    termNames : List TermDesc -> List String
+    termNames : List TermDesc -> List Name
     termNames ts = if all (\t => case t of { TermAttribute _ => True; _ => False }) ts
-                     then concatMap (\t => case t of { TermAttribute n => [n.text]; _ => [] }) ts
+                     then concatMap (\t => case t of { TermAttribute n => [n]; _ => [] }) ts
                      else []
 
     declared : List (NonEmpty Nat)
     declared = concatMap (\c => case c.rule of
-      RuleKey side => if side.relation.text == rel
+      RuleKey side => if side.relation == rel
         then case termNames (neToList side.terms) of
           (x :: xs) => case posOf (MkNonEmpty x xs) of { Found p => [p]; Missing => [] }
           [] => []
@@ -3469,8 +3469,11 @@ slotOf hd n = case slotWhere (\a => attrNameText (attributeName a) == n) (attrib
   Found j => Done j
   Missing => ice (Missed (LookupMember MAttribute WholeInstallation))
 
-slotsOfNames : (hd : (Heading r)) -> NonEmpty String -> Outcome (NonEmpty (Fin (Arity hd)))
-slotsOfNames hd (MkNonEmpty x xs) = andThen (slotOf hd x) (\j => mapOutcome (MkNonEmpty j) (outcomes (map (slotOf hd) xs)))
+resolveSlots : (hd : (Heading r)) -> (a -> Outcome (Fin (Arity hd))) -> NonEmpty a -> Outcome (NonEmpty (Fin (Arity hd)))
+resolveSlots hd f (MkNonEmpty x xs) = andThen (f x) (\j => mapOutcome (MkNonEmpty j) (outcomes (map f xs)))
+
+slotsOfNames : (hd : (Heading r)) -> NonEmpty Name -> Outcome (NonEmpty (Fin (Arity hd)))
+slotsOfNames hd = resolveSlots hd (slotOf hd . (.text))
 
 
 -- A relation's heading from its attributes' names and types (every name an author's name: attributeRefusals refused
@@ -3731,10 +3734,10 @@ checkRelation h cx (MkLayered layer p r lname) =
                         Found (_, t) => Done (t, RReadFromPublisher)
                         Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel))))) (\cols =>
              andThen (inhabitedOf hdg) (\inh =>
-             andThen (slotsOfNames hdg (neMap (\a => a.name.text) hd)) (\written =>
+             andThen (slotsOfNames hdg (neMap (\a => a.name) hd)) (\written =>
              mapOutcome (\primary => MkRelDraft hdg hauth hdg cols inh written primary
                                        (RImported (MkImportSource inst (MkQualName (MkSchemaName src.publicationSchema.text) pub) src.definition)))
-               (slotsOfNames hdg (neMap (.text) key)))))))
+               (slotsOfNames hdg key))))))
            _ => ice (Unadmitted (AdmittedName (SubjectNode (p ++ [AtKey "definition", AtKey "source"]))))
     DefinitionDerived _ hd body gs =>
       let inferred = if any (\a => isInferred a.type) (neToList hd)
@@ -3754,9 +3757,9 @@ checkRelation h cx (MkLayered layer p r lname) =
                           Found (_, t) => Done (t, RMaintained)
                           Missing => ice (Missed (LookupMember MAttribute (SubjectRelation rel))))) (\cols =>
                andThen (inhabitedOf hdg) (\inh =>
-               andThen (slotsOfNames hdg (neMap (\a => a.name.text) hd)) (\written =>
+               andThen (slotsOfNames hdg (neMap (\a => a.name) hd)) (\written =>
                andThen (bodyReadsAt h cx.declared (p ++ [AtKey "definition", AtKey "body"]) (derivedBodyReads body)) (\reads =>
-               mapOutcome (\primary => MkRelDraft hdg hauth hdg cols inh written primary (RDerived dr reads)) (slotsOfNames hdg (neMap (.text) (definedKey r)))))))))
+               mapOutcome (\primary => MkRelDraft hdg hauth hdg cols inh written primary (RDerived dr reads)) (slotsOfNames hdg (definedKey r))))))))
     DefinitionBase key mode attrs =>
       let as = neToList attrs
           kp = p ++ [AtKey "definition", AtKey "key"]
@@ -3784,7 +3787,7 @@ checkRelation h cx (MkLayered layer p r lname) =
              andThen (headingFrom rel (concatMap (\((_, a), t) => case a.writing of
                                                    WritingComputed _ => []
                                                    _ => [(a.name, t.ty)]) pairs)) (\(MkAuthoredHeading st _) =>
-             case keysAt hdg key (map (.lDesc) layerConstraints) r.name.text of
+             case keysAt hdg key (map (.lDesc) layerConstraints) r.name of
                Missing => orIce (keyed.refusals ++ writings ++ groupRefusals) (Missed (LookupMember MKey (SubjectRelation rel)))
                Found ks =>
                  let cols = colsOf h (Arity hdg) st (attributes hdg) (\at => case findFirst (\((_, a), _) => a.name.text == attrNameText (attributeName at)) pairs of
@@ -3802,8 +3805,8 @@ checkRelation h cx (MkLayered layer p r lname) =
                       (x :: xs) => Refused (MkNonEmpty x (xs ++ groupRefusals))
                       [] => andThen (withRefusals cols groupRefusals) (\cs =>
                                andThen (inhabitedOf hdg) (\inh =>
-                               andThen (slotsOfNames hdg (neMap (\a => a.name.text) attrs)) (\written =>
-                               andThen (slotsOfNames hdg (neMap (.text) key)) (\primary =>
+                               andThen (slotsOfNames hdg (neMap (\a => a.name) attrs)) (\written =>
+                               andThen (slotsOfNames hdg key) (\primary =>
                                mapOutcome (MkRelDraft hdg hauth st cs inh written primary) (definitionOf hdg primary mode))))))))
   where
     inhabitedOf : (hd : Heading h.roster) -> Outcome (NonEmpty (Fin (Arity hd)))
@@ -3832,32 +3835,32 @@ checkRelation h cx (MkLayered layer p r lname) =
 -- The check, pass 2: constraints, decided on their sides
 --------------------------------------------------------------------------------
 
-relationIn : List (Nat, SchemaDesc) -> String -> Lookup (QualName, RelationDesc)
+relationIn : List (Nat, SchemaDesc) -> Name -> Lookup (QualName, RelationDesc)
 relationIn layers n =
-  firstFound (\(_, s) => case findFirst (\r => r.name.text == n) s.relations of
-                           Found r => case textUserName n of
+  firstFound (\(_, s) => case findFirst (\r => r.name == n) s.relations of
+                           Found r => case textUserName n.text of
                              Found u => Found (MkQualName (MkSchemaName s.name.text) u, r)
                              Missing => Missing
                            Missing => Missing) layers
 
-headingIn : RelationDesc -> List (String, TypeDesc)
+headingIn : RelationDesc -> List (Name, TypeDesc)
 headingIn r = case r.definition of
-  DefinitionBase _ _ attrs => map (\a => (a.name.text, a.type)) (neToList attrs)
-  DefinitionDerived _ hd _ _ => map (\a => (a.name.text, a.type)) (neToList hd)
-  DefinitionImported _ _ hd => map (\a => (a.name.text, a.type)) (neToList hd)
+  DefinitionBase _ _ attrs => map (\a => (a.name, a.type)) (neToList attrs)
+  DefinitionDerived _ hd _ _ => map (\a => (a.name, a.type)) (neToList hd)
+  DefinitionImported _ _ hd => map (\a => (a.name, a.type)) (neToList hd)
 
-attributeTerms : NonEmpty TermDesc -> Lookup (NonEmpty String)
+attributeTerms : NonEmpty TermDesc -> Lookup (NonEmpty Name)
 attributeTerms (MkNonEmpty t ts) = case (term t, go ts) of
     (Found a, Found as) => Found (MkNonEmpty a as)
     _ => Missing
   where
-    term : TermDesc -> Lookup String
-    term (TermAttribute n) = Found n.text
+    term : TermDesc -> Lookup Name
+    term (TermAttribute n) = Found n
     term (TermOverlap _) = Missing
     term (TermPred _) = Missing
     term (TermSumField _ _ _) = Missing
 
-    go : List TermDesc -> Lookup (List String)
+    go : List TermDesc -> Lookup (List Name)
     go [] = Found []
     go (x :: rest) = case (term x, go rest) of { (Found a, Found as) => Found (a :: as); _ => Missing }
 
@@ -3868,18 +3871,18 @@ data SideCheck : Type where
 neIndexedNe : NonEmpty a -> NonEmpty (Nat, a)
 neIndexedNe (MkNonEmpty x xs) = MkNonEmpty (0, x) (map (\(j, y) => (S j, y)) (indexed xs))
 
-plainColumns : QualName -> RelationDesc -> JsonPath -> NonEmpty String -> Verdict (NonEmpty SideColumn)
+plainColumns : QualName -> RelationDesc -> JsonPath -> NonEmpty Name -> Verdict (NonEmpty SideColumn)
 plainColumns rel r p as =
   let positions = map (\(j, (n, t)) => (n, (the Bits32 (cast j), t))) (indexed (headingIn r)) in
   allAccepted (neMap (\(j, a) => case lookupAssoc a positions of
-                         Found (k, t) => Accepted (MkSideColumn a k t)
-                         Missing => declinedAt (p ++ [AtKey "terms", AtIndex j]) (UnknownAttribute (OfDecl rel) a NoNearest))
+                         Found (k, t) => Accepted (MkSideColumn a.text k t)
+                         Missing => declinedAt (p ++ [AtKey "terms", AtIndex j]) (UnknownAttribute (OfDecl rel) a.text NoNearest))
                      (neIndexedNe as))
 
 -- A side: its relation, then its selection (Side), then its terms (attributes here; predecessor terms by Predecessor,
 -- overlap terms by Temporal).
 sideCheck : DeclaredNames -> List (Nat, SchemaDesc) -> QualName -> JsonPath -> SideDesc -> SideCheck
-sideCheck declared layers c p s = case relationIn layers s.relation.text of
+sideCheck declared layers c p s = case relationIn layers s.relation of
   Missing => SideRefused (MkNonEmpty (refuseAt (p ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation s.relation.text NoNearest)) [])
   Found (rel, r) =>
     let rows = case s.whereConjuncts of
@@ -4044,7 +4047,7 @@ holdOf OverBase = HeldAsKey
 checkKeyConstraint : (0 kl : KeyLimits) -> SourceKeys -> DeclaredNames -> List (Nat, SchemaDesc) -> KeyTypes -> QualName -> JsonPath -> SideDesc -> Outcome (Decided r)
 checkKeyConstraint kl keys declared layers refs c p s =
   let rp = p ++ [AtKey "rule"]
-      rels : Relations = \n => mapLookup snd (relationIn layers n.text) in
+      rels : Relations = \n => mapLookup snd (relationIn layers n) in
   case sideCheck declared layers c (rp ++ [AtKey "side"]) s of
     SideRefused rs => Refused rs
     SideOk side => andThen (keyOver keys rels side.relation side.desc (keyNamesOf side.desc side.columns)) $ \over =>
@@ -4057,20 +4060,20 @@ checkKeyConstraint kl keys declared layers refs c p s =
             let terms = neMap (\sc => case sc of
                   SumPlainCol col => KeyDescCol col.attribute
                   SumArmCol a _ _ tg fl _ => KeyDescSumField a.text tg fl) sf.columns
-                sameTagGuard : String -> String -> ExprDesc -> Bool
+                sameTagGuard : Name -> Name -> ExprDesc -> Bool
                 sameTagGuard attr tg (ExprCompare CompareEq (ExprSumTag (ExprField n)) (ExprLiteral v)) =
-                  andB (n.text == attr) (case handleText v of { Found h => h == tg; Missing => False })
+                  andB (n == attr) (case handleText v of { Found h => h == tg.text; Missing => False })
                 sameTagGuard attr tg (ExprCompare CompareEq (ExprLiteral v) (ExprSumTag (ExprField n))) =
-                  andB (n.text == attr) (case handleText v of { Found h => h == tg; Missing => False })
+                  andB (n == attr) (case handleText v of { Found h => h == tg.text; Missing => False })
                 sameTagGuard _ _ _ = False
-                collectGuards : List ExprDesc -> List (String, String) -> List SumFieldColumn -> List ExprDesc
+                collectGuards : List ExprDesc -> List (Name, Name) -> List SumFieldColumn -> List ExprDesc
                 collectGuards _ _ [] = []
                 collectGuards existing seen (SumPlainCol _ :: rest) = collectGuards existing seen rest
                 collectGuards existing seen (SumArmCol a _ tagEnum tg _ _ :: rest) =
-                  if elem (a.text, tg.text) seen || any (sameTagGuard a.text tg.text) existing
+                  if elem (a, tg) seen || any (sameTagGuard a tg) existing
                     then collectGuards existing seen rest
                     else ExprCompare CompareEq (ExprSumTag (ExprField a)) (ExprLiteral (ValueTyped (TypeEnum tagEnum SubsetEvery) tg.text))
-                           :: collectGuards existing ((a.text, tg.text) :: seen) rest
+                           :: collectGuards existing ((a, tg) :: seen) rest
                 existing : List ExprDesc
                 existing = case side.rows of
                   AllRows => []
@@ -4236,7 +4239,7 @@ checkHierarchy : (0 kl : KeyLimits) -> DeclaredNames -> List (Nat, SchemaDesc) -
 checkHierarchy kl declared layers refs c p m slots root w =
   case w of
     SequencePosition _ => refuse (rp ++ [AtKey "writing"]) (NotImplemented HierarchyPositionWritten)
-    SequenceCaller => case relationIn layers m.relation.text of
+    SequenceCaller => case relationIn layers m.relation of
       Missing => refuse (memberAt ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation m.relation.text NoNearest)
       Found (rel, rd) => case rd.definition of
         DefinitionBase key (WriteInsertOnly _) attrs => case (m.terms, m.whereConjuncts) of
@@ -4318,7 +4321,7 @@ checkHierarchy kl declared layers refs c p m slots root w =
 -- (commit-time probe + migration LawCheck). Whether the publisher's relation is closed is the bundle's to decide
 -- (Check.Published), where the publisher is known.
 importReference : KeyTypes -> List (Nat, SchemaDesc) -> JsonPath -> SideDesc -> SideDesc -> Lookup (Outcome (Decided r))
-importReference refs layers rp f t = case relationIn layers t.relation.text of
+importReference refs layers rp f t = case relationIn layers t.relation of
   Found (parent, pd) => case pd.definition of
     DefinitionImported key _ hd => decide parent key hd
     _ => Missing
@@ -4333,7 +4336,7 @@ importReference refs layers rp f t = case relationIn layers t.relation.text of
     plainNames (_ :: _) = Missing
 
     decide : QualName -> NonEmpty Name -> NonEmpty AttributeDesc -> Lookup (Outcome (Decided r))
-    decide parent key hd = case relationIn layers f.relation.text of
+    decide parent key hd = case relationIn layers f.relation of
       Missing => Found (refuseOne (rp ++ [AtKey "from", AtKey "relation"]) (UnknownDeclaration DeclRelation f.relation.text NoNearest))
       Found (child, cd) => case (cd.definition, plainNames (neToList f.terms), plainNames (neToList t.terms), f.whereConjuncts, t.whereConjuncts) of
         (DefinitionBase _ (WriteInsertOnly _) attrs, Found (c0 :: cs), Found (p0 :: ps), [], []) =>
@@ -4387,30 +4390,30 @@ checkConstraint kl keys declared layers refs keyed inferDenial sequences l cn p 
                     Declined rs => Refused rs
                 rs => refuse rs
       (x, y) => refuse (sideRefusals x ++ sideRefusals y)
-    RuleTuple r pr => case relationIn layers r.text of
+    RuleTuple r pr => case relationIn layers r of
       Missing => refuse [refuseAt (rp ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation r.text NoNearest)]
       Found (rel, rd) => case rd.definition of
         DefinitionDerived _ hd body _ =>
           let c = MkQualName l cn in
-          case checkDerivedTuple declared (\n => mapLookup snd (relationIn layers n.text)) (MkDeclPath DeclConstraint c) rel hd body rp pr of
+          case checkDerivedTuple declared (\n => mapLookup snd (relationIn layers n)) (MkDeclPath DeclConstraint c) rel hd body rp pr of
             Declined rs => Refused rs
             Accepted ProvedByBody => Done (DProvedTuple rel)
             Accepted ProbedAtCommit => Done (DProbedTuple rel c (rp ++ [AtKey "predicate"]) pr)
         DefinitionBase _ _ _ =>
           let c = MkQualName l cn in
-          case rowLocalRefusals declared c rel (map fst (headingIn rd)) (rp ++ [AtKey "predicate"]) pr of
+          case rowLocalRefusals declared c rel (map (\(n, _) => n.text) (headingIn rd)) (rp ++ [AtKey "predicate"]) pr of
             [] => Done (DTuple rel c (rp ++ [AtKey "predicate"]) pr)
             rs => refuse rs
         DefinitionImported _ _ _ => ice (Unproduced ShapeImportedColumn (SubjectNode p))
     RuleDenial body =>
       let c = MkQualName l cn in
       andThen (inferDenial c rp body) (\(MkAuthoredHeading hd auth) =>
-        case checkDenial (\n => mapLookup snd (relationIn layers n.text)) (MkDeclPath DeclConstraint c) body rp of
+        case checkDenial (\n => mapLookup snd (relationIn layers n)) (MkDeclPath DeclConstraint c) body rp of
           Declined rs => Refused rs
           Accepted ProvedByBody => Done DProvedDenial
           Accepted ProbedAtCommit => Done (DDenial hd auth body))
     -- a dense sequence owning a position: the relation's check decides the position by its order (positionOwners)
-    RuleDenseSequence r a (SequencePosition _) => case relationIn layers r.text of
+    RuleDenseSequence r a (SequencePosition _) => case relationIn layers r of
       Missing => refuse [refuseAt (rp ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation r.text NoNearest)]
       Found (rel, rd) => case rd.definition of
         DefinitionBase _ _ attrs => case findFirst (\b => b.name.text == a.text) (neToList attrs) of
@@ -4423,7 +4426,7 @@ checkConstraint kl keys declared layers refs keyed inferDenial sequences l cn p 
     -- number above 0 held with its predecessor, the relation's own set-wise inclusion `R[pred a] ⊆ R[a]` (QTI-E1's
     -- gapless law), so its numbers are exactly 0 .. n - 1: checked at commit by one keyed seek of each arriving row's
     -- predecessor, O(k log n) for k rows, by the set-wise machinery every predecessor law takes
-    RuleDenseSequence r a SequenceCaller => case relationIn layers r.text of
+    RuleDenseSequence r a SequenceCaller => case relationIn layers r of
       Missing => refuse [refuseAt (rp ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation r.text NoNearest)]
       Found (rel, rd) => case rd.definition of
         DefinitionBase _ _ attrs => case findFirst (\(_, b) => b.name.text == a.text) (indexed (neToList attrs)) of
@@ -4455,7 +4458,7 @@ checkConstraint kl keys declared layers refs keyed inferDenial sequences l cn p 
         Accepted fd => Done (DFold fd)
         Declined rs => Refused rs
     RuleHierarchy m slots root w => checkHierarchy kl declared layers refs (MkQualName l cn) p m slots root w
-    RuleFirstWriterWinsKey r => case relationIn layers r.text of
+    RuleFirstWriterWinsKey r => case relationIn layers r of
       Missing => refuse [refuseAt (rp ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation r.text NoNearest)]
       Found (rel, rd) => case rd.definition of
         DefinitionBase _ (WriteInsertOnly _) _ => Done (DFirstWriter rel)
@@ -4478,7 +4481,7 @@ ruleRelations (RuleCounted m _) = [([AtKey "member", AtKey "relation"], m.relati
 
 -- One side of a constraint naming an imported relation, refused there.
 importSide : List (Nat, SchemaDesc) -> JsonPath -> (JsonPath, Name) -> List Refusal
-importSide layers p (at, n) = case relationIn layers n.text of
+importSide layers p (at, n) = case relationIn layers n of
   Found (q, rd) => case rd.definition of
     DefinitionImported _ _ _ => [refuseAt (p ++ [AtKey "rule"] ++ at) (ImportNotHeld q Constrained)]
     _ => []
@@ -4657,7 +4660,7 @@ declaredOf : (h : EnvBase) -> List (DecidedAt h) -> (name : QualName) -> (d : Re
 declaredOf h decided name d =
   mapOutcome (enforcersOf d.primary)
     (outcomes (concatMap (\x => case x.decided of
-       DKey r cols _ => if r == name then [mapOutcome (\cs => MkKeyed x.slot cs) (slotsOfNames d.heading cols)] else []
+       DKey r cols _ => if r == name then [mapOutcome (\cs => MkKeyed x.slot cs) (resolveSlots d.heading (slotOf d.heading) cols)] else []
        _ => []) decided))
 
 -- A relation's declared keys whose last term is an overlap, over its slots, in declaration order.
@@ -4823,7 +4826,7 @@ constraintEntries h res rels us ds decided natives = outcomes (map one decided)
             g0 = hy.group.neHead
             gs = hy.group.neTail in
         andThen (typeRowPredicate res faults (relQ ri) (index ri rels).heading path (PredicateNode hy.rowAt hy.rowLaw)) (\rows =>
-        andThen (slotsOfNames (index ri rels).heading (neMap (.text) hy.slots)) (\sl =>
+        andThen (slotsOfNames (index ri rels).heading hy.slots) (\sl =>
         andThen (typeRowPredicate res faults (relQ ri) (index ri rels).heading path (ConjunctArray hy.membersAt hy.members)) (\mem =>
         andThen (pairSlots g0) (\p0 => andThen (outcomes (map pairSlots gs)) (\ps =>
         andThen (planeSlot (index ri rels) TyNatural hy.position.text) (\pos =>
@@ -5067,12 +5070,12 @@ publicationRefusals layers root (MkLayered l p pub lname) =
       toSelf = concatMap (\(k, rc) => if rc.installation.text == root.identNameText
                  then [refuseAt (p ++ [AtKey "recipients", AtIndex k, AtKey "installation"]) (CannotImportSelf (MkSchemaName rc.installation.text))]
                  else []) (neIndexed pub.recipients)
-  in toSelf ++ case relationIn layers pub.relation.text of
+  in toSelf ++ case relationIn layers pub.relation of
        Missing => [refuseAt (p ++ [AtKey "relation"]) (UnknownDeclaration DeclRelation pub.relation.text NoNearest)]
        Found (rq, r) => case r.definition of
          DefinitionImported _ _ _ => [refuseAt (p ++ [AtKey "relation"]) (CannotRepublishImport q rq)]
          _ => let names = map fst (headingIn r) in
-              concatMap (\(j, a) => if elem a.text names then []
+              concatMap (\(j, a) => if elem a names then []
                                     else [refuseAt (p ++ [AtKey "attributes", AtIndex j]) (UnknownAttribute (OfDecl rq) a.text NoNearest)])
                         (neIndexed pub.attributes)
 
@@ -5138,7 +5141,7 @@ publicationOf : (h : EnvBase) -> (rels : Vect h.roster.counts.nRelations (RelEnt
 publicationOf h rels sc sums layers (MkLayered l p pub lname) =
   let q = MkQualName l lname
       wanted = neToList pub.attributes in
-  case (lookupKind DeclRelation pub.relation.text sc.declared, relationIn layers pub.relation.text) of
+  case (lookupKind DeclRelation pub.relation.text sc.declared, relationIn layers pub.relation) of
     (Found d, Found (rq, rdesc)) => andThen (finOf h.roster.counts.nRelations d.dSlot) (\r =>
       case (slotsIn (index r rels).heading wanted, recipientsOf (neToList pub.recipients)) of
         (j :: js, Found (rc :: rcs)) =>

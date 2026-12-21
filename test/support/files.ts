@@ -46,3 +46,39 @@ export const joinPath = (...segments: ReadonlyArray<string>): string =>
 
 /** The repository's root directory, ending in a slash. */
 export const repoRoot = `${joinPath(import.meta.dirname, "../..")}/`
+
+/**
+ * Files under a repository directory for the source checks. A package typecheck removes and recreates types/
+ * while the checks run. Skip those outputs before descent, since filtering after a recursive read still races.
+ * A missing source directory or an unreadable source file remains an error.
+ */
+export const sourceEntries = (root: string): Effect.Effect<ReadonlyArray<string>> => {
+	const path = joinPath(repoRoot, root)
+	if (root !== "packages") {
+		return directoryEntries(path)
+	}
+	return Effect.gen(function* () {
+		const entries: Array<string> = []
+		for (const name of yield* directoryNames(path)) {
+			const pkg = joinPath(path, name)
+			entries.push(name)
+			if (!(yield* isDirectory(pkg))) {
+				continue
+			}
+			for (const child of yield* directoryNames(pkg)) {
+				if (child === "types" || child === "node_modules" || child === ".turbo") {
+					continue
+				}
+				const relative = joinPath(name, child)
+				const absolute = joinPath(pkg, child)
+				entries.push(relative)
+				if (yield* isDirectory(absolute)) {
+					for (const item of yield* directoryEntries(absolute)) {
+						entries.push(joinPath(relative, item))
+					}
+				}
+			}
+		}
+		return entries
+	})
+}

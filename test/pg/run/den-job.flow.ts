@@ -29,7 +29,7 @@ export const textOf = (bytes: Uint8Array): string =>
 type Author = Principal<"l_qti_web", "author">
 
 /** The kind's programs and the flow's, every one run as the web fixture's role "author" (the case's login holds it). */
-export type JobFlow = den.Flow<
+type JobFlow = den.Flow<
 	Author,
 	{ readonly job: den.KindPrograms<Author, string, string, den.Bare, Env> },
 	Env
@@ -39,7 +39,7 @@ export type JobFlow = den.Flow<
 export type Scope = { readonly tag: "Root"; readonly root: string } | { readonly tag: "Every" }
 
 /** The flow's programs. */
-export type Program = "due" | "claim" | "end" | "requeue"
+type Program = "due" | "claim" | "end" | "requeue"
 
 /**
  * One program call as its worker saw it: how long it waited for its session (its lease's acquire, which holds the

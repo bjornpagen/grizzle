@@ -260,12 +260,12 @@ tagListed _ _ [] = False
 tagListed t c ((u, d) :: rest) = if andB (u == t) (tagClassRank d == tagClassRank c) then True else tagListed t c rest
 
 public export
-tagFree : String -> List (String, TagClass) -> Bool
+tagFree : Eq a => a -> List (a, TagClass) -> Bool
 tagFree _ [] = True
 tagFree t ((u, _) :: rest) = andB (u /= t) (tagFree t rest)
 
 public export
-distinctTags : List (String, TagClass) -> Bool
+distinctTags : Eq a => List (a, TagClass) -> Bool
 distinctTags [] = True
 distinctTags ((t, _) :: rest) = andB (tagFree t rest) (distinctTags rest)
 
@@ -2334,7 +2334,7 @@ spaceKey sp = (spaceRank sp, "")
 keyed : Obj -> (((Nat, String), String), Obj)
 keyed o = ((spaceKey (spaceOf o), identText (spell o)), o)
 
-firstCollision : List (((Nat, String), String), Obj) -> Lookup (Obj, Obj)
+firstCollision : Eq k => List (k, Obj) -> Lookup (Obj, Obj)
 firstCollision ((k1, a) :: rest@((k2, b) :: _)) = if andB (k1 == k2) (not (a == b)) then Found (a, b) else firstCollision rest
 firstCollision _ = Missing
 
@@ -2354,24 +2354,32 @@ checkNames _ objs =
     isRoundTrip (DoesRoundTrip _) = True
     isRoundTrip (NoRoundTrip _) = False
 
-||| Every scoped object of a multi-schema catalogue (its scope: "" for cluster-global schemas/roles, schema name for
-||| schema-scoped objects, "schema.table" for table-scoped columns/policies) fits NAMEDATALEN (63 bytes, AxNameDataLen),
+||| A catalogue object's scope is global, a schema, or the relation or composite that owns it.
+public export
+data ObjScope = ClusterScope | SchemaScope SqlIdent | RelationScope QualIdent
+
+scopeKey : ObjScope -> List String
+scopeKey ClusterScope = []
+scopeKey (SchemaScope sc) = [identText sc]
+scopeKey (RelationScope q) = [identText q.schema, identText q.name]
+
+||| Every scoped object of a multi-schema catalogue fits NAMEDATALEN (63 bytes, AxNameDataLen),
 ||| reads back as itself (`leftInverse`), and differs from every other object's in its `(space, scope)`.
 export
-data AllDistinctScopedObjs : List (String, Obj) -> Type where
-  MkAllDistinctScopedObjs : (0 objs : List (String, Obj)) -> AllDistinctScopedObjs objs
+data AllDistinctScopedObjs : List (ObjScope, Obj) -> Type where
+  MkAllDistinctScopedObjs : (0 objs : List (ObjScope, Obj)) -> AllDistinctScopedObjs objs
 
 public export
-data ScopedNamesCheck : List (String, Obj) -> Type where
+data ScopedNamesCheck : List (ObjScope, Obj) -> Type where
   ScopedNamesOk : (0 ok : AllDistinctScopedObjs objs) -> ScopedNamesCheck objs
-  ScopedNameTooLong : (scope : String) -> Obj -> ScopedNamesCheck objs
-  ScopedNameUnreadable : (scope : String) -> Obj -> ScopedNamesCheck objs
-  ScopedNamesCollide : (scope : String) -> Obj -> Obj -> ScopedNamesCheck objs
+  ScopedNameTooLong : (scope : ObjScope) -> Obj -> ScopedNamesCheck objs
+  ScopedNameUnreadable : (scope : ObjScope) -> Obj -> ScopedNamesCheck objs
+  ScopedNamesCollide : (scope : ObjScope) -> Obj -> Obj -> ScopedNamesCheck objs
 
-scopedKeyed : (String, Obj) -> (((Nat, String), String, String), (String, Obj))
-scopedKeyed (sc, o) = ((spaceKey (spaceOf o), sc, identText (spell o)), (sc, o))
+scopedKeyed : (ObjScope, Obj) -> ((List String, (Nat, String), String), (ObjScope, Obj))
+scopedKeyed (sc, o) = ((scopeKey sc, spaceKey (spaceOf o), identText (spell o)), (sc, o))
 
-firstScopedCollision : List (((Nat, String), String, String), (String, Obj)) -> Lookup (String, Obj, Obj)
+firstScopedCollision : Eq k => List (k, (ObjScope, Obj)) -> Lookup (ObjScope, Obj, Obj)
 firstScopedCollision ((k1, (sc, a)) :: rest@((k2, (_, b)) :: _)) =
   if andB (k1 == k2) (not (a == b)) then Found (sc, a, b) else firstScopedCollision rest
 firstScopedCollision _ = Missing
@@ -2379,7 +2387,7 @@ firstScopedCollision _ = Missing
 ||| Decide AllDistinctScopedObjs over a multi-schema catalogue's objects (an object listed twice at one scope is one
 ||| object, not a collision).
 export
-checkScopedNames : (0 _ : Holds AxNameDataLen) -> (objs : List (String, Obj)) -> ScopedNamesCheck objs
+checkScopedNames : (0 _ : Holds AxNameDataLen) -> (objs : List (ObjScope, Obj)) -> ScopedNamesCheck objs
 checkScopedNames _ objs =
   case findFirst (\(_, o) => byteLen (bytesFromUtf8 (identText (spell o))) > cast pgMaxIdentifierBytes) objs of
     Found (sc, o) => ScopedNameTooLong sc o

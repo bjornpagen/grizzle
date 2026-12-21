@@ -36,6 +36,7 @@ import Data.List1
 import Decidable.Equality
 import Grizzle.Base.Prelude
 import Grizzle.Types
+import Grizzle.Desc.Ast as Desc
 import Grizzle.Refusal
 import Grizzle.Name
 import Grizzle.Sql.Ast
@@ -108,7 +109,7 @@ record Stages (0 r : Roster) where
   ordinal : SqlIdent
   settled : SqlIdent
   catalogue : CatalogRender r
-  stageOf : String -> Outcome (Stage r)
+  stageOf : Desc.Name -> Outcome (Stage r)
   params : ParamsStage r
 
 ||| What a refused document's witness names: a table/program constraint (no domain), or a domain's CHECK
@@ -136,7 +137,7 @@ Ins r = (h : Heading r ** LoadInsert {r} h)
 insTarget : Ins r -> QualName
 insTarget (_ ** w) = w.target
 
-insRows : Ins r -> String
+insRows : Ins r -> Desc.Name
 insRows (_ ** w) = w.rows
 
 insKey : Ins r -> NonEmpty Nat
@@ -232,7 +233,7 @@ record LoadProgram (0 r : Roster) where
   constructor MkLoadProgram
   origin : DeclPath
   at : JsonPath
-  inputs : List1 String
+  inputs : List1 Desc.Name
   inserts : List1 (Ins r)
   laws : List (Law r)
 
@@ -479,7 +480,8 @@ programLaws ls cat checks w =
   let ins = concatMap staged changes
       once = concatMap onceTarget changes
       guarded = concatMap (\(_ ** i) => map (.relation) i.guards) ins in
-  case (inputs w.params, ins, w.readBacks) of
+  andThen (inputs w.params) $ \inputNames =>
+  case (inputNames, ins, w.readBacks) of
     -- a load answers its refused documents, never a read-back: one is refused, never dropped (what a load added is
     -- read back by N-ADDED's form)
     (n :: ns, i :: is, []) => case (findFirst (\q => any (\(_ ** x) => x.target == q) ins) guarded, guarded, w.strata) of
@@ -493,9 +495,11 @@ programLaws ls cat checks w =
           Missing => Done (MkLoadProgram w.path w.at (n ::: ns) (i ::: is) laws)
     _ => Refused (MkNonEmpty (MkRefusal (InDescription w.at) (NotImplemented LoadWrite)) [])
   where
-    inputs : List (ParamSpec (SetRoster ls)) -> List String
-    inputs [] = []
-    inputs (RowsParam n _ :: ps) = n :: inputs ps
+    inputs : List (ParamSpec (SetRoster ls)) -> Outcome (List Desc.Name)
+    inputs [] = Done []
+    inputs (RowsParam n _ :: ps) = case Desc.mkName n of
+      IsName key => mapOutcome (key ::) (inputs ps)
+      EmptyName => ice (Missed (LookupMember MParameter WholeInstallation))
     inputs (ScalarParam _ _ :: ps) = inputs ps
     numbered : Nat -> List a -> List (Nat, a)
     numbered _ [] = []

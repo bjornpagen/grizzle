@@ -132,7 +132,7 @@ record Spelling (0 r : Roster) where
 public export
 record PlannedChild {0 r : Roster} {0 s : CheckedSchema} (plan : IndexPlan s) where
   constructor MkPlannedChild
-  name : String
+  name : Name
   card : Cardinality
   parent : (Heading r)
   parentPositions : List Nat
@@ -786,7 +786,7 @@ data ReadPaging = WholeRead | KeysetRead | PositionedRead RankDemand
 -- ordered by its result order, then optimized, so lateral decorrelation fuses the join into one region and each parent
 -- row drives the child's keyed reads), the term's demands and its own children, each over its rows.
 data ReadyChild : {0 r : Roster} -> (0 s : CheckedSchema) -> Type where
-  MkReadyChild : String -> Cardinality -> (sent : Heading r) -> (positions : List Nat) -> (head : Heading r) -> Rel {r} [] [] head
+  MkReadyChild : Name -> Cardinality -> (sent : Heading r) -> (positions : List Nat) -> (head : Heading r) -> Rel {r} [] [] head
               -> List (SeekDemand s) -> List (ReadyChild {r} s) -> ReadyChild {r} s
 
 -- Every demand of children and their children, each child's own, then its children's, in order.
@@ -895,7 +895,10 @@ readyChildren cs deps scans facts path at p above (Child n card (MkNestedPlan {h
           andThen (planned at (plannedRegions term)) $ \(RegionsOf regions) =>
           andThen (termReads cs deps scans path at regions) $ \tr =>
           andThen (readyChildren cs deps scans facts path at ch (p :: above) grand) $ \(grandkids, gw) =>
-          mapOutcome (\(others, ow) => (MkReadyChild n card sent read ch term tr.demands grandkids :: others, tr.wholes ++ gw ++ ow))
+          andThen (case mkName n of
+                     IsName childName => Done childName
+                     EmptyName => Internal (MkIce InPlanCatalogue (Rejected PlanFailed (SubjectNode at)))) $ \childName =>
+          mapOutcome (\(others, ow) => (MkReadyChild childName card sent read ch term tr.demands grandkids :: others, tr.wholes ++ gw ++ ow))
             (readyChildren cs deps scans facts path at p above more)
 
 -- One proved read made ready: optimized (Opt.Passes), its root and its children, each child read keyed by its parent's
@@ -1014,8 +1017,8 @@ closeChange ls ns (MkChange op th tref ih input gs asg) = MkChange op th tref ih
 ||| The name of a stored relation's maintenance function's keys parameter: the reached keys, one array per key attribute
 ||| (ColumnOf).
 export
-reachedParam : String
-reachedParam = "reached"
+reachedParam : Name
+reachedParam = MkName "reached" Refl
 
 ||| The rows a stored relation's maintenance captured, as a dependent's maintenance reads them: the rows its kernels
 ||| removed (an update's rows before it), and those they added (after it), each one array a captured column, each a rows
@@ -1047,13 +1050,13 @@ wholeHeading = MkHeading [MkAttribute (Positional 0 0) TyInt4] Refl
 -- A name the statement does not bind, or binds at another type or heading, is an internal error: its terms are its
 -- program's own, typed by the same check that made its parameters.
 export
-scalarParamAt : (ps : List (StmtParam r)) -> String -> ScalarTy r -> Outcome (SqlExpr (length ps) NotNull)
+scalarParamAt : (ps : List (StmtParam r)) -> ParamKey -> ScalarTy r -> Outcome (SqlExpr (length ps) NotNull)
 scalarParamAt {r} ps name t = mapOutcome EParam (go ps)
   where
     go : (qs : List (StmtParam r)) -> Outcome (Fin (length qs))
     go [] = Internal (MkIce InPlanCatalogue (Missed (LookupMember MParameter WholeInstallation)))
     go (ScalarArg m t' :: rest) =
-      if m == name
+      if ByName m == name
         then if t' == t then Done FZ else Internal (MkIce InPlanCatalogue (Mistyping (TermType (icedTy t) (icedTy t'))))
         else mapOutcome FS (go rest)
     go (_ :: rest) = mapOutcome FS (go rest)
@@ -1089,14 +1092,14 @@ rowsParamAt {r} ps key h = case rowArg ps of
     go (SplitColumn rg a :: rest) = if ByName (show (MkSplitRows rg)) == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
     go (AddedColumn q a :: rest) = if AddedKey q == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
     go (ParentField a :: rest) = if ParentKey == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
-    go (ColumnOf m a :: rest) = if ByName (case m of { ReachedKeys => reachedParam; WholeGroupRows => show MkWholeGroups; RemovedCaptured => show RemovedRows; AddedCaptured => show AddedRows }) == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
+    go (ColumnOf m a :: rest) = if ByName (case m of { ReachedKeys => reachedParam.text; WholeGroupRows => show MkWholeGroups; RemovedCaptured => show RemovedRows; AddedCaptured => show AddedRows }) == key then (a, FZ) :: map (map FS) (go rest) else map (map FS) (go rest)
     go (_ :: rest) = map (map FS) (go rest)
 
 -- A statement's spelling over its parameters: the program's claims and stamp (the lowering's), each parameter the
 -- `$n` its position binds.
 paramSpelling : (Spelling r) -> ClaimSide -> (ps : List (StmtParam r)) -> (StatementSpelling r) (length ps)
 paramSpelling sp side ps =
-  { stmtScalarParam := scalarParamAt ps
+  { stmtScalarParam := (\n => scalarParamAt ps (ByName n))
   , stmtRowsParam := rowsParamAt ps
   , stmtPageParam := pageParamAt ps } (sp.statement side)
 
@@ -1205,9 +1208,9 @@ cursorOf at h rg = andThen (decompose rg) (\rs => case rs.regions of
 public export
 record ImportBarriers where
   constructor MkImportBarriers
-  publisher : String
+  publisher : IdentName
   publication : QualName
-  views : TotalMap String QualIdent
+  views : TotalMap UserName QualIdent
   lawView : Maybe QualIdent
   plan : ImportPlan
 
@@ -1216,12 +1219,12 @@ record ImportBarriers where
 public export
 record ImportViews where
   constructor MkImportViews
-  consumer : String
+  consumer : IdentName
   byRelation : TotalMap QualName ImportBarriers
 
 ||| No import.
 export
-noImports : String -> ImportViews
+noImports : IdentName -> ImportViews
 noImports root = MkImportViews root emptyMap
 
 -- Each imported relation read by an installation-level law, mapped to its dedicated law barrier view and how the publisher holds its rows.
@@ -1278,11 +1281,11 @@ planReady names sp iv rd seeks =
     -- offered to the principal
     viewsOf : ReadProof v rd.ref -> Outcome (TotalMap QualName ImportTarget)
     viewsOf p =
-      let u = (readPrincipal p).declName.name.userNameText in
+      let u = (readPrincipal p).declName.name in
       mapOutcome mapFromList (gatherAll (\q => case lookupMap q iv.byRelation of
         Found b => case lookupMap u b.views of
           Found view => Done (q, MkImportTarget view b.plan)
-          Missing => refuseAt rd.at (NotARecipient iv.consumer u b.publisher b.publication)
+          Missing => refuseAt rd.at (NotARecipient (identNameText iv.consumer) u.userNameText (identNameText b.publisher) b.publication)
         Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation q))))) reads)
     rootSeeks : Seeks ixp rd.rootDemands
     rootSeeks = fst (splitSeeks {xs = rd.rootDemands} seeks)
@@ -2538,7 +2541,7 @@ record LoadInsert {0 r : Roster} (h : Heading r) where
   constructor MkLoadInsert
   change : Nat
   ||| The relation input it reads (its parameter's name, which names the input's stage).
-  rows : String
+  rows : Name
   target : QualName
   targetHeading : Heading r
   full : Proj {r} [h] (attributes targetHeading)
@@ -2565,12 +2568,14 @@ loadReadRefused at f = refuseAt at (NotImplemented (LoadRead f))
 -- What one atom of a change's input region reads: its relation input's rows (by name), a stored relation, or anything
 -- else.
 data LoadAtom : (0 r : Roster) -> Type where
-  LoadsInput : String -> LoadAtom r
+  LoadsInput : Name -> LoadAtom r
   LoadsStored : (h : Heading r) -> RelRef {r} h -> LoadAtom r
   LoadsOther : LoadAtom r
 
 loadAtomOf : Atom {r} renv cenv h -> LoadAtom r
-loadAtomOf (AtomRows (RowsOfParam p) _) = LoadsInput p
+loadAtomOf (AtomRows (RowsOfParam p) _) = case mkName p of
+  IsName n => LoadsInput n
+  EmptyName => LoadsOther
 loadAtomOf (AtomRel ref@(MkRelRef _ hd _ _)) = LoadsStored hd ref
 loadAtomOf _ = LoadsOther
 
@@ -2632,7 +2637,7 @@ data GuardPlaced : (0 r : Roster) -> List (Heading r) -> Type where
 -- relation it reads beside it.
 record GuardedRegion (0 r : Roster) (0 out : List (Heading r)) where
   constructor MkGuardedRegion
-  param : String
+  param : Name
   inputIndex : Nat
   input : Heading r
   toInput : Thin {r} [input] out
@@ -2655,7 +2660,7 @@ guardedRegionOf {out} at atoms sel =
         Done (MkGuardedRegion name (minus (minus n 1) p) h thin kept gs (map (\(_, q, _) => q) stored))
     _ => loadReadRefused at ReadBeyondKeyedTests
   where
-    inputAt : (Nat, LoadAtom r) -> List (Nat, String)
+    inputAt : (Nat, LoadAtom r) -> List (Nat, Name)
     inputAt (p, LoadsInput name) = [(p, name)]
     inputAt _ = []
     storedAt : (Nat, LoadAtom r) -> List (Nat, QualName, (hd : Heading r ** RelRef {r} hd))
@@ -2746,7 +2751,7 @@ testChainOf at _ = loadReadRefused at ReadBeyondKeyedTests
 -- substitution of the insert's input row by it, and its guards.
 record LoadInput (0 r : Roster) (0 ih : Heading r) where
   constructor MkLoadInput
-  param : String
+  param : Name
   input : Heading r
   selection : List (Expr {r} [input] TyBool)
   through : Subst {r} [ih] [input]
@@ -7142,7 +7147,7 @@ maintenanceReady deps ls cascades st =
   let path = MkDeclPath DeclRelation st.rel
       MkNonEmpty k ks = primaryKey (schemaOf ls) st.decl
       target = MkKeyTarget st.decl k ks path st.at
-      reached = mkJoin st.kh (AtomsSnoc AtomsNil (AtomRows (RowsOfParam reachedParam) st.kh)) [] (identityProj {ctx = []} st.kh) BagHead in
+      reached = mkJoin st.kh (AtomsSnoc AtomsNil (AtomRows (RowsOfParam reachedParam.text) st.kh)) [] (identityProj {ctx = []} st.kh) BagHead in
   case testedOf reached of
     Found a =>
       andThen (gatherAll (\arm => case storedAtKeys st.hd st.kh a arm of
@@ -8519,7 +8524,7 @@ planMaintenances names sp sz fns (m :: ms) ss =
       params = maintenanceParams m.keys capturedAttrs in
   andThen (planKernels names sp sz site params hookedIdents m.kernels ss) $ \(sts, afterKernels) =>
   andThen (planCallStmts names sp emptyMap sz site params fns m.cascades afterKernels) $ \(cascades, rest) =>
-  andThen (rowsParamAt params (ByName reachedParam) m.keys) $ \bound =>
+  andThen (rowsParamAt params (ByName reachedParam.text) m.keys) $ \bound =>
   -- the reached keys are the function's own column arrays (ColumnOf), never a caller's row array
   andThen (case bound of
              ColumnArrays as => Done as
@@ -8584,11 +8589,11 @@ planWrite rp names sp iv sz fns wr ss =
   where
     viewsOf : WriteIR (rosterOf (envOf cs)) -> List QualName -> WriteProof v (provedWriteRef wr.proved) -> Outcome (TotalMap QualName ImportTarget)
     viewsOf w reads p =
-      let u = (writePrincipal p).declName.name.userNameText in
+      let u = (writePrincipal p).declName.name in
       mapOutcome mapFromList (gatherAll (\q => case lookupMap q iv.byRelation of
         Found b => case lookupMap u b.views of
           Found view => Done (q, MkImportTarget view b.plan)
-          Missing => refuseAt w.at (NotARecipient iv.consumer u b.publisher b.publication)
+          Missing => refuseAt w.at (NotARecipient (identNameText iv.consumer) u.userNameText (identNameText b.publisher) b.publication)
         Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation q))))) reads)
 
     planFor : WriteIR (rosterOf (envOf cs)) -> (params : List (StmtParam (rosterOf (envOf cs)))) -> ProgramIx cat (provedWriteRef wr.proved).path

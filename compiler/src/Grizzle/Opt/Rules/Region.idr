@@ -244,7 +244,7 @@ data CollapseSource : Type where
   CollapseRel     : QualName -> CollapseSource
   CollapseDerived : QualName -> CollapseSource
   CollapseLet     : Nat -> CollapseSource
-  CollapseParam   : String -> CollapseSource
+  CollapseParam   : RowsSource -> CollapseSource
   CollapseAdded   : QualName -> CollapseSource
 
 collapseSourceTag : CollapseSource -> Bits8
@@ -277,7 +277,7 @@ collapseSourceOf : Atom {r} renv cenv h -> Lookup CollapseSource
 collapseSourceOf (AtomRel (MkRelRef q _ _ _))        = Found (CollapseRel q)
 collapseSourceOf (AtomDerived (MkDerivedRef q _ _))  = Found (CollapseDerived q)
 collapseSourceOf (AtomLet _ ix)                      = Found (CollapseLet (letPos ix))
-collapseSourceOf (AtomRows (RowsOfParam p) _)        = Found (CollapseParam p)
+collapseSourceOf (AtomRows (RowsOfParam p) _)        = Found (CollapseParam (RowsOfParam p))
 collapseSourceOf (AtomRows (RowsAdded q) _)          = Found (CollapseAdded q)
 collapseSourceOf (AtomRows RowsOfParent _)           = Missing
 collapseSourceOf (AtomValues _ _)                    = Missing

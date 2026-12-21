@@ -468,19 +468,19 @@ relationsOf d = concatMap (\s => map (\r => (s.name, r.name, isBaseDef r.definit
 enumSpelled : EnumCodes -> String
 enumSpelled e = quoteIdent e.name.schema.schemaText ++ "." ++ quoteIdent e.name.name.userNameText
 
-domainBase : List StoredObject -> String -> Lookup String
-domainBase os t = go os
+domainBase : List StoredObject -> StoredColumn -> Lookup Name
+domainBase os col = go os
   where
-    go : List StoredObject -> Lookup String
+    go : List StoredObject -> Lookup Name
     go [] = Missing
     go (MkStoredObject (TypeRelKey q) KDomain _ _ _ (DomainParts base _) _ _ _ :: rest) =
-      if sqlQual q == t then Found base else go rest
+      if sqlQual q == col.type then Found (textName base) else go rest
     go (_ :: rest) = go rest
 
 nextStoredOf : Codebook -> List StoredObject -> StoredColumn -> NextStored
 nextStoredOf cb os c = case findFirst (\e => enumSpelled e == c.type) (codebookEnums cb) of
   Found e => NextEnum e
-  Missing => NextBase (textName (lookupOr c.type (domainBase os c.type)))
+  Missing => NextBase (lookupOr (textName c.type) (domainBase os c))
 
 -- Every pair's two columns found, or Missing.
 allFound : List (Lookup CatalogName, Lookup CatalogName) -> Lookup (List (CatalogName, CatalogName))
@@ -1283,16 +1283,13 @@ crossingOf s = crossingOfDesc (snapshotDesc s) s
 
 -- The folder's statements --------------------------------------------------------------------------------------------
 
-v1Col : V1Column -> String
-v1Col v = sqlName v.column
-
 ||| The same checked conversion supplies the value for insertion and comparison,
 ||| and a predicate for source validation. Empty arrays have an explicit type.
 data VariantPart = SumValue | SourceValid
 
 variantProjection : VariantPart -> V1Column -> VariantMove -> String
 variantProjection part v m =
-  let col = v1Col v
+  let col = sqlName v.column
       tag = "(" ++ col ++ ").tag"
       attr = \f => "(" ++ col ++ ")." ++ sqlName (the PayloadField f).attribute
       mapped = \x, ps => "(CASE " ++ x ++ concatMap (\(a, b) => " WHEN " ++ show a ++ " THEN " ++ show b) (the (List (Nat, Nat)) ps) ++ " END)::int2"
@@ -1317,9 +1314,9 @@ variantProjection part v m =
 ||| refuses it), or `NULL::int2` when `CodeNone`.
 export
 recodeExpr : V1Column -> CodeRecode -> String
-recodeExpr v CodeIdentity = v1Col v ++ "::int2"
+recodeExpr v CodeIdentity = sqlName v.column ++ "::int2"
 recodeExpr v (CodeMap ps) =
-  "(CASE " ++ v1Col v ++ "::int2 " ++ concatMap (\(a, b) => "WHEN " ++ show a ++ " THEN " ++ show b ++ " ") (neToList ps) ++ "END)::int2"
+  "(CASE " ++ sqlName v.column ++ "::int2 " ++ concatMap (\(a, b) => "WHEN " ++ show a ++ " THEN " ++ show b ++ " ") (neToList ps) ++ "END)::int2"
 recodeExpr _ CodeNone = "NULL::int2"
 
 -- An accumulator's value for the v1 owner row the INSERT reads: the monoid over the member's v1 rows its key pairs
@@ -1333,26 +1330,52 @@ accumulatedExpr a = case (a.member, a.on) of
     "coalesce((SELECT " ++ agg ++ " FROM " ++ sqlQual m ++ " AS m WHERE " ++ joinBy " AND " (scopePred ++ map eq (p :: ps)) ++ "), " ++ show a.identity ++ ")"
   _ => show a.identity
 
--- Each move's INSERT column and the v1 expression it is filled by (a recomputed column is filled by Next).
-inserted : (cs : List StoredColumn) -> All Move cs -> List (CatalogName, String)
-inserted [] [] = []
-inserted (c :: cs) (Converted v m _ :: ms) = (c.name, variantProjection SumValue v m) :: inserted cs ms
-inserted (c :: cs) (Copied v _ :: ms) = (c.name, v1Col v ++ "::" ++ c.type) :: inserted cs ms
-inserted (c :: cs) (Recoded v codes _ :: ms) = (c.name, recodeExpr v codes ++ "::" ++ c.type) :: inserted cs ms
-inserted (c :: cs) (Recomputed _ _ :: ms) = inserted cs ms
-inserted (c :: cs) (Reconciled _ a _ :: ms) = (c.name, accumulatedExpr a ++ "::" ++ c.type) :: inserted cs ms
-inserted (c :: cs) (Accumulated a _ :: ms) = (c.name, accumulatedExpr a ++ "::" ++ c.type) :: inserted cs ms
+-- Keep the source of each value and the type at which it is read until rendering.
+-- An insert casts to the stored column, whereas a comparison reads both sides at
+-- the old base type (or at the new code for an enumeration).
+data ReadValue
+  = ReadColumn CatalogName
+  | ReadVariant V1Column VariantMove
+  | ReadCode V1Column CodeRecode
+  | ReadTotal Accumulating
 
--- Each move's compared pair: the Next column and the v1 column, each read at v1's type (a recoded one at Next's codes),
--- so a value no cast carries back unchanged differs.
-compared : (cs : List StoredColumn) -> All Move cs -> List (String, String)
+data Projection
+  = Uncast ReadValue
+  | ToColumn ReadValue StoredColumn
+  | AtBase ReadValue Name
+  | AtCode CatalogName
+
+projectedValue : Projection -> String
+projectedValue expr =
+  let readValue = \v => case the ReadValue v of
+        ReadColumn n => sqlName n
+        ReadVariant v m => variantProjection SumValue v m
+        ReadCode v codes => recodeExpr v codes
+        ReadTotal a => accumulatedExpr a in
+  case expr of
+    Uncast v => readValue v
+    ToColumn v c => readValue v ++ "::" ++ c.type
+    AtBase v base => readValue v ++ "::" ++ base.text
+    AtCode n => sqlName n ++ "::int2"
+
+-- A recomputed column is filled by Next.
+inserted : (cs : List StoredColumn) -> All Move cs -> List (CatalogName, Projection)
+inserted [] [] = []
+inserted (c :: cs) (Converted v m _ :: ms) = (c.name, Uncast (ReadVariant v m)) :: inserted cs ms
+inserted (c :: cs) (Copied v _ :: ms) = (c.name, ToColumn (ReadColumn v.column) c) :: inserted cs ms
+inserted (c :: cs) (Recoded v codes _ :: ms) = (c.name, ToColumn (ReadCode v codes) c) :: inserted cs ms
+inserted (c :: cs) (Recomputed _ _ :: ms) = inserted cs ms
+inserted (c :: cs) (Reconciled _ a _ :: ms) = (c.name, ToColumn (ReadTotal a) c) :: inserted cs ms
+inserted (c :: cs) (Accumulated a _ :: ms) = (c.name, ToColumn (ReadTotal a) c) :: inserted cs ms
+
+compared : (cs : List StoredColumn) -> All Move cs -> List (Projection, Projection)
 compared [] [] = []
-compared (c :: cs) (Converted v m _ :: ms) = (sqlName c.name, variantProjection SumValue v m) :: compared cs ms
-compared (c :: cs) (Recoded v codes _ :: ms) = (sqlName c.name ++ "::int2", recodeExpr v codes) :: compared cs ms
-compared (c :: cs) (Reconciled v a _ :: ms) = (sqlName c.name ++ "::" ++ a.base.text, v1Col v ++ "::" ++ a.base.text) :: compared cs ms
-compared (c :: cs) (Accumulated a _ :: ms) = (sqlName c.name ++ "::" ++ a.base.text, accumulatedExpr a ++ "::" ++ a.base.text) :: compared cs ms
-compared (c :: cs) (Copied v _ :: ms) = let base = (v1BaseOf v.stored).text in (sqlName c.name ++ "::" ++ base, v1Col v ++ "::" ++ base) :: compared cs ms
-compared (c :: cs) (Recomputed v _ :: ms) = let base = (v1BaseOf v.stored).text in (sqlName c.name ++ "::" ++ base, v1Col v ++ "::" ++ base) :: compared cs ms
+compared (c :: cs) (Converted v m _ :: ms) = (Uncast (ReadColumn c.name), Uncast (ReadVariant v m)) :: compared cs ms
+compared (c :: cs) (Recoded v codes _ :: ms) = (AtCode c.name, Uncast (ReadCode v codes)) :: compared cs ms
+compared (c :: cs) (Reconciled v a _ :: ms) = (AtBase (ReadColumn c.name) a.base, AtBase (ReadColumn v.column) a.base) :: compared cs ms
+compared (c :: cs) (Accumulated a _ :: ms) = (AtBase (ReadColumn c.name) a.base, AtBase (ReadTotal a) a.base) :: compared cs ms
+compared (c :: cs) (Copied v _ :: ms) = let base = v1BaseOf v.stored in (AtBase (ReadColumn c.name) base, AtBase (ReadColumn v.column) base) :: compared cs ms
+compared (c :: cs) (Recomputed v _ :: ms) = let base = v1BaseOf v.stored in (AtBase (ReadColumn c.name) base, AtBase (ReadColumn v.column) base) :: compared cs ms
 
 -- Each reconciled total reads the original owner column as well as folding its members.
 carriedV1Cols : {0 cs : List StoredColumn} -> All Move cs -> List CatalogName
@@ -1364,14 +1387,47 @@ carriedV1Cols (Recomputed v _ :: ms) = v.column :: carriedV1Cols ms
 carriedV1Cols (Reconciled v _ _ :: ms) = v.column :: carriedV1Cols ms
 carriedV1Cols (Accumulated _ _ :: ms) = carriedV1Cols ms
 
-commas : List String -> String
-commas = joinBy ", "
+-- A phase accepts complete statements only. The body of a DO block stays together,
+-- including its local variables, even when a phase is run by several workers.
+data Declares = DeclaresNothing | DeclaresDiffers | DeclaresLogins
 
-insertOf : Carry -> List String
+data Destination = FillTarget QualCatalog | SeedTarget QualCatalog | RelationTarget NextRelation
+
+data Guard
+  = EmptySource V1Relation
+  | EmptyDestination Destination
+  | CheckMembership QualCatalog Membership
+  | CheckVariant QualCatalog V1Column VariantMove
+  | CheckTotal V1Column Accumulating
+  | CheckColumns Carry
+  | CheckRows Carry
+  | CheckHead HeadSeed
+  | CheckFounding FoundSeed
+  | CheckLaw LawCheck
+  | CheckLogins Crossing
+
+data PlainKind = PrimaryIndex | UniqueIndex
+
+data Command
+  = RunStored String
+  | InsertRows QualCatalog (List (CatalogName, Projection)) QualCatalog
+  | CheckBlock Declares (List Guard)
+  | SeedHead HeadSeed
+  | SeedFounding FoundSeed
+  | CollectStats QualCatalog
+  | DisableVacuum QualCatalog
+  | RestoreVacuum QualCatalog
+  | DropKey QualCatalog CatalogName
+  | MakeIndex QualCatalog CatalogName (List Char)
+  | UseIndex QualCatalog CatalogName PlainKind
+  | AddStoredKey QualCatalog StoredPart
+  | AddUnvalidated String
+  | ValidateKey QualCatalog CatalogName
+
+insertOf : Carry -> List Command
 insertOf c = case inserted (neToList c.next.columns) c.moves of
   [] => []
-  ps => ["INSERT INTO " ++ sqlQual c.next.table ++ " (" ++ commas (map (sqlName . fst) ps) ++ ") SELECT " ++ commas (map snd ps)
-         ++ " FROM " ++ sqlQual c.source.table ++ ";"]
+  ps => [InsertRows c.next.table ps c.source.table]
 
 raise : String -> String
 raise m = "RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = " ++ sqlLiteral m ++ ";"
@@ -1382,48 +1438,9 @@ totalsOf [] = []
 totalsOf (Reconciled v a _ :: ms) = (v, a) :: totalsOf ms
 totalsOf (_ :: ms) = totalsOf ms
 
-guardEmpty : V1Relation -> String
-guardEmpty v =
-  "  IF EXISTS (SELECT FROM " ++ sqlQual v.table ++ ") THEN "
-  ++ raise ("grizzle crossing: v1's " ++ (placementName v.placement).text ++ "." ++ v.relation.text ++ " (" ++ sqlQual v.table
-            ++ ") holds rows, and the Next installation holds no relation for them: migrate them at v1, or declare the relation in Next, first")
-  ++ " END IF;"
-
--- What a block declares: nothing, or the verification's one variable (a differing relation's first rows, for its refusal).
-data Declares = DeclaresNothing | DeclaresDiffers
-
-block : Declares -> List String -> List String
+block : Declares -> List Guard -> List Command
 block _ [] = []
-block d ls = [case d of { DeclaresNothing => "DO $grizzle$ BEGIN"; DeclaresDiffers => "DO $grizzle$ DECLARE differs text; BEGIN" }] ++ ls ++ ["END $grizzle$;"]
-
-||| The validated foreign keys establish which fields to read, never that their values
-||| agree. Check every predecessor, successor, running sum and owner, including
-||| the zero-member case. None of the diagnostics contains a private value.
-membershipCheck : QualCatalog -> Membership -> String
-membershipCheck table m =
-  let member = sqlQual table
-      owner = sqlQual m.counter.owner
-      pairs = m.counter.on
-      key = commas (map (\p => "m." ++ sqlName (fst p)) pairs)
-      eq = joinBy " AND " (map (\(x, y) => "m." ++ sqlName x ++ " = o." ++ sqlName y) pairs)
-      pos = "(pg_catalog.row_number() OVER w - 1)"
-      size = "pg_catalog.count(*) OVER (PARTITION BY " ++ key ++ ")"
-      indexed = "m." ++ sqlName m.position
-      badSum = \s =>
-        let step = "m." ++ sqlName s.stepColumn ++ "::pg_catalog.numeric"
-            run = "pg_catalog.sum(" ++ step ++ ") OVER w" in
-        step ++ " IS NULL OR m." ++ sqlName s.beforeColumn ++ " IS DISTINCT FROM " ++ run ++ " - " ++ step
-        ++ " OR m." ++ sqlName s.afterColumn ++ " IS DISTINCT FROM " ++ run
-      invalid = joinBy " OR " ([indexed ++ " IS DISTINCT FROM " ++ pos,
-                 "m." ++ sqlName m.successor ++ " IS DISTINCT FROM least(" ++ pos ++ " + 1, " ++ size ++ " - 1)",
-                 "m." ++ sqlName m.predecessor ++ " IS DISTINCT FROM nullif(" ++ pos ++ ", 0) - 1"] ++ map badSum m.totals) in
-  "  IF EXISTS (SELECT FROM " ++ member ++ " m WHERE (SELECT pg_catalog.count(*) FROM " ++ owner ++ " o WHERE " ++ eq ++ ") <> 1)"
-  ++ " OR EXISTS (SELECT FROM " ++ owner ++ " o WHERE o." ++ sqlName m.lastColumn
-  ++ " IS DISTINCT FROM nullif(o." ++ sqlName m.countColumn ++ ", 0) - 1)"
-  ++ " OR EXISTS (SELECT FROM (SELECT (" ++ invalid ++ ") AS wrong FROM " ++ member
-  ++ " m WINDOW w AS (PARTITION BY " ++ key ++ " ORDER BY " ++ indexed ++ " ROWS UNBOUNDED PRECEDING)) ranked WHERE ranked.wrong) THEN "
-  ++ raise ("grizzle crossing: inconsistent H14 membership of " ++ member ++ " in " ++ owner ++ "." ++ sqlName m.countColumn)
-  ++ " END IF;"
+block d ls = [CheckBlock d ls]
 
 variantMoves : {0 cs : List StoredColumn} -> All Move cs -> List (V1Column, VariantMove)
 variantMoves [] = []
@@ -1433,39 +1450,20 @@ variantMoves (_ :: ms) = variantMoves ms
 -- Live pg_attribute check refusing any non-dropped v1 column outside the carried set that is not STORED generated.
 -- Check the catalog before using its columns in a proof. IS DISTINCT FROM refuses a missing
 -- stored total. Never include a private row in the diagnostic.
-sourceChecksOf : Carry -> List String
+sourceChecksOf : Carry -> List Guard
 sourceChecksOf c =
-  let checkVariant = \(v, m) =>
-        "  IF EXISTS (SELECT FROM " ++ sqlQual c.source.table ++ " WHERE (" ++ variantProjection SourceValid v m ++ ") IS NOT TRUE) THEN "
-        ++ raise ("grizzle crossing: invalid H14 variant " ++ sqlQual c.source.table ++ "." ++ v1Col v) ++ " END IF;"
-      confirm = \(v, a) =>
-        "  IF EXISTS (SELECT FROM " ++ sqlQual a.owner ++ " WHERE " ++ v1Col v ++ "::" ++ a.base.text
-        ++ " IS DISTINCT FROM " ++ accumulatedExpr a ++ ") THEN "
-        ++ raise ("grizzle crossing: stored total " ++ sqlQual a.owner ++ "." ++ sqlName v.column ++ " differs from its members")
-        ++ " END IF;"
-      keptArr = "ARRAY[" ++ commas (map (sqlLiteral . catalogText) (carriedV1Cols c.moves ++ concatMap chainColumns c.memberships)) ++ "]::text[]"
-      undeclared = "FROM pg_catalog.pg_attribute a WHERE a.attrelid = " ++ sqlLiteral (sqlQual c.source.table)
-                   ++ "::pg_catalog.regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attname::text <> ALL ("
-                   ++ keptArr ++ ") AND a.attgenerated <> 's'" in
-  ("  IF EXISTS (SELECT " ++ undeclared ++ ") THEN "
-  ++ "SELECT pg_catalog.string_agg(a.attname || ' (attgenerated=' || pg_catalog.quote_literal(a.attgenerated::text) || ')', ', ' ORDER BY a.attnum) INTO differs "
-  ++ undeclared ++ "; "
-  ++ "RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = "
-  ++ sqlLiteral ("grizzle crossing: v1's " ++ (placementName c.source.placement).text ++ "." ++ c.source.relation.text
-                 ++ " (" ++ sqlQual c.source.table ++ ") holds undeclared non-generated columns: ")
-  ++ " || differs; END IF;") :: (map confirm (totalsOf c.moves) ++ map (membershipCheck c.source.table) c.memberships ++ map checkVariant (variantMoves c.moves))
+  CheckColumns c :: (map (uncurry CheckTotal) (totalsOf c.moves)
+                   ++ map (CheckMembership c.source.table) c.memberships
+                   ++ map (uncurry (CheckVariant c.source.table)) (variantMoves c.moves))
 
--- Parallel-enabled order-independent 192-bit multiset hash aggregate over one side's projected ROW(...)::text rows:
--- count(*), 64-bit XOR (seed 0), and two independent arbitrary-precision additive 64-bit sums (seeds 0 and 1,
--- sensitive to even-multiplicity duplicate rows where XOR alone would cancel).
 data ComparisonSide = AtV1 | AtNext
 
 hashAgg : ComparisonSide -> Carry -> String
 hashAgg side c =
   let pairs = compared (neToList c.next.columns) c.moves
       (cols, tbl, alias) = case side of
-        AtV1 => (commas (map snd pairs), c.source.table, "v")
-        AtNext => (commas (map fst pairs), c.next.table, "n") in
+        AtV1 => (joinBy ", " (map (projectedValue . snd) pairs), c.source.table, "v")
+        AtNext => (joinBy ", " (map (projectedValue . fst) pairs), c.next.table, "n") in
   "(SELECT (pg_catalog.count(*)::bigint, "
   ++ "coalesce(pg_catalog.bit_xor(pg_catalog.hashtextextended(r, 0)), 0::bigint), "
   ++ "coalesce(pg_catalog.sum(pg_catalog.hashtextextended(r, 0)), 0::numeric), "
@@ -1475,27 +1473,8 @@ hashAgg side c =
 -- Compares Next's and v1's multisets of rows (every column cast to v1's base type, recoded columns at Next's codes)
 -- via the parallel aggregate. On a mismatch report only per-side counts. The migration error can reach logs
 -- outside the database and must never include private row values.
-rowCheckOf : Carry -> String
-rowCheckOf c =
-  let ps = compared (neToList c.next.columns) c.moves
-      nextCols = commas (map fst ps)
-      v1Cols = commas (map snd ps)
-      nextSide = "SELECT " ++ nextCols ++ " FROM " ++ sqlQual c.next.table
-      v1Side = "SELECT " ++ v1Cols ++ " FROM " ++ sqlQual c.source.table
-      what = "grizzle crossing: Next's " ++ c.next.name.schema.schemaText ++ "." ++ c.next.name.name.userNameText ++ " does not hold exactly the rows of v1's "
-             ++ (placementName c.source.placement).text ++ "." ++ c.source.relation.text ++ " (" ++ sqlQual c.source.table ++ ")" in
-  "  IF " ++ hashAgg AtNext c
-  ++ " IS DISTINCT FROM " ++ hashAgg AtV1 c ++ " THEN "
-  ++ "SELECT 'only in Next: ' || (SELECT pg_catalog.count(*) FROM ((" ++ nextSide ++ ") EXCEPT ALL (" ++ v1Side
-  ++ ")) AS n)::text || ', only in v1: ' || (SELECT pg_catalog.count(*) FROM ((" ++ v1Side ++ ") EXCEPT ALL ("
-  ++ nextSide ++ ")) AS v)::text INTO differs; "
-  ++ "RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = " ++ sqlLiteral (what ++ ", differing row counts, ") ++ " || differs;"
-  ++ " END IF;"
-
--- Standalone verification DO block for one carried base relation or paired stored derived relation:
--- 192-bit multiset hash-aggregate check plus live pg_attribute check.
-verifyBlockOf : Carry -> List String
-verifyBlockOf c = block DeclaresDiffers (sourceChecksOf c ++ [rowCheckOf c])
+verifyBlockOf : Carry -> List Command
+verifyBlockOf c = block DeclaresDiffers (sourceChecksOf c ++ [CheckRows c])
 
 layoutName : V1Layout -> Name
 layoutName T1 = textName "T1, grizzle 2248ec04"
@@ -1529,66 +1508,76 @@ sessionFunctions C4 = map textName ["claims", "enter_claims", "seal_session", "s
 |||    holds a live session in `pg_stat_activity`;
 ||| 3. refuses if any other live non-self session in `pg_stat_activity` on this database belongs to a role that can write
 |||    a moved v1 table.
-loginsEnded : Crossing -> List String
+loginsEnded : Crossing -> List Command
 loginsEnded x = case x.carries of
   [] => []
-  (_ :: _) =>
-    ["DO $grizzle$ DECLARE fix text; reached text := ''; active text; BEGIN"]
-    ++ [preparedCheck]
-    ++ map accessEnded x.logins
-    ++ [liveWritersCheck]
+  (_ :: _) => block DeclaresLogins [CheckLogins x]
+
+-- The names and OID expressions that a privilege test can read. A login is
+-- always a literal, never interpreted as a catalog alias.
+data Actor = GrantedGroup | ActiveSession | NamedLogin Name
+data AccessTest = ReadOrWrite | WriteOnly
+data Grantee = ActingRole | FunctionOwner | PublicRole
+
+data LoginTest = PreparedTransactions | ReplacedLogin Rename | LiveWriters
+
+
+loginBody : Crossing -> String
+loginBody x =
+  let checks = [PreparedTransactions] ++ map ReplacedLogin x.logins ++ [LiveWriters] in
+  joinBy "\n" (map checkLogin checks
     ++ ["  IF reached <> '' THEN RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = "
         ++ sqlLiteral "grizzle crossing: v1 logins the installation's logins replace can still write the moved v1 tables, or live writer sessions remain connected; as v1's owner, run each login's statements (which end all of its reach) and end any live writer sessions:"
-        ++ " || reached; END IF;", "END $grizzle$;"]
+        ++ " || reached; END IF;"])
   where
     moved : String
-    moved = "(VALUES " ++ commas (map (\c => "(" ++ sqlLiteral (sqlQual c.source.table) ++ "::pg_catalog.regclass)") x.carries)
+    moved = "(VALUES " ++ joinBy ", " (map (\c => "(" ++ sqlLiteral (sqlQual c.source.table) ++ "::pg_catalog.regclass)") x.carries)
             ++ ") AS moved(tbl)"
     -- A privilege on the moved table held as `who`: a row privilege granted on the table or on any of its columns
     -- (has_any_column_privilege: a column-only INSERT or UPDATE writes), or one only a table holds (DELETE, TRUNCATE).
-    reachHeld : String -> String
-    reachHeld who = "(pg_catalog.has_any_column_privilege(" ++ who ++ ", moved.tbl, 'SELECT, INSERT, UPDATE') OR pg_catalog.has_table_privilege(" ++ who ++ ", moved.tbl, 'DELETE, TRUNCATE'))"
-    writeHeld : String -> String
-    writeHeld who = "(pg_catalog.has_any_column_privilege(" ++ who ++ ", moved.tbl, 'INSERT, UPDATE') OR pg_catalog.has_table_privilege(" ++ who ++ ", moved.tbl, 'DELETE, TRUNCATE'))"
+    privilege : AccessTest -> Grantee -> String
+    privilege access grantee =
+      let who = case grantee of { ActingRole => "a.oid"; FunctionOwner => "p.proowner"; PublicRole => "'public'" }
+          rights = case access of { ReadOrWrite => "SELECT, INSERT, UPDATE"; WriteOnly => "INSERT, UPDATE" } in
+      "(pg_catalog.has_any_column_privilege(" ++ who ++ ", moved.tbl, '" ++ rights ++ "') OR pg_catalog.has_table_privilege(" ++ who ++ ", moved.tbl, 'DELETE, TRUNCATE'))"
+    sessions : String
+    sessions = "ARRAY[" ++ joinBy ", " (map (\n => sqlLiteral n.text) (sessionFunctions x.layout)) ++ "]::text[]"
+    -- A VOLATILE SECURITY DEFINER function (not a trigger's, and not one of the v1 format's own session functions)
+    -- whose owner may write the moved table.
+    definerFn : String
+    definerFn = "p.prosecdef AND p.provolatile = 'v' AND p.prorettype <> 'pg_catalog.trigger'::pg_catalog.regtype AND NOT (p.proname = ANY (" ++ sessions ++ ") AND ns.nspowner = (SELECT relowner FROM pg_catalog.pg_class WHERE oid = moved.tbl)) AND " ++ privilege WriteOnly FunctionOwner
     -- The one set of roles a role can act as: those whose privileges it holds (pg_has_role USAGE, through INHERIT
     -- memberships) and those it can SET ROLE to (SET, through set_option memberships, transitively), itself among
     -- them. v1's logins are NOINHERIT and reach their groups by SET ROLE alone, so a check of the login's own
     -- privileges would see none of what it can do; every check below reads this set, and PUBLIC's grants with it
     -- (has_*_privilege counts PUBLIC for every role).
-    actsAs : String -> String
-    actsAs who = "SELECT r.oid FROM pg_catalog.pg_roles r WHERE pg_catalog.pg_has_role(" ++ who ++ ", r.oid, 'USAGE') OR pg_catalog.pg_has_role(" ++ who ++ ", r.oid, 'SET')"
-    sessions : String
-    sessions = "ARRAY[" ++ commas (map (\n => sqlLiteral n.text) (sessionFunctions x.layout)) ++ "]::text[]"
-    -- A VOLATILE SECURITY DEFINER function (not a trigger's, and not one of the v1 format's own session functions)
-    -- whose owner may write the moved table.
-    definerFn : String
-    definerFn = "p.prosecdef AND p.provolatile = 'v' AND p.prorettype <> 'pg_catalog.trigger'::pg_catalog.regtype AND NOT (p.proname = ANY (" ++ sessions ++ ") AND ns.nspowner = (SELECT relowner FROM pg_catalog.pg_class WHERE oid = moved.tbl)) AND " ++ writeHeld "p.proowner"
-    -- What a role acting as `a.oid` can do to the moved table: the table privilege `held`, or EXECUTE on a definer writer.
-    can : String -> String
-    can held = "(" ++ held ++ " OR EXISTS (SELECT FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace ns ON ns.oid = p.pronamespace WHERE "
-               ++ definerFn ++ " AND pg_catalog.has_function_privilege(a.oid, p.oid, 'EXECUTE')))"
-    actsTo : String -> String -> String
-    actsTo held who = "EXISTS (SELECT FROM (" ++ actsAs who ++ ") AS a(oid) WHERE " ++ can held ++ ")"
-    preparedCheck : String
-    preparedCheck =
+    actsTo : AccessTest -> Actor -> String
+    actsTo held actor =
+      let who = case actor of { GrantedGroup => "g.oid"; ActiveSession => "sa.usesysid"; NamedLogin n => sqlLiteral n.text } in
+      let roles = "SELECT r.oid FROM pg_catalog.pg_roles r WHERE pg_catalog.pg_has_role(" ++ who ++ ", r.oid, 'USAGE') OR pg_catalog.pg_has_role(" ++ who ++ ", r.oid, 'SET')" in
+      -- What a role acting as `a.oid` can do to the moved table: the table privilege `held`, or EXECUTE on a definer writer.
+      let can = "(" ++ privilege held ActingRole ++ " OR EXISTS (SELECT FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace ns ON ns.oid = p.pronamespace WHERE "
+               ++ definerFn ++ " AND pg_catalog.has_function_privilege(a.oid, p.oid, 'EXECUTE')))" in
+      "EXISTS (SELECT FROM (" ++ roles ++ ") AS a(oid) WHERE " ++ can ++ ")"
+    checkLogin : LoginTest -> String
+    checkLogin PreparedTransactions =
       "  IF EXISTS (SELECT FROM pg_catalog.pg_prepared_xacts WHERE database = pg_catalog.current_database()) THEN "
       ++ "SELECT pg_catalog.string_agg(gid || ' (owner=' || owner::text || ')', ', ' ORDER BY prepared, gid) INTO active "
       ++ "FROM pg_catalog.pg_prepared_xacts WHERE database = pg_catalog.current_database(); "
       ++ "RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = "
       ++ sqlLiteral "grizzle crossing: prepared transactions exist in this database; commit or roll back every pg_prepared_xacts entry before crossing: "
       ++ " || coalesce(active, '(completed concurrently)'); END IF;"
-    accessEnded : Rename -> String
-    accessEnded g =
+    checkLogin (ReplacedLogin g) =
       let l = sqlLiteral g.from.text
           self = "(SELECT oid FROM pg_catalog.pg_roles WHERE rolname = " ++ l ++ ")"
           memberships = "SELECT pg_catalog.format('REVOKE %I FROM %I;', g.rolname, " ++ l ++ ") FROM pg_catalog.pg_auth_members m JOIN pg_catalog.pg_roles g ON g.oid = m.roleid CROSS JOIN " ++ moved
-                        ++ " WHERE m.member = " ++ self ++ " AND " ++ actsTo (reachHeld "a.oid") "g.oid"
+                        ++ " WHERE m.member = " ++ self ++ " AND " ++ actsTo ReadOrWrite GrantedGroup
           direct = "SELECT pg_catalog.format('REVOKE ALL ON TABLE %s FROM %I;', moved.tbl, " ++ l ++ ") FROM " ++ moved
                    ++ " WHERE EXISTS (SELECT FROM pg_catalog.aclexplode(coalesce((SELECT relacl FROM pg_catalog.pg_class WHERE oid = moved.tbl), pg_catalog.acldefault('r', (SELECT relowner FROM pg_catalog.pg_class WHERE oid = moved.tbl)))) AS a WHERE a.grantee = " ++ self ++ ")"
                    -- a column's own grant (revoking the table's privilege revokes the columns' too)
                    ++ " OR EXISTS (SELECT FROM pg_catalog.pg_attribute att CROSS JOIN LATERAL pg_catalog.aclexplode(att.attacl) AS a WHERE att.attrelid = moved.tbl AND att.attacl IS NOT NULL AND a.grantee = " ++ self ++ ")"
           toPublic = "SELECT pg_catalog.format('REVOKE ALL ON TABLE %s FROM PUBLIC;', moved.tbl) FROM " ++ moved
-                   ++ " WHERE " ++ reachHeld "'public'"
+                   ++ " WHERE " ++ privilege ReadOrWrite PublicRole
           directFn = "SELECT pg_catalog.format('REVOKE EXECUTE ON FUNCTION %I.%I(%s) FROM %I;', ns.nspname, p.proname, pg_catalog.pg_get_function_identity_arguments(p.oid), " ++ l ++ ")"
                      ++ " FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace ns ON ns.oid = p.pronamespace CROSS JOIN " ++ moved
                      ++ " WHERE " ++ definerFn
@@ -1597,8 +1586,8 @@ loginsEnded x = case x.carries of
                      ++ " FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace ns ON ns.oid = p.pronamespace CROSS JOIN " ++ moved
                      ++ " WHERE " ++ definerFn
                      ++ " AND pg_catalog.has_function_privilege('public', p.oid, 'EXECUTE')"
-          writing = "SELECT FROM " ++ moved ++ " WHERE " ++ actsTo (writeHeld "a.oid") l
-          reading = "SELECT FROM " ++ moved ++ " WHERE " ++ actsTo (reachHeld "a.oid") l
+          writing = "SELECT FROM " ++ moved ++ " WHERE " ++ actsTo WriteOnly (NamedLogin g.from)
+          reading = "SELECT FROM " ++ moved ++ " WHERE " ++ actsTo ReadOrWrite (NamedLogin g.from)
           liveOfLogin = "FROM pg_catalog.pg_stat_activity sa WHERE sa.datname = pg_catalog.current_database() AND sa.pid <> pg_catalog.pg_backend_pid() AND sa.leader_pid IS DISTINCT FROM pg_catalog.pg_backend_pid() AND sa.usename = " ++ l
           what = "the v1 login " ++ g.from.text ++ ", which " ++ g.to.text ++ " replaces" in
       "  IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = " ++ l ++ ") THEN "
@@ -1615,11 +1604,10 @@ loginsEnded x = case x.carries of
       ++ "SELECT pg_catalog.string_agg(sa.pid::text, ', ' ORDER BY sa.pid) INTO active " ++ liveOfLogin ++ " AND sa.backend_xid IS NOT NULL; "
       ++ "reached := reached || E'\\n' || " ++ sqlLiteral ("live write-XID session(s) of read-retaining " ++ what ++ " still active (pids: ")
       ++ " || coalesce(active, '(ended concurrently)') || " ++ sqlLiteral "); disconnect or terminate them before crossing" ++ "; END IF;"
-    liveWritersCheck : String
-    liveWritersCheck =
+    checkLogin LiveWriters =
       let excl = case x.logins of
             [] => ""
-            ls => " AND sa.usename::text <> ALL (ARRAY[" ++ commas (map (\g => sqlLiteral g.from.text) ls) ++ "]::text[])" in
+            ls => " AND sa.usename::text <> ALL (ARRAY[" ++ joinBy ", " (map (\g => sqlLiteral g.from.text) ls) ++ "]::text[])" in
       "  SELECT pg_catalog.string_agg(sa.usename::text || ' (pid ' || sa.pid::text || ')', ', ' ORDER BY sa.usename, sa.pid) INTO active"
       ++ " FROM pg_catalog.pg_stat_activity sa"
       ++ " WHERE sa.datname = pg_catalog.current_database()"
@@ -1628,12 +1616,13 @@ loginsEnded x = case x.carries of
       ++ " AND sa.usesysid IS NOT NULL"
       ++ " AND coalesce(sa.backend_type, 'client backend') = 'client backend'"
       ++ excl
-      ++ " AND EXISTS (SELECT FROM " ++ moved ++ " WHERE " ++ actsTo (writeHeld "a.oid") "sa.usesysid" ++ ");\n"
+      ++ " AND EXISTS (SELECT FROM " ++ moved ++ " WHERE " ++ actsTo WriteOnly ActiveSession ++ ");\n"
       ++ "  IF active IS NOT NULL THEN reached := reached || E'\\n' || "
       ++ sqlLiteral "live session(s) able to write moved v1 tables still connected: "
       ++ " || active || " ++ sqlLiteral "; disconnect or terminate them before crossing" ++ "; END IF;"
 
 -- A head seed's statements: the key's greatest carried stamp, taken by the crossing's transaction; and its check.
+
 xactName : CatalogName
 xactName = catalogName (spell (Fixed XactColumn))
 
@@ -1642,51 +1631,18 @@ headName = catalogName (spell (Fixed ClockHeadColumn))
 
 -- Every source's key and stamp, as one set of rows (k1 .. kn, s).
 stampRows : HeadSeed -> String
-stampRows h = joinBy " UNION ALL " (map (\src => "SELECT " ++ commas (map sqlName (neToList src.keys) ++ [sqlName src.stamp])
+stampRows h = joinBy " UNION ALL " (map (\src => "SELECT " ++ joinBy ", " (map sqlName (neToList src.keys) ++ [sqlName src.stamp])
                                                   ++ " FROM " ++ sqlQual src.table) h.sources)
 
 -- Key columns, listed.
 columnsOf : NonEmpty CatalogName -> String
-columnsOf ks = commas (map sqlName (neToList ks))
+columnsOf ks = joinBy ", " (map sqlName (neToList ks))
 
-headHeld : HeadSeed -> List String
-headHeld h = case h.sources of
-  [] => []
-  _ => let want = "SELECT " ++ columnsOf h.keys ++ ", pg_catalog.max(s) FROM (" ++ stampRows h ++ ") AS stamps(" ++ columnsOf h.keys ++ ", s) GROUP BY " ++ columnsOf h.keys
-           have = "SELECT " ++ columnsOf h.keys ++ ", " ++ sqlName headName ++ " FROM " ++ sqlQual h.head in
-       ["  IF EXISTS ((" ++ want ++ " EXCEPT " ++ have ++ ") UNION ALL (" ++ have ++ " EXCEPT " ++ want ++ "))"
-        ++ " OR EXISTS (SELECT FROM " ++ sqlQual h.head ++ " WHERE " ++ sqlName xactName ++ " IS NULL OR " ++ sqlName xactName ++ " > pg_catalog.pg_current_xact_id()) THEN "
-        ++ raise ("grizzle crossing: the clock head " ++ sqlQual h.head ++ " does not hold each key's greatest carried stamp") ++ " END IF;"]
-
-foundingHeld : FoundSeed -> List String
-foundingHeld fs = case fs.members of
-  [] => []
-  ms =>
-    let want = "SELECT " ++ columnsOf fs.keys ++ " FROM ("
-               ++ joinBy " UNION " (map (\(t, ks) => "SELECT " ++ commas (map sqlName (neToList ks)) ++ " FROM " ++ sqlQual t) ms)
-               ++ ") AS founded(" ++ columnsOf fs.keys ++ ")"
-        have = "SELECT " ++ columnsOf fs.keys ++ " FROM " ++ sqlQual fs.table in
-    ["  IF EXISTS ((" ++ want ++ " EXCEPT " ++ have ++ ") UNION ALL (" ++ have ++ " EXCEPT " ++ want ++ "))"
-     ++ " OR EXISTS (SELECT FROM " ++ sqlQual fs.table ++ " WHERE " ++ sqlName xactName ++ " IS NULL OR " ++ sqlName xactName ++ " > pg_catalog.pg_current_xact_id()) THEN "
-     ++ raise ("grizzle crossing: the founding table " ++ sqlQual fs.table ++ " does not hold exactly the carried write-once keys") ++ " END IF;"]
-
--- The seeds the carried rows bind: each clock head's greatest carried stamp per key, and each founding table's carried
--- keys, both taken by the crossing's own transaction.
-seeds : Crossing -> List String
+-- Take each clock head's greatest carried stamp and each founding table's keys in the crossing transaction.
+seeds : Crossing -> List Command
 seeds x =
-  concatMap (\h => case h.sources of
-                     [] => []
-                     _ => ["INSERT INTO " ++ sqlQual h.head ++ " (" ++ columnsOf h.keys ++ ", " ++ sqlName headName ++ ", " ++ sqlName xactName ++ ") SELECT " ++ columnsOf h.keys
-                           ++ ", pg_catalog.max(s), pg_catalog.pg_current_xact_id() FROM (" ++ stampRows h ++ ") AS stamps(" ++ columnsOf h.keys ++ ", s) GROUP BY "
-                           ++ columnsOf h.keys ++ ";"]) x.heads
-  ++ concatMap (\fs => case fs.members of
-                         [] => []
-                         ms => ["INSERT INTO " ++ sqlQual fs.table ++ " (" ++ columnsOf fs.keys ++ ", " ++ sqlName xactName ++ ") SELECT " ++ columnsOf fs.keys
-                                ++ ", pg_catalog.pg_current_xact_id() FROM (" ++ joinBy " UNION " (map (\(t, ks) => "SELECT " ++ commas (map sqlName (neToList ks)) ++ " FROM " ++ sqlQual t) ms)
-                                ++ ") AS founded(" ++ columnsOf fs.keys ++ ");"]) x.foundings
-
-analyzeOf : QualCatalog -> String
-analyzeOf q = "ANALYZE " ++ sqlQual q ++ ";"
+  concatMap (\h => case h.sources of { [] => []; _ => [SeedHead h] }) x.heads
+  ++ concatMap (\fs => case fs.members of { [] => []; _ => [SeedFounding fs] }) x.foundings
 
 -- Bare-heap constraint and index rebuild helpers ---------------------------------------------------------------------
 -- Table CHECK and refinement constraints stay intact during the parallel copy so all workers evaluate them in parallel
@@ -1704,170 +1660,313 @@ uniquesOf tc = filter isUniqueConstraint tc.constraints
 isTemporalKey : StoredPart -> Bool
 isTemporalKey p = isInfixOf "WITHOUT OVERLAPS" p.definition || isInfixOf "EXCLUDE USING gist" p.definition
 
-stripPrefixStr : String -> String -> Lookup String
-stripPrefixStr pfx s = mapLookup pack (go (unpack pfx) (unpack s))
-  where
-    go : List Char -> List Char -> Lookup (List Char)
-    go [] ys = Found ys
-    go _ [] = Missing
-    go (x :: xs) (y :: ys) = if x == y then go xs ys else Missing
+keyWord : PlainKind -> String
+keyWord PrimaryIndex = "PRIMARY KEY"
+keyWord UniqueIndex = "UNIQUE"
 
--- Extract the `(<cols>)` suffix following `kw` (e.g. `"PRIMARY KEY "` or `"UNIQUE "`) from a stored key definition.
-keyColsAfter : String -> StoredPart -> Lookup String
-keyColsAfter kw p =
-  let namedPfx = "CONSTRAINT " ++ sqlName p.name ++ " " ++ kw in
-  case stripPrefixStr namedPfx p.definition of
-    Found cols => Found cols
-    Missing => case stripPrefixStr kw p.definition of
+-- Prefer the named and bare spellings before scanning a stored definition.
+-- Keep the key suffix as input to MakeIndex. Temporal keys always use ADD.
+plainKeyCols : PlainKind -> StoredPart -> Lookup (List Char)
+plainKeyCols kind p =
+  let kw = keyWord kind ++ " "
+      named = unpack ("CONSTRAINT " ++ sqlName p.name ++ " " ++ kw)
+      bare = unpack kw
+      def = unpack p.definition in
+  if isTemporalKey p then Missing else
+    case matchPrefix named def of
       Found cols => Found cols
-      Missing => afterInfix (unpack kw) (unpack p.definition)
+      Missing => case matchPrefix bare def of
+        Found cols => Found cols
+        Missing => afterInfix bare def
   where
     matchPrefix : List Char -> List Char -> Lookup (List Char)
     matchPrefix [] ys = Found ys
     matchPrefix _ [] = Missing
     matchPrefix (x :: xs) (y :: ys) = if x == y then matchPrefix xs ys else Missing
-    afterInfix : List Char -> List Char -> Lookup String
+    afterInfix : List Char -> List Char -> Lookup (List Char)
     afterInfix _ [] = Missing
     afterInfix needle hay@(_ :: rest) = case matchPrefix needle hay of
-      Found tail => Found (pack tail)
+      Found tail => Found tail
       Missing => afterInfix needle rest
 
--- For a plain (non-temporal) PRIMARY KEY or UNIQUE constraint, extract its `(<cols>)` index key list; returns Missing
--- for temporal `WITHOUT OVERLAPS` keys so both `indexes` and `attach-keys` agree by construction.
-plainKeyCols : String -> StoredPart -> Lookup String
-plainKeyCols kw p = if isTemporalKey p then Missing else keyColsAfter kw p
-
-dropTableConstraints : TableConstraints -> List String
+dropTableConstraints : TableConstraints -> List Command
 dropTableConstraints tc =
-  let dropOne = \n => "ALTER TABLE " ++ sqlQual tc.table ++ " DROP CONSTRAINT " ++ sqlName n ++ ";" in
-  map (\c => dropOne c.part.name) (uniquesOf tc)
-  ++ [dropOne tc.primaryKey.name]
+  map (\c => DropKey tc.table c.part.name) (uniquesOf tc)
+  ++ [DropKey tc.table tc.primaryKey.name]
 
-createPlainKeyIndex : QualCatalog -> String -> StoredPart -> List String
-createPlainKeyIndex tbl kw p = case plainKeyCols kw p of
-  Found cols => ["CREATE UNIQUE INDEX " ++ sqlName p.name ++ " ON " ++ sqlQual tbl ++ " " ++ cols ++ ";"]
+createPlainKeyIndex : QualCatalog -> PlainKind -> StoredPart -> List Command
+createPlainKeyIndex tbl kind p = case plainKeyCols kind p of
+  Found cols => [MakeIndex tbl p.name cols]
   Missing => []
 
-attachKey : QualCatalog -> String -> String -> StoredPart -> String
-attachKey tbl kw kindWord p = case plainKeyCols kw p of
-  Found _ => "ALTER TABLE " ++ sqlQual tbl ++ " ADD CONSTRAINT " ++ sqlName p.name
-             ++ " " ++ kindWord ++ " USING INDEX " ++ sqlName p.name ++ ";"
-  Missing => "ALTER TABLE " ++ sqlQual tbl ++ " ADD " ++ p.definition ++ ";"
+attachKey : QualCatalog -> PlainKind -> StoredPart -> Command
+attachKey tbl kind p = case plainKeyCols kind p of
+  Found _ => UseIndex tbl p.name kind
+  Missing => AddStoredKey tbl p
 
-validateFk : StoredObject -> List String
+validateFk : StoredObject -> List Command
 validateFk o = case o.key of
-  ConstraintKey ownerTbl fkName =>
-    ["ALTER TABLE " ++ sqlQual ownerTbl ++ " VALIDATE CONSTRAINT " ++ sqlName fkName ++ ";"]
+  ConstraintKey tbl fkName => [ValidateKey tbl fkName]
   _ => []
 
-phase : String -> List String -> List String
-phase _ [] = []
-phase name stmts = ("-- grizzle-phase: " ++ name) :: stmts
+renderGuard : Guard -> String
+renderGuard (EmptySource v) =
+  "  IF EXISTS (SELECT FROM " ++ sqlQual v.table ++ ") THEN "
+  ++ raise ("grizzle crossing: v1's " ++ (placementName v.placement).text ++ "." ++ v.relation.text ++ " (" ++ sqlQual v.table
+            ++ ") holds rows, and the Next installation holds no relation for them: migrate them at v1, or declare the relation in Next, first")
+  ++ " END IF;"
 
-||| The folder's two files, by name: the crossing and its verification.
+renderGuard (EmptyDestination target) =
+  let (q, label) = case target of
+        FillTarget q => (q, catalogText q.schema ++ "." ++ catalogText q.name)
+        SeedTarget q => (q, sqlQual q)
+        RelationTarget n => (n.table, n.name.schema.schemaText ++ "." ++ n.name.name.userNameText) in
+  "  IF EXISTS (SELECT FROM " ++ sqlQual q ++ ") THEN "
+  ++ raise ("grizzle crossing: Next's " ++ label ++ " already holds rows: the crossing fills a fresh installation once")
+  ++ " END IF;"
+-- The validated foreign keys establish which fields to read, never that their values
+-- agree. Check every predecessor, successor, running sum and owner, including
+-- the zero-member case. None of the diagnostics contains a private value.
+renderGuard (CheckMembership table m) =
+  let member = sqlQual table
+      owner = sqlQual m.counter.owner
+      pairs = m.counter.on
+      key = joinBy ", " (map (\p => "m." ++ sqlName (fst p)) pairs)
+      eq = joinBy " AND " (map (\(x, y) => "m." ++ sqlName x ++ " = o." ++ sqlName y) pairs)
+      pos = "(pg_catalog.row_number() OVER w - 1)"
+      size = "pg_catalog.count(*) OVER (PARTITION BY " ++ key ++ ")"
+      indexed = "m." ++ sqlName m.position
+      badSum = \s =>
+        let step = "m." ++ sqlName s.stepColumn ++ "::pg_catalog.numeric"
+            run = "pg_catalog.sum(" ++ step ++ ") OVER w" in
+        step ++ " IS NULL OR m." ++ sqlName s.beforeColumn ++ " IS DISTINCT FROM " ++ run ++ " - " ++ step
+        ++ " OR m." ++ sqlName s.afterColumn ++ " IS DISTINCT FROM " ++ run
+      invalid = joinBy " OR " ([indexed ++ " IS DISTINCT FROM " ++ pos,
+                 "m." ++ sqlName m.successor ++ " IS DISTINCT FROM least(" ++ pos ++ " + 1, " ++ size ++ " - 1)",
+                 "m." ++ sqlName m.predecessor ++ " IS DISTINCT FROM nullif(" ++ pos ++ ", 0) - 1"] ++ map badSum m.totals) in
+  "  IF EXISTS (SELECT FROM " ++ member ++ " m WHERE (SELECT pg_catalog.count(*) FROM " ++ owner ++ " o WHERE " ++ eq ++ ") <> 1)"
+  ++ " OR EXISTS (SELECT FROM " ++ owner ++ " o WHERE o." ++ sqlName m.lastColumn
+  ++ " IS DISTINCT FROM nullif(o." ++ sqlName m.countColumn ++ ", 0) - 1)"
+  ++ " OR EXISTS (SELECT FROM (SELECT (" ++ invalid ++ ") AS wrong FROM " ++ member
+  ++ " m WINDOW w AS (PARTITION BY " ++ key ++ " ORDER BY " ++ indexed ++ " ROWS UNBOUNDED PRECEDING)) ranked WHERE ranked.wrong) THEN "
+  ++ raise ("grizzle crossing: inconsistent H14 membership of " ++ member ++ " in " ++ owner ++ "." ++ sqlName m.countColumn)
+  ++ " END IF;"
+
+renderGuard (CheckVariant tbl v m) =
+        "  IF EXISTS (SELECT FROM " ++ sqlQual tbl ++ " WHERE (" ++ variantProjection SourceValid v m ++ ") IS NOT TRUE) THEN "
+        ++ raise ("grizzle crossing: invalid H14 variant " ++ sqlQual tbl ++ "." ++ sqlName v.column) ++ " END IF;"
+renderGuard (CheckTotal v a) =
+        "  IF EXISTS (SELECT FROM " ++ sqlQual a.owner ++ " WHERE " ++ sqlName v.column ++ "::" ++ a.base.text
+        ++ " IS DISTINCT FROM " ++ accumulatedExpr a ++ ") THEN "
+        ++ raise ("grizzle crossing: stored total " ++ sqlQual a.owner ++ "." ++ sqlName v.column ++ " differs from its members")
+        ++ " END IF;"
+renderGuard (CheckColumns c) =
+  let keptArr = "ARRAY[" ++ joinBy ", " (map (sqlLiteral . catalogText) (carriedV1Cols c.moves ++ concatMap chainColumns c.memberships)) ++ "]::text[]"
+      undeclared = "FROM pg_catalog.pg_attribute a WHERE a.attrelid = " ++ sqlLiteral (sqlQual c.source.table)
+                   ++ "::pg_catalog.regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attname::text <> ALL ("
+                   ++ keptArr ++ ") AND a.attgenerated <> 's'" in
+  "  IF EXISTS (SELECT " ++ undeclared ++ ") THEN "
+  ++ "SELECT pg_catalog.string_agg(a.attname || ' (attgenerated=' || pg_catalog.quote_literal(a.attgenerated::text) || ')', ', ' ORDER BY a.attnum) INTO differs "
+  ++ undeclared ++ "; "
+  ++ "RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = "
+  ++ sqlLiteral ("grizzle crossing: v1's " ++ (placementName c.source.placement).text ++ "." ++ c.source.relation.text
+                 ++ " (" ++ sqlQual c.source.table ++ ") holds undeclared non-generated columns: ")
+  ++ " || differs; END IF;"
+renderGuard (CheckRows c) =
+  let ps = compared (neToList c.next.columns) c.moves
+      nextCols = joinBy ", " (map (projectedValue . fst) ps)
+      v1Cols = joinBy ", " (map (projectedValue . snd) ps)
+      nextSide = "SELECT " ++ nextCols ++ " FROM " ++ sqlQual c.next.table
+      v1Side = "SELECT " ++ v1Cols ++ " FROM " ++ sqlQual c.source.table
+      what = "grizzle crossing: Next's " ++ c.next.name.schema.schemaText ++ "." ++ c.next.name.name.userNameText ++ " does not hold exactly the rows of v1's "
+             ++ (placementName c.source.placement).text ++ "." ++ c.source.relation.text ++ " (" ++ sqlQual c.source.table ++ ")" in
+  "  IF " ++ hashAgg AtNext c
+  ++ " IS DISTINCT FROM " ++ hashAgg AtV1 c ++ " THEN "
+  ++ "SELECT 'only in Next: ' || (SELECT pg_catalog.count(*) FROM ((" ++ nextSide ++ ") EXCEPT ALL (" ++ v1Side
+  ++ ")) AS n)::text || ', only in v1: ' || (SELECT pg_catalog.count(*) FROM ((" ++ v1Side ++ ") EXCEPT ALL ("
+  ++ nextSide ++ ")) AS v)::text INTO differs; "
+  ++ "RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = " ++ sqlLiteral (what ++ ", differing row counts, ") ++ " || differs;"
+  ++ " END IF;"
+
+-- Standalone verification DO block for one carried base relation or paired stored derived relation:
+-- 192-bit multiset hash-aggregate check plus live pg_attribute check.
+renderGuard (CheckHead h) =
+       let want = "SELECT " ++ columnsOf h.keys ++ ", pg_catalog.max(s) FROM (" ++ stampRows h ++ ") AS stamps(" ++ columnsOf h.keys ++ ", s) GROUP BY " ++ columnsOf h.keys
+           have = "SELECT " ++ columnsOf h.keys ++ ", " ++ sqlName headName ++ " FROM " ++ sqlQual h.head in
+       "  IF EXISTS ((" ++ want ++ " EXCEPT " ++ have ++ ") UNION ALL (" ++ have ++ " EXCEPT " ++ want ++ "))"
+        ++ " OR EXISTS (SELECT FROM " ++ sqlQual h.head ++ " WHERE " ++ sqlName xactName ++ " IS NULL OR " ++ sqlName xactName ++ " > pg_catalog.pg_current_xact_id()) THEN "
+        ++ raise ("grizzle crossing: the clock head " ++ sqlQual h.head ++ " does not hold each key's greatest carried stamp") ++ " END IF;"
+renderGuard (CheckFounding fs) =
+    let ms = fs.members
+        want = "SELECT " ++ columnsOf fs.keys ++ " FROM ("
+               ++ joinBy " UNION " (map (\(t, ks) => "SELECT " ++ joinBy ", " (map sqlName (neToList ks)) ++ " FROM " ++ sqlQual t) ms)
+               ++ ") AS founded(" ++ columnsOf fs.keys ++ ")"
+        have = "SELECT " ++ columnsOf fs.keys ++ " FROM " ++ sqlQual fs.table in
+    "  IF EXISTS ((" ++ want ++ " EXCEPT " ++ have ++ ") UNION ALL (" ++ have ++ " EXCEPT " ++ want ++ "))"
+     ++ " OR EXISTS (SELECT FROM " ++ sqlQual fs.table ++ " WHERE " ++ sqlName xactName ++ " IS NULL OR " ++ sqlName xactName ++ " > pg_catalog.pg_current_xact_id()) THEN "
+     ++ raise ("grizzle crossing: the founding table " ++ sqlQual fs.table ++ " does not hold exactly the carried write-once keys") ++ " END IF;"
+renderGuard (CheckLaw l) = "  IF (" ++ render l.exists ++ ") THEN "
+                      ++ raise ("grizzle crossing: the carried rows break the law " ++ printIdent l.name ++ " (" ++ printQual (sideLabel l.child)
+                                ++ " in " ++ printQual (sideLabel l.parent) ++ ")")
+                      ++ " END IF;"
+renderGuard (CheckLogins x) = loginBody x
+
+renderCommand : Command -> String
+renderCommand (RunStored t) = t ++ ";"
+renderCommand (InsertRows dest ps src) =
+  "INSERT INTO " ++ sqlQual dest ++ " (" ++ joinBy ", " (map (sqlName . fst) ps) ++ ") SELECT " ++ joinBy ", " (map (projectedValue . snd) ps)
+         ++ " FROM " ++ sqlQual src ++ ";"
+renderCommand (CheckBlock d checks) =
+  let start = case d of
+        DeclaresNothing => "DO $grizzle$ BEGIN"
+        DeclaresDiffers => "DO $grizzle$ DECLARE differs text; BEGIN"
+        DeclaresLogins => "DO $grizzle$ DECLARE fix text; reached text := ''; active text; BEGIN" in
+  joinBy "\n" ([start] ++ map renderGuard checks ++ ["END $grizzle$;"])
+renderCommand (SeedHead h) =
+  "INSERT INTO " ++ sqlQual h.head ++ " (" ++ columnsOf h.keys ++ ", " ++ sqlName headName ++ ", " ++ sqlName xactName ++ ") SELECT " ++ columnsOf h.keys
+                           ++ ", pg_catalog.max(s), pg_catalog.pg_current_xact_id() FROM (" ++ stampRows h ++ ") AS stamps(" ++ columnsOf h.keys ++ ", s) GROUP BY "
+                           ++ columnsOf h.keys ++ ";"
+renderCommand (SeedFounding fs) =
+  "INSERT INTO " ++ sqlQual fs.table ++ " (" ++ columnsOf fs.keys ++ ", " ++ sqlName xactName ++ ") SELECT " ++ columnsOf fs.keys
+                                ++ ", pg_catalog.pg_current_xact_id() FROM (" ++ joinBy " UNION " (map (\(t, ks) => "SELECT " ++ joinBy ", " (map sqlName (neToList ks)) ++ " FROM " ++ sqlQual t) fs.members)
+                                ++ ") AS founded(" ++ columnsOf fs.keys ++ ");"
+renderCommand (CollectStats q) = "ANALYZE " ++ sqlQual q ++ ";"
+renderCommand (DisableVacuum q) = "ALTER TABLE " ++ sqlQual q ++ " SET (autovacuum_enabled = false);"
+renderCommand (RestoreVacuum q) = "ALTER TABLE " ++ sqlQual q ++ " RESET (autovacuum_enabled);"
+renderCommand (DropKey q n) = "ALTER TABLE " ++ sqlQual q ++ " DROP CONSTRAINT " ++ sqlName n ++ ";"
+renderCommand (MakeIndex q n cols) = "CREATE UNIQUE INDEX " ++ sqlName n ++ " ON " ++ sqlQual q ++ " " ++ pack cols ++ ";"
+renderCommand (UseIndex q n kind) =
+  "ALTER TABLE " ++ sqlQual q ++ " ADD CONSTRAINT " ++ sqlName n ++ " " ++ keyWord kind ++ " USING INDEX " ++ sqlName n ++ ";"
+renderCommand (AddStoredKey q p) = "ALTER TABLE " ++ sqlQual q ++ " ADD " ++ p.definition ++ ";"
+renderCommand (AddUnvalidated st) = st ++ " NOT VALID;"
+renderCommand (ValidateKey q n) = "ALTER TABLE " ++ sqlQual q ++ " VALIDATE CONSTRAINT " ++ sqlName n ++ ";"
+
+-- Only refill phases carry a wave number. Do not emit a marker for an empty phase.
+data Stage
+  = StagePrepare | StageCopy | StageIndexes | StageAttachKeys | StageAnalyze | StageAttachNotValid
+  | StageValidate | StageSeeds | StageSeedAnalyze | StageVerify | StageFinalize
+  | StageRefillDrop Nat | StageRefillCopy Nat | StageRefillIndexes Nat | StageRefillAnalyze Nat
+
+stageName : Stage -> String
+stageName StagePrepare = "prepare"
+stageName StageCopy = "copy"
+stageName StageIndexes = "indexes"
+stageName StageAttachKeys = "attach-keys"
+stageName StageAnalyze = "analyze"
+stageName StageAttachNotValid = "attach-not-valid"
+stageName StageValidate = "validate"
+stageName StageSeeds = "seeds"
+stageName StageSeedAnalyze = "seed-analyze"
+stageName StageVerify = "verify"
+stageName StageFinalize = "finalize"
+stageName (StageRefillDrop k) = "refill-drop " ++ show k
+stageName (StageRefillCopy k) = "refill-copy " ++ show k
+stageName (StageRefillIndexes k) = "refill-indexes " ++ show k
+stageName (StageRefillAnalyze k) = "refill-analyze " ++ show k
+
+record Batch where
+  constructor MkBatch
+  stage : Stage
+  commands : NonEmpty Command
+
+phase : Stage -> List Command -> List Batch
+phase _ [] = []
+phase stage (c :: cs) = [MkBatch stage (MkNonEmpty c cs)]
+
+renderBatch : Batch -> List String
+renderBatch b = ("-- grizzle-phase: " ++ stageName b.stage) :: map renderCommand (neToList b.commands)
+
 export
 crossingFiles : Crossing -> List (String, String)
 crossingFiles x =
   let parallelHeader = "-- grizzle-crossing-parallel: 1"
       header = "-- grizzle crossing of a v1 installation (" ++ (layoutName x.layout).text ++ ") into Next."
-      ended : String -> String
-      ended t = t ++ ";"
-      guardDest = \q, label => "  IF EXISTS (SELECT FROM " ++ sqlQual q ++ ") THEN "
-                               ++ raise ("grizzle crossing: Next's " ++ label ++ " already holds rows: the crossing fills a fresh installation once")
-                               ++ " END IF;"
       allFills = concat x.rebuilt.fillWaves
       fillTables = concatMap (\ft => case ft.table.key of { TypeRelKey q => [q]; _ => [] }) allFills
       loadedTables = map (.next.table) x.carries ++ fillTables
-      fillGuards = map (\q => guardDest q (catalogText q.schema ++ "." ++ catalogText q.name)) fillTables
-      filledEntry : FilledTable -> List (QualCatalog, String, List StoredObject)
+      fillGuards = map (EmptyDestination . FillTarget) fillTables
+      filledEntry : FilledTable -> List (QualCatalog, Command, List StoredObject)
       filledEntry ft = case ft.table of
         MkStoredObject (TypeRelKey q) KTable _ _ _ (TableParts _ _ _ _ (TableFilled f)) _ _ _ =>
-          [(q, f, ft.indexes)]
+          [(q, RunStored f, ft.indexes)]
         _ => []
-      refillWave : Nat -> List FilledTable -> List String
+      refillWave : Nat -> List FilledTable -> List Batch
       refillWave k fts =
-        let entries : List (QualCatalog, String, List StoredObject)
+        let entries : List (QualCatalog, Command, List StoredObject)
             entries = concatMap filledEntry fts
-            drops : List String
-            drops = concatMap (\(_, _, ixs) => map (\o : StoredObject => ended o.drop) ixs) entries
-            copies : List String
-            copies = map (\(_, f, _) => ended f) entries
-            creates : List String
-            creates = concatMap (\(_, _, ixs) => concatMap (\o : StoredObject => map ended (neToList o.statements)) ixs) entries
-            analyzes : List String
-            analyzes = map (\(q, _, _) => analyzeOf q) entries
-            tag = show k in
-        phase ("refill-drop " ++ tag) drops
-        ++ phase ("refill-copy " ++ tag) copies
-        ++ phase ("refill-indexes " ++ tag) creates
-        ++ phase ("refill-analyze " ++ tag) analyzes
-      emitWaves : Nat -> List (List FilledTable) -> List String
+            drops : List Command
+            drops = concatMap (\(_, _, ixs) => map (\o : StoredObject => RunStored o.drop) ixs) entries
+            copies : List Command
+            copies = map (\(_, f, _) => f) entries
+            creates : List Command
+            creates = concatMap (\(_, _, ixs) => concatMap (\o : StoredObject => map RunStored (neToList o.statements)) ixs) entries
+            analyzes : List Command
+            analyzes = map (\(q, _, _) => CollectStats q) entries in
+        phase (StageRefillDrop k) drops
+        ++ phase (StageRefillCopy k) copies
+        ++ phase (StageRefillIndexes k) creates
+        ++ phase (StageRefillAnalyze k) analyzes
+      emitWaves : Nat -> List (List FilledTable) -> List Batch
       emitWaves _ [] = []
       emitWaves k (w :: ws) = refillWave k w ++ emitWaves (S k) ws
-      headAnalyze : HeadSeed -> List String
-      headAnalyze h = case h.sources of { [] => []; _ => [analyzeOf h.head] }
-      foundAnalyze : FoundSeed -> List String
-      foundAnalyze fs = case fs.members of { [] => []; _ => [analyzeOf fs.table] }
-      seedAnalyzes : List String
+      headAnalyze : HeadSeed -> List Command
+      headAnalyze h = case h.sources of { [] => []; _ => [CollectStats h.head] }
+      foundAnalyze : FoundSeed -> List Command
+      foundAnalyze fs = case fs.members of { [] => []; _ => [CollectStats fs.table] }
+      seedAnalyzes : List Command
       seedAnalyzes = concatMap headAnalyze x.heads ++ concatMap foundAnalyze x.foundings
       prepareStmts =
         block DeclaresNothing
-          (map guardEmpty x.empty
-           ++ map (\c => guardDest c.next.table (c.next.name.schema.schemaText ++ "." ++ c.next.name.name.userNameText)) x.carries
-           ++ map (\n => guardDest n.table (n.name.schema.schemaText ++ "." ++ n.name.name.userNameText)) x.emptyTargets
+          (map EmptySource x.empty
+           ++ map (\c => EmptyDestination (RelationTarget c.next)) x.carries
+           ++ map (EmptyDestination . RelationTarget) x.emptyTargets
            ++ fillGuards
-           ++ map (\h => guardDest h.head (sqlQual h.head)) x.heads
-           ++ map (\fs => guardDest fs.table (sqlQual fs.table)) x.foundings)
+           ++ map (\h => EmptyDestination (SeedTarget h.head)) x.heads
+           ++ map (\fs => EmptyDestination (SeedTarget fs.table)) x.foundings)
         -- fail fast before dropping any constraint or index
         ++ loginsEnded x
         ++ block DeclaresDiffers (concatMap sourceChecksOf x.carries)
         -- disable autovacuum during load and drop FKs, secondary indexes, UNIQUE constraints, and PKs (CHECKs stay intact)
-        ++ map (\q => "ALTER TABLE " ++ sqlQual q ++ " SET (autovacuum_enabled = false);") loadedTables
-        ++ map (ended . (.drop)) x.rebuilt.foreignKeys
-        ++ map (ended . (.drop)) x.rebuilt.indexes
+        ++ map DisableVacuum loadedTables
+        ++ map (RunStored . (.drop)) x.rebuilt.foreignKeys
+        ++ map (RunStored . (.drop)) x.rebuilt.indexes
         ++ concatMap dropTableConstraints x.rebuilt.tableConstraints
       indexStmts =
-        concatMap (\tc => createPlainKeyIndex tc.table "PRIMARY KEY " tc.primaryKey) x.rebuilt.tableConstraints
-        ++ concatMap (\tc => concatMap (\u => createPlainKeyIndex tc.table "UNIQUE " u.part) (uniquesOf tc)) x.rebuilt.tableConstraints
-        ++ concatMap (\o => map ended (neToList o.statements)) x.rebuilt.indexes
+        concatMap (\tc => createPlainKeyIndex tc.table PrimaryIndex tc.primaryKey) x.rebuilt.tableConstraints
+        ++ concatMap (\tc => concatMap (\u => createPlainKeyIndex tc.table UniqueIndex u.part) (uniquesOf tc)) x.rebuilt.tableConstraints
+        ++ concatMap (\o => map RunStored (neToList o.statements)) x.rebuilt.indexes
       attachKeyStmts =
-        map (\tc => attachKey tc.table "PRIMARY KEY " "PRIMARY KEY" tc.primaryKey) x.rebuilt.tableConstraints
-        ++ concatMap (\tc => map (\u => attachKey tc.table "UNIQUE " "UNIQUE" u.part) (uniquesOf tc)) x.rebuilt.tableConstraints
+        map (\tc => attachKey tc.table PrimaryIndex tc.primaryKey) x.rebuilt.tableConstraints
+        ++ concatMap (\tc => map (\u => attachKey tc.table UniqueIndex u.part) (uniquesOf tc)) x.rebuilt.tableConstraints
       attachNotValidStmts =
-        concatMap (\o => map (\st => st ++ " NOT VALID;") (neToList o.statements)) x.rebuilt.foreignKeys
+        concatMap (\o => map AddUnvalidated (neToList o.statements)) x.rebuilt.foreignKeys
       validateStmts =
         concatMap validateFk x.rebuilt.foreignKeys
       crossing =
-        [parallelHeader, header]
-        ++ phase "prepare" prepareStmts
-        ++ phase "copy" (concatMap insertOf x.carries)
-        ++ phase "indexes" indexStmts
-        ++ phase "attach-keys" attachKeyStmts
-        ++ phase "analyze" (map (\c => analyzeOf c.next.table) x.carries)
-        ++ phase "attach-not-valid" attachNotValidStmts
-        ++ phase "validate" validateStmts
-        ++ phase "seeds" (seeds x)
-        ++ phase "seed-analyze" seedAnalyzes
+        phase StagePrepare prepareStmts
+        ++ phase StageCopy (concatMap insertOf x.carries)
+        ++ phase StageIndexes indexStmts
+        ++ phase StageAttachKeys attachKeyStmts
+        ++ phase StageAnalyze (map (\c => CollectStats c.next.table) x.carries)
+        ++ phase StageAttachNotValid attachNotValidStmts
+        ++ phase StageValidate validateStmts
+        ++ phase StageSeeds (seeds x)
+        ++ phase StageSeedAnalyze seedAnalyzes
         ++ emitWaves 0 x.rebuilt.fillWaves
       -- Name the law and relations, never the rows which broke the law.
-      lawHeld = \l => "  IF (" ++ render l.exists ++ ") THEN "
-                      ++ raise ("grizzle crossing: the carried rows break the law " ++ printIdent l.name ++ " (" ++ printQual (sideLabel l.child)
-                                ++ " in " ++ printQual (sideLabel l.parent) ++ ")")
-                      ++ " END IF;"
       verifyStmts =
         concatMap verifyBlockOf x.carries
         ++ concatMap verifyBlockOf x.derivedChecks
-        ++ concatMap (\l => block DeclaresNothing [lawHeld l]) x.laws
-        ++ concatMap (\h => block DeclaresNothing (headHeld h)) x.heads
-        ++ concatMap (\fs => block DeclaresNothing (foundingHeld fs)) x.foundings
+        ++ concatMap (\l => block DeclaresNothing [CheckLaw l]) x.laws
+        ++ concatMap (\h => case h.sources of { [] => []; _ => block DeclaresNothing [CheckHead h] }) x.heads
+        ++ concatMap (\fs => case fs.members of { [] => []; _ => block DeclaresNothing [CheckFounding fs] }) x.foundings
       finalizeStmts =
         block DeclaresNothing
-          (map (\n => guardDest n.table (n.name.schema.schemaText ++ "." ++ n.name.name.userNameText)) x.emptyTargets
-           ++ map guardEmpty x.empty)
-        ++ map (\q => "ALTER TABLE " ++ sqlQual q ++ " RESET (autovacuum_enabled);") loadedTables
+          (map (EmptyDestination . RelationTarget) x.emptyTargets
+           ++ map EmptySource x.empty)
+        ++ map RestoreVacuum loadedTables
         ++ loginsEnded x
       verify =
-        [parallelHeader, header]
-        ++ phase "verify" verifyStmts
-        ++ phase "finalize" finalizeStmts in
-  [("01-cross.sql", unlines crossing), ("02-verify.sql", unlines verify)]
+        phase StageVerify verifyStmts
+        ++ phase StageFinalize finalizeStmts in
+  [("01-cross.sql", unlines ([parallelHeader, header] ++ concatMap renderBatch crossing)), ("02-verify.sql", unlines ([parallelHeader, header] ++ concatMap renderBatch verify))]

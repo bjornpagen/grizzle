@@ -27,14 +27,14 @@ import {
 	witnessOf
 } from "#test/pg/load/load.fixtures.ts"
 
-export type PartRow = Readonly<{ id: string; kind: "x" | "y"; name: string }>
-export type TagRow = Readonly<{ part: string; name: string }>
-export type BadgeRow = Readonly<{ part: string }>
-export type PersonRow = Readonly<{ id: string }>
-export type CardRow = Readonly<{ person: string; number: string }>
+type PartRow = Readonly<{ id: string; kind: "x" | "y"; name: string }>
+type TagRow = Readonly<{ part: string; name: string }>
+type BadgeRow = Readonly<{ part: string }>
+type PersonRow = Readonly<{ id: string }>
+type CardRow = Readonly<{ person: string; number: string }>
 
 /** One call's input: addSets' five relation parameters. */
-export type SetsDoc = Readonly<{
+type SetsDoc = Readonly<{
 	parts: ReadonlyArray<PartRow>
 	tags: ReadonlyArray<TagRow>
 	badges: ReadonlyArray<BadgeRow>
@@ -42,9 +42,9 @@ export type SetsDoc = Readonly<{
 	cards: ReadonlyArray<CardRow>
 }>
 
-export type SetsBatch = Readonly<{ seed: SetsDoc; docs: ReadonlyArray<SetsDoc> }>
+type SetsBatch = Readonly<{ seed: SetsDoc; docs: ReadonlyArray<SetsDoc> }>
 
-export type SetsContents = Readonly<{
+type SetsContents = Readonly<{
 	parts: ReadonlyArray<string>
 	tags: ReadonlyArray<string>
 	badges: ReadonlyArray<string>
@@ -52,7 +52,7 @@ export type SetsContents = Readonly<{
 	cards: ReadonlyArray<string>
 }>
 
-export type SetsOutcome = Readonly<{ verdicts: ReadonlyArray<Verdict>; contents: SetsContents }>
+type SetsOutcome = Readonly<{ verdicts: ReadonlyArray<Verdict>; contents: SetsContents }>
 
 const nothing: SetsDoc = { parts: [], tags: [], badges: [], persons: [], cards: [] }
 
@@ -230,7 +230,7 @@ type SetsRowParam = Readonly<{
 }>
 
 /** addSets' write function: its name, and each ROW-ABI composite-array parameter (read off its insert's unnest). */
-export type SetsWrite = Readonly<{ name: string; args: ReadonlyArray<SetsRowParam> }>
+type SetsWrite = Readonly<{ name: string; args: ReadonlyArray<SetsRowParam> }>
 
 /** The write function a call statement calls. */
 const SETS_CALLED = regex("\\.(w__[a-z0-9]+)\\(")
@@ -389,7 +389,7 @@ export const setsInstalled = Template.database({
  * a later one); a badge of the derived parent (an x part's, a y part's); the derived key (two x parts of one name); the
  * partial key (two y parts of one name; an x and a y part of one name).
  */
-export const setsShapes = [
+const setsShapes = [
 	"cycleBoth",
 	"cycleOne",
 	"cycleReplay",
@@ -592,7 +592,7 @@ const asSet = (d: SetsDoc): SetsDoc => ({
 })
 
 /** A batch: a valid seed and filler documents over shared ids, `aim`'s shapes laid among them over ids of their own. */
-export const setsBatchOf =
+const setsBatchOf =
 	(aim: ReadonlyArray<SetsShape>): Gen.Gen<SetsDrawn> =>
 	(s) => {
 		const seed = fillerSeed(s)

@@ -20,6 +20,7 @@ import Grizzle.Sql.Advice
 import Grizzle.Sql.Rank
 import Grizzle.Refusal
 import Grizzle.Desc.Separator
+import Grizzle.Desc.Ast as Desc
 import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
@@ -68,7 +69,7 @@ data PageStmt = WholeResult | FirstPage | AfterAnchor | AtPosition RankAt
 -- A maximal consecutive run of anchor columns sharing one direction, each paired with its 0-based anchor-part index.
 record AnchorRun where
   constructor MkAnchorRun
-  runDir : Direction
+  runDir : Grizzle.Logical.Rel.Direction
   runParts : List1 (Nat, Bits32)
 
 -- A page's anchor in a region: none; one uniform-direction row comparison on atom `atom`; or one disjoint prefix arm
@@ -76,10 +77,10 @@ record AnchorRun where
 -- `strictRun`; `allCols` is the atom's full wanted order columns so tableAccesses recognizes RangeSeek).
 data Anchor : Type where
   NoAnchor : Anchor
-  AnchorOn : (atom : Nat) -> (columns : List1 Bits32) -> Direction -> Anchor
-  AnchorArm : (atom : Nat) -> (allCols : List1 Bits32) -> (eqPrefix : List (Nat, Bits32)) -> (strictRun : List1 (Nat, Bits32)) -> (strictDir : Direction) -> Anchor
+  AnchorOn : (atom : Nat) -> (columns : List1 Bits32) -> Grizzle.Logical.Rel.Direction -> Anchor
+  AnchorArm : (atom : Nat) -> (allCols : List1 Bits32) -> (eqPrefix : List (Nat, Bits32)) -> (strictRun : List1 (Nat, Bits32)) -> (strictDir : Grizzle.Logical.Rel.Direction) -> Anchor
 
-sameDirection : Direction -> Direction -> Bool
+sameDirection : Grizzle.Logical.Rel.Direction -> Grizzle.Logical.Rel.Direction -> Bool
 sameDirection Asc Asc = True
 sameDirection Desc Desc = True
 sameDirection _ _ = False
@@ -93,7 +94,7 @@ reverse1 (x ::: xs) = go (x ::: []) xs
 
 -- Columns of one atom `a` grouped into maximal consecutive runs of one direction, each paired with its 0-based
 -- anchor-part index. Missing if any key lies on another atom or is not a column key.
-atomRuns : Bits32 -> Nat -> Direction -> List1 (Nat, Bits32) -> List WantedKey -> Lookup (List1 AnchorRun)
+atomRuns : Bits32 -> Nat -> Grizzle.Logical.Rel.Direction -> List1 (Nat, Bits32) -> List WantedKey -> Lookup (List1 AnchorRun)
 atomRuns _ _ d cur [] = Found (MkAnchorRun d (reverse1 cur) ::: [])
 atomRuns a idx d cur (ColumnKey b c _ e :: rest) =
   if a /= b then Missing
@@ -2247,7 +2248,7 @@ planRegionOf {r} rm inp base facts hd atoms lats sel mp sob want limit sizes tes
     -- its scope's columns to, once, as an InitPlan, so the atom's index seeks from that row. The region is the rank
     -- index's whole read: its one atom, no test, no mark, and every conjunct an equality of a scope column with a term
     -- of no column; any other condition keeps rows no count holds, so a position past them is read only by reading them.
-    positionedAnchor : (Nat -> OccId) -> List (Nat, List SqlIdent) -> OccId -> List SqlIdent -> List1 Bits32 -> Direction
+    positionedAnchor : (Nat -> OccId) -> List (Nat, List SqlIdent) -> OccId -> List SqlIdent -> List1 Bits32 -> Grizzle.Logical.Rel.Direction
                     -> RankAt -> Either PlanRefusal (PredSpell r)
     positionedAnchor occOf columnsOf occ names cs dir rk =
       let n = length (atomReads atoms) in
@@ -2393,7 +2394,7 @@ planRegionOf {r} rm inp base facts hd atoms lats sel mp sob want limit sizes tes
       WantUnplanned KeyOverCorrelationRow => Left (FormNotPlanned OrderKeyOverCorrelation)
       Wants ks => traverseE draftKey ks
       where
-        sortDir : Direction -> SortDir
+        sortDir : Grizzle.Logical.Rel.Direction -> SortDir
         sortDir Asc = SortAsc
         sortDir Desc = SortDesc
         draftKey : WantedKey -> Either PlanRefusal (DraftKey, SortDir)
@@ -3317,9 +3318,9 @@ data ClosedAtomKey : (0 r : Roster) -> Type where
   KAtomRows : ParamKey -> List (AttrName, ScalarTy r) -> ClosedAtomKey r
   KAtomValues : List (AttrName, ScalarTy r) -> List (List Literal) -> ClosedAtomKey r
   KAtomLet : Nat -> ClosedAtomKey r
-  KAtomCall : String -> List (NamedKey r) -> ClosedAtomKey r
+  KAtomCall : Lookup Desc.Name -> List (NamedKey r) -> ClosedAtomKey r
   KAtomSplit : Bool -> Separator -> ExprKey r -> ClosedAtomKey r
-  KAtomBuiltin : Nat -> String -> List (AttrName, ScalarTy r) -> List (ScalarTy r) -> List (ExprKey r) -> ClosedAtomKey r
+  KAtomBuiltin : Nat -> Lookup Desc.Name -> List (AttrName, ScalarTy r) -> List (ScalarTy r) -> List (ExprKey r) -> ClosedAtomKey r
 
 Eq (ClosedAtomKey r) where
   KAtomRel a == KAtomRel b = a == b
@@ -3456,12 +3457,12 @@ prepareRegion rm inp base q = prepareRegionIn rm inp base q q
 
 -- Parameter-to-literal equality conjuncts in an arm's binding selection: used to prove FacetUnion arms mutually
 -- exclusive when every arm binds one shared parameter to pairwise distinct literals.
-paramLitEq : Expr {r} ctx TyBool -> List (String, Literal)
-paramLitEq (EApply (FnCompare CmpEq _) (ArgCons (EParam p _) (ArgCons (ELit _ v) ArgNil))) = [(p, v)]
-paramLitEq (EApply (FnCompare CmpEq _) (ArgCons (ELit _ v) (ArgCons (EParam p _) ArgNil))) = [(p, v)]
+paramLitEq : Expr {r} ctx TyBool -> List (ParamKey, Literal)
+paramLitEq (EApply (FnCompare CmpEq _) (ArgCons (EParam p _) (ArgCons (ELit _ v) ArgNil))) = [(ByName p, v)]
+paramLitEq (EApply (FnCompare CmpEq _) (ArgCons (ELit _ v) (ArgCons (EParam p _) ArgNil))) = [(ByName p, v)]
 paramLitEq _ = []
 
-armParamGuards : Rel {r} renv cenv h -> List (String, Literal)
+armParamGuards : Rel {r} renv cenv h -> List (ParamKey, Literal)
 armParamGuards (Join _ _ sel _ _ _) = concatMap paramLitEq (concatMap conjuncts sel)
 armParamGuards (DJoin DSemi l _ SemiOut _) = armParamGuards l
 armParamGuards (DJoin DAnti l _ AntiOut _) = armParamGuards l
@@ -3471,12 +3472,12 @@ armParamGuards (Let _ body _) = armParamGuards body
 armParamGuards _ = []
 
 -- Two arms' parameter-to-literal guards are mutually exclusive if some parameter is equated to different literals in them.
-guardsDisjoint : List (String, Literal) -> List (String, Literal) -> Bool
+guardsDisjoint : List (ParamKey, Literal) -> List (ParamKey, Literal) -> Bool
 guardsDisjoint ga gb = any (\(p, va) => any (\(q, vb) => andB (p == q) (va /= vb)) gb) ga
 
 -- Whether every pair of arms is pairwise disjoint by parameter-to-literal guards (handles orthogonal multi-parameter
 -- splits such as (facet, clauseMode) as well as single-parameter splits).
-pairwiseDisjoint : List (List (String, Literal)) -> Bool
+pairwiseDisjoint : List (List (ParamKey, Literal)) -> Bool
 pairwiseDisjoint [] = True
 pairwiseDisjoint (g :: gs) = andB (all (guardsDisjoint g) gs) (pairwiseDisjoint gs)
 
@@ -3872,12 +3873,12 @@ mutual
   litRowKeys (LitCons v rest) = v :: litRowKeys rest
 
   builtinKey : Builtin {r} ctx f -> ClosedAtomKey r
-  builtinKey (BRest a b) = KAtomBuiltin 0 "" [] [] [exprKey a, exprKey b]
+  builtinKey (BRest a b) = KAtomBuiltin 0 Missing [] [] [exprKey a, exprKey b]
   builtinKey (BSplit a sep) = KAtomSplit False sep (exprKey a)
   builtinKey (BSplitLast a sep) = KAtomSplit True sep (exprKey a)
-  builtinKey (BTokens a) = KAtomBuiltin 3 "" [] [] [exprKey a]
-  builtinKey (BSeries a b) = KAtomBuiltin 4 "" [] [] [exprKey a, exprKey b]
-  builtinKey (BSumArm cellTy c tag fields) = KAtomBuiltin 5 tag (headingColsKey fields) [cellTy] [exprKey c]
+  builtinKey (BTokens a) = KAtomBuiltin 3 Missing [] [] [exprKey a]
+  builtinKey (BSeries a b) = KAtomBuiltin 4 Missing [] [] [exprKey a, exprKey b]
+  builtinKey (BSumArm cellTy c tag fields) = KAtomBuiltin 5 (case Desc.mkName tag of { IsName n => Found n; EmptyName => Missing }) (headingColsKey fields) [cellTy] [exprKey c]
 
   atomsKeys : Atoms {r} renv cenv out -> List (ClosedAtomKey r)
   atomsKeys AtomsNil = []
@@ -3889,7 +3890,7 @@ mutual
       atomKey (AtomRows p hd) = KAtomRows (rowsKey p) (headingColsKey hd)
       atomKey (AtomValues hd rows) = KAtomValues (headingColsKey hd) (map litRowKeys rows)
       atomKey (AtomLet _ ix) = KAtomLet (letPos ix)
-      atomKey (AtomCall fn _ args) = KAtomCall fn (namedKeys args)
+      atomKey (AtomCall fn _ args) = KAtomCall (case Desc.mkName fn of { IsName n => Found n; EmptyName => Missing }) (namedKeys args)
   atomsKeys (AtomsBuiltin rest b _) = atomsKeys rest ++ [builtinKey b]
 
   groupingKeys : Grouping {r} ctx fs -> List (Nat, ExprKey r)

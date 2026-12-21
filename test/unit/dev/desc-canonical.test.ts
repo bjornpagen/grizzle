@@ -84,7 +84,7 @@ export const everyEmbeddedDescStatesTheCurrentVersion = property.exhaust(embeddi
 	kept: [],
 	kills: [
 		{
-			file: "compiler/test/analysis/src/IndexTest.idr",
+			file: "compiler/test/plan/src/PlanSearchTest.idr",
 			original: '\\"spans\\":{\\"files\\":[],\\"spans\\":[]},\\"version\\":',
 			replacement: '\\"spans\\":{\\"files\\":[],\\"spans\\":[]},\\"version\\":1',
 			why: "An Idris test's escaped description a Desc bump left behind, at a version no reader takes."

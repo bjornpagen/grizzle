@@ -25,7 +25,7 @@ import type {
 } from "#edge/generated.ts"
 
 /** An HTTP endpoint as mounted: the endpoint, and its login's SLA, which bounds each of its calls. */
-export interface Route<S> {
+interface Route<S> {
 	readonly endpoint: HttpEndpoint<S>
 	readonly slaMillis: number
 }
@@ -419,7 +419,7 @@ export const tablesOf = <S>(
  * the claim that failed. The one admission of an HTTP call, read before any body (an MCP endpoint's is its parts'
  * admissions, mcp.ts admittedOf).
  */
-export const authorized = <S>(
+const authorized = <S>(
 	target: ToolCall<S>,
 	payload: JsonObject
 ): Effect.Effect<EndpointCall<S>, RequestRefused> => {
@@ -434,7 +434,7 @@ export const authorized = <S>(
  * decoded (refused as InputRefused with the member's path). Nothing has run: the prepared call's `run` runs the
  * program.
  */
-export const prepareAuthorized = <S>(
+const prepareAuthorized = <S>(
 	call: EndpointCall<S>,
 	json: Effect.Effect<Json, RequestRefused>
 ): Effect.Effect<PreparedCall<S>, RequestRefused | CallError> =>

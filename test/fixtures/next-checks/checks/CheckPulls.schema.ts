@@ -20,6 +20,23 @@ export const pullTestsOf = g
 			.project({ tests: u.tests })
 	})
 
-export const check_reader = g.principal("check_reader", CheckPulls, [], [pullTestsOf], [], [], [], [g.policy(Pull, g.allTuples)], [], [])
+export const check_reader = g.principal(
+	"check_reader",
+	CheckPulls,
+	[],
+	[pullTestsOf],
+	[],
+	[],
+	[],
+	[g.policy(Pull, g.allTuples)],
+	[],
+	[]
+)
 
-export const check_reader_app = g.loginRole("check_reader_app", CheckPulls, [check_reader], 4, 10_000)
+export const check_reader_app = g.loginRole(
+	"check_reader_app",
+	CheckPulls,
+	[check_reader],
+	4,
+	10_000
+)

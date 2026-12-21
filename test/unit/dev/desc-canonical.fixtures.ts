@@ -15,7 +15,7 @@ import {
 	isSearched,
 	searchedRoots
 } from "#scripts/dev/shared/desc-embeds.ts"
-import { directoryEntries, fileText, repoRoot } from "#test/support/files.ts"
+import { directoryEntries, fileText, repoRoot, sourceEntries } from "#test/support/files.ts"
 
 /** Every description fixture of the repository, by its path from the repository's root, sorted. */
 export const descFixturesItems: ReadonlyArray<string> = await Effect.map(
@@ -38,7 +38,7 @@ export const descFixturesItems: ReadonlyArray<string> = await Effect.map(
  */
 export const embeddingItems: ReadonlyArray<string> = await Effect.flatMap(
 	Effect.forEach(searchedRoots, (root) =>
-		Effect.map(directoryEntries(`${repoRoot}${root}`), (entries) =>
+		Effect.map(sourceEntries(root), (entries) =>
 			Arr.filter(
 				Arr.map(entries, (e) => `${root}/${e}`),
 				isSearched

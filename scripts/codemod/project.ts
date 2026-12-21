@@ -26,7 +26,7 @@ import type { ModuleTree } from "#scripts/codemod/syntax.ts"
 
 /** What a binding holds: a read (live, as v1's reads are unless answered), a read answered once, a write, a relation, or a
  * session's claims. */
-export type Kind = "read" | "answeredRead" | "write" | "relation" | "claims"
+type Kind = "read" | "answeredRead" | "write" | "relation" | "claims"
 
 export interface Project {
 	/** The name a module's top-level binding is served under, where its workload entries name it one way. */
@@ -140,13 +140,13 @@ export interface RelationAt {
 }
 
 /** A grant: a stored relation, its attributes, and the grant's kind (`@bjornpagen/grizzle-oracle/grants`). */
-export interface Grant extends RelationAt {
+interface Grant extends RelationAt {
 	readonly kind: "whole" | "insert" | "write"
 	readonly attributes: ReadonlyArray<string>
 }
 
 /** A role's grants, and the grant texts that name nothing known. */
-export interface Grants {
+interface Grants {
 	readonly grants: ReadonlyArray<Grant>
 	readonly unresolved: ReadonlyArray<string>
 }
@@ -176,7 +176,7 @@ export interface GroupRef {
 	readonly name: string
 }
 
-export interface GroupModule extends GroupRef {
+interface GroupModule extends GroupRef {
 	readonly v1: string
 	/** The unit module's declarations the group module now holds (its key types and what they read), by their range. */
 	readonly moved: ReadonlyArray<{
@@ -193,7 +193,7 @@ export interface Clock {
 	readonly keyed: boolean
 }
 
-export type ClockOf =
+type ClockOf =
 	| { readonly kind: "unclocked" }
 	| { readonly kind: "clocked"; readonly params: ReadonlyMap<string, Clock> }
 	| { readonly kind: "conflict" }

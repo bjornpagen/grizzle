@@ -22,7 +22,7 @@ import * as speech from "#test/unit/schema/fixtures/speech.schema.ts"
 import * as timebackText from "#test/unit/schema/fixtures/timeback-text.schema.ts"
 
 /** A carved flow: its schema module, and den's fixture of it. */
-export interface Carved {
+interface Carved {
 	readonly module: string
 	readonly exports: Readonly<Record<string, unknown>>
 	readonly fixture: string
@@ -93,7 +93,7 @@ export const leaks = [
 	"a sequence's element read outside its each",
 	"a relation's attribute bound to a spawn"
 ] as const
-export type Leak = (typeof leaks)[number]
+type Leak = (typeof leaks)[number]
 
 /**
  * A flow whose edge spawns with a term of `leak`: each handle is its context's, so a term carried out of its callback,
@@ -250,7 +250,7 @@ const Requested = den.root("RequestedRoot", {
 })
 
 /** One request relation of a root, and the target den names it by. */
-export interface RequestWrite {
+interface RequestWrite {
 	readonly handle: den.Requests<{ readonly key: typeof g.str.any }>
 	readonly target: Change["target"]
 }

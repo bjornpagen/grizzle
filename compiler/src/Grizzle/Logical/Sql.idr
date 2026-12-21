@@ -179,16 +179,16 @@ decimalSql x = case unpack x of
 export
 sqlLit : {0 ar : Nat} -> RosterSpell r -> SqlNames -> ScalarTy r -> Literal -> Outcome (SqlExpr ar NotNull)
 sqlLit sp ns t@(TyEnum d) v = case v of
-    LitText x => handle x
-    LitTyped x => handle x
+    LitText x => handle (ns.enumCode (sp.slotName d) x)
+    LitTyped x => handle (ns.enumCode (sp.slotName d) x)
     _ => ice (Unproduced ShapeNonHandle (SubjectDecl (MkDeclPath DeclEnumeration (sp.slotName d))))
   where
     -- An enumeration's value is its handle's code in the installation's codebook, cast to its domain: the domain is
     -- a smallint, so the handle's text would not parse (22P02). The checker admitted the handle as one the description
     -- declares, and the codebook is carried to this description, so every declared handle holds a live code there: a
     -- handle with none is an internal error, never the author's.
-    handle : String -> Outcome (SqlExpr ar NotNull)
-    handle x = case ns.enumCode (sp.slotName d) x of
+    handle : Lookup Nat -> Outcome (SqlExpr ar NotNull)
+    handle code = case code of
       Found n => Done (ECast (ELit (LitInt (natToInteger n))) (sqlTypeOf sp ns t))
       Missing => ice (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration (sp.slotName d)))))
 sqlLit sp ns t (LitText x) = mapOutcome (\l => ECast (ELit l) (sqlTypeOf sp ns t)) (textSql x)

@@ -309,9 +309,9 @@ stepShape m rest = case readsValue m of
     pairOf [TermAttribute b, TermAttribute a] = Found (PairOf b a)
     pairOf _ = Missing
 
-sumTypeNamed : List (Nat, SchemaDesc) -> String -> Lookup SumTypeDesc
+sumTypeNamed : List (Nat, SchemaDesc) -> Name -> Lookup SumTypeDesc
 sumTypeNamed layers n =
-  firstFound (\(_, s) => findFirst (\st => st.name.text == n) s.sums) layers
+  firstFound (\(_, s) => findFirst (\st => st.name == n) s.sums) layers
 
 ||| A fold's check, given its layer's sequences by name (each admitted, or refused): its family an admitted one; its
 ||| step over the family's member, its group's attributes then its value (none for count; an attribute or a sum-arm
@@ -369,7 +369,7 @@ checkFold declared layers sequences f rp family m step end = case lookupAssoc fa
       Missing => Missing
     planeOf mas (StepSumField _ x tag fld) = case attributeNamed mas x.text of
       Found b => case b.type of
-        TypeSum sn => case sumTypeNamed layers sn.text of
+        TypeSum sn => case sumTypeNamed layers sn of
           Found sumDesc => case findFirst (\arm => arm.tag.text == tag.text) (neToList sumDesc.arms) of
             Found arm => case findFirst (\fa => fa.name.text == fld.text) arm.attributes of
               Found fa => planeType fa.type

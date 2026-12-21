@@ -34,15 +34,15 @@ const writer: Role<"den", "writer", { readonly sub: string }> = {
 const who: Principal<"den", "writer"> = principal(writer, { sub: "den" })
 
 /** What a case's one due task's claim answers. */
-export type ClaimAnswer = den.ClaimOutcome["tag"]
+type ClaimAnswer = den.ClaimOutcome["tag"]
 
 /** What a case's handler does: end one way, die, or run past its lease. */
-export type Run = "done" | "failed" | "later" | "transient" | "dies" | "overruns"
+type Run = "done" | "failed" | "later" | "transient" | "dies" | "overruns"
 
 /** What its end program answers: the attempt's end, or an unknown commit. */
-export type EndAnswer = "ended" | "unknown" | "refused"
+type EndAnswer = "ended" | "unknown" | "refused"
 
-export interface DenCase {
+interface DenCase {
 	readonly claim: ClaimAnswer
 	readonly run: Run
 	readonly end: EndAnswer
@@ -74,7 +74,7 @@ const hex64 = regex("^[0-9a-f]{64}$")
  * One pass over two due tasks under the case, read one at a time: the programs it called in order, the handler's runs, and what it
  * reported per task.
  */
-export const passOf = (c: DenCase) =>
+const passOf = (c: DenCase) =>
 	Effect.gen(function* () {
 		const seen: Array<Seen> = []
 		const dueTasks: ReadonlyArray<den.DueTask<{ readonly n: number }>> = [

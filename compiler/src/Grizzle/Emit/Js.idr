@@ -401,7 +401,7 @@ boundNames = concatMap namesOf
 
 ||| What a name a declaration binds is: a type, a value, a local, or a named value imported from another generated module
 ||| (carrying its relative specifier and exported name so identical imports merge).
-data NameKind = TypeName | ValueName | LocalName | ImportName String TsName
+data NameKind = TypeName | ValueName | LocalName | ImportName Name TsName
 
 ||| What a declaration binds in its module: a fixed namespace import (its alias a reserved word, which no declared name
 ||| spells), a set of named cross-module value imports, or a declaration of one name.
@@ -430,11 +430,11 @@ mergeable _ _ = False
 record Merged where
   constructor MkMerged
   imports : List Import
-  valueImports : TotalMap String (List ImportBinding)
+  valueImports : TotalMap Name (List ImportBinding)
   seen : TotalMap TsName (NameKind, TsDecl)
   kept : List TsDecl
 
-admitBinding : String -> TsDecl -> Merged -> ImportBinding -> Outcome Merged
+admitBinding : Name -> TsDecl -> Merged -> ImportBinding -> Outcome Merged
 admitBinding spec d m b = case lookupMap b.localName m.seen of
   Missing =>
     Done ({ seen $= insertMap b.localName (ImportName spec b.imported, d)
@@ -454,20 +454,22 @@ admitAll f acc (x :: xs) = andThen (f acc x) (\acc' => admitAll f acc' xs)
 admit : Merged -> TsDecl -> Outcome Merged
 admit m d = case bindsOf d of
   BindsImport i => Done ({ imports $= \is => if elem i is then is else i :: is } m)
-  BindsImportValues spec bs => admitAll (admitBinding spec d) m (forget bs)
+  BindsImportValues spec bs => case mkName spec of
+    IsName origin => admitAll (admitBinding origin d) m (forget bs)
+    EmptyName => ice (Unadmitted (AdmittedName (SubjectNode [AtKey spec])))
   BindsName k n => case lookupMap n m.seen of
     Missing => Done ({ seen $= insertMap n (k, d), kept $= (d ::) } m)
     Found (k', e) =>
       if mergeable k k' && d == e then Done m
       else ice (TwoWhereOne TwiceArtifact (SubjectNode [AtKey (tsNameText n)]))
 
-valueImportDecls : TotalMap String (List ImportBinding) -> List TsDecl
+valueImportDecls : TotalMap Name (List ImportBinding) -> List TsDecl
 valueImportDecls vm = concatMap one (mapToList vm)
   where
-    one : (String, List ImportBinding) -> List TsDecl
+    one : (Name, List ImportBinding) -> List TsDecl
     one (spec, bs) = case nub (sort bs) of
       [] => []
-      (x :: xs) => [DImportValues spec (x ::: xs)]
+      (x :: xs) => [DImportValues spec.text (x ::: xs)]
 
 ||| One module's declarations from every emitter and installation that writes it: its fixed namespace imports first,
 ||| each once, ascending by specifier, then any cross-module value imports, merged and ascending by specifier and

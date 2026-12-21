@@ -18,6 +18,7 @@ import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effe
 import { repoRoot } from "#test/support/files.ts"
 import {
 	bundleExports,
+	derivedBundleExports,
 	pinned,
 	publisherText,
 	zoneText
@@ -55,7 +56,12 @@ const belowExports = (): Readonly<Record<string, unknown>> => {
 	return { QtiBase, Qti, Web, visitor, itemsGrant: g.grant(items, [visitor]) }
 }
 
-const writerCases = ["publisher", "consumer", "publication below its root"] as const
+const writerCases = [
+	"publisher",
+	"consumer",
+	"derived publication",
+	"publication below its root"
+] as const
 type WriterCase = (typeof writerCases)[number]
 
 export const publicationsAndImportsWriteTheBundleText = property.exhaust(
@@ -94,6 +100,22 @@ export const publicationsAndImportsWriteTheBundleText = property.exhaust(
 							Str.includes(`"relations":[${zoneText(pinned)}]`)(text),
 							`Web imports Qti.items as Zone, pinned: ${text}`
 						)
+						break
+					}
+					case "derived publication": {
+						const derived = describe(derivedBundleExports(pinned))
+						assert.ok(
+							derived.kind === "described",
+							"the derived publication and its reader are described"
+						)
+						const imports = Arr.flatMap(derived.inputs, (input) =>
+							Arr.flatMap(input.description.schemas, (schema) =>
+								Arr.flatMap(schema.relations, (relation) =>
+									relation.definition.kind === "imported" ? [relation.name] : []
+								)
+							)
+						)
+						assert.deepEqual(imports, ["Shelf"])
 						break
 					}
 					case "publication below its root": {

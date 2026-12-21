@@ -100,7 +100,10 @@ switch (command) {
 			}) as const
 		const settled = { leaseMillis: 60_000, headroomMillis: 5_000, refused: () => den.bare } as const
 		const workers = den.workers(LoadStandards, {
-			Load: { ...settled, run: (input) => Effect.succeed({ tag: "Done", output: loadOf(input.release) } as const) },
+			Load: {
+				...settled,
+				run: (input) => Effect.succeed({ tag: "Done", output: loadOf(input.release) } as const)
+			},
 			ReleaseFinish: { ...settled, run: () => Effect.succeed({ tag: "Done", output: {} } as const) }
 		})
 		const drained = await run(loader, den.drain(LoadStandards, workers, theLoader, 30_000))

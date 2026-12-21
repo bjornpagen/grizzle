@@ -64,13 +64,13 @@ hopsOf s = concatMap out (declarations (envOf s) KRelation)
             ShiftedPairs => []
           Filtered _ _ => []
           where
-            colPosOf : (rel : Decl (envOf s) KRelation) -> String -> Lookup Bits32
-            colPosOf rel attr = case identName attr of
+            colPosOf : (rel : Decl (envOf s) KRelation) -> IdentNameCheck -> Lookup Bits32
+            colPosOf rel attr = case attr of
               IsIdentName u => mapLookup pos (column s rel u)
               NotIdentName _ => Missing
             allPairs : List PairedAttributes -> Lookup (List (Bits32, Bits32))
             allPairs [] = Found []
-            allPairs (pa :: rest) = case (colPosOf child pa.childAttribute, colPosOf parent pa.parentAttribute, allPairs rest) of
+            allPairs (pa :: rest) = case (colPosOf child (identName pa.childAttribute), colPosOf parent (identName pa.parentAttribute), allPairs rest) of
               (Found c, Found p, Found more) => Found ((c, p) :: more)
               _ => Missing
 

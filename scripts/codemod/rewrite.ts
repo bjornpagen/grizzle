@@ -79,7 +79,7 @@ export interface Gap {
 	readonly line: number
 }
 
-export interface Rewritten {
+interface Rewritten {
 	readonly code: string
 	readonly gaps: ReadonlyArray<Gap>
 	readonly changed: boolean

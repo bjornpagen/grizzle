@@ -2,7 +2,7 @@
 # den's behaviour on PostgreSQL 19 (lane R6c4 DEN), each over its golden's installation: withPending (request-captured),
 # caller-key (app-request), the commit clock (commit-clock) and the idle precondition (admit-idle: sequential, a
 # concurrent race on OthersOpenLock, and its one-seek bound). Usage, with PGHOST/PGPORT naming a PostgreSQL 19 server:
-# `pg19-den-proofs.sh` from compiler/den/test after grizzle-den-request wrote its goldens, on a cluster of its own (another
+# `pg19-den-proofs.sh` from compiler/test/den after grizzle-den-request wrote its goldens, on a cluster of its own (another
 # session's open transaction holds back the all-visible pages the idle bound's Heap Fetches 0 needs).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)

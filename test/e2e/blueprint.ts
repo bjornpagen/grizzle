@@ -105,9 +105,13 @@ export const blueprintPhases = (run: Run): ReadonlyArray<Phase> => {
 				yield* command(["load", release])
 				const worked = yield* command(["work"])
 				const answer = yield* answerOf(worked, "work")
-				const ends = yield* arrayOf(answer, "the drain's ends", (w) => (typeof w === "string" ? w : undefined))
+				const ends = yield* arrayOf(answer, "the drain's ends", (w) =>
+					typeof w === "string" ? w : undefined
+				)
 				if (Arr.join(ends, ", ") !== "ended done, ended done") {
-					return yield* fail(`den's workers ended ${Arr.join(ends, ", ")}, not the Load and the Release's finish done`)
+					return yield* fail(
+						`den's workers ended ${Arr.join(ends, ", ")}, not the Load and the Release's finish done`
+					)
 				}
 				const loaded = yield* tableOf(run, "blueprint-populate", blueprint, "ReleaseLoaded")
 				yield* command(["cutOver", release])

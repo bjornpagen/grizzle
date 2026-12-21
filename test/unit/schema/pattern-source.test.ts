@@ -66,7 +66,6 @@ const cases: readonly [Expected, ...Array<Expected>] = [
 	{ source: "\\p{L}", refused: [0, 2, "PropertyEscape"] },
 	{ source: "a\\sb", refused: [1, 2, "WhitespaceClass"] },
 	{ source: "\\bword", refused: [0, 2, "WordBoundary"] },
-	// The lexer reads the whole source first: a lexical fault after a parse fault is the one refused.
 	{ source: ")\\s", refused: [1, 2, "WhitespaceClass"] }
 ]
 
@@ -100,20 +99,20 @@ export const patternSourcesReadAsTheEngineReadsThem = property.exhaust(
 		kills: [
 			{
 				file: "packages/schema/src/pattern-source.ts",
-				original: 'if (m === "=" || m === "!") return fault(offset, 3, "Lookahead")',
-				replacement: 'if (m === "=") return fault(offset, 3, "Lookahead")',
+				original: 'if (m === ":") {',
+				replacement: 'if (m === ":" || m === "!") {',
 				why: "A negative lookahead read as a group: a source the engine's reader refuses written into the description."
 			},
 			{
 				file: "packages/schema/src/pattern-source.ts",
-				original: "if (t.lazy) return",
-				replacement: "if (false) return",
+				original: "if (t.lazy) {",
+				replacement: "if (t.lazy && t.span === 0) {",
 				why: "A lazy quantifier taken: a source the engine's reader refuses written into the description."
 			},
 			{
 				file: "packages/schema/src/index.ts",
-				original: 'refusals: read.kind === "refused" ?',
-				replacement: 'refusals: read.kind === "nothing" ?',
+				original: 'read.kind === "refused"',
+				replacement: 'read.kind === "refused" && source.length === 0',
 				why: "A source outside the grammar written with no refusal: the engine's reader refuses the whole description."
 			}
 		]

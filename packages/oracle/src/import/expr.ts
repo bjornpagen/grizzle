@@ -49,9 +49,7 @@ export interface Named {
  * holds it), or one arm's fields, where v1 states an arm's check over the whole value and reads its fields by
  * `variant` field ops of that arm, each of which is the arm's field itself (Desc's `field` term).
  */
-export type ValueLeaf =
-	| { readonly kind: "checked" }
-	| { readonly kind: "arm"; readonly tag: string }
+type ValueLeaf = { readonly kind: "checked" } | { readonly kind: "arm"; readonly tag: string }
 
 /** The checked value, where v1's `value` names it. */
 export const checkedValue: ValueLeaf = { kind: "checked" }
@@ -337,8 +335,7 @@ const domainType = (g: Gather, named: Named, desc: Json): Type => {
 		rows: noRows,
 		value: checkedValue
 	}
-	// v1's int8 domain whose predicate is exactly `value >= 0` states what a natural is: the same values, so its base
-	// is v2's natural and it checks nothing more (a dense sequence numbers by it as by a natural).
+	/** v1's int8 domain whose predicate is exactly `value >= 0` states what a natural is: the same values, so its base is v2's natural and it checks nothing more (a dense sequence numbers by it as by a natural). */
 	const nonnegative = isNonnegativeInt8(at(desc, "base"), predicate)
 	const refinement: Refinement = {
 		name,

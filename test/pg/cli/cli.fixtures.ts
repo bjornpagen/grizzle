@@ -345,13 +345,13 @@ export const jsonOf = (value: Printed): Json => {
 }
 
 /** A read's prepared statement as a generated module states it: its text and its plan advice. */
-export interface Statement {
+interface Statement {
 	readonly text: string
 	readonly advice: string
 }
 
 /** A read of a generated module: its prepared statement, and each nested child's, in its nesting's order. */
-export interface Read {
+interface Read {
 	readonly statement: Statement
 	readonly children: ReadonlyArray<Read>
 }
@@ -448,7 +448,7 @@ export const writeFunction = (c: Pg.Client, root: string) =>
 	)
 
 /** A ROW-ABI write function's first parameter: its array type, its composite row element type, and its attribute names in attnum order. */
-export interface RowParamSpec {
+interface RowParamSpec {
 	readonly arrayType: string
 	readonly elemType: string
 	readonly attributes: ReadonlyArray<string>

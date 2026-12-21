@@ -39,6 +39,7 @@ import {
 	type Field,
 	foreignOrigins,
 	type FieldType,
+	hasLiteral,
 	type Heading,
 	givenTerm,
 	here,
@@ -58,9 +59,6 @@ import {
 	valued,
 	type VarRef
 } from "#schema/value.ts"
-
-// ---------------------------------------------------------------------------------------------------------------
-// Sources and variables
 
 /**
  * What an atom reads: a relation of the layer `N` names, a relation parameter of the program, a query with its
@@ -160,9 +158,6 @@ type MayRead<X> = X extends { readonly vars: ReadonlyArray<VarRef<infer V>> } ? 
 type BoundIds<M> = { [K in keyof M]: MustBind<M[K]> }[keyof M]
 type ReadIds<M> = { [K in keyof M]: Exclude<MayRead<M[K]>, MustBind<M[K]>> }[keyof M]
 type AllReadIds<M> = { [K in keyof M]: MayRead<M[K]> }[keyof M]
-
-// ---------------------------------------------------------------------------------------------------------------
-// Heads
 
 /** An aggregation (γ) over a rule's tuples, a projected attribute's value. */
 export interface Aggregate<T extends Ty, V extends string> extends Refused {
@@ -271,9 +266,6 @@ export const projectionHeading = <Tags>(projected: Projected<Tags>): ProjectedHe
 	return recordAs(heading)
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Set-returning builtins
-
 type Int8 = Prim<"int8">
 
 /** A builtin's text column or argument: any text (PostgreSQL's text), its literals a JavaScript string's. */
@@ -369,7 +361,7 @@ const int8Arg = <V extends string>(value: Int8Arg<V>): Expr<Ty, V> =>
 
 /** Whether a separator is one Unicode scalar value but U+0000 (the description's Separator). */
 const isSeparator = (s: string): boolean => {
-	const points = [...s]
+	const points = Array.from(s)
 	return points.length === 1 && s !== "\u0000"
 }
 
@@ -396,7 +388,7 @@ const separatorRefusals = (separator: string): ReadonlyArray<Refusal> =>
 		`a separator is one Unicode scalar value but U+0000, not ${JSON.stringify(separator)}`
 	)
 
-export const builtins: Builtins = {
+const builtins: Builtins = {
 	rest: <V extends string = never, W extends string = never>(
 		text: TextArg<V>,
 		prefix: TextArg<W>
@@ -451,8 +443,6 @@ export const builtins: Builtins = {
 		}))
 	}
 }
-// ---------------------------------------------------------------------------------------------------------------
-// The rule
 
 /**
  * A rule under construction over the layer whose relations `N` names. B: the variable ids its atoms bind; R: the ids
@@ -529,7 +519,7 @@ const termOf = (
 	if (isTerm(value)) {
 		return value
 	}
-	if ("of" in spec && typeof spec.of === "function") {
+	if (hasLiteral(spec)) {
 		const made: unknown = spec.of(value)
 		if (isTerm(made)) {
 			return made
@@ -550,8 +540,7 @@ const termOf = (
 	)
 }
 
-export const isVar = (e: Expr<Ty, string> | Aggregate<Ty, string>): e is Var<Ty, string> =>
-	"variable" in e
+const isVar = (e: Expr<Ty, string> | Aggregate<Ty, string>): e is Var<Ty, string> => "variable" in e
 
 /** A term of a declared type (a constant, a parameter), which a projection of it is. */
 const isDeclared = (
@@ -723,7 +712,7 @@ export const ruleOf = <N extends string>(
 	const projectOf = <H extends HeadShape>(given: H): Projected<TagsOf<H>> => {
 		const at = here()
 		const head = headGiven(given, at)
-		// Defining sites: each variable of this rule at its first atom binding, in atom order.
+		/** Defining sites: each variable of this rule at its first atom binding, in atom order. */
 		const equalities: Array<{
 			readonly span: SourceSpan
 			readonly atom: number
@@ -739,7 +728,7 @@ export const ruleOf = <N extends string>(
 				return true
 			})
 		)
-		// A binding to a variable defined at this atom or after it is a selection equality, not an atom binding.
+		/** A binding to a variable defined at this atom or after it is a selection equality, not an atom binding. */
 		const bindingsAt = kept.map((bs, i) =>
 			bs.filter(([attribute, t]) => {
 				const later = t.vars.some((v) => (sites.get(v.id)?.atom ?? -1) >= i)

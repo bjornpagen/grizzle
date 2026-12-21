@@ -57,7 +57,7 @@ export interface WorkersHost<Env> {
 }
 
 /** An SQL tool's psql login a host serves: the login, where its sessions go (the server itself), how it signs in. */
-export interface SqlToolReach {
+interface SqlToolReach {
 	readonly login: R.SqlToolLogin
 	readonly reach: R.Reach
 	readonly credential: R.Credential

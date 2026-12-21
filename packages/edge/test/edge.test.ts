@@ -173,8 +173,8 @@ export const mountingAModuleTheEngineNeverEmitsThrowsSoItsWorkerNeverDeploys = p
 		kills: [
 			{
 				file: "packages/edge/src/serve.ts",
-				original: "const other = Arr.findFirst(rest, (tool) => tool.call.role !== first.call.role)",
-				replacement: 'const other = Arr.findFirst(rest, (tool) => tool.call.role === "")',
+				original: "tool.call.role !== admission.role",
+				replacement: 'tool.call.role === ""',
 				why: "An MCP endpoint whose tools run as two roles mounts, so its admission (its first tool's role) decides for a tool of another role."
 			}
 		]

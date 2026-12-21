@@ -95,8 +95,8 @@ export const relationsAreHeldAndWrittenByName = property.exhaust(
 		kills: [
 			{
 				file: "packages/schema/src/program.ts",
-				original: "\t\t\t\treturn tuples === undefined ? [] : [insert(r, tuples)]\n",
-				replacement: "\t\t\t\treturn []\n",
+				original: "[insert(r, providedRows)]",
+				replacement: "[]",
 				why: "A publish inserts none of its relations."
 			}
 		]

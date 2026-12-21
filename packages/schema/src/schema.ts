@@ -17,14 +17,10 @@ import { languages, volatilities } from "#schema/desc.ts"
 import type { Prim, Refined } from "#schema/index.ts"
 import { armsLowering, noParams, type ReadLayer, type RuleBody, runRule } from "#schema/query.ts"
 import {
-	type HeadShape,
 	projectionHeading,
 	type ProjectedHeading,
-	type Joins,
-	joinsOf,
 	type Projected,
-	type Source,
-	type TagsOf
+	type Source
 } from "#schema/rule.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
@@ -74,9 +70,6 @@ import {
 	writingOf
 } from "#schema/value.ts"
 import { compareCodePoints } from "#schema/wire.ts"
-
-// ---------------------------------------------------------------------------------------------------------------
-// Option values
 
 /** Whether a write refused by a constraint may disclose that a tuple its caller cannot read exists. */
 export interface Disclosure {
@@ -134,9 +127,6 @@ export interface Volatility {
 export const immutable: Volatility = { volatility: "immutable" }
 export const stable: Volatility = { volatility: "stable" }
 export const volatile: Volatility = { volatility: "volatile" }
-
-// ---------------------------------------------------------------------------------------------------------------
-// Named types
 
 export interface Refinement<N extends string, B extends Ty, V>
 	extends FieldType<readonly ["refinement", N, B]>, Decl {
@@ -294,8 +284,6 @@ const refinementOf = <const N extends string, B extends Ty, V, W extends object>
 		refusals: [],
 		ty,
 		type: (l) => ({ kind: "refinement", name: l.ref(ref) }),
-		// A literal of the refinement is typed by the refinement itself, never by its base, wherever it stands (a cond's
-		// arm beside a cast to the refinement, a head constant), so it cannot decay to its base's type.
 		of: (value) => {
 			const inner = base.of(value)
 			const type = (l: Lower): D.Type => ({ kind: "refinement", name: l.ref(ref) })
@@ -391,29 +379,29 @@ const enumerationOf = <const N extends string, const Vs extends string, O extend
 	const subset = (
 		form: "only" | "except",
 		named: ReadonlyArray<string>,
-		kept: ReadonlyArray<Vs>,
-		span: SourceSpan
+		retained: ReadonlyArray<Vs>,
+		at: SourceSpan
 	): FieldType<readonly ["enum", N, O]> & Literals<readonly ["enum", N, O], Vs> => {
-		const [first, ...rest] = kept
+		const [first, ...rest] = retained
 		return {
 			ty,
 			refusals: [
 				...refusedWhen(
 					named.some((v) => !values.some((w) => w === v)),
 					"GZ0102",
-					span,
+					at,
 					`${name}.${form} names a value of no value of ${name}`
 				),
 				...refusedWhen(
 					new Set(named).size !== named.length,
 					"GZ0104",
-					span,
+					at,
 					`${name}.${form} names a value twice`
 				),
 				...refusedWhen(
 					first === undefined,
 					"GZ0102",
-					span,
+					at,
 					`${name}.${form} leaves no value of ${name}`
 				)
 			],
@@ -594,7 +582,7 @@ export const sum = <
 		subject: Expr<Ty, string>,
 		bodies: Readonly<Record<string, (arm: never) => Expr<Ty, string>>>
 	): Expr<Ty, string> => {
-		const span = here()
+		const callSite = here()
 		const stated = Object.entries(heads).flatMap(([tag, fields]) => {
 			const body = bodies[tag]
 			const attributes = Object.fromEntries(
@@ -633,7 +621,7 @@ export const sum = <
 					(l) => subject.expr(l),
 					operands,
 					[],
-					[{ code: "GZ0101", span, message: `cases over ${name}, a sum of no arm` }]
+					[{ code: "GZ0101", span: callSite, message: `cases over ${name}, a sum of no arm` }]
 				)
 	}
 	const make =
@@ -668,7 +656,7 @@ export const sum = <
 		),
 		cases: (subject, bodies) => resultAs(cases(subject, bodies)),
 		arm: (cell, tag) => {
-			const span = here()
+			const callSite = here()
 			const fields = heads[tag]
 			return recordAs({
 				relations: [],
@@ -677,13 +665,13 @@ export const sum = <
 				origins: cell.origins,
 				refusals: [
 					...cell.refusals,
-					...refusedWhen(fields === undefined, "GZ0103", span, `${name} has no arm ${tag}`)
+					...refusedWhen(fields === undefined, "GZ0103", callSite, `${name} has no arm ${tag}`)
 				],
 				source: (l: Lower): D.Source => ({ kind: "sumArm", cell: cell.expr(l), tag })
 			})
 		},
 		field: (cell, tag, fieldName) => {
-			const span = here()
+			const callSite = here()
 			const fields = heads[tag]
 			const f = fields?.[fieldName]
 			return recordAs({
@@ -694,11 +682,11 @@ export const sum = <
 				ty: f?.ty ?? (["free"] as const),
 				refusals: [
 					...cell.refusals,
-					...refusedWhen(fields === undefined, "GZ0103", span, `${name} has no arm ${tag}`),
+					...refusedWhen(fields === undefined, "GZ0103", callSite, `${name} has no arm ${tag}`),
 					...refusedWhen(
 						fields !== undefined && f === undefined,
 						"GZ0103",
-						span,
+						callSite,
 						`${name}.${tag} has no field ${fieldName}`
 					)
 				]
@@ -707,9 +695,6 @@ export const sum = <
 		tag: recordAs(tags.value)
 	}
 }
-
-// ---------------------------------------------------------------------------------------------------------------
-// Members
 
 const member = (
 	kind: DeclKindOf,
@@ -847,7 +832,7 @@ export const relationValue = <
 			? attributesNamed(row, key.key(rowProbe(row)), span, `relation ${name}'s key`)
 			: { attributes: [], refusals: [] }
 	const ks = nonEmptyOf(k.attributes)
-	const keyed: Lowering<K> =
+	const keyLowering: Lowering<K> =
 		key.kind === "inferred"
 			? { kind: "lowers", lower: () => recordAs<K>({ kind: "inferred" }) }
 			: ks.kind === "nonEmpty"
@@ -885,12 +870,12 @@ export const relationValue = <
 				),
 				...refusals
 			],
-			keyed.kind === "lowers" && definition.kind === "lowers"
+			keyLowering.kind === "lowers" && definition.kind === "lowers"
 				? ((keyOf: (l: Lower) => K, define: (l: Lower) => (l: Lower, key: K) => D.Definition) =>
 						lowers((l) => ({
 							kind: "relation",
 							node: l.spanned({ name, definition: define(l)(l, keyOf(l)) }, span)
-						})))(keyed.lower, definition.lower)
+						})))(keyLowering.lower, definition.lower)
 				: refusedLowering
 		)
 	}
@@ -1016,7 +1001,7 @@ export const mutable = <const N extends string, const H extends StoredHeading>(
  * The rule of a derived relation or a denial reads relations of any layer in tsc (a member cannot name the layer
  * that lists it); describing refuses a relation the listing layer does not reach, naming both (desc-of.ts, GZ0105).
  */
-type MemberRule<Tags> = RuleBody<string, Record<never, never>, Tags>
+type MemberRule<Tags> = RuleBody<string, object, Tags>
 
 /**
  * A derived relation: its rules' union, the relation its first rule's projection heads (each later rule projects that
@@ -1039,7 +1024,7 @@ const derivedValue = <N extends string, Tags extends object, K extends D.Derived
 	const [first] = arms
 	const columns = projectionHeading(first)
 	const h = headingOf(columns, span, `derived relation ${name}`)
-	const relation = relationValue<N, ProjectedHeading<Tags>, "derived", K>(
+	const derivedRelation = relationValue<N, ProjectedHeading<Tags>, "derived", K>(
 		span,
 		name,
 		columns,
@@ -1058,7 +1043,7 @@ const derivedValue = <N extends string, Tags extends object, K extends D.Derived
 			: { kind: "refused" }
 	)
 	return {
-		...relation,
+		...derivedRelation,
 		rule: (body) =>
 			derivedValue<N, Tags, K>(span, name, [...arms, runRule(noParams.scope, body)], key)
 	}
@@ -1117,7 +1102,7 @@ export const constant = <
 	tuples: ReadonlyArray<ConstantTuple<H>>
 ): Constant<N, H, K> => {
 	const span = here()
-	// The values heading is a set: written in canonical order, each tuple's values moved with it (desc.ts `values`).
+	/** The values heading is a set: written in canonical order, each tuple's values moved with it (desc.ts `values`). */
 	const ordered: H = recordAs(
 		Object.fromEntries(Object.entries(heading).toSorted(([a], [b]) => compareCodePoints(a, b)))
 	)
@@ -1169,9 +1154,6 @@ export const constant = <
 		lookupKey: [first.attribute, ...rest.map((f) => f.attribute)] as const
 	})
 }
-
-// ---------------------------------------------------------------------------------------------------------------
-// Lock groups, functions, claims
 
 export interface LockGroup extends Member {
 	readonly name: string
@@ -1274,11 +1256,11 @@ const givenWord = (
 	argument: string,
 	forms: string,
 	given: unknown,
-	member: string,
+	memberName: string,
 	words: ReadonlyArray<string>
 ): ReadonlyArray<Refusal> => {
 	const word: unknown =
-		typeof given === "object" && given !== null ? Reflect.get(given, member) : undefined
+		typeof given === "object" && given !== null ? Reflect.get(given, memberName) : undefined
 	return refusedWhen(
 		!words.some((w) => w === word),
 		"GZ0102",
@@ -1496,8 +1478,11 @@ export const claims = <
 	for (const [, h] of armList) {
 		for (const [a, t] of Object.entries(h)) {
 			const seen = union[a]
-			if (seen === undefined) union[a] = t
-			else if (seen !== t && JSON.stringify(seen) !== JSON.stringify(t)) clashes.push(a)
+			if (seen === undefined) {
+				union[a] = t
+			} else if (seen !== t && JSON.stringify(seen) !== JSON.stringify(t)) {
+				clashes.push(a)
+			}
 		}
 	}
 	const attributes: Heading = isArms(of) ? union : of
@@ -1529,7 +1514,9 @@ export const claims = <
 				readonly shape: D.ClaimsShape
 		  }
 		| { readonly kind: "armless" } => {
-		if (!isArms(of)) return { kind: "shaped", shape: { kind: "product" } }
+		if (!isArms(of)) {
+			return { kind: "shaped", shape: { kind: "product" } }
+		}
 		const lowered = armList.flatMap(([arm, ah]) => {
 			const [first, ...rest] = Object.keys(ah).sort(compareCodePoints)
 			return first === undefined ? [] : [{ name: arm, attributes: [first, ...rest] as const }]
@@ -1570,9 +1557,6 @@ export const claims = <
 		)
 	}
 }
-
-// ---------------------------------------------------------------------------------------------------------------
-// Constraints
 
 /** An integrity constraint: a member, which an update program may name as an expected outcome. */
 export interface Constraint extends Member {
@@ -1773,21 +1757,21 @@ export const inclusion = <
 export const tupleConstraint = <H extends Heading>(
 	name: string,
 	disclosure: Disclosure,
-	relation: Relation<string, H, Mode>,
+	target: Relation<string, H, Mode>,
 	predicate: (row: Row<H>) => Expr<Bool, never>
 ): Constraint => {
 	const span = here()
-	const p = predicate(relation.row)
+	const p = predicate(target.row)
 	return constraintValue(
 		name,
 		disclosure,
 		span,
 		[
 			...p.refusals,
-			...foreignFields(p, relation.row, span, `tuple constraint ${name}`),
+			...foreignFields(p, target.row, span, `tuple constraint ${name}`),
 			...foreignOrigins([p], [], span, `tuple constraint ${name}`)
 		],
-		always((l) => ({ kind: "tuple", relation: l.ref(relation), predicate: p.expr(l) }))
+		always((l) => ({ kind: "tuple", relation: l.ref(target), predicate: p.expr(l) }))
 	)
 }
 
@@ -1830,14 +1814,14 @@ export const denialConstraint = <Tags extends object>(
 export const firstWriterWinsKey = (
 	name: string,
 	disclosure: Disclosure,
-	relation: Relation<string, Heading, "insertOnly" | "mutable">
+	target: Relation<string, Heading, "insertOnly" | "mutable">
 ): Constraint =>
 	constraintValue(
 		name,
 		disclosure,
 		here(),
 		[],
-		always((l) => ({ kind: "firstWriterWinsKey", relation: l.ref(relation) }))
+		always((l) => ({ kind: "firstWriterWinsKey", relation: l.ref(target) }))
 	)
 
 /** How a migration that adds positions numbers the tuples it finds in each group: none may share one, or by an attribute. */
@@ -1881,24 +1865,24 @@ const writingRefusals = (
 export const denseSequence = <H extends Heading>(
 	name: string,
 	disclosure: Disclosure,
-	relation: Relation<string, H, "insertOnly" | "mutable">,
+	target: Relation<string, H, "insertOnly" | "mutable">,
 	attribute: (row: Row<H>) => Field<Prim<"natural"> | Refined<Prim<"natural">>, keyof H & string>,
 	writing: (row: Row<H>) => SequenceWriting
 ): Constraint => {
 	const span = here()
-	const f = attribute(relation.row)
-	const w = writing(relation.row)
+	const f = attribute(target.row)
+	const w = writing(target.row)
 	return constraintValue(
 		name,
 		disclosure,
 		span,
 		[
-			...attributesNamed(relation.row, [f], span, `dense sequence ${name}`).refusals,
-			...writingRefusals(w, relation.row, span, `dense sequence ${name}'s order`)
+			...attributesNamed(target.row, [f], span, `dense sequence ${name}`).refusals,
+			...writingRefusals(w, target.row, span, `dense sequence ${name}'s order`)
 		],
 		always((l) => ({
 			kind: "denseSequence",
-			relation: l.ref(relation),
+			relation: l.ref(target),
 			attribute: f.attribute,
 			writing: w.writing
 		}))
@@ -1954,16 +1938,16 @@ export interface Family<HM extends Heading, HO extends Heading> extends Constrai
 
 const familyOf = <HM extends Heading, HO extends Heading>(
 	constraint: Constraint,
-	member: Side<HM, ReadonlyArray<Ty>>,
+	memberSide: Side<HM, ReadonlyArray<Ty>>,
 	of: Slots<HO>,
 	group: (terms: D.NonEmpty<D.Term>) => D.NonEmpty<D.Term>
 ): Family<HM, HO> => {
 	const self: Family<HM, HO> = {
 		...constraint,
-		members: member.relation,
+		members: memberSide.relation,
 		owner: of.owner,
-		group: thenLower(member.lower, (_, m) => (l: Lower) => group(m(l).terms)),
-		narrow: (predicate) => ({ family: self, where: [predicate(member.relation.row)] })
+		group: thenLower(memberSide.lower, (_, m) => (l: Lower) => group(m(l).terms)),
+		narrow: (predicate) => ({ family: self, where: [predicate(memberSide.relation.row)] })
 	}
 	return self
 }
@@ -1978,30 +1962,30 @@ const groupOfPositioned = (terms: D.NonEmpty<D.Term>): D.NonEmpty<D.Term> => {
 export const sequence = <H extends Heading, HO extends Heading>(
 	name: string,
 	disclosure: Disclosure,
-	member: Side<H, ReadonlyArray<Ty>>,
+	memberSide: Side<H, ReadonlyArray<Ty>>,
 	of: Slots<HO>,
 	writing: (row: Row<H>) => SequenceWriting
 ): Family<H, HO> => {
 	const span = here()
-	const w = writing(member.relation.row)
+	const w = writing(memberSide.relation.row)
 	return familyOf(
 		constraintValue(
 			name,
 			disclosure,
 			span,
 			[
-				...member.refusals,
+				...memberSide.refusals,
 				...of.refusals,
-				...writingRefusals(w, member.relation.row, span, `sequence ${name}'s order`)
+				...writingRefusals(w, memberSide.relation.row, span, `sequence ${name}'s order`)
 			],
-			thenLower(sideLower(member), (_, m) => (l: Lower): D.ConstraintRule => ({
+			thenLower(sideLower(memberSide), (_, m) => (l: Lower): D.ConstraintRule => ({
 				kind: "sequence",
 				member: m(l),
 				slots: of.slots(l),
 				writing: w.writing
 			}))
 		),
-		member,
+		memberSide,
 		of,
 		groupOfPositioned
 	)
@@ -2015,7 +1999,7 @@ export const sequence = <H extends Heading, HO extends Heading>(
 export const counted = <H extends Heading, HO extends Heading>(
 	name: string,
 	disclosure: Disclosure,
-	member: Side<H, ReadonlyArray<Ty>>,
+	memberSide: Side<H, ReadonlyArray<Ty>>,
 	of: Slots<HO>
 ): Family<H, HO> =>
 	familyOf(
@@ -2023,14 +2007,14 @@ export const counted = <H extends Heading, HO extends Heading>(
 			name,
 			disclosure,
 			here(),
-			[...member.refusals, ...of.refusals],
-			thenLower(sideLower(member), (_, m) => (l: Lower): D.ConstraintRule => ({
+			[...memberSide.refusals, ...of.refusals],
+			thenLower(sideLower(memberSide), (_, m) => (l: Lower): D.ConstraintRule => ({
 				kind: "counted",
 				member: m(l),
 				slots: of.slots(l)
 			}))
 		),
-		member,
+		memberSide,
 		of,
 		(terms) => terms
 	)
@@ -2074,12 +2058,12 @@ export interface ValueStep<V, P> {
 	readonly running: P
 }
 
-export const countStep = <P>(running: P): CountStep<P> => ({ step: "count", running })
+export const countStep = <P>(state: P): CountStep<P> => ({ step: "count", running: state })
 
-export const valueStep = <V, P>(value: V, running: P): ValueStep<V, P> => ({
+export const valueStep = <V, P>(value: V, state: P): ValueStep<V, P> => ({
 	step: "value",
 	value,
-	running
+	running: state
 })
 
 /** What a fold's step states of each member: a count, its running pair alone; a sum or a max, its value (attribute or sum-arm field) too. */
@@ -2137,8 +2121,8 @@ export const fold = <
 							}
 						: attribute(valueRef)
 				]
-	const key = family.owner.key.map((a): D.Term => ({ kind: "attribute", attribute: a }))
-	const [k0, ...ks] = key
+	const ownerKey = family.owner.key.map((a): D.Term => ({ kind: "attribute", attribute: a }))
+	const [k0, ...ks] = ownerKey
 	return constraintValue(
 		name,
 		disclosure,
@@ -2181,13 +2165,13 @@ export const fold = <
 export const hierarchy = <H extends Heading>(
 	name: string,
 	disclosure: Disclosure,
-	member: Side<H, ReadonlyArray<Ty>>,
+	memberSide: Side<H, ReadonlyArray<Ty>>,
 	of: Slots<Heading>,
 	root: KeyOf<H>,
 	writing: (row: Row<H>) => SequenceWriting
 ): Constraint => {
 	const span = here()
-	const row = member.relation.row
+	const row = memberSide.relation.row
 	const r = attributesNamed(row, root(rowProbe(row)), span, `hierarchy ${name}'s root`)
 	const w = writing(row)
 	const rs = nonEmptyOf(r.attributes)
@@ -2196,13 +2180,13 @@ export const hierarchy = <H extends Heading>(
 		disclosure,
 		span,
 		[
-			...member.refusals,
+			...memberSide.refusals,
 			...of.refusals,
 			...r.refusals,
 			...writingRefusals(w, row, span, `hierarchy ${name}'s order`)
 		],
 		rs.kind === "nonEmpty"
-			? thenLower(sideLower(member), (_, m) => (l: Lower): D.ConstraintRule => ({
+			? thenLower(sideLower(memberSide), (_, m) => (l: Lower): D.ConstraintRule => ({
 					kind: "hierarchy",
 					member: m(l),
 					slots: of.slots(l),
@@ -2212,9 +2196,6 @@ export const hierarchy = <H extends Heading>(
 			: { kind: "refused" }
 	)
 }
-
-// ---------------------------------------------------------------------------------------------------------------
-// Layers
 
 /** A relation of a layer's list, its name typed. */
 export type AnyRelation = Relation<string, Heading, Mode>
@@ -2305,12 +2286,6 @@ export const layer = <
 		...bases.flatMap((b): ReadonlyArray<Bs[number]["relationNames"][number]> => b.relationNames)
 	])
 
-// ---------------------------------------------------------------------------------------------------------------
-// Helpers
-
 /** A record of entries whose keys and values its type states (claim.ts recordAs). */
 const recordOf = <R>(entries: ReadonlyArray<readonly [string, unknown]>): R =>
 	recordAs(Object.fromEntries(entries))
-
-export type { HeadShape, Joins, TagsOf }
-export { joinsOf }

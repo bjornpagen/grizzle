@@ -264,10 +264,8 @@ export const eachBuiltinAnswersItsRowsOnPostgres = property.exhaust(
 		kills: [
 			{
 				file: "compiler/src/Grizzle/Plan/Project.idr",
-				original:
-					'      placed pieceName (ECase ((EBinOp OpEq x (builtinText ""), EArray (TyBuiltin TText) [builtinText ""]) ::: [])',
-				replacement:
-					'      placed pieceName (ECase ((EBinOp OpEq x (builtinText ""), ELit (LitEmptyArray (TyBuiltin TText))) ::: [])',
+				original: 'EArray (TyBuiltin TText) [builtinText (pgText "")]',
+				replacement: "ELit (LitEmptyArray (TyBuiltin TText))",
 				why: "The empty text splits into no piece, where JavaScript's split reads one empty piece."
 			},
 			{

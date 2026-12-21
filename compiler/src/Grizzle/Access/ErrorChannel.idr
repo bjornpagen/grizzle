@@ -154,7 +154,10 @@ throughPairs : List InclusionPair -> List (Pin r) -> List (Pin r)
 throughPairs pairs pins = concatMap one pairs
   where
     one : InclusionPair -> List (Pin r)
-    one (EqualPair c p) = map (\pn => { pinAttribute := p } pn) (filter (\pn => pn.pinAttribute == c) pins)
+    one (EqualPair c p) = case (identName c, identName p) of
+      (IsIdentName child, IsIdentName parent) =>
+        map (\pn => { pinAttribute := Authored parent } pn) (filter (\pn => isAuthored child pn.pinAttribute) pins)
+      _ => []
     one (ShiftedPair _) = []
 
 -- What one relation's constraints are, as this module classifies them: its primary key (at the relation's path), each

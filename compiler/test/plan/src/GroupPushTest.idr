@@ -302,13 +302,13 @@ planReadsOf pg d =
   andThen (watchedOf ci cat.catTable) $ \watched =>
   mapOutcome (\pc => concatMap readSummaries (plannedReads pc))
     (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls))
-      (noImports (identNameText (schemaRoot (envOf (schemaOf ls))))) []))
+      (noImports (schemaRoot (envOf (schemaOf ls)))) []))
   where
     readSummaries : PlannedRead {r} v p -> List ReadSql
     readSummaries rd =
       let nm = case readRef rd of MkProgramRef (MkDeclPath _ q) _ => q.name.userNameText
           pr = readPrinted rd
-          kids = map (\ch => MkReadSql (nm ++ "." ++ ch.name) (printSelect ch.printed.statement) (printAdvice ch.printed.advice)) (readChildren rd) in
+          kids = map (\ch => MkReadSql (nm ++ "." ++ ch.name.text) (printSelect ch.printed.statement) (printAdvice ch.printed.advice)) (readChildren rd) in
       MkReadSql nm (printSelect pr.statement) (printAdvice pr.advice) :: kids
 
 -- Shared base relations + grouped derived relations/queries for positive and negative tests (canonical grizzle.desc JSON).

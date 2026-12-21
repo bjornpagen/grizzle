@@ -35,7 +35,7 @@ const tokenOnlyPayloads = new WeakSet<JsonObject>()
  * - `needsAttestation`: the decoder read `"attested"` (whether it refused or fell through to a later arm of a claims
  *   sum), so the caller must attest memberships from Clerk's Backend API and decode against `principalPayload`.
  */
-export type TokenOnly<A> =
+type TokenOnly<A> =
 	| { readonly kind: "done"; readonly encoded: R.Encoded<A> }
 	| { readonly kind: "needsAttestation" }
 

@@ -24,6 +24,7 @@ import {
 	Template,
 	type TemplateDatabase
 } from "@bjornpagen/testing/resources"
+import { regex } from "arkregex"
 import { Array as Arr, Effect, String as Str } from "effect"
 import * as Pg from "pg"
 
@@ -74,24 +75,36 @@ const columns: ReadonlyArray<string> = Arr.makeBy(width, (j) => `c${j}`)
 const ddl = Arr.join(
 	[
 		"CREATE TYPE rp_inner AS (x text, y text[])",
-		...Arr.flatMap(Arr.range(0, inputs - 1), (t) => [
-			`CREATE TYPE rp_r${t} AS (${Arr.join(
-				Arr.map(columns, (col, j) => `${col} ${typeOf[kindOf(j)]}`),
-				", "
-			)})`,
-			`CREATE TABLE rp_t${t} (${Arr.join(
-				Arr.map(columns, (col, j) => `${col} ${typeOf[kindOf(j)]} NOT NULL`),
-				", "
-			)}, PRIMARY KEY (c0))`
-		]),
+		...Arr.flatMap(
+			Array.from({ length: inputs }, (_, i) => i),
+			(t) => [
+				`CREATE TYPE rp_r${t} AS (${Arr.join(
+					Arr.map(columns, (col, j) => `${col} ${typeOf[kindOf(j)]}`),
+					", "
+				)})`,
+				`CREATE TABLE rp_t${t} (${Arr.join(
+					Arr.map(columns, (col, j) => `${col} ${typeOf[kindOf(j)]} NOT NULL`),
+					", "
+				)}, PRIMARY KEY (c0))`
+			]
+		),
 		`CREATE FUNCTION rp_write(${Arr.join(
-			Arr.map(Arr.range(0, inputs - 1), (t) => `p${t} rp_r${t}[]`),
+			Arr.map(
+				Array.from({ length: inputs }, (_, i) => i),
+				(t) => `p${t} rp_r${t}[]`
+			),
 			", "
 		)}) RETURNS int8 LANGUAGE sql AS $$ ${Arr.join(
-			Arr.map(Arr.range(0, inputs - 1), (t) => `INSERT INTO rp_t${t} SELECT * FROM unnest(p${t});`),
+			Arr.map(
+				Array.from({ length: inputs }, (_, i) => i),
+				(t) => `INSERT INTO rp_t${t} SELECT * FROM unnest(p${t});`
+			),
 			" "
 		)} SELECT ${Arr.join(
-			Arr.map(Arr.range(0, inputs - 1), (t) => `(SELECT count(*) FROM rp_t${t})`),
+			Arr.map(
+				Array.from({ length: inputs }, (_, i) => i),
+				(t) => `(SELECT count(*) FROM rp_t${t})`
+			),
 			" + "
 		)} $$`
 	],
@@ -174,10 +187,13 @@ const rowGen =
 		})
 
 const inputGen: Gen<ReadonlyArray<ReadonlyArray<Row>>> = (source) =>
-	Arr.map(Arr.range(0, inputs - 1), () => {
-		const n = source.draw(int(0, 4))
-		return Array.from({ length: n }, (_, i) => source.draw(rowGen(i)))
-	})
+	Arr.map(
+		Array.from({ length: inputs }, (_, i) => i),
+		() => {
+			const n = source.draw(int(0, 4))
+			return Array.from({ length: n }, (_, i) => source.draw(rowGen(i)))
+		}
+	)
 
 /** One cell's text, by the kit's writers, as a generated encoder writes it. */
 const cellText = (cell: Cell, c: kit.Check, path: ReadonlyArray<string>): string => {
@@ -312,7 +328,7 @@ export const aWriteOfMoreThanAHundredFieldsTakesOneRowArrayARelationInput = prop
 							}
 							for (const row of rows) {
 								for (const cell of row) {
-									if (cell.kind === "text" && /["\\,(){} ]|^$|^NULL$/.test(cell.value)) {
+									if (cell.kind === "text" && regex('["\\\\,(){} ]|^$|^NULL$').test(cell.value)) {
 										c.note("a quoted character")
 									}
 									if (cell.kind === "inner") {
@@ -359,13 +375,17 @@ export const aWriteTakingOneArrayAFieldIsRefusedPastAHundredFields = property.ex
 							client
 								.query(
 									`CREATE FUNCTION rp_per_field(${Arr.join(
-										Arr.map(Arr.range(0, fields - 1), (k) => `f${k} text[]`),
+										Arr.map(
+											Array.from({ length: fields }, (_, i) => i),
+											(k) => `f${k} text[]`
+										),
 										", "
 									)}) RETURNS int8 LANGUAGE sql AS $$ SELECT 0::int8 $$`
 								)
 								.then(
 									() => "declared",
-									(e: unknown) => (e instanceof Error && "code" in e ? String(e.code) : String(e))
+									(e: unknown) =>
+										typeof e === "object" && e !== null && "code" in e ? String(e.code) : String(e)
 								)
 						)
 						assert.equal(refused, "54023", "a function of 120 parameters is past FUNC_MAX_ARGS")

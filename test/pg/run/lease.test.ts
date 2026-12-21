@@ -216,10 +216,8 @@ export const everyCallLeasesWithinItsDeadlineAndNoInstanceHoldsASessionAfterIt =
 		kills: [
 			{
 				file: "packages/run/src/lessor.ts",
-				original:
-					'\t\tif (closed || policy.kind === "none" || policy.maxIdle <= 0 || policy.idleMillis <= 0) {\n\t\t\topener.end(client)\n\t\t\treturn\n\t\t}',
-				replacement:
-					'\t\tif (closed || policy.kind === "none" || policy.maxIdle <= 0 || policy.idleMillis <= 0) {\n\t\t\treturn\n\t\t}',
+				original: "safeEnd(client)\n\t\t\treturn",
+				replacement: "return",
 				why: "A session on a Freezable host (policy none) would stay open with no one to take it, holding idle sessions between calls."
 			},
 			{

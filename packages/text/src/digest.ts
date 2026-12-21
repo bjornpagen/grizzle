@@ -29,8 +29,18 @@ export type Sha256Read =
 	| { readonly tag: "Read"; readonly value: Sha256 }
 	| { readonly tag: "Refused"; readonly fault: Sha256Fault }
 
-/** The one assertion: bytes this module computed or checked are a digest. */
-const minted = (bytes: Uint8Array<ArrayBuffer>): Sha256 => bytes as Sha256
+const hasDigestLength = (bytes: Uint8Array<ArrayBuffer>): bytes is Sha256 =>
+	bytes.length === digestBytes
+
+/** Only a complete 32-byte result can cross the digest boundary. */
+class InvalidDigestOutput extends RangeError {}
+
+const minted = (bytes: Uint8Array<ArrayBuffer>): Sha256 => {
+	if (!hasDigestLength(bytes)) {
+		throw new InvalidDigestOutput("Incomplete SHA-256 digest")
+	}
+	return bytes
+}
 
 const refused = (fault: Sha256Fault): Sha256Read => ({ tag: "Refused", fault })
 

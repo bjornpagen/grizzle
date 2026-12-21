@@ -335,7 +335,7 @@ paramText (PageArg PagePosition) = "page.position"
 childrenFacts : List IndexFacts -> List (PlannedChild {r} p) -> List ChildFacts
 childrenFacts _ [] = []
 childrenFacts names (MkPlannedChild n _ _ _ ps printed occs _ _ kids :: more) =
-  MkChildFacts n (printSelect printed.statement) (map printItem printed.advice.items) (printAdvice printed.advice)
+  MkChildFacts n.text (printSelect printed.statement) (map printItem printed.advice.items) (printAdvice printed.advice)
     (map (occurrenceText names) occs) (map paramText ps) (childrenFacts names kids)
   :: childrenFacts names more
 
@@ -432,7 +432,7 @@ planned pg d =
   andThen (proveAccess cpl sp ls) $ \proofs =>
   andThen (renderOf (schemaOf ls)) $ \cat =>
   andThen (watchedOf ci cat.catTable) $ \watched =>
-  mapOutcome (\pc => MkPlannedReads (readsOf (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedReads pc)) (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (writesOf {c = plannedCatalogueOf pc} (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedWrites pc))) (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (identNameText (schemaRoot (envOf (schemaOf ls))))) []))
+  mapOutcome (\pc => MkPlannedReads (readsOf (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedReads pc)) (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (writesOf {c = plannedCatalogueOf pc} (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedWrites pc))) (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (schemaRoot (envOf (schemaOf ls)))) []))
 
 constraintName : DeclPath -> String
 constraintName (MkDeclPath _ q) = q.name.userNameText
@@ -473,7 +473,7 @@ releasesOf pg d =
   andThen (proveAccess cpl sp ls) $ \proofs =>
   andThen (renderOf (schemaOf ls)) $ \cat =>
   andThen (watchedOf ci cat.catTable) $ \watched =>
-  mapOutcome (\pc => map one (plannedDerivedReads pc)) (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (identNameText (schemaRoot (envOf (schemaOf ls))))) []))
+  mapOutcome (\pc => map one (plannedDerivedReads pc)) (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (schemaRoot (envOf (schemaOf ls)))) []))
   where
     one : PlannedDerivedRead {r} ForRelease v p -> String
     one d = let rel = derivedReadReleased d in
@@ -863,14 +863,14 @@ lookupChecks pg d = case (checkSchema pg) (unspanned d (MkEmitMap [])) of
             [_] => []
             _ => ["Review's one native foreign key is not found"])
           Missing => ["probe.desc declares no Review"])
-    ++ (case scalarParamAt {r = EmptyRoster} [SplitColumn 0 (MkAttribute (Authored (identLit (userNameLit "sku"))) TyInt4), ScalarArg "n" TyInt4] "absent" TyInt4 of
+    ++ (case scalarParamAt {r = EmptyRoster} [SplitColumn 0 (MkAttribute (Authored (identLit (userNameLit "sku"))) TyInt4), ScalarArg "n" TyInt4] (ByName "absent") TyInt4 of
           Internal _ => []
           Done e => ["an unbound scalar parameter spells " ++ printExpr e ++ ", not an internal error"]
           Refused _ => ["an unbound scalar parameter is refused, not an internal error"])
-    ++ (case scalarParamAt {r = EmptyRoster} [SplitColumn 0 (MkAttribute (Authored (identLit (userNameLit "sku"))) TyInt4), ScalarArg "n" TyInt4] "n" TyInt4 of
+    ++ (case scalarParamAt {r = EmptyRoster} [SplitColumn 0 (MkAttribute (Authored (identLit (userNameLit "sku"))) TyInt4), ScalarArg "n" TyInt4] (ByName "n") TyInt4 of
           Done e => if printExpr e == "$2" then [] else ["the scalar parameter n spells " ++ printExpr e ++ ", not $2"]
           _ => ["the bound scalar parameter n is not spelled"])
-    ++ (case scalarParamAt {r = EmptyRoster} [ScalarArg "n" TyInt4] "n" TyText of
+    ++ (case scalarParamAt {r = EmptyRoster} [ScalarArg "n" TyInt4] (ByName "n") TyText of
           Internal _ => []
           _ => ["a scalar parameter read at another type than its slot's is spelled, not an internal error"])
     ++ (case (relationNamed cs (MkQualName shop (userNameLit "Review")), relationNamed cs (MkQualName shop (userNameLit "Product"))) of
@@ -1924,7 +1924,7 @@ maintainedOf pg d =
   mapOutcome (\pc => writesOf {c = plannedCatalogueOf pc} (factsOf (schemaOf ls) (namedIndexes (catalogueIndexNames pc))) (plannedWrites pc)
                      ++ map (\m => ("function " ++ m.relation.name.userNameText, map (\(_, st) => printBody st.sql ++ " advice " ++ printAdvice st.advice) m.statements
                                                                    ++ map (\(q, st) => "cascade " ++ q.name.userNameText ++ ": " ++ printBody st.sql) m.cascades)) (plannedMaintenance pc))
-    (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (identNameText (schemaRoot (envOf (schemaOf ls))))) []))
+    (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (schemaRoot (envOf (schemaOf ls)))) []))
 
 -- Each derived relation's storage decision as the pipeline decides it, by name: stored, computed (with its reason) or
 -- elided.
@@ -2520,7 +2520,7 @@ distinctComputedPkInsertChecks pg = case decodeInputBytes (bytesFromUtf8 distinc
       andThen (renderOf (schemaOf ls)) $ \cat =>
       andThen (watchedOf ci cat.catTable) $ \watched =>
       mapOutcome (\pc => map writeSqlAdv (plannedWrites pc))
-        (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (identNameText (schemaRoot (envOf (schemaOf ls))))) []))
+        (mapOutcome (.fst) (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (schemaRoot (envOf (schemaOf ls)))) []))
 
 -- Multi-insert commit probes (`PlanProbeOverSeveralInserts`, `lockedArrivals`) and derived-parent over mutable base
 -- (`childProbes` / `PlanLockingProbe`):

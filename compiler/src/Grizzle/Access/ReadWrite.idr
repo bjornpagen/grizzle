@@ -189,16 +189,17 @@ updateReads s cs v r heading set =
   mapOutcome (const (map (\(q, cols) => TouchRead q cols) reads))
     (allOf (map (\(q, _) => readsColumns s v q) reads))
   where
-    touchesName : List AttrName -> String -> Bool
-    touchesName cols nm = any (\a => attrNameText a == nm) cols
+    touchesName : List AttrName -> IdentNameCheck -> Bool
+    touchesName cols (IsIdentName nm) = any (isAuthored nm) cols
+    touchesName _ (NotIdentName _) = False
     touchesFilter : List AttrName -> SideFilter -> Bool
     touchesFilter _ EveryRowOf = False
-    touchesFilter cols (Filtered _ rs) = any (\(nm, _) => touchesName cols nm) (neToList rs)
+    touchesFilter cols (Filtered _ rs) = any (\(nm, _) => touchesName cols (identName nm)) (neToList rs)
     touches : List AttrName -> CheckedInclusion cs -> Bool
     touches cols (NativeInclusion i) =
       any (\pr => elem (Authored (columnName cs pr.childColumn)) cols) (neToList (nativePairs i))
     touches cols (SetWise sw) =
-      any (\pr => touchesName cols pr.childAttribute) (neToList sw.columns)
+      any (\pr => touchesName cols (identName pr.childAttribute)) (neToList sw.columns)
         || touchesFilter cols sw.childRows
 
 ||| What a delete's commit-time probes read and lock beside its own relation, for each set-wise check into it whose probes

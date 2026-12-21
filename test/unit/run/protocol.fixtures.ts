@@ -1100,7 +1100,7 @@ export const runPostCommitLoad = (
 	}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped)
 
 /** Ordered trace of a cold call's lease acquisitions, cache probes, commit, release, and deferred verifier scheduling. */
-export interface ColdCallRun {
+interface ColdCallRun {
 	readonly outcome: Outcome
 	readonly acquires: number
 	readonly probeStatements: number

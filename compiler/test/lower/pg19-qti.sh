@@ -2473,7 +2473,7 @@ if required "$g/roles.ddl.sql"; then
 	if ! grep -q 'live__check' <<<"$got"; then
 		printf 'pg19-qti: claim-in, a code no live handle holds, was not refused by StaffRole'"'"'s live__check:\n%s\n' "$got" >&2; exit 1
 	fi
-	echo "pg19-qti: claim-in: a code no live handle holds is refused by StaffRole's live__check"
+	echo "pg19-qti: claim-in: StaffRole's live code constraint refuses a code no live handle holds"
 fi
 
 # A derived parent losing rows by inserts under its antijoin (lane R4-LEAVER; fixture derived-leavers.desc, qti-pie

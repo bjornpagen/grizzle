@@ -667,8 +667,8 @@ export const str: {
 } = {
 	any: textType([], unbounded, textLiteral),
 	bytes: (bytes) => boundedText([], bytes, here(), textLiteral),
-	matching: (pattern) => textType([pattern], unbounded, pattern.of),
-	matchingWithin: (pattern, bytes) => boundedText([pattern], bytes, here(), pattern.of),
+	matching: (matcher) => textType([matcher], unbounded, matcher.of),
+	matchingWithin: (matcher, bytes) => boundedText([matcher], bytes, here(), matcher.of),
 	matchingAll: (patterns) => textType(patterns, unbounded, textLiteral),
 	matchingAllWithin: (patterns, bytes) => boundedText(patterns, bytes, here(), textLiteral)
 }
@@ -878,7 +878,7 @@ export const withComputed = <
 			])
 		])
 	)
-	// A stored attribute that is itself computed (a nested g.withComputed) would be read by a computed attribute.
+	/** A stored attribute that is itself computed (a nested g.withComputed) would be read by a computed attribute. */
 	const storedFields = Object.fromEntries(
 		Object.entries(stored).map(([name, spec]) => [
 			name,
@@ -1149,37 +1149,33 @@ export const not = <V extends string>(arg: Expr<Bool, V>): Expr<Bool, NoInfer<V>
  * `whenTrue` where `pred` holds, `whenFalse` elsewhere: two branches of one type, at least one a term, the other a
  * term or a host literal (`g.cond(p, last, 0n)`), which takes its sibling's type as a comparison's operand does.
  */
-export interface Cond {
-	<
-		T extends Scalar,
-		V1 extends string = never,
-		V2 extends string = never,
-		V3 extends string = never
-	>(
-		pred: Expr<Bool, V1>,
-		whenTrue: Expr<T, V2>,
-		whenFalse: Operand<T, V3>
-	): Expr<T, NoInfer<V1 | V2 | V3>>
-	<T extends Scalar, V1 extends string = never, V3 extends string = never>(
-		pred: Expr<Bool, V1>,
-		whenTrue: HostOf<NoInfer<T>>,
-		whenFalse: Expr<T, V3>
-	): Expr<T, NoInfer<V1 | V3>>
-}
+export type Cond = <
+	T extends Scalar,
+	V1 extends string = never,
+	V2 extends string = never,
+	V3 extends string = never
+>(
+	pred: Expr<Bool, V1>,
+	...branches:
+		| [whenTrue: Expr<T, V2>, whenFalse: Operand<T, V3>]
+		| [whenTrue: HostOf<NoInfer<T>>, whenFalse: Expr<T, V3>]
+) => Expr<T, NoInfer<V1 | V2 | V3>>
 
-export const cond: Cond = <V extends string>(
-	pred: Expr<Bool, V>,
-	whenTrue: Expr<Ty, V> | Host,
-	whenFalse: Expr<Ty, V> | Host
-): Expr<Ty, V> => {
-	const t: Expr<Ty, V> = termOf(whenTrue, whenFalse)
-	const f: Expr<Ty, V> = termOf(whenFalse, whenTrue)
-	return expr(
-		t.ty,
-		(l) => ({ kind: "cond", pred: pred.expr(l), whenTrue: t.expr(l), whenFalse: f.expr(l) }),
-		[pred, t, f],
-		[],
-		[]
+export const cond: Cond = <T extends Scalar, A extends string, B extends string, C extends string>(
+	pred: Expr<Bool, A>,
+	whenTrue: Expr<T, B> | Host,
+	whenFalse: Expr<T, C> | Host
+): Expr<T, A | B | C> => {
+	const t: Expr<Ty, A | B | C> = termOf<A | B | C>(whenTrue, whenFalse)
+	const f: Expr<Ty, A | B | C> = termOf<A | B | C>(whenFalse, whenTrue)
+	return resultAs<T, A | B | C>(
+		expr(
+			t.ty,
+			(l) => ({ kind: "cond", pred: pred.expr(l), whenTrue: t.expr(l), whenFalse: f.expr(l) }),
+			[pred, t, f],
+			[],
+			[]
+		)
 	)
 }
 

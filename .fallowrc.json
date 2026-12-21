@@ -7,6 +7,18 @@
 		"packages/pg/src/foreign-postmasters.ts",
 		"scripts/dev/toolchain-imports.ts",
 		"scripts/dev/pack-engine.ts",
+		// Standalone description and PostgreSQL probe commands.
+		"scripts/dev/desc-embeds.ts",
+		"scripts/pg/tls-probe.ts",
+		// TypeScript checks the negative registers without executing them.
+		"test/unit/**/*.types.ts",
+		"packages/edge/test/**/*.types.ts",
+		// The CLI opens these modules from fixture projects by path.
+		"test/fixtures/**/grizzle.config.ts",
+		"test/fixtures/**/*.schema.ts",
+		"test/pg/cli/access/*.schema.ts",
+		"test/pg/edge/*.schema.ts",
+		"test/pg/run/den-lease.instance.ts",
 		// The e2e harness, which scripts/e2e.sh runs.
 		"test/e2e/run.ts",
 		// The e2e consumers' schema modules and configurations, which the harness copies into a consumer and grizzle loads by path.
@@ -15,47 +27,11 @@
 		// line loads by path.
 		"test/unit/cli/stand-in-engine.ts",
 		"test/unit/cli/fixtures/project/*.ts",
-		// A consumer fixture's configuration, which the command line's tests load by path.
-		"test/fixtures/consumers/*/grizzle.config.ts",
-		// Gate one's QTI project, which the command line's tests load by path.
-		"test/fixtures/next-gate/grizzle.config.ts",
-		"test/fixtures/next-gate/qti/*.schema.ts",
-		// The bound-query PostgreSQL test's project (test/pg/cli/bound-query.test.ts).
-		"test/fixtures/bound-query/grizzle.config.ts",
-		"test/fixtures/bound-query/qti/*.schema.ts",
-		// Projects copied by the PostgreSQL CLI tests and loaded by the compiler by file name.
-		"test/fixtures/first-writer/first-writer.schema.ts",
-		"test/fixtures/first-writer/grizzle.config.ts",
-		"test/fixtures/first-writer/unclocked.schema.ts",
-		"test/fixtures/owner-probes/grizzle.config.ts",
-		"test/fixtures/owner-probes/owner-probes.schema.ts",
-		"test/fixtures/cross-precision/amounts.schema.ts",
-		"test/fixtures/cross-precision/grizzle.config.ts",
-		"test/fixtures/cross-variant/grizzle.config.ts",
-		"test/fixtures/cross-variant/variants.schema.ts",
-		"test/fixtures/owner-put/balances.schema.ts",
-		"test/fixtures/owner-put/grizzle.config.ts",
-		"test/fixtures/temporal/grizzle.config.ts",
-		"test/fixtures/temporal/temporal.schema.ts",
-		"test/fixtures/temporal/unindexed.schema.ts",
 		"oxlint.ast.config.ts",
 		"test.config.ts",
 		// The cluster configuration, which the testing library's toolchain-pg reads by its path.
 		"pg.config.ts",
 		"test/**/*.test.ts",
-		// The scalar catalogue's compile-fail register, which the typecheck alone runs.
-		"test/unit/schema/catalogue.types.ts",
-		// The read forms' compile-fail register (nearest, page, bound queries, recursive rules), which the typecheck alone runs.
-		"test/unit/schema/patterns.types.ts",
-		"test/unit/schema/reads.types.ts",
-		// Snapshots' compile-fail register (bodies of the layer, over declared parameters, each its own heading), which the typecheck alone runs.
-		"test/unit/schema/snapshot.types.ts",
-		// psql logins' compile-fail register (required statementTimeoutMillis and non-empty principals), which the typecheck alone runs.
-		"test/unit/schema/psql-login.types.ts",
-		// den flows' compile-fail register, which the typecheck alone runs.
-		"test/unit/schema/flow.types.ts",
-		// The runtime's login keys' compile-fail register (a program on another login's sessions), which the typecheck alone runs.
-		"test/unit/run/login.types.ts",
 		"packages/den-model/test/**/*.test.ts",
 		"packages/edge/test/**/*.test.ts",
 		// A generated module is an app's entry: the hand-written one the runtime's tests and the stub engine read.
@@ -75,7 +51,39 @@
 		"compiler/test/lower/detail-keys.ts"
 	],
 	// The fixed specifiers the command line's resolve hooks map to the project's configuration and schema modules.
-	"ignoreDependencies": ["grizzle:admin", "grizzle:config", "grizzle:schemas"],
+	"ignoreDependencies": ["grizzle:admin", "grizzle:config", "grizzle:schemas", "grizzle:step"],
+	"ignoreExports": [
+		// The CLI runner and oracle import this entry from the checkout in a generated child script.
+		{ "file": "packages/cli/src/project.ts", "exports": ["describedProject"] },
+		// Each queue adapter exposes the same method on a distinct namespace.
+		{ "file": "packages/run/src/den-cloudflare-queue.ts", "exports": ["ring"] },
+		{ "file": "packages/run/src/den-queue.ts", "exports": ["ring"] },
+		{ "file": "packages/run/src/den-wake.ts", "exports": ["ring"] },
+		// The load and CLI suites use separate database clients and installation helpers.
+		{ "file": "test/pg/load/load.fixtures.ts", "exports": ["installed", "query"] },
+		// Independent schema projects deliberately repeat the domain names used in their wire descriptions.
+		{
+			"file": "test/unit/schema/fixtures/analytics-refresh.schema.ts",
+			"exports": ["AnalyticsRefresh", "Publish", "Publishes", "refreshKeyOf"]
+		},
+		{
+			"file": "test/unit/schema/fixtures/installation-refresh.schema.ts",
+			"exports": [
+				"AnalyticsPause",
+				"AnalyticsRefresh",
+				"Plan",
+				"Publish",
+				"Publishes",
+				"refreshKeyOf"
+			]
+		},
+		{ "file": "test/unit/schema/fixtures/media-copy.schema.ts", "exports": ["Each"] },
+		{ "file": "test/unit/schema/fixtures/pool-carved.schema.ts", "exports": ["Jobs", "Worker"] },
+		{ "file": "test/unit/schema/fixtures/release-carved.schema.ts", "exports": ["Jobs", "Worker"] },
+		{ "file": "test/unit/schema/fixtures/rollup.schema.ts", "exports": ["AnalyticsPause"] },
+		{ "file": "test/unit/schema/fixtures/speech.schema.ts", "exports": ["Each", "Plan"] },
+		{ "file": "test/unit/schema/fixtures/timeback-text.schema.ts", "exports": ["AnalyticsPause"] }
+	],
 	"ignorePatterns": [
 		// The toolchain, another repository's, which its own gate checks.
 		"vendor/**",

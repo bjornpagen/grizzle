@@ -170,9 +170,6 @@ record TermEnv (0 r : Roster) where
   below : List (ExprKey r, ExprKey r)
 
 
-nameText : Name -> String
-nameText n = n.text
-
 ice : Fault -> Outcome a
 ice f = Internal (MkIce InLogicalTyping f)
 
@@ -578,9 +575,9 @@ splitOnChar sep cs = go [] cs
     go cur (c :: rest) = if c == sep then reverse cur :: go [] rest else go (c :: cur) rest
 
 -- Arbitrary-precision finite decimal representation: (negative, significant int digits, significant frac digits).
-parseDecimalExact : String -> Lookup (Bool, List Char, List Char)
+parseDecimalExact : List Char -> Lookup (Bool, List Char, List Char)
 parseDecimalExact s =
-  let (neg, body) = case unpack s of
+  let (neg, body) = case s of
         ('-' :: rest) => (True, rest)
         cs => (False, cs) in
   case splitOnChar '.' body of
@@ -608,11 +605,11 @@ compareDecimalExact (n1, i1, f1) (n2, i2, f2) =
     if n1 then (case mag of { LT => GT; EQ => EQ; GT => LT }) else mag
 
 -- Whether a numeric literal fits `numeric(pr, sc)` without rounding (or is NaN; no ±Infinity on fixed typmod).
-fixedNumericFits : Bits32 -> Int32 -> String -> Bool
+fixedNumericFits : Bits32 -> Int32 -> List Char -> Bool
 fixedNumericFits pr sc s =
-  if s == "NaN" then True
+  if s == unpack "NaN" then True
   else
-    let body = case unpack s of { ('-' :: rest) => rest; cs => cs } in
+    let body = case s of { ('-' :: rest) => rest; cs => cs } in
     case splitOnChar '.' body of
       [ip] => not (isNil ip) && all isAsciiDigit' ip && fitsParts ip []
       [ip, fp] => not (isNil ip) && not (isNil fp) && all isAsciiDigit' ip && all isAsciiDigit' fp && fitsParts ip fp
@@ -636,9 +633,9 @@ fixedNumericFits pr sc s =
         && cast (length si) <= p - scI
 
 -- Valid finite float text (decimal or scientific notation, no NaN/Infinity).
-validFiniteFloatText : String -> Bool
+validFiniteFloatText : List Char -> Bool
 validFiniteFloatText s =
-  let body = case unpack s of
+  let body = case s of
         ('-' :: rest) => rest
         ('+' :: rest) => rest
         cs => cs in
@@ -656,29 +653,29 @@ validFiniteFloatText s =
     validExp ('-' :: ds) = not (isNil ds) && all isAsciiDigit' ds
     validExp ds = not (isNil ds) && all isAsciiDigit' ds
 
-validFloatText : String -> Bool
-validFloatText s = s == "NaN" || s == "Infinity" || s == "-Infinity" || s == "+Infinity" || validFiniteFloatText s
+validFloatText : List Char -> Bool
+validFloatText s = s == unpack "NaN" || s == unpack "Infinity" || s == unpack "-Infinity" || s == unpack "+Infinity" || validFiniteFloatText s
 
-validMoneyText : String -> Bool
+validMoneyText : List Char -> Bool
 validMoneyText s =
-  let body = case unpack s of { ('-' :: rest) => rest; cs => cs } in
+  let body = case s of { ('-' :: rest) => rest; cs => cs } in
   case splitOnChar '.' body of
     [ip] => not (isNil ip) && all isAsciiDigit' ip
     [ip, fp] => not (isNil ip) && (length fp == 1 || length fp == 2) && all isAsciiDigit' ip && all isAsciiDigit' fp
     _ => False
 
-validByteaText : String -> Bool
-validByteaText s = case unpack s of
+validByteaText : List Char -> Bool
+validByteaText s = case s of
   ('\\' :: 'x' :: rest) => all isHexChar' rest && mod (length rest) 2 == 0
   _ => False
 
-validSha256Text : String -> Bool
-validSha256Text s = case unpack s of
+validSha256Text : List Char -> Bool
+validSha256Text s = case s of
   ('\\' :: 'x' :: rest) => length rest == 64 && all isHexChar' rest
   _ => False
 
-validUuidText : String -> Bool
-validUuidText s = case splitOnChar '-' (unpack s) of
+validUuidText : List Char -> Bool
+validUuidText s = case splitOnChar '-' s of
   [a, b, c, d, e] =>
     length a == 8 && length b == 4 && length c == 4 && length d == 4 && length e == 12
     && all isHexChar' a && all isHexChar' b && all isHexChar' c && all isHexChar' d && all isHexChar' e
@@ -707,8 +704,8 @@ daysFromCivil y m d =
       doe = yoe * 365 + yoe `div` 4 - yoe `div` 100 + doy in
   era * 146097 + doe - 719468
 
-parseDateDays : String -> Lookup Integer
-parseDateDays s = case splitOnChar '-' (unpack s) of
+parseDateDays : List Char -> Lookup Integer
+parseDateDays s = case splitOnChar '-' s of
   [ys, ms, ds] =>
     if length ys >= 4 && length ms == 2 && length ds == 2
       then case (parseNatDigits ys, parseNatDigits ms, parseNatDigits ds) of
@@ -721,10 +718,10 @@ parseDateDays s = case splitOnChar '-' (unpack s) of
       else Missing
   _ => Missing
 
-parseTimestampMicros : String -> Lookup Integer
+parseTimestampMicros : List Char -> Lookup Integer
 parseTimestampMicros s =
-  case break (\c => c == 'T' || c == 't' || c == ' ') (unpack s) of
-    (datePart, _ :: rest) => case parseDateDays (pack datePart) of
+  case break (\c => c == 'T' || c == 't' || c == ' ') s of
+    (datePart, _ :: rest) => case parseDateDays datePart of
       Missing => Missing
       Found days => parseTimeAndTz days rest
     _ => Missing
@@ -866,8 +863,8 @@ ipv6HostZero gs p = go 0 gs
                else mod (cast {to = Integer} g) (pow2 (minus endBit p)) == 0 in
       ok && go (S idx) rest
 
-validInetOrCidr : (requireZeroHost : Bool) -> String -> Bool
-validInetOrCidr zeroHost s = case splitOnChar '/' (unpack s) of
+validInetOrCidr : (requireZeroHost : Bool) -> List Char -> Bool
+validInetOrCidr zeroHost s = case splitOnChar '/' s of
   [addr] => case parseIpv4Addr addr of
     Found _ => True
     Missing => case parseIpv6Groups addr of { Found _ => True; Missing => False }
@@ -880,17 +877,17 @@ validInetOrCidr zeroHost s = case splitOnChar '/' (unpack s) of
         Missing => False
   _ => False
 
-stripQuotes : String -> String
-stripQuotes s = case unpack s of
+stripQuotes : List Char -> List Char
+stripQuotes s = case s of
   ('"' :: rest) => case reverse rest of
-    ('"' :: mid) => pack (reverse mid)
+    ('"' :: mid) => reverse mid
     _ => s
   _ => s
 
 -- Bounded, non-empty PostgreSQL range text matching `rangeShape` (Ddl.Objects): rejects "empty", open/unbounded
 -- endpoints, infinite endpoints, inverted bounds and empty discrete ranges like "(1,2)".
-validRangeText : RangeBase -> String -> Bool
-validRangeText rb s = case unpack s of
+validRangeText : RangeBase -> List Char -> Bool
+validRangeText rb s = case s of
   (openC :: rest) =>
     if openC /= '[' && openC /= '(' then False
     else case reverse rest of
@@ -901,16 +898,16 @@ validRangeText rb s = case unpack s of
               hiInc = closeC == ']' in
           case splitOnChar ',' (reverse innerRev) of
             [loCs, hiCs] =>
-              let loS = stripQuotes (pack loCs)
-                  hiS = stripQuotes (pack hiCs) in
-              if loS == "" || hiS == "" then False
+              let loS = stripQuotes loCs
+                  hiS = stripQuotes hiCs in
+              if isNil loS || isNil hiS then False
               else case rb of
-                RangeInt4 => case (parseIntStr loS, parseIntStr hiS) of
+                RangeInt4 => case (parseIntStr (pack loS), parseIntStr (pack hiS)) of
                   (Found lo, Found hi) =>
                     fitsInt4 lo && fitsInt4 hi
                     && (if loInc then lo else lo + 1) < (if hiInc then hi + 1 else hi)
                   _ => False
-                RangeInt8 => case (parseIntStr loS, parseIntStr hiS) of
+                RangeInt8 => case (parseIntStr (pack loS), parseIntStr (pack hiS)) of
                   (Found lo, Found hi) =>
                     fitsInt8 lo && fitsInt8 hi
                     && (if loInc then lo else lo + 1) < (if hiInc then hi + 1 else hi)
@@ -932,27 +929,30 @@ validRangeText rb s = case unpack s of
       _ => False
   _ => False
 
-validVectorText : Bits32 -> String -> Bool
-validVectorText d s = case unpack s of
+validVectorText : Bits32 -> List Char -> Bool
+validVectorText d s = case s of
   ('[' :: rest) => case reverse rest of
     (']' :: innerRev) =>
       let elems = splitOnChar ',' (reverse innerRev) in
-      cast (length elems) == d && all (\cs => validFiniteFloatText (trim (pack cs))) elems
+      cast (length elems) == d && all (\cs => validFiniteFloatText (unpack (trim (pack cs)))) elems
     _ => False
   _ => False
 
 validPatternText : String -> Bool
 validPatternText s = not (hasNul s) && isNfc s && not (isPrefixOf "***" s) && not (isPrefixOf "(?" s)
 
-validEnumHandle : TypeResolver r -> Slot r KEnum -> String -> Bool
-validEnumHandle res d s = case res.sumLayout.handles d of
-  Found hs => elem s (map (.text) (neToList hs))
+validEnumHandle : TypeResolver r -> Slot r KEnum -> NameCheck -> Bool
+validEnumHandle _ _ EmptyName = False
+validEnumHandle res d (IsName s) = case res.sumLayout.handles d of
+  Found hs => elem s (neToList hs)
   Missing => False
 
 -- Whether a typed literal text `s` is a valid, NUL-free value of `t` (unwrapping refinements to their base + interval).
 validTypedFor : TypeResolver r -> ScalarTy r -> String -> Bool
 validTypedFor res t s = if hasNul s then False else go 2 t
   where
+    chars : List Char
+    chars = unpack s
     go : Nat -> ScalarTy r -> Bool
     go Z _ = False
     go (S k) TyBool = s == "true" || s == "false"
@@ -962,21 +962,21 @@ validTypedFor res t s = if hasNul s then False else go 2 t
     go (S k) TyNatural = case parseIntStr s of { Found n => fitsNatural n; Missing => False }
     go (S k) (TyNumeric NumericAny) = isIntegerText s || isDecimalText s || s == "Infinity" || s == "-Infinity" || s == "NaN"
     go (S k) (TyNumeric NumericIntegral) = isIntegerText s
-    go (S k) (TyNumeric (NumericFixed p sc _)) = fixedNumericFits p sc s
-    go (S k) TyFloat4 = validFloatText s
-    go (S k) TyFloat8 = validFloatText s
-    go (S k) TyMoney = validMoneyText s
+    go (S k) (TyNumeric (NumericFixed p sc _)) = fixedNumericFits p sc chars
+    go (S k) TyFloat4 = validFloatText chars
+    go (S k) TyFloat8 = validFloatText chars
+    go (S k) TyMoney = validMoneyText chars
     go (S k) TyText = isNfc s
-    go (S k) TyBytea = validByteaText s
-    go (S k) TySha256 = validSha256Text s
-    go (S k) TyUuid = validUuidText s
-    go (S k) TyDate = case parseDateDays s of { Found _ => True; Missing => False }
-    go (S k) TyTimestamp = case parseTimestampMicros s of { Found _ => True; Missing => False }
-    go (S k) TyInet = validInetOrCidr False s
-    go (S k) TyCidr = validInetOrCidr True s
-    go (S k) (TyRange rt) = validRangeText (rangeBase rt) s
-    go (S k) (TyVector d _) = validVectorText d s
-    go (S k) (TyEnum d) = validEnumHandle res d s
+    go (S k) TyBytea = validByteaText chars
+    go (S k) TySha256 = validSha256Text chars
+    go (S k) TyUuid = validUuidText chars
+    go (S k) TyDate = case parseDateDays chars of { Found _ => True; Missing => False }
+    go (S k) TyTimestamp = case parseTimestampMicros chars of { Found _ => True; Missing => False }
+    go (S k) TyInet = validInetOrCidr False chars
+    go (S k) TyCidr = validInetOrCidr True chars
+    go (S k) (TyRange rt) = validRangeText (rangeBase rt) chars
+    go (S k) (TyVector d _) = validVectorText d chars
+    go (S k) (TyEnum d) = validEnumHandle res d (mkName s)
     go (S k) (TyPattern _) = validPatternText s
     go (S k) (TyRefinement q) = case res.typeEntry (res.spell.slotName q).name of
       Found (RefinementType _ _ base _ facts) =>
@@ -1016,28 +1016,28 @@ litFitsBase (UInteger n) TyInt8 = fitsInt8 n
 litFitsBase (UInteger n) TyNatural = fitsNatural n
 litFitsBase (UInteger _) (TyNumeric NumericAny) = True
 litFitsBase (UInteger _) (TyNumeric NumericIntegral) = True
-litFitsBase (UInteger n) (TyNumeric (NumericFixed p s _)) = fixedNumericFits p s (show n)
+litFitsBase (UInteger n) (TyNumeric (NumericFixed p s _)) = fixedNumericFits p s (unpack (show n))
 litFitsBase (UInteger _) TyFloat4 = True
 litFitsBase (UInteger _) TyFloat8 = True
 litFitsBase (UInteger _) TyMoney = True
 litFitsBase (UInteger _) _ = False
 litFitsBase (UDecimal _) (TyNumeric NumericAny) = True
 litFitsBase (UDecimal _) (TyNumeric NumericIntegral) = False
-litFitsBase (UDecimal d) (TyNumeric (NumericFixed p s _)) = fixedNumericFits p s d
+litFitsBase (UDecimal d) (TyNumeric (NumericFixed p s _)) = fixedNumericFits p s (unpack d)
 litFitsBase (UDecimal _) TyFloat4 = True
 litFitsBase (UDecimal _) TyFloat8 = True
-litFitsBase (UDecimal d) TyMoney = validMoneyText d
+litFitsBase (UDecimal d) TyMoney = validMoneyText (unpack d)
 litFitsBase (UDecimal _) _ = False
 litFitsBase (UText s) TyText = not (hasNul s) && isNfc s
-litFitsBase (UText s) TyDate = case parseDateDays s of { Found _ => True; Missing => False }
-litFitsBase (UText s) TyTimestamp = case parseTimestampMicros s of { Found _ => True; Missing => False }
-litFitsBase (UText s) TyUuid = validUuidText s
-litFitsBase (UText s) TyInet = validInetOrCidr False s
-litFitsBase (UText s) TyCidr = validInetOrCidr True s
-litFitsBase (UText s) (TyRange rt) = validRangeText (rangeBase rt) s
-litFitsBase (UText s) TyBytea = validByteaText s
-litFitsBase (UText s) TySha256 = validSha256Text s
-litFitsBase (UText s) (TyVector d _) = validVectorText d s
+litFitsBase (UText s) TyDate = case parseDateDays (unpack s) of { Found _ => True; Missing => False }
+litFitsBase (UText s) TyTimestamp = case parseTimestampMicros (unpack s) of { Found _ => True; Missing => False }
+litFitsBase (UText s) TyUuid = validUuidText (unpack s)
+litFitsBase (UText s) TyInet = validInetOrCidr False (unpack s)
+litFitsBase (UText s) TyCidr = validInetOrCidr True (unpack s)
+litFitsBase (UText s) (TyRange rt) = validRangeText (rangeBase rt) (unpack s)
+litFitsBase (UText s) TyBytea = validByteaText (unpack s)
+litFitsBase (UText s) TySha256 = validSha256Text (unpack s)
+litFitsBase (UText s) (TyVector d _) = validVectorText d (unpack s)
 litFitsBase (UText _) _ = False
 
 -- Whether a literal written without a type can stand at a type: an integer within the target's bounds, a decimal at a
@@ -1051,7 +1051,7 @@ litFits res v (TyRefinement q) = case res.typeEntry (res.spell.slotName q).name 
       (UInteger n, ValuesWithin lo hi) => lo <= n && n <= hi
       _ => True)
   _ => False
-litFits res (UText s) (TyEnum d) = validEnumHandle res d s
+litFits res (UText s) (TyEnum d) = validEnumHandle res d (mkName s)
 litFits _ v t = litFitsBase v t
 
 -- The type the terms meet at: the first typed term's a literal fits; with no typed term, the widest literal's default
@@ -1567,18 +1567,18 @@ mutual
   -- A term in a row context under enclosing `cond` guards, at its own type (a literal stays untyped until its context
   -- types it).
   inferGuarded : Guards r -> (TermEnv r) -> (ctx : List (Heading r)) -> ExprDesc -> Outcome (Term {r} ctx)
-  inferGuarded _ env ctx (ExprAttribute i a) = mapOutcome Typed (attrRef env ctx i.value (nameText a))
+  inferGuarded _ env ctx (ExprAttribute i a) = mapOutcome Typed (attrRef env ctx i.value a.text)
   inferGuarded _ env ctx (ExprOuter a) = case (env.context, env.outer) of
     (OnRow _ _ _, _) => foreign env ReadsRuleTerm
-    (InProgram _,Found row) => mapOutcome Typed (colNamedAt ctx row (nameText a))
+    (InProgram _,Found row) => mapOutcome Typed (colNamedAt ctx row a.text)
     (InProgram _,Missing) => ice (Unproduced ShapeParentUnnested (SubjectNode env.at))
   inferGuarded _ env ctx (ExprParam n) = case env.context of
    OnRow _ _ _ => foreign env ReadsParameter
    InProgram _ => case lookupMap n (env.params) of
-    Found t => Done (Typed (MkAnyExpr t (EParam (nameText n) t)))
+    Found t => Done (Typed (MkAnyExpr t (EParam n.text t)))
     Missing => case lookupMap n (env.rowsParams) of
       Found _ => notYet env ParameterAsTerm
-      Missing => refuse env (UnknownDeclaration DeclQuery (nameText n) NoNearest)
+      Missing => refuse env (UnknownDeclaration DeclQuery n.text NoNearest)
   inferGuarded _ env ctx (ExprClaim c a) = case env.context of
    OnRow _ _ _ => foreign env ReadsClaim
    InProgram ReadsNoClaim => notYet env ClaimReadByProgram
@@ -1589,8 +1589,8 @@ mutual
       InArms _ => if elem env.at env.armSafe then Done (Typed (MkAnyExpr (claimType spec) (EClaim spec)))
                     else refuse env (ArmClaimOutsideConjunct c a)
     ClaimRefused k => refuse env k
-  inferGuarded _ env ctx (ExprField a) = rowAttr env ctx (nameText a)
-  inferGuarded _ env ctx (ExprRow a) = rowAttr env ctx (nameText a)
+  inferGuarded _ env ctx (ExprField a) = rowAttr env ctx a
+  inferGuarded _ env ctx (ExprRow a) = rowAttr env ctx a
   inferGuarded _ env ctx (ExprLiteral (ValueTyped (TypePattern fs) s)) =
     let ty = TyPattern (MkMatchMode (elem MatchCaseless fs) (elem MatchDotAll fs)) in
     mapOutcome (\lit => Typed (MkAnyExpr ty (ELit ty lit))) (validateTyped env ty s)
@@ -1770,11 +1770,11 @@ mutual
     let argsEnv = under env [AtKey "args"]
         subject = case env.resolver.declaredName DeclFunction fn of
           Found q => OfDecl q
-          Missing => OfLocal (MkSchemaName env.layer) (nameText fn) in
-    andThen (both (fnOf (env.resolver) (nameText fn)) (inferNamedGuarded guards argsEnv 0 ctx args)) (\(fd, raw) =>
+          Missing => OfLocal (MkSchemaName env.layer) fn.text in
+    andThen (both (fnOf (env.resolver) fn.text) (inferNamedGuarded guards argsEnv 0 ctx args)) (\(fd, raw) =>
      case fd of
        MkFunctionSig params (ReturnsScalarTy t) =>
-         mapOutcome (\as => Typed (MkAnyExpr t (ECall (nameText fn) t as))) (typedNamed argsEnv subject 0 params raw)
+         mapOutcome (\as => Typed (MkAnyExpr t (ECall fn.text t as))) (typedNamed argsEnv subject 0 params raw)
        _ => ice (Mistyping (ReturnKindDiffers (SubjectNode env.at))))
   inferGuarded guards env ctx (ExprSumTag x) = andThen (inferGuarded guards (under env [AtKey "arg"]) ctx x) (\x' => case termTy (env.resolver) x' of
     TySum q => case env.resolver.typeEntry (env.resolver.spell.slotName q).name of
@@ -1783,17 +1783,17 @@ mutual
     t => refuse (under env [AtKey "arg"]) (NotASum (spellIn env.resolver.spell t)))
   inferGuarded guards env ctx (ExprSumAttribute x tag a) = andThen (inferGuarded guards (under env [AtKey "arg"]) ctx x) (\x' =>
     let st = termTy (env.resolver) x' in
-    andThen (sumArmAttrs env st (nameText tag)) (\as =>
+    andThen (sumArmAttrs env st tag.text) (\as =>
       let subject = case st of
             TySum q => OfDecl (env.resolver.spell.slotName q)
-            _ => OfLocal (MkSchemaName env.layer) (nameText tag) in
-      case lookupAssoc (nameText a) as of
+            _ => OfLocal (MkSchemaName env.layer) tag.text in
+      case lookupAssoc a.text as of
         Found t => mapOutcome (\e => Typed (MkAnyExpr t (ESumField e tag a t))) (termAt st x')
-        Missing => refuse (under env [AtKey "attribute"]) (UnknownAttribute subject (nameText a) NoNearest)))
+        Missing => refuse (under env [AtKey "attribute"]) (UnknownAttribute subject a.text NoNearest)))
   inferGuarded guards env ctx (ExprSumMake s tag args) =
     let argsEnv = under env [AtKey "attributes"] in
     andThen (both (sumQual env.resolver s) (inferNamedGuarded guards argsEnv 0 ctx args)) (\(q, raw) =>
-      andThen (sumArmAttrs env (TySum q) (nameText tag)) (\as =>
+      andThen (sumArmAttrs env (TySum q) tag.text) (\as =>
         mapOutcome (\na => Typed (MkAnyExpr (TySum q) (ESumMake (TySum q) tag na)))
           (typedNamed argsEnv (OfDecl (env.resolver.spell.slotName q)) 0 as raw)))
   -- A case over a sum names each of the sum's arms exactly once (an unknown, a repeated or a missing arm is refused
@@ -1823,7 +1823,7 @@ mutual
     OnRow _ _ _ => foreignNamed env DeclRelation r (\q => ReadsRelation q)
     InProgram _ => andThen (constantNamed env r) (\c =>
       case slotNamed (attributes c.heading) a of
-        Missing => refuse (under env [AtKey "attribute"]) (UnknownAttribute (OfDecl c.constantName) (nameText a) NoNearest)
+        Missing => refuse (under env [AtKey "attribute"]) (UnknownAttribute (OfDecl c.constantName) a.text NoNearest)
         Found j => andThen (keyTermsGuarded guards env ctx c k0 ks0) (\ks =>
           let t = attributeTy (index' (attributes c.heading) j) in
           case literalKey ks of
@@ -1831,7 +1831,7 @@ mutual
               Found tuple => Done (Typed (MkAnyExpr t (ELit t (litAt tuple j))))
               Missing => refuse env (ConstantLookup c.constantName KeyAbsent)
             Missing => case boundByAtom env c key of
-              Found i => mapOutcome Typed (attrRef env ctx i (nameText a))
+              Found i => mapOutcome Typed (attrRef env ctx i a.text)
               Missing => refuse env (ConstantLookup c.constantName KeyUnproved)))
   -- Whether the constant holds a tuple of a key: a boolean over the constant's tuples, needing no proof.
   inferGuarded guards env ctx (ExprConstantHas r (MkNonEmpty k0 ks0)) = case env.context of
@@ -1852,8 +1852,8 @@ mutual
   inferGuarded _ env _ ExprElement = foreign env ReadsFlowTerm
   inferGuarded _ env _ (ExprElementAttribute _) = foreign env ReadsFlowTerm
 
-  rowAttr : (TermEnv r) -> (ctx : List (Heading r)) -> String -> Outcome (Term {r} ctx)
-  rowAttr env ctx a = case env.row of
+  rowAttr : (TermEnv r) -> (ctx : List (Heading r)) -> Name -> Outcome (Term {r} ctx)
+  rowAttr env ctx attr = let a = attr.text in case env.row of
     Found row => case env.context of
       InProgram _ => mapOutcome Typed (colNamedAt ctx row a)
       OnRow _ _ faults => case lookupRow ctx row of
@@ -1951,7 +1951,7 @@ mutual
   inferNamedGuarded : Guards r -> (TermEnv r) -> Nat -> (ctx : List (Heading r)) -> List ArgumentDesc -> Outcome (List (String, Term {r} ctx))
   inferNamedGuarded _ _ _ _ [] = Done []
   inferNamedGuarded guards env i ctx (MkArgument n v :: rest) =
-    mapOutcome (\(v', rest') => (nameText n, v') :: rest')
+    mapOutcome (\(v', rest') => (n.text, v') :: rest')
       (both (inferGuarded guards (under env [AtIndex i, AtKey "value"]) ctx v) (inferNamedGuarded guards env (S i) ctx rest))
 
   armTermGuarded : Guards r -> (TermEnv r) -> Nat -> (ctx : List (Heading r)) -> CaseArmDesc -> Outcome (CaseArmDesc, Term {r} ctx)

@@ -147,7 +147,7 @@ const roleOf = <L extends string, N extends string>(
 })
 
 /** Which session served a call: its PostgreSQL login and the role its prologue set. */
-export interface Who {
+interface Who {
 	readonly login: string
 	readonly role: string
 }

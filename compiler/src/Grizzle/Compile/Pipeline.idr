@@ -133,13 +133,18 @@ isProgram _                 = False
 
 -- A program's key under the EmitMap: its kind and its name, so a query and an update program of one name, which the
 -- checker refuses (GZ0104), can still never stand for each other here.
-programKey : DeclKind -> String -> (DeclKind, String)
+programKey : DeclKind -> Name -> (DeclKind, Name)
 programKey k n = (k, n)
 
+exportModule : DeclKind -> String -> TotalMap (DeclKind, Name) ProjectPath -> Lookup ProjectPath
+exportModule k text modules = case mkName text of
+  IsName n => lookupMap (programKey k n) modules
+  EmptyName => Missing
+
 -- Each exported program's and login role's schema module (an export's module path), by its key.
-modulesByProgram : List Export -> TotalMap (DeclKind, String) ProjectPath
+modulesByProgram : List Export -> TotalMap (DeclKind, Name) ProjectPath
 modulesByProgram es =
-  foldl (\m, e => if isProgram e.kind || e.kind == DeclLoginRole then insertMap (programKey e.kind e.name.text) e.modulePath m else m) emptyMap es
+  foldl (\m, e => if isProgram e.kind || e.kind == DeclLoginRole then insertMap (programKey e.kind e.name) e.modulePath m else m) emptyMap es
 
 -- The generated pair of every schema module the EmitMap names, each holding the lowered programs it exports (Emit.Dts's
 -- types and Emit.Js's values, merged and printed); a module that exports no program has the empty pair. Logins are
@@ -148,10 +153,10 @@ modulesOf : List Export -> List FlowManifest -> Lowered -> Outcome (TotalMap Pro
 modulesOf es den lw =
   let empty : TotalMap ProjectPath (List (ProgramSpec ev), List LoginSpec)
       empty = foldl (\m, e => insertWithMap (\_, old => old) e.modulePath ([], []) m) emptyMap es
-      withPrograms = foldl (\m, p => case lookupMap (programKey p.programPath.declKind p.programPath.declName.name.userNameText) byKey of
+      withPrograms = foldl (\m, p => case exportModule p.programPath.declKind p.programPath.declName.name.userNameText byKey of
                                         Found mo => insertWithMap (\_, (ps, ls) => (ps ++ [p], ls)) mo ([p], []) m
                                         Missing  => m) empty lw.programs
-      grouped = foldl (\m, l => case lookupMap (programKey DeclLoginRole (loginExport l)) byKey of
+      grouped = foldl (\m, l => case exportModule DeclLoginRole (loginExport l) byKey of
                                    Found mo => insertWithMap (\_, (ps, ls) => (ps, ls ++ [l])) mo ([], [l]) m
                                    Missing  => m) withPrograms lw.logins in
   mapOutcome mapFromList (gatherAll pair (mapToList grouped))
@@ -160,11 +165,11 @@ modulesOf es den lw =
     flowExport : FlowManifest -> Lookup Export
     flowExport fm = findFirst (\e => e.kind == DeclFlow && e.name == fm.flow) es
     -- Every program and query den declared for a flow belongs to the module that exports the flow.
-    withFlow : TotalMap (DeclKind, String) ProjectPath -> FlowManifest -> TotalMap (DeclKind, String) ProjectPath
+    withFlow : TotalMap (DeclKind, Name) ProjectPath -> FlowManifest -> TotalMap (DeclKind, Name) ProjectPath
     withFlow m fm = case flowExport fm of
-      Found e => foldl (\acc, (k, n) => insertMap (programKey k n.text) e.modulePath acc) m fm.declared
+      Found e => foldl (\acc, (k, n) => insertMap (programKey k n) e.modulePath acc) m fm.declared
       Missing => m
-    byKey : TotalMap (DeclKind, String) ProjectPath
+    byKey : TotalMap (DeclKind, Name) ProjectPath
     byKey = foldl withFlow (modulesByProgram es) den
     -- The manifests of the flows a module exports, each named by the flow's export (Den.Emit).
     manifestsIn : ProjectPath -> List (ProgramSpec ev) -> Outcome (List TsDecl)
@@ -174,7 +179,7 @@ modulesOf es den lw =
     -- another generated module by its relative ESM specifier.
     endpointsIn : ProjectPath -> List TsName -> List LoginSpec -> Outcome (List TsDecl)
     endpointsIn mo taken ls =
-      let moduleOf = \dp : DeclPath => lookupMap (programKey dp.declKind dp.declName.name.userNameText) byKey
+      let moduleOf = \dp : DeclPath => exportModule dp.declKind dp.declName.name.userNameText byKey
           mine = map (\e => MkLoginEndpointBundle e.spec e.http e.mcp)
                      (filter (\e => elem (loginExport e.spec) (map loginExport ls)) lw.endpoints) in
       moduleEndpoints (CrossModulePrograms mo moduleOf taken) mine

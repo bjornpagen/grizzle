@@ -65,7 +65,7 @@ record StagedColumns where
 public export
 record InputStage (0 r : Roster) where
   constructor MkInputStage
-  param : String
+  param : Name
   heading : Heading r
   table : QualIdent
   tableRef : ObjRef
@@ -237,14 +237,14 @@ headingStaged cs render ds so cells at (a :: as) next =
   andThen (attrStaged cs render ds so cells at a next) (\(sc, next') => mapOutcome (sc ::) (headingStaged cs render ds so cells at as next'))
 
 -- A stage table's name: its content the program and the input it stages.
-stageObj : DeclPath -> String -> Obj
+stageObj : DeclPath -> Name -> Obj
 stageObj p param =
-  Content StagingTable (contentOf StagingTable (bytesFromUtf8 ("stage\n" ++ schemaText p.declName.schema ++ "\n" ++ p.declName.name.userNameText ++ "\n" ++ param ++ "\n")))
+  Content StagingTable (contentOf StagingTable (bytesFromUtf8 ("stage\n" ++ schemaText p.declName.schema ++ "\n" ++ p.declName.name.userNameText ++ "\n" ++ param.text ++ "\n")))
 
 -- A stage's key's name, content-named beside its table (a schema holds one index of a name).
-stageKeyObj : DeclPath -> String -> Obj
+stageKeyObj : DeclPath -> Name -> Obj
 stageKeyObj p param =
-  Content StagingTable (contentOf StagingTable (bytesFromUtf8 ("stage-key\n" ++ schemaText p.declName.schema ++ "\n" ++ p.declName.name.userNameText ++ "\n" ++ param ++ "\n")))
+  Content StagingTable (contentOf StagingTable (bytesFromUtf8 ("stage-key\n" ++ schemaText p.declName.schema ++ "\n" ++ p.declName.name.userNameText ++ "\n" ++ param.text ++ "\n")))
 
 -- A stage's DDL: UNLOGGED, keyed by (__xact, __o), every column NOT NULL.
 stageTable : RootName -> QualIdent -> SqlIdent -> List StagedColumns -> Outcome TableObj
@@ -293,12 +293,12 @@ argsOfInput rowTy inp =
 -- Each scalar parameter of a write, by its name, with its function parameter's name (`p_k`, k its place among the
 -- write's statement parameters under ROW-ABI: a scalar parameter one, a relation parameter one composite row array, so
 -- it is the write function's own parameter of that name) and its type.
-scalarParams : List (ParamSpec r) -> List (String, SqlIdent, ScalarTy r)
+scalarParams : List (ParamSpec r) -> List (ParamKey, SqlIdent, ScalarTy r)
 scalarParams = go 0
   where
-    go : Nat -> List (ParamSpec r) -> List (String, SqlIdent, ScalarTy r)
+    go : Nat -> List (ParamSpec r) -> List (ParamKey, SqlIdent, ScalarTy r)
     go _ [] = []
-    go k (ScalarParam n t :: ps) = (n, spell (ParamName (cast (S k))), t) :: go (S k) ps
+    go k (ScalarParam n t :: ps) = (ByName n, spell (ParamName (cast (S k))), t) :: go (S k) ps
     go k (RowsParam _ _ :: ps) = go (S k) ps
 
 -- The parameter stage's name and its key's, content-named by the program.
@@ -309,7 +309,7 @@ paramsKeyObj p = Content StagingTable (contentOf StagingTable (bytesFromUtf8 ("p
 -- The parameter stage: its DDL (UNLOGGED, keyed by its transaction, a NOT NULL column a scalar parameter, of the
 -- write function's parameter's type), the stage its guards read (a parameter its column under the alias), and the
 -- apply function's fill of its one row.
-paramsStageOf : CatalogRender r -> DeclPath -> List (String, SqlIdent, ScalarTy r) -> (TableObj, Stage r, ParamsFill)
+paramsStageOf : CatalogRender r -> DeclPath -> List (ParamKey, SqlIdent, ScalarTy r) -> (TableObj, Stage r, ParamsFill)
 paramsStageOf render p scalars =
   let root = render.sqlNames.root
       table = spellIn (InternalsSchema root) (paramsObj p)
@@ -320,7 +320,7 @@ paramsStageOf render p scalars =
       tobj = MkTableObj table Unlogged (MkNonEmpty (XactColumn xactCol (spell (LowerAlias 0))) own) (key.name, PlainKey (MkNonEmpty xactCol []) Refl) [] Written FullPages
       spelling = \a => MkStmtSpelling
                          (\_, _ => ice (PastItsEnd MAttribute WholeInstallation))
-                         (\n, _ => case findFirst (\(m, _, _, _) => m == n) cols of
+                         (\n, _ => case findFirst (\(m, _, _, _) => m == ByName n) cols of
                                      Found (_, _, c, _) => Done (ECol a c)
                                      Missing => ice (Missed (LookupMember MParameter WholeInstallation)))
                          (\_, _ => ice (Missed (LookupMember MParameter WholeInstallation)))
@@ -368,30 +368,33 @@ loadStagesOf cs render rowType objs overParams w =
   where
     inputOf : List (SumCell (rosterOf (envOf cs))) -> ParamSpec (rosterOf (envOf cs)) -> Outcome (List (InputStage (rosterOf (envOf cs))))
     inputOf _ (ScalarParam _ _) = Done []
-    inputOf cells (RowsParam n h) =
+    inputOf cells (RowsParam key h) =
+      andThen (case mkName key of
+                 IsName n => Done n
+                 EmptyName => ice (Missed (LookupMember MParameter WholeInstallation))) $ \n =>
       andThen (headingStaged cs render objs.domains objs.sums cells w.at h.attributes 0) (\staged =>
         let o = stageObj w.path n
             k = stageKeyObj w.path n in
         Done [MkInputStage n h (spellIn (InternalsSchema render.sqlNames.root) o) (Internals render.sqlNames.root o) (spellIn (InternalsSchema render.sqlNames.root) k) staged])
     -- the write function's arguments of one parameter: a scalar's the apply function's own, a relation input's its
     -- stage's columns (argsOfInput)
-    argsOfParam : List (String, SqlIdent, ScalarTy (rosterOf (envOf cs))) -> List (InputStage (rosterOf (envOf cs))) -> ParamSpec (rosterOf (envOf cs))
+    argsOfParam : List (ParamKey, SqlIdent, ScalarTy (rosterOf (envOf cs))) -> List (InputStage (rosterOf (envOf cs))) -> ParamSpec (rosterOf (envOf cs))
                -> Outcome (List (SqlExpr 0 NotNull))
-    argsOfParam scalars _ (ScalarParam n _) = case findFirst (\(m, _, _) => m == n) scalars of
+    argsOfParam scalars _ (ScalarParam n _) = case findFirst (\(m, _, _) => m == ByName n) scalars of
       Found (_, v, _) => Done [EVar v]
       Missing => ice (Missed (LookupMember MParameter WholeInstallation))
-    argsOfParam _ ins (RowsParam n h) = case findFirst (\x => x.param == n) ins of
+    argsOfParam _ ins (RowsParam n h) = case findFirst (\x => x.param.text == n) ins of
       Found x => argsOfInput (rowType h) x
       Missing => ice (Missed (LookupMember MParameter WholeInstallation))
     -- a stage row under an alias: attribute i of row 0 its staged cell, a scalar parameter the apply function's own
     -- (by its name), the transaction time now(); a load's laws read no claim
-    rowSpelling : List (String, SqlIdent, ScalarTy (rosterOf (envOf cs))) -> InputStage (rosterOf (envOf cs)) -> SqlIdent -> StatementSpelling (rosterOf (envOf cs)) 0
+    rowSpelling : List (ParamKey, SqlIdent, ScalarTy (rosterOf (envOf cs))) -> InputStage (rosterOf (envOf cs)) -> SqlIdent -> StatementSpelling (rosterOf (envOf cs)) 0
     rowSpelling scalars x a =
       MkStmtSpelling
         (\row, i => case (row, drop i x.staged) of
            (Z, sc :: _) => Done (cellOf (sc.attr a))
            _ => ice (PastItsEnd MAttribute WholeInstallation))
-        (\n, _ => case findFirst (\(m, _, _) => m == n) scalars of
+        (\n, _ => case findFirst (\(m, _, _) => m == ByName n) scalars of
                     Found (_, v, _) => Done (EVar v)
                     Missing => ice (Missed (LookupMember MParameter WholeInstallation)))
         (\_, _ => ice (Missed (LookupMember MParameter WholeInstallation)))
@@ -413,5 +416,5 @@ stageKeyIndex = (.keyIndex)
 ||| transaction, each attribute its staged column. A sum attribute's parts are staged positionally, so a lock key over
 ||| one is no column of the stage: Locks refuses it as it refuses a field no input holds.
 export
-lockInputs : LoadStages r -> List (String, InputAt r)
+lockInputs : LoadStages r -> List (Name, InputAt r)
 lockInputs ls = map (\x => (x.param, StagingTableRows x.table x.heading.attributes)) (forget ls.inputs)

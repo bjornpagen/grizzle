@@ -37,7 +37,13 @@ export const Pull = g.relation(
 /** A test a pull read. */
 export const PullTest = g.relation(
 	"PullTest",
-	{ digest: g.sha256, registry: g.sha256, source: g.natural, store: anyWithin(256), test: anyWithin(512) },
+	{
+		digest: g.sha256,
+		registry: g.sha256,
+		source: g.natural,
+		store: anyWithin(256),
+		test: anyWithin(512)
+	},
 	(t) => [t.store, t.source, t.test]
 )
 
@@ -65,26 +71,58 @@ export const Subject = g.relation(
 )
 
 /** A check run on a subject. */
-export const Ran = g.relation("Ran", { check: Check.one, digest: g.sha256 }, (x) => [x.digest, x.check])
+export const Ran = g.relation("Ran", { check: Check.one, digest: g.sha256 }, (x) => [
+	x.digest,
+	x.check
+])
 
 /** A subject's gate. */
-export const SubjectGate = g.relation("SubjectGate", { digest: g.sha256, grade: GateGrade.one }, (x) => [x.digest])
+export const SubjectGate = g.relation(
+	"SubjectGate",
+	{ digest: g.sha256, grade: GateGrade.one },
+	(x) => [x.digest]
+)
 
 export const Checks = g.schema(
 	"Checks",
 	[Pull, PullTest, PullDone, Subject, Ran, SubjectGate],
 	[
-		g.counted("PullTests", g.hidden, g.on(PullTest, (t) => [t.store, t.source]), g.slots(Pull, (p) => p.tests)),
-		g.counted("SubjectRuns", g.hidden, g.on(Ran, (x) => [x.digest]), g.slots(Subject, (s) => s.runsHeld)),
-		g.counted("SubjectGates", g.hidden, g.on(SubjectGate, (x) => [x.digest]), g.slots(Subject, (s) => s.gatesHeld)),
-		g.inclusion("PullDone_in_Pull", g.hidden, g.on(PullDone, (d) => [d.store, d.source]), g.on(Pull, (p) => [p.store, p.source])),
+		g.counted(
+			"PullTests",
+			g.hidden,
+			g.on(PullTest, (t) => [t.store, t.source]),
+			g.slots(Pull, (p) => p.tests)
+		),
+		g.counted(
+			"SubjectRuns",
+			g.hidden,
+			g.on(Ran, (x) => [x.digest]),
+			g.slots(Subject, (s) => s.runsHeld)
+		),
+		g.counted(
+			"SubjectGates",
+			g.hidden,
+			g.on(SubjectGate, (x) => [x.digest]),
+			g.slots(Subject, (s) => s.gatesHeld)
+		),
+		g.inclusion(
+			"PullDone_in_Pull",
+			g.hidden,
+			g.on(PullDone, (d) => [d.store, d.source]),
+			g.on(Pull, (p) => [p.store, p.source])
+		),
 		g.inclusion(
 			"PullDone_tests_held",
 			g.hidden,
 			g.on(PullDone, (d) => [d.store, d.source, d.tests]),
 			g.on(Pull, (p) => [p.store, p.source, p.tests])
 		),
-		g.inclusion("Subject_ran_held", g.hidden, g.on(Subject, (s) => [s.digest, s.ran]), g.on(Subject, (s) => [s.digest, s.runsHeld])),
+		g.inclusion(
+			"Subject_ran_held",
+			g.hidden,
+			g.on(Subject, (s) => [s.digest, s.ran]),
+			g.on(Subject, (s) => [s.digest, s.runsHeld])
+		),
 		g.inclusion(
 			"Subject_gated_held",
 			g.hidden,

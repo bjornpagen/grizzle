@@ -54,7 +54,7 @@ export const installQtiC4 = (q: QtiV1): Effect.Effect<Codes, never, Services> =>
 	})
 
 /** Documents `from` + 1 to `to`, each with `changes` changes (seq 0 to changes - 1), stamped at `at`. */
-export interface Changes {
+interface Changes {
 	readonly from: number
 	readonly to: number
 	readonly changes: number
@@ -81,11 +81,17 @@ export const seedChanges = (member: PgMember, database: string, codes: Codes, do
 INSERT INTO ${v1Changes} (identifier, kind, at, created_at, floor, has_metadata, has_owner, has_tools, metadata_seq, owner_seq, seq, source, standing, tools_seq, updated_at, version)
 SELECT 'doc-' || i, ${codeOf(codes, "DocumentRoot", "item")}, ${docs.at}, 1700000000000000, 0, false, false, false, 0, 0, seq, ${codeOf(codes, "ChangeSource", "store")}, ${codeOf(codes, "Standing", "live")}, 0, 1700000000000000, 0
   FROM pg_catalog.generate_series(${String(docs.from + 1)}, ${String(docs.to)}) AS i
- CROSS JOIN pg_catalog.generate_series(0, ${String(docs.changes - 1)}) AS seq`
+ CROSS JOIN pg_catalog.generate_series(0, ${String(docs.changes - 1)}) AS seq;
+SET LOCAL session_replication_role = origin`
 	)
 
 /** next-history installed fresh beside v1 in the case's database, as the case's installer, and the crossing drafted. */
-export const crossHistory = (checkout: string, project: string, member: PgMember, database: string) =>
+export const crossHistory = (
+	checkout: string,
+	project: string,
+	member: PgMember,
+	database: string
+) =>
 	Effect.gen(function* () {
 		yield* dropRoles(member, database, historyRoot)
 		const installer = installerOf(database)
@@ -96,7 +102,7 @@ export const crossHistory = (checkout: string, project: string, member: PgMember
 	})
 
 /** `grizzle migrate cross` of v1's QTI installation at C4 into next-history, with no rename (v1's History is Next's). */
-export const historyCrossArgv = (q: QtiV1): ReadonlyArray<string> => [
+const historyCrossArgv = (q: QtiV1): ReadonlyArray<string> => [
 	"migrate",
 	"cross",
 	"grizzle.config.ts",

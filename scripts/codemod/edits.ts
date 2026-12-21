@@ -14,7 +14,7 @@ interface Replacement {
 	readonly text: string
 }
 
-export interface Edits {
+interface Edits {
 	readonly overwrite: (start: number, end: number, text: string) => void
 	readonly remove: (start: number, end: number) => void
 	readonly appendLeft: (at: number, text: string) => void

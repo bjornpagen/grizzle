@@ -1129,9 +1129,9 @@ export const warmLeaseLivenessAndOneShotWarmToFreshObeyTheProtocolStateMachine =
 			},
 			{
 				file: "packages/run/src/run.ts",
-				original:
-					'\t\t\t\tform === "write" ? leased(session, runFresh) : leasedReadOnly(session, runWarm, runFresh)',
-				replacement: "\t\t\t\tleasedReadOnly(session, runWarm, runFresh)",
+				original: 'withLeasedFacts(session, "Write", runWrite, runWrite)',
+				replacement:
+					'withLeasedFacts(session, "ReadOnly", (facts, lease) => runWrite(facts, lease).pipe(Effect.catchTag("NotAnswered", (e) => Effect.fail(new WarmRecoverable({ ran: e.ran })))), runWrite)',
 				why: "Allowing write transactions to transition Warm -> Fresh risks double-committing non-idempotent writes."
 			},
 			{

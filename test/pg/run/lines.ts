@@ -19,7 +19,7 @@ import {
 import { Array as Arr, Option } from "effect"
 
 /** A line read: its value, or why the text is no such line. */
-export type LineRead<A> =
+type LineRead<A> =
 	| { readonly tag: "Read"; readonly value: A }
 	| { readonly tag: "Refused"; readonly why: string }
 
@@ -27,7 +27,7 @@ export type LineRead<A> =
 const PROGRAMS = ["due", "claim", "end", "requeue"] as const
 
 /** One program call as a den instance's worker timed it. */
-export interface DenCall {
+interface DenCall {
 	readonly program: (typeof PROGRAMS)[number]
 	readonly waitMillis: number
 	readonly holdMillis: number

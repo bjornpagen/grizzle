@@ -96,7 +96,7 @@ mutual
     JObject [ ("type", JString "object"), ("properties", JObject (propertySchemas fs))
         , ("required", JArray (map (JString . keyText . fst) fs)), ("additionalProperties", JBool False) ]
 
-  propertySchemas : List (PropKey, Wire) -> List (String, Json)
+  propertySchemas : List (PropKey, Wire) -> List JsonMember
   propertySchemas [] = []
   propertySchemas ((k, w) :: rest) = (keyText k, jsonSchema w) :: propertySchemas rest
 
@@ -104,7 +104,7 @@ mutual
   armSchema (tag, fs) = taggedSchema (keyText tag) (propertySchemas fs)
 
   ||| A closed object schema of a variant: its `tag` the constant given, then its members, every one required.
-  taggedSchema : String -> List (String, Json) -> Json
+  taggedSchema : String -> List JsonMember -> Json
   taggedSchema tag ms =
     JObject [ ("type", JString "object"), ("properties", JObject (("tag", JObject [("const", JString tag)]) :: ms))
             , ("required", JArray (JString "tag" :: map (JString . fst) ms)), ("additionalProperties", JBool False) ]
@@ -235,7 +235,7 @@ inputSchemaOf p = case shape p of
         , ("additionalProperties", JBool False) ]
   _ => objectSchema (inputFields (input p))
   where
-    cursor : List (String, Json)
+    cursor : List JsonMember
     cursor = [("cursor", JObject [("type", JString "string")])]
     fromSchema : PageSpec ev k -> Json
     fromSchema (BidirectionalSpec _ _ _ _ _) =
@@ -253,7 +253,7 @@ nestedSchema fs kids@(_ :: _) =
     kidNames : List (ChildSpec ev k) -> List Json
     kidNames [] = []
     kidNames (MkChildSpec key _ _ _ _ :: rest) = JString (keyText key) :: kidNames rest
-    kidSchemas : List (ChildSpec ev k) -> List (String, Json)
+    kidSchemas : List (ChildSpec ev k) -> List JsonMember
     kidSchemas [] = []
     kidSchemas (MkChildSpec key One _ out grand :: rest) = (keyText key, nestedSchema out grand) :: kidSchemas rest
     kidSchemas (MkChildSpec key Many _ out grand :: rest) =
@@ -262,8 +262,8 @@ nestedSchema fs kids@(_ :: _) =
       (keyText key, JObject [("type", JString "array"), ("items", nestedSchema out grand)]) :: kidSchemas rest
 
 ||| The distinct arm tag names of a write's expected conflicts, in declaration order.
-uniqueArms : List ExpectedArmSpec -> List String
-uniqueArms = nub . map (identNameText . (.arm))
+uniqueArms : List ExpectedArmSpec -> List IdentName
+uniqueArms = nub . map (.arm)
 
 ||| A route's output JSON Schema: a read's row or rows, a page of rows with its edges, a write's read-back or tagged
 ||| expected-conflict union.
@@ -286,7 +286,7 @@ outputSchemaOf p = case shape p of
     JObject [ ("type", JString "object")
             , ("oneOf", JArray
                 (taggedSchema "committed" [("row", objectSchema (output p))]
-                 :: map (\arm => taggedSchema arm []) (uniqueArms arms))) ]
+                 :: map (\arm => taggedSchema (identNameText arm) []) (uniqueArms arms))) ]
   _ => objectSchema (output p)
   where
     edgeSchema : Json
@@ -312,54 +312,70 @@ Eq RelativeModule where
   UnreachablePath == UnreachablePath = True
   _ == _ = False
 
+||| Keep a parent step distinct from a file or directory, including empty segments.
 public export
-splitLeading : List String -> (Nat, List String)
-splitLeading (".." :: rest) = let (n, ps) = splitLeading rest in (S n, ps)
+data PathStep = Up | PathPart (List Char)
+
+public export
+Eq PathStep where
+  Up == Up = True
+  PathPart x == PathPart y = x == y
+  _ == _ = False
+
+public export
+splitLeading : List PathStep -> (Nat, List PathStep)
+splitLeading (Up :: rest) = let (n, ps) = splitLeading rest in (S n, ps)
 splitLeading ps = (0, ps)
 
 public export
-dropCommon : List String -> List String -> (List String, List String)
+dropCommon : Eq a => List a -> List a -> (List a, List a)
 dropCommon (x :: xs) (y :: ys) = if x == y then dropCommon xs ys else (x :: xs, y :: ys)
 dropCommon xs ys = (xs, ys)
 
 public export
-joinSlash : List String -> String
-joinSlash []        = ""
-joinSlash [x]       = x
-joinSlash (x :: xs) = x ++ "/" ++ joinSlash xs
+stepChars : PathStep -> List Char
+stepChars Up = ['.', '.']
+stepChars (PathPart cs) = cs
 
 public export
-splitSlash : String -> List1 String
-splitSlash s = go [] [] (unpack s)
+joinSlash : List PathStep -> String
+joinSlash ps = pack (join ps)
   where
-    go : List Char -> List String -> List Char -> List1 String
-    go cur acc [] = case reverse (pack (reverse cur) :: acc) of
+    join : List PathStep -> List Char
+    join [] = []
+    join [x] = stepChars x
+    join (x :: xs) = stepChars x ++ ('/' :: join xs)
+
+public export
+splitSlash : ProjectPath -> List1 PathStep
+splitSlash s = go [] [] (unpack s.text)
+  where
+    step : List Char -> PathStep
+    step ['.', '.'] = Up
+    step cs = PathPart (reverse cs)
+
+    go : List Char -> List PathStep -> List Char -> List1 PathStep
+    go cur acc [] = case reverse (step cur :: acc) of
       (x :: xs) => x ::: xs
-      []        => "" ::: []
-    go cur acc ('/' :: rest) = go [] (pack (reverse cur) :: acc) rest
-    go cur acc (c :: rest)   = go (c :: cur) acc rest
+      []        => PathPart [] ::: []
+    go cur acc ('/' :: rest) = go [] (step cur :: acc) rest
+    go cur acc (c :: rest) = go (c :: cur) acc rest
 
-||| The generated JavaScript filename for a schema module basename (`programs.schema.ts` -> `programs.schema.g.js`),
-||| matching `packages/cli/src/generate.ts`'s `stemOf`.
+||| Change a final .ts extension to .g.js, preserving the rest of the basename.
 public export
-generatedJsFile : String -> String
+generatedJsFile : PathStep -> PathStep
 generatedJsFile base =
-  case reverse (unpack base) of
-    ('s' :: 't' :: '.' :: rest) => pack (reverse rest) ++ ".g.js"
-    _ => base ++ ".g.js"
+  case reverse (stepChars base) of
+    ('s' :: 't' :: '.' :: rest) => PathPart (reverse rest ++ unpack ".g.js")
+    _ => PathPart (stepChars base ++ unpack ".g.js")
 
 public export
-splitDirFile : List1 String -> (List String, String)
+splitDirFile : List1 a -> (List a, a)
 splitDirFile (x ::: xs) = go x xs
   where
-    go : String -> List String -> (List String, String)
+    go : a -> List a -> (List a, a)
     go cur []        = ([], cur)
     go cur (y :: ys) = let (ds, f) = go y ys in (cur :: ds, f)
-
-public export
-repeatStr : Nat -> String -> List String
-repeatStr Z     _ = []
-repeatStr (S k) s = s :: repeatStr k s
 
 ||| The POSIX relative ESM specifier from schema module `from`'s generated `.g.js` file to `to`'s `.g.js` file.
 public export
@@ -367,8 +383,8 @@ relativeGeneratedJs : (from : ProjectPath) -> (to : ProjectPath) -> RelativeModu
 relativeGeneratedJs from to =
   if from.text == to.text then SameModule
   else
-    let (fromDir, _) = splitDirFile (splitSlash from.text)
-        (toDir, toBase) = splitDirFile (splitSlash to.text)
+    let (fromDir, _) = splitDirFile (splitSlash from)
+        (toDir, toBase) = splitDirFile (splitSlash to)
         (k1, p1) = splitLeading fromDir
         (k2, p2) = splitLeading toDir
         toFile = generatedJsFile toBase
@@ -378,10 +394,10 @@ relativeGeneratedJs from to =
         let (up, down) = dropCommon p1 p2 in
         case up of
           [] => RelativeSpec ("./" ++ joinSlash (down ++ [toFile]))
-          _  => RelativeSpec (joinSlash (repeatStr (length up) ".." ++ down ++ [toFile]))
+          _  => RelativeSpec (joinSlash (Data.List.replicate (length up) Up ++ down ++ [toFile]))
       LT =>
         let upCount = length p1 + minus k2 k1 in
-        RelativeSpec (joinSlash (repeatStr upCount ".." ++ p2 ++ [toFile]))
+        RelativeSpec (joinSlash (Data.List.replicate upCount Up ++ p2 ++ [toFile]))
 
 ||| Where the programs an endpoint serves live: all in the emitting module itself (single-module emit), or each in the
 ||| schema module `moduleOf` names (multi-module emit, relative to `current`), avoiding collisions with `taken`.
@@ -561,7 +577,7 @@ authorizeOf refs l role p routable = go (shape p) routable
     readOut kids = nestedJsonEncoder (output p) kids
 
     ||| A write answering expected conflicts: `{ tag: "committed", row }` or `{ tag: "<arm>" }`, dispatched via `R.json.sumOf`.
-    expectedOut : List String -> TsExpr
+    expectedOut : List IdentName -> TsExpr
     expectedOut arms =
       EArrow [param POut]
         (ERun JsonSumOf
@@ -570,9 +586,9 @@ authorizeOf refs l role p routable = go (shape p) routable
                ( ("committed", EArrow [paramFor (output p) PArm]
                    (ERun JsonObject [EArray [ EArray [EString "tag", EString "committed"]
                                             , EArray [EString "row", ERun JsonObject [EArray (jsonFields (output p) (EProp (local PArm) "row"))]] ]]))
-               :: map (\arm => (propKey arm,
+               :: map (\arm => (propKey (identNameText arm),
                                 EArrow [unread PArm]
-                                  (ERun JsonObject [EArray [EArray [EString "tag", EString arm]]])))
+                                  (ERun JsonObject [EArray [EArray [EString "tag", EString (identNameText arm)]]])))
                       arms ) ])
 
     go : (c : CaseSpec ev k) -> (0 _ : RouteCase c) -> TsExpr
@@ -678,12 +694,11 @@ toolCallValue = toolCallValueWith localProgramRefs
 ||| serving two logins exports two.
 export
 endpointsName : LoginSpec -> TsName
-endpointsName l = tsIdent (lowerFirst (loginExport l) ++ "Endpoints")
+endpointsName l = tsIdent (pack (lowerFirst (unpack (loginExport l))) ++ "Endpoints")
   where
-    lowerFirst : String -> String
-    lowerFirst s = case unpack s of
-      [] => ""
-      (c :: cs) => pack (toLower c :: cs)
+    lowerFirst : List Char -> List Char
+    lowerFirst [] = []
+    lowerFirst (c :: cs) = toLower c :: cs
 
 ||| A login's routes checked: each endpoint is the login's, each route's program names the endpoint's role among its
 ||| roles, and each path is printed once (the first endpoint's; one program run as one role by an HTTP and an MCP

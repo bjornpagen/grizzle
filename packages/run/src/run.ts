@@ -1254,9 +1254,7 @@ export const openCall = (
 })
 
 /** What an opening's two answers say: the transaction opened, or the command one of them answered instead. */
-export type Opened =
-	| { readonly tag: "Opened" }
-	| { readonly tag: "Violated"; readonly detail: string }
+type Opened = { readonly tag: "Opened" } | { readonly tag: "Violated"; readonly detail: string }
 
 /** An opening's answers read: BEGIN then LOCK TABLE, else a protocol violation before anything after them ran. */
 const openedOf = (begin: Answer, gate: Answer): Opened =>
@@ -1342,7 +1340,7 @@ export const answered = (
 export type TxEnd = "Commit" | "Measure" | "Explain"
 
 /** The transaction's counters of every user table and index the call touched, in (schema, name) order. */
-export const tableCounters =
+const tableCounters =
 	"SELECT schemaname, relname, n_tup_ins::text, n_tup_upd::text, n_tup_del::text, seq_scan::text, (SELECT coalesce(json_agg(json_build_array(c.relname, pg_catalog.pg_stat_get_xact_numscans(c.oid)) ORDER BY c.relname), '[]') FROM pg_catalog.pg_index AS i JOIN pg_catalog.pg_class AS c ON c.oid = i.indexrelid WHERE i.indrelid = t.relid AND pg_catalog.pg_stat_get_xact_numscans(c.oid) > 0)::text FROM pg_catalog.pg_stat_xact_user_tables AS t WHERE n_tup_ins + n_tup_upd + n_tup_del + seq_scan + coalesce(idx_scan, 0) > 0 ORDER BY schemaname, relname"
 
 /**

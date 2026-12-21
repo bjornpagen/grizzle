@@ -15,6 +15,7 @@
  * Its kills are packages/edge/test/document.test.ts's: the kill runner's trees hold no built engine.
  */
 
+import { utf8Text } from "@bjornpagen/grizzle-text/decode"
 import { isArray, isObject, type Json, readJson, writeJson } from "@bjornpagen/grizzle-text/json"
 import { sha256 } from "@bjornpagen/grizzle-text/sha256"
 import { assert } from "@bjornpagen/testing/assert"
@@ -140,7 +141,8 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			)
 			assert.equal(textOf(at(printed, "sha256")), sha256(bundle).toHex(), "beside their SHA-256")
 			const read = jsonOf(
-				new TextDecoder().decode(Uint8Array.fromBase64(textOf(at(answer, "read")))),
+				utf8Text(Uint8Array.fromBase64(textOf(at(answer, "read")))) ??
+					assert.fail("resources/read must return UTF-8"),
 				"resources/read's answer"
 			)
 			const served = new TextEncoder().encode(textOf(at(read, "result", "contents", 0, "text")))

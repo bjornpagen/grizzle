@@ -138,7 +138,7 @@ stmtSpelling render rows = MkStmtSpelling col noScalar noRows noPage noClaim (Do
     col rIdx cIdx = case indexList rIdx rows of
       Found f => f cIdx
       Missing => Internal (MkIce InLowerProgram (PastItsEnd MRow WholeInstallation))
-    noScalar : String -> ScalarTy r -> Outcome (SqlExpr 0 NotNull)
+    noScalar : a -> ScalarTy r -> Outcome (SqlExpr 0 NotNull)
     noScalar _ _ = Internal (MkIce InLowerProgram (Missed (LookupMember MParameter WholeInstallation)))
     noRows : ParamKey -> Heading r -> Outcome (RowsBound 0)
     noRows _ _ = Internal (MkIce InLowerProgram (Missed (LookupMember MParameter WholeInstallation)))

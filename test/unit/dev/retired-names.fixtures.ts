@@ -20,7 +20,7 @@
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Record as Rec, String as Str } from "effect"
 import {
-	directoryEntries,
+	sourceEntries,
 	directoryNames,
 	fileText,
 	isDirectory,
@@ -478,7 +478,7 @@ export const treeFilesItems: ReadonlyArray<string> = await Effect.flatMap(
 			Effect.forEach(names, (name) =>
 				Effect.flatMap(isDirectory(`${repoRoot}${name}`), (directory) =>
 					directory && !isApart(name)
-						? Effect.map(directoryEntries(`${repoRoot}${name}`), (entries) =>
+						? Effect.map(sourceEntries(name), (entries) =>
 								Arr.map(entries, (entry) => `${name}/${entry}`)
 							)
 						: Effect.succeed([name])

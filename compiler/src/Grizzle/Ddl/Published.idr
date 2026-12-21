@@ -100,10 +100,10 @@ nubIdents seen (s :: ss) = if elem s seen then nubIdents seen ss else s :: nubId
 -- Check.Published already verified that both installations declare the same enumeration (identical domainPin), so a
 -- missing handle here is an internal error.
 codePairs : QualName -> EnumCodes -> EnumCodes -> Outcome (List (Nat, Nat))
-codePairs conEnum pubCodes conCodes = traverseO pair (liveHandles pubCodes)
+codePairs conEnum pubCodes conCodes = traverseO (\(pc, h) => pair pc (codeOf conCodes h)) (liveHandles pubCodes)
   where
-    pair : (Nat, String) -> Outcome (Nat, Nat)
-    pair (pc, h) = case codeOf conCodes h of
+    pair : Nat -> Lookup Nat -> Outcome (Nat, Nat)
+    pair pc code = case code of
       Found cc => Done (pc, cc)
       Missing => Internal (MkIce InDdlPublished (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration conEnum)))))
 

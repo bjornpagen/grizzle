@@ -753,12 +753,12 @@ saturateCount : Nat -> Bits32
 saturateCount n = let i = the Integer (cast n) in if i > 4294967295 then 4294967295 else fromInteger i
 
 -- The widest sized column's name, for KeyTooWide refusals.
-widestColumn : List (String, Nat, Align) -> String
-widestColumn = go "" 0
+widestColumn : List (IdentName, Nat, Align) -> Lookup IdentName
+widestColumn = go Missing 0
   where
-    go : String -> Nat -> List (String, Nat, Align) -> String
+    go : Lookup IdentName -> Nat -> List (IdentName, Nat, Align) -> Lookup IdentName
     go best _ [] = best
-    go best w ((k, b, al) :: rest) = if b + alignPad al > w then go k (b + alignPad al) rest else go best w rest
+    go best w ((k, b, al) :: rest) = if b + alignPad al > w then go (Found k) (b + alignPad al) rest else go best w rest
 
 -- A seek range's column, if any.
 rangeCols : SeekRange s rg -> List (Column s rg)
@@ -803,15 +803,15 @@ demandFits s keys d =
           tooMany = case checkBool (pgIndexMaxKeys < saturateCount count) of
                       IsTrue past => [MkRefusal (InDescription d.originAt) (KeyTooManyAttributes rel (saturateCount count) pgIndexMaxKeys past)]
                       IsFalse _ => []
-          datums = map (\c => (columnText s c, columnDatum s c)) cols
+          datums = map (\c => (columnName s c, columnDatum s c)) cols
           unsized = concatMap (\(nm, kd) => case kd of
                       Datum _ _ => []
-                      _ => [MkRefusal (InDescription d.originAt) (UndigestedText rel nm)]) datums
+                      _ => [MkRefusal (InDescription d.originAt) (UndigestedText rel (identNameText nm))]) datums
           sized = concatMap (\(nm, kd) => case kd of { Datum b al => [(nm, b, al)]; _ => [] }) datums
           bytes = entryBytes (map (\(_, b, al) => (b, al)) sized)
           tooWide = if null unsized
                       then (case checkBool (pgBtreeMaxItemBytes < saturateCount bytes) of
-                              IsTrue past => [MkRefusal (InDescription d.originAt) (KeyTooWide rel (widestColumn sized) (saturateCount bytes) pgBtreeMaxItemBytes past)]
+                              IsTrue past => [MkRefusal (InDescription d.originAt) (KeyTooWide rel (lookupElim "" identNameText (widestColumn sized)) (saturateCount bytes) pgBtreeMaxItemBytes past)]
                               IsFalse _ => [])
                       else []
        in case tooMany ++ unsized ++ tooWide of

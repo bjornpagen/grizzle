@@ -15,7 +15,7 @@ import { Config, Duration, Effect, Exit, Layer, Redacted, Stream, String as Str 
 import { type Answered, answeredLine, type Slot } from "#test/pg/run/lines.ts"
 
 /** The slot as a failure states it. */
-export const slotText = (slot: Slot): string => {
+const slotText = (slot: Slot): string => {
 	switch (slot._tag) {
 		case "Backend":
 			return `backend pid ${String(slot.pid)}`

@@ -8,7 +8,6 @@ export {
 	type CallTimed,
 	endedCount,
 	flowOf,
-	type JobFlow,
 	outputCount,
 	type Scope,
 	seedOf,

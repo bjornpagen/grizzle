@@ -32,14 +32,14 @@ export interface Lease {
  * PlanetScale's port-6432 PgBouncer), which omits BackendKeyData and never caches reads; `Hyperdrive`: through
  * Cloudflare's pooler, which omits BackendKeyData and runs the cache probe (`--caching-disabled`) on each cold isolate.
  */
-export type Reach =
+type SessionReach =
 	| { readonly tag: "Direct"; readonly cancel: (key: BackendKey) => Effect.Effect<void> }
 	| { readonly tag: "Pooled" }
 	| { readonly tag: "Hyperdrive" }
 
 /** A deployment's way to PostgreSQL. */
 export interface Transport {
-	readonly mode: Reach
+	readonly mode: SessionReach
 	/** A lease of a session from the login's budget (lessor.ts); its caller bounds the wait by its deadline. */
 	readonly acquire: Effect.Effect<Lease, Unavailable>
 	/**

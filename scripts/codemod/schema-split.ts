@@ -75,7 +75,7 @@ const GLOBALS: ReadonlySet<string> = new Set([
 ])
 
 /** A declaration a split could not take, and what it reads that a schema module cannot. */
-export interface SplitGap {
+interface SplitGap {
 	readonly file: string
 	readonly line: number
 	readonly name: string
@@ -87,7 +87,7 @@ export interface SplitGap {
  * them), the gaps, and the configuration's `modules`: each schema module by its path inside the configuration's
  * directory, or by its package's specifier.
  */
-export interface Split {
+interface Split {
 	readonly texts: ReadonlyMap<string, string>
 	readonly gaps: ReadonlyArray<SplitGap>
 	readonly modules: ReadonlyArray<string>

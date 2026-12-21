@@ -16,13 +16,37 @@ const Publication = g.relation(
 )
 
 export const accepted = [
-	g.denseSequence("byRefinement", g.hidden, Publication, (p) => p.no, () => g.callerWritten),
-	g.denseSequence("byNatural", g.hidden, Publication, (p) => p.plain, () => g.callerWritten)
+	g.denseSequence(
+		"byRefinement",
+		g.hidden,
+		Publication,
+		(p) => p.no,
+		() => g.callerWritten
+	),
+	g.denseSequence(
+		"byNatural",
+		g.hidden,
+		Publication,
+		(p) => p.plain,
+		() => g.callerWritten
+	)
 ]
 
 export const refused = [
-	// @ts-expect-error a refinement over int8 is no natural
-	g.denseSequence("byTicks", g.hidden, Publication, (p) => p.ticks, () => g.callerWritten),
-	// @ts-expect-error an int8 is no natural
-	g.denseSequence("byCount", g.hidden, Publication, (p) => p.count, () => g.callerWritten)
+	g.denseSequence(
+		"byTicks",
+		g.hidden,
+		Publication,
+		// @ts-expect-error a refinement over int8 is no natural
+		(p) => p.ticks,
+		() => g.callerWritten
+	),
+	g.denseSequence(
+		"byCount",
+		g.hidden,
+		Publication,
+		// @ts-expect-error an int8 is no natural
+		(p) => p.count,
+		() => g.callerWritten
+	)
 ]

@@ -97,7 +97,7 @@ export const insertItem: R.Write<Item, { readonly inserted: Item }, ItemKeys, "w
  * Item.publish: an insert a person confirms (the confirmed tool's program), so, as the engine's GZ0806 holds, no
  * declared HTTP route calls it: it is reached only as its MCP tool.
  */
-export const publishItem: R.Write<Item, { readonly inserted: Item }, ItemKeys, "web", "author"> = {
+const publishItem: R.Write<Item, { readonly inserted: Item }, ItemKeys, "web", "author"> = {
 	...insertItem,
 	name: "Item.publish"
 }

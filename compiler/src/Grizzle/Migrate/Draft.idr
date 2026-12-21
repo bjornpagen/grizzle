@@ -437,25 +437,15 @@ digitsOf n = length (show n)
 padded : Nat -> Nat -> String
 padded width n = let s = show n in replicate (minus width (length s)) '0' ++ s
 
-||| Exact first line marking a migration SQL file that PostgreSQL must execute outside any transaction block
-||| (`CREATE [UNIQUE] INDEX CONCURRENTLY` or `DROP INDEX CONCURRENTLY IF EXISTS`).
-export
-noTransactionHeader : String
-noTransactionHeader = "-- grizzle: no-transaction\n"
+||| Only the first change in a transaction can start a fresh block. Concurrent index operations run outside it.
+data FileBoundary = ContinueBlock | OutsideBlock | FreshBlock
 
-||| Exact first line marking a transactional migration SQL file that starts a new transaction block (committing any
-||| preceding transactional files first), so locks held by an earlier transaction (e.g. `ADD CONSTRAINT ... NOT VALID`)
-||| are released before the statements that follow (e.g. `VALIDATE CONSTRAINT`) run.
-export
-newTransactionHeader : String
-newTransactionHeader = "-- grizzle: new-transaction\n"
-
-headedChanges : Bool -> List (Transaction ev) -> List (String, DdlChange ev)
+headedChanges : Bool -> List (Transaction ev) -> List (FileBoundary, DdlChange ev)
 headedChanges _ [] = []
-headedChanges _ (OutsideTx c _ :: rest) = (noTransactionHeader, c) :: headedChanges False rest
+headedChanges _ (OutsideTx c _ :: rest) = (OutsideBlock, c) :: headedChanges False rest
 headedChanges prevInTx (InOne (MkNonEmpty c cs) _ :: rest) =
-  let firstHeader = if prevInTx then newTransactionHeader else "" in
-  (firstHeader, c) :: map (\x => ("", x)) cs ++ headedChanges True rest
+  let firstHeader = if prevInTx then FreshBlock else ContinueBlock in
+  (firstHeader, c) :: map (\x => (ContinueBlock, x)) cs ++ headedChanges True rest
 
 numberFrom : Nat -> List a -> List (Nat, a)
 numberFrom _ [] = []
@@ -465,9 +455,13 @@ numberFrom n (x :: xs) = (n, x) :: numberFrom (S n) xs
 -- non-transactional changes (`CreateIndexOnline`, `DropIndexOnline`) carry `-- grizzle: no-transaction` on their first
 -- line and run outside any transaction block; the first file of a new transaction block immediately following another
 -- carries `-- grizzle: new-transaction`. Ordinals are zero-padded to one width so names ascend in the plan's order.
-fileOf : Nat -> (Nat, (String, DdlChange ev)) -> FolderFile
+fileOf : Nat -> (Nat, (FileBoundary, DdlChange ev)) -> FolderFile
 fileOf width (i, (header, c)) =
-  MkFolderFile (padded width i ++ ".sql") (header ++ concatMap (\s => s ++ ";\n") (neToList (printChange c)))
+  let headerText = case header of
+                     ContinueBlock => ""
+                     OutsideBlock => "-- grizzle: no-transaction\n"
+                     FreshBlock => "-- grizzle: new-transaction\n" in
+  MkFolderFile (padded width i ++ ".sql") (headerText ++ concatMap (\s => s ++ ";\n") (neToList (printChange c)))
 
 ||| A draft's folder files, one per change of its plan, in the plan's order, numbered from 1; none for a
 ||| draft that writes no folder. Only a verified plan prints.
@@ -498,9 +492,9 @@ dropsWhole q d = case d.name of
   MkTarget (AttrTarget _ _) => False
 
 -- Whether a drop entry names this attribute of this relation.
-dropsAttr : QualName -> String -> DropEntry -> Bool
+dropsAttr : QualName -> CatalogName -> DropEntry -> Bool
 dropsAttr q col d = case d.name of
-  MkTarget (AttrTarget r a) => sameRelation r q && a == col
+  MkTarget (AttrTarget r a) => sameRelation r q && a == catalogText col
   MkTarget (RelTarget _) => False
 
 -- Whether a reshape entry names this relation.
@@ -518,7 +512,7 @@ dropRefusals ds (MkStoredObject (TypeRelKey q) KTable _ _ _ _ _ _ _) =
 dropRefusals _ _ = []
 
 -- Whether some dropped table or dropped column of an altered table uses a drop entry.
-usedByDrop : List StoredObject -> List (QualName, String) -> DropEntry -> Bool
+usedByDrop : List StoredObject -> List (QualName, CatalogName) -> DropEntry -> Bool
 usedByDrop dropped usedCols d =
   any (\o => case o of
                MkStoredObject (TypeRelKey q) KTable _ _ _ _ _ _ _ => lookupElim False (\r => dropsWhole r d) (relationOf q)
@@ -526,15 +520,15 @@ usedByDrop dropped usedCols d =
     || any (\(r, c) => dropsAttr r c d) usedCols
 
 -- Whether some added column uses a fill entry.
-usedByFill : List (QualName, String) -> FillEntry -> Bool
-usedByFill usedFills f = any (\(r, c) => sameRelation r f.relation && c == f.column) usedFills
+usedByFill : List (QualName, CatalogName) -> FillEntry -> Bool
+usedByFill usedFills f = any (\(r, c) => sameRelation r f.relation && catalogText c == f.column) usedFills
 
 -- Whether some reshaped table uses a reshape entry.
 usedByReshape : List QualName -> ReshapeEntry -> Bool
 usedByReshape usedReshapes r = any (sameRelation r.relation) usedReshapes
 
 -- The authorization's entries the plan never uses, and the renames it does not apply yet.
-authorizationRefusals : MigrationAuth -> List StoredObject -> List (QualName, String) -> List (QualName, String)
+authorizationRefusals : MigrationAuth -> List StoredObject -> List (QualName, CatalogName) -> List (QualName, CatalogName)
                      -> List QualName -> List Refusal
 authorizationRefusals auth dropped usedCols usedFills usedReshapes =
   map (\r => notYet (InAuthorization r.renameAt) (renaming r.target)) auth.renames
@@ -598,24 +592,24 @@ functionAltered goalByKey old@(MkStoredObject k@(FunctionKey q) KFunction _ _ _ 
             _ => False
           sameBody = case (createStmtOf old, createStmtOf next) of
             (Found a, Found b) =>
-              a == b || (inInternals && sigOf a == sigOf b && sigOf a /= "")
+              a == b || (inInternals && sigOf a == sigOf b && not (null (sigOf a)))
             _ => False
           keepsCallers = all (\r => any (\c => catalogName c == r) (fnCallers fn)) oldCallers in
       if sameBody && keepsCallers then Found (ReplaceFunction fn) else Missing
     _ => Missing
   where
-    createStmtOf : StoredObject -> Lookup String
-    createStmtOf o = findFirst (isPrefixOf "CREATE FUNCTION ") (neToList o.statements)
+    createStmtOf : StoredObject -> Lookup (List Char)
+    createStmtOf o = mapLookup unpack (findFirst (isPrefixOf "CREATE FUNCTION ") (neToList o.statements))
 
-    beforeLang : List Char -> List Char -> String
-    beforeLang _ [] = ""
+    beforeLang : List Char -> List Char -> List Char
+    beforeLang _ [] = []
     beforeLang acc cs@(c :: rest) =
       if isPrefixOf (unpack " LANGUAGE ") cs
-        then pack (reverse acc)
+        then reverse acc
         else beforeLang (c :: acc) rest
 
-    sigOf : String -> String
-    sigOf s = beforeLang [] (unpack s)
+    sigOf : List Char -> List Char
+    sigOf = beforeLang []
 functionAltered _ _ = Missing
 
 -- A column SELECT grant on a reader-schema view whose key and deps match while its statement/drop spelling transitions
@@ -635,8 +629,9 @@ grantAltered _ _ = Missing
 
 -- A user table's key column names extracted from its stored PRIMARY KEY or UNIQUE constraint definition
 -- (empty for temporal/exclusion constraints).
-extractKeyCols : String -> List CatalogName
-extractKeyCols def =
+extractKeyCols : StoredPart -> List CatalogName
+extractKeyCols part =
+  let def = part.definition in
   if isInfixOf "WITHOUT OVERLAPS" def || isInfixOf "EXCLUDE" def
     then []
     else sort (concatMap toCat (quotedIn Nothing (afterOpen (unpack def))))
@@ -646,18 +641,18 @@ extractKeyCols def =
     afterOpen ('(' :: cs) = cs
     afterOpen (_ :: cs) = afterOpen cs
 
-    quotedIn : Maybe (List Char) -> List Char -> List String
+    quotedIn : Maybe (List Char) -> List Char -> List (List Char)
     quotedIn Nothing [] = []
     quotedIn Nothing (')' :: _) = []
     quotedIn Nothing ('"' :: cs) = quotedIn (Just []) cs
     quotedIn Nothing (_ :: cs) = quotedIn Nothing cs
-    quotedIn (Just acc) [] = [pack (reverse acc)]
+    quotedIn (Just acc) [] = [reverse acc]
     quotedIn (Just acc) ('"' :: '"' :: cs) = quotedIn (Just ('"' :: acc)) cs
-    quotedIn (Just acc) ('"' :: cs) = pack (reverse acc) :: quotedIn Nothing cs
+    quotedIn (Just acc) ('"' :: cs) = reverse acc :: quotedIn Nothing cs
     quotedIn (Just acc) (c :: cs) = quotedIn (Just (c :: acc)) cs
 
-    toCat : String -> List CatalogName
-    toCat s = case readCatalogName s of
+    toCat : List Char -> List CatalogName
+    toCat s = case readCatalogName (pack s) of
       Found c => [c]
       Missing => []
 
@@ -814,8 +809,8 @@ record AlterPlan (0 ev : Evidence) where
   alteredTableKeys : List ObjKey
   -- For FK re-binding: (tableKey, dropped key col sets, new covering key col sets, retyped col names).
   droppedTableKeys : List (ObjKey, List (List CatalogName), List (List CatalogName), List CatalogName)
-  usedAttrDrops    : List (QualName, String)
-  usedFills        : List (QualName, String)
+  usedAttrDrops    : List (QualName, CatalogName)
+  usedFills        : List (QualName, CatalogName)
   usedReshapes     : List QualName
   alterRefusals    : List Refusal
 
@@ -974,23 +969,23 @@ planDomainChange postPreHolders goalByKey old@(MkStoredObject k@(TypeRelKey _) K
 planDomainChange _ _ old = { alterRefusals := [changedRefusal old] } emptyAlterPlan
 
 addColumnOnline : MigrationAuth -> QualName -> QualIdent -> StoredObject -> ColumnObj
-               -> (List (DdlChange ev), List (QualName, String), List Refusal)
+               -> (List (DdlChange ev), List (QualName, CatalogName), List Refusal)
 addColumnOnline auth relQual tblName old (StoredColumn cn ty nn Supplied) =
   let colStr = identText cn in
   case findFirst (\f => sameRelation f.relation relQual && f.column == colStr) auth.fills of
     Missing => ([], [], [MkRefusal (InDescription []) (FillRequired (AttrTarget relQual colStr))])
     Found fe => case fillSqlLit ty fe.value of
-      Left expects => ([], [(relQual, colStr)], [MkRefusal (InAuthorization fe.fillAt) (FillTypeMismatch (AttrTarget relQual colStr) expects)])
+      Left expects => ([], [(relQual, catalogName cn)], [MkRefusal (InAuthorization fe.fillAt) (FillTypeMismatch (AttrTarget relQual colStr) expects)])
       Right lit =>
-        ([AddColumn tblName cn ty nn lit (grantsOnColumn tblName cn []), DropDefault tblName cn], [(relQual, colStr)], [])
+        ([AddColumn tblName cn ty nn lit (grantsOnColumn tblName cn []), DropDefault tblName cn], [(relQual, catalogName cn)], [])
 addColumnOnline _ _ _ old _ = ([], [], [changedRefusal old])
 
 dropColumnOnline : MigrationAuth -> QualName -> QualIdent -> ObjKey -> QualCatalog -> StoredObject
                 -> List StoredObject -> TotalMap (QualCatalog, CatalogName) (List StoredObject) -> StoredColumn
-                -> (List (DdlChange ev), List (QualName, String), List Refusal)
+                -> (List (DdlChange ev), List (QualName, CatalogName), List Refusal)
 dropColumnOnline auth relQual tblName k tqCat old keptOnTable newColGrants oc =
   let colStr = catalogText oc.name
-      hasAuth = any (dropsAttr relQual colStr) auth.drops
+      hasAuth = any (dropsAttr relQual oc.name) auth.drops
       keptUsers = filter (keptObjectUsesColumn k tqCat oc.name) keptOnTable
       liveGrants = lookupList (tqCat, oc.name) newColGrants
       keptRef = map (\r => notYet (InDescription []) (DroppingRetainedDependency KTable (keyParts k) r.kind (keyParts r.key))) keptUsers
@@ -999,10 +994,10 @@ dropColumnOnline auth relQual tblName k tqCat old keptOnTable newColGrants oc =
   if not hasAuth
     then ([], [], [MkRefusal (InDescription []) (DropNotAuthorized (MkTarget (AttrTarget relQual colStr)))])
   else if not (null keptRef) || not (null grantRef)
-    then ([], [(relQual, colStr)], keptRef ++ grantRef)
+    then ([], [(relQual, oc.name)], keptRef ++ grantRef)
   else case parseUserColumnIdent oc.name of
-    Found ci => ([DropColumn tblName ci (grantsOnColumn tblName ci [])], [(relQual, colStr)], [])
-    Missing => ([], [(relQual, colStr)], [changedRefusal old])
+    Found ci => ([DropColumn tblName ci (grantsOnColumn tblName ci [])], [(relQual, oc.name)], [])
+    Missing => ([], [(relQual, oc.name)], [changedRefusal old])
 
 -- Classify one changed user KTable across its three modes:
 --   Mode 0: FilledBy derived table whose fill query alone changed -> RefillStored (+ ClearStoredTable if holding a changed domain);
@@ -1045,8 +1040,8 @@ planTableChange auth changedDomainSet ix
                   pkChanged = npk /= opk
                   newCoverSets = keyShapeCols (snd t.primaryKey)
                                    :: concatMap (\c => case c of { UniqueKey _ sh => [keyShapeCols sh]; _ => [] }) t.constraints
-                  droppedUniqueSets = (if pkChanged then [extractKeyCols opk.definition] else [])
-                                        ++ concatMap (\c => case c of { MkStoredConstraint UniqueConstraint p => [extractKeyCols p.definition]; _ => [] }) droppedCons in
+                  droppedUniqueSets = (if pkChanged then [extractKeyCols opk] else [])
+                                        ++ concatMap (\c => case c of { MkStoredConstraint UniqueConstraint p => [extractKeyCols p]; _ => [] }) droppedCons in
               if any (reshapesRel relQual) auth.reshapes
                 -- Mode 2: Guarded Empty-Table Reshape (`--reshape <schema>.<table>`)
                 then

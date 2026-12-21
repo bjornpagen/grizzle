@@ -490,8 +490,8 @@ export const aDenJobLeasesOnlyForItsCallsAndAFrozenInstanceHoldsNoSession = prop
 		kills: [
 			{
 				file: "packages/run/src/lessor.ts",
-				original: "\t\topener.end(client)\n\t}\n\t/**\n\t * One opening.",
-				replacement: "\t}\n\t/**\n\t * One opening.",
+				original: "safeEnd(client)\n\t\t\treturn",
+				replacement: "return",
 				why: "A session whose call ended would stay open: a job would hold it through its outside work, and a frozen instance would hold it."
 			}
 		]
@@ -910,14 +910,14 @@ export const manyRootsAtOnceEndOnceHoldNoIdleSessionAndClaimWithinTheirBound = p
 		kills: [
 			{
 				file: "packages/run/src/lessor.ts",
-				original: "Duration.millis(took + draw * Math.max(0, waited - took))",
-				replacement: "Duration.millis(took + 60_000)",
+				original: "handed(Duration.millis(took + draw * Math.max(0, waited - took)))",
+				replacement: "handed(Duration.millis(took + draw * Math.max(0, waited - took) + 60_000))",
 				why: "A call refused for the budget would pause past any slot's freeing, so a claim would wait past its bound."
 			},
 			{
 				file: "packages/run/src/lessor.ts",
-				original: "\t\topener.end(client)\n\t}\n\t/**\n\t * One opening.",
-				replacement: "\t}\n\t/**\n\t * One opening.",
+				original: "safeEnd(client)\n\t\t\treturn",
+				replacement: "return",
 				why: "A session whose call ended would stay open, idle, past every call's hold."
 			},
 			{

@@ -145,15 +145,17 @@ quoteIdent i = case identQuoting i of
   Bare => identText i
   Quoted => "\"" ++ pack (concatMap (\c => if c == '"' then ['"', '"'] else [c]) (unpack (identText i))) ++ "\""
 
-quoteIdentSuffixed : SqlIdent -> String -> String
-quoteIdentSuffixed i suffix = case identQuoting i of
-  Bare => identText i ++ suffix
-  Quoted => "\"" ++ pack (concatMap (\c => if c == '"' then ['"', '"'] else [c]) (unpack (identText i))) ++ suffix ++ "\""
+quoteIdentSuffixed : SqlIdent -> Bits32 -> String
+quoteIdentSuffixed i n =
+  let suffix = "_" ++ show n in
+  case identQuoting i of
+    Bare => identText i ++ suffix
+    Quoted => "\"" ++ pack (concatMap (\c => if c == '"' then ['"', '"'] else [c]) (unpack (identText i))) ++ suffix ++ "\""
 
 printTarget : AdviceTarget -> String
 printTarget (MkAdviceTarget a Outermost) = quoteIdent a
 printTarget (MkAdviceTarget a (Subplan p)) = quoteIdent a ++ "@" ++ quoteIdent p
-printTarget (MkAdviceTarget a (SubplanNth p n)) = quoteIdent a ++ "@" ++ quoteIdentSuffixed p ("_" ++ show n)
+printTarget (MkAdviceTarget a (SubplanNth p n)) = quoteIdent a ++ "@" ++ quoteIdentSuffixed p n
 
 printQual : QualIdent -> String
 printQual (MkQualIdent s n) = quoteIdent s ++ "." ++ quoteIdent n
@@ -219,16 +221,16 @@ isIdentCont : Char -> Bool
 isIdentCont c = orB (isIdentStart c) (orB (isDigit c) (c == '$'))
 
 -- A quoted identifier's characters ("" is one quote); the empty identifier is refused.
-quoted : List Char -> List Char -> Lookup (String, List Char)
+quoted : List Char -> List Char -> Lookup (List Char, List Char)
 quoted ('"' :: '"' :: rest) acc = quoted rest ('"' :: acc)
 quoted ('"' :: rest) [] = Missing
-quoted ('"' :: rest) acc = Found (pack (reverse acc), rest)
+quoted ('"' :: rest) acc = Found (reverse acc, rest)
 quoted (c :: rest) acc = quoted rest (c :: acc)
 quoted [] _ = Missing
 
-spanWhile : (Char -> Bool) -> List Char -> List Char -> (String, List Char)
-spanWhile p (c :: rest) acc = if p c then spanWhile p rest (c :: acc) else (pack (reverse acc), c :: rest)
-spanWhile _ [] acc = (pack (reverse acc), [])
+spanWhile : (Char -> Bool) -> List Char -> List Char -> (List Char, List Char)
+spanWhile p (c :: rest) acc = if p c then spanWhile p rest (c :: acc) else (reverse acc, c :: rest)
+spanWhile _ [] acc = (reverse acc, [])
 
 -- One scan, fuelled by the input's length: each round consumes at least one character.
 tokenize : List Char -> Lookup (List Tok)
@@ -247,14 +249,14 @@ tokenize cs = go (length cs) cs []
       else if c == '#' then go k rest (THash :: acc)
       else if c == '.' then go k rest (TDot :: acc)
       else if c == '"' then case quoted rest [] of
-        Found (q, rest') => go k rest' (TIdent q :: acc)
+        Found (q, rest') => go k rest' (TIdent (pack q) :: acc)
         Missing => Missing
       else if isDigit c then case spanWhile isDigit rest [c] of
         (n, rest') => case rest' of
-          (d :: _) => if isIdentCont d then Missing else go k rest' (TInt n :: acc)
-          [] => go k rest' (TInt n :: acc)
+          (d :: _) => if isIdentCont d then Missing else go k rest' (TInt (pack n) :: acc)
+          [] => go k rest' (TInt (pack n) :: acc)
       else if isIdentStart c then case spanWhile isIdentCont rest [c] of
-        (w, rest') => go k rest' (TIdent (toLower w) :: acc)
+        (w, rest') => go k rest' (TIdent (toLower (pack w)) :: acc)
       else Missing
 
 ||| An identifier as PostgreSQL resolves it: an unquoted one lowercased, a quoted one as written.

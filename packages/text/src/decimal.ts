@@ -32,9 +32,6 @@ export type DecimalRead =
 	| { readonly tag: "Read"; readonly value: Decimal }
 	| { readonly tag: "Refused"; readonly fault: DecimalFault }
 
-/** The one assertion: a text this module wrote in numeric_out's form is a Decimal. */
-const minted = (text: string): Decimal => text as Decimal
-
 const refused = (fault: DecimalFault): DecimalRead => ({ tag: "Refused", fault })
 
 const isDigit = (c: number): boolean => c >= 0x30 && c <= 0x39
@@ -46,6 +43,39 @@ const digitsEnd = (text: string, at: number): number => {
 		end++
 	}
 	return end
+}
+
+/** The exact form written by numeric_out, including a preserved display scale and unsigned zero. */
+const isPrinted = (text: string): text is Decimal => {
+	const start = text.startsWith("-") ? 1 : 0
+	const end = digitsEnd(text, start)
+	if (end === start || (text[start] === "0" && end > start + 1)) {
+		return false
+	}
+	if (
+		end !== text.length &&
+		(text[end] !== "." || end + 1 === text.length || digitsEnd(text, end + 1) !== text.length)
+	) {
+		return false
+	}
+	if (start === 0) {
+		return true
+	}
+	for (let i = start; i < text.length; i++) {
+		if (text[i] !== "0" && text[i] !== ".") {
+			return true
+		}
+	}
+	return false
+}
+
+class InvalidDecimalOutput extends RangeError {}
+
+const minted = (text: string): Decimal => {
+	if (!isPrinted(text)) {
+		throw new InvalidDecimalOutput("Malformed decimal output")
+	}
+	return text
 }
 
 /**
@@ -62,7 +92,7 @@ const written = (negative: boolean, digits: string, point: number, scale: number
 	if (scale > maxFractionDigits || (!zero && point - first > maxIntegerDigits)) {
 		return refused("numericRange")
 	}
-	// the digits padded with zeros so the point falls among them: before them where it is negative, after where past
+	/** the digits padded with zeros so the point falls among them: before them where it is negative, after where past */
 	const padded =
 		"0".repeat(Math.max(0, -point)) + digits + "0".repeat(Math.max(0, point - digits.length))
 	const at = Math.max(0, point)
@@ -116,8 +146,6 @@ const fromText = (text: string): DecimalRead => {
 		const expNegative = text.startsWith("-", end + 1)
 		const expStart = expNegative || text.startsWith("+", end + 1) ? end + 2 : end + 1
 		const expEnd = digitsEnd(text, expStart)
-		// numeric.c set_var_from_str refuses an exponent past PG_INT32_MAX / 2; past numeric's digits it is out of
-		// range anyway, so its digits are not read beyond what any representable value writes
 		if (expEnd === expStart || expEnd - expStart > 10) {
 			return refused(expEnd === expStart ? "decimalSyntax" : "numericRange")
 		}

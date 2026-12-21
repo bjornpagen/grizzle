@@ -9,7 +9,7 @@ export interface AstNode {
 	readonly end: number
 }
 
-export const isNode = (v: unknown): v is AstNode =>
+const isNode = (v: unknown): v is AstNode =>
 	typeof v === "object" && v !== null && typeof Reflect.get(v, "type") === "string"
 
 export const child = (n: AstNode, k: string): AstNode | undefined => {
@@ -22,7 +22,7 @@ export const childList = (n: AstNode, k: string): ReadonlyArray<AstNode> => {
 	return Array.isArray(v) ? v.filter(isNode) : []
 }
 
-export const textOf = (n: AstNode, k: string): string | undefined => {
+const textOf = (n: AstNode, k: string): string | undefined => {
 	const v: unknown = Reflect.get(n, k)
 	return typeof v === "string" ? v : undefined
 }

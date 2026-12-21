@@ -9,7 +9,7 @@
  */
 import { regex } from "arkregex"
 import { Array as Arr, Effect, FileSystem, Path, String as Str } from "effect"
-import { directoryEntries, repoRoot } from "#test/support/files.ts"
+import { sourceEntries } from "#test/support/files.ts"
 
 /** The documents cited by name, and their paths in the repository. */
 const named: Readonly<Record<string, string>> = {
@@ -47,9 +47,7 @@ const cites = (file: string): boolean =>
 
 /** The cells of citingFiles, minted as a dictionary in its door (test/unit/dev/references.dictionary.ts). */
 export const citingFilesItems = await Effect.forEach(["packages", "test", "docs"], (dir) =>
-	Effect.map(directoryEntries(`${repoRoot}${dir}`), (entries) =>
-		Arr.map(entries, (entry) => `${dir}/${entry}`)
-	)
+	Effect.map(sourceEntries(dir), (entries) => Arr.map(entries, (entry) => `${dir}/${entry}`))
 ).pipe(
 	Effect.map((listed) =>
 		Arr.sort(

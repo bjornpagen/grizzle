@@ -114,7 +114,9 @@ export default toolchain({
 				"Function.dual is an overload in disguise that dispatches on arguments.length on every call, for a data-last form almost nothing calls (owner, 2026-10-26)",
 			preferSchemaTaggedError:
 				"Effect Schema is for types, never runtime validation: errors are Data.TaggedError (owner, 2026-11-04)",
-			unstableApiUsage: "Effect's whole Node platform layer is marked unstable"
+			unstableApiUsage: "Effect's whole Node platform layer is marked unstable",
+			yieldInCallArgument:
+				"Binding the yielded value before passing it to a call changes only the spelling"
 		}
 	},
 	exceptions: [
@@ -148,6 +150,8 @@ export default toolchain({
 		"test/fixtures/consumers/blueprint",
 		"test/fixtures/consumers/qti",
 		"test/fixtures/e2e-v1",
-		"test/fixtures/next-gate/qti"
+		"test/fixtures/next-gate/qti",
+		"test/fixtures/next-checks/checks",
+		"test/fixtures/next-history/history"
 	]
 })

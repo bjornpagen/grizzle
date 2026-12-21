@@ -64,7 +64,10 @@ export const editor = g.principal("editor", Pqd, [], [], [], [], [], [], [], [])
 export const editor_app = g.loginRole("editor_app", Pqd, [editor], 4, 10_000)
 `
 
-const consumer = (query: string, policies: string) => `import * as g from "@bjornpagen/grizzle/schema"
+const consumer = (
+	query: string,
+	policies: string
+) => `import * as g from "@bjornpagen/grizzle/schema"
 import { itemObjectives } from "./publisher.schema.ts"
 
 export const ItemObjectives = g.import("ItemObjectives", { publication: itemObjectives, definition: g.sameBundle }, (p) => [p.item, p.objective], (o) => [o.item, o.objective])
@@ -119,7 +122,9 @@ export const itemObjectivesGrant = g.grant(itemObjectives, [analyst])
 
 /** The statement the generated client module (`*.g.js`) sends that reads Aqd's imports schema, as its text. */
 const clientStatement = (js: string): string => {
-	const before = Option.map(Str.indexOf("__grizzle__Aqd__imports")(js), (at) => Str.slice(0, at)(js))
+	const before = Option.map(Str.indexOf("__grizzle__Aqd__imports")(js), (at) =>
+		Str.slice(0, at)(js)
+	)
 	const start = Option.flatMap(before, (head) => Str.lastIndexOf('"SELECT')(head))
 	if (Option.isNone(start)) {
 		return assert.fail("no generated statement reads Aqd's imports")
@@ -163,10 +168,17 @@ export const aDerivedRelationOverAnImportReadsTheBarrierView = property.exhaust(
 							yield* fs.writeFileString(`${dir}/grants.schema.ts`, grants)
 							const run = (argv: ReadonlyArray<string>) =>
 								grizzle(checkoutRoot, dir, argv, clone.member, clone.name, asSuperuser)
-							const lines = (r: { readonly lines: ReadonlyArray<string> }) => Arr.join(r.lines, "; ")
+							const lines = (r: { readonly lines: ReadonlyArray<string> }) =>
+								Arr.join(r.lines, "; ")
 							const generated = yield* run(["generate", "grizzle.config.ts"])
-							assert.equal(generated.status, 0, `a derived relation over an import generates: ${lines(generated)}`)
-							const statement = clientStatement(yield* fs.readFileString(`${dir}/consumer.schema.g.js`))
+							assert.equal(
+								generated.status,
+								0,
+								`a derived relation over an import generates: ${lines(generated)}`
+							)
+							const statement = clientStatement(
+								yield* fs.readFileString(`${dir}/consumer.schema.g.js`)
+							)
 							assert.equal(
 								Str.includes("LearnerObjective")(statement),
 								false,
@@ -204,10 +216,17 @@ export const aDerivedRelationOverAnImportReadsTheBarrierView = property.exhaust(
 									Effect.promise(() =>
 										client
 											.query(`SET ROLE "r__Aqd__analyst"`)
-											.then(() => client.query({ text: statement, values: [3, 3], rowMode: "array" }))
+											.then(() =>
+												client.query({ text: statement, values: [3, 3], rowMode: "array" })
+											)
 											.then(
-												(r) => Arr.map(r.rows, (row: ReadonlyArray<unknown>) => Arr.join(Arr.map(row, String), "|")),
-												(e: unknown) => [e instanceof Pg.DatabaseError ? String(e.code) : "no server error"]
+												(r) =>
+													Arr.map(r.rows, (row: ReadonlyArray<unknown>) =>
+														Arr.join(Arr.map(row, String), "|")
+													),
+												(e: unknown) => [
+													e instanceof Pg.DatabaseError ? String(e.code) : "no server error"
+												]
 											)
 									),
 								(client) => Effect.promise(() => client.end())
@@ -229,7 +248,8 @@ export const aDerivedRelationOverAnImportReadsTheBarrierView = property.exhaust(
 		kills: [
 			{
 				file: "compiler/src/Grizzle/Check/Program.idr",
-				original: "      DerivedRule _ _ => Done (MkSomeAtom (heading (envOf s) r) (AtomRel (relRef s r)))\n",
+				original:
+					"      DerivedRule _ _ => Done (MkSomeAtom (heading (envOf s) r) (AtomRel (relRef s r)))\n",
 				replacement: "      DerivedRule _ _ => notYet env ReadOfImported\n",
 				why: "A derived relation's rule refuses its read of an import (GZ0090), so the bundle no longer generates."
 			}
@@ -259,7 +279,11 @@ const nodesOf = (n: unknown): ReadonlyArray<Readonly<Record<string, unknown>>> =
 }
 
 /** The scans that reach a relation's rows through an index search, never by reading the relation whole. */
-const indexDriven: ReadonlySet<string> = new Set(["Index Scan", "Index Only Scan", "Bitmap Heap Scan"])
+const indexDriven: ReadonlySet<string> = new Set([
+	"Index Scan",
+	"Index Only Scan",
+	"Bitmap Heap Scan"
+])
 
 /**
  * The items the publisher holds, each with two objectives: enough rows that a whole read of the publisher's relation is
@@ -279,7 +303,9 @@ const publishedItems = 2_000
  * and pushes no join qual into it, so the key reaches the publisher's index only as the fence's own qual.
  */
 export const aJoinBoundImportKeyIsProbedPerRow = property.exhaust(
-	finite((source) => source.draw(element(["Aqd's learner's Answer rows probing Pqd's itemObjectives"]))),
+	finite((source) =>
+		source.draw(element(["Aqd's learner's Answer rows probing Pqd's itemObjectives"]))
+	),
 	{
 		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
 		situations: [],
@@ -308,10 +334,17 @@ export const aJoinBoundImportKeyIsProbedPerRow = property.exhaust(
 							yield* fs.writeFileString(`${dir}/grants.schema.ts`, grants)
 							const run = (argv: ReadonlyArray<string>) =>
 								grizzle(checkoutRoot, dir, argv, clone.member, clone.name, asSuperuser)
-							const lines = (r: { readonly lines: ReadonlyArray<string> }) => Arr.join(r.lines, "; ")
+							const lines = (r: { readonly lines: ReadonlyArray<string> }) =>
+								Arr.join(r.lines, "; ")
 							const generated = yield* run(["generate", "grizzle.config.ts"])
-							assert.equal(generated.status, 0, `a join-bound import key generates: ${lines(generated)}`)
-							const statement = clientStatement(yield* fs.readFileString(`${dir}/consumer.schema.g.js`))
+							assert.equal(
+								generated.status,
+								0,
+								`a join-bound import key generates: ${lines(generated)}`
+							)
+							const statement = clientStatement(
+								yield* fs.readFileString(`${dir}/consumer.schema.g.js`)
+							)
 							const drafted = yield* run(["migrate", "new", "grizzle.config.ts", "init"])
 							assert.equal(drafted.status, 0, `migrate new: ${lines(drafted)}`)
 							const migrated = yield* run(["migrate", "grizzle.config.ts", "--lock-wait", "2"])
@@ -346,7 +379,9 @@ export const aJoinBoundImportKeyIsProbedPerRow = property.exhaust(
 										)
 										const explained: unknown = e.rows[0]
 										return [
-											Arr.map(r.rows, (row: ReadonlyArray<unknown>) => Arr.join(Arr.map(row, String), "|")),
+											Arr.map(r.rows, (row: ReadonlyArray<unknown>) =>
+												Arr.join(Arr.map(row, String), "|")
+											),
 											explained
 										] as const
 									}),
@@ -358,12 +393,20 @@ export const aJoinBoundImportKeyIsProbedPerRow = property.exhaust(
 								`the analyst reads the objectives of learner 3's answered items: ${statement}`
 							)
 							const root = nodesOf(firstOf(firstOf(plan)))[0]?.["Plan"]
-							const onPublisher = Arr.filter(nodesOf(root), (n) => n["Relation Name"] === "ItemObjective")
+							const onPublisher = Arr.filter(
+								nodesOf(root),
+								(n) => n["Relation Name"] === "ItemObjective"
+							)
 							assert.deepEqual(
 								Arr.map(onPublisher, (n) => [
 									indexDriven.has(String(n["Node Type"])),
 									n["Actual Loops"],
-									Arr.reduce(nodesOf(n), 0, (sum, m) => sum + (typeof m["Index Searches"] === "number" ? m["Index Searches"] : 0))
+									Arr.reduce(
+										nodesOf(n),
+										0,
+										(sum, m) =>
+											sum + (typeof m["Index Searches"] === "number" ? m["Index Searches"] : 0)
+									)
 								]),
 								[[true, 2, 2]],
 								`one search of the publisher's key per answered item, never a read of its ${String(publishedItems * 2)} rows: ${JSON.stringify(plan)}`
@@ -441,9 +484,14 @@ export const anImportedBarrierViewReadTwiceIsAdvisedAndProbedPerRow = property.e
 							yield* fs.writeFileString(`${dir}/grants.schema.ts`, grants)
 							const run = (argv: ReadonlyArray<string>) =>
 								grizzle(checkoutRoot, dir, argv, clone.member, clone.name, asSuperuser)
-							const lines = (r: { readonly lines: ReadonlyArray<string> }) => Arr.join(r.lines, "; ")
+							const lines = (r: { readonly lines: ReadonlyArray<string> }) =>
+								Arr.join(r.lines, "; ")
 							const generated = yield* run(["generate", "grizzle.config.ts"])
-							assert.equal(generated.status, 0, `a self-joined import generates: ${lines(generated)}`)
+							assert.equal(
+								generated.status,
+								0,
+								`a self-joined import generates: ${lines(generated)}`
+							)
 							const js = yield* fs.readFileString(`${dir}/consumer.schema.g.js`)
 							const statement = clientStatement(js)
 							const advice = clientAdvice(js)
@@ -476,7 +524,9 @@ export const anImportedBarrierViewReadTwiceIsAdvisedAndProbedPerRow = property.e
 											.query("LOAD 'pg_plan_advice'")
 											.then(() => client.query("BEGIN"))
 											.then(() =>
-												client.query("SELECT set_config('pg_plan_advice.advice', $1, true)", [advice])
+												client.query("SELECT set_config('pg_plan_advice.advice', $1, true)", [
+													advice
+												])
 											)
 											.then(() => client.query('SET LOCAL ROLE "r__Aqd__analyst"'))
 											.then(() =>
@@ -500,16 +550,20 @@ export const anImportedBarrierViewReadTwiceIsAdvisedAndProbedPerRow = property.e
 																		: "other"
 															)
 															.then((denied) =>
-																client.query("ROLLBACK").then(
-																	() =>
-																		[
-																			Arr.map(r.rows, (row: ReadonlyArray<unknown>) =>
-																				Arr.join(Arr.map(row, String), "|")
-																			),
-																			Arr.map(e.rows, (row: ReadonlyArray<unknown>) => String(row[0])),
-																			denied
-																		] as const
-																)
+																client
+																	.query("ROLLBACK")
+																	.then(
+																		() =>
+																			[
+																				Arr.map(r.rows, (row: ReadonlyArray<unknown>) =>
+																					Arr.join(Arr.map(row, String), "|")
+																				),
+																				Arr.map(e.rows, (row: ReadonlyArray<unknown>) =>
+																					String(row[0])
+																				),
+																				denied
+																			] as const
+																	)
 															)
 													)
 											)
@@ -517,7 +571,11 @@ export const anImportedBarrierViewReadTwiceIsAdvisedAndProbedPerRow = property.e
 								(client) => Effect.promise(() => client.end())
 							)
 							assert.deepEqual(answered, ["7|71", "7|72"], `exact self-join rows: ${statement}`)
-							assert.equal(rawDenied, "42501", "consumer role is denied direct SELECT on publisher table")
+							assert.equal(
+								rawDenied,
+								"42501",
+								"consumer role is denied direct SELECT on publisher table"
+							)
 							const joinedExplain = Arr.join(explainLines, "\n")
 							assert.ok(
 								Str.includes("/* matched */")(joinedExplain),

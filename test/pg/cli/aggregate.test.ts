@@ -492,8 +492,8 @@ export const aGroupedReadAnswersItsAggregatesOnPostgres = property.exhaust(
 			},
 			{
 				file: "compiler/src/Grizzle/Plan/Project.idr",
-				original: "          nonEmpty = keyed || needsRows items\n",
-				replacement: "          nonEmpty = keyed\n",
+				original: "nonEmpty = keyed || overParents || groupNeedsRows items",
+				replacement: "nonEmpty = keyed || overParents",
 				why: "A key-less max over no row answers a NULL, which no grizzle value is, instead of no row."
 			},
 			{
@@ -504,20 +504,20 @@ export const aGroupedReadAnswersItsAggregatesOnPostgres = property.exhaust(
 			},
 			{
 				file: "compiler/src/Grizzle/Plan/Project.idr",
-				original: "      groupedBy (OverParents n) ks = n :: ks\n",
-				replacement: "      groupedBy (OverParents n) ks = ks\n",
+				original: "(groupedBy over keys) having",
+				replacement: "(groupedBy OverRows keys) having",
 				why: "A grouped child's groups no longer group by the parent-row number: PostgreSQL refuses its statement (42803), the number being no grouped term."
 			},
 			{
 				file: "compiler/src/Grizzle/Plan/Project.idr",
-				original: "      orderedBy (OverParents n) os = MkOrderItem n SortAsc :: os\n",
-				replacement: "      orderedBy (OverParents n) os = os\n",
+				original: "orderedBy (OverParentsOrdered n) os = MkOrderItem n SortAsc :: os",
+				replacement: "orderedBy (OverParentsOrdered n) os = os",
 				why: "A grouped child's rows are ordered by value alone, the parents' groups interleaved, where the runtime reads each parent's rows in turn."
 			},
 			{
 				file: "compiler/src/Grizzle/Plan/Catalogue.idr",
-				original: "let joined = orderedRootBy (resultOrderBy ch order own) (mkDJoin",
-				replacement: "let joined = orderedRootBy (wholeHeadingKey ch) (mkDJoin",
+				original: "resultOrderBy ch order body",
+				replacement: "wholeHeadingKey ch",
 				why: "A grouped nested child is ordered by its whole heading in label order (count before value), not by its result key."
 			},
 			{

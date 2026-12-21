@@ -43,7 +43,7 @@ interface ConfigAudit {
 const slugOf = (label: string): string => Str.replaceAll("/", "_")(label)
 
 /** One root's import of a reference configuration: what the importer made of it, its compile input's canonical text, and where both are written. */
-export interface ImportedConfig {
+interface ImportedConfig {
 	readonly imported: Imported
 	readonly text: string
 	readonly base: string

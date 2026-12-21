@@ -2198,7 +2198,7 @@ export const callerAs = (
 	})
 
 /** One committed signoff record captured by the elicited-commit fixture. */
-export interface SignoffCommit {
+interface SignoffCommit {
 	readonly id: string
 	readonly note: string
 	readonly approved: boolean
@@ -2206,7 +2206,7 @@ export interface SignoffCommit {
 }
 
 /** One committed zero-field confirmation record captured by the elicited-commit fixture. */
-export interface BareCommit {
+interface BareCommit {
 	readonly id: string
 	readonly label: string
 }
@@ -2425,7 +2425,7 @@ const elicitCall = (
 	)
 
 /** Outcome observed from one elicited-commit case. */
-export interface ElicitCommitAnswer {
+interface ElicitCommitAnswer {
 	readonly status: number
 	readonly json: Json
 	readonly signoffs: ReadonlyArray<SignoffCommit>
@@ -2433,7 +2433,7 @@ export interface ElicitCommitAnswer {
 }
 
 /** One test case of human-entered field merging, validation and upgrade refusal for elicited tools. */
-export interface ElicitCommitCase {
+interface ElicitCommitCase {
 	readonly name: string
 	readonly request: (k: Keys) => Effect.Effect<Request>
 	readonly status: number

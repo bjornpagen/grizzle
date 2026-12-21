@@ -800,7 +800,7 @@ lowerRead cs admitted env root cr pr =
       andThen (preparedFor ms cols (childRoot positions) ps printed) (\prepared =>
       andThen (headingWires env (readIR pr).readAt (map (\a => (a, NoWireFacts)) hd.attributes)) (\out =>
       andThen (childrenOf ms grand) (\kids =>
-      mapOutcome (\others => MkChildSpec (propKey name) card prepared out kids :: others) (childrenOf ms rest))))
+      mapOutcome (\others => MkChildSpec (propKey name.text) card prepared out kids :: others) (childrenOf ms rest))))
 
     -- A page's cursor as the result carries it: each cursor column's output member, a scalar wire.
     cursorWires : List (PropKey, Wire) -> List1 (Attribute (rosterOf (envOf cs))) -> Outcome (List1 (PropKey, ScalarWire))
@@ -2062,7 +2062,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
       andThen (childrenBack k' (drop 1 (map (\(_, v, _) => v) (forget cols))) grand) (\(grandkids, grandShapes, k'') =>
       mapOutcome (\(others, shapes, k''') =>
                     ( MkBackChild (length ps) printed.statement (byPlan printed.advice printed.advised) binds cols grandkids :: others
-                    , MkChildShape (propKey name) card out grandShapes :: shapes, k''' ))
+                    , MkChildShape (propKey name.text) card out grandShapes :: shapes, k''' ))
         (childrenBack k'' parent more))))))
       where
         missing : Outcome a
@@ -2129,7 +2129,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
     rolesMap xs = Done (mapFromList xs)
     -- Each stage's COPY, of the relation input of its parameter.
     copiesOf : (members : List InputMember) -> List (InputStage (rosterOf (envOf cs))) -> List StagingTableCopy -> Outcome (List (CopySpec (length members)))
-    copiesOf ms (i :: is) (c :: cs') = case memberAt ms i.param of
+    copiesOf ms (i :: is) (c :: cs') = case memberAt ms i.param.text of
       Found k => mapOutcome (MkCopySpec c k ::) (copiesOf ms is cs')
       Missing => ice (Missed (LookupMember MParameter (SubjectDecl (writeRef w).path)))
     copiesOf _ [] [] = Done []
@@ -2193,7 +2193,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
       andThen (advisedPass (\s => byPlan s.advice s.advised) pass) $ \advised =>
       andThen (traverseO (gateSqlOf {ar = 0} root cr WriterClaims ir.at) ir.gates) $ \gates =>
       andThen (signatureOf cs (sqlNamesOf root env.codebook) (sentOf (writeParams w)) []) $ \sig =>
-      andThen (case lockStatement rp (writeProgramIx w) ({ inputs := lockInputs stages ++ filter scalarInput sig.inputs } sig) of { Right l => Done l; Left e => Internal e }) $ \lock =>
+      andThen (case lockStatement rp (writeProgramIx w) ({ inputs := map (\(n, input) => (n.text, input)) (lockInputs stages) ++ filter scalarInput sig.inputs } sig) of { Right l => Done l; Left e => Internal e }) $ \lock =>
       andThen (copiesOf members (forget stages.inputs) (forget stages.copies)) $ \copies =>
       andThen (packLoadArgs path layout stages.argsOf) $ \writeArgs =>
       andThen (traverseO (applyOf members gates lock stages.paramsFill stages.params advised writeArgs) calls) $ \applies =>
@@ -3303,7 +3303,7 @@ releasedReadsOf pc = map one (plannedDerivedReads pc)
 importViewsOf : (cs : CheckedSchema) -> BundleImports -> Outcome ImportViews
 importViewsOf cs b =
   let root = schemaRoot (envOf cs) in
-  mapOutcome (MkImportViews (identNameText root) . mapFromList) (traverseO one (filter (\k => contractConsumer k == root) b.contracts))
+  mapOutcome (MkImportViews root . mapFromList) (traverseO one (filter (\k => contractConsumer k == root) b.contracts))
   where
     -- the import's columns, by name, as positions in its heading
     importColumns : ImportContract -> Lookup (List (String, Bits32))
@@ -3355,8 +3355,8 @@ importViewsOf cs b =
                     Missing => ice (Missed (LookupMember MKey (SubjectRelation (declName (envOf ps) rel))))
     one : ImportContract -> Outcome (QualName, ImportBarriers)
     one k = let vs = barrierViews k in
-        mapOutcome (\plan => (contractRelation k, MkImportBarriers (identNameText (contractPublisher k)) (contractPublication k)
-                  (mapFromList (map (\(u ** v) => (identNameText u, barrierViewName v)) vs)) (contractLawView k) plan)) (planOf k)
+        mapOutcome (\plan => (contractRelation k, MkImportBarriers (contractPublisher k) (contractPublication k)
+                  (mapFromList (map (\(u ** v) => (u.identUser, barrierViewName v)) vs)) (contractLawView k) plan)) (planOf k)
 
 ||| The front half of an installation's lowering, each part derived once: its imports' views, its constraint plans,
 ||| storage, access proofs, spelling and planned catalogue, handed to `k`.

@@ -1241,7 +1241,7 @@ readingUnderBindings s eq grants h bs rel =
 public export
 record Pin (0 r : Roster) where
   constructor MkPin
-  pinAttribute : String
+  pinAttribute : AttrName
   pinBound : Bound r
 
 ||| The input columns a guard binds to a claim or constant literal (its predicate's non-emptiness over the checked row
@@ -1260,12 +1260,12 @@ newRowPinsWith eq ins letClaims (MkChange _ th _ _ input guards asg) =
     fromInput : List (Nat, Bound r)
     fromInput = nub (inputClaimsWith eq ins letClaims [] input ++ concatMap (guardClaimsWith eq ins) guards)
 
-    pinsOf : String -> Expr {r} ctx t -> List (Pin r)
+    pinsOf : AttrName -> Expr {r} ctx t -> List (Pin r)
     pinsOf a e = map (\b => MkPin a b) (termBounds eq (stackBound [fromInput]) e)
 
     go : (fs : List (Attribute r)) -> Assignment {r} ctx fs -> List (Pin r)
     go [] AssignNil = []
-    go (f :: fs) (AssignFrom e rest) = pinsOf (attrNameText (attributeName f)) e ++ go fs rest
+    go (f :: fs) (AssignFrom e rest) = pinsOf (attributeName f) e ++ go fs rest
     go (_ :: fs) (AssignFilled rest) = go fs rest
     go (_ :: fs) (AssignStamped _ rest) = go fs rest
     go (_ :: fs) (AssignChecked _ rest) = go fs rest
@@ -1283,10 +1283,10 @@ export
 keyPinsWith : RefinementEq r -> (QualName -> InsertGrant r) -> List (List (Nat, Bound r)) -> (Change r ls) -> List (Pin r)
 keyPinsWith eq ins letClaims c = filter (\p => elem p.pinAttribute keyAttributes) (newRowPinsWith eq ins letClaims c)
   where
-    keyAttributes : List String
+    keyAttributes : List AttrName
     keyAttributes = case relRefKeys (target c) of
       MkNonEmpty pk _ => concatMap (\i => case indexList i (attributes (targetHeading c)) of
-                                            Found a => [attrNameText (attributeName a)]
+                                            Found a => [attributeName a]
                                             Missing => []) (neToList pk)
 
 ||| The pins every stored row a keyed change (a put, an update, a delete) reaches holds: those of its key's attributes,
@@ -1302,7 +1302,7 @@ keyPins eq = keyPinsWith eq (\_ => NoInsert) []
 export
 pinned : List (Pin r) -> (ClaimBinding r) -> Bool
 pinned ps b = null b.folds && any (\p => case p.pinBound of
-  ClaimVal k via => andB (p.pinAttribute == attrNameText b.attribute) (andB (k == b.claim) (via == b.via))
+  ClaimVal k via => andB (p.pinAttribute == b.attribute) (andB (k == b.claim) (via == b.via))
   ConstVal _ _ => False) ps
 
 ||| Whether the pins hold any row binding (claim or constant literal).
@@ -1310,7 +1310,7 @@ export
 pinnedRow : List (Pin r) -> RowBinding r -> Bool
 pinnedRow ps (ByClaim b) = pinned ps b
 pinnedRow ps (ByConst c) = any (\p => case p.pinBound of
-  ConstVal t v => andB (p.pinAttribute == attrNameText c.attribute) (andB (constTyMatch t c.ty) (sameConstLit v c.value))
+  ConstVal t v => andB (p.pinAttribute == c.attribute) (andB (constTyMatch t c.ty) (sameConstLit v c.value))
   ClaimVal _ _ => False) ps
 
 ||| The bindings of a view's rows the pins do not hold: none for every row, or each claim/constant binding unpinned. A

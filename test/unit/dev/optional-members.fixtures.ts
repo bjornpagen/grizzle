@@ -18,7 +18,7 @@ import { regex } from "arkregex"
 import { Array as Arr, Effect, String as Str } from "effect"
 import * as ts from "typescript/ast"
 import { withNativeSyntax } from "#scripts/dev/shared/native-syntax.ts"
-import { directoryEntries, fileText, joinPath, repoRoot } from "#test/support/files.ts"
+import { sourceEntries, fileText, joinPath } from "#test/support/files.ts"
 
 /** A module of a package's source: a TypeScript file under packages/<name>/src, a declaration file apart. */
 const isSource = (file: string): boolean =>
@@ -26,7 +26,7 @@ const isSource = (file: string): boolean =>
 
 /** Every module of a package's source, by its path from the repository's root, sorted. */
 const sourceModules: ReadonlyArray<string> = await Effect.map(
-	directoryEntries(`${repoRoot}packages`),
+	sourceEntries("packages"),
 	(entries) =>
 		Arr.sort(
 			Arr.filter(

@@ -27,9 +27,18 @@ import { canonical } from "@bjornpagen/grizzle-schema/wire"
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
+import { assertThat, isSortedBy, multisetOf } from "@bjornpagen/testing/matcher"
 import { property } from "@bjornpagen/testing/property"
 import { Database, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, FileSystem, Option, Record as Rec, String as Str } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	FileSystem,
+	Option,
+	Order,
+	Record as Rec,
+	String as Str
+} from "effect"
 import {
 	asSuperuser,
 	dropRoles,
@@ -84,7 +93,10 @@ const relationsOf = (shape: Shape): ReadonlyArray<Wide> =>
 const attributesOf = (w: Wide): ReadonlyArray<string> => {
 	const letter = Str.toLowerCase(Str.slice(4)(w))
 	const count = w === "WideD" ? 39 : 40
-	return Arr.map(Arr.range(0, count - 1), (j) => `${letter}${j}`)
+	return Arr.map(
+		Array.from({ length: count }, (_, i) => i),
+		(j) => `${letter}${j}`
+	)
 }
 
 /** Texts holding every character an array or a record literal quotes, and the texts that read as NULL unquoted. */
@@ -101,15 +113,17 @@ const rowsOf = (
 	count: number,
 	tag: Tag
 ): ReadonlyArray<Readonly<Record<string, string>>> =>
-	Arr.map(Arr.range(0, count - 1), (i) =>
-		Rec.fromEntries(
-			Arr.map(attributesOf(w), (a, j): readonly [string, string] => [
-				a,
-				j === 0
-					? `${tag}${i}${quoting[i % quoting.length]}`
-					: (quoting[(i + j) % quoting.length] ?? "")
-			])
-		)
+	Arr.map(
+		Array.from({ length: count }, (_, i) => i),
+		(i) =>
+			Rec.fromEntries(
+				Arr.map(attributesOf(w), (a, j): readonly [string, string] => [
+					a,
+					j === 0
+						? `${tag}${i}${quoting[i % quoting.length]}`
+						: (quoting[(i + j) % quoting.length] ?? "")
+				])
+			)
 	)
 
 /** A plain JSON value, written by JSON.stringify. */
@@ -250,7 +264,7 @@ type Tag = "w" | "n"
 interface RowType {
 	readonly name: string
 	readonly first: string
-	readonly width: string
+	readonly width: number
 	readonly xmin: string
 }
 
@@ -315,17 +329,26 @@ const sequence = (
 									", "
 								)} FROM "${root}"."${w}" WHERE "${Str.toLowerCase(Str.slice(4)(w))}0" LIKE '${tag}%' ORDER BY "${Str.toLowerCase(Str.slice(4)(w))}0" COLLATE "C"`
 							),
-							(stored) =>
-								assert.deepEqual(
+							(stored) => {
+								assertThat(
 									stored,
-									Arr.map(rowsOf(w, count, tag), (r) =>
-										Arr.join(
-											Arr.map(attributesOf(w), (a) => r[a] ?? ""),
-											"|"
+									isSortedBy(
+										Order.make<string>((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)))
+									)
+								)
+								assertThat(
+									stored,
+									multisetOf(
+										Arr.map(rowsOf(w, count, tag), (r) =>
+											Arr.join(
+												Arr.map(attributesOf(w), (a) => r[a] ?? ""),
+												"|"
+											)
 										)
-									).sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))),
+									),
 									`${shape}: ${w} stores every row as sent`
 								)
+							}
 						)
 					)
 				})
@@ -335,8 +358,8 @@ const sequence = (
 					`SELECT t.typname, (SELECT a.attname FROM pg_catalog.pg_attribute AS a WHERE a.attrelid = t.typrelid AND a.attnum = 1), (SELECT count(*) FROM pg_catalog.pg_attribute AS a WHERE a.attrelid = t.typrelid AND a.attnum > 0 AND NOT a.attisdropped), t.xmin FROM pg_catalog.pg_type AS t JOIN pg_catalog.pg_namespace AS n ON n.oid = t.typnamespace WHERE n.nspname LIKE '%${root}%' AND t.typtype = 'c' AND t.typname LIKE 't\\_\\_%' ORDER BY 2, 3`
 				),
 				Arr.map((line): RowType => {
-					const [name = "", first = "", width = "", xmin = ""] = Str.split("|")(line)
-					return { name, first, width, xmin }
+					const [name, first = "", width = "", xmin = ""] = Str.split("|")(line)
+					return { name, first, width: Number(width), xmin }
 				})
 			)
 			/** The installation's write functions: each one's arity and creating transaction. */
@@ -346,14 +369,13 @@ const sequence = (
 			/** The one row type leading with `first` of `width` columns. */
 			const typeOf = (types: ReadonlyArray<RowType>, first: string, width: number): RowType =>
 				Option.getOrElse(
-					Arr.findFirst(types, (t) => t.first === first && t.width === String(width)),
+					Arr.findFirst(types, (t) => t.first === first && t.width === width),
 					() => assert.fail(`no row type ${first}:${width}: ${JSON.stringify(types)}`)
 				)
 			const firsts = (types: ReadonlyArray<RowType>) =>
 				Arr.map(types, (t) => `${t.first}:${t.width}`)
 			const takesThree = (fns: ReadonlyArray<string>) => Arr.filter(fns, Str.startsWith("3|"))
 
-			// 1: addWide installed and called: one row type an input, three parameters
 			yield* applied("wide", "init")
 			yield* called("wide", "w")
 			const wide = yield* rowTypes
@@ -365,8 +387,6 @@ const sequence = (
 			const wideFns = takesThree(yield* writeFunctions)
 			assert.equal(wideFns.length, 1, "addWide's function takes one parameter a relation input")
 
-			// 2: addWide dropped from the description: the committed generation's bindings still serve beside the new
-			// one (Migrate.Draft's RunsBeside), so its function stands and every row type it takes stands as it was
 			yield* applied("without", "without")
 			assert.deepEqual(
 				takesThree(yield* writeFunctions),
@@ -379,7 +399,6 @@ const sequence = (
 				"a row type stands while a function installed takes it"
 			)
 
-			// 3: addWide again: its row types are the same names (a row type is named by its heading)
 			yield* applied("wide", "again")
 			const again = yield* rowTypes
 			assert.deepEqual(
@@ -388,8 +407,6 @@ const sequence = (
 				"a row type's name is its heading's, whatever installed it"
 			)
 
-			// 4: addWide narrowed, WideD's input in WideA's place: its row type is a new name, created in its new function's
-			// transaction; WideA's stands beside it while the generation before serves
 			yield* applied("narrowed", "narrowed")
 			const narrowed = yield* rowTypes
 			assert.deepEqual(

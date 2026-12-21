@@ -91,7 +91,7 @@ export const grantPayload = (
  * base64url segments) or a Clerk OAuth access token (opaque, `oat_` and its body). Each kind has its one verifier
  * (sessionDecode, grantPayload); nothing else is a credential.
  */
-export type Credential =
+type Credential =
 	| { readonly kind: "session"; readonly token: string }
 	| { readonly kind: "grant"; readonly token: string }
 

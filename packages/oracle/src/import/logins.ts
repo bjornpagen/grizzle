@@ -320,9 +320,7 @@ export const nameLogins = (
 		const workloads = listAt(entry, "workloads")
 		for (const [ri, role] of listAt(at(entry, "login"), "roles").entries()) {
 			const roleName = textAt(role, "name")
-			// A principal is its v1 role, by the role's own name: a login's name prefixed would repeat what the role's name
-			// already says (analytics_authoring_analytics_authoring_writer) and push its generated roles, r__ and w__ under
-			// the installation, past PostgreSQL's 63 bytes. A role two logins name is one name taken twice, a gap.
+			/** A principal is its v1 role, by the role's own name: a login's name prefixed would repeat what the role's name already says (analytics_authoring_analytics_authoring_writer) and push its generated roles, r__ and w__ under the installation, past PostgreSQL's 63 bytes. A role two logins name is one name taken twice, a gap. */
 			const principal = roleName
 			if (!take(within(top, `principal ${principal}`), principal)) {
 				continue
@@ -555,7 +553,6 @@ export const importLogins = (
 										translated.gates,
 										(a, b) => canonicalText(a) === canonicalText(b)
 									),
-									// v1 declared no scan: Next refuses a whole read until its author binds a key or declares it
 									scans: [],
 									premise: { kind: "none" }
 								},

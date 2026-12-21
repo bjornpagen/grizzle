@@ -19,7 +19,7 @@ import Grizzle.Base.Bytes
 %default total
 
 ||| An object, its members sorted by name (the names of one node are distinct ASCII constants).
-obj : List (String, Json) -> Json
+obj : List JsonMember -> Json
 obj ms = JObject (sortBy (\a, b => compareNames (fst a) (fst b)) ms)
 
 str : String -> Json
@@ -112,7 +112,7 @@ mutual
   objectCount (JArray js) = elementObjects js
   objectCount _ = Z
 
-  memberObjects : List (String, Json) -> Nat
+  memberObjects : List JsonMember -> Nat
   memberObjects [] = Z
   memberObjects ((_, j) :: ms) = objectCount j + memberObjects ms
 
@@ -210,7 +210,7 @@ mutual
   walk parent _ _ rs = (Z, map (\(n, path) => (n, if null path then parent else Missing)) rs)
 
   ||| Members in canonical order (by name) against requests sorted by the member they enter: one merge.
-  walkMembers : Lookup Position -> Nat -> List (String, Json) -> List Pending -> (Nat, List (Nat, Lookup Position))
+  walkMembers : Lookup Position -> Nat -> List JsonMember -> List Pending -> (Nat, List (Nat, Lookup Position))
   walkMembers _ _ ms [] = (memberObjects ms, [])
   walkMembers _ _ [] qs = (Z, map missing qs)
   walkMembers parent at ((k, j) :: ms) qs =

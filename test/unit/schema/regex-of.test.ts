@@ -95,10 +95,8 @@ export const aComputedSourceIsThePatternItsLiteralIs = property.exhaust(
 		kills: [
 			{
 				file: "packages/schema/src/index.ts",
-				original:
-					'export const regexOf = (source: string): Pattern<string> => patternOf(source, ["u"])',
-				replacement:
-					'export const regexOf = (source: string): Pattern<string> => patternOf(source, ["s", "u"])',
+				original: 'patternOf(source, ["u"], here())',
+				replacement: 'patternOf(source, ["s", "u"], here())',
 				why: "A computed source is read dot-all, another pattern than its literal's."
 			},
 			{

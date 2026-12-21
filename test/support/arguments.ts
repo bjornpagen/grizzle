@@ -5,7 +5,7 @@ import { assert } from "@bjornpagen/testing/assert"
  * arity through Reflect.apply, never a list of unbounded length on the call stack. Ten is the most parameters a function
  * of the schema surface takes (g.principal's); a longer call is the test's own mistake, refused where it is made.
  */
-export type Arguments =
+type Arguments =
 	| readonly []
 	| readonly [unknown]
 	| readonly [unknown, unknown]

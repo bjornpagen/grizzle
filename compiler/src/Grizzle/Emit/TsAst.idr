@@ -295,10 +295,13 @@ tsString s = "\"" ++ pack (concatMap esc (unpack s)) ++ "\""
     esc c = if ord c < 32 || ord c == 0x2028 || ord c == 0x2029 then '\\' :: 'u' :: hexOf (ord c) else [c]
 
 -- A key in a type or a member: bare, or quoted.
-printKey : PropKey -> String
-printKey ProtoKey = "__proto__"
-printKey (BareKey s _) = s
-printKey (QuotedKey s _) = tsString s
+data KeyUse = TypeField | ObjectProperty
+
+printKey : KeyUse -> PropKey -> String
+printKey TypeField ProtoKey = "__proto__"
+printKey ObjectProperty ProtoKey = "[\"__proto__\"]"
+printKey _ (BareKey s _) = s
+printKey _ (QuotedKey s _) = tsString s
 
 -- `R.a.b`: a path under an import's alias.
 printRef : Import -> List String -> String
@@ -344,11 +347,7 @@ mutual
 
   printFields : List TsField -> List String
   printFields [] = []
-  printFields (MkTsField k t :: fs) = ("readonly " ++ printKey k ++ ": " ++ printType t) :: printFields fs
-
-kitName : KitUse -> String
-kitName UsesKit    = "c"
-kitName IgnoresKit = "_c"
+  printFields (MkTsField k t :: fs) = ("readonly " ++ printKey TypeField k ++ ": " ++ printType t) :: printFields fs
 
 -- An expression whose text starts with `{`: an object, or a member read or call on one.
 startsWithBrace : TsExpr -> Bool
@@ -357,11 +356,6 @@ startsWithBrace (EProp e _) = startsWithBrace e
 startsWithBrace (EMap e _) = startsWithBrace e
 startsWithBrace (EConcat e _) = startsWithBrace e
 startsWithBrace _ = False
-
--- An object literal's key: `__proto__` as a computed key, so it defines an own property, not the prototype.
-memberKey : PropKey -> String
-memberKey ProtoKey = "[\"__proto__\"]"
-memberKey k = printKey k
 
 mutual
   export
@@ -384,7 +378,7 @@ mutual
   printExpr t (EConcat e f) = receiver t e ++ ".concat(" ++ printExpr t f ++ ")"
   printExpr t (EArrow ps body) = "(" ++ commaSep (map tsNameText ps) ++ ") => " ++ arrowBody t body
   printExpr t (EKitArrow before use after body) =
-    "(" ++ commaSep (map tsNameText before ++ [kitName use] ++ map tsNameText after) ++ ") => " ++ arrowBody t body
+    "(" ++ commaSep (map tsNameText before ++ [case use of { UsesKit => "c"; IgnoresKit => "_c" }] ++ map tsNameText after) ++ ") => " ++ arrowBody t body
   printExpr Js (EGuard _) = "(_t) => true"
   printExpr _ (EGuard ty) = "(_t: unknown): _t is " ++ printType ty ++ " => true"
   printExpr t (EParams items) = "[" ++ commaSep (printItems t items) ++ "]"
@@ -419,7 +413,7 @@ mutual
 
   printMembers : TsTarget -> List (PropKey, TsExpr) -> List String
   printMembers _ [] = []
-  printMembers t ((k, v) :: rest) = (memberKey k ++ ": " ++ printExpr t v) :: printMembers t rest
+  printMembers t ((k, v) :: rest) = (printKey ObjectProperty k ++ ": " ++ printExpr t v) :: printMembers t rest
 
 -- An interface with no member is the empty record (`{}` would admit any non-null value).
 export
