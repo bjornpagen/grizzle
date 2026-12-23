@@ -147,8 +147,9 @@ opKindOf (ReplaceFunction _)            = ReplaceFunction
 opKindOf (ReplaceGrant g)               = grantKind g
 opKindOf (RevokeExecute _ _)            = RevokeOnFunction
 opKindOf (AlterPolicy _)                = AlterPolicy
-opKindOf (AlterDomainAddNotValid _ _)   = AddDomainCheck NotValid
-opKindOf (AlterDomainValidate _ _)      = ValidateDomainCheck
+opKindOf (AlterDomainAddNotValid _ _)     = AddDomainCheck NotValid
+opKindOf (AlterDomainValidate _ _)        = ValidateDomainCheck
+opKindOf (AlterDomainValidateWidened _ _) = ValidateDomainCheck
 opKindOf (AlterDomainValidateEmpty _ _ _) = ValidateDomainCheck
 opKindOf (AlterDomainDropCheck _ _)     = DropDomainCheck
 opKindOf (ReshapeEmptyTable _ _)        = CreateTable
@@ -281,8 +282,9 @@ subjectsOf (ReplaceGrant g)             = grantTables (grantKeyOf g)
 subjectsOf (RevokeExecute _ _)          = []
 subjectsOf (AlterPolicy p@(MkRlsPolicyObj _ t _ _ _ _ _)) =
   (Target, typeRelKey t) :: map (\k => (Source, k)) (reads (typeRelKey t) (DbRlsPolicy {ev} p))
-subjectsOf (AlterDomainAddNotValid _ _) = []
-subjectsOf (AlterDomainValidate _ _)    = []
+subjectsOf (AlterDomainAddNotValid _ _)     = []
+subjectsOf (AlterDomainValidate _ _)        = []
+subjectsOf (AlterDomainValidateWidened _ _) = []
 subjectsOf (AlterDomainValidateEmpty _ _ _) = []
 subjectsOf (AlterDomainDropCheck _ _)   = []
 subjectsOf (ReshapeEmptyTable _ t)      = on t.name
@@ -554,6 +556,8 @@ stateSubjects p (CallProgram _ _ _ ws _) =
   map (\fk => (Source, fk.target)) (filter (\fk => any (== fk.own) written) p.liveFks)
 stateSubjects p (AlterDomainValidate d _) =
   map (\h => (TablesUsingDomain, h)) (tablesHoldingDomain (typeRelKey d) p.domainHolders)
+stateSubjects p (AlterDomainValidateWidened d _) =
+  map (\h => (TablesUsingDomain, h)) (tablesHoldingDomain (typeRelKey d) p.domainHolders)
 stateSubjects p (AlterDomainValidateEmpty d _ _) =
   map (\h => (TablesUsingDomain, h)) (tablesHoldingDomain (typeRelKey d) p.domainHolders)
 stateSubjects _ _ = []
@@ -640,6 +644,9 @@ data Unsafety : Type where
   ValidatesUnadded    : DdlOpKind -> Unsafety
   ||| A constraint the plan adds NOT VALID and never validates: a later plan would read it as valid.
   LeftNotValid        : DdlOpKind -> Unsafety
+  ||| A live-data empty-table guard (`GZ010`) scheduled after an earlier transaction or `-- grizzle: no-transaction`
+  ||| statement already committed, so a refusal on populated tables would leave the folder half-applied.
+  GuardAfterNonAtomicCommit : DdlOpKind -> Unsafety
 
 public export
 requiredSubject : DdlOpKind -> LockSubject -> Bool
@@ -697,8 +704,8 @@ effectiveEffect _ _ _ e = e
 
 ||| One effect of a statement's row over the tables it falls on.
 public export
-effectVerdict : DomainHolders -> List ObjKey -> List (ObjKey, CreatedState) -> DdlOpKind -> List (LockSubject, ObjKey) -> Effect -> Verdict
-effectVerdict dh guardedEmpty created k ts e =
+effectVerdict : DomainHolders -> Bool -> List ObjKey -> List (ObjKey, CreatedState) -> DdlOpKind -> List (LockSubject, ObjKey) -> Effect -> Verdict
+effectVerdict dh widenedDomain guardedEmpty created k ts e =
   let eff' = effectiveEffect created k ts e in
   case eff'.subject of
     TablesUsingDomain => case dh of
@@ -706,7 +713,12 @@ effectVerdict dh guardedEmpty created k ts e =
       KnownHolders _ _ _ _ =>
         foldr (\st, v =>
           let effOn = case st of
-                ExistingTable t => if any (== t) guardedEmpty then { mode := AccessExclusive, cost := CatalogOnly } eff' else eff'
+                ExistingTable t =>
+                  if any (== t) guardedEmpty
+                    then { mode := AccessExclusive, cost := CatalogOnly } eff'
+                    else if widenedDomain
+                      then { cost := CatalogOnly } eff'
+                      else eff'
                 _ => eff' in
           alongside (onTable k effOn st) v) (MkVerdict [] quiet) (subjectTables created ts TablesUsingDomain)
     s => alongside (MkVerdict (if requiredSubject k s && null (tablesFor s ts) then [SubjectNotNamed k s] else []) quiet)
@@ -739,8 +751,9 @@ statementVerdict : List (ObjKey, CreatedState) -> Prefix -> DdlChange ev -> Verd
 statementVerdict created p c =
   let k = opKindOf c
       row = axiomOf k
+      widenedDomain = case c of { AlterDomainValidateWidened _ _ => True; _ => False }
       guardedEmpty = case c of { AlterDomainValidateEmpty _ _ hs => map typeRelKey hs; _ => [] }
-      effects = foldr (\e, v => alongside (effectVerdict p.domainHolders guardedEmpty created k (allSubjects p c) e) v) (MkVerdict [] quiet) row.effects in
+      effects = foldr (\e, v => alongside (effectVerdict p.domainHolders widenedDomain guardedEmpty created k (allSubjects p c) e) v) (MkVerdict [] quiet) row.effects in
   alongside effects (MkVerdict (map (PreconditionNotHeld k) (filter (not . holds p c) row.preconditions) ++ dropsLiveFk p c) quiet)
 
 -- Transactions and the plan
@@ -853,6 +866,7 @@ changeTxMode (RevokeExecute _ _) = ChangeInTx Refl
 changeTxMode (AlterPolicy _) = ChangeInTx Refl
 changeTxMode (AlterDomainAddNotValid _ _) = ChangeInTx Refl
 changeTxMode (AlterDomainValidate _ _) = ChangeInTx Refl
+changeTxMode (AlterDomainValidateWidened _ _) = ChangeInTx Refl
 changeTxMode (AlterDomainValidateEmpty _ _ _) = ChangeInTx Refl
 changeTxMode (AlterDomainDropCheck _ _) = ChangeInTx Refl
 changeTxMode (ReshapeEmptyTable _ _) = ChangeInTx Refl
@@ -992,6 +1006,7 @@ public export
 validates : DdlChange ev -> List Pending
 validates (ValidateConstraint a) = [PendingOnTable a]
 validates (AlterDomainValidate d n) = [PendingOnDomain d n]
+validates (AlterDomainValidateWidened d n) = [PendingOnDomain d n]
 validates (AlterDomainValidateEmpty d n _) = [PendingOnDomain d n]
 validates _ = []
 
@@ -1013,13 +1028,48 @@ public export
 validationFailures : List (Transaction ev) -> List Unsafety
 validationFailures = validationWalk []
 
+||| Tables cleared by `ClearStoredTable` within a transaction (so their emptiness is established by this migration
+||| itself, rather than being an unproved assumption over live user rows).
+clearedByChange : DdlChange ev -> List ObjKey
+clearedByChange (ClearStoredTable t _) = [typeRelKey t]
+clearedByChange _ = []
+
+||| Whether a change carries a live-data empty-table guard (`GZ010`) that can fail on populated live tables not
+||| already cleared by an earlier `ClearStoredTable` in the same migration.
+public export
+isUnclearLiveDataGuard : List ObjKey -> DdlChange ev -> Bool
+isUnclearLiveDataGuard cleared (AlterDomainValidateEmpty _ _ hs@(_ :: _)) =
+  any (\h => not (any (== typeRelKey h) cleared)) hs
+isUnclearLiveDataGuard _ (ReshapeEmptyTable _ _) = True
+isUnclearLiveDataGuard _ (ClearStoredTable _ (_ :: _)) = True
+isUnclearLiveDataGuard _ _ = False
+
+||| No live-data empty-table guard (`GZ010`) may execute after an earlier transaction or `-- grizzle: no-transaction`
+||| statement has already committed, so a refusal on populated live tables can never leave a folder half-applied.
+public export
+guardOrderWalk : (hasPriorCommit : Bool) -> (cleared : List ObjKey) -> List (Transaction ev) -> List Unsafety
+guardOrderWalk _ _ [] = []
+guardOrderWalk hasPriorCommit cleared (t :: ts) =
+  let cs = changesOf t
+      bad = if hasPriorCommit
+              then map (GuardAfterNonAtomicCommit . opKindOf) (filter (isUnclearLiveDataGuard cleared) cs)
+              else []
+      cleared' = cleared ++ concatMap clearedByChange cs in
+  bad ++ guardOrderWalk True cleared' ts
+
+public export
+guardOrderFailures : List (Transaction ev) -> List Unsafety
+guardOrderFailures = guardOrderWalk False []
+
 ||| The proof term that a plan passes the gate: no lock or precondition failure given the previous
-||| snapshot's foreign keys and the domains, and every NOT VALID constraint validated in a later transaction of it.
+||| snapshot's foreign keys and the domains, every NOT VALID constraint validated in a later transaction of it,
+||| and no live-data empty-table guard scheduled after a non-atomic pre-final commit.
 ||| Its constructor is private: `decidePlan` is the one way to make it, under the erased DDL axiom.
 export
 data PlanSafe : (previousForeignKeys : List StoredObject) -> (domains : List ObjKey) -> (holders : DomainHolders)
              -> List (Transaction ev) -> Type where
-  MkPlanSafe : (0 table : Holds AxDdlLockTable) -> (0 safe : planFailuresWith fks ds dh txs ++ validationFailures txs = [])
+  MkPlanSafe : (0 table : Holds AxDdlLockTable)
+            -> (0 safe : planFailuresWith fks ds dh txs ++ validationFailures txs ++ guardOrderFailures txs = [])
             -> PlanSafe fks ds dh txs
 
 public export
@@ -1032,6 +1082,6 @@ data PlanDecision : (previousForeignKeys : List StoredObject) -> (domains : List
 export
 decidePlan : (0 table : Holds AxDdlLockTable) -> (fks : List StoredObject) -> (ds : List ObjKey)
           -> (dh : DomainHolders) -> (txs : List (Transaction ev)) -> PlanDecision fks ds dh txs
-decidePlan table fks ds dh txs with (planFailuresWith fks ds dh txs ++ validationFailures txs) proof p
+decidePlan table fks ds dh txs with (planFailuresWith fks ds dh txs ++ validationFailures txs ++ guardOrderFailures txs) proof p
   _ | []        = PlanPasses (MkPlanSafe table p)
   _ | (f :: fs) = PlanFails (MkNonEmpty f fs)

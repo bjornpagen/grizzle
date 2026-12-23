@@ -15,14 +15,17 @@ import { array, boolean, element, finite, type Gen, int } from "@bjornpagen/test
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import {
+	emptyGuardTablesInSql,
 	newTransactionHeader,
 	noTransactionHeader,
 	parseAddForeignKeyNotValid,
 	parseConcurrentIndexCreate,
 	parsePreFinalDdl,
-	partitionOnlineFiles
+	partitionOnlineFiles,
+	verifyOnlineFolderResumable
 } from "#cli/apply.ts"
 import { parseCommand } from "#cli/command.ts"
+import { OnlineFolderUnresumable } from "#cli/errors.ts"
 
 const identAlphabet = ["a", "b", "c", "X", "Z", "0", "9", "_", "$", '"'] as const
 
@@ -845,3 +848,165 @@ export const migrateNewReshapeFlagParsesAndValidates = property.exhaust(reshapeF
 		}
 	]
 })
+
+const resumabilityCases = [
+	"resumable-domain-and-type",
+	"unresumable-pre-final-sql",
+	"post-commit-empty-guard-refused",
+	"cleared-table-empty-guard-allowed",
+	"invalid-no-tx-file-refused",
+	"single-tx-folder-exempt"
+] as const
+
+type ResumabilityCase = (typeof resumabilityCases)[number]
+const resumabilityBox = finite<ResumabilityCase>((source) =>
+	source.draw(element(resumabilityCases))
+)
+
+/**
+ * Proves `parsePreFinalDdl` recognizes `CREATE DOMAIN` and `CREATE TYPE` and `verifyOnlineFolderResumable` enforces
+ * the closed resumable pre-final DDL invariant (`GZ0934` `OnlineFolderUnresumable`) plus post-commit `GZ010` refusal.
+ */
+export const onlineFolderResumabilityVerifierEnforcesClosedPreFinalSet = property.exhaust(
+	resumabilityBox,
+	{
+		needs: {},
+		situations: [...resumabilityCases] satisfies ReadonlyArray<Reached<ResumabilityCase>>,
+		check: (_, c: Case<ResumabilityCase>) => (mode) =>
+			Effect.gen(function* () {
+				c.note(mode)
+				if (mode === "resumable-domain-and-type") {
+					const domSql =
+						'CREATE DOMAIN "Facts"."NoticeReadState" AS int2 NOT NULL CONSTRAINT "enum_chk" CHECK (VALUE = ANY (ARRAY[0, 1]::int2[]));'
+					const typSql = 'CREATE TYPE "Internal"."PairRow" AS (c0 int8, c1 timestamptz);'
+					assert.deepEqual(parsePreFinalDdl(domSql), {
+						kind: "createDomain",
+						domainSchema: "Facts",
+						domainName: "NoticeReadState",
+						asClause:
+							'int2 NOT NULL CONSTRAINT "enum_chk" CHECK (VALUE = ANY (ARRAY[0, 1]::int2[]))'
+					})
+					assert.deepEqual(parsePreFinalDdl(typSql), {
+						kind: "createCompositeType",
+						typeSchema: "Internal",
+						typeName: "PairRow",
+						asClause: "(c0 int8, c1 timestamptz)"
+					})
+					yield* verifyOnlineFolderResumable("migrations/App/10_test", [
+						{
+							file: "001.sql",
+							text: "CREATE SCHEMA IF NOT EXISTS ext_schema;\nGRANT USAGE ON SCHEMA ext_schema TO PUBLIC;\nCREATE EXTENSION IF NOT EXISTS btree_gist SCHEMA ext_schema;"
+						},
+						{ file: "002.sql", text: domSql },
+						{ file: "003.sql", text: typSql },
+						{
+							file: "004.sql",
+							text: 'ALTER DOMAIN "Flows"."Kind" DROP CONSTRAINT "enum_chk";'
+						},
+						{
+							file: "005.sql",
+							text: 'ALTER DOMAIN "Flows"."Kind" ADD CONSTRAINT "enum_chk" CHECK (VALUE = ANY (ARRAY[0, 1, 2]::int2[])) NOT VALID;'
+						},
+						{
+							file: "006.sql",
+							text: `${noTransactionHeader}CREATE INDEX CONCURRENTLY "t_idx" ON "Facts"."T" USING btree ("a");`
+						},
+						{
+							file: "007.sql",
+							text: 'ALTER DOMAIN "Flows"."Kind" VALIDATE CONSTRAINT "enum_chk";'
+						}
+					])
+					return
+				}
+				if (mode === "unresumable-pre-final-sql") {
+					const res = yield* Effect.result(
+						verifyOnlineFolderResumable("migrations/App/10_bad", [
+							{ file: "001.sql", text: 'SELECT 1 FROM "Facts"."Spec";' },
+							{
+								file: "002.sql",
+								text: `${noTransactionHeader}CREATE INDEX CONCURRENTLY "t_idx" ON "Facts"."T" USING btree ("a");`
+							}
+						])
+					)
+					if (res._tag !== "Failure") {
+						assert.fail("expected unresumable pre-final SQL to fail")
+					}
+					assert.ok(res.failure.reason instanceof OnlineFolderUnresumable)
+					assert.equal(res.failure.reason.at, "migrations/App/10_bad/001.sql")
+					return
+				}
+				if (mode === "post-commit-empty-guard-refused") {
+					const guardSql =
+						'DO LANGUAGE plpgsql E\'BEGIN LOCK TABLE "Flows"."NotifyGroup" IN ACCESS EXCLUSIVE MODE; IF EXISTS (SELECT 1 FROM "Flows"."NotifyGroup" LIMIT 1) THEN RAISE EXCEPTION USING ERRCODE = \'\'GZ010\'\', MESSAGE = E\'\'table "Flows"."NotifyGroup" is not empty: empty-table reshape refused\'\'; END IF; END;\';\nALTER DOMAIN "Flows"."NotifyGroupKind" VALIDATE CONSTRAINT "enum_chk";'
+					assert.deepEqual(emptyGuardTablesInSql(guardSql), [
+						{ schema: "Flows", name: "NotifyGroup" }
+					])
+					const res = yield* Effect.result(
+						verifyOnlineFolderResumable("migrations/App/10_guard", [
+							{
+								file: "001.sql",
+								text: 'ALTER DOMAIN "Flows"."NotifyGroupKind" DROP CONSTRAINT "enum_chk";'
+							},
+							{
+								file: "002.sql",
+								text: `${noTransactionHeader}CREATE INDEX CONCURRENTLY "t_idx" ON "Facts"."T" USING btree ("a");`
+							},
+							{ file: "003.sql", text: guardSql }
+						])
+					)
+					if (res._tag !== "Failure") {
+						assert.fail("expected post-commit GZ010 guard to fail")
+					}
+					assert.ok(res.failure.reason instanceof OnlineFolderUnresumable)
+					assert.equal(res.failure.reason.at, "migrations/App/10_guard/003.sql")
+					return
+				}
+				if (mode === "cleared-table-empty-guard-allowed") {
+					const guardSql =
+						'DO LANGUAGE plpgsql E\'BEGIN LOCK TABLE "TblAlt"."Seed" IN ACCESS EXCLUSIVE MODE; IF EXISTS (SELECT 1 FROM "TblAlt"."Seed" LIMIT 1) THEN RAISE EXCEPTION USING ERRCODE = \'\'GZ010\'\', MESSAGE = E\'\'table "TblAlt"."Seed" is not empty: empty-table reshape refused\'\'; END IF; END;\';\nALTER DOMAIN "TblAlt"."KindDom" VALIDATE CONSTRAINT "enum_chk";'
+					yield* verifyOnlineFolderResumable("migrations/TblAlt/2_ok", [
+						{ file: "001.sql", text: 'DELETE FROM "TblAlt"."Seed";' },
+						{
+							file: "002.sql",
+							text: `${newTransactionHeader}ALTER DOMAIN "TblAlt"."KindDom" DROP CONSTRAINT "enum_chk";`
+						},
+						{
+							file: "003.sql",
+							text: `${newTransactionHeader}${guardSql}`
+						}
+					])
+					return
+				}
+				if (mode === "invalid-no-tx-file-refused") {
+					const res = yield* Effect.result(
+						verifyOnlineFolderResumable("migrations/App/10_bad_notx", [
+							{ file: "001.sql", text: `${noTransactionHeader}VACUUM "Facts"."Spec";` }
+						])
+					)
+					if (res._tag !== "Failure") {
+						assert.fail("expected invalid no-transaction file to fail")
+					}
+					assert.ok(res.failure.reason instanceof OnlineFolderUnresumable)
+					return
+				}
+				yield* verifyOnlineFolderResumable("migrations/App/1_atomic", [
+					{ file: "001.sql", text: 'SELECT 1 FROM "Facts"."Spec";' }
+				])
+			}),
+		oracle: {
+			kind: "specification",
+			name: "Closed resumable pre-final DDL invariant (GZ0934) across CREATE DOMAIN, CREATE TYPE, -- grizzle: no-transaction, and post-commit GZ010 guards"
+		},
+		box: "online folder resumability verification case (6 cases)",
+		kept: [],
+		kills: [
+			{
+				file: "packages/cli/src/apply.ts",
+				original: '\t\tconst afterDomain = matchSqlKeyword(stmt, afterCreate.value, "DOMAIN")',
+				replacement:
+					'\t\tconst afterDomain = matchSqlKeyword(stmt, afterCreate.value, "NEVER_DOMAIN")',
+				why: "CREATE DOMAIN in pre-final online segments would fall through to other and fail resumability."
+			}
+		]
+	}
+)

@@ -160,11 +160,14 @@ data DdlChange : (0 ev : Evidence) -> Type where
   ||| A caller a replaced function no longer has (CREATE OR REPLACE keeps every grant it had).
   RevokeExecute            : FunctionObj -> (role : SqlIdent) -> DdlChange ev
   AlterPolicy              : RlsPolicyObj -> DdlChange ev
-  AlterDomainAddNotValid   : (domain : QualIdent) -> NamedCheck -> DdlChange ev
-  AlterDomainValidate      : (domain : QualIdent) -> (name : SqlIdent) -> DdlChange ev
+  AlterDomainAddNotValid     : (domain : QualIdent) -> NamedCheck -> DdlChange ev
+  AlterDomainValidate        : (domain : QualIdent) -> (name : SqlIdent) -> DdlChange ev
+  ||| Validates a strictly-widening enumeration domain constraint (`oldCodes ⊆ newCodes`) without an empty-table guard:
+  ||| every existing row already satisfied the prior subset CHECK, so validation cannot fail on live data.
+  AlterDomainValidateWidened : (domain : QualIdent) -> (name : SqlIdent) -> DdlChange ev
   ||| Validates a domain constraint after proving at runtime under ACCESS EXCLUSIVE that every table holding a column of
   ||| the domain has zero rows (so PostgreSQL's `validateDomainCheckConstraint` scans zero heap pages).
-  AlterDomainValidateEmpty : (domain : QualIdent) -> (name : SqlIdent) -> (holders : List QualIdent) -> DdlChange ev
+  AlterDomainValidateEmpty   : (domain : QualIdent) -> (name : SqlIdent) -> (holders : List QualIdent) -> DdlChange ev
   AlterDomainDropCheck     : (domain : QualIdent) -> (name : SqlIdent) -> DdlChange ev
   ||| A guarded empty-table in-place structural reshape (`--reshape <schema>.<table>`): atomically locks the table
   ||| ACCESS EXCLUSIVE, refuses `GZ010` if any row exists, and executes its `ALTER TABLE` actions in place preserving
@@ -301,8 +304,9 @@ printChange (RevokeExecute f r)         =
     DefinerOwnedBy o _ => neMap render (actingFor o [revoke])
 printChange (AlterPolicy (MkRlsPolicyObj n t _ _ _ r cl)) =
   one (kws [KAlter, KPolicy] <~> ident n <~> kw KOn <~> qual t <~> kw KTo <~> ident (roleIdent r) <~> clauses cl)
-printChange (AlterDomainAddNotValid d c) = one (notValid (kws [KAlter, KDomain] <~> qual d <~> kw KAdd <~> domainCheck c))
-printChange (AlterDomainValidate d n)   = one (kws [KAlter, KDomain] <~> qual d <~> kws [KValidate, KConstraint] <~> ident n)
+printChange (AlterDomainAddNotValid d c)     = one (notValid (kws [KAlter, KDomain] <~> qual d <~> kw KAdd <~> domainCheck c))
+printChange (AlterDomainValidate d n)        = one (kws [KAlter, KDomain] <~> qual d <~> kws [KValidate, KConstraint] <~> ident n)
+printChange (AlterDomainValidateWidened d n) = one (kws [KAlter, KDomain] <~> qual d <~> kws [KValidate, KConstraint] <~> ident n)
 printChange (AlterDomainValidateEmpty d n hs) =
   let validate = kws [KAlter, KDomain] <~> qual d <~> kws [KValidate, KConstraint] <~> ident n in
   case hs of

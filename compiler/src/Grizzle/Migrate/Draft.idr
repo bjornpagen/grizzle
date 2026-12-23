@@ -940,6 +940,71 @@ planFunctionChange ix old@(MkStoredObject k@(FunctionKey q) KFunction ds _ _ _ _
       _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
 planFunctionChange _ old = { alterRefusals := [changedRefusal old] } emptyAlterPlan
 
+-- Parse the integer code list inside `CHECK (VALUE = ANY (ARRAY[...]::int2[]))` from a rendered domain constraint's characters.
+-- Used to prove that a replaced enumeration domain CHECK strictly widens its previous allowed set (`oldCodes ⊆ newCodes`).
+parseInt2EnumCheck : List Char -> Maybe (List Integer)
+parseInt2EnumCheck chars =
+  case breakOn (unpack "CHECK (VALUE = ANY (ARRAY[") chars of
+    Nothing => Nothing
+    Just rest =>
+      case stripSuffixChars (unpack "]::int2[]))") rest of
+        Nothing => Nothing
+        Just inner => parseCsvInts inner
+  where
+    stripPrefixChars : List Char -> List Char -> Maybe (List Char)
+    stripPrefixChars [] ys = Just ys
+    stripPrefixChars (_ :: _) [] = Nothing
+    stripPrefixChars (x :: xs) (y :: ys) = if x == y then stripPrefixChars xs ys else Nothing
+
+    breakOn : List Char -> List Char -> Maybe (List Char)
+    breakOn _ [] = Nothing
+    breakOn pat ys@(_ :: tl) =
+      case stripPrefixChars pat ys of
+        Just after => Just after
+        Nothing => breakOn pat tl
+
+    stripSuffixChars : List Char -> List Char -> Maybe (List Char)
+    stripSuffixChars suf xs = map reverse (stripPrefixChars (reverse suf) (reverse xs))
+
+    trimSpaces : List Char -> List Char
+    trimSpaces = dropWhile (== ' ')
+
+    splitCommaAcc : List Char -> List Char -> List (List Char)
+    splitCommaAcc cur [] = [reverse cur]
+    splitCommaAcc cur (',' :: rest) = reverse cur :: splitCommaAcc [] rest
+    splitCommaAcc cur (c :: rest) = splitCommaAcc (c :: cur) rest
+
+    parseDigits : Integer -> List Char -> Maybe Integer
+    parseDigits acc [] = Just acc
+    parseDigits acc (c :: cs) =
+      if c >= '0' && c <= '9'
+        then parseDigits (acc * 10 + cast (ord c - ord '0')) cs
+        else Nothing
+
+    parseSignedInt : List Char -> Maybe Integer
+    parseSignedInt [] = Nothing
+    parseSignedInt ('-' :: ds@(_ :: _)) = map negate (parseDigits 0 ds)
+    parseSignedInt ds@(_ :: _) = parseDigits 0 ds
+
+    parseCsvInts : List Char -> Maybe (List Integer)
+    parseCsvInts xs =
+      let parts = map (reverse . trimSpaces . reverse . trimSpaces) (splitCommaAcc [] xs) in
+      case parts of
+        [] => Nothing
+        _  => traverse parseSignedInt parts
+
+-- True iff `nc` replaces a prior CHECK of the same name whose allowed int2 enum codes are a subset of `nc`'s codes.
+isStrictlyWideningDomainCheck : List StoredPart -> NamedCheck -> Bool
+isStrictlyWideningDomainCheck oldParts nc =
+  let name = catalogName nc.name
+      newDef = render (domainCheck nc) in
+  case (find (\p => p.name == name) oldParts, parseInt2EnumCheck (unpack newDef)) of
+    (Just oldPart, Just newCodes) =>
+      case parseInt2EnumCheck (unpack oldPart.definition) of
+        Just oldCodes => all (\c => elem c newCodes) oldCodes
+        Nothing => False
+    _ => False
+
 -- Classify one changed KDomain: base type and deps unchanged, only named CHECK constraints added/dropped/replaced.
 -- `postPreHolders` holds the live domain-holder map after TX_PRE (dropped tables removed, reshaped tables updated).
 planDomainChange : DomainHolders -> TotalMap ObjKey (DbObject ev) -> StoredObject -> AlterPlan ev
@@ -960,7 +1025,9 @@ planDomainChange postPreHolders goalByKey old@(MkStoredObject k@(TypeRelKey _) K
                       adds = map (AlterDomainAddNotValid d.name) addedChecks
                       vals = map (\nc => case sortedHolders of
                                            [] => AlterDomainValidate d.name nc.name
-                                           hs => AlterDomainValidateEmpty d.name nc.name hs) addedChecks in
+                                           hs => if isStrictlyWideningDomainCheck ocks nc
+                                                   then AlterDomainValidateWidened d.name nc.name
+                                                   else AlterDomainValidateEmpty d.name nc.name hs) addedChecks in
                   { domainPre := drops ++ adds, domainValidates := vals } emptyAlterPlan
                 _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
             else { alterRefusals := [changedRefusal old] } emptyAlterPlan
@@ -1265,6 +1332,7 @@ unsafeStatement (DropsForeignKeyAsConstraint t)     = ForeignKeyDroppedAsConstra
 unsafeStatement (StopsTrafficWhileTouchingRows _ _) = StopsTrafficTouchingRows
 unsafeStatement (ValidatesUnadded k)                = OpValidatesUnadded (ddlOpNumber k)
 unsafeStatement (LeftNotValid k)                    = OpLeavesNotValid (ddlOpNumber k)
+unsafeStatement (GuardAfterNonAtomicCommit k)       = OpGuardAfterNonAtomicCommit (ddlOpNumber k)
 
 -- The objects of `os` in an order where each follows every object of `os` it depends on, or a dependency cycle (an
 -- internal error: the engine's objects never form one). Evaluates `keyOf` and `depsOf` once per element.

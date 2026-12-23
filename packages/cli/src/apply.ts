@@ -60,6 +60,7 @@ import {
 	LockTableShort,
 	type StoredLargeObject,
 	OwnerBridges,
+	OnlineFolderUnresumable,
 	cliError,
 	DatabaseFault,
 	Diverged,
@@ -1144,9 +1145,10 @@ export const noTransactionHeader = "-- grizzle: no-transaction\n"
 /** Exact first line marking a transactional migration SQL file that begins a new transaction block. */
 export const newTransactionHeader = "-- grizzle: new-transaction\n"
 
-const isNoTransactionFile = (f: FolderFile): boolean => Str.startsWith(noTransactionHeader)(f.text)
+const isNoTransactionFile = (f: { readonly text: string }): boolean =>
+	Str.startsWith(noTransactionHeader)(f.text)
 
-const isNewTransactionFile = (f: FolderFile): boolean =>
+const isNewTransactionFile = (f: { readonly text: string }): boolean =>
 	Str.startsWith(newTransactionHeader)(f.text)
 
 const hasMultiTransactionFiles = (f: Folder): boolean =>
@@ -1594,7 +1596,7 @@ export const parseAddForeignKeyNotValid = (sql: string): ParsedAddFkNotValid => 
 	}
 }
 
-/** Closed result of parsing single-statement online DDL files in pre-final transactions for idempotent retry. */
+/** Closed result of parsing online DDL files in pre-final transactions for provably resumable retry. */
 export type ParsedPreFinalDdl =
 	| {
 			readonly kind: "addCheckNotValid"
@@ -1607,6 +1609,10 @@ export type ParsedPreFinalDdl =
 			readonly tableSchema: string
 			readonly tableName: string
 			readonly constraintName: string
+	  }
+	| {
+			readonly kind: "addForeignKeyValid"
+			readonly fk: Extract<ParsedAddFkNotValid, { readonly kind: "addForeignKeyNotValid" }>
 	  }
 	| {
 			readonly kind: "dropTableConstraint"
@@ -1627,6 +1633,24 @@ export type ParsedPreFinalDdl =
 			readonly columnName: string
 	  }
 	| {
+			readonly kind: "alterColumnDropDefault"
+			readonly tableSchema: string
+			readonly tableName: string
+			readonly columnName: string
+	  }
+	| {
+			readonly kind: "alterTableRls"
+			readonly tableSchema: string
+			readonly tableName: string
+			readonly enabled: boolean
+	  }
+	| {
+			readonly kind: "validateTableConstraint"
+			readonly tableSchema: string
+			readonly tableName: string
+			readonly constraintName: string
+	  }
+	| {
 			readonly kind: "addDomainCheckNotValid"
 			readonly domainSchema: string
 			readonly domainName: string
@@ -1638,7 +1662,423 @@ export type ParsedPreFinalDdl =
 			readonly domainName: string
 			readonly constraintName: string
 	  }
+	| {
+			readonly kind: "validateDomainConstraint"
+			readonly domainSchema: string
+			readonly domainName: string
+			readonly constraintName: string
+	  }
+	| {
+			readonly kind: "createDomain"
+			readonly domainSchema: string
+			readonly domainName: string
+			readonly asClause: string
+	  }
+	| {
+			readonly kind: "createCompositeType"
+			readonly typeSchema: string
+			readonly typeName: string
+			readonly asClause: string
+	  }
+	| {
+			readonly kind: "installExtensions"
+	  }
+	| {
+			readonly kind: "createSchema"
+			readonly schemaName: string
+	  }
+	| {
+			readonly kind: "createRole"
+			readonly roleName: string
+	  }
+	| {
+			readonly kind: "createTable"
+			readonly tableSchema: string
+			readonly tableName: string
+	  }
+	| {
+			readonly kind: "createIndex"
+			readonly tableSchema: string
+			readonly indexName: string
+	  }
+	| {
+			readonly kind: "createPolicy"
+			readonly tableSchema: string
+			readonly tableName: string
+			readonly policyName: string
+	  }
+	| {
+			readonly kind: "createOrReplace"
+	  }
+	| {
+			readonly kind: "dropPolicy"
+			readonly tableSchema: string
+			readonly tableName: string
+			readonly policyName: string
+	  }
+	| {
+			readonly kind: "dropTable"
+			readonly tableSchema: string
+			readonly tableName: string
+	  }
+	| {
+			readonly kind: "dropDomain"
+			readonly domainSchema: string
+			readonly domainName: string
+	  }
+	| {
+			readonly kind: "dropType"
+			readonly typeSchema: string
+			readonly typeName: string
+	  }
+	| {
+			readonly kind: "dropView"
+			readonly viewSchema: string
+			readonly viewName: string
+	  }
+	| {
+			readonly kind: "dropFunction"
+			readonly signature: string
+	  }
+	| {
+			readonly kind: "grantOrRevoke"
+	  }
+	| {
+			readonly kind: "actingForBlock"
+			readonly check:
+				| { readonly kind: "alwaysRun" }
+				| { readonly kind: "createFunction"; readonly fnSchema: string; readonly fnName: string }
+				| { readonly kind: "dropFunction"; readonly signature: string }
+				| { readonly kind: "dropView"; readonly viewSchema: string; readonly viewName: string }
+	  }
+	| {
+			readonly kind: "idempotentLawCheck"
+	  }
+	| {
+			readonly kind: "clearStoredTable"
+			readonly tableSchema: string
+			readonly tableName: string
+	  }
+	| {
+			readonly kind: "guardedFirstTxBlock"
+			readonly clearedTables: ReadonlyArray<
+				Readonly<{ readonly schema: string; readonly name: string }>
+			>
+	  }
 	| { readonly kind: "other" }
+
+/**
+ * Splits a SQL script into semicolon-delimited statements, respecting `--` comments, `'...'` / `E'...'`
+ * strings, `"..."` identifiers, and `$tag$...$tag$` dollar-quoted literals.
+ */
+const splitSqlStatements = (sql: string): ReadonlyArray<string> => {
+	const out: Array<string> = []
+	let start = 0
+	let i = 0
+	const pushChunk = (end: number): void => {
+		const trimmed = Str.trim(Str.slice(start, end)(sql))
+		const lead = skipSqlLeading(trimmed, 0)
+		if (lead < trimmed.length) {
+			out.push(Str.slice(lead)(trimmed))
+		}
+	}
+	while (i < sql.length) {
+		const ch = sql[i] ?? ""
+		if (ch === "-" && sql[i + 1] === "-") {
+			const nl = Str.indexOf("\n")(Str.slice(i)(sql))
+			i = Option.isSome(nl) ? i + nl.value + 1 : sql.length
+			continue
+		}
+		if (ch === '"') {
+			i += 1
+			while (i < sql.length) {
+				if (sql[i] === '"') {
+					if (sql[i + 1] === '"') {
+						i += 2
+						continue
+					}
+					i += 1
+					break
+				}
+				i += 1
+			}
+			continue
+		}
+		if ((ch === "E" || ch === "e") && sql[i + 1] === "'") {
+			i += 2
+			while (i < sql.length) {
+				if (sql[i] === "\\") {
+					i += 2
+					continue
+				}
+				if (sql[i] === "'") {
+					if (sql[i + 1] === "'") {
+						i += 2
+						continue
+					}
+					i += 1
+					break
+				}
+				i += 1
+			}
+			continue
+		}
+		if (ch === "'") {
+			i += 1
+			while (i < sql.length) {
+				if (sql[i] === "'") {
+					if (sql[i + 1] === "'") {
+						i += 2
+						continue
+					}
+					i += 1
+					break
+				}
+				i += 1
+			}
+			continue
+		}
+		if (ch === "$") {
+			let j = i + 1
+			while (j < sql.length && isPgIdentChar(sql[j] ?? "")) {
+				j += 1
+			}
+			if (sql[j] === "$") {
+				const tag = Str.slice(i, j + 1)(sql)
+				const close = Str.indexOf(tag)(Str.slice(j + 1)(sql))
+				if (Option.isSome(close)) {
+					i = j + 1 + close.value + tag.length
+					continue
+				}
+			}
+		}
+		if (ch === ";") {
+			pushChunk(i)
+			start = i + 1
+			i += 1
+			continue
+		}
+		i += 1
+	}
+	pushChunk(sql.length)
+	return out
+}
+
+const isInstallExtensionStmt = (stmt: string): boolean => {
+	const afterCreate = matchSqlKeyword(stmt, 0, "CREATE")
+	if (Option.isSome(afterCreate)) {
+		const afterSchema = matchSqlKeyword(stmt, afterCreate.value, "SCHEMA")
+		if (Option.isSome(afterSchema)) {
+			const afterIf = matchSqlKeyword(stmt, afterSchema.value, "IF")
+			const afterNot = Option.flatMap(afterIf, (n) => matchSqlKeyword(stmt, n, "NOT"))
+			const afterExists = Option.flatMap(afterNot, (n) => matchSqlKeyword(stmt, n, "EXISTS"))
+			if (Option.isNone(afterExists)) {
+				return false
+			}
+			const nm = readPgIdent(stmt, afterExists.value)
+			return nm.kind !== "none" && isSingleStatementEnd(stmt, nm.next)
+		}
+		const afterExt = matchSqlKeyword(stmt, afterCreate.value, "EXTENSION")
+		if (Option.isSome(afterExt)) {
+			const afterIf = matchSqlKeyword(stmt, afterExt.value, "IF")
+			const afterNot = Option.flatMap(afterIf, (n) => matchSqlKeyword(stmt, n, "NOT"))
+			const afterExists = Option.flatMap(afterNot, (n) => matchSqlKeyword(stmt, n, "EXISTS"))
+			return Option.isSome(afterExists)
+		}
+		return false
+	}
+	const afterGrant = matchSqlKeyword(stmt, 0, "GRANT")
+	const afterUsage = Option.flatMap(afterGrant, (n) => matchSqlKeyword(stmt, n, "USAGE"))
+	const afterOn = Option.flatMap(afterUsage, (n) => matchSqlKeyword(stmt, n, "ON"))
+	const afterSchema = Option.flatMap(afterOn, (n) => matchSqlKeyword(stmt, n, "SCHEMA"))
+	return Option.isSome(afterSchema)
+}
+
+const isGrantOrRevokeStmt = (stmt: string): boolean =>
+	Option.isSome(matchSqlKeyword(stmt, 0, "GRANT")) ||
+	Option.isSome(matchSqlKeyword(stmt, 0, "REVOKE"))
+
+const isSetOrResetRoleStmt = (stmt: string): boolean => {
+	const afterSet = matchSqlKeyword(stmt, 0, "SET")
+	if (Option.isSome(afterSet)) {
+		const afterLocal = matchSqlKeyword(stmt, afterSet.value, "LOCAL")
+		return afterLocal.pipe(
+			Option.flatMap((n) => matchSqlKeyword(stmt, n, "ROLE")),
+			Option.isSome
+		)
+	}
+	const afterReset = matchSqlKeyword(stmt, 0, "RESET")
+	return afterReset.pipe(
+		Option.flatMap((n) => matchSqlKeyword(stmt, n, "ROLE")),
+		Option.isSome
+	)
+}
+
+const parseAddForeignKeyValid = (
+	stmt: string
+):
+	| Extract<ParsedPreFinalDdl, { readonly kind: "addForeignKeyValid" }>
+	| { readonly kind: "other" } => {
+	const withNotValid = `${stmt} NOT VALID;`
+	const parsed = parseAddForeignKeyNotValid(withNotValid)
+	return parsed.kind === "addForeignKeyNotValid"
+		? { kind: "addForeignKeyValid", fk: parsed }
+		: { kind: "other" }
+}
+
+const isReadOnlyCheckLawStmt = (stmt: string): boolean => {
+	const afterDo = matchSqlKeyword(stmt, 0, "DO")
+	if (Option.isNone(afterDo)) {
+		return false
+	}
+	return (
+		!Str.includes("empty-table reshape refused")(stmt) &&
+		Str.includes("IF (SELECT EXISTS")(stmt) &&
+		Str.includes("RAISE EXCEPTION")(stmt)
+	)
+}
+
+const isEmptyGuardDoStmt = (stmt: string): boolean => {
+	const afterDo = matchSqlKeyword(stmt, 0, "DO")
+	return Option.isSome(afterDo) && Str.includes("empty-table reshape refused")(stmt)
+}
+
+const parseDeleteFromTable = (
+	stmt: string
+): Readonly<{ readonly schema: string; readonly name: string }> | null => {
+	const afterDelete = matchSqlKeyword(stmt, 0, "DELETE")
+	const afterFrom = Option.flatMap(afterDelete, (n) => matchSqlKeyword(stmt, n, "FROM"))
+	if (Option.isNone(afterFrom)) {
+		return null
+	}
+	const qual = readPgQualIdent(stmt, afterFrom.value)
+	if (qual.kind === "none" || !isSingleStatementEnd(stmt, qual.next)) {
+		return null
+	}
+	return { schema: qual.schema, name: qual.name }
+}
+
+const parseActingForBlock = (
+	stmts: ReadonlyArray<string>
+): Extract<ParsedPreFinalDdl, { readonly kind: "actingForBlock" }> | { readonly kind: "other" } => {
+	if (stmts.length < 3) {
+		return { kind: "other" }
+	}
+	const first = stmts[0] ?? ""
+	const last = stmts[stmts.length - 1] ?? ""
+	if (
+		!Option.isSome(matchSqlKeyword(first, 0, "GRANT")) ||
+		!Str.includes("TO CURRENT_USER")(first) ||
+		!Option.isSome(matchSqlKeyword(last, 0, "REVOKE")) ||
+		!Str.includes("FROM CURRENT_USER")(last)
+	) {
+		return { kind: "other" }
+	}
+	let check: Extract<ParsedPreFinalDdl, { readonly kind: "actingForBlock" }>["check"] = {
+		kind: "alwaysRun"
+	}
+	for (let idx = 1; idx < stmts.length - 1; idx += 1) {
+		const s = stmts[idx] ?? ""
+		if (isGrantOrRevokeStmt(s) || isSetOrResetRoleStmt(s) || isReadOnlyCheckLawStmt(s)) {
+			continue
+		}
+		const afterAlterInner = matchSqlKeyword(s, 0, "ALTER")
+		if (Option.isSome(afterAlterInner)) {
+			const isFnOrViewOwner =
+				(Option.isSome(matchSqlKeyword(s, afterAlterInner.value, "FUNCTION")) ||
+					Option.isSome(matchSqlKeyword(s, afterAlterInner.value, "VIEW"))) &&
+				Str.includes("OWNER TO")(s)
+			if (isFnOrViewOwner) {
+				continue
+			}
+			return { kind: "other" }
+		}
+		const afterCreate = matchSqlKeyword(s, 0, "CREATE")
+		if (Option.isSome(afterCreate)) {
+			const afterOr = matchSqlKeyword(s, afterCreate.value, "OR")
+			const afterReplace = Option.flatMap(afterOr, (n) => matchSqlKeyword(s, n, "REPLACE"))
+			if (Option.isSome(afterReplace)) {
+				const isFnOrView =
+					Option.isSome(matchSqlKeyword(s, afterReplace.value, "FUNCTION")) ||
+					Option.isSome(matchSqlKeyword(s, afterReplace.value, "VIEW"))
+				if (isFnOrView) {
+					continue
+				}
+				return { kind: "other" }
+			}
+			const afterFn = matchSqlKeyword(s, afterCreate.value, "FUNCTION")
+			if (Option.isSome(afterFn)) {
+				const qual = readPgQualIdent(s, afterFn.value)
+				if (qual.kind === "none" || check.kind !== "alwaysRun") {
+					return { kind: "other" }
+				}
+				check = { kind: "createFunction", fnSchema: qual.schema, fnName: qual.name }
+				continue
+			}
+			return { kind: "other" }
+		}
+		const afterDrop = matchSqlKeyword(s, 0, "DROP")
+		if (Option.isSome(afterDrop)) {
+			const afterFn = matchSqlKeyword(s, afterDrop.value, "FUNCTION")
+			if (Option.isSome(afterFn)) {
+				if (check.kind !== "alwaysRun") {
+					return { kind: "other" }
+				}
+				check = { kind: "dropFunction", signature: Str.trim(Str.slice(afterFn.value)(s)) }
+				continue
+			}
+			const afterView = matchSqlKeyword(s, afterDrop.value, "VIEW")
+			if (Option.isSome(afterView)) {
+				const qual = readPgQualIdent(s, afterView.value)
+				if (
+					qual.kind === "none" ||
+					!isSingleStatementEnd(s, qual.next) ||
+					check.kind !== "alwaysRun"
+				) {
+					return { kind: "other" }
+				}
+				check = { kind: "dropView", viewSchema: qual.schema, viewName: qual.name }
+				continue
+			}
+			return { kind: "other" }
+		}
+		return { kind: "other" }
+	}
+	return { kind: "actingForBlock", check }
+}
+
+const parseGuardedFirstTxBlock = (
+	stmts: ReadonlyArray<string>
+):
+	| Extract<ParsedPreFinalDdl, { readonly kind: "guardedFirstTxBlock" }>
+	| { readonly kind: "other" } => {
+	if (stmts.length < 2 || !isEmptyGuardDoStmt(stmts[0] ?? "")) {
+		return { kind: "other" }
+	}
+	const clearedTables: Array<Readonly<{ readonly schema: string; readonly name: string }>> = []
+	for (let idx = 1; idx < stmts.length; idx += 1) {
+		const s = stmts[idx] ?? ""
+		const del = parseDeleteFromTable(s)
+		if (del !== null) {
+			clearedTables.push(del)
+			continue
+		}
+		const afterAlter = matchSqlKeyword(s, 0, "ALTER")
+		const isAlterTableOrDomain =
+			afterAlter.pipe(
+				Option.flatMap((n) => matchSqlKeyword(s, n, "TABLE")),
+				Option.isSome
+			) ||
+			afterAlter.pipe(
+				Option.flatMap((n) => matchSqlKeyword(s, n, "DOMAIN")),
+				Option.isSome
+			)
+		if (!isAlterTableOrDomain) {
+			return { kind: "other" }
+		}
+	}
+	return { kind: "guardedFirstTxBlock", clearedTables }
+}
 
 const endsWithNotValidSemicolon = (sql: string, start: number): boolean => {
 	let end = sql.length
@@ -1664,11 +2104,245 @@ const isSingleStatementEnd = (sql: string, cursor: number): boolean => {
 }
 
 /**
- * Extracts structured metadata from single-statement online `ALTER TABLE` / `ALTER DOMAIN` files inside pre-final
- * transactional segments so a retry after a failed `VALIDATE CONSTRAINT` or interrupted online migration resumes
- * idempotently without failing on already-applied catalog changes.
+ * Extracts structured metadata from pre-final transactional DDL files so an online migration retry after a failed
+ * `VALIDATE CONSTRAINT` or interrupted online migration resumes idempotently and verifies exact catalog definitions
+ * (failing closed `Diverged` on any mismatch).
  */
 export const parsePreFinalDdl = (sql: string): ParsedPreFinalDdl => {
+	const stmts = splitSqlStatements(sql)
+	if (stmts.length === 0) {
+		return { kind: "other" }
+	}
+	if (stmts.length > 1) {
+		if (Arr.every(stmts, isInstallExtensionStmt)) {
+			return { kind: "installExtensions" }
+		}
+		const acting = parseActingForBlock(stmts)
+		if (acting.kind !== "other") {
+			return acting
+		}
+		return parseGuardedFirstTxBlock(stmts)
+	}
+	const stmt = stmts[0] ?? ""
+	if (isInstallExtensionStmt(stmt)) {
+		return { kind: "installExtensions" }
+	}
+	if (isGrantOrRevokeStmt(stmt)) {
+		return { kind: "grantOrRevoke" }
+	}
+	if (isReadOnlyCheckLawStmt(stmt)) {
+		return { kind: "idempotentLawCheck" }
+	}
+	const delTbl = parseDeleteFromTable(stmt)
+	if (delTbl !== null) {
+		return { kind: "clearStoredTable", tableSchema: delTbl.schema, tableName: delTbl.name }
+	}
+
+	const afterCreate = matchSqlKeyword(stmt, 0, "CREATE")
+	if (Option.isSome(afterCreate)) {
+		const afterOr = matchSqlKeyword(stmt, afterCreate.value, "OR")
+		const afterReplace = Option.flatMap(afterOr, (n) => matchSqlKeyword(stmt, n, "REPLACE"))
+		if (Option.isSome(afterReplace)) {
+			if (
+				Option.isSome(matchSqlKeyword(stmt, afterReplace.value, "FUNCTION")) ||
+				Option.isSome(matchSqlKeyword(stmt, afterReplace.value, "VIEW"))
+			) {
+				return { kind: "createOrReplace" }
+			}
+			return { kind: "other" }
+		}
+		const afterDomain = matchSqlKeyword(stmt, afterCreate.value, "DOMAIN")
+		if (Option.isSome(afterDomain)) {
+			const domQual = readPgQualIdent(stmt, afterDomain.value)
+			if (domQual.kind === "none") {
+				return { kind: "other" }
+			}
+			const afterAs = matchSqlKeyword(stmt, domQual.next, "AS")
+			if (Option.isNone(afterAs)) {
+				return { kind: "other" }
+			}
+			const asClause = Str.trim(Str.slice(afterAs.value)(stmt))
+			if (asClause === "") {
+				return { kind: "other" }
+			}
+			return {
+				kind: "createDomain",
+				domainSchema: domQual.schema,
+				domainName: domQual.name,
+				asClause
+			}
+		}
+		const afterType = matchSqlKeyword(stmt, afterCreate.value, "TYPE")
+		if (Option.isSome(afterType)) {
+			const typeQual = readPgQualIdent(stmt, afterType.value)
+			if (typeQual.kind === "none") {
+				return { kind: "other" }
+			}
+			const afterAs = matchSqlKeyword(stmt, typeQual.next, "AS")
+			if (Option.isNone(afterAs)) {
+				return { kind: "other" }
+			}
+			const asClause = Str.trim(Str.slice(afterAs.value)(stmt))
+			if (!Str.startsWith("(")(asClause) || !Str.endsWith(")")(asClause)) {
+				return { kind: "other" }
+			}
+			return {
+				kind: "createCompositeType",
+				typeSchema: typeQual.schema,
+				typeName: typeQual.name,
+				asClause
+			}
+		}
+		const afterSchema = matchSqlKeyword(stmt, afterCreate.value, "SCHEMA")
+		if (Option.isSome(afterSchema)) {
+			let cur = afterSchema.value
+			const afterIf = matchSqlKeyword(stmt, cur, "IF")
+			if (Option.isSome(afterIf)) {
+				const afterNot = matchSqlKeyword(stmt, afterIf.value, "NOT")
+				const afterExists = Option.flatMap(afterNot, (n) => matchSqlKeyword(stmt, n, "EXISTS"))
+				if (Option.isNone(afterExists)) {
+					return { kind: "other" }
+				}
+				cur = afterExists.value
+			}
+			const nm = readPgIdent(stmt, cur)
+			if (nm.kind !== "none" && isSingleStatementEnd(stmt, nm.next)) {
+				return { kind: "createSchema", schemaName: nm.name }
+			}
+			return { kind: "other" }
+		}
+		const afterRole = matchSqlKeyword(stmt, afterCreate.value, "ROLE")
+		if (Option.isSome(afterRole)) {
+			const nm = readPgIdent(stmt, afterRole.value)
+			if (nm.kind !== "none") {
+				return { kind: "createRole", roleName: nm.name }
+			}
+			return { kind: "other" }
+		}
+		const afterTable = matchSqlKeyword(stmt, afterCreate.value, "TABLE")
+		if (Option.isSome(afterTable)) {
+			const tblQual = readPgQualIdent(stmt, afterTable.value)
+			if (tblQual.kind !== "none") {
+				return { kind: "createTable", tableSchema: tblQual.schema, tableName: tblQual.name }
+			}
+			return { kind: "other" }
+		}
+		let idxCur = afterCreate.value
+		const afterUnique = matchSqlKeyword(stmt, idxCur, "UNIQUE")
+		if (Option.isSome(afterUnique)) {
+			idxCur = afterUnique.value
+		}
+		const afterIndex = matchSqlKeyword(stmt, idxCur, "INDEX")
+		if (Option.isSome(afterIndex)) {
+			if (Option.isSome(matchSqlKeyword(stmt, afterIndex.value, "CONCURRENTLY"))) {
+				return { kind: "other" }
+			}
+			const idxName = readPgIdent(stmt, afterIndex.value)
+			if (idxName.kind === "none") {
+				return { kind: "other" }
+			}
+			const afterOn = matchSqlKeyword(stmt, idxName.next, "ON")
+			if (Option.isNone(afterOn)) {
+				return { kind: "other" }
+			}
+			let tblCur = afterOn.value
+			const afterOnly = matchSqlKeyword(stmt, tblCur, "ONLY")
+			if (Option.isSome(afterOnly)) {
+				tblCur = afterOnly.value
+			}
+			const tblQual = readPgQualIdent(stmt, tblCur)
+			if (tblQual.kind !== "none") {
+				return { kind: "createIndex", tableSchema: tblQual.schema, indexName: idxName.name }
+			}
+			return { kind: "other" }
+		}
+		const afterPolicy = matchSqlKeyword(stmt, afterCreate.value, "POLICY")
+		if (Option.isSome(afterPolicy)) {
+			const polName = readPgIdent(stmt, afterPolicy.value)
+			const afterOn =
+				polName.kind !== "none" ? matchSqlKeyword(stmt, polName.next, "ON") : Option.none()
+			const tblQual = Option.isSome(afterOn)
+				? readPgQualIdent(stmt, afterOn.value)
+				: ({ kind: "none" } as const)
+			if (polName.kind !== "none" && tblQual.kind !== "none") {
+				return {
+					kind: "createPolicy",
+					tableSchema: tblQual.schema,
+					tableName: tblQual.name,
+					policyName: polName.name
+				}
+			}
+			return { kind: "other" }
+		}
+		return { kind: "other" }
+	}
+
+	const afterDropTop = matchSqlKeyword(stmt, 0, "DROP")
+	if (Option.isSome(afterDropTop)) {
+		const afterPolicy = matchSqlKeyword(stmt, afterDropTop.value, "POLICY")
+		if (Option.isSome(afterPolicy)) {
+			const polName = readPgIdent(stmt, afterPolicy.value)
+			const afterOn =
+				polName.kind !== "none" ? matchSqlKeyword(stmt, polName.next, "ON") : Option.none()
+			const tblQual = Option.isSome(afterOn)
+				? readPgQualIdent(stmt, afterOn.value)
+				: ({ kind: "none" } as const)
+			if (
+				polName.kind !== "none" &&
+				tblQual.kind !== "none" &&
+				isSingleStatementEnd(stmt, tblQual.next)
+			) {
+				return {
+					kind: "dropPolicy",
+					tableSchema: tblQual.schema,
+					tableName: tblQual.name,
+					policyName: polName.name
+				}
+			}
+			return { kind: "other" }
+		}
+		const afterTable = matchSqlKeyword(stmt, afterDropTop.value, "TABLE")
+		if (Option.isSome(afterTable)) {
+			const tblQual = readPgQualIdent(stmt, afterTable.value)
+			if (tblQual.kind !== "none" && isSingleStatementEnd(stmt, tblQual.next)) {
+				return { kind: "dropTable", tableSchema: tblQual.schema, tableName: tblQual.name }
+			}
+			return { kind: "other" }
+		}
+		const afterDomain = matchSqlKeyword(stmt, afterDropTop.value, "DOMAIN")
+		if (Option.isSome(afterDomain)) {
+			const domQual = readPgQualIdent(stmt, afterDomain.value)
+			if (domQual.kind !== "none" && isSingleStatementEnd(stmt, domQual.next)) {
+				return { kind: "dropDomain", domainSchema: domQual.schema, domainName: domQual.name }
+			}
+			return { kind: "other" }
+		}
+		const afterType = matchSqlKeyword(stmt, afterDropTop.value, "TYPE")
+		if (Option.isSome(afterType)) {
+			const typeQual = readPgQualIdent(stmt, afterType.value)
+			if (typeQual.kind !== "none" && isSingleStatementEnd(stmt, typeQual.next)) {
+				return { kind: "dropType", typeSchema: typeQual.schema, typeName: typeQual.name }
+			}
+			return { kind: "other" }
+		}
+		const afterView = matchSqlKeyword(stmt, afterDropTop.value, "VIEW")
+		if (Option.isSome(afterView)) {
+			const viewQual = readPgQualIdent(stmt, afterView.value)
+			if (viewQual.kind !== "none" && isSingleStatementEnd(stmt, viewQual.next)) {
+				return { kind: "dropView", viewSchema: viewQual.schema, viewName: viewQual.name }
+			}
+			return { kind: "other" }
+		}
+		const afterFn = matchSqlKeyword(stmt, afterDropTop.value, "FUNCTION")
+		if (Option.isSome(afterFn)) {
+			const signature = Str.trim(Str.slice(afterFn.value)(stmt))
+			if (signature !== "") {
+				return { kind: "dropFunction", signature }
+			}
+		}
+		return { kind: "other" }
+	}
+
 	const afterAlter = matchSqlKeyword(sql, 0, "ALTER")
 	if (Option.isNone(afterAlter)) {
 		return { kind: "other" }
@@ -1712,6 +2386,21 @@ export const parsePreFinalDdl = (sql: string): ParsedPreFinalDdl => {
 				}
 			}
 		}
+		const afterVal = matchSqlKeyword(sql, domQual.next, "VALIDATE")
+		if (Option.isSome(afterVal)) {
+			const afterCon = matchSqlKeyword(sql, afterVal.value, "CONSTRAINT")
+			const con = Option.isSome(afterCon)
+				? readPgIdent(sql, afterCon.value)
+				: { kind: "none" as const }
+			if (con.kind !== "none" && isSingleStatementEnd(sql, con.next)) {
+				return {
+					kind: "validateDomainConstraint",
+					domainSchema: domQual.schema,
+					domainName: domQual.name,
+					constraintName: con.name
+				}
+			}
+		}
 		return { kind: "other" }
 	}
 	const afterTable = matchSqlKeyword(sql, afterAlter.value, "TABLE")
@@ -1726,6 +2415,61 @@ export const parsePreFinalDdl = (sql: string): ParsedPreFinalDdl => {
 	const tblQual = readPgQualIdent(sql, cursor)
 	if (tblQual.kind === "none") {
 		return { kind: "other" }
+	}
+	const afterEnable = matchSqlKeyword(sql, tblQual.next, "ENABLE")
+	const afterDisable = Option.isNone(afterEnable)
+		? matchSqlKeyword(sql, tblQual.next, "DISABLE")
+		: Option.none()
+	const afterRlsVerb = Option.isSome(afterEnable) ? afterEnable : afterDisable
+	if (Option.isSome(afterRlsVerb)) {
+		const afterRow = matchSqlKeyword(sql, afterRlsVerb.value, "ROW")
+		const afterLevel = Option.flatMap(afterRow, (n) => matchSqlKeyword(sql, n, "LEVEL"))
+		const afterSec = Option.flatMap(afterLevel, (n) => matchSqlKeyword(sql, n, "SECURITY"))
+		if (Option.isSome(afterSec) && isSingleStatementEnd(sql, afterSec.value)) {
+			return {
+				kind: "alterTableRls",
+				tableSchema: tblQual.schema,
+				tableName: tblQual.name,
+				enabled: Option.isSome(afterEnable)
+			}
+		}
+	}
+	const afterAlterCol = matchSqlKeyword(sql, tblQual.next, "ALTER")
+	if (Option.isSome(afterAlterCol)) {
+		const afterCol = matchSqlKeyword(sql, afterAlterCol.value, "COLUMN")
+		const col = Option.isSome(afterCol)
+			? readPgIdent(sql, afterCol.value)
+			: ({ kind: "none" } as const)
+		const afterDropDef =
+			col.kind !== "none" ? matchSqlKeyword(sql, col.next, "DROP") : Option.none()
+		const afterDef = Option.flatMap(afterDropDef, (n) => matchSqlKeyword(sql, n, "DEFAULT"))
+		if (
+			col.kind !== "none" &&
+			Option.isSome(afterDef) &&
+			isSingleStatementEnd(sql, afterDef.value)
+		) {
+			return {
+				kind: "alterColumnDropDefault",
+				tableSchema: tblQual.schema,
+				tableName: tblQual.name,
+				columnName: col.name
+			}
+		}
+	}
+	const afterValidate = matchSqlKeyword(sql, tblQual.next, "VALIDATE")
+	if (Option.isSome(afterValidate)) {
+		const afterCon = matchSqlKeyword(sql, afterValidate.value, "CONSTRAINT")
+		const con = Option.isSome(afterCon)
+			? readPgIdent(sql, afterCon.value)
+			: ({ kind: "none" } as const)
+		if (con.kind !== "none" && isSingleStatementEnd(sql, con.next)) {
+			return {
+				kind: "validateTableConstraint",
+				tableSchema: tblQual.schema,
+				tableName: tblQual.name,
+				constraintName: con.name
+			}
+		}
 	}
 	const afterAdd = matchSqlKeyword(sql, tblQual.next, "ADD")
 	if (Option.isSome(afterAdd)) {
@@ -1768,6 +2512,10 @@ export const parsePreFinalDdl = (sql: string): ParsedPreFinalDdl => {
 						}
 					}
 				}
+				const fkValid = parseAddForeignKeyValid(stmt)
+				if (fkValid.kind !== "other") {
+					return fkValid
+				}
 			}
 		}
 		return { kind: "other" }
@@ -1803,23 +2551,23 @@ export const parsePreFinalDdl = (sql: string): ParsedPreFinalDdl => {
 }
 
 /** One execution unit of a multi-transaction or online migration folder. */
-export type OnlineSegment =
-	| { readonly kind: "tx"; readonly files: Arr.NonEmptyReadonlyArray<FolderFile> }
-	| { readonly kind: "noTx"; readonly file: FolderFile }
+export type OnlineSegment<F extends { readonly text: string } = FolderFile> =
+	| { readonly kind: "tx"; readonly files: Arr.NonEmptyReadonlyArray<F> }
+	| { readonly kind: "noTx"; readonly file: F }
 
 /**
  * Splits a folder's SQL files into pre-final segments (short transactional runs separated by `-- grizzle: new-transaction`
  * and standalone `-- grizzle: no-transaction` statements executed in file order) and the trailing transactional files
  * that commit atomically with history.
  */
-export const partitionOnlineFiles = (
-	files: ReadonlyArray<FolderFile>
+export const partitionOnlineFiles = <F extends { readonly text: string }>(
+	files: ReadonlyArray<F>
 ): Readonly<{
-	readonly preSegments: ReadonlyArray<OnlineSegment>
-	readonly finalTxFiles: ReadonlyArray<FolderFile>
+	readonly preSegments: ReadonlyArray<OnlineSegment<F>>
+	readonly finalTxFiles: ReadonlyArray<F>
 }> => {
-	const segments: Array<OnlineSegment> = []
-	let pendingTx: Array<FolderFile> = []
+	const segments: Array<OnlineSegment<F>> = []
+	let pendingTx: Array<F> = []
 	const flushTx = (): void => {
 		if (Arr.isReadonlyArrayNonEmpty(pendingTx)) {
 			segments.push({ kind: "tx", files: pendingTx })
@@ -1847,6 +2595,130 @@ export const partitionOnlineFiles = (
 	}
 	return { preSegments: segments, finalTxFiles: [] }
 }
+
+/** Extracts every schema-qualified table checked by an `empty-table reshape refused` (`GZ010`) guard block. */
+export const emptyGuardTablesInSql = (
+	sql: string
+): ReadonlyArray<Readonly<{ readonly schema: string; readonly name: string }>> => {
+	if (!Str.includes("empty-table reshape refused")(sql)) {
+		return []
+	}
+	const out: Array<Readonly<{ readonly schema: string; readonly name: string }>> = []
+	const marker = "SELECT 1 FROM "
+	let pos = 0
+	while (pos < sql.length) {
+		const idx = Str.indexOf(marker)(Str.slice(pos)(sql))
+		if (Option.isNone(idx)) {
+			break
+		}
+		const after = pos + idx.value + marker.length
+		const qual = readPgQualIdent(sql, after)
+		if (qual.kind !== "none") {
+			out.push({ schema: qual.schema, name: qual.name })
+			pos = qual.next
+		} else {
+			pos = after
+		}
+	}
+	return out
+}
+
+/**
+ * Verifies that any multi-transaction / online migration folder (`-- grizzle: no-transaction` or
+ * `-- grizzle: new-transaction`) is provably resumable: every pre-final transactional file is recognized by
+ * `parseAddForeignKeyNotValid` or `parsePreFinalDdl`, every `-- grizzle: no-transaction` file is a valid concurrent
+ * index create/drop, and no uncleared `GZ010` empty-table guard is scheduled after a pre-final commit.
+ */
+export const verifyOnlineFolderResumable = (
+	folderPath: string,
+	files: ReadonlyArray<Readonly<{ readonly file: string; readonly text: string }>>
+): Effect.Effect<void, CliError> =>
+	Effect.gen(function* () {
+		const isOnline = Arr.some(
+			files,
+			(f) =>
+				Str.startsWith(noTransactionHeader)(f.text) || Str.startsWith(newTransactionHeader)(f.text)
+		)
+		if (!isOnline) {
+			return
+		}
+		const { preSegments, finalTxFiles } = partitionOnlineFiles(files)
+		const cleared = new Set<string>()
+		for (let segIdx = 0; segIdx < preSegments.length; segIdx += 1) {
+			const segment = preSegments[segIdx]
+			if (segment === undefined) {
+				continue
+			}
+			if (segment.kind === "noTx") {
+				const parsed = parseConcurrentIndexCreate(segment.file.text)
+				if (parsed.kind !== "createIndexConcurrently" && parsed.kind !== "dropIndexConcurrently") {
+					return yield* cliError(
+						new OnlineFolderUnresumable({
+							at: `${folderPath}/${segment.file.file}`,
+							detail:
+								"a -- grizzle: no-transaction file must be a single CREATE/DROP INDEX CONCURRENTLY statement"
+						})
+					)
+				}
+				continue
+			}
+			for (const x of segment.files) {
+				if (parseAddForeignKeyNotValid(x.text).kind === "addForeignKeyNotValid") {
+					continue
+				}
+				const d = parsePreFinalDdl(x.text)
+				if (d.kind === "other") {
+					return yield* cliError(
+						new OnlineFolderUnresumable({
+							at: `${folderPath}/${x.file}`,
+							detail:
+								"pre-final online migration statement is not in the proven-resumable DDL set; retrying after a failure could leave the folder half-applied"
+						})
+					)
+				}
+				if (d.kind === "guardedFirstTxBlock") {
+					if (segIdx > 0) {
+						return yield* cliError(
+							new OnlineFolderUnresumable({
+								at: `${folderPath}/${x.file}`,
+								detail:
+									"a live-data empty-table guard (GZ010) cannot be scheduled after a prior pre-final commit"
+							})
+						)
+					}
+					for (const tbl of d.clearedTables) {
+						cleared.add(`${tbl.schema}.${tbl.name}`)
+					}
+				} else if (d.kind === "clearStoredTable") {
+					if (segIdx > 0) {
+						return yield* cliError(
+							new OnlineFolderUnresumable({
+								at: `${folderPath}/${x.file}`,
+								detail:
+									"a stored-table clear (DELETE FROM) cannot be scheduled after a prior pre-final commit"
+							})
+						)
+					}
+					cleared.add(`${d.tableSchema}.${d.tableName}`)
+				}
+			}
+		}
+		if (preSegments.length > 0) {
+			for (const x of finalTxFiles) {
+				const guarded = emptyGuardTablesInSql(x.text)
+				for (const tbl of guarded) {
+					if (!cleared.has(`${tbl.schema}.${tbl.name}`)) {
+						return yield* cliError(
+							new OnlineFolderUnresumable({
+								at: `${folderPath}/${x.file}`,
+								detail: `live-data empty-table guard (GZ010) on uncleared table "${tbl.schema}"."${tbl.name}" is scheduled after a pre-final commit`
+							})
+						)
+					}
+				}
+			}
+		}
+	})
 
 /** A pending folder containing `-- grizzle: no-transaction` statements that must run outside the single-TX batch. */
 interface PendingOnlineFolder {
@@ -2149,6 +3021,99 @@ const tableColumnExistsQuery =
 const domainConstraintStateQuery =
 	"SELECT c.contype::text FROM pg_catalog.pg_constraint c JOIN pg_catalog.pg_type t ON t.oid = c.contypid JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = $1 AND t.typname = $2 AND c.conname = $3"
 
+const pgTypeKindQuery =
+	"SELECT t.typtype::text FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = $1 AND t.typname = $2"
+
+const domainMatchesTempCandidateQuery =
+	"SELECT (e.typbasetype = c.typbasetype AND e.typtypmod = c.typtypmod AND e.typnotnull = c.typnotnull AND COALESCE((SELECT array_agg(ec.conname || '=' || pg_catalog.pg_get_constraintdef(ec.oid) ORDER BY ec.conname) FROM pg_catalog.pg_constraint ec WHERE ec.contypid = e.oid AND ec.contype = 'c'), ARRAY[]::text[]) = COALESCE((SELECT array_agg(cc.conname || '=' || pg_catalog.pg_get_constraintdef(cc.oid) ORDER BY cc.conname) FROM pg_catalog.pg_constraint cc WHERE cc.contypid = c.oid AND cc.contype = 'c'), ARRAY[]::text[])) FROM pg_catalog.pg_type e JOIN pg_catalog.pg_namespace en ON en.oid = e.typnamespace JOIN pg_catalog.pg_type c ON c.typname = '__grizzle_chk_pre' AND c.typnamespace = pg_catalog.pg_my_temp_schema() WHERE en.nspname = $1 AND e.typname = $2"
+
+const compositeMatchesTempCandidateQuery =
+	"SELECT (COALESCE((SELECT array_agg(ea.attnum || ':' || ea.attname || ':' || ea.atttypid || ':' || ea.atttypmod || ':' || ea.attndims ORDER BY ea.attnum) FROM pg_catalog.pg_attribute ea WHERE ea.attrelid = e.typrelid AND ea.attnum > 0 AND NOT ea.attisdropped), ARRAY[]::text[]) = COALESCE((SELECT array_agg(ca.attnum || ':' || ca.attname || ':' || ca.atttypid || ':' || ca.atttypmod || ':' || ca.attndims ORDER BY ca.attnum) FROM pg_catalog.pg_attribute ca WHERE ca.attrelid = c.typrelid AND ca.attnum > 0 AND NOT ca.attisdropped), ARRAY[]::text[])) FROM pg_catalog.pg_type e JOIN pg_catalog.pg_namespace en ON en.oid = e.typnamespace JOIN pg_catalog.pg_type c ON c.typname = '__grizzle_chk_pre' AND c.typnamespace = pg_catalog.pg_my_temp_schema() WHERE en.nspname = $1 AND e.typname = $2"
+
+const schemaExistsQuery = "SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1"
+
+const roleExistsQuery = "SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = $1"
+
+const relationKindQuery =
+	"SELECT c.relkind::text FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2"
+
+const policyExistsQuery =
+	"SELECT 1 FROM pg_catalog.pg_policy p JOIN pg_catalog.pg_class c ON c.oid = p.polrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2 AND p.polname = $3"
+
+const functionExistsQuery =
+	"SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = $1 AND p.proname = $2"
+
+const regprocedureExistsQuery = "SELECT (pg_catalog.to_regprocedure($1) IS NOT NULL)"
+
+const verifyTypeWithTempCandidate = (
+	db: Connection,
+	fileAt: string,
+	schema: string,
+	name: string,
+	expectedKind: "d" | "c",
+	createTempSql: string,
+	compareQuery: string,
+	label: string
+): Effect.Effect<boolean, CliError> =>
+	Effect.gen(function* () {
+		const existing = yield* statement(
+			db,
+			`${fileAt}: inspecting ${label} ${schema}.${name}`,
+			pgTypeKindQuery,
+			[schema, name]
+		)
+		if (existing.rows.length === 0) {
+			return false
+		}
+		const foundKind = existing.rows[0]?.[0] ?? ""
+		if (foundKind !== expectedKind) {
+			return yield* cliError(
+				new Diverged({
+					at: fileAt,
+					detail: `${label} ${schema}.${name} already exists with incompatible pg_type.typtype ${foundKind}`
+				})
+			)
+		}
+		yield* utility(db, `${fileAt}: opening verification savepoint`, "SAVEPOINT __grizzle_chk_pre")
+		const cleanup = Effect.gen(function* () {
+			yield* utility(
+				db,
+				`${fileAt}: rolling back verification savepoint`,
+				"ROLLBACK TO SAVEPOINT __grizzle_chk_pre"
+			)
+			yield* utility(
+				db,
+				`${fileAt}: releasing verification savepoint`,
+				"RELEASE SAVEPOINT __grizzle_chk_pre"
+			)
+		})
+		const created = yield* settled(() => db.utility(createTempSql)).pipe(Effect.result)
+		if (Result.isFailure(created)) {
+			yield* cleanup
+			return yield* cliError(
+				new Diverged({
+					at: fileAt,
+					detail: `${label} ${schema}.${name} exists, and candidate definition could not be verified: ${created.failure.message}`
+				})
+			)
+		}
+		const cmp = yield* statement(
+			db,
+			`${fileAt}: verifying ${label} ${schema}.${name} definition`,
+			compareQuery,
+			[schema, name]
+		).pipe(Effect.ensuring(Effect.ignore(cleanup)))
+		if (cmp.rows.length === 1 && cmp.rows[0]?.[0] === "t") {
+			return true
+		}
+		return yield* cliError(
+			new Diverged({
+				at: fileAt,
+				detail: `${label} ${schema}.${name} already exists with a different definition`
+			})
+		)
+	})
+
 const shouldSkipPreFinalDdl = (
 	db: Connection,
 	fileAt: string,
@@ -2156,7 +3121,195 @@ const shouldSkipPreFinalDdl = (
 ): Effect.Effect<boolean, CliError> => {
 	switch (parsed.kind) {
 		case "other":
+		case "installExtensions":
+		case "validateDomainConstraint":
+		case "validateTableConstraint":
+		case "alterColumnDropDefault":
+		case "alterTableRls":
+		case "createOrReplace":
+		case "grantOrRevoke":
+		case "idempotentLawCheck":
+		case "clearStoredTable":
+		case "guardedFirstTxBlock":
 			return Effect.succeed(false)
+		case "createDomain":
+			return verifyTypeWithTempCandidate(
+				db,
+				fileAt,
+				parsed.domainSchema,
+				parsed.domainName,
+				"d",
+				`CREATE DOMAIN pg_temp.__grizzle_chk_pre AS ${parsed.asClause}`,
+				domainMatchesTempCandidateQuery,
+				"domain"
+			)
+		case "createCompositeType":
+			return verifyTypeWithTempCandidate(
+				db,
+				fileAt,
+				parsed.typeSchema,
+				parsed.typeName,
+				"c",
+				`CREATE TYPE pg_temp.__grizzle_chk_pre AS ${parsed.asClause}`,
+				compositeMatchesTempCandidateQuery,
+				"composite type"
+			)
+		case "createSchema":
+			return Effect.map(
+				statement(db, `${fileAt}: inspecting schema ${parsed.schemaName}`, schemaExistsQuery, [
+					parsed.schemaName
+				]),
+				(res) => res.rows.length > 0
+			)
+		case "createRole":
+			return Effect.map(
+				statement(db, `${fileAt}: inspecting role ${parsed.roleName}`, roleExistsQuery, [
+					parsed.roleName
+				]),
+				(res) => res.rows.length > 0
+			)
+		case "createTable":
+			return Effect.gen(function* () {
+				const res = yield* statement(
+					db,
+					`${fileAt}: inspecting table ${parsed.tableSchema}.${parsed.tableName}`,
+					relationKindQuery,
+					[parsed.tableSchema, parsed.tableName]
+				)
+				if (res.rows.length === 0) {
+					return false
+				}
+				const relkind = res.rows[0]?.[0] ?? ""
+				if (relkind !== "r") {
+					return yield* cliError(
+						new Diverged({
+							at: fileAt,
+							detail: `table ${parsed.tableSchema}.${parsed.tableName} already exists with incompatible relkind ${relkind}`
+						})
+					)
+				}
+				return true
+			})
+		case "createIndex":
+			return Effect.map(
+				statement(
+					db,
+					`${fileAt}: inspecting index ${parsed.tableSchema}.${parsed.indexName}`,
+					indexStateQuery,
+					[parsed.tableSchema, parsed.indexName]
+				),
+				(res) => res.rows.length === 1 && res.rows[0]?.[0] === "t" && res.rows[0][1] === "t"
+			)
+		case "createPolicy":
+			return Effect.map(
+				statement(
+					db,
+					`${fileAt}: inspecting policy ${parsed.policyName} on ${parsed.tableSchema}.${parsed.tableName}`,
+					policyExistsQuery,
+					[parsed.tableSchema, parsed.tableName, parsed.policyName]
+				),
+				(res) => res.rows.length > 0
+			)
+		case "dropPolicy":
+			return Effect.map(
+				statement(
+					db,
+					`${fileAt}: inspecting policy ${parsed.policyName} on ${parsed.tableSchema}.${parsed.tableName}`,
+					policyExistsQuery,
+					[parsed.tableSchema, parsed.tableName, parsed.policyName]
+				),
+				(res) => res.rows.length === 0
+			)
+		case "dropTable":
+			return Effect.map(
+				statement(
+					db,
+					`${fileAt}: inspecting table ${parsed.tableSchema}.${parsed.tableName}`,
+					relationKindQuery,
+					[parsed.tableSchema, parsed.tableName]
+				),
+				(res) => res.rows.length === 0
+			)
+		case "dropDomain":
+			return Effect.map(
+				statement(
+					db,
+					`${fileAt}: inspecting domain ${parsed.domainSchema}.${parsed.domainName}`,
+					pgTypeKindQuery,
+					[parsed.domainSchema, parsed.domainName]
+				),
+				(res) => res.rows.length === 0
+			)
+		case "dropType":
+			return Effect.map(
+				statement(
+					db,
+					`${fileAt}: inspecting type ${parsed.typeSchema}.${parsed.typeName}`,
+					pgTypeKindQuery,
+					[parsed.typeSchema, parsed.typeName]
+				),
+				(res) => res.rows.length === 0
+			)
+		case "dropView":
+			return Effect.map(
+				statement(
+					db,
+					`${fileAt}: inspecting view ${parsed.viewSchema}.${parsed.viewName}`,
+					relationKindQuery,
+					[parsed.viewSchema, parsed.viewName]
+				),
+				(res) => res.rows.length === 0
+			)
+		case "dropFunction":
+			return Effect.map(
+				statement(
+					db,
+					`${fileAt}: inspecting function ${parsed.signature}`,
+					regprocedureExistsQuery,
+					[parsed.signature]
+				),
+				(res) => res.rows[0]?.[0] !== "t"
+			)
+		case "actingForBlock":
+			switch (parsed.check.kind) {
+				case "alwaysRun":
+					return Effect.succeed(false)
+				case "createFunction":
+					return Effect.map(
+						statement(
+							db,
+							`${fileAt}: inspecting function ${parsed.check.fnSchema}.${parsed.check.fnName}`,
+							functionExistsQuery,
+							[parsed.check.fnSchema, parsed.check.fnName]
+						),
+						(res) => res.rows.length > 0
+					)
+				case "dropFunction":
+					return Effect.map(
+						statement(
+							db,
+							`${fileAt}: inspecting function ${parsed.check.signature}`,
+							regprocedureExistsQuery,
+							[parsed.check.signature]
+						),
+						(res) => res.rows[0]?.[0] !== "t"
+					)
+				case "dropView":
+					return Effect.map(
+						statement(
+							db,
+							`${fileAt}: inspecting view ${parsed.check.viewSchema}.${parsed.check.viewName}`,
+							relationKindQuery,
+							[parsed.check.viewSchema, parsed.check.viewName]
+						),
+						(res) => res.rows.length === 0
+					)
+			}
+		case "addForeignKeyValid":
+			return Effect.map(
+				checkExistingForeignKey(db, fileAt, parsed.fk),
+				(state) => state === "matches"
+			)
 		case "addCheckNotValid":
 			return Effect.map(
 				statement(
@@ -2590,6 +3743,7 @@ const applyOnlineFolder = (
 			return "alreadyApplied" as const
 		}
 		const at = `migrations/${root}/${f.folder}`
+		yield* verifyOnlineFolderResumable(at, f.files)
 		const { preSegments, finalTxFiles } = partitionOnlineFiles(f.files)
 		for (const segment of preSegments) {
 			if (segment.kind === "tx") {

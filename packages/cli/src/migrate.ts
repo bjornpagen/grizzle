@@ -15,6 +15,7 @@ import {
 } from "@bjornpagen/grizzle-text/protocol"
 import { Array as Arr, Console, Effect, FileSystem, Path, String as Str } from "effect"
 import type { ChildProcessSpawner } from "effect/process"
+import { verifyOnlineFolderResumable } from "#cli/apply.ts"
 import { argumentAt, type Declared } from "#cli/command.ts"
 import { isOwnedSegment } from "#cli/config.ts"
 import { type Engine, exchange } from "#cli/engine.ts"
@@ -98,6 +99,10 @@ export const verifyFolder = (
 		if (snapshot.kind !== "read") {
 			return yield* internal(`${target}/snapshot.json: ${snapshot.detail}`)
 		}
+		yield* verifyOnlineFolderResumable(
+			target,
+			Arr.map(change.files, (f) => ({ file: f.path, text: f.text }))
+		)
 		const exists = yield* fs
 			.exists(path.join(project.root, target))
 			.pipe(Effect.mapError(fileFault(target)))

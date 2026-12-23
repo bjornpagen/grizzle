@@ -633,6 +633,7 @@ data UnsafeStatement : Type where
   StopsTrafficTouchingRows : UnsafeStatement
   OpValidatesUnadded : (op : Bits32) -> UnsafeStatement
   OpLeavesNotValid : (op : Bits32) -> UnsafeStatement
+  OpGuardAfterNonAtomicCommit : (op : Bits32) -> UnsafeStatement
 
 ||| Why a new generation's write functions cannot serve beside the committed ones: a dangerous cycle through a
 ||| counterflow link on a relation, or row locks taken in a cycle over relations.
