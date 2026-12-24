@@ -965,6 +965,140 @@ subsumptionChecks pg = case decodeInputBytes (bytesFromUtf8 subsumptionJson) of
             checkInvariants ("quad(" ++ n1 ++ "," ++ n2 ++ "," ++ n3 ++ "," ++ n4 ++ ")") [d1, d2, d3, d4]) (quadsOf (take 12 basis))
        in c1 ++ c2 ++ c3 ++ c4 ++ c5 ++ c6 ++ c7 ++ c8 ++ c9 ++ c10 ++ pairChecks ++ tripleChecks ++ quadChecks
 
+-- History-aware index planning fixture:
+-- Row(a int8, b int8, c int8, d int8, id int8) keyed by id.
+-- Heading order ascends by name: a 0, b 1, c 2, d 3, id 4.
+historyDescJson : String
+historyDescJson =
+  "{\"description\":{\"root\":\"Hist\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Hist\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":["
+    ++ "{\"definition\":{\"attributes\":["
+    ++ "{\"name\":\"a\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}},"
+    ++ "{\"name\":\"b\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}},"
+    ++ "{\"name\":\"c\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}},"
+    ++ "{\"name\":\"d\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}},"
+    ++ "{\"name\":\"id\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}}"
+    ++ "],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Row\"}"
+    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+
+histRowRel : QualName
+histRowRel = MkQualName (MkSchemaName "Hist") (userNameLit "Row")
+
+historyChecks : (0 pg : Pg19Assumed) -> List Failure
+historyChecks pg = case decodeInputBytes (bytesFromUtf8 historyDescJson) of
+  NotDecoded u => [MkFailure ("historyDescJson does not decode: " ++ u.message)]
+  Decoded i => case mapOutcome fst ((checkSchema pg) i) of
+    Done s => case (dependenciesOf s, relationNamed s histRowRel) of
+      (Done deps, Found rowDecl) => runChecks s deps rowDecl
+      _ => [MkFailure "history fixture dependencies or Row relation missing"]
+    _ => [MkFailure "historyDescJson is not admitted"]
+  where
+    runChecks : (s : CheckedSchema) -> Dependencies -> Decl (envOf s) KRelation -> List Failure
+    runChecks s deps rowDecl =
+      let aId = identLit (userNameLit "a")
+          bId = identLit (userNameLit "b")
+          cId = identLit (userNameLit "c")
+          dId = identLit (userNameLit "d")
+          idId = identLit (userNameLit "id")
+          ghostId = identLit (userNameLit "ghost")
+          mkPrior : List (IdentName, Bool) -> PriorIndex
+          mkPrior cs = MkPriorIndex histRowRel cs
+          mkDem : List Nat -> List (Nat, Bool) -> SeekDemand s
+          mkDem eqs ords =
+            let ordCols = concatMap (\(p, desc) => map (\col => (col, desc)) (colsAt s rowDecl [p])) ords in
+            MkSeekDemand rowDecl (colsAt s rowDecl eqs) NoRange ordCols
+              (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0, 1, 2, 3, 4]) origin nodeAt [] BtreeSeek
+          -- Secondary planned B-tree index shapes (positions and descending flags) on Row, in plan order.
+          secondaryShapes : IndexPlan s -> List (List (Bits32, Bool))
+          secondaryShapes p = concatMap (\ix => case ix.indexKind of
+            PlannedIndex _ ds =>
+              if ix.indexRel == rowDecl
+                then [map (\col => (columnAt col, elem col ds)) (neToList ix.indexCols)]
+                else []
+            _ => []) p.indexes
+          seekShapes : {ds : List (SeekDemand s)} -> Seeks plan ds -> List (List (Bits32, Bool))
+          seekShapes [] = []
+          seekShapes (sk :: ss) =
+            let ix = seekIndex sk
+                dsCols = descendingOf ix in
+            map (\col => (columnAt col, elem col dsCols)) (neToList ix.indexCols) :: seekShapes ss
+          seekShapes (Lost ss) = seekShapes ss
+          expectPlan : String -> IndexHistory -> List (SeekDemand s) -> List (List (Bits32, Bool)) -> List Failure
+          expectPlan label hist dems want = case planIndexesWith hist s deps dems of
+            Done p =>
+              let got = secondaryShapes p.plan in
+              if got == want then []
+                else [MkFailure (label ++ ": expected " ++ show want ++ ", got " ++ show got)]
+            _ => [MkFailure (label ++ ": planIndexesWith failed unexpectedly")]
+          -- Fixed-point check: planning once with `h1` yields plan P and seeks S1; re-planning with `ReuseWider`
+          -- over P union any retained prior subset K yields the EXACT same plan P and EXACT same seeks S1.
+          expectFixedPoint : String -> IndexHistory -> List PriorIndex -> List (SeekDemand s) -> List Failure
+          expectFixedPoint label h1 keptExtra dems = case planIndexesWith h1 s deps dems of
+            Done p1 =>
+              let s1 = seekShapes p1.seeks
+                  emittedPriors = concatMap (\ix => case ix.indexKind of
+                    PlannedIndex _ ds =>
+                      [MkPriorIndex (declName (envOf s) ix.indexRel)
+                        (map (\col => (columnName s col, elem col ds)) (neToList ix.indexCols))]
+                    _ => []) p1.plan.indexes
+                  h2 = ReuseWider (emittedPriors ++ keptExtra) in
+              case planIndexesWith h2 s deps dems of
+                Done p2 =>
+                  let okPlan = secondaryShapes p1.plan == secondaryShapes p2.plan
+                      okSeeks = s1 == seekShapes p2.seeks in
+                  if okPlan && okSeeks then []
+                    else [MkFailure (label ++ ": fixed-point diverged: P1=" ++ show (secondaryShapes p1.plan)
+                            ++ " P2=" ++ show (secondaryShapes p2.plan)
+                            ++ " S1=" ++ show s1 ++ " S2=" ++ show (seekShapes p2.seeks))]
+                _ => [MkFailure (label ++ ": second pass failed unexpectedly")]
+            _ => [MkFailure (label ++ ": first pass failed unexpectedly")]
+          pABC = mkPrior [(aId, False), (bId, False), (cId, False)]
+          pBAC = mkPrior [(bId, False), (aId, False), (cId, False)]
+          pBACD = mkPrior [(bId, False), (aId, False), (cId, False), (dId, False)]
+          pBA = mkPrior [(bId, False), (aId, False)]
+          pAB = mkPrior [(aId, False), (bId, False)]
+          pABDesc = mkPrior [(aId, False), (bId, False), (cId, True)]
+          pABDI = mkPrior [(aId, False), (bId, False), (dId, False), (idId, False)]
+          pGhost = mkPrior [(ghostId, False), (aId, False)]
+       in -- 1. Fresh compile stays deterministic in heading order.
+          expectPlan "fresh (a,b,c)" FreshIndexes [mkDem [0, 1, 2] []] [[(0, False), (1, False), (2, False)]]
+          -- 2. Column-order stability: prior (b,a,c) is preserved for {a,b,c} under BOTH ReuseWider and PreserveOrder.
+          ++ expectPlan "ReuseWider preserves (b,a,c)" (ReuseWider [pBAC]) [mkDem [0, 1, 2] []]
+               [[(1, False), (0, False), (2, False)]]
+          ++ expectPlan "PreserveOrder preserves (b,a,c)" (PreserveOrder [pBAC]) [mkDem [0, 1, 2] []]
+               [[(1, False), (0, False), (2, False)]]
+          -- 3. Expand-window wider-index reuse: prior (a,b,c) reused for {a,b} under ReuseWider; narrowed to (a,b) under PreserveOrder.
+          ++ expectPlan "ReuseWider reuses (a,b,c) for {a,b}" (ReuseWider [pABC]) [mkDem [0, 1] []]
+               [[(0, False), (1, False), (2, False)]]
+          ++ expectPlan "PreserveOrder narrows (a,b,c) to (a,b)" (PreserveOrder [pABC]) [mkDem [0, 1] []]
+               [[(0, False), (1, False)]]
+          -- 4. Wider permuted prior (b,a,c,d) for {a,b,c}: reused whole under ReuseWider; narrowed to (b,a,c) under PreserveOrder.
+          ++ expectPlan "ReuseWider reuses (b,a,c,d) for {a,b,c}" (ReuseWider [pBACD]) [mkDem [0, 1, 2] []]
+               [[(1, False), (0, False), (2, False), (3, False)]]
+          ++ expectPlan "PreserveOrder narrows (b,a,c,d) to (b,a,c)" (PreserveOrder [pBACD]) [mkDem [0, 1, 2] []]
+               [[(1, False), (0, False), (2, False)]]
+          -- 5. Narrower prior (b,a) when query widens to {a,b,c} preserves leading (b,a) prefix -> (b,a,c).
+          ++ expectPlan "ReuseWider preserves (b,a) prefix for {a,b,c}" (ReuseWider [pBA]) [mkDem [0, 1, 2] []]
+               [[(1, False), (0, False), (2, False)]]
+          -- 6. Narrowest covering prior wins when both exact (a,b) and wider (a,b,c) exist in snapshot.
+          ++ expectPlan "ReuseWider prefers narrowest (a,b) over (a,b,c)" (ReuseWider [pABC, pAB]) [mkDem [0, 1] []]
+               [[(0, False), (1, False)]]
+          -- 7. Mixed direction: (a, b, c DESC) serves (a eq, order b ASC c DESC) and is NOT falsely reused for (a eq, order b ASC c ASC).
+          ++ expectPlan "ReuseWider reuses (a,b,c DESC) when tail aligns" (ReuseWider [pABDesc])
+               [mkDem [0] [(1, False), (2, True)]] [[(0, False), (1, False), (2, True)]]
+          ++ expectPlan "ReuseWider rejects (a,b,c DESC) when tail direction differs" (ReuseWider [pABDesc])
+               [mkDem [0] [(1, False), (2, False)]] [[(0, False), (1, False), (2, False)]]
+          -- 8. Unknown/dropped column in PriorIndex is safely ignored.
+          ++ expectPlan "unknown column in PriorIndex ignored" (ReuseWider [pGhost]) [mkDem [0, 1] []]
+               [[(0, False), (1, False)]]
+          -- 9. Fixed-point idempotence (Theorems 1 & 2) across expand, contract, chained demands, and incomparable chains.
+          ++ expectFixedPoint "fp expand wider reuse" (ReuseWider [pABC]) [pABC] [mkDem [0, 1] []]
+          ++ expectFixedPoint "fp contract with retained wider prior" (PreserveOrder [pABC]) [pABC] [mkDem [0, 1] []]
+          ++ expectFixedPoint "fp contract permuted wider prior" (PreserveOrder [pBACD]) [pBACD] [mkDem [0, 1, 2] []]
+          ++ expectFixedPoint "fp chain {a,b} + {a,b,d} beside prior (a,b,c)" (ReuseWider [pABC]) [pABC]
+               [mkDem [0, 1] [], mkDem [0, 1, 3] []]
+          ++ expectFixedPoint "fp incomparable ({a}, order [b,c]) + ({a,b}) beside wider prior (a,b,d,id)"
+               (ReuseWider [pABDI]) [pABDI] [mkDem [0] [(1, False), (2, False)], mkDem [0, 1] []]
+
 main : IO ()
 main = do
   pg <- assumePg19
@@ -972,7 +1106,7 @@ main = do
     Left why => do
       putStrLn ("IndexTest: " ++ why)
       exitWith (ExitFailure 1)
-    Right fx => case allChecks fx ++ speechChecks pg ++ btreeLimitChecks pg ++ subsumptionChecks pg of
+    Right fx => case allChecks fx ++ speechChecks pg ++ btreeLimitChecks pg ++ subsumptionChecks pg ++ historyChecks pg of
       [] => putStrLn "IndexTest: every check held"
       fs => do
         putStrLn ("IndexTest: " ++ show (length fs) ++ " checks failed")

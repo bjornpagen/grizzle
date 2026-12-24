@@ -8,6 +8,7 @@ analysis run grizzle-delta-change-test DeltaChangeTest
 analysis run grizzle-index-test IndexTest
 analysis run grizzle-prover-test ProverTest
 compile run grizzle-compile-den-test PipelineDenTest
+compile run grizzle-compile-index-history-test PipelineIndexHistoryTest
 core built grizzle-core-axioms AxiomProbes
 core run grizzle-core-desc-gen DescGen
 core run grizzle-core-desc-test DescTest

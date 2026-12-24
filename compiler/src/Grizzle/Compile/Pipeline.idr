@@ -74,6 +74,7 @@ import Grizzle.Desc.Encode
 import Grizzle.Sql.PlPgSql
 import Grizzle.Program
 import Grizzle.Analysis.Catalogue
+import Grizzle.Analysis.Index
 import Grizzle.Analysis.Robust
 import Grizzle.Analysis.LockId
 import Grizzle.Compile.Cli
@@ -115,14 +116,18 @@ record Lowered where
   migrationLocks : Nat
 
 export
-loweredOf : InstallerPrivilege -> AdviceMode -> BundleImports -> CheckedInstallation -> Outcome (Publisher, Lowered)
-loweredOf installer advice ks c =
-  andThen (lower installer advice c ks) (\lp =>
+loweredOfWith : IndexHistory -> InstallerPrivilege -> AdviceMode -> BundleImports -> CheckedInstallation -> Outcome (Publisher, Lowered)
+loweredOfWith idxHist installer advice ks c =
+  andThen (lowerWith idxHist installer advice c ks) (\lp =>
     let objects = loweredObjects lp
         typed = objExtensions objects in
     mapOutcome (\crossing => (publisherOf c lp, MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp) typed
                                (demandOf (freshHeld runnerHeld (BtreeGist :: typed) (objects ++ crossing)))))
       (publishedObjects (schemaRoot (envOf (installationSchema c))) c (map (\(r, p) => (r, publisherInstallation p)) ks.members) (loweredDerivedSources lp) ks.contracts ks.references))
+
+export
+loweredOf : InstallerPrivilege -> AdviceMode -> BundleImports -> CheckedInstallation -> Outcome (Publisher, Lowered)
+loweredOf = loweredOfWith FreshIndexes
 
 -- The kinds of declaration whose generated module value is a program's (Emit.Js's ProgramSpec).
 isProgram : DeclKind -> Bool
@@ -375,14 +380,22 @@ pinsOf c =
                                    , ("root", JString (identNameText (schemaRoot e)))
                                    , ("version", JInt 1) ]) ++ "\n")
 
+-- Index planning history carried from a committed snapshot chain: fresh compiles stay stateless; installed
+-- snapshots preserve prior column-order permutations and, outside `--contract`, reuse wider prior B-tree indexes.
+indexHistoryOf : Bool -> History Chain -> IndexHistory
+indexHistoryOf _ Fresh = FreshIndexes
+indexHistoryOf True (Installed ch) = PreserveOrder (snapshotPriorIndexes (chainCurrent ch))
+indexHistoryOf False (Installed ch) = ReuseWider (snapshotPriorIndexes (chainCurrent ch))
+
 -- One installation's generated outputs, from its one check: the lowering, then the emitted modules, the admin module
 -- (its position in the bundle's apply order and its owner fence read off the bundle), the documents and every export's value, each decided on
 -- its own so every refusal is answered together.
 generatedOf : CheckedBundle -> BundleImports -> Checked -> Outcome (Publisher, Emitted)
-generatedOf b ks (MkChecked i _ c den origin) =
-  let root = schemaRoot (envOf (installationSchema c)) in
+generatedOf b ks (MkChecked i hist c den origin) =
+  let root = schemaRoot (envOf (installationSchema c))
+      idxHist = indexHistoryOf False hist in
   -- every refusal of a node den added (a lowering's, an emitter's) stands at its flow, as a check's does
-  fromOrigin origin (andThen (loweredOf i.installer i.advice ks c) (\(pub, lw) =>
+  fromOrigin origin (andThen (loweredOfWith idxHist i.installer i.advice ks c) (\(pub, lw) =>
   mapOutcome (\(ms, (admin, (docs, ()))) => (pub, MkEmitted root ms admin docs (pinsOf c)))
     (both (modulesOf i.input.emit.exports den lw)
           (both (mapOutcome (\(n, own) => adminText root n own lw.extensions lw.migrationLocks) (both (positionOf b root) (fenceOf b root))) (both (documentsOf root lw) (exportsComputed c lw))))))
@@ -690,11 +703,12 @@ lawsOf root book contracts c =
 -- objects its lowering installs (each write function under its own plan, carried to the bundle's evidence) and its
 -- publications' and imports' objects, the catalogue and lock plan the lowering gives, the contracts its logins serve,
 -- its description's digest and the project's plan-advice switch.
-preparedOf : CheckedBundle -> BundleImports -> Checked -> Outcome (Publisher, Prepared)
-preparedOf b ks k@(MkChecked i prev c _ origin) =
-  let root = schemaRoot (envOf (installationSchema c)) in
+preparedOf : (contract : Bool) -> CheckedBundle -> BundleImports -> Checked -> Outcome (Publisher, Prepared)
+preparedOf contract b ks k@(MkChecked i prev c _ origin) =
+  let root = schemaRoot (envOf (installationSchema c))
+      idxHist = indexHistoryOf contract prev in
   -- every refusal of a node den added (a lowering's, a law check's) stands at its flow, as a check's and generate's do
-  fromOrigin origin (andThen (lower i.installer i.advice c ks) (\lp =>
+  fromOrigin origin (andThen (lowerWith idxHist i.installer i.advice c ks) (\lp =>
   andThen (lawsOf root (installationCodebook c) (bundleContracts b) c) (\laws =>
   andThen (publishedObjects root c (bundleMembers b) (loweredDerivedSources lp) (bundleContracts b) (bundleReferences b)) (\crossing =>
   case map (\l => MkMember (catalogName l.login.name) l.login.contractId) (loweredLogins lp) of
@@ -813,7 +827,7 @@ heldOf pg contract ps = case concatMap installed ps of
       Installed h => [(p, h)]
     planned : CheckedBundle -> (RootName -> List ObjKey) -> BundleImports -> (Installation, (RootName, Chain, CheckedInstallation))
            -> Outcome (Publisher, (RootName, (Committed, List LawCheck), (List RootName, List (DbObject Grizzle.Lower.Locks.bundleEvidence))))
-    planned b0 readBy ks (i, (r, h, c)) = let s = chainCurrent h in case lower i.installer (snapshotAdviceMode s) c ks of
+    planned b0 readBy ks (i, (r, h, c)) = let s = chainCurrent h in case lowerWith (PreserveOrder (snapshotPriorIndexes s)) i.installer (snapshotAdviceMode s) c ks of
       Done lp =>
         andThen (lawsOf r (snapshotCodebook s) (bundleContracts b0) c) (\laws =>
         let prevMap = case chainPrevious h of
@@ -1009,7 +1023,10 @@ answer pg (Generate is) = case throughAll pg is generatedOf of
     Right (Right o) => AnswerGenerated o
 answer pg (MigrateNew ds auth) =
   -- the authorization is decided beside the installations: a refusal of either hides none of the other's
-  case (authorized, throughAll pg (neMap (.installation) ds) preparedOf) of
+  let contract = case authorized of
+        Right (Right ma) => ma.contract
+        _ => False in
+  case (authorized, throughAll pg (neMap (.installation) ds) (preparedOf contract)) of
     (Left ice, _) => AnswerIce ice
     (_, Left ice) => AnswerIce ice
     (Right (Left (MkNonEmpty l ls)), Right (RefusedThrough (MkNonEmpty r rs))) => AnswerRefused (MkNonEmpty l (ls ++ r :: rs))

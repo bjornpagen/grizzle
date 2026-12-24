@@ -537,24 +537,6 @@ plannedIndex s rg origins cols = case neFromList (map fst cols) of
     No _ => Missing
   EmptyList => Missing
 
-||| The index of `r` serving a chain of its shapes, each extending the one before: none for a chain of no column (a
-||| full walk, which its relation's primary key's index serves) or one exceeding PostgreSQL's B-tree limits.
-chainIndex : (s : CheckedSchema) -> (rg : Decl (envOf s) KRelation) -> List DeclPath -> List (ShapeOn s rg) -> Lookup (Index s)
-chainIndex _ _ _ [] = Missing
-chainIndex s rg origins (first :: rest) = plannedIndex s rg origins (go first first.shapeTail (ascending first.shapeEq) rest)
-  where
-    go : ShapeOn s rg -> List (Column s rg, Bool) -> List (Column s rg, Bool) -> List (ShapeOn s rg) -> List (Column s rg, Bool)
-    go _ effTail cols [] = cols ++ effTail
-    go prev effTail cols (next :: more) =
-      let block = filter (\c => not (elem c prev.shapeEq)) next.shapeEq
-          -- preserve each column's direction from `effTail`: `next` binds `block` by equality (insensitive to
-          -- ASC/DESC), while `prev` requires its order tail's exact relative directions
-          p = takeWhile (\c => elem (fst c) block) effTail
-          q = drop (length p) effTail
-          arranged = p ++ ascending (filter (\c => not (elem c (map fst p))) block)
-          nextTail = alignTail q next.shapeTail
-       in go next nextTail (cols ++ arranged) more
-
 -- Maximum bipartite matching by augmenting paths (Kuhn). Left and right copies of the shapes 0..n-1; `adj u` the shapes
 -- extending u. `fuel` bounds an augmenting path's length: each call marks a fresh right vertex, so n + 1 is never
 -- reached, and running out only leaves the matching smaller (more indexes), never wrong.
@@ -746,14 +728,162 @@ plannedTrigrams s ds = concatMap buildRel (foldr add [] (sortBy byName (filter i
     buildRel : RelTrigrams s -> List (Index s)
     buildRel (MkRelTrigrams rg m) = map (\(_, (c, os)) => MkIndex rg (MkNonEmpty c []) (TrigramIndex os)) (mapToList m)
 
+||| An existing non-unique, non-partial B-tree index carried from a committed snapshot: its relation and ordered
+||| `(column name, descending)` pairs.
+public export
+record PriorIndex where
+  constructor MkPriorIndex
+  priorRel : QualName
+  priorCols : List (IdentName, Bool)
+
+||| How `planIndexesWith` incorporates prior non-unique, non-partial B-tree indexes from a committed snapshot:
+||| - `FreshIndexes`: stateless fresh compile with no committed snapshot.
+||| - `PreserveOrder`: keep column-order permutation stability while emitting exact-width indexes (`--contract`,
+|||   retiring obsolete wider indexes in favor of minimal prefixes).
+||| - `ReuseWider`: keep column-order permutation stability and reuse a wider prior B-tree index whose leading
+|||   columns serve a chain (expand-only migrations and `generate`, fixed-point idempotent against the committed
+|||   snapshot).
+public export
+data IndexHistory : Type where
+  FreshIndexes  : IndexHistory
+  PreserveOrder : List PriorIndex -> IndexHistory
+  ReuseWider    : List PriorIndex -> IndexHistory
+
+-- A validated candidate secondary B-tree index on `rg` carrying its B-tree width proof.
+record Candidate (0 s : CheckedSchema) (0 rg : Decl (envOf s) KRelation) where
+  constructor MkCandidate
+  candNe : NonEmpty (Column s rg)
+  candPairs : List (Column s rg, Bool)
+  0 candFits : columnsFitBtree s (neToList candNe) = True
+
+-- Canonical ordering key for candidates on one relation: narrowest width first, then ascending heading position and
+-- direction (`False < True`), inducing a strict total order on distinct physical B-tree key definitions.
+candidateKey : List (Column s rg, Bool) -> (Nat, List (Nat, Bool))
+candidateKey ps = (length ps, map (\(c, d) => (columnPos c, d)) ps)
+
+-- Validate a non-empty, duplicate-free list of `(column, descending)` pairs against PostgreSQL's B-tree limits.
+candOf : (s : CheckedSchema) -> (rg : Decl (envOf s) KRelation) -> List (Column s rg, Bool) -> Lookup (Candidate s rg)
+candOf s rg pairs =
+  let cols = map fst pairs in
+  if length (sortedSet cols) /= length cols then Missing
+  else case neFromList cols of
+    EmptyList => Missing
+    HasElements ne => case decEq (columnsFitBtree s (neToList ne)) True of
+      Yes prf => Found (MkCandidate ne pairs prf)
+      No _ => Missing
+
+-- Whether a candidate B-tree index serves every shape in a chain.
+servesChain : Candidate s rg -> List (ShapeOn s rg) -> Bool
+servesChain cand = all (\sh => isFound (servesOn cand.candNe cand.candPairs False sh))
+
+-- Resolve prior snapshot indexes belonging to `rg` into deduplicated, canonically ordered candidates. Columns
+-- absent from `rg` or indexes exceeding PostgreSQL's B-tree limits are skipped.
+resolvedPriors : (s : CheckedSchema) -> (rg : Decl (envOf s) KRelation) -> List PriorIndex -> List (Candidate s rg)
+resolvedPriors s rg priors =
+  let relName = declName (envOf s) rg
+      relCols = neToList (columns s rg)
+      colNamed : IdentName -> Lookup (Column s rg)
+      colNamed nm = findFirst (\c => columnName s c == nm) relCols
+      resolvePairs : List (IdentName, Bool) -> Lookup (List (Column s rg, Bool))
+      resolvePairs [] = Found []
+      resolvePairs ((nm, desc) :: rest) = case (colNamed nm, resolvePairs rest) of
+        (Found c, Found cs) => Found ((c, desc) :: cs)
+        _ => Missing
+      resolveOne : PriorIndex -> List (Candidate s rg)
+      resolveOne p =
+        if p.priorRel /= relName then []
+        else case resolvePairs p.priorCols of
+          Found pairs => case candOf s rg pairs of
+            Found cand => [cand]
+            Missing => []
+          Missing => []
+      byKey = foldl (\acc, c => insertWithMap (\_, old => old) (candidateKey c.candPairs) c acc)
+                    emptyMap (concatMap resolveOne priors)
+   in map snd (mapToList byKey)
+
+-- Order a free equality block `blk` right after `pref` using the canonically smallest prior index whose columns
+-- agree on `pref` and either permute `blk` whole (all ascending) or lead with an ascending subset of `blk`;
+-- otherwise fall back to heading-position order (`ascending blk`).
+arrangeBlock : List (List (Column s rg, Bool)) -> List (Column s rg, Bool) -> List (Column s rg) -> List (Column s rg, Bool)
+arrangeBlock _ _ [] = []
+arrangeBlock _ _ [c] = [(c, False)]
+arrangeBlock ps pref blk =
+  let prefLen = length pref
+      blkLen = length blk
+      targetSet = sortedSet blk
+      exactPerm : List (Column s rg, Bool) -> Lookup (List (Column s rg, Bool))
+      exactPerm cols =
+        if length cols < prefLen + blkLen || take prefLen cols /= pref then Missing
+        else
+          let seg = take blkLen (drop prefLen cols) in
+          if all (not . snd) seg && sortedSet (map fst seg) == targetSet
+            then Found seg
+            else Missing
+      prefSub : List (Column s rg, Bool) -> Lookup (List (Column s rg, Bool))
+      prefSub cols =
+        if length cols <= prefLen || length cols >= prefLen + blkLen || take prefLen cols /= pref then Missing
+        else
+          let seg = drop prefLen cols
+              segCols = map fst seg in
+          if all (not . snd) seg && length (sortedSet segCols) == length segCols && all (\c => elem c blk) segCols
+            then Found (seg ++ ascending (filter (\c => not (elem c segCols)) blk))
+            else Missing
+   in case firstFound exactPerm ps of
+        Found seg => seg
+        Missing => case firstFound prefSub ps of
+          Found seg => seg
+          Missing => ascending blk
+
+-- Ordered `(column, descending)` list for a chain, aligning free equality blocks against prior indexes when present.
+chainColsWithPriors : List (List (Column s rg, Bool)) -> List (ShapeOn s rg) -> List (Column s rg, Bool)
+chainColsWithPriors _ [] = []
+chainColsWithPriors ps (first :: rest) = go first (arrangeBlock ps [] first.shapeEq) rest
+  where
+    go : ShapeOn s rg -> List (Column s rg, Bool) -> List (ShapeOn s rg) -> List (Column s rg, Bool)
+    go lastShape cols [] = cols ++ lastShape.shapeTail
+    go prev cols (next :: more) =
+      let block = filter (\c => not (elem c prev.shapeEq)) next.shapeEq
+          -- a column the next shape binds by equality is stored ascending: its direction is no order's there
+          p = map (\c => (fst c, False)) (takeWhile (\c => elem (fst c) block) prev.shapeTail)
+          rem = filter (\c => not (elem c (map fst p))) block
+          arranged = p ++ arrangeBlock ps (cols ++ p) rem
+       in go next (cols ++ arranged) more
+
+-- The smallest candidate under `candidateKey` (narrowest first, then lexicographically by column positions and dirs).
+minCandidate : List (Candidate s rg) -> Lookup (Candidate s rg)
+minCandidate [] = Missing
+minCandidate (x :: xs) = Found (foldl (\best, c => if candidateKey c.candPairs < candidateKey best.candPairs then c else best) x xs)
+
+-- Deduplicate resolved chain candidates by physical key, preserving first-occurrence (`chains`) order and merging
+-- origins from every chain served by the same candidate.
+dedupCandidates : List (Candidate s rg, List DeclPath) -> List (Candidate s rg, List DeclPath)
+dedupCandidates items =
+  let originsByKey = foldl (\acc, (c, os) => insertWithMap (\new, old => nub (old ++ new)) (candidateKey c.candPairs) os acc)
+                           emptyMap items
+   in go emptyMap originsByKey items
+  where
+    go : TotalMap (Nat, List (Nat, Bool)) () -> TotalMap (Nat, List (Nat, Bool)) (List DeclPath)
+      -> List (Candidate s rg, List DeclPath) -> List (Candidate s rg, List DeclPath)
+    go _ _ [] = []
+    go seen osMap ((c, _) :: rest) =
+      let k = candidateKey c.candPairs in
+      if memberMap k seen then go seen osMap rest
+        else (c, entriesAt k osMap) :: go (insertMap k () seen) osMap rest
+
 -- The fewest indexes beside `keys` serving every demand, relation by relation in the order of their names (the order
--- the DDL creates them in).
-plannedFor : (s : CheckedSchema) -> List (SeekDemand s) -> List (Index s) -> List (Index s)
-plannedFor s ds keys =
+-- the DDL creates them in), preserving prior column-order permutations and (under `ReuseWider`) reusing wider prior
+-- B-tree indexes.
+plannedForWith : IndexHistory -> (s : CheckedSchema) -> List (SeekDemand s) -> List (Index s) -> List (Index s)
+plannedForWith hist s ds keys =
   concatMap planRelation (groupShapes (sortBy byName (filter (not . isTrigramDemand) ds))) ++ plannedTrigrams s ds
   where
     byName : SeekDemand s -> SeekDemand s -> Ordering
     byName a b = compare (declName (envOf s) a.demandRel) (declName (envOf s) b.demandRel)
+
+    eligible : {0 rg : Decl (envOf s) KRelation} -> Bool -> Nat -> List (ShapeOn s rg) -> List (Candidate s rg) -> List (Candidate s rg)
+    eligible allowWider w ch pool =
+      filter (\cand => (if allowWider then length cand.candPairs >= w else length cand.candPairs == w)
+                         && servesChain cand ch) pool
 
     planRelation : RelShapes s -> List (Index s)
     -- the shapes no key serves, their literal bounds dropped: a bound decides only which partial key serves a seek, so
@@ -770,9 +900,29 @@ plannedFor s ds keys =
                            else case findFirst (\hi => subsumes hi sh) unserved of
                              Found hi => insertWithMap (\new, old => old ++ new) hi (entriesAt sh unbounded) acc
                              Missing => acc) unbounded allUnserved
-       in concatMap (\c => case chainIndex s rg (concatMap (\sh => entriesAt sh originsMap) c) c of
-                             Found ix => [ix]
-                             Missing => []) (chains unserved)
+          cs = chains unserved
+          (priors, allowWider) = case hist of
+            FreshIndexes => (the (List (Candidate s rg)) [], False)
+            PreserveOrder ps => (resolvedPriors s rg ps, False)
+            ReuseWider ps => (resolvedPriors s rg ps, True)
+          priorPairsList = map (.candPairs) priors
+          measured = map (\ch => (ch, length (chainColsWithPriors [] ch), concatMap (\sh => entriesAt sh originsMap) ch)) cs
+          -- Pass 1: synthesize exact-width candidates for chains with no eligible prior index.
+          newCands = concatMap (\(ch, w, _) =>
+            if null (eligible allowWider w ch priors)
+              then case candOf s rg (chainColsWithPriors priorPairsList ch) of
+                     Found cand => [cand]
+                     Missing => []
+              else []) measured
+          pool = priors ++ newCands
+          -- Pass 2: select the canonically narrowest eligible candidate from `pool` for every chain, preserving
+          -- `chains` order and merging origins when multiple chains share one candidate.
+          picked = concatMap (\(ch, w, os) =>
+            case minCandidate (eligible allowWider w ch pool) of
+              Found best => [(best, os)]
+              Missing => []) measured
+       in map (\(cand, os) => mkPlannedIndex s rg cand.candNe os (map fst (filter snd cand.candPairs)) cand.candFits)
+              (dedupCandidates picked)
 
 -- The index a demand alone would need (none for a full walk, which its relation's primary key's index serves); the
 -- plan holds one for any demand its chains failed to serve (none, by construction), so every demand is covered
@@ -870,19 +1020,26 @@ demandFits s keys d =
             [] => Done ()
             (r :: rs) => Refused (MkNonEmpty r rs)
 
-||| Plans the indexes of an installation: its unique indexes (keyIndexesOf), then the fewest serving every other
-||| demand; returns each demand's seek. A demand binding an undigested column (`undigested`) or exceeding PostgreSQL's
-||| B-tree limits (`demandFits`) is refused at its node.
+||| Plans the indexes of an installation with optional history awareness (`IndexHistory`): its unique indexes
+||| (`keyIndexesOf`), then the fewest secondary indexes serving every other demand, preserving prior column-order
+||| permutations and (under `ReuseWider`) reusing wider prior B-tree indexes. Returns each demand's seek. A demand
+||| binding an undigested column (`undigested`) or exceeding PostgreSQL's B-tree limits (`demandFits`) is refused at
+||| its node.
 export
-planIndexes : (s : CheckedSchema) -> Dependencies -> (ds : List (SeekDemand s)) -> Outcome (Planned s ds)
-planIndexes s deps ds =
+planIndexesWith : IndexHistory -> (s : CheckedSchema) -> Dependencies -> (ds : List (SeekDemand s)) -> Outcome (Planned s ds)
+planIndexesWith hist s deps ds =
   andThen (gatherAll (undigested s deps) ds) (\_ =>
     let keys = keyIndexesOf s in
     andThen (gatherAll (demandFits s keys) ds) (\_ =>
-      let chosen = keys ++ plannedFor s ds keys
+      let chosen = keys ++ plannedForWith hist s ds keys
           missed = filter (\d => not (served chosen (shapeOf d))) ds
           plan = MkIndexPlan (chosen ++ concatMap (ownIndex s) missed)
        in mapOutcome (MkPlanned plan) (seeksFor s plan ds)))
+
+||| Stateless index planning (`FreshIndexes`): identical to `planIndexesWith FreshIndexes`.
+export
+planIndexes : (s : CheckedSchema) -> Dependencies -> (ds : List (SeekDemand s)) -> Outcome (Planned s ds)
+planIndexes = planIndexesWith FreshIndexes
 
 ||| The planned indexes (no key's: a key's index enforces its key, sought or not) of a plan that no index of `used`
 ||| is: indexes no statement seeks, which every write would pay to maintain.

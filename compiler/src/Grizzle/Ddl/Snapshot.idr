@@ -30,8 +30,10 @@ import Grizzle.Scalar.Registry
 import public Grizzle.Desc.History
 import public Grizzle.Ddl.Function
 import Grizzle.Check.Codebook
+import Grizzle.Analysis.Index
 import Grizzle.Analysis.Robust
 import Data.List1
+import Data.String
 
 %default total
 
@@ -635,3 +637,98 @@ readSnapshot v =
   case read of
     StoredIs s => SnapshotIs s
     StoredUnreadable p msg => SnapshotUnreadable p msg
+
+-- Prior non-unique, non-partial B-tree indexes ------------------------------------------------------------------------
+
+stripPrefixChars : List Char -> List Char -> Lookup (List Char)
+stripPrefixChars [] ys = Found ys
+stripPrefixChars (_ :: _) [] = Missing
+stripPrefixChars (x :: xs) (y :: ys) = if x == y then stripPrefixChars xs ys else Missing
+
+skipSpaces : List Char -> List Char
+skipSpaces (' ' :: cs) = skipSpaces cs
+skipSpaces cs = cs
+
+parseQuotedIdent : List Char -> List Char -> Lookup (List Char, List Char)
+parseQuotedIdent _ [] = Missing
+parseQuotedIdent acc ('"' :: '"' :: cs) = parseQuotedIdent ('"' :: acc) cs
+parseQuotedIdent acc ('"' :: cs) = Found (reverse acc, cs)
+parseQuotedIdent acc (c :: cs) = parseQuotedIdent (c :: acc) cs
+
+isBareIdentChar : Char -> Bool
+isBareIdentChar c = c /= ' ' && c /= ',' && c /= ')' && c /= '(' && c /= '"' && c /= '.'
+
+parseBareIdent : List Char -> List Char -> Lookup (List Char, List Char)
+parseBareIdent acc [] = case acc of
+  [] => Missing
+  _ => Found (reverse acc, [])
+parseBareIdent acc (c :: cs) =
+  if isBareIdentChar c then parseBareIdent (c :: acc) cs
+  else case acc of
+    [] => Missing
+    _ => Found (reverse acc, c :: cs)
+
+parseSqlIdent : List Char -> Lookup (List Char, List Char)
+parseSqlIdent ('"' :: cs) = parseQuotedIdent [] cs
+parseSqlIdent cs = parseBareIdent [] cs
+
+parseBtreeColItem : List Char -> Lookup ((IdentName, Bool), List Char)
+parseBtreeColItem cs = case parseSqlIdent (skipSpaces cs) of
+  Missing => Missing
+  Found (colChars, afterCol) => case identName (pack colChars) of
+    NotIdentName _ => Missing
+    IsIdentName colIdent => case stripPrefixChars (unpack " DESC") afterCol of
+      Found rest => Found ((colIdent, True), rest)
+      Missing => Found ((colIdent, False), afterCol)
+
+parseBtreeColList : Nat -> List Char -> Lookup (List (IdentName, Bool))
+parseBtreeColList Z _ = Missing
+parseBtreeColList (S k) cs = case parseBtreeColItem cs of
+  Missing => Missing
+  Found (item, afterItem) => case afterItem of
+    [')'] => Found [item]
+    ',' :: rest => mapLookup (item ::) (parseBtreeColList k rest)
+    _ => Missing
+
+parsePlainBtreeIndex : CatalogName -> CatalogName -> List Char -> Lookup (List (IdentName, Bool))
+parsePlainBtreeIndex tblSch tblName stmtChars =
+  case stripPrefixChars (unpack "CREATE INDEX ") stmtChars of
+    Missing => Missing
+    Found cs1 => case parseSqlIdent cs1 of
+      Missing => Missing
+      Found (_, cs2) => case stripPrefixChars (unpack " ON ") cs2 of
+        Missing => Missing
+        Found cs3 => case parseSqlIdent cs3 of
+          Missing => Missing
+          Found (schChars, cs4) => case stripPrefixChars (unpack ".") cs4 of
+            Missing => Missing
+            Found cs5 => case parseSqlIdent cs5 of
+              Missing => Missing
+              Found (tblChars, cs6) =>
+                if schChars /= unpack (catalogText tblSch) || tblChars /= unpack (catalogText tblName) then Missing
+                else case stripPrefixChars (unpack " USING btree (") cs6 of
+                  Missing => Missing
+                  Found cs7 => parseBtreeColList (S (length cs7)) cs7
+
+||| Extract a nominal non-unique, non-partial plain-column B-tree index (`CREATE INDEX ... USING btree (...)`)
+||| from a stored object. Unique, partial, INCLUDE, expression, non-default opclass, and non-B-tree indexes return
+||| `Missing`.
+export
+priorIndexOf : StoredObject -> Lookup PriorIndex
+priorIndexOf (MkStoredObject _ KIndex _ (MkNonEmpty stmt []) _ _ (OwnedBy _ (TypeRelKey (MkQualCatalog tblSch tblName))) _ _) =
+  case textUserName (catalogText tblName) of
+    Missing => Missing
+    Found uName =>
+      mapLookup (MkPriorIndex (MkQualName (MkSchemaName (catalogText tblSch)) uName))
+                (parsePlainBtreeIndex tblSch tblName (unpack stmt))
+priorIndexOf _ = Missing
+
+||| Every nominal non-unique, non-partial plain-column B-tree index among stored objects.
+export
+priorIndexesOfObjects : List StoredObject -> List PriorIndex
+priorIndexesOfObjects = concatMap (\o => case priorIndexOf o of { Found p => [p]; Missing => [] })
+
+||| Every nominal non-unique, non-partial plain-column B-tree index recorded in a committed snapshot.
+export
+snapshotPriorIndexes : Snapshot -> List PriorIndex
+snapshotPriorIndexes = priorIndexesOfObjects . snapshotObjects

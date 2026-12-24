@@ -3360,13 +3360,13 @@ importViewsOf cs b =
 
 ||| The front half of an installation's lowering, each part derived once: its imports' views, its constraint plans,
 ||| storage, access proofs, spelling and planned catalogue, handed to `k`.
-planWith : (i : CheckedInstallation) -> BundleImports
+planWith : IndexHistory -> (i : CheckedInstallation) -> BundleImports
         -> ((plans : ConstraintPlans) -> (sp : StoragePlan) -> (proofs : AccessProofs (SetRoster (installationLogical i)))
             -> (spelling : Spelling (SetRoster (installationLogical i)))
             -> (pc : PlannedCatalogue {r = SetRoster (installationLogical i)} (schemaOf (installationLogical i)) proofs)
             -> List (LoadSeeks (schemaOf (installationLogical i)) (catalogueIndexes pc)) -> Outcome a)
         -> Outcome a
-planWith i imports k =
+planWith idxHist i imports k =
   andThen (importViewsOf (schemaOf (installationLogical i)) imports) (\iv =>
   andThen (entailConstraints (schemaOf (installationLogical i)) (installationLogical i)) (\plans =>
   let sp = storagePlanOf (installationLogical i) in
@@ -3374,7 +3374,7 @@ planWith i imports k =
   andThen (spellingOf i) (\spelling =>
   -- a load's law probes are demands of the index plan: its laws are built first
   andThen (loadPlansOf (installationLogical i) (installationCodebook i) spelling) (\loads =>
-  andThen (planCatalogue (installationLogical i) proofs spelling (indexName (schemaOf (installationLogical i))) iv (loadsDemands loads)) (\(pc ** seeks) =>
+  andThen (planCatalogueWith idxHist (installationLogical i) proofs spelling (indexName (schemaOf (installationLogical i))) iv (loadsDemands loads)) (\(pc ** seeks) =>
   k plans sp proofs spelling pc (loadSeeksOf loads seeks)))))))
 
 ||| Domains that can refuse an input. Sum domains follow their composites in the DDL, so the
@@ -3386,18 +3386,18 @@ loginDomains schema = schema.domains ++ mapMaybe sumDomain schema.sums
     sumDomain (SumDomain domain) = Just domain
     sumDomain (SumComposite _) = Nothing
 
-||| The one lowering of a checked installation, the one the CLI's generate answers from and every test lowers by: its
-||| constraint plans, storage, access proofs, spelling and planned catalogue, each derived once from the installation,
-||| then its programs, objects and logins. The codebook is read once, before anything is spelled, so the plan's
-||| literals, the domains' CHECKs and the wire codecs read the same live codes: the checked installation's
-||| (installationCodebook), its history's codes carried to this version, never recomputed here. `contracts` are the
-||| request's import contracts (Check.Published): a program reading an import of this installation reads it through
-||| each calling principal's barrier view.
+||| The one lowering of a checked installation with explicit index history (`IndexHistory`): its constraint plans,
+||| storage, access proofs, spelling and planned catalogue, each derived once from the installation, then its programs,
+||| objects and logins. The codebook is read once, before anything is spelled, so the plan's literals, the domains'
+||| CHECKs and the wire codecs read the same live codes: the checked installation's (`installationCodebook`), its
+||| history's codes carried to this version, never recomputed here. `imports` are the request's import contracts
+||| (`Check.Published`): a program reading an import of this installation reads it through each calling principal's
+||| barrier view.
 export
-lower : InstallerPrivilege -> AdviceMode -> (i : CheckedInstallation) -> BundleImports -> Outcome (LoweredPrograms i)
-lower installer advice i imports =
+lowerWith : IndexHistory -> InstallerPrivilege -> AdviceMode -> (i : CheckedInstallation) -> BundleImports -> Outcome (LoweredPrograms i)
+lowerWith idxHist installer advice i imports =
   let cb = installationCodebook i in
-  planWith i imports (\plans, sp, proofs, spelling, pc, loads =>
+  planWith idxHist i imports (\plans, sp, proofs, spelling, pc, loads =>
   -- the installation's schema objects, once: its tables and domains, which a load's stages read, and its DDL
   andThen (schemaObjects (schemaOf (installationLogical i)) cb spelling.catalogue (catalogueIndexes pc) sp (plannedFills pc)) (\schema =>
   andThen (lowerParts (installationLogical i) cb spelling schema advice pc loads) (\ps =>
@@ -3406,6 +3406,11 @@ lower installer advice i imports =
   andThen (derivedSourcesOf pc) (\derived =>
   mapOutcome (\eps => MkLoweredPrograms cb ps.catalogue ps.robust ps.programs logins os eps derived (publisherPlansOf pc))
     (loginEndpointsOf (installationLogical i) proofs ps.programs logins)))))))
+
+||| Stateless lowering (`FreshIndexes`): identical to `lowerWith FreshIndexes`.
+export
+lower : InstallerPrivilege -> AdviceMode -> (i : CheckedInstallation) -> BundleImports -> Outcome (LoweredPrograms i)
+lower = lowerWith FreshIndexes
 
 ||| Plans only the derived publications of a checked installation so that, when an unrelated read or write of this
 ||| publisher refuses during lowering, its importers can still be planned and checked in the same run (never silently

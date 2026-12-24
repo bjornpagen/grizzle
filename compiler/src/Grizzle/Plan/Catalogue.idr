@@ -8881,10 +8881,10 @@ statementsOn sp indexName iv sz cat rp rds rels pubs fls keyeds mrs wrs ws laws 
 ||| statement seeks (everyIndexSought): a plan left with one no statement chose is cut to the sought ones and the
 ||| statements planned against it again.
 export
-planCatalogue : (ls : LogicalSet) -> (ap : AccessProofs (SetRoster ls)) -> Spelling (SetRoster ls)
-             -> (indexName : Index (schemaOf ls) -> Outcome QualIdent) -> ImportViews -> (laws : List (SeekDemand (schemaOf ls)))
-             -> Outcome (pc : PlannedCatalogue {r = SetRoster ls} (schemaOf ls) ap ** Seeks (catalogueIndexes pc) laws)
-planCatalogue ls ap sp indexName iv laws =
+planCatalogueWith : IndexHistory -> (ls : LogicalSet) -> (ap : AccessProofs (SetRoster ls)) -> Spelling (SetRoster ls)
+                 -> (indexName : Index (schemaOf ls) -> Outcome QualIdent) -> ImportViews -> (laws : List (SeekDemand (schemaOf ls)))
+                 -> Outcome (pc : PlannedCatalogue {r = SetRoster ls} (schemaOf ls) ap ** Seeks (catalogueIndexes pc) laws)
+planCatalogueWith idxHist ls ap sp indexName iv laws =
   let storage = storagePlanOf ls
       sz = catalogueEnv (declaredCallBounds (schemaOf ls)) (map extentOf (relationsIR ls)) in
   andThen (dependenciesOf (schemaOf ls)) $ \deps =>
@@ -8915,7 +8915,7 @@ planCatalogue ls ap sp indexName iv laws =
   siftAll (writeDemands (schemaOf ls)) (writes (logicalPrograms ls)) $ \targets =>
   let ws = concat targets
       allDs = allDemands rds (releaseDemands rels (releaseDemands pubs (releaseDemands fls (pubKeyDemands keyeds (maintenancesDemands mrs (writesDemands wrs (ws ++ laws))))))) in
-  andThen (planIndexes (schemaOf ls) deps (allDemands rds (releaseDemands rels (releaseDemands pubs (releaseDemands fls (pubKeyDemands keyeds (maintenancesDemands mrs (writesDemands wrs (ws ++ laws))))))))) $ \(MkPlanned ixp seeks) =>
+  andThen (planIndexesWith idxHist (schemaOf ls) deps (allDemands rds (releaseDemands rels (releaseDemands pubs (releaseDemands fls (pubKeyDemands keyeds (maintenancesDemands mrs (writesDemands wrs (ws ++ laws))))))))) $ \(MkPlanned ixp seeks) =>
   andThen (statementsOn sp indexName iv sz cat rp rds rels pubs fls keyeds mrs wrs ws laws ixp seeks) $ \first =>
   -- the plan planned every probe an atom could make; the statements chose one each. A planned index none of them seeks
   -- would cost every write its maintenance: the plan is cut to the sought ones (its keys kept) and the statements planned
@@ -8965,6 +8965,13 @@ planCatalogue ls ap sp indexName iv laws =
     writes [] = []
     writes (WriteLogical w :: ps) = w :: writes ps
     writes (ReadLogical _ :: ps) = writes ps
+
+||| Stateless catalogue planning (`FreshIndexes`): identical to `planCatalogueWith FreshIndexes`.
+export
+planCatalogue : (ls : LogicalSet) -> (ap : AccessProofs (SetRoster ls)) -> Spelling (SetRoster ls)
+             -> (indexName : Index (schemaOf ls) -> Outcome QualIdent) -> ImportViews -> (laws : List (SeekDemand (schemaOf ls)))
+             -> Outcome (pc : PlannedCatalogue {r = SetRoster ls} (schemaOf ls) ap ** Seeks (catalogueIndexes pc) laws)
+planCatalogue = planCatalogueWith FreshIndexes
 
 ||| Plans an installation's derived publications (whole reads and key-prefix reads) independently of its reads and
 ||| writes, so when an unrelated read or write of a publisher refuses, its importers still receive its real publication
