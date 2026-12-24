@@ -161,7 +161,7 @@ everyRel (S k) = FZ :: map FS (everyRel k)
 ||| The members of a set, ascending.
 export
 members : {n : Nat} -> RelSet n -> List (Fin n)
-members a = filter (\i => member i a) (everyRel n)
+members a = if isNone a then [] else filter (\i => member i a) (everyRel n)
 
 export
 fromMembers : List (Fin n) -> RelSet n
@@ -174,19 +174,21 @@ allRels n = MkRelSet (bit n - 1)
 
 export
 setSize : {n : Nat} -> RelSet n -> Nat
-setSize a = length (members a)
+setSize {n} (MkRelSet m) = go n m 0
+  where
+    go : Nat -> Integer -> Nat -> Nat
+    go Z _ acc = acc
+    go (S k) x acc = if x == 0 then acc else go k (x .&. (x - 1)) (S acc)
 
 ||| The least member: `Missing` for the empty set.
 export
 leastMember : {n : Nat} -> RelSet n -> Lookup (Fin n)
-leastMember a = findFirst (\i => member i a) (everyRel n)
+leastMember a = if isNone a then Missing else findFirst (\i => member i a) (everyRel n)
 
 ||| The least member as a set: none of the empty set.
 export
 leastRel : {n : Nat} -> RelSet n -> RelSet n
-leastRel a = case leastMember a of
-  Found i => single i
-  Missing => noRels
+leastRel (MkRelSet m) = MkRelSet (if m == 0 then 0 else m .&. (-m))
 
 ||| The one member of a set of exactly one relation.
 export
@@ -198,9 +200,7 @@ onlyMember a = case members a of
 ||| The relations at or below a set's least member: none for the empty set.
 export
 throughLeast : {n : Nat} -> RelSet n -> RelSet n
-throughLeast a = case leastMember a of
-  Found i => union (before i) (single i)
-  Missing => noRels
+throughLeast (MkRelSet m) = MkRelSet (if m == 0 then 0 else (m .&. (-m)) * 2 - 1)
 
 ||| The set of a region of width m that `s` maps to, each member `i` of `s` landing at `land i`.
 export
@@ -1307,7 +1307,10 @@ mergeSizes (x :: xs) (y :: ys) = case compareDegree x y of
 ||| The product of two monomials.
 export
 timesMonomial : Monomial -> Monomial -> Monomial
-timesMonomial a b = MkMonomial (a.count * b.count) (a.deg + b.deg) (mergeSizes a.sizes b.sizes)
+timesMonomial a b =
+  if a.deg == 0 then (if a.count == 1 then b else { count := a.count * b.count } b)
+  else if b.deg == 0 then (if b.count == 1 then a else { count := a.count * b.count } a)
+  else MkMonomial (a.count * b.count) (a.deg + b.deg) (mergeSizes a.sizes b.sizes)
 
 ||| A scan's rows per probe as a monomial: a constant count, the arrays' lengths, and, where the bound grows with N, the
 ||| scan's own size (`own`) in place of N.
@@ -1404,25 +1407,39 @@ properSub = go False
 -- homomorphism under both `addWork` and `timesWork` (multiplying by any monomial preserves `y.deg >= 3` and
 -- `properSub`), leaving every degree <= 2 polynomial untouched while collapsing wide-clique prefix chains.
 maximalMonomials : List Monomial -> List Monomial
-maximalMonomials [] = []
-maximalMonomials (x :: xs) =
-  let rest = maximalMonomials xs in
-  if any (\y => y.deg >= 3 && x.deg < y.deg && properSub x.sizes y.sizes) rest
-    then rest
-    else x :: rest
+maximalMonomials xs = fst (go xs)
+  where
+    go : List Monomial -> (List Monomial, Bool)
+    go [] = ([], False)
+    go (x :: rest) =
+      let (rs, has3) = go rest in
+      if not has3 then (x :: rs, x.deg >= 3)
+      else if any (\y => y.deg >= 3 && x.deg < y.deg && properSub x.sizes y.sizes) rs
+        then (rs, True)
+        else (x :: rs, True)
 
 ||| The sum of two works, preserving maximal high-degree monomials and exact degree profile.
 export
 addWork : Work -> Work -> Work
+addWork (MkWork [] _) w = w
+addWork w (MkWork [] _) = w
 addWork (MkWork a pa) (MkWork b pb) =
-  MkWork (maximalMonomials (mergeMonomials a b)) (addProfile pa pb)
+  let p = addProfile pa pb
+      ms = mergeMonomials a b
+   in case p of
+        ((maxD, _) :: _) => MkWork (if maxD < 3 then ms else maximalMonomials ms) p
+        [] => MkWork ms p
 
-||| A work run once per row of `m`: each term times `m`.
+||| A work run once per row of `m`: each term times `m`. Since `ts` is strictly ascending by `(deg, sizes)` and
+||| multiset union with a fixed sorted list `m.sizes` strictly preserves lexicographic order on equal-length lists,
+||| `map (timesMonomial m) ts` stays strictly ascending in O(|ts|) without quadratic re-insertion.
 export
 timesWork : Monomial -> Work -> Work
-timesWork m (MkWork ts ps) =
+timesWork m w@(MkWork ts ps) =
   if m.count == 0 then noWork
-  else MkWork (foldl (\acc, t => addMonomial (timesMonomial m t) acc) [] ts) (timesProfile m ps)
+  else if m.deg == 0 && m.count == 1 then w
+  else if m.deg == 0 then MkWork (map (\t => { count := m.count * t.count } t) ts) (timesProfile m ps)
+  else MkWork (map (timesMonomial m) ts) (timesProfile m ps)
 
 -- Cancel matching monomials between two sorted lists in one O(|a| + |b|) pass, returning (a - b, maxDeg(a - b), b - a, maxDeg(b - a)).
 cancelBothMax : List Monomial -> List Monomial -> (List Monomial, Nat, List Monomial, Nat)
@@ -1515,18 +1532,42 @@ workBelow a b = case workOrder a b of
 public export
 data WorkDom = WorkDomBelow | WorkDomSame | WorkDomNot
 
+-- True iff `maxWorkDomOrder a b` is `SizeSame` or `SizeBelow`. Zero-allocation fast pass with instant exit on any
+-- excess term of `a - b` of degree >= `maxDegB` (which can never be properly divided by any term of `b`).
+workLeq : Nat -> List Monomial -> List Monomial -> Bool
+workLeq maxDegB a b = go a b False 0 False 0
+  where
+    go : List Monomial -> List Monomial -> Bool -> Nat -> Bool -> Nat -> Bool
+    go [] [] ha ma hb mb =
+      if not ha then True
+      else if not hb || ma >= mb then False
+      else let (a', _, b', _) = cancelBothMax a b in allProperlyDivide a' b'
+    go [] (y :: ys) ha ma _ mb = go [] ys ha ma True (if y.deg > mb then y.deg else mb)
+    go (x :: xs) [] _ ma hb mb =
+      if x.deg >= maxDegB then False
+      else go xs [] True (if x.deg > ma then x.deg else ma) hb mb
+    go (x :: xs) (y :: ys) ha ma hb mb = case compareMonomialKey x y of
+      LT => if x.deg >= maxDegB then False
+            else go xs (y :: ys) True (if x.deg > ma then x.deg else ma) hb mb
+      GT => go (x :: xs) ys ha ma True (if y.deg > mb then y.deg else mb)
+      EQ =>
+        if x.count > y.count then
+          if x.deg >= maxDegB then False
+          else go xs ys True (if x.deg > ma then x.deg else ma) hb mb
+        else if y.count > x.count then
+          go xs ys ha ma True (if y.deg > mb then y.deg else mb)
+        else go xs ys ha ma hb mb
+
 export
 workDomCheck : Work -> Work -> WorkDom
-workDomCheck (MkWork a pa) (MkWork b pb) = case maxWorkDomOrder a b of
-  SizeBelow => case compareProfile pa pb of
-    LT => WorkDomBelow
-    EQ => WorkDomSame
-    GT => WorkDomNot
-  SizeSame => case compareProfile pa pb of
-    LT => WorkDomBelow
-    EQ => WorkDomSame
-    GT => WorkDomNot
-  _ => WorkDomNot
+workDomCheck (MkWork a pa) (MkWork b pb) = case compareProfile pa pb of
+  GT => WorkDomNot
+  LT =>
+    let maxDegB = case pb of { ((d, _) :: _) => d; [] => 0 } in
+    if workLeq maxDegB a b then WorkDomBelow else WorkDomNot
+  EQ =>
+    let maxDegB = case pb of { ((d, _) :: _) => d; [] => 0 } in
+    if workLeq maxDegB a b then WorkDomSame else WorkDomNot
 
 ||| Two row counts compared: one product of sizes by its count, a proper divisor below, else apart.
 export
@@ -1569,10 +1610,12 @@ compareCost : PlanCost -> PlanCost -> Ordering
 compareCost a b =
   thenCompare (compare (growthRank a.growth) (growthRank b.growth))
     (thenCompare (compareBound a.worstRows b.worstRows)
-      (thenCompare
-        (compare (the (List Nat) [a.unboundedPasses, a.cappedWork, a.heapFetches, a.materializations, a.methodRank])
-                 (the (List Nat) [b.unboundedPasses, b.cappedWork, b.heapFetches, b.materializations, b.methodRank]))
-        (compareKey a.tieBreak b.tieBreak)))
+      (thenCompare (compare a.unboundedPasses b.unboundedPasses)
+        (thenCompare (compare a.cappedWork b.cappedWork)
+          (thenCompare (compare a.heapFetches b.heapFetches)
+            (thenCompare (compare a.materializations b.materializations)
+              (thenCompare (compare a.methodRank b.methodRank)
+                (compareKey a.tieBreak b.tieBreak)))))))
 
 ||| Cost `x` outranks cost `y`: no worse class, no larger worst rows, and less work (workBelow). A strict partial order
 ||| (a product of orders), so of any plans some are outranked by none.
@@ -2144,6 +2187,221 @@ topRowsKind (OneProblem p) = p.top.region.rowsKind
 topRowsKind (UnionArms rk _ _ _) = armRowsKind rk
 topRowsKind (OneRow _) = BagRows
 topRowsKind (Grouped _ _ _ _) = DedupedRows
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Re-indexing a planned statement (`PlanEntry`) from one `IndexPlan` to a pruned subsequence `IndexPlan` when every
+-- seek in the statement is unchanged, preserving all formal proofs (`TableSeek`, `ValidLowering`, `TopSort`,
+-- `RowsDistinct`, `ArmFits`, `ExistenceShaped`) without re-running decomposition, DPhyp, or projection.
+
+public export
+record SeekLifter {0 s : CheckedSchema} (0 ip1, ip2 : IndexPlan s) where
+  constructor MkSeekLifter
+  liftTableSeek : {0 rel : QualName} -> TableSeek ip1 rel -> Lookup (TableSeek ip2 rel)
+  remapIndexPos : Nat -> Nat
+
+remapDegree : (Nat -> Nat) -> Degree -> Degree
+remapDegree f (ScanDegree rel (S idx) sh ord) = ScanDegree rel (S (f idx)) sh ord
+remapDegree _ d = d
+
+remapMonomial : (Nat -> Nat) -> Monomial -> Monomial
+remapMonomial f (MkMonomial c d szs) = MkMonomial c d (map (remapDegree f) szs)
+
+remapWork : (Nat -> Nat) -> Work -> Work
+remapWork f (MkWork ts ps) = MkWork (map (remapMonomial f) ts) ps
+
+remapCost : (Nat -> Nat) -> PlanCost -> PlanCost
+remapCost f c = { work $= remapWork f } c
+
+traverseLookupList : (a -> Lookup b) -> List a -> Lookup (List b)
+traverseLookupList _ [] = Found []
+traverseLookupList f (x :: xs) = case f x of
+  Missing => Missing
+  Found y => mapLookup (y ::) (traverseLookupList f xs)
+
+liftScanFor : SeekLifter ip1 ip2 -> ScanFor {r} ip1 src -> Lookup (ScanFor {r} ip2 src)
+liftScanFor l (IndexScan ts) = mapLookup IndexScan (l.liftTableSeek ts)
+liftScanFor _ (WholeScan d) = Found (WholeScan d)
+liftScanFor _ ValuesScan = Found ValuesScan
+liftScanFor _ FencedScan = Found FencedScan
+liftScanFor _ FunctionScan = Found FunctionScan
+liftScanFor _ ViewScan = Found ViewScan
+
+liftAccess : SeekLifter ip1 ip2 -> Access {r} ip1 n src -> Lookup (Access {r} ip2 n src)
+liftAccess l (MkAccess sc needs visits ord) =
+  mapLookup (\sc' => MkAccess sc' needs visits ord) (liftScanFor l sc)
+
+liftAccessList : SeekLifter ip1 ip2 -> List (Access {r} ip1 n src)
+              -> (ys : List (Access {r} ip2 n src) ** (Nat -> Lookup (Fin (length ys))))
+liftAccessList _ [] = ([] ** \_ => Missing)
+liftAccessList l (x :: xs) =
+  let (ys ** f) = liftAccessList l xs in
+  case liftAccess l x of
+    Missing => (ys ** \k => case k of { Z => Missing; S j => f j })
+    Found y => (y :: ys ** \k => case k of { Z => Found FZ; S j => mapLookup FS (f j) })
+
+liftNonEmptyAccess : SeekLifter ip1 ip2 -> (as : Grizzle.Base.Prelude.NonEmpty (Access {r} ip1 n src))
+                  -> Lookup (as' : Grizzle.Base.Prelude.NonEmpty (Access {r} ip2 n src) ** (AccessRef as -> Lookup (AccessRef as')))
+liftNonEmptyAccess l (MkNonEmpty x xs) = case liftAccessList l (x :: xs) of
+  ([] ** _) => Missing
+  ((y :: ys) ** f) => Found (MkNonEmpty y ys ** \ref => mapLookup toRef (f (accessNumber ref)))
+  where
+    toRef : {0 y0 : Access {r} ip2 n src} -> {0 ys0 : List (Access {r} ip2 n src)} -> Fin (S (length ys0)) -> AccessRef (MkNonEmpty y0 ys0)
+    toRef FZ = FirstAccess
+    toRef (FS j) = LaterAccess j
+
+liftRegionRel : SeekLifter ip1 ip2 -> (rr : RegionRel {r} ip1 fv n)
+             -> Lookup (rr' : RegionRel {r} ip2 fv n ** (AccessRef rr.accesses -> Lookup (AccessRef rr'.accesses)))
+liftRegionRel l (MkRegionRel src hd cols accs) =
+  mapLookup (\(accs' ** f) => (MkRegionRel src hd cols accs' ** f)) (liftNonEmptyAccess l accs)
+
+liftRelsVect : SeekLifter ip1 ip2 -> (rs : Vect k (RegionRel {r} ip1 fv n))
+            -> Lookup (rs' : Vect k (RegionRel {r} ip2 fv n) ** ((i : Fin k) -> AccessRef (index i rs).accesses -> Lookup (AccessRef (index i rs').accesses)))
+liftRelsVect _ [] = Found ([] ** \i => absurd i)
+liftRelsVect l (rr :: rest) = case liftRegionRel l rr of
+  Missing => Missing
+  Found (rr' ** f0) => case liftRelsVect l rest of
+    Missing => Missing
+    Found (rest' ** fs) => Found (rr' :: rest' ** \i => case i of { FZ => f0; FS j => fs j })
+
+liftConstProbe : SeekLifter ip1 ip2 -> ConstProbe {r} ip1 -> Lookup (ConstProbe {r} ip2)
+liftConstProbe l (BySeek (MkSeekProbe pr occ rel tbl sk pd)) =
+  mapLookup (\sk' => BySeek (MkSeekProbe pr occ rel tbl sk' pd)) (l.liftTableSeek sk)
+liftConstProbe _ (ByImport ip') = Found (ByImport ip')
+liftConstProbe _ (ByShared pr nm) = Found (ByShared pr nm)
+
+liftConstRow : SeekLifter ip1 ip2 -> ConstRow {r} ip1 -> Lookup (ConstRow {r} ip2)
+liftConstRow l (MkConstRow sql cs ps lim) =
+  mapLookup (\ps' => MkConstRow sql cs ps' lim) (traverseLookupList (liftConstProbe l) ps)
+
+record LiftedJoinRegion {0 r : Roster} {0 s : CheckedSchema} {0 ip1, ip2 : IndexPlan s} {fv, n : Nat} (0 rg : JoinRegion {r} ip1 fv n) where
+  constructor MkLiftedJoinRegion
+  region : JoinRegion {r} ip2 fv n
+  0 outEq : region.output = rg.output
+  0 rkEq : region.rowsKind = rg.rowsKind
+  mapRef : (i : Fin n) -> AccessRef (relAt rg i).accesses -> Lookup (AccessRef (relAt region i).accesses)
+
+liftJoinRegion : SeekLifter ip1 ip2 -> (rg : JoinRegion {r} ip1 fv n) -> Lookup (LiftedJoinRegion {ip2} rg)
+liftJoinRegion l (MkJoinRegion out rOf rels edges locals consts probes want lim rk) =
+  case liftRelsVect l rels of
+    Missing => Missing
+    Found (rels' ** mapRef) => case traverseLookupList (liftConstProbe l) probes of
+      Missing => Missing
+      Found probes' =>
+        Found (MkLiftedJoinRegion (MkJoinRegion out rOf rels' edges locals consts probes' want lim rk) Refl Refl mapRef)
+
+liftJoinPlan : {0 rg1 : JoinRegion {r} ip1 fv n} -> {0 rg2 : JoinRegion {r} ip2 fv n}
+            -> ((i : Fin n) -> AccessRef (relAt rg1 i).accesses -> Lookup (AccessRef (relAt rg2 i).accesses))
+            -> JoinPlan {r} rg1 -> Lookup (JoinPlan {r} rg2)
+liftJoinPlan mapRef (Scan i k) = mapLookup (Scan i) (mapRef i k)
+liftJoinPlan mapRef (Join m sh ps o i) = case liftJoinPlan mapRef o of
+  Missing => Missing
+  Found o' => mapLookup (Join m sh ps o') (liftJoinPlan mapRef i)
+
+record LiftedRegionPlan {0 r : Roster} {0 s : CheckedSchema} (0 ip2 : IndexPlan s) (fv, n : Nat) (0 out : Heading r) (0 rk : RowsKind) where
+  constructor MkLiftedRegionPlan
+  plan : RegionPlan {r} ip2 fv n
+  0 outEq : plan.region.output = out
+  0 rkEq : plan.region.rowsKind = rk
+
+liftRegionPlan : {n : Nat} -> SeekLifter ip1 ip2 -> (rp : RegionPlan {r} ip1 fv n) -> Lookup (LiftedRegionPlan {r} ip2 fv n rp.region.output rp.region.rowsKind)
+liftRegionPlan l (MkRegionPlan rg plan _ _ rows cost) =
+  case liftJoinRegion l rg of
+    Missing => Missing
+    Found (MkLiftedJoinRegion rg' outEq rkEq mapRef) => case liftJoinPlan mapRef plan of
+      Missing => Missing
+      Found p' => checkValid rg' p' outEq rkEq
+  where
+    checkValid : (rg' : JoinRegion {r} ip2 fv n) -> (p' : JoinPlan {r} rg')
+              -> (0 outEq : rg'.output = rg.output) -> (0 rkEq : rg'.rowsKind = rg.rowsKind)
+              -> Lookup (LiftedRegionPlan {r} ip2 fv n rg.output rg.rowsKind)
+    checkValid rg' p' outEq rkEq with (isNil (planMismatches rg' p')) proof ok
+      _ | True = Found (MkLiftedRegionPlan (MkRegionPlan rg' p' ok (topSortOf rg' p') rows (remapCost l.remapIndexPos cost)) outEq rkEq)
+      _ | False = Missing
+
+record LiftedProblemPlan {0 r : Roster} {0 s : CheckedSchema} {0 ip1, ip2 : IndexPlan s} {0 h : Heading r} (0 pp : ProblemPlan {r} ip1 h) where
+  constructor MkLiftedProblemPlan
+  problem : ProblemPlan {r} ip2 h
+  0 rkEq : problem.top.region.rowsKind = pp.top.region.rowsKind
+
+record LiftedNode {0 r : Roster} {0 s : CheckedSchema} {0 ip1, ip2 : IndexPlan s} {0 h : Heading r} (0 nd : PlanNode {r} ip1 h) where
+  constructor MkLiftedNode
+  node : PlanNode {r} ip2 h
+  0 preserves : ExistenceShaped nd -> ExistenceShaped node
+
+mutual
+  liftFencePlan : SeekLifter ip1 ip2 -> FencePlan {r} ip1 fv -> Lookup (FencePlan {r} ip2 fv)
+  liftFencePlan l (MkFencePlan (MkFence kind nm (RegionBody {width} _ fits) ex) (ChosenRegion rp)) =
+    case liftRegionPlan l rp of
+      Missing => Missing
+      Found (MkLiftedRegionPlan rp' _ _) => Found (MkFencePlan (MkFence kind nm (RegionBody rp'.region fits) ex) (ChosenRegion rp'))
+  liftFencePlan l (MkFencePlan (MkFence kind nm (StatementBody row ent) ex) ChosenStatement) =
+    case liftPlanEntry l ent of
+      Missing => Missing
+      Found ent' => Found (MkFencePlan (MkFence kind nm (StatementBody row ent') ex) ChosenStatement)
+
+  liftFences : SeekLifter ip1 ip2 -> Tele (FencePlan {r} ip1) k -> Lookup (Tele (FencePlan {r} ip2) k)
+  liftFences _ Lin = Found Lin
+  liftFences l (fs :< fp) = case liftFences l fs of
+    Missing => Missing
+    Found fs' => mapLookup (fs' :<) (liftFencePlan l fp)
+
+  liftProblemPlan : SeekLifter ip1 ip2 -> (pp : ProblemPlan {r} ip1 h) -> Lookup (LiftedProblemPlan {ip2} pp)
+  liftProblemPlan l (MkProblemPlan {fenceCount} {width} {query} top heads distinct sql fences) =
+    case liftRegionPlan l top of
+      Missing => Missing
+      Found (MkLiftedRegionPlan top' outEq rkEq) => case liftFences l fences of
+        Missing => Missing
+        Found fences' =>
+          Found (MkLiftedProblemPlan (MkProblemPlan top' (trans outEq heads) (replace {p = RowsDistinct {r} query} (sym rkEq) distinct) sql fences') rkEq)
+
+  liftArmPlan : SeekLifter ip1 ip2 -> ArmPlan {r} ip1 h rk -> Lookup (ArmPlan {r} ip2 h rk)
+  liftArmPlan l (ProblemArm nm pp fits) = case liftProblemPlan l pp of
+    Missing => Missing
+    Found (MkLiftedProblemPlan pp' rkEq) => Found (ProblemArm nm pp' (replace {p = ArmFits rk} (sym rkEq) fits))
+  liftArmPlan l (RowArm nm row fits) = mapLookup (\r' => RowArm nm r' fits) (liftConstRow l row)
+  liftArmPlan l (GroupedArm nm pp items ord lim fits) =
+    mapLookup (\(MkLiftedProblemPlan pp' _) => GroupedArm nm pp' items ord lim fits) (liftProblemPlan l pp)
+
+  liftArms : SeekLifter ip1 ip2 -> List (ArmPlan {r} ip1 h rk) -> Lookup (List (ArmPlan {r} ip2 h rk))
+  liftArms _ [] = Found []
+  liftArms l (a :: as) = case liftArmPlan l a of
+    Missing => Missing
+    Found a' => mapLookup (a' ::) (liftArms l as)
+
+  liftPlanNode : SeekLifter ip1 ip2 -> (nd : PlanNode {r} ip1 h) -> Lookup (LiftedNode {ip2} nd)
+  liftPlanNode l (OneProblem pp) =
+    mapLookup (\(MkLiftedProblemPlan pp' _) => MkLiftedNode (OneProblem pp') (\ProblemTested => ProblemTested)) (liftProblemPlan l pp)
+  liftPlanNode l (UnionArms rk (a ::: as) [] lim) = case liftArmPlan l a of
+    Missing => Missing
+    Found a' => mapLookup (\as' => MkLiftedNode (UnionArms rk (a' ::: as') [] lim) (\(UnionAsBag prf) => UnionAsBag prf)) (liftArms l as)
+  liftPlanNode l (UnionArms rk (a ::: as) ord@(_ :: _) lim) = case liftArmPlan l a of
+    Missing => Missing
+    Found a' => mapLookup (\as' => MkLiftedNode (UnionArms rk (a' ::: as') ord lim) (\x => case x of {})) (liftArms l as)
+  liftPlanNode l (OneRow row) =
+    mapLookup (\r' => MkLiftedNode (OneRow r') (\RowTested => RowTested)) (liftConstRow l row)
+  liftPlanNode l (Grouped pp items ord lim) =
+    mapLookup (\(MkLiftedProblemPlan pp' _) => MkLiftedNode (Grouped pp' items ord lim) (\GroupsTested => GroupsTested)) (liftProblemPlan l pp)
+
+  liftSharedTest : SeekLifter ip1 ip2 -> SharedTest {r} ip1 -> Lookup (SharedTest {r} ip2)
+  liftSharedTest l (MkShared nm bnm (MkPlanEntry nd sh) tested) =
+    case liftPlanNode l nd of
+      Missing => Missing
+      Found (MkLiftedNode nd' pres) => case liftSharedTests l sh of
+        Missing => Missing
+        Found sh' => Found (MkShared nm bnm (MkPlanEntry nd' sh') (pres tested))
+
+  liftSharedTests : SeekLifter ip1 ip2 -> List (SharedTest {r} ip1) -> Lookup (List (SharedTest {r} ip2))
+  liftSharedTests _ [] = Found []
+  liftSharedTests l (st :: rest) = case liftSharedTest l st of
+    Missing => Missing
+    Found st' => mapLookup (st' ::) (liftSharedTests l rest)
+
+  ||| Lift a complete `PlanEntry` from `ip1` to `ip2` by remapping every `TableSeek` and re-validating every region plan.
+  export
+  liftPlanEntry : SeekLifter ip1 ip2 -> PlanEntry {r} ip1 h -> Lookup (PlanEntry {r} ip2 h)
+  liftPlanEntry l (MkPlanEntry nd sh) = case liftPlanNode l nd of
+    Missing => Missing
+    Found (MkLiftedNode nd' _) => mapLookup (MkPlanEntry nd') (liftSharedTests l sh)
 
 
 

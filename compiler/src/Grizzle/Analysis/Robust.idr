@@ -58,13 +58,35 @@ import Grizzle.Json
 -- Context: the catalogue's summary graph and each program's effects
 -- ===========================================================================================================
 
+-- Ordered wrapper around `LockTarget` for `TotalMap` indexing inside this module.
+record TargetKey where
+  constructor MkTargetKey
+  rawTarget : LockTarget
+
+Eq TargetKey where
+  MkTargetKey a == MkTargetKey b = a == b
+
+Ord TargetKey where
+  compare (MkTargetKey (GroupAt g1 k1)) (MkTargetKey (GroupAt g2 k2)) =
+    thenCompare (compare g1 g2) (compare k1 k2)
+  compare (MkTargetKey (GroupAt _ _)) (MkTargetKey (RelationLock _)) = LT
+  compare (MkTargetKey (RelationLock _)) (MkTargetKey (GroupAt _ _)) = GT
+  compare (MkTargetKey (RelationLock r1)) (MkTargetKey (RelationLock r2)) = compare r1 r2
+
 record Context where
   constructor MkContext
   graph : SummaryGraph
   effects : TotalMap Nat EffectSet
+  ||| Per program, the lock targets covered by at least one writing access of that program: O(log k) `modeFor`.
+  writeTargets : TotalMap Nat (TotalMap TargetKey ())
   lockers : RowLockers
   ||| Each program's classes.
   classesOfProgram : TotalMap Nat (List AccessClass)
+  ||| Per program and lock target, the classes of that program that offer that target (so only those classes can change
+  ||| lock status when that target is gained or dropped).
+  classesByTarget : TotalMap Nat (TotalMap TargetKey (List AccessClass))
+  ||| Per classId, its members grouped by program id (each program's effects in that class).
+  membersByProgram : TotalMap Nat (TotalMap Nat (List Effect))
   ||| The counterflow links out of and into each class, and the row links at each class.
   cfFrom : TotalMap Nat (List ClassLink)
   cfTo : TotalMap Nat (List ClassLink)
@@ -78,24 +100,45 @@ record Context where
 contextOfGraph : SummaryGraph -> Context
 contextOfGraph g =
   let es = foldl (\m, s => insertMap s.program s m) emptyMap g.effectSets
-      byProgram = foldl (\m, c => foldl (\acc, (p, _) => insertWithMap (++) p [c] acc) m c.members) emptyMap g.classes
+      wTargets = foldl (\m, s => insertMap s.program (writeTargetsOf s) m) emptyMap g.effectSets
+      byProgram = mapValues nubClasses
+                    (foldl (\m, c => foldl (\acc, (p, _) => insertWithMap (++) p [c] acc) m c.members) emptyMap g.classes)
+      byTarget = mapValues indexTargets byProgram
+      membersBy = foldl (\m, c => insertMap c.classId (groupMembers c.members) m) emptyMap g.classes
       cfs = filter (\l => case l.linkFlow of { CounterflowLink _ => True; NonCounterflowLink => False }) g.links
       rl = rowLockers g
       rows = foldl (\m, l => insertWithMap (++) l.toClass [l] (insertWithMap (++) l.fromClass [l] m)) emptyMap (rowLinksOf rl)
       linked = foldl (\m, l => insertWithMap (++) l.toClass.classId [length l.fromClass.members]
                                  (insertWithMap (++) l.fromClass.classId [length l.toClass.members] m)) emptyMap cfs
-   in MkContext g es rl (map nub byProgram)
+   in MkContext g es wTargets rl byProgram byTarget membersBy
         (foldl (\m, l => insertWithMap (++) l.fromClass.classId [l] m) emptyMap cfs)
         (foldl (\m, l => insertWithMap (++) l.toClass.classId [l] m) emptyMap cfs) rows linked
         (foldl (\n, c => n + length c.members) 0 g.classes)
   where
-    map : (List AccessClass -> List AccessClass) -> TotalMap Nat (List AccessClass) -> TotalMap Nat (List AccessClass)
-    map f m = mapValues f m
-    nub : List AccessClass -> List AccessClass
-    nub xs = Prelude.map snd (mapToList (foldl (\acc, c => insertMap c.classId c acc) emptyMap xs))
+    writeTargetsOf : EffectSet -> TotalMap TargetKey ()
+    writeTargetsOf s =
+      foldl (\m, e =>
+        if opWrites e.access.op
+          then let m1 = insertMap (MkTargetKey (RelationLock e.access.rel)) () m
+                in foldl (\acc, b => insertMap (MkTargetKey (GroupAt b.bindGroup b.bindKey)) () acc) m1 e.access.binds
+          else m) emptyMap s.effects
+
+    nubClasses : List AccessClass -> List AccessClass
+    nubClasses xs = Prelude.map snd (mapToList (foldl (\acc, c => insertMap c.classId c acc) emptyMap xs))
+
+    indexTargets : List AccessClass -> TotalMap TargetKey (List AccessClass)
+    indexTargets cs =
+      foldl (\m, c => foldl (\acc, t => insertWithMap (\_, old => c :: old) (MkTargetKey t) [c] acc) m (targets c)) emptyMap cs
+
+    groupMembers : List (Nat, Effect) -> TotalMap Nat (List Effect)
+    groupMembers ms =
+      foldl (\m, (p, e) => insertWithMap (\_, old => e :: old) p [e] m) emptyMap ms
+
+contextWithCoord : (cat : Catalogue) -> Coordination cat -> TotalMap Nat Nat -> Context
+contextWithCoord cat coord lps = contextOfGraph (buildSummaryGraph cat coord lps)
 
 contextOf : Catalogue -> TotalMap Nat Nat -> Context
-contextOf cat lps = contextOfGraph (buildSummaryGraph cat (decideCoordination cat) lps)
+contextOf cat lps = contextWithCoord cat (decideCoordination cat) lps
 
 covers : LockTarget -> Access -> Bool
 covers (GroupAt g k) a = any (\b => andB (b.bindGroup == g) (b.bindKey == k)) a.binds
@@ -105,10 +148,9 @@ covers (RelationLock r) a = a.rel == r
 ||| read is an update of what it reads in the summary graph, so it takes the lock as a writer does), shared where
 ||| every such access only reads.
 modeFor : Context -> Nat -> LockTarget -> LockMode
-modeFor ctx p t = case lookupMap p ctx.effects of
+modeFor ctx p t = case lookupMap p ctx.writeTargets of
   Missing => ExclusiveLock
-  Found es =>
-    if any (\e => andB (opWrites e.access.op) (covers t e.access)) es.effects then ExclusiveLock else SharedLock
+  Found wt => if memberMap (MkTargetKey t) wt then ExclusiveLock else SharedLock
 
 hold : Context -> Nat -> LockTarget -> Holdings -> Holdings
 hold ctx p t h =
@@ -137,8 +179,14 @@ Eq LockNeed where
 Ord LockNeed where
   compare (MkLockNeed a b _) (MkLockNeed c d _) = case compare a.classId c.classId of { EQ => compare b d; o => o }
 
+addNeedHoldings : Context -> Holdings -> LockNeed -> Holdings
+addNeedHoldings ctx h n =
+  case lookupMap n.needClass.classId ctx.membersByProgram of
+    Missing => foldl (\acc, (p, _) => hold ctx p n.needLock acc) h n.needClass.members
+    Found pm => reduceMap (\acc, p, _ => hold ctx p n.needLock acc) h pm
+
 holdingsOfNeeds : Context -> List LockNeed -> Holdings
-holdingsOfNeeds ctx ns = foldl (\h, n => foldl (\acc, (p, _) => hold ctx p n.needLock acc) h n.needClass.members) noHoldings ns
+holdingsOfNeeds ctx ns = foldl (addNeedHoldings ctx) noHoldings ns
 
 addNeed : LockNeed -> List LockNeed -> List LockNeed
 addNeed n ns = n :: ns
@@ -160,15 +208,20 @@ serveLink ns l = case l.subSerializers of
 
 ||| One round serves every counterflow link between write functions inside a dangerous component; fuel bounds the
 ||| rounds by the links' count, since each round that finds a cycle serves at least one more link.
-breakCycles : Context -> Nat -> (List LockNeed, Nat) -> (List LockNeed, Nat)
-breakCycles _ Z done = done
-breakCycles ctx (S fuel) (ns, passes) = case dangerousCycles (holdingsOfNeeds ctx ns) ctx.graph of
-  [] => (ns, S passes)
+breakCycles : Context -> Nat -> (TotalMap LockNeed (), Holdings, Nat) -> (List LockNeed, Holdings, Nat)
+breakCycles _ Z (seen, h, passes) = (mapKeys seen, h, passes)
+breakCycles ctx (S fuel) (seen, h, passes) = case dangerousCycles h ctx.graph of
+  [] => (mapKeys seen, h, S passes)
   cs =>
-    let ns' = distinctNeeds (foldl serveLink ns (concatMap (\c => neToList c.writerLinks) cs))
-     in if length ns' == length (distinctNeeds ns) then (ns', S passes) else breakCycles ctx fuel (ns', S passes)
+    let proposed = foldl serveLink [] (concatMap (\c => neToList c.writerLinks) cs)
+        (seen', h', added) = foldl addNew (seen, h, False) proposed
+     in if not added then (mapKeys seen', h', S passes) else breakCycles ctx fuel (seen', h', S passes)
      -- a round that serves no new link (its links have no serializer: reads before a lock point) ends the search;
      -- the plan's check then moves those lock points
+  where
+    addNew : (TotalMap LockNeed (), Holdings, Bool) -> LockNeed -> (TotalMap LockNeed (), Holdings, Bool)
+    addNew st@(m, curH, ch) n =
+      if memberMap n m then st else (insertMap n () m, addNeedHoldings ctx curH n, True)
 
 -- ===========================================================================================================
 -- Deadlock freedom: serialize a relation of each row-order cycle
@@ -176,12 +229,12 @@ breakCycles ctx (S fuel) (ns, passes) = case dangerousCycles (holdingsOfNeeds ct
 
 ||| Serialize every row lock of one relation: by a keyed group every row-locking class binds (each member at the
 ||| key its class binds), else by the relation's own lock; never a group where a wait is in a secondary unique index.
-serializeRelation : Context -> RelRef -> List LockNeed -> List LockNeed
-serializeRelation ctx r ns =
+relationNeeds : Context -> RelRef -> List LockNeed
+relationNeeds ctx r =
   let lockers = lockersOf ctx.lockers r
       byGroup = if any (\c => entersSecondaryUnique c.sample.op) lockers then Missing
                 else commonGroup (if any (\c => opInserts c.sample.op) lockers then declaredOnly else groupsOf) lockers
-   in foldl (\acc, c => foldl (\a, n => addNeed n a) acc (needOf byGroup c)) ns lockers
+   in foldl (\acc, c => foldl (\a, n => addNeed n a) acc (needOf byGroup c)) [] lockers
   where
     -- The class's lockable groups, read off its targets (never its sample's bindings: a binding whose key is not
     -- known at the lock point is not among the targets).
@@ -216,12 +269,16 @@ serializeRelation ctx r ns =
         groupNeed g none i ((h, k) :: rest) = if h == g then MkLockNeed c i (GroupAt h k) else groupNeed g none (S i) rest
 
 ||| Serialize one relation of a precedence cycle per round until none is left; each round leaves its relation
-||| with no exposed row lock, so the rounds are at most the relations.
-orderRows : Context -> Nat -> (List LockNeed, Nat) -> (List LockNeed, Nat)
+||| with no exposed row lock, so the rounds are at most the relations. Maintains `Holdings` incrementally so each
+||| round only inserts the newly serialized relation's needs instead of rebuilding every program's locks from scratch.
+orderRows : Context -> Nat -> (List LockNeed, Holdings, Nat) -> (List LockNeed, Holdings, Nat)
 orderRows _ Z done = done
-orderRows ctx (S fuel) (ns, passes) = case precedenceCycle (precedence ctx.lockers (holdingsOfNeeds ctx ns)) of
-  Missing => (ns, S passes)
-  Found (MkNonEmpty r _) => orderRows ctx fuel (serializeRelation ctx r ns, S passes)
+orderRows ctx (S fuel) (ns, h, passes) = case precedenceCycle (precedence ctx.lockers h) of
+  Missing => (ns, h, S passes)
+  Found (MkNonEmpty r _) =>
+    let added = relationNeeds ctx r
+        h' = foldl (addNeedHoldings ctx) h added
+     in orderRows ctx fuel (added ++ ns, h', S passes)
 
 -- ===========================================================================================================
 -- The plan and its proof terms
@@ -469,70 +526,88 @@ finish ctx h0 =
    in MkLockPlan h ctx.graph.lockPoints (rankTableOf h) (rowRanksOf edges)
 
 
-||| A program's locks under a set of needs: each target some need of one of its classes names.
-programHolds : Context -> TotalMap LockNeed () -> Nat -> List Held
-programHolds ctx needs p =
-  holdingsOf (foldl add noHoldings (entriesAt p ctx.classesOfProgram)) p
-  where
-    add : Holdings -> AccessClass -> Holdings
-    add h c = foldl (\acc, (i, t) => if memberMap (MkLockNeed c i t) needs then hold ctx p t acc else acc) h (indexed 0 (targets c))
-      where
-        indexed : Nat -> List LockTarget -> List (Nat, LockTarget)
-        indexed _ [] = []
-        indexed i (x :: xs) = (i, x) :: indexed (S i) xs
+||| The classes of program `p` that offer lock target `t`: only these classes can change lock status when `p` loses `t`.
+classesForTarget : Context -> Nat -> LockTarget -> List AccessClass
+classesForTarget ctx p t = case lookupMap p ctx.classesByTarget of
+  Missing => []
+  Found byT => entriesAt (MkTargetKey t) byT
 
-sameHeld : List Held -> List Held -> Bool
-sameHeld a b = andB (length a == length b) (all (\x => any (\y => andB (x.target == y.target) (x.heldMode == y.heldMode)) b) a)
-
-||| The program edges a change of holdings returns: counterflow links at a changed program's classes that the
-||| old statuses serialized and the new ones do not.
-returnedEdges : Context -> Holdings -> Holdings -> List Nat -> List ProgramEdge
-returnedEdges ctx h h' changed = concatMap atProgram changed
+||| The program edges a drop of lock target `t` on `changed` programs returns: counterflow links at affected classes
+||| whose old statuses serialized the link and whose new statuses do not.
+returnedEdgesFor : Context -> Holdings -> Holdings -> List Nat -> LockTarget -> List ProgramEdge
+returnedEdgesFor ctx h h' changed t =
+  let changedSet = foldl (\m, p => insertMap p () m) emptyMap changed
+   in concatMap (atProgram changedSet) changed
   where
     sers : ClassLink -> List SerializerAt
     sers l = case l.linkFlow of { CounterflowLink ss => ss; NonCounterflowLink => [] }
 
     flips : List TargetMode -> List TargetMode -> List TargetMode -> List TargetMode -> List SerializerAt -> Bool
-    flips sa sb sa' sb' [] = False
-    flips sa sb sa' sb' (x :: xs) =
-      let ss = x :: xs in andB (linkSerialized sa sb ss) (not (linkSerialized sa' sb' ss))
+    flips _ _ _ _ [] = False
+    flips sa sb sa' sb' ss@(_ :: _) = andB (linkSerialized sa sb ss) (not (linkSerialized sa' sb' ss))
 
-    edge : ClassLink -> AccessClass -> (Nat, Effect) -> AccessClass -> (Nat, Effect) -> ProgramEdge
-    edge l c (p, e) d (q, f) =
+    edge : ClassLink -> AccessClass -> Nat -> Effect -> AccessClass -> Nat -> Effect -> ProgramEdge
+    edge l c p e d q f =
       MkProgramEdge p q True e.pos l.sourceReads (not c.fromRead) (not d.fromRead) f.pos f.stmtWrites
 
-    atClass : Nat -> AccessClass -> List ProgramEdge
-    atClass p c =
-      let mine = filter (\(q, _) => q == p) c.members
-          sa = statusOf h p c
+    classMembers : Nat -> TotalMap Nat (List Effect)
+    classMembers cid = case lookupMap cid ctx.membersByProgram of
+      Missing => emptyMap
+      Found m => m
+
+    atClass : TotalMap Nat () -> Nat -> AccessClass -> List ProgramEdge
+    atClass changedSet p c =
+      let sa = statusOf h p c
           sa' = statusOf h' p c
-          outs = concatMap (\l => let d = l.toClass in
-                   [ edge l c m d n | m <- mine, n <- d.members
-                   , flips sa (statusOf h (fst n) d) sa' (statusOf h' (fst n) d) (sers l) ])
-                 (entriesAt c.classId ctx.cfFrom)
-          ins = concatMap (\l => let d = l.fromClass in
-                  [ edge l d n c m | m <- mine, n <- d.members
-                  , flips (statusOf h (fst n) d) sa (statusOf h' (fst n) d) sa' (sers l) ])
-                (entriesAt c.classId ctx.cfTo)
-       in if sa == sa' then [] else outs ++ ins
+       in if sa == sa' then []
+          else
+            let mine = entriesAt p (classMembers c.classId)
+                outs = concatMap (\l =>
+                         let ss = sers l
+                             d = l.toClass
+                          in if isNil ss then []
+                             else concatMap (\(q, qes) =>
+                                    let sb = statusOf h q d
+                                        sb' = if memberMap q changedSet then statusOf h' q d else sb
+                                     in if flips sa sb sa' sb' ss
+                                          then [ edge l c p em d q en | em <- mine, en <- qes ]
+                                          else [])
+                                    (mapToList (classMembers d.classId)))
+                       (entriesAt c.classId ctx.cfFrom)
+                ins = concatMap (\l =>
+                        let ss = sers l
+                            d = l.fromClass
+                         in if isNil ss then []
+                            else concatMap (\(q, qes) =>
+                                   let sb = statusOf h q d
+                                       sb' = if memberMap q changedSet then statusOf h' q d else sb
+                                    in if flips sb sa sb' sa' ss
+                                         then [ edge l d q en c p em | em <- mine, en <- qes ]
+                                         else [])
+                                   (mapToList (classMembers d.classId)))
+                      (entriesAt c.classId ctx.cfTo)
+             in outs ++ ins
 
-    atProgram : Nat -> List ProgramEdge
-    atProgram p = concatMap (atClass p) (entriesAt p ctx.classesOfProgram)
+    atProgram : TotalMap Nat () -> Nat -> List ProgramEdge
+    atProgram changedSet p = concatMap (atClass changedSet p) (classesForTarget ctx p t)
 
-||| Whether a change of holdings can un-serialize a row link: a changed program has a row-locking class (the row
-||| order is then ranked again in full, O(A + L)).
-rowsMayReturn : Context -> List Nat -> Bool
-rowsMayReturn ctx changed =
-  any (\p => any (\c => not (isNil (entriesAt c.classId ctx.rowAt))) (entriesAt p ctx.classesOfProgram))
+||| Whether dropping lock target `t` on `changed` programs can un-serialize a row link: some changed program has a
+||| row-locking class whose lock status actually changed.
+rowsMayReturnFor : Context -> Holdings -> Holdings -> List Nat -> LockTarget -> Bool
+rowsMayReturnFor ctx h h' changed t =
+  any (\p => any (\c => andB (not (isNil (entriesAt c.classId ctx.rowAt))) (statusOf h p c /= statusOf h' p c))
+                 (classesForTarget ctx p t))
       changed
 
-||| How many program edges deciding a change locally would walk: the members of the classes linked to the changed
-||| programs' classes. Where that passes the accesses, one full check (near-linear) is cheaper.
-localCost : Context -> List Nat -> Nat
-localCost ctx changed = sum (map atProgram changed)
+||| How many program edges deciding a drop of lock target `t` locally would walk: the members of the classes linked to
+||| the changed programs' status-changed classes. Where that passes the accesses, one full check (near-linear) is cheaper.
+localCostFor : Context -> Holdings -> Holdings -> List Nat -> LockTarget -> Nat
+localCostFor ctx h h' changed t = sum (map atProgram changed)
   where
     atProgram : Nat -> Nat
-    atProgram p = sum (map (\c => sum (entriesAt c.classId ctx.linkedSize)) (entriesAt p ctx.classesOfProgram))
+    atProgram p =
+      sum (map (\c => if statusOf h p c == statusOf h' p c then 0 else sum (entriesAt c.classId ctx.linkedSize))
+               (classesForTarget ctx p t))
 
 ||| What planning did, counted in the terms its cost bound is stated in: full passes over the summary graph (a
 ||| dangerous-cycle search, a component state, a row ranking, a plan check: each O((A + L) log A)), the program edges
@@ -557,53 +632,95 @@ export
 graphWork : PlanWork -> Nat
 graphWork w = (w.searchPasses + w.prunePasses + w.checks) * w.graphSize + w.localEdges
 
+-- Reference counts of active needs granting each (program, lock target), so dropping one need finds the programs that
+-- actually lose `n.needLock` in O(|members| log |targets|) without recomputing every lock of every member.
+NeedCounts : Type
+NeedCounts = TotalMap Nat (TotalMap TargetKey Nat)
+
+distinctPrograms : List (Nat, Effect) -> List Nat
+distinctPrograms ms = map fst (mapToList (foldl (\m, (p, _) => insertMap p () m) emptyMap ms))
+
+initNeedCounts : List LockNeed -> NeedCounts
+initNeedCounts = foldl addOne emptyMap
+  where
+    inc : Nat -> TargetKey -> NeedCounts -> NeedCounts
+    inc p k m =
+      let inner = case lookupMap p m of { Found t => t; Missing => emptyMap }
+       in insertMap p (insertWithMap (+) k 1 inner) m
+
+    addOne : NeedCounts -> LockNeed -> NeedCounts
+    addOne m n =
+      let k = MkTargetKey n.needLock
+       in foldl (\acc, p => inc p k acc) m (distinctPrograms n.needClass.members)
+
+-- Decrement each member program's reference count for `t`, returning the updated counts and the programs whose count
+-- hit zero (the exact programs whose holdings lose `t`).
+decrementNeed : LockNeed -> NeedCounts -> (NeedCounts, List Nat)
+decrementNeed n counts0 =
+  let k = MkTargetKey n.needLock
+   in go k (distinctPrograms n.needClass.members) counts0 []
+  where
+    go : TargetKey -> List Nat -> NeedCounts -> List Nat -> (NeedCounts, List Nat)
+    go _ [] m lost = (m, reverse lost)
+    go k (p :: ps) m lost = case lookupMap p m of
+      Missing => go k ps m lost
+      Found inner => case lookupMap k inner of
+        Found (S Z) => go k ps (insertMap p (deleteMap k inner) m) (p :: lost)
+        Found (S c) => go k ps (insertMap p (insertMap k c inner) m) lost
+        _ => go k ps m lost
+
 ||| Drop each need whose plan still holds without it, whole-relation needs first: the plan is inclusion-minimal in
 ||| needs. Dropping a need changes the locks of its class's members alone: the counterflow edges that returns are
 ||| decided against the kept component state (`addEdges`) where they are fewer than the accesses, the row order is
 ||| ranked again where those members lock rows, and a full check (near-linear) runs where the returned edges would be
 ||| more, or one runs backward between components. Each need costs at most O((A + L) log), so the planner is
 ||| O(N (A + L) log) for N needs, both bounded by the classes.
-prune : Context -> Holdings -> CycleState -> PlanWork -> TotalMap LockNeed () -> List LockNeed -> (TotalMap LockNeed (), PlanWork)
-prune _ _ _ w kept [] = (kept, w)
-prune ctx h st w kept (n :: rest) =
-  let without = deleteMap n kept
-      needSet = without
-      members = nubNat (map fst n.needClass.members)
-      newHeld : List (Nat, List Held)
-      newHeld = map (\p => (p, programHolds ctx needSet p)) members
-      changedHeld : List (Nat, List Held)
-      changedHeld = filter (\(p, xs) => not (sameHeld xs (holdingsOf h p))) newHeld
-      changed : List Nat
-      changed = map fst changedHeld
-      h' = foldl (\acc, (p, xs) => MkHoldings (insertMap p xs acc.held)) h changedHeld
-      reranked = rowsMayReturn ctx changed
-      w1 = if reranked then { prunePasses $= S } w else w
-   in if isNil changed then prune ctx h st w without rest
-      else if not (rowsHold reranked h') then prune ctx h st w1 kept rest
-      else
-        let local = not (localCost ctx changed > ctx.accessCount)
-            edges = if local then returnedEdges ctx h h' changed else []
-            w2 = if local then { localEdges $= (+ length edges) } w1 else w1
-            full = { prunePasses $= (+ 2) } w2
-         in case (if local then addEdges st edges else JoinsComponents) of
-              StillSafe st' => prune ctx h' st' w2 without rest
-              MakesDangerous => prune ctx h st w2 kept rest
-              JoinsComponents => case dangerousCycles h' ctx.graph of
-                [] => case cycleState h' ctx.graph of
-                  SafeCycleState st' => prune ctx h' st' full without rest
-                  HasDangerousCycle => prune ctx h st full kept rest
-                _ => prune ctx h st full kept rest
+prune : Context -> Holdings -> CycleState -> NeedCounts -> PlanWork -> TotalMap LockNeed () -> List LockNeed -> (TotalMap LockNeed (), PlanWork)
+prune _ _ _ _ w kept [] = (kept, w)
+prune ctx h st counts w kept (n :: rest) =
+  if not (memberMap n kept) then prune ctx h st counts w kept rest
+  else
+    let without = deleteMap n kept
+        (counts', changed) = decrementNeed n counts
+     in if isNil changed then prune ctx h st counts' w without rest
+        else
+          let t = n.needLock
+              h' = foldl (\acc, p => withoutTarget p t acc) h changed
+              reranked = rowsMayReturnFor ctx h h' changed t
+              w1 = if reranked then { prunePasses $= S } w else w
+           in if not (rowsHold reranked h') then prune ctx h st counts w1 kept rest
+              else
+                let local = not (localCostFor ctx h h' changed t > ctx.accessCount)
+                    edges = if local then returnedEdgesFor ctx h h' changed t else []
+                    w2 = if local then { localEdges $= (+ length edges) } w1 else w1
+                    full = { prunePasses $= S } w2
+                 in case (if local then addEdges st edges else JoinsComponents) of
+                      StillSafe st' => prune ctx h' st' counts' w2 without rest
+                      MakesDangerous => prune ctx h st counts w2 kept rest
+                      JoinsComponents => case cycleState h' ctx.graph of
+                        SafeCycleState st' => prune ctx h' st' counts' full without rest
+                        HasDangerousCycle => prune ctx h st counts full kept rest
   where
+    withoutTarget : Nat -> LockTarget -> Holdings -> Holdings
+    withoutTarget p t acc =
+      MkHoldings (insertMap p (filter (\y => not (y.target == t)) (holdingsOf acc p)) acc.held)
+
     rowsHold : Bool -> Holdings -> Bool
     rowsHold reranked h' = if reranked then ranks (rowRanksOf (precedence ctx.lockers h')) else True
-
-    nubNat : List Nat -> List Nat
-    nubNat xs = map fst (mapToList (foldl (\m, x => insertMap x () m) emptyMap xs))
 
 relationWide : Context -> LockNeed -> Bool
 relationWide ctx n = case n.needLock of
   RelationLock _ => True
   GroupAt _ _ => False
+
+-- Deduplicate needs preserving first-occurrence order, so pruning tries needs in the exact same order.
+dedupOrder : List LockNeed -> List LockNeed
+dedupOrder = go emptyMap []
+  where
+    go : TotalMap LockNeed () -> List LockNeed -> List LockNeed -> List LockNeed
+    go _ acc [] = reverse acc
+    go seen acc (x :: xs) =
+      if memberMap x seen then go seen acc xs else go (insertMap x () seen) (x :: acc) xs
 
 ||| The coarse plan: every write function holds every relation it touches.
 coarseHoldings : Context -> Holdings
@@ -646,24 +763,29 @@ faultOf (NotRobust c) =
 faultOf (Malformed f) = planFault f
 faultOf (RowOrderBroken a _) = Rejected RowLocksUnordered (SubjectRelation a.relName)
 
+planWithCoord : (cat : Catalogue) -> Coordination cat -> TotalMap Nat Nat -> (LockPlan, PlanWork, Bool, Context)
+planWithCoord cat coord lps =
+  let ctx = contextWithCoord cat coord lps
+      (robust, h1, p1) = breakCycles ctx (S (length ctx.graph.links)) (emptyMap, noHoldings, 0)
+      (ordered, h0, p2) = orderRows ctx (S (lockedRelationCount ctx.lockers)) (robust, h1, p1)
+      order = dedupOrder (filter (relationWide ctx) ordered ++ filter (not . relationWide ctx) ordered)
+      kept0 = foldl (\m, x => insertMap x () m) emptyMap order
+      w0 = MkPlanWork (ctx.accessCount + length ctx.graph.links) (length ordered) (S p2) 0 0 0
+   in case cycleState h0 ctx.graph of
+        -- the needs left a dangerous cycle: nothing is pruned, and the plan's check names it
+        HasDangerousCycle => (finish ctx h0, w0, True, ctx)
+        SafeCycleState st0 =>
+          let (kept, w) = prune ctx h0 st0 (initNeedCounts (mapKeys kept0)) w0 kept0 order
+           in (finish ctx (holdingsOfNeeds ctx (mapKeys kept)), w, False, ctx)
+
 ||| The plan of a catalogue: serve the dangerous cycles' counterflow edges, rank or serialize the row locks,
 ||| prune to an inclusion-minimal plan, and check it. A plan that fails its own check is an engine fault
 ||| (`Internal`), never the author's and never hidden behind coarser locks.
 export
 planWith : Catalogue -> TotalMap Nat Nat -> (LockPlan, PlanWork)
 planWith cat lps =
-  let ctx = contextOf cat lps
-      (robust, p1) = breakCycles ctx (S (length ctx.graph.links)) ([], 0)
-      (ordered, p2) = orderRows ctx (S (lockedRelationCount ctx.lockers)) (robust, p1)
-      order = filter (relationWide ctx) ordered ++ filter (not . relationWide ctx) ordered
-      h0 = holdingsOfNeeds ctx ordered
-      w0 = MkPlanWork (ctx.accessCount + length ctx.graph.links) (length ordered) (S p2) 0 0 0
-   in case cycleState h0 ctx.graph of
-        -- the needs left a dangerous cycle: nothing is pruned, and the plan's check names it
-        HasDangerousCycle => (finish ctx h0, w0)
-        SafeCycleState st0 =>
-          let (kept, w) = prune ctx h0 st0 w0 (foldl (\m, x => insertMap x () m) emptyMap ordered) order
-           in (finish ctx (holdingsOfNeeds ctx (mapKeys kept)), w)
+  let (plan, w, _, _) = planWithCoord cat (decideCoordination cat) lps
+   in (plan, w)
 
 ||| Every write function whose keys need a read, at its latest lock point.
 latePoints : Catalogue -> TotalMap Nat Nat
@@ -674,25 +796,36 @@ latePoints cat = go 0 cat.programs emptyMap
     go i (p :: ps) m = let lp = lateLockPoint p in go (S i) ps (if lp > 0 then insertMap i lp m else m)
 
 planCounted : (cat : Catalogue) -> (Outcome (RobustPlan cat), PlanWork)
-planCounted cat = go (S (length cat.programs)) (latePoints cat) (MkPlanWork 0 0 0 0 0 0)
+planCounted cat =
+  let coord = decideCoordination cat
+   in go coord (S (length cat.programs)) (latePoints cat) (MkPlanWork 0 0 0 0 0 0)
   where
     add : PlanWork -> PlanWork -> PlanWork
     add a b = MkPlanWork (max a.graphSize b.graphSize) (a.needs + b.needs) (a.searchPasses + b.searchPasses)
                 (a.prunePasses + b.prunePasses) (a.localEdges + b.localEdges) (a.checks + b.checks)
 
-    go : Nat -> TotalMap Nat Nat -> PlanWork -> (Outcome (RobustPlan cat), PlanWork)
-    go Z _ w = (Internal (MkIce InAnalysisRobust (FuelRanOut FuelLockPoints)), w)
-    go (S fuel) lps w =
-      let (plan, pw) = planWith cat lps
+    go : Coordination cat -> Nat -> TotalMap Nat Nat -> PlanWork -> (Outcome (RobustPlan cat), PlanWork)
+    go _ Z _ w = (Internal (MkIce InAnalysisRobust (FuelRanOut FuelLockPoints)), w)
+    go coord (S fuel) lps w =
+      let (plan, pw, hasCycle, ctx) = planWithCoord cat coord lps
           -- the plan's own check is one more full pass
           w' = add w ({ checks $= S } pw)
-       in case checkPlan cat plan of
-            PlanHolds r d => (Done (MkRobustPlan plan r d), w')
-            NotRobust c =>
-              case filter (\p => memberMap p lps) c.component of
-                [] => (Internal (MkIce InAnalysisRobust (faultOf (the (PlanCheck cat plan) (NotRobust c)))), w')
-                early => go fuel (foldl (\m, p => deleteMap p m) lps early) w'
-            fault => (Internal (MkIce InAnalysisRobust (faultOf fault)), w')
+       in if hasCycle
+            then case dangerousCycles (planHoldings plan) ctx.graph of
+              (c :: _) => case filter (\p => memberMap p lps) c.component of
+                early@(_ :: _) => go coord fuel (foldl (\m, p => deleteMap p m) lps early) w'
+                [] => checkNow coord fuel lps w' plan
+              [] => checkNow coord fuel lps w' plan
+            else checkNow coord fuel lps w' plan
+      where
+        checkNow : Coordination cat -> Nat -> TotalMap Nat Nat -> PlanWork -> LockPlan -> (Outcome (RobustPlan cat), PlanWork)
+        checkNow coord' fuel' lps' w' plan = case checkPlan cat plan of
+          PlanHolds r d => (Done (MkRobustPlan plan r d), w')
+          NotRobust c =>
+            case filter (\p => memberMap p lps') c.component of
+              [] => (Internal (MkIce InAnalysisRobust (faultOf (the (PlanCheck cat plan) (NotRobust c)))), w')
+              early => go coord' fuel' (foldl (\m, p => deleteMap p m) lps' early) w'
+          fault => (Internal (MkIce InAnalysisRobust (faultOf fault)), w')
 
 ||| The plan of a catalogue: serve the dangerous cycles' counterflow links, rank or serialize the row locks, prune
 ||| to an inclusion-minimal plan, and check it. A write function whose keys need a read takes its locks after that

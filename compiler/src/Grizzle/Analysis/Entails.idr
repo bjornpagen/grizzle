@@ -103,31 +103,33 @@ positionsOf deps q names = case lookupMap q deps.relations of
 ||| (the widest reach, so never under-reached).
 export
 declaredConstraints : CheckedSchema -> Dependencies -> List DeclaredConstraint
-declaredConstraints c deps = concatMap ofRelation (declarations (envOf c) KRelation)
+declaredConstraints c deps =
+  let keysByRel = foldl addKey emptyMap (declarations (envOf c) KConstraint)
+      incsByRel = foldl (\m, d => insertWithMap (\_, old => d :: old) d.incDep.from [d] m) emptyMap deps.inclusions
+   in concatMap (ofRelation keysByRel incsByRel) (declarations (envOf c) KRelation)
   where
     pos : Column c r -> Bits32
     pos col = cast (columnPos col)
 
-    declaredKeys : (r : Decl (envOf c) KRelation) -> List (DeclPath, NonEmpty Bits32)
-    declaredKeys r = concatMap one (declarations (envOf c) KConstraint)
-      where
-        one : Decl (envOf c) KConstraint -> List (DeclPath, NonEmpty Bits32)
-        one d = case constraintRole c d of
-          KeyOf r' k => case decEqDecl r' r of
-            Yes Refl => [(declPath (envOf c) d, neMap pos (keyColumns k))]
-            No _ => []
-          ProbedKeyOf r' k => case decEqDecl r' r of
-            Yes Refl => [(declPath (envOf c) d, neMap pos (keyColumns k))]
-            No _ => []
-          _ => []
+    addKey : TotalMap QualName (List (DeclPath, NonEmpty Bits32)) -> Decl (envOf c) KConstraint
+          -> TotalMap QualName (List (DeclPath, NonEmpty Bits32))
+    addKey m d = case constraintRole c d of
+      KeyOf r' k =>
+        let q = declName (envOf c) r'
+         in insertWithMap (\_, old => (declPath (envOf c) d, neMap pos (keyColumns k)) :: old) q [(declPath (envOf c) d, neMap pos (keyColumns k))] m
+      ProbedKeyOf r' k =>
+        let q = declName (envOf c) r'
+         in insertWithMap (\_, old => (declPath (envOf c) d, neMap pos (keyColumns k)) :: old) q [(declPath (envOf c) d, neMap pos (keyColumns k))] m
+      _ => m
 
-    ofRelation : Decl (envOf c) KRelation -> List DeclaredConstraint
-    ofRelation r =
+    ofRelation : TotalMap QualName (List (DeclPath, NonEmpty Bits32)) -> TotalMap QualName (List Inclusion)
+              -> Decl (envOf c) KRelation -> List DeclaredConstraint
+    ofRelation keysByRel incsByRel r =
       let q = declName (envOf c) r
           cs = map pos (neToList (columns c r))
           primary = MkDeclaredConstraint (declPath (envOf c) r) (KeyConstraint q (neMap pos (primaryKey c r)))
-          keyCs = map (\(path, cols) => MkDeclaredConstraint path (KeyConstraint q cols)) (declaredKeys r)
-          incCs = map (\d => MkDeclaredConstraint d.incPath (InclusionConstraint d)) (filter (\d => d.incDep.from == q) deps.inclusions) in
+          keyCs = map (\(path, cols) => MkDeclaredConstraint path (KeyConstraint q cols)) (reverse (entriesAt q keysByRel))
+          incCs = map (\d => MkDeclaredConstraint d.incPath (InclusionConstraint d)) (reverse (entriesAt q incsByRel)) in
       primary :: keyCs ++ incCs ++ map (\(d, _) => MkDeclaredConstraint (declPath (envOf c) d) (TupleConstraint q cs)) (tupleConstraints c r)
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -430,18 +432,32 @@ record ConstraintPlans where
   constructor MkConstraintPlans
   entries : TotalMap (DeclPath, DeclPath) ConstraintPlan
 
-planOne : (c : DeclaredConstraint) -> List Elimination -> (w : WriteEffects) -> ConstraintPlan
-planOne c es w = case findFirst (\e => eliminated e == c.constraintPath) es of
+planOneIndexed : (c : DeclaredConstraint) -> TotalMap DeclPath Elimination -> TotalMap QualName (List Effect) -> (w : WriteEffects) -> ConstraintPlan
+planOneIndexed c elimMap effByRel w = case lookupMap c.constraintPath elimMap of
   Found (BySmallerKey _ _ _) => Proved {c} {w = w.writePath} BySmallerKeyProof
   Found (ByImplication _ _ _) => Proved {c} {w = w.writePath} ByInclusionsProof
-  Missing => if any (reaches c.body) w.effects then Checked else Proved {c} {w = w.writePath} Untouched
+  Missing =>
+    let relevant = case c.body of
+                     KeyConstraint rel _ => entriesAt rel effByRel
+                     TupleConstraint rel _ => entriesAt rel effByRel
+                     InclusionConstraint i =>
+                       if i.incDep.from == i.incDep.to
+                         then entriesAt i.incDep.from effByRel
+                         else entriesAt i.incDep.from effByRel ++ entriesAt i.incDep.to effByRel
+                     DenialConstraint reads => concatMap (\dr => entriesAt dr.readRel effByRel) reads
+     in if any (reaches c.body) relevant then Checked else Proved {c} {w = w.writePath} Untouched
 
 ||| Decides every (write, constraint) pair: the eliminations, checked, then each write's complete effects.
 export
 constraintPlans : Dependencies -> List DeclaredConstraint -> List WriteEffects -> Outcome ConstraintPlans
 constraintPlans deps cs writes =
   andThen (eliminate deps cs) (\es => andThen (checkEliminations cs es) (\_ =>
-    Done (MkConstraintPlans (mapFromList (concatMap (\w => map (\c => ((w.writePath, c.constraintPath), planOne c es w)) cs) writes)))))
+    let elimMap = foldl (\m, e => insertWithMap (\_, old => old) (eliminated e) e m) emptyMap es
+        entries = foldl (\m, w =>
+                    let effByRel = foldl (\em, ef => insertWithMap (\_, old => ef :: old) (effectRel ef) [ef] em) emptyMap w.effects
+                     in foldl (\acc, c => insertMap (w.writePath, c.constraintPath) (planOneIndexed c elimMap effByRel w) acc) m cs)
+                  emptyMap writes
+     in Done (MkConstraintPlans entries)))
 
 ||| The pass the pipeline runs on the optimized programs: the schema's dependencies and constraints, and every write
 ||| program's effects read off its changes. A change to a relation proved empty (Check.Catalogue's ProvedEmpty) is no
@@ -449,9 +465,12 @@ constraintPlans deps cs writes =
 export
 entailConstraints : CheckedSchema -> LogicalSet -> Outcome ConstraintPlans
 entailConstraints c logical =
-  andThen (dependenciesOf c) (\deps =>
-  andThen (gatherAll (\w => effectsOf deps (derivationsOf logical) (path w) (filter mayChange (writeSites w))) (writePrograms logical)) (\ws =>
-    constraintPlans deps (declaredConstraints c deps) ws))
+  let derivs = derivationsOf logical
+      emptySet = relSet (emptyRelations c)
+      mayChange = \x : WriteSite => not (memberMap (siteRel x) emptySet)
+   in andThen (dependenciesOf c) (\deps =>
+      andThen (gatherAll (\w => effectsOf deps derivs (path w) (filter mayChange (writeSites w))) (writePrograms logical)) (\ws =>
+        constraintPlans deps (declaredConstraints c deps) ws))
   where
     siteRel : WriteSite -> QualName
     siteRel (InsertSite q) = q
@@ -459,9 +478,6 @@ entailConstraints c logical =
     siteRel (PutSite q _ _) = q
     siteRel (UpdateSite q _ _) = q
     siteRel (DeleteSite q _) = q
-
-    mayChange : WriteSite -> Bool
-    mayChange x = not (elem (siteRel x) (emptyRelations c))
 
 ||| The decision for one write and one constraint. A pair the plans do not hold is no write program's or no declared
 ||| constraint's, and nothing was proved for it: `Checked`.

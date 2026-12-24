@@ -134,7 +134,8 @@ Eq Exponent where
   MkExponent a b _ == MkExponent c d _ = a * d == c * b
 
 compareExponent : Exponent -> Exponent -> Ordering
-compareExponent (MkExponent a b _) (MkExponent c d _) = compare (a * d) (c * b)
+compareExponent (MkExponent a b _) (MkExponent c d _) =
+  if b == d then compare a c else compare (a * d) (c * b)
 
 addExponent : Exponent -> Exponent -> Exponent
 addExponent x y = exponentOf (qAdd (exponentQ x) (exponentQ y))
@@ -168,11 +169,15 @@ export
 compareBound : CardBound -> CardBound -> Ordering
 compareBound (MkCardBound f1 a1 t1) (MkCardBound f2 a2 t2) =
   case compareExponent t1 t2 of
-    EQ => case compare (length a1) (length a2) of
-            EQ => case compare (sort a1) (sort a2) of
-                    EQ => compare f1 f2
-                    o => o
-            o => o
+    EQ => case (a1, a2) of
+            ([], []) => compare f1 f2
+            ([], _ :: _) => LT
+            (_ :: _, []) => GT
+            _ => case compare (length a1) (length a2) of
+                   EQ => case compare (sort a1) (sort a2) of
+                           EQ => compare f1 f2
+                           o => o
+                   o => o
     o => o
 
 ||| The value of a product (a join of independent parts, or a nested loop).
@@ -578,34 +583,53 @@ rowsAreValues sizes atom = case (atom.distinctRows, atom.atomSource) of
   (Distinct, _) => readsBaseTable sizes atom
   (Duplicates, _) => False
 
-boundFrom : Seed -> AtomSizes -> Facts {r} q at -> (atoms : List (AtomAt {r} q at)) -> (given : ClassesAt {r} q at) -> Size
-boundFrom seedMode sizes f atoms0 given =
-  let atoms = mapKeys (mapFromList (map (\a => (a, ())) atoms0))
-      known = determinedWithinAtoms seedMode f atoms (classesToList given)
-      es = map (edgeOf atoms known) atoms
-      vars = mapKeys (foldl (\m, e => unionMapWith const m e.vars) emptyMap es)
-   in case findFirst (\e => isEmpty e.size) es of
-        Found e => emptyJoin e.size
-        Missing => certify vars es
+boundSingle : Seed -> AtomSizes -> Facts {r} q at -> AtomAt {r} q at -> ClassesAt {r} q at -> Size
+boundSingle seedMode sizes f x given =
+  let atom = atomOf x
+      sz = atomSize sizes atom
+   in if isEmpty sz then emptyJoin sz
+      else if not (rowsAreValues sizes atom) then singleEdgeSize sz
+      else if singleAtomDetermined seedMode f x given
+        then Proved (MkCertified (atMost 1))
+        else singleEdgeSize sz
   where
-    edgeOf : List (AtomAt {r} q at) -> ClassesAt {r} q at -> AtomAt {r} q at -> Edge {r} q at
-    edgeOf atoms known a =
-      let atom = atomOf a
-          own = determinedWithinAtoms seedMode f atoms (columnClasses f a ++ classesToList given)
-          free = filter (\c => not (memberOf c known)) (classesToList own)
-          -- a row of a base table or a rows parameter is its column values; any other atom's rows, a derived
-          -- relation's included, are counted as a bag by a private row variable, so its own size weighs fully
-          row = if rowsAreValues sizes atom then [] else [RowVar a]
-       in MkEdge (mapFromList (map (\v => (v, ())) (map ClassVar free ++ row))) (atomSize sizes atom)
-
-    -- an atom whose size is 0 rows makes the join empty
     isEmpty : Size -> Bool
     isEmpty (Proved c) = c.value.factor == 0
     isEmpty (Estimated b _) = b.factor == 0
     isEmpty (Unknown _) = False
 
     emptyJoin : Size -> Size
-    emptyJoin (Proved c) = Proved (MkCertified (atMost 0))
+    emptyJoin (Proved _) = Proved (MkCertified (atMost 0))
+    emptyJoin (Estimated _ rs) = Estimated (atMost 0) rs
+    emptyJoin (Unknown why) = Unknown why
+
+    singleEdgeSize : Size -> Size
+    singleEdgeSize (Proved c) = Proved (MkCertified (normalBound c.value))
+    singleEdgeSize (Estimated b rs) = Estimated (normalBound b) rs
+    singleEdgeSize (Unknown why) = Estimated (MkCardBound 1 [] exponentOne) (MkNonEmpty (UnsizedInput why) [])
+
+strictlyAscAtoms : List (AtomAt {r} q at) -> Bool
+strictlyAscAtoms [] = True
+strictlyAscAtoms [_] = True
+strictlyAscAtoms (a :: b :: rest) = atomPosition a < atomPosition b && strictlyAscAtoms (b :: rest)
+
+boundFrom : Seed -> AtomSizes -> Facts {r} q at -> (atoms : List (AtomAt {r} q at)) -> (given : ClassesAt {r} q at) -> Size
+boundFrom _ _ _ [] _ = Proved (MkCertified (atMost 1))
+boundFrom seedMode sizes f [a] given = boundSingle seedMode sizes f a given
+boundFrom seedMode sizes f atoms0 given =
+  let atoms = if strictlyAscAtoms atoms0 then atoms0 else mapKeys (mapFromList (map (\a => (a, ())) atoms0))
+   in case atoms of
+        [] => Proved (MkCertified (atMost 1))
+        [a] => boundSingle seedMode sizes f a given
+        _ => multi atoms
+  where
+    isEmpty : Size -> Bool
+    isEmpty (Proved c) = c.value.factor == 0
+    isEmpty (Estimated b _) = b.factor == 0
+    isEmpty (Unknown _) = False
+
+    emptyJoin : Size -> Size
+    emptyJoin (Proved _) = Proved (MkCertified (atMost 0))
     emptyJoin (Estimated _ rs) = Estimated (atMost 0) rs
     emptyJoin (Unknown why) = Unknown why
 
@@ -621,6 +645,54 @@ boundFrom seedMode sizes f atoms0 given =
                         Right s => s
                         -- every variable is in its own edge, so the integral cover is never refused
                         Left _ => Unknown NotComputed
+
+    integralSize : List Size -> Size
+    integralSize szs =
+      let ws = map weightSize szs
+          expo = foldl (\acc, w => qAdd acc (exponentQ w.bound.tables)) qZero ws
+          fac = foldl (\acc, w => acc * w.bound.factor) 1 ws
+          arr = concatMap (\w => w.bound.arrays) ws
+          value = normalBound (MkCardBound fac arr (exponentOf expo))
+          unproved = concatMap (\w => w.unproved) ws
+       in case unproved of
+            [] => Proved (MkCertified value)
+            (u :: rs) => Estimated value (MkNonEmpty u rs)
+      where
+        weightSize : Size -> EdgeWeight
+        weightSize (Proved c) = MkEdgeWeight c.value []
+        weightSize (Estimated b rs) = MkEdgeWeight b (neToList rs)
+        weightSize (Unknown why) = MkEdgeWeight (MkCardBound 1 [] exponentOne) [UnsizedInput why]
+
+    multi : List (AtomAt {r} q at) -> Size
+    multi atoms =
+      let withSz = map (\a => let at0 = atomOf a in (a, at0, atomSize sizes at0)) atoms
+       in case findFirst (\(_, _, s) => isEmpty s) withSz of
+            Found (_, _, s) => emptyJoin s
+            Missing =>
+              -- If every atom carries a private RowVar, every edge is forced to weight 1 regardless of class closure.
+              if all (\(_, at0, _) => not (rowsAreValues sizes at0)) withSz
+                then integralSize (map (\(_, _, s) => s) withSz)
+                else
+                  let frees = freeClassesPerAtom seedMode f atoms given
+                      es = zipWith (\(_, at0, sz), (a, free) =>
+                                      let row = if rowsAreValues sizes at0 then [] else [RowVar a]
+                                          vmap = foldl (\m, c => insertMap (ClassVar c) () m)
+                                                       (foldl (\m, v => insertMap v () m) emptyMap row) free
+                                       in MkEdge vmap sz) withSz frees
+                      varCounts = foldl (\m, e => reduceMap (\acc, v, _ => insertWithMap (+) v (the Nat 1) acc) m e.vars) emptyMap es
+                   in if mapSize varCounts == 0
+                        then Proved (MkCertified (atMost 1))
+                        else
+                          -- An edge owning any variable of multiplicity 1 is forced to weight 1 in every feasible cover.
+                          let forced = map (\e => (e, any (\v => lookupOr 0 (lookupMap v varCounts) == 1) (mapKeys e.vars))) es
+                              covered = foldl (\m, (e, isF) => if isF then unionMapWith const m e.vars else m) emptyMap forced
+                              allCovered = mapSize covered == mapSize varCounts
+                              unforcedPositive = all (\(e, isF) => isF || (weightOf e).bound.tables.num > 0) forced
+                           in if allCovered && unforcedPositive
+                                then case checkCover es (map (\(_, isF) => if isF then qOne else qZero) forced) of
+                                       Right s => s
+                                       Left _ => certify (mapKeys varCounts) es
+                                else certify (mapKeys varCounts) es
 
 ||| The size of the join of `atoms` (positions in the region), given the classes `given` and the region's bound
 ||| classes (its constants, parameters, claims and outer columns).

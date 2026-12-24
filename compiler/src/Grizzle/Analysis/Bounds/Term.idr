@@ -35,11 +35,13 @@ limitCap (LimitTo (ELit _ (LitInteger n))) = if n >= 0 then Found (cast n) else 
 limitCap _ = Missing
 
 ||| One size per relation binding enclosing a term, innermost first, indexed by the term's relation environment, so
-||| a list that skips a let or a recursive rule's rows cannot be passed for the term.
+||| a list that skips a let or a recursive rule's rows cannot be passed for the term. Sizes are stored lazily so
+||| optimizer passes that never read a binding's bound (`Simplify` without `OrderLimit`, `Decorrelation` without
+||| `DJoin DInner`) do not evaluate `relSize` on every `Let` on every sweep.
 public export
 data Bindings : List (Heading r) -> Type where
   NoBindings : Bindings {r} []
-  Binds : Size -> Bindings {r} renv -> Bindings (h :: renv)
+  Binds : Lazy Size -> Bindings {r} renv -> Bindings (h :: renv)
 
 -- The size of the binding at an environment position (innermost first). A position past the environment, which no
 -- term of this environment reads, has none.
@@ -55,6 +57,31 @@ regionAt sz env (Done (Consistent f)) = regionSize (MkAtomSizes (bindingAt env) 
 regionAt _ _ (Done (EmptyRegion _)) = noRows
 regionAt _ _ _ = Unknown UnreadableView
 
+-- Whether a term references `AtomLet k` anywhere inside its regions, so `sizeAt` computes a Let binding's size
+-- strictly once when referenced (avoiding call-by-name re-evaluation across union arms) and skips it when unused.
+mutual
+  atomsReadLet : Nat -> Atoms {r} renv cenv out -> Bool
+  atomsReadLet _ AtomsNil = False
+  atomsReadLet k (AtomsSnoc rest (AtomLet _ ix)) = letPos ix == k || atomsReadLet k rest
+  atomsReadLet k (AtomsSnoc rest _) = atomsReadLet k rest
+  atomsReadLet k (AtomsBuiltin rest _ _) = atomsReadLet k rest
+
+  relReadsLet : Nat -> Rel {r} renv cenv h -> Bool
+  relReadsLet k (Join _ atoms _ _ _ _) = atomsReadLet k atoms
+  relReadsLet k (GroupBy _ rel _ _) = relReadsLet k rel
+  relReadsLet k (OrderLimit rel _ _) = relReadsLet k rel
+  relReadsLet k (FacetUnion a b cs _) = relReadsLet k a || relReadsLet k b || relsReadLet k cs
+  relReadsLet _ (Fix _ _ _) = False
+  relReadsLet k (Let d body _) = relReadsLet k d || relReadsLet (S k) body
+  relReadsLet k (DJoin DSemi l _ _ _) = relReadsLet k l
+  relReadsLet k (DJoin DAnti l _ _ _) = relReadsLet k l
+  relReadsLet k (DJoin DMark l _ _ _) = relReadsLet k l
+  relReadsLet k (DJoin DInner l r' _ _) = relReadsLet k l || relReadsLet k r'
+
+  relsReadLet : Nat -> List (Rel {r} renv cenv h) -> Bool
+  relsReadLet _ [] = False
+  relsReadLet k (c :: cs) = relReadsLet k c || relsReadLet k cs
+
 mutual
   sizeAt : SizeEnv -> Bindings {r} renv -> (rel : Rel renv cenv h)
         -> (0 at : RegionAt {r} q (MkSomeRel renv cenv h rel)) -> Size
@@ -67,7 +94,11 @@ mutual
     foldl sizeSum (sizeSum (sizeAt sz env a (AtUnionFirst at)) (sizeAt sz env b (AtUnionSecond at)))
           (sizesAt sz env cs (\e => AtUnionMore e at))
   sizeAt _ _ (Fix _ _ _) _ = Unknown RecursiveRows
-  sizeAt sz env (Let d body m) at = sizeAt sz (Binds (sizeAt sz env d (AtLetDef at)) env) body (AtLetBody at)
+  sizeAt sz env (Let d body m) at =
+    if relReadsLet 0 body
+      then let sd = sizeAt sz env d (AtLetDef at)
+            in sizeAt sz (Binds (Delay sd) env) body (AtLetBody at)
+      else sizeAt sz (Binds (Delay (Unknown UnreadableView)) env) body (AtLetBody at)
   sizeAt sz env (DJoin DSemi l _ _ _) at = sizeAt sz env l (AtDJoinLeft at)
   sizeAt sz env (DJoin DAnti l _ _ _) at = sizeAt sz env l (AtDJoinLeft at)
   sizeAt sz env (DJoin DMark l _ _ _) at = sizeAt sz env l (AtDJoinLeft at)

@@ -17,6 +17,7 @@ import Data.Fin
 import Data.Vect
 import Decidable.Equality
 import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Desc.Ast
@@ -351,6 +352,43 @@ scopeOf (Join _ ShapeSemi _ o _) = scopeOf o
 scopeOf (Join _ ShapeSemiUniqueInner _ o _) = scopeOf o
 scopeOf (Join _ ShapeSemiUniqueOuter _ _ i) = scopeOf i
 
+||| Indexed lookup entry for one occurrence exposed by a `Scope`: either its own FROM relation or a fence exposing it
+||| (with its per-column ordinal map built once per scope).
+public export
+data OccBinding : Type where
+  OwnBinding : OccId -> SqlIdent -> List (OccId, SqlIdent) -> OccBinding
+  FenceBinding : FenceSig -> SqlIdent -> TotalMap SqlIdent Nat -> OccBinding
+
+-- Build the occurrence lookup map for `held` in `rg` in one pass, preserving first-in-`held` precedence.
+buildScopeIndex : JoinRegion {r} ip fv width -> List (Fin width) -> TotalMap Bits32 OccBinding
+buildScopeIndex rg held = foldl addRel emptyMap (reverse held)
+  where
+    addFenceExposes : FenceSig -> TotalMap Bits32 OccBinding -> TotalMap Bits32 OccBinding
+    addFenceExposes sig m =
+      let byOcc = go 0 sig.exposes emptyMap
+          fnAl = fenceIdent sig.name
+       in reduceMap (\acc, occNum, colMap => insertMap occNum (FenceBinding sig fnAl colMap) acc) m byOcc
+      where
+        go : Nat -> List (OccId, SqlIdent) -> TotalMap Bits32 (TotalMap SqlIdent Nat) -> TotalMap Bits32 (TotalMap SqlIdent Nat)
+        go _ [] acc = acc
+        go k ((ox, cx) :: rest) acc =
+          let prev = lookupOr emptyMap (lookupMap ox.occNumber acc)
+              next = insertWithMap (\_, old => old) cx k prev
+           in go (S k) rest (insertMap ox.occNumber next acc)
+
+    addOwn : OccId -> List (OccId, SqlIdent) -> TotalMap Bits32 OccBinding -> TotalMap Bits32 OccBinding
+    addOwn o cols m = insertMap o.occNumber (OwnBinding o (aliasIdent o) cols) m
+
+    addRel : TotalMap Bits32 OccBinding -> Fin width -> TotalMap Bits32 OccBinding
+    addRel m k =
+      let rr = index k rg.rels in
+      case rr.source of
+        FencedRel sig _ => addFenceExposes sig m
+        TableRel o _ _ => addOwn o rr.columns m
+        ArrayRows o _ => addOwn o rr.columns m
+        ImportView o _ _ _ => addOwn o rr.columns m
+        BuiltinRows o _ => addOwn o rr.columns m
+
 ||| One FROM scope a printed term reads: a region, and the relations of it the FROM printed there holds (scopeOf of the
 ||| plan printed, never the whole region). A term is spelled in a stack of them, innermost first: an EXISTS body's own,
 ||| then the FROM around it, then the regions enclosing a lateral fence, each of its own width. No other list of
@@ -362,11 +400,12 @@ record Scope {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
   {width : Nat}
   region : JoinRegion {r} ip fv width
   inScope : List (Fin width)
+  occIndex : TotalMap Bits32 OccBinding
 
 ||| The scope of region `rg` where the FROM printed from its plan `p` stands.
 public export
 scopeAt : {n : Nat} -> (rg : JoinRegion {r} ip fv n) -> JoinPlan {r} rg -> Scope {r} ip
-scopeAt rg p = MkScope rg (scopeOf p)
+scopeAt rg p = let held = scopeOf p in MkScope rg held (buildScopeIndex rg held)
 
 ||| An element of `xs`, with the (erased) proof that `xs` holds it.
 public export
@@ -407,7 +446,7 @@ positionOf c = go 0
 ||| exposes list (the one list its select list is printed from). Only a relation of the printed FROM can be named.
 export
 colExpr : {0 ar : Nat} -> (sc : Scope {r} ip) -> Member sc.inScope -> OccId -> SqlIdent -> Out (SqlExpr ar NotNull)
-colExpr {r} (MkScope {fv} {width} rg _) m occ col =
+colExpr {r} (MkScope {fv} {width} rg _ _) m occ col =
   let rr = index m.it rg.rels in
     case rr.source of
       FencedRel sig _ => case positionOf (occ, col) sig.exposes of
@@ -430,12 +469,12 @@ colExpr {r} (MkScope {fv} {width} rg _) m occ col =
 ||| select list.
 sortExpr : {0 ar : Nat} -> {n : Nat} -> (rg : JoinRegion {r} ip fv n) -> (held : List (Fin n)) -> SortTerm n -> Out (SqlExpr ar NotNull)
 sortExpr rg held (SortColumn c) = case memberOf held c.rel of
-  Found m => colExpr (MkScope rg held) m c.occurrence c.col
+  Found m => colExpr (MkScope rg held emptyMap) m c.occurrence c.col
   Missing => Left (ColumnOutOfScope c.occurrence)
 sortExpr rg held (SortColumnAs c l) = case rg.rowsKind of
   DedupedRows => Right (EUnqualCol l)
   _ => case memberOf held c.rel of
-    Found m => colExpr (MkScope rg held) m c.occurrence c.col
+    Found m => colExpr (MkScope rg held emptyMap) m c.occurrence c.col
     Missing => Left (ColumnOutOfScope c.occurrence)
 sortExpr _ _ (SortOutput l) = Right (EUnqualCol l)
 
@@ -448,9 +487,9 @@ sortExpr _ _ (SortOutput l) = Right (EUnqualCol l)
 ||| scope of the FROM the fence stands in (a later one of `scopes`), which the LATERAL subquery reads by its own alias.
 occurrenceColumn : {0 ar : Nat} -> List (Scope {r} ip) -> OccId -> SqlIdent -> Out (SqlExpr ar NotNull)
 occurrenceColumn [] o _ = Left (ColumnNotExposed o)
-occurrenceColumn {r} (MkScope {fv} {width} rg held :: outer) o c =
+occurrenceColumn {r} (MkScope {fv} {width} rg held idx :: outer) o c =
   case findMember (\k => any (\x => fst x == o) (exposedBy (index k rg.rels))) held of
-    Found m => colExpr (MkScope rg held) m o c
+    Found m => colExpr (MkScope rg held idx) m o c
     Missing => occurrenceColumn outer o c
   where
     exposedBy : RegionRel {r} ip fv width -> List (OccId, SqlIdent)
@@ -458,10 +497,35 @@ occurrenceColumn {r} (MkScope {fv} {width} rg held :: outer) o c =
       FencedRel sig _ => sig.exposes
       _ => rr.columns
 
+-- Resolve all requested columns of occurrence `o` in one O(log W) lookup via the scope's precomputed `occIndex`.
+occurrenceColumns : {0 ar : Nat} -> List (Scope {r} ip) -> OccId -> List SqlIdent -> Out (List (SqlExpr ar NotNull))
+occurrenceColumns [] o _ = Left (ColumnNotExposed o)
+occurrenceColumns (sc :: outer) o cols =
+  case lookupMap o.occNumber sc.occIndex of
+    Found binding => resolveBinding binding
+    Missing => occurrenceColumns outer o cols
+  where
+    exactColsMatch : List (OccId, SqlIdent) -> List SqlIdent -> Bool
+    exactColsMatch [] [] = True
+    exactColsMatch ((o', c') :: xs) (c :: cs) = o' == o && c' == c && exactColsMatch xs cs
+    exactColsMatch _ _ = False
+
+    resolveBinding : OccBinding -> Out (List (SqlExpr ar NotNull))
+    resolveBinding (OwnBinding _ al rrCols) =
+      if exactColsMatch rrCols cols
+        then Right (map (ECol al) cols)
+        else traverseOut (\c => if any (\(ox, cx) => ox == o && cx == c) rrCols then Right (ECol al c) else Left (ColumnNotExposed o)) cols
+    resolveBinding (FenceBinding sig fnAl expMap) =
+      traverseOut (\c => case lookupMap c expMap of
+        Missing => Left (ColumnNotExposed o)
+        Found n => Right (ECol fnAl (case sig.labels of
+                                       ByOrdinal => spell (FenceColumn (fromInteger (natToInteger n)))
+                                       ByOwnLabel => c))) cols
+
 -- The one binding of a spelling's occurrences (spellIn, itemSpellIn).
 spellAt : {0 ar : Nat} -> List (Scope {r} ip) -> List (OccId, List SqlIdent) -> ((OccId -> Nat -> Outcome (SqlExpr ar NotNull)) -> Outcome t) -> Out t
 spellAt regions reads spelled =
-  case traverseOut (\oc => map (\cs => (fst oc, cs)) (traverseOut (occurrenceColumn regions (fst oc)) (snd oc))) reads of
+  case traverseOut (\oc => map (\cs => (fst oc, cs)) (occurrenceColumns regions (fst oc) (snd oc))) reads of
     Left why => Left why
     Right bound => case spelled (cols bound) of
       Done e => Right e
@@ -978,11 +1042,11 @@ mutual
                   Missing => Left ParentRowsBelowTop
 
       exposedItem : Scope {r} ip -> (Nat, (OccId, SqlIdent)) -> Out (SelectItem ar)
-      exposedItem (MkScope rg held) (n, (o, c)) =
-        case findMember (\k => isFound (positionOf (o, c) (index k rg.rels).columns)) held of
-          Missing => Left (ColumnNotExposed o)
-          Found m => map (\e => SelectExpr e (Labelled (spell (FenceColumn (fromInteger (natToInteger n))))))
-                         (colExpr (MkScope rg held) m o c)
+      exposedItem sc (n, (o, c)) =
+        case occurrenceColumns [sc] o [c] of
+          Left why => Left why
+          Right [e] => Right (SelectExpr e (Labelled (spell (FenceColumn (fromInteger (natToInteger n))))))
+          Right _ => Left (ColumnNotExposed o)
 
   ||| The FROM item of a relation, its terms spelled in `here` (the scope of the FROM it stands in first): a builtin's
   ||| arguments, and a lateral or tested fence's correlation with its providers.

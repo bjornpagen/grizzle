@@ -1929,26 +1929,70 @@ changeEffects c = case c.op of
 -- What a write's changes do, by relation: each change's own, and each family owner's accumulators (a sequence's or counted
 -- family's count, a fold's end) updated where a change inserts or deletes the family's members (Check.Schema.Fold: the
 -- programs appending members write them).
-effectsOf : (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> List (Write.Change (rosterOf (envOf s)) ls) -> Effects
-effectsOf s changes =
+-- Precomputed per-schema constraint/emptiness indexes shared across all writes in `catalogueOf`, avoiding O(W * C * R)
+-- repeated `declarations KConstraint`, `emptyRelations`, and `provedEmpty` scans.
+export
+record CatSchemaCache (s : CheckedSchema) where
+  constructor MkCatSchemaCache
+  emptySet : TotalMap QualName ()
+  liveChecks : List (SetWiseCheck s)
+  liveTuples : List (DerivedTupleCheck s)
+  liveAccTuples : List (AccumulatedTupleCheck s)
+  liveKeys : List (DerivedKeyCheck s)
+  accumulatorsByMember : TotalMap QualName (List (QualName, Nat))
+  hierarchiesByRel : TotalMap QualName (List (Decl (envOf s) KRelation, Nat))
+
+export
+catSchemaCacheOf : (s : CheckedSchema) -> List (SetWiseCheck s) -> CatSchemaCache s
+catSchemaCacheOf s checks =
+  let empties = foldl (\m, q => insertMap q () m) emptyMap (emptyRelations s)
+      mayHold = \r : Decl (envOf s) KRelation => not (memberMap (declName (envOf s) r) empties)
+      (accs, hiers) = foldl addConstraint (emptyMap, emptyMap) (declarations (envOf s) KConstraint)
+   in MkCatSchemaCache empties
+        (filter (\k => mayHold (checkChild k)) checks)
+        (filter (\c => mayHold (tupleCheckRelation c)) (derivedTupleChecks s))
+        (filter (\c => mayHold (accTupleRelation c)) (accumulatedTupleChecks s))
+        (filter (\c => mayHold (keyCheckRelation c)) (derivedKeyChecks s))
+        (mapValues reverse accs)
+        (mapValues reverse hiers)
+  where
+    addConstraint : (TotalMap QualName (List (QualName, Nat)), TotalMap QualName (List (Decl (envOf s) KRelation, Nat)))
+                 -> Decl (envOf s) KConstraint
+                 -> (TotalMap QualName (List (QualName, Nat)), TotalMap QualName (List (Decl (envOf s) KRelation, Nat)))
+    addConstraint (am, hm) k = case constraintRole s k of
+      SequenceOf q =>
+        let mem = declName (envOf s) q.member
+            entry = (declName (envOf s) q.owner, columnPos q.count)
+         in (insertWithMap (\_, old => entry :: old) mem [entry] am, hm)
+      FoldOf f =>
+        let mem = declName (envOf s) f.member
+            entry = (declName (envOf s) f.owner, columnPos f.end)
+         in (insertWithMap (\_, old => entry :: old) mem [entry] am, hm)
+      HierarchyOf q =>
+        let mem = declName (envOf s) q.relation
+            pos = columnPos q.count
+            aEntry = (mem, pos)
+            hEntry = (q.relation, pos)
+         in (insertWithMap (\_, old => aEntry :: old) mem [aEntry] am,
+             insertWithMap (\_, old => hEntry :: old) mem [hEntry] hm)
+      _ => (am, hm)
+
+effectsOfWith : TotalMap QualName (List (QualName, Nat)) -> {0 ls : List (Heading r)} -> List (Write.Change r ls) -> Effects
+effectsOfWith accMap changes =
   MkEffects (foldl (\m, c => foldl (\m', (q, es) => insertWithMap (++) q es m') m ((relRefName c.target, changeEffects c) :: advances c)) emptyMap changes)
   where
-    -- the accumulators of the owners a change's members advance, by owner
-    accumulators : QualName -> List (QualName, Nat)
-    accumulators member = concatMap (\k => case constraintRole s k of
-        SequenceOf q => if declName (envOf s) q.member == member then [(declName (envOf s) q.owner, columnPos q.count)] else []
-        FoldOf f => if declName (envOf s) f.member == member then [(declName (envOf s) f.owner, columnPos f.end)] else []
-        HierarchyOf q => if declName (envOf s) q.relation == member then [(member, columnPos q.count)] else []
-        _ => []) (declarations (envOf s) KConstraint)
-    movesMembers : Write.Change (rosterOf (envOf s)) ls -> Bool
+    movesMembers : Write.Change r ls -> Bool
     movesMembers c = case c.op of
       InsertOp _ => True
       PutOp => True
       DeleteOp => True
       DeleteUnderOp => True
       UpdateOp => False
-    advances : Write.Change (rosterOf (envOf s)) ls -> List (QualName, List WriteEffect)
-    advances c = if movesMembers c then map (\(o, p) => (o, [Updates (MkNonEmpty p [])])) (accumulators (relRefName c.target)) else []
+    advances : Write.Change r ls -> List (QualName, List WriteEffect)
+    advances c = if movesMembers c then map (\(o, p) => (o, [Updates (MkNonEmpty p [])])) (lookupOr [] (lookupMap (relRefName c.target) accMap)) else []
+
+effectsOf : (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> List (Write.Change (rosterOf (envOf s)) ls) -> Effects
+effectsOf s changes = effectsOfWith (catSchemaCacheOf s []).accumulatorsByMember changes
 
 ||| How a set-wise check's probes read the parent: a plain read (its rows never leave), or a locking read in a mode.
 public export
@@ -2872,18 +2916,21 @@ probesFor s d effects founded checks tuples denials accTuples keys =
 ||| refused by its column's type), so its changes are no effect; and a check whose violation needs a row of it (its
 ||| child, or the derived relation a probed tuple constraint or key is over) holds by construction and probes nothing.
 export
+commitProbesWith : {s : CheckedSchema} -> CatSchemaCache s -> Definitions (rosterOf (envOf s)) -> List (DenialIR s) -> (founded : List (Founded s))
+                -> WriteIR (rosterOf (envOf s)) -> List (CommitProbe s)
+commitProbesWith cache d denials founded w =
+  probesFor s d (effectsOfWith cache.accumulatorsByMember (filter (\c => not (memberMap (relRefName c.target) cache.emptySet)) (writeChanges w))) founded
+    cache.liveChecks
+    cache.liveTuples
+    denials
+    cache.liveAccTuples
+    cache.liveKeys
+
+export
 commitProbesOf : {s : CheckedSchema} -> Definitions (rosterOf (envOf s)) -> List (SetWiseCheck s) -> List (DenialIR s) -> (founded : List (Founded s))
               -> WriteIR (rosterOf (envOf s)) -> List (CommitProbe s)
 commitProbesOf d checks denials founded w =
-  probesFor s d (effectsOf s (filter (\c => not (elem (relRefName c.target) (emptyRelations s))) (writeChanges w))) founded
-    (filter (\k => mayHoldRows (checkChild k)) checks)
-    (filter (\c => mayHoldRows (tupleCheckRelation c)) (derivedTupleChecks s))
-    denials
-    (filter (\c => mayHoldRows (accTupleRelation c)) (accumulatedTupleChecks s))
-    (filter (\c => mayHoldRows (keyCheckRelation c)) (derivedKeyChecks s))
-  where
-    mayHoldRows : Decl (envOf s) KRelation -> Bool
-    mayHoldRows r = case provedEmpty s r of { Found _ => False; Missing => True }
+  commitProbesWith (catSchemaCacheOf s checks) d denials founded w
 
 -- A probe through derived relations' definitions: one statement reading each relation they read, every attribute (the
 -- relations its planned probe seeks, Plan.Catalogue), never a derived relation's own name, which no write touches; each
@@ -3020,9 +3067,9 @@ record Numbering where
 -- A check locked at its paired values (`ParentKeying`) binds its probe's reads at the terms the write's one insert into
 -- its child writes its paired columns from, and an insert into a relation its parent's definition reads at the terms it
 -- writes their columns from.
-writeFacts : (s : CheckedSchema) -> (Definitions (rosterOf (envOf s))) -> StoragePlan -> List (SetWiseCheck s) -> List (DenialIR s)
+writeFacts : (s : CheckedSchema) -> CatSchemaCache s -> (Definitions (rosterOf (envOf s))) -> StoragePlan -> List (SetWiseCheck s) -> List (DenialIR s)
           -> List ParentKeying -> List LockedKeying -> (WriteIR (rosterOf (envOf s))) -> Outcome ProgramFacts
-writeFacts s defs storage checks denials keyings lockeds w =
+writeFacts s cache defs storage checks denials keyings lockeds w =
   andThen (gatherAll letFill lets) (\fills =>
   andThen (gatherAll changeReads changes) (\readsPer =>
   let (MkNumbering letNums changeNums) = numberSplits 0 0 0 [] [] (strata w) (map (not . null) readsPer)
@@ -3035,7 +3082,7 @@ writeFacts s defs storage checks denials keyings lockeds w =
   andThen (gatherAll (childKey (zip (map rowsOf [0 .. length changes]) changes)) keyings) (\childKeys =>
   andThen (gatherAll (leaverKey (zip (map rowsOf [0 .. length changes]) changes)) keyings) (\leaverKeys =>
   andThen (gatherAll (probeBinds (zip (map rowsOf [0 .. length changes]) changes)) lockeds) (\lockedBinds =>
-    let probes = concatMap (probeStatement defs (readerBinds (concat childKeys)) (leaverBinds (concat leaverKeys)) (lockedArriveOf lockedBinds) (lockedLeaveOf lockedBinds)) (commitProbesOf defs checks denials (foundedBy s w) w)
+    let probes = concatMap (probeStatement defs (readerBinds (concat childKeys)) (leaverBinds (concat leaverKeys)) (lockedArriveOf lockedBinds) (lockedLeaveOf lockedBinds)) (commitProbesWith cache defs denials (foundedBy s w) w)
         loadLeads = loadLawStatements probes
         splits = zip [0 .. length changes] readsPer in
     case bodiesOf 0 0 fills splits loadLeads stmts (strata w) of
@@ -3286,10 +3333,7 @@ writeFacts s defs storage checks denials keyings lockeds w =
 
     growsAfter : Write.Change (rosterOf (envOf s)) w.letEnv -> List Statement
     growsAfter c = if not (movesChange c) then [] else
-      let member = relRefName c.target in
-      concatMap (\k => case constraintRole s k of
-        HierarchyOf q => if declName (envOf s) q.relation == member then [ownerUpdateStmt q.relation [columnPos q.count]] else []
-        _ => []) (declarations (envOf s) KConstraint)
+      map (\(rel, pos) => ownerUpdateStmt rel [pos]) (lookupOr [] (lookupMap (relRefName c.target) cache.hierarchiesByRel))
 
     -- a change's statement: its relation's access and its native foreign key checks, each read off its relation's
     -- checked declaration (found once by the change's target)
@@ -3340,9 +3384,17 @@ readNode defs path at terms = mapOutcome (\rs => case rs of
 export
 catalogueOf : (ls : LogicalSet) -> List (SetWiseCheck (schemaOf ls)) -> Outcome Catalogue
 catalogueOf ls checks =
-  mapOutcome (\ps => MkCatalogue (nodeFacts ps) (constraintsOfSchema (schemaOf ls) (definitionsOf ls) checks (denialsIR ls)))
-             (gatherAll (program (parentKeyings (schemaOf ls) (definitionsOf ls) checks)) (logicalPrograms ls))
+  let defs = definitionsOf ls
+      storage = storagePlanOf ls
+      denials = denialsIR ls
+      cache = catSchemaCacheOf (schemaOf ls) checks
+      keyings = parentKeyings (schemaOf ls) defs checks
+      lockeds = lockedKeyings (schemaOf ls) checks
+   in mapOutcome (\ps => MkCatalogue (nodeFacts ps) (constraintsOfSchema (schemaOf ls) defs checks denials))
+                 (gatherAll (program cache defs storage denials keyings lockeds) (logicalPrograms ls))
   where
-    program : List ParentKeying -> LogicalProgram (SetRoster ls) -> Outcome ProgramNode
-    program _ p@(ReadLogical _) = readNode (definitionsOf ls) (programPath p) (programAt p) (programTerms p)
-    program keyings (WriteLogical w) = mapOutcome ProgramNodeOf (writeFacts (schemaOf ls) (definitionsOf ls) (storagePlanOf ls) checks (denialsIR ls) keyings (lockedKeyings (schemaOf ls) checks) w)
+    program : CatSchemaCache (schemaOf ls) -> Definitions (SetRoster ls) -> StoragePlan -> List (DenialIR (schemaOf ls))
+           -> List ParentKeying -> List LockedKeying -> LogicalProgram (SetRoster ls) -> Outcome ProgramNode
+    program _ defs _ _ _ _ p@(ReadLogical _) = readNode defs (programPath p) (programAt p) (programTerms p)
+    program cache defs storage denials keyings lockeds (WriteLogical w) =
+      mapOutcome ProgramNodeOf (writeFacts (schemaOf ls) cache defs storage checks denials keyings lockeds w)

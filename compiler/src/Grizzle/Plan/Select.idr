@@ -354,33 +354,57 @@ eqAccessSig a b =
   a.deg == b.deg && a.needs == b.needs && compareBound a.visits b.visits == EQ
     && a.growth == b.growth && a.heap == b.heap && a.rest == b.rest && a.ordMask == b.ordMask
 
+-- Deferred row bound for `RegionSig`: lazy on candidate lookup (avoiding `boundOf` calls when structural fields
+-- differ), forced strictly once into `Evaled` on `insertPlanMemo` so cached entries never retain `JoinRegion` closures
+-- or re-evaluate `boundOf` across repeated lookups.
+data SigBound : Type where
+  DeferredBound : Lazy CardBound -> SigBound
+  EvaledBound : CardBound -> SigBound
+
+evalSigBound : SigBound -> CardBound
+evalSigBound (DeferredBound x) = Force x
+evalSigBound (EvaledBound x) = x
+
+forceSigBound : SigBound -> SigBound
+forceSigBound (DeferredBound x) = let v = Force x in EvaledBound v
+forceSigBound b@(EvaledBound _) = b
+
 record RelSig where
   constructor MkRelSig
   fenceIdx : Maybe Nat
+  isMatCte : Bool
   accesses : List AccessSig
-  ownRows : CardBound
+  ownRows : SigBound
 
 eqListBy : (a -> a -> Bool) -> List a -> List a -> Bool
 eqListBy _ [] [] = True
 eqListBy f (x :: xs) (y :: ys) = f x y && eqListBy f xs ys
 eqListBy _ _ _ = False
 
-eqRelSig : RelSig -> RelSig -> Bool
-eqRelSig a b = a.fenceIdx == b.fenceIdx && eqListBy eqAccessSig a.accesses b.accesses && compareBound a.ownRows b.ownRows == EQ
+eqRelSigStruct : RelSig -> RelSig -> Bool
+eqRelSigStruct a b =
+  a.fenceIdx == b.fenceIdx && a.isMatCte == b.isMatCte && eqListBy eqAccessSig a.accesses b.accesses
+
+eqRelSigBounds : RelSig -> RelSig -> Bool
+eqRelSigBounds a b = compareBound (evalSigBound a.ownRows) (evalSigBound b.ownRows) == EQ
 
 record EdgeSig where
   constructor MkEdgeSig
   kind : JoinType
+  isLateral : Bool
   left : Integer
   right : Integer
   ords : List Nat
   equis : List ((Nat, SqlIdent), (Nat, SqlIdent))
-  pairRows : CardBound
+  pairRows : SigBound
 
-eqEdgeSig : EdgeSig -> EdgeSig -> Bool
-eqEdgeSig a b =
-  a.kind == b.kind && a.left == b.left && a.right == b.right
-    && a.ords == b.ords && a.equis == b.equis && compareBound a.pairRows b.pairRows == EQ
+eqEdgeSigStruct : EdgeSig -> EdgeSig -> Bool
+eqEdgeSigStruct a b =
+  a.kind == b.kind && a.isLateral == b.isLateral && a.left == b.left && a.right == b.right
+    && a.ords == b.ords && a.equis == b.equis
+
+eqEdgeSigBounds : EdgeSig -> EdgeSig -> Bool
+eqEdgeSigBounds a b = compareBound (evalSigBound a.pairRows) (evalSigBound b.pairRows) == EQ
 
 record FenceCostSig where
   constructor MkFenceCostSig
@@ -406,16 +430,26 @@ record RegionSig where
   want : List (Nat, SqlIdent, Bool)
   rels : List RelSig
   edges : List EdgeSig
-  allRows : CardBound
+  allRows : SigBound
   fences : List (Nat, List FenceCostSig)
+
+forceRegionSig : RegionSig -> RegionSig
+forceRegionSig s =
+  MkRegionSig s.forFence s.width s.want
+    (map (\r => { ownRows $= forceSigBound } r) s.rels)
+    (map (\e => { pairRows $= forceSigBound } e) s.edges)
+    (forceSigBound s.allRows)
+    s.fences
 
 eqRegionSig : RegionSig -> RegionSig -> Bool
 eqRegionSig a b =
   a.forFence == b.forFence && a.width == b.width && a.want == b.want
-    && compareBound a.allRows b.allRows == EQ
-    && eqListBy eqRelSig a.rels b.rels
-    && eqListBy eqEdgeSig a.edges b.edges
     && eqListBy (\x, y => fst x == fst y && eqListBy eqFenceCostSig (snd x) (snd y)) a.fences b.fences
+    && eqListBy eqRelSigStruct a.rels b.rels
+    && eqListBy eqEdgeSigStruct a.edges b.edges
+    && eqListBy eqRelSigBounds a.rels b.rels
+    && eqListBy eqEdgeSigBounds a.edges b.edges
+    && compareBound (evalSigBound a.allRows) (evalSigBound b.allRows) == EQ
 
 hashStep : Integer -> Integer -> Integer
 hashStep acc v = ((acc * 65599 + v) .&. 0x1FFFFFFFFFFFFF)
@@ -440,20 +474,22 @@ regionSigOf forFence rg fenceAlts =
       relS = map (\i =>
                let rr = index i rg.rels
                    fi = case rr.source of { FencedRel _ f => Just (finToNat f); _ => Nothing }
+                   mat = case rr.source of { FencedRel sig _ => sig.kind == MaterializedCte; _ => False }
                    accs = map (\a => MkAccessSig (degreeOf i a) (setKey a.needs) a.visits
                                        (accessGrowth OConst a) (fetchesHeap a) (restorable a) (orderMaskOf ints a.order))
                               (neToList rr.accesses)
-                in MkRelSig fi accs (rg.rowsOf (single i) noRels)) (everyRel n)
+                in MkRelSig fi mat accs (DeferredBound (Delay (rg.rowsOf (single i) noRels)))) (everyRel n)
       edgeS = map (\e =>
                 let eqs = case e.equi of
                             NoEquiKeys => []
                             HasEquiKeys ks => map (\kp => ((finToNat kp.keyLeft.rel, kp.keyLeft.col), (finToNat kp.keyRight.rel, kp.keyRight.col))) (forget ks)
-                 in MkEdgeSig e.kind (setKey e.left) (setKey e.right) (map (.ord) (edgePreds e)) eqs (rg.rowsOf (union e.left e.right) noRels)) rg.edges
+                    isLat = case e of { LateralEdge _ _ _ => True; _ => False }
+                 in MkEdgeSig e.kind isLat (setKey e.left) (setKey e.right) (map (.ord) (edgePreds e)) eqs (DeferredBound (Delay (rg.rowsOf (union e.left e.right) noRels)))) rg.edges
       fcSig = \fc : PlanCost => MkFenceCostSig fc.growth fc.worstRows fc.unboundedPasses fc.cappedWork fc.heapFetches fc.materializations fc.methodRank fc.tieBreak
       fS = concatMap (\i => case (index i rg.rels).source of
                               FencedRel _ f => [(finToNat f, map fcSig (index f fenceAlts))]
                               _ => []) (everyRel n)
-   in MkRegionSig forFence n wantS relS edgeS (rg.rowsOf (allRels n) noRels) fS
+   in MkRegionSig forFence n wantS relS edgeS (DeferredBound (Delay (rg.rowsOf (allRels n) noRels))) fS
 
 ||| Structural memo table mapping wide (`n >= 5`) `RegionSig` keys to their already-selected `(PlanSkeleton, fenceChoice)`
 ||| lists, threaded across union arms and correlated fenced tests within one statement.
@@ -478,7 +514,7 @@ insertPlanMemo : RegionSig -> List (PlanSkeleton, List (Nat, Nat)) -> PlanMemo -
 insertPlanMemo sig val (MkPlanMemo m) =
   let h = hashRegionSig sig
       prev = lookupOr [] (lookupMap h m)
-   in MkPlanMemo (insertMap h ((sig, val) :: prev) m)
+   in MkPlanMemo (insertMap h ((forceRegionSig sig, val) :: prev) m)
 
 realizeMemoList : {n : Nat} -> ProblemSpot -> (rg : JoinRegion {r} ip fv n) -> Vect fv (List PlanCost)
                -> List (PlanSkeleton, List (Nat, Nat)) -> Lookup (List1 (Alternative {r} rg))

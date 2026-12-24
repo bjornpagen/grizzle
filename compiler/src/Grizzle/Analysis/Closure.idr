@@ -472,16 +472,28 @@ record RegionFacts (0 r : Roster) where
   region : (Region r)
   nodeIndex : TotalMap (Term r) Bits32
   atomInfos : List (AtomInfo r)
+  ||| Each atom's column class roots in column order `[0 .. arity - 1]`, precomputed once in `closeInterned`.
+  atomColRoots : TotalMap Bits32 (List Bits32)
   ||| Each term the region mentions, in order, with the node interning gave it.
   headNodes : List ((Term r), Bits32)
   ||| Each order comparison's operands, as their nodes.
   rangeNodes : List (Bits32, Bits32)
+  ||| Each order comparison's operands resolved to class roots once in `closeInterned`.
+  rangeRoots : List (Bits32, Bits32)
   closed : DisjointSet
   nodeCount : Bits32
   bounds : TotalMap Bits32 (Fixed r)
+  ||| Cached `mapKeys bounds` (each bound class root, once).
+  boundKeys : List Bits32
+  ||| Cached `mapValues (const ()) bounds` so `available` and `initKnown` never rebuild the bound-class map.
+  boundSet : TotalMap Bits32 ()
   ||| For each atom, the classes of congruent immutable applications reading slots of that atom alone (plus fixed terms).
   atomApps : TotalMap Bits32 (List ClassId)
   rules : List (Nat, Rule)
+  ||| Key rules indexed by atom position, so `KeysOf within` gathers only those atoms' rules without scanning `rules`.
+  atomRules : TotalMap Bits32 (List (Nat, Rule))
+  ||| Pure-function determination rules (active regardless of `within`).
+  pureRules : List (Nat, Rule)
   rulesOn : TotalMap Bits32 (List (Nat, Rule))
 
 ||| The outcome of closing a region: its facts; or proof that it has no row, two distinct canonical constants in one class; or a
@@ -667,7 +679,21 @@ closeInterned reg infos heads pairs ranges it =
         BoundsOk bs =>
           let (byIx, on) = indexRules (rulesOf root infos ++ appRules root infos nodes)
               apps = atomAppClasses root nodes
-           in ClosedFacts (MkRegionFacts reg it.nodeOf infos heads ranges cc.forest it.nextNode bs apps byIx on)
+              (aRules, pRules) = partitionRules byIx
+              colRoots = foldl (\m, info => insertMap info.atomPos (map (\c => root (info.offset + c)) (range32 0 info.infoArity)) m) emptyMap infos
+              rRoots = map (\(x, y) => (root x, root y)) ranges
+              bSet = mapValues (const ()) bs
+           in ClosedFacts (MkRegionFacts reg it.nodeOf infos colRoots heads ranges rRoots cc.forest it.nextNode bs (mapKeys bs) bSet apps byIx aRules pRules on)
+  where
+    partitionRules : List (Nat, Rule) -> (TotalMap Bits32 (List (Nat, Rule)), List (Nat, Rule))
+    partitionRules = go emptyMap []
+      where
+        go : TotalMap Bits32 (List (Nat, Rule)) -> List (Nat, Rule) -> List (Nat, Rule)
+          -> (TotalMap Bits32 (List (Nat, Rule)), List (Nat, Rule))
+        go am pm [] = (am, pm)
+        go am pm (ir@(_, ru) :: rest) = case ru.ruleSource of
+          KeyOfAtom a => go (insertMap a (ir :: entriesAt a am) am) pm rest
+          PureFn => go am (ir :: pm) rest
 
 ||| Closes a region (see the module header).
 closeRegion : (Region r) -> (Closed r)
@@ -706,20 +732,20 @@ classBound f (MkClassId c) = case lookupMap c f.bounds of { Found x => BoundBy x
 -- A set of classes (raw; exported as `ClassesAt q at`).
 record ClassSet where
   constructor MkClassSet
-  members : TotalMap ClassId ()
+  members : TotalMap Bits32 ()
 
 classSetFromList : List ClassId -> ClassSet
-classSetFromList cs = MkClassSet (mapFromList (map (\c => (c, ())) cs))
+classSetFromList cs = MkClassSet (foldl (\m, c => insertMap c.classRoot () m) emptyMap cs)
 
 inClassSet : ClassId -> ClassSet -> Bool
-inClassSet c s = memberMap c s.members
+inClassSet c s = memberMap c.classRoot s.members
 
 classSetToList : ClassSet -> List ClassId
-classSetToList s = mapKeys s.members
+classSetToList s = map MkClassId (mapKeys s.members)
 
 ||| The classes bound for one evaluation (a constant, a parameter or an outer column).
 boundClasses : (RegionFacts r) -> List ClassId
-boundClasses f = map MkClassId (mapKeys f.bounds)
+boundClasses f = map MkClassId f.boundKeys
 
 record DState where
   constructor MkDState
@@ -729,13 +755,17 @@ record DState where
 ||| Which rules a closure fires: every atom's keys, or the keys of the given atoms alone.
 data Firing : Type where
   AllRules : Firing
-  KeysOf : TotalMap Bits32 () -> Firing
+  KeysOf : TotalMap Bits32 () -> List Bits32 -> Firing
 
 fires : Firing -> Rule -> Bool
 fires AllRules _ = True
-fires (KeysOf atoms) ru = case ru.ruleSource of
+fires (KeysOf atoms _) ru = case ru.ruleSource of
   KeyOfAtom a => memberMap a atoms
   PureFn => True
+
+activeRulesOf : (RegionFacts r) -> Firing -> List (Nat, Rule)
+activeRulesOf f AllRules = f.rules
+activeRulesOf f (KeysOf _ atoms) = foldl (\acc, a => entriesAt a f.atomRules ++ acc) f.pureRules atoms
 
 mutual
   -- `remaining` bounds the classes not yet known. A pass that learns classes spends one of it, so it never runs out
@@ -772,25 +802,75 @@ mutual
           Found (S k) => fire rs ({ waiting $= insertMap ix k } s) acc
           _ => fire rs s acc
 
+-- Incremental drain starting from an already-closed `DState`, recording every newly learned class root (disjoint from
+-- the starting `DState`'s `known`) so `Analysis.Bounds` obtains `own \ known` directly without rebuilding or filtering.
+mutual
+  drainDelta : (RegionFacts r) -> Firing -> (remaining : Nat) -> List Bits32 -> DState -> List Bits32 -> (DState, List Bits32)
+  drainDelta _ _ _ [] st added = (st, added)
+  drainDelta f which remaining (c :: rest) st added =
+    let (st', learnt) = visit f which c st
+     in continueDelta f which remaining rest learnt st' added
+
+  continueDelta : (RegionFacts r) -> Firing -> Nat -> List Bits32 -> List Bits32 -> DState -> List Bits32 -> (DState, List Bits32)
+  continueDelta f which remaining rest [] st added = drainDelta f which remaining rest st added
+  continueDelta _ _ Z _ _ st added = (st, added)
+  continueDelta f which (S remaining) rest learnt st added =
+    drainDelta f which remaining (learnt ++ rest) st (learnt ++ added)
+
 ||| Whether a closure starts from the region's bound classes too, or from the given classes alone.
 public export
 data Seed : Type where
   WithBound : Seed
   GivenOnly : Seed
 
+initKnown : Seed -> (RegionFacts r) -> List ClassId -> List (Nat, Rule) -> TotalMap Bits32 ()
+initKnown seedMode f start rules =
+  let m0 = case seedMode of
+             WithBound => f.boundSet
+             GivenOnly => emptyMap
+      m1 = foldl (\m, c => insertMap c.classRoot () m) m0 start
+   in foldl (\m, (_, ru) => if isNil ru.ruleDeps then foldl (\acc, y => insertMap y () acc) m ru.ruleYields else m) m1 rules
+
+initKnownFromMap : Seed -> (RegionFacts r) -> TotalMap Bits32 () -> List (Nat, Rule) -> TotalMap Bits32 ()
+initKnownFromMap seedMode f startMap rules =
+  let m1 = case seedMode of
+             WithBound => if mapSize startMap == 0 then f.boundSet
+                          else if mapSize f.boundSet == 0 then startMap
+                          else unionMapWith const f.boundSet startMap
+             GivenOnly => startMap
+   in foldl (\m, (_, ru) => if isNil ru.ruleDeps then foldl (\acc, y => insertMap y () acc) m ru.ruleYields else m) m1 rules
+
+initWaiting : List (Nat, Rule) -> TotalMap Nat Nat
+initWaiting = foldl (\m, (i, ru) => case ru.ruleDeps of
+                                      [] => m
+                                      ds => insertMap i (length ds) m) emptyMap
+
+closeOverState : Seed -> (RegionFacts r) -> Firing -> List ClassId -> DState
+closeOverState seedMode f which start =
+  let rules = activeRulesOf f which
+      known0 = initKnown seedMode f start rules
+   in case rules of
+        [] => MkDState known0 emptyMap
+        _ =>
+          let waiting0 = initWaiting rules
+           in if mapSize waiting0 == 0
+                then MkDState known0 emptyMap
+                else drain f which (cast f.nodeCount) (mapKeys known0) (MkDState known0 waiting0)
+
+closeOverStateFromMap : Seed -> (RegionFacts r) -> Firing -> TotalMap Bits32 () -> DState
+closeOverStateFromMap seedMode f which startMap =
+  let rules = activeRulesOf f which
+      known0 = initKnownFromMap seedMode f startMap rules
+   in case rules of
+        [] => MkDState known0 emptyMap
+        _ =>
+          let waiting0 = initWaiting rules
+           in if mapSize waiting0 == 0
+                then MkDState known0 emptyMap
+                else drain f which (cast f.nodeCount) (mapKeys known0) (MkDState known0 waiting0)
+
 closeOverFrom : Seed -> (RegionFacts r) -> Firing -> List ClassId -> ClassSet
-closeOverFrom seedMode f which start =
-  let rules = filter (\(_, ru) => fires which ru) f.rules
-      bound = case seedMode of
-                WithBound => boundClasses f
-                GivenOnly => []
-      seed = distinct (map classRoot start ++ map classRoot bound)
-      counts = map (\(i, ru) => (i, length ru.ruleDeps)) (filter (\(_, ru) => not (isNil ru.ruleDeps)) rules)
-      nullary = concatMap (\(_, ru) => if isNil ru.ruleDeps then ru.ruleYields else []) rules
-      initial = distinct (seed ++ nullary)
-      st0 = MkDState (mapFromList (map (\c => (c, ())) initial)) (mapFromList counts)
-      st = drain f which (cast f.nodeCount) initial st0
-   in MkClassSet (mapFromList (map (\c => (MkClassId c, ())) (mapKeys st.known)))
+closeOverFrom seedMode f which start = MkClassSet (closeOverState seedMode f which start).known
 
 closeOver : (RegionFacts r) -> Firing -> List ClassId -> ClassSet
 closeOver = closeOverFrom WithBound
@@ -804,13 +884,16 @@ determined f start = closeOver f AllRules start
 ||| the keys of those atoms only (a key of an atom outside the join constrains none of its rows). Bounds of sub-joins read it.
 determinedWithin : Seed -> (RegionFacts r) -> (within : List AtomId) -> List ClassId -> ClassSet
 determinedWithin seedMode f within start =
-  closeOverFrom seedMode f (KeysOf (mapFromList (map (\a => (a.atomIx, ())) within))) start
+  let posList = map (.atomIx) within
+      atomSet = foldl (\m, a => insertMap a () m) emptyMap posList
+   in closeOverFrom seedMode f (KeysOf atomSet posList) start
 
 ||| Every class whose value is available from the given classes and the bound ones before a further row is read: those
 ||| classes alone (a class another atom's key determines counts only once that atom's row is read). An index seek
 ||| reads it.
 available : (RegionFacts r) -> List ClassId -> ClassSet
-available f start = classSetFromList (start ++ boundClasses f)
+available f [] = MkClassSet f.boundSet
+available f start = MkClassSet (foldl (\m, c => insertMap c.classRoot () m) f.boundSet start)
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Logical.Rel's regions
@@ -1546,6 +1629,68 @@ export
 decompose : (q : Rel {r} renv cenv h) -> Outcome (Regions (whole q))
 decompose q = mapOutcome MkRegions (regionsUnder (whole q) q AtRoot (Wants []))
 
+||| A lazily-closed region entry produced by `decomposeLazy`: its congruence closure is evaluated only when forced,
+||| so `Plan.Rel.prepareRegionIn` avoids re-closing inner regions inside already-planned `SharedTest` and
+||| `FencedTestSide` subtrees.
+public export
+record LazyRegionEntry {0 r : Roster} (0 q : SomeRel r) where
+  constructor MkLazyRegionEntry
+  entry : Lazy (Outcome (RegionEntry {r} q))
+
+mutual
+  lazyRegionsUnder : (0 q : (SomeRel r)) -> (sub : Rel r' c' h') -> RegionAt {r} q (MkSomeRel r' c' h' sub) -> Want HeadKey
+                  -> List (LazyRegionEntry {r} q)
+  lazyRegionsUnder q (Join hd atoms sel proj sb m) at w =
+    [MkLazyRegionEntry (Delay (mapOutcome (\c => MkRegionEntry _ at c (regionWant c (atomWant (atomsCount atoms) proj w)) ReadsAll)
+                                          (closureAt hd atoms sel proj sb m at)))]
+  lazyRegionsUnder q (GroupBy _ rh g _) at w = lazyRegionsUnder q rh (AtGroupInput at) (groupWant g w)
+  lazyRegionsUnder q (OrderLimit rh@(FacetUnion _ _ _ _) (ExactOrder ob Unlimited) _) at _ =
+    lazyRegionsUnder q rh (AtOrderInput at) (orderWant ob)
+  lazyRegionsUnder q (OrderLimit rh@(Join _ (AtomsSnoc AtomsNil _) [] _ _ _) (ExactOrder ob (LimitTo (ELit _ _))) _) at _ =
+    map (\(MkLazyRegionEntry e) => MkLazyRegionEntry (Delay (mapOutcome (\x => { reach := ReadsFirst } x) e)))
+        (lazyRegionsUnder q rh (AtOrderInput at) (orderWant ob))
+  lazyRegionsUnder q (OrderLimit rh (ExactOrder ob _) _) at _ =
+    lazyRegionsUnder q rh (AtOrderInput at) (orderWant ob)
+  lazyRegionsUnder q (OrderLimit rh (NearestFirst _ _) _) at _ =
+    lazyRegionsUnder q rh (AtOrderInput at) (Wants [])
+  lazyRegionsUnder q (FacetUnion a b cs _) at w =
+    lazyRegionsUnder q a (AtUnionFirst at) w
+      ++ lazyRegionsUnder q b (AtUnionSecond at) w
+      ++ lazyMoreArms q cs w (\e => AtUnionMore e at)
+  lazyRegionsUnder q (Fix base arm _) at _ =
+    lazyRegionsUnder q base (AtFixBase at) (Wants []) ++ lazyRegionsUnder q arm (AtFixArm at) (Wants [])
+  lazyRegionsUnder q (Let d body _) at w =
+    lazyRegionsUnder q d (AtLetDef at) (letWant body w) ++ lazyRegionsUnder q body (AtLetBody at) (Wants [])
+  lazyRegionsUnder q (DJoin _ l rh o _) at w =
+    lazyRegionsUnder q l (AtDJoinLeft at) (leftWant o w) ++ existence (lazyRegionsUnder q rh (AtDJoinRight at) (Wants []))
+    where
+      exists : List (List (Nat, Nat)) -> Reach
+      exists sel = if all isNil sel then ReadsAny else ReadsExists (nub (map snd (filter (\(row, _) => row == 0) (concat sel))))
+      existence : List (LazyRegionEntry {r} q) -> List (LazyRegionEntry {r} q)
+      existence ys = case (o, rh) of
+        (SemiOut, Join _ (AtomsSnoc AtomsNil (AtomRel _)) sel _ _ _) =>
+          map (\(MkLazyRegionEntry e) => MkLazyRegionEntry (Delay (mapOutcome (\x => { reach := exists (map exprCols sel) } x) e))) ys
+        (AntiOut, Join _ (AtomsSnoc AtomsNil (AtomRel _)) sel _ _ _) =>
+          map (\(MkLazyRegionEntry e) => MkLazyRegionEntry (Delay (mapOutcome (\x => { reach := exists (map exprCols sel) } x) e))) ys
+        _ => ys
+      leftWant : DOut {r} dk dc dl dr dh -> Want HeadKey -> Want HeadKey
+      leftWant SemiOut v = v
+      leftWant AntiOut v = v
+      leftWant (InnerOut _ _) _ = Wants []
+      leftWant (MarkOut _ _) _ = Wants []
+
+  lazyMoreArms : (0 q : (SomeRel r)) -> (cs : List (Rel r' c' h')) -> Want HeadKey
+              -> ({0 c : Rel r' c' h'} -> Elem c cs -> RegionAt {r} q (MkSomeRel r' c' h' c))
+              -> List (LazyRegionEntry {r} q)
+  lazyMoreArms _ [] _ _ = []
+  lazyMoreArms q (c :: rest) w mk =
+    lazyRegionsUnder q c (mk Here) w ++ lazyMoreArms q rest w (\e => mk (There e))
+
+||| Every region of `q` in exact `decompose` order, with each region's closure deferred until forced.
+export
+decomposeLazy : (q : Rel {r} renv cenv h) -> List (LazyRegionEntry (whole q))
+decomposeLazy q = lazyRegionsUnder (whole q) q AtRoot (Wants [])
+
 -- ---------------------------------------------------------------------------------------------------------------
 -- Queries over a region's facts
 
@@ -1560,7 +1705,7 @@ termClassOf (MkFacts f _ _) (MkRegionTerm _ n) = MkClassAt (classOfNode f n)
 ||| The classes of an atom's columns, in column order.
 export
 columnClasses : Facts {r} q at -> AtomAt {r} q at -> List (ClassAt {r} q at)
-columnClasses fs a = map (termClassOf fs) (atomColumns a)
+columnClasses (MkFacts f _ _) a = map (MkClassAt . MkClassId) (entriesAt (atomPosition a) f.atomColRoots)
 
 ||| Every class available directly from atom `a`'s row when `a` drives a nested loop: `a`'s own columns, and every
 ||| congruent immutable application (`ViewApp`) reading no slots outside `a` (for example `sha256(a.script)`), which
@@ -1587,6 +1732,63 @@ determinedWithinAtoms : Seed -> Facts {r} q at -> (within : List (AtomAt {r} q a
 determinedWithinAtoms seed (MkFacts f _ _) within cs =
   MkClassesAt (determinedWithin seed f (map (MkAtomId . atomPosition) within) (rawClasses cs))
 
+||| For `Analysis.Bounds.boundFrom`: computes the closure of `given` (and bound classes under `WithBound`) within
+||| `atoms` once, then incrementally computes each atom's free classes (`own \ known`, without duplicates) by resuming
+||| from that closed `DState` on only the atom's unknown columns.
+export
+freeClassesPerAtom : Seed -> Facts {r} q at -> (atoms : List (AtomAt {r} q at)) -> (given : ClassesAt {r} q at)
+                  -> List (AtomAt {r} q at, List (ClassAt {r} q at))
+freeClassesPerAtom seed fs@(MkFacts f _ _) atoms (MkClassesAt givenSet) =
+  let posList = map atomPosition atoms
+      atomSet = foldl (\m, p => insertMap p () m) emptyMap posList
+      which = KeysOf atomSet posList
+      stKnown = closeOverStateFromMap seed f which givenSet.members
+      hasWaiting = mapSize stKnown.waiting > 0
+   in map (freeOf which stKnown hasWaiting) atoms
+  where
+    addNewRoots : TotalMap Bits32 () -> List Bits32 -> List Bits32 -> (TotalMap Bits32 (), List Bits32)
+    addNewRoots k acc [] = (k, acc)
+    addNewRoots k acc (rt :: rts) =
+      if memberMap rt k
+        then addNewRoots k acc rts
+        else addNewRoots (insertMap rt () k) (rt :: acc) rts
+
+    freeOf : Firing -> DState -> Bool -> AtomAt {r} q at -> (AtomAt {r} q at, List (ClassAt {r} q at))
+    freeOf which stKnown hasWaiting a =
+      let (known1, newCols) = addNewRoots stKnown.known [] (entriesAt (atomPosition a) f.atomColRoots)
+       in case newCols of
+            [] => (a, [])
+            _ =>
+              if not hasWaiting
+                then (a, map (MkClassAt . MkClassId) newCols)
+                else
+                  let (_, added) = drainDelta f which (cast f.nodeCount) newCols ({ known := known1 } stKnown) newCols
+                   in (a, map (MkClassAt . MkClassId) added)
+
+||| Fast path for `Analysis.Bounds.boundSingle`: whether every column of a single atom `a` is determined by `given`
+||| (and bound classes under `WithBound`) using `a`'s own keys and pure rules. When no pure rules exist (the common
+||| case), checks `a.colRoots` and `a`'s key rules directly against `f.bounds` and `givenSet` with zero map/DState
+||| allocation.
+export
+singleAtomDetermined : Seed -> Facts {r} q at -> AtomAt {r} q at -> ClassesAt {r} q at -> Bool
+singleAtomDetermined seed fs@(MkFacts f _ _) a g@(MkClassesAt givenSet) =
+  case f.pureRules of
+    [] =>
+      let hasGiven = mapSize givenSet.members > 0
+          roots = entriesAt (atomPosition a) f.atomColRoots
+          isKnown : Bits32 -> Bool
+          isKnown = case seed of
+            WithBound => if hasGiven
+                           then \rt => memberMap rt f.bounds || memberMap rt givenSet.members
+                           else \rt => memberMap rt f.bounds
+            GivenOnly => if hasGiven
+                           then \rt => memberMap rt givenSet.members
+                           else const False
+       in all isKnown roots || any (\(_, ru) => all isKnown ru.ruleDeps) (entriesAt (atomPosition a) f.atomRules)
+    (_ :: _) => case freeClassesPerAtom seed fs [a] g of
+      [(_, [])] => True
+      _ => False
+
 ||| What binds a class for one evaluation.
 export
 boundOfClass : Facts {r} q at -> ClassAt {r} q at -> (Bound r)
@@ -1598,13 +1800,29 @@ boundClassesOf : Facts {r} q at -> List (ClassAt {r} q at)
 boundClassesOf (MkFacts f _ _) = map MkClassAt (boundClasses f)
 
 columnsIn : Facts {r} q at -> ClassesAt {r} q at -> AtomAt {r} q at -> List Bits32
-columnsIn fs s a = map fst (filter (\(_, c) => memberOf c s) (zip (range32 0 (atomOf a).arity) (columnClasses fs a)))
+columnsIn (MkFacts f _ _) (MkClassesAt s) a = go 0 (entriesAt (atomPosition a) f.atomColRoots)
+  where
+    go : Bits32 -> List Bits32 -> List Bits32
+    go _ [] = []
+    go col (rt :: rts) = if memberMap rt s.members then col :: go (col + 1) rts else go (col + 1) rts
 
 ||| The columns of atom `a` whose values are available from `given` (and the bound classes) before `a` is read: the
 ||| columns an index seek on `a` can bind by equality.
 export
 fixedColumns : Facts {r} q at -> (given : List (ClassAt {r} q at)) -> AtomAt {r} q at -> List Bits32
-fixedColumns fs given a = columnsIn fs (availableFrom fs given) a
+fixedColumns (MkFacts f _ _) [] a = goBound 0 (entriesAt (atomPosition a) f.atomColRoots)
+  where
+    goBound : Bits32 -> List Bits32 -> List Bits32
+    goBound _ [] = []
+    goBound col (rt :: rts) = if memberMap rt f.bounds then col :: goBound (col + 1) rts else goBound (col + 1) rts
+fixedColumns (MkFacts f _ _) given a =
+  let gmap = foldl (\m, (MkClassAt (MkClassId rt)) => insertMap rt () m) emptyMap given
+   in goBoth gmap 0 (entriesAt (atomPosition a) f.atomColRoots)
+  where
+    goBoth : TotalMap Bits32 () -> Bits32 -> List Bits32 -> List Bits32
+    goBoth _ _ [] = []
+    goBoth gm col (rt :: rts) =
+      if memberMap rt f.bounds || memberMap rt gm then col :: goBoth gm (col + 1) rts else goBoth gm (col + 1) rts
 
 ||| The trigram-indexed column groups of atom `a`: each entry holds the distinct columns of `a` queried together in one
 ||| `Contains` conjunct (a single `Contains`, or a disjunction of `Contains` on `a` whose needles are fixed for the
@@ -1612,34 +1830,53 @@ fixedColumns fs given a = columnsIn fs (availableFrom fs given) a
 export
 trigramGroups : Facts {r} q at -> AtomAt {r} q at -> List (NonEmpty Bits32)
 trigramGroups (MkFacts f _ _) a =
-  concatMap (\(atPos, cols) => if atPos == atomPosition a then [cols] else []) f.region.trigrams
+  case f.region.trigrams of
+    [] => []
+    ts => concatMap (\(atPos, cols) => if atPos == atomPosition a then [cols] else []) ts
 
 ||| The literal bounds of atom `a`'s columns, by position: each comparison the region states of one of its columns with a
 ||| literal, then each column whose class a constant binds, as `= c`. What a seek of `a` knows of its rows before it
 ||| reads them, from the statement's text alone (a partial index's selection is implied by these, Analysis.Index).
 export
 literalBounds : Facts {r} q at -> AtomAt {r} q at -> List (Bits32, CmpOp, (Constant r))
-literalBounds fs@(MkFacts f _ _) a =
-  let stated = concatMap (\(t, op, c) => case t of
-                 TSlot sl => if sl.slotAtom == atomPosition a then [(sl.slotCol, op, c)] else []
-                 _ => []) f.region.literals
-      bound = concatMap (\(col, k) => case boundOfClass fs k of
-                BoundBy (FConst c) => [(col, CmpEq, c)]
-                _ => []) (zip (range32 0 (atomOf a).arity) (columnClasses fs a)) in
-  stated ++ bound
+literalBounds (MkFacts f _ _) a =
+  let stated = case f.region.literals of
+                 [] => []
+                 ls => concatMap (\(t, op, c) => case t of
+                         TSlot sl => if sl.slotAtom == atomPosition a then [(sl.slotCol, op, c)] else []
+                         _ => []) ls
+      bound = goConst 0 (entriesAt (atomPosition a) f.atomColRoots)
+   in stated ++ bound
+  where
+    goConst : Bits32 -> List Bits32 -> List (Bits32, CmpOp, (Constant r))
+    goConst _ [] = []
+    goConst col (rt :: rts) = case lookupMap rt f.bounds of
+      Found (FConst c) => (col, CmpEq, c) :: goConst (col + 1) rts
+      _ => goConst (col + 1) rts
 
 ||| The columns of atom `a` an order comparison bounds by a value available from `given` (and the bound classes)
 ||| before `a` is read: the columns an index seek on `a` can range over after its equality prefix.
 export
 rangedColumns : Facts {r} q at -> (given : List (ClassAt {r} q at)) -> AtomAt {r} q at -> List Bits32
-rangedColumns fs@(MkFacts f _ _) given a =
-  let avail = availableFrom fs given
-      cols = zip (range32 0 (atomOf a).arity) (columnClasses fs a)
-      classAt = \n => MkClassAt {q} {at} (classOfNode f n)
-      isColumn = \x => any (\(_, k) => k == classAt x) cols
-      bounds = \x, y => andB (isColumn x) (memberOf (classAt y) avail)
-      ranged = concatMap (\(x, y) => the (List (ClassAt {r} q at)) ((if bounds x y then [classAt x] else []) ++ (if bounds y x then [classAt y] else []))) f.rangeNodes
-   in map fst (filter (\(_, k) => elem k ranged) cols)
+rangedColumns (MkFacts f _ _) given a =
+  case f.rangeRoots of
+    [] => []
+    rrs =>
+      let colRoots = entriesAt (atomPosition a) f.atomColRoots
+          colSet = foldl (\m, rt => insertMap rt () m) emptyMap colRoots
+          hasGiven = not (isNil given)
+          gmap = if hasGiven then foldl (\m, (MkClassAt (MkClassId rt)) => insertMap rt () m) emptyMap given else emptyMap
+          isAvail : Bits32 -> Bool
+          isAvail rt = memberMap rt f.bounds || (hasGiven && memberMap rt gmap)
+          rangedSet = foldl (\acc, (x, y) =>
+                              let a1 = if memberMap x colSet && isAvail y then insertMap x () acc else acc
+                               in if memberMap y colSet && isAvail x then insertMap y () a1 else a1)
+                            emptyMap rrs
+       in if mapSize rangedSet == 0 then [] else goRanged rangedSet 0 colRoots
+  where
+    goRanged : TotalMap Bits32 () -> Bits32 -> List Bits32 -> List Bits32
+    goRanged _ _ [] = []
+    goRanged rs col (rt :: rts) = if memberMap rt rs then col :: goRanged rs (col + 1) rts else goRanged rs (col + 1) rts
 
 ||| The columns of atom `a` that `given` (and the bound classes) determine, under every key.
 export

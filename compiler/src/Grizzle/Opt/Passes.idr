@@ -288,12 +288,31 @@ armsDerivationOf _  (ArmsMoved _ ds _)  = ds
 armsNoHigher ArmsKept              = noHigherRefl _
 armsNoHigher (ArmsMoved _ _ lower) = lowerNoHigher lower
 
+-- Rules of pass `p` that can match the top constructor of `q`, in the exact order of `passRules p`.
+rulesForNode : (p : PassId) -> Rel {r} renv cenv h -> List (RuleOf p)
+rulesForNode Simplify (Join _ _ _ _ _ _) = [SelectFalse, EmptyRegion, SelectTrue, SelectDuplicate, ConstantRow]
+rulesForNode Simplify (GroupBy _ _ _ _) = [EmptyInput]
+rulesForNode Simplify (OrderLimit _ _ _) = [EmptyInput, OrderOfOneRow]
+rulesForNode Simplify (FacetUnion _ _ _ _) = [EmptyArm]
+rulesForNode Simplify (Fix _ _ _) = []
+rulesForNode Simplify (Let _ _ _) = [EmptyBinding, LetDead, RegionFusion]
+rulesForNode Simplify (DJoin _ _ _ _ _) = [EmptyDependentJoin]
+rulesForNode Existence (DJoin DSemi _ _ _ _) = [SemijoinOverArms, SemijoinOneRow, SemijoinGate, OwnRowTest]
+rulesForNode Existence (DJoin DAnti _ _ _ _) = [SemijoinOverArms, SemijoinOneRow, OwnRowTest]
+rulesForNode Existence (Let _ _ _) = [SemijoinByInclusion]
+rulesForNode Existence _ = []
+rulesForNode Decorrelation (DJoin DInner _ _ _ _) = [DecorrelateIndependent, DecorrelateLateral]
+rulesForNode Decorrelation _ = []
+rulesForNode Keys (Join _ _ _ _ _ _) = [SelfJoinCollapse]
+rulesForNode Keys (GroupBy _ _ _ _) = [KeyedAggregation]
+rulesForNode Keys _ = []
+
 ||| The pass's first rule that changes a node, after its children: the node's contraction chained after theirs, its
 ||| cost lowered as the rule states. A rule whose contractum does not lower its redex's cost broke its stated effect:
 ||| an internal compiler error at the rule's firing.
 export
 atNode : (p : PassId) -> (env : PassEnv {r} p renv) -> (q : Rel renv cenv h) -> Settled env q -> Swept env q
-atNode p env q s = case firstChange env (passRules p) (termOf q s) of
+atNode p env q s = case firstChange env (rulesForNode p (termOf q s)) (termOf q s) of
   Declined       => Sound s
   Rewrote rl q2 c => case decLower (costOf p q2) (costOf p (termOf q s)) of
     No _      => Failed (MkIce InOptPasses (Rejected MeasureNotLowered WholeInstallation))
@@ -510,64 +529,85 @@ export
 optimizedPasses : (o : Optimizing facts q) -> Passed facts (optimizedSchedule o) q (optimizedTerm o)
 optimizedPasses (MkOptimizing _ _ _ d) = d
 
-||| One pass's result: the term, its derivation under the pass's environment, and the proof (erased) that a sweep of
-||| it keeps it.
-data PassResult : (p : PassId) -> PassEnv {r} p renv -> Rel renv cenv h -> Type where
-  MkPassResult : (q' : Rel {r} renv cenv h) -> Derivation env q q' -> (0 fixed : sweep p env q' = Sound Kept)
-              -> PassResult p env q
+||| One pass's result: unchanged (keeping the exact input term so a subsequent `Simplify` pass can reuse its prior
+||| fixed-point proof with zero extra sweeps), or moved to `q'` with its derivation and fixed-point proof.
+data PassOutcome : (p : PassId) -> PassEnv {r} p renv -> Rel renv cenv h -> Type where
+  PassKept  : (0 fixed : sweep p env q = Sound Kept) -> PassOutcome p env q
+  PassMoved : (q' : Rel {r} renv cenv h) -> Derivation env q q' -> (0 fixed : sweep p env q' = Sound Kept)
+           -> PassOutcome p env q
 
 ||| A pass to its fixed point: sweeps while a sweep changes something, the recursion on the pass's measure itself
 ||| (well-founded on `<`; its accessibility proof is erased), which a moved sweep provably lowers; the sweep that keeps
 ||| the term is its fixed point's proof. A rule that met an inconsistency, or lowered nothing, is an internal compiler
 ||| error at its firing (`atNode`).
 runPass : (p : PassId) -> (env : PassEnv {r} p []) -> (q : Rel [] cenv h) -> (0 _ : Accessible LT (measureOf p q))
-       -> Outcome (PassResult p env q)
+       -> Outcome (PassOutcome p env q)
 runPass p env q (Access rec) = settle (sweep p env q) Refl
   where
-    settle : (s : Swept env q) -> (0 _ : sweep p env q = s) -> Outcome (PassResult p env q)
+    settle : (s : Swept env q) -> (0 _ : sweep p env q = s) -> Outcome (PassOutcome p env q)
     settle (Failed why)               _     = Internal why
-    settle (Sound Kept)               fixed = Done (MkPassResult q Unchanged fixed)
+    settle (Sound Kept)               fixed = Done (PassKept fixed)
     settle (Sound (Moved q' d lower)) _     =
-      mapOutcome (\(MkPassResult q'' d' fixed) => MkPassResult q'' (chain d d') fixed)
+      mapOutcome (\res => case res of
+                    PassKept fixed' => PassMoved q' d fixed'
+                    PassMoved q'' d' fixed' => PassMoved q'' (chain d d') fixed')
         (runPass p env q' (rec (measureOf p q') (measureOfLower lower)))
 
-||| A term after the passes of a schedule, and their record.
-data Through : OptFacts r -> List PassId -> Rel {r} [] cenv h -> Type where
-  MkThrough : (q' : Rel {r} [] cenv h) -> Passed calls ps q q' -> Through calls ps q
+||| A term after the passes of a schedule, and their record, carrying the last `Simplify` fixed-point proof so a
+||| following no-op pass skips a redundant `Simplify` sweep.
+data ThroughSimp : OptFacts r -> List PassId -> Rel {r} [] cenv h -> Type where
+  MkThroughSimp : (q' : Rel {r} [] cenv h) -> Passed calls ps q q'
+               -> (0 simpFixed : sweep Simplify (passEnv calls Simplify) q' = Sound Kept)
+               -> ThroughSimp calls ps q
 
 ||| Two records of passes in sequence.
 appendPassed : Passed calls ps q q' -> Passed calls ps' q' q'' -> Passed calls (ps ++ ps') q q''
 appendPassed NoPass e = e
 appendPassed (ThenPass p d fixed rest) e = ThenPass p d fixed (appendPassed rest e)
 
-||| A term after its rounds of unnesting, and their record.
+||| A term after its rounds of unnesting, and their record, carrying its `Simplify` fixed-point proof.
 data Unnested : OptFacts r -> Rel {r} [] cenv h -> Type where
-  MkUnnested : (q' : Rel {r} [] cenv h) -> (rs : List PassId) -> (0 rounds : Rounds rs) -> Passed calls rs q q' -> Unnested calls q
+  MkUnnested : (q' : Rel {r} [] cenv h) -> (rs : List PassId) -> (0 rounds : Rounds rs) -> Passed calls rs q q'
+            -> (0 simpFixed : sweep Simplify (passEnv calls Simplify) q' = Sound Kept)
+            -> Unnested calls q
 
 ||| Every pass of the schedule over one relation: the result and the passes that made it. The rounds of unnesting
 ||| recurse on the number of inner dependent joins (well-founded on `<`, the proof erased): another round only where
-||| the last lowered it and left some.
+||| the last lowered it and left some. Whenever `Existence`, `Decorrelation`, or `Keys` leaves the term unchanged,
+||| the immediately following `Simplify` pass reuses the already-proved fixed point without re-sweeping.
 export
 optimizeRel : (calls : OptFacts r) -> (q : Rel {r} [] cenv h) -> Outcome (Optimizing calls q)
 optimizeRel calls q0 =
-  andThen (go [Simplify, Existence, Simplify] q0) (\(MkThrough q1 d1) =>
-  andThen (unnest q1 (wellFounded (measureOf Decorrelation q1))) (\(MkUnnested q2 rs rounds d2) =>
-  mapOutcome (\(MkThrough q3 d3) =>
-                MkOptimizing q3 ([Simplify, Existence, Simplify] ++ rs ++ [Keys, Simplify]) (MkScheduled rounds) (appendPassed d1 (appendPassed d2 d3)))
-             (go [Keys, Simplify] q2)))
+  andThen (runSimp q0) (\(MkThroughSimp q1 d1 f1) =>
+  andThen (afterSimp Existence q1 f1) (\(MkThroughSimp q2 d2 f2) =>
+  andThen (unnest q2 f2 (wellFounded (measureOf Decorrelation q2))) (\(MkUnnested q3 rs rounds d3 f3) =>
+  mapOutcome (\(MkThroughSimp q4 d4 _) =>
+                MkOptimizing q4 ([Simplify, Existence, Simplify] ++ rs ++ [Keys, Simplify]) (MkScheduled rounds)
+                  (appendPassed d1 (appendPassed d2 (appendPassed d3 d4))))
+             (afterSimp Keys q3 f3))))
   where
-    go : (ps : List PassId) -> (q : Rel {r} [] cenv h) -> Outcome (Through calls ps q)
-    go [] q = Done (MkThrough q NoPass)
-    go (p :: ps) q =
-      andThen (runPass p (passEnv calls p) q (wellFounded (measureOf p q))) (\(MkPassResult q' d fixed) =>
-        mapOutcome (\(MkThrough q'' rest) => MkThrough q'' (ThenPass p d fixed rest)) (go ps q'))
+    runSimp : (q : Rel {r} [] cenv h) -> Outcome (ThroughSimp calls [Simplify] q)
+    runSimp q = mapOutcome (\res => case res of
+      PassKept f => MkThroughSimp q (ThenPass Simplify Unchanged f NoPass) f
+      PassMoved q' d f => MkThroughSimp q' (ThenPass Simplify d f NoPass) f)
+      (runPass Simplify (passEnv calls Simplify) q (wellFounded (measureOf Simplify q)))
 
-    unnest : (q : Rel {r} [] cenv h) -> (0 _ : Accessible LT (measureOf Decorrelation q)) -> Outcome (Unnested calls q)
-    unnest q (Access rec) = andThen (go [Decorrelation, Simplify] q) (\(MkThrough q' d) =>
+    afterSimp : (p : PassId) -> (q : Rel {r} [] cenv h)
+             -> (0 simpFixed : sweep Simplify (passEnv calls Simplify) q = Sound Kept)
+             -> Outcome (ThroughSimp calls [p, Simplify] q)
+    afterSimp p q simpFixed =
+      andThen (runPass p (passEnv calls p) q (wellFounded (measureOf p q))) (\res => case res of
+        PassKept fp => Done (MkThroughSimp q (ThenPass p Unchanged fp (ThenPass Simplify Unchanged simpFixed NoPass)) simpFixed)
+        PassMoved q' dp fp =>
+          mapOutcome (\(MkThroughSimp q'' ds fs) => MkThroughSimp q'' (ThenPass p dp fp ds) fs) (runSimp q'))
+
+    unnest : (q : Rel {r} [] cenv h) -> (0 simpFixed : sweep Simplify (passEnv calls Simplify) q = Sound Kept)
+          -> (0 _ : Accessible LT (measureOf Decorrelation q)) -> Outcome (Unnested calls q)
+    unnest q simpFixed (Access rec) = andThen (afterSimp Decorrelation q simpFixed) (\(MkThroughSimp q' d f') =>
       case (isLT (measureOf Decorrelation q') (measureOf Decorrelation q), measureOf Decorrelation q') of
-        (Yes lower, S _) => mapOutcome (\(MkUnnested q'' rs rounds d') => MkUnnested q'' (Decorrelation :: Simplify :: rs) (MoreRound rounds) (appendPassed d d'))
-                                       (unnest q' (rec (measureOf Decorrelation q') lower))
-        _ => Done (MkUnnested q' [Decorrelation, Simplify] LastRound d))
+        (Yes lower, S _) => mapOutcome (\(MkUnnested q'' rs rounds d' f'') => MkUnnested q'' (Decorrelation :: Simplify :: rs) (MoreRound rounds) (appendPassed d d') f'')
+                                       (unnest q' f' (rec (measureOf Decorrelation q') lower))
+        _ => Done (MkUnnested q' [Decorrelation, Simplify] LastRound d f'))
 
 --------------------------------------------------------------------------------------------------------------------
 -- Programs
