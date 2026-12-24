@@ -87,7 +87,19 @@ const draftAnswer = (kind: "migrateNew" | "plan", request: unknown, mode: string
 		const held = field(field(previous, "generation"), "ordinal")
 		const ordinal = typeof held === "number" ? held + 1 : 0
 		const advice = text(field(i, "planAdvice"))
+		const acceptedCount = Str.startsWith("accepted:")(mode)
+			? Number(Str.slice("accepted:".length)(mode))
+			: 0
+		const acceptedEntries =
+			Number.isSafeInteger(acceptedCount) && acceptedCount > 0
+				? {
+						accepted: Array.from({ length: acceptedCount }, (_, k) => ({
+							id: Str.padStart(64, "0")(String(k))
+						}))
+					}
+				: {}
 		const snapshot = textOf({
+			...acceptedEntries,
 			adviceMode: advice,
 			description:
 				(mode === "wrong-description" || mode === "wrong-root") && isRecord(description)

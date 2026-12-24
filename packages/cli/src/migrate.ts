@@ -10,10 +10,20 @@ import {
 	type Change,
 	jsonString,
 	type NonEmpty,
+	readCanonical,
 	type RetireDeclaration,
 	requestLine
 } from "@bjornpagen/grizzle-text/protocol"
-import { Array as Arr, Console, Effect, FileSystem, Path, String as Str } from "effect"
+import {
+	Array as Arr,
+	Console,
+	Effect,
+	FileSystem,
+	Option,
+	Path,
+	Predicate,
+	String as Str
+} from "effect"
 import type { ChildProcessSpawner } from "effect/process"
 import { verifyOnlineFolderResumable } from "#cli/apply.ts"
 import { argumentAt, type Declared } from "#cli/command.ts"
@@ -77,6 +87,58 @@ const sameRoots = (
 
 /** Each draft names the successor of its own installation. */
 export const nextFolder = (i: Installation, name: string) => `${i.folders.length + 1}_${name}`
+
+/**
+ * Accepted-contract count at which `grizzle migrate new` and `grizzle plan` emit an open-window advisory on standard
+ * error: 1 accepted contract is a closed window (`alone`), 2 is a normal single-predecessor overlap (`adjacent`), and
+ * 3 or more means multiple prior generations stay open and accumulate retained functions and indexes until `--contract`
+ * retires them.
+ *
+ * @limitKind provisional
+ * @owner grizzle's migration drafter CLI (packages/cli/src/migrate.ts)
+ * @unit accepted contracts
+ * @scope one installation's drafted or committed head snapshot in `migrateNew` and `plan`
+ * @guards without an operator advisory when an expand-only window grows past a single adjacent overlap, retained
+ *   generations accumulate obsolete functions and non-subsumed indexes across releases
+ * @measure audit multi-release rollouts at thresholds 2, 3, and 4 accepted contracts and keep the lowest threshold
+ *   that flags forgotten open windows without warning on standard two-generation rolling deploys
+ * @origin expand-only open-window diagnostics (2026-12-23)
+ * @recorded 2026-12-23
+ */
+export const openWindowAdvisoryThreshold = 3
+
+/** Result of evaluating an installation's open compatibility window depth against a threshold. */
+export type WindowAdvisory =
+	| { readonly kind: "withinLimit" }
+	| { readonly kind: "advisory"; readonly accepted: number; readonly message: string }
+
+/** Counts the accepted contracts carried by a parsed snapshot object (`0` when absent or non-array). */
+export const acceptedContractCount = (snapshot: unknown): number => {
+	if (!Predicate.isObject(snapshot) || !Predicate.hasProperty(snapshot, "accepted")) {
+		return 0
+	}
+	const { accepted } = snapshot
+	return Arr.isArray(accepted) ? accepted.length : 0
+}
+
+/**
+ * Formats a single-line operator advisory when an installation's open compatibility window retains at least
+ * `threshold` accepted contracts, suggesting `grizzle migrate new <config> <name> --contract` once older deployments
+ * have drained.
+ */
+export const openWindowAdvisory = (
+	root: string,
+	configFile: string,
+	acceptedContracts: number,
+	threshold: number
+): WindowAdvisory =>
+	acceptedContracts >= threshold
+		? {
+				kind: "advisory",
+				accepted: acceptedContracts,
+				message: `advisory (${root}): open compatibility window retains ${String(acceptedContracts)} accepted contracts (${String(acceptedContracts - 1)} prior generations); once older deployments have drained, run \`grizzle migrate new ${configFile} <name> --contract\` to close the window and drop retired objects`
+			}
+		: { kind: "withinLimit" }
 
 /** Check each folder before publishing any of them. */
 export const verifyFolder = (
@@ -246,6 +308,17 @@ export const migrateNew = (
 		for (const c of changed) {
 			yield* commit(project, c.root, c.folder, c.change)
 			yield* Console.log(`migrations/${c.root}/${c.folder}`)
+			const parsed = readCanonical(c.change.snapshot)
+			const acceptedContracts = parsed.kind === "read" ? acceptedContractCount(parsed.value) : 0
+			const advisory = openWindowAdvisory(
+				c.root,
+				project.configFile,
+				acceptedContracts,
+				openWindowAdvisoryThreshold
+			)
+			if (advisory.kind === "advisory") {
+				yield* Console.error(advisory.message)
+			}
 		}
 	})
 
@@ -280,6 +353,20 @@ export const plan = (
 				: `${p.root} breaking: ${Arr.join(p.verdict.objects, ", ")}`
 		)
 		yield* Console.log(Arr.join(lines, "\n"))
+		for (const i of installations) {
+			const head = Arr.last(i.folders)
+			if (Option.isSome(head)) {
+				const advisory = openWindowAdvisory(
+					i.root,
+					project.configFile,
+					acceptedContractCount(head.value.value),
+					openWindowAdvisoryThreshold
+				)
+				if (advisory.kind === "advisory") {
+					yield* Console.error(advisory.message)
+				}
+			}
+		}
 		const [b, ...more] = Arr.filter(answer.plans, (p) => p.verdict.kind === "breaking")
 		if (b !== undefined) {
 			return yield* cliError(new Breaking({ roots: [b.root, ...Arr.map(more, (p) => p.root)] }))

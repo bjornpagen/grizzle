@@ -8,7 +8,7 @@
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
-import { boolean, element, finite } from "@bjornpagen/testing/gen"
+import { boolean, element, finite, int } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import {
 	composed,
@@ -16,7 +16,9 @@ import {
 	drafts,
 	planned,
 	plans,
-	refusedDraft
+	refusedDraft,
+	windowAdvised,
+	type WindowAdvisorySituation
 } from "#test/unit/cli/migrate.fixtures.ts"
 
 /** Only a layer without its own migration history can become another root's base. */
@@ -180,3 +182,35 @@ export const aPlanThatDropsIsBreaking = property.exhaust(finite(plans), {
 		}
 	]
 })
+
+/** Both `migrate new` and `plan` emit an open-window advisory on stderr iff accepted contracts reach the threshold. */
+export const anOpenWindowAtOrPastThresholdPrintsAContractAdvisory = property.exhaust(
+	finite((s) => ({
+		acceptedCount: s.draw(int(1, 5)),
+		command: s.draw(element(["migrateNew", "plan"] as const))
+	})),
+	{
+		needs: {},
+		situations: [
+			"migrateNew below threshold",
+			"migrateNew at or above threshold",
+			"plan below threshold",
+			"plan at or above threshold"
+		] satisfies ReadonlyArray<Reached<WindowAdvisorySituation>>,
+		check: (_, c) => (input) => windowAdvised(input, c),
+		oracle: {
+			kind: "specification",
+			name: "packages/cli/src/migrate.ts openWindowAdvisoryThreshold, openWindowAdvisory, migrateNew and plan"
+		},
+		box: "(acceptedCount: 1..5) x (command: migrateNew | plan)",
+		kept: [],
+		kills: [
+			{
+				file: "packages/cli/src/migrate.ts",
+				original: "\tacceptedContracts >= threshold",
+				replacement: "\tfalse",
+				why: "Open compatibility windows holding 3 or more accepted contracts would emit no --contract advisory."
+			}
+		]
+	}
+)

@@ -289,14 +289,236 @@ export
 releasedOf : History Snapshot -> Target ev -> List StoredObject
 releasedOf prior goal = releasedOfWith prior (map storedOf (targetObjects goal)) goal
 
+-- Look up a list-valued map entry, defaulting to empty.
+lookupList : Ord k => k -> TotalMap k (List a) -> List a
+lookupList k m = case lookupMap k m of
+  Found xs => xs
+  Missing => []
+
+||| One key column of a non-partial, default-opclass B-tree index or plain table key constraint, with its scan direction.
+public export
+record BtreeKeyCol where
+  constructor MkBtreeKeyCol
+  col : CatalogName
+  dir : SortDir
+
+||| A parsed non-partial, default-opclass column-only `USING btree` index from a stored `KIndex` object.
+public export
+record ParsedBtreeIndex where
+  constructor MkParsedBtreeIndex
+  isUnique   : Bool
+  table      : QualCatalog
+  keyCols    : NonEmpty BtreeKeyCol
+  hasInclude : Bool
+
+sameSortDir : SortDir -> SortDir -> Bool
+sameSortDir SortAsc SortAsc = True
+sameSortDir SortDesc SortDesc = True
+sameSortDir _ _ = False
+
+flipSortDir : SortDir -> SortDir
+flipSortDir SortAsc = SortDesc
+flipSortDir SortDesc = SortAsc
+
+sameKeyCol : BtreeKeyCol -> BtreeKeyCol -> Bool
+sameKeyCol a b = a.col == b.col && sameSortDir a.dir b.dir
+
+flipKeyCol : BtreeKeyCol -> BtreeKeyCol
+flipKeyCol c = MkBtreeKeyCol c.col (flipSortDir c.dir)
+
+stripPrefixL : List Char -> List Char -> Maybe (List Char)
+stripPrefixL [] ys = Just ys
+stripPrefixL (_ :: _) [] = Nothing
+stripPrefixL (x :: xs) (y :: ys) = if x == y then stripPrefixL xs ys else Nothing
+
+-- Parse one SQL identifier printed by `Sql.Print`: double-quoted (`"..."` with `""` escaping) or bare (`Name.Bare`:
+-- lowercase ASCII letters, digits and `_`, never colliding with uppercase SQL keywords).
+parseSqlIdentChars : List Char -> Maybe (CatalogName, List Char)
+parseSqlIdentChars ('"' :: rest) = case readQuoted [] rest of
+  Just (nameChars, after) => case readCatalogName (pack nameChars) of
+    Found cn => Just (cn, after)
+    Missing => Nothing
+  Nothing => Nothing
+  where
+    readQuoted : List Char -> List Char -> Maybe (List Char, List Char)
+    readQuoted _ [] = Nothing
+    readQuoted acc ('"' :: '"' :: xs) = readQuoted ('"' :: acc) xs
+    readQuoted acc ('"' :: xs) = Just (reverse acc, xs)
+    readQuoted acc (c :: xs) = readQuoted (c :: acc) xs
+parseSqlIdentChars (c :: rest) =
+  if isBareStart c
+    then
+      let (nameChars, after) = readBare [c] rest in
+      case readCatalogName (pack nameChars) of
+        Found cn => Just (cn, after)
+        Missing => Nothing
+    else Nothing
+  where
+    isBareStart : Char -> Bool
+    isBareStart ch = (ch >= 'a' && ch <= 'z') || ch == '_'
+
+    isBareChar : Char -> Bool
+    isBareChar ch = (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_'
+
+    readBare : List Char -> List Char -> (List Char, List Char)
+    readBare acc [] = (reverse acc, [])
+    readBare acc (ch :: xs) = if isBareChar ch then readBare (ch :: acc) xs else (reverse acc, ch :: xs)
+parseSqlIdentChars [] = Nothing
+
+parseQualIdentChars : List Char -> Maybe (QualCatalog, List Char)
+parseQualIdentChars cs = do
+  (sch, afterSch) <- parseSqlIdentChars cs
+  afterDot <- stripPrefixL ['.'] afterSch
+  (rel, afterRel) <- parseSqlIdentChars afterDot
+  Just (MkQualCatalog sch rel, afterRel)
+
+-- Parse one default-opclass B-tree key column (`<ident>` or `<ident> DESC`). Rejects expressions, custom operator
+-- classes, collations, NULLS FIRST/LAST and `WITHOUT OVERLAPS` by requiring the next token in `parseBtreeKeyList` to
+-- be `, ` or `)`.
+parseBtreeKeyCol : List Char -> Maybe (BtreeKeyCol, List Char)
+parseBtreeKeyCol cs = do
+  (col, afterCol) <- parseSqlIdentChars cs
+  case stripPrefixL (unpack " DESC") afterCol of
+    Just afterDesc => Just (MkBtreeKeyCol col SortDesc, afterDesc)
+    Nothing => Just (MkBtreeKeyCol col SortAsc, afterCol)
+
+parseBtreeKeyList : List Char -> Maybe (NonEmpty BtreeKeyCol, List Char)
+parseBtreeKeyList cs = do
+  (first, afterFirst) <- parseBtreeKeyCol cs
+  (rest, afterClose) <- go (length afterFirst) afterFirst
+  Just (MkNonEmpty first rest, afterClose)
+  where
+    go : Nat -> List Char -> Maybe (List BtreeKeyCol, List Char)
+    go _ (')' :: after) = Just ([], after)
+    go (S fuel) (',' :: ' ' :: next) = do
+      (col, afterCol) <- parseBtreeKeyCol next
+      (more, afterClose) <- go fuel afterCol
+      Just (col :: more, afterClose)
+    go _ _ = Nothing
+
+parsePlainColList : List Char -> Maybe (NonEmpty CatalogName, List Char)
+parsePlainColList cs = do
+  (first, afterFirst) <- parseSqlIdentChars cs
+  (rest, afterClose) <- go (length afterFirst) afterFirst
+  Just (MkNonEmpty first rest, afterClose)
+  where
+    go : Nat -> List Char -> Maybe (List CatalogName, List Char)
+    go _ (')' :: after) = Just ([], after)
+    go (S fuel) (',' :: ' ' :: next) = do
+      (col, afterCol) <- parseSqlIdentChars next
+      (more, afterClose) <- go fuel afterCol
+      Just (col :: more, afterClose)
+    go _ _ = Nothing
+
+||| Parse a canonical `CREATE [UNIQUE] INDEX <name> ON <schema>.<table> USING btree (<cols>) [INCLUDE (<cols>)]`
+||| statement from a stored `KIndex` object. Fails closed to `Nothing` for partial indexes (`WHERE ...`), non-btree
+||| access methods (GIN/GiST/Hash), expression keys, custom operator classes, multi-statement objects, or owner mismatch.
+export
+parseStoredBtreeIndex : StoredObject -> Maybe ParsedBtreeIndex
+parseStoredBtreeIndex (MkStoredObject k KIndex _ (MkNonEmpty stmt []) _ _ (OwnedBy _ (TypeRelKey ownerTbl)) _ prf) = do
+  let expectedIdx = indexQual k prf
+  let chars = unpack stmt
+  (isUniq, afterHead) <- case stripPrefixL (unpack "CREATE UNIQUE INDEX ") chars of
+    Just rest => Just (True, rest)
+    Nothing => map (\rest => (False, rest)) (stripPrefixL (unpack "CREATE INDEX ") chars)
+  (idxName, afterName) <- parseSqlIdentChars afterHead
+  if idxName /= expectedIdx.name then Nothing else Just ()
+  afterOn <- stripPrefixL (unpack " ON ") afterName
+  (tbl, afterTbl) <- parseQualIdentChars afterOn
+  if tbl /= ownerTbl || tbl.schema /= expectedIdx.schema then Nothing else Just ()
+  afterUsing <- stripPrefixL (unpack " USING btree (") afterTbl
+  (cols, afterCols) <- parseBtreeKeyList afterUsing
+  case afterCols of
+    [] => Just (MkParsedBtreeIndex isUniq tbl cols False)
+    _ => do
+      afterInc <- stripPrefixL (unpack " INCLUDE (") afterCols
+      (_, afterIncClose) <- parsePlainColList afterInc
+      case afterIncClose of
+        [] => Just (MkParsedBtreeIndex isUniq tbl cols True)
+        _ => Nothing
+parseStoredBtreeIndex _ = Nothing
+
+data TableKeyKind = PlainPrimaryKey | PlainUniqueKey
+
+-- Parse a canonical table `CONSTRAINT <name> PRIMARY KEY (<col1>, ...)` or `CONSTRAINT <name> UNIQUE (<col1>, ...)`
+-- definition into its ascending B-tree column sequence. Fails closed on temporal (`WITHOUT OVERLAPS`) and
+-- `EXCLUDE USING gist` constraints (which are backed by GiST, not B-tree).
+parsePlainTableKeyDef : TableKeyKind -> StoredPart -> Maybe (NonEmpty BtreeKeyCol)
+parsePlainTableKeyDef kind part = do
+  afterCon <- stripPrefixL (unpack "CONSTRAINT ") (unpack part.definition)
+  (_, afterName) <- parseSqlIdentChars afterCon
+  let kw = case kind of { PlainPrimaryKey => " PRIMARY KEY ("; PlainUniqueKey => " UNIQUE (" }
+  afterKw <- stripPrefixL (unpack kw) afterName
+  (cols, afterClose) <- parsePlainColList afterKw
+  case afterClose of
+    [] => Just (neMap (\c => MkBtreeKeyCol c SortAsc) cols)
+    _ => Nothing
+
+isKeyPrefix : List BtreeKeyCol -> List BtreeKeyCol -> Bool
+isKeyPrefix [] _ = True
+isKeyPrefix (_ :: _) [] = False
+isKeyPrefix (x :: xs) (y :: ys) = sameKeyCol x y && isKeyPrefix xs ys
+
+||| True iff a non-partial default-opclass B-tree index with key columns `wide` serves every seek and ordered scan
+||| served by `narrow` (either leading column+direction equality or exact reverse-scan directions with every direction
+||| inverted).
+export
+btreeCovers : (narrow : NonEmpty BtreeKeyCol) -> (wide : NonEmpty BtreeKeyCol) -> Bool
+btreeCovers narrow wide =
+  let ns = neToList narrow
+      ws = neToList wide in
+  isKeyPrefix ns ws || isKeyPrefix (map flipKeyCol ns) ws
+
+coveringBtreeSpecsOf : TotalMap ObjKey () -> StoredObject -> List (QualCatalog, NonEmpty BtreeKeyCol)
+coveringBtreeSpecsOf baseNames o =
+  if not (all (\d => memberMap d baseNames) o.deps) then []
+  else case o of
+    MkStoredObject (TypeRelKey tbl) KTable _ _ _ (TableParts _ _ pk cons _) _ _ _ =>
+      let pkList = case parsePlainTableKeyDef PlainPrimaryKey pk of
+                     Just ks => [(tbl, ks)]
+                     Nothing => []
+          ukList = concatMap (\c => case c of
+                     MkStoredConstraint UniqueConstraint p =>
+                       case parsePlainTableKeyDef PlainUniqueKey p of
+                         Just ks => [(tbl, ks)]
+                         Nothing => []
+                     _ => []) cons in
+      pkList ++ ukList
+    _ => case parseStoredBtreeIndex o of
+      Just spec => [(spec.table, spec.keyCols)]
+      Nothing => []
+
+coveringByTable : TotalMap ObjKey () -> List StoredObject -> TotalMap QualCatalog (List (NonEmpty BtreeKeyCol))
+coveringByTable baseNames base =
+  foldl (\m, o => foldl (\m', (tbl, cols) => insertWithMap (++) tbl [cols] m') m (coveringBtreeSpecsOf baseNames o))
+        emptyMap base
+
+isSubsumedIndex : TotalMap QualCatalog (List (NonEmpty BtreeKeyCol)) -> StoredObject -> Bool
+isSubsumedIndex covByTbl o = case parseStoredBtreeIndex o of
+  Just (MkParsedBtreeIndex False tbl cols False) =>
+    any (btreeCovers cols) (lookupList tbl covByTbl)
+  _ => False
+
 -- Nominal indexes of the retained generation(s) while an open compatibility window stays open whose every dependency
 -- stays live: kept installed so the live serving generation and rollback image keep their exact index plans until
--- `--contract` retires those generations and drops them together with their old functions.
-keptIndexesOf : TotalMap ObjKey () -> TotalMap ObjKey () -> List StoredObject -> List StoredObject
-keptIndexesOf kept liveNames =
+-- `--contract` retires those generations and drops them together with their old functions. Under `AdviceOff`, no
+-- retained SQL pins index names via `pg_plan_advice`, so a non-unique, non-partial, no-INCLUDE B-tree index strictly
+-- subsumed by a live non-partial B-tree index or plain `PRIMARY KEY`/`UNIQUE` constraint on the same table in `base`
+-- is dropped online (`DROP INDEX CONCURRENTLY`) rather than kept as a redundant left-prefix duplicate.
+keptIndexesOf : AdviceMode -> List StoredObject -> TotalMap ObjKey () -> TotalMap ObjKey () -> List StoredObject -> List StoredObject
+keptIndexesOf adviceMode base kept liveNames olds =
+  let covByTbl = case adviceMode of
+        AdviceOff => coveringByTable liveNames base
+        AdviceOn => emptyMap in
   filter (\o => case o.kind of
-                  KIndex => memberMap o.key kept && not (memberMap o.key liveNames) && all (\d => memberMap d liveNames) o.deps
-                  _ => False)
+                  KIndex =>
+                    memberMap o.key kept
+                      && not (memberMap o.key liveNames)
+                      && all (\d => memberMap d liveNames) o.deps
+                      && (case adviceMode of
+                            AdviceOn => True
+                            AdviceOff => not (isSubsumedIndex covByTbl o))
+                  _ => False) olds
 
 -- Roles of the retained generation(s) while an open compatibility window stays open: kept installed so retained
 -- predecessor functions, views, grants, policies and memberships never lose a role they still depend on until
@@ -343,7 +565,7 @@ nextObjects prior goal =
       let olds = previousObjects prior
           keptMap = mapFromList (map (\k => (k, ())) (keptKeys goal))
           baseNames = mapFromList (map (\o => (o.key, ())) base)
-          indexes = keptIndexesOf keptMap baseNames olds
+          indexes = keptIndexesOf goal.adviceMode base keptMap baseNames olds
           roles = keptRolesOf keptMap baseNames olds
           live = base ++ indexes ++ roles
           liveNames = foldl (\m, o => insertMap o.key () m) baseNames (indexes ++ roles)
@@ -904,11 +1126,6 @@ buildAlterIndex olds news keptFromOld goal =
     (indexByDep (\_ => True) keptFromOld)
     (depPresence (\n => case n.kind of { KGrant => False; _ => True }) news)
     (depPresence (\_ => True) news)
-
-lookupList : Ord k => k -> TotalMap k (List a) -> List a
-lookupList k m = case lookupMap k m of
-  Found xs => xs
-  Missing => []
 
 -- Filter a small candidate list of old grants to those surviving unchanged in `goalByKey`.
 survivingGrants : List StoredObject -> TotalMap ObjKey (DbObject ev) -> (List StoredObject, List (DbObject ev))
@@ -1806,11 +2023,14 @@ orderRefillsAndFilled creating refills filledK =
 -- Full online-safe multi-phase segment layout for migrations with in-place table/domain alters, `FilledBy` refills,
 -- or guarded empty-table reshapes:
 --   1. `TX_CLEAR` (`ClearStoredTable` for `FilledBy` tables holding a changed domain);
---   2. `NO_TX_DROP_IDX` (`DropIndexOnline`, each in its own `-- grizzle: no-transaction` file);
+--   2. `NO_TX_PRE_DROP_IDX` (`DropIndexOnline` that must precede `TX_PRE` because the index depends on a `preAlterDrop`,
+--      references a dropped column of `ap.tablePre`, or is a non-plain-btree index on a reshaped table);
 --   3. `TX_PRE` (catalog-only): `preAlterDrops` (dependent views/SRFs/FKs/policies/functions/tables),
 --      `preAlterCreates` (new schemas/roles/memberships/domains/composites/helpers), `domainPre`, `tablePre`,
 --      and `tableReshapes` (`ReshapeEmptyTable`);
---   4. `NO_TX_ADD_IDX` (`uniqueBuild` + online standalone `CreateIndexOnline`, each `-- grizzle: no-transaction`);
+--   4. `NO_TX_IDX` (`uniqueBuild` + online standalone `CreateIndexOnline`, strictly followed by remaining
+--      `DropIndexOnline` such as subsumed-index cleanup, so a covering index is always valid before the subsumed one
+--      drops; each in its own `-- grizzle: no-transaction` file);
 --   5. `TX_POST_CAT` (catalog-only `FirstStop`): `uniqueAttach`, `domainValidates`, `FirstStop` `catPostCreates`
 --      (new Written tables, plain indexes, valid/NOT VALID FKs, RLS), `reboundFks` (`AddNotValid`), `AlterPolicy`;
 --   6. `TX_FINAL` (all `NoStop` row-touching + `quiet` objects, committed atomically with generation history):
@@ -1836,6 +2056,27 @@ onlineAlterSegments creating drops creates ap steps =
       postSet = closePostDrops earlyTxDrops postSeeds
       preAlterDrops = filter (\o => not (memberMap o.key postSet)) earlyTxDrops
       postAlterDrops = filter (\o => memberMap o.key postSet) earlyTxDrops
+      preDropKeys = mapFromList (map (\o => (o.key, ())) preAlterDrops)
+      preDropColMap = foldl (\m, c => case c of
+        DropColumn t col _ => insertWithMap (++) (catalogQual t) [catalogName col] m
+        _ => m) (the (TotalMap QualCatalog (List CatalogName)) emptyMap) ap.tablePre
+      reshapedTables = mapFromList (concatMap (\c => case c of
+        ReshapeEmptyTable _ t => [(typeRelKey t.name, ())]
+        _ => []) ap.tableReshapes)
+      needsPreAlterDrop = \o : StoredObject =>
+        any (\d => memberMap d preDropKeys) o.deps
+          || (case parseStoredBtreeIndex o of
+                Just spec =>
+                  let droppedCols = lookupList spec.table preDropColMap in
+                  any (\kc => any (== kc.col) droppedCols) (neToList spec.keyCols)
+                Nothing =>
+                  case o.owner of
+                    OwnedBy _ tk@(TypeRelKey q) =>
+                      not (null (lookupList q preDropColMap)) || memberMap tk reshapedTables
+                    _ => True)
+      (preAlterIndexDrops, postCreateIndexDrops) = partition (\c => case c of
+        DropIndexOnline o _ => needsPreAlterDrop o
+        _ => True) onlineIndexDrops
       (preAlterCreatesK, restCreates0) = partitionPreCreates creates
       isOnlineCreateIdx = \kc : KeyedCreate ev => case fst (snd kc) of
         DbIndex i => not (memberMap (typeRelKey i.table) creating)
@@ -1868,13 +2109,13 @@ onlineAlterSegments creating drops creates ap steps =
           else (the (List StoredObject) [], postAlterDrops)
       quietPostDrops = if hasRefillCatPostDrop then earlyQuietPostDrops else earlyQuietPostDrops ++ refillPostDrops
       seg1Clear = ap.clearStored
-      seg2DropIdx = onlineIndexDrops
+      seg2DropIdx = preAlterIndexDrops
       seg3PreCat = map DropStored preAlterDrops
                      ++ map (createChange creating) preAlterCreates
                      ++ ap.domainPre
                      ++ ap.tablePre
                      ++ ap.tableReshapes
-      seg4AddIdx = ap.uniqueBuild ++ map CreateIndexOnline onlineCreateIndexes
+      seg4NoTx = ap.uniqueBuild ++ map CreateIndexOnline onlineCreateIndexes ++ postCreateIndexDrops
       seg5PostCat = ap.uniqueAttach
                       ++ ap.domainValidates
                       ++ map (createChangeOnlineFk creating creatingWritten) catPostCreates
@@ -1896,12 +2137,12 @@ onlineAlterSegments creating drops creates ap steps =
           then [seg6Prefix ++ map DropStored quietPostDrops, map DropStored refillPostDrops, steps]
           else [seg6Final] in
   if not hasRowTouch
-    then if null seg4AddIdx && null ap.domainValidates
+    then if null seg4NoTx && null ap.domainValidates
            then [seg1Clear, seg2DropIdx, seg3PreCat ++ seg5PostCat ++ seg6Final]
-           else [seg1Clear, seg2DropIdx, seg3PreCat, seg4AddIdx, seg5PostCat ++ seg6Final]
-    else if null seg4AddIdx && null ap.domainValidates
+           else [seg1Clear, seg2DropIdx, seg3PreCat, seg4NoTx, seg5PostCat ++ seg6Final]
+    else if null seg4NoTx && null ap.domainValidates
            then [seg1Clear, seg2DropIdx, seg3PreCat ++ seg5PostCat] ++ tailSegs
-           else [seg1Clear, seg2DropIdx, seg3PreCat, seg4AddIdx, seg5PostCat] ++ tailSegs
+           else [seg1Clear, seg2DropIdx, seg3PreCat, seg4NoTx, seg5PostCat] ++ tailSegs
   where
     splitOnlineDrops : List StoredObject -> (List (DdlChange ev), List StoredObject)
     splitOnlineDrops [] = ([], [])

@@ -8,11 +8,17 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Gen } from "@bjornpagen/testing/gen"
 import { element } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, FileSystem, String as Str } from "effect"
+import { Array as Arr, Console, Effect, FileSystem, String as Str } from "effect"
 import { parseCommand } from "#cli/command.ts"
 import { diagnosticOf } from "#cli/errors.ts"
 import { installationsOf, installedOf } from "#cli/installations.ts"
-import { migrateNew, plan } from "#cli/migrate.ts"
+import {
+	acceptedContractCount,
+	migrateNew,
+	openWindowAdvisory,
+	openWindowAdvisoryThreshold,
+	plan
+} from "#cli/migrate.ts"
 import type { Project } from "#cli/project.ts"
 import { joinPath } from "#test/support/files.ts"
 import { engine, inScratch } from "#test/unit/cli/generate.fixtures.ts"
@@ -257,6 +263,147 @@ export const planned = (p: Planned, c: Case<Planned>) =>
 			assert.equal(reason._tag, "Breaking", "a breaking plan refuses")
 			if (reason._tag === "Breaking") {
 				assert.deepEqual(reason.roots, ["Shop"], "naming the installation")
+			}
+		})
+	)
+
+const noop = (): void => undefined
+
+const captureConsole = (): {
+	readonly service: Console.Console
+	readonly logs: Array<string>
+	readonly errors: Array<string>
+} => {
+	const logs: Array<string> = []
+	const errors: Array<string> = []
+	const format = (args: ReadonlyArray<unknown>): string => Arr.join(Arr.map(args, String), " ")
+	const service: Console.Console = {
+		assert: noop,
+		clear: noop,
+		count: noop,
+		countReset: noop,
+		debug: noop,
+		dir: noop,
+		dirxml: noop,
+		error: (...args: ReadonlyArray<unknown>) => {
+			errors.push(format(args))
+		},
+		group: noop,
+		groupCollapsed: noop,
+		groupEnd: noop,
+		info: noop,
+		log: (...args: ReadonlyArray<unknown>) => {
+			logs.push(format(args))
+		},
+		table: noop,
+		time: noop,
+		timeEnd: noop,
+		timeLog: noop,
+		trace: noop,
+		warn: noop
+	}
+	return { service, logs, errors }
+}
+
+/** Input case for open-window diagnostic checks across `migrateNew` and `plan`. */
+interface WindowAdvisoryCase {
+	readonly acceptedCount: number
+	readonly command: "migrateNew" | "plan"
+}
+
+export type WindowAdvisorySituation =
+	| "migrateNew below threshold"
+	| "migrateNew at or above threshold"
+	| "plan below threshold"
+	| "plan at or above threshold"
+
+/**
+ * Checks that `openWindowAdvisory`, `acceptedContractCount`, `migrateNew`, and `plan` emit a stderr advisory
+ * line naming `--contract` if and only if the drafted (or committed head) snapshot holds at least
+ * `openWindowAdvisoryThreshold` accepted contracts, keeping stdout unchanged.
+ */
+export const windowAdvised = (input: WindowAdvisoryCase, c: Case<WindowAdvisorySituation>) =>
+	inScratch((project) =>
+		Effect.gen(function* () {
+			const shouldWarn = input.acceptedCount >= openWindowAdvisoryThreshold
+			c.note(
+				input.command === "migrateNew"
+					? shouldWarn
+						? "migrateNew at or above threshold"
+						: "migrateNew below threshold"
+					: shouldWarn
+						? "plan at or above threshold"
+						: "plan below threshold"
+			)
+			const syntheticSnap = {
+				accepted: Array.from({ length: input.acceptedCount }, (_, k) => ({ id: String(k) }))
+			}
+			assert.equal(acceptedContractCount(syntheticSnap), input.acceptedCount)
+			assert.equal(acceptedContractCount({}), 0)
+			const direct = openWindowAdvisory(
+				"Shop",
+				project.configFile,
+				input.acceptedCount,
+				openWindowAdvisoryThreshold
+			)
+			if (shouldWarn) {
+				assert.equal(direct.kind, "advisory")
+				if (direct.kind === "advisory") {
+					assert.equal(direct.accepted, input.acceptedCount)
+					assert.ok(Str.includes("Shop")(direct.message))
+					assert.ok(
+						Str.includes(`grizzle migrate new ${project.configFile} <name> --contract`)(
+							direct.message
+						)
+					)
+				}
+			} else {
+				assert.deepEqual(direct, { kind: "withinLimit" })
+			}
+			const capDraft = captureConsole()
+			yield* migrateNew(
+				project,
+				engine(`accepted:${String(input.acceptedCount)}`),
+				"init",
+				declaredOf([]),
+				[]
+			).pipe(Effect.provideService(Console.Console, capDraft.service))
+			if (input.command === "migrateNew") {
+				assert.deepEqual(capDraft.logs, ["migrations/Shop/1_init"])
+				if (shouldWarn) {
+					assert.equal(capDraft.errors.length, 1, "migrateNew emits one stderr advisory line")
+					assert.ok(
+						Str.includes(`grizzle migrate new ${project.configFile} <name> --contract`)(
+							capDraft.errors[0] ?? ""
+						)
+					)
+					assert.ok(
+						Str.includes(`${String(input.acceptedCount)} accepted contracts`)(
+							capDraft.errors[0] ?? ""
+						)
+					)
+				} else {
+					assert.deepEqual(capDraft.errors, [], "migrateNew emits no advisory below threshold")
+				}
+				return
+			}
+			const capPlan = captureConsole()
+			yield* plan(project, engine("generate"), declaredOf([])).pipe(
+				Effect.provideService(Console.Console, capPlan.service)
+			)
+			assert.deepEqual(capPlan.logs, ["Shop compatible"])
+			if (shouldWarn) {
+				assert.equal(capPlan.errors.length, 1, "plan emits one stderr advisory line")
+				assert.ok(
+					Str.includes(`grizzle migrate new ${project.configFile} <name> --contract`)(
+						capPlan.errors[0] ?? ""
+					)
+				)
+				assert.ok(
+					Str.includes(`${String(input.acceptedCount)} accepted contracts`)(capPlan.errors[0] ?? "")
+				)
+			} else {
+				assert.deepEqual(capPlan.errors, [], "plan emits no advisory below threshold")
 			}
 		})
 	)
