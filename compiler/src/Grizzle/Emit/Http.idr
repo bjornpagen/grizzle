@@ -377,6 +377,13 @@ splitDirFile (x ::: xs) = go x xs
     go cur []        = ([], cur)
     go cur (y :: ys) = let (ds, f) = go y ys in (cur :: ds, f)
 
+||| Repeat a parent-directory step `n` times (kept `public export` without `%transform` so compile-time `Refl` proofs
+||| over `relativeGeneratedJs` reduce cleanly).
+public export
+repeatUp : Nat -> List PathStep
+repeatUp Z = []
+repeatUp (S n) = Up :: repeatUp n
+
 ||| The POSIX relative ESM specifier from schema module `from`'s generated `.g.js` file to `to`'s `.g.js` file.
 public export
 relativeGeneratedJs : (from : ProjectPath) -> (to : ProjectPath) -> RelativeModule
@@ -394,10 +401,10 @@ relativeGeneratedJs from to =
         let (up, down) = dropCommon p1 p2 in
         case up of
           [] => RelativeSpec ("./" ++ joinSlash (down ++ [toFile]))
-          _  => RelativeSpec (joinSlash (Data.List.replicate (length up) Up ++ down ++ [toFile]))
+          _  => RelativeSpec (joinSlash (repeatUp (length up) ++ down ++ [toFile]))
       LT =>
         let upCount = length p1 + minus k2 k1 in
-        RelativeSpec (joinSlash (Data.List.replicate upCount Up ++ p2 ++ [toFile]))
+        RelativeSpec (joinSlash (repeatUp upCount ++ p2 ++ [toFile]))
 
 ||| Where the programs an endpoint serves live: all in the emitting module itself (single-module emit), or each in the
 ||| schema module `moduleOf` names (multi-module emit, relative to `current`), avoiding collisions with `taken`.
