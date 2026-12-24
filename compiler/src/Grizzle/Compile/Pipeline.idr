@@ -32,6 +32,7 @@ import Grizzle.Refusal
 import Grizzle.Desc.Located
 import Grizzle.Desc.Ast
 import Grizzle.Check.Schema
+import Grizzle.Check.Codebook
 import Grizzle.Check.Installation
 import Grizzle.Check.Schema.Stamp
 import Grizzle.Lower.LawCheck
@@ -672,14 +673,21 @@ outputsOf es = case shared (neToList es) emptyMap of
       Right (MkOutputs ms ds as o.reports ps)
 
 -- One installation's part of the bundle's coordinated migration, before the committed bundle is read: its check, its
--- root and contract, the contracts it retains given whether contraction was requested, and its target once its
--- committed plan is known (the objects its lowering and its cross-installation objects, Ddl.Published, install).
+-- root and contract, the contracts it retains given whether contraction was requested, its already-lowered facts
+-- (reused by `heldOf` when the committed snapshot matches, avoiding redundant re-check and re-lowering), and its
+-- target once its committed plan is known (the objects its lowering and its cross-installation objects, Ddl.Published,
+-- install).
 record Prepared where
   constructor MkPrepared
   checked : Checked
   root : RootName
   contract : InstallationContract
   retaining : Bool -> List InstallationContract
+  laws : List LawCheck
+  derivedSources : List DerivedSource
+  ownObjects : List (DbObject Grizzle.Lower.Locks.bundleEvidence)
+  crossing : List (DbObject Grizzle.Lower.Locks.bundleEvidence)
+  publisher : Publisher
   goal : Bool -> Committed -> List (DbObject Grizzle.Lower.Locks.bundleEvidence) -> List LawCheck -> Target Grizzle.Lower.Locks.bundleEvidence
 
 -- Each imported relation of `root` read by a law, mapped to its consumer law barrier view.
@@ -716,15 +724,18 @@ preparedOf contract b ks k@(MkChecked i prev c _ origin) =
     m :: ms => case mkContract (m ::: ms) of
       RepeatedLogin n => refuseNotYet [] (LoginRepeated (catalogText n))
       ContractIs bundle =>
-        let earlier = case prev of
-              Fresh => emptyMap
-              Installed ch => chainRecorded ch
+        let earlier = case (i.retires, prev) of
+              (RetiresPredecessor _, Installed ch) => chainRecorded ch
+              _ => emptyMap
             retaining = \contract => retainingOf contract i.retires earlier (loweredRobust lp) (snapshotsOf prev) bundle
             objects = map (carryObject (toBundle (loweredRobust lp))) (loweredObjects lp) ++ crossing
-            ownKeys = mapFromList (map (\o => (objKey o, ())) objects) in
-        Done (publisherOf c lp, MkPrepared k root bundle retaining
+            pub = publisherOf c lp in
+        Done (pub, MkPrepared k root bundle retaining laws (loweredDerivedSources lp) objects crossing pub
                (\contract, committed, kept, held =>
-                  let keptNew = filter (\o => not (memberMap (objKey o) ownKeys)) kept in
+                  let keptNew = case kept of
+                        [] => []
+                        _ => let ownKeys = mapFromList (map (\o => (objKey o, ())) objects) in
+                             filter (\o => not (memberMap (objKey o) ownKeys)) kept in
                   MkTarget root i.input.description i.advice bundle (retaining contract) (objects ++ keptNew) (loweredCatalogue lp)
                     (loweredRobust lp) committed (installationCodebook c) laws held))))))
 
@@ -783,74 +794,197 @@ planOf h root = case filter (\(r, _) => r == root) h.plans of
 
 -- A committed bundle's refusals, each at the committed snapshot of the installation it names: the database's committed
 -- descriptions no longer resolve against each other.
-unresolvedAt : NonEmpty (Installation, (RootName, Chain, CheckedInstallation)) -> NonEmpty BundleRefusal -> Either Ice (NonEmpty Located)
+unresolvedAt : NonEmpty (Installation, (Prepared, Chain, Bool, CheckedInstallation)) -> NonEmpty BundleRefusal -> Either Ice (NonEmpty Located)
 unresolvedAt cs (MkNonEmpty r rs) = do
   l <- at r
   ls <- traverse at rs
   Right (MkNonEmpty l ls)
   where
     at : BundleRefusal -> Either Ice Located
-    at x = case filter (\(_, (r, _)) => r == x.installation) (neToList cs) of
+    at x = case filter (\(_, (p, _)) => p.root == x.installation) (neToList cs) of
       (i, _) :: _ => Right (MkLocated (AtSnapshot (installationRoot i) [AtKey "description"])
                        (MkRefusal (InSnapshot [AtKey "description"])
                          (SnapshotUnreadable "a committed description whose imports resolve against their publishers' committed publications")))
       [] => Left (MkIce InCompilePipeline (Missed (LookupMember MInstallation WholeInstallation)))
 
--- The held state of the request's installations: every installed one's committed snapshot re-checked (each refusal at
--- its snapshot), all of them checked together as the bundle they were (Check.Published.checkBundle: a committed bundle
--- that no longer resolves is refused at each snapshot it names), then each lowered under that bundle's imports and its
--- generation sealed from it.
-heldOf : (0 pg : Pg19Assumed) -> (contract : Bool) -> List Prepared -> Either Answer Held
-heldOf pg contract ps = case concatMap installed ps of
+-- Whether a snapshot holds an open compatibility window (one or more retained predecessor contracts).
+hasOpenWindow : SnapshotWindow -> Bool
+hasOpenWindow (WindowAlone _) = False
+hasOpenWindow (WindowAdjacent _) = True
+hasOpenWindow (WindowRetained _) = True
+hasOpenWindow (WindowBreakingRetained _ _) = True
+
+-- Whether an installation publishes any derived relation (the only publications whose source views read `DerivedSource`s).
+hasDerivedPub : CheckedInstallation -> Bool
+hasDerivedPub c =
+  let s = installationSchema c in
+  any (\pub => case definition s (publicationRelation s pub) of
+                 DerivedBody _ => True
+                 _ => False) (declarations (envOf s) KPublication)
+
+-- Whether an installation participates in any cross-installation publication, import, or foreign-key reference.
+hasAnyCrossing : CheckedBundle -> CheckedInstallation -> RootName -> Bool
+hasAnyCrossing b0 c r =
+  not (null (declarations (envOf (installationSchema c)) KPublication))
+    || any (\k => contractConsumer k == r) (bundleContracts b0)
+    || any (\ref => referenceConsumer ref == r) (bundleReferences b0)
+
+hasImports : CheckedBundle -> RootName -> Bool
+hasImports b0 r = any (\k => contractConsumer k == r) (bundleContracts b0)
+
+isImportedIn : CheckedBundle -> RootName -> Bool
+isImportedIn b0 r = any (\k => contractPublisher k == r) (bundleContracts b0)
+
+-- The keys in `chainCurrent h` absent from `chainPrevious h`, used only when `--contract` contracts an open window
+-- while advancing to a new contract.
+actualCommittedFor : Chain -> List ObjKey
+actualCommittedFor h =
+  let s = chainCurrent h
+      prevMap = case chainPrevious h of
+        Fresh => emptyMap {k = ObjKey} {v = ()}
+        Installed p => mapFromList (map (\o => (o.key, ())) (snapshotObjects p)) in
+  map (.key) (filter (\o => not (memberMap o.key prevMap)) (snapshotObjects s))
+
+-- The held state of the request's installations: each installed installation's committed check (reusing the current
+-- check when the committed description is identical, otherwise re-checking the committed snapshot), the committed
+-- bundle (reusing `currentBundle` when every installation is installed and unchanged, otherwise `checkBundle`), each
+-- installation's committed laws, committed cross-installation objects, and committed object keys. Full lowering of a
+-- committed snapshot runs ONLY when `--contract` advances to a new contract over an open window on a changed snapshot
+-- (needing `s`'s own keys to drop retired predecessor objects) or when a changed publisher holds a derived publication.
+heldOf : (0 pg : Pg19Assumed) -> (contract : Bool) -> CheckedBundle -> List Prepared -> Either Answer Held
+heldOf pg contract currentBundle ps = case concatMap installed ps of
   [] => Right (MkHeld [] [] [])
-  (x :: xs) => case decideAll (\(p, _) => p.checked.installation) (\(p, h) => mapOutcome (\c => (p.root, h, c)) (recheck pg (chainCurrent h))) (MkNonEmpty x xs) of
+  (x :: xs) => case decideAll (\(p, _) => p.checked.installation) checkCommitted (MkNonEmpty x xs) of
     Left ice => Left (AnswerIce ice)
     Right (Left rs) => Left (AnswerRefused rs)
     Right (Right cs) =>
-     let readBy : RootName -> List ObjKey
-         readBy r = concatMap (\(_, (r', h, _)) => if r' == r then [] else concatMap (.deps) (snapshotObjects (chainCurrent h))) (neToList cs) in
-     case checkBundle (neMap (\(_, (_, _, c)) => c) cs) of
+     let csList = neToList cs
+         allSame = length csList == length ps && all (\(_, (_, _, same, _)) => same) csList
+         readBy : RootName -> List ObjKey
+         readBy r =
+           case csList of
+             [_] => []
+             _ => mapKeys (foldl (\m, (_, (p', h', _, _)) =>
+                    if p'.root == r then m
+                    else foldl (\m', o => foldl (\m'', d => insertMap d () m'') m' o.deps) m (snapshotObjects (chainCurrent h')))
+                    emptyMap csList)
+         committedBundle : BundleCheck
+         committedBundle =
+           if allSame then Bundled currentBundle
+           else checkBundle (neMap (\(_, (_, _, _, c)) => c) cs) in
+     case committedBundle of
       BundleIce ice => Left (AnswerIce ice)
       BundleRefused rs => Left (either AnswerIce AnswerRefused (unresolvedAt cs rs))
-      Bundled b0 => case lowerEach b0 fst (\(_, (r, _, _)) => r) (\(_, (_, _, c)) => publisherOnly c) (planned b0 readBy) (neToList cs) of
-        Left ice => Left (AnswerIce ice)
-        Right (MkSorted ((_, l) :: ls) _) => Left (AnswerRefused (MkNonEmpty l (map snd ls)))
-        Right (MkSorted [] plans) =>
-          either (Left . AnswerIce) (\gs => Right (MkHeld (map (\(_, (r, cl, _)) => (r, cl)) plans) gs
-                                                         (map (\(_, (r, _, x)) => (r, x)) plans)))
-            (traverse (\(_, (_, h, _)) => map generationOfBundle (sealedGeneration b0 (chainPredecessor h) (snapshotGeneration (chainCurrent h)).contract))
-                      (neToList cs))
+      Bundled b0 =>
+        let anyLower = any (needsLower b0 allSame) csList
+            plannedAll : Either Ice (Sorted ((Installation, (Prepared, Chain, Bool, CheckedInstallation)),
+                                             (RootName, (Committed, List LawCheck), (List RootName, List (DbObject Grizzle.Lower.Locks.bundleEvidence)))))
+            plannedAll =
+              if not anyLower
+                then sortAll fst (plannedFast b0 allSame readBy) csList
+                else lowerEach b0 fst (\(_, (p, _, _, _)) => p.root) (\(_, (_, _, _, c)) => publisherOnly c)
+                       (plannedMaybeLower b0 allSame readBy) csList in
+        case plannedAll of
+          Left ice => Left (AnswerIce ice)
+          Right (MkSorted ((_, l) :: ls) _) => Left (AnswerRefused (MkNonEmpty l (map snd ls)))
+          Right (MkSorted [] plans) =>
+            either (Left . AnswerIce) (\gs => Right (MkHeld (map (\(_, (r, cl, _)) => (r, cl)) plans) gs
+                                                           (map (\(_, (r, _, x)) => (r, x)) plans)))
+              (traverse (\(_, (_, h, _, _)) => map generationOfBundle (sealedGeneration b0 (chainPredecessor h) (snapshotGeneration (chainCurrent h)).contract))
+                        csList)
   where
     installed : Prepared -> List (Prepared, Chain)
     installed p = case p.checked.history of
       Fresh => []
       Installed h => [(p, h)]
-    planned : CheckedBundle -> (RootName -> List ObjKey) -> BundleImports -> (Installation, (RootName, Chain, CheckedInstallation))
-           -> Outcome (Publisher, (RootName, (Committed, List LawCheck), (List RootName, List (DbObject Grizzle.Lower.Locks.bundleEvidence))))
-    planned b0 readBy ks (i, (r, h, c)) = let s = chainCurrent h in case lowerWith (PreserveOrder (snapshotPriorIndexes s)) i.installer (snapshotAdviceMode s) c ks of
-      Done lp =>
-        andThen (lawsOf r (snapshotCodebook s) (bundleContracts b0) c) (\laws =>
-        let prevMap = case chainPrevious h of
-              Fresh => emptyMap {k = ObjKey} {v = ()}
-              Installed p => mapFromList (map (\o => (o.key, ())) (snapshotObjects p))
-            -- Without `--contract`, keep EVERY installed object of `s` (all previously kept content-addressed functions,
-            -- nominal indexes, roles, grants, RLS policies and role memberships) so drafting during an open window is
-            -- strictly expand-only. With `--contract`, keep only `s`'s own objects (excluding objects carried forward
-            -- from `chainPrevious`) so obsolete objects from retired predecessors drop cleanly.
-            actualCommitted =
-              if not contract then map (.key) (snapshotObjects s)
-              else case snapshotWindow s of
-                WindowAlone _ => map (.key) (snapshotObjects s)
-                WindowAdjacent _ => map (.key) (filter (\o => not (memberMap o.key prevMap)) (snapshotObjects s))
-                WindowRetained _ => map (.key) (filter (\o => not (memberMap o.key prevMap)) (snapshotObjects s))
-                WindowBreakingRetained _ _ => map (.key) (filter (\o => not (memberMap o.key prevMap)) (snapshotObjects s)) in
-        mapOutcome (\objs => (publisherOf c lp, (r, (CommittedPlan (loweredCatalogue lp) (loweredRobust lp)
-                                                       (actualCommitted ++ map objKey (loweredObjects lp) ++ map objKey objs) (readBy r) (chainRecorded h), laws),
-                                                (nub (map contractPublisher (filter (\k => contractConsumer k == r) (bundleContracts b0))), objs))))
-          (publishedObjects r c (bundleMembers b0) (loweredDerivedSources lp) (bundleContracts b0) (bundleReferences b0)))
-      Refused _ => Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "description"])
-                     (SnapshotUnreadable "a description this compiler checks and lowers, to plan the generation still serving")) [])
-      Internal ice => Internal ice
+
+    checkCommitted : (Prepared, Chain) -> Outcome (Prepared, Chain, Bool, CheckedInstallation)
+    checkCommitted (p, h) =
+      let s = chainCurrent h in
+      if encodeDescJson (snapshotDesc s) == encodeDescJson p.checked.installation.input.description
+        then Done (p, h, True, p.checked.checked)
+        else mapOutcome (\c => (p, h, False, c)) (recheck pg s)
+
+    sameDerivedOf : CheckedBundle -> Bool -> Prepared -> Chain -> Bool -> Bool
+    sameDerivedOf b0 allSame p h sameDesc =
+      let s = chainCurrent h in
+      sameDesc
+        && snapshotCodebook s == installationCodebook p.checked.checked
+        && (allSame || (not (hasImports b0 p.root) && not (hasImports currentBundle p.root)))
+
+    sameOwnOf : Bool -> Installation -> Prepared -> Chain -> Bool
+    sameOwnOf allSame i p h =
+      let s = chainCurrent h in
+      allSame
+        && adviceModeText (snapshotAdviceMode s) == adviceModeText i.advice
+        && snapshotCodebook s == installationCodebook p.checked.checked
+
+    needsLower : CheckedBundle -> Bool -> (Installation, (Prepared, Chain, Bool, CheckedInstallation)) -> Bool
+    needsLower b0 allSame (i, (p, h, sameDesc, c)) =
+      let s = chainCurrent h
+          retainsOwn = not (null (p.retaining contract))
+          needsOwnKeys = contract && hasOpenWindow (snapshotWindow s) && retainsOwn && not (sameOwnOf allSame i p h)
+          needsDerived = hasDerivedPub c && not (sameDerivedOf b0 allSame p h sameDesc) in
+      needsOwnKeys || needsDerived
+
+    committedLaws : CheckedBundle -> Prepared -> Chain -> Bool -> CheckedInstallation -> Outcome (List LawCheck)
+    committedLaws b0 p h sameDesc c =
+      let s = chainCurrent h
+          r = p.root in
+      if sameDesc
+           && snapshotCodebook s == installationCodebook p.checked.checked
+           && mapToList (lawImportViewsOf r (bundleContracts b0)) == mapToList (lawImportViewsOf r (bundleContracts currentBundle))
+        then Done p.laws
+        else lawsOf r (snapshotCodebook s) (bundleContracts b0) c
+
+    plannedFast : CheckedBundle -> Bool -> (RootName -> List ObjKey) -> (Installation, (Prepared, Chain, Bool, CheckedInstallation))
+               -> Outcome (RootName, (Committed, List LawCheck), (List RootName, List (DbObject Grizzle.Lower.Locks.bundleEvidence)))
+    plannedFast b0 allSame readBy (i, (p, h, sameDesc, c)) =
+      let s = chainCurrent h
+          r = p.root
+          retainsOwn = not (null (p.retaining contract))
+          sameBook = snapshotCodebook s == installationCodebook p.checked.checked
+          objsOut =
+            if not (hasAnyCrossing b0 c r) then Done []
+            else if allSame && sameBook then Done p.crossing
+            else publishedObjects r c (bundleMembers b0) (if hasDerivedPub c then p.derivedSources else []) (bundleContracts b0) (bundleReferences b0)
+          named =
+            if not retainsOwn then []
+            else if contract && hasOpenWindow (snapshotWindow s) then actualCommittedFor h ++ map objKey p.ownObjects
+            else map (.key) (snapshotObjects s)
+          pubs = nub (map contractPublisher (filter (\k => contractConsumer k == r) (bundleContracts b0))) in
+      andThen (committedLaws b0 p h sameDesc c) (\laws =>
+      mapOutcome (\objs => (r, (CommittedPlan named (readBy r) (chainRecorded h), laws), (pubs, objs))) objsOut)
+
+    plannedMaybeLower : CheckedBundle -> Bool -> (RootName -> List ObjKey) -> BundleImports
+                     -> (Installation, (Prepared, Chain, Bool, CheckedInstallation))
+                     -> Outcome (Publisher, (RootName, (Committed, List LawCheck), (List RootName, List (DbObject Grizzle.Lower.Locks.bundleEvidence))))
+    plannedMaybeLower b0 allSame readBy ks item@(i, (p, h, sameDesc, c)) =
+      if not (needsLower b0 allSame item)
+        then
+          andThen (plannedFast b0 allSame readBy item) (\res =>
+            if sameDerivedOf b0 allSame p h sameDesc || not (isImportedIn b0 p.root)
+              then Done (p.publisher, res)
+              else mapOutcome (\pub => (pub, res)) (publisherOnly c))
+        else
+          let s = chainCurrent h
+              r = p.root in
+          case lowerWith (PreserveOrder (snapshotPriorIndexes s)) i.installer (snapshotAdviceMode s) c ks of
+            Done lp =>
+              andThen (committedLaws b0 p h sameDesc c) (\laws =>
+              let actualCommitted =
+                    if not contract then map (.key) (snapshotObjects s)
+                    else case snapshotWindow s of
+                      WindowAlone _ => map (.key) (snapshotObjects s)
+                      _ => actualCommittedFor h
+                  pubs = nub (map contractPublisher (filter (\k => contractConsumer k == r) (bundleContracts b0))) in
+              mapOutcome (\objs => (publisherOf c lp, (r, (CommittedPlan
+                                                             (actualCommitted ++ map objKey (loweredObjects lp) ++ map objKey objs) (readBy r) (chainRecorded h), laws),
+                                                      (pubs, objs))))
+                (publishedObjects r c (bundleMembers b0) (loweredDerivedSources lp) (bundleContracts b0) (bundleReferences b0)))
+            Refused _ => Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "description"])
+                           (SnapshotUnreadable "a description this compiler checks and lowers, to plan the generation still serving")) [])
+            Internal ice => Internal ice
 
 -- A refusal of a coordinated migration as a whole, at the root of one installation's description.
 refusedWith : NonEmpty Prepared -> RootName -> NonEmpty RefusalKind -> Answer
@@ -934,7 +1068,7 @@ coordinatedOf pg auth b ps =
             RenameColumnTo q _ _ => mine q.schema.schemaText) auth.renames
         , retires := p.checked.installation.retires
         , steps := p.checked.installation.steps } auth in
-  case heldOf pg auth.contract all of
+  case heldOf pg auth.contract b all of
     Left a => a
     Right held => case traverse (\p =>
       let (comm, heldLaws) = planOf held p.root in

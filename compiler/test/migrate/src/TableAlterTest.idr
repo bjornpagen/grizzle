@@ -276,7 +276,7 @@ freshTarget cat rp label objs =
 
 windowTarget : (cat : Catalogue) -> RobustPlan cat -> String -> List InstallationContract -> List ObjKey -> List (DbObject Ev) -> Target Ev
 windowTarget cat rp label retained keptNames objs =
-  MkTarget rt emptyDesc AdviceOff (contractOf label) retained objs cat rp (CommittedPlan cat rp keptNames [] emptyMap) emptyCodebook [] []
+  MkTarget rt emptyDesc AdviceOff (contractOf label) retained objs cat rp (CommittedPlan keptNames [] emptyMap) emptyCodebook [] []
 
 contracting : MigrationAuth
 contracting = { contract := True } noAuthorization

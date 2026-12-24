@@ -254,7 +254,10 @@ export const migrateNew = (
 ): Effect.Effect<void, CliError, Services> =>
 	Effect.gen(function* () {
 		const installations = yield* installationsOf(project)
-		const installed = yield* installedOf(project, installations)
+		const installed = yield* installedOf(
+			declared.authorization.contract ? { ...project, retirements: [] } : project,
+			installations
+		)
 		yield* strayRetirement(project, installations)
 		const stray = Arr.findFirst(steps, (s) => !Arr.some(installations, (i) => i.root === s.root))
 		if (stray._tag === "Some") {
@@ -330,7 +333,10 @@ export const plan = (
 ): Effect.Effect<void, CliError, Services> =>
 	Effect.gen(function* () {
 		const installations = yield* installationsOf(project)
-		const planned = yield* installedOf(project, installations)
+		const planned = yield* installedOf(
+			declared.authorization.contract ? { ...project, retirements: [] } : project,
+			installations
+		)
 		yield* strayRetirement(project, installations)
 		const request = requestLine({
 			kind: "plan",

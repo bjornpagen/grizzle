@@ -299,12 +299,12 @@ const snapshotAcceptedIdsOf = (value: unknown): ReadonlyArray<string> => {
 }
 
 /**
- * Even a generation that retains no older login contract has a predecessor after the first folder. When the head
- * snapshot's open window still accepts earlier contracts older than `previous`, carry only the committed ancestor
- * snapshot(s) serving those remaining contracts (O(|open window|)) so the engine holds each surviving contract's
- * recorded lock plan without bloating `snapshot.json`.
+ * Even a generation that retains no older login contract has a predecessor after the first folder. When a breaking
+ * retirement is declared (`includeAncestors`) and the head snapshot's open window still accepts earlier contracts older
+ * than `previous`, carry only the committed ancestor snapshot(s) serving those remaining contracts (O(|open window|))
+ * so the engine holds each surviving contract's recorded lock plan without bloating `snapshot.json`.
  */
-const historyOf = ({ folders }: Installation): HistoryText => {
+const historyOf = ({ folders }: Installation, includeAncestors: boolean): HistoryText => {
 	const head = Arr.last(folders)
 	if (Option.isNone(head)) {
 		return { kind: "fresh" }
@@ -313,6 +313,9 @@ const historyOf = ({ folders }: Installation): HistoryText => {
 	const previous = Arr.get(folders, folders.length - 2)
 	if (Option.isNone(previous)) {
 		return { kind: "installed", snapshot }
+	}
+	if (!includeAncestors || folders.length <= 2) {
+		return { kind: "following", previous: previous.value.text, snapshot }
 	}
 	const headContract = snapshotContractOf(head.value.value)
 	const previousContract = snapshotContractOf(previous.value.value)
@@ -323,7 +326,7 @@ const historyOf = ({ folders }: Installation): HistoryText => {
 	if (Option.isSome(previousContract)) {
 		needed.delete(previousContract.value)
 	}
-	if (needed.size === 0 || folders.length <= 2) {
+	if (needed.size === 0) {
 		return { kind: "following", previous: previous.value.text, snapshot }
 	}
 	const collected: Array<string> = []
@@ -464,7 +467,10 @@ export const installedOf = (
 	Effect.succeed(
 		Arr.map(installations, (i) => ({
 			input: i.text,
-			history: historyOf(i),
+			history: historyOf(
+				i,
+				Arr.some(project.retirements, (r) => r.root === i.root)
+			),
 			planAdvice: project.planAdvice,
 			installer: project.installer
 		}))

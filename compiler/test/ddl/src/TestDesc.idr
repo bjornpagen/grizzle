@@ -35,7 +35,7 @@ emptyRecorded = mapOutcome recordGeneration (planLocks (MkCatalogue [] []))
 ||| The committed generation's plan as a generation of the same catalogue.
 export
 committedOwn : Catalogue -> Outcome Committed
-committedOwn cat = mapOutcome (\rp => CommittedPlan cat rp [] [] emptyMap) (planLocks cat)
+committedOwn _ = Done (CommittedPlan [] [] emptyMap)
 
 ||| A fixture's login name as a catalog name (each fixture's literal is one; any other reads as g_0).
 export

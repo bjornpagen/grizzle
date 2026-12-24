@@ -193,7 +193,10 @@ const compile = (
 		const inputs = new Map(Arr.map(installations, (i) => [i.root, i.input] as const))
 		const answer = yield* exchange(
 			engine,
-			requestLine({ kind: "generate", installations: yield* installedOf(project, installations) })
+			requestLine({
+				kind: "generate",
+				installations: yield* installedOf({ ...project, retirements: [] }, installations)
+			})
 		)
 		switch (answer.kind) {
 			case "ice":

@@ -428,6 +428,33 @@ export
 snapshotJson : Snapshot -> Json
 snapshotJson s = JObject (map (\f => (fieldText f, fieldJson s f)) snapshotFields)
 
+||| Whether two snapshots represent the exact same canonical snapshot, compared field-by-field without serializing
+||| their objects or descriptions to text.
+export
+sameSnapshot : Snapshot -> Snapshot -> Bool
+sameSnapshot a b =
+  a.root == b.root
+    && adviceModeText a.adviceMode == adviceModeText b.adviceMode
+    && a.generation.ordinal == b.generation.ordinal
+    && a.generation.contract == b.generation.contract
+    && windowJson a.window == windowJson b.window
+    && a.codebook == b.codebook
+    && sameAccepted a.accepted b.accepted
+    && a.objects == b.objects
+    && recordedGenerationJson a.recorded == recordedGenerationJson b.recorded
+    && encodeDescJson a.description == encodeDescJson b.description
+  where
+    sameMember : Member -> Member -> Bool
+    sameMember x y = x.login == y.login && x.member == y.member
+    sameMembers : List Member -> List Member -> Bool
+    sameMembers [] [] = True
+    sameMembers (x :: xs) (y :: ys) = sameMember x y && sameMembers xs ys
+    sameMembers _ _ = False
+    sameAccepted : List InstallationContract -> List InstallationContract -> Bool
+    sameAccepted [] [] = True
+    sameAccepted (x :: xs) (y :: ys) = sameMembers (forget x.members) (forget y.members) && sameAccepted xs ys
+    sameAccepted _ _ = False
+
 -- Reading -----------------------------------------------------------------------------------------------------------
 
 ||| A snapshot read back, or the first node that is not one (its path) and why.

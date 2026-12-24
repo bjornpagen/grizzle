@@ -264,7 +264,7 @@ freshTarget cat rp label objs =
 
 nextTarget : (cat : Catalogue) -> RobustPlan cat -> String -> List (DbObject Ev) -> List LawCheck -> Target Ev
 nextTarget cat rp label objs ls =
-  MkTarget rt emptyDesc AdviceOff (contractOf label) [] objs cat rp (CommittedPlan cat rp [] [] emptyMap) emptyCodebook ls []
+  MkTarget rt emptyDesc AdviceOff (contractOf label) [] objs cat rp (CommittedPlan [] [] emptyMap) emptyCodebook ls []
 
 mkLaw : IdentName -> IdentName -> List QualIdent -> QualIdent -> LawCheck
 mkLaw tblIdent nm reads rhs =

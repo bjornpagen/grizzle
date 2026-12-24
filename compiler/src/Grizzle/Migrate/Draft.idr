@@ -24,6 +24,7 @@
 module Grizzle.Migrate.Draft
 
 import Decidable.Equality
+import Data.DPair
 import Data.List
 import Data.List1
 import Data.List.Quantifiers
@@ -80,15 +81,15 @@ import Grizzle.Migrate.Steps
 public export
 data Committed : Type where
   NothingCommitted : Committed
-  ||| The committed generation's plan, and the keys of the objects it states itself (its own target's, never those it
-  ||| only kept), so the window keeps exactly one generation's content-addressed objects.
+  ||| The committed generation's object keys (its own target's, never those it only kept), so the window keeps exactly
+  ||| one generation's content-addressed objects.
   ||| `readByOthers`: the keys other installations' committed objects depend on (a publisher's source views their barrier
   ||| views read), which this installation never releases while they are read.
   ||| `earlierRecorded`: recorded lock plans of earlier accepted generations (chain ancestors and immediate predecessor),
   ||| keyed by contract digest, so a breaking retirement of the committed generation keeps every earlier accepted
   ||| contract formally proved lock-compatible (`checkAcross == RunsTogether`) while retiring any conflicting or unproved
   ||| one.
-  CommittedPlan : (cat : Catalogue) -> RobustPlan cat -> (named : List ObjKey) -> (readByOthers : List ObjKey)
+  CommittedPlan : (named : List ObjKey) -> (readByOthers : List ObjKey)
                -> (earlierRecorded : TotalMap Digest RecordedGeneration) -> Committed
 
 public export
@@ -176,41 +177,42 @@ revokedOf prior next = filter confersAuthority (unnamed prior next)
 ||| no target (`conflictingKeys`, refused before anything is drafted).
 export
 targetObjects : Target ev -> List (DbObject ev)
-targetObjects goal = go (sortBy (\a, b => compare (objKey a) (objKey b)) goal.objects)
+targetObjects goal = go (sortBy (\a, b => compare (fst a) (fst b)) (map (\o => (objKey o, o)) goal.objects))
   where
-    go : List (DbObject ev) -> List (DbObject ev)
-    go (a :: b :: rest) = if objKey a == objKey b then go (a :: rest) else a :: go (b :: rest)
-    go xs = xs
+    go : List (ObjKey, DbObject ev) -> List (DbObject ev)
+    go ((ka, a) :: (kb, b) :: rest) = if ka == kb then go ((ka, a) :: rest) else a :: go ((kb, b) :: rest)
+    go [(_, a)] = [a]
+    go [] = []
 
 ||| The keys under which the target states two objects that are not the same object (their stored forms differ in any
-||| member: Eq StoredObject).
+||| member: Eq StoredObject). Compares stored forms only when two objects share a key.
 export
 conflictingKeys : Target ev -> List ObjKey
-conflictingKeys goal = go (sortBy (\a, b => compare a.key b.key) (map storedOf goal.objects))
+conflictingKeys goal = go (sortBy (\a, b => compare (fst a) (fst b)) (map (\o => (objKey o, o)) goal.objects))
   where
-    go : List StoredObject -> List ObjKey
-    go (a :: b :: rest) =
-      if a.key == b.key then (if a == b then go (a :: rest) else a.key :: go (b :: rest))
-      else go (b :: rest)
+    go : List (ObjKey, DbObject ev) -> List ObjKey
+    go ((ka, a) :: (kb, b) :: rest) =
+      if ka == kb then (if storedOf a == storedOf b then go ((ka, a) :: rest) else ka :: go ((kb, b) :: rest))
+      else go ((kb, b) :: rest)
     go _ = []
 
 -- The keys the window keeps: the committed generation's own objects, when the target keeps it serving beside.
 keptKeys : Target ev -> List ObjKey
 keptKeys goal = case (goal.retained, goal.committed) of
-  (_ :: _, CommittedPlan _ _ named others _) => named ++ others
-  (_, CommittedPlan _ _ _ others _) => others
+  (_ :: _, CommittedPlan named others _) => named ++ others
+  (_, CommittedPlan _ others _) => others
   _ => []
 
 -- The keys other installations' committed objects depend on (a publisher's source views their barrier views read).
 readByOthersOf : Target ev -> List ObjKey
 readByOthersOf goal = case goal.committed of
-  CommittedPlan _ _ _ others _ => others
+  CommittedPlan _ others _ => others
   NothingCommitted => []
 
 -- Recorded lock plans of earlier accepted generations carried by the committed history.
 earlierRecordedOf : Committed -> TotalMap Digest RecordedGeneration
 earlierRecordedOf NothingCommitted = emptyMap
-earlierRecordedOf (CommittedPlan _ _ _ _ earlier) = earlier
+earlierRecordedOf (CommittedPlan _ _ earlier) = earlier
 
 -- Whether a stored object is a publisher's content-addressed source view (`__grizzle__<root>__published.ps__*`).
 isSourceView : StoredObject -> Bool
@@ -235,10 +237,10 @@ isSourceSupport o = case o.kind of
 -- in this migration and the next migration sees no reader depending on them).
 keptSourcesOf : History Snapshot -> List StoredObject -> Target ev -> List StoredObject
 keptSourcesOf prior next goal =
-  let others = readByOthersOf goal
+  let othersMap = mapFromList (map (\k => (k, ())) (readByOthersOf goal))
       nextNames = mapFromList (map (\o => (o.key, ())) next)
       olds = previousObjects prior
-      sources = filter (\o => isSourceView o && elem o.key others && not (memberMap o.key nextNames)) olds
+      sources = filter (\o => isSourceView o && memberMap o.key othersMap && not (memberMap o.key nextNames)) olds
       depKeys = mapFromList (map (\k => (k, ())) (concatMap (.deps) sources))
       supports = filter (\o => isSourceSupport o && memberMap o.key depKeys && not (memberMap o.key nextNames)) olds in
   sources ++ supports
@@ -270,8 +272,8 @@ keptClosure pool seeds =
 
 keptRetained : List StoredObject -> List StoredObject -> Target ev -> TotalMap ObjKey ()
 keptRetained pool sources goal =
-  let kept = keptKeys goal ++ concatMap (.deps) sources
-      seeds = mapFromList (concatMap (\o => if holdsRows o || elem o.key kept then [(o.key, ())] else []) pool) in
+  let keptMap = mapFromList (map (\k => (k, ())) (keptKeys goal ++ concatMap (.deps) sources))
+      seeds = mapFromList (concatMap (\o => if holdsRows o || memberMap o.key keptMap then [(o.key, ())] else []) pool) in
   keptClosure pool seeds
 
 ||| The previous snapshot's content-addressed objects the target no longer names and the window does not keep: released
@@ -2154,9 +2156,9 @@ onlineAlterSegments creating drops creates ap steps =
 
 -- The next snapshot at an ordinal, keeping this window, or the engine's own fault (a contract id or an object key given
 -- twice, or a window the ordinal cannot hold).
-snapshotAt : Nat -> Keeps -> History Snapshot -> Target ev -> Outcome Snapshot
-snapshotAt n keeps prior t =
-  case mkSnapshot t.root t.description t.adviceMode n t.contract keeps (nextObjects prior t) (recordGeneration t.locks) t.codebook of
+snapshotAt : Nat -> Keeps -> List StoredObject -> Target ev -> Outcome Snapshot
+snapshotAt n keeps objs t =
+  case mkSnapshot t.root t.description t.adviceMode n t.contract keeps objs (recordGeneration t.locks) t.codebook of
     Built s => Done s
     DuplicateContract _ => Internal (MkIce InMigrateDraft (TwoWhereOne TwiceContract WholeInstallation))
     DuplicateObject k => Internal (MkIce InMigrateDraft (TwoWhereOne TwiceObject WholeInstallation))
@@ -2203,20 +2205,20 @@ nextOf : NextSnapshot -> Snapshot
 nextOf (SnapshotUnchanged s) = s
 nextOf (SnapshotAdvanced s) = s
 
--- The target's snapshot at the committed ordinal and window is the committed snapshot when its canonical text is the
--- committed one's (Snapshot holds no other equality). Only a target serving the committed contract without contracting
--- an open window can be it: one serving another (back to the committed window's previous contract included, which the
+-- The target's snapshot at the committed ordinal and window is the committed snapshot when every canonical field matches
+-- the committed one's (Ddl.Snapshot.sameSnapshot). Only a target serving the committed contract without contracting an
+-- open window can be it: one serving another (back to the committed window's previous contract included, which the
 -- committed window cannot hold beside itself) or explicitly contracting an open window advances.
-nextSnapshot : History Snapshot -> Target ev -> Keeps -> (contract : Bool) -> (steps : List (DdlChange ev)) -> Outcome NextSnapshot
-nextSnapshot Fresh t keeps _ _ = mapOutcome SnapshotAdvanced (snapshotAt 0 keeps Fresh t)
-nextSnapshot prior@(Installed s) t keeps contract steps =
+nextSnapshot : History Snapshot -> Target ev -> List StoredObject -> Keeps -> (contract : Bool) -> (steps : List (DdlChange ev)) -> Outcome NextSnapshot
+nextSnapshot Fresh t nextObjs keeps _ _ = mapOutcome SnapshotAdvanced (snapshotAt 0 keeps nextObjs t)
+nextSnapshot prior@(Installed s) t nextObjs keeps contract steps =
   if contractId t.contract /= (snapshotGeneration s).contract || not (null steps) || (contract && isOpenWindow (snapshotWindow s))
-    then mapOutcome SnapshotAdvanced (snapshotAt (S (committedOrdinal prior)) keeps prior t) else
+    then mapOutcome SnapshotAdvanced (snapshotAt (S (committedOrdinal prior)) keeps nextObjs t) else
   andThen (committedKeeps s) (\kept =>
-  andThen (snapshotAt (committedOrdinal prior) kept prior t) (\same =>
-    if printJson (snapshotJson s) == printJson (snapshotJson same)
+  andThen (snapshotAt (committedOrdinal prior) kept nextObjs t) (\same =>
+    if sameSnapshot s same
       then Done (SnapshotUnchanged same)
-      else mapOutcome SnapshotAdvanced (snapshotAt (S (committedOrdinal prior)) keeps prior t)))
+      else mapOutcome SnapshotAdvanced (snapshotAt (S (committedOrdinal prior)) keeps nextObjs t)))
 
 refusedOr : List Refusal -> Lazy (Outcome a) -> Outcome a
 refusedOr [] o = o
@@ -2230,12 +2232,14 @@ lockRefusal u = notYet (InDescription []) (StatementOutsideTransaction (unsafeSt
 -- Migrate.Coordinated), verified over the exact transactions it prints: the lock gate, the views' identity and the
 -- roles. A lock refusal is the author's change needing a different transaction plan; a view or role refusal is the
 -- drafter's own fault.
-verified : (0 pg : Pg19Assumed) -> (prior : History Snapshot) -> (goal : Target ev) -> (0 _ : Admitted prior goal)
+verified : (0 pg : Pg19Assumed) -> (prior : History Snapshot) -> (goal : Target ev)
+        -> (nextObjs : List StoredObject) -> (0 nextEq : nextObjs = nextObjects prior goal)
+        -> (0 _ : Admitted prior goal)
         -> (plan : NonEmpty (Transaction ev)) -> Snapshot
         -> Outcome (Draft prior goal)
-verified pg prior goal admitted plan next =
-  case decideMigration (axiomHolds pg AxDdlLockTable) (previousObjects prior) (nextObjects prior goal) noRenames (neToList plan) of
-    MigrationPasses ok => Done (Drafted {admitted} plan ok next)
+verified pg prior goal nextObjs nextEq admitted plan next =
+  case decideMigration (axiomHolds pg AxDdlLockTable) (previousObjects prior) nextObjs noRenames (neToList plan) of
+    MigrationPasses ok => Done (Drafted {admitted} plan (rewrite sym nextEq in ok) next)
     LocksRejected (MkNonEmpty u us) => Refused (MkNonEmpty (lockRefusal u) (map lockRefusal us))
     ViewsRejected _ => Internal (MkIce InMigrateDraft (Rejected ViewIdentityLost WholeInstallation))
     RolesRejected _ => Internal (MkIce InMigrateDraft (Rejected RoleBroken WholeInstallation))
@@ -2300,21 +2304,13 @@ place (Installed s) t retires contract =
         Done (keeps, ServesBeside ok)
       Apart cs _ => retireRefusal (RetireUndeclared n (neMap besideConflict cs))
 
-||| The next migration of an installation: its committed snapshot (or none) against the objects its accepted schema
-||| installs, under the author's authorization, its data steps run after every creation and before every drop (a folder
-||| running a step advances the generation even where nothing else changes). O((n + m) log (n + m)) in the previous and next objects, plus the
-||| gate's.
-export
-draft : (0 pg : Pg19Assumed) -> (previous : History Snapshot) -> (target : Target ev) -> MigrationAuth
-     -> Outcome (Draft previous target)
-draft pg previous target auth =
-  if not (sameRoot previous target) then Internal (MkIce InMigrateDraft (Rejected ForeignSnapshot WholeInstallation)) else
-  if not (null (conflictingKeys target))
-    then Internal (MkIce InMigrateDraft (TwoWhereOne TwiceObject WholeInstallation))
-    else
-  andThen (place previous target auth.retires auth.contract) (\(keeps, admitted) =>
-  andThen (traverseO (stepCall target.root (targetObjects target) target.catalogue) auth.steps) (\steps =>
-  andThen (nextSnapshot previous target keeps auth.contract steps) (\decided =>
+draftWithNextBody : (0 pg : Pg19Assumed) -> (previous : History Snapshot) -> (target : Target ev) -> MigrationAuth
+                 -> (goalObjs : List (DbObject ev)) -> (keeps : Keeps) -> (0 admitted : Admitted previous target)
+                 -> (steps : List (DdlChange ev)) -> (nextObjs : List StoredObject)
+                 -> (0 nextEq : nextObjs = nextObjects previous target)
+                 -> Outcome (Draft previous target, Subset (List StoredObject) (\os => os = nextObjects previous target))
+draftWithNextBody pg previous target auth goalObjs keeps admitted steps nextObjs nextEq =
+  andThen (nextSnapshot previous target nextObjs keeps auth.contract steps) (\decided =>
   let next = nextOf decided
       olds = previousObjects previous
       news = snapshotObjects next in
@@ -2327,7 +2323,6 @@ draft pg previous target auth =
           revoked = revokedOf previous news
           dropped = filter (\o => not (memberMap o.key createdKeys)) droppedAll
           changed = concatMap (\c => case c of { Changed o _ => [o]; _ => [] }) nominal
-          goalObjs = targetObjects target
           goalKeyMap = mapFromList (map (\o => (objKey o, ())) goalObjs)
           nextGoalStored = filter (\o => memberMap o.key goalKeyMap) news
           released = releasedOfWith previous nextGoalStored target
@@ -2368,13 +2363,42 @@ draft pg previous target auth =
                   then changeSegments existingKeys creating (reverse dropOrder) createOrder (apDedup.inPlaceOthers ++ apDedup.tablePre) (steps ++ lawSteps)
                   else onlineAlterSegments creating (reverse dropOrder) createOrderK apDedup (steps ++ lawSteps) in
           case filter (not . null) rawSegs of
-            [] => case sequenced {ev} (previousObjects previous) (nextObjects previous target) [] of
+            [] => case sequenced {ev} (previousObjects previous) nextObjs [] of
               EffectsOutOfOrder _ => Internal (MkIce InMigrateDraft (Rejected PlanOutOfOrder WholeInstallation))
               EffectsInOrder settled =>
-                Done (case decided of { SnapshotUnchanged _ => Unchanged {settled}; SnapshotAdvanced s => Restamped {admitted} {settled} s })
+                let 0 settled' : OrdLaws ObjKey Prelude.compare -> Ordered {ev} (storedCatalog (previousObjects previous)) [] (storedCatalog (nextObjects previous target))
+                    settled' = rewrite sym nextEq in settled in
+                Done (case decided of { SnapshotUnchanged _ => Unchanged {settled = settled'}; SnapshotAdvanced s => Restamped {admitted} {settled = settled'} s },
+                      Element nextObjs nextEq)
             (firstSeg :: moreSegs) =>
               let ext = InstallExtensions (objExtensions goalObjs)
                   txs = segmentTransactions ((ext :: firstSeg) :: moreSegs) in
               case neFromList txs of
                 EmptyList => Internal (MkIce InMigrateDraft (Rejected PlanOutOfOrder WholeInstallation))
-                HasElements plan => verified pg previous target admitted plan next)))))
+                HasElements plan =>
+                  mapOutcome (\d => (d, Element nextObjs nextEq))
+                    (verified pg previous target nextObjs nextEq admitted plan next))))
+
+||| The next migration of an installation beside its precomputed `nextObjects` (so `Migrate.Coordinated` never
+||| recomputes `storedOf` over every target object when verifying the coordinated bundle).
+export
+draftWithNext : (0 pg : Pg19Assumed) -> (previous : History Snapshot) -> (target : Target ev) -> MigrationAuth
+             -> Outcome (Draft previous target, Subset (List StoredObject) (\os => os = nextObjects previous target))
+draftWithNext pg previous target auth =
+  if not (sameRoot previous target) then Internal (MkIce InMigrateDraft (Rejected ForeignSnapshot WholeInstallation)) else
+  if not (null (conflictingKeys target))
+    then Internal (MkIce InMigrateDraft (TwoWhereOne TwiceObject WholeInstallation))
+    else
+  let goalObjs = targetObjects target in
+  andThen (place previous target auth.retires auth.contract) (\(keeps, admitted) =>
+  andThen (traverseO (stepCall target.root goalObjs target.catalogue) auth.steps) (\steps =>
+    draftWithNextBody pg previous target auth goalObjs keeps admitted steps (nextObjects previous target) Refl))
+
+||| The next migration of an installation: its committed snapshot (or none) against the objects its accepted schema
+||| installs, under the author's authorization, its data steps run after every creation and before every drop (a folder
+||| running a step advances the generation even where nothing else changes). O((n + m) log (n + m)) in the previous and next objects, plus the
+||| gate's.
+export
+draft : (0 pg : Pg19Assumed) -> (previous : History Snapshot) -> (target : Target ev) -> MigrationAuth
+     -> Outcome (Draft previous target)
+draft pg previous target auth = mapOutcome fst (draftWithNext pg previous target auth)

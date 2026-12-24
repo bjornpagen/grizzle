@@ -13,6 +13,7 @@
 ||| keeps its own files and is recorded in its own history inside that transaction.
 module Grizzle.Migrate.Coordinated
 
+import Data.DPair
 import Data.List.Quantifiers
 import Data.List
 import Data.List1
@@ -357,12 +358,43 @@ export
 applyOrder : List RootName -> List (RootName, RootName) -> TopoOrder RootName
 applyOrder roots pairs = topoSort (graphFromEdges roots pairs)
 
+-- A drafted part paired with its precomputed `nextObjects`, avoiding repeated `storedOf` rendering across verification.
+record PlannedPart (0 ev : Evidence) where
+  constructor MkPlannedPart
+  part : Part ev
+  nextObjs : List StoredObject
+  0 nextEq : nextObjs = nextObjects part.request.prior part.request.goal
+
+allNextPlanned : (ps : List (PlannedPart ev)) -> Subset (List StoredObject) (\os => os = allNext (map (.part) ps))
+allNextPlanned [] = Element [] Refl
+allNextPlanned (p :: ps) =
+  let Element rest restEq = allNextPlanned ps in
+  Element (p.nextObjs ++ rest) (cong2 (++) p.nextEq restEq)
+
+0 allTxSingle : (p : Part ev) -> allTransactions [p] = partTransactions p
+allTxSingle p with (partTransactions p)
+  _ | [] = Refl
+  _ | [InOne _ _] = Refl
+  _ | [OutsideTx _ _] = Refl
+  _ | (InOne cs ok :: y :: rest) = appendNilRightNeutral (InOne cs ok :: y :: rest)
+  _ | (OutsideTx c ok :: y :: rest) = appendNilRightNeutral (OutsideTx c ok :: y :: rest)
+
+0 singleVerified : (p : Part ev) -> (plan : NonEmpty (Transaction ev))
+                -> (0 ok : Verified (previousObjects p.request.prior) (nextObjects p.request.prior p.request.goal) Graph.noRenames (neToList plan))
+                -> (0 txEq : partTransactions p = neToList plan)
+                -> Verified (allPrevious [p]) (allNext [p]) Graph.noRenames (allTransactions [p])
+singleVerified p plan ok txEq =
+  rewrite appendNilRightNeutral (previousObjects p.request.prior) in
+  rewrite appendNilRightNeutral (nextObjects p.request.prior p.request.goal) in
+  rewrite allTxSingle p in
+  rewrite txEq in ok
+
 -- Publishers before readers: the target candidate's read edges in applyOrder, or the cycle.
-ordered : List (Part ev) -> List ReadEdge -> Either CoordinationError (List (Part ev))
+ordered : List (PlannedPart ev) -> List ReadEdge -> Either CoordinationError (List (PlannedPart ev))
 ordered ps edges =
-  let byRoot = mapFromList (map (\p => (p.request.goal.root, p)) ps)
+  let byRoot = mapFromList (map (\p => (p.part.request.goal.root, p)) ps)
       pairs = map (\e => withReadEdge e (\c, p, _, _, _ => (p.root, c.root))) edges in
-  case applyOrder (map (\p => p.request.goal.root) ps) pairs of
+  case applyOrder (map (\p => p.part.request.goal.root) ps) pairs of
     Grizzle.Base.Collections.Ordered roots => Right (concatMap (\k => case lookupMap k byRoot of { Found p => [p]; Missing => [] }) roots)
     Cyclic c => Left (ReadCycle c)
 
@@ -381,33 +413,56 @@ generationOf _ r (Drafted _ _ _) = Right r.successor
 
 -- Every request drafted first, its generation taken from its draft; or every installation's refusals, each under its
 -- root, or the first internal error.
-partsOf : (0 pg : Pg19Assumed) -> List Generation -> List (Request ev) -> Either CoordinationError (List (Part ev))
+partsOf : (0 pg : Pg19Assumed) -> List Generation -> List (Request ev) -> Either CoordinationError (List (PlannedPart ev))
 partsOf _ _ [] = Right []
 partsOf pg held (r :: rs) =
   let root = r.goal.root in
-  case (draft pg r.prior r.goal r.authorization, partsOf pg held rs) of
+  case (draftWithNext pg r.prior r.goal r.authorization, partsOf pg held rs) of
     (Internal ice, _) => Left (Fault ice)
     (_, Left (Fault ice)) => Left (Fault ice)
     (Refused fs, Left (Drafts (MkNonEmpty m ms))) => Left (Drafts (MkNonEmpty (root, fs) (m :: ms)))
     (Refused fs, _) => Left (Drafts (MkNonEmpty (root, fs) []))
     (Done _, Left e) => Left e
-    (Done d, Right ps) => map (\g => MkPart r d g :: ps) (generationOf held r d)
+    (Done (d, Element nextObjs nextEq), Right ps) => map (\g => MkPlannedPart (MkPart r d g) nextObjs nextEq :: ps) (generationOf held r d)
 
 -- The one transaction verified (none when the parts only restamp); a database whose installations all write nothing
--- has no migration.
-verifiedAll : (0 pg : Pg19Assumed) -> (c : Complete inv) -> (parts : List (Part ev)) ->
-              (0 exact : Roots (partRoots parts) (after (checkedTransition c))) ->
-              (0 bindings : All (Bound (checkedTransition c)) parts) -> Either CoordinationError (Coordinated inv ev)
-verifiedAll pg c parts exact bindings with (publishedParts parts) proof written
-  _ | [] = Left NothingToApply
-  _ | (_ :: _) = case sequenced (allPrevious parts) (allNext parts) (allChanges parts) of
-     EffectsOutOfOrder u => Left (OutOfOrder u)
-     EffectsInOrder ordered =>
-       case decideMigration (axiomHolds pg AxDdlLockTable) (allPrevious parts) (allNext parts) Graph.noRenames (allTransactions parts) of
-        MigrationPasses ok => Right (MkCoordinated c parts exact bindings (rewrite written in IsNonEmpty) ordered ok)
+-- has no migration. A single-installation drafted part already carries `Verified` from `Migrate.Draft`, so its proof
+-- is lifted directly without re-running `decideMigration`.
+verifiedAll : (0 pg : Pg19Assumed) -> (c : Complete inv) -> (planned : List (PlannedPart ev)) ->
+              (0 exact : Roots (partRoots (map (.part) planned)) (after (checkedTransition c))) ->
+              (0 bindings : All (Bound (checkedTransition c)) (map (.part) planned)) -> Either CoordinationError (Coordinated inv ev)
+verifiedAll pg c planned exact bindings =
+  let Element nexts nextsEq = allNextPlanned planned in
+  go (map (.part) planned) (allPrevious (map (.part) planned)) Refl nexts nextsEq exact bindings
+  where
+    verifyParts : (ps : List (Part ev)) -> (prevs, nexts : List StoredObject)
+               -> (0 prevsEq : prevs = allPrevious ps) -> (0 nextsEq : nexts = allNext ps)
+               -> Either CoordinationError (Subset () (\_ => Verified (allPrevious ps) (allNext ps) Graph.noRenames (allTransactions ps)))
+    verifyParts [MkPart req (Drafted plan ok next) gen] _ _ _ _ =
+      Right (Element () (singleVerified (MkPart req (Drafted plan ok next) gen) plan ok Refl))
+    verifyParts ps prevs nexts prevsEq nextsEq =
+      case decideMigration (axiomHolds pg AxDdlLockTable) prevs nexts Graph.noRenames (allTransactions ps) of
+        MigrationPasses ok => Right (Element () (rewrite sym prevsEq in rewrite sym nextsEq in ok))
         LocksRejected us => Left (Locks us)
         ViewsRejected v => Left (Views v)
         RolesRejected r => Left (Roles r)
+
+    go : (parts : List (Part ev)) -> (prevs : List StoredObject) -> (0 prevsEq : prevs = allPrevious parts)
+      -> (nexts : List StoredObject) -> (0 nextsEq : nexts = allNext parts)
+      -> (0 exact : Roots (partRoots parts) (after (checkedTransition c)))
+      -> (0 bindings : All (Bound (checkedTransition c)) parts)
+      -> Either CoordinationError (Coordinated inv ev)
+    go parts prevs prevsEq nexts nextsEq exact bindings with (publishedParts parts) proof written
+      _ | [] = Left NothingToApply
+      _ | (_ :: _) =
+        case sequenced prevs nexts (allChanges parts) of
+          EffectsOutOfOrder u => Left (OutOfOrder u)
+          EffectsInOrder ordered =>
+            case verifyParts parts prevs nexts prevsEq nextsEq of
+              Left err => Left err
+              Right (Element () ok) =>
+                Right (MkCoordinated c parts exact bindings (rewrite written in IsNonEmpty)
+                        (rewrite sym prevsEq in rewrite sym nextsEq in ordered) ok)
 
 ||| A coordinated migration of one database, or why it is refused: every installation's committed generation (none for
 ||| a fresh database), admitted here as the committed candidate, which each request's committed snapshot must match, the
@@ -425,10 +480,10 @@ coordinate pg inv held rs = do
   traverse_ (\r => let g = (versionOf r.successor).root in
                      if g == r.goal.root then Right () else Left (RootMismatch g r.goal.root)) rs
   drafted <- partsOf pg held rs
-  c <- either (Left . Installations) Right (checkInventory inv committed (map (.generation) drafted))
-  parts <- ordered drafted (readDependencies (after (checkedTransition c)))
-  case checkRoots (partRoots parts) (after (checkedTransition c)) of
-    No _ => Left (Installations (TargetRootsDiffer (inv.installed ++ inv.fresh) (partRoots parts)))
-    Yes exact => case bindParts (checkedTransition c) parts of
+  c <- either (Left . Installations) Right (checkInventory inv committed (map (\p => p.part.generation) drafted))
+  planned <- ordered drafted (readDependencies (after (checkedTransition c)))
+  case checkRoots (partRoots (map (.part) planned)) (after (checkedTransition c)) of
+    No _ => Left (Installations (TargetRootsDiffer (inv.installed ++ inv.fresh) (partRoots (map (.part) planned))))
+    Yes exact => case bindParts (checkedTransition c) (map (.part) planned) of
       Differs e => Left e
-      Fits bindings => verifiedAll pg c parts exact bindings
+      Fits bindings => verifiedAll pg c planned exact bindings
