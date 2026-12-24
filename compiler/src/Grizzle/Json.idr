@@ -5,6 +5,7 @@
 ||| bytes of their names, strings escaped as ECMAScript's `JSON.stringify` escapes them, no whitespace.
 module Grizzle.Json
 
+import Data.Buffer
 import Data.List
 import Data.List.Lazy
 import Grizzle.Base.Prelude
@@ -88,33 +89,93 @@ escapeOnto c acc = case stringifyEscape c of
   ShortEscape l => l :: '\\' :: acc
   UnicodeEscape => let n = ord c in hexDigit (n `mod` 16) :: hexDigit (n `div` 16) :: '0' :: '0' :: 'u' :: '\\' :: acc
 
+Chunks : Type
+Chunks = List String
+
+%foreign "scheme:(lambda (s pos lim) (let ((end (fxmin lim (string-length s)))) (let loop ((i (fxmax pos 0))) (if (fx>= i end) i (let ((c (char->integer (string-ref s i)))) (if (and (fx>= c #x20) (not (fx= c #x22)) (not (fx= c #x5C))) (loop (fx+ i 1)) i))))))"
+scanJsonSafeStr : String -> Int -> Int -> Int
+
+%foreign "scheme:(lambda (bv off len) (let ((blen (bytevector-length bv))) (if (or (fx< off 0) (fx<= len 0) (fx> off blen) (fx> len (fx- blen off))) \"\" (let ((s (make-string len))) (let loop ((i 0)) (if (fx>= i len) s (let ((b (bytevector-u8-ref bv (fx+ off i)))) (if (fx< b 128) (begin (string-set! s i (integer->char b)) (loop (fx+ i 1))) (let ((tmp (make-bytevector len))) (bytevector-copy! bv off tmp 0 len) (utf8->string tmp))))))))))"
+bvSliceUtf8 : Buffer -> Int -> Int -> String
+
+%foreign "scheme:string->utf8"
+utf8Bv : String -> Buffer
+
+%foreign "scheme:bytevector-length"
+bvLen : Buffer -> Int
+
+escapeStr : Char -> String
+escapeStr '"' = "\\\""
+escapeStr '\\' = "\\\\"
+escapeStr '\b' = "\\b"
+escapeStr '\t' = "\\t"
+escapeStr '\n' = "\\n"
+escapeStr '\f' = "\\f"
+escapeStr '\r' = "\\r"
+escapeStr c =
+  let n = ord c in
+  pack ['\\', 'u', '0', '0', hexDigit (n `div` 16), hexDigit (n `mod` 16)]
+
+||| Push a quoted, escaped string literal's slices onto reversed output without unpacking to `List Char`.
+quoteJsonOnto : String -> Chunks -> Chunks
+quoteJsonOnto s acc0 =
+  let n = prim__strLength s in
+  if n == 0 then "\"" :: "\"" :: acc0
+  else go (cast {to = Nat} n) n 0 0 ("\"" :: acc0)
+  where
+    go : Nat -> Int -> Int -> Int -> Chunks -> Chunks
+    go Z n _ runStart acc =
+      if runStart == 0 then "\"" :: s :: acc
+      else if runStart < n then "\"" :: prim__strSubstr runStart (n - runStart) s :: acc
+      else "\"" :: acc
+    go (S f) n i runStart acc =
+      let p = scanJsonSafeStr s i n in
+      if p >= n then
+        if runStart == 0 then "\"" :: s :: acc
+        else if runStart < n then "\"" :: prim__strSubstr runStart (n - runStart) s :: acc
+        else "\"" :: acc
+      else
+        let c = strCharAt s p
+            acc1 = if p > runStart then prim__strSubstr runStart (p - runStart) s :: acc else acc in
+        go f n (p + 1) (p + 1) (escapeStr c :: acc1)
+
 ||| A string literal: quoted and escaped.
 export
 quoteJson : String -> String
-quoteJson s = pack (reverse ('"' :: go (unpack s) ['"']))
-  where
-    go : List Char -> List Char -> List Char
-    go [] acc = acc
-    go (c :: cs) acc = go cs (escapeOnto c acc)
+quoteJson s = fastConcat (reverse (quoteJsonOnto s []))
 
 ||| Two member names in canonical order: by code point, which is the order of their UTF-8 bytes, whatever order the
 ||| backend's own `String` comparison has.
 export
 compareNames : String -> String -> Ordering
-compareNames a b = go (unpack a) (unpack b)
+compareNames a b =
+  let la = prim__strLength a
+      lb = prim__strLength b
+      lim = if la < lb then la else lb
+   in go (cast {to = Nat} lim) 0 la lb
   where
-    go : List Char -> List Char -> Ordering
-    go [] [] = EQ
-    go [] (_ :: _) = LT
-    go (_ :: _) [] = GT
-    go (x :: xs) (y :: ys) = case compare (ord x) (ord y) of
-      EQ => go xs ys
-      o => o
+    go : Nat -> Int -> Int -> Int -> Ordering
+    go Z _ la lb = compare la lb
+    go (S f) i la lb =
+      let ca = ord (strCharAt a i)
+          cb = ord (strCharAt b i)
+       in if ca < cb then LT
+          else if ca > cb then GT
+          else go f (i + 1) la lb
+
+isSortedMembers : List JsonMember -> Bool
+isSortedMembers ((k1, _) :: rest@((k2, _) :: _)) =
+  case compareNames k1 k2 of
+    GT => False
+    _ => isSortedMembers rest
+isSortedMembers _ = True
 
 mutual
   ||| A value with every object's members sorted by name: one pass, each object sorted once.
   canonicalOrder : Json -> Json
-  canonicalOrder (JObject ms) = JObject (sortBy (\a, b => compareNames (fst a) (fst b)) (orderMembers ms))
+  canonicalOrder (JObject ms) =
+    let ordered = orderMembers ms in
+    JObject (if isSortedMembers ordered then ordered else sortBy (\a, b => compareNames (fst a) (fst b)) ordered)
   canonicalOrder (JArray xs) = JArray (orderElements xs)
   canonicalOrder v = v
 
@@ -126,32 +187,49 @@ mutual
   orderElements [] = []
   orderElements (x :: rest) = canonicalOrder x :: orderElements rest
 
+record RenderedMember where
+  constructor MkRendered
+  rKey : String
+  rVal : Chunks
+
+emitRendered : List RenderedMember -> Chunks -> Chunks
+emitRendered [] a = a
+emitRendered [MkRendered k revVal] a = revVal ++ (":" :: quoteJsonOnto k a)
+emitRendered (MkRendered k revVal :: rest) a = emitRendered rest ("," :: revVal ++ (":" :: quoteJsonOnto k a))
+
 mutual
-  ||| A value in canonical order, its text pieces pushed onto a reversed list: each piece is written once, and the
-  ||| pieces are joined once.
-  printOnto : Json -> List String -> List String
-  printOnto (JString s) acc = quoteJson s :: acc
+  ||| A value printed in canonical order, its text pieces pushed onto a reversed list: each piece is written once,
+  ||| without rebuilding the JSON tree or unpacking strings, and the pieces are joined once.
+  printOnto : Json -> Chunks -> Chunks
+  printOnto (JString s) acc = quoteJsonOnto s acc
   printOnto (JInt n) acc = show n :: acc
   printOnto (JBool True) acc = "true" :: acc
   printOnto (JBool False) acc = "false" :: acc
   printOnto (JArray xs) acc = "]" :: elementsOnto xs ("[" :: acc)
-  printOnto (JObject ms) acc = "}" :: membersOnto ms ("{" :: acc)
+  printOnto (JObject ms) acc =
+    if isSortedMembers ms
+      then "}" :: membersOnto ms ("{" :: acc)
+      else "}" :: emitRendered (sortBy (\a, b => compareNames a.rKey b.rKey) (renderMembers ms)) ("{" :: acc)
 
-  elementsOnto : List Json -> List String -> List String
+  renderMembers : List JsonMember -> List RenderedMember
+  renderMembers [] = []
+  renderMembers ((k, x) :: rest) = MkRendered k (printOnto x []) :: renderMembers rest
+
+  elementsOnto : List Json -> Chunks -> Chunks
   elementsOnto [] a = a
   elementsOnto [x] a = printOnto x a
   elementsOnto (x :: rest) a = elementsOnto rest ("," :: printOnto x a)
 
-  membersOnto : List JsonMember -> List String -> List String
+  membersOnto : List JsonMember -> Chunks -> Chunks
   membersOnto [] a = a
-  membersOnto [(k, x)] a = printOnto x (":" :: quoteJson k :: a)
-  membersOnto ((k, x) :: rest) a = membersOnto rest ("," :: printOnto x (":" :: quoteJson k :: a))
+  membersOnto [(k, x)] a = printOnto x (":" :: quoteJsonOnto k a)
+  membersOnto ((k, x) :: rest) a = membersOnto rest ("," :: printOnto x (":" :: quoteJsonOnto k a))
 
 ||| The canonical text: members sorted by name, no whitespace. An object's member names must be distinct (the reader
 ||| refuses duplicates, and every writer builds objects of distinct names).
 export
 printJson : Json -> String
-printJson v = fastConcat (reverse (printOnto (canonicalOrder v) []))
+printJson v = fastConcat (reverse (printOnto v []))
 
 mutual
   -- two values in canonical order compared constructor by constructor, an object's members pairwise in their order
@@ -204,13 +282,14 @@ isIdentPart c = if isIdentStart c then True else let n = ord c in if n >= 48 the
 
 ||| Whether a member name prints as `.name`: an ASCII identifier.
 plainName : String -> Bool
-plainName s = case unpack s of
-  [] => False
-  (c :: cs) => if isIdentStart c then allParts cs else False
+plainName s =
+  let n = prim__strLength s in
+  if n == 0 then False
+  else if isIdentStart (strCharAt s 0) then go (cast {to = Nat} (n - 1)) 1 else False
   where
-    allParts : List Char -> Bool
-    allParts [] = True
-    allParts (x :: xs) = if isIdentPart x then allParts xs else False
+    go : Nat -> Int -> Bool
+    go Z _ = True
+    go (S f) i = if isIdentPart (strCharAt s i) then go f (i + 1) else False
 
 
 ||| A path as `$`, then `.name` for a member whose name is an ASCII identifier, `["name"]` for any other, and
@@ -333,138 +412,237 @@ data CanonicalRead : Type where
   Canonical : Json -> CanonicalRead
   NotCanonical : JsonPath -> JsonFault -> CanonicalRead
 
-||| What a canonical reader read: a value and the input after it with its offset, or the offending path and why. The
+||| What a canonical reader read: a value, the next index and code-point offset, or the offending path and why. The
 ||| path is kept reversed while reading (a segment is pushed in O(1)) and turned once, when a refusal is made.
 data Strict : Type -> Type where
-  Took : a -> List Char -> Nat -> Strict a
+  Took : a -> Int -> Nat -> Strict a
   Refuse : JsonPath -> JsonFault -> Strict a
 
 refuseAt : List JsonSegment -> Nat -> JsonSyntax -> Strict a
 refuseAt revPath off s = Refuse (reverse revPath) (NotCanonicalAt s off)
 
-lowerHex : Char -> Lookup Int
-lowerHex c = let n = ord c in
+lowerHexInt : Int -> Lookup Int
+lowerHexInt n =
   if inRange 48 57 n then Found (n - 48) else if inRange 97 102 n then Found (n - 87) else Missing
 
-||| A string exactly as JSON.stringify writes it, and NFC.
-strictString : List JsonSegment -> List Char -> Nat -> Strict String
-strictString revPath input start = go input start []
-  where
-    go : List Char -> Nat -> List Char -> Strict String
-    go [] off _ = refuseAt revPath off UnterminatedString
-    go ('"' :: rest) off acc =
-      let s = pack (reverse acc) in
-      if isNfc s then Took s rest (S off) else refuseAt revPath start StringNotNfc
-    go ('\\' :: 'u' :: w :: x :: y :: z :: rest) off acc = case (lowerHex w, lowerHex x, lowerHex y, lowerHex z) of
-      (Found a, Found b, Found c, Found d) =>
-        let n = ((a * 16 + b) * 16 + c) * 16 + d in
-        -- decided on the number: a surrogate is no character, and JSON.stringify writes every other as itself
-        if n == 0 then refuseAt revPath off EscapedNul
-        else if orB (n == 0x22) (n == 0x5C) then refuseAt revPath off ShortEscapeWrittenLong
-        else if inRange 0xD800 0xDFFF n then refuseAt revPath off EscapedSurrogate
-        else if n >= 0x20 then refuseAt revPath off EscapedPrintable
-        else case stringifyEscape (chr n) of
-          UnicodeEscape => go rest (off + 6) (chr n :: acc)
-          _ => refuseAt revPath off ShortEscapeWrittenLong
-      _ => refuseAt revPath off MalformedUnicodeEscape
-    go ('\\' :: l :: rest) off acc = case shortEscaped l of
-      Found c => go rest (off + 2) (c :: acc)
-      Missing => refuseAt revPath off UnknownEscape
-    go ('\\' :: []) off _ = refuseAt revPath off UnknownEscape
-    go (c :: rest) off acc = case stringifyEscape c of
-      AsItself => go rest (S off) (c :: acc)
-      _ => refuseAt revPath off UnescapedCharacter
+shortEscapedByte : Bits8 -> Lookup String
+shortEscapedByte 0x22 = Found "\""
+shortEscapedByte 0x5C = Found "\\"
+shortEscapedByte 0x62 = Found "\b"
+shortEscapedByte 0x74 = Found "\t"
+shortEscapedByte 0x6E = Found "\n"
+shortEscapedByte 0x66 = Found "\f"
+shortEscapedByte 0x72 = Found "\r"
+shortEscapedByte _ = Missing
 
-||| An integer in canonical form: an optional minus, then 0 or a nonzero digit and at most 15 more, read as it is
-||| scanned (a 17th digit is refused unread); not -0; within the safe range; no fraction or exponent after it.
-strictInteger : List JsonSegment -> List Char -> Nat -> Strict Integer
-strictInteger revPath input start = case input of
-  ('-' :: r) => digits True r (S start)
-  r => digits False r start
-  where
-    finish : Bool -> Integer -> List Char -> Nat -> Strict Integer
-    finish negative magnitude rest off = case rest of
-      ('.' :: _) => refuseAt revPath off Fraction
-      ('e' :: _) => refuseAt revPath off Exponent
-      ('E' :: _) => refuseAt revPath off Exponent
-      _ =>
-        if andB negative (magnitude == 0) then refuseAt revPath start NegativeZero
-        else if magnitude > maxSafeInteger then refuseAt revPath start OutsideSafeRange
-        else Took (if negative then negate magnitude else magnitude) rest off
-    more : Bool -> Nat -> Integer -> List Char -> Nat -> Strict Integer
-    more negative count magnitude (c :: cs) off =
-      if isDigitChar c
-        then (if count >= 16 then refuseAt revPath start OutsideSafeRange
-              else more negative (S count) (magnitude * 10 + cast (ord c - 48)) cs (S off))
-        else finish negative magnitude (c :: cs) off
-    more negative _ magnitude [] off = finish negative magnitude [] off
-    digits : Bool -> List Char -> Nat -> Strict Integer
-    digits negative ('0' :: rest) off = case rest of
-      (c :: _) => if isDigitChar c then refuseAt revPath start LeadingZero else finish negative 0 rest (S off)
-      [] => finish negative 0 rest (S off)
-    digits negative (c :: rest) off =
-      if isDigitChar c then more negative 1 (cast (ord c - 48)) rest (S off)
-      else refuseAt revPath start NotAValue
-    digits _ [] off = refuseAt revPath off EndWhereValueDue
+isWsByte : Bits8 -> Bool
+isWsByte b = b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D
 
-||| Whether a character may continue a bare word (so `true0` or `falsehood` is no boolean).
-wordChar : Char -> Bool
-wordChar c = if isIdentPart c then True else c == '-'
+isDigitByte : Bits8 -> Bool
+isDigitByte b = b >= 48 && b <= 57
+
+isIdentPartByte : Bits8 -> Bool
+isIdentPartByte b =
+  if b >= 97 then b <= 122
+  else if b >= 65 then (if b <= 90 then True else b == 95)
+  else if b >= 48 then b <= 57
+  else b == 36
+
+wordByte : Bits8 -> Bool
+wordByte b = if isIdentPartByte b then True else b == 45
+
+-- Direct flat-ByteBuf canonical JSON reader (avoids allocating a whole-file `String` or `List Char` on multi-MB inputs)
+
+-- Whether at least 4 valid UTF-8 code points remain in `buf` starting at `pos`.
+has4CodePoints : ByteBuf -> Int -> Int -> Bool
+has4CodePoints buf len pos = step 4 pos
+  where
+    step : Nat -> Int -> Bool
+    step Z _ = True
+    step (S k) p =
+      if p >= len then False
+      else
+        let b = byteBufAt buf p
+            w : Int = if b < 0x80 then 1 else if b < 0xE0 then 2 else if b < 0xF0 then 3 else 4 in
+        step k (p + w)
+
+strictBufString : ByteBuf -> Int -> List JsonSegment -> Int -> Nat -> Strict Json
+strictBufString buf len revPath startPos startOff =
+  go (cast {to = Nat} (len - startPos)) startPos startOff startPos [] True
+  where
+    sliceAt : Int -> Int -> Chunks -> Chunks
+    sliceAt off n cs = withByteBuf buf (\raw, _ => bvSliceUtf8 raw off n :: cs)
+    go : Nat -> Int -> Nat -> Int -> Chunks -> Bool -> Strict Json
+    go Z _ off _ _ _ = refuseAt revPath off UnterminatedString
+    go (S f) pos off runStart chunks below300 =
+      let p = scanJsonPlainAscii buf pos len
+          off' = if p > pos then off + cast (p - pos) else off in
+      if p >= len then refuseAt revPath off' UnterminatedString
+      else
+        let b = byteBufAt buf p in
+        if b == 0x22 then
+          let s = case chunks of
+                    [] => withByteBuf buf (\raw, _ => bvSliceUtf8 raw runStart (p - runStart))
+                    _ => fastConcat (reverse (if p > runStart then sliceAt runStart (p - runStart) chunks else chunks)) in
+          if below300 || isNfc s then Took (JString s) (p + 1) (S off') else refuseAt revPath startOff StringNotNfc
+        else if b == 0x5C then
+          let chunks1 = if p > runStart then sliceAt runStart (p - runStart) chunks else chunks in
+          if p + 1 >= len then refuseAt revPath off' UnknownEscape
+          else
+            let l = byteBufAt buf (p + 1) in
+            if l == 0x75 && has4CodePoints buf len (p + 2) then
+              if p + 5 < len then
+                case ( lowerHexInt (cast (byteBufAt buf (p + 2)))
+                     , lowerHexInt (cast (byteBufAt buf (p + 3)))
+                     , lowerHexInt (cast (byteBufAt buf (p + 4)))
+                     , lowerHexInt (cast (byteBufAt buf (p + 5))) ) of
+                  (Found a, Found bb, Found cc, Found d) =>
+                    let n = ((a * 16 + bb) * 16 + cc) * 16 + d in
+                    if n == 0 then refuseAt revPath off' EscapedNul
+                    else if orB (n == 0x22) (n == 0x5C) then refuseAt revPath off' ShortEscapeWrittenLong
+                    else if inRange 0xD800 0xDFFF n then refuseAt revPath off' EscapedSurrogate
+                    else if n >= 0x20 then refuseAt revPath off' EscapedPrintable
+                    else case stringifyEscape (chr n) of
+                      UnicodeEscape => go f (p + 6) (off' + 6) (p + 6) (pack [chr n] :: chunks1) below300
+                      _ => refuseAt revPath off' ShortEscapeWrittenLong
+                  _ => refuseAt revPath off' MalformedUnicodeEscape
+              else refuseAt revPath off' MalformedUnicodeEscape
+            else case shortEscapedByte l of
+              Found es => go f (p + 2) (off' + 2) (p + 2) (es :: chunks1) below300
+              Missing => refuseAt revPath off' UnknownEscape
+        else if b < 0x20 then refuseAt revPath off' UnescapedCharacter
+        -- Validated UTF-8 lead byte (>= 0x80): code point < U+0300 iff 2-byte lead < 0xCC (0xCC 0x80 = U+0300)
+        else if b < 0xE0 then go f (p + 2) (S off') runStart chunks (andB below300 (b < 0xCC))
+        else if b < 0xF0 then go f (p + 3) (S off') runStart chunks False
+        else go f (p + 4) (S off') runStart chunks False
+
+strictBufInteger : ByteBuf -> Int -> List JsonSegment -> Int -> Nat -> Strict Integer
+strictBufInteger buf len revPath startPos startOff =
+  if startPos < len && byteBufAt buf startPos == 0x2D
+    then digits True (startPos + 1) (S startOff)
+    else digits False startPos startOff
+  where
+    finish : Bool -> Integer -> Int -> Nat -> Strict Integer
+    finish negative magnitude pos off =
+      if pos < len then
+        let b = byteBufAt buf pos in
+        if b == 0x2E then refuseAt revPath off Fraction
+        else if b == 0x65 || b == 0x45 then refuseAt revPath off Exponent
+        else if andB negative (magnitude == 0) then refuseAt revPath startOff NegativeZero
+        else if magnitude > maxSafeInteger then refuseAt revPath startOff OutsideSafeRange
+        else Took (if negative then negate magnitude else magnitude) pos off
+      else
+        if andB negative (magnitude == 0) then refuseAt revPath startOff NegativeZero
+        else if magnitude > maxSafeInteger then refuseAt revPath startOff OutsideSafeRange
+        else Took (if negative then negate magnitude else magnitude) pos off
+    more : Nat -> Bool -> Nat -> Integer -> Int -> Nat -> Strict Integer
+    more Z negative _ magnitude pos off = finish negative magnitude pos off
+    more (S f) negative count magnitude pos off =
+      if pos < len then
+        let b = byteBufAt buf pos in
+        if isDigitByte b
+          then (if count >= 16 then refuseAt revPath startOff OutsideSafeRange
+                else more f negative (S count) (magnitude * 10 + cast (b - 48)) (pos + 1) (S off))
+          else finish negative magnitude pos off
+      else finish negative magnitude pos off
+    digits : Bool -> Int -> Nat -> Strict Integer
+    digits negative pos off =
+      if pos >= len then refuseAt revPath off EndWhereValueDue
+      else
+        let b = byteBufAt buf pos in
+        if b == 0x30 then
+          if pos + 1 < len && isDigitByte (byteBufAt buf (pos + 1))
+            then refuseAt revPath startOff LeadingZero
+            else finish negative 0 (pos + 1) (S off)
+        else if isDigitByte b then
+          more (cast {to = Nat} (len - pos)) negative 1 (cast (b - 48)) (pos + 1) (S off)
+        else refuseAt revPath startOff NotAValue
 
 mutual
-  ||| A value with nothing around it. The fuel bounds the calls on any path: every second call consumes a code point.
-  strictValue : Nat -> List JsonSegment -> List Char -> Nat -> Strict Json
-  strictValue Z revPath _ off = refuseAt revPath off NestedTooDeeply
-  strictValue (S f) revPath input off = case input of
-    [] => refuseAt revPath off EndWhereValueDue
-    ('{' :: '}' :: rest) => Took (JObject []) rest (off + 2)
-    ('{' :: rest) => strictMembers f revPath rest (S off) []
-    ('[' :: ']' :: rest) => Took (JArray []) rest (off + 2)
-    ('[' :: rest) => strictElements f revPath rest (S off) [] 0
-    ('"' :: rest) => case strictString revPath rest (S off) of
-      Took s r o => Took (JString s) r o
-      Refuse p m => Refuse p m
-    ('t' :: 'r' :: 'u' :: 'e' :: rest) => boolean True rest (off + 4)
-    ('f' :: 'a' :: 'l' :: 's' :: 'e' :: rest) => boolean False rest (off + 5)
-    cs => case strictInteger revPath cs off of
-      Took n r o => Took (JInt n) r o
-      Refuse p m => Refuse p m
-    where
-      boolean : Bool -> List Char -> Nat -> Strict Json
-      boolean b rest o = case rest of
-        (c :: _) => if wordChar c then refuseAt revPath off NotAValue else Took (JBool b) rest o
-        [] => Took (JBool b) rest o
-
-  strictElements : Nat -> List JsonSegment -> List Char -> Nat -> List Json -> Nat -> Strict Json
-  strictElements Z revPath _ off _ _ = refuseAt revPath off NestedTooDeeply
-  strictElements (S f) revPath input off acc i = case input of
-    (']' :: _) => refuseAt revPath off CommaBeforeBracket
-    (c :: _) =>
-      if isJsonWhitespace c then refuseAt revPath off WhitespaceInArray
-      else case strictValue f (AtIndex i :: revPath) input off of
+  strictBufValue : ByteBuf -> Int -> Nat -> List JsonSegment -> Int -> Nat -> Strict Json
+  strictBufValue _ _ Z revPath _ off = refuseAt revPath off NestedTooDeeply
+  strictBufValue buf len (S f) revPath pos off =
+    if pos >= len then refuseAt revPath off EndWhereValueDue
+    else case byteBufAt buf pos of
+      0x7B =>
+        if pos + 1 < len && byteBufAt buf (pos + 1) == 0x7D
+          then Took (JObject []) (pos + 2) (off + 2)
+          else strictBufMembers buf len f revPath (pos + 1) (S off) []
+      0x5B =>
+        if pos + 1 < len && byteBufAt buf (pos + 1) == 0x5D
+          then Took (JArray []) (pos + 2) (off + 2)
+          else strictBufElements buf len f revPath (pos + 1) (S off) [] 0
+      0x22 => strictBufString buf len revPath (pos + 1) (S off)
+      0x74 =>
+        if pos + 3 < len && byteBufAt buf (pos + 1) == 0x72 && byteBufAt buf (pos + 2) == 0x75 && byteBufAt buf (pos + 3) == 0x65
+          then boolean True (pos + 4) (off + 4)
+          else refuseAt revPath off NotAValue
+      0x66 =>
+        if pos + 4 < len && byteBufAt buf (pos + 1) == 0x61 && byteBufAt buf (pos + 2) == 0x6C && byteBufAt buf (pos + 3) == 0x73 && byteBufAt buf (pos + 4) == 0x65
+          then boolean False (pos + 5) (off + 5)
+          else refuseAt revPath off NotAValue
+      _ => case strictBufInteger buf len revPath pos off of
+        Took n p o => Took (JInt n) p o
         Refuse p m => Refuse p m
-        Took v (',' :: r) o => strictElements f revPath r (S o) (v :: acc) (S i)
-        Took v (']' :: r) o => Took (JArray (reverse (v :: acc))) r (S o)
-        Took _ _ o => refuseAt revPath o NotCommaOrBracket
-    [] => refuseAt revPath off EndInsideArray
+    where
+      boolean : Bool -> Int -> Nat -> Strict Json
+      boolean b p o =
+        if p < len && wordByte (byteBufAt buf p)
+          then refuseAt revPath off NotAValue
+          else Took (JBool b) p o
 
-  ||| Members, each name strictly after the one before it (the head of the members read) in code point order, so
-  ||| sorted and distinct; the order is checked before anything after the name.
-  strictMembers : Nat -> List JsonSegment -> List Char -> Nat -> List JsonMember -> Strict Json
-  strictMembers Z revPath _ off _ = refuseAt revPath off NestedTooDeeply
-  strictMembers (S f) revPath ('"' :: input) off acc = case strictString revPath input (S off) of
-    Refuse p m => Refuse p m
-    Took k rest o =>
-      if (case acc of { ((p, _) :: _) => compareNames k p /= GT; [] => False })
-        then refuseAt (AtKey k :: revPath) off MemberOutOfOrder
-        else case rest of
-          (':' :: r) => case strictValue f (AtKey k :: revPath) r (S o) of
-            Refuse p m => Refuse p m
-            Took v (',' :: r2) o2 => strictMembers f revPath r2 (S o2) ((k, v) :: acc)
-            Took v ('}' :: r2) o2 => Took (JObject (reverse ((k, v) :: acc))) r2 (S o2)
-            Took _ _ o2 => refuseAt revPath o2 NotCommaOrBrace
-          _ => refuseAt (AtKey k :: revPath) o NotColon
-  strictMembers (S f) revPath _ off _ = refuseAt revPath off NotMemberName
+  strictBufElements : ByteBuf -> Int -> Nat -> List JsonSegment -> Int -> Nat -> List Json -> Nat -> Strict Json
+  strictBufElements _ _ Z revPath _ off _ _ = refuseAt revPath off NestedTooDeeply
+  strictBufElements buf len (S f) revPath pos off acc i =
+    if pos >= len then refuseAt revPath off EndInsideArray
+    else
+      let b = byteBufAt buf pos in
+      if b == 0x5D then refuseAt revPath off CommaBeforeBracket
+      else if isWsByte b then refuseAt revPath off WhitespaceInArray
+      else case strictBufValue buf len f (AtIndex i :: revPath) pos off of
+        Refuse p m => Refuse p m
+        Took v p o =>
+          if p < len then
+            let d = byteBufAt buf p in
+            if d == 0x2C then strictBufElements buf len f revPath (p + 1) (S o) (v :: acc) (S i)
+            else if d == 0x5D then Took (JArray (reverse (v :: acc))) (p + 1) (S o)
+            else refuseAt revPath o NotCommaOrBracket
+          else refuseAt revPath o NotCommaOrBracket
+
+  strictBufMembers : ByteBuf -> Int -> Nat -> List JsonSegment -> Int -> Nat -> List JsonMember -> Strict Json
+  strictBufMembers _ _ Z revPath _ off _ = refuseAt revPath off NestedTooDeeply
+  strictBufMembers buf len (S f) revPath pos off acc =
+    if pos < len && byteBufAt buf pos == 0x22 then
+      case strictBufString buf len revPath (pos + 1) (S off) of
+        Refuse p m => Refuse p m
+        Took (JString k) p o =>
+          if (case acc of { ((prev, _) :: _) => compareNames k prev /= GT; [] => False })
+            then refuseAt (AtKey k :: revPath) off MemberOutOfOrder
+            else if p < len && byteBufAt buf p == 0x3A then
+              case strictBufValue buf len f (AtKey k :: revPath) (p + 1) (S o) of
+                Refuse pr m => Refuse pr m
+                Took v p2 o2 =>
+                  if p2 < len then
+                    let d = byteBufAt buf p2 in
+                    if d == 0x2C then strictBufMembers buf len f revPath (p2 + 1) (S o2) ((k, v) :: acc)
+                    else if d == 0x7D then Took (JObject (reverse ((k, v) :: acc))) (p2 + 1) (S o2)
+                    else refuseAt revPath o2 NotCommaOrBrace
+                  else refuseAt revPath o2 NotCommaOrBrace
+            else refuseAt (AtKey k :: revPath) o NotColon
+        Took _ _ o => refuseAt revPath o NotMemberName
+    else refuseAt revPath off NotMemberName
+
+||| Read the canonical text of one JSON value directly from an immutable `ByteBuf` (validating RFC 3629 UTF-8 first,
+||| then parsing in one pass over the flat buffer without allocating a whole-file `String` or `List Char`).
+export
+readCanonicalBuf : ByteBuf -> CanonicalRead
+readCanonicalBuf buf = case utf8ValidateBuf buf of
+  Left off => NotCanonical [] (IllFormedUtf8 off)
+  Right cpCount =>
+    let len = byteBufLen buf in
+    case strictBufValue buf len (2 * cpCount + 2) [] 0 0 of
+      Refuse p f => NotCanonical p f
+      Took v p o => if p == len then Canonical v else NotCanonical [] (NotCanonicalAt TextAfterValue o)
 
 ||| Read the canonical text of one JSON value from UTF-8 bytes, in one pass over its code points: every character
 ||| where canonical JSON has it, member names ascending, strings NFC; refused at the first node that is not, by its
@@ -474,11 +652,13 @@ readCanonical : Bytes -> CanonicalRead
 readCanonical bs = case utf8Decode bs of
   Utf8Invalid off => NotCanonical [] (IllFormedUtf8 off)
   Utf8Text s =>
-    let cs = unpack s in
-    case strictValue (2 * length cs + 2) [] cs 0 of
+    let raw = utf8Bv s
+        len = bvLen raw
+        buf = wrapImmutableBuffer raw len
+        cpCount = cast {to = Nat} (prim__strLength s) in
+    case strictBufValue buf len (2 * cpCount + 2) [] 0 0 of
       Refuse p f => NotCanonical p f
-      Took v [] _ => Canonical v
-      Took _ _ o => NotCanonical [] (NotCanonicalAt TextAfterValue o)
+      Took v p o => if p == len then Canonical v else NotCanonical [] (NotCanonicalAt TextAfterValue o)
 
 ------------------------------------------------------------------------------
 -- Reading values of a node

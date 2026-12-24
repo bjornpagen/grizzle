@@ -135,7 +135,7 @@ authorityObjects : {sch : CheckedSchema} -> (CatalogRender (rosterOf (envOf sch)
 authorityObjects cat roles views privileges =
   andThen (gatherAll principalObjects (principalPolicies views)) $ \per =>
   let objs = concat per
-      tables = nubTables [] (concatMap tableOf objs) in
+      tables = nubTables emptyMap (concatMap tableOf objs) in
   Done (map DbRlsEnable tables ++ usage (explicitUsage objs) objs ++ objs)
   where
     held : List (ClaimSpec (rosterOf (envOf sch)), DeclPath)
@@ -293,23 +293,24 @@ authorityObjects cat roles views privileges =
     tableOf : DbObject ev -> List QualIdent
     tableOf (DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ _ _)) = [t]
     tableOf _ = []
-    nubTables : List QualIdent -> List QualIdent -> List QualIdent
+    nubTables : TotalMap QualIdent () -> List QualIdent -> List QualIdent
     nubTables _ [] = []
     nubTables seen (t :: ts) =
-      if any (\u => u.schema == t.schema && u.name == t.name) seen then nubTables seen ts else t :: nubTables (t :: seen) ts
+      if memberMap t seen then nubTables seen ts else t :: nubTables (insertMap t () seen) ts
     -- The USAGE grants a principal's parameters, claims, touched columns and policies already state, each (schema, role) once.
-    explicitUsage : List (DbObject ev) -> List (SqlIdent, SqlIdent)
-    explicitUsage [] = []
-    explicitUsage (DbGrant _ (GrantUsage sch role) :: rest) = (sch, roleIdent role) :: explicitUsage rest
-    explicitUsage (_ :: rest) = explicitUsage rest
+    explicitUsage : List (DbObject ev) -> TotalMap (SqlIdent, SqlIdent) ()
+    explicitUsage = foldl (\m, o => case o of
+      DbGrant _ (GrantUsage sch role) => insertMap (sch, roleIdent role) () m
+      _ => m) emptyMap
     -- USAGE on a schema to exactly the roles holding a grant on one of its tables, once each (none already granted
     -- by a parameter, claim, column or policy type).
-    usage : List (SqlIdent, SqlIdent) -> List (DbObject ev) -> List (DbObject ev)
+    usage : TotalMap (SqlIdent, SqlIdent) () -> List (DbObject ev) -> List (DbObject ev)
     usage _ [] = []
     usage seen (DbGrant k g :: rest) = case grantOn g of
       Found (sch, role) =>
-        if any (\(a, b) => a == sch && b == roleIdent role) seen then usage seen rest
-        else DbGrant k (GrantUsage sch role) :: usage ((sch, roleIdent role) :: seen) rest
+        let key = (sch, roleIdent role) in
+        if memberMap key seen then usage seen rest
+        else DbGrant k (GrantUsage sch role) :: usage (insertMap key () seen) rest
       Missing => usage seen rest
       where
         grantOn : GrantObj k -> Lookup (SqlIdent, RoleRef k)

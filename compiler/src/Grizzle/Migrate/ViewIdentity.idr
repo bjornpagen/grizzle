@@ -86,9 +86,12 @@ destinations : List StoredObject -> List StoredObject -> Renames -> Either ViewF
 destinations old new rs = do
   olds <- byKey old
   news <- byKey new
-  let content = mapFromList (map (\o => (o.key, ())) (contentObjects old))
-  moves <- foldlM (renamed content olds) emptyMap (fst (renameUses rs old new))
-  Right (mapFromList [(o.key, if memberMap o.key content then contentDestination news o else if isReaderView o then readerDestination news o else destination moves news o.key)
+  moves <- case rs.relationRenames of
+    [] => Right emptyMap
+    _  => let content = mapFromList (map (\o => (o.key, ())) (contentObjects old)) in
+          foldlM (renamed content olds) emptyMap (fst (renameUses rs old new))
+  -- A view is always standalone (never attached), so it is content-addressed iff `ownContent o`.
+  Right (mapFromList [(o.key, if ownContent o then contentDestination news o else if isReaderView o then readerDestination news o else destination moves news o.key)
                      | o <- old, isView o])
   where
     -- A content-addressed view: kept under its unchanged definition, recreated under another, released when gone.

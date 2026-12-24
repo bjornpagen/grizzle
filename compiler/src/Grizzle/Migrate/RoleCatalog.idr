@@ -83,7 +83,7 @@ attach sc owner deps = case roleDeps deps of
                     else Left (MissingRole k)
 
 replaceUses : RoleTable -> DbObject ev -> Either RoleFault RoleTable
-replaceUses sc o = attach (forget (objKey o) sc) (objKey o) (objDeps o)
+replaceUses sc o = attach (forget (objKey o) sc) (objKey o) (objRoleDeps o)
 
 catalog : List StoredObject -> Either RoleFault RoleTable
 catalog objs = do
@@ -97,7 +97,7 @@ advanceRoles _ sc (Create obj _) = case obj of
   DbRole _ => do
     rs <- declare sc.names (storedOf obj)
     Right ({names := rs} sc)
-  _ => attach sc (objKey obj) (objDeps obj)
+  _ => attach sc (objKey obj) (objRoleDeps obj)
 advanceRoles destination sc (DropStored obj) = case obj.kind of
   KRole => if memberMap obj.key destination then Left (RetainedRoleDrop obj.key)
            else if memberMap obj.key sc.incoming then Left (RoleStillUsed obj.key)

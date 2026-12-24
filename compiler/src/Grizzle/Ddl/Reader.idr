@@ -462,7 +462,8 @@ bareViewObjects : RootName -> NonEmpty PsqlReader -> List BuiltEntry -> List (Db
 bareViewObjects root logins built =
   let singleLogins = filter isSingle (neToList logins)
       withReaders = concatMap (candidate singleLogins) built
-  in concatMap (emit withReaders) withReaders
+      counts = foldl (\m, (e, _) => insertWithMap (+) e.relation (the Nat 1) m) emptyMap withReaders
+  in concatMap (emit counts) withReaders
   where
     isSingle : PsqlReader -> Bool
     isSingle l = case l.principals of
@@ -474,14 +475,14 @@ bareViewObjects root logins built =
       [] => []
       (r :: rs) => [(e, MkNonEmpty r rs)]
 
-    uniqueName : List (BuiltEntry, NonEmpty (RoleRef PsqlLoginRole)) -> IdentName -> Bool
-    uniqueName allCands rel = case filter (\(e, _) => e.relation == rel) allCands of
-      [_] => True
+    uniqueName : TotalMap IdentName Nat -> IdentName -> Bool
+    uniqueName counts rel = case lookupMap rel counts of
+      Found 1 => True
       _ => False
 
-    emit : List (BuiltEntry, NonEmpty (RoleRef PsqlLoginRole)) -> (BuiltEntry, NonEmpty (RoleRef PsqlLoginRole)) -> List (DbObject ev)
-    emit allCands (e, readers) =
-      if not (uniqueName allCands e.relation) then []
+    emit : TotalMap IdentName Nat -> (BuiltEntry, NonEmpty (RoleRef PsqlLoginRole)) -> List (DbObject ev)
+    emit counts (e, readers) =
+      if not (uniqueName counts e.relation) then []
       else
         let viewName = spellIn (ReaderSchema root) (UserRelation e.relation)
             view = DbView (MkViewObj viewName ReaderBarrierView (ReaderOwns (roleRef (ownerObj root)) e.reach) e.viewQuery)
@@ -493,18 +494,27 @@ bareViewObjects root logins built =
 readColumns : {sch : CheckedSchema} -> (CatalogRender (rosterOf (envOf sch))) -> List (ReaderEntry sch) -> List (ReleasedEntry (rosterOf (envOf sch)))
            -> List (QualName, List SqlIdent)
 readColumns cat entries released =
-  foldl add [] (map (\e => (relationName e.relation, spelled (neToList e.columns))) entries
-                ++ concatMap (\e => map (\(q, as) => (q, spelled as)) e.read.reads) released)
+  let (revOrder, byRel) =
+        foldl add (the (List QualName) [], the (TotalMap QualName (TotalMap SqlIdent (), List SqlIdent)) emptyMap)
+          (map (\e => (relationName e.relation, spelled (neToList e.columns))) entries
+            ++ concatMap (\e => map (\(q, as) => (q, spelled as)) e.read.reads) released) in
+  concatMap (\q => case lookupMap q byRel of
+    Found (_, revCols) => [(q, reverse revCols)]
+    Missing => []) (reverse revOrder)
   where
     spelled : List (Attribute (rosterOf (envOf sch))) -> List SqlIdent
     spelled = map (catAttribute cat . attributeName)
-    union : List SqlIdent -> List SqlIdent -> List SqlIdent
-    union xs [] = xs
-    union xs (y :: ys) = if elem y xs then union xs ys else union (xs ++ [y]) ys
-    add : List (QualName, List SqlIdent) -> (QualName, List SqlIdent) -> List (QualName, List SqlIdent)
-    add acc (q, cols) = case findFirst (\(u, _) => u == q) acc of
-      Found _ => map (\(u, cs) => if u == q then (u, union cs cols) else (u, cs)) acc
-      Missing => acc ++ [(q, union [] cols)]
+    addCols : (TotalMap SqlIdent (), List SqlIdent) -> List SqlIdent -> (TotalMap SqlIdent (), List SqlIdent)
+    addCols acc [] = acc
+    addCols (seen, revCs) (y :: ys) =
+      if memberMap y seen then addCols (seen, revCs) ys
+      else addCols (insertMap y () seen, y :: revCs) ys
+    add : (List QualName, TotalMap QualName (TotalMap SqlIdent (), List SqlIdent))
+       -> (QualName, List SqlIdent)
+       -> (List QualName, TotalMap QualName (TotalMap SqlIdent (), List SqlIdent))
+    add (revOrd, m) (q, cols) = case lookupMap q m of
+      Found cur => (revOrd, insertMap q (addCols cur cols) m)
+      Missing => (q :: revOrd, insertMap q (addCols (emptyMap, []) cols) m)
 
 ||| The large-object revoke an installer can make take effect: the bootstrap superuser's REVOKE of PUBLIC's EXECUTE on
 ||| every large-object writer; none from a managed administrator, whose REVOKE on pg_catalog revokes nothing (WARNING
@@ -558,7 +568,9 @@ surfaceWith ax installer advice root cat logins entries imported released =
            ++ views)))))))
   where
     nubSelects : List (QualIdent, SqlIdent) -> List (QualIdent, SqlIdent)
-    nubSelects = foldl (\acc, x => if elem x acc then acc else acc ++ [x]) []
+    nubSelects xs = reverse (fst (foldl (\(acc, seen), x =>
+      if memberMap x seen then (acc, seen) else (x :: acc, insertMap x () seen))
+      (the (List (QualIdent, SqlIdent)) [], the (TotalMap (QualIdent, SqlIdent) ()) emptyMap) xs))
     -- A table's SELECT on the columns entries read and its FOR SELECT policy, both the reader owner's; the policy is
     -- named `psql__reader__policy` in the table's own namespace (no principal's policy is: their operations are the
     -- program operations, never `reader`).

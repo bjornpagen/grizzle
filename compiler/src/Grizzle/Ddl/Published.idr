@@ -306,20 +306,20 @@ granted = map (DbGrant k)
 -- A phase's objects deduplicated: USAGE once per (schema, role), column SELECT once per (table, column, role),
 -- and an RLS policy once per (table, policy name) when multiple publications share an underlying table.
 onceEach : List (DbObject ev) -> List (DbObject ev)
-onceEach = go [] [] []
+onceEach = go emptyMap emptyMap emptyMap
   where
-    go : List (SqlIdent, SqlIdent) -> List (QualIdent, SqlIdent, SqlIdent) -> List (QualIdent, SqlIdent)
+    go : TotalMap (SqlIdent, SqlIdent) () -> TotalMap (QualIdent, SqlIdent, SqlIdent) () -> TotalMap (QualIdent, SqlIdent) ()
       -> List (DbObject ev) -> List (DbObject ev)
     go _ _ _ [] = []
     go seenU seenS seenP (o@(DbGrant _ (GrantUsage s r)) :: rest) =
       let key = (s, roleIdent r) in
-      if elem key seenU then go seenU seenS seenP rest else o :: go (key :: seenU) seenS seenP rest
+      if memberMap key seenU then go seenU seenS seenP rest else o :: go (insertMap key () seenU) seenS seenP rest
     go seenU seenS seenP (o@(DbGrant _ (GrantSelect q c r)) :: rest) =
       let key = (q, c, roleIdent r) in
-      if elem key seenS then go seenU seenS seenP rest else o :: go seenU (key :: seenS) seenP rest
+      if memberMap key seenS then go seenU seenS seenP rest else o :: go seenU (insertMap key () seenS) seenP rest
     go seenU seenS seenP (o@(DbRlsPolicy (MkRlsPolicyObj n t _ _ _ _ _)) :: rest) =
       let key = (t, n) in
-      if elem key seenP then go seenU seenS seenP rest else o :: go seenU seenS (key :: seenP) rest
+      if memberMap key seenP then go seenU seenS seenP rest else o :: go seenU seenS (insertMap key () seenP) rest
     go seenU seenS seenP (o :: rest) = o :: go seenU seenS seenP rest
 
 -- The publisher role's FOR SELECT RLS policy on a table a source view reads: <root>__publisher is NOBYPASSRLS, so

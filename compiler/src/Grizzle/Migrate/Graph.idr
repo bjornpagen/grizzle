@@ -106,6 +106,7 @@ contentIn sp n =
 ||| own name is a content name in that kind's space, or a publisher's source view in its published schema
 ||| (`PublishedSchema` / `PublishedSpace`, whose name hashes the publication definition; a consumer's barrier view in
 ||| `ImportsSchema` keeps its name across source-view updates and stays nominal so `ReplaceView` updates it in place).
+export
 ownContent : StoredObject -> Bool
 ownContent o =
   case (o.kind, o.key) of
@@ -197,8 +198,14 @@ sameObject a b =
   neToList a.statements == neToList b.statements
     && a.deps == b.deps && a.drop == b.drop && ownerKey a.owner == ownerKey b.owner
 
+isSortedByKey : List StoredObject -> Bool
+isSortedByKey (a :: rest@(b :: _)) = case compare a.key b.key of
+  GT => False
+  _ => isSortedByKey rest
+isSortedByKey _ = True
+
 keyed : List StoredObject -> List StoredObject
-keyed = sortBy (\a, b => compare a.key b.key)
+keyed os = if isSortedByKey os then os else sortBy (\a, b => compare a.key b.key) os
 
 ||| Keys appearing twice in a key-sorted list.
 twiceIn : List StoredObject -> List GraphFault
@@ -240,14 +247,16 @@ diffStored : (previous : List StoredObject) -> (nextRenamedBack : List StoredObj
 diffStored olds news =
   let oldCs = contentKeys olds
       newCs = contentKeys news
-      (oldN, oldC) = split oldCs (keyed olds)
-      (newN, newC) = split newCs (keyed news)
+      sortedOlds = keyed olds
+      sortedNews = keyed news
+      (oldN, oldC) = split oldCs sortedOlds
+      (newN, newC) = split newCs sortedNews
       newKeysN = mapFromList (map (\o => (o.key, ())) newN)
       newKeysC = mapFromList (map (\o => (o.key, ())) newC)
       crossed = map (\o => AddressingChanged o.key)
                     (filter (\o => memberMap o.key newKeysC) oldN ++ filter (\o => memberMap o.key newKeysN) oldC)
       (contentCs, contentFaults) = mergeContent oldC newC in
-  case twiceIn (keyed olds) ++ twiceIn (keyed news) ++ crossed ++ contentFaults of
+  case twiceIn sortedOlds ++ twiceIn sortedNews ++ crossed ++ contentFaults of
     [] => Diffed (mergeNominal oldN newN) contentCs
     (f :: fs) => Malformed (MkNonEmpty f fs)
 
@@ -361,6 +370,7 @@ byKey os = mapFromList (map (\o => (o.key, o)) os)
 export
 renameUses : Renames -> (previous : List StoredObject) -> (next : List StoredObject)
           -> (List (BindingUse RelationRename), List (BindingUse ColumnRename))
+renameUses (MkRenames [] []) _ _ = ([], [])
 renameUses rs olds news =
   let ob = byKey olds
       nb = byKey news

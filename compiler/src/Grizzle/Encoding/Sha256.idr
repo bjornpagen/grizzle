@@ -4,6 +4,7 @@ module Grizzle.Encoding.Sha256
 
 import Data.List
 import Data.Bits
+import Data.Buffer
 import Data.Nat
 import Data.Vect
 import Grizzle.Base.Prelude
@@ -47,137 +48,130 @@ export
 Ord Digest where
   compare = compareDigest
 
-rotr : Bits32 -> Bits32 -> Bits32
-rotr x n = prim__shr_Bits32 x n .|. prim__shl_Bits32 x (32 - n)
+%foreign "scheme:(lambda (_) (let ((out (make-bytevector 32))) (bytevector-u32-set! out 0 #x6a09e667 (endianness big)) (bytevector-u32-set! out 4 #xbb67ae85 (endianness big)) (bytevector-u32-set! out 8 #x3c6ef372 (endianness big)) (bytevector-u32-set! out 12 #xa54ff53a (endianness big)) (bytevector-u32-set! out 16 #x510e527f (endianness big)) (bytevector-u32-set! out 20 #x9b05688c (endianness big)) (bytevector-u32-set! out 24 #x1f83d9ab (endianness big)) (bytevector-u32-set! out 28 #x5be0cd19 (endianness big)) out))"
+prim__sha256IV : Int -> Buffer
 
-shr : Bits32 -> Bits32 -> Bits32
-shr x n = prim__shr_Bits32 x n
+-- Unboxed-fixnum FIPS 180-4 SHA-256 64-byte block compression (64-bit Chez fixnums hold 60 magnitude bits, so all
+-- 32-bit words and up-to-5-way additions stay unboxed with zero per-round allocation; returns a fresh 32-byte state).
+%foreign "scheme:(lambda (st w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15) (let* ((K '#(#x428a2f98 #x71374491 #xb5c0fbcf #xe9b5dba5 #x3956c25b #x59f111f1 #x923f82a4 #xab1c5ed5 #xd807aa98 #x12835b01 #x243185be #x550c7dc3 #x72be5d74 #x80deb1fe #x9bdc06a7 #xc19bf174 #xe49b69c1 #xefbe4786 #x0fc19dc6 #x240ca1cc #x2de92c6f #x4a7484aa #x5cb0a9dc #x76f988da #x983e5152 #xa831c66d #xb00327c8 #xbf597fc7 #xc6e00bf3 #xd5a79147 #x06ca6351 #x14292967 #x27b70a85 #x2e1b2138 #x4d2c6dfc #x53380d13 #x650a7354 #x766a0abb #x81c2c92e #x92722c85 #xa2bfe8a1 #xa81a664b #xc24b8b70 #xc76c51a3 #xd192e819 #xd6990624 #xf40e3585 #x106aa070 #x19a4c116 #x1e376c08 #x2748774c #x34b0bcb5 #x391c0cb3 #x4ed8aa4a #x5b9cca4f #x682e6ff3 #x748f82ee #x78a5636f #x84c87814 #x8cc70208 #x90befffa #xa4506ceb #xbef9a3f7 #xc67178f2)) (w (make-fxvector 64 0)) (M #xffffffff) (h0 (bytevector-u32-ref st 0 (endianness big))) (h1 (bytevector-u32-ref st 4 (endianness big))) (h2 (bytevector-u32-ref st 8 (endianness big))) (h3 (bytevector-u32-ref st 12 (endianness big))) (h4 (bytevector-u32-ref st 16 (endianness big))) (h5 (bytevector-u32-ref st 20 (endianness big))) (h6 (bytevector-u32-ref st 24 (endianness big))) (h7 (bytevector-u32-ref st 28 (endianness big)))) (fxvector-set! w 0 w0) (fxvector-set! w 1 w1) (fxvector-set! w 2 w2) (fxvector-set! w 3 w3) (fxvector-set! w 4 w4) (fxvector-set! w 5 w5) (fxvector-set! w 6 w6) (fxvector-set! w 7 w7) (fxvector-set! w 8 w8) (fxvector-set! w 9 w9) (fxvector-set! w 10 w10) (fxvector-set! w 11 w11) (fxvector-set! w 12 w12) (fxvector-set! w 13 w13) (fxvector-set! w 14 w14) (fxvector-set! w 15 w15) (let sched ((i 16)) (when (fx< i 64) (let* ((x1 (fxvector-ref w (fx- i 15))) (s0 (fxlogxor (fxlogior (fxsrl x1 7) (fxsll (fxlogand x1 #x7f) 25)) (fxlogior (fxsrl x1 18) (fxsll (fxlogand x1 #x3ffff) 14)) (fxsrl x1 3))) (x2 (fxvector-ref w (fx- i 2))) (s1 (fxlogxor (fxlogior (fxsrl x2 17) (fxsll (fxlogand x2 #x1ffff) 15)) (fxlogior (fxsrl x2 19) (fxsll (fxlogand x2 #x7ffff) 13)) (fxsrl x2 10)))) (fxvector-set! w i (fxlogand (fx+ (fxvector-ref w (fx- i 16)) s0 (fxvector-ref w (fx- i 7)) s1) M))) (sched (fx+ i 1)))) (let round ((i 0) (a h0) (b h1) (c h2) (d h3) (e h4) (f h5) (g h6) (h h7)) (if (fx= i 64) (let ((out (make-bytevector 32))) (bytevector-u32-set! out 0 (fxlogand (fx+ h0 a) M) (endianness big)) (bytevector-u32-set! out 4 (fxlogand (fx+ h1 b) M) (endianness big)) (bytevector-u32-set! out 8 (fxlogand (fx+ h2 c) M) (endianness big)) (bytevector-u32-set! out 12 (fxlogand (fx+ h3 d) M) (endianness big)) (bytevector-u32-set! out 16 (fxlogand (fx+ h4 e) M) (endianness big)) (bytevector-u32-set! out 20 (fxlogand (fx+ h5 f) M) (endianness big)) (bytevector-u32-set! out 24 (fxlogand (fx+ h6 g) M) (endianness big)) (bytevector-u32-set! out 28 (fxlogand (fx+ h7 h) M) (endianness big)) out) (let* ((S1 (fxlogxor (fxlogior (fxsrl e 6) (fxsll (fxlogand e #x3f) 26)) (fxlogior (fxsrl e 11) (fxsll (fxlogand e #x7ff) 21)) (fxlogior (fxsrl e 25) (fxsll (fxlogand e #x1ffffff) 7)))) (ch (fxlogxor (fxlogand e f) (fxlogand (fxlogand (fxlognot e) M) g))) (t1 (fxlogand (fx+ h S1 ch (vector-ref K i) (fxvector-ref w i)) M)) (S0 (fxlogxor (fxlogior (fxsrl a 2) (fxsll (fxlogand a #x3) 30)) (fxlogior (fxsrl a 13) (fxsll (fxlogand a #x1fff) 19)) (fxlogior (fxsrl a 22) (fxsll (fxlogand a #x3fffff) 10)))) (maj (fxlogxor (fxlogand a b) (fxlogand a c) (fxlogand b c))) (t2 (fxlogand (fx+ S0 maj) M))) (round (fx+ i 1) (fxlogand (fx+ t1 t2) M) a b c (fxlogand (fx+ d t1) M) e f g))))))"
+prim__sha256Compress : Buffer -> Bits32 -> Bits32 -> Bits32 -> Bits32 -> Bits32 -> Bits32 -> Bits32 -> Bits32 -> Bits32 -> Bits32 -> Bits32 -> Bits32 -> Bits32 -> Bits32 -> Bits32 -> Bits32 -> Buffer
 
-bigSigma0 : Bits32 -> Bits32
-bigSigma0 x = rotr x 2 `xor` rotr x 13 `xor` rotr x 22
+%foreign "scheme:(lambda (bv off) (bytevector-u32-ref bv off (endianness big)))"
+prim__u32BE : Buffer -> Int -> Bits32
 
-bigSigma1 : Bits32 -> Bits32
-bigSigma1 x = rotr x 6 `xor` rotr x 11 `xor` rotr x 25
-
-smallSigma0 : Bits32 -> Bits32
-smallSigma0 x = rotr x 7 `xor` rotr x 18 `xor` shr x 3
-
-smallSigma1 : Bits32 -> Bits32
-smallSigma1 x = rotr x 17 `xor` rotr x 19 `xor` shr x 10
-
-choose : Bits32 -> Bits32 -> Bits32 -> Bits32
-choose x y z = (x .&. y) `xor` (complement x .&. z)
-
-majority : Bits32 -> Bits32 -> Bits32 -> Bits32
-majority x y z = (x .&. y) `xor` (x .&. z) `xor` (y .&. z)
-
-||| The round constants: the first 32 bits of the fractional parts of the cube roots of the first 64 primes.
-roundConstants : List Bits32
-roundConstants =
-  [ 0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5
-  , 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174
-  , 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da
-  , 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967
-  , 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85
-  , 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070
-  , 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3
-  , 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
-  ]
-
-||| The initial hash value: the first 32 bits of the fractional parts of the square roots of the first 8 primes.
-initial : Digest
-initial = MkDigest 0x6a09e667 0xbb67ae85 0x3c6ef372 0xa54ff53a 0x510e527f 0x9b05688c 0x1f83d9ab 0x5be0cd19
-
-||| The 16 words of the message schedule the next rounds read: w0 is the current round's word.
-record Window where
-  constructor MkWindow
-  w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13, w14, w15 : Bits32
-
-||| The window one round on: the schedule's next word, from the 16 before it, enters at the end.
-slide : Window -> Window
-slide (MkWindow w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15) =
-  MkWindow w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15
-    (smallSigma1 w14 + w9 + smallSigma0 w1 + w0)
-
-||| The 64 rounds over a block's schedule.
-rounds : List Bits32 -> Window -> Digest -> Digest
-rounds [] _ v = v
-rounds (k :: ks) w (MkDigest a b c d e f g h) =
-  let t1 = h + bigSigma1 e + choose e f g + k + w0 w
-      t2 = bigSigma0 a + majority a b c
-   in rounds ks (slide w) (MkDigest (t1 + t2) a b c (d + t1) e f g)
-
-||| One block's compression: the rounds, added to the hash value.
-compress : Digest -> Window -> Digest
-compress hv@(MkDigest a b c d e f g h) block =
-  let MkDigest a' b' c' d' e' f' g' h' = rounds roundConstants block hv
-   in MkDigest (a + a') (b + b') (c + c') (d + d') (e + e') (f + f') (g + g') (h + h')
+digestFromBv : Buffer -> Digest
+digestFromBv out =
+  MkDigest (prim__u32BE out 0) (prim__u32BE out 4) (prim__u32BE out 8) (prim__u32BE out 12)
+           (prim__u32BE out 16) (prim__u32BE out 20) (prim__u32BE out 24) (prim__u32BE out 28)
 
 word : Bits8 -> Bits8 -> Bits8 -> Bits8 -> Bits32
 word a b c d = shiftL (cast a) 24 .|. shiftL (cast b) 16 .|. shiftL (cast c) 8 .|. cast d
 
-||| A word entering the window at its end.
-shiftIn : Window -> Bits32 -> Window
-shiftIn (MkWindow _ w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15) x =
-  MkWindow w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 x
+takeWordPad : List Bits8 -> (Bits32, List Bits8)
+takeWordPad (a :: b :: c :: d :: rest) = (word a b c d, rest)
+takeWordPad [a, b, c] = (word a b c 0, [])
+takeWordPad [a, b] = (word a b 0 0, [])
+takeWordPad [a] = (word a 0 0 0, [])
+takeWordPad [] = (0, [])
 
-emptyWindow : Window
-emptyWindow = MkWindow 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
-
-||| Sixteen big-endian words of a block of exactly 64 bytes, read into the window one at a time.
-blockWindow : Vect 64 Bits8 -> Window
-blockWindow = go 16 emptyWindow
+hashList : List Bits8 -> Digest
+hashList xs0 =
+  let totalLen = length xs0
+      totalBits : Bits64 = cast totalLen * 8
+      hiLen : Bits32 = cast (shiftR totalBits 32)
+      loLen : Bits32 = cast (totalBits .&. 0xFFFFFFFF) in
+  go (S totalLen) (prim__sha256IV 0) xs0 hiLen loLen
   where
-    go : (k : Nat) -> Window -> Vect (k * 4) Bits8 -> Window
-    go Z w [] = w
-    go (S k) w (a :: b :: c :: d :: rest) = go k (shiftIn w (word a b c d)) rest
+    takeFull : List Bits8 -> Maybe (Bits32, List Bits8)
+    takeFull (a :: b :: c :: d :: rest) = Just (word a b c d, rest)
+    takeFull _ = Nothing
 
-||| The padding after a message's last partial block (0x80, zeros to 56 mod 64, the length in bits as 64 bits
-||| big-endian), given the message's length in bytes: the partial block and the padding make one or two blocks.
-padding : Bits64 -> List Bits8
-padding byteCount =
-  let used = cast {to = Nat} (byteCount `mod` 64)
-      zeros = if used < 56 then minus 55 used else minus 119 used
-      bits = byteCount * 8
-   in 0x80 :: replicate zeros 0 ++ map (\i => cast (prim__shr_Bits64 bits (56 - 8 * i))) [0, 1, 2, 3, 4, 5, 6, 7]
+    finishShort : Buffer -> List Bits8 -> Bits32 -> Bits32 -> Digest
+    finishShort st tailBytes hiLen loLen =
+      let (w0, r0) = takeWordPad tailBytes
+          (w1, r1) = takeWordPad r0
+          (w2, r2) = takeWordPad r1
+          (w3, r3) = takeWordPad r2
+          (w4, r4) = takeWordPad r3
+          (w5, r5) = takeWordPad r4
+          (w6, r6) = takeWordPad r5
+          (w7, r7) = takeWordPad r6
+          (w8, r8) = takeWordPad r7
+          (w9, r9) = takeWordPad r8
+          (w10, r10) = takeWordPad r9
+          (w11, r11) = takeWordPad r10
+          (w12, r12) = takeWordPad r11
+          (w13, _) = takeWordPad r12 in
+      digestFromBv (prim__sha256Compress st w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 hiLen loLen)
 
-||| The bytes of the current block so far (reversed) and the room left in it: the bytes and the room after one more
-||| make 64, so a block completes exactly when its 64th byte arrives.
-data Pending : Type where
-  MkPending : {0 n : Nat} -> (free : Nat) -> (0 fits : plus n (S free) = 64) -> Vect n Bits8 -> Pending
+    finishLong : Buffer -> List Bits8 -> Bits32 -> Bits32 -> Digest
+    finishLong st tailBytes hiLen loLen =
+      let (w0, r0) = takeWordPad tailBytes
+          (w1, r1) = takeWordPad r0
+          (w2, r2) = takeWordPad r1
+          (w3, r3) = takeWordPad r2
+          (w4, r4) = takeWordPad r3
+          (w5, r5) = takeWordPad r4
+          (w6, r6) = takeWordPad r5
+          (w7, r7) = takeWordPad r6
+          (w8, r8) = takeWordPad r7
+          (w9, r9) = takeWordPad r8
+          (w10, r10) = takeWordPad r9
+          (w11, r11) = takeWordPad r10
+          (w12, r12) = takeWordPad r11
+          (w13, r13) = takeWordPad r12
+          (w14, r14) = takeWordPad r13
+          (w15, _) = takeWordPad r14
+          st1 = prim__sha256Compress st w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 in
+      digestFromBv (prim__sha256Compress st1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 hiLen loLen)
 
-||| SHA-256's running state: the hash value after the whole blocks so far, the current block's bytes, and the length
-||| so far.
-record Hashing where
-  constructor MkHashing
-  hashValue : Digest
-  pending : Pending
-  byteCount : Bits64
+    finishTail : Buffer -> List Bits8 -> Bits32 -> Bits32 -> Digest
+    finishTail st rem hiLen loLen =
+      let with80 = rem ++ [0x80] in
+      if length rem < 56
+        then finishShort st with80 hiLen loLen
+        else finishLong st with80 hiLen loLen
 
-start : Hashing
-start = MkHashing initial (MkPending 63 Refl []) 0
-
-||| One byte more: the block it completes compressed, or the block it extends.
-push : Bits8 -> Digest -> Pending -> (Digest, Pending)
-push b hv (MkPending {n} Z fits v) =
-  let full : Vect 64 Bits8 = rewrite sym (trans (plusCommutative 1 n) fits) in b :: v
-   in (compress hv (blockWindow (reverse full)), MkPending 63 Refl [])
-push b hv (MkPending {n} (S f) fits v) = (hv, MkPending f (trans (plusSuccRightSucc n (S f)) fits) (b :: v))
-
-||| Feed bytes: each block is compressed as soon as its 64th byte arrives.
-feed : List Bits8 -> Hashing -> Hashing
-feed [] st = st
-feed (b :: bs) (MkHashing hv part len) = let (hv', part') = push b hv part in feed bs (MkHashing hv' part' (len + 1))
-
-||| The digest: the padding fed after the message, which completes its last block (the padding is as long as makes
-||| the length a multiple of 64).
-finish : Hashing -> Digest
-finish st = hashValue (feed (padding st.byteCount) st)
+    go : Nat -> Buffer -> List Bits8 -> Bits32 -> Bits32 -> Digest
+    go Z st rem hiLen loLen = finishTail st rem hiLen loLen
+    go (S f) st rem hiLen loLen = case takeFull rem of
+      Nothing => finishTail st rem hiLen loLen
+      Just (w0, r0) => case takeFull r0 of
+        Nothing => finishTail st rem hiLen loLen
+        Just (w1, r1) => case takeFull r1 of
+          Nothing => finishTail st rem hiLen loLen
+          Just (w2, r2) => case takeFull r2 of
+            Nothing => finishTail st rem hiLen loLen
+            Just (w3, r3) => case takeFull r3 of
+              Nothing => finishTail st rem hiLen loLen
+              Just (w4, r4) => case takeFull r4 of
+                Nothing => finishTail st rem hiLen loLen
+                Just (w5, r5) => case takeFull r5 of
+                  Nothing => finishTail st rem hiLen loLen
+                  Just (w6, r6) => case takeFull r6 of
+                    Nothing => finishTail st rem hiLen loLen
+                    Just (w7, r7) => case takeFull r7 of
+                      Nothing => finishTail st rem hiLen loLen
+                      Just (w8, r8) => case takeFull r8 of
+                        Nothing => finishTail st rem hiLen loLen
+                        Just (w9, r9) => case takeFull r9 of
+                          Nothing => finishTail st rem hiLen loLen
+                          Just (w10, r10) => case takeFull r10 of
+                            Nothing => finishTail st rem hiLen loLen
+                            Just (w11, r11) => case takeFull r11 of
+                              Nothing => finishTail st rem hiLen loLen
+                              Just (w12, r12) => case takeFull r12 of
+                                Nothing => finishTail st rem hiLen loLen
+                                Just (w13, r13) => case takeFull r13 of
+                                  Nothing => finishTail st rem hiLen loLen
+                                  Just (w14, r14) => case takeFull r14 of
+                                    Nothing => finishTail st rem hiLen loLen
+                                    Just (w15, r15) => go f (prim__sha256Compress st w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15) r15 hiLen loLen
 
 ||| The SHA-256 digest of bytes.
 export
 sha256 : Bytes -> Digest
-sha256 bs = finish (feed (bytesToList bs) start)
+sha256 bs = hashList (bytesToList bs)
 
 ||| The SHA-256 digest of a text's UTF-8 bytes.
 export
@@ -206,7 +200,7 @@ digestDomain s ok = MkDigestDomain s ok
 export
 sha256Domain : DigestDomain -> Bytes -> Digest
 sha256Domain (MkDigestDomain dom _) payload =
-  finish (feed (bytesToList payload) (feed [0] (feed (bytesToList (bytesFromUtf8 dom)) start)))
+  hashList (bytesToList (bytesFromUtf8 dom) ++ (0 :: bytesToList payload))
 
 ||| The digest's 32 bytes, most significant first.
 export

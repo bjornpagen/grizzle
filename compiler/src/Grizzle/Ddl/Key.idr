@@ -35,8 +35,21 @@ catalogName i = MkCatalogName (identText i)
 export
 readCatalogName : String -> Lookup CatalogName
 readCatalogName t =
-  if t /= "" && not (any (== '\0') (unpack t)) && utf8Length t <= cast pgMaxIdentifierBytes
-    then Found (MkCatalogName t) else Missing
+  let n = prim__strLength t in
+  if n == 0 then Missing
+  else if check (cast {to = Nat} n) 0 0 then Found (MkCatalogName t) else Missing
+  where
+    limit : Int
+    limit = cast pgMaxIdentifierBytes
+    check : Nat -> Int -> Int -> Bool
+    check Z _ bytes = bytes <= limit
+    check (S f) i bytes =
+      let cp = ord (strCharAt t i) in
+      if cp == 0 then False
+      else
+        let w : Int = if cp < 0x80 then 1 else if cp < 0x800 then 2 else if cp < 0x10000 then 3 else 4
+            bytes' = bytes + w in
+        if bytes' > limit then False else check f (i + 1) bytes'
 
 export
 catalogText : CatalogName -> String

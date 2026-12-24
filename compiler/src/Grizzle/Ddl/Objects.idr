@@ -829,18 +829,24 @@ schemaObjects cs cb render ip sp fills =
     -- the tables in their order, each table a fill fills created after every table its fill reads (a stored relation
     -- read over another's table): definitions are stratified, so a round always takes one, a stuck round the engine's bug
     fillsAfterReads : List TableObj -> Outcome (List TableObj)
-    fillsAfterReads ts = rounds (length ts) [] ts
+    fillsAfterReads ts =
+      let tableSet : TotalMap QualIdent ()
+          tableSet = foldl (\m, u => insertMap u.name () m) emptyMap ts
+          keyed = map (\t => (t, reads tableSet t)) ts in
+      rounds (length ts) emptyMap keyed
       where
-        reads : TableObj -> List QualIdent
-        reads t = case t.fill of
-          FilledBy rs _ => filter (\q => any (\u => u.name == q) ts) rs
+        reads : TotalMap QualIdent () -> TableObj -> List QualIdent
+        reads tset t = case t.fill of
+          FilledBy rs _ => filter (\q => memberMap q tset) rs
           Written => []
-        rounds : Nat -> List QualIdent -> List TableObj -> Outcome (List TableObj)
+        rounds : Nat -> TotalMap QualIdent () -> List (TableObj, List QualIdent) -> Outcome (List TableObj)
         rounds _ _ [] = Done []
         rounds Z _ _ = ice (FuelRanOut FuelDerivedDepth)
-        rounds (S k) done rest = case partition (\t => all (\q => elem q done) (reads t)) rest of
+        rounds (S k) done rest = case partition (\(_, rs) => all (\q => memberMap q done) rs) rest of
           ([], _) => ice (FuelRanOut FuelDerivedDepth)
-          (now, later) => mapOutcome (now ++) (rounds k (done ++ map (.name) now) later)
+          (now, later) =>
+            let done' = foldl (\m, (t, _) => insertMap t.name () m) done now in
+            mapOutcome (map fst now ++) (rounds k done' later)
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Clocks

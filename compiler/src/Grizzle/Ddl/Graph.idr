@@ -256,6 +256,33 @@ export
 objDeps : DbObject ev -> List ObjKey
 objDeps o = objectRefs (objRefs o)
 
+ownerRoleDeps : ViewOwner s -> List ObjKey
+ownerRoleDeps (PublisherOwns r _) = [roleKey (roleIdent r)]
+ownerRoleDeps (ImporterOwns r _)  = [roleKey (roleIdent r)]
+ownerRoleDeps (ReaderOwns r _)    = [roleKey (roleIdent r)]
+ownerRoleDeps InstallerOwns       = []
+ownerRoleDeps GateOwns            = []
+
+||| The role keys an object depends on (`filter isRole (objDeps o)`): read directly off the object's direct role
+||| fields in O(1) without walking statement ASTs (which never name roles).
+export
+objRoleDeps : DbObject ev -> List ObjKey
+objRoleDeps (DbMembership m) = [roleKey (roleIdent m.readRole), roleKey (roleIdent m.login)]
+objRoleDeps (DbView v) = ownerRoleDeps v.owner
+objRoleDeps (DbFunction f) =
+  (case fnSecurity f of { DefinerOwnedBy o _ => [roleKey o]; Invoker => [] })
+    ++ map roleKey (fnCallers f)
+objRoleDeps (DbWriteFunction w) = [roleKey (writeOwner w), roleKey (writeCaller w)]
+objRoleDeps (DbGrant _ g) = case grantKeyOf g of
+  ConnectKey r      => [RoleKey r]
+  UsageKey r _      => [RoleKey r]
+  ColumnKey r _ _ _ => [RoleKey r]
+  DeleteKey r _     => [RoleKey r]
+  LockShareKey r _  => [RoleKey r]
+  PublicRevokeKey _ => []
+objRoleDeps (DbRlsPolicy (MkRlsPolicyObj _ _ _ _ _ r _)) = [roleKey (roleIdent r)]
+objRoleDeps _ = []
+
 ||| The extensions the types the objects name live in, each once: what a migration installing these objects installs
 ||| first (Ddl.Alter InstallExtensions).
 export

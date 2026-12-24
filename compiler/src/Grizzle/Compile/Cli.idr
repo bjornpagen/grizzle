@@ -566,3 +566,12 @@ readRequest line = case readCanonical line of
   Canonical v => case request v of
     Ok r   => ReadRequest r
     Stop u => RequestUnreadable u
+
+||| Reads one request line directly from an immutable contiguous `ByteBuf` (the engine's stdin boundary).
+export
+readRequestBuf : ByteBuf -> RequestRead
+readRequestBuf line = case readCanonicalBuf line of
+  NotCanonical p f => RequestUnreadable (MkUnreadable NonCanonical p (jsonFaultText f))
+  Canonical v => case request v of
+    Ok r   => ReadRequest r
+    Stop u => RequestUnreadable u

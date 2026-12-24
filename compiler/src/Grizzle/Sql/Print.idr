@@ -477,28 +477,57 @@ hex4 n =
   , hexDigit ((n `div` 16) `mod` 16)
   , hexDigit (n `mod` 16) ]
 
+needsSqlEsc : Char -> Bool
+needsSqlEsc '\\' = True
+needsSqlEsc '\'' = True
+needsSqlEsc '\n' = True
+needsSqlEsc '\r' = True
+needsSqlEsc '\t' = True
+needsSqlEsc c =
+  let cp = ord c in
+  cp < 0x20 || cp == 0x7f || (cp >= 0x80 && cp <= 0x9f) || cp == 0x2028 || cp == 0x2029
+
+escCharLen : Char -> Nat
+escCharLen '\\' = 2
+escCharLen '\'' = 2
+escCharLen '\n' = 2
+escCharLen '\r' = 2
+escCharLen '\t' = 2
+escCharLen c =
+  let cp = ord c in
+  if cp < 0x20 || cp == 0x7f || (cp >= 0x80 && cp <= 0x9f) || cp == 0x2028 || cp == 0x2029 then 6 else 1
+
+-- Scan indices backward from `n - 1` down to `0`, coalescing maximal plain runs between special positions.
+foldRangesBack : Nat -> Int -> Int -> Int -> (Int -> Int -> a -> a) -> (Int -> Maybe (a -> a)) -> a -> a
+foldRangesBack Z _ _ runEnd emitRange _ acc = if runEnd > 0 then emitRange 0 runEnd acc else acc
+foldRangesBack (S f) n i runEnd emitRange special acc = case special i of
+  Just emitSpecial =>
+    let acc1 = if i + 1 < runEnd then emitRange (i + 1) runEnd acc else acc in
+    foldRangesBack f n (i - 1) i emitRange special (emitSpecial acc1)
+  Nothing => foldRangesBack f n (i - 1) runEnd emitRange special acc
+
+foldIdx : Nat -> Int -> (Int -> a -> a) -> a -> a
+foldIdx Z _ _ acc = acc
+foldIdx (S f) i step acc = foldIdx f (i + 1) step (step i acc)
+
 ||| A string constant whose meaning does not depend on standard_conforming_strings: E'…' with `\` escaped, `'`
 ||| doubled (never `\'`, which backslash_quote = off refuses), and C0/DEL/C1 control characters and Unicode line
 ||| separators (U+2028, U+2029) escaped as `\uXXXX` so emitted SQL stays single-line and free of raw controls.
 export
 printTextLiteral : String -> String
-printTextLiteral s = "E'" ++ pack (concatMap esc (unpack s)) ++ "'"
-  where
-    esc : Char -> List Char
-    esc '\\' = ['\\', '\\']
-    esc '\'' = ['\'', '\'']
-    esc '\n' = ['\\', 'n']
-    esc '\r' = ['\\', 'r']
-    esc '\t' = ['\\', 't']
-    esc c =
-      let cp = ord c in
-      if cp < 0x20 || cp == 0x7f || (cp >= 0x80 && cp <= 0x9f) || cp == 0x2028 || cp == 0x2029
-        then '\\' :: 'u' :: hex4 cp
-        else [c]
-
--- A character doubled where it stands in its own quotes.
-doubling : Char -> List Char -> List Char
-doubling q = concatMap (\c => if c == q then [c, c] else [c])
+printTextLiteral s =
+  let n = prim__strLength s
+      escCh = \c => case c of
+        '\\' => "\\\\"
+        '\'' => "''"
+        '\n' => "\\n"
+        '\r' => "\\r"
+        '\t' => "\\t"
+        _ => pack ('\\' :: 'u' :: hex4 (ord c))
+      emit = \lo, hi, acc => if lo == 0 && hi == n then s :: acc else prim__strSubstr lo (hi - lo) s :: acc
+      spec = \i => let c = strCharAt s i in if needsSqlEsc c then Just (escCh c ::) else Nothing in
+  if n == 0 then "E''"
+  else fastConcat ("E'" :: foldRangesBack (cast {to = Nat} n) n (n - 1) n emit spec ["'"])
 
 ||| A SQLSTATE's five characters: RAISE's ERRCODE and the contract's `sqlstate` (Emit's JSON packs them).
 export
@@ -537,139 +566,329 @@ conditionChars SqlLargeObjectStored = unpack "large_object_stored"
 conditionChars SqlGateRefused = unpack "gate_refused"
 conditionChars SqlLockShareExceeded = unpack "lock_share_exceeded"
 
--- The characters of statement text, before `acc` (declared here: a token of a body holds the body).
-chars : Sql -> List Char -> List Char
+-- Structural fold over `Sql` / `Tok` / `Esc` in plain mode (`False`) and inside `EscSql` (`True`), right-to-left.
+mutual
+  foldEsc : (Tok -> a -> a) -> (Tok -> a -> a) -> (Esc -> a -> a)
+         -> ((a -> a) -> a -> a) -> ((a -> a) -> a -> a) -> Esc -> a -> a
+  foldEsc onPlain onEsc onNonSql wrapSql onNested (EscSql inner) acc =
+    wrapSql (\rest => foldSql True onPlain onEsc onNonSql wrapSql onNested inner rest) acc
+  foldEsc _ _ onNonSql _ _ e acc = onNonSql e acc
 
--- The characters of a token.
-tokChars : Tok -> List Char
-tokChars (TKw k) = unpack (kwText k)
-tokChars (TPunct p) = case p of
-  PLParen => ['(']
-  PRParen => [')']
-  PLBracket => ['[']
-  PRBracket => [']']
-  PComma => [',']
-  PDot => ['.']
-  PDoubleColon => [':', ':']
-  PSemi => [';']
-  PStar => ['*']
-  PMinus => ['-']
-  PAssign => [':', '=']
-  PDollar => ['$']
-tokChars TSpace = [' ']
-tokChars TNewline = ['\n']
-tokChars TTab = ['\t']
-tokChars (TIdent i) = case identQuoting i of
-  Bare => unpack (identText i)
-  Quoted => '"' :: doubling '"' (unpack (identText i)) ++ ['"']
-tokChars (TOp op) = unpack (case op of
-  OpAnd => "AND"
-  OpOr => "OR"
-  OpEq => "="
-  OpNeq => "<>"
-  OpLt => "<"
-  OpLte => "<="
-  OpGt => ">"
-  OpGte => ">="
-  OpAdd => "+"
-  OpSub => "-"
-  OpMul => "*"
-  OpDiv => "/"
-  OpMod => "%"
-  OpPow => "^"
-  OpConcat => "||"
-  OpRegexMatch => "~"
-  OpContains => "@>"
-  OpContainedBy => "<@"
-  OpOverlaps => "&&"
-  OpStrictLeft => "<<"
-  OpStrictRight => ">>"
-  OpNotExtendRight => "&<"
-  OpNotExtendLeft => "&>"
-  OpAdjacent => "-|-"
-  OpInetSubEq => "<<="
-  OpInetSupEq => ">>="
-  OpTsMatch => "@@"
-  OpCosineDistance => "<=>"
-  OpVectorEq => "="
-  OpVectorNeq => "<>")
-tokChars (TAgg op) = unpack (case op of
-  AggSum => "sum"
-  AggAvg => "avg"
-  AggMin => "min"
-  AggMax => "max"
-  AggBoolAnd => "bool_and"
-  AggBoolOr => "bool_or"
-  AggArray => "array_agg")
-tokChars (TBuiltin b) = unpack (builtinTypeName b)
-tokChars (TCatalogFn f) = unpack (catalogFnName f)
-tokChars (TSettingName s) = unpack (settingName s)
-tokChars (TCondition s) = conditionChars s
-tokChars (TNat n) = unpack (show n)
-tokChars (TInteger n) = unpack (show n)
-tokChars (TDecimal u sc) =
-  let ds = unpack (show u)
-      padded = replicate (minus (S sc) (length ds)) '0' ++ ds
-      whole = take (minus (length padded) sc) padded
-      frac = drop (minus (length padded) sc) padded in
-  whole ++ '.' :: frac
-tokChars (TPlain p) = '\'' :: doubling '\'' (unpack (case p of
-  PlainState s => pack (sqlstateChars s)
-  PlainSetting s => settingName s
-  PlainMessage ArraysNotOneRow => "grizzle: a relation parameter's rows are not one array of whole rows"
-  PlainMessage WritesReadCommitted => "grizzle writes run under READ COMMITTED"
-  PlainMessage GateNotMet => "grizzle: the caller does not meet the program's gate"
-  PlainMessage ConnectNotGranted => "database CONNECT not granted"
-  PlainMessage ConnectStillHeld => "the login still holds CONNECT on the database"
-  PlainMessage ConnectGrantOptionRequired => "database CONNECT grant option required"
-  PlainMessage LockShareExceeded => "grizzle: the call's locks pass its transaction's share of the lock table"
-  PlainMessage MaintenanceFailed => "grizzle: a stored relation's maintenance failed"
-  PlainMessage BundleNull => "grizzle: a parameter bundle is null or holds a null parameter"
-  PlainUtc => "UTC"
-  PlainIsoYmd => "ISO, YMD"
-  PlainPostgres => "postgres"
-  PlainEmpty => ""
-  PlainConnect => "CONNECT"
-  PlainConnectGrantOption => "CONNECT WITH GRANT OPTION"
-  PlainMember => "MEMBER"
-  PlainMemberAdmin => "MEMBER WITH ADMIN OPTION"
-  PlainPgPrefix => "pg_"
-  PlainInformationSchema => "information_schema"
-  PlainPublic => "public"
-  PlainDepExtension => "e"
-  PlainDepInternal => "i"
-  PlainDepAuto => "a"
-  PlainKindIndex => "i"
-  PlainKindPartitionedIndex => "I"
-  PlainKindToast => "t"
-  PlainOn => "on"
-  PlainReadCommitted => "read committed"
-  PlainEmptyArray => "{}"
-  PlainReshapeNonEmptyCode => "GZ010")) ++ ['\'']
-tokChars (TEsc e) = unpack (printTextLiteral (case e of
-  EscText s => raw s
-  EscAscii t => pack (map character t)
-  EscBytes b => pack ('\\' :: 'x' :: concatMap hexByte (bytesToList b))
-  EscIdent i => identText i
-  EscSetting s => settingName s
-  EscAdvice a => printAdvice a
-  EscExtension x => kwText (extensionKw x)
-  EscState s => pack (sqlstateChars s)
-  EscRaiseMessage r => raiseMessage r
-  EscEmptyTableMsg q => "table \"" ++ identText q.schema ++ "\".\"" ++ identText q.name ++ "\" is not empty: empty-table reshape refused"
-  EscSql s => pack (chars s [])))
-  where
-    hexByte : Bits8 -> List Char
-    hexByte b = [hexDigit (cast b `div` 16), hexDigit (cast b `mod` 16)]
+  foldSql : Bool -> (Tok -> a -> a) -> (Tok -> a -> a) -> (Esc -> a -> a)
+         -> ((a -> a) -> a -> a) -> ((a -> a) -> a -> a) -> Sql -> a -> a
+  foldSql _ _ _ _ _ _ SEmpty acc = acc
+  foldSql False onPlain onEsc onNonSql wrapSql onNested (STok (TEsc e)) acc =
+    foldEsc onPlain onEsc onNonSql wrapSql onNested e acc
+  foldSql True onPlain onEsc onNonSql wrapSql onNested (STok (TEsc e)) acc =
+    onNested (\rest => foldEsc onPlain onEsc onNonSql wrapSql onNested e rest) acc
+  foldSql False onPlain _ _ _ _ (STok t) acc = onPlain t acc
+  foldSql True _ onEsc _ _ _ (STok t) acc = onEsc t acc
+  foldSql inEsc onPlain onEsc onNonSql wrapSql onNested (SCat x y) acc =
+    foldSql inEsc onPlain onEsc onNonSql wrapSql onNested x
+      (foldSql inEsc onPlain onEsc onNonSql wrapSql onNested y acc)
 
-chars SEmpty acc = acc
-chars (STok t) acc = tokChars t ++ acc
-chars (SCat a b) acc = chars a (chars b acc)
-
-||| A statement's text.
+||| A statement's text, rendered in forward-order chunks via `fastConcat` without unpacking to `List Char`, and with
+||| `EscSql` bodies escaped directly without allocating an intermediate body string.
 export
 render : Sql -> String
-render s = pack (chars s [])
+render root =
+  let escCh = \c => case c of
+        '\\' => "\\\\"
+        '\'' => "''"
+        '\n' => "\\n"
+        '\r' => "\\r"
+        '\t' => "\\t"
+        _ => pack ('\\' :: 'u' :: hex4 (ord c))
+      escapeSqlOnto = \s, acc =>
+        let n = prim__strLength s in
+        if n == 0 then acc
+        else
+          let emit = \lo, hi, a => if lo == 0 && hi == n then s :: a else prim__strSubstr lo (hi - lo) s :: a
+              spec = \i => let c = strCharAt s i in if needsSqlEsc c then Just (escCh c ::) else Nothing in
+          foldRangesBack (cast {to = Nat} n) n (n - 1) n emit spec acc
+      quoteDoubling = \q, qStr, qqStr, s =>
+        let n = prim__strLength s
+            emit = \lo, hi, a => if lo == 0 && hi == n then s :: a else prim__strSubstr lo (hi - lo) s :: a
+            spec = \i => if strCharAt s i == q then Just (qqStr ::) else Nothing in
+        fastConcat (qStr :: foldRangesBack (cast {to = Nat} n) n (n - 1) n emit spec [qStr])
+      stateText = \s => case s of
+        SqlForeignKeyViolation => "23503"
+        SqlUniqueViolation => "23505"
+        SqlCheckViolation => "23514"
+        SqlExclusionViolation => "23P01"
+        SqlInvalidParameterValue => "22023"
+        SqlInvalidRegularExpression => "2201B"
+        SqlReadCommittedRequired => "25Z01"
+        SqlFenceRefused => "GZ001"
+        SqlTransitionRefused => "GZ002"
+        SqlNoDataFound => "P0002"
+        SqlCardinalityViolation => "21000"
+        SqlLargeObjectStored => "GZ003"
+        SqlGateRefused => "GZ004"
+        SqlLockShareExceeded => "GZ005"
+      condText = \s => case s of
+        SqlForeignKeyViolation => "foreign_key_violation"
+        SqlUniqueViolation => "unique_violation"
+        SqlCheckViolation => "check_violation"
+        SqlExclusionViolation => "exclusion_violation"
+        SqlInvalidParameterValue => "invalid_parameter_value"
+        SqlInvalidRegularExpression => "invalid_regular_expression"
+        SqlReadCommittedRequired => "read_committed_required"
+        SqlFenceRefused => "fence_refused"
+        SqlTransitionRefused => "transition_refused"
+        SqlNoDataFound => "no_data_found"
+        SqlCardinalityViolation => "cardinality_violation"
+        SqlLargeObjectStored => "large_object_stored"
+        SqlGateRefused => "gate_refused"
+        SqlLockShareExceeded => "lock_share_exceeded"
+      punctText = \p => case p of
+        PLParen => "("
+        PRParen => ")"
+        PLBracket => "["
+        PRBracket => "]"
+        PComma => ","
+        PDot => "."
+        PDoubleColon => "::"
+        PSemi => ";"
+        PStar => "*"
+        PMinus => "-"
+        PAssign => ":="
+        PDollar => "$"
+      opText = \op => case op of
+        OpAnd => "AND"
+        OpOr => "OR"
+        OpEq => "="
+        OpNeq => "<>"
+        OpLt => "<"
+        OpLte => "<="
+        OpGt => ">"
+        OpGte => ">="
+        OpAdd => "+"
+        OpSub => "-"
+        OpMul => "*"
+        OpDiv => "/"
+        OpMod => "%"
+        OpPow => "^"
+        OpConcat => "||"
+        OpRegexMatch => "~"
+        OpContains => "@>"
+        OpContainedBy => "<@"
+        OpOverlaps => "&&"
+        OpStrictLeft => "<<"
+        OpStrictRight => ">>"
+        OpNotExtendRight => "&<"
+        OpNotExtendLeft => "&>"
+        OpAdjacent => "-|-"
+        OpInetSubEq => "<<="
+        OpInetSupEq => ">>="
+        OpTsMatch => "@@"
+        OpCosineDistance => "<=>"
+        OpVectorEq => "="
+        OpVectorNeq => "<>"
+      aggText = \op => case op of
+        AggSum => "sum"
+        AggAvg => "avg"
+        AggMin => "min"
+        AggMax => "max"
+        AggBoolAnd => "bool_and"
+        AggBoolOr => "bool_or"
+        AggArray => "array_agg"
+      plainInner = \p => case p of
+        PlainState s => stateText s
+        PlainSetting s => settingName s
+        PlainMessage ArraysNotOneRow => "grizzle: a relation parameter's rows are not one array of whole rows"
+        PlainMessage WritesReadCommitted => "grizzle writes run under READ COMMITTED"
+        PlainMessage GateNotMet => "grizzle: the caller does not meet the program's gate"
+        PlainMessage ConnectNotGranted => "database CONNECT not granted"
+        PlainMessage ConnectStillHeld => "the login still holds CONNECT on the database"
+        PlainMessage ConnectGrantOptionRequired => "database CONNECT grant option required"
+        PlainMessage LockShareExceeded => "grizzle: the call's locks pass its transaction's share of the lock table"
+        PlainMessage MaintenanceFailed => "grizzle: a stored relation's maintenance failed"
+        PlainMessage BundleNull => "grizzle: a parameter bundle is null or holds a null parameter"
+        PlainUtc => "UTC"
+        PlainIsoYmd => "ISO, YMD"
+        PlainPostgres => "postgres"
+        PlainEmpty => ""
+        PlainConnect => "CONNECT"
+        PlainConnectGrantOption => "CONNECT WITH GRANT OPTION"
+        PlainMember => "MEMBER"
+        PlainMemberAdmin => "MEMBER WITH ADMIN OPTION"
+        PlainPgPrefix => "pg_"
+        PlainInformationSchema => "information_schema"
+        PlainPublic => "public"
+        PlainDepExtension => "e"
+        PlainDepInternal => "i"
+        PlainDepAuto => "a"
+        PlainKindIndex => "i"
+        PlainKindPartitionedIndex => "I"
+        PlainKindToast => "t"
+        PlainOn => "on"
+        PlainReadCommitted => "read committed"
+        PlainEmptyArray => "{}"
+        PlainReshapeNonEmptyCode => "GZ010"
+      decimalText = \u, sc =>
+        let ds = show u
+            dlen = length ds
+            padded = if dlen < S sc then pack (replicate (minus (S sc) dlen) '0') ++ ds else ds
+            plen = length padded
+            splitPos = minus plen sc in
+        prim__strSubstr 0 (cast splitPos) padded ++ "." ++ prim__strSubstr (cast splitPos) (cast sc) padded
+      hexBytes = \b =>
+        pack ('\\' :: 'x' :: concatMap (\x => [hexDigit (cast x `div` 16), hexDigit (cast x `mod` 16)]) (bytesToList b))
+      identSql = \i => case identQuoting i of
+        Bare => identText i
+        Quoted => quoteDoubling '"' "\"" "\"\"" (identText i)
+      plainSql = \p => quoteDoubling '\'' "'" "''" (plainInner p)
+      onPlain = \t, acc => case t of
+        TKw k => kwText k :: acc
+        TPunct p => punctText p :: acc
+        TSpace => " " :: acc
+        TNewline => "\n" :: acc
+        TTab => "\t" :: acc
+        TIdent i => identSql i :: acc
+        TOp op => opText op :: acc
+        TAgg op => aggText op :: acc
+        TBuiltin b => builtinTypeName b :: acc
+        TCatalogFn f => catalogFnName f :: acc
+        TSettingName s => settingName s :: acc
+        TCondition s => condText s :: acc
+        TNat n => show n :: acc
+        TInteger n => show n :: acc
+        TDecimal u sc => decimalText u sc :: acc
+        TPlain p => plainSql p :: acc
+        TEsc _ => acc
+      onEsc = \t, acc => case t of
+        TKw k => kwText k :: acc
+        TPunct p => punctText p :: acc
+        TSpace => " " :: acc
+        TNewline => "\\n" :: acc
+        TTab => "\\t" :: acc
+        TIdent i => case identQuoting i of
+          Bare => identText i :: acc
+          Quoted => escapeSqlOnto (identSql i) acc
+        TOp op => opText op :: acc
+        TAgg op => aggText op :: acc
+        TBuiltin b => builtinTypeName b :: acc
+        TCatalogFn f => catalogFnName f :: acc
+        TSettingName s => settingName s :: acc
+        TCondition s => condText s :: acc
+        TNat n => show n :: acc
+        TInteger n => show n :: acc
+        TDecimal u sc => decimalText u sc :: acc
+        TPlain p => escapeSqlOnto (plainSql p) acc
+        TEsc _ => acc
+      onNonSql = \e, acc => case e of
+        EscSql _ => acc
+        EscText s => "E'" :: escapeSqlOnto (raw s) ("'" :: acc)
+        EscAscii t => "E'" :: escapeSqlOnto (pack (map character t)) ("'" :: acc)
+        EscBytes b => "E'" :: escapeSqlOnto (hexBytes b) ("'" :: acc)
+        EscIdent i => "E'" :: escapeSqlOnto (identText i) ("'" :: acc)
+        EscSetting s => "E'" :: escapeSqlOnto (settingName s) ("'" :: acc)
+        EscAdvice a => "E'" :: escapeSqlOnto (printAdvice a) ("'" :: acc)
+        EscExtension x => "E'" :: escapeSqlOnto (kwText (extensionKw x)) ("'" :: acc)
+        EscState s => "E'" :: stateText s :: "'" :: acc
+        EscRaiseMessage r => "E'" :: escapeSqlOnto (raiseMessage r) ("'" :: acc)
+        EscEmptyTableMsg q =>
+          "E'" :: escapeSqlOnto ("table \"" ++ identText q.schema ++ "\".\"" ++ identText q.name ++ "\" is not empty: empty-table reshape refused") ("'" :: acc)
+      wrapSql = \run, acc => "E'" :: run ("'" :: acc)
+      onNested = \run, acc => escapeSqlOnto (fastConcat (run [])) acc in
+  fastConcat (foldSql False onPlain onEsc onNonSql wrapSql onNested root [])
+
+-- Left-to-right short-circuiting budget fold over `Sql` / `Tok` / `Esc` (no rendered string allocation).
+spendLen : Nat -> Nat -> Lookup Nat
+spendLen rem need = if need > rem then Missing else Found (minus rem need)
+
+mutual
+  foldSqlBudget : Bool -> (Tok -> Nat -> Lookup Nat) -> (Tok -> Nat -> Lookup Nat)
+               -> (Esc -> Nat -> Lookup Nat) -> (Esc -> Nat -> Lookup Nat)
+               -> Nat -> Sql -> Lookup Nat
+  foldSqlBudget _ _ _ _ _ rem SEmpty = Found rem
+  foldSqlBudget False onPlain onEsc onNonSql onNested rem (STok (TEsc (EscSql inner))) =
+    case spendLen rem 3 of
+      Missing => Missing
+      Found rem1 => foldSqlBudget True onPlain onEsc onNonSql onNested rem1 inner
+  foldSqlBudget False _ _ onNonSql _ rem (STok (TEsc e)) = onNonSql e rem
+  foldSqlBudget True _ _ _ onNested rem (STok (TEsc e)) = onNested e rem
+  foldSqlBudget False onPlain _ _ _ rem (STok t) = onPlain t rem
+  foldSqlBudget True _ onEsc _ _ rem (STok t) = onEsc t rem
+  foldSqlBudget inEsc onPlain onEsc onNonSql onNested rem (SCat a b) =
+    case foldSqlBudget inEsc onPlain onEsc onNonSql onNested rem a of
+      Missing => Missing
+      Found rem' => foldSqlBudget inEsc onPlain onEsc onNonSql onNested rem' b
+
+||| Whether the total rendered character length of `ss` strictly exceeds `limit`, short-circuiting as soon as the
+||| threshold is crossed without allocating the rendered text.
+export
+sqlsLenExceeds : Nat -> List Sql -> Bool
+sqlsLenExceeds limit ss =
+  let escLen = \s =>
+        let n = prim__strLength s in
+        foldIdx (cast {to = Nat} n) 0 (\i, acc => acc + escCharLen (strCharAt s i)) (the Nat 0)
+      quoteLen = \q, s =>
+        let n = prim__strLength s in
+        the Nat 2 + foldIdx (cast {to = Nat} n) 0 (\i, acc => acc + (if strCharAt s i == q then the Nat 2 else the Nat 1)) (the Nat 0)
+      plainLen = \t => case t of
+        TKw k => length (kwText k)
+        TPunct p => case p of
+          PDoubleColon => 2
+          PAssign => 2
+          _ => 1
+        TSpace => 1
+        TNewline => 1
+        TTab => 1
+        TIdent i => case identQuoting i of
+          Bare => length (identText i)
+          Quoted => quoteLen '"' (identText i)
+        TOp op => case op of
+          OpEq => 1; OpLt => 1; OpGt => 1; OpAdd => 1; OpSub => 1; OpMul => 1; OpDiv => 1; OpMod => 1; OpPow => 1; OpRegexMatch => 1; OpVectorEq => 1
+          OpAnd => 3; OpAdjacent => 3; OpInetSubEq => 3; OpInetSupEq => 3; OpCosineDistance => 3
+          _ => 2
+        TAgg op => case op of
+          AggSum => 3; AggAvg => 3; AggMin => 3; AggMax => 3
+          AggBoolAnd => 8; AggBoolOr => 7; AggArray => 9
+        TBuiltin b => length (builtinTypeName b)
+        TCatalogFn f => length (catalogFnName f)
+        TSettingName s => length (settingName s)
+        TCondition s => length (conditionChars s)
+        TNat n => length (show n)
+        TInteger n => length (show n)
+        TDecimal u sc =>
+          let dlen = length (show u) in
+          1 + (if dlen < S sc then S sc else dlen)
+        TPlain p => length (render (STok (TPlain p)))
+        TEsc _ => 0
+      onPlain = \t, rem => spendLen rem (plainLen t)
+      onEsc = \t, rem => case t of
+        TNewline => spendLen rem 2
+        TTab => spendLen rem 2
+        TIdent i => case identQuoting i of
+          Bare => spendLen rem (length (identText i))
+          Quoted => spendLen rem (escLen (render (STok (TIdent i))))
+        TPlain p => spendLen rem (escLen (render (STok (TPlain p))))
+        _ => spendLen rem (plainLen t)
+      onNonSql = \e, rem => case e of
+        EscSql _ => Found rem
+        EscText s => spendLen rem (3 + escLen (raw s))
+        EscAscii t => spendLen rem (3 + escLen (pack (map character t)))
+        EscBytes b => spendLen rem (3 + 3 + 2 * byteLen b)
+        EscIdent i => spendLen rem (3 + escLen (identText i))
+        EscSetting s => spendLen rem (3 + escLen (settingName s))
+        EscAdvice a => spendLen rem (3 + escLen (printAdvice a))
+        EscExtension x => spendLen rem (3 + escLen (kwText (extensionKw x)))
+        EscState _ => spendLen rem 8
+        EscRaiseMessage r => spendLen rem (3 + escLen (raiseMessage r))
+        EscEmptyTableMsg q =>
+          spendLen rem (3 + escLen ("table \"" ++ identText q.schema ++ "\".\"" ++ identText q.name ++ "\" is not empty: empty-table reshape refused"))
+      onNested = \e, rem => spendLen rem (escLen (render (STok (TEsc e)))) in
+  go onPlain onEsc onNonSql onNested limit ss
+  where
+    go : (Tok -> Nat -> Lookup Nat) -> (Tok -> Nat -> Lookup Nat)
+      -> (Esc -> Nat -> Lookup Nat) -> (Esc -> Nat -> Lookup Nat)
+      -> Nat -> List Sql -> Bool
+    go _ _ _ _ _ [] = False
+    go op oe on onn rem (s :: rest) = case foldSqlBudget False op oe on onn rem s of
+      Missing => True
+      Found rem' => go op oe on onn rem' rest
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Building statement text

@@ -180,21 +180,28 @@ targetObjects : Target ev -> List (DbObject ev)
 targetObjects goal = go (sortBy (\a, b => compare (fst a) (fst b)) (map (\o => (objKey o, o)) goal.objects))
   where
     go : List (ObjKey, DbObject ev) -> List (DbObject ev)
-    go ((ka, a) :: (kb, b) :: rest) = if ka == kb then go ((ka, a) :: rest) else a :: go ((kb, b) :: rest)
-    go [(_, a)] = [a]
+    go (a :: b :: rest) = if fst a == fst b then go (a :: rest) else snd a :: go (b :: rest)
+    go [(_, o)] = [o]
     go [] = []
 
 ||| The keys under which the target states two objects that are not the same object (their stored forms differ in any
-||| member: Eq StoredObject). Compares stored forms only when two objects share a key.
+||| member: Eq StoredObject). Only invokes `storedOf` on objects that actually share a key.
 export
 conflictingKeys : Target ev -> List ObjKey
-conflictingKeys goal = go (sortBy (\a, b => compare (fst a) (fst b)) (map (\o => (objKey o, o)) goal.objects))
+conflictingKeys goal = go Nothing (sortBy (\a, b => compare (fst a) (fst b)) (map (\o => (objKey o, o)) goal.objects))
   where
-    go : List (ObjKey, DbObject ev) -> List ObjKey
-    go ((ka, a) :: (kb, b) :: rest) =
-      if ka == kb then (if storedOf a == storedOf b then go ((ka, a) :: rest) else ka :: go ((kb, b) :: rest))
-      else go ((kb, b) :: rest)
-    go _ = []
+    stored : Maybe StoredObject -> DbObject ev -> StoredObject
+    stored (Just s) _ = s
+    stored Nothing o = storedOf o
+    go : Maybe StoredObject -> List (ObjKey, DbObject ev) -> List ObjKey
+    go prev ((ka, a) :: (kb, b) :: rest) =
+      if ka == kb
+        then
+          let sa = stored prev a
+              sb = storedOf b in
+          if sa == sb then go (Just sa) ((ka, a) :: rest) else ka :: go (Just sb) ((kb, b) :: rest)
+        else go Nothing ((kb, b) :: rest)
+    go _ _ = []
 
 -- The keys the window keeps: the committed generation's own objects, when the target keeps it serving beside.
 keptKeys : Target ev -> List ObjKey
@@ -236,14 +243,19 @@ isSourceSupport o = case o.kind of
 -- longer states them itself: kept installed while readers still point at them (until their barrier views move off them
 -- in this migration and the next migration sees no reader depending on them).
 keptSourcesOf : History Snapshot -> List StoredObject -> Target ev -> List StoredObject
-keptSourcesOf prior next goal =
-  let othersMap = mapFromList (map (\k => (k, ())) (readByOthersOf goal))
-      nextNames = mapFromList (map (\o => (o.key, ())) next)
-      olds = previousObjects prior
-      sources = filter (\o => isSourceView o && memberMap o.key othersMap && not (memberMap o.key nextNames)) olds
-      depKeys = mapFromList (map (\k => (k, ())) (concatMap (.deps) sources))
-      supports = filter (\o => isSourceSupport o && memberMap o.key depKeys && not (memberMap o.key nextNames)) olds in
-  sources ++ supports
+keptSourcesOf prior next goal = case readByOthersOf goal of
+  [] => []
+  others =>
+    let othersSet = mapFromList (map (\k => (k, ())) others)
+        nextNames = mapFromList (map (\o => (o.key, ())) next)
+        olds = previousObjects prior
+        sources = filter (\o => isSourceView o && memberMap o.key othersSet && not (memberMap o.key nextNames)) olds in
+    case sources of
+      [] => []
+      _ =>
+        let depKeys = mapFromList (map (\k => (k, ())) (concatMap (.deps) sources))
+            supports = filter (\o => isSourceSupport o && memberMap o.key depKeys && not (memberMap o.key nextNames)) olds in
+        sources ++ supports
 
 -- A content-addressed table holds rows: never released by a migration.
 holdsRows : StoredObject -> Bool
@@ -251,29 +263,40 @@ holdsRows o = case o.kind of
   KTable => True
   _ => False
 
--- Transitive closure of kept content-addressed keys over dependencies inside `pool`, so keeping a content-addressed
--- table (`holdsRows`) or a cross-installation source view (`readByOthers`) never releases a content-addressed type,
--- domain or function it depends on (fuel = length pool: each non-final round adds at least one key from `pool`).
+-- Transitive closure of kept content-addressed keys over dependencies inside `pool`, via an O((V + E) log V) worklist
+-- walk over an adjacency `TotalMap`, so keeping a content-addressed table (`holdsRows`) or a cross-installation source
+-- view (`readByOthers`) never releases a content-addressed type, domain or function it depends on.
 keptClosure : List StoredObject -> TotalMap ObjKey () -> TotalMap ObjKey ()
 keptClosure pool seeds =
-  let inPool = mapFromList (map (\o => (o.key, ())) pool) in
-  go (length pool) inPool seeds
+  if mapSize seeds == 0 then emptyMap
+  else
+    let poolDeps : TotalMap ObjKey (List ObjKey)
+        poolDeps = mapFromList (map (\o => (o.key, o.deps)) pool)
+        initWork = filter (\k => memberMap k poolDeps) (mapKeys seeds) in
+    walk (S (mapSize poolDeps)) poolDeps initWork seeds
   where
-    step : TotalMap ObjKey () -> TotalMap ObjKey () -> TotalMap ObjKey ()
-    step inPool acc =
-      foldl (\m, o => if memberMap o.key m
-                        then foldl (\m', d => if memberMap d inPool then insertMap d () m' else m') m o.deps
-                        else m) acc pool
-    go : Nat -> TotalMap ObjKey () -> TotalMap ObjKey () -> TotalMap ObjKey ()
-    go Z _ acc = acc
-    go (S k) inPool acc =
-      let acc' = step inPool acc in
-      if mapSize acc' == mapSize acc then acc else go k inPool acc'
+    pushDeps : TotalMap ObjKey (List ObjKey) -> List ObjKey -> List ObjKey -> TotalMap ObjKey () -> (List ObjKey, TotalMap ObjKey ())
+    pushDeps _ [] work vis = (work, vis)
+    pushDeps pd (d :: ds) work vis =
+      if memberMap d pd && not (memberMap d vis)
+        then pushDeps pd ds (d :: work) (insertMap d () vis)
+        else pushDeps pd ds work vis
+
+    walk : Nat -> TotalMap ObjKey (List ObjKey) -> List ObjKey -> TotalMap ObjKey () -> TotalMap ObjKey ()
+    walk Z _ _ vis = vis
+    walk _ _ [] vis = vis
+    walk (S f) pd (k :: rest) vis = case lookupMap k pd of
+      Missing => walk f pd rest vis
+      Found ds =>
+        let (work', vis') = pushDeps pd ds rest vis in
+        walk f pd work' vis'
 
 keptRetained : List StoredObject -> List StoredObject -> Target ev -> TotalMap ObjKey ()
 keptRetained pool sources goal =
-  let keptMap = mapFromList (map (\k => (k, ())) (keptKeys goal ++ concatMap (.deps) sources))
-      seeds = mapFromList (concatMap (\o => if holdsRows o || memberMap o.key keptMap then [(o.key, ())] else []) pool) in
+  let keptSet = foldl (\m, k => insertMap k () m)
+                  (foldl (\m, k => insertMap k () m) emptyMap (keptKeys goal))
+                  (concatMap (.deps) sources)
+      seeds = foldl (\m, o => if holdsRows o || memberMap o.key keptSet then insertMap o.key () m else m) emptyMap pool in
   keptClosure pool seeds
 
 ||| The previous snapshot's content-addressed objects the target no longer names and the window does not keep: released
@@ -1513,31 +1536,38 @@ rebindForeignKey _ _ _ = ([], [], [])
 -- absorbed into a new PRIMARY KEY or renamed, or when an FK column is retyped in a reshaped table).
 planAllAlters : MigrationAuth -> List StoredObject -> List StoredObject -> List StoredObject -> List StoredObject
              -> List (DbObject ev) -> List StoredObject -> AlterPlan ev
+planAllAlters _ _ _ _ _ _ [] = emptyAlterPlan
 planAllAlters auth olds news keptFromOld dropped goal changed =
   let ix = buildAlterIndex olds news keptFromOld goal
       changedDomains = filter (\o => case o.kind of { KDomain => True; _ => False }) changed
       changedDomainSet = mapFromList (map (\o => (o.key, ())) changedDomains)
       nonDomains = filter (\o => case o.kind of { KDomain => False; _ => True }) changed
       basePlan = foldl (\acc, o => mergeAlterPlan acc (classifyNonDomain auth changedDomainSet ix o)) emptyAlterPlan nonDomains
-      -- Compute domain holders after TX_PRE (dropped tables not in protectedOldDeps/refillOldDeps removed; reshaped tables updated)
-      protectedMap = mapFromList (map (\k => (k, ())) (basePlan.protectedOldDeps ++ basePlan.refillOldDeps))
-      allDomains = dedupKeys (concatMap (\o => case o.kind of { KDomain => [o.key]; _ => [] }) (olds ++ news))
-      initPrefix = MkPrefix [] [] [] allDomains (domainHoldersOf olds news)
-      droppedTablesInPre = filter (\o => case o.kind of { KTable => not (memberMap o.key protectedMap); _ => False }) dropped
-      afterPreDrops = foldl (\p, s => advance {ev} p (DropStored s)) initPrefix droppedTablesInPre
-      afterPreReshapes = foldl (advance {ev}) afterPreDrops basePlan.tableReshapes
-      domainPlan = foldl (\acc, o => mergeAlterPlan acc (planDomainChange afterPreReshapes.domainHolders ix.goalByKey o)) emptyAlterPlan changedDomains
-      combined = mergeAlterPlan basePlan domainPlan
+      -- Compute domain holders after TX_PRE only when at least one domain changed (dropped tables not in protectedOldDeps/refillOldDeps removed; reshaped tables updated)
+      domainPlan = case changedDomains of
+        [] => emptyAlterPlan
+        _ =>
+          let protectedMap = mapFromList (map (\k => (k, ())) (basePlan.protectedOldDeps ++ basePlan.refillOldDeps))
+              allDomains = dedupKeys (concatMap (\o => case o.kind of { KDomain => [o.key]; _ => [] }) (olds ++ news))
+              initPrefix = MkPrefix [] [] [] allDomains (domainHoldersOf olds news)
+              droppedTablesInPre = filter (\o => case o.kind of { KTable => not (memberMap o.key protectedMap); _ => False }) dropped
+              afterPreDrops = foldl (\p, s => advance {ev} p (DropStored s)) initPrefix droppedTablesInPre
+              afterPreReshapes = foldl (advance {ev}) afterPreDrops basePlan.tableReshapes in
+          foldl (\acc, o => mergeAlterPlan acc (planDomainChange afterPreReshapes.domainHolders ix.goalByKey o)) emptyAlterPlan changedDomains
+      combined = mergeAlterPlan basePlan domainPlan in
+  case combined.droppedTableKeys of
+    [] => combined
+    _ =>
       -- Re-bind unchanged surviving FKs targeting a dropped UNIQUE/PK or touching a retyped column on an altered table
-      oldFkByKey = mapFromList (concatMap (\o => case o.kind of { KForeignKey => [(o.key, o)]; _ => [] }) olds)
-      droppedKeyMap = mapFromList (map (\(tk, d, c, rt) => (tk, (d, c, rt))) combined.droppedTableKeys)
-      rebinds = map (rebindForeignKey oldFkByKey droppedKeyMap) goal
-      rebindDrops = concatMap fst rebinds
-      rebindAdds = concatMap (fst . snd) rebinds
-      rebindRefs = concatMap (snd . snd) rebinds in
-  { rebuiltDrops $= (++ rebindDrops)
-  , reboundFks $= (++ rebindAdds)
-  , alterRefusals $= (++ rebindRefs) } combined
+      let oldFkByKey = mapFromList (concatMap (\o => case o.kind of { KForeignKey => [(o.key, o)]; _ => [] }) olds)
+          droppedKeyMap = mapFromList (map (\(tk, d, c, rt) => (tk, (d, c, rt))) combined.droppedTableKeys)
+          rebinds = map (rebindForeignKey oldFkByKey droppedKeyMap) goal
+          rebindDrops = concatMap fst rebinds
+          rebindAdds = concatMap (fst . snd) rebinds
+          rebindRefs = concatMap (snd . snd) rebinds in
+      { rebuiltDrops $= (++ rebindDrops)
+      , reboundFks $= (++ rebindAdds)
+      , alterRefusals $= (++ rebindRefs) } combined
 
 isLegacyAltersOnly : AlterPlan ev -> Bool
 isLegacyAltersOnly ap =
@@ -2327,10 +2357,14 @@ draftWithNextBody pg previous target auth goalObjs keeps admitted steps nextObjs
           nextGoalStored = filter (\o => memberMap o.key goalKeyMap) news
           released = releasedOfWith previous nextGoalStored target
           keptFromOld = filter (\o => not (memberMap o.key goalKeyMap)) news
-          contentNews = contentObjects news
-          contentNewsKeys = mapFromList (map (\o => (o.key, ())) contentNews)
-          retained = contentNews ++ filter (\o => isSourceView o && not (memberMap o.key contentNewsKeys)) news
-          retainedByDep = indexByDep (\_ => True) retained
+          retainedByDep : TotalMap ObjKey (List StoredObject)
+          retainedByDep = case dropped of
+            [] => emptyMap
+            _ =>
+              let contentNews = contentObjects news
+                  contentNewsKeys = mapFromList (map (\o => (o.key, ())) contentNews)
+                  retained = contentNews ++ filter (\o => isSourceView o && not (memberMap o.key contentNewsKeys)) news in
+              indexByDep (\_ => True) retained
           ap = planAllAlters auth olds news keptFromOld dropped goalObjs changed
           installs = concatMap (\c => case c of { Install n => [(n.key, ())]; _ => [] }) content
           creating = unionMapWith (\a, _ => a) createdKeys (mapFromList installs)

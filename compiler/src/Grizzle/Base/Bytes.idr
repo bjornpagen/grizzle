@@ -7,10 +7,16 @@
 module Grizzle.Base.Bytes
 
 import Data.Bits
+import Data.Buffer
 import Data.List
 import Grizzle.Base.Prelude
 
 %default total
+
+||| Bounds-checked O(1) code-point lookup in a string (returns NUL if out of range), total without unpacking.
+export
+%foreign "scheme:(lambda (s i) (if (and (fx>= i 0) (fx< i (string-length s))) (string-ref s i) (integer->char 0)))"
+strCharAt : String -> Int -> Char
 
 ------------------------------------------------------------------------------
 -- Bytes
@@ -145,27 +151,40 @@ pushChar ch b = let c : Bits32 = cast (ord ch) in
       (pushByte (cast (0x80 .|. (shiftR c 6 .&. 0x3F)))
         (pushByte (cast (0x80 .|. (shiftR c 12 .&. 0x3F))) (pushByte (cast (0xF0 .|. shiftR c 18)) b)))
 
-||| A string's UTF-8 bytes.
+||| A string's UTF-8 bytes, scanned directly by code-point index without unpacking to a character list.
 export
 bytesFromUtf8 : String -> Bytes
-bytesFromUtf8 s = builtBytes (go (unpack s) newBuilder)
+bytesFromUtf8 s =
+  let n = prim__strLength s in
+  MkBytes (go (cast {to = Nat} n) (n - 1) [])
   where
-    go : List Char -> ByteBuilder -> ByteBuilder
-    go [] b = b
-    go (c :: cs) b = go cs (pushChar c b)
+    prependChar : Char -> List Bits8 -> List Bits8
+    prependChar ch acc = let c : Bits32 = cast (ord ch) in
+      if c < 0x80 then cast c :: acc
+      else if c < 0x800 then
+        cast (0xC0 .|. shiftR c 6) :: cast (0x80 .|. (c .&. 0x3F)) :: acc
+      else if c < 0x10000 then
+        cast (0xE0 .|. shiftR c 12) :: cast (0x80 .|. (shiftR c 6 .&. 0x3F)) :: cast (0x80 .|. (c .&. 0x3F)) :: acc
+      else
+        cast (0xF0 .|. shiftR c 18) :: cast (0x80 .|. (shiftR c 12 .&. 0x3F)) :: cast (0x80 .|. (shiftR c 6 .&. 0x3F)) :: cast (0x80 .|. (c .&. 0x3F)) :: acc
+    go : Nat -> Int -> List Bits8 -> List Bits8
+    go Z _ acc = acc
+    go (S f) i acc = go f (i - 1) (prependChar (strCharAt s i) acc)
 
 ||| The width of a code point's UTF-8 form.
 utf8Width : Bits32 -> Nat
 utf8Width c = if c < 0x80 then 1 else if c < 0x800 then 2 else if c < 0x10000 then 3 else 4
 
-||| The number of UTF-8 bytes of a string, without building them.
+||| The number of UTF-8 bytes of a string, without building them or unpacking.
 export
 utf8Length : String -> Nat
-utf8Length s = go (unpack s) 0
+utf8Length s =
+  let n = prim__strLength s in
+  go (cast {to = Nat} n) 0 0
   where
-    go : List Char -> Nat -> Nat
-    go [] n = n
-    go (c :: cs) n = go cs (n + utf8Width (cast (ord c)))
+    go : Nat -> Int -> Nat -> Nat
+    go Z _ acc = acc
+    go (S f) i acc = go f (i + 1) (acc + utf8Width (cast (ord (strCharAt s i))))
 
 isContinuation : Bits8 -> Bool
 isContinuation b = (b .&. 0xC0) == 0x80
@@ -230,6 +249,63 @@ utf8Valid bs = isText (utf8Decode bs)
     isText : Utf8Decode -> Bool
     isText (Utf8Text _) = True
     isText (Utf8Invalid _) = False
+
+------------------------------------------------------------------------------
+-- Immutable contiguous byte buffers (frozen once at the IO boundary)
+------------------------------------------------------------------------------
+
+||| An immutable byte buffer backed by a flat bytevector: created and frozen once at an IO boundary and never mutated
+||| thereafter, allowing O(1) indexed byte access and zero-copy UTF-8 slicing without building a `List Bits8`.
+export
+data ByteBuf : Type where
+  MkByteBuf : Buffer -> Int -> ByteBuf
+
+||| Freeze a freshly filled buffer of `len` bytes into an immutable `ByteBuf`. The caller must never mutate `buf`
+||| after freezing.
+export
+freezeBuffer : HasIO io => Buffer -> Int -> io ByteBuf
+freezeBuffer buf len = pure (MkByteBuf buf len)
+
+||| Wrap a freshly created, never-mutated bytevector and its length into an immutable `ByteBuf`.
+export %inline
+wrapImmutableBuffer : Buffer -> Int -> ByteBuf
+wrapImmutableBuffer = MkByteBuf
+
+||| Read the underlying immutable buffer and byte length of a `ByteBuf`.
+export %inline
+withByteBuf : ByteBuf -> (Buffer -> Int -> a) -> a
+withByteBuf (MkByteBuf buf len) f = f buf len
+
+export %inline
+byteBufLen : ByteBuf -> Int
+byteBufLen (MkByteBuf _ n) = n
+
+%foreign "scheme:(lambda (bv i) (if (and (fx>= i 0) (fx< i (bytevector-length bv))) (bytevector-u8-ref bv i) 0))"
+prim__bvRef : Buffer -> Int -> Bits8
+
+export %inline
+byteBufAt : ByteBuf -> Int -> Bits8
+byteBufAt (MkByteBuf buf _) i = prim__bvRef buf i
+
+%foreign "scheme:(lambda (bv pos lim) (let ((end (fxmin lim (bytevector-length bv)))) (let loop ((i (fxmax pos 0))) (if (fx>= i end) i (let ((b (bytevector-u8-ref bv i))) (if (and (fx>= b #x20) (fx< b #x80) (not (fx= b #x22)) (not (fx= b #x5C))) (loop (fx+ i 1)) i))))))"
+prim__scanJsonPlainAscii : Buffer -> Int -> Int -> Int
+
+||| Scan forward in a `ByteBuf` from `pos` up to `lim` across plain printable ASCII JSON string bytes (`0x20..0x7F`
+||| excluding `"` and `\`), returning the first index that stops the run (or `lim`).
+export %inline
+scanJsonPlainAscii : ByteBuf -> Int -> Int -> Int
+scanJsonPlainAscii (MkByteBuf buf _) pos lim = prim__scanJsonPlainAscii buf pos lim
+
+%foreign "scheme:(lambda (bv len) (let ((lim (fxmin (fxmax len 0) (bytevector-length bv)))) (let loop ((pos 0) (cps 0)) (if (fx>= pos lim) cps (let ((b0 (bytevector-u8-ref bv pos))) (cond [(fx< b0 #x80) (loop (fx+ pos 1) (fx+ cps 1))] [(fx< b0 #xC2) (fx- -1 pos)] [(fx< b0 #xE0) (if (and (fx< (fx+ pos 1) lim) (fx= (fxlogand (bytevector-u8-ref bv (fx+ pos 1)) #xC0) #x80)) (loop (fx+ pos 2) (fx+ cps 1)) (fx- -1 pos))] [(fx< b0 #xF0) (if (and (fx< (fx+ pos 2) lim) (let ((b1 (bytevector-u8-ref bv (fx+ pos 1)))) (and (fx>= b1 (if (fx= b0 #xE0) #xA0 #x80)) (fx<= b1 (if (fx= b0 #xED) #x9F #xBF)))) (fx= (fxlogand (bytevector-u8-ref bv (fx+ pos 2)) #xC0) #x80)) (loop (fx+ pos 3) (fx+ cps 1)) (fx- -1 pos))] [(fx< b0 #xF5) (if (and (fx< (fx+ pos 3) lim) (let ((b1 (bytevector-u8-ref bv (fx+ pos 1)))) (and (fx>= b1 (if (fx= b0 #xF0) #x90 #x80)) (fx<= b1 (if (fx= b0 #xF4) #x8F #xBF)))) (fx= (fxlogand (bytevector-u8-ref bv (fx+ pos 2)) #xC0) #x80) (fx= (fxlogand (bytevector-u8-ref bv (fx+ pos 3)) #xC0) #x80)) (loop (fx+ pos 4) (fx+ cps 1)) (fx- -1 pos))] [else (fx- -1 pos)]))))))"
+prim__utf8Validate : Buffer -> Int -> Int
+
+||| Validate well-formed UTF-8 (RFC 3629, Table 3-7) over a flat `ByteBuf` without allocating a character list:
+||| returns `Left byteOffset` at the first ill-formed sequence, or `Right codePointCount` when valid.
+export
+utf8ValidateBuf : ByteBuf -> Either Nat Nat
+utf8ValidateBuf (MkByteBuf buf len) =
+  let r = prim__utf8Validate buf len in
+  if r < 0 then Left (cast (-(r + 1))) else Right (cast r)
 
 ------------------------------------------------------------------------------
 -- PostgreSQL identifiers
@@ -299,16 +375,12 @@ export
 0 identWellFormed : (i : IdentBytes) -> utf8Valid (identBytes i) = True
 identWellFormed (MkIdentBytes _ _ _ _ p) = p
 
-||| The text of bytes proved well-formed.
-decodeWellFormed : (b : Bytes) -> (0 _ : utf8Valid b = True) -> String
-decodeWellFormed b ok with (utf8Decode b)
-  decodeWellFormed b ok | Utf8Text s = s
-  decodeWellFormed b Refl | Utf8Invalid _ impossible
-
 ||| An identifier's text (its bytes are well-formed UTF-8 by construction).
 export
 identText : IdentBytes -> String
-identText (MkIdentBytes raw _ _ _ ok) = decodeWellFormed raw ok
+identText (MkIdentBytes raw _ _ _ ok) with (utf8Decode raw)
+  identText (MkIdentBytes raw _ _ _ ok) | Utf8Text s = s
+  identText (MkIdentBytes raw _ _ _ Refl) | Utf8Invalid _ impossible
 
 export
 Eq IdentBytes where

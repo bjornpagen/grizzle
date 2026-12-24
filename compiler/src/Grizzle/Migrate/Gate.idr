@@ -317,27 +317,38 @@ newRelation (Create (DbTable t) _) = CreatesRelation (typeRelKey t.name) (tableC
 newRelation (Create (DbView v) _)  = CreatesRelation (typeRelKey v.name) PopulatedRelation
 newRelation _ = CreatesNoRelation
 
+||| The relations created so far in a transaction: none (reducing at compile time for empty-history proofs), or a
+||| balanced map for O(log N) lookup and update in large migrations.
+public export
+data CreatedSet = NoCreated | SomeCreated (TotalMap ObjKey CreatedState)
+
 -- The relations created so far in a transaction, with this change's.
 public export
-withCreated : DdlChange ev -> List (ObjKey, CreatedState) -> List (ObjKey, CreatedState)
-withCreated c created = case newRelation c of
-  CreatesRelation k st => (k, st) :: created
-  CreatesNoRelation    => created
+withCreated : DdlChange ev -> CreatedSet -> CreatedSet
+withCreated c NoCreated = case newRelation c of
+  CreatesRelation k st => SomeCreated (singletonMap k st)
+  CreatesNoRelation    => NoCreated
+withCreated c (SomeCreated m) = case newRelation c of
+  CreatesRelation k st => SomeCreated (insertMap k st m)
+  CreatesNoRelation    => SomeCreated m
 
 -- Mark created tables written to by a statement as populated; existing tables (absent from `created`) stay absent.
 public export
-markPopulated : List ObjKey -> List (ObjKey, CreatedState) -> List (ObjKey, CreatedState)
-markPopulated ws = map (\(k, st) => (k, if any (== k) ws then PopulatedRelation else st))
+markPopulated : List ObjKey -> CreatedSet -> CreatedSet
+markPopulated _ NoCreated = NoCreated
+markPopulated ws (SomeCreated m) =
+  SomeCreated (foldl (\acc, k => if memberMap k acc then insertMap k PopulatedRelation acc else acc) m ws)
 
 -- How a change updates the transaction's created-relation state for statements after it: a data step populates every
 -- created table it writes; a drop, rename or schema move retires the old key (fail closed).
 public export
-afterCreated : DdlChange ev -> List (ObjKey, CreatedState) -> List (ObjKey, CreatedState)
+afterCreated : DdlChange ev -> CreatedSet -> CreatedSet
+afterCreated _ NoCreated = NoCreated
 afterCreated (CallProgram _ _ _ ws _) created = markPopulated (map typeRelKey ws) created
-afterCreated (DropStored s)           created = filter (\(k, _) => k /= s.key) created
-afterCreated (DropIndexOnline s _)    created = filter (\(k, _) => k /= s.key) created
-afterCreated (RenameTable t _)        created = filter (\(k, _) => k /= typeRelKey t) created
-afterCreated (MoveToSchema t _)       created = filter (\(k, _) => k /= typeRelKey t) created
+afterCreated (DropStored s)           (SomeCreated m) = SomeCreated (deleteMap s.key m)
+afterCreated (DropIndexOnline s _)    (SomeCreated m) = SomeCreated (deleteMap s.key m)
+afterCreated (RenameTable t _)        (SomeCreated m) = SomeCreated (deleteMap (typeRelKey t) m)
+afterCreated (MoveToSchema t _)       (SomeCreated m) = SomeCreated (deleteMap (typeRelKey t) m)
 afterCreated _                        created = created
 
 -- The plan so far: a forward pass over its changes
@@ -575,17 +586,15 @@ tablesFor : LockSubject -> List (LockSubject, ObjKey) -> List ObjKey
 tablesFor x ts = map snd (filter (\st => fst st == x) ts)
 
 public export
-lookupCreated : ObjKey -> List (ObjKey, CreatedState) -> SubjectTable
-lookupCreated t [] = ExistingTable t
-lookupCreated t ((k, st) :: rest) =
-  if k == t
-    then case st of
-      EmptyTable        => CreatedEmpty t
-      PopulatedRelation => CreatedInTransaction t
-    else lookupCreated t rest
+lookupCreated : ObjKey -> CreatedSet -> SubjectTable
+lookupCreated t NoCreated = ExistingTable t
+lookupCreated t (SomeCreated m) = case lookupMap t m of
+  Found EmptyTable        => CreatedEmpty t
+  Found PopulatedRelation => CreatedInTransaction t
+  Missing                 => ExistingTable t
 
 public export
-subjectTables : List (ObjKey, CreatedState) -> List (LockSubject, ObjKey) -> LockSubject -> List SubjectTable
+subjectTables : CreatedSet -> List (LockSubject, ObjKey) -> LockSubject -> List SubjectTable
 subjectTables created ts s = map (\t => lookupCreated t created) (tablesFor s ts)
 
 ||| A statement keeping a lock that stops traffic on an existing table: the table, the statement's kind, the effect.
@@ -685,7 +694,7 @@ onTable k e (ExistingTable t) =
 
 ||| Whether every table named as `Target` (and at least one) is a table created empty in this transaction.
 public export
-targetIsCreatedEmpty : List (ObjKey, CreatedState) -> List (LockSubject, ObjKey) -> Bool
+targetIsCreatedEmpty : CreatedSet -> List (LockSubject, ObjKey) -> Bool
 targetIsCreatedEmpty created ts = case tablesFor Target ts of
   [] => False
   targets => all (\t => case lookupCreated t created of { CreatedEmpty _ => True; _ => False }) targets
@@ -695,16 +704,27 @@ targetIsCreatedEmpty created ts = case tablesFor Target ts of
 ||| `Referenced` (`ATAddForeignKeyConstraint` still takes `ShareRowExclusiveLock` on `Referenced` to attach its RI
 ||| triggers, so an existing `Referenced` still records `FirstStop`, but its cost on `Referenced` is `CatalogOnly`).
 public export
-effectiveEffect : List (ObjKey, CreatedState) -> DdlOpKind -> List (LockSubject, ObjKey) -> Effect -> Effect
+effectiveEffect : CreatedSet -> DdlOpKind -> List (LockSubject, ObjKey) -> Effect -> Effect
 effectiveEffect created (AddForeignKey Validated) ts e =
   case e.subject of
     Referenced => if targetIsCreatedEmpty created ts then { cost := CatalogOnly } e else e
     _ => e
 effectiveEffect _ _ _ e = e
 
+public export
+isCatalogOnlyCost : Cost -> Bool
+isCatalogOnlyCost CatalogOnly = True
+isCatalogOnlyCost _ = False
+
+public export
+effectNeedsSubjects : DdlOpKind -> Effect -> Bool
+effectNeedsSubjects k e = case e.subject of
+  TablesUsingDomain => True
+  s => requiredSubject k s || not (online e.mode && isCatalogOnlyCost e.cost)
+
 ||| One effect of a statement's row over the tables it falls on.
 public export
-effectVerdict : DomainHolders -> Bool -> List ObjKey -> List (ObjKey, CreatedState) -> DdlOpKind -> List (LockSubject, ObjKey) -> Effect -> Verdict
+effectVerdict : DomainHolders -> Bool -> List ObjKey -> CreatedSet -> DdlOpKind -> List (LockSubject, ObjKey) -> Effect -> Verdict
 effectVerdict dh widenedDomain guardedEmpty created k ts e =
   let eff' = effectiveEffect created k ts e in
   case eff'.subject of
@@ -721,8 +741,11 @@ effectVerdict dh widenedDomain guardedEmpty created k ts e =
                       else eff'
                 _ => eff' in
           alongside (onTable k effOn st) v) (MkVerdict [] quiet) (subjectTables created ts TablesUsingDomain)
-    s => alongside (MkVerdict (if requiredSubject k s && null (tablesFor s ts) then [SubjectNotNamed k s] else []) quiet)
-                   (foldr (\st, v => alongside (onTable k eff' st) v) (MkVerdict [] quiet) (subjectTables created ts s))
+    s =>
+      let missing = if requiredSubject k s && null (tablesFor s ts) then [SubjectNotNamed k s] else [] in
+      if online eff'.mode && isCatalogOnlyCost eff'.cost
+        then MkVerdict missing quiet
+        else alongside (MkVerdict missing quiet) (foldr (\st, v => alongside (onTable k eff' st) v) (MkVerdict [] quiet) (subjectTables created ts s))
 
 public export
 allSubjects : Prefix -> DdlChange ev -> List (LockSubject, ObjKey)
@@ -747,13 +770,18 @@ dropsLiveFk _ _ = []
 ||| A statement, checked once: its row's effects over the tables they fall on, its preconditions, a live foreign key it
 ||| drops as a constraint.
 public export
-statementVerdict : List (ObjKey, CreatedState) -> Prefix -> DdlChange ev -> Verdict
+statementVerdict : CreatedSet -> Prefix -> DdlChange ev -> Verdict
 statementVerdict created p c =
   let k = opKindOf c
       row = axiomOf k
       widenedDomain = case c of { AlterDomainValidateWidened _ _ => True; _ => False }
       guardedEmpty = case c of { AlterDomainValidateEmpty _ _ hs => map typeRelKey hs; _ => [] }
-      effects = foldr (\e, v => alongside (effectVerdict p.domainHolders widenedDomain guardedEmpty created k (allSubjects p c) e) v) (MkVerdict [] quiet) row.effects in
+      effects =
+        if any (effectNeedsSubjects k) row.effects
+          then
+            let ts = allSubjects p c in
+            foldr (\e, v => alongside (effectVerdict p.domainHolders widenedDomain guardedEmpty created k ts e) v) (MkVerdict [] quiet) row.effects
+          else MkVerdict [] quiet in
   alongside effects (MkVerdict (map (PreconditionNotHeld k) (filter (not . holds p c) row.preconditions) ++ dropsLiveFk p c) quiet)
 
 -- Transactions and the plan
@@ -940,7 +968,7 @@ record Walk where
   after   : Prefix
 
 public export
-walk : List (ObjKey, CreatedState) -> Prefix -> List (DdlChange ev) -> Gate.Walk
+walk : CreatedSet -> Prefix -> List (DdlChange ev) -> Gate.Walk
 walk _ p [] = MkWalk (MkVerdict [] quiet) p
 walk created p (c :: rest) =
   let createdFor = withCreated c created
@@ -951,7 +979,7 @@ public export
 planWalk : Prefix -> List (Transaction ev) -> List Unsafety
 planWalk _ [] = []
 planWalk p (t :: ts) =
-  let w = walk [] p (changesOf t) in
+  let w = walk NoCreated p (changesOf t) in
   w.verdict.failures
   ++ (case w.verdict.hazard of
         MkHazard (FirstStop s) (FirstTouch touch) => [StopsTrafficWhileTouchingRows s touch]

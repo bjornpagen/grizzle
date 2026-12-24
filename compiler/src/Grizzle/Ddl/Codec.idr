@@ -11,6 +11,7 @@ import Data.List
 import Data.Vect
 import Data.String
 import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Desc.Ast as Desc
 import Grizzle.PgAxiom
@@ -390,7 +391,7 @@ keyOfKind (DbPublicRevoke _ _) = Refl
 export
 storedOf : DbObject ev -> StoredObject
 storedOf o =
-  MkStoredObject (objKey o) (objKind o) (sort (nub (objDeps o))) (neMap render (ddlSql o)) (render (dropSql o)) (partsOf o) (ownerOf o)
+  MkStoredObject (objKey o) (objKind o) (mapKeys (foldl (\m, k => insertMap k () m) emptyMap (objDeps o))) (neMap render (ddlSql o)) (render (dropSql o)) (partsOf o) (ownerOf o)
     (namingOf o) (keyOfKind o)
 
 -- Text forms of the closed sums, and their inverses by match (no list to drift) ---------------------------------------

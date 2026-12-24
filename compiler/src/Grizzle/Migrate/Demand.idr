@@ -39,6 +39,7 @@ import Data.List1
 import Data.Nat
 import Data.Vect
 import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
 import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
 import Grizzle.Sql.Print
@@ -335,10 +336,10 @@ isPlPgSql (JudgeSource _ _ _) = True
 isPlPgSql (MaintainCallSource _ _) = True
 isPlPgSql (RankSource _ _) = True
 
-functionHeld : (name : QualIdent) -> (types : List SqlType) -> (plpgsql : Bool) -> (definition : Nat) -> List LockTag
-functionHeld name types plpgsql len =
+functionHeld : (name : QualIdent) -> (types : List SqlType) -> (plpgsql : Bool) -> (toasts : Bool) -> List LockTag
+functionHeld name types plpgsql toasts =
   [HeldFunction name, HeldNamespace name.schema] ++ (if plpgsql then [HeldLanguagePlPgSql] else [])
-    ++ concatMap typeRefs types ++ procToast len
+    ++ concatMap typeRefs types ++ (if toasts then [HeldSystem PgProcToast, HeldSystem PgProcToastIndex] else [])
 
 -- What the CONNECT grant's DO block reads: pg_database and pg_roles (pg_authid and pg_db_role_setting), each index.
 connectHeld : List LockTag
@@ -346,8 +347,8 @@ connectHeld =
   HeldDatabase :: map HeldSystem [ PgDatabase, PgDatabaseDatnameIndex, PgDatabaseOidIndex, PgRoles, PgAuthid
                                  , PgAuthidRolnameIndex, PgAuthidOidIndex, PgDbRoleSetting, PgDbRoleSettingIndex ]
 
-definitionLength : DbObject ev -> Nat
-definitionLength o = foldl (\n, s => n + length (render s)) 0 (neToList (ddlSql o))
+exceedsToast : DbObject ev -> Bool
+exceedsToast o = sqlsLenExceeds 2032 (neToList (ddlSql o))
 
 ||| The lock tags creating one object keeps, `domains` each domain's base type.
 export
@@ -368,11 +369,11 @@ createdHeld _ (DbForeignKey fk) = [HeldConstraint fk.table fk.name]
 createdHeld _ (DbIndex i) = [HeldRelation (inSchema i.table i.name)]
 createdHeld _ (DbView v) = [HeldRelation v.name, HeldType v.name, HeldNamespace v.name.schema]
 createdHeld _ o@(DbFunction f) =
-  functionHeld (fnName f) (map (.type) (fnParams f) ++ resultTypes (fnResult f)) (isPlPgSql (fnSource f)) (definitionLength o)
+  functionHeld (fnName f) (map (.type) (fnParams f) ++ resultTypes (fnResult f)) (isPlPgSql (fnSource f)) (exceedsToast o)
 createdHeld _ o@(DbWriteFunction w) =
   let types : List SqlType
       types = map (.type) (toList (writeSpec w).params) ++ returnsTypes (fnReturns (writeSpec w).body) in
-  functionHeld (writeSpec w).name types True (definitionLength o)
+  functionHeld (writeSpec w).name types True (exceedsToast o)
 createdHeld _ (DbGrant _ (GrantConnect _)) = connectHeld
 createdHeld _ (DbGrant _ _) = []
 createdHeld _ (DbRlsEnable _) = []
@@ -410,9 +411,11 @@ extensionsHeld es = concatMap one es
 export
 freshHeld : (own : List LockTag) -> List Extension -> List (DbObject ev) -> List LockTag
 freshHeld own es os =
-  let domains = \q => firstFound (\o => case o of
-                                          DbDomain d => if d.name == q then Found d.base else Missing
-                                          _ => Missing) os in
+  let domainMap : TotalMap QualIdent SqlType
+      domainMap = foldl (\m, o => case o of
+                    DbDomain d => insertWithMap (\_, old => old) d.name d.base m
+                    _ => m) emptyMap os
+      domains = \q => lookupMap q domainMap in
   own ++ [HeldTransactionId, HeldVirtualTransactionId] ++ extensionsHeld es ++ concatMap (createdHeld domains) os
 
 ||| A transaction's demand: its distinct lock tags.

@@ -310,6 +310,12 @@ keptWindow (KeepsAlone why) = WindowAlone why
 ||| A snapshot of this generation (its ordinal, its own installation contract), what it keeps beside its own contract,
 ||| and these objects, each put in order; a repeat (the preceding contract equal to its own included) is refused, never
 ||| dropped.
+isSortedByKey : List StoredObject -> Bool
+isSortedByKey (a :: rest@(b :: _)) = case compare a.key b.key of
+  GT => False
+  _ => isSortedByKey rest
+isSortedByKey _ = True
+
 export
 mkSnapshot : RootName -> SemanticDesc -> AdviceMode -> (ordinal : Nat) -> (own : InstallationContract)
           -> Keeps -> List StoredObject -> RecordedGeneration -> Codebook -> SnapshotBuild
@@ -320,7 +326,7 @@ mkSnapshot r d m n own keeps os rg cb =
     NotBelowNext c => DuplicateContract (contractId c)
     InOrder cp => case selectCurrent (contractId own) cs of
       Missing => DuplicateContract (contractId own)
-      Found ga => case orderOf keyBelow (sortBy (\a, b => compare a.key b.key) os) of
+      Found ga => case orderOf keyBelow (if isSortedByKey os then os else sortBy (\a, b => compare a.key b.key) os) of
         NotBelowNext o => DuplicateObject o.key
         InOrder op => Built (MkSnapshot r d m (MkFolderGeneration n (contractId own)) cs cp ga (keptWindow keeps) _ op rg cb)
 
@@ -581,7 +587,7 @@ readContracts rp v = bind (elements readContract rp v) (\cs => case orderOf cont
   NotBelowNext _ => refuse rp "contracts in strictly increasing id order")
 
 readObjects : List JsonSegment -> Json -> StoredRead (Subset (List StoredObject) KeysIncreasing)
-readObjects rp v = bind (elements (\p, j => readStored (reverse p) j) rp v) (\os => case orderOf keyBelow os of
+readObjects rp v = bind (elements readStoredRev rp v) (\os => case orderOf keyBelow os of
   InOrder p => StoredIs (Element os p)
   NotBelowNext _ => refuse rp "objects in strictly increasing key order")
 
