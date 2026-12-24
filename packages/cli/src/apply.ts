@@ -1605,6 +1605,12 @@ export type ParsedPreFinalDdl =
 			readonly constraintName: string
 	  }
 	| {
+			readonly kind: "addNotNullNotValid"
+			readonly tableSchema: string
+			readonly tableName: string
+			readonly constraintName: string
+	  }
+	| {
 			readonly kind: "addUniqueUsingIndex"
 			readonly tableSchema: string
 			readonly tableName: string
@@ -1699,6 +1705,7 @@ export type ParsedPreFinalDdl =
 	| {
 			readonly kind: "createIndex"
 			readonly tableSchema: string
+			readonly tableName: string
 			readonly indexName: string
 	  }
 	| {
@@ -1714,6 +1721,11 @@ export type ParsedPreFinalDdl =
 			readonly kind: "createFunction"
 			readonly fnSchema: string
 			readonly fnName: string
+	  }
+	| {
+			readonly kind: "createView"
+			readonly viewSchema: string
+			readonly viewName: string
 	  }
 	| {
 			readonly kind: "dropPolicy"
@@ -1753,6 +1765,7 @@ export type ParsedPreFinalDdl =
 			readonly check:
 				| { readonly kind: "alwaysRun" }
 				| { readonly kind: "createFunction"; readonly fnSchema: string; readonly fnName: string }
+				| { readonly kind: "createView"; readonly viewSchema: string; readonly viewName: string }
 				| { readonly kind: "dropFunction"; readonly signature: string }
 				| { readonly kind: "dropView"; readonly viewSchema: string; readonly viewName: string }
 	  }
@@ -2020,6 +2033,15 @@ const parseActingForBlock = (
 				check = { kind: "createFunction", fnSchema: qual.schema, fnName: qual.name }
 				continue
 			}
+			const afterView = matchSqlKeyword(s, afterCreate.value, "VIEW")
+			if (Option.isSome(afterView)) {
+				const qual = readPgQualIdent(s, afterView.value)
+				if (qual.kind === "none" || check.kind !== "alwaysRun") {
+					return { kind: "other" }
+				}
+				check = { kind: "createView", viewSchema: qual.schema, viewName: qual.name }
+				continue
+			}
 			return { kind: "other" }
 		}
 		const afterDrop = matchSqlKeyword(s, 0, "DROP")
@@ -2121,6 +2143,198 @@ const parseFunctionBlock = (
 	return { kind: "createFunction", fnSchema: qual.schema, fnName: qual.name }
 }
 
+type PgIdentListRead = { readonly kind: "list"; readonly next: number } | { readonly kind: "none" }
+
+const readPgIdentList = (text: string, start: number): PgIdentListRead => {
+	const openAt = skipSqlLeading(text, start)
+	if (text[openAt] !== "(") {
+		return { kind: "none" }
+	}
+	let cursor = openAt + 1
+	for (;;) {
+		const col = readPgIdent(text, cursor)
+		if (col.kind === "none") {
+			return { kind: "none" }
+		}
+		const sepAt = skipSqlLeading(text, col.next)
+		const sep = text[sepAt]
+		if (sep === ")") {
+			return { kind: "list", next: sepAt + 1 }
+		}
+		if (sep === ",") {
+			cursor = sepAt + 1
+			continue
+		}
+		return { kind: "none" }
+	}
+}
+
+const parseCreateTableHead = (stmt: string): PgQualRead => {
+	const afterCreate = matchSqlKeyword(stmt, 0, "CREATE")
+	if (Option.isNone(afterCreate)) {
+		return { kind: "none" }
+	}
+	let cursor = afterCreate.value
+	const afterUnlogged = matchSqlKeyword(stmt, cursor, "UNLOGGED")
+	if (Option.isSome(afterUnlogged)) {
+		cursor = afterUnlogged.value
+	}
+	const afterTable = matchSqlKeyword(stmt, cursor, "TABLE")
+	if (Option.isNone(afterTable)) {
+		return { kind: "none" }
+	}
+	return readPgQualIdent(stmt, afterTable.value)
+}
+
+type PgInsertSelectRead =
+	| {
+			readonly kind: "insertSelect"
+			readonly schema: string
+			readonly name: string
+			readonly queryStart: number
+	  }
+	| { readonly kind: "none" }
+
+const parseInsertSelectHead = (stmt: string): PgInsertSelectRead => {
+	const afterInsert = matchSqlKeyword(stmt, 0, "INSERT")
+	const afterInto = Option.flatMap(afterInsert, (n) => matchSqlKeyword(stmt, n, "INTO"))
+	if (Option.isNone(afterInto)) {
+		return { kind: "none" }
+	}
+	const tblQual = readPgQualIdent(stmt, afterInto.value)
+	if (tblQual.kind === "none") {
+		return { kind: "none" }
+	}
+	const cols = readPgIdentList(stmt, tblQual.next)
+	if (cols.kind === "none") {
+		return { kind: "none" }
+	}
+	const afterQuery = Option.orElse(matchSqlKeyword(stmt, cols.next, "SELECT"), () =>
+		matchSqlKeyword(stmt, cols.next, "WITH")
+	)
+	if (Option.isNone(afterQuery)) {
+		return { kind: "none" }
+	}
+	return {
+		kind: "insertSelect",
+		schema: tblQual.schema,
+		name: tblQual.name,
+		queryStart: afterQuery.value
+	}
+}
+
+const endsWithSqlKeywords = (
+	text: string,
+	start: number,
+	keywords: ReadonlyArray<string>
+): boolean => {
+	let end = text.length
+	while (end > start && isSqlSpace(text[end - 1] ?? "")) {
+		end -= 1
+	}
+	if (end > start && text[end - 1] === ";") {
+		end -= 1
+		while (end > start && isSqlSpace(text[end - 1] ?? "")) {
+			end -= 1
+		}
+	}
+	for (let idx = keywords.length - 1; idx >= 0; idx -= 1) {
+		const kw = keywords[idx] ?? ""
+		const kwStart = end - kw.length
+		if (kwStart < start || Str.toUpperCase(Str.slice(kwStart, end)(text)) !== kw) {
+			return false
+		}
+		if (kwStart === start) {
+			return idx === 0
+		}
+		const before = text[kwStart - 1] ?? ""
+		if (idx > 0) {
+			if (!isSqlSpace(before)) {
+				return false
+			}
+			end = kwStart - 1
+			while (end > start && isSqlSpace(text[end - 1] ?? "")) {
+				end -= 1
+			}
+		} else {
+			return !isPgIdentChar(before)
+		}
+	}
+	return true
+}
+
+const parseFilledTableBlock = (
+	stmts: ReadonlyArray<string>
+): Extract<ParsedPreFinalDdl, { readonly kind: "createTable" }> | { readonly kind: "other" } => {
+	if (stmts.length !== 2) {
+		return { kind: "other" }
+	}
+	const tblQual = parseCreateTableHead(stmts[0] ?? "")
+	if (tblQual.kind === "none") {
+		return { kind: "other" }
+	}
+	const ins = parseInsertSelectHead(stmts[1] ?? "")
+	if (ins.kind === "none" || ins.schema !== tblQual.schema || ins.name !== tblQual.name) {
+		return { kind: "other" }
+	}
+	return { kind: "createTable", tableSchema: tblQual.schema, tableName: tblQual.name }
+}
+
+const parseAlterRoleTarget = (stmt: string): PgIdentRead => {
+	const afterAlter = matchSqlKeyword(stmt, 0, "ALTER")
+	const afterRole = Option.flatMap(afterAlter, (n) => matchSqlKeyword(stmt, n, "ROLE"))
+	if (Option.isNone(afterRole)) {
+		return { kind: "none" }
+	}
+	const roleIdent = readPgIdent(stmt, afterRole.value)
+	if (roleIdent.kind === "none" || isSingleStatementEnd(stmt, roleIdent.next)) {
+		return { kind: "none" }
+	}
+	if (Option.isSome(matchSqlKeyword(stmt, roleIdent.next, "RENAME"))) {
+		return { kind: "none" }
+	}
+	return roleIdent
+}
+
+const isAlterRoleBlock = (stmts: ReadonlyArray<string>): boolean => {
+	const first = stmts[0]
+	if (first === undefined) {
+		return false
+	}
+	const target = parseAlterRoleTarget(first)
+	if (target.kind === "none") {
+		return false
+	}
+	return Arr.every(Arr.drop(stmts, 1), (s) => {
+		const next = parseAlterRoleTarget(s)
+		return next.kind !== "none" && next.name === target.name
+	})
+}
+
+const parseCreateRoleBlock = (
+	stmts: ReadonlyArray<string>
+): Extract<ParsedPreFinalDdl, { readonly kind: "createRole" }> | { readonly kind: "other" } => {
+	const first = stmts[0] ?? ""
+	const afterCreate = matchSqlKeyword(first, 0, "CREATE")
+	const afterRole = Option.flatMap(afterCreate, (n) => matchSqlKeyword(first, n, "ROLE"))
+	if (Option.isNone(afterRole)) {
+		return { kind: "other" }
+	}
+	const roleIdent = readPgIdent(first, afterRole.value)
+	if (roleIdent.kind === "none") {
+		return { kind: "other" }
+	}
+	const restOk = Arr.every(Arr.drop(stmts, 1), (s) => {
+		const target = parseAlterRoleTarget(s)
+		return (
+			target.kind !== "none" &&
+			target.name === roleIdent.name &&
+			Option.isSome(matchSqlKeyword(s, target.next, "SET"))
+		)
+	})
+	return restOk ? { kind: "createRole", roleName: roleIdent.name } : { kind: "other" }
+}
+
 const parseGuardedFirstTxBlock = (
 	stmts: ReadonlyArray<string>
 ):
@@ -2187,6 +2401,9 @@ export const parsePreFinalDdl = (sql: string): ParsedPreFinalDdl => {
 	if (stmts.length === 0) {
 		return { kind: "other" }
 	}
+	if (isAlterRoleBlock(stmts)) {
+		return { kind: "createOrReplace" }
+	}
 	if (stmts.length > 1) {
 		if (Arr.every(stmts, isInstallExtensionStmt)) {
 			return { kind: "installExtensions" }
@@ -2198,6 +2415,14 @@ export const parsePreFinalDdl = (sql: string): ParsedPreFinalDdl => {
 		const fnBlock = parseFunctionBlock(stmts)
 		if (fnBlock.kind !== "other") {
 			return fnBlock
+		}
+		const filledTable = parseFilledTableBlock(stmts)
+		if (filledTable.kind !== "other") {
+			return filledTable
+		}
+		const roleBlock = parseCreateRoleBlock(stmts)
+		if (roleBlock.kind !== "other") {
+			return roleBlock
 		}
 		return parseGuardedFirstTxBlock(stmts)
 	}
@@ -2214,6 +2439,12 @@ export const parsePreFinalDdl = (sql: string): ParsedPreFinalDdl => {
 	const delTbl = parseDeleteFromTable(stmt)
 	if (delTbl !== null) {
 		return { kind: "clearStoredTable", tableSchema: delTbl.schema, tableName: delTbl.name }
+	}
+	const ins = parseInsertSelectHead(stmt)
+	if (ins.kind !== "none") {
+		return endsWithSqlKeywords(stmt, ins.queryStart, ["ON", "CONFLICT", "DO", "NOTHING"])
+			? { kind: "createOrReplace" }
+			: { kind: "other" }
 	}
 
 	const afterCreate = matchSqlKeyword(stmt, 0, "CREATE")
@@ -2234,6 +2465,14 @@ export const parsePreFinalDdl = (sql: string): ParsedPreFinalDdl => {
 			const fnQual = readPgQualIdent(stmt, afterFn.value)
 			if (fnQual.kind !== "none") {
 				return { kind: "createFunction", fnSchema: fnQual.schema, fnName: fnQual.name }
+			}
+			return { kind: "other" }
+		}
+		const afterView = matchSqlKeyword(stmt, afterCreate.value, "VIEW")
+		if (Option.isSome(afterView)) {
+			const viewQual = readPgQualIdent(stmt, afterView.value)
+			if (viewQual.kind !== "none") {
+				return { kind: "createView", viewSchema: viewQual.schema, viewName: viewQual.name }
 			}
 			return { kind: "other" }
 		}
@@ -2305,6 +2544,17 @@ export const parsePreFinalDdl = (sql: string): ParsedPreFinalDdl => {
 			}
 			return { kind: "other" }
 		}
+		const afterUnlogged = matchSqlKeyword(stmt, afterCreate.value, "UNLOGGED")
+		if (Option.isSome(afterUnlogged)) {
+			const afterTable = matchSqlKeyword(stmt, afterUnlogged.value, "TABLE")
+			if (Option.isSome(afterTable)) {
+				const tblQual = readPgQualIdent(stmt, afterTable.value)
+				if (tblQual.kind !== "none") {
+					return { kind: "createTable", tableSchema: tblQual.schema, tableName: tblQual.name }
+				}
+			}
+			return { kind: "other" }
+		}
 		const afterTable = matchSqlKeyword(stmt, afterCreate.value, "TABLE")
 		if (Option.isSome(afterTable)) {
 			const tblQual = readPgQualIdent(stmt, afterTable.value)
@@ -2338,7 +2588,12 @@ export const parsePreFinalDdl = (sql: string): ParsedPreFinalDdl => {
 			}
 			const tblQual = readPgQualIdent(stmt, tblCur)
 			if (tblQual.kind !== "none") {
-				return { kind: "createIndex", tableSchema: tblQual.schema, indexName: idxName.name }
+				return {
+					kind: "createIndex",
+					tableSchema: tblQual.schema,
+					tableName: tblQual.name,
+					indexName: idxName.name
+				}
 			}
 			return { kind: "other" }
 		}
@@ -2431,6 +2686,25 @@ export const parsePreFinalDdl = (sql: string): ParsedPreFinalDdl => {
 
 	const afterAlter = matchSqlKeyword(sql, 0, "ALTER")
 	if (Option.isNone(afterAlter)) {
+		return { kind: "other" }
+	}
+	const afterPolicy = matchSqlKeyword(sql, afterAlter.value, "POLICY")
+	if (Option.isSome(afterPolicy)) {
+		const polName = readPgIdent(sql, afterPolicy.value)
+		const afterOn =
+			polName.kind !== "none" ? matchSqlKeyword(sql, polName.next, "ON") : Option.none()
+		const tblQual = Option.isSome(afterOn)
+			? readPgQualIdent(sql, afterOn.value)
+			: ({ kind: "none" } as const)
+		if (
+			polName.kind !== "none" &&
+			tblQual.kind !== "none" &&
+			(Option.isSome(matchSqlKeyword(sql, tblQual.next, "TO")) ||
+				Option.isSome(matchSqlKeyword(sql, tblQual.next, "USING")) ||
+				Option.isSome(matchSqlKeyword(sql, tblQual.next, "WITH")))
+		) {
+			return { kind: "createOrReplace" }
+		}
 		return { kind: "other" }
 	}
 	const afterDomain = matchSqlKeyword(sql, afterAlter.value, "DOMAIN")
@@ -2582,6 +2856,24 @@ export const parsePreFinalDdl = (sql: string): ParsedPreFinalDdl => {
 						tableSchema: tblQual.schema,
 						tableName: tblQual.name,
 						constraintName: con.name
+					}
+				}
+				const afterNot = matchSqlKeyword(sql, con.next, "NOT")
+				const afterNull = Option.flatMap(afterNot, (n) => matchSqlKeyword(sql, n, "NULL"))
+				if (Option.isSome(afterNull)) {
+					const col = readPgIdent(sql, afterNull.value)
+					const afterNotValidNot =
+						col.kind !== "none" ? matchSqlKeyword(sql, col.next, "NOT") : Option.none()
+					const afterValid = Option.flatMap(afterNotValidNot, (n) =>
+						matchSqlKeyword(sql, n, "VALID")
+					)
+					if (Option.isSome(afterValid) && isSingleStatementEnd(sql, afterValid.value)) {
+						return {
+							kind: "addNotNullNotValid",
+							tableSchema: tblQual.schema,
+							tableName: tblQual.name,
+							constraintName: con.name
+						}
 					}
 				}
 				const afterUnique = matchSqlKeyword(sql, con.next, "UNIQUE")
@@ -3200,6 +3492,34 @@ const verifyTypeWithTempCandidate = (
 		)
 	})
 
+const shouldSkipCreateView = (
+	db: Connection,
+	fileAt: string,
+	viewSchema: string,
+	viewName: string
+): Effect.Effect<boolean, CliError> =>
+	Effect.gen(function* () {
+		const res = yield* statement(
+			db,
+			`${fileAt}: inspecting view ${viewSchema}.${viewName}`,
+			relationKindQuery,
+			[viewSchema, viewName]
+		)
+		if (res.rows.length === 0) {
+			return false
+		}
+		const relkind = res.rows[0]?.[0] ?? ""
+		if (relkind !== "v") {
+			return yield* cliError(
+				new Diverged({
+					at: fileAt,
+					detail: `view ${viewSchema}.${viewName} already exists with incompatible relkind ${relkind}`
+				})
+			)
+		}
+		return true
+	})
+
 const shouldSkipPreFinalDdl = (
 	db: Connection,
 	fileAt: string,
@@ -3228,6 +3548,8 @@ const shouldSkipPreFinalDdl = (
 				),
 				(res) => res.rows.length > 0
 			)
+		case "createView":
+			return shouldSkipCreateView(db, fileAt, parsed.viewSchema, parsed.viewName)
 		case "createDomain":
 			return verifyTypeWithTempCandidate(
 				db,
@@ -3287,15 +3609,32 @@ const shouldSkipPreFinalDdl = (
 				return true
 			})
 		case "createIndex":
-			return Effect.map(
-				statement(
+			return Effect.gen(function* () {
+				const res = yield* statement(
 					db,
 					`${fileAt}: inspecting index ${parsed.tableSchema}.${parsed.indexName}`,
 					indexStateQuery,
 					[parsed.tableSchema, parsed.indexName]
-				),
-				(res) => res.rows.length === 1 && res.rows[0]?.[0] === "t" && res.rows[0][1] === "t"
-			)
+				)
+				if (res.rows.length === 0) {
+					return false
+				}
+				const [indisvalid = "", tblSchema = "", tblName = ""] = res.rows[0] ?? []
+				if (
+					res.rows.length !== 1 ||
+					indisvalid !== "t" ||
+					tblSchema !== parsed.tableSchema ||
+					tblName !== parsed.tableName
+				) {
+					return yield* cliError(
+						new Diverged({
+							at: fileAt,
+							detail: `index ${parsed.tableSchema}.${parsed.indexName} already exists in an unexpected state (valid=${indisvalid}, table=${tblSchema}.${tblName})`
+						})
+					)
+				}
+				return true
+			})
 		case "createPolicy":
 			return Effect.map(
 				statement(
@@ -3380,6 +3719,8 @@ const shouldSkipPreFinalDdl = (
 						),
 						(res) => res.rows.length > 0
 					)
+				case "createView":
+					return shouldSkipCreateView(db, fileAt, parsed.check.viewSchema, parsed.check.viewName)
 				case "dropFunction":
 					return Effect.map(
 						statement(
@@ -3415,6 +3756,16 @@ const shouldSkipPreFinalDdl = (
 					[parsed.tableSchema, parsed.tableName, parsed.constraintName]
 				),
 				(res) => res.rows.length === 1 && res.rows[0]?.[0] === "c" && res.rows[0][1] === "t"
+			)
+		case "addNotNullNotValid":
+			return Effect.map(
+				statement(
+					db,
+					`${fileAt}: inspecting not-null constraint ${parsed.tableSchema}.${parsed.tableName}.${parsed.constraintName}`,
+					tableConstraintStateQuery,
+					[parsed.tableSchema, parsed.tableName, parsed.constraintName]
+				),
+				(res) => res.rows.length === 1 && res.rows[0]?.[0] === "n" && res.rows[0][1] === "t"
 			)
 		case "addUniqueUsingIndex":
 			return Effect.map(

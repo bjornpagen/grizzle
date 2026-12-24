@@ -854,6 +854,10 @@ const resumabilityCases = [
 	"resumable-invoker-replace-function",
 	"resumable-invoker-create-function",
 	"unresumable-invoker-function-mismatched-grant",
+	"resumable-filled-table",
+	"unresumable-filled-table-mismatched-insert",
+	"resumable-alter-policy-and-refill-and-create-view",
+	"unresumable-insert-without-on-conflict-do-nothing",
 	"unresumable-pre-final-sql",
 	"post-commit-empty-guard-refused",
 	"cleared-table-empty-guard-allowed",
@@ -1005,6 +1009,169 @@ export const onlineFolderResumabilityVerifierEnforcesClosedPreFinalSet = propert
 					assert.equal(res.failure.reason.at, "migrations/App/12_invoker_bad/001.sql")
 					return
 				}
+				if (mode === "resumable-filled-table") {
+					const filledSql = Arr.join(
+						[
+							'CREATE TABLE "Rules"."CurrentTip" ("id" int8 CONSTRAINT "id_nn" NOT NULL, CONSTRAINT "current_tip_pk" PRIMARY KEY ("id")) USING heap;',
+							'INSERT INTO "Rules"."CurrentTip" ("id") SELECT g__0."id" AS "id" FROM "Facts"."Tip" AS g__0;'
+						],
+						"\n"
+					)
+					const unloggedFilledSql = Arr.join(
+						[
+							'CREATE UNLOGGED TABLE "Rules"."ScratchTip" ("id" int8 CONSTRAINT "id_nn" NOT NULL, CONSTRAINT "scratch_tip_pk" PRIMARY KEY ("id")) USING heap;',
+							'INSERT INTO "Rules"."ScratchTip" ("id") SELECT g__0."id" AS "id" FROM "Facts"."Tip" AS g__0;'
+						],
+						"\n"
+					)
+					const unloggedStandaloneSql =
+						'CREATE UNLOGGED TABLE "Rules"."ScratchOnly" ("id" int8 CONSTRAINT "id_nn" NOT NULL, CONSTRAINT "scratch_only_pk" PRIMARY KEY ("id")) USING heap;'
+					assert.deepEqual(parsePreFinalDdl(filledSql), {
+						kind: "createTable",
+						tableSchema: "Rules",
+						tableName: "CurrentTip"
+					})
+					assert.deepEqual(parsePreFinalDdl(unloggedFilledSql), {
+						kind: "createTable",
+						tableSchema: "Rules",
+						tableName: "ScratchTip"
+					})
+					assert.deepEqual(parsePreFinalDdl(unloggedStandaloneSql), {
+						kind: "createTable",
+						tableSchema: "Rules",
+						tableName: "ScratchOnly"
+					})
+					yield* verifyOnlineFolderResumable("migrations/App/12_filled_table", [
+						{ file: "001.sql", text: filledSql },
+						{ file: "002.sql", text: unloggedFilledSql },
+						{
+							file: "003.sql",
+							text: `${noTransactionHeader}CREATE INDEX CONCURRENTLY "t_idx" ON "Facts"."T" USING btree ("a");`
+						}
+					])
+					return
+				}
+				if (mode === "unresumable-filled-table-mismatched-insert") {
+					const mismatchedTargetSql = Arr.join(
+						[
+							'CREATE TABLE "Rules"."CurrentTip" ("id" int8 NOT NULL) USING heap;',
+							'INSERT INTO "Rules"."OtherTip" ("id") SELECT g__0."id" FROM "Facts"."Tip" AS g__0;'
+						],
+						"\n"
+					)
+					const valuesInsertSql = Arr.join(
+						[
+							'CREATE TABLE "Rules"."CurrentTip" ("id" int8 NOT NULL) USING heap;',
+							'INSERT INTO "Rules"."CurrentTip" ("id") VALUES (1);'
+						],
+						"\n"
+					)
+					const extraThirdStmtSql = Arr.join(
+						[
+							'CREATE TABLE "Rules"."CurrentTip" ("id" int8 NOT NULL) USING heap;',
+							'INSERT INTO "Rules"."CurrentTip" ("id") SELECT g__0."id" FROM "Facts"."Tip" AS g__0;',
+							'DELETE FROM "Facts"."Tip";'
+						],
+						"\n"
+					)
+					assert.deepEqual(parsePreFinalDdl(mismatchedTargetSql), { kind: "other" })
+					assert.deepEqual(parsePreFinalDdl(valuesInsertSql), { kind: "other" })
+					assert.deepEqual(parsePreFinalDdl(extraThirdStmtSql), { kind: "other" })
+					const res = yield* Effect.result(
+						verifyOnlineFolderResumable("migrations/App/12_filled_bad", [
+							{ file: "001.sql", text: mismatchedTargetSql },
+							{ file: "002.sql", text: `${newTransactionHeader}SELECT 1;` }
+						])
+					)
+					if (res._tag !== "Failure") {
+						assert.fail("expected mismatched CREATE TABLE + INSERT target to fail")
+					}
+					assert.ok(res.failure.reason instanceof OnlineFolderUnresumable)
+					assert.equal(res.failure.reason.at, "migrations/App/12_filled_bad/001.sql")
+					return
+				}
+				if (mode === "resumable-alter-policy-and-refill-and-create-view") {
+					const alterPolSql =
+						'ALTER POLICY "member_select" ON "Facts"."Spec" TO "r__App__member" USING (true);'
+					const refillSql =
+						'INSERT INTO "Rules"."CurrentTip" ("id") SELECT g__0."id" FROM "Facts"."Tip" AS g__0 ON CONFLICT DO NOTHING;'
+					const createViewSql =
+						'CREATE VIEW "Read"."SpecView" WITH (security_invoker = true, security_barrier = true) AS SELECT 1;'
+					const notNullNotValidSql =
+						'ALTER TABLE "Facts"."Spec" ADD CONSTRAINT "col__not_null" NOT NULL "col" NOT VALID;'
+					const alterRoleSql =
+						'ALTER ROLE "l__App__runtime" CONNECTION LIMIT 16;\nALTER ROLE "l__App__runtime" SET statement_timeout = 10000;'
+					const actingCreateViewSql = Arr.join(
+						[
+							'GRANT "r__App__reader_owner" TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;',
+							'GRANT CREATE ON SCHEMA "__grizzle__App__read" TO "r__App__reader_owner";',
+							'SET LOCAL ROLE "r__App__reader_owner";',
+							'CREATE VIEW "__grizzle__App__read"."SpecView" WITH (security_barrier = true) AS SELECT 1;',
+							"RESET ROLE;",
+							'REVOKE CREATE ON SCHEMA "__grizzle__App__read" FROM "r__App__reader_owner";',
+							'REVOKE "r__App__reader_owner" FROM CURRENT_USER;'
+						],
+						"\n"
+					)
+					assert.deepEqual(parsePreFinalDdl(alterPolSql), { kind: "createOrReplace" })
+					assert.deepEqual(parsePreFinalDdl(refillSql), { kind: "createOrReplace" })
+					assert.deepEqual(parsePreFinalDdl(createViewSql), {
+						kind: "createView",
+						viewSchema: "Read",
+						viewName: "SpecView"
+					})
+					assert.deepEqual(parsePreFinalDdl(actingCreateViewSql), {
+						kind: "actingForBlock",
+						check: {
+							kind: "createView",
+							viewSchema: "__grizzle__App__read",
+							viewName: "SpecView"
+						}
+					})
+					assert.deepEqual(parsePreFinalDdl(notNullNotValidSql), {
+						kind: "addNotNullNotValid",
+						tableSchema: "Facts",
+						tableName: "Spec",
+						constraintName: "col__not_null"
+					})
+					assert.deepEqual(parsePreFinalDdl(alterRoleSql), { kind: "createOrReplace" })
+					assert.deepEqual(
+						parsePreFinalDdl(
+							'ALTER ROLE "l__App__a" CONNECTION LIMIT 1;\nALTER ROLE "l__App__b" CONNECTION LIMIT 2;'
+						),
+						{ kind: "other" }
+					)
+					assert.deepEqual(parsePreFinalDdl('ALTER ROLE "l__App__a" RENAME TO "l__App__b";'), {
+						kind: "other"
+					})
+					yield* verifyOnlineFolderResumable("migrations/App/12_resumable_ddl", [
+						{ file: "001.sql", text: alterPolSql },
+						{ file: "002.sql", text: refillSql },
+						{ file: "003.sql", text: createViewSql },
+						{ file: "004.sql", text: actingCreateViewSql },
+						{ file: "005.sql", text: notNullNotValidSql },
+						{ file: "006.sql", text: alterRoleSql },
+						{ file: "007.sql", text: `${newTransactionHeader}SELECT 1;` }
+					])
+					return
+				}
+				if (mode === "unresumable-insert-without-on-conflict-do-nothing") {
+					const bareInsertSql =
+						'INSERT INTO "Rules"."CurrentTip" ("id") SELECT g__0."id" FROM "Facts"."Tip" AS g__0;'
+					assert.deepEqual(parsePreFinalDdl(bareInsertSql), { kind: "other" })
+					const res = yield* Effect.result(
+						verifyOnlineFolderResumable("migrations/App/12_bare_insert", [
+							{ file: "001.sql", text: bareInsertSql },
+							{ file: "002.sql", text: `${newTransactionHeader}SELECT 1;` }
+						])
+					)
+					if (res._tag !== "Failure") {
+						assert.fail("expected bare INSERT without ON CONFLICT DO NOTHING to fail")
+					}
+					assert.ok(res.failure.reason instanceof OnlineFolderUnresumable)
+					assert.equal(res.failure.reason.at, "migrations/App/12_bare_insert/001.sql")
+					return
+				}
 				if (mode === "unresumable-pre-final-sql") {
 					const res = yield* Effect.result(
 						verifyOnlineFolderResumable("migrations/App/10_bad", [
@@ -1084,7 +1251,7 @@ export const onlineFolderResumabilityVerifierEnforcesClosedPreFinalSet = propert
 			kind: "specification",
 			name: "Closed resumable pre-final DDL invariant (GZ0934) across CREATE DOMAIN, CREATE TYPE, -- grizzle: no-transaction, and post-commit GZ010 guards"
 		},
-		box: "online folder resumability verification case (9 cases)",
+		box: "online folder resumability verification case (13 cases)",
 		kept: [],
 		kills: [
 			{
@@ -1099,6 +1266,12 @@ export const onlineFolderResumabilityVerifierEnforcesClosedPreFinalSet = propert
 				original: "\t\tconst fnBlock = parseFunctionBlock(stmts)",
 				replacement: '\t\tconst fnBlock = { kind: "other" } as const',
 				why: "Multi-statement SECURITY INVOKER CREATE [OR REPLACE] FUNCTION + REVOKE/GRANT blocks in pre-final online segments would fail with GZ0934."
+			},
+			{
+				file: "packages/cli/src/apply.ts",
+				original: "\t\tconst filledTable = parseFilledTableBlock(stmts)",
+				replacement: '\t\tconst filledTable = { kind: "other" } as const',
+				why: "Multi-statement FilledBy CREATE [UNLOGGED] TABLE + INSERT INTO ... SELECT blocks in pre-final online segments would fail with GZ0934."
 			}
 		]
 	}

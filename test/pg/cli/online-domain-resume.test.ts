@@ -26,7 +26,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, FileSystem, Order, String as Str } from "effect"
 import { noTransactionHeader, partitionOnlineFiles } from "#cli/apply.ts"
-import { asSuperuser, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
+import { asSuperuser, client, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
 
 /**
  * The CPU one template build of an empty database may take.
@@ -61,8 +61,9 @@ export default {
 } satisfies gConfig.Config
 `
 
-const schemaText = (phase: "v1" | "v2"): string => {
+const schemaText = (phase: "v1" | "v2" | "v2_filled"): string => {
 	const v2 = phase === "v2"
+	const hasFilled = phase === "v2" || phase === "v2_filled"
 	return `import * as g from "@bjornpagen/grizzle/schema"
 
 export const KindEnum = g.unorderedEnumeration("KindEnum", ${
@@ -112,8 +113,29 @@ export const Note = g.relation(
 )
 `
 		: ""
-}
-export const ${root} = g.schema("${root}", [Event${v2 ? ", Note" : ""}], [Session])
+}${
+		hasFilled
+			? `
+export const EventTagMat = g.derivedRelationKeyed(
+	"EventTagMat",
+	(r) => {
+		const { id, tag } = r.vars({ e: Event }).e
+		return r.atom(Event, { id, tag }).project({ id, tag })
+	},
+	(r) => [r.id]
+)
+
+export const EventTagMatNonEmpty = g.denialConstraint("EventTagMatNonEmpty", g.hidden, (r) => {
+	const { id, tag } = r.vars({ m: EventTagMat }).m
+	return r
+		.atom(EventTagMat, { id, tag })
+		.select(g.eq(tag, g.str.bytes(32).of("")))
+		.project({ id })
+})
+`
+			: ""
+	}
+export const ${root} = g.schema("${root}", [Event${v2 ? ", Note" : ""}${hasFilled ? ", EventTagMat" : ""}], [Session${hasFilled ? ", EventTagMatNonEmpty" : ""}])
 
 export const readEvents = g
 	.query("readEvents", ${root})
@@ -127,7 +149,7 @@ export const readEvents = g
 	})
 	.orderBy((h) => [g.asc(h.id)])
 ${
-	v2
+	hasFilled
 		? `
 export const readEventsByTag = g
 	.query("readEventsByTag", ${root})
@@ -138,6 +160,19 @@ export const readEventsByTag = g
 	})
 	.orderBy((h) => [g.asc(h.id)])
 
+export const readEventTagMat = g
+	.query("readEventTagMat", ${root})
+	.params({ tag: g.str.bytes(32) })
+	.rule((r, p) => {
+		const { id } = r.vars({ m: EventTagMat }).m
+		return r.atom(EventTagMat, { id, tag: p.tag }).project({ id })
+	})
+	.orderBy((h) => [g.asc(h.id)])
+`
+		: ""
+}${
+		v2
+			? `
 export const readNotes = g
 	.query("readNotes", ${root})
 	.scans(Note)
@@ -147,8 +182,8 @@ export const readNotes = g
 	})
 	.orderBy((h) => [g.asc(h.id)])
 `
-		: ""
-}
+			: ""
+	}
 export const addEvents = g.updateProgram(
 	"addEvents",
 	${root},
@@ -166,11 +201,11 @@ export const app = g.principal(
 	"app",
 	${root},
 	[Session],
-	[readEvents${v2 ? ", readEventsByTag, readNotes" : ""}],
+	[readEvents${hasFilled ? ", readEventsByTag, readEventTagMat" : ""}${v2 ? ", readNotes" : ""}],
 	[addEvents],
 	[],
 	[],
-	[g.policy(Event, g.allTuples)${v2 ? ", g.policy(Note, g.allTuples)" : ""}],
+	[g.policy(Event, g.allTuples)${v2 ? ", g.policy(Note, g.allTuples)" : ""}${hasFilled ? ", g.policy(EventTagMat, g.allTuples)" : ""}],
 	[],
 	[]
 )
@@ -211,6 +246,7 @@ const runOk = Effect.fn("runOk")(function* (
 const scenarioKinds = [
 	"widened-enum-on-populated-table",
 	"half-applied-resume-exact-match",
+	"half-applied-filled-table-resume",
 	"half-applied-definition-mismatch-diverges",
 	"unresumable-folder-refused-by-check"
 ] as const
@@ -237,13 +273,10 @@ export const onlineDomainWideningAndPreFinalResumeOnPg19 = property.exhaust(scen
 
 					const q = (sql: string) => rows(member, database, sql)
 					const execSql = (sql: string) =>
-						Effect.forEach(
-							Arr.filter(
-								Arr.map(Str.split("\n")(sql), Str.trim),
-								(line) => line !== "" && !Str.startsWith("--")(line)
-							),
-							(stmt) => q(stmt),
-							{ discard: true }
+						client(member, database).pipe(
+							Effect.flatMap((c) => Effect.promise(() => c.query(sql))),
+							Effect.asVoid,
+							Effect.scoped
 						)
 					const ok = (argv: ReadonlyArray<string>) =>
 						runOk(checkoutRoot, dir, argv, member, database)
@@ -258,7 +291,15 @@ export const onlineDomainWideningAndPreFinalResumeOnPg19 = property.exhaust(scen
 
 					yield* q(`INSERT INTO "${root}"."Event" (id, kind, tag) VALUES (1, 0, 'a'), (2, 1, 'b')`)
 
-					yield* fs.writeFileString(`${dir}/dom-res.schema.ts`, schemaText("v2"))
+					yield* fs.writeFileString(
+						`${dir}/grizzle.config.ts`,
+						`export default {\n\tmodules: ["dom-res.schema.ts"],\n\tplanAdvice: "off",\n\tinstaller: "managedAdministrator",\n\tretirements: [{ root: "${root}", ordinal: 0 }]\n}\n`
+					)
+					const isFilledPreFinal = scenario === "half-applied-filled-table-resume"
+					yield* fs.writeFileString(
+						`${dir}/dom-res.schema.ts`,
+						schemaText(isFilledPreFinal ? "v2_filled" : "v2")
+					)
 					yield* ok(["migrate", "new", "grizzle.config.ts", "v2_widen"])
 					yield* ok(["generate", "grizzle.config.ts"])
 					yield* ok(["check", "grizzle.config.ts"])
@@ -284,16 +325,23 @@ export const onlineDomainWideningAndPreFinalResumeOnPg19 = property.exhaust(scen
 						Str.includes(noTransactionHeader)(allSql),
 						`v2 must include a -- grizzle: no-transaction concurrent index:\n${allSql}`
 					)
+					if (!isFilledPreFinal) {
+						assert.ok(
+							Str.includes('CREATE DOMAIN "DomRes"."NotePayload"')(allSql) &&
+								Str.includes("CREATE TYPE")(allSql),
+							`v2 must include both CREATE DOMAIN and CREATE TYPE in pre-final segment:\n${allSql}`
+						)
+						assert.ok(
+							Str.includes("CREATE OR REPLACE FUNCTION")(allSql) &&
+								Str.includes("SECURITY INVOKER")(allSql) &&
+								Str.includes("REVOKE ALL ON FUNCTION")(allSql),
+							`v2 must include multi-statement SECURITY INVOKER ReplaceFunction:\n${allSql}`
+						)
+					}
 					assert.ok(
-						Str.includes('CREATE DOMAIN "DomRes"."NotePayload"')(allSql) &&
-							Str.includes("CREATE TYPE")(allSql),
-						`v2 must include both CREATE DOMAIN and CREATE TYPE in pre-final segment:\n${allSql}`
-					)
-					assert.ok(
-						Str.includes("CREATE OR REPLACE FUNCTION")(allSql) &&
-							Str.includes("SECURITY INVOKER")(allSql) &&
-							Str.includes("REVOKE ALL ON FUNCTION")(allSql),
-						`v2 must include multi-statement SECURITY INVOKER ReplaceFunction:\n${allSql}`
+						Str.includes('CREATE TABLE "DomRes"."EventTagMat"')(allSql) &&
+							Str.includes('INSERT INTO "DomRes"."EventTagMat"')(allSql),
+						`v2 must include multi-statement FilledBy CREATE TABLE + INSERT INTO:\n${allSql}`
 					)
 
 					if (scenario === "widened-enum-on-populated-table") {
@@ -320,12 +368,28 @@ export const onlineDomainWideningAndPreFinalResumeOnPg19 = property.exhaust(scen
 					}
 
 					const { preSegments } = partitionOnlineFiles(sqlFiles)
+					if (isFilledPreFinal) {
+						const preSql = Arr.join(
+							Arr.flatMap(preSegments, (seg) =>
+								seg.kind === "tx" ? Arr.map(seg.files, (f) => f.text) : [seg.file.text]
+							),
+							"\n"
+						)
+						assert.ok(
+							Str.includes('CREATE TABLE "DomRes"."EventTagMat"')(preSql) &&
+								Str.includes('INSERT INTO "DomRes"."EventTagMat"')(preSql),
+							`v2_filled must place FilledBy EventTagMat CREATE TABLE + INSERT INTO in preSegments:\n${preSql}`
+						)
+					}
 					let ranNoTx = false
 					for (const seg of preSegments) {
 						if (seg.kind === "noTx") {
 							yield* execSql(Str.slice(noTransactionHeader.length)(seg.file.text))
 							ranNoTx = true
-							break
+							if (!isFilledPreFinal) {
+								break
+							}
+							continue
 						}
 						for (const f of seg.files) {
 							yield* execSql(f.text)
@@ -333,6 +397,34 @@ export const onlineDomainWideningAndPreFinalResumeOnPg19 = property.exhaust(scen
 					}
 					assert.ok(ranNoTx, "expected at least one no-transaction segment in preSegments")
 					assert.deepEqual(yield* genCount(), ["1"], "half-applied state has generation still at 1")
+
+					if (isFilledPreFinal) {
+						assert.deepEqual(
+							yield* q(`SELECT count(*) FROM "${root}"."EventTagMat"`),
+							["2"],
+							"pre-applied FilledBy EventTagMat populated both existing Event rows"
+						)
+						yield* ok(["migrate", "grizzle.config.ts", "--lock-wait", "5"])
+						assert.deepEqual(
+							yield* genCount(),
+							["2"],
+							"resume from half-applied FilledBy pre-final state completes cleanly to generation 2"
+						)
+						assert.deepEqual(
+							yield* q(`SELECT count(*) FROM "${root}"."EventTagMat"`),
+							["2"],
+							"EventTagMat rows preserved after half-applied PG19 resume"
+						)
+						const receipts = yield* q(
+							`SELECT count(*) FROM ${internals}.migration_history WHERE folder = '2_v2_widen'`
+						)
+						assert.deepEqual(
+							receipts,
+							[String(sqlFiles.length)],
+							"every SQL file receipt recorded for resumed FilledBy folder"
+						)
+						return
+					}
 
 					if (scenario === "half-applied-resume-exact-match") {
 						yield* ok(["migrate", "grizzle.config.ts", "--lock-wait", "5"])
@@ -353,6 +445,11 @@ export const onlineDomainWideningAndPreFinalResumeOnPg19 = property.exhaust(scen
 							`SELECT c.convalidated::text FROM pg_catalog.pg_constraint c JOIN pg_catalog.pg_type t ON t.oid = c.contypid JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = '${root}' AND t.typname = 'KindEnum' AND c.contype = 'c'`
 						)
 						assert.deepEqual(valid, ["true"], "widened KindEnum constraint validated after resume")
+						assert.deepEqual(
+							yield* q(`SELECT count(*) FROM "${root}"."EventTagMat"`),
+							["2"],
+							"EventTagMat rows populated after half-applied PG19 resume"
+						)
 						return
 					}
 
@@ -377,7 +474,7 @@ export const onlineDomainWideningAndPreFinalResumeOnPg19 = property.exhaust(scen
 		kind: "specification",
 		name: "Online enum-domain widening validates without GZ010, pre-final CREATE DOMAIN/TYPE resume verifies exact definition (Diverged on mismatch), and grizzle check refuses unresumable pre-final files (GZ0934)"
 	},
-	box: "(scenario: widened-enum-on-populated-table | half-applied-resume-exact-match | half-applied-definition-mismatch-diverges | unresumable-folder-refused-by-check)",
+	box: "(scenario: widened-enum-on-populated-table | half-applied-resume-exact-match | half-applied-filled-table-resume | half-applied-definition-mismatch-diverges | unresumable-folder-refused-by-check)",
 	kept: [],
 	kills: []
 })
