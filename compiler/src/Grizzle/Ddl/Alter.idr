@@ -177,9 +177,8 @@ data DdlChange : (0 ev : Evidence) -> Type where
   ||| refusing `GZ010` before deleting if any base source in `emptySources` holds a row.
   ClearStoredTable         : (table : QualIdent) -> (emptySources : List QualIdent) -> DdlChange ev
   ||| Idempotently refills a `FilledBy` derived table whose fill query changed (`INSERT INTO ... SELECT ... ON CONFLICT
-  ||| DO NOTHING`), preserving the table's OID, policies and grants.
-  RefillStored             : (table : QualIdent) -> (columns : NonEmpty ColumnObj) -> (reads : List QualIdent)
-                          -> (select : SelectStmt 0) -> DdlChange ev
+  ||| DO NOTHING`), preserving the table's OID, policies and grants and updating its catalog dependencies to `next`.
+  RefillStored             : (next : TableObj) -> (reads : List QualIdent) -> (select : SelectStmt 0) -> DdlChange ev
   ||| A login whose CONNECTION LIMIT alone changed, altered in place (ALTER ROLE ... CONNECTION LIMIT): never dropped
   ||| and recreated, so its sessions, grants and memberships stand. The role object is the next one, its limit the new.
   AlterLoginLimit          : (role : RoleObj) -> (0 login : LoginKind role.kind) -> DdlChange ev
@@ -320,8 +319,8 @@ printChange (ClearStoredTable t srcs) =
   case srcs of
     [] => one del
     _  => MkNonEmpty (render (emptyGuardBlock False srcs)) [render del]
-printChange (RefillStored t cols _ sel) =
-  one (fillInsert t cols sel <~> kws [KOn, KConflict, KDo, KNothing])
+printChange (RefillStored t _ sel) =
+  one (fillInsert t.name t.columns sel <~> kws [KOn, KConflict, KDo, KNothing])
 printChange (CallProgram w claims args _ _) =
   let r = writeCaller w in
   MkNonEmpty (render (kw KGrant <~> ident r <~> kws [KTo, KCurrentUser] <~> commaSep [kws [KWith, KInherit, KFalseWord], kws [KSet, KTrueWord]]))

@@ -139,7 +139,7 @@ advanceRoles _ rs (AlterDomainValidateEmpty _ _ _) = Right rs
 advanceRoles _ rs (AlterDomainDropCheck _ _) = Right rs
 advanceRoles _ rs (ReshapeEmptyTable _ _) = Right rs
 advanceRoles _ rs (ClearStoredTable _ _) = Right rs
-advanceRoles _ rs (RefillStored _ _ _ _) = Right rs
+advanceRoles _ rs (RefillStored _ _ _) = Right rs
 -- A login altered in place: its stored form becomes the next one (its limit the new), under the role it already is.
 advanceRoles {ev} _ sc (AlterLoginLimit r _) =
   let o = storedOf {ev} (DbRole r) in

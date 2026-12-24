@@ -788,6 +788,11 @@ tableQualOf goalByKey k = case lookupMap k goalByKey of
       Missing => Missing
     _ => Missing
 
+dedupByKey : (a -> ObjKey) -> List a -> List a
+dedupByKey keyOf xs = reverse (fst (foldl (\(acc, seen), x =>
+  let k = keyOf x in
+  if memberMap k seen then (acc, seen) else (x :: acc, insertMap k () seen)) ([], emptyMap) xs))
+
 -- The collected changes and metadata from classifying every `Changed` nominal object in a migration.
 record AlterPlan (0 ev : Evidence) where
   constructor MkAlterPlan
@@ -806,6 +811,8 @@ record AlterPlan (0 ev : Evidence) where
   inPlaceOthers    : List (DdlChange ev)
   -- Old dependencies of objects handled by `inPlaceOthers` (must stay until `inPlaceOthers` runs).
   protectedOldDeps : List ObjKey
+  -- Old dependencies of `RefillStored` tables (must stay until `RefillStored` runs its `Redeps`).
+  refillOldDeps    : List ObjKey
   alteredTableKeys : List ObjKey
   -- For FK re-binding: (tableKey, dropped key col sets, new covering key col sets, retyped col names).
   droppedTableKeys : List (ObjKey, List (List CatalogName), List (List CatalogName), List CatalogName)
@@ -815,7 +822,7 @@ record AlterPlan (0 ev : Evidence) where
   alterRefusals    : List Refusal
 
 emptyAlterPlan : AlterPlan ev
-emptyAlterPlan = MkAlterPlan [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] []
+emptyAlterPlan = MkAlterPlan [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] []
 
 mergeAlterPlan : AlterPlan ev -> AlterPlan ev -> AlterPlan ev
 mergeAlterPlan a b =
@@ -834,6 +841,7 @@ mergeAlterPlan a b =
     (a.refills ++ b.refills)
     (a.inPlaceOthers ++ b.inPlaceOthers)
     (a.protectedOldDeps ++ b.protectedOldDeps)
+    (a.refillOldDeps ++ b.refillOldDeps)
     (a.alteredTableKeys ++ b.alteredTableKeys)
     (a.droppedTableKeys ++ b.droppedTableKeys)
     (a.usedAttrDrops ++ b.usedAttrDrops)
@@ -846,6 +854,9 @@ mergeAlterPlan a b =
 record AlterIndex (0 ev : Evidence) where
   constructor MkAlterIndex
   goalByKey         : TotalMap ObjKey (DbObject ev)
+  oldTableKeys      : TotalMap ObjKey ()
+  allDomSet         : TotalMap ObjKey ()
+  compDoms          : TotalMap ObjKey (List ObjKey)
   oldGrantsByOwner  : TotalMap ObjKey (List StoredObject)
   oldColGrants      : TotalMap (QualCatalog, CatalogName) (List StoredObject)
   newColGrants      : TotalMap (QualCatalog, CatalogName) (List StoredObject)
@@ -879,8 +890,14 @@ indexGrantsByOwner objs =
 
 buildAlterIndex : List StoredObject -> List StoredObject -> List StoredObject -> List (DbObject ev) -> AlterIndex ev
 buildAlterIndex olds news keptFromOld goal =
+  let oldTbls = mapFromList (concatMap (\o => case o.kind of { KTable => [(o.key, ())]; _ => [] }) olds)
+      domSet = mapFromList (concatMap (\o => case o.kind of { KDomain => [(o.key, ())]; _ => [] }) (olds ++ news))
+      cDoms = compositeDomainsOf domSet (olds ++ news) in
   MkAlterIndex
     (mapFromList (map (\o => (objKey o, o)) goal))
+    oldTbls
+    domSet
+    cDoms
     (indexGrantsByOwner olds)
     (indexColGrants olds)
     (indexColGrants news)
@@ -1082,13 +1099,23 @@ planTableChange auth changedDomainSet ix
           if not (nk == k && ndrop == dropSql && now == ow && nnm == nm && nlp == lp)
             then { alterRefusals := [changedRefusal old] } emptyAlterPlan
           else case (ofill, nfill, t.fill) of
-            -- Mode 0: FilledBy table whose fill query alone changed
+            -- Mode 0: FilledBy table whose fill query alone changed (even if its source tables / deps changed)
             (TableFilled _, TableFilled _, FilledBy rs sel) =>
-              if nds == ds && neToList ncols == neToList ocols && npk == opk && nks == oks
+              if neToList ncols == neToList ocols && npk == opk && nks == oks
                 then
-                  let touchesChangedDom = any (\d => memberMap d changedDomainSet) nds
-                      clear = if touchesChangedDom then [ClearStoredTable t.name rs] else [] in
-                  { clearStored := clear, refills := [RefillStored t.name t.columns rs sel] } emptyAlterPlan
+                  let oldDoms = domainsOfDeps ix.allDomSet ix.compDoms ds
+                      touchesChangedDom = any (\d => memberMap d changedDomainSet) oldDoms
+                      oldSrcKeys = filter (\d => d /= k && memberMap d ix.oldTableKeys) ds
+                      existingNewSrcs = filter (\r => typeRelKey r /= k && memberMap (typeRelKey r) ix.oldTableKeys) rs in
+                  if not touchesChangedDom
+                    then { refills := [RefillStored t rs sel], refillOldDeps := ds } emptyAlterPlan
+                    else case allFound (tableQualOf ix.goalByKey) oldSrcKeys of
+                      Found oldSrcQuals =>
+                        let clearSrcs = dedupByKey typeRelKey (oldSrcQuals ++ existingNewSrcs) in
+                        { clearStored := [ClearStoredTable t.name clearSrcs]
+                        , refills := [RefillStored t rs sel]
+                        , refillOldDeps := ds } emptyAlterPlan
+                      Missing => { alterRefusals := [changedRefusal old] } emptyAlterPlan
                 else { alterRefusals := [changedRefusal old] } emptyAlterPlan
             -- Modes 1 & 2: Base Written table
             (TableWritten, TableWritten, Written) =>
@@ -1273,8 +1300,8 @@ planAllAlters auth olds news keptFromOld dropped goal changed =
       changedDomainSet = mapFromList (map (\o => (o.key, ())) changedDomains)
       nonDomains = filter (\o => case o.kind of { KDomain => False; _ => True }) changed
       basePlan = foldl (\acc, o => mergeAlterPlan acc (classifyNonDomain auth changedDomainSet ix o)) emptyAlterPlan nonDomains
-      -- Compute domain holders after TX_PRE (dropped tables not in protectedOldDeps removed; reshaped tables updated)
-      protectedMap = mapFromList (map (\k => (k, ())) basePlan.protectedOldDeps)
+      -- Compute domain holders after TX_PRE (dropped tables not in protectedOldDeps/refillOldDeps removed; reshaped tables updated)
+      protectedMap = mapFromList (map (\k => (k, ())) (basePlan.protectedOldDeps ++ basePlan.refillOldDeps))
       allDomains = dedupKeys (concatMap (\o => case o.kind of { KDomain => [o.key]; _ => [] }) (olds ++ news))
       initPrefix = MkPrefix [] [] [] allDomains (domainHoldersOf olds news)
       droppedTablesInPre = filter (\o => case o.kind of { KTable => not (memberMap o.key protectedMap); _ => False }) dropped
@@ -1760,6 +1787,22 @@ isCatPostDrop o = case o.kind of
   KIndex      => True
   _           => False
 
+orderRefillsAndFilled : TotalMap ObjKey () -> List (DdlChange ev) -> List (KeyedCreate ev) -> List (DdlChange ev)
+orderRefillsAndFilled creating refills filledK =
+  if null refills || (length refills == 1 && null filledK)
+    then refills ++ map (createChange creating . fst . snd) filledK
+    else
+      let refillEntries = concatMap (\c => case c of
+            RefillStored t _ _ => [(typeRelKey t.name, c, objDeps {ev} (DbTable t))]
+            _ => []) refills
+          filledEntries = map (\(k, o, ds) => (k, createChange creating o, ds)) filledK
+          allEntries = refillEntries ++ filledEntries
+          byKey = mapFromList (map (\(k, c, _) => (k, c)) allEntries)
+          edges = concatMap (\(k, _, ds) => map (\d => (d, k)) (filter (\d => d /= k && memberMap d byKey) ds)) allEntries in
+      case topoSort (graphFromEdges (map fst allEntries) edges) of
+        Ordered ks => concatMap (\k => case lookupMap k byKey of { Found c => [c]; Missing => [] }) ks
+        Cyclic _ => refills ++ map (createChange creating . fst . snd) filledK
+
 -- Full online-safe multi-phase segment layout for migrations with in-place table/domain alters, `FilledBy` refills,
 -- or guarded empty-table reshapes:
 --   1. `TX_CLEAR` (`ClearStoredTable` for `FilledBy` tables holding a changed domain);
@@ -1773,18 +1816,26 @@ isCatPostDrop o = case o.kind of
 --   6. `TX_FINAL` (all `NoStop` row-touching + `quiet` objects, committed atomically with generation history):
 --      `checkValidates`, `ValidateConstraint` for `NOT VALID` FKs, `quiet` creates (functions, writeFunctions, views,
 --      grants), `quiet` in-place alters (`ReplaceView`/`ReplaceFunction`/`ReplaceGrant`/`AlterLoginLimit`),
---      `refills`, new `FilledBy` tables, `steps`, and `quiet` `postAlterDrops`.
+--      topologically ordered `refills` + new `FilledBy` tables, `steps`, and `quiet` `postAlterDrops`;
+--   7. (Only when a dropped catalog-locking object such as a base table was an old dependency of a `RefillStored`
+--      table): `TX_POST_REFILL_DROP` runs after `RefillStored` releases that old dependency, followed by `steps`.
 onlineAlterSegments : TotalMap ObjKey () -> (drops : List StoredObject) -> (creates : List (KeyedCreate ev))
                    -> AlterPlan ev -> (steps : List (DdlChange ev)) -> List (List (DdlChange ev))
 onlineAlterSegments creating drops creates ap steps =
   let gone = mapFromList (map (\o => (o.key, ())) (filter (\o => case o.kind of { KTable => True; _ => False }) drops))
       liveDrops = filter (not . ofDroppedTable gone) drops
       (onlineIndexDrops, txDrops) = splitOnlineDrops liveDrops
+      refillProtectedSet = mapFromList (map (\k => (k, ())) ap.refillOldDeps)
+      refillDropSeeds = mapFromList (concatMap (\o => if memberMap o.key refillProtectedSet then [(o.key, ())] else []) txDrops)
+      refillDropSet = closePostDrops txDrops refillDropSeeds
+      earlyTxDrops = filter (\o => not (memberMap o.key refillDropSet)) txDrops
+      refillPostDrops = filter (\o => memberMap o.key refillDropSet) txDrops
+      hasRefillCatPostDrop = any isCatPostDrop refillPostDrops
       protectedSet = mapFromList (map (\k => (k, ())) ap.protectedOldDeps)
-      postSeeds = mapFromList (concatMap (\o => if isPostAlterDropKind o || memberMap o.key protectedSet then [(o.key, ())] else []) txDrops)
-      postSet = closePostDrops txDrops postSeeds
-      preAlterDrops = filter (\o => not (memberMap o.key postSet)) txDrops
-      postAlterDrops = filter (\o => memberMap o.key postSet) txDrops
+      postSeeds = mapFromList (concatMap (\o => if isPostAlterDropKind o || memberMap o.key protectedSet then [(o.key, ())] else []) earlyTxDrops)
+      postSet = closePostDrops earlyTxDrops postSeeds
+      preAlterDrops = filter (\o => not (memberMap o.key postSet)) earlyTxDrops
+      postAlterDrops = filter (\o => memberMap o.key postSet) earlyTxDrops
       (preAlterCreatesK, restCreates0) = partitionPreCreates creates
       isOnlineCreateIdx = \kc : KeyedCreate ev => case fst (snd kc) of
         DbIndex i => not (memberMap (typeRelKey i.table) creating)
@@ -1798,7 +1849,7 @@ onlineAlterSegments creating drops creates ap steps =
       preAlterCreates = map (fst . snd) preAlterCreatesK
       catPostCreates = map (fst . snd) catPostCreatesK
       quietPostCreates = map (fst . snd) quietPostCreatesK
-      newFilledAndDeps = map (fst . snd) newFilledAndDepsK
+      orderedRefillsAndFilled = orderRefillsAndFilled creating ap.refills newFilledAndDepsK
       creatingWritten = mapFromList (concatMap writtenTableKey catPostCreates)
       isPostNotValidFk = \o : DbObject ev => case o of
         DbForeignKey fk =>
@@ -1811,10 +1862,11 @@ onlineAlterSegments creating drops creates ap steps =
         if hasCatPostDrop
           then (ap.inPlaceOthers, the (List (DdlChange ev)) [])
           else partition isCatPostInPlace ap.inPlaceOthers
-      (catPostDrops, quietPostDrops) =
+      (catPostDrops, earlyQuietPostDrops) =
         if hasCatPostDrop
           then (postAlterDrops, the (List StoredObject) [])
           else (the (List StoredObject) [], postAlterDrops)
+      quietPostDrops = if hasRefillCatPostDrop then earlyQuietPostDrops else earlyQuietPostDrops ++ refillPostDrops
       seg1Clear = ap.clearStored
       seg2DropIdx = onlineIndexDrops
       seg3PreCat = map DropStored preAlterDrops
@@ -1830,22 +1882,26 @@ onlineAlterSegments creating drops creates ap steps =
                       ++ catInPlace
                       ++ map DropStored catPostDrops
       hasRowTouch = not (null ap.checkValidates && null postNotValidFks && null ap.reboundFks
-                           && null ap.refills && null newFilledAndDeps && null steps)
-      seg6Final = ap.checkValidates
-                    ++ map (ValidateConstraint . ForeignKeyAdd) (postNotValidFks ++ ap.reboundFks)
-                    ++ map (createChange creating) quietPostCreates
-                    ++ quietInPlace
-                    ++ ap.refills
-                    ++ map (createChange creating) newFilledAndDeps
+                           && null ap.refills && null newFilledAndDepsK && null steps)
+      seg6Prefix = ap.checkValidates
+                     ++ map (ValidateConstraint . ForeignKeyAdd) (postNotValidFks ++ ap.reboundFks)
+                     ++ map (createChange creating) quietPostCreates
+                     ++ quietInPlace
+                     ++ orderedRefillsAndFilled
+      seg6Final = seg6Prefix
                     ++ steps
-                    ++ map DropStored quietPostDrops in
+                    ++ map DropStored quietPostDrops
+      tailSegs =
+        if hasRefillCatPostDrop
+          then [seg6Prefix ++ map DropStored quietPostDrops, map DropStored refillPostDrops, steps]
+          else [seg6Final] in
   if not hasRowTouch
     then if null seg4AddIdx && null ap.domainValidates
            then [seg1Clear, seg2DropIdx, seg3PreCat ++ seg5PostCat ++ seg6Final]
            else [seg1Clear, seg2DropIdx, seg3PreCat, seg4AddIdx, seg5PostCat ++ seg6Final]
     else if null seg4AddIdx && null ap.domainValidates
-           then [seg1Clear, seg2DropIdx, seg3PreCat ++ seg5PostCat, seg6Final]
-           else [seg1Clear, seg2DropIdx, seg3PreCat, seg4AddIdx, seg5PostCat, seg6Final]
+           then [seg1Clear, seg2DropIdx, seg3PreCat ++ seg5PostCat] ++ tailSegs
+           else [seg1Clear, seg2DropIdx, seg3PreCat, seg4AddIdx, seg5PostCat] ++ tailSegs
   where
     splitOnlineDrops : List StoredObject -> (List (DdlChange ev), List StoredObject)
     splitOnlineDrops [] = ([], [])
@@ -2002,11 +2058,6 @@ place (Installed s) t retires contract =
                       else keepsBesides (snapshotAccepted s) t.contract AloneSame in
         Done (keeps, ServesBeside ok)
       Apart cs _ => retireRefusal (RetireUndeclared n (neMap besideConflict cs))
-
-dedupByKey : (a -> ObjKey) -> List a -> List a
-dedupByKey keyOf xs = reverse (fst (foldl (\(acc, seen), x =>
-  let k = keyOf x in
-  if memberMap k seen then (acc, seen) else (x :: acc, insertMap k () seen)) ([], emptyMap) xs))
 
 ||| The next migration of an installation: its committed snapshot (or none) against the objects its accepted schema
 ||| installs, under the author's authorization, its data steps run after every creation and before every drop (a folder

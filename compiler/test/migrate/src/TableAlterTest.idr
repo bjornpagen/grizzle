@@ -98,6 +98,15 @@ childIdent = ident "Child"
 seedIdent : IdentName
 seedIdent = ident "Seed"
 
+oldSrcIdent : IdentName
+oldSrcIdent = ident "OldSource"
+
+newSrcIdent : IdentName
+newSrcIdent = ident "NewSource"
+
+derivedIdent : IdentName
+derivedIdent = ident "Derived"
+
 kindDomIdent : IdentName
 kindDomIdent = ident "KindDom"
 
@@ -145,6 +154,15 @@ childTbl = spellIn (UserSchema rt) (UserRelation childIdent)
 
 seedTbl : QualIdent
 seedTbl = spellIn (UserSchema rt) (UserRelation seedIdent)
+
+oldSrcTbl : QualIdent
+oldSrcTbl = spellIn (UserSchema rt) (UserRelation oldSrcIdent)
+
+newSrcTbl : QualIdent
+newSrcTbl = spellIn (UserSchema rt) (UserRelation newSrcIdent)
+
+derivedTbl : QualIdent
+derivedTbl = spellIn (UserSchema rt) (UserRelation derivedIdent)
 
 kindDomQual : QualIdent
 kindDomQual = spellIn (UserSchema rt) (UserRelation kindDomIdent)
@@ -321,6 +339,114 @@ srfFn : SqlType -> DbObject Ev
 srfFn ty =
   let fnQ = spellIn (ReaderSchema rt) (ReaderEntry (ident "bp") itemIdent) in
   DbFunction (mintReader fnQ [] (ResultTable (MkNonEmpty (MkCompositeField idCol ty) [])) Refl readerOwnerRef (selectColFrom itemTbl idCol) (MkNonEmpty psqlLoginRoleRef []) AdviceOff)
+
+selectConstFrom : QualIdent -> Integer -> SelectStmt 0
+selectConstFrom src v =
+  let alias = spell (Alias 0)
+      item = SelectExpr (ELit (LitInt v)) (Labelled kindCol) in
+  MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (item ::: []) [FromTable (Named src) alias] NoWhere [] NoHaving))
+    [] NoLimit NoOffset
+
+mkBase1 : IdentName -> QualIdent -> IdentName -> SqlType -> TableObj
+mkBase1 rel q col ty =
+  MkTableObj q Logged (MkNonEmpty (colOf rel col ty) []) (pkOf1 rel col) [] Written FullPages
+
+mkDerived1 : QualIdent -> IdentName -> SqlType -> QualIdent -> TableObj
+mkDerived1 q col ty src =
+  MkTableObj q Logged (MkNonEmpty (colOf derivedIdent col ty) []) (pkOf1 derivedIdent col) []
+    (FilledBy [src] (selectColFrom src (spell (UserColumn col)))) FullPages
+
+mkDerivedDom : QualIdent -> QualIdent -> Integer -> TableObj
+mkDerivedDom q src v =
+  MkTableObj q Logged (MkNonEmpty (colOf derivedIdent kindColIdent (TyNamed kindDomQual)) [])
+    (pkOf1 derivedIdent kindColIdent) [] (FilledBy [src] (selectConstFrom src v)) FullPages
+
+isSeqOk : {0 p : History Snapshot} -> {0 t : Target Ev} -> Snapshot -> Snapshot -> Draft p t -> Bool
+isSeqOk prev next (Drafted plan _ _) =
+  case sequenced {ev = Ev} (snapshotObjects prev) (snapshotObjects next) (concatMap changesOf (neToList plan)) of
+    EffectsInOrder _ => True
+    EffectsOutOfOrder _ => False
+isSeqOk _ _ _ = False
+
+-- 4. FilledBy fill-query source-table change (nds /= ds):
+--    a) new base table added, old base table kept -> RefillStored + EffectsInOrder;
+--    b) old base table dropped via --contract --drop -> RefillStored before DROP TABLE + EffectsInOrder;
+--    c) changed non-widening domain on FilledBy table while source switches OldSource -> NewSource ->
+--       ClearStoredTable guards existing OldSource (never uncreated NewSource) + EffectsInOrder;
+--    d) column type change on FilledBy table still refuses GZ0090.
+runRefillSourceChecks : (0 pg : Pg19Assumed) -> (cat : Catalogue) -> RobustPlan cat -> List (String, Bool)
+runRefillSourceChecks pg cat rp =
+  let fillV1Objs = baseEnv ++
+        [ DbTable (mkBase1 oldSrcIdent oldSrcTbl idIdent (TyBuiltin TInt4))
+        , DbTable (mkDerived1 derivedTbl idIdent (TyBuiltin TInt4) oldSrcTbl) ]
+      fillV2KeepObjs = baseEnv ++
+        [ DbTable (mkBase1 oldSrcIdent oldSrcTbl idIdent (TyBuiltin TInt4))
+        , DbTable (mkBase1 newSrcIdent newSrcTbl idIdent (TyBuiltin TInt4))
+        , DbTable (mkDerived1 derivedTbl idIdent (TyBuiltin TInt4) newSrcTbl) ]
+      fillV2DropObjs = baseEnv ++
+        [ DbTable (mkBase1 newSrcIdent newSrcTbl idIdent (TyBuiltin TInt4))
+        , DbTable (mkDerived1 derivedTbl idIdent (TyBuiltin TInt4) newSrcTbl) ]
+      fillV2BadTypeObjs = baseEnv ++
+        [ DbTable (mkBase1 oldSrcIdent oldSrcTbl idIdent (TyBuiltin TInt4))
+        , DbTable (mkBase1 newSrcIdent newSrcTbl idIdent (TyBuiltin TInt8))
+        , DbTable (mkDerived1 derivedTbl idIdent (TyBuiltin TInt8) newSrcTbl) ]
+      fillDomV1Objs = baseEnv ++
+        [ DbDomain (kindDomain 2)
+        , DbTable (mkBase1 oldSrcIdent oldSrcTbl idIdent (TyBuiltin TInt4))
+        , DbTable (mkDerivedDom derivedTbl oldSrcTbl 1) ]
+      fillDomV2Objs = baseEnv ++
+        [ DbDomain (kindDomain 4)
+        , DbTable (mkBase1 oldSrcIdent oldSrcTbl idIdent (TyBuiltin TInt4))
+        , DbTable (mkBase1 newSrcIdent newSrcTbl idIdent (TyBuiltin TInt4))
+        , DbTable (mkDerivedDom derivedTbl newSrcTbl 3) ]
+      failNote : Outcome a -> String
+      failNote (Refused rs) = " [" ++ concatMap (\r => codeText (refusalCodeNumber r.kind) ++ " ") (neToList rs) ++ "]"
+      failNote (Internal _) = " [ICE]"
+      failNote (Done _) = ""
+      part1 : List (String, Bool)
+      part1 = case draft pg Fresh (freshTarget cat rp "fill-v1" fillV1Objs) noAuthorization of
+        Done (Drafted _ _ sf1) =>
+          let rKeep = draft pg (Installed sf1) (windowTarget cat rp "fill-v2-keep" [] [] fillV2KeepObjs) contracting
+              rDrop = draft pg (Installed sf1) (windowTarget cat rp "fill-v2-drop" [] [] fillV2DropObjs) (dropAuth True "TblAlt.OldSource")
+              rBadType = draft pg (Installed sf1) (windowTarget cat rp "fill-v2-bad" [] [] fillV2BadTypeObjs) contracting in
+          [ ("FilledBy source-table change (OldSource -> NewSource, nds /= ds) drafts RefillStored and sequences" ++ failNote rKeep,
+              case rKeep of
+                Done d@(Drafted _ _ sf2) =>
+                  let sql = sqlOf d in
+                  isInfixOf "CREATE TABLE \"TblAlt\".\"NewSource\"" sql
+                    && isInfixOf "INSERT INTO \"TblAlt\".\"Derived\"" sql
+                    && isInfixOf "FROM \"TblAlt\".\"NewSource\"" sql
+                    && isInfixOf "ON CONFLICT DO NOTHING" sql
+                    && isSeqOk sf1 sf2 d
+                _ => False)
+          , ("FilledBy source-table change with --drop OldSource refills before DROP TABLE OldSource and sequences" ++ failNote rDrop,
+              case rDrop of
+                Done d@(Drafted _ _ sf2) =>
+                  let sql = sqlOf d in
+                  isInfixOf "CREATE TABLE \"TblAlt\".\"NewSource\"" sql
+                    && isInfixOf "INSERT INTO \"TblAlt\".\"Derived\"" sql
+                    && isInfixOf "DROP TABLE \"TblAlt\".\"OldSource\"" sql
+                    && isSeqOk sf1 sf2 d
+                _ => False)
+          , ("FilledBy column-type change still refuses GZ0090", refusedCode "GZ0090" rBadType) ]
+        _ => [("FilledBy source-change v1 drafts cleanly", False)]
+      part2 : List (String, Bool)
+      part2 = case draft pg Fresh (freshTarget cat rp "fill-dom-v1" fillDomV1Objs) noAuthorization of
+        Done (Drafted _ _ sfd1) =>
+          let rDom = draft pg (Installed sfd1) (windowTarget cat rp "fill-dom-v2" [] [] fillDomV2Objs) contracting in
+          [ ("FilledBy source-table change with changed domain guards existing OldSource in TX1 (not uncreated NewSource) and sequences" ++ failNote rDom,
+              case rDom of
+                Done d@(Drafted _ _ sfd2) =>
+                  let sql = sqlOf d in
+                  isInfixOf "SELECT 1 FROM \"TblAlt\".\"OldSource\" LIMIT 1" sql
+                    && not (isInfixOf "SELECT 1 FROM \"TblAlt\".\"NewSource\" LIMIT 1" sql)
+                    && isInfixOf "DELETE FROM \"TblAlt\".\"Derived\"" sql
+                    && isInfixOf "ALTER DOMAIN \"TblAlt\".\"KindDom\" VALIDATE CONSTRAINT" sql
+                    && isInfixOf "INSERT INTO \"TblAlt\".\"Derived\"" sql
+                    && isSeqOk sfd1 sfd2 d
+                _ => False) ]
+        _ => [("FilledBy domain + source-change v1 drafts cleanly", False)] in
+  part1 ++ part2
 
 runSuite : (0 pg : Pg19Assumed) -> List (String, Bool)
 runSuite pg =
@@ -509,7 +635,7 @@ runSuite pg =
                   _ => False) ]
           _ => [("reshape v1 drafts cleanly", False)]
 
-        -- 4. Authorization decode conflicts for reshapes
+        -- 5. Authorization decode conflicts for reshapes
         authChecks =
           let dropAndReshape = JObject
                 [ ("renames", JArray []), ("drops", JArray [JString "TblAlt.Item"])
@@ -523,7 +649,7 @@ runSuite pg =
           [ ("--drop and --reshape on same table refuses GZ1010", refusedCode "GZ1010" (decodeAuthorization dropAndReshape))
           , ("--rename and --reshape on same table refuses GZ1010", refusedCode "GZ1010" (decodeAuthorization renameAndReshape))
           , ("--reshape naming a column refuses GZ1012", refusedCode "GZ1012" (decodeAuthorization attrReshape)) ] in
-      onlineChecks ++ domainChecks ++ reshapeChecks ++ authChecks
+      onlineChecks ++ domainChecks ++ reshapeChecks ++ runRefillSourceChecks pg emptyCat rp ++ authChecks
     _ => [("empty catalogue plans locks", False)]
 
 -- Synthetic ~6,000-object reshape scale & O(N log N) budget test.

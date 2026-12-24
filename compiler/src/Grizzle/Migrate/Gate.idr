@@ -154,7 +154,7 @@ opKindOf (AlterDomainValidateEmpty _ _ _) = ValidateDomainCheck
 opKindOf (AlterDomainDropCheck _ _)     = DropDomainCheck
 opKindOf (ReshapeEmptyTable _ _)        = CreateTable
 opKindOf (ClearStoredTable _ _)         = UpdateRows
-opKindOf (RefillStored _ _ _ _)         = InsertSelect
+opKindOf (RefillStored _ _ _)           = InsertSelect
 opKindOf (AlterLoginLimit _ _)          = AlterRole
 opKindOf (InstallExtensions _)          = CreateExtension
 opKindOf (CallProgram _ _ _ _ _)        = UpdateRows
@@ -289,7 +289,7 @@ subjectsOf (AlterDomainValidateEmpty _ _ _) = []
 subjectsOf (AlterDomainDropCheck _ _)   = []
 subjectsOf (ReshapeEmptyTable _ t)      = on t.name
 subjectsOf (ClearStoredTable t srcs)    = (Target, typeRelKey t) :: map (\s => (Source, typeRelKey s)) srcs
-subjectsOf (RefillStored t _ rs _)      = (Target, typeRelKey t) :: map (\r => (Source, typeRelKey r)) rs
+subjectsOf (RefillStored t rs _)        = (Target, typeRelKey t.name) :: map (\r => (Source, typeRelKey r)) rs
 subjectsOf (AlterLoginLimit _ _)        = []
 subjectsOf (InstallExtensions _)         = []
 subjectsOf (CallProgram _ _ _ ws rs)     = map (\t => (Target, typeRelKey t)) ws ++ map (\t => (Source, typeRelKey t)) rs
@@ -871,7 +871,7 @@ changeTxMode (AlterDomainValidateEmpty _ _ _) = ChangeInTx Refl
 changeTxMode (AlterDomainDropCheck _ _) = ChangeInTx Refl
 changeTxMode (ReshapeEmptyTable _ _) = ChangeInTx Refl
 changeTxMode (ClearStoredTable _ _) = ChangeInTx Refl
-changeTxMode (RefillStored _ _ _ _) = ChangeInTx Refl
+changeTxMode (RefillStored _ _ _) = ChangeInTx Refl
 changeTxMode (AlterLoginLimit _ _) = ChangeInTx Refl
 changeTxMode (InstallExtensions _) = ChangeInTx Refl
 changeTxMode (CallProgram _ _ _ _ _) = ChangeInTx Refl
