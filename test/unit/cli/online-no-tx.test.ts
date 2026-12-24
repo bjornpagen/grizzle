@@ -851,6 +851,9 @@ export const migrateNewReshapeFlagParsesAndValidates = property.exhaust(reshapeF
 
 const resumabilityCases = [
 	"resumable-domain-and-type",
+	"resumable-invoker-replace-function",
+	"resumable-invoker-create-function",
+	"unresumable-invoker-function-mismatched-grant",
 	"unresumable-pre-final-sql",
 	"post-commit-empty-guard-refused",
 	"cleared-table-empty-guard-allowed",
@@ -916,6 +919,90 @@ export const onlineFolderResumabilityVerifierEnforcesClosedPreFinalSet = propert
 							text: 'ALTER DOMAIN "Flows"."Kind" VALIDATE CONSTRAINT "enum_chk";'
 						}
 					])
+					return
+				}
+				if (mode === "resumable-invoker-replace-function") {
+					const replaceFnSql = Arr.join(
+						[
+							"CREATE OR REPLACE FUNCTION \"__grizzle__App\".\"plus_millis\"(p0 timestamptz, p1 int8) RETURNS timestamptz LANGUAGE sql IMMUTABLE SECURITY INVOKER AS E'SELECT p0 + (p1 * interval \\'1 millisecond\\')';",
+							'REVOKE ALL ON FUNCTION "__grizzle__App"."plus_millis"(timestamptz, int8) FROM PUBLIC;',
+							'GRANT EXECUTE ON FUNCTION "__grizzle__App"."plus_millis"(timestamptz, int8) TO "r__App__member";',
+							'GRANT EXECUTE ON FUNCTION "__grizzle__App"."plus_millis"(timestamptz, int8) TO "r__App__worker";'
+						],
+						"\n"
+					)
+					assert.deepEqual(parsePreFinalDdl(replaceFnSql), { kind: "createOrReplace" })
+					yield* verifyOnlineFolderResumable("migrations/App/12_invoker_replace", [
+						{ file: "001.sql", text: replaceFnSql },
+						{
+							file: "002.sql",
+							text: `${newTransactionHeader}SELECT 1;`
+						}
+					])
+					return
+				}
+				if (mode === "resumable-invoker-create-function") {
+					const createFnSql = Arr.join(
+						[
+							'CREATE FUNCTION "__grizzle__App"."utf8_bytes"(p0 text) RETURNS int4 LANGUAGE sql IMMUTABLE SECURITY INVOKER AS E\'SELECT pg_catalog.octet_length(p0)\';',
+							'REVOKE ALL ON FUNCTION "__grizzle__App"."utf8_bytes"(text) FROM PUBLIC;',
+							'GRANT EXECUTE ON FUNCTION "__grizzle__App"."utf8_bytes"(text) TO "r__App__member";'
+						],
+						"\n"
+					)
+					assert.deepEqual(parsePreFinalDdl(createFnSql), {
+						kind: "createFunction",
+						fnSchema: "__grizzle__App",
+						fnName: "utf8_bytes"
+					})
+					yield* verifyOnlineFolderResumable("migrations/App/12_invoker_create", [
+						{ file: "001.sql", text: createFnSql },
+						{
+							file: "002.sql",
+							text: `${noTransactionHeader}CREATE INDEX CONCURRENTLY "t_idx" ON "Facts"."T" USING btree ("a");`
+						}
+					])
+					return
+				}
+				if (mode === "unresumable-invoker-function-mismatched-grant") {
+					const mismatchedTargetSql = Arr.join(
+						[
+							'CREATE OR REPLACE FUNCTION "__grizzle__App"."plus_millis"(p0 timestamptz, p1 int8) RETURNS timestamptz LANGUAGE sql IMMUTABLE SECURITY INVOKER AS E\'SELECT p0\';',
+							'REVOKE ALL ON FUNCTION "__grizzle__App"."other_fn"(timestamptz, int8) FROM PUBLIC;'
+						],
+						"\n"
+					)
+					const extraSelectSql = Arr.join(
+						[
+							'CREATE OR REPLACE FUNCTION "__grizzle__App"."plus_millis"(p0 timestamptz, p1 int8) RETURNS timestamptz LANGUAGE sql IMMUTABLE SECURITY INVOKER AS E\'SELECT p0\';',
+							'SELECT 1 FROM "Facts"."Spec";'
+						],
+						"\n"
+					)
+					const grantTableSql = Arr.join(
+						[
+							'CREATE OR REPLACE FUNCTION "__grizzle__App"."plus_millis"(p0 timestamptz, p1 int8) RETURNS timestamptz LANGUAGE sql IMMUTABLE SECURITY INVOKER AS E\'SELECT p0\';',
+							'GRANT SELECT ON TABLE "Facts"."Spec" TO "r__App__member";'
+						],
+						"\n"
+					)
+					assert.deepEqual(parsePreFinalDdl(mismatchedTargetSql), { kind: "other" })
+					assert.deepEqual(parsePreFinalDdl(extraSelectSql), { kind: "other" })
+					assert.deepEqual(parsePreFinalDdl(grantTableSql), { kind: "other" })
+					const res = yield* Effect.result(
+						verifyOnlineFolderResumable("migrations/App/12_invoker_bad", [
+							{ file: "001.sql", text: mismatchedTargetSql },
+							{
+								file: "002.sql",
+								text: `${newTransactionHeader}SELECT 1;`
+							}
+						])
+					)
+					if (res._tag !== "Failure") {
+						assert.fail("expected mismatched function grant block to fail")
+					}
+					assert.ok(res.failure.reason instanceof OnlineFolderUnresumable)
+					assert.equal(res.failure.reason.at, "migrations/App/12_invoker_bad/001.sql")
 					return
 				}
 				if (mode === "unresumable-pre-final-sql") {
@@ -997,7 +1084,7 @@ export const onlineFolderResumabilityVerifierEnforcesClosedPreFinalSet = propert
 			kind: "specification",
 			name: "Closed resumable pre-final DDL invariant (GZ0934) across CREATE DOMAIN, CREATE TYPE, -- grizzle: no-transaction, and post-commit GZ010 guards"
 		},
-		box: "online folder resumability verification case (6 cases)",
+		box: "online folder resumability verification case (9 cases)",
 		kept: [],
 		kills: [
 			{
@@ -1006,6 +1093,12 @@ export const onlineFolderResumabilityVerifierEnforcesClosedPreFinalSet = propert
 				replacement:
 					'\t\tconst afterDomain = matchSqlKeyword(stmt, afterCreate.value, "NEVER_DOMAIN")',
 				why: "CREATE DOMAIN in pre-final online segments would fall through to other and fail resumability."
+			},
+			{
+				file: "packages/cli/src/apply.ts",
+				original: "\t\tconst fnBlock = parseFunctionBlock(stmts)",
+				replacement: '\t\tconst fnBlock = { kind: "other" } as const',
+				why: "Multi-statement SECURITY INVOKER CREATE [OR REPLACE] FUNCTION + REVOKE/GRANT blocks in pre-final online segments would fail with GZ0934."
 			}
 		]
 	}

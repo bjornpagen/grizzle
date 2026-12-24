@@ -1711,6 +1711,11 @@ export type ParsedPreFinalDdl =
 			readonly kind: "createOrReplace"
 	  }
 	| {
+			readonly kind: "createFunction"
+			readonly fnSchema: string
+			readonly fnName: string
+	  }
+	| {
 			readonly kind: "dropPolicy"
 			readonly tableSchema: string
 			readonly tableName: string
@@ -2047,6 +2052,75 @@ const parseActingForBlock = (
 	return { kind: "actingForBlock", check }
 }
 
+const isFunctionGrantOrRevokeFor = (stmt: string, fnSchema: string, fnName: string): boolean => {
+	const afterRevoke = matchSqlKeyword(stmt, 0, "REVOKE")
+	if (Option.isSome(afterRevoke)) {
+		const afterPriv = Option.orElse(matchSqlKeyword(stmt, afterRevoke.value, "ALL"), () =>
+			matchSqlKeyword(stmt, afterRevoke.value, "EXECUTE")
+		)
+		const afterOn = Option.flatMap(afterPriv, (n) => matchSqlKeyword(stmt, n, "ON"))
+		const afterFn = Option.flatMap(afterOn, (n) => matchSqlKeyword(stmt, n, "FUNCTION"))
+		if (Option.isNone(afterFn)) {
+			return false
+		}
+		const qual = readPgQualIdent(stmt, afterFn.value)
+		return qual.kind !== "none" && qual.schema === fnSchema && qual.name === fnName
+	}
+	const afterGrant = matchSqlKeyword(stmt, 0, "GRANT")
+	if (Option.isSome(afterGrant)) {
+		const afterExec = matchSqlKeyword(stmt, afterGrant.value, "EXECUTE")
+		const afterOn = Option.flatMap(afterExec, (n) => matchSqlKeyword(stmt, n, "ON"))
+		const afterFn = Option.flatMap(afterOn, (n) => matchSqlKeyword(stmt, n, "FUNCTION"))
+		if (Option.isNone(afterFn)) {
+			return false
+		}
+		const qual = readPgQualIdent(stmt, afterFn.value)
+		return qual.kind !== "none" && qual.schema === fnSchema && qual.name === fnName
+	}
+	return false
+}
+
+const parseFunctionBlock = (
+	stmts: ReadonlyArray<string>
+):
+	| Extract<ParsedPreFinalDdl, { readonly kind: "createOrReplace" | "createFunction" }>
+	| { readonly kind: "other" } => {
+	const first = stmts[0] ?? ""
+	const rest = Arr.drop(stmts, 1)
+	const afterCreate = matchSqlKeyword(first, 0, "CREATE")
+	if (Option.isNone(afterCreate)) {
+		return { kind: "other" }
+	}
+	const afterOr = matchSqlKeyword(first, afterCreate.value, "OR")
+	const afterReplace = Option.flatMap(afterOr, (n) => matchSqlKeyword(first, n, "REPLACE"))
+	if (Option.isSome(afterReplace)) {
+		const afterFn = matchSqlKeyword(first, afterReplace.value, "FUNCTION")
+		if (Option.isNone(afterFn)) {
+			return { kind: "other" }
+		}
+		const qual = readPgQualIdent(first, afterFn.value)
+		if (
+			qual.kind === "none" ||
+			!Arr.every(rest, (s) => isFunctionGrantOrRevokeFor(s, qual.schema, qual.name))
+		) {
+			return { kind: "other" }
+		}
+		return { kind: "createOrReplace" }
+	}
+	const afterFn = matchSqlKeyword(first, afterCreate.value, "FUNCTION")
+	if (Option.isNone(afterFn)) {
+		return { kind: "other" }
+	}
+	const qual = readPgQualIdent(first, afterFn.value)
+	if (
+		qual.kind === "none" ||
+		!Arr.every(rest, (s) => isFunctionGrantOrRevokeFor(s, qual.schema, qual.name))
+	) {
+		return { kind: "other" }
+	}
+	return { kind: "createFunction", fnSchema: qual.schema, fnName: qual.name }
+}
+
 const parseGuardedFirstTxBlock = (
 	stmts: ReadonlyArray<string>
 ):
@@ -2121,6 +2195,10 @@ export const parsePreFinalDdl = (sql: string): ParsedPreFinalDdl => {
 		if (acting.kind !== "other") {
 			return acting
 		}
+		const fnBlock = parseFunctionBlock(stmts)
+		if (fnBlock.kind !== "other") {
+			return fnBlock
+		}
 		return parseGuardedFirstTxBlock(stmts)
 	}
 	const stmt = stmts[0] ?? ""
@@ -2148,6 +2226,14 @@ export const parsePreFinalDdl = (sql: string): ParsedPreFinalDdl => {
 				Option.isSome(matchSqlKeyword(stmt, afterReplace.value, "VIEW"))
 			) {
 				return { kind: "createOrReplace" }
+			}
+			return { kind: "other" }
+		}
+		const afterFn = matchSqlKeyword(stmt, afterCreate.value, "FUNCTION")
+		if (Option.isSome(afterFn)) {
+			const fnQual = readPgQualIdent(stmt, afterFn.value)
+			if (fnQual.kind !== "none") {
+				return { kind: "createFunction", fnSchema: fnQual.schema, fnName: fnQual.name }
 			}
 			return { kind: "other" }
 		}
@@ -3132,6 +3218,16 @@ const shouldSkipPreFinalDdl = (
 		case "clearStoredTable":
 		case "guardedFirstTxBlock":
 			return Effect.succeed(false)
+		case "createFunction":
+			return Effect.map(
+				statement(
+					db,
+					`${fileAt}: inspecting function ${parsed.fnSchema}.${parsed.fnName}`,
+					functionExistsQuery,
+					[parsed.fnSchema, parsed.fnName]
+				),
+				(res) => res.rows.length > 0
+			)
 		case "createDomain":
 			return verifyTypeWithTempCandidate(
 				db,

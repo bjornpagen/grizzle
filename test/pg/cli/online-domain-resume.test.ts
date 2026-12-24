@@ -68,6 +68,7 @@ const schemaText = (phase: "v1" | "v2"): string => {
 export const KindEnum = g.unorderedEnumeration("KindEnum", ${
 		v2 ? '["alpha", "beta", "gamma"]' : '["alpha", "beta"]'
 	})
+export const Session = g.claims("Session", { viewer: g.str.bytes(32) }, g.fromToken)
 ${
 	v2
 		? `
@@ -112,14 +113,17 @@ export const Note = g.relation(
 `
 		: ""
 }
-export const ${root} = g.schema("${root}", [Event${v2 ? ", Note" : ""}], [])
+export const ${root} = g.schema("${root}", [Event${v2 ? ", Note" : ""}], [Session])
 
 export const readEvents = g
 	.query("readEvents", ${root})
 	.scans(Event)
 	.rule((r) => {
 		const { id, kind, tag } = r.vars({ e: Event }).e
-		return r.atom(Event, { id, kind, tag }).project({ id, kind, tag })
+		return r
+			.atom(Event, { id, kind, tag })
+			.select(g.ne(tag, Session.claim.viewer))
+			.project({ id, kind, tag })
 	})
 	.orderBy((h) => [g.asc(h.id)])
 ${
@@ -161,7 +165,7 @@ export const addEvents = g.updateProgram(
 export const app = g.principal(
 	"app",
 	${root},
-	[],
+	[Session],
 	[readEvents${v2 ? ", readEventsByTag, readNotes" : ""}],
 	[addEvents],
 	[],
@@ -170,8 +174,25 @@ export const app = g.principal(
 	[],
 	[]
 )
-
-export const dom_app = g.loginRole("dom_app", ${root}, [app], 4, 10_000)
+${
+	v2
+		? `
+export const reader = g.principal(
+	"reader",
+	${root},
+	[Session],
+	[readEvents],
+	[],
+	[],
+	[],
+	[g.policy(Event, g.allTuples)],
+	[],
+	[]
+)
+`
+		: ""
+}
+export const dom_app = g.loginRole("dom_app", ${root}, [app${v2 ? ", reader" : ""}], 4, 10_000)
 `
 }
 
@@ -267,6 +288,12 @@ export const onlineDomainWideningAndPreFinalResumeOnPg19 = property.exhaust(scen
 						Str.includes('CREATE DOMAIN "DomRes"."NotePayload"')(allSql) &&
 							Str.includes("CREATE TYPE")(allSql),
 						`v2 must include both CREATE DOMAIN and CREATE TYPE in pre-final segment:\n${allSql}`
+					)
+					assert.ok(
+						Str.includes("CREATE OR REPLACE FUNCTION")(allSql) &&
+							Str.includes("SECURITY INVOKER")(allSql) &&
+							Str.includes("REVOKE ALL ON FUNCTION")(allSql),
+						`v2 must include multi-statement SECURITY INVOKER ReplaceFunction:\n${allSql}`
 					)
 
 					if (scenario === "widened-enum-on-populated-table") {
