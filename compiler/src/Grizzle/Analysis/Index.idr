@@ -834,20 +834,24 @@ arrangeBlock ps pref blk =
           Found seg => seg
           Missing => ascending blk
 
--- Ordered `(column, descending)` list for a chain, aligning free equality blocks against prior indexes when present.
+-- Ordered `(column, descending)` list for a chain, aligning free equality blocks against prior indexes when present
+-- and preserving `effTail` relative directions across equality transitions.
 chainColsWithPriors : List (List (Column s rg, Bool)) -> List (ShapeOn s rg) -> List (Column s rg, Bool)
 chainColsWithPriors _ [] = []
-chainColsWithPriors ps (first :: rest) = go first (arrangeBlock ps [] first.shapeEq) rest
+chainColsWithPriors ps (first :: rest) = go first first.shapeTail (arrangeBlock ps [] first.shapeEq) rest
   where
-    go : ShapeOn s rg -> List (Column s rg, Bool) -> List (ShapeOn s rg) -> List (Column s rg, Bool)
-    go lastShape cols [] = cols ++ lastShape.shapeTail
-    go prev cols (next :: more) =
+    go : ShapeOn s rg -> List (Column s rg, Bool) -> List (Column s rg, Bool) -> List (ShapeOn s rg) -> List (Column s rg, Bool)
+    go _ effTail cols [] = cols ++ effTail
+    go prev effTail cols (next :: more) =
       let block = filter (\c => not (elem c prev.shapeEq)) next.shapeEq
-          -- a column the next shape binds by equality is stored ascending: its direction is no order's there
-          p = map (\c => (fst c, False)) (takeWhile (\c => elem (fst c) block) prev.shapeTail)
+          -- preserve each column's direction from `effTail`: `next` binds `block` by equality (insensitive to
+          -- ASC/DESC), while `prev` requires its order tail's exact relative directions
+          p = takeWhile (\c => elem (fst c) block) effTail
+          q = drop (length p) effTail
           rem = filter (\c => not (elem c (map fst p))) block
           arranged = p ++ arrangeBlock ps (cols ++ p) rem
-       in go next (cols ++ arranged) more
+          nextTail = alignTail q next.shapeTail
+       in go next nextTail (cols ++ arranged) more
 
 -- The smallest candidate under `candidateKey` (narrowest first, then lexicographically by column positions and dirs).
 minCandidate : List (Candidate s rg) -> Lookup (Candidate s rg)
