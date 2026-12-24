@@ -5342,8 +5342,16 @@ unblockArmTerms : {0 r : Roster} -> Definitions r -> (qh : Heading r) -> (t : Qu
 unblockArmTerms d qh t xh delta tColToX mods arm =
   if not (any (\(q', how) => andB (q' == t) (how == ReadsNegatively)) (readsOf d arm))
     then Found []
-    else peel [] id arm
+    else peel [] id (inlineDerivedJoins d arm)
   where
+    dedupPins : List (List (Nat, LeaverPin r)) -> List (List (Nat, LeaverPin r))
+    dedupPins = go []
+      where
+        go : List (List (Nat, LeaverPin r)) -> List (List (Nat, LeaverPin r)) -> List (List (Nat, LeaverPin r))
+        go _ [] = []
+        go seen (ps :: rest) =
+          if any (samePinList ps) seen then go seen rest
+          else ps :: go (ps :: seen) rest
     mentionsT : Rel {r} rv cv hd -> Bool
     mentionsT term = any (\(q', _) => q' == t) (readsOf d term)
 
@@ -5432,7 +5440,7 @@ unblockArmTerms d qh t xh delta tColToX mods arm =
           everyFound (\ps =>
             let targets = map (\(j, pin) => (AtOutput j, pin)) ps in
             mapLookup (\pinned => wrap (mkLet (thinLets (thinFromNil renv) delta) pinned))
-                      (pinRelAt xh (MkLetIx 0 Refl) targets (thinLets (Drop ThinId) a))) pinLists
+                      (pinRelAt xh (MkLetIx 0 Refl) targets (thinLets (Drop ThinId) a))) (dedupPins pinLists)
     peel renv wrap (Let bound body _) = case body of
       Join _ (AtomsSnoc AtomsNil (AtomLet b (MkLetIx Z Refl))) _ _ _ _ =>
         case chainPins b bound of
@@ -5442,7 +5450,7 @@ unblockArmTerms d qh t xh delta tColToX mods arm =
               let targets = map (\(j, pin) => (AtOutput j, pin)) ps in
               mapLookup (\pinned => wrap (mkLet (thinLets (thinFromNil renv) delta)
                                                 (mkLet pinned (thinLets (Keep (Drop ThinId)) body))))
-                        (pinRelAt xh (MkLetIx 0 Refl) targets (thinLets (Drop ThinId) bound))) pinLists
+                        (pinRelAt xh (MkLetIx 0 Refl) targets (thinLets (Drop ThinId) bound))) (dedupPins pinLists)
       _ => if not (mentionsT bound)
              then case headingOfRel bound of
                MkHeadingOf l => peel (l :: renv) (\x => wrap (mkLet bound x)) body

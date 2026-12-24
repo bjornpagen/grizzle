@@ -179,13 +179,35 @@ runNegative pg = do
       Internal ice => ["negative fixture internal: " ++ renderDoc (iceDoc ice)]
 
 covering
+runUnblockDerivedSelfJoin : (0 pg : Pg19Assumed) -> IO (List String)
+runUnblockDerivedSelfJoin pg = do
+  Right text <- readFile "fixtures/derived-unblock-selfjoin.desc"
+    | Left e => pure ["unblock-selfjoin fixture unreadable: " ++ show e]
+  pure $ case decodeInputBytes (bytesFromUtf8 (trim text)) of
+    NotDecoded u => ["unblock-selfjoin fixture decode failed at " ++ printJsonPath u.path ++ ": " ++ u.message]
+    Decoded i => case planWrites pg i.description of
+      Refused (MkNonEmpty r rs) => map (\x => "unblock-selfjoin fixture refused: " ++ renderDoc (refusalMessage x)) (r :: rs)
+      Internal ice => ["unblock-selfjoin fixture internal: " ++ renderDoc (iceDoc ice)]
+      Done ws => case filter (\w => w.writeName == "removeOwner") ws of
+        [w] =>
+          let ps = filter (\p => p.constraint == "NoLiveSpecWithoutTwoOwners") w.probes
+              combined = concatMap (\p => p.sql ++ " " ++ p.advice ++ "\n") ps
+              required = ["NOT EXISTS", "Spec__pkey", "Owner__pkey"] in
+          (if length ps == 1 then []
+           else ["removeOwner has " ++ show (length ps) ++ " probes for NoLiveSpecWithoutTwoOwners, expected 1"])
+          ++ concatMap (\p => if isInfixOf "SEQ_SCAN(" p.advice then ["removeOwner advises SEQ_SCAN: " ++ p.advice] else []) ps
+          ++ concatMap (\tok => if isInfixOf tok combined then [] else ["removeOwner missing " ++ tok ++ " in: " ++ combined]) required
+        other => ["removeOwner planned " ++ show (length other) ++ " times, expected 1"]
+
+covering
 main : IO ()
 main = do
   pg <- assumePg19
   pos <- runPositive pg
   neg <- runNegative pg
-  case pos ++ neg of
-    [] => putStrLn "DerivedProbesTest: PASS (all 4 derived-probe categories + twice-read join + fail-closed negative)"
+  unb <- runUnblockDerivedSelfJoin pg
+  case pos ++ neg ++ unb of
+    [] => putStrLn "DerivedProbesTest: PASS (all 4 derived-probe categories + twice-read join + derived-antijoin unblock + fail-closed negative)"
     fs => do
       putStrLn ("FAIL DerivedProbesTest: " ++ show (length fs) ++ " failures")
       traverse_ (\f => putStrLn ("  " ++ f)) fs
