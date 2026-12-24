@@ -22,6 +22,7 @@ import Grizzle.Scalar.Registry
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Build
+import Grizzle.Logical.Write
 import Grizzle.Check.Catalogue
 import Grizzle.Schema.Env
 
@@ -159,6 +160,63 @@ sideReadsOf : Definitions r -> QualName -> List (QualName, ReadHow)
 sideReadsOf d q = case lookupMap q d of
   Found def => readsOf d def.defBody
   Missing => [(q, ReadsPositively)]
+
+||| Transitive closure of physical relations read through stored derived definitions in `d`:
+||| if `q` is a stored derived relation whose definition reads another stored derived relation `p`,
+||| both `q` and `p` are included, so maintaining everything in the closure before a stratum that
+||| reads `q` keeps `q` and every upstream stored relation current.
+export
+transitiveReadsOf : Definitions r -> List QualName -> List QualName
+transitiveReadsOf d qs = go (depthOf d) (nub qs)
+  where
+    step : List QualName -> List QualName
+    step xs = nub (xs ++ concatMap (\q => map fst (sideReadsOf d q)) xs)
+    go : Nat -> List QualName -> List QualName
+    go Z xs = xs
+    go (S k) xs =
+      let xs' = step xs in
+      if length xs' == length xs then xs else go k xs'
+
+||| For each stratum `k` of `w` (`0 .. length w.strata - 1`), every physical relation (including
+||| stored derived relations and their transitive stored dependencies) read by stratum `k`'s lets
+||| or its changes' inputs and guards.
+export
+stratumReads : Definitions r -> WriteIR r -> List (List QualName)
+stratumReads d w = go Z w.strata
+  where
+    ls : List (SomeLet r)
+    ls = letsInOrder w.lets
+
+    letReadsAt : Nat -> List QualName
+    letReadsAt k =
+      concatMap (\l => if l.letStratum == k then map fst (readsOf d l.letBody) else []) ls
+
+    changeReads : Change r w.letEnv -> List QualName
+    changeReads c =
+      map fst (readsOf d c.input)
+        ++ concatMap (\g => map fst (readsOf d (predBody g))) c.guards
+
+    go : Nat -> List (Stratum r w.letEnv) -> List (List QualName)
+    go _ [] = []
+    go k (st :: rest) =
+      transitiveReadsOf d (letReadsAt k ++ concatMap changeReads (stratumChanges st)) :: go (S k) rest
+
+||| Split per-stratum items `[(0, xs_0), ..., (M-1, xs_{M-1})]` into maintenance flush segments
+||| `(afterStratum, items)` for stored relation `rel`: whenever stratum `k + 1`'s transitive reads
+||| include `rel`, flush everything accumulated up through stratum `k` at `afterStratum = k`;
+||| flush any remaining strata at the final stratum `M - 1`.
+export
+maintenanceSegments : List (List QualName) -> QualName -> List (Nat, List a) -> List (Nat, List a)
+maintenanceSegments _ _ [] = []
+maintenanceSegments reads rel (s :: ss) = go (drop 1 reads) (fst s) (snd s) ss
+  where
+    go : List (List QualName) -> Nat -> List a -> List (Nat, List a) -> List (Nat, List a)
+    go _ k acc [] = [(k, acc)]
+    go [] _ acc ((k', xs) :: rest) = go [] k' (acc ++ xs) rest
+    go (nextReads :: moreReads) k acc ((k', xs) :: rest) =
+      if elem rel nextReads
+        then (k, acc) :: go moreReads k' xs rest
+        else go moreReads k' (acc ++ xs) rest
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Arrivals through a definition

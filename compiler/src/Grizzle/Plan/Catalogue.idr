@@ -7154,6 +7154,14 @@ record CallReady {0 r : Roster} (0 s : CheckedSchema) where
   scope : CallScope
   reached : WriteTerm {r} s keys
 
+||| A write's call of a stored relation's maintenance scheduled right after stratum `afterStratum` (so any
+||| later stratum reading that stored relation sees the freshly maintained rows before its split fills run).
+public export
+record StratumCall {0 r : Roster} (0 s : CheckedSchema) where
+  constructor MkStratumCall
+  afterStratum : Nat
+  call : CallReady {r} s
+
 callDemands : List (CallReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 callDemands [] ws = ws
 callDemands (c :: cs') ws = c.reached.demands ++ callDemands cs' ws
@@ -7256,18 +7264,45 @@ maintainedRelations sp = nubBy (\a, b => fst a == fst b) (concatMap (\(_, plan) 
     keyed _ = []
 
 ||| A write's maintenance made ready (Analysis.Storage.maintenanceOf, in its order, dependencies first): for each keyed
-||| or multiplicity stored relation it changes, a call of the relation's maintenance with the keys each of its changes
-||| reaches. A group-counted aggregate's kernel and a denial constraint's delta check are refused at their node.
+||| or multiplicity stored relation it changes, a call of the relation's maintenance with the keys each stratum segment's
+||| changes reach, scheduled after stratum `k` whenever stratum `k + 1` reads the stored relation (or its dependents)
+||| and after the final stratum for any remaining changes. A group-counted aggregate's kernel and a denial constraint's
+||| delta check are refused at their node.
 callsReady : Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> StoragePlan -> (WriteIR (SetRoster ls))
-          -> List (ChangeReady {r = SetRoster ls} (schemaOf ls)) -> Outcome (List (CallReady {r = SetRoster ls} (schemaOf ls)))
-callsReady deps ls facts sp w changes = mapOutcome flatten (gatherAll action (maintenanceOf sp w.path))
+          -> List (ChangeReady {r = SetRoster ls} (schemaOf ls)) -> Outcome (List (StratumCall {r = SetRoster ls} (schemaOf ls)))
+callsReady deps ls facts sp w changes =
+  mapOutcome orderByStratum (mapOutcome flatten (gatherAll action (maintenanceOf sp w.path)))
   where
-    calls : StoredRel ls -> Outcome (List (CallReady {r = SetRoster ls} (schemaOf ls)))
-    -- one call a relation, over every key its changes reach, each once (its locks then taken in one order)
-    calls st =
-      andThen (mapOutcome flatten (gatherAll (\c => reachedKeys ls st (changedRows c)) changes)) $ \reached =>
-      callsOf st reached (writeTerm (schemaOf ls) facts deps noScans w.path w.at)
-    action : MaintenanceAction -> Outcome (List (CallReady {r = SetRoster ls} (schemaOf ls)))
+    splitByStrata : Nat -> List (Stratum (SetRoster ls) w.letEnv) -> List (ChangeReady {r = SetRoster ls} (schemaOf ls))
+                 -> List (Nat, List (ChangeReady {r = SetRoster ls} (schemaOf ls)))
+    splitByStrata _ [] _ = []
+    splitByStrata k (st :: rest) xs =
+      let n = length (stratumChanges st) in
+      (k, take n xs) :: splitByStrata (S k) rest (drop n xs)
+
+    strataNums : Nat -> List (Stratum (SetRoster ls) w.letEnv) -> List Nat
+    strataNums _ [] = []
+    strataNums k (_ :: rest) = k :: strataNums (S k) rest
+
+    readsPerStratum : List (List QualName)
+    readsPerStratum = stratumReads (definitionsOf ls) w
+
+    byStratum : List (Nat, List (ChangeReady {r = SetRoster ls} (schemaOf ls)))
+    byStratum = splitByStrata Z w.strata changes
+
+    orderByStratum : List (StratumCall {r = SetRoster ls} (schemaOf ls)) -> List (StratumCall {r = SetRoster ls} (schemaOf ls))
+    orderByStratum xs = concatMap (\k => filter (\sc => sc.afterStratum == k) xs) (strataNums Z w.strata)
+
+    segmentCalls : StoredRel ls -> (Nat, List (ChangeReady {r = SetRoster ls} (schemaOf ls))) -> Outcome (List (StratumCall {r = SetRoster ls} (schemaOf ls)))
+    segmentCalls st (afterK, segChanges) =
+      andThen (mapOutcome flatten (gatherAll (\c => reachedKeys ls st (changedRows c)) segChanges)) $ \reached =>
+      mapOutcome (map (MkStratumCall afterK)) (callsOf st reached (writeTerm (schemaOf ls) facts deps noScans w.path w.at))
+
+    calls : StoredRel ls -> Outcome (List (StratumCall {r = SetRoster ls} (schemaOf ls)))
+    -- one call a relation per flush segment, over every key that segment's changes reach, each once
+    calls st = mapOutcome flatten (gatherAll (segmentCalls st) (maintenanceSegments readsPerStratum st.rel byStratum))
+
+    action : MaintenanceAction -> Outcome (List (StratumCall {r = SetRoster ls} (schemaOf ls)))
     action (Maintain rel at Keyed _) = andThen (storedRel ls rel at Keyed) calls
     action (Maintain rel at Multiplicity _) = andThen (storedRel ls rel at Multiplicity) calls
     action (Maintain _ at GroupCount _) = refuseAt at (NotImplemented MaintainCountedRelation)
@@ -7774,8 +7809,8 @@ record WriteReady {0 r : Roster} (0 s : CheckedSchema) (0 views : (PolicyViews r
   admission : (GuardReady {r} s)
   splits : List (SplitReady {r} s)
   changes : List (ChangeReady {r} s)
-  ||| Its calls of its stored relations' maintenance, run after its changes and before its probes.
-  maintenance : List (CallReady {r} s)
+  ||| Its calls of its stored relations' maintenance, run after each stratum whose stored outputs a later stratum reads, and after the final stratum before its probes.
+  maintenance : List (StratumCall {r} s)
   probes : List (ProbeReady {r} s)
   readBacks : List (ReadBackReady {r} s)
   arms : List (ReadBackReady {r} s)
@@ -7876,7 +7911,7 @@ guardSources (MatchRequired src _ _) = [src]
 -- a write the planner refuses leaves every other write its seeks.
 ownDemands : (WriteReady {r} cs) v -> List (SeekDemand cs)
 ownDemands wr =
-  guardDemands wr.admission (splitDemands wr.splits (insertDemands wr.changes (callDemands wr.maintenance (probeDemands wr.probes
+  guardDemands wr.admission (splitDemands wr.splits (insertDemands wr.changes (callDemands (map (.call) wr.maintenance) (probeDemands wr.probes
     (readBackDemands wr.readBacks (readBackDemands wr.arms []))))))
 
 writesDemands : List ((WriteReady {r} cs) v) -> List (SeekDemand cs) -> List (SeekDemand cs)
@@ -8637,6 +8672,51 @@ planGuard rp ix names sp imports sz w params (MatchRequired src v p) ss with (lo
     let (mine, rest) = splitSeeks {xs = p.query.demands} ss in
     mapOutcome (\st => (Require src ok v st, rest)) (planProbeStmt names sp imports sz w params AsPlanned p mine)
 
+-- Place each stratum's MaintainCall statements right after that stratum's last change statement and before
+-- the next stratum's first change statement (and final maintenance after the last stratum). Lower.Program.placed
+-- keeps `k'` unchanged across MaintainCall (`changeOf = []`), so MaintainCall(afterStratum = k) runs after
+-- all changes of stratum k and strictly before stratum k + 1's split fills.
+interleaveMaintenance : {0 r : Roster} -> {0 ls : List (Heading r)} -> {0 s : CheckedSchema} -> {0 ixp : IndexPlan s} -> {0 ar : Nat}
+                     -> List (Stratum r ls)
+                     -> List (PlannedStmt {r} ixp ar)
+                     -> List (Nat, PlannedStmt {r} ixp ar)
+                     -> List (PlannedStmt {r} ixp ar)
+interleaveMaintenance strata sts0 maint0 = go Z sts0 maint0
+  where
+    starts : List Nat
+    starts = case strata of
+      [] => []
+      (st :: rest) => from (length (stratumChanges st)) rest
+      where
+        from : Nat -> List (Stratum r ls) -> List Nat
+        from _ [] = []
+        from n (x :: xs) = n :: from (n + length (stratumChanges x)) xs
+
+    stratumOfChange : Nat -> Nat
+    stratumOfChange c = length (filter (\x => x <= c) starts)
+
+    stmtStratum : PlannedStmt {r} ixp ar -> Maybe Nat
+    stmtStratum (ChangeStmt i _ _ _) = Just (stratumOfChange i)
+    stmtStratum (AppendRun i _) = Just (stratumOfChange i)
+    stmtStratum (AppendCheck i _ _) = Just (stratumOfChange i)
+    stmtStratum (UniqueCheck i _) = Just (stratumOfChange i)
+    stmtStratum (ExclusionCheck i _ _) = Just (stratumOfChange i)
+    stmtStratum (GuardBeforeEffects _ _) = Nothing
+    stmtStratum (MaintainCall _ _) = Nothing
+
+    go : Nat -> List (PlannedStmt {r} ixp ar)
+      -> List (Nat, PlannedStmt {r} ixp ar)
+      -> List (PlannedStmt {r} ixp ar)
+    go _ [] ms = map snd ms
+    go cur (st :: rest) ms = case stmtStratum st of
+      Just k =>
+        if k > cur
+          then let due = map snd (filter (\(j, _) => j < k) ms)
+                   later = filter (\(j, _) => j >= k) ms in
+               due ++ st :: go k rest later
+          else st :: go cur rest ms
+      Nothing => st :: go cur rest ms
+
 -- One write planned against the installation's index plan with its own seeks (ownDemands). A write reading an
 -- imported relation is planned once per principal, each plan reading that principal's barrier view (refused
 -- NotARecipient where the publication is not offered to the principal); any other write is planned once for all its
@@ -8682,11 +8762,11 @@ planWriteMemo rp memo names sp iv sz fns wr ss =
       andThen (planGuard rp ix names sp imports sz w params wr.admission ss) $ \(decision, afterDecision) =>
       andThen (planSplits m0 names sp imports sz w params wr.splits afterDecision) $ \(splits, afterSplits, m1) =>
       andThen (planInserts names sp imports probeImports lawImports sz w params wr.changes afterSplits) $ \(sts, afterInserts) =>
-      andThen (mapOutcome (\(xs, left) => (map (\(q, st) => MaintainCall q st) xs, left))
-                 (planCallStmts names sp imports sz (MkPlanSite w.path noScans w.at) params fns wr.maintenance afterInserts)) $ \(maintained, afterMaintenance) =>
+      andThen (mapOutcome (\(xs, left) => (zip (map (.afterStratum) wr.maintenance) (map (\(q, st) => MaintainCall q st) xs), left))
+                 (planCallStmts names sp imports sz (MkPlanSite w.path noScans w.at) params fns (map (.call) wr.maintenance) afterInserts)) $ \(maintained, afterMaintenance) =>
       andThen (planProbes m1 names sp probeImports sz w params wr.probes afterMaintenance) $ \(probes, afterProbes, m2) =>
       andThen (planReadBacks m2 names sp imports w params wr.readBacks afterProbes) $ \(backs, afterBacks, m3) =>
-      mapOutcome (\(arms, _, m4) => (MkPlannedWrite (provedWriteRef wr.proved) w ix proved params decision splits (sts ++ maintained) probes backs arms, m4))
+      mapOutcome (\(arms, _, m4) => (MkPlannedWrite (provedWriteRef wr.proved) w ix proved params decision splits (interleaveMaintenance w.strata sts maintained) probes backs arms, m4))
         (planReadBacks m3 names sp imports w params wr.arms afterBacks)
 
     -- the lead attributes of a change into a write-once group's member (Analysis.Catalogue.foundingOf), in the group
@@ -9604,7 +9684,7 @@ planWriteSubPruned : {cs : CheckedSchema} -> {ixp, pruned : IndexPlan cs} -> {0 
                   -> Outcome (PlannedWrite {r = rosterOf (envOf cs)} v pruned cat rp, PlanMemo)
 planWriteSubPruned rp memo remap names sp iv sz sameFns fns wr (MkPlannedWrite ref w ix prov params dec prevSplits prevStmts prevProbes prevBacks prevArms) s1 s2 =
   let lawImports = lawImportTargets iv
-      (prevSts, prevMaintained) = span (\st => case st of { MaintainCall _ _ => False; _ => True }) prevStmts in
+      (prevSts, prevMaintained) = partition (\st => case st of { MaintainCall _ _ => False; _ => True }) prevStmts in
   andThen (planGuardPruned rp ix remap names sp emptyMap sz w params wr.admission dec s1 s2) $ \(decision, d1, d2) =>
   andThen (planSplitsPruned memo remap names sp emptyMap sz w params wr.splits prevSplits d1 d2) $ \(splits, sp1, sp2, m1) =>
   let (okIns, ins1, ins2) = sameInsertDemands wr.changes sp1 sp2 in
@@ -9613,10 +9693,10 @@ planWriteSubPruned rp memo remap names sp iv sz sameFns fns wr (MkPlannedWrite r
                Found sts' => Done (sts', ins2)
                Missing => planInserts names sp emptyMap lawImports lawImports sz w params wr.changes sp2
              else planInserts names sp emptyMap lawImports lawImports sz w params wr.changes sp2) $ \(sts, afterInserts2) =>
-  andThen (planCallStmtsPruned remap names sp emptyMap sz (MkPlanSite w.path noScans w.at) params sameFns fns wr.maintenance prevMaintained ins1 afterInserts2) $ \(maintained, c1, c2) =>
+  andThen (planCallStmtsPruned remap names sp emptyMap sz (MkPlanSite w.path noScans w.at) params sameFns fns (map (.call) wr.maintenance) prevMaintained ins1 afterInserts2) $ \(maintained, c1, c2) =>
   andThen (planProbesPruned m1 remap names sp lawImports sz w params wr.probes prevProbes c1 c2) $ \(probes, p1, p2, m2) =>
   andThen (planReadBacksPruned m2 remap names sp emptyMap w params wr.readBacks prevBacks p1 p2) $ \(backs, b1, b2, m3) =>
-  mapOutcome (\(arms, _, _, m4) => (MkPlannedWrite ref w ix prov params decision splits (sts ++ maintained) probes backs arms, m4))
+  mapOutcome (\(arms, _, _, m4) => (MkPlannedWrite ref w ix prov params decision splits (interleaveMaintenance w.strata sts (zip (map (.afterStratum) wr.maintenance) maintained)) probes backs arms, m4))
     (planReadBacksPruned m3 remap names sp emptyMap w params wr.arms prevArms b1 b2)
 
 planWritesPruned : {cs : CheckedSchema} -> {ixp, pruned : IndexPlan cs} -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {cat : AC.Catalogue} -> (rp : RobustPlan cat)

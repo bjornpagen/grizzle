@@ -3077,7 +3077,7 @@ writeFacts s cache defs storage checks denials keyings lockeds w =
                        Found n => BySplitRead n
                        Missing => ByInput (LetsAsReads (reverse letNums)) in
   andThen (gatherAll (\(i, c) => changeStatements (rowsOf i) c) (zip [0 .. length changes] changes)) (\stmts =>
-  andThen maintenanceStatements (\maint =>
+  andThen maintenanceSchedule (\(interMaint, closingMaint) =>
   andThen readBackStatement (\rb =>
   andThen (gatherAll (childKey (zip (map rowsOf [0 .. length changes]) changes)) keyings) (\childKeys =>
   andThen (gatherAll (leaverKey (zip (map rowsOf [0 .. length changes]) changes)) keyings) (\leaverKeys =>
@@ -3085,8 +3085,8 @@ writeFacts s cache defs storage checks denials keyings lockeds w =
     let probes = concatMap (probeStatement defs (readerBinds (concat childKeys)) (leaverBinds (concat leaverKeys)) (lockedArriveOf lockedBinds) (lockedLeaveOf lockedBinds)) (commitProbesWith cache defs denials (foundedBy s w) w)
         loadLeads = loadLawStatements probes
         splits = zip [0 .. length changes] readsPer in
-    case bodiesOf 0 0 fills splits loadLeads stmts (strata w) of
-      (b :: bs) => Done (MkProgramFacts w.path (WriteBody (MkNonEmpty b bs) (closingOf maint rb probes)))
+    case bodiesOf 0 0 fills splits loadLeads interMaint stmts (strata w) of
+      (b :: bs) => Done (MkProgramFacts w.path (WriteBody (MkNonEmpty b bs) (closingOf closingMaint rb probes)))
       [] => Internal (MkIce InAnalysisCatalogue (WasEmpty (EmptyOf MStatement) (SubjectDecl w.path)))))))))))
   where
     changes : List (Write.Change (rosterOf (envOf s)) w.letEnv)
@@ -3126,18 +3126,20 @@ writeFacts s cache defs storage checks denials keyings lockeds w =
         rest (drop here reads)
 
     -- Each stratum's body: its lets' split reads (in order), its changes' split reads (in change order), then (on
-    -- stratum 0) any LoadLaws unlocked table reads, then its changes' statements.
-    bodiesOf : (k : Nat) -> (i : Nat) -> List SplitRead -> List (Nat, List ReadAccess) -> List Statement -> List (List Statement)
+    -- stratum 0) any LoadLaws unlocked table reads, then its changes' statements, then any intermediate stored
+    -- relation maintenance flushed before the next stratum reads that stored relation.
+    bodiesOf : (k : Nat) -> (i : Nat) -> List SplitRead -> List (Nat, List ReadAccess) -> List Statement -> List (Nat, List Statement) -> List (List Statement)
             -> List (Stratum (rosterOf (envOf s)) w.letEnv) -> List StratumBody
-    bodiesOf _ _ _ _ _ _ [] = []
-    bodiesOf k i fills splits loadLeads stmts (st :: rest) =
+    bodiesOf _ _ _ _ _ _ _ [] = []
+    bodiesOf k i fills splits loadLeads interMaint stmts (st :: rest) =
       let here = length (stratumChanges st)
           mine = filter (\f => case f.feeds of { FillsLet j => elem j (map fst (filter (\(_, l) => l.letStratum == k) lets)); FeedsChange _ => False }) fills
           own = concatMap (\(c, rs) => case rs of { [] => []; (r :: more) => [MkSplitRead (FeedsChange c) (MkNonEmpty r more)] }) (take here splits)
-          lead = if k == 0 then loadLeads else [] in
-      case lead ++ concat (take here stmts) of
-        (x :: xs) => MkStratumBody (mine ++ own) (MkNonEmpty x xs) :: bodiesOf (S k) (i + here) fills (drop here splits) [] (drop here stmts) rest
-        [] => bodiesOf (S k) (i + here) fills (drop here splits) [] (drop here stmts) rest
+          lead = if k == 0 then loadLeads else []
+          stratumMaint = concatMap snd (filter (\(j, _) => j == k) interMaint) in
+      case lead ++ concat (take here stmts) ++ stratumMaint of
+        (x :: xs) => MkStratumBody (mine ++ own) (MkNonEmpty x xs) :: bodiesOf (S k) (i + here) fills (drop here splits) [] interMaint (drop here stmts) rest
+        [] => bodiesOf (S k) (i + here) fills (drop here splits) [] interMaint (drop here stmts) rest
 
     -- A LoadMode program's apply function judges its staged laws over user tables (target tables for key replay /
     -- secondary unique keys, foreign-key parent tables, and commit-time probe tables) using plain unlocked SELECTs
@@ -3166,14 +3168,24 @@ writeFacts s cache defs storage checks denials keyings lockeds w =
     snocNe (MkNonEmpty x xs) y = MkNonEmpty x (xs ++ [y])
 
     -- The maintenance statements a write runs for every stored derived relation its changes affect
-    -- (Analysis.Storage.maintenanceOf, already dependencies-first including transitive cascades). Each kernel statement
-    -- reads the stored relation itself and every physical table its definition reads (unfolding computed derived
-    -- relations through `defs`) before deleting, updating or inserting into the stored table in KeyOrder. Keeping a
-    -- PredSel read as neHead matches RobustTest.storedJoin and ensures Plan.WriteFacts skips maintenance statements.
-    maintenanceStatements : Outcome (List Statement)
-    maintenanceStatements = mapOutcome concat (gatherAll oneAction (maintenanceOf storage w.path))
+    -- (Analysis.Storage.maintenanceOf, already dependencies-first including transitive cascades), split between
+    -- intermediate stratum boundaries (when a later stratum reads the stored relation) and the closing section
+    -- (after the final stratum). Each kernel statement reads the stored relation itself and every physical table
+    -- its definition reads (unfolding computed derived relations through `defs`) before deleting, updating or
+    -- inserting into the stored table in KeyOrder. Keeping a PredSel read as neHead matches RobustTest.storedJoin
+    -- and ensures Plan.WriteFacts skips maintenance statements.
+    maintenanceSchedule : Outcome (List (Nat, List Statement), List Statement)
+    maintenanceSchedule =
+      andThen (gatherAll oneAction (maintenanceOf storage w.path)) (\actions =>
+        let lastStratum = minus (length w.strata) 1
+            readsPerStratum = stratumReads defs w
+            byStratum = zip (positionsOfList 0 w.strata) (map stratumChanges w.strata)
+            scheduled = scheduleAll lastStratum readsPerStratum byStratum [] actions
+            inter = filter (\(k, _) => k < lastStratum) scheduled
+            closing = concatMap snd (filter (\(k, _) => k >= lastStratum) scheduled) in
+        Done (inter, closing))
       where
-        oneAction : MaintenanceAction -> Outcome (List Statement)
+        oneAction : MaintenanceAction -> Outcome (List (QualName, List QualName, List Statement))
         oneAction (CheckDenial _ _ _ _) = Done []
         oneAction (Maintain rel _ rep _) =
           case (relationNamed s rel, lookupMap rel defs) of
@@ -3199,9 +3211,29 @@ writeFacts s cache defs storage checks denials keyings lockeds w =
                     kernelStmt InsertAdded = [MkStatement (snocNe reads (MkAccess (MkRelRef rel) (Ins KeyOrder slots) [] ProgramAccess))]
                     kernelStmt AddWeights = [MkStatement (snocNe reads (MkAccess (MkRelRef rel) (KeyUpd KeyOrder NonKeyColumns pkAttrs AllAttrs) [] ProgramAccess))]
                     kernelStmt DropZeros = [MkStatement (MkNonEmpty selfRead [MkAccess (MkRelRef rel) (KeyDel KeyOrder) [] ProgramAccess])]
-                    kernelStmt InsertNew = [MkStatement (snocNe reads (MkAccess (MkRelRef rel) (Ins KeyOrder slots) [] ProgramAccess))] in
-                Done (concatMap kernelStmt (neToList (kernelOf rep))))
+                    kernelStmt InsertNew = [MkStatement (snocNe reads (MkAccess (MkRelRef rel) (Ins KeyOrder slots) [] ProgramAccess))]
+                    srcRels = map (\ra => ra.readRel.relName) srcRs in
+                Done [(rel, srcRels, concatMap kernelStmt (neToList (kernelOf rep)))])
             _ => Internal (MkIce InAnalysisCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
+
+        scheduleAll : Nat -> List (List QualName) -> List (Nat, List (Write.Change (rosterOf (envOf s)) w.letEnv))
+                   -> List (QualName, Nat) -> List (List (QualName, List QualName, List Statement))
+                   -> List (Nat, List Statement)
+        scheduleAll _ _ _ _ [] = []
+        scheduleAll lastStratum readsPerStratum byStratum flushed (item :: more) =
+          let (flushed', here) = foldl step (flushed, []) item in
+          here ++ scheduleAll lastStratum readsPerStratum byStratum flushed' more
+          where
+            step : (List (QualName, Nat), List (Nat, List Statement))
+                -> (QualName, List QualName, List Statement)
+                -> (List (QualName, Nat), List (Nat, List Statement))
+            step (fl, acc) (rel, srcRels, kStmts) =
+              let segs = maintenanceSegments readsPerStratum rel byStratum
+                  direct = map fst (filter (\(_, cs) => any (\c => elem (relRefName c.target) srcRels) cs) segs)
+                  cascaded = map snd (filter (\(u, _) => elem u srcRels) fl)
+                  pts0 = sort (nub (direct ++ cascaded))
+                  pts = case pts0 of { [] => [lastStratum]; _ => pts0 } in
+              (fl ++ map (\k => (rel, k)) pts, acc ++ map (\k => (k, kStmts)) pts)
 
     childKey : List (InputRows, Write.Change (rosterOf (envOf s)) w.letEnv) -> ParentKeying -> Outcome (List (ConstraintRef, GroupKey))
     childKey cs k =
