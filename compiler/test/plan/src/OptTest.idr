@@ -683,9 +683,66 @@ failing "Mismatch between: [MkDigestOf DigestsText (MkColIx 0 TySha256 Refl) (Mk
   lostDigestBad : LinksKept OptTest.overD OptTest.overDUnlinked
   lostDigestBad = SameLinks Refl
 
+-- Decorrelation and inclusion elimination over digest-linked relations (GZ0920 DigestLinkLost regression checks):
+-- `headDigests` carries let-bound links through `AtomLet`, so `DecorrelateIndependent` and `DecorrelateLateral` keep
+-- every link from both sides; `SemijoinByInclusion` declines when the inner relation does not declare the parent's link.
+digestChecks : List Failure
+digestChecks =
+  let idD0 : Proj {r = EmptyRoster} (HeadD :: HeadD :: []) (attributes HeadD)
+      idD0 = identityProj HeadD
+      idD1 : Proj {r = EmptyRoster} (HeadD :: HeadD :: []) (attributes HeadD)
+      idD1 = ProjCons (ECol (MkRowIx 1 Refl) (MkColIx 0 TySha256 Refl))
+                      (ProjCons (ECol (MkRowIx 1 Refl) (MkColIx 1 TyText Refl)) ProjNil)
+      rightD : Rel {r = EmptyRoster} [] [HeadD] HeadD
+      rightD = mkJoin HeadD (AtomsSnoc AtomsNil (AtomRel RefD)) [] (identityProj HeadD) BagHead
+      indepRight = mkDJoin DInner overD rightD (InnerOut HeadD idD0)
+      indepLeft = mkDJoin DInner overD rightD (InnerOut HeadD idD1)
+      eqText : {0 ctx : List (Heading EmptyRoster)} -> Expr {r = EmptyRoster} ctx TyText -> Expr ctx TyText -> Expr ctx TyBool
+      eqText a b = case applyFn (FnCompare CmpEq TyText) [MkAnyExpr TyText a, MkAnyExpr TyText b] of
+        Found x => case asTyped TyBool x of
+          IsTyped e => e
+          NotTyped _ => lit False
+        Missing => lit False
+      corrRight : Rel {r = EmptyRoster} [] [HeadD] HeadD
+      corrRight = mkJoin HeadD (AtomsSnoc AtomsNil (AtomRel RefDUnlinked))
+                    [eqText (ECol (MkRowIx 0 Refl) (MkColIx 1 TyText Refl)) (ECol (MkRowIx 1 Refl) (MkColIx 1 TyText Refl))]
+                    (identityProj HeadD) BagHead
+      latLeft = mkDJoin DInner overD corrRight (InnerOut HeadD idD1)
+      refDChild : RelRef {r = EmptyRoster} HeadD
+      refDChild = MkRelRef (qn "dchild") HeadD (MkNonEmpty (MkNonEmpty 1 []) []) []
+      pairsD : NonEmpty (ColPair {r = EmptyRoster} HeadD HeadD)
+      pairsD = MkNonEmpty (MkColPair (MkColIx 0 TySha256 Refl) (MkColIx 0 TySha256 Refl))
+                 [MkColPair (MkColIx 1 TyText Refl) (MkColIx 1 TyText Refl)]
+      inD : SomeFact EmptyRoster
+      inD = MkSomeFact (MkInclusionFact EachStatement (qn "dchild") HeadD (qn "d") HeadD pairsD)
+      semiD : Rel {r = EmptyRoster} [] [] HeadD
+      semiD = mkLet (mkDJoin DSemi overD
+                       (mkJoin HeadD (AtomsSnoc AtomsNil (AtomRel refDChild))
+                               [eqText (ECol (MkRowIx 0 Refl) (MkColIx 1 TyText Refl)) (ECol (MkRowIx 1 Refl) (MkColIx 1 TyText Refl))]
+                               (identityProj HeadD) BagHead)
+                       SemiOut)
+                    (mkJoin HeadD (AtomsSnoc AtomsNil (AtomLet HeadD (MkLetIx 0 Refl))) [] (identityProj HeadD) BagHead)
+      optLat = case optimizeRel noFacts latLeft of
+        Done o => expect (not (null (headDigests (optimizedTerm o)))) "optimizeRel DecorrelateLateral digest link kept"
+        Internal ice => [MkFailure ("optimizeRel DecorrelateLateral digest: " ++ renderDoc (iceDoc ice))]
+        Refused _ => [MkFailure "optimizeRel DecorrelateLateral digest: refused"]
+      semiDeclined : List Failure
+      semiDeclined = case fire (ExistenceEnv (holdingAt ReadCall [inD])) SemijoinByInclusion semiD of
+        Declined => []
+        Rewrote _ _ _ => [MkFailure "SemijoinByInclusion unlinked child: fired despite missing digest link"]
+        Broke _ why => [MkFailure ("SemijoinByInclusion unlinked child: inconsistent: " ++ renderDoc (iceDoc why))]
+  in fires "DecorrelateIndependent digest right" Decorrelation DecorrelateIndependent indepRight
+       (\q' => pairOfLets q' && not (null (headDigests q')))
+  ++ fires "DecorrelateIndependent digest left" Decorrelation DecorrelateIndependent indepLeft
+       (\q' => pairOfLets q' && not (null (headDigests q')))
+  ++ fires "DecorrelateLateral digest left" Decorrelation DecorrelateLateral latLeft
+       (\q' => letOfRegion 2 q' && not (null (headDigests q')))
+  ++ optLat
+  ++ semiDeclined
+
 
 allChecks : List Failure
-allChecks = simplifyChecks ++ existenceChecks ++ eliminationChecks ++ letChecks ++ decorrelationChecks ++ callChecks ++ passChecks
+allChecks = simplifyChecks ++ existenceChecks ++ eliminationChecks ++ letChecks ++ decorrelationChecks ++ callChecks ++ passChecks ++ digestChecks
 
 covering
 main : IO ()

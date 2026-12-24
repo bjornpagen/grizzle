@@ -234,7 +234,9 @@ semijoinByInclusion incs q@(Let bound body _) = case eliminates incs q of
   Missing => NoRedex
   Found ev => case (graded (relGrade bound), graded (regionTermsGrade body)) of
     (IsTotal boundTot, IsTotal bodyTot) =>
-      entailing (eliminated ev) (ReadsInnerByInclusion ev boundTot bodyTot) (SameRows (eliminatedRows ev))
+      if linksEntailed (headDigests q) (headDigests (eliminated ev))
+        then entailing (eliminated ev) (ReadsInnerByInclusion ev boundTot bodyTot) (SameRows (eliminatedRows ev))
+        else NoRedex
     _ => NoRedex
 semijoinByInclusion _ _ = NoRedex
 

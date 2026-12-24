@@ -1859,14 +1859,33 @@ export
 deeper : RowLink ctx -> RowLink (x :: ctx)
 deeper (MkRowLink (MkRowIx p at) d) = MkRowLink (MkRowIx (S p) at) d
 
--- The links a region's atoms carry, each at its atom's row (the last atom is row 0).
+-- The links carried by enclosing let bindings, innermost first (`EnvEmpty` for any free let outside the term).
+public export
+data LinkEnv : List (Heading r) -> Type where
+  EnvEmpty : LinkEnv {r} renv
+  EnvBind  : List (DigestOf h) -> LinkEnv {r} renv -> LinkEnv {r} (h :: renv)
+
+-- A let-bound relation's digest links from `env`, or none when the binding is free outside `env`.
+export
+lookupLetLinks : LinkEnv {r} renv -> LetIx {r} renv h -> List (DigestOf h)
+lookupLetLinks EnvEmpty _ = []
+lookupLetLinks (EnvBind ds _) (MkLetIx Z Refl) = ds
+lookupLetLinks (EnvBind _ rest) (MkLetIx (S n) prf) = lookupLetLinks rest (MkLetIx n prf)
+
+-- The links a region's atoms carry under enclosing let-binding links, each at its atom's row (the last atom is row 0).
+export
+atomsLinksIn : LinkEnv {r} renv -> Atoms renv cenv out -> List (RowLink out)
+atomsLinksIn _ AtomsNil = []
+atomsLinksIn env (AtomsSnoc rest (AtomRel ref)) = map (MkRowLink (MkRowIx 0 Refl)) (relRefDigests ref) ++ map deeper (atomsLinksIn env rest)
+atomsLinksIn env (AtomsSnoc rest (AtomLet _ ix)) = map (MkRowLink (MkRowIx 0 Refl)) (lookupLetLinks env ix) ++ map deeper (atomsLinksIn env rest)
+atomsLinksIn env (AtomsSnoc rest _) = map deeper (atomsLinksIn env rest)
+-- a builtin's columns are its function's, no declared digest
+atomsLinksIn env (AtomsBuiltin rest _ _) = map deeper (atomsLinksIn env rest)
+
+-- The links a region's atoms carry, each at its atom's row (the last atom is row 0), with no enclosing let binding in view.
 export
 atomsLinks : Atoms renv cenv out -> List (RowLink out)
-atomsLinks AtomsNil = []
-atomsLinks (AtomsSnoc rest (AtomRel ref)) = map (MkRowLink (MkRowIx 0 Refl)) (relRefDigests ref) ++ map deeper (atomsLinks rest)
-atomsLinks (AtomsSnoc rest _) = map deeper (atomsLinks rest)
--- a builtin's columns are its function's, no declared digest
-atomsLinks (AtomsBuiltin rest _ _) = map deeper (atomsLinks rest)
+atomsLinks = atomsLinksIn EnvEmpty
 
 -- A field of a head's field list, proved.
 data FieldAt : List (Attribute r) -> (ScalarTy r) -> Type where
@@ -1932,29 +1951,35 @@ asRow : List (DigestOf h) -> List (RowLink (h :: ctx))
 asRow = map (MkRowLink (MkRowIx 0 Refl))
 
 mutual
-  ||| The digest links a term's head carries: each pair of head fields that, in every row, hold a declared digest and
-  ||| the field it digests, both copied from one row of a relation that declares the link. A union or a recursion
-  ||| carries the links every arm carries; a let-bound relation, a rows parameter, a constant relation and a call
-  ||| carry none.
+  ||| The digest links a term's head carries under enclosing let-binding links: each pair of head fields that, in every
+  ||| row, hold a declared digest and the field it digests, both copied from one row of a relation or an in-scope let
+  ||| binding that carries the link. A union or a recursion carries the links every arm carries (a recursive arm reads
+  ||| its own binding as carrying none); a free let-bound relation outside `env`, a rows parameter, a constant relation
+  ||| and a call carry none.
   public export
-  headDigests : Rel renv cenv h -> List (DigestOf h)
-  headDigests (Join hd atoms _ p _ _) = mint (projCopies p) (atomsLinks atoms)
-  headDigests (GroupBy hd input g _) = mint (groupCopies g) (asRow (headDigests input))
-  headDigests (OrderLimit input _ _) = headDigests input
-  headDigests (FacetUnion a b rest _) = armsDigests rest (common (headDigests a) (headDigests b))
-  headDigests (Fix base arm _) = common (headDigests base) (headDigests arm)
-  headDigests (Let _ body _) = headDigests body
-  headDigests (DJoin DSemi left _ SemiOut _) = headDigests left
-  headDigests (DJoin DAnti left _ AntiOut _) = headDigests left
-  headDigests (DJoin DInner left right (InnerOut hd p) _) =
-    mint (projCopies p) (asRow (headDigests right) ++ map deeper (asRow (headDigests left)))
-  headDigests (DJoin DMark left _ (MarkOut hd p) _) = mint (projCopies p) (map deeper (asRow (headDigests left)))
+  headDigestsIn : LinkEnv {r} renv -> Rel renv cenv h -> List (DigestOf h)
+  headDigestsIn env (Join hd atoms _ p _ _) = mint (projCopies p) (atomsLinksIn env atoms)
+  headDigestsIn env (GroupBy hd input g _) = mint (groupCopies g) (asRow (headDigestsIn env input))
+  headDigestsIn env (OrderLimit input _ _) = headDigestsIn env input
+  headDigestsIn env (FacetUnion a b rest _) = armsDigestsIn env rest (common (headDigestsIn env a) (headDigestsIn env b))
+  headDigestsIn env (Fix base arm _) = common (headDigestsIn env base) (headDigestsIn (EnvBind [] env) arm)
+  headDigestsIn env (Let bound body _) = headDigestsIn (EnvBind (headDigestsIn env bound) env) body
+  headDigestsIn env (DJoin DSemi left _ SemiOut _) = headDigestsIn env left
+  headDigestsIn env (DJoin DAnti left _ AntiOut _) = headDigestsIn env left
+  headDigestsIn env (DJoin DInner left right (InnerOut hd p) _) =
+    mint (projCopies p) (asRow (headDigestsIn env right) ++ map deeper (asRow (headDigestsIn env left)))
+  headDigestsIn env (DJoin DMark left _ (MarkOut hd p) _) = mint (projCopies p) (map deeper (asRow (headDigestsIn env left)))
 
   -- The links of `acc` every arm carries too.
   public export
-  armsDigests : List (Rel renv' cenv h) -> List (DigestOf h) -> List (DigestOf h)
-  armsDigests [] acc = acc
-  armsDigests (x :: xs) acc = armsDigests xs (common acc (headDigests x))
+  armsDigestsIn : LinkEnv {r} renv' -> List (Rel renv' cenv h) -> List (DigestOf h) -> List (DigestOf h)
+  armsDigestsIn _ [] acc = acc
+  armsDigestsIn env (x :: xs) acc = armsDigestsIn env xs (common acc (headDigestsIn env x))
+
+||| The digest links a term's head carries, with no enclosing let binding in view (`headDigestsIn EnvEmpty`).
+public export
+headDigests : Rel renv cenv h -> List (DigestOf h)
+headDigests = headDigestsIn EnvEmpty
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Relations read

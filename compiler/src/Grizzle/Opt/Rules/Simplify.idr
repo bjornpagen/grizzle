@@ -323,9 +323,8 @@ emptyInput _ = NoRedex
 ||| (`replaceLetAtom`), which `EmptyRegion` then empties. Measure: the let and its bound term go.
 export
 emptyBinding : (q : Rel {r} renv cenv h) -> Contract EmptyBinding q
-emptyBinding (Let (Join l atoms sel p sb m) body _) =
-  if not (isEmpty (Join l atoms sel p sb m)) then NoRedex
-  else case graded (relGrade (Join l atoms sel p sb m)) of
+emptyBinding (Let bound@(Join l (AtomsSnoc AtomsNil (AtomValues _ [])) _ _ _ _) body _) =
+  case graded (relGrade bound) of
     IsTotal isTot => entailing (replaceLetAtom body (ClosedValues l [])) (EmptyBoundTotal isTot) (SameRows replaceLetAtomRows)
     MayRaises     => NoRedex
 emptyBinding _ = NoRedex

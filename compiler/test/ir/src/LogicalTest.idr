@@ -814,7 +814,7 @@ refDT linked = MkRelRef (qual "DT") hDT (MkNonEmpty (MkNonEmpty 1 []) [])
 copyDT : RowIx ctx LogicalTest.hDT -> RowIx ctx LogicalTest.hDT -> Proj ctx (attributes LogicalTest.hDT)
 copyDT rd rt = ProjCons (ECol rd (MkColIx 0 TySha256 Refl)) (ProjCons (ECol rt (MkColIx 1 TyText Refl)) ProjNil)
 
-oneDT : Bool -> Rel [] cenv LogicalTest.hDT
+oneDT : Bool -> Rel renv cenv LogicalTest.hDT
 oneDT l = mkJoin hDT (AtomsSnoc AtomsNil (AtomRel (refDT l))) [] (copyDT (MkRowIx 0 Refl) (MkRowIx 0 Refl)) SetHead
 
 -- Two atoms: the first (`deep`) is row 1, the second (`near`) row 0; each field is copied from row 1 when its flag is
@@ -828,6 +828,36 @@ twoDT deep near dFar tFar =
     row False = MkRowIx 0 Refl
     row True = MkRowIx 1 Refl
 
+letDT : Bool -> Rel [] [] LogicalTest.hDT
+letDT l =
+  mkLet (oneDT {renv = []} {cenv = []} l)
+        (mkJoin hDT (AtomsSnoc AtomsNil (AtomLet hDT (MkLetIx 0 Refl))) [] (copyDT (MkRowIx 0 Refl) (MkRowIx 0 Refl)) BagHead)
+
+twoLetDT : (deep, near, dFar, tFar : Bool) -> Rel [] [] LogicalTest.hDT
+twoLetDT deep near dFar tFar =
+  mkLet (oneDT {renv = []} {cenv = []} deep)
+        (mkLet (oneDT {renv = [hDT]} {cenv = []} near)
+               (mkJoin hDT (AtomsSnoc (AtomsSnoc AtomsNil (AtomLet hDT (MkLetIx 1 Refl))) (AtomLet hDT (MkLetIx 0 Refl)))
+                       [] (copyDT (row dFar) (row tFar)) BagHead))
+  where
+    row : Bool -> RowIx [LogicalTest.hDT, LogicalTest.hDT] LogicalTest.hDT
+    row False = MkRowIx 0 Refl
+    row True = MkRowIx 1 Refl
+
+djoinInnerDT : (left, right, dLeft, tLeft : Bool) -> Rel [] [] LogicalTest.hDT
+djoinInnerDT left right dLeft tLeft =
+  mkDJoin DInner (oneDT {renv = []} {cenv = []} left) (oneDT {renv = []} {cenv = [hDT]} right)
+          (InnerOut hDT (copyDT (row dLeft) (row tLeft)))
+  where
+    row : Bool -> RowIx [LogicalTest.hDT, LogicalTest.hDT] LogicalTest.hDT
+    row False = MkRowIx 0 Refl
+    row True = MkRowIx 1 Refl
+
+fixDT : Bool -> Rel [] [] LogicalTest.hDT
+fixDT l =
+  mkFix (oneDT {renv = []} {cenv = []} l)
+        (mkJoin hDT (AtomsSnoc AtomsNil (AtomLet hDT (MkLetIx 0 Refl))) [] (copyDT (MkRowIx 0 Refl) (MkRowIx 0 Refl)) SetHead)
+
 carriesLink : Rel renv cenv LogicalTest.hDT -> Bool
 carriesLink r = map (\(MkDigestOf _ d s) => (colPos d, colPos s)) (headDigests r) == [(0, 1)]
 
@@ -840,15 +870,23 @@ carries False = carriesNone
 
 lineageFailures : List Failure
 lineageFailures =
-  concat [failIf (not (carries l (oneDT {cenv = []} l))) "headDigests one atom" (show l) | l <- bools]
+  concat [failIf (not (carries l (oneDT {renv = []} {cenv = []} l))) "headDigests one atom" (show l) | l <- bools]
   ++ concat [failIf (not (carries (dFar == tFar && (if dFar then deep else near)) (twoDT deep near dFar tFar)))
                     "headDigests two atoms" (show (the (List Bool) [deep, near, dFar, tFar]))
             | deep <- bools, near <- bools, dFar <- bools, tFar <- bools]
-  ++ concat [failIf (not (carries (a && b) (mkFacetUnion (oneDT {cenv = []} a) (oneDT b) []))) "headDigests union" (show (the (List Bool) [a, b]))
+  ++ concat [failIf (not (carries (a && b) (mkFacetUnion (oneDT {renv = []} {cenv = []} a) (oneDT {renv = []} {cenv = []} b) []))) "headDigests union" (show (the (List Bool) [a, b]))
             | a <- bools, b <- bools]
-  ++ concat [failIf (not (carries l (mkDJoin DSemi (oneDT {cenv = []} l) (oneDT {cenv = [hDT]} False) SemiOut)))
+  ++ concat [failIf (not (carries l (mkDJoin DSemi (oneDT {renv = []} {cenv = []} l) (oneDT {renv = []} {cenv = [hDT]} False) SemiOut)))
                     "headDigests semijoin" (show l)
             | l <- bools]
+  ++ concat [failIf (not (carries l (letDT l))) "headDigests let" (show l) | l <- bools]
+  ++ concat [failIf (not (carries (dFar == tFar && (if dFar then deep else near)) (twoLetDT deep near dFar tFar)))
+                    "headDigests two lets" (show (the (List Bool) [deep, near, dFar, tFar]))
+            | deep <- bools, near <- bools, dFar <- bools, tFar <- bools]
+  ++ concat [failIf (not (carries (dLeft == tLeft && (if dLeft then left else right)) (djoinInnerDT left right dLeft tLeft)))
+                    "headDigests djoin inner" (show (the (List Bool) [left, right, dLeft, tLeft]))
+            | left <- bools, right <- bools, dLeft <- bools, tLeft <- bools]
+  ++ concat [failIf (not (carries False (fixDT l))) "headDigests fix recursive arm" (show l) | l <- bools]
   where
     bools : List Bool
     bools = [False, True]
