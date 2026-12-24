@@ -754,6 +754,217 @@ btreeLimitChecks pg = case decodeInputBytes (bytesFromUtf8 btreeLimitsJson) of
        in depsCheck ++ bodyAloneRefused ++ bodyKeyedResidual ++ edgeBoundaryCheck ++ byteaAndRefRefused
           ++ multiColWideChecks ++ tooManyKeysCheck ++ metaEqualsChecks
 
+-- Index subsumption & single-generation minimality fixture:
+-- Grid(a, b, c, d, e, f, flag, pk1, pk2, u1, u2), all int8 except flag bool.
+-- Heading positions ascend by name: a 0, b 1, c 2, d 3, e 4, f 5, flag 6, pk1 7, pk2 8, u1 9, u2 10.
+-- Primary key: (pk1, pk2); UNIQUE: (u1, u2); Partial keys: (e, f) WHERE flag = true, and (flag, d) WHERE flag = true.
+subsumptionJson : String
+subsumptionJson =
+  "{\"description\":{\"root\":\"Sub\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":["
+    ++ "{\"disclosure\":\"hidden\",\"name\":\"GridPartial\",\"rule\":{\"kind\":\"key\",\"side\":{\"relation\":\"Grid\",\"terms\":[{\"attribute\":\"e\",\"kind\":\"attribute\"},{\"attribute\":\"f\",\"kind\":\"attribute\"}],\"where\":[{\"kind\":\"compare\",\"left\":{\"attribute\":\"flag\",\"kind\":\"field\"},\"op\":\"eq\",\"right\":{\"kind\":\"literal\",\"value\":{\"boolean\":true,\"kind\":\"boolean\"}}}]}}},"
+    ++ "{\"disclosure\":\"hidden\",\"name\":\"GridPartialFixed\",\"rule\":{\"kind\":\"key\",\"side\":{\"relation\":\"Grid\",\"terms\":[{\"attribute\":\"flag\",\"kind\":\"attribute\"},{\"attribute\":\"d\",\"kind\":\"attribute\"}],\"where\":[{\"kind\":\"compare\",\"left\":{\"attribute\":\"flag\",\"kind\":\"field\"},\"op\":\"eq\",\"right\":{\"kind\":\"literal\",\"value\":{\"boolean\":true,\"kind\":\"boolean\"}}}]}}},"
+    ++ "{\"disclosure\":\"hidden\",\"name\":\"GridU\",\"rule\":{\"kind\":\"key\",\"side\":{\"relation\":\"Grid\",\"terms\":[{\"attribute\":\"u1\",\"kind\":\"attribute\"},{\"attribute\":\"u2\",\"kind\":\"attribute\"}],\"where\":[]}}}"
+    ++ "],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Sub\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":["
+    ++ "{\"definition\":{\"attributes\":["
+    ++ joinBy "," (map attr [("a", int8), ("b", int8), ("c", int8), ("d", int8), ("e", int8), ("f", int8), ("flag", boolTy), ("pk1", int8), ("pk2", int8), ("u1", int8), ("u2", int8)])
+    ++ "],\"key\":[\"pk1\",\"pk2\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Grid\"}"
+    ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+  where
+    int8 : String
+    int8 = "{\"kind\":\"int8\"}"
+    boolTy : String
+    boolTy = "{\"kind\":\"bool\"}"
+    attr : (String, String) -> String
+    attr (n, t) = "{\"name\":\"" ++ n ++ "\",\"type\":" ++ t ++ ",\"writing\":{\"kind\":\"caller\"}}"
+
+subGridRel : QualName
+subGridRel = MkQualName (MkSchemaName "Sub") (userNameLit "Grid")
+
+subsumptionChecks : (0 pg : Pg19Assumed) -> List Failure
+subsumptionChecks pg = case decodeInputBytes (bytesFromUtf8 subsumptionJson) of
+  NotDecoded u => [MkFailure ("subsumptionJson does not decode: " ++ u.message)]
+  Decoded i => case mapOutcome fst ((checkSchema pg) i) of
+    Done s => case (dependenciesOf s, relationNamed s subGridRel) of
+      (Done deps, Found gridDecl) => runChecks s deps gridDecl
+      _ => [MkFailure "subsumption fixture dependencies or Grid relation missing"]
+    Refused rs => [MkFailure ("subsumptionJson refused: " ++ show (length (neToList rs)))]
+    Internal _ => [MkFailure "subsumptionJson internal error"]
+  where
+    runChecks : (s : CheckedSchema) -> Dependencies -> Decl (envOf s) KRelation -> List Failure
+    runChecks s deps gridDecl =
+      let colAt : Nat -> Lookup (Column s gridDecl)
+          colAt n = indexList n (neToList (columns s gridDecl))
+          ordCols : List (Nat, Bool) -> List (Column s gridDecl, Bool)
+          ordCols = concatMap (\(n, d) => case colAt n of { Found c => [(c, d)]; Missing => [] })
+          mkDem : List Nat -> List (Nat, Bool) -> SeekDemand s
+          mkDem eqs ords =
+            MkSeekDemand gridDecl (colsAt s gridDecl eqs) NoRange (ordCols ords)
+              (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) origin nodeAt [] BtreeSeek
+          mkRangedDem : List Nat -> Nat -> List (Nat, Bool) -> SeekDemand s
+          mkRangedDem eqs rng ords =
+            let rg = case colAt rng of { Found c => RangeOn c; Missing => NoRange } in
+            MkSeekDemand gridDecl (colsAt s gridDecl eqs) rg (ordCols ords)
+              (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) origin nodeAt [] BtreeSeek
+          mkFlaggedDem : List Nat -> List (Nat, Bool) -> SeekDemand s
+          mkFlaggedDem eqs ords =
+            let lits = case colAt 6 of
+                         Found flagCol => [MkLiteralBound flagCol CmpEq True (LitBool True)]
+                         Missing => [] in
+            MkSeekDemand gridDecl (colsAt s gridDecl eqs) NoRange (ordCols ords)
+              (ReadsColumns (MkReadProbe 0 0 BoundAlone []) [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) origin nodeAt lits BtreeSeek
+          plannedOf : IndexPlan s -> List (Index s)
+          plannedOf p = filter (\ix => case ix.indexKind of { PlannedIndex _ _ => True; _ => False }) p.indexes
+          ixSpec : Index s -> List (Bits32, Bool)
+          ixSpec ix = map (\c => (columnAt c, elem c (descendingOf ix))) (neToList ix.indexCols)
+          flipSpec : List (Bits32, Bool) -> List (Bits32, Bool)
+          flipSpec = map (\(c, d) => (c, not d))
+          nonPartialBtree : Index s -> Bool
+          nonPartialBtree ix = case ix.indexKind of
+            PrimaryKeyIndex => True
+            UniqueKeyIndex _ => True
+            PlannedIndex _ _ => True
+            PartialKeyIndex _ _ => False
+            TrigramIndex _ => False
+          -- Every planned non-unique B-tree index must be strictly necessary, used in Round 1, and never a left-prefix
+          -- (same or reverse direction) of another non-partial B-tree index on the same relation.
+          checkInvariants : String -> List (SeekDemand s) -> List Failure
+          checkInvariants label ds = case planIndexes s deps ds of
+            Done (MkPlanned plan seeks) =>
+              let used = seekIndexes seeks
+                  unused = unusedIndexes plan used
+                  pIxs = plannedOf plan
+                  allBtree = filter nonPartialBtree plan.indexes
+                  redundantPrefix = any (\ix1 =>
+                    any (\ix2 => ix1 /= ix2 && ix1.indexRel == ix2.indexRel
+                                   && (isPrefixOf (ixSpec ix1) (ixSpec ix2)
+                                       || isPrefixOf (flipSpec (ixSpec ix1)) (ixSpec ix2)))
+                        allBtree) pIxs
+                  droppable = any (\ix1 =>
+                    let without1 = MkIndexPlan (filter (/= ix1) plan.indexes) in
+                    all (coveredByPlan without1) ds) pIxs
+               in (if isNil unused then [] else [MkFailure (label ++ ": Round 1 emitted unused planned index(es)")])
+                  ++ (if not redundantPrefix then [] else [MkFailure (label ++ ": emitted left-prefix redundant B-tree index")])
+                  ++ (if not droppable then [] else [MkFailure (label ++ ": emitted non-minimal droppable planned index")])
+            _ => [MkFailure (label ++ ": planIndexes failed")]
+          expectPlanned : String -> List (SeekDemand s) -> List (List (Bits32, Bool)) -> List Failure
+          expectPlanned label ds expected =
+            checkInvariants label ds ++ case planIndexes s deps ds of
+              Done (MkPlanned plan _) =>
+                let got = sortBy compare (map ixSpec (plannedOf plan))
+                    want = sortBy compare expected
+                 in if got == want then []
+                      else [MkFailure (label ++ ": expected planned indexes " ++ show want ++ ", got " ++ show got)]
+              _ => [MkFailure (label ++ ": planIndexes failed")]
+          -- 1. Core Round-1 subsumption: (WHERE a=$1 ORDER BY b, c) + (WHERE a=$1 AND b=$2) -> ONE index (a, b, c).
+          c1 : List Failure
+          c1 = expectPlanned "order-subsumes-eq"
+                 [mkDem [0] [(1, False), (2, False)], mkDem [0, 1] []]
+                 [[(0, False), (1, False), (2, False)]]
+          -- 2. Longer remaining tail: (WHERE a=$1 ORDER BY b, c, d) + (WHERE a=$1 AND b=$2 ORDER BY c) -> ONE index (a, b, c, d).
+          c2 : List Failure
+          c2 = expectPlanned "longer-tail-subsumption"
+                 [mkDem [0] [(1, False), (2, False), (3, False)], mkDem [0, 1] [(2, False)]]
+                 [[(0, False), (1, False), (2, False), (3, False)]]
+          -- 3. Reverse-scan subsumption: (WHERE a=$1 ORDER BY b ASC, c DESC) + (WHERE a=$1 AND b=$2 ORDER BY c ASC)
+          --    -> ONE index (a ASC, b ASC, c DESC), scanned backward for the second demand.
+          c3 : List Failure
+          c3 = expectPlanned "reverse-scan-subsumption"
+                 [mkDem [0] [(1, False), (2, True)], mkDem [0, 1] [(2, False)]]
+                 [[(0, False), (1, False), (2, True)]]
+          -- 4. Reverse-scan extension: (WHERE a=$1 ORDER BY b ASC, c DESC) + (WHERE a=$1 AND b=$2 ORDER BY c ASC, d DESC)
+          --    -> ONE index (a ASC, b ASC, c DESC, d ASC), aligning the second tail backward.
+          c4 : List Failure
+          c4 = expectPlanned "reverse-scan-extension"
+                 [mkDem [0] [(1, False), (2, True)], mkDem [0, 1] [(2, False), (3, True)]]
+                 [[(0, False), (1, False), (2, True), (3, False)]]
+          -- 5. 3-step alternating reverse-scan chain:
+          --    ([a], [(b,F),(c,T)]) + ([a,b], [(c,F),(d,T)]) + ([a,b,c], [(d,F),(e,T)]) -> (a, b, c DESC, d, e DESC).
+          c5 : List Failure
+          c5 = expectPlanned "reverse-scan-3chain"
+                 [ mkDem [0] [(1, False), (2, True)]
+                 , mkDem [0, 1] [(2, False), (3, True)]
+                 , mkDem [0, 1, 2] [(3, False), (4, True)] ]
+                 [[(0, False), (1, False), (2, True), (3, False), (4, True)]]
+          -- 6. Direction preservation in chainIndex: ([a], [(b,F),(c,T)]) + ([a,b,c,d], []) -> ONE index (a, b, c DESC, d).
+          c6 : List Failure
+          c6 = expectPlanned "chainIndex-preserves-desc"
+                 [mkDem [0] [(1, False), (2, True)], mkDem [0, 1, 2, 3] []]
+                 [[(0, False), (1, False), (2, True), (3, False)]]
+          -- 7. Non-transitive trap: ([a], [b,c,d]) + ([a,b], []) + ([a,b,e], []) -> TWO indexes (a,b,c,d) and (a,b,e).
+          c7 : List Failure
+          c7 = expectPlanned "non-transitive-trap"
+                 [mkDem [0] [(1, False), (2, False), (3, False)], mkDem [0, 1] [], mkDem [0, 1, 4] []]
+                 [[(0, False), (1, False), (2, False), (3, False)], [(0, False), (1, False), (4, False)]]
+          -- 8. 3-shape trap: ([a], [(b,F),(c,T)]) + ([a,b], [(c,F),(d,F)]) + ([a,b,c], []) -> ONE index (a, b, c DESC, d DESC).
+          c8 : List Failure
+          c8 = expectPlanned "three-shape-reverse-merge"
+                 [mkDem [0] [(1, False), (2, True)], mkDem [0, 1] [(2, False), (3, False)], mkDem [0, 1, 2] []]
+                 [[(0, False), (1, False), (2, True), (3, True)]]
+          -- 9. Empty-eq walk + eq + reverse order: ([], [(a,F),(b,T)]) + ([a], [(b,F),(c,F)]) + ([a,b], []) -> ONE index (a, b DESC, c DESC).
+          c9 : List Failure
+          c9 = expectPlanned "empty-eq-reverse-merge"
+                 [mkDem [] [(0, False), (1, True)], mkDem [0] [(1, False), (2, False)], mkDem [0, 1] []]
+                 [[(0, False), (1, True), (2, True)]]
+          -- 10. PK, UNIQUE, and PartialKey subsumption (zero redundant planned indexes).
+          c10 : List Failure
+          c10 =
+            expectPlanned "pk-subsumed"
+              [mkDem [7] [], mkDem [7] [(8, False)], mkDem [7, 8] [(0, False)], mkDem [7, 8, 0] []]
+              []
+            ++ expectPlanned "unique-subsumed"
+              [mkDem [9] [], mkDem [9] [(10, False)], mkDem [9, 10, 0] []]
+              []
+            ++ expectPlanned "partial-key-subsumed"
+              [mkFlaggedDem [4, 6] [(5, False)], mkFlaggedDem [4, 5, 6] []]
+              []
+            ++ expectPlanned "partial-key-fixed-col-in-key"
+              [mkFlaggedDem [3, 6] []]
+              []
+            ++ expectPlanned "partial-key-not-implied-needs-index"
+              [mkDem [4, 6] []]
+              [[(4, False), (6, False)]]
+          -- 11. Exhaustive invariant sweep over all pairs, all triples, and core 4-tuples of a rich shape basis on {a,b,c,d,pk,u}.
+          basis : List (String, SeekDemand s)
+          basis =
+            [ ("walk-a", mkDem [] [(0, False)])
+            , ("walk-ab", mkDem [] [(0, False), (1, False)])
+            , ("walk-abT", mkDem [] [(0, False), (1, True)])
+            , ("eq-a", mkDem [0] [])
+            , ("eq-b", mkDem [1] [])
+            , ("eq-a-ord-b", mkDem [0] [(1, False)])
+            , ("eq-a-ord-bc", mkDem [0] [(1, False), (2, False)])
+            , ("eq-a-ord-bcT", mkDem [0] [(1, False), (2, True)])
+            , ("eq-a-ord-bcd", mkDem [0] [(1, False), (2, False), (3, False)])
+            , ("eq-a-rng-b", mkRangedDem [0] 1 [])
+            , ("eq-ab", mkDem [0, 1] [])
+            , ("eq-ac", mkDem [0, 2] [])
+            , ("eq-ab-ord-c", mkDem [0, 1] [(2, False)])
+            , ("eq-ab-ord-cd", mkDem [0, 1] [(2, False), (3, False)])
+            , ("eq-ab-ord-cdT", mkDem [0, 1] [(2, False), (3, True)])
+            , ("eq-abc", mkDem [0, 1, 2] [])
+            , ("eq-abd", mkDem [0, 1, 3] [])
+            , ("eq-pk1", mkDem [7] [])
+            , ("eq-u1-ord-u2", mkDem [9] [(10, False)]) ]
+          pairsOf : List a -> List (a, a)
+          pairsOf [] = []
+          pairsOf (x :: xs) = map (\y => (x, y)) xs ++ pairsOf xs
+          triplesOf : List a -> List (a, a, a)
+          triplesOf [] = []
+          triplesOf (x :: xs) = map (\(y, z) => (x, y, z)) (pairsOf xs) ++ triplesOf xs
+          quadsOf : List a -> List (a, a, a, a)
+          quadsOf [] = []
+          quadsOf (x :: xs) = map (\(y, z, w) => (x, y, z, w)) (triplesOf xs) ++ quadsOf xs
+          pairChecks : List Failure
+          pairChecks = concatMap (\((n1, d1), (n2, d2)) =>
+            checkInvariants ("pair(" ++ n1 ++ "," ++ n2 ++ ")") [d1, d2]) (pairsOf basis)
+          tripleChecks : List Failure
+          tripleChecks = concatMap (\((n1, d1), (n2, d2), (n3, d3)) =>
+            checkInvariants ("triple(" ++ n1 ++ "," ++ n2 ++ "," ++ n3 ++ ")") [d1, d2, d3]) (triplesOf basis)
+          quadChecks : List Failure
+          quadChecks = concatMap (\((n1, d1), (n2, d2), (n3, d3), (n4, d4)) =>
+            checkInvariants ("quad(" ++ n1 ++ "," ++ n2 ++ "," ++ n3 ++ "," ++ n4 ++ ")") [d1, d2, d3, d4]) (quadsOf (take 12 basis))
+       in c1 ++ c2 ++ c3 ++ c4 ++ c5 ++ c6 ++ c7 ++ c8 ++ c9 ++ c10 ++ pairChecks ++ tripleChecks ++ quadChecks
+
 main : IO ()
 main = do
   pg <- assumePg19
@@ -761,7 +972,7 @@ main = do
     Left why => do
       putStrLn ("IndexTest: " ++ why)
       exitWith (ExitFailure 1)
-    Right fx => case allChecks fx ++ speechChecks pg ++ btreeLimitChecks pg of
+    Right fx => case allChecks fx ++ speechChecks pg ++ btreeLimitChecks pg ++ subsumptionChecks pg of
       [] => putStrLn "IndexTest: every check held"
       fs => do
         putStrLn ("IndexTest: " ++ show (length fs) ++ " checks failed")

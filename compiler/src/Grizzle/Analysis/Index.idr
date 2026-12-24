@@ -3,20 +3,23 @@
 ||| Every read of a table is a `SeekDemand` (the planner has no sequential scan): one relation probed with the columns
 ||| `eqCols` bound by equality (none: a full walk of an index), then walked in the
 ||| order `orderCols` (a range column, then order columns). An index serves it when its first |eqCols| columns are exactly
-||| `eqCols` and the next ones are `orderCols` (`ExactPrefix`), or when it is a key's index whose columns all lie in `eqCols`
-||| (`KeyPrefix`: at most one row, the other equalities filter it).
+||| `eqCols` and the next ones match `orderCols` forward or backward (`ExactPrefix`), or when it is a key's index whose
+||| columns all lie in `eqCols` (`KeyPrefix`: at most one row, the other equalities filter it).
 |||
 ||| `planIndexes` returns, for its demands in order, one `PlannedSeek` each, and a `PlannedSeek` exists only through the
 ||| private `Covered`, so a plan node (which demands one per index scan) cannot express a keyed read without a covering
 ||| index. No failure arm exists: every demand is covered.
 |||
 ||| The indexes chosen are the fewest that serve every demand. Every key's index exists (its PRIMARY KEY or UNIQUE
-||| constraint), and a demand one of them serves costs nothing. Two demands one index can serve have nested equality
-||| sets, so the indexes needed are the chains of the order "one index serves both, the second extending the first";
-||| the fewest chains covering the demands are a minimum path cover of that order's graph, |demands| minus a maximum
-||| bipartite matching (Dilworth; Fulkerson 1956), found by augmenting paths (Kuhn): O(V * E) for V demands of one
-||| relation and E compatible pairs. Each chain's index lists its first demand's equality columns, then each next
-||| demand's new ones (the previous demand's order columns first), then the last demand's order columns.
+||| constraint), and a demand one of them serves costs nothing. Among unserved shapes, any shape strictly subsumed by
+||| another (every index serving the stronger shape necessarily serves the weaker one) is dropped first; on the
+||| remaining maximal shapes, two shapes one index can serve have nested equality sets and comparable tails, so the
+||| indexes needed are the chains of the transitive order "one index serves both, the second extending the first";
+||| the fewest chains covering the maximal shapes are a minimum path cover of that order's graph, |shapes| minus a
+||| maximum bipartite matching (Dilworth; Fulkerson 1956), found by augmenting paths (Kuhn): O(V * E) for V shapes of
+||| one relation and E compatible pairs. Each chain's index lists its first shape's equality columns, then each next
+||| shape's new ones (preserving the previous shape's order columns and relative directions first, flipping the next
+||| shape's tail when it aligns backward), then the last shape's aligned order columns.
 module Grizzle.Analysis.Index
 
 import Data.List
@@ -396,13 +399,32 @@ isTrigramDemand d = case d.seekKind of
   BtreeSeek => False
   TrigramSeek _ => True
 
+-- Flip every column direction in an order tail (a backward B-tree scan delivers the flipped directions).
+flipTail : List (Column s rg, Bool) -> List (Column s rg, Bool)
+flipTail = map (\(c, d) => (c, not d))
+
+-- Canonicalize an order tail so its leading column (if any) runs ascending (False): a B-tree index can be scanned
+-- forward or backward, so flipping every direction in the tail states the same order requirement.
+canonicalTail : List (Column s rg, Bool) -> List (Column s rg, Bool)
+canonicalTail [] = []
+canonicalTail ts@((_, False) :: _) = ts
+canonicalTail ts@((_, True) :: _) = flipTail ts
+
+-- Whether `sub` matches a prefix of `full` in either forward or backward B-tree scan direction.
+tailMatchesPrefix : List (Column s rg, Bool) -> List (Column s rg, Bool) -> Bool
+tailMatchesPrefix sub full = isPrefixOf sub full || isPrefixOf (flipTail sub) full
+
+-- Align `tail` so `q` is its forward prefix (using `flipTail` when `q` matches `tail` backward).
+alignTail : List (Column s rg, Bool) -> List (Column s rg, Bool) -> List (Column s rg, Bool)
+alignTail q tail = if isPrefixOf q tail then tail else flipTail tail
+
 shapeOf : (d : SeekDemand s) -> ShapeOn s d.demandRel
-shapeOf d = let e = sortedSet d.eqCols in MkShapeOn e (orderedDistinct e (rangeFirst d.range d.orderCols)) (sortedBounds d.literals) (isTrigramDemand d)
+shapeOf d = let e = sortedSet d.eqCols in MkShapeOn e (canonicalTail (orderedDistinct e (rangeFirst d.range d.orderCols))) (sortedBounds d.literals) (isTrigramDemand d)
   where
     -- a ranged column leads the tail; an order the range starts is kept after it, any other the range breaks
     rangeFirst : SeekRange s rg -> List (Column s rg, Bool) -> List (Column s rg, Bool)
     rangeFirst NoRange os = os
-    rangeFirst (RangeOn c) ((o, _) :: os) = if o == c then (c, False) :: os else [(c, False)]
+    rangeFirst (RangeOn c) ((o, dir0) :: os) = if o == c then canonicalTail ((o, dir0) :: os) else [(c, False)]
     rangeFirst (RangeOn c) [] = [(c, False)]
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -415,7 +437,7 @@ servesOn cols pairs key sh =
       cs = neToList cols
       exact = sortedSet (take k cs) == sh.shapeEq
                 && length (take k cs) == k
-                && isPrefixOf sh.shapeTail (drop k pairs)
+                && tailMatchesPrefix sh.shapeTail (drop k pairs)
    in if exact
         then Found (ExactPrefix, k)
         else if key && all (\c => elem c sh.shapeEq) cs
@@ -432,9 +454,10 @@ servesIndex ix@(MkIndex q cols kind) Refl sh = let pairs = indexPairs ix in case
   (_, True) => Missing
   (PartialKeyIndex _ sel, False) =>
     -- its selection implied by the seek's literal bounds, it serves the seek as its key does, the columns its selection
-    -- binds by equality left out of the seek's equality prefix (the index does not hold them: its rows all agree there)
+    -- binds by equality that the index itself does not hold left out of the seek's equality prefix (its rows all agree there)
     if all (impliesBound sh.shapeBounds) (neToList sel)
-      then let fixed = map (.boundCol) (filter (\b => opRank b.boundOp == 0) (neToList sel)) in
+      then let cs = neToList cols
+               fixed = filter (\c => not (elem c cs)) (map (.boundCol) (filter (\b => opRank b.boundOp == 0) (neToList sel))) in
            servesOn cols pairs True ({ shapeEq $= filter (\c => not (elem c fixed)) } sh)
       else Missing
   (_, False) => servesOn cols pairs (isKeyIndex ix) sh
@@ -462,18 +485,36 @@ served ixs sh = isFound (servingIn ixs sh)
 -- ---------------------------------------------------------------------------------------------------------------
 -- Chains
 
-||| Whether one index can serve `lo` and then `hi`, `hi` extending `lo` (see the module header).
+||| Whether every B-tree index serving `strong` via `ExactPrefix` necessarily also serves `weak` via `ExactPrefix`:
+||| `strong.shapeEq ⊆ weak.shapeEq`, the extra equality columns `weak.shapeEq \ strong.shapeEq` form the exact leading
+||| prefix of `strong.shapeTail`, and `weak.shapeTail` matches a prefix of the remaining tail of `strong.shapeTail`
+||| (forward or backward).
+subsumes : ShapeOn s rg -> ShapeOn s rg -> Bool
+subsumes strong weak =
+  let e1 = strong.shapeEq
+      e2 = weak.shapeEq
+   in if not (all (\c => elem c e2) e1) then False
+        else
+          let diff = filter (\c => not (elem c e1)) e2
+              d = length diff
+              p = take d strong.shapeTail
+              q = drop d strong.shapeTail
+           in length p == d && sortedSet (map fst p) == sortedSet diff && tailMatchesPrefix weak.shapeTail q
+
+||| Whether one index can serve `lo` and then `hi`, `hi` extending `lo` (see the module header). On maximal
+||| (non-subsumed) shapes, `extends` is a strict partial order and `extends lo hi || extends hi lo` holds iff a single
+||| B-tree index can serve both `lo` and `hi` via `ExactPrefix`.
 extends : ShapeOn s rg -> ShapeOn s rg -> Bool
 extends lo hi =
   let e1 = lo.shapeEq
       e2 = hi.shapeEq
    in if not (all (\c => elem c e2) e1) then False
-        else if e1 == e2 then isPrefixOf lo.shapeTail hi.shapeTail && lo.shapeTail /= hi.shapeTail
+        else if e1 == e2 then tailMatchesPrefix lo.shapeTail hi.shapeTail && lo.shapeTail /= hi.shapeTail
           else
             let block = filter (\c => not (elem c e1)) e2
                 p = takeWhile (\c => elem (fst c) block) lo.shapeTail
                 q = drop (length p) lo.shapeTail
-             in isNil q || (sortedSet (map fst p) == sortedSet block && length p == length block && isPrefixOf q hi.shapeTail)
+             in isNil q || (sortedSet (map fst p) == sortedSet block && length p == length block && tailMatchesPrefix q hi.shapeTail)
 
 -- Columns stored ascending.
 ascending : List (Column s rg) -> List (Column s rg, Bool)
@@ -500,16 +541,19 @@ plannedIndex s rg origins cols = case neFromList (map fst cols) of
 ||| full walk, which its relation's primary key's index serves) or one exceeding PostgreSQL's B-tree limits.
 chainIndex : (s : CheckedSchema) -> (rg : Decl (envOf s) KRelation) -> List DeclPath -> List (ShapeOn s rg) -> Lookup (Index s)
 chainIndex _ _ _ [] = Missing
-chainIndex s rg origins (first :: rest) = plannedIndex s rg origins (go first (ascending first.shapeEq) rest)
+chainIndex s rg origins (first :: rest) = plannedIndex s rg origins (go first first.shapeTail (ascending first.shapeEq) rest)
   where
-    go : ShapeOn s rg -> List (Column s rg, Bool) -> List (ShapeOn s rg) -> List (Column s rg, Bool)
-    go lastShape cols [] = cols ++ lastShape.shapeTail
-    go prev cols (next :: more) =
+    go : ShapeOn s rg -> List (Column s rg, Bool) -> List (Column s rg, Bool) -> List (ShapeOn s rg) -> List (Column s rg, Bool)
+    go _ effTail cols [] = cols ++ effTail
+    go prev effTail cols (next :: more) =
       let block = filter (\c => not (elem c prev.shapeEq)) next.shapeEq
-          -- a column the next shape binds by equality is stored ascending: its direction is no order's there
-          p = map (\c => (fst c, False)) (takeWhile (\c => elem (fst c) block) prev.shapeTail)
+          -- preserve each column's direction from `effTail`: `next` binds `block` by equality (insensitive to
+          -- ASC/DESC), while `prev` requires its order tail's exact relative directions
+          p = takeWhile (\c => elem (fst c) block) effTail
+          q = drop (length p) effTail
           arranged = p ++ ascending (filter (\c => not (elem c (map fst p))) block)
-       in go next (cols ++ arranged) more
+          nextTail = alignTail q next.shapeTail
+       in go next nextTail (cols ++ arranged) more
 
 -- Maximum bipartite matching by augmenting paths (Kuhn). Left and right copies of the shapes 0..n-1; `adj u` the shapes
 -- extending u. `fuel` bounds an augmenting path's length: each call marks a fresh right vertex, so n + 1 is never
@@ -713,12 +757,20 @@ plannedFor s ds keys =
 
     planRelation : RelShapes s -> List (Index s)
     -- the shapes no key serves, their literal bounds dropped: a bound decides only which partial key serves a seek, so
-    -- two shapes differing in their bounds alone are one planned index's
+    -- two shapes differing in their bounds alone are one planned index's; any shape strictly subsumed by another
+    -- unserved shape is dropped first (its origins attached to the subsuming shape) so the chain cover runs on maximal
+    -- shapes alone
     planRelation (MkRelShapes rg m) =
       let unbounded = foldr (\(sh, os), acc => insertWithMap (++) ({ shapeBounds := [] } sh) os acc) emptyMap
                         (filter (\(sh, _) => not (served keys sh)) (mapToList m))
-          unserved = sortBy shapeRank (mapKeys unbounded)
-       in concatMap (\c => case chainIndex s rg (concatMap (\sh => entriesAt sh unbounded) c) c of
+          allUnserved = sortBy shapeRank (mapKeys unbounded)
+          unserved = filter (\sh => not (any (\other => other /= sh && subsumes other sh) allUnserved)) allUnserved
+          originsMap = foldl (\acc, sh =>
+                         if elem sh unserved then acc
+                           else case findFirst (\hi => subsumes hi sh) unserved of
+                             Found hi => insertWithMap (\new, old => old ++ new) hi (entriesAt sh unbounded) acc
+                             Missing => acc) unbounded allUnserved
+       in concatMap (\c => case chainIndex s rg (concatMap (\sh => entriesAt sh originsMap) c) c of
                              Found ix => [ix]
                              Missing => []) (chains unserved)
 

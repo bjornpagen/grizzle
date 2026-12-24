@@ -792,28 +792,38 @@ tableAccesses {r} {fv} inp region atom visitsOf outerRels atomRel i rel occ filt
       Yes onRel =>
         let colRef : Column cs (seekIndex sk).indexRel -> DraftCol
             colRef c = MkDraftCol i occ (catAttribute inp.catalogue (Authored (columnName cs c)))
+            flipDir : SortDir -> SortDir
+            flipDir SortAsc = SortDesc
+            flipDir SortDesc = SortAsc
+            tailCols : List (Column cs (seekIndex sk).indexRel)
+            tailCols = drop (eqPrefix sk) (neToList (seekIndex sk).indexCols)
+            -- When the first column after the equality prefix is stored descending, flip the scan direction so a
+            -- wanted ascending order scans backward (delivering ascending) and a wanted descending order scans forward.
+            scanDir : SortDir
+            scanDir = case tailCols of
+              (c0 :: _) => if elem c0 (descendingOf (seekIndex sk)) then flipDir dir else dir
+              [] => dir
             -- the direction a column of the scanned index arrives in: the scan's, flipped where the index stores it
             -- descending
             columnDir : Column cs (seekIndex sk).indexRel -> SortDir
-            columnDir c = case (dir, elem c (descendingOf (seekIndex sk))) of
+            columnDir c = case (scanDir, elem c (descendingOf (seekIndex sk))) of
               (SortAsc, False) => SortAsc
               (SortAsc, True) => SortDesc
               (SortDesc, False) => SortDesc
               (SortDesc, True) => SortAsc
-            s = sk
-            ident = inp.indexIdent (seekIndex s) (seekMember s)
+            ident = inp.indexIdent (seekIndex sk) (seekMember sk)
             needs = case p.outer of
                       BoundAlone => outerRels
                       BoundByAtom b => [atomRel (toNat b)]
             -- the anchor's columns next after the equality prefix: the seek starts at the anchor (an index condition)
-            tail = map columnAt (drop (eqPrefix s) (neToList (seekIndex s).indexCols))
+            tail = map columnAt tailCols
             fromAnchor = andB (not (isNil anchor)) (isPrefixOf anchor tail)
             -- the demand's ranged column next after the equality prefix: the seek ranges over it (an index condition)
             ranged = case d.range of
                        RangeOn c => if take 1 tail == the (List Bits32) [columnAt c] then the (List Bits32) [columnAt c] else []
                        NoRange => []
             plain = andB (not (filteredBeyond ranged)) (isNil p.residual)
-            shape = case serving s of
+            shape = case serving sk of
                       KeyPrefix => KeySeek
                       ExactPrefix => if orB fromAnchor (not (isNil ranged)) then (if plain then RangeSeek else FilteredSeek)
                                      else if isNil d.eqCols then (if isNil anchor then IndexWalk else FilteredSeek)
@@ -821,14 +831,14 @@ tableAccesses {r} {fv} inp region atom visitsOf outerRels atomRel i rel occ filt
             -- a read whose index covers every column it binds, orders by, tests and returns reads its entries, never the
             -- heap: an existence probe returns none but what its predicates read (Analysis.Index's `returned`)
             reads = case d.fetch of
-                      ReadsColumns _ _ => case indexOnlyCovers s of
+                      ReadsColumns _ _ => case indexOnlyCovers sk of
                         IndexOnly _ => IndexEntries
                         VisitsHeap => HeapRows
                       TargetRow => HeapRows
             walks : List (DraftAccess {r} ip fv (TableRel {fv} occ rel tbl))
-            walks = map (\rs => MkDraftAccess (IndexScan (MkTableSeek (seekIndex s) (seekMember s) (MkSeekProof d s Refl rs) onRel ident dir shape reads))
+            walks = map (\rs => MkDraftAccess (IndexScan (MkTableSeek (seekIndex sk) (seekMember sk) (MkSeekProof d sk Refl rs) onRel ident scanDir shape reads))
                                  needs (visitsOf (map columnAt d.eqCols))
-                                 (map (\c => (colRef c, columnDir c)) (drop (eqPrefix s) (neToList (seekIndex s).indexCols))))
+                                 (map (\c => (colRef c, columnDir c)) tailCols))
                         (restrictionsOf cs inp.scans d)
          in case shape == IndexWalk of
               -- a declared whole read: its sequential scan, delivering no order, first, and the walk of its index,
