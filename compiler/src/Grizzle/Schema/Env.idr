@@ -135,6 +135,61 @@ export
 boundName : LayerRoot layers -> RootName
 boundName (MkLayerRoot root _) = root
 
+||| Every slot of each kind, precomputed once per `EnvBase` so `declarations` avoids rebuilding `allFinsLinear` per call.
+export
+record KindSlotLists (0 r : Roster) where
+  constructor MkKindSlotLists
+  slotLayers : List (Slot r KLayer)
+  slotRefinements : List (Slot r KRefinement)
+  slotEnumerations : List (Slot r KEnum)
+  slotSums : List (Slot r KSum)
+  slotRelations : List (Slot r KRelation)
+  slotConstraints : List (Slot r KConstraint)
+  slotLockGroups : List (Slot r KLockGroup)
+  slotFunctions : List (Slot r KFunction)
+  slotClaims : List (Slot r KClaims)
+  slotQueries : List (Slot r KQuery)
+  slotUpdates : List (Slot r KUpdate)
+  slotPrincipals : List (Slot r KPrincipal)
+  slotLogins : List (Slot r KLogin)
+  slotEndpoints : List (Slot r KEndpoint)
+  slotFlows : List (Slot r KFlow)
+  slotPsqlLogins : List (Slot r KPsqlLogin)
+  slotWatches : List (Slot r KWatch)
+  slotPublications : List (Slot r KPublication)
+  slotSnapshots : List (Slot r KSnapshot)
+
+kindSlotListsOf : (r : Roster) -> KindSlotLists r
+kindSlotListsOf r =
+  MkKindSlotLists (toList (slotsOfKind r KLayer)) (toList (slotsOfKind r KRefinement)) (toList (slotsOfKind r KEnum))
+    (toList (slotsOfKind r KSum)) (toList (slotsOfKind r KRelation)) (toList (slotsOfKind r KConstraint))
+    (toList (slotsOfKind r KLockGroup)) (toList (slotsOfKind r KFunction)) (toList (slotsOfKind r KClaims))
+    (toList (slotsOfKind r KQuery)) (toList (slotsOfKind r KUpdate)) (toList (slotsOfKind r KPrincipal))
+    (toList (slotsOfKind r KLogin)) (toList (slotsOfKind r KEndpoint)) (toList (slotsOfKind r KFlow))
+    (toList (slotsOfKind r KPsqlLogin)) (toList (slotsOfKind r KWatch)) (toList (slotsOfKind r KPublication))
+    (toList (slotsOfKind r KSnapshot))
+
+kindSlotList : KindSlotLists r -> (k : SlotKind) -> List (Slot r k)
+kindSlotList s KLayer = s.slotLayers
+kindSlotList s KRefinement = s.slotRefinements
+kindSlotList s KEnum = s.slotEnumerations
+kindSlotList s KSum = s.slotSums
+kindSlotList s KRelation = s.slotRelations
+kindSlotList s KConstraint = s.slotConstraints
+kindSlotList s KLockGroup = s.slotLockGroups
+kindSlotList s KFunction = s.slotFunctions
+kindSlotList s KClaims = s.slotClaims
+kindSlotList s KQuery = s.slotQueries
+kindSlotList s KUpdate = s.slotUpdates
+kindSlotList s KPrincipal = s.slotPrincipals
+kindSlotList s KLogin = s.slotLogins
+kindSlotList s KEndpoint = s.slotEndpoints
+kindSlotList s KFlow = s.slotFlows
+kindSlotList s KPsqlLogin = s.slotPsqlLogins
+kindSlotList s KWatch = s.slotWatches
+kindSlotList s KPublication = s.slotPublications
+kindSlotList s KSnapshot = s.slotSnapshots
+
 ||| Every signature but the relations': decided first (passes 0 and 1a), the base every later entry is typed over.
 public export
 record EnvBase where
@@ -147,6 +202,27 @@ record EnvBase where
   functions : Vect roster.counts.nFunctions (FunctionSig roster)
   claims : Vect roster.counts.nClaims (ClaimsEntry roster)
   sums : PerVect (\k => Vect (S k) (SumArm roster)) roster.sumArmsLess
+  fastNames : FastKindTables names
+  fastRefinements : FastTable refinements
+  fastFunctions : FastTable functions
+  fastClaims : FastTable claims
+  fastEnums : FastTable roster.enums
+  fastRefOrder : FastTable roster.refinementOrder
+  slotLists : KindSlotLists roster
+
+||| Construct an `EnvBase` with precomputed O(log n) lookup tables and slot lists.
+public export
+mkEnvBase : (roster : Roster) -> (names : KindTables roster.counts Named) -> LayerRoot names.layers
+         -> PerVect (\m => Vect m.labelCount Name) roster.enums
+         -> (refinements : Vect roster.counts.nRefinements (RefinementSig roster))
+         -> (functions : Vect roster.counts.nFunctions (FunctionSig roster))
+         -> (claims : Vect roster.counts.nClaims (ClaimsEntry roster))
+         -> PerVect (\k => Vect (S k) (SumArm roster)) roster.sumArmsLess
+         -> EnvBase
+mkEnvBase ro nms top lbls refs fns clms sms =
+  MkEnvBase ro nms top lbls refs fns clms sms
+    (fastKindTables nms) (fastTable refs) (fastTable fns) (fastTable clms)
+    (fastTable ro.enums) (fastTable ro.refinementOrder) (kindSlotListsOf ro)
 
 ||| A relation's signature while the env is built: known, or pending (a derived relation whose heading is decided
 ||| after the relations it reads).
@@ -175,6 +251,7 @@ record SchemaEnv where
   constructor MkSchemaEnv
   base : EnvBase
   relations : Vect base.roster.counts.nRelations (RelSig base.roster)
+  fastRelations : FastTable relations
 
 ||| Every relation's signature, once every one is known.
 public export
@@ -186,7 +263,7 @@ knownSigs (RelPending :: _) Refl impossible
 ||| The env, once every relation's signature is known: its base is the partial env's own.
 public export
 seal : (p : PartialEnv) -> (0 known : allKnown p.relations = True) -> SchemaEnv
-seal p k = MkSchemaEnv p.base (knownSigs p.relations k)
+seal p k = let sigs = knownSigs p.relations k in MkSchemaEnv p.base sigs (fastTable sigs)
 
 ||| The env's roster.
 public export
@@ -231,12 +308,12 @@ declarationCount e k = countOf (rosterOf e).counts k
 ||| Every declaration of a kind, in declaration order.
 export
 declarations : (e : SchemaEnv) -> (k : SlotKind) -> List (Decl e k)
-declarations e k = toList (map MkDecl (slotsOfKind (rosterOf e) k))
+declarations e k = map MkDecl (kindSlotList e.base.slotLists k)
 
 ||| A declaration's identity: its qualified name and where it was written.
 public export
 named : (e : SchemaEnv) -> {k : SlotKind} -> Decl e k -> Named k
-named e (MkDecl (MkSlot i)) = index i (kindTable e.base.names k)
+named e (MkDecl (MkSlot i)) = ftAt (fastKindTable e.base.fastNames k) i
 
 ||| A declaration's qualified name: the print and refusal boundary only.
 public export
@@ -267,7 +344,7 @@ schemaRoot e = boundName e.base.top
 ||| A relation's signature.
 public export
 relSig : (e : SchemaEnv) -> Decl e KRelation -> RelSig (rosterOf e)
-relSig e (MkDecl (MkSlot i)) = index i e.relations
+relSig e (MkDecl (MkSlot i)) = ftAt e.fastRelations i
 
 ||| A relation's heading: its attributes by name and type, in heading order.
 public export
@@ -287,22 +364,22 @@ equalityKeys e r = (relSig e r).keys
 ||| A refinement's signature.
 export
 refinementSig : (e : SchemaEnv) -> Decl e KRefinement -> RefinementSig (rosterOf e)
-refinementSig e (MkDecl (MkSlot i)) = index i e.base.refinements
+refinementSig e (MkDecl (MkSlot i)) = ftAt e.base.fastRefinements i
 
 ||| A function's signature.
 export
 fnSig : (e : SchemaEnv) -> Decl e KFunction -> FunctionSig (rosterOf e)
-fnSig e (MkDecl (MkSlot i)) = index i e.base.functions
+fnSig e (MkDecl (MkSlot i)) = ftAt e.base.fastFunctions i
 
 ||| A claims declaration's signature: its fields and their origin.
 export
 claimsSig : (e : SchemaEnv) -> Decl e KClaims -> ClaimsEntry (rosterOf e)
-claimsSig e (MkDecl (MkSlot i)) = index i e.base.claims
+claimsSig e (MkDecl (MkSlot i)) = ftAt e.base.fastClaims i
 
 ||| An enumeration's order.
 export
 enumOrder : (e : SchemaEnv) -> Decl e KEnum -> OrderState
-enumOrder e d = enumOrderOf (rosterOf e) d.declSlot
+enumOrder e d = (ftAt e.base.fastEnums d.declSlot.slotIx).order
 
 ||| An enumeration's labels, in their declared order.
 export
@@ -318,7 +395,7 @@ sumArms e (MkDecl (MkSlot i)) = case perAt e.base.sums i of
 ||| The env's roster with every declaration's name.
 public export
 rosterNames : SchemaEnv -> RosterNames
-rosterNames e = MkRosterNames e.base.roster e.base.names
+rosterNames e = MkRosterNames e.base.roster e.base.names e.base.fastNames e.base.fastEnums e.base.fastRefOrder
 
 ||| A type's spelling at the print and refusal boundary.
 public export

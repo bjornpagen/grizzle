@@ -241,9 +241,26 @@ public export
 slotsOfKind : (r : Roster) -> (k : SlotKind) -> Vect (countOf r.counts k) (Slot r k)
 slotsOfKind r k = map MkSlot (allFinsLinear (countOf r.counts k))
 
+0 natSuccInj : S a = S b -> a = b
+natSuccInj Refl = Refl
+
+0 finNatInj : (a, b : Fin n) -> finToNat a = finToNat b -> a = b
+finNatInj FZ FZ _ = Refl
+finNatInj FZ (FS _) Refl impossible
+finNatInj (FS _) FZ Refl impossible
+finNatInj (FS x) (FS y) p = cong FS (finNatInj x y (natSuccInj p))
+
+||| O(1) decidable equality on Fin: compares the runtime integers with `equalNat` (which Idris 2 compiles to `=`)
+||| and reconstructs the erased equality proof at quantity 0 without walking the Peano spine.
+export
+decEqFin : (a, b : Fin n) -> Dec (a = b)
+decEqFin a b = case checkBool (equalNat (finToNat a) (finToNat b)) of
+  IsTrue p => Yes (resurrect (finNatInj a b (equalNatSound (finToNat a) (finToNat b) p)))
+  IsFalse p => No (\Refl => absurd (resurrect (trans (sym (equalNatRefl (finToNat a))) p)))
+
 export
 DecEq (Slot r k) where
-  decEq (MkSlot a) (MkSlot b) = case decEq a b of
+  decEq (MkSlot a) (MkSlot b) = case decEqFin a b of
     Yes Refl => Yes Refl
     No c => No (\Refl => c Refl)
 
@@ -324,3 +341,160 @@ noSlot KPsqlLogin (MkSlot i) = absurd i
 noSlot KWatch (MkSlot i) = absurd i
 noSlot KPublication (MkSlot i) = absurd i
 noSlot KSnapshot (MkSlot i) = absurd i
+
+------------------------------------------------------------------------------------------------------------------------
+-- Static balanced O(log n) lookup tables over Vect
+------------------------------------------------------------------------------------------------------------------------
+
+||| Split a bounded index into `ls ++ rs` at `ln` when `finToNat i < ln`.
+export
+0 finSplitL : {0 ln, rn : Nat} -> (i : Fin (ln + rn)) -> ((finToNat i < ln) = True)
+           -> (il : Fin ln ** (finToNat il = finToNat i, {0 a : Type} -> (ls : Vect ln a) -> (rs : Vect rn a) -> index i (ls ++ rs) = index il ls))
+finSplitL {ln = Z} FZ Refl impossible
+finSplitL {ln = Z} (FS _) Refl impossible
+finSplitL {ln = S _} FZ _ = (FZ ** (Refl, \(_ :: _), _ => Refl))
+finSplitL {ln = S _} (FS j) p =
+  let (il ** (eq, idx)) = finSplitL j p in
+  (FS il ** (cong S eq, \(_ :: ls), rs => idx ls rs))
+
+||| Split a bounded index into `ls ++ rs` at `ln` when `not (finToNat i < ln)`.
+export
+0 finSplitR : {0 ln, rn : Nat} -> (i : Fin (ln + rn)) -> ((finToNat i < ln) = False)
+           -> (ir : Fin rn ** (finToNat ir = minus (finToNat i) ln, {0 a : Type} -> (ls : Vect ln a) -> (rs : Vect rn a) -> index i (ls ++ rs) = index ir rs))
+finSplitR {ln = Z} i _ = (i ** (sym (minusZeroRight (finToNat i)), \[], _ => Refl))
+finSplitR {ln = S _} FZ Refl impossible
+finSplitR {ln = S _} (FS j) p =
+  let (ir ** (eq, idx)) = finSplitR j p in
+  (ir ** (eq, \(_ :: ls), rs => idx ls rs))
+
+||| A static balanced binary tree holding the exact elements of `xs`, indexed by `0 .. n-1`.
+||| Lookup (`ftAt`) runs in O(log n) unboxed integer comparisons with zero heap allocation,
+||| and `ftAtIsIndex` proves at quantity 0 that it returns `Data.Vect.index i xs`.
+export
+data FastTable : {0 a : Type} -> {0 n : Nat} -> (0 xs : Vect n a) -> Type where
+  FTEmpty : FastTable []
+  FT1     : (x0 : a) -> FastTable [x0]
+  FT2     : (x0, x1 : a) -> FastTable [x0, x1]
+  FT3     : (x0, x1, x2 : a) -> FastTable [x0, x1, x2]
+  FT4     : (x0, x1, x2, x3 : a) -> FastTable [x0, x1, x2, x3]
+  FTNode  : {0 ln, rn : Nat} -> {0 ls : Vect ln a} -> {0 rs : Vect rn a}
+         -> (leftLen : Nat) -> (0 _ : leftLen = ln)
+         -> FastTable ls -> FastTable rs
+         -> FastTable (ls ++ rs)
+
+data VectSplit : {0 a : Type} -> {0 n : Nat} -> Vect n a -> Type where
+  MkVectSplit : {0 ln, rn : Nat} -> (k : Nat) -> (0 _ : k = ln) -> (ls : Vect ln a) -> (rs : Vect rn a) -> VectSplit (ls ++ rs)
+
+splitVectAt : (k : Nat) -> (xs : Vect n a) -> VectSplit xs
+splitVectAt Z xs = MkVectSplit Z Refl [] xs
+splitVectAt (S _) [] = MkVectSplit Z Refl [] []
+splitVectAt (S k) (x :: xs) = case splitVectAt k xs of
+  MkVectSplit m Refl ls rs => MkVectSplit (S m) Refl (x :: ls) rs
+
+linearFast : (xs : Vect n a) -> FastTable xs
+linearFast [] = FTEmpty
+linearFast [x0] = FT1 x0
+linearFast [x0, x1] = FT2 x0 x1
+linearFast [x0, x1, x2] = FT3 x0 x1 x2
+linearFast [x0, x1, x2, x3] = FT4 x0 x1 x2 x3
+linearFast (x0 :: x1 :: x2 :: x3 :: rest) = FTNode 4 Refl (FT4 x0 x1 x2 x3) (linearFast rest)
+
+buildFast : (fuel : Nat) -> (len : Nat) -> (xs : Vect n a) -> FastTable xs
+buildFast _ _ [] = FTEmpty
+buildFast _ _ [x0] = FT1 x0
+buildFast _ _ [x0, x1] = FT2 x0 x1
+buildFast _ _ [x0, x1, x2] = FT3 x0 x1 x2
+buildFast _ _ [x0, x1, x2, x3] = FT4 x0 x1 x2 x3
+buildFast Z _ xs = linearFast xs
+buildFast (S f) len xs =
+  let half = integerToNat (div (natToInteger len) 2) in
+  case splitVectAt half xs of
+    MkVectSplit m Refl ls rs => FTNode m Refl (buildFast f m ls) (buildFast f (minus len m) rs)
+
+||| Build a balanced O(log n) lookup table over `xs` once.
+export
+fastTable : {0 n : Nat} -> (xs : Vect n a) -> FastTable xs
+fastTable xs = buildFast 32 (vectLen xs) xs
+  where
+    vectLen : {0 m : Nat} -> Vect m a -> Nat
+    vectLen [] = 0
+    vectLen (_ :: ys) = S (vectLen ys)
+
+mutual
+  ftAtGo : {0 a : Type} -> {0 n : Nat} -> {0 xs : Vect n a}
+        -> FastTable xs -> (k : Nat) -> (0 i : Fin n) -> (0 _ : k = finToNat i)
+        -> a
+  ftAtGo FTEmpty _ FZ _ impossible
+  ftAtGo FTEmpty _ (FS _) _ impossible
+  ftAtGo (FT1 x0) _ _ _ = x0
+  ftAtGo (FT2 x0 _) Z _ _ = x0
+  ftAtGo (FT2 _ x1) (S _) _ _ = x1
+  ftAtGo (FT3 x0 _ _) Z _ _ = x0
+  ftAtGo (FT3 _ x1 _) (S Z) _ _ = x1
+  ftAtGo (FT3 _ _ x2) (S (S _)) _ _ = x2
+  ftAtGo (FT4 x0 _ _ _) Z _ _ = x0
+  ftAtGo (FT4 _ x1 _ _) (S Z) _ _ = x1
+  ftAtGo (FT4 _ _ x2 _) (S (S Z)) _ _ = x2
+  ftAtGo (FT4 _ _ _ x3) (S (S (S _))) _ _ = x3
+  ftAtGo (FTNode leftLen Refl l r) k i keq = ftAtBranch leftLen Refl l r k i keq (checkBool (k < leftLen))
+
+  ftAtBranch : {0 a : Type} -> {0 ln, rn : Nat} -> {0 ls : Vect ln a} -> {0 rs : Vect rn a}
+            -> (leftLen : Nat) -> (0 _ : leftLen = ln)
+            -> FastTable ls -> FastTable rs
+            -> (k : Nat) -> (0 i : Fin (ln + rn)) -> (0 _ : k = finToNat i)
+            -> BoolCheck (k < leftLen) -> a
+  ftAtBranch leftLen Refl l _ k i keq (IsTrue lt) =
+    ftAtGo l k (fst (finSplitL i (replace {p = \x => (x < leftLen) = True} keq lt)))
+               (trans keq (sym (fst (snd (finSplitL i (replace {p = \x => (x < leftLen) = True} keq lt))))))
+  ftAtBranch leftLen Refl _ r k i keq (IsFalse ge) =
+    ftAtGo r (minus k leftLen) (fst (finSplitR i (replace {p = \x => (x < leftLen) = False} keq ge)))
+               (trans (cong (\x => minus x leftLen) keq) (sym (fst (snd (finSplitR i (replace {p = \x => (x < leftLen) = False} keq ge))))))
+
+||| O(log n) lookup into a `FastTable`, returning the exact element at `i`.
+export
+ftAt : {0 a : Type} -> {0 n : Nat} -> {0 xs : Vect n a} -> FastTable xs -> Fin n -> a
+ftAt t i = ftAtGo t (finToNat i) i Refl
+
+mutual
+  0 ftAtGoIsIndex : {0 a : Type} -> {0 n : Nat} -> {0 xs : Vect n a}
+                 -> (t : FastTable xs) -> (k : Nat) -> (i : Fin n) -> (keq : k = finToNat i)
+                 -> ftAtGo t k i keq = index i xs
+  ftAtGoIsIndex FTEmpty _ FZ _ impossible
+  ftAtGoIsIndex FTEmpty _ (FS _) _ impossible
+  ftAtGoIsIndex (FT1 x0) _ FZ Refl = Refl
+  ftAtGoIsIndex (FT1 _) _ (FS j) _ = absurd j
+  ftAtGoIsIndex (FT2 x0 _) _ FZ Refl = Refl
+  ftAtGoIsIndex (FT2 _ x1) _ (FS FZ) Refl = Refl
+  ftAtGoIsIndex (FT2 _ _) _ (FS (FS j)) _ = absurd j
+  ftAtGoIsIndex (FT3 x0 _ _) _ FZ Refl = Refl
+  ftAtGoIsIndex (FT3 _ x1 _) _ (FS FZ) Refl = Refl
+  ftAtGoIsIndex (FT3 _ _ x2) _ (FS (FS FZ)) Refl = Refl
+  ftAtGoIsIndex (FT3 _ _ _) _ (FS (FS (FS j))) _ = absurd j
+  ftAtGoIsIndex (FT4 x0 _ _ _) _ FZ Refl = Refl
+  ftAtGoIsIndex (FT4 _ x1 _ _) _ (FS FZ) Refl = Refl
+  ftAtGoIsIndex (FT4 _ _ x2 _) _ (FS (FS FZ)) Refl = Refl
+  ftAtGoIsIndex (FT4 _ _ _ x3) _ (FS (FS (FS FZ))) Refl = Refl
+  ftAtGoIsIndex (FT4 _ _ _ _) _ (FS (FS (FS (FS j)))) _ = absurd j
+  ftAtGoIsIndex (FTNode leftLen Refl l r) k i keq =
+    ftAtBranchIsIndex leftLen Refl l r k i keq (checkBool (k < leftLen))
+
+  0 ftAtBranchIsIndex : {0 a : Type} -> {0 ln, rn : Nat} -> {0 ls : Vect ln a} -> {0 rs : Vect rn a}
+                     -> (leftLen : Nat) -> (0 eq : leftLen = ln)
+                     -> (l : FastTable ls) -> (r : FastTable rs)
+                     -> (k : Nat) -> (i : Fin (ln + rn)) -> (keq : k = finToNat i)
+                     -> (bc : BoolCheck (k < leftLen))
+                     -> ftAtBranch leftLen eq l r k i keq bc = index i (ls ++ rs)
+  ftAtBranchIsIndex leftLen Refl l _ k i keq (IsTrue lt) =
+    trans (ftAtGoIsIndex l k (fst (finSplitL i (replace {p = \x => (x < leftLen) = True} keq lt)))
+                             (trans keq (sym (fst (snd (finSplitL i (replace {p = \x => (x < leftLen) = True} keq lt)))))))
+          (sym (snd (snd (finSplitL i (replace {p = \x => (x < leftLen) = True} keq lt))) ls rs))
+  ftAtBranchIsIndex leftLen Refl _ r k i keq (IsFalse ge) =
+    trans (ftAtGoIsIndex r (minus k leftLen) (fst (finSplitR i (replace {p = \x => (x < leftLen) = False} keq ge)))
+                             (trans (cong (\x => minus x leftLen) keq) (sym (fst (snd (finSplitR i (replace {p = \x => (x < leftLen) = False} keq ge)))))))
+          (sym (snd (snd (finSplitR i (replace {p = \x => (x < leftLen) = False} keq ge))) ls rs))
+
+||| Erased proof that `ftAt t i` equals `Data.Vect.index i xs`.
+export
+0 ftAtIsIndex : {0 a : Type} -> {0 n : Nat} -> {0 xs : Vect n a}
+             -> (t : FastTable xs) -> (i : Fin n) -> ftAt t i = index i xs
+ftAtIsIndex t i = ftAtGoIsIndex t (finToNat i) i Refl

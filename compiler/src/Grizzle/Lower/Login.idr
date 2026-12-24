@@ -37,6 +37,7 @@ import Grizzle.Sql.Advice
 import Grizzle.Program
 import Grizzle.Ddl.Object
 import Grizzle.Emit.TsAst
+import Grizzle.Emit.Runtime
 import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
 import Grizzle.Emit.Js
@@ -84,7 +85,9 @@ contractIdOf decls l contracts =
 
 ||| The programs a login serves: each whose roles include one of its principals.
 programsOfPrincipals : List UserName -> List (ProgramSpec ev) -> List (ProgramSpec ev)
-programsOfPrincipals principals = filter (\p => any (\r => elem r principals) (roleNames p))
+programsOfPrincipals principals =
+  let ps = foldl (\m, u => insertMap u () m) emptyMap principals in
+  filter (\p => any (\r => memberMap r ps) (roleNames p))
 
 -- Whether a program is a load (its staging tables stream on the login's load connections).
 isLoad : (ProgramSpec ev) -> Bool
@@ -178,27 +181,27 @@ pageStmts (PositionedSpec at) = [at.statement]
 bodyStmts : BodySpec ev k -> List (Stmt ev)
 bodyStmts b = b.prepared.statement :: childrenStmts b.children
 
-programStmtsFor : List UserName -> ProgramSpec ev -> List (Stmt ev)
+programStmtsFor : TotalMap UserName () -> ProgramSpec ev -> List (Stmt ev)
 programStmtsFor roles p = case p.shape of
   ReadCase _ sp kids _ => sp.statement :: childrenStmts kids
   RoleReadCase _ calls =>
-    concatMap (\(r, sp) => if elem r roles then [sp.statement] else []) (mapToList calls)
+    concatMap (\(r, sp) => if memberMap r roles then [sp.statement] else []) (mapToList calls)
   PageCase form kids _ => pageStmts form ++ childrenStmts kids
   SnapshotCase bodies _ =>
     concatMap bodyStmts (forget bodies)
   RoleSnapshotCase _ calls =>
-    concatMap (\(r, bodies) => if elem r roles then concatMap bodyStmts (forget bodies) else []) (mapToList calls)
+    concatMap (\(r, bodies) => if memberMap r roles then concatMap bodyStmts (forget bodies) else []) (mapToList calls)
   WriteCase _ _ _ _ _ => []
   LoadCase _ _ _ _ _ => []
 
 dedupStmts : List (Stmt ev) -> List (Stmt ev)
-dedupStmts = go []
+dedupStmts = go emptyMap []
   where
-    go : List SqlIdent -> List (Stmt ev) -> List (Stmt ev)
-    go _ [] = []
-    go seen (s :: ss) =
+    go : TotalMap SqlIdent () -> List (Stmt ev) -> List (Stmt ev) -> List (Stmt ev)
+    go _ acc [] = reverse acc
+    go seen acc (s :: ss) =
       let n = stmtName s in
-      if elem n seen then go seen ss else s :: go (n :: seen) ss
+      if memberMap n seen then go seen acc ss else go (insertMap n () seen) (s :: acc) ss
 
 dummyTextForBuiltin : BuiltinType -> Maybe PgText
 dummyTextForBuiltin TBool = Just (pgText "false")
@@ -252,7 +255,7 @@ checkedDummy : TextLit -> Maybe SqlLit
 checkedDummy (IsTextLit l) = Just l
 checkedDummy TextHasNul = Nothing
 
-dummyOf : SqlType -> List DomainObj -> Nat -> SqlType -> Maybe SqlLit
+dummyOf : SqlType -> TotalMap QualIdent DomainObj -> Nat -> SqlType -> Maybe SqlLit
 dummyOf target _ _ (TyBuiltin b) = map (LitTyped target) (dummyTextForBuiltin b)
 dummyOf target _ _ (TyNumeric _ _) = Just (LitTyped target (pgText "0"))
 -- Non-zero unit basis vector `[1,0,...]` so the verifier's dummy literal satisfies `NonZeroVectors`
@@ -262,7 +265,7 @@ dummyOf target _ _ (TyVector d) = case cast {to = Nat} d of
   S n => checkedDummy (typedLit target ("[" ++ joinBy "," ("1" :: Data.List.replicate n "0") ++ "]"))
 dummyOf target _ _ (TyArray _) = Just (LitTyped target (pgText "{}"))
 dummyOf target _ Z (TyNamed _) = Nothing
-dummyOf target doms (S fuel) (TyNamed q) = case findFirst (\d => d.name == q) doms of
+dummyOf target doms (S fuel) (TyNamed q) = case lookupMap q doms of
   Missing => Nothing
   Found d =>
     if all isTrivialCheck d.checks then dummyOf target doms fuel d.base
@@ -272,17 +275,17 @@ dummyOf target doms (S fuel) (TyNamed q) = case findFirst (\d => d.name == q) do
         (TyBuiltin TBytea, True, Just n) => checkedDummy (typedLit target ("\\x" ++ pack (Data.List.replicate (2 * n) '0')))
         _ => Nothing
 
-dummyLit : List DomainObj -> SqlType -> Maybe SqlLit
-dummyLit _ (TyArray t) = Just (LitEmptyArray t)
-dummyLit _ (TyBuiltin TBool) = Just (LitBool False)
-dummyLit _ (TyBuiltin TInt2) = Just (LitInt 0)
-dummyLit _ (TyBuiltin TInt4) = Just (LitInt 0)
-dummyLit _ (TyBuiltin TInt8) = Just (LitInt 0)
-dummyLit _ (TyBuiltin TText) = Just (LitText (pgText ""))
-dummyLit _ (TyBuiltin TBytea) = Just (LitBytes emptyBytes)
-dummyLit _ (TyBuiltin TNumeric) = Just (LitNumeric False 0 0)
-dummyLit _ (TyNumeric _ _) = Just (LitNumeric False 0 0)
-dummyLit doms t = dummyOf t doms (length doms) t
+dummyLit : TotalMap QualIdent DomainObj -> Nat -> SqlType -> Maybe SqlLit
+dummyLit _ _ (TyArray t) = Just (LitEmptyArray t)
+dummyLit _ _ (TyBuiltin TBool) = Just (LitBool False)
+dummyLit _ _ (TyBuiltin TInt2) = Just (LitInt 0)
+dummyLit _ _ (TyBuiltin TInt4) = Just (LitInt 0)
+dummyLit _ _ (TyBuiltin TInt8) = Just (LitInt 0)
+dummyLit _ _ (TyBuiltin TText) = Just (LitText (pgText ""))
+dummyLit _ _ (TyBuiltin TBytea) = Just (LitBytes emptyBytes)
+dummyLit _ _ (TyBuiltin TNumeric) = Just (LitNumeric False 0 0)
+dummyLit _ _ (TyNumeric _ _) = Just (LitNumeric False 0 0)
+dummyLit doms domCount t = dummyOf t doms domCount t
 
 scanJson : AdviceItem -> Maybe Json
 scanJson (IndexScanItem (MkAdviceTarget _ Outermost) ix) =
@@ -314,15 +317,27 @@ expectedPlanJson s =
       (BodySelect (MkSelectStmt _ _ _ (LimitExpr _) _), _) => JObject [("Node Type", JString "Limit")]
       _ => JObject []
 
-verifyCasesOf : List DomainObj -> List UserName -> List (ProgramSpec ev) -> List VerifyCase
-verifyCasesOf doms roles ps = keepJust one (dedupStmts (concatMap (programStmtsFor roles) ps))
+verifyCasesOf : TotalMap QualIdent DomainObj -> Nat -> List UserName -> List (ProgramSpec ev) -> List VerifyCase
+verifyCasesOf doms domCount roles ps =
+  let roleSet = foldl (\m, r => insertMap r () m) emptyMap roles in
+  keepJust one (dedupStmts (concatMap (programStmtsFor roleSet) ps))
   where
     one : Stmt ev -> Maybe VerifyCase
-    one s = if isNil (stmtAdvice s).items then Nothing else case traverse (dummyLit doms) (stmtParams s) of
+    one s = if isNil (stmtAdvice s).items then Nothing else case traverse (dummyLit doms domCount) (stmtParams s) of
       Nothing => Nothing
       Just lits => case verifyCase s lits (expectedPlanJson s) of
         CaseOk vc => Just vc
         ArgumentsDiffer _ _ => Nothing
+
+-- JS-only declarations for `contractIdOf` (`printTs Js` discards every TypeScript type annotation in `DConst` and
+-- `EGuard`, so building `programType` / `domainType` here would be dead work).
+contractDeclsOf : List (ProgramSpec ev) -> List1 SqlIdent -> Outcome (List TsDecl)
+contractDeclsOf ps logins =
+  let loginNames = map identText logins in
+  andThen (moduleRefinements ps []) (\refs =>
+    let gs = concatMap (\(d, _) => case pattern d of { Pattern _ => [DLocal (guardName d) (EGuard TNever)]; NoPattern => [] }) refs in
+    mapOutcome (\ds => DImport Runtime :: gs ++ ds)
+      (gatherAll (\p => andThen (exportedName (exportName p)) (\n => mapOutcome (DConst n TNever . frozen) (programValue p loginNames))) ps))
 
 ||| Each declared login of an installation as the module states it: its Login (mkLogin, its contract id the content
 ||| address of what it serves), each role's claims (its principal's slice: the edge sets them per call in the prologue,
@@ -336,44 +351,46 @@ verifyCasesOf doms roles ps = keepJust one (dedupStmts (concatMap (programStmtsF
 export
 loginSpecsOf : AdviceMode -> (cs : CheckedSchema) -> CheckedPolicies cs -> (ClaimSpec (rosterOf (envOf cs)) -> Outcome ClaimWire) -> List DomainObj -> List (ProgramSpec ev)
             -> (IdentName -> Outcome RoleAdmission) -> Outcome (List LoginSpec)
-loginSpecsOf advice cs cp wireOfClaim domains programs admissionOf = traverseO login (declarations (envOf cs) KLogin)
+loginSpecsOf advice cs cp wireOfClaim domains programs admissionOf =
+  let root = schemaRoot (envOf cs)
+      vkey = verifierLockKeyOf root
+      dchecks = domainChecksOf domains
+      domMap = foldl (\m, d => insertWithMap (\_, old => old) d.name d m) emptyMap domains
+      domCount = length domains
+      zeroCid = sha256 emptyBytes in
+  traverseO (login root vkey dchecks domMap domCount zeroCid) (declarations (envOf cs) KLogin)
   where
-    root : RootName
-    root = schemaRoot (envOf cs)
-
     -- A principal's role (named for it) and its claims.
     held : JsonPath -> Decl (envOf cs) KPrincipal -> Outcome (IdentName, RoleClaimSet)
     held at p = let r = declIdent (envOf cs) p in mapOutcome (\c => (r, c)) (principalClaimsOf cs wireOfClaim p)
 
-    -- A login's declaration, its roles last: its `roles` is the list given, by reduction. A load's COPY session is one of
-    -- the login's own connections, so a login serving a load draws its load connections from its declared connections,
-    -- the pool its calls share; one serving none has none.
-    declOf : Decl (envOf cs) KLogin -> List (ProgramSpec ev) -> IdentName -> Digest -> List IdentName -> LoginDecl
-    declOf l served u cid rs =
-      let conns : ConnLimit
-          conns = loginConnections cs l in
-      MkLoginDecl u (digestHex cid) cid conns (if any isLoad served then cast conns.value else 0) (loginSlaMillis cs l)
-                             (verifierLockKeyOf root) (domainChecksOf domains) (verifyCasesOf domains (map identUser rs) served) rs
-
-    login : Decl (envOf cs) KLogin -> Outcome LoginSpec
-    login l =
+    login : RootName -> Int64 -> List DomainCheck -> TotalMap QualIdent DomainObj -> Nat -> Digest -> Decl (envOf cs) KLogin -> Outcome LoginSpec
+    login root vkey dchecks domMap domCount zeroCid l =
       let at = declAt (envOf cs) l
           principals = neToList (loginPrincipals cs l)
           names = map (\p => (declName (envOf cs) p).name) principals
-          programs' = programsOfPrincipals names programs in
-        let u = declIdent (envOf cs) l in
+          programs' = programsOfPrincipals names programs
+          u = declIdent (envOf cs) l
+          conns = loginConnections cs l
+          loadConns : Bits32
+          loadConns = if any isLoad programs' then cast conns.value else 0
+          sla = loginSlaMillis cs l in
         andThen (traverseO (held at) principals) (\hs =>
-        let draft = mkLogin advice root (declOf l programs' u (sha256 emptyBytes) (map fst hs))
+        let roleIdents = map fst hs
+            cases = verifyCasesOf domMap domCount (map identUser roleIdents) programs'
+            draftDecl = MkLoginDecl u (digestHex zeroCid) zeroCid conns loadConns sla vkey dchecks cases roleIdents
+            draft = mkLogin advice root draftDecl
             contracts = map (principalContract cp) principals in
         -- A login's contract states its programs as it serves them (its own name their logins), so another login
         -- coming to serve one of them leaves this login's contract as it was.
-        andThen (moduleValues (\p => Done (MkServed p (identText draft.name ::: []))) programs' []) (\decls =>
+        andThen (contractDeclsOf programs' (draft.name ::: [])) (\decls =>
           let cid = contractIdOf decls draft contracts in
           andThen (admissionsAlong hs) (\as =>
-          Done (MkLoginSpec (mkLogin advice root (declOf l programs' u cid (map fst hs)))
-                  (alongRoles advice root (declOf l programs' u cid (map fst hs)) (seconds hs))
-                  (alongRoles advice root (declOf l programs' u cid (map fst hs)) as)))))
+          Done (finish (MkLoginDecl u (digestHex cid) cid conns loadConns sla vkey dchecks cases (map fst hs)) (seconds hs) as))))
       where
+        -- Build the final LoginSpec from one shared `LoginDecl` without recomputing `verifyCasesOf`.
+        finish : (d : LoginDecl) -> Vect (length d.roles) RoleClaimSet -> Vect (length d.roles) RoleAdmission -> LoginSpec
+        finish d cs' as' = MkLoginSpec (mkLogin advice root d) (alongRoles advice root d cs') (alongRoles advice root d as')
         -- Each role's admission, in the roles' order.
         admissionsAlong : (xs : List (IdentName, RoleClaimSet)) -> Outcome (Vect (length (map Builtin.fst xs)) RoleAdmission)
         admissionsAlong [] = Done []

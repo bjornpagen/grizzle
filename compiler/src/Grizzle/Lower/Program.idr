@@ -499,10 +499,9 @@ sentOrFilled (SplitColumn n a) = Left (BySplit n a)
 sentOrFilled (AddedColumn q a) = Left (ByAdded q a)
 sentOrFilled (ColumnOf m a) = Left (ByColumn m a)
 
--- A list beside each element's position.
+-- A list beside each element's position, in O(n) allocations.
 indexedV : (xs : List a) -> Vect (length xs) (Fin (length xs), a)
-indexedV [] = []
-indexedV (x :: xs) = (FZ, x) :: map (\(i, y) => (FS i, y)) (indexedV xs)
+indexedV xs = zip (allFinsLinear (length xs)) (fromList xs)
 
 ||| The parameters a caller sends, each with its `$k` among the statement's parameters, in `$k` order.
 sentOf : (ps : List (StmtParam r)) -> List (Fin (length ps), SentParam r)
@@ -518,33 +517,46 @@ paramIdent k = spell (ParamName (cast (S (finToNat k))))
 rowFields : RosterSpell r -> SqlNames -> Heading r -> List CompositeField
 rowFields n ns h = map (\a => MkCompositeField (spell (attrColumn a.attributeName)) (sqlTypeOf n ns a.attributeTy)) h.attributes
 
+-- Canonical byte encoding of a row type's fields and SQL types, in heading order.
+rowFieldsBytes : List CompositeField -> Bytes
+rowFieldsBytes fs = bytesFromUtf8 (joinBy "," (map (\x => identText x.name ++ " " ++ printType x.type) fs))
+
+-- Typed cache key for a heading: attribute names and scalar types in heading order.
+headingKey : Heading r -> List (AttrName, ScalarTy r)
+headingKey h = map (\a => (a.attributeName, a.attributeTy)) h.attributes
+
 -- the row type's name: the digest of its columns and their types, in heading order
 rowTypeIdent : RosterSpell r -> SqlNames -> Heading r -> QualIdent
 rowTypeIdent n ns h =
-  spellIn (InternalsSchema ns.root) (Content CompositeType (contentOf CompositeType (bytesFromUtf8
-    (joinBy "," (map (\x => identText x.name ++ " " ++ printType x.type) (rowFields n ns h))))))
+  spellIn (InternalsSchema ns.root) (Content CompositeType (contentOf CompositeType (rowFieldsBytes (rowFields n ns h))))
+
+rowTypeIdentIn : TotalMap (List (AttrName, ScalarTy r)) QualIdent -> RosterSpell r -> SqlNames -> Heading r -> QualIdent
+rowTypeIdentIn cache n ns h =
+  case lookupMap (headingKey h) cache of
+    Found q => q
+    Missing => rowTypeIdent n ns h
 
 export
 rowTypeOf : RosterSpell r -> SqlNames -> Heading r -> Lookup CompositeObj
 rowTypeOf n ns h = case rowFields n ns h of
   [] => Missing
-  (f :: fs) => Found (MkCompositeObj (rowTypeIdent n ns h) (MkNonEmpty f fs))
+  (f :: fs) => Found (MkCompositeObj (spellIn (InternalsSchema ns.root) (Content CompositeType (contentOf CompositeType (rowFieldsBytes (f :: fs))))) (MkNonEmpty f fs))
 
 ||| A relation input's parameter type: the array of its row type (rowTypeOf), named alike for a heading of no
 ||| attribute, which the installation's row types (lowerParts' rowTypes) refuse as an internal error, so no such type is named
 ||| uncreated.
-rowArrayType : RosterSpell r -> SqlNames -> Heading r -> SqlType
-rowArrayType n ns h = TyArray (TyNamed (rowTypeIdent n ns h))
+rowArrayType : (Heading r -> QualIdent) -> Heading r -> SqlType
+rowArrayType rowId h = TyArray (TyNamed (rowId h))
 
 ||| A sent parameter's SQL type: a scalar's, a relation parameter's the array of its row type (rowArrayType), a page's rows
 ||| an int8, an anchor part its column's, a position an int8.
-stmtParamType : RosterSpell r -> SqlNames -> SentParam r -> SqlType
-stmtParamType n ns (ScalarArg _ t ** SentScalar) = sqlTypeOf n ns t
-stmtParamType n ns (RowsArg _ h ** SentRows) = rowArrayType n ns h
-stmtParamType n ns (PageArg PageRows ** SentPage) = sqlTypeOf n ns TyInt8
-stmtParamType n ns (PageArg (AnchorPart _ t) ** SentPage) = sqlTypeOf n ns t
-stmtParamType n ns (PageArg PagePosition ** SentPage) = sqlTypeOf n ns TyInt8
-stmtParamType n ns (ParentField a ** SentParent) = TyArray (sqlTypeOf n ns a.attributeTy)
+stmtParamType : RosterSpell r -> SqlNames -> (Heading r -> QualIdent) -> SentParam r -> SqlType
+stmtParamType n ns _ (ScalarArg _ t ** SentScalar) = sqlTypeOf n ns t
+stmtParamType _ _ rowId (RowsArg _ h ** SentRows) = rowArrayType rowId h
+stmtParamType n ns _ (PageArg PageRows ** SentPage) = sqlTypeOf n ns TyInt8
+stmtParamType n ns _ (PageArg (AnchorPart _ t) ** SentPage) = sqlTypeOf n ns t
+stmtParamType n ns _ (PageArg PagePosition ** SentPage) = sqlTypeOf n ns TyInt8
+stmtParamType n ns _ (ParentField a ** SentParent) = TyArray (sqlTypeOf n ns a.attributeTy)
 
 ||| An input member by name, with its position.
 memberAt : (ms : List InputMember) -> String -> Lookup (Fin (length ms))
@@ -645,14 +657,14 @@ byPlan a by = Planned a by
 ||| One statement of a read prepared over its program's input members `ms` (a read's, a page's or a snapshot body's):
 ||| its parameters' SQL types, each bound as its input member or its own parameter, its advice the plan's, its text
 ||| within the limits at the read's node `at`.
-readPrepared : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> WireEnv r -> RootName -> (at : JsonPath) -> {rt : InputRoot}
+readPrepared : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> WireEnv r -> SqlNames -> (Heading r -> QualIdent) -> (at : JsonPath) -> {rt : InputRoot}
             -> (ms : List InputMember) -> List Column -> OwnParams r (length ms) rt
             -> (ps : List (StmtParam r)) -> PrintedSelect (length ps) -> Outcome (PreparedSpec (installationEvidence rp) (length ms) rt)
-readPrepared env root at ms cols own ps p =
+readPrepared env ns rowId at ms cols own ps p =
   andThen (readSent ps) (\sent =>
   andThen (rootParamsOf ms own (sentOf ps)) (\rps =>
   andThen (withinLimits at (StmtSelect p.statement)) (\_ =>
-    preparedOf (mkStmt p.statement (byPlan p.advice p.advised) (map (stmtParamType env.speller (sqlNamesOf root env.codebook)) sent) cols) ms rps)))
+    preparedOf (mkStmt p.statement (byPlan p.advice p.advised) (map (stmtParamType env.speller ns rowId) sent) cols) ms rps)))
 
 ||| A program's lowered reads gathered: a read reading no import is its program as lowered, one statement its roles
 ||| share; the reads of an import's program, planned one per role (Plan.Catalogue.planReady), are one program whose
@@ -706,15 +718,14 @@ admissionOf root cr at (g :: gs) =
   andThen (gateSqlOf {ar = 0} root cr ReaderClaims at g) (\x =>
   mapOutcome (\xs => GatedOn (foldl (EBinOp OpAnd) x xs)) (traverseO (gateSqlOf {ar = 0} root cr ReaderClaims at) gs))
 
-||| A read's parameters' and result's wires, by the read's node: an admitted query's (its declaration's node), or an
-||| admitted snapshot body's (the body's node), as admission recorded them.
-readWiresAt : (cs : CheckedSchema) -> AdmittedPrograms cs -> JsonPath -> Lookup (List (ParamWire (rosterOf (envOf cs))), List (Attribute (rosterOf (envOf cs)), WireFacts))
-readWiresAt cs admitted at =
-  case findFirst (\q => declAt (envOf cs) (queryDecl q) == at) (admittedQueries admitted) of
-    Found q => Found (queryParamWires q, queryResultWires q)
-    Missing => case findFirst (\(_, ir, _, _) => ir.readAt == at) (concatMap (neToList . snapshotBodies) (admittedSnapshots admitted)) of
-      Found (_, _, pws, rws) => Found (pws, rws)
-      Missing => Missing
+||| Pre-indexed read wires by node path, preserving query-before-snapshot and first-match precedence.
+readWiresMapOf : (cs : CheckedSchema) -> AdmittedPrograms cs
+              -> TotalMap JsonPath (List (ParamWire (rosterOf (envOf cs))), List (Attribute (rosterOf (envOf cs)), WireFacts))
+readWiresMapOf cs admitted =
+  let withQueries = foldl (\m, q => insertWithMap (\_, old => old) (declAt (envOf cs) (queryDecl q)) (queryParamWires q, queryResultWires q) m)
+                          emptyMap (admittedQueries admitted) in
+  foldl (\m, (_, ir, pws, rws) => insertWithMap (\_, old => old) ir.readAt (pws, rws) m)
+        withQueries (concatMap (neToList . snapshotBodies) (admittedSnapshots admitted))
 
 isImportedOcc : {0 r : Roster} -> {0 s : CheckedSchema} -> {0 p : IndexPlan s} -> Occurrence {r} p -> Bool
 isImportedOcc o = case o.owner of
@@ -735,13 +746,14 @@ readHasImport pr = any isImportedOcc (readOccurrences pr) || childrenHaveImport 
 
 ||| A planned read lowered: its parameters (the planner's `$n`, Plan.Catalogue's readParams), result type and
 ||| cardinality are the read the planner planned (its ReadIR, carried by the PlannedRead), never looked up again.
-lowerRead : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {p : IndexPlan cs} -> AdmittedPrograms cs -> WireEnv (rosterOf (envOf cs)) -> RootName -> CatalogRender (rosterOf (envOf cs))
+lowerRead : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {p : IndexPlan cs}
+         -> TotalMap JsonPath (List (ParamWire (rosterOf (envOf cs))), List (Attribute (rosterOf (envOf cs)), WireFacts))
+         -> WireEnv (rosterOf (envOf cs)) -> SqlNames -> (Heading (rosterOf (envOf cs)) -> QualIdent) -> RootName -> CatalogRender (rosterOf (envOf cs))
          -> PlannedRead {r = rosterOf (envOf cs)} v p -> Outcome (ProgramSpec (installationEvidence rp), Bool)
-lowerRead cs admitted env root cr pr =
+lowerRead cs readWires env ns rowId root cr pr =
   let path = (readRef pr).path
-      r = readIR pr
-      ns = sqlNamesOf root env.codebook in
-  case (r.readTy, readWiresAt cs admitted r.readAt) of
+      r = readIR pr in
+  case (r.readTy, lookupMap r.readAt readWires) of
       (OutNode h _, Found (paramWs, resultWs)) =>
         andThen (inputOf env r.readAt paramWs) (\members =>
         andThen (headingWires env r.readAt resultWs) (\outs =>
@@ -786,7 +798,7 @@ lowerRead cs admitted env root cr pr =
     -- One statement of the read prepared (readPrepared), at the read's node.
     preparedFor : {rt : InputRoot} -> (ms : List InputMember) -> List Column -> OwnParams (rosterOf (envOf cs)) (length ms) rt
                -> (ps : List (StmtParam (rosterOf (envOf cs)))) -> PrintedSelect (length ps) -> Outcome (PreparedSpec (installationEvidence rp) (length ms) rt)
-    preparedFor ms cols own ps p = readPrepared {rp} env root (readIR pr).readAt ms cols own ps p
+    preparedFor ms cols own ps p = readPrepared {rp} env ns rowId (readIR pr).readAt ms cols own ps p
 
     -- A nested read's children lowered, each recursed on structurally: its statement over the call's input and its
     -- parent's rows (the parent columns bound at their positions), its columns the parent ordinal (int8) and then its
@@ -794,8 +806,7 @@ lowerRead cs admitted env root cr pr =
     childrenOf : (ms : List InputMember) -> List (PlannedChild {r = rosterOf (envOf cs)} p) -> Outcome (List (ChildSpec (installationEvidence rp) (length ms)))
     childrenOf _ [] = Done []
     childrenOf ms (MkPlannedChild name card _ positions ps printed _ hd _ grand :: rest) =
-      let ns = sqlNamesOf root env.codebook
-          cols = MkColumn (identText nestOrdinal) (sqlTypeOf env.speller ns TyInt8)
+      let cols = MkColumn (identText nestOrdinal) (sqlTypeOf env.speller ns TyInt8)
                    :: map (\a => MkColumn (attrNameText a.attributeName) (sqlTypeOf env.speller ns a.attributeTy)) hd.attributes in
       andThen (preparedFor ms cols (childRoot positions) ps printed) (\prepared =>
       andThen (headingWires env (readIR pr).readAt (map (\a => (a, NoWireFacts)) hd.attributes)) (\out =>
@@ -826,9 +837,11 @@ data LoweredBody : (0 ev : Evidence) -> Nat -> Type where
 ||| that principal's barrier views, and the snapshot lowers to RoleSnapshotCase holding each principal's own bodies
 ||| (every local body shared, every imported body resolved to that principal's barrier view). A snapshot runs ungated,
 ||| so a body that inherits a gate is refused until a snapshot states its gates (GatedSnapshotBody).
-lowerSnapshot : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {p : IndexPlan cs} -> AdmittedPrograms cs -> WireEnv (rosterOf (envOf cs))
-             -> RootName -> CatalogRender (rosterOf (envOf cs)) -> List (PlannedRead {r = rosterOf (envOf cs)} v p) -> AdmittedSnapshot cs -> Outcome (ProgramSpec (installationEvidence rp))
-lowerSnapshot cs admitted env root cr planned a =
+lowerSnapshot : {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {p : IndexPlan cs}
+             -> TotalMap JsonPath (List (ParamWire (rosterOf (envOf cs))), List (Attribute (rosterOf (envOf cs)), WireFacts))
+             -> WireEnv (rosterOf (envOf cs)) -> SqlNames -> (Heading (rosterOf (envOf cs)) -> QualIdent)
+             -> RootName -> CatalogRender (rosterOf (envOf cs)) -> TotalMap JsonPath (List (PlannedRead {r = rosterOf (envOf cs)} v p)) -> AdmittedSnapshot cs -> Outcome (ProgramSpec (installationEvidence rp))
+lowerSnapshot cs readWires env ns rowId root cr plannedByAt a =
   let path = declPath (envOf cs) (snapshotDecl a)
       MkNonEmpty b0 bs = snapshotBodies a in
   andThen (loweredBody b0) (\(n0, pr0, specs0) =>
@@ -870,10 +883,10 @@ lowerSnapshot cs admitted env root cr planned a =
     -- entry per serving principal for a body reading an import (Plan.Catalogue.planReady).
     loweredBody : (IdentName, ReadIR (rosterOf (envOf cs)), List (ParamWire (rosterOf (envOf cs))), List (Attribute (rosterOf (envOf cs)), WireFacts))
                -> Outcome (IdentName, PlannedRead {r = rosterOf (envOf cs)} v p, List1 (ProgramSpec (installationEvidence rp), Bool))
-    loweredBody (n, ir, _, _) = case filter (\pr => (readIR pr).readAt == ir.readAt) planned of
+    loweredBody (n, ir, _, _) = case entriesAt ir.readAt plannedByAt of
       [] => ice (Missed (LookupDecl (declPath (envOf cs) (snapshotDecl a))))
       pr0 :: prs =>
-        andThen (traverseO (\pr => lowerRead {rp} cs admitted env root cr pr) (pr0 :: prs)) (\specs =>
+        andThen (traverseO (\pr => lowerRead {rp} cs readWires env ns rowId root cr pr) (pr0 :: prs)) (\specs =>
           case specs of
             [] => ice (Missed (LookupDecl (declPath (envOf cs) (snapshotDecl a))))
             s0 :: ss =>
@@ -1296,14 +1309,14 @@ patternsOf = concatMap one
     one _ = []
 
 ||| A write function's parameters: each sent parameter, in `$k` order, `p_k` of its type.
-fnParamsOf : RosterSpell r -> SqlNames -> (ps : List (Fin n, SentParam r)) -> Vect (length ps) FnParam
-fnParamsOf _ _ [] = []
-fnParamsOf n ns ((k, c) :: rest) = MkFnParam (paramIdent k) (stmtParamType n ns c) :: fnParamsOf n ns rest
+fnParamsOf : RosterSpell r -> SqlNames -> (Heading r -> QualIdent) -> (ps : List (Fin n, SentParam r)) -> Vect (length ps) FnParam
+fnParamsOf _ _ _ [] = []
+fnParamsOf n ns rowId ((k, c) :: rest) = MkFnParam (paramIdent k) (stmtParamType n ns rowId c) :: fnParamsOf n ns rowId rest
 
 ||| Each sent parameter's SQL type, in `$k` order.
-sentTypesOf : RosterSpell r -> SqlNames -> (ps : List (Fin n, SentParam r)) -> Vect (length ps) SqlType
-sentTypesOf _ _ [] = []
-sentTypesOf n ns ((_, c) :: rest) = stmtParamType n ns c :: sentTypesOf n ns rest
+sentTypesOf : RosterSpell r -> SqlNames -> (Heading r -> QualIdent) -> (ps : List (Fin n, SentParam r)) -> Vect (length ps) SqlType
+sentTypesOf _ _ _ [] = []
+sentTypesOf n ns rowId ((_, c) :: rest) = stmtParamType n ns rowId c :: sentTypesOf n ns rowId rest
 
 ||| Each statement parameter of a write's body as its function binds it: a sent one its function parameter (its place
 ||| among them), a split read's column its local, of the column's array type.
@@ -1376,16 +1389,16 @@ record WritePack (bodyArity : Nat) where
 -- Direct when `length sent <= 100`; otherwise partitioned into composite types of at most `pgMaxTableColumns` (1,600)
 -- attributes (also below `pgMaxTupleColumns = 1,664` for `ROW(...)`), with bundle parameter names `p__0` and
 -- `p__<length ps + idx>` disjoint from every body local `p__1 .. p__<length ps>`.
-packWriteParams : JsonPath -> RootName -> RosterSpell r -> SqlNames -> (ps : List (StmtParam r))
+packWriteParams : JsonPath -> RootName -> RosterSpell r -> SqlNames -> (Heading r -> QualIdent) -> (ps : List (StmtParam r))
                -> (sent : List (Fin (length ps), SentParam r)) -> Outcome (WritePack (length ps))
-packWriteParams at root sp ns ps sent =
+packWriteParams at root sp ns rowId ps sent =
   case decEq (length sent <= 100) True of
     Yes fits =>
-      let fps = fnParamsOf sp ns sent in
+      let fps = fnParamsOf sp ns rowId sent in
       mapOutcome (\bs => MkWritePack fps fits bs [] DirectPack) (bindsOf sp ns ps sent)
     No _ =>
       let typedSent : List (Fin (length ps), SqlType)
-          typedSent = map (\(k, c) => (k, stmtParamType sp ns c)) sent
+          typedSent = map (\(k, c) => (k, stmtParamType sp ns rowId c)) sent
           chunks = chunkBy (minus (cast {to = Nat} pgMaxTableColumns) 1) typedSent
           built = map buildChunk (indexed chunks) in
       case decEq (length built <= 100) True of
@@ -1869,20 +1882,21 @@ judgesOf root advice at writers binds fps probes = traverseO one probes
 ||| answering one row of OUT parameters, the commit mark (`pg_current_xact_id()`) then the read-backs' arrays; and the
 ||| program calling it, `SELECT * FROM "<internals>".w__…($1, …) AS __c` under each principal's role, binding the sent
 ||| parameters alone.
-lowerWrite : (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {p : IndexPlan cs} -> AdmittedPrograms cs -> WireEnv (rosterOf (envOf cs)) -> RootName -> CatalogRender (rosterOf (envOf cs)) -> SchemaObjects
+lowerWrite : (cs : CheckedSchema) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> {p : IndexPlan cs}
+          -> TotalMap JsonPath (AdmittedWrite cs) -> WireEnv (rosterOf (envOf cs)) -> SqlNames -> (Heading (rosterOf (envOf cs)) -> QualIdent)
+          -> RootName -> CatalogRender (rosterOf (envOf cs)) -> SchemaObjects
           -> IndexNames p.indexes -> List (LoadSeeks cs p) -> DdlRoles -> AdviceMode -> {cat : Catalogue} -> (rp : RobustPlan cat) -> PlannedWrite {r = rosterOf (envOf cs)} v p cat rp
           -> Outcome (ProgramSpec (installationEvidence rp), List (DbObject (installationEvidence rp)), List JudgedFn, List MaintainHelper, List CompositeObj, List (RoleRef WriterRole))
-lowerWrite cs admitted env root cr objs names loads rs advice rp w =
+lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
   let ir = writeIR w
       path = (writeRef w).path
-      ns = sqlNamesOf root env.codebook
       sts = writeStatements w
       probes = writeProbes w
       sent = sentOf (writeParams w) in
   -- outcome arms are checked and planned; their in-function evaluation is not lowered yet, so a program stating them is
   -- refused, never served without its outcome
   andThen (case writeArms w of { [] => Done (); (_ :: _) => notYet (ir.at ++ [AtKey "outcome", AtIndex 0]) WriteOutcome }) $ \_ =>
-  case (findFirst (\u => declAt (envOf cs) (writeDecl u) == ir.at) (admittedWrites admitted), sts) of
+  case (lookupMap ir.at writesByAt, sts) of
     (Missing, _) => ice (Missed (LookupDecl path))
     (_, []) => ice (WasEmpty (EmptyOf MStatement) (SubjectDecl path))
     -- Each statement the lowering cannot take yet is refused at the write first (Neon, shop-v1 finding 3): its
@@ -1892,7 +1906,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
       andThen (traverseO (\st => withinLimits ir.at (stmtOfBody st.sql))
                  (map (.stmt) (writeSplitReads w) ++ map stmtOfPlanned sts ++ map (.probe) probes)) (\_ =>
       andThen (traverseO (\b => withinLimits ir.at (StmtSelect b.statement)) (writeReadBacks w)) (\_ =>
-      andThen (packWriteParams ir.at root env.speller ns (writeParams w) sent) (\pack =>
+      andThen (packWriteParams ir.at root env.speller ns rowId (writeParams w) sent) (\pack =>
       -- a founding's keys are the rows its change added, read off the arrays the change's statement appends them to;
       -- cross-installation FK probes and table-reading MaintainCalls are lowered into internals-owned helpers over `pack`'s parameters
       andThen (traverseO (\st => andThen (captureFor st) (\cap => andThen (plStmtOf {rp} root advice ir.at writers pack.binds pack.fnParams cap st) (\(own, fkJudges, mhs) =>
@@ -1934,7 +1948,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
           andThen (judgesOf root advice ir.at writers pack.binds pack.fnParams probes) (\judged =>
           let checks = map RunCheck runChecks ++ map fst judged
               allJudges = concatMap (\(_, _, _, js, _) => js) parts ++ concatMap snd judged
-              sentTypes = sentTypesOf env.speller ns sent
+              sentTypes = sentTypesOf env.speller ns rowId sent
               bundledWriters = if isNil pack.bundles then [] else writers in
           andThen (traverseO (perRole members rps sentTypes pack gates before stmts checks outs lock) (neToList (writeProofs w))) (\calls =>
           -- each expected conflict: its key's name as the DDL mints it, and its arm (a call's or a load's alike)
@@ -2031,8 +2045,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
     answeredColumns : {0 ar' : Nat} -> Bits32 -> List SqlType -> SelectStmt ar' -> List (Attribute (rosterOf (envOf cs)))
                    -> Outcome (List1 (SqlIdent, SqlIdent, SqlType), Bits32)
     answeredColumns k lead q as =
-      let ns = sqlNamesOf root env.codebook
-          at = (writeIR w).at in
+      let at = (writeIR w).at in
       andThen (selectLabels q) (\labels =>
       andThen (traverseO (\a => case sqlTypeOf env.speller ns a.attributeTy of
                                   TyArray _ => notYet at ArrayColumnReadBack
@@ -2053,8 +2066,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
                 -> Outcome (List (BackChild (installationEvidence rp) (length (writeParams w))), List ChildShape, Bits32)
     childrenBack k _ [] = Done ([], [], k)
     childrenBack k parent (MkPlannedChild name card sent positions ps printed _ hd _ grand :: more) =
-      let ns = sqlNamesOf root env.codebook
-          at = (writeIR w).at in
+      let at = (writeIR w).at in
       andThen (withinLimits at (StmtSelect printed.statement)) (\_ =>
       andThen (bindsOf ps) (\binds =>
       andThen (answeredColumns k [sqlTypeOf env.speller ns TyInt8] printed.statement hd.attributes) (\(cols, k') =>
@@ -2192,7 +2204,7 @@ lowerWrite cs admitted env root cr objs names loads rs advice rp w =
       andThen (loadPass stages.stages objs.domains applyVars names lp.program lp.cores seeks) $ \pass =>
       andThen (advisedPass (\s => byPlan s.advice s.advised) pass) $ \advised =>
       andThen (traverseO (gateSqlOf {ar = 0} root cr WriterClaims ir.at) ir.gates) $ \gates =>
-      andThen (signatureOf cs (sqlNamesOf root env.codebook) (sentOf (writeParams w)) []) $ \sig =>
+      andThen (signatureOf cs ns (sentOf (writeParams w)) []) $ \sig =>
       andThen (case lockStatement rp (writeProgramIx w) ({ inputs := map (\(n, input) => (n.text, input)) (lockInputs stages) ++ filter scalarInput sig.inputs } sig) of { Right l => Done l; Left e => Internal e }) $ \lock =>
       andThen (copiesOf members (forget stages.inputs) (forget stages.copies)) $ \copies =>
       andThen (packLoadArgs path layout stages.argsOf) $ \writeArgs =>
@@ -2373,48 +2385,51 @@ maintenanceObjects : (cs : CheckedSchema) -> RootName -> CatalogRender (rosterOf
                   -> (prior : List (DbObject ev)) -> List MaintainedFn -> List JudgedFn -> List MaintainHelper
                   -> List (QualName, List (RoleRef WriterRole)) -> Outcome (List (DbObject ev))
 maintenanceObjects cs root cr authority prior fns judges callHelpers loadReads =
-  andThen (traverseO objectsOf fns) $ \per =>
-  andThen (traverseO reading (nub (concatMap (.reads) merged ++ concatMap (.reads) mergedHelpers))) $ \judging =>
+  let merged = mergeJudges judges
+      mergedHelpers = mergeHelpers callHelpers
+      governedSet = foldl (\m, o => case o of { DbRlsEnable u => insertMap u () m; _ => m }) emptyMap authority
+      helperCallers = map (\w => DbGrant WriterRole (GrantUsage (spell (InternalsSchema root)) w))
+                        (nubBy (\a, b => roleIdent a == roleIdent b) (concatMap (.callers) merged ++ concatMap (.callers) mergedHelpers)) in
+  andThen (traverseO (objectsOf governedSet) fns) $ \per =>
+  andThen (traverseO (reading governedSet) (nub (concatMap (.reads) merged ++ concatMap (.reads) mergedHelpers))) $ \judging =>
   andThen (traverseO readingImport (nub (concatMap (.importReads) merged ++ concatMap (.importReads) mergedHelpers))) $ \impJudging =>
-  andThen (traverseO locking (nub (concatMap (.locks) merged ++ concatMap (.locks) mergedHelpers))) $ \locked =>
-  andThen (traverseO loadLawReading (dedupLoadReads loadReads)) $ \loaded =>
+  andThen (traverseO (locking governedSet) (nub (concatMap (.locks) merged ++ concatMap (.locks) mergedHelpers))) $ \locked =>
+  andThen (traverseO (loadLawReading governedSet) (dedupLoadReads loadReads)) $ \loaded =>
   Done (map (DbFunction . (.function)) fns ++ map (DbFunction . (.function)) merged ++ map (DbFunction . (.function)) mergedHelpers
           ++ once (map keyOf prior) (concat per ++ concat judging ++ concat impJudging ++ concat locked ++ concat loaded ++ helperCallers))
   where
     -- Two writes with identical judge SQL, advice, parameter types and sorted caller set share one `j__*` function:
     -- created once (callers are in the content hash, so matching names already carry the same callers; PostgreSQL
     -- refuses a second CREATE FUNCTION of one signature, 42723).
-    insertJudge : List JudgedFn -> JudgedFn -> List JudgedFn
-    insertJudge [] j = [MkJudgedFn j.function (nub j.reads) (nub j.importReads) (nub j.locks) j.callers]
-    insertJudge (k :: ks) j =
-      if fnName k.function == fnName j.function
-        then MkJudgedFn k.function (nub (k.reads ++ j.reads)) (nub (k.importReads ++ j.importReads)) (nub (k.locks ++ j.locks)) k.callers :: ks
-        else k :: insertJudge ks j
+    mergeJudges : List JudgedFn -> List JudgedFn
+    mergeJudges js =
+      let (order, byName) = foldl step ([], emptyMap) js in
+      mapMaybe (\q => case lookupMap q byName of { Found j => Just j; Missing => Nothing }) (reverse order)
+      where
+        step : (List QualIdent, TotalMap QualIdent JudgedFn) -> JudgedFn -> (List QualIdent, TotalMap QualIdent JudgedFn)
+        step (ord, m) j =
+          let q = fnName j.function in
+          case lookupMap q m of
+            Missing => (q :: ord, insertMap q (MkJudgedFn j.function (nub j.reads) (nub j.importReads) (nub j.locks) j.callers) m)
+            Found k => (ord, insertMap q (MkJudgedFn k.function (nub (k.reads ++ j.reads)) (nub (k.importReads ++ j.importReads)) (nub (k.locks ++ j.locks)) k.callers) m)
 
-    oneJudgeEach : List JudgedFn -> List JudgedFn
-    oneJudgeEach = foldl insertJudge []
-    merged : List JudgedFn
-    merged = oneJudgeEach judges
     -- Two writes with identical maintenance-call SQL, advice, parameter types and sorted caller set share one `m__*`
     -- function: created once (callers are in the content hash, so matching names already carry the same callers).
-    insertHelper : List MaintainHelper -> MaintainHelper -> List MaintainHelper
-    insertHelper [] h = [MkMaintainHelper h.function (nub h.reads) (nub h.importReads) (nub h.locks) h.callers]
-    insertHelper (k :: ks) h =
-      if fnName k.function == fnName h.function
-        then MkMaintainHelper k.function (nub (k.reads ++ h.reads)) (nub (k.importReads ++ h.importReads)) (nub (k.locks ++ h.locks)) k.callers :: ks
-        else k :: insertHelper ks h
-    mergedHelpers : List MaintainHelper
-    mergedHelpers = foldl insertHelper [] callHelpers
+    mergeHelpers : List MaintainHelper -> List MaintainHelper
+    mergeHelpers hs =
+      let (order, byName) = foldl step ([], emptyMap) hs in
+      mapMaybe (\q => case lookupMap q byName of { Found h => Just h; Missing => Nothing }) (reverse order)
+      where
+        step : (List QualIdent, TotalMap QualIdent MaintainHelper) -> MaintainHelper -> (List QualIdent, TotalMap QualIdent MaintainHelper)
+        step (ord, m) h =
+          let q = fnName h.function in
+          case lookupMap q m of
+            Missing => (q :: ord, insertMap q (MkMaintainHelper h.function (nub h.reads) (nub h.importReads) (nub h.locks) h.callers) m)
+            Found k => (ord, insertMap q (MkMaintainHelper k.function (nub (k.reads ++ h.reads)) (nub (k.importReads ++ h.importReads)) (nub (k.locks ++ h.locks)) k.callers) m)
     owner : RoleRef InternalsRole
     owner = roleRef (MkRoleObj (spell (InternalsRole root)) InternalsRole ())
-    -- each writer role calling a judge or maintenance-call helper reaches the internals schema holding it
-    helperCallers : List (DbObject ev)
-    helperCallers = map (\w => DbGrant WriterRole (GrantUsage (spell (InternalsSchema root)) w))
-                      (nubBy (\a, b => roleIdent a == roleIdent b) (concatMap (.callers) merged ++ concatMap (.callers) mergedHelpers))
     yes : SqlExpr 0 NotNull
     yes = ELit (LitBool True)
-    governed : QualIdent -> Bool
-    governed t = any (\o => case o of { DbRlsEnable u => u == t; _ => False }) authority
     columnsOf : QualName -> Outcome (Decl (envOf cs) KRelation, List SqlIdent)
     columnsOf q = case relationNamed cs q of
       Found d => Done (d, map (\a => cr.catAttribute a.attributeName) (attributes (heading (envOf cs) d)))
@@ -2423,13 +2438,13 @@ maintenanceObjects cs root cr authority prior fns judges callHelpers loadReads =
     policyName q op = case identName q.name.userNameText of
       IsIdentName t => Done (spell (TableConstraint t (PolicyOf (identLit (userNameLit "internals")) (maintainName op))))
       NotIdentName _ => ice (Unadmitted (AdmittedName (SubjectRelation q)))
-    reading : QualName -> Outcome (List (DbObject ev))
-    reading q =
+    reading : TotalMap QualIdent () -> QualName -> Outcome (List (DbObject ev))
+    reading gov q =
       let t = cr.catTable q in
       andThen (columnsOf q) $ \(_, cols) =>
       andThen (policyName q MaintainSelect) $ \n =>
       Done (DbGrant InternalsRole (GrantUsage t.schema owner) :: map (\c => DbGrant InternalsRole (GrantSelect t c owner)) cols
-            ++ (if governed t then [DbRlsPolicy (MkRlsPolicyObj n t ForSelect InternalsRole InternalsCommand owner (SelectUsing yes))] else []))
+            ++ (if memberMap t gov then [DbRlsPolicy (MkRlsPolicyObj n t ForSelect InternalsRole InternalsCommand owner (SelectUsing yes))] else []))
     -- An imported relation read by a law judge through its consumer law barrier view in ImportsSchema: the internals
     -- role holds USAGE on ImportsSchema and column-level SELECT on the barrier view (Ddl.Print wraps GrantSelect in
     -- actingFor <root>__importer automatically).
@@ -2440,17 +2455,17 @@ maintenanceObjects cs root cr authority prior fns judges callHelpers loadReads =
     -- a relation a judge's probe locks rows of: UPDATE on its first column (PostgreSQL's privilege for a row lock) and,
     -- where row security governs it, the internals role's UPDATE policy over every row (a row lock reads under the
     -- UPDATE policies too), so no caller's view hides a parent row from its law
-    locking : QualName -> Outcome (List (DbObject ev))
-    locking q =
+    locking : TotalMap QualIdent () -> QualName -> Outcome (List (DbObject ev))
+    locking gov q =
       let t = cr.catTable q in
       andThen (columnsOf q) $ \(_, cols) =>
       andThen (policyName q MaintainUpdate) $ \nu =>
       case cols of
         [] => ice (Missed (LookupDecl (MkDeclPath DeclRelation q)))
         (c :: _) => Done (DbGrant InternalsRole (GrantUpdate InternalsWrites t c owner)
-                          :: (if governed t then [DbRlsPolicy (MkRlsPolicyObj nu t ForUpdate InternalsRole InternalsCommand owner (UpdateUsingCheck yes yes))] else []))
-    writing : QualName -> Outcome (List (DbObject ev))
-    writing q =
+                          :: (if memberMap t gov then [DbRlsPolicy (MkRlsPolicyObj nu t ForUpdate InternalsRole InternalsCommand owner (UpdateUsingCheck yes yes))] else []))
+    writing : TotalMap QualIdent () -> QualName -> Outcome (List (DbObject ev))
+    writing gov q =
       let t = cr.catTable q in
       andThen (columnsOf q) $ \(d, cols) =>
       let keyCols = map (\c => cr.catAttribute (Authored (columnName cs c))) (neToList (primaryKey cs d)) in
@@ -2460,7 +2475,7 @@ maintenanceObjects cs root cr authority prior fns judges callHelpers loadReads =
       Done (map (\c => DbGrant InternalsRole (GrantInsert InternalsWrites t c owner)) cols
             ++ map (\c => DbGrant InternalsRole (GrantUpdate InternalsWrites t c owner)) (filter (\c => not (elem c keyCols)) cols)
             ++ [DbGrant InternalsRole (GrantDelete InternalsWrites t owner)]
-            ++ (if governed t
+            ++ (if memberMap t gov
                   then [ DbRlsPolicy (MkRlsPolicyObj ni t ForInsert InternalsRole InternalsCommand owner (InsertCheck yes))
                        , DbRlsPolicy (MkRlsPolicyObj nu t ForUpdate InternalsRole InternalsCommand owner (UpdateUsingCheck yes yes))
                        , DbRlsPolicy (MkRlsPolicyObj nd t ForDelete InternalsRole InternalsCommand owner (DeleteUsing yes)) ]
@@ -2483,8 +2498,8 @@ maintenanceObjects cs root cr authority prior fns judges callHelpers loadReads =
     dedupLoadReads pairs =
       let byRel = foldl (\acc, (q, ws) => insertWithMap (\a, b => nubBy (\x, y => roleIdent x == roleIdent y) (a ++ b)) q ws acc) emptyMap pairs in
       map (\(q, ws) => (q, indexed ws)) (mapToList byRel)
-    loadLawReading : (QualName, List (Nat, RoleRef WriterRole)) -> Outcome (List (DbObject ev))
-    loadLawReading (q, ws) =
+    loadLawReading : TotalMap QualIdent () -> (QualName, List (Nat, RoleRef WriterRole)) -> Outcome (List (DbObject ev))
+    loadLawReading gov (q, ws) =
       let t = cr.catTable q in
       andThen (columnsOf q) $ \(_, cols) =>
       mapOutcome concat $ traverseO (\(i, w) =>
@@ -2493,20 +2508,27 @@ maintenanceObjects cs root cr authority prior fns judges callHelpers loadReads =
                    _ => ice (Unadmitted (AdmittedName (SubjectRelation q)))) $ \n =>
         Done (DbGrant WriterRole (GrantUsage t.schema w)
               :: map (\c => DbGrant WriterRole (GrantSelect t c w)) cols
-              ++ (if governed t && not (hasOpenWriterSelect t w)
+              ++ (if memberMap t gov && not (hasOpenWriterSelect t w)
                     then [DbRlsPolicy (MkRlsPolicyObj n t ForSelect WriterRole WriterCommand w (SelectUsing yes))]
                     else []))) ws
-    objectsOf : MaintainedFn -> Outcome (List (DbObject ev))
-    objectsOf f =
-      andThen (traverseO reading (nub (f.stored :: f.reads))) $ \rs =>
-      mapOutcome (\ws => calling f ++ concat rs ++ ws) (writing f.stored)
+    objectsOf : TotalMap QualIdent () -> MaintainedFn -> Outcome (List (DbObject ev))
+    objectsOf gov f =
+      andThen (traverseO (reading gov) (nub (f.stored :: f.reads))) $ \rs =>
+      mapOutcome (\ws => calling f ++ concat rs ++ ws) (writing gov f.stored)
     -- an object by its statements
     keyOf : DbObject ev -> List String
     keyOf o = map render (neToList (ddlSql o))
+    onceBy : Ord k => (a -> k) -> List k -> List a -> List a
+    onceBy f priorKeys = go (foldl (\m, k => insertMap k () m) emptyMap priorKeys) []
+      where
+        go : TotalMap k () -> List a -> List a -> List a
+        go _ acc [] = reverse acc
+        go seen acc (o :: os) =
+          let k = f o in
+          if memberMap k seen then go seen acc os else go (insertMap k () seen) (o :: acc) os
     -- each object once, and none the installation's other objects already state (`prior`), by its statements
     once : List (List String) -> List (DbObject ev) -> List (DbObject ev)
-    once _ [] = []
-    once seen (o :: os) = if elem (keyOf o) seen then once seen os else o :: once (keyOf o :: seen) os
+    once = onceBy keyOf
 
 ||| One positioned page's rank index as the installation keeps it: its shape (Sql.Rank) and the read roles of its
 ||| principals, which call its Selects and Counts.
@@ -2708,28 +2730,33 @@ lowerParts : (ls : LogicalSet) -> Codebook -> Spelling (SetRoster ls) -> SchemaO
           -> List (LoadSeeks (schemaOf ls) (catalogueIndexes pc)) -> Outcome Parts
 lowerParts ls cb sp objs advice pc loads =
   let root = schemaRoot (envOf (schemaOf ls))
-      env = wireEnvOf cb (schemaOf ls) in
+      env = wireEnvOf cb (schemaOf ls)
+      ns = sqlNamesOf root cb
+      readWires = readWiresMapOf (schemaOf ls) (admittedOf ls)
+      writesByAt = foldl (\m, u => insertWithMap (\_, old => old) (declAt (envOf (schemaOf ls)) (writeDecl u)) u m)
+                         emptyMap (admittedWrites (admittedOf ls)) in
       -- The catalogue and its lock plan, the planned catalogue's, built once by the planner.
       andThen (rolesOf' root) (\rs =>
       let uses = rankUsesOf rs (plannedReads pc) in
       andThen (rankRenamesOf root advice objs.tables uses) (\rankRenames =>
       let readsRewritten = map (\rd => case readPage rd of
                                          PositionedPage _ _ => rewriteReadInstalledFns (rewriteRankRef rankRenames) rd
-                                         _ => rd) (plannedReads pc) in
+                                         _ => rd) (plannedReads pc)
+          readsByAt = mapValues reverse (foldl (\m, pr => insertWithMap (\new, old => new ++ old) (readIR pr).readAt [pr] m) emptyMap readsRewritten) in
       -- Lower stored-relation maintenances in calleesFirst order first, finalizing each maintenance's caller- and
       -- advice-addressed name, then rewrite every write's MaintainCall to those finalized names before lowering writes.
       andThen (lowerMaintenances (schemaOf ls) root sp.catalogue rs advice (plannedWrites pc) rankRenames (plannedMaintenance pc)) (\(maintained, maintRenames) =>
       let writesRewritten = map (rewriteWriteMaintainCalls (rewriteMaintRef root maintRenames)) (plannedWrites pc) in
-      andThen (both (andThen (gatherAll (lowerRead {rp = plannedRobust pc} (schemaOf ls) (admittedOf ls) env root sp.catalogue) (filter (not . isSnapshotBody) readsRewritten)) readSpecs)
-              (both (gatherAll (lowerSnapshot {rp = plannedRobust pc} (schemaOf ls) (admittedOf ls) env root sp.catalogue readsRewritten) (admittedSnapshots (admittedOf ls)))
-                    (gatherAll (lowerWrite (schemaOf ls) (admittedOf ls) env root sp.catalogue objs (catalogueIndexNames pc) loads rs advice (plannedRobust pc)) writesRewritten))) (\(reads, (snapshots, writes)) =>
+      andThen (inputRowTypesAndCache env.speller ns) (\(rowTypeObjs, rowCache) =>
+      let rowId = rowTypeIdentIn rowCache env.speller ns in
+      andThen (both (andThen (gatherAll (lowerRead {rp = plannedRobust pc} (schemaOf ls) readWires env ns rowId root sp.catalogue) (filter (not . isSnapshotBody) readsRewritten)) readSpecs)
+              (both (gatherAll (lowerSnapshot {rp = plannedRobust pc} (schemaOf ls) readWires env ns rowId root sp.catalogue readsByAt) (admittedSnapshots (admittedOf ls)))
+                    (gatherAll (lowerWrite (schemaOf ls) writesByAt env ns rowId root sp.catalogue objs (catalogueIndexNames pc) loads rs advice (plannedRobust pc)) writesRewritten))) (\(reads, (snapshots, writes)) =>
       andThen (writeSpecs (map (\(s, _, _, _, _, _) => s) writes)) (\mergedWrites =>
       andThen (loginObjects (schemaOf ls) root rs) (\(logins, loginObjs) =>
-      andThen inputRowTypes (\rowTypeObjs =>
         let bundleObjs : List (DbObject (installationEvidence (plannedRobust pc)))
             bundleObjs = map DbComposite (concatMap (\(_, _, _, _, bs, _) => bs) writes)
-            allComposites = nubBy (\a, b => case (a, b) of { (DbComposite x, DbComposite y) => x.name == y.name; _ => False })
-                              (rowTypeObjs ++ bundleObjs)
+            allComposites = dedupComposites (rowTypeObjs ++ bundleObjs)
             loadReadList = concatMap (loadReadsOf rs (plannedWrites pc)) loads in
         Done (MkParts (plannedCatalogueOf pc) (plannedRobust pc) (reads ++ snapshots ++ mergedWrites) rs
                 (map DbRole (concatMap (\g => [readRoleObj g, writerRoleObj g]) (grizzleRoles rs)) ++ loginObjs) logins
@@ -2824,22 +2851,41 @@ lowerParts ls cb sp objs advice pc loads =
         ++ concatMap (\rb => childrenStmtParams rb.children) (writeReadBacks w)
         ++ concatMap (\rb => childrenStmtParams rb.children) (writeArms w)
 
+    dedupComposites : List (DbObject ev) -> List (DbObject ev)
+    dedupComposites = go emptyMap []
+      where
+        go : TotalMap QualIdent () -> List (DbObject ev) -> List (DbObject ev) -> List (DbObject ev)
+        go _ acc [] = reverse acc
+        go seen acc (o@(DbComposite x) :: rest) =
+          if memberMap x.name seen then go seen acc rest else go (insertMap x.name () seen) (o :: acc) rest
+        go seen acc (o :: rest) = go seen (o :: acc) rest
+
     -- ROW-ABI: each relation input's row type (rowTypeOf), one per distinct heading among the reads' (including keyset
     -- after-anchor and nested child statements) and writes' sent parameters, created before any function or statement
-    -- that takes it.
-    inputRowTypes : Outcome (List (DbObject ev))
-    inputRowTypes =
-      let n = spellerOf (rosterNames (envOf (schemaOf ls)))
-          ns = sqlNamesOf (schemaRoot (envOf (schemaOf ls))) cb
-          heads = concatMap rowsHeads (concatMap allReadParams (plannedReads pc) ++ concatMap allWriteParams (plannedWrites pc)) in
-      mapOutcome (nubBy (\a, b => case (a, b) of { (DbComposite x, DbComposite y) => x.name == y.name; _ => False }))
-        (traverseO (\h => case rowTypeOf n ns h of
-                            Found c => Done (DbComposite c)
-                            Missing => ice (WasEmpty (EmptyOf MColumn) WholeInstallation)) heads)
+    -- that takes it, returning the precomputed key -> QualIdent cache so `stmtParamType` hashes each heading once.
+    inputRowTypesAndCache : RosterSpell (SetRoster ls) -> SqlNames -> Outcome (List (DbObject ev), TotalMap (List (AttrName, ScalarTy (SetRoster ls))) QualIdent)
+    inputRowTypesAndCache n ns =
+      let heads = concatMap rowsHeads (concatMap allReadParams (plannedReads pc) ++ concatMap allWriteParams (plannedWrites pc)) in
+      go emptyMap emptyMap [] heads
       where
         rowsHeads : StmtParam (SetRoster ls) -> List (Heading (SetRoster ls))
         rowsHeads (RowsArg _ h) = [h]
         rowsHeads _ = []
+        go : TotalMap (List (AttrName, ScalarTy (SetRoster ls))) QualIdent -> TotalMap QualIdent () -> List (DbObject ev) -> List (Heading (SetRoster ls))
+          -> Outcome (List (DbObject ev), TotalMap (List (AttrName, ScalarTy (SetRoster ls))) QualIdent)
+        go cache _ acc [] = Done (reverse acc, cache)
+        go cache seenNames acc (h :: hs) =
+          let hk = headingKey h in
+          case lookupMap hk cache of
+            Found _ => go cache seenNames acc hs
+            Missing => case rowFields n ns h of
+              [] => ice (WasEmpty (EmptyOf MColumn) WholeInstallation)
+              (f :: fs) =>
+                let ident = spellIn (InternalsSchema ns.root) (Content CompositeType (contentOf CompositeType (rowFieldsBytes (f :: fs))))
+                    cache' = insertMap hk ident cache in
+                if memberMap ident seenNames
+                  then go cache' seenNames acc hs
+                  else go cache' (insertMap ident () seenNames) (DbComposite (MkCompositeObj ident (MkNonEmpty f fs)) :: acc) hs
     -- A write's callers reach its function in the internals schema, and a read taking a relation input (at the root,
     -- in a keyset after-anchor statement, or in a nested child) names its row type there (ROW-ABI): USAGE there to each
     -- read role that calls one or runs one.
@@ -3032,16 +3078,18 @@ referencedSchemaUsage root userSchemas roles programs bundledWriters claims exis
             LoadCase _ rs _ _ calls => map (\(_, sp) => sp.statement) (mapToList calls) ++ refusalStmts rs in
       concatMap stmtSchemas stmts ++ admissionSchemas p.admission
 
-    readRolesOfName : UserName -> List (RoleRef ReadRole)
-    readRolesOfName u =
-      concatMap (\g => if g.path.declName.name == u then case rolesOf roles g.path of { Found (r, _) => [r]; Missing => [] } else [])
-        (grizzleRoles roles)
-
     readRoleGrants : List (DbObject ev)
-    readRoleGrants = concatMap (\p =>
-      let schs = programSchemas p
-          rs = concatMap readRolesOfName (roleNames p) in
-      concatMap (\r => map (\s => DbGrant ReadRole (GrantUsage s r)) schs) rs) programs
+    readRoleGrants =
+      let readRolesMap = mapValues reverse (foldl add emptyMap (grizzleRoles roles)) in
+      concatMap (\p =>
+        let schs = programSchemas p
+            rs = concatMap (\u => entriesAt u readRolesMap) (roleNames p) in
+        concatMap (\r => map (\s => DbGrant ReadRole (GrantUsage s r)) schs) rs) programs
+      where
+        add : TotalMap UserName (List (RoleRef ReadRole)) -> GrizzleRole -> TotalMap UserName (List (RoleRef ReadRole))
+        add m g = case rolesOf roles g.path of
+          Found (r, _) => insertWithMap (\new, old => new ++ old) g.path.declName.name [r] m
+          Missing => m
 
     internalsFnSchemas : DbObject ev -> List SqlIdent
     internalsFnSchemas o@(DbFunction f) = case fnSecurity f of
@@ -3085,18 +3133,18 @@ referencedSchemaUsage root userSchemas roles programs bundledWriters claims exis
     readerOwnerGrants =
       map (\s => DbGrant ReaderOwnerRole (GrantUsage s readerOwner)) (concatMap readerOwnerSchemas existing)
 
-    existingUsage : List (DbObject ev) -> List (SqlIdent, SqlIdent)
-    existingUsage [] = []
-    existingUsage (DbGrant _ (GrantUsage sch r) :: rest) = (sch, roleIdent r) :: existingUsage rest
-    existingUsage (_ :: rest) = existingUsage rest
+    existingUsage : List (DbObject ev) -> TotalMap (SqlIdent, SqlIdent) ()
+    existingUsage = foldl (\m, o => case o of { DbGrant _ (GrantUsage sch r) => insertMap (sch, roleIdent r) () m; _ => m }) emptyMap
 
-    dedup : List (SqlIdent, SqlIdent) -> List (DbObject ev) -> List (DbObject ev)
-    dedup _ [] = []
-    dedup seen (o@(DbGrant _ (GrantUsage sch r)) :: rest) =
-      if any (\(a, b) => a == sch && b == roleIdent r) seen
-        then dedup seen rest
-        else o :: dedup ((sch, roleIdent r) :: seen) rest
-    dedup seen (o :: rest) = o :: dedup seen rest
+    dedup : TotalMap (SqlIdent, SqlIdent) () -> List (DbObject ev) -> List (DbObject ev)
+    dedup initSeen = go initSeen []
+      where
+        go : TotalMap (SqlIdent, SqlIdent) () -> List (DbObject ev) -> List (DbObject ev) -> List (DbObject ev)
+        go _ acc [] = reverse acc
+        go seen acc (o@(DbGrant _ (GrantUsage sch r)) :: rest) =
+          let key = (sch, roleIdent r) in
+          if memberMap key seen then go seen acc rest else go (insertMap key () seen) (o :: acc) rest
+        go seen acc (o :: rest) = go seen (o :: acc) rest
 
 -- USAGE on ImportsSchema and column SELECT on each principal's ConsumerBarrierView for writer roles whose write
 -- programs read imported relations.
@@ -3104,7 +3152,7 @@ writerImportGrants : RootName -> List (RoleRef WriterRole, UserName, QualName) -
 writerImportGrants root reads contracts =
   let mine = filter (\k => contractConsumer k == root) contracts
       raw = concatMap (grantsFor mine) reads
-  in dedupGrants [] [] raw
+  in dedupGrants emptyMap emptyMap [] raw
   where
     grantsFor : List ImportContract -> (RoleRef WriterRole, UserName, QualName) -> List (DbObject ev)
     grantsFor cs (wr, pName, rel) =
@@ -3117,23 +3165,28 @@ writerImportGrants root reads contracts =
                     IsIdentName cn => [DbGrant WriterRole (GrantSelect (barrierViewName bv) (spell (UserColumn cn)) wr)]
                     NotIdentName _ => []) (contractHeading k)) (barrierViews k)) cs
 
-    dedupGrants : List (SqlIdent, SqlIdent) -> List (QualIdent, SqlIdent, SqlIdent) -> List (DbObject ev) -> List (DbObject ev)
-    dedupGrants _ _ [] = []
-    dedupGrants seenU seenS (o@(DbGrant _ (GrantUsage s r)) :: rest) =
+    dedupGrants : TotalMap (SqlIdent, SqlIdent) () -> TotalMap (QualIdent, SqlIdent, SqlIdent) () -> List (DbObject ev) -> List (DbObject ev) -> List (DbObject ev)
+    dedupGrants _ _ acc [] = reverse acc
+    dedupGrants seenU seenS acc (o@(DbGrant _ (GrantUsage s r)) :: rest) =
       let key = (s, roleIdent r) in
-      if elem key seenU then dedupGrants seenU seenS rest else o :: dedupGrants (key :: seenU) seenS rest
-    dedupGrants seenU seenS (o@(DbGrant _ (GrantSelect q c r)) :: rest) =
+      if memberMap key seenU then dedupGrants seenU seenS acc rest else dedupGrants (insertMap key () seenU) seenS (o :: acc) rest
+    dedupGrants seenU seenS acc (o@(DbGrant _ (GrantSelect q c r)) :: rest) =
       let key = (q, c, roleIdent r) in
-      if elem key seenS then dedupGrants seenU seenS rest else o :: dedupGrants seenU (key :: seenS) rest
-    dedupGrants seenU seenS (o :: rest) = o :: dedupGrants seenU seenS rest
+      if memberMap key seenS then dedupGrants seenU seenS acc rest else dedupGrants seenU (insertMap key () seenS) (o :: acc) rest
+    dedupGrants seenU seenS acc (o :: rest) = dedupGrants seenU seenS (o :: acc) rest
+
+dedupTables : TotalMap QualIdent () -> List QualIdent -> List QualIdent -> List QualIdent
+dedupTables _ acc [] = reverse acc
+dedupTables seen acc (t :: ts) =
+  if memberMap t seen then dedupTables seen acc ts else dedupTables (insertMap t () seen) (t :: acc) ts
 
 objectsOf : (ls : LogicalSet) -> List (WatchProgram (schemaOf ls)) -> PolicyViews (SetRoster ls) -> DerivedPrivileges -> SchemaObjects -> CatalogRender (SetRoster ls)
          -> InstallerPrivilege -> AdviceMode -> List (ReleasedRead (SetRoster ls)) -> List ImportContract -> (ps : Parts)
          -> Outcome (InstallationObjects (installationEvidence ps.robust))
 objectsOf ls watches views privileges schema render installer advice released contracts ps =
   andThen (authorityObjects render ps.roles views privileges) (\authority0 =>
-  let existingRls = mapMaybe (\o => case o of { DbRlsEnable u => Just u; _ => Nothing }) authority0
-      missingRls = filter (\t => not (any (== t) existingRls)) (nubBy (==) (map (.name) schema.tables))
+  let existingRls = foldl (\m, o => case o of { DbRlsEnable u => insertMap u () m; _ => m }) emptyMap authority0
+      missingRls = dedupTables existingRls [] (map (.name) schema.tables)
       -- Default-deny RLS on every user table (including Published-only, Reader-only, and temporarily unqueried tables)
       -- so upgrades or rollbacks that remove a principal's last program never emit DISABLE ROW LEVEL SECURITY.
       authority = map DbRlsEnable missingRls ++ authority0 in

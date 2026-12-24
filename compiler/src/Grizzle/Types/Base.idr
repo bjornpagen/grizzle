@@ -56,9 +56,29 @@ public export
 0 trueProofsAgree : (p, q : b = True) -> p = q
 trueProofsAgree Refl Refl = Refl
 
+||| Structural soundness of `equalNat`: compiled by Idris 2 to O(1) integer `=`, reducible on open terms at quantity 0.
+export
+0 equalNatSound : (m, n : Nat) -> equalNat m n = True -> m = n
+equalNatSound Z Z _ = Refl
+equalNatSound Z (S _) Refl impossible
+equalNatSound (S _) Z Refl impossible
+equalNatSound (S j) (S k) p = cong S (equalNatSound j k p)
+
+export
+0 equalNatRefl : (m : Nat) -> equalNat m m = True
+equalNatRefl Z = Refl
+equalNatRefl (S k) = equalNatRefl k
+
+||| O(1) decidable equality on Nat: compares runtime integers via `equalNat` and builds the proof at quantity 0.
+export
+decEqNat : (m, n : Nat) -> Dec (m = n)
+decEqNat m n = case checkBool (equalNat m n) of
+  IsTrue p => Yes (resurrect (equalNatSound m n p))
+  IsFalse p => No (\Refl => absurd (resurrect (trans (sym (equalNatRefl m)) p)))
+
 mutual
   decCode : (a, b : Code) -> Dec (a = b)
-  decCode (CNode n xs) (CNode m ys) = case decEq n m of
+  decCode (CNode n xs) (CNode m ys) = case decEqNat n m of
     Yes Refl => case decCodes xs ys of
       Yes Refl => Yes Refl
       No c => No (\Refl => c Refl)
@@ -128,9 +148,34 @@ mutual
     EQ => compareCodes xs ys
     o => o
 
+mutual
+  eqCode : Code -> Code -> Bool
+  eqCode (CNode n xs) (CNode m ys) = if n == m then eqCodes xs ys else False
+  eqCode (CBits32 a) (CBits32 b) = a == b
+  eqCode (CInt32 a) (CInt32 b) = a == b
+  eqCode (CText a) (CText b) = a == b
+  eqCode (CNode _ _) (CBits32 _) = False
+  eqCode (CNode _ _) (CInt32 _) = False
+  eqCode (CNode _ _) (CText _) = False
+  eqCode (CBits32 _) (CNode _ _) = False
+  eqCode (CBits32 _) (CInt32 _) = False
+  eqCode (CBits32 _) (CText _) = False
+  eqCode (CInt32 _) (CNode _ _) = False
+  eqCode (CInt32 _) (CBits32 _) = False
+  eqCode (CInt32 _) (CText _) = False
+  eqCode (CText _) (CNode _ _) = False
+  eqCode (CText _) (CBits32 _) = False
+  eqCode (CText _) (CInt32 _) = False
+
+  eqCodes : List Code -> List Code -> Bool
+  eqCodes [] [] = True
+  eqCodes [] (_ :: _) = False
+  eqCodes (_ :: _) [] = False
+  eqCodes (x :: xs) (y :: ys) = if eqCode x y then eqCodes xs ys else False
+
 public export
 Eq Code where
-  a == b = isYes (decCode a b)
+  (==) = eqCode
 
 public export
 Ord Code where
@@ -186,29 +231,39 @@ Coded QualName where
 
 export
 DecEq SchemaName where
-  decEq = decCoded
+  decEq (MkSchemaName a) (MkSchemaName b) = case decEq a b of
+    Yes Refl => Yes Refl
+    No c => No (\Refl => c Refl)
 
 export
 Eq SchemaName where
-  a == b = isYes (decCoded a b)
+  MkSchemaName a == MkSchemaName b = a == b
 
 ||| Schema layers in their names' code point order.
 export
 Ord SchemaName where
-  compare a b = compare (toCode a) (toCode b)
+  compare (MkSchemaName a) (MkSchemaName b) = compare a b
 
 export
 DecEq QualName where
-  decEq = decCoded
+  decEq (MkQualName s1 n1) (MkQualName s2 n2) = case decEq n1 n2 of
+    No c => No (\Refl => c Refl)
+    Yes Refl => case decEq s1 s2 of
+      No c => No (\Refl => c Refl)
+      Yes Refl => Yes Refl
 
 export
 Eq QualName where
-  a == b = isYes (decCoded a b)
+  MkQualName (MkSchemaName s1) n1 == MkQualName (MkSchemaName s2) n2 =
+    if n1.userNameText == n2.userNameText then s1 == s2 else False
 
 ||| Qualified names by schema layer, then by name, each in code point order.
 export
 Ord QualName where
-  compare a b = compare (toCode a) (toCode b)
+  compare (MkQualName (MkSchemaName s1) n1) (MkQualName (MkSchemaName s2) n2) =
+    case compare s1 s2 of
+      EQ => compare n1.userNameText n2.userNameText
+      o => o
 
 ||| What a rule reads or builds, as a message names it: a declaration by its qualified name, or a part the rule's layer
 ||| names that is no declaration (a let, a nest, a rows parameter, an arm, a read-back, a function call, a builtin, a
@@ -222,8 +277,9 @@ data RuleSubject : Type where
 export
 Eq RuleSubject where
   OfDecl a == OfDecl b = a == b
-  OfLocal a s == OfLocal b t = a == b && s == t
-  _ == _ = False
+  OfLocal a s == OfLocal b t = if s == t then a == b else False
+  OfDecl _ == OfLocal _ _ = False
+  OfLocal _ _ == OfDecl _ = False
 
 ||| The principal a verified token names (its `sub` claim): the subject of a policy's claims.
 public export
@@ -329,13 +385,42 @@ Coded RangeBase where
   codeLeftInverse RangeDate = Refl
   codeLeftInverse RangeTimestamp = Refl
 
+public export
+rangeBaseIndex : RangeBase -> Bits8
+rangeBaseIndex RangeInt4 = 0
+rangeBaseIndex RangeInt8 = 1
+rangeBaseIndex RangeNumeric = 2
+rangeBaseIndex RangeDate = 3
+rangeBaseIndex RangeTimestamp = 4
+
+0 rangeBaseOfIndex : Bits8 -> Lookup RangeBase
+rangeBaseOfIndex 0 = Found RangeInt4
+rangeBaseOfIndex 1 = Found RangeInt8
+rangeBaseOfIndex 2 = Found RangeNumeric
+rangeBaseOfIndex 3 = Found RangeDate
+rangeBaseOfIndex 4 = Found RangeTimestamp
+rangeBaseOfIndex _ = Missing
+
+0 rangeBaseLeftInv : (x : RangeBase) -> rangeBaseOfIndex (rangeBaseIndex x) = Found x
+rangeBaseLeftInv RangeInt4 = Refl
+rangeBaseLeftInv RangeInt8 = Refl
+rangeBaseLeftInv RangeNumeric = Refl
+rangeBaseLeftInv RangeDate = Refl
+rangeBaseLeftInv RangeTimestamp = Refl
+
 export
 DecEq RangeBase where
-  decEq = decCoded
+  decEq a b = case decEq (rangeBaseIndex a) (rangeBaseIndex b) of
+    Yes p => Yes (resurrect (foundInjective (trans (sym (rangeBaseLeftInv a)) (trans (cong rangeBaseOfIndex p) (rangeBaseLeftInv b)))))
+    No c => No (\p => c (cong rangeBaseIndex p))
 
 export
 Eq RangeBase where
-  a == b = isYes (decCoded a b)
+  a == b = rangeBaseIndex a == rangeBaseIndex b
+
+export
+Ord RangeBase where
+  compare a b = compare (rangeBaseIndex a) (rangeBaseIndex b)
 
 export
 Coded NumericPrecision where
@@ -378,8 +463,22 @@ Coded MatchMode where
   codeLeftInverse (MkMatchMode True True) = Refl
 
 export
+DecEq MatchMode where
+  decEq (MkMatchMode c1 d1) (MkMatchMode c2 d2) = case decEq c1 c2 of
+    No c => No (\Refl => c Refl)
+    Yes Refl => case decEq d1 d2 of
+      No c => No (\Refl => c Refl)
+      Yes Refl => Yes Refl
+
+export
 Eq MatchMode where
-  a == b = isYes (decCoded a b)
+  MkMatchMode c1 d1 == MkMatchMode c2 d2 = if c1 == c2 then d1 == d2 else False
+
+export
+Ord MatchMode where
+  compare (MkMatchMode c1 d1) (MkMatchMode c2 d2) = case compare c1 c2 of
+    EQ => compare d1 d2
+    o => o
 
 export
 Coded OrderState where
@@ -393,39 +492,87 @@ Coded OrderState where
 
 export
 DecEq NumericPrecision where
-  decEq = decCoded
+  decEq NumericAny NumericAny = Yes Refl
+  decEq NumericIntegral NumericIntegral = Yes Refl
+  decEq (NumericFixed p1 s1 ok1) (NumericFixed p2 s2 ok2) = case decEq p1 p2 of
+    No c => No (\Refl => c Refl)
+    Yes Refl => case decEq s1 s2 of
+      No c => No (\Refl => c Refl)
+      Yes Refl => Yes (resurrect (rewrite trueProofsAgree ok1 ok2 in Refl))
+  decEq NumericAny NumericIntegral = No (\Refl impossible)
+  decEq NumericAny (NumericFixed _ _ _) = No (\Refl impossible)
+  decEq NumericIntegral NumericAny = No (\Refl impossible)
+  decEq NumericIntegral (NumericFixed _ _ _) = No (\Refl impossible)
+  decEq (NumericFixed _ _ _) NumericAny = No (\Refl impossible)
+  decEq (NumericFixed _ _ _) NumericIntegral = No (\Refl impossible)
 
 export
 Eq NumericPrecision where
-  a == b = isYes (decCoded a b)
+  NumericAny == NumericAny = True
+  NumericIntegral == NumericIntegral = True
+  NumericFixed p1 s1 _ == NumericFixed p2 s2 _ = if p1 == p2 then s1 == s2 else False
+  NumericAny == NumericIntegral = False
+  NumericAny == NumericFixed _ _ _ = False
+  NumericIntegral == NumericAny = False
+  NumericIntegral == NumericFixed _ _ _ = False
+  NumericFixed _ _ _ == NumericAny = False
+  NumericFixed _ _ _ == NumericIntegral = False
 
 export
 Ord NumericPrecision where
-  compare a b = compare (toCode a) (toCode b)
+  compare NumericAny NumericAny = EQ
+  compare NumericAny NumericIntegral = LT
+  compare NumericAny (NumericFixed _ _ _) = LT
+  compare NumericIntegral NumericAny = GT
+  compare NumericIntegral NumericIntegral = EQ
+  compare NumericIntegral (NumericFixed _ _ _) = LT
+  compare (NumericFixed _ _ _) NumericAny = GT
+  compare (NumericFixed _ _ _) NumericIntegral = GT
+  compare (NumericFixed p1 s1 _) (NumericFixed p2 s2 _) = case compare p1 p2 of
+    EQ => compare s1 s2
+    o => o
 
 export
 DecEq SearchConfig where
-  decEq = decCoded
+  decEq SearchSimple SearchSimple = Yes Refl
+  decEq SearchEnglish SearchEnglish = Yes Refl
+  decEq SearchSimple SearchEnglish = No (\Refl impossible)
+  decEq SearchEnglish SearchSimple = No (\Refl impossible)
 
 export
 Eq SearchConfig where
-  a == b = isYes (decCoded a b)
+  SearchSimple == SearchSimple = True
+  SearchEnglish == SearchEnglish = True
+  SearchSimple == SearchEnglish = False
+  SearchEnglish == SearchSimple = False
 
 export
 Ord SearchConfig where
-  compare a b = compare (toCode a) (toCode b)
+  compare SearchSimple SearchSimple = EQ
+  compare SearchSimple SearchEnglish = LT
+  compare SearchEnglish SearchSimple = GT
+  compare SearchEnglish SearchEnglish = EQ
 
 export
 DecEq OrderState where
-  decEq = decCoded
+  decEq Ordered Ordered = Yes Refl
+  decEq Unordered Unordered = Yes Refl
+  decEq Ordered Unordered = No (\Refl impossible)
+  decEq Unordered Ordered = No (\Refl impossible)
 
 export
 Eq OrderState where
-  a == b = isYes (decCoded a b)
+  Ordered == Ordered = True
+  Unordered == Unordered = True
+  Ordered == Unordered = False
+  Unordered == Ordered = False
 
 export
 Ord OrderState where
-  compare a b = compare (toCode a) (toCode b)
+  compare Ordered Ordered = EQ
+  compare Ordered Unordered = LT
+  compare Unordered Ordered = GT
+  compare Unordered Unordered = EQ
 
 ||| A name spelt so that no two names share a spelling, whatever bytes they hold: its length in code points, a colon,
 ||| then the name.
@@ -456,9 +603,9 @@ DecEq AttrName where
   decEq (Authored a) (Authored b) = case decEq a b of
     No c => No (\Refl => c Refl)
     Yes Refl => Yes Refl
-  decEq (Positional i j) (Positional k l) = case decEq i k of
+  decEq (Positional i j) (Positional k l) = case decEqNat i k of
     No c => No (\Refl => c Refl)
-    Yes Refl => case decEq j l of
+    Yes Refl => case decEqNat j l of
       No c => No (\Refl => c Refl)
       Yes Refl => Yes Refl
   decEq (Authored _) (Positional _ _) = No (\Refl impossible)
@@ -467,8 +614,9 @@ DecEq AttrName where
 public export
 Eq AttrName where
   Authored a == Authored b = a == b
-  Positional i j == Positional k l = i == k && j == l
-  _ == _ = False
+  Positional i j == Positional k l = if i == k then j == l else False
+  Authored _ == Positional _ _ = False
+  Positional _ _ == Authored _ = False
 
 ||| Authored names first, in code point order (the order of their UTF-8 bytes), then positions by atom, then position.
 public export
@@ -914,7 +1062,15 @@ export
 Eq JsonSegment where
   AtKey a == AtKey b = a == b
   AtIndex a == AtIndex b = a == b
-  _ == _ = False
+  AtKey _ == AtIndex _ = False
+  AtIndex _ == AtKey _ = False
+
+export
+Ord JsonSegment where
+  compare (AtKey a) (AtKey b) = compare a b
+  compare (AtKey _) (AtIndex _) = LT
+  compare (AtIndex _) (AtKey _) = GT
+  compare (AtIndex a) (AtIndex b) = compare a b
 
 ||| A path from a JSON value's root down to a value inside it, root first. A node of the schema description is named
 ||| by its path under `description`.

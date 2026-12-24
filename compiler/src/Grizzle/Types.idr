@@ -10,6 +10,7 @@ module Grizzle.Types
 
 import Data.List
 import Data.Fin
+import Data.Vect
 import Decidable.Decidable
 import Decidable.Equality
 import Grizzle.Base.Prelude
@@ -278,26 +279,152 @@ Coded (ScalarTy r) where
   fromCode = scalarOfCode r
   codeLeftInverse = scalarLeftInverse r
 
+0 eqUip : (y, z : a = b) -> y = z
+eqUip Refl Refl = Refl
+
 export
 DecEq (RangeTy r) where
-  decEq = decCoded
+  decEq (RangeBuiltin a) (RangeBuiltin b) = case decEq a b of
+    Yes Refl => Yes Refl
+    No c => No (\Refl => c Refl)
+  decEq (RangeRefined d1 b1 p1) (RangeRefined d2 b2 p2) = case decEq d1 d2 of
+    No c => No (\Refl => c Refl)
+    Yes Refl => case decEq b1 b2 of
+      No c => No (\Refl => c Refl)
+      Yes Refl => Yes (resurrect (rewrite eqUip p1 p2 in Refl))
+  decEq (RangeBuiltin _) (RangeRefined _ _ _) = No (\Refl impossible)
+  decEq (RangeRefined _ _ _) (RangeBuiltin _) = No (\Refl impossible)
 
 export
 Eq (RangeTy r) where
-  a == b = isYes (decCoded a b)
+  RangeBuiltin a == RangeBuiltin b = a == b
+  RangeRefined d1 b1 _ == RangeRefined d2 b2 _ = if d1 == d2 then b1 == b2 else False
+  RangeBuiltin _ == RangeRefined _ _ _ = False
+  RangeRefined _ _ _ == RangeBuiltin _ = False
+
+export
+Ord (RangeTy r) where
+  compare (RangeBuiltin a) (RangeBuiltin b) = compare a b
+  compare (RangeBuiltin _) (RangeRefined _ _ _) = LT
+  compare (RangeRefined _ _ _) (RangeBuiltin _) = GT
+  compare (RangeRefined d1 b1 _) (RangeRefined d2 b2 _) = case compare d1 d2 of
+    EQ => compare b1 b2
+    o => o
+
+-- Tag matching `scalarCode` numbering 0..24 (exhaustive, no wildcard).
+scalarTag : ScalarTy r -> Bits8
+scalarTag TyBool = 0
+scalarTag TyInt2 = 1
+scalarTag TyInt4 = 2
+scalarTag TyInt8 = 3
+scalarTag TyNatural = 4
+scalarTag TyFloat4 = 5
+scalarTag TyFloat8 = 6
+scalarTag TyMoney = 7
+scalarTag TyDate = 8
+scalarTag TyTimestamp = 9
+scalarTag TyUuid = 10
+scalarTag TyBytea = 11
+scalarTag TySha256 = 12
+scalarTag TyInet = 13
+scalarTag TyCidr = 14
+scalarTag (TyNumeric _) = 15
+scalarTag TyText = 16
+scalarTag (TyRange _) = 17
+scalarTag (TyVector _ _) = 18
+scalarTag (TySearch _) = 19
+scalarTag (TyRefinement _) = 20
+scalarTag (TySum _) = 21
+scalarTag (TyEnum _) = 22
+scalarTag (TySet _) = 23
+scalarTag (TyPattern _) = 24
+
+decScalarSame : (a, b : ScalarTy r) -> Dec (a = b)
+decScalarSame TyBool TyBool = Yes Refl
+decScalarSame TyInt2 TyInt2 = Yes Refl
+decScalarSame TyInt4 TyInt4 = Yes Refl
+decScalarSame TyInt8 TyInt8 = Yes Refl
+decScalarSame TyNatural TyNatural = Yes Refl
+decScalarSame TyFloat4 TyFloat4 = Yes Refl
+decScalarSame TyFloat8 TyFloat8 = Yes Refl
+decScalarSame TyMoney TyMoney = Yes Refl
+decScalarSame TyDate TyDate = Yes Refl
+decScalarSame TyTimestamp TyTimestamp = Yes Refl
+decScalarSame TyUuid TyUuid = Yes Refl
+decScalarSame TyBytea TyBytea = Yes Refl
+decScalarSame TySha256 TySha256 = Yes Refl
+decScalarSame TyInet TyInet = Yes Refl
+decScalarSame TyCidr TyCidr = Yes Refl
+decScalarSame (TyNumeric a) (TyNumeric b) = case decEq a b of
+  Yes Refl => Yes Refl
+  No c => No (\Refl => c Refl)
+decScalarSame TyText TyText = Yes Refl
+decScalarSame (TyRange a) (TyRange b) = case decEq a b of
+  Yes Refl => Yes Refl
+  No c => No (\Refl => c Refl)
+decScalarSame (TyVector a p) (TyVector b q) = case decEq a b of
+  Yes Refl => Yes (resurrect (rewrite trueProofsAgree p q in Refl))
+  No c => No (\Refl => c Refl)
+decScalarSame (TySearch a) (TySearch b) = case decEq a b of
+  Yes Refl => Yes Refl
+  No c => No (\Refl => c Refl)
+decScalarSame (TyRefinement a) (TyRefinement b) = case decEq a b of
+  Yes Refl => Yes Refl
+  No c => No (\Refl => c Refl)
+decScalarSame (TySum a) (TySum b) = case decEq a b of
+  Yes Refl => Yes Refl
+  No c => No (\Refl => c Refl)
+decScalarSame (TyEnum a) (TyEnum b) = case decEq a b of
+  Yes Refl => Yes Refl
+  No c => No (\Refl => c Refl)
+decScalarSame (TySet a) (TySet b) = case decEq a b of
+  Yes Refl => Yes Refl
+  No c => No (\Refl => c Refl)
+decScalarSame (TyPattern a) (TyPattern b) = case decEq a b of
+  Yes Refl => Yes Refl
+  No c => No (\Refl => c Refl)
+decScalarSame a b = decCoded a b
+
+eqScalarSame : ScalarTy r -> ScalarTy r -> Bool
+eqScalarSame (TyNumeric a) (TyNumeric b) = a == b
+eqScalarSame (TyRange a) (TyRange b) = a == b
+eqScalarSame (TyVector a _) (TyVector b _) = a == b
+eqScalarSame (TySearch a) (TySearch b) = a == b
+eqScalarSame (TyRefinement a) (TyRefinement b) = a == b
+eqScalarSame (TySum a) (TySum b) = a == b
+eqScalarSame (TyEnum a) (TyEnum b) = a == b
+eqScalarSame (TySet a) (TySet b) = a == b
+eqScalarSame (TyPattern a) (TyPattern b) = a == b
+eqScalarSame _ _ = True
+
+cmpScalarSame : ScalarTy r -> ScalarTy r -> Ordering
+cmpScalarSame (TyNumeric a) (TyNumeric b) = compare a b
+cmpScalarSame (TyRange a) (TyRange b) = compare a b
+cmpScalarSame (TyVector a _) (TyVector b _) = compare a b
+cmpScalarSame (TySearch a) (TySearch b) = compare a b
+cmpScalarSame (TyRefinement a) (TyRefinement b) = compare a b
+cmpScalarSame (TySum a) (TySum b) = compare a b
+cmpScalarSame (TyEnum a) (TyEnum b) = compare a b
+cmpScalarSame (TySet a) (TySet b) = compare a b
+cmpScalarSame (TyPattern a) (TyPattern b) = compare a b
+cmpScalarSame _ _ = EQ
 
 export
 DecEq (ScalarTy r) where
-  decEq = decCoded
+  decEq a b = case decEq (scalarTag a) (scalarTag b) of
+    No c => No (\p => c (cong scalarTag p))
+    Yes _ => decScalarSame a b
 
 export
 Eq (ScalarTy r) where
-  a == b = isYes (decCoded a b)
+  a == b = if scalarTag a == scalarTag b then eqScalarSame a b else False
 
 ||| Scalar types in their codes' order: a typed key for maps and identities, never a spelling.
 export
 Ord (ScalarTy r) where
-  compare a b = compare (toCode a) (toCode b)
+  compare a b = case compare (scalarTag a) (scalarTag b) of
+    EQ => cmpScalarSame a b
+    o => o
 
 ------------------------------------------------------------------------------
 -- Attributes and headings
@@ -395,7 +522,7 @@ DecEq (Attribute r) where
 
 export
 Eq (Attribute r) where
-  a == b = isYes (decEq a b)
+  MkAttribute n1 t1 == MkAttribute n2 t2 = if n1 == n2 then t1 == t2 else False
 
 ||| Two headings are one where their attributes are (their ascending proofs agree).
 export
@@ -406,4 +533,4 @@ DecEq (Heading r) where
 
 export
 Eq (Heading r) where
-  a == b = isYes (decEq a b)
+  MkHeading f1 _ == MkHeading f2 _ = f1 == f2

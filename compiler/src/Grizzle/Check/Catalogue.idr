@@ -778,6 +778,33 @@ record CheckedSchema where
   refinementsByName : TotalMap QualName (Fin envBase.roster.counts.nRefinements)
   ||| Each constraint's slot by its qualified name, built once at assembly so `constraintNamed` is O(log C).
   constraintsByName : TotalMap QualName (Fin envBase.roster.counts.nConstraints)
+  ||| Balanced O(log n) lookup tables built once at assembly over the catalogue's vectors.
+  fastRelations : FastTable relations
+  fastRelSigs : FastTable relSigs
+  fastConstraints : FastTable constraints
+  fastLockGroups : FastTable lockGroups
+  fastRefinementFacts : FastTable refinementFacts
+  fastSumFacts : FastTable sumFacts
+  fastPrincipals : FastTable principals
+  fastLogins : FastTable logins
+  fastPsqlLogins : FastTable psqlLogins
+  fastWatches : FastTable watches
+  fastPublications : FastTable publications
+  fastRefinementPins : FastTable domainPins.refinementPins
+  fastEnumerationPins : FastTable domainPins.enumerationPins
+  fastSumPins : FastTable domainPins.sumPins
+  ||| Precomputed empty relations and per-category constraint slot indexes, preserving exact declaration order.
+  cachedEmptyRelations : List QualName
+  partialUniqueByRel : TotalMap Nat (List (Fin envBase.roster.counts.nConstraints))
+  tupleByRel : TotalMap Nat (List (Fin envBase.roster.counts.nConstraints))
+  sequenceSlots : List (Fin envBase.roster.counts.nConstraints)
+  foldSlots : List (Fin envBase.roster.counts.nConstraints)
+  hierarchySlots : List (Fin envBase.roster.counts.nConstraints)
+  importRefSlots : List (Fin envBase.roster.counts.nConstraints)
+  periodRefSlots : List (Fin envBase.roster.counts.nConstraints)
+  firstWriterRels : TotalMap Nat ()
+  inclusionsOutByRel : TotalMap Nat (List (Fin envBase.roster.counts.nConstraints))
+  inclusionsInByRel : TotalMap Nat (List (Fin envBase.roster.counts.nConstraints))
   ||| The entry's assumption that the installation runs PostgreSQL 19.0, whence every axiom the catalogue relies on.
   0 assumed : Pg19Assumed
 
@@ -799,7 +826,7 @@ schemaAxiom s a = axiomHolds s.assumed a
 ||| and every accessor below takes the catalogue explicitly.
 export
 envOf : CheckedSchema -> SchemaEnv
-envOf s = MkSchemaEnv s.envBase s.relSigs
+envOf s = MkSchemaEnv s.envBase s.relSigs s.fastRelSigs
 
 ||| The catalogue's types, functions and claims as Logical.Typing reads them: the resolver the check typed every term
 ||| with, so a later pass (Logical.Build) types against exactly the checker's view, never a second walk.
@@ -821,15 +848,24 @@ indexMapped FZ _ (_ :: _) = Refl
 indexMapped (FS i) f (_ :: xs) = indexMapped i f xs
 
 relEntry : (s : CheckedSchema) -> Decl (envOf s) KRelation -> RelEntry s.envBase
-relEntry s d = index (slotIn d) s.relations
+relEntry s d = ftAt s.fastRelations (slotIn d)
+
+0 relEntryIsIndex : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> relEntry s r = index (slotIn r) s.relations
+relEntryIsIndex s r = ftAtIsIndex s.fastRelations (slotIn r)
 
 -- The env's heading of a relation is its entry's.
 0 headingIs : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> heading (envOf s) r = (relEntry s r).heading
-headingIs s (MkDecl (MkSlot i)) = rewrite s.relSigsAre in cong (.heading) (indexMapped i relSigOf s.relations)
+headingIs s (MkDecl (MkSlot i)) =
+  rewrite ftAtIsIndex s.fastRelSigs i in
+  rewrite ftAtIsIndex s.fastRelations i in
+  rewrite s.relSigsAre in cong (.heading) (indexMapped i relSigOf s.relations)
 
 -- The env's stored heading of a relation is its entry's.
 0 storedIs : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> storedHeading (envOf s) r = (relEntry s r).stored
-storedIs s (MkDecl (MkSlot i)) = rewrite s.relSigsAre in cong (.stored) (indexMapped i relSigOf s.relations)
+storedIs s (MkDecl (MkSlot i)) =
+  rewrite ftAtIsIndex s.fastRelSigs i in
+  rewrite ftAtIsIndex s.fastRelations i in
+  rewrite s.relSigsAre in cong (.stored) (indexMapped i relSigOf s.relations)
 
 ||| The checked emit map: each export's module path and name with the declaration it exports.
 public export
@@ -848,7 +884,7 @@ exports s = map (\e => MkCheckedExport e.modulePath e.exportName (e.kind ** slot
 --------------------------------------------------------------------------------
 
 relUniques : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> List (UniqueEntry (Fin (Arity (relEntry s r).heading)) (Fin s.envBase.roster.counts.nConstraints))
-relUniques s d = uniquesAt s.uniques (slotIn d)
+relUniques s d = replace {p = \e => List (UniqueEntry (Fin (Arity e.heading)) (Fin s.envBase.roster.counts.nConstraints))} (sym (relEntryIsIndex s d)) (uniquesAt s.uniques (slotIn d))
 
 ||| A column of a relation: a slot of its heading. A column of another relation is another type.
 export
@@ -860,13 +896,13 @@ colSlot (MkColumn _ j) = j
 
 export
 DecEq (Column s r) where
-  decEq (MkColumn r i) (MkColumn r j) = case decEq i j of
+  decEq (MkColumn r i) (MkColumn r j) = case decEqFin i j of
     Yes Refl => Yes Refl
     No no => No (\Refl => no Refl)
 
 export
 Eq (Column s r) where
-  a == b = case decEq a b of { Yes _ => True; No _ => False }
+  MkColumn _ i == MkColumn _ j = i == j
 
 attributeAt : (s : CheckedSchema) -> {0 r : Decl (envOf s) KRelation} -> Column s r -> (Attribute (rosterOf (envOf s)))
 attributeAt s (MkColumn r j) = atSlot (attributes (relEntry s r).heading) j
@@ -909,12 +945,14 @@ columnFacts s c = (entryAt s c).facts
 
 export
 refinementBaseTy : (s : CheckedSchema) -> Decl (envOf s) KRefinement -> (ScalarTy (rosterOf (envOf s)))
-refinementBaseTy s d = (index (slotIn d) s.envBase.refinements).baseTy
+refinementBaseTy s d = (ftAt s.envBase.fastRefinements (slotIn d)).baseTy
 
 ||| What a refinement admits of its base's values: its typed predicate, or every value.
 export
 refinementCheck : (s : CheckedSchema) -> (d : Decl (envOf s) KRefinement) -> RefinementCheck (refinementBaseTy s d)
-refinementCheck s d = perAt s.refinementChecks (slotIn d)
+refinementCheck s d =
+  replace {p = RefinementCheck} (sym (cong (.baseTy) (ftAtIsIndex s.envBase.fastRefinements (slotIn d))))
+    (perAt s.refinementChecks (slotIn d))
 
 ||| The domain a stamp holds, decided from its column's type: microseconds since the Unix epoch on the database's clock,
 ||| int8, or a refinement whose base is int8 (QTI's microsecond time refinement), named by the refinement the proof holds.
@@ -965,7 +1003,8 @@ data ColumnRole : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> (Scal
 
 stampRefined : (s : CheckedSchema) -> (d : Fin s.envBase.roster.counts.nRefinements) -> (0 base : (index d s.envBase.refinements).baseTy = TyInt8)
             -> StampDomain s (TyRefinement (MkSlot d))
-stampRefined s d base = MicrosRefined (slotDecl {k = KRefinement} d) base
+stampRefined s d base =
+  MicrosRefined (slotDecl {k = KRefinement} d) (trans (cong (.baseTy) (ftAtIsIndex s.envBase.fastRefinements d)) base)
 
 -- A term over the relation's entry's stored heading, over the env's.
 computedAt : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> {0 t : ScalarTy (rosterOf (envOf s))} -> RowTerm (relEntry s r).stored t -> ComputedTerm s r t
@@ -1022,7 +1061,7 @@ provedEmpty s r = firstOf (neToList (columns s r))
 ||| Every relation proved empty, by name: the relations no write changes and no check over them probes.
 export
 emptyRelations : (s : CheckedSchema) -> List QualName
-emptyRelations s = concatMap (\r => case provedEmpty s r of { Found _ => [declName (envOf s) r]; Missing => [] }) (declarations (envOf s) KRelation)
+emptyRelations s = s.cachedEmptyRelations
 
 ||| A relation's declared digest fields, each tied to the field it digests: a computed column that is `sha256` of one
 ||| stored field, that field found in the heading by its name (Logical.Rel's DigestOf; a RelRef carries them).
@@ -1227,7 +1266,7 @@ lockGroup s r = case definition s r of
 ||| width) and its retention.
 export
 lockGroupEntry : (s : CheckedSchema) -> Decl (envOf s) KLockGroup -> LockGroupEntry (rosterOf (envOf s))
-lockGroupEntry s g = index (slotIn g) s.lockGroups
+lockGroupEntry s g = ftAt s.fastLockGroups (slotIn g)
 
 ||| A lock group's key types, in its order.
 export
@@ -1267,19 +1306,14 @@ eraserOf s g = case lockGroupRetention s g of
 ||| A declared first-writer key keeps the existing tuple on a conflict. Only insert-only relations qualify.
 export
 firstWriterWins : (s : CheckedSchema) -> Decl (envOf s) KRelation -> Bool
-firstWriterWins s r = any keeps (toList s.constraints)
-  where
-    keeps : ConstraintEntry s.envBase s.relations s.uniques -> Bool
-    keeps entry = case entry.role of
-      RFirstWriter k => k == slotIn r
-      _ => False
+firstWriterWins s r = memberMap (finToNat (slotIn r)) s.firstWriterRels
 
 --------------------------------------------------------------------------------
 -- Constraints
 --------------------------------------------------------------------------------
 
 constraintEntry : (s : CheckedSchema) -> Decl (envOf s) KConstraint -> ConstraintEntry s.envBase s.relations s.uniques
-constraintEntry s d = index (slotIn d) s.constraints
+constraintEntry s d = ftAt s.fastConstraints (slotIn d)
 
 ||| A child column paired with the parent column it lands on.
 public export
@@ -1393,8 +1427,43 @@ nativeTarget i = case i.target of
   HoldsDeclared k _ _ => TargetHoldsDeclared (slotDecl k.decl)
   NoKey => TargetNoKey
 
+colOfIndex : (s : CheckedSchema) -> (r : Fin s.envBase.roster.counts.nRelations)
+          -> Fin (Arity (index r s.relations).heading) -> Column s (slotDecl r)
+colOfIndex s r j = MkColumn (slotDecl r) (replace {p = \e => Fin (Arity e.heading)} (sym (relEntryIsIndex s (slotDecl r))) j)
+
+pairsOfIndex : (s : CheckedSchema) -> (c, p : Fin s.envBase.roster.counts.nRelations)
+            -> NonEmpty (Fin (Arity (index c s.relations).heading), Fin (Arity (index p s.relations).heading))
+            -> NonEmpty (ColumnPair s (slotDecl c) (slotDecl p))
+pairsOfIndex s c p = neMap (\(a, b) => MkColumnPair (colOfIndex s c a) (colOfIndex s p b))
+
+tupleAtIndex : (s : CheckedSchema) -> (r : Fin s.envBase.roster.counts.nRelations)
+            -> TupleCheck (index r s.relations).heading -> TupleCheck (heading (envOf s) (slotDecl r))
+tupleAtIndex s r t = tupleAt s (slotDecl r) (replace {p = \e => TupleCheck e.heading} (sym (relEntryIsIndex s (slotDecl r))) t)
+
+mkResolvedAt : (s : CheckedSchema) -> (k : Fin s.envBase.roster.counts.nConstraints)
+            -> (c, p : Fin s.envBase.roster.counts.nRelations)
+            -> (pairs : NonEmpty (Fin (Arity (index c s.relations).heading), Fin (Arity (index p s.relations).heading)))
+            -> TargetKey (neToList (index p s.relations).primary) (keyeds (index p s.relations)) (parentSlots pairs)
+            -> RawEnforcement (neToList (index p s.relations).primary) (uniquesAt s.uniques p) (parentSlots pairs)
+            -> ResolvedInclusion s
+mkResolvedAt s k c p pairs t e =
+  let (ps ** (t', e')) = go (relEntryIsIndex s (slotDecl c)) (relEntryIsIndex s (slotDecl p)) pairs t e in
+  MkResolvedInclusion (slotDecl k) (slotDecl c) (slotDecl p) ps t' e'
+  where
+    go : {0 reC, reP : RelEntry s.envBase}
+      -> (0 eqc : reC = index c s.relations) -> (0 eqp : reP = index p s.relations)
+      -> (ps : NonEmpty (Fin (Arity (index c s.relations).heading), Fin (Arity (index p s.relations).heading)))
+      -> TargetKey (neToList (index p s.relations).primary) (keyeds (index p s.relations)) (parentSlots ps)
+      -> RawEnforcement (neToList (index p s.relations).primary) (uniquesAt s.uniques p) (parentSlots ps)
+      -> (ps' : NonEmpty (Fin (Arity reC.heading), Fin (Arity reP.heading))
+          ** ( TargetKey (neToList reP.primary) (keyeds reP) (parentSlots ps')
+             , RawEnforcement (neToList reP.primary)
+                 (replace {p = \x => List (UniqueEntry (Fin (Arity x.heading)) (Fin s.envBase.roster.counts.nConstraints))} (sym eqp) (uniquesAt s.uniques p))
+                 (parentSlots ps') ))
+    go Refl Refl ps t' e' = (ps ** (t', e'))
+
 inclusionOf : (s : CheckedSchema) -> Fin s.envBase.roster.counts.nConstraints -> RawInclusion s.envBase s.relations s.uniques -> CheckedInclusion s
-inclusionOf s k (RNative c p pairs t e) = NativeInclusion (MkResolvedInclusion (slotDecl k) (slotDecl c) (slotDecl p) pairs t e)
+inclusionOf s k (RNative c p pairs t e) = NativeInclusion (mkResolvedAt s k c p pairs t e)
 inclusionOf s k (RSetWise c p sw) = SetWise {child = slotDecl c} {parent = slotDecl p} sw
 
 ||| How a family orders its members: at a natural position (a sequence), or not at all (a counted family).
@@ -1560,46 +1629,52 @@ record PeriodReference (s : CheckedSchema) where
 
 export
 constraintRole : (s : CheckedSchema) -> Decl (envOf s) KConstraint -> ConstraintRole s
-constraintRole s d = case (index (slotIn d) s.constraints).role of
-  RKey r k HeldAsKey => KeyOf (slotDecl r) (declaredEntry s (slotDecl r) (atSlot (index r s.relations).declared k))
-  RKey r k HeldByProbe => ProbedKeyOf (slotDecl r) (declaredEntry s (slotDecl r) (atSlot (index r s.relations).declared k))
-  ROverlapKey r k => OverlapKeyOf (slotDecl r) (overlapEntry s (slotDecl r) (atSlot (index r s.relations).overlapKeys k))
+constraintRole s d = case (ftAt s.fastConstraints (slotIn d)).role of
+  RKey r k HeldAsKey =>
+    KeyOf (slotDecl r) (declaredEntry s (slotDecl r)
+      (atSlot (relEntry s (slotDecl r)).declared (replace {p = \e => Fin (length e.declared)} (sym (relEntryIsIndex s (slotDecl r))) k)))
+  RKey r k HeldByProbe =>
+    ProbedKeyOf (slotDecl r) (declaredEntry s (slotDecl r)
+      (atSlot (relEntry s (slotDecl r)).declared (replace {p = \e => Fin (length e.declared)} (sym (relEntryIsIndex s (slotDecl r))) k)))
+  ROverlapKey r k =>
+    OverlapKeyOf (slotDecl r) (overlapEntry s (slotDecl r)
+      (atSlot (relEntry s (slotDecl r)).overlapKeys (replace {p = \e => Fin (length e.overlapKeys)} (sym (relEntryIsIndex s (slotDecl r))) k)))
   RInclusion inc@(RNative c _ _ _ _) => InclusionOf (slotDecl c) (inclusionOf s (slotIn d) inc)
   RInclusion inc@(RSetWise c _ _) => InclusionOf (slotDecl c) (inclusionOf s (slotIn d) inc)
-  RImportReference c p ps => ImportReferenceOf (slotDecl c) (slotDecl p) (pairsOf (slotDecl c) (slotDecl p) ps)
+  RImportReference c p ps => ImportReferenceOf (slotDecl c) (slotDecl p) (pairsOfIndex s c p ps)
   RPeriodReference c p ps (a, b) =>
-    PeriodReferenceOf (slotDecl c) (slotDecl p) (pairsOf (slotDecl c) (slotDecl p) ps)
-      (MkColumnPair (MkColumn (slotDecl c) a) (MkColumn (slotDecl p) b))
-  RTuple r t _ => TupleOf (slotDecl r) (tupleAt s (slotDecl r) t)
-  RAccumulatedTuple r t _ => AccumulatedTupleOf (slotDecl r) (tupleAt s (slotDecl r) t)
-  RDenseSequence r c => DenseSequenceOf (slotDecl r) (MkColumn (slotDecl r) c)
+    PeriodReferenceOf (slotDecl c) (slotDecl p) (pairsOfIndex s c p ps)
+      (MkColumnPair (colOfIndex s c a) (colOfIndex s p b))
+  RTuple r t _ => TupleOf (slotDecl r) (tupleAtIndex s r t)
+  RAccumulatedTuple r t _ => AccumulatedTupleOf (slotDecl r) (tupleAtIndex s r t)
+  RDenseSequence r c => DenseSequenceOf (slotDecl r) (colOfIndex s r c)
   RFirstWriter r => FirstWriterOf (slotDecl r)
   RProvedTuple r => ProvedTupleOf (slotDecl r)
-  RProbedTuple r t => ProbedTupleOf (slotDecl r) (tupleAt s (slotDecl r) t)
+  RProbedTuple r t => ProbedTupleOf (slotDecl r) (tupleAtIndex s r t)
   RProvedDenial => ProvedDenialOf
   RDenial hd auth body _ => DenialOf hd auth body
   RPartialKey r cs t =>
     PartialKeyOf (slotDecl r)
-      (neMap (\kt => case kt of { RKeyCol c => KeyCol (MkColumn (slotDecl r) c); RKeySumField c tg fl => KeySumField (MkColumn (slotDecl r) c) tg fl }) cs)
-      (tupleAt s (slotDecl r) t)
+      (neMap (\kt => case kt of { RKeyCol c => KeyCol (colOfIndex s r c); RKeySumField c tg fl => KeySumField (colOfIndex s r c) tg fl }) cs)
+      (tupleAtIndex s r t)
   RSequence m o p c pairs t e =>
     SequenceOf (MkCheckedSequence (slotDecl m) (slotDecl o)
-                  (case p of { RPositioned ps => PositionedAt (MkColumn (slotDecl m) ps.slot); RCounted => Unpositioned })
-                  (MkColumn (slotDecl o) c.slot)
-                  (MkResolvedInclusion (slotDecl (slotIn d)) (slotDecl m) (slotDecl o) pairs t e))
+                  (case p of { RPositioned ps => PositionedAt (colOfIndex s m ps.slot); RCounted => Unpositioned })
+                  (colOfIndex s o c.slot)
+                  (mkResolvedAt s (slotIn d) m o pairs t e))
   RFold f m o mo pl ad st flt pr e =>
     FoldOf (MkCheckedFold (slotDecl f) (slotDecl m) (slotDecl o) mo pl ad
               (case st of
                  RStepOne => StepOneEach
-                 RStepValue rd v => StepOf rd (MkColumn (slotDecl m) v.slot)
-                 RStepSumField rd c tg fl => StepArmField rd (MkColumn (slotDecl m) c) tg fl)
-              (map (tupleAt s (slotDecl m)) flt)
-              (case pr of { RPairNone => NoRunning; RPairOf b a => Running (MkColumn (slotDecl m) b.slot) (MkColumn (slotDecl m) a.slot) })
-              (MkColumn (slotDecl o) e.slot))
+                 RStepValue rd v => StepOf rd (colOfIndex s m v.slot)
+                 RStepSumField rd c tg fl => StepArmField rd (colOfIndex s m c) tg fl)
+              (map (tupleAtIndex s m) flt)
+              (case pr of { RPairNone => NoRunning; RPairOf b a => Running (colOfIndex s m b.slot) (colOfIndex s m a.slot) })
+              (colOfIndex s o e.slot))
   RHierarchy r rows sl mem grp pos cnt pl gl =>
-    HierarchyOf (MkCheckedHierarchy (slotDecl r) (tupleAt s (slotDecl r) rows) (neMap (MkColumn (slotDecl r)) sl)
-                  (tupleAt s (slotDecl r) mem) (pairsOf (slotDecl r) (slotDecl r) grp) (MkColumn (slotDecl r) pos.slot)
-                  (MkColumn (slotDecl r) cnt.slot) pl gl)
+    HierarchyOf (MkCheckedHierarchy (slotDecl r) (tupleAtIndex s r rows) (neMap (colOfIndex s r) sl)
+                  (tupleAtIndex s r mem) (pairsOfIndex s r r grp) (colOfIndex s r pos.slot)
+                  (colOfIndex s r cnt.slot) pl gl)
 
 ||| A constraint's disclosure (whether its violation is disclosed to the writer).
 export
@@ -1643,30 +1718,38 @@ allCheckedInclusions s =
                      Found xs => reverse xs
                      Missing => []) (toList (allFinsLinear s.envBase.roster.counts.nRelations))
 
+-- The inclusions contributed by a single constraint slot.
+inclusionsAt : (s : CheckedSchema) -> Fin s.envBase.roster.counts.nConstraints -> List (CheckedInclusion s)
+inclusionsAt s k = case (ftAt s.fastConstraints k).role of
+  RInclusion inc => [inclusionOf s k inc]
+  RSequence m o _ _ pairs t e => [inclusionOf s k (RNative m o pairs t e)]
+  RHierarchy r _ _ _ _ _ _ pl gl => [inclusionOf s k (RSetWise r r pl), inclusionOf s k (RSetWise r r gl)]
+  _ => []
+
 ||| Inclusion dependencies out of the relation) (it is the child), in declaration order.
 export
 inclusionsOut : (s : CheckedSchema) -> Decl (envOf s) KRelation -> List (CheckedInclusion s)
-inclusionsOut s r = map (\(_, _, i) => i) (filter (\(c, _, _) => c == slotIn r) (allInclusions s))
+inclusionsOut s r = concatMap (inclusionsAt s) (entriesAt (finToNat (slotIn r)) s.inclusionsOutByRel)
 
 ||| Inclusion dependencies into the relation (it is the parent), in declaration order.
 export
 inclusionsIn : (s : CheckedSchema) -> Decl (envOf s) KRelation -> List (CheckedInclusion s)
-inclusionsIn s r = map (\(_, _, i) => i) (filter (\(_, p, _) => p == slotIn r) (allInclusions s))
+inclusionsIn s r = concatMap (inclusionsAt s) (entriesAt (finToNat (slotIn r)) s.inclusionsInByRel)
 
 ||| Every sequence of the schema, in declaration order.
 export
 checkedSequences : (s : CheckedSchema) -> List (CheckedSequence s)
-checkedSequences s = concatMap (\d => case constraintRole s d of { SequenceOf q => [q]; _ => [] }) (declarations (envOf s) KConstraint)
+checkedSequences s = concatMap (\k => case constraintRole s (slotDecl k) of { SequenceOf q => [q]; _ => [] }) s.sequenceSlots
 
 ||| Every fold of the schema, in declaration order.
 export
 checkedFolds : (s : CheckedSchema) -> List (CheckedFold s)
-checkedFolds s = concatMap (\d => case constraintRole s d of { FoldOf f => [f]; _ => [] }) (declarations (envOf s) KConstraint)
+checkedFolds s = concatMap (\k => case constraintRole s (slotDecl k) of { FoldOf f => [f]; _ => [] }) s.foldSlots
 
 ||| Every hierarchy of the schema, in declaration order.
 export
 checkedHierarchies : (s : CheckedSchema) -> List (CheckedHierarchy s)
-checkedHierarchies s = concatMap (\d => case constraintRole s d of { HierarchyOf q => [q]; _ => [] }) (declarations (envOf s) KConstraint)
+checkedHierarchies s = concatMap (\k => case constraintRole s (slotDecl k) of { HierarchyOf q => [q]; _ => [] }) s.hierarchySlots
 
 ||| The hierarchy a relation is the relation of, if any (the one whose count its inserts advance), with the proof it is
 ||| that relation's.
@@ -1720,7 +1803,7 @@ uniqueIndexesOf : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> List 
 uniqueIndexesOf s r =
   MkUniqueIndex UniquePrimary (neMap KeyCol (primaryKey s r)) UniqueOverEvery
     :: map (\u => MkUniqueIndex (beside u) (neMap KeyCol u.columns) UniqueOverEvery) (relationUniques s r)
-    ++ concatMap selected (declarations (envOf s) KConstraint)
+    ++ concatMap (selected . slotDecl) (entriesAt (finToNat (slotIn r)) s.partialUniqueByRel)
   where
     beside : UniqueEntry (Column s r) (Decl (envOf s) KConstraint) -> UniqueOrigin s r
     beside u = case u.sources.neHead of
@@ -1800,17 +1883,17 @@ foldsOver s q = filter (\f => f.family == q.inclusion.path) (checkedFolds s)
 ||| Whether a refinement's `=` is value identity (its base's; floats are not).
 export
 refinementIdentity : (s : CheckedSchema) -> Decl (envOf s) KRefinement -> EqualityKind
-refinementIdentity s d = (index (slotIn d) s.envBase.refinements).equality
+refinementIdentity s d = (ftAt s.envBase.fastRefinements (slotIn d)).equality
 
 export
 refinementFacts : (s : CheckedSchema) -> Decl (envOf s) KRefinement -> TypeFacts
-refinementFacts s d = index (slotIn d) s.refinementFacts
+refinementFacts s d = ftAt s.fastRefinementFacts (slotIn d)
 
 ||| A sum's arms in its tags enumeration's order, each its tag and its fields with their resolved types (a text's bound
 ||| and patterns, a bytea's facts), which the cell's arm composites are typed by.
 export
 sumArmFields : (s : CheckedSchema) -> Decl (envOf s) KSum -> NonEmpty (Name, List (Name, (Typed (rosterOf (envOf s)))))
-sumArmFields s d = neMap (\a => (a.tag, a.fields)) (index (slotIn d) s.sumFacts).arms
+sumArmFields s d = neMap (\a => (a.tag, a.fields)) (ftAt s.fastSumFacts (slotIn d)).arms
 
 ||| A sum's arms' fields' types, in its tags enumeration's order: what its cell is sized by.
 export
@@ -1825,24 +1908,24 @@ sumCount s = s.envBase.roster.counts.nSums
 ||| A sum's arms' own checks, in its tags enumeration's order, each by its arm's tag.
 export
 sumArmChecks : (s : CheckedSchema) -> Decl (envOf s) KSum -> NonEmpty (Name, ArmCheck (rosterOf (envOf s)))
-sumArmChecks s d = neMap (\a => (a.tag, a.check)) (index (slotIn d) s.sumFacts).arms
+sumArmChecks s d = neMap (\a => (a.tag, a.check)) (ftAt s.fastSumFacts (slotIn d)).arms
 
 ||| A sum's tags enumeration: each arm's tag is one of its values, and the cell's tag is that value's code.
 export
 sumTags : (s : CheckedSchema) -> Decl (envOf s) KSum -> Decl (envOf s) KEnum
-sumTags s d = MkDecl (index (slotIn d) s.sumFacts).tags
+sumTags s d = MkDecl (ftAt s.fastSumFacts (slotIn d)).tags
 
 ||| The type of a sum's tag (`sumTag`): its tags enumeration.
 export
 sumTagTy : (s : CheckedSchema) -> Decl (envOf s) KSum -> (ScalarTy (rosterOf (envOf s)))
-sumTagTy s d = TyEnum (index (slotIn d) s.sumFacts).tags
+sumTagTy s d = TyEnum (ftAt s.fastSumFacts (slotIn d)).tags
 
 --------------------------------------------------------------------------------
 -- Principals and logins
 --------------------------------------------------------------------------------
 
 principalEntry : (s : CheckedSchema) -> Decl (envOf s) KPrincipal -> PrincipalEntry s.envBase.roster.counts
-principalEntry s p = index (slotIn p) s.principals
+principalEntry s p = ftAt s.fastPrincipals (slotIn p)
 
 ||| What a principal reads: a query, a snapshot, or a relation directly.
 public export
@@ -1876,72 +1959,73 @@ principalReleases s p = map (\(r, k) => (slotDecl r, k)) (principalEntry s p).re
 
 export
 loginPrincipals : (s : CheckedSchema) -> Decl (envOf s) KLogin -> NonEmpty (Decl (envOf s) KPrincipal)
-loginPrincipals s l = neMap slotDecl (index (slotIn l) s.logins).principals
+loginPrincipals s l = neMap slotDecl (ftAt s.fastLogins (slotIn l)).principals
 
 ||| A login role's most connections, as declared.
 export
 loginConnections : (s : CheckedSchema) -> Decl (envOf s) KLogin -> ConnLimit
-loginConnections s l = (index (slotIn l) s.logins).connections
+loginConnections s l = (ftAt s.fastLogins (slotIn l)).connections
 
 ||| A login role's calls' deadline in milliseconds, as declared.
 export
 loginSlaMillis : (s : CheckedSchema) -> Decl (envOf s) KLogin -> PositiveInt
-loginSlaMillis s l = (index (slotIn l) s.logins).slaMillis
+loginSlaMillis s l = (ftAt s.fastLogins (slotIn l)).slaMillis
 
 ||| The principals whose reads a psql login holds.
 export
 psqlLoginPrincipals : (s : CheckedSchema) -> Decl (envOf s) KPsqlLogin -> NonEmpty (Decl (envOf s) KPrincipal)
-psqlLoginPrincipals s p = neMap slotDecl (index (slotIn p) s.psqlLogins).principals
+psqlLoginPrincipals s p = neMap slotDecl (ftAt s.fastPsqlLogins (slotIn p)).principals
 
 ||| A psql login's most connections, as declared: its role's CONNECTION LIMIT.
 export
 psqlLoginConnections : (s : CheckedSchema) -> Decl (envOf s) KPsqlLogin -> ConnLimit
-psqlLoginConnections s p = (index (slotIn p) s.psqlLogins).connections
+psqlLoginConnections s p = (ftAt s.fastPsqlLogins (slotIn p)).connections
 
 ||| A psql login's statement timeout in milliseconds, as declared: its role's `statement_timeout`.
 export
 psqlLoginStatementTimeoutMillis : (s : CheckedSchema) -> Decl (envOf s) KPsqlLogin -> PositiveInt
-psqlLoginStatementTimeoutMillis s p = (index (slotIn p) s.psqlLogins).statementTimeoutMillis
+psqlLoginStatementTimeoutMillis s p = (ftAt s.fastPsqlLogins (slotIn p)).statementTimeoutMillis
 
 ||| The declared query a watch re-reads.
 export
 watchQuery : (s : CheckedSchema) -> Decl (envOf s) KWatch -> Decl (envOf s) KQuery
-watchQuery s w = slotDecl (index (slotIn w) s.watches).query
+watchQuery s w = slotDecl (ftAt s.fastWatches (slotIn w)).query
 
 ||| How often a watch's query is re-read at most: a positive count of milliseconds.
 export
 watchFreshnessMillis : (s : CheckedSchema) -> Decl (envOf s) KWatch -> (n : Nat ** IsSucc n)
-watchFreshnessMillis s w = let e = index (slotIn w) s.watches in (S e.millisLess ** ItIsSucc)
+watchFreshnessMillis s w = let e = ftAt s.fastWatches (slotIn w) in (S e.millisLess ** ItIsSucc)
 
 ||| The relation a publication projects: one this installation holds (an import is republished by no one).
 export
 publicationRelation : (s : CheckedSchema) -> Decl (envOf s) KPublication -> Decl (envOf s) KRelation
-publicationRelation s p = slotDecl (index (slotIn p) s.publications).relation
+publicationRelation s p = slotDecl (ftAt s.fastPublications (slotIn p)).relation
 
 ||| The columns a publication projects, in its relation's heading order.
 export
 publicationColumns : (s : CheckedSchema) -> (p : Decl (envOf s) KPublication) -> NonEmpty (Column s (publicationRelation s p))
-publicationColumns s p = columnsFrom (slotDecl (index (slotIn p) s.publications).relation) (index (slotIn p) s.publications).projected
+publicationColumns s p =
+  neMap (colOfIndex s (ftAt s.fastPublications (slotIn p)).relation) (ftAt s.fastPublications (slotIn p)).projected
 
 ||| Every key of its relation a publication projects whole, each in the key's order, the primary first when projected.
 export
 publicationKeys : (s : CheckedSchema) -> (p : Decl (envOf s) KPublication) -> NonEmpty (NonEmpty (Column s (publicationRelation s p)))
 publicationKeys s p =
-  neMap (columnsFrom (publicationRelation s p) .
-         neMap (atSlot (neToList (index (slotIn p) s.publications).projected))) (index (slotIn p) s.publications).keys
+  neMap (neMap (colOfIndex s (ftAt s.fastPublications (slotIn p)).relation . atSlot (neToList (ftAt s.fastPublications (slotIn p)).projected)))
+    (ftAt s.fastPublications (slotIn p)).keys
 
 ||| The very key positions hashed by the checker, in this publication's heading.
 export
 publicationRef : (s : CheckedSchema) -> Decl (envOf s) KPublication -> (hd : (Heading (rosterOf (envOf s))) ** RelRef hd)
 publicationRef s p =
-  let e = index (slotIn p) s.publications
+  let e = ftAt s.fastPublications (slotIn p)
       hd = MkHeading (map (atSlot (index e.relation s.relations).heading.attributes) (neToList e.projected)) e.ordered in
   (hd ** MkRelRef (declName (envOf s) p) hd (neMap (neMap finToNat) e.keys) [])
 
 ||| A publication's recipients: each an installation's root and one of its principals, never this installation.
 export
 publicationRecipients : (s : CheckedSchema) -> Decl (envOf s) KPublication -> NonEmpty (RootName, IdentName)
-publicationRecipients s p = (index (slotIn p) s.publications).recipients
+publicationRecipients s p = (ftAt s.fastPublications (slotIn p)).recipients
 
 -- The shape a column takes a declared domain at.
 data PinShape = PinRefinement | PinRange | PinEnum | PinSet | PinSum
@@ -1961,17 +2045,17 @@ shapedPin shape d = jsonDigest (digestDomain "grizzle.column-type.v1" Refl) (JAr
 ||| its spelling's.
 export
 typePin : (s : CheckedSchema) -> ScalarTy (rosterOf (envOf s)) -> Digest
-typePin s (TyRefinement d) = shapedPin PinRefinement (index d.slotIx s.domainPins.refinementPins)
-typePin s (TyRange (RangeRefined d _ _)) = shapedPin PinRange (index d.slotIx s.domainPins.refinementPins)
-typePin s (TyEnum d) = shapedPin PinEnum (index d.slotIx s.domainPins.enumerationPins)
-typePin s (TySet d) = shapedPin PinSet (index d.slotIx s.domainPins.enumerationPins)
-typePin s (TySum d) = shapedPin PinSum (index d.slotIx s.domainPins.sumPins)
+typePin s (TyRefinement d) = shapedPin PinRefinement (ftAt s.fastRefinementPins d.slotIx)
+typePin s (TyRange (RangeRefined d _ _)) = shapedPin PinRange (ftAt s.fastRefinementPins d.slotIx)
+typePin s (TyEnum d) = shapedPin PinEnum (ftAt s.fastEnumerationPins d.slotIx)
+typePin s (TySet d) = shapedPin PinSet (ftAt s.fastEnumerationPins d.slotIx)
+typePin s (TySum d) = shapedPin PinSum (ftAt s.fastSumPins d.slotIx)
 typePin s t = builtinPin (spellTy (envOf s) t)
 
 ||| The digest of a publication's definition (Check.Schema.Publication.publicationDigest).
 export
 publicationDefinition : (s : CheckedSchema) -> Decl (envOf s) KPublication -> Digest
-publicationDefinition s p = (index (slotIn p) s.publications).digest
+publicationDefinition s p = (ftAt s.fastPublications (slotIn p)).digest
 
 --------------------------------------------------------------------------------
 -- The admission token: the raw nodes the later check passes read, once
@@ -1991,6 +2075,12 @@ record Admission (s : CheckedSchema) where
   endpointNodes : Vect s.envBase.roster.counts.nEndpoints (JsonPath, EndpointDesc)
   functionNodes : Vect s.envBase.roster.counts.nFunctions (JsonPath, FnDesc)
   principalNodes : Vect s.envBase.roster.counts.nPrincipals (JsonPath, PrincipalDesc)
+  fastQueryNodes : FastTable queryNodes
+  fastUpdateNodes : FastTable updateNodes
+  fastSnapshotNodes : FastTable snapshotNodes
+  fastEndpointNodes : FastTable endpointNodes
+  fastFunctionNodes : FastTable functionNodes
+  fastPrincipalNodes : FastTable principalNodes
   policies : List (JsonPath, PolicyDesc)
 
 ||| The name table the admission passes resolve the description's names by.
@@ -2000,28 +2090,28 @@ admissionNames a = a.names
 
 export
 queryNode : Admission s -> Decl (envOf s) KQuery -> (JsonPath, QueryDesc)
-queryNode a q = index (slotIn q) a.queryNodes
+queryNode a q = ftAt a.fastQueryNodes (slotIn q)
 
 export
 updateNode : Admission s -> Decl (envOf s) KUpdate -> (JsonPath, UpdateProgramDesc)
-updateNode a u = index (slotIn u) a.updateNodes
+updateNode a u = ftAt a.fastUpdateNodes (slotIn u)
 
 export
 snapshotNode : Admission s -> Decl (envOf s) KSnapshot -> (JsonPath, SnapshotDesc)
-snapshotNode a n = index (slotIn n) a.snapshotNodes
+snapshotNode a n = ftAt a.fastSnapshotNodes (slotIn n)
 
 export
 endpointNode : Admission s -> Decl (envOf s) KEndpoint -> (JsonPath, EndpointDesc)
-endpointNode a e = index (slotIn e) a.endpointNodes
+endpointNode a e = ftAt a.fastEndpointNodes (slotIn e)
 
 export
 functionNode : Admission s -> Decl (envOf s) KFunction -> (JsonPath, FnDesc)
-functionNode a f = index (slotIn f) a.functionNodes
+functionNode a f = ftAt a.fastFunctionNodes (slotIn f)
 
 ||| A principal's node: its scope rules and opened layers are read from it, at admission alone.
 export
 principalNode : Admission s -> Decl (envOf s) KPrincipal -> (JsonPath, PrincipalDesc)
-principalNode a p = index (slotIn p) a.principalNodes
+principalNode a p = ftAt a.fastPrincipalNodes (slotIn p)
 
 export
 policyNodes : Admission s -> List (JsonPath, PolicyDesc)
@@ -2454,7 +2544,7 @@ record TypeNames (0 r : Roster) where
 typeNamesFor : (ro : Roster) -> KindTables ro.counts Named -> Declarations -> List RefinementDesc -> List SumTypeDesc
             -> List (Layered EnumerationDesc) -> (0 _ : Pg19Assumed) -> TypeNames ro
 typeNamesFor ro names ds refs sums enums pg =
-  MkTypeNames ds refs sums enums (spellerOf (MkRosterNames ro names)) (\k, i => mapOutcome MkSlot (finOf (countOf ro.counts k) i))
+  MkTypeNames ds refs sums enums (spellerOf (rosterNamesOf ro names)) (\k, i => mapOutcome MkSlot (finOf (countOf ro.counts k) i))
     (rangeRefined ro) (refinementRangeOf ro) pg
 
 
@@ -2944,66 +3034,88 @@ claimsEntryOf tn (MkLayered layer p d lname) =
 -- The typer's resolver at check time, over the descriptions' types: every name it resolves is one the header declared.
 checkResolver : TypeNames r -> List (Layered LockGroupDesc) -> List (Layered SumTypeDesc) -> List (Layered FnDesc) -> List (Layered RelationDesc)
              -> (TypeResolver r)
-checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function constant (declaredNameIn tn.declared) tn.spell layout ranged
+checkResolver tn groups sums fns rels =
+  let refByName = foldl (\m, r => insertWithMap (\_, old => old) r.name r m) emptyMap tn.refinements
+      shapes = buildShapes refByName
+      handles = buildHandles
+      entries = buildEntries refByName
+      fnTbl = buildFns
+      constTbl = buildConsts
+      lay = MkSumLayout (length sums) (\sl => lookupMap (tn.spell.slotName sl) shapes) (\sl => lookupMap (tn.spell.slotName sl) handles) in
+  MkTypeResolver scalar (\u => case mkName u.userNameText of { IsName nm => lookupMap nm entries; EmptyName => Missing }) (function fnTbl)
+    (\n => lookupOr Undeclared (lookupMap n constTbl)) (declaredNameIn tn.declared) tn.spell lay ranged
   where
     -- a refinement's range, where the roster ranges it over a base
     ranged : Slot r KRefinement -> Lookup (RangeTy r)
     ranged d = case tn.refinementRange d of
       RangesOver b => tn.refinedRange d b
       NotRangeable => Missing
+
     -- Each sum's cell layout: its tags enumeration and every arm in that enumeration's order, each its handle and its
     -- fields at their base types (a refinement's base), as the arm's composite stores them; and each enumeration's
     -- declared handles (none of an uninhabited one, which has no image).
-    layout : SumLayout r
-    layout = MkSumLayout (length sums) shapeOf handlesOf
+    atBase : TotalMap Name RefinementDesc -> AttributeDesc -> Lookup (ScalarTy r)
+    atBase refByName a = case typeOf tn [] a.type of
+      Done t => case t.ty of
+        TyRefinement q => case mkName (tn.spell.slotName q).name.userNameText of
+          IsName nm => case lookupMap nm refByName of
+            Found rd => case typeOf tn [] rd.base of
+              Done b => Found b.ty
+              _ => Missing
+            Missing => Missing
+          EmptyName => Missing
+        other => Found other
+      _ => Missing
+
+    fieldsOf : TotalMap Name RefinementDesc -> List AttributeDesc -> Lookup (List (ScalarTy r))
+    fieldsOf _ [] = Found []
+    fieldsOf refByName (a :: as) = case (atBase refByName a, fieldsOf refByName as) of
+      (Found t, Found ts) => Found (t :: ts)
+      _ => Missing
+
+    armOf : TotalMap Name RefinementDesc -> List SumArmDesc -> Name -> Lookup (Name, List (ScalarTy r))
+    armOf refByName arms l = case findFirst (\a => a.tag.text == l.text) arms of
+      Found a => mapLookup (\fs => (l, fs)) (fieldsOf refByName a.attributes)
+      Missing => Missing
+
+    armsOf : TotalMap Name RefinementDesc -> List SumArmDesc -> List Name -> Lookup (List (Name, List (ScalarTy r)))
+    armsOf _ _ [] = Found []
+    armsOf refByName arms (l :: ls) = case (armOf refByName arms l, armsOf refByName arms ls) of
+      (Found a, Found rest) => Found (a :: rest)
+      _ => Missing
+
+    enumSlot : Nat -> Lookup (Slot r KEnum)
+    enumSlot i = case tn.slotAt KEnum i of
+      Done s => Found s
+      _ => Missing
+
+    buildShapes : TotalMap Name RefinementDesc -> TotalMap QualName (SumShape r)
+    buildShapes refByName = foldl addShape emptyMap sums
       where
-        atBase : AttributeDesc -> Lookup (ScalarTy r)
-        atBase a = case typeOf tn [] a.type of
-          Done t => case t.ty of
-            TyRefinement q => case refinementNamed (tn.spell.slotName q).name.userNameText tn.refinements of
-              Found rd => case typeOf tn [] rd.base of
-                Done b => Found b.ty
-                _ => Missing
-              Missing => Missing
-            other => Found other
-          _ => Missing
-        fieldsOf : List AttributeDesc -> Lookup (List (ScalarTy r))
-        fieldsOf [] = Found []
-        fieldsOf (a :: as) = case (atBase a, fieldsOf as) of
-          (Found t, Found ts) => Found (t :: ts)
-          _ => Missing
-        armOf : List SumArmDesc -> Name -> Lookup (Name, List (ScalarTy r))
-        armOf arms l = case findFirst (\a => a.tag.text == l.text) arms of
-          Found a => mapLookup (\fs => (l, fs)) (fieldsOf a.attributes)
-          Missing => Missing
-        armsOf : List SumArmDesc -> List Name -> Lookup (List (Name, List (ScalarTy r)))
-        armsOf _ [] = Found []
-        armsOf arms (l :: ls) = case (armOf arms l, armsOf arms ls) of
-          (Found a, Found rest) => Found (a :: rest)
-          _ => Missing
-        enumSlot : Nat -> Lookup (Slot r KEnum)
-        enumSlot i = case tn.slotAt KEnum i of
-          Done s => Found s
-          _ => Missing
-        shapeOf : Slot r KSum -> Lookup (SumShape r)
-        shapeOf sl =
-          let q = tn.spell.slotName sl in
-          case findFirst (\x => andB (x.lLayer == q.schema) (x.lName == q.name)) sums of
-            Found x => case (lookupKind DeclEnumeration x.lDesc.tags.text tn.declared, tagsEnumOf tn x.lDesc.tags) of
-              (Found d, Found (_, l :: ls, _)) => case (enumSlot d.dSlot, armOf (neToList x.lDesc.arms) l, armsOf (neToList x.lDesc.arms) ls) of
-                (Found ts, Found a, Found as) => Found (MkSumShape ts (MkNonEmpty a as))
-                _ => Missing
-              _ => Missing
-            Missing => Missing
-        handlesOf : Slot r KEnum -> Lookup (NonEmpty Name)
-        handlesOf sl =
-          let q = tn.spell.slotName sl in
-          case findFirst (\x => andB (x.lLayer == q.schema) (x.lName == q.name)) tn.enumerations of
-            Found x => case x.lDesc.values of
-              ValuesOrdered (v :: vs) => Found (MkNonEmpty v vs)
-              ValuesUnordered (v :: vs) => Found (MkNonEmpty v vs)
-              _ => Missing
-            Missing => Missing
+        addShape : TotalMap QualName (SumShape r) -> Layered SumTypeDesc -> TotalMap QualName (SumShape r)
+        addShape m x =
+          let q = lQual x in
+          case lookupMap q m of
+            Found _ => m
+            Missing => case (lookupKind DeclEnumeration x.lDesc.tags.text tn.declared, tagsEnumOf tn x.lDesc.tags) of
+              (Found d, Found (_, l :: ls, _)) => case (enumSlot d.dSlot, armOf refByName (neToList x.lDesc.arms) l, armsOf refByName (neToList x.lDesc.arms) ls) of
+                (Found ts, Found a, Found as) => insertMap q (MkSumShape ts (MkNonEmpty a as)) m
+                _ => m
+              _ => m
+
+    buildHandles : TotalMap QualName (NonEmpty Name)
+    buildHandles = foldl addHandles emptyMap tn.enumerations
+      where
+        addHandles : TotalMap QualName (NonEmpty Name) -> Layered EnumerationDesc -> TotalMap QualName (NonEmpty Name)
+        addHandles m x =
+          let q = lQual x in
+          case lookupMap q m of
+            Found _ => m
+            Missing => case x.lDesc.values of
+              ValuesOrdered (v :: vs) => insertMap q (MkNonEmpty v vs) m
+              ValuesUnordered (v :: vs) => insertMap q (MkNonEmpty v vs) m
+              _ => m
+
     -- a refinement an erasable group names its identity reads at no base (Typing's Widening)
     widening : Name -> SchemaName -> Widening
     widening n layer = case findFirst (\l => case l.lDesc.retention of
@@ -3028,58 +3140,78 @@ checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function con
     typedAttrs : List AttributeDesc -> Lookup (List (String, (ScalarTy r)))
     typedAttrs = typedAttrsWith scalar
 
-    entry : UserName -> Lookup (TypeEntry r)
-    entry u = let n = u.userNameText in case lookupKind DeclRefinement n tn.declared of
-      Found d => case refinementNamed n tn.refinements of
-        Found r => case typeOf tn [] r.base of
-          Done b => mapLookup (\sl => RefinementType sl (baseIdentity r.base) b.ty (widening r.name d.dLayer) (refinedFactsOf b r.check)) (slotL KRefinement d.dSlot)
-          _ => Missing
-        Missing => Missing
-      Missing => case lookupKind DeclEnumeration n tn.declared of
-        Found d => case indexList d.dSlot tn.enumerations of
-          Found _ => mapLookup EnumType (slotL KEnum d.dSlot)
-          Missing => Missing
-        Missing => case findFirst (\x => x.lDesc.name.text == n) sums of
-          Found x => case (lookupKind DeclSum n tn.declared, lookupKind DeclEnumeration x.lDesc.tags.text tn.declared) of
-            (Found sd, Found td) => case (slotL KSum sd.dSlot, slotL KEnum td.dSlot) of
-              (Found ss, Found ts) => mapLookup (SumType ss (TyEnum ts) . neToList) (sumArmsWith scalar x.lDesc)
-              _ => Missing
-            _ => Missing
-          Missing => Missing
+    buildEntries : TotalMap Name RefinementDesc -> TotalMap Name (TypeEntry r)
+    buildEntries refByName =
+      let withSums = foldl addSum emptyMap sums
+          withEnums = foldl addEnum withSums tn.enumerations in
+      foldl addRef withEnums tn.refinements
+      where
+        addSum : TotalMap Name (TypeEntry r) -> Layered SumTypeDesc -> TotalMap Name (TypeEntry r)
+        addSum m x =
+          let nm = x.lDesc.name in
+          case lookupMap nm m of
+            Found _ => m
+            Missing => case (lookupKind DeclSum nm.text tn.declared, lookupKind DeclEnumeration x.lDesc.tags.text tn.declared) of
+              (Found sd, Found td) => case (slotL KSum sd.dSlot, slotL KEnum td.dSlot) of
+                (Found ss, Found ts) => case sumArmsWith scalar x.lDesc of
+                  Found arms => insertMap nm (SumType ss (TyEnum ts) (neToList arms)) m
+                  Missing => m
+                _ => m
+              _ => m
+        addEnum : TotalMap Name (TypeEntry r) -> Layered EnumerationDesc -> TotalMap Name (TypeEntry r)
+        addEnum m x =
+          let nm = x.lDesc.name in
+          case lookupKind DeclEnumeration nm.text tn.declared of
+            Found d => case indexList d.dSlot tn.enumerations of
+              Found _ => case slotL KEnum d.dSlot of
+                Found sl => insertMap nm (EnumType sl) m
+                Missing => m
+              Missing => m
+            Missing => m
+        addRef : TotalMap Name (TypeEntry r) -> RefinementDesc -> TotalMap Name (TypeEntry r)
+        addRef m rd =
+          let nm = rd.name in
+          case lookupKind DeclRefinement nm.text tn.declared of
+            Found d => case lookupMap nm refByName of
+              Found r => case typeOf tn [] r.base of
+                Done b => case slotL KRefinement d.dSlot of
+                  Found sl => insertMap nm (RefinementType sl (baseIdentity r.base) b.ty (widening r.name d.dLayer) (refinedFactsOf b r.check)) m
+                  Missing => m
+                _ => m
+              Missing => m
+            Missing => m
 
-    function : String -> Lookup (FunctionSig r)
-    function n = case findFirst (\x => x.lDesc.name.text == n) fns of
-      Missing => Missing
-      Found x => case typedAttrs x.lDesc.args of
-        Missing => Missing
-        Found args => case x.lDesc.returns of
-          ReturnsScalar t => case scalar t of
-            Done ty => Found (MkFunctionSig args (ReturnsScalarTy ty))
-            _ => Missing
-          ReturnsRelation hd _ => case typedAttrs (neToList hd) of
-            Found as => case mapLookup (.attrs) (attributesNamed as) of
-              Found named => case mkHeading named of
-                HeadingOk h _ => Found (MkFunctionSig args (ReturnsRows h))
-                AttributeTwice _ => Missing
-              Missing => Missing
-            Missing => Missing
+    function : TotalMap Name (FunctionSig r) -> String -> Lookup (FunctionSig r)
+    function tbl n = case mkName n of
+      IsName nm => lookupMap nm tbl
+      EmptyName => Missing
+
+    buildFns : TotalMap Name (FunctionSig r)
+    buildFns = foldl addFn emptyMap fns
+      where
+        addFn : TotalMap Name (FunctionSig r) -> Layered FnDesc -> TotalMap Name (FunctionSig r)
+        addFn m x =
+          let nm = x.lDesc.name in
+          case lookupMap nm m of
+            Found _ => m
+            Missing => case typedAttrs x.lDesc.args of
+              Missing => m
+              Found args => case x.lDesc.returns of
+                ReturnsScalar t => case scalar t of
+                  Done ty => insertMap nm (MkFunctionSig args (ReturnsScalarTy ty)) m
+                  _ => m
+                ReturnsRelation hd _ => case typedAttrs (neToList hd) of
+                  Found as => case mapLookup (.attrs) (attributesNamed as) of
+                    Found named => case mkHeading named of
+                      HeadingOk h _ => insertMap nm (MkFunctionSig args (ReturnsRows h)) m
+                      AttributeTwice _ => m
+                    Missing => m
+                  Missing => m
 
     -- a constant: a derived relation of a values body, its heading typed, its key the heading's slots, its tuples
     -- literal rows of the heading
-    constant : Name -> (ConstantOf r)
-    constant n = case findFirst (\x => x.lDesc.name.text == n.text) rels of
-      Missing => Undeclared
-      Found x => let q = lQual x in case x.lDesc.definition of
-        DefinitionDerived _ _ (RelValues hd _ tuples) _ => case typedAttrs (neToList hd) of
-          Found as => case mapLookup (.attrs) (attributesNamed as) of
-            Found named => case mkHeading named of
-              HeadingOk h _ => case (slotsOf h (definedKey x.lDesc), rowsOf (attributes h) (map vectList tuples)) of
-                (Found ks, Found rows) => IsConstant (MkConstantEntry q h ks rows)
-                _ => NotConstant q
-              AttributeTwice _ => NotConstant q
-            Missing => NotConstant q
-          Missing => NotConstant q
-        _ => NotConstant q
+    buildConsts : TotalMap Name (ConstantOf r)
+    buildConsts = foldl addConst emptyMap rels
       where
         rowsOf : (fs : List (Attribute r)) -> List (List ValueDesc) -> Lookup (List (LitRow fs))
         rowsOf _ [] = Found []
@@ -3096,6 +3228,25 @@ checkResolver tn groups sums fns rels = MkTypeResolver scalar entry function con
             rest (y :: ys) = case (slotNamed (attributes h) y, rest ys) of
               (Found j, Found js) => Found (j :: js)
               _ => Missing
+        addConst : TotalMap Name (ConstantOf r) -> Layered RelationDesc -> TotalMap Name (ConstantOf r)
+        addConst m x =
+          let nm = x.lDesc.name in
+          case lookupMap nm m of
+            Found _ => m
+            Missing =>
+              let q = lQual x
+                  entry = case x.lDesc.definition of
+                    DefinitionDerived _ _ (RelValues hd _ tuples) _ => case typedAttrs (neToList hd) of
+                      Found as => case mapLookup (.attrs) (attributesNamed as) of
+                        Found named => case mkHeading named of
+                          HeadingOk h _ => case (slotsOf h (definedKey x.lDesc), rowsOf (attributes h) (map vectList tuples)) of
+                            (Found ks, Found rows) => IsConstant (MkConstantEntry q h ks rows)
+                            _ => NotConstant q
+                          AttributeTwice _ => NotConstant q
+                        Missing => NotConstant q
+                      Missing => NotConstant q
+                    _ => NotConstant q in
+              insertMap nm entry m
 
 -- A relation's keys as heading positions, primary first: its primary key, then each key its layer declares on it.
 keysAt : (Heading r) -> NonEmpty Name -> List ConstraintDesc -> Name -> Lookup (NonEmpty (NonEmpty Nat))
@@ -4604,7 +4755,7 @@ referencesOnto : (rels : Vect h.roster.counts.nRelations (RelEntry h)) -> List (
 referencesOnto rels natives i = concatMap onto natives
   where
     onto : NativeAt h rels -> List (Fin h.roster.counts.nConstraints, NonEmpty (Fin (Arity (index i rels).heading)))
-    onto (MkNativeAt k _ p pairs unique) = case decEq p i of
+    onto (MkNativeAt k _ p pairs unique) = case decEqFin p i of
       No _ => []
       Yes prf =>
         let side = replace {p = \x => NonEmpty (Fin (Arity (index x rels).heading))} prf (neMap parentOf pairs) in
@@ -5264,6 +5415,18 @@ assemble pg h facts checks sumFacts res ds rels decided groups principals logins
     indexByName {m} xs =
       foldl (\acc, (i, n) => insertWithMap (\_, old => old) n.namedName i acc) emptyMap (toList (zip (allFinsLinear m) xs))
 
+    emptyRelsOf : List QualName
+    emptyRelsOf = concatMap one (toList (zip (allFinsLinear h.roster.counts.nRelations) rels))
+      where
+        isEmptyTy : ScalarTy h.roster -> Bool
+        isEmptyTy (TyEnum d) = (ftAt h.fastEnums d.slotIx).labelCount == 0
+        isEmptyTy _ = False
+        one : (Fin h.roster.counts.nRelations, RelEntry h) -> List QualName
+        one (ri, re) =
+          if any (\a => isEmptyTy (attributeTy a)) (attributes re.heading)
+            then [(ftAt h.fastNames.fastRelations ri).namedName]
+            else []
+
     withUniques : List (NativeAt h rels) -> PerRel h rels -> Outcome CheckedSchema
     withUniques natives us =
       andThen (andThen (constraintEntries h res rels us ds decided natives) (vectOfLength h.roster.counts.nConstraints)) (\cs =>
@@ -5273,8 +5436,63 @@ assemble pg h facts checks sumFacts res ds rels decided groups principals logins
       andThen (vectOfLength h.roster.counts.nPsqlLogins psqls) (\qs =>
       andThen (vectOfLength h.roster.counts.nWatches watched) (\ws =>
       andThen (vectOfLength h.roster.counts.nPublications pubs) (\pv =>
-        Done (MkCheckedSchema h facts checks sumFacts rels (map relSigOf rels) Refl us cs gs ps ls qs ws pv pins exported res refs
-                (indexByName h.names.relations) (indexByName h.names.refinements) (indexByName h.names.constraints) pg))))))))
+        let addTo : Nat -> Fin h.roster.counts.nConstraints -> TotalMap Nat (List (Fin h.roster.counts.nConstraints))
+                 -> TotalMap Nat (List (Fin h.roster.counts.nConstraints))
+            addTo r k m = insertWithMap (\new, old => new ++ old) r [k] m
+            stepC : ( TotalMap Nat (List (Fin h.roster.counts.nConstraints))
+                    , TotalMap Nat (List (Fin h.roster.counts.nConstraints))
+                    , List (Fin h.roster.counts.nConstraints)
+                    , List (Fin h.roster.counts.nConstraints)
+                    , List (Fin h.roster.counts.nConstraints)
+                    , List (Fin h.roster.counts.nConstraints)
+                    , List (Fin h.roster.counts.nConstraints)
+                    , TotalMap Nat ()
+                    , TotalMap Nat (List (Fin h.roster.counts.nConstraints))
+                    , TotalMap Nat (List (Fin h.roster.counts.nConstraints)) )
+                 -> (Fin h.roster.counts.nConstraints, ConstraintEntry h rels us)
+                 -> ( TotalMap Nat (List (Fin h.roster.counts.nConstraints))
+                    , TotalMap Nat (List (Fin h.roster.counts.nConstraints))
+                    , List (Fin h.roster.counts.nConstraints)
+                    , List (Fin h.roster.counts.nConstraints)
+                    , List (Fin h.roster.counts.nConstraints)
+                    , List (Fin h.roster.counts.nConstraints)
+                    , List (Fin h.roster.counts.nConstraints)
+                    , TotalMap Nat ()
+                    , TotalMap Nat (List (Fin h.roster.counts.nConstraints))
+                    , TotalMap Nat (List (Fin h.roster.counts.nConstraints)) )
+            stepC (pu, tu, sq, fl, hr, ir, pr, fw, iout, iin) (k, ce) = case ce.role of
+              RPartialKey r _ _ => (addTo (finToNat r) k pu, tu, sq, fl, hr, ir, pr, fw, iout, iin)
+              RTuple r _ _ => (pu, addTo (finToNat r) k tu, sq, fl, hr, ir, pr, fw, iout, iin)
+              RSequence m o _ _ _ _ _ => (pu, tu, k :: sq, fl, hr, ir, pr, fw, addTo (finToNat m) k iout, addTo (finToNat o) k iin)
+              RFold _ _ _ _ _ _ _ _ _ _ => (pu, tu, sq, k :: fl, hr, ir, pr, fw, iout, iin)
+              RHierarchy r _ _ _ _ _ _ _ _ =>
+                (addTo (finToNat r) k pu, addTo (finToNat r) k tu, sq, fl, k :: hr, ir, pr, fw, addTo (finToNat r) k iout, addTo (finToNat r) k iin)
+              RImportReference _ _ _ => (pu, tu, sq, fl, hr, k :: ir, pr, fw, iout, iin)
+              RPeriodReference _ _ _ _ => (pu, tu, sq, fl, hr, ir, k :: pr, fw, iout, iin)
+              RFirstWriter r => (pu, tu, sq, fl, hr, ir, pr, insertMap (finToNat r) () fw, iout, iin)
+              RInclusion (RNative c p _ _ _) => (pu, tu, sq, fl, hr, ir, pr, fw, addTo (finToNat c) k iout, addTo (finToNat p) k iin)
+              RInclusion (RSetWise c p _) => (pu, tu, sq, fl, hr, ir, pr, fw, addTo (finToNat c) k iout, addTo (finToNat p) k iin)
+              RKey _ _ _ => (pu, tu, sq, fl, hr, ir, pr, fw, iout, iin)
+              ROverlapKey _ _ => (pu, tu, sq, fl, hr, ir, pr, fw, iout, iin)
+              RAccumulatedTuple _ _ _ => (pu, tu, sq, fl, hr, ir, pr, fw, iout, iin)
+              RDenseSequence _ _ => (pu, tu, sq, fl, hr, ir, pr, fw, iout, iin)
+              RProvedTuple _ => (pu, tu, sq, fl, hr, ir, pr, fw, iout, iin)
+              RProbedTuple _ _ => (pu, tu, sq, fl, hr, ir, pr, fw, iout, iin)
+              RProvedDenial => (pu, tu, sq, fl, hr, ir, pr, fw, iout, iin)
+              RDenial _ _ _ _ => (pu, tu, sq, fl, hr, ir, pr, fw, iout, iin) in
+        case foldl stepC (emptyMap, emptyMap, [], [], [], [], [], emptyMap, emptyMap, emptyMap)
+               (toList (zip (allFinsLinear h.roster.counts.nConstraints) cs)) of
+          (pu, tu, sq, fl, hr, ir, pr, fw, iout, iin) =>
+            let build : (sigs : Vect h.roster.counts.nRelations (RelSig h.roster)) -> (0 _ : sigs = map (relSigOf {h}) rels) -> CheckedSchema
+                build sigs sigEq =
+                  MkCheckedSchema h facts checks sumFacts rels sigs sigEq us cs gs ps ls qs ws pv pins exported res refs
+                    (indexByName h.names.relations) (indexByName h.names.refinements) (indexByName h.names.constraints)
+                    (fastTable rels) (fastTable sigs) (fastTable cs) (fastTable gs) (fastTable facts) (fastTable sumFacts)
+                    (fastTable ps) (fastTable ls) (fastTable qs) (fastTable ws) (fastTable pv)
+                    (fastTable pins.refinementPins) (fastTable pins.enumerationPins) (fastTable pins.sumPins)
+                    emptyRelsOf (mapValues reverse pu) (mapValues reverse tu) (reverse sq) (reverse fl) (reverse hr)
+                    (reverse ir) (reverse pr) fw (mapValues reverse iout) (mapValues reverse iin) pg in
+            Done (build (map relSigOf rels) Refl))))))))
 
 -- The admission token's nodes.
 admissionOf : (s : CheckedSchema) -> NameTable (envOf s) -> List (Layered QueryDesc) -> List (Layered UpdateProgramDesc) -> List (Layered SnapshotDesc)
@@ -5285,7 +5503,8 @@ admissionOf s nt qs us ss es fs ps pol =
   andThen (vectOfLength s.envBase.roster.counts.nSnapshots (map (\x => (x.lPath, x.lDesc)) ss)) (\sv =>
   andThen (vectOfLength s.envBase.roster.counts.nEndpoints (map (\x => (x.lPath, x.lDesc)) es)) (\ev =>
   andThen (vectOfLength s.envBase.roster.counts.nFunctions (map (\x => (x.lPath, x.lDesc)) fs)) (\fv =>
-  mapOutcome (\pv => MkAdmission nt qv uv sv ev fv pv pol) (vectOfLength s.envBase.roster.counts.nPrincipals (map (\x => (x.lPath, x.lDesc)) ps)))))))
+  mapOutcome (\pv => MkAdmission nt qv uv sv ev fv pv (fastTable qv) (fastTable uv) (fastTable sv) (fastTable ev) (fastTable fv) (fastTable pv) pol)
+    (vectOfLength s.envBase.roster.counts.nPrincipals (map (\x => (x.lPath, x.lDesc)) ps)))))))
 
 ||| Every refusal of the installation's description, each at its node, or its one checked catalogue with the token the
 ||| admission passes read the raw program, endpoint and policy nodes through.
@@ -5361,8 +5580,9 @@ checkSchema pg input =
      andThen (vectOfLength counts.nRefinements (map (\x => refinementEqLeakproofOf refs x.lDesc) lRefs)) (\eqs =>
      andThen (vectOfLength counts.nRefinements (map (\x => refinementOrderFrom refs (map (.lDesc) lEnums) x.lDesc) lRefs)) (\ords =>
      let sc0 = typeNamesFor (MkRoster counts (map DPair.fst parts) arms ranges eqs ords) names ds refs (map (.lDesc) lSums) lEnums pg
-         refinementEntries = map (refinementOf sc0 (checkResolver sc0 lGroups lSums lFns lRels)) lRefs
-         sums = map (sumEntryOf sc0 (checkResolver sc0 lGroups lSums lFns lRels)) lSums
+         res0 = checkResolver sc0 lGroups lSums lFns lRels
+         refinementEntries = map (refinementOf sc0 res0) lRefs
+         sums = map (sumEntryOf sc0 res0) lSums
          claims = map (claimsEntryOf sc0) lClaims
          fnSigs = map (functionSigOf sc0) lFns
          baseChecked = refusing first <+> refusing (sumCycles lSums) <+> concatMap gathered refinementEntries <+> concatMap gathered sums
@@ -5378,7 +5598,7 @@ checkSchema pg input =
      andThen (vectOfLength counts.nFunctions fs) (\fv =>
      andThen (vectOfLength counts.nClaims cls) (\cv =>
      let (sigs ** checks) = splitRefinements rv
-         MkBaseDecided h facts checks' sfacts = MkBaseDecided (MkEnvBase (MkRoster counts (map DPair.fst parts) arms ranges eqs ords) names bound (labelsOf parts) sigs fv cv sumv) (map (.facts) rv) checks sf
+         MkBaseDecided h facts checks' sfacts = MkBaseDecided (mkEnvBase (MkRoster counts (map DPair.fst parts) arms ranges eqs ords) names bound (labelsOf parts) sigs fv cv sumv) (map (.facts) rv) checks sf
          sc = typeNamesFor h.roster h.names ds refs (map (.lDesc) lSums) lEnums pg
          groups = map (lockGroupOf sc) lGroups
          -- Resolve `TypeInferred` attributes on derived headings before constraints, erasure and publications read them.
@@ -5446,7 +5666,7 @@ checkSchema pg input =
 ||| predicate over the relation's heading.
 export
 tupleConstraints : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> List (Decl (envOf s) KConstraint, TupleCheck (heading (envOf s) r))
-tupleConstraints s r = concatMap one (declarations (envOf s) KConstraint)
+tupleConstraints s r = concatMap (one . slotDecl) (entriesAt (finToNat (slotIn r)) s.tupleByRel)
   where
     one : Decl (envOf s) KConstraint -> List (Decl (envOf s) KConstraint, TupleCheck (heading (envOf s) r))
     one d = case constraintRole s d of
@@ -5528,9 +5748,9 @@ paramScalarTy s nt t = case typeIn s nt [] t of
 ||| Every inclusion into an imported relation's key, in declaration order.
 export
 importReferences : (s : CheckedSchema) -> List (ImportReference s)
-importReferences s = concatMap (\d => case constraintRole s d of
+importReferences s = concatMap (\k => let d = slotDecl k in case constraintRole s d of
   ImportReferenceOf c p ps => [MkImportReference d c p ps]
-  _ => []) (declarations (envOf s) KConstraint)
+  _ => []) s.importRefSlots
 
 ||| Everything a denial constraint's violation query reads, resolved once at the check (none for any other constraint).
 export
@@ -5602,6 +5822,6 @@ lawImportReads s =
 ||| The native PERIOD foreign keys, in declaration order. They establish coverage, never an equality join.
 export
 periodReferences : (s : CheckedSchema) -> List (PeriodReference s)
-periodReferences s = concatMap (\d => case constraintRole s d of
+periodReferences s = concatMap (\k => let d = slotDecl k in case constraintRole s d of
   PeriodReferenceOf c p ps span => [MkPeriodReference d c p ps span]
-  _ => []) (declarations (envOf s) KConstraint)
+  _ => []) s.periodRefSlots

@@ -62,6 +62,63 @@ kindTable t KSnapshot = t.snapshots
 
 
 
+||| One O(log n) balanced lookup table per slotted kind, holding the exact elements of `t`.
+public export
+record FastKindTables {0 c : Counts} {0 a : SlotKind -> Type} (0 t : KindTables c a) where
+  constructor MkFastKindTables
+  fastLayers : FastTable t.layers
+  fastRefinements : FastTable t.refinements
+  fastEnumerations : FastTable t.enumerations
+  fastSums : FastTable t.sums
+  fastRelations : FastTable t.relations
+  fastConstraints : FastTable t.constraints
+  fastLockGroups : FastTable t.lockGroups
+  fastFunctions : FastTable t.functions
+  fastClaims : FastTable t.claims
+  fastQueries : FastTable t.queries
+  fastUpdates : FastTable t.updates
+  fastPrincipals : FastTable t.principals
+  fastLogins : FastTable t.logins
+  fastEndpoints : FastTable t.endpoints
+  fastFlows : FastTable t.flows
+  fastPsqlLogins : FastTable t.psqlLogins
+  fastWatches : FastTable t.watches
+  fastPublications : FastTable t.publications
+  fastSnapshots : FastTable t.snapshots
+
+||| Build O(log n) lookup tables for every kind once.
+export
+fastKindTables : {0 c : Counts} -> {0 a : SlotKind -> Type} -> (t : KindTables c a) -> FastKindTables t
+fastKindTables t =
+  MkFastKindTables (fastTable t.layers) (fastTable t.refinements) (fastTable t.enumerations) (fastTable t.sums)
+    (fastTable t.relations) (fastTable t.constraints) (fastTable t.lockGroups) (fastTable t.functions)
+    (fastTable t.claims) (fastTable t.queries) (fastTable t.updates) (fastTable t.principals)
+    (fastTable t.logins) (fastTable t.endpoints) (fastTable t.flows) (fastTable t.psqlLogins)
+    (fastTable t.watches) (fastTable t.publications) (fastTable t.snapshots)
+
+||| A kind's O(log n) lookup table.
+export
+fastKindTable : {0 c : Counts} -> {0 a : SlotKind -> Type} -> {0 t : KindTables c a} -> FastKindTables t -> (k : SlotKind) -> FastTable (kindTable t k)
+fastKindTable f KLayer = f.fastLayers
+fastKindTable f KRefinement = f.fastRefinements
+fastKindTable f KEnum = f.fastEnumerations
+fastKindTable f KSum = f.fastSums
+fastKindTable f KRelation = f.fastRelations
+fastKindTable f KConstraint = f.fastConstraints
+fastKindTable f KLockGroup = f.fastLockGroups
+fastKindTable f KFunction = f.fastFunctions
+fastKindTable f KClaims = f.fastClaims
+fastKindTable f KQuery = f.fastQueries
+fastKindTable f KUpdate = f.fastUpdates
+fastKindTable f KPrincipal = f.fastPrincipals
+fastKindTable f KLogin = f.fastLogins
+fastKindTable f KEndpoint = f.fastEndpoints
+fastKindTable f KFlow = f.fastFlows
+fastKindTable f KPsqlLogin = f.fastPsqlLogins
+fastKindTable f KWatch = f.fastWatches
+fastKindTable f KPublication = f.fastPublications
+fastKindTable f KSnapshot = f.fastSnapshots
+
 ||| What a declaration name carries beside the name, by whether its kind is an identifier kind (identKind): the proof
 ||| that the name is within PostgreSQL's 63 bytes, or nothing.
 public export
@@ -105,6 +162,14 @@ record RosterNames where
   constructor MkRosterNames
   roster : Roster
   names : KindTables roster.counts Named
+  fastNames : FastKindTables names
+  fastEnums : FastTable roster.enums
+  fastRefOrder : FastTable roster.refinementOrder
+
+||| Build a `RosterNames` with precomputed O(log n) lookup tables.
+public export
+rosterNamesOf : (ro : Roster) -> (names : KindTables ro.counts Named) -> RosterNames
+rosterNamesOf ro names = MkRosterNames ro names (fastKindTables names) (fastTable ro.enums) (fastTable ro.refinementOrder)
 
 ||| What spelling and ordering a type of a roster reads: each slot's qualified name, each enumeration's order and each
 ||| refinement's order (the roster's), the roster erased. Built once from the roster and its names (spellerOf), carried by every printer.
@@ -123,10 +188,10 @@ emptySpell = MkRosterSpell (\d => absurd (noSlot _ d)) (\d => absurd (noSlot KEn
 ||| A roster's speller.
 public export
 spellerOf : (n : RosterNames) -> RosterSpell n.roster
-spellerOf n = MkRosterSpell name (enumOrderOf n.roster) (refinementOrderOf n.roster)
+spellerOf n = MkRosterSpell name (\d => (ftAt n.fastEnums d.slotIx).order) (\d => ftAt n.fastRefOrder d.slotIx)
   where
     name : {k : SlotKind} -> Slot n.roster k -> QualName
-    name d = (index d.slotIx (kindTable n.names k)).namedName
+    name d = (ftAt (fastKindTable n.fastNames k) d.slotIx).namedName
 
 ||| A range's spelling: a built-in base, or a refinement by its declaration's name.
 public export
