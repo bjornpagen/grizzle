@@ -525,8 +525,8 @@ export
 firstAttempt : ExprDesc -> ExprDesc -> ExprDesc
 firstAttempt root task = ExprCompute FnFramedSha256 [root, task]
 
-relations : FlowNames -> List RelationDesc
-relations ns =
+relations : FlowNames -> (hasGroups : Bool) -> List RelationDesc
+relations ns hasGroups =
   let task0 : (c : DenCol) -> {auto 0 ok : HasCol (Fixed RTask) c} -> ExprDesc
       task0 = attrOf (Fixed RTask) (safeNat 0)
       requeue0 : (c : DenCol) -> {auto 0 ok : HasCol (Fixed RRequeue) c} -> ExprDesc
@@ -534,7 +534,14 @@ relations ns =
       enum : {0 s : RelShape} -> DenEnumeration -> ColSpec s
       enum e = Caller (TypeEnum (ns.enumeration e) SubsetEvery)
       sha : {0 s : RelShape} -> ColSpec s
-      sha = Caller sha256 in
+      sha = Caller sha256
+      childPending : List (RuleOf (Fixed RPending))
+      childPending = if hasGroups
+        then [rule [MkAtom (SourceRelation (ns.relation RGroup)) []]
+               [ ExprCompare CompareNe (attrOf (Fixed RGroup) (safeNat 0) ColGroup) (attrOf (Fixed RGroup) (safeNat 0) ColParent)
+               , absent ns RResult [Bind ColRoot (attrOf (Fixed RGroup) (safeNat 0) ColRoot), Bind ColTask (attrOf (Fixed RGroup) (safeNat 0) ColFinish)] ]
+               (MkNonEmpty (Out ColRoot (attrOf (Fixed RGroup) (safeNat 0) ColRoot)) [Out ColGroup (attrOf (Fixed RGroup) (safeNat 0) ColParent)])]
+        else [] in
   [ base ns RRoot rootKey (WriteInsertOnly ClockOwnRows) (MkHeading sha (enum ERootKind :+ Stamped :+ HNil))
   , base ns RTask taskKey (inRoot ns) (MkHeading sha (sha :+ enum ETaskKind :+ Caller timestamp :+ HNil))
   , base ns RClaim attemptKey (inRoot ns) (MkHeading sha (sha :+ sha :+ sha :+ Stamped :+ Caller timestamp :+ HNil))
@@ -551,10 +558,7 @@ relations ns =
         (rule [MkAtom (SourceRelation (ns.relation RMember)) []]
           [absent ns RResult [Bind ColRoot (attrOf (Fixed RMember) (safeNat 0) ColRoot), Bind ColTask (attrOf (Fixed RMember) (safeNat 0) ColTask)]]
           (MkNonEmpty (Out ColRoot (attrOf (Fixed RMember) (safeNat 0) ColRoot)) [Out ColGroup (attrOf (Fixed RMember) (safeNat 0) ColGroup)]))
-        [rule [MkAtom (SourceRelation (ns.relation RGroup)) []]
-          [ ExprCompare CompareNe (attrOf (Fixed RGroup) (safeNat 0) ColGroup) (attrOf (Fixed RGroup) (safeNat 0) ColParent)
-          , absent ns RResult [Bind ColRoot (attrOf (Fixed RGroup) (safeNat 0) ColRoot), Bind ColTask (attrOf (Fixed RGroup) (safeNat 0) ColFinish)] ]
-          (MkNonEmpty (Out ColRoot (attrOf (Fixed RGroup) (safeNat 0) ColRoot)) [Out ColGroup (attrOf (Fixed RGroup) (safeNat 0) ColParent)])])
+        childPending)
   , derived ns RReadyFirst taskKey (MkHeading sha256 (sha256 :+ TypeEnum (ns.enumeration ETaskKind) SubsetEvery :+ timestamp :+ HNil))
       (MkNonEmpty
         (rule [MkAtom (SourceRelation (ns.relation RTask)) []]
@@ -808,15 +812,17 @@ pauseConstraints ns =
 public export
 data Bounding = Unbounded | Bounded
 
+||| The resources a task or finish kind holds seats of.
+export
+kindResources : (s : FlowSigs) -> KindIx s -> List Name
+kindResources s (TaskKindIx i) = (taskAt s i).uses.resources
+kindResources s (GroupFinishIx i) = (groupAt s i).finish.uses.resources
+kindResources s (RootFinishIx i) = (rootAt s i).finish.uses.resources
+
 ||| A flow's bounding, from its kinds' uses.
 export
 boundingOf : Flow -> Bounding
 boundingOf f = if any (\k => not (isNil (kindResources f.sigs k))) (kinds f.sigs) then Bounded else Unbounded
-  where
-    kindResources : (s : FlowSigs) -> KindIx s -> List Name
-    kindResources s (TaskKindIx i) = (taskAt s i).uses.resources
-    kindResources s (GroupFinishIx i) = (groupAt s i).finish.uses.resources
-    kindResources s (RootFinishIx i) = (rootAt s i).finish.uses.resources
 
 ||| A resource of the flow as a value of its enumeration.
 export
@@ -989,7 +995,7 @@ export
 lowerAttempts : (at : JsonPath) -> (c : CheckedFlow) -> Watching -> Outcome (DenModule c.flow)
 lowerAttempts at c w = mintNames at c.flow.stem `andThen` \ns => mintComposed at c.flow.stem c.flow.sigs PauseLock `andThen` \lock =>
   let (wEnums, wRels, wLocks) = watchedDecls ns c.flow.stem w in
-  Done (MkDenModule ns (enumerations ns c.flow ++ wEnums) (relations ns ++ seated (seatRelations ns) ++ pauseRelations ns lock c.flow ++ bounded (holdRelations ns c.flow) ++ wRels)
+  Done (MkDenModule ns (enumerations ns c.flow ++ wEnums) (relations ns (c.flow.sigs.nGroups > 0) ++ seated (seatRelations ns) ++ pauseRelations ns lock c.flow ++ bounded (holdRelations ns c.flow) ++ wRels)
     (constraints ns ++ seated (seatConstraints ns) ++ pauseConstraints ns ++ bounded (holdConstraints ns))
     ([rootLockGroupDesc ns, MkLockGroup lock (MkNonEmpty (MkAttribute (colName ColTarget) (TypeEnum (ns.enumeration EPauseTarget) SubsetEvery)) []) FirstInsertAny LockingKeyed RetentionKept] ++ wLocks))
   where

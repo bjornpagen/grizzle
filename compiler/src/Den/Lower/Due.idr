@@ -78,15 +78,19 @@ dueQuery at ns f ins k = mintComposed at f.stem f.sigs (DueQuery k) `andThen` \n
       again : (c : DenCol) -> {auto 0 ok : HasCol (Fixed RReadyAgain) c} -> ExprDesc
       again = attrOf (Fixed RReadyAgain) (safeNat 0)
       -- a kind using a paused target is not due (ClaimAttempt would not claim it), nor a task of a paused root kind,
-      -- nor a task awaiting a fact, nor a task of a kind one of whose resources has no free slot
+      -- nor a task awaiting a fact, nor a task of a kind one of whose resources has no free slot; omit statically empty
+      -- antijoins when this kind uses no pause targets, awaits no facts, or holds no resource seats
+      kindAwaits : Bool
+      kindAwaits = case k of
+        TaskKindIx i => not (isNil (taskAt f.sigs i).awaits)
+        GroupFinishIx _ => False
+        RootFinishIx _ => False
       unpaused : ExprDesc -> ExprDesc -> List ExprDesc
-      unpaused root task = [absent ns RPausedKind [Bind ColKind kind], absent ns RPausedRoot [Bind ColRoot root]]
-        ++ (case awaitingOf f of
-          Unawaited => []
-          Awaits => [absent ns RAwaiting [Bind ColRoot root, Bind ColTask task]])
-        ++ (case boundingOf f of
-          Unbounded => []
-          Bounded => [absent ns RStarved [Bind ColKind kind]])
+      unpaused root task =
+        (if isNil (kindTargets f.sigs k) then [] else [absent ns RPausedKind [Bind ColKind kind]])
+        ++ [absent ns RPausedRoot [Bind ColRoot root]]
+        ++ (if kindAwaits then [absent ns RAwaiting [Bind ColRoot root, Bind ColTask task]] else [])
+        ++ (if isNil (kindResources f.sigs k) then [] else [absent ns RStarved [Bind ColKind kind]])
       firstArm = MkRule (atom ns RReadyFirst [Bind ColKind kind] :: inAtoms)
                    (ExprCompare CompareLe (first ColDue) now :: unpaused (first ColRoot) (first ColTask))
                    (MkNonEmpty (den ColRoot (first ColRoot)) (den ColTask (first ColTask) :: den ColDue (first ColDue) :: inCols))

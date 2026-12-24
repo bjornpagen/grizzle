@@ -137,8 +137,8 @@ starvedChannelIsStarved = Refl
 -- B-DEN-BUSY Option B1 contract check (100% total):
 --   - Unbounded flows keep the exact 4 read-back channels (`claimed`, `held`, `resulted`, `due`), no `starved` channel,
 --     no `RStarved` antijoin in `due`, and no expected conflict.
---   - Bounded flows add the explicit `starved` read-back channel projecting `(kind)` guarded by `absent RClaim` and
---     `present RStarved` on both first-attempt (`RTask`) and requeued (`RRequeue`) arms, exclude `RStarved` from both
+--   - Bounded flows add the explicit `starved` read-back channel projecting `(kind)` reading the stored unclaimed-and-unresulted
+--     tip relations (`RReadyFirst` and `RReadyAgain`) guarded by `present RStarved`, exclude `RStarved` from both
 --     `firstDue` and `againDue`, and retain the expected `HoldTurn -> resourceBusy` conflict as defense-in-depth.
 claimContractFailures : List String
 claimContractFailures = case mintNames [] (MkName "Works" Refl) of
@@ -158,6 +158,13 @@ claimContractFailures = case mintNames [] (MkName "Works" Refl) of
         hasSemi target r = any (\e => case e of
           ExprSemijoin (SourceRelation n) _ => n == target
           _ => False) r.selection
+        readsRel : Name -> RuleDesc -> Bool
+        readsRel target r = any (\a => case a.source of
+          SourceRelation n => n == target
+          _ => False) r.atoms
+        readsReadyPair : List RuleDesc -> Bool
+        readsReadyPair [r1, r2] = readsRel (ns.relation RReadyFirst) r1 && readsRel (ns.relation RReadyAgain) r2
+        readsReadyPair _ = False
         projNames : RuleDesc -> List String
         projNames r = map (\p => p.name.text) (neToList r.projection)
         findChannel : String -> List ReadBackDesc -> List RuleDesc
@@ -172,6 +179,7 @@ claimContractFailures = case mintNames [] (MkName "Works" Refl) of
               starvedRel = ns.relation RStarved in
           check (lbl ++ ": unbounded channels") (map (\rb => rb.name.text) p.reads == ["claimed", "held", "resulted", "due"])
             ++ check (lbl ++ ": unbounded due arm count") (length dueRules == 2)
+            ++ check (lbl ++ ": unbounded due reads ReadyFirst/ReadyAgain") (readsReadyPair dueRules)
             ++ check (lbl ++ ": unbounded due does not mention Starved") (all (\r => not (hasAnti starvedRel r)) dueRules)
             ++ check (lbl ++ ": unbounded expected empty") (isNil p.expected)
         checkBounded : String -> Awaiting -> List String
@@ -179,15 +187,14 @@ claimContractFailures = case mintNames [] (MkName "Works" Refl) of
           let p = claimProgram ns aw Bounded
               dueRules = findChannel "due" p.reads
               starvedRules = findChannel "starved" p.reads
-              claimRel = ns.relation RClaim
               starvedRel = ns.relation RStarved in
           check (lbl ++ ": bounded channels") (map (\rb => rb.name.text) p.reads == ["claimed", "held", "resulted", "due", "starved"])
             ++ check (lbl ++ ": bounded due arm count") (length dueRules == 2)
-            ++ check (lbl ++ ": bounded due guards absent Claim") (all (hasAnti claimRel) dueRules)
+            ++ check (lbl ++ ": bounded due reads ReadyFirst/ReadyAgain") (readsReadyPair dueRules)
             ++ check (lbl ++ ": bounded due excludes Starved") (all (hasAnti starvedRel) dueRules)
             ++ check (lbl ++ ": bounded due projects due") (all (\r => projNames r == ["due"]) dueRules)
             ++ check (lbl ++ ": bounded starved arm count") (length starvedRules == 2)
-            ++ check (lbl ++ ": bounded starved guards absent Claim") (all (hasAnti claimRel) starvedRules)
+            ++ check (lbl ++ ": bounded starved reads ReadyFirst/ReadyAgain") (readsReadyPair starvedRules)
             ++ check (lbl ++ ": bounded starved requires present Starved") (all (hasSemi starvedRel) starvedRules)
             ++ check (lbl ++ ": bounded starved projects kind") (all (\r => projNames r == ["kind"]) starvedRules)
             ++ check (lbl ++ ": bounded expected retains HoldTurn -> resourceBusy")

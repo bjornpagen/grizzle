@@ -54,8 +54,27 @@ idleGates at (Idle fs) = gatherAll (\g => mapOutcome (\gs => absent gs ROpen [Bi
 ||| pending (wait) or writes its Admission skipped (skip). Two
 ||| admissions never take one turn: each deletes Unadmitted under its lock group exclusively, which every request
 ||| takes shared, so admissions serialize and SeatTurn is never met.
-rowsOf : JsonPath -> FlowNames -> Watching -> (f : Flow) -> FlowInputs f.sigs -> Request f.sigs -> Outcome Rows
-rowsOf at ns w f inputs q =
+||| One commanded root kind's admission pieces: its rules for the unified `admit` let (`(root, kind, groupKind)`), any
+||| seated-turn rules for the `admitSeat` let (`(root, kind, seat, turn)`), its start-spawn rows (reading `admit`), and
+||| any contention-skip `Admission` rows.
+record RootAdmit where
+  constructor MkRootAdmit
+  admitRules : NonEmpty RuleDesc
+  seatRules  : List RuleDesc
+  startRows' : Rows
+  skipRows   : Rows
+
+admitLetName : Name
+admitLetName = word "admit"
+
+admitSeatLetName : Name
+admitSeatLetName = word "admitSeat"
+
+groupKindCol : Name
+groupKindCol = word "groupKind"
+
+rootAdmitOf : JsonPath -> FlowNames -> (f : Flow) -> FlowInputs f.sigs -> Request f.sigs -> Outcome RootAdmit
+rootAdmitOf at ns f inputs q =
   let r = q.rootKind in
   idleGates at r.precondition `andThen` \idle =>
       let root = requestRoot q
@@ -66,36 +85,58 @@ rowsOf at ns w f inputs q =
           (derivedAtoms, cAt, tAt) = derivation q.heading
           base = pending :: unadmitted :: derivedAtoms
           gates = windowGuards r.window ++ idle
-          carried = \n => case findFirst (\s => s.field == n) q.sequences of
-            Found s => Found (BindRows (MkSeqSource (SourceRelation s.relation) [MkBinding (colName ColRoot) root]))
-            Missing => if any (\a => a.name == n) (attributesOf q.relation) then Found (BindTerm (ExprAttribute (safeNat 0) n))
-                       else derivedInput q.heading n
-          admitted : Site -> Rows -> Outcome Rows
-          admitted site extra =
-            let row : (rel : DenRelation) -> {auto 0 ok : HasCol (Fixed rel) ColRoot} -> List (OutOf (Fixed rel)) -> (Name, RuleDesc)
-                row rel cs = (ns.relation rel, ruleDesc (into rel site.atoms site.guards (MkNonEmpty (Out ColRoot root) cs))) in
-            startRows at ns f inputs site f.sigs.nGroups root carried (rootGraphAt f q.root).start `andThen` \starts =>
-            Done ([ row RRoot [Out ColKind (kindValue ns RootKinds r.name)]
-                  , row RAdmission [Out ColOutcome (ExprLiteral (admissionValue ns Admitted))]
-                  , row RGroup [Out ColGroup root, Out ColKind (kindValue ns GroupKinds r.name), Out ColParent root] ]
-                  ++ opened w (row ROpen [Out ColFlow (flowValue ns f.stem)]) ++ extra ++ starts) in
+          rKind = kindValue ns RootKinds r.name
+          gKind = kindValue ns GroupKinds r.name
+          admitProj = MkNonEmpty (MkProjected (colName ColRoot) (HeadTerm root))
+                        [MkProjected (colName ColKind) (HeadTerm rKind), MkProjected groupKindCol (HeadTerm gKind)]
+          admitAtom = MkAtom (SourceLet admitLetName) []
+          letRoot = ExprAttribute (safeNat 0) (colName ColRoot)
+          letKind = ExprAttribute (safeNat 0) (colName ColKind)
+          reqAt = MkAtom (SourceRelation q.relation.name) [MkBinding (colName ColRoot) letRoot]
+          kindMatch = [ExprCompare CompareEq letKind rKind]
+          startSite : (Site, Name -> Lookup Bound)
+          startSite = case q.heading of
+            GivenHeading [] [] => (MkSite [admitAtom, reqAt] kindMatch letRoot, const Missing)
+            GivenHeading _ _ =>
+              let carried = \n => case findFirst (\s => s.field == n) q.sequences of
+                    Found s => Found (BindRows (MkSeqSource (SourceRelation s.relation) [MkBinding (colName ColRoot) letRoot]))
+                    Missing => if any (\a => a.name == n) (attributesOf q.relation) then Found (BindTerm (ExprAttribute (safeNat 1) n))
+                               else Missing in
+              (MkSite [admitAtom, reqAt] kindMatch letRoot, carried)
+            DerivedHeading identity query =>
+              let qAtom = MkAtom (SourceQuery query (map (\a => MkArgument a.name (ExprAttribute (safeNat 1) a.name)) (neToList identity)) []) []
+                  carried = \n => if any (\a => a.name == n) (attributesOf q.relation) then Found (BindTerm (ExprAttribute (safeNat 1) n))
+                                  else Found (BindTerm (ExprAttribute (safeNat 2) n)) in
+              (MkSite [admitAtom, reqAt, qAtom] kindMatch letRoot, carried)
+          startsOf : Outcome Rows
+          startsOf = case (rootGraphAt f q.root).start of
+            [] => Done []
+            ss => let (site, carried) = startSite in
+                  startRows at ns f inputs site f.sigs.nGroups letRoot carried ss in
+      startsOf `andThen` \starts =>
       case q.seat of
-        SharedRoot => admitted (MkSite base gates root) []
+        SharedRoot =>
+          Done (MkRootAdmit (MkNonEmpty (MkRule base gates admitProj) []) [] starts [])
         SeatedRoot contender contended =>
           let seat = ExprAttribute (safeNat 0) (colName ColSeat)
-              kind = kindValue ns RootKinds r.name
-              -- atom 1: this request as its seat's contender; or (`rival`) its seat's contender, whoever it is
+              -- atom cAt: this request as its seat's contender; or (`rival`) its seat's contender, whoever it is
               mine = MkAtom (SourceRelation contender.name) [MkBinding (colName ColSeat) seat, MkBinding (colName ColRoot) root]
               rival = MkAtom (SourceRelation contender.name) [MkBinding (colName ColSeat) seat]
-              -- atom 2: the seat's released turn whose next no root took (SeatFreed), naming the turn to take; or the
+              -- atom tAt: the seat's released turn whose next no root took (SeatFreed), naming the turn to take; or the
               -- seat's turn not released (SeatOpen), its live root: each read at (kind, seat), never a MAX of its turns
-              freed = atom ns RSeatFreed [Bind ColKind kind, Bind ColSeat seat]
-              open' = atom ns RSeatOpen [Bind ColKind kind, Bind ColSeat seat]
-              first = MkSite (base ++ [mine]) (gates ++ [absent ns RSeat [Bind ColKind kind, Bind ColSeat seat, Bind ColTurn firstTurn]]) root
-              next = MkSite (base ++ [mine, freed]) gates root
-              seatRow : Site -> ExprDesc -> (Name, RuleDesc)
-              seatRow site turn = (ns.relation RSeat, ruleDesc (into RSeat site.atoms site.guards
-                                    (MkNonEmpty (Out ColRoot root) [Out ColKind kind, Out ColSeat seat, Out ColTurn turn])))
+              freed = atom ns RSeatFreed [Bind ColKind rKind, Bind ColSeat seat]
+              open' = atom ns RSeatOpen [Bind ColKind rKind, Bind ColSeat seat]
+              firstAs = base ++ [mine]
+              firstGs = gates ++ [absent ns RSeat [Bind ColKind rKind, Bind ColSeat seat, Bind ColTurn firstTurn]]
+              nextAs = base ++ [mine, freed]
+              seatProj : ExprDesc -> NonEmpty ProjectedDesc
+              seatProj turn = MkNonEmpty (MkProjected (colName ColRoot) (HeadTerm root))
+                                [ MkProjected (colName ColKind) (HeadTerm rKind)
+                                , MkProjected groupKindCol (HeadTerm gKind)
+                                , MkProjected (colName ColSeat) (HeadTerm seat)
+                                , MkProjected (colName ColTurn) (HeadTerm turn) ]
+              firstSeat = MkRule firstAs firstGs (seatProj firstTurn)
+              nextSeat = MkRule nextAs gates (seatProj (attrOf (Fixed RSeatFreed) tAt ColNext))
               skipped : List AtomDesc -> List ExprDesc -> (Name, RuleDesc)
               skipped as gs = (ns.relation RAdmission, ruleDesc (into RAdmission as gs
                                 (MkNonEmpty (Out ColRoot root) [Out ColOutcome (ExprLiteral (admissionValue ns Skipped))])))
@@ -104,14 +145,9 @@ rowsOf at ns w f inputs q =
               skips ContendedSkip =
                 [ skipped (base ++ [mine, open']) gates
                 , skipped (base ++ [rival]) (gates ++ [ExprCompare CompareNe (ExprAttribute cAt (colName ColRoot)) root]) ] in
-          admitted first [seatRow first firstTurn] `andThen` \a =>
-          admitted next [seatRow next (attrOf (Fixed RSeatFreed) tAt ColNext)] `andThen` \b =>
-          Done (a ++ b ++ skips contended)
+          Done (MkRootAdmit (MkNonEmpty (MkRule firstAs firstGs admitProj) [MkRule nextAs gates admitProj])
+                  [firstSeat, nextSeat] starts (skips contended))
   where
-    -- a watched flow's admitted root is live: its Open row, deleted by its finish's result
-    opened : Watching -> (Name, RuleDesc) -> Rows
-    opened Watched x = [x]
-    opened Unwatched _ = []
     -- A derived root's query, called at its key (the request row's identity fields), as an atom after the request:
     -- its heading is the root's input. The seat's contender and its freed or open turn follow.
     derivation : RequestHeading -> (List AtomDesc, SafeNat, SafeNat)
@@ -119,10 +155,6 @@ rowsOf at ns w f inputs q =
     derivation (DerivedHeading identity query) =
       ([MkAtom (SourceQuery query (map (\a => MkArgument a.name (ExprAttribute (safeNat 0) a.name)) (neToList identity)) []) []],
        safeNat 3, safeNat 4)
-    -- A derived root's input field, its query's attribute (atom 1); a given root's every field is its request's.
-    derivedInput : RequestHeading -> Name -> Lookup Bound
-    derivedInput (GivenHeading _ _) _ = Missing
-    derivedInput (DerivedHeading _ _) n = Found (BindTerm (ExprAttribute (safeNat 2) n))
     attributesOf : RelationDesc -> List BaseAttributeDesc
     attributesOf rel = case rel.definition of
       DefinitionBase _ _ as => neToList as
@@ -130,18 +162,63 @@ rowsOf at ns w f inputs q =
       DefinitionImported _ _ _ => []
 
 ||| The flow's admission program, if it has a commanded root: one change a relation it writes, expecting no conflict
-||| (admissions serialize on Unadmitted's lock group).
+||| (admissions serialize on Unadmitted's lock group). Evaluates the admitted roots once in stratum 0's `admit` let
+||| (rather than repeating the admission query per target table), writes Root/Admission/Group/Open/Seat and starts from
+||| that let, then (stratum 1) deletes the Unadmitted row of every root an Admission now names.
 export
 admissionOf : JsonPath -> FlowNames -> Watching -> (f : Flow) -> FlowInputs f.sigs -> List (Request f.sigs) -> Outcome (List UpdateProgramDesc)
 admissionOf _ _ _ _ _ [] = Done []
-admissionOf at ns w f inputs (q :: qs) = gatherAll (rowsOf at ns w f inputs) (q :: qs) `andThen` \rss =>
-  case changesOf (concat rss) of
+admissionOf at ns w f inputs (q :: qs) =
+  gatherAll (rootAdmitOf at ns f inputs) (q :: qs) `andThen` \parts =>
+  let allSeated = all (\p => not (isNil p.seatRules)) parts
+      admitRulesAll = concatMap (neToList . (.admitRules)) parts
+      seatRulesAll = concatMap (.seatRules) parts
+      (lets, seatSrc) = case (allSeated, seatRulesAll) of
+        -- when every commanded root is seated, one single `admit` let carries (root, kind, groupKind, seat, turn)
+        (True, s0 :: ss) => ([MkLetDesc admitLetName (RelRules (MkNonEmpty s0 ss))], Just admitLetName)
+        -- when no root is seated, one single `admit` let carries (root, kind, groupKind)
+        (_, []) => case admitRulesAll of
+          (a0 :: as) => ([MkLetDesc admitLetName (RelRules (MkNonEmpty a0 as))], Nothing)
+          [] => ([], Nothing)
+        -- mixed shared and seated roots: `admit` carries all roots and `admitSeat` carries the seated turns
+        (False, s0 :: ss) => case admitRulesAll of
+          (a0 :: as) => ([MkLetDesc admitLetName (RelRules (MkNonEmpty a0 as)), MkLetDesc admitSeatLetName (RelRules (MkNonEmpty s0 ss))], Just admitSeatLetName)
+          [] => ([MkLetDesc admitSeatLetName (RelRules (MkNonEmpty s0 ss))], Just admitSeatLetName)
+      admitAtom = MkAtom (SourceLet admitLetName) []
+      letRoot = ExprAttribute (safeNat 0) (colName ColRoot)
+      letKind = ExprAttribute (safeNat 0) (colName ColKind)
+      letGroupKind = ExprAttribute (safeNat 0) groupKindCol
+      rowFromLet : (rel : DenRelation) -> {auto 0 ok : HasCol (Fixed rel) ColRoot} -> List (OutOf (Fixed rel)) -> (Name, RuleDesc)
+      rowFromLet rel cs = (ns.relation rel, ruleDesc (into rel [admitAtom] [] (MkNonEmpty (Out ColRoot letRoot) cs)))
+      seatRows : Rows
+      seatRows = case seatSrc of
+        Nothing => []
+        Just sn =>
+          let sAtom = MkAtom (SourceLet sn) []
+              sRoot = ExprAttribute (safeNat 0) (colName ColRoot)
+              sKind = ExprAttribute (safeNat 0) (colName ColKind)
+              sSeat = ExprAttribute (safeNat 0) (colName ColSeat)
+              sTurn = ExprAttribute (safeNat 0) (colName ColTurn) in
+          [(ns.relation RSeat, ruleDesc (into RSeat [sAtom] []
+            (MkNonEmpty (Out ColRoot sRoot) [Out ColKind sKind, Out ColSeat sSeat, Out ColTurn sTurn])))]
+      opened : Watching -> (Name, RuleDesc) -> Rows
+      opened Watched x = [x]
+      opened Unwatched _ = []
+      commonRows : Rows
+      commonRows =
+        [ rowFromLet RRoot [Out ColKind letKind]
+        , rowFromLet RAdmission [Out ColOutcome (ExprLiteral (admissionValue ns Admitted))]
+        , rowFromLet RGroup [Out ColGroup letRoot, Out ColKind letGroupKind, Out ColParent letRoot] ]
+        ++ opened w (rowFromLet ROpen [Out ColFlow (flowValue ns f.stem)])
+        ++ seatRows
+        ++ concatMap (.startRows') parts
+        ++ concatMap (.skipRows) parts in
+  case changesOf commonRows of
     [] => Internal (MkIce InDenLower (WasEmpty (EmptyOf MWrite) (SubjectNode at)))
-    -- admission reads each root kind's Unadmitted rows by the kind and each request by its root, then (its second
-    -- stratum) deletes the Unadmitted row of every root an Admission now names
     (c :: cs) =>
-      Done [{ strata $= (\(MkNonEmpty s0 _) => MkNonEmpty s0 [MkStratumDesc [] (MkNonEmpty settled [])]) }
-              (oneStratumProgram (ns.program PAdmit) ModeCall [] (MkNonEmpty c cs) [] [] [])]
+      Done [MkUpdateProgram (ns.program PAdmit) ModeCall []
+              (MkNonEmpty (MkStratumDesc lets (MkNonEmpty c cs)) [MkStratumDesc [] (MkNonEmpty settled [])])
+              [] [] [] []]
   where
     settledOf : Request f.sigs -> RuleDesc
     settledOf x = let root = attrOf (Fixed RUnadmitted) (safeNat 0) ColRoot in

@@ -104,15 +104,35 @@ ofTheTask cs = MkNonEmpty (Out ColRoot (param PRoot)) (Out ColTask (param PTask)
 export
 claimProgram : FlowNames -> Awaiting -> Bounding -> UpdateProgramDesc
 claimProgram ns awaiting bounding =
-  oneStratumProgram (ns.program PClaim) ModeCall
+  let readyName = word "ready"
+      readyLet = MkLetDesc readyName (RelRules (MkNonEmpty firstReady [againReady]))
+      readyAtom = MkAtom (SourceLet readyName) []
+      elAttempt = ExprAttribute (safeNat 0) (colName ColAttempt)
+      elKind = ExprAttribute (safeNat 0) (colName ColKind)
+      claimChange = insert ns RClaim (one (into RClaim [readyAtom] []
+                      (ofTheTask [Out ColAttempt elAttempt, Out ColHolder (param PHolder), Out ColUntil until])))
+      leaseChange = insert ns RLease (one (into RLease [readyAtom] []
+                      (ofTheTask [Out ColAttempt elAttempt, Out ColKind elKind, Out ColHolder (param PHolder), Out ColUntil until])))
+      holdChanges = case bounding of
+        Unbounded => []
+        Bounded => [insert ns RHold (one (into RHold
+          [ readyAtom
+          , atom ns RKindNeeds [Bind ColKind elKind]
+          , MkAtom (SourceQuery (ns.relation RFirstFree)
+              [MkArgument (colName ColResource) (attrOf (Fixed RKindNeeds) (safeNat 1) ColResource)] []) [] ]
+          []
+          (ofTheTask [ Out ColAttempt elAttempt, Out ColResource (attrOf (Fixed RKindNeeds) (safeNat 1) ColResource)
+                     , Out ColSlot (attrOf (Fixed RFirstFree) (safeNat 2) ColSlot)
+                     , Out ColTurn (attrOf (Fixed RFirstFree) (safeNat 2) ColTurn) ])))] in
+  MkUpdateProgram (ns.program PClaim) ModeCall
     [typed sha256 PRoot, typed sha256 PTask, typed sha256 PHolder, typed natural PLease]
-    (MkNonEmpty (insert ns RClaim (MkNonEmpty first [again])) (insert ns RLease (MkNonEmpty firstLease [againLease]) :: holdChanges))
+    (one (MkStratumDesc [readyLet] (MkNonEmpty claimChange (leaseChange :: holdChanges))))
     ([ MkReadBack (claimChannelName RbClaimed) (RelRules (one mine))
      , MkReadBack (claimChannelName RbHeld) (RelRules (one held))
      , MkReadBack (claimChannelName RbResulted) (RelRules (one resulted))
      , MkReadBack (claimChannelName RbDue) (RelRules (MkNonEmpty firstDue [againDue])) ]
      ++ starvedBack)
-    (case bounding of { Unbounded => []; Bounded => [expected ns CHoldTurn] }) []
+    (case bounding of { Unbounded => []; Bounded => [expected ns CHoldTurn] }) [] []
   where
     until : ExprDesc
     until = plusMillis now (param PLease)
@@ -130,71 +150,44 @@ claimProgram ns awaiting bounding =
         Awaits => [absent ns RAwaiting theTask])
       -- nor a task of a kind one of whose resources has no free slot: a claim takes every slot it needs or none
       ++ unstarved kind
-    firstGuards : List ExprDesc
-    firstGuards = [cmp CompareLe (own RTask ColDue) now, absent ns RClaim theTask, unresulted ns] ++ unpaused (own RTask ColKind)
-    againGuards : List ExprDesc
-    againGuards = [ cmp CompareLe (own RRequeue ColDue) now
-                  , absent ns RClaim (withTask [Bind ColAttempt (own RRequeue ColNext)]), unresulted ns ]
-                  ++ unpaused (attrOf (Fixed RTask) (safeNat 1) ColKind)
-    -- each resource the kind needs (atom k) and its first free slot with that slot's free turn (k + 1, FirstFreeSlot
-    -- called at the resource), held by the claimed attempt: one Hold a resource, under the claim's own guards, in the
-    -- claim's statement
-    holdRule : List AtomDesc -> List ExprDesc -> ExprDesc -> ExprDesc -> SafeNat -> SafeNat -> RuleOf (Fixed RHold)
-    holdRule base gs kind attempt k ff =
-      into RHold (base ++ [ atom ns RKindNeeds [Bind ColKind kind]
-                        , MkAtom (SourceQuery (ns.relation RFirstFree)
-                            [MkArgument (colName ColResource) (attrOf (Fixed RKindNeeds) k ColResource)] []) [] ])
-        gs
-        (ofTheTask [ Out ColAttempt attempt, Out ColResource (attrOf (Fixed RKindNeeds) k ColResource)
-                   , Out ColSlot (attrOf (Fixed RFirstFree) ff ColSlot), Out ColTurn (attrOf (Fixed RFirstFree) ff ColTurn) ])
-    holdChanges : List ChangeDesc
-    holdChanges = case bounding of
-      Unbounded => []
-      Bounded => [insert ns RHold (MkNonEmpty
-        (holdRule [atom ns RTask theTask] firstGuards (own RTask ColKind) (firstAttempt (param PRoot) (param PTask))
-           (safeNat 1) (safeNat 2))
-        [holdRule [atom ns RRequeue theTask, atom ns RTask theTask] againGuards (attrOf (Fixed RTask) (safeNat 1) ColKind)
-           (own RRequeue ColNext) (safeNat 2) (safeNat 3)])]
-    first : RuleOf (Fixed RClaim)
-    first = into RClaim [atom ns RTask theTask] firstGuards
-              (ofTheTask [ Out ColAttempt (firstAttempt (param PRoot) (param PTask)), Out ColHolder (param PHolder)
-                         , Out ColUntil until ])
-    again : RuleOf (Fixed RClaim)
-    again = into RClaim [atom ns RRequeue theTask, atom ns RTask theTask] againGuards
-              (ofTheTask [Out ColAttempt (own RRequeue ColNext), Out ColHolder (param PHolder), Out ColUntil until])
-    -- the live claim beside each claim, under the claim's own guards: the attempt, its task's kind, holder and lease
-    firstLease : RuleOf (Fixed RLease)
-    firstLease = into RLease [atom ns RTask theTask] firstGuards
-                   (ofTheTask [ Out ColAttempt (firstAttempt (param PRoot) (param PTask)), Out ColKind (own RTask ColKind)
-                              , Out ColHolder (param PHolder), Out ColUntil until ])
-    againLease : RuleOf (Fixed RLease)
-    againLease = into RLease [atom ns RRequeue theTask, atom ns RTask theTask] againGuards
-                   (ofTheTask [ Out ColAttempt (own RRequeue ColNext), Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind)
-                              , Out ColHolder (param PHolder), Out ColUntil until ])
+    -- stored ReadyFirst / ReadyAgain each hold at most one unclaimed, unresulted row per (root, task); gating
+    -- `due <= now` here short-circuits pause/starved/root checks when not yet due and reuses ReadyAgain's (root, task, due) index
+    firstReady : RuleDesc
+    firstReady = MkRule [atom ns RReadyFirst theTask]
+      (cmp CompareLe (own RReadyFirst ColDue) now :: unpaused (own RReadyFirst ColKind))
+      (MkNonEmpty (back ColAttempt (firstAttempt (param PRoot) (param PTask)))
+        [back ColKind (own RReadyFirst ColKind)])
+    againReady : RuleDesc
+    againReady = MkRule [atom ns RReadyAgain theTask]
+      (cmp CompareLe (own RReadyAgain ColDue) now :: unpaused (own RReadyAgain ColKind))
+      (MkNonEmpty (back ColAttempt (own RReadyAgain ColAttempt))
+        [back ColKind (own RReadyAgain ColKind)])
+    -- Lease holds exactly the unended claims (at most one per task), so claimed/held read-backs are O(1) seeks on Lease
+    -- rather than scans of the append-only Claim history anti-joined against AttemptEnd
     mine : RuleDesc
-    mine = MkRule [atom ns RClaim (withTask [Bind ColHolder (param PHolder)])]
-             [cmp CompareGe (own RClaim ColUntil) now, absent ns RAttemptEnd (withTask [Bind ColAttempt (own RClaim ColAttempt)])]
-             (MkNonEmpty (back ColAttempt (own RClaim ColAttempt)) [back ColUntil (own RClaim ColUntil)])
+    mine = MkRule [atom ns RLease (withTask [Bind ColHolder (param PHolder)])]
+             [cmp CompareGe (own RLease ColUntil) now]
+             (MkNonEmpty (back ColAttempt (own RLease ColAttempt)) [back ColUntil (own RLease ColUntil)])
     held : RuleDesc
-    held = MkRule [atom ns RClaim theTask]
-             [cmp CompareNe (own RClaim ColHolder) (param PHolder), absent ns RAttemptEnd (withTask [Bind ColAttempt (own RClaim ColAttempt)])]
-             (MkNonEmpty (back ColAttempt (own RClaim ColAttempt)) [back ColUntil (own RClaim ColUntil)])
+    held = MkRule [atom ns RLease theTask]
+             [cmp CompareNe (own RLease ColHolder) (param PHolder)]
+             (MkNonEmpty (back ColAttempt (own RLease ColAttempt)) [back ColUntil (own RLease ColUntil)])
+    -- Read-backs run after stratum 0's inserts and stored derived maintenance, so ReadyFirst/ReadyAgain already exclude
+    -- any attempt just claimed and hold at most one row per (root, task), never scanning historical Requeue rows
     firstDue : RuleDesc
-    firstDue = MkRule [atom ns RTask theTask] (absent ns RClaim theTask :: unstarved (own RTask ColKind))
-                 (one (back ColDue (own RTask ColDue)))
+    firstDue = MkRule [atom ns RReadyFirst theTask] (unstarved (own RReadyFirst ColKind))
+                 (one (back ColDue (own RReadyFirst ColDue)))
     againDue : RuleDesc
-    againDue = MkRule [atom ns RRequeue theTask]
-                 (absent ns RClaim (withTask [Bind ColAttempt (own RRequeue ColNext)]) :: unstarved (own RRequeue ColKind))
-                 (one (back ColDue (own RRequeue ColDue)))
+    againDue = MkRule [atom ns RReadyAgain theTask] (unstarved (own RReadyAgain ColKind))
+                 (one (back ColDue (own RReadyAgain ColDue)))
     firstStarved : RuleDesc
-    firstStarved = MkRule [atom ns RTask theTask]
-                     [absent ns RClaim theTask, present ns RStarved [Bind ColKind (own RTask ColKind)]]
-                     (one (back ColKind (own RTask ColKind)))
+    firstStarved = MkRule [atom ns RReadyFirst theTask]
+                     [present ns RStarved [Bind ColKind (own RReadyFirst ColKind)]]
+                     (one (back ColKind (own RReadyFirst ColKind)))
     againStarved : RuleDesc
-    againStarved = MkRule [atom ns RRequeue theTask]
-                     [ absent ns RClaim (withTask [Bind ColAttempt (own RRequeue ColNext)])
-                     , present ns RStarved [Bind ColKind (own RRequeue ColKind)] ]
-                     (one (back ColKind (own RRequeue ColKind)))
+    againStarved = MkRule [atom ns RReadyAgain theTask]
+                     [present ns RStarved [Bind ColKind (own RReadyAgain ColKind)]]
+                     (one (back ColKind (own RReadyAgain ColKind)))
     starvedBack : List ReadBackDesc
     starvedBack = case bounding of
       Unbounded => []
@@ -248,15 +241,51 @@ kindAtoms : FlowNames -> KindGuard -> List AtomDesc
 kindAtoms _ AnyKind = []
 kindAtoms ns (OfKinds _) = [atom ns RTask theTask]
 
-||| The kind test over atom 1 (the task's row): an equality per kind, a disjunction of several (N-KEYS' one key seek).
-kindSelection : FlowNames -> KindGuard -> List ExprDesc
-kindSelection _ AnyKind = []
-kindSelection ns (OfKinds (MkNonEmpty k ks)) = case ks of
+||| The kind test over a kind expression `col`: an equality per kind, a disjunction of several.
+kindSelectionOn : FlowNames -> ExprDesc -> KindGuard -> List ExprDesc
+kindSelectionOn _ _ AnyKind = []
+kindSelectionOn ns col (OfKinds (MkNonEmpty k ks)) = case ks of
     [] => [isKind k]
     _ => [ExprOr (MkNonEmpty (isKind k) (map isKind ks))]
   where
     isKind : Name -> ExprDesc
-    isKind n = ExprCompare CompareEq (attrOf (Fixed RTask) (safeNat 1) ColKind) (kindValue ns TaskKinds n)
+    isKind n = ExprCompare CompareEq col (kindValue ns TaskKinds n)
+
+||| The kind test over atom 1 (the task's row): an equality per kind, a disjunction of several (N-KEYS' one key seek).
+kindSelection : FlowNames -> KindGuard -> List ExprDesc
+kindSelection ns = kindSelectionOn ns (attrOf (Fixed RTask) (safeNat 1) ColKind)
+
+||| The attempt's live lease binding, matching `claimOf` over RLease (which holds the claim's holder, until and task kind).
+leaseOf : Ender -> List (BindingOf (Fixed RLease))
+leaseOf ByHolder = withTask [Bind ColAttempt (param PAttempt), Bind ColHolder (param PHolder)]
+leaseOf ByAnyone = theAttempt
+
+liveName : Name
+liveName = word "live"
+
+liveAtom : AtomDesc
+liveAtom = MkAtom (SourceLet liveName) []
+
+liveKind : ExprDesc
+liveKind = ExprAttribute (safeNat 0) (colName ColKind)
+
+holds, passed : ExprDesc
+holds = cmp CompareGe (own RClaim ColUntil) now
+passed = cmp CompareLt (own RClaim ColUntil) now
+
+holdsLease, passedLease : ExprDesc
+holdsLease = cmp CompareGe (own RLease ColUntil) now
+passedLease = cmp CompareLt (own RLease ColUntil) now
+
+||| A ModeCall end program's stratum let (`live`): evaluates the live-lease check once by full primary key on
+||| RLease (root, task, attempt) — carrying `kind` directly without joining RTask or scanning append-only RClaim — so
+||| every change in the stratum reads `SourceLet live` instead of re-probing Claim, Task, AttemptEnd and Result per
+||| target relation.
+liveLet : FlowNames -> Ender -> ExprDesc -> KindGuard -> List ExprDesc -> LetDesc
+liveLet ns e leaseCond g extra = MkLetDesc liveName (RelRules (one (MkRule
+  [atom ns RLease (leaseOf e)]
+  ([leaseCond, absent ns RAttemptEnd theAttempt, unresulted ns] ++ extra ++ kindSelectionOn ns (own RLease ColKind) g)
+  (one (back ColKind (own RLease ColKind))))))
 
 ||| The end row: this attempt, ended `how`, guarded by `lease`, the attempt's own absence of an end and its kind guard. A
 ||| claim with no end belongs to an unresulted task (a Result's attempt is ended, and a later claim follows a requeueing
@@ -266,6 +295,11 @@ endRule ns e lease how g = into RAttemptEnd (atom ns RClaim (claimOf e) :: kindA
   ([lease, absent ns RAttemptEnd theAttempt] ++ kindSelection ns g)
   (ofTheTask [Out ColAttempt (param PAttempt), Out ColHow how])
 
+||| The end row reading the stratum's `live` let.
+endRuleLive : FlowNames -> ExprDesc -> KindGuard -> RuleOf (Fixed RAttemptEnd)
+endRuleLive ns how g = into RAttemptEnd [liveAtom] (kindSelectionOn ns liveKind g)
+  (ofTheTask [Out ColAttempt (param PAttempt), Out ColHow how])
+
 ||| The end of the attempt's lease: its Lease row deleted under the end's own guards (the claim `e` names, `lease`, the
 ||| attempt's absence of an end, the kind guard), so it leaves exactly when the attempt's AttemptEnd is written.
 leaseEnd : FlowNames -> Ender -> ExprDesc -> KindGuard -> ChangeDesc
@@ -273,9 +307,10 @@ leaseEnd ns e lease g = oneBranch ChangeDelete (ns.relation RLease)
   (TuplesExpr (RelRules (one (ruleDesc (into RLease (atom ns RClaim (claimOf e) :: kindAtoms ns g)
     ([lease, absent ns RAttemptEnd theAttempt] ++ kindSelection ns g) (ofTheTask [Out ColAttempt (param PAttempt)])))))) []
 
-holds, passed : ExprDesc
-holds = cmp CompareGe (own RClaim ColUntil) now
-passed = cmp CompareLt (own RClaim ColUntil) now
+||| The lease delete reading the stratum's `live` let.
+leaseEndLive : FlowNames -> ChangeDesc
+leaseEndLive ns = oneBranch ChangeDelete (ns.relation RLease)
+  (TuplesExpr (RelRules (one (ruleDesc (into RLease [liveAtom] [] (ofTheTask [Out ColAttempt (param PAttempt)])))))) []
 
 ||| Whether a result may end an exclusive root: its kind is no exclusive root's finish (it releases nothing), or may be
 ||| one's (the result releases the root's seat turn, in its own statement).
@@ -305,6 +340,18 @@ releaseChange ns g =
     ([holds, absent ns RAttemptEnd theAttempt, unresulted ns] ++ kindSelection ns g)
     (MkNonEmpty (Out ColKind (seat ColKind)) [Out ColSeat (seat ColSeat), Out ColTurn (seat ColTurn), Out ColNext (turnAfter (seat ColTurn))])))
 
+||| The release of the root's seat turn reading the stratum's `live` let.
+releaseChangeLive : FlowNames -> ChangeDesc
+releaseChangeLive ns =
+  let seat : (c : DenCol) -> {auto 0 ok : HasCol (Fixed RSeat) c} -> ExprDesc
+      seat c = attrOf (Fixed RSeat) (safeNat 2) c in
+  insert ns RSeatRelease (one (into RSeatRelease
+    [ liveAtom
+    , atom ns RGroup [Bind ColRoot (param PRoot), Bind ColGroup (param PRoot), Bind ColFinish (param PTask)]
+    , atom ns RSeat [Bind ColRoot (param PRoot)] ]
+    []
+    (MkNonEmpty (Out ColKind (seat ColKind)) [Out ColSeat (seat ColSeat), Out ColTurn (seat ColTurn), Out ColNext (turnAfter (seat ColTurn))])))
+
 ||| The release of every resource slot the ended attempt holds, written by the statement that ends it, under the end's
 ||| own guards (the claim `e` names, `lease`, the attempt's absence of an end, the kind guard): each Hold of the attempt
 ||| its HoldRelease, next = turn + 1. None where the flow bounds no resource.
@@ -317,6 +364,15 @@ holdReleases ns Bounded e lease g =
       hold c = attrOf (Fixed RHold) at c in
   [insert ns RHoldRelease (one (into RHoldRelease (held ++ [atom ns RHold theAttempt])
     ([lease, absent ns RAttemptEnd theAttempt] ++ kindSelection ns g)
+    (MkNonEmpty (Out ColResource (hold ColResource)) [Out ColSlot (hold ColSlot), Out ColTurn (hold ColTurn), Out ColNext (turnAfter (hold ColTurn))])))]
+
+||| The release of every resource slot the ended attempt holds, reading the stratum's `live` let.
+holdReleasesLive : FlowNames -> Bounding -> List ChangeDesc
+holdReleasesLive _ Unbounded = []
+holdReleasesLive ns Bounded =
+  let hold : (c : DenCol) -> {auto 0 ok : HasCol (Fixed RHold) c} -> ExprDesc
+      hold c = attrOf (Fixed RHold) (safeNat 1) c in
+  [insert ns RHoldRelease (one (into RHoldRelease [liveAtom, atom ns RHold theAttempt] []
     (MkNonEmpty (Out ColResource (hold ColResource)) [Out ColSlot (hold ColSlot), Out ColTurn (hold ColTurn), Out ColNext (turnAfter (hold ColTurn))])))]
 
 ||| A result's end: AttemptEnd(outcome) and Result(outcome) under the holder's lease, and the seat's release where it may
@@ -344,6 +400,18 @@ openEnds ns (Closes fv finishes) claim lease g ending =
             (MkNonEmpty (Out ColRoot (param PRoot)) [Out ColFlow fv])))))) []]
     else []
 
+||| The delete of the live root a result of kinds `ending` ends, reading the stratum's `live` let.
+openEndsLive : FlowNames -> Closing -> KindGuard -> (ending : List Name) -> List ChangeDesc
+openEndsLive _ Stays _ _ = []
+openEndsLive ns (Closes fv finishes) g ending =
+  if any (\k => elem k finishes) ending
+    then [oneBranch ChangeDelete (ns.relation ROpen) (TuplesExpr (RelRules (one (ruleDesc (into ROpen
+            [ liveAtom
+            , atom ns RGroup [Bind ColRoot (param PRoot), Bind ColGroup (param PRoot), Bind ColFinish (param PTask)] ]
+            (kindSelectionOn ns liveKind g)
+            (MkNonEmpty (Out ColRoot (param PRoot)) [Out ColFlow fv])))))) []]
+    else []
+
 resultChanges : FlowNames -> Bounding -> Closing -> (ending : List Name) -> KindGuard -> Releasing -> OutcomeHow -> NonEmpty ChangeDesc
 resultChanges ns b cl ending g rel h =
   let outcome = ExprLiteral (howValue ns (Resulted h))
@@ -357,6 +425,19 @@ resultChanges ns b cl ending g rel h =
     release Holds = []
     release Releases = [releaseChange ns g]
 
+resultChangesLive : FlowNames -> Bounding -> Closing -> (ending : List Name) -> Releasing -> OutcomeHow -> NonEmpty ChangeDesc
+resultChangesLive ns b cl ending rel h =
+  let outcome = ExprLiteral (howValue ns (Resulted h))
+      result = into RResult [liveAtom] []
+                 (ofTheTask [Out ColAttempt (param PAttempt), Out ColOutcome outcome, Out ColKind liveKind]) in
+  MkNonEmpty (insert ns RAttemptEnd (one (endRuleLive ns outcome AnyKind)))
+    (leaseEndLive ns :: insert ns RResult (one result) :: release rel ++ holdReleasesLive ns b
+       ++ openEndsLive ns cl AnyKind ending)
+  where
+    release : Releasing -> List ChangeDesc
+    release Holds = []
+    release Releases = [releaseChangeLive ns]
+
 ||| The flow's untyped failure, `<stem>FailAttempt`, of the kinds that never fail with a value alone (the task's kind
 ||| one of them: a kind that fails with a value fails through its own typed end, never without its value). None when
 ||| every kind fails with a value.
@@ -364,8 +445,12 @@ failProgram : FlowNames -> Closing -> Flow -> List UpdateProgramDesc
 failProgram ns cl f = case filter untyped (failureKinds f) of
     [] => []
     (k :: ks) =>
-      [oneStratumProgram (ns.program PFail) ModeCall (paramsOf ByHolder) (resultChanges ns (boundingOf f) cl (map fst (k :: ks)) (OfKinds (MkNonEmpty (fst k) (map fst ks))) (releasingOf f (map fst (k :: ks))) Failed_) (holderBacks ns)
-        [] []]
+      let ending = map fst (k :: ks)
+          g = OfKinds (MkNonEmpty (fst k) (map fst ks)) in
+      [MkUpdateProgram (ns.program PFail) ModeCall (paramsOf ByHolder)
+        (one (MkStratumDesc [liveLet ns ByHolder holdsLease g []]
+          (resultChangesLive ns (boundingOf f) cl ending (releasingOf f ending) Failed_)))
+        (holderBacks ns) [] [] []]
   where
     untyped : (Name, Failure) -> Bool
     untyped (_, NeverFails) = True
@@ -460,36 +545,49 @@ commitProgram at ns cl f app inputs end output ix arms =
   gatherAll armParamsOf arms `andThen` \armPss =>
   let armPs = concat armPss
       outFields = lookupElim [] (.fields) output
-      claim = atom ns RClaim heldAttempt
-      guards = [holds, absent ns RAttemptEnd theAttempt, unresulted ns]
-      rows = lookupElim [] (outputChanges armPs claim guards) output ++ map (seqChange claim guards) (lookupElim [] (.sequences) output)
-      (atoms, group) = locusOf claim
-      site = MkSite atoms guards (param PRoot)
+      (mode, appParams, appChanges, appReads, appExpected, appConflicts) = through
       edges = case end of
         Commits => kindEdges f ix
-        Fails => [] in
-  gatherAll (edgeRows armPs site group) edges `andThen` \spawned =>
-  let MkNonEmpty c cs = resultChanges ns (boundingOf f) cl [k] AnyKind (releasingOf f [k]) (endHow end) in
-  let (mode, appParams, appChanges, appReads, appExpected, appConflicts) = through
-      seqs = lookupElim [] (.sequences) output
+        Fails => []
+      bodyFor : ProgramMode -> Outcome (List LetDesc, NonEmpty ChangeDesc)
+      bodyFor ModeCall =
+        let rows = lookupElim [] (outputChanges armPs liveAtom []) output ++ map (seqChange liveAtom []) (lookupElim [] (.sequences) output)
+            (atoms, group) = locusOf liveAtom
+            site = MkSite atoms [] (param PRoot) in
+        gatherAll (edgeRows armPs site group) edges `andThen` \spawned =>
+        let MkNonEmpty c cs = resultChangesLive ns (boundingOf f) cl [k] (releasingOf f [k]) (endHow end) in
+        Done ([liveLet ns ByHolder holdsLease AnyKind []], MkNonEmpty c (cs ++ rows ++ changesOf (concat spawned)))
+      bodyFor ModeLoad =
+        let claim = atom ns RClaim heldAttempt
+            guards = [holds, absent ns RAttemptEnd theAttempt, unresulted ns]
+            rows = lookupElim [] (outputChanges armPs claim guards) output ++ map (seqChange claim guards) (lookupElim [] (.sequences) output)
+            (atoms, group) = locusOf claim
+            site = MkSite atoms guards (param PRoot) in
+        gatherAll (edgeRows armPs site group) edges `andThen` \spawned =>
+        let MkNonEmpty c cs = resultChanges ns (boundingOf f) cl [k] AnyKind (releasingOf f [k]) (endHow end) in
+        Done ([], MkNonEmpty c (cs ++ rows ++ changesOf (concat spawned))) in
+  bodyFor mode `andThen` \(primLets, baseChanges@(MkNonEmpty c cs)) =>
+  let seqs = lookupElim [] (.sequences) output
       seqParams = map (\q => MkParam q.field (ParamRelation (MkNonEmpty (MkAttribute (colName ColPosition) natural)
                     (MkAttribute (colName ColPrior) natural :: neToList q.elements)))) seqs
       baseParams = paramsOf ByHolder ++ map (\fd => MkParam fd.name (ParamScalar fd.type)) outFields
                      ++ map (\(_, fd, q) => MkParam q (ParamScalar fd.type)) armPs ++ seqParams
-      baseChanges = MkNonEmpty c (cs ++ rows ++ changesOf (concat spawned))
       -- a commit through a load is a load (its relations staged by COPY), which reads nothing back: its end is read after
       -- it by the flow's Ended query
-      primary = oneStratumProgram name mode
+      primary = MkUpdateProgram name mode
         (baseParams ++ appParams)
-        (MkNonEmpty c (cs ++ rows ++ changesOf (concat spawned) ++ appChanges))
+        (one (MkStratumDesc primLets (MkNonEmpty c (cs ++ appChanges))))
         (case mode of { ModeCall => holderBacks ns ++ appReads; ModeLoad => [] })
-        appExpected []
+        appExpected [] []
       primaryArms = case appExpected of
         [] => DenArms
         (_ :: _) => AppArms in
   if any (\x => case x.end of { ConflictDone => True; ConflictFailed => False }) appConflicts
     then mintComposed at f.stem f.sigs (DoneOnlyProgram ix (map (armTag . snd) arms)) `andThen` \doneName =>
-      let doneOnly = oneStratumProgram doneName ModeCall baseParams baseChanges (holderBacks ns) [] [] in
+      (case mode of
+        ModeCall => Done (primLets, baseChanges)
+        ModeLoad => bodyFor ModeCall) `andThen` \(doneLets, doneChanges) =>
+      let doneOnly = MkUpdateProgram doneName ModeCall baseParams (one (MkStratumDesc doneLets doneChanges)) (holderBacks ns) [] [] [] in
       Done [(primaryArms, primary), (DenArms, doneOnly)]
     else Done [(primaryArms, primary)]
   where
@@ -511,33 +609,40 @@ commitProgram at ns cl f app inputs end output ix arms =
     refuseAt : Unimplemented -> Outcome b
     refuseAt what = Refused (one (MkRefusal (InDescription at) (NotImplemented what)))
 
-    -- An app change of the end's commit, guarded as den's own rows are: each of its rules also reads the holder's claim
-    -- at the call's attempt, its lease holding, the attempt not ended, the task not resulted, so a commit whose lease
-    -- was lost writes none of the app's rows either. A change of the call's rows (a relation parameter) becomes one
-    -- rule over them; a change of another form, which no claim can guard, is refused by name.
-    guardApp : Name -> List ParamDesc -> ChangeDesc -> Outcome ChangeDesc
-    guardApp u ps (MkChange ChangeInsert (TargetRelation rel) (MkNonEmpty (MkBranchDesc (TuplesExpr (RelRules (MkNonEmpty r rs))) gs) [])) =
-      both (guardRule r) (gatherAll guardRule rs) `andThen` \(r', rs') =>
+    -- An app change of the end's commit, guarded as den's own rows are: for a call program, each rule reads the
+    -- stratum's `live` let (avoiding repeating Claim/AttemptEnd/Result probes per target); for a load program, each
+    -- rule reads the holder's claim at the call's attempt, its lease holding, the attempt not ended, the task not
+    -- resulted, so a commit whose lease was lost writes none of the app's rows either. A change of the call's rows (a
+    -- relation parameter) becomes one rule over them; a change of another form, which no claim can guard, is refused
+    -- by name.
+    guardApp : ProgramMode -> Name -> List ParamDesc -> ChangeDesc -> Outcome ChangeDesc
+    guardApp mode u ps (MkChange ChangeInsert (TargetRelation rel) (MkNonEmpty (MkBranchDesc (TuplesExpr (RelRules (MkNonEmpty r rs))) gs) [])) =
+      let useLet = case (mode, rs) of { (ModeCall, []) => True; _ => False } in
+      both (guardRule useLet r) (gatherAll (guardRule useLet) rs) `andThen` \(r', rs') =>
       Done (oneBranch ChangeInsert rel (TuplesExpr (RelRules (MkNonEmpty r' rs'))) gs)
       where
-        guardRule : RuleDesc -> Outcome RuleDesc
-        guardRule (MkRule as sel proj) = case mkSafeNat (length as) of
+        guardRule : Bool -> RuleDesc -> Outcome RuleDesc
+        guardRule True (MkRule as sel proj) = Done (MkRule (as ++ [liveAtom]) sel proj)
+        guardRule False (MkRule as sel proj) = case mkSafeNat (length as) of
           IsSafeNat i => Done (MkRule (as ++ [atom ns RClaim heldAttempt])
             (sel ++ [ cmp CompareGe (attrOf (Fixed RClaim) i ColUntil) now, absent ns RAttemptEnd theAttempt, unresulted ns ])
             proj)
           TooLarge => Internal (MkIce InDenLower (Unadmitted (AdmittedRange (SubjectNode at))))
-    guardApp u ps (MkChange ChangeInsert (TargetRelation rel) (MkNonEmpty (MkBranchDesc (TuplesParam q) gs) [])) =
+    guardApp mode u ps (MkChange ChangeInsert (TargetRelation rel) (MkNonEmpty (MkBranchDesc (TuplesParam q) gs) [])) =
       case findFirst (\p => p.name == q) ps of
         Found (MkParam _ (ParamRelation h)) =>
+          let (claimAt, claimGuards) = case mode of
+                ModeCall => (liveAtom, [])
+                ModeLoad => (atom ns RClaim heldAttempt, [ cmp CompareGe (attrOf (Fixed RClaim) (safeNat 1) ColUntil) now, absent ns RAttemptEnd theAttempt, unresulted ns ]) in
           Done (oneBranch ChangeInsert rel (TuplesExpr (RelRules (one (MkRule
-            [MkAtom (SourceRelationParam q) [], atom ns RClaim heldAttempt]
-            [ cmp CompareGe (attrOf (Fixed RClaim) (safeNat 1) ColUntil) now, absent ns RAttemptEnd theAttempt, unresulted ns ]
+            [MkAtom (SourceRelationParam q) [], claimAt]
+            claimGuards
             (neMap (\a => MkProjected a.name (HeadTerm (ExprAttribute (safeNat 0) a.name))) h))))) gs)
         _ => refuseAt (DenCommitChangeReadsNoParameter k u rel q)
-    guardApp u _ (MkChange _ (TargetRelation rel) _) =
+    guardApp _ u _ (MkChange _ (TargetRelation rel) _) =
       refuseAt (DenCommitChangeUnguarded k u rel)
     -- the layer's request targets are resolved to their relations before any flow lowers (Den.Lower.Requests)
-    guardApp _ _ (MkChange _ _ _) = Internal (MkIce InDenLower (Missed (LookupKind DeclFlow)))
+    guardApp _ _ _ (MkChange _ _ _) = Internal (MkIce InDenLower (Missed (LookupKind DeclFlow)))
 
     -- a clock binding: its scalar parameter of the program, and the database clock it reads instead (the call's
     -- transaction time, as an epoch count at the binding's resolution)
@@ -593,7 +698,7 @@ commitProgram at ns cl f app inputs end output ix arms =
                     (q :: _) => refuse' (DenCommitParameterOfEnd k u q.name)
                     [] => case p.strata of
                       MkNonEmpty (MkStratumDesc [] pcs) [] =>
-                        gatherAll (\c => guardApp u params c `andThen` rq_change (clockWalk clocks)) (neToList pcs) `andThen` \cs =>
+                        gatherAll (\c => guardApp p.mode u params c `andThen` rq_change (clockWalk clocks)) (neToList pcs) `andThen` \cs =>
                           Done (p.mode, params, cs, p.reads, p.expected, conflicts)
                       _ => refuse' (DenCommitStrata k u)
 
@@ -778,38 +883,47 @@ retriesOf = againOf kindRetry
 waitsOf : Flow -> Retries
 waitsOf = againOf kindWaits
 
-||| A requeueing end's changes over the claim `e` names under `lease`: AttemptEnd(how) and the Requeue rows
-||| `requeues` gives for the kinds it requeues; for the once kinds AttemptEnd and Result failed; the lease's end and the
-||| holds' releases for every kind.
-retryEnds : FlowNames -> Bounding -> Closing -> Retries -> Ender -> ExprDesc -> ExprDesc -> (KindGuard -> NonEmpty (RuleOf (Fixed RRequeue)))
-         -> NonEmpty ChangeDesc
-retryEnds ns b _ EveryKindRetries e lease how requeues =
-  MkNonEmpty (insert ns RAttemptEnd (one (endRule ns e lease how AnyKind)))
-    (leaseEnd ns e lease AnyKind :: insert ns RRequeue (requeues AnyKind) :: holdReleases ns b e lease AnyKind)
-retryEnds ns b cl (SomeOnce os rest) e lease how requeues =
+||| Boolean test that `col` equals one of `ks` (used inside `ExprCond` to keep `RAttemptEnd` a single-arm Join).
+isOneOfKinds : FlowNames -> ExprDesc -> NonEmpty Name -> ExprDesc
+isOneOfKinds ns col (MkNonEmpty k []) = ExprCompare CompareEq col (kindValue ns TaskKinds k)
+isOneOfKinds ns col (MkNonEmpty k (k2 :: ks)) =
+  ExprOr (MkNonEmpty (ExprCompare CompareEq col (kindValue ns TaskKinds k))
+           (map (\n => ExprCompare CompareEq col (kindValue ns TaskKinds n)) (k2 :: ks)))
+
+||| A requeueing end's changes over the stratum's `live` let: AttemptEnd(how) and the Requeue rows `requeues` gives for
+||| the kinds it requeues; for the once kinds AttemptEnd and Result failed; the lease's end and the holds' releases for
+||| every kind. Every change reading only `live` is kept to a single rule so it lowers directly without a SplitRead.
+retryEndsLive : FlowNames -> Bounding -> Closing -> Retries -> ExprDesc -> (KindGuard -> RuleOf (Fixed RRequeue))
+             -> NonEmpty ChangeDesc
+retryEndsLive ns b _ EveryKindRetries how requeue =
+  MkNonEmpty (insert ns RAttemptEnd (one (endRuleLive ns how AnyKind)))
+    (leaseEndLive ns :: insert ns RRequeue (one (requeue AnyKind)) :: holdReleasesLive ns b)
+retryEndsLive ns b cl (SomeOnce os rest) how requeue =
   let once = OfKinds os
       failed = ExprLiteral (howValue ns (Resulted Failed_))
-      result = into RResult [atom ns RClaim (claimOf e), atom ns RTask theTask] ([lease, absent ns RAttemptEnd theAttempt, unresulted ns] ++ kindSelection ns once)
-                 (ofTheTask [Out ColAttempt (param PAttempt), Out ColOutcome failed, Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind)])
-      onceEnd = endRule ns e lease failed once
-      common = leaseEnd ns e lease AnyKind :: insert ns RResult (one result) :: holdReleases ns b e lease AnyKind
-                 ++ openEnds ns cl (atom ns RClaim (claimOf e)) lease once (neToList os) in
+      result = into RResult [liveAtom] (kindSelectionOn ns liveKind once)
+                 (ofTheTask [Out ColAttempt (param PAttempt), Out ColOutcome failed, Out ColKind liveKind])
+      common = leaseEndLive ns :: insert ns RResult (one result) :: holdReleasesLive ns b
+                 ++ openEndsLive ns cl once (neToList os) in
   case rest of
-    [] => MkNonEmpty (insert ns RAttemptEnd (one onceEnd)) common
-    (k :: ks) => let again = OfKinds (MkNonEmpty k ks) in
-      MkNonEmpty (insert ns RAttemptEnd (MkNonEmpty (endRule ns e lease how again) [onceEnd]))
-        (insert ns RRequeue (requeues again) :: common)
+    [] => MkNonEmpty (insert ns RAttemptEnd (one (endRuleLive ns failed once))) common
+    (k :: ks) => let again = OfKinds (MkNonEmpty k ks)
+                     bothEnd = into RAttemptEnd [liveAtom] []
+                                 (ofTheTask [Out ColAttempt (param PAttempt), Out ColHow (ExprCond (isOneOfKinds ns liveKind os) failed how)]) in
+      MkNonEmpty (insert ns RAttemptEnd (one bothEnd))
+        (insert ns RRequeue (one (requeue again)) :: common)
 
-||| A requeueing end: AttemptEnd(how) and its Requeue, due `due`, under the guard `lease` of the claim `e` names (a once
-||| kind's end fails it instead, retryEnds).
+||| A requeueing end: AttemptEnd(how) and its Requeue, due `due`, under the guard `leaseCond` on the attempt's live lease
+||| (a once kind's end fails it instead, retryEndsLive).
 requeueing : FlowNames -> Bounding -> Closing -> Retries -> DenProgram -> Ender -> List ParamDesc -> ExprDesc -> ExprDesc -> ExprDesc -> UpdateProgramDesc
-requeueing ns b cl r p e ps lease how due =
-  let requeue = \g => one (into RRequeue [atom ns RClaim (claimOf e), atom ns RTask theTask]
-                  ([lease, absent ns RRequeue theAttempt, unresulted ns] ++ kindSelection ns g)
-                  (ofTheTask [Out ColAttempt (param PAttempt), Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind), Out ColDue due])) in
-  oneStratumProgram (ns.program p) ModeCall (paramsOf e ++ ps) (retryEnds ns b cl r e lease how requeue)
+requeueing ns b cl r p e ps leaseCond how due =
+  let requeue = \g => into RRequeue [liveAtom] (kindSelectionOn ns liveKind g)
+                  (ofTheTask [Out ColAttempt (param PAttempt), Out ColKind liveKind, Out ColDue due]) in
+  MkUpdateProgram (ns.program p) ModeCall (paramsOf e ++ ps)
+    (one (MkStratumDesc [liveLet ns e leaseCond AnyKind [absent ns RRequeue theAttempt]]
+      (retryEndsLive ns b cl r how requeue)))
     (case e of { ByHolder => holderBacks ns; ByAnyone => [endedBack ns] })
-    [] []
+    [] [] []
 
 -- The retry ladder --------------------------------------------------------------------------------------------------
 
@@ -825,6 +939,13 @@ ladderRungs = go 64 0
     go (S fuel) c = let r = rungMillis denLadder (S c) in
       if r >= denLadder.lastMillis then [] else (c, r) :: go fuel (S c)
 
+||| Any prior spent count at or past the ladder's non-terminal rungs maps to `lastMillis`, so SpendAttempt never needs
+||| to scan more than `length ladderRungs` prior spent ends.
+ladderCap : SafeInt
+ladderCap = case mkSafeInt (natToInteger (max 1 (length ladderRungs))) of
+  IsSafeInt n => n
+  OutOfRange => MkSafeInt 4 Refl
+
 millis : Bits64 -> ExprDesc
 millis = literalMillis
 
@@ -834,35 +955,53 @@ rungOf count = foldr (\(c, r), rest => ExprCond (cmp CompareEq count (literalInt
                      (millis denLadder.lastMillis) ladderRungs
 
 ||| A spent end: AttemptEnd(spent) and its Requeue, due now plus the ladder's rung for the task's prior spent ends
-||| (Spent; a task with none has no Spent row, its first rung), under the holder's lease.
+||| (capped at `ladderCap` rows via `RelTake` so a task with thousands of historical spent attempts still reads O(1) rows),
+||| under the holder's lease.
 spendProgram : FlowNames -> Bounding -> Closing -> Retries -> UpdateProgramDesc
 spendProgram ns b cl r =
-  let requeueRow : ExprDesc -> NonEmpty (OutOf (Fixed RRequeue))
-      requeueRow due = ofTheTask [Out ColAttempt (param PAttempt), Out ColKind (attrOf (Fixed RTask) (safeNat 1) ColKind), Out ColDue due]
-      -- the kinds' rows: the claim (atom 0), the task (atom 1: its kind, guarded where the kinds are), then Spent
-      requeues : KindGuard -> NonEmpty (RuleOf (Fixed RRequeue))
-      requeues g =
-        let guards = [holds, absent ns RRequeue theAttempt, unresulted ns] ++ kindSelection ns g
-            counted = into RRequeue [atom ns RClaim heldAttempt, atom ns RTask theTask, atom ns RSpent theTask] guards
-                        (requeueRow (plusMillis now (rungOf (attrOf (Fixed RSpent) (safeNat 2) ColSpent))))
-            -- a task with no spent end yet: no AttemptEnd of it ended spent, a seek of AttemptEnd's key prefix (Spent, its
-            -- count, is read only where it has a row)
-            first = into RRequeue [atom ns RClaim heldAttempt, atom ns RTask theTask]
-                      (absent ns RAttemptEnd (withTask [Bind ColHow (ExprLiteral (howValue ns (Requeued Spent)))]) :: guards)
-                      (requeueRow (plusMillis now (rungOf (literalInt8 0)))) in
-        MkNonEmpty counted [first] in
-  oneStratumProgram (ns.program PSpend) ModeCall (paramsOf ByHolder)
-    (retryEnds ns b cl r ByHolder holds (ExprLiteral (howValue ns (Requeued Spent))) requeues)
+  let priorName = word "prior"
+      spentName = word "spent"
+      priorLet = MkLetDesc priorName
+        (RelTake
+          (RelOrder
+            (RelRules (one (MkRule
+              [atom ns RAttemptEnd (withTask [Bind ColHow (ExprLiteral (howValue ns (Requeued Spent)))])]
+              []
+              (one (back ColAttempt (own RAttemptEnd ColAttempt))))))
+            (one (MkOrdering (colName ColAttempt) Ascending)))
+          (CountLiteral ladderCap))
+      spentLet = MkLetDesc spentName
+        (RelRules (one (MkRule
+          [atom ns RLease (leaseOf ByHolder), MkAtom (SourceLet priorName) []]
+          []
+          (MkNonEmpty (back ColKind (own RLease ColKind)) [MkProjected (colName ColSpent) HeadCount]))))
+      baseGuards = [holdsLease, absent ns RAttemptEnd theAttempt, unresulted ns, absent ns RRequeue theAttempt]
+      liveWithDue = MkLetDesc liveName (RelRules (MkNonEmpty
+        (MkRule [atom ns RLease (leaseOf ByHolder), MkAtom (SourceLet spentName) []] baseGuards
+          (MkNonEmpty (back ColKind (own RLease ColKind))
+            [back ColDue (plusMillis now (rungOf (ExprAttribute (safeNat 1) (colName ColSpent))))]))
+        [MkRule [atom ns RLease (leaseOf ByHolder)] (ExprAntijoin (SourceLet priorName) [] :: baseGuards)
+          (MkNonEmpty (back ColKind (own RLease ColKind))
+            [back ColDue (plusMillis now (rungOf (literalInt8 0)))])]))
+      requeue : KindGuard -> RuleOf (Fixed RRequeue)
+      requeue g = into RRequeue [liveAtom] (kindSelectionOn ns liveKind g)
+                    (ofTheTask [ Out ColAttempt (param PAttempt), Out ColKind liveKind
+                               , Out ColDue (ExprAttribute (safeNat 0) (colName ColDue)) ])
+      lets = case r of
+        SomeOnce _ [] => [liveLet ns ByHolder holdsLease AnyKind [absent ns RRequeue theAttempt]]
+        _ => [priorLet, spentLet, liveWithDue] in
+  MkUpdateProgram (ns.program PSpend) ModeCall (paramsOf ByHolder)
+    (one (MkStratumDesc lets (retryEndsLive ns b cl r (ExprLiteral (howValue ns (Requeued Spent))) requeue)))
     (holderBacks ns)
-    [] []
+    [] [] []
 
 requeueProgram : FlowNames -> Bounding -> Closing -> Retries -> UpdateProgramDesc
 requeueProgram ns b cl r =
-  requeueing ns b cl r PRequeue ByHolder [typed (askedType ns) PHow, typed natural PDelay] holds (param PHow)
+  requeueing ns b cl r PRequeue ByHolder [typed (askedType ns) PHow, typed natural PDelay] holdsLease (param PHow)
     (plusMillis now (param PDelay))
 
 lapseProgram : FlowNames -> Bounding -> Closing -> Retries -> UpdateProgramDesc
-lapseProgram ns b cl r = requeueing ns b cl r PLapse ByAnyone [] passed (ExprLiteral (howValue ns (Requeued Lapsed))) now
+lapseProgram ns b cl r = requeueing ns b cl r PLapse ByAnyone [] passedLease (ExprLiteral (howValue ns (Requeued Lapsed))) now
 
 -- The module's programs ---------------------------------------------------------------------------------------------
 
@@ -940,7 +1079,7 @@ attemptPrograms m awaiting bounding cl retries waits =
 ||| author's arm names. Built only by `expandFlows`.
 export
 data Origin : Type where
-  MkOrigin : List (JsonPath, JsonPath) -> List JsonPath -> List Insertion -> Origin
+  MkOrigin : List (JsonPath, JsonPath) -> List JsonPath -> Lazy (List Insertion) -> Origin
 
 public export
 record Expanded where
@@ -1071,13 +1210,24 @@ record FlowDecls where
 ||| (relations and programs share a namespace): the fixed words are distinct by their census, and a name composed
 ||| from an author's kind (a request's, a task input's) is checked here, refused as Twice at the flow.
 distinctNames : JsonPath -> Name -> List Name -> Outcome ()
-distinctNames at stem ns = case twice ns of
-    Found n => Refused (MkNonEmpty (denRefusal at stem (Twice ItemDenName n)) [])
-    Missing => Done ()
+distinctNames at stem ns =
+    let foldName : Name -> Name
+        foldName n = case mkName (caseless n.text) of { IsName k => k; EmptyName => n }
+        keyed = sortBy (\(k1, i1, _), (k2, i2, _) => case compare k1.text k2.text of { EQ => compare i1 i2; o => o })
+                  (zipWith (\i, n => (foldName n, i, n)) (rangeFrom 0 (length ns)) ns) in
+    case earliestDup keyed of
+      Found (_, n) => Refused (MkNonEmpty (denRefusal at stem (Twice ItemDenName n)) [])
+      Missing => Done ()
   where
-    twice : List Name -> Lookup Name
-    twice [] = Missing
-    twice (n :: rest) = if any (\m => caseless m.text == caseless n.text) rest then Found n else twice rest
+    earliestDup : List (Name, Nat, Name) -> Lookup (Nat, Name)
+    earliestDup ((k1, i1, n1) :: rest@((k2, _, _) :: _)) =
+      let next = earliestDup rest in
+      if k1 == k2
+        then case next of
+          Found (j, m) => if i1 < j then Found (i1, n1) else Found (j, m)
+          Missing => Found (i1, n1)
+        else next
+    earliestDup _ = Missing
 
 ||| What a flow's writer reaches of each base relation den declares: every row (the operations and attributes its roles
 ||| hold are derived from den's programs, so a key conflict of any den write discloses no row the writer cannot read). A
@@ -1201,22 +1351,28 @@ appendedIn k es fs = go (drop k es) fs
 
 -- Every declaration den inserted into the expanded description `e` of the author's `d`, each layer's flows' in the
 -- order expandLayer appended them (one FlowDecls per flow of the layer, in flow order, plus any cross-layer requester
--- policies attributed to the base layer's flow that owns the request relation).
+-- policies attributed to the base layer's flow that owns the request relation). Layers and sections with no appended
+-- declarations are skipped without forcing Desc.Located encoding.
 insertionsOf : (d : SemanticDesc) -> (e : SemanticDesc) -> List (List FlowDecls, List (JsonPath, List PolicyDesc)) -> List Insertion
 insertionsOf d e perLayer =
   let origLayers = neToList (withPlaces1 _ (places1 (descriptionSchemas (rootAt d))))
       expLayers  = neToList (withPlaces1 _ (places1 (descriptionSchemas (rootAt e))))
       allFlows : List (JsonPath, (f : FlowDesc ** At f))
-      allFlows = concatMap (\(i, (_ ** sa)) =>
-                   let fls = withPlaces _ (places (schemaFlows sa)) in
-                   zip (map (sectionPath i SecFlows) (rangeFrom 0 (length fls))) fls)
+      allFlows = concatMap (\(i, (s ** sa)) =>
+                   if isNil s.flows then []
+                   else let fls = withPlaces _ (places (schemaFlows sa)) in
+                        zip (map (sectionPath i SecFlows) (rangeFrom 0 (length fls))) fls)
                    (zip (rangeFrom 0 (length origLayers)) origLayers) in
   concat (zipWith3 (layerOf allFlows) origLayers expLayers perLayer)
   where
+    sectionOf : Encoded a => Nat -> Lazy (List (x : a ** At x)) -> List ((f : FlowDesc ** At f), Nat) -> List Insertion
+    sectionOf k es cs = if all (\(_, n) => n == 0) cs then [] else appendedIn k es cs
+
     layerOf : List (JsonPath, (f : FlowDesc ** At f)) -> (s : SchemaDesc ** At s) -> (x : SchemaDesc ** At x)
            -> (List FlowDecls, List (JsonPath, List PolicyDesc)) -> List Insertion
-    layerOf allFlows (s ** sa) (x ** xa) (fds, extraPolicies) =
-      let flows = withPlaces _ (places (schemaFlows sa))
+    layerOf _ _ _ ([], []) = []
+    layerOf allFlows (s ** sa) (_ ** xa) (fds, extraPolicies) =
+      let flows = if isNil fds then [] else withPlaces _ (places (schemaFlows sa))
           counts : (FlowDecls -> Nat) -> List ((f : FlowDesc ** At f), Nat)
           counts n = zip flows (map n fds)
           extraCounts : List ((f : FlowDesc ** At f), Nat)
@@ -1224,14 +1380,14 @@ insertionsOf d e perLayer =
                                                   Found (_, flowAt) => [(flowAt, length ps)]
                                                   Missing => []) extraPolicies
           lockCounts = zip flows (map (\f => length f.lockGroups) fds) in
-      appendedIn (length s.enumerations) (withPlaces _ (places (schemaEnumerations xa))) (counts (\f => length f.enumerations))
-        ++ appendedIn (length s.relations) (withPlaces _ (places (schemaRelations xa))) (counts (\f => length f.relations))
-        ++ appendedIn (length s.constraints) (withPlaces _ (places (schemaConstraints xa))) (counts (\f => length f.constraints))
-        ++ appendedIn (length s.updatePrograms) (withPlaces _ (places (schemaUpdatePrograms xa))) (counts (\f => length f.programs))
-        ++ appendedIn (length s.queries) (withPlaces _ (places (schemaQueries xa))) (counts (\f => length f.queries))
-        ++ appendedIn (length s.snapshots) (withPlaces _ (places (schemaSnapshots xa))) (counts (\f => length f.snapshots))
-        ++ appendedIn (length s.policies) (withPlaces _ (places (schemaPolicies xa))) (counts (\f => length f.policies) ++ extraCounts)
-        ++ appendedIn (length s.lockGroups) (withPlaces _ (places (schemaLockGroups xa))) lockCounts
+      sectionOf (length s.enumerations) (withPlaces _ (places (schemaEnumerations xa))) (counts (\f => length f.enumerations))
+        ++ sectionOf (length s.relations) (withPlaces _ (places (schemaRelations xa))) (counts (\f => length f.relations))
+        ++ sectionOf (length s.constraints) (withPlaces _ (places (schemaConstraints xa))) (counts (\f => length f.constraints))
+        ++ sectionOf (length s.updatePrograms) (withPlaces _ (places (schemaUpdatePrograms xa))) (counts (\f => length f.programs))
+        ++ sectionOf (length s.queries) (withPlaces _ (places (schemaQueries xa))) (counts (\f => length f.queries))
+        ++ sectionOf (length s.snapshots) (withPlaces _ (places (schemaSnapshots xa))) (counts (\f => length f.snapshots))
+        ++ sectionOf (length s.policies) (withPlaces _ (places (schemaPolicies xa))) (counts (\f => length f.policies) ++ extraCounts)
+        ++ sectionOf (length s.lockGroups) (withPlaces _ (places (schemaLockGroups xa))) lockCounts
 
 ||| Each principal of layer `i` with the request program of every root kind it names among its `requests` added to its
 ||| updates: the root resolved to the one flow visible to the layer (its own or a transitive base layer's, unique by

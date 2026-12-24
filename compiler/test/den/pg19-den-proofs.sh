@@ -10,3 +10,4 @@ here=$(cd "$(dirname "$0")" && pwd)
 "$here/pg19/callerkey.sh" "$here/golden/app-request"
 "$here/pg19/clock.sh" "$here/golden/commit-clock"
 "$here/pg19/idle.sh" "$here/golden/admit-idle"
+"$here/pg19/claim-bounds.sh" "$here/golden/sweeps"
