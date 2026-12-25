@@ -58,8 +58,15 @@ One `mount`, three hosts, the same module and Clerk configuration; `kind` picks 
 | `kind` | `host` | Answers | Database service |
 |---|---|---|---|
 | `workers` | `hyperdrive(env)`, `deployment(env)` | `{ fetch(request, env, ctx) }`, the Worker's export | `R.CloudflareDb`: a `pg.Client` per request over Hyperdrive |
-| `node` | `env`, `reach`, `credential`, `deploymentId`, `sqlTools` | `{ fetch(request), listen(port), dispose() }` | `R.NodeDb` on a `LongLived` host |
+| `node` | `env`, `reach`, `credential`, `deploymentId`, `sqlTools` | `{ fetch(request), dispose() }`; serve `fetch` with the Node entry's `listen` | `R.NodeDb` on a `LongLived` host |
 | `vercel` | `env`, `reach`, `credential`, `deploymentId`, `sqlTools`, `waitUntil` (from `@vercel/functions`) | `{ fetch(request), dispose() }`; export `fetch` as the route's `POST` | `R.NodeDb` on a `Freezable` host |
+
+The Node listener is an entry of its own, `@bjornpagen/grizzle-edge/node` (`@bjornpagen/grizzle/edge/node`):
+`listen(mounted.fetch, port)` serves a mount's handler on 127.0.0.1 until its scope closes and answers the origin. It
+is the edge's one module that needs a Node HTTP server (`@effect/platform-node`, and `ws` under it), and the edge's
+entry, which every host imports, loads none of it: a Worker's bundle evaluates every module its entry imports and
+resolves `ws` to that package's browser entry, which exports no `WebSocket` for `@effect/platform-node`'s `NodeWS` to
+extend, so a Worker that imported the listener would not start (packages/edge/test/worker-graph.test.ts).
 
 No host keeps a session past its call: each call leases one from the login's connection limit, one budget every
 instance of every deployment draws from (packages/run/src/lessor.ts), so a frozen Vercel instance holds none and no

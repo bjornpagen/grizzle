@@ -1,14 +1,5 @@
 import * as R from "@bjornpagen/grizzle-run"
-import {
-	Array as Arr,
-	Context,
-	Duration,
-	Effect,
-	Layer,
-	ManagedRuntime,
-	Result,
-	type Scope
-} from "effect"
+import { Array as Arr, Context, Duration, Effect, Layer, ManagedRuntime, Result } from "effect"
 import type { Signature } from "effect/crypto"
 import { FetchHttpClient, type HttpClient } from "effect/http"
 import { type Caller, callerOf, notRoleClaims, type Query } from "#edge/authorize.ts"
@@ -18,7 +9,6 @@ import type { Endpoints, ToolCall } from "#edge/generated.ts"
 import { handlerOf, providing, webResponse } from "#edge/host.ts"
 import { kept } from "#edge/kept.ts"
 import { plain, refusalAnswer } from "#edge/mcp.ts"
-import { listen } from "#edge/node.ts"
 import { backendConfig } from "#edge/oauth/backend.ts"
 import {
 	type McpResources,
@@ -87,17 +77,14 @@ export interface Worker<Env> {
 }
 
 /**
- * A module mounted in a long-lived process: its Web handler (a Vercel route's `GET`/`POST`, or any Web server's), a
- * Node HTTP server on 127.0.0.1 at a port until its scope closes (node only), and `dispose`, which ends its services.
+ * A module mounted in a long-lived process: its Web handler (a Vercel route's `GET`/`POST`, or any Web server's; a Node
+ * process serves it with `listen` of the Node entry, packages/edge/src/node.ts), and `dispose`, which ends its
+ * services. No host's mount imports a Node server: a Worker's bundle evaluates every module its entry imports, and
+ * @effect/platform-node's server does not evaluate in one (docs/edge.md "Hosts").
  */
 export interface Mounted {
 	readonly fetch: (request: Request) => Promise<Response>
 	readonly dispose: () => Promise<void>
-}
-
-/** A Node process's mount: its Web handler, and a server listening at `port`, answering the origin it listens at. */
-export interface NodeMounted extends Mounted {
-	readonly listen: (port: number) => Effect.Effect<string, never, Scope.Scope>
 }
 
 const clerkSources = <Env>(clerk: ClerkConfig<Env>, env: Env): ClerkSources => ({
@@ -424,7 +411,7 @@ export interface Hosts<Env> {
 /** What each host's mount answers: a Worker, or a long-lived process's handler. */
 interface MountedBy<Env> {
 	readonly workers: Worker<Env>
-	readonly node: NodeMounted
+	readonly node: Mounted
 	readonly vercel: Mounted
 }
 
@@ -488,12 +475,8 @@ export const mount = <
 	const mounters: { readonly [H in keyof Hosts<Env>]: (host: Hosts<Env>[H]) => MountedBy<Env>[H] } =
 		{
 			workers: (host) => workers(first, rest.length, clerk, resources, mcpSettings, host),
-			node: (host) => {
-				const mounted = longLived(options.modules, clerk, resources, mcpSettings, host, {
-					tag: "LongLived"
-				})
-				return { ...mounted, listen: (port) => listen(mounted.fetch, port) }
-			},
+			node: (host) =>
+				longLived(options.modules, clerk, resources, mcpSettings, host, { tag: "LongLived" }),
 			vercel: (host) =>
 				longLived(options.modules, clerk, resources, mcpSettings, host, {
 					tag: "Freezable",

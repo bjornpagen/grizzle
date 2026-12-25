@@ -15,6 +15,7 @@
 		".": "./src/index.ts",
 		"./run": "./src/run.ts",
 		"./edge": "./src/edge.ts",
+		"./edge/node": "./src/edge-node.ts",
 		"./snapshot": "./src/snapshot.ts",
 		"./schema": "./src/schema.ts",
 		"./schema/flow": "./src/schema-flow.ts",

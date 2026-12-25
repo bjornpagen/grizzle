@@ -15,6 +15,7 @@
 	"exports": {
 		".": "./src/index.ts",
 		"./deploy": "./src/deploy.ts",
+		"./node": "./src/node.ts",
 		"./oracle": "./src/oracle.ts",
 		"./package.json": "./package.json"
 	},

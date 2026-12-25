@@ -51,6 +51,7 @@ import type { Endpoints } from "#edge/generated.ts"
 import { handlerOf, providing } from "#edge/host.ts"
 import { kept } from "#edge/kept.ts"
 import { type Admits, callerPrincipal, mount, type Mounted } from "#edge/mount.ts"
+import { listen } from "#edge/node.ts"
 import type { McpResources, ResourceDeclaration } from "#edge/oauth/resource.ts"
 import { serveOracle } from "#edge/oracle.ts"
 import type { Hyperdrive } from "#edge/runtime.ts"
@@ -1943,7 +1944,7 @@ export const hostAnswer = (c: HostCase): Effect.Effect<{ readonly status: number
 						const response = yield* Effect.promise(() => node.fetch(request("http://127.0.0.1")))
 						return { status: response.status }
 					}
-					const origin = yield* node.listen(0)
+					const origin = yield* listen(node.fetch, 0)
 					const response = yield* HttpClient.execute(
 						HttpClientRequest.post(`${origin}${list}`).pipe(
 							HttpClientRequest.setHeaders(headers),
