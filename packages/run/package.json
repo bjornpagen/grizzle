@@ -33,7 +33,7 @@
 		"pg": "catalog:"
 	},
 	"peerDependencies": {
-		"effect": "^4.1.2",
+		"effect": "^4.2.2",
 		"pg": "^8.23.1"
 	}
 }

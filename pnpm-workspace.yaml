@@ -6,10 +6,8 @@ packages:
   # source, with their own gate, none of grizzle's.
   - vendor/toolchain/packages/devtools
   - vendor/toolchain/packages/testing
-# Approved dependencies' agent skills link into the one skills folder, which .claude/skills and .cursor/skills link to.
-skills:
-  dirs:
-    - .agents/skills
+# Approved dependencies' agent skills link into .agents/skills, pnpm's own folder for them, which .claude/skills and
+# .cursor/skills link to. A project's file can no longer name the folder (pnpm 12.30 ignores skills.dirs here).
 catalogMode: strict
 # Admit a release once it is a day old, except Effect's own packages, at their newest as the toolchain's are: its
 # shared base lists exactly the diagnostics the installed @effect/tsgo ships, so grizzle's @effect/tsgo is the pin's.
@@ -25,21 +23,21 @@ catalog:
   "@effect/language-service": ">=0.87.5"
   # Each entry the toolchain's catalog states too is at the toolchain's string, a `>=` or one of its holds, exact, for
   # the reason its pnpm-workspace.yaml gives (the catalog agreement reads them as stated).
-  "@effect/platform-node": 4.2.1
-  "@effect/tsgo": ">=0.79.0"
-  "@effect/vitest": 4.2.1
+  "@effect/platform-node": 4.2.2
+  "@effect/tsgo": ">=0.80.0"
+  "@effect/vitest": 4.2.2
   "@types/node": ">=26.6.12"
   "@types/pg": ">=8.23.1"
   "@types/pg-copy-streams": ">=1.2.5"
-  arkregex: ">=0.0.21"
+  arkregex: ">=0.0.27"
   # Held exact, as the toolchain holds it, @effect/platform-node and @effect/vitest with it.
-  effect: 4.2.1
-  eslint-plugin-better-tailwindcss: ">=4.11.0"
-  fallow: ">=3.54.0"
+  effect: 4.2.2
+  eslint-plugin-better-tailwindcss: ">=4.12.0"
+  fallow: ">=4.0.0"
   jsonc-parser: ">=3.3.1"
-  oxfmt: ">=0.83.0"
+  oxfmt: ">=0.84.0"
   # Held exact, as the toolchain holds it.
-  oxlint: 1.98.0
+  oxlint: 1.99.0
   pg: ">=8.23.1"
   pg-copy-streams: ">=7.0.0"
   # Held as the toolchain holds it: the compiler stays aligned with @effect/tsgo's published components table.
