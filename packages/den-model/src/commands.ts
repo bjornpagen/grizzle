@@ -646,10 +646,13 @@ export const rowsOf = (state: State, query: Query): ReadonlyArray<Row> => {
 		}
 		case "Pending":
 			return Arr.sort(
-				Arr.flatMap(HashMap.toValues(state.tasks), (row): ReadonlyArray<Row> =>
-					Option.isNone(endingOf(row)) && Arr.contains(query.roots, row.rooted.kind)
-						? [{ key: row.text, value: row.kind }]
-						: []
+				state.tasks.pipe(
+					HashMap.toValues,
+					Arr.flatMap((row): ReadonlyArray<Row> =>
+						Option.isNone(endingOf(row)) && Arr.contains(query.roots, row.rooted.kind)
+							? [{ key: row.text, value: row.kind }]
+							: []
+					)
 				),
 				BY_KEY
 			)
@@ -750,16 +753,19 @@ const before = (state: State, row: TaskRow, at: number): Option.Option<Answer> =
 /** Every task that could run at a tick but for its seats, in order. */
 const candidatesOf = (state: State, at: number): ReadonlyArray<Candidate> =>
 	Arr.sort(
-		Arr.flatMap(HashMap.toValues(state.tasks), (row): ReadonlyArray<Candidate> =>
-			Option.isSome(before(state, row, at))
-				? []
-				: [
-						{
-							row,
-							age: row.rooted.age,
-							due: Option.getOrElse(dueAtOf(row), () => at)
-						}
-					]
+		state.tasks.pipe(
+			HashMap.toValues,
+			Arr.flatMap((row): ReadonlyArray<Candidate> =>
+				Option.isSome(before(state, row, at))
+					? []
+					: [
+							{
+								row,
+								age: row.rooted.age,
+								due: Option.getOrElse(dueAtOf(row), () => at)
+							}
+						]
+			)
 		),
 		BY_ORDER
 	)
@@ -1591,8 +1597,9 @@ export const commands = {
 
 	/** The roots the census may retire: those whose task group ended. */
 	retirable: (state: State): ReadonlyArray<RootKey> =>
-		Arr.flatMap(HashMap.toValues(state.roots), (root) =>
-			retirable(state, root) ? [root.key] : []
+		state.roots.pipe(
+			HashMap.toValues,
+			Arr.flatMap((root) => (retirable(state, root) ? [root.key] : []))
 		),
 
 	/** Makes a new deployment the current one. */
@@ -1608,10 +1615,12 @@ export type Commands = typeof commands
 
 /** Every pending task and unfinished task group of the model, by key: what a stall leaves behind. */
 export const pendingOf = (state: State): ReadonlyArray<string> => [
-	...Arr.flatMap(HashMap.toValues(state.tasks), (row) =>
-		Option.isNone(endingOf(row)) ? [row.text] : []
+	...state.tasks.pipe(
+		HashMap.toValues,
+		Arr.flatMap((row) => (Option.isNone(endingOf(row)) ? [row.text] : []))
 	),
-	...Arr.flatMap(HashMap.toValues(state.taskGroups), (row) =>
-		row.ending === "Running" ? [row.text] : []
+	...state.taskGroups.pipe(
+		HashMap.toValues,
+		Arr.flatMap((row) => (row.ending === "Running" ? [row.text] : []))
 	)
 ]

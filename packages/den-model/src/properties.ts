@@ -587,8 +587,11 @@ const rowsAt = (
 	switch (query._tag) {
 		case "Pending":
 			return Arr.sort(
-				Arr.flatMap(HashMap.toEntries(held.pending), ([key, task]) =>
-					Arr.contains(query.roots, task.root) ? [{ key, value: task.kind }] : []
+				held.pending.pipe(
+					HashMap.toEntries,
+					Arr.flatMap(([key, task]) =>
+						Arr.contains(query.roots, task.root) ? [{ key, value: task.kind }] : []
+					)
 				),
 				BY_KEY
 			)

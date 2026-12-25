@@ -2266,12 +2266,12 @@ export const importDesc = (shared: Json): Imported => {
 		const roster = Option.flatMap(declaring, ([, es]) =>
 			Arr.findFirst(es, (e) => e.value.name === sum.tags)
 		)
-		const sameLabels = Option.match(roster, {
-			onNone: () => false,
-			onSome: (e) =>
+		const sameLabels = Option.exists(
+			roster,
+			(e) =>
 				Arr.join(Arr.sort(e.value.values.values, codePoints), "\n") ===
 				Arr.join(Arr.sort(armTags, codePoints), "\n")
-		})
+		)
 		if (sameLabels && Option.isSome(declaring) && Option.isSome(roster)) {
 			const [layerName, es] = declaring.value
 			if (layerName !== first) {

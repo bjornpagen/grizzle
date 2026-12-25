@@ -5,7 +5,7 @@
  * session the bootstrap superuser's over the member's socket.
  */
 import { pgOwnerSession, pgSuperuserSession } from "@bjornpagen/testing/pg-session"
-import { DatabasePrefix, PgCluster } from "@bjornpagen/testing/resources"
+import { DatabasePrefix, type PgCluster, pgClusterLayer } from "@bjornpagen/testing/resources"
 import pgCluster from "#pg.config.ts"
 
 declare module "@bjornpagen/testing/property" {
@@ -15,7 +15,7 @@ declare module "@bjornpagen/testing/property" {
 }
 
 /** The runner layer every database need of a property clones through. */
-export const grizzleCluster = PgCluster.layer({
+export const grizzleCluster = pgClusterLayer({
 	prefix: DatabasePrefix("gz_"),
 	cluster: pgCluster,
 	connect: pgOwnerSession("grizzle tests"),

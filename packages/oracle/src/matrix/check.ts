@@ -15,11 +15,11 @@ interface TestFiles {
 
 /** Whether a glob has the one form `includedBy` reads: a directory, any depth under it, a file name's suffix. */
 export const readableGlob = (glob: string): boolean =>
-	Option.match(Str.indexOf("/**/*")(glob), {
-		onNone: () => false,
-		onSome: (at) =>
+	Option.exists(
+		Str.indexOf("/**/*")(glob),
+		(at) =>
 			!Str.includes("*")(Str.slice(0, at)(glob)) && !Str.includes("*")(Str.slice(at + 5)(glob))
-	})
+	)
 
 /** The directory a readable glob ranges under, with its trailing `/`. */
 export const globDirectory = (glob: string): string =>
