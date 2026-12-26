@@ -1111,11 +1111,15 @@ probeOccurrence (BySeek p) = [MkOccurrence p.occurrence (OwnRelation p.relation 
 probeOccurrence (ByImport p) = [MkOccurrence p.occurrence (Imported p.relation p.view) RowsScan Unlocked [MkScanPredicate p.pred.spell]]
 probeOccurrence (ByShared _ _) = []
 
--- A select-list mark's imported-relation occurrence, so `readHasImport` and `probeImportReads` observe marks reading
--- an imported barrier view.
-markOccurrence : {0 cs : CheckedSchema} -> {0 ixp : IndexPlan cs} -> MarkSql -> List ((Occurrence {r}) ixp)
+-- A select-list mark's occurrence: a local relation read by its planned index seek (so the index plan's fixed point
+-- counts the mark as a user of its index and retains it, and `probeLocalReads` / maintenance observe its table), an
+-- imported relation read through its barrier view (so `readHasImport` and `probeImportReads` observe it), or none for
+-- a shared test (the shared test's body's occurrences are its parts', which `entryProblems` walks).
+markOccurrence : {0 cs : CheckedSchema} -> {0 ixp : IndexPlan cs} -> MarkSql ixp -> List ((Occurrence {r}) ixp)
+markOccurrence (MarkBySeek occ rel tbl sk) =
+  [MkOccurrence occ (OwnRelation rel tbl) (IndexSeek sk.index sk.member sk.spelled sk.shape) Unlocked []]
 markOccurrence (MarkByImport occ rel v _) = [MkOccurrence occ (Imported rel v) RowsScan Unlocked []]
-markOccurrence _ = []
+markOccurrence (MarkOfShared _) = []
 
 -- Every relation occurrence of a region's chosen plan, with its owner, probe and scan predicates; a fence's
 -- occurrences are its chosen plan's, found by walking the fences before the region reading it, each move into a

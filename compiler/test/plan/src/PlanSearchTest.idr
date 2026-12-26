@@ -162,7 +162,7 @@ minOnlyItems =
 keyedGroupItems : GroupItems {r = R0} (headingOf 0) (attributes (headingOf 0))
 keyedGroupItems = GroupKeyItem (spell (FenceColumn 0)) (MkColIx 0 TyInt8 Refl) NoGroupItems
 
-emptySql : RegionSql R0
+emptySql : {0 s : CheckedSchema} -> {0 ip : IndexPlan s} -> RegionSql {r = R0} ip
 emptySql = MkRegionSql [] []
 
 parameters (fx : Fixture)
@@ -524,7 +524,7 @@ parameters (fx : Fixture)
   chainEdges n = numbered (map (\ab => \k => equi k (fst ab) (snd ab)) (consecutive n))
 
   ||| The chain's SQL: its equijoins, and relation 0's column as its output.
-  chainSql : Nat -> (RegionSql R0)
+  chainSql : Nat -> RegionSql {r = R0} TestPlan
   chainSql n = MkRegionSql [(spell (FenceColumn 0), itemOf (MkSpell [(occOf 0, [spell (FenceColumn 0)])] (\_, cols => cols (occOf 0) 0)))] []
 
   ||| The spelling of a statement of no parameters, claims or transaction time (the chain and the imports spell only their
@@ -759,7 +759,7 @@ parameters (fx : Fixture)
         e = if anti then AntiEdge (side 0) (side 1) p k else InnerEdge (side 0) (side 1) p k
      in MkJoinRegion (headingOf 0) unbounded [importRel 0 (userNameLit "a"), importRel 1 (userNameLit "b")] [e] [] [] [] [] AllRows BagRows
 
-  importsSql : (RegionSql R0)
+  importsSql : RegionSql {r = R0} TestPlan
   importsSql = MkRegionSql [(spell (FenceColumn 0), itemOf (MkSpell [(occOf 0, [spell (FenceColumn 0)])] (\_, cols => cols (occOf 0) 0)))] []
 
   printedImports : Bool -> Either String String

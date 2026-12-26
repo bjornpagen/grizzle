@@ -173,7 +173,7 @@ data OutputPresence = HasOutputs | LacksOutputs
 
 ||| Whether a grouped statement has at least one output item, and has inner select items whenever any item reads an
 ||| inner column.
-itemsOutput : {0 inner : Heading r} -> {0 fs : List (Attribute r)} -> GroupItems {r} inner fs -> RegionSql r -> OutputPresence
+itemsOutput : {0 inner : Heading r} -> {0 fs : List (Attribute r)} -> GroupItems {r} inner fs -> RegionSql {r} ip -> OutputPresence
 itemsOutput NoGroupItems _ = LacksOutputs
 itemsOutput (GroupKeyItem _ _ _) sql = if isNil sql.select then LacksOutputs else HasOutputs
 itemsOutput (GroupAggItem _ _ _ _ _) sql = if isNil sql.select then LacksOutputs else HasOutputs
@@ -799,7 +799,7 @@ record PlannedProblem {0 r : Roster} {0 s : CheckedSchema} {0 ip : IndexPlan s} 
 
 ||| Plan one problem with its output presence already decided: its fences in order as frontiers, then its top region's
 ||| frontier, each top alternative with the fence plans it chose.
-planProblemWith : OutputPresence -> (p : Problem {r} ip) -> (RegionSql r) -> (0 d : RowsDistinct {r} q p.top.rowsKind) -> Either PlanRefusal (List1 (PlannedProblem {r} p))
+planProblemWith : OutputPresence -> (p : Problem {r} ip) -> RegionSql {r} ip -> (0 d : RowsDistinct {r} q p.top.rowsKind) -> Either PlanRefusal (List1 (PlannedProblem {r} p))
 planProblemWith {r} out p sql d =
   case problemFaults out p of
     (f :: fs) => Left (ProblemMalformed (f ::: fs))
@@ -833,11 +833,11 @@ planProblemWith {r} out p sql d =
 ||| Plan one problem: its fences in order as frontiers, then its top region's frontier, each top alternative with the
 ||| fence plans it chose.
 export
-planProblem : (p : Problem {r} ip) -> (RegionSql r) -> (0 d : RowsDistinct {r} q p.top.rowsKind) -> Either PlanRefusal (List1 (PlannedProblem {r} p))
+planProblem : (p : Problem {r} ip) -> RegionSql {r} ip -> (0 d : RowsDistinct {r} q p.top.rowsKind) -> Either PlanRefusal (List1 (PlannedProblem {r} p))
 planProblem p sql d = planProblemWith (if isNil sql.select then LacksOutputs else HasOutputs) p sql d
 
 -- Select the single least-cost plan of a problem (validating and resolving fences only for the winner), threading `PlanMemo`.
-selectOneProblemWithMemo : PlanMemo -> OutputPresence -> (p : Problem {r} ip) -> (RegionSql r) -> (0 d : RowsDistinct {r} q p.top.rowsKind) -> Either PlanRefusal (PlannedProblem {r} p, PlanMemo)
+selectOneProblemWithMemo : PlanMemo -> OutputPresence -> (p : Problem {r} ip) -> RegionSql {r} ip -> (0 d : RowsDistinct {r} q p.top.rowsKind) -> Either PlanRefusal (PlannedProblem {r} p, PlanMemo)
 selectOneProblemWithMemo {r} memo out p sql d =
   case problemFaults out p of
     (f :: fs) => Left (ProblemMalformed (f ::: fs))
@@ -855,7 +855,7 @@ selectOneProblemWithMemo {r} memo out p sql d =
 ||| Choose the plan of a statement, reusing and updating `PlanMemo` for wide (`n >= 5`) join regions.
 export
 selectPlanMemo :
-  PlanMemo -> (p : Problem {r} ip) -> (RegionSql r) -> (0 d : RowsDistinct {r} q p.top.rowsKind) -> Either PlanRefusal (PlanEntry {r} ip p.top.output, PlanMemo)
+  PlanMemo -> (p : Problem {r} ip) -> RegionSql {r} ip -> (0 d : RowsDistinct {r} q p.top.rowsKind) -> Either PlanRefusal (PlanEntry {r} ip p.top.output, PlanMemo)
 selectPlanMemo memo p sql d =
   map (\(pp, m) => (MkPlanEntry (OneProblem pp.planned) [], m))
     (selectOneProblemWithMemo memo (if isNil sql.select then LacksOutputs else HasOutputs) p sql d)
@@ -865,14 +865,14 @@ selectPlanMemo memo p sql d =
 ||| frontier by the root comparison.
 export
 selectPlan :
-  (p : Problem {r} ip) -> (RegionSql r) -> (0 d : RowsDistinct {r} q p.top.rowsKind) -> Either PlanRefusal (PlanEntry {r} ip p.top.output)
+  (p : Problem {r} ip) -> RegionSql {r} ip -> (0 d : RowsDistinct {r} q p.top.rowsKind) -> Either PlanRefusal (PlanEntry {r} ip p.top.output)
 selectPlan p sql d = map fst (selectPlanMemo emptyPlanMemo p sql d)
 
 ||| Choose the plan of a grouped statement over its inner problem, threading `PlanMemo`.
 export
 selectGroupedMemo :
   {inner : Heading r} -> {0 hd : Heading r} ->
-  PlanMemo -> (p : Problem {r} ip) -> (RegionSql r) -> (0 d : RowsDistinct {r} q p.top.rowsKind) -> (0 out : p.top.output = inner)
+  PlanMemo -> (p : Problem {r} ip) -> RegionSql {r} ip -> (0 d : RowsDistinct {r} q p.top.rowsKind) -> (0 out : p.top.output = inner)
   -> GroupItems {r} inner hd.attributes -> List (SqlIdent, SortDir) -> RowLimit r
   -> Either PlanRefusal (PlanEntry {r} ip hd, PlanMemo)
 selectGroupedMemo memo p sql d out items order limit =
@@ -885,7 +885,7 @@ selectGroupedMemo memo p sql d out items order limit =
 export
 selectGrouped :
   {inner : Heading r} -> {0 hd : Heading r} ->
-  (p : Problem {r} ip) -> (RegionSql r) -> (0 d : RowsDistinct {r} q p.top.rowsKind) -> (0 out : p.top.output = inner)
+  (p : Problem {r} ip) -> RegionSql {r} ip -> (0 d : RowsDistinct {r} q p.top.rowsKind) -> (0 out : p.top.output = inner)
   -> GroupItems {r} inner hd.attributes -> List (SqlIdent, SortDir) -> RowLimit r
   -> Either PlanRefusal (PlanEntry {r} ip hd)
 selectGrouped p sql d out items order limit = map fst (selectGroupedMemo emptyPlanMemo p sql d out items order limit)
@@ -896,7 +896,7 @@ record ProblemInput {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (h
   constructor MkProblemInput
   problem : Problem {r} ip
   0 outIs : problem.top.output = h
-  sql : (RegionSql r)
+  sql : RegionSql {r} ip
   ||| The term the arm was planned from, and the proof its rows are a set where its region's are.
   {0 query : (SomeRel r)}
   0 distinct : RowsDistinct {r} query problem.top.rowsKind
@@ -909,7 +909,7 @@ record GroupedInput {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (h
   {inner : Heading r}
   problem : Problem {r} ip
   0 outIs : problem.top.output = inner
-  sql : (RegionSql r)
+  sql : RegionSql {r} ip
   {0 query : (SomeRel r)}
   0 distinct : RowsDistinct {r} query problem.top.rowsKind
   items : GroupItems {r} inner (attributes h)

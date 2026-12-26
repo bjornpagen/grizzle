@@ -1644,24 +1644,25 @@ largerBound a b = case compareBound a b of
   _ => a
 
 ||| A mark its select list prints (Plan.Rel's mark sublinks), PostgreSQL's SubPlan or InitPlan exists_<n>: one local
-||| relation read under its occurrence by the index seek `index` (a keyed probe per row), one imported relation read
-||| through its barrier view under its occurrence, or a closed side, a statement of its own read as its statement's
-||| shared test, by its CTE name (once per statement).
+||| relation read under its occurrence by its planned index seek (so Plan.Catalogue's markOccurrence records the seek
+||| and the index plan's fixed point retains its index), one imported relation read through its barrier view under its
+||| occurrence, or a closed side, a statement of its own read as its statement's shared test, by its CTE name (once per
+||| statement).
 public export
-data MarkSql : Type where
-  MarkBySeek : (occurrence : OccId) -> (index : QualIdent) -> MarkSql
-  MarkByImport : (occurrence : OccId) -> (relation : QualName) -> (view : QualIdent) -> (read : ImportRead relation) -> MarkSql
-  MarkOfShared : (shared : PlanName) -> MarkSql
+data MarkSql : {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> Type where
+  MarkBySeek : (occurrence : OccId) -> (relation : QualName) -> (table : QualIdent) -> (seek : TableSeek ip relation) -> MarkSql ip
+  MarkByImport : (occurrence : OccId) -> (relation : QualName) -> (view : QualIdent) -> (read : ImportRead relation) -> MarkSql ip
+  MarkOfShared : (shared : PlanName) -> MarkSql ip
 
 ||| The output columns a statement prints, each a (Spell r) (its predicates are held where they are applied, (PredRef r)),
 ||| and the marks they print, in the order they print them (the select list's, each term's in its own: a term reading a
 ||| mark twice prints it twice, each a SubPlan of its own): PostgreSQL plans the select list before the WHERE, so these
 ||| are the first sublinks of their problem.
 public export
-record RegionSql (0 r : Roster) where
+record RegionSql {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
   constructor MkRegionSql
   select : List (SqlIdent, ItemSpell r)
-  marks : List MarkSql
+  marks : List (MarkSql ip)
 
 ||| Why a join plan is not a lowering of its region (Plan.Select's validatePlan reports these; any one is an internal
 ||| compiler error, since the enumeration only builds valid plans).
@@ -1934,7 +1935,7 @@ groupItemLabels (GroupAggItem l _ _ _ rest) = l :: groupItemLabels rest
 public export
 record ConstRow {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
   constructor MkConstRow
-  rowSql : RegionSql r
+  rowSql : RegionSql {r} ip
   rowConstants : List (ConstPred r)
   rowProbes : List (ConstProbe {r} ip)
   rowLimit : RowLimit r
@@ -1997,7 +1998,7 @@ mutual
     ||| The term this problem was planned from, and the proof its rows are a set where its region's are.
     {0 query : (SomeRel r)}
     0 distinct : RowsDistinct {r} query top.region.rowsKind
-    sql : (RegionSql r)
+    sql : RegionSql {r} ip
     fences : Tele (FencePlan {r} ip) fenceCount
 
   ||| One arm of a union, planned under its own plan name, with its rows as the union's kind asks of them (ArmFits): a
@@ -2270,9 +2271,18 @@ liftConstProbe l (BySeek (MkSeekProbe pr occ rel tbl sk pd)) =
 liftConstProbe _ (ByImport ip') = Found (ByImport ip')
 liftConstProbe _ (ByShared pr nm) = Found (ByShared pr nm)
 
+liftMarkSql : SeekLifter ip1 ip2 -> MarkSql ip1 -> Lookup (MarkSql ip2)
+liftMarkSql l (MarkBySeek occ rel tbl sk) = mapLookup (MarkBySeek occ rel tbl) (l.liftTableSeek sk)
+liftMarkSql _ (MarkByImport occ rel v rd) = Found (MarkByImport occ rel v rd)
+liftMarkSql _ (MarkOfShared nm) = Found (MarkOfShared nm)
+
+liftRegionSql : SeekLifter ip1 ip2 -> RegionSql {r} ip1 -> Lookup (RegionSql {r} ip2)
+liftRegionSql l (MkRegionSql sel ms) = mapLookup (MkRegionSql sel) (traverseLookupList (liftMarkSql l) ms)
+
 liftConstRow : SeekLifter ip1 ip2 -> ConstRow {r} ip1 -> Lookup (ConstRow {r} ip2)
-liftConstRow l (MkConstRow sql cs ps lim) =
-  mapLookup (\ps' => MkConstRow sql cs ps' lim) (traverseLookupList (liftConstProbe l) ps)
+liftConstRow l (MkConstRow sql cs ps lim) = case liftRegionSql l sql of
+  Missing => Missing
+  Found sql' => mapLookup (\ps' => MkConstRow sql' cs ps' lim) (traverseLookupList (liftConstProbe l) ps)
 
 record LiftedJoinRegion {0 r : Roster} {0 s : CheckedSchema} {0 ip1, ip2 : IndexPlan s} {fv, n : Nat} (0 rg : JoinRegion {r} ip1 fv n) where
   constructor MkLiftedJoinRegion
@@ -2350,10 +2360,12 @@ mutual
   liftProblemPlan l (MkProblemPlan {fenceCount} {width} {query} top heads distinct sql fences) =
     case liftRegionPlan l top of
       Missing => Missing
-      Found (MkLiftedRegionPlan top' outEq rkEq) => case liftFences l fences of
+      Found (MkLiftedRegionPlan top' outEq rkEq) => case liftRegionSql l sql of
         Missing => Missing
-        Found fences' =>
-          Found (MkLiftedProblemPlan (MkProblemPlan top' (trans outEq heads) (replace {p = RowsDistinct {r} query} (sym rkEq) distinct) sql fences') rkEq)
+        Found sql' => case liftFences l fences of
+          Missing => Missing
+          Found fences' =>
+            Found (MkLiftedProblemPlan (MkProblemPlan top' (trans outEq heads) (replace {p = RowsDistinct {r} query} (sym rkEq) distinct) sql' fences') rkEq)
 
   liftArmPlan : SeekLifter ip1 ip2 -> ArmPlan {r} ip1 h rk -> Lookup (ArmPlan {r} ip2 h rk)
   liftArmPlan l (ProblemArm nm pp fits) = case liftProblemPlan l pp of

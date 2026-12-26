@@ -1,22 +1,26 @@
 /**
  * A semijoin or an antijoin as a projected attribute's value (test/fixtures/semijoin-value), on stock PostgreSQL 19:
- * - the schema that states one bare (`marked: r.semijoin(Mark, { k: p.k })`) compiles, its read one statement whose
- *   attribute is an EXISTS advised onto an index of Mark and is declared a boolean alone; a test given as a value in
- *   any other place, and one that only an index of its own could read, are each refused in words that name exactly
+ * - the schema that states one bare (`marked: r.semijoin(Mark, { k: p.k })`) compiles, and so does one over an unkeyed
+ *   column with no other reader (`marked: r.semijoin(Mark, { tag: p.t })`), its mark's seek counted by the index
+ *   planner so the B-tree index on Mark(tag) is created and retained without duplication; a test given as a value in
+ *   any other place, and one binding an unbounded text with no digest, are each refused in words that name exactly
  *   that case;
  * - over generated items and marks, each read that states a test as its attribute's value answers the rows of the
  *   read that states the same as one rule an answer (the test a selection's conjunct, the answer a literal): true or
  *   false, never absent, as the read role under each statement's own advice, pg_plan_advice warning of none of it;
- * - the read of every item costs one probe of Mark's key index for each item and never a scan of Mark: EXPLAIN
- *   (ANALYZE, BUFFERS) of it over 2,000 and over 200,000 marks shows Mark read by one index scan looped once an item,
- *   its shared pages within, for each item, the index's height, the leaf's right neighbour and the heap page of the
- *   tuple found.
+ * - over generated items and marks with unkeyed tags, reads whose only reference to Mark is a projected semijoin or
+ *   antijoin answer every row accurately from their own planned secondary index on Mark(tag);
+ * - the read of every item costs one probe of Mark's index (key index or mark-owned secondary index) for each item and
+ *   never a scan of Mark: EXPLAIN (ANALYZE, BUFFERS) over 2,000 and over 200,000 marks shows Mark read by one index
+ *   scan looped once an item, its shared pages within, for each item, the index's height, the leaf's right neighbour
+ *   and the heap page of the tuple found.
  *
  * Oracle: the engine's stated refusals; a second implementation, each read's rows computed from the generated items
  * and marks; and the bound, read off PostgreSQL 19's EXPLAIN (ANALYZE, BUFFERS) and the index's metapage.
  *
- * Features: a semijoin and an antijoin as a projected attribute (Grizzle.Check.Program's head marks), their refusals
- * (Grizzle.Refusal's SemijoinValueOutsideHead, AntijoinValueOutsideHead, MarkReadByOwnIndex).
+ * Features: a semijoin and an antijoin as a projected attribute (Grizzle.Check.Program's head marks), mark-owned
+ * secondary index planning (Grizzle.Plan.Catalogue's markOccurrence), and their refusals (Grizzle.Refusal's
+ * SemijoinValueOutsideHead, AntijoinValueOutsideHead, UndigestedText).
  */
 
 import {
@@ -122,6 +126,55 @@ const installable = (sql: string): string =>
 const reads = ["shown", "shownByRules", "bare", "bareByRules", "listed", "listedByRules"] as const
 type ReadName = (typeof reads)[number]
 
+/** The reads of unkeyed-marks.schema.ts: every reference to Mark is a projected mark over its unkeyed `tag`. */
+const unkeyedReads = ["tagged", "untagged", "listedByTag", "unmarkedByTag"] as const
+type UnkeyedReadName = (typeof unkeyedReads)[number]
+
+/** Drafts, generates, and installs `schema` into `target`, saving each read's statement and advice in `fixture.read`. */
+const buildInstalled = <N extends string>(
+	schema: string,
+	names: ReadonlyArray<N>,
+	target: TemplateDatabase
+) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-semijoin-value-" })
+		yield* projectAt(repoRoot, dir, schema)
+		for (const argv of [
+			["migrate", "new", "grizzle.config.ts", "init"],
+			["generate", "grizzle.config.ts"]
+		]) {
+			const ran = yield* grizzle(repoRoot, dir, argv, target.member, target.name, asSuperuser)
+			assert.equal(ran.status, 0, `grizzle ${Arr.join(argv, " ")}: ${Arr.join(ran.lines, "; ")}`)
+		}
+		const folder = `${dir}/migrations/${root}/1_init`
+		const files = Arr.sort(
+			Arr.filter(yield* fs.readDirectory(folder), (name) => SQL_FILE.test(name)),
+			Order.String
+		)
+		const admin = yield* client(target.member, target.name)
+		for (const file of files) {
+			const sql = yield* fs.readFileString(`${folder}/${file}`)
+			yield* Effect.promise(() => admin.query(installable(sql)))
+		}
+		const readOf = yield* generatedReads(dir, generatedModule, names, target.member, target.name)
+		yield* query(admin, "CREATE SCHEMA fixture")
+		yield* query(
+			admin,
+			"CREATE TABLE fixture.read (name text PRIMARY KEY, statement text NOT NULL, advice text NOT NULL)"
+		)
+		for (const name of names) {
+			const { statement } = readOf(name)
+			yield* Effect.promise(() =>
+				admin.query("INSERT INTO fixture.read (name, statement, advice) VALUES ($1, $2, $3)", [
+					name,
+					statement.text,
+					statement.advice
+				])
+			)
+		}
+	}).pipe(Effect.scoped, Effect.orDie)
+
 /**
  * Root Marks installed from the migration the command line drafts of marks.schema.ts, and, in fixture.read, each
  * read's statement and advice as `grizzle generate` wrote them for that installation: a case reads both off its clone.
@@ -133,45 +186,22 @@ const installed = Template.database({
 		"root Marks of test/fixtures/semijoin-value/marks.schema.ts installed, each generated read's statement in fixture.read",
 	from: Template.cluster,
 	budget: installedBudgetMillis,
+	build: (target: TemplateDatabase) => buildInstalled("marks.schema.ts", reads, target)
+})
+
+/**
+ * Root Marks installed from unkeyed-marks.schema.ts, where Mark's only readers are projected marks over its unkeyed
+ * `tag` column, so the planner must create and retain one secondary B-tree index on Mark(tag) for them alone.
+ */
+const installedUnkeyed = Template.database({
+	declaredIn: import.meta,
+	name: "semijoin-value-unkeyed",
+	content:
+		"root Marks of test/fixtures/semijoin-value/unkeyed-marks.schema.ts installed, each generated read's statement in fixture.read",
+	from: Template.cluster,
+	budget: installedBudgetMillis,
 	build: (target: TemplateDatabase) =>
-		Effect.gen(function* () {
-			const fs = yield* FileSystem.FileSystem
-			const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-semijoin-value-" })
-			yield* projectAt(repoRoot, dir, "marks.schema.ts")
-			for (const argv of [
-				["migrate", "new", "grizzle.config.ts", "init"],
-				["generate", "grizzle.config.ts"]
-			]) {
-				const ran = yield* grizzle(repoRoot, dir, argv, target.member, target.name, asSuperuser)
-				assert.equal(ran.status, 0, `grizzle ${Arr.join(argv, " ")}: ${Arr.join(ran.lines, "; ")}`)
-			}
-			const folder = `${dir}/migrations/${root}/1_init`
-			const files = Arr.sort(
-				Arr.filter(yield* fs.readDirectory(folder), (name) => SQL_FILE.test(name)),
-				Order.String
-			)
-			const admin = yield* client(target.member, target.name)
-			for (const file of files) {
-				const sql = yield* fs.readFileString(`${folder}/${file}`)
-				yield* Effect.promise(() => admin.query(installable(sql)))
-			}
-			const readOf = yield* generatedReads(dir, generatedModule, reads, target.member, target.name)
-			yield* query(admin, "CREATE SCHEMA fixture")
-			yield* query(
-				admin,
-				"CREATE TABLE fixture.read (name text PRIMARY KEY, statement text NOT NULL, advice text NOT NULL)"
-			)
-			for (const name of reads) {
-				const { statement } = readOf(name)
-				yield* Effect.promise(() =>
-					admin.query("INSERT INTO fixture.read (name, statement, advice) VALUES ($1, $2, $3)", [
-						name,
-						statement.text,
-						statement.advice
-					])
-				)
-			}
-		}).pipe(Effect.scoped, Effect.orDie)
+		buildInstalled("unkeyed-marks.schema.ts", unkeyedReads, target)
 })
 
 /** A read's statement and its plan advice. */
@@ -181,7 +211,7 @@ interface Statement {
 }
 
 /** The installation's reads by name, as its template holds them (fixture.read). */
-const statementsOf = (session: Pg.Client) =>
+const statementsOf = <N extends string = ReadName>(session: Pg.Client) =>
 	Effect.map(
 		Effect.promise(() =>
 			session.query({ text: "SELECT name, statement, advice FROM fixture.read", rowMode: "array" })
@@ -194,7 +224,7 @@ const statementsOf = (session: Pg.Client) =>
 						[String(row[0]), { text: String(row[1]), advice: String(row[2]) }] as const
 				)
 			)
-			return (name: ReadName): Statement => defined(held[name], `the read ${name}`)
+			return (name: N): Statement => defined(held[name], `the read ${name}`)
 		}
 	)
 
@@ -271,11 +301,11 @@ const warnedOfNone = <A, E, R>(
 	})
 
 /**
- * What the engine answers a schema: it compiles, `read` a statement probing Mark by an index; or it refuses, in
- * `messages`.
+ * What the engine answers a schema: it compiles, `read` a statement probing Mark by an index, with `secondaryIndexes`
+ * secondary B-tree indexes created on Mark; or it refuses, in `messages`.
  */
 type Verdict =
-	| { readonly kind: "compiles"; readonly read: string }
+	| { readonly kind: "compiles"; readonly read: string; readonly secondaryIndexes: number }
 	| { readonly kind: "refused"; readonly messages: ReadonlyArray<string> }
 
 /** A module of the fixture, and what the engine answers it. */
@@ -292,7 +322,7 @@ const outsideHead =
 	"as a value outside a program's projected attribute, or inside one under a term other than a conditional, a cast, a negation, a conjunction or a disjunction"
 
 const judged: Arr.NonEmptyReadonlyArray<Judged> = [
-	{ schema: "gap.schema.ts", verdict: { kind: "compiles", read: "shown" } },
+	{ schema: "gap.schema.ts", verdict: { kind: "compiles", read: "shown", secondaryIndexes: 0 } },
 	{
 		schema: "compared.schema.ts",
 		verdict: {
@@ -305,22 +335,29 @@ const judged: Arr.NonEmptyReadonlyArray<Judged> = [
 	},
 	{
 		schema: "unkeyed.schema.ts",
+		verdict: { kind: "compiles", read: "tagged", secondaryIndexes: 1 }
+	},
+	{
+		schema: "sought.schema.ts",
+		verdict: { kind: "compiles", read: "tagged", secondaryIndexes: 1 }
+	},
+	{
+		schema: "undigested.schema.ts",
 		verdict: {
 			kind: "refused",
 			messages: [
-				notImplemented(
-					"a semijoin or an antijoin as a value read by an index of its own: its bindings fix no key of its relation and are the prefix of no index another read of it seeks"
-				)
+				"GZ0305 a read binds the text `note` of `Marks.Mark` by equality, but it has no byte bound, `Marks.Mark` declares no digest of it and the read binds no key; declare a SHA-256 digest field beside it and read by it"
 			]
 		}
-	},
-	{ schema: "sought.schema.ts", verdict: { kind: "compiles", read: "tagged" } }
+	}
 ]
 
+const CREATE_MARK_INDEX = regex('CREATE INDEX(?: CONCURRENTLY)? "[^"]+" ON "Marks"\\."Mark"')
+
 /**
- * The schema that states a semijoin as a projected attribute compiles, and so does a test whose index another read
- * seeks; a test compared, and one only an index of its own could read, are refused by the message of exactly that
- * case.
+ * The schema that states a semijoin as a projected attribute compiles, whether keyed, unkeyed with no other reader
+ * (planning one secondary B-tree index on Mark(tag)), or beside another read on the same prefix (sharing that one
+ * index); a test compared, and one binding an unbounded text with no digest, are refused by the message of that case.
  */
 export const aProjectedTestCompilesAndEachRefusalNamesItsCase = property.exhaust(
 	finite((source) => source.draw(element(judged))),
@@ -357,6 +394,37 @@ export const aProjectedTestCompilesAndEachRefusalNamesItsCase = property.exhaust
 							return
 						}
 						assert.equal(generated.status, 0, `${schema} compiles: ${printed}`)
+						const drafted = yield* grizzle(
+							checkoutRoot,
+							dir,
+							["migrate", "new", "grizzle.config.ts", "init"],
+							clone.member,
+							clone.name,
+							asSuperuser
+						)
+						assert.equal(
+							drafted.status,
+							0,
+							`${schema} drafts migration: ${Arr.join(drafted.lines, "; ")}`
+						)
+						const folder = `${dir}/migrations/${root}/1_init`
+						const sqlFiles = Arr.filter(yield* fs.readDirectory(folder), (name) =>
+							SQL_FILE.test(name)
+						)
+						let markSecondaryIndexes = 0
+						for (const file of sqlFiles) {
+							const sql = yield* fs.readFileString(`${folder}/${file}`)
+							for (const line of Str.split(sql, "\n")) {
+								if (CREATE_MARK_INDEX.test(line)) {
+									markSecondaryIndexes += 1
+								}
+							}
+						}
+						assert.equal(
+							markSecondaryIndexes,
+							verdict.secondaryIndexes,
+							`${schema} emits ${String(verdict.secondaryIndexes)} secondary index(es) on Mark`
+						)
 						const readOf = yield* generatedReads(
 							dir,
 							generatedModule,
@@ -383,9 +451,9 @@ export const aProjectedTestCompilesAndEachRefusalNamesItsCase = property.exhaust
 				),
 		oracle: {
 			kind: "specification",
-			name: "a test is a projected attribute's value; every other place, and a test no key or sought index reads, is refused by name"
+			name: "a test is a projected attribute's value, keyed or unkeyed (planning one secondary index without duplication); invalid forms are refused by name"
 		},
-		box: "the gap's schema, a test compared, a test of a binding no index holds, and that test beside a read by the binding",
+		box: "the gap's schema, a test compared, an unkeyed mark with no other reader, that mark beside another reader, and an undigested text mark",
 		kept: [],
 		kills: []
 	}
@@ -673,6 +741,320 @@ export const aProjectedTestProbesItsIndexOnceAnItem = property.exhaust(
 			name: "the bound: Mark read by one index probe for each item, its pages within the index's height, a neighbour leaf and a heap page each"
 		},
 		box: "the read of every item with a semijoin its attribute's value, over 2,000 and over 200,000 marks",
+		kept: [],
+		kills: []
+	}
+)
+
+/** What a tag holds in the unkeyed-mark schema, each a situation the search reaches. */
+const tagHoldings = [
+	"an item whose tag one mark holds",
+	"an item whose tag several marks hold",
+	"an item whose tag no mark holds",
+	"a mark whose tag no item holds",
+	"a tag of neither"
+] as const
+type TagHolding = (typeof tagHoldings)[number]
+
+/** One tag's part of the unkeyed stored relations. */
+interface TagSlot {
+	readonly holds: TagHolding
+	readonly pinned: boolean
+}
+
+const tagHasItem = (slot: TagSlot): boolean =>
+	slot.holds === "an item whose tag one mark holds" ||
+	slot.holds === "an item whose tag several marks hold" ||
+	slot.holds === "an item whose tag no mark holds"
+
+const tagMarkCount = (slot: TagSlot): number => {
+	switch (slot.holds) {
+		case "an item whose tag one mark holds":
+		case "a mark whose tag no item holds":
+			return 1
+		case "an item whose tag several marks hold":
+			return 2
+		case "an item whose tag no mark holds":
+		case "a tag of neither":
+			return 0
+	}
+}
+
+/** The tags a case stores over: every read is checked against the model across all tags. */
+const tagCount = 8
+
+const tagSlotGen: Gen<TagSlot> = (source) => ({
+	holds: source.draw(element(tagHoldings)),
+	pinned: source.draw(boolean)
+})
+
+const storedTagsGen: Gen<ReadonlyArray<TagSlot>> = array(tagSlotGen, {
+	min: tagCount,
+	max: tagCount
+})
+
+const holdingTag =
+	(holds: TagHolding): Gen<ReadonlyArray<TagSlot>> =>
+	(source) => {
+		const stored = source.draw(storedTagsGen)
+		const at = source.draw(int(0, tagCount - 1))
+		return Arr.map(stored, (slot, index) => (index === at ? { ...slot, holds } : slot))
+	}
+
+const aimedTags = aimed<ReadonlyArray<TagSlot>, TagHolding>(storedTagsGen, {
+	"an item whose tag one mark holds": holdingTag("an item whose tag one mark holds"),
+	"an item whose tag several marks hold": holdingTag("an item whose tag several marks hold"),
+	"an item whose tag no mark holds": holdingTag("an item whose tag no mark holds"),
+	"a mark whose tag no item holds": holdingTag("a mark whose tag no item holds"),
+	"a tag of neither": holdingTag("a tag of neither")
+})
+
+/**
+ * Projected semijoins and antijoins over an unkeyed column of Mark, with no other reader of Mark anywhere in the
+ * schema, plan one secondary B-tree index on Mark(tag) and answer every item and parameter probe accurately as the
+ * read role under their advice, pg_plan_advice warning of none of it.
+ */
+export const anUnkeyedProjectedTestAnswersFromItsOwnIndex = property.explore(aimedTags, {
+	needs: { db: Database.fresh(installedUnkeyed) },
+	check:
+		({ db }, c: Case<TagHolding>) =>
+		(slots) =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					for (const slot of slots) {
+						c.note(slot.holds)
+					}
+					const clone = yield* db
+					const session = yield* client(clone.member, clone.name)
+					const read = yield* statementsOf<UnkeyedReadName>(session)
+					const secondary = yield* query(
+						session,
+						`SELECT indexname FROM pg_catalog.pg_indexes WHERE schemaname = '${root}' AND tablename = 'Mark' AND indexname <> '${markKeyIndex}'`
+					)
+					assert.equal(
+						secondary.length,
+						1,
+						`Mark holds exactly one mark-owned secondary index: ${Arr.join(secondary, ", ")}`
+					)
+					yield* inserted(
+						session,
+						'"Marks"."Item"',
+						'"k", "tag", "pinned"',
+						Arr.flatMap(slots, (slot, tag) =>
+							tagHasItem(slot) ? [`(${String(tag)}, ${String(tag)}, ${String(slot.pinned)})`] : []
+						)
+					)
+					yield* inserted(
+						session,
+						'"Marks"."Mark"',
+						'"k", "tag"',
+						Arr.flatMap(slots, (slot, tag) => {
+							const count = tagMarkCount(slot)
+							return count === 0
+								? []
+								: count === 1
+									? [`(${String(2 * tag)}, ${String(tag)})`]
+									: [
+											`(${String(2 * tag)}, ${String(tag)})`,
+											`(${String(2 * tag + 1)}, ${String(tag)})`
+										]
+						})
+					)
+					const role = yield* readRole(session, root)
+					yield* warnedOfNone(
+						session,
+						Effect.gen(function* () {
+							const expectedMarked = Arr.flatMap(slots, (slot, tag) =>
+								tagHasItem(slot)
+									? [
+											tupleText({
+												k: String(tag),
+												tag: String(tag),
+												pinned: boolText(slot.pinned),
+												marked: boolText(tagMarkCount(slot) > 0)
+											})
+										]
+									: []
+							)
+							const expectedUnmarked = Arr.flatMap(slots, (slot, tag) =>
+								tagHasItem(slot)
+									? [
+											tupleText({
+												k: String(tag),
+												tag: String(tag),
+												pinned: boolText(slot.pinned),
+												unmarked: boolText(tagMarkCount(slot) === 0)
+											})
+										]
+									: []
+							)
+							assertThat(
+								yield* answered(session, role, read("listedByTag"), []),
+								multisetOf(expectedMarked),
+								"listedByTag answers every item's unkeyed mark accurately"
+							)
+							assertThat(
+								yield* answered(session, role, read("unmarkedByTag"), []),
+								multisetOf(expectedUnmarked),
+								"unmarkedByTag answers every item's unkeyed antijoin accurately"
+							)
+							for (const [k, itemSlot] of slots.entries()) {
+								const probeTag = (k + 1) % slots.length
+								const probeSlot = defined(slots[probeTag], `tag slot ${String(probeTag)}`)
+								assertThat(
+									yield* answered(session, role, read("tagged"), [String(k), String(probeTag)]),
+									multisetOf(
+										tagHasItem(itemSlot)
+											? [
+													tupleText({
+														k: String(k),
+														tag: String(k),
+														pinned: boolText(itemSlot.pinned),
+														marked: boolText(tagMarkCount(probeSlot) > 0)
+													})
+												]
+											: []
+									),
+									`tagged at item ${String(k)}, tag ${String(probeTag)}`
+								)
+								assertThat(
+									yield* answered(session, role, read("untagged"), [String(k), String(probeTag)]),
+									multisetOf(
+										tagHasItem(itemSlot)
+											? [
+													tupleText({
+														k: String(k),
+														tag: String(k),
+														pinned: boolText(itemSlot.pinned),
+														unmarked: boolText(tagMarkCount(probeSlot) === 0)
+													})
+												]
+											: []
+									),
+									`untagged at item ${String(k)}, tag ${String(probeTag)}`
+								)
+							}
+						})
+					)
+				})
+			),
+	oracle: {
+		kind: "second-implementation",
+		name: "each unkeyed mark read's rows computed from the generated items and marks over its mark-owned secondary index"
+	},
+	kept: [],
+	kills: []
+})
+
+/**
+ * The read of every item whose attribute is a projected semijoin over an unkeyed column of Mark (with no other reader
+ * of Mark) probes its own planned B-tree index on Mark(tag) once an item, with 0 Seq Scans and shared pages within,
+ * for each item, the index's height, a neighbour leaf and a heap page.
+ */
+export const anUnkeyedProjectedTestProbesItsOwnIndexOnceAnItem = property.exhaust(
+	finite((source) => source.draw(element(sized))),
+	{
+		needs: { db: Database.fresh(installedUnkeyed) },
+		situations: [],
+		check:
+			({ db }) =>
+			({ marks, items }) =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						const clone = yield* db
+						const session = yield* client(clone.member, clone.name)
+						const read = yield* statementsOf<UnkeyedReadName>(session)
+						const listed = read("listedByTag")
+						const secondary = yield* query(
+							session,
+							`SELECT indexname FROM pg_catalog.pg_indexes WHERE schemaname = '${root}' AND tablename = 'Mark' AND indexname <> '${markKeyIndex}'`
+						)
+						assert.equal(
+							secondary.length,
+							1,
+							`Mark holds exactly one mark-owned secondary index: ${Arr.join(secondary, ", ")}`
+						)
+						const tagIndex = defined(secondary[0], "the planned secondary index on Mark(tag)")
+						const stride = 2 * Math.floor(marks / items)
+						for (const sql of [
+							"CREATE EXTENSION IF NOT EXISTS pageinspect",
+							`INSERT INTO "Marks"."Mark" ("k", "tag") SELECT g, 2 * g FROM pg_catalog.generate_series(1, ${String(marks)}) AS g`,
+							`INSERT INTO "Marks"."Item" ("k", "tag", "pinned") SELECT j, ${String(stride)} * j + j % 2, false FROM pg_catalog.generate_series(1, ${String(items)}) AS j`,
+							'VACUUM (ANALYZE) "Marks"."Mark"',
+							'VACUUM (ANALYZE) "Marks"."Item"'
+						]) {
+							yield* query(session, sql)
+						}
+						const inspect = yield* firstCell(
+							session,
+							"SELECT quote_ident(extnamespace::regnamespace::text) FROM pg_extension WHERE extname = 'pageinspect'"
+						)
+						const level = Number(
+							yield* firstCell(
+								session,
+								`SELECT (${inspect}.bt_metap('"${root}"."${tagIndex}"')).level::text`
+							)
+						)
+						const role = yield* readRole(session, root)
+						const { rows, explained } = yield* warnedOfNone(
+							session,
+							advised(
+								session,
+								role,
+								listed,
+								Effect.gen(function* () {
+									const answer = yield* rowsOf(session, listed, [])
+									const plan = yield* firstCell(
+										session,
+										`EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF, FORMAT JSON) ${listed.text}`
+									)
+									return { rows: answer, explained: plan }
+								})
+							)
+						)
+						assert.equal(rows.length, items, "every item is answered once")
+						assert.equal(
+							Arr.filter(rows, Str.includes("marked=t")).length,
+							Math.floor(items / 2),
+							"every second item is marked"
+						)
+						const document = readJson(explained)
+						const top =
+							document.tag === "Read" && isArray(document.value)
+								? document.value.items[0]
+								: undefined
+						const plan = top !== undefined && isObject(top) ? top.members.get("Plan") : undefined
+						const overMark = Arr.filter(
+							plan === undefined ? [] : nodesOf(plan),
+							(node) => textAt(node, "Relation Name") === "Mark"
+						)
+						assert.deepEqual(
+							Arr.map(overMark, (node) => [
+								textAt(node, "Node Type"),
+								textAt(node, "Index Name"),
+								numberAt(node, "Actual Loops")
+							]),
+							[["Index Scan", tagIndex, items]],
+							`Mark is read by one probe of its mark-owned tag index for each item: ${explained}`
+						)
+						const pages = Arr.reduce(
+							overMark,
+							0,
+							(sum, node) =>
+								sum + numberAt(node, "Shared Hit Blocks") + numberAt(node, "Shared Read Blocks")
+						)
+						const height = level + 1
+						assert.ok(
+							pages <= items * (height + 2),
+							`${String(items)} probes of mark-owned index ${tagIndex} (${String(height)} pages high) over ${String(marks)} marks touch at most ${String(items * (height + 2))} pages: ${String(pages)}`
+						)
+					})
+				),
+		oracle: {
+			kind: "specification",
+			name: "the bound: unkeyed Mark read by one probe of its mark-owned secondary index for each item, 0 Seq Scans, pages within index height + 2 each"
+		},
+		box: "the read of every item with an unkeyed semijoin its attribute's value, over 2,000 and over 200,000 marks",
 		kept: [],
 		kills: []
 	}

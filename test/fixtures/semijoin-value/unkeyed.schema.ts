@@ -1,6 +1,7 @@
 /**
- * A test projected as a value that only an index of its own could read (test/pg/cli/semijoin-value.test.ts): its
- * binding fixes no key of Mark, and no other read seeks Mark by it.
+ * A test projected as a value whose binding fixes no key of Mark, with no other read of Mark
+ * (test/pg/cli/semijoin-value.test.ts): the planner creates and retains a B-tree index on Mark(tag) for the mark's
+ * seek alone.
  */
 import * as g from "@bjornpagen/grizzle/schema"
 

@@ -1562,6 +1562,35 @@ markedChecks (MkPlannedReads rs _ _) =
         ++ concatMap (advised rg) (marksBelow n)
       _ => [suffix ++ " is not planned once: " ++ show (map (.name) rs)]
 
+-- An unkeyed projected mark with no other reader of its relation (fixtures/mark-own-index.desc): Mark(k, tag) is read
+-- only by projected semijoins and antijoins binding `tag`. Because MarkBySeek carries its TableSeek and
+-- Plan.Catalogue.markOccurrence reports it, the index planner's fixed point retains exactly one secondary B-tree index
+-- on Mark(tag) (`Mark__tag__idx`) with no duplication across the four queries, and every query probes it via
+-- INDEX_SCAN under exists_1.
+markOwnIndexChecks : Planned -> List String
+markOwnIndexChecks (MkPlannedReads rs ixs _) =
+  indexCheck ++ concatMap (readCheck False) ["tagged", "untagged"] ++ concatMap (readCheck True) ["listedByTag", "unmarkedByTag"]
+  where
+    indexCheck : List String
+    indexCheck = case filter (\ix => not ix.key && ix.rel == "Mark") ixs of
+      [ix] =>
+        (if ix.cols == [1] then [] else ["mark-own-index: Mark secondary index cols are not [1] (tag): " ++ show ix.cols])
+        ++ (if identText ix.ident.name == "Mark__tag__idx" then []
+            else ["mark-own-index: Mark secondary index name is not Mark__tag__idx: " ++ identText ix.ident.name])
+      other => ["mark-own-index: expected exactly 1 secondary index on Mark, got " ++ show (length other)]
+
+    readCheck : Bool -> String -> List String
+    readCheck scansItem name = case filter (\rg => rg.name == name) rs of
+      [rg] =>
+        (if elem "own Mark seek Mark__tag__idx prefix at-scan 0" rg.occurrences then []
+         else [name ++ ": missing mark seek occurrence in " ++ show rg.occurrences])
+        ++ (if isInfixOf "EXISTS (SELECT 1 FROM \"Marks\".\"Mark\" AS g__1 WHERE g__1.\"tag\" = " rg.sql && isInfixOf " OFFSET 0)" rg.sql then []
+            else [name ++ ": missing fenced EXISTS on Mark.tag: " ++ rg.sql])
+        ++ (if elem "INDEX_SCAN(g__1@exists_1 \"Marks\".\"Mark__tag__idx\")" rg.items && elem "NO_GATHER(g__1@exists_1)" rg.items then []
+            else [name ++ ": missing exists_1 advice on Mark__tag__idx: " ++ rg.advice])
+        ++ (if not scansItem && isInfixOf "SEQ_SCAN(" rg.advice then [name ++ ": unexpected SEQ_SCAN: " ++ rg.advice] else [])
+      _ => [name ++ " is not planned once: " ++ show (map (.name) rs)]
+
 -- The den-standing case (den's commit-through fixture expanded, its reads alone): den's standing Roots reads are an
 -- unlimited result-key order over a union of arms (antijoins and joins over declared whole reads), its Due reads a
 -- limited union, its Expired reads one ordered, limited range. Every read plans; an unlimited order sorts the union
@@ -2694,8 +2723,10 @@ catalogueFailures = do
   -- an existence test over a let (a bound query's stated rows): the let's statement fence, read by the test once
   lt <- (fixtureFailures pg) "fixtures/let-tested.desc" letTestedChecks
   lt <- map (lt ++) ((fixtureFailures pg) "../lower/fixtures/let-fenced.desc" letFencedChecks)
-  -- a head stating a test as a value: a keyed EXISTS per row in its select list, its own advised SubPlan
+  -- a head stating a test as a value: a keyed EXISTS per row in its select list, its own advised SubPlan, and an
+  -- unkeyed mark retaining its own planned secondary index through the fixed point
   mk <- (fixtureFailures pg) "fixtures/marked.desc" markedChecks
+  mk <- map (mk ++) ((fixtureFailures pg) "fixtures/mark-own-index.desc" markOwnIndexChecks)
   -- den's standing, due and expired reads: an unlimited ordered union sorts itself alone, a limited one orders each arm
   ds <- (fixtureFailures pg) "fixtures/den-standing.desc" denStandingChecks
   -- update programs testing derived relations by name (rules, nested tests, lists of values): each test read through its

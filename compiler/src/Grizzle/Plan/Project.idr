@@ -1015,12 +1015,12 @@ mutual
   ||| fence stands in; none for a materialized one), and OFFSET 0 when it is lateral. Each exposed column is found among
   ||| the relations the fence's FROM holds (its scope), never one its EXISTS alone reads, which the fence's select list
   ||| cannot name.
-  fenceSelect : {lv, w : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) lv -> (RegionSql r) -> List (Scope {r} ip)
+  fenceSelect : {lv, w : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) lv -> List (Scope {r} ip)
                 -> FenceKind -> List (OccId, SqlIdent) -> Bool -> RelSet lv -> RegionPlan {r} ip lv w -> Out (SelectStmt ar)
-  fenceSelect st env sql outer kind exposes carryThis subCarry rp =
+  fenceSelect st env outer kind exposes carryThis subCarry rp =
     let sc = scopeAt rp.region rp.plan in
     case ( andThen (constantsIn st (sc :: outer) rp.region) (\cs =>
-             map (withConstants cs) (fromOf st env sql (sc :: outer) subCarry rp.region rp.plan))
+             map (withConstants cs) (fromOf st env (sc :: outer) subCarry rp.region rp.plan))
          , traverseOut (exposedItem sc) (zip (natsBelow (length exposes)) exposes)
          , ordItem ) of
       (Right (item, ws), Right es, Right ord) => case es ++ ord of
@@ -1051,8 +1051,8 @@ mutual
 
   ||| The FROM item of a relation, its terms spelled in `here` (the scope of the FROM it stands in first): a builtin's
   ||| arguments, and a lateral or tested fence's correlation with its providers.
-  relItem : {n, fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> (RegionSql r) -> List (Scope {r} ip) -> RelSet fv -> JoinRegion {r} ip fv n -> Fin n -> Out (FromItem ar)
-  relItem st env sql here carry rg k =
+  relItem : {n, fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> List (Scope {r} ip) -> RelSet fv -> JoinRegion {r} ip fv n -> Fin n -> Out (FromItem ar)
+  relItem st env here carry rg k =
     let rr = index k rg.rels in
       case rr.source of
         TableRel o _ q => Right (FromTable (Named q) (aliasIdent o))
@@ -1062,67 +1062,67 @@ mutual
         BuiltinRows o call => builtinItem (spellIn st here) (aliasIdent o) call
         FencedRel sig f => case sig.kind of
           MaterializedCte => Right (FromCte (fenceIdent sig.name) (fenceIdent sig.name))
-          LateralOffsetZero => map (\q => FromSubquery Lateral q (fenceIdent sig.name)) (fenceItem st env sql here carry f)
-          TestedOffsetZero => map (\q => FromSubquery Lateral q (fenceIdent sig.name)) (fenceItem st env sql here noRels f)
+          LateralOffsetZero => map (\q => FromSubquery Lateral q (fenceIdent sig.name)) (fenceItem st env here carry f)
+          TestedOffsetZero => map (\q => FromSubquery Lateral q (fenceIdent sig.name)) (fenceItem st env here noRels f)
 
   ||| A lateral fence's sub-select, the fence found by walking the fences before the region reading it, each move into a
   ||| shorter telescope.
-  fenceItem : {fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> (RegionSql r) -> List (Scope {r} ip) -> RelSet fv -> Fin fv
+  fenceItem : {fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> List (Scope {r} ip) -> RelSet fv -> Fin fv
               -> Out (SelectStmt ar)
-  fenceItem {fv = Z} _ Lin _ _ _ f = absurd f
-  fenceItem {fv = S j} st (t :< fp) sql outer carry f = case peel f of
+  fenceItem {fv = Z} _ Lin _ _ f = absurd f
+  fenceItem {fv = S j} st (t :< fp) outer carry f = case peel f of
     LastOne =>
       let carryThis = member last carry
           subCarry = dropLast carry in
       case fp of
         MkFencePlan (MkFence kind _ (RegionBody _ _) exposes) (ChosenRegion rp) =>
-          fenceSelect st t sql outer kind exposes carryThis subCarry rp
+          fenceSelect st t outer kind exposes carryThis subCarry rp
         MkFencePlan (MkFence _ _ (StatementBody (RowAt depth row) (MkPlanEntry node shared)) _) _ =>
           andThen (traverseOut (\(p, sp) => map (\e => (p, e)) (spellIn st outer sp)) row)
                   (\cols => planStatement (rowReadAt depth cols st) (if carryThis then ModeCarryParents else ModeAsPlanned) OffsetFence node shared)
         MkFencePlan (MkFence _ _ (StatementBody NoRow _) _) _ => Left StatementFenceLateral
-    Earlier e => fenceItem st t sql outer (dropLast carry) e
+    Earlier e => fenceItem st t outer (dropLast carry) e
 
   ||| The FROM item of a join plan of region `rg` and the conjuncts its WHERE takes: each scanned relation's own
   ||| predicates and each semijoin's EXISTS and antijoin's NOT EXISTS. Its terms are spelled in `here`, the scope of the
   ||| FROM it is printed into first; an EXISTS body's in its own scope (scopeOf the side it prints) pushed onto `here`, so
   ||| a relation only the EXISTS reads is named nowhere outside it.
-  fromOf : {n, fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> (RegionSql r) -> List (Scope {r} ip) -> RelSet fv -> (rg : JoinRegion {r} ip fv n) -> JoinPlan {r} rg ->
+  fromOf : {n, fv : Nat} -> (StatementSpelling r) ar -> Tele (FencePlan {r} ip) fv -> List (Scope {r} ip) -> RelSet fv -> (rg : JoinRegion {r} ip fv n) -> JoinPlan {r} rg ->
            Out ((FromItem ar), List (Conjunct ar))
-  fromOf st env sql here carry rg (Scan k _) =
-    case relItem st env sql here carry rg k of
+  fromOf st env here carry rg (Scan k _) =
+    case relItem st env here carry rg k of
       Left why => Left why
       Right item => map (\ws => (item, ws))
                       (traverseOut (predConjunct st here) (map (.pred) (filter (\l => l.rel == k) rg.locals)))
-  fromOf st env sql here carry rg (Join _ ShapeInner ps o i) =
+  fromOf st env here carry rg (Join _ ShapeInner ps o i) =
     map (\(fo, wo, fi, wi, pe) => (FromJoin (InnerJoin (conj pe)) fo fi, wo ++ wi))
-        (sides (fromOf st env sql here carry rg o) (fromOf st env sql here carry rg i) (traverseOut (predExpr st here) ps))
-  fromOf st env sql here carry rg (Join _ ShapeAnti ps o i) =
+        (sides (fromOf st env here carry rg o) (fromOf st env here carry rg i) (traverseOut (predExpr st here) ps))
+  fromOf st env here carry rg (Join _ ShapeAnti ps o i) =
     map (\(fo, wo, fi, wi, pe) => (fo, wo ++ [NotExistsIn (existsBody fi (wi ++ map Holds pe))]))
-        (sides (fromOf st env sql here carry rg o) (fromOf st env sql (scopeAt rg i :: here) noRels rg i)
+        (sides (fromOf st env here carry rg o) (fromOf st env (scopeAt rg i :: here) noRels rg i)
                (traverseOut (predExpr st (scopeAt rg i :: here)) ps))
-  fromOf st env sql here carry rg (Join _ ShapeSemi ps o i) =
+  fromOf st env here carry rg (Join _ ShapeSemi ps o i) =
     map (\(fo, wo, fi, wi, pe) => (fo, wo ++ [ExistsIn (existsBody fi (wi ++ map Holds pe))]))
-        (sides (fromOf st env sql here carry rg o) (fromOf st env sql (scopeAt rg i :: here) noRels rg i)
+        (sides (fromOf st env here carry rg o) (fromOf st env (scopeAt rg i :: here) noRels rg i)
                (traverseOut (predExpr st (scopeAt rg i :: here)) ps))
-  fromOf st env sql here carry rg (Join _ ShapeSemiUniqueInner ps o i) =
+  fromOf st env here carry rg (Join _ ShapeSemiUniqueInner ps o i) =
     map (\(fo, wo, fi, wi, pe) => (fo, wo ++ [ExistsIn (existsBody fi (wi ++ map Holds pe))]))
-        (sides (fromOf st env sql here carry rg o) (fromOf st env sql (scopeAt rg i :: here) noRels rg i)
+        (sides (fromOf st env here carry rg o) (fromOf st env (scopeAt rg i :: here) noRels rg i)
                (traverseOut (predExpr st (scopeAt rg i :: here)) ps))
-  fromOf st env sql here carry rg (Join _ ShapeSemiUniqueOuter ps o i) =
+  fromOf st env here carry rg (Join _ ShapeSemiUniqueOuter ps o i) =
     map (\(fo, wo, fi, wi, pe) => (fi, wi ++ [ExistsIn (existsBody fo (wo ++ map Holds pe))]))
-        (sides (fromOf st env sql (scopeAt rg o :: here) noRels rg o) (fromOf st env sql here carry rg i)
+        (sides (fromOf st env (scopeAt rg o :: here) noRels rg o) (fromOf st env here carry rg i)
                (traverseOut (predExpr st (scopeAt rg o :: here)) ps))
 
   ||| A planned problem's CTEs, top scope, FROM item, WHERE conjuncts and spelled select items, exposing `nestOrdinal`
   ||| through every fence in `carry`.
-  problemPartsOver : {0 ar : Nat} -> {fv, n : Nat} -> (StatementSpelling r) ar -> RegionPlan {r} ip fv n -> RegionSql r
+  problemPartsOver : {0 ar : Nat} -> {fv, n : Nat} -> (StatementSpelling r) ar -> RegionPlan {r} ip fv n -> RegionSql {r} ip
                   -> Tele (FencePlan {r} ip) fv -> RelSet fv -> Out (ProblemParts {r} ip ar)
   problemPartsOver st top sql fences carry =
     let sc = scopeAt top.region top.plan in
-    case ( fenceCtes st sql carry fences
+    case ( fenceCtes st carry fences
          , andThen (constantsIn st [sc] top.region) (\cs =>
-             map (withConstants cs) (fromOf st fences sql [sc] carry top.region top.plan))
+             map (withConstants cs) (fromOf st fences [sc] carry top.region top.plan))
          , traverseOut (\lc => map (\e => (e, fst lc)) (itemSpellIn st [sc] (snd lc))) sql.select ) of
       (Right ctes, Right (item, ws), Right items) => Right (MkProblemParts ctes sc item ws items)
       (Left why, _, _) => Left why
@@ -1294,24 +1294,24 @@ mutual
   ||| A statement's fences as CTEs, the first laid first: each materialized region fence's sub-select, each statement
   ||| fence's own statement, its columns named the fence's (c_0, c_1, ..., led by `nestOrdinal` when in `carry`). A
   ||| lateral fence is read in its reader's FROM.
-  fenceCtes : {0 ar : Nat} -> {lv : Nat} -> (StatementSpelling r) ar -> (RegionSql r) -> RelSet lv -> Tele (FencePlan {r} ip) lv -> Out (List (Cte ar))
-  fenceCtes _ _ _ Lin = Right []
-  fenceCtes {lv = S j} st sql carry (t :< MkFencePlan (MkFence kind nm (RegionBody _ _) exposes) (ChosenRegion rp)) =
+  fenceCtes : {0 ar : Nat} -> {lv : Nat} -> (StatementSpelling r) ar -> RelSet lv -> Tele (FencePlan {r} ip) lv -> Out (List (Cte ar))
+  fenceCtes _ _ Lin = Right []
+  fenceCtes {lv = S j} st carry (t :< MkFencePlan (MkFence kind nm (RegionBody _ _) exposes) (ChosenRegion rp)) =
     let subCarry = dropLast carry
         carryThis = member last carry in
-    andThen (fenceCtes st sql subCarry t) (\cs =>
+    andThen (fenceCtes st subCarry t) (\cs =>
       if isLateral kind then Right cs
         else map (\q => cs ++ [MkCte (fenceIdent nm) [] CteMaterialized (BodySelect q)])
-                 (fenceSelect st t sql [] kind exposes carryThis subCarry rp))
-  fenceCtes {lv = S j} st sql carry (t :< MkFencePlan (MkFence _ _ (StatementBody (RowAt _ _) _) _) _) =
-    fenceCtes st sql (dropLast carry) t
-  fenceCtes {lv = S j} st sql carry (t :< MkFencePlan (MkFence _ nm (StatementBody NoRow (MkPlanEntry node shared)) ex) _) =
+                 (fenceSelect st t [] kind exposes carryThis subCarry rp))
+  fenceCtes {lv = S j} st carry (t :< MkFencePlan (MkFence _ _ (StatementBody (RowAt _ _) _) _) _) =
+    fenceCtes st (dropLast carry) t
+  fenceCtes {lv = S j} st carry (t :< MkFencePlan (MkFence _ nm (StatementBody NoRow (MkPlanEntry node shared)) ex) _) =
     let subCarry = dropLast carry
         carryThis = member last carry
         baseCols = map (\n => spell (FenceColumn (fromInteger (natToInteger n)))) (natsBelow (length ex))
         cteCols = if carryThis then nestOrdinal :: baseCols else baseCols
         innerMode = if carryThis then ModeCarryParents else ModeAsPlanned in
-    andThen (fenceCtes st sql subCarry t) (\cs =>
+    andThen (fenceCtes st subCarry t) (\cs =>
       map (\q => cs ++ [MkCte (fenceIdent nm) cteCols CteMaterialized (BodySelect q)])
           (planStatement st innerMode NoOffset node shared))
 
@@ -1639,17 +1639,20 @@ testAdvice k t = [NoGatherItem (MkAdviceTarget (aliasIdent t.occurrence) (sublin
 ||| InitPlan where it reads no outer row): its local relation's key seek and NO_GATHER under exists_<k>; its imported
 ||| relation's expanded barrier-view scan items and NO_GATHER under exists_<k>; a closed side's, its shared test's CTE
 ||| scan's (the shared test's own statement advised once, as its part).
-markAdvice : (OccId -> SqlIdent -> PlanOf) -> Bits32 -> MarkSql -> List AdviceItem
-markAdvice _ k (MarkBySeek occ index) =
-  let t = MkAdviceTarget (aliasIdent occ) (sublinkPlan k) in
-  [IndexScanItem t index, NoGatherItem t]
+markAdvice : (OccId -> SqlIdent -> PlanOf) -> Bits32 -> MarkSql ip -> List AdviceItem
+markAdvice _ k (MarkBySeek occ _ _ seek) =
+  let t = MkAdviceTarget (aliasIdent occ) (sublinkPlan k)
+      scan = case seek.index.indexKind of
+               TrigramIndex _ => BitmapHeapScanItem t
+               _ => IndexScanItem t seek.spelled in
+  [scan, NoGatherItem t]
 markAdvice ipf k (MarkByImport occ _ view read) =
   let t = MkAdviceTarget (aliasIdent occ) (sublinkPlan k) in
   importScanItems ipf occ view read ++ [NoGatherItem t]
 markAdvice _ k (MarkOfShared name) = sublinkNamedAdvice k name
 
 ||| A select list's marks' advice, numbered on from `k` in the order it prints them, and the next number.
-marksAdvice : (OccId -> SqlIdent -> PlanOf) -> Bits32 -> List MarkSql -> (List AdviceItem, Bits32)
+marksAdvice : (OccId -> SqlIdent -> PlanOf) -> Bits32 -> List (MarkSql ip) -> (List AdviceItem, Bits32)
 marksAdvice _ k [] = ([], k)
 marksAdvice ipf k (m :: ms) = let (rest, k') = marksAdvice ipf (k + 1) ms in (markAdvice ipf k m ++ rest, k')
 
@@ -1715,7 +1718,7 @@ numbersFrom i (S m) = i :: numbersFrom (i + 1) m
 --   3. select-list marks (SS_process_sublinks over targetList)
 --   4. WHERE sublinks (SS_process_sublinks over quals: TestedOffsetZero fences, then constant ByImport probes)
 --   5. FROM-clause subqueries (set_subquery_pathlist: ImportView and non-CTE/non-Tested fences in FROM order).
-marksImportOccs : List MarkSql -> List (OccId, SqlIdent)
+marksImportOccs : List (MarkSql ip) -> List (OccId, SqlIdent)
 marksImportOccs = concatMap (\m => case m of { MarkByImport occ _ v _ => [(occ, v.name)]; _ => [] })
 
 probesImportOccs : List (ConstProbe {r} ip) -> List (OccId, SqlIdent)
