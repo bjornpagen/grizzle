@@ -215,6 +215,7 @@ data TagClass = TagWriteFn | TagApplyFn | TagCompositeType | TagStagingTable | T
               | TagVerifyPrepared | TagClaimReader | TagClaimWriter | TagClaimDomain | TagChangeTable
               | TagParameterDomain | TagParameterCheck | TagClockHead | TagClockStamp | TagFounding | TagIndexContent
               | TagJudgeFn | TagMaintainCallFn | TagSourceContent | TagBarrierContent | TagRankTable | TagRankFunction
+              | TagPolicyReaderFn
 
 ||| A class's rank: its place in the table, so two classes are one exactly when their ranks are (decided by the type
 ||| checker on the table, as `tagListed` is).
@@ -243,6 +244,7 @@ tagClassRank TagBarrierContent = 19
 tagClassRank TagRankTable = 20
 tagClassRank TagRankFunction = 21
 tagClassRank TagMaintainCallFn = 22
+tagClassRank TagPolicyReaderFn = 23
 
 ||| Each class's tag: its word, and the class it leads.
 public export
@@ -252,7 +254,8 @@ nameTags =
   , ("s", TagStatement), ("v", TagVerifyPrepared), ("cr", TagClaimReader), ("cw", TagClaimWriter), ("cd", TagClaimDomain)
   , ("ch", TagChangeTable), ("pd", TagParameterDomain), ("pc", TagParameterCheck), ("kh", TagClockHead)
   , ("ks", TagClockStamp), ("fd", TagFounding), ("i", TagIndexContent), ("j", TagJudgeFn), ("m", TagMaintainCallFn)
-  , ("ps", TagSourceContent), ("pb", TagBarrierContent), ("rk", TagRankTable), ("rf", TagRankFunction) ]
+  , ("ps", TagSourceContent), ("pb", TagBarrierContent), ("rk", TagRankTable), ("rf", TagRankFunction)
+  , ("pr", TagPolicyReaderFn) ]
 
 public export
 tagListed : String -> TagClass -> List (String, TagClass) -> Bool
@@ -293,6 +296,7 @@ data ContentKind = WriteFn | ApplyFn | CompositeType | StagingTable | StoredTabl
                  | MaintainCallFn
                  | SourceContent | BarrierContent
                  | RankTable | RankFunction
+                 | PolicyReaderFn
 
 ||| A content kind's leading tag.
 export
@@ -313,6 +317,7 @@ contentNameTag SourceContent = MkNameTag "ps" TagSourceContent Refl
 contentNameTag BarrierContent = MkNameTag "pb" TagBarrierContent Refl
 contentNameTag RankTable = MkNameTag "rk" TagRankTable Refl
 contentNameTag RankFunction = MkNameTag "rf" TagRankFunction Refl
+contentNameTag PolicyReaderFn = MkNameTag "pr" TagPolicyReaderFn Refl
 
 export
 contentPrefix : ContentKind -> String
@@ -320,7 +325,7 @@ contentPrefix k = (contentNameTag k).word
 
 ||| Every content kind, each once.
 allContentKinds : List ContentKind
-allContentKinds = [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared, ParameterDomain, ParameterCheck, IndexContent, JudgeFn, MaintainCallFn, SourceContent, BarrierContent, RankTable, RankFunction]
+allContentKinds = [WriteFn, ApplyFn, CompositeType, StagingTable, StoredTable, Statement, VerifyPrepared, ParameterDomain, ParameterCheck, IndexContent, JudgeFn, MaintainCallFn, SourceContent, BarrierContent, RankTable, RankFunction, PolicyReaderFn]
 
 ||| The leading tags of the classes of author-named internals objects.
 claimReaderTag, claimWriterTag, claimDomainTag, changeTableTag : NameTag
@@ -355,6 +360,7 @@ contentTag BarrierContent = 12
 contentTag RankTable = 13
 contentTag RankFunction = 14
 contentTag MaintainCallFn = 15
+contentTag PolicyReaderFn = 16
 
 -- Equality by constructor, independent of the spelling, so the round-trip and collision checks test the speller.
 export
@@ -1392,6 +1398,7 @@ contentSpace SourceContent = PublishedSpace
 contentSpace BarrierContent = ImportsSpace
 contentSpace RankTable = InternalRelationSpace
 contentSpace RankFunction = InternalFunctionSpace
+contentSpace PolicyReaderFn = InternalFunctionSpace
 
 derivedSpace : DerivedKind -> Space
 derivedSpace PrimaryKeyName = RelationSpace
@@ -1592,6 +1599,7 @@ contentLead SourceContent = ByTag (contentNameTag SourceContent) Refl
 contentLead BarrierContent = ByTag (contentNameTag BarrierContent) Refl
 contentLead RankTable = ByTag (contentNameTag RankTable) Refl
 contentLead RankFunction = ByTag (contentNameTag RankFunction) Refl
+contentLead PolicyReaderFn = ByTag (contentNameTag PolicyReaderFn) Refl
 
 fixedLead : (f : FixedObj) -> Lead (fixedSpace f)
 fixedLead FenceFn = ByFixed FenceFn Refl
@@ -1928,6 +1936,7 @@ contentOf k bs = contentNameOf (sha256Domain (kindDomain k) bs)
     kindDomain BarrierContent = digestDomain "grizzle.name.pb" Refl
     kindDomain RankTable = digestDomain "grizzle.name.rk" Refl
     kindDomain RankFunction = digestDomain "grizzle.name.rf" Refl
+    kindDomain PolicyReaderFn = digestDomain "grizzle.name.pr" Refl
 
 ||| A planned index's name, with the proof it fits: minted by `plannedIndexName` alone, so no index is named past
 ||| NAMEDATALEN (where PostgreSQL would keep another name than the one plan advice states).

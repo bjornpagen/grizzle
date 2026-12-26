@@ -335,6 +335,7 @@ isPlPgSql (MaintainSource _ _) = True
 isPlPgSql (JudgeSource _ _ _) = True
 isPlPgSql (MaintainCallSource _ _) = True
 isPlPgSql (RankSource _ _) = True
+isPlPgSql (PolicyReaderSource _ _ _ _ _) = False
 
 functionHeld : (name : QualIdent) -> (types : List SqlType) -> (plpgsql : Bool) -> (toasts : Bool) -> List LockTag
 functionHeld name types plpgsql toasts =

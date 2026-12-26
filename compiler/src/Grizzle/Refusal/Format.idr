@@ -176,6 +176,9 @@ accessDoc (AppToolWrites tool) =
   "writes, and " <+> declDoc tool <+> " lets its apps call it, but its apps may call only reads; declare apps " <+> quoted "readsAndWrites" <+> ", or drop the tool from the apps"
 accessDoc (ParameterOfScope ref param) =
   "takes the parameter " <+> quoted param.text <+> ", which reaches " <+> qual ref <+> ", a refinement its principal is scoped by; take the value from the claim (directly, or joined through the scope's mapping), never from the caller"
+accessDoc (RosterEscalation roster governed) =
+  "writes the roster relation " <+> qual roster <+> " (itself, or its accumulators by changing a member of a family it owns), which governs its principal's policy on " <+> qual governed
+    <+> "; a principal governed by a roster policy may not modify that roster: serve the write to a principal the roster does not govern"
 
 ||| A payload attribute's role, as a message names it.
 roleDoc : PayloadRole -> Doc
@@ -1353,6 +1356,9 @@ refusalDoc (PolicyRefused p r (ScopeTypeMismatch n w)) =
   declDoc p <+> " scopes " <+> qual n <+> " by " <+> scopeValueDoc w <+> ", which is not of the type the rule compares it at"
 refusalDoc (PolicyRefused p r (OpenBesideScope l n)) =
   declDoc p <+> " opens the layer " <+> quoted l.schemaText <+> ", whose relation " <+> qual r <+> " holds an attribute of " <+> qual n <+> ", which its scope rule reaches; a scoped relation is never opened: take the layer out of the opens"
+refusalDoc (PolicyRefused p r (RosterNotHiddenRead roster)) =
+  declDoc p <+> " holds a roster policy over " <+> qual r <+> " reading " <+> qual roster
+    <+> ", which is not listed in its hiddenReads; add " <+> qual roster <+> " to the principal's hiddenReads"
 refusalDoc (ReleaseRefused p r ReleaseOfBase) =
   declDoc p <+> " releases " <+> qual r <+> ", a base relation; a base relation is read through a policy, and only a derived relation is released"
 refusalDoc (ReleaseRefused p r ReleaseBesidePolicy) =

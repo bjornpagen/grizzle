@@ -405,6 +405,9 @@ viewOf (ReadGranted rows) db =
       all (\b => at (colIndex (attrNameText b.attribute)) r == Found 1) (neToList bs)
       && all (\c => constMatches c r) cs
     holds (ConstBound cs) r = all (\c => constMatches c r) (neToList cs)
+    holds (RosterBound _ bs cs) r =
+      all (\b => at (colIndex (attrNameText b.attribute)) r == Found 1) bs
+      && all (\c => constMatches c r) cs
 
 ------------------------------------------------------------------------------------------------------------------------
 -- Cases
@@ -1030,7 +1033,7 @@ storedScopedDerivedFailures pg =
             actorIdent = identLit (userNameLit "actor")
             roles = ddlRoles [MkGrizzleRole actorPath (spell (ReadRole root actorIdent)) (spell (WriterRole root actorIdent))] in
         case baseRender (schemaOf ls) ns of
-          Done cr => case authorityObjects {ev = NoBodies} cr roles (proofViews ap) (proofPrivileges ap) of
+          Done cr => case authorityObjects {ev = NoBodies} cr roles (proofViews ap) (proofPrivileges ap) AdviceOff of
             Done objs =>
               let sqls = concatMap (\o => map Grizzle.Sql.Print.render (neToList (ddlSql o))) objs
                   wantReaderPol = "CREATE POLICY \"actor__select__policy\" ON \"T\".\"ActiveSession\" AS PERMISSIVE FOR SELECT TO \"r__T__actor\" USING (\"uid\" = ANY (ARRAY(SELECT g__0.\"uid\" FROM \"T\".\"Account\" AS g__0 WHERE g__0.\"sub\" = \"__grizzle__T\".\"cr__Sess__sub\"())))"
@@ -1110,11 +1113,125 @@ storedScopedDerivedFailures pg =
   ++ checkViewAndAccess "Stored scopeThrough negative D: hidden FK omitting scope column refused GZ0707"
     (mkDesc activeValid fkMissingScope queryPinned "\"submitResp\"" submitResp) True ["GZ0707"]
 
+rosterPolicyFailures : Pg19Assumed -> List String
+rosterPolicyFailures pg =
+  let memberRel =
+        "{\"definition\":{\"attributes\":[{\"name\":\"active\",\"type\":{\"kind\":\"bool\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"email\",\"type\":{\"bytes\":{\"bytes\":254,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"email\"],\"kind\":\"base\",\"writeMode\":{\"kind\":\"mutable\",\"lockGroup\":\"MG\"}},\"name\":\"Member\"}"
+      orgMemberRel =
+        "{\"definition\":{\"attributes\":[{\"name\":\"email\",\"type\":{\"bytes\":{\"bytes\":254,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"org\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"org\",\"email\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"OrgMember\"}"
+      linkRel =
+        "{\"definition\":{\"attributes\":[{\"name\":\"docId\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"email\",\"type\":{\"bytes\":{\"bytes\":254,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"docId\",\"email\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Link\"}"
+      floatRel =
+        "{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"score\",\"type\":{\"kind\":\"float8\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"FloatRoster\"}"
+      docRel =
+        "{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"title\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Doc\"}"
+      listDocs =
+        "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Doc\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"title\",\"kind\":\"attribute\"}},\"name\":\"title\"}],\"selection\":[]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"listDocs\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[\"Doc\"]}"
+      addDoc =
+        "{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"addDoc\",\"outcome\":[],\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}},{\"name\":\"title\",\"type\":{\"kind\":\"scalar\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"title\"}},\"name\":\"title\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"Doc\"}}],\"lets\":[]}]}"
+      putMember =
+        "{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"putMember\",\"outcome\":[],\"params\":[{\"name\":\"email\",\"type\":{\"kind\":\"scalar\",\"type\":{\"bytes\":{\"bytes\":254,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"literal\",\"value\":{\"boolean\":true,\"kind\":\"boolean\"}}},\"name\":\"active\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"email\"}},\"name\":\"email\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"put\",\"target\":{\"kind\":\"relation\",\"name\":\"Member\"}}],\"lets\":[]}]}"
+      rosterPred =
+        "{\"bindings\":[{\"attribute\":\"active\",\"value\":{\"kind\":\"literal\",\"value\":{\"boolean\":true,\"kind\":\"boolean\"}}},{\"attribute\":\"email\",\"value\":{\"attribute\":\"email\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"kind\":\"semijoin\",\"source\":{\"kind\":\"relation\",\"name\":\"Member\"}}"
+      partialPkPred =
+        "{\"bindings\":[{\"attribute\":\"email\",\"value\":{\"attribute\":\"email\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"kind\":\"semijoin\",\"source\":{\"kind\":\"relation\",\"name\":\"OrgMember\"}}"
+      corrPred =
+        "{\"bindings\":[{\"attribute\":\"docId\",\"value\":{\"attribute\":\"id\",\"kind\":\"field\"}},{\"attribute\":\"email\",\"value\":{\"attribute\":\"email\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"kind\":\"semijoin\",\"source\":{\"kind\":\"relation\",\"name\":\"Link\"}}"
+      antiPred =
+        "{\"bindings\":[{\"attribute\":\"email\",\"value\":{\"attribute\":\"email\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"kind\":\"antijoin\",\"source\":{\"kind\":\"relation\",\"name\":\"Member\"}}"
+      floatPred =
+        "{\"bindings\":[{\"attribute\":\"id\",\"value\":{\"attribute\":\"id\",\"claims\":\"Sess\",\"kind\":\"claim\"}},{\"attribute\":\"score\",\"value\":{\"attribute\":\"score\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"kind\":\"semijoin\",\"source\":{\"kind\":\"relation\",\"name\":\"FloatRoster\"}}"
+      mkDesc : String -> String -> String -> String -> String
+      mkDesc hiddenJson policiesJson updateNames updatesJson =
+        "{\"description\":{\"root\":\"T\",\"schemas\":[{\"bases\":[],\"claims\":[{\"attributes\":[{\"name\":\"email\",\"type\":{\"bytes\":{\"bytes\":254,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}},{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}},{\"name\":\"score\",\"type\":{\"kind\":\"float8\"}}],\"name\":\"Sess\",\"shape\":{\"kind\":\"product\"},\"source\":{\"at\":{\"kind\":\"payload\"},\"kind\":\"token\"}}],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[{\"firstInsert\":\"any\",\"key\":[{\"name\":\"email\",\"type\":{\"bytes\":{\"bytes\":254,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}],\"locking\":{\"kind\":\"keyed\"},\"name\":\"MG\",\"retention\":{\"kind\":\"kept\"}}],\"loginRoles\":[{\"connections\":10,\"name\":\"app\",\"principals\":[\"actor\"],\"slaMillis\":1000}],\"name\":\"T\",\"policies\":[" ++ policiesJson ++ "],\"principals\":[{\"claims\":[\"Sess\"],\"hiddenReads\":[" ++ hiddenJson ++ "],\"name\":\"actor\",\"opens\":[],\"reads\":[\"listDocs\"],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[" ++ updateNames ++ "]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[" ++ listDocs ++ "],\"refinements\":[],\"relations\":[" ++ memberRel ++ "," ++ linkRel ++ "," ++ orgMemberRel ++ "," ++ floatRel ++ "," ++ docRel ++ "],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[" ++ updatesJson ++ "],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+      -- test/pg/cli/roster-policy.test.ts's append case as its description: `actor`'s policy on Doc is gated by Tally at
+      -- `visits = 3`, Tally's count of its Visits, and `actor` serves `visit`, an insert of a Visit
+      appendToOwnedSequence =
+        "{\"description\":{\"root\":\"T\",\"schemas\":[{\"bases\":[],\"claims\":[{\"attributes\":[{\"name\":\"email\",\"type\":{\"kind\":\"refinement\",\"name\":\"Email\"}}],\"name\":\"Sess\",\"shape\":{\"kind\":\"product\"},\"source\":{\"at\":{\"kind\":\"payload\"},\"kind\":\"token\"}}],\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"visitCount\",\"rule\":{\"kind\":\"counted\",\"member\":{\"relation\":\"Visit\",\"terms\":[{\"attribute\":\"email\",\"kind\":\"attribute\"}],\"where\":[]},\"slots\":{\"count\":\"visits\",\"owner\":\"Tally\"}}}],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[{\"connections\":2,\"name\":\"app\",\"principals\":[\"actor\"],\"slaMillis\":2000}],\"name\":\"T\",\"policies\":[{\"principal\":\"actor\",\"relation\":\"Doc\",\"rows\":{\"kind\":\"where\",\"predicate\":{\"bindings\":[{\"attribute\":\"email\",\"value\":{\"attribute\":\"email\",\"claims\":\"Sess\",\"kind\":\"claim\"}},{\"attribute\":\"visits\",\"value\":{\"kind\":\"literal\",\"value\":{\"integer\":\"3\",\"kind\":\"integer\"}}}],\"kind\":\"semijoin\",\"source\":{\"kind\":\"relation\",\"name\":\"Tally\"}}}},{\"principal\":\"actor\",\"relation\":\"Tally\",\"rows\":{\"kind\":\"all\"}},{\"principal\":\"actor\",\"relation\":\"Visit\",\"rows\":{\"kind\":\"all\"}}],\"principals\":[{\"claims\":[\"Sess\"],\"hiddenReads\":[\"Tally\"],\"name\":\"actor\",\"opens\":[],\"reads\":[\"listDocs\"],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[\"visit\"]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Doc\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"listDocs\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[\"Doc\"]}],\"refinements\":[{\"base\":{\"bytes\":{\"bytes\":254,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"check\":{\"kind\":\"none\"},\"name\":\"Email\"}],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"at\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"email\",\"type\":{\"kind\":\"refinement\",\"name\":\"Email\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"email\",\"at\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Visit\"},{\"definition\":{\"attributes\":[{\"name\":\"email\",\"type\":{\"kind\":\"refinement\",\"name\":\"Email\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"visits\",\"type\":{\"kind\":\"natural\"},\"writing\":{\"kind\":\"accumulated\",\"start\":{\"integer\":\"0\",\"kind\":\"integer\"}}}],\"key\":[\"email\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Tally\"},{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"title\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Doc\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"visit\",\"outcome\":[],\"params\":[{\"name\":\"at\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int8\"}}},{\"name\":\"email\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"refinement\",\"name\":\"Email\"}}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"at\"}},\"name\":\"at\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"email\"}},\"name\":\"email\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"Visit\"}}],\"lets\":[]}]}],\"watches\":[]}]},\"emit\":{\"exports\":[{\"export\":\"Doc\",\"kind\":\"relation\",\"module\":\"append.schema.ts\",\"name\":\"Doc\"},{\"export\":\"Email\",\"kind\":\"refinement\",\"module\":\"append.schema.ts\",\"name\":\"Email\"},{\"export\":\"Sess\",\"kind\":\"claims\",\"module\":\"append.schema.ts\",\"name\":\"Sess\"},{\"export\":\"T\",\"kind\":\"schema\",\"module\":\"append.schema.ts\",\"name\":\"T\"},{\"export\":\"Tally\",\"kind\":\"relation\",\"module\":\"append.schema.ts\",\"name\":\"Tally\"},{\"export\":\"Visit\",\"kind\":\"relation\",\"module\":\"append.schema.ts\",\"name\":\"Visit\"},{\"export\":\"actor\",\"kind\":\"principal\",\"module\":\"append.schema.ts\",\"name\":\"actor\"},{\"export\":\"app\",\"kind\":\"loginRole\",\"module\":\"append.schema.ts\",\"name\":\"app\"},{\"export\":\"listDocs\",\"kind\":\"query\",\"module\":\"append.schema.ts\",\"name\":\"listDocs\"},{\"export\":\"visit\",\"kind\":\"updateProgram\",\"module\":\"append.schema.ts\",\"name\":\"visit\"}]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[\"append.schema.ts\"],\"spans\":[{\"column\":20,\"file\":0,\"line\":8,\"node\":1},{\"column\":16,\"file\":0,\"line\":7,\"node\":2},{\"column\":22,\"file\":0,\"line\":6,\"node\":8},{\"column\":22,\"file\":0,\"line\":22,\"node\":13},{\"column\":4,\"file\":0,\"line\":18,\"node\":14},{\"column\":43,\"file\":0,\"line\":18,\"node\":16},{\"column\":4,\"file\":0,\"line\":19,\"node\":23},{\"column\":4,\"file\":0,\"line\":20,\"node\":25},{\"column\":24,\"file\":0,\"line\":17,\"node\":27},{\"column\":27,\"file\":0,\"line\":9,\"node\":28},{\"column\":59,\"file\":0,\"line\":9,\"node\":30},{\"column\":11,\"file\":0,\"line\":11,\"node\":31},{\"column\":17,\"file\":0,\"line\":2,\"node\":37},{\"column\":17,\"file\":0,\"line\":5,\"node\":41},{\"column\":17,\"file\":0,\"line\":4,\"node\":51},{\"column\":15,\"file\":0,\"line\":3,\"node\":62},{\"column\":24,\"file\":0,\"line\":13,\"node\":73},{\"column\":5,\"file\":0,\"line\":15,\"node\":81},{\"column\":5,\"file\":0,\"line\":15,\"node\":85}]},\"version\":44}"
+      docPol = \pred => "{\"principal\":\"actor\",\"relation\":\"Doc\",\"rows\":{\"kind\":\"where\",\"predicate\":" ++ pred ++ "}}"
+      memberAllPol = "{\"principal\":\"actor\",\"relation\":\"Member\",\"rows\":{\"kind\":\"all\"}}"
+      actorPath : DeclPath
+      actorPath = MkDeclPath DeclPrincipal (qual "actor")
+      checkPositive : List String
+      checkPositive = case decodeInputBytes (bytesFromUtf8 (mkDesc "\"Member\"" (docPol rosterPred) "\"addDoc\"" addDoc)) of
+        NotDecoded (MkUnreadable _ _ msg) => ["RosterBound positive failed to decode: " ++ msg]
+        Decoded inp => case checkInstallation pg Fresh authorsOnly inp of
+          Done ci =>
+            let ls = installationLogical ci in
+            case entailConstraints (schemaOf ls) ls of
+              Done cp => case proveAccess cp (storagePlanOf ls) ls of
+                Done ap =>
+                  let root = schemaRoot (envOf (schemaOf ls))
+                      unsp = spell (Variable 4294967295)
+                      named : QualName -> QualIdent
+                      named q = case (identName q.schema.schemaText, identName q.name.userNameText) of
+                        (IsIdentName l, IsIdentName n) => spellIn (UserSchema l) (UserRelation n)
+                        _ => MkQualIdent unsp unsp
+                      ns = MkSqlNames root named (\_, _ => Missing) InStatement
+                      actorIdent = identLit (userNameLit "actor")
+                      roles = ddlRoles [MkGrizzleRole actorPath (spell (ReadRole root actorIdent)) (spell (WriterRole root actorIdent))] in
+                  case baseRender (schemaOf ls) ns of
+                    Done cr => case authorityObjects {ev = NoBodies} cr roles (proofViews ap) (proofPrivileges ap) AdviceOff of
+                      Done objs =>
+                        let sqls = concatMap (\o => map Grizzle.Sql.Print.render (neToList (ddlSql o))) objs
+                            hasPrRole = elem "CREATE ROLE \"T__policy_reader\" NOLOGIN NOINHERIT NOBYPASSRLS" sqls
+                            hasPrEmailGrant = elem "GRANT SELECT (\"email\") ON TABLE \"T\".\"Member\" TO \"T__policy_reader\"" sqls
+                            hasPrActiveGrant = elem "GRANT SELECT (\"active\") ON TABLE \"T\".\"Member\" TO \"T__policy_reader\"" sqls
+                            hasPrPolicy = elem "CREATE POLICY \"policy__policy_reader__policy\" ON \"T\".\"Member\" AS PERMISSIVE FOR SELECT TO \"T__policy_reader\" USING (true)" sqls
+                            hasPrFn = any (\s => isInfixOf "CREATE FUNCTION \"__grizzle__T\".pr__" s && isInfixOf "STABLE SECURITY DEFINER" s) sqls
+                            hasPrOwner = any (\s => isInfixOf "ALTER FUNCTION \"__grizzle__T\".pr__" s && isInfixOf "OWNER TO \"T__policy_reader\"" s) sqls
+                            hasInitPlanSelect = any (\s => isInfixOf "CREATE POLICY \"actor__select__policy\" ON \"T\".\"Doc\"" s && isInfixOf "USING ((SELECT \"__grizzle__T\".pr__" s) sqls
+                            hasInitPlanInsert = any (\s => isInfixOf "CREATE POLICY \"actor__insert__policy\" ON \"T\".\"Doc\"" s && isInfixOf "WITH CHECK ((SELECT \"__grizzle__T\".pr__" s) sqls
+                            memberGrantToActor = any (\s => isInfixOf "ON TABLE \"T\".\"Member\"" s && (isInfixOf "\"r__T__actor\"" s || isInfixOf "\"w__T__actor\"" s)) sqls in
+                        (if hasPrRole then [] else ["RosterBound: missing PolicyReaderRole"])
+                        ++ (if hasPrEmailGrant && hasPrActiveGrant then [] else ["RosterBound: missing PolicyReaderRole column SELECT grants on Member"])
+                        ++ (if hasPrPolicy then [] else ["RosterBound: missing PolicyReaderRole FOR SELECT policy on Member"])
+                        ++ (if hasPrFn && hasPrOwner then [] else ["RosterBound: missing STABLE SECURITY DEFINER pr__* function owned by PolicyReaderRole"])
+                        ++ (if hasInitPlanSelect && hasInitPlanInsert then [] else ["RosterBound: missing (SELECT pr__*()) InitPlan in Doc policies"])
+                        ++ (if not memberGrantToActor then [] else ["RosterBound: Member must NOT be granted to r__T__actor or w__T__actor"])
+                      Refused rs => ["RosterBound authorityObjects refused: " ++ joinBy "," (map refusalCode (neToList rs))]
+                      Internal _ => ["RosterBound authorityObjects ICE"]
+                    Refused _ => ["RosterBound baseRender refused"]
+                    Internal _ => ["RosterBound baseRender ICE"]
+                Refused rs => ["RosterBound positive proveAccess refused: " ++ joinBy "," (map refusalCode (neToList rs))]
+                Internal _ => ["RosterBound positive proveAccess ICE"]
+              Refused _ => ["RosterBound entailConstraints refused"]
+              Internal _ => ["RosterBound entailConstraints ICE"]
+          Refused rs => ["RosterBound positive checkInstallation refused: " ++ joinBy "," (map refusalCode (neToList rs))]
+          Internal _ => ["RosterBound positive checkInstallation ICE"]
+      expectRefusal : String -> String -> String -> List String
+      expectRefusal label desc wantCode = case decodeInputBytes (bytesFromUtf8 desc) of
+        NotDecoded (MkUnreadable _ _ msg) => [label ++ " failed to decode: " ++ msg]
+        Decoded inp => case checkInstallation pg Fresh authorsOnly inp of
+          Done ci =>
+            let ls = installationLogical ci in
+            case entailConstraints (schemaOf ls) ls of
+              Done cp => case proveAccess cp (storagePlanOf ls) ls of
+                Done _ => [label ++ ": unexpectedly admitted (expected " ++ wantCode ++ ")"]
+                Refused rs =>
+                  let got = map refusalCode (neToList rs) in
+                  if elem wantCode got then [] else [label ++ ": expected " ++ wantCode ++ ", got " ++ joinBy "," got]
+                Internal _ => [label ++ ": proveAccess ICE"]
+              Refused _ => [label ++ ": entailConstraints refused"]
+              Internal _ => [label ++ ": entailConstraints ICE"]
+          Refused rs =>
+            let got = map refusalCode (neToList rs) in
+            if elem wantCode got then [] else [label ++ ": checkInstallation expected " ++ wantCode ++ ", got " ++ joinBy "," got]
+          Internal _ => [label ++ ": checkInstallation ICE"] in
+  checkPositive
+  ++ expectRefusal "RosterBound partial-PK semijoin" (mkDesc "\"OrgMember\"" (docPol partialPkPred) "" "") "GZ0090"
+  ++ expectRefusal "RosterBound correlated semijoin" (mkDesc "\"Link\"" (docPol corrPred) "" "") "GZ0090"
+  ++ expectRefusal "RosterBound antijoin" (mkDesc "\"Member\"" (docPol antiPred) "" "") "GZ0090"
+  ++ expectRefusal "RosterBound float PK binding" (mkDesc "\"FloatRoster\"" (docPol floatPred) "" "") "GZ0090"
+  ++ expectRefusal "RosterBound missing hiddenReads" (mkDesc "" (docPol rosterPred) "" "") "GZ0718"
+  ++ expectRefusal "RosterBound non-escalation (writing roster Member)" (mkDesc "\"Member\"" (docPol rosterPred ++ "," ++ memberAllPol) "\"putMember\"" putMember) "GZ0720"
+  ++ expectRefusal "RosterBound non-escalation (appending to a sequence the roster owns)" appendToOwnedSequence "GZ0720"
+
 covering
 main : IO ()
 main = do
   pg <- assumePg19
-  let failures = concatMap verdict cases ++ claimKeyFailures ++ putInsertReadsFailures pg ++ setWiseErrorChannelFailures pg ++ accessProverRegressions pg ++ storedScopedDerivedFailures pg
+  let failures = concatMap verdict cases ++ claimKeyFailures ++ putInsertReadsFailures pg ++ setWiseErrorChannelFailures pg ++ accessProverRegressions pg ++ storedScopedDerivedFailures pg ++ rosterPolicyFailures pg
   traverse_ putStrLn failures
   putStrLn ("access: " ++ show (length cases) ++ " cases over " ++ show (length databases) ++ " databases, "
             ++ show (length failures) ++ " failures")

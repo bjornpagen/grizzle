@@ -19,7 +19,7 @@
 |||    - dropping an unreferenced table with `--drop` during an open window does NOT retain its policy or grants
 |||      (their table dep is absent from `liveNames`, so they drop cleanly with the table);
 |||    - modifying a `KPolicy` predicate under the SAME `PolicyKey` during an open window is NOT shadowed by
-|||      `keptAccessOf` and is still refused `GZ0090 ChangingInstalled`;
+|||      `keptAccessOf` (emits `AlterPolicy` for matching command; refuses `GZ0090 ChangingInstalled` on command change);
 |||    - closing the window (`goal.retained = []`) drops obsolete policies and revokes obsolete grants immediately.
 ||| 6. `DropHolder` split (`StatedByNext | KeptByWindow | KeptByConsumer | HoldsRows`) and two-folder drop:
 |||    - `KeptByWindow`: dropping a table with the principal over it in one folder is refused `GZ0090
@@ -508,12 +508,20 @@ checksWith pg cat rp =
         _ => ("fresh installation with Disposable table drafts", False)
 
       pReachModified = DbRlsPolicy (MkRlsPolicyObj reachPolicyName storedTbl ForSelect WriterRole WriterCommand workerWriterRef (SelectUsing (ELit (LitBool False))))
+      pReachWrongCmd = DbRlsPolicy (MkRlsPolicyObj reachPolicyName storedTbl ForDelete WriterRole WriterCommand workerWriterRef (DeleteUsing (ELit (LitBool False))))
       sameKeyChangedPolicyCheck = case draft pg Fresh (freshTarget cat rp "m-v1" v1Objs) noAuthorization of
         Done (Drafted _ _ sm1) =>
           let sm1Keys = map (.key) (snapshotObjects sm1)
-              v2ModObjs = commonBase ++ [gUsageExtra, gSelId, gSelVal, pReachModified, wV2] in
-          ("modifying a KPolicy under the same PolicyKey during an open window is still refused GZ0090",
-            refusedCode "GZ0090" (draft pg (Installed sm1) (windowTarget cat rp "m-v2" [contractOf "m-v1"] sm1Keys v2ModObjs) noAuthorization))
+              v2ModObjs = commonBase ++ [gUsageExtra, gSelId, gSelVal, pReachModified, wV2]
+              v2WrongCmdObjs = commonBase ++ [gUsageExtra, gSelId, gSelVal, pReachWrongCmd, wV2]
+              alterOk = case draft pg (Installed sm1) (windowTarget cat rp "m-v2" [contractOf "m-v1"] sm1Keys v2ModObjs) noAuthorization of
+                Done dM2@(Drafted _ _ _) =>
+                  let sqlM2 = concatMap folderFileText (draftFiles dM2) in
+                  isInfixOf "ALTER POLICY \"writer__reach_0__policy\" ON \"Extra\".\"Stored\"" sqlM2
+                _ => False
+              wrongCmdRefused = refusedCode "GZ0090" (draft pg (Installed sm1) (windowTarget cat rp "m-v2b" [contractOf "m-v1"] sm1Keys v2WrongCmdObjs) noAuthorization) in
+          ("modifying a KPolicy under the same PolicyKey during an open window is not shadowed by keptAccessOf (emits ALTER POLICY for matching command and refuses GZ0090 on command change)",
+            alterOk && wrongCmdRefused)
         _ => ("fresh installation for same-key policy control drafts", False)
 
       closedWindowDropsImmediatelyCheck = case draft pg Fresh (freshTarget cat rp "cl-v1" v1Objs) noAuthorization of
@@ -634,10 +642,92 @@ checksWith pg cat rp =
               okRows closedWords)
           , ("HoldsRows > KeptByWindow: dropping a domain pinned by a staging table during an open window refuses with HoldsRows (never falsely advising --contract)",
               okRows openWords && null (dropHeldWords KDomain KTable isKeptByWindow openOut)) ]
-        _ => [("fresh installation with domain-typed staging table drafts", False)] in
+        _ => [("fresh installation with domain-typed staging table drafts", False)]
+
+      prRoleObj : RoleObj
+      prRoleObj = MkRoleObj (spell (Grizzle.Name.PolicyReaderRole rt)) Grizzle.Ddl.Role.PolicyReaderRole ()
+      prRoleRef : RoleRef Grizzle.Ddl.Role.PolicyReaderRole
+      prRoleRef = roleRef (MkRoleObj (spell (Grizzle.Name.PolicyReaderRole rt)) Grizzle.Ddl.Role.PolicyReaderRole ())
+      prUsageExtra : DbObject Ev
+      prUsageExtra = DbGrant Grizzle.Ddl.Role.PolicyReaderRole (GrantUsage extraSchema prRoleRef)
+      prUsageInternals : DbObject Ev
+      prUsageInternals = DbGrant Grizzle.Ddl.Role.PolicyReaderRole (GrantUsage internalsSchema prRoleRef)
+      prSelId : DbObject Ev
+      prSelId = DbGrant Grizzle.Ddl.Role.PolicyReaderRole (GrantSelect storedTbl idCol prRoleRef)
+      prSelVal : DbObject Ev
+      prSelVal = DbGrant Grizzle.Ddl.Role.PolicyReaderRole (GrantSelect storedTbl valCol prRoleRef)
+      prPolName = spell (TableConstraint storedIdent (PolicyOf (ident "policy") (ident "policy_reader")))
+      prPol : DbObject Ev
+      prPol = DbRlsPolicy (MkRlsPolicyObj prPolName storedTbl ForSelect Grizzle.Ddl.Role.PolicyReaderRole ReadsAsPolicyReader prRoleRef (SelectUsing (ELit (LitBool True))))
+      workerItemSelName = spell (TableConstraint itemIdent (PolicyOf workerIdent (ident "select")))
+      gWorkerUsageMain : DbObject Ev
+      gWorkerUsageMain = DbGrant ReadRole (GrantUsage mainSchema workerReadRef)
+      gWorkerSelItem : DbObject Ev
+      gWorkerSelItem = DbGrant ReadRole (GrantSelect itemTbl idCol workerReadRef)
+      mkPrFn : ContentName -> List SqlIdent -> SqlExpr 0 NotNull -> DbObject Ev
+      mkPrFn cn cols cond =
+        let fnQ = spellIn (InternalsSchema rt) (Content PolicyReaderFn cn)
+            a0 = spell (Alias 0)
+            inner = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
+              [FromTable (Named storedTbl) a0] (WhereExpr (Holds cond ::: [])) [] NoHaving)) [] NoLimit NoOffset
+            outer = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectTerm (ItemMark inner) DerivedLabel ::: [])
+              [] NoWhere [] NoHaving)) [] NoLimit NoOffset in
+        DbFunction (mintPolicyReader fnQ prRoleRef outer storedTbl cols [extraSchema, internalsSchema] prPolName (roleIdent workerReadRef) AdviceOff)
+      prCn1 = contentOf PolicyReaderFn (bytesFromUtf8 "roster-v1")
+      prFn1 = mkPrFn prCn1 [idCol] (EBinOp OpEq (ECol (spell (Alias 0)) idCol) (ELit (LitInt 1)))
+      prCn2 = contentOf PolicyReaderFn (bytesFromUtf8 "roster-v2")
+      prFn2 = mkPrFn prCn2 [idCol, valCol] (EBinOp OpAnd (EBinOp OpEq (ECol (spell (Alias 0)) idCol) (ELit (LitInt 1))) (EBinOp OpEq (ECol (spell (Alias 0)) valCol) (ELit (LitInt 2))))
+      callPr : ContentName -> SqlExpr 0 NotNull
+      callPr cn = EInitPlan (EFnCall (Installed (Internals rt (Content PolicyReaderFn cn))) [])
+      polAll : DbObject Ev
+      polAll = DbRlsPolicy (MkRlsPolicyObj workerItemSelName itemTbl ForSelect ReadRole ReadsAsRead workerReadRef (SelectUsing (ELit (LitBool True))))
+      polR1 : DbObject Ev
+      polR1 = DbRlsPolicy (MkRlsPolicyObj workerItemSelName itemTbl ForSelect ReadRole ReadsAsRead workerReadRef (SelectUsing (callPr prCn1)))
+      polR2 : DbObject Ev
+      polR2 = DbRlsPolicy (MkRlsPolicyObj workerItemSelName itemTbl ForSelect ReadRole ReadsAsRead workerReadRef (SelectUsing (callPr prCn2)))
+      rBase = commonBase ++ [gWorkerUsageMain, gWorkerSelItem]
+      rV1Objs = rBase ++ [polAll]
+      rV2Objs = rBase ++ [DbRole prRoleObj, prUsageExtra, prUsageInternals, prSelId, prPol, prFn1, polR1]
+      rV3Objs = rBase ++ [DbRole prRoleObj, prUsageExtra, prUsageInternals, prSelId, prSelVal, prPol, prFn2, polR2]
+      rosterMigrationChecks : List (String, Bool)
+      rosterMigrationChecks = case draft pg Fresh (freshTarget cat rp "r-v1" rV1Objs) noAuthorization of
+        Done (Drafted _ _ sr1) =>
+          let sr1Keys = map (.key) (snapshotObjects sr1) in
+          case draft pg (Installed sr1) (windowTarget cat rp "r-v2" [contractOf "r-v1"] sr1Keys rV2Objs) noAuthorization of
+            Done dr2@(Drafted _ _ sr2) =>
+              let sqlR2 = concatMap folderFileText (draftFiles dr2)
+                  sr2Keys = map (.key) (snapshotObjects sr2) in
+              case draft pg (Installed sr2) (windowTarget cat rp "r-v3" [contractOf "r-v2"] sr2Keys rV3Objs) noAuthorization of
+                Done dr3@(Drafted _ _ sr3) =>
+                  let sqlR3 = concatMap folderFileText (draftFiles dr3) in
+                  case draft pg (Installed sr3) (windowTarget cat rp "r-v4" [] [] rV1Objs) contracting of
+                    Done dr4@(Drafted _ _ sr4) =>
+                      let sqlR4 = concatMap folderFileText (draftFiles dr4)
+                          sr4Keys = map (.key) (snapshotObjects sr4) in
+                      [ ("roster migration v1->v2 adds PolicyReaderRole, grants, helper function, and ALTER POLICY",
+                          isInfixOf "CREATE ROLE \"RetAcc__policy_reader\"" sqlR2
+                            && isInfixOf "GRANT SELECT (\"id\") ON TABLE \"Extra\".\"Stored\" TO \"RetAcc__policy_reader\"" sqlR2
+                            && isInfixOf "CREATE POLICY \"policy__policy_reader__policy\" ON \"Extra\".\"Stored\"" sqlR2
+                            && isInfixOf "CREATE FUNCTION \"__grizzle__RetAcc\".pr__" sqlR2
+                            && isInfixOf "ALTER POLICY \"worker__select__policy\" ON \"RetAcc\".\"Item\"" sqlR2)
+                      , ("roster migration v2->v3 alters RosterBound with new column grant, new helper, and ALTER POLICY",
+                          isInfixOf "GRANT SELECT (\"val\") ON TABLE \"Extra\".\"Stored\" TO \"RetAcc__policy_reader\"" sqlR3
+                            && isInfixOf "CREATE FUNCTION \"__grizzle__RetAcc\".pr__" sqlR3
+                            && isInfixOf "ALTER POLICY \"worker__select__policy\" ON \"RetAcc\".\"Item\"" sqlR3)
+                      , ("roster migration v3->v4 --contract removes RosterBound via ALTER POLICY and drops PolicyReaderRole + helper + policy + grants",
+                          isInfixOf "ALTER POLICY \"worker__select__policy\" ON \"RetAcc\".\"Item\"" sqlR4
+                            && isInfixOf "DROP POLICY \"policy__policy_reader__policy\" ON \"Extra\".\"Stored\"" sqlR4
+                            && isInfixOf "DROP FUNCTION \"__grizzle__RetAcc\".pr__" sqlR4
+                            && isInfixOf "DROP ROLE \"RetAcc__policy_reader\"" sqlR4
+                            && not (elem (objKey {ev = Ev} (DbRole prRoleObj)) sr4Keys)) ]
+                    _ => [("roster migration v3->v4 drafts", False)]
+                _ => [("roster migration v2->v3 drafts", False)]
+            _ => [("roster migration v1->v2 drafts", False)]
+        _ => [("roster migration fresh v1 drafts", False)] in
   bugBChecks ++ principalChecks ++ [nMinus2Check] ++ stagingChecks
     ++ [dropTableInWindowCheck, sameKeyChangedPolicyCheck, closedWindowDropsImmediatelyCheck]
     ++ servedDropChecks ++ consumerDropChecks ++ holdsRowsDropChecks
+    ++ rosterMigrationChecks
 
 export
 main : IO ()

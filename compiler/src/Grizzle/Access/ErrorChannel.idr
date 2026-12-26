@@ -331,29 +331,41 @@ itemsOf cs ins letClaims c = case relationNamed cs rel of
 -- ---------------------------------------------------------------------------------------------------------------
 -- Classification
 
+||| Roster gates enforced by the changed relation's own policy before any index or FK probe executes.
+changeGates : ViewsFor {r} vs p -> QualName -> List (RosterGate r)
+changeGates v changed = case insertGrant v changed of
+  InsertGranted rows => rosterGates rows
+  NoInsert => []
+
+||| Whether every roster gate `needed` by `holder` is already enforced on the changed relation (`held`).
+gatesCovered : List (RosterGate r) -> List (RosterGate r) -> Bool
+gatesCovered held needed = all (\g => any (sameRosterGate g) held) needed
+
 ||| Whether the rows of `holder` agreeing on `cols`, pinned by `pins`, lie in the view (and, for a returned row,
-||| whether all of `whole` does).
-inView : ViewsFor {r} vs p -> QualName -> (cols : List String) -> List (Pin r) -> Bool
-inView v holder cols pins = case readGrant v holder of
+||| whether all of `whole` does), given the changed relation whose own policy checks run first.
+inView : ViewsFor {r} vs p -> QualName -> QualName -> (cols : List String) -> List (Pin r) -> Bool
+inView v changed holder cols pins = case readGrant v holder of
   NoRead => False
   ReadGranted EveryRow => True
   ReadThroughBody => True
   -- a write's holder is never a released relation (a derived relation holds no row a write touches)
   ReadReleased _ => False
   ReadThroughImport => True
-  ReadGranted rows => all (\b => andB (elem (attrNameText (rowBindingAttr b)) cols) (pinnedRow pins b)) (viewBindings rows)
+  ReadGranted rows =>
+    gatesCovered (changeGates v changed) (rosterGates rows)
+      && all (\b => andB (elem (attrNameText (rowBindingAttr b)) cols) (pinnedRow pins b)) (viewBindings rows)
 
 classify : Site -> (cs : CheckedSchema) -> {0 vs : PolicyViews (rosterOf (envOf cs))} -> ViewsFor vs p -> (it : Item cs) -> Outcome (ChannelEntry p)
 classify s cs v it = case it.reveal of
   OwnRowOnly => within
   ConflictKeyUnknown => Internal (MkIce InAccessErrorChannel (Missed (LookupMember MKey (SubjectRelation it.relation))))
-  RowsOf holder cols pins => if inView v holder cols pins then within else disclosed holder
-  GroupRows holder group pins => if inView v holder group pins then within else refuse s (ExistenceChannel it.constraint holder)
+  RowsOf holder cols pins => if inView v it.relation holder cols pins then within else disclosed holder
+  GroupRows holder group pins => if inView v it.relation holder group pins then within else refuse s (ExistenceChannel it.constraint holder)
   SelectedRow holder key pins => case leading holder of
     Found lead =>
       let q = declName (envOf cs) holder in
       if not (startsWith (map (identNameText . columnName cs) (neToList lead)) key) then refuse s (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)
-      else if andB (inView v q key pins) (inView v q (map (identNameText . columnName cs) (neToList (writtenColumns cs holder))) pins)
+      else if andB (inView v it.relation q key pins) (inView v it.relation q (map (identNameText . columnName cs) (neToList (writtenColumns cs holder))) pins)
         then within
         else refuse s (ConflictSelectUnsafe it.constraint SelectDisclosed)
     _ => refuse s (ConflictSelectUnsafe it.constraint SelectOutsideLockGroup)

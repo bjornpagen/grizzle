@@ -528,6 +528,7 @@ mutual
   exprRefs (EArray t es)                acc = typeRefs t (exprsRefs es acc)
   exprRefs (ERow (e ::: es))            acc = exprRefs e (exprsRefs es acc)
   exprRefs (EArraySubquery q)           acc = selectRefs q acc
+  exprRefs (EInitPlan e)                acc = exprRefs e acc
   exprRefs (EEqAny a b)                 acc = exprRefs a (exprRefs b acc)
   exprRefs (EInList a (b ::: bs))       acc = exprRefs a (exprRefs b (exprsRefs bs acc))
   exprRefs (EBetween a b c)             acc = exprRefs a (exprRefs b (exprRefs c acc))

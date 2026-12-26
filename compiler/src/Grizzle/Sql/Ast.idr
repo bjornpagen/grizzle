@@ -687,6 +687,9 @@ mutual
     ERow : (fields : List1 (SqlExpr p NotNull)) -> SqlExpr p NotNull
     ||| `ARRAY(query)`: the empty array on no rows, never NULL.
     EArraySubquery : SelectStmt p -> SqlExpr p NotNull
+    ||| `(SELECT expr)`: a one-row scalar subquery with no FROM clause, guaranteed non-null when `expr` is, forcing
+    ||| PostgreSQL to evaluate an uncorrelated STABLE function once per statement as an InitPlan (`loops = 1`).
+    EInitPlan : SqlExpr p NotNull -> SqlExpr p NotNull
     ||| `x = ANY (array)`
     EEqAny : SqlExpr p NotNull -> SqlExpr p NotNull -> SqlExpr p NotNull
     EInList : SqlExpr p NotNull -> List1 (SqlExpr p NotNull) -> SqlExpr p NotNull
@@ -982,6 +985,7 @@ mutual
   wExpr (EArray _ es) = wExprs es
   wExpr (ERow (f ::: fs)) = join (widths 0 (S (length fs))) (join (wExpr f) (wExprs fs))
   wExpr (EArraySubquery q) = wSelect q
+  wExpr (EInitPlan e) = wExpr e
   wExpr (EEqAny a b) = join (wExpr a) (wExpr b)
   wExpr (EInList a (b ::: bs)) = join (wExpr a) (join (wExpr b) (wExprs bs))
   wExpr (EBetween a b c) = join (wExpr a) (join (wExpr b) (wExpr c))

@@ -438,22 +438,18 @@ sameBinding a b =
     (andB (a.claim == b.claim)
       (andB (a.folds == b.folds) (a.via == b.via)))
 
-sameConstBinding : ConstBinding r -> ConstBinding r -> Bool
-sameConstBinding a b =
-  andB (a.attribute == b.attribute)
-    (andB (constTyMatch a.ty b.ty) (sameConstLit a.value b.value))
-
 sameRowBinding : RowBinding r -> RowBinding r -> Bool
 sameRowBinding (ByClaim a) (ByClaim b) = sameBinding a b
 sameRowBinding (ByConst a) (ByConst b) = sameConstBinding a b
 sameRowBinding _ _ = False
 
--- Whether every row admitted by `ins` satisfies every condition of `rd`.
+-- Whether every row admitted by `ins` satisfies every condition of `rd` (both roster gates and row bindings).
 viewRowsCovers : ViewRows r -> ViewRows r -> Bool
 viewRowsCovers _ EveryRow = True
 viewRowsCovers EveryRow _ = False
 viewRowsCovers ins rd =
-  all (\rb => any (sameRowBinding rb) (viewBindings ins)) (viewBindings rd)
+  all (\g => any (sameRosterGate g) (rosterGates ins)) (rosterGates rd)
+    && all (\rb => any (sameRowBinding rb) (viewBindings ins)) (viewBindings rd)
 
 -- Unfolded claim and constant bindings of a view, positioned on a heading at row `row`.
 rowsBindings : List (Attribute r) -> ViewRows r -> Nat -> List ((Nat, Nat), Bound r)

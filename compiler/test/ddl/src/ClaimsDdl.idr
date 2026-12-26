@@ -39,6 +39,7 @@ import Grizzle.Analysis.Storage
 import Grizzle.Access.Views
 import Grizzle.Access.Endpoint
 import Grizzle.Ddl.Role
+import Grizzle.Ddl.Function
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.Access
@@ -100,7 +101,7 @@ ddl pg i =
           ++ concatMap statements (concatMap (\g => [DbRole (readRoleObj g), DbRole (writerRoleObj g)]) gs)
           ++ concatMap statements accessors
           ++ concatMap statements authority)
-        (authorityObjects render roles views (proofPrivileges proofs)))))))))))
+        (authorityObjects render roles views (proofPrivileges proofs) AdviceOff))))))))))
 
 refusalLine : Refusal -> String
 refusalLine r = codeText (refusalCodeNumber r.kind) ++ " " ++ at r.at ++ " " ++ renderDoc (refusalMessage r)

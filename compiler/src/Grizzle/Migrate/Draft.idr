@@ -950,6 +950,22 @@ grantAltered goalByKey old@(MkStoredObject k@(GrantObjKey (ColumnKey _ PrivSelec
     _ => Missing
 grantAltered _ _ = Missing
 
+-- A row security policy whose table, name and command (`FOR SELECT` / `FOR INSERT` / `FOR UPDATE` / `FOR DELETE`)
+-- match: updated online in place via `ALTER POLICY ... TO <role> USING/WITH CHECK ...` (`AlterPolicy`).
+-- A command change (`FOR SELECT` -> `FOR DELETE`) cannot be executed by PostgreSQL `ALTER POLICY` and stays refused.
+policyAltered : TotalMap ObjKey (DbObject ev) -> StoredObject -> Lookup (DdlChange ev)
+policyAltered goalByKey (MkStoredObject k KPolicy _ (MkNonEmpty oldStmt _) _ _ _ _ _) =
+  case lookupMap k goalByKey of
+    Found (DbRlsPolicy p@(MkRlsPolicyObj _ _ cmd _ _ _ _)) =>
+      let wantCmd = case cmd of
+            ForSelect => " AS PERMISSIVE FOR SELECT "
+            ForInsert => " AS PERMISSIVE FOR INSERT "
+            ForUpdate => " AS PERMISSIVE FOR UPDATE "
+            ForDelete => " AS PERMISSIVE FOR DELETE " in
+      if isInfixOf wantCmd oldStmt then Found (AlterPolicy p) else Missing
+    _ => Missing
+policyAltered _ _ = Missing
+
 -- A user table's key column names extracted from its stored PRIMARY KEY or UNIQUE constraint definition
 -- (empty for temporal/exclusion constraints).
 extractKeyCols : StoredPart -> List CatalogName
@@ -1638,6 +1654,9 @@ classifyNonDomain auth changedDomainSet ix o = case o.kind of
   KGrant => case grantAltered ix.goalByKey o of
     Found c => { inPlaceOthers := [c], protectedOldDeps := o.deps } emptyAlterPlan
     Missing => { alterRefusals := [changedRefusal o] } emptyAlterPlan
+  KPolicy => case policyAltered ix.goalByKey o of
+    Found c => { inPlaceOthers := [c], protectedOldDeps := o.deps } emptyAlterPlan
+    Missing => { alterRefusals := [changedRefusal o] } emptyAlterPlan
   KView => planViewChange ix o
   KFunction => planFunctionChange ix o
   KTable => planTableChange auth changedDomainSet ix o
@@ -2264,7 +2283,10 @@ onlineAlterSegments creating drops creates ap steps =
       (onlineIdxObjs, restCreates1) = partition isOnlineCreateIdx restCreates0
       onlineCreateIndexes = the (List IndexObj) (concatMap (\(_, o, _) => case o of { DbIndex i => [i]; _ => [] }) onlineIdxObjs)
       (newFilledAndDepsK, postAlterCreatesK) = partitionFilledCreates creating restCreates1
-      catSeeds = mapFromList (concatMap (\(k, o, _) => if isCatPostCreateSeed o then [(k, ())] else []) postAlterCreatesK)
+      catInPlaceDeps = concatMap (\c => case c of { AlterPolicy p => objDeps {ev} (DbRlsPolicy p); _ => [] }) ap.inPlaceOthers
+      catSeeds = foldl (\m, k => insertMap k () m)
+                   (mapFromList (concatMap (\(k, o, _) => if isCatPostCreateSeed o then [(k, ())] else []) postAlterCreatesK))
+                   catInPlaceDeps
       catSet = closeCatPostCreates postAlterCreatesK catSeeds
       (catPostCreatesK, quietPostCreatesK) = partition (\(k, _, _) => memberMap k catSet) postAlterCreatesK
       preAlterCreates = map (fst . snd) preAlterCreatesK

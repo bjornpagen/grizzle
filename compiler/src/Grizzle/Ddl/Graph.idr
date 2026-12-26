@@ -145,6 +145,18 @@ sourceRefs (RankSource sh f) acc = OnObject (typeRelKey sh.table) :: OnObject (t
     rankCalls : RankFn -> Acc
     rankCalls (RankApply ins del) a = OnObject (fnKey ins) :: OnObject (fnKey del) :: a
     rankCalls _ a = a
+sourceRefs (PolicyReaderSource q _ _ _ _) acc = selectRefs q acc
+
+-- A PolicyReaderSource's own owner reach: USAGE on every referenced schema, column SELECT on the roster table, and the
+-- PolicyReaderRole FOR SELECT RLS policy on the roster table, so creation runs after them and drop runs before them.
+policyReaderReachRefs : FnSecurity -> FnSource n -> Acc
+policyReaderReachRefs (DefinerOwnedBy owner _) (PolicyReaderSource _ tbl cols schemas polName) acc =
+  let ownerCat = catalogName owner
+      usageDeps = map (\s => OnObject (GrantObjKey (UsageKey ownerCat (catalogName s)))) schemas
+      colDeps = map (\c => OnObject (GrantObjKey (ColumnKey ownerCat PrivSelect (catalogQual tbl) (catalogName c)))) cols
+      polDep = OnObject (PolicyKey (catalogQual tbl) (catalogName polName)) in
+  polDep :: usageDeps ++ colDeps ++ acc
+policyReaderReachRefs _ _ acc = acc
 
 securityRefs : FnSecurity -> Acc
 securityRefs (DefinerOwnedBy o _) acc = OnObject (roleKey o) :: acc
@@ -226,7 +238,7 @@ objRefs (DbIndex i)         = OnObject (typeRelKey i.table) :: indexKeysRefs (sp
 objRefs (DbView v)          = OnObject (schemaKey v.name.schema) :: ownerRefs v.owner (selectRefs v.query [])
 objRefs (DbFunction f)      =
   OnObject (schemaKey (fnName f).schema) :: paramsRefs (fnParams f) (resultRefs (fnResult f) (sourceRefs (fnSource f)
-    (securityRefs (fnSecurity f) (map (OnObject . roleKey) (fnCallers f)))))
+    (policyReaderReachRefs (fnSecurity f) (fnSource f) (securityRefs (fnSecurity f) (map (OnObject . roleKey) (fnCallers f))))))
 objRefs (DbWriteFunction w) =
   OnObject (schemaKey (writeSpec w).name.schema) :: paramsRefs (toList (writeSpec w).params) (returnsRefs (fnReturns (writeSpec w).body)
     (writeBodyRefs (writeSpec w) [OnObject (roleKey (writeOwner w)), OnObject (roleKey (writeCaller w))]))

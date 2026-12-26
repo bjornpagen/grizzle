@@ -7,12 +7,14 @@ module Grizzle.Ddl.Access
 import Data.List
 import Data.List1
 import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Name
 import Grizzle.Encoding.Sha256
 import Grizzle.Sql.Ast
 import Grizzle.Sql.PlPgSql
+import Grizzle.Sql.Print
 import Grizzle.Logical.Sql
 import Grizzle.Check.Catalogue
 import Grizzle.Schema.Env
@@ -21,6 +23,7 @@ import Grizzle.Logical.Build
 import Grizzle.Logical.Claim
 import Grizzle.Refusal
 import Grizzle.Ddl.Role
+import Grizzle.Ddl.Function
 import Grizzle.Ddl.Object
 import Grizzle.Access.Views
 import Grizzle.Access.Privileges
@@ -33,26 +36,119 @@ import Grizzle.Ddl.Outcomes
 -- ---------------------------------------------------------------------------------------------------------------
 -- The installation's authority: grants, row security and policies, from the principals' typed views
 
--- A view's rows as a policy's condition on one claims side: every row is `true`; a claim-bound view's rows are those
--- whose every bound column equals its claim's accessor on the side of the role the policy is for (Ddl.Claims), or the
--- value a scope's mapping gives for it, conjoined with any constant column equalities; a constant-bound view's rows are
--- those whose bound columns equal their typed SQL literals.
-rowsCondition : (CatalogRender r) -> ClaimSide -> (ViewRows r) -> Outcome (SqlExpr 0 NotNull)
-rowsCondition _ _ EveryRow = Done (ELit (LitBool True))
-rowsCondition cat side (ClaimBound (MkNonEmpty b bs) cs) =
-  mapOutcome (\ces => foldl (\acc, x => EBinOp OpAnd acc x) (bound b) (map bound bs ++ ces))
-    (gatherAll constBound cs)
+user : String -> Outcome IdentName
+user s = case identName s of
+  IsIdentName u => Done u
+  NotIdentName _ => Internal (MkIce InDdlAccess (Unadmitted (AdmittedName WholeInstallation)))
+
+-- Every declared user layer schema hosting a named type (enumeration, set, refinement, refined range, or sum with
+-- its tag enumeration and arm fields) reachable from a scalar type. Built-ins (pg_catalog) and extension types
+-- (TyVector in __grizzle__shared__extensions) name no user schema.
+tySchemasOf : (sch : CheckedSchema) -> CatalogRender (rosterOf (envOf sch)) -> Nat -> ScalarTy (rosterOf (envOf sch)) -> List SchemaName
+tySchemasOf _ _ Z _ = []
+tySchemasOf sch cat (S k) (TyRefinement d) =
+  (cat.catSpell.slotName d).schema :: tySchemasOf sch cat k (refinementBaseTy sch (MkDecl d))
+tySchemasOf _ cat (S _) (TyEnum d) = [(cat.catSpell.slotName d).schema]
+tySchemasOf _ cat (S _) (TySet d) = [(cat.catSpell.slotName d).schema]
+tySchemasOf sch cat (S k) (TySum d) =
+  (cat.catSpell.slotName d).schema
+    :: (declName (envOf sch) (sumTags sch (MkDecl d))).schema
+    :: concatMap (\(_, fs) => concatMap (\(_, t) => tySchemasOf sch cat k t) fs) (neToList (sumArms (envOf sch) (MkDecl d)))
+tySchemasOf sch cat (S k) (TyRange (RangeRefined d _ _)) =
+  (cat.catSpell.slotName d).schema :: tySchemasOf sch cat k (refinementBaseTy sch (MkDecl d))
+tySchemasOf _ _ _ _ = []
+
+-- One PolicyReaderRole helper function (`pr__<hash>()`) and the PolicyReaderRole reach objects it requires (schema
+-- USAGE, column SELECT on the roster table, and the FOR SELECT RLS policy on the roster table).
+record RosterHelper where
+  constructor MkRosterHelper
+  helperFn : FunctionObj
+  rosterTable : QualIdent
+  rosterCols : List SqlIdent
+  usageSchemas : List SqlIdent
+  policyName : SqlIdent
+
+nubSqlIdents : List SqlIdent -> List SqlIdent
+nubSqlIdents = go emptyMap
   where
-    -- the claim's folds, outermost first, spelled as every statement spells them (Scalar.Sql)
+    go : TotalMap SqlIdent () -> List SqlIdent -> List SqlIdent
+    go _ [] = []
+    go seen (x :: xs) = if memberMap x seen then go seen xs else x :: go (insertMap x () seen) xs
+
+-- Build one PolicyReaderRole STABLE SECURITY DEFINER helper function and its `(SELECT pr__<hash>())` InitPlan call
+-- for one roster gate on one claims side and caller role.
+buildRosterGate : {sch : CheckedSchema} -> (CatalogRender (rosterOf (envOf sch))) -> AdviceMode -> ClaimSide -> SqlIdent
+               -> RosterGate (rosterOf (envOf sch)) -> Outcome (SqlExpr 0 NotNull, RosterHelper)
+buildRosterGate cat advice side caller gate =
+  let root = cat.sqlNames.root
+      policyReader = roleRef (MkRoleObj (spell (Grizzle.Name.PolicyReaderRole root)) Grizzle.Ddl.Role.PolicyReaderRole ())
+      tbl = catTable cat gate.roster
+      alias = cat.catAlias 0
+      typeFuel = S (declarationCount (envOf sch) KSum + declarationCount (envOf sch) KRefinement)
+      tySc = tySchemasOf sch cat typeFuel
+      claimSchemas = concatMap (\x => tySc x.ty ++ tySc (claimType x.claim) ++ tySc (claimBase x.claim)) (neToList gate.claims)
+      constSchemas = concatMap (\x => tySc x.ty) gate.consts
+      rosterCols = nubSqlIdents (map (catAttribute cat . (.attribute)) (neToList gate.claims)
+                                 ++ map (catAttribute cat . (.attribute)) gate.consts) in
+  andThen (claimCond alias (neHead gate.claims)) $ \c0 =>
+  andThen (gatherAll (claimCond alias) (neTail gate.claims)) $ \cs =>
+  andThen (gatherAll (constCond alias) gate.consts) $ \ks =>
+  andThen (gatherAll (\sc => mapOutcome (spell . UserSchema) (user (schemaText sc))) (claimSchemas ++ constSchemas)) $ \typeIdents =>
+  andThen (user gate.roster.name.userNameText) $ \t =>
+  andThen (user "policy") $ \pu =>
+  andThen (user "policy_reader") $ \ou =>
+    let combined = foldl (\acc, x => EBinOp OpAnd acc x) c0 (cs ++ ks)
+        innerSelect = MkSelectStmt []
+          (BodySingle (MkSelectCore SelectAll (SelectExpr (ELit (LitInt 1)) DerivedLabel ::: [])
+            [FromTable (Named tbl) alias] (WhereExpr (Holds combined ::: [])) [] NoHaving))
+          [] NoLimit NoOffset
+        outerSelect = MkSelectStmt []
+          (BodySingle (MkSelectCore SelectAll (SelectTerm (ItemMark innerSelect) DerivedLabel ::: [])
+            [] NoWhere [] NoHaving))
+          [] NoLimit NoOffset
+        usageSchemas = nubSqlIdents (tbl.schema :: spell (InternalsSchema root) :: typeIdents)
+        polName = spell (TableConstraint t (PolicyOf pu ou))
+        sideTag = case side of { ReaderClaims => "r"; WriterClaims => "w" }
+        keyText = sideTag ++ "\n" ++ identText caller ++ "\n" ++ Grizzle.Sql.Print.render (selectSql outerSelect)
+        cname = contentOf PolicyReaderFn (bytesFromUtf8 keyText)
+        fnQual = spellIn (InternalsSchema root) (Content PolicyReaderFn cname)
+        fnObj = mintPolicyReader fnQual policyReader outerSelect tbl rosterCols usageSchemas polName caller advice
+        callExpr = EInitPlan (EFnCall (Installed (Internals root (Content PolicyReaderFn cname))) []) in
+    Done (callExpr, MkRosterHelper fnObj tbl rosterCols usageSchemas polName)
+  where
     folded : List ClaimFold -> SqlExpr 0 NotNull -> SqlExpr 0 NotNull
     folded [] e = e
     folded (FoldLowerAscii :: fs) e = lowerAsciiSql (folded fs e)
     folded (FoldLowercase :: fs) e = lowercaseSql (folded fs e)
-    claimOf : (ClaimBinding r) -> SqlExpr 0 NotNull
+    claimCond : SqlIdent -> ClaimBinding (rosterOf (envOf sch)) -> Outcome (SqlExpr 0 NotNull)
+    claimCond a x =
+      mapOutcome (\val => EBinOp OpEq (ECol a (catAttribute cat x.attribute)) (folded x.folds val))
+        (accessorExpr cat.catSpell cat.sqlNames side x.claim)
+    constCond : SqlIdent -> ConstBinding (rosterOf (envOf sch)) -> Outcome (SqlExpr 0 NotNull)
+    constCond a x =
+      mapOutcome (\lit => EBinOp OpEq (ECol a (catAttribute cat x.attribute)) lit)
+        (sqlLit cat.catSpell cat.sqlNames x.ty x.value)
+
+-- A view's rows as a policy's condition on one claims side, together with any PolicyReaderRole helper functions
+-- needed for roster gates: every row is `true`; a claim-bound view's rows are those whose every bound column equals
+-- its claim's accessor on the side of the role the policy is for (Ddl.Claims), or the value a scope's mapping gives
+-- for it, conjoined with any constant column equalities; a constant-bound view's rows are those whose bound columns
+-- equal their typed SQL literals; a roster-bound view's rows are gated by `(SELECT pr__<hash>())` InitPlan calls
+-- owned by PolicyReaderRole, optionally conjoined with claim and/or constant equalities on the governed row.
+rowsCondition : {sch : CheckedSchema} -> (CatalogRender (rosterOf (envOf sch))) -> AdviceMode -> ClaimSide -> SqlIdent
+             -> (ViewRows (rosterOf (envOf sch))) -> Outcome (SqlExpr 0 NotNull, List RosterHelper)
+rowsCondition _ _ _ _ EveryRow = Done (ELit (LitBool True), [])
+rowsCondition cat _ side _ (ClaimBound (MkNonEmpty b bs) cs) =
+  mapOutcome (\ces => (foldl (\acc, x => EBinOp OpAnd acc x) (bound b) (map bound bs ++ ces), []))
+    (gatherAll constBound cs)
+  where
+    folded : List ClaimFold -> SqlExpr 0 NotNull -> SqlExpr 0 NotNull
+    folded [] e = e
+    folded (FoldLowerAscii :: fs) e = lowerAsciiSql (folded fs e)
+    folded (FoldLowercase :: fs) e = lowercaseSql (folded fs e)
+    claimOf : (ClaimBinding (rosterOf (envOf sch))) -> SqlExpr 0 NotNull
     claimOf x = folded x.folds (accessorCall (cat.sqlNames.root) side x.claim)
-    -- through a mapping: the one target its key gives for the claim, `ANY (ARRAY (SELECT target FROM mapping m WHERE
-    -- m.source = claim))`, an uncorrelated InitPlan, one key probe per statement, never per row
-    bound : (ClaimBinding r) -> SqlExpr 0 NotNull
+    bound : (ClaimBinding (rosterOf (envOf sch))) -> SqlExpr 0 NotNull
     bound x = case x.via of
       ViaClaim => EBinOp OpEq (EUnqualCol (catAttribute cat x.attribute)) (claimOf x)
       ViaMapping m src tgt =>
@@ -63,39 +159,68 @@ rowsCondition cat side (ClaimBound (MkNonEmpty b bs) cs) =
                 [FromTable (Named (catTable cat m)) a]
                 (WhereExpr (Holds (EBinOp OpEq (ECol a (catAttribute cat src)) (claimOf x)) ::: [])) [] NoHaving))
              [] NoLimit NoOffset))
-    constBound : ConstBinding r -> Outcome (SqlExpr 0 NotNull)
+    constBound : ConstBinding (rosterOf (envOf sch)) -> Outcome (SqlExpr 0 NotNull)
     constBound x =
       mapOutcome (\lit => EBinOp OpEq (EUnqualCol (catAttribute cat x.attribute)) lit)
         (sqlLit cat.catSpell cat.sqlNames x.ty x.value)
-rowsCondition cat _ (ConstBound (MkNonEmpty c cs)) =
+rowsCondition cat _ _ _ (ConstBound (MkNonEmpty c cs)) =
   andThen (constBound c) $ \first =>
-  mapOutcome (\rest => foldl (\acc, x => EBinOp OpAnd acc x) first rest)
+  mapOutcome (\rest => (foldl (\acc, x => EBinOp OpAnd acc x) first rest, []))
     (gatherAll constBound cs)
   where
-    constBound : ConstBinding r -> Outcome (SqlExpr 0 NotNull)
+    constBound : ConstBinding (rosterOf (envOf sch)) -> Outcome (SqlExpr 0 NotNull)
     constBound x =
       mapOutcome (\lit => EBinOp OpEq (EUnqualCol (catAttribute cat x.attribute)) lit)
         (sqlLit cat.catSpell cat.sqlNames x.ty x.value)
-
-user : String -> Outcome IdentName
-user s = case identName s of
-  IsIdentName u => Done u
-  NotIdentName _ => Internal (MkIce InDdlAccess (Unadmitted (AdmittedName WholeInstallation)))
+rowsCondition cat advice side caller (RosterBound (MkNonEmpty g gs) bs cs) =
+  andThen (buildRosterGate cat advice side caller g) $ \(call0, h0) =>
+  andThen (gatherAll (buildRosterGate cat advice side caller) gs) $ \moreGates =>
+  mapOutcome (\ces =>
+    let allExprs = map fst moreGates ++ map bound bs ++ ces
+        allHelpers = h0 :: map snd moreGates in
+    (foldl (\acc, x => EBinOp OpAnd acc x) call0 allExprs, allHelpers))
+    (gatherAll constBound cs)
+  where
+    folded : List ClaimFold -> SqlExpr 0 NotNull -> SqlExpr 0 NotNull
+    folded [] e = e
+    folded (FoldLowerAscii :: fs) e = lowerAsciiSql (folded fs e)
+    folded (FoldLowercase :: fs) e = lowercaseSql (folded fs e)
+    claimOf : (ClaimBinding (rosterOf (envOf sch))) -> SqlExpr 0 NotNull
+    claimOf x = folded x.folds (accessorCall (cat.sqlNames.root) side x.claim)
+    bound : (ClaimBinding (rosterOf (envOf sch))) -> SqlExpr 0 NotNull
+    bound x = case x.via of
+      ViaClaim => EBinOp OpEq (EUnqualCol (catAttribute cat x.attribute)) (claimOf x)
+      ViaMapping m src tgt =>
+        let a = cat.catAlias 0 in
+        EEqAny (EUnqualCol (catAttribute cat x.attribute))
+          (EArraySubquery (MkSelectStmt []
+             (BodySingle (MkSelectCore SelectAll (SelectExpr (ECol a (catAttribute cat tgt)) DerivedLabel ::: [])
+                [FromTable (Named (catTable cat m)) a]
+                (WhereExpr (Holds (EBinOp OpEq (ECol a (catAttribute cat src)) (claimOf x)) ::: [])) [] NoHaving))
+             [] NoLimit NoOffset))
+    constBound : ConstBinding (rosterOf (envOf sch)) -> Outcome (SqlExpr 0 NotNull)
+    constBound x =
+      mapOutcome (\lit => EBinOp OpEq (EUnqualCol (catAttribute cat x.attribute)) lit)
+        (sqlLit cat.catSpell cat.sqlNames x.ty x.value)
 
 -- One relation's objects for one principal: each privilege its served programs need, granted to the role that runs
 -- them (a read program's reads to the read role; a write program's reads, inserts, updates and deletes to the writer
 -- role), each operation under one row security policy of the relation's rows (its view's), named
 -- `<principal>__<operation>__policy` in the table's own namespace (the writer role's read is `writer_select`).
-relationObjects : {sch : CheckedSchema} -> (CatalogRender (rosterOf (envOf sch))) -> DeclPath -> (RoleRef ReadRole, RoleRef WriterRole)
-               -> ViewRows (rosterOf (envOf sch)) -> (QualName, Privileges) -> Outcome (List (DbObject ev))
-relationObjects cat principal (readRole, writerRole) rows (rel, pv) =
+-- Roster helper functions are collected only for sides that hold at least one active privilege on the relation.
+relationObjects : {sch : CheckedSchema} -> (CatalogRender (rosterOf (envOf sch))) -> AdviceMode -> DeclPath
+               -> (RoleRef ReadRole, RoleRef WriterRole) -> ViewRows (rosterOf (envOf sch)) -> (QualName, Privileges)
+               -> Outcome (List (DbObject ev), List RosterHelper)
+relationObjects cat advice principal (readRole, writerRole) rows (rel, pv) =
   let table = catTable cat rel
-      cols = \ns => Done (map (catAttribute cat) ns) in
+      cols = \ns => Done (map (catAttribute cat) ns)
+      hasRead = not (null pv.reads)
+      hasWrite = not (null pv.writerReads) || not (null pv.inserts) || not (null pv.updates) || pv.deletes in
   andThen (user rel.name.userNameText) $ \t =>
   andThen (user principal.declName.name.userNameText) $ \p =>
   let policyName = \op => andThen (user op) (\o => Done (spell (TableConstraint t (PolicyOf p o)))) in
-  andThen (rowsCondition cat ReaderClaims rows) $ \readerCond =>
-  andThen (rowsCondition cat WriterClaims rows) $ \cond =>
+  andThen (if hasRead then rowsCondition cat advice ReaderClaims (roleIdent readRole) rows else Done (ELit (LitBool True), [])) $ \(readerCond, readerHelpers) =>
+  andThen (if hasWrite then rowsCondition cat advice WriterClaims (roleIdent writerRole) rows else Done (ELit (LitBool True), [])) $ \(cond, writerHelpers) =>
   andThen (cols pv.reads) $ \rs =>
   andThen (cols pv.writerReads) $ \ws =>
   andThen (cols pv.inserts) $ \is =>
@@ -115,7 +240,8 @@ relationObjects cat principal (readRole, writerRole) rows (rel, pv) =
                    ++ [DbRlsPolicy (MkRlsPolicyObj updateName table ForUpdate WriterRole WriterCommand writerRole (UpdateUsingCheck cond cond))])
         ++ (if pv.deletes then [ DbGrant WriterRole (GrantDelete WriterWrites table writerRole)
                                , DbRlsPolicy (MkRlsPolicyObj deleteName table ForDelete WriterRole WriterCommand writerRole (DeleteUsing cond)) ]
-            else []))
+            else []),
+        readerHelpers ++ writerHelpers)
   where
     when : List SqlIdent -> List (DbObject ev) -> List (DbObject ev)
     when [] _ = []
@@ -124,42 +250,68 @@ relationObjects cat principal (readRole, writerRole) rows (rel, pv) =
 ||| The installation's authority objects: for each principal and relation its served programs touch, the privileges
 ||| those programs need (Access.Privileges, derived from their proved touches: least privilege by construction, no grant
 ||| no program uses) under one row security policy per operation, of the rows its view reaches (Access.Views: its
-||| policy, scope rule or opened layer); USAGE on each user schema holding a table the role holds a grant on or a type
+||| policy, scope rule or opened layer); when any active view is roster-bound, the PolicyReaderRole, its minimal column
+||| SELECT / USAGE grants and FOR SELECT policies on the roster tables, and its content-addressed STABLE SECURITY
+||| DEFINER helper functions; USAGE on each user schema holding a table the role holds a grant on or a type
 ||| its parameters, held claims (gates, accessors, policies), touched columns or policy bindings reference (never on the
 ||| shared extensions schema, which is database-shared and not owned by the installation); and row security enabled on
 ||| every relation a policy governs. The roles themselves and their memberships are the installation DDL's (N-EMIT's),
 ||| named by Ddl.Role.
 export
 authorityObjects : {sch : CheckedSchema} -> (CatalogRender (rosterOf (envOf sch))) -> DdlRoles -> (PolicyViews (rosterOf (envOf sch)))
-                -> DerivedPrivileges -> Outcome (List (DbObject ev))
-authorityObjects cat roles views privileges =
+                -> DerivedPrivileges -> AdviceMode -> Outcome (List (DbObject ev))
+authorityObjects cat roles views privileges advice =
   andThen (gatherAll principalObjects (principalPolicies views)) $ \per =>
-  let objs = concat per
-      tables = nubTables emptyMap (concatMap tableOf objs) in
-  Done (map DbRlsEnable tables ++ usage (explicitUsage objs) objs ++ objs)
+  let objs = concat (map fst per)
+      helpers = concat (map snd per)
+      prObjs = policyReaderObjects helpers
+      tables = nubTables emptyMap (concatMap tableOf (prObjs ++ objs)) in
+  Done (map DbRlsEnable tables ++ prObjs ++ usage (explicitUsage (prObjs ++ objs)) objs ++ objs)
   where
+    nubPairs : Ord a => Ord b => List (a, b) -> List (a, b)
+    nubPairs = go emptyMap
+      where
+        go : TotalMap (a, b) () -> List (a, b) -> List (a, b)
+        go _ [] = []
+        go seen (x :: xs) = if memberMap x seen then go seen xs else x :: go (insertMap x () seen) xs
+
+    nubFns : List FunctionObj -> List FunctionObj
+    nubFns = go emptyMap
+      where
+        go : TotalMap QualIdent () -> List FunctionObj -> List FunctionObj
+        go _ [] = []
+        go seen (f :: fs) =
+          let k = fnName f in
+          if memberMap k seen then go seen fs else f :: go (insertMap k () seen) fs
+
+    policyReaderObjects : List RosterHelper -> List (DbObject ev)
+    policyReaderObjects [] = []
+    policyReaderObjects hs@(_ :: _) =
+      let prRoleObj : RoleObj
+          prRoleObj = MkRoleObj (spell (Grizzle.Name.PolicyReaderRole cat.sqlNames.root)) Grizzle.Ddl.Role.PolicyReaderRole ()
+          prRef : RoleRef Grizzle.Ddl.Role.PolicyReaderRole
+          prRef = roleRef (MkRoleObj (spell (Grizzle.Name.PolicyReaderRole cat.sqlNames.root)) Grizzle.Ddl.Role.PolicyReaderRole ())
+          prUsage : List (DbObject ev)
+          prUsage = map (\s => DbGrant Grizzle.Ddl.Role.PolicyReaderRole (GrantUsage s prRef))
+                      (nubSqlIdents (concatMap (.usageSchemas) hs))
+          prSelect : List (DbObject ev)
+          prSelect = map (\(t, c) => DbGrant Grizzle.Ddl.Role.PolicyReaderRole (GrantSelect t c prRef))
+                       (nubPairs (concatMap (\h => map (\c => (h.rosterTable, c)) h.rosterCols) hs))
+          prPolicies : List (DbObject ev)
+          prPolicies = map (\(t, n) => DbRlsPolicy (MkRlsPolicyObj n t ForSelect Grizzle.Ddl.Role.PolicyReaderRole ReadsAsPolicyReader prRef (SelectUsing (ELit (LitBool True)))))
+                         (nubPairs (map (\h => (h.rosterTable, h.policyName)) hs))
+          prFns : List (DbObject ev)
+          prFns = map DbFunction (nubFns (map (.helperFn) hs)) in
+      DbRole prRoleObj :: prUsage ++ prSelect ++ prPolicies ++ prFns
+
     held : List (ClaimSpec (rosterOf (envOf sch)), DeclPath)
     held = heldBy sch
 
     typeFuel : Nat
     typeFuel = S (declarationCount (envOf sch) KSum + declarationCount (envOf sch) KRefinement)
 
-    -- Every declared user layer schema hosting a named type (enumeration, set, refinement, refined range, or sum with
-    -- its tag enumeration and arm fields) reachable from a scalar type. Built-ins (pg_catalog) and extension types
-    -- (TyVector in __grizzle__shared__extensions) name no user schema.
     tySchemas : Nat -> ScalarTy (rosterOf (envOf sch)) -> List SchemaName
-    tySchemas Z _ = []
-    tySchemas (S k) (TyRefinement d) =
-      (cat.catSpell.slotName d).schema :: tySchemas k (refinementBaseTy sch (MkDecl d))
-    tySchemas (S _) (TyEnum d) = [(cat.catSpell.slotName d).schema]
-    tySchemas (S _) (TySet d) = [(cat.catSpell.slotName d).schema]
-    tySchemas (S k) (TySum d) =
-      (cat.catSpell.slotName d).schema
-        :: (declName (envOf sch) (sumTags sch (MkDecl d))).schema
-        :: concatMap (\(_, fs) => concatMap (\(_, t) => tySchemas k t) fs) (neToList (sumArms (envOf sch) (MkDecl d)))
-    tySchemas (S k) (TyRange (RangeRefined d _ _)) =
-      (cat.catSpell.slotName d).schema :: tySchemas k (refinementBaseTy sch (MkDecl d))
-    tySchemas _ _ = []
+    tySchemas = tySchemasOf sch cat
 
     claimSchemas : DeclPath -> List SchemaName
     claimSchemas p =
@@ -221,6 +373,7 @@ authorityObjects cat roles views privileges =
         one (rel, pv) = if not (active pv) then [] else case mapLookup policyRows (lookupAssoc rel pols) of
           Found (Found (ClaimBound (MkNonEmpty b bs) cs)) => concatMap bindingSchemas (b :: bs) ++ concatMap constSchemas cs
           Found (Found (ConstBound (MkNonEmpty c cs))) => concatMap constSchemas (c :: cs)
+          Found (Found (RosterBound _ bs cs)) => concatMap bindingSchemas bs ++ concatMap constSchemas cs
           _ => []
 
     nubSchemas : List SchemaName -> List SchemaName -> List SchemaName
@@ -274,11 +427,11 @@ authorityObjects cat roles views privileges =
     -- through a body, a release or an import holds no privilege, Access.Privileges standing its base relations for it;
     -- a stored derived relation is read as its table, under the rows Access.Views resolves for it, StoredRows).
     oneRelation : DeclPath -> (RoleRef ReadRole, RoleRef WriterRole) -> List (QualName, RelationPolicy (rosterOf (envOf sch)))
-               -> (QualName, Privileges) -> Outcome (List (DbObject ev))
+               -> (QualName, Privileges) -> Outcome (List (DbObject ev), List RosterHelper)
     oneRelation p rs pols (rel, pv) = case mapLookup policyRows (lookupAssoc rel pols) of
-      Found (Found rows) => relationObjects cat p rs rows (rel, pv)
+      Found (Found rows) => relationObjects cat advice p rs rows (rel, pv)
       _ => Internal (MkIce InDdlAccess (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
-    principalObjects : (DeclPath, List (QualName, (RelationPolicy (rosterOf (envOf sch))))) -> Outcome (List (DbObject ev))
+    principalObjects : (DeclPath, List (QualName, (RelationPolicy (rosterOf (envOf sch))))) -> Outcome (List (DbObject ev), List RosterHelper)
     principalObjects (p, pols) = case rolesOf roles p of
       Missing => Internal (MkIce InDdlAccess (Missed (LookupMember MPrincipal (SubjectDecl p))))
       Found (readRole, writerRole) =>
@@ -286,10 +439,12 @@ authorityObjects cat roles views privileges =
             shared = usageOf privileges p ++ claimSchemas p
             readSchemas = nubSchemas [] (shared ++ columnSchemas True pvs ++ policySchemas True pols pvs)
             writerSchemas = nubSchemas [] (shared ++ columnSchemas False pvs ++ policySchemas False pols pvs) in
-        andThen (gatherAll (oneRelation p (readRole, writerRole) pols) pvs) (\objs =>
+        andThen (gatherAll (oneRelation p (readRole, writerRole) pols) pvs) (\relPairs =>
+        let objs = concat (map fst relPairs)
+            helpers = concat (map snd relPairs) in
         andThen (gatherAll (usageGrant ReadRole readRole) readSchemas) (\readUsage =>
         andThen (gatherAll (usageGrant WriterRole writerRole) writerSchemas) (\writerUsage =>
-          mapOutcome (\appends => concat objs ++ appends ++ readUsage ++ writerUsage) (appendObjects p writerRole pvs))))
+          mapOutcome (\appends => (objs ++ appends ++ readUsage ++ writerUsage, helpers)) (appendObjects p writerRole pvs))))
     tableOf : DbObject ev -> List QualIdent
     tableOf (DbRlsPolicy (MkRlsPolicyObj _ t _ _ _ _ _)) = [t]
     tableOf _ = []

@@ -400,6 +400,10 @@ data AccessReason : Type where
   ||| A program served under a scope with a parameter reaching the scope's refinement: the scoped attribute is pinned
   ||| only from the claim (directly, or through the scope's mapping), so no caller states another subject's value.
   ParameterOfScope : (refinement : QualName) -> (param : Name) -> AccessReason
+  ||| A principal governed by a roster-backed policy on `governed` holds a write program that changes the roster
+  ||| relation `roster`, itself or through a member of a family it owns (whose change moves the roster's
+  ||| accumulators): refused to preserve non-escalation by construction.
+  RosterEscalation : (roster : QualName) -> (governed : QualName) -> AccessReason
 
 ||| How a route's path fails its program's parameters: a segment naming no parameter of the program, or a rows
 ||| parameter (which a body carries); a parameter bound twice; a GET leaving a parameter unbound (a GET has no body).
@@ -485,6 +489,8 @@ data PolicyFault : Type where
   ScopeTypeMismatch : (refinement : QualName) -> (by : ScopeValue) -> PolicyFault
   ||| An opened layer whose relation holds an attribute of one of the principal's scope refinements.
   OpenBesideScope : (layer : SchemaName) -> (refinement : QualName) -> PolicyFault
+  ||| A roster-backed policy reading a base roster relation that the principal does not list in its `hiddenReads`.
+  RosterNotHiddenRead : (roster : QualName) -> PolicyFault
 
 ||| Why a literal is invalid: an integer outside the safe range [-(2^53 - 1), 2^53 - 1], or a text that is not the
 ||| description's decimal spelling.
@@ -1784,6 +1790,7 @@ data RefusalTag : Type where
   TagConflictSelectUnsafe : RefusalTag
   TagAppToolWrites : RefusalTag
   TagParameterOfScope : RefusalTag
+  TagRosterEscalation : RefusalTag
   TagClaimNotDeclared : RefusalTag
   TagClaimsNotHeld : RefusalTag
   TagEndpointProgramOutsidePrincipal : RefusalTag
@@ -1959,6 +1966,7 @@ tagCode TagClaimArmRefused = MkBelow32 716 Refl
 tagCode TagArmClaimOutsideConjunct = MkBelow32 717 Refl
 tagCode TagPolicyRefused = MkBelow32 718 Refl
 tagCode TagParameterOfScope = MkBelow32 719 Refl
+tagCode TagRosterEscalation = MkBelow32 720 Refl
 tagCode TagBoundQueryRefused = MkBelow32 501 Refl
 tagCode TagPositionedUnbounded = MkBelow32 502 Refl
 tagCode TagDropNotAuthorized = MkBelow32 1001 Refl
@@ -2119,6 +2127,7 @@ codeOwner 716 = OwnedBy TagClaimArmRefused
 codeOwner 717 = OwnedBy TagArmClaimOutsideConjunct
 codeOwner 718 = OwnedBy TagPolicyRefused
 codeOwner 719 = OwnedBy TagParameterOfScope
+codeOwner 720 = OwnedBy TagRosterEscalation
 codeOwner 802 = OwnedBy TagEndpointProgramOutsidePrincipal
 codeOwner 803 = OwnedBy TagEndpointPrincipalNotInLogin
 codeOwner 804 = OwnedBy TagRoutePath
@@ -2285,6 +2294,7 @@ codesDistinct TagClaimArmRefused = Refl
 codesDistinct TagArmClaimOutsideConjunct = Refl
 codesDistinct TagPolicyRefused = Refl
 codesDistinct TagParameterOfScope = Refl
+codesDistinct TagRosterEscalation = Refl
 codesDistinct TagBoundQueryRefused = Refl
 codesDistinct TagPositionedUnbounded = Refl
 codesDistinct TagDropNotAuthorized = Refl
@@ -2449,6 +2459,7 @@ outsideCliBand TagClaimArmRefused = Refl
 outsideCliBand TagArmClaimOutsideConjunct = Refl
 outsideCliBand TagPolicyRefused = Refl
 outsideCliBand TagParameterOfScope = Refl
+outsideCliBand TagRosterEscalation = Refl
 outsideCliBand TagBoundQueryRefused = Refl
 outsideCliBand TagPositionedUnbounded = Refl
 outsideCliBand TagDropNotAuthorized = Refl
@@ -2596,6 +2607,7 @@ refusalTag (AccessRefused _ _ (ExistenceChannel _ _)) = TagExistenceChannel
 refusalTag (AccessRefused _ _ (ConflictSelectUnsafe _ _)) = TagConflictSelectUnsafe
 refusalTag (AccessRefused _ _ (AppToolWrites _)) = TagAppToolWrites
 refusalTag (AccessRefused _ _ (ParameterOfScope _ _)) = TagParameterOfScope
+refusalTag (AccessRefused _ _ (RosterEscalation _ _)) = TagRosterEscalation
 refusalTag (ClaimNotDeclared _ _) = TagClaimNotDeclared
 refusalTag (ClaimsNotHeld _ _) = TagClaimsNotHeld
 refusalTag (EndpointProgramOutsidePrincipal _ _ _) = TagEndpointProgramOutsidePrincipal

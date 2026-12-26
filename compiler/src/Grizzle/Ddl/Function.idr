@@ -72,6 +72,13 @@ data FnSource : (arity : Nat) -> Type where
   MaintainCallSource : SelectStmt arity -> Advice -> FnSource arity
   ||| A rank index's function (Sql.Print.rankSql): PL/pgSQL of its shape and kind, reading its node table and table.
   RankSource : RankShape -> RankFn -> FnSource arity
+  ||| A roster-bound policy reader helper (Ddl.Access): STABLE SQL of no argument returning boolean, SECURITY DEFINER
+  ||| owned by PolicyReaderRole, evaluating an uncorrelated EXISTS over a base roster relation via its primary key.
+  ||| Carries the roster table, its selected columns, its schema USAGE list and its PolicyReaderRole RLS policy name so
+  ||| Ddl.Graph orders creation strictly after those grants and policy, and Migrate.Draft drops them strictly after
+  ||| AlterPolicy releases the function.
+  PolicyReaderSource : SelectStmt 0 -> (rosterTable : QualIdent) -> (rosterCols : List SqlIdent)
+                    -> (usageSchemas : List SqlIdent) -> (policyName : SqlIdent) -> FnSource 0
 
 ||| A function's security: SECURITY DEFINER owned by a role, under the installation's advice mode (its SET clauses
 ||| reset pg_plan_advice.advice only where the server defines it: a SET clause naming a setting no loaded module
@@ -350,3 +357,15 @@ mintRank n sh f fits owner callers advice =
     volatility (RankSelect _) = Stable
     volatility (RankCount _) = Stable
     volatility _ = Volatile
+
+||| A roster-bound policy reader helper (`pr__<hash>`): STABLE SQL of no argument returning boolean, SECURITY DEFINER
+||| owned by PolicyReaderRole (NOLOGIN, NOINHERIT, NOBYPASSRLS, holding SELECT only on the roster columns its helpers
+||| read), callable by exactly the single read or writer role whose policy invokes it.
+export
+mintPolicyReader : (name : QualIdent) -> RoleRef PolicyReaderRole -> SelectStmt 0
+                -> (rosterTable : QualIdent) -> (rosterCols : List SqlIdent)
+                -> (usageSchemas : List SqlIdent) -> (policyName : SqlIdent)
+                -> (caller : SqlIdent) -> AdviceMode -> FunctionObj
+mintPolicyReader n owner q tbl cols schemas polName caller advice =
+  MkFunctionObj n [] (ResultType (TyBuiltin TBool)) Refl Stable (DefinerOwnedBy (roleIdent owner) advice)
+    (PolicyReaderSource q tbl cols schemas polName) [caller]

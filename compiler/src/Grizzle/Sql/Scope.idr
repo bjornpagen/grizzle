@@ -132,6 +132,7 @@ mutual
   rExpr (EArray _ es) = rExprs es
   rExpr (ERow (f ::: fs)) = Both (rExpr f) (rExprs fs)
   rExpr (EArraySubquery q) = rSelect q
+  rExpr (EInitPlan e) = rExpr e
   rExpr (EEqAny a b) = Both (rExpr a) (rExpr b)
   rExpr (EInList a (b ::: bs)) = Both (rExpr a) (Both (rExpr b) (rExprs bs))
   rExpr (EBetween a b c) = Both (rExpr a) (Both (rExpr b) (rExpr c))

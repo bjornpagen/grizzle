@@ -6,12 +6,14 @@
 |||
 ||| The rows of a view are resolved here, once, into `(ViewRows r)`, so every consumer (the program proofs, Ddl.Access's
 ||| printed policies, Ddl.Reader's entries) reads one value and none walks a predicate again. The subset this cut decides
-||| is deliberately small: every row (`all`), or a non-empty conjunction of `attribute = claims.field` equalities and/or
+||| is deliberately small: every row (`all`), a non-empty conjunction of `attribute = claims.field` equalities and/or
 ||| `attribute = literal` constant equalities (including boolean shorthand `attribute` / `not attribute`) at types whose
 ||| equality pg_proc marks leakproof (AxLeakproofCatalog) and is value identity (never float or numeric), each claim the
-||| value itself or, through a scope's mapping, the value its key gives. Any other predicate (bare boolean literals,
-||| contradictory constants on one attribute, another relation, a disjunction, an order comparison, a function) and a
-||| restricted policy on a derived relation are refused NotImplemented at the policy's node.
+||| value itself or, through a scope's mapping, the value its key gives, and/or one or more uncorrelated full-key
+||| semijoins over stored base roster relations listed in the principal's `hiddenReads` (`RosterBound`), evaluated once
+||| per statement via a PolicyReaderRole SECURITY DEFINER InitPlan. Any other predicate (bare boolean literals,
+||| contradictory constants on one attribute, correlated or partial-key semijoins, antijoins, disjunctions, order
+||| comparisons, functions) and a restricted policy on a derived relation are refused NotImplemented at the policy's node.
 module Grizzle.Access.Views
 
 import Grizzle.Base.Prelude
@@ -277,20 +279,71 @@ rowBindingAttr : RowBinding r -> AttrName
 rowBindingAttr (ByClaim b) = b.attribute
 rowBindingAttr (ByConst c) = c.attribute
 
-||| The rows a view holds: every row, claim-bound rows (optionally alongside constant equalities), or constant-bound
-||| rows alone (session-independent).
+||| Whether two claim bindings state the same attribute, type, claim, fold chain and mapping.
+export
+sameClaimBinding : ClaimBinding r -> ClaimBinding r -> Bool
+sameClaimBinding a b =
+  a.attribute == b.attribute && a.ty == b.ty && a.claim == b.claim && a.folds == b.folds && a.via == b.via
+
+||| Whether two constant bindings state the same attribute and canonical value at compatible types.
+export
+sameConstBinding : ConstBinding r -> ConstBinding r -> Bool
+sameConstBinding a b =
+  a.attribute == b.attribute && constTyMatch a.ty b.ty && sameConstLit a.value b.value
+
+||| One uncorrelated semijoin gate over a stored base roster relation `roster`: every binding equates an attribute of
+||| `roster` (reading no attribute of the governed row) to a principal claim (possibly folded) or a leakproof non-float
+||| constant literal, and the bound attributes cover `roster`'s entire primary key. Evaluated once per statement via a
+||| PolicyReaderRole SECURITY DEFINER InitPlan.
+public export
+record RosterGate (0 r : Roster) where
+  constructor MkRosterGate
+  roster : QualName
+  claims : NonEmpty (ClaimBinding r)
+  consts : List (ConstBinding r)
+
+||| Whether two roster gates check the same roster relation under equivalent sets of claim and constant bindings.
+export
+sameRosterGate : RosterGate r -> RosterGate r -> Bool
+sameRosterGate a b =
+  a.roster == b.roster
+    && subsetOf sameClaimBinding (neToList a.claims) (neToList b.claims)
+    && subsetOf sameClaimBinding (neToList b.claims) (neToList a.claims)
+    && subsetOf sameConstBinding a.consts b.consts
+    && subsetOf sameConstBinding b.consts a.consts
+  where
+    subsetOf : (x -> x -> Bool) -> List x -> List x -> Bool
+    subsetOf eq xs ys = all (\x => any (eq x) ys) xs
+
+export
+dedupRosterGates : List (RosterGate r) -> List (RosterGate r)
+dedupRosterGates [] = []
+dedupRosterGates (x :: xs) = if any (sameRosterGate x) xs then dedupRosterGates xs else x :: dedupRosterGates xs
+
+||| The rows a view holds: every row, claim-bound rows (optionally alongside constant equalities), constant-bound rows
+||| alone (session-independent), or roster-gated rows (one or more uncorrelated full-PK semijoins over stored base
+||| roster relations, optionally alongside claim and/or constant equalities on the governed row).
 public export
 data ViewRows : (0 r : Roster) -> Type where
   EveryRow : (ViewRows r)
   ClaimBound : NonEmpty (ClaimBinding r) -> List (ConstBinding r) -> (ViewRows r)
   ConstBound : NonEmpty (ConstBinding r) -> (ViewRows r)
+  RosterBound : NonEmpty (RosterGate r) -> List (ClaimBinding r) -> List (ConstBinding r) -> (ViewRows r)
 
-||| Every binding a view requires of each admitted row (empty only for `EveryRow`).
+||| Every row-level binding a view requires of each admitted row of the governed relation (empty for `EveryRow` and for
+||| a standalone `RosterBound` with no row-level equalities).
 export
 viewBindings : ViewRows r -> List (RowBinding r)
 viewBindings EveryRow = []
 viewBindings (ClaimBound bs cs) = map ByClaim (neToList bs) ++ map ByConst cs
 viewBindings (ConstBound cs) = map ByConst (neToList cs)
+viewBindings (RosterBound _ bs cs) = map ByClaim bs ++ map ByConst cs
+
+||| Every uncorrelated roster gate a view requires (empty except for `RosterBound`).
+export
+rosterGates : ViewRows r -> List (RosterGate r)
+rosterGates (RosterBound gs _ _) = neToList gs
+rosterGates _ = []
 
 ||| What a principal reads of a relation. Its every attribute: a policy states rows alone.
 public export
@@ -430,6 +483,20 @@ deleteGrant v rel = case policyAt v rel of
   Found (BaseRows rows) => DeleteGranted rows
   _ => NoDelete
 
+||| If principal `p` holds any roster-bound view referencing `roster`, returns the first governed relation so
+||| Access.ReadWrite refuses any write by `p` to `roster` (compile-time non-escalation proof).
+export
+rosterGovernedBy : ViewsFor {r} views p -> QualName -> Lookup QualName
+rosterGovernedBy (MkViewsFor pv) roster = go (mapToList pv.relations)
+  where
+    usesRoster : RelationPolicy r -> Bool
+    usesRoster rp = case policyRows rp of
+      Found vr => any (\g => g.roster == roster) (rosterGates vr)
+      Missing => False
+    go : List (QualName, RelationPolicy r) -> Lookup QualName
+    go [] = Missing
+    go ((gov, rp) :: rest) = if usesRoster rp then Found gov else go rest
+
 ||| Every principal's released relations (each a ReadReleased grant): the reader surface's owner-run entries, each a
 ||| planned read of the derived relation's every row.
 export
@@ -491,29 +558,31 @@ attributeAt [] _ = Missing
 attributeAt (a :: _) Z = Found a
 attributeAt (_ :: as) (S n) = attributeAt as n
 
-||| A policy's rows resolved into a view: `all`; a predicate whose body reads no relation and whose selection is one or
-||| more claim and/or constant equalities over the checked row (row 0 of its context) and nothing else (never bare
-||| boolean literals or contradictory constants on one attribute); or a scope rule's bindings.
-resolveRows : {h : (Heading r)} -> RefinementEq r -> (ScalarTy r -> Bool) -> JsonPath -> PolicyRows {r} h -> Outcome (ViewRows r)
-resolveRows _ _ _ AllRows = Done EveryRow
-resolveRows _ _ _ (RowsScoped (MkNonEmpty b bs)) = Done (ClaimBound (MkNonEmpty (scoped b) (map scoped bs)) [])
+||| A policy's rows resolved into a view: `all`; a predicate whose body is a chain of zero or more uncorrelated full-PK
+||| semijoins over base roster relations in the principal's `hiddenReads` above a selection of claim and/or constant
+||| equalities over the checked row (row 0 of its context) and nothing else (never bare boolean literals, contradictory
+||| constants, correlated/partial-key semijoins, antijoins or disjunctions); or a scope rule's bindings.
+resolveRows : {h : (Heading r)} -> RefinementEq r -> (ScalarTy r -> Bool)
+           -> TotalMap QualName (NonEmpty AttrName) -> List QualName
+           -> DeclPath -> QualName -> JsonPath -> PolicyRows {r} h -> Outcome (ViewRows r)
+resolveRows _ _ _ _ _ _ _ AllRows = Done EveryRow
+resolveRows _ _ _ _ _ _ _ (RowsScoped (MkNonEmpty b bs)) = Done (ClaimBound (MkNonEmpty (scoped b) (map scoped bs)) [])
   where
     scoped : ScopeBinding r -> ClaimBinding r
     scoped x = MkClaimBinding x.attribute x.ty x.claim [] x.via
-resolveRows {h = row} eq notFloatBase at (RowsWhere (MkRowPred _ body)) = case body of
-  Join _ AtomsNil sel _ _ _ => case conjuncts sel of
-    [] => notYet at PolicyOutsideClaimEqualities
-    (c :: cs) => andThen (both (binding c) (gatherAll binding cs)) $ \(first, rest) =>
-      let allBinds = first :: rest
-          claims = concatMap claimOf allBinds
-          consts = dedupConsts (concatMap constOf allBinds) in
-      if hasContradiction consts
-        then notYet at PolicyOutsideClaimEqualities
-        else case (claims, consts) of
-          (b :: bs, cs') => Done (ClaimBound (MkNonEmpty b bs) cs')
-          ([], c' :: cs') => Done (ConstBound (MkNonEmpty c' cs'))
-          ([], []) => notYet at PolicyOutsideClaimEqualities
-  _ => notYet at PolicyOutsideClaimEqualities
+resolveRows {h = row} eq notFloatBase basePKs hiddenReads principal policyRel at (RowsWhere (MkRowPred _ body)) =
+  andThen (peelSemis body) $ \(rawGates, sel) =>
+  andThen (gatherAll binding (conjuncts sel)) $ \rowBinds =>
+  let gates = dedupRosterGates rawGates
+      claims = concatMap claimOf rowBinds
+      consts = dedupConsts (concatMap constOf rowBinds) in
+  if hasContradiction consts
+    then notYet at PolicyOutsideClaimEqualities
+    else case (gates, claims, consts) of
+      (g :: gs, bs, cs') => Done (RosterBound (MkNonEmpty g gs) bs cs')
+      ([], b :: bs, cs') => Done (ClaimBound (MkNonEmpty b bs) cs')
+      ([], [], c' :: cs') => Done (ConstBound (MkNonEmpty c' cs'))
+      ([], [], []) => notYet at PolicyOutsideClaimEqualities
   where
     claimOf : RowBinding r -> List (ClaimBinding r)
     claimOf (ByClaim b) = [b]
@@ -521,11 +590,12 @@ resolveRows {h = row} eq notFloatBase at (RowsWhere (MkRowPred _ body)) = case b
     constOf : RowBinding r -> List (ConstBinding r)
     constOf (ByConst c) = [c]
     constOf (ByClaim _) = []
-    sameConst : ConstBinding r -> ConstBinding r -> Bool
-    sameConst a b = a.attribute == b.attribute && constTyMatch a.ty b.ty && sameConstLit a.value b.value
     dedupConsts : List (ConstBinding r) -> List (ConstBinding r)
     dedupConsts [] = []
-    dedupConsts (x :: xs) = if any (sameConst x) xs then dedupConsts xs else x :: dedupConsts xs
+    dedupConsts (x :: xs) = if any (sameConstBinding x) xs then dedupConsts xs else x :: dedupConsts xs
+    dedupClaims : List (ClaimBinding r) -> List (ClaimBinding r)
+    dedupClaims [] = []
+    dedupClaims (x :: xs) = if any (sameClaimBinding x) xs then dedupClaims xs else x :: dedupClaims xs
     hasContradiction : List (ConstBinding r) -> Bool
     hasContradiction [] = False
     hasContradiction (x :: xs) =
@@ -542,6 +612,46 @@ resolveRows {h = row} eq notFloatBase at (RowsWhere (MkRowPred _ body)) = case b
             Found a => Done (ByConst (MkConstBinding (attributeName a) q.constTy q.constValue))
             Missing => Internal (MkIce InAccessViews (PastItsEnd MColumn (SubjectNode at)))
         NotConstEq => notYet at PolicyOutsideClaimEqualities
+    gateBinding : {0 ctx : List (Heading r)} -> (relHd : Heading r) -> Expr {r} ctx TyBool -> Outcome (RowBinding r)
+    gateBinding relHd e = case claimEqOf e of
+      StatesClaimEq q => if q.eqRow /= 0 || not (notFloatBase q.eqTy) then notYet at PolicyOutsideClaimEqualities else
+        case attributeAt (attributes relHd) q.eqCol of
+          Found a => Done (ByClaim (MkClaimBinding (attributeName a) q.eqTy q.eqClaim q.eqFolds ViaClaim))
+          Missing => Internal (MkIce InAccessViews (PastItsEnd MColumn (SubjectNode at)))
+      NotClaimEq => case policyConstEqOf eq notFloatBase e of
+        StatesConstEq q => if q.constRow /= 0 then notYet at PolicyOutsideClaimEqualities else
+          case attributeAt (attributes relHd) q.constCol of
+            Found a => Done (ByConst (MkConstBinding (attributeName a) q.constTy q.constValue))
+            Missing => Internal (MkIce InAccessViews (PastItsEnd MColumn (SubjectNode at)))
+        NotConstEq => notYet at PolicyOutsideClaimEqualities
+    rosterGateOf : {0 ph, rh : Heading r} -> Rel {r} [] (ph :: [row]) rh -> Outcome (RosterGate r)
+    rosterGateOf (Join _ (AtomsSnoc AtomsNil (AtomRel (MkRelRef q relHd _ _))) innerSel _ _ _) =
+      case lookupMap q basePKs of
+        Missing => notYet at PolicyOutsideClaimEqualities
+        Found pkAttrs => case conjuncts innerSel of
+          [] => notYet at PolicyOutsideClaimEqualities
+          (c :: cs) => andThen (both (gateBinding relHd c) (gatherAll (gateBinding relHd) cs)) $ \(first, rest) =>
+            let allBinds = first :: rest
+                claims = dedupClaims (concatMap claimOf allBinds)
+                consts = dedupConsts (concatMap constOf allBinds) in
+            if hasContradiction consts
+              then notYet at PolicyOutsideClaimEqualities
+              else case claims of
+                [] => notYet at PolicyOutsideClaimEqualities
+                (cl :: cls) =>
+                  let boundAttrs = map (.attribute) (cl :: cls) ++ map (.attribute) consts in
+                  if not (all (\pk => elem pk boundAttrs) (neToList pkAttrs))
+                    then notYet at PolicyOutsideClaimEqualities
+                    else if not (elem q hiddenReads)
+                      then Refused (MkNonEmpty (MkRefusal (InDescription at) (PolicyRefused principal policyRel (RosterNotHiddenRead q))) [])
+                      else Done (MkRosterGate q (MkNonEmpty cl cls) consts)
+    rosterGateOf _ = notYet at PolicyOutsideClaimEqualities
+    peelSemis : {0 ph : Heading r} -> Rel {r} [] [row] ph -> Outcome (List (RosterGate r), List (Expr {r} [row] TyBool))
+    peelSemis (Join _ AtomsNil sel _ _ _) = Done ([], sel)
+    peelSemis (DJoin DSemi left inner SemiOut _) =
+      andThen (peelSemis left) $ \(gs, sel) =>
+      mapOutcome (\g => (gs ++ [g], sel)) (rosterGateOf inner)
+    peelSemis _ = notYet at PolicyOutsideClaimEqualities
 
 twice : Outcome a
 twice = Internal (MkIce InAccessViews (TwoWhereOne TwicePolicy WholeInstallation))
@@ -555,15 +665,18 @@ data Resolved : (0 r : Roster) -> Type where
 ||| One built policy resolved. A policy on a derived relation reads every row of it (a restricted one is not in this
 ||| cut: its rows are the body's, which no claim or constant of the derived relation's names); it waits for the base
 ||| grants.
-resolvePolicy : RefinementEq r -> (ScalarTy r -> Bool) -> TotalMap QualName () -> BuiltPolicy r -> Outcome (Resolved r)
-resolvePolicy eq notFloatBase derived bp =
+resolvePolicy : RefinementEq r -> (ScalarTy r -> Bool) -> TotalMap QualName (NonEmpty AttrName)
+             -> TotalMap DeclPath (List QualName) -> TotalMap QualName () -> BuiltPolicy r -> Outcome (Resolved r)
+resolvePolicy eq notFloatBase basePKs hiddenByPrincipal derived bp =
+  let hidden = case lookupMap bp.principal hiddenByPrincipal of { Found hs => hs; Missing => [] }
+      resolved = resolveRows eq notFloatBase basePKs hidden bp.principal bp.policyRelation bp.policyAt bp.rows in
   if memberMap bp.policyRelation derived
-    then andThen (resolveRows eq notFloatBase bp.policyAt bp.rows) (\rows => case rows of
+    then andThen resolved (\rows => case rows of
       EveryRow => Done (DerivedRead bp.principal bp.policyRelation bp.policyAt)
       ClaimBound _ _ => notYet bp.policyAt ClaimBoundReadPolicyOnDerived
-      ConstBound _ => notYet bp.policyAt ClaimBoundReadPolicyOnDerived)
-    else mapOutcome (\rows => BaseArm (bp.principal, bp.policyRelation, BaseRows rows))
-           (resolveRows eq notFloatBase bp.policyAt bp.rows)
+      ConstBound _ => notYet bp.policyAt ClaimBoundReadPolicyOnDerived
+      RosterBound _ _ _ => notYet bp.policyAt ClaimBoundReadPolicyOnDerived)
+    else mapOutcome (\rows => BaseArm (bp.principal, bp.policyRelation, BaseRows rows)) resolved
 
 ||| Files one relation's policy. Two for one relation are the checker's bug (Check.Access refuses them as DeclaredTwice
 ||| or BesideScope, and an opened layer files only what nothing else reaches), an ICE: never silently overwritten.
@@ -587,13 +700,19 @@ buildViews : (ls : LogicalSet)
           -> Outcome (PolicyViews (SetRoster ls))
 buildViews ls implied =
   let eq = refinementEqOf (rosterOf (envOf (schemaOf ls)))
+      basePKs = mapFromList (concatMap (\r => case definition (schemaOf ls) r of
+                  BaseInsertOnly _ => [(declName (envOf (schemaOf ls)) r, neMap (Authored . columnName (schemaOf ls)) (primaryKey (schemaOf ls) r))]
+                  BaseMutable _ _ => [(declName (envOf (schemaOf ls)) r, neMap (Authored . columnName (schemaOf ls)) (primaryKey (schemaOf ls) r))]
+                  _ => []) (declarations (envOf (schemaOf ls)) KRelation))
+      hiddenByPrincipal = mapFromList (map (\d => (declPath (envOf (schemaOf ls)) d, map (declName (envOf (schemaOf ls))) (principalHiddenReads (schemaOf ls) d)))
+                                           (declarations (envOf (schemaOf ls)) KPrincipal))
       derived = mapFromList (map (\r => (relationName r, ())) (derivedRelations ls))
       imports = mapFromList (concatMap (\r => case definition (schemaOf ls) r of
                   ImportedFrom _ => [(declName (envOf (schemaOf ls)) r, ())]
                   _ => []) (declarations (envOf (schemaOf ls)) KRelation))
       empty = mapFromList (map (\d => (declPath (envOf (schemaOf ls)) d, MkPrincipalViews (declPath (envOf (schemaOf ls)) d) emptyMap imports))
                                (declarations (envOf (schemaOf ls)) KPrincipal)) in
-  andThen (gatherAll (resolvePolicy eq notFloatBase derived) (builtPolicies ls)) $ \rs =>
+  andThen (gatherAll (resolvePolicy eq notFloatBase basePKs hiddenByPrincipal derived) (builtPolicies ls)) $ \rs =>
   andThen (fileAll empty (concatMap base rs)) $ \baseViews =>
   andThen (throughBodies (concatMap derivedRead rs) baseViews ordered) $ \read =>
   andThen (gatherAll (released read) releases) $ \rels =>
@@ -679,14 +798,23 @@ buildViews ls implied =
                 -> ViewRows (SetRoster ls) -> Outcome (ViewRows (SetRoster ls))
     storedRowsOf vs p r at rows = case relDefinition r of
       Intensional body =>
-        let ok : ReadGrant (SetRoster ls) -> Bool
+        let reads = readsOf (definitionsOf ls) body
+            ok : ReadGrant (SetRoster ls) -> Bool
             ok g = case (rows, g) of
               (EveryRow, ReadGranted EveryRow) => True
               (EveryRow, ReadGranted (ConstBound _)) => True
+              (EveryRow, ReadGranted (RosterBound _ _ _)) => True
               (ClaimBound _ _, ReadGranted _) => True
-              _ => False in
-        if all (\(b, _) => ok (grantsOf vs p b)) (readsOf (definitionsOf ls) body)
-          then Done rows
+              _ => False
+            readGates : ReadGrant (SetRoster ls) -> List (RosterGate (SetRoster ls))
+            readGates (ReadGranted vr) = rosterGates vr
+            readGates _ = []
+            gates = dedupRosterGates (concatMap (\(b, _) => readGates (grantsOf vs p b)) reads) in
+        if all (\(b, _) => ok (grantsOf vs p b)) reads
+          then case (rows, gates) of
+            (EveryRow, g :: gs) => Done (RosterBound (MkNonEmpty g gs) [] [])
+            (ClaimBound bs cs, g :: gs) => Done (RosterBound (MkNonEmpty g gs) (neToList bs) cs)
+            _ => Done rows
           else Internal (MkIce InAccessViews (Disagreed StoredBeyondGrants (SubjectNode at)))
       Extensional _ _ => Internal (MkIce InAccessViews (Missed (LookupDecl (MkDeclPath DeclRelation (relationName r)))))
     -- Scope bindings for a derived relation under principal `p`'s scope rules: every attribute of a scope's refinement

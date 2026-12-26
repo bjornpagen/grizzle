@@ -173,6 +173,7 @@ mutual
   substValue _ (EAggNullable a)       = EAggNullable a
   substValue _ (EAggOfGroup a)        = EAggOfGroup a
   substValue _ (EArraySubquery q)     = EArraySubquery q
+  substValue v (EInitPlan e)          = EInitPlan (substValue v e)
   substValue _ (ERunning a ps os)      = ERunning a ps os
   substValue _ (ERunningBefore a ps os) = ERunningBefore a ps os
   substValue _ (EWindow a ps)          = EWindow a ps
@@ -497,6 +498,7 @@ sourceWords mode (MaintainSource m _)            = (KPlpgsql, esc (EscSql (maint
 sourceWords mode (JudgeSource v a ks)            = (KPlpgsql, esc (EscSql (judgeSql mode v a ks)))
 sourceWords mode (MaintainCallSource q a)        = (KPlpgsql, esc (EscSql (maintainCallSql mode q a)))
 sourceWords _ (RankSource sh f)                  = (KPlpgsql, esc (EscSql (rankSql sh f)))
+sourceWords _ (PolicyReaderSource q _ _ _ _)     = (KSqlLanguage, esc (EscSql (bodySql (BodySelect q))))
 
 securityWords : FnSecurity -> Sql
 securityWords (DefinerOwnedBy _ advice) = definerConfig advice

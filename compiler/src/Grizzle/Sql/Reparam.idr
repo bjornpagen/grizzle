@@ -59,6 +59,7 @@ mutual
   rExpr f (EArray t es) = EArray t <$> rExprs f es
   rExpr f (ERow fs) = ERow <$> rExprs1 f fs
   rExpr f (EArraySubquery s) = EArraySubquery <$> rSelect f s
+  rExpr f (EInitPlan e) = EInitPlan <$> rExpr f e
   rExpr f (EEqAny a b) = EEqAny <$> rExpr f a <*> rExpr f b
   rExpr f (EInList a bs) = EInList <$> rExpr f a <*> rExprs1 f bs
   rExpr f (EBetween a b c) = EBetween <$> rExpr f a <*> rExpr f b <*> rExpr f c
@@ -317,6 +318,7 @@ mutual
   mExpr f (EArray t es) = EArray t (mExprs f es)
   mExpr f (ERow fs) = ERow (mExprs1 f fs)
   mExpr f (EArraySubquery s) = EArraySubquery (mSelect f s)
+  mExpr f (EInitPlan e) = EInitPlan (mExpr f e)
   mExpr f (EEqAny a b) = EEqAny (mExpr f a) (mExpr f b)
   mExpr f (EInList a bs) = EInList (mExpr f a) (mExprs1 f bs)
   mExpr f (EBetween a b c) = EBetween (mExpr f a) (mExpr f b) (mExpr f c)

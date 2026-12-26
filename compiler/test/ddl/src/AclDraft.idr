@@ -256,7 +256,7 @@ schemaUsageResult pg = case decodeInputBytes (bytesFromUtf8 schemaUsageFixture) 
     andThen (fixtureRoles (schemaOf ls)) (\gs =>
     let roles = ddlRoles gs in
     andThen (claimAccessors (schemaOf ls) (fixtureSqlNames r book) roles SomeReadGated) (\accessors =>
-    andThen (authorityObjects {ev = NoLocks} render roles (proofViews proofs) (proofPrivileges proofs)) (\authority =>
+    andThen (authorityObjects {ev = NoLocks} render roles (proofViews proofs) (proofPrivileges proofs) AdviceOff) (\authority =>
       let allObjs : List (DbObject NoLocks)
           allObjs = map DbSchema os.schemas ++ [DbSchema (spell (InternalsSchema r))]
                       ++ map DbDomain os.domains ++ map DbTable os.tables ++ map DbForeignKey os.foreignKeys

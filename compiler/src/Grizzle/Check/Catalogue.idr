@@ -676,6 +676,7 @@ record PrincipalEntry (c : Counts) where
   reads : List (RawRead c)
   updates : List (Fin c.nUpdates)
   releases : List (Fin c.nRelations, ReleaseKind)
+  hiddenReads : List (Fin c.nRelations)
 
 -- An export of the emit map: its module and name, and the declaration's slot.
 record RawExport (c : Counts) where
@@ -1956,6 +1957,11 @@ principalUpdates s p = map slotDecl (principalEntry s p).updates
 export
 principalReleases : (s : CheckedSchema) -> Decl (envOf s) KPrincipal -> List (Decl (envOf s) KRelation, ReleaseKind)
 principalReleases s p = map (\(r, k) => (slotDecl r, k)) (principalEntry s p).releases
+
+||| The relations a principal's policies may read outside its own read policies, through the policy reader role.
+export
+principalHiddenReads : (s : CheckedSchema) -> Decl (envOf s) KPrincipal -> List (Decl (envOf s) KRelation)
+principalHiddenReads s p = map slotDecl (principalEntry s p).hiddenReads
 
 export
 loginPrincipals : (s : CheckedSchema) -> Decl (envOf s) KLogin -> NonEmpty (Decl (envOf s) KPrincipal)
@@ -5172,8 +5178,11 @@ principalOf c ds (MkLayered _ p pr lname) =
       releases = map (\(j, rl) => case lookupKind DeclRelation rl.relation.text ds of
                       Found d => mapOutcome (\r => (r, rl.kind)) (finOf c.nRelations d.dSlot)
                       Missing => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "releases", AtIndex j, AtKey "relation"]) (UnknownDeclaration DeclRelation rl.relation.text NoNearest)) [])) (indexed pr.releases)
-  in mapOutcome (\(cs, (rs, (us, ls))) => MkPrincipalEntry cs rs us ls)
-       (Grizzle.Refusal.both (outcomes claims) (Grizzle.Refusal.both (outcomes reads) (Grizzle.Refusal.both (outcomes updates) (outcomes releases))))
+      hiddenReads = map (\(j, n) => case lookupKind DeclRelation n.text ds of
+                      Found d => finOf c.nRelations d.dSlot
+                      Missing => Refused (MkNonEmpty (refuseAt (p ++ [AtKey "hiddenReads", AtIndex j]) (UnknownDeclaration DeclRelation n.text NoNearest)) [])) (indexed pr.hiddenReads)
+  in mapOutcome (\(cs, (rs, (us, (ls, hs)))) => MkPrincipalEntry cs rs us ls hs)
+       (Grizzle.Refusal.both (outcomes claims) (Grizzle.Refusal.both (outcomes reads) (Grizzle.Refusal.both (outcomes updates) (Grizzle.Refusal.both (outcomes releases) (outcomes hiddenReads)))))
 
 -- A login's or a psql login's principals resolved to their slots, each unknown one refused at its node.
 principalsOf : (c : Counts) -> Declarations -> JsonPath -> NonEmpty Name -> Outcome (NonEmpty (Fin c.nPrincipals))

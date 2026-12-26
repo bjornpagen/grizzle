@@ -11,9 +11,12 @@
 |||   (Access.Terms.keyPins) and lies in the grant's rows when they hold every binding, and its new image holds the
 |||   pins of the attributes it writes. An update's columns lie among the Update grant's; the stored row it reaches is
 |||   read whole within the Read grant the same way. A bound attribute the key does not pin leaves the old image
-|||   unproved: the change is refused at compile (ImageOutside), never filtered at run time. No view of this cut reads
-|||   a relation beside the one it governs, so no write can widen any principal's views (no escalation, by the views'
-|||   shape, not by a check).
+|||   unproved: the change is refused at compile (ImageOutside), never filtered at run time. Non-escalation is proved by
+|||   construction and an explicit compile-time check (`noRosterEscalation`): non-roster views read no relation beside
+|||   the one they govern, and any principal governed by a `RosterBound` view referencing roster relation `R` is refused
+|||   at compile time (`RosterEscalation`, GZ0720) if any write program it serves inserts, puts, updates or deletes `R`
+|||   or a member of a sequence or counted family `R` owns (a member's change moves `R`'s accumulators, which a gate
+|||   may bind), so no principal's writes can widen any of its own views.
 ||| - ErrorChannelWithin (Access.ErrorChannel): what a refused write may reveal.
 |||
 ||| A cascading inclusion dependency is refused NotImplemented: a cascade's children are not proved in this cut.
@@ -287,14 +290,27 @@ letsReading s eq v (LetThen rest _ _ _ body) =
       (bodyRead, bodyClaims) = termReadingAndClaims s eq (readGrant v) (insertGrant v) prevClaims [] body in
   (bodyClaims :: prevClaims, mapOutcome (uncurry joinReading) (both prevRead bodyRead))
 
+||| Compile-time non-escalation check: a principal governed by any `RosterBound` view referencing `rel` may not hold any
+||| write change (insert, put, update or delete) that writes `rel`: one targeting it, or one targeting a member of a
+||| family it owns (`changeWithin` asks this of every relation the change writes).
+noRosterEscalation : Site -> ViewsFor {r} vs p -> QualName -> Outcome ()
+noRosterEscalation s v rel = case rosterGovernedBy v rel of
+  Found governed => refuse s (RosterEscalation rel governed)
+  Missing => Done ()
+
 ||| One change against its operation's grant, with its touches. Its relation is found once, by the change's target
 ||| (relationNamed, the boundary until the IR carries its Decl); a changed relation the catalogue lacks is the
 ||| pipeline's bug.
 changeWithin : Site -> (cs : CheckedSchema) -> {0 vs : PolicyViews (rosterOf (envOf cs))} -> {0 ls : List (Heading (rosterOf (envOf cs)))} -> ViewsFor vs p -> List (List (Nat, Bound (rosterOf (envOf cs)))) -> Change (rosterOf (envOf cs)) ls -> Outcome (List Touch)
 changeWithin s cs v letClaims c = case relationNamed cs rel of
   Missing => Refusal.Internal (MkIce InAccessReadWrite (Missed (LookupDecl (MkDeclPath DeclRelation rel))))
-  Found r => mapOutcome fst (both (bySite r (siteOf c)) (allOf [assignmentCalls (refinementEqOf (rosterOf (envOf cs))) s (assignment c), noCascade s cs r]))
+  Found r => mapOutcome fst (both (bySite r (siteOf c)) (allOf (map (noRosterEscalation s v) (rel :: owners r) ++ [assignmentCalls (refinementEqOf (rosterOf (envOf cs))) s (assignment c), noCascade s cs r])))
   where
+    -- the relations a change of `r` writes beside `r`: the owner of each sequence or counted family `r` is a member of,
+    -- its count and fold ends advanced by the member's change (Ddl.Access.appendObjects grants the writer exactly
+    -- these, by the same `memberSequences`; a hierarchy's owner is `r` itself)
+    owners : Decl (envOf cs) KRelation -> List QualName
+    owners r = map (\q => declName (envOf cs) q.owner) (memberSequences cs r)
     heading : List AttrName
     heading = map attributeName (attributes (targetHeading c))
     rel : QualName

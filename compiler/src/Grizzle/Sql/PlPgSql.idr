@@ -203,6 +203,7 @@ mutual
   plainExpr (EArray _ es) = plainExprs es
   plainExpr (ERow (f ::: fs)) = plainAnd (plainExpr f) (plainExprs fs)
   plainExpr (EArraySubquery q) = isPlainRead q
+  plainExpr (EInitPlan e) = plainExpr e
   plainExpr (EEqAny a b) = plainAnd (plainExpr a) (plainExpr b)
   plainExpr (EInList a (b ::: bs)) = plainAnd (plainExpr a) (plainAnd (plainExpr b) (plainExprs bs))
   plainExpr (EBetween a b c) = plainAnd (plainExpr a) (plainAnd (plainExpr b) (plainExpr c))

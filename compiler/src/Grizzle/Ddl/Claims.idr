@@ -55,22 +55,35 @@ accessorCall root side c = EFnCall (Installed (Internals root (ClaimAccessor sid
 claimDomain : RosterSpell r -> SqlNames -> ClaimSpec r -> DomainObj
 claimDomain sp names c = MkDomainObj (domainName names.root c) (sqlTypeOf sp names (claimType c)) []
 
--- An accessor's spec: `SELECT (jsonb_extract_path_text(current_setting('<setting>')::jsonb, '<member>'))::<domain>`.
--- A claim some arms carry only casts to its base type instead: outside its arms the member is absent and the accessor
--- holds no value, so the `=` conjunct reading it (the only place one may stand, Check.Claims.armSafeLeaves) is false.
-accessorSpec : RosterSpell r -> SqlNames -> ClaimSide -> (ClaimSpec r) -> Outcome AccessorSpec
-accessorSpec sp names side c = case textLit (claimMember c) of
+||| A claim's typed extraction expression on one claims side: `jsonb_extract_path_text(current_setting('<setting>')::jsonb,
+||| '<member>')::<domain>` (casting to the NOT NULL claim domain when present in every arm, or to its base type when
+||| carried by only some arms so an absent arm evaluates to NULL and fails closed). Shared by `accessorSpec` and
+||| `PolicyReaderRole` roster helper functions (Ddl.Access).
+export
+accessorExpr : RosterSpell r -> SqlNames -> ClaimSide -> (ClaimSpec r) -> Outcome (SqlExpr 0 NotNull)
+accessorExpr sp names side c = case textLit (claimMember c) of
   IsTextLit member =>
     let domain = case claimPresence c of
           InEveryArm => TyNamed (domainName names.root c)
           ArmName => TyNamed (domainName names.root c)
-          InArms _ => sqlTypeOf sp names (claimBase c)
-        value = ECast (EFnCall (Catalog FnJsonbExtractPathText)
-                         [ECast (ECurrentSetting (settingOf side)) (TyBuiltin TJsonb), ELit member]) domain
-        body = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (singleton (SelectExpr value DerivedLabel)) [] NoWhere [] NoHaving))
-                 [] NoLimit NoOffset in
-    Done (MkAccessorSpec (accessorName names.root side c) domain body)
+          InArms _ => sqlTypeOf sp names (claimBase c) in
+    Done (ECast (EFnCall (Catalog FnJsonbExtractPathText)
+                   [ECast (ECurrentSetting (settingOf side)) (TyBuiltin TJsonb), ELit member]) domain)
   TextHasNul => ice (Unadmitted (AdmittedNul WholeInstallation))
+
+-- An accessor's spec: `SELECT (jsonb_extract_path_text(current_setting('<setting>')::jsonb, '<member>'))::<domain>`.
+-- A claim some arms carry only casts to its base type instead: outside its arms the member is absent and the accessor
+-- holds no value, so the `=` conjunct reading it (the only place one may stand, Check.Claims.armSafeLeaves) is false.
+accessorSpec : RosterSpell r -> SqlNames -> ClaimSide -> (ClaimSpec r) -> Outcome AccessorSpec
+accessorSpec sp names side c =
+  let domain = case claimPresence c of
+        InEveryArm => TyNamed (domainName names.root c)
+        ArmName => TyNamed (domainName names.root c)
+        InArms _ => sqlTypeOf sp names (claimBase c) in
+  mapOutcome (\value =>
+    let body = MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (singleton (SelectExpr value DerivedLabel)) [] NoWhere [] NoHaving))
+                 [] NoLimit NoOffset in
+    MkAccessorSpec (accessorName names.root side c) domain body) (accessorExpr sp names side c)
 
 ||| Every claim a principal holds, with the principal.
 export

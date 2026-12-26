@@ -3184,7 +3184,7 @@ objectsOf : (ls : LogicalSet) -> List (WatchProgram (schemaOf ls)) -> PolicyView
          -> InstallerPrivilege -> AdviceMode -> List (ReleasedRead (SetRoster ls)) -> List ImportContract -> (ps : Parts)
          -> Outcome (InstallationObjects (installationEvidence ps.robust))
 objectsOf ls watches views privileges schema render installer advice released contracts ps =
-  andThen (authorityObjects render ps.roles views privileges) (\authority0 =>
+  andThen (authorityObjects render ps.roles views privileges advice) (\authority0 =>
   let existingRls = foldl (\m, o => case o of { DbRlsEnable u => insertMap u () m; _ => m }) emptyMap authority0
       missingRls = dedupTables existingRls [] (map (.name) schema.tables)
       -- Default-deny RLS on every user table (including Published-only, Reader-only, and temporarily unqueried tables)

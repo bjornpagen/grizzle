@@ -118,6 +118,11 @@ readerEntries served rels views = mapOutcome concat (gatherAll principal (filter
           ClaimBound (MkNonEmpty b bs) _ =>
             Refused (neMap (\x => MkRefusal (InDescription (relationAt r)) (PsqlReadClaimBound p q (claimDeclaration x.claim) (claimField x.claim)))
                            (MkNonEmpty b bs))
+          RosterBound (MkNonEmpty g gs) bs _ =>
+            let MkNonEmpty c0 cs0 = g.claims
+                allClaims = MkNonEmpty c0 (cs0 ++ concatMap (neToList . (.claims)) gs ++ bs) in
+            Refused (neMap (\x => MkRefusal (InDescription (relationAt r)) (PsqlReadClaimBound p q (claimDeclaration x.claim) (claimField x.claim)))
+                           allClaims)
     principal : (DeclPath, List (QualName, (RelationPolicy (rosterOf (envOf sch))))) -> Outcome (List (ReaderEntry sch))
     principal (p, pols) = mapOutcome concat (gatherAll (entry p) pols)
 
