@@ -5,8 +5,8 @@
  * version, no byte after the value (an editor's trailing newline is one). A fixture a test reads as a refused input
  * (refusedFixtures) must not decode.
  *
- * One check, read by test/unit/dev/desc-canonical.test.ts and by scripts/dev/desc-embeds.ts, which push-next's
- * fixtures-check runs on every landing, so a fixture out of its form fails the landing, not a later suite.
+ * One check, read by scripts/dev/desc-embeds.ts and by test/unit/dev/desc-canonical.test.ts, which scripts/land-push.sh
+ * runs on every landing (its unit tier), so a fixture out of its form fails the landing, not a later suite.
  */
 import { decodeInput, encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { regex } from "arkregex"

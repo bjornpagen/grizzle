@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# scripts/land-push.sh <commit>: land <commit> on next (grizzle v2's branch) at hub then origin, fast-forward only.
-# The one way a commit lands on next: plain `git push` refuses a non-fast-forward; `jj git push` does not (it force-pushes a bookmark that
+# scripts/land-push.sh <commit>: land <commit> on main (grizzle's trunk) at hub then origin, fast-forward only.
+# The one way a commit lands on main: plain `git push` refuses a non-fast-forward; `jj git push` does not (it force-pushes a bookmark that
 # moved sideways, which dropped four landed commits on 2026-12-10). Run it from the lane's own workspace, whose
 # scripts/ holds it: it reads and pushes the repository of the current directory, never the store checkout its
 # workspaces are linked to (scripts/tree.sh laneTree).
-# next moves faster than one round of checks, so a landing that loses the race lands anyway: when next has moved past
+# main moves faster than one round of checks, so a landing that loses the race lands anyway: when main has moved past
 # the commit's base, land-push rebases the lane's commits onto it in the lane's working tree, checks the rebased tree
 # whole again, and pushes that, round after round until a push lands. A rebase that conflicts stops it: the working tree
 # is left at the lane's commit as it was, the conflicting files are named, and it exits 1. Only a tree every check checked
@@ -14,29 +14,29 @@ set -euo pipefail
 	echo "usage: scripts/land-push.sh <commit>" >&2
 	exit 2
 }
-# The rules that check a landing are next's, never a lane's older copy: a lane whose workspace predates a new check
-# (2026-12-13: two landings passed without the Idris gate their land-push.sh did not yet hold) runs next's land-push.sh
-# and tree.sh, fetched from origin, in their place. GRIZZLE_LAND_PUSH_SELF marks the copy already running next's.
-if [ "${GRIZZLE_LAND_PUSH_SELF:-}" != next ]; then
-	git fetch -q origin "+refs/heads/next:refs/remotes/origin/next"
+# The rules that check a landing are main's, never a lane's older copy: a lane whose workspace predates a new check
+# (2026-12-13: two landings passed without the Idris gate their land-push.sh did not yet hold) runs main's land-push.sh
+# and tree.sh, fetched from origin, in their place. GRIZZLE_LAND_PUSH_SELF marks the copy already running main's.
+if [ "${GRIZZLE_LAND_PUSH_SELF:-}" != main ]; then
+	git fetch -q origin "+refs/heads/main:refs/remotes/origin/main"
 	current=$(mktemp -d)
-	git show refs/remotes/origin/next:scripts/land-push.sh > "$current/land-push.sh"
-	git show refs/remotes/origin/next:scripts/tree.sh > "$current/tree.sh"
+	git show refs/remotes/origin/main:scripts/land-push.sh > "$current/land-push.sh"
+	git show refs/remotes/origin/main:scripts/tree.sh > "$current/tree.sh"
 	chmod +x "$current/land-push.sh"
-	GRIZZLE_LAND_PUSH_SELF=next exec "$current/land-push.sh" "$@"
+	GRIZZLE_LAND_PUSH_SELF=main exec "$current/land-push.sh" "$@"
 fi
 # shellcheck source=scripts/tree.sh
 . "$(dirname -- "$0")/tree.sh"
 laneTree land-push.sh
 sha=$(git rev-parse --verify "$1^{commit}")
 remotes=(hub origin)
-# The branch it lands on: next, grizzle v2's, which no consumer pins before the cutover, so a landing runs no consumer
-# leg.
-branch=next
+# The branch it lands on: main, grizzle's trunk and its one branch (next, v2's, was merged into it and deleted). A
+# landing runs no consumer leg.
+branch=main
 # Each round, every remote is fetched and every check passes before any push, so a refusal leaves both remotes as they
 # were.
 # A jj-conflicted commit materializes in git as a tree of .jjconflict-* side directories; never land one, nor any
-# commit between a remote's next and <commit> (2026-12-10: 2d3a3fb7 landed with 18,977 such files). Each listing and
+# commit between a remote's main and <commit> (2026-12-10: 2d3a3fb7 landed with 18,977 such files). Each listing and
 # count is a plain assignment, never a condition or a loop's word list, so under set -e a failing git aborts the landing
 # rather than reading as "none": grep reads the whole listing (no -q: under pipefail, grep -q exiting early SIGPIPEs
 # ls-tree, which let 8456487c, 22,197 such paths, through on 2026-12-10), -z keeps git from quoting a path, -t lists
@@ -107,9 +107,9 @@ reviewed() {
 	*) return 1 ;;
 	esac
 }
-# fetched: every remote's next read into its tracking ref by an explicit refspec and named by its full ref, so neither a
-# remote's fetch configuration nor a local branch or tag named <remote>/next can stand in for it; and `tip`, the newest
-# of them, which every other descends to. Remotes whose next branches have diverged are refused: no rebase serves both.
+# fetched: every remote's main read into its tracking ref by an explicit refspec and named by its full ref, so neither a
+# remote's fetch configuration nor a local branch or tag named <remote>/main can stand in for it; and `tip`, the newest
+# of them, which every other descends to. Remotes whose main branches have diverged are refused: no rebase serves both.
 fetched() {
 	local remote base
 	tip=
@@ -138,7 +138,7 @@ owned() {
 	fi
 }
 # rebased: the lane's commits (tip..sha) replayed onto tip in the working tree, `sha` the result, its submodules and
-# dependencies installed as it holds them when next moved them. A conflict aborts the rebase, which leaves the working
+# dependencies installed as it holds them when main moved them. A conflict aborts the rebase, which leaves the working
 # tree at the lane's commit as it was, and hands the change back to the lane, naming the conflicting files.
 rebased() {
 	local old=$sha conflicts paths p
@@ -151,7 +151,7 @@ rebased() {
 		while IFS= read -r p; do
 			echo "  $p" >&2
 		done <<< "$conflicts"
-		echo "land-push: the working tree is $(git rev-parse --short "$old")'s again: resolve it in jj (jj git fetch; jj rebase -b @ -o next@origin), gate, then retry" >&2
+		echo "land-push: the working tree is $(git rev-parse --short "$old")'s again: resolve it in jj (jj git fetch; jj rebase -b @ -o main@origin), gate, then retry" >&2
 		exit 1
 	fi
 	sha=$(git -C "$top" rev-parse HEAD)
@@ -268,13 +268,13 @@ unreverted() {
 		unrevertedSilently "$c" "$stack"
 	done
 	if [ "$silent" != 0 ]; then
-		echo "land-push: a rebase or a restore undid landed work above: put it back (jj restore --from next@origin <file>, then redo your own edit), or, if the undo is meant, add one \`Undoes: <commit>\` trailer per commit named, then retry" >&2
+		echo "land-push: a rebase or a restore undid landed work above: put it back (jj restore --from main@origin <file>, then redo your own edit), or, if the undo is meant, add one \`Undoes: <commit>\` trailer per commit named, then retry" >&2
 		exit 1
 	fi
 }
-# checked: every commit between each remote's next and sha carries its message, holds no jj conflict side and, touching
+# checked: every commit between each remote's main and sha carries its message, holds no jj conflict side and, touching
 # packages/*/src, names its Neon review; the working tree is the commit's; and every package's typecheck, every
-# package's lint, the dead-code scan, the format check and every unit property (test/unit) pass on it. Every remote's next is an ancestor of sha, so the
+# package's lint, the dead-code scan, the format check and every unit property (test/unit) pass on it. Every remote's main is an ancestor of sha, so the
 # push is a fast-forward of what was checked.
 checked() {
 	local remote base commits c message listing n changed touched reviews r
@@ -322,7 +322,7 @@ checked() {
 	# so no lane lands a lint red by running one package's lint alone (2026-12-11: ca8d8066 landed an engine no-shadow red
 	# that root oxlint does not see), nor a type error past a provisional check (2026-12-11: f5278a42 landed three unused
 	# imports the types daemon's /check passed). Turbo's shared cache answers at once for a tree any run already checked,
-	# and a rebased tree's checks rerun only what next's commits changed: every task's key holds every file its command
+	# and a rebased tree's checks rerun only what main's commits changed: every task's key holds every file its command
 	# reads, the toolchain and the lockfile's tools among them (turbo.json typecheck's description), so a cache hit is the
 	# pass of this tree under these tools.
 	if ! "$top/node_modules/.bin/toolchain-turbo" run typecheck oxlint dead-code format workspace-gate idris --filter='./packages/*' \
@@ -352,9 +352,9 @@ scrub() {
 }
 trap scrub EXIT
 trap 'exit 143' HUP INT TERM
-# pushed: sha pushed to every remote's next in order, fast-forward only, `landed` set to 1. A push refused because that
-# remote's next moved meanwhile (another lane landed between the checks and the push) sets it to 0, for another round;
-# any other failure leaves the remote's next an ancestor of sha and exits. It is never called as a condition, so set -e
+# pushed: sha pushed to every remote's main in order, fast-forward only, `landed` set to 1. A push refused because that
+# remote's main moved meanwhile (another lane landed between the checks and the push) sets it to 0, for another round;
+# any other failure leaves the remote's main an ancestor of sha and exits. It is never called as a condition, so set -e
 # holds in it.
 pushed() {
 	local remote base
@@ -390,5 +390,5 @@ done
 if [ "$sha" = "$landing" ]; then
 	echo "land-push: $branch is $(git rev-parse --short "$sha") on ${remotes[*]}"
 else
-	echo "land-push: $branch is $(git rev-parse --short "$sha") on ${remotes[*]}, $(git rev-parse --short "$landing") rebased onto the $branch that moved: start again from jj new next@origin"
+	echo "land-push: $branch is $(git rev-parse --short "$sha") on ${remotes[*]}, $(git rev-parse --short "$landing") rebased onto the $branch that moved: start again from jj new main@origin"
 fi

@@ -1,7 +1,7 @@
 # grizzle
 
-A relational compiler and Effect runtime for PostgreSQL 19. On `next`, schema modules describe relations as
-TypeScript values. The Idris compiler checks their descriptions and produces SQL and typed clients.
+A relational compiler and Effect runtime for PostgreSQL 19. Schema modules describe relations as TypeScript
+values. The Idris compiler checks their descriptions and produces SQL and typed clients.
 
 1. Run `grizzle migrate new grizzle.config.ts <name>` to draft a change. Review and commit the entire
    `migrations/<key>/<n>_<name>/` folder. It holds the SQL, the resulting `snapshot.json` and any exported

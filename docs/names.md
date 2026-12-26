@@ -1,6 +1,6 @@
 # Names
 
-The one name of each concept on branch `next`, by layer: the semantic layer's and PostgreSQL's. This page is the
+The one name of each concept on branch `main`, by layer: the semantic layer's and PostgreSQL's. This page is the
 normative table (architecture section 1.4); `test/unit/dev/retired-names.test.ts` reads it, so a retired term in its
 first column is refused everywhere else in the tree. Each cell of the first column lists retired terms separated by
 `;`, a qualifier in parentheses, and a code spelling in backticks.
@@ -15,7 +15,7 @@ what the actual Grizzle semantics are, but for lower-level stuff and comments in
 the Postgres language." And: "Another hard cutover: naming is one of the most important things in computer science."
 
 **The rule (normative; a hard cutover).** Every concept has exactly one name per layer, the one in the table below. No
-synonyms, no aliases, no transitional spellings, and no retired grizzle term anywhere on `next`: code, `Desc`,
+synonyms, no aliases, no transitional spellings, and no retired grizzle term anywhere on `main`: code, `Desc`,
 generated output, docs, tests, comments, error and refusal names, commit messages excepted. A concept that lives in both
 layers has two names, each confined to its layer. A new concept gets its name here first, in the same change that
 introduces it.

@@ -18,7 +18,7 @@ type Read = Readonly<{ file: string; text: string }>
  * Lists every description the repository embeds (scripts/dev/shared/desc-embeds.ts's finder, by the description's
  * format marker in any file), one `<file>:<line>: v<version>` line each, and fails when one is not at the compiler's
  * format version (Grizzle.Desc.Ast's formatVersion), or when a `.desc` fixture is not its own canonical text
- * (scripts/dev/shared/desc-canonical.ts, the check desc-canonical.test.ts holds; push-next's fixtures-check runs this):
+ * (scripts/dev/shared/desc-canonical.ts, the check desc-canonical.test.ts holds, which scripts/land-push.sh runs on every landing):
  *
  *   node scripts/dev/desc-embeds.ts            every embedded description not at the current version and every .desc
  *                                              fixture out of its canonical text; fails if any

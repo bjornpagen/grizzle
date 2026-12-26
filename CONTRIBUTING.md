@@ -2,7 +2,7 @@
 
 The code and the tests are the specification. A behaviour is defined by what the compiler's and the packages' sources do
 and what `test/` checks against PostgreSQL. A change that alters a documented behaviour changes the test that pins it in the same
-commit. Branch `next` is grizzle v2 (docs/next-cut.md): the compiler is Idris, under `compiler/`; the API, the runtime,
+commit. Branch `main` is grizzle v2 (docs/next-cut.md): the compiler is Idris, under `compiler/`; the API, the runtime,
 the edge and the oracle are TypeScript, under `packages/`.
 
 ## Layout
@@ -58,7 +58,7 @@ the dev tools and the testing library beside them and the tests and scripts at i
 ## Development environment
 
 Everything runs natively on one Linux machine, Ubuntu. There is no Docker, no container image and no hosted CI, and no
-git hook: a lane lands on `next` through its checks and `scripts/land-push.sh` (How changes land), and the release
+git hook: a lane lands on `main` through its checks and `scripts/land-push.sh` (How changes land), and the release
 check (`scripts/release.sh`) searches every test tier at once under the seed the release gates on. The kill census
 (`scripts/kills.sh`) checks every declared kill: the release check proves the product right, the census that each test
 still catches the bug it declares.
@@ -82,10 +82,10 @@ still catches the bug it declares.
 
 ## How changes land
 
-Branch `next` is trunk for grizzle v2: no lane holds a branch of its own. A lane works in its own jj workspace from
-`next@origin`, lands small and often, and lands each change as it goes:
+Branch `main` is trunk, the repository's one branch: no lane holds a branch of its own. A lane works in its own jj workspace from
+`main@origin`, lands small and often, and lands each change as it goes:
 
-1. `jj git fetch`, then `jj rebase -b @ -o next@origin`.
+1. `jj git fetch`, then `jj rebase -b @ -o main@origin`.
 2. The checks pass on the tree that lands: `pnpm check`'s typecheck, lint, format, dead-code, workspace gate,
    architecture and dedupe, and the repository properties (`test/unit/dev`).
 3. A commit that touches `packages/*/src` or `compiler/` carries a Neon review: one bounded call on the change and the
@@ -116,7 +116,7 @@ A lane's scripts are committed under `scripts/`, never kept under `~/.cache`.
 | `scripts/gate.sh [paths]` | Every property, or the named modules', on the working tree, as a unit of `grizzle.slice`. |
 | `scripts/release.sh` | The release check: every property of every tier searched. |
 | `scripts/kills.sh` | The kill census: every kill each property declares checked. |
-| `scripts/land-push.sh <commit>` | Lands a checked commit on `next`, hub then origin, fast-forward only. |
+| `scripts/land-push.sh <commit>` | Lands a checked commit on `main`, hub then origin, fast-forward only. |
 | `pnpm pg:build` / `pnpm pg:source` | The pinned PostgreSQL's build and source. |
 
 ## Code rules

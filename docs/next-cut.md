@@ -1,10 +1,12 @@
-# The cut: what branch `next` keeps of grizzle v1
+# The cut: what grizzle v2 keeps of grizzle v1
 
-Branch `next` forks from main at 79640e5b. grizzle v2 (the architecture's sections 2 and 6) writes the compiler in
-Idris under `compiler/`; the TypeScript side is three things: the API (`packages/schema`, schemas and queries as plain
-values that run to a `Desc`), the runtime (`packages/run`, a thin Effect layer over node-postgres) and the HTTP edge
-(`packages/edge`). The v1 TypeScript compiler is deleted whole, with its tests and benches. Main keeps every file at
-the fork; a lane that wants v1's code reads it there (`git show 79640e5b:<path>`), never restores it.
+The cut was made on a branch, next, forked from main at 79640e5b and merged back into `main` on 17 Dec 2026 (a57b2fa5b6,
+2c072f716a), then deleted: `main` is the repository's one branch, and every change lands on it. grizzle v2 (the
+architecture's sections 2 and 6) writes the compiler in Idris under `compiler/`; the TypeScript side is three things:
+the API (`packages/schema`, schemas and queries as plain values that run to a `Desc`), the runtime (`packages/run`, a
+thin Effect layer over node-postgres) and the HTTP edge (`packages/edge`). The v1 TypeScript compiler is deleted whole,
+with its tests and benches. Main keeps every file at the fork; a lane that wants v1's code reads it there (`git show
+79640e5b:<path>`), never restores it.
 
 The rule for each directory: KEEP what v2's TypeScript side runs or tests with as it stands; DELETE what is the v1
 compiler, what imports it, or what only tests or measures it. A file is the compiler's when its import closure reaches
@@ -34,7 +36,7 @@ compiler, what imports it, or what only tests or measures it. A file is the comp
 | `bench/` | DELETE | Benchmarks of v1's compile, query, write and bulk paths. v2's budgets live in the new packages' tests (architecture section 6.1). |
 | `scripts/pg`, `scripts/gen/unicode` | KEEP | The PostgreSQL build and the NFC table `packages/text` is generated from. |
 | `scripts/gate.sh`, `scripts/tree.sh`, `scripts/tiers.sh`, `scripts/release.sh`, `scripts/kills.sh` | KEEP | The lane gate and the release and kill checks, layout-free. |
-| `scripts/land-push.sh` | KEEP, changed | On `next` it lands on `next`, and runs no consumer leg: no consumer pins `next` before the cutover. |
+| `scripts/land-push.sh` | KEEP, changed | It lands on `main`, and runs no consumer leg. |
 | `scripts/dev/shared/native-syntax.ts`, `scripts/dev/toolchain-imports.ts` | KEEP | The optional-members law reads sources through the first; the toolchain's import check is the second. |
 | `scripts/consumer-*`, `scripts/intake.sh`, `scripts/replay-set.sh`, `scripts/dev/{profile,plan-census.ts,connective-list*,star-imports*}`, `scripts/gen/allen` | DELETE | Consumer legs, codemods, profilers and generators of v1's compiler and its consumers' v1 schemas. |
 | `docs/` (v1's pages: schema, open-work, reads-and-writes, errors-and-concurrency, operations, access, limits) | DELETE | They describe the deleted compiler. v2's docs are written by the lane that owns each part, against `docs/names.md`; `docs/next-cut.md` is this page. |
