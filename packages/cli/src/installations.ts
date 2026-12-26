@@ -116,13 +116,13 @@ export const readSnapshotAt = (text: string, root: string, index: number) => {
 }
 
 /**
- * An installation's committed migration folders, ascending by ordinal: the directories of migrations/<root>/ whose names
- * begin with a digit, none on a fresh installation. A misnamed one, or two of one ordinal, is refused (GZ0923).
+ * Validates directory entries of `migrations/<root>/`: rejects loose snapshot/interface files, misnamed folders,
+ * repeated ordinals, ordinal gaps, and folders missing `snapshot.json`, returning the ordered folder sequence.
  */
-const committedFolders = (
+const orderedFolderEntries = (
 	project: Project,
 	root: string
-): Effect.Effect<ReadonlyArray<CommittedFolder>, CliError, FileSystem.FileSystem | Path.Path> =>
+): Effect.Effect<ReadonlyArray<EntryName>, CliError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
@@ -160,7 +160,6 @@ const committedFolders = (
 			Arr.map(Arr.fromIterable(byOrdinal), ([ordinal, folder]) => ({ ordinal, folder })),
 			Order.mapInput(Order.BigInt, (f: EntryName) => f.ordinal)
 		)
-		const folders: Array<CommittedFolder> = []
 		for (const [index, e] of sequence.entries()) {
 			const folder = `${at}/${e.folder}`
 			if (e.ordinal !== BigInt(index + 1)) {
@@ -173,17 +172,47 @@ const committedFolders = (
 			if (!(yield* fs.exists(file).pipe(Effect.mapError(fileFault(snapshot))))) {
 				return yield* cliError(new SnapshotMissing({ folder }))
 			}
-			const text = yield* fs.readFileString(file).pipe(Effect.mapError(fileFault(snapshot)))
-			const read = readSnapshotAt(text, root, index)
-			if (read.kind === "malformed") {
-				return yield* cliError(new SnapshotMalformed({ snapshot, detail: read.detail }))
-			}
-			if (read.kind === "misplaced") {
-				return yield* cliError(new Diverged({ at: snapshot, detail: read.detail }))
-			}
-			folders.push({ folder: e.folder, snapshot, text, value: read.value, ordinal: BigInt(index) })
 		}
-		return folders
+		return sequence
+	})
+
+/** Reads and validates one committed folder's `snapshot.json` at zero-based generation `index`. */
+const readCommittedFolder = (
+	project: Project,
+	root: string,
+	e: EntryName,
+	index: number
+): Effect.Effect<CommittedFolder, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		const snapshot = `migrations/${root}/${e.folder}/snapshot.json`
+		const text = yield* fs
+			.readFileString(path.join(project.root, snapshot))
+			.pipe(Effect.mapError(fileFault(snapshot)))
+		const read = readSnapshotAt(text, root, index)
+		if (read.kind === "malformed") {
+			return yield* cliError(new SnapshotMalformed({ snapshot, detail: read.detail }))
+		}
+		if (read.kind === "misplaced") {
+			return yield* cliError(new Diverged({ at: snapshot, detail: read.detail }))
+		}
+		return { folder: e.folder, snapshot, text, value: read.value, ordinal: BigInt(index) }
+	})
+
+/**
+ * An installation's committed migration folders, ascending by ordinal: the directories of migrations/<root>/ whose names
+ * begin with a digit, none on a fresh installation. A misnamed one, or two of one ordinal, is refused (GZ0923).
+ */
+const committedFolders = (
+	project: Project,
+	root: string
+): Effect.Effect<ReadonlyArray<CommittedFolder>, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.gen(function* () {
+		const sequence = yield* orderedFolderEntries(project, root)
+		return yield* Effect.forEach(sequence, (e, index) =>
+			readCommittedFolder(project, root, e, index)
+		)
 	})
 
 /** A folder whose snapshot belongs to its installation and position. Folder one writes generation zero. */
@@ -203,10 +232,34 @@ export interface Installation {
 	readonly folders: ReadonlyArray<CommittedFolder>
 }
 
-/** The project's installations, ascending by root. A committed root stays independent even when a layer extends it. */
-export const installationsOf = (
+/**
+ * Latest committed migration folder on disk for an installation, when at least one folder exists: its name, its
+ * snapshot's path and the contract that snapshot states.
+ */
+export type CommittedHead =
+	| { readonly kind: "none" }
+	| {
+			readonly kind: "head"
+			readonly folder: string
+			readonly snapshot: string
+			readonly contract: string
+	  }
+
+/**
+ * One installation as `grizzle ready` reads it: its root, compile input, ordered committed folder names, and head
+ * snapshot contract (parsing only the head folder's snapshot, never earlier generations).
+ */
+export interface ReadyInstallation {
+	readonly root: string
+	readonly input: CompileInput
+	readonly folders: ReadonlyArray<string>
+	readonly head: CommittedHead
+}
+
+/** Describes and validates every installation declared by `project`, ascending by root, before loading snapshots. */
+const describedInstallationsOf = (
 	project: Project
-): Effect.Effect<NonEmpty<Installation>, CliError, FileSystem.FileSystem | Path.Path> =>
+): Effect.Effect<NonEmpty<Described>, CliError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
 		const described =
 			project.inputs.kind === "modules"
@@ -228,7 +281,6 @@ export const installationsOf = (
 			Order.mapInput(textOrder, (d: Described) => d.input.description.root)
 		)
 		const seen = new Set<string>()
-		const out: Array<Installation> = []
 		for (const d of byRoot) {
 			const root = d.input.description.root
 			if (!isOwnedSegment(root) || seen.has(root)) {
@@ -248,7 +300,7 @@ export const installationsOf = (
 				if (name === root || !isOwnedSegment(name)) {
 					continue
 				}
-				const prior = yield* committedFolders(project, name)
+				const prior = yield* orderedFolderEntries(project, name)
 				if (Arr.isReadonlyArrayNonEmpty(prior)) {
 					return yield* cliError(
 						new Diverged({
@@ -258,11 +310,76 @@ export const installationsOf = (
 					)
 				}
 			}
+		}
+		const [first, ...rest] = byRoot
+		return first === undefined
+			? yield* cliError(new NoInstallation({ file: project.configFile }))
+			: [first, ...rest]
+	})
+
+/** The project's installations, ascending by root. A committed root stays independent even when a layer extends it. */
+export const installationsOf = (
+	project: Project
+): Effect.Effect<NonEmpty<Installation>, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.gen(function* () {
+		const described = yield* describedInstallationsOf(project)
+		const out: Array<Installation> = []
+		for (const d of described) {
+			const root = d.input.description.root
 			out.push({
 				root,
 				input: d.input,
 				text: d.text,
 				folders: yield* committedFolders(project, root)
+			})
+		}
+		const [first, ...rest] = out
+		return first === undefined
+			? yield* cliError(new NoInstallation({ file: project.configFile }))
+			: [first, ...rest]
+	})
+
+/**
+ * The project's installations for `grizzle ready`, ascending by root: validates folder sequences and `snapshot.json`
+ * presence across all committed folders, and parses only the head folder's snapshot to cross-check its contract digest.
+ */
+export const readyInstallationsOf = (
+	project: Project
+): Effect.Effect<NonEmpty<ReadyInstallation>, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.gen(function* () {
+		const described = yield* describedInstallationsOf(project)
+		const out: Array<ReadyInstallation> = []
+		for (const d of described) {
+			const root = d.input.description.root
+			const entries = yield* orderedFolderEntries(project, root)
+			const folders = Arr.map(entries, (e) => e.folder)
+			const lastEntry = Arr.last(entries)
+			const head: CommittedHead = Option.isSome(lastEntry)
+				? yield* Effect.flatMap(
+						readCommittedFolder(project, root, lastEntry.value, entries.length - 1),
+						(committed): Effect.Effect<CommittedHead, CliError> => {
+							const digest = snapshotContractOf(committed.value)
+							return Option.isSome(digest)
+								? Effect.succeed({
+										kind: "head",
+										folder: committed.folder,
+										snapshot: committed.snapshot,
+										contract: digest.value
+									})
+								: cliError(
+										new SnapshotMalformed({
+											snapshot: committed.snapshot,
+											detail: "states no generation contract"
+										})
+									)
+						}
+					)
+				: { kind: "none" }
+			out.push({
+				root,
+				input: d.input,
+				folders,
+				head
 			})
 		}
 		const [first, ...rest] = out

@@ -78,10 +78,25 @@ interface BesideFile {
 	readonly text: string
 }
 
-/** Everything the run writes: the project's files, which the manifest owns, and each listed package module's pair. */
+/**
+ * One file of the pair of a listed package module outside the project that the run does not answer (the module emits
+ * nothing): its absolute path and its path as the project shows it. The listing owns the pair, so generate removes
+ * the file and check refuses it. A listed package module inside the project is a project module: the manifest owns
+ * its pair.
+ */
+interface UnansweredBeside {
+	readonly file: string
+	readonly shown: string
+}
+
+/**
+ * Everything the run writes: the project's files, which the manifest owns, the pair of each listed package module
+ * outside the project, and each file of such a pair the run does not answer.
+ */
 interface Outputs {
 	readonly files: ReadonlyArray<OutputFile>
 	readonly besides: ReadonlyArray<BesideFile>
+	readonly unanswered: ReadonlyArray<UnansweredBeside>
 }
 
 const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
@@ -182,7 +197,20 @@ const filesOf = (
 		if (paths.size !== files.length) {
 			return yield* internal("the engine answered two files at one path")
 		}
-		const outputs: Outputs = { files, besides }
+		const answeredBesides = new Set(Arr.map(besides, (b) => b.file))
+		const unanswered: Array<UnansweredBeside> = []
+		for (const file of Arr.sort(Arr.fromIterable(packageFiles), textOrder)) {
+			if (isInsidePath(shownOf(file))) {
+				continue
+			}
+			for (const extension of [".g.js", ".g.d.ts"] as const) {
+				const pair = `${stemOf(file)}${extension}`
+				if (!answeredBesides.has(pair)) {
+					unanswered.push({ file: pair, shown: shownOf(pair) })
+				}
+			}
+		}
+		const outputs: Outputs = { files, besides, unanswered }
 		return outputs
 	})
 
@@ -244,6 +272,7 @@ const compile = (
 						{ path: manifestFile, text: manifestText(Arr.map(answered.files, (f) => f.path)) }
 					],
 					besides: answered.besides,
+					unanswered: answered.unanswered,
 					installations,
 					installed
 				}
@@ -268,7 +297,7 @@ type Drift =
 const stalenessOf = (d: Drift): Staleness => (d.kind === "write" ? d.staleness : "extra")
 
 /** The project's record of the files generate wrote, beside its configuration: what generate owns, and nothing else. */
-const manifestFile = "grizzle.generated.json"
+export const manifestFile = "grizzle.generated.json"
 
 /** The manifest's canonical text: the files generate wrote, by their paths from the root, in code point order. */
 const manifestText = (paths: ReadonlyArray<string>): string =>
@@ -292,7 +321,7 @@ const isOwnedPath = (project: Project, p: string): boolean =>
  * Refuses (GZ0914) a path whose existing part passes through a symbolic link: the real path of its longest existing
  * prefix must be that prefix under the root's real path, so no read, write or delete leaves the project.
  */
-const contained = (
+export const contained = (
 	project: Project,
 	p: string
 ): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
@@ -323,13 +352,18 @@ const contained = (
 		}
 	})
 
+/** Result of reading `grizzle.generated.json`: absent before the first generate, or its validated owned paths. */
+export type ManifestRead =
+	| { readonly kind: "missing" }
+	| { readonly kind: "present"; readonly paths: ReadonlyArray<string> }
+
 /**
- * The files generate owns: those its committed manifest names (none before its first run). Ownership is explicit: a
- * file generate never wrote (a vendored copy, another tool's output) is never deleted or refused, wherever it lies.
+ * Reads and validates `grizzle.generated.json` under symlink confinement (GZ0914, GZ0908): absent when generate has
+ * not yet written a manifest, or the canonical list of owned paths it records.
  */
-const owned = (
+export const readGeneratedManifest = (
 	project: Project
-): Effect.Effect<ReadonlyArray<string>, CliError, FileSystem.FileSystem | Path.Path> =>
+): Effect.Effect<ManifestRead, CliError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
@@ -337,7 +371,7 @@ const owned = (
 		yield* contained(project, manifestFile)
 		const present = yield* fs.exists(file).pipe(Effect.mapError(fileFault(manifestFile)))
 		if (!present) {
-			return []
+			return { kind: "missing" as const }
 		}
 		const text = yield* fs.readFileString(file).pipe(Effect.mapError(fileFault(manifestFile)))
 		const read = readCanonical(Str.trimEnd(text))
@@ -353,8 +387,17 @@ const owned = (
 		) {
 			return yield* cliError(new ManifestMalformed({ file: manifestFile }))
 		}
-		return paths
+		return { kind: "present" as const, paths }
 	})
+
+/**
+ * The files generate owns: those its committed manifest names (none before its first run). Ownership is explicit: a
+ * file generate never wrote (a vendored copy, another tool's output) is never deleted or refused, wherever it lies.
+ */
+const owned = (
+	project: Project
+): Effect.Effect<ReadonlyArray<string>, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.map(readGeneratedManifest(project), (m) => (m.kind === "present" ? m.paths : []))
 
 /** Every file on disk that differs from the answer, by path. */
 const drift = (
@@ -572,12 +615,16 @@ export const check = (
 	FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > =>
 	Effect.gen(function* () {
-		const { files, besides, installations, installed } = yield* compile(project, engine)
+		const { files, besides, unanswered, installations, installed } = yield* compile(project, engine)
 		const drifted = yield* drift(project, files)
-		const besideDrifted = yield* besideDrift(besides)
+		const besideDrifted = yield* besideDrift(besides, unanswered)
 		const found = [
 			...Arr.map(drifted, (d) => ({ path: d.path, staleness: stalenessOf(d) })),
-			...Arr.map(besideDrifted, (d) => ({ path: d.beside.shown, staleness: d.staleness }))
+			...Arr.map(besideDrifted, (d) =>
+				d.kind === "write"
+					? { path: d.beside.shown, staleness: d.staleness }
+					: { path: d.shown, staleness: "extra" as const }
+			)
 		]
 		if (Arr.isArrayNonEmpty(found)) {
 			return yield* cliError(new Stale({ files: found }))
@@ -595,11 +642,15 @@ export const generate = (
 	FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > =>
 	Effect.gen(function* () {
-		const { files, besides } = yield* compile(project, engine)
+		const { files, besides, unanswered } = yield* compile(project, engine)
 		const drifted = yield* drift(project, files)
-		const besideDrifted = yield* besideDrift(besides)
+		const besideDrifted = yield* besideDrift(besides, unanswered)
 		for (const d of besideDrifted) {
-			yield* writeAbsolute(d.beside.file, d.beside.shown, d.beside.text)
+			if (d.kind === "write") {
+				yield* writeAbsolute(d.beside.file, d.beside.shown, d.beside.text)
+			} else {
+				yield* removeAbsolute(d.file, d.shown)
+			}
 		}
 		if (drifted.length === 0) {
 			return
@@ -656,31 +707,54 @@ const writeAbsolute = (
 		)
 	})
 
-/** Each package module's file that is missing or differs from the answer: what generate writes and check refuses. */
+/** How one listed package module's pair file on disk differs from the answer: answered and missing or differing, or not answered and present. */
+type BesideDrift =
+	| {
+			readonly kind: "write"
+			readonly beside: BesideFile
+			readonly staleness: "missing" | "differs"
+	  }
+	| { readonly kind: "delete"; readonly file: string; readonly shown: string }
+
+/**
+ * Each listed package module's pair file that is missing or differs from the answer (generate writes it), or that the
+ * run does not answer and is on disk (generate removes it): what check refuses.
+ */
 const besideDrift = (
-	besides: ReadonlyArray<BesideFile>
-): Effect.Effect<
-	ReadonlyArray<{ readonly beside: BesideFile; readonly staleness: "missing" | "differs" }>,
-	CliError,
-	FileSystem.FileSystem
-> =>
+	besides: ReadonlyArray<BesideFile>,
+	unanswered: ReadonlyArray<UnansweredBeside>
+): Effect.Effect<ReadonlyArray<BesideDrift>, CliError, FileSystem.FileSystem> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
-		const found: Array<{ readonly beside: BesideFile; readonly staleness: "missing" | "differs" }> =
-			[]
+		const found: Array<BesideDrift> = []
 		for (const b of besides) {
 			const present = yield* fs.exists(b.file).pipe(Effect.mapError(fileFault(b.shown)))
 			if (!present) {
-				found.push({ beside: b, staleness: "missing" })
+				found.push({ kind: "write", beside: b, staleness: "missing" })
 				continue
 			}
 			const onDisk = yield* fs.readFileString(b.file).pipe(Effect.mapError(fileFault(b.shown)))
 			if (onDisk !== b.text) {
-				found.push({ beside: b, staleness: "differs" })
+				found.push({ kind: "write", beside: b, staleness: "differs" })
+			}
+		}
+		for (const u of unanswered) {
+			const present = yield* fs.exists(u.file).pipe(Effect.mapError(fileFault(u.shown)))
+			if (present) {
+				found.push({ kind: "delete", file: u.file, shown: u.shown })
 			}
 		}
 		return found
 	})
+
+/** Removes one file by its absolute path, `shown` naming it in a fault. */
+const removeAbsolute = (
+	abs: string,
+	shown: string
+): Effect.Effect<void, CliError, FileSystem.FileSystem> =>
+	Effect.flatMap(FileSystem.FileSystem, (fs) =>
+		fs.remove(abs, { force: true }).pipe(Effect.mapError(fileFault(shown)))
+	)
 
 const removeFile = (
 	project: Project,

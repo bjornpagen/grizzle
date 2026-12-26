@@ -3,22 +3,19 @@
  * proving that the target database already accepts every installation's compiled contract for this build before the
  * build is deployed (matching the runtime fence `GZ001` exactly):
  *
- * - Empty DB -> `grizzle ready` exits 1 (`GZ0938`, not installed, lists pending `1_init`), and a runtime call fails
- *   `Stale:NotInstalled`.
- * - After migrating v1 -> `grizzle ready` on the v1 build exits 0 (`PreFl ready: contract <v1>`), creating 0 rows in
- *   `binding_lease` and taking 0 write locks (verified while another session holds `SHARE ROW EXCLUSIVE` on every
- *   internals table).
- * - Advance to v2 (drafted + generated, NOT yet applied to DB) -> `grizzle ready` on the v2 build against the v1 DB
- *   exits 1 (`GZ0938`, names root, build contract, DB's accepted v1 contract, and pending folder `2_expand_v2`),
- *   matching a v2 runtime call hitting `Stale:NotInstalled` (`GZ001`).
- * - Apply v2 expand migration (open window accepting `[v1, v2]`) -> BOTH v1 build AND v2 build pass `grizzle ready`
- *   (exit 0).
- * - Fenced DB (`installation.state = 'migrating'`) -> `grizzle ready` exits 1 (`GZ0938`, state `migrating`); restored
- *   to `ready` -> exits 0.
- * - Apply v3 `--contract` migration retiring v1 -> v2 and v3 builds pass `grizzle ready` (exit 0), while the retired
- *   v1 build FAILS `grizzle ready` (exit 1, `GZ0938`) and a v1 runtime call hits `Stale:Migrated` (`GZ001`).
- * - Missing generated module (`*.schema.g.js`) -> `grizzle ready` exits 1 (`GZ0939`).
- * - Unreachable DB -> `grizzle ready` exits 70 (`GZ0922`).
+ * - `single-login-lifecycle`: empty DB (`GZ0938`, `Unavailable:signInRefused`), v1 installed (0 leases, 0 write locks
+ *   under concurrent `SHARE ROW EXCLUSIVE`), v2 unmigrated (`GZ0938` vs `Stale:NotInstalled`), v2 expand window (v1 +
+ *   v2 both pass), `migrating` state (`GZ0938`), v3 `--contract` retiring v1 (`GZ0938` vs `Stale:Migrated`), missing
+ *   `.schema.g.js` (`GZ0939`), and unreachable DB (`GZ0922`, exit 70).
+ * - `multi-login-and-stale-artifacts`: multi-login role drift (adding a 3rd login role, advancing one login role's
+ *   contract under `--contract` to retire v1, corrupting or deleting a single `contract_member` row while
+ *   `accepted_contract` still holds `buildContract`) plus real-artifact stale-build refusal (`A-pf1`: stale extra
+ *   login role export in `.schema.g.js`, stale `.schema.g.js` disagreeing with committed head `snapshot.json`, and
+ *   stale `.schema.g.js` in `grizzle.generated.json`).
+ * - `multi-installation-bundle`: three installations in one `grizzle.config.ts` (`PreFlBundA` ready, `PreFlBundB` not
+ *   installed with pending `1_init`, `PreFlBundC` at v1 with pending `2_c_v2`), proving one `grizzle ready` run
+ *   reports every unready installation with exact accepted contracts and pending folder names, creates 0 leases, and
+ *   prints all three ready once migrated.
  *
  * Oracle: `Migrate.AdminFunctions.acceptedWhileReady`, `packages/cli/src/ready.ts`, and live PostgreSQL 19 fence
  * behaviour (`GZ001` -> `Stale`).
@@ -26,8 +23,9 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
-import { finite } from "@bjornpagen/testing/gen"
-import { property } from "@bjornpagen/testing/property"
+import type { Reached } from "@bjornpagen/testing/features"
+import { element, finite } from "@bjornpagen/testing/gen"
+import { type Case, property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, FileSystem, String as Str } from "effect"
 import {
@@ -66,11 +64,21 @@ const empty = Template.database({
 
 const root = "PreFl"
 const internals = `"__grizzle__${root}"`
+const multiRoot = "PreFlMulti"
+const multiInternals = `"__grizzle__${multiRoot}"`
+const bundA = "PreFlBundA"
+const bundB = "PreFlBundB"
+const bundC = "PreFlBundC"
 
-const configText = `import type * as gConfig from "@bjornpagen/grizzle"
+const configText = (
+	modules: ReadonlyArray<string>
+): string => `import type * as gConfig from "@bjornpagen/grizzle"
 
 export default {
-	modules: ["app.schema.ts"],
+	modules: [${Arr.join(
+		Arr.map(modules, (m) => JSON.stringify(m)),
+		", "
+	)}],
 	planAdvice: "off",
 	installer: "bootstrapSuperuser",
 	retirements: []
@@ -144,6 +152,83 @@ export const app = g.loginRole("app", ${root}, [writer, legacyWriter], 4, 10_000
 }
 `
 
+const multiLoginSchemaText = (
+	withAuditLogin: boolean,
+	withExtraRead: boolean
+): string => `import * as g from "@bjornpagen/grizzle/schema"
+
+export const Item = g.relation("Item", { id: g.int4, note: g.str.bytes(64) }, (i) => [i.id])
+export const Log = g.relation("Log", { id: g.int4, msg: g.str.bytes(64) }, (l) => [l.id])
+export const ${multiRoot} = g.schema("${multiRoot}", [Item, Log], [])
+
+export const items = g.query("items", ${multiRoot}).scans(Item).rule((r) => {
+	const { i } = r.vars({ i: Item })
+	return r.atom(Item, { id: i.id, note: i.note }).project({ id: i.id, note: i.note })
+})
+${
+	withExtraRead
+		? `export const logs = g.query("logs", ${multiRoot}).scans(Log).rule((r) => {
+	const { l } = r.vars({ l: Log })
+	return r.atom(Log, { id: l.id, msg: l.msg }).project({ id: l.id, msg: l.msg })
+})`
+		: ""
+}
+export const addItems = g.updateProgram(
+	"addItems",
+	${multiRoot},
+	g.call,
+	g.transition(${multiRoot}).params({ rows: g.tuplesOf(Item) }).changes((u, p) => [u.insert(Item, p.rows)]),
+	[],
+	[],
+	() => []
+)
+
+export const writer = g.principal("writer", ${multiRoot}, [], [items], [addItems], [], [], [g.policy(Item, g.allTuples)], [], [])
+export const reader = g.principal("reader", ${multiRoot}, [], [${withExtraRead ? "items, logs" : "items"}], [], [], [], [g.policy(Item, g.allTuples)${withExtraRead ? ", g.policy(Log, g.allTuples)" : ""}], [], [])
+
+export const app = g.loginRole("app", ${multiRoot}, [writer], 4, 10_000)
+export const worker = g.loginRole("worker", ${multiRoot}, [reader], 4, 10_000)
+${withAuditLogin ? `export const audit_app = g.loginRole("audit_app", ${multiRoot}, [reader], 4, 10_000)` : ""}
+`
+
+const bundleRootSchema = (
+	schemaRoot: string,
+	withExtra: boolean
+): string => `import * as g from "@bjornpagen/grizzle/schema"
+
+export const Entry = g.relation("Entry", { id: g.int4, note: g.str.bytes(64) }, (e) => [e.id])
+${withExtra ? `export const Extra = g.relation("Extra", { id: g.int4, tag: g.str.bytes(32) }, (x) => [x.id])` : ""}
+export const ${schemaRoot} = g.schema("${schemaRoot}", [${withExtra ? "Entry, Extra" : "Entry"}], [])
+
+export const entries = g.query("entries", ${schemaRoot}).scans(Entry).rule((r) => {
+	const { e } = r.vars({ e: Entry })
+	return r.atom(Entry, { id: e.id, note: e.note }).project({ id: e.id, note: e.note })
+})
+${
+	withExtra
+		? `export const extras = g.query("extras", ${schemaRoot}).scans(Extra).rule((r) => {
+	const { x } = r.vars({ x: Extra })
+	return r.atom(Extra, { id: x.id, tag: x.tag }).project({ id: x.id, tag: x.tag })
+})`
+		: ""
+}
+
+export const viewer = g.principal(
+	"viewer",
+	${schemaRoot},
+	[],
+	[${withExtra ? "entries, extras" : "entries"}],
+	[],
+	[],
+	[],
+	[${withExtra ? "g.policy(Entry, g.allTuples), g.policy(Extra, g.allTuples)" : "g.policy(Entry, g.allTuples)"}],
+	[],
+	[]
+)
+
+export const app = g.loginRole("app", ${schemaRoot}, [viewer], 4, 10_000)
+`
+
 const runtimeProbe = (deployment: string, itemId: number): string =>
 	Arr.join(
 		[
@@ -152,6 +237,19 @@ const runtimeProbe = (deployment: string, itemId: number): string =>
 			`import * as T from "./app.schema.g.js"`,
 			`const layer = G.NodeDb.layer({ login: T.app, deploymentId: ${JSON.stringify(deployment)}, reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }, credential: { tag: "Peer" }, host: { tag: "LongLived" } })`,
 			`const res = await Effect.runPromise(Effect.result(G.write(T.addItems, { rows: [{ id: ${String(itemId)}, note: ${JSON.stringify(deployment)} }] }, G.principal(T.app.roles.writer, {}))).pipe(G.Deadline.within("20 seconds"), Effect.provide(layer), Effect.provide(Logger.layer([]))))`,
+			`console.log(res._tag === "Success" ? "Success" : res.failure._tag + ":" + String(res.failure._tag === "Stale" ? res.failure.reason : res.failure.phase))`
+		],
+		"\n"
+	)
+
+const readProbe = (loginExport: string, roleName: string, deployment: string): string =>
+	Arr.join(
+		[
+			`import { Effect, Logger } from "effect"`,
+			`import * as G from "@bjornpagen/grizzle/run"`,
+			`import * as T from "./app.schema.g.js"`,
+			`const layer = G.NodeDb.layer({ login: T.${loginExport}, deploymentId: ${JSON.stringify(deployment)}, reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }, credential: { tag: "Peer" }, host: { tag: "LongLived" } })`,
+			`const res = await Effect.runPromise(Effect.result(G.read(T.items, {}, G.principal(T.${loginExport}.roles.${roleName}, {}))).pipe(G.Deadline.within("20 seconds"), Effect.provide(layer), Effect.provide(Logger.layer([]))))`,
 			`console.log(res._tag === "Success" ? "Success" : res.failure._tag + ":" + String(res.failure._tag === "Stale" ? res.failure.reason : res.failure.phase))`
 		],
 		"\n"
@@ -174,7 +272,7 @@ const copyBuildSnapshot = (
 		yield* fs.symlink(`${checkoutRoot}/node_modules`, `${toDir}/node_modules`)
 	})
 
-const runLifecycle = (checkoutRoot: string, memberPg: PgMember, database: string) =>
+const runSingleLoginLifecycle = (checkoutRoot: string, memberPg: PgMember, database: string) =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const fs = yield* FileSystem.FileSystem
@@ -183,7 +281,7 @@ const runLifecycle = (checkoutRoot: string, memberPg: PgMember, database: string
 			const dirV2 = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-ready-v2-" })
 			const dirV3 = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-ready-v3-" })
 			yield* fs.symlink(`${checkoutRoot}/node_modules`, `${work}/node_modules`)
-			yield* fs.writeFileString(`${work}/grizzle.config.ts`, configText)
+			yield* fs.writeFileString(`${work}/grizzle.config.ts`, configText(["app.schema.ts"]))
 
 			const runAt = (dir: string, argv: ReadonlyArray<string>) =>
 				grizzle(checkoutRoot, dir, argv, memberPg, database, asSuperuser)
@@ -363,33 +461,343 @@ const runLifecycle = (checkoutRoot: string, memberPg: PgMember, database: string
 		})
 	)
 
+const runMultiLoginAndStaleArtifacts = (
+	checkoutRoot: string,
+	memberPg: PgMember,
+	database: string
+) =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
+			const work = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-ready-multi-work-" })
+			const dirV1 = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-ready-multi-v1-" })
+			const dirV2 = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-ready-multi-v2-" })
+			const dirV3 = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-ready-multi-v3-" })
+			const dirStaleExtraLogin = yield* fs.makeTempDirectoryScoped({
+				prefix: "grizzle-ready-stale-login-"
+			})
+			const dirStaleSnapshot = yield* fs.makeTempDirectoryScoped({
+				prefix: "grizzle-ready-stale-snap-"
+			})
+			const dirStaleManifest = yield* fs.makeTempDirectoryScoped({
+				prefix: "grizzle-ready-stale-manifest-"
+			})
+			yield* fs.symlink(`${checkoutRoot}/node_modules`, `${work}/node_modules`)
+			yield* fs.writeFileString(`${work}/grizzle.config.ts`, configText(["app.schema.ts"]))
+
+			const runAt = (dir: string, argv: ReadonlyArray<string>) =>
+				grizzle(checkoutRoot, dir, argv, memberPg, database, asSuperuser)
+			const okAt = (dir: string, argv: ReadonlyArray<string>) =>
+				Effect.map(runAt(dir, argv), (r) => {
+					assert.equal(r.status, 0, `${Arr.join(argv, " ")}: ${Arr.join(r.lines, "; ")}`)
+					return r
+				})
+			const one = (sql: string) => rows(memberPg, database, sql)
+			const readAt = (dir: string, loginExport: string, roleName: string, dep: string) =>
+				Effect.map(
+					node(dir, readProbe(loginExport, roleName, dep), [], memberPg, database, asSuperuser),
+					(ran) => {
+						assert.equal(ran.status, 0, `readProbe ${dep}: ${Arr.join(ran.lines, "; ")}`)
+						return Arr.last(ran.lines).pipe((o) => (o._tag === "Some" ? o.value : ""))
+					}
+				)
+
+			yield* fs.writeFileString(`${work}/app.schema.ts`, multiLoginSchemaText(false, false))
+			yield* okAt(work, ["migrate", "new", "grizzle.config.ts", "init"])
+			yield* okAt(work, ["generate", "grizzle.config.ts"])
+			yield* okAt(work, ["check", "grizzle.config.ts"])
+			yield* copyBuildSnapshot(fs, work, dirV1, checkoutRoot)
+
+			yield* okAt(dirV1, ["migrate", "grizzle.config.ts", "--lock-wait", "5"])
+			yield* okAt(dirV1, ["ready", "grizzle.config.ts"])
+
+			yield* fs.writeFileString(`${work}/app.schema.ts`, multiLoginSchemaText(true, false))
+			yield* okAt(work, ["migrate", "new", "grizzle.config.ts", "add_audit_login"])
+			yield* okAt(work, ["generate", "grizzle.config.ts"])
+			yield* okAt(work, ["check", "grizzle.config.ts"])
+			yield* copyBuildSnapshot(fs, work, dirV2, checkoutRoot)
+
+			const addedBeforeMigrate = yield* runAt(dirV2, ["ready", "grizzle.config.ts"])
+			assert.ok(
+				addedBeforeMigrate.status === 1 &&
+					Arr.some(
+						addedBeforeMigrate.lines,
+						(l) => Str.startsWith(`${multiRoot} GZ0938 `)(l) && Str.includes("2_add_audit_login")(l)
+					),
+				`newly added login role must fail ready before migrate: ${String(addedBeforeMigrate.status)} ${Arr.join(addedBeforeMigrate.lines, "; ")}`
+			)
+			assert.equal(
+				yield* readAt(dirV2, "audit_app", "reader", "multi-audit-early"),
+				"Unavailable:signInRefused",
+				"unmigrated audit_app role cannot sign in yet"
+			)
+
+			yield* okAt(dirV2, ["migrate", "grizzle.config.ts", "--lock-wait", "5"])
+			const v2ReadyOut = yield* okAt(dirV2, ["ready", "grizzle.config.ts"])
+			const v2Contract = Str.slice(`${multiRoot} ready: contract `.length)(
+				v2ReadyOut.lines[0] ?? ""
+			)
+			assert.equal(yield* readAt(dirV2, "app", "writer", "multi-v2-app"), "Success")
+			assert.equal(yield* readAt(dirV2, "worker", "reader", "multi-v2-worker"), "Success")
+			assert.equal(yield* readAt(dirV2, "audit_app", "reader", "multi-v2-audit"), "Success")
+
+			const savedRow = yield* one(
+				`SELECT encode(member, 'hex') FROM ${multiInternals}.contract_member WHERE contract = decode('${v2Contract}', 'hex') AND login = 'l__${multiRoot}__worker'`
+			)
+			const origMember = savedRow[0] ?? assert.fail("expected worker contract_member row")
+
+			yield* one(
+				`UPDATE ${multiInternals}.contract_member SET member = decode(repeat('ff', 32), 'hex') WHERE contract = decode('${v2Contract}', 'hex') AND login = 'l__${multiRoot}__worker'`
+			)
+			const mismatch = yield* runAt(dirV2, ["ready", "grizzle.config.ts"])
+			assert.ok(
+				mismatch.status === 1 &&
+					Arr.some(
+						mismatch.lines,
+						(l) =>
+							Str.startsWith(`${multiRoot} GZ0938 `)(l) &&
+							Str.includes(`l__${multiRoot}__worker`)(l) &&
+							Str.includes(origMember)(l)
+					),
+				`corrupted single contract_member must fail ready GZ0938 memberMismatch: ${String(mismatch.status)} ${Arr.join(mismatch.lines, "; ")}`
+			)
+
+			yield* one(
+				`DELETE FROM ${multiInternals}.contract_member WHERE contract = decode('${v2Contract}', 'hex') AND login = 'l__${multiRoot}__worker'`
+			)
+			const missingMember = yield* runAt(dirV2, ["ready", "grizzle.config.ts"])
+			assert.ok(
+				missingMember.status === 1 &&
+					Arr.some(
+						missingMember.lines,
+						(l) =>
+							Str.startsWith(`${multiRoot} GZ0938 `)(l) &&
+							Str.includes(`lacks login role l__${multiRoot}__worker`)(l)
+					),
+				`missing single contract_member must fail ready GZ0938 memberMissing: ${String(missingMember.status)} ${Arr.join(missingMember.lines, "; ")}`
+			)
+
+			yield* one(
+				`INSERT INTO ${multiInternals}.contract_member (contract, login, member) VALUES (decode('${v2Contract}', 'hex'), 'l__${multiRoot}__worker', decode('${origMember}', 'hex'))`
+			)
+			yield* okAt(dirV2, ["ready", "grizzle.config.ts"])
+
+			yield* copyBuildSnapshot(fs, dirV2, dirStaleExtraLogin, checkoutRoot)
+			yield* fs.writeFileString(
+				`${dirStaleExtraLogin}/app.schema.ts`,
+				multiLoginSchemaText(false, false)
+			)
+			yield* fs.remove(`${dirStaleExtraLogin}/migrations`, { recursive: true })
+			yield* fs.copy(`${dirV1}/migrations`, `${dirStaleExtraLogin}/migrations`)
+			const staleExtraLogin = yield* runAt(dirStaleExtraLogin, ["ready", "grizzle.config.ts"])
+			assert.ok(
+				staleExtraLogin.status === 1 &&
+					Arr.some(
+						staleExtraLogin.lines,
+						(l) => Str.includes("GZ0939")(l) && Str.includes("audit_app")(l)
+					),
+				`stale extra login role export in app.schema.g.js must fail ready GZ0939 even while v1 is accepted in DB: ${String(staleExtraLogin.status)} ${Arr.join(staleExtraLogin.lines, "; ")}`
+			)
+
+			yield* fs.writeFileString(`${work}/app.schema.ts`, multiLoginSchemaText(true, true))
+			yield* okAt(work, ["migrate", "new", "grizzle.config.ts", "worker_extra_read", "--contract"])
+			yield* okAt(work, ["generate", "grizzle.config.ts"])
+			yield* okAt(work, ["check", "grizzle.config.ts"])
+			yield* copyBuildSnapshot(fs, work, dirV3, checkoutRoot)
+
+			yield* one(`DELETE FROM ${multiInternals}.binding_lease`)
+			yield* okAt(dirV3, ["migrate", "grizzle.config.ts", "--lock-wait", "5"])
+			yield* okAt(dirV3, ["ready", "grizzle.config.ts"])
+			const v1Retired = yield* runAt(dirV1, ["ready", "grizzle.config.ts"])
+			assert.ok(
+				v1Retired.status === 1 &&
+					Arr.some(
+						v1Retired.lines,
+						(l) =>
+							Str.startsWith(`${multiRoot} GZ0938 `)(l) && Str.includes("accepted contracts are")(l)
+					),
+				`retired v1 multi-login build must fail ready GZ0938: ${String(v1Retired.status)} ${Arr.join(v1Retired.lines, "; ")}`
+			)
+
+			yield* copyBuildSnapshot(fs, dirV2, dirStaleSnapshot, checkoutRoot)
+			yield* fs.remove(`${dirStaleSnapshot}/migrations`, { recursive: true })
+			yield* fs.copy(`${dirV3}/migrations`, `${dirStaleSnapshot}/migrations`)
+			const staleAgainstSnapshot = yield* runAt(dirStaleSnapshot, ["ready", "grizzle.config.ts"])
+			assert.ok(
+				staleAgainstSnapshot.status === 1 &&
+					Arr.some(
+						staleAgainstSnapshot.lines,
+						(l) => Str.includes("GZ0939")(l) && Str.includes("3_worker_extra_read/snapshot.json")(l)
+					),
+				`stale .schema.g.js contract disagreeing with head snapshot must fail ready GZ0939 even while v2 is accepted in DB: ${String(staleAgainstSnapshot.status)} ${Arr.join(staleAgainstSnapshot.lines, "; ")}`
+			)
+
+			yield* copyBuildSnapshot(fs, dirV3, dirStaleManifest, checkoutRoot)
+			const manifestText = yield* fs.readFileString(`${dirStaleManifest}/grizzle.generated.json`)
+			yield* fs.writeFileString(
+				`${dirStaleManifest}/grizzle.generated.json`,
+				Str.replace('"app.schema.g.js"', '"app.schema.g.js","stale.schema.g.js"')(manifestText)
+			)
+			const staleManifest = yield* runAt(dirStaleManifest, ["ready", "grizzle.config.ts"])
+			assert.ok(
+				staleManifest.status === 1 &&
+					Arr.some(
+						staleManifest.lines,
+						(l) => Str.includes("GZ0939")(l) && Str.includes("stale.schema.g.js")(l)
+					),
+				`stale extra .schema.g.js recorded in grizzle.generated.json must fail ready GZ0939: ${String(staleManifest.status)} ${Arr.join(staleManifest.lines, "; ")}`
+			)
+		})
+	)
+
+const runMultiInstallationBundle = (checkoutRoot: string, memberPg: PgMember, database: string) =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
+			const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-ready-bundle-" })
+			yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
+			yield* fs.writeFileString(
+				`${dir}/grizzle.config.ts`,
+				configText(["a.schema.ts", "b.schema.ts", "c.schema.ts"])
+			)
+			yield* fs.writeFileString(`${dir}/a.schema.ts`, bundleRootSchema(bundA, false))
+			yield* fs.writeFileString(`${dir}/b.schema.ts`, bundleRootSchema(bundB, false))
+			yield* fs.writeFileString(`${dir}/c.schema.ts`, bundleRootSchema(bundC, false))
+
+			const run = (argv: ReadonlyArray<string>) =>
+				grizzle(checkoutRoot, dir, argv, memberPg, database, asSuperuser)
+			const ok = (argv: ReadonlyArray<string>) =>
+				Effect.map(run(argv), (r) => {
+					assert.equal(r.status, 0, `${Arr.join(argv, " ")}: ${Arr.join(r.lines, "; ")}`)
+					return r
+				})
+			const one = (sql: string) => rows(memberPg, database, sql)
+
+			yield* ok(["migrate", "new", "grizzle.config.ts", "init"])
+			yield* ok(["generate", "grizzle.config.ts"])
+			yield* ok(["check", "grizzle.config.ts"])
+			yield* ok(["migrate", "grizzle.config.ts", "--lock-wait", "5"])
+
+			const cV1Ready = yield* ok(["ready", "grizzle.config.ts"])
+			const cLine = Arr.findFirst(cV1Ready.lines, Str.startsWith(`${bundC} ready: contract `))
+			assert.equal(cLine._tag, "Some", "bundC ready line present after v1 migrate")
+			const cV1Contract =
+				cLine._tag === "Some" ? Str.slice(`${bundC} ready: contract `.length)(cLine.value) : ""
+
+			yield* one(`DROP SCHEMA "__grizzle__${bundB}", "${bundB}" CASCADE`)
+			yield* dropRoles(memberPg, database, bundB)
+
+			yield* fs.writeFileString(`${dir}/c.schema.ts`, bundleRootSchema(bundC, true))
+			yield* ok(["migrate", "new", "grizzle.config.ts", "c_v2"])
+			yield* ok(["generate", "grizzle.config.ts"])
+			yield* ok(["check", "grizzle.config.ts"])
+
+			const partialUnready = yield* run(["ready", "grizzle.config.ts"])
+			assert.equal(
+				partialUnready.status,
+				1,
+				`bundle with 2 of 3 unready must exit 1: ${Arr.join(partialUnready.lines, "; ")}`
+			)
+			assert.equal(
+				partialUnready.lines.length,
+				2,
+				`bundle ready reports EVERY unready root in one run (not stopping at the first): ${Arr.join(partialUnready.lines, "; ")}`
+			)
+			assert.ok(
+				Str.startsWith(`${bundB} GZ0938 `)(partialUnready.lines[0] ?? "") &&
+					Str.includes("not installed")(partialUnready.lines[0] ?? "") &&
+					Str.includes("1_init")(partialUnready.lines[0] ?? ""),
+				`first shortfall names not-installed ${bundB} with pending 1_init: ${partialUnready.lines[0] ?? ""}`
+			)
+			assert.ok(
+				Str.startsWith(`${bundC} GZ0938 `)(partialUnready.lines[1] ?? "") &&
+					Str.includes(`accepted contracts are ${cV1Contract}`)(partialUnready.lines[1] ?? "") &&
+					Str.includes("2_c_v2")(partialUnready.lines[1] ?? ""),
+				`second shortfall names ${bundC} with accepted v1 contract and pending 2_c_v2: ${partialUnready.lines[1] ?? ""}`
+			)
+			assert.deepEqual(
+				yield* one(`SELECT count(*) FROM "__grizzle__${bundA}".binding_lease`),
+				["0"],
+				"ready creates zero leases on ready installation in bundle"
+			)
+			assert.deepEqual(
+				yield* one(`SELECT count(*) FROM "__grizzle__${bundC}".binding_lease`),
+				["0"],
+				"ready creates zero leases on unready installation in bundle"
+			)
+
+			yield* ok(["migrate", "grizzle.config.ts", "--lock-wait", "5"])
+			const allReady = yield* ok(["ready", "grizzle.config.ts"])
+			assert.equal(
+				allReady.lines.length,
+				3,
+				`all three bundle roots print ready: ${Arr.join(allReady.lines, "; ")}`
+			)
+			assert.ok(
+				Str.startsWith(`${bundA} ready: contract `)(allReady.lines[0] ?? "") &&
+					Str.startsWith(`${bundB} ready: contract `)(allReady.lines[1] ?? "") &&
+					Str.startsWith(`${bundC} ready: contract `)(allReady.lines[2] ?? ""),
+				`ready lines printed in ascending root order: ${Arr.join(allReady.lines, "; ")}`
+			)
+			assert.deepEqual(
+				yield* one(`SELECT count(*) FROM "__grizzle__${bundB}".binding_lease`),
+				["0"],
+				"zero leases after bundle ready"
+			)
+		})
+	)
+
+const scenarios = [
+	"single-login-lifecycle",
+	"multi-login-and-stale-artifacts",
+	"multi-installation-bundle"
+] as const
+
+type Scenario = (typeof scenarios)[number]
+
 /**
- * `grizzle ready <config>` proves database contract readiness read-only (zero leases, zero write locks) and agrees
- * exactly with the runtime fence (`GZ001`) across empty DB, v1 installed, v2 unmigrated, v2 expand window, migrating
- * state, v3 `--contract` retirement, missing generated artifact, and unreachable DB.
+ * `grizzle ready <config>` proves database contract readiness read-only (zero leases, zero write locks) across
+ * single-login lifecycles, multi-login contract_member drift and `A-pf1` stale artifacts, and multi-installation
+ * bundles on PostgreSQL 19.
  */
 export const deployPreflightProvesDatabaseAcceptsBuildContractOnPg19 = property.exhaust(
-	finite(() => "empty -> v1 -> v2-unmigrated -> v2-expand -> migrating -> v3-contract-retire-v1"),
+	finite<Scenario>((source) => source.draw(element(scenarios))),
 	{
 		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
-		situations: [],
+		situations: [...scenarios] satisfies ReadonlyArray<Reached<Scenario>>,
 		check:
-			({ db, checkout }) =>
-			() =>
+			({ db, checkout }, c: Case<Scenario>) =>
+			(scenario) =>
 				Effect.scoped(
 					Effect.gen(function* () {
+						c.note(scenario)
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
-						const drop = dropRoles(clone.member, clone.name, root)
-						yield* drop
-						yield* runLifecycle(checkoutRoot, clone.member, clone.name).pipe(Effect.ensuring(drop))
+						const dropAll = Effect.all(
+							[
+								Effect.ignore(dropRoles(clone.member, clone.name, root)),
+								Effect.ignore(dropRoles(clone.member, clone.name, multiRoot)),
+								Effect.ignore(dropRoles(clone.member, clone.name, bundA)),
+								Effect.ignore(dropRoles(clone.member, clone.name, bundB)),
+								Effect.ignore(dropRoles(clone.member, clone.name, bundC))
+							],
+							{ discard: true }
+						)
+						yield* dropAll
+						const body =
+							scenario === "single-login-lifecycle"
+								? runSingleLoginLifecycle(checkoutRoot, clone.member, clone.name)
+								: scenario === "multi-login-and-stale-artifacts"
+									? runMultiLoginAndStaleArtifacts(checkoutRoot, clone.member, clone.name)
+									: runMultiInstallationBundle(checkoutRoot, clone.member, clone.name)
+						yield* body.pipe(Effect.ensuring(dropAll))
 					})
 				),
 		oracle: {
 			kind: "specification",
 			name: "Migrate.AdminFunctions.acceptedWhileReady and packages/cli/src/ready.ts deploy pre-flight contract"
 		},
-		box: "empty DB, v1 installed, v2 unmigrated, v2 expand window, migrating state, v3 --contract retiring v1, missing generated binding, and unreachable DB on PostgreSQL 19",
+		box: "single-login lifecycle, multi-login drift + A-pf1 stale artifacts, and 3-installation bundle pre-flight on PostgreSQL 19",
 		kept: [],
 		kills: []
 	}

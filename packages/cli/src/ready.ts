@@ -2,19 +2,24 @@
  * `grizzle ready <config>`: read-only deploy pre-flight proving the target database already accepts this build's
  * compiled contract for every installation in `<config>`.
  *
- * For each installation (ascending by root):
- * 1. Loads `admin/<root>.ts` (compiler-generated read statements over `__grizzle__<root>`).
- * 2. Loads each login role export from the build's generated `<m>.schema.g.js` artifacts — the exact `name` and
- *    `contractId` values the runtime sends to `<internals>.fence` (`GZ001`) — and computes the framed installation
- *    contract digest (`contractId`).
- * 3. Queries the target database inside a `REPEATABLE READ READ ONLY` transaction (`installation`, `accepted`,
- *    `members`, plus `generations` only when reporting pending folders), taking zero write locks and creating zero
- *    rows in `binding_lease`, to prove `state === "ready"`, `buildContract ∈ accepted_contract`, and every login role's
- *    member stands in `contract_member` under `buildContract`.
+ * Before connecting to PostgreSQL:
+ * 1. Validates the build's generated manifest (`grizzle.generated.json`) and cross-checks its `admin/<root>.ts` and
+ *    `<m>.g.js` entries against the configuration's declared installations and modules (plus any listed package
+ *    module outside the project that no installation emits whose generated `<m>.g.js` still stands beside it).
+ * 2. For each installation (ascending by root), loads `admin/<root>.ts` and every generated `<m>.schema.g.js` module
+ *    the installation emits, refusing any stale login role export absent from the schema, any missing or malformed
+ *    binding, any role name or internals mismatch, or any contract disagreement with the committed head snapshot.
+ * 3. Computes the framed installation contract digest (`contractId`) from the sorted login role members.
+ *
+ * Against PostgreSQL:
+ * Queries each installation inside a `REPEATABLE READ READ ONLY` transaction (`installation`, `accepted`, `members`,
+ * plus `generations` only when reporting pending folders), taking zero write locks and creating zero rows in
+ * `binding_lease`, to prove `state === "ready"`, `buildContract ∈ accepted_contract`, and every login role's member
+ * stands in `contract_member` under `buildContract`, reporting every unready installation in one run.
  *
  * Exits 0 (printing `<root> ready: contract <digest>` per installation) only when every installation is accepted;
- * exits 1 (`GZ0938` `NotReady`, `GZ0939` `BindingUnloaded`, or `GZ0915` `AdminUnloaded`) otherwise; exits 70 (`GZ0922`)
- * when the database cannot be reached or faults.
+ * exits 1 (`GZ0938` `NotReady`, `GZ0939` `BindingUnloaded`, `GZ0915` `AdminUnloaded`, `GZ0908` `ManifestMalformed`,
+ * or `GZ0914` `Symlinked`) otherwise; exits 70 (`GZ0922`) when the database cannot be reached or faults.
  */
 
 import { registerHooks } from "node:module"
@@ -29,10 +34,14 @@ import {
 	Path,
 	Predicate,
 	Random,
+	Record as Rec,
 	String as Str
 } from "effect"
 import { adminOf, faultOf, hexOf, isHex32, settled, statement, utility } from "#cli/apply.ts"
+import { isInsidePath, isPackageModule } from "#cli/config.ts"
+import { packageModuleFiles } from "#cli/describe.ts"
 import {
+	AdminUnloaded,
 	BindingUnloaded,
 	type CliError,
 	cliError,
@@ -41,7 +50,8 @@ import {
 	type ReadyShortfall,
 	type UnreadyInstallation
 } from "#cli/errors.ts"
-import { type Installation, installationsOf, textOrder } from "#cli/installations.ts"
+import { contained, manifestFile, readGeneratedManifest } from "#cli/generate.ts"
+import { type ReadyInstallation, readyInstallationsOf, textOrder } from "#cli/installations.ts"
 import type { Project } from "#cli/project.ts"
 
 /** One login role's contract member read from a generated `<m>.schema.g.js` module. */
@@ -62,8 +72,8 @@ export type ReadyVerdict =
 	| { readonly kind: "ready" }
 	| { readonly kind: "unready"; readonly shortfall: ReadyShortfall }
 
-/** One installation's pre-flight inputs loaded from disk before connecting to PostgreSQL. */
-interface LoadedReady {
+/** One installation's pre-flight inputs loaded and cross-checked from disk before connecting to PostgreSQL. */
+export interface LoadedReady {
 	readonly root: string
 	readonly admin: Admin
 	readonly buildContract: string
@@ -78,6 +88,18 @@ const messageOf = (e: unknown): string =>
 	isRecord(e) && typeof e["message"] === "string" ? e["message"] : String(e)
 
 const stemOf = (module: string): string => Str.slice(0, -".ts".length)(module)
+
+/** Expected PostgreSQL role name of a login role (`Grizzle.Name.spelling (LoginRole root name)`). */
+const expectedLoginRoleName = (root: string, declaredName: string): string =>
+	`l__${root}__${declaredName}`
+
+/** Expected `callGate.utility` text targeting `internals` (`Grizzle.CallGate.callGateStmt`). */
+const expectedCallGateUtility = (internals: string): string =>
+	`LOCK TABLE "${Str.replaceAll('"', '""')(internals)}".call_gate IN ACCESS SHARE MODE`
+
+/** Whether an export value in a generated `<m>.schema.g.js` module is a generated login role binding. */
+const isLoginBindingExport = (v: unknown): boolean =>
+	isRecord(v) && Rec.has(v, "bindingFormatVersion")
 
 /**
  * Imports a generated schema module (`<m>.schema.g.js`) by the fixed specifier `grizzle:generated`, using a fresh
@@ -155,21 +177,19 @@ export const evaluateReady = (
 	return { kind: "ready" }
 }
 
-/** Loads a generated module `<m>.schema.g.js` once per run and returns its namespace object. */
-const loadGeneratedModule = (
-	project: Project,
-	modulePath: string,
+/** Loads a generated module at `absGenerated` once per run and returns its namespace object. */
+const loadGeneratedModuleAt = (
+	absGenerated: string,
+	shown: string,
 	cache: Map<string, unknown>
 ): Effect.Effect<unknown, CliError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
-		const absGenerated = `${stemOf(path.resolve(project.root, modulePath))}.g.js`
 		const cached = cache.get(absGenerated)
 		if (cached !== undefined) {
 			return cached
 		}
-		const shown = `${stemOf(modulePath)}.g.js`
 		const present = yield* fs
 			.exists(absGenerated)
 			.pipe(
@@ -207,13 +227,144 @@ const loadGeneratedModule = (
 		return namespace
 	})
 
+/** Loads a generated module `<m>.schema.g.js` relative to `project.root` once per run. */
+const loadGeneratedModule = (
+	project: Project,
+	modulePath: string,
+	cache: Map<string, unknown>
+): Effect.Effect<unknown, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.gen(function* () {
+		const path = yield* Path.Path
+		const shown = `${stemOf(modulePath)}.g.js`
+		if (isInsidePath(modulePath)) {
+			yield* contained(project, shown)
+		}
+		const absGenerated = `${stemOf(path.resolve(project.root, modulePath))}.g.js`
+		return yield* loadGeneratedModuleAt(absGenerated, shown, cache)
+	})
+
 /**
- * Extracts this build's sorted login role members and framed installation contract digest directly from the generated
- * `<m>.schema.g.js` modules emitted for `installation`.
+ * Cross-checks `grizzle.generated.json` against the configuration's declared installations and local schema modules:
+ * refuses stale `admin/*.ts` or `*.g.js` entries left behind by removed roots or schema modules, and refuses
+ * declared local modules or admin modules missing from the manifest.
+ */
+const verifyManifestCoverage = (
+	installations: ReadonlyArray<ReadyInstallation>,
+	manifestPaths: ReadonlyArray<string>
+): Effect.Effect<void, CliError> =>
+	Effect.gen(function* () {
+		const manifestSet = new Set(manifestPaths)
+		const expectedAdmins = new Set(Arr.map(installations, (i) => `admin/${i.root}.ts`))
+		for (const p of manifestPaths) {
+			if (Str.startsWith("admin/")(p) && Str.endsWith(".ts")(p) && !expectedAdmins.has(p)) {
+				return yield* cliError(
+					new BindingUnloaded({
+						at: p,
+						detail: `is recorded in ${manifestFile} for no installation declared by the configuration; run grizzle generate`
+					})
+				)
+			}
+		}
+		for (const inst of installations) {
+			const adminPath = `admin/${inst.root}.ts`
+			if (!manifestSet.has(adminPath)) {
+				return yield* cliError(
+					new AdminUnloaded({
+						at: adminPath,
+						detail: `is not recorded in ${manifestFile}; run grizzle generate`
+					})
+				)
+			}
+		}
+		const expectedLocalJs = new Set<string>()
+		for (const inst of installations) {
+			for (const e of inst.input.emit.exports) {
+				if (isInsidePath(e.module)) {
+					expectedLocalJs.add(`${stemOf(e.module)}.g.js`)
+				}
+			}
+		}
+		for (const p of manifestPaths) {
+			if (Str.endsWith(".g.js")(p) && !expectedLocalJs.has(p)) {
+				return yield* cliError(
+					new BindingUnloaded({
+						at: p,
+						detail: `is recorded in ${manifestFile} for no schema module declared by the configuration; run grizzle generate`
+					})
+				)
+			}
+		}
+		for (const p of Arr.sort(Arr.fromIterable(expectedLocalJs), textOrder)) {
+			if (!manifestSet.has(p)) {
+				return yield* cliError(
+					new BindingUnloaded({
+						at: p,
+						detail: `is not recorded in ${manifestFile}; run grizzle generate`
+					})
+				)
+			}
+		}
+	})
+
+/**
+ * Refuses (`GZ0939`) a generated `<m>.g.js` standing beside a listed package module outside the project that no
+ * installation emits (for example, a package module whose declarations were removed without re-running generate):
+ * the listing owns that file, `grizzle generate` removes it and `grizzle check` refuses it, so a build that still
+ * carries it is stale. A module inside the project, listed by its path or as a package module, is not judged here:
+ * the manifest owns its pair (`verifyManifestCoverage`), and a file the manifest does not record is one generate
+ * never wrote.
+ */
+const verifyOrphanPackageModules = (
+	project: Project,
+	installations: ReadonlyArray<ReadyInstallation>
+): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.gen(function* () {
+		if (project.inputs.kind !== "modules" || !Arr.some(project.inputs.modules, isPackageModule)) {
+			return
+		}
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		const emittedAbs = new Set<string>()
+		for (const inst of installations) {
+			for (const e of inst.input.emit.exports) {
+				emittedAbs.add(path.resolve(project.root, e.module))
+			}
+		}
+		const pkgFiles = yield* packageModuleFiles(project, project.inputs.modules)
+		for (const absTs of Arr.sort(Arr.fromIterable(pkgFiles.values()), textOrder)) {
+			const absJs = `${stemOf(absTs)}.g.js`
+			const shown = Arr.join(Str.split(path.sep)(path.relative(project.root, absJs)), "/")
+			if (emittedAbs.has(absTs) || isInsidePath(shown)) {
+				continue
+			}
+			const present = yield* fs
+				.exists(absJs)
+				.pipe(
+					Effect.mapError((e) =>
+						cliError(new BindingUnloaded({ at: shown, detail: `does not read: ${e.message}` }))
+					)
+				)
+			if (present) {
+				return yield* cliError(
+					new BindingUnloaded({
+						at: shown,
+						detail:
+							"is generated output of a listed package module that emits nothing; run grizzle generate"
+					})
+				)
+			}
+		}
+	})
+
+/**
+ * Extracts and cross-checks this build's sorted login role members and framed installation contract digest directly
+ * from every generated `<m>.schema.g.js` module emitted for `installation`, refusing stale extra login role exports,
+ * mismatched role names or internals targets, missing exports, and head snapshot contract drift.
  */
 const buildContractOf = (
 	project: Project,
-	installation: Installation,
+	installation: ReadyInstallation,
+	admin: Admin,
 	moduleCache: Map<string, unknown>
 ): Effect.Effect<
 	{
@@ -233,28 +384,78 @@ const buildContractOf = (
 				})
 			)
 		}
-		const collected: Array<BuildLoginMember> = []
+		const allModules = Arr.sort(
+			Arr.dedupe(Arr.map(installation.input.emit.exports, (e) => e.module)),
+			textOrder
+		)
+		const expectedByModule = new Map<string, Map<string, string>>()
 		for (const exp of loginExports) {
-			const ns = yield* loadGeneratedModule(project, exp.module, moduleCache)
-			const shown = `${stemOf(exp.module)}.g.js`
-			const value: unknown = Predicate.isObject(ns) ? Reflect.get(ns, exp.export) : undefined
-			const roleName = isRecord(value) ? value["name"] : undefined
-			const formatVersion = isRecord(value) ? value["bindingFormatVersion"] : undefined
-			const member = isRecord(value) ? value["contractId"] : undefined
-			if (
-				formatVersion !== 1 ||
-				typeof roleName !== "string" ||
-				roleName === "" ||
-				!isHex32(member)
-			) {
-				return yield* cliError(
-					new BindingUnloaded({
-						at: shown,
-						detail: `its export ${exp.export} is no generated login role binding; run grizzle generate`
-					})
-				)
+			const forModule = expectedByModule.get(exp.module) ?? new Map<string, string>()
+			forModule.set(exp.export, exp.name)
+			expectedByModule.set(exp.module, forModule)
+		}
+		const expectedGate = expectedCallGateUtility(admin.internals)
+		const collected: Array<BuildLoginMember> = []
+		for (const modulePath of allModules) {
+			const ns = yield* loadGeneratedModule(project, modulePath, moduleCache)
+			const shown = `${stemOf(modulePath)}.g.js`
+			const expectedInModule = expectedByModule.get(modulePath) ?? new Map<string, string>()
+			if (Predicate.isObject(ns)) {
+				for (const exportKey of Arr.sort(Rec.keys(ns), textOrder)) {
+					const val: unknown = Reflect.get(ns, exportKey)
+					if (isLoginBindingExport(val) && !expectedInModule.has(exportKey)) {
+						return yield* cliError(
+							new BindingUnloaded({
+								at: shown,
+								detail: `exports stale login role ${exportKey} not declared by ${installation.root}; run grizzle generate`
+							})
+						)
+					}
+				}
 			}
-			collected.push({ login: roleName, member })
+			const orderedExpected = Arr.sort(
+				Arr.fromIterable(expectedInModule.entries()),
+				Order.mapInput(textOrder, ([k]: readonly [string, string]) => k)
+			)
+			for (const [exportKey, declaredName] of orderedExpected) {
+				const value: unknown = Predicate.isObject(ns) ? Reflect.get(ns, exportKey) : undefined
+				const roleName = isRecord(value) ? value["name"] : undefined
+				const formatVersion = isRecord(value) ? value["bindingFormatVersion"] : undefined
+				const member = isRecord(value) ? value["contractId"] : undefined
+				const callGate = isRecord(value) ? value["callGate"] : undefined
+				const callGateUtility = isRecord(callGate) ? callGate["utility"] : undefined
+				if (
+					formatVersion !== 1 ||
+					typeof roleName !== "string" ||
+					roleName === "" ||
+					!isHex32(member)
+				) {
+					return yield* cliError(
+						new BindingUnloaded({
+							at: shown,
+							detail: `its export ${exportKey} is no generated login role binding; run grizzle generate`
+						})
+					)
+				}
+				const wantRole = expectedLoginRoleName(installation.root, declaredName)
+				if (roleName !== wantRole) {
+					return yield* cliError(
+						new BindingUnloaded({
+							at: shown,
+							detail: `its export ${exportKey} binds login role ${roleName}, expected ${wantRole}; run grizzle generate`
+						})
+					)
+				}
+				if (callGateUtility !== expectedGate) {
+					return yield* cliError(
+						new BindingUnloaded({
+							at: shown,
+							detail: `its export ${exportKey} targets another installation's internals than ${admin.internals}; run grizzle generate`
+						})
+					)
+				}
+				collected.push({ login: roleName, member })
+			}
 		}
 		const sorted = Arr.sort(
 			collected,
@@ -285,7 +486,69 @@ const buildContractOf = (
 		const buildContract = contractId(
 			Arr.map(members, (m) => ({ login: m.login, member: Uint8Array.fromHex(m.member) }))
 		)
+		if (installation.head.kind === "head" && installation.head.contract !== buildContract) {
+			return yield* cliError(
+				new BindingUnloaded({
+					at: installation.head.snapshot,
+					detail: `generated login role bindings compute contract ${buildContract}, which differs from committed snapshot contract ${installation.head.contract}; run grizzle generate or grizzle migrate new ${project.configFile} <name>`
+				})
+			)
+		}
 		return { buildContract, members }
+	})
+
+/**
+ * Loads and cross-checks every local build artifact (`grizzle.generated.json`, `admin/<root>.ts`, generated
+ * `<m>.schema.g.js` login role bindings, and committed head snapshot contracts) before connecting to PostgreSQL.
+ */
+export const loadReadyBuild = (
+	project: Project
+): Effect.Effect<
+	Arr.NonEmptyReadonlyArray<LoadedReady>,
+	CliError,
+	FileSystem.FileSystem | Path.Path
+> =>
+	Effect.gen(function* () {
+		const installations = yield* readyInstallationsOf(project)
+		const manifest = yield* readGeneratedManifest(project)
+		if (manifest.kind === "missing") {
+			return yield* cliError(
+				new BindingUnloaded({
+					at: manifestFile,
+					detail: "does not exist; run grizzle generate"
+				})
+			)
+		}
+		yield* verifyManifestCoverage(installations, manifest.paths)
+		const moduleCache = new Map<string, unknown>()
+		yield* verifyOrphanPackageModules(project, installations)
+		const loaded: Array<LoadedReady> = []
+		for (const inst of installations) {
+			yield* contained(project, `admin/${inst.root}.ts`)
+			const admin = yield* adminOf(project, inst.root)
+			const { buildContract, members } = yield* buildContractOf(project, inst, admin, moduleCache)
+			loaded.push({
+				root: inst.root,
+				admin,
+				buildContract,
+				members,
+				folders: inst.folders
+			})
+		}
+		const byRoot = Arr.sort(
+			loaded,
+			Order.mapInput(textOrder, (l: LoadedReady) => l.root)
+		)
+		const [first, ...rest] = byRoot
+		if (first === undefined) {
+			return yield* cliError(
+				new BindingUnloaded({
+					at: project.configFile,
+					detail: "configuration declares no installation"
+				})
+			)
+		}
+		return [first, ...rest]
 	})
 
 /** Checks one installation inside a `REPEATABLE READ READ ONLY` transaction (zero write locks, zero leases). */
@@ -394,24 +657,7 @@ export const ready = (
 	project: Project
 ): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
-		const installations = yield* installationsOf(project)
-		const moduleCache = new Map<string, unknown>()
-		const loaded: Array<LoadedReady> = []
-		for (const inst of installations) {
-			const admin = yield* adminOf(project, inst.root)
-			const { buildContract, members } = yield* buildContractOf(project, inst, moduleCache)
-			loaded.push({
-				root: inst.root,
-				admin,
-				buildContract,
-				members,
-				folders: Arr.map(inst.folders, (f) => f.folder)
-			})
-		}
-		const byRoot = Arr.sort(
-			loaded,
-			Order.mapInput(textOrder, (l: LoadedReady) => l.root)
-		)
+		const byRoot = yield* loadReadyBuild(project)
 		const shortfalls = yield* Effect.gen(function* () {
 			const db = yield* Effect.mapError(adminConnection, (u) =>
 				cliError(new DatabaseFault({ detail: `connecting: ${u.detail}` }))
