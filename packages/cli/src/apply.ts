@@ -60,6 +60,9 @@ import {
 	LockTableShort,
 	type StoredLargeObject,
 	OwnerBridges,
+	type HeldRole,
+	type RoleHold,
+	RolesHeld,
 	OnlineFolderUnresumable,
 	cliError,
 	DatabaseFault,
@@ -396,19 +399,14 @@ const isFresh = (db: Connection, root: string, h: AdminHistory): Effect.Effect<b
  */
 const lockTableHolds = (
 	db: Connection,
-	byRoot: ReadonlyArray<Loaded>
+	fresh: ReadonlyArray<Loaded>
 ): Effect.Effect<void, CliError> =>
 	Effect.gen(function* () {
-		const first = byRoot[0]
+		const first = fresh[0]
 		if (first === undefined) {
 			return
 		}
-		let demand = 0
-		for (const l of byRoot) {
-			if (yield* isFresh(db, l.root, l.admin.history)) {
-				demand += l.admin.history.migrationLocks
-			}
-		}
+		const demand = Arr.reduce(fresh, 0, (sum, l) => sum + l.admin.history.migrationLocks)
 		if (demand === 0) {
 			return
 		}
@@ -421,6 +419,133 @@ const lockTableHolds = (
 		const capacity = Number(read.rows[0]?.[0] ?? "0")
 		if (demand > capacity) {
 			return yield* cliError(new LockTableShort({ demand, capacity }))
+		}
+	})
+
+/**
+ * The roles named in $1 that stand in the cluster, one row per role and thing that holds it (a role nothing holds has
+ * one row of an empty kind): the role, its quoted name, the hold's kind and what it names. A hold is a pg_shdepend row
+ * that references the role (ownership, a privilege, a policy, a membership it granted: `database` naming the database
+ * the dependent object is in or is, `shared` naming the shared catalog of any other cluster-wide object), a member of
+ * it that is neither a role of $1 nor the role running the statement (`member`), or a role it is a member of that is
+ * no role of $1 (`memberOf`). pg_shdepend is the cluster's, so every database's dependencies are read from any one.
+ * Each role costs one pg_authid lookup by name, one pg_shdepend scan by its reference index and two pg_auth_members
+ * scans by their indexes, whatever else the cluster holds.
+ */
+export const standingRolesQuery = `SELECT r.rolname::text, pg_catalog.quote_ident(r.rolname::text), coalesce(h.kind, ''), coalesce(h.name, '')
+FROM pg_catalog.pg_roles AS r
+LEFT JOIN LATERAL (
+	SELECT DISTINCT 'database' AS kind,
+		coalesce((SELECT d.datname::text FROM pg_catalog.pg_database AS d
+			WHERE d.oid = CASE WHEN s.dbid = 0 THEN s.objid ELSE s.dbid END), '') AS name
+	FROM pg_catalog.pg_shdepend AS s
+	WHERE s.refclassid = 'pg_catalog.pg_authid'::pg_catalog.regclass AND s.refobjid = r.oid
+		AND (s.dbid <> 0 OR s.classid = 'pg_catalog.pg_database'::pg_catalog.regclass)
+	UNION ALL
+	SELECT DISTINCT 'shared', s.classid::pg_catalog.regclass::text
+	FROM pg_catalog.pg_shdepend AS s
+	WHERE s.refclassid = 'pg_catalog.pg_authid'::pg_catalog.regclass AND s.refobjid = r.oid
+		AND s.dbid = 0 AND s.classid <> 'pg_catalog.pg_database'::pg_catalog.regclass
+	UNION ALL
+	SELECT DISTINCT 'member', pg_catalog.pg_get_userbyid(m.member)::text
+	FROM pg_catalog.pg_auth_members AS m
+	WHERE m.roleid = r.oid
+		AND NOT EXISTS (SELECT FROM pg_catalog.pg_roles AS o WHERE o.oid = m.member
+			AND (o.rolname = CURRENT_USER OR o.rolname = ANY ($1::text[])))
+	UNION ALL
+	SELECT DISTINCT 'memberOf', pg_catalog.pg_get_userbyid(m.roleid)::text
+	FROM pg_catalog.pg_auth_members AS m
+	WHERE m.member = r.oid
+		AND NOT EXISTS (SELECT FROM pg_catalog.pg_roles AS o WHERE o.oid = m.roleid AND o.rolname = ANY ($1::text[]))
+) AS h ON true
+WHERE r.rolname = ANY ($1::text[])
+ORDER BY 1, 3, 4`
+
+/** A hold as standingRolesQuery's row names it; a kind it does not know holds the role all the same. */
+const holdOf = (kind: string, name: string): RoleHold => {
+	switch (kind) {
+		case "database":
+			return { tag: "Database", database: name }
+		case "member":
+			return { tag: "Member", member: name }
+		case "memberOf":
+			return { tag: "MemberOf", role: name }
+		default:
+			return { tag: "Shared", catalog: name }
+	}
+}
+
+/**
+ * The orphaned roles of every fresh installation dropped, in one transaction of its own before the migration's, so the
+ * folders' CREATE ROLE creates each again and nothing of a role that stood before survives: no attribute, password,
+ * setting, connection limit or membership. A role is the cluster's and outlives its database, so a database dropped
+ * beneath its installation leaves them standing. The transaction reads each fresh installation's stated roles that
+ * stand (standingRolesQuery) and drops them only when nothing holds any of them; one held role refuses the installation
+ * (RolesHeld), the transaction rolled back, no role dropped: an installed installation's internals are owned by one of
+ * its roles, so its roles are never all unheld and never dropped. DROP ROLE checks pg_shdepend again under the role's
+ * lock. Its own transaction, so the migration's holds exactly the locks its admin module states.
+ */
+const orphansDropped = (
+	db: Connection,
+	fresh: ReadonlyArray<Loaded>
+): Effect.Effect<void, CliError> =>
+	Effect.gen(function* () {
+		if (Arr.isReadonlyArrayEmpty(fresh)) {
+			return
+		}
+		yield* utility(db, "beginning the orphaned roles' drop", "BEGIN ISOLATION LEVEL READ COMMITTED")
+		const dropped = yield* Effect.gen(function* () {
+			let any = false
+			for (const l of fresh) {
+				const read = yield* statement(
+					db,
+					`${l.root}: reading its roles that stand in the cluster`,
+					standingRolesQuery,
+					[pgArrayLiteral(rolesOf(l))]
+				)
+				const held: ReadonlyArray<HeldRole> = Arr.filterMap(
+					Arr.dedupe(Arr.map(read.rows, (row) => row[0] ?? "")),
+					(role) => {
+						const holds = Arr.filterMap(read.rows, ([named, , kind, name]) =>
+							named !== role || kind === "" || kind === undefined
+								? Result.failVoid
+								: Result.succeed(holdOf(kind, name ?? ""))
+						)
+						return Arr.isReadonlyArrayNonEmpty(holds)
+							? Result.succeed({ role, holds })
+							: Result.failVoid
+					}
+				)
+				if (Arr.isReadonlyArrayNonEmpty(held)) {
+					return yield* cliError(new RolesHeld({ at: l.root, held }))
+				}
+				const orphans = Arr.dedupe(Arr.map(read.rows, (row) => row[1] ?? ""))
+				if (Arr.isReadonlyArrayNonEmpty(orphans)) {
+					yield* utility(
+						db,
+						`${l.root}: dropping its orphaned roles`,
+						`DROP ROLE ${Arr.join(orphans, ", ")}`
+					)
+					any = true
+				}
+			}
+			return any
+		}).pipe(
+			Effect.tapError(() =>
+				Effect.ignore(utility(db, "rolling back the orphaned roles' drop", "ROLLBACK"))
+			)
+		)
+		const ended = yield* utility(
+			db,
+			"ending the orphaned roles' drop",
+			dropped ? "COMMIT" : "ROLLBACK"
+		)
+		if (dropped && ended.command !== "COMMIT") {
+			return yield* cliError(
+				new DatabaseFault({
+					detail: `committing the orphaned roles' drop: COMMIT answered ${ended.command}`
+				})
+			)
 		}
 	})
 
@@ -1025,6 +1150,10 @@ interface Loaded {
 	readonly admin: Admin
 	readonly folders: ReadonlyArray<Folder>
 }
+
+/** The roles an installation's committed folders create, by name. */
+const rolesOf = (l: Loaded): ReadonlyArray<string> =>
+	Arr.dedupe(Arr.flatMap(l.folders, (f) => f.stated.roles))
 
 /** An installation inside the migration's transaction: its history locked, or its internals not there yet. */
 interface Locked extends Loaded {
@@ -4362,11 +4491,17 @@ const migrateWithCrossingConfig = (
 				const advice: "Off" | "On" = Arr.some(l.folders, (f) => f.stated.advice === "On")
 					? "On"
 					: "Off"
-				const roles = Arr.dedupe(Arr.flatMap(l.folders, (f) => f.stated.roles))
-				yield* installerHolds(db, l.root, l.admin.history, project.installer, advice, roles)
+				yield* installerHolds(db, l.root, l.admin.history, project.installer, advice, rolesOf(l))
 				yield* largeObjectsRefused(db, l.root, l.admin.history)
 			}
-			yield* lockTableHolds(db, byRoot)
+			const fresh: Array<Loaded> = []
+			for (const l of byRoot) {
+				if (yield* isFresh(db, l.root, l.admin.history)) {
+					fresh.push(l)
+				}
+			}
+			yield* lockTableHolds(db, fresh)
+			yield* orphansDropped(db, fresh)
 			const now = yield* Clock.monotonicTimeNanos
 			const until = now + lockWait.nanos
 			const rollback = Effect.ignore(utility(db, "rolling back the migration", "ROLLBACK"))

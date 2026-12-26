@@ -284,6 +284,34 @@ export class CrossSourceUnfit extends Data.TaggedError("CrossSourceUnfit")<{
 	readonly detail: string
 }> {}
 
+/**
+ * What holds a role that stands in the cluster: something in a database (or the database itself) depends on it, a
+ * cluster-wide object of a shared catalog does, a role outside the installation is a member of it, or it is a member
+ * of a role outside the installation.
+ */
+export type RoleHold =
+	| { readonly tag: "Database"; readonly database: string }
+	| { readonly tag: "Shared"; readonly catalog: string }
+	| { readonly tag: "Member"; readonly member: string }
+	| { readonly tag: "MemberOf"; readonly role: string }
+
+/** A role an installation's folders create that stands in the cluster, with everything that holds it. */
+export interface HeldRole {
+	readonly role: string
+	readonly holds: Arr.NonEmptyReadonlyArray<RoleHold>
+}
+
+/**
+ * migrate: the database holds no history of the installation, and roles its folders create stand in the cluster with
+ * something holding them. A role is the cluster's and two installations never share one, so migrate drops and creates
+ * again only a role nothing holds; these are refused before any statement, each named with what holds it, and no role
+ * is dropped (GZ0935).
+ */
+export class RolesHeld extends Data.TaggedError("RolesHeld")<{
+	readonly at: string
+	readonly held: Arr.NonEmptyReadonlyArray<HeldRole>
+}> {}
+
 /** The database refused a statement, or the connection failed (GZ0922). */
 export class DatabaseFault extends Data.TaggedError("DatabaseFault")<{ readonly detail: string }> {}
 
@@ -325,6 +353,7 @@ export type CliReason =
 	| AdvicePreloadMissing
 	| LockTableShort
 	| CrossSourceUnfit
+	| RolesHeld
 	| DatabaseFault
 
 /** What a reason prints, one line each, and the exit status it ends the process with. */
@@ -344,6 +373,20 @@ const shortfallText = (l: InstallerShortfall): string => {
 			return "may not create in this database (CREATE on it)"
 		case "NoAdminOption":
 			return `holds no ADMIN OPTION on the installation's role ${l.role}, which it acts for`
+	}
+}
+
+/** What holds a role, as a diagnostic says it. */
+const holdText = (h: RoleHold): string => {
+	switch (h.tag) {
+		case "Database":
+			return `the database ${h.database} depends on it`
+		case "Shared":
+			return `an object of ${h.catalog} depends on it`
+		case "Member":
+			return `the role ${h.member} is a member of it`
+		case "MemberOf":
+			return `it is a member of the role ${h.role}`
 	}
 }
 
@@ -382,7 +425,8 @@ const stalenessLine = (f: { readonly path: string; readonly staleness: Staleness
  * GZ0931 migrate: a call holds the call gate while a folder retires contracts, nothing applied (1); GZ0932 migrate new: a
  * --step module is missing, does not load, or exports no call of a write program (2); GZ0933 migrate new: the program's
  * encoder refused a --step module's input, nothing drafted (1); GZ0934 migrate new / migrate: an online folder
- * cannot resume once interrupted (1).
+ * cannot resume once interrupted (1); GZ0935 migrate: a role the installation's folders create stands in the cluster
+ * and something holds it, naming each; no role dropped (1).
  */
 export const diagnosticOf = (reason: CliReason): Diagnostic => {
 	switch (reason._tag) {
@@ -587,6 +631,15 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 			}
 		case "CrossSourceUnfit":
 			return { lines: [`${reason.at} GZ0926 ${reason.detail}`], status: 1 }
+		case "RolesHeld":
+			return {
+				lines: Arr.map(
+					reason.held,
+					(r) =>
+						`${reason.at} GZ0935 the installation's role ${r.role} stands in this cluster and is held (${Arr.join(Arr.map(r.holds, holdText), "; ")}): a role is the cluster's and two installations never share one, so migrate drops and creates again only a role nothing holds; nothing was dropped`
+				),
+				status: 1
+			}
 		case "DatabaseFault":
 			return { lines: [`grizzle GZ0922 ${reason.detail}`], status: 70 }
 	}
