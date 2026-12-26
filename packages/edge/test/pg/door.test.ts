@@ -26,62 +26,15 @@ import {
 } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
 import { array, element, finite, int } from "@bjornpagen/testing/gen"
-import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
-import {
-	Database,
-	type PgMember,
-	Template,
-	type TemplateDatabase
-} from "@bjornpagen/testing/resources"
-import { Array as Arr, Duration, Effect, FileSystem, Redacted } from "effect"
-import * as Pg from "pg"
+import { Database, type PgMember } from "@bjornpagen/testing/resources"
+import { Array as Arr, Duration, Effect, Redacted } from "effect"
 import { doorA, doorB } from "#edge-test/pg/door.endpoints.ts"
+import { installed, superuserClient } from "#edge-test/pg/door.fixtures.ts"
 import { handlerOf } from "#edge/host.ts"
 import { boundModules } from "#edge/mount.ts"
 import { principalPayload } from "#edge/oauth/attest.ts"
 import type { Sessions } from "#edge/sessions.ts"
-
-/**
- * The CPU one build of the door's installation may take: a few dozen statements.
- *
- * @limitKind provisional
- * @owner the edge's PostgreSQL door test (packages/edge/test/pg)
- * @unit milliseconds of CPU
- * @scope one template build of door.install.sql on one member
- * @guards a build that hangs holds a worker without bound
- */
-const templateBudgetMillis = 30_000
-
-const installFile = new URL("door.install.sql", import.meta.url).pathname
-
-const installed = Template.database({
-	declaredIn: import.meta,
-	name: "edge-door",
-	content: "packages/edge/test/pg/door.install.sql",
-	from: Template.cluster,
-	budget: templateBudgetMillis,
-	build: (target: TemplateDatabase) =>
-		Effect.gen(function* () {
-			const fs = yield* FileSystem.FileSystem
-			const sql = yield* Effect.orDie(fs.readFileString(installFile))
-			yield* Effect.acquireUseRelease(
-				Effect.promise(() => superuserClient(target.member, target.name)),
-				(client) => Effect.promise(() => client.query(sql)),
-				(client) => Effect.promise(() => client.end())
-			)
-		})
-})
-
-const superuserClient = (member: PgMember, database: string): Promise<Pg.Client> => {
-	const client = new Pg.Client({
-		host: member.socket,
-		port: member.port,
-		user: bootstrapSuperuser(),
-		database
-	})
-	return client.connect().then(() => client)
-}
 
 /** The member as the runtime reaches it: over TLS where it serves TLS, else over its socket. */
 const reachOf = (member: PgMember, database: string): R.Reach =>

@@ -15,7 +15,7 @@ import * as R from "@bjornpagen/grizzle-run"
 import { writeJson } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { element, finite, int } from "@bjornpagen/testing/gen"
+import { boolean, element, finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Clock, Duration, Effect, Fiber, Result, String as Str } from "effect"
 import { HttpClient } from "effect/http"
@@ -28,6 +28,7 @@ import {
 	endpoints,
 	confirmRoundTrip,
 	confirmTitles,
+	doorRefused,
 	elicitCommitCases,
 	elicitCommitRun,
 	hostAnswer,
@@ -225,6 +226,39 @@ export const mountServesOneModuleOnEveryHost = property.exhaust(
 		box: "every host, with and without a session",
 		kept: [],
 		kills: []
+	}
+)
+
+/**
+ * A mount states whether it serves MCP endpoints (mount.ts McpDoor), and its modules agree or it throws: `Unserved`
+ * over a module that lists an MCP endpoint, and `Served` over one that lists none, never mount, so no mount's
+ * statement of its MCP endpoints is an empty one standing for none.
+ */
+export const aMountsStatementOfItsMcpEndpointsAgreesWithItsModules = property.exhaust(
+	finite((source) => ({ lists: source.draw(boolean), served: source.draw(boolean) })),
+	{
+		needs: {},
+		situations: [],
+		check: () => (value) =>
+			Effect.map(doorRefused(value.lists, value.served), (refused) => {
+				assert.equal(refused, value.lists !== value.served, "whether mount throws")
+			}),
+		show: (value) =>
+			`a module that lists ${value.lists ? "an MCP endpoint" : "none"}, mounted ${value.served ? "Served" : "Unserved"}`,
+		oracle: {
+			kind: "specification",
+			name: "mount.ts McpDoor: Unserved where no module lists an MCP endpoint, Served where one does"
+		},
+		box: "whether the module lists an MCP endpoint, by whether the mount states them served",
+		kept: [],
+		kills: [
+			{
+				file: "packages/edge/src/mount.ts",
+				original: "if (listed.length === 0) {",
+				replacement: "if (listed.length < 0) {",
+				why: "A mount that states MCP endpoints served, with no resources, over a module that lists none mounts: the empty statement standing for none."
+			}
+		]
 	}
 )
 

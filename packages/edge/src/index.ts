@@ -1,7 +1,7 @@
 /**
  * grizzle on Cloudflare Workers (docs/edge.md): an endpoints module's HTTP endpoints and MCP endpoints, each caller a
  * verified Clerk session whose typed claims are its programs' claims, each call run by grizzle's runtime over
- * node-postgres through a caching-disabled Hyperdrive.
+ * node-postgres through the Worker's transaction pooler (a caching-disabled Hyperdrive, or one that caches no read).
  */
 export { type Authorize, authorize, type Caller, type Query } from "#edge/authorize.ts"
 export type { ClerkConfig } from "#edge/clerk.ts"
@@ -13,8 +13,10 @@ export {
 	mount,
 	callerPrincipal,
 	type Admits,
+	type McpDoor,
 	type NodeHost,
 	type VercelHost,
+	type WorkerPooler,
 	type WorkersHost,
 	type Modules,
 	type Mounted,

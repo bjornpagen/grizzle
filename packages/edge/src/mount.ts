@@ -29,9 +29,8 @@ import {
 /**
  * Where a module is mounted (Hosts, by kind), each host with what its database service needs (docs/edge.md "Hosts"):
  *
- * - `workers`: a Cloudflare Worker, its Hyperdrive binding (a configuration created `--caching-disabled`) and its
- *   deployment's id (the version metadata binding's `id`) read off its `env` per request; a `pg.Client` per request
- *   (R.CloudflareDb); its deploy token (a Worker secret) admits deploy.ts's cache probe (probe.ts).
+ * - `workers`: a Cloudflare Worker, its pooler (WorkerPooler) and its deployment's id (the version metadata
+ *   binding's `id`) read off its `env` per request; a `pg.Client` per request (R.CloudflareDb).
  * - `node`: a long-lived Node process, its `env` (process.env) and its database connection (R.NodeDb on a
  *   LongLived host).
  * - `vercel`: a Vercel Fluid function, whose instance may freeze between requests (R.NodeDb on a Freezable host),
@@ -41,10 +40,43 @@ import {
  * lessor.ts), so no host states a share of the login's connections.
  */
 export interface WorkersHost<Env> {
-	readonly hyperdrive: (env: Env) => Hyperdrive
+	readonly pooler: WorkerPooler<Env>
 	readonly deployment: (env: Env) => string
-	readonly deployToken: (env: Env) => string
 }
+
+/**
+ * The transaction pooler between a Worker and PostgreSQL (the runtime's R.CloudflarePooler), each with what it alone
+ * needs, read off the Worker's `env` per request:
+ *
+ * - `Hyperdrive`: Cloudflare Hyperdrive, its binding (a configuration created `--caching-disabled`) and the Worker's
+ *   deploy token (a secret), which admits deploy.ts's cache probe (probe.ts). Each cold isolate proves the binding
+ *   caches nothing before its first call, and the Worker serves the probe's route.
+ * - `Pooled`: a transaction pooler that caches no read (PgBouncer, as at PlanetScale's port 6432), its connection
+ *   string. It has no cache to probe: no isolate runs the probe, and the Worker serves no probe route and holds no
+ *   deploy token.
+ */
+export type WorkerPooler<Env> =
+	| {
+			readonly tag: "Hyperdrive"
+			readonly binding: (env: Env) => Hyperdrive
+			readonly deployToken: (env: Env) => string
+	  }
+	| { readonly tag: "Pooled"; readonly connectionString: (env: Env) => string }
+
+/**
+ * The MCP endpoints a mount serves: `Unserved`, where no module lists one; or `Served`, with each MCP endpoint's
+ * protected resource by the endpoint's name (`resources`: its URI whole, the one Clerk issues grants for, RFC 8707, at
+ * whose path the endpoint is reached and beside which its metadata is answered, RFC 9728 §3.1, and the scopes every
+ * grant must hold; the Clerk instance is their authorization server) and the settings its apps' content security
+ * policies name, each bound to its origin for this deployment (`settings`).
+ */
+export type McpDoor =
+	| { readonly tag: "Unserved" }
+	| {
+			readonly tag: "Served"
+			readonly resources: { readonly [mcp: string]: ResourceDeclaration }
+			readonly settings: { readonly [name: string]: string }
+	  }
 
 /** An SQL tool's psql login a host serves: the login, where its sessions go (the server itself), how it signs in. */
 interface SqlToolReach {
@@ -108,7 +140,7 @@ export const clerkServices: Layer.Layer<Signature.Signature | HttpClient.HttpCli
 /**
  * What credentials a caller of the deployment that is no endpoint admits: Clerk session tokens alone (a Next.js server
  * action, its token the `__session` cookie's), or those and Clerk OAuth grants issued for `resource` (a route an MCP
- * client reaches with the grant its door's resource holds; `resource` is the declaration `mount`'s mcpResources states).
+ * client reaches with the grant its door's resource holds; `resource` is the declaration `mount`'s `mcp` states).
  */
 export type Admits =
 	| { readonly kind: "sessions" }
@@ -233,15 +265,25 @@ const bound = <L extends string, X>(
 	}))
 })
 
-/** A Worker's request, which its login's Hyperdrive session is made of (R.CloudflareDb). */
+/** A Worker's request, which its login's session through the Worker's pooler is made of (R.CloudflareDb). */
 class WorkerRequest extends Context.Service<
 	WorkerRequest,
 	R.CloudflareRequest & { readonly deploymentId: string }
 >()("@bjornpagen/grizzle-edge/mount/WorkerRequest") {}
 
+/** The connection string a request reaches the Worker's pooler with. */
+const poolerConnection = <Env>(pooler: WorkerPooler<Env>, env: Env): string => {
+	switch (pooler.tag) {
+		case "Hyperdrive":
+			return pooler.binding(env).connectionString
+		case "Pooled":
+			return pooler.connectionString(env)
+	}
+}
+
 /**
- * A Worker over one login's module: its Hyperdrive binding reaches that login alone (and serves no SQL tool's psql
- * login), so a Worker mounts one module; more throws, as an SQL tool does.
+ * A Worker over one login's module: its pooler reaches that login alone (and serves no SQL tool's psql login), so a
+ * Worker mounts one module; more throws, as an SQL tool does.
  */
 const workers = <Env, L extends string>(
 	module: Endpoints<L, Query<L>>,
@@ -252,11 +294,11 @@ const workers = <Env, L extends string>(
 	host: WorkersHost<Env>
 ): Worker<Env> => {
 	if (more > 0) {
-		throw new Error("grizzle-edge: a Worker mounts one login's module (its Hyperdrive binding's)")
+		throw new Error("grizzle-edge: a Worker mounts one login's module (its pooler's)")
 	}
 	if (Arr.some(module.mcp, (mcp) => mcp.sqlTools.length > 0)) {
 		throw new Error(
-			"grizzle-edge: a Worker serves no SQL tool (Hyperdrive reaches the module's one login)"
+			"grizzle-edge: a Worker serves no SQL tool (its pooler reaches the module's one login)"
 		)
 	}
 	const sla = Duration.millis(module.login.slaMillis)
@@ -283,9 +325,10 @@ const workers = <Env, L extends string>(
 	return {
 		fetch: (request, env, context) => {
 			const deployment = host.deployment(env)
+			const pooler = host.pooler
 			const workerRequest = {
-				connectionString: host.hyperdrive(env).connectionString,
-				pooler: "Hyperdrive" as const,
+				connectionString: poolerConnection(pooler, env),
+				pooler: pooler.tag,
 				waitUntil: (promise: Promise<unknown>) => context.waitUntil(promise),
 				deploymentId: deployment
 			}
@@ -294,8 +337,8 @@ const workers = <Env, L extends string>(
 				R.noSqlTools,
 				Layer.succeed(WorkerRequest, workerRequest)
 			)
-			if (new URL(request.url).pathname === probePath) {
-				if (!deployAdmitted(request, host.deployToken(env))) {
+			if (pooler.tag === "Hyperdrive" && new URL(request.url).pathname === probePath) {
+				if (!deployAdmitted(request, pooler.deployToken(env))) {
 					return Promise.resolve(webResponse(probeRefused))
 				}
 				const probed = answerProbe(request, module.login.name).pipe(
@@ -401,6 +444,43 @@ const longLived = <Env, Ls extends readonly [string, ...Array<string>]>(
 	}
 }
 
+/**
+ * A mount's MCP endpoints as the handler takes them: their protected resources and their apps' settings, none of
+ * either where the mount serves no MCP endpoint. A mount whose statement its modules contradict throws: `Unserved`
+ * over a module that lists an MCP endpoint, or `Served` over modules that list none.
+ */
+const doorOf = <S>(
+	door: McpDoor,
+	modules: ReadonlyArray<Endpoints<string, S>>,
+	authorizationServer: string
+): { readonly resources: McpResources; readonly settings: { readonly [name: string]: string } } => {
+	const listed = Arr.dedupe(
+		Arr.map(
+			Arr.flatMap(modules, (module) => module.mcp),
+			(mcp) => mcp.name
+		)
+	)
+	switch (door.tag) {
+		case "Unserved": {
+			if (listed.length > 0) {
+				throw new Error(
+					`grizzle-edge: the mount serves no MCP endpoint, and its modules list ${Arr.join(listed, ", ")}`
+				)
+			}
+			return { resources: { authorizationServer, endpoints: {} }, settings: {} }
+		}
+		case "Served": {
+			if (listed.length === 0) {
+				throw new Error("grizzle-edge: the mount serves MCP endpoints, and its modules list none")
+			}
+			return {
+				resources: { authorizationServer, endpoints: door.resources },
+				settings: door.settings
+			}
+		}
+	}
+}
+
 /** Each host by its kind. */
 export interface Hosts<Env> {
 	readonly workers: WorkersHost<Env>
@@ -445,10 +525,9 @@ const sqlToolsServed = <S>(
  * (host.ts handlerOf). The MCP endpoints of one name, of every module, are served as one MCP endpoint at one protected
  * resource (metis's one staff door): each tool runs as its own principal on its own login's session, and a caller is
  * answered only what its claims admit (mcp.ts).
- * `mcpResources` declares, by MCP endpoint name, each one's protected resource: its URI whole, the one Clerk issues
- * grants for (RFC 8707), at whose path the endpoint is reached and beside which its metadata is answered
- * (`/.well-known/oauth-protected-resource` and the path, RFC 9728 §3.1), and the scopes every grant must hold; the
- * Clerk instance is their authorization server. Every MCP endpoint declares one, and a declaration naming none throws.
+ * `mcp` states the mount's MCP endpoints (McpDoor): `Unserved` where no module lists one, and a module that lists one
+ * throws; `Served` with every MCP endpoint's protected resource and its apps' settings, and modules that list none, an
+ * MCP endpoint that declares no resource, a declaration naming none or a setting no app names throws.
  */
 export const mount = <
 	Env,
@@ -457,8 +536,7 @@ export const mount = <
 >(options: {
 	readonly modules: Modules<Ls>
 	readonly clerk: ClerkConfig<Env>
-	readonly mcpResources: { readonly [mcp: string]: ResourceDeclaration }
-	readonly mcpSettings: { readonly [name: string]: string }
+	readonly mcp: McpDoor
 	readonly kind: K
 	readonly host: Hosts<Env>[K]
 }): MountedBy<Env>[K] => {
@@ -466,11 +544,8 @@ export const mount = <
 		backendConfig(options.clerk.apiUrl, options.clerk.organizations),
 		(fault) => new Error(`grizzle-edge: the Clerk configuration: ${fault}`)
 	)
-	const resources: McpResources = {
-		authorizationServer: options.clerk.issuer,
-		endpoints: options.mcpResources
-	}
-	const { clerk, mcpSettings } = options
+	const { clerk } = options
+	const { resources, settings: mcpSettings } = doorOf(options.mcp, options.modules, clerk.issuer)
 	const [first, ...rest] = options.modules
 	const mounters: { readonly [H in keyof Hosts<Env>]: (host: Hosts<Env>[H]) => MountedBy<Env>[H] } =
 		{

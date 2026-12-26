@@ -50,7 +50,7 @@ import type { RequestRefused } from "#edge/errors.ts"
 import type { Endpoints } from "#edge/generated.ts"
 import { handlerOf, providing } from "#edge/host.ts"
 import { kept } from "#edge/kept.ts"
-import { type Admits, callerPrincipal, mount, type Mounted } from "#edge/mount.ts"
+import { type Admits, callerPrincipal, type McpDoor, mount, type Mounted } from "#edge/mount.ts"
 import { listen } from "#edge/node.ts"
 import type { McpResources, ResourceDeclaration } from "#edge/oauth/resource.ts"
 import { serveOracle } from "#edge/oracle.ts"
@@ -1830,10 +1830,72 @@ const unreachable = {
 	credential: { tag: "Peer" }
 } as const
 
+/**
+ * What a mount verifies a Clerk session with, and a caller it admits: the test instance's Clerk configuration, the
+ * `env` its key is read off, an active session's token signed by the instance's current key, and that session's GET
+ * of a path (`get`).
+ */
+export const mountCaller = Effect.gen(function* () {
+	const k = yield* keys
+	const token = yield* sessionToken(activeSession, k.current)
+	return {
+		clerk: {
+			issuer,
+			jwtKey: (e: Env) => e.CLERK_JWT_KEY,
+			authorizedParties: [appOrigin],
+			tokenLifetimeSeconds: farFuture,
+			apiUrl: clerkApi.apiUrl,
+			secretKey: () => clerkApi.secretKey,
+			organizations: []
+		} as const,
+		env: envOf(k),
+		token,
+		get: (path: string): Request => {
+			const [name, value] = bearer(token)
+			return new Request(at(path), { headers: [[name, value]] })
+		}
+	}
+})
+
+/**
+ * Whether a Worker's mount throws, of a module that lists an MCP endpoint or none (`lists`), stating its MCP endpoints
+ * served or not (`served`). A `Served` statement carries exactly what the module's MCP endpoints need: its resource
+ * and its settings where the module lists one, and neither where it lists none, so the statement's disagreement with
+ * the module is each case's one reason to throw.
+ */
+export const doorRefused = (lists: boolean, served: boolean): Effect.Effect<boolean> =>
+	Effect.map(mountCaller, ({ clerk }) => {
+		const stated: McpDoor = lists
+			? { tag: "Served", resources: { qti: qtiDeclared }, settings: mcpSettings }
+			: { tag: "Served", resources: {}, settings: {} }
+		try {
+			mount({
+				modules: [lists ? runtimeEndpoints : { ...runtimeEndpoints, mcp: [] }],
+				clerk,
+				mcp: served ? stated : { tag: "Unserved" },
+				kind: "workers",
+				host: {
+					pooler: { tag: "Pooled", connectionString: () => unreachableString },
+					deployment: () => "test"
+				}
+			})
+			return false
+		} catch {
+			return true
+		}
+	})
+
 /** A request to a mounted host, and the status it must answer. */
 interface HostCase {
 	readonly name: string
-	readonly host: "workers" | "node" | "node over HTTP" | "vercel" | "workers' cache probe"
+	readonly host:
+		| "workers"
+		| "workers over a pooler that caches nothing"
+		| "node"
+		| "node over HTTP"
+		| "vercel"
+		| "workers' cache probe"
+		| "the cache probe's path of a Worker over a pooler that caches nothing"
 	readonly token: "valid" | "none" | "another"
 	readonly status: number
 }
@@ -1842,15 +1904,30 @@ interface HostCase {
 const deployToken = "deploy-token-of-the-test"
 
 export const hostCases: ReadonlyArray<HostCase> = [
-	...Arr.flatMap(["workers", "node", "node over HTTP", "vercel"] as const, (host) => [
-		{ name: `${host}: no token`, host, token: "none" as const, status: 401 },
-		{
-			name: `${host}: a valid session, the database unreachable`,
-			host,
-			token: "valid" as const,
-			status: 503
-		}
-	]),
+	...Arr.flatMap(
+		[
+			"workers",
+			"workers over a pooler that caches nothing",
+			"node",
+			"node over HTTP",
+			"vercel"
+		] as const,
+		(host) => [
+			{ name: `${host}: no token`, host, token: "none" as const, status: 401 },
+			{
+				name: `${host}: a valid session, the database unreachable`,
+				host,
+				token: "valid" as const,
+				status: 503
+			}
+		]
+	),
+	{
+		name: "the cache probe's path of a Worker over a pooler that caches nothing, with the deploy token: no route",
+		host: "the cache probe's path of a Worker over a pooler that caches nothing",
+		token: "valid",
+		status: 404
+	},
 	{
 		name: "the cache probe without the deploy token",
 		host: "workers' cache probe",
@@ -1878,20 +1955,11 @@ export const hostCases: ReadonlyArray<HostCase> = [
 export const hostAnswer = (c: HostCase): Effect.Effect<{ readonly status: number }> =>
 	Effect.scoped(
 		Effect.gen(function* () {
-			const k = yield* keys
-			const env = envOf(k)
-			const clerk = {
-				issuer,
-				jwtKey: (e: Env) => e.CLERK_JWT_KEY,
-				authorizedParties: [appOrigin],
-				tokenLifetimeSeconds: farFuture,
-				apiUrl: clerkApi.apiUrl,
-				secretKey: () => clerkApi.secretKey,
-				organizations: []
-			} as const
-			const token = yield* sessionToken(activeSession, k.current)
-			const credential =
-				c.host === "workers' cache probe" ? (c.token === "valid" ? deployToken : "nope") : token
+			const { clerk, env, token } = yield* mountCaller
+			const probed =
+				c.host === "workers' cache probe" ||
+				c.host === "the cache probe's path of a Worker over a pooler that caches nothing"
+			const credential = probed ? (c.token === "valid" ? deployToken : "nope") : token
 			const headers: Record<string, string> =
 				c.token === "none" ? {} : { authorization: `Bearer ${credential}` }
 			const request = (origin: string) =>
@@ -1904,26 +1972,33 @@ export const hostAnswer = (c: HostCase): Effect.Effect<{ readonly status: number
 				Effect.acquireRelease(Effect.succeed(mounted), (s) => Effect.promise(() => s.dispose()))
 			switch (c.host) {
 				case "workers":
-				case "workers' cache probe": {
+				case "workers over a pooler that caches nothing":
+				case "workers' cache probe":
+				case "the cache probe's path of a Worker over a pooler that caches nothing": {
 					const mounted = mount({
 						modules: [runtimeEndpoints],
 						clerk,
-						mcpResources: { qti: qtiDeclared },
-						mcpSettings,
+						mcp: { tag: "Served", resources: { qti: qtiDeclared }, settings: mcpSettings },
 						kind: "workers",
 						host: {
-							hyperdrive: () => ({ connectionString: unreachableString }),
-							deployment: () => "test",
-							deployToken: () => deployToken
+							pooler:
+								c.host === "workers over a pooler that caches nothing" ||
+								c.host === "the cache probe's path of a Worker over a pooler that caches nothing"
+									? { tag: "Pooled", connectionString: () => unreachableString }
+									: {
+											tag: "Hyperdrive",
+											binding: () => ({ connectionString: unreachableString }),
+											deployToken: () => deployToken
+										},
+							deployment: () => "test"
 						}
 					})
-					const sent =
-						c.host === "workers"
-							? request("https://edge.example")
-							: new Request("https://edge.example/.well-known/grizzle/cache-probe", {
-									method: "POST",
-									headers
-								})
+					const sent = probed
+						? new Request("https://edge.example/.well-known/grizzle/cache-probe", {
+								method: "POST",
+								headers
+							})
+						: request("https://edge.example")
 					const response = yield* Effect.promise(() =>
 						mounted.fetch(sent, env, { waitUntil: () => undefined })
 					)
@@ -1934,8 +2009,7 @@ export const hostAnswer = (c: HostCase): Effect.Effect<{ readonly status: number
 					const node = mount({
 						modules: [runtimeEndpoints],
 						clerk,
-						mcpResources: { qti: qtiDeclared },
-						mcpSettings,
+						mcp: { tag: "Served", resources: { qti: qtiDeclared }, settings: mcpSettings },
 						kind: "node",
 						host: { env, ...unreachable, deploymentId: "test", sqlTools: [] }
 					})
@@ -1957,8 +2031,7 @@ export const hostAnswer = (c: HostCase): Effect.Effect<{ readonly status: number
 					const vercel = mount({
 						modules: [runtimeEndpoints],
 						clerk,
-						mcpResources: { qti: qtiDeclared },
-						mcpSettings,
+						mcp: { tag: "Served", resources: { qti: qtiDeclared }, settings: mcpSettings },
 						kind: "vercel",
 						host: {
 							env,

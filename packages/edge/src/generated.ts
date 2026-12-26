@@ -85,7 +85,7 @@ export interface PreparedCall<S> {
 }
 
 /**
- * An MCP endpoint: its name (where it is reached is the protected resource its mount declares for it, mount.ts mcpResources), its description, what its MCP Apps views may call (`reads`:
+ * An MCP endpoint: its name (where it is reached is the protected resource its mount declares for it, mount.ts McpDoor), its description, what its MCP Apps views may call (`reads`:
  * only tools whose programs read, which the engine's Check.Access proves and the edge refuses otherwise at mount;
  * `readsAndWrites`: any of its tools), the most bytes one JSON-RPC request to it may hold (its tools' largest input
  * bound and the envelope's, which the engine sums), its tools and its resources (a text, or an MCP Apps view a tool renders with). Every
@@ -222,7 +222,7 @@ export interface McpCsp {
 
 /**
  * One source of a CSP list: an origin as the schema wrote it (`https://<dns host>`, no address, path or port), or a
- * setting the mount binds at deploy (`mcpSettings`), an origin fixed per deployment, such as a signed media host.
+ * setting the mount binds at deploy (mount.ts McpDoor's `settings`), an origin fixed per deployment, such as a signed media host.
  */
 export type CspSource =
 	| { readonly kind: "origin"; readonly origin: string }

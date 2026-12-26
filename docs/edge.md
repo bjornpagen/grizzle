@@ -3,40 +3,63 @@
 `@bjornpagen/grizzle-edge` (`packages/edge`) serves a generated module's endpoints from a Worker: every HTTP endpoint
 and MCP endpoint the engine emitted (Grizzle.Emit.Endpoints, each only with its access proofs), each caller a verified
 Clerk session whose typed claims become the program's claims parameters, each call run by grizzle's runtime
-(`packages/run`, docs/generated-module.md) over node-postgres through Hyperdrive. The edge holds no compiler logic and
-serves nothing the module does not list.
+(`packages/run`, docs/generated-module.md) over node-postgres through the Worker's transaction pooler. The edge holds
+no compiler logic and serves nothing the module does not list.
 
 ## Mounting
 
 ```ts
 // src/worker.ts
 import { mount } from "@bjornpagen/grizzle-edge"
-import { endpoints } from "./qti.schema.g.js"
+import { webEndpoints } from "./qti.schema.g.js"
 
-export default mount(endpoints, {
+export default mount({
+  modules: [webEndpoints],
   clerk: {
     issuer: "https://clerk.example.com",
     jwtKey: (env: Env) => env.CLERK_JWT_KEY,
     authorizedParties: ["https://app.example.com"],
     tokenLifetimeSeconds: 60,
+    apiUrl: "https://api.clerk.com",
+    secretKey: (env: Env) => env.CLERK_SECRET_KEY,
+    organizations: [],
+  },
+  mcp: {
+    tag: "Served",
+    resources: { qti: { uri: "https://api.example.com/mcp/qti", scopes: ["profile"] } },
+    settings: { MEDIA_ORIGIN: "https://media.example.com" },
   },
   kind: "workers",
   host: {
-    hyperdrive: (env: Env) => env.HYPERDRIVE,
+    pooler: {
+      tag: "Hyperdrive",
+      binding: (env: Env) => env.HYPERDRIVE,
+      deployToken: (env: Env) => env.GRIZZLE_DEPLOY_TOKEN,
+    },
     deployment: (env: Env) => env.CF_VERSION_METADATA.id,
-    deployToken: (env: Env) => env.GRIZZLE_DEPLOY_TOKEN,
   },
-  mcpSettings: { MEDIA_ORIGIN: "https://media.example.com" },
 })
 ```
 
-`jwtKey`, `hyperdrive` and `deployment` read the Worker's bindings off its `env` per request, typed against its
-`Env`. `tokenLifetimeSeconds` is the instance's "Token lifetime" setting (60 by default); `deployment` is the version
-metadata binding's id, which the runtime's binding lease stores. Every call runs within the login's SLA
-(`R.Deadline`), its database service `R.CloudflareDb`: the isolate's part made on its first request, the request's
-part (a `pg.Client` over Hyperdrive, released with the request, background work by `ctx.waitUntil`) for the request
-alone. A load (COPY) or a watch is no endpoint's on Workers: an endpoints module for a Worker needs `QueryDb | Deadline`
-alone.
+`modules` is one generated module's `<login>Endpoints` export per login the host serves (a Worker serves one).
+`jwtKey`, `secretKey`, the pooler's members and `deployment` read the Worker's bindings off its `env` per request,
+typed against its `Env`. `tokenLifetimeSeconds` is the instance's "Token lifetime" setting (60 by default);
+`deployment` is the version metadata binding's id, which the runtime's binding lease stores. Every call runs within
+the login's SLA (`R.Deadline`), its database service `R.CloudflareDb`: the isolate's part made on its first request,
+the request's part (a `pg.Client` over the Worker's pooler, released with the request, background work by
+`ctx.waitUntil`) for the request alone. A load (COPY) or a watch is no endpoint's on Workers: an endpoints module for
+a Worker needs `QueryDb | Deadline` alone.
+
+`mcp` states the MCP endpoints the mount serves, one of two:
+
+| `mcp` | Carries | Mounts over |
+|---|---|---|
+| `{ tag: "Unserved" }` | nothing | modules that list no MCP endpoint |
+| `{ tag: "Served", resources, settings }` | each MCP endpoint's protected resource by the endpoint's name (its URI, whole, and the scopes every grant must hold), and each setting its apps' content security policies name, bound to its origin for this deployment | modules that list at least one MCP endpoint |
+
+A mount whose statement its modules contradict throws when the Worker's module is evaluated, so it never deploys:
+`Unserved` over a module that lists an MCP endpoint, and `Served` over modules that list none. A mount of modules
+with no MCP endpoint therefore states `Unserved` and nothing else, never an empty dictionary standing for none.
 
 ```jsonc
 // wrangler.jsonc
@@ -49,7 +72,9 @@ alone.
 ```
 
 `wrangler secret put CLERK_JWT_KEY` holds the instance's PEM public key (Clerk Dashboard, API keys, "JWKS Public
-Key"); while Clerk rotates, put both keys' PEM blocks in it, one after the other.
+Key"); while Clerk rotates, put both keys' PEM blocks in it, one after the other. `wrangler secret put
+CLERK_SECRET_KEY` holds the instance's secret key, by which an MCP endpoint's grants are verified and callers
+attested.
 
 ### Hosts
 
@@ -57,7 +82,7 @@ One `mount`, three hosts, the same module and Clerk configuration; `kind` picks 
 
 | `kind` | `host` | Answers | Database service |
 |---|---|---|---|
-| `workers` | `hyperdrive(env)`, `deployment(env)` | `{ fetch(request, env, ctx) }`, the Worker's export | `R.CloudflareDb`: a `pg.Client` per request over Hyperdrive |
+| `workers` | `pooler` (below), `deployment(env)` | `{ fetch(request, env, ctx) }`, the Worker's export | `R.CloudflareDb`: a `pg.Client` per request over the Worker's pooler |
 | `node` | `env`, `reach`, `credential`, `deploymentId`, `sqlTools` | `{ fetch(request), dispose() }`; serve `fetch` with the Node entry's `listen` | `R.NodeDb` on a `LongLived` host |
 | `vercel` | `env`, `reach`, `credential`, `deploymentId`, `sqlTools`, `waitUntil` (from `@vercel/functions`) | `{ fetch(request), dispose() }`; export `fetch` as the route's `POST` | `R.NodeDb` on a `Freezable` host |
 
@@ -70,19 +95,37 @@ extend, so a Worker that imported the listener would not start (packages/edge/te
 
 No host keeps a session past its call: each call leases one from the login's connection limit, one budget every
 instance of every deployment draws from (packages/run/src/lessor.ts), so a frozen Vercel instance holds none and no
-host states a share of the login's connections; every call runs within the login's SLA. A reach may go through a
-transaction pooler (`endpoint: { tag: "TransactionPooler" }`, PgBouncer at PlanetScale's port 6432), which keeps
-server sessions and their prepared statements warm across instances; an SQL tool's reach is the server itself.
+host states a share of the login's connections; every call runs within the login's SLA. A long-lived host's reach
+(`node`, `vercel`) is the server itself: its socket, the server over TLS, or the gate (`R.Reach`), never a transaction
+pooler, and so is an SQL tool's. A Worker alone reaches PostgreSQL through a transaction pooler, the one its host
+states.
 
 ```ts
 // app/api/[...grizzle]/route.ts (Vercel)
 import { waitUntil } from "@vercel/functions"
-const mounted = mount(endpoints, { clerk, kind: "vercel",
+const mounted = mount({ modules: [webEndpoints], clerk, mcp, kind: "vercel",
   host: { env: process.env, reach, credential, deploymentId: process.env.VERCEL_DEPLOYMENT_ID, sqlTools: [], waitUntil } })
 export const POST = mounted.fetch
 ```
 
-### Hyperdrive
+### A Worker's pooler
+
+A Worker's `host.pooler` states the transaction pooler between it and PostgreSQL (the runtime's `R.CloudflarePooler`),
+each with what it alone needs, read off the Worker's `env` per request:
+
+| `pooler` | Carries | Cold isolate | Probe route |
+|---|---|---|---|
+| `{ tag: "Hyperdrive", binding, deployToken }` | the Hyperdrive binding and the Worker's deploy token (a secret) | proves the binding caches nothing (the cache probe) before its first call | `POST /.well-known/grizzle/cache-probe`, admitted by the deploy token |
+| `{ tag: "Pooled", connectionString }` | the pooler's connection string (a secret) | runs no probe | none: the path is no route (404) |
+
+`Pooled` is a transaction pooler that caches no read, reached directly: PgBouncer, as at PlanetScale's port 6432. It
+has no cache to prove empty, so a cold isolate's first call costs its handshake, its lease and the call, with no probe
+statement and no row lock on the installation's probe row (packages/edge/test/pg/pooler.test.ts), and the Worker
+holds no deploy token and no Hyperdrive binding. The edge takes the statement as given: a deployment that states
+`Pooled` for a pooler that caches reads is never refused, since the cache probe is the one proof that a pooler caches
+nothing and `Hyperdrive` alone runs it.
+
+Over Hyperdrive:
 
 - **Caching disabled, always.** Hyperdrive caches read results for `max_age` (60 s by default) and does not invalidate
   them when the application writes [hd-cache]; a read after a write could answer the state before it, and the fence
@@ -90,7 +133,7 @@ export const POST = mounted.fetch
   update <id> --caching-disabled`). `checkHyperdrive` (`@bjornpagen/grizzle-edge/deploy`) refuses a deployment whose
   configuration caches, or connects as another role than the module's login, reading the configuration from the
   Cloudflare API [cf-api], then calls the deployed Worker's cache probe: `POST /.well-known/grizzle/cache-probe` with the
-  Worker's deploy token (`host.deployToken`, a secret), which runs `R.probeCache` (read, bump, read in one pipeline)
+  Worker's deploy token (the pooler's `deployToken`, a secret), which runs `R.probeCache` (read, bump, read in one pipeline)
   and answers 204 only when the second read sees the bump; the runtime's Cloudflare layer runs the same probe once per
   isolate (docs/generated-module.md 7).
 - **Transaction-mode pooling.** Hyperdrive pools in transaction mode, resets session state between transactions,
@@ -99,10 +142,10 @@ export const POST = mounted.fetch
   transaction.
 - **A client per request.** A Worker may not use an I/O object of one request in another [hd-trouble]; Cloudflare's
   node-postgres guide creates a `Client` per request, cheap since Hyperdrive holds the pool [hd-pg]. The edge builds
-  each request's database service from the binding (the runtime's `CloudflareDb.layer`) and closes it before the answer
-  is written. node-postgres 8.16.3 or newer, with `nodejs_compat` [hd-pg]; the catalog pins `pg >= 8.23.1`.
-- **What a Worker cannot run.** Hyperdrive serves no COPY and no replication, so a load or a watch is no endpoint's on
-  Cloudflare: an endpoint's program is `R.ProgramOf<"QueryCap">` (a read, a page or a write), and a module naming
+  each request's database service from the pooler's connection string (the runtime's `R.CloudflareDb`) and closes it
+  before the answer is written. node-postgres 8.16.3 or newer, with `nodejs_compat` [hd-pg]; the catalog pins `pg >= 8.23.1`.
+- **What a Worker cannot run.** Hyperdrive serves no COPY and no replication, and a Worker's database service is
+  `QueryDb` alone over either pooler, so a load or a watch is no endpoint's on Cloudflare: an endpoint's program is `R.ProgramOf<"QueryCap">` (a read, a page or a write), and a module naming
   another does not typecheck. Live reads on Workers wait on the Durable Object broker (DESIGN-FINAL).
 
 ### Clerk
@@ -191,7 +234,7 @@ streams progress). It speaks MCP 2026-07-28 statelessly and, for plain tool call
   `text/html;profile=mcp-app`, an HTML5 document) whose `_meta.ui` states its CSP (connect, resource, frame and
   base-URI domains, its empty lists left out), the permissions it asks and its border (`prefersBorder`, left out
   where the host decides). A CSP source is an origin as written (`https://` and a DNS host, no address, path or port)
-  or a setting `mount`'s `mcpSettings` binds at deploy (a media host fixed per deployment); a setting left unbound,
+  or a setting `mount`'s `mcp.settings` binds at deploy (a media host fixed per deployment); a setting left unbound,
   bound to no origin, or bound where no app names it throws at mount, as do an app that is no HTML5 document and a
   tool rendering an app its MCP endpoint lacks;
 - a write's tool may ask a person to confirm each call (`confirm: { kind: "elicit", message, fields }`): over

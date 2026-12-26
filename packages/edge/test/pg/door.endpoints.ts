@@ -3,13 +3,14 @@
  * engine emits (generated.ts, Grizzle.Emit.Http/Mcp): login `l_door_a`, role `a`, and login `l_door_b`, role `b`, each
  * one read, `whoA` and `whoB`, answering the session's PostgreSQL login (`session_user`) and the role its prologue set
  * (`current_user`), each a tool of MCP endpoint `staff`. Mounted together they are metis's one door over several logins
- * (G1): a call of `whoA` must answer `l_door_a`, `r_door_a`, whatever else the mount serves.
+ * (G1): a call of `whoA` must answer `l_door_a`, `r_door_a`, whatever else the mount serves. `doorWorker` is login
+ * `l_door_a`'s module as a Worker mounts it: the same read at one HTTP endpoint, `GET /who`, and no MCP endpoint.
  */
 
 import * as R from "@bjornpagen/grizzle-run"
 import { isObject, type Json, jsonObject, writeJson } from "@bjornpagen/grizzle-text/json"
 import { authorize, type Query } from "#edge/authorize.ts"
-import type { Endpoints, McpEndpoint, ToolCall } from "#edge/generated.ts"
+import type { Endpoints, HttpEndpoint, McpEndpoint, ToolCall } from "#edge/generated.ts"
 
 const statement = (
 	name: string,
@@ -253,4 +254,47 @@ export const doorB: Endpoints<"l_door_b", Query<"l_door_b">> = {
 	login: loginOf("l_door_b", { b: roleB }),
 	http: [],
 	mcp: [toolPart(roleB, "whoB")]
+}
+
+/**
+ * Login A's role as a Clerk session token alone states it: its claims the token's `sub`, its one program open.
+ */
+const roleOfSession: R.Role<"l_door_a", "a", { readonly sub: string }> = {
+	login: "l_door_a",
+	name: "a",
+	dbRole: "r_door_a",
+	admission: { tag: "AllOpen", open: ["whoA"] },
+	json: (claims) => writeJson(jsonObject([["sub", claims.sub]])),
+	claims: (payload) => {
+		const token = payload.members.get("token")
+		const sub = token !== undefined && isObject(token) ? token.members.get("sub") : undefined
+		return typeof sub === "string"
+			? { tag: "Encoded", value: { sub } }
+			: { tag: "InputRefused", fault: { path: ["token"], fault: "states no sub" } }
+	}
+}
+
+/** Login A's read at `GET /who`: an HTTP endpoint, its caller a Clerk session. */
+const whoEndpoint: HttpEndpoint<Query<"l_door_a">> = {
+	role: "a",
+	program: { tag: "Read", name: "whoA", roles: ["a"] },
+	inputSchema: anyObject,
+	outputSchema: anyObject,
+	maxBodyBytes: 256,
+	authorize: authorize.read(
+		whoRead("l_door_a", "a", "whoA"),
+		roleOfSession,
+		() => ({ tag: "Encoded", value: {} }),
+		whoJson
+	),
+	method: "GET",
+	path: "/who",
+	segments: [{ kind: "literal", text: "who" }]
+}
+
+/** Login A's module as a Worker mounts it: one HTTP endpoint, no MCP endpoint. */
+export const doorWorker: Endpoints<"l_door_a", Query<"l_door_a">> = {
+	login: loginOf("l_door_a", { a: roleOfSession }),
+	http: [whoEndpoint],
+	mcp: []
 }

@@ -804,7 +804,7 @@ export const builderOf = (layer: g.Layer<string>) => {
 		/**
 		 * metis packages/blueprint/src (its one module) line 108: the Blueprint Builder's one MCP endpoint, its tools the
 		 * builder's programs, its views reading only. Its protected resource (https://alphatest.alpha.school/m/mcp,
-		 * granted `profile` only) is the mount's (packages/edge mcpResources), not the description's.
+		 * granted `profile` only) is the mount's (packages/edge McpDoor), not the description's.
 		 */
 		blueprint: g.mcp(
 			"blueprint",
