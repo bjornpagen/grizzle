@@ -1055,10 +1055,10 @@ countedOwnerChecks (MkPlannedReads rs _ ws) =
       ++ (if length (filter (isInfixOf "INSERT INTO") sts) == 2 then [] else ["refresh plans " ++ show (length sts) ++ " statements: " ++ show sts]))
   ++ (case filter (\rg => rg.name == "cohortOf") rs of
         [rg] => concatMap (\(part, what) => if isInfixOf part rg.sql then [] else ["cohortOf " ++ what ++ ": " ++ rg.sql])
-                  [ ("WITH q__2(c__0, c__1, c__2, c__3, c__4) AS MATERIALIZED (SELECT", "does not lay CourseCohort's body as a statement fence")
+                  [ ("WITH q__1 AS MATERIALIZED (SELECT", "does not lay CourseCohort's body as a statement fence")
                   , ("WHERE g__0.\"cohort\" = $1 AND g__0.\"course\" = $2 GROUP BY g__0.\"cohort\", g__0.\"course\")", "does not group the one keyed cohort inside its fence")
-                  , (" FROM q__2 AS q__2 WHERE q__2.c__0 = $1 AND q__2.c__1 = $2", "does not read the fence by its columns") ]
-                ++ (if isInfixOf "INDEX_SCAN(g__0@q__2 \"Analytics\".\"CourseCohortMember__pkey\")" rg.advice then []
+                  , (" FROM q__1 AS g__2 WHERE g__2.\"cohort\" = $1 AND g__2.\"course\" = $2", "does not read the fence by its columns") ]
+                ++ (if isInfixOf "INDEX_SCAN(g__0@q__1 \"Analytics\".\"CourseCohortMember__pkey\")" rg.advice then []
                     else ["cohortOf does not seek its members by their key inside the fence: " ++ rg.advice])
         _ => ["cohortOf is not planned once: " ++ show (map (.name) rs)])
 
@@ -1604,15 +1604,15 @@ letFencedChecks : Planned -> List String
 letFencedChecks (MkPlannedReads _ _ ws) = case filter (\(n, _) => isSuffixOf "SweepsSpendAttempt" n) ws of
   [(_, sts)] => case filter (\s => isPrefixOf "split " s && isInfixOf "AS MATERIALIZED" s) sts of
     [s] => concatMap (\(part, what) => if isInfixOf part s then [] else ["SweepsSpendAttempt " ++ what ++ ": " ++ s])
-             [ ("WITH q__7(c__0, c__1, c__2) AS MATERIALIZED (SELECT g__0.\"root\" AS \"root\", count(*) AS \"spent\", g__0.\"task\" AS \"task\" FROM \"Jobs\".\"SweepsAttemptEnd\" AS g__0 JOIN \"Jobs\".\"SweepsRequeue\" AS g__1", "does not lay SweepsSpent's group as a statement fence")
-             , ("JOIN (\"Jobs\".\"SweepsTask\" AS g__3 JOIN q__7 AS q__7 ON true)", "does not read the fence in its binding region")
-             , ("NOT EXISTS (SELECT 1 FROM (SELECT 1 FROM \"Jobs\".\"SweepsRequeue\" AS g__5 WHERE", "does not probe SweepsRequeue as a constant")
-             , ("NOT EXISTS (SELECT 1 FROM (SELECT 1 FROM \"Jobs\".\"SweepsResult\" AS g__6 WHERE", "does not probe SweepsResult as a constant")
-             , ("INDEX_SCAN(g__0@q__7 \"Jobs\".\"SweepsAttemptEnd__how__root__task__idx\")", "does not seek the group's input by its index")
-             , ("INDEX_SCAN(g__3@q__8 \"Jobs\".\"SweepsTask__pkey\")", "does not seek SweepsTask by its key")
-             , ("INDEX_SCAN(g__2@q__8 \"Jobs\".\"SweepsClaim__pkey\")", "does not seek SweepsClaim by its key")
-             , ("INDEX_ONLY_SCAN(g__5@q__5 \"Jobs\".\"SweepsRequeue__pkey\")", "does not seek its Requeue probe by its key")
-             , ("INDEX_ONLY_SCAN(g__6@q__6 \"Jobs\".\"SweepsResult__pkey\")", "does not seek its Result probe by its key") ]
+             [ ("WITH q__2 AS MATERIALIZED (SELECT g__0.\"root\" AS \"root\", count(*) AS \"spent\", g__0.\"task\" AS \"task\" FROM \"Jobs\".\"SweepsAttemptEnd\" AS g__0 JOIN \"Jobs\".\"SweepsRequeue\" AS g__1", "does not lay SweepsSpent's group as a statement fence")
+             , ("JOIN (\"Jobs\".\"SweepsTask\" AS g__4 JOIN q__2 AS g__5 ON true)", "does not read the fence in its binding region")
+             , ("NOT EXISTS (SELECT 1 FROM (SELECT 1 FROM \"Jobs\".\"SweepsRequeue\" AS g__6 WHERE", "does not probe SweepsRequeue as a constant")
+             , ("NOT EXISTS (SELECT 1 FROM (SELECT 1 FROM \"Jobs\".\"SweepsResult\" AS g__7 WHERE", "does not probe SweepsResult as a constant")
+             , ("INDEX_SCAN(g__0@q__2 \"Jobs\".\"SweepsAttemptEnd__how__root__task__idx\")", "does not seek the group's input by its index")
+             , ("INDEX_SCAN(g__4@q__8 \"Jobs\".\"SweepsTask__pkey\")", "does not seek SweepsTask by its key")
+             , ("INDEX_SCAN(g__3@q__8 \"Jobs\".\"SweepsClaim__pkey\")", "does not seek SweepsClaim by its key")
+             , ("INDEX_ONLY_SCAN(g__6@q__6 \"Jobs\".\"SweepsRequeue__pkey\")", "does not seek its Requeue probe by its key")
+             , ("INDEX_ONLY_SCAN(g__7@q__7 \"Jobs\".\"SweepsResult__pkey\")", "does not seek its Result probe by its key") ]
            ++ (if isInfixOf "\"Jobs\".\"SweepsSpent\"" s then ["SweepsSpendAttempt reads derived SweepsSpent's table: " ++ s] else [])
     _ => ["SweepsSpendAttempt lays no one statement fence: " ++ show sts]
   _ => ["SweepsSpendAttempt is not planned once: " ++ show (map fst ws)]
@@ -1623,8 +1623,8 @@ letFencedChecks (MkPlannedReads _ _ ws) = case filter (\(n, _) => isSuffixOf "Sw
 letTestedChecks : Planned -> List String
 letTestedChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "taggedItems") rs of
   [rg] => concatMap (\(part, what) => if isInfixOf part rg.sql then [] else ["taggedItems " ++ what ++ ": " ++ rg.sql])
-            [ ("WITH q__4(c__0) AS MATERIALIZED (SELECT DISTINCT g__0.\"tag\" AS \"tag\" FROM \"Web\".\"Tag\" AS g__0 WHERE g__0.\"tag\" = $1)", "does not lay the stated rows as a statement fence")
-            , ("WHERE EXISTS (SELECT 1 FROM q__4 AS q__4 WHERE q__4.c__0 = g__2.\"tag\")", "does not test the fence by its column") ]
+            [ ("WITH q__1 AS MATERIALIZED (SELECT DISTINCT g__0.\"tag\" AS \"tag\" FROM \"Web\".\"Tag\" AS g__0 WHERE g__0.\"tag\" = $1)", "does not lay the stated rows as a statement fence")
+            , ("WHERE EXISTS (SELECT 1 FROM q__1 AS g__4 WHERE g__4.\"tag\" = g__3.\"tag\")", "does not test the fence by its column") ]
   _ => ["taggedItems is not planned once: " ++ show (map (.name) rs)]
 
 -- The marks (fixtures/marked.desc, QTI's putAdvanced heads `g.cond(r.semijoin(..), ..)`, here keyed by the outer row:
@@ -1817,10 +1817,10 @@ selfJoinedPinChecks (MkPlannedReads _ _ ws) = case lookupAssoc "itemAnswer" ws o
 selfJoinedChecks : Planned -> List String
 selfJoinedChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "taggedItems") rs of
   [rg] => concatMap (\(part, what) => if isInfixOf part rg.sql then [] else ["taggedItems " ++ what ++ ": " ++ rg.sql])
-            [ ("WITH q__4(c__0) AS MATERIALIZED (SELECT g__0.\"tag\" AS \"tag\" FROM unnest($1) AS g__0(\"tag\")", "does not lay the stated rows as a statement fence")
-            , ("FROM \"Web\".\"Item\" AS g__1 WHERE EXISTS (SELECT 1 FROM \"Web\".\"Tag\" AS g__2 WHERE EXISTS (SELECT 1 FROM q__4 AS q__4 WHERE q__4.c__0 = g__2.\"tag\") AND g__2.\"item\" = g__1.\"id\")", "does not nest the fence's test inside Tag's") ]
+            [ ("WITH q__1 AS MATERIALIZED (SELECT g__0.\"tag\" AS \"tag\" FROM unnest($1) AS g__0(\"tag\")", "does not lay the stated rows as a statement fence")
+            , ("FROM \"Web\".\"Item\" AS g__2 WHERE EXISTS (SELECT 1 FROM \"Web\".\"Tag\" AS g__3 WHERE EXISTS (SELECT 1 FROM q__1 AS g__4 WHERE g__4.\"tag\" = g__3.\"tag\") AND g__3.\"item\" = g__2.\"id\")", "does not nest the fence's test inside Tag's") ]
           ++ concatMap (\it => if elem it rg.items then [] else ["taggedItems: its advice lacks " ++ it ++ ": " ++ rg.advice])
-               [ "INDEX_SCAN(g__1 \"Web\".\"Item__pkey\")", "INDEX_ONLY_SCAN(g__2 \"Web\".\"Tag__pkey\")", "SEMIJOIN_NON_UNIQUE((g__2 q__4))" ]
+               [ "INDEX_SCAN(g__2 \"Web\".\"Item__pkey\")", "INDEX_ONLY_SCAN(g__3 \"Web\".\"Tag__pkey\")", "SEMIJOIN_NON_UNIQUE((g__3 g__4))" ]
           ++ concatMap (\p => concatMap scanned p.scans) rg.plan
   _ => ["taggedItems is not planned once: " ++ show (map (.name) rs)]
   where
@@ -1849,10 +1849,10 @@ nestedAntiChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "pullR
           ++ (if occurrences "\"Checks\".\"Ran\" AS" rg.sql == 1 then [] else ["pullRefusedCounts reads Ran twice: " ++ rg.sql])
           ++ (if isInfixOf " GROUP BY " rg.sql then [] else ["pullRefusedCounts does not group: " ++ rg.sql])
           ++ concatMap (\it => if elem it rg.items then [] else ["pullRefusedCounts: its advice lacks " ++ it ++ ": " ++ rg.advice])
-               [ "JOIN_ORDER(g__1@q__6 g__0@q__6 g__2@q__6 g__3@q__6 g__4@q__6)"
-               , "INDEX_SCAN(g__2@q__6 \"Checks\".\"PullTest__pkey\")", "INDEX_ONLY_SCAN(g__3@q__6 \"Checks\".\"Ran__pkey\")"
-               , "INDEX_ONLY_SCAN(g__4@q__6 \"Checks\".\"Refusal__pkey\")", "SEMIJOIN_NON_UNIQUE(g__4@q__6)"
-               , "INDEX_SCAN(g__0@q__6 \"Checks\".\"Pull__pkey\")" ]
+               [ "JOIN_ORDER(g__1@q__5 g__0@q__5 g__2@q__5 g__3@q__5 g__4@q__5)"
+               , "INDEX_SCAN(g__2@q__5 \"Checks\".\"PullTest__pkey\")", "INDEX_ONLY_SCAN(g__3@q__5 \"Checks\".\"Ran__pkey\")"
+               , "INDEX_ONLY_SCAN(g__4@q__5 \"Checks\".\"Refusal__pkey\")", "SEMIJOIN_NON_UNIQUE(g__4@q__5)"
+               , "INDEX_SCAN(g__0@q__5 \"Checks\".\"Pull__pkey\")" ]
           ++ concatMap (\p => concatMap scanned p.scans) rg.plan
   _ => ["pullRefusedCounts is not planned once: " ++ show (map (.name) rs)]
   where
@@ -1887,19 +1887,19 @@ nestedAntiChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "pullR
 currentCountsChecks : Planned -> List String
 currentCountsChecks (MkPlannedReads rs names _) =
   one "currentPassCounts" ["q__15", "q__16"]
-      [ "SEQ_SCAN(g__0@q__18)"
-      , "INDEX_ONLY_SCAN(g__1@q__18 \"checks_core\".\"Ran__pkey\")", "INDEX_ONLY_SCAN(g__14@q__18 \"checks_core\".\"Refusal__pkey\")"
-      , "INDEX_SCAN(g__11@q__18 \"checks_core\".\"Pull__kind__store__source__idx\")"
+      [ "SEQ_SCAN(g__0@q__17)"
+      , "INDEX_ONLY_SCAN(g__1@q__17 \"checks_core\".\"Ran__pkey\")", "INDEX_ONLY_SCAN(g__14@q__17 \"checks_core\".\"Refusal__pkey\")"
+      , "INDEX_SCAN(g__11@q__17 \"checks_core\".\"Pull__kind__store__source__idx\")"
       , "JOIN_ORDER(g__6@q__16 (g__7@q__16 g__8@q__16) (g__9@q__16 g__10@q__16))"
       , "NO_GATHER(q__15@exists_1)", "NO_GATHER(q__16@exists_2)" ]
-  ++ keyedAt "currentPassCounts" "q__18" ["q__15", "q__18"] ["g__5@q__15", "g__2@q__15", "g__3@q__15"]
+  ++ keyedAt "currentPassCounts" "q__17" ["q__15", "q__17"] ["g__5@q__15", "g__2@q__15", "g__3@q__15"]
   ++ oneFanOut "currentPassCounts" ["q__15"]
   ++ one "currentRefusedCounts" ["q__16", "q__17", "q__18"]
-      [ "JOIN_ORDER(g__0@q__20 g__1@q__20 (g__14@q__20 g__15@q__20))", "SEQ_SCAN(g__0@q__20)"
-      , "INDEX_ONLY_SCAN(g__1@q__20 \"checks_core\".\"Ran__pkey\")", "INDEX_ONLY_SCAN(g__14@q__20 \"checks_core\".\"Ran__pkey\")"
-      , "INDEX_ONLY_SCAN(g__15@q__20 \"checks_core\".\"Refusal__pkey\")"
+      [ "JOIN_ORDER(g__0@q__19 g__1@q__19 (g__14@q__19 g__15@q__19))", "SEQ_SCAN(g__0@q__19)"
+      , "INDEX_ONLY_SCAN(g__1@q__19 \"checks_core\".\"Ran__pkey\")", "INDEX_ONLY_SCAN(g__14@q__19 \"checks_core\".\"Ran__pkey\")"
+      , "INDEX_ONLY_SCAN(g__15@q__19 \"checks_core\".\"Refusal__pkey\")"
       , "NO_GATHER(q__16@exists_1)", "NO_GATHER(q__17@exists_2)", "NO_GATHER(q__18@exists_3)" ]
-  ++ keyedAt "currentRefusedCounts" "q__20" ["q__16", "q__18"] ["g__5@q__16", "g__3@q__16", "g__4@q__16", "g__13@q__18", "g__11@q__18"]
+  ++ keyedAt "currentRefusedCounts" "q__19" ["q__16", "q__18"] ["g__5@q__16", "g__3@q__16", "g__4@q__16", "g__13@q__18", "g__11@q__18"]
   ++ oneFanOut "currentRefusedCounts" ["q__16", "q__18"]
   where
     -- the work law at `tested`: every term of each tested fence's work (Plan.Node.Work) counts in at most one size, so
@@ -2000,8 +2000,8 @@ ownRowControlChecks which (MkPlannedReads rs _ _) = case filter (\rg => rg.name 
 rejectProbeChecks : Planned -> List String
 rejectProbeChecks (MkPlannedReads rs _ _) = case filter (\rg => rg.name == "pullRefusedCounts") rs of
   [rg] => concatMap (\it => if elem it rg.items then [] else ["pullRefusedCounts: its advice lacks " ++ it ++ ": " ++ rg.advice])
-            [ "JOIN_ORDER(g__0@q__6 g__1@q__6 g__2@q__6 g__3@q__6 g__4@q__6)"
-            , "INDEX_SCAN(g__1@q__6 \"Checks\".\"PullDone__pkey\")", "NESTED_LOOP_PLAIN(g__1@q__6)" ]
+            [ "JOIN_ORDER(g__0@q__5 g__1@q__5 g__2@q__5 g__3@q__5 g__4@q__5)"
+            , "INDEX_SCAN(g__1@q__5 \"Checks\".\"PullDone__pkey\")", "NESTED_LOOP_PLAIN(g__1@q__5)" ]
   _ => ["pullRefusedCounts is not planned once: " ++ show (map (.name) rs)]
 
 -- The lmv schema's served reads and writes (la2-lmv-*.desc).

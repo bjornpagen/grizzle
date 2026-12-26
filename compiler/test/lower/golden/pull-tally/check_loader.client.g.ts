@@ -1091,7 +1091,7 @@ const sendRoute = <Req, Out, Err, Status extends SuccessStatus>(transport: Clien
 
 export const loginName: string = "l__CheckPulls__check_loader";
 
-export const contractId: string = "0b75efd38b2b37572d5acc0d2d73474f80ba3003400d41bdcb68be6df29953c8";
+export const contractId: string = "d1873c960fcb5420cecd7ef5d29801f339f98036b7a83c5ba1f90edff529a783";
 
 export interface closePull$Input {
 	readonly PullDone: ReadonlyArray<{ readonly refused: bigint; readonly source: bigint; readonly store: string; readonly tests: bigint }>;

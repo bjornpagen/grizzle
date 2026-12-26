@@ -1221,6 +1221,7 @@ mutual
       scanned (ArrayRows occ _) _ = one occ StatementRows RowsScan
       scanned (BuiltinRows occ _) _ = one occ StatementRows RowsScan
       scanned (ImportView occ rel v _) _ = one occ (Imported rel v) RowsScan
+      scanned (CteRel _ _ _) _ = Done []
 
   fenceOccurrences : {fv : Nat} -> (ixp : IndexPlan cs) -> Tele (FencePlan {r} ixp) fv -> Fin fv -> Outcome (List ((Occurrence {r}) ixp))
   fenceOccurrences {fv = Z} _ Lin f = absurd f

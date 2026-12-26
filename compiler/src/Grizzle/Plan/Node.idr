@@ -536,6 +536,10 @@ data RelSource : {0 r : Roster} -> (fv : Nat) -> Type where
   ||| flattens the publisher's source view under it, so the publisher's relation is scanned there as g__0 in subplan
   ||| `view.name` (the barrier view's body alias). `read` is how that scan is advised.
   ImportView : (occurrence : OccId) -> (relation : QualName) -> (view : QualIdent) -> (read : ImportRead relation) -> RelSource {r} fv
+  ||| A scan of an enclosing statement's hoisted `MkSharedLet` CTE `cte`, aliased uniquely as `g_<occurrence>`:
+  ||| printed `FROM q_<cte> AS g_<occurrence>`, its columns named by the CTE's output heading labels; `carriesParent`
+  ||| is true when the CTE reads parent rows and exposes `nestOrdinal` under `ModeCarryParents`.
+  CteRel : (occurrence : OccId) -> (cte : PlanName) -> (carriesParent : Bool) -> RelSource {r} fv
 
 ||| What an index seek's bound columns reach: a unique key (at most one row per probe); a non-unique prefix whose rows
 ||| are all output (every predicate of the relation is in the seek); the same prefix read from a keyset page's anchor on,
@@ -594,6 +598,8 @@ data ScanFor : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -
   FunctionScan : ScanFor {r} ip (BuiltinRows occurrence call)
   ||| An imported relation's barrier view, its plan the publisher's under the read's pushed predicates.
   ViewScan : ScanFor {r} ip (ImportView occurrence relation view read)
+  ||| A scan of a hoisted materialized `Let` CTE, carrying the CTE body's planned worst-case growth class.
+  CteScan : (growth : Growth) -> ScanFor {r} ip (CteRel occurrence cte carriesParent)
 
 ||| A source read at another region's fences: a fence by its position there (`g`), every other source as itself.
 public export
@@ -603,6 +609,7 @@ liftSource _ (ArrayRows o rs) = ArrayRows o rs
 liftSource g (FencedRel sig f) = FencedRel sig (g f)
 liftSource _ (BuiltinRows o c) = BuiltinRows o c
 liftSource _ (ImportView o q v rg) = ImportView o q v rg
+liftSource _ (CteRel o c p) = CteRel o c p
 
 ||| A scan of a source, of that source read at another region's fences.
 export
@@ -613,6 +620,7 @@ liftScan _ ValuesScan = ValuesScan
 liftScan _ FencedScan = FencedScan
 liftScan _ FunctionScan = FunctionScan
 liftScan _ ViewScan = ViewScan
+liftScan _ (CteScan gr) = CteScan gr
 
 ||| One planned way to read a relation of source `source`. `needs` are the region's relations whose columns the scan's
 ||| bound columns read (a parameterized probe: it stands only on the inner side of a nested loop below them); `visits`
@@ -633,6 +641,7 @@ accessGrowth : Growth -> Access {r} ip n source -> Growth
 accessGrowth fenceGrowth a =
   case a.scan of
     FencedScan => fenceGrowth
+    CteScan gr => gr
     FunctionScan => if isBounded a.visits then OConst else OOutputSeek
     ValuesScan => OConst
     ViewScan => if isBounded a.visits then OConst else OFullScan
@@ -656,6 +665,7 @@ fetchesHeap a = case a.scan of
   FunctionScan => False
   FencedScan => False
   ViewScan => False
+  CteScan _ => False
 
 ||| Whether the access scans a GIN trigram index (a bitmap heap scan, never an ordered B-tree walk).
 export
@@ -669,6 +679,7 @@ isTrigramAccess a = case a.scan of
   FencedScan => False
   ViewScan => False
   FunctionScan => False
+  CteScan _ => False
 
 ||| Whether the path supports mark and restore, so a plain merge join may have it as its inner side: a btree index
 ||| scan not parameterized by the outer side (ExecSupportsMarkRestore; CTE, subquery and function scans do not).
@@ -683,6 +694,7 @@ restorable a = case a.scan of
   FencedScan => False
   ViewScan => False
   FunctionScan => False
+  CteScan _ => False
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Regions: one join problem.
@@ -1787,6 +1799,7 @@ export
 isMaterializedCteScan : (rg : JoinRegion {r} ip fv n) -> JoinPlan {r} rg -> Bool
 isMaterializedCteScan rg (Scan rel _) = case (index rel rg.rels).source of
   FencedRel sig _ => sig.kind == MaterializedCte
+  CteRel _ _ _ => True
   _ => False
 isMaterializedCteScan _ _ = False
 
@@ -2042,21 +2055,20 @@ mutual
     node : PlanNode {r} ip h
     shared : List (SharedTest {r} ip)
 
-  ||| A closed test (one reading no row of the statement testing it) is a constant: its statement `body`, planned once,
-  ||| printed at its statement's top as `WITH q_<name> AS MATERIALIZED (SELECT 1 FROM (<body> OFFSET 0) AS
-  ||| q_<bodyName> LIMIT 1)`, one row where the body holds one, none elsewhere, and every probe of it `[NOT] EXISTS
-  ||| (SELECT 1 FROM q_<name>)`, the InitPlan exists_<k> reading that one CTE. The body is planned under q_<bodyName>,
-  ||| that subquery under the CTE's plan q_<name>.
+  ||| A shared CTE hoisted into its statement's `WITH` list, computed once and referenced by name across all arms,
+  ||| regions, existence tests, and subqueries in scope:
+  ||| - `MkShared`: a closed existence test (`WITH q_<name> AS MATERIALIZED (SELECT 1 FROM (<body> OFFSET 0) AS q_<bodyName> LIMIT 1)`),
+  |||   probed via `[NOT] EXISTS (SELECT 1 FROM q_<name>)`;
+  ||| - `MkSharedLet`: a hoisted `Let` binding (`WITH q_<name> AS MATERIALIZED (<body>)`), scanned via `CteRel`
+  |||   (`FROM q_<name> AS g_<occurrence>`), avoiding exponential duplication across multi-use DAGs.
   public export
-  record SharedTest {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
-    constructor MkShared
-    name : PlanName
-    bodyName : PlanName
-    {bodyHeading : Heading r}
-    body : PlanEntry {r} ip bodyHeading
-    ||| Its body is read only for whether it holds a row, and is printed so: a union of its arms' rows as they come, UNION
-    ||| ALL and in no order, so its CTE's LIMIT 1 stops at the first arm that holds one (no sort or hash over the union).
-    0 tested : ExistenceShaped body.node
+  data SharedTest : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> Type where
+    MkShared : (name : PlanName) -> (bodyName : PlanName) -> {bodyHeading : Heading r}
+            -> (body : PlanEntry {r} ip bodyHeading) -> (0 tested : ExistenceShaped body.node)
+            -> SharedTest {r} ip
+    MkSharedLet : (name : PlanName) -> {bodyHeading : Heading r}
+               -> (body : PlanEntry {r} ip bodyHeading)
+               -> SharedTest {r} ip
 
   ||| A statement shaped for an existence test (a shared test's body): a union only as UNION ALL in no order (a
   ||| deduplicating or ordered union would sort or hash every arm's rows before the first could answer); any other plan as
@@ -2067,6 +2079,12 @@ mutual
     ProblemTested : ExistenceShaped (OneProblem p)
     RowTested : ExistenceShaped (OneRow row)
     GroupsTested : ExistenceShaped (Grouped p items order lim)
+
+||| The plan name of a shared CTE (existence test or hoisted `Let`).
+public export
+sharedCteName : SharedTest {r} ip -> PlanName
+sharedCteName (MkShared nm _ _ _) = nm
+sharedCteName (MkSharedLet nm _) = nm
 
 ||| What a region reading a fence knows of it.
 export
@@ -2150,6 +2168,8 @@ mutual
   sharedProblems [] = []
   sharedProblems (MkShared name bodyName body _ :: ts) =
     ((ArmNamed name, SharedPart name bodyName (unionArmNames body.node)) :: map (\(a, p) => (under bodyName a, p)) (entryProblems body)) ++ sharedProblems ts
+  sharedProblems (MkSharedLet name body :: ts) =
+    map (\(a, p) => (under name a, p)) (entryProblems body) ++ sharedProblems ts
 
   ||| A plan's parts, in the order PostgreSQL plans them: each statement fence's first (a CTE is planned before the
   ||| query reading it), under the fence's plan name, then its own.
@@ -2227,6 +2247,7 @@ liftScanFor _ ValuesScan = Found ValuesScan
 liftScanFor _ FencedScan = Found FencedScan
 liftScanFor _ FunctionScan = Found FunctionScan
 liftScanFor _ ViewScan = Found ViewScan
+liftScanFor _ (CteScan gr) = Found (CteScan gr)
 
 liftAccess : SeekLifter ip1 ip2 -> Access {r} ip1 n src -> Lookup (Access {r} ip2 n src)
 liftAccess l (MkAccess sc needs visits ord) =
@@ -2402,6 +2423,12 @@ mutual
       Found (MkLiftedNode nd' pres) => case liftSharedTests l sh of
         Missing => Missing
         Found sh' => Found (MkShared nm bnm (MkPlanEntry nd' sh') (pres tested))
+  liftSharedTest l (MkSharedLet nm (MkPlanEntry nd sh)) =
+    case liftPlanNode l nd of
+      Missing => Missing
+      Found (MkLiftedNode nd' _) => case liftSharedTests l sh of
+        Missing => Missing
+        Found sh' => Found (MkSharedLet nm (MkPlanEntry nd' sh'))
 
   liftSharedTests : SeekLifter ip1 ip2 -> List (SharedTest {r} ip1) -> Lookup (List (SharedTest {r} ip2))
   liftSharedTests _ [] = Found []

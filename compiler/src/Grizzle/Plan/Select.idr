@@ -109,6 +109,7 @@ relReads (ArrayRows o _) = OwnOccurrence o
 relReads (BuiltinRows o _) = OwnOccurrence o
 relReads (FencedRel _ f) = ThroughFence (finToNat f)
 relReads (ImportView o _ _ _) = OwnOccurrence o
+relReads (CteRel o _ _) = OwnOccurrence o
 
 ||| A fence's region, where its body is one (a statement fence's regions are its own statement's).
 regionOf : Fence {r} ip fv -> Lookup (w : Nat ** JoinRegion {r} ip fv w)
@@ -215,6 +216,7 @@ problemFaults {r} out p =
                                           ArrayRows o _ => [o]
                                           BuiltinRows o _ => [o]
                                           ImportView o _ _ _ => [o]
+                                          CteRel o _ _ => [o]
                                           FencedRel _ _ => []) (toList rg.rels)
 
 
@@ -550,6 +552,7 @@ noJoinRefusal {r} spot rg = NoJoinPlan spot (map member (everyRel n)) (map edgeO
                   FencedRel _ f => SourceFence (finToNat f)
                   BuiltinRows o _ => SourceBuiltin (occ o)
                   ImportView o q _ _ => SourceImport (occ o) q
+                  CteRel o _ _ => SourceRows (occ o)
        in MkRegionMember (finToNat i) src (map (\a => map finToNat (members a.needs)) (neToList rr.accesses))
     edgeOf' : Edge {r} n -> RegionEdge
     edgeOf' e = MkRegionEdge (case e.kind of { JoinInner => EdgeInner; JoinSemi => EdgeSemi; JoinAnti => EdgeAnti })
@@ -734,6 +737,7 @@ partCost (RowPart _) = rowCost
 partCost (SharedPart _ _ _) = rowCost
 
 ||| A statement fence's cost, as a reader of it costs it: its parts' worst cost.
+export
 statementCost : PlanEntry {r} ip h -> PlanCost
 statementCost e = case map (\(_, p) => partCost p) (entryProblems e) of
   [] => rowCost

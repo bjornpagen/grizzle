@@ -195,7 +195,7 @@ writeBodyRefs (MkFnSpec _ _ _ _ _ _ b) acc =
     -- a check run in the function reads its violation query; a law's judge is called by name over the body's parameters
     checkRefs' : FnCheck ev' ar -> Acc
     checkRefs' (RunCheck c) a = selectRefs c.violation a
-    checkRefs' (JudgeCheck _ _ call) a = exprRefs call a
+    checkRefs' (JudgeCheck _ _ _ call) a = exprRefs call a
     checksRefs : List (FnCheck ev' ar) -> Acc
     checksRefs [] a = a
     checksRefs (c :: cs) a = checkRefs' c (checksRefs cs a)

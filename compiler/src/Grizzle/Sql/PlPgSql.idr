@@ -538,7 +538,10 @@ record PatternGuard where
 public export
 data FnCheck : (0 ev : Evidence) -> (ar : Nat) -> Type where
   RunCheck : CheckSpec ev ar -> FnCheck ev ar
-  JudgeCheck : (state : CheckState) -> (constraint : SqlIdent) -> (call : SqlExpr ar NotNull) -> FnCheck ev ar
+  ||| A law's commit-time probe run through its internals judge (`j__*`). When `guard` is non-empty, every listed
+  ||| split-read/delta local array being empty (`cardinality(p__k) = 0`) provably implies the probe returns 0 rows, so
+  ||| the call is guarded with `IF cardinality(p__a) > 0 OR ... THEN` to avoid cold-start SPI planning of unused judges.
+  JudgeCheck : (guard : List (Fin ar)) -> (state : CheckState) -> (constraint : SqlIdent) -> (call : SqlExpr ar NotNull) -> FnCheck ev ar
 
 ||| A body, in the order it runs: its variables, its gates (an array variable starts as its type's empty array; any other is
 ||| assigned before use, by INTO STRICT, a row count or an assignment), the split reads' fills the lock keys may read (as many as
@@ -650,7 +653,240 @@ carryCheck c (MkCheckSpec st k key v adv) = MkCheckSpec st k key v (carryAdvised
 
 carryFnCheck : (0 c : Carry a b) -> FnCheck a ar -> FnCheck b ar
 carryFnCheck c (RunCheck k) = RunCheck (carryCheck c k)
-carryFnCheck _ (JudgeCheck st k call) = JudgeCheck st k call
+carryFnCheck _ (JudgeCheck g st k call) = JudgeCheck g st k call
+
+||| Whether body parameter `k` is a PL/pgSQL array local (`FromLocal`), always non-null and initialized to `'{}'`.
+export
+isLocalParam : Vect ar (BodyParam args) -> Fin ar -> Bool
+isLocalParam bs k = case index k bs of
+  FromLocal _ => True
+  _ => False
+
+-- Whether a SQL expression contains any group aggregate (`COUNT(*)`, `EAggNullable`, `EAggOfGroup`), which can turn 0
+-- input rows into 1 output row when `GROUP BY` is empty. Subqueries (`EArraySubquery`, `ItemMark`) aggregate their own
+-- scope, not the enclosing `SelectCore`.
+mutual
+  exprHasAgg : SqlExpr ar n -> Bool
+  exprHasAgg EAggCountStar = True
+  exprHasAgg (EAggNullable _) = True
+  exprHasAgg (EAggOfGroup _) = True
+  exprHasAgg (EFieldAccess x _) = exprHasAgg x
+  exprHasAgg (ESumArm x _) = exprHasAgg x
+  exprHasAgg (EUnOp _ x) = exprHasAgg x
+  exprHasAgg (EBinOp _ l r) = exprHasAgg l || exprHasAgg r
+  exprHasAgg (ECast x _) = exprHasAgg x
+  exprHasAgg (EFnCall _ xs) = exprsHaveAgg xs
+  exprHasAgg (ESetConfig _ _ x) = exprHasAgg x
+  exprHasAgg (ECoalesce a b) = exprHasAgg a || exprHasAgg b
+  exprHasAgg (ECase (w ::: ws) e) = whenHasAgg w || whensHaveAgg ws || exprHasAgg e
+  exprHasAgg (ECaseSimple s (w ::: ws) e) = exprHasAgg s || whenHasAgg w || whensHaveAgg ws || exprHasAgg e
+  exprHasAgg (EArray _ xs) = exprsHaveAgg xs
+  exprHasAgg (ERow (x ::: xs)) = exprHasAgg x || exprsHaveAgg xs
+  exprHasAgg (EEqAny a b) = exprHasAgg a || exprHasAgg b
+  exprHasAgg (EInList x (y ::: ys)) = exprHasAgg x || exprHasAgg y || exprsHaveAgg ys
+  exprHasAgg (EBetween x lo hi) = exprHasAgg x || exprHasAgg lo || exprHasAgg hi
+  exprHasAgg (ELike s p e) = exprHasAgg s || exprHasAgg p || exprHasAgg e
+  exprHasAgg (EIsNfc x) = exprHasAgg x
+  exprHasAgg (ERunning r ps (o ::: os)) = runningHasAgg r || exprsHaveAgg ps || orderHasAgg o || ordersHaveAgg os
+  exprHasAgg (ERunningBefore r ps (o ::: os)) = runningHasAgg r || exprsHaveAgg ps || orderHasAgg o || ordersHaveAgg os
+  exprHasAgg (EWindow p ps) = partHasAgg p || exprsHaveAgg ps
+  exprHasAgg _ = False
+
+  exprsHaveAgg : List (SqlExpr ar NotNull) -> Bool
+  exprsHaveAgg [] = False
+  exprsHaveAgg (x :: xs) = exprHasAgg x || exprsHaveAgg xs
+
+  whenHasAgg : (SqlExpr ar NotNull, SqlExpr ar NotNull) -> Bool
+  whenHasAgg (c, t) = exprHasAgg c || exprHasAgg t
+
+  whensHaveAgg : List (SqlExpr ar NotNull, SqlExpr ar NotNull) -> Bool
+  whensHaveAgg [] = False
+  whensHaveAgg (w :: ws) = whenHasAgg w || whensHaveAgg ws
+
+  orderHasAgg : OrderItem ar -> Bool
+  orderHasAgg (MkOrderItem e _) = exprHasAgg e
+
+  ordersHaveAgg : List (OrderItem ar) -> Bool
+  ordersHaveAgg [] = False
+  ordersHaveAgg (o :: os) = orderHasAgg o || ordersHaveAgg os
+
+  runningHasAgg : RunningAgg ar -> Bool
+  runningHasAgg RunCount = False
+  runningHasAgg (RunSum x) = exprHasAgg x
+  runningHasAgg (RunMin x) = exprHasAgg x
+  runningHasAgg (RunMax x) = exprHasAgg x
+  runningHasAgg (RunFirst x) = exprHasAgg x
+
+  partHasAgg : PartitionAgg ar -> Bool
+  partHasAgg PartCount = False
+  partHasAgg (PartMin x) = exprHasAgg x
+  partHasAgg (PartMax x) = exprHasAgg x
+  partHasAgg (PartBoolOr x) = exprHasAgg x
+
+  itemExprHasAgg : ItemExpr ar -> Bool
+  itemExprHasAgg (ItemPlain e) = exprHasAgg e
+  itemExprHasAgg (ItemMark _) = False
+  itemExprHasAgg (ItemNot x) = itemExprHasAgg x
+  itemExprHasAgg (ItemAnd a b) = itemExprHasAgg a || itemExprHasAgg b
+  itemExprHasAgg (ItemOr a b) = itemExprHasAgg a || itemExprHasAgg b
+  itemExprHasAgg (ItemCase (w ::: ws) e) = itemWhenHasAgg w || itemWhensHaveAgg ws || itemExprHasAgg e
+
+  itemWhenHasAgg : (ItemExpr ar, ItemExpr ar) -> Bool
+  itemWhenHasAgg (c, t) = itemExprHasAgg c || itemExprHasAgg t
+
+  itemWhensHaveAgg : List (ItemExpr ar, ItemExpr ar) -> Bool
+  itemWhensHaveAgg [] = False
+  itemWhensHaveAgg (w :: ws) = itemWhenHasAgg w || itemWhensHaveAgg ws
+
+  selectItemHasAgg : SelectItem ar -> Bool
+  selectItemHasAgg (SelectExpr e _) = exprHasAgg e
+  selectItemHasAgg (SelectTerm ie _) = itemExprHasAgg ie
+  selectItemHasAgg SelectStar = False
+
+  selectItemsHaveAgg : List (SelectItem ar) -> Bool
+  selectItemsHaveAgg [] = False
+  selectItemsHaveAgg (i :: is) = selectItemHasAgg i || selectItemsHaveAgg is
+
+-- Pick the shorter non-empty guard list (both suffice individually across an inner/cross join).
+shorterGuard : Maybe (List1 (Fin ar)) -> Maybe (List1 (Fin ar)) -> Maybe (List1 (Fin ar))
+shorterGuard Nothing b = b
+shorterGuard a Nothing = a
+shorterGuard (Just a) (Just b) = if length (forget a) <= length (forget b) then Just a else Just b
+
+lookupCteGuard : SqlIdent -> List (SqlIdent, List1 (Fin ar)) -> Maybe (List1 (Fin ar))
+lookupCteGuard _ [] = Nothing
+lookupCteGuard nm ((k, v) :: rest) = if nm == k then Just v else lookupCteGuard nm rest
+
+nubList1Fin : List1 (Fin ar) -> List1 (Fin ar)
+nubList1Fin (x ::: xs) = x ::: filter (/= x) (nub xs)
+
+||| Map each split-read local parameter `Fin ar` to the index of the single `SplitFill` populating it (if any), proving
+||| that all columns in that `SplitFill.into` stand row for row with identical cardinality.
+export
+fillGroupOf : {0 ar : Nat} -> List (SplitFill ev ar) -> List (PlStmt ev ar) -> Fin ar -> Maybe Nat
+fillGroupOf before stmts = lookupGroup (map (.into) (before ++ stmtFills stmts)) 0
+  where
+    mutual
+      stmtFill : PlStmt ev ar -> List (SplitFill ev ar)
+      stmtFill (PlFill f) = [f]
+      stmtFill (PlLoop (h ::: hs) _ t) = stmtFill h ++ stmtFills hs ++ stmtFills t
+      stmtFill _ = []
+
+      stmtFills : List (PlStmt ev ar) -> List (SplitFill ev ar)
+      stmtFills [] = []
+      stmtFills (s :: rest) = stmtFill s ++ stmtFills rest
+
+    lookupGroup : List (List1 (Fin ar)) -> Nat -> Fin ar -> Maybe Nat
+    lookupGroup [] _ _ = Nothing
+    lookupGroup (g :: gs) idx k = if elem k (forget g) then Just idx else lookupGroup gs (S idx) k
+
+-- Whether a `SelectStmt` contains any side-effecting CTE (`BodyInsert`, `BodyUpdate`, `BodyDelete`, or `MkLockCte`)
+-- at any nesting depth: a statement carrying a DML or row-lock CTE has side effects and must never be skipped by an
+-- empty-delta guard.
+mutual
+  stmtHasSideEffectCte : SelectStmt ar -> Bool
+  stmtHasSideEffectCte (MkSelectStmt cs body _ _ _) = ctesHaveSideEffect cs || bodyHasSideEffect body
+
+  ctesHaveSideEffect : List (Cte ar) -> Bool
+  ctesHaveSideEffect [] = False
+  ctesHaveSideEffect (MkCte _ _ _ (BodySelect sq) :: rest) = stmtHasSideEffectCte sq || ctesHaveSideEffect rest
+  ctesHaveSideEffect (MkCte _ _ _ _ :: _) = True
+  ctesHaveSideEffect (MkLockCte _ _ _ _ _ _ _ :: _) = True
+
+  bodyHasSideEffect : SelectBody ar -> Bool
+  bodyHasSideEffect (BodySingle c) = coreHasSideEffect c
+  bodyHasSideEffect (BodyUnion _ c0 (c1 ::: cs)) = coreHasSideEffect c0 || coreHasSideEffect c1 || coresHaveSideEffect cs
+
+  coresHaveSideEffect : List (SelectCore ar) -> Bool
+  coresHaveSideEffect [] = False
+  coresHaveSideEffect (c :: cs) = coreHasSideEffect c || coresHaveSideEffect cs
+
+  coreHasSideEffect : SelectCore ar -> Bool
+  coreHasSideEffect (MkSelectCore _ _ from _ _ _) = fromsHaveSideEffect from
+
+  fromsHaveSideEffect : List (FromItem ar) -> Bool
+  fromsHaveSideEffect [] = False
+  fromsHaveSideEffect (f :: fs) = fromHasSideEffect f || fromsHaveSideEffect fs
+
+  fromHasSideEffect : FromItem ar -> Bool
+  fromHasSideEffect (FromSubquery _ sq _) = stmtHasSideEffectCte sq
+  fromHasSideEffect (FromJoin _ l r) = fromHasSideEffect l || fromHasSideEffect r
+  fromHasSideEffect _ = False
+
+||| Syntactic empty-delta guard for a check query: returns a non-empty list `[k1, k2, ...]` of local array parameters
+||| satisfying `isLocal` whenever `cardinality(p__k1) = 0 AND cardinality(p__k2) = 0 AND ...` mathematically guarantees
+||| `stmt` produces 0 rows and performs no row-lock or DML side effects (no DML or lock CTE anywhere, every `FromUnnest`
+||| checked across all its arrays — collapsing to one representative only when `fillGroup` proves every array shares one
+||| `SplitFill`, else ORing all local arrays, or omitting the guard if any array is non-local — and every union arm
+||| having non-empty `GROUP BY` or aggregate-free ungrouped selects). Returns `[]` otherwise.
+export
+stmtNonEmptyGuard : {0 ar : Nat} -> (Fin ar -> Bool) -> (Fin ar -> Maybe Nat) -> SelectStmt ar -> List (Fin ar)
+stmtNonEmptyGuard isLocal fillGroup stmt =
+  if stmtHasSideEffectCte stmt then [] else maybe [] forget (stmtGuard [] stmt)
+  where
+    allLocalParams : List (SqlExpr ar NotNull) -> Maybe (List (Fin ar))
+    allLocalParams [] = Just []
+    allLocalParams (EParam k :: rest) =
+      if isLocal k then map (k ::) (allLocalParams rest) else Nothing
+    allLocalParams (_ :: _) = Nothing
+
+    unnestGuard : List1 (SqlExpr ar NotNull) -> Maybe (List1 (Fin ar))
+    unnestGuard (EParam k0 ::: rest) =
+      if not (isLocal k0) then Nothing
+      else case allLocalParams rest of
+        Nothing => Nothing
+        Just ks => case fillGroup k0 of
+          Just g => if all (\k => fillGroup k == Just g) ks
+                      then Just (k0 ::: [])
+                      else Just (nubList1Fin (k0 ::: ks))
+          Nothing => Just (nubList1Fin (k0 ::: ks))
+    unnestGuard _ = Nothing
+
+    mutual
+      stmtGuard : List (SqlIdent, List1 (Fin ar)) -> SelectStmt ar -> Maybe (List1 (Fin ar))
+      stmtGuard ctes (MkSelectStmt cs body _ _ _) = case ctesGuard ctes cs of
+        Nothing => Nothing
+        Just ctes' => bodyGuard ctes' body
+
+      ctesGuard : List (SqlIdent, List1 (Fin ar)) -> List (Cte ar) -> Maybe (List (SqlIdent, List1 (Fin ar)))
+      ctesGuard acc [] = Just acc
+      ctesGuard acc (MkCte nm _ _ (BodySelect sq) :: rest) =
+        let acc' = case stmtGuard acc sq of { Just gs => (nm, gs) :: acc; Nothing => acc } in
+        ctesGuard acc' rest
+      ctesGuard _ (_ :: _) = Nothing
+
+      bodyGuard : List (SqlIdent, List1 (Fin ar)) -> SelectBody ar -> Maybe (List1 (Fin ar))
+      bodyGuard ctes (BodySingle core) = coreGuard ctes core
+      bodyGuard ctes (BodyUnion _ c0 (c1 ::: cs)) =
+        case (coreGuard ctes c0, coreGuard ctes c1, coresGuard ctes cs) of
+          (Just g0, Just g1, Just gs) => Just (nubList1Fin (g0.head ::: (g0.tail ++ forget g1 ++ gs)))
+          _ => Nothing
+
+      coresGuard : List (SqlIdent, List1 (Fin ar)) -> List (SelectCore ar) -> Maybe (List (Fin ar))
+      coresGuard _ [] = Just []
+      coresGuard ctes (c :: cs) = case (coreGuard ctes c, coresGuard ctes cs) of
+        (Just g, Just rest) => Just (forget g ++ rest)
+        _ => Nothing
+
+      coreGuard : List (SqlIdent, List1 (Fin ar)) -> SelectCore ar -> Maybe (List1 (Fin ar))
+      coreGuard ctes (MkSelectCore _ (i ::: is) from _ groupBy having) =
+        let safeEmpty = case groupBy of
+              (_ :: _) => True
+              [] => case having of
+                NoHaving => not (selectItemHasAgg i || selectItemsHaveAgg is)
+                HavingExpr _ => False in
+        if safeEmpty then fromListGuard ctes from else Nothing
+
+      fromListGuard : List (SqlIdent, List1 (Fin ar)) -> List (FromItem ar) -> Maybe (List1 (Fin ar))
+      fromListGuard _ [] = Nothing
+      fromListGuard ctes (f :: fs) = shorterGuard (fromGuard ctes f) (fromListGuard ctes fs)
+
+      fromGuard : List (SqlIdent, List1 (Fin ar)) -> FromItem ar -> Maybe (List1 (Fin ar))
+      fromGuard _ (FromUnnest arrs _ _) = unnestGuard arrs
+      fromGuard ctes (FromCte nm _) = lookupCteGuard nm ctes
+      fromGuard ctes (FromSubquery _ sq _) = stmtGuard ctes sq
+      fromGuard ctes (FromJoin _ lhs rhs) = shorterGuard (fromGuard ctes lhs) (fromGuard ctes rhs)
+      fromGuard _ _ = Nothing
 
 carryNative : (0 c : Carry a b) -> NativeRefusal a ar -> NativeRefusal b ar
 carryNative c (MkNativeRefusal cond k key probe adv) = MkNativeRefusal cond k key probe (carryAdvised c adv)

@@ -1888,15 +1888,19 @@ listOfVect (x :: v) = let (xs ** prf) = listOfVect v in (x :: xs ** cong S prf)
 ||| no relation (a tuple law over the sent rows alone) reads nothing a view could hide, so the function runs it itself.
 judgesOf : {ar, args : Nat} -> {0 cat : Catalogue} -> {0 rp : RobustPlan cat} -> RootName -> AdviceMode -> JsonPath
         -> (writers : List (RoleRef WriterRole)) -> Vect ar (BodyParam args) -> Vect args FnParam
+        -> List (SplitFill (installationEvidence rp) ar)
         -> List (PlannedProbe {r} p ar) -> Outcome (List (FnCheck (installationEvidence rp) ar, List JudgedFn))
-judgesOf root advice at writers binds fps probes = traverseO one probes
+judgesOf root advice at writers binds fps fills probes = traverseO one probes
   where
+    fillGrp : Fin ar -> Maybe Nat
+    fillGrp = fillGroupOf fills []
     one : PlannedProbe {r} p ar -> Outcome (FnCheck (installationEvidence rp) ar, List JudgedFn)
     one pr = andThen (probeKeys pr.probe) $ \pk =>
       case (probeLocalReads pr.probe, probeImportReads pr.probe) of
         ([], []) => Done (RunCheck (MkCheckSpec CheckViolation pr.violation.name pk.keys pk.query (byPlan pk.planned pk.byPlan)), [])
         _ =>
-          mapOutcome (\(call, jfn) => (JudgeCheck CheckViolation pr.violation.name call, [jfn]))
+          let guard = stmtNonEmptyGuard (isLocalParam binds) fillGrp pk.query in
+          mapOutcome (\(call, jfn) => (JudgeCheck guard CheckViolation pr.violation.name call, [jfn]))
             (mintJudgeStmt root advice at writers binds fps pr.probe pk)
 
 ||| A planned write lowered: one SECURITY DEFINER function a principal (owned by its writer role, callable by its read
@@ -1973,7 +1977,7 @@ lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
           andThen (case footprintOf rp (writeProgramIx w) of
                      Right fp => callFootprintOf path members fp
                      Left _ => ice (Rejected KeyFromMixedSources (SubjectDecl path))) (\footprint =>
-          andThen (judgesOf root advice ir.at writers pack.binds pack.fnParams probes) (\judged =>
+          andThen (judgesOf root advice ir.at writers pack.binds pack.fnParams fills probes) (\judged =>
           let checks = map RunCheck runChecks ++ map fst judged
               allJudges = concatMap (\(_, _, _, js, _) => js) parts ++ concatMap snd judged
               sentTypes = sentTypesOf env.speller ns rowId sent

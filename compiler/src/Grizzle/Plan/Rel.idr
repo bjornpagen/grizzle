@@ -197,7 +197,17 @@ record ImportTarget where
   view : QualIdent
   plan : ImportPlan
 
-||| A let's body planned as its own statement: a region reading the let reads it as the statement fence it is laid as.
+||| A hoisted `Let` binding in scope: its shared CTE name, its planned worst-case growth class, and whether it carries
+||| parent rows (`nestOrdinal` under `ModeCarryParents`). Every region reading the let emits a `CteRel` referencing
+||| `cteName` by name rather than copying the bound `PlanEntry`.
+public export
+record SharedLetRef where
+  constructor MkSharedLetRef
+  cteName : PlanName
+  growth : Growth
+  carriesParent : Bool
+
+||| A let's body planned as its own statement: a region reading a correlated/uncorrelated side lays it as a statement fence.
 public export
 record LetBody {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) where
   constructor MkLetBody
@@ -232,15 +242,16 @@ data BindingSide : {0 r : Roster} -> {0 s : CheckedSchema} -> (0 ip : IndexPlan 
   UncorrelatedSide : LetBody {r} ip -> BindingSide {r} ip
   FencedTestSide : FencedTest {r} ip -> BindingSide {r} ip
 
--- Deduplicate shared tests by their CTE plan name, preserving first-seen order (matching PG19 WITH order).
+-- Deduplicate shared CTEs by their CTE plan name, preserving first-seen order (matching PG19 WITH order).
 nubShared : List (SharedTest {r} ip) -> List (SharedTest {r} ip)
 nubShared = go []
   where
     go : List Bits32 -> List (SharedTest {r} ip) -> List (SharedTest {r} ip)
     go _ [] = []
     go seen (t :: ts) =
-      if elem t.name.planNumber seen then go seen ts
-      else t :: go (t.name.planNumber :: seen) ts
+      let nm = (sharedCteName t).planNumber in
+      if elem nm seen then go seen ts
+      else t :: go (nm :: seen) ts
 
 ||| The shared tests among a binding's sides (direct closed sides and those hoisted out of correlated fenced tests).
 sharedOf : List (Nat, BindingSide {r} ip) -> List (SharedTest {r} ip)
@@ -294,7 +305,7 @@ record PlanInputs {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) wher
   page : PageStmt
   ||| Each imported relation's barrier view of the principal the statement runs as: an import is read through it alone.
   imports : TotalMap QualName ImportTarget
-  lets : List (LetBody {r} ip)
+  lets : List SharedLetRef
   ||| The term's first region in its statement's walk (Analysis.Closure.decompose's, which the demands are numbered by): a
   ||| let's body's regions follow its bound's.
   regionBase : Nat
@@ -1469,22 +1480,8 @@ closedAt reg ((k, x) :: rest) = if reg == k then Found x else closedAt reg rest
 ||| planned of that side (PlanInputs.closed), by the shared test's name.
 closedProbe : List (Nat, BindingSide {r} ip) -> (TestKind, Nat) -> Either PlanRefusal (ConstProbe {r} ip)
 closedProbe closed (k, g) = case closedAt g closed of
-  Found (TestedSide _ t) => Right (ByShared (probedBy k) t.name)
+  Found (TestedSide _ t) => Right (ByShared (probedBy k) (sharedCteName t))
   _ => Left (FormNotPlanned ExistenceOverOtherTerm)
-
-||| The let fences of a region whose let readers are `readers`: each its occurrence's position, its let's position and
-||| the let's heading.
-letFences : PlanInputs {r} ip -> (next : PlanName) -> (Nat -> OccId) -> List (Nat, Nat, Heading r) -> Either PlanRefusal (LetFences {r} ip)
-letFences {r} inp next occOf readers = go (MkLetFences Lin []) readers
-  where
-    go : LetFences {r} ip -> List (Nat, Nat, Heading r) -> Either PlanRefusal (LetFences {r} ip)
-    go acc [] = Right acc
-    go (MkLetFences {count} fs by) ((i, pos, h) :: rest) = case indexList pos inp.lets of
-      Found body =>
-        let fence = MkFence MaterializedCte (MkPlanName (next.planNumber + toB32 count)) (StatementBody NoRow body.entry)
-                      (map (\a => (occOf i, columnIdent a.attributeName)) h.attributes)
-         in go (MkLetFences (fs :< fence) ((i, last) :: map (map weaken) by)) rest
-      Missing => Left (FormNotPlanned LetBindingRows)
 
 
 ||| A region's correlated sets laid after its let fences: each its body (PlanInputs.closed, planRel's chainSides, by the
@@ -1929,11 +1926,13 @@ addTests {r} pidx rm inp lf base sizes n occOf columnsOf predBase relBase tests 
           ownRel _ _ _ _ (j, MkSomeRead (InnerValues h rows)) =
             Right (arraysRel inp.catalogue (occOf (nx.occ + j)) h OfConstants (\_ => valuesArrays inp.catalogue h rows) (atMost (length rows)))
 
-          -- a let's rows: its statement fence (letFences, at this atom's occurrence), read whole once
-          ownRel _ sz _ _ (j, MkSomeRead (InnerLet _ h)) = case (fenceReadBy (nx.occ + j) lf.readBy, sized (sz.atomRows j)) of
-            (Found f, Right visits) =>
-              let tf = teleAt lf.fences f in
-              Right (MkDraftRel (FencedRel (sigOf tf.item) f) h tf.item.exposes (MkNonEmpty (MkDraftAccess FencedScan [] visits []) []))
+          -- a hoisted let's rows: scan its shared CTE under a statement-unique occurrence alias
+          ownRel _ sz _ _ (j, MkSomeRead (InnerLet pos h)) = case (indexList pos inp.lets, sized (sz.atomRows j)) of
+            (Found lr, Right visits) =>
+              let occ = occOf (nx.occ + j) in
+              Right (MkDraftRel (CteRel occ lr.cteName lr.carriesParent) h
+                       (map (\a => (occ, columnIdent a.attributeName)) h.attributes)
+                       (MkNonEmpty (MkDraftAccess (CteScan lr.growth) [] visits []) []))
             (Missing, _) => Left (FormNotPlanned LetBindingRows)
             (_, Left why) => Left why
 
@@ -2102,16 +2101,13 @@ planRegionOf {r} pidx rm inp base facts hd atoms lats sel mp sob want limit size
               classified = zip (natsBelow (length conjs)) conjs
               locals = concatMap (localOf n) classified
               crossing = concatMap (\(_, c) => case atomsReadBy n (exprMask c) of { (_ :: _ :: _) => [(c, atomsReadBy n (exprMask c))]; _ => [] }) classified
-              letReaders = concatMap (\ir => case ir of { (i, LetRead pos h) => [(i, pos, h)]; _ => [] }) (zip (natsBelow n) reads)
-                           ++ letReadersOf n tests
               -- each correlated set's correlation row: its terms over the rows before it
               lateralReaders = concatMap (\ir => case ir of
                                  (i, LateralRead k _ p reg _) =>
                                    [(i, reg, projSpells rm inp.catalogue k occOf (zip (natsBelow k) (map (namesOf inp.catalogue) (take k reads))) p)]
                                  _ => []) (zip (natsBelow n) reads)
               allEarlier = zip (natsBelow n) (map (namesOf inp.catalogue) reads)
-           in case letFences inp next occOf letReaders
-                    >>= (\lf0 => lateralFences inp next occOf lf0 lateralReaders)
+           in case lateralFences inp next occOf (MkLetFences Lin []) lateralReaders
                     >>= (\lf1 => fencedTestFences rm inp next n occOf allEarlier lf1 fencedSpecs) of
              Left why => Left why
              Right (MkLaidFences lf fencedRels fencedEdgeSpecs finishNext) =>
@@ -2133,7 +2129,7 @@ planRegionOf {r} pidx rm inp base facts hd atoms lats sel mp sob want limit size
                         (_, Left why) => Left why
                         (Right (added0, took), Right shut) => let added = { probes $= (++ shut) } added0
                                                                   usedMarks = projMask mp.proj in
-                          case traverseE (\(j, m) => map (MkPair j) (case m of { MarkSeeks t => markPrintOf pidx inp base sizes n (markBase + j) (occOf (markBase + j)) t; MarkClosed g => case closedAt g inp.closed of { Found (TestedSide _ t) => Right (OfShared t.name); _ => Left (FormNotPlanned ExistenceOverOtherTerm) } })) (filter (\(j, _) => maskHas usedMarks j) (zip (natsBelow (length mp.marks)) mp.marks)) >>= (\prints => selectList rm inp.catalogue n occOf columnsOf hd mp.mctx prints mp.proj) of
+                          case traverseE (\(j, m) => map (MkPair j) (case m of { MarkSeeks t => markPrintOf pidx inp base sizes n (markBase + j) (occOf (markBase + j)) t; MarkClosed g => case closedAt g inp.closed of { Found (TestedSide _ t) => Right (OfShared (sharedCteName t)); _ => Left (FormNotPlanned ExistenceOverOtherTerm) } })) (filter (\(j, _) => maskHas usedMarks j) (zip (natsBelow (length mp.marks)) mp.marks)) >>= (\prints => selectList rm inp.catalogue n occOf columnsOf hd mp.mctx prints mp.proj) of
                          Left why => Left why
                          Right (select, marked) =>
                             let sqlParts = MkRegionSql (existenceSelect inp.multiplicity select) marked
@@ -2593,13 +2589,14 @@ planRegionOf {r} pidx rm inp base facts hd atoms lats sel mp sob want limit size
                      RowsOfItsArguments => MkCardBound 1 [] exponentOne
        in Right (MkDraftRel (BuiltinRows occ (callOf rm inp.catalogue k occOf earlier b)) h (map (\a => (occ, columnIdent a.attributeName)) h.attributes)
                    (MkNonEmpty (MkDraftAccess FunctionScan (atomsReadBy k (builtinMask b)) visits []) []))
-    -- a let's rows: the statement fence its body is laid as (letFences), read whole as its CTE, its columns the ones
-    -- the fence exposes under this atom's occurrence
-    relOf f lf _ _ _ _ _ (i, LetRead _ h) = case fenceReadBy i lf.readBy of
-      Found k =>
-        let t = teleAt lf.fences k
+    -- a hoisted let's rows: scan its shared CTE under a statement-unique occurrence alias
+    relOf f _ _ _ _ _ occOf (i, LetRead pos h) = case indexList pos inp.lets of
+      Found lr =>
+        let occ = occOf i
             visits = boundOf inp.sizes f (filterMapLookup (atomAt f) [i]) noClasses
-         in Right (MkDraftRel (FencedRel (sigOf t.item) k) h t.item.exposes (MkNonEmpty (MkDraftAccess FencedScan [] visits []) []))
+         in Right (MkDraftRel (CteRel occ lr.cteName lr.carriesParent) h
+                     (map (\a => (occ, columnIdent a.attributeName)) h.attributes)
+                     (MkNonEmpty (MkDraftAccess (CteScan lr.growth) [] visits []) []))
       Missing => Left (FormNotPlanned LetBindingRows)
     -- a correlated set: the lateral statement fence its body is laid as (lateralFences), re-run under each row of the
     -- atoms its correlation row reads (`needs`), at most its term's rows each time (termBound)
@@ -3549,14 +3546,15 @@ letForm (DJoin DInner _ _ (InnerOut _ _) _) (Join _ (AtomsSnoc AtomsNil (AtomLet
 letForm (DJoin DMark _ _ (MarkOut _ _) _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) = InlinedLet
 letForm _ _ = FencedLet
 
-||| A union arm as its region plans it: its fenced lets' statements (`lets`, as PlanInputs holds them, the innermost
-||| first), its first region `base` (after its fenced lets' bounds), its closed test sides, and its region term under
-||| those lets.
+||| A union arm as its region plans it: its hoisted lets' references (`lets`, as PlanInputs holds them, innermost first),
+||| its first region `base` (after its hoisted lets' bounds), its closed test sides, its own hoisted `Let` CTEs, and its
+||| region term under those lets.
 record UnionArm {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (0 cenv : List (Heading r)) (0 h : Heading r) where
   constructor MkUnionArm
-  lets : List (LetBody {r} ip)
+  lets : List SharedLetRef
   base : Nat
   sides : List (Nat, BindingSide {r} ip)
+  letCtes : List (SharedTest {r} ip)
   {0 armEnv : List (Heading r)}
   term : Rel {r} armEnv cenv h
 
@@ -3566,7 +3564,7 @@ armInputs inp a = { lets := a.lets, regionBase := a.base, closed := a.sides } in
 
 ||| An ordered and limited union's arm: its term under the union's order and limit.
 armOrdered : OrderSpec {r} cenv h -> UnionArm {r} ip cenv h -> UnionArm {r} ip cenv h
-armOrdered spec (MkUnionArm ls b ss t) = MkUnionArm ls b ss (mkOrderLimit t spec)
+armOrdered spec (MkUnionArm ls b ss lcs t) = MkUnionArm ls b ss lcs (mkOrderLimit t spec)
 
 prepareRegion : ProbeIndex {s} ip -> List Bool -> PlanInputs {r} {s} ip -> Nat -> Rel {r} renv cenv h -> Either PlanRefusal (Shape {r} ip h, Nat)
 prepareRegion pidx rm inp base q = prepareRegionIn pidx rm inp base q q
@@ -3740,12 +3738,12 @@ planUnion rm inp cache arms@(a ::: _) keys wholeOrder limit disjoint = case head
           Nothing => Right (sh0, free)
           Just spec => map (\(rg, _) => (rg, freeAfter rg)) (prepareUnionArm cache.probeIdx rm (armInputs inp u) u.base (mkOrderLimit u.term spec))
         (entry, memo') <- selectSingleUnionShape cache.planMemo inp.multiplicity hd sh
-        Right (withShared (nubShared (sharedOf u.sides)) (MkPlannedRel entry free'), { planMemo := memo' } cache)
+        Right (withShared (nubShared (u.letCtes ++ sharedOf u.sides)) (MkPlannedRel entry free'), { planMemo := memo' } cache)
       ((u1, rg1) :: rest@(_ :: _)) => do
         let allArms = case shapeArms rg1 of { x ::: xs => x ::: (xs ++ concatMap (\(_, r0) => forget (shapeArms r0)) rest) }
             allDisj = andB disjoint (andB (shapeDisjoint rg1) (all (\(_, r0) => shapeDisjoint r0) rest))
             rk = unionArmRows allDisj allArms
-            shs = nubShared (concatMap (\(u, _) => sharedOf u.sides) ((u1, rg1) :: rest))
+            shs = nubShared (concatMap (\(u, _) => u.letCtes ++ sharedOf u.sides) ((u1, rg1) :: rest))
         (entry, memo') <- selectArmsMemo cache.planMemo hd allArms order limit rk
         Right (withShared shs (MkPlannedRel entry free), { planMemo := memo' } cache)
 
@@ -3878,10 +3876,22 @@ groupedOr pidx memo rm inp q = case groupedChild q of
     planGrouped pidx memo rm inp ch over.whole over.fused shown order AllRows
   NotGroupedChild => planRegions pidx memo rm inp q
 
-||| The inputs of a let's body: its bound planned (`set`), the body's let 0, its names and regions after the bound's.
-underLet : PlanInputs {r} ip -> Rel {r} renv cenv l -> PlannedRel {r} ip l -> PlanInputs {r} ip
-underLet inp bound set = case headingOfRel bound of
-  MkHeadingOf l => { firstFree := set.nextFree, lets $= (MkLetBody {bodyHeading = l} set.entry ::), regionBase $= (+ regionCount bound) } inp
+||| Hoist a planned `FencedLet` bound into one shared CTE (`MkSharedLet`), flattening its own shared CTEs ahead of it
+||| in topological WITH order, and push a lightweight `SharedLetRef` onto `inp.lets` so every region/arm/test reading
+||| the let scans the CTE by name instead of copying the bound `PlanEntry`.
+hoistLet : PlanInputs {r} ip -> Rel {r} renv cenv l -> PlannedRel {r} ip l
+        -> (List (SharedTest {r} ip), PlanInputs {r} ip)
+hoistLet inp bound set = case headingOfRel bound of
+  MkHeadingOf l' =>
+    let nm = MkPlanName set.nextFree
+        gr = (statementCost set.entry).growth
+        cp = entryHasParent set.entry
+        ctes = set.entry.shared ++ [MkSharedLet nm {bodyHeading = l'} (MkPlanEntry set.entry.node [])]
+        ref = MkSharedLetRef nm gr cp
+        inp' = { firstFree := set.nextFree + 1
+               , lets $= (ref ::)
+               , regionBase $= (+ regionCount bound) } inp
+     in (ctes, inp')
 
 -- Column positions of correlation row `depth` that a term reads anywhere inside it (sparse, deduplicated): used to
 -- bind only the columns a correlated fenced existence test actually references, keeping `needs` exact and preventing
@@ -4077,7 +4087,7 @@ mutual
     Right (sides, next, free', c0) =>
       case strengthenRel (Thinned (Drop ThinId)) rg of
         StrongRel rg' =>
-          if ownStatement rg then closedStatement c0 rm 1 (maskIsEmpty (relMask rg')) (closedRelKey rg') inp free' sides next rg
+          if ownStatement rg then closedStatement c0 rm 1 (andB (maskIsEmpty (relMask rg')) (noFreeLets 0 rg')) (closedRelKey rg') inp free' sides next rg
           else sideOpen c0 sides next free' rg
         RelReadsDropped => sideOpen c0 sides next free' rg
     where
@@ -4129,14 +4139,14 @@ mutual
             Right (sides ++ [(next, TestedSide key existing)], next + regionCount rg, free, pre1)
           Missing => case headingOfRel rg of
             MkHeadingOf hh =>
-              let outerNames = map (\(_, t) => t.name.planNumber) pre.byRegion
-                               ++ (if isGlobal then [] else map (\(_, t) => t.name.planNumber) pre.localByRegion)
+              let outerNames = map (\(_, t) => (sharedCteName t).planNumber) pre.byRegion
+                               ++ (if isGlobal then [] else map (\(_, t) => (sharedCteName t).planNumber) pre.localByRegion)
                   innerPre = if isGlobal then MkSharedCache pre.byRegion pre.byTerm [] [] pre.planMemo pre.probeIdx else pre
                   innerRm : List Bool
                   innerRm = if isGlobal then [] else replicate skip False ++ rm in
               map (\(pr, prC) => case forExistence pr.entry of
                     (MkPlanEntry node shs ** tested) =>
-                      let ownShared = filter (\t => not (elem t.name.planNumber outerNames)) shs
+                      let ownShared = filter (\t => not (elem (sharedCteName t).planNumber outerNames)) shs
                           sh = MkShared (MkPlanName (pr.nextFree + 1)) (MkPlanName pr.nextFree) {bodyHeading = hh} (MkPlanEntry node ownShared) tested
                           pre' = if isGlobal
                                    then MkSharedCache ((key, sh) :: pre.byRegion)
@@ -4158,22 +4168,25 @@ mutual
     MkHeadingOf hh =>
       let inp1 = { firstFree := free, regionBase := inp.regionBase + next, page := WholeResult, closed := [], multiplicity := ExistenceBagRows } inp
           innerRm = replicate (S depth) True ++ rm
-          innerPre = MkSharedCache pre.byRegion pre.byTerm [] [] pre.planMemo pre.probeIdx in
+          innerPre = MkSharedCache pre.byRegion pre.byTerm [] [] pre.planMemo pre.probeIdx
+          isGlobalCte : List Bits32 -> SharedTest {r} ip -> Bool
+          isGlobalCte _ (MkSharedLet _ _) = False
+          isGlobalCte gns (MkShared nm _ _ _) = elem nm.planNumber gns in
       case planRelWith innerPre innerRm inp1 rg of
         Left why => Left why
         Right (pr, pre') => case forExistence pr.entry of
           (MkPlanEntry node shared ** shaped) =>
-            let localNums = map (\(_, t) => t.name.planNumber) pre'.localByRegion
-                globalHoisted = filter (\t => not (elem t.name.planNumber localNums)) shared
-                localKept = filter (\t => elem t.name.planNumber localNums) shared
+            let globalNums = map (\(_, t) => (sharedCteName t).planNumber) pre'.byRegion
+                globalHoisted = filter (isGlobalCte globalNums) shared
+                localKept = filter (not . isGlobalCte globalNums) shared
                 afterPre = MkSharedCache pre'.byRegion pre'.byTerm pre.localByRegion pre.localByTerm pre'.planMemo pre.probeIdx
                 replan : Bits32 -> Either PlanRefusal (e : PlanEntry {r} ip hh ** (ExistenceShaped e.node, Bits32))
                 replan f = case planRelWith (MkSharedCache pre'.byRegion pre'.byTerm [] [] pre'.planMemo pre.probeIdx) innerRm ({ firstFree := f } inp1) rg of
                   Left why => Left why
                   Right (pr2, pre2') => case forExistence pr2.entry of
                     (MkPlanEntry node2 sh2 ** shaped2) =>
-                      let localNums2 = map (\(_, t) => t.name.planNumber) pre2'.localByRegion
-                          localKept2 = filter (\t => elem t.name.planNumber localNums2) sh2 in
+                      let globalNums2 = map (\(_, t) => (sharedCteName t).planNumber) pre2'.byRegion
+                          localKept2 = filter (not . isGlobalCte globalNums2) sh2 in
                       Right (MkPlanEntry node2 localKept2 ** (shaped2, pr2.nextFree))
                 ft = MkFencedTest depth (outerColsRead depth rg) (MkPlanEntry node localKept) shaped globalHoisted pre'.byRegion replan
              in Right (sides ++ [(next, FencedTestSide ft)], next + regionCount rg, pr.nextFree, afterPre)
@@ -4184,7 +4197,7 @@ mutual
               -> Either PlanRefusal (List (Nat, BindingSide {r} ip), Nat, Bits32, SharedCache {r} ip)
   disjArmChain pre rm inp free start q =
     if closedMultiChain q then case strengthenRel (Thinned (Drop ThinId)) q of
-      StrongRel q' => closedStatement pre rm 1 (maskIsEmpty (relMask q')) (closedRelKey q') inp free [] start q
+      StrongRel q' => closedStatement pre rm 1 (andB (maskIsEmpty (relMask q')) (noFreeLets 0 q')) (closedRelKey q') inp free [] start q
       RelReadsDropped => armChain pre rm inp free start q
     else armChain pre rm inp free start q
 
@@ -4216,7 +4229,7 @@ mutual
     Right (sides, next, free', c1) =>
       case strengthenRel (Thinned (Drop (Drop ThinId))) inner of
         StrongRel inner' =>
-          if ownStatement inner then closedStatement c1 rm 2 (maskIsEmpty (relMask inner')) (closedRelKey inner') inp free' sides next inner
+          if ownStatement inner then closedStatement c1 rm 2 (andB (maskIsEmpty (relMask inner')) (noFreeLets 0 inner')) (closedRelKey inner') inp free' sides next inner
           else if isInlineableBelow inner then Right (sides, next + regionCount inner, free', c1)
           else fencedStatement c1 rm inp free' sides next 1 inner
         RelReadsDropped =>
@@ -4243,14 +4256,18 @@ mutual
     InlinedLet => armClosed pre rm inp base q
     FencedLet => case planRelWith (MkSharedCache [] [] [] [] pre.planMemo pre.probeIdx) rm ({ regionBase := base, page := WholeResult, multiplicity := KeepDeclaredRows } inp) bound of
       Left why => Left why
-      Right (set, cSet) => armOf ({ planMemo := cSet.planMemo } pre) rm (underLet ({ regionBase := base } inp) bound set) (base + regionCount bound) body
+      Right (set, cSet) =>
+        let (ctes, inp') = hoistLet ({ regionBase := base } inp) bound set in
+        case armOf ({ planMemo := cSet.planMemo } pre) rm inp' (base + regionCount bound) body of
+          Left why => Left why
+          Right (MkUnionArm ls b ss lcs t, free, c1) => Right (MkUnionArm ls b ss (ctes ++ lcs) t, free, c1)
   armOf pre rm inp base q = armClosed pre rm inp base q
 
   -- An arm of no fenced let beside its closed and correlated fenced test sides.
   armClosed : SharedCache {r} ip -> List Bool -> PlanInputs {r} ip -> Nat -> Rel {r} renv cenv h -> Either PlanRefusal (UnionArm {r} ip cenv h, Bits32, SharedCache {r} ip)
   armClosed pre rm inp base q = case closedSides pre rm ({ regionBase := base } inp) q of
     Left why => Left why
-    Right (sides, free, c1) => Right (MkUnionArm inp.lets base sides q, free, c1)
+    Right (sides, free, c1) => Right (MkUnionArm inp.lets base sides [] q, free, c1)
 
   ||| Each satisfiable arm of a union (`armOf`), its regions after the arms' before it (`base`); unsatisfiable
   ||| (`RegionUnclosed`) arms are skipped while still advancing `base` by their region count.
@@ -4337,8 +4354,9 @@ mutual
           map (\(pr, m) => (withShared (sharedOf sides) pr, { planMemo := m } c1)) (planRegions c1.probeIdx c1.planMemo rm ({ closed := sides, firstFree := free } inp) (mkOrderLimit q spec))
     FencedLet => do
       (set, cSet) <- planRelWith (MkSharedCache [] [] [] [] pre.planMemo pre.probeIdx) rm ({ page := WholeResult, multiplicity := KeepDeclaredRows } inp) bound
-      (res, cY) <- planUnderOrder ({ planMemo := cSet.planMemo } pre) rm (underLet inp bound set) body spec
-      Right (res, cY)
+      let (ctes, inp') = hoistLet inp bound set
+      (res, cY) <- planUnderOrder ({ planMemo := cSet.planMemo } pre) rm inp' body spec
+      Right (withShared ctes res, cY)
   planUnderOrder pre rm inp q spec = closedThenOrder pre rm inp q spec
 
 planRelWith pre rm inp (FacetUnion a b rest _) = do
@@ -4355,18 +4373,15 @@ planRelWith pre rm inp q@(GroupBy hd input g _) = do
 planRelWith pre rm inp q@(DJoin DInner _ _ _ _) = case groupedChild q of
   MkGroupedChild _ _ _ _ _ _ _ => map (\(pr, m) => (pr, { planMemo := m } pre)) (groupedOr pre.probeIdx pre.planMemo rm inp q)
   NotGroupedChild => closedThen pre rm inp q
--- a let its reader does not inline: the bound planned as its own statement, laid as the statement fence every region
--- reading the let reads it through (PlanInputs.lets). A rule that aggregates over a set its read binds (Check.Program's
--- set let) groups the region reading it; any other bound but a binding region (a match region of a bag, or one under its
--- existence tests, read by one region over the let, which planTested inlines) is read by its body: an aggregating derived relation, a union, a set's
--- region.
+-- a let its reader does not inline: the bound planned once and hoisted into a shared CTE (`MkSharedLet`), scanned by
+-- name (`CteRel`) from every region/arm/test reading it in `body` — linear O(|DAG|) with zero duplication.
 planRelWith pre rm inp (Let bound gb@(GroupBy hd input g _) _) = do
   items <- groupItems (attributes hd) g
   (set, cSet) <- planRelWith (MkSharedCache [] [] [] [] pre.planMemo pre.probeIdx) rm ({ page := WholeResult, multiplicity := KeepDeclaredRows } inp) bound
-  let inp' = underLet inp bound set
+  let (ctes, inp') = hoistLet inp bound set
   (sides, free, c1) <- closedSides ({ planMemo := cSet.planMemo } pre) rm inp' input
   (pr, memo') <- planGrouped c1.probeIdx c1.planMemo rm ({ closed := sides, firstFree := free } inp') hd gb input items [] AllRows
-  Right (withShared (sharedOf sides) pr, { planMemo := memo' } c1)
+  Right (withShared (ctes ++ sharedOf sides) pr, { planMemo := memo' } c1)
 planRelWith pre rm inp q@(Let (Join _ _ _ _ BagHead _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) =
   map (\(pr, m) => (pr, { planMemo := m } pre)) (planRegions pre.probeIdx pre.planMemo rm inp q)
 planRelWith pre rm inp q@(Let (DJoin DSemi _ _ SemiOut _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) = closedThen pre rm inp q
@@ -4375,8 +4390,9 @@ planRelWith pre rm inp q@(Let (DJoin DInner _ _ (InnerOut _ _) _) (Join _ (Atoms
 planRelWith pre rm inp q@(Let (DJoin DMark _ _ (MarkOut _ _) _) (Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _) _) = closedThen pre rm inp q
 planRelWith pre rm inp (Let bound body _) = do
   (set, cSet) <- planRelWith (MkSharedCache [] [] [] [] pre.planMemo pre.probeIdx) rm ({ page := WholeResult, multiplicity := KeepDeclaredRows } inp) bound
-  (res, cY) <- planRelWith ({ planMemo := cSet.planMemo } pre) rm (underLet inp bound set) body
-  Right (res, cY)
+  let (ctes, inp') = hoistLet inp bound set
+  (res, cY) <- planRelWith ({ planMemo := cSet.planMemo } pre) rm inp' body
+  Right (withShared ctes res, cY)
 planRelWith pre rm inp q = closedThen pre rm inp q
 
 planRegions pidx memo rm inp q = do

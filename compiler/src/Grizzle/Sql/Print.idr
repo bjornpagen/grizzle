@@ -1985,15 +1985,24 @@ refuseAny keys state c =
     ++ deeper (raiseKeys state c keys)
     ++ endIf
 
-checkLines : AdviceMode -> (pr : Fin ar -> (Sql, SqlPrec)) -> CheckSpec ev ar -> List Line
-checkLines mode pr (MkCheckSpec st c ks v a) = keysInto mode pr ks v (adviceOf a) ++ refuseAny LocalKeys (checkSqlstate st) c
+-- Wrap a check in `IF cardinality(p__a) > 0 OR ... THEN ... END IF;` when `guard` is non-empty, skipping execution and
+-- cold-start SPI planning of unused judges and probes over empty split-read/delta arrays.
+guardedBy : (pr : Fin ar -> (Sql, SqlPrec)) -> List (Fin ar) -> List Line -> List Line
+guardedBy _ [] body = body
+guardedBy pr ks body =
+  let cond = sepBy (sp <+> kw KOr <+> sp) (map (\k => cardinality (fst (pr k)) <~> op OpGt <~> nat 0) ks) in
+  line (kw KIf <~> cond <~> kw KThen) ++ deeper body ++ endIf
+
+checkLines : AdviceMode -> (isLocal : Fin ar -> Bool) -> (fillGroup : Fin ar -> Maybe Nat) -> (pr : Fin ar -> (Sql, SqlPrec)) -> CheckSpec ev ar -> List Line
+checkLines mode isLocal fillGroup pr (MkCheckSpec st c ks v a) =
+  guardedBy pr (stmtNonEmptyGuard isLocal fillGroup v) (keysInto mode pr ks v (adviceOf a) ++ refuseAny LocalKeys (checkSqlstate st) c)
 
 -- A function's closing check: one it runs itself, or its law's judge called over the body's parameters, its keys
 -- refused alike.
-fnCheckLines : AdviceMode -> (pr : Fin ar -> (Sql, SqlPrec)) -> FnCheck ev ar -> List Line
-fnCheckLines mode pr (RunCheck k) = checkLines mode pr k
-fnCheckLines _ pr (JudgeCheck st c call) =
-  line (local LocalKeys <~> pu PAssign <~> exprSql pr call <+> semi) ++ refuseAny LocalKeys (checkSqlstate st) c
+fnCheckLines : AdviceMode -> (isLocal : Fin ar -> Bool) -> (fillGroup : Fin ar -> Maybe Nat) -> (pr : Fin ar -> (Sql, SqlPrec)) -> FnCheck ev ar -> List Line
+fnCheckLines mode isLocal fillGroup pr (RunCheck k) = checkLines mode isLocal fillGroup pr k
+fnCheckLines _ _ _ pr (JudgeCheck guard st c call) =
+  guardedBy pr guard (line (local LocalKeys <~> pu PAssign <~> exprSql pr call <+> semi) ++ refuseAny LocalKeys (checkSqlstate st) c)
 
 -- A body parameter's name, `p_k` for `$k`: a split read's local is named so (and a function parameter is too).
 paramVar : Fin ar -> Sql
@@ -2063,22 +2072,22 @@ nativeLines mode pr run (r ::: rs) =
       deeper (line (kw k <~> assign (local LocalConstraint) (esc (EscIdent c)) <~> kw KThen))
         ++ deeper (deeper (line (local LocalKeys <~> pu PAssign <~> exprSql pr call <+> semi) ++ raiseKeys (conditionSqlstate cond) c LocalKeys))
 mutual
-  stmtLines : AdviceMode -> (pr : Fin ar -> (Sql, SqlPrec)) -> PlStmt ev ar -> List Line
-  stmtLines mode pr (PlRun s a c) = runLines mode pr (adviceOf a) s c
-  stmtLines _ pr (PlAssign v e) = line (ident v <~> pu PAssign <~> exprSql pr e <+> semi)
-  stmtLines mode pr (PlNative s a c rs) = nativeLines mode pr (runLines mode pr (adviceOf a) s c) rs
-  stmtLines mode pr (PlCheck c) = checkLines mode pr c
-  stmtLines mode pr (PlKeyed b a r ks c) = keyedLines mode pr (adviceOf a) b r ks c
-  stmtLines mode pr (PlFill f) = fillLines mode pr f
-  stmtLines mode pr (PlLoop (h ::: hs) (MkLoopExit x _) t) =
+  stmtLines : AdviceMode -> (isLocal : Fin ar -> Bool) -> (fillGroup : Fin ar -> Maybe Nat) -> (pr : Fin ar -> (Sql, SqlPrec)) -> PlStmt ev ar -> List Line
+  stmtLines mode _ _ pr (PlRun s a c) = runLines mode pr (adviceOf a) s c
+  stmtLines _ _ _ pr (PlAssign v e) = line (ident v <~> pu PAssign <~> exprSql pr e <+> semi)
+  stmtLines mode _ _ pr (PlNative s a c rs) = nativeLines mode pr (runLines mode pr (adviceOf a) s c) rs
+  stmtLines mode isLocal fillGroup pr (PlCheck c) = checkLines mode isLocal fillGroup pr c
+  stmtLines mode _ _ pr (PlKeyed b a r ks c) = keyedLines mode pr (adviceOf a) b r ks c
+  stmtLines mode _ _ pr (PlFill f) = fillLines mode pr f
+  stmtLines mode isLocal fillGroup pr (PlLoop (h ::: hs) (MkLoopExit x _) t) =
     line (kw KLoop)
-      ++ deeper (stmtLines mode pr h ++ stmtsLines mode pr hs ++ line (kws [KExit, KWhen] <~> exprSql pr x <+> semi) ++ stmtsLines mode pr t)
+      ++ deeper (stmtLines mode isLocal fillGroup pr h ++ stmtsLines mode isLocal fillGroup pr hs ++ line (kws [KExit, KWhen] <~> exprSql pr x <+> semi) ++ stmtsLines mode isLocal fillGroup pr t)
       ++ line (kws [KEnd, KLoop] <+> semi)
-  stmtLines _ pr (PlMaintainCall call) = line (kw KPerform <~> exprSql pr call <+> semi)
+  stmtLines _ _ _ pr (PlMaintainCall call) = line (kw KPerform <~> exprSql pr call <+> semi)
 
-  stmtsLines : AdviceMode -> (pr : Fin ar -> (Sql, SqlPrec)) -> List (PlStmt ev ar) -> List Line
-  stmtsLines _ _ [] = []
-  stmtsLines mode pr (s :: ss) = stmtLines mode pr s ++ stmtsLines mode pr ss
+  stmtsLines : AdviceMode -> (isLocal : Fin ar -> Bool) -> (fillGroup : Fin ar -> Maybe Nat) -> (pr : Fin ar -> (Sql, SqlPrec)) -> List (PlStmt ev ar) -> List Line
+  stmtsLines _ _ _ _ [] = []
+  stmtsLines mode isLocal fillGroup pr (s :: ss) = stmtLines mode isLocal fillGroup pr s ++ stmtsLines mode isLocal fillGroup pr ss
 
 modeFlag : AdvisoryMode -> Sql
 modeFlag LockExclusive = kw KTrue
@@ -2302,8 +2311,8 @@ fnBodySql mode binds (MkFnBody ds gates gs pgs rs lk ss cs res) =
       ++ concatMap patternLines pgs
       ++ concatMap (fillLines mode pr) rs
       ++ lockLines mode lk
-      ++ stmtsLines mode pr ss
-      ++ concatMap (fnCheckLines mode pr) cs
+      ++ stmtsLines mode (isLocalParam binds) (fillGroupOf rs ss) pr ss
+      ++ concatMap (fnCheckLines mode (isLocalParam binds) (fillGroupOf rs ss) pr) cs
       ++ resultLines mode pr res)
     <+> kw KEnd
   where

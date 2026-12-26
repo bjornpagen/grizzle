@@ -28,6 +28,7 @@ import Data.List1
 import Data.Vect
 import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
+import Grizzle.PgAxiom
 import Grizzle.Types
 import Grizzle.TypeSpelling
 import Grizzle.Json
@@ -37,6 +38,7 @@ import Grizzle.Desc.Ast
 import Grizzle.Desc.Spec
 import Grizzle.Scalar.Registry
 import Grizzle.Check.Schema
+import Grizzle.Check.Schema.KeySize
 import Grizzle.Schema.Env
 import Grizzle.Check.Resolve
 import Grizzle.Check.Schema.Stamp
@@ -232,12 +234,15 @@ mutual
   public export
   data RowsRef = RefParam Name | RefLet LetRef
 
-  ||| A let a rule reads: an update program's own, by its name, or the let binding a value a rule states, by the value
-  ||| (its description's encoding) and the binding of the scope it is stated in (rowsKeyOf: each of the scope's relation
-  ||| parameters as the outermost reader's rows), so one value read twice under one binding is one let, and two reads of
-  ||| one callee binding its relation parameters to other rows never share one.
+  ||| A let a rule reads: an update program's own, by its name; the let binding a value a rule states, by the value
+  ||| (its description's encoding) and the binding of the scope it is stated in (rowsKeyOf); or a hoisted DAG-shared
+  ||| closed bound query, by its query name, its resolved scalar arguments' encodings and its resolved relation arguments
+  ||| (so every call site sharing one closed binding scans one shared CTE instead of unfolding exponentially).
   public export
-  data LetRef = AuthoredLet Name | StatedLet Json (List (Name, RowsRef))
+  data LetRef
+    = AuthoredLet Name
+    | StatedLet Json (List (Name, RowsRef))
+    | QueryLet Name (List (Name, Json)) (List (Name, RowsRef))
 
 mutual
   rowsRefAlike : RowsRef -> RowsRef -> Bool
@@ -245,9 +250,15 @@ mutual
   rowsRefAlike (RefLet a) (RefLet b) = letRefAlike a b
   rowsRefAlike _ _ = False
 
+  scalarArgsAlike : List (Name, Json) -> List (Name, Json) -> Bool
+  scalarArgsAlike [] [] = True
+  scalarArgsAlike ((p, x) :: xs) ((q, y) :: ys) = p == q && x == y && scalarArgsAlike xs ys
+  scalarArgsAlike _ _ = False
+
   letRefAlike : LetRef -> LetRef -> Bool
   letRefAlike (AuthoredLet a) (AuthoredLet b) = a == b
   letRefAlike (StatedLet v k) (StatedLet w l) = v == w && bindingAlike k l
+  letRefAlike (QueryLet a sa ra) (QueryLet b sb rb) = a == b && scalarArgsAlike sa sb && bindingAlike ra rb
   letRefAlike _ _ = False
 
   bindingAlike : List (Name, RowsRef) -> List (Name, RowsRef) -> Bool
@@ -282,6 +293,10 @@ record Env (s : CheckedSchema) where
   ||| whose relation parameters are its own): a value a callee states reads the rows its read binds, so its let is the
   ||| value's at this binding (valueLet, envRowsKey), never another read's.
   envRowsAbs : List (Name, RowsRef)
+  ||| Each of this callee's scalar parameters mapped to the outermost reader's closed `ExprDesc` (`Nothing` at outermost
+  ||| scope where `ExprParam n` is itself; `Just sub` inside a callee where an unclosed/atom-reading argument maps to
+  ||| `Missing`, preventing any shadowed parameter from matching an outer `QueryLet`).
+  envScalarAbs : Maybe (List (Name, Lookup ExprDesc))
   ||| The stored relations whose added tuples (`added R`) a program's rule here may read: those a change the rule follows
   ||| inserts into (a read-back follows every change of its program; a change, none of its own stratum's).
   envAdded : List (Decl (envOf s) KRelation)
@@ -305,7 +320,7 @@ envRowsParams e = e.term.rowsParams
 mkEnv : (s : CheckedSchema) -> NameTable (envOf s) -> RuleSite -> SchemaName -> TotalMap Name (ScalarTy (rosterOf (envOf s))) -> TotalMap Name (Heading (rosterOf (envOf s))) -> JsonPath -> Env s
 mkEnv s nt site layer ps rps at =
   MkEnv (MkTermEnv (InProgram ReadsNoClaim) (typeResolver s) (schemaText layer) NoAtoms Missing Missing Missing ps rps at [] [])
-        nt site [] [] []
+        nt site [] [] Nothing []
 
 ||| The environment of a declaration's rules outside any program (a derived relation's body, a policy's rows): its
 ||| layer's, reading no parameter, at its node.
@@ -330,6 +345,160 @@ shiftLet e = { envSite := shifted e.envSite, envLets := map (\(n, p, h) => (n, S
     shifted : RuleSite -> RuleSite
     shifted (DerivedRule (RecursiveArm p) qs) = DerivedRule (RecursiveArm (S p)) qs
     shifted site = site
+
+||| A reference read in a scope (its relation parameters bound as `abs` says) as the outermost reader's: a relation
+||| parameter of the scope is the rows its read binds it to; a let is one name everywhere.
+absoluteRef : List (Name, RowsRef) -> RowsRef -> RowsRef
+absoluteRef abs (RefParam n) = case lookupAssoc n abs of
+  Found r => r
+  Missing => RefParam n
+absoluteRef _ r = r
+
+||| The let binding value `v` stated in a scope of binding `key` (rowsKeyOf): the value itself and the binding it is
+||| read under, so two reads of one callee binding its relation parameters to other rows never share a let.
+valueLet : (key : List (Name, RowsRef)) -> RelationExprDesc -> LetRef
+valueLet key v = StatedLet (encodeRelation v) key
+
+-- Resolve a closed scalar `ExprDesc` into the outermost scope by substituting `sub` for `ExprParam` leaves; returns
+-- `Missing` if the expression reads any atom (`ExprAttribute`), outer row (`ExprOuter`), row/input/output/element
+-- leaf, subquery test, or unmapped shadowed parameter.
+mutual
+  substScalarDesc : Maybe (List (Name, Lookup ExprDesc)) -> ExprDesc -> Lookup ExprDesc
+  substScalarDesc _ (ExprAttribute _ _) = Missing
+  substScalarDesc _ (ExprOuter _) = Missing
+  substScalarDesc Nothing e@(ExprParam _) = Found e
+  substScalarDesc (Just sub) (ExprParam n) = case lookupAssoc n sub of
+    Found (Found e) => Found e
+    _ => Missing
+  substScalarDesc _ e@(ExprClaim _ _) = Found e
+  substScalarDesc _ ExprValue = Missing
+  substScalarDesc _ (ExprField _) = Missing
+  substScalarDesc _ (ExprRow _) = Missing
+  substScalarDesc _ (ExprInput _) = Missing
+  substScalarDesc _ (ExprOutput _) = Missing
+  substScalarDesc _ ExprElement = Missing
+  substScalarDesc _ (ExprElementAttribute _) = Missing
+  substScalarDesc _ ExprTransactionTime = Found ExprTransactionTime
+  substScalarDesc _ e@(ExprLiteral _) = Found e
+  substScalarDesc sub (ExprCompute fn args) = mapLookup (ExprCompute fn) (substScalarList sub args)
+  substScalarDesc sub (ExprCompare op l r) = case (substScalarDesc sub l, substScalarDesc sub r) of
+    (Found l', Found r') => Found (ExprCompare op l' r')
+    _ => Missing
+  substScalarDesc sub (ExprAnd (MkNonEmpty x xs)) = case (substScalarDesc sub x, substScalarList sub xs) of
+    (Found x', Found xs') => Found (ExprAnd (MkNonEmpty x' xs'))
+    _ => Missing
+  substScalarDesc sub (ExprOr (MkNonEmpty x xs)) = case (substScalarDesc sub x, substScalarList sub xs) of
+    (Found x', Found xs') => Found (ExprOr (MkNonEmpty x' xs'))
+    _ => Missing
+  substScalarDesc sub (ExprNot x) = mapLookup ExprNot (substScalarDesc sub x)
+  substScalarDesc sub (ExprCond c t f) = case (substScalarDesc sub c, substScalarDesc sub t, substScalarDesc sub f) of
+    (Found c', Found t', Found f') => Found (ExprCond c' t' f')
+    _ => Missing
+  substScalarDesc sub (ExprBetween x lo hi) = case (substScalarDesc sub x, substScalarDesc sub lo, substScalarDesc sub hi) of
+    (Found x', Found lo', Found hi') => Found (ExprBetween x' lo' hi')
+    _ => Missing
+  substScalarDesc sub (ExprIn x vs) = mapLookup (\x' => ExprIn x' vs) (substScalarDesc sub x)
+  substScalarDesc sub (ExprCast ty x) = mapLookup (ExprCast ty) (substScalarDesc sub x)
+  substScalarDesc _ (ExprSemijoin _ _) = Missing
+  substScalarDesc _ (ExprAntijoin _ _) = Missing
+  substScalarDesc sub (ExprCall fn args) = mapLookup (ExprCall fn) (substScalarArgs sub args)
+  substScalarDesc sub (ExprConstantAt rel attr (MkNonEmpty x xs)) = case (substScalarDesc sub x, substScalarList sub xs) of
+    (Found x', Found xs') => Found (ExprConstantAt rel attr (MkNonEmpty x' xs'))
+    _ => Missing
+  substScalarDesc sub (ExprConstantHas rel (MkNonEmpty x xs)) = case (substScalarDesc sub x, substScalarList sub xs) of
+    (Found x', Found xs') => Found (ExprConstantHas rel (MkNonEmpty x' xs'))
+    _ => Missing
+  substScalarDesc sub (ExprSumTag x) = mapLookup ExprSumTag (substScalarDesc sub x)
+  substScalarDesc sub (ExprSumAttribute x tg attr) = mapLookup (\x' => ExprSumAttribute x' tg attr) (substScalarDesc sub x)
+  substScalarDesc sub (ExprSumMake sm tg args) = mapLookup (ExprSumMake sm tg) (substScalarArgs sub args)
+  substScalarDesc sub (ExprCases subj (MkNonEmpty a as)) = case (substScalarDesc sub subj, substCaseArm sub a, substCaseArms sub as) of
+    (Found s', Found a', Found as') => Found (ExprCases s' (MkNonEmpty a' as'))
+    _ => Missing
+
+  substScalarList : Maybe (List (Name, Lookup ExprDesc)) -> List ExprDesc -> Lookup (List ExprDesc)
+  substScalarList _ [] = Found []
+  substScalarList sub (x :: xs) = case (substScalarDesc sub x, substScalarList sub xs) of
+    (Found x', Found xs') => Found (x' :: xs')
+    _ => Missing
+
+  substScalarArgs : Maybe (List (Name, Lookup ExprDesc)) -> List ArgumentDesc -> Lookup (List ArgumentDesc)
+  substScalarArgs _ [] = Found []
+  substScalarArgs sub (MkArgument n v :: rest) = case (substScalarDesc sub v, substScalarArgs sub rest) of
+    (Found v', Found rest') => Found (MkArgument n v' :: rest')
+    _ => Missing
+
+  substCaseArm : Maybe (List (Name, Lookup ExprDesc)) -> CaseArmDesc -> Lookup CaseArmDesc
+  substCaseArm sub (MkCaseArm tg v) = mapLookup (MkCaseArm tg) (substScalarDesc sub v)
+
+  substCaseArms : Maybe (List (Name, Lookup ExprDesc)) -> List CaseArmDesc -> Lookup (List CaseArmDesc)
+  substCaseArms _ [] = Found []
+  substCaseArms sub (a :: as) = case (substCaseArm sub a, substCaseArms sub as) of
+    (Found a', Found as') => Found (a' :: as')
+    _ => Missing
+
+||| Resolve a bound query's scalar arguments into the outermost scope, sorted by parameter name; `Missing` if any
+||| argument reads an atom, outer row, or unclosed parameter.
+resolveScalarsOf : Maybe (List (Name, Lookup ExprDesc)) -> List ArgumentDesc -> Lookup (List (Name, ExprDesc))
+resolveScalarsOf sub args =
+  mapLookup (sortBy (\(a, _), (b, _) => compare a b)) (go args)
+  where
+    go : List ArgumentDesc -> Lookup (List (Name, ExprDesc))
+    go [] = Found []
+    go (MkArgument n v :: rest) = case (substScalarDesc sub v, go rest) of
+      (Found v', Found rest') => Found ((n, v') :: rest')
+      _ => Missing
+
+||| Authored attribute names of a heading in heading order.
+headingAttrNames : Heading r -> List IdentName
+headingAttrNames h = concatMap (\g => case attributeName g of
+                                        Authored u => [u]
+                                        Positional _ _ => []) (attributes h)
+
+||| Resolve a bound query's relation arguments into the outermost scope (`RowsRef`), returning `Missing` if any
+||| argument is an unrecognized source form or projects a different attribute set than its local source's heading.
+resolveRowsOf : {s : CheckedSchema} -> (Name -> Lookup (Heading (rosterOf (envOf s)))) -> Env s
+             -> List (Name, RowsRef) -> List (Name, RowsRef) -> List RowsArgumentDesc -> Lookup (List (Name, RowsRef))
+resolveRowsOf localRows env abs key rs = mapLookup rowsKeyOf (go rs)
+  where
+    sameHeading : Lookup (Heading (rosterOf (envOf s))) -> List Name -> Bool
+    sameHeading (Found h) names = sort (map (.text) names) == map identNameText (headingAttrNames h)
+    sameHeading Missing _ = False
+    go : List RowsArgumentDesc -> Lookup (List (Name, RowsRef))
+    go [] = Found []
+    go (MkRowsArgument n v :: rest) = case (one v, go rest) of
+      (Found ref, Found rest') => Found ((n, ref) :: rest')
+      _ => Missing
+      where
+        one : RelationExprDesc -> Lookup RowsRef
+        one v' = case rowsOwn v' of
+          Found (SourceRelationParam p, names) =>
+            if sameHeading (localRows p) names then Found (absoluteRef abs (RefParam p)) else Missing
+          Found (SourceLet l, names) =>
+            let ref = AuthoredLet l in
+            if sameHeading (mapLookup snd (lookupAssoc ref env.envLets)) names then Found (RefLet ref) else Missing
+          Found _ => Missing
+          Missing =>
+            let ref = valueLet key v' in
+            if sameHeading (mapLookup snd (lookupAssoc ref env.envLets)) (neToList (valueNames v')) then Found (RefLet ref) else Missing
+
+||| Canonical `QueryLet` key for a closed invocation of `q` at `(scalars, rowsArgs)` in `abs`/`scalarAbs`.
+queryLetKeyOf : {s : CheckedSchema} -> (Name -> Lookup (Heading (rosterOf (envOf s)))) -> Env s
+             -> List (Name, RowsRef) -> List (Name, RowsRef) -> Maybe (List (Name, Lookup ExprDesc))
+             -> Name -> List ArgumentDesc -> List RowsArgumentDesc -> Lookup (LetRef, List (Name, ExprDesc), List (Name, RowsRef))
+queryLetKeyOf localRows env abs key scalarAbs q scalars rowsArgs =
+  case (resolveScalarsOf scalarAbs scalars, resolveRowsOf localRows env abs key rowsArgs) of
+    (Found sc, Found rw) =>
+      let scJson = map (\(n, e) => (n, encodeKnot KExpr e)) sc in
+      Found (QueryLet q scJson rw, sc, rw)
+    _ => Missing
+
+||| Look up a hoisted `QueryLet` in `env.envLets` matching `(q, scalars, rowsArgs)`.
+lookupQueryLet : {s : CheckedSchema} -> Env s -> Name -> List ArgumentDesc -> List RowsArgumentDesc
+              -> Lookup (Nat, Heading (rosterOf (envOf s)))
+lookupQueryLet env q scalars rowsArgs =
+  case queryLetKeyOf (\p => lookupMap p (envRowsParams env)) env env.envRowsAbs (envRowsKey env) env.envScalarAbs q scalars rowsArgs of
+    Found (ref, _, _) => lookupAssoc ref env.envLets
+    Missing => Missing
 
 ||| What a rule reads through, where it reads named queries: a program's rule's and a definition's; a row predicate
 ||| reads none (atomOf refuses one there).
@@ -574,6 +743,15 @@ atomOf env renv _ (SourceLet n) = case lookupAssoc (AuthoredLet n) env.envLets o
     RowFound h (MkRowIx q prf) => Done (MkSomeAtom h (AtomLet h (MkLetIx q prf)))
     RowMissing => ice (Missed (LookupMember MRow (SubjectNode env.term.at)))
   Missing => notYet env LetRead
+-- a hoisted DAG-shared closed bound query: read from its enclosing let binding directly
+atomOf env renv _ (SourceQuery q bs rs) = case lookupQueryLet env q bs rs of
+  Found (p, _) => case lookupRow renv p of
+    RowFound h (MkRowIx ix prf) => Done (MkSomeAtom h (AtomLet h (MkLetIx ix prf)))
+    RowMissing => ice (Missed (LookupMember MRow (SubjectNode env.term.at)))
+  Missing => case envSite env of
+    ProgramRule _ => notYet env AtomOverOther
+    DerivedRule _ _ => notYet env (NamedQueryAsAtom q)
+    RowRule => notYet env (NamedQueryAsAtom q)
 -- the tuples the program's own change inserted into a stored relation (`added R`), read where a change the rule follows
 -- inserts into it (envAdded: a read-back's are every change's of its program), refused at its node elsewhere: no statement
 -- before the read adds a tuple to it, so it names no rows. Its heading is the relation's own.
@@ -2288,19 +2466,6 @@ distinctStated : List LetRef -> List StatedRows -> List StatedRows
 distinctStated _ [] = []
 distinctStated seen (l :: ls) = if elem l.name seen then distinctStated seen ls else l :: distinctStated (l.name :: seen) ls
 
-||| A reference read in a scope (its relation parameters bound as `abs` says) as the outermost reader's: a relation
-||| parameter of the scope is the rows its read binds it to; a let is one name everywhere.
-absoluteRef : List (Name, RowsRef) -> RowsRef -> RowsRef
-absoluteRef abs (RefParam n) = case lookupAssoc n abs of
-  Found r => r
-  Missing => RefParam n
-absoluteRef _ r = r
-
-||| The let binding value `v` stated in a scope of binding `key` (rowsKeyOf): the value itself and the binding it is
-||| read under, so two reads of one callee binding its relation parameters to other rows never share a let.
-valueLet : (key : List (Name, RowsRef)) -> RelationExprDesc -> LetRef
-valueLet key v = StatedLet (encodeRelation v) key
-
 ||| The values a reader's arms state (their atoms' and tests' relation arguments, at any depth), each a let around them
 ||| at the value's own node (statedIn below the arms at `armsAt`), each once, none `bound` already names: a bound query's
 ||| relation parameter bound to a value reads the let of the value at the reader's binding (valueLet).
@@ -2382,11 +2547,13 @@ data Binding : CheckedSchema -> Type where
 ||| Any other rule binds none (atomOf refuses a query there).
 bindsOf : {s : CheckedSchema} -> Env s -> Mode -> RuleDesc -> List (Nat, Binding s)
 bindsOf env mode (MkRule atoms _ proj) = case envSite env of
-  ProgramRule _ => map classify (map ByQuery (boundAtoms atoms) ++ map ByDerived (derivedAtoms env (const True) atoms))
+  ProgramRule _ => map classify (map ByQuery unhoistedQueries ++ map ByDerived (derivedAtoms env (const True) atoms))
   -- a definition reads a derived relation by its name (the storage decision reads it so): only its query atoms unfold
-  DerivedRule _ _ => map classify (map ByQuery (boundAtoms atoms))
+  DerivedRule _ _ => map classify (map ByQuery unhoistedQueries)
   RowRule => []
   where
+    unhoistedQueries : List BoundAtom
+    unhoistedQueries = filter (\b => not (isFound (lookupQueryLet env b.query b.scalars b.rowsArgs))) (boundAtoms atoms)
     placeable : Unfolded s -> Bool
     placeable (ByQuery b) = not (setBoundQuery env b.query)
     placeable (ByDerived d) = not (aggregatingArms d.arms || markingArms d.arms)
@@ -2420,12 +2587,13 @@ placedArms at q c = case c.checkedShaping of
   _ :: _ => refuse at (BoundQueryRefused q NotRules)
 
 ||| A checked query's own environment, at its arms' node: its layer, its scalar parameters at their declared types, its
-||| relation parameters their own rows, the reader's context and lets, and the rows its relation parameters read as the
-||| outermost reader's (each stated value's let keyed by them).
-queryEnv : {s : CheckedSchema} -> (Env s) -> Checked s -> Env s
-queryEnv at c =
-  let abs = map (\(p, ref) => (p, absoluteRef at.envRowsAbs ref)) c.checkedSources in
-  { term.context := at.term.context, envLets := at.envLets, envRowsAbs := abs }
+||| relation parameters their own rows, the reader's context and lets, and the rows and closed scalar arguments its
+||| parameters read as the outermost reader's.
+queryEnv : {s : CheckedSchema} -> (Env s) -> List ArgumentDesc -> Checked s -> Env s
+queryEnv at scalars c =
+  let abs = map (\(p, ref) => (p, absoluteRef at.envRowsAbs ref)) c.checkedSources
+      scAbs = map (\(MkArgument n v) => (n, substScalarDesc at.envScalarAbs v)) scalars in
+  { term.context := at.term.context, envLets := at.envLets, envRowsAbs := abs, envScalarAbs := Just scAbs }
     (mkEnv s at.envNames at.envSite c.checkedQuery.layer (mapFromList c.checkedScalars) (mapFromList c.checkedRows)
            (c.checkedQuery.at ++ [AtKey "body"] ++ map (const (AtKey "input")) c.checkedShaping ++ [AtKey "arms"]))
 
@@ -2597,7 +2765,7 @@ operandAt at ctx v = case envSite at of
 ||| reads (its site, its claims and its lets): its arms are typed there, at their own nodes, and placed into the reader.
 derivedEnv : {s : CheckedSchema} -> Env s -> Decl (envOf s) KRelation -> Env s
 derivedEnv at d =
-  { term.context := at.term.context, envLets := at.envLets }
+  { term.context := at.term.context, envLets := at.envLets, envScalarAbs := Just [] }
     (mkEnv s at.envNames at.envSite (declName (envOf s) d).schema emptyMap emptyMap
            (declAt (envOf s) d ++ [AtKey "definition", AtKey "body", AtKey "arms"]))
 
@@ -2769,7 +2937,11 @@ mutual
   innerAt : {s : CheckedSchema} -> (fuel : Nat) -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (b : (Heading (rosterOf (envOf s)))) -> SourceDesc
          -> List BindingDesc -> Outcome (RelOut renv (b :: cenv))
   innerAt fuel at renv cenv b src bindings = case src of
-    SourceQuery q bs rs => testedThrough fuel at renv cenv b (TestsQuery q bs rs) bindings
+    SourceQuery q bs rs => case lookupQueryLet at q bs rs of
+      Found (p, _) => case lookupRow renv p of
+        RowFound h (MkRowIx ix prf) => innerOf at renv cenv b (MkSomeAtom h (AtomLet h (MkLetIx ix prf))) bindings
+        RowMissing => ice (Missed (LookupMember MRow (SubjectNode at.term.at)))
+      Missing => testedThrough fuel at renv cenv b (TestsQuery q bs rs) bindings
     SourceRelation n => case derivedRules at n of
       -- an aggregating relation read by its group keys alone is its rules' bodies under those keys (groupKeyed)
       Found (d, arms) => case (aggregatingArms arms, groupKeyed d (map (\(MkBinding a _) => a.text) bindings) arms) of
@@ -2971,7 +3143,7 @@ mutual
   unplacedSet (S fuel) at renv q bs c =
     andThen (checkedCallee fuel [] at renv q bs c c.checkedArms) (\(MkCalleeRegions hq regions ps rows _ subject) =>
       andThen (andThen (neGather (\t => finishRegion at renv [] (Declared subject hq) t) regions) (unionOfSets at)) (\(MkSetOut h set) =>
-        mapOutcome (MkUnplacedSet ps rows) (shapedSet (queryEnv at c) subject c.checkedShaping h set ByResultKey)))
+        mapOutcome (MkUnplacedSet ps rows) (shapedSet (queryEnv at bs c) subject c.checkedShaping h set ByResultKey)))
 
   ||| A union of rules as a set, each rule at its own node, every other one at the heading of the first whose head states no
   ||| bare literal (headingFirst). A union of rules
@@ -3193,7 +3365,7 @@ mutual
   checkedCallee fuel visited at renv qn scalars c arms0@(MkNonEmpty a as) =
       let q = qn.text
           subject = OfLocal c.checkedQuery.layer q
-          qenv = queryEnv at c
+          qenv = queryEnv at scalars c
           -- the first arm typed at its own heads, unless it states a bare literal and another arm does not, whose
           -- heading it is then typed at (headingFirst)
           firstTarget : Outcome (Target (rosterOf (envOf s)))
@@ -3401,7 +3573,7 @@ letLifted : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterOf (e
          -> Outcome (RelOut renv cenv)
 letLifted env renv cenv [] body = body env renv
 letLifted env renv cenv (MkLiftedRows (MkStatedRows name valueNode q p v) layer rowTys abs :: rest) body =
-  let scope = { term.context := env.term.context, envLets := env.envLets, envRowsAbs := abs }
+  let scope = { term.context := env.term.context, envLets := env.envLets, envRowsAbs := abs, envScalarAbs := Just [] }
                 (mkEnv s env.envNames env.envSite layer emptyMap (mapFromList rowTys) valueNode) in
   case v of
     RelRules arms =>
@@ -3413,10 +3585,655 @@ letLifted env renv cenv (MkLiftedRows (MkStatedRows name valueNode q p v) layer 
             (letLifted ({ envLets $= ((name, 0, h) ::) } (shiftLet env)) (h :: renv) cenv rest body))
     _ => notYet scope RowsBeyondRules
 
+------------------------------------------------------------------------------------------------------------------------
+-- DAG-shared closed query hoisting (linear O(D + R) elaboration for multi-use / multi-arm query DAGs)
+------------------------------------------------------------------------------------------------------------------------
+
+-- Whether a column of a checked schema relation can serve as an index-seek equality column (matching
+-- Analysis.Cover.exceedsBtree and Analysis.Index.wholeReads, staying inside `-- layer ir`).
+seekableCol : (s : CheckedSchema) -> QualName -> Nat -> Bool
+seekableCol s rel colPos = case relationNamed s rel of
+  Missing => False
+  Found d => case definition s d of
+    ImportedFrom _ => any (\k => columnPos (keyColumns k).neHead == colPos) (neToList (keys s d))
+    _ => case indexList colPos (neToList (columns s d)) of
+      Missing => False
+      Found col => case colDatum (S (sumCount s)) (columnType s col) (columnBytes s col) of
+        Datum b al => entryBytes [(b, al)] <= cast pgBtreeMaxItemBytes
+        _ => False
+  where
+    bytesOf : TypeFacts -> ByteBound
+    bytesOf (TextFacts t) = t.bytes
+    bytesOf (ByteaFacts b) = b.bytes
+    bytesOf _ = NoByteBound
+
+    unwrap : ScalarTy (rosterOf (envOf s)) -> ByteBound -> (ScalarTy (rosterOf (envOf s)), ByteBound)
+    unwrap (TyRefinement sl) b =
+      let d' = MkDecl {e = envOf s} sl
+          fb = case bytesOf (refinementFacts s d') of
+                 AtMostBytes n => AtMostBytes n
+                 NoByteBound => b
+       in (refinementBaseTy s d', fb)
+    unwrap t b = (t, b)
+
+    colDatum : Nat -> ScalarTy (rosterOf (envOf s)) -> ByteBound -> KeyDatum
+    colDatum Z _ _ = Unresolved
+    colDatum (S k) t0 b0 = case unwrap t0 b0 of
+      (TyNumeric (NumericFixed p _ _), _) =>
+        Datum (8 + 2 * (integerToNat ((the Integer (cast p)) `div` 4) + 2)) Align4
+      (TyRange rg, _) => case rangeBase rg of
+        RangeInt4 => Datum 17 Align4
+        RangeDate => Datum 17 Align4
+        RangeInt8 => Datum 25 Align8
+        RangeTimestamp => Datum 25 Align8
+        RangeNumeric => Unsized KeyOverUnfixedRange
+      (t, b) =>
+        scalarTyDatum (\sl => cellOf (map (map (\f => colDatum k f.ty f.bytes)) (sumArmTypes s (MkDecl sl)))) t b
+
+data BoundAtomKind = KSeed | KTable QualName | KUnseededLet
+
+-- Flatten outermost `EAnd` conjunctions of a selection list.
+mutual
+  flatConj : Expr {r} ctx TyBool -> List (Expr {r} ctx TyBool)
+  flatConj (EAnd x y ys) = flatConj x ++ flatConj y ++ flatConjList ys
+  flatConj e = [e]
+
+  flatConjList : List (Expr {r} ctx TyBool) -> List (Expr {r} ctx TyBool)
+  flatConjList [] = []
+  flatConjList (x :: xs) = flatConj x ++ flatConjList xs
+
+-- Extract `(atomRow, colPos) = rhsCols` constraints from a `Join`'s selection and pushed output columns.
+joinEqConstraints : (n : Nat) -> List Nat -> List (Expr {r} ctx TyBool) -> Proj {r} ctx fs -> List ((Nat, Nat), List (Nat, Nat))
+joinEqConstraints n outerCols sel proj =
+  concatMap fromPred (flatConjList sel) ++ fromProj 0 proj
+  where
+    colOf : Expr {r} ctx tp -> Lookup (Nat, Nat)
+    colOf (ECol ri ci) = if rowPos ri < n then Found (rowPos ri, colPos ci) else Missing
+    colOf _ = Missing
+
+    fromPred : Expr {r} ctx TyBool -> List ((Nat, Nat), List (Nat, Nat))
+    fromPred e = case equalityRead e of
+      EqualityOf a b =>
+        (case colOf a of { Found rc => [(rc, exprCols b)]; Missing => [] })
+        ++ (case colOf b of { Found rc => [(rc, exprCols a)]; Missing => [] })
+      NotAnEquality => case e of
+        EIn lhs _ _ => case colOf lhs of { Found rc => [(rc, [])]; Missing => [] }
+        _ => []
+
+    fromProj : {0 fs' : List (Attribute r)} -> Nat -> Proj {r} ctx fs' -> List ((Nat, Nat), List (Nat, Nat))
+    fromProj _ ProjNil = []
+    fromProj pos (ProjCons e rest) =
+      (if elem pos outerCols then (case colOf e of { Found rc => [(rc, [])]; Missing => [] }) else [])
+      ++ fromProj (S pos) rest
+
+-- Atom kinds indexed by row position (row 0 = last atom in `AtomsSnoc`).
+atomKindsOf : Maybe Nat -> Nat -> Atoms {r} renv cenv out -> List (Nat, BoundAtomKind)
+atomKindsOf _ _ AtomsNil = []
+atomKindsOf unseeded i (AtomsSnoc rest a) = (i, kindOf a) :: atomKindsOf unseeded (S i) rest
+  where
+    kindOf : Atom {r} renv cenv h -> BoundAtomKind
+    kindOf (AtomRel (MkRelRef q _ _ _)) = KTable q
+    kindOf (AtomDerived (MkDerivedRef q _ _)) = KTable q
+    kindOf (AtomLet _ ix) = if unseeded == Just (letPos ix) then KUnseededLet else KSeed
+    kindOf _ = KSeed
+atomKindsOf unseeded i (AtomsBuiltin rest _ _) = (i, KSeed) :: atomKindsOf unseeded (S i) rest
+
+-- Close atom reachability under seekable-column equalities from already-reached atoms and outer correlation rows (`>= n`).
+closeReached : (s : CheckedSchema) -> Nat -> Nat -> List (Nat, BoundAtomKind) -> List ((Nat, Nat), List (Nat, Nat)) -> List Nat -> List Nat
+closeReached _ _ Z _ _ reached = reached
+closeReached s n (S fuel) atoms eqs reached =
+  let added = concatMap tryAtom atoms in
+  if isNil added then reached else closeReached s n fuel atoms eqs (reached ++ added)
+  where
+    rhsBound : List (Nat, Nat) -> Bool
+    rhsBound = all (\(r, _) => r >= n || elem r reached)
+    tryAtom : (Nat, BoundAtomKind) -> List Nat
+    tryAtom (i, KTable q) =
+      if elem i reached then []
+      else if any (\((r, c), rhs) => r == i && seekableCol s q c && rhsBound rhs) eqs then [i] else []
+    tryAtom _ = []
+
+-- Whether a `Grouping` has at least one `GroupKey` (so `Opt.GroupPush` may push predicates through it) and which input
+-- columns correspond to `outerCols`.
+groupPushedCols : List Nat -> Grouping {r} ctx fs -> (Bool, List Nat)
+groupPushedCols outerCols g0 = go 0 g0 False []
+  where
+    go : {0 fs' : List (Attribute r)} -> Nat -> Grouping {r} ctx fs' -> Bool -> List Nat -> (Bool, List Nat)
+    go _ GroupNil hasKey acc = (hasKey, acc)
+    go pos (GroupKey e rest) _ acc =
+      let acc' = if elem pos outerCols then case e of
+                   ECol ri ci => if rowPos ri == 0 then colPos ci :: acc else acc
+                   _ => acc
+                 else acc in
+      go (S pos) rest True acc'
+    go pos (GroupAgg _ _ _ rest) hasKey acc = go (S pos) rest hasKey acc
+
+-- Whether a `Rel` is a `GroupBy` (or `FacetUnion`/`Let` over `GroupBy`s) with non-empty grouping keys that
+-- `Opt.GroupPush` can push join-bound columns into.
+mutual
+  canPushGroupCols : Rel {r} renv cenv h -> Bool
+  canPushGroupCols (GroupBy _ _ g _) = fst (groupPushedCols [] g)
+  canPushGroupCols (FacetUnion a b rest _) = canPushGroupCols a && canPushGroupCols b && canPushGroupColsList rest
+  canPushGroupCols (Let _ body _) = canPushGroupCols body
+  canPushGroupCols _ = False
+
+  canPushGroupColsList : List (Rel {r} renv cenv h) -> Bool
+  canPushGroupColsList [] = True
+  canPushGroupColsList (x :: xs) = canPushGroupCols x && canPushGroupColsList xs
+
+-- Whether a `Rel` reads `AtomLet target`.
+mutual
+  atomsReadsLet : Nat -> Atoms {r} renv cenv out -> Bool
+  atomsReadsLet _ AtomsNil = False
+  atomsReadsLet k (AtomsSnoc rest (AtomLet _ ix)) = letPos ix == k || atomsReadsLet k rest
+  atomsReadsLet k (AtomsSnoc rest _) = atomsReadsLet k rest
+  atomsReadsLet k (AtomsBuiltin rest _ _) = atomsReadsLet k rest
+
+  relReadsLet : Nat -> Rel {r} renv cenv h -> Bool
+  relReadsLet k (Join _ atoms _ _ _ _) = atomsReadsLet k atoms
+  relReadsLet k (GroupBy _ input _ _) = relReadsLet k input
+  relReadsLet k (OrderLimit input _ _) = relReadsLet k input
+  relReadsLet k (FacetUnion a b rest _) = relReadsLet k a || relReadsLet k b || relsReadsLet k rest
+  relReadsLet k (Fix base arm _) = relReadsLet k base || relReadsLet (S k) arm
+  relReadsLet k (Let bound body _) = relReadsLet k bound || relReadsLet (S k) body
+  relReadsLet k (DJoin _ left right _ _) = relReadsLet k left || relReadsLet k right
+
+  relsReadsLet : Nat -> List (Rel {r} renv cenv h) -> Bool
+  relsReadsLet _ [] = False
+  relsReadsLet k (x :: xs) = relReadsLet k x || relsReadsLet k xs
+
+-- Intersect two `Maybe (Bool, List Nat)` let-pin summaries (Nothing = unreached table or unsafe; Just (False, _) = target
+-- let not read; Just (True, cols) = target let read and every read guarantees columns `cols` are bound).
+mergeLetPins : Maybe (Bool, List Nat) -> Maybe (Bool, List Nat) -> Maybe (Bool, List Nat)
+mergeLetPins Nothing _ = Nothing
+mergeLetPins _ Nothing = Nothing
+mergeLetPins (Just (False, _)) x = x
+mergeLetPins x (Just (False, _)) = x
+mergeLetPins (Just (True, xs)) (Just (True, ys)) =
+  let common = filter (\c => elem c ys) xs in
+  if isNil common then Nothing else Just (True, common)
+
+-- Conservative `-- layer ir` self-boundness check: returns True only when every table scan inside `q` is reached by a
+-- seekable equality from a seed (`AtomRows`, `AtomLet`, `AtomValues`, `AtomsBuiltin`, param, claim, literal, or outer
+-- correlation row), or via `Opt.GroupPush` pushing join-bound grouping keys from a `Let`'s body into its `GroupBy` bound.
+mutual
+  selfBoundedWith : (s : CheckedSchema) -> {0 renv, cenv : List (Heading (rosterOf (envOf s)))} -> {0 h : Heading (rosterOf (envOf s))}
+                 -> List Nat -> Rel {r = rosterOf (envOf s)} renv cenv h -> Bool
+  selfBoundedWith s outerCols (Join _ atoms sel proj _ _) =
+    let n = atomsCount atoms
+        ks = atomKindsOf Nothing 0 atoms
+        eqs = joinEqConstraints n outerCols sel proj
+        seeds = concatMap (\(i, k) => case k of { KSeed => [i]; _ => [] }) ks
+        reached = closeReached s n n ks eqs seeds in
+    all (\(i, k) => case k of { KTable _ => elem i reached; _ => True }) ks
+  selfBoundedWith s outerCols (GroupBy _ input g _) =
+    let (hasKey, pushed) = groupPushedCols outerCols g in
+    selfBoundedWith s (if hasKey then pushed else []) input
+  selfBoundedWith s _ (OrderLimit input _ _) = selfBoundedWith s [] input
+  selfBoundedWith s outerCols (FacetUnion a b rest _) =
+    selfBoundedWith s outerCols a && selfBoundedWith s outerCols b && selfBoundedList s outerCols rest
+  selfBoundedWith s _ (Fix base arm _) = selfBoundedWith s [] base && selfBoundedWith s [] arm
+  selfBoundedWith s _ (DJoin _ left right _ _) = selfBoundedWith s [] left && selfBoundedWith s [] right
+  selfBoundedWith s outerCols (Let bound body _) =
+    if selfBoundedWith s [] bound then selfBoundedWith s outerCols body
+    else if canPushGroupCols bound then case letPinsIn s 0 body of
+      Just (True, cols@(_ :: _)) => selfBoundedWith s cols bound
+      _ => False
+    else False
+
+  selfBoundedList : (s : CheckedSchema) -> {0 renv, cenv : List (Heading (rosterOf (envOf s)))} -> {0 h : Heading (rosterOf (envOf s))}
+                 -> List Nat -> List (Rel {r = rosterOf (envOf s)} renv cenv h) -> Bool
+  selfBoundedList _ _ [] = True
+  selfBoundedList s outerCols (x :: xs) = selfBoundedWith s outerCols x && selfBoundedList s outerCols xs
+
+  letPinsIn : (s : CheckedSchema) -> {0 renv, cenv : List (Heading (rosterOf (envOf s)))} -> {0 h : Heading (rosterOf (envOf s))}
+           -> Nat -> Rel {r = rosterOf (envOf s)} renv cenv h -> Maybe (Bool, List Nat)
+  letPinsIn s target (Join _ atoms sel proj _ _) =
+    let n = atomsCount atoms
+        ks = atomKindsOf (Just target) 0 atoms
+        eqs = joinEqConstraints n [] sel proj
+        seeds = concatMap (\(i, k) => case k of { KSeed => [i]; _ => [] }) ks
+        unseededRows = concatMap (\(i, k) => case k of { KUnseededLet => [i]; _ => [] }) ks
+        reached1 = closeReached s n n ks eqs seeds
+        rhsBound1 = \rhs : List (Nat, Nat) => all (\(r, _) => r >= n || elem r reached1) rhs
+        colsPerRow = map (\u => nub (concatMap (\((r, c), rhs) => if r == u && rhsBound1 rhs then [c] else []) eqs)) unseededRows
+        allUnseededPinned = all (not . isNil) colsPerRow
+        reached2 = if isNil unseededRows || not allUnseededPinned then reached1
+                   else closeReached s n n ks eqs (reached1 ++ unseededRows)
+        allTablesOk = all (\(i, k) => case k of { KTable _ => elem i reached2; _ => True }) ks in
+    if not allTablesOk then Nothing
+    else case colsPerRow of
+      [] => Just (False, [])
+      (c0 :: cs) =>
+        let common = foldl (\acc, xs => filter (\x => elem x xs) acc) c0 cs in
+        if isNil common then Nothing else Just (True, common)
+  letPinsIn s target (GroupBy _ input _ _) = letPinsIn s target input
+  letPinsIn s target (OrderLimit input _ _) = letPinsIn s target input
+  letPinsIn s target (FacetUnion a b rest _) =
+    mergeLetPins (letPinsIn s target a) (mergeLetPins (letPinsIn s target b) (letPinsList s target rest))
+  letPinsIn s target q@(Fix base arm _) =
+    if relReadsLet target base || relReadsLet (S target) arm then Nothing
+    else if selfBoundedWith s [] q then Just (False, []) else Nothing
+  letPinsIn s target (DJoin _ left right _ _) =
+    mergeLetPins (letPinsIn s target left) (letPinsIn s target right)
+  letPinsIn s target (Let bound body _) =
+    mergeLetPins (letPinsIn s target bound) (letPinsIn s (S target) body)
+
+  letPinsList : (s : CheckedSchema) -> {0 renv, cenv : List (Heading (rosterOf (envOf s)))} -> {0 h : Heading (rosterOf (envOf s))}
+             -> Nat -> List (Rel {r = rosterOf (envOf s)} renv cenv h) -> Maybe (Bool, List Nat)
+  letPinsList _ _ [] = Just (False, [])
+  letPinsList s target (x :: xs) = mergeLetPins (letPinsIn s target x) (letPinsList s target xs)
+
+-- Raise-safety and leakproofness gate for DAG-shared `QueryLet` hoisting (`-- layer ir`, strictly combining
+-- `Opt.Rewrite.relGrade = Total` and `Access.Terms.effectsOfWith = Pure` with no `null (exprCols e)` bypass except
+-- `epochMicros(now())`). Rejects all `ECall`, `EStamp`, `AtomCall`, unproved partial functions (`div`, `mod`, casts,
+-- `int8` overflow, regex/search/parse), floating-point/money `SUM`/`MEAN`, and variable `LIMIT`s so a hoisted CTE can
+-- never raise on extra rows, change call counts, or leak hidden rows through an error channel.
+hoistLeakproofFn : RefinementEq r -> ScalarFn r -> Bool
+hoistLeakproofFn _ (FnCompare _ (TyNumeric _)) = True
+hoistLeakproofFn _ (FnLeast (TyNumeric _)) = True
+hoistLeakproofFn _ (FnGreatest (TyNumeric _)) = True
+hoistLeakproofFn eq f = case fnLeakproof eq f of
+  IsLeakproof => True
+  NotLeakproof => False
+
+hoistPreconditionTracked : ScalarFn r -> Bool
+hoistPreconditionTracked (FnArith _ _) = True
+hoistPreconditionTracked (FnCast _ _) = True
+hoistPreconditionTracked (FnRange Width _) = True
+hoistPreconditionTracked (FnTime _) = True
+hoistPreconditionTracked _ = False
+
+isHmac32Arg : Args {r} ctx ts -> Bool
+isHmac32Arg (ArgCons (EApply (FnHmacSha256 _ _) _) ArgNil) = True
+isHmac32Arg _ = False
+
+aggRaiseSafe : AggFn -> ScalarTy r -> Bool
+aggRaiseSafe AggCount _ = True
+aggRaiseSafe AggMin _ = True
+aggRaiseSafe AggMax _ = True
+aggRaiseSafe AggSum TyFloat4 = False
+aggRaiseSafe AggSum TyFloat8 = False
+aggRaiseSafe AggSum TyMoney = False
+aggRaiseSafe AggSum _ = True
+aggRaiseSafe AggMean TyFloat4 = False
+aggRaiseSafe AggMean TyFloat8 = False
+aggRaiseSafe AggMean TyMoney = False
+aggRaiseSafe AggMean _ = True
+
+mutual
+  exprRaiseSafe : RefinementEq r -> Guards r -> Expr {r} ctx t -> Bool
+  exprRaiseSafe _ _ (ECol _ _) = True
+  exprRaiseSafe _ _ (EParam _ _) = True
+  exprRaiseSafe _ _ (EClaim _) = True
+  exprRaiseSafe _ _ (ELit _ _) = True
+  exprRaiseSafe _ _ ETransactionTime = True
+  exprRaiseSafe _ _ (EStamp _ _ _) = False
+  exprRaiseSafe _ _ (ECall _ _ _) = False
+  exprRaiseSafe eq env (EApply (FnTime (Epoch ResolutionMicros)) (ArgCons ETransactionTime ArgNil)) = True
+  exprRaiseSafe eq env (EApply f as) =
+    argsRaiseSafe eq env as &&
+    (hoistLeakproofFn eq f
+     || (case f of
+           FnRange Make _ => True
+           FnCast TyBytea TySha256 => isHmac32Arg as || (hoistPreconditionTracked f && fnProvedUnder env f as)
+           _ => hoistPreconditionTracked f && fnProvedUnder env f as))
+  exprRaiseSafe eq env (EAnd x y ys) = exprRaiseSafe eq env x && exprRaiseSafe eq env y && exprsRaiseSafe eq env ys
+  exprRaiseSafe eq env (EOr x y ys) = exprRaiseSafe eq env x && exprRaiseSafe eq env y && exprsRaiseSafe eq env ys
+  exprRaiseSafe eq env (ENot x) = exprRaiseSafe eq env x
+  exprRaiseSafe eq env (ECond c a b) =
+    let (holds, fails) = guardsOf c in
+    exprRaiseSafe eq env c && exprRaiseSafe eq (holds ++ env) a && exprRaiseSafe eq (fails ++ env) b
+  exprRaiseSafe eq env (EIn x _ _) =
+    hoistLeakproofFn eq (FnCompare CmpEq (exprTy x)) && exprRaiseSafe eq env x
+  exprRaiseSafe eq env (ESumTag _ x) = exprRaiseSafe eq env x
+  exprRaiseSafe eq env (ESumField x _ _ _) = exprRaiseSafe eq env x
+  exprRaiseSafe eq env (ESumMake _ _ as) = namedRaiseSafe eq env as
+  exprRaiseSafe eq env (ECases x (MkCaseArm _ y) as) =
+    exprRaiseSafe eq env x && exprRaiseSafe eq env y && caseArmsRaiseSafe eq env as
+
+  argsRaiseSafe : RefinementEq r -> Guards r -> Args {r} ctx ts -> Bool
+  argsRaiseSafe _ _ ArgNil = True
+  argsRaiseSafe eq env (ArgCons x xs) = exprRaiseSafe eq env x && argsRaiseSafe eq env xs
+
+  namedRaiseSafe : RefinementEq r -> Guards r -> NamedArgs {r} ctx -> Bool
+  namedRaiseSafe _ _ NamedNil = True
+  namedRaiseSafe eq env (NamedCons _ _ x xs) = exprRaiseSafe eq env x && namedRaiseSafe eq env xs
+
+  exprsRaiseSafe : RefinementEq r -> Guards r -> List (Expr {r} ctx t) -> Bool
+  exprsRaiseSafe _ _ [] = True
+  exprsRaiseSafe eq env (x :: xs) = exprRaiseSafe eq env x && exprsRaiseSafe eq env xs
+
+  caseArmsRaiseSafe : RefinementEq r -> Guards r -> List (CaseArm {r} ctx t) -> Bool
+  caseArmsRaiseSafe _ _ [] = True
+  caseArmsRaiseSafe eq env (MkCaseArm _ x :: xs) = exprRaiseSafe eq env x && caseArmsRaiseSafe eq env xs
+
+builtinRaiseSafe : RefinementEq r -> Builtin {r} ctx f -> Bool
+builtinRaiseSafe eq (BRest t s) = exprRaiseSafe eq [] t && exprRaiseSafe eq [] s
+builtinRaiseSafe eq (BSplit t _) = exprRaiseSafe eq [] t
+builtinRaiseSafe eq (BSplitLast t _) = exprRaiseSafe eq [] t
+builtinRaiseSafe eq (BTokens t) = exprRaiseSafe eq [] t
+builtinRaiseSafe eq (BSeries l h) = exprRaiseSafe eq [] l && exprRaiseSafe eq [] h
+builtinRaiseSafe eq (BSumArm _ c _ _) = exprRaiseSafe eq [] c
+
+projRaiseSafe : RefinementEq r -> Proj {r} ctx fs -> Bool
+projRaiseSafe _ ProjNil = True
+projRaiseSafe eq (ProjCons x xs) = exprRaiseSafe eq [] x && projRaiseSafe eq xs
+
+groupingRaiseSafe : RefinementEq r -> Grouping {r} ctx fs -> Bool
+groupingRaiseSafe _ GroupNil = True
+groupingRaiseSafe eq (GroupKey x rest) = exprRaiseSafe eq [] x && groupingRaiseSafe eq rest
+groupingRaiseSafe eq (GroupAgg fn {a = t} x _ rest) =
+  aggRaiseSafe fn t && exprRaiseSafe eq [] x && groupingRaiseSafe eq rest
+
+orderRaiseSafe : RefinementEq r -> OrderBy {r} ctx -> Bool
+orderRaiseSafe eq (MkOrderBy (MkOrderKey k _) ks) =
+  exprRaiseSafe eq [] k && go ks
+  where
+    go : List (OrderKey {r} ctx) -> Bool
+    go [] = True
+    go (MkOrderKey x _ :: xs) = exprRaiseSafe eq [] x && go xs
+
+limitRaiseSafe : Limit {r} ctx -> Bool
+limitRaiseSafe Unlimited = True
+limitRaiseSafe (LimitTo (ELit _ (LitInteger n))) = n >= 0
+limitRaiseSafe (LimitTo _) = False
+
+atomsRaiseSafe : RefinementEq r -> Atoms {r} renv cenv out -> Bool
+atomsRaiseSafe _ AtomsNil = True
+atomsRaiseSafe eq (AtomsSnoc rest (AtomCall _ _ _)) = False
+atomsRaiseSafe eq (AtomsSnoc rest _) = atomsRaiseSafe eq rest
+atomsRaiseSafe eq (AtomsBuiltin rest b _) = builtinRaiseSafe eq b && atomsRaiseSafe eq rest
+
+doutRaiseSafe : RefinementEq r -> DOut {r} dk cenv l h out -> Bool
+doutRaiseSafe _ SemiOut = True
+doutRaiseSafe _ AntiOut = True
+doutRaiseSafe eq (InnerOut _ p) = projRaiseSafe eq p
+doutRaiseSafe eq (MarkOut _ p) = projRaiseSafe eq p
+
+mutual
+  relRaiseSafe : RefinementEq r -> Rel {r} renv cenv h -> Bool
+  relRaiseSafe eq (Join _ atoms sel proj _ _) =
+    atomsRaiseSafe eq atoms && exprsRaiseSafe eq [] sel && projRaiseSafe eq proj
+  relRaiseSafe eq (GroupBy _ input g _) = relRaiseSafe eq input && groupingRaiseSafe eq g
+  relRaiseSafe eq (OrderLimit input (ExactOrder ob lim) _) =
+    relRaiseSafe eq input && orderRaiseSafe eq ob && limitRaiseSafe lim
+  relRaiseSafe eq (OrderLimit input (NearestFirst ob lim) _) =
+    relRaiseSafe eq input && orderRaiseSafe eq ob && limitRaiseSafe (LimitTo lim)
+  relRaiseSafe eq (FacetUnion a b rest _) =
+    relRaiseSafe eq a && relRaiseSafe eq b && relsRaiseSafe eq rest
+  relRaiseSafe eq (Fix base arm _) = relRaiseSafe eq base && relRaiseSafe eq arm
+  relRaiseSafe eq (Let bound body _) = relRaiseSafe eq bound && relRaiseSafe eq body
+  relRaiseSafe eq (DJoin _ left right out _) =
+    relRaiseSafe eq left && relRaiseSafe eq right && doutRaiseSafe eq out
+
+  relsRaiseSafe : RefinementEq r -> List (Rel {r} renv cenv h) -> Bool
+  relsRaiseSafe _ [] = True
+  relsRaiseSafe eq (x :: xs) = relRaiseSafe eq x && relsRaiseSafe eq xs
+
+||| One candidate closed `SourceQuery` invocation discovered while walking a rule set's call DAG.
+record QueryCand where
+  constructor MkQueryCand
+  candRef : LetRef
+  candQuery : Name
+  candScalars : List (Name, ExprDesc)
+  candRows : List (Name, RowsRef)
+  candInCount : Nat
+  candReads : List Name
+  candNeedsFull : Bool
+  candMultiReason : Bool
+
+record CandState where
+  constructor MkCandState
+  done : List LetRef
+  postOrderRev : List LetRef
+  cands : List QueryCand
+
+upsertCand : QueryCand -> List QueryCand -> List QueryCand
+upsertCand c [] = [c]
+upsertCand c (x :: xs) =
+  if letRefAlike c.candRef x.candRef
+    then { candInCount := x.candInCount + c.candInCount
+         , candReads := nub (x.candReads ++ c.candReads)
+         , candNeedsFull := x.candNeedsFull || c.candNeedsFull
+         , candMultiReason := x.candMultiReason || c.candMultiReason } x :: xs
+    else x :: upsertCand c xs
+
+lookupCand : LetRef -> List QueryCand -> Lookup QueryCand
+lookupCand _ [] = Missing
+lookupCand ref (x :: xs) = if letRefAlike ref x.candRef then Found x else lookupCand ref xs
+
+queryIsMultiArm : {s : CheckedSchema} -> Env s -> Name -> Bool
+queryIsMultiArm env q = case queryIn env q of
+  Found callee => case shapedRules callee.desc.body of
+    Found (MkNonEmpty _ (_ :: _), _) => True
+    _ => False
+  Missing => False
+
+-- Collect `(source, bindings)` of every `ExprSemijoin` / `ExprAntijoin` test in a rule (selection, atom bindings, and
+-- projection head marks).
+ruleTestCalls : RuleDesc -> List (SourceDesc, List BindingDesc)
+ruleTestCalls = ruleTerms testOf (const [])
+  where
+    testOf : ExprDesc -> List (SourceDesc, List BindingDesc)
+    testOf (ExprSemijoin s bs) = [(s, bs)]
+    testOf (ExprAntijoin s bs) = [(s, bs)]
+    testOf _ = []
+
+-- Walk the call DAG reachable from `arms` once per distinct closed `LetRef` (`O(|V| + |E|)`), returning closed
+-- multi-use (or multi-arm-with-extras) `QueryCand`s in strict bottom-up topological order (callees before callers).
+collectQueryCands : {s : CheckedSchema} -> Env s -> NonEmpty (Nat, RuleDesc) -> List QueryCand
+collectQueryCands env arms =
+  let fuel = S (remainingIn env + declarationCount (envOf s) KRelation)
+      init = MkCandState [] [] []
+      final = walkRules fuel [] (\p => lookupMap p (envRowsParams env)) env.envRowsAbs (envRowsKey env) env.envScalarAbs (map snd (neToList arms)) init
+      ordered = concatMap (\ref => case lookupCand ref final.cands of { Found c => [c]; Missing => [] }) (reverse final.postOrderRev) in
+  filter (\c => c.candInCount >= 2 || c.candMultiReason) ordered
+  where
+    bindingOf : List (Name, RowsRef) -> List (Name, RowsRef) -> List RowsArgumentDesc -> List (Name, RowsRef)
+    bindingOf abs' key' rs = concatMap (\(MkRowsArgument n v) => case rowsOwn v of
+                                          Found (SourceRelationParam p, _) => [(n, absoluteRef abs' (RefParam p))]
+                                          Found (SourceLet l, _) => [(n, RefLet (AuthoredLet l))]
+                                          Found _ => []
+                                          Missing => [(n, RefLet (valueLet key' v))]) rs
+
+    walkRules : Nat -> List Name -> (Name -> Lookup (Heading (rosterOf (envOf s))))
+             -> List (Name, RowsRef) -> List (Name, RowsRef) -> Maybe (List (Name, Lookup ExprDesc))
+             -> List RuleDesc -> CandState -> CandState
+    walkRules Z _ _ _ _ _ _ st = st
+    walkRules (S _) _ _ _ _ _ [] st = st
+    walkRules (S f) vis lrows abs key scAbs (r :: rs) st =
+      walkRules (S f) vis lrows abs key scAbs rs (walkOne r st)
+      where
+        walkCall : Name -> List ArgumentDesc -> List RowsArgumentDesc -> List Name -> Bool -> Bool -> CandState -> CandState
+        walkCall q bs rs' reads needsFull multiReason st0 =
+          if elem q vis then st0
+          else case queryIn env q of
+            Missing => st0
+            Found callee => case shapedRules callee.desc.body of
+              Missing => st0
+              Found (carms, _) =>
+                let cRowTys = case calleeParamsOf s env.envNames callee of
+                      Done (_, rt) => rt
+                      _ => []
+                    cLocalRows = \p => lookupAssoc p cRowTys in
+                case queryLetKeyOf lrows env abs key scAbs q bs rs' of
+                  Found (ref, scResolved, rwResolved) =>
+                    if isFound (lookupAssoc ref env.envLets) then st0
+                    else let cand = MkQueryCand ref q scResolved rwResolved 1 (nub reads) needsFull multiReason in
+                         if elem ref st0.done
+                           then { cands $= upsertCand cand } st0
+                           else let st1 = { done $= (ref ::), cands $= upsertCand cand } st0
+                                    absC = rwResolved
+                                    keyC = rowsKeyOf absC
+                                    scAbsC = Just (map (\(n, e) => (n, Found e)) scResolved)
+                                    st2 = walkRules f (q :: vis) cLocalRows absC keyC scAbsC (neToList carms) st1 in
+                                { postOrderRev $= (ref ::) } st2
+                  Missing =>
+                    let absC = bindingOf abs key rs'
+                        keyC = rowsKeyOf absC
+                        scAbsC = Just (map (\(MkArgument n v) => (n, substScalarDesc scAbs v)) bs) in
+                    walkRules f (q :: vis) cLocalRows absC keyC scAbsC (neToList carms) st0
+
+        walkAtoms : Bool -> Bool -> Nat -> RuleDesc -> List (Nat, AtomDesc) -> CandState -> CandState
+        walkAtoms _ _ _ _ [] st0 = st0
+        walkAtoms ruleAgg hasExtras multiCount r0 ((idx, MkAtom src _) :: rest) st0 =
+          let st' = case src of
+                SourceQuery q bs rs' =>
+                  let reads = ruleReadsOfAtom idx r0
+                      needsFull = ruleAgg || setBoundQuery env q
+                      multiReason = queryIsMultiArm env q && (hasExtras || multiCount >= 2) in
+                  walkCall q bs rs' reads needsFull multiReason st0
+                SourceRelation n => case derivedRules env n of
+                  Found (_, darms) =>
+                    if elem n vis then st0
+                    else walkRules f (n :: vis) (const Missing) [] [] (Just []) (neToList darms) st0
+                  Missing => st0
+                _ => st0 in
+          walkAtoms ruleAgg hasExtras multiCount r0 rest st'
+
+        walkTests : List (SourceDesc, List BindingDesc) -> CandState -> CandState
+        walkTests [] st0 = st0
+        walkTests ((src, bnds) :: rest) st0 =
+          let st' = case src of
+                SourceQuery q bs rs' =>
+                  let reads = map (\(MkBinding a _) => a) bnds
+                      needsFull = setBoundQuery env q in
+                  walkCall q bs rs' reads needsFull False st0
+                SourceRelation n => case derivedRules env n of
+                  Found (_, darms) =>
+                    if elem n vis then st0
+                    else walkRules f (n :: vis) (const Missing) [] [] (Just []) (neToList darms) st0
+                  Missing => st0
+                _ => st0 in
+          walkTests rest st'
+
+        walkOne : RuleDesc -> CandState -> CandState
+        walkOne r0@(MkRule atoms _ proj) st0 =
+          let ruleAgg = isAggregating (neToList proj)
+              tests = ruleTestCalls r0
+              hasExtras = not (isNil tests)
+              multiCount = length (filter (\(MkAtom src _) => case src of { SourceQuery q _ _ => queryIsMultiArm env q; _ => False }) atoms)
+              st1 = walkAtoms ruleAgg hasExtras multiCount r0 (indexed atoms) st0 in
+          walkTests tests st1
+
+-- Narrow a rule's projection to the attributes in `keep`.
+narrowRuleProj : List Name -> RuleDesc -> Lookup RuleDesc
+narrowRuleProj keep (MkRule as sel proj) = case filter (\(MkProjected n _) => elem n keep) (neToList proj) of
+  (p :: ps) => Found (MkRule as sel (MkNonEmpty p ps))
+  [] => Missing
+
+narrowArmsProj : List Name -> NonEmpty RuleDesc -> Lookup (NonEmpty RuleDesc)
+narrowArmsProj keep (MkNonEmpty a as) = case (narrowRuleProj keep a, go as) of
+  (Found a', Found as') => Found (MkNonEmpty a' as')
+  _ => Missing
+  where
+    go : List RuleDesc -> Lookup (List RuleDesc)
+    go [] = Found []
+    go (r :: rs) = case (narrowRuleProj keep r, go rs) of
+      (Found r', Found rs') => Found (r' :: rs')
+      _ => Missing
+
+-- Narrow every arm of a non-aggregating, unshaped query read only for emptiness (`candReads == []`) to a single
+-- constant boolean attribute, so hoisting never evaluates or reads any unread column from the query's projection.
+existenceArmsProj : Name -> NonEmpty RuleDesc -> NonEmpty RuleDesc
+existenceArmsProj col = neMap (\(MkRule as sel _) =>
+  MkRule as sel (MkNonEmpty (MkProjected col (HeadTerm (ExprLiteral (ValueBoolean True)))) []))
+
+-- Build one closed `QueryCand` over `renv` and `cenv = []`. Returns `Done Missing` if the candidate fails validation,
+-- has any refusal (so normal call-site checking reports the refusal at the exact call-site path), is not self-bounded,
+-- is not raise-safe / leakproof (`relRaiseSafe`), or cannot be narrowed without widening column reads.
+buildQueryCand : {s : CheckedSchema} -> Env s -> (renv : List (Heading (rosterOf (envOf s)))) -> QueryCand
+              -> Outcome (Lookup (SetOut {r = rosterOf (envOf s)} renv []))
+buildQueryCand env renv c = case queryIn env c.candQuery of
+  Missing => Done Missing
+  Found callee => case shapedRules callee.desc.body of
+    Missing => Done Missing
+    Found (arms, layers) =>
+      let ps = callee.desc.params
+          scalarNames = paramNamesOf (not . isRelationParam) ps
+          rowNames = paramNamesOf isRelationParam ps
+          given = map fst c.candScalars
+          givenRows = map fst c.candRows
+          lacking = filter (\p => not (elem p given)) scalarNames ++ filter (\p => not (elem p givenRows)) rowNames
+          stray = filter (\p => not (elem p scalarNames)) given ++ filter (\p => not (elem p rowNames)) givenRows
+          projected = map (\(MkProjected n _) => n) (neToList arms.neHead.projection)
+          unknown = filter (\a => not (elem a projected)) c.candReads
+          statesBad = any (\r => not (isNil (ruleTerms (const []) letOf r))
+                                 || not (isNil (concatMap (\(_, _, v) => valueParams v) (ruleTerms (const []) statedOf r))))
+                          (neToList arms) in
+      if not (isNil lacking) || not (isNil stray) || not (isNil unknown) || statesBad
+        then Done Missing
+        else case calleeParamsOf s env.envNames callee of
+          Internal err => Internal err
+          Refused _ => Done Missing
+          Done (scalarTys, rowTys) =>
+            let rowsMatch = all (\(p, ref) => case (lookupAssoc p rowTys, rowsRefHeading ref) of
+                                                (Found h', Found h) => attributes h == attributes h'
+                                                _ => False) c.candRows in
+            if not rowsMatch then Done Missing
+            else
+              let scalarsArg = map (\(n, e) => MkArgument n e) c.candScalars
+                  fuel = S (remainingIn env + declarationCount (envOf s) KRelation)
+                  chkFull = MkChecked callee scalarTys rowTys c.candRows arms layers
+                  buildSet : Checked s -> Outcome (SetOut {r = rosterOf (envOf s)} renv [])
+                  buildSet chk =
+                    andThen (unplacedSet fuel env renv c.candQuery scalarsArg chk) (\u =>
+                      andThen (gatherAll (argAt env []) u.unplacedParams) (\args =>
+                        placedSet [] args u.unplacedRows u.unplaced)) in
+              case buildSet chkFull of
+                Internal err => Internal err
+                Refused _ => Done Missing
+                Done fullSet =>
+                  let narrowed : Lookup (SetOut {r = rosterOf (envOf s)} renv [])
+                      narrowed =
+                        if c.candNeedsFull then Found fullSet
+                        else if isNil c.candReads then
+                          case projected of
+                            (firstCol :: _) => case buildSet ({ checkedArms := existenceArmsProj firstCol arms } chkFull) of
+                              Done exSet => Found exSet
+                              _ => Missing
+                            [] => Missing
+                        else if length c.candReads < length projected then
+                          case narrowArmsProj c.candReads arms of
+                            Found narArms => case buildSet ({ checkedArms := narArms } chkFull) of
+                              Done narSet => Found narSet
+                              _ => Missing
+                            Missing => Missing
+                        else Found fullSet in
+                  case narrowed of
+                    Missing => Done Missing
+                    Found chosen =>
+                      if selfBoundedWith s [] chosen.setOut.setRel
+                         && relRaiseSafe (refinementEqOf (rosterOf (envOf s))) chosen.setOut.setRel
+                        then Done (Found chosen)
+                        else Done Missing
+  where
+    rowsRefHeading : RowsRef -> Lookup (Heading (rosterOf (envOf s)))
+    rowsRefHeading (RefParam p) = lookupMap p (envRowsParams env)
+    rowsRefHeading (RefLet l) = mapLookup snd (lookupAssoc l env.envLets)
+
+-- Hoist each eligible closed self-bounded `QueryCand` in topological order as a `Let` around `body`, so every later
+-- candidate and every arm in `body` scans the shared `AtomLet` instead of unfolding exponentially.
+letQueries : {s : CheckedSchema} -> Env s -> (renv : List (Heading (rosterOf (envOf s))))
+          -> (cenv : List (Heading (rosterOf (envOf s)))) -> List QueryCand
+          -> (Env s -> (renv' : List (Heading (rosterOf (envOf s)))) -> Outcome (RelOut renv' cenv))
+          -> Outcome (RelOut renv cenv)
+letQueries env renv cenv [] body = body env renv
+letQueries env renv cenv (c :: rest) body =
+  if isFound (lookupAssoc c.candRef env.envLets)
+    then letQueries env renv cenv rest body
+    else andThen (buildQueryCand env renv c) (\res => case res of
+      Missing => letQueries env renv cenv rest body
+      Found (MkSetOut h set) =>
+        let bound = thinRel (thinNilOf cenv) set.setRel in
+        mapOutcome (\(MkRelOut h' inner) => MkRelOut h' (mkLet bound inner))
+          (letQueries ({ envLets $= ((c.candRef, 0, h) ::) } (shiftLet env)) (h :: renv) cenv rest body))
+
 -- The arms of a union of rules. A program's arms read no let but its update program's own (envLets, bound before any
 -- change); each value they state (an atom's relation argument, a test's, at any depth) is a let around them, and so is
--- each value the queries they read state, at each read's binding (liftedStated, letLifted); then the arms are built,
--- placing those queries (unionOf).
+-- each value the queries they read state, at each read's binding (liftedStated, letLifted), and each shared closed
+-- self-bounded bound query in the call DAG (collectQueryCands, letQueries); then the arms are built (unionOf).
 buildArms : {s : CheckedSchema} -> (Env s) -> (renv : List (Heading (rosterOf (envOf s)))) -> (cenv : List (Heading (rosterOf (envOf s)))) -> (Target (rosterOf (envOf s))) -> NonEmpty RuleDesc
          -> Outcome (RelOut renv cenv)
 buildArms env renv cenv target arms = case envSite env of
@@ -3427,7 +4244,9 @@ buildArms env renv cenv target arms = case envSite env of
           andThen (liftedStated env (remainingIn env) env.envRowsAbs (envRowsKey env) numbered) (\lifted =>
           letBound env renv cenv (statedLets (envRowsKey env) env.term.at [] numbered) (\env', renv' =>
             letLifted env' renv' cenv (distinctLifted (map (\(n, _, _) => n) env'.envLets) lifted)
-              (\env'', renv'' => unionOf env'' renv'' cenv target numbered)))
+              (\env'', renv'' =>
+                letQueries env'' renv'' cenv (collectQueryCands env'' numbered)
+                  (\env''', renv''' => unionOf env''' renv''' cenv target numbered))))
 
 -- A heading from attribute descriptions, in the order of their names' bytes.
 headingOf : (cat : CheckedSchema) -> RuleSubject -> List AttributeDesc -> Outcome (Heading (rosterOf (envOf cat)))

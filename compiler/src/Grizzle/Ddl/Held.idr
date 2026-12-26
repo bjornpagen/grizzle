@@ -523,7 +523,7 @@ checkBackOut ix role stmtDoc (MkBackOut q _ _ kids) =
 
 checkFnCheck : HeldIndex -> SqlIdent -> Doc -> FnCheck ev ar -> Outcome ()
 checkFnCheck ix role stmtDoc (RunCheck (MkCheckSpec _ _ _ v _)) = checkBody ix role stmtDoc (BodySelect v)
-checkFnCheck ix role stmtDoc (JudgeCheck _ _ call) = checkExpr ix role stmtDoc call
+checkFnCheck ix role stmtDoc (JudgeCheck _ _ _ call) = checkExpr ix role stmtDoc call
 
 checkWriteFunction : HeldIndex -> WriteFunctionObj ev -> Outcome ()
 checkWriteFunction ix wf =

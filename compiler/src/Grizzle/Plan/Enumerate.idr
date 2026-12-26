@@ -336,6 +336,7 @@ leafCandWithRows rg ints fenceAlts i k rows =
       rest = restorableInner rg plan
       matCte = case ra.rel.source of
                  FencedRel sig _ => sig.kind == MaterializedCte
+                 CteRel _ _ _ => True
                  _ => False
       ld = MkLead a.needs (isTrigramAccess a || not (isBounded a.visits))
       s1 = single i

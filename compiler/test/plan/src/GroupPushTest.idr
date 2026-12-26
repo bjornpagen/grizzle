@@ -394,7 +394,7 @@ checkLocalSharedNested pg = case decodeInputBytes (bytesFromUtf8 localSharedNest
       checkChild rs "sessionSummary.status"
         ["JOIN LATERAL (WITH ", "AS MATERIALIZED (SELECT 1 FROM", "Part__pkey", "Session__pkey", "PartEnd__pkey", "NOT EXISTS", "EXISTS"] []
       ++ checkChild rs "sessionSummary.times"
-           ["JOIN LATERAL (WITH ", "AS MATERIALIZED (SELECT 1 FROM", "AS MATERIALIZED (WITH ", "GROUP BY", "Part__pkey", "PartLimit__pkey", "Stretch__pkey", "NOT EXISTS", "NESTED_LOOP_PLAIN(q__"]
+           ["JOIN LATERAL (WITH ", "AS MATERIALIZED (SELECT 1 FROM", "AS MATERIALIZED (SELECT max(", "GROUP BY", "Part__pkey", "PartLimit__pkey", "Stretch__pkey", "NOT EXISTS", "NESTED_LOOP_PLAIN(q__"]
            ["NESTED_LOOP_MATERIALIZE("]
       ++ checkChild rs "sessionSummary.guarded"
            ["JOIN LATERAL (WITH ", "AS MATERIALIZED (SELECT 1 FROM", "Part__pkey", "Stretch__pkey", "NOT EXISTS"] []

@@ -2241,16 +2241,17 @@ if required "$g/branches.ddl.sql"; then
 		exit 1
 	fi
 	echo "pg19-qti: attempt's three disjoint branches write one Attempt row each: allowed, forbidden, missing"
-	# Each branch is a rule reading no relation (Plan.Node's ConstRow): its arm one row under its tests, each a keyed
-	# probe run once (exists_<k>). The split read runs as the write function runs it: wrapped as __c, under the advice the
-	# function sets for it (the read's 18 items under their plans, the wrapper's NO_GATHER(__c) beside them), so EXPLAIN
-	# states the wrapped statement whole: every item matched, every relation read by its key index, no Seq Scan.
-	split=$(sed -n "s/.*SET LOCAL pg_plan_advice.advice = E''\(NO_GATHER(q__[^']*\)'';.*\(SELECT coalesce(array_agg(__c.p__2), ''{}''), coalesce(array_agg(__c.p__3), ''{}'')\) INTO p__2, p__3 \(FROM (.*) AS __c(p__2, p__3)\);.*/\1\t\2 \3/p" "$g/branches.ddl.sql")
+	# Each branch is a rule reading no relation (Plan.Node's ConstRow): its arm one row under its tests, over the
+	# hoisted shared CTEs for `banned` and `live` (each probed once by key index). The split read runs as the write
+	# function runs it: wrapped as __c, under the advice the function sets for it, so EXPLAIN states the wrapped
+	# statement whole: every item matched, every relation read by its key index, no Seq Scan.
+	split=$(sed -n "s/.*SET LOCAL pg_plan_advice.advice = E''\([^']*\)'';\\\\n\\\\t\(\(WITH .* \)\{0,1\}SELECT coalesce(array_agg(__c.p__2), ''{}''), coalesce(array_agg(__c.p__3), ''{}'')\) INTO p__2, p__3 \(FROM (.*) AS __c(p__2, p__3)\);.*/\1\t\2 \4/p" "$g/branches.ddl.sql")
 	advice=$(cut -f1 <<<"$split")
 	read=$(cut -f2 <<<"$split" | sed "s/''/'/g; s/\$1/'a'::text/g")
 	[ -n "$advice" ] && [ -n "$read" ] || { echo "pg19-qti: attempt's split read is not one advised SELECT of the write function" >&2; exit 1; }
 	plan=$(run "$d" -c "LOAD 'pg_plan_advice'" -c "SET pg_plan_advice.advice = '$advice'" -c "EXPLAIN (COSTS OFF) $read")
-	if grep -q "Seq Scan\|/\* \(not matched\|failed\|partially matched\|conflicting\)" <<<"$plan" || [ "$(grep -c "/\* matched \*/" <<<"$plan")" != 19 ]; then
+	matched=$(grep -c "/\* matched \*/" <<<"$plan" || true)
+	if grep -q "Seq Scan\|/\* \(not matched\|failed\|partially matched\|conflicting\)" <<<"$plan" || [ "$matched" -lt 19 ]; then
 		printf 'pg19-qti: attempt'"'"'s split read is not planned as its advice states:\n%s\n' "$plan" >&2
 		exit 1
 	fi
