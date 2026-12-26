@@ -170,7 +170,8 @@ export const eachCallOfOneDoorRunsOnItsOwnLoginsSession = property.explore(
 												self.pipe(
 													R.Deadline.within(Duration.millis(slaMillis)),
 													Effect.provideService(R.SqlToolDb, { sessions: new Map() })
-												)
+												),
+											onCommit: { tag: "None" }
 										})
 									)
 									const text = yield* Effect.promise(() => response.text())
@@ -273,7 +274,8 @@ export const aGateIsHeldToTheDatabasesClock = property.exhaust(
 								self.pipe(
 									R.Deadline.within(Duration.millis(slaMillis)),
 									Effect.provideService(R.SqlToolDb, { sessions: new Map() })
-								)
+								),
+							onCommit: { tag: "None" as const }
 						}
 						const ask = (request: Request) =>
 							Effect.flatMap(

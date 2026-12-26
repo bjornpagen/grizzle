@@ -469,7 +469,8 @@ const worker =
 						Layer.succeed(ModelDb, store),
 						R.noSqlTools
 					)
-				)(self.pipe(R.Deadline.within(Duration.millis(slaMillis))))
+				)(self.pipe(R.Deadline.within(Duration.millis(slaMillis)))),
+			onCommit: { tag: "None" }
 		})
 
 const envOf = (k: Keys): Env => ({
@@ -1914,6 +1915,7 @@ export const doorRefused = (lists: boolean, served: boolean): Effect.Effect<bool
 				modules: [lists ? runtimeEndpoints : { ...runtimeEndpoints, mcp: [] }],
 				clerk,
 				mcp: served ? stated : { tag: "Unserved" },
+				onCommit: { tag: "None" },
 				kind: "workers",
 				host: {
 					pooler: { tag: "Pooled", connectionString: () => unreachableString },
@@ -2020,6 +2022,7 @@ export const hostAnswer = (c: HostCase): Effect.Effect<{ readonly status: number
 						modules: [runtimeEndpoints],
 						clerk,
 						mcp: { tag: "Served", resources: { qti: qtiDeclared }, settings: mcpSettings },
+						onCommit: { tag: "None" },
 						kind: "workers",
 						host: {
 							pooler:
@@ -2051,6 +2054,7 @@ export const hostAnswer = (c: HostCase): Effect.Effect<{ readonly status: number
 						modules: [runtimeEndpoints],
 						clerk,
 						mcp: { tag: "Served", resources: { qti: qtiDeclared }, settings: mcpSettings },
+						onCommit: { tag: "None" },
 						kind: "node",
 						host: { env, ...unreachable, deploymentId: "test", sqlTools: [] }
 					})
@@ -2073,6 +2077,7 @@ export const hostAnswer = (c: HostCase): Effect.Effect<{ readonly status: number
 						modules: [runtimeEndpoints],
 						clerk,
 						mcp: { tag: "Served", resources: { qti: qtiDeclared }, settings: mcpSettings },
+						onCommit: { tag: "None" },
 						kind: "vercel",
 						host: {
 							env,
@@ -2933,7 +2938,8 @@ export const elicitCommitRun = (c: ElicitCommitCase): Effect.Effect<ElicitCommit
 							Layer.succeed(ElicitLedger, ledger),
 							R.noSqlTools
 						)
-					)(self.pipe(R.Deadline.within(Duration.millis(slaMillis))))
+					)(self.pipe(R.Deadline.within(Duration.millis(slaMillis)))),
+				onCommit: { tag: "None" }
 			})
 		)
 		const text = yield* Effect.promise(() => response.text())
@@ -3018,6 +3024,7 @@ export const unservedMountRefused = (stated: StatedBackend, readsAttestation: bo
 					modules: [attestedModuleFixture],
 					clerk: { ...clerk, backend: clerk.backend },
 					mcp: { tag: "Unserved" },
+					onCommit: { tag: "None" },
 					kind: "workers",
 					host: {
 						pooler: { tag: "Pooled", connectionString: () => unreachableString },
@@ -3036,6 +3043,7 @@ export const unservedMountRefused = (stated: StatedBackend, readsAttestation: bo
 			modules: [tokenOnlyModuleFixture],
 			clerk: clerkStating(stated),
 			mcp: { tag: "Unserved" },
+			onCommit: { tag: "None" },
 			kind: "workers",
 			host: {
 				pooler: { tag: "Pooled", connectionString: () => unreachableString },
@@ -3190,7 +3198,8 @@ export const httpEndpointWithClient = <
 				provide: (self, slaMillis) =>
 					providing(
 						Layer.mergeAll(clerkCrypto, Layer.succeed(HttpClient.HttpClient, client), R.noSqlTools)
-					)(self.pipe(R.Deadline.within(Duration.millis(slaMillis))))
+					)(self.pipe(R.Deadline.within(Duration.millis(slaMillis)))),
+				onCommit: { tag: "None" }
 			})
 		)
 		const text = yield* Effect.promise(() => response.text())
@@ -3361,6 +3370,7 @@ export const directAnswer = (
 				modules: [runtimeEndpoints],
 				clerk,
 				mcp: { tag: "Served", resources: { qti: qtiDeclared }, settings: mcpSettings },
+				onCommit: { tag: "None" },
 				kind: "workers",
 				host: {
 					pooler: { tag: "Pooled", connectionString: () => unreachableString },

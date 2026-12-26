@@ -81,7 +81,7 @@ const hostProgram = (checkoutRoot: string) =>
 			`const uri = "https://door.example/m/mcp"`,
 			`const handler = handlerOf([M.appEndpoints], {}, { authorizationServer: "https://clerk.door.example", endpoints: { door: { uri, scopes: ["profile"] } } })`,
 			`const payload = principalPayload(jsonObject([["sub", "user_2app"]]), [])`,
-			`const serving = { sessions: { endpoint: () => Effect.succeed(payload), mcp: () => Effect.succeed(payload) }, authorizedParties: [], provide: (self) => self.pipe(Effect.orDie) }`,
+			`const serving = { sessions: { endpoint: () => Effect.succeed(payload), mcp: () => Effect.succeed(payload) }, authorizedParties: [], provide: (self) => self.pipe(Effect.orDie), onCommit: { tag: "None" } }`,
 			`const meta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} }`,
 			`const ask = async (method, name, params) => { const r = await handler(new Request(uri, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2026-07-28", "mcp-method": method, ...(name === "" ? {} : { "mcp-name": name }) }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: { ...params, _meta: meta } }) }), serving); return new Uint8Array(await r.arrayBuffer()) }`,
 			`const listed = JSON.parse(new TextDecoder().decode(await ask("resources/list", "", {})))`,

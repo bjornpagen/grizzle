@@ -24,8 +24,9 @@ import type {
 	ToolCall
 } from "#edge/generated.ts"
 
-/** An HTTP endpoint as mounted: the endpoint, and its login's SLA, which bounds each of its calls. */
+/** An HTTP endpoint as mounted: its login name, the endpoint, and its login's SLA, which bounds each of its calls. */
 interface Route<S> {
+	readonly login: string
 	readonly endpoint: HttpEndpoint<S>
 	readonly slaMillis: number
 }
@@ -399,7 +400,11 @@ export const tablesOf = <S>(
 				if (!mayRun(endpoint)) {
 					return yield* Result.fail(`endpoint ${endpoint.path}: ${roleFault(endpoint)}`)
 				}
-				const route: Route<S> = { endpoint, slaMillis: module.login.slaMillis }
+				const route: Route<S> = {
+					login: module.login.name,
+					endpoint,
+					slaMillis: module.login.slaMillis
+				}
 				const clash = Arr.findFirst(
 					endpoints,
 					(other) => other.endpoint.method === endpoint.method && overlap(other, route)
@@ -472,12 +477,24 @@ export const prepareEndpoint = <S>(
 ): Effect.Effect<PreparedCall<S>, RequestRefused | CallError> =>
 	Effect.flatMap(authorized(target, payload), (call) => prepareAuthorized(call, json))
 
-/** One already-authorized call: its input prepared (prepareAuthorized), then run. */
+/** One already-authorized call: its input read and prepared, then run, returning both input JSON and output JSON. */
 export const runAuthorized = <S>(
 	call: EndpointCall<S>,
 	json: Effect.Effect<Json, RequestRefused>
-): Effect.Effect<Json, RequestRefused | EndpointError, S> =>
-	Effect.flatMap(prepareAuthorized(call, json), (prepared) => prepared.run)
+): Effect.Effect<
+	{ readonly input: Json; readonly output: Json },
+	RequestRefused | EndpointError,
+	S
+> =>
+	Effect.gen(function* () {
+		const input = yield* json
+		const prepared = call.input(input)
+		if (prepared.tag === "InputRefused") {
+			return yield* new R.InputRefused({ fault: prepared.fault })
+		}
+		const output = yield* prepared.value.run
+		return { input, output }
+	})
 
 /** One call: prepared (prepareEndpoint), then run. */
 export const callEndpoint = <S>(

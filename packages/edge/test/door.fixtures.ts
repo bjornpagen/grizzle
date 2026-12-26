@@ -422,7 +422,8 @@ export const askDoor = (
 						R.Deadline.within(Duration.millis(slaMillis)),
 						Effect.provideService(Ledger, ledger),
 						Effect.provideService(R.SqlToolDb, { sessions: new Map() })
-					)
+					),
+				onCommit: { tag: "None" }
 			})
 		)
 		const text = yield* Effect.promise(() => response.text())
@@ -528,7 +529,8 @@ export const postDirect = (path: string): Effect.Effect<DoorAnswer> =>
 							R.Deadline.within(Duration.millis(slaMillis)),
 							Effect.provideService(Ledger, ledger),
 							Effect.provideService(R.SqlToolDb, { sessions: new Map() })
-						)
+						),
+					onCommit: { tag: "None" }
 				}
 			)
 		)

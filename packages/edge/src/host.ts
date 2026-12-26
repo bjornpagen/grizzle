@@ -1,10 +1,11 @@
 import type * as R from "@bjornpagen/grizzle-run"
-import { writeJson } from "@bjornpagen/grizzle-text/json"
+import { isObject, jsonObject, writeJson } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Context, Effect, type Layer, Order, Record as Rec, Result } from "effect"
 import { HttpEffect, type HttpServerRequest, HttpServerResponse } from "effect/http"
 import * as Http from "effect/http"
 import { notRoleClaims } from "#edge/authorize.ts"
 import { requestJson } from "#edge/body.ts"
+import { type CommitSink, writeCommitted } from "#edge/commit.ts"
 import {
 	type CallError,
 	type EndpointError,
@@ -40,14 +41,16 @@ import {
 import type { Sessions } from "#edge/sessions.ts"
 
 /**
- * What one request is mounted with: where its session comes from, the origins a browser may call an MCP endpoint from, and
+ * What one request is mounted with: where its session comes from, the origins a browser may call an MCP endpoint from,
  * how each step of it runs (Runner): provided the services it needs (`S`: the runtime's QueryDb of each mounted login,
- * Clerk's cryptography), within the SLA of the login it runs as, a deadline from its own start.
+ * Clerk's cryptography), within the SLA of the login it runs as, a deadline from its own start, and its post-commit
+ * write hook (`onCommit`).
  */
 interface Serving<S> {
 	readonly sessions: Sessions<S>
 	readonly authorizedParties: ReadonlyArray<string>
 	readonly provide: Runner<S>
+	readonly onCommit: CommitSink
 }
 
 /**
@@ -274,19 +277,39 @@ const route = <S>(
 			serve: (sessions, run) =>
 				Effect.gen(function* () {
 					const decoded = yield* run(
-						sessions.endpoint(request, target.endpoint.authorize),
+						sessions.endpoint(request, (payload) => {
+							const auth = target.endpoint.authorize(payload)
+							return auth.tag === "InputRefused"
+								? auth
+								: { tag: "Encoded", value: { call: auth.value, principal: payload } }
+						}),
 						target.slaMillis
 					)
 					if (decoded.tag === "InputRefused") {
 						return yield* notRoleClaims(target.endpoint.role, decoded.fault)
 					}
-					const output = yield* run(
+					const { input, output } = yield* run(
 						runAuthorized(
-							decoded.value,
+							decoded.value.call,
 							inputJson(target, parts.success, requestJson(request, target.endpoint.maxBodyBytes))
 						),
 						target.slaMillis
 					)
+					if (
+						serving.onCommit.tag === "Notify" &&
+						writeCommitted(target.endpoint.program, output)
+					) {
+						serving.onCommit.notify({
+							login: target.login,
+							role: target.endpoint.role,
+							program: target.endpoint.program.name,
+							method: target.endpoint.method,
+							path: target.endpoint.path,
+							input: isObject(input) ? input : jsonObject([]),
+							output,
+							principal: jsonObject(decoded.value.principal.members)
+						})
+					}
 					return {
 						status: 200,
 						headers: [],
@@ -328,7 +351,8 @@ const route = <S>(
  * configuration that names no canonical resource, throws, so a host over it never starts. A request is routed first
  * (route), answered there before any service is built; a routed one is mounted with its services (Serving.provide): its
  * caller read from its sessions' source as its endpoint admits before any byte of its body is read, then its call or
- * exchange, each call within its own login's SLA on its own login's session.
+ * exchange, each call within its own login's SLA on its own login's session, firing `serving.onCommit` only when an
+ * HTTP Write commits.
  */
 export const answersOf = <S>(
 	modules: Arr.NonEmptyReadonlyArray<Endpoints<string, S, boolean>>,

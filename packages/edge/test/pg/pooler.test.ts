@@ -77,6 +77,7 @@ export const aWorkersColdCallProbesTheCacheOnlyOverHyperdrive = property.exhaust
 						modules: [doorWorker],
 						clerk,
 						mcp: { tag: "Unserved" },
+						onCommit: { tag: "None" },
 						kind: "workers",
 						host: {
 							pooler: poolerOf(tag, connectionOf(clone.member, clone.name)),
@@ -147,6 +148,7 @@ export const aWorkersWaysToItsLoginShareOneColdIsolate = property.exhaust(
 						modules: [doorWorker],
 						clerk,
 						mcp: { tag: "Unserved" },
+						onCommit: { tag: "None" },
 						kind: "workers",
 						host: {
 							pooler: poolerOf("Hyperdrive", connectionOf(clone.member, clone.name)),

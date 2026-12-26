@@ -6,6 +6,14 @@
 export { type Authorize, authorize, type Caller, type Query } from "#edge/authorize.ts"
 export type { ClerkApi, ClerkBackendConfig, ClerkBackendTag, ClerkConfig } from "#edge/clerk.ts"
 export {
+	type CommitHook,
+	type CommitSink,
+	type CommittedWrite,
+	commitSinkOf,
+	noCommitHook,
+	noCommitSink
+} from "#edge/commit.ts"
+export {
 	callStatus,
 	type EndpointError,
 	ExpectedRefusal,

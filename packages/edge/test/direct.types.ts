@@ -63,6 +63,7 @@ const noneWorker = mount({
 	modules: [tokenOnlyModuleA],
 	clerk: noneClerk,
 	mcp: { tag: "Unserved" },
+	onCommit: { tag: "None" },
 	kind: "workers",
 	host
 })
@@ -71,6 +72,7 @@ const apiWorker = mount({
 	modules: [tokenOnlyModuleA],
 	clerk: apiClerk,
 	mcp: { tag: "Unserved" },
+	onCommit: { tag: "None" },
 	kind: "workers",
 	host
 })

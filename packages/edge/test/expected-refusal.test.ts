@@ -291,7 +291,8 @@ export const expectedRefusalArmsAnswerExactStatusAndUniformEnvelope = property.e
 									Effect.provideService(R.QueryDb.of("app"), fakeSession),
 									Effect.provideService(R.SqlToolDb, { sessions: new Map() }),
 									R.Deadline.within(Duration.millis(slaMillis))
-								)
+								),
+							onCommit: { tag: "None" }
 						})
 					)
 					const text = yield* Effect.promise(() => response.text())

@@ -85,6 +85,7 @@ export const sessionOnlyMount = mount({
 	modules,
 	clerk: sessionOnly,
 	mcp: { tag: "Unserved" },
+	onCommit: { tag: "None" },
 	kind: "workers",
 	host
 })
@@ -104,6 +105,7 @@ export const servedOverNone = mount({
 	// @ts-expect-error a mount serving MCP endpoints needs the Backend API, which verifies their grants
 	clerk: sessionOnly,
 	mcp: { tag: "Served", resources: { qti: resource }, settings: {} },
+	onCommit: { tag: "None" },
 	kind: "workers",
 	host
 })
@@ -144,6 +146,7 @@ export const attestedModuleOverNone = mount({
 	// @ts-expect-error an attested module needs the Backend API, which attests its memberships
 	clerk: sessionOnly,
 	mcp: { tag: "Unserved" },
+	onCommit: { tag: "None" },
 	kind: "workers",
 	host
 })
@@ -154,6 +157,7 @@ export const mixedAttestedOverNone = mount({
 	// @ts-expect-error any attested module in the mount needs the Backend API
 	clerk: sessionOnly,
 	mcp: { tag: "Unserved" },
+	onCommit: { tag: "None" },
 	kind: "node",
 	host: nodeHost
 })
@@ -164,6 +168,7 @@ export const wideAttestedOverNone = mount({
 	// @ts-expect-error modules that may read attested memberships need the Backend API
 	clerk: sessionOnly,
 	mcp: { tag: "Unserved" },
+	onCommit: { tag: "None" },
 	kind: "workers",
 	host
 })
@@ -190,11 +195,19 @@ export const wideRoleOverNone = callerPrincipal(
 
 /** A deployment reaching the Backend API mounts under every door and attestation shape and reads every role and credential. */
 export const reachingMounts = [
-	mount({ modules, clerk: reaching, mcp: { tag: "Unserved" }, kind: "workers", host }),
+	mount({
+		modules,
+		clerk: reaching,
+		mcp: { tag: "Unserved" },
+		onCommit: { tag: "None" },
+		kind: "workers",
+		host
+	}),
 	mount({
 		modules: attestedModules,
 		clerk: reaching,
 		mcp: { tag: "Unserved" },
+		onCommit: { tag: "None" },
 		kind: "workers",
 		host
 	}),
@@ -202,6 +215,7 @@ export const reachingMounts = [
 		modules: wideModules,
 		clerk: reaching,
 		mcp: { tag: "Unserved" },
+		onCommit: { tag: "None" },
 		kind: "workers",
 		host
 	}),
@@ -209,6 +223,7 @@ export const reachingMounts = [
 		modules: [tokenOnlyModA, attestedModB],
 		clerk: reaching,
 		mcp: { tag: "Unserved" },
+		onCommit: { tag: "None" },
 		kind: "node",
 		host: nodeHost
 	}),
@@ -216,10 +231,18 @@ export const reachingMounts = [
 		modules,
 		clerk: reaching,
 		mcp: { tag: "Served", resources: { qti: resource }, settings: {} },
+		onCommit: { tag: "None" },
 		kind: "workers",
 		host
 	}),
-	mount({ modules, clerk: reaching, mcp: door, kind: "workers", host })
+	mount({
+		modules,
+		clerk: reaching,
+		mcp: door,
+		onCommit: { tag: "None" },
+		kind: "workers",
+		host
+	})
 ]
 export const reachingCallers = [
 	callerPrincipal(reaching, env, role, { kind: "sessions" }, token),

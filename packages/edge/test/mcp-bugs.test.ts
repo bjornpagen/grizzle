@@ -157,7 +157,7 @@ const callMcp = <S>(
 			)
 		})
 		const res = yield* Effect.promise(() =>
-			handler(req, { sessions, authorizedParties: [], provide })
+			handler(req, { sessions, authorizedParties: [], provide, onCommit: { tag: "None" } })
 		)
 		const raw = yield* Effect.promise(() => res.text())
 		const parsed = readJson(raw)

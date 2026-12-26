@@ -1,6 +1,7 @@
 import * as R from "@bjornpagen/grizzle-run"
 import { isObject, type JsonObject, readJson } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Duration, Effect, Record as Rec, type Scope } from "effect"
+import { noCommitSink } from "#edge/commit.ts"
 import { RequestRefused } from "#edge/errors.ts"
 import type { Endpoints } from "#edge/generated.ts"
 import { handlerOf } from "#edge/host.ts"
@@ -85,7 +86,8 @@ export const serveOracle = <S>(
 								Effect.provideService(R.SqlToolDb, tools),
 								R.Deadline.within(Duration.millis(slaMillis))
 							)
-						)
+						),
+					onCommit: noCommitSink
 				}),
 			port
 		),

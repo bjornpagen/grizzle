@@ -10,6 +10,7 @@ import {
 	type ClerkConfig,
 	clerkCrypto
 } from "#edge/clerk.ts"
+import { type CommitHook, type CommitSink, commitSinkOf } from "#edge/commit.ts"
 import { type CallError, RequestRefused } from "#edge/errors.ts"
 import type { Endpoints, ToolCall } from "#edge/generated.ts"
 import {
@@ -425,6 +426,7 @@ const workers = <Env, L extends string, B extends ClerkBackendTag>(
 	clerk: ClerkConfig<Env>,
 	resources: McpResources,
 	mcpSettings: { readonly [name: string]: string },
+	onCommit: CommitHook<Env>,
 	host: WorkersHost<Env>
 ): Worker<Env, L, B> => {
 	if (more > 0) {
@@ -466,7 +468,8 @@ const workers = <Env, L extends string, B extends ClerkBackendTag>(
 	})
 	const servingOf = (
 		workerRequest: ReturnType<typeof requestOf>,
-		sessions: Sessions<Signature.Signature | HttpClient.HttpClient>
+		sessions: Sessions<Signature.Signature | HttpClient.HttpClient>,
+		sink: CommitSink
 	) => ({
 		sessions,
 		authorizedParties: clerk.authorizedParties,
@@ -474,7 +477,8 @@ const workers = <Env, L extends string, B extends ClerkBackendTag>(
 			providing(
 				Layer.mergeAll(clerkServices, R.noSqlTools, Layer.succeed(WorkerRequest, workerRequest))
 			)
-		)
+		),
+		onCommit: sink
 	})
 	return {
 		fetch: (request, env, context) => {
@@ -495,11 +499,19 @@ const workers = <Env, L extends string, B extends ClerkBackendTag>(
 					)
 				)
 			}
-			return handler(request, servingOf(workerRequest, clerkSessions(clerkSources(clerk, env))))
+			return handler(
+				request,
+				servingOf(
+					workerRequest,
+					clerkSessions(clerkSources(clerk, env)),
+					commitSinkOf(onCommit, env, context)
+				)
+			)
 		},
 		direct: (env, context) => {
 			const workerRequest = requestOf(env, context)
 			const sources = clerkSources(clerk, env)
+			const sink = commitSinkOf(onCommit, env, context)
 			return {
 				db: R.CloudflareDb.layer(isolateOf(workerRequest.deploymentId), workerRequest),
 				verify: (request) =>
@@ -527,7 +539,7 @@ const workers = <Env, L extends string, B extends ClerkBackendTag>(
 				call: (request, session) =>
 					answers(
 						request,
-						servingOf(workerRequest, verifiedSessions(mountIdentity, sources, session))
+						servingOf(workerRequest, verifiedSessions(mountIdentity, sources, session), sink)
 					)
 			}
 		}
@@ -585,6 +597,7 @@ const longLived = <Env, Ls extends readonly [string, ...Array<string>]>(
 	clerk: ClerkConfig<Env>,
 	resources: McpResources,
 	mcpSettings: { readonly [name: string]: string },
+	onCommit: CommitHook<Env>,
 	host: {
 		readonly env: Env
 		readonly reach: R.Reach
@@ -606,12 +619,22 @@ const longLived = <Env, Ls extends readonly [string, ...Array<string>]>(
 		).pipe(Layer.merge(clerkServices))
 	)
 	const verified = clerkSessions(clerkSources(clerk, host.env))
+	const context: WorkerContext =
+		kind.tag === "Freezable"
+			? { waitUntil: kind.waitUntil }
+			: {
+					waitUntil: (promise) => {
+						void promise
+					}
+				}
+	const sink = commitSinkOf(onCommit, host.env, context)
 	return {
 		fetch: (request) =>
 			handler(request, {
 				sessions: verified,
 				authorizedParties: clerk.authorizedParties,
-				provide: runnerOf(services.provide)
+				provide: runnerOf(services.provide),
+				onCommit: sink
 			}),
 		dispose: () => Promise.all([services.dispose(), sessions.dispose()]).then(() => undefined)
 	}
@@ -727,6 +750,7 @@ export const mount = <
 				: ClerkApi<Env>
 			: ClerkApi<Env>)
 	readonly mcp: M
+	readonly onCommit: CommitHook<Env>
 	readonly kind: K
 	readonly host: Hosts<Env>[K]
 }): MountedBy<Env, Ls, B>[K] => {
@@ -734,17 +758,19 @@ export const mount = <
 		backendFault(options.clerk, options.mcp, options.modules),
 		(fault) => new Error(`grizzle-edge: the Clerk configuration: ${fault}`)
 	)
-	const { clerk } = options
+	const { clerk, onCommit } = options
 	const { resources, settings: mcpSettings } = doorOf(options.mcp, options.modules, clerk.issuer)
 	const [first, ...rest] = options.modules
 	const mounters: {
 		readonly [H in keyof Hosts<Env>]: (host: Hosts<Env>[H]) => MountedBy<Env, Ls, B>[H]
 	} = {
-		workers: (host) => workers(first, rest.length, clerk, resources, mcpSettings, host),
+		workers: (host) => workers(first, rest.length, clerk, resources, mcpSettings, onCommit, host),
 		node: (host) =>
-			longLived(options.modules, clerk, resources, mcpSettings, host, { tag: "LongLived" }),
+			longLived(options.modules, clerk, resources, mcpSettings, onCommit, host, {
+				tag: "LongLived"
+			}),
 		vercel: (host) =>
-			longLived(options.modules, clerk, resources, mcpSettings, host, {
+			longLived(options.modules, clerk, resources, mcpSettings, onCommit, host, {
 				tag: "Freezable",
 				waitUntil: host.waitUntil
 			})
