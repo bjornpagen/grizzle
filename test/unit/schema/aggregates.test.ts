@@ -136,9 +136,10 @@ export const anAggregateHeadIsDescribedAsItsFunctionOverItsArgument = property.e
 		kills: [
 			{
 				file: "packages/schema/src/rule.ts",
-				original: 'aggregateOf(["prim", "natural"], [], () => ({ kind: "countNatural" }))',
+				original:
+					'aggregateOf(["prim", "natural"], [], "valued", () => ({ kind: "countNatural" }))',
 				replacement:
-					'aggregateOf(["prim", "natural"], [], () => ({ kind: "aggregate", fn: "sum", arg: { kind: "literal", value: { kind: "integer", integer: "1" } } }))',
+					'aggregateOf(["prim", "natural"], [], "valued", () => ({ kind: "aggregate", fn: "sum", arg: { kind: "literal", value: { kind: "integer", integer: "1" } } }))',
 				why: "A count lowers as a sum of ones: the description no longer states a count."
 			},
 			{

@@ -9,6 +9,10 @@
 import { recordAs } from "#schema/claim.ts"
 import type * as D from "#schema/desc.ts"
 import {
+	type CheckBound,
+	type CompiledGuard,
+	type GuardRule,
+	guardOf,
 	type Joins,
 	type Projected,
 	type ProjectedHeading,
@@ -44,6 +48,7 @@ import {
 	ruleScope,
 	sourceOfRows,
 	thenLower,
+	type TransactionClock,
 	type Ty
 } from "#schema/value.ts"
 
@@ -259,7 +264,9 @@ export const runRule = <N extends string, P, Tags>(
 		: {
 				tags: recordAs<Tags>({}),
 				head: {},
+				span,
 				rule: { kind: "refused" },
+				ruleAt: { kind: "refused" },
 				refusals: [
 					{
 						code: "GZ0102",
@@ -271,6 +278,40 @@ export const runRule = <N extends string, P, Tags>(
 					}
 				]
 			}
+}
+
+/** A transition guard's body: given the guard clause builder and the transition's parameters, its guarded clause. */
+export type GuardBody<N extends string, P, B extends string = string, R extends string = never> = (
+	r: GuardRule<N, never, never, false>,
+	p: ParamsOf<P>
+) => GuardRule<N, B, R, true> & CheckBound<R, B | TransactionClock>
+
+/**
+ * Runs a guard body in a fresh scope: the one place a caller's guard body runs, so a body that is no function, or
+ * returns what is no guard clause, is refused GZ0102 at the guard.
+ */
+export const runGuard = <N extends string, P, B extends string, R extends string>(
+	scope: ReadScope<P>,
+	body: GuardBody<N, P, B, R>
+): CompiledGuard => {
+	const span = here()
+	const { guard, finish } = guardOf<N>(ruleScope(span), scope.allowed)
+	const given: unknown = body
+	if (typeof given !== "function") {
+		return {
+			atomCount: 0,
+			lowering: { kind: "refused" },
+			refusals: [
+				{
+					code: "GZ0102",
+					span,
+					message: `a guard's body is ${givenKind(given)}, no function: write (r, p) => r.atom(...)`
+				}
+			]
+		}
+	}
+	const made: unknown = body(guard, scope.terms)
+	return finish(made, span)
 }
 
 /** A relational expression under construction: its heading's tags, its refusals, and its lowering. */

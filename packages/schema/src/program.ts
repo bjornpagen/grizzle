@@ -9,6 +9,7 @@ import { allReadingAs, recordAs } from "#schema/claim.ts"
 import type * as D from "#schema/desc.ts"
 import {
 	type Finish,
+	type GuardBody,
 	type Nested,
 	noParams,
 	type ParamSpec,
@@ -36,10 +37,13 @@ import {
 	type RuleBody,
 	type Rules,
 	rulesOf,
+	runGuard,
 	runRule,
 	servedGiven
 } from "#schema/query.ts"
 import {
+	type CompiledGuard,
+	type HeadShape,
 	type Joins,
 	joinsOf,
 	type Projected,
@@ -57,8 +61,10 @@ import type {
 	TagTy,
 	Target
 } from "#schema/schema.ts"
+import { shapes } from "#schema/shape.ts"
 import type { SourceSpan } from "#schema/span.ts"
 import {
+	appendAll,
 	attributesOf,
 	type BaseField,
 	type Bool,
@@ -92,13 +98,14 @@ import {
 	type Row,
 	rowOfHeading,
 	type SchemaInfo,
+	sourceOfRows,
 	thenLower,
 	type TransactionClock,
 	type Ty,
 	type Valued,
 	type WriteKind
 } from "#schema/value.ts"
-import { compareCodePoints } from "#schema/wire.ts"
+import { canonical, compareCodePoints } from "#schema/wire.ts"
 
 const reads = (
 	kind: DeclKindOf,
@@ -789,10 +796,88 @@ export interface ProgramMode {
 export const call: ProgramMode = { mode: "call" }
 export const load: ProgramMode = { mode: "load" }
 
+type GuardedLowering<T> = Lowering<(outerGuards: ReadonlyArray<CompiledGuard>) => T>
+
+/**
+ * Combines selection conjuncts from distinct guard/rule groups: keeps every conjunct within each group (so duplicate
+ * conjuncts written inside one guard or one rule are still refused by canonical), and omits a later group's conjunct
+ * when an earlier group already stated that exact expression.
+ */
+const mergeSelections = (groups: ReadonlyArray<ReadonlyArray<D.Expr>>): ReadonlyArray<D.Expr> => {
+	const seen = new Set<string>()
+	const out: Array<D.Expr> = []
+	for (const group of groups) {
+		const added: Array<string> = []
+		for (const expr of group) {
+			const w = canonical(shapes.expr, expr, "$")
+			const key = w.kind === "text" ? w.text : ""
+			if (key.length > 0 && seen.has(key)) {
+				continue
+			}
+			out.push(expr)
+			if (key.length > 0) {
+				added.push(key)
+			}
+		}
+		for (const k of added) {
+			seen.add(k)
+		}
+	}
+	return out
+}
+
+/** Lowers every active transition guard in order, assigning consecutive atom indices starting from 0. */
+const lowerGuards = (
+	guards: ReadonlyArray<CompiledGuard>,
+	l: Lower
+): {
+	readonly atoms: ReadonlyArray<D.Atom>
+	readonly selectionGroups: ReadonlyArray<ReadonlyArray<D.Expr>>
+	readonly atomCount: number
+} => {
+	const atoms: Array<D.Atom> = []
+	const selectionGroups: Array<ReadonlyArray<D.Expr>> = []
+	let offset = 0
+	for (const g of guards) {
+		if (g.lowering.kind !== "lowers") {
+			continue
+		}
+		const part = g.lowering.lower(l)(offset)
+		appendAll(atoms, part.atoms)
+		selectionGroups.push(part.selection)
+		offset += g.atomCount
+	}
+	return { atoms, selectionGroups, atomCount: offset }
+}
+
 /** A change of an update program: its refusals, and its lowering where it holds none. */
 export interface Change {
-	readonly change: Lowering<D.Change>
+	readonly change: GuardedLowering<D.Change>
 	readonly refusals: ReadonlyArray<Refusal>
+	/** The refusals it holds once a guard is conjoined onto it (`unstopped`): none while no guard is. */
+	readonly underGuard: ReadonlyArray<Refusal>
+}
+
+/**
+ * The one judgment of what a guard can stop, `u.guard`'s and `t.guard`'s: a guard is conjoined onto a change's rule,
+ * so it stops the change by leaving the rule no tuple. A rule whose head holds no term and only counts and sums is one
+ * group that yields its tuple even over no tuple (zeros), which the guard cannot stop: refused GZ0101 at the change. A
+ * head holding a term groups by it (no tuple, no group), and one holding a mean, a min or a max has no value, so no
+ * tuple, over none: both are stopped.
+ */
+const unstopped = (
+	head: HeadShape,
+	op: D.ChangeOp,
+	relation: string,
+	span: SourceSpan
+): ReadonlyArray<Refusal> => {
+	const values = Object.values(head)
+	return refusedWhen(
+		values.length > 0 && values.every((v) => "head" in v && v.overNone === "valued"),
+		"GZ0101",
+		span,
+		`a guarded ${op} of ${relation} needs at least one grouping term: its rule projects only counts and sums, one tuple even over no tuple, which no guard stops; project a term beside them, or read them through a relation parameter bound to a query (t.bind)`
+	)
 }
 
 /** A change with guards: `.where((row, j) => pred)` adds a guard over each tuple written, a conjunct. */
@@ -884,17 +969,19 @@ export type CallerRows<L> = {
 	]: CallerRow<Q>
 }
 
-/** A change's literal tuples (`g.tuples(R, [...])`): at least one, written as the description's `values`. */
+/** A change's literal tuples (`g.tuples(R, [...])`): at least one, written as the description's `values` or as guarded rules. */
 export interface LiteralTuples<H extends Heading> {
 	readonly literalTuples: H
 	readonly refusals: ReadonlyArray<Refusal>
 	readonly body: Lowering<D.RelationExpr>
+	readonly guarded: GuardedLowering<D.RelationExpr>
 }
 
 /**
  * `u.insert(Grade, g.tuples(Grade, [{ level: "a", points: 4n }, { level: "b", points: 3n }]))`: tuples a program
  * states itself, each a value of every attribute its relation's caller writes (a term or the attribute type's host
- * literal), at least one; a relation parameter is the caller's tuples, a rule's the database's.
+ * literal), at least one (none, as a JavaScript caller may give, is refused GZ0102); a relation parameter is the
+ * caller's tuples, a rule's the database's.
  */
 export const tuples = <H extends Heading>(
 	relation: Target<string, H, Writable>,
@@ -905,14 +992,24 @@ export const tuples = <H extends Heading>(
 		.filter(([, spec]) => !isBaseField(spec))
 		.toSorted(([a], [b]) => compareCodePoints(a, b))
 	const heading = Object.fromEntries(written)
-	const cells = rows.map((row) =>
-		written.map(([a, spec]): Valued<Ty> => {
+	const pairs = rows.map((row) =>
+		written.map(([a, spec]): readonly [string, Valued<Ty>] => {
 			const v: unknown = Reflect.get(row, a)
-			return isValued(v) ? v : literalOf(spec, v, span, a)
+			return [a, isValued(v) ? v : literalOf(spec, v, span, a)]
 		})
 	)
 	const h = headingOf(heading, span, `the tuples of ${relation.name}`)
-	const refusals = [...h.refusals, ...cells.flatMap((row) => row.flatMap((c) => c.refusals))]
+	const rowList = nonEmptyOf(pairs)
+	const refusals = [
+		...h.refusals,
+		...refusedWhen(
+			rowList.kind === "empty",
+			"GZ0102",
+			span,
+			`the tuples of ${relation.name} need at least one tuple: g.tuples was given none`
+		),
+		...pairs.flatMap((row) => row.flatMap(([, c]) => c.refusals))
+	]
 	return {
 		literalTuples: relation.heading,
 		refusals,
@@ -925,11 +1022,51 @@ export const tuples = <H extends Heading>(
 								{
 									kind: "values",
 									heading: attributesOf(entries, l),
-									tuples: cells.map((row) => row.map((c) => c.value(l)))
+									tuples: pairs.map((row) => row.map(([, c]) => c.value(l)))
 								},
 								span
 							)
 					}))(h.entries.items)
+				: { kind: "refused" },
+		guarded:
+			h.entries.kind === "nonEmpty" && rowList.kind === "nonEmpty"
+				? ((items) => ({
+						kind: "lowers" as const,
+						lower:
+							(l: Lower) =>
+							(guards: ReadonlyArray<CompiledGuard>): D.RelationExpr => {
+								const armOf = (row: ReadonlyArray<readonly [string, Valued<Ty>]>): D.Rule => {
+									const lowered = lowerGuards(guards, l)
+									const cells = nonEmptyOf(row)
+									const proj = ([name, c]: readonly [string, Valued<Ty>]): D.Projected => ({
+										name,
+										head: { kind: "term", value: c.expr(l) }
+									})
+									const projection: D.NonEmpty<D.Projected> =
+										cells.kind === "nonEmpty"
+											? [proj(cells.items[0]), ...cells.items.slice(1).map(proj)]
+											: [
+													{
+														name: "",
+														head: {
+															kind: "term",
+															value: { kind: "literal", value: { kind: "text", text: "" } }
+														}
+													}
+												]
+									return l.spanned(
+										{
+											atoms: lowered.atoms,
+											selection: mergeSelections(lowered.selectionGroups),
+											projection
+										},
+										span
+									)
+								}
+								const [firstRow, ...restRows] = items
+								return { kind: "rules", arms: [armOf(firstRow), ...restRows.map(armOf)] }
+							}
+					}))(rowList.items)
 				: { kind: "refused" }
 	}
 }
@@ -972,6 +1109,17 @@ type Writable = "insertOnly" | "mutable"
 
 /** The changes and read-backs an update program's body states. */
 export interface Update<N extends string, P> {
+	/**
+	 * `const g = u.guard((r) => r.atom(Standing, ...).select(r.antijoin(Frozen, ...)))`: returns a guarded `Update`
+	 * handle whose every change (`insert`, `insertEach`, `put`, `update`, `delete`) conjoins the guard's atoms and
+	 * selections ahead of its rule body (lifting relation-parameter and literal-tuple changes into guarded rules).
+	 * Guards compose (`u.guard(a).guard(b)`) without mutating `u`; `readBack` stays unguarded. A guarded `update` is an
+	 * update of a relation expression, which the compiler does not admit yet: it refuses the program by that name.
+	 * What a guard guarantees: where it holds no tuple, the change writes none. A change whose rule projects only
+	 * counts and sums and no grouping term would write its one tuple of zeros all the same, so it is refused GZ0101
+	 * (`unstopped`): project a term beside them, or read them through a relation parameter bound to a query (`t.bind`).
+	 */
+	readonly guard: <B extends string, R extends string>(guard: GuardBody<N, P, B, R>) => Update<N, P>
 	readonly insert: <H extends Heading>(
 		r: Target<N, H, Writable>,
 		tuples: Tuples<N, P, H>
@@ -1142,9 +1290,13 @@ export type ProgramBody<N extends string, P> = (
 
 const isChange = (item: Change | ReadBack): item is Change => "change" in item
 
-const updateOf = <N extends string, P>(stratum: ReadScope<P>): Update<N, P> => {
-	/** a stratum's changes and read-backs read the tuples the call added (g.added), which no query reads */
+const updateOf = <N extends string, P>(
+	stratum: ReadScope<P>,
+	localGuards: ReadonlyArray<CompiledGuard>
+): Update<N, P> => {
 	const scope: ReadScope<P> = { terms: stratum.terms, allowed: [...stratum.allowed, addedOrigin] }
+	const localRefusals = localGuards.flatMap((g) => g.refusals)
+	const localOk = localGuards.every((g) => g.lowering.kind === "lowers")
 	const changeOf =
 		(op: D.ChangeOp) =>
 		<H extends Heading>(
@@ -1152,39 +1304,129 @@ const updateOf = <N extends string, P>(stratum: ReadScope<P>): Update<N, P> => {
 			changes: Tuples<N, P, H>
 		): GuardedChange<N, H> => {
 			const span = here()
-			const t: { readonly refusals: ReadonlyArray<Refusal>; readonly tuples: Lowering<D.Tuples> } =
-				"literalTuples" in changes
-					? {
-							refusals: changes.refusals,
-							tuples: thenLower(changes.body, (_, body): D.Tuples => ({ kind: "expr", body }))
-						}
-					: "param" in changes
-						? {
-								refusals: foreignOrigins([changes], scope.allowed, span, `a change of ${r.name}`),
-								tuples: { kind: "lowers", lower: (l) => l.rows(changes.param) }
-							}
-						: ((p) => ({
-								refusals: p.refusals,
-								tuples: thenLower(p.rule, (_, rule): D.Tuples => ({
-									kind: "expr",
-									body: { kind: "rules", arms: [rule] }
-								}))
-							}))(runRule(scope, changes))
+			const tuplesFor = (): {
+				readonly refusals: ReadonlyArray<Refusal>
+				readonly underGuard: ReadonlyArray<Refusal>
+				readonly tuples: GuardedLowering<D.Tuples>
+			} => {
+				if ("literalTuples" in changes) {
+					const body = changes.body
+					const guarded = changes.guarded
+					return {
+						refusals: [...localRefusals, ...changes.refusals],
+						underGuard: [],
+						tuples:
+							localOk && body.kind === "lowers" && guarded.kind === "lowers"
+								? {
+										kind: "lowers",
+										lower: (l) => (outerGuards) => {
+											const all = [...outerGuards, ...localGuards]
+											return all.length === 0
+												? { kind: "expr", body: body.lower(l) }
+												: { kind: "expr", body: guarded.lower(l)(all) }
+										}
+									}
+								: { kind: "refused" }
+					}
+				}
+				if ("param" in changes) {
+					const attrs = nonEmptyOf(Object.keys(changes.heading).toSorted(compareCodePoints))
+					return {
+						refusals: [
+							...localRefusals,
+							...foreignOrigins([changes], scope.allowed, span, `a change of ${r.name}`)
+						],
+						underGuard: [],
+						tuples:
+							localOk && attrs.kind === "nonEmpty"
+								? {
+										kind: "lowers",
+										lower: (l) => (outerGuards) => {
+											const all = [...outerGuards, ...localGuards]
+											if (all.length === 0) {
+												return l.rows(changes.param)
+											}
+											const lowered = lowerGuards(all, l)
+											const rowAtom: D.Atom = l.spanned(
+												{ source: sourceOfRows(l.rows(changes.param)), bindings: [] },
+												span
+											)
+											const projected = (attribute: string): D.Projected => ({
+												name: attribute,
+												head: {
+													kind: "term",
+													value: { kind: "attribute", atom: lowered.atomCount, attribute }
+												}
+											})
+											const [firstAttr, ...restAttrs] = attrs.items
+											const rule: D.Rule = l.spanned(
+												{
+													atoms: [...lowered.atoms, rowAtom],
+													selection: mergeSelections(lowered.selectionGroups),
+													projection: [projected(firstAttr), ...restAttrs.map(projected)]
+												},
+												span
+											)
+											return { kind: "expr", body: { kind: "rules", arms: [rule] } }
+										}
+									}
+								: { kind: "refused" }
+					}
+				}
+				const p = runRule(scope, changes)
+				const held = unstopped(p.head, op, r.name, span)
+				return {
+					refusals: [...localRefusals, ...p.refusals, ...(localGuards.length > 0 ? held : [])],
+					underGuard: localGuards.length > 0 ? [] : held,
+					tuples:
+						localOk && p.rule.kind === "lowers" && p.ruleAt.kind === "lowers"
+							? ((plainRule, offsetRule) => ({
+									kind: "lowers" as const,
+									lower:
+										(l: Lower) =>
+										(outerGuards: ReadonlyArray<CompiledGuard>): D.Tuples => {
+											const all = [...outerGuards, ...localGuards]
+											if (all.length === 0) {
+												return { kind: "expr", body: { kind: "rules", arms: [plainRule(l)] } }
+											}
+											const lowered = lowerGuards(all, l)
+											const bodyRule = offsetRule(l)(lowered.atomCount)
+											const rule: D.Rule = l.spanned(
+												{
+													atoms: [...lowered.atoms, ...bodyRule.atoms],
+													selection: mergeSelections([
+														...lowered.selectionGroups,
+														bodyRule.selection
+													]),
+													projection: bodyRule.projection
+												},
+												p.span
+											)
+											return { kind: "expr", body: { kind: "rules", arms: [rule] } }
+										}
+								}))(p.rule.lower, p.ruleAt.lower)
+							: { kind: "refused" }
+				}
+			}
+			const t = tuplesFor()
 			const row = rowOfHeading(r.heading, (attribute) => ({ kind: "row", attribute }))
 			const guarded = (
 				guards: ReadonlyArray<Expr<Bool, TransactionClock>>,
 				guardRefusals: ReadonlyArray<Refusal>
 			): GuardedChange<N, H> => ({
 				refusals: [...t.refusals, ...guards.flatMap((g) => g.refusals), ...guardRefusals],
-				change: thenLower(t.tuples, (l, ts) =>
-					l.spanned(
-						{
-							op,
-							target: r.target(l),
-							branches: [{ tuples: ts, guards: guards.map((g) => g.expr(l)) }]
-						},
-						span
-					)
+				underGuard: t.underGuard,
+				change: thenLower(
+					t.tuples,
+					(l, tuplesAt) => (outerGuards) =>
+						l.spanned(
+							{
+								op,
+								target: r.target(l),
+								branches: [{ tuples: tuplesAt(outerGuards), guards: guards.map((g) => g.expr(l)) }]
+							},
+							span
+						)
 				),
 				where: (guard) => {
 					const g = guard(row, joinsOf<N>())
@@ -1202,6 +1444,7 @@ const updateOf = <N extends string, P>(stratum: ReadScope<P>): Update<N, P> => {
 		}
 	const insert = changeOf("insert")
 	return {
+		guard: (guard) => updateOf<N, P>(stratum, [...localGuards, runGuard(scope, guard)]),
 		insert,
 		insertEach: (relations, rows) => {
 			const byName = recordAs<Readonly<Record<string, RelationParam<Heading>>>>(rows)
@@ -1234,15 +1477,18 @@ interface LoweredTransition {
  * a transition from the state the one before it left, its changes reading that state and never each other's writes,
  * and read-backs over the state after the last. `g.transition(L).params({...}).changes((u, p) => [...])` is one
  * stratum; `g.parallel` runs transitions side by side, stratum by stratum; `g.sequential` runs them one after another;
- * `t.bind({ r: q })` binds the relation parameter `r` to the query `q`, read once where `t` starts. An update program
- * is a transition, named and served (`g.updateProgram`).
+ * `t.bind({ r: q })` binds the relation parameter `r` to the query `q`, read once where `t` starts; `t.guard((r, p) => ...)`
+ * conjoins a relational guard onto every change across every stratum of `t`. An update program is a transition, named
+ * and served (`g.updateProgram`).
  */
 export interface Transition<N extends string, P extends ParamSpecs> {
 	/** The layers its relations belong to, so a program over a layer reaching none of them is refused by tsc. */
 	readonly layers: ReadonlyArray<ReadLayer<N>>
 	readonly params: P
 	readonly refusals: ReadonlyArray<Refusal>
-	readonly lowering: Lowering<LoweredTransition>
+	/** The refusals its changes hold once a guard is conjoined onto them (Change's `underGuard`). */
+	readonly underGuard: ReadonlyArray<Refusal>
+	readonly lowering: GuardedLowering<LoweredTransition>
 	/**
 	 * `t.bind({ sittings: ownOpenSitting })`: each relation parameter named bound to a query of its heading, read once
 	 * before `t`'s first stratum, after every stratum before `t` (a let); the query's own parameters become `t`'s, a
@@ -1251,6 +1497,15 @@ export interface Transition<N extends string, P extends ParamSpecs> {
 	readonly bind: <const B extends Binds<P, B>>(
 		bindings: B & NonEmptyBinds<B>
 	) => Transition<N, Rebound<P, B>>
+	/**
+	 * `t.guard((r, p) => r.atom(Standing, ...).select(r.antijoin(Frozen, ...)))`: conjoins the guard's atoms and
+	 * selections ahead of every change in every stratum of `t` (leaving read-backs unguarded). Guards compose
+	 * (`t.guard(a).guard(b)`) and apply across `g.sequential`, `g.parallel` and `t.bind`. Its guarantee and the one
+	 * change it refuses are `u.guard`'s: where the guard holds no tuple, no change of `t` writes any.
+	 */
+	readonly guard: <B extends string, R extends string>(
+		guard: GuardBody<N, P, B, R>
+	) => Transition<N, P>
 }
 
 /** Any transition, whatever its layers and parameters. */
@@ -1374,14 +1629,52 @@ const transitionOf = <N extends string, P extends ParamSpecs>(
 	layers: ReadonlyArray<ReadLayer<N>>,
 	params: P,
 	refusals: ReadonlyArray<Refusal>,
-	lowering: Lowering<LoweredTransition>
+	underGuard: ReadonlyArray<Refusal>,
+	lowering: GuardedLowering<LoweredTransition>
 ): Transition<N, P> => ({
 	layers,
 	params,
 	refusals,
+	underGuard,
 	lowering,
-	bind: (bindings) => recordAs(bindOf(transitionOf(layers, params, refusals, lowering), bindings))
+	bind: (bindings) =>
+		recordAs(bindOf(transitionOf(layers, params, refusals, underGuard, lowering), bindings)),
+	guard: (guard) =>
+		guardTransitionOf(transitionOf(layers, params, refusals, underGuard, lowering), guard)
 })
+
+const guardTransitionOf = <
+	N extends string,
+	P extends ParamSpecs,
+	B extends string,
+	R extends string
+>(
+	t: Transition<N, P>,
+	body: GuardBody<N, P, B, R>
+): Transition<N, P> => {
+	const span = here()
+	const params = paramsOf(t.params, span)
+	const scope: ReadScope<P> = {
+		terms: params.scope.terms,
+		allowed: [...params.scope.allowed, addedOrigin]
+	}
+	const compiled = runGuard(scope, body)
+	const inner = t.lowering
+	const lowering: GuardedLowering<LoweredTransition> =
+		inner.kind === "lowers" && compiled.lowering.kind === "lowers"
+			? {
+					kind: "lowers",
+					lower: (l) => (outerGuards) => inner.lower(l)([compiled, ...outerGuards])
+				}
+			: { kind: "refused" }
+	return transitionOf(
+		t.layers,
+		t.params,
+		[...t.refusals, ...params.refusals, ...compiled.refusals, ...t.underGuard],
+		[],
+		lowering
+	)
+}
 
 /**
  * The identity rule over a query read with its own parameters, every attribute of its projection: a let's body. Its
@@ -1477,11 +1770,11 @@ const bindOf = <N extends string, P extends ParamSpecs, B extends object>(
 		b.body.kind === "lowers" ? [{ param: b.param, body: b.body.lower }] : []
 	)
 	const inner = t.lowering
-	const lowering: Lowering<LoweredTransition> =
+	const lowering: GuardedLowering<LoweredTransition> =
 		inner.kind === "lowers" && lets.length === bodies.length
 			? {
 					kind: "lowers",
-					lower: (l) => {
+					lower: (l) => (outerGuards) => {
 						const named = lets.map((x) => ({
 							param: x.param,
 							name: l.fresh(x.param),
@@ -1494,7 +1787,15 @@ const bindOf = <N extends string, P extends ParamSpecs, B extends object>(
 								return found === undefined ? l.rows(name) : { kind: "let", name: found.name }
 							}
 						}
-						const lowered = inner.lower(under)
+						const outerBound = outerGuards.map((g): CompiledGuard => ({
+							refusals: g.refusals,
+							atomCount: g.atomCount,
+							lowering:
+								g.lowering.kind === "lowers"
+									? ((fn) => ({ kind: "lowers" as const, lower: () => fn(l) }))(g.lowering.lower)
+									: { kind: "refused" }
+						}))
+						const lowered = inner.lower(under)(outerBound)
 						const [first, ...rest] = lowered.strata
 						return {
 							strata: [
@@ -1529,6 +1830,7 @@ const bindOf = <N extends string, P extends ParamSpecs, B extends object>(
 				)
 			})
 		],
+		t.underGuard,
 		lowering
 	)
 }
@@ -1571,7 +1873,7 @@ export const transition = <N extends string>(layer: ReadLayer<N>): TransitionSta
 	const stratum =
 		<P extends ParamSpecs>(specs: P, params: Params<P>) =>
 		(body: ProgramBody<N, P>): Transition<N, P> => {
-			const items = body(updateOf<N, P>(params.scope), params.scope.terms)
+			const items = body(updateOf<N, P>(params.scope, []), params.scope.terms)
 			const changes = items.filter(isChange)
 			const readBacks = items.filter((i): i is ReadBack => !isChange(i))
 			const changesLowered = nonEmptyOf(
@@ -1595,13 +1897,19 @@ export const transition = <N extends string>(layer: ReadLayer<N>): TransitionSta
 						"a transition needs at least one change"
 					)
 				],
+				changes.flatMap((c) => c.underGuard),
 				changesLowered.kind === "nonEmpty"
 					? {
 							kind: "lowers",
-							lower: (l) => {
+							lower: (l) => (outerGuards) => {
 								const [first, ...rest] = changesLowered.items
 								return {
-									strata: [{ lets: [], changes: [first(l), ...rest.map((c) => c(l))] }],
+									strata: [
+										{
+											lets: [],
+											changes: [first(l)(outerGuards), ...rest.map((c) => c(l)(outerGuards))]
+										}
+									],
 									reads: readsLowered.map((r) =>
 										l.spanned({ name: r.name, body: r.lower(l) }, r.span)
 									)
@@ -1651,6 +1959,7 @@ const composed = <const Ts extends Transitions>(
 			[],
 			recordAs<ParamsOfAll<Ts>>({}),
 			refusedWhen(true, "GZ0101", span, `g.${form} needs at least one transition`),
+			[],
 			{ kind: "refused" }
 		)
 	}
@@ -1661,7 +1970,11 @@ const composed = <const Ts extends Transitions>(
 		parts.flatMap((p): ReadonlyArray<ReadLayer<LayersOfAll<Ts>>> => recordAs(p.layers)),
 		recordAs<ParamsOfAll<Ts>>(merged.params),
 		[...parts.flatMap((p) => p.refusals), ...merged.refusals],
-		thenLower(lowerings, (_, ls) => combine(ls))
+		parts.flatMap((p) => p.underGuard),
+		thenLower(lowerings, (_, ls) => (outerGuards) => {
+			const [f, ...r] = ls
+			return combine([f(outerGuards), ...r.map((fn) => fn(outerGuards))])
+		})
 	)
 }
 
@@ -1808,7 +2121,7 @@ export const updateProgram = <N extends string, P extends ParamSpecs>(
 			],
 			lowering.kind === "lowers" && armsLowered.length === arms.length
 				? lowers((l) => {
-						const lowered = lowering.lower(l)
+						const lowered = lowering.lower(l)([])
 						const [first, ...rest] = lowered.strata
 						const stratumOf = (s: LoweredStratum): D.Stratum => ({
 							lets: s.lets,

@@ -41,6 +41,7 @@ import {
 	type FieldType,
 	hasLiteral,
 	type Heading,
+	givenKind,
 	givenTerm,
 	here,
 	isTerm,
@@ -162,10 +163,22 @@ type AllReadIds<M> = { [K in keyof M]: MayRead<M[K]> }[keyof M]
 /** An aggregation (γ) over a rule's tuples, a projected attribute's value. */
 export interface Aggregate<T extends Ty, V extends string> extends Refused {
 	readonly ty: T
+	/** Its value over no tuple, where its head groups by no term: a count's and a sum's zero, or none (then no tuple). */
+	readonly overNone: OverNone
 	readonly vars: ReadonlyArray<VarRef<V>>
 	readonly fields: ReadonlyArray<Field<Ty, string>>
 	readonly origins: ReadonlyArray<object>
 	readonly head: (l: Lower) => D.Head
+}
+
+/** Whether an aggregation of no grouping term yields a tuple over no tuple (the engine's Plan.Project groupNeedsRows). */
+export type OverNone = "valued" | "absent"
+
+const overNoneOf: Readonly<Record<D.AggregateFn, OverNone>> = {
+	sum: "valued",
+	mean: "absent",
+	min: "absent",
+	max: "absent"
 }
 
 /** A projected attribute's value: a term of any type a result holds (a caller pattern is never projected), or an aggregate. */
@@ -176,9 +189,11 @@ export type HeadShape = Readonly<Record<string, HeadValue>>
 const aggregateOf = (
 	ty: Ty,
 	operands: ReadonlyArray<Expr<Ty, string>>,
+	overNone: OverNone,
 	head: (l: Lower) => D.Head
 ): Aggregate<Ty, string> => ({
 	ty,
+	overNone,
 	head,
 	vars: operands.flatMap((o) => o.vars),
 	origins: operands.flatMap((o) => o.origins),
@@ -188,7 +203,7 @@ const aggregateOf = (
 
 /** The aggregate `fn` of `arg`, of tag `ty`. */
 const applied = (fn: D.AggregateFn, ty: Ty, arg: Expr<Ty, string>): Aggregate<Ty, string> =>
-	aggregateOf(ty, [arg], (l) => ({ kind: "aggregate", fn, arg: arg.expr(l) }))
+	aggregateOf(ty, [arg], overNoneOf[fn], (l) => ({ kind: "aggregate", fn, arg: arg.expr(l) }))
 
 /** A tag's base: a refinement's base, any other tag itself (a sum or a mean is of its argument's base values). */
 const baseOf = (ty: Ty): Ty => (ty[0] === "refinement" ? ty[2] : ty)
@@ -212,7 +227,9 @@ type HeadVars<H> = {
 	[K in keyof H]: H[K] extends { readonly vars: ReadonlyArray<VarRef<infer V>> } ? V : never
 }[keyof H]
 
-type CheckBound<Read extends string, Bound extends string> = [Exclude<Read, Bound>] extends [never]
+export type CheckBound<Read extends string, Bound extends string> = [Exclude<Read, Bound>] extends [
+	never
+]
 	? unknown
 	: { readonly "unbound variable": Exclude<Read, Bound> }
 
@@ -228,7 +245,9 @@ export interface Projected<Tags> extends Refused {
 	readonly tags: Tags
 	/** The projection as written: each attribute's value, a term (a variable among them) or an aggregation. */
 	readonly head: HeadShape
+	readonly span: SourceSpan
 	readonly rule: Lowering<D.Rule>
+	readonly ruleAt: Lowering<(atomOffset: number) => D.Rule>
 }
 
 /** A projection's heading as a source of its tuples reads it: each attribute a field type of its tag. */
@@ -507,6 +526,45 @@ export interface Joins<N extends string> {
 	) => Expr<Bool, ReadsOf<S> | AllReadIds<M>>
 }
 
+/**
+ * A transition guard's Datalog clause under construction over the layer whose relations `N` names: atoms and
+ * selections (no projection, no aggregation). `B` are the variable ids its atoms bind; `R` are the ids it reads;
+ * `Has` is whether at least one atom or selection has been stated.
+ */
+export interface GuardRule<
+	N extends string,
+	B extends string,
+	R extends string,
+	Has extends boolean = boolean
+>
+	extends Builtins, Joins<N> {
+	/** Logical variables over sources, by alias: `const { s } = r.vars({ s: Standing })`, then `s.active`. */
+	readonly vars: <const M extends Readonly<Record<string, Source<N, Heading, string>>>>(
+		sources: M & TypedSources<M>
+	) => VarsOf<M>
+	/** An atom: `source`, its named attributes bound to terms. */
+	readonly atom: <S extends Source<N, Heading, string>, const M extends object>(
+		source: S & Known<S>,
+		bindings: M & BindingMap<HeadingOf<S>, M>
+	) => GuardRule<N, B | BoundIds<M>, R | ReadsOf<S> | ReadIds<M>, true>
+	/** A conjunct of the guard's selection (σ). */
+	readonly select: <V extends string>(predicate: Expr<Bool, V>) => GuardRule<N, B, R | V, true>
+	/** Type witness holding the bound/read variable sets and non-emptiness with exact variance. */
+	readonly guardBounds: (bound: B) => ReadonlyArray<readonly [R, Has]>
+}
+
+/** A guard's lowered atoms and selection conjuncts at a given starting atom index. */
+export interface GuardParts {
+	readonly atoms: ReadonlyArray<D.Atom>
+	readonly selection: ReadonlyArray<D.Expr>
+}
+
+/** A compiled transition guard: its refusals, atom count, and lowering at any starting atom index. */
+export interface CompiledGuard extends Refused {
+	readonly atomCount: number
+	readonly lowering: Lowering<(atomOffset: number) => GuardParts>
+}
+
 interface AtomState {
 	readonly span: SourceSpan
 	readonly source: Source<string, Heading, string>
@@ -623,19 +681,14 @@ const isAggregate = (v: unknown): v is Aggregate<Ty, string> =>
 	Array.isArray(Reflect.get(v, "vars")) &&
 	Array.isArray(Reflect.get(v, "refusals"))
 
-/** A rule's body as the builder collects it, then checked and lowered once (`project`). */
-export const ruleOf = <N extends string>(
-	scope: RuleScope,
-	span: SourceSpan,
-	/** The origins its reads may name: its program's parameters and the parents it is nested in. */
-	allowed: ReadonlyArray<object>
-): { readonly rule: Rule<N, never, never>; readonly joins: Joins<N> } => {
+/** Shared atom, variable, selection and site-resolution state of a Datalog rule or transition guard. */
+const clauseOf = (scope: RuleScope, allowed: ReadonlyArray<object>) => {
 	const atoms: Array<AtomState> = []
 	const selection: Array<{ readonly span: SourceSpan; readonly predicate: Expr<Bool, string> }> = []
 	const refusals: Array<Refusal> = []
 	const declared = new Set<string>()
-	/** Each variable's defining site, filled by `project`. */
 	const sites = new Map<string, { readonly atom: number; readonly attribute: string }>()
+	let activeOffset = 0
 
 	const varsOf = <H extends Heading, A extends string>(
 		source: Source<string, H, string>,
@@ -672,7 +725,7 @@ export const ruleOf = <N extends string>(
 						const site = sites.get(id)
 						return site === undefined
 							? { kind: "outer", attribute: id }
-							: { kind: "attribute", atom: site.atom, attribute: site.attribute }
+							: { kind: "attribute", atom: site.atom + activeOffset, attribute: site.attribute }
 					}
 				}
 				return [column, v]
@@ -681,42 +734,29 @@ export const ruleOf = <N extends string>(
 		return recordAs(made)
 	}
 
-	const rule: Rule<N, never, never> = builder()
-
-	function builder<B extends string, R extends string>(): Rule<N, B, R> {
-		return {
-			...builtins,
-			vars: (sources) =>
-				recordAs(Object.fromEntries(Object.entries(sources).map(([a, s]) => [a, varsOf(s, a)]))),
-			atom: (source, bindings) => {
-				const at = here()
-				if (!isSource(source)) {
-					appendAll(refusals, [strayRefusal(source, at, "an atom's source")])
-					return builder()
-				}
-				const b = bindingsOf(source.heading, bindings, at)
-				appendAll(refusals, [...source.refusals, ...b.refusals])
-				atoms.push({ span: at, source, bindings: b.bindings })
-				return builder()
-			},
-			select: (predicate) => {
-				selection.push({ span: here(), predicate })
-				return builder()
-			},
-			count: () =>
-				aggregateAs(aggregateOf(["prim", "natural"], [], () => ({ kind: "countNatural" }))),
-			sum: (arg) => aggregateAs(applied("sum", sumTy(baseOf(arg.ty)), arg)),
-			mean: (arg) => aggregateAs(applied("mean", meanTy(baseOf(arg.ty)), arg)),
-			min: (arg) => aggregateAs(applied("min", arg.ty, arg)),
-			max: (arg) => aggregateAs(applied("max", arg.ty, arg)),
-			project: (head) => projectOf(head)
+	const addAtom = (
+		source: Source<string, Heading, string>,
+		bindings: object,
+		at: SourceSpan
+	): void => {
+		if (!isSource(source)) {
+			appendAll(refusals, [strayRefusal(source, at, "an atom's source")])
+			return
 		}
+		const b = bindingsOf(source.heading, bindings, at)
+		appendAll(refusals, [...source.refusals, ...b.refusals])
+		atoms.push({ span: at, source, bindings: b.bindings })
 	}
 
-	const projectOf = <H extends HeadShape>(given: H): Projected<TagsOf<H>> => {
-		const at = here()
-		const head = headGiven(given, at)
-		/** Defining sites: each variable of this rule at its first atom binding, in atom order. */
+	const addSelect = (predicate: Expr<Bool, string>, at: SourceSpan): void => {
+		selection.push({ span: at, predicate })
+	}
+
+	const resolve = (
+		at: SourceSpan,
+		extraReads: ReadonlyArray<Expr<Ty, string> | Aggregate<Ty, string>>,
+		what: string
+	) => {
 		const equalities: Array<{
 			readonly span: SourceSpan
 			readonly atom: number
@@ -732,7 +772,6 @@ export const ruleOf = <N extends string>(
 				return true
 			})
 		)
-		/** A binding to a variable defined at this atom or after it is a selection equality, not an atom binding. */
 		const bindingsAt = kept.map((bs, i) =>
 			bs.filter(([attribute, t]) => {
 				const later = t.vars.some((v) => (sites.get(v.id)?.atom ?? -1) >= i)
@@ -745,17 +784,16 @@ export const ruleOf = <N extends string>(
 		const reads: ReadonlyArray<Expr<Ty, string> | Aggregate<Ty, string>> = [
 			...atoms.flatMap((a) => [...a.bindings.map(([, t]) => t), ...a.source.reads]),
 			...selection.map((s) => s.predicate),
-			...Object.values(head)
+			...extraReads
 		]
-		const entries = nonEmptyOf(Object.entries(head))
 		appendAll(refusals, [
 			...reads.flatMap((r) => r.refusals),
-			...foreignOrigins([...reads, ...atoms.map((a) => a.source)], allowed, at, "a rule"),
+			...foreignOrigins([...reads, ...atoms.map((a) => a.source)], allowed, at, what),
 			...reads.flatMap((r) =>
 				r.fields.map((f) => ({
 					code: "GZ0103",
 					span: at,
-					message: `a rule reads ${f.attribute} of a relation's row: bind it to a variable by an atom`
+					message: `${what} reads ${f.attribute} of a relation's row: bind it to a variable by an atom`
 				}))
 			),
 			...reads.flatMap((r) =>
@@ -772,71 +810,224 @@ export const ruleOf = <N extends string>(
 									}
 								]
 				)
+			)
+		])
+		const withOffset = <T>(offset: number, run: () => T): T => {
+			activeOffset = offset
+			const result = run()
+			activeOffset = 0
+			return result
+		}
+		const buildParts = (l: Lower, atomOffset: number): GuardParts => ({
+			atoms: atoms.map((a, i) =>
+				l.spanned(
+					{
+						source: a.source.source(l),
+						bindings: (bindingsAt[i] ?? []).map(([attribute, t]) => ({
+							attribute,
+							value: t.expr(l)
+						}))
+					},
+					a.span
+				)
 			),
-			...refusedWhen(
+			selection: [
+				...equalities.map((e) =>
+					l.spanned(
+						{
+							kind: "compare" as const,
+							op: "eq" as const,
+							left: {
+								kind: "attribute" as const,
+								atom: e.atom + atomOffset,
+								attribute: e.attribute
+							},
+							right: e.value.expr(l)
+						},
+						e.span
+					)
+				),
+				...selection.map((s) => l.spanned(s.predicate.expr(l), s.span))
+			]
+		})
+		return { withOffset, buildParts }
+	}
+
+	return { atoms, selection, refusals, varsOf, addAtom, addSelect, resolve }
+}
+
+/** A rule's body as the builder collects it, then checked and lowered once (`project`). */
+export const ruleOf = <N extends string>(
+	scope: RuleScope,
+	span: SourceSpan,
+	/** The origins its reads may name: its program's parameters and the parents it is nested in. */
+	allowed: ReadonlyArray<object>
+): { readonly rule: Rule<N, never, never>; readonly joins: Joins<N> } => {
+	const clause = clauseOf(scope, allowed)
+	const rule: Rule<N, never, never> = builder()
+
+	function builder<B extends string, R extends string>(): Rule<N, B, R> {
+		return {
+			...builtins,
+			vars: (sources) =>
+				recordAs(
+					Object.fromEntries(Object.entries(sources).map(([a, s]) => [a, clause.varsOf(s, a)]))
+				),
+			atom: (source, bindings) => {
+				clause.addAtom(source, bindings, here())
+				return builder()
+			},
+			select: (predicate) => {
+				clause.addSelect(predicate, here())
+				return builder()
+			},
+			count: () =>
+				aggregateAs(
+					aggregateOf(["prim", "natural"], [], "valued", () => ({ kind: "countNatural" }))
+				),
+			sum: (arg) => aggregateAs(applied("sum", sumTy(baseOf(arg.ty)), arg)),
+			mean: (arg) => aggregateAs(applied("mean", meanTy(baseOf(arg.ty)), arg)),
+			min: (arg) => aggregateAs(applied("min", arg.ty, arg)),
+			max: (arg) => aggregateAs(applied("max", arg.ty, arg)),
+			project: (head) => projectOf(head)
+		}
+	}
+
+	const projectOf = <H extends HeadShape>(given: H): Projected<TagsOf<H>> => {
+		const at = here()
+		const head = headGiven(given, at)
+		const resolved = clause.resolve(at, Object.values(head), "a rule")
+		const entries = nonEmptyOf(Object.entries(head))
+		appendAll(
+			clause.refusals,
+			refusedWhen(
 				entries.kind === "empty",
 				"GZ0101",
 				at,
 				"a rule's projection needs at least one attribute"
 			)
-		])
+		)
 		const tags = Object.fromEntries(Object.entries(head).map(([k, v]) => [k, v.ty]))
+		const ruleAt: Lowering<(atomOffset: number) => D.Rule> =
+			entries.kind === "empty" || clause.refusals.length > 0
+				? { kind: "refused" }
+				: loweringAt(entries.items)
 		return {
 			tags: recordAs(tags),
 			head,
-			refusals,
+			span,
+			refusals: clause.refusals,
 			rule:
-				entries.kind === "empty" || refusals.length > 0
-					? { kind: "refused" }
-					: loweringOf(entries.items)
+				ruleAt.kind === "lowers"
+					? { kind: "lowers", lower: (l) => ruleAt.lower(l)(0) }
+					: { kind: "refused" },
+			ruleAt
 		}
-		function loweringOf(items: D.NonEmpty<readonly [string, HeadValue]>): Lowering<D.Rule> {
+		function loweringAt(
+			items: D.NonEmpty<readonly [string, HeadValue]>
+		): Lowering<(atomOffset: number) => D.Rule> {
 			return {
 				kind: "lowers",
-				lower: (l) => {
-					const [first, ...rest] = items
-					const projected = ([name, v]: readonly [string, HeadValue]): D.Projected => ({
-						name,
-						head: "head" in v ? v.head(l) : { kind: "term", value: v.expr(l) }
+				lower: (l) => (atomOffset) =>
+					resolved.withOffset(atomOffset, () => {
+						const parts = resolved.buildParts(l, atomOffset)
+						const [first, ...rest] = items
+						const projected = ([name, v]: readonly [string, HeadValue]): D.Projected => ({
+							name,
+							head: "head" in v ? v.head(l) : { kind: "term", value: v.expr(l) }
+						})
+						return l.spanned(
+							{
+								atoms: parts.atoms,
+								selection: parts.selection,
+								projection: [projected(first), ...rest.map(projected)]
+							},
+							span
+						)
 					})
-					return l.spanned(
-						{
-							atoms: atoms.map((a, i) =>
-								l.spanned(
-									{
-										source: a.source.source(l),
-										bindings: (bindingsAt[i] ?? []).map(([attribute, t]) => ({
-											attribute,
-											value: t.expr(l)
-										}))
-									},
-									a.span
-								)
-							),
-							selection: [
-								...equalities.map((e) =>
-									l.spanned(
-										{
-											kind: "compare" as const,
-											op: "eq" as const,
-											left: { kind: "attribute" as const, atom: e.atom, attribute: e.attribute },
-											right: e.value.expr(l)
-										},
-										e.span
-									)
-								),
-								...selection.map((s) => l.spanned(s.predicate.expr(l), s.span))
-							],
-							projection: [projected(first), ...rest.map(projected)]
-						},
-						span
-					)
-				}
 			}
 		}
 	}
 
 	return { rule, joins: joinsOf<N>() }
+}
+
+/** A transition guard's clause as the builder collects it, then validated and lowered at any atom offset. */
+export const guardOf = <N extends string>(
+	scope: RuleScope,
+	allowed: ReadonlyArray<object>
+): {
+	readonly guard: GuardRule<N, never, never, false>
+	readonly finish: (returned: unknown, at: SourceSpan) => CompiledGuard
+} => {
+	const clause = clauseOf(scope, allowed)
+	const joins = joinsOf<N>()
+	const owned = new WeakSet<object>()
+	const guard: GuardRule<N, never, never, false> = builder()
+
+	function builder<B extends string, R extends string, Has extends boolean>(): GuardRule<
+		N,
+		B,
+		R,
+		Has
+	> {
+		const made: GuardRule<N, B, R, Has> = {
+			...builtins,
+			...joins,
+			vars: (sources) =>
+				recordAs(
+					Object.fromEntries(Object.entries(sources).map(([a, s]) => [a, clause.varsOf(s, a)]))
+				),
+			atom: (source, bindings) => {
+				clause.addAtom(source, bindings, here())
+				return builder()
+			},
+			select: (predicate) => {
+				clause.addSelect(predicate, here())
+				return builder()
+			},
+			guardBounds: () => []
+		}
+		owned.add(made)
+		return made
+	}
+
+	const finish = (returned: unknown, at: SourceSpan): CompiledGuard => {
+		if (typeof returned !== "object" || returned === null || !owned.has(returned)) {
+			appendAll(clause.refusals, [
+				{
+					code: "GZ0102",
+					span: at,
+					message: `a guard's body returns ${givenKind(returned)}, no guard: return r.atom(...) or r.select(...)`
+				}
+			])
+			return { atomCount: 0, refusals: clause.refusals, lowering: { kind: "refused" } }
+		}
+		const resolved = clause.resolve(at, [], "a guard")
+		appendAll(
+			clause.refusals,
+			refusedWhen(
+				clause.atoms.length === 0 && clause.selection.length === 0,
+				"GZ0101",
+				at,
+				"a guard needs at least one atom or selection"
+			)
+		)
+		return {
+			atomCount: clause.atoms.length,
+			refusals: clause.refusals,
+			lowering:
+				clause.refusals.length > 0
+					? { kind: "refused" }
+					: {
+							kind: "lowers",
+							lower: (l) => (atomOffset) =>
+								resolved.withOffset(atomOffset, () => resolved.buildParts(l, atomOffset))
+						}
+		}
+	}
+
+	return { guard, finish }
 }
 
 const joined = (

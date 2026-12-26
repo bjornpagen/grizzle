@@ -52,8 +52,10 @@ export const aShapedBoundQueryIsRead = property.exhaust(
 		kills: [
 			{
 				file: "packages/schema/src/rule.ts",
-				original: "\t\t\t\tif (!isSource(source)) {",
-				replacement: "\t\t\t\tif (true) {",
+				original:
+					"\tconst addAtom = (\n\t\tsource: Source<string, Heading, string>,\n\t\tbindings: object,\n\t\tat: SourceSpan\n\t): void => {\n\t\tif (!isSource(source)) {",
+				replacement:
+					"\tconst addAtom = (\n\t\tsource: Source<string, Heading, string>,\n\t\tbindings: object,\n\t\tat: SourceSpan\n\t): void => {\n\t\tif (true) {",
 				why: "A bound query is taken for no source: the rule over it is refused where it is read."
 			}
 		]

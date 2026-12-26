@@ -142,6 +142,8 @@ export type {
 	SnapshotReads,
 	SnapshotStart,
 	Transition,
+	Update,
+	GuardedChange,
 	CallerRow,
 	CallerRows,
 	TuplesOfEach,
@@ -164,6 +166,7 @@ export {
 } from "#schema/query.ts"
 export type {
 	AnyServed,
+	GuardBody,
 	RuleArms,
 	InductiveBody,
 	OverBody,
@@ -289,7 +292,7 @@ export type {
 	Valued,
 	Within
 } from "#schema/value.ts"
-export type { Var, Vars } from "#schema/rule.ts"
+export type { GuardRule, Var, Vars } from "#schema/rule.ts"
 
 /** A primitive type's tag. */
 export type Prim<K extends string> = readonly ["prim", K]
