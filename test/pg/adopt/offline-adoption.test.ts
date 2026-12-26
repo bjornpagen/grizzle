@@ -50,6 +50,7 @@ import {
 	dropOwnedRoles,
 	failed,
 	held,
+	holdClusterRoles,
 	inBracket,
 	installerOf,
 	linesText,
@@ -973,13 +974,17 @@ const crossesIntoNext = (source: Source) =>
 								scratch,
 								home
 							}
-							yield* dropRoles(clone.member, clone.name, root)
+							yield* holdClusterRoles(
+								clone.member,
+								source.name === "C4" ? ["v1:qti", root] : [root]
+							)
 							yield* Effect.addFinalizer(() =>
 								dropOwnedRoles(clone.member, [clone.name], {
 									prefixes: source.name === "C4" ? [prefix, "qti__"] : [prefix],
 									roots: [root]
 								})
 							)
+							yield* dropRoles(clone.member, clone.name, root)
 							for (const phase of phases) {
 								const observed = yield* phase.run(run)
 								if (observed.kind === "failed") {

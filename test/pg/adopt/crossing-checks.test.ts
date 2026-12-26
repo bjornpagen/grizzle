@@ -52,6 +52,7 @@ import {
 	crossingFiles,
 	dropNext,
 	dropOwnedRoles,
+	holdClusterRoles,
 	imageOf,
 	inBracket,
 	installerIn,
@@ -339,6 +340,7 @@ export const checksCrossedEqualsFresh = property.explore(factsGen, {
 					const fs = yield* FileSystem.FileSystem
 					const home = yield* Config.String("HOME").pipe(Effect.orDie)
 					const bundle = yield* bundleDir
+					yield* holdClusterRoles(a.member, [root])
 					yield* Effect.addFinalizer(() =>
 						dropOwnedRoles(a.member, [a.name, b.name], {
 							prefixes: [prefixOf(a.name), "checks__"],
@@ -443,6 +445,7 @@ export const checksMiscountRefused = property.exhaust(
 						const fs = yield* FileSystem.FileSystem
 						const home = yield* Config.String("HOME").pipe(Effect.orDie)
 						const bundle = yield* bundleDir
+						yield* holdClusterRoles(a.member, [root])
 						yield* Effect.addFinalizer(() =>
 							dropOwnedRoles(a.member, [a.name], {
 								prefixes: [prefixOf(a.name), "checks__"],
@@ -559,6 +562,7 @@ export const checksAnalyzePopulatesPgStatistic = property.exhaust(
 						const fs = yield* FileSystem.FileSystem
 						const home = yield* Config.String("HOME").pipe(Effect.orDie)
 						const bundle = yield* bundleDir
+						yield* holdClusterRoles(a.member, [root])
 						yield* Effect.addFinalizer(() =>
 							dropOwnedRoles(a.member, [a.name], {
 								prefixes: [prefixOf(a.name), "checks__"],
@@ -646,6 +650,7 @@ export const checksComputedDerivedLawRefused = property.exhaust(
 						const fs = yield* FileSystem.FileSystem
 						const home = yield* Config.String("HOME").pipe(Effect.orDie)
 						const bundle = yield* bundleDir
+						yield* holdClusterRoles(a.member, [root])
 						yield* Effect.addFinalizer(() =>
 							dropOwnedRoles(a.member, [a.name], {
 								prefixes: [prefixOf(a.name), "checks__"],
@@ -811,6 +816,7 @@ export const checksRetiredEnumSlotRefused = property.exhaust(
 						const fs = yield* FileSystem.FileSystem
 						const home = yield* Config.String("HOME").pipe(Effect.orDie)
 						const bundle = yield* bundleDir
+						yield* holdClusterRoles(a.member, [root])
 						yield* Effect.addFinalizer(() =>
 							dropOwnedRoles(a.member, [a.name], {
 								prefixes: [prefixOf(a.name), "checks__"],
@@ -927,6 +933,7 @@ export const checksFoundingTamperRefused = property.exhaust(
 						const fs = yield* FileSystem.FileSystem
 						const home = yield* Config.String("HOME").pipe(Effect.orDie)
 						const bundle = yield* bundleDir
+						yield* holdClusterRoles(a.member, [root])
 						yield* Effect.addFinalizer(() =>
 							dropOwnedRoles(a.member, [a.name], {
 								prefixes: [prefixOf(a.name), "checks__"],
@@ -1014,6 +1021,140 @@ export const checksFoundingTamperRefused = property.exhaust(
 			name: "F27: 02-verify.sql verifies every carried write-once FoundSeed table holds exactly the carried keys"
 		},
 		box: "next-checks with Subject under write-once lock group SubjectUnit, founding table tampered between 01-cross.sql and 02-verify.sql on PostgreSQL 19",
+		kept: [],
+		kills: []
+	}
+)
+
+/**
+ * Two concurrent C4 checks v1 installations and Next crossings on one PostgreSQL 19 cluster member neither race on
+ * `pg_authid_rolname_index` (`23505`) nor collide on existing cluster-wide roles (`42710`): each v1 installation holds
+ * its own database-prefixed role space, and Next's shared root roles are serialized across concurrent cases on the same
+ * cluster member.
+ */
+export const concurrentChecksInstallsDoNotCollideOnClusterRoles = property.exhaust(
+	finite((s) =>
+		s.draw(
+			element([
+				"two concurrent checks v1 installs and crossings on one PostgreSQL 19 cluster member"
+			] as const)
+		)
+	),
+	{
+		needs: { first: Database.fresh(empty), second: Database.fresh(empty), checkout: Checkout.dir },
+		situations: [],
+		check:
+			({ first, second, checkout }) =>
+			() =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						const checkoutRoot = yield* checkout
+						const dbA = yield* first
+						const dbB = yield* second
+						const fs = yield* FileSystem.FileSystem
+						const home = yield* Config.String("HOME").pipe(Effect.orDie)
+						const bundle = yield* bundleDir
+						assert.equal(
+							dbA.member.name,
+							dbB.member.name,
+							"both databases live on the same PostgreSQL cluster member"
+						)
+						const runOne = (target: typeof dbA, tag: string) =>
+							Effect.scoped(
+								Effect.gen(function* () {
+									yield* Effect.addFinalizer(() =>
+										dropOwnedRoles(target.member, [target.name], {
+											prefixes: [prefixOf(target.name)],
+											roots: []
+										})
+									)
+									const scratch = yield* Effect.orDie(
+										fs.makeTempDirectoryScoped({ prefix: `grizzle-checks-conc-v1-${tag}-` })
+									)
+									const v1: V1 = {
+										member: target.member,
+										database: target.name,
+										scratch,
+										home,
+										bundle
+									}
+									yield* installV1Holding(v1, miscounted)
+									const v1Roles = yield* rows(
+										target.member,
+										target.name,
+										`SELECT rolname FROM pg_catalog.pg_roles WHERE rolname LIKE '${prefixOf(target.name)}\\_\\_checks\\_\\_%' ORDER BY rolname`
+									)
+									const unprefixed = yield* rows(
+										target.member,
+										target.name,
+										`SELECT rolname FROM pg_catalog.pg_roles WHERE rolname LIKE 'checks\\_\\_%' ORDER BY rolname`
+									)
+									const crossedPulls = yield* Effect.scoped(
+										Effect.gen(function* () {
+											yield* holdClusterRoles(target.member, [root])
+											yield* Effect.addFinalizer(() =>
+												dropOwnedRoles(target.member, [target.name], {
+													prefixes: [],
+													roots: [root]
+												})
+											)
+											yield* dropRoles(target.member, target.name, root)
+											const installer = installerOf(target.name)
+											yield* makeInstaller(target.member, target.name, installer)
+											const run: NextRun = {
+												checkout: checkoutRoot,
+												project: yield* Effect.orDie(
+													fs.makeTempDirectoryScoped({
+														prefix: `grizzle-checks-conc-next-${tag}-`
+													})
+												),
+												member: target.member,
+												database: target.name,
+												installer
+											}
+											yield* installNext(run, nextFixture)
+											yield* nextHeld(run, crossArgv(v1))
+											yield* nextHeld(run, migrate)
+											const pulls = yield* rows(
+												target.member,
+												target.name,
+												`SELECT count(*) FROM "${stored}"."Pull"`
+											)
+											yield* dropNext(target.member, target.name, root, installer)
+											return pulls
+										})
+									)
+									return { v1Roles, unprefixed, crossedPulls }
+								})
+							)
+						const [resA, resB] = yield* Effect.all([runOne(dbA, "a"), runOne(dbB, "b")], {
+							concurrency: "unbounded"
+						})
+						assert.deepEqual(resA.crossedPulls, ["1"], "first concurrent crossing carries Pull")
+						assert.deepEqual(resB.crossedPulls, ["1"], "second concurrent crossing carries Pull")
+						assert.deepEqual(
+							resA.unprefixed,
+							[],
+							"first v1 checks install creates no unprefixed checks__* role"
+						)
+						assert.deepEqual(
+							resB.unprefixed,
+							[],
+							"second v1 checks install creates no unprefixed checks__* role"
+						)
+						assert.ok(
+							resA.v1Roles.length === 4 &&
+								resB.v1Roles.length === 4 &&
+								Arr.every(resA.v1Roles, (r) => !Arr.contains(resB.v1Roles, r)),
+							`each concurrent v1 checks install holds its own 4 prefixed roles: A=${Arr.join(resA.v1Roles, ",")}; B=${Arr.join(resB.v1Roles, ",")}`
+						)
+					})
+				),
+		oracle: {
+			kind: "specification",
+			name: "concurrent v1 checks installs and Next crossings on one cluster member create disjoint v1 roles and serialize shared Next cluster roles without 23505 or 42710"
+		},
+		box: "two concurrent C4 checks v1 installs and Next crossings on one PostgreSQL 19 cluster member",
 		kept: [],
 		kills: []
 	}

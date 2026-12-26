@@ -17,6 +17,7 @@ import {
 	type Codes,
 	jsonFile,
 	pinDir,
+	prefixOf,
 	ranText,
 	unsummed,
 	v1Codes
@@ -74,6 +75,7 @@ export const installV1 = (v: V1): Effect.Effect<Codes, never, Services> =>
 				key: v1Key,
 				member: v.member,
 				database: v.database,
+				roleSpace: { kind: "prefixed", prefix: prefixOf(v.database) },
 				former: { kind: "unstated" }
 			},
 			"migrate"

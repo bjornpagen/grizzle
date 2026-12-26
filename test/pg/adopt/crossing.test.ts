@@ -26,6 +26,7 @@ import {
 	dropNext,
 	dropOwnedRoles,
 	exec,
+	holdClusterRoles,
 	imageOf,
 	installerIn,
 	installerOf,
@@ -287,6 +288,7 @@ export const crossedEqualsFresh = property.explore(mediaGen, {
 						fs.makeTempDirectoryScoped({ directory: `${t1Dir}/test`, prefix: ".fuzz-" })
 					)
 					yield* Effect.orDie(fs.writeFileString(`${workspace}/v1.mjs`, t1Driver))
+					yield* holdClusterRoles(a.member, [root])
 					yield* Effect.addFinalizer(() =>
 						dropOwnedRoles(a.member, [a.name, b.name], {
 							prefixes: [prefixOf(a.name)],

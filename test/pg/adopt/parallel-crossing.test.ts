@@ -32,6 +32,7 @@ import { executeParallelCrossingPhases, parallelCrossingHeader } from "#cli/para
 import {
 	dropNext,
 	dropOwnedRoles,
+	holdClusterRoles,
 	installerOf,
 	installerPassword,
 	installNext,
@@ -506,6 +507,7 @@ export const twoTxLifecycleRefusesPhase0ViolationsAndInterruptedCrossingReuse = 
 						const fs = yield* FileSystem.FileSystem
 						const installer = installerOf(a.name)
 						const v1Role = `${prefixOf(a.name)}_v1_writer`
+						yield* holdClusterRoles(a.member, [root])
 						yield* Effect.addFinalizer(() =>
 							dropOwnedRoles(a.member, [a.name], {
 								prefixes: [prefixOf(a.name)],

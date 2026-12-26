@@ -45,6 +45,7 @@ import {
 	crossingFiles,
 	dropNext,
 	dropOwnedRoles,
+	holdClusterRoles,
 	inBracket,
 	installerIn,
 	installerOf,
@@ -595,6 +596,7 @@ export const checksCatalogParityAfterParallelCrossing = property.exhaust(
 						const fs = yield* FileSystem.FileSystem
 						const home = yield* Config.String("HOME").pipe(Effect.orDie)
 						const bundle = yield* bundleDir
+						yield* holdClusterRoles(a.member, [root])
 						yield* Effect.addFinalizer(() =>
 							dropOwnedRoles(a.member, [a.name, b.name], {
 								prefixes: [prefixOf(a.name), "checks__"],
@@ -776,6 +778,7 @@ export const historyClockCatalogParityAfterParallelCrossing = property.exhaust(
 						const b = yield* fresh
 						const fs = yield* FileSystem.FileSystem
 						const home = yield* Config.String("HOME").pipe(Effect.orDie)
+						yield* holdClusterRoles(a.member, ["v1:qti", historyRoot])
 						yield* Effect.addFinalizer(() =>
 							dropOwnedRoles(a.member, [a.name, b.name], {
 								prefixes: [prefixOf(a.name), "qti__"],
@@ -1009,6 +1012,7 @@ export const hashAggregateVerificationCatchesAllCorruptionClasses = property.exh
 						const fs = yield* FileSystem.FileSystem
 						const home = yield* Config.String("HOME").pipe(Effect.orDie)
 						const bundle = yield* bundleDir
+						yield* holdClusterRoles(a.member, [root])
 						yield* Effect.addFinalizer(() =>
 							dropOwnedRoles(a.member, [a.name], {
 								prefixes: [prefixOf(a.name), "checks__"],
@@ -1411,6 +1415,7 @@ export const parallelCrossingMeetsThroughputBudgetAndByteParity = property.exhau
 						const fs = yield* FileSystem.FileSystem
 						const home = yield* Config.String("HOME").pipe(Effect.orDie)
 						const bundle = yield* bundleDir
+						yield* holdClusterRoles(a.member, [root])
 						yield* Effect.addFinalizer(() =>
 							dropOwnedRoles(a.member, [a.name], {
 								prefixes: [prefixOf(a.name), "checks__"],

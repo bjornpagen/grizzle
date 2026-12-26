@@ -26,6 +26,7 @@ import { Array as Arr, Config, Effect, FileSystem, String as Str } from "effect"
 import {
 	codeOf,
 	dropOwnedRoles,
+	holdClusterRoles,
 	jsonFile,
 	migrate,
 	nextCodes,
@@ -101,6 +102,7 @@ export const aCarriedStampPrecedesEveryLaterWrite = property.exhaust(
 						const a = yield* db
 						const fs = yield* FileSystem.FileSystem
 						const home = yield* Config.String("HOME").pipe(Effect.orDie)
+						yield* holdClusterRoles(a.member, ["v1:qti", historyRoot])
 						yield* Effect.addFinalizer(() =>
 							dropOwnedRoles(a.member, [a.name], {
 								prefixes: [prefixOf(a.name), "qti__"],

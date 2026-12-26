@@ -61,6 +61,7 @@ import {
 	crossingFiles,
 	dropNext,
 	dropOwnedRoles,
+	holdClusterRoles,
 	inBracket,
 	installerOf,
 	installNext,
@@ -819,6 +820,7 @@ export const theCrossingCostsItsBound = property.exhaust(
 						const fs = yield* FileSystem.FileSystem
 						const home = yield* Config.String("HOME").pipe(Effect.orDie)
 						const bundle = yield* bundleDir
+						yield* holdClusterRoles(a.member, [root])
 						yield* Effect.addFinalizer(() =>
 							dropOwnedRoles(a.member, [a.name], {
 								prefixes: [prefixOf(a.name), "checks__"],
@@ -903,6 +905,7 @@ export const theClockSeedCostsItsBound = property.exhaust(
 						const a = yield* db
 						const fs = yield* FileSystem.FileSystem
 						const home = yield* Config.String("HOME").pipe(Effect.orDie)
+						yield* holdClusterRoles(a.member, ["v1:qti", historyRoot])
 						yield* Effect.addFinalizer(() =>
 							dropOwnedRoles(a.member, [a.name], {
 								prefixes: [prefixOf(a.name), "qti__"],

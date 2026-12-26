@@ -133,13 +133,13 @@ console.log(JSON.stringify(report))
 
 /**
  * C4's deployment entry points (grizzle 644629db, @bjornpagen/grizzle/deploy: migrate and drift) over a migrations
- * directory and the installation `key` it holds, every import resolved in the built pin: stems role space, and the
- * former role space a crossing's roles stand under (StatedFormerSpace: `unstated`, or `prefixed` and its prefix), as QTI-service's runbook migrates
- * production.
+ * directory and the installation `key` it holds, every import resolved in the built pin: the target role space
+ * (`stems`, or `prefixed` and its prefix), and the former role space a crossing's roles stand under
+ * (StatedFormerSpace: `unstated`, or `prefixed` and its prefix), as QTI-service's runbook migrates production.
  */
 export const c4Driver = `import { createRequire } from "node:module"
 import { pathToFileURL } from "node:url"
-const [pin, command, migrations, key, socket, port, database, role, password, formerKind, formerPrefix] = process.argv.slice(2)
+const [pin, command, migrations, key, socket, port, database, role, password, spaceKind, spacePrefix, formerKind, formerPrefix] = process.argv.slice(2)
 const from = createRequire(pin + "/package.json")
 const load = (spec) => import(pathToFileURL(from.resolve(spec)).href)
 const [{ Effect, Redacted }, NodeServices, pgModule, d] = await Promise.all([
@@ -147,11 +147,12 @@ const [{ Effect, Redacted }, NodeServices, pgModule, d] = await Promise.all([
 ])
 const pg = pgModule.default ?? pgModule
 const signIn = () => Effect.succeed({ kind: "password", password: Redacted.make(password) })
+const roleSpace = spaceKind === "prefixed" ? { kind: "prefixed", prefix: spacePrefix } : { kind: "stems" }
 const connection = Effect.succeed({
 	driver: pg,
 	transport: { kind: "unixSocket", directory: socket, port: Number(port) },
 	database,
-	roleSpace: { kind: "stems" },
+	roleSpace,
 	role,
 	signIn
 })
@@ -165,12 +166,21 @@ const exit = await Effect.runPromiseExit(run().pipe(Effect.scoped, Effect.provid
 if (exit._tag === "Success") { console.log(JSON.stringify(exit.value)) } else { console.error(String(exit.cause)); process.exit(1) }
 `
 
+/** The target role space as c4Driver reads it: unprefixed stems, or a per-database prefix. */
+type C4RoleSpace =
+	| { readonly kind: "stems" }
+	| { readonly kind: "prefixed"; readonly prefix: string }
+
+/** The target role space as two fixed positional driver arguments. */
+const roleSpaceArgs = (space: C4RoleSpace): readonly [string, string] =>
+	space.kind === "stems" ? ["stems", ""] : ["prefixed", space.prefix]
+
 /** A former role space as c4Driver reads it: none stated, or v1's T1 roles under `prefix`. */
 type Former = { readonly kind: "unstated" } | { readonly kind: "prefixed"; readonly prefix: string }
 
-/** The former space as the driver's last arguments. */
-const formerArgs = (former: Former): ReadonlyArray<string> =>
-	former.kind === "unstated" ? ["unstated"] : ["prefixed", former.prefix]
+/** The former space as two fixed positional driver arguments. */
+const formerArgs = (former: Former): readonly [string, string] =>
+	former.kind === "unstated" ? ["unstated", ""] : ["prefixed", former.prefix]
 
 /** One C4 deployment run: the driver written into `scratch`, the built pin, the migrations directory and its key. */
 interface C4Run {
@@ -180,6 +190,7 @@ interface C4Run {
 	readonly key: string
 	readonly member: PgMember
 	readonly database: string
+	readonly roleSpace: C4RoleSpace
 	readonly former: Former
 }
 
@@ -199,6 +210,7 @@ export const c4 = (r: C4Run, command: "migrate" | "drift") =>
 			r.database,
 			r.member.owner,
 			Redacted.value(r.member.password),
+			...roleSpaceArgs(r.roleSpace),
 			...formerArgs(r.former)
 		],
 		{}
@@ -257,6 +269,7 @@ export const c4QtiRun = (q: QtiV1): C4Run => ({
 	key: "qti",
 	member: q.member,
 	database: q.database,
+	roleSpace: { kind: "stems" },
 	former: { kind: "prefixed", prefix: q.prefix }
 })
 
@@ -624,6 +637,35 @@ interface OwnedRoles {
 const matchesOwned = (scope: OwnedRoles, role: string): boolean =>
 	Arr.some(scope.prefixes, (p) => Str.startsWith(p)(role)) ||
 	Arr.some(scope.roots, (r) => Str.includes(r)(role))
+
+/**
+ * Holds cluster-wide session advisory locks on `member`'s `postgres` database for `scopes` in ascending order for the
+ * lifetime of the caller's scope. Acquired before a case registers its `dropOwnedRoles` finalizer so LIFO cleanup drops
+ * every cluster-wide role before releasing the lock, serializing concurrent workers sharing a cluster member without
+ * racing on `pg_authid_rolname_index` (`23505`) or duplicate role creation (`42710`).
+ */
+export const holdClusterRoles = (member: PgMember, scopes: ReadonlyArray<string>) =>
+	Effect.gen(function* () {
+		const client = yield* Effect.acquireRelease(
+			Effect.promise(() => {
+				const c = new Pg.Client({
+					host: member.socket,
+					port: member.port,
+					user: bootstrapSuperuser(),
+					database: "postgres"
+				})
+				return c.connect().then(() => c)
+			}),
+			(c) => Effect.promise(() => c.end())
+		)
+		for (const scope of Arr.dedupe(Arr.sort(scopes, Str.Order))) {
+			yield* Effect.promise(() =>
+				client.query("SELECT pg_catalog.pg_advisory_lock(pg_catalog.hashtextextended($1, 0))", [
+					`grizzle:adopt:roles:${scope}`
+				])
+			)
+		}
+	})
 
 /**
  * Drops the cluster-wide roles owned by this case's `scope` that hold no dependencies outside `databases`.
