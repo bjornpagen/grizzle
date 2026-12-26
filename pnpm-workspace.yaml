@@ -33,7 +33,7 @@ catalog:
   # Held exact, as the toolchain holds it, @effect/platform-node and @effect/vitest with it.
   effect: 4.2.2
   eslint-plugin-better-tailwindcss: ">=4.12.0"
-  fallow: ">=4.0.0"
+  fallow: ">=4.0.1"
   jsonc-parser: ">=3.3.1"
   oxfmt: ">=0.84.0"
   # Held exact, as the toolchain holds it.
