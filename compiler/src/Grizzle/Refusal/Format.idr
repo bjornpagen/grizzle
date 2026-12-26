@@ -997,8 +997,8 @@ unimplementedDoc (DenSequenceBinding k f) =
     <+> " bound by other than a whole sequence of its spawning site, or a sequence bound to a field that is not one"
 unimplementedDoc (DenInputTaggedField k f) =
   "den kind " <+> Quote (QName k.text) <+> "'s input tagged field " <+> Quote (QName f.text)
-unimplementedDoc (DenCommitStrata k u) =
-  "den kind " <+> Quote (QName k.text) <+> "'s commit through " <+> Quote (QName u.text) <+> ", a program of strata or lets"
+unimplementedDoc (DenCommitLets k u) =
+  "den kind " <+> Quote (QName k.text) <+> "'s commit through " <+> Quote (QName u.text) <+> ", a program of lets"
 unimplementedDoc (DenCommitConflictTypedFail k u a) =
   "den kind " <+> Quote (QName k.text) <+> "'s commit through " <+> Quote (QName u.text) <+> " mapping expected conflict arm " <+> Quote (QName a.text) <+> " to failed on a kind with a typed failure"
 unimplementedDoc (DenCommitChangeReadsNoParameter k u r q) =

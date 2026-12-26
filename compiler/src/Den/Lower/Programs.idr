@@ -545,7 +545,7 @@ commitProgram at ns cl f app inputs end output ix arms =
   gatherAll armParamsOf arms `andThen` \armPss =>
   let armPs = concat armPss
       outFields = lookupElim [] (.fields) output
-      (mode, appParams, appChanges, appReads, appExpected, appConflicts) = through
+      (mode, appParams, appEarlier, appChanges, appReads, appExpected, appConflicts) = through
       edges = case end of
         Commits => kindEdges f ix
         Fails => []
@@ -572,11 +572,13 @@ commitProgram at ns cl f app inputs end output ix arms =
                     (MkAttribute (colName ColPrior) natural :: neToList q.elements)))) seqs
       baseParams = paramsOf ByHolder ++ map (\fd => MkParam fd.name (ParamScalar fd.type)) outFields
                      ++ map (\(_, fd, q) => MkParam q (ParamScalar fd.type)) armPs ++ seqParams
+      -- the program's strata: the app's before its last, each guarded, then den's own facts with the app's last
+      final = MkStratumDesc primLets (MkNonEmpty c (cs ++ appChanges))
       -- a commit through a load is a load (its relations staged by COPY), which reads nothing back: its end is read after
       -- it by the flow's Ended query
       primary = MkUpdateProgram name mode
         (baseParams ++ appParams)
-        (one (MkStratumDesc primLets (MkNonEmpty c (cs ++ appChanges))))
+        (case appEarlier of { [] => one final; (s :: ss) => MkNonEmpty s (ss ++ [final]) })
         (case mode of { ModeCall => holderBacks ns ++ appReads; ModeLoad => [] })
         appExpected [] []
       primaryArms = case appExpected of
@@ -676,18 +678,26 @@ commitProgram at ns cl f app inputs end output ix arms =
           Missing => Done e
         leaf e = Done e
 
+    -- A program's strata as those before its last, and its last.
+    lastOf : StratumDesc -> List StratumDesc -> (List StratumDesc, StratumDesc)
+    lastOf s [] = ([], s)
+    lastOf s (t :: ts) = let (before, l) = lastOf t ts in (s :: before, l)
+
     -- What a kind's done end writes beside den's facts, through the app's update program of the flow's writer in the
-    -- same call: that program's parameters, changes, read-backs and expected conflicts, joined to the end's (Commits
-    -- only: a failure writes nothing of the app's), with every expected conflict arm of the program mapped in
-    -- `conflicts` and no stray arm mapped.
-    unlowered : Outcome (ProgramMode, List ParamDesc, List ChangeDesc, List ReadBackDesc, List ExpectedDesc, List CommitConflict)
+    -- same call: that program's parameters, its strata before the last, its last stratum's changes (den's own facts
+    -- are written with them, after every earlier stratum has read the attempt still live), its read-backs and expected
+    -- conflicts, joined to the end's (Commits only: a failure writes nothing of the app's), with every expected
+    -- conflict arm of the program mapped in `conflicts` and no stray arm mapped. Every change of every stratum is
+    -- guarded (`guardApp`); a stratum before the last whose changes read `live` holds that let itself. A program of
+    -- lets is refused by name.
+    unlowered : Outcome (ProgramMode, List ParamDesc, List StratumDesc, List ChangeDesc, List ReadBackDesc, List ExpectedDesc, List CommitConflict)
     unlowered =
-      let refuse' = \what => the (Outcome (ProgramMode, List ParamDesc, List ChangeDesc, List ReadBackDesc, List ExpectedDesc, List CommitConflict))
+      let refuse' = \what => the (Outcome (ProgramMode, List ParamDesc, List StratumDesc, List ChangeDesc, List ReadBackDesc, List ExpectedDesc, List CommitConflict))
                                 (Refused (one (MkRefusal (InDescription at) (NotImplemented what)))) in
       case kindCommit f.sigs ix of
-        CommitsNothing => Done (ModeCall, [], [], [], [], [])
+        CommitsNothing => Done (ModeCall, [], [], [], [], [], [])
         Through u clock conflicts => case end of
-          Fails => Done (ModeCall, [], [], [], [], [])
+          Fails => Done (ModeCall, [], [], [], [], [], [])
           Commits => case findFirst (\p => p.name == u) app of
             Missing => Refused (one (MkRefusal (InDescription at) (UnknownDeclaration DeclUpdateProgram u.text NoNearest)))
             Found p =>
@@ -707,14 +717,18 @@ commitProgram at ns cl f app inputs end output ix arms =
                   let params = filter (\q => not (any (\(n, _) => n == q.name) clocks)) p.params
                       mine = map paramName [PRoot, PTask, PAttempt, PHolder] ++ map (.name) (lookupElim [] (.fields) output)
                                ++ concatMap (\(t, a) => concatMap (\fd => lookupElim [] (\q => [q]) (armParamName t.field fd.name)) (armFields a)) arms
-                               ++ map (.field) (lookupElim [] (.sequences) output) in
+                               ++ map (.field) (lookupElim [] (.sequences) output)
+                      guarded = \c => guardApp p.mode u params c `andThen` rq_change (clockWalk clocks)
+                      MkNonEmpty s0 ss = p.strata
+                      (before, MkStratumDesc _ lastChanges) = lastOf s0 ss
+                      earlier = \s => gatherNE guarded s.changes `andThen` \cs =>
+                        Done (MkStratumDesc (if any (readsLive p.mode) (neToList s.changes) then [liveLet ns ByHolder holdsLease AnyKind []] else []) cs) in
                   case filter (\q => any (\m => caseless m.text == caseless q.name.text) mine) params of
                     (q :: _) => refuse' (DenCommitParameterOfEnd k u q.name)
-                    [] => case p.strata of
-                      MkNonEmpty (MkStratumDesc [] pcs) [] =>
-                        gatherAll (\c => guardApp p.mode u params c `andThen` rq_change (clockWalk clocks)) (neToList pcs) `andThen` \cs =>
-                          Done (p.mode, params, cs, p.reads, p.expected, conflicts)
-                      _ => refuse' (DenCommitStrata k u)
+                    [] => if any (\s => not (isNil s.lets)) (s0 :: ss)
+                      then refuse' (DenCommitLets k u)
+                      else both (gatherAll earlier before) (gatherAll guarded (neToList lastChanges)) `andThen` \(strata, cs) =>
+                        Done (p.mode, params, strata, cs, p.reads, p.expected, conflicts)
 
     inputAtomOf : NodeIx f.sigs -> ExprDesc -> List AtomDesc
     inputAtomOf n key = map (\i => inputAtom i (param PRoot) key) (heldInput (inputAt inputs n))

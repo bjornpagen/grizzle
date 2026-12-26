@@ -1082,7 +1082,7 @@ data Unimplemented : Type where
   DenGivenTaggedField : (root : Name) -> (field : Name) -> Unimplemented
   DenSequenceBinding : (kind : Name) -> (field : Name) -> Unimplemented
   DenInputTaggedField : (kind : Name) -> (field : Name) -> Unimplemented
-  DenCommitStrata : (kind : Name) -> (program : Name) -> Unimplemented
+  DenCommitLets : (kind : Name) -> (program : Name) -> Unimplemented
   DenCommitConflictTypedFail : (kind : Name) -> (program : Name) -> (arm : Name) -> Unimplemented
   DenCommitParameterOfEnd : (kind : Name) -> (program : Name) -> (parameter : Name) -> Unimplemented
   DenCommitChangeReadsNoParameter : (kind : Name) -> (program : Name) -> (relation : Name) -> (parameter : Name) -> Unimplemented
