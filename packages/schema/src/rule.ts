@@ -489,7 +489,11 @@ export interface Rule<N extends string, B extends string, R extends string> exte
 	) => Projected<TagsOf<H>>
 }
 
-/** The terms a rule's body builds beside its atoms: antijoins and semijoins over its variables. */
+/**
+ * The terms a rule's body builds beside its atoms: antijoins and semijoins over its variables. Each is a test: a
+ * selection states it to keep the rows it holds for, and a program's projected attribute states it as its value, true
+ * or false and never absent, read by one probe of an index of `source` for each row of the rule.
+ */
 export interface Joins<N extends string> {
 	/** No tuple of `source` holds the bindings (▷, stratified negation): binds nothing, reads every variable it names. */
 	readonly antijoin: <S extends Source<N, Heading, string>, const M extends object>(

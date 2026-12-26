@@ -852,10 +852,8 @@ data Unimplemented : Type where
   ParametersOfOneName : Unimplemented
   SnapshotBodiesOfOneName : Unimplemented
   ComparisonOfPredicates : Unimplemented
-  SemijoinInPredicate : Unimplemented
   NestedDisjunctionOfTests : Unimplemented
   UpdateOfExpression : Unimplemented
-  AntijoinInPredicate : Unimplemented
   ExpressionUnchecked : Unimplemented
   AtomOverOther : Unimplemented
   BindingToPredicate : Unimplemented
@@ -899,8 +897,11 @@ data Unimplemented : Type where
   AttributeOfUnheldAtom : Unimplemented
   ParameterAsTerm : Unimplemented
   ClaimReadByProgram : Unimplemented
-  SemijoinInScalar : Unimplemented
-  AntijoinInScalar : Unimplemented
+  SemijoinValueOutsideHead : Unimplemented
+  AntijoinValueOutsideHead : Unimplemented
+  ||| A test standing as a value (a mark) that only an index planned for it alone would read: its bindings fix no key
+  ||| of its relation and are the prefix of no index another read of the relation seeks (Plan.Rel's markPrintOf).
+  MarkReadByOwnIndex : Unimplemented
   TermReadingUnheld : Unimplemented
   NamedQueryAsAtom : (query : Name) -> Unimplemented
   ||| A set-returning builtin's rows (r.rest, r.split, ...) where the rule reading them is not planned yet.

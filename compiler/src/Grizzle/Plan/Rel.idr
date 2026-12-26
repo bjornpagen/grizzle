@@ -2027,7 +2027,10 @@ plainProj p = MkMarkedProj [] [] p
 ||| local or imported table, nesting no test), read by its planned key seek (or imported barrier view seek/declared scan)
 ||| in its region (RawTest.region), bound by the region's row or parameters alone (inside its SubPlan the region's
 ||| columns are parameters), as a constant probe's is: one keyed probe per row its select list prints it for, O(log n).
-||| A test of any other inner side is not planned yet.
+||| A mark's seek is no occurrence of its statement (Plan.Catalogue's markOccurrence), so an index it alone would seek
+||| is one no statement seeks, pruned from the plan and its probe lost (Analysis.Index's Seeks): a mark no key's index
+||| and no other read's serves is not planned yet (MarkReadByOwnIndex). A test of any other inner side is not planned
+||| yet.
 markPrintOf : ProbeIndex {s} ip -> PlanInputs {r} {s} ip -> (base : Nat) -> List InnerRegionSize -> (n : Nat) -> (i : Nat) -> OccId -> RawTest {r} out -> Either PlanRefusal (MarkPrint {r} out)
 markPrintOf pidx inp base sizes n i occ (MkRawTest _ [h] (InnerLast (InnerTable rel _) InnerNone) _ conj [] reg) =
   let names = map (\a => catAttribute inp.catalogue a.attributeName) h.attributes in
@@ -2048,7 +2051,7 @@ markPrintOf pidx inp base sizes n i occ (MkRawTest _ [h] (InnerLast (InnerTable 
               Left why => Left why
               Right (MkDraftAccess (IndexScan seek) _ _ _ :: _) => Right (Seeks (MkSeekMark {own = h} occ tbl names seek.spelled conj))
               Right (MkDraftAccess (WholeScan _) _ _ _ :: MkDraftAccess (IndexScan seek) _ _ _ :: _) => Right (Seeks (MkSeekMark {own = h} occ tbl names seek.spelled conj))
-              Right _ => Left (SeekNotPlanned i)
+              Right _ => Left (FormNotPlanned MarkReadByOwnIndex)
 markPrintOf _ _ _ _ _ _ _ _ = Left (FormNotPlanned ExistenceOverOtherTerm)
 
 ||| One conjunct of a positioned page's read as its rank index reads it: a scope column bound by equality, or the

@@ -1812,10 +1812,10 @@ mutual
         [] => ice (WasEmpty (EmptyOf MArm) (SubjectNode env.at))))))
   inferGuarded _ env ctx (ExprSemijoin src _) = case env.context of
     OnRow rel _ _ => sourceRead env rel src
-    InProgram _ => markRef env ctx SemijoinInScalar (\m => m)
+    InProgram _ => markRef env ctx SemijoinValueOutsideHead (\m => m)
   inferGuarded _ env ctx (ExprAntijoin src _) = case env.context of
     OnRow rel _ _ => sourceRead env rel src
-    InProgram _ => markRef env ctx AntijoinInScalar ENot
+    InProgram _ => markRef env ctx AntijoinValueOutsideHead ENot
   -- The attribute of the constant's one tuple of a key, accepted only where the key is proved held (GZ0235 else): a
   -- literal key is matched against the constant's tuples here (the tuple's value is the term), and a key bound by one
   -- atom over the constant reads that atom's attribute.

@@ -364,7 +364,8 @@ under env segs = { term := Typing.under env.term segs } env
 
 ||| A leaf operand (an attribute, its parent row's attribute in a nested read, a parameter, or a claim of its caller), a literal (typed by the
 ||| term it meets, or by its own type), or a computed operand: a call of a typed function, a conditional, a cast, the
-||| transaction's time, or a sum's tag, arm field, made arm or case, typed by its own term.
+||| transaction's time, a sum's tag, arm field, made arm or case, or a test standing as a value (its mark), typed by its
+||| own term.
 data OperandKind = LeafOperand | LiteralOperand | ComputedOperand
 
 ||| A program's term, typed in the one walk: an operand, or a predicate (a comparison of two operands, a range of one
@@ -418,8 +419,10 @@ mutual
   sliceTerm env ctx x@(ExprIn _ _) = andThen (inferRaw env ctx x) (\t => mapOutcome SlicePredicate (termFor env TyBool t))
   -- a constant's membership test: whether its tuples hold a key (Typing's constantHolds), a predicate
   sliceTerm env ctx x@(ExprConstantHas _ _) = andThen (inferRaw env ctx x) (\t => mapOutcome SlicePredicate (termFor env TyBool t))
-  sliceTerm env _ (ExprSemijoin _ _) = Typing.notYet env SemijoinInPredicate
-  sliceTerm env _ (ExprAntijoin _ _) = Typing.notYet env AntijoinInPredicate
+  -- a test standing as a value: the mark its rule's head holds for its node (Typing.markRef, a Boolean operand), or
+  -- refused there where the head holds none for it
+  sliceTerm env ctx x@(ExprSemijoin _ _) = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
+  sliceTerm env ctx x@(ExprAntijoin _ _) = mapOutcome (SliceOperand ComputedOperand) (inferRaw env ctx x)
   -- Not in the slice, each named so a construct the description gains is decided here, never passed by a wildcard: a
   -- user function's call, a constant's attribute lookup, and the row, value and flow terms no program's rule holds.
   sliceTerm env _ (ExprCall _ _) = Typing.notYet env ExpressionUnchecked
@@ -751,21 +754,17 @@ mutual
   argsMarks _ _ [] = []
   argsMarks at k (x :: xs) = termMarks (at ++ [AtKey "args", AtIndex k]) x ++ argsMarks at (S k) xs
 
-||| The marks of a rule's head, in the order its heads state them: each test standing as a value inside a head's term,
-||| where the term's typing reaches it as a term (a conditional's parts, a negation's, a conjunction's or disjunction's
-||| arguments, a cast's argument). A program's head is a conditional or a cast typed as a term (sliceTerm); a predicate
-||| is no head (PredicateAsTerm), so a test under one is no mark. A test the walk does not reach stays refused at its
-||| node (Typing.markRef).
+||| The marks of a rule's head, in the order its heads state them: each test standing as a value in a head's term, the
+||| head's own term or a part of it where the term's typing reaches it as a term (a conditional's parts, a negation's,
+||| a conjunction's or disjunction's arguments, a cast's argument). Whether the term is a head is its typing's to say
+||| (a program's is an operand: a predicate there is refused, PredicateAsTerm). A test the walk does not reach stays
+||| refused at its node (Typing.markRef).
 headMarks : List ProjectedDesc -> List MarkSite
 headMarks ps = go 0 ps
   where
-    sliced : List JsonSegment -> ExprDesc -> List MarkSite
-    sliced at x@(ExprCond _ _ _) = termMarks at x
-    sliced at x@(ExprCast _ _) = termMarks at x
-    sliced _ _ = []
     go : Nat -> List ProjectedDesc -> List MarkSite
     go _ [] = []
-    go j (MkProjected _ (HeadTerm v) :: rest) = sliced [AtKey "projection", AtIndex j, AtKey "head", AtKey "value"] v ++ go (S j) rest
+    go j (MkProjected _ (HeadTerm v) :: rest) = termMarks [AtKey "projection", AtIndex j, AtKey "head", AtKey "value"] v ++ go (S j) rest
     go j (_ :: rest) = go (S j) rest
 
 ||| A mark of a rule's head, built: its inner side under the binding row `b`.
