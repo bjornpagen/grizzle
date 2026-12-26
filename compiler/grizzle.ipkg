@@ -48,6 +48,7 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Sql.Ast
         , Grizzle.Sql.Scope
         , Grizzle.Sql.Reparam
+        , Grizzle.Sql.Narrow
         , Grizzle.Sql.Advice
         , Grizzle.Sql.PlPgSql
         , Grizzle.Scalar.Send

@@ -2,12 +2,17 @@
 ||| parameter list of its own, each `$n` moved to its place there (reparamSelect). A law's judge takes exactly the
 ||| parameters its probe reads (ROW-ABI: a judge's arity is its own statement's, never its write's), so no judge passes
 ||| PostgreSQL's 100 arguments for parameters it never reads.
+|||
+||| And a statement rewritten where it stands (Rewrite), every part the rewrite does not name kept: its installed
+||| functions' references renamed (mapInstalledFn), or each derived table's query, a subquery in FROM and a WITH
+||| entry's, replaced by its alias or name (mapDerived, which Sql.Narrow selects by).
 module Grizzle.Sql.Reparam
 
 import Data.List
 import Data.List1
 import Data.Vect
 import Data.Fin
+import Grizzle.Name
 import Grizzle.Sql.Ast
 
 %default total
@@ -268,14 +273,24 @@ reparamSelect used s = (rSelect (\k => MkRe [] (placeOf k used)) s).value
     placeOf _ [] = Nothing
     placeOf k (x :: xs) = if k == x then Just FZ else map FS (placeOf k xs)
 
--- Rewriting installed function references (`EFnCall (Installed ...)` and `FromInstalled ...`) while leaving every
--- relation, CTE, alias, parameter and clause structure untouched.
-mutual
-  mFnRef : (ObjRef -> ObjRef) -> FnRef -> FnRef
-  mFnRef _ (Catalog c) = Catalog c
-  mFnRef f (Installed r) = Installed (f r)
+||| What a rewrite changes of a statement, every other part (relation, alias, parameter, clause) kept as it stands.
+public export
+record Rewrite where
+  constructor MkRewrite
+  ||| An installed function's reference (`EFnCall (Installed ...)`, `FromInstalled ...`).
+  installed : ObjRef -> ObjRef
+  ||| A subquery in FROM, by its alias, its own parts rewritten first.
+  subquery : {0 p : Nat} -> SqlIdent -> SelectStmt p -> SelectStmt p
+  ||| A WITH entry's query, by the entry's name, its own parts rewritten first: an entry naming no column list of its
+  ||| own, so its columns are its query's labels.
+  entry : {0 p : Nat} -> SqlIdent -> SelectStmt p -> SelectStmt p
 
-  mExpr : (ObjRef -> ObjRef) -> SqlExpr p n -> SqlExpr p n
+mutual
+  mFnRef : Rewrite -> FnRef -> FnRef
+  mFnRef _ (Catalog c) = Catalog c
+  mFnRef f (Installed r) = Installed (f.installed r)
+
+  mExpr : Rewrite -> SqlExpr p n -> SqlExpr p n
   mExpr _ (ELit l) = ELit l
   mExpr _ (EParam k) = EParam k
   mExpr _ (ECol a c) = ECol a c
@@ -311,76 +326,76 @@ mutual
   mExpr f (ERunningBefore a ps os) = ERunningBefore (mRunning f a) (mExprs f ps) (mOrders1 f os)
   mExpr f (EWindow a ps) = EWindow (mPartition f a) (mExprs f ps)
 
-  mExprs : (ObjRef -> ObjRef) -> List (SqlExpr p NotNull) -> List (SqlExpr p NotNull)
+  mExprs : Rewrite -> List (SqlExpr p NotNull) -> List (SqlExpr p NotNull)
   mExprs _ [] = []
   mExprs f (e :: es) = mExpr f e :: mExprs f es
 
-  mExprs1 : (ObjRef -> ObjRef) -> List1 (SqlExpr p NotNull) -> List1 (SqlExpr p NotNull)
+  mExprs1 : Rewrite -> List1 (SqlExpr p NotNull) -> List1 (SqlExpr p NotNull)
   mExprs1 f (e ::: es) = mExpr f e ::: mExprs f es
 
-  mExprsV : (ObjRef -> ObjRef) -> Vect k (SqlExpr p NotNull) -> Vect k (SqlExpr p NotNull)
+  mExprsV : Rewrite -> Vect k (SqlExpr p NotNull) -> Vect k (SqlExpr p NotNull)
   mExprsV _ [] = []
   mExprsV f (e :: es) = mExpr f e :: mExprsV f es
 
-  mPairs : (ObjRef -> ObjRef) -> List (SqlExpr p NotNull, SqlExpr p NotNull) -> List (SqlExpr p NotNull, SqlExpr p NotNull)
+  mPairs : Rewrite -> List (SqlExpr p NotNull, SqlExpr p NotNull) -> List (SqlExpr p NotNull, SqlExpr p NotNull)
   mPairs _ [] = []
   mPairs f ((a, b) :: rest) = (mExpr f a, mExpr f b) :: mPairs f rest
 
-  mPairs1 : (ObjRef -> ObjRef) -> List1 (SqlExpr p NotNull, SqlExpr p NotNull) -> List1 (SqlExpr p NotNull, SqlExpr p NotNull)
+  mPairs1 : Rewrite -> List1 (SqlExpr p NotNull, SqlExpr p NotNull) -> List1 (SqlExpr p NotNull, SqlExpr p NotNull)
   mPairs1 f ((a, b) ::: rest) = (mExpr f a, mExpr f b) ::: mPairs f rest
 
-  mRunning : (ObjRef -> ObjRef) -> RunningAgg p -> RunningAgg p
+  mRunning : Rewrite -> RunningAgg p -> RunningAgg p
   mRunning _ RunCount = RunCount
   mRunning f (RunSum e) = RunSum (mExpr f e)
   mRunning f (RunMin e) = RunMin (mExpr f e)
   mRunning f (RunMax e) = RunMax (mExpr f e)
   mRunning f (RunFirst e) = RunFirst (mExpr f e)
 
-  mPartition : (ObjRef -> ObjRef) -> PartitionAgg p -> PartitionAgg p
+  mPartition : Rewrite -> PartitionAgg p -> PartitionAgg p
   mPartition _ PartCount = PartCount
   mPartition f (PartMin e) = PartMin (mExpr f e)
   mPartition f (PartMax e) = PartMax (mExpr f e)
   mPartition f (PartBoolOr e) = PartBoolOr (mExpr f e)
 
-  mOrder : (ObjRef -> ObjRef) -> OrderItem p -> OrderItem p
+  mOrder : Rewrite -> OrderItem p -> OrderItem p
   mOrder f (MkOrderItem e d) = MkOrderItem (mExpr f e) d
 
-  mOrders : (ObjRef -> ObjRef) -> List (OrderItem p) -> List (OrderItem p)
+  mOrders : Rewrite -> List (OrderItem p) -> List (OrderItem p)
   mOrders _ [] = []
   mOrders f (o :: os) = mOrder f o :: mOrders f os
 
-  mOrders1 : (ObjRef -> ObjRef) -> List1 (OrderItem p) -> List1 (OrderItem p)
+  mOrders1 : Rewrite -> List1 (OrderItem p) -> List1 (OrderItem p)
   mOrders1 f (o ::: os) = mOrder f o ::: mOrders f os
 
-  mAgg : (ObjRef -> ObjRef) -> AggCall p -> AggCall p
+  mAgg : Rewrite -> AggCall p -> AggCall p
   mAgg f (AggUnary o qn a os) = AggUnary o qn (mExpr f a) (mOrders f os)
 
-  mConj : (ObjRef -> ObjRef) -> Conjunct p -> Conjunct p
+  mConj : Rewrite -> Conjunct p -> Conjunct p
   mConj f (Holds e) = Holds (mExpr f e)
   mConj f (ExistsIn s) = ExistsIn (mSelect f s)
   mConj f (NotExistsIn s) = NotExistsIn (mSelect f s)
   mConj f (AtOrPast side cs s) = AtOrPast side (mExprs1 f cs) (mSelect f s)
 
-  mConjs : (ObjRef -> ObjRef) -> List (Conjunct p) -> List (Conjunct p)
+  mConjs : Rewrite -> List (Conjunct p) -> List (Conjunct p)
   mConjs _ [] = []
   mConjs f (c :: cs) = mConj f c :: mConjs f cs
 
-  mConjs1 : (ObjRef -> ObjRef) -> List1 (Conjunct p) -> List1 (Conjunct p)
+  mConjs1 : Rewrite -> List1 (Conjunct p) -> List1 (Conjunct p)
   mConjs1 f (c ::: cs) = mConj f c ::: mConjs f cs
 
-  mWhere : (ObjRef -> ObjRef) -> WhereClause p -> WhereClause p
+  mWhere : Rewrite -> WhereClause p -> WhereClause p
   mWhere _ NoWhere = NoWhere
   mWhere f (WhereExpr cs) = WhereExpr (mConjs1 f cs)
 
-  mHaving : (ObjRef -> ObjRef) -> HavingClause p -> HavingClause p
+  mHaving : Rewrite -> HavingClause p -> HavingClause p
   mHaving _ NoHaving = NoHaving
   mHaving f (HavingExpr e) = HavingExpr (mExpr f e)
 
-  mLimit : (ObjRef -> ObjRef) -> LimitClause p -> LimitClause p
+  mLimit : Rewrite -> LimitClause p -> LimitClause p
   mLimit _ NoLimit = NoLimit
   mLimit f (LimitExpr e) = LimitExpr (mExpr f e)
 
-  mItemExpr : (ObjRef -> ObjRef) -> ItemExpr p -> ItemExpr p
+  mItemExpr : Rewrite -> ItemExpr p -> ItemExpr p
   mItemExpr f (ItemPlain e) = ItemPlain (mExpr f e)
   mItemExpr f (ItemMark s) = ItemMark (mSelect f s)
   mItemExpr f (ItemNot i) = ItemNot (mItemExpr f i)
@@ -388,33 +403,33 @@ mutual
   mItemExpr f (ItemOr a b) = ItemOr (mItemExpr f a) (mItemExpr f b)
   mItemExpr f (ItemCase ws e) = ItemCase (mItemPairs1 f ws) (mItemExpr f e)
 
-  mItemPairs : (ObjRef -> ObjRef) -> List (ItemExpr p, ItemExpr p) -> List (ItemExpr p, ItemExpr p)
+  mItemPairs : Rewrite -> List (ItemExpr p, ItemExpr p) -> List (ItemExpr p, ItemExpr p)
   mItemPairs _ [] = []
   mItemPairs f ((a, b) :: rest) = (mItemExpr f a, mItemExpr f b) :: mItemPairs f rest
 
-  mItemPairs1 : (ObjRef -> ObjRef) -> List1 (ItemExpr p, ItemExpr p) -> List1 (ItemExpr p, ItemExpr p)
+  mItemPairs1 : Rewrite -> List1 (ItemExpr p, ItemExpr p) -> List1 (ItemExpr p, ItemExpr p)
   mItemPairs1 f ((a, b) ::: rest) = (mItemExpr f a, mItemExpr f b) ::: mItemPairs f rest
 
-  mItem : (ObjRef -> ObjRef) -> SelectItem p -> SelectItem p
+  mItem : Rewrite -> SelectItem p -> SelectItem p
   mItem f (SelectExpr e l) = SelectExpr (mExpr f e) l
   mItem f (SelectTerm i l) = SelectTerm (mItemExpr f i) l
   mItem _ SelectStar = SelectStar
 
-  mItems : (ObjRef -> ObjRef) -> List (SelectItem p) -> List (SelectItem p)
+  mItems : Rewrite -> List (SelectItem p) -> List (SelectItem p)
   mItems _ [] = []
   mItems f (i :: is) = mItem f i :: mItems f is
 
-  mItems1 : (ObjRef -> ObjRef) -> List1 (SelectItem p) -> List1 (SelectItem p)
+  mItems1 : Rewrite -> List1 (SelectItem p) -> List1 (SelectItem p)
   mItems1 f (i ::: is) = mItem f i ::: mItems f is
 
-  mJoin : (ObjRef -> ObjRef) -> JoinKind p -> JoinKind p
+  mJoin : Rewrite -> JoinKind p -> JoinKind p
   mJoin f (InnerJoin e) = InnerJoin (mExpr f e)
   mJoin _ CrossJoin = CrossJoin
 
-  mFrom : (ObjRef -> ObjRef) -> FromItem p -> FromItem p
+  mFrom : Rewrite -> FromItem p -> FromItem p
   mFrom _ (FromTable t a) = FromTable t a
   mFrom _ (FromCte c a) = FromCte c a
-  mFrom f (FromSubquery l s a) = FromSubquery l (mSelect f s) a
+  mFrom f (FromSubquery l s a) = FromSubquery l (f.subquery a (mSelect f s)) a
   mFrom f (FromUnnest as a cs) = FromUnnest (mExprs1 f as) a cs
   mFrom f (FromSnapshotXip s a c) = FromSnapshotXip (mExpr f s) a c
   mFrom _ (FromOwnedOutside o a c) = FromOwnedOutside o a c
@@ -422,77 +437,78 @@ mutual
   mFrom _ (FromInstallerRole a s c) = FromInstallerRole a s c
   mFrom f (FromUnadministered n a r) = FromUnadministered (mExpr f n) a r
   mFrom _ (FromExtensionsAbsent n a nm s) = FromExtensionsAbsent n a nm s
-  mFrom f (FromInstalled g as a cs) = FromInstalled (f g) (mExprs f as) a cs
+  mFrom f (FromInstalled g as a cs) = FromInstalled (f.installed g) (mExprs f as) a cs
   mFrom f (FromRowsFrom cs as a) = FromRowsFrom cs (mExprsV f as) a
   mFrom f (FromJoin k l r) = FromJoin (mJoin f k) (mFrom f l) (mFrom f r)
 
-  mFroms : (ObjRef -> ObjRef) -> List (FromItem p) -> List (FromItem p)
+  mFroms : Rewrite -> List (FromItem p) -> List (FromItem p)
   mFroms _ [] = []
   mFroms f (x :: xs) = mFrom f x :: mFroms f xs
 
-  mCore : (ObjRef -> ObjRef) -> SelectCore p -> SelectCore p
+  mCore : Rewrite -> SelectCore p -> SelectCore p
   mCore f (MkSelectCore d is fs w g h) = MkSelectCore d (mItems1 f is) (mFroms f fs) (mWhere f w) (mExprs f g) (mHaving f h)
 
-  mCores : (ObjRef -> ObjRef) -> List (SelectCore p) -> List (SelectCore p)
+  mCores : Rewrite -> List (SelectCore p) -> List (SelectCore p)
   mCores _ [] = []
   mCores f (c :: cs) = mCore f c :: mCores f cs
 
-  mCores1 : (ObjRef -> ObjRef) -> List1 (SelectCore p) -> List1 (SelectCore p)
+  mCores1 : Rewrite -> List1 (SelectCore p) -> List1 (SelectCore p)
   mCores1 f (c ::: cs) = mCore f c ::: mCores f cs
 
-  mSelectBody : (ObjRef -> ObjRef) -> SelectBody p -> SelectBody p
+  mSelectBody : Rewrite -> SelectBody p -> SelectBody p
   mSelectBody f (BodySingle c) = BodySingle (mCore f c)
   mSelectBody f (BodyUnion k c cs) = BodyUnion k (mCore f c) (mCores1 f cs)
 
-  mSelect : (ObjRef -> ObjRef) -> SelectStmt p -> SelectStmt p
+  mSelect : Rewrite -> SelectStmt p -> SelectStmt p
   mSelect f (MkSelectStmt cs b os l o) = MkSelectStmt (mCtes f cs) (mSelectBody f b) (mOrders f os) (mLimit f l) o
 
-  mCte : (ObjRef -> ObjRef) -> Cte p -> Cte p
+  mCte : Rewrite -> Cte p -> Cte p
+  mCte f (MkCte n [] m (BodySelect s)) = MkCte n [] m (BodySelect (f.entry n (mSelect f s)))
   mCte f (MkCte n cs m b) = MkCte n cs m (mBody f b)
   mCte f (MkLockCte n is fs w os s l) = MkLockCte n (mItems1 f is) (mFroms f fs) (mWhere f w) (mOrders1 f os) s l
 
-  mCtes : (ObjRef -> ObjRef) -> List (Cte p) -> List (Cte p)
+  mCtes : Rewrite -> List (Cte p) -> List (Cte p)
   mCtes _ [] = []
   mCtes f (c :: cs) = mCte f c :: mCtes f cs
 
-  mSet : (ObjRef -> ObjRef) -> SetAssign p -> SetAssign p
+  mSet : Rewrite -> SetAssign p -> SetAssign p
   mSet f (MkSetAssign c e) = MkSetAssign c (mExpr f e)
 
-  mSets : (ObjRef -> ObjRef) -> List (SetAssign p) -> List (SetAssign p)
+  mSets : Rewrite -> List (SetAssign p) -> List (SetAssign p)
   mSets _ [] = []
   mSets f (s :: ss) = mSet f s :: mSets f ss
 
-  mSets1 : (ObjRef -> ObjRef) -> List1 (SetAssign p) -> List1 (SetAssign p)
+  mSets1 : Rewrite -> List1 (SetAssign p) -> List1 (SetAssign p)
   mSets1 f (s ::: ss) = mSet f s ::: mSets f ss
 
-  mRows : (ObjRef -> ObjRef) -> RowsReturning p -> RowsReturning p
+  mRows : Rewrite -> RowsReturning p -> RowsReturning p
   mRows _ NoRowsReturned = NoRowsReturned
   mRows f (ReturningRows is) = ReturningRows (mItems1 f is)
 
-  mReturning : (ObjRef -> ObjRef) -> ReturningClause p -> ReturningClause p
+  mReturning : Rewrite -> ReturningClause p -> ReturningClause p
   mReturning _ NoReturning = NoReturning
   mReturning f (ReturningItems a is) = ReturningItems a (mItems1 f is)
 
-  mConflict : (ObjRef -> ObjRef) -> OnConflict p -> OnConflict p
+  mConflict : Rewrite -> OnConflict p -> OnConflict p
   mConflict _ NoConflict = NoConflict
   mConflict _ (ConflictNothing t) = ConflictNothing t
   mConflict _ ConflictSkip = ConflictSkip
   mConflict f (ConflictUpdate t ss w) = ConflictUpdate t (mSets1 f ss) (mWhere f w)
   mConflict _ (ConflictDoSelect t l) = ConflictDoSelect t l
 
-  mValues : (ObjRef -> ObjRef) -> List (List1 (SqlExpr p NotNull)) -> List (List1 (SqlExpr p NotNull))
+  mValues : Rewrite -> List (List1 (SqlExpr p NotNull)) -> List (List1 (SqlExpr p NotNull))
   mValues _ [] = []
   mValues f (r :: rs) = mExprs1 f r :: mValues f rs
 
-  mSource : (ObjRef -> ObjRef) -> InsertSource p -> InsertSource p
+  mSource : Rewrite -> InsertSource p -> InsertSource p
   mSource f (InsertValues (r ::: rs)) = InsertValues (mExprs1 f r ::: mValues f rs)
   mSource f (InsertSelect s) = InsertSelect (mSelect f s)
 
-  mDmlWhere : (ObjRef -> ObjRef) -> DmlWhere p -> DmlWhere p
+  mDmlWhere : Rewrite -> DmlWhere p -> DmlWhere p
   mDmlWhere _ DmlNoWhere = DmlNoWhere
   mDmlWhere f (DmlWhereExpr cs) = DmlWhereExpr (mConjs1 f cs)
 
-  mBody : (ObjRef -> ObjRef) -> SqlBody p -> SqlBody p
+  mBody : Rewrite -> SqlBody p -> SqlBody p
   mBody f (BodySelect s) = BodySelect (mSelect f s)
   mBody f (BodyInsert (MkInsertStmt cs t a cols src oc ret)) =
     BodyInsert (MkInsertStmt (mCtes f cs) t a cols (mSource f src) (mConflict f oc) (mRows f ret))
@@ -501,12 +517,23 @@ mutual
   mBody f (BodyDelete (MkDeleteStmt cs t a us w ret)) =
     BodyDelete (MkDeleteStmt (mCtes f cs) t a (mFroms f us) (mDmlWhere f w) (mRows f ret))
 
+||| A rewrite of installed-function references alone.
+installedAlone : (ObjRef -> ObjRef) -> Rewrite
+installedAlone f = MkRewrite f (\_, q => q) (\_, q => q)
+
 ||| Rewrite every installed-function reference (`EFnCall (Installed ...)` and `FromInstalled ...`) inside a `SqlBody`.
 export
 mapInstalledFn : (ObjRef -> ObjRef) -> SqlBody p -> SqlBody p
-mapInstalledFn = mBody
+mapInstalledFn f = mBody (installedAlone f)
 
 ||| Rewrite every installed-function reference (`EFnCall (Installed ...)` and `FromInstalled ...`) inside a `SelectStmt`.
 export
 mapInstalledFnSelect : (ObjRef -> ObjRef) -> SelectStmt p -> SelectStmt p
-mapInstalledFnSelect = mSelect
+mapInstalledFnSelect f = mSelect (installedAlone f)
+
+||| A SELECT with each subquery in FROM and each WITH entry's query replaced by what `subquery` and `entry` make of it
+||| (by its alias, by the entry's name), innermost first; nothing else of the statement changes.
+export
+mapDerived : (subquery : {0 k : Nat} -> SqlIdent -> SelectStmt k -> SelectStmt k)
+          -> (entry : {0 k : Nat} -> SqlIdent -> SelectStmt k -> SelectStmt k) -> SelectStmt p -> SelectStmt p
+mapDerived subquery entry = mSelect (MkRewrite (\r => r) subquery entry)

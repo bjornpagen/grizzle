@@ -1,7 +1,6 @@
-||| Where a statement's aliases are in scope: every alias a column reference names that no FROM scope enclosing the
-||| reference binds. PostgreSQL resolves `a.col` in the scopes enclosing the reference only, innermost first
-||| (parse_relation.c refnameNamespaceItem, walking ParseState.parentParseState), and refuses any other at parse time,
-||| 42P01 "missing FROM-clause entry for table":
+||| Where a statement's aliases are in scope, and what each reference names there. PostgreSQL resolves `a.col` in the
+||| scopes enclosing the reference only, innermost first (parse_relation.c refnameNamespaceItem, walking
+||| ParseState.parentParseState), and refuses any other at parse time, 42P01 "missing FROM-clause entry for table":
 ||| - a SELECT's select list, WHERE, GROUP BY, HAVING, ORDER BY and LIMIT read its own FROM, then the scopes around it
 |||   (a sublink, EXISTS or ARRAY(...), reads its outer rows);
 ||| - a FROM item reads none of its sibling items, except a LATERAL subquery and a function call, which read the items
@@ -10,75 +9,107 @@
 ||| - an INSERT's source reads nothing of its target; an UPDATE's or DELETE's SET, WHERE and RETURNING read the target
 |||   and its FROM or USING items.
 ||| Plan.Project types the planner's column references by the printed FROM scope, so a planned statement names none
-||| outside it; this is the backstop it is checked by (an internal compiler error, never SQL PostgreSQL refuses).
+||| outside it; strayAliases is the backstop it is checked by (an internal compiler error, never SQL PostgreSQL
+||| refuses).
 |||
-||| Two passes: a statement is first reduced to what its scoping keeps (Reads: each reference's alias and where each
-||| part reads), each function of the reduction taking one argument as Sql.Ast's own walk does, then that tree is read
-||| with the scopes it states. The scopes are no argument of the walk over the statement's many types.
+||| The same scopes say what a SELECT reads (usesOfSelect): each `a.col` with the table, WITH entry or computed rows
+||| `a` stands for where it is read, each `*` with the aliases it stands over, and each output label read bare.
+|||
+||| Two passes: a statement is first reduced to what its scoping keeps (Reads: each reference and where each part
+||| reads), each function of the reduction taking one argument as Sql.Ast's own walk does, then that tree is read with
+||| the scopes it states. The scopes are no argument of the walk over the statement's many types.
 module Grizzle.Sql.Scope
 
 import Data.List
 import Data.List1
 import Data.Vect
+import Grizzle.Base.Prelude
 import Grizzle.Name
 import Grizzle.Sql.Ast
 
 %default total
 
+||| What an alias stands for where a FROM binds it.
+public export
+data Bound : Type where
+  ||| A table or view, by its name.
+  Stored : ObjRef -> Bound
+  ||| A WITH entry, by the entry's name.
+  Entry : SqlIdent -> Bound
+  ||| Rows computed where they are read: a subquery's, a function's.
+  Computed : Bound
+
+||| One use a statement makes of what it names.
+public export
+data Use : Type where
+  ||| `alias.column` read, the alias standing for `bound` where it is read.
+  ReadColumn : (alias : SqlIdent) -> (bound : Bound) -> (column : SqlIdent) -> Use
+  ||| `*` over an alias: every column of it read.
+  ReadWhole : (alias : SqlIdent) -> (bound : Bound) -> Use
+  ||| An output column read by its bare label.
+  ReadLabel : (label : SqlIdent) -> Use
+
+||| An alias with what it stands for.
+Binding : Type
+Binding = (SqlIdent, Bound)
+
 ||| What the scoping of a statement keeps of it.
 data Reads : Type where
   ||| Nothing read.
   None : Reads
-  ||| `a.col`: the alias a column reference names.
-  Ref : SqlIdent -> Reads
+  ||| `a.col`: the alias a column reference names, and the column.
+  Ref : SqlIdent -> SqlIdent -> Reads
+  ||| A column named bare: an output label.
+  Bare : SqlIdent -> Reads
+  ||| `*`: every column of every alias of the innermost scope.
+  Star : Reads
   ||| Two parts read in the same scopes.
   Both : Reads -> Reads -> Reads
   ||| A part reading a new innermost scope, the aliases given (a FROM's), and nothing to its left.
-  Binds : List SqlIdent -> Reads -> Reads
+  Binds : List Binding -> Reads -> Reads
   ||| A part reading the FROM items to its left as its innermost scope: a LATERAL subquery, a function call in FROM.
   LeftOf : Reads -> Reads
   ||| A FROM list from its first item, nothing to the left of it.
   Fresh : Reads -> Reads
   ||| A FROM item (its aliases, what it reads) and the items after it, which have it to their left.
-  Item : List SqlIdent -> Reads -> Reads -> Reads
+  Item : List Binding -> Reads -> Reads -> Reads
   ||| `l JOIN r ON on`: its left side (aliases, reads), its right side, which has the left side to its left, and its ON,
   ||| which reads its two sides alone.
-  Joined : List SqlIdent -> Reads -> List SqlIdent -> Reads -> Reads -> Reads
+  Joined : List Binding -> Reads -> List Binding -> Reads -> Reads -> Reads
 
-||| Lists of aliases joined (one type, so no `++` of Data.Vect is tried).
-cat : List SqlIdent -> List SqlIdent -> List SqlIdent
+||| Lists of bindings joined (one type, so no `++` of Data.Vect is tried).
+cat : List a -> List a -> List a
 cat xs ys = xs ++ ys
 
-||| The aliases a FROM item binds: its own, or both sides' of a join.
-export
-aliasesOf : FromItem p -> List SqlIdent
-aliasesOf (FromTable _ a) = a :: Nil
-aliasesOf (FromCte _ a) = a :: Nil
-aliasesOf (FromSubquery _ _ a) = a :: Nil
-aliasesOf (FromUnnest _ a _) = a :: Nil
-aliasesOf (FromSnapshotXip _ a _) = a :: Nil
-aliasesOf (FromOwnedOutside _ a _) = a :: Nil
-aliasesOf (FromLargeObjects a _ _) = a :: Nil
-aliasesOf (FromInstallerRole a _ _) = a :: Nil
-aliasesOf (FromUnadministered _ a _) = a :: Nil
-aliasesOf (FromExtensionsAbsent _ a _ _) = a :: Nil
-aliasesOf (FromInstalled _ _ a _) = a :: Nil
-aliasesOf (FromRowsFrom _ _ a) = a :: Nil
+||| The aliases a FROM item binds, each with what it stands for: its own, or both sides' of a join.
+aliasesOf : FromItem p -> List Binding
+aliasesOf (FromTable t a) = (a, Stored t) :: Nil
+aliasesOf (FromCte c a) = (a, Entry c) :: Nil
+aliasesOf (FromSubquery _ _ a) = (a, Computed) :: Nil
+aliasesOf (FromUnnest _ a _) = (a, Computed) :: Nil
+aliasesOf (FromSnapshotXip _ a _) = (a, Computed) :: Nil
+aliasesOf (FromOwnedOutside _ a _) = (a, Computed) :: Nil
+aliasesOf (FromLargeObjects a _ _) = (a, Computed) :: Nil
+aliasesOf (FromInstallerRole a _ _) = (a, Computed) :: Nil
+aliasesOf (FromUnadministered _ a _) = (a, Computed) :: Nil
+aliasesOf (FromExtensionsAbsent _ a _ _) = (a, Computed) :: Nil
+aliasesOf (FromInstalled _ _ a _) = (a, Computed) :: Nil
+aliasesOf (FromRowsFrom _ _ a) = (a, Computed) :: Nil
 aliasesOf (FromJoin _ l r) = cat (aliasesOf l) (aliasesOf r)
 
-aliasesOfAll : List (FromItem p) -> List SqlIdent
+aliasesOfAll : List (FromItem p) -> List Binding
 aliasesOfAll [] = Nil
 aliasesOfAll (f :: fs) = cat (aliasesOf f) (aliasesOfAll fs)
 
-aliasesOfCore : SelectCore p -> List SqlIdent
+aliasesOfCore : SelectCore p -> List Binding
 aliasesOfCore (MkSelectCore _ _ fr _ _ _) = aliasesOfAll fr
 
 mutual
   rExpr : SqlExpr p n -> Reads
   rExpr (ELit _) = None
   rExpr (EParam _) = None
-  rExpr (ECol a _) = Ref a
-  rExpr (EUnqualCol _) = None
+  rExpr (ECol a c) = Ref a c
+  rExpr (EUnqualCol c) = Bare c
   rExpr (EVar _) = None
   rExpr EDomainValue = None
   rExpr ESessionUser = None
@@ -175,7 +206,7 @@ mutual
   rItem : SelectItem p -> Reads
   rItem (SelectExpr e _) = rExpr e
   rItem (SelectTerm i _) = rItemExpr i
-  rItem SelectStar = None
+  rItem SelectStar = Star
 
   rItems : List (SelectItem p) -> Reads
   rItems [] = None
@@ -249,7 +280,8 @@ mutual
   rReturning : ReturningClause p -> Reads
   rReturning NoReturning = None
   rReturning (ReturningItems DefaultReturningAliases (i ::: is)) = Both (rItem i) (rItems is)
-  rReturning (ReturningItems (CustomReturningAliases o n) (i ::: is)) = Binds (o :: n :: Nil) (Both (rItem i) (rItems is))
+  rReturning (ReturningItems (CustomReturningAliases o n) (i ::: is)) =
+    Binds ((o, Computed) :: (n, Computed) :: Nil) (Both (rItem i) (rItems is))
 
   rRowsReturning : RowsReturning p -> Reads
   rRowsReturning NoRowsReturned = None
@@ -275,23 +307,35 @@ mutual
 
   ||| An INSERT: its source reads nothing of its target; ON CONFLICT and RETURNING read the target.
   rInsert : InsertStmt p -> Reads
-  rInsert (MkInsertStmt cs _ a _ src oc ret) =
-    Both (rCtes cs) (Both (rSource src) (Binds (a :: Nil) (Both (rConflict oc) (rRowsReturning ret))))
+  rInsert (MkInsertStmt cs t a _ src oc ret) =
+    Both (rCtes cs) (Both (rSource src) (Binds ((a, Stored t) :: Nil) (Both (rConflict oc) (rRowsReturning ret))))
 
   rUpdate : UpdateStmt p -> Reads
-  rUpdate (MkUpdateStmt cs _ a (MkSetAssign _ e ::: ss) fr wh ret) =
+  rUpdate (MkUpdateStmt cs t a (MkSetAssign _ e ::: ss) fr wh ret) =
     Both (rCtes cs) (Both (Fresh (rFroms fr))
-      (Binds (a :: aliasesOfAll fr) (Both (rExpr e) (Both (rSets ss) (Both (rDml wh) (rReturning ret))))))
+      (Binds ((a, Stored t) :: aliasesOfAll fr) (Both (rExpr e) (Both (rSets ss) (Both (rDml wh) (rReturning ret))))))
 
   rDelete : DeleteStmt p -> Reads
-  rDelete (MkDeleteStmt cs _ a us wh ret) =
-    Both (rCtes cs) (Both (Fresh (rFroms us)) (Binds (a :: aliasesOfAll us) (Both (rDml wh) (rRowsReturning ret))))
+  rDelete (MkDeleteStmt cs t a us wh ret) =
+    Both (rCtes cs) (Both (Fresh (rFroms us))
+      (Binds ((a, Stored t) :: aliasesOfAll us) (Both (rDml wh) (rRowsReturning ret))))
+
+||| What `a` stands for in the scopes of `env`, innermost first.
+boundIn : List (List Binding) -> SqlIdent -> Lookup Bound
+boundIn [] _ = Missing
+boundIn (sc :: env) a = case lookupAssoc a sc of
+  Found b => Found b
+  Missing => boundIn env a
 
 ||| The aliases `r` names that no scope of `env` (innermost first) binds, `left` the FROM items to the left of where it
 ||| stands.
-strays : List (List SqlIdent) -> List SqlIdent -> Reads -> List SqlIdent
+strays : List (List Binding) -> List Binding -> Reads -> List SqlIdent
 strays _ _ None = Nil
-strays env _ (Ref a) = if any (elem a) env then Nil else a :: Nil
+strays env _ (Ref a _) = case boundIn env a of
+  Found _ => Nil
+  Missing => a :: Nil
+strays _ _ (Bare _) = Nil
+strays _ _ Star = Nil
 strays env left (Both a b) = cat (strays env left a) (strays env left b)
 strays env _ (Binds as r) = strays (as :: env) Nil r
 strays env left (LeftOf r) = strays (left :: env) Nil r
@@ -311,3 +355,32 @@ strayAliases q = strays Nil Nil (rSelect q)
 export
 strayAliasesOf : SqlBody p -> List SqlIdent
 strayAliasesOf b = strays Nil Nil (rBody b)
+
+wholeOf : List Binding -> List Use -> List Use
+wholeOf [] acc = acc
+wholeOf ((a, b) :: rest) acc = ReadWhole a b :: wholeOf rest acc
+
+||| The uses `r` makes, before `acc`: each reference with what its alias stands for in the scopes of `env` (innermost
+||| first), `left` the FROM items to the left of where it stands. A reference no scope binds is no use (strays reports
+||| it).
+uses : List (List Binding) -> List Binding -> Reads -> List Use -> List Use
+uses _ _ None acc = acc
+uses env _ (Ref a c) acc = case boundIn env a of
+  Found b => ReadColumn a b c :: acc
+  Missing => acc
+uses _ _ (Bare l) acc = ReadLabel l :: acc
+uses [] _ Star acc = acc
+uses (sc :: _) _ Star acc = wholeOf sc acc
+uses env left (Both a b) acc = uses env left a (uses env left b acc)
+uses env _ (Binds as r) acc = uses (as :: env) Nil r acc
+uses env left (LeftOf r) acc = uses (left :: env) Nil r acc
+uses env _ (Fresh r) acc = uses env Nil r acc
+uses env left (Item as r rest) acc = uses env left r (uses env (cat left as) rest acc)
+uses env left (Joined al l ar r on) acc =
+  uses env left l (uses env (cat left al) r (uses (cat al ar :: env) Nil on acc))
+
+||| Every use a SELECT makes of what it names, in tree order: each column reference with what its alias stands for
+||| where it is read, each `*`, each bare label.
+export
+usesOfSelect : SelectStmt p -> List Use
+usesOfSelect q = uses Nil Nil (rSelect q) Nil

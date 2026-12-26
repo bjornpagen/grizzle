@@ -75,6 +75,7 @@ oracle built grizzle-oracle-audit Audit
 plan run grizzle-derived-probes-test DerivedProbesTest
 plan run grizzle-derived-tuple-gains-test DerivedTupleGainsTest
 plan run grizzle-group-push-test GroupPushTest
+plan run grizzle-plan-narrow-test NarrowTest
 plan run grizzle-plan-search-test PlanSearchTest
 plan run grizzle-plan-test OptTest BagTheory CatalogueTest DerivedReadControl FallbackControl ForgeControl RegionControl ScopeControl SeekControl SortControl SublinkControl
 plan proved - OwnRowUnwritable

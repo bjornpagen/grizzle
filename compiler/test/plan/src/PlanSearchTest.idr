@@ -1152,7 +1152,8 @@ parameters (fx : Fixture)
       Right (k, text) => do
         putStrLn ("crossed components, a tested side: " ++ show k ++ " fences")
         putStrLn text
-        if not (andB (k == 1) (isInfixOf "WHERE NOT EXISTS (SELECT 1 FROM LATERAL (SELECT g__7.c__0" text))
+        -- the test reads no column of its fence, so the fence names none (Sql.Narrow)
+        if not (andB (k == 1) (isInfixOf "WHERE NOT EXISTS (SELECT 1 FROM LATERAL (SELECT 1 FROM q__0.g__7 AS g__7 JOIN q__0.g__8 AS g__8 ON g__7.c__0 = g__8.c__0 WHERE g__4.c__0 = g__7.c__0 OFFSET 0) AS q__100)" text))
           then do putStrLn "FAIL: the antijoin's inner side is not its one tested fence"
                   exitWith (ExitFailure 1)
           else pure ()

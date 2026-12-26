@@ -1961,8 +1961,9 @@ mutual
 
   ||| A fenced sub-problem. `name` is its statement-unique plan name ordinal (Name spells it; PostgreSQL 19 plans a
   ||| CTE under its CTE name and a subquery under its alias, unchanged when unique, planner.c choose_plan_name). It
-  ||| exposes every column of its body, each by its occurrence and name, column n of its select list spelled by Name's
-  ||| fence column n (two occurrences may share a column name).
+  ||| exposes every column of its body, each by its occurrence and name, column n spelled by Name's fence column n
+  ||| (two occurrences may share a column name). Its printed select list keeps of them the columns its statement
+  ||| reads (Sql.Narrow), so the statement names no column of a table that no term of it reads.
   public export
   record Fence {0 r : Roster} {0 s : CheckedSchema} (0 ip : IndexPlan s) (fv : Nat) where
     constructor MkFence

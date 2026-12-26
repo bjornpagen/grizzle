@@ -24,6 +24,7 @@ import Grizzle.Desc.Ast
 import Grizzle.Sql.Ast
 import Grizzle.Sql.Advice
 import Grizzle.Sql.Scope
+import Grizzle.Sql.Narrow
 import Grizzle.Refusal
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
@@ -1422,11 +1423,13 @@ mutual
 
 ||| The statement of a plan entry with an explicit wrapper plan name (used when `shapeWrap shape node` wraps the node
 ||| in a fenced subquery), closed: every alias it names is bound by a FROM scope inside it (Sql.Scope), else an internal
-||| error, never SQL PostgreSQL refuses (42P01).
+||| error, never SQL PostgreSQL refuses (42P01). And narrowed (Sql.Narrow): a fence's select list keeps only the columns
+||| the statement reads, so the statement names a table's column only where a term reads it, the columns Access grants
+||| (a column named beyond them is PostgreSQL's 42501 at the call).
 statementWithWrap : {0 ar : Nat} -> (StatementSpelling r) ar -> PlanName -> SelectShape ar -> OffsetClause -> PlanEntry {r} ip h -> Out (SelectStmt ar)
 statementWithWrap st wrapName shape offset (MkPlanEntry node shared) =
   andThen raw (\q => case strayAliases q of
-    [] => Right q
+    [] => Right (narrowed q)
     (a :: as) => Left (AliasOutOfScope (a ::: as)))
   where
     raw : Out (SelectStmt ar)

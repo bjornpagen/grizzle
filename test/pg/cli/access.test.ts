@@ -24,7 +24,12 @@
  *   policy of every tuple is served that read: its policy is live (no GZ0718) and its read role selects the relation's
  *   every column, at every tuple, and nothing else;
  * - "two families of one owner" (families.schema.ts): a writer inserting the members of two families one Bag owns
- *   installs, each of its append policies stated once on each table (two of one name on one table fail 42710).
+ *   installs, each of its append policies stated once on each table (two of one name on one table fail 42710);
+ * - "a join past the planner's cap" (fenced.schema.ts): a read and a write each joining ten relations, over the
+ *   planner's cap of eight, so the planner fences an antijoin's inner side, which reads two of Section's three
+ *   columns: each of `placer`'s roles holds exactly the columns its programs read, Section's `engine` not among them,
+ *   and the read and the write, called through the generated module as the login, both succeed. A fence naming every
+ *   column of its relations is refused by PostgreSQL at the call (42501, metis's Testing grader at its generation 2).
  *
  * Oracle: the specification (Access.Privileges: a principal's roles hold exactly its served programs' touches; a policy
  * states rows alone), and PostgreSQL's privilege checks.
@@ -38,7 +43,7 @@ import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, FileSystem, String as Str } from "effect"
 import * as Pg from "pg"
-import { asSuperuser, dropRoles, grizzle } from "#test/pg/cli/cli.fixtures.ts"
+import { asSuperuser, dropRoles, grizzle, node } from "#test/pg/cli/cli.fixtures.ts"
 
 /**
  * The CPU one template build of an empty database may take.
@@ -172,6 +177,49 @@ const derivedOpened: ReadonlyArray<string> = [
 	"r__learner|Item|title|SELECT"
 ]
 
+/**
+ * What the placer's roles hold: the read role what `unplaced` reads, the writer role what `place` reads and inserts
+ * (its insert is `ON CONFLICT (test, start) DO NOTHING`, so it reads Placed's key). Neither holds Section's `engine`,
+ * which no program reads.
+ */
+const derivedFenced: ReadonlyArray<string> = [
+	"r__placer|Member|start|SELECT",
+	"r__placer|Member|test|SELECT",
+	"r__placer|Section|section|SELECT",
+	"r__placer|Section|test|SELECT",
+	"r__placer|Step|from|SELECT",
+	"r__placer|Step|to|SELECT",
+	"w__placer|Member|start|SELECT",
+	"w__placer|Member|test|SELECT",
+	"w__placer|Placed|start|INSERT",
+	"w__placer|Placed|start|SELECT",
+	"w__placer|Placed|test|INSERT",
+	"w__placer|Placed|test|SELECT",
+	"w__placer|Section|section|SELECT",
+	"w__placer|Section|test|SELECT",
+	"w__placer|Step|from|SELECT",
+	"w__placer|Step|to|SELECT"
+]
+
+/**
+ * `unplaced`, then `place`, of fenced.schema.ts from 1, through the module generated beside it, run by a child of this
+ * process's own Node as an application runs it under the login `app`: one JSON line, the read's rows and the write's
+ * tag, or each one's failure.
+ */
+const fencedClient = Arr.join(
+	[
+		`import { Effect } from "effect"`,
+		`import * as G from "@bjornpagen/grizzle/run"`,
+		`import * as T from "./fenced.schema.g.js"`,
+		`const call = (op) => Effect.runPromise(Effect.result(op).pipe(G.Deadline.within("20 seconds"), Effect.provide(G.NodeDb.layer({ login: T.app, deploymentId: "access-fenced", reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }, credential: { tag: "Peer" }, host: { tag: "LongLived" } }))))`,
+		`const p = G.principal(T.app.roles.placer, {})`,
+		`const read = await call(G.read(T.unplaced, { test: 1n }, p))`,
+		`const write = await call(G.write(T.place, { test: 1n }, p))`,
+		`console.log(JSON.stringify({ read: read._tag === "Success" ? read.success.map((row) => [String(row.test), String(row.start)]) : read, write: write._tag === "Success" ? "Success" : write }))`
+	],
+	"\n"
+)
+
 /** The role of `principal` on `side` (r or w) of the installation `root`. */
 const roleOf = (root: string, side: "r" | "w", principal: string) =>
 	`${side}__${root}__${principal}`
@@ -208,7 +256,7 @@ const steps = [
 	["migrate", "grizzle.config.ts", "--lock-wait", "2"]
 ] as const
 
-/** `module` installed: each step of the command line asserted. */
+/** `module` installed, each step of the command line asserted: its project's directory. */
 const installed = (checkoutRoot: string, member: PgMember, database: string, module: string) =>
 	Effect.gen(function* () {
 		const dir = yield* projectOf(checkoutRoot, module)
@@ -216,6 +264,7 @@ const installed = (checkoutRoot: string, member: PgMember, database: string, mod
 			const ran = yield* grizzle(checkoutRoot, dir, argv, member, database, asSuperuser)
 			assert.equal(ran.status, 0, `grizzle ${Arr.join(argv, " ")}: ${Arr.join(ran.lines, "; ")}`)
 		}
+		return dir
 	})
 
 /**
@@ -267,7 +316,8 @@ const cases = [
 	"no policy",
 	"no policy through a derived relation",
 	"relation read",
-	"two families of one owner"
+	"two families of one owner",
+	"a join past the planner's cap"
 ] as const
 type Case = (typeof cases)[number]
 
@@ -356,6 +406,40 @@ const run = (which: Case, checkoutRoot: string, member: PgMember, database: stri
 					],
 					"each append policy once on each table"
 				)
+				return
+			}
+			case "a join past the planner's cap": {
+				const dir = yield* installed(checkoutRoot, member, database, "fenced.schema.ts")
+				const admin = yield* client(member, database)
+				const held = yield* query(admin, roster("Catalog"))
+				const bare = yield* query(admin, unpoliced("Catalog"))
+				assert.deepEqual(bare, [], "no role holds a grant on a table without a policy to it")
+				assert.deepEqual(
+					held,
+					[...derivedFenced],
+					"each of the placer's roles holds exactly what its programs touch, never Section's engine"
+				)
+				yield* query(
+					admin,
+					`INSERT INTO "Catalog"."Step" ("from", "to") VALUES (1, 2), (2, 3), (3, 4), (4, 5), (5, 6), (6, 7), (7, 8)`
+				)
+				yield* query(admin, `INSERT INTO "Catalog"."Member" (test, start) VALUES (8, 1), (8, 5)`)
+				yield* query(
+					admin,
+					`INSERT INTO "Catalog"."Section" (test, section, engine) VALUES (8, 3, 9)`
+				)
+				const answered = yield* node(dir, fencedClient, [], member, database, asSuperuser)
+				assert.equal(answered.status, 0, `the client: ${Arr.join(answered.lines, "; ")}`)
+				assert.deepEqual(
+					Arr.filter(answered.lines, Str.startsWith('{"read":')),
+					['{"read":[["8","1"]],"write":"Success"}'],
+					"the read answers the member seven Steps away with no section before its start, and the write is accepted"
+				)
+				const placed = yield* query(
+					admin,
+					`SELECT test, start FROM "Catalog"."Placed" ORDER BY 1, 2`
+				)
+				assert.deepEqual(placed, ["8|1"], "the write placed that member")
 				return
 			}
 			case "derived grants": {
@@ -489,7 +573,7 @@ export const aPrincipalHoldsExactlyWhatItsProgramsTouch = property.exhaust(
 			kind: "specification",
 			name: "Access.Privileges (a principal's roles hold exactly its served programs' touches) and PostgreSQL's privilege checks"
 		},
-		box: "a content layer and a learner layer over it; a reader, an inserter and a scoped reader opening the content layer; a dead policy; an open beside a scope; a relation read by name; two families of one owner",
+		box: "a content layer and a learner layer over it; a reader, an inserter and a scoped reader opening the content layer; a dead policy; an open beside a scope; a relation read by name; two families of one owner; a read and a write of ten relations in one join over a relation read in part",
 		kept: [],
 		kills: [
 			{
@@ -532,6 +616,12 @@ export const aPrincipalHoldsExactlyWhatItsProgramsTouch = property.exhaust(
 				original: "    one sc = if not (decided (decEqDecl sc.principal o.principal)) then [] else",
 				replacement: "    one sc = if True then [] else",
 				why: "A scoped principal opens a layer holding its scope's refinement, reading every learner's answers."
+			},
+			{
+				file: "compiler/src/Grizzle/Plan/Project.idr",
+				original: "    [] => Right (narrowed q)",
+				replacement: "    [] => Right q",
+				why: "metis's Testing grader at its generation 2: a fence's select list names every column of its relations, Section's unread `engine` among them, which the role is not granted, so PostgreSQL refuses the read and the write at the call (42501)."
 			}
 		]
 	}
