@@ -58,8 +58,11 @@ the dev tools and the testing library beside them and the tests and scripts at i
 
 ## Development environment
 
-Everything runs natively on one Linux machine, Ubuntu. There is no Docker, no container image and no hosted CI, and no
-git hook: a lane lands on `main` through its checks and `scripts/land-push.sh` (How changes land), and the release
+Everything runs natively on one Linux machine, Ubuntu. There is no Docker, no container image and no hosted CI.
+A lane lands on `main` through its checks and `scripts/land-push.sh` (How changes land), which writes a tree-keyed
+landing receipt once the checks pass; the hub's `pre-receive` hook runs `scripts/hub-door.sh` (as `main` held it
+before the push, with `GRIZZLE_GATE_RECEIPTS` unset) on every update of `refs/heads/main`, refusing any ungated or
+non-fast-forward push before publishing `main` to GitHub atomically. The release
 check (`scripts/release.sh`) searches every test tier at once under the seed the release gates on. The kill census
 (`scripts/kills.sh`) checks every declared kill: the release check proves the product right, the census that each test
 still catches the bug it declares.
@@ -89,14 +92,22 @@ Branch `main` is trunk, the repository's one branch: no lane holds a branch of i
 1. `jj git fetch`, then `jj rebase -b @ -o main@origin`.
 2. The checks pass on the tree that lands: `pnpm check`'s typecheck, lint, format, dead-code, workspace gate,
    architecture and dedupe, and the repository properties (`test/unit/dev`).
-3. A commit that touches `packages/*/src` or `compiler/` carries a Neon review: one bounded call on the change and the
-   contract it implements, each finding verified and recorded accepted or rejected with its reason in the commit
-   message, and the trailer `Neon-review: <path to review.md>` (relative to `~/.cache/grizzle/research`), which
-   `scripts/land-push.sh` checks is an answered review.
+3. A commit that touches `packages/*/src/`, `compiler/src/` or `compiler/grizzle.ipkg` carries a Neon review: one
+   bounded call on the change (or on one cohesive architectural slice across multiple commits in a push, which may
+   share the same `Neon-review: <path>` trailer pointing to that slice's answered `review.md`), each finding verified
+   and recorded accepted or rejected with its reason in the commit message, and the trailer
+   `Neon-review: <path to review.md>` (relative to `~/.cache/grizzle/research`), which `scripts/land-push.sh` and
+   `scripts/hub-door.sh` verify is an answered review (or valid `exhausted.md`). Commits touching only tests, fixtures,
+   goldens or docs (including `compiler/test/`) need no Neon call.
 4. A commit that undoes a hunk of a commit landed after its change was begun names it, one `Undoes: <commit>` trailer
-   each; `scripts/land-push.sh` refuses a silent undo.
-5. The commit's message states what changed and what was deleted; it lands fast-forward only, hub then origin, by
-   `scripts/land-push.sh <commit>`, which runs the checks on the tree that lands, never `jj git push`.
+   each; `scripts/land-push.sh` refuses a silent undo, and both `scripts/land-push.sh` and `scripts/hub-door.sh` verify
+   every `Undoes:` trailer resolves to an ancestor commit.
+5. The commit's message states what changed and what was deleted; it lands fast-forward only through
+   `scripts/land-push.sh <commit>`, which runs the checks on the tree that lands, writes a tree-keyed receipt under
+   `~/.cache/grizzle/gate-receipts`, and pushes to the hub (whose `pre-receive` door `scripts/hub-door.sh` validates
+   the fast-forward, receipt, commit messages, conflict paths, `Undoes:` and `Neon-review:` trailers and publishes
+   `main` to GitHub atomically; before the hub door is enabled, `scripts/land-push.sh` pushes `hub` then `origin`),
+   never `jj git push`.
 
 A lane's scripts are committed under `scripts/`, never kept under `~/.cache`.
 
@@ -117,7 +128,8 @@ A lane's scripts are committed under `scripts/`, never kept under `~/.cache`.
 | `scripts/gate.sh [paths]` | Every property, or the named modules', on the working tree, as a unit of `grizzle.slice`. |
 | `scripts/release.sh` | The release check: every property of every tier searched. |
 | `scripts/kills.sh` | The kill census: every kill each property declares checked. |
-| `scripts/land-push.sh <commit>` | Lands a checked commit on `main`, hub then origin, fast-forward only. |
+| `scripts/land-push.sh <commit>` | Checks `<commit>`, writes its tree-keyed landing receipt, and lands fast-forward on `main` (via the hub door, or hub then origin before the door is enabled). |
+| `scripts/hub-door.probe.sh` | Exercises `scripts/hub-door.sh` and `scripts/land-policy.sh` in a throwaway bare hub (`git push` and `jj git push`). |
 | `pnpm pg:build` / `pnpm pg:source` | The pinned PostgreSQL's build and source. |
 
 ## Code rules

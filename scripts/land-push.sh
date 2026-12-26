@@ -1,112 +1,85 @@
 #!/usr/bin/env bash
-# scripts/land-push.sh <commit>: land <commit> on main (grizzle's trunk) at hub then origin, fast-forward only.
+# scripts/land-push.sh <commit>: land <commit> on main (grizzle's trunk) fast-forward only — to hub alone when the hub
+# is its door (metis-box.door=true or remote.origin.pushurl=no-push, so the hub's pre-receive runs scripts/hub-door.sh
+# and publishes main to GitHub atomically), or to hub then origin before the hub becomes a door.
 # The one way a commit lands on main: plain `git push` refuses a non-fast-forward; `jj git push` does not (it force-pushes a bookmark that
 # moved sideways, which dropped four landed commits on 2026-12-10). Run it from the lane's own workspace, whose
 # scripts/ holds it: it reads and pushes the repository of the current directory, never the store checkout its
 # workspaces are linked to (scripts/tree.sh laneTree).
 # main moves faster than one round of checks, so a landing that loses the race lands anyway: when main has moved past
 # the commit's base, land-push rebases the lane's commits onto it in the lane's working tree, checks the rebased tree
-# whole again, and pushes that, round after round until a push lands. A rebase that conflicts stops it: the working tree
-# is left at the lane's commit as it was, the conflicting files are named, and it exits 1. Only a tree every check checked
-# is ever pushed.
+# whole again, writes a tree-keyed landing receipt (~/.cache/grizzle/gate-receipts), and pushes that, round after round
+# until a push lands. A rebase that conflicts stops it: the working tree is left at the lane's commit as it was, the
+# conflicting files are named, and it exits 1. Only a tree every check checked is ever pushed.
 set -euo pipefail
 (($# == 1)) || {
 	echo "usage: scripts/land-push.sh <commit>" >&2
 	exit 2
 }
+hubIsDoor() {
+	local hubUrl
+	if hubUrl=$(git remote get-url hub 2> /dev/null) && [ -d "$hubUrl" ] &&
+		[ "$(git --git-dir="$hubUrl" config --bool --get metis-box.door 2> /dev/null || true)" = true ]; then
+		return 0
+	fi
+	[ "$(git config --get remote.origin.pushurl 2> /dev/null || true)" = no-push ]
+}
 # The rules that check a landing are main's, never a lane's older copy: a lane whose workspace predates a new check
-# (2026-12-13: two landings passed without the Idris gate their land-push.sh did not yet hold) runs main's land-push.sh
-# and tree.sh, fetched from origin, in their place. GRIZZLE_LAND_PUSH_SELF marks the copy already running main's.
+# (2026-12-13: two landings passed without the Idris gate their land-push.sh did not yet hold) runs main's land-push.sh,
+# tree.sh and land-policy.sh, fetched from hub (when it is a door) or origin, in their place. GRIZZLE_LAND_PUSH_SELF marks
+# the copy already running main's.
 if [ "${GRIZZLE_LAND_PUSH_SELF:-}" != main ]; then
-	git fetch -q origin "+refs/heads/main:refs/remotes/origin/main"
+	if hubIsDoor; then
+		selfRemote=hub
+	else
+		selfRemote=origin
+	fi
+	git fetch -q "$selfRemote" "+refs/heads/main:refs/remotes/$selfRemote/main"
 	current=$(mktemp -d)
-	git show refs/remotes/origin/main:scripts/land-push.sh > "$current/land-push.sh"
-	git show refs/remotes/origin/main:scripts/tree.sh > "$current/tree.sh"
+	git show "refs/remotes/$selfRemote/main:scripts/land-push.sh" > "$current/land-push.sh"
+	git show "refs/remotes/$selfRemote/main:scripts/tree.sh" > "$current/tree.sh"
+	if git cat-file -e "refs/remotes/$selfRemote/main:scripts/land-policy.sh" 2> /dev/null; then
+		git show "refs/remotes/$selfRemote/main:scripts/land-policy.sh" > "$current/land-policy.sh"
+	fi
 	chmod +x "$current/land-push.sh"
-	GRIZZLE_LAND_PUSH_SELF=main exec "$current/land-push.sh" "$@"
+	GRIZZLE_LAND_PUSH_SELF=main GRIZZLE_LAND_PUSH_TMP="$current" exec "$current/land-push.sh" "$@"
 fi
+# Every scratch path this landing made, deleted however it ends.
+scratch=()
+if [ -n "${GRIZZLE_LAND_PUSH_TMP:-}" ]; then
+	scratch+=("$GRIZZLE_LAND_PUSH_TMP")
+fi
+scrub() {
+	local p
+	for p in "${scratch[@]}"; do
+		[ ! -e "$p" ] || rm -r -f -- "$p"
+	done
+}
+trap scrub EXIT
+trap 'exit 143' HUP INT TERM
+selfDir=$(dirname -- "$0")
 # shellcheck source=scripts/tree.sh
-. "$(dirname -- "$0")/tree.sh"
+. "$selfDir/tree.sh"
+if [ ! -f "$selfDir/land-policy.sh" ]; then
+	git show refs/remotes/origin/main:scripts/land-policy.sh > "$selfDir/land-policy.sh"
+fi
+# shellcheck source=scripts/land-policy.sh
+. "$selfDir/land-policy.sh"
 laneTree land-push.sh
 sha=$(git rev-parse --verify "$1^{commit}")
-remotes=(hub origin)
+if hubIsDoor; then
+	remotes=(hub)
+else
+	remotes=(hub origin)
+fi
 # The branch it lands on: main, grizzle's trunk and its one branch (next, v2's, was merged into it and deleted). A
 # landing runs no consumer leg.
 branch=main
-# Each round, every remote is fetched and every check passes before any push, so a refusal leaves both remotes as they
-# were.
-# A jj-conflicted commit materializes in git as a tree of .jjconflict-* side directories; never land one, nor any
-# commit between a remote's main and <commit> (2026-12-10: 2d3a3fb7 landed with 18,977 such files). Each listing and
-# count is a plain assignment, never a condition or a loop's word list, so under set -e a failing git aborts the landing
-# rather than reading as "none": grep reads the whole listing (no -q: under pipefail, grep -q exiting early SIGPIPEs
-# ls-tree, which let 8456487c, 22,197 such paths, through on 2026-12-10), -z keeps git from quoting a path, -t lists
-# the side directories themselves, --full-tree lists the whole tree from any directory, and only a count of exactly 0
-# passes.
-# A commit that touches packages/*/src or anything under compiler/ lands only with a Neon review of it: each `Neon-review: <path>` trailer its
-# message carries (git's trailers; one or more, every one must pass) names, relative to ~/.cache/grizzle/research and
-# without `..`, one of:
-# - an answered review: a non-empty review.md whose directory's call.log (neon-call's `<dir> <finish_reason> <chars>
-#   <usd>`) ends `stop` with chars above 0, or a non-empty combined.md whose directory's last continuation
-#   (cont-<n>, n greatest) has such a call.log;
-# - an exhausted record, a file named exhausted.md (the neon-review skill's status=exhausted: the slice stayed empty
-#   after recovery), whose first line is `Status: exhausted`, which states the exact question its calls asked
-#   (`Question: <text>`) and those calls (`Calls: <text>`), and which names the tests that cover that question, one
-#   `Covered-by: <path>` line each, at least one. Every path is a *.test.ts file in the commit's tree, or an Idris test
-#   module in it (compiler/test/<phase>/src/<module>.idr) that compiler/test/tests.list registers `run` or
-#   `proved`, so the Idris gate below runs or proves it on these bits: a `built` tool, an unlisted module, a missing
-#   path or any other file is no cover. Exhaustion is no approval: the record only names what the landing gate itself
-#   then holds, and an answered review's unaddressed findings are never waived by one.
-# A commit that touches no packages/*/src path and nothing under compiler/ (docs, tests, formatting) needs no trailer.
-research="$HOME/.cache/grizzle/research"
-# answered <call.log>: the call it records ended `stop` with an answer.
-answered() {
-	local finish chars
-	[ -f "$1" ] || return 1
-	read -r _ finish chars _ < "$1" || true
-	[ "$finish" = stop ] && [[ "$chars" =~ ^[0-9]+$ ]] && ((chars > 0))
-}
-# reviewed <commit> <path>: the trailer's path is an answered review or an exhausted record, by the shapes above.
-reviewed() {
-	local c=$1 path=$2 file dir last tests
-	[[ "$path" != /* && "/$path/" != */../* ]] || return 1
-	file="$research/$path"
-	dir=$(dirname -- "$file")
-	case "$(basename -- "$file")" in
-	review.md)
-		[ -n "$(tr -d '[:space:]' < "$file" 2> /dev/null)" ] && answered "$dir/call.log"
-		;;
-	combined.md)
-		last=$(find "$dir" -mindepth 1 -maxdepth 1 -type d -name 'cont-*' 2> /dev/null | while IFS= read -r d; do basename -- "$d"; done | sort -V | tail -n 1)
-		[ -n "$(tr -d '[:space:]' < "$file" 2> /dev/null)" ] && [ -n "$last" ] && answered "$dir/$last/call.log"
-		;;
-	exhausted.md)
-		[ -f "$file" ] && [ "$(head -n 1 "$file")" = "Status: exhausted" ] || return 1
-		[ -n "$(sed -n 's/^Question: *//p' "$file" | tr -d '[:space:]')" ] || return 1
-		[ -n "$(sed -n 's/^Calls: *//p' "$file" | tr -d '[:space:]')" ] || return 1
-		tests=$(sed -n 's/^Covered-by: *//p' "$file")
-		[ -n "$tests" ] || return 1
-		while IFS= read -r t; do
-			git cat-file -e "$c:$t" 2> /dev/null || return 1
-			case "$t" in
-			*.test.ts) ;;
-			compiler/test/*/src/*.idr)
-				git show "$c:compiler/test/tests.list" | awk -v path="$t" '
-					{ sub(/#.*/, "") }
-					$2 == "run" || $2 == "proved" {
-						for (i = 4; i <= NF; i++) {
-							gsub(/\./, "/", $i)
-							if ("compiler/test/" $1 "/src/" $i ".idr" == path) found = 1
-						}
-					}
-					END { exit !found }' || return 1
-				;;
-			*) return 1 ;;
-			esac
-		done <<< "$tests"
-		;;
-	*) return 1 ;;
-	esac
-}
+# Each round, every remote is fetched and every check passes before any receipt is written or any push runs, so a
+# refusal leaves every remote as it was. Commit-level invariants (non-empty messages, zero .jjconflict* or
+# JJ-CONFLICT-README paths, valid ancestor Undoes: trailers, and valid Neon-review: trailers on commits touching
+# packages/*/src/, compiler/src/ or compiler/grizzle.ipkg — multiple commits of one cohesive slice may share one
+# answered review.md) live in scripts/land-policy.sh so scripts/hub-door.sh enforces the exact same rules at the hub.
 # fetched: every remote's main read into its tracking ref by an explicit refspec and named by its full ref, so neither a
 # remote's fetch configuration nor a local branch or tag named <remote>/main can stand in for it; and `tip`, the newest
 # of them, which every other descends to. Remotes whose main branches have diverged are refused: no rebase serves both.
@@ -234,7 +207,7 @@ unrevertedSilently() {
 		for x in $blamed; do
 			if [ -z "${after[$x]:-}" ]; then
 				after[$x]=yes
-				if grep -qx "$x" <<< "$stack" || grep -qx "$x" <<< "$named"; then
+				if grep -qx "$x" <<< "$stack"; then
 					after[$x]=no
 				else
 					for b in "${bases[@]}"; do
@@ -248,8 +221,12 @@ unrevertedSilently() {
 			seen[$f $x]=1
 			undoneHunks "$c" "$f" "$x"
 			if [ "$undoneCount" != 0 ]; then
-				echo "land-push: $(git rev-parse --short "$c") undoes $undoneCount hunk(s) of $(git log -1 --format='%h (%s)' "$x" | cut -c1-100) in $f, landed after its change was begun, and does not name it" >&2
-				silent=1
+				if grep -qx "$x" <<< "$named"; then
+					requiredUndoes[$x]=1
+				else
+					echo "land-push: $(git rev-parse --short "$c") undoes $undoneCount hunk(s) of $(git log -1 --format='%h (%s)' "$x" | cut -c1-100) in $f, landed after its change was begun, and does not name it" >&2
+					silent=1
+				fi
 			fi
 		done
 	done < <(git diff --no-renames --no-ext-diff -U0 "$c^" "$c" | awk '
@@ -259,9 +236,11 @@ unrevertedSilently() {
 }
 # unreverted: every commit of the landing as the lane made it (landing, before any rebase of land-push's own, which
 # merges and undoes nothing) passes unrevertedSilently; a refusal names each undone hunk's file and landed commit.
+# Records any post-author undone commits verified under Undoes: in `undoesCsv` for the landing receipt.
 unreverted() {
 	local base stack c
 	silent=0
+	declare -A requiredUndoes=()
 	base=$(git merge-base "$tip" "$landing")
 	stack=$(git rev-list "$base..$landing")
 	for c in $stack; do
@@ -271,50 +250,33 @@ unreverted() {
 		echo "land-push: a rebase or a restore undid landed work above: put it back (jj restore --from main@origin <file>, then redo your own edit), or, if the undo is meant, add one \`Undoes: <commit>\` trailer per commit named, then retry" >&2
 		exit 1
 	fi
+	if ((${#requiredUndoes[@]} == 0)); then
+		undoesCsv=none
+	else
+		undoesCsv=$(printf '%s\n' "${!requiredUndoes[@]}" | sort -u | paste -sd, -)
+	fi
 }
-# checked: every commit between each remote's main and sha carries its message, holds no jj conflict side and, touching
-# packages/*/src, names its Neon review; the working tree is the commit's; and every package's typecheck, every
-# package's lint, the dead-code scan, the format check and every unit property (test/unit) pass on it. Every remote's main is an ancestor of sha, so the
-# push is a fast-forward of what was checked.
+# checked: every commit between each remote's main and sha passes the landing policy (scripts/land-policy.sh: non-empty
+# message, zero jj conflict-side paths, valid ancestor Undoes: trailers, and valid Neon-review: trailers on commits
+# touching packages/*/src/, compiler/src/ or compiler/grizzle.ipkg); the working tree is the commit's before and after
+# the checks; every package's typecheck, every package's lint, the dead-code scan, the format check, the workspace gate,
+# the Idris gate and every unit property (test/unit) pass on it; and a tree-keyed landing receipt is written for sha's
+# tree so the hub door (scripts/hub-door.sh) admits it. Every remote's main is an ancestor of sha, so the push is a
+# fast-forward of what was checked.
 checked() {
-	local remote base commits c message listing n changed touched reviews r
+	local remote base policyWork
+	mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}"
+	policyWork=$(mktemp -d "${XDG_CACHE_HOME:-$HOME/.cache}/land-push-policy.XXXXXX")
+	scratch+=("$policyWork")
 	for remote in "${remotes[@]}"; do
 		base=$(git rev-parse --verify "refs/remotes/$remote/$branch^{commit}")
 		if ! git merge-base --is-ancestor "$base" "$sha"; then
 			echo "land-push: $remote/$branch ($(git rev-parse --short "$base")) is not an ancestor of $(git rev-parse --short "$sha"): fetch, rebase onto it, gate, retry" >&2
 			exit 1
 		fi
-		commits=$(git rev-list "$base..$sha")
-		for c in $commits; do
-			message=$(git log -1 --format=%B "$c")
-			if [ -z "$(tr -d '[:space:]' <<< "$message")" ]; then
-				echo "land-push: $(git rev-parse --short "$c") has an empty message: describe it (jj describe), then retry" >&2
-				exit 1
-			fi
-			listing=$(git ls-tree --full-tree -r -t -z --name-only "$c" | tr '\0' '\n')
-			n=$(grep -c -E '(^|/)(\.jjconflict|JJ-CONFLICT-README$)' <<< "$listing" || true)
-			if [ "$n" != 0 ]; then
-				echo "land-push: $(git rev-parse --short "$c") holds jj conflict-side paths (.jjconflict* or JJ-CONFLICT-README): resolve it in jj, then retry" >&2
-				exit 1
-			fi
-			changed=$(git diff-tree --root --no-commit-id --name-only -r "$c")
-			touched=$(grep -c -E '^(packages/[^/]+/src/|compiler/)' <<< "$changed" || true)
-			if [ "$touched" != 0 ]; then
-				reviews=$(git log -1 --format='%(trailers:key=Neon-review,valueonly)' "$c")
-				if [ -z "$(tr -d '[:space:]' <<< "$reviews")" ]; then
-					echo "land-push: $(git rev-parse --short "$c") touches packages/*/src or compiler/ and carries no Neon-review trailer: review the diff with Neon (the neon-review skill), add \`Neon-review: <path>\` (relative to $research) to its message, then retry" >&2
-					exit 1
-				fi
-				while IFS= read -r r; do
-					[ -n "$r" ] || continue
-					if ! reviewed "$c" "$r"; then
-						echo "land-push: $(git rev-parse --short "$c") names Neon-review: $r, which is neither an answered review (a non-empty review.md or combined.md whose call ended stop) nor an exhausted record (exhausted.md: first line Status: exhausted, then Question: <the question its calls asked>, Calls: <the calls and how each ended>, and Covered-by: <test> lines naming tests in the commit): recover the slice per the neon-review skill, fix the trailer, then retry" >&2
-						exit 1
-					fi
-				done <<< "$reviews"
-			fi
-		done
+		grizzle_check_range "land-push" "$base" "$sha" "$policyWork" || exit 1
 	done
+	rm -r -- "$policyWork"
 	owned
 	# Every package's typecheck, every package's lint, the dead-code scan, the format check, the workspace gate (every
 	# tsconfig's plugin block, the Effect-free packages, the tree's file names) and the Idris gate (the compiler
@@ -341,17 +303,9 @@ checked() {
 		echo "land-push: a unit property (test/unit) fails on $(git rev-parse --short "$sha"), its property named above: fix it, then retry" >&2
 		exit 1
 	fi
+	owned
+	grizzle_write_receipt "$sha" "$undoesCsv"
 }
-# Every scratch path this landing made, deleted however it ends.
-scratch=()
-scrub() {
-	local p
-	for p in "${scratch[@]}"; do
-		[ ! -e "$p" ] || rm -r -f -- "$p"
-	done
-}
-trap scrub EXIT
-trap 'exit 143' HUP INT TERM
 # pushed: sha pushed to every remote's main in order, fast-forward only, `landed` set to 1. A push refused because that
 # remote's main moved meanwhile (another lane landed between the checks and the push) sets it to 0, for another round;
 # any other failure leaves the remote's main an ancestor of sha and exits. It is never called as a condition, so set -e
