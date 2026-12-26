@@ -603,6 +603,19 @@ cases =
   , MkCase "roster+const undecided order beside v = 1" rosterAndV1Grant
       (top (mkOrderLimit (docTwo [] [cmp CmpEq (col [hDoc] 0 "v") (lit 1)] "id" "org")
               (ExactOrder (MkOrderBy (MkOrderKey (col [hTwo] 0 "y") Asc) []) (LimitTo (lit 1))))) RefusedByLayout
+  , MkCase "grouped read ordered by grouping key" tenantAll
+      (top (mkOrderLimit
+              (mkGroupBy hTwo (docOne [] [bound []] "v")
+                (GroupKey (col [hOne] 0 "x") (GroupAgg AggCount (lit 1) (CountRows CountInt8) GroupNil)))
+              (ExactOrder (MkOrderBy (MkOrderKey (col [hTwo] 0 "x") Asc) []) (LimitTo (lit 1))))) Admitted
+  , MkCase "grouped read ordered by aggregate alone" tenantAll
+      (top (mkOrderLimit
+              (mkGroupBy hTwo (docOne [] [bound []] "v")
+                (GroupKey (col [hOne] 0 "x") (GroupAgg AggCount (lit 1) (CountRows CountInt8) GroupNil)))
+              (ExactOrder (MkOrderBy (MkOrderKey (col [hTwo] 0 "y") Asc) []) (LimitTo (lit 1))))) RefusedByLayout
+  , MkCase "keyed read ordered by PK id beside org = claim" tenantAll
+      (top (mkOrderLimit (docTwo [] [bound []] "id" "v")
+              (ExactOrder (MkOrderBy (MkOrderKey (col [hTwo] 0 "x") Asc) []) (LimitTo (lit 1))))) Admitted
   ]
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -1324,7 +1337,22 @@ rosterGateTermFailures pg =
         "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[" ++ binds ++ "],\"source\":{\"kind\":\"relation\",\"name\":\"Notice\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[" ++ castCond ++ "," ++ addCond ++ "]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[\"Notice\"]}"
       mkSumOrderQuery : String -> String
       mkSumOrderQuery binds =
+        "{\"body\":{\"count\":{\"count\":1,\"kind\":\"literal\"},\"input\":{\"by\":[{\"attribute\":\"a\",\"direction\":\"asc\"}],\"input\":{\"arms\":[{\"atoms\":[{\"bindings\":[" ++ binds ++ "],\"source\":{\"kind\":\"relation\",\"name\":\"Notice\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"a\",\"kind\":\"attribute\"}},\"name\":\"a\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"event\",\"kind\":\"attribute\"}},\"name\":\"event\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"order\"},\"kind\":\"take\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[\"Notice\"]}"
+      mkSumOrderByPkQuery : String -> String
+      mkSumOrderByPkQuery binds =
         "{\"body\":{\"count\":{\"count\":1,\"kind\":\"literal\"},\"input\":{\"by\":[{\"attribute\":\"id\",\"direction\":\"asc\"}],\"input\":{\"arms\":[{\"atoms\":[{\"bindings\":[" ++ binds ++ "],\"source\":{\"kind\":\"relation\",\"name\":\"Notice\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"event\",\"kind\":\"attribute\"}},\"name\":\"event\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"order\"},\"kind\":\"take\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[\"Notice\"]}"
+      groupedByADefault =
+        "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[" ++ ownerBind ++ "],\"source\":{\"kind\":\"relation\",\"name\":\"Notice\"}}],\"projection\":[{\"head\":{\"kind\":\"countNatural\"},\"name\":\"n\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"a\",\"kind\":\"attribute\"}},\"name\":\"a\"}],\"selection\":[]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[\"Notice\"]}"
+      groupedByATake =
+        "{\"body\":{\"count\":{\"count\":1,\"kind\":\"literal\"},\"input\":{\"by\":[{\"attribute\":\"a\",\"direction\":\"asc\"}],\"input\":{\"arms\":[{\"atoms\":[{\"bindings\":[" ++ ownerBind ++ "],\"source\":{\"kind\":\"relation\",\"name\":\"Notice\"}}],\"projection\":[{\"head\":{\"kind\":\"countNatural\"},\"name\":\"n\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"a\",\"kind\":\"attribute\"}},\"name\":\"a\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"order\"},\"kind\":\"take\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[\"Notice\"]}"
+      groupedByPkTake =
+        "{\"body\":{\"count\":{\"count\":1,\"kind\":\"literal\"},\"input\":{\"by\":[{\"attribute\":\"id\",\"direction\":\"asc\"}],\"input\":{\"arms\":[{\"atoms\":[{\"bindings\":[" ++ ownerBind ++ "],\"source\":{\"kind\":\"relation\",\"name\":\"Notice\"}}],\"projection\":[{\"head\":{\"arg\":{\"atom\":0,\"attribute\":\"a\",\"kind\":\"attribute\"},\"fn\":\"sum\",\"kind\":\"aggregate\"},\"name\":\"total\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"order\"},\"kind\":\"take\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[\"Notice\"]}"
+      ungroupedCountTake =
+        "{\"body\":{\"count\":{\"count\":1,\"kind\":\"literal\"},\"input\":{\"by\":[{\"attribute\":\"n\",\"direction\":\"asc\"}],\"input\":{\"arms\":[{\"atoms\":[{\"bindings\":[" ++ ownerBind ++ "],\"source\":{\"kind\":\"relation\",\"name\":\"Notice\"}}],\"projection\":[{\"head\":{\"kind\":\"countNatural\"},\"name\":\"n\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"order\"},\"kind\":\"take\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[\"Notice\"]}"
+      groupedByAggOnly =
+        "{\"body\":{\"count\":{\"count\":1,\"kind\":\"literal\"},\"input\":{\"by\":[{\"attribute\":\"n\",\"direction\":\"asc\"}],\"input\":{\"arms\":[{\"atoms\":[{\"bindings\":[" ++ ownerBind ++ "],\"source\":{\"kind\":\"relation\",\"name\":\"Notice\"}}],\"projection\":[{\"head\":{\"kind\":\"countNatural\"},\"name\":\"n\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"a\",\"kind\":\"attribute\"}},\"name\":\"a\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"order\"},\"kind\":\"take\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[\"Notice\"]}"
+      groupedByPartialKey =
+        "{\"body\":{\"count\":{\"count\":1,\"kind\":\"literal\"},\"input\":{\"by\":[{\"attribute\":\"a\",\"direction\":\"asc\"}],\"input\":{\"arms\":[{\"atoms\":[{\"bindings\":[" ++ ownerBind ++ "],\"source\":{\"kind\":\"relation\",\"name\":\"Notice\"}}],\"projection\":[{\"head\":{\"kind\":\"countNatural\"},\"name\":\"n\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"a\",\"kind\":\"attribute\"}},\"name\":\"a\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"b\",\"kind\":\"attribute\"}},\"name\":\"b\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"order\"},\"kind\":\"take\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[\"Notice\"]}"
       mkDesc : String -> String -> String
       mkDesc policyPred queryJson =
         "{\"description\":{\"root\":\"T\",\"schemas\":[{\"bases\":[],\"claims\":[{\"attributes\":[{\"name\":\"email\",\"type\":{\"bytes\":{\"bytes\":254,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}],\"name\":\"Sess\",\"shape\":{\"kind\":\"product\"},\"source\":{\"at\":{\"kind\":\"payload\"},\"kind\":\"token\"}}],\"constraints\":[],\"endpoints\":[],\"enumerations\":[" ++ noticeTagEnum ++ "],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[{\"connections\":10,\"name\":\"app\",\"principals\":[\"actor\"],\"slaMillis\":1000}],\"name\":\"T\",\"policies\":[{\"principal\":\"actor\",\"relation\":\"Notice\",\"rows\":{\"kind\":\"where\",\"predicate\":" ++ policyPred ++ "}}],\"principals\":[{\"claims\":[\"Sess\"],\"hiddenReads\":[\"Member\"],\"name\":\"actor\",\"opens\":[],\"reads\":[\"q\"],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[" ++ queryJson ++ "],\"refinements\":[],\"relations\":[" ++ noticeRel ++ "," ++ memberRel ++ "],\"snapshots\":[],\"sums\":[" ++ noticeEventSum ++ "],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
@@ -1369,6 +1397,27 @@ rosterGateTermFailures pg =
   ++ checkAccess "Combined RosterBound+ConstBound with TiesByLayout g.sum order refused"
     (mkDesc rosterAndConstPred (mkSumOrderQuery pubBind))
     (expectReason "Combined RosterBound+ConstBound with TiesByLayout g.sum order refused" "an order that does not decide every row")
+  ++ checkAccess "Combined RosterBound+ClaimBound with PK-decided g.sum order admitted"
+    (mkDesc rosterAndClaimPred (mkSumOrderByPkQuery ownerBind))
+    (expectAdmitted "Combined RosterBound+ClaimBound with PK-decided g.sum order admitted")
+  ++ checkAccess "ClaimBound grouped read ordered by grouping key (default result order) admitted"
+    (mkDesc ownerPred groupedByADefault)
+    (expectAdmitted "ClaimBound grouped read ordered by grouping key (default result order) admitted")
+  ++ checkAccess "ClaimBound grouped read ordered by grouping key with LIMIT admitted"
+    (mkDesc ownerPred groupedByATake)
+    (expectAdmitted "ClaimBound grouped read ordered by grouping key with LIMIT admitted")
+  ++ checkAccess "ClaimBound grouped read over PK ordered by PK (keyedAggregation target) admitted"
+    (mkDesc ownerPred groupedByPkTake)
+    (expectAdmitted "ClaimBound grouped read over PK ordered by PK (keyedAggregation target) admitted")
+  ++ checkAccess "ClaimBound ungrouped aggregate ordered by count admitted"
+    (mkDesc ownerPred ungroupedCountTake)
+    (expectAdmitted "ClaimBound ungrouped aggregate ordered by count admitted")
+  ++ checkAccess "ClaimBound grouped read ordered by aggregate alone refused"
+    (mkDesc ownerPred groupedByAggOnly)
+    (expectReason "ClaimBound grouped read ordered by aggregate alone refused" "an order that does not decide every row")
+  ++ checkAccess "ClaimBound grouped read ordered by partial grouping key refused"
+    (mkDesc ownerPred groupedByPartialKey)
+    (expectReason "ClaimBound grouped read ordered by partial grouping key refused" "an order that does not decide every row")
 
 covering
 main : IO ()

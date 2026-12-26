@@ -31,7 +31,11 @@
  *   `ClaimBound` / `ConstBound` policies with raising selection quals or undecided `g.sum` orders (`GZ0090`);
  * - gated parent inclusion: a read of a roster-gated parent semijoined to a child included in it keeps the
  *   parent (the inclusion never rewrites the read onto the child alone), so it answers the child's rows with the
- *   gate open and no row to an inactive or absent member.
+ *   gate open and no row to an inactive or absent member;
+ * - claim-bound grouped read ordering: a grouped read over a claim-bound relation ordered by its grouping key
+ *   (default result order, explicit `.orderBy(groupKey).take(n)`, and PK-keyed aggregation rewritten post-Opt
+ *   by `keyedAggregation`) is admitted and returns exact per-owner grouped rows on live PG 19, while ordering
+ *   only by an aggregate or a partial grouping key stays refused `GZ0090` (`UndecidedOrderOverHiddenRow`).
  *
  * Oracle: Access.Views (`RosterBound`, `RosterGate`, `rosterGovernedBy`), Access.ReadWrite (`noRosterEscalation`),
  * Access.ErrorChannel (`gatesCovered`), Ddl.Access (`buildRosterGate`, `PolicyReaderRole`), Ddl.Reader (`GZ0715`),
@@ -691,10 +695,10 @@ export const topNoticeWithSum = g
 	.rule((r) => {
 		const { n } = r.vars({ n: Notice })
 		return r
-			.atom(Notice, { id: n.id, rawText: n.rawText, event: n.event })
-			.project({ id: n.id, rawText: n.rawText, event: n.event })
+			.atom(Notice, { id: n.id, a: n.a, rawText: n.rawText, event: n.event })
+			.project({ id: n.id, a: n.a, rawText: n.rawText, event: n.event })
 	})
-	.orderBy((row) => [g.asc(row.id)])
+	.orderBy((row) => [g.asc(row.a)])
 	.take(1)
 
 export const joinPublicRaising = g
@@ -798,11 +802,101 @@ export const operator = g.principal(
 export const app = g.loginRole("app", RosterPol, [member, operator], 6, 10_000)
 `
 
+const claimGroupedOrderSchema = `import * as g from "@bjornpagen/grizzle/schema"
+
+const Email = g.refinement("Email", g.str.bytes(254))
+const DocId = g.refinement("DocId", g.str.matching(g.regex("^d_[0-9a-z_]{1,32}$")))
+const OwnerMetric = g.relation(
+	"OwnerMetric",
+	{ owner: Email, id: DocId, kind: g.int4, score: g.int4 },
+	(r) => [r.owner, r.id]
+)
+const Session = g.claims("Session", { email: Email }, g.fromToken)
+
+export const RosterPol = g.schema("RosterPol", [OwnerMetric], [Session])
+
+export const countsByKindDefault = g
+	.query("countsByKindDefault", RosterPol)
+	.params({})
+	.rule((r) => {
+		const { m } = r.vars({ m: OwnerMetric })
+		return r
+			.atom(OwnerMetric, { owner: Session.claim.email, kind: m.kind })
+			.project({ kind: m.kind, n: r.count() })
+	})
+
+export const countsByKindTake = g
+	.query("countsByKindTake", RosterPol)
+	.params({})
+	.rule((r) => {
+		const { m } = r.vars({ m: OwnerMetric })
+		return r
+			.atom(OwnerMetric, { owner: Session.claim.email, kind: m.kind })
+			.project({ kind: m.kind, n: r.count() })
+	})
+	.orderBy((row) => [g.asc(row.kind)])
+	.take(2)
+
+export const sumByIdKeyedAgg = g
+	.query("sumByIdKeyedAgg", RosterPol)
+	.params({})
+	.rule((r) => {
+		const { m } = r.vars({ m: OwnerMetric })
+		return r
+			.atom(OwnerMetric, { owner: Session.claim.email, id: m.id, score: m.score })
+			.project({ id: m.id, total: r.sum(m.score) })
+	})
+	.orderBy((row) => [g.asc(row.id)])
+	.take(2)
+
+export const addMetrics = g.updateProgram(
+	"addMetrics",
+	RosterPol,
+	g.call,
+	g
+		.transition(RosterPol)
+		.params({ rows: g.tuplesOf(OwnerMetric) })
+		.changes((u, p) => [u.insert(OwnerMetric, p.rows)]),
+	[],
+	[],
+	() => []
+)
+
+export const member = g.principal(
+	"member",
+	RosterPol,
+	[Session],
+	[countsByKindDefault, countsByKindTake, sumByIdKeyedAgg],
+	[],
+	[],
+	[],
+	[g.policy(OwnerMetric, g.tuplesWhere((t) => g.eq(t.owner, Session.claim.email)))],
+	[],
+	[]
+)
+
+export const operator = g.principal(
+	"operator",
+	RosterPol,
+	[],
+	[],
+	[addMetrics],
+	[],
+	[],
+	[g.policy(OwnerMetric, g.allTuples)],
+	[],
+	[]
+)
+
+export const app = g.loginRole("app", RosterPol, [member, operator], 4, 10_000)
+`
+
 const scenarios = [
 	"active-revoked-absent-and-zero-select",
 	"scale-and-plan-budget",
 	"online-migration-lifecycle",
 	"gate-only-raising-and-order-adversarial",
+	"claim-grouped-order-decided",
 	"compile-refusals",
 	"gated-parent-inclusion"
 ] as const
@@ -1191,10 +1285,10 @@ export const ordered = g
 	.rule((r) => {
 		const { n } = r.vars({ n: ScopedNotice })
 		return r
-			.atom(ScopedNotice, { id: n.id, owner: Session.claim.email, event: n.event })
-			.project({ id: n.id, event: n.event })
+			.atom(ScopedNotice, { id: n.id, owner: Session.claim.email, score: n.score, event: n.event })
+			.project({ id: n.id, score: n.score, event: n.event })
 	})
-	.orderBy((row) => [g.asc(row.id)])
+	.orderBy((row) => [g.asc(row.score)])
 	.take(1)
 export const p = g.principal("p", RosterPol, [Session], [ordered], [], [], [Member], [
 	g.policy(
@@ -1226,10 +1320,10 @@ export const ordered = g
 	.rule((r) => {
 		const { n } = r.vars({ n: ScopedNotice })
 		return r
-			.atom(ScopedNotice, { id: n.id, published: g.bool.of(true), event: n.event })
-			.project({ id: n.id, event: n.event })
+			.atom(ScopedNotice, { id: n.id, published: g.bool.of(true), score: n.score, event: n.event })
+			.project({ id: n.id, score: n.score, event: n.event })
 	})
-	.orderBy((row) => [g.asc(row.id)])
+	.orderBy((row) => [g.asc(row.score)])
 	.take(1)
 export const p = g.principal("p", RosterPol, [Session], [ordered], [], [], [Member], [
 	g.policy(
@@ -1246,6 +1340,128 @@ export const app = g.loginRole("app", RosterPol, [p], 2, 2_000)
 `,
 					"GZ0090",
 					"an order that does not decide every row"
+				)
+
+				yield* expectCompileRefusal(
+					checkoutRoot,
+					member,
+					database,
+					"claim-bound grouped read ordered by aggregate alone refused GZ0090",
+					`${refusalBase}
+const OwnerBucket = g.relation("OwnerBucket", { owner: Email, id: DocId, kind: g.int4, bucket: g.int4 }, (r) => [r.owner, r.id])
+export const RosterPol = g.schema("RosterPol", [OwnerBucket], [Session])
+export const ordered = g
+	.query("ordered", RosterPol)
+	.rule((r) => {
+		const { b } = r.vars({ b: OwnerBucket })
+		return r
+			.atom(OwnerBucket, { owner: Session.claim.email, kind: b.kind })
+			.project({ kind: b.kind, n: r.count() })
+	})
+	.orderBy((row) => [g.asc(row.n)])
+	.take(1)
+export const p = g.principal("p", RosterPol, [Session], [ordered], [], [], [], [
+	g.policy(OwnerBucket, g.tuplesWhere((t) => g.eq(t.owner, Session.claim.email)))
+], [], [])
+export const app = g.loginRole("app", RosterPol, [p], 2, 2_000)
+`,
+					"GZ0090",
+					"an order that does not decide every row"
+				)
+
+				yield* expectCompileRefusal(
+					checkoutRoot,
+					member,
+					database,
+					"claim-bound grouped read ordered by partial grouping key refused GZ0090",
+					`${refusalBase}
+const OwnerBucket = g.relation("OwnerBucket", { owner: Email, id: DocId, kind: g.int4, bucket: g.int4 }, (r) => [r.owner, r.id])
+export const RosterPol = g.schema("RosterPol", [OwnerBucket], [Session])
+export const ordered = g
+	.query("ordered", RosterPol)
+	.rule((r) => {
+		const { b } = r.vars({ b: OwnerBucket })
+		return r
+			.atom(OwnerBucket, { owner: Session.claim.email, kind: b.kind, bucket: b.bucket })
+			.project({ kind: b.kind, bucket: b.bucket, n: r.count() })
+	})
+	.orderBy((row) => [g.asc(row.kind)])
+	.take(1)
+export const p = g.principal("p", RosterPol, [Session], [ordered], [], [], [], [
+	g.policy(OwnerBucket, g.tuplesWhere((t) => g.eq(t.owner, Session.claim.email)))
+], [], [])
+export const app = g.loginRole("app", RosterPol, [p], 2, 2_000)
+`,
+					"GZ0090",
+					"an order that does not decide every row"
+				)
+				return
+			}
+
+			if (scenario === "claim-grouped-order-decided") {
+				const dir = yield* installSchema(checkoutRoot, member, database, claimGroupedOrderSchema)
+				const groupedProg = Arr.join(
+					[
+						`import { Effect, Logger } from "effect"`,
+						`import * as G from "@bjornpagen/grizzle/run"`,
+						`import * as T from "./roster-pol.schema.g.js"`,
+						`const layer = G.NodeDb.layer({ login: T.app, deploymentId: "claim-grouped", reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }, credential: { tag: "Peer" }, host: { tag: "LongLived" } })`,
+						`const run = (op) => Effect.runPromise(op.pipe(G.Deadline.within("20 seconds"), Effect.provide(layer), Effect.provide(Logger.layer([]))))`,
+						`const op = G.principal(T.app.roles.operator, {})`,
+						`const alice = G.principal(T.app.roles.member, { Session__email: "alice@club.test" })`,
+						`const bob = G.principal(T.app.roles.member, { Session__email: "bob@club.test" })`,
+						`await run(G.write(T.addMetrics, { rows: [`,
+						`  { owner: "alice@club.test", id: "d_1", kind: 10, score: 3 },`,
+						`  { owner: "alice@club.test", id: "d_2", kind: 10, score: 7 },`,
+						`  { owner: "alice@club.test", id: "d_3", kind: 20, score: 5 },`,
+						`  { owner: "alice@club.test", id: "d_4", kind: 30, score: 9 },`,
+						`  { owner: "bob@club.test", id: "d_1", kind: 10, score: 100 },`,
+						`  { owner: "bob@club.test", id: "d_9", kind: 40, score: 200 }`,
+						`] }, op))`,
+						`const fmtCount = (rows) => rows.map((r) => ({ kind: r.kind, n: String(r.n) }))`,
+						`const fmtSum = (rows) => rows.map((r) => ({ id: r.id, total: String(r.total) }))`,
+						`const aliceDefault = fmtCount(await run(G.read(T.countsByKindDefault, {}, alice)))`,
+						`const aliceTake = fmtCount(await run(G.read(T.countsByKindTake, {}, alice)))`,
+						`const aliceKeyed = fmtSum(await run(G.read(T.sumByIdKeyedAgg, {}, alice)))`,
+						`const bobDefault = fmtCount(await run(G.read(T.countsByKindDefault, {}, bob)))`,
+						`const bobTake = fmtCount(await run(G.read(T.countsByKindTake, {}, bob)))`,
+						`const bobKeyed = fmtSum(await run(G.read(T.sumByIdKeyedAgg, {}, bob)))`,
+						`console.log(JSON.stringify({ aliceDefault, aliceTake, aliceKeyed, bobDefault, bobTake, bobKeyed }))`
+					],
+					"\n"
+				)
+				const ran = yield* node(dir, groupedProg, [], member, database, asSuperuser)
+				assert.equal(ran.status, 0, `claim-grouped-order-decided: ${Arr.join(ran.lines, "; ")}`)
+				assert.deepEqual(
+					printedJson(ran),
+					jsonOf({
+						aliceDefault: [
+							{ kind: 10, n: "2" },
+							{ kind: 20, n: "1" },
+							{ kind: 30, n: "1" }
+						],
+						aliceTake: [
+							{ kind: 10, n: "2" },
+							{ kind: 20, n: "1" }
+						],
+						aliceKeyed: [
+							{ id: "d_1", total: "3" },
+							{ id: "d_2", total: "7" }
+						],
+						bobDefault: [
+							{ kind: 10, n: "1" },
+							{ kind: 40, n: "1" }
+						],
+						bobTake: [
+							{ kind: 10, n: "1" },
+							{ kind: 40, n: "1" }
+						],
+						bobKeyed: [
+							{ id: "d_1", total: "100" },
+							{ id: "d_9", total: "200" }
+						]
+					}),
+					"claim-bound grouped reads ordered by grouping key (default order, explicit take, and keyedAggregation PK sum) return exact per-owner grouped rows on live PG 19"
 				)
 				return
 			}
@@ -1320,7 +1536,7 @@ export const app = g.loginRole("app", RosterPol, [p], 2, 2_000)
 						safeAliceCastRange: ["d_1", "d_2"],
 						safeAliceCastRef: ["d_1", "d_2"],
 						safeAliceProj: ["d_1:12", "d_2:25"],
-						safeAliceTop: [{ id: "d_1", rawText: "42", event: { tag: "created" } }],
+						safeAliceTop: [{ id: "d_1", a: 10, rawText: "42", event: { tag: "created" } }],
 						safeAliceJoin: [{ id: "d_1", label: "first", total: 12, event: { tag: "created" } }],
 						poisonCarol: {
 							filterAdd: emptySuccess,
@@ -1346,7 +1562,7 @@ export const app = g.loginRole("app", RosterPol, [p], 2, 2_000)
 							filterCastRange: { tag: "Failure" },
 							filterCastRefinement: { tag: "Failure" },
 							projAdd: { tag: "Failure" },
-							topNoticeWithSum: { tag: "Success", count: 1, ids: ["d_0_overflow"] },
+							topNoticeWithSum: { tag: "Success", count: 1, ids: ["d_negref"] },
 							joinPublicRaising: { tag: "Failure" }
 						}
 					}),
@@ -1958,7 +2174,7 @@ export const rosterBackedRowSecurityHoldsOnPg19 = property.exhaust(
 			kind: "specification",
 			name: "roster-backed row security enforces PolicyReaderRole InitPlan, zero-SELECT isolation, O(log |R|) plan budget, online migrations, and compile-time non-escalation"
 		},
-		box: "active/revoked/absent enforcement & zero-SELECT isolation, 50k x 50k InitPlan O(log |R|) budget, online migration lifecycle, gate-only RosterBound raising/order adversarial PG 19 proof, compile-time refusals, and a roster-gated parent read through an inclusion",
+		box: "active/revoked/absent enforcement & zero-SELECT isolation, 50k x 50k InitPlan O(log |R|) budget, online migration lifecycle, gate-only RosterBound raising/order adversarial PG 19 proof, claim-bound grouped read ordering, compile-time refusals, and a roster-gated parent read through an inclusion",
 		kept: [],
 		kills: []
 	}

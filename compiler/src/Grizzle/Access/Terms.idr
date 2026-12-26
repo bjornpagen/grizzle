@@ -38,6 +38,11 @@ import Grizzle.Logical.Rel
 import Grizzle.Logical.Write
 import Grizzle.Access.Views
 import Grizzle.Logical.Build
+import Grizzle.Analysis.Closure as Closure
+
+%hide Grizzle.Analysis.Closure.Bound
+%hide Grizzle.Analysis.Closure.RegionFacts
+%hide Grizzle.Analysis.Closure.MkRegionFacts
 
 %default total
 
@@ -774,12 +779,51 @@ mutual
     let next = nub (rs ++ raisingCols eq (rs :: renvR) cenvR arm) in
     if length next == length rs then rs else fixRaising eq renvR cenvR arm fuel next
 
-||| An exact order over every column of the ordered row (row 0 of its context) decides every row; any other may tie.
-orderingOf : (h : (Heading r)) -> OrderSpec {r} cenv h -> RowOrdering
-orderingOf _ (NearestFirst _ _) = TiesByLayout
-orderingOf h (ExactOrder (MkOrderBy k ks) _) =
+groupKeyPositions : Nat -> Grouping {r} ctx fs -> List Nat
+groupKeyPositions _ GroupNil = []
+groupKeyPositions i (GroupKey _ rest) = i :: groupKeyPositions (S i) rest
+groupKeyPositions i (GroupAgg _ _ _ rest) = groupKeyPositions (S i) rest
+
+noDerivedAtoms : Atoms {r} renv cenv out -> Bool
+noDerivedAtoms AtomsNil = True
+noDerivedAtoms (AtomsSnoc rest (AtomDerived _)) = False
+noDerivedAtoms (AtomsSnoc rest _) = noDerivedAtoms rest
+noDerivedAtoms (AtomsBuiltin rest _ _) = noDerivedAtoms rest
+
+-- Whether `cols` (row-0 column positions in an exact ORDER BY) uniquely determines every output row of `rel`:
+-- - a `GroupBy` yields at most one row per distinct tuple of its grouping keys (and at most one row when ungrouped),
+--   using the same B-tree operator class as `ORDER BY`, so naming all grouping key positions decides every row;
+-- - a `Join` without unfolded derived atoms whose selected head terms fix every atom of the region under
+--   `Analysis.Closure.uniqueOutput` yields at most one row per ordered key tuple (matching post-Opt `keyedAggregation`);
+-- - `Let`, `OrderLimit`, `DSemi` and `DAnti` preserve their body's / input's / left side's uniqueness.
+colsDecideRel : {0 renv, cenv : List (Heading r)} -> {0 h : Heading r} -> List Nat -> Rel {r} renv cenv h -> Bool
+colsDecideRel cols (GroupBy _ _ g _) = all (\i => elem i cols) (groupKeyPositions Z g)
+colsDecideRel cols (Join l atoms sel p sb m) =
+  if not (noDerivedAtoms atoms) then False
+  else case Closure.closureAt l atoms sel p sb m Closure.AtRoot of
+    Done (Closure.EmptyRegion _) => True
+    Done (Closure.Consistent f) =>
+      let selected = map snd (filter (\(i, _) => elem i cols) (indexed (Closure.headTerms f))) in
+      case Closure.uniqueOutput f selected of
+        Closure.IsUnique _ => True
+        Closure.NotUnique _ => False
+    _ => False
+colsDecideRel cols (Let _ body _) = colsDecideRel cols body
+colsDecideRel cols (OrderLimit inner _ _) = colsDecideRel cols inner
+colsDecideRel cols (DJoin DSemi left _ SemiOut _) = colsDecideRel cols left
+colsDecideRel cols (DJoin DAnti left _ AntiOut _) = colsDecideRel cols left
+colsDecideRel _ _ = False
+
+||| An exact order over every column of the ordered row (row 0 of its context), or over a key that uniquely determines
+||| every output row of `input` (a grouping's keys or a base-relation region's unique key), decides every row; any other
+||| may tie.
+orderingOf : (h : (Heading r)) -> Rel {r} renv cenv h -> OrderSpec {r} cenv h -> RowOrdering
+orderingOf _ _ (NearestFirst _ _) = TiesByLayout
+orderingOf h input (ExactOrder (MkOrderBy k ks) _) =
   let cols = concatMap colOf (k :: ks) in
-  if all (\i => elem i cols) (positions (length (attributes h))) then OrdersDecided else TiesByLayout
+  if all (\i => elem i cols) (positions (length (attributes h))) || colsDecideRel cols input
+    then OrdersDecided
+    else TiesByLayout
   where
     colOf : OrderKey {r} (h :: cenv) -> List Nat
     colOf (MkOrderKey (ECol r c) _) = if rowPos r == 0 then [colPos c] else []
@@ -1091,7 +1135,7 @@ mutual
         rd = mapOutcome (uncurry (flip withConditions)) (both rIn.resReading (conditionsOf s gEff)) in
     MkReadResult rd (nub (groupClaims eq (rIn.resOut :: cenvClaims) Z g)) (if hasGroupKey g then rIn.resReq else emptyMap) rIn.resDemands outRaising
   readPass s eq v ins rk infos cenvClaims cenvRaising outPins (OrderLimit input spec _) =
-    let ord = case headingOfRel input of MkHeadingOf h => orderingOf h spec
+    let ord = case headingOfRel input of MkHeadingOf h => orderingOf h input spec
         nextOut = case specLimit spec of { Unlimited => outPins; LimitTo _ => [] }
         rIn = readPass s eq v ins rk infos cenvClaims cenvRaising nextOut input
         rd = mapOutcome (\(r, c) => { ordering $= joinOrdering ord } (withConditions c r))
