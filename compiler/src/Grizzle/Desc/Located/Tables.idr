@@ -89,6 +89,8 @@ data Outer
   | OCsp
   | OMcpResource
   | OPathSegment
+  | OQueryPresence
+  | OQueryParam
   | ORoute
   | OEndpoint
   | OFlowType
@@ -196,6 +198,8 @@ OuterTy OSqlTool = SqlToolDesc
 OuterTy OCsp = CspDesc
 OuterTy OMcpResource = McpResourceDesc
 OuterTy OPathSegment = PathSegmentDesc
+OuterTy OQueryPresence = QueryPresenceDesc
+OuterTy OQueryParam = QueryParamDesc
 OuterTy ORoute = RouteDesc
 OuterTy OEndpoint = EndpointDesc
 OuterTy OFlowType = FlowTypeDesc
@@ -303,6 +307,8 @@ OuterArms OSqlTool = sqlToolObj.arms
 OuterArms OCsp = cspObj.arms
 OuterArms OMcpResource = [[Name, PgText], [Border, CspDesc, Document, Name]]
 OuterArms OPathSegment = [[Name], [Name]]
+OuterArms OQueryPresence = [[], [PgText]]
+OuterArms OQueryParam = queryParamObj.arms
 OuterArms ORoute = routeObj.arms
 OuterArms OEndpoint = endpointObj.arms
 OuterArms OFlowType = flowTypeObj.arms
@@ -410,6 +416,8 @@ outerShape OSqlTool = sqlToolObj.shape
 outerShape OCsp = cspObj.shape
 outerShape OMcpResource = Sum resourceArms
 outerShape OPathSegment = Sum pathSegmentArms
+outerShape OQueryPresence = Sum queryPresenceArms
+outerShape OQueryParam = queryParamObj.shape
 outerShape ORoute = routeObj.shape
 outerShape OEndpoint = endpointObj.shape
 outerShape OFlowType = flowTypeObj.shape
@@ -900,9 +908,15 @@ outerSteps OMcpResource (FS FZ) (FS (FS FZ)) = \[b, c, h, n] => resourceAppHtml 
 outerSteps OMcpResource (FS FZ) (FS (FS (FS FZ))) = \[b, c, h, n] => resourceAppName {b} {c} {h} {n}
 outerSteps OPathSegment FZ FZ = \[t] => pathLiteralText {t}
 outerSteps OPathSegment (FS FZ) FZ = \[n] => pathParamName {n}
-outerSteps ORoute FZ FZ = \[m, pa, pr] => routeMethod {r = MkRoute m pa pr}
-outerSteps ORoute FZ (FS FZ) = \[m, pa, pr] => routePath {r = MkRoute m pa pr}
-outerSteps ORoute FZ (FS (FS FZ)) = \[m, pa, pr] => routeProgram {r = MkRoute m pa pr}
+outerSteps OQueryPresence (FS FZ) FZ = \[v] => queryDefaultedValue {v}
+outerSteps OQueryParam FZ FZ = \[n, p, pr] => queryParamName {q = MkQueryParam n p pr}
+outerSteps OQueryParam FZ (FS FZ) = \[n, p, pr] => queryParamParam {q = MkQueryParam n p pr}
+outerSteps OQueryParam FZ (FS (FS FZ)) = \[n, p, pr] => queryParamPresence {q = MkQueryParam n p pr}
+outerSteps ORoute FZ FZ = \[m, pa, pr, q, s] => routeMethod {r = MkRoute m pa pr q s}
+outerSteps ORoute FZ (FS FZ) = \[m, pa, pr, q, s] => routePath {r = MkRoute m pa pr q s}
+outerSteps ORoute FZ (FS (FS FZ)) = \[m, pa, pr, q, s] => routeProgram {r = MkRoute m pa pr q s}
+outerSteps ORoute FZ (FS (FS (FS FZ))) = \[m, pa, pr, q, s] => routeQuery {r = MkRoute m pa pr q s}
+outerSteps ORoute FZ (FS (FS (FS (FS FZ)))) = \[m, pa, pr, q, s] => routeStatus {r = MkRoute m pa pr q s}
 outerSteps OEndpoint FZ FZ = \[a, d, n, rs, qs, t, ts] => endpointMcpApps {a} {d} {n} {rs} {qs} {t} {ts}
 outerSteps OEndpoint FZ (FS FZ) = \[a, d, n, rs, qs, t, ts] => endpointMcpDescription {a} {d} {n} {rs} {qs} {t} {ts}
 outerSteps OEndpoint FZ (FS (FS FZ)) = \[a, d, n, rs, qs, t, ts] => endpointMcpName {a} {d} {n} {rs} {qs} {t} {ts}
@@ -1181,7 +1195,9 @@ outerReach OSqlTool = ((), ((), ((), ())))
 outerReach OCsp = ((), ((), ((), ((), ((), ((), ((), ((), ()))))))))
 outerReach OMcpResource = (((), ((), ())), ((), ((OCsp ** Refl), ((), ((), ())))))
 outerReach OPathSegment = (((), ()), ((), ()))
-outerReach ORoute = ((), ((OPathSegment ** Refl), ((), ())))
+outerReach OQueryPresence = ((), ((), ()))
+outerReach OQueryParam = ((), ((), ((OQueryPresence ** Refl), ())))
+outerReach ORoute = ((), ((OPathSegment ** Refl), ((), ((OQueryParam ** Refl), ((), ())))))
 outerReach OEndpoint = (((), ((), ((), ((OMcpResource ** Refl), ((OSqlTool ** Refl), ((), ((OTool ** Refl), ()))))))), ((), ((), ((), ((ORoute ** Refl), ())))))
 outerReach OFlowType = (((), ()), ((), ()))
 outerReach OFlowAttribute = ((), ((OFlowType ** Refl), ()))

@@ -492,7 +492,9 @@ export const importLogins = (
 							{ kind: "literal", text: roleName },
 							{ kind: "literal", text: programName }
 						],
-						program: name
+						program: name,
+						query: [],
+						status: "200"
 					}
 					if (naming.kind === "shares") {
 						/** The declaring workload's import stands for this one; one that was refused is refused once. */

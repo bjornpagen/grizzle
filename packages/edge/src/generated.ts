@@ -32,9 +32,6 @@ export interface Endpoints<L extends string, S, Attested extends boolean> {
  * as `forbidden`), and with them the call, its principal fixed (R.principal): the input's JSON to the program's input
  * (refused as R.InputRefused, with the member's path), the program run (R.read, R.page or R.write), its output to JSON.
  */
-/** The HTTP methods declared routes use. */
-export type Method = "GET" | "POST"
-
 /**
  * The program metadata a mounted call carries: a read, a page, or a write (with its declared expected arms and the
  * den flows the compiler derived it wakes).
@@ -69,16 +66,42 @@ export interface ToolCall<S> {
 	readonly authorize: (payload: JsonObject) => R.Encoded<EndpointCall<S>>
 }
 
+/** The HTTP methods an HTTP endpoint may answer. */
+export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
+
+/** The HTTP success status codes an HTTP endpoint may answer with. */
+export type SuccessStatus = 200 | 201 | 202 | 204
+
+/** How an HTTP endpoint reads its request body: ignored (`none`), empty accepted as `{}` (`emptyOrJson`), or JSON (`json`). */
+export type HttpBodyMode = "none" | "emptyOrJson" | "json"
+
+/** Whether a URL query parameter is required on the request or carries a declared default text when absent. */
+export type QueryPresence =
+	| { readonly kind: "required" }
+	| { readonly kind: "defaulted"; readonly value: string }
+
+/** One URL query parameter bound to a scalar member of the program's input. */
+export interface HttpQueryParam {
+	readonly name: string
+	readonly param: string
+	readonly json: "number" | "boolean" | "string"
+	readonly presence: QueryPresence
+}
+
 /**
  * An HTTP endpoint: a call (ToolCall) at a declared method and path (its endpoint declaration's), with its path's
- * segments as the edge matches them. A GET binds every member of its program's input by its path and has no body (the
- * engine serves only reads by GET); a POST binds the members its path names by its path and the rest by its body. Only
+ * segments, its URL query parameters, its declared success status, and its body mode. A GET binds every member of its
+ * program's input across its path and query and reads no body (`body: "none"`); a write method binds the members its
+ * path and query name and the rest by its body (accepting an empty body as `{}` when `body: "emptyOrJson"`). Only
  * declared routes are HTTP endpoints: an MCP tool's call is none (ToolCall).
  */
 export interface HttpEndpoint<S> extends ToolCall<S> {
-	readonly method: Method
+	readonly method: HttpMethod
 	readonly path: string
 	readonly segments: readonly [PathSegment, ...ReadonlyArray<PathSegment>]
+	readonly query: ReadonlyArray<HttpQueryParam>
+	readonly status: SuccessStatus
+	readonly body: HttpBodyMode
 }
 
 /**

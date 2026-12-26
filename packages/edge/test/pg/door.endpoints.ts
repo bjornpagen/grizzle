@@ -298,7 +298,10 @@ const whoEndpoint: HttpEndpoint<Query<"l_door_a">> = {
 	),
 	method: "GET",
 	path: "/who",
-	segments: [{ kind: "literal", text: "who" }]
+	segments: [{ kind: "literal", text: "who" }],
+	query: [],
+	status: 200,
+	body: "none"
 }
 
 /** Login A's module as a Worker mounts it: one HTTP endpoint, no MCP endpoint. */

@@ -870,24 +870,44 @@ export const visibilities = ["model", "app", "both"] as const
 export type Visibility = (typeof visibilities)[number]
 
 /**
- * An HTTP route: its method, its path, and the program it calls. A set. A path is its segments in order, each a literal
- * text or a scalar parameter of the program the segment's text binds; a GET binds every parameter of its program by its
- * path, so each is a segment exactly once, and a POST binds by its path the parameters its path names and the rest by
- * its body.
+ * An HTTP route: its method, its path, the program it calls, its URL query parameters (a set), and its declared
+ * HTTP success status (`200`, `201`, `202` or `204`). A set. A path is its segments in order, each a literal text or a
+ * scalar parameter of the program the segment's text binds; a GET binds every parameter of its program across its path
+ * and query, each once, and a write method binds the rest by its body.
  */
 export interface Route {
 	readonly method: Method
 	readonly path: NonEmpty<PathSegment>
 	readonly program: string
+	readonly query: ReadonlyArray<QueryParam>
+	readonly status: SuccessStatus
 }
 
-export const methods = ["GET", "POST"] as const
+export const methods = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const
 export type Method = (typeof methods)[number]
 
 /** A segment of a route's path: a literal text, or a parameter of the route's program, by its name. */
 export type PathSegment =
 	| { readonly kind: "literal"; readonly text: string }
 	| { readonly kind: "param"; readonly name: string }
+
+/**
+ * A URL query parameter of an HTTP route: its URL key (`name`), the scalar program parameter it binds (`param`),
+ * and its presence (`required` or `defaulted`).
+ */
+export interface QueryParam {
+	readonly name: string
+	readonly param: string
+	readonly presence: QueryPresence
+}
+
+/** Whether a route's URL query parameter is required on the request or carries a declared default text when absent. */
+export type QueryPresence =
+	| { readonly kind: "required" }
+	| { readonly kind: "defaulted"; readonly value: string }
+
+export const successStatuses = ["200", "201", "202", "204"] as const
+export type SuccessStatus = (typeof successStatuses)[number]
 
 /** An enumerated type: its values in declared order (their comparison order, a sequence), or unordered (a set). */
 export interface Enumeration {

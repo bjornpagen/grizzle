@@ -33,6 +33,7 @@ import {
 	resolutions,
 	searchConfigurations,
 	spawnOfs,
+	successStatuses,
 	visibilities,
 	volatilities
 } from "#schema/desc.ts"
@@ -152,7 +153,14 @@ const pathSegmentShape: Shape = sum({
 	param: { name: str }
 })
 
-const routeShape: Shape = rec({ method: oneOf(methods), path: seq1(pathSegmentShape), program: str })
+const queryPresenceShape: Shape = sum({
+	required: {},
+	defaulted: { value: str }
+})
+
+const queryParamShape: Shape = rec({ name: str, param: str, presence: queryPresenceShape })
+
+const routeShape: Shape = rec({ method: oneOf(methods), path: seq1(pathSegmentShape), program: str, query: set(queryParamShape), status: oneOf(successStatuses) })
 
 const endpointShape: Shape = sum({
 	mcp: { apps: oneOf(appsModes), description: str, name: str, resources: set(mcpResourceShape), sqlTools: set(sqlToolShape), title: str, tools: set(toolShape) },

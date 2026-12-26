@@ -558,9 +558,9 @@ denPolarityDesc =
       allPols = \p => map (\r => MkPolicy p r PolicyAll) [nm "Gate", nm "Blocker", nm "Vote"]
       allProgNames = map (.name) progs
       wakingEp = EndpointHttp (nm "wakingEp") (nm "wakingLogin") (nm "waker")
-                   (MkNonEmpty (MkRoute MethodPost (MkNonEmpty (PathLiteral (nm "gate")) []) (nm "addGate")) [])
+                   (MkNonEmpty (MkRoute MethodPost (MkNonEmpty (PathLiteral (nm "gate")) []) (nm "addGate") [] Status200) [])
       quietEp = EndpointHttp (nm "quietEp") (nm "quietLogin") (nm "quieter")
-                  (MkNonEmpty (MkRoute MethodPost (MkNonEmpty (PathLiteral (nm "ungate")) []) (nm "delGate")) [])
+                  (MkNonEmpty (MkRoute MethodPost (MkNonEmpty (PathLiteral (nm "ungate")) []) (nm "delGate") [] Status200) [])
   in oneLayer (MkSchema
        (nm "Polar") noNames [] [] [] [gateRel, blockerRel, voteRel, gateClearRel, voteCountRel, voteExactOneRel] [] [itemsLock] [] []
        (allPols (nm "app") ++ [MkPolicy (nm "waker") (nm "Gate") PolicyAll, MkPolicy (nm "quieter") (nm "Gate") PolicyAll])
@@ -752,8 +752,8 @@ loginOnlyEndpointDesc : SemanticDesc
 loginOnlyEndpointDesc =
   let ep = EndpointHttp (nm "api") (nm "worker") (nm "app")
              (MkNonEmpty
-               (MkRoute MethodPost (MkNonEmpty (PathLiteral (nm "byId")) []) (nm "byId"))
-               [MkRoute MethodPost (MkNonEmpty (PathLiteral (nm "addNote")) []) (nm "addNote")]) in
+               (MkRoute MethodPost (MkNonEmpty (PathLiteral (nm "byId")) []) (nm "byId") [] Status200)
+               [MkRoute MethodPost (MkNonEmpty (PathLiteral (nm "addNote")) []) (nm "addNote") [] Status200]) in
   oneLayer (MkSchema
     (nm "Jobs") noNames [] [] [] [noteRelation] [] [] [] []
     [MkPolicy (nm "app") (nm "Note") PolicyAll]
@@ -952,7 +952,7 @@ splitServedDesc : SemanticDesc
 splitServedDesc =
   let epOf = \name, login : Name =>
         EndpointHttp name login (nm "app")
-          (MkNonEmpty (MkRoute MethodPost (MkNonEmpty (PathLiteral (nm "byId")) []) (nm "byId")) []) in
+          (MkNonEmpty (MkRoute MethodPost (MkNonEmpty (PathLiteral (nm "byId")) []) (nm "byId") [] Status200) []) in
   oneLayer (MkSchema
     (nm "Jobs") noNames [] [] [] [noteRelation] [] [] [] []
     [MkPolicy (nm "app") (nm "Note") PolicyAll]

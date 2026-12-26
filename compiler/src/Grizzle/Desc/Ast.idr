@@ -1553,7 +1553,49 @@ public export
 data Apps = AppsReads | AppsReadsAndWrites
 
 public export
-data Method = MethodGet | MethodPost
+data Method = MethodGet | MethodPost | MethodPut | MethodPatch | MethodDelete
+
+public export
+Eq Method where
+  MethodGet == MethodGet = True
+  MethodPost == MethodPost = True
+  MethodPut == MethodPut = True
+  MethodPatch == MethodPatch = True
+  MethodDelete == MethodDelete = True
+  _ == _ = False
+
+public export
+data SuccessStatus = Status200 | Status201 | Status202 | Status204
+
+public export
+Eq SuccessStatus where
+  Status200 == Status200 = True
+  Status201 == Status201 = True
+  Status202 == Status202 = True
+  Status204 == Status204 = True
+  _ == _ = False
+
+public export
+statusCode : SuccessStatus -> Nat
+statusCode Status200 = 200
+statusCode Status201 = 201
+statusCode Status202 = 202
+statusCode Status204 = 204
+
+||| Whether a route's query parameter is required on the URL or carries a declared default value text when absent.
+public export
+data QueryPresenceDesc : Type where
+  QueryRequired : QueryPresenceDesc
+  QueryDefaulted : (value : PgText) -> QueryPresenceDesc
+
+||| A URL query parameter of an HTTP route: its URL key, the scalar parameter of the program it binds, and whether it
+||| is required or carries a declared default text.
+public export
+record QueryParamDesc where
+  constructor MkQueryParam
+  name : Name
+  param : Name
+  presence : QueryPresenceDesc
 
 ||| A segment of a route's path: a literal text (a non-empty name; describing refuses one holding `/`), or a scalar
 ||| parameter of the route's program, by its name.
@@ -1562,9 +1604,10 @@ data PathSegmentDesc : Type where
   PathLiteral : (text : Name) -> PathSegmentDesc
   PathParam : (name : Name) -> PathSegmentDesc
 
-||| An HTTP route: its method, its path (its segments in order), and the program it calls. A GET binds every parameter
-||| of its program by its path, each a segment exactly once; a POST binds by its path the parameters it names and the
-||| rest by its body.
+||| An HTTP route: its method, its path (its segments in order), the program it calls, its URL query parameters (a set),
+||| and its declared HTTP success status (`200`, `201`, `202` or `204`). A GET binds every parameter of its program
+||| across its path and query, each once; a write method binds the remaining parameters from its JSON body (accepting an
+||| empty body when all parameters are bound by path and query).
 public export
 record RouteDesc where
   constructor MkRoute
@@ -1572,6 +1615,9 @@ record RouteDesc where
   ||| A sequence.
   path : NonEmpty PathSegmentDesc
   program : Name
+  ||| A set.
+  query : List QueryParamDesc
+  status : SuccessStatus
 
 ||| An MCP endpoint's read-only SQL tool, named by its psql login `login` (a login that is a member of no role, so SET
 ||| ROLE and RESET ROLE reach no grant it lacks): an agent's statements, each opened as a NO SCROLL cursor in a READ ONLY

@@ -4,7 +4,7 @@ import { Array as Arr, Context, Effect, type Layer, Order, Record as Rec, Result
 import { HttpEffect, type HttpServerRequest, HttpServerResponse } from "effect/http"
 import * as Http from "effect/http"
 import { notRoleClaims } from "#edge/authorize.ts"
-import { requestJson } from "#edge/body.ts"
+import { requestJson, requestJsonOrEmpty } from "#edge/body.ts"
 import { type CommitSink, writeCommitted } from "#edge/commit.ts"
 import {
 	type CallError,
@@ -13,7 +13,7 @@ import {
 	refusalStatus,
 	RequestRefused
 } from "#edge/errors.ts"
-import type { Endpoints } from "#edge/generated.ts"
+import type { Endpoints, HttpMethod } from "#edge/generated.ts"
 import {
 	type Answer,
 	answerMcp,
@@ -62,7 +62,7 @@ interface Serving<S> {
 export type DirectRoute =
 	| {
 			readonly tag: "Matched"
-			readonly method: "GET" | "POST"
+			readonly method: HttpMethod
 			readonly path: string
 			readonly role: string
 			readonly program: string
@@ -109,7 +109,7 @@ const methodRefused = (
 	path: string,
 	allowed: Arr.NonEmptyReadonlyArray<string>
 ): Effect.Effect<Answer> => {
-	const methods = Arr.join(Arr.dedupe(allowed), ", ")
+	const methods = Arr.join(Arr.sort(Arr.dedupe(allowed), Order.String), ", ")
 	return Effect.succeed({
 		status: refusalStatus.method,
 		headers: [["allow", methods]],
@@ -232,7 +232,8 @@ const route = <S>(
 	serving: Serving<Served<S>>,
 	request: Request
 ): Routed<Served<S>> => {
-	const path = new URL(request.url).pathname
+	const url = new URL(request.url)
+	const path = url.pathname
 	const described = routes.metadata.get(path)
 	if (described !== undefined) {
 		return {
@@ -288,10 +289,14 @@ const route = <S>(
 					if (decoded.tag === "InputRefused") {
 						return yield* notRoleClaims(target.endpoint.role, decoded.fault)
 					}
+					const bodyEffect =
+						target.endpoint.body === "emptyOrJson"
+							? requestJsonOrEmpty(request, target.endpoint.maxBodyBytes)
+							: requestJson(request, target.endpoint.maxBodyBytes)
 					const { input, output } = yield* run(
 						runAuthorized(
 							decoded.value.call,
-							inputJson(target, parts.success, requestJson(request, target.endpoint.maxBodyBytes))
+							inputJson(target, parts.success, url.searchParams, bodyEffect)
 						),
 						target.slaMillis
 					)
@@ -310,11 +315,17 @@ const route = <S>(
 							principal: jsonObject(decoded.value.principal.members)
 						})
 					}
-					return {
-						status: 200,
-						headers: [],
-						body: { kind: "json", json: output }
-					} satisfies Answer
+					return target.endpoint.status === 204
+						? ({
+								status: 204,
+								headers: [],
+								body: { kind: "none" }
+							} satisfies Answer)
+						: ({
+								status: target.endpoint.status,
+								headers: [],
+								body: { kind: "json", json: output }
+							} satisfies Answer)
 				})
 		}
 	}

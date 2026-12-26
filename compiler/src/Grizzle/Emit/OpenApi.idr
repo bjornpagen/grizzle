@@ -12,8 +12,10 @@ import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
+import Grizzle.Desc.Spec
 import Grizzle.Json
 import Grizzle.Encoding.Sha256
+import Grizzle.Emit.TsAst
 import Grizzle.Emit.Codecs
 import Grizzle.Program
 import Grizzle.Name
@@ -85,7 +87,7 @@ response what schema = JObject [("description", JString what), ("content", jsonB
 
 ||| The statuses the edge answers for a route, in ascending order, each with the exact error bodies it can carry
 ||| (`refusalStatus`, `callStatus` and any 4xx expected refusals): a read never answers 409 or 500, a write may.
-||| 413 states the route's bound.
+||| 413 states the route's bound whenever the route accepts a request body.
 responses : RouteDoc -> Json
 responses r =
   let refsFor : ExpectedStatus -> List Json
@@ -93,9 +95,12 @@ responses r =
       optStatus : ExpectedStatus -> List JsonMember
       optStatus st = case refsFor st of
         [] => []
-        xs@(_ :: _) => [(show (expectedStatusCode st), response "An expected constraint refused the write." (anyOf xs))] in
-  JObject ([ ("200", response "The program's output." (docOutput r))
-           , ("400", response "The body is not the program's input, or a refinement type's CHECK refused it."
+        xs@(_ :: _) => [(show (expectedStatusCode st), response "An expected constraint refused the write." (anyOf xs))]
+      okResponse = case docStatus r of
+        Status204 => (wireWord successStatusWords Status204, JObject [("description", JString "The write committed with no response body.")])
+        s => (wireWord successStatusWords s, response "The program's output." (docOutput r)) in
+  JObject ([ okResponse
+           , ("400", response "The request input is invalid, or a refinement type's CHECK refused it."
                        (anyOf [requestRefused ["input"], inputRefused, domainRefused]))
            , ("401", response "No Clerk session token, or one that does not verify or has expired."
                        (requestRefused ["unauthenticated", "tokenExpired"]))
@@ -107,7 +112,9 @@ responses r =
                                  (anyOf (refused :: refsFor ExpectedConflict)))]
                  else [])
            ++ optStatus ExpectedPreconditionFailed
-           ++ [ ("413", response ("The body holds more than " ++ show (docMaxBodyBytes r) ++ " bytes.") (requestRefused ["inputTooLarge"])) ]
+           ++ (if docBodyMode r /= BodyNone
+                 then [("413", response ("The body holds more than " ++ show (docMaxBodyBytes r) ++ " bytes.") (requestRefused ["inputTooLarge"]))]
+                 else [])
            ++ optStatus ExpectedUnprocessable
            ++ (if docWrites r
                  then [("500", response "The COMMIT was sent and its answer never came; it may have committed." commitUnknown)]
@@ -118,18 +125,34 @@ responses r =
                     else "The installation does not serve this binding, or the read did not finish. Safe to retry.")
                  (anyOf [stale, unavailable]))])
 
+paramJson : OpenApiParam -> Json
+paramJson p =
+  JObject [ ("name", JString (keyText p.paramKey))
+          , ("in", JString (case p.paramIn of { ParamInPath => "path"; ParamInQuery => "query" }))
+          , ("required", JBool p.paramRequired)
+          , ("schema", p.paramSchema) ]
+
 operation : RouteDoc -> Json
 operation r =
-  JObject [ ("operationId", JString (docOperation r))
-          , ("security", JArray [JObject [("clerk", JArray [])]])
-          , ("requestBody", JObject [("required", JBool True), ("content", jsonBody (docInput r))])
-          , ("responses", responses r) ]
+  JObject ([ ("operationId", JString (docOperation r))
+           , ("security", JArray [JObject [("clerk", JArray [])]]) ]
+           ++ (if isNil r.docParams then [] else [("parameters", JArray (map paramJson r.docParams))])
+           ++ (case r.docBodyMode of
+                 BodyJson => [("requestBody", JObject [("required", JBool True), ("content", jsonBody r.docBodySchema)])]
+                 BodyNone => []
+                 BodyEmptyOrJson => [])
+           ++ [("responses", responses r)])
 
 ||| The routes as OpenAPI's `paths`: each path once, its operations by their methods' keys, in first-route order (two
 ||| methods of one path are one path item).
 pathsOf : List RouteDoc -> Json
 pathsOf docs =
-  JObject (map (\p => (p, JObject (map (\r => (case r.docMethod of { MethodGet => "get"; MethodPost => "post" }, operation r))
+  JObject (map (\p => (p, JObject (map (\r => (case r.docMethod of
+                                                  MethodGet => "get"
+                                                  MethodPost => "post"
+                                                  MethodPut => "put"
+                                                  MethodPatch => "patch"
+                                                  MethodDelete => "delete", operation r))
                                        (filter (\r => r.docPath == p) docs))))
                (nub (map (.docPath) docs)))
 

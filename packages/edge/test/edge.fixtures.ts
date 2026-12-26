@@ -3171,6 +3171,9 @@ export const httpEndpointWithClient = <
 						{ kind: "literal", text: "web" },
 						{ kind: "literal", text: "read" }
 					],
+					query: [],
+					status: 200,
+					body: "json",
 					inputSchema: anyObjectSchema,
 					outputSchema: anyObjectSchema,
 					maxBodyBytes: 64,

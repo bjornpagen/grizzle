@@ -2003,7 +2003,9 @@ export const aProgramStatedByTwoRolesIsDeclaredOnce = property.exhaust(
 					Arr.map(expected.routes, (segments): Route => ({
 						method: "POST",
 						path: Arr.map(segments, (text): PathSegment => ({ kind: "literal", text })),
-						program: "p"
+						program: "p",
+						query: [],
+						status: "200"
 					})),
 					"each role serves the program at its own route"
 				)

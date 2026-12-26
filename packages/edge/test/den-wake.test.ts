@@ -111,7 +111,10 @@ const moduleFor = (
 						...call,
 						method: "POST",
 						path: "/wake",
-						segments: [{ kind: "literal", text: "wake" }]
+						segments: [{ kind: "literal", text: "wake" }],
+						query: [],
+						status: 200,
+						body: "json"
 					}
 				],
 				mcp: []

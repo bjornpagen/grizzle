@@ -16,6 +16,7 @@ import type {
 	EndpointCall,
 	Endpoints,
 	HttpEndpoint,
+	HttpQueryParam,
 	McpEndpoint,
 	McpSqlTool,
 	McpTool,
@@ -119,28 +120,33 @@ const overlap = <S>(a: Route<S>, b: Route<S>): boolean =>
 /** RFC 8259's number grammar: what a number member's path text must be. */
 const numberText = regex("^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$")
 
-/** A member's path text as its JSON (PathSegment's `json`), or the refusal naming it. */
-const memberJson = (segment: PathSegment, text: string): Result.Result<Json, RequestRefused> => {
-	if (segment.kind === "literal") {
-		return Result.succeed(text)
-	}
-	switch (segment.json) {
+/** A scalar wire text read as its JSON (`string`, `number` or `boolean`), or the refusal naming it. */
+const scalarJson = (
+	name: string,
+	kind: "string" | "number" | "boolean",
+	text: string
+): Result.Result<Json, RequestRefused> => {
+	switch (kind) {
 		case "string":
 			return Result.succeed(text)
 		case "number":
 			return numberText.test(text)
 				? Result.succeed(jsonNumber(text))
 				: Result.fail(
-						new RequestRefused({ kind: "input", detail: `${segment.name} is no number: ${text}` })
+						new RequestRefused({ kind: "input", detail: `${name} is no number: ${text}` })
 					)
 		case "boolean":
 			return text === "true" || text === "false"
 				? Result.succeed(text === "true")
 				: Result.fail(
-						new RequestRefused({ kind: "input", detail: `${segment.name} is no boolean: ${text}` })
+						new RequestRefused({ kind: "input", detail: `${name} is no boolean: ${text}` })
 					)
 	}
 }
+
+/** A member's path text as its JSON (PathSegment's `json`), or the refusal naming it. */
+const memberJson = (segment: PathSegment, text: string): Result.Result<Json, RequestRefused> =>
+	segment.kind === "literal" ? Result.succeed(text) : scalarJson(segment.name, segment.json, text)
 
 /** The members a path binds of an endpoint it reaches, each as its JSON. */
 const pathMembers = <S>(
@@ -157,18 +163,63 @@ const pathMembers = <S>(
 	return Result.all(members)
 }
 
+/** The members a URL query string binds of an endpoint it reaches, each as its JSON. */
+const queryMembers = <S>(
+	route: Route<S>,
+	searchParams: URLSearchParams
+): Result.Result<ReadonlyArray<readonly [string, Json]>, RequestRefused> => {
+	const decodeOne = (
+		param: HttpQueryParam
+	): Result.Result<readonly [string, Json], RequestRefused> => {
+		const values = searchParams.getAll(param.name)
+		if (values.length > 1) {
+			return Result.fail(
+				new RequestRefused({
+					kind: "input",
+					detail: `query parameter ${param.name} appears twice`
+				})
+			)
+		}
+		const raw = values[0]
+		if (raw !== undefined) {
+			return Result.map(
+				scalarJson(param.name, param.json, raw),
+				(json) => [param.param, json] as const
+			)
+		}
+		if (param.presence.kind === "required") {
+			return Result.fail(
+				new RequestRefused({
+					kind: "input",
+					detail: `query parameter ${param.name} is missing`
+				})
+			)
+		}
+		return Result.map(
+			scalarJson(param.name, param.json, param.presence.value),
+			(json) => [param.param, json] as const
+		)
+	}
+	return Result.all(Arr.map(route.endpoint.query, decodeOne))
+}
+
 /**
- * A call's input JSON: a GET's, the members its path binds; a POST's, its body, an object, with the members its path
- * binds (a body holding one of them is refused).
+ * A call's input JSON: a GET's (`body === "none"`), the members its path and query bind; a write's, its body, an
+ * object, merged with the members its path and query bind (a body holding any of them is refused).
  */
 export const inputJson = <S>(
 	route: Route<S>,
 	parts: ReadonlyArray<string>,
+	searchParams: URLSearchParams,
 	body: Effect.Effect<Json, RequestRefused>
 ): Effect.Effect<Json, RequestRefused> =>
-	Effect.fromResult(pathMembers(route, parts)).pipe(
+	pathMembers(route, parts).pipe(
+		Result.flatMap((fromPath) =>
+			Result.map(queryMembers(route, searchParams), (fromQuery) => [...fromPath, ...fromQuery])
+		),
+		Effect.fromResult,
 		Effect.flatMap((members) => {
-			if (route.endpoint.method === "GET") {
+			if (route.endpoint.body === "none") {
 				return Effect.succeed(jsonObject(members))
 			}
 			if (members.length === 0) {
@@ -186,7 +237,7 @@ export const inputJson = <S>(
 						? Effect.fail(
 								new RequestRefused({
 									kind: "input",
-									detail: `the body holds ${named.value[0]}, which the path binds`
+									detail: `the body holds ${named.value[0]}, which the path or query binds`
 								})
 							)
 						: Effect.succeed(jsonObject([...json.members, ...members]))

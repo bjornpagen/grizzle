@@ -1,6 +1,6 @@
 import { isObject, type Json, type JsonObject } from "@bjornpagen/grizzle-text/json"
 import { Cause, Effect } from "effect"
-import type { EndpointProgram, Method } from "#edge/generated.ts"
+import type { EndpointProgram, HttpMethod } from "#edge/generated.ts"
 import type { WorkerContext } from "#edge/runtime.ts"
 
 /** A committed HTTP write endpoint call, delivered to a mount's post-commit hook after COMMIT. */
@@ -8,7 +8,7 @@ export interface CommittedWrite {
 	readonly login: string
 	readonly role: string
 	readonly program: string
-	readonly method: Method
+	readonly method: HttpMethod
 	readonly path: string
 	readonly input: JsonObject
 	readonly output: Json

@@ -1,5 +1,5 @@
 import { utf8Text } from "@bjornpagen/grizzle-text/decode"
-import { type Json, readJson } from "@bjornpagen/grizzle-text/json"
+import { type Json, jsonObject, readJson } from "@bjornpagen/grizzle-text/json"
 import { Effect, Result } from "effect"
 import { RequestRefused } from "#edge/errors.ts"
 
@@ -77,3 +77,12 @@ export const requestJson = (
 	maxBytes: number
 ): Effect.Effect<Json, RequestRefused> =>
 	Effect.flatMap(boundedBody(request, maxBytes), (bytes) => Effect.fromResult(jsonBody(bytes)))
+
+/** A request's JSON body, at most `maxBytes` bytes, accepting an empty 0-byte body as `{}`. */
+export const requestJsonOrEmpty = (
+	request: Request,
+	maxBytes: number
+): Effect.Effect<Json, RequestRefused> =>
+	Effect.flatMap(boundedBody(request, maxBytes), (bytes) =>
+		bytes.byteLength === 0 ? Effect.succeed(jsonObject([])) : Effect.fromResult(jsonBody(bytes))
+	)

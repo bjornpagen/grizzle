@@ -88,14 +88,18 @@ memberFor : (ms : List InputMember) -> ParamSpec r -> Lookup (Fin (length ms))
 memberFor [] _ = Missing
 memberFor (m :: ms) p = if isMember p m then Found FZ else mapLookup FS (memberFor ms p)
 
--- A checked path's method and segments.
+-- A checked path's method, segments and query parameters.
 methodOf : CheckedPath ps -> Method
-methodOf (GetPath _ _ _) = MethodGet
-methodOf (PostPath _ _) = MethodPost
+methodOf (GetPath _ _ _ _) = MethodGet
+methodOf (BodyPath m _ _ _) = bodyMethodOf m
 
 segmentsOf : CheckedPath ps -> NonEmpty (PathSegment ps)
-segmentsOf (GetPath segs _ _) = segs
-segmentsOf (PostPath segs _) = segs
+segmentsOf (GetPath segs _ _ _) = segs
+segmentsOf (BodyPath _ segs _ _) = segs
+
+queryOf : CheckedPath ps -> List (CheckedQueryParam ps)
+queryOf (GetPath _ qs _ _) = qs
+queryOf (BodyPath _ _ qs _) = qs
 
 -- One NonEmpty's every element lowered, every refusal gathered.
 gatherNE : (a -> Outcome b) -> NonEmpty a -> Outcome (NonEmpty b)
@@ -120,20 +124,41 @@ segmentOf at ps ms prog (PathBinds i _) = case memberFor ms (index' ps i) of
     NotScalar _ => ice (Unproduced ShapeNestedRead (SubjectDecl prog))
   Missing => ice (Missed (LookupMember MParameter (SubjectDecl prog)))
 
--- One checked route as the route Emit.Http prints: its program's lowered spec, at its checked method and path.
+-- A checked query parameter over the program's parameters as a route query parameter over its input members.
+queryParamOf : RefusalAt -> (ps : List (ParamSpec r)) -> (ms : List InputMember) -> DeclPath -> CheckedQueryParam ps -> Outcome (RouteQueryParam (length ms))
+queryParamOf at ps ms prog (MkCheckedQueryParam qn i _ pres) = case memberFor ms (index' ps i) of
+  Found j => case readScalar (memberWire (index' ms j)) of
+    IsScalar w =>
+      if isVectorScalar w
+        then Refused (neSingleton (MkRefusal at (NotImplemented TypeWireUnlowered)))
+        else Done (MkRouteQueryParam qn j w pres)
+    NotScalar _ => ice (Unproduced ShapeNestedRead (SubjectDecl prog))
+  Missing => ice (Missed (LookupMember MParameter (SubjectDecl prog)))
+
+-- One checked route as the route Emit.Http prints: its program's lowered spec, at its checked method, path, query and status.
 routeOf : (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs : AdmittedPrograms s} -> List (ProgramSpec ev) -> CheckedRoute s pol progs -> Outcome Route
 routeOf s specs r =
   let prog = boundPath s (bindingProgram (binding r))
       at = InDescription (boundAt s (bindingProgram (binding r))) in
   andThen (specOf specs prog) $ \spec => case (routable (shape spec), methodOf (routeCheckedPath r), shape spec) of
     (IsLoad, _, _) => Refused (neSingleton (MkRefusal at (NotImplemented LoadServedByRoute)))
-    (IsRoute _, MethodPost, SnapshotCase _ _) => Refused (neSingleton (MkRefusal at (NotImplemented SnapshotServedByEndpoint)))
-    (IsRoute _, MethodPost, RoleSnapshotCase _ _) => Refused (neSingleton (MkRefusal at (NotImplemented SnapshotServedByEndpoint)))
     (IsRoute _, MethodGet, PageCase _ _ _) => Refused (neSingleton (MkRefusal at (NotImplemented PageServedByGet)))
     (IsRoute _, MethodGet, WriteCase _ _ _ _ _) => Refused (neSingleton (MkRefusal at (NotImplemented WriteServedByGet)))
-    (IsRoute ok, m, _) =>
-      mapOutcome (\segs => MkRoute spec ok (Declared m segs))
-        (gatherNE (segmentOf at (routeParams r) (input spec) prog) (segmentsOf (routeCheckedPath r)))
+    (IsRoute ok, m, SnapshotCase _ _) =>
+      if m == MethodGet
+        then lowerRoute at prog spec ok m
+        else Refused (neSingleton (MkRefusal at (NotImplemented SnapshotServedByEndpoint)))
+    (IsRoute ok, m, RoleSnapshotCase _ _) =>
+      if m == MethodGet
+        then lowerRoute at prog spec ok m
+        else Refused (neSingleton (MkRefusal at (NotImplemented SnapshotServedByEndpoint)))
+    (IsRoute ok, m, _) => lowerRoute at prog spec ok m
+  where
+    lowerRoute : RefusalAt -> DeclPath -> (spec : ProgramSpec ev) -> (0 ok : RouteCase (shape spec)) -> Method -> Outcome Route
+    lowerRoute at prog spec ok m =
+      mapOutcome (\(segs, qs) => MkRoute spec ok (Declared m segs qs (routeCheckedStatus r)))
+        (both (gatherNE (segmentOf at (routeParams r) (input spec) prog) (segmentsOf (routeCheckedPath r)))
+              (gatherAll (queryParamOf at (routeParams r) (input spec) prog) (queryOf (routeCheckedPath r))))
 
 -- An HTTP endpoint's routes under its proof: one route per proved program, in the proof's order.
 httpRoutesOf : (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs : AdmittedPrograms s} -> List (ProgramSpec ev) -> ProvedEndpoint -> List (CheckedRoute s pol progs) -> Outcome (EndpointRoutes lg)

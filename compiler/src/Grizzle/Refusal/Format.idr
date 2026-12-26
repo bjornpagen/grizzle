@@ -1337,7 +1337,29 @@ refusalDoc (RoutePath e p (PathParamNotScalar n)) =
 refusalDoc (RoutePath e p (PathParamTwice n)) =
   declDoc e <+> "'s path binds " <+> Shown n.text <+> " of " <+> declDoc p <+> " twice; bind each parameter once"
 refusalDoc (RoutePath e p (GetParamUnbound n)) =
-  declDoc e <+> "'s GET leaves " <+> Shown n.text <+> " of " <+> declDoc p <+> " unbound, and a GET has no body; bind it in the path, or use a POST"
+  declDoc e <+> "'s GET leaves " <+> Shown n.text <+> " of " <+> declDoc p <+> " unbound, and a GET has no body; bind it in the path or query, or use a POST"
+refusalDoc (RoutePath e p (QueryNameTwice n)) =
+  declDoc e <+> " binds the URL query parameter " <+> Shown n.text <+> " of " <+> declDoc p <+> " twice; name each query parameter once"
+refusalDoc (RoutePath e p (StatusNotAllowed s)) =
+  declDoc e <+> " declares HTTP status " <+> Shown (show (statusCode s)) <+> " on " <+> declDoc p <+> ", which that route does not admit (204 needs a write with no read-backs, outcome arms or expected arms; GET answers 200)"
+refusalDoc (RoutePath e p (ReadServedByWriteMethod m)) =
+  declDoc e <+> " serves read " <+> declDoc p <+> " by " <+> methodDoc m <+> ", which serves writes alone; serve reads by GET"
+  where
+    methodDoc : Method -> Doc
+    methodDoc MethodGet = "GET"
+    methodDoc MethodPost = "POST"
+    methodDoc MethodPut = "PUT"
+    methodDoc MethodPatch = "PATCH"
+    methodDoc MethodDelete = "DELETE"
+refusalDoc (RoutePath e p (RouteOverlap m)) =
+  declDoc e <+> " has two " <+> methodDoc m <+> " routes answering one path (including " <+> declDoc p <+> "); keep each method's paths disjoint"
+  where
+    methodDoc : Method -> Doc
+    methodDoc MethodGet = "GET"
+    methodDoc MethodPost = "POST"
+    methodDoc MethodPut = "PUT"
+    methodDoc MethodPatch = "PATCH"
+    methodDoc MethodDelete = "DELETE"
 refusalDoc (SqlToolRefused e t SqlToolNamedTwice) =
   declDoc e <+> "'s SQL tool " <+> Shown t.text <+> " has another tool's name; name each tool of an endpoint once"
 refusalDoc (McpRefused e f) = mcpDoc e f

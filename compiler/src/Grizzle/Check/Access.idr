@@ -428,22 +428,56 @@ bindsAll : List (Fin k) -> List (Fin k) -> Bool
 bindsAll [] _ = True
 bindsAll (w :: ws) ns = elem w ns && bindsAll ws ns
 
-||| How a route binds its program's parameters by its path: a GET binds every one, each exactly once; a POST each it
-||| names at most once, the rest by its body. Each a decided fact the path holds (erased).
+||| The HTTP methods that carry or admit a request body (every method other than GET).
+public export
+data BodyMethod = MPost | MPut | MPatch | MDelete
+
+public export
+bodyMethodOf : BodyMethod -> Method
+bodyMethodOf MPost = MethodPost
+bodyMethodOf MPut = MethodPut
+bodyMethodOf MPatch = MethodPatch
+bodyMethodOf MDelete = MethodDelete
+
+||| A checked URL query parameter of a route over its program's parameters `ps`: its URL key, the scalar parameter
+||| position it binds, and its presence (`required` or `defaulted`).
+public export
+record CheckedQueryParam (ps : List (ParamSpec r)) where
+  constructor MkCheckedQueryParam
+  queryName : Name
+  paramIdx : Fin (length ps)
+  0 scalar : ScalarParamIs (index' ps paramIdx)
+  presence : QueryPresenceDesc
+
+||| All parameter positions bound by a route's path segments and URL query parameters.
+public export
+boundByRoute : List (PathSegment ps) -> List (CheckedQueryParam ps) -> List (Fin (length ps))
+boundByRoute segs qs = boundBy segs ++ map (.paramIdx) qs
+
+||| How a route binds its program's parameters across its path and query: a GET binds every one, each exactly once; a
+||| write method (POST, PUT, PATCH, DELETE) binds each named parameter at most once, the rest by its body. Each a
+||| decided fact the path holds (erased).
 public export
 data CheckedPath : List (ParamSpec r) -> Type where
   GetPath  : (segments : NonEmpty (PathSegment ps))
-          -> (0 once : bindsOnce (boundBy (neToList segments)) = True)
-          -> (0 every : bindsAll (finsBelow (length ps)) (boundBy (neToList segments)) = True) -> CheckedPath ps
-  PostPath : (segments : NonEmpty (PathSegment ps))
-          -> (0 once : bindsOnce (boundBy (neToList segments)) = True) -> CheckedPath ps
+          -> (query : List (CheckedQueryParam ps))
+          -> (0 once : bindsOnce (boundByRoute (neToList segments) query) = True)
+          -> (0 every : bindsAll (finsBelow (length ps)) (boundByRoute (neToList segments) query) = True)
+          -> CheckedPath ps
+  BodyPath : (method : BodyMethod)
+          -> (segments : NonEmpty (PathSegment ps))
+          -> (query : List (CheckedQueryParam ps))
+          -> (0 once : bindsOnce (boundByRoute (neToList segments) query) = True)
+          -> CheckedPath ps
 
-||| A route of an HTTP endpoint: the binding it calls and its path over the binding's program's parameters.
+||| A route of an HTTP endpoint: the binding it calls, its checked path and query bindings, and its declared HTTP
+||| success status.
 public export
 record CheckedRoute (s : CheckedSchema) (pol : CheckedPolicies s) (progs : AdmittedPrograms s) where
   constructor MkCheckedRoute
   binding : Binding s pol progs
   path : CheckedPath (boundParams binding.program)
+  status : SuccessStatus
 
 ||| Whether a program audits an SQL tool's calls: an update program whose one parameter is a relation of one
 ||| text attribute, which takes the call's statements.
@@ -493,6 +527,11 @@ routeParams r = boundParams r.binding.program
 public export
 routeCheckedPath : (r : CheckedRoute s pol progs) -> CheckedPath (routeParams r)
 routeCheckedPath r = r.path
+
+||| A route's declared HTTP success status.
+public export
+routeCheckedStatus : CheckedRoute s pol progs -> SuccessStatus
+routeCheckedStatus r = r.status
 
 ||| An endpoint node that is an MCP endpoint's.
 public export
@@ -755,7 +794,10 @@ checkEndpoint s adm bs e =
         (Found p, Found l) =>
           let ppath = declPath (envOf s) p
               held = if holdsPrincipal s l p then [] else [refuseAt (at ++ [AtKey "loginRole"]) (EndpointPrincipalNotInLogin epath ppath (declPath (envOf s) l))] in
-          refused held $ mapOutcome (MkCheckedEndpoint e . HttpBody l) (gatherNE (route epath ppath p at) (numbered routes))
+          refused held $
+            andThen (gatherNE (route epath ppath p at) (numbered routes)) $ \checked =>
+              refused (overlaps epath at (neToList (numbered checked)))
+                (Done (MkCheckedEndpoint e (HttpBody l checked)))
     EndpointMcp nm ttl dsc apps tools sqls rs =>
       case (tools, sqls) of
         ([], []) => Refused (neSingleton (refuseAt at (NothingGiven McpEndpointTools)))
@@ -805,22 +847,37 @@ checkEndpoint s adm bs e =
           (Found d, _, _) => Refused (neSingleton (refuseAt mat (EndpointProgramOutsidePrincipal epath ppath (declPath (envOf s) d))))
           (_, Found d, _) => Refused (neSingleton (refuseAt mat (EndpointProgramOutsidePrincipal epath ppath (declPath (envOf s) d))))
           (_, _, Found d) => Refused (neSingleton (refuseAt mat (EndpointProgramOutsidePrincipal epath ppath (declPath (envOf s) d))))
-    -- A route's path over its program's parameters: each segment a literal or one of its scalar parameters, a GET
-    -- binding every parameter exactly once, a POST each it names at most once.
-    pathOf : DeclPath -> DeclPath -> JsonPath -> Method -> (ps : List (ParamSpec r)) -> NonEmpty PathSegmentDesc
-          -> Outcome (CheckedPath ps)
-    pathOf epath prog pat m ps segs =
-      andThen (gatherNE segment (numbered segs)) $ \checked =>
-        case onceView (boundBy (neToList checked)) of
+    -- A route's path and query bindings over its program's parameters: each segment a literal or one of its scalar
+    -- parameters, each query parameter a distinct URL key binding a scalar parameter, no parameter bound twice across
+    -- path and query, and a GET binding every parameter once.
+    pathOf : DeclPath -> DeclPath -> JsonPath -> JsonPath -> Method -> (ps : List (ParamSpec r))
+          -> NonEmpty PathSegmentDesc -> List QueryParamDesc -> Outcome (CheckedPath ps)
+    pathOf epath prog pat qat m ps segs qs =
+      let qDups = duplicateQueryNames qat (numberedList qs) in
+      refused qDups $
+      andThen (both (gatherNE segment (numbered segs)) (gatherAll queryParam (numberedList qs))) $ \(checkedSegs, checkedQs) =>
+        case onceView (boundByRoute (neToList checkedSegs) checkedQs) of
           BindsTwice i => named i PathParamTwice
           Once once => case m of
-            MethodPost => Done (PostPath checked once)
-            MethodGet => case everyView (finsBelow (length ps)) (boundBy (neToList checked)) of
-              Every every => Done (GetPath checked once every)
+            MethodPost => Done (BodyPath MPost checkedSegs checkedQs once)
+            MethodPut => Done (BodyPath MPut checkedSegs checkedQs once)
+            MethodPatch => Done (BodyPath MPatch checkedSegs checkedQs once)
+            MethodDelete => Done (BodyPath MDelete checkedSegs checkedQs once)
+            MethodGet => case everyView (finsBelow (length ps)) (boundByRoute (neToList checkedSegs) checkedQs) of
+              Every every => Done (GetPath checkedSegs checkedQs once every)
               LeavesUnbound i => named i GetParamUnbound
       where
         refuse : JsonPath -> PathFault -> Outcome a
         refuse sat f = Refused (neSingleton (refuseAt sat (RoutePath epath prog f)))
+        duplicateQueryNames : JsonPath -> List (Nat, QueryParamDesc) -> List Refusal
+        duplicateQueryNames base = go []
+          where
+            go : List Name -> List (Nat, QueryParamDesc) -> List Refusal
+            go _ [] = []
+            go seen ((j, q) :: rest) =
+              if any (\x => x.text == q.name.text) seen
+                then refuseAt (base ++ [AtIndex j, AtKey "name"]) (RoutePath epath prog (QueryNameTwice q.name)) :: go seen rest
+                else go (q.name :: seen) rest
         -- A fault naming a parameter by position, by the name admission gave it.
         named : Fin (length ps) -> (Name -> PathFault) -> Outcome a
         named i f = case paramNameOf (index' ps i) of
@@ -835,12 +892,62 @@ checkEndpoint s adm bs e =
             Found i => case scalarView (index' ps i) of
               IsScalar sc => Done (PathBinds i sc)
               IsRows => refuse sat (PathParamNotScalar n)
+        queryParam : (Nat, QueryParamDesc) -> Outcome (CheckedQueryParam ps)
+        queryParam (j, q) =
+          let sat = qat ++ [AtIndex j, AtKey "param"] in
+          case paramAt ps q.param of
+            Missing => refuse sat (PathParamUnknown q.param)
+            Found i => case scalarView (index' ps i) of
+              IsScalar sc => Done (MkCheckedQueryParam q.name i sc q.presence)
+              IsRows => refuse sat (PathParamNotScalar q.param)
+    methodAllowsProgram : DeclPath -> DeclPath -> JsonPath -> Method -> BoundProgram s progs -> List Refusal
+    methodAllowsProgram epath prog rat m (BoundQuery _) = case m of
+      MethodPut => [refuseAt (rat ++ [AtKey "method"]) (RoutePath epath prog (ReadServedByWriteMethod m))]
+      MethodPatch => [refuseAt (rat ++ [AtKey "method"]) (RoutePath epath prog (ReadServedByWriteMethod m))]
+      MethodDelete => [refuseAt (rat ++ [AtKey "method"]) (RoutePath epath prog (ReadServedByWriteMethod m))]
+      _ => []
+    methodAllowsProgram _ _ _ _ _ = []
+    statusAllowed : DeclPath -> DeclPath -> JsonPath -> Method -> BoundProgram s progs -> SuccessStatus -> List Refusal
+    statusAllowed _ _ _ _ _ Status200 = []
+    statusAllowed epath prog rat m bp s =
+      let bad = [refuseAt (rat ++ [AtKey "status"]) (RoutePath epath prog (StatusNotAllowed s))] in
+      if m == MethodGet then bad
+      else case (s, bp) of
+        (Status201, BoundWrite _) => []
+        (Status202, BoundWrite _) => []
+        (Status204, BoundWrite aw) =>
+          let w = writeOf aw in
+          if isNil w.readBacks && isNil (answerArms w.outcome) && isNil w.expected then [] else bad
+        _ => bad
+    routeMethodOf : CheckedPath ps -> Method
+    routeMethodOf (GetPath _ _ _ _) = MethodGet
+    routeMethodOf (BodyPath m _ _ _) = bodyMethodOf m
+    routeSegsOf : CheckedPath ps -> List (PathSegment ps)
+    routeSegsOf (GetPath segs _ _ _) = neToList segs
+    routeSegsOf (BodyPath _ segs _ _) = neToList segs
+    segOverlap : List (PathSegment ps1) -> List (PathSegment ps2) -> Bool
+    segOverlap [] [] = True
+    segOverlap (PathText a :: as) (PathText b :: bs) = a.text == b.text && segOverlap as bs
+    segOverlap (_ :: as) (_ :: bs) = segOverlap as bs
+    segOverlap _ _ = False
+    overlaps : DeclPath -> JsonPath -> List (Nat, CheckedRoute s pol progs) -> List Refusal
+    overlaps epath at = go []
+      where
+        go : List (CheckedRoute s pol progs) -> List (Nat, CheckedRoute s pol progs) -> List Refusal
+        go _ [] = []
+        go seen ((j, r) :: rest) =
+          let m = routeMethodOf r.path in
+          if any (\o => routeMethodOf o.path == m && segOverlap (routeSegsOf o.path) (routeSegsOf r.path)) seen
+            then refuseAt (at ++ [AtKey "routes", AtIndex j]) (RoutePath epath (programPath r.binding.program) (RouteOverlap m)) :: go seen rest
+            else go (r :: seen) rest
     route : DeclPath -> DeclPath -> Decl (envOf s) KPrincipal -> JsonPath -> (Nat, RouteDesc) -> Outcome (CheckedRoute s pol progs)
     route epath ppath p at (j, r) =
       let rat = at ++ [AtKey "routes", AtIndex j] in
       andThen (member epath ppath p (rat ++ [AtKey "program"], r.program, RouteUse)) $ \(b, _) =>
-        mapOutcome (MkCheckedRoute b)
-          (pathOf epath (programPath b.program) (rat ++ [AtKey "path"]) r.method (boundParams b.program) r.path)
+        let prog = programPath b.program in
+        refused (methodAllowsProgram epath prog rat r.method b.program ++ statusAllowed epath prog rat r.method b.program r.status) $
+          mapOutcome (\cp => MkCheckedRoute b cp r.status)
+            (pathOf epath prog (rat ++ [AtKey "path"]) (rat ++ [AtKey "query"]) r.method (boundParams b.program) r.path r.query)
     -- The bindings of a door's program: every principal serving it on every login that holds that principal.
     served : DeclPath -> JsonPath -> Name -> Outcome (NonEmpty (Served s pol progs))
     served epath mat n =

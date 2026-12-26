@@ -133,24 +133,45 @@ const normalizeLegacyUpdateProgram = (entry: unknown): unknown =>
 		? { ...entry, expected: Arr.map(entry["expected"], normalizeLegacyExpected) }
 		: entry
 
+const normalizeLegacyRoute = (entry: unknown): unknown => {
+	if (!isNode(entry)) {
+		return entry
+	}
+	const keys = Rec.keys(entry)
+	if (keys.length === 3 && keys[0] === "method" && keys[1] === "path" && keys[2] === "program") {
+		return {
+			method: entry["method"],
+			path: entry["path"],
+			program: entry["program"],
+			query: [],
+			status: "200"
+		}
+	}
+	return entry
+}
+
+const normalizeLegacyEndpoint = (entry: unknown): unknown =>
+	isNode(entry) && Arr.isArray(entry["routes"])
+		? { ...entry, routes: Arr.map(entry["routes"], normalizeLegacyRoute) }
+		: entry
+
 const normalizeLegacySchema = (schema: unknown): unknown => {
 	if (!isNode(schema)) {
 		return schema
 	}
 	const psqlLogins = schema["psqlLogins"]
 	const updatePrograms = schema["updatePrograms"]
-	const hasPsql = Arr.isArray(psqlLogins)
-	const hasPrograms = Arr.isArray(updatePrograms)
-	if (!hasPsql && !hasPrograms) {
-		return schema
-	}
-	return {
-		...schema,
-		...(hasPsql ? { psqlLogins: Arr.map(psqlLogins, normalizeLegacyPsqlLogin) } : {}),
-		...(hasPrograms
-			? { updatePrograms: Arr.map(updatePrograms, normalizeLegacyUpdateProgram) }
-			: {})
-	}
+	const endpoints = schema["endpoints"]
+	const nextPsql = Arr.isArray(psqlLogins)
+		? { psqlLogins: Arr.map(psqlLogins, normalizeLegacyPsqlLogin) }
+		: {}
+	const nextPrograms = Arr.isArray(updatePrograms)
+		? { updatePrograms: Arr.map(updatePrograms, normalizeLegacyUpdateProgram) }
+		: {}
+	const nextEndpoints = Arr.isArray(endpoints)
+		? { endpoints: Arr.map(endpoints, normalizeLegacyEndpoint) }
+		: {}
+	return { ...schema, ...nextPsql, ...nextPrograms, ...nextEndpoints }
 }
 
 const normalizeLegacyDesc = (description: unknown): unknown => {

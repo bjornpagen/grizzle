@@ -278,16 +278,39 @@ declare const ordersOf: g.QueryProgram<{
 }>
 
 export const routes = {
-	get: g.route(g.GET, orderLine, (p) => ["orders", p.order, "lines", p.line]),
-	post: g.route(g.POST, ordersOf, (p) => ["buyers", p.buyer, "orders"]),
-	postBare: g.route(g.POST, ordersOf, () => ["orders"])
+	get: g.route(g.GET, orderLine, (p) => ["orders", p.order, "lines", p.line]) satisfies g.Route,
+	getWithQuery: g
+		.route(g.GET, orderLine, (p) => ["orders", p.order])
+		.query((p) => [g.queryParam(p.line)]) satisfies g.Route,
+	getWithDefaultQuery: g
+		.route(g.GET, orderLine, () => ["orders"])
+		.query((p) => [g.queryParamAs("o", p.order), g.queryDefault(p.line, "1")]) satisfies g.Route,
+	post: g
+		.route(g.POST, ordersOf, (p) => ["buyers", p.buyer, "orders"])
+		.status(201) satisfies g.Route,
+	postBare: g.route(g.POST, ordersOf, () => ["orders"]) satisfies g.Route,
+	put: g.route(g.PUT, orderLine, (p) => ["orders", p.order]).status(200) satisfies g.Route,
+	patch: g.route(g.PATCH, orderLine, (p) => ["orders", p.order]).status(202) satisfies g.Route,
+	del: g
+		.route(g.DELETE, orderLine, (p) => ["orders", p.order, "lines", p.line])
+		.status(204) satisfies g.Route
 }
 
 export const routesRefused = {
-	// @ts-expect-error a GET leaves a parameter unbound
-	unbound: g.route(g.GET, orderLine, (p) => ["orders", p.order]),
-	// @ts-expect-error a parameter bound twice
+	// @ts-expect-error a GET leaving a parameter unbound is not a complete g.Route
+	unbound: g.route(g.GET, orderLine, (p) => ["orders", p.order]) satisfies g.Route,
+	// @ts-expect-error a parameter bound twice in path
 	twice: g.route(g.POST, orderLine, (p) => ["orders", p.order, p.order]),
+	pathAndQueryTwice: g
+		.route(g.GET, orderLine, (p) => ["orders", p.order])
+		// @ts-expect-error a parameter bound in both path and query
+		.query((p) => [g.queryParam(p.order)]),
+	queryNameTwice: g
+		.route(g.GET, orderLine, () => ["orders"])
+		// @ts-expect-error a query URL name declared twice
+		.query((p) => [g.queryParamAs("x", p.order), g.queryParamAs("x", p.line)]),
+	// @ts-expect-error a GET route cannot declare status 204
+	getStatus204: g.route(g.GET, orderLine, (p) => ["orders", p.order, "lines", p.line]).status(204),
 	// @ts-expect-error a relation parameter is no path segment
 	relationSegment: g.route(g.POST, ordersOf, (p) => ["orders", p.digests]),
 	// @ts-expect-error a GET cannot bind a relation parameter

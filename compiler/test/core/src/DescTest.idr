@@ -220,7 +220,8 @@ rEndpoint (EndpointMcp n t d a ts qs rs) = EndpointMcp n t d a (reverse ts) (rev
         (MkCsp (reverse c.connect) (reverse c.resource) (reverse c.frame) (reverse c.baseUri)
                (reverse c.connectSettings) (reverse c.resourceSettings) (reverse c.frameSettings) (reverse c.baseUriSettings)) b
     res r = r
-rEndpoint (EndpointHttp n l p rs) = EndpointHttp n l p (revNE rs)
+rEndpoint (EndpointHttp n l p rs) =
+  EndpointHttp n l p (mapNE (\r => MkRoute r.method r.path r.program (reverse r.query) r.status) (revNE rs))
 
 rPayload : PayloadDesc -> PayloadDesc
 rPayload p = MkPayload (reverse (map attr p.attributes))
@@ -977,7 +978,13 @@ schema n bases =
         ([ResourceText (nm "doc") (pgText "hi")] ++ concatMap (\d => [ResourceApp (nm "view") d csp BorderPrefers, ResourceApp (nm "v2") d csp BorderNone]) (documentsOf bundle))
     , EndpointMcp (nm "m2") (wording "M2") (wording "another endpoint") AppsReadsAndWrites [MkTool (nm "U") (wording "U") (ConfirmElicit (wording "sure?") []) UiNone] [] []
     , EndpointMcp (nm "mSql") (wording "M SQL") (wording "sql-only endpoint") AppsReads [] [MkSqlTool (nm "ops") (pos 10000) (nm "U")] []
-    , EndpointHttp (nm "h") (nm "web") (nm "P") (ne (MkRoute MethodPost (ne (PathLiteral (nm "u")) []) (nm "U")) [MkRoute MethodGet (ne (PathLiteral (nm "q")) [PathParam (nm "x")]) (nm "Q0")]) ]
+    , EndpointHttp (nm "h") (nm "web") (nm "P")
+        (ne (MkRoute MethodPost (ne (PathLiteral (nm "u")) []) (nm "U") [] Status201)
+          [ MkRoute MethodGet (ne (PathLiteral (nm "q")) [PathParam (nm "x")]) (nm "Q0")
+              [MkQueryParam (nm "q") (nm "q") QueryRequired, MkQueryParam (nm "cursor") (nm "cursor") (QueryDefaulted (pgText ""))] Status200
+          , MkRoute MethodPut (ne (PathLiteral (nm "u")) [PathParam (nm "x")]) (nm "U") [] Status202
+          , MkRoute MethodPatch (ne (PathLiteral (nm "u")) [PathParam (nm "x")]) (nm "U") [] Status200
+          , MkRoute MethodDelete (ne (PathLiteral (nm "u")) [PathParam (nm "x")]) (nm "U") [] Status204 ]) ]
     [flow]
     [MkWatch (nm "w") (nm "Q1") (si 1000), MkWatch (nm "fresh") (nm "Q2") (si 50)]
 

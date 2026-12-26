@@ -546,14 +546,38 @@ appsWords =
 public export
 methodWords : Words Method
 methodWords =
-  MkWords (descTs "Method" []) (descTsName "methods") [MethodGet, MethodPost]
+  MkWords (descTs "Method" []) (descTsName "methods") [MethodGet, MethodPost, MethodPut, MethodPatch, MethodDelete]
     (\x => case x of
        MethodGet => "GET"
        MethodPost => "POST"
+       MethodPut => "PUT"
+       MethodPatch => "PATCH"
+       MethodDelete => "DELETE"
     )
     (\x => case x of
        MethodGet => Refl
        MethodPost => Refl
+       MethodPut => Refl
+       MethodPatch => Refl
+       MethodDelete => Refl
+    )
+
+||| SuccessStatus's words.
+public export
+successStatusWords : Words SuccessStatus
+successStatusWords =
+  MkWords (descTs "SuccessStatus" []) (descTsName "successStatuses") [Status200, Status201, Status202, Status204]
+    (\x => case x of
+       Status200 => "200"
+       Status201 => "201"
+       Status202 => "202"
+       Status204 => "204"
+    )
+    (\x => case x of
+       Status200 => Refl
+       Status201 => Refl
+       Status202 => Refl
+       Status204 => Refl
     )
 
 ||| Resolution's words.
@@ -2029,15 +2053,26 @@ cspTs = descTs "Csp" ["An app's CSP: each list a set of origins, and each `*Sett
 public export
 routeTs : DescTsDecl
 routeTs = descTs "Route"
-  [ "An HTTP route: its method, its path, and the program it calls. A set. A path is its segments in order, each a literal"
-  , "text or a scalar parameter of the program the segment's text binds; a GET binds every parameter of its program by its"
-  , "path, so each is a segment exactly once, and a POST binds by its path the parameters its path names and the rest by"
-  , "its body." ]
+  [ "An HTTP route: its method, its path, the program it calls, its URL query parameters (a set), and its declared"
+  , "HTTP success status (`200`, `201`, `202` or `204`). A set. A path is its segments in order, each a literal text or a"
+  , "scalar parameter of the program the segment's text binds; a GET binds every parameter of its program across its path"
+  , "and query, each once, and a write method binds the rest by its body." ]
 
 public export
 pathSegmentTs : DescTsDecl
 pathSegmentTs = descTs "PathSegment"
   [ "A segment of a route's path: a literal text, or a parameter of the route's program, by its name." ]
+
+public export
+queryPresenceTs : DescTsDecl
+queryPresenceTs = descTs "QueryPresence"
+  [ "Whether a route's URL query parameter is required on the request or carries a declared default text when absent." ]
+
+public export
+queryParamTs : DescTsDecl
+queryParamTs = descTs "QueryParam"
+  [ "A URL query parameter of an HTTP route: its URL key (`name`), the scalar program parameter it binds (`param`),"
+  , "and its presence (`required` or `defaulted`)." ]
 
 public export
 flowTs : DescTsDecl
@@ -3182,12 +3217,40 @@ pathSegmentCovers (PathLiteral _) = Refl
 pathSegmentCovers (PathParam _) = Refl
 
 public export
+queryPresenceArms : Arms Outer QueryPresenceDesc [[], [PgText]]
+queryPresenceArms = ACons (arm "required" (kind none) (\[] => QueryRequired))
+                  $ ALast (arm "defaulted" (kind $ member "value" pgTextS none) (\[v] => QueryDefaulted v))
+
+public export
+queryPresenceFrom : QueryPresenceDesc -> Choice [[], [PgText]]
+queryPresenceFrom QueryRequired = Here []
+queryPresenceFrom (QueryDefaulted v) = There (Here [v])
+
+0 queryPresenceInj : (c : Choice [[], [PgText]]) -> queryPresenceFrom (injectArms queryPresenceArms c) = c
+queryPresenceInj (Here []) = Refl
+queryPresenceInj (There (Here [_])) = Refl
+
+0 queryPresenceCovers : (x : QueryPresenceDesc) -> injectArms queryPresenceArms (queryPresenceFrom x) = x
+queryPresenceCovers QueryRequired = Refl
+queryPresenceCovers (QueryDefaulted _) = Refl
+
+public export
+queryParamObj : Obj QueryParamDesc
+queryParamObj =
+  recordObj queryParamTs
+    (member "name" nameS $ member "param" nameS $
+     member "presence" (obj (sumObj queryPresenceTs queryPresenceArms queryPresenceFrom queryPresenceInj queryPresenceCovers Refl)) none)
+    (\[n, p, pr] => MkQueryParam n p pr) (\(MkQueryParam n p pr) => [n, p, pr]) (\[_, _, _] => Refl) (\(MkQueryParam _ _ _) => Refl) Refl
+
+public export
 routeObj : Obj RouteDesc
 routeObj =
   recordObj routeTs (member "method" (word methodWords) $
              member "path" (seq1 (obj (sumObj pathSegmentTs pathSegmentArms pathSegmentFrom pathSegmentInj pathSegmentCovers Refl))) $
-             member "program" nameS none)
-  (\[m, pa, pr] => MkRoute m pa pr) (\(MkRoute m pa pr) => [m, pa, pr]) (\[_, _, _] => Refl) (\(MkRoute _ _ _) => Refl) Refl
+             member "program" nameS $
+             member "query" (setOf (obj queryParamObj)) $
+             member "status" (word successStatusWords) none)
+  (\[m, pa, pr, q, s] => MkRoute m pa pr q s) (\(MkRoute m pa pr q s) => [m, pa, pr, q, s]) (\[_, _, _, _, _] => Refl) (\(MkRoute _ _ _ _ _) => Refl) Refl
 
 public export
 EndpointArms : List (List Type)

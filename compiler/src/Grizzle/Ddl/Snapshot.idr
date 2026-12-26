@@ -556,12 +556,26 @@ normalizeLegacyUpdateProgram (JObject ms) = JObject (map patch ms)
     patch kv = kv
 normalizeLegacyUpdateProgram v = v
 
+normalizeLegacyRoute : Json -> Json
+normalizeLegacyRoute (JObject [("method", m), ("path", pa), ("program", pr)]) =
+  JObject [("method", m), ("path", pa), ("program", pr), ("query", JArray []), ("status", JString "200")]
+normalizeLegacyRoute v = v
+
+normalizeLegacyEndpoint : Json -> Json
+normalizeLegacyEndpoint (JObject ms) = JObject (map patch ms)
+  where
+    patch : JsonMember -> JsonMember
+    patch ("routes", JArray rs) = ("routes", JArray (map normalizeLegacyRoute rs))
+    patch kv = kv
+normalizeLegacyEndpoint v = v
+
 normalizeLegacySchema : Json -> Json
 normalizeLegacySchema (JObject ms) = JObject (map patch ms)
   where
     patch : JsonMember -> JsonMember
     patch ("psqlLogins", JArray xs) = ("psqlLogins", JArray (map normalizeLegacyPsqlLogin xs))
     patch ("updatePrograms", JArray xs) = ("updatePrograms", JArray (map normalizeLegacyUpdateProgram xs))
+    patch ("endpoints", JArray xs) = ("endpoints", JArray (map normalizeLegacyEndpoint xs))
     patch kv = kv
 normalizeLegacySchema v = v
 

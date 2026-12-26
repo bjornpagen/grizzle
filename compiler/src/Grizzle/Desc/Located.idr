@@ -1431,6 +1431,8 @@ export Encoded SqlToolDesc where encoding = encodeOut encodeKnot (SObj sqlToolOb
 export Encoded CspDesc where encoding = encodeOut encodeKnot (SObj cspObj)
 export Encoded McpResourceDesc where encoding x = encodeChoice encodeKnot (Sum resourceArms) (resourceFrom x)
 export Encoded PathSegmentDesc where encoding x = encodeChoice encodeKnot (Sum pathSegmentArms) (pathSegmentFrom x)
+export Encoded QueryPresenceDesc where encoding x = encodeChoice encodeKnot (Sum queryPresenceArms) (queryPresenceFrom x)
+export Encoded QueryParamDesc where encoding = encodeOut encodeKnot (SObj queryParamObj)
 export Encoded RouteDesc where encoding = encodeOut encodeKnot (SObj routeObj)
 export Encoded EndpointDesc where encoding = encodeOut encodeKnot (SObj endpointObj)
 
@@ -2793,16 +2795,40 @@ pathParamName : {n : Name} -> At (PathParam n) -> At n
 pathParamName = shapeStep (Sum pathSegmentArms) (There (Here [n])) (InArm (ArmThere (ArmLast (MKind MHere))))
 
 export
+queryDefaultedValue : {v : PgText} -> At (QueryDefaulted v) -> At v
+queryDefaultedValue = shapeStep (Sum queryPresenceArms) (There (Here [v])) (InArm (ArmThere (ArmLast (MKind MHere))))
+
+export
+queryParamName : {q : QueryParamDesc} -> At q -> At q.name
+queryParamName {q = MkQueryParam n p pr} = shapeStep queryParamObj.shape (Here [n, p, pr]) (InRecord MHere)
+
+export
+queryParamParam : {q : QueryParamDesc} -> At q -> At q.param
+queryParamParam {q = MkQueryParam n p pr} = shapeStep queryParamObj.shape (Here [n, p, pr]) (InRecord (MThere MHere))
+
+export
+queryParamPresence : {q : QueryParamDesc} -> At q -> At q.presence
+queryParamPresence {q = MkQueryParam n p pr} = shapeStep queryParamObj.shape (Here [n, p, pr]) (InRecord (MThere (MThere MHere)))
+
+export
 routeMethod : {r : RouteDesc} -> At r -> At r.method
-routeMethod {r = MkRoute m pa pr} = shapeStep routeObj.shape (Here [m, pa, pr]) (InRecord MHere)
+routeMethod {r = MkRoute m pa pr q s} = shapeStep routeObj.shape (Here [m, pa, pr, q, s]) (InRecord MHere)
 
 export
 routePath : {r : RouteDesc} -> At r -> At r.path
-routePath {r = MkRoute m pa pr} = shapeStep routeObj.shape (Here [m, pa, pr]) (InRecord (MThere MHere))
+routePath {r = MkRoute m pa pr q s} = shapeStep routeObj.shape (Here [m, pa, pr, q, s]) (InRecord (MThere MHere))
 
 export
 routeProgram : {r : RouteDesc} -> At r -> At r.program
-routeProgram {r = MkRoute m pa pr} = shapeStep routeObj.shape (Here [m, pa, pr]) (InRecord (MThere (MThere MHere)))
+routeProgram {r = MkRoute m pa pr q s} = shapeStep routeObj.shape (Here [m, pa, pr, q, s]) (InRecord (MThere (MThere MHere)))
+
+export
+routeQuery : {r : RouteDesc} -> At r -> At r.query
+routeQuery {r = MkRoute m pa pr q s} = shapeStep routeObj.shape (Here [m, pa, pr, q, s]) (InRecord (MThere (MThere (MThere MHere))))
+
+export
+routeStatus : {r : RouteDesc} -> At r -> At r.status
+routeStatus {r = MkRoute m pa pr q s} = shapeStep routeObj.shape (Here [m, pa, pr, q, s]) (InRecord (MThere (MThere (MThere (MThere MHere)))))
 
 export
 endpointMcpApps : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : List ToolDesc} -> {qs : List SqlToolDesc}

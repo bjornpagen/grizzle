@@ -416,6 +416,10 @@ data PathFault : Type where
   PathParamNotScalar : (param : Name) -> PathFault
   PathParamTwice : (param : Name) -> PathFault
   GetParamUnbound : (param : Name) -> PathFault
+  QueryNameTwice : (name : Name) -> PathFault
+  StatusNotAllowed : (status : SuccessStatus) -> PathFault
+  ReadServedByWriteMethod : (method : Method) -> PathFault
+  RouteOverlap : (method : Method) -> PathFault
 
 ||| How an MCP endpoint's tools and resources fail to fit: a tool rendered in a view no app resource of its endpoint
 ||| names; a confirmation field naming no member of its tool's input; a confirmation of a tool whose program does not

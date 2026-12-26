@@ -347,6 +347,9 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<"web", S, false> => {
 					{ kind: "literal", text: "items" },
 					{ kind: "member", name: "id", json: "string" }
 				],
+				query: [],
+				status: 200,
+				body: "none",
 				authorize: authorized((who) => ({
 					input: (json) => {
 						const id = isObject(json) ? json.members.get("id") : null
@@ -386,7 +389,10 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<"web", S, false> => {
 					{ kind: "literal", text: "web" },
 					{ kind: "literal", text: "author" },
 					{ kind: "literal", text: "Item.list" }
-				]
+				],
+				query: [],
+				status: 200,
+				body: "json"
 			},
 			{
 				...insertCall,
@@ -396,7 +402,10 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<"web", S, false> => {
 					{ kind: "literal", text: "web" },
 					{ kind: "literal", text: "author" },
 					{ kind: "literal", text: "Item.insert" }
-				]
+				],
+				query: [],
+				status: 200,
+				body: "json"
 			}
 		],
 		mcp: [

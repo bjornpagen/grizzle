@@ -2873,6 +2873,25 @@ export interface Method<M extends D.Route["method"]> {
 }
 export const GET: Method<"GET"> = { method: "GET" }
 export const POST: Method<"POST"> = { method: "POST" }
+export const PUT: Method<"PUT"> = { method: "PUT" }
+export const PATCH: Method<"PATCH"> = { method: "PATCH" }
+export const DELETE: Method<"DELETE"> = { method: "DELETE" }
+
+/** The numeric HTTP success status codes a route may declare. */
+export type SuccessStatusCode = 200 | 201 | 202 | 204
+
+const statusToDesc = (code: SuccessStatusCode): D.SuccessStatus => {
+	switch (code) {
+		case 200:
+			return "200"
+		case 201:
+			return "201"
+		case 202:
+			return "202"
+		case 204:
+			return "204"
+	}
+}
 
 /** The types a path segment's text can state: a primitive but a search document, a refinement, an enumeration value. */
 type Prim<K extends string> = readonly ["prim", K]
@@ -2882,7 +2901,7 @@ type PathTy =
 	| readonly ["refinement", string, Ty]
 	| readonly ["enum", string, "ordered" | "unordered"]
 
-/** A scalar parameter of a route's program as a path segment, its text binding it. */
+/** A scalar parameter of a route's program as a path or query segment handle, its text binding it. */
 export interface PathParam<K extends string, T extends Ty> {
 	readonly pathParam: K
 	readonly ty: T
@@ -2891,7 +2910,7 @@ export interface PathParam<K extends string, T extends Ty> {
 /** A segment of a path: its literal text, or a parameter of the route's program. */
 export type Segment = string | PathParam<string, Ty>
 
-/** A program's scalar parameters of a path type, as path segments: what a route's path binds. */
+/** A program's scalar parameters of a path type, as handles: what a route's path or query binds. */
 export type PathParams<P extends ParamSpecs> = {
 	readonly [K in keyof P & string as PathKey<K, P[K]>]: P[K] extends FieldType<infer T>
 		? PathParam<K, T>
@@ -2908,6 +2927,12 @@ type PathKey<K extends string, Spec> =
 				: never
 		: never
 
+/** Non-path parameters of a program (such as relation or search parameters), which GET can never bind. */
+type NonPathParamKeys<P extends ParamSpecs> = Exclude<
+	keyof P & string,
+	keyof PathParams<P> & string
+>
+
 type Bound<S> =
 	S extends ReadonlyArray<infer X> ? (X extends PathParam<infer K, Ty> ? K : never) : never
 
@@ -2919,33 +2944,284 @@ type TwiceIn<S> = S extends readonly [infer X, ...infer Rest]
 		: TwiceIn<Rest>
 	: never
 
-/** A program's parameters, every one of which a GET's path binds. */
-type Unbound<M, P extends ParamSpecs, S> = M extends "GET"
-	? Exclude<keyof P & string, Bound<S>>
-	: never
+/** A GET cannot serve a program with a relation or search parameter, which neither path nor query can bind. */
+type GetUnbindable<M, P extends ParamSpecs> = M extends "GET" ? NonPathParamKeys<P> : never
 
 /**
- * What a path must also be: nothing more where it binds each parameter at most once and, for a GET, every parameter of
- * its program (a GET has no body); otherwise a member naming what it misses, which no path has, so tsc refuses it.
+ * What a path must also be: nothing more where it binds each parameter at most once and, for a GET, the program has no
+ * non-path parameter (relation or search); otherwise a member naming what it misses, so tsc refuses it.
  */
-export type PathCheck<M, P extends ParamSpecs, S> = [TwiceIn<S> | Unbound<M, P, S>] extends [never]
+export type PathCheck<M, P extends ParamSpecs, S> = [TwiceIn<S> | GetUnbindable<M, P>] extends [
+	never
+]
 	? unknown
-	: { readonly "a GET binds every parameter once": TwiceIn<S> | Unbound<M, P, S> }
+	: {
+			readonly "a route binds each scalar parameter at most once": TwiceIn<S> | GetUnbindable<M, P>
+		}
 
-/** An HTTP route: its method, its path, and the program it calls. */
-export interface Route {
+/** One URL query parameter bound to a scalar parameter of a route's program. */
+export interface RouteQueryParam<Name extends string, Param extends string> {
+	readonly routeQueryParam: true
+	readonly name: Name
+	readonly param: Param
+	readonly handle: PathParam<Param, Ty>
+	readonly presence: D.QueryPresence
+}
+
+/** `g.queryParam(p.q)`: a required URL query parameter whose URL key matches the parameter's name. */
+export const queryParam = <K extends string, T extends Ty>(
+	param: PathParam<K, T>
+): RouteQueryParam<K, K> => ({
+	routeQueryParam: true,
+	name: param.pathParam,
+	param: param.pathParam,
+	handle: param,
+	presence: { kind: "required" }
+})
+
+/** `g.queryParamAs("q", p.queryText)`: a required URL query parameter under URL key `name`. */
+export const queryParamAs = <const N extends string, K extends string, T extends Ty>(
+	name: N,
+	param: PathParam<K, T>
+): RouteQueryParam<N, K> => ({
+	routeQueryParam: true,
+	name,
+	param: param.pathParam,
+	handle: param,
+	presence: { kind: "required" }
+})
+
+/** `g.queryDefault(p.cursor, "")`: a URL query parameter whose declared default text applies when absent from the URL. */
+export const queryDefault = <K extends string, T extends Ty>(
+	param: PathParam<K, T>,
+	value: string
+): RouteQueryParam<K, K> => ({
+	routeQueryParam: true,
+	name: param.pathParam,
+	param: param.pathParam,
+	handle: param,
+	presence: { kind: "defaulted", value }
+})
+
+/** `g.queryDefaultAs("c", p.cursor, "")`: a defaulted URL query parameter under URL key `name`. */
+export const queryDefaultAs = <const N extends string, K extends string, T extends Ty>(
+	name: N,
+	param: PathParam<K, T>,
+	value: string
+): RouteQueryParam<N, K> => ({
+	routeQueryParam: true,
+	name,
+	param: param.pathParam,
+	handle: param,
+	presence: { kind: "defaulted", value }
+})
+
+type QueryBound<Qs> =
+	Qs extends ReadonlyArray<infer Q>
+		? Q extends RouteQueryParam<string, infer K>
+			? K
+			: never
+		: never
+
+type QueryNames<Qs> =
+	Qs extends ReadonlyArray<infer Q>
+		? Q extends RouteQueryParam<infer N, string>
+			? N
+			: never
+		: never
+
+type QueryParamTwice<Qs> = Qs extends readonly [infer Q, ...infer Rest]
+	? Q extends RouteQueryParam<string, infer K>
+		? K extends QueryBound<Rest>
+			? K | QueryParamTwice<Rest>
+			: QueryParamTwice<Rest>
+		: QueryParamTwice<Rest>
+	: never
+
+type QueryNameTwice<Qs> = Qs extends readonly [infer Q, ...infer Rest]
+	? Q extends RouteQueryParam<infer N, string>
+		? N extends QueryNames<Rest>
+			? N | QueryNameTwice<Rest>
+			: QueryNameTwice<Rest>
+		: QueryNameTwice<Rest>
+	: never
+
+/** Checks that `.query(...)` binds no parameter twice and declares no URL query key twice. */
+export type QueryCheck<AlreadyBound extends string, AlreadyNames extends string, Qs> = [
+	| (QueryBound<Qs> & AlreadyBound)
+	| QueryParamTwice<Qs>
+	| (QueryNames<Qs> & AlreadyNames)
+	| QueryNameTwice<Qs>
+] extends [never]
+	? unknown
+	: {
+			readonly "each query parameter name and bound parameter is distinct":
+				| (QueryBound<Qs> & AlreadyBound)
+				| QueryParamTwice<Qs>
+				| (QueryNames<Qs> & AlreadyNames)
+				| QueryNameTwice<Qs>
+		}
+
+/** The description fields shared by complete and in-progress HTTP routes. */
+export interface RouteBase {
 	readonly method: D.Route["method"]
 	readonly path: D.NonEmpty<D.PathSegment>
+	readonly routeQuery: ReadonlyArray<D.QueryParam>
+	readonly routeStatus: D.SuccessStatus
 	readonly program: AnyProgram
 	readonly refusals: ReadonlyArray<Refusal>
 }
 
+/** A complete HTTP route ready for `g.http(...)`: a GET has every parameter of its program bound. */
+export interface Route extends RouteBase {
+	readonly routeComplete: true
+}
+
+/** Fluent immutable modifiers on a route: `.query(...)` and `.status(...)`. */
+export interface RouteMethods<
+	M extends D.Route["method"],
+	P extends ParamSpecs,
+	BoundKeys extends string,
+	QNames extends string
+> {
+	readonly query: <const Qs extends ReadonlyArray<RouteQueryParam<string, string>>>(
+		params: (p: PathParams<P>) => Qs & QueryCheck<BoundKeys, QNames, Qs>
+	) => BuiltRoute<M, P, BoundKeys | QueryBound<Qs>, QNames | QueryNames<Qs>>
+	readonly status: (
+		code: M extends "GET" ? 200 : SuccessStatusCode
+	) => BuiltRoute<M, P, BoundKeys, QNames>
+}
+
+/** A route built by `g.route(...)` and its fluent modifiers: assignable to `Route` once every GET parameter is bound. */
+export type BuiltRoute<
+	M extends D.Route["method"],
+	P extends ParamSpecs,
+	BoundKeys extends string,
+	QNames extends string
+> = RouteMethods<M, P, BoundKeys, QNames> &
+	(M extends "GET"
+		? [Exclude<keyof P & string, BoundKeys>] extends [never]
+			? Route
+			: RouteBase & {
+					readonly "a GET binds every parameter once": Exclude<keyof P & string, BoundKeys>
+				}
+		: Route)
+
 const segmentOf = (s: Segment): D.PathSegment =>
 	typeof s === "string" ? { kind: "literal", text: s } : { kind: "param", name: s.pathParam }
 
+interface RouteDraft<M extends D.Route["method"], P extends ParamSpecs> {
+	readonly span: SourceSpan
+	readonly method: M
+	readonly program: Program<P>
+	readonly handles: ReadonlyArray<readonly [string, PathParam<string, Ty>]>
+	readonly path: D.NonEmpty<D.PathSegment>
+	readonly pathBound: ReadonlyArray<string>
+	readonly query: ReadonlyArray<D.QueryParam>
+	readonly status: D.SuccessStatus
+	readonly baseRefusals: ReadonlyArray<Refusal>
+}
+
+const routeRefusalsOf = <M extends D.Route["method"], P extends ParamSpecs>(
+	draft: RouteDraft<M, P>
+): ReadonlyArray<Refusal> => {
+	const allBound = [...draft.pathBound, ...draft.query.map((q) => q.param)]
+	const names = Object.keys(draft.program.params)
+	return [
+		...draft.baseRefusals,
+		...draft.query.flatMap((q, i) => [
+			...refusedWhen(
+				q.name === "",
+				"GZ0102",
+				draft.span,
+				"a query parameter's URL name is non-empty"
+			),
+			...refusedWhen(
+				draft.query.some((o, j) => j < i && o.name === q.name),
+				"GZ0104",
+				draft.span,
+				`a route binds query parameter ${JSON.stringify(q.name)} twice`
+			)
+		]),
+		...allBound.flatMap((b, i) =>
+			refusedWhen(
+				allBound.indexOf(b) < i,
+				"GZ0104",
+				draft.span,
+				`a route binds parameter ${b} twice`
+			)
+		),
+		...(draft.method === "GET"
+			? [
+					...names.flatMap((n) =>
+						refusedWhen(
+							!allBound.includes(n),
+							"GZ0103",
+							draft.span,
+							`a GET route leaves parameter ${n} of its program unbound`
+						)
+					),
+					...refusedWhen(
+						draft.status !== "200",
+						"GZ0103",
+						draft.span,
+						`a GET route answers HTTP 200, not ${draft.status}`
+					)
+				]
+			: [])
+	]
+}
+
+const makeBuiltRoute = <
+	M extends D.Route["method"],
+	P extends ParamSpecs,
+	BoundKeys extends string,
+	QNames extends string
+>(
+	draft: RouteDraft<M, P>
+): BuiltRoute<M, P, BoundKeys, QNames> => {
+	const handleValues: ReadonlyArray<unknown> = draft.handles.map(([, h]) => h)
+	const built: Route & RouteMethods<M, P, BoundKeys, QNames> = {
+		routeComplete: true,
+		method: draft.method,
+		path: draft.path,
+		routeQuery: draft.query,
+		routeStatus: draft.status,
+		program: draft.program,
+		refusals: routeRefusalsOf(draft),
+		query: (make) => {
+			const added = make(recordAs(Object.fromEntries(draft.handles)))
+			const foreignRefusals = added.flatMap((q) =>
+				refusedWhen(
+					!handleValues.includes(q.handle),
+					"GZ0103",
+					draft.span,
+					`query parameter ${q.param} is no parameter of the route's program`
+				)
+			)
+			const nextQuery: ReadonlyArray<D.QueryParam> = [
+				...draft.query,
+				...added.map((q) => ({ name: q.name, param: q.param, presence: q.presence }))
+			]
+			return makeBuiltRoute({
+				...draft,
+				query: nextQuery,
+				baseRefusals: [...draft.baseRefusals, ...foreignRefusals]
+			})
+		},
+		status: (code) =>
+			makeBuiltRoute({
+				...draft,
+				status: statusToDesc(code)
+			})
+	}
+	return recordAs(built)
+}
+
 /**
  * `g.route(g.GET, orderById, (p) => ["orders", p.order])`: a path of literal texts (none empty, none holding `/`) and
- * parameters of the program, its scalar parameters of a path type as handles.
+ * scalar parameters of the program. Chain `.query((p) => [g.queryParam(p.q), g.queryDefault(p.cursor, "")])` and
+ * `.status(201 | 202 | 204)` to declare query parameters and success status codes.
  */
 export const route = <
 	M extends D.Route["method"],
@@ -2955,51 +3231,43 @@ export const route = <
 	method: Method<M>,
 	program: Program<P>,
 	path: (params: PathParams<P>) => S & PathCheck<M, P, S>
-): Route => {
+): BuiltRoute<M, P, Bound<S>, never> => {
 	const span = here()
-	const handles = Object.entries(program.params).flatMap(([name, spec]) =>
+	const handles: ReadonlyArray<readonly [string, PathParam<string, Ty>]> = Object.entries(
+		program.params
+	).flatMap(([name, spec]) =>
 		"ty" in spec ? [[name, { pathParam: name, ty: spec.ty }] as const] : []
 	)
 	const handleValues: ReadonlyArray<unknown> = handles.map(([, h]) => h)
 	const [first, ...rest] = path(recordAs(Object.fromEntries(handles)))
 	const segments = [first, ...rest]
-	const bound = segments.flatMap((s) => (typeof s === "string" ? [] : [s.pathParam]))
-	const names = Object.keys(program.params)
-	return {
+	const pathBound = segments.flatMap((s) => (typeof s === "string" ? [] : [s.pathParam]))
+	const baseRefusals = segments.flatMap((s) =>
+		typeof s === "string"
+			? refusedWhen(
+					s === "" || s.includes("/"),
+					"GZ0102",
+					span,
+					`a path's literal segment ${JSON.stringify(s)} is empty or holds a /`
+				)
+			: refusedWhen(
+					!handleValues.includes(s),
+					"GZ0103",
+					span,
+					`path parameter ${s.pathParam} is no parameter of the route's program`
+				)
+	)
+	return makeBuiltRoute<M, P, Bound<S>, never>({
+		span,
 		method: method.method,
-		path: [segmentOf(first), ...rest.map(segmentOf)],
 		program,
-		refusals: [
-			...segments.flatMap((s) =>
-				typeof s === "string"
-					? refusedWhen(
-							s === "" || s.includes("/"),
-							"GZ0102",
-							span,
-							`a path's literal segment ${JSON.stringify(s)} is empty or holds a /`
-						)
-					: refusedWhen(
-							!handleValues.includes(s),
-							"GZ0103",
-							span,
-							`path parameter ${s.pathParam} is no parameter of the route's program`
-						)
-			),
-			...bound.flatMap((b, i) =>
-				refusedWhen(bound.indexOf(b) < i, "GZ0104", span, `a path binds parameter ${b} twice`)
-			),
-			...(method.method === "GET"
-				? names.flatMap((n) =>
-						refusedWhen(
-							!bound.includes(n),
-							"GZ0103",
-							span,
-							`a GET's path leaves parameter ${n} of its program unbound`
-						)
-					)
-				: [])
-		]
-	}
+		handles,
+		path: [segmentOf(first), ...rest.map(segmentOf)],
+		pathBound,
+		query: [],
+		status: "200",
+		baseRefusals
+	})
 }
 
 /** `g.http("api", Shop, Web, Buyer, [g.route(g.GET, myOrders, () => ["orders"])])`. */
@@ -3024,7 +3292,9 @@ export const http = (
 				const routeOf = (r: Route): D.Route => ({
 					method: r.method,
 					path: r.path,
-					program: l.ref(r.program)
+					program: l.ref(r.program),
+					query: r.routeQuery,
+					status: r.routeStatus
 				})
 				return {
 					kind: "endpoint",
