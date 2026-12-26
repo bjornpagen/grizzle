@@ -408,9 +408,9 @@ export const aCallerReadsItsCredentialAsAnEndpointDoes = property.exhaust(
 			},
 			{
 				file: "packages/edge/src/mount.ts",
-				original: ': admits.kind === "sessions"',
-				replacement: ": admits.kind !== admits.kind",
-				why: "A grant opens a caller that admits session tokens alone: the grant-where-sessions case answers the author."
+				original: 'kind: "unauthenticated",',
+				replacement: 'kind: "forbidden",',
+				why: "A grant where session tokens alone are admitted is refused as a caller the role forbids, not as no credential: the grant-where-sessions case answers forbidden."
 			}
 		]
 	}
