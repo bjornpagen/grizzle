@@ -1297,6 +1297,24 @@ const extractReadStmt = (js: string, queryName: string): CompiledRead => {
 	return { text, advice }
 }
 
+/** Extracts `{ text, advice }` for a named nested child of a Read export from `grizzle generate` JS output. */
+const extractChildStmt = (js: string, queryName: string, childName: string): CompiledRead => {
+	const start = findAfter(js, `tag: "Read", name: "${queryName}",`, 0, `Read "${queryName}"`)
+	const childIdx = findAfter(
+		js,
+		`{ name: "${childName}", prepared: { statement: {`,
+		start,
+		`child "${childName}" of Read "${queryName}"`
+	)
+	const textKey = 'text: "'
+	const textIdx = findAfter(js, textKey, childIdx, `text for child "${childName}"`)
+	const text = readQuotedLiteral(js, textIdx + textKey.length - 1)
+	const adviceKey = 'advice: "'
+	const adviceIdx = findAfter(js, adviceKey, textIdx, `advice for child "${childName}"`)
+	const advice = readQuotedLiteral(js, adviceIdx + adviceKey.length - 1)
+	return { text, advice }
+}
+
 /** Extracts the schema-qualified `w__*` function name for a named Write export from `grizzle generate` JS output. */
 const extractWriteFn = (js: string, writeName: string): string => {
 	const start = findAfter(js, `tag: "Write", name: "${writeName}",`, 0, `Write "${writeName}"`)
@@ -1391,7 +1409,7 @@ const execReadChecked = (
 	claimsJson: string,
 	label: string,
 	stmt: CompiledRead,
-	values: ReadonlyArray<string>
+	values: ReadonlyArray<string | ReadonlyArray<string>>
 ) =>
 	Effect.gen(function* () {
 		const warnings: Array<string> = []
@@ -1443,7 +1461,7 @@ const execReadError = (
 	role: string,
 	claimsJson: string,
 	stmt: CompiledRead,
-	values: ReadonlyArray<string>
+	values: ReadonlyArray<string | ReadonlyArray<string>>
 ) =>
 	Effect.gen(function* () {
 		yield* query(session, "BEGIN")
@@ -1753,9 +1771,285 @@ const runRlsErrorChannel = (checkoutRoot: string, member: PgMember, database: st
 		assert.equal(aliceErr, "22012:", "Alice's own selected body = 0 row raises 22012")
 	})
 
-/** Item 32 (raise-safety on `a / b` with unselected `b = 0`) and Item 33 (restricted-principal RLS error channel). */
+const metisPinRoot = "DagMetisPin"
+const letPinHoleRoot = "DagLetPinHole"
+
+/** Metis-shape schema: unbound `.bind({})` aggregating raising let pushed by GroupPush into a nested child. */
+const metisPinShapeInput = (checkoutRoot: string): string => {
+	const UserId = g.refinement("UserId", g.str.bytes(64))
+	const Sess = g.claims("Sess", { user: UserId }, g.fromToken)
+	const Session = g.relation("Session", { owner: UserId, id: g.int8 }, (r) => [r.owner, r.id])
+	const Doc = g.relation("Doc", { owner: UserId, id: g.int8, seq: g.int8, body: g.int8 }, (r) => [
+		r.owner,
+		r.id,
+		r.seq
+	])
+	const S = g.schema(metisPinRoot, [Session, Doc], [Sess])
+
+	const docScore = g.query("docScore", S).rule((r) => {
+		const { id, owner, body } = r.vars({ d: Doc }).d
+		return r
+			.atom(Doc, { owner, id, body })
+			.project({ id, owner, x: r.max(g.div(g.int8.of(100n), body)) })
+	})
+
+	const readSession = g
+		.query("readSession", S)
+		.params({ i: g.int8 })
+		.rule((r, p) =>
+			r
+				.atom(Session, { owner: Sess.claim.user, id: p.i })
+				.project({ id: p.i, owner: Sess.claim.user })
+		)
+		.nest(
+			{
+				scores: (c, sess) =>
+					c.rule((r) => {
+						const { x } = r.vars({ q: docScore.bind({}) }).q
+						return r.atom(docScore.bind({}), { owner: sess.owner, id: sess.id, x }).project({ x })
+					})
+			},
+			g.many
+		)
+
+	const reader = g.principal(
+		"reader",
+		S,
+		[Sess],
+		[readSession],
+		[],
+		[],
+		[],
+		[
+			g.policy(
+				Session,
+				g.tuplesWhere((s) => g.eq(s.owner, Sess.claim.user))
+			),
+			g.policy(
+				Doc,
+				g.tuplesWhere((d) => g.eq(d.owner, Sess.claim.user))
+			)
+		],
+		[],
+		[]
+	)
+	const app = g.loginRole("app", S, [reader], 4, 1_000)
+
+	const module = `${metisPinRoot}.schema.ts`
+	const described = descOf(checkoutRoot, [
+		{ module, export: metisPinRoot, value: S },
+		{ module, export: "UserId", value: UserId },
+		{ module, export: "Sess", value: Sess },
+		{ module, export: "docScore", value: docScore },
+		{ module, export: "readSession", value: readSession },
+		{ module, export: "reader", value: reader },
+		{ module, export: "app", value: app }
+	])
+	assert.ok(described.kind === "described", "DagMetisPin schema describes cleanly")
+	const [input] = described.inputs
+	const written = encodeInput(defined(input, "DagMetisPin installation"))
+	return written.kind === "text" ? written.text : assert.fail(written.refusal.message)
+}
+
+/** Hole schema: constant-bounded raising `.bind({})` let left unpinned by GroupPush, pinned only outside. */
+const letPinHoleInput = (checkoutRoot: string): string => {
+	const UserId = g.refinement("UserId", g.str.bytes(64))
+	const Sess = g.claims("Sess", { user: UserId }, g.fromToken)
+	const Doc = g.relation(
+		"Doc",
+		{ grp: g.int8, owner: UserId, id: g.int8, seq: g.int8, body: g.int8 },
+		(r) => [r.grp, r.owner, r.id, r.seq]
+	)
+	const S = g.schema(letPinHoleRoot, [Doc], [Sess])
+
+	const qDiv = g.query("qDiv", S).rule((r) => {
+		const { id, owner, body } = r.vars({ d: Doc }).d
+		return r
+			.atom(Doc, { grp: g.int8.of(1n), owner, id, body })
+			.project({ id, owner, x: r.max(g.div(g.int8.of(100n), body)) })
+	})
+
+	const readDiv = g
+		.query("readDiv", S)
+		.params({ i: g.int8 })
+		.rule((r, p) => {
+			const { x } = r.vars({ q: qDiv.bind({}) }).q
+			return r.atom(qDiv.bind({}), { id: p.i, owner: Sess.claim.user, x }).project({ id: p.i, x })
+		})
+
+	const reader = g.principal(
+		"reader",
+		S,
+		[Sess],
+		[readDiv],
+		[],
+		[],
+		[],
+		[
+			g.policy(
+				Doc,
+				g.tuplesWhere((d) => g.eq(d.owner, Sess.claim.user))
+			)
+		],
+		[],
+		[]
+	)
+	const app = g.loginRole("app", S, [reader], 4, 1_000)
+
+	const module = `${letPinHoleRoot}.schema.ts`
+	const described = descOf(checkoutRoot, [
+		{ module, export: letPinHoleRoot, value: S },
+		{ module, export: "UserId", value: UserId },
+		{ module, export: "Sess", value: Sess },
+		{ module, export: "qDiv", value: qDiv },
+		{ module, export: "readDiv", value: readDiv },
+		{ module, export: "reader", value: reader },
+		{ module, export: "app", value: app }
+	])
+	assert.ok(described.kind === "described", "DagLetPinHole schema describes cleanly")
+	const [input] = described.inputs
+	const written = encodeInput(defined(input, "DagLetPinHole installation"))
+	return written.kind === "text" ? written.text : assert.fail(written.refusal.message)
+}
+
+const runLetPinPostOpt = (checkoutRoot: string, member: PgMember, database: string) =>
+	Effect.gen(function* () {
+		const engineArgs: ReadonlyArray<string> = []
+		const engine = {
+			executable: `${checkoutRoot}/compiler/build/exec/grizzle-compile`,
+			args: engineArgs
+		}
+		const holeAns = yield* exchange(
+			engine,
+			requestLine({
+				kind: "generate",
+				installations: [
+					{
+						input: letPinHoleInput(checkoutRoot),
+						history: { kind: "fresh" },
+						planAdvice: "on",
+						installer: "bootstrapSuperuser"
+					}
+				]
+			})
+		)
+		assert.equal(
+			holeAns.kind,
+			"refused",
+			`unpinned raising materialized let must be refused GZ0701, got: ${JSON.stringify(holeAns)}`
+		)
+		if (holeAns.kind !== "refused") {
+			return assert.fail("unreachable")
+		}
+		assert.ok(
+			Arr.some(
+				holeAns.refusals,
+				(r) =>
+					r.code === "GZ0701" &&
+					Str.includes("Doc")(r.message) &&
+					Str.includes("state the pin inside the bound itself")(r.message)
+			),
+			`expected GZ0701 naming Doc and bound pin fix, got: ${JSON.stringify(holeAns.refusals)}`
+		)
+
+		const bundle = yield* compileFull(checkoutRoot, metisPinShapeInput(checkoutRoot))
+		const readRoot = extractReadStmt(bundle.generatedJs, "readSession")
+		const readScores = extractChildStmt(bundle.generatedJs, "readSession", "scores")
+		assert.ok(
+			Str.includes("MATERIALIZED")(readScores.text),
+			`Metis-shape child must keep its MATERIALIZED CTE: ${readScores.text}`
+		)
+
+		const admin = yield* client(member, database)
+		yield* installBundle(admin, database, bundle)
+		yield* query(
+			admin,
+			`INSERT INTO "${metisPinRoot}"."Session" ("owner", "id") VALUES ('alice', 1), ('bob', 1)`
+		)
+		yield* query(
+			admin,
+			`INSERT INTO "${metisPinRoot}"."Doc" ("owner", "id", "seq", "body") VALUES ('alice', 1, 1, 0), ('alice', 2, 1, 0), ('bob', 1, 1, 5), ('bob', 1, 2, 4)`
+		)
+		const role = `r__${metisPinRoot}__reader`
+		const bobClaims = '{"Sess__user":"bob"}'
+		const charlieClaims = '{"Sess__user":"charlie"}'
+		const aliceClaims = '{"Sess__user":"alice"}'
+		const session = yield* client(member, database)
+
+		const bobSessions = yield* execReadChecked(
+			session,
+			role,
+			bobClaims,
+			"metisPin.readSession(bob)",
+			readRoot,
+			["1"]
+		)
+		assert.deepEqual(bobSessions, ["1:bob"], "Bob sees own session")
+
+		const bobScores = yield* execReadChecked(
+			session,
+			role,
+			bobClaims,
+			"metisPin.scores(bob)",
+			readScores,
+			[["1"], ["bob"]]
+		)
+		assert.deepEqual(
+			bobScores,
+			["1:25"],
+			"Bob gets exact max(100/body) with poison Alice body=0 outside view and 0 advice warnings"
+		)
+
+		const charlieSessions = yield* execReadChecked(
+			session,
+			role,
+			charlieClaims,
+			"metisPin.readSession(charlie)",
+			readRoot,
+			["1"]
+		)
+		assert.deepEqual(charlieSessions, [], "Charlie with nothing in view gets 0 sessions")
+
+		const charlieScores = yield* execReadChecked(
+			session,
+			role,
+			charlieClaims,
+			"metisPin.scores(charlie)",
+			readScores,
+			[["1"], ["charlie"]]
+		)
+		assert.deepEqual(
+			charlieScores,
+			[],
+			"Charlie with nothing in view gets 0 scores and 0 errors with poison Alice body=0 row"
+		)
+
+		yield* query(admin, "BEGIN")
+		yield* Effect.promise(() =>
+			admin.query("SELECT pg_catalog.set_config('grizzle_r.claims', $1, true)", [bobClaims])
+		)
+		const noRlsBob = yield* Effect.promise(() =>
+			admin.query({ text: readScores.text, values: [["1"], ["bob"]], rowMode: "array" })
+		)
+		yield* query(admin, "COMMIT")
+		assert.deepEqual(
+			Arr.map(noRlsBob.rows, (row) => Arr.join(Arr.map(row, String), ":")),
+			["1:25"],
+			"Metis-shape CTE pins owner inside its own body: zero 22012 even without RLS"
+		)
+
+		const aliceErr = yield* execReadError(session, role, aliceClaims, readScores, [
+			["1"],
+			["alice"]
+		])
+		assert.equal(aliceErr, "22012:", "Alice's own body = 0 row raises 22012 for Alice")
+	})
+
+/** Item 32 (raise-safety on `a / b`), Item 33 (RLS error channel), and post-Opt materialized Let pin enforcement. */
 export const dagHoistRaiseSafetyAndRlsOnPostgres = property.exhaust(
-	finite((source) => source.draw(element(["raise-safety", "rls-error-channel"] as const))),
+	finite((source) =>
+		source.draw(element(["raise-safety", "rls-error-channel", "let-pin-post-opt"] as const))
+	),
 	{
 		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
 		situations: [],
@@ -1770,18 +2064,22 @@ export const dagHoistRaiseSafetyAndRlsOnPostgres = property.exhaust(
 							yield* runRaiseSafety(checkoutRoot, clone.member, clone.name).pipe(
 								Effect.ensuring(dropRoles(clone.member, clone.name, raiseRoot))
 							)
-						} else {
+						} else if (which === "rls-error-channel") {
 							yield* runRlsErrorChannel(checkoutRoot, clone.member, clone.name).pipe(
 								Effect.ensuring(dropRoles(clone.member, clone.name, rlsRoot))
+							)
+						} else {
+							yield* runLetPinPostOpt(checkoutRoot, clone.member, clone.name).pipe(
+								Effect.ensuring(dropRoles(clone.member, clone.name, metisPinRoot))
 							)
 						}
 					})
 				),
 		oracle: {
 			kind: "specification",
-			name: "partial a / b non-hoisting on unselected b = 0 row and restricted-principal RLS hidden-row error-channel safety on PG19"
+			name: "partial a / b non-hoisting, restricted-principal RLS hidden-row safety, and post-Opt materialized Let pin enforcement on PG19"
 		},
-		box: "Raise-safety gate (`a / b` with 3rd row `b = 0`) and claim-bound RLS principal isolation (`100 / body` vs pure hoisted helper) on PG19",
+		box: "Raise-safety gate (`a / b`), claim-bound RLS principal isolation, and post-Opt materialized Let pin (Metis shape + GZ0701 hole) on PG19",
 		kept: [],
 		kills: []
 	}

@@ -568,7 +568,24 @@ cases =
       (top (docOne [] [bound [], cmp CmpEq (col [hDoc] 0 "v") (lit 0)] "id")) RefusedWithChannel
   -- Item 33: the model evaluates a `Let` as PostgreSQL does a `MATERIALIZED` CTE, its bound in full before any
   -- reader's filter. A pure bound a reader pins and a raising bound that pins itself show no channel; both are
-  -- admitted.
+  -- admitted. An unpinned raising bound (whether completely unpinned or pinned only by a constant on another column)
+  -- leaks hidden rows through the error channel even when the reader pins `org = C.org`.
+  , MkCase "materialized let: unpinned raising projection, caller pins claim" tenantAll
+      (top (mkLet
+        (mkJoin hDoc oneDoc []
+          (ProjCons (col [hDoc] 0 "id") (ProjCons (col [hDoc] 0 "org") (ProjCons (divide (lit 1) (col [hDoc] 0 "v")) ProjNil)))
+          SetHead)
+        (mkJoin hTwo (AtomsSnoc AtomsNil (AtomLet hDoc (MkLetIx Z Refl))) [bound []]
+          (ProjCons (col [hDoc] 0 "id") (ProjCons (col [hDoc] 0 "v") ProjNil))
+          SetHead))) RefusedWithChannel
+  , MkCase "materialized let: const-bounded raising projection, caller pins claim" tenantAll
+      (top (mkLet
+        (mkJoin hDoc oneDoc [cmp CmpEq (col [hDoc] 0 "id") (lit 0)]
+          (ProjCons (col [hDoc] 0 "id") (ProjCons (col [hDoc] 0 "org") (ProjCons (divide (lit 1) (col [hDoc] 0 "v")) ProjNil)))
+          SetHead)
+        (mkJoin hTwo (AtomsSnoc AtomsNil (AtomLet hDoc (MkLetIx Z Refl))) [bound []]
+          (ProjCons (col [hDoc] 0 "id") (ProjCons (col [hDoc] 0 "v") ProjNil))
+          SetHead))) RefusedWithChannel
   , MkCase "materialized let: unpinned pure projection, caller pins claim" tenantAll
       (top (mkLet
         (mkJoin hDoc oneDoc []
@@ -625,10 +642,52 @@ cases =
 site : Site
 site = MkSite (MkDeclPath DeclPrincipal (qual "P")) (MkDeclPath DeclQuery (qual "q")) []
 
-admitted : Case -> Bool
-admitted c = case readingWith site (refinementEqOf EmptyRoster) (\q => if q == qual "Doc" then c.grant else NoRead) [c.term] of
+admittedIn : TermJudged -> Case -> Bool
+admittedIn mode c = case readingWithMode mode site (refinementEqOf EmptyRoster) (\q => if q == qual "Doc" then c.grant else NoRead) [c.term] of
   Done _ => True
   _ => False
+
+admitted : Case -> Bool
+admitted = admittedIn AsEmitted
+
+-- The two raising materialized-let cases that must be refused `GZ0701` (`InRaisingBound`) under `AsEmitted` and
+-- admitted under `BeforeOpt` (pre-Opt admission before `Opt.GroupPush` pushes reader pins into unbound lets).
+letModeSplitFailures : List String
+letModeSplitFailures =
+  (if length raisingLetCases == 2 then [] else ["expected 2 raising materialized let cases, found " ++ show (length raisingLetCases)])
+  ++ concatMap checkOne raisingLetCases
+  where
+    raisingLetCases : List Case
+    raisingLetCases = filter (\c => isInfixOf "materialized let:" c.name && isInfixOf "caller pins claim" c.name && not (isInfixOf "pure" c.name)) cases
+    checkOne : Case -> List String
+    checkOne c =
+      let grant = \q => if q == qual "Doc" then c.grant else NoRead
+          beforeErr = case readingWithMode BeforeOpt site (refinementEqOf EmptyRoster) grant [c.term] of
+            Done _ => []
+            _ => [c.name ++ ": expected admitted under BeforeOpt"]
+          emittedErr = case readingWithMode AsEmitted site (refinementEqOf EmptyRoster) grant [c.term] of
+            Refused (MkNonEmpty r _) =>
+              (if refusalCode r == "GZ0701" then [] else [c.name ++ ": expected GZ0701 under AsEmitted, got " ++ refusalCode r])
+              ++ (case r.kind of
+                    AccessRefused _ _ (ReadOutsideView _ (MissingConditions InRaisingBound _) _) => []
+                    _ => [c.name ++ ": expected ReadOutsideView MissingConditions InRaisingBound under AsEmitted"])
+            Done _ => [c.name ++ ": unexpectedly admitted under AsEmitted"]
+            Internal _ => [c.name ++ ": internal error under AsEmitted"] in
+      beforeErr ++ emittedErr
+
+-- The two safe materialized-let cases (pure bound pinned by caller, self-pinned raising bound) stay admitted under both
+-- `BeforeOpt` and `AsEmitted`.
+letSafeBothModesFailures : List String
+letSafeBothModesFailures =
+  (if length safeLetCases == 2 then [] else ["expected 2 safe materialized let cases, found " ++ show (length safeLetCases)])
+  ++ concatMap checkOne safeLetCases
+  where
+    safeLetCases : List Case
+    safeLetCases = filter (\c => isInfixOf "materialized let:" c.name && (isInfixOf "pure" c.name || isInfixOf "self-pinned" c.name)) cases
+    checkOne : Case -> List String
+    checkOne c =
+      (if admittedIn BeforeOpt c then [] else [c.name ++ ": expected admitted under BeforeOpt"])
+      ++ (if admittedIn AsEmitted c then [] else [c.name ++ ": expected admitted under AsEmitted"])
 
 observe : (SomeRel EmptyRoster) -> List Row -> Integer -> Obs
 observe (MkSomeRel [] [] _ r) db p = evalRel (MkEnv db p) [] [] r
@@ -1423,7 +1482,7 @@ covering
 main : IO ()
 main = do
   pg <- assumePg19
-  let failures = concatMap verdict cases ++ claimKeyFailures ++ putInsertReadsFailures pg ++ setWiseErrorChannelFailures pg ++ accessProverRegressions pg ++ storedScopedDerivedFailures pg ++ rosterPolicyFailures pg ++ rosterGateTermFailures pg
+  let failures = concatMap verdict cases ++ letModeSplitFailures ++ letSafeBothModesFailures ++ claimKeyFailures ++ putInsertReadsFailures pg ++ setWiseErrorChannelFailures pg ++ accessProverRegressions pg ++ storedScopedDerivedFailures pg ++ rosterPolicyFailures pg ++ rosterGateTermFailures pg
   traverse_ putStrLn failures
   putStrLn ("access: " ++ show (length cases) ++ " cases over " ++ show (length databases) ++ " databases, "
             ++ show (length failures) ++ " failures")

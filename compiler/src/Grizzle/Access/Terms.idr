@@ -609,8 +609,8 @@ namesAt as ps = go Z as
     go n (a :: rest) = if elem n ps then attributeName a :: go (S n) rest else go (S n) rest
 
 ||| One occurrence of a catalogue relation at row `i` of its region, against the principal's Read grant.
-occurrence : Site -> (QualName -> (ReadGrant r)) -> RegionFacts r -> TotalMap (Nat, Nat) (List (Bound r)) -> List (Nat, Nat) -> Nat -> QualName -> (Heading r) -> Outcome Reading
-occurrence s v eqs bmap used i q hd =
+occurrence : Site -> MissingPinSite -> (QualName -> (ReadGrant r)) -> RegionFacts r -> TotalMap (Nat, Nat) (List (Bound r)) -> List (Nat, Nat) -> Nat -> QualName -> (Heading r) -> Outcome Reading
+occurrence s pinSite v eqs bmap used i q hd =
   let cols = namesAt (attributes hd) (map snd (filter (\(r, _) => r == i) used)) in
   case v q of
     NoRead => refuse s (NoReadPolicy q)
@@ -631,17 +631,17 @@ occurrence s v eqs bmap used i q hd =
     ReadGranted rows =>
       case map rowBindingText (filter (not . statesRowBinding (attributes hd) eqs bmap i) (viewBindings rows)) of
         [] => Done (MkReading (singletonMap q cols) [q] AllLeakproof OrdersDecided)
-        (c :: cs) => refuse s (ReadOutsideView q (MissingConditions (MkNonEmpty c cs)) 0)
+        (c :: cs) => refuse s (ReadOutsideView q (MissingConditions pinSite (MkNonEmpty c cs)) 0)
 
 ||| A region's atoms, each with its row (the last atom is row 0).
-atomsAt : Site -> (QualName -> (ReadGrant r)) -> (QualName -> InsertGrant r) -> RegionFacts r -> TotalMap (Nat, Nat) (List (Bound r)) -> List (Nat, Nat) -> Nat -> Atoms {r} renv cenv out -> Outcome Reading
-atomsAt _ _ _ _ _ _ _ AtomsNil = Done nothingRead
-atomsAt s v ins eqs bmap used i (AtomsSnoc rest a) =
-  mapOutcome (\(x, y) => joinReading x y) (both (one a) (atomsAt s v ins eqs bmap used (S i) rest))
+atomsAt : Site -> MissingPinSite -> (QualName -> (ReadGrant r)) -> (QualName -> InsertGrant r) -> RegionFacts r -> TotalMap (Nat, Nat) (List (Bound r)) -> List (Nat, Nat) -> Nat -> Atoms {r} renv cenv out -> Outcome Reading
+atomsAt _ _ _ _ _ _ _ _ AtomsNil = Done nothingRead
+atomsAt s pinSite v ins eqs bmap used i (AtomsSnoc rest a) =
+  mapOutcome (\(x, y) => joinReading x y) (both (one a) (atomsAt s pinSite v ins eqs bmap used (S i) rest))
   where
     one : Atom {r} renv cenv h -> Outcome Reading
-    one (AtomRel (MkRelRef q hd _ _)) = occurrence s v eqs bmap used i q hd
-    one (AtomDerived (MkDerivedRef q hd _)) = occurrence s v eqs bmap used i q hd
+    one (AtomRel (MkRelRef q hd _ _)) = occurrence s pinSite v eqs bmap used i q hd
+    one (AtomDerived (MkDerivedRef q hd _)) = occurrence s pinSite v eqs bmap used i q hd
     one (AtomCall _ _ _) = notYet s CallWhereAccessProofReads
     -- a let binding, a rows parameter and a VALUES list read no relation of the catalogue: their rows are the
     -- program's own (a let's bound relation is read where it is bound).
@@ -653,12 +653,12 @@ atomsAt s v ins eqs bmap used i (AtomsSnoc rest a) =
         if viewRowsCovers insertRows readRows
           then let cols = namesAt (attributes hd) (map snd (filter (\(r, _) => r == i) used)) in
                Done (MkReading (singletonMap q cols) [] AllLeakproof OrdersDecided)
-          else occurrence s v eqs bmap used i q hd
-      _ => occurrence s v eqs bmap used i q hd
+          else occurrence s pinSite v eqs bmap used i q hd
+      _ => occurrence s pinSite v eqs bmap used i q hd
     one (AtomLet _ _) = Done nothingRead
     one (AtomRows _ _) = Done nothingRead
     one (AtomValues _ _) = Done nothingRead
-atomsAt s v ins eqs bmap used i (AtomsBuiltin rest _ hd) = atomsAt s v ins eqs bmap used (S i) rest
+atomsAt s pinSite v ins eqs bmap used i (AtomsBuiltin rest _ hd) = atomsAt s pinSite v ins eqs bmap used (S i) rest
 
 ||| The effects of a node's scalar terms in selection position (a selection, a builtin argument, an order or limit, or a
 ||| scan-order-sensitive aggregate): a call is refused, and a term that may raise is recorded, since PostgreSQL may
@@ -778,6 +778,54 @@ mutual
   fixRaising eq renvR cenvR arm (S fuel) rs =
     let next = nub (rs ++ raisingCols eq (rs :: renvR) cenvR arm) in
     if length next == length rs then rs else fixRaising eq renvR cenvR arm fuel next
+
+-- Whether any projection or grouping expression anywhere inside `rel` may raise or call a function (independent of
+-- claim pins). A `Let` bound is materialized before its readers' filters run, so inheriting caller claim pins (`req`)
+-- into `bound` is sound only when `hasRaisingProj` is `False`.
+mutual
+  hasRaisingProj : RefinementEq r -> List (List Nat) -> List (List Nat) -> Rel {r} renv cenv h -> Bool
+  hasRaisingProj eq renvR cenvR (Join _ atoms _ proj _ _) =
+    let (c, rs) = projRaisingAndCalls eq (atomsRaisingCells renvR cenvR Z atoms) Z proj in
+    c || not (null rs)
+  hasRaisingProj eq renvR cenvR (GroupBy _ input g _) =
+    let inR = raisingCols eq renvR cenvR input
+        (c, o, rs) = groupingRaisingAndCalls eq (stackRaisingCells (inR :: cenvR)) Z g in
+    hasRaisingProj eq renvR cenvR input || c || o || not (null rs)
+  hasRaisingProj eq renvR cenvR (OrderLimit input _ _) =
+    hasRaisingProj eq renvR cenvR input
+  hasRaisingProj eq renvR cenvR (FacetUnion a b rest _) =
+    hasRaisingProj eq renvR cenvR a || hasRaisingProj eq renvR cenvR b || armsHasRaisingProj eq renvR cenvR rest
+  hasRaisingProj eq renvR cenvR (Let bound body _) =
+    let bR = raisingCols eq renvR cenvR bound in
+    hasRaisingProj eq renvR cenvR bound || hasRaisingProj eq (bR :: renvR) cenvR body
+  hasRaisingProj eq renvR cenvR (Fix base arm _) =
+    let r0 = raisingCols eq renvR cenvR base
+        cols = case headingOfRel base of MkHeadingOf h => length (attributes h)
+        rFix = fixRaising eq renvR cenvR arm (S cols) r0 in
+    hasRaisingProj eq renvR cenvR base || hasRaisingProj eq (rFix :: renvR) cenvR arm
+  hasRaisingProj eq renvR cenvR (DJoin DSemi left right SemiOut _) =
+    let lR = raisingCols eq renvR cenvR left in
+    hasRaisingProj eq renvR cenvR left || hasRaisingProj eq renvR (lR :: cenvR) right
+  hasRaisingProj eq renvR cenvR (DJoin DAnti left right AntiOut _) =
+    let lR = raisingCols eq renvR cenvR left in
+    hasRaisingProj eq renvR cenvR left || hasRaisingProj eq renvR (lR :: cenvR) right
+  hasRaisingProj eq renvR cenvR (DJoin DInner left right (InnerOut _ p) _) =
+    let lR = raisingCols eq renvR cenvR left
+        rR = raisingCols eq renvR (lR :: cenvR) right
+        (c, rs) = projRaisingAndCalls eq (stackRaisingCells (rR :: lR :: cenvR)) Z p in
+    hasRaisingProj eq renvR cenvR left || hasRaisingProj eq renvR (lR :: cenvR) right || c || not (null rs)
+  hasRaisingProj eq renvR cenvR (DJoin DMark left right (MarkOut _ p) _) =
+    let lR = raisingCols eq renvR cenvR left
+        (c, rs) = projRaisingAndCalls eq (stackRaisingCells ([] :: lR :: cenvR)) Z p in
+    hasRaisingProj eq renvR cenvR left || hasRaisingProj eq renvR (lR :: cenvR) right || c || not (null rs)
+
+  armsHasRaisingProj : RefinementEq r -> List (List Nat) -> List (List Nat) -> List (Rel {r} renv cenv h) -> Bool
+  armsHasRaisingProj _ _ _ [] = False
+  armsHasRaisingProj eq renvR cenvR (x :: xs) = hasRaisingProj eq renvR cenvR x || armsHasRaisingProj eq renvR cenvR xs
+
+||| Which term a reading judges: the admitted one before optimisation, or the optimised one as emitted.
+public export
+data TermJudged = BeforeOpt | AsEmitted
 
 groupKeyPositions : Nat -> Grouping {r} ctx fs -> List Nat
 groupKeyPositions _ GroupNil = []
@@ -1095,18 +1143,20 @@ record ReadResult (0 r : Roster) where
   resRaising : List Nat
 
 mutual
-  -- Unified single-pass read checker: carries enclosing `Let` info (`infos`), outer correlation-row claims
-  -- (`cenvClaims`), outer correlation-row raising columns (`cenvRaising`) and output claim bindings enforced by the
-  -- reader (`outPins`), returning the reading, output claims, correlation requirements, demands on enclosing `Let`
+  -- Unified single-pass read checker: carries the term mode (`BeforeOpt` before optimisation or `AsEmitted` on the
+  -- emitted term), pin site (`InRead` or `InRaisingBound`), enclosing `Let` info (`infos`), outer correlation-row
+  -- claims (`cenvClaims`), outer correlation-row raising columns (`cenvRaising`) and output claim bindings enforced by
+  -- the reader (`outPins`), returning the reading, output claims, correlation requirements, demands on enclosing `Let`
   -- bindings and raising output column positions in one pass over the term.
   -- At `Let bound body`, `body` is checked first under `bound`'s intrinsic claims (`claimsAndReq`) and raising columns
-  -- (`raisingCols`), yielding `req` (the intersection of pins holding across every read of `AtomLet 0` in `body`), and
-  -- `bound` is checked once under `outPins = req`: claim-free helper queries bound by `Let` inherit the caller's claim
-  -- filter on every read of them, while any outer selection reading a raising output column of `bound` is refused.
-  readPass : Site -> RefinementEq r -> (QualName -> (ReadGrant r)) -> (QualName -> InsertGrant r)
+  -- (`raisingCols`), yielding `demanded` (the intersection of pins holding across every read of `AtomLet 0` in `body`).
+  -- Under `AsEmitted`, a `Let` bound is materialized as `WITH q_n AS MATERIALIZED (...)` before its readers' filters
+  -- run, so when `hasRaisingProj ... bound` holds, `bound` inherits no reader pins (`req = []`) and must state its own
+  -- pins; under `BeforeOpt` (before `Opt.GroupPush` pushes reader pins into unbound lets), `bound` inherits `demanded`.
+  readPass : TermJudged -> MissingPinSite -> Site -> RefinementEq r -> (QualName -> (ReadGrant r)) -> (QualName -> InsertGrant r)
           -> (RowsSource -> List (Nat, Bound r)) -> List (LetInfo r) -> List (List (Nat, Bound r)) -> List (List Nat) -> List (Nat, Bound r)
           -> Rel {r} renv cenv h -> ReadResult r
-  readPass s eq v ins rk infos cenvClaims cenvRaising outPins (Join _ atoms sel proj _ _) =
+  readPass _ pinSite s eq v ins rk infos cenvClaims cenvRaising outPins (Join _ atoms sel proj _ _) =
     let base = atomsCount atoms
         selUsed = concatMap exprCols sel ++ atomsUsed Z atoms
         used = selUsed ++ projCols proj
@@ -1120,79 +1170,86 @@ mutual
         nodeEff = if projHasCall then CallsFunction
                   else if selTouchesRaising then joinEffects selEff MayRaise
                   else selEff
-        rd = andThen (both (atomsAt s v ins reg bmap used Z atoms)
+        rd = andThen (both (atomsAt s pinSite v ins reg bmap used Z atoms)
                            (conditionsOf s nodeEff)) $ \(r, c) =>
              Done (withConditions c r)
         out = nub (concatMap (\(i, MkProjected e) => map (\c => (i, c)) (claimOfTerm eq bmap e)) (projTerms Z proj))
         req = regionCorrReqs base bmap
         dem = atomsLetDemands bmap Z atoms in
     MkReadResult rd out req dem outRaising
-  readPass s eq v ins rk infos cenvClaims cenvRaising outPins (GroupBy _ input g _) =
-    let rIn = readPass s eq v ins rk infos cenvClaims cenvRaising (groupOutPins outPins g) input
+  readPass mode pinSite s eq v ins rk infos cenvClaims cenvRaising outPins (GroupBy _ input g _) =
+    let rIn = readPass mode pinSite s eq v ins rk infos cenvClaims cenvRaising (groupOutPins outPins g) input
         gCells = stackRaisingCells (rIn.resRaising :: cenvRaising)
         (gHasCall, gOrderSens, outRaising) = groupingRaisingAndCalls eq gCells Z g
         gEff = if gHasCall then CallsFunction else if gOrderSens then MayRaise else Pure
         rd = mapOutcome (uncurry (flip withConditions)) (both rIn.resReading (conditionsOf s gEff)) in
     MkReadResult rd (nub (groupClaims eq (rIn.resOut :: cenvClaims) Z g)) (if hasGroupKey g then rIn.resReq else emptyMap) rIn.resDemands outRaising
-  readPass s eq v ins rk infos cenvClaims cenvRaising outPins (OrderLimit input spec _) =
+  readPass mode pinSite s eq v ins rk infos cenvClaims cenvRaising outPins (OrderLimit input spec _) =
     let ord = case headingOfRel input of MkHeadingOf h => orderingOf h input spec
         nextOut = case specLimit spec of { Unlimited => outPins; LimitTo _ => [] }
-        rIn = readPass s eq v ins rk infos cenvClaims cenvRaising nextOut input
+        rIn = readPass mode pinSite s eq v ins rk infos cenvClaims cenvRaising nextOut input
         rd = mapOutcome (\(r, c) => { ordering $= joinOrdering ord } (withConditions c r))
                (both rIn.resReading (conditionsOf s (joinEffects (orderEffects eq (specOrder spec)) (limitEffects eq (specLimit spec))))) in
     MkReadResult rd rIn.resOut rIn.resReq rIn.resDemands rIn.resRaising
-  readPass s eq v ins rk infos cenvClaims cenvRaising outPins (FacetUnion a b rest _) =
-    let ra = readPass s eq v ins rk infos cenvClaims cenvRaising outPins a
-        rb = readPass s eq v ins rk infos cenvClaims cenvRaising outPins b
-        rr = armsReadPass s eq v ins rk infos cenvClaims cenvRaising outPins
+  readPass mode pinSite s eq v ins rk infos cenvClaims cenvRaising outPins (FacetUnion a b rest _) =
+    let ra = readPass mode pinSite s eq v ins rk infos cenvClaims cenvRaising outPins a
+        rb = readPass mode pinSite s eq v ins rk infos cenvClaims cenvRaising outPins b
+        rr = armsReadPass mode pinSite s eq v ins rk infos cenvClaims cenvRaising outPins
                (meet ra.resOut rb.resOut) (intersectReqs ra.resReq rb.resReq)
                (unionMapWith meet ra.resDemands rb.resDemands) (nub (ra.resRaising ++ rb.resRaising)) rest in
     MkReadResult (mapOutcome (\(x, (y, z)) => joinReading x (joinReading y z)) (both ra.resReading (both rb.resReading rr.resReading)))
                  rr.resOut rr.resReq rr.resDemands rr.resRaising
-  readPass s eq v ins rk infos cenvClaims cenvRaising outPins (Fix base arm _) =
+  readPass mode pinSite s eq v ins rk infos cenvClaims cenvRaising outPins (Fix base arm _) =
     let (p0, _) = claimsAndReq eq ins rk infos cenvClaims base
         fp = fixClaims eq ins rk infos cenvClaims arm (S (length p0)) (nub p0)
         renvR = map (.letRaising) infos
         cols = case headingOfRel base of MkHeadingOf h => length (attributes h)
         rFix = fixRaising eq renvR cenvRaising arm (S cols) (raisingCols eq renvR cenvRaising base)
-        armTry = readPass s eq v ins rk (MkLetInfo (nub (fp ++ outPins)) emptyMap rFix :: infos) cenvClaims cenvRaising outPins arm
+        armTry = readPass mode pinSite s eq v ins rk (MkLetInfo (nub (fp ++ outPins)) emptyMap rFix :: infos) cenvClaims cenvRaising outPins arm
         pushes = not (null outPins) && (case lookupMap Z armTry.resDemands of
                    Found req => all (\x => elem x req) outPins
                    Missing => False) in
     if pushes
-      then let br = readPass s eq v ins rk infos cenvClaims cenvRaising outPins base in
+      then let br = readPass mode pinSite s eq v ins rk infos cenvClaims cenvRaising outPins base in
            MkReadResult (mapOutcome (uncurry joinReading) (both br.resReading armTry.resReading))
                         (nub (fp ++ outPins)) emptyMap (unionMapWith meet br.resDemands (shiftNatMap armTry.resDemands)) rFix
-      else let br = readPass s eq v ins rk infos cenvClaims cenvRaising [] base
-               ar = if null outPins then armTry else readPass s eq v ins rk (MkLetInfo fp emptyMap rFix :: infos) cenvClaims cenvRaising [] arm in
+      else let br = readPass mode pinSite s eq v ins rk infos cenvClaims cenvRaising [] base
+               ar = if null outPins then armTry else readPass mode pinSite s eq v ins rk (MkLetInfo fp emptyMap rFix :: infos) cenvClaims cenvRaising [] arm in
            MkReadResult (mapOutcome (uncurry joinReading) (both br.resReading ar.resReading))
                         fp emptyMap (unionMapWith meet br.resDemands (shiftNatMap ar.resDemands)) rFix
-  readPass s eq v ins rk infos cenvClaims cenvRaising outPins (Let bound body _) =
+  readPass mode pinSite s eq v ins rk infos cenvClaims cenvRaising outPins (Let bound body _) =
     let (bOut, bReq) = claimsAndReq eq ins rk infos cenvClaims bound
-        bRaising = raisingCols eq (map (.letRaising) infos) cenvRaising bound
-        ry = readPass s eq v ins rk (MkLetInfo bOut bReq bRaising :: infos) cenvClaims cenvRaising outPins body
-        req = lookupMapList Z ry.resDemands
-        rb = readPass s eq v ins rk infos cenvClaims cenvRaising req bound in
+        renvR = map (.letRaising) infos
+        bRaising = raisingCols eq renvR cenvRaising bound
+        ry = readPass mode pinSite s eq v ins rk (MkLetInfo bOut bReq bRaising :: infos) cenvClaims cenvRaising outPins body
+        demanded = lookupMapList Z ry.resDemands
+        (req, boundSite) = case mode of
+          BeforeOpt => (demanded, pinSite)
+          AsEmitted =>
+            if hasRaisingProj eq renvR cenvRaising bound
+              then ([], if null demanded then pinSite else InRaisingBound)
+              else (demanded, pinSite)
+        rb = readPass mode boundSite s eq v ins rk infos cenvClaims cenvRaising req bound in
     MkReadResult (mapOutcome (uncurry joinReading) (both rb.resReading ry.resReading))
                  ry.resOut ry.resReq (unionMapWith meet rb.resDemands (shiftNatMap ry.resDemands)) ry.resRaising
-  readPass s eq v ins rk infos cenvClaims cenvRaising outPins (DJoin DSemi left right SemiOut _) =
-    let rl = readPass s eq v ins rk infos cenvClaims cenvRaising outPins left
+  readPass mode pinSite s eq v ins rk infos cenvClaims cenvRaising outPins (DJoin DSemi left right SemiOut _) =
+    let rl = readPass mode pinSite s eq v ins rk infos cenvClaims cenvRaising outPins left
         lKnown = nub (rl.resOut ++ outPins)
-        rr = readPass s eq v ins rk infos (lKnown :: cenvClaims) (rl.resRaising :: cenvRaising) [] right
+        rr = readPass mode pinSite s eq v ins rk infos (lKnown :: cenvClaims) (rl.resRaising :: cenvRaising) [] right
         lOut = nub (lKnown ++ lookupMapList Z rr.resReq)
         rd = mapOutcome (uncurry joinReading) (both rl.resReading rr.resReading) in
     MkReadResult rd lOut (unionReqs rl.resReq (shiftNatMap rr.resReq)) (unionMapWith meet rl.resDemands rr.resDemands) rl.resRaising
-  readPass s eq v ins rk infos cenvClaims cenvRaising outPins (DJoin DAnti left right AntiOut _) =
-    let rl = readPass s eq v ins rk infos cenvClaims cenvRaising outPins left
+  readPass mode pinSite s eq v ins rk infos cenvClaims cenvRaising outPins (DJoin DAnti left right AntiOut _) =
+    let rl = readPass mode pinSite s eq v ins rk infos cenvClaims cenvRaising outPins left
         lKnown = nub (rl.resOut ++ outPins)
-        rr = readPass s eq v ins rk infos (lKnown :: cenvClaims) (rl.resRaising :: cenvRaising) [] right
+        rr = readPass mode pinSite s eq v ins rk infos (lKnown :: cenvClaims) (rl.resRaising :: cenvRaising) [] right
         rd = mapOutcome (uncurry joinReading) (both rl.resReading rr.resReading) in
     MkReadResult rd lKnown rl.resReq (unionMapWith meet rl.resDemands rr.resDemands) rl.resRaising
-  readPass s eq v ins rk infos cenvClaims cenvRaising outPins (DJoin DInner left right (InnerOut _ p) _) =
+  readPass mode pinSite s eq v ins rk infos cenvClaims cenvRaising outPins (DJoin DInner left right (InnerOut _ p) _) =
     let (leftOut, rightOut) = innerOutPins outPins p
-        rl = readPass s eq v ins rk infos cenvClaims cenvRaising leftOut left
+        rl = readPass mode pinSite s eq v ins rk infos cenvClaims cenvRaising leftOut left
         lKnown = nub (rl.resOut ++ leftOut)
-        rr = readPass s eq v ins rk infos (lKnown :: cenvClaims) (rl.resRaising :: cenvRaising) rightOut right
+        rr = readPass mode pinSite s eq v ins rk infos (lKnown :: cenvClaims) (rl.resRaising :: cenvRaising) rightOut right
         lOut = nub (lKnown ++ lookupMapList Z rr.resReq)
         stack = rr.resOut :: lOut :: cenvClaims
         projOut = nub (concatMap (\(i, MkProjected e) => map (\c => (i, c)) (termBounds eq (stackBound stack) e)) (projTerms Z p))
@@ -1201,11 +1258,11 @@ mutual
         rd = mapOutcome (\(x, (y, c)) => withConditions c (joinReading x y))
                (both rl.resReading (both rr.resReading (conditionsOf s pEff))) in
     MkReadResult rd projOut (unionReqs rl.resReq (shiftNatMap rr.resReq)) (unionMapWith meet rl.resDemands rr.resDemands) outRaising
-  readPass s eq v ins rk infos cenvClaims cenvRaising outPins (DJoin DMark left right (MarkOut _ p) _) =
+  readPass mode pinSite s eq v ins rk infos cenvClaims cenvRaising outPins (DJoin DMark left right (MarkOut _ p) _) =
     let leftOut = markOutPins outPins p
-        rl = readPass s eq v ins rk infos cenvClaims cenvRaising leftOut left
+        rl = readPass mode pinSite s eq v ins rk infos cenvClaims cenvRaising leftOut left
         lKnown = nub (rl.resOut ++ leftOut)
-        rr = readPass s eq v ins rk infos (lKnown :: cenvClaims) (rl.resRaising :: cenvRaising) [] right
+        rr = readPass mode pinSite s eq v ins rk infos (lKnown :: cenvClaims) (rl.resRaising :: cenvRaising) [] right
         stack = [] :: lKnown :: cenvClaims
         projOut = nub (concatMap (\(i, MkProjected e) => map (\c => (i, c)) (termBounds eq (stackBound stack) e)) (projTerms Z p))
         (pHasCall, outRaising) = projRaisingAndCalls eq (stackRaisingCells ([] :: rl.resRaising :: cenvRaising)) Z p
@@ -1214,38 +1271,39 @@ mutual
                (both rl.resReading (both rr.resReading (conditionsOf s pEff))) in
     MkReadResult rd projOut rl.resReq (unionMapWith meet rl.resDemands rr.resDemands) outRaising
 
-  armsReadPass : Site -> RefinementEq r -> (QualName -> (ReadGrant r)) -> (QualName -> InsertGrant r)
+  armsReadPass : TermJudged -> MissingPinSite -> Site -> RefinementEq r -> (QualName -> (ReadGrant r)) -> (QualName -> InsertGrant r)
               -> (RowsSource -> List (Nat, Bound r)) -> List (LetInfo r) -> List (List (Nat, Bound r)) -> List (List Nat) -> List (Nat, Bound r)
               -> List (Nat, Bound r) -> CorrReq r -> TotalMap Nat (List (Nat, Bound r)) -> List Nat
               -> List (Rel {r} renv cenv h) -> ReadResult r
-  armsReadPass _ _ _ _ _ _ _ _ _ accOut accReq accDem accRaising [] =
+  armsReadPass _ _ _ _ _ _ _ _ _ _ _ accOut accReq accDem accRaising [] =
     MkReadResult (Done nothingRead) accOut accReq accDem accRaising
-  armsReadPass s eq v ins rk infos cenvClaims cenvRaising outPins accOut accReq accDem accRaising (a :: as) =
-    let ra = readPass s eq v ins rk infos cenvClaims cenvRaising outPins a
-        rr = armsReadPass s eq v ins rk infos cenvClaims cenvRaising outPins
+  armsReadPass mode pinSite s eq v ins rk infos cenvClaims cenvRaising outPins accOut accReq accDem accRaising (a :: as) =
+    let ra = readPass mode pinSite s eq v ins rk infos cenvClaims cenvRaising outPins a
+        rr = armsReadPass mode pinSite s eq v ins rk infos cenvClaims cenvRaising outPins
                (meet accOut ra.resOut) (intersectReqs accReq ra.resReq)
                (unionMapWith meet accDem ra.resDemands) (nub (accRaising ++ ra.resRaising)) as in
     MkReadResult (mapOutcome (uncurry joinReading) (both ra.resReading rr.resReading))
                  rr.resOut rr.resReq rr.resDemands rr.resRaising
 
-||| Every region of a term checked under enclosing `Let`, correlation-row, and row-source (`RowsOfParent`, split-read
-||| `#splitN`) claims, returning both its reading and its output column claims in one pass.
+||| Every region of a term checked under `mode` (`BeforeOpt` or `AsEmitted`) with enclosing `Let`, correlation-row,
+||| and row-source (`RowsOfParent`, split-read `#splitN`) claims, returning both its reading and its output column
+||| claims in one pass.
 export
-termReadingOverRows : Site -> RefinementEq r -> (QualName -> (ReadGrant r)) -> (QualName -> InsertGrant r)
+termReadingOverRows : TermJudged -> Site -> RefinementEq r -> (QualName -> (ReadGrant r)) -> (QualName -> InsertGrant r)
                    -> (RowsSource -> List (Nat, Bound r))
                    -> List (List (Nat, Bound r)) -> List (List (Nat, Bound r)) -> Rel {r} renv cenv h
                    -> (Outcome Reading, List (Nat, Bound r))
-termReadingOverRows s eq v ins rk renvClaims cenvClaims rel =
-  let res = readPass s eq v ins rk (map (\ps => MkLetInfo ps emptyMap []) renvClaims) cenvClaims [] [] rel in
+termReadingOverRows mode s eq v ins rk renvClaims cenvClaims rel =
+  let res = readPass mode InRead s eq v ins rk (map (\ps => MkLetInfo ps emptyMap []) renvClaims) cenvClaims [] [] rel in
   (res.resReading, res.resOut)
 
-||| Every region of a term checked under enclosing `Let` and correlation-row claims, returning both its reading and its
-||| output column claims in one pass.
+||| Every region of a pre-Opt term checked under enclosing `Let` and correlation-row claims, returning both its reading
+||| and its output column claims in one pass.
 export
 termReadingAndClaims : Site -> RefinementEq r -> (QualName -> (ReadGrant r)) -> (QualName -> InsertGrant r)
                     -> List (List (Nat, Bound r)) -> List (List (Nat, Bound r)) -> Rel {r} renv cenv h
                     -> (Outcome Reading, List (Nat, Bound r))
-termReadingAndClaims s eq v ins = termReadingOverRows s eq v ins (\_ => [])
+termReadingAndClaims s eq v ins = termReadingOverRows BeforeOpt s eq v ins (\_ => [])
 
 mutual
   atomsReadCols : List (Nat, Nat) -> Nat -> Atoms {r} renv cenv out -> TotalMap QualName (List AttrName)
@@ -1299,14 +1357,19 @@ finishReading s r = case (r.claimBound, r.conditions, r.ordering) of
     notYet s UndecidedOrderOverHiddenRow
   _ => Done r
 
-||| Every term of a program checked against a principal's Read grants: what they read, or every refusal. A program
-||| that reads a claim-bound relation and has a condition that may raise is refused (its evaluation order may reveal a
-||| hidden row through the error). It mints no proof (Access.ReadWrite does, from `readingOf`), so it is exported for
-||| the independent check (compiler/test/analysis AccessTest).
+||| Every term of a program checked under `mode` (`BeforeOpt` or `AsEmitted`) against a principal's Read grants: what
+||| they read, or every refusal. A program that reads a claim-bound relation and has a condition that may raise is
+||| refused (its evaluation order may reveal a hidden row through the error). It mints no proof (Access.ReadWrite does,
+||| from `readingOf`), so it is exported for the independent check (compiler/test/analysis AccessTest).
+export
+readingWithMode : TermJudged -> Site -> RefinementEq r -> (QualName -> (ReadGrant r)) -> List (SomeRel r) -> Outcome Reading
+readingWithMode mode s eq grants terms =
+  andThen (mapOutcome joinAll (gatherAll (\(MkSomeRel _ _ _ r) => fst (termReadingOverRows mode s eq grants (\_ => NoInsert) (\_ => []) [] [] r)) terms)) (finishReading s)
+
+||| Every pre-Opt term of a program checked against a principal's Read grants: what they read, or every refusal.
 export
 readingWith : Site -> RefinementEq r -> (QualName -> (ReadGrant r)) -> List (SomeRel r) -> Outcome Reading
-readingWith s eq grants terms =
-  andThen (mapOutcome joinAll (gatherAll (\(MkSomeRel _ _ _ r) => termReading s eq grants r) terms)) (finishReading s)
+readingWith = readingWithMode BeforeOpt
 
 ||| The terms checked against the principal's own views.
 export
@@ -1314,14 +1377,14 @@ readingOf : Site -> RefinementEq r -> ViewsFor {r} views p -> List (SomeRel r) -
 readingOf s eq v terms =
   andThen (mapOutcome joinAll (gatherAll (\(MkSomeRel _ _ _ r) => termReadingWith s eq (readGrant v) (insertGrant v) [] [] r) terms)) (finishReading s)
 
-||| A derived relation's body checked under output claim bindings enforced by every reader of it.
+||| A derived relation's body checked under output claim bindings enforced by every reader of it (pre-Opt admission).
 export
 readingUnderBindings : Site -> RefinementEq r -> (QualName -> (ReadGrant r)) -> (h : Heading r) -> List (ClaimBinding r)
                     -> Rel {r} [] [] h -> Outcome Reading
 readingUnderBindings s eq grants h [] rel = andThen (termReading s eq grants rel) (finishReading s)
 readingUnderBindings s eq grants h bs rel =
   let outPins = concatMap one bs in
-  andThen (readPass s eq grants (\_ => NoInsert) (\_ => []) [] [] [] outPins rel).resReading (finishReading s)
+  andThen (readPass BeforeOpt InRead s eq grants (\_ => NoInsert) (\_ => []) [] [] [] outPins rel).resReading (finishReading s)
   where
     one : ClaimBinding r -> List (Nat, Bound r)
     one b = if not (null b.folds) then [] else case positionOf b.attribute (attributes h) of

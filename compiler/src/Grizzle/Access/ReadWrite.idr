@@ -130,7 +130,7 @@ readsWhole s v rel reached = case readGrant v rel of
   NoRead => refuse s (NoReadPolicy rel)
   ReadGranted rows => case map rowBindingText (unpinned reached rows) of
     [] => Done ()
-    (c :: cs) => refuse s (ReadOutsideView rel (MissingConditions (MkNonEmpty c cs)) 0)
+    (c :: cs) => refuse s (ReadOutsideView rel (MissingConditions InRead (MkNonEmpty c cs)) 0)
   ReadThroughBody => Done ()
   -- a write never reads a released relation: the release is the reader owner's entry alone
   ReadReleased _ => refuse s (NoReadPolicy rel)

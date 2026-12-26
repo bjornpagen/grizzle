@@ -153,12 +153,19 @@ data AttributeWrite : Type where
   InsertAttributes : AttributeWrite
   UpdateAttributes : AttributeWrite
 
+||| Where missing view conditions were checked: on the read itself, or inside a materialized `Let` bound that may raise
+||| before its readers' filters run (so the bound cannot inherit its readers' pins and must state the pin itself).
+public export
+data MissingPinSite : Type where
+  InRead : MissingPinSite
+  InRaisingBound : MissingPinSite
+
 ||| What a read outside every view lacks against the nearest policy branch: attributes it may not see, conditions
 ||| it does not state, or both.
 public export
 data ViewGap : Type where
   MissingAttributes : NonEmpty String -> ViewGap
-  MissingConditions : NonEmpty String -> ViewGap
+  MissingConditions : MissingPinSite -> NonEmpty String -> ViewGap
   MissingAttributesAndConditions : NonEmpty String -> NonEmpty String -> ViewGap
 
 ||| Why an `INSERT ... ON CONFLICT` read is unsafe under a policy.

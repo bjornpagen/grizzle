@@ -929,31 +929,41 @@ admittedChildTerm : ResultOrder {r} h -> Rel {r} [] [] h -> Rel {r} [] [] h
 admittedChildTerm ByResultKey (OrderLimit input (ExactOrder _ Unlimited) _) = input
 admittedChildTerm _ term = term
 
+-- Post-Opt `AsEmitted` refusal when `BeforeOpt` admits the exact same emitted term: every `InRead` gap was caused
+-- solely by a materialized raising `Let` bound withholding reader pins, so normalize to `InRaisingBound` (`GZ0701`).
+markRaisingBoundRefusal : NonEmpty Refusal -> NonEmpty Refusal
+markRaisingBoundRefusal = neMap one
+  where
+    one : Refusal -> Refusal
+    one (MkRefusal loc (AccessRefused p prog (ReadOutsideView q (MissingConditions InRead cs) br))) =
+      MkRefusal loc (AccessRefused p prog (ReadOutsideView q (MissingConditions InRaisingBound cs) br))
+    one r = r
+
 -- Verify post-Opt nested children against one principal's `PolicyViews`, carrying `parentClaims` through `RowsOfParent`.
 mutual
-  verifyChildPostOpt : Site -> RefinementEq r -> ViewsFor {r} v p -> (RowsSource -> List (Nat, Access.Terms.Bound r))
+  verifyChildPostOpt : TermJudged -> Site -> RefinementEq r -> ViewsFor {r} v p -> (RowsSource -> List (Nat, Access.Terms.Bound r))
                     -> Heading r -> List (Nat, Access.Terms.Bound r) -> ReadyChild {r} cs -> Outcome Reading
-  verifyChildPostOpt site eq vf baseRows parentH parentClaims (MkReadyChild _ _ sent _ ch order term _ grand) =
+  verifyChildPostOpt mode site eq vf baseRows parentH parentClaims (MkReadyChild _ _ sent _ ch order term _ grand) =
     let sClaims = sentClaimsOf parentH sent parentClaims
         rk = \src => case src of { RowsOfParent => sClaims; _ => baseRows src }
-        (childOut, childClaims) = termReadingOverRows site eq (readGrant vf) (insertGrant vf) rk [] [] (admittedChildTerm order term) in
+        (childOut, childClaims) = termReadingOverRows mode site eq (readGrant vf) (insertGrant vf) rk [] [] (admittedChildTerm order term) in
     mapOutcome (uncurry joinReading)
-      (both childOut (verifyChildrenPostOpt site eq vf baseRows ch childClaims grand))
+      (both childOut (verifyChildrenPostOpt mode site eq vf baseRows ch childClaims grand))
 
-  verifyChildrenPostOpt : Site -> RefinementEq r -> ViewsFor {r} v p -> (RowsSource -> List (Nat, Access.Terms.Bound r))
+  verifyChildrenPostOpt : TermJudged -> Site -> RefinementEq r -> ViewsFor {r} v p -> (RowsSource -> List (Nat, Access.Terms.Bound r))
                        -> Heading r -> List (Nat, Access.Terms.Bound r) -> List (ReadyChild {r} cs) -> Outcome Reading
-  verifyChildrenPostOpt _ _ _ _ _ _ [] = Done nothingRead
-  verifyChildrenPostOpt site eq vf baseRows parentH parentClaims (c :: cs') =
+  verifyChildrenPostOpt _ _ _ _ _ _ _ [] = Done nothingRead
+  verifyChildrenPostOpt mode site eq vf baseRows parentH parentClaims (c :: cs') =
     mapOutcome (uncurry joinReading)
-      (both (verifyChildPostOpt site eq vf baseRows parentH parentClaims c)
-            (verifyChildrenPostOpt site eq vf baseRows parentH parentClaims cs'))
+      (both (verifyChildPostOpt mode site eq vf baseRows parentH parentClaims c)
+            (verifyChildrenPostOpt mode site eq vf baseRows parentH parentClaims cs'))
 
 -- Verify a post-Opt logical IR root and its children against one principal's `PolicyViews`.
-verifyTermWith : Site -> RefinementEq r -> ViewsFor {r} views p -> (RowsSource -> List (Nat, Access.Terms.Bound r))
+verifyTermWith : TermJudged -> Site -> RefinementEq r -> ViewsFor {r} views p -> (RowsSource -> List (Nat, Access.Terms.Bound r))
               -> (h : Heading r) -> Rel {r} [] [] h -> List (ReadyChild {r} cs) -> Outcome Reading
-verifyTermWith site eq vf baseRows h term children =
-  let (rootOut, parentClaims) = termReadingOverRows site eq (readGrant vf) (insertGrant vf) baseRows [] [] term in
-  mapOutcome (uncurry joinReading) (both rootOut (verifyChildrenPostOpt site eq vf baseRows h parentClaims children))
+verifyTermWith mode site eq vf baseRows h term children =
+  let (rootOut, parentClaims) = termReadingOverRows mode site eq (readGrant vf) (insertGrant vf) baseRows [] [] term in
+  mapOutcome (uncurry joinReading) (both rootOut (verifyChildrenPostOpt mode site eq vf baseRows h parentClaims children))
 
 -- One proved read made ready: optimized (Opt.Passes) under inclusions admitted by every serving principal's
 -- `PolicyViews`, verified post-Opt against every serving principal's `PolicyViews` (forbidding `SemijoinByInclusion`
@@ -983,17 +993,28 @@ ready deps cs defs v facts pr =
               Refused (MkNonEmpty (MkRefusal _ (CardinalityUnproved _ _ (NotFixed _))) _) => preErr
               _ => rootErr
 
-    verifyReadFor : (ir : ReadIR (rosterOf (envOf cs))) -> (h : Heading (rosterOf (envOf cs)))
+    verifyReadFor : TermJudged -> (ir : ReadIR (rosterOf (envOf cs))) -> (h : Heading (rosterOf (envOf cs)))
                  -> Rel {r = rosterOf (envOf cs)} [] [] h -> List (ReadyChild {r = rosterOf (envOf cs)} cs)
                  -> DeclPath -> Outcome ServedTouches
-    verifyReadFor ir h root children p = case viewsOf v p of
+    verifyReadFor mode ir h root children p = case viewsOf v p of
       NoViews => Internal (MkIce InPlanCatalogue (Disagreed PrincipalViewless (SubjectDecl p)))
       ViewsFound vf =>
         let site = MkSite p ir.readPath ir.readAt
             eq = refinementEqOf (rosterOf (envOf cs)) in
-        andThen (verifyTermWith site eq vf (\_ => []) h root children) $ \combined =>
+        andThen (verifyTermWith mode site eq vf (\_ => []) h root children) $ \combined =>
         mapOutcome (\rd => MkServedTouches p AsReader (map (\(q, cols) => TouchRead q cols) (mapToList rd.readColumns)) [])
           (finishReading site combined)
+
+    -- Only when `BeforeOpt` admits the exact emitted term for every serving principal is the `AsEmitted` refusal
+    -- proved by construction to come solely from an unpinned raising materialized `Let` bound (actionable `GZ0701`);
+    -- every other post-Opt disagreement remains an ICE (`Disagreed AdmissionAccess`).
+    emittedPinOrIce : NonEmpty Refusal -> (ir : ReadIR (rosterOf (envOf cs))) -> (h : Heading (rosterOf (envOf cs)))
+                   -> Rel {r = rosterOf (envOf cs)} [] [] h -> List (ReadyChild {r = rosterOf (envOf cs)} cs)
+                   -> List DeclPath -> Outcome ((Ready {r = rosterOf (envOf cs)} cs) v)
+    emittedPinOrIce rs ir h root children principals =
+      case gatherAll (verifyReadFor BeforeOpt ir h root children) principals of
+        Done _ => Refused (markRaisingBoundRefusal rs)
+        _ => Internal (MkIce InPlanCatalogue (Disagreed AdmissionAccess (SubjectDecl ir.readPath)))
 
     -- Optimize under `f`, verify post-Opt logical IR against every serving principal's `PolicyViews`, and retry once
     -- with inclusions disabled (`fuel = 0`) if `SemijoinByInclusion` produced a term any principal's views refuse.
@@ -1018,14 +1039,14 @@ ready deps cs defs v facts pr =
           andThen (termReads cs deps ir.readScans ir.readPath ir.readAt root) $ \tr =>
           andThen (readyChildren cs deps ir.readScans f ir.readPath ir.readAt h [] kids) $ \(children, cw) =>
           andThen (scansUsed ir.readPath ir.readAt ir.readScans (tr.wholes ++ cw)) $ \_ =>
-          case gatherAll (verifyReadFor ir h root children) principals of
+          case gatherAll (verifyReadFor AsEmitted ir h root children) principals of
             Done touches => Done (MkReady (provedReadRef pr) (provedReadProofs pr) ir ir.readAt (optimizedSizes o) h root tr.demands children pg touches)
             Internal ice => Internal ice
-            Refused _ => case fuel of
+            Refused rs => case fuel of
               S next => if not (isNil f.inclusions)
                           then attempt next principals (withoutInclusions f)
-                          else Internal (MkIce InPlanCatalogue (Disagreed AdmissionAccess (SubjectDecl ir.readPath)))
-              Z => Internal (MkIce InPlanCatalogue (Disagreed AdmissionAccess (SubjectDecl ir.readPath)))
+                          else emittedPinOrIce rs ir h root children principals
+              Z => emittedPinOrIce rs ir h root children principals
 
 -- A read's parameters in $n order: each scalar parameter one, each relation parameter one array of its row type.
 stmtParamsOf : List (ParamSpec r) -> List (StmtParam r)
@@ -8353,7 +8374,7 @@ writeReady pcache deps ls catCache v inst cat pw =
       [MkChange _ _ _ _ _ (_ :: _) _] => mapOutcome (\(g, cs') => (g, [], cs')) (decisionOf deps (schemaOf ls) wf (provedWriteIR pw) (length split) changes)
       _ => mapOutcome (\(ss, cs') => (Unguarded, ss, cs')) (splitChanges deps (schemaOf ls) wf (provedWriteIR pw) split changes)
 
-    verifyWriteFor : (w : WriteIR (SetRoster ls))
+    verifyWriteFor : TermJudged -> (w : WriteIR (SetRoster ls))
                   -> Vect (length w.letEnv) Nat
                   -> GuardReady {r = SetRoster ls} (schemaOf ls)
                   -> List (SplitReady {r = SetRoster ls} (schemaOf ls))
@@ -8361,7 +8382,7 @@ writeReady pcache deps ls catCache v inst cat pw =
                   -> List (ReadBackReady {r = SetRoster ls} (schemaOf ls))
                   -> List (ReadBackReady {r = SetRoster ls} (schemaOf ls))
                   -> DeclPath -> Outcome ServedTouches
-    verifyWriteFor w ns adm ord chs rbs arms p =
+    verifyWriteFor mode w ns adm ord chs rbs arms p =
       case viewsOf v p of
         NoViews => Internal (MkIce InPlanCatalogue (Disagreed PrincipalViewless (SubjectDecl p)))
         ViewsFound vf =>
@@ -8376,9 +8397,9 @@ writeReady pcache deps ls catCache v inst cat pw =
               admOut : Outcome Reading
               admOut = case adm of
                 Unguarded => Done nothingRead
-                MatchRequired _ _ pt => fst (termReadingOverRows site eq (readGrant vf) (insertGrant vf) baseRows [] [] (planTerm pt.query))
+                MatchRequired _ _ pt => fst (termReadingOverRows mode site eq (readGrant vf) (insertGrant vf) baseRows [] [] (planTerm pt.query))
               splitOut : SplitReady {r = SetRoster ls} (schemaOf ls) -> Outcome Reading
-              splitOut s = fst (termReadingOverRows site eq (readGrant vf) (insertGrant vf) baseRows [] [] (planTerm s.read.query))
+              splitOut s = fst (termReadingOverRows mode site eq (readGrant vf) (insertGrant vf) baseRows [] [] (planTerm s.read.query))
               insertRelRead : (QualName, List AttrName) -> Outcome Reading
               insertRelRead (q, cols) = case readGrant vf q of
                 NoRead => refuse site (NoReadPolicy q)
@@ -8390,9 +8411,9 @@ writeReady pcache deps ls catCache v inst cat pw =
               -- a keyed change's rows are read as the admission read them (changedRows), without the key order its plan
               -- adds (keyedReady): that order decides every row of a call, since a key submitted twice refuses it
               changeOut (KeyedChange kr) =
-                fst (termReadingOverRows site eq (readGrant vf) (insertGrant vf) baseRows [] [] (changedRows (KeyedChange kr)).rows)
+                fst (termReadingOverRows mode site eq (readGrant vf) (insertGrant vf) baseRows [] [] (changedRows (KeyedChange kr)).rows)
               backOut : ReadBackReady {r = SetRoster ls} (schemaOf ls) -> Outcome Reading
-              backOut rb = verifyTermWith site eq vf baseRows rb.head rb.term rb.children
+              backOut rb = verifyTermWith mode site eq vf baseRows rb.head rb.term rb.children
           in
           andThen (both admOut
                     (both (mapOutcome (foldl joinReading nothingRead) (gatherAll splitOut ord))
@@ -8403,6 +8424,21 @@ writeReady pcache deps ls catCache v inst cat pw =
             let combined = joinReading r0 (joinReading r1 (joinReading r2 (joinReading r3 r4))) in
             mapOutcome (\rd => MkServedTouches p AsWriter (map (\(q, cols) => TouchRead q cols) (mapToList rd.readColumns)) [])
               (finishReading site combined)
+
+    -- Only when `BeforeOpt` admits the exact emitted write terms for every serving principal is the `AsEmitted` refusal
+    -- proved by construction to come solely from an unpinned raising materialized `Let` bound (actionable `GZ0701`);
+    -- every other post-Opt disagreement remains an ICE (`Disagreed AdmissionAccess`).
+    emittedWritePinOrIce : NonEmpty Refusal -> (w : WriteIR (SetRoster ls)) -> Vect (length w.letEnv) Nat
+                        -> GuardReady {r = SetRoster ls} (schemaOf ls)
+                        -> List (SplitReady {r = SetRoster ls} (schemaOf ls))
+                        -> List (ChangeReady {r = SetRoster ls} (schemaOf ls))
+                        -> List (ReadBackReady {r = SetRoster ls} (schemaOf ls))
+                        -> List (ReadBackReady {r = SetRoster ls} (schemaOf ls))
+                        -> List DeclPath -> Outcome ((WriteReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)) v)
+    emittedWritePinOrIce rs w ns adm ord chs rbs arms principals =
+      case gatherAll (verifyWriteFor BeforeOpt w ns adm ord chs rbs arms) principals of
+        Done _ => Refused (markRaisingBoundRefusal rs)
+        _ => Internal (MkIce InPlanCatalogue (Disagreed AdmissionAccess (SubjectDecl w.path)))
 
     attempt : Nat -> (w : WriteIR (SetRoster ls)) -> WriteParts -> Vect (length w.letEnv) Nat -> List DeclPath
            -> OptFacts (SetRoster ls) -> OptFacts (SetRoster ls)
@@ -8419,14 +8455,14 @@ writeReady pcache deps ls catCache v inst cat pw =
       andThen (both (mapOutcome concat (gatherAll (probeReady pcache deps ls internalFacts w (insertsOf irs) (zip closed changes)) (AC.commitProbesWith catCache (definitionsOf ls) (denialsIR ls) (foundedBy (schemaOf ls) w) w)))
                 (both (gatherAll (readBackReady deps (schemaOf ls) wf w ns) w.readBacks)
                       (gatherAll (armReady deps (schemaOf ls) wf w) (indexed (answerArms w.outcome))))) $ \(prs, (rbs, arms)) =>
-      case gatherAll (verifyWriteFor w ns admission ordered irs rbs arms) principals of
+      case gatherAll (verifyWriteFor AsEmitted w ns admission ordered irs rbs arms) principals of
         Done touches => Done (MkWriteReady pw admission ordered irs calls prs rbs arms touches)
         Internal ice => Internal ice
-        Refused _ => case fuel of
+        Refused rs => case fuel of
           S next => if not (isNil wf.inclusions)
                       then attempt next w st ns principals internalFacts (withoutInclusions wf)
-                      else Internal (MkIce InPlanCatalogue (Disagreed AdmissionAccess (SubjectDecl w.path)))
-          Z => Internal (MkIce InPlanCatalogue (Disagreed AdmissionAccess (SubjectDecl w.path)))
+                      else emittedWritePinOrIce rs w ns admission ordered irs rbs arms principals
+          Z => emittedWritePinOrIce rs w ns admission ordered irs rbs arms principals
 
 foreignKeyDemands : List (ForeignKeyReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 foreignKeyDemands [] ws = ws
@@ -9405,7 +9441,7 @@ releaseReady deps ls facts k rl reader q =
                    (MkReadIR path at Many [] (OutNode _ []) (MkNestedPlan (bindDerivedReads (definitionsOf ls) body) ByResultKey NoChildren) Unpaged [] scans NoPremise UnfoldedView)) $ \o =>
         case optimizedRead o of
           MkReadIR _ _ _ _ _ (MkNestedPlan {h = h'} root _ NoChildren) _ _ _ _ _ =>
-            andThen (readingWith (MkSite reader path at) (refinementEqOf (rosterOf (envOf (schemaOf ls)))) owned [MkSomeRel [] [] h' root]) $ \reading =>
+            andThen (readingWithMode AsEmitted (MkSite reader path at) (refinementEqOf (rosterOf (envOf (schemaOf ls)))) owned [MkSomeRel [] [] h' root]) $ \reading =>
             andThen (columnsOf reading.readColumns) $ \cols =>
             mapOutcome (\ds => MkReleaseReady rl path (releasedGates ls (declPath (envOf (schemaOf ls)) d.relDecl)) at (optimizedSizes o) scans h' root ds cols)
               (demandsOfRel (schemaOf ls) deps scans path at root)

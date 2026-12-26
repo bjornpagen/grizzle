@@ -154,8 +154,10 @@ public export
 accessDoc : AccessReason -> Doc
 accessDoc (ReadOutsideView r (MissingAttributes cols) branch) =
   "reads " <+> qual r <+> " outside every view: the nearest policy branch (" <+> numNat branch <+> ") does not show " <+> quotedNames cols <+> widen
-accessDoc (ReadOutsideView r (MissingConditions conds) branch) =
+accessDoc (ReadOutsideView r (MissingConditions InRead conds) branch) =
   "reads " <+> qual r <+> " outside every view: for the nearest policy branch (" <+> numNat branch <+> ") the read lacks " <+> conditions conds <+> widen
+accessDoc (ReadOutsideView r (MissingConditions InRaisingBound conds) branch) =
+  "reads " <+> qual r <+> " through a materialized bound that may raise before its readers' filters run: for the nearest policy branch (" <+> numNat branch <+> ") the bound lacks " <+> conditions conds <+> "; state the pin inside the bound itself"
 accessDoc (ReadOutsideView r (MissingAttributesAndConditions cols conds) branch) =
   "reads " <+> qual r <+> " outside every view: the nearest policy branch (" <+> numNat branch <+> ") does not show " <+> quotedNames cols
     <+> ", and the read lacks " <+> conditions conds <+> widen
