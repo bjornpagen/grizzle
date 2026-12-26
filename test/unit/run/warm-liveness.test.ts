@@ -223,6 +223,7 @@ const itemWrite: Write<{ readonly id: string }, string, EmptyRefusals, "qti", "r
 	outcome: (rows) => rows[0]?.[0] ?? "",
 	expected: [],
 	footprint: { fixed: 2, perRow: [] },
+	wakes: [],
 	refusals: []
 }
 

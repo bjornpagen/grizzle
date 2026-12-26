@@ -88,8 +88,8 @@ type NonEmpty<A> = [A, ...A[]]
 |---|---|---|
 | `Read` | `tag: "Read"`, `name`, `roles`, `prepared.statement`, `cardinality: "One" \| "Many"` | `prepared.encode`, `decode` |
 | `Page` | `tag: "Page"`, `name`, `roles`, `form` (below) | each statement's `encode`, `decode`, `cursorOf` |
-| `Write` | `tag: "Write"`, `name`, `roles`, `calls` (keyed by role: `{ [role]: { statement } }`), `refusals[]` | `calls[role].encode`, `outcome`, violating codecs |
-| `Load` | `tag: "Load"`, `name`, `roles`, `stagingTables` (non-empty: `copy`, `columns`), `calls` (keyed by role), `expected[]`, `refusals[]` | `stagingTables[].encode`, `calls[role].encode`, violating codecs |
+| `Write` | `tag: "Write"`, `name`, `roles`, `calls` (keyed by role: `{ [role]: { statement } }`), `refusals[]`, `wakes[]` | `calls[role].encode`, `outcome`, violating codecs |
+| `Load` | `tag: "Load"`, `name`, `roles`, `stagingTables` (non-empty: `copy`, `columns`), `calls` (keyed by role), `expected[]`, `refusals[]`, `wakes[]` | `stagingTables[].encode`, `calls[role].encode`, violating codecs |
 | `Watch` | `tag: "Watch"`, `name`, `roles`, `snapshot.statement`, `live` (`relation`, `key`, `refresh.statement`) | `snapshot.encode`, `live.refresh.encode`, `decode`, `keyOf` |
 
 - **Read.** `decode(rows)` reads every row into the output: for `One` the row itself (exactly one row, else a
@@ -107,6 +107,17 @@ type NonEmpty<A> = [A, ...A[]]
   each of `calls` (one per role) calls the load's apply function `a_…`, binding the load's scalars (`<Prog>$Params`)
   once as its parameters, which reads and clears the rows of its own
   transaction.
+- **Wakes.** `wakes` of a Write or a Load is the names, ascending, of the den flows a committed call can make work
+  for, empty where the installation declares no flow or the program enables none. The compiler derives it
+  (Den.Wakes): a flow's work reads are what its `due` and `expired` queries and its claim, admit and finish-starting
+  programs read, down to the installation's tables, and a program wakes the flow where one of its changes (or a
+  family accumulator it advances) can add a row to one of them: an insert under a positive read, a delete under an
+  antijoin's right side, an update or an opaque read either way. It is a superset over the program's arguments,
+  never a subset, den's own programs aside: the programs every wake of a flow calls (its schedules' requests, its
+  admit, its finish-starting program) wake no flow, and the programs its drain calls for one task's step (claim,
+  spend, requeue, lapse, each kind's ends) wake every flow they can but their own, so every ring is caused by an
+  application's call or one task's step, never by a wake alone. The module that exports the program carries the
+  member; the login's contract id does not hold it.
 - **Page.** `form` is `{ tag: "Keyset", first, after }`, `{ tag: "Bidirectional", first, after, last, before }` or
   `{ tag: "Positioned", at }`, each a statement asking for `size + 1` rows (`last` and `before` in descending key
   order). A positioned page seeks a dense position column (`position >= $n`, then `size + 1`, after the input's
@@ -251,6 +262,13 @@ COMMIT
   then (57014, 55P03, 25P04: `Unavailable`, retry safe). Past the deadline, a direct connection asks the server to
   cancel (`pg_cancel_backend` of the client's backend, from a fresh connection; Hyperdrive relies on the server's
   timeouts) and the runtime waits up to `slaMillis` more for the answer.
+- **Wakes.** A write or a load whose transaction committed, or whose commit is unknown, rings each flow of its
+  program's `wakes` once, at the current UTC minute, on the `DenQueue` of the caller's context
+  (`R.denWake.ringOf`), as the session's background work: it adds no statement to the call, and the queue's failure
+  is logged and never the call's. A call that rolled back rings nothing, and so does a caller whose context holds
+  no `DenQueue` (the cron census then wakes its flows within its period). A deployment that runs flows provides
+  its queue's `DenQueue` layer (`R.denQueue.layer`, `R.denCloudflareQueue.layer`) to the runtime its writes run in;
+  no application lists which write wakes which flow or rings one after a write.
 - **Commit-unknown.** A write's pipeline holds its COMMIT, so once it is handed to pg an ERROR on any message proves
   a rollback, while a lost connection, silence past the grace, or a FATAL or PANIC answering the COMMIT itself (the
   server ended the session, perhaps after the commit was durable) is `CommitUnknown`. A FATAL answering an earlier

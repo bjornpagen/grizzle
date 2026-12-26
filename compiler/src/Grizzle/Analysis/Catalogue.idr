@@ -1994,6 +1994,12 @@ effectsOfWith accMap changes =
 effectsOf : (s : CheckedSchema) -> {0 ls : List (Heading (rosterOf (envOf s)))} -> List (Write.Change (rosterOf (envOf s)) ls) -> Effects
 effectsOf s changes = effectsOfWith (catSchemaCacheOf s []).accumulatorsByMember changes
 
+||| What a write's changes do, by relation, over a cache built once for the schema: what a pass outside the catalogue
+||| reads a program's moves off (Den.Wakes: the flows a committed write can make work for).
+export
+changesEffects : CatSchemaCache s -> {0 ls : List (Heading (rosterOf (envOf s)))} -> List (Write.Change (rosterOf (envOf s)) ls) -> Effects
+changesEffects cache changes = effectsOfWith cache.accumulatorsByMember changes
+
 ||| How a set-wise check's probes read the parent: a plain read (its rows never leave), or a locking read in a mode.
 public export
 data ParentRead = PlainRead | LockingProbe LockingRead

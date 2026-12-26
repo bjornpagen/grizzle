@@ -90,6 +90,7 @@ A first cell of `—` retires nothing: the term Next names the concept by in cod
 | role; contexts; writable entries | **policy** (an authorization view per relation and operation) over **claims** | group role, login role, claim parameters | Rizvi et al. SIGMOD 2004 |
 | — | **task** (a den flow's piece of work, its input and output typed) | its tuples in the flow's relations | — (plain; workflow systems' word) |
 | — | **task group** (it starts tasks and is finished when all its children are) | its tuples in the flow's relations | — (plain; workflow systems' word) |
+| — | **wake** (a hint that a den flow may have work; a program's **wakes** are the flows a committed call of it can make work for) | a queue message of the flow's name and a UTC minute; no tuple | — (plain; workflow systems' word) |
 | `topLevel` (a claims source) | **payload** (a verified token's whole payload) | the JWT payload | RFC 7519 |
 | login | — | **login role** | PostgreSQL docs §21.1 |
 | ChangeSet; strata | **update program**; **strata** | write function; statement order | AHV ch. 15, 22 |

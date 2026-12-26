@@ -16,6 +16,7 @@ import {
 	Record
 } from "effect"
 import { Deadline, remaining } from "#run/deadline.ts"
+import { ringOf } from "#run/den-wake.ts"
 import {
 	CommitUnknown,
 	DomainRefused,
@@ -2458,6 +2459,23 @@ const expectedOf = <O>(
 }
 
 /**
+ * What a write or load does once its transaction committed, or may have (CommitUnknown): its program's flows rung on
+ * the caller's `DenQueue` as the session's background work (den-wake.ts `ringOf`), so the ring never delays or fails
+ * the call. A call that rolled back runs none: it made no work.
+ */
+const rungOnCommit = (
+	session: Session,
+	wakes: ReadonlyArray<string>
+): Effect.Effect<Effect.Effect<void>> =>
+	Effect.map(
+		ringOf(wakes),
+		Option.match({
+			onNone: () => Effect.void,
+			onSome: (ring) => Effect.suspend(() => session.transport.background(ring))
+		})
+	)
+
+/**
  * Runs a write as `who`: `BEGIN`, the prologue, the call of its function, `COMMIT`, in one pipeline; the call's one row
  * answers its read-backs, which its function ran after its statements. Any server error proves a rollback; a lost connection or silence past the
  * deadline's grace, once the pipeline holding COMMIT was handed to pg, is CommitUnknown.
@@ -2481,6 +2499,7 @@ export const write = <
 			Effect.gen(function* () {
 				const call = program.calls[who.role]
 				const params = yield* encoded(call.encode(input))
+				const rung = yield* rungOnCommit(session, program.wakes)
 				if (session.state.facts.tag === "Known") {
 					yield* admit(program.footprint, session.state.facts.value.lockShare, input)
 				}
@@ -2512,6 +2531,7 @@ export const write = <
 				)
 				switch (ran.tag) {
 					case "Answered": {
+						yield* rung
 						const rows = ran.answers[2]?.rows ?? []
 						const out = yield* decoded(() => program.outcome(rows))
 						return out
@@ -2529,9 +2549,10 @@ export const write = <
 							ran.failure,
 							[input],
 							ran.at === commitAt
-						)
+						).pipe(Effect.tapErrorTag("CommitUnknown", () => rung))
 					}
 					case "Silent":
+						yield* rung
 						return yield* new CommitUnknown({ retry: "never", phase: "deadline" })
 				}
 			})
@@ -2680,6 +2701,7 @@ export const load = <
 			Effect.gen(function* () {
 				const call = program.calls[who.role]
 				const bound = yield* encoded(call.encode(params))
+				const rung = yield* rungOnCommit(session, program.wakes)
 				const streams = yield* Effect.forEach(program.stagingTables, (stagingTable) =>
 					encoded(stagingTable.encode(documents))
 				)
@@ -2762,11 +2784,13 @@ export const load = <
 									ended.atCommit
 								)
 						})
-					)
+					),
+					Effect.tapErrorTag("CommitUnknown", () => rung)
 				)
 				if (ran.tag === "Expected") {
 					return ran.answer
 				}
+				yield* rung
 				const outcomes = yield* decoded(() => kit.settled(documents.length, ran.rows))
 				const settled = yield* Effect.forEach(
 					Arr.zip(documents, outcomes),

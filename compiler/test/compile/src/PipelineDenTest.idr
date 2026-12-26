@@ -27,6 +27,9 @@ import Grizzle.Compile.Pipeline
 nm : (s : String) -> {auto 0 ok : isNameText s = True} -> Name
 nm s {ok} = MkName s ok
 
+pp : (s : String) -> {auto 0 ok : isProjectPath s = True} -> ProjectPath
+pp s {ok} = MkProjectPath s ok
+
 sha256 : TypeDesc
 sha256 = TypeScalar ScalarSha256
 
@@ -410,12 +413,63 @@ checkExpandContractAdjacent pg = do
     (Nothing, _) => Left ("gen3 (--contract): expected online DROP INDEX CONCURRENTLY IF EXISTS file, got:\n" ++ sql3)
     (_, Nothing) => Left ("gen3 (--contract): expected DROP FUNCTION for retired w__* " ++ mutatedName ++ ", got:\n" ++ sql3)
 
+-- Case 5: a write carries the flows its commit can make work for (Den.Wakes), and no other. `Sweeps` has one commanded
+-- root, so its request program `SweepsRequestSweep` (what a requester calls) writes the row its admission reads: it
+-- wakes `Sweeps`. The programs the flow's own drain calls (its claim, its admission) wake no flow: the drain that calls
+-- them reads what they make due. `addNote` writes a relation no work of the flow reads: it wakes none.
+denWakesDesc : SemanticDesc
+denWakesDesc =
+  let root = MkRoot (nm "Sweep") TriggerCommanded RootGiven (MkPayload []) [] emptyFinish Shared WindowAlways PreconditionNone
+      flow = MkFlow (nm "Sweeps") (nm "app") [] [] [root] [] [] []
+  in oneLayer (MkSchema
+       (nm "Jobs") noNames [] [] [] [noteRelation] [] [] [] [] [MkPolicy (nm "app") (nm "Note") PolicyAll] [] [] [addNoteProg]
+       [MkPrincipal (nm "app") [] [] [nm "addNote"] [] [] [nm "Sweep"] [] []]
+       [MkLoginRole (nm "worker") (MkNonEmpty (nm "app") []) pos10 pos1000]
+       [] [] [] [flow] [])
+
+denWakesEmit : EmitMap
+denWakesEmit =
+  let mo = pp "jobs.schema.ts" in
+  MkEmitMap [ MkExport DeclFlow Refl (nm "Sweeps") mo (nm "Sweeps")
+            , MkExport DeclUpdateProgram Refl (nm "addNote") mo (nm "addNote")
+            , MkExport DeclLoginRole Refl (nm "worker") mo (nm "worker") ]
+
+checkWakes : (0 pg : Pg19Assumed) -> Either String ()
+checkWakes pg = do
+  ans <- runReq pg (envelopeOf (JObject
+    [ ("installations", JArray
+        [ JObject
+            [ ("history", JObject [("kind", JString "fresh")])
+            , ("input", encodeInputJson (unspanned denWakesDesc denWakesEmit))
+            , ("installer", JString "managedAdministrator")
+            , ("planAdvice", JString "off") ] ])
+    , ("kind", JString "generate") ]))
+  js <- case ans of
+    AnswerGenerated out => case lookupMap (pp "jobs.schema.ts") out.modules of
+      Found m => Right m.js
+      Missing => Left "wakes: generate answered no jobs.schema.ts"
+    AnswerIce ice => Left ("wakes: unexpected ICE: " ++ renderDoc (iceDoc ice))
+    AnswerRefused rs => Left ("wakes: unexpected refusals: " ++ show (map refusalKey (neToList rs)))
+    _ => Left "wakes: unexpected answer"
+  traverse_ (holds js)
+    [ ("SweepsRequestSweep", "wakes: [\"Sweeps\"] });")
+    , ("SweepsAdmitRoots", "wakes: [] });")
+    , ("SweepsClaimAttempt", "wakes: [] });")
+    , ("addNote", "wakes: [] });") ]
+  where
+    holds : String -> (String, String) -> Either String ()
+    holds js (program, wakes) = case filter (isPrefixOf ("export const " ++ program ++ " = ")) (lines js) of
+      [line] => if isSuffixOf wakes line then Right ()
+                else Left ("wakes: " ++ program ++ " does not end `" ++ wakes ++ "`")
+      found => Left ("wakes: " ++ show (length found) ++ " exports named " ++ program)
+
 runAll : (0 pg : Pg19Assumed) -> List String
 runAll pg = concatMap one
   [ checkRefusedAtFlow pg "denQueryRefusal" "GZ0307" denQueryRefusalDesc
   , checkRefusedAtFlow pg "denUpdateRefusal" "GZ0703" denUpdateRefusalDesc
   , checkClean pg denCleanDesc
-  , checkExpandContractAdjacent pg ]
+  , checkExpandContractAdjacent pg
+  , checkWakes pg ]
   where
     one : Either String () -> List String
     one (Right ()) = []
@@ -425,7 +479,7 @@ main : IO ()
 main = do
   pg <- assumePg19
   case runAll pg of
-    [] => putStrLn "grizzle-compile-den-test: 4/4 cases passed"
+    [] => putStrLn "grizzle-compile-den-test: 5/5 cases passed"
     errs => do
       traverse_ (\e => putStrLn ("FAIL: " ++ e)) errs
       exitWith (ExitFailure 1)

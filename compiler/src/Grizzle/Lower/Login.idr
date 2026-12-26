@@ -337,7 +337,7 @@ contractDeclsOf ps logins =
   andThen (moduleRefinements ps []) (\refs =>
     let gs = concatMap (\(d, _) => case pattern d of { Pattern _ => [DLocal (guardName d) (EGuard TNever)]; NoPattern => [] }) refs in
     mapOutcome (\ds => DImport Runtime :: gs ++ ds)
-      (gatherAll (\p => andThen (exportedName (exportName p)) (\n => mapOutcome (DConst n TNever . frozen) (programValue p loginNames))) ps))
+      (gatherAll (\p => andThen (exportedName (exportName p)) (\n => mapOutcome (DConst n TNever . frozen . EObject) (programMembers p loginNames))) ps))
 
 ||| Each declared login of an installation as the module states it: its Login (mkLogin, its contract id the content
 ||| address of what it serves), each role's claims (its principal's slice: the edge sets them per call in the prologue,

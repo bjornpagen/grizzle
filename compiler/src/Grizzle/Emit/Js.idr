@@ -63,31 +63,36 @@ cardinalityExpr AtLeastOne = EString "AtLeastOne"
 
 ||| A program as a module prints it: its spec and the logins that serve it, each a login holding a role among the
 ||| program's roles, by PostgreSQL login name ascending, at least one by type. A login's calls of the program run on that
-||| login's sessions (the runtime keys a call by its principal's login, one of these).
+||| login's sessions (the runtime keys a call by its principal's login, one of these). Its `wakes` are the flows a
+||| committed call of it can make work for (Den.Wakes), by name ascending: what the runtime rings when the call commits.
 public export
 record Served (0 ev : Evidence) where
   constructor MkServed
   spec : ProgramSpec ev
   logins : List1 String
+  wakes : List Name
 
 ||| The logins of an installation that serve a program, or an ICE where none does: the checker admits no program
-||| outside every login's reach, so a program no login serves was lowered for nothing.
+||| outside every login's reach, so a program no login serves was lowered for nothing. `wakes` answers the flows a
+||| program wakes, by its path (Den.Wakes.wakesOf; none where the installation declares no flow).
 export
-servedBy : List LoginSpec -> ProgramSpec ev -> Outcome (Served ev)
-servedBy ls p =
+servedBy : List LoginSpec -> (wakes : DeclPath -> List Name) -> ProgramSpec ev -> Outcome (Served ev)
+servedBy ls wakes p =
   case sort (nub (map loginName (filter serves ls))) of
     [] => ice (WasEmpty (EmptyOf MLogin) (SubjectDecl p.programPath))
-    (x :: xs) => Done (MkServed p (x ::: xs))
+    (x :: xs) => Done (MkServed p (x ::: xs) (wakes p.programPath))
   where
     serves : LoginSpec -> Bool
     serves l = any (\r => elem r (roleNames p)) (mapKeys (loginRoles l))
 
-||| A program's value: its case's members in the contract's order (docs/generated-module.md "The five cases"). Its
+||| A program's members: its case's in the contract's order (docs/generated-module.md "The five cases"). Its
 ||| roles are a map, each once, and a write's or load's calls are that map's values, one per role by type; its
-||| `logins` the logins that serve it.
+||| `logins` the logins that serve it. These are the database's facts alone, what its login's contract holds
+||| (Lower.Login.contractDeclsOf): what the runtime rings (a served program's `wakes`, programDecl) is no member here,
+||| so a flow declared or changed moves no contract.
 export
-programValue : (ProgramSpec ev) -> List1 String -> Outcome TsExpr
-programValue p logins = valueOf (shape p)
+programMembers : (ProgramSpec ev) -> List1 String -> Outcome (List (PropKey, TsExpr))
+programMembers p logins = valueOf (shape p)
   where
     m : Bits64
     m = maxInputBytes p
@@ -285,41 +290,56 @@ programValue p logins = valueOf (shape p)
       (b.bodyKey, ERun KitBody [local PLevels, EString (keyText b.bodyKey), readDecoder b.cardinality b.output b.children])
 
     ||| The value of a program of each case (each per-role case carries its own map of role calls).
-    valueOf : CaseSpec ev (length (input p)) -> Outcome TsExpr
+    valueOf : CaseSpec ev (length (input p)) -> Outcome (List (PropKey, TsExpr))
     valueOf (ReadCase card ps kids _) =
-      Done (EObject (common (EString "Read") ++
+      Done (common (EString "Read") ++
         [ ("prepared", prepared m ms ps), ("gate", gateValue p.gate), ("cardinality", cardinalityExpr card), ("children", children kids)
-        , ("decode", readDecoder card out (shapesOf kids)) ]))
+        , ("decode", readDecoder card out (shapesOf kids)) ])
     valueOf (RoleReadCase card calls) =
-      Done (EObject (common (EString "RoleRead") ++
-        [("calls", byRole calls), ("gate", gateValue p.gate), ("cardinality", cardinalityExpr card), ("decode", EArrow [param PLevel] (levelDecoder card out (local PLevel)))]))
+      Done (common (EString "RoleRead") ++
+        [("calls", byRole calls), ("gate", gateValue p.gate), ("cardinality", cardinalityExpr card), ("decode", EArrow [param PLevel] (levelDecoder card out (local PLevel)))])
     valueOf (PageCase form kids _) =
-      Done (EObject (common (EString "Page") ++ [("form", pageForm form), ("gate", gateValue p.gate), ("children", children kids), ("decode", pageDecoder src out (shapesOf kids))]))
+      Done (common (EString "Page") ++ [("form", pageForm form), ("gate", gateValue p.gate), ("children", children kids), ("decode", pageDecoder src out (shapesOf kids))])
     valueOf (WriteCase refusals backs fp arms calls) =
-      Done (EObject (common (EString "Write") ++
+      Done (common (EString "Write") ++
           [ ("calls", byRole calls), ("outcome", writeOutcome arms backs)
           , ("expected", EArray (map expectedArm arms))
-          , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ]))
+          , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ])
     valueOf (LoadCase copies refusals fp arms calls) =
       mapOutcome
-        (\tables => EObject (common (EString "Load") ++
+        (\tables => common (EString "Load") ++
            [ ("stagingTables", EArray tables), ("calls", byRole calls)
            , ("expected", EArray (map expectedArm arms))
-           , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ]))
+           , ("refusals", EArray (map refusal refusals)), ("footprint", footprint fp) ])
         (gatherAll copyTable (forget copies))
     valueOf (SnapshotCase bodies _) =
-      Done (EObject (common (EString "Snapshot") ++
+      Done (common (EString "Snapshot") ++
         [ ("bodies", EArray (map snapshotBody (forget bodies)))
-        , ("decode", EArrow [param PLevels] (EObject (map (decodeBodyShape . bodyShape) (forget bodies)))) ]))
+        , ("decode", EArrow [param PLevels] (EObject (map (decodeBodyShape . bodyShape) (forget bodies)))) ])
     valueOf (RoleSnapshotCase shapes calls) =
-      Done (EObject (common (EString "RoleSnapshot") ++
+      Done (common (EString "RoleSnapshot") ++
         [ ("calls", EObject (map (\(r, bs) => (propKey r.userNameText, EArray (map snapshotBody (forget bs)))) (mapToList calls)))
-        , ("decode", EArrow [param PLevels] (EObject (map decodeBodyShape (forget shapes)))) ]))
+        , ("decode", EArrow [param PLevels] (EObject (map decodeBodyShape (forget shapes)))) ])
+
+-- A write's or load's `wakes` member, after its contract's members; a read commits nothing and has none.
+wakesMember : Served ev -> List (PropKey, TsExpr)
+wakesMember s = case shape s.spec of
+  WriteCase _ _ _ _ _ => [wakes]
+  LoadCase _ _ _ _ _ => [wakes]
+  ReadCase _ _ _ _ => []
+  RoleReadCase _ _ => []
+  PageCase _ _ _ => []
+  SnapshotCase _ _ => []
+  RoleSnapshotCase _ _ => []
+  where
+    wakes : (PropKey, TsExpr)
+    wakes = ("wakes", EArray (map (\n => EString n.text) s.wakes))
 
 export
 programDecl : Served ev -> Outcome TsDecl
 programDecl s =
-  andThen (exportedName (exportName s.spec)) (\n => mapOutcome (DConst n (programType s.spec s.logins) . frozen) (programValue s.spec s.logins))
+  andThen (exportedName (exportName s.spec)) (\n =>
+    mapOutcome (\ms => DConst n (programType s.spec s.logins) (frozen (EObject (ms ++ wakesMember s)))) (programMembers s.spec s.logins))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Logins and roles

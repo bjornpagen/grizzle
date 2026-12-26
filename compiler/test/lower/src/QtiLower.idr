@@ -185,7 +185,7 @@ filesOf pg c i = case (checkInstallation pg) Fresh authorsOnly i of
     Done lp =>
       let eps = loweredEndpoints lp
           moduleO = andThen (moduleTypes (loweredPrograms lp) (loweredLogins lp)) (\types =>
-                    andThen (moduleValues (servedBy (loweredLogins lp)) (loweredPrograms lp) (loweredLogins lp)) (\values =>
+                    andThen (moduleValues (servedBy (loweredLogins lp) (\_ => [])) (loweredPrograms lp) (loweredLogins lp)) (\values =>
                     andThen (mapOutcome concat (gatherAll (\e => endpointsOf e.spec e.http e.mcp) eps)) (\endpoints =>
                       mergeDecls [types, values, endpoints])))
           docsO = mapOutcome concat (gatherAll documents eps) in

@@ -283,7 +283,7 @@ files =
   andThen programs (\ps =>
   andThen web (\w =>
   andThen (moduleTypes ps [w]) (\types =>
-    andThen (moduleValues (servedBy [w]) ps [w]) (\values =>
+    andThen (moduleValues (servedBy [w] (\_ => [])) ps [w]) (\values =>
       andThen (mergeDecls [types, values]) (\decls =>
       andThen (author "Shop") (\root =>
         let admin = adminText root 0 (spell (InternalsSchema root) ::: [spell (UserSchema root)]) [BtreeGist] 0
@@ -320,10 +320,10 @@ servedCases : List String
 servedCases =
   case (programs, web) of
     (Done (p :: _), Done w) =>
-      (case servedBy [w] p of
+      (case servedBy [w] (\_ => []) p of
          Done s => if forget s.logins == [loginName w] then [] else ["one login: logins " ++ show (forget s.logins)]
          _ => ["one login: refused"])
-      ++ (case servedBy [] p of
+      ++ (case servedBy [] (\_ => []) p of
             Internal _ => []
             _ => ["no login: not an ICE"])
     _ => ["the boundary programs or login did not lower"]

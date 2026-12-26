@@ -879,7 +879,8 @@ export const authorizeWritePreservesExpectedConflictArmTagOnMcp = property.exhau
 						}
 					],
 					refusals: [],
-					footprint: { fixed: 2, perRow: [] }
+					footprint: { fixed: 2, perRow: [] },
+					wakes: []
 				}
 				const outputEncoder = (o: Outcome): Json =>
 					R.json.sumOf(o, {

@@ -3,6 +3,10 @@
  * deduplication, consumer dispatch onto `den.Serves`, and the unified `DenQueue` service that lets callers ring wakes
  * independently of whether the deployment delivers them through Vercel Queues (`den-queue.ts`), Cloudflare Queues
  * (`den-cloudflare-queue.ts`), or in-process (`den.inProcess`).
+ *
+ * Who rings: the runtime, when a write or load whose program `wakes` a flow commits (`ringOf`, run.ts), so a flow runs
+ * when its work arrives; and the host's cron, each minute, for every flow (the census: schedules, work due by time, and
+ * any wake a queue lost). An application rings nothing by hand.
  */
 
 import {
@@ -13,7 +17,7 @@ import {
 	readJson,
 	writeJson
 } from "@bjornpagen/grizzle-text/json"
-import { Array as Arr, Context, Effect, Layer, Record as Rec, Result } from "effect"
+import { Array as Arr, Context, Effect, Layer, Option, Record as Rec, Result } from "effect"
 import type * as den from "#run/den.ts"
 
 /** A wake to send onto a queue, delivered after `delaySeconds` (zero or negative delivers at once). */
@@ -51,6 +55,34 @@ export class DenQueue extends Context.Service<DenQueue, WakeQueue>()(
 /** Rings `wakes` on the deployment's `DenQueue` service. */
 export const ring = (wakes: ReadonlyArray<WakeRequest>): Effect.Effect<void, never, DenQueue> =>
 	Effect.flatMap(DenQueue, (queue) => queue.ring(wakes))
+
+/**
+ * The ring of a committed write's flows (its program's `wakes`, compiler-derived), for the runtime to run after the
+ * commit: each flow rung once, at the UTC minute of the ring by the caller's clock, on the `DenQueue` of the caller's
+ * context; both are taken here, so the ring runs wherever the host runs background work. None where the program wakes
+ * no flow, and none where the caller's context holds no `DenQueue` (a script, a test, a deployment that runs no flow):
+ * the cron census then wakes its flows, as it does for every wake a queue loses.
+ */
+export const ringOf = (
+	flows: ReadonlyArray<string>
+): Effect.Effect<Option.Option<Effect.Effect<void>>> =>
+	Arr.isReadonlyArrayNonEmpty(flows)
+		? Effect.clockWith((clock) =>
+				Effect.map(
+					Effect.serviceOption(DenQueue),
+					Option.map((queue) =>
+						Effect.flatMap(clock.currentTimeMillis, (now) =>
+							queue.ring(
+								Arr.map(flows, (flow) => ({
+									wake: { flow, minuteMillis: now - (now % 60_000) },
+									delaySeconds: 0
+								}))
+							)
+						)
+					)
+				)
+			)
+		: Effect.succeedNone
 
 /** Normalizes negative zero to positive zero so canonical keys and JSON text stay deterministic. */
 const canonicalMillis = (minuteMillis: number): number => (minuteMillis === 0 ? 0 : minuteMillis)

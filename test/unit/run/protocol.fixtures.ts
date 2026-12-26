@@ -1,6 +1,7 @@
 import {
 	CopyDb,
 	Deadline,
+	DenQueue,
 	json,
 	load,
 	QueryDb,
@@ -18,6 +19,7 @@ import type {
 	Role,
 	Statement,
 	ViolatingRows,
+	WakeRequest,
 	Write,
 	WriteError
 } from "@bjornpagen/grizzle-run"
@@ -39,6 +41,7 @@ import {
 	String as Str
 } from "effect"
 import { TestClock } from "effect/testing"
+import { backgroundOf } from "#run/lessor.ts"
 import { type BackendKey, failureOf, type StatementOutcome } from "#run/pg.ts"
 import type { Lease, Session } from "#run/session.ts"
 
@@ -162,6 +165,7 @@ const align: Write<{ readonly item: string }, string, AlignKeys, "web", "author"
 	outcome: (rows) => rows[0]?.[0] ?? "",
 	expected: alignExpected,
 	footprint: { fixed: 4, perRow: [] },
+	wakes: [],
 	refusals: [
 		{
 			sqlstate: "23505",
@@ -1071,6 +1075,7 @@ const alignLoad: Load<
 	},
 	expected: align.expected,
 	footprint: align.footprint,
+	wakes: [],
 	refusals: align.refusals
 }
 
@@ -1233,4 +1238,126 @@ export const runColdCall = (
 			probeStatements,
 			events
 		}
+	}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped)
+
+/** A waking case: the call, how it ends, whether its program wakes flows, and the caller's `DenQueue`. */
+export interface WakingCase {
+	readonly call: "write" | "load"
+	readonly ending: "committed" | "expected conflict" | "refused" | "commit unknown"
+	readonly wakes: "two flows" | "none"
+	readonly queue: "provided" | "absent" | "dies"
+}
+
+export const wakingCalls = ["write", "load"] as const
+export const wakingEndings = [
+	"committed",
+	"expected conflict",
+	"refused",
+	"commit unknown"
+] as const
+export const wakingWakes = ["two flows", "none"] as const
+export const wakingQueues = ["provided", "absent", "dies"] as const
+
+/** The flows the waking programs name, as the compiler orders them. */
+export const wakingFlows = ["Grading", "Intake"] as const
+
+/** The moment a waking case's call is made at, and the UTC minute it falls in. */
+const wakingAtMillis = 125_000
+export const wakingMinuteMillis = 120_000
+
+const serverError = (code: string, constraint: string): Reply => ({
+	tag: "Server",
+	code,
+	schema: "",
+	dataType: "",
+	constraint,
+	detail: "",
+	fatal: false
+})
+
+/** The fake server of a waking case: the call's own statement or its COMMIT answered as the ending says. */
+const wakingScript =
+	(ending: WakingCase["ending"]) =>
+	(sent: Sent): Reply => {
+		const own = sent.name === "s_align" || sent.name === "s_align_load"
+		if (own && ending === "expected conflict") {
+			return serverError("23505", "alignment_turn")
+		}
+		if (own && ending === "refused") {
+			return serverError("23503", "alignment_item_fkey")
+		}
+		if (sent.name === "s_align_load") {
+			return {
+				tag: "Ok",
+				command: "SELECT",
+				rows: [["2", "0", "23503", "", "", "alignment_item_fkey", ""]]
+			}
+		}
+		if (sent.name === "" && sent.text === "COMMIT" && ending === "commit unknown") {
+			return { tag: "Silent" }
+		}
+		return ordinary(sent)
+	}
+
+/**
+ * Runs a waking case: the write or the load, its program's `wakes` as the case says, at `wakingAtMillis` on a test
+ * clock, on a session whose background work is the runtime's own (`backgroundOf` on a freezable host, every task awaited
+ * before the run answers), under the case's `DenQueue`. Answers the call's outcome, every statement its session was
+ * sent, and every ring the queue was handed.
+ */
+export const runWaking = (
+	c: WakingCase
+): Effect.Effect<{
+	readonly outcome: Outcome
+	readonly sent: ReadonlyArray<Sent>
+	readonly rings: ReadonlyArray<ReadonlyArray<WakeRequest>>
+}> =>
+	Effect.gen(function* () {
+		const record: Trace = { sent: [], silences: [], releases: [], cancels: [], background: [] }
+		const tasks: Array<Promise<unknown>> = []
+		const rings: Array<ReadonlyArray<WakeRequest>> = []
+		const base = scripted(wakingScript(c.ending), record)
+		const session: Session = {
+			...base,
+			transport: {
+				...base.transport,
+				background: backgroundOf({ tag: "Freezable", waitUntil: (task) => void tasks.push(task) })
+			}
+		}
+		const who = principal(author, { sub: "user_1" })
+		const wakes = c.wakes === "two flows" ? wakingFlows : []
+		const called: Effect.Effect<unknown, WriteError<AlignKeys>, Deadline> = c.call === "write"
+			? write({ ...align, wakes }, { item: "i_1" }, who).pipe(
+					Effect.provideService(QueryDb.of("web"), session)
+				)
+			: load(
+					{ ...alignLoad, wakes },
+					{ batch: "b_1" },
+					[{ item: "i_1" }, { item: "i_2" }],
+					who
+				).pipe(Effect.provideService(CopyDb.of("web"), session))
+		const queued =
+			c.queue === "absent"
+				? called
+				: called.pipe(
+						Effect.provideService(DenQueue, {
+							ring: (rung) =>
+								c.queue === "dies"
+									? Effect.die("the queue is down")
+									: Effect.sync(() => void rings.push(rung))
+						})
+					)
+		yield* TestClock.adjust(Duration.millis(wakingAtMillis))
+		const fiber = yield* queued.pipe(
+			Deadline.within(Duration.millis(deadlineMillis)),
+			Effect.forkChild
+		)
+		while (fiber.pollUnsafe() === undefined) {
+			yield* record.silences.length > 0
+				? TestClock.adjust(Duration.millis(deadlineMillis))
+				: Effect.yieldNow
+		}
+		const exit = yield* Fiber.await(fiber)
+		yield* Effect.forEach(tasks, (task) => Effect.promise(() => task))
+		return { outcome: outcomeOfExit(exit), sent: record.sent, rings }
 	}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped)

@@ -684,9 +684,11 @@ export type Serves<F extends string, A, E, R> = {
 
 /**
  * The in-process wake, for tests and scripts: every wake rung is delivered, in order, to
- * its own flow's serve, until none is left. A host instead rings its queue (`den-queue.ts` on Vercel Queues,
- * `den-cloudflare-queue.ts` on Cloudflare Queues) and its consumer delivers each wake the same way on whichever
- * instance consumes it.
+ * its own flow's serve, until none is left. A host's wakes instead go to its queue (`den-queue.ts` on Vercel Queues,
+ * `den-cloudflare-queue.ts` on Cloudflare Queues) and its consumer delivers each the same way on whichever
+ * instance consumes it. Who rings: the runtime, for each flow a committed write's program wakes (run.ts `write` and
+ * `load`, den-wake.ts `ringOf`); the host's cron, each flow every minute, the census of what no write announces
+ * (work due by time, a writer outside the runtime, a wake a queue lost). No application rings a flow after a write.
  */
 export const inProcess = <F extends string, A, E, R>(serves: Serves<F, A, E, R>) => {
 	const rung: Array<Wake<F>> = []

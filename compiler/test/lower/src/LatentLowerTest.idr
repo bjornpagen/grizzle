@@ -170,7 +170,7 @@ checkLatent2EndToEnd pg = case decodeInputBytes (bytesFromUtf8 latent2SingleDesc
     Done ci => case lower BootstrapSuperuser AdviceOn ci noBundleImports of
       Done lp =>
         let ddl = unlines (installationDdl (loweredObjects lp)) in
-        case moduleValues (servedBy (loweredLogins lp)) (loweredPrograms lp) (loweredLogins lp) of
+        case moduleValues (servedBy (loweredLogins lp) (\_ => [])) (loweredPrograms lp) (loweredLogins lp) of
           Done _ =>
             okIf (isInfixOf "AS \"owned\"" ddl && isInfixOf "__r.\"owned\"" ddl)
               "emitted write function missing mark read-back projection/append"
@@ -195,7 +195,7 @@ checkLatent8CopyScalarControl = case copyScalar (ScalarOf WInt8) (local PElem) (
   Done _ => Right ()
   other => Left ("expected Done for WInt8 copyScalar, got " ++ failOf other)
 
--- Direct Emit.Js.programValue tests for Vector inside a Sum arm: staged as TyArray (TyBuiltin TText) emits
+-- Direct Emit.Js.programMembers tests for Vector inside a Sum arm: staged as TyArray (TyBuiltin TText) emits
 -- armField(..., 25, (a, c) => c.vectorNonZeroText(...)); a mismatched TyArray (TyVector 3) stage column fails closed.
 jsVectorSumArmSpec : SqlType -> Wire -> ProgramSpec NoBodies
 jsVectorSumArmSpec stagedElemTy armWire =
@@ -223,16 +223,16 @@ jsVectorSumArmSpec stagedElemTy armWire =
 
 checkJsVectorSumArmTextStaged : Wire -> Either String ()
 checkJsVectorSumArmTextStaged armWire =
-  case programValue (jsVectorSumArmSpec (TyBuiltin TText) armWire) ("app" ::: []) of
-    Done expr =>
-      let js = printTs Js (MkTsModule [DConst (case tsName "loadItems" of { ValidTsName n => n; InvalidTsName => param PInput }) TString expr]) in
+  case programMembers (jsVectorSumArmSpec (TyBuiltin TText) armWire) ("app" ::: []) of
+    Done members =>
+      let js = printTs Js (MkTsModule [DConst (case tsName "loadItems" of { ValidTsName n => n; InvalidTsName => param PInput }) TString (EObject members)]) in
       okIf (isInfixOf "armField(e.payload, \"vec\", 25, (a, c) => c.vectorNonZeroText(a.v, 3, q.concat([\"payload\", \"v\"])))" js)
         ("expected text[] armField with vectorNonZeroText in JS, got: " ++ js)
     other => Left ("expected Done for text[]-staged vector sum arm, got " ++ failOf other)
 
 checkJsVectorSumArmMismatchedStage : Wire -> Either String ()
 checkJsVectorSumArmMismatchedStage armWire =
-  case programValue (jsVectorSumArmSpec (TyVector 3) armWire) ("app" ::: []) of
+  case programMembers (jsVectorSumArmSpec (TyVector 3) armWire) ("app" ::: []) of
     Internal (MkIce InEmitJs (LengthsDiffer PairCopyColumns WholeInstallation)) => Right ()
     other => Left ("expected LengthsDiffer PairCopyColumns on mismatched TyArray (TyVector 3) stage, got " ++ failOf other)
 
@@ -269,7 +269,7 @@ checkEndToEndOk pg json = case decodeInputBytes (bytesFromUtf8 json) of
   NotDecoded u => Left ("decode error: " ++ u.message)
   Decoded inp => case checkInstallation pg Fresh authorsOnly inp of
     Done ci => case lower BootstrapSuperuser AdviceOn ci noBundleImports of
-      Done lp => case moduleValues (servedBy (loweredLogins lp)) (loweredPrograms lp) (loweredLogins lp) of
+      Done lp => case moduleValues (servedBy (loweredLogins lp) (\_ => [])) (loweredPrograms lp) (loweredLogins lp) of
         Done _ => Right ()
         other => Left ("moduleValues failed: " ++ failOf other)
       other => Left ("lower failed: " ++ failOf other)
@@ -281,7 +281,7 @@ checkTopVectorLowersBinaryCopy pg = case decodeInputBytes (bytesFromUtf8 (loadSc
   NotDecoded u => Left ("decode error: " ++ u.message)
   Decoded inp => case checkInstallation pg Fresh authorsOnly inp of
     Done ci => case lower BootstrapSuperuser AdviceOn ci noBundleImports of
-      Done lp => case moduleValues (servedBy (loweredLogins lp)) (loweredPrograms lp) (loweredLogins lp) of
+      Done lp => case moduleValues (servedBy (loweredLogins lp) (\_ => [])) (loweredPrograms lp) (loweredLogins lp) of
         Done decls =>
           let js = printTs Js (MkTsModule decls) in
           okIf (isInfixOf "vectorNonZero" js && isInfixOf "FORMAT binary" js)
@@ -298,7 +298,7 @@ checkSumVectorLowersBinaryCopy pg json = case decodeInputBytes (bytesFromUtf8 js
     Done ci => case lower BootstrapSuperuser AdviceOn ci noBundleImports of
       Done lp =>
         let ddl = unlines (installationDdl (loweredObjects lp)) in
-        case moduleValues (servedBy (loweredLogins lp)) (loweredPrograms lp) (loweredLogins lp) of
+        case moduleValues (servedBy (loweredLogins lp) (\_ => [])) (loweredPrograms lp) (loweredLogins lp) of
           Done decls =>
             let js = printTs Js (MkTsModule decls) in
             if not (isInfixOf "c__1 text[]" ddl)
@@ -371,7 +371,7 @@ checkWideCallBundled pg advice = case decodeInputBytes (bytesFromUtf8 (wideWrite
     Done ci => case lower BootstrapSuperuser advice ci noBundleImports of
       Done lp =>
         let ddl = unlines (installationDdl (loweredObjects lp)) in
-        case moduleValues (servedBy (loweredLogins lp)) (loweredPrograms lp) (loweredLogins lp) of
+        case moduleValues (servedBy (loweredLogins lp) (\_ => [])) (loweredPrograms lp) (loweredLogins lp) of
           Done decls =>
             let js = printTs Js (MkTsModule decls) in
             if not (isInfixOf "(p__0 \"__grizzle__Wide\".t__" ddl)
@@ -396,7 +396,7 @@ checkWideCallBoundaryDirect pg = case decodeInputBytes (bytesFromUtf8 (wideWrite
     Done ci => case lower BootstrapSuperuser AdviceOff ci noBundleImports of
       Done lp =>
         let ddl = unlines (installationDdl (loweredObjects lp)) in
-        case moduleValues (servedBy (loweredLogins lp)) (loweredPrograms lp) (loweredLogins lp) of
+        case moduleValues (servedBy (loweredLogins lp) (\_ => [])) (loweredPrograms lp) (loweredLogins lp) of
           Done decls =>
             let js = printTs Js (MkTsModule decls) in
             if isInfixOf "IF NOT ($1 IS NOT NULL) THEN" ddl
@@ -417,7 +417,7 @@ checkWideLoadBundled pg = case decodeInputBytes (bytesFromUtf8 (wideWriteDesc "l
     Done ci => case lower BootstrapSuperuser AdviceOff ci noBundleImports of
       Done lp =>
         let ddl = unlines (installationDdl (loweredObjects lp)) in
-        case moduleValues (servedBy (loweredLogins lp)) (loweredPrograms lp) (loweredLogins lp) of
+        case moduleValues (servedBy (loweredLogins lp) (\_ => [])) (loweredPrograms lp) (loweredLogins lp) of
           Done _ =>
             if not (isInfixOf "(p__0 \"__grizzle__Wide\".t__" ddl)
               then Left "expected bundled write function under LoadMode (>100 params)"
@@ -515,10 +515,10 @@ main = do
         , ("LATENT-8 copyScalar DomainOf(WInet) refuses cleanly", checkLatent8CopyScalar (DomainOf dom (ScalarOf WInet)) SpellInet "ip")
         , ("LATENT-8 copyEncoder sum arm WCidr refuses cleanly", checkLatent8CopyEncoderSumArm)
         , ("LATENT-8 copyScalar control WInt8 succeeds", checkLatent8CopyScalarControl)
-        , ("LATENT-8 Emit.Js programValue sum arm Vector wire text[] succeeds", checkJsVectorSumArmTextStaged (Vector 3 Refl NonZeroVector))
-        , ("LATENT-8 Emit.Js programValue sum arm Domain(Vector) wire text[] succeeds", checkJsVectorSumArmTextStaged (Domain vecDom (Vector 3 Refl NonZeroVector)))
-        , ("LATENT-8 Emit.Js programValue sum arm mismatched TyVector stage fails closed", checkJsVectorSumArmMismatchedStage (Vector 3 Refl NonZeroVector))
-        , ("LATENT-8 Emit.Js programValue sum arm non-vector with TyVector stage fails closed", checkJsVectorSumArmMismatchedStage (Scalar WFloat4))
+        , ("LATENT-8 Emit.Js programMembers sum arm Vector wire text[] succeeds", checkJsVectorSumArmTextStaged (Vector 3 Refl NonZeroVector))
+        , ("LATENT-8 Emit.Js programMembers sum arm Domain(Vector) wire text[] succeeds", checkJsVectorSumArmTextStaged (Domain vecDom (Vector 3 Refl NonZeroVector)))
+        , ("LATENT-8 Emit.Js programMembers sum arm mismatched TyVector stage fails closed", checkJsVectorSumArmMismatchedStage (Vector 3 Refl NonZeroVector))
+        , ("LATENT-8 Emit.Js programMembers sum arm non-vector with TyVector stage fails closed", checkJsVectorSumArmMismatchedStage (Scalar WFloat4))
         , ("LATENT-8 end-to-end LoadMode inet refuses cleanly", checkEndToEndRefused pg SpellInet "ip" (loadScalarDesc "load" "ip" "{\"kind\":\"inet\"}"))
         , ("LATENT-8 end-to-end LoadMode cidr refuses cleanly", checkEndToEndRefused pg SpellCidr "net" (loadScalarDesc "load" "net" "{\"kind\":\"cidr\"}"))
         , ("LATENT-8 end-to-end LoadMode money param refuses cleanly", checkEndToEndRefused pg SpellMoney "price" (loadParamOnlyDesc "price" "{\"kind\":\"money\"}"))

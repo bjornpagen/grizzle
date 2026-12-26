@@ -270,6 +270,7 @@ modules = Grizzle.Base.Ascii
         , Den.Lower.Standing
         , Den.Lower.Manifest
         , Den.Lower.Programs
+        , Den.Wakes
         , Den.Emit
 -- layer compile
         , Grizzle.Compile.Cli

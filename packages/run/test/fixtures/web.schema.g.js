@@ -405,7 +405,8 @@ export const align = Object.freeze({
 			}),
 			keyJson: keyJsonOf("item")
 		})
-	])
+	]),
+	wakes: Object.freeze([])
 })
 
 /** Every item's id and title, a keyset page at a time. */
@@ -515,5 +516,6 @@ export const loadItems = Object.freeze({
 			}),
 			keyJson: keyJsonOf("id")
 		})
-	])
+	]),
+	wakes: Object.freeze([])
 })

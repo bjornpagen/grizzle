@@ -422,6 +422,12 @@ export interface Write<I, O, Ks extends RefusalKeys, L extends string, R extends
 	readonly expected: ReadonlyArray<ExpectedArm<O>>
 	readonly refusals: ReadonlyArray<RefusalOf<I, Ks>>
 	readonly footprint: LockFootprint<I>
+	/**
+	 * The flows a committed call can make work for, by name ascending, as the compiler read them off the program's
+	 * changes and each flow's work reads (Den.Wakes): the runtime rings each on the deployment's `DenQueue` when the
+	 * call's transaction commits (den-wake.ts `ringOf`). No caller rings them by hand.
+	 */
+	readonly wakes: ReadonlyArray<string>
 }
 
 /** An HTTP 4xx refusal status for an expected schema constraint. */
@@ -493,6 +499,8 @@ export interface Load<S, D, A, Ks extends RefusalKeys, L extends string, R exten
 	 */
 	readonly refusals: ReadonlyArray<RefusalOf<S & D, Ks>>
 	readonly footprint: LockFootprint<D>
+	/** The flows a committed load can make work for, as a write's `wakes`. */
+	readonly wakes: ReadonlyArray<string>
 }
 
 /**

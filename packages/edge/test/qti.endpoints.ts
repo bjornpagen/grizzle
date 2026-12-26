@@ -89,6 +89,7 @@ export const insertItem: R.Write<Item, { readonly inserted: Item }, ItemKeys, "w
 	outcome: () => ({ inserted: { id: "", title: "" } }),
 	expected: [],
 	footprint: { fixed: 3, perRow: [] },
+	wakes: [],
 	refusals: [],
 	patterns: []
 }

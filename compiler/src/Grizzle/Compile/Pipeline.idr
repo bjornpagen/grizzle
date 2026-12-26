@@ -83,6 +83,7 @@ import Grizzle.Compile.Answer
 import Grizzle.Desc.History
 import Den.Lower.Programs
 import Den.Lower.Manifest
+import Den.Wakes
 import Den.Emit
 
 %default total
@@ -154,9 +155,10 @@ modulesByProgram es =
 
 -- The generated pair of every schema module the EmitMap names, each holding the lowered programs it exports (Emit.Dts's
 -- types and Emit.Js's values, merged and printed); a module that exports no program has the empty pair. Logins are
--- lowered by N-EMIT next, and until then refused at their declarations (notComputed).
-modulesOf : List Export -> List FlowManifest -> Lowered -> Outcome (TotalMap ProjectPath ModulePair)
-modulesOf es den lw =
+-- lowered by N-EMIT next, and until then refused at their declarations (notComputed). `wakes` answers the flows each
+-- program wakes (Den.Wakes.wakesOf), what its value's `wakes` member holds.
+modulesOf : List Export -> List FlowManifest -> (wakes : DeclPath -> List Name) -> Lowered -> Outcome (TotalMap ProjectPath ModulePair)
+modulesOf es den wakes lw =
   let empty : TotalMap ProjectPath (List (ProgramSpec ev), List LoginSpec)
       empty = foldl (\m, e => insertWithMap (\_, old => old) e.modulePath ([], []) m) emptyMap es
       withPrograms = foldl (\m, p => case exportModule p.programPath.declKind p.programPath.declName.name.userNameText byKey of
@@ -179,7 +181,7 @@ modulesOf es den lw =
     byKey = foldl withFlow (modulesByProgram es) den
     -- The manifests of the flows a module exports, each named by the flow's export (Den.Emit).
     manifestsIn : ProjectPath -> List (ProgramSpec ev) -> Outcome (List TsDecl)
-    manifestsIn mo ps = andThen (gatherAll (servedBy lw.logins) ps) $ \ss => mapOutcome concat $ gatherAll (\(e, fm) => manifestDecl ss e.exportName fm)
+    manifestsIn mo ps = andThen (gatherAll (servedBy lw.logins wakes) ps) $ \ss => mapOutcome concat $ gatherAll (\(e, fm) => manifestDecl ss e.exportName fm)
       (concatMap (\fm => case flowExport fm of { Found e => if e.modulePath == mo then [(e, fm)] else []; Missing => [] }) den)
     -- A module's logins' endpoints exports (Emit.Mcp), each login's beside its value, importing any program defined in
     -- another generated module by its relative ESM specifier.
@@ -193,7 +195,7 @@ modulesOf es den lw =
     -- side by side, each refusal of any answered.
     pair : (ProjectPath, (List (ProgramSpec ev), List LoginSpec)) -> Outcome (ProjectPath, ModulePair)
     pair (mo, (ps, ls)) =
-      andThen (both (moduleTypes ps ls) (both (moduleValues (servedBy lw.logins) ps ls) (manifestsIn mo ps))) $ \(types, (values, flows)) =>
+      andThen (both (moduleTypes ps ls) (both (moduleValues (servedBy lw.logins wakes) ps ls) (manifestsIn mo ps))) $ \(types, (values, flows)) =>
         let taken = boundNames (types ++ values ++ flows) in
         andThen (endpointsIn mo taken ls) $ \eps =>
           mapOutcome (\ds => let m = MkTsModule ds in (mo, MkModulePair (printTs Js m) (printTs Dts m))) (mergeDecls [types, values, eps, flows])
@@ -396,9 +398,9 @@ generatedOf b ks (MkChecked i hist c den origin) =
   let root = schemaRoot (envOf (installationSchema c))
       idxHist = indexHistoryOf False hist in
   -- every refusal of a node den added (a lowering's, an emitter's) stands at its flow, as a check's does
-  fromOrigin origin (andThen (loweredOfWith idxHist i.installer i.advice ks c) (\(pub, lw) =>
+  fromOrigin origin (andThen (both (loweredOfWith idxHist i.installer i.advice ks c) (wakesOf (installationLogical c) den)) (\((pub, lw), wakes) =>
   mapOutcome (\(ms, (admin, (docs, ()))) => (pub, MkEmitted root ms admin docs (pinsOf c)))
-    (both (modulesOf i.input.emit.exports den lw)
+    (both (modulesOf i.input.emit.exports den wakes lw)
           (both (mapOutcome (\(n, own) => adminText root n own lw.extensions lw.migrationLocks) (both (positionOf b root) (fenceOf b root))) (both (documentsOf root lw) (exportsComputed c lw))))))
 
 -- A draft's answer: its folder's files by name and the snapshot after it. Its interface record is none: what an
