@@ -539,7 +539,7 @@ checksWith pg catE rpE catB rpB =
           hasStopsWhileTouching fs)
 
       gateDropCkCheck =
-        let fs = planFailures {ev = Ev} [] [] (planTransactions [DropConstraint itemTbl itemCheckName, CheckLaw existingLaw]) in
+        let fs = planFailures {ev = Ev} [] [] (planTransactions [DropConstraint itemTbl itemCheckName [], CheckLaw existingLaw]) in
         ("9c. Direct Gate still refuses DropConstraint + CheckLaw on existing table in one TX (StopsTrafficWhileTouchingRows)",
           hasStopsWhileTouching fs)
 

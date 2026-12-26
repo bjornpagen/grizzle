@@ -18,8 +18,10 @@
 |||    - missing `--drop` refuses `GZ1001`;
 |||    - `--drop` while retained open-window writeFunction references the column refuses `GZ0090`;
 |||    - `--contract --drop` after closing the window drafts `DROP COLUMN`;
-|||    - a column typed by a domain that leaves with it: without `--drop` refuses `GZ1001` (not `GZ1007`); with it,
-|||      `DROP COLUMN` in place and then `DROP DOMAIN`, no empty-table guard, and the plan is in sequence;
+|||    - a column typed by a domain or composite that leaves with it: without `--drop` refuses `GZ1001` (not `GZ1007`);
+|||      with it, `DROP COLUMN` in place and then `DROP DOMAIN`/`DROP TYPE`, no empty-table guard, and the plan is in
+|||      sequence; where an explicit dropped CHECK also names the lost domain, `DropColumn` retains the dependency until
+|||      `DropConstraint` releases it (and a surviving CHECK retains it past `DropColumn`);
 ||| 5. Domain check changes (`KDomain`) + `FilledBy` table refill:
 |||    - unreferenced domain check change drafts `ALTER DOMAIN ... DROP CONSTRAINT` + `ADD CONSTRAINT ... NOT VALID` + `VALIDATE CONSTRAINT`;
 |||    - domain held by a `FilledBy` table drafts `ClearStoredTable` -> `ALTER DOMAIN ... DROP/ADD NOT VALID` ->
@@ -27,7 +29,12 @@
 |||    - an enumeration's domain that loses a code and gains none, held by a written table: under `--contract`,
 |||      `ALTER DOMAIN ... DROP CONSTRAINT` + `ADD CONSTRAINT ... CHECK` added validated (no `NOT VALID`, no `VALIDATE`,
 |||      no empty-table guard) and the plan is in sequence; without `--contract`, or losing one code and gaining
-|||      another, refuses `GZ0090`; held by no table, `NOT VALID` + `VALIDATE` as any other change;
+|||      another, refuses `GZ0090`; held by no table, `NOT VALID` + `VALIDATE` as any other change; `Migrate.Gate`
+|||      forbids `AlterDomainAddValidated` after any prior transaction commit; combining column drop + narrowing in one
+|||      plan updates domain holders before narrowing, and refuses `GZ0090`: `Migrate.Gate` takes the validated add's
+|||      read as its own bound only where its transaction holds no traffic-stopping lock already (`DROP COLUMN`'s
+|||      ACCESS EXCLUSIVE here), and the narrowing alone is still added validated; so for a widened CHECK's `VALIDATE`
+|||      behind `ADD CONSTRAINT ... UNIQUE USING INDEX` on a holder;
 ||| 6. Guarded empty-table `--reshape`:
 |||    - PK change / column type change without `--reshape` refuses `GZ1007`;
 |||    - unused `--reshape` refuses `GZ1022`;
@@ -77,6 +84,7 @@ import Grizzle.Ddl.Snapshot
 import Grizzle.Analysis.Catalogue
 import Grizzle.Analysis.Robust
 import Grizzle.Migrate.Auth
+import Grizzle.Migrate.Kinds
 import Grizzle.Migrate.Gate
 import Grizzle.Migrate.Sequence
 import Grizzle.Migrate.Sequencing
@@ -245,6 +253,14 @@ enumHolder =
                 [colOf itemIdent kindColIdent (TyNamed kindDomQual)])
     (pkOf1 itemIdent idIdent) [] Written FullPages
 
+-- A written table `Item (id, kind, obsolete)`: `enumHolder` with a text column beside the enumeration's.
+enumWideHolder : TableObj
+enumWideHolder =
+  MkTableObj itemTbl Logged
+    (MkNonEmpty (colOf itemIdent idIdent (TyBuiltin TInt4))
+                [colOf itemIdent kindColIdent (TyNamed kindDomQual), colOf itemIdent oldColIdent (TyBuiltin TText)])
+    (pkOf1 itemIdent idIdent) [] Written FullPages
+
 selectConstInt : Integer -> SelectStmt 0
 selectConstInt v =
   let item = SelectExpr (ELit (LitInt v)) (Labelled kindCol) in
@@ -322,6 +338,12 @@ reshapeAuth c s = case parseTarget s of
 refusedCode : String -> Outcome a -> Bool
 refusedCode code (Refused rs) = any (\r => codeText (refusalCodeNumber r.kind) == code) (neToList rs)
 refusedCode _ _ = False
+
+-- Whether an outcome is refused by the lock gate (`Migrate.Gate`) for a reason `p` holds of.
+refusedUnsafe : (UnsafeStatement -> Bool) -> Outcome a -> Bool
+refusedUnsafe p (Refused rs) =
+  any (\r => case r.kind of { NotImplemented (StatementOutsideTransaction u) => p u; _ => False }) (neToList rs)
+refusedUnsafe _ _ = False
 
 workerWriterRef : RoleRef WriterRole
 workerWriterRef = principalRole (principalWriter rt workerIdent)
@@ -511,6 +533,228 @@ runEnumNarrowChecks pg cat rp =
                 _ => False) ]
         _ => [("unheld enumeration v1 drafts cleanly", False)] in
   held ++ free
+
+-- 5b. An enumeration CHECK's accepted read beside a lock its transaction already holds: `Item (id, kind, obsolete)`
+-- drops `obsolete` in the folder whose enumeration loses a code, or attaches a UNIQUE constraint on it in the folder
+-- whose enumeration gains one (ACCESS EXCLUSIVE either way, kept to COMMIT).
+runEnumNarrowHeldLockChecks : (0 pg : Pg19Assumed) -> (cat : Catalogue) -> RobustPlan cat -> List (String, Bool)
+runEnumNarrowHeldLockChecks pg cat rp =
+  let wideObjs : List Integer -> List (DbObject Ev)
+      wideObjs codes = baseEnv ++ [DbDomain (enumKindDomain codes), DbTable enumWideHolder]
+      narrowObjs : List (DbObject Ev)
+      narrowObjs = baseEnv ++ [DbDomain (enumKindDomain [0, 1]), DbTable enumHolder]
+      validatedAdd : Bits32
+      validatedAdd = ddlOpNumber (AddDomainCheck Validated)
+      uniqueWideHolder : TableObj
+      uniqueWideHolder = { constraints := [uniqOf1 itemIdent (ident "ItemObsolete") oldColIdent] } enumWideHolder
+      widened : List (String, Bool)
+      widened = case draft pg Fresh (freshTarget cat rp "held-w1" (wideObjs [0, 1])) noAuthorization of
+        Done (Drafted _ _ sw1) =>
+          let rBeside = draft pg (Installed sw1)
+                (windowTarget cat rp "held-w2" [] [] (baseEnv ++ [DbDomain (enumKindDomain [0, 1, 2]), DbTable uniqueWideHolder])) noAuthorization
+              rAlone = draft pg (Installed sw1) (windowTarget cat rp "held-w2" [] [] (wideObjs [0, 1, 2])) noAuthorization in
+          [ ("enumeration gaining a code in the folder that attaches a UNIQUE constraint to its holder refuses GZ0090: the widened VALIDATE would read the holder under ACCESS EXCLUSIVE",
+              refusedUnsafe (\u => case u of { OpStopsTraffic op t => op == ddlOpNumber ValidateDomainCheck && t == keyParts (typeRelKey itemTbl); _ => False }) rBeside)
+          , ("enumeration gaining a code beside no other lock of its transaction still validates over the live rows",
+              case rAlone of
+                Done d@(Drafted plan _ sw2) =>
+                  any (\c => case c of { AlterDomainValidateWidened _ _ => True; _ => False }) (concatMap changesOf (neToList plan))
+                    && isSeqOk sw1 sw2 d
+                _ => False) ]
+        _ => [("held-lock widened enumeration v1 drafts cleanly", False)] in
+  widened ++ case draft pg Fresh (freshTarget cat rp "held-v1" (wideObjs [0, 1, 2])) noAuthorization of
+    Done (Drafted _ _ sh1) =>
+      let rBoth = draft pg (Installed sh1) (windowTarget cat rp "held-v2" [] [] narrowObjs) (dropAuth True "TblAlt.Item.obsolete")
+          rAlone = draft pg (Installed sh1) (windowTarget cat rp "held-v2" [] [] (wideObjs [0, 1])) contracting in
+      [ ("enumeration losing a code in the folder that drops a column of its holder refuses GZ0090: the validated ADD would read the holder under ACCESS EXCLUSIVE",
+          refusedUnsafe (\u => case u of { OpStopsTraffic op t => op == validatedAdd && t == keyParts (typeRelKey itemTbl); _ => False }) rBoth
+            && refusedUnsafe (\u => case u of { StopsTrafficTouchingRows => True; _ => False }) rBoth)
+      , ("enumeration losing a code beside no other lock of its transaction still adds the narrowed CHECK validated",
+          case rAlone of
+            Done d@(Drafted plan _ sh2) =>
+              any (\c => case c of { AlterDomainAddValidated _ _ hs => hs == [itemTbl]; _ => False }) (concatMap changesOf (neToList plan))
+                && isSeqOk sh1 sh2 d
+            _ => False) ]
+    _ => [("held-lock enumeration v1 drafts cleanly", False)]
+
+-- 6. Dropping columns/CHECKs typed by a domain or composite (and surviving/dropped CHECK dep tracking + drop/narrow combo)
+runDomainColumnChecks : (0 pg : Pg19Assumed) -> (cat : Catalogue) -> RobustPlan cat -> List (String, Bool)
+runDomainColumnChecks pg cat rp =
+  let domColV1 = MkTableObj itemTbl Logged
+        (MkNonEmpty (colOf itemIdent idIdent (TyBuiltin TInt4))
+                    [colOf itemIdent kindColIdent (TyNamed kindDomQual)])
+        (pkOf1 itemIdent idIdent) [] Written FullPages
+      domColV2 = MkTableObj itemTbl Logged
+        (MkNonEmpty (colOf itemIdent idIdent (TyBuiltin TInt4)) [])
+        (pkOf1 itemIdent idIdent) [] Written FullPages
+      dcV1Objs = baseEnv ++ [DbDomain (kindDomain 2), DbTable domColV1]
+      dcV2Objs = baseEnv ++ [DbTable domColV2]
+      -- CHECK on `id` that does not read `"kind"` but names `KindDom` via a typed literal cast
+      domLitCheck : TableConstraint
+      domLitCheck = RowCheck (tupleCheckIdent itemIdent (ident "IdNotDomZero"))
+        (EBinOp OpNeq (EUnqualCol idCol) (ECast (ECast (ELit (LitInt 0)) (TyNamed kindDomQual)) (TyBuiltin TInt4)))
+      domColWithCheckV1 = MkTableObj itemTbl Logged
+        (MkNonEmpty (colOf itemIdent idIdent (TyBuiltin TInt4))
+                    [colOf itemIdent kindColIdent (TyNamed kindDomQual)])
+        (pkOf1 itemIdent idIdent) [domLitCheck] Written FullPages
+      domColWithSurvivingCheckV2 = MkTableObj itemTbl Logged
+        (MkNonEmpty (colOf itemIdent idIdent (TyBuiltin TInt4)) [])
+        (pkOf1 itemIdent idIdent) [domLitCheck] Written FullPages
+      domCheckOnlyV1 = MkTableObj itemTbl Logged
+        (MkNonEmpty (colOf itemIdent idIdent (TyBuiltin TInt4)) [])
+        (pkOf1 itemIdent idIdent) [domLitCheck] Written FullPages
+      metaCompIdent = ident "MetaComp"
+      metaCompQual = spellIn (UserSchema rt) (UserRelation metaCompIdent)
+      metaCompObj = MkCompositeObj metaCompQual (MkNonEmpty (MkCompositeField tagCol (TyBuiltin TText)) [])
+      metaColIdent = ident "meta"
+      compColV1 = MkTableObj itemTbl Logged
+        (MkNonEmpty (colOf itemIdent idIdent (TyBuiltin TInt4))
+                    [colOf itemIdent metaColIdent (TyNamed metaCompQual)])
+        (pkOf1 itemIdent idIdent) [] Written FullPages
+      compV1Objs = baseEnv ++ [DbComposite metaCompObj, DbTable compColV1]
+      compV2Objs = baseEnv ++ [DbTable domColV2]
+      childEnumHolder = MkTableObj childTbl Logged
+        (MkNonEmpty (colOf childIdent idIdent (TyBuiltin TInt4))
+                    [colOf childIdent kindColIdent (TyNamed kindDomQual)])
+        (pkOf1 childIdent idIdent) [] Written FullPages
+      storedKindDom = storedOf {ev = Ev} (DbDomain (kindDomain 2))
+      basicDomChecks : List (String, Bool)
+      basicDomChecks = case draft pg Fresh (freshTarget cat rp "dc-v1" dcV1Objs) noAuthorization of
+        Done (Drafted _ _ sc1) =>
+          let rNoDrop = draft pg (Installed sc1) (windowTarget cat rp "dc-v2" [] [] dcV2Objs) contracting
+              rDrop = draft pg (Installed sc1) (windowTarget cat rp "dc-v2" [] [] dcV2Objs) (dropAuth True "TblAlt.Item.kind") in
+          [ ("dropping a domain-typed column without --drop refuses GZ1001 and not GZ1007",
+              refusedCode "GZ1001" rNoDrop && not (refusedCode "GZ1007" rNoDrop))
+          , ("--contract --drop drops a domain-typed column in place, then its domain, in sequence",
+              case rDrop of
+                Done dc@(Drafted _ _ sc2) =>
+                  let sql = sqlOf dc in
+                  isInfixOf "ALTER TABLE \"TblAlt\".\"Item\" DROP COLUMN \"kind\"" sql
+                    && isInfixOf "DROP DOMAIN \"TblAlt\".\"KindDom\"" sql
+                    && not (isInfixOf "GZ010" sql)
+                    && isSeqOk sc1 sc2 dc
+                _ => False) ]
+        _ => [("domain column v1 drafts cleanly", False)]
+      droppedCheckDomChecks : List (String, Bool)
+      droppedCheckDomChecks =
+        case draft pg Fresh (freshTarget cat rp "dcc-v1" (baseEnv ++ [DbDomain (kindDomain 2), DbTable domColWithCheckV1])) noAuthorization of
+          Done (Drafted _ _ scc1) =>
+            let rDropBoth = draft pg (Installed scc1) (windowTarget cat rp "dcc-v2" [] [] dcV2Objs) (dropAuth True "TblAlt.Item.kind")
+                rKeepCheck = draft pg (Installed scc1)
+                  (windowTarget cat rp "dcc-keep" [] [] (baseEnv ++ [DbDomain (kindDomain 2), DbTable domColWithSurvivingCheckV2]))
+                  (dropAuth True "TblAlt.Item.kind") in
+            [ ("dropped column + dropped CHECK naming lost domain: DropColumn retains domain until DropConstraint releases it",
+                case rDropBoth of
+                  Done dc@(Drafted plan _ scc2) =>
+                    let sql = sqlOf dc
+                        cs = concatMap changesOf (neToList plan)
+                        colDrop = filter (\c => case c of { DropColumn _ _ _ _ => True; _ => False }) cs
+                        conDrop = filter (\c => case c of { DropConstraint _ _ _ => True; _ => False }) cs
+                        domDrop = filter (\c => case c of { DropStored s => s.key == typeRelKey kindDomQual; _ => False }) cs
+                        -- Reordering DROP DOMAIN between DROP COLUMN and DROP CONSTRAINT must fail sequencing
+                        earlyDropBlocked = case (colDrop, domDrop, conDrop) of
+                          ([dc1], [dd1], [dk1]) =>
+                            case sequenced {ev = Ev} (snapshotObjects scc1) (snapshotObjects scc2) [dc1, dd1, dk1] of
+                              EffectsOutOfOrder _ => True
+                              EffectsInOrder _ => False
+                          _ => False in
+                    isInfixOf "ALTER TABLE \"TblAlt\".\"Item\" DROP COLUMN \"kind\"" sql
+                      && isInfixOf "ALTER TABLE \"TblAlt\".\"Item\" DROP CONSTRAINT \"IdNotDomZero\"" sql
+                      && isInfixOf "DROP DOMAIN \"TblAlt\".\"KindDom\"" sql
+                      && not (isInfixOf "GZ010" sql)
+                      && isSeqOk scc1 scc2 dc
+                      && earlyDropBlocked
+                  _ => False)
+            , ("dropped column with surviving CHECK naming domain: DropColumn retains domain in after",
+                case rKeepCheck of
+                  Done dc@(Drafted plan _ scc2) =>
+                    let cs = concatMap changesOf (neToList plan)
+                        colDrops = filter (\c => case c of { DropColumn _ _ _ _ => True; _ => False }) cs
+                        dropWhileKeptBlocked = case colDrops of
+                          [dc1] =>
+                            case sequenced {ev = Ev} (snapshotObjects scc1) (snapshotObjects scc2) [dc1, DropStored storedKindDom] of
+                              EffectsOutOfOrder _ => True
+                              EffectsInOrder _ => False
+                          _ => False in
+                    isSeqOk scc1 scc2 dc && dropWhileKeptBlocked
+                  _ => False) ]
+          _ => [("domain column + check v1 drafts cleanly", False)]
+      checkOnlyDomChecks : List (String, Bool)
+      checkOnlyDomChecks =
+        case draft pg Fresh (freshTarget cat rp "dco-v1" (baseEnv ++ [DbDomain (kindDomain 2), DbTable domCheckOnlyV1])) noAuthorization of
+          Done (Drafted _ _ sco1) =>
+            let rDropCheckOnly = draft pg (Installed sco1) (windowTarget cat rp "dco-v2" [] [] dcV2Objs) contracting in
+            [ ("dropping only a CHECK naming a lost domain releases it via DropConstraint, then DROP DOMAIN, in sequence",
+                case rDropCheckOnly of
+                  Done dc@(Drafted _ _ sco2) =>
+                    let sql = sqlOf dc in
+                    isInfixOf "ALTER TABLE \"TblAlt\".\"Item\" DROP CONSTRAINT \"IdNotDomZero\"" sql
+                      && isInfixOf "DROP DOMAIN \"TblAlt\".\"KindDom\"" sql
+                      && not (isInfixOf "GZ010" sql)
+                      && isSeqOk sco1 sco2 dc
+                  _ => False) ]
+          _ => [("domain check-only v1 drafts cleanly", False)]
+      compositeColChecks : List (String, Bool)
+      compositeColChecks =
+        case draft pg Fresh (freshTarget cat rp "comp-v1" compV1Objs) noAuthorization of
+          Done (Drafted _ _ scm1) =>
+            let rNoDrop = draft pg (Installed scm1) (windowTarget cat rp "comp-v2" [] [] compV2Objs) contracting
+                rDrop = draft pg (Installed scm1) (windowTarget cat rp "comp-v2" [] [] compV2Objs) (dropAuth True "TblAlt.Item.meta") in
+            [ ("dropping a composite-typed column without --drop refuses GZ1001 and not GZ1007",
+                refusedCode "GZ1001" rNoDrop && not (refusedCode "GZ1007" rNoDrop))
+            , ("--contract --drop drops a composite-typed column in place, then DROP TYPE, in sequence",
+                case rDrop of
+                  Done dc@(Drafted _ _ scm2) =>
+                    let sql = sqlOf dc in
+                    isInfixOf "ALTER TABLE \"TblAlt\".\"Item\" DROP COLUMN \"meta\"" sql
+                      && isInfixOf "DROP TYPE \"TblAlt\".\"MetaComp\"" sql
+                      && not (isInfixOf "GZ010" sql)
+                      && isSeqOk scm1 scm2 dc
+                  _ => False) ]
+          _ => [("composite column v1 drafts cleanly", False)]
+      comboDropNarrowChecks : List (String, Bool)
+      comboDropNarrowChecks =
+        let bothHoldersV1 = baseEnv ++ [DbDomain (enumKindDomain [0, 1, 2]), DbTable enumHolder, DbTable childEnumHolder]
+            oneHolderV2 = baseEnv ++ [DbDomain (enumKindDomain [0, 1]), DbTable domColV2, DbTable childEnumHolder]
+            soloHolderV1 = baseEnv ++ [DbDomain (enumKindDomain [0, 1, 2]), DbTable enumHolder]
+            zeroHolderV2 = baseEnv ++ [DbDomain (enumKindDomain [0, 1]), DbTable domColV2]
+            check = MkNamedCheck (domainCheckIdent kindDomIdent (ident "live"))
+                      (PredCheck (EEqAny EDomainValue (EArray (TyBuiltin TInt2) [ELit (LitInt 0), ELit (LitInt 1)])))
+            valAdd = AlterDomainAddValidated {ev = Ev} kindDomQual check [itemTbl]
+            tx0 = ownTransaction (AlterDomainDropCheck {ev = Ev} kindDomQual (domainCheckIdent kindDomIdent (ident "live")))
+            tx1 = ownTransaction valAdd
+            gateFirstTxOnly =
+              null (guardOrderFailures [ownTransaction valAdd])
+                && any (\u => case u of { GuardAfterNonAtomicCommit (AddDomainCheck Validated) => True; _ => False })
+                       (guardOrderFailures [tx0, tx1])
+            twoHolderPart : List (String, Bool)
+            twoHolderPart = case draft pg Fresh (freshTarget cat rp "cmb-v1" bothHoldersV1) noAuthorization of
+              Done (Drafted _ _ scb1) =>
+                [ ("dropping one holder's enum column while another keeps it and narrowing in one --contract plan refuses GZ0090: the validated ADD would read the remaining holder, and it alone, behind DROP COLUMN's ACCESS EXCLUSIVE",
+                    let r = draft pg (Installed scb1) (windowTarget cat rp "cmb-v2" [] [] oneHolderV2) (dropAuth True "TblAlt.Item.kind")
+                        stopsOn : QualIdent -> UnsafeStatement -> Bool
+                        stopsOn t (OpStopsTraffic op on) = op == ddlOpNumber (AddDomainCheck Validated) && on == keyParts (typeRelKey t)
+                        stopsOn _ _ = False in
+                    refusedUnsafe (stopsOn childTbl) r && not (refusedUnsafe (stopsOn itemTbl) r)
+                      && refusedUnsafe (\u => case u of { StopsTrafficTouchingRows => True; _ => False }) r) ]
+              _ => [("combined drop+narrow v1 drafts cleanly", False)]
+            soloHolderPart : List (String, Bool)
+            soloHolderPart = case draft pg Fresh (freshTarget cat rp "solo-v1" soloHolderV1) noAuthorization of
+              Done (Drafted _ _ scs1) =>
+                [ ("dropping the sole holder's enum column while narrowing the domain takes the unheld NOT VALID + VALIDATE path",
+                    case draft pg (Installed scs1) (windowTarget cat rp "solo-v2" [] [] zeroHolderV2) (dropAuth True "TblAlt.Item.kind") of
+                      Done dc@(Drafted _ _ scs2) =>
+                        let sql = sqlOf dc in
+                        isInfixOf "ALTER TABLE \"TblAlt\".\"Item\" DROP COLUMN \"kind\"" sql
+                          && isInfixOf "NOT VALID;" sql
+                          && isInfixOf "ALTER DOMAIN \"TblAlt\".\"KindDom\" VALIDATE CONSTRAINT" sql
+                          && not (isInfixOf "GZ010" sql)
+                          && isSeqOk scs1 scs2 dc
+                      _ => False) ]
+              _ => [("solo drop+narrow v1 drafts cleanly", False)] in
+        ("Migrate.Gate forbids AlterDomainAddValidated after any prior transaction commit", gateFirstTxOnly)
+          :: twoHolderPart ++ soloHolderPart in
+  basicDomChecks ++ droppedCheckDomChecks ++ checkOnlyDomChecks ++ compositeColChecks ++ comboDropNarrowChecks
 
 runSuite : (0 pg : Pg19Assumed) -> List (String, Bool)
 runSuite pg =
@@ -713,35 +957,9 @@ runSuite pg =
                 , ("fills", JArray []), ("reshapes", JArray [JString "TblAlt.Item.id"]) ] in
           [ ("--drop and --reshape on same table refuses GZ1010", refusedCode "GZ1010" (decodeAuthorization dropAndReshape))
           , ("--rename and --reshape on same table refuses GZ1010", refusedCode "GZ1010" (decodeAuthorization renameAndReshape))
-          , ("--reshape naming a column refuses GZ1012", refusedCode "GZ1012" (decodeAuthorization attrReshape)) ]
-
-        -- 6. Dropping the one column typed by a domain, the domain leaving with it: `--drop` of the column, in place
-        domColV1 = MkTableObj itemTbl Logged
-          (MkNonEmpty (colOf itemIdent idIdent (TyBuiltin TInt4))
-                      [colOf itemIdent kindColIdent (TyNamed kindDomQual)])
-          (pkOf1 itemIdent idIdent) [] Written FullPages
-        domColV2 = MkTableObj itemTbl Logged
-          (MkNonEmpty (colOf itemIdent idIdent (TyBuiltin TInt4)) [])
-          (pkOf1 itemIdent idIdent) [] Written FullPages
-        dcV1Objs = baseEnv ++ [DbDomain (kindDomain 2), DbTable domColV1]
-        dcV2Objs = baseEnv ++ [DbTable domColV2]
-        domainColumnChecks = case draft pg Fresh (freshTarget emptyCat rp "dc-v1" dcV1Objs) noAuthorization of
-          Done (Drafted _ _ sc1) =>
-            let rNoDrop = draft pg (Installed sc1) (windowTarget emptyCat rp "dc-v2" [] [] dcV2Objs) contracting
-                rDrop = draft pg (Installed sc1) (windowTarget emptyCat rp "dc-v2" [] [] dcV2Objs) (dropAuth True "TblAlt.Item.kind") in
-            [ ("dropping a domain-typed column without --drop refuses GZ1001 and not GZ1007",
-                refusedCode "GZ1001" rNoDrop && not (refusedCode "GZ1007" rNoDrop))
-            , ("--contract --drop drops a domain-typed column in place, then its domain, in sequence",
-                case rDrop of
-                  Done dc@(Drafted _ _ sc2) =>
-                    let sql = sqlOf dc in
-                    isInfixOf "ALTER TABLE \"TblAlt\".\"Item\" DROP COLUMN \"kind\"" sql
-                      && isInfixOf "DROP DOMAIN \"TblAlt\".\"KindDom\"" sql
-                      && not (isInfixOf "GZ010" sql)
-                      && isSeqOk sc1 sc2 dc
-                  _ => False) ]
-          _ => [("domain column v1 drafts cleanly", False)] in
-      onlineChecks ++ domainChecks ++ reshapeChecks ++ runRefillSourceChecks pg emptyCat rp ++ authChecks ++ domainColumnChecks
+          , ("--reshape naming a column refuses GZ1012", refusedCode "GZ1012" (decodeAuthorization attrReshape)) ] in
+      onlineChecks ++ domainChecks ++ reshapeChecks ++ runRefillSourceChecks pg emptyCat rp ++ authChecks ++ runDomainColumnChecks pg emptyCat rp
+        ++ runEnumNarrowHeldLockChecks pg emptyCat rp
     _ => [("empty catalogue plans locks", False)]
 
 -- Synthetic ~6,000-object reshape scale & O(N log N) budget test.

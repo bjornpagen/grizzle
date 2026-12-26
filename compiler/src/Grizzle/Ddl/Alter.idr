@@ -125,7 +125,10 @@ data DdlChange : (0 ev : Evidence) -> Type where
   ||| A CHECK, foreign key or NOT NULL added NOT VALID (no scan), then validated in a later transaction.
   AddNotValid              : NotValidAdd -> DdlChange ev
   ValidateConstraint       : NotValidAdd -> DdlChange ev
-  DropConstraint           : (table : QualIdent) -> (name : SqlIdent) -> DdlChange ev
+  ||| A table constraint dropped in place. `after` is what the table depends on once this statement has run, as the
+  ||| plan accounts it: dropping a CHECK constraint releases any domain or composite its expression referenced, so a
+  ||| type held by dropped columns or dropped CHECK constraints is accounted free only once the last of them drops.
+  DropConstraint           : (table : QualIdent) -> (name : SqlIdent) -> (after : List ObjKey) -> DdlChange ev
   ||| A UNIQUE constraint attached in-place over an existing unique B-tree index built CONCURRENTLY outside a
   ||| transaction (`ALTER TABLE ... ADD CONSTRAINT ... UNIQUE USING INDEX ...`, ACCESS EXCLUSIVE, catalog-only).
   AddUniqueUsingIndex      : (table : QualIdent) -> (name : SqlIdent) -> DdlChange ev
@@ -146,8 +149,10 @@ data DdlChange : (0 ev : Evidence) -> Type where
   ||| A column dropped, its grants revoked before it (its attribute's privileges go with it). `after` is what the
   ||| table depends on once this statement has run, as the plan accounts it: PostgreSQL drops the column's dependency
   ||| on its type with the column (catalog/heap.c RemoveAttributeById), so a domain or composite only dropped columns
-  ||| held is free to drop afterwards. The table's last dropped column carries the dependencies of the table the plan
-  ||| leaves (Ddl.Graph objDeps); one dropped ahead of it carries the table's dependencies before, releasing none.
+  ||| held is free to drop afterwards. Where explicit table CHECK constraints are also dropped on the table after its
+  ||| dropped columns, `DropColumn` keeps the table's prior dependencies and the last `DropConstraint` transitions them
+  ||| to the table the plan leaves (Ddl.Graph objDeps, covering surviving columns and surviving constraints); otherwise
+  ||| the table's last dropped column performs that transition.
   DropColumn               : (table : QualIdent) -> (column : SqlIdent) -> (revoked : ColumnGrants table column)
                           -> (after : List ObjKey) -> DdlChange ev
   RenameTable              : (table : QualIdent) -> (to : SqlIdent) -> DdlChange ev
@@ -289,7 +294,7 @@ printChange (AlterLoginLimit (MkRoleObj n LoginRole c) IsLoginRole) =
 printChange (AlterLoginLimit (MkRoleObj n PsqlLoginRole s) IsPsqlLogin) =
   MkNonEmpty (render (kws [KAlter, KRole] <~> ident n <~> connectionLimit s.connections))
     [render (kws [KAlter, KRole] <~> ident n <~> psqlStatementTimeout s.statementTimeoutMillis)]
-printChange (DropConstraint t n)        = one (alterTable t (kws [KDrop, KConstraint] <~> ident n))
+printChange (DropConstraint t n _)      = one (alterTable t (kws [KDrop, KConstraint] <~> ident n))
 printChange (AddUniqueUsingIndex t n)   =
   one (alterTable t (kws [KAdd, KConstraint] <~> ident n <~> kws [KUnique, KUsing, KIndex] <~> ident n))
 printChange (CreateIndexPlain i)        = one (indexSql i)

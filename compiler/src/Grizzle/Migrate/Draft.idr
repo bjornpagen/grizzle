@@ -1124,6 +1124,7 @@ record AlterPlan (0 ev : Evidence) where
   rebuiltCreates   : List (DbObject ev)
   reboundFks       : List ForeignKeyObj
   domainPre        : List (DdlChange ev)
+  domainPostTablePre : List (DdlChange ev)
   domainValidates  : List (DdlChange ev)
   tablePre         : List (DdlChange ev)
   uniqueBuild      : List (DdlChange ev)
@@ -1145,7 +1146,7 @@ record AlterPlan (0 ev : Evidence) where
   alterRefusals    : List Refusal
 
 emptyAlterPlan : AlterPlan ev
-emptyAlterPlan = MkAlterPlan [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] []
+emptyAlterPlan = MkAlterPlan [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] [] []
 
 mergeAlterPlan : AlterPlan ev -> AlterPlan ev -> AlterPlan ev
 mergeAlterPlan a b =
@@ -1155,6 +1156,7 @@ mergeAlterPlan a b =
     (a.rebuiltCreates ++ b.rebuiltCreates)
     (a.reboundFks ++ b.reboundFks)
     (a.domainPre ++ b.domainPre)
+    (a.domainPostTablePre ++ b.domainPostTablePre)
     (a.domainValidates ++ b.domainValidates)
     (a.tablePre ++ b.tablePre)
     (a.uniqueBuild ++ b.uniqueBuild)
@@ -1356,12 +1358,13 @@ isStrictlyNarrowingDomainCheck oldParts nc =
     _ => False
 
 -- Classify one changed KDomain: base type and deps unchanged, only named CHECK constraints added/dropped/replaced.
--- `postPreHolders` holds the live domain-holder map after TX_PRE (dropped tables removed, reshaped tables updated).
+-- `postPreHolders` holds the live domain-holder map after TX_PRE's table drops, table alters (`DropColumn` and
+-- `DropConstraint`), and table reshapes.
 -- A CHECK added to a domain that tables hold: one that widens an enumeration validates over the live rows (they met
 -- the narrower CHECK before); one that narrows it, where `narrowsValidated` (under `--contract`, in a plan that clears
--- no stored table before TX_PRE), is added validated in TX_PRE beside the old CHECK's drop, PostgreSQL reading every
--- holder's rows under SHARE and refusing the transaction on a row that holds a retired code; any other validates only
--- over holders proven empty.
+-- no stored table before TX_PRE), is added validated in TX_PRE after `tablePre` and `tableReshapes` beside the old
+-- CHECK's drop, PostgreSQL reading every surviving holder's rows under SHARE and refusing the transaction on a row
+-- that holds a retired code; any other validates only over holders proven empty.
 planDomainChange : (narrowsValidated : Bool) -> DomainHolders -> TotalMap ObjKey (DbObject ev) -> StoredObject -> AlterPlan ev
 planDomainChange narrowsValidated postPreHolders goalByKey old@(MkStoredObject k@(TypeRelKey _) KDomain ds _ dropSql (DomainParts obase ocks) ow nm _) =
   case lookupMap k goalByKey of
@@ -1376,17 +1379,22 @@ planDomainChange narrowsValidated postPreHolders goalByKey old@(MkStoredObject k
               case (allFound (parseDomainCheckIdent dn) droppedParts, allFound (tableQualOf goalByKey) holderKeys) of
                 (Found dropIds, Found holderQuals) =>
                   let sortedHolders = sortBy (\a, b => compare (catalogQual a) (catalogQual b)) holderQuals
-                      drops = map (AlterDomainDropCheck d.name) dropIds
                       addedValidated = \nc : NamedCheck => narrowsValidated && not (null sortedHolders) && isStrictlyNarrowingDomainCheck ocks nc
                       (narrowed, laterValidated) = partition addedValidated addedChecks
-                      adds = map (AlterDomainAddNotValid d.name) laterValidated
-                             ++ map (\nc => AlterDomainAddValidated d.name nc sortedHolders) narrowed
+                      narrowedNames = map (\nc => catalogName nc.name) narrowed
+                      (narrowDropIds, otherDropIds) = partition (\did => any (== catalogName did) narrowedNames) dropIds
+                      preDrops = map (AlterDomainDropCheck d.name) otherDropIds
+                      narrowDrops = map (AlterDomainDropCheck d.name) narrowDropIds
+                      preAdds = map (AlterDomainAddNotValid d.name) laterValidated
+                      narrowAdds = map (\nc => AlterDomainAddValidated d.name nc sortedHolders) narrowed
                       vals = map (\nc => case sortedHolders of
                                            [] => AlterDomainValidate d.name nc.name
                                            hs => if isStrictlyWideningDomainCheck ocks nc
                                                    then AlterDomainValidateWidened d.name nc.name
                                                    else AlterDomainValidateEmpty d.name nc.name hs) laterValidated in
-                  { domainPre := drops ++ adds, domainValidates := vals } emptyAlterPlan
+                  { domainPre := preDrops ++ preAdds
+                  , domainPostTablePre := narrowDrops ++ narrowAdds
+                  , domainValidates := vals } emptyAlterPlan
                 _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
             else { alterRefusals := [changedRefusal old] } emptyAlterPlan
         _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
@@ -1545,16 +1553,19 @@ planTableChange auth changedDomainSet ix
                 else
                   let hasNonSuppliedAdd = any (\tc => case tc of { StoredColumn _ _ _ Supplied => False; _ => True }) addedCols
                       hasTemporalUniqueAdd = any (\c => case c of { UniqueKey _ (TemporalKey _ _ _) => True; _ => False }) addedCons
-                      -- A domain or composite the table no longer depends on, where it drops a column and keeps every
-                      -- other column as it was (`modifiedCols` is empty), is a type a dropped part held: `DROP COLUMN`
-                      -- releases it (a catalog change whatever the column's type; the last DropColumn carries the
-                      -- table's dependencies after), so it is no reshape. A dependency gained, or one lost that is no
-                      -- domain or composite, or lost with no column dropped, still is.
+                      droppedCheckCons = filter (\c => case c.kind of { UniqueConstraint => False; _ => True }) droppedCons
+                      -- A domain or composite the table no longer depends on, where it drops a column or CHECK
+                      -- constraint and keeps every other column as it was (`modifiedCols` is empty), is a type a
+                      -- dropped part held: `DROP COLUMN` and `DROP CONSTRAINT` release it (catalog changes whatever
+                      -- the column's or expression's type; the last drop transitions the table's dependencies to
+                      -- `nds`, covering surviving columns and surviving table constraints), so it is no reshape. A
+                      -- dependency gained, or one lost that is no domain or composite, or lost with no column or CHECK
+                      -- dropped, still is.
                       lostDeps = filter (\d => not (elem d nds)) ds
                       gainedDeps = filter (\d => not (elem d ds)) nds
-                      lostWithDroppedCols = not (null droppedCols)
+                      lostWithDrops = (not (null droppedCols) || not (null droppedCheckCons))
                         && all (\d => memberMap d ix.allDomSet || not (isMissing (lookupMap d ix.compDoms))) lostDeps
-                      depsReshape = not (null gainedDeps) || not (null lostDeps || lostWithDroppedCols)
+                      depsReshape = not (null gainedDeps) || not (null lostDeps || lostWithDrops)
                       needsReshape = pkChanged || not (null modifiedCols) || hasNonSuppliedAdd || hasTemporalUniqueAdd || depsReshape in
                   if needsReshape
                     then { alterRefusals := [MkRefusal (InDescription []) (ReshapeNotAuthorized (RelTarget relQual))] } emptyAlterPlan
@@ -1568,23 +1579,38 @@ planTableChange auth changedDomainSet ix
                           dropSplit = partition (\oc => case oc.fill of { FillGenerated _ => True; _ => False }) droppedCols
                           orderedDroppedCols = fst dropSplit ++ snd dropSplit
                           droppedColNames = map (.name) orderedDroppedCols
+                          -- 3. Dropped constraints NOT auto-dropped by DROP COLUMN: ordered with UNIQUE drops first
+                          --    and CHECK/ColumnCheck drops last. While any explicit CHECK drop remains after
+                          --    `dropColChanges`, `DropColumn` keeps `ds` so no domain/composite dependency held by an
+                          --    un-dropped CHECK is accounted released early, and the last `DropConstraint` transitions
+                          --    to `nds` (computed from surviving columns and surviving table constraints). Otherwise
+                          --    the last `DropColumn` performs that transition.
+                          explicitDropCons = filter (not . constraintTouchesDroppedCol droppedColNames) droppedCons
+                          (explicitDropUniques, explicitDropChecks) = partition (\c => case c.kind of { UniqueConstraint => True; _ => False }) explicitDropCons
+                          orderedExplicitDropCons = explicitDropUniques ++ explicitDropChecks
+                          hasExplicitCheckDrop = not (null explicitDropChecks)
+                          dropColPlans =
+                            if hasExplicitCheckDrop
+                              then map (\oc => (oc, ds)) orderedDroppedCols
+                              else withDepsAfter ds nds orderedDroppedCols
                           keptOnTable = lookupList k ix.keptByDep
                           dropColResults = map (\(oc, after) => dropColumnOnline auth relQual t.name k tqCat old after keptOnTable ix.newColGrants ix.holders oc)
-                                               (withDepsAfter ds nds orderedDroppedCols)
+                                               dropColPlans
                           dropColChanges = concatMap fst dropColResults
                           usedColDrops = concatMap (fst . snd) dropColResults
                           dropColRefusals = concatMap (snd . snd) dropColResults
-                          -- 3. Dropped constraints NOT auto-dropped by DROP COLUMN
-                          explicitDropCons = filter (not . constraintTouchesDroppedCol droppedColNames) droppedCons
                           -- 4. Added constraints: CHECK / ColumnCheck (NOT VALID + VALIDATE) and plain UNIQUE (CONCURRENTLY + USING INDEX)
                           addConSplit = partition (\c => case c of { UniqueKey _ _ => False; _ => True }) addedCons
                           addedChecks = fst addConSplit
                           addedUniques = snd addConSplit in
-                      case (allFound (parseTableConstraintIdent tn) explicitDropCons,
+                      case (allFound (parseTableConstraintIdent tn) orderedExplicitDropCons,
                             allFound (checkAddOf t.name) addedChecks,
                             allFound (\c => case c of { UniqueKey n sh => mapLookup (\ix' => (ix', n)) (uniqueIndexFor t.name n sh); _ => Missing }) addedUniques) of
                         (Found dropConIds, Found checkAdds, Found uniqPairs) =>
-                          let dropConChanges = map (DropConstraint t.name) dropConIds
+                          let dropConChanges =
+                                if hasExplicitCheckDrop
+                                  then map (\(cid, after) => DropConstraint t.name cid after) (withDepsAfter ds nds dropConIds)
+                                  else map (\cid => DropConstraint t.name cid nds) dropConIds
                               addCheckChanges = map AddNotValid checkAdds
                               valCheckChanges = map ValidateConstraint checkAdds
                               uniqBuilds = map (CreateIndexOnline . fst) uniqPairs
@@ -1662,7 +1688,7 @@ planAllAlters auth holders olds news keptFromOld dropped goal changed =
       changedDomainSet = mapFromList (map (\o => (o.key, ())) changedDomains)
       nonDomains = filter (\o => case o.kind of { KDomain => False; _ => True }) changed
       basePlan = foldl (\acc, o => mergeAlterPlan acc (classifyNonDomain auth changedDomainSet ix o)) emptyAlterPlan nonDomains
-      -- Compute domain holders after TX_PRE only when at least one domain changed (dropped tables not in protectedOldDeps/refillOldDeps removed; reshaped tables updated)
+      -- Compute domain holders after TX_PRE only when at least one domain changed (dropped tables not in protectedOldDeps/refillOldDeps removed; tablePre column/constraint drops and reshaped tables updated)
       domainPlan = case changedDomains of
         [] => emptyAlterPlan
         _ =>
@@ -1671,7 +1697,8 @@ planAllAlters auth holders olds news keptFromOld dropped goal changed =
               initPrefix = MkPrefix [] [] [] allDomains (domainHoldersOf olds news)
               droppedTablesInPre = filter (\o => case o.kind of { KTable => not (memberMap o.key protectedMap); _ => False }) dropped
               afterPreDrops = foldl (\p, s => advance {ev} p (DropStored s)) initPrefix droppedTablesInPre
-              afterPreReshapes = foldl (advance {ev}) afterPreDrops basePlan.tableReshapes in
+              afterPreTable = foldl (advance {ev}) afterPreDrops basePlan.tablePre
+              afterPreReshapes = foldl (advance {ev}) afterPreTable basePlan.tableReshapes in
           foldl (\acc, o => mergeAlterPlan acc (planDomainChange (auth.contract && null basePlan.clearStored) afterPreReshapes.domainHolders ix.goalByKey o)) emptyAlterPlan changedDomains
       combined = mergeAlterPlan basePlan domainPlan in
   case combined.droppedTableKeys of
@@ -1695,6 +1722,7 @@ isLegacyAltersOnly ap =
     && null ap.rebuiltCreates
     && null ap.reboundFks
     && null ap.domainPre
+    && null ap.domainPostTablePre
     && null ap.domainValidates
     && null ap.uniqueBuild
     && null ap.uniqueAttach
@@ -1704,7 +1732,7 @@ isLegacyAltersOnly ap =
     && null ap.usedAttrDrops
     && null ap.usedFills
     && null ap.usedReshapes
-    && all (\c => case c of { DropConstraint _ _ => True; _ => False }) ap.tablePre
+    && all (\c => case c of { DropConstraint _ _ _ => True; _ => False }) ap.tablePre
 
 -- An object replaced under its key by one of another kind: its drop would leave the key empty while the plan runs.
 replacedRefusal : StoredObject -> Refusal
@@ -2176,9 +2204,10 @@ orderRefillsAndFilled creating refills filledK =
 --   1. `TX_CLEAR` (`ClearStoredTable` for `FilledBy` tables holding a changed domain);
 --   2. `NO_TX_PRE_DROP_IDX` (`DropIndexOnline` that must precede `TX_PRE` because the index depends on a `preAlterDrop`,
 --      references a dropped column of `ap.tablePre`, or is a non-plain-btree index on a reshaped table);
---   3. `TX_PRE` (catalog-only): `preAlterDrops` (dependent views/SRFs/FKs/policies/functions/tables),
---      `preAlterCreates` (new schemas/roles/memberships/domains/composites/helpers), `domainPre`, `tablePre`,
---      and `tableReshapes` (`ReshapeEmptyTable`);
+--   3. `TX_PRE` (catalog-only + first-tx validated narrowing): `preAlterDrops` (dependent views/SRFs/FKs/policies/
+--      functions/tables), `preAlterCreates` (new schemas/roles/memberships/domains/composites/helpers), `domainPre`,
+--      `tablePre`, `tableReshapes` (`ReshapeEmptyTable`), and `domainPostTablePre` (validated enumeration narrowing
+--      after any table drops/alters/reshapes that released the domain);
 --   4. `NO_TX_IDX` (`uniqueBuild` + online standalone `CreateIndexOnline`, strictly followed by remaining
 --      `DropIndexOnline` such as subsumed-index cleanup, so a covering index is always valid before the subsumed one
 --      drops; each in its own `-- grizzle: no-transaction` file);
@@ -2266,6 +2295,7 @@ onlineAlterSegments creating drops creates ap steps =
                      ++ ap.domainPre
                      ++ ap.tablePre
                      ++ ap.tableReshapes
+                     ++ ap.domainPostTablePre
       seg4NoTx = ap.uniqueBuild ++ map CreateIndexOnline onlineCreateIndexes ++ postCreateIndexDrops
       seg5PostCat = ap.uniqueAttach
                       ++ ap.domainValidates

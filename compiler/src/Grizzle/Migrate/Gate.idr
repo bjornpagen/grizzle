@@ -130,7 +130,7 @@ opKindOf (DropStored s) = dropKind s
 opKindOf (DropIndexOnline _ _) = DropIndexConcurrently
 opKindOf (AddNotValid a)               = addKind a
 opKindOf (ValidateConstraint a)        = validateKind a
-opKindOf (DropConstraint _ _)           = DropConstraint
+opKindOf (DropConstraint _ _ _)         = DropConstraint
 opKindOf (AddUniqueUsingIndex _ _)      = AddUniqueUsingIndex
 opKindOf (CreateIndexPlain _)           = CreateIndex
 opKindOf (CreateIndexOnline _)          = CreateIndexConcurrently
@@ -263,7 +263,7 @@ subjectsOf (DropStored s) = droppedSubjects s
 subjectsOf (DropIndexOnline s _) = droppedSubjects s
 subjectsOf (AddNotValid a)              = constraintSubjects a
 subjectsOf (ValidateConstraint a)       = constraintSubjects a
-subjectsOf (DropConstraint t _)         = on t
+subjectsOf (DropConstraint t _ _)       = on t
 subjectsOf (AddUniqueUsingIndex t _)    = on t
 subjectsOf (CreateIndexPlain i)         = on i.table
 subjectsOf (CreateIndexOnline i)        = on i.table
@@ -530,7 +530,9 @@ advance {ev} p (ReshapeEmptyTable _ t)           =
   , domainHolders $= updateTableDomains (typeRelKey t.name) (objDeps {ev} (DbTable t)) } p
 advance p (DropColumn t _ _ after)               = { domainHolders $= updateTableDomains (typeRelKey t) after } p
 advance p (RenameColumn t _ _ _ _)               = { reshaped $= (typeRelKey t ::) } p
-advance p (DropConstraint t _)                   = { reshaped $= (typeRelKey t ::) } p
+advance p (DropConstraint t _ after)             =
+  { reshaped $= (typeRelKey t ::)
+  , domainHolders $= updateTableDomains (typeRelKey t) after } p
 advance p _ = p
 
 public export
@@ -732,7 +734,8 @@ effectNeedsSubjects k e = case e.subject of
 ||| the rows of the tables holding it the plan takes as the statement's own bound (an enumeration's CHECK widened and
 ||| validated; one narrowed and added validated under `--contract`): its SHARE lock on each holder still counts as the
 ||| transaction's traffic stop, kept while PostgreSQL reads the holder's rows once, and the read is not counted as a
-||| row touch, so the statement passes alone and fails beside any other statement of its transaction that touches rows.
+||| row touch, so the statement passes alone and fails beside any other statement of its transaction that touches rows
+||| (and, by `statementVerdict`, behind any that keeps another traffic stop).
 public export
 effectVerdict : DomainHolders -> (scanAccepted : Bool) -> List ObjKey -> CreatedSet -> DdlOpKind -> List (LockSubject, ObjKey) -> Effect -> Verdict
 effectVerdict dh scanAccepted guardedEmpty created k ts e =
@@ -763,7 +766,7 @@ allSubjects p c = subjectsOf c ++ stateSubjects p c
 
 public export
 dropsLiveFk : Prefix -> DdlChange ev -> List Unsafety
-dropsLiveFk p (DropConstraint t n) =
+dropsLiveFk p (DropConstraint t n _) =
   let k = ConstraintKey (catalogQual t) (catalogName n) in
   if any (\fk => fk.key == k) p.liveFks then [DropsForeignKeyAsConstraint (typeRelKey t)] else []
 dropsLiveFk p (ReshapeEmptyTable actions next) =
@@ -777,14 +780,23 @@ dropsLiveFk p (ReshapeEmptyTable actions next) =
     _ => []) actions
 dropsLiveFk _ _ = []
 
-||| A statement, checked once: its row's effects over the tables they fall on, its preconditions, a live foreign key it
-||| drops as a constraint.
+||| A domain CHECK whose read of its holders' rows the plan takes as the statement's own bound (`effectVerdict`).
 public export
-statementVerdict : CreatedSet -> Prefix -> DdlChange ev -> Verdict
-statementVerdict created p c =
+acceptsOwnScan : DdlChange ev -> Bool
+acceptsOwnScan (AlterDomainValidateWidened _ _) = True
+acceptsOwnScan (AlterDomainAddValidated _ _ _) = True
+acceptsOwnScan _ = False
+
+||| A statement, checked once: its row's effects over the tables they fall on, its preconditions, a live foreign key it
+||| drops as a constraint. `held` is the traffic stop its transaction keeps from the statements before it (`heldAfter`):
+||| PostgreSQL keeps that lock to COMMIT, so a domain CHECK's accepted read would run under it, and the acceptance,
+||| which covers the statement's own SHARE lock only, is withdrawn: the read is checked as any other row scan.
+public export
+statementVerdict : (held : TrafficStop) -> CreatedSet -> Prefix -> DdlChange ev -> Verdict
+statementVerdict held created p c =
   let k = opKindOf c
       row = axiomOf k
-      scanAccepted = case c of { AlterDomainValidateWidened _ _ => True; AlterDomainAddValidated _ _ _ => True; _ => False }
+      scanAccepted = case held of { NoStop => acceptsOwnScan c; FirstStop _ => False }
       guardedEmpty = case c of { AlterDomainValidateEmpty _ _ hs => map typeRelKey hs; _ => [] }
       effects =
         if any (effectNeedsSubjects k) row.effects
@@ -885,7 +897,7 @@ changeTxMode (DropStored s) = ChangeInTx (dropInTransaction s)
 changeTxMode (DropIndexOnline _ _) = ChangeOutsideTx Refl
 changeTxMode (AddNotValid a) = ChangeInTx (addInTransaction a)
 changeTxMode (ValidateConstraint a) = ChangeInTx (validateInTransaction a)
-changeTxMode (DropConstraint _ _) = ChangeInTx Refl
+changeTxMode (DropConstraint _ _ _) = ChangeInTx Refl
 changeTxMode (AddUniqueUsingIndex _ _) = ChangeInTx Refl
 changeTxMode (CreateIndexPlain _) = ChangeInTx Refl
 changeTxMode (CreateIndexOnline _) = ChangeOutsideTx Refl
@@ -978,19 +990,28 @@ record Walk where
   verdict : Verdict
   after   : Prefix
 
+||| The traffic stop a transaction keeps after a statement, as the accepted reads behind it meet it: the first lock
+||| that is not online on an existing table, taken by a statement other than an accepted read (whose SHARE lock is its
+||| own bound and stops no reader).
 public export
-walk : CreatedSet -> Prefix -> List (DdlChange ev) -> Gate.Walk
-walk _ p [] = MkWalk (MkVerdict [] quiet) p
-walk created p (c :: rest) =
+heldAfter : (held : TrafficStop) -> DdlChange ev -> Verdict -> TrafficStop
+heldAfter (FirstStop s) _ _ = FirstStop s
+heldAfter NoStop c v = if acceptsOwnScan c then NoStop else v.hazard.stop
+
+public export
+walk : (held : TrafficStop) -> CreatedSet -> Prefix -> List (DdlChange ev) -> Gate.Walk
+walk _ _ p [] = MkWalk (MkVerdict [] quiet) p
+walk held created p (c :: rest) =
   let createdFor = withCreated c created
-      w = walk (afterCreated c createdFor) (advance p c) rest in
-  MkWalk (alongside (statementVerdict createdFor p c) w.verdict) w.after
+      v = statementVerdict held createdFor p c
+      w = walk (heldAfter held c v) (afterCreated c createdFor) (advance p c) rest in
+  MkWalk (alongside v w.verdict) w.after
 
 public export
 planWalk : Prefix -> List (Transaction ev) -> List Unsafety
 planWalk _ [] = []
 planWalk p (t :: ts) =
-  let w = walk NoCreated p (changesOf t) in
+  let w = walk NoStop NoCreated p (changesOf t) in
   w.verdict.failures
   ++ (case w.verdict.hazard of
         MkHazard (FirstStop s) (FirstTouch touch) => [StopsTrafficWhileTouchingRows s touch]

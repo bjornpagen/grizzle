@@ -293,7 +293,7 @@ gateChecks = case (identName "app", identName "orders", identName "items", ident
         failures = \txs => planFailures {ev = Ev} [fk] [] txs ++ validationFailures txs in
     [ ("a foreign key renamed with its table and dropped as a constraint is refused",
        any (\u => case u of { DropsForeignKeyAsConstraint _ => True; _ => False })
-           (failures (oneOf [RenameTable orders renamed, DropConstraint moved name])))
+           (failures (oneOf [RenameTable orders renamed, DropConstraint moved name []])))
     , ("a column added of a domain the plan creates has no constant missing value",
        any (\u => case u of { PreconditionNotHeld _ ConstantDefaultOfUnconstrainedType => True; _ => False })
            (failures (oneOf [ Create (DbDomain domain) Refl

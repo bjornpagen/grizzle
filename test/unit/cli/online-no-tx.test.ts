@@ -936,6 +936,7 @@ const resumabilityCases = [
 	"first-transaction-validated-domain-check-allowed",
 	"post-commit-validated-domain-check-refused",
 	"final-transaction-validated-domain-check-refused",
+	"final-transaction-multi-stmt-validated-domain-check-refused",
 	"invalid-no-tx-file-refused",
 	"single-tx-folder-exempt"
 ] as const
@@ -1309,7 +1310,8 @@ export const onlineFolderResumabilityVerifierEnforcesClosedPreFinalSet = propert
 				if (
 					mode === "first-transaction-validated-domain-check-allowed" ||
 					mode === "post-commit-validated-domain-check-refused" ||
-					mode === "final-transaction-validated-domain-check-refused"
+					mode === "final-transaction-validated-domain-check-refused" ||
+					mode === "final-transaction-multi-stmt-validated-domain-check-refused"
 				) {
 					const dropSql = 'ALTER DOMAIN "Narrow"."ItemKind" DROP CONSTRAINT "enum_chk";'
 					const addSql =
@@ -1332,11 +1334,16 @@ export const onlineFolderResumabilityVerifierEnforcesClosedPreFinalSet = propert
 									{ file: "003.sql", text: addSql },
 									{ file: "004.sql", text: laterSql }
 								]
-							: [
-									{ file: "001.sql", text: clearSql },
-									{ file: "002.sql", text: `${newTransactionHeader}${dropSql}` },
-									{ file: "003.sql", text: addSql }
-								]
+							: mode === "final-transaction-multi-stmt-validated-domain-check-refused"
+								? [
+										{ file: "001.sql", text: clearSql },
+										{ file: "002.sql", text: `${newTransactionHeader}${dropSql}\n${addSql}` }
+									]
+								: [
+										{ file: "001.sql", text: clearSql },
+										{ file: "002.sql", text: `${newTransactionHeader}${dropSql}` },
+										{ file: "003.sql", text: addSql }
+									]
 					const res = yield* Effect.result(
 						verifyOnlineFolderResumable("migrations/Narrow/2_late", files)
 					)
@@ -1344,7 +1351,12 @@ export const onlineFolderResumabilityVerifierEnforcesClosedPreFinalSet = propert
 						assert.fail("expected a validated domain CHECK after a pre-final commit to fail")
 					}
 					assert.ok(res.failure.reason instanceof OnlineFolderUnresumable)
-					assert.equal(res.failure.reason.at, "migrations/Narrow/2_late/003.sql")
+					assert.equal(
+						res.failure.reason.at,
+						mode === "final-transaction-multi-stmt-validated-domain-check-refused"
+							? "migrations/Narrow/2_late/002.sql"
+							: "migrations/Narrow/2_late/003.sql"
+					)
 					return
 				}
 				if (mode === "invalid-no-tx-file-refused") {
@@ -1367,7 +1379,7 @@ export const onlineFolderResumabilityVerifierEnforcesClosedPreFinalSet = propert
 			kind: "specification",
 			name: "Closed resumable pre-final DDL invariant (GZ0934) across CREATE DOMAIN, CREATE TYPE, -- grizzle: no-transaction, and post-commit GZ010 guards"
 		},
-		box: "online folder resumability verification case (16 cases)",
+		box: "online folder resumability verification case (17 cases)",
 		kept: [],
 		kills: [
 			{

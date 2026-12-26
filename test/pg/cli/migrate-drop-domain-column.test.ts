@@ -1,14 +1,26 @@
 /**
  * Live PostgreSQL 19 verification that `--drop <schema>.<relation>.<attribute>` drops a column whose type is an
- * enumeration's domain from a populated table online, exactly as it drops a column of a built-in type
- * (`Grizzle.Migrate.Draft.planTableChange`), and that the enumeration no longer declared is dropped after it.
+ * enumeration's domain or a composite-backed sum type from a populated table online, exactly as it drops a column of
+ * a built-in type (`Grizzle.Migrate.Draft.planTableChange`), and that the no-longer-declared domain and composite
+ * types are dropped after it.
  *
- * 1. v1 installs `DomCol.Member(id, name, role: MemberRole)` and two rows are stored. No program reads or writes `role`.
- * 2. v2 declares neither `role` nor `MemberRole`. Drafting without `--drop` refuses `GZ1001` (never `GZ1007`: the
- *    table needs no reshape). Drafting with `--contract --drop DomCol.Member.role` drafts `ALTER TABLE ... DROP COLUMN
- *    "role"` and `DROP DOMAIN "DomCol"."MemberRole"`, with no empty-table guard.
- * 3. The folder applies over the two rows: they keep `id` and `name`, the column and the domain are gone, and the
- *    table's `pg_class.oid` and `relfilenode` are the ones it had (no row was rewritten).
+ * - `populated-domain-column-drop`:
+ *   1. v1 installs `DomCol.Member(id, name, role: MemberRole)` and two rows are stored. No program reads or writes `role`.
+ *   2. v2 declares neither `role` nor `MemberRole`. Drafting without `--drop` refuses `GZ1001` (never `GZ1007`: the
+ *      table needs no reshape). Drafting with `--contract --drop DomCol.Member.role` drafts `ALTER TABLE ... DROP COLUMN
+ *      "role"` and `DROP DOMAIN "DomCol"."MemberRole"`, with no empty-table guard.
+ *   3. The folder applies over the two rows: they keep `id` and `name`, the column and the domain are gone, and the
+ *      table's `pg_class.oid` and `relfilenode` are the ones it had (no row was rewritten).
+ * - `populated-composite-column-drop`:
+ *   1. v1 installs `DomCol.Member(id, name, payload: MemberPayload)` where `MemberPayload` is a `g.sum` backed by
+ *      composite `CREATE TYPE` objects, and two rows (one per arm) are stored.
+ *   2. v2 removes `payload` and `MemberPayload` (keeping `MemberPayloadKind` while generation 0's retained composite
+ *      stays in the open window). Drafting without `--drop` refuses `GZ1001` (never `GZ1007`). Drafting with
+ *      `--contract --drop DomCol.Member.payload` drafts `DROP COLUMN "payload"` and `DROP DOMAIN "DomCol"."MemberPayload"`
+ *      with no empty-table guard. Applying over the two rows keeps `id` and `name` and leaves `oid` and `relfilenode`
+ *      unchanged.
+ *   3. v3 removes `MemberPayloadKind` under `--contract`, closing the window so both composite `CREATE TYPE` objects
+ *      (`DROP TYPE`) and `MemberPayloadKind` (`DROP DOMAIN`) are dropped cleanly with zero remaining composite types.
  *
  * Bound: `ALTER TABLE ... DROP COLUMN` takes ACCESS EXCLUSIVE on the table for one catalog write and reads no row
  * (`Migrate.Axioms` `DropColumn`: `CatalogOnly`); the unchanged `relfilenode` is the measurement.
@@ -58,7 +70,9 @@ export default {
 } satisfies gConfig.Config
 `
 
-const schemaText = (hasRole: boolean): string => `import * as g from "@bjornpagen/grizzle/schema"
+const domainSchemaText = (
+	hasRole: boolean
+): string => `import * as g from "@bjornpagen/grizzle/schema"
 ${hasRole ? `\nexport const MemberRole = g.enumeration("MemberRole", ["owner", "editor"])` : ""}
 export const Member = g.relation(
 	"Member",
@@ -67,6 +81,61 @@ export const Member = g.relation(
 )
 
 export const DomCol = g.schema("DomCol", [Member], [])
+
+export const allMembers = g
+	.query("allMembers", DomCol)
+	.scans(Member)
+	.rule((r) => {
+		const { m } = r.vars({ m: Member })
+		return r.atom(Member, { id: m.id, name: m.name }).project({ id: m.id, name: m.name })
+	})
+
+export const app = g.principal(
+	"app",
+	DomCol,
+	[],
+	[allMembers],
+	[],
+	[],
+	[],
+	[g.policy(Member, g.allTuples)],
+	[],
+	[]
+)
+
+export const domcol_app = g.loginRole("domcol_app", DomCol, [app], 4, 10_000)
+`
+
+const compositeSchemaText = (
+	phase: "v1" | "v2" | "v3"
+): string => `import * as g from "@bjornpagen/grizzle/schema"
+${
+	phase === "v1"
+		? `
+export const MemberPayloadKind = g.unorderedEnumeration("MemberPayloadKind", ["none", "stated"])
+export const MemberPayload = g.sum(
+	"MemberPayload",
+	MemberPayloadKind,
+	{
+		none: {},
+		stated: { seq: g.int8, note: g.str.bytes(64) }
+	},
+	{
+		none: g.noCheck,
+		stated: g.noCheck
+	}
+)`
+		: phase === "v2"
+			? `\nexport const MemberPayloadKind = g.unorderedEnumeration("MemberPayloadKind", ["none", "stated"])`
+			: ""
+}
+export const Member = g.relation(
+	"Member",
+	{ id: g.int8, name: g.str.bytes(64)${phase === "v1" ? ", payload: MemberPayload" : ""} },
+	(m) => [m.id]
+)
+
+export const DomCol = g.schema("DomCol", [Member], [${phase === "v2" ? "MemberPayloadKind" : ""}])
 
 export const allMembers = g
 	.query("allMembers", DomCol)
@@ -126,7 +195,7 @@ if (r._tag === "Success") {
 }
 `
 
-const scenarioKinds = ["populated-domain-column-drop"] as const
+const scenarioKinds = ["populated-domain-column-drop", "populated-composite-column-drop"] as const
 type ScenarioKind = (typeof scenarioKinds)[number]
 
 const scenarioBox = finite<ScenarioKind>((source) => source.draw(element(scenarioKinds)))
@@ -143,7 +212,7 @@ export const dropsDomainTypedColumnOfPopulatedTableOnline = property.exhaust(sce
 					const checkoutRoot = yield* checkout
 					const { member, name: database } = yield* db
 					const fs = yield* FileSystem.FileSystem
-					const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-dom-col-" })
+					const dir = yield* fs.makeTempDirectoryScoped({ prefix: `grizzle-dom-col-${scenario}-` })
 					yield* Effect.addFinalizer(() => Effect.ignore(dropRoles(member, database, root)))
 					yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
 					yield* fs.writeFileString(`${dir}/grizzle.config.ts`, configText)
@@ -161,34 +230,57 @@ export const dropsDomainTypedColumnOfPopulatedTableOnline = property.exhaust(sce
 							`SELECT c.oid::text || '|' || c.relfilenode::text FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = '${root}' AND c.relname = 'Member'`
 						)
 
-					yield* fs.writeFileString(`${dir}/dom-col.schema.ts`, schemaText(true))
+					const isComposite = scenario === "populated-composite-column-drop"
+					const droppedCol = isComposite ? "payload" : "role"
+
+					yield* fs.writeFileString(
+						`${dir}/dom-col.schema.ts`,
+						isComposite ? compositeSchemaText("v1") : domainSchemaText(true)
+					)
 					yield* ok(["migrate", "new", "grizzle.config.ts", "v1"])
 					yield* ok(["generate", "grizzle.config.ts"])
 					yield* ok(["migrate", "grizzle.config.ts", "--lock-wait", "5"])
-					yield* q(
-						`INSERT INTO "${root}"."Member" (id, name, role) VALUES (1, 'ada', 0), (2, 'bo', 1)`
-					)
+					if (isComposite) {
+						const compsBefore = yield* q(
+							`SELECT count(*) FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace JOIN pg_catalog.pg_class c ON c.oid = t.typrelid WHERE n.nspname IN ('${root}', '__grizzle__${root}') AND t.typtype = 'c' AND c.relkind = 'c'`
+						)
+						assert.ok(
+							Number(compsBefore[0] ?? "0") >= 2,
+							`v1 installs the sum's composite types: ${Arr.join(compsBefore, ",")}`
+						)
+						yield* q(
+							`INSERT INTO "${root}"."Member" (id, name, payload) VALUES (1, 'ada', ROW(0, '{}')::"${root}"."MemberPayload"), (2, 'bo', ROW(1, '{"(hi,42)"}')::"${root}"."MemberPayload")`
+						)
+					} else {
+						yield* q(
+							`INSERT INTO "${root}"."Member" (id, name, role) VALUES (1, 'ada', 0), (2, 'bo', 1)`
+						)
+					}
 					const fileBefore = yield* tableFile()
 
-					yield* fs.writeFileString(`${dir}/dom-col.schema.ts`, schemaText(false))
+					yield* fs.writeFileString(
+						`${dir}/dom-col.schema.ts`,
+						isComposite ? compositeSchemaText("v2") : domainSchemaText(false)
+					)
 					const noDrop = yield* runRaw(["migrate", "new", "grizzle.config.ts", "v2_no_drop"])
 					assert.ok(
 						noDrop.status === 1 &&
 							Arr.some(noDrop.lines, Str.includes("GZ1001")) &&
 							!Arr.some(noDrop.lines, Str.includes("GZ1007")),
-						`dropping a domain-typed column without --drop refuses GZ1001, never GZ1007: ${Arr.join(noDrop.lines, "\n")}`
+						`dropping a ${isComposite ? "composite" : "domain"}-typed column without --drop refuses GZ1001, never GZ1007: ${Arr.join(noDrop.lines, "\n")}`
 					)
 
+					const migrationName = isComposite ? "v2_drop_payload" : "v2_drop_role"
 					yield* ok([
 						"migrate",
 						"new",
 						"grizzle.config.ts",
-						"v2_drop_role",
+						migrationName,
 						"--contract",
 						"--drop",
-						`${root}.Member.role`
+						`${root}.Member.${droppedCol}`
 					])
-					const folder = `${dir}/migrations/${root}/2_v2_drop_role`
+					const folder = `${dir}/migrations/${root}/2_${migrationName}`
 					const names = Arr.sort(
 						Arr.filter(yield* fs.readDirectory(folder), Str.endsWith(".sql")),
 						Order.String
@@ -197,10 +289,11 @@ export const dropsDomainTypedColumnOfPopulatedTableOnline = property.exhaust(sce
 						yield* Effect.forEach(names, (name) => fs.readFileString(`${folder}/${name}`)),
 						"\n"
 					)
-					const dropColumnAt = Str.indexOf(`ALTER TABLE "${root}"."Member" DROP COLUMN "role";`)(
-						sql
-					)
-					const dropDomainAt = Str.indexOf(`DROP DOMAIN "${root}"."MemberRole"`)(sql)
+					const dropColumnAt = Str.indexOf(
+						`ALTER TABLE "${root}"."Member" DROP COLUMN "${droppedCol}";`
+					)(sql)
+					const droppedDomainName = isComposite ? "MemberPayload" : "MemberRole"
+					const dropDomainAt = Str.indexOf(`DROP DOMAIN "${root}"."${droppedDomainName}"`)(sql)
 					assert.ok(
 						dropColumnAt._tag === "Some" &&
 							dropDomainAt._tag === "Some" &&
@@ -223,18 +316,58 @@ export const dropsDomainTypedColumnOfPopulatedTableOnline = property.exhaust(sce
 					)
 					assert.deepEqual(
 						yield* q(
-							`SELECT count(*) FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid = a.attrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = '${root}' AND c.relname = 'Member' AND a.attname = 'role' AND NOT a.attisdropped`
+							`SELECT count(*) FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid = a.attrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = '${root}' AND c.relname = 'Member' AND a.attname = '${droppedCol}' AND NOT a.attisdropped`
 						),
 						["0"],
 						"the column is gone"
 					)
-					assert.deepEqual(
-						yield* q(
-							`SELECT count(*) FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = '${root}' AND t.typname = 'MemberRole'`
-						),
-						["0"],
-						"the domain is gone"
-					)
+					if (isComposite) {
+						yield* fs.writeFileString(`${dir}/dom-col.schema.ts`, compositeSchemaText("v3"))
+						yield* ok(["migrate", "new", "grizzle.config.ts", "v3_drop_composites", "--contract"])
+						const v3Folder = `${dir}/migrations/${root}/3_v3_drop_composites`
+						const v3Names = Arr.sort(
+							Arr.filter(yield* fs.readDirectory(v3Folder), Str.endsWith(".sql")),
+							Order.String
+						)
+						const v3Sql = Arr.join(
+							yield* Effect.forEach(v3Names, (name) => fs.readFileString(`${v3Folder}/${name}`)),
+							"\n"
+						)
+						assert.ok(
+							Str.includes("DROP TYPE ")(v3Sql) &&
+								Str.includes(`DROP DOMAIN "${root}"."MemberPayloadKind"`)(v3Sql),
+							`closing the window drafts DROP TYPE for the composites and DROP DOMAIN for the tag enum:\n${v3Sql}`
+						)
+						yield* ok(["generate", "grizzle.config.ts"])
+						yield* ok(["migrate", "grizzle.config.ts", "--lock-wait", "5"])
+						assert.deepEqual(
+							yield* q(`SELECT count(*) FROM ${internals}.generation`),
+							["3"],
+							"composite cleanup committed as generation 3"
+						)
+						assert.deepEqual(
+							yield* q(
+								`SELECT count(*) FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = '${root}' AND t.typname IN ('MemberPayload', 'MemberPayloadKind')`
+							),
+							["0"],
+							"the sum domain and its tag domain are gone"
+						)
+						assert.deepEqual(
+							yield* q(
+								`SELECT count(*) FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace JOIN pg_catalog.pg_class c ON c.oid = t.typrelid WHERE n.nspname IN ('${root}', '__grizzle__${root}') AND t.typtype = 'c' AND c.relkind = 'c'`
+							),
+							["0"],
+							"all composite types for the dropped column are gone"
+						)
+					} else {
+						assert.deepEqual(
+							yield* q(
+								`SELECT count(*) FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = '${root}' AND t.typname = 'MemberRole'`
+							),
+							["0"],
+							"the domain is gone"
+						)
+					}
 					assert.deepEqual(
 						yield* tableFile(),
 						fileBefore,
@@ -261,9 +394,9 @@ export const dropsDomainTypedColumnOfPopulatedTableOnline = property.exhaust(sce
 			),
 	oracle: {
 		kind: "specification",
-		name: "PG19 online DROP COLUMN of a domain-typed column of a populated table under --drop, then DROP DOMAIN"
+		name: "PG19 online DROP COLUMN of a domain-typed or composite-typed column of a populated table under --drop, then DROP DOMAIN / DROP TYPE"
 	},
-	box: "(scenario: populated-domain-column-drop)",
+	box: "(scenario: populated-domain-column-drop | populated-composite-column-drop)",
 	kept: [],
 	kills: []
 })

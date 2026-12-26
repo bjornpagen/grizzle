@@ -412,9 +412,9 @@ redeps (MkDescribed x _ ds) = Redeps x ds
 ||| What each change does to the catalog. A constraint added or validated, a default dropped, a function's caller
 ||| revoked and a domain's CHECK added, dropped or validated change no catalog object (a CHECK, key or NOT NULL is part
 ||| of its table, an EXECUTE privilege of its function), so they require the objects they name standing. A replaced
-||| view, function or policy depends on what its new definition reads; a table a column was dropped from, on what the
-||| change says it is left depending on. A rename, a move to another schema and a column added or dropped with grants
-||| on it are never in order until their effect is modelled here.
+||| view, function or policy depends on what its new definition reads; a table a column or constraint was dropped from, on
+||| what the change says it is left depending on. A rename, a move to another schema and a column added or dropped with
+||| grants on it are never in order until their effect is modelled here.
 public export
 effectOf : {0 ev : Evidence} -> DdlChange ev -> Effect ObjKey
 effectOf (Create o _)                          = creates (describeObject o)
@@ -426,7 +426,7 @@ effectOf (AddNotValid (NotNullAdd t _ _))      = Requires [typeRelKey t]
 effectOf (ValidateConstraint (CheckAdd t _ _)) = Requires [typeRelKey t]
 effectOf (ValidateConstraint (ForeignKeyAdd fk)) = Requires [objKey {ev} (DbForeignKey fk)]
 effectOf (ValidateConstraint (NotNullAdd t _ _)) = Requires [typeRelKey t]
-effectOf (DropConstraint t _)                  = Requires [typeRelKey t]
+effectOf (DropConstraint t _ after)            = Redeps (typeRelKey t) after
 effectOf (AddUniqueUsingIndex t n)             = Drops (IndexKey (MkQualCatalog (catalogName t.schema) (catalogName n)))
 effectOf (CreateIndexPlain i)                  = creates (describeObject {ev} (DbIndex i))
 effectOf (CreateIndexOnline i)                 = creates (describeObject {ev} (DbIndex i))

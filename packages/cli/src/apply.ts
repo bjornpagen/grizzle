@@ -3244,7 +3244,10 @@ export const verifyOnlineFolderResumable = (
 			for (const x of finalTxFiles) {
 				if (
 					Str.includes("ALTER DOMAIN")(x.text) &&
-					parsePreFinalDdl(x.text).kind === "addDomainCheckValidated"
+					Arr.some(
+						splitSqlStatements(x.text),
+						(stmt) => parsePreFinalDdl(stmt).kind === "addDomainCheckValidated"
+					)
 				) {
 					return yield* cliError(
 						new OnlineFolderUnresumable({
