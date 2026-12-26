@@ -133,6 +133,9 @@ const normalizeLegacyUpdateProgram = (entry: unknown): unknown =>
 		? { ...entry, expected: Arr.map(entry["expected"], normalizeLegacyExpected) }
 		: entry
 
+const defaultLegacyCache = (method: unknown): { readonly kind: "noCache" | "noStore" } =>
+	method === "GET" ? { kind: "noCache" } : { kind: "noStore" }
+
 const normalizeLegacyRoute = (entry: unknown): unknown => {
 	if (!isNode(entry)) {
 		return entry
@@ -140,11 +143,31 @@ const normalizeLegacyRoute = (entry: unknown): unknown => {
 	const keys = Rec.keys(entry)
 	if (keys.length === 3 && keys[0] === "method" && keys[1] === "path" && keys[2] === "program") {
 		return {
+			cache: defaultLegacyCache(entry["method"]),
+			ifMatch: { kind: "none" },
 			method: entry["method"],
 			path: entry["path"],
 			program: entry["program"],
 			query: [],
 			status: "200"
+		}
+	}
+	if (
+		keys.length === 5 &&
+		keys[0] === "method" &&
+		keys[1] === "path" &&
+		keys[2] === "program" &&
+		keys[3] === "query" &&
+		keys[4] === "status"
+	) {
+		return {
+			cache: defaultLegacyCache(entry["method"]),
+			ifMatch: { kind: "none" },
+			method: entry["method"],
+			path: entry["path"],
+			program: entry["program"],
+			query: entry["query"],
+			status: entry["status"]
 		}
 	}
 	return entry

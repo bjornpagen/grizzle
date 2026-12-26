@@ -148,6 +148,24 @@ const toolUiShape: Shape = sum({
 
 const toolShape: Shape = rec({ confirm: confirmShape, program: str, title: str, ui: toolUiShape })
 
+const validatorTargetShape: Shape = sum({
+	row: {},
+	body: { body: str }
+})
+
+const routeCacheShape: Shape = sum({
+	noStore: {},
+	noCache: {},
+	privateMaxAge: { seconds: int },
+	immutable: {},
+	validator: { ifNoneMatchParam: str, matchedField: str, stampField: str, target: validatorTargetShape }
+})
+
+const ifMatchShape: Shape = sum({
+	none: {},
+	param: { name: str }
+})
+
 const pathSegmentShape: Shape = sum({
 	literal: { text: str },
 	param: { name: str }
@@ -160,7 +178,7 @@ const queryPresenceShape: Shape = sum({
 
 const queryParamShape: Shape = rec({ name: str, param: str, presence: queryPresenceShape })
 
-const routeShape: Shape = rec({ method: oneOf(methods), path: seq1(pathSegmentShape), program: str, query: set(queryParamShape), status: oneOf(successStatuses) })
+const routeShape: Shape = rec({ cache: routeCacheShape, ifMatch: ifMatchShape, method: oneOf(methods), path: seq1(pathSegmentShape), program: str, query: set(queryParamShape), status: oneOf(successStatuses) })
 
 const endpointShape: Shape = sum({
 	mcp: { apps: oneOf(appsModes), description: str, name: str, resources: set(mcpResourceShape), sqlTools: set(sqlToolShape), title: str, tools: set(toolShape) },

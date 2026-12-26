@@ -244,6 +244,7 @@ const authorized =
 		const claims = author.claims(payload)
 		return claims.tag === "Encoded"
 			? encoded({
+					viewerHash: "viewer_author",
 					admitted: Effect.succeed(authorAdmitted),
 					...call(R.principal(author, claims.value))
 				})
@@ -350,6 +351,8 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<"web", S, false> => {
 				query: [],
 				status: 200,
 				body: "none",
+				cache: { kind: "noCache" },
+				ifMatch: { kind: "none" },
 				authorize: authorized((who) => ({
 					input: (json) => {
 						const id = isObject(json) ? json.members.get("id") : null
@@ -392,7 +395,9 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<"web", S, false> => {
 				],
 				query: [],
 				status: 200,
-				body: "json"
+				body: "json",
+				cache: { kind: "noStore" },
+				ifMatch: { kind: "none" }
 			},
 			{
 				...insertCall,
@@ -405,7 +410,9 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<"web", S, false> => {
 				],
 				query: [],
 				status: 200,
-				body: "json"
+				body: "json",
+				cache: { kind: "noStore" },
+				ifMatch: { kind: "none" }
 			}
 		],
 		mcp: [

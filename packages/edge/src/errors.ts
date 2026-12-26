@@ -62,6 +62,7 @@ export const callStatus: { readonly [T in CallError["_tag"]]: number } = {
  *   safe to call again (503).
  * - `inputTooLarge`: the body holds more bytes than the endpoint's input may (413).
  * - `input`: the body is no UTF-8 JSON text, or not the program's input (400).
+ * - `preconditionRequired`: a write route requiring an `If-Match` precondition header received none (428).
  */
 export type RefusalKind =
 	| "route"
@@ -75,6 +76,7 @@ export type RefusalKind =
 	| "verifierUnavailable"
 	| "inputTooLarge"
 	| "input"
+	| "preconditionRequired"
 
 /** A refusal at the MCP endpoint: its kind and its words. */
 export class RequestRefused extends Data.TaggedError("RequestRefused")<{
@@ -98,7 +100,8 @@ export const refusalStatus: { readonly [K in RefusalKind]: number } = {
 	forbidden: 403,
 	verifierUnavailable: 503,
 	inputTooLarge: 413,
-	input: 400
+	input: 400,
+	preconditionRequired: 428
 }
 
 /**

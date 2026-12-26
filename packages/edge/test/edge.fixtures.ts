@@ -2391,6 +2391,7 @@ const elicitEndpoints: Endpoints<string, ElicitLedger, false> = {
 							return {
 								tag: "Encoded",
 								value: {
+									viewerHash: "viewer_signoff",
 									admitted: Effect.succeed(signoffAdmitted),
 									input: (json) => {
 										if (!isObject(json)) {
@@ -2495,6 +2496,7 @@ const elicitEndpoints: Endpoints<string, ElicitLedger, false> = {
 							return {
 								tag: "Encoded",
 								value: {
+									viewerHash: "viewer_signoff_label",
 									admitted: Effect.succeed(signoffAdmitted),
 									input: (json) => {
 										if (!isObject(json)) {
@@ -3174,6 +3176,8 @@ export const httpEndpointWithClient = <
 					query: [],
 					status: 200,
 					body: "json",
+					cache: { kind: "noStore" },
+					ifMatch: { kind: "none" },
 					inputSchema: anyObjectSchema,
 					outputSchema: anyObjectSchema,
 					maxBodyBytes: 64,
@@ -3184,6 +3188,7 @@ export const httpEndpointWithClient = <
 							: {
 									tag: "Encoded",
 									value: {
+										viewerHash: "viewer_read",
 										admitted: Effect.succeed(new Map([["Item.read", { tag: "Admitted" }]])),
 										input: () => ({
 											tag: "Encoded",

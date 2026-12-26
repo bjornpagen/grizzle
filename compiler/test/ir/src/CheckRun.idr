@@ -28,6 +28,7 @@ import BundleRun
 import SideRun
 import DerivedRun
 import KeysTest
+import RoutePathTest
 
 %default total
 
@@ -329,4 +330,5 @@ main = do
   bu <- bundleChecks
   sd <- sideChecks
   dr <- derivedChecks
-  if all id ([b, t1, t2, e1, e2, i1, i2, k1, k2, k3, k4, k5, s1, s2, s3, s4, s5, r1, el, bu, sd, dr] ++ pb ++ sw ++ ks) then exitSuccess else exitWith (ExitFailure 1)
+  rp <- routePathChecks pg
+  if all id ([b, t1, t2, e1, e2, i1, i2, k1, k2, k3, k4, k5, s1, s2, s3, s4, s5, r1, el, bu, sd, dr, rp] ++ pb ++ sw ++ ks) then exitSuccess else exitWith (ExitFailure 1)

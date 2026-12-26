@@ -360,8 +360,8 @@ post : IsProgram a => NonEmpty PathSegmentDesc -> a -> Route
 post path prog = PostRoute path (programOf prog)
 
 routeDesc : Route -> Outcome RouteDesc
-routeDesc (GetRoute path q) = mapOutcome (\p => MkRoute MethodGet path p [] Status200) (queryName q)
-routeDesc (PostRoute path prog) = mapOutcome (\p => MkRoute MethodPost path p [] Status200) (programNameOf prog)
+routeDesc (GetRoute path q) = mapOutcome (\p => MkRoute CacheNoCache IfMatchNone MethodGet path p [] Status200) (queryName q)
+routeDesc (PostRoute path prog) = mapOutcome (\p => MkRoute CacheNoStore IfMatchNone MethodPost path p [] Status200) (programNameOf prog)
 
 ||| `http "api" Shop Web Buyer [get "/orders" myOrders]` (`g.http`): at least one route.
 export

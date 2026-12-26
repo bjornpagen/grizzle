@@ -88,29 +88,47 @@ memberFor : (ms : List InputMember) -> ParamSpec r -> Lookup (Fin (length ms))
 memberFor [] _ = Missing
 memberFor (m :: ms) p = if isMember p m then Found FZ else mapLookup FS (memberFor ms p)
 
--- A checked path's method, segments and query parameters.
+-- A checked path's method, segments, query parameters, cache policy and If-Match binding.
 methodOf : CheckedPath ps -> Method
-methodOf (GetPath _ _ _ _) = MethodGet
-methodOf (BodyPath m _ _ _) = bodyMethodOf m
+methodOf (GetPath _ _ _ _ _) = MethodGet
+methodOf (BodyPath m _ _ _ _) = bodyMethodOf m
 
 segmentsOf : CheckedPath ps -> NonEmpty (PathSegment ps)
-segmentsOf (GetPath segs _ _ _) = segs
-segmentsOf (BodyPath _ segs _ _) = segs
+segmentsOf (GetPath segs _ _ _ _) = segs
+segmentsOf (BodyPath _ segs _ _ _) = segs
 
 queryOf : CheckedPath ps -> List (CheckedQueryParam ps)
-queryOf (GetPath _ qs _ _) = qs
-queryOf (BodyPath _ _ qs _) = qs
+queryOf (GetPath _ qs _ _ _) = qs
+queryOf (BodyPath _ _ qs _ _) = qs
+
+cacheOf : CheckedPath ps -> CheckedCache ps
+cacheOf (GetPath _ _ c _ _) = c
+cacheOf (BodyPath _ _ _ _ _) = CheckedNoStore
+
+ifMatchOf : CheckedPath ps -> CheckedIfMatch ps
+ifMatchOf (GetPath _ _ _ _ _) = CheckedIfMatchNone
+ifMatchOf (BodyPath _ _ _ im _) = im
 
 -- One NonEmpty's every element lowered, every refusal gathered.
 gatherNE : (a -> Outcome b) -> NonEmpty a -> Outcome (NonEmpty b)
 gatherNE f (MkNonEmpty x xs) = mapOutcome (\(y, ys) => MkNonEmpty y ys) (both (f x) (gatherAll f xs))
 
--- Whether a scalar wire is a pgvector (bare or refined), which cannot be bound as a URL path segment (the edge reads
--- path segments as JSON string/number/boolean, while JsonCheck.vector requires a JSON array).
-isVectorScalar : ScalarWire -> Bool
-isVectorScalar (VectorOf _ _ _) = True
-isVectorScalar (DomainOf _ inner) = isVectorScalar inner
-isVectorScalar _ = False
+-- Whether a scalar wire reads as a structured JSON value (a pgvector array or a date-range object, bare or refined),
+-- which cannot be bound in a URL path segment, URL query parameter or HTTP header (the edge reads those as JSON
+-- string, number or boolean, while JsonCheck.vector requires an array and JsonCheck.dateRange requires an object).
+isStructuredScalar : ScalarWire -> Bool
+isStructuredScalar (VectorOf _ _ _) = True
+isStructuredScalar (ScalarOf WDateRange) = True
+isStructuredScalar (DomainOf _ inner) = isStructuredScalar inner
+isStructuredScalar _ = False
+
+-- Whether a non-scalar wire comes from a scalar-level schema type (enumeration or sum) not yet lowered as a URL/header
+-- scalar, as opposed to a composite/array relation parameter which Check.Access already ruled out.
+isUnloweredUrlWire : NonScalarWire -> Bool
+isUnloweredUrlWire WireEnumeration = True
+isUnloweredUrlWire WireSum = True
+isUnloweredUrlWire WireNestedSum = True
+isUnloweredUrlWire _ = False
 
 -- A checked segment over the program's parameters as a route segment over its input members.
 segmentOf : RefusalAt -> (ps : List (ParamSpec r)) -> (ms : List InputMember) -> DeclPath -> PathSegment ps -> Outcome (RouteSegment (length ms))
@@ -118,10 +136,13 @@ segmentOf _ _ _ _ (PathText t) = Done (SegLiteral t)
 segmentOf at ps ms prog (PathBinds i _) = case memberFor ms (index' ps i) of
   Found j => case readScalar (memberWire (index' ms j)) of
     IsScalar w =>
-      if isVectorScalar w
+      if isStructuredScalar w
         then Refused (neSingleton (MkRefusal at (NotImplemented TypeWireUnlowered)))
         else Done (SegMember j w)
-    NotScalar _ => ice (Unproduced ShapeNestedRead (SubjectDecl prog))
+    NotScalar k =>
+      if isUnloweredUrlWire k
+        then Refused (neSingleton (MkRefusal at (NotImplemented TypeWireUnlowered)))
+        else ice (Unproduced ShapeNestedRead (SubjectDecl prog))
   Missing => ice (Missed (LookupMember MParameter (SubjectDecl prog)))
 
 -- A checked query parameter over the program's parameters as a route query parameter over its input members.
@@ -129,15 +150,89 @@ queryParamOf : RefusalAt -> (ps : List (ParamSpec r)) -> (ms : List InputMember)
 queryParamOf at ps ms prog (MkCheckedQueryParam qn i _ pres) = case memberFor ms (index' ps i) of
   Found j => case readScalar (memberWire (index' ms j)) of
     IsScalar w =>
-      if isVectorScalar w
+      if isStructuredScalar w
         then Refused (neSingleton (MkRefusal at (NotImplemented TypeWireUnlowered)))
         else Done (MkRouteQueryParam qn j w pres)
-    NotScalar _ => ice (Unproduced ShapeNestedRead (SubjectDecl prog))
+    NotScalar k =>
+      if isUnloweredUrlWire k
+        then Refused (neSingleton (MkRefusal at (NotImplemented TypeWireUnlowered)))
+        else ice (Unproduced ShapeNestedRead (SubjectDecl prog))
   Missing => ice (Missed (LookupMember MParameter (SubjectDecl prog)))
 
--- One checked route as the route Emit.Http prints: its program's lowered spec, at its checked method, path, query and status.
-routeOf : (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs : AdmittedPrograms s} -> List (ProgramSpec ev) -> CheckedRoute s pol progs -> Outcome Route
-routeOf s specs r =
+-- Whether a scalar wire is unchecked text (bare or refined with no pattern), which can bind `""` when `If-None-Match` is absent.
+isTextScalar : ScalarWire -> Bool
+isTextScalar (TextOf _) = True
+isTextScalar (DomainOf d inner) = case pattern d of
+  NoPattern => isTextScalar inner
+  Pattern _ => False
+isTextScalar _ = False
+
+-- Whether an output wire can represent an ETag stamp (text, integer, natural, or uuid, bare or refined).
+isStampWire : Wire -> Bool
+isStampWire (Text _) = True
+isStampWire (Scalar WInt2) = True
+isStampWire (Scalar WInt4) = True
+isStampWire (Scalar WInt8) = True
+isStampWire (Scalar WNatural) = True
+isStampWire (Scalar WUuid) = True
+isStampWire (Domain _ inner) = isStampWire inner
+isStampWire _ = False
+
+-- Whether an output wire is a boolean (bare or refined).
+isBoolWire : Wire -> Bool
+isBoolWire (Scalar WBool) = True
+isBoolWire (Domain _ inner) = isBoolWire inner
+isBoolWire _ = False
+
+hasValidatorFields : List (PropKey, Wire) -> Name -> Name -> Bool
+hasValidatorFields outs sf mf =
+  any (\(k, w) => keyText k == sf.text && isStampWire w) outs
+  && any (\(k, w) => keyText k == mf.text && isBoolWire w) outs
+
+validatorTargetFits : ProgramSpec ev -> ValidatorTargetDesc -> Name -> Name -> Bool
+validatorTargetFits spec ValidatorRow sf mf = case shape spec of
+  ReadCase One _ _ _ => hasValidatorFields (output spec) sf mf
+  ReadCase Many _ _ _ => hasValidatorFields (output spec) sf mf
+  RoleReadCase One _ => hasValidatorFields (output spec) sf mf
+  RoleReadCase Many _ => hasValidatorFields (output spec) sf mf
+  _ => False
+validatorTargetFits spec (ValidatorBody bn) sf mf = case shape spec of
+  SnapshotCase bs _ => any (\b => keyText b.bodyKey == bn.text && hasValidatorFields b.output sf mf) (forget bs)
+  RoleSnapshotCase sh _ => any (\b => keyText b.bodyKey == bn.text && hasValidatorFields b.output sf mf) (forget sh)
+  _ => False
+
+routeCacheOf : RefusalAt -> DeclPath -> DeclPath -> (ps : List (ParamSpec r)) -> (spec : ProgramSpec ev) -> CheckedCache ps -> Outcome (RouteCache (length (input spec)))
+routeCacheOf _ _ _ _ _ CheckedNoStore = Done EmitNoStore
+routeCacheOf _ _ _ _ _ CheckedNoCache = Done EmitNoCache
+routeCacheOf _ _ _ _ _ (CheckedPrivateMaxAge s) = Done (EmitPrivateMaxAge s)
+routeCacheOf _ _ _ _ _ CheckedImmutable = Done EmitImmutable
+routeCacheOf at epath prog ps spec (CheckedValidator i _ tgt sf mf) =
+  case memberFor (input spec) (index' ps i) of
+    Found j => case readScalar (memberWire (index' (input spec) j)) of
+      IsScalar w =>
+        if not (isTextScalar w) || not (validatorTargetFits spec tgt sf mf)
+          then Refused (neSingleton (MkRefusal at (RoutePath epath prog CacheNotAllowed)))
+          else Done (EmitValidator j tgt sf mf)
+      NotScalar _ => ice (Unproduced ShapeNestedRead (SubjectDecl prog))
+    Missing => ice (Missed (LookupMember MParameter (SubjectDecl prog)))
+
+routeIfMatchOf : RefusalAt -> (ps : List (ParamSpec r)) -> (ms : List InputMember) -> DeclPath -> CheckedIfMatch ps -> Outcome (RouteIfMatch (length ms))
+routeIfMatchOf _ _ _ _ CheckedIfMatchNone = Done EmitIfMatchNone
+routeIfMatchOf at ps ms prog (CheckedIfMatchParam i _) = case memberFor ms (index' ps i) of
+  Found j => case readScalar (memberWire (index' ms j)) of
+    IsScalar w =>
+      if isStructuredScalar w
+        then Refused (neSingleton (MkRefusal at (NotImplemented TypeWireUnlowered)))
+        else Done (EmitIfMatchParam j w)
+    NotScalar k =>
+      if isUnloweredUrlWire k
+        then Refused (neSingleton (MkRefusal at (NotImplemented TypeWireUnlowered)))
+        else ice (Unproduced ShapeNestedRead (SubjectDecl prog))
+  Missing => ice (Missed (LookupMember MParameter (SubjectDecl prog)))
+
+-- One checked route as the route Emit.Http prints: its program's lowered spec, at its checked method, path, query, status, cache and If-Match.
+routeOf : (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs : AdmittedPrograms s} -> DeclPath -> List (ProgramSpec ev) -> CheckedRoute s pol progs -> Outcome Route
+routeOf s epath specs r =
   let prog = boundPath s (bindingProgram (binding r))
       at = InDescription (boundAt s (bindingProgram (binding r))) in
   andThen (specOf specs prog) $ \spec => case (routable (shape spec), methodOf (routeCheckedPath r), shape spec) of
@@ -156,14 +251,17 @@ routeOf s specs r =
   where
     lowerRoute : RefusalAt -> DeclPath -> (spec : ProgramSpec ev) -> (0 ok : RouteCase (shape spec)) -> Method -> Outcome Route
     lowerRoute at prog spec ok m =
-      mapOutcome (\(segs, qs) => MkRoute spec ok (Declared m segs qs (routeCheckedStatus r)))
-        (both (gatherNE (segmentOf at (routeParams r) (input spec) prog) (segmentsOf (routeCheckedPath r)))
-              (gatherAll (queryParamOf at (routeParams r) (input spec) prog) (queryOf (routeCheckedPath r))))
+      mapOutcome (\((segs, qs), (c, im)) => MkRoute spec ok (Declared m segs qs (routeCheckedStatus r) c im))
+        (both
+          (both (gatherNE (segmentOf at (routeParams r) (input spec) prog) (segmentsOf (routeCheckedPath r)))
+                (gatherAll (queryParamOf at (routeParams r) (input spec) prog) (queryOf (routeCheckedPath r))))
+          (both (routeCacheOf at epath prog (routeParams r) spec (cacheOf (routeCheckedPath r)))
+                (routeIfMatchOf at (routeParams r) (input spec) prog (ifMatchOf (routeCheckedPath r)))))
 
 -- An HTTP endpoint's routes under its proof: one route per proved program, in the proof's order.
 httpRoutesOf : (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs : AdmittedPrograms s} -> List (ProgramSpec ev) -> ProvedEndpoint -> List (CheckedRoute s pol progs) -> Outcome (EndpointRoutes lg)
 httpRoutesOf s specs pe rs =
-  andThen (gatherAll (routeOf s specs) rs) $ \routes =>
+  andThen (gatherAll (routeOf s (provedEndpointPath pe) specs) rs) $ \routes =>
     if map (\r => programPath (program r)) routes /= map (.path) (provedEndpointPrograms pe)
       then ice (LengthsDiffer PairNames (SubjectDecl (provedEndpointPath pe)))
       else case decEq (length routes) (length (provedEndpointPrograms pe)) of

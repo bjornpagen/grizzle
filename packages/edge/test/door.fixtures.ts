@@ -139,6 +139,7 @@ const callOf = <L extends string, N extends string>(
 		}
 		const who = R.principal(role, claims.value)
 		return encoded({
+			viewerHash: `viewer_${who.role}`,
 			admitted: Effect.gen(function* () {
 				const ledger = yield* Ledger
 				ledger.admissions.push(who.login)

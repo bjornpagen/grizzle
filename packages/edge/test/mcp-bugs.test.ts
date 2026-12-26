@@ -296,6 +296,7 @@ export const everyMcpToolRefusalEmitsNonEmptyHumanReadableContentText = property
 					authorize: () => ({
 						tag: "Encoded",
 						value: {
+							viewerHash: "viewer_fail",
 							admitted: Effect.succeed(new Map([["failTool", { tag: "Admitted" }]])),
 							input: () => ({
 								tag: "Encoded",
@@ -316,6 +317,7 @@ export const everyMcpToolRefusalEmitsNonEmptyHumanReadableContentText = property
 								authorize: () => ({
 									tag: "Encoded",
 									value: {
+										viewerHash: "viewer_fail_target",
 										admitted: Effect.succeed(new Map([["failTool", { tag: "Admitted" }]])),
 										input: () => ({
 											tag: "Encoded",
@@ -518,6 +520,7 @@ export const mcpToolsAndSqlToolRejectNulBytesAndUnknownPropertiesBeforeExecution
 					authorize: () => ({
 						tag: "Encoded",
 						value: {
+							viewerHash: "viewer_staff",
 							admitted: Effect.succeed(admitted),
 							input: () => ({
 								tag: "Encoded",
@@ -981,6 +984,7 @@ export const authorizeWritePreservesExpectedConflictArmTagOnMcp = property.exhau
 											return {
 												tag: "Encoded",
 												value: {
+													viewerHash: checked.value.viewerHash,
 													admitted: Effect.succeed(
 														new Map([["supersedeVersion", { tag: "Admitted" }]])
 													),

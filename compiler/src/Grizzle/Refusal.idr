@@ -413,13 +413,19 @@ data AccessReason : Type where
 public export
 data PathFault : Type where
   PathParamUnknown : (param : Name) -> PathFault
+  PathLiteralInvalid : (segment : Name) -> PathFault
   PathParamNotScalar : (param : Name) -> PathFault
   PathParamTwice : (param : Name) -> PathFault
   GetParamUnbound : (param : Name) -> PathFault
   QueryNameTwice : (name : Name) -> PathFault
+  QueryDefaultInvalid : (name : Name) -> (value : PgText) -> PathFault
   StatusNotAllowed : (status : SuccessStatus) -> PathFault
   ReadServedByWriteMethod : (method : Method) -> PathFault
   RouteOverlap : (method : Method) -> PathFault
+  RouteOverlapEndpoint : (method : Method) -> (other : DeclPath) -> PathFault
+  CacheNotAllowed : PathFault
+  ValidatorParamNotPlainText : (param : Name) -> (type : TypeSpelling) -> PathFault
+  IfMatchOnGet : PathFault
 
 ||| How an MCP endpoint's tools and resources fail to fit: a tool rendered in a view no app resource of its endpoint
 ||| names; a confirmation field naming no member of its tool's input; a confirmation of a tool whose program does not

@@ -556,9 +556,17 @@ normalizeLegacyUpdateProgram (JObject ms) = JObject (map patch ms)
     patch kv = kv
 normalizeLegacyUpdateProgram v = v
 
+defaultLegacyCache : Json -> Json
+defaultLegacyCache (JString "GET") = JObject [("kind", JString "noCache")]
+defaultLegacyCache _ = JObject [("kind", JString "noStore")]
+
 normalizeLegacyRoute : Json -> Json
 normalizeLegacyRoute (JObject [("method", m), ("path", pa), ("program", pr)]) =
-  JObject [("method", m), ("path", pa), ("program", pr), ("query", JArray []), ("status", JString "200")]
+  JObject [ ("cache", defaultLegacyCache m), ("ifMatch", JObject [("kind", JString "none")])
+          , ("method", m), ("path", pa), ("program", pr), ("query", JArray []), ("status", JString "200") ]
+normalizeLegacyRoute (JObject [("method", m), ("path", pa), ("program", pr), ("query", q), ("status", s)]) =
+  JObject [ ("cache", defaultLegacyCache m), ("ifMatch", JObject [("kind", JString "none")])
+          , ("method", m), ("path", pa), ("program", pr), ("query", q), ("status", s) ]
 normalizeLegacyRoute v = v
 
 normalizeLegacyEndpoint : Json -> Json

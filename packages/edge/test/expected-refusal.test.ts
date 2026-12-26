@@ -262,6 +262,8 @@ export const expectedRefusalArmsAnswerExactStatusAndUniformEnvelope = property.e
 								query: [],
 								status: 200,
 								body: "json",
+								cache: { kind: "noStore" },
+								ifMatch: { kind: "none" },
 								role: "staff",
 								readsAttestation: false,
 								program,

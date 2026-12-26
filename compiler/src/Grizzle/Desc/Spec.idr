@@ -2053,10 +2053,26 @@ cspTs = descTs "Csp" ["An app's CSP: each list a set of origins, and each `*Sett
 public export
 routeTs : DescTsDecl
 routeTs = descTs "Route"
-  [ "An HTTP route: its method, its path, the program it calls, its URL query parameters (a set), and its declared"
-  , "HTTP success status (`200`, `201`, `202` or `204`). A set. A path is its segments in order, each a literal text or a"
-  , "scalar parameter of the program the segment's text binds; a GET binds every parameter of its program across its path"
-  , "and query, each once, and a write method binds the rest by its body." ]
+  [ "An HTTP route: its cache policy, `If-Match` header binding (`none` or `param`), method, path, the program it calls,"
+  , "its URL query parameters (a set), and its declared HTTP success status (`200`, `201`, `202` or `204`). A set. A path"
+  , "is its segments in order, each a literal text or a scalar parameter of the program the segment's text binds; a GET"
+  , "binds every parameter of its program across its path, query and validator header, each once, and a write method binds"
+  , "the rest by its body." ]
+
+public export
+validatorTargetTs : DescTsDecl
+validatorTargetTs = descTs "ValidatorTarget"
+  [ "Where a conditional GET validator reads its stamp and matched flag: a `One` read's row (`row`), or a named `One` body of a snapshot (`body`)." ]
+
+public export
+routeCacheTs : DescTsDecl
+routeCacheTs = descTs "RouteCache"
+  [ "Declarative HTTP caching policy of a route (`noStore`, `noCache`, `privateMaxAge`, `immutable`, or 1-RTT `validator`)." ]
+
+public export
+ifMatchTs : DescTsDecl
+ifMatchTs = descTs "IfMatch"
+  [ "Whether a write route binds the HTTP `If-Match` header into one of its scalar parameters (`param`), refusing 428 when absent, or reads no `If-Match` header (`none`)." ]
 
 public export
 pathSegmentTs : DescTsDecl
@@ -3243,14 +3259,101 @@ queryParamObj =
     (\[n, p, pr] => MkQueryParam n p pr) (\(MkQueryParam n p pr) => [n, p, pr]) (\[_, _, _] => Refl) (\(MkQueryParam _ _ _) => Refl) Refl
 
 public export
+validatorTargetArms : Arms Outer ValidatorTargetDesc [[], [Name]]
+validatorTargetArms = ACons (arm "row" (kind none) (\[] => ValidatorRow))
+                    $ ALast (arm "body" (member "body" nameS $ kind none) (\[b] => ValidatorBody b))
+
+public export
+validatorTargetFrom : ValidatorTargetDesc -> Choice [[], [Name]]
+validatorTargetFrom ValidatorRow = Here []
+validatorTargetFrom (ValidatorBody b) = There (Here [b])
+
+0 validatorTargetInj : (c : Choice [[], [Name]]) -> validatorTargetFrom (injectArms validatorTargetArms c) = c
+validatorTargetInj (Here []) = Refl
+validatorTargetInj (There (Here [_])) = Refl
+
+0 validatorTargetCovers : (x : ValidatorTargetDesc) -> injectArms validatorTargetArms (validatorTargetFrom x) = x
+validatorTargetCovers ValidatorRow = Refl
+validatorTargetCovers (ValidatorBody _) = Refl
+
+public export
+validatorTargetObj : Obj ValidatorTargetDesc
+validatorTargetObj = sumObj validatorTargetTs validatorTargetArms validatorTargetFrom validatorTargetInj validatorTargetCovers Refl
+
+public export
+RouteCacheArms : List (List Type)
+RouteCacheArms = [[], [], [PositiveInt], [], [Name, Name, Name, ValidatorTargetDesc]]
+
+public export
+routeCacheArms : Arms Outer RouteCacheDesc RouteCacheArms
+routeCacheArms =
+    ACons (arm "noStore" (kind none) (\[] => CacheNoStore))
+  $ ACons (arm "noCache" (kind none) (\[] => CacheNoCache))
+  $ ACons (arm "privateMaxAge" (kind $ member "seconds" positiveS none) (\[s] => CachePrivateMaxAge s))
+  $ ACons (arm "immutable" (kind none) (\[] => CacheImmutable))
+  $ ALast (arm "validator" (member "ifNoneMatchParam" nameS $ kind $ member "matchedField" nameS $
+                            member "stampField" nameS $ member "target" (obj validatorTargetObj) none)
+            (\[p, mf, sf, t] => CacheValidator p t sf mf))
+
+public export
+routeCacheFrom : RouteCacheDesc -> Choice RouteCacheArms
+routeCacheFrom CacheNoStore = Here []
+routeCacheFrom CacheNoCache = There (Here [])
+routeCacheFrom (CachePrivateMaxAge s) = There (There (Here [s]))
+routeCacheFrom CacheImmutable = There (There (There (Here [])))
+routeCacheFrom (CacheValidator p t sf mf) = There (There (There (There (Here [p, mf, sf, t]))))
+
+0 routeCacheInj : (c : Choice RouteCacheArms) -> routeCacheFrom (injectArms routeCacheArms c) = c
+routeCacheInj (Here []) = Refl
+routeCacheInj (There (Here [])) = Refl
+routeCacheInj (There (There (Here [_]))) = Refl
+routeCacheInj (There (There (There (Here [])))) = Refl
+routeCacheInj (There (There (There (There (Here [_, _, _, _]))))) = Refl
+
+0 routeCacheCovers : (x : RouteCacheDesc) -> injectArms routeCacheArms (routeCacheFrom x) = x
+routeCacheCovers CacheNoStore = Refl
+routeCacheCovers CacheNoCache = Refl
+routeCacheCovers (CachePrivateMaxAge _) = Refl
+routeCacheCovers CacheImmutable = Refl
+routeCacheCovers (CacheValidator _ _ _ _) = Refl
+
+public export
+routeCacheObj : Obj RouteCacheDesc
+routeCacheObj = sumObj routeCacheTs routeCacheArms routeCacheFrom routeCacheInj routeCacheCovers Refl
+
+public export
+ifMatchArms : Arms Outer IfMatchDesc [[], [Name]]
+ifMatchArms = ACons (arm "none" (kind none) (\[] => IfMatchNone))
+            $ ALast (arm "param" (kind $ member "name" nameS none) (\[n] => IfMatchParam n))
+
+public export
+ifMatchFrom : IfMatchDesc -> Choice [[], [Name]]
+ifMatchFrom IfMatchNone = Here []
+ifMatchFrom (IfMatchParam n) = There (Here [n])
+
+0 ifMatchInj : (c : Choice [[], [Name]]) -> ifMatchFrom (injectArms ifMatchArms c) = c
+ifMatchInj (Here []) = Refl
+ifMatchInj (There (Here [_])) = Refl
+
+0 ifMatchCovers : (x : IfMatchDesc) -> injectArms ifMatchArms (ifMatchFrom x) = x
+ifMatchCovers IfMatchNone = Refl
+ifMatchCovers (IfMatchParam _) = Refl
+
+public export
+ifMatchObj : Obj IfMatchDesc
+ifMatchObj = sumObj ifMatchTs ifMatchArms ifMatchFrom ifMatchInj ifMatchCovers Refl
+
+public export
 routeObj : Obj RouteDesc
 routeObj =
-  recordObj routeTs (member "method" (word methodWords) $
+  recordObj routeTs (member "cache" (obj routeCacheObj) $
+             member "ifMatch" (obj ifMatchObj) $
+             member "method" (word methodWords) $
              member "path" (seq1 (obj (sumObj pathSegmentTs pathSegmentArms pathSegmentFrom pathSegmentInj pathSegmentCovers Refl))) $
              member "program" nameS $
              member "query" (setOf (obj queryParamObj)) $
              member "status" (word successStatusWords) none)
-  (\[m, pa, pr, q, s] => MkRoute m pa pr q s) (\(MkRoute m pa pr q s) => [m, pa, pr, q, s]) (\[_, _, _, _, _] => Refl) (\(MkRoute _ _ _ _ _) => Refl) Refl
+  (\[c, im, m, pa, pr, q, s] => MkRoute c im m pa pr q s) (\(MkRoute c im m pa pr q s) => [c, im, m, pa, pr, q, s]) (\[_, _, _, _, _, _, _] => Refl) (\(MkRoute _ _ _ _ _ _ _) => Refl) Refl
 
 public export
 EndpointArms : List (List Type)

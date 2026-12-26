@@ -284,12 +284,22 @@ export const routes = {
 		.query((p) => [g.queryParam(p.line)]) satisfies g.Route,
 	getWithDefaultQuery: g
 		.route(g.GET, orderLine, () => ["orders"])
-		.query((p) => [g.queryParamAs("o", p.order), g.queryDefault(p.line, "1")]) satisfies g.Route,
+		.query((p) => [g.queryParamAs("o", p.order), g.queryDefault(p.line, "1")])
+		.cache(g.cachePrivateMaxAge(60)) satisfies g.Route,
+	getImmutable: g
+		.route(g.GET, orderLine, (p) => ["orders", p.order, "lines", p.line])
+		.cache(g.cacheImmutable) satisfies g.Route,
+	getValidator: g
+		.route(g.GET, orderLine, (p) => ["orders", p.order])
+		.validator((p) => p.line, g.bodyValidator("validator", "stamp", "matched")) satisfies g.Route,
 	post: g
 		.route(g.POST, ordersOf, (p) => ["buyers", p.buyer, "orders"])
 		.status(201) satisfies g.Route,
 	postBare: g.route(g.POST, ordersOf, () => ["orders"]) satisfies g.Route,
-	put: g.route(g.PUT, orderLine, (p) => ["orders", p.order]).status(200) satisfies g.Route,
+	put: g
+		.route(g.PUT, orderLine, (p) => ["orders", p.order])
+		.ifMatch((p) => p.line)
+		.status(200) satisfies g.Route,
 	patch: g.route(g.PATCH, orderLine, (p) => ["orders", p.order]).status(202) satisfies g.Route,
 	del: g
 		.route(g.DELETE, orderLine, (p) => ["orders", p.order, "lines", p.line])
@@ -311,6 +321,18 @@ export const routesRefused = {
 		.query((p) => [g.queryParamAs("x", p.order), g.queryParamAs("x", p.line)]),
 	// @ts-expect-error a GET route cannot declare status 204
 	getStatus204: g.route(g.GET, orderLine, (p) => ["orders", p.order, "lines", p.line]).status(204),
+	// @ts-expect-error a write route cannot declare cacheImmutable
+	putCacheImmutable: g.route(g.PUT, orderLine, (p) => ["orders", p.order]).cache(g.cacheImmutable),
+	// @ts-expect-error a GET route cannot declare ifMatch
+	getIfMatch: g.route(g.GET, orderLine, (p) => ["orders", p.order]).ifMatch((p) => p.line),
+	putValidator: g
+		.route(g.PUT, orderLine, (p) => ["orders", p.order])
+		// @ts-expect-error a write route cannot declare validator
+		.validator((p) => p.line, g.rowValidator("stamp", "matched")),
+	ifMatchDup: g
+		.route(g.PUT, orderLine, (p) => ["orders", p.order])
+		// @ts-expect-error If-Match cannot rebind a path-bound parameter
+		.ifMatch((p) => p.order),
 	// @ts-expect-error a relation parameter is no path segment
 	relationSegment: g.route(g.POST, ordersOf, (p) => ["orders", p.digests]),
 	// @ts-expect-error a GET cannot bind a relation parameter

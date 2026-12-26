@@ -3062,12 +3062,107 @@ export type QueryCheck<AlreadyBound extends string, AlreadyNames extends string,
 				| QueryNameTwice<Qs>
 		}
 
+/** A static declarative HTTP cache policy (`noStore`, `noCache`, `privateMaxAge`, or `immutable`). */
+export interface CacheNoStore {
+	readonly routeCache: { readonly kind: "noStore" }
+	readonly refusals: ReadonlyArray<Refusal>
+}
+
+export interface StaticRouteCache {
+	readonly routeCache:
+		| { readonly kind: "noStore" }
+		| { readonly kind: "noCache" }
+		| { readonly kind: "privateMaxAge"; readonly seconds: number }
+		| { readonly kind: "immutable" }
+	readonly refusals: ReadonlyArray<Refusal>
+}
+
+/** `Cache-Control: private, no-store` (default for write routes). */
+export const cacheNoStore: CacheNoStore = { routeCache: { kind: "noStore" }, refusals: [] }
+
+/** `Cache-Control: private, no-cache` with `Vary: authorization` (default for GET routes). */
+export const cacheNoCache: StaticRouteCache = { routeCache: { kind: "noCache" }, refusals: [] }
+
+/** `Cache-Control: private, max-age=<seconds>` with `Vary: authorization` (GET routes only). */
+export const cachePrivateMaxAge = (seconds: number): StaticRouteCache => ({
+	routeCache: { kind: "privateMaxAge", seconds },
+	refusals: refusedWhen(
+		!Number.isSafeInteger(seconds) || seconds < 1,
+		"GZ0102",
+		here(),
+		"cachePrivateMaxAge seconds is a positive safe integer"
+	)
+})
+
+/** `Cache-Control: private, max-age=31536000, immutable` with `Vary: authorization` (GET routes only). */
+export const cacheImmutable: StaticRouteCache = { routeCache: { kind: "immutable" }, refusals: [] }
+
+/** Where a 1-RTT conditional GET validator reads its stamp and matched boolean fields. */
+export interface ValidatorSpec {
+	readonly target: D.ValidatorTarget
+	readonly stampField: string
+	readonly matchedField: string
+	readonly refusals: ReadonlyArray<Refusal>
+}
+
+/** `g.bodyValidator("validator", "stamp", "matched")`: reads stamp and matched fields from a named `One` snapshot body. */
+export const bodyValidator = (
+	body: string,
+	stampField: string,
+	matchedField: string
+): ValidatorSpec => {
+	const span = here()
+	return {
+		target: { kind: "body", body },
+		stampField,
+		matchedField,
+		refusals: [
+			...refusedWhen(body === "", "GZ0102", span, "validator body name is non-empty"),
+			...refusedWhen(stampField === "", "GZ0102", span, "validator stampField name is non-empty"),
+			...refusedWhen(
+				matchedField === "",
+				"GZ0102",
+				span,
+				"validator matchedField name is non-empty"
+			)
+		]
+	}
+}
+
+/** `g.rowValidator("stamp", "matched")`: reads stamp and matched fields from a `One` query's row. */
+export const rowValidator = (stampField: string, matchedField: string): ValidatorSpec => {
+	const span = here()
+	return {
+		target: { kind: "row" },
+		stampField,
+		matchedField,
+		refusals: [
+			...refusedWhen(stampField === "", "GZ0102", span, "validator stampField name is non-empty"),
+			...refusedWhen(
+				matchedField === "",
+				"GZ0102",
+				span,
+				"validator matchedField name is non-empty"
+			)
+		]
+	}
+}
+
+/** Ensures a header-bound parameter is not already bound in path, query, or another header. */
+export type HeaderParamCheck<AlreadyBound extends string, K extends string> = [
+	K & AlreadyBound
+] extends [never]
+	? unknown
+	: { readonly "parameter is already bound on this route": K & AlreadyBound }
+
 /** The description fields shared by complete and in-progress HTTP routes. */
 export interface RouteBase {
 	readonly method: D.Route["method"]
 	readonly path: D.NonEmpty<D.PathSegment>
 	readonly routeQuery: ReadonlyArray<D.QueryParam>
 	readonly routeStatus: D.SuccessStatus
+	readonly routeCache: D.RouteCache
+	readonly routeIfMatch: D.IfMatch
 	readonly program: AnyProgram
 	readonly refusals: ReadonlyArray<Refusal>
 }
@@ -3077,7 +3172,7 @@ export interface Route extends RouteBase {
 	readonly routeComplete: true
 }
 
-/** Fluent immutable modifiers on a route: `.query(...)` and `.status(...)`. */
+/** Fluent immutable modifiers on a route: `.query(...)`, `.status(...)`, `.cache(...)`, `.validator(...)`, `.ifMatch(...)`. */
 export interface RouteMethods<
 	M extends D.Route["method"],
 	P extends ParamSpecs,
@@ -3090,6 +3185,24 @@ export interface RouteMethods<
 	readonly status: (
 		code: M extends "GET" ? 200 : SuccessStatusCode
 	) => BuiltRoute<M, P, BoundKeys, QNames>
+	readonly cache: (
+		policy: M extends "GET" ? StaticRouteCache : CacheNoStore
+	) => BuiltRoute<M, P, BoundKeys, QNames>
+	readonly validator: M extends "GET"
+		? <K extends string, T extends Ty>(
+				param: (p: PathParams<P>) => PathParam<K, T> & HeaderParamCheck<BoundKeys, K>,
+				spec: ValidatorSpec
+			) => BuiltRoute<M, P, BoundKeys | K, QNames>
+		: (never: {
+				readonly "validator is allowed on GET routes alone": M
+			}) => BuiltRoute<M, P, BoundKeys, QNames>
+	readonly ifMatch: M extends "GET"
+		? (never: {
+				readonly "ifMatch is allowed on write methods alone": M
+			}) => BuiltRoute<M, P, BoundKeys, QNames>
+		: <K extends string, T extends Ty>(
+				param: (p: PathParams<P>) => PathParam<K, T> & HeaderParamCheck<BoundKeys, K>
+			) => BuiltRoute<M, P, BoundKeys | K, QNames>
 }
 
 /** A route built by `g.route(...)` and its fluent modifiers: assignable to `Route` once every GET parameter is bound. */
@@ -3119,13 +3232,19 @@ interface RouteDraft<M extends D.Route["method"], P extends ParamSpecs> {
 	readonly pathBound: ReadonlyArray<string>
 	readonly query: ReadonlyArray<D.QueryParam>
 	readonly status: D.SuccessStatus
+	readonly cache: D.RouteCache
+	readonly ifMatch: D.IfMatch
 	readonly baseRefusals: ReadonlyArray<Refusal>
 }
 
 const routeRefusalsOf = <M extends D.Route["method"], P extends ParamSpecs>(
 	draft: RouteDraft<M, P>
 ): ReadonlyArray<Refusal> => {
-	const allBound = [...draft.pathBound, ...draft.query.map((q) => q.param)]
+	const headerBound: ReadonlyArray<string> = [
+		...(draft.cache.kind === "validator" ? [draft.cache.ifNoneMatchParam] : []),
+		...(draft.ifMatch.kind === "param" ? [draft.ifMatch.name] : [])
+	]
+	const allBound = [...draft.pathBound, ...draft.query.map((q) => q.param), ...headerBound]
 	const names = Object.keys(draft.program.params)
 	return [
 		...draft.baseRefusals,
@@ -3166,9 +3285,20 @@ const routeRefusalsOf = <M extends D.Route["method"], P extends ParamSpecs>(
 						"GZ0103",
 						draft.span,
 						`a GET route answers HTTP 200, not ${draft.status}`
+					),
+					...refusedWhen(
+						draft.ifMatch.kind === "param",
+						"GZ0103",
+						draft.span,
+						"a GET route cannot bind If-Match"
 					)
 				]
-			: [])
+			: refusedWhen(
+					draft.cache.kind !== "noStore",
+					"GZ0103",
+					draft.span,
+					`a ${draft.method} route allows only cacheNoStore`
+				))
 	]
 }
 
@@ -3181,12 +3311,53 @@ const makeBuiltRoute = <
 	draft: RouteDraft<M, P>
 ): BuiltRoute<M, P, BoundKeys, QNames> => {
 	const handleValues: ReadonlyArray<unknown> = draft.handles.map(([, h]) => h)
+	const validatorFn = <K extends string, T extends Ty>(
+		param: (p: PathParams<P>) => PathParam<K, T> & HeaderParamCheck<BoundKeys, K>,
+		spec: ValidatorSpec
+	): BuiltRoute<M, P, BoundKeys | K, QNames> => {
+		const chosen = param(recordAs(Object.fromEntries(draft.handles)))
+		const foreign = refusedWhen(
+			!handleValues.includes(chosen),
+			"GZ0103",
+			draft.span,
+			`validator parameter ${chosen.pathParam} is no parameter of the route's program`
+		)
+		return makeBuiltRoute({
+			...draft,
+			cache: {
+				kind: "validator",
+				ifNoneMatchParam: chosen.pathParam,
+				target: spec.target,
+				stampField: spec.stampField,
+				matchedField: spec.matchedField
+			},
+			baseRefusals: [...draft.baseRefusals, ...foreign, ...spec.refusals]
+		})
+	}
+	const ifMatchFn = <K extends string, T extends Ty>(
+		param: (p: PathParams<P>) => PathParam<K, T> & HeaderParamCheck<BoundKeys, K>
+	): BuiltRoute<M, P, BoundKeys | K, QNames> => {
+		const chosen = param(recordAs(Object.fromEntries(draft.handles)))
+		const foreign = refusedWhen(
+			!handleValues.includes(chosen),
+			"GZ0103",
+			draft.span,
+			`If-Match parameter ${chosen.pathParam} is no parameter of the route's program`
+		)
+		return makeBuiltRoute({
+			...draft,
+			ifMatch: { kind: "param", name: chosen.pathParam },
+			baseRefusals: [...draft.baseRefusals, ...foreign]
+		})
+	}
 	const built: Route & RouteMethods<M, P, BoundKeys, QNames> = {
 		routeComplete: true,
 		method: draft.method,
 		path: draft.path,
 		routeQuery: draft.query,
 		routeStatus: draft.status,
+		routeCache: draft.cache,
+		routeIfMatch: draft.ifMatch,
 		program: draft.program,
 		refusals: routeRefusalsOf(draft),
 		query: (make) => {
@@ -3213,15 +3384,23 @@ const makeBuiltRoute = <
 			makeBuiltRoute({
 				...draft,
 				status: statusToDesc(code)
-			})
+			}),
+		cache: (caching) =>
+			makeBuiltRoute({
+				...draft,
+				cache: caching.routeCache,
+				baseRefusals: [...draft.baseRefusals, ...caching.refusals]
+			}),
+		validator: recordAs(validatorFn),
+		ifMatch: recordAs(ifMatchFn)
 	}
 	return recordAs(built)
 }
 
 /**
  * `g.route(g.GET, orderById, (p) => ["orders", p.order])`: a path of literal texts (none empty, none holding `/`) and
- * scalar parameters of the program. Chain `.query((p) => [g.queryParam(p.q), g.queryDefault(p.cursor, "")])` and
- * `.status(201 | 202 | 204)` to declare query parameters and success status codes.
+ * scalar parameters of the program. Chain `.query(...)`, `.status(201 | 202 | 204)`, `.cache(...)`, `.validator(...)`,
+ * and `.ifMatch(...)` to declare query parameters, status codes, caching, and conditional headers.
  */
 export const route = <
 	M extends D.Route["method"],
@@ -3266,6 +3445,8 @@ export const route = <
 		pathBound,
 		query: [],
 		status: "200",
+		cache: method.method === "GET" ? { kind: "noCache" } : { kind: "noStore" },
+		ifMatch: { kind: "none" },
 		baseRefusals
 	})
 }
@@ -3290,6 +3471,8 @@ export const http = (
 			routes.flatMap((r) => r.refusals),
 			lowers((l) => {
 				const routeOf = (r: Route): D.Route => ({
+					cache: r.routeCache,
+					ifMatch: r.routeIfMatch,
 					method: r.method,
 					path: r.path,
 					program: l.ref(r.program),

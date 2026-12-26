@@ -1604,13 +1604,41 @@ data PathSegmentDesc : Type where
   PathLiteral : (text : Name) -> PathSegmentDesc
   PathParam : (name : Name) -> PathSegmentDesc
 
-||| An HTTP route: its method, its path (its segments in order), the program it calls, its URL query parameters (a set),
-||| and its declared HTTP success status (`200`, `201`, `202` or `204`). A GET binds every parameter of its program
-||| across its path and query, each once; a write method binds the remaining parameters from its JSON body (accepting an
-||| empty body when all parameters are bound by path and query).
+||| Where a conditional GET validator reads its current stamp and matched flag from the program's output: the single
+||| row of a `One` read (`row`), or a named `One` body of a snapshot (`body`).
+public export
+data ValidatorTargetDesc : Type where
+  ValidatorRow : ValidatorTargetDesc
+  ValidatorBody : (body : Name) -> ValidatorTargetDesc
+
+||| Declarative HTTP caching policy of an HTTP route: `noStore` (`private, no-store`, default for writes), `noCache`
+||| (`private, no-cache`, default for reads), `privateMaxAge` (`private, max-age=<seconds>`), `immutable`
+||| (`private, max-age=31536000, immutable`), or `validator` (1-RTT stamp-first `If-None-Match` -> `304`).
+public export
+data RouteCacheDesc : Type where
+  CacheNoStore : RouteCacheDesc
+  CacheNoCache : RouteCacheDesc
+  CachePrivateMaxAge : (seconds : PositiveInt) -> RouteCacheDesc
+  CacheImmutable : RouteCacheDesc
+  CacheValidator : (ifNoneMatchParam : Name) -> (target : ValidatorTargetDesc) -> (stampField : Name) -> (matchedField : Name) -> RouteCacheDesc
+
+||| Whether a write route requires an HTTP `If-Match` precondition header bound into one of its scalar parameters
+||| (answering 428 Precondition Required when absent).
+public export
+data IfMatchDesc : Type where
+  IfMatchNone : IfMatchDesc
+  IfMatchParam : (name : Name) -> IfMatchDesc
+
+||| An HTTP route: its cache policy, optional `If-Match` header binding (`none` or `param`), method, path (its segments
+||| in order), the program it calls, its URL query parameters (a set), and its declared HTTP success status (`200`,
+||| `201`, `202` or `204`). A GET binds every parameter of its program across its path, query and validator header,
+||| each once; a write method binds the remaining parameters from its JSON body (accepting an empty body when all
+||| parameters are bound outside the body).
 public export
 record RouteDesc where
   constructor MkRoute
+  cache : RouteCacheDesc
+  ifMatch : IfMatchDesc
   method : Method
   ||| A sequence.
   path : NonEmpty PathSegmentDesc

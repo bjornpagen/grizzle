@@ -647,6 +647,130 @@ loginContractChecks pg = do
       Just l => Right l.login.fingerprint
       Nothing => Left ("login " ++ n ++ " not found")
 
+-- OpenAPI query default check: numeric integer defaults emit as JSON numbers (`"default":25`) and boolean defaults emit
+-- as booleans (`"default":false`).
+openApiDefaultChecks : (0 pg : Pg19Assumed) -> IO Nat
+openApiDefaultChecks pg = do
+  let desc =
+        "{\"description\":{\"root\":\"Shop\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],"
+        ++ "\"endpoints\":[{\"kind\":\"http\",\"loginRole\":\"app\",\"name\":\"api\",\"principal\":\"reader\",\"routes\":["
+        ++ "{\"cache\":{\"kind\":\"noCache\"},\"ifMatch\":{\"kind\":\"none\"},\"method\":\"GET\",\"path\":[{\"kind\":\"literal\",\"text\":\"search\"}],\"program\":\"search\",\"query\":["
+        ++ "{\"name\":\"exact\",\"param\":\"exact\",\"presence\":{\"kind\":\"defaulted\",\"value\":\"false\"}},"
+        ++ "{\"name\":\"limit\",\"param\":\"limit\",\"presence\":{\"kind\":\"defaulted\",\"value\":\"25\"}}"
+        ++ "],\"status\":\"200\"}]}],"
+        ++ "\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],"
+        ++ "\"loginRoles\":[{\"connections\":4,\"name\":\"app\",\"principals\":[\"reader\"],\"slaMillis\":5000}],"
+        ++ "\"name\":\"Shop\","
+        ++ "\"policies\":[{\"principal\":\"reader\",\"relation\":\"Item\",\"rows\":{\"kind\":\"all\"}}],"
+        ++ "\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"reader\",\"opens\":[],\"reads\":[\"search\"],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[]}],"
+        ++ "\"psqlLogins\":[],\"publications\":[],"
+        ++ "\"queries\":[{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":["
+        ++ "{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},"
+        ++ "{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"exact\"}},\"name\":\"exact\"},"
+        ++ "{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"limit\"}},\"name\":\"limit\"}"
+        ++ "],\"selection\":[]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"search\",\"params\":["
+        ++ "{\"name\":\"exact\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"bool\"}}},"
+        ++ "{\"name\":\"limit\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}}"
+        ++ "],\"premise\":{\"kind\":\"none\"},\"scans\":[\"Item\"]}],"
+        ++ "\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"}],"
+        ++ "\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},"
+        ++ "\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+  case decodeInputBytes (bytesFromUtf8 desc) of
+    NotDecoded u => do putStrLn ("OPENAPI DEFAULT FAIL (decode): " ++ u.message ++ " at " ++ printJsonPath u.path); pure 1
+    Decoded inp => case filesOf pg (MkCase "openapi-defaults" "" "shop") inp of
+      Left errs => do putStrLn ("OPENAPI DEFAULT FAIL (lower): " ++ joinBy "; " errs); pure 1
+      Right fs => case find (\(n, _) => n == "app.openapi.json") fs of
+        Nothing => do putStrLn "OPENAPI DEFAULT FAIL: app.openapi.json missing"; pure 1
+        Just (_, doc) =>
+          if isInfixOf "\"default\":25" doc && isInfixOf "\"default\":false" doc
+            then pure 0
+            else do putStrLn ("OPENAPI DEFAULT FAIL: expected numeric default 25 and bool default false in " ++ doc); pure 1
+
+-- Item 23: a date-range scalar reads as a JSON object (`{ start, end }`), so binding it in a URL path segment or URL
+-- query parameter is refused GZ0090 beside pgvector; binding it in a POST body is admitted.
+dateRangeUrlChecks : (0 pg : Pg19Assumed) -> IO Nat
+dateRangeUrlChecks pg = do
+  let descWith : String -> String -> String -> String
+      descWith method pathJson queryJson =
+        let cache = if method == "GET" then "\"noCache\"" else "\"noStore\"" in
+        "{\"description\":{\"root\":\"Shop\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],"
+        ++ "\"endpoints\":[{\"kind\":\"http\",\"loginRole\":\"app\",\"name\":\"api\",\"principal\":\"reader\",\"routes\":["
+        ++ "{\"cache\":{\"kind\":" ++ cache ++ "},\"ifMatch\":{\"kind\":\"none\"},\"method\":\"" ++ method ++ "\",\"path\":" ++ pathJson ++ ",\"program\":\"staysIn\",\"query\":" ++ queryJson ++ ",\"status\":\"200\"}]}],"
+        ++ "\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],"
+        ++ "\"loginRoles\":[{\"connections\":4,\"name\":\"app\",\"principals\":[\"reader\"],\"slaMillis\":5000}],"
+        ++ "\"name\":\"Shop\","
+        ++ "\"policies\":[{\"principal\":\"reader\",\"relation\":\"Booking\",\"rows\":{\"kind\":\"all\"}}],"
+        ++ "\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"reader\",\"opens\":[],\"reads\":[\"staysIn\"],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[]}],"
+        ++ "\"psqlLogins\":[],\"publications\":[],"
+        ++ "\"queries\":[{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"stay\",\"value\":{\"kind\":\"param\",\"name\":\"stay\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Booking\"}}],\"projection\":["
+        ++ "{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}"
+        ++ "],\"selection\":[]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"staysIn\",\"params\":["
+        ++ "{\"name\":\"stay\",\"type\":{\"kind\":\"scalar\",\"type\":{\"endpoint\":{\"kind\":\"date\"},\"kind\":\"range\"}}}"
+        ++ "],\"premise\":{\"kind\":\"none\"},\"scans\":[]}],"
+        ++ "\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":["
+        ++ "{\"name\":\"id\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}},"
+        ++ "{\"name\":\"stay\",\"type\":{\"endpoint\":{\"kind\":\"date\"},\"kind\":\"range\"},\"writing\":{\"kind\":\"caller\"}}"
+        ++ "],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Booking\"}],"
+        ++ "\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},"
+        ++ "\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+      runOne : String -> Bool -> String -> IO Nat
+      runOne label expectRefused text = case decodeInputBytes (bytesFromUtf8 text) of
+        NotDecoded u => do putStrLn ("DATERANGE URL FAIL (" ++ label ++ " decode): " ++ u.message ++ " at " ++ printJsonPath u.path); pure 1
+        Decoded inp => case filesOf pg (MkCase label "" "shop") inp of
+          Left errs =>
+            if expectRefused && any (isInfixOf "GZ0090") errs then pure 0
+            else do putStrLn ("DATERANGE URL FAIL (" ++ label ++ "): " ++ joinBy "; " errs); pure 1
+          Right _ =>
+            if not expectRefused then pure 0
+            else do putStrLn ("DATERANGE URL FAIL (" ++ label ++ "): lowered, but must be refused GZ0090"); pure 1
+  r1 <- runOne "GET path date-range" True (descWith "GET" "[{\"kind\":\"literal\",\"text\":\"bookings\"},{\"kind\":\"param\",\"name\":\"stay\"}]" "[]")
+  r2 <- runOne "GET query date-range" True (descWith "GET" "[{\"kind\":\"literal\",\"text\":\"bookings\"}]" "[{\"name\":\"stay\",\"param\":\"stay\",\"presence\":{\"kind\":\"required\"}}]")
+  r3 <- runOne "POST body date-range" False (descWith "POST" "[{\"kind\":\"literal\",\"text\":\"bookings\"}]" "[]")
+  pure (r1 + r2 + r3)
+
+-- Reviewer K suspected item: an enumeration parameter bound in a URL path segment or URL query parameter must be
+-- refused GZ0090 (NotImplemented TypeWireUnlowered), never crash with an internal compiler error (ICE).
+enumUrlChecks : (0 pg : Pg19Assumed) -> IO Nat
+enumUrlChecks pg = do
+  let descWith : String -> String -> String -> String
+      descWith method pathJson queryJson =
+        let cache = if method == "GET" then "\"noCache\"" else "\"noStore\"" in
+        "{\"description\":{\"root\":\"Shop\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],"
+        ++ "\"endpoints\":[{\"kind\":\"http\",\"loginRole\":\"app\",\"name\":\"api\",\"principal\":\"reader\",\"routes\":["
+        ++ "{\"cache\":{\"kind\":" ++ cache ++ "},\"ifMatch\":{\"kind\":\"none\"},\"method\":\"" ++ method ++ "\",\"path\":" ++ pathJson ++ ",\"program\":\"byStatus\",\"query\":" ++ queryJson ++ ",\"status\":\"200\"}]}],"
+        ++ "\"enumerations\":[{\"name\":\"Status\",\"values\":{\"kind\":\"ordered\",\"values\":[\"draft\",\"published\"]}}],"
+        ++ "\"flows\":[],\"functions\":[],\"lockGroups\":[],"
+        ++ "\"loginRoles\":[{\"connections\":4,\"name\":\"app\",\"principals\":[\"reader\"],\"slaMillis\":5000}],"
+        ++ "\"name\":\"Shop\","
+        ++ "\"policies\":[{\"principal\":\"reader\",\"relation\":\"Doc\",\"rows\":{\"kind\":\"all\"}}],"
+        ++ "\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"reader\",\"opens\":[],\"reads\":[\"byStatus\"],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[]}],"
+        ++ "\"psqlLogins\":[],\"publications\":[],"
+        ++ "\"queries\":[{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"status\",\"value\":{\"kind\":\"param\",\"name\":\"status\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Doc\"}}],\"projection\":["
+        ++ "{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}"
+        ++ "],\"selection\":[]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"byStatus\",\"params\":["
+        ++ "{\"name\":\"status\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"enum\",\"name\":\"Status\",\"only\":{\"kind\":\"every\"}}}}"
+        ++ "],\"premise\":{\"kind\":\"none\"},\"scans\":[]}],"
+        ++ "\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":["
+        ++ "{\"name\":\"id\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}},"
+        ++ "{\"name\":\"status\",\"type\":{\"kind\":\"enum\",\"name\":\"Status\",\"only\":{\"kind\":\"every\"}},\"writing\":{\"kind\":\"caller\"}}"
+        ++ "],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Doc\"}],"
+        ++ "\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},"
+        ++ "\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+      runOne : String -> Bool -> String -> IO Nat
+      runOne label expectRefused text = case decodeInputBytes (bytesFromUtf8 text) of
+        NotDecoded u => do putStrLn ("ENUM URL FAIL (" ++ label ++ " decode): " ++ u.message ++ " at " ++ printJsonPath u.path); pure 1
+        Decoded inp => case filesOf pg (MkCase label "" "shop") inp of
+          Left errs =>
+            if expectRefused && any (isInfixOf "GZ0090") errs && not (any (isInfixOf "ICE") errs) then pure 0
+            else do putStrLn ("ENUM URL FAIL (" ++ label ++ "): " ++ joinBy "; " errs); pure 1
+          Right _ =>
+            if not expectRefused then pure 0
+            else do putStrLn ("ENUM URL FAIL (" ++ label ++ "): lowered, but must be refused GZ0090"); pure 1
+  r1 <- runOne "GET path enum" True (descWith "GET" "[{\"kind\":\"literal\",\"text\":\"docs\"},{\"kind\":\"param\",\"name\":\"status\"}]" "[]")
+  r2 <- runOne "GET query enum" True (descWith "GET" "[{\"kind\":\"literal\",\"text\":\"docs\"}]" "[{\"name\":\"status\",\"param\":\"status\",\"presence\":{\"kind\":\"required\"}}]")
+  r3 <- runOne "POST body enum" False (descWith "POST" "[{\"kind\":\"literal\",\"text\":\"docs\"}]" "[]")
+  pure (r1 + r2 + r3)
+
 covering
 main : IO ()
 main = do
@@ -665,5 +789,8 @@ main = do
       whole <- traverse (runLowered pg) loweredWhole
       denBad <- denTransitiveChecks
       loginBad <- loginContractChecks pg
-      let failed = sum bad + sum refused + sum kept + sum pinned + sum whole + denBad + loginBad
+      oaBad <- openApiDefaultChecks pg
+      drBad <- dateRangeUrlChecks pg
+      enBad <- enumUrlChecks pg
+      let failed = sum bad + sum refused + sum kept + sum pinned + sum whole + denBad + loginBad + oaBad + drBad + enBad
       if failed == 0 then putStrLn "grizzle-lower-qti: every case holds" else die (show failed ++ " QTI lowering checks failed")

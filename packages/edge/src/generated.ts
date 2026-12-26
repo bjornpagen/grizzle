@@ -88,12 +88,41 @@ export interface HttpQueryParam {
 	readonly presence: QueryPresence
 }
 
+/** Where a conditional GET validator reads its stamp and matched flag from the program's output. */
+export type ValidatorTarget =
+	| { readonly kind: "row" }
+	| { readonly kind: "body"; readonly body: string }
+
+/** Declarative HTTP caching policy of an HTTP endpoint. */
+export type RouteCache =
+	| { readonly kind: "noStore" }
+	| { readonly kind: "noCache" }
+	| { readonly kind: "privateMaxAge"; readonly seconds: number }
+	| { readonly kind: "immutable" }
+	| {
+			readonly kind: "validator"
+			readonly ifNoneMatchParam: string
+			readonly target: ValidatorTarget
+			readonly stampField: string
+			readonly matchedField: string
+	  }
+
+/** Whether a write endpoint binds the HTTP `If-Match` header into one of its scalar parameters (428 when absent). */
+export type IfMatch =
+	| { readonly kind: "none" }
+	| {
+			readonly kind: "param"
+			readonly name: string
+			readonly json: "number" | "boolean" | "string"
+	  }
+
 /**
  * An HTTP endpoint: a call (ToolCall) at a declared method and path (its endpoint declaration's), with its path's
- * segments, its URL query parameters, its declared success status, and its body mode. A GET binds every member of its
- * program's input across its path and query and reads no body (`body: "none"`); a write method binds the members its
- * path and query name and the rest by its body (accepting an empty body as `{}` when `body: "emptyOrJson"`). Only
- * declared routes are HTTP endpoints: an MCP tool's call is none (ToolCall).
+ * segments, its URL query parameters, its declared success status, its body mode, its declarative caching policy, and
+ * its `If-Match` header binding. A GET binds every member of its program's input across its path, query and validator
+ * header and reads no body (`body: "none"`); a write method binds the members its path, query and `If-Match` header
+ * name and the rest by its body (accepting an empty body as `{}` when `body: "emptyOrJson"`). Only declared routes are
+ * HTTP endpoints: an MCP tool's call is none (ToolCall).
  */
 export interface HttpEndpoint<S> extends ToolCall<S> {
 	readonly method: HttpMethod
@@ -102,6 +131,8 @@ export interface HttpEndpoint<S> extends ToolCall<S> {
 	readonly query: ReadonlyArray<HttpQueryParam>
 	readonly status: SuccessStatus
 	readonly body: HttpBodyMode
+	readonly cache: RouteCache
+	readonly ifMatch: IfMatch
 }
 
 /**
@@ -124,6 +155,7 @@ export type PathSegment =
  * program run, its output as JSON.
  */
 export interface EndpointCall<S> {
+	readonly viewerHash: string
 	readonly admitted: Effect.Effect<ReadonlyMap<string, R.Verdict>, CallError, S>
 	readonly input: (json: Json) => R.Encoded<PreparedCall<S>>
 }

@@ -2001,6 +2001,8 @@ export const aProgramStatedByTwoRolesIsDeclaredOnce = property.exhaust(
 						endpoint.kind === "http" ? endpoint.routes : []
 					),
 					Arr.map(expected.routes, (segments): Route => ({
+						cache: { kind: "noStore" },
+						ifMatch: { kind: "none" },
 						method: "POST",
 						path: Arr.map(segments, (text): PathSegment => ({ kind: "literal", text })),
 						program: "p",

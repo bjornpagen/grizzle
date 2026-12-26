@@ -1433,6 +1433,9 @@ export Encoded McpResourceDesc where encoding x = encodeChoice encodeKnot (Sum r
 export Encoded PathSegmentDesc where encoding x = encodeChoice encodeKnot (Sum pathSegmentArms) (pathSegmentFrom x)
 export Encoded QueryPresenceDesc where encoding x = encodeChoice encodeKnot (Sum queryPresenceArms) (queryPresenceFrom x)
 export Encoded QueryParamDesc where encoding = encodeOut encodeKnot (SObj queryParamObj)
+export Encoded ValidatorTargetDesc where encoding = encodeOut encodeKnot (SObj validatorTargetObj)
+export Encoded RouteCacheDesc where encoding = encodeOut encodeKnot (SObj routeCacheObj)
+export Encoded IfMatchDesc where encoding = encodeOut encodeKnot (SObj ifMatchObj)
 export Encoded RouteDesc where encoding = encodeOut encodeKnot (SObj routeObj)
 export Encoded EndpointDesc where encoding = encodeOut encodeKnot (SObj endpointObj)
 
@@ -2811,24 +2814,60 @@ queryParamPresence : {q : QueryParamDesc} -> At q -> At q.presence
 queryParamPresence {q = MkQueryParam n p pr} = shapeStep queryParamObj.shape (Here [n, p, pr]) (InRecord (MThere (MThere MHere)))
 
 export
+validatorBodyName : {b : Name} -> At (ValidatorBody b) -> At b
+validatorBodyName = shapeStep (Sum validatorTargetArms) (There (Here [b])) (InArm (ArmThere (ArmLast MHere)))
+
+export
+cachePrivateMaxAgeSeconds : {s : PositiveInt} -> At (CachePrivateMaxAge s) -> At s
+cachePrivateMaxAgeSeconds = shapeStep (Sum routeCacheArms) (There (There (Here [s]))) (InArm (ArmThere (ArmThere (ArmHere (MKind MHere)))))
+
+export
+cacheValidatorParam : {p, sf, mf : Name} -> {t : ValidatorTargetDesc} -> At (CacheValidator p t sf mf) -> At p
+cacheValidatorParam = shapeStep (Sum routeCacheArms) (There (There (There (There (Here [p, mf, sf, t]))))) (InArm (ArmThere (ArmThere (ArmThere (ArmThere (ArmLast MHere))))))
+
+export
+cacheValidatorMatched : {p, sf, mf : Name} -> {t : ValidatorTargetDesc} -> At (CacheValidator p t sf mf) -> At mf
+cacheValidatorMatched = shapeStep (Sum routeCacheArms) (There (There (There (There (Here [p, mf, sf, t]))))) (InArm (ArmThere (ArmThere (ArmThere (ArmThere (ArmLast (MThere (MKind MHere))))))))
+
+export
+cacheValidatorStamp : {p, sf, mf : Name} -> {t : ValidatorTargetDesc} -> At (CacheValidator p t sf mf) -> At sf
+cacheValidatorStamp = shapeStep (Sum routeCacheArms) (There (There (There (There (Here [p, mf, sf, t]))))) (InArm (ArmThere (ArmThere (ArmThere (ArmThere (ArmLast (MThere (MKind (MThere MHere)))))))))
+
+export
+cacheValidatorTarget : {p, sf, mf : Name} -> {t : ValidatorTargetDesc} -> At (CacheValidator p t sf mf) -> At t
+cacheValidatorTarget = shapeStep (Sum routeCacheArms) (There (There (There (There (Here [p, mf, sf, t]))))) (InArm (ArmThere (ArmThere (ArmThere (ArmThere (ArmLast (MThere (MKind (MThere (MThere MHere))))))))))
+
+export
+ifMatchParamName : {n : Name} -> At (IfMatchParam n) -> At n
+ifMatchParamName = shapeStep (Sum ifMatchArms) (There (Here [n])) (InArm (ArmThere (ArmLast (MKind MHere))))
+
+export
+routeCache : {r : RouteDesc} -> At r -> At r.cache
+routeCache {r = MkRoute c im m pa pr q s} = shapeStep routeObj.shape (Here [c, im, m, pa, pr, q, s]) (InRecord MHere)
+
+export
+routeIfMatch : {r : RouteDesc} -> At r -> At r.ifMatch
+routeIfMatch {r = MkRoute c im m pa pr q s} = shapeStep routeObj.shape (Here [c, im, m, pa, pr, q, s]) (InRecord (MThere MHere))
+
+export
 routeMethod : {r : RouteDesc} -> At r -> At r.method
-routeMethod {r = MkRoute m pa pr q s} = shapeStep routeObj.shape (Here [m, pa, pr, q, s]) (InRecord MHere)
+routeMethod {r = MkRoute c im m pa pr q s} = shapeStep routeObj.shape (Here [c, im, m, pa, pr, q, s]) (InRecord (MThere (MThere MHere)))
 
 export
 routePath : {r : RouteDesc} -> At r -> At r.path
-routePath {r = MkRoute m pa pr q s} = shapeStep routeObj.shape (Here [m, pa, pr, q, s]) (InRecord (MThere MHere))
+routePath {r = MkRoute c im m pa pr q s} = shapeStep routeObj.shape (Here [c, im, m, pa, pr, q, s]) (InRecord (MThere (MThere (MThere MHere))))
 
 export
 routeProgram : {r : RouteDesc} -> At r -> At r.program
-routeProgram {r = MkRoute m pa pr q s} = shapeStep routeObj.shape (Here [m, pa, pr, q, s]) (InRecord (MThere (MThere MHere)))
+routeProgram {r = MkRoute c im m pa pr q s} = shapeStep routeObj.shape (Here [c, im, m, pa, pr, q, s]) (InRecord (MThere (MThere (MThere (MThere MHere)))))
 
 export
 routeQuery : {r : RouteDesc} -> At r -> At r.query
-routeQuery {r = MkRoute m pa pr q s} = shapeStep routeObj.shape (Here [m, pa, pr, q, s]) (InRecord (MThere (MThere (MThere MHere))))
+routeQuery {r = MkRoute c im m pa pr q s} = shapeStep routeObj.shape (Here [c, im, m, pa, pr, q, s]) (InRecord (MThere (MThere (MThere (MThere (MThere MHere))))))
 
 export
 routeStatus : {r : RouteDesc} -> At r -> At r.status
-routeStatus {r = MkRoute m pa pr q s} = shapeStep routeObj.shape (Here [m, pa, pr, q, s]) (InRecord (MThere (MThere (MThere (MThere MHere)))))
+routeStatus {r = MkRoute c im m pa pr q s} = shapeStep routeObj.shape (Here [c, im, m, pa, pr, q, s]) (InRecord (MThere (MThere (MThere (MThere (MThere (MThere MHere)))))))
 
 export
 endpointMcpApps : {n : Name} -> {t, d : Wording} -> {a : Apps} -> {ts : List ToolDesc} -> {qs : List SqlToolDesc}

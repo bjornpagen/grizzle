@@ -91,6 +91,9 @@ data Outer
   | OPathSegment
   | OQueryPresence
   | OQueryParam
+  | OValidatorTarget
+  | ORouteCache
+  | OIfMatch
   | ORoute
   | OEndpoint
   | OFlowType
@@ -200,6 +203,9 @@ OuterTy OMcpResource = McpResourceDesc
 OuterTy OPathSegment = PathSegmentDesc
 OuterTy OQueryPresence = QueryPresenceDesc
 OuterTy OQueryParam = QueryParamDesc
+OuterTy OValidatorTarget = ValidatorTargetDesc
+OuterTy ORouteCache = RouteCacheDesc
+OuterTy OIfMatch = IfMatchDesc
 OuterTy ORoute = RouteDesc
 OuterTy OEndpoint = EndpointDesc
 OuterTy OFlowType = FlowTypeDesc
@@ -309,6 +315,9 @@ OuterArms OMcpResource = [[Name, PgText], [Border, CspDesc, Document, Name]]
 OuterArms OPathSegment = [[Name], [Name]]
 OuterArms OQueryPresence = [[], [PgText]]
 OuterArms OQueryParam = queryParamObj.arms
+OuterArms OValidatorTarget = validatorTargetObj.arms
+OuterArms ORouteCache = routeCacheObj.arms
+OuterArms OIfMatch = ifMatchObj.arms
 OuterArms ORoute = routeObj.arms
 OuterArms OEndpoint = endpointObj.arms
 OuterArms OFlowType = flowTypeObj.arms
@@ -418,6 +427,9 @@ outerShape OMcpResource = Sum resourceArms
 outerShape OPathSegment = Sum pathSegmentArms
 outerShape OQueryPresence = Sum queryPresenceArms
 outerShape OQueryParam = queryParamObj.shape
+outerShape OValidatorTarget = validatorTargetObj.shape
+outerShape ORouteCache = routeCacheObj.shape
+outerShape OIfMatch = ifMatchObj.shape
 outerShape ORoute = routeObj.shape
 outerShape OEndpoint = endpointObj.shape
 outerShape OFlowType = flowTypeObj.shape
@@ -912,11 +924,20 @@ outerSteps OQueryPresence (FS FZ) FZ = \[v] => queryDefaultedValue {v}
 outerSteps OQueryParam FZ FZ = \[n, p, pr] => queryParamName {q = MkQueryParam n p pr}
 outerSteps OQueryParam FZ (FS FZ) = \[n, p, pr] => queryParamParam {q = MkQueryParam n p pr}
 outerSteps OQueryParam FZ (FS (FS FZ)) = \[n, p, pr] => queryParamPresence {q = MkQueryParam n p pr}
-outerSteps ORoute FZ FZ = \[m, pa, pr, q, s] => routeMethod {r = MkRoute m pa pr q s}
-outerSteps ORoute FZ (FS FZ) = \[m, pa, pr, q, s] => routePath {r = MkRoute m pa pr q s}
-outerSteps ORoute FZ (FS (FS FZ)) = \[m, pa, pr, q, s] => routeProgram {r = MkRoute m pa pr q s}
-outerSteps ORoute FZ (FS (FS (FS FZ))) = \[m, pa, pr, q, s] => routeQuery {r = MkRoute m pa pr q s}
-outerSteps ORoute FZ (FS (FS (FS (FS FZ)))) = \[m, pa, pr, q, s] => routeStatus {r = MkRoute m pa pr q s}
+outerSteps OValidatorTarget (FS FZ) FZ = \[b] => validatorBodyName {b}
+outerSteps ORouteCache (FS (FS FZ)) FZ = \[s] => cachePrivateMaxAgeSeconds {s}
+outerSteps ORouteCache (FS (FS (FS (FS FZ)))) FZ = \[p, mf, sf, t] => cacheValidatorParam {p} {sf} {mf} {t}
+outerSteps ORouteCache (FS (FS (FS (FS FZ)))) (FS FZ) = \[p, mf, sf, t] => cacheValidatorMatched {p} {sf} {mf} {t}
+outerSteps ORouteCache (FS (FS (FS (FS FZ)))) (FS (FS FZ)) = \[p, mf, sf, t] => cacheValidatorStamp {p} {sf} {mf} {t}
+outerSteps ORouteCache (FS (FS (FS (FS FZ)))) (FS (FS (FS FZ))) = \[p, mf, sf, t] => cacheValidatorTarget {p} {sf} {mf} {t}
+outerSteps OIfMatch (FS FZ) FZ = \[n] => ifMatchParamName {n}
+outerSteps ORoute FZ FZ = \[c, im, m, pa, pr, q, s] => routeCache {r = MkRoute c im m pa pr q s}
+outerSteps ORoute FZ (FS FZ) = \[c, im, m, pa, pr, q, s] => routeIfMatch {r = MkRoute c im m pa pr q s}
+outerSteps ORoute FZ (FS (FS FZ)) = \[c, im, m, pa, pr, q, s] => routeMethod {r = MkRoute c im m pa pr q s}
+outerSteps ORoute FZ (FS (FS (FS FZ))) = \[c, im, m, pa, pr, q, s] => routePath {r = MkRoute c im m pa pr q s}
+outerSteps ORoute FZ (FS (FS (FS (FS FZ)))) = \[c, im, m, pa, pr, q, s] => routeProgram {r = MkRoute c im m pa pr q s}
+outerSteps ORoute FZ (FS (FS (FS (FS (FS FZ))))) = \[c, im, m, pa, pr, q, s] => routeQuery {r = MkRoute c im m pa pr q s}
+outerSteps ORoute FZ (FS (FS (FS (FS (FS (FS FZ)))))) = \[c, im, m, pa, pr, q, s] => routeStatus {r = MkRoute c im m pa pr q s}
 outerSteps OEndpoint FZ FZ = \[a, d, n, rs, qs, t, ts] => endpointMcpApps {a} {d} {n} {rs} {qs} {t} {ts}
 outerSteps OEndpoint FZ (FS FZ) = \[a, d, n, rs, qs, t, ts] => endpointMcpDescription {a} {d} {n} {rs} {qs} {t} {ts}
 outerSteps OEndpoint FZ (FS (FS FZ)) = \[a, d, n, rs, qs, t, ts] => endpointMcpName {a} {d} {n} {rs} {qs} {t} {ts}
@@ -1197,7 +1218,10 @@ outerReach OMcpResource = (((), ((), ())), ((), ((OCsp ** Refl), ((), ((), ())))
 outerReach OPathSegment = (((), ()), ((), ()))
 outerReach OQueryPresence = ((), ((), ()))
 outerReach OQueryParam = ((), ((), ((OQueryPresence ** Refl), ())))
-outerReach ORoute = ((), ((OPathSegment ** Refl), ((), ((OQueryParam ** Refl), ((), ())))))
+outerReach OValidatorTarget = ((), ((), ()))
+outerReach ORouteCache = ((), ((), (((), ()), ((), ((), ((), ((), ((OValidatorTarget ** Refl), ()))))))))
+outerReach OIfMatch = ((), ((), ()))
+outerReach ORoute = ((ORouteCache ** Refl), ((OIfMatch ** Refl), ((), ((OPathSegment ** Refl), ((), ((OQueryParam ** Refl), ((), ())))))))
 outerReach OEndpoint = (((), ((), ((), ((OMcpResource ** Refl), ((OSqlTool ** Refl), ((), ((OTool ** Refl), ()))))))), ((), ((), ((), ((ORoute ** Refl), ())))))
 outerReach OFlowType = (((), ()), ((), ()))
 outerReach OFlowAttribute = ((), ((OFlowType ** Refl), ()))

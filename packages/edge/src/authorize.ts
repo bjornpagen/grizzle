@@ -1,4 +1,5 @@
 import * as R from "@bjornpagen/grizzle-run"
+import { Sha256 } from "@bjornpagen/grizzle-text/digest"
 import {
 	type Json,
 	type JsonObject,
@@ -9,6 +10,12 @@ import {
 import { Array as Arr, Effect } from "effect"
 import { type EndpointError, ExpectedRefusal, RequestRefused } from "#edge/errors.ts"
 import type { EndpointCall } from "#edge/generated.ts"
+
+const utf8 = new TextEncoder()
+
+/** Deterministic SHA-256 identity hash of the verified caller's role and canonical claims, scoping conditional ETags. */
+const viewerHashOf = (who: R.Principal<string, string>): string =>
+	Sha256.toHex(Sha256.ofBytes(utf8.encode(`${who.role}\n${who.claims}`)))
 
 /** What login L's generated endpoints' calls need: its QueryDb, the call's Deadline, and its SQL tools' sessions. */
 export type Query<L extends string> = R.QueryDb<L> | R.Deadline | R.SqlToolDb
@@ -234,6 +241,7 @@ const authorizeWith =
 		return {
 			tag: "Encoded",
 			value: {
+				viewerHash: viewerHashOf(who),
 				admitted: R.admittedAll(who),
 				input: (json) => {
 					const decoded = input(json)

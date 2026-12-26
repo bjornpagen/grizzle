@@ -1,4 +1,5 @@
 import * as R from "@bjornpagen/grizzle-run"
+import { isWellFormedText, utf8Text } from "@bjornpagen/grizzle-text/decode"
 import {
 	isObject,
 	type Json,
@@ -6,8 +7,18 @@ import {
 	jsonNumber,
 	jsonObject
 } from "@bjornpagen/grizzle-text/json"
+import { utf8 } from "@bjornpagen/grizzle-text/utf8"
 import { regex } from "arkregex"
-import { Array as Arr, Effect, Order, Record as Rec, Result, String as Str } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	Number as Num,
+	Option,
+	Order,
+	Record as Rec,
+	Result,
+	String as Str
+} from "effect"
 import { appCallable, namedSettings, type MountedResource, mountedResource } from "#edge/apps.ts"
 import { notRoleClaims } from "#edge/authorize.ts"
 import { confirmFieldsFault } from "#edge/confirm.ts"
@@ -22,13 +33,18 @@ import type {
 	McpTool,
 	PathSegment,
 	PreparedCall,
+	RouteCache,
 	ToolCall
 } from "#edge/generated.ts"
 
-/** An HTTP endpoint as mounted: its login name, the endpoint, and its login's SLA, which bounds each of its calls. */
+/**
+ * An HTTP endpoint as mounted: its login name, the endpoint, its login's contract digest, and its login's SLA, which
+ * bounds each of its calls.
+ */
 interface Route<S> {
 	readonly login: string
 	readonly endpoint: HttpEndpoint<S>
+	readonly contractId: string
 	readonly slaMillis: number
 }
 
@@ -203,19 +219,288 @@ const queryMembers = <S>(
 	return Result.all(Arr.map(route.endpoint.query, decodeOne))
 }
 
+/** Deterministic ETag scope prefix combining the login's contract digest and the caller's viewer identity hash. */
+export const etagPrefixOf = (contractId: string, viewerHash: string): string =>
+	`${contractId}:${viewerHash}`
+
+/** Whether a byte is an RFC 3986 §2.3 unreserved character (`A-Z`, `a-z`, `0-9`, `-`, `.`, `_`, `~`). */
+const isUnreservedByte = (b: number): boolean =>
+	Num.between({ minimum: 0x41, maximum: 0x5a })(b) ||
+	Num.between({ minimum: 0x61, maximum: 0x7a })(b) ||
+	Num.between({ minimum: 0x30, maximum: 0x39 })(b) ||
+	b === 0x2d ||
+	b === 0x2e ||
+	b === 0x5f ||
+	b === 0x7e
+
+const upperHex: ReadonlyArray<string> = [
+	"0",
+	"1",
+	"2",
+	"3",
+	"4",
+	"5",
+	"6",
+	"7",
+	"8",
+	"9",
+	"A",
+	"B",
+	"C",
+	"D",
+	"E",
+	"F"
+]
+
+/** Percent-encodes a stamp's UTF-8 bytes outside RFC 3986 unreserved characters so every Text stamp yields one valid HTTP entity-tag. */
+const encodeEtagStamp = (stamp: string): string => {
+	const safe = isWellFormedText(stamp) ? stamp : stamp.toWellFormed()
+	const bytes = isWellFormedText(safe) ? utf8(safe) : new Uint8Array(0)
+	let out = ""
+	for (const b of bytes) {
+		out += isUnreservedByte(b)
+			? String.fromCharCode(b)
+			: `%${upperHex[b >> 4] ?? ""}${upperHex[b & 0x0f] ?? ""}`
+	}
+	return out
+}
+
+const hexNibble = (code: number): number | undefined =>
+	Num.between({ minimum: 0x30, maximum: 0x39 })(code)
+		? code - 0x30
+		: Num.between({ minimum: 0x41, maximum: 0x46 })(code)
+			? code - 0x41 + 10
+			: Num.between({ minimum: 0x61, maximum: 0x66 })(code)
+				? code - 0x61 + 10
+				: undefined
+
+const codeAt = (text: string, index: number): number | undefined =>
+	Option.getOrUndefined(Str.charCodeAt(index)(text))
+
+/** Decodes a percent-encoded scoped ETag stamp back to UTF-8 text, failing on any malformed escape, unencoded reserved byte, or invalid UTF-8. */
+const decodeEtagStamp = (encoded: string): Result.Result<string, string> => {
+	const bytes: Array<number> = []
+	for (let i = 0; i < encoded.length;) {
+		const code = codeAt(encoded, i)
+		if (code === undefined) {
+			return Result.fail("unexpected end of entity-tag")
+		}
+		if (code === 0x25) {
+			const c1 = codeAt(encoded, i + 1)
+			const c2 = codeAt(encoded, i + 2)
+			if (c1 === undefined || c2 === undefined) {
+				return Result.fail("truncated percent-escape")
+			}
+			const hi = hexNibble(c1)
+			const lo = hexNibble(c2)
+			if (hi === undefined || lo === undefined) {
+				return Result.fail("invalid percent-escape")
+			}
+			bytes.push((hi << 4) | lo)
+			i += 3
+		} else if (isUnreservedByte(code)) {
+			bytes.push(code)
+			i += 1
+		} else {
+			return Result.fail("unencoded byte in scoped entity-tag")
+		}
+	}
+	const text = utf8Text(new Uint8Array(bytes))
+	return text === undefined ? Result.fail("invalid UTF-8 in entity-tag") : Result.succeed(text)
+}
+
+/** Splits an `If-None-Match` entity-tag list on commas outside double quotes. */
+const splitEntityTags = (header: string): ReadonlyArray<string> => {
+	const parts: Array<string> = []
+	let start = 0
+	let inQuote = false
+	for (let i = 0; i < header.length; i++) {
+		const code = codeAt(header, i)
+		if (code === 0x22) {
+			inQuote = !inQuote
+		} else if (code === 0x2c && !inQuote) {
+			parts.push(Str.slice(start, i)(header))
+			start = i + 1
+		}
+	}
+	parts.push(Str.slice(start)(header))
+	return parts
+}
+
+/** Formats a scoped weak HTTP ETag (`W/"<prefix>:<encodedStamp>"`) per RFC 9110 §8.8.3. */
+export const formatWeakEtag = (prefix: string, stamp: string): string =>
+	`W/"${prefix}:${encodeEtagStamp(stamp)}"`
+
+/** Extracts the inner text of a single RFC 9110 entity-tag (`"..."` or `W/"..."`), or `undefined` when malformed. */
+const unquoteEntityTag = (raw: string): string | undefined => {
+	const trimmed = Str.trim(raw)
+	const withoutWeak = Str.startsWith("W/")(trimmed) ? Str.slice(2)(trimmed) : trimmed
+	return withoutWeak.length >= 2 &&
+		Str.startsWith('"')(withoutWeak) &&
+		Str.endsWith('"')(withoutWeak)
+		? Str.slice(1, -1)(withoutWeak)
+		: undefined
+}
+
 /**
- * A call's input JSON: a GET's (`body === "none"`), the members its path and query bind; a write's, its body, an
- * object, merged with the members its path and query bind (a body holding any of them is refused).
+ * Extracts and percent-decodes the caller's stamp from an incoming `If-None-Match` header iff an entity-tag carries the
+ * exact current `<contractId>:<viewerHash>:` prefix and valid percent-encoded UTF-8; returns `""` when absent,
+ * malformed, or scoped to another deploy or caller.
+ */
+export const parseIfNoneMatchStamp = (header: string | null, prefix: string): string => {
+	if (header === null) {
+		return ""
+	}
+	const wantPrefix = `${prefix}:`
+	for (const part of splitEntityTags(header)) {
+		const inner = unquoteEntityTag(part)
+		if (inner !== undefined && Str.startsWith(wantPrefix)(inner)) {
+			const decoded = decodeEtagStamp(Str.slice(wantPrefix.length)(inner))
+			if (Result.isSuccess(decoded)) {
+				return decoded.success
+			}
+		}
+	}
+	return ""
+}
+
+/**
+ * Reads an incoming `If-Match` precondition header: refuses 428 Precondition Required when absent or blank, strips
+ * weak `W/` prefix and surrounding quotes, and percent-decodes a matching `<contractId>:<viewerHash>:` scoped stamp or
+ * an unprefixed quoted stamp (falling back to the text as sent on a malformed escape or unquoted tag).
+ */
+const parseIfMatchValue = (
+	header: string | null,
+	prefix: string
+): Result.Result<string, RequestRefused> => {
+	if (header === null) {
+		return Result.fail(
+			new RequestRefused({ kind: "preconditionRequired", detail: "If-Match header is required" })
+		)
+	}
+	const trimmed = Str.trim(header)
+	if (trimmed === "") {
+		return Result.fail(
+			new RequestRefused({ kind: "preconditionRequired", detail: "If-Match header is required" })
+		)
+	}
+	const quoted = unquoteEntityTag(trimmed)
+	const raw = quoted ?? (Str.startsWith("W/")(trimmed) ? Str.slice(2)(trimmed) : trimmed)
+	const wantPrefix = `${prefix}:`
+	if (Str.startsWith(wantPrefix)(raw)) {
+		const decoded = decodeEtagStamp(Str.slice(wantPrefix.length)(raw))
+		return Result.isSuccess(decoded) ? Result.succeed(decoded.success) : Result.succeed(raw)
+	}
+	if (quoted !== undefined) {
+		const decoded = decodeEtagStamp(quoted)
+		return Result.isSuccess(decoded) ? Result.succeed(decoded.success) : Result.succeed(quoted)
+	}
+	return Result.succeed(raw)
+}
+
+/** The `Cache-Control` header value declared by a route's cache policy. */
+export const cacheControlHeader = (cache: RouteCache): string => {
+	switch (cache.kind) {
+		case "noStore":
+			return "private, no-store"
+		case "noCache":
+			return "private, no-cache"
+		case "privateMaxAge":
+			return `private, max-age=${String(cache.seconds)}`
+		case "immutable":
+			return "private, max-age=31536000, immutable"
+		case "validator":
+			return "private, no-cache"
+	}
+}
+
+/** Extracts `{ stamp, matched }` from a validator route's JSON output (`One` object or single-row `Many` array), or `undefined`. */
+export const readValidatorResult = (
+	output: Json,
+	cache: Extract<RouteCache, { readonly kind: "validator" }>
+): { readonly stamp: string; readonly matched: boolean } | undefined => {
+	const rawTarget: Json | undefined =
+		cache.target.kind === "row"
+			? output
+			: isObject(output)
+				? output.members.get(cache.target.body)
+				: undefined
+	if (rawTarget === undefined) {
+		return undefined
+	}
+	const target = isObject(rawTarget)
+		? rawTarget
+		: typeof rawTarget === "object" &&
+			  rawTarget.tag === "JsonArray" &&
+			  rawTarget.items.length === 1 &&
+			  rawTarget.items[0] !== undefined &&
+			  isObject(rawTarget.items[0])
+			? rawTarget.items[0]
+			: undefined
+	if (target === undefined) {
+		return undefined
+	}
+	const stampVal = target.members.get(cache.stampField)
+	const matchedVal = target.members.get(cache.matchedField)
+	if (stampVal === undefined || typeof matchedVal !== "boolean") {
+		return undefined
+	}
+	const stamp =
+		typeof stampVal === "string"
+			? stampVal
+			: typeof stampVal === "object" && stampVal.tag === "JsonNumber"
+				? stampVal.text
+				: undefined
+	return stamp === undefined ? undefined : { stamp, matched: matchedVal }
+}
+
+/** The members HTTP conditional headers (`If-None-Match` on a validator GET, or `If-Match` on a write) bind. */
+const headerMembers = <S>(
+	route: Route<S>,
+	request: Request,
+	etagPrefix: string,
+	parsedIfNoneMatch: string
+): Result.Result<ReadonlyArray<readonly [string, Json]>, RequestRefused> => {
+	const fromCache: ReadonlyArray<readonly [string, Json]> =
+		route.endpoint.cache.kind === "validator"
+			? [[route.endpoint.cache.ifNoneMatchParam, parsedIfNoneMatch]]
+			: []
+	if (route.endpoint.ifMatch.kind === "none") {
+		return Result.succeed(fromCache)
+	}
+	const target = route.endpoint.ifMatch
+	return parseIfMatchValue(request.headers.get("if-match"), etagPrefix).pipe(
+		Result.flatMap((raw) => scalarJson(target.name, target.json, raw)),
+		Result.map((json) => [...fromCache, [target.name, json] as const])
+	)
+}
+
+/**
+ * A call's input JSON: a GET's (`body === "none"`), the members its path, query and validator header bind; a page's,
+ * its `{ input, size, from }` body with the members its path and query bind merged into `body.input`; any other body
+ * route's, its body object merged with the members its path, query and `If-Match` header bind (a body holding any of
+ * them is refused; a missing `If-Match` refuses 428 before reading the body).
  */
 export const inputJson = <S>(
 	route: Route<S>,
 	parts: ReadonlyArray<string>,
 	searchParams: URLSearchParams,
+	request: Request,
+	etagPrefix: string,
+	parsedIfNoneMatch: string,
 	body: Effect.Effect<Json, RequestRefused>
 ): Effect.Effect<Json, RequestRefused> =>
-	pathMembers(route, parts).pipe(
-		Result.flatMap((fromPath) =>
-			Result.map(queryMembers(route, searchParams), (fromQuery) => [...fromPath, ...fromQuery])
+	headerMembers(route, request, etagPrefix, parsedIfNoneMatch).pipe(
+		Result.flatMap((fromHeaders) =>
+			pathMembers(route, parts).pipe(
+				Result.flatMap((fromPath) =>
+					Result.map(queryMembers(route, searchParams), (fromQuery) => [
+						...fromPath,
+						...fromQuery,
+						...fromHeaders
+					])
+				)
+			)
 		),
 		Effect.fromResult,
 		Effect.flatMap((members) => {
@@ -232,12 +517,35 @@ export const inputJson = <S>(
 							new RequestRefused({ kind: "input", detail: "the body is no object" })
 						)
 					}
+					if (route.endpoint.program.tag === "Page") {
+						const rawInput = json.members.get("input")
+						if (rawInput === undefined || !isObject(rawInput)) {
+							return Effect.succeed(json)
+						}
+						const named = Arr.findFirst(members, ([name]) => rawInput.members.has(name))
+						if (named._tag === "Some") {
+							return Effect.fail(
+								new RequestRefused({
+									kind: "input",
+									detail: `the body holds input.${named.value[0]}, which the path, query or header binds`
+								})
+							)
+						}
+						const mergedInput = jsonObject([...rawInput.members, ...members])
+						return Effect.succeed(
+							jsonObject(
+								Arr.map(Arr.fromIterable(json.members), ([k, v]) =>
+									k === "input" ? ([k, mergedInput] as const) : ([k, v] as const)
+								)
+							)
+						)
+					}
 					const named = Arr.findFirst(members, ([name]) => json.members.has(name))
 					return named._tag === "Some"
 						? Effect.fail(
 								new RequestRefused({
 									kind: "input",
-									detail: `the body holds ${named.value[0]}, which the path or query binds`
+									detail: `the body holds ${named.value[0]}, which the path, query or header binds`
 								})
 							)
 						: Effect.succeed(jsonObject([...json.members, ...members]))
@@ -419,8 +727,9 @@ const doorOf = <S>(
 /**
  * Endpoints modules' tables, or the first fact that makes them no modules the engine emits, which `mount` throws when
  * it is evaluated, so a host over a broken module never deploys: two modules of one login, an endpoint whose program
- * its role may not run, two endpoints at one path, an MCP endpoint that is no engine's (doorOf), or a setting no app
- * names. The MCP endpoints of one name, of every module, are one mounted MCP endpoint.
+ * its role may not run, two endpoints at one path (overlapping routes within one login are refused at compile time; two
+ * logins mounted together stay `tablesOf`'s to refuse), an MCP endpoint that is no engine's (doorOf), or a setting no
+ * app names. The MCP endpoints of one name, of every module, are one mounted MCP endpoint.
  */
 export const tablesOf = <S>(
 	modules: Arr.NonEmptyReadonlyArray<Endpoints<string, S, boolean>>,
@@ -454,6 +763,7 @@ export const tablesOf = <S>(
 				const route: Route<S> = {
 					login: module.login.name,
 					endpoint,
+					contractId: module.login.contractId,
 					slaMillis: module.login.slaMillis
 				}
 				const clash = Arr.findFirst(

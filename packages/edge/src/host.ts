@@ -30,9 +30,14 @@ import {
 	type McpResources
 } from "#edge/oauth/resource.ts"
 import {
+	cacheControlHeader,
+	etagPrefixOf,
+	formatWeakEtag,
 	inputJson,
 	type McpRoute,
+	parseIfNoneMatchStamp,
 	pathParts,
+	readValidatorResult,
 	routesAt,
 	runAuthorized,
 	type Tables,
@@ -289,6 +294,11 @@ const route = <S>(
 					if (decoded.tag === "InputRefused") {
 						return yield* notRoleClaims(target.endpoint.role, decoded.fault)
 					}
+					const etagPrefix = etagPrefixOf(target.contractId, decoded.value.call.viewerHash)
+					const parsedIfNoneMatch =
+						target.endpoint.cache.kind === "validator"
+							? parseIfNoneMatchStamp(request.headers.get("if-none-match"), etagPrefix)
+							: ""
 					const bodyEffect =
 						target.endpoint.body === "emptyOrJson"
 							? requestJsonOrEmpty(request, target.endpoint.maxBodyBytes)
@@ -296,7 +306,15 @@ const route = <S>(
 					const { input, output } = yield* run(
 						runAuthorized(
 							decoded.value.call,
-							inputJson(target, parts.success, url.searchParams, bodyEffect)
+							inputJson(
+								target,
+								parts.success,
+								url.searchParams,
+								request,
+								etagPrefix,
+								parsedIfNoneMatch,
+								bodyEffect
+							)
 						),
 						target.slaMillis
 					)
@@ -315,15 +333,39 @@ const route = <S>(
 							principal: jsonObject(decoded.value.principal.members)
 						})
 					}
+					const baseHeaders: ReadonlyArray<readonly [string, string]> = [
+						["cache-control", cacheControlHeader(target.endpoint.cache)],
+						...(target.endpoint.method === "GET" ? ([["vary", "authorization"]] as const) : [])
+					]
+					if (target.endpoint.cache.kind === "validator") {
+						const validated = readValidatorResult(output, target.endpoint.cache)
+						if (validated !== undefined) {
+							const headers: ReadonlyArray<readonly [string, string]> = [
+								...baseHeaders,
+								["etag", formatWeakEtag(etagPrefix, validated.stamp)]
+							]
+							if (
+								parsedIfNoneMatch !== "" &&
+								(validated.matched || validated.stamp === parsedIfNoneMatch)
+							) {
+								return { status: 304, headers, body: { kind: "none" } } satisfies Answer
+							}
+							return {
+								status: target.endpoint.status,
+								headers,
+								body: { kind: "json", json: output }
+							} satisfies Answer
+						}
+					}
 					return target.endpoint.status === 204
 						? ({
 								status: 204,
-								headers: [],
+								headers: baseHeaders,
 								body: { kind: "none" }
 							} satisfies Answer)
 						: ({
 								status: target.endpoint.status,
-								headers: [],
+								headers: baseHeaders,
 								body: { kind: "json", json: output }
 							} satisfies Answer)
 				})

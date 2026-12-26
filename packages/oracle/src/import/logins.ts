@@ -486,6 +486,8 @@ export const importLogins = (
 					}
 					const name = naming.name
 					const route: Route = {
+						cache: { kind: "noStore" },
+						ifMatch: { kind: "none" },
 						method: "POST",
 						path: [
 							{ kind: "literal", text: loginName },

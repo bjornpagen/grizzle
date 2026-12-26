@@ -870,18 +870,45 @@ export const visibilities = ["model", "app", "both"] as const
 export type Visibility = (typeof visibilities)[number]
 
 /**
- * An HTTP route: its method, its path, the program it calls, its URL query parameters (a set), and its declared
- * HTTP success status (`200`, `201`, `202` or `204`). A set. A path is its segments in order, each a literal text or a
- * scalar parameter of the program the segment's text binds; a GET binds every parameter of its program across its path
- * and query, each once, and a write method binds the rest by its body.
+ * An HTTP route: its cache policy, `If-Match` header binding (`none` or `param`), method, path, the program it calls,
+ * its URL query parameters (a set), and its declared HTTP success status (`200`, `201`, `202` or `204`). A set. A path
+ * is its segments in order, each a literal text or a scalar parameter of the program the segment's text binds; a GET
+ * binds every parameter of its program across its path, query and validator header, each once, and a write method binds
+ * the rest by its body.
  */
 export interface Route {
+	readonly cache: RouteCache
+	readonly ifMatch: IfMatch
 	readonly method: Method
 	readonly path: NonEmpty<PathSegment>
 	readonly program: string
 	readonly query: ReadonlyArray<QueryParam>
 	readonly status: SuccessStatus
 }
+
+/** Declarative HTTP caching policy of a route (`noStore`, `noCache`, `privateMaxAge`, `immutable`, or 1-RTT `validator`). */
+export type RouteCache =
+	| { readonly kind: "noStore" }
+	| { readonly kind: "noCache" }
+	| { readonly kind: "privateMaxAge"; readonly seconds: number }
+	| { readonly kind: "immutable" }
+	| {
+			readonly kind: "validator"
+			readonly ifNoneMatchParam: string
+			readonly matchedField: string
+			readonly stampField: string
+			readonly target: ValidatorTarget
+	  }
+
+/** Where a conditional GET validator reads its stamp and matched flag: a `One` read's row (`row`), or a named `One` body of a snapshot (`body`). */
+export type ValidatorTarget =
+	| { readonly kind: "row" }
+	| { readonly kind: "body"; readonly body: string }
+
+/** Whether a write route binds the HTTP `If-Match` header into one of its scalar parameters (`param`), refusing 428 when absent, or reads no `If-Match` header (`none`). */
+export type IfMatch =
+	| { readonly kind: "none" }
+	| { readonly kind: "param"; readonly name: string }
 
 export const methods = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const
 export type Method = (typeof methods)[number]

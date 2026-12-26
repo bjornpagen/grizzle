@@ -214,6 +214,7 @@ const challengeOf = (
 		case "verifierUnavailable":
 		case "inputTooLarge":
 		case "input":
+		case "preconditionRequired":
 			return []
 	}
 }

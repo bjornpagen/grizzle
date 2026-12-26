@@ -1332,6 +1332,9 @@ refusalDoc (EndpointPrincipalNotInLogin e pr l) =
   declDoc e <+> " answers for " <+> declDoc pr <+> ", which its login role " <+> declDoc l <+> " does not hold; grant the principal to the login, or use one it holds"
 refusalDoc (RoutePath e p (PathParamUnknown n)) =
   declDoc e <+> "'s path names " <+> Shown n.text <+> ", which is no parameter of " <+> declDoc p <+> "; name one of its parameters, or a literal segment"
+refusalDoc (RoutePath e p (PathLiteralInvalid seg)) =
+  declDoc e <+> "'s path literal " <+> Shown seg.text <+> " of " <+> declDoc p
+    <+> " holds characters outside RFC 3986 unreserved characters (A-Z, a-z, 0-9, '-', '.', '_', '~') or is a dot segment ('.', '..')"
 refusalDoc (RoutePath e p (PathParamNotScalar n)) =
   declDoc e <+> "'s path binds " <+> Shown n.text <+> ", a relation parameter of " <+> declDoc p <+> ", which only a body carries; bind it by a POST's body"
 refusalDoc (RoutePath e p (PathParamTwice n)) =
@@ -1340,8 +1343,10 @@ refusalDoc (RoutePath e p (GetParamUnbound n)) =
   declDoc e <+> "'s GET leaves " <+> Shown n.text <+> " of " <+> declDoc p <+> " unbound, and a GET has no body; bind it in the path or query, or use a POST"
 refusalDoc (RoutePath e p (QueryNameTwice n)) =
   declDoc e <+> " binds the URL query parameter " <+> Shown n.text <+> " of " <+> declDoc p <+> " twice; name each query parameter once"
+refusalDoc (RoutePath e p (QueryDefaultInvalid n v)) =
+  declDoc e <+> "'s query parameter " <+> Shown n.text <+> " of " <+> declDoc p <+> " states default " <+> Shown v.raw <+> ", which is not valid for its wire type"
 refusalDoc (RoutePath e p (StatusNotAllowed s)) =
-  declDoc e <+> " declares HTTP status " <+> Shown (show (statusCode s)) <+> " on " <+> declDoc p <+> ", which that route does not admit (204 needs a write with no read-backs, outcome arms or expected arms; GET answers 200)"
+  declDoc e <+> " declares HTTP status " <+> Shown (show (statusCode s)) <+> " on " <+> declDoc p <+> ", which that route does not admit (201 and 202 need every expected constraint to answer a 4xx status (g.expectedRefusal); 204 needs a write with no read-backs, outcome arms or expected arms; GET answers 200)"
 refusalDoc (RoutePath e p (ReadServedByWriteMethod m)) =
   declDoc e <+> " serves read " <+> declDoc p <+> " by " <+> methodDoc m <+> ", which serves writes alone; serve reads by GET"
   where
@@ -1360,6 +1365,22 @@ refusalDoc (RoutePath e p (RouteOverlap m)) =
     methodDoc MethodPut = "PUT"
     methodDoc MethodPatch = "PATCH"
     methodDoc MethodDelete = "DELETE"
+refusalDoc (RoutePath e p (RouteOverlapEndpoint m other)) =
+  declDoc e <+> "'s " <+> methodDoc m <+> " route " <+> declDoc p <+> " overlaps a route of " <+> declDoc other <+> " on the same login; keep each method's paths disjoint across a login's endpoints"
+  where
+    methodDoc : Method -> Doc
+    methodDoc MethodGet = "GET"
+    methodDoc MethodPost = "POST"
+    methodDoc MethodPut = "PUT"
+    methodDoc MethodPatch = "PATCH"
+    methodDoc MethodDelete = "DELETE"
+refusalDoc (RoutePath e p CacheNotAllowed) =
+  declDoc e <+> " declares an HTTP cache policy on " <+> declDoc p <+> " that does not fit its method or output shape (only GET routes may cache or declare a validator over a One row/body with scalar stamp and boolean matched fields)"
+refusalDoc (RoutePath e p (ValidatorParamNotPlainText n t)) =
+  declDoc e <+> "'s validator parameter " <+> Shown n.text <+> " of " <+> declDoc p <+> " has type " <+> Quote (QSpelling t)
+    <+> ", which cannot hold an absent entity tag; use text with no CHECK (a byte bound alone is admitted)"
+refusalDoc (RoutePath e p IfMatchOnGet) =
+  declDoc e <+> " binds If-Match on GET route " <+> declDoc p <+> "; If-Match preconditions stand on write methods alone"
 refusalDoc (SqlToolRefused e t SqlToolNamedTwice) =
   declDoc e <+> "'s SQL tool " <+> Shown t.text <+> " has another tool's name; name each tool of an endpoint once"
 refusalDoc (McpRefused e f) = mcpDoc e f

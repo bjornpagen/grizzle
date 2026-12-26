@@ -18,6 +18,7 @@ import Grizzle.Roster
 import Grizzle.Schema.Env
 import Grizzle.Check.Resolve
 import Grizzle.Check.Catalogue
+import Grizzle.Regex.Are
 import Grizzle.Check.Schema
 import Grizzle.Check.Program
 import Grizzle.Logical.Write
@@ -449,25 +450,58 @@ record CheckedQueryParam (ps : List (ParamSpec r)) where
   0 scalar : ScalarParamIs (index' ps paramIdx)
   presence : QueryPresenceDesc
 
-||| All parameter positions bound by a route's path segments and URL query parameters.
+||| A checked HTTP cache policy of a GET route over its program's parameters `ps`: a validator binds its
+||| `If-None-Match` scalar parameter by position.
 public export
-boundByRoute : List (PathSegment ps) -> List (CheckedQueryParam ps) -> List (Fin (length ps))
-boundByRoute segs qs = boundBy segs ++ map (.paramIdx) qs
+data CheckedCache : List (ParamSpec r) -> Type where
+  CheckedNoStore : CheckedCache ps
+  CheckedNoCache : CheckedCache ps
+  CheckedPrivateMaxAge : PositiveInt -> CheckedCache ps
+  CheckedImmutable : CheckedCache ps
+  CheckedValidator : (ifNoneMatchIdx : Fin (length ps))
+                  -> (0 scalar : ScalarParamIs (index' ps ifNoneMatchIdx))
+                  -> (target : ValidatorTargetDesc)
+                  -> (stampField : Name)
+                  -> (matchedField : Name)
+                  -> CheckedCache ps
 
-||| How a route binds its program's parameters across its path and query: a GET binds every one, each exactly once; a
-||| write method (POST, PUT, PATCH, DELETE) binds each named parameter at most once, the rest by its body. Each a
-||| decided fact the path holds (erased).
+||| A checked HTTP `If-Match` precondition binding of a write route over its program's parameters `ps`.
+public export
+data CheckedIfMatch : List (ParamSpec r) -> Type where
+  CheckedIfMatchNone : CheckedIfMatch ps
+  CheckedIfMatchParam : (paramIdx : Fin (length ps))
+                     -> (0 scalar : ScalarParamIs (index' ps paramIdx))
+                     -> CheckedIfMatch ps
+
+||| Parameter positions bound by HTTP headers (`If-None-Match` on a validator GET, or `If-Match` on a write).
+public export
+boundByHeaders : CheckedCache ps -> CheckedIfMatch ps -> List (Fin (length ps))
+boundByHeaders (CheckedValidator i _ _ _ _) CheckedIfMatchNone = [i]
+boundByHeaders (CheckedValidator i _ _ _ _) (CheckedIfMatchParam j _) = [i, j]
+boundByHeaders _ (CheckedIfMatchParam j _) = [j]
+boundByHeaders _ CheckedIfMatchNone = []
+
+||| All parameter positions bound by a route's path segments, URL query parameters, and HTTP headers.
+public export
+boundByRoute : List (PathSegment ps) -> List (CheckedQueryParam ps) -> CheckedCache ps -> CheckedIfMatch ps -> List (Fin (length ps))
+boundByRoute segs qs cache im = boundBy segs ++ map (.paramIdx) qs ++ boundByHeaders cache im
+
+||| How a route binds its program's parameters across its path, query and HTTP headers: a GET holds its cache policy
+||| (never `If-Match`) and binds every parameter exactly once; a write method holds its `If-Match` binding (always
+||| `noStore`) and binds each named parameter at most once, the rest by its body.
 public export
 data CheckedPath : List (ParamSpec r) -> Type where
   GetPath  : (segments : NonEmpty (PathSegment ps))
           -> (query : List (CheckedQueryParam ps))
-          -> (0 once : bindsOnce (boundByRoute (neToList segments) query) = True)
-          -> (0 every : bindsAll (finsBelow (length ps)) (boundByRoute (neToList segments) query) = True)
+          -> (cache : CheckedCache ps)
+          -> (0 once : bindsOnce (boundByRoute (neToList segments) query cache CheckedIfMatchNone) = True)
+          -> (0 every : bindsAll (finsBelow (length ps)) (boundByRoute (neToList segments) query cache CheckedIfMatchNone) = True)
           -> CheckedPath ps
   BodyPath : (method : BodyMethod)
           -> (segments : NonEmpty (PathSegment ps))
           -> (query : List (CheckedQueryParam ps))
-          -> (0 once : bindsOnce (boundByRoute (neToList segments) query) = True)
+          -> (ifMatch : CheckedIfMatch ps)
+          -> (0 once : bindsOnce (boundByRoute (neToList segments) query CheckedNoStore ifMatch) = True)
           -> CheckedPath ps
 
 ||| A route of an HTTP endpoint: the binding it calls, its checked path and query bindings, and its declared HTTP
@@ -752,6 +786,119 @@ scalarView : (p : (ParamSpec r)) -> ScalarView p
 scalarView (ScalarParam _ _) = IsScalar IsScalarParam
 scalarView (RowsParam _ _) = IsRows
 
+scalarParamTy : (p : ParamSpec r) -> (0 _ : ScalarParamIs p) -> ScalarTy r
+scalarParamTy (ScalarParam _ t) IsScalarParam = t
+scalarParamTy (RowsParam _ _) IsScalarParam impossible
+
+-- Parses an exact RFC 8259 integer (`-?(0|[1-9][0-9]*)`) without fraction or exponent.
+parseIntChars : List Char -> Maybe Integer
+parseIntChars ['0'] = Just 0
+parseIntChars ['-', '0'] = Just 0
+parseIntChars ('-' :: cs@(c :: _)) =
+  if '1' <= c && c <= '9' && all isAsciiDigit cs
+    then Just (negate (accDigits 0 cs))
+    else Nothing
+  where
+    accDigits : Integer -> List Char -> Integer
+    accDigits acc [] = acc
+    accDigits acc (d :: ds) = accDigits (acc * 10 + cast (ord d - ord '0')) ds
+parseIntChars cs@(c :: _) =
+  if '1' <= c && c <= '9' && all isAsciiDigit cs
+    then Just (accDigits 0 cs)
+    else Nothing
+  where
+    accDigits : Integer -> List Char -> Integer
+    accDigits acc [] = acc
+    accDigits acc (d :: ds) = accDigits (acc * 10 + cast (ord d - ord '0')) ds
+parseIntChars [] = Nothing
+
+-- Exact RFC 8259 number grammar (`^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$`), matching edge `scalarJson`.
+isRfc8259Number : List Char -> Bool
+isRfc8259Number raw = case raw of
+  ('-' :: cs) => intPart cs
+  cs => intPart cs
+  where
+    expPart : List Char -> Bool
+    expPart [] = True
+    expPart (e :: rest) =
+      if e == 'e' || e == 'E' then
+        let digits = case rest of
+              ('+' :: ds) => ds
+              ('-' :: ds) => ds
+              ds => ds in
+        not (isNil digits) && all isAsciiDigit digits
+      else False
+
+    fracPart : List Char -> Bool
+    fracPart [] = True
+    fracPart ('.' :: ds) =
+      let (fDigits, afterFrac) = span isAsciiDigit ds in
+      not (isNil fDigits) && expPart afterFrac
+    fracPart rest = expPart rest
+
+    intPart : List Char -> Bool
+    intPart ('0' :: rest) = fracPart rest
+    intPart (c :: rest) =
+      if '1' <= c && c <= '9' then fracPart (dropWhile isAsciiDigit rest)
+      else False
+    intPart [] = False
+
+-- Whether a query parameter's default text fits its scalar wire type (matching edge `scalarJson` and runtime codecs).
+queryDefaultValid : (s : CheckedSchema) -> ScalarTy (rosterOf (envOf s)) -> PgText -> Bool
+queryDefaultValid s ty v = go 2 ty
+  where
+    cs : List Char
+    cs = unpack v.raw
+    go : Nat -> ScalarTy (rosterOf (envOf s)) -> Bool
+    go Z _ = False
+    go (S k) (TyRefinement sl) = go k (refinementBaseTy s (MkDecl sl))
+    go (S _) TyBool = v.raw == "true" || v.raw == "false"
+    go (S _) TyInt2 = case parseIntChars cs of
+      Just n => (-32768) <= n && n <= 32767
+      Nothing => False
+    go (S _) TyInt4 = case parseIntChars cs of
+      Just n => (-2147483648) <= n && n <= 2147483647
+      Nothing => False
+    go (S _) TyInt8 = case parseIntChars cs of
+      Just n => (-9223372036854775808) <= n && n <= 9223372036854775807
+      Nothing => False
+    go (S _) TyNatural = case cs of
+      ('-' :: _) => False
+      _ => case parseIntChars cs of
+        Just n => 0 <= n && n <= 9223372036854775807
+        Nothing => False
+    go (S _) (TyNumeric NumericIntegral) = case parseIntChars cs of
+      Just _ => True
+      Nothing => False
+    go (S _) TyFloat4 = isRfc8259Number cs
+    go (S _) TyFloat8 = isRfc8259Number cs
+    go (S _) (TyNumeric _) = isRfc8259Number cs
+    go (S _) _ = True
+
+-- Whether a validator `ifNoneMatchParam` type is plain text (or a text refinement with no CHECK predicate or pattern;
+-- a byte bound alone admits `""`).
+validatorParamUncheckedText : (s : CheckedSchema) -> ScalarTy (rosterOf (envOf s)) -> Bool
+validatorParamUncheckedText _ TyText = True
+validatorParamUncheckedText s (TyRefinement sl) =
+  let d = MkDecl {e = envOf s} sl in
+  case (refinementBaseTy s d, refinementCheck s d, refinementFacts s d) of
+    (TyText, ValuesUnchecked, TextFacts ct) => isNil ct.patterns
+    _ => False
+validatorParamUncheckedText _ _ = False
+
+-- RFC 3986 §2.3 unreserved character: A-Z, a-z, 0-9, '-', '.', '_', '~'.
+isRfc3986Unreserved : Char -> Bool
+isRfc3986Unreserved c =
+  ('A' <= c && c <= 'Z')
+  || ('a' <= c && c <= 'z')
+  || ('0' <= c && c <= '9')
+  || c == '-' || c == '.' || c == '_' || c == '~'
+
+-- A route literal path segment holds only RFC 3986 unreserved characters and is neither '.' nor '..', so it has one
+-- canonical spelling in URLs, OpenAPI documents, and generated clients.
+isValidPathLiteral : Name -> Bool
+isValidPathLiteral t = t.text /= "." && t.text /= ".." && all isRfc3986Unreserved (unpack t.text)
+
 -- Whether a path binds no position twice: the proof, or a position bound twice.
 data OnceView : (k : Nat) -> List (Fin k) -> Type where
   Once : (0 once : bindsOnce ns = True) -> OnceView k ns
@@ -777,6 +924,29 @@ everyView (w :: ws) ns with (elem w ns) proof here
   _ | True = case everyView ws ns of
     Every every => Every (rewrite here in every)
     LeavesUnbound u => LeavesUnbound u
+
+-- A bound program's declaration path.
+boundProgramPath : (s : CheckedSchema) -> {0 progs : AdmittedPrograms s} -> BoundProgram s progs -> DeclPath
+boundProgramPath s (BoundQuery q) = declPath (envOf s) (queryDecl q)
+boundProgramPath s (BoundSnapshot sn) = declPath (envOf s) (snapshotDecl sn)
+boundProgramPath s (BoundWrite w) = declPath (envOf s) (writeDecl w)
+
+-- A checked path's HTTP method.
+routeMethodOf : CheckedPath ps -> Method
+routeMethodOf (GetPath _ _ _ _ _) = MethodGet
+routeMethodOf (BodyPath m _ _ _ _) = bodyMethodOf m
+
+-- A checked path's segments.
+routeSegsOf : CheckedPath ps -> List (PathSegment ps)
+routeSegsOf (GetPath segs _ _ _ _) = neToList segs
+routeSegsOf (BodyPath _ segs _ _ _) = neToList segs
+
+-- Whether two checked paths reach some URL path in common (heterogeneous in parameter lists).
+segOverlap : List (PathSegment ps1) -> List (PathSegment ps2) -> Bool
+segOverlap [] [] = True
+segOverlap (PathText a :: as) (PathText b :: bs) = a.text == b.text && segOverlap as bs
+segOverlap (_ :: as) (_ :: bs) = segOverlap as bs
+segOverlap _ _ = False
 
 -- One endpoint checked: its login declared and holding its principal, each program one of the principal's bindings,
 -- each HTTP route's path binding its program's parameters as its method demands.
@@ -847,25 +1017,43 @@ checkEndpoint s adm bs e =
           (Found d, _, _) => Refused (neSingleton (refuseAt mat (EndpointProgramOutsidePrincipal epath ppath (declPath (envOf s) d))))
           (_, Found d, _) => Refused (neSingleton (refuseAt mat (EndpointProgramOutsidePrincipal epath ppath (declPath (envOf s) d))))
           (_, _, Found d) => Refused (neSingleton (refuseAt mat (EndpointProgramOutsidePrincipal epath ppath (declPath (envOf s) d))))
-    -- A route's path and query bindings over its program's parameters: each segment a literal or one of its scalar
-    -- parameters, each query parameter a distinct URL key binding a scalar parameter, no parameter bound twice across
-    -- path and query, and a GET binding every parameter once.
-    pathOf : DeclPath -> DeclPath -> JsonPath -> JsonPath -> Method -> (ps : List (ParamSpec r))
-          -> NonEmpty PathSegmentDesc -> List QueryParamDesc -> Outcome (CheckedPath ps)
-    pathOf epath prog pat qat m ps segs qs =
-      let qDups = duplicateQueryNames qat (numberedList qs) in
+    -- A route's path, query, cache and If-Match bindings over its program's parameters: each segment a literal or scalar
+    -- parameter, each query parameter a distinct URL key binding a scalar parameter, no parameter bound twice across
+    -- path, query and headers, GET binding every parameter once with no If-Match, write methods always noStore.
+    pathOf : DeclPath -> DeclPath -> JsonPath -> Method -> (ps : List (ParamSpec (rosterOf (envOf s))))
+          -> NonEmpty PathSegmentDesc -> List QueryParamDesc -> RouteCacheDesc -> IfMatchDesc -> Outcome (CheckedPath ps)
+    pathOf epath prog rat m ps segs qs cacheDesc imDesc =
+      let pat = rat ++ [AtKey "path"]
+          qat = rat ++ [AtKey "query"]
+          qDups = duplicateQueryNames qat (numberedList qs) in
       refused qDups $
-      andThen (both (gatherNE segment (numbered segs)) (gatherAll queryParam (numberedList qs))) $ \(checkedSegs, checkedQs) =>
-        case onceView (boundByRoute (neToList checkedSegs) checkedQs) of
-          BindsTwice i => named i PathParamTwice
-          Once once => case m of
-            MethodPost => Done (BodyPath MPost checkedSegs checkedQs once)
-            MethodPut => Done (BodyPath MPut checkedSegs checkedQs once)
-            MethodPatch => Done (BodyPath MPatch checkedSegs checkedQs once)
-            MethodDelete => Done (BodyPath MDelete checkedSegs checkedQs once)
-            MethodGet => case everyView (finsBelow (length ps)) (boundByRoute (neToList checkedSegs) checkedQs) of
-              Every every => Done (GetPath checkedSegs checkedQs once every)
-              LeavesUnbound i => named i GetParamUnbound
+      andThen (both (gatherNE (segment pat) (numbered segs)) (gatherAll (queryParam qat) (numberedList qs))) $ \(checkedSegs, checkedQs) =>
+        case m of
+          MethodGet =>
+            let imErr = case imDesc of
+                  IfMatchNone => []
+                  IfMatchParam _ => [refuseAt (rat ++ [AtKey "ifMatch"]) (RoutePath epath prog IfMatchOnGet)] in
+            refused imErr $
+            andThen (checkGetCache (rat ++ [AtKey "cache"]) cacheDesc) $ \checkedCache =>
+              case onceView (boundByRoute (neToList checkedSegs) checkedQs checkedCache CheckedIfMatchNone) of
+                BindsTwice i => named pat i PathParamTwice
+                Once once => case everyView (finsBelow (length ps)) (boundByRoute (neToList checkedSegs) checkedQs checkedCache CheckedIfMatchNone) of
+                  Every every => Done (GetPath checkedSegs checkedQs checkedCache once every)
+                  LeavesUnbound i => named pat i GetParamUnbound
+          _ =>
+            let cacheErr = case cacheDesc of
+                  CacheNoStore => []
+                  _ => [refuseAt (rat ++ [AtKey "cache"]) (RoutePath epath prog CacheNotAllowed)] in
+            refused cacheErr $
+            andThen (checkIfMatch (rat ++ [AtKey "ifMatch"]) imDesc) $ \checkedIm =>
+              case onceView (boundByRoute (neToList checkedSegs) checkedQs CheckedNoStore checkedIm) of
+                BindsTwice i => named pat i PathParamTwice
+                Once once => case m of
+                  MethodPost => Done (BodyPath MPost checkedSegs checkedQs checkedIm once)
+                  MethodPut => Done (BodyPath MPut checkedSegs checkedQs checkedIm once)
+                  MethodPatch => Done (BodyPath MPatch checkedSegs checkedQs checkedIm once)
+                  MethodDelete => Done (BodyPath MDelete checkedSegs checkedQs checkedIm once)
+                  MethodGet => Internal (MkIce InCheckAccess (Disagreed AdmissionAccess (SubjectDecl prog)))
       where
         refuse : JsonPath -> PathFault -> Outcome a
         refuse sat f = Refused (neSingleton (refuseAt sat (RoutePath epath prog f)))
@@ -879,27 +1067,60 @@ checkEndpoint s adm bs e =
                 then refuseAt (base ++ [AtIndex j, AtKey "name"]) (RoutePath epath prog (QueryNameTwice q.name)) :: go seen rest
                 else go (q.name :: seen) rest
         -- A fault naming a parameter by position, by the name admission gave it.
-        named : Fin (length ps) -> (Name -> PathFault) -> Outcome a
-        named i f = case paramNameOf (index' ps i) of
+        named : JsonPath -> Fin (length ps) -> (Name -> PathFault) -> Outcome a
+        named pat i f = case paramNameOf (index' ps i) of
           IsName nm => refuse pat (f nm)
           EmptyName => Internal (MkIce InCheckAccess (Unadmitted (AdmittedName (SubjectDecl prog))))
-        segment : (Nat, PathSegmentDesc) -> Outcome (PathSegment ps)
-        segment (_, PathLiteral t) = Done (PathText t)
-        segment (j, PathParam n) =
+        segment : JsonPath -> (Nat, PathSegmentDesc) -> Outcome (PathSegment ps)
+        segment pat (j, PathLiteral t) =
+          if isValidPathLiteral t
+            then Done (PathText t)
+            else refuse (pat ++ [AtIndex j]) (PathLiteralInvalid t)
+        segment pat (j, PathParam n) =
           let sat = pat ++ [AtIndex j] in
           case paramAt ps n of
             Missing => refuse sat (PathParamUnknown n)
             Found i => case scalarView (index' ps i) of
               IsScalar sc => Done (PathBinds i sc)
               IsRows => refuse sat (PathParamNotScalar n)
-        queryParam : (Nat, QueryParamDesc) -> Outcome (CheckedQueryParam ps)
-        queryParam (j, q) =
+        queryParam : JsonPath -> (Nat, QueryParamDesc) -> Outcome (CheckedQueryParam ps)
+        queryParam qat (j, q) =
           let sat = qat ++ [AtIndex j, AtKey "param"] in
           case paramAt ps q.param of
             Missing => refuse sat (PathParamUnknown q.param)
             Found i => case scalarView (index' ps i) of
-              IsScalar sc => Done (MkCheckedQueryParam q.name i sc q.presence)
+              IsScalar sc => case q.presence of
+                QueryRequired => Done (MkCheckedQueryParam q.name i sc QueryRequired)
+                QueryDefaulted v =>
+                  if queryDefaultValid s (scalarParamTy (index' ps i) sc) v
+                    then Done (MkCheckedQueryParam q.name i sc (QueryDefaulted v))
+                    else refuse (qat ++ [AtIndex j, AtKey "presence", AtKey "value"]) (QueryDefaultInvalid q.name v)
               IsRows => refuse sat (PathParamNotScalar q.param)
+        checkGetCache : JsonPath -> RouteCacheDesc -> Outcome (CheckedCache ps)
+        checkGetCache _ CacheNoStore = Done CheckedNoStore
+        checkGetCache _ CacheNoCache = Done CheckedNoCache
+        checkGetCache _ (CachePrivateMaxAge s) = Done (CheckedPrivateMaxAge s)
+        checkGetCache _ CacheImmutable = Done CheckedImmutable
+        checkGetCache cat (CacheValidator pn tgt sf mf) =
+          let sat = cat ++ [AtKey "ifNoneMatchParam"] in
+          case paramAt ps pn of
+            Missing => refuse sat (PathParamUnknown pn)
+            Found i => case scalarView (index' ps i) of
+              IsScalar sc =>
+                let ty = scalarParamTy (index' ps i) sc in
+                if validatorParamUncheckedText s ty
+                  then Done (CheckedValidator i sc tgt sf mf)
+                  else refuse sat (ValidatorParamNotPlainText pn (spellTy (envOf s) ty))
+              IsRows => refuse sat (PathParamNotScalar pn)
+        checkIfMatch : JsonPath -> IfMatchDesc -> Outcome (CheckedIfMatch ps)
+        checkIfMatch _ IfMatchNone = Done CheckedIfMatchNone
+        checkIfMatch iat (IfMatchParam pn) =
+          let sat = iat ++ [AtKey "name"] in
+          case paramAt ps pn of
+            Missing => refuse sat (PathParamUnknown pn)
+            Found i => case scalarView (index' ps i) of
+              IsScalar sc => Done (CheckedIfMatchParam i sc)
+              IsRows => refuse sat (PathParamNotScalar pn)
     methodAllowsProgram : DeclPath -> DeclPath -> JsonPath -> Method -> BoundProgram s progs -> List Refusal
     methodAllowsProgram epath prog rat m (BoundQuery _) = case m of
       MethodPut => [refuseAt (rat ++ [AtKey "method"]) (RoutePath epath prog (ReadServedByWriteMethod m))]
@@ -913,23 +1134,14 @@ checkEndpoint s adm bs e =
       let bad = [refuseAt (rat ++ [AtKey "status"]) (RoutePath epath prog (StatusNotAllowed s))] in
       if m == MethodGet then bad
       else case (s, bp) of
-        (Status201, BoundWrite _) => []
-        (Status202, BoundWrite _) => []
+        (Status201, BoundWrite aw) =>
+          if all (\e => e.status /= ExpectedOk) (writeOf aw).expected then [] else bad
+        (Status202, BoundWrite aw) =>
+          if all (\e => e.status /= ExpectedOk) (writeOf aw).expected then [] else bad
         (Status204, BoundWrite aw) =>
           let w = writeOf aw in
           if isNil w.readBacks && isNil (answerArms w.outcome) && isNil w.expected then [] else bad
         _ => bad
-    routeMethodOf : CheckedPath ps -> Method
-    routeMethodOf (GetPath _ _ _ _) = MethodGet
-    routeMethodOf (BodyPath m _ _ _) = bodyMethodOf m
-    routeSegsOf : CheckedPath ps -> List (PathSegment ps)
-    routeSegsOf (GetPath segs _ _ _) = neToList segs
-    routeSegsOf (BodyPath _ segs _ _) = neToList segs
-    segOverlap : List (PathSegment ps1) -> List (PathSegment ps2) -> Bool
-    segOverlap [] [] = True
-    segOverlap (PathText a :: as) (PathText b :: bs) = a.text == b.text && segOverlap as bs
-    segOverlap (_ :: as) (_ :: bs) = segOverlap as bs
-    segOverlap _ _ = False
     overlaps : DeclPath -> JsonPath -> List (Nat, CheckedRoute s pol progs) -> List Refusal
     overlaps epath at = go []
       where
@@ -938,7 +1150,7 @@ checkEndpoint s adm bs e =
         go seen ((j, r) :: rest) =
           let m = routeMethodOf r.path in
           if any (\o => routeMethodOf o.path == m && segOverlap (routeSegsOf o.path) (routeSegsOf r.path)) seen
-            then refuseAt (at ++ [AtKey "routes", AtIndex j]) (RoutePath epath (programPath r.binding.program) (RouteOverlap m)) :: go seen rest
+            then refuseAt (at ++ [AtKey "routes", AtIndex j]) (RoutePath epath (boundProgramPath s r.binding.program) (RouteOverlap m)) :: go seen rest
             else go (r :: seen) rest
     route : DeclPath -> DeclPath -> Decl (envOf s) KPrincipal -> JsonPath -> (Nat, RouteDesc) -> Outcome (CheckedRoute s pol progs)
     route epath ppath p at (j, r) =
@@ -947,7 +1159,7 @@ checkEndpoint s adm bs e =
         let prog = programPath b.program in
         refused (methodAllowsProgram epath prog rat r.method b.program ++ statusAllowed epath prog rat r.method b.program r.status) $
           mapOutcome (\cp => MkCheckedRoute b cp r.status)
-            (pathOf epath prog (rat ++ [AtKey "path"]) (rat ++ [AtKey "query"]) r.method (boundParams b.program) r.path r.query)
+            (pathOf epath prog rat r.method (boundParams b.program) r.path r.query r.cache r.ifMatch)
     -- The bindings of a door's program: every principal serving it on every login that holds that principal.
     served : DeclPath -> JsonPath -> Name -> Outcome (NonEmpty (Served s pol progs))
     served epath mat n =
@@ -1040,6 +1252,29 @@ confirmsOnly s adm = concatMap confirmed tools
       ++ map (\(on, _, _, _) => refuseAt tat (McpRefused e (ConfirmDiffers t.program on)))
            (filter (\(_, _, _, u) => u.program.text == t.program.text && not (sameConfirm u.confirm t.confirm)) tools)
 
+-- Overlapping `(method, path)` across distinct HTTP endpoints belonging to one login, refused at the later endpoint's
+-- route, naming the earlier endpoint. Two logins mounted together stay `tablesOf`'s to refuse.
+loginRouteOverlaps : (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs : AdmittedPrograms s}
+                  -> List (CheckedEndpoint s pol progs) -> List Refusal
+loginRouteOverlaps s = go []
+  where
+    go : List (Decl (envOf s) KLogin, DeclPath, CheckedRoute s pol progs) -> List (CheckedEndpoint s pol progs) -> List Refusal
+    go _ [] = []
+    go seen (e :: rest) = case e.body of
+      McpBody _ _ _ _ _ => go seen rest
+      HttpBody login rs =>
+        let epath = declPath (envOf s) e.decl
+            at = declAt (envOf s) e.decl
+            numRs = neToList (numbered rs)
+            clashes = concatMap (\(j, r) =>
+              let m = routeMethodOf r.path in
+              case findFirst (\(l', _, o) => l' == login && routeMethodOf o.path == m && segOverlap (routeSegsOf o.path) (routeSegsOf r.path)) seen of
+                Found (_, otherEp, _) =>
+                  [refuseAt (at ++ [AtKey "routes", AtIndex j]) (RoutePath epath (boundProgramPath s r.binding.program) (RouteOverlapEndpoint m otherEp))]
+                Missing => []) numRs
+            added = map (\(_, r) => (login, epath, r)) numRs in
+        clashes ++ go (seen ++ added) rest
+
 ||| Every principal bound to each admitted program it serves and every endpoint checked, or every refusal gathered
 ||| (Admission s: only checkInstallation runs this).
 export
@@ -1048,4 +1283,5 @@ checkBindings : {s : CheckedSchema} -> Admission s -> (pol : CheckedPolicies s) 
 checkBindings adm pol progs =
   andThen (mapOutcome concat (gatherAll (principalBindings s pol progs) (declarations (envOf s) KPrincipal))) $ \bs =>
   refused (confirmsOnly s adm) $
-  mapOutcome (MkCheckedBindings bs) (gatherAll (checkEndpoint s adm bs) (declarations (envOf s) KEndpoint))
+  andThen (gatherAll (checkEndpoint s adm bs) (declarations (envOf s) KEndpoint)) $ \eps =>
+  refused (loginRouteOverlaps s eps) (Done (MkCheckedBindings bs eps))

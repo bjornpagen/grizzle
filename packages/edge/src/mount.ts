@@ -399,6 +399,7 @@ const boundCall = <L extends string, Extra, X, C extends ToolCall<Query<L> | Ext
 			: {
 					tag: "Encoded",
 					value: {
+						viewerHash: authorized.value.viewerHash,
 						admitted: sessions(authorized.value.admitted),
 						input: (json) => {
 							const prepared = authorized.value.input(json)

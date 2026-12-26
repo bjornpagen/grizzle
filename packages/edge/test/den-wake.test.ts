@@ -87,6 +87,7 @@ const toolCallOf = (wakes: "waking" | "quiet"): ToolCall<Query<"web">> => ({
 	authorize: () => ({
 		tag: "Encoded",
 		value: {
+			viewerHash: "viewer",
 			admitted: Effect.succeed(new Map([["Item.insert", { tag: "Admitted" }]])),
 			input: () => ({
 				tag: "Encoded",
@@ -114,7 +115,9 @@ const moduleFor = (
 						segments: [{ kind: "literal", text: "wake" }],
 						query: [],
 						status: 200,
-						body: "json"
+						body: "json",
+						cache: { kind: "noStore" },
+						ifMatch: { kind: "none" }
 					}
 				],
 				mcp: []

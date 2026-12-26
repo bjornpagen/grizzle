@@ -99,8 +99,11 @@ responses r =
       okResponse = case docStatus r of
         Status204 => (wireWord successStatusWords Status204, JObject [("description", JString "The write committed with no response body.")])
         s => (wireWord successStatusWords s, response "The program's output." (docOutput r)) in
-  JObject ([ okResponse
-           , ("400", response "The request input is invalid, or a refinement type's CHECK refused it."
+  JObject ([ okResponse ]
+           ++ (if docHasValidator r
+                 then [("304", JObject [("description", JString "Not Modified (ETag matched in 1 DB round trip).")])]
+                 else [])
+           ++ [ ("400", response "The request input is invalid, or a refinement type's CHECK refused it."
                        (anyOf [requestRefused ["input"], inputRefused, domainRefused]))
            , ("401", response "No Clerk session token, or one that does not verify or has expired."
                        (requestRefused ["unauthenticated", "tokenExpired"]))
@@ -116,6 +119,9 @@ responses r =
                  then [("413", response ("The body holds more than " ++ show (docMaxBodyBytes r) ++ " bytes.") (requestRefused ["inputTooLarge"]))]
                  else [])
            ++ optStatus ExpectedUnprocessable
+           ++ (if docHasIfMatch r
+                 then [("428", response "The required If-Match precondition header is missing." (requestRefused ["preconditionRequired"]))]
+                 else [])
            ++ (if docWrites r
                  then [("500", response "The COMMIT was sent and its answer never came; it may have committed." commitUnknown)]
                  else [])
@@ -128,7 +134,7 @@ responses r =
 paramJson : OpenApiParam -> Json
 paramJson p =
   JObject [ ("name", JString (keyText p.paramKey))
-          , ("in", JString (case p.paramIn of { ParamInPath => "path"; ParamInQuery => "query" }))
+          , ("in", JString (case p.paramIn of { ParamInPath => "path"; ParamInQuery => "query"; ParamInHeader => "header" }))
           , ("required", JBool p.paramRequired)
           , ("schema", p.paramSchema) ]
 

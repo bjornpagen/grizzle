@@ -171,11 +171,30 @@ Eq RouteBodyMode where
   BodyJson == BodyJson = True
   _ == _ = False
 
-||| Where a route answers: its own path, query parameters and success status, as its endpoint declares it.
+||| A route's lowered HTTP cache policy over its program's input of `k` members.
+public export
+data RouteCache : Nat -> Type where
+  EmitNoStore : RouteCache k
+  EmitNoCache : RouteCache k
+  EmitPrivateMaxAge : PositiveInt -> RouteCache k
+  EmitImmutable : RouteCache k
+  EmitValidator : (ifNoneMatchMember : Fin k)
+               -> (target : ValidatorTargetDesc)
+               -> (stampField : Name)
+               -> (matchedField : Name)
+               -> RouteCache k
+
+||| A route's lowered HTTP `If-Match` precondition binding over its program's input of `k` members.
+public export
+data RouteIfMatch : Nat -> Type where
+  EmitIfMatchNone : RouteIfMatch k
+  EmitIfMatchParam : (memberIdx : Fin k) -> (wire : ScalarWire) -> RouteIfMatch k
+
+||| Where a route answers: its own path, query parameters, success status, cache policy and `If-Match` binding.
 ||| An MCP tool has no route: its call (ToolCall) is reached through its door alone, never at an HTTP path.
 public export
 data RouteAt : Nat -> Type where
-  Declared : Method -> NonEmpty (RouteSegment k) -> List (RouteQueryParam k) -> SuccessStatus -> RouteAt k
+  Declared : Method -> NonEmpty (RouteSegment k) -> List (RouteQueryParam k) -> SuccessStatus -> RouteCache k -> RouteIfMatch k -> RouteAt k
 
 ||| One route: a program an endpoint serves, which is a read, a page or a write by type, and where it answers.
 public export
@@ -222,36 +241,54 @@ roleOf e = (declName (provedEndpointPrincipal e.proved)).name
 export
 routePath : LoginSpec -> Route -> String
 routePath l r = case r.at of
-  Declared _ segs _ _ => fastConcat (concatMap (\s => ["/", case s of { SegLiteral t => t.text; SegMember i _ => "{" ++ keyText (memberName (index' (input r.program) i)) ++ "}" }]) (neToList segs))
+  Declared _ segs _ _ _ _ => fastConcat (concatMap (\s => ["/", case s of { SegLiteral t => t.text; SegMember i _ => "{" ++ keyText (memberName (index' (input r.program) i)) ++ "}" }]) (neToList segs))
 
 ||| A route's method: its declared one.
 export
 routeMethod : Route -> Method
 routeMethod r = case r.at of
-  Declared m _ _ _ => m
+  Declared m _ _ _ _ _ => m
 
 ||| A route's query parameters.
 export
 routeQuery : (r : Route) -> List (RouteQueryParam (length (input (program r))))
 routeQuery r = case r.at of
-  Declared _ _ qs _ => qs
+  Declared _ _ qs _ _ _ => qs
 
 ||| A route's declared HTTP success status.
 export
 routeStatus : Route -> SuccessStatus
 routeStatus r = case r.at of
-  Declared _ _ _ s => s
+  Declared _ _ _ s _ _ => s
 
-||| Every input member position bound outside the HTTP body (path segments and query parameters).
+||| A route's lowered cache policy.
+export
+routeCache : (r : Route) -> RouteCache (length (input (program r)))
+routeCache r = case r.at of
+  Declared _ _ _ _ c _ => c
+
+||| A route's lowered If-Match binding.
+export
+routeIfMatch : (r : Route) -> RouteIfMatch (length (input (program r)))
+routeIfMatch r = case r.at of
+  Declared _ _ _ _ _ im => im
+
+||| Every input member position bound outside the HTTP body (path segments, query parameters and HTTP headers).
 export
 routeBoundMembers : (r : Route) -> List (Fin (length (input (program r))))
 routeBoundMembers r = case r.at of
-  Declared _ segs qs _ => segMembers (neToList segs) ++ map (.memberIdx) qs
+  Declared _ segs qs _ c im => segMembers (neToList segs) ++ map (.memberIdx) qs ++ cacheMember c ++ ifMatchMember im
   where
     segMembers : List (RouteSegment k) -> List (Fin k)
     segMembers [] = []
     segMembers (SegLiteral _ :: rest) = segMembers rest
     segMembers (SegMember i _ :: rest) = i :: segMembers rest
+    cacheMember : RouteCache k -> List (Fin k)
+    cacheMember (EmitValidator i _ _ _) = [i]
+    cacheMember _ = []
+    ifMatchMember : RouteIfMatch k -> List (Fin k)
+    ifMatchMember (EmitIfMatchParam j _) = [j]
+    ifMatchMember EmitIfMatchNone = []
 
 ||| Whether every position below `k` is in `ns`.
 allFinsBound : (k : Nat) -> List (Fin k) -> Bool
@@ -286,18 +323,15 @@ pageRequestDecoder form maxBytes fs =
     reader (BidirectionalSpec _ _ _ _ _) = JPageBidirectional
     reader _ = JPage
 
-||| A route's input JSON Schema: the program's input; a page's request around it.
-export
-inputSchemaOf : (ProgramSpec ev) -> Json
-inputSchemaOf p = case shape p of
-  PageCase f _ _ =>
-    JObject [ ("type", JString "object")
-        , ("properties", JObject [ ("input", objectSchema (inputFields (input p)))
-                             , ("size", JObject [("type", JString "integer"), ("minimum", JInt 1)])
-                             , ("from", fromSchema f) ])
-        , ("required", JArray [JString "input", JString "size", JString "from"])
-        , ("additionalProperties", JBool False) ]
-  _ => objectSchema (inputFields (input p))
+||| A page request envelope JSON Schema (`{ input, size, from }`) over the given input members.
+pageEnvelopeSchema : PageSpec ev k -> List (PropKey, Wire) -> Json
+pageEnvelopeSchema f fs =
+  JObject [ ("type", JString "object")
+      , ("properties", JObject [ ("input", objectSchema fs)
+                           , ("size", JObject [("type", JString "integer"), ("minimum", JInt 1)])
+                           , ("from", fromSchema f) ])
+      , ("required", JArray [JString "input", JString "size", JString "from"])
+      , ("additionalProperties", JBool False) ]
   where
     cursor : List JsonMember
     cursor = [("cursor", JObject [("type", JString "string")])]
@@ -305,6 +339,13 @@ inputSchemaOf p = case shape p of
     fromSchema (BidirectionalSpec _ _ _ _ _) =
       JObject [("oneOf", JArray [taggedSchema "First" [], taggedSchema "After" cursor, taggedSchema "Last" [], taggedSchema "Before" cursor])]
     fromSchema _ = JObject [("oneOf", JArray [taggedSchema "First" [], taggedSchema "After" cursor])]
+
+||| A route's input JSON Schema: the program's input; a page's request around it.
+export
+inputSchemaOf : (ProgramSpec ev) -> Json
+inputSchemaOf p = case shape p of
+  PageCase f _ _ => pageEnvelopeSchema f (inputFields (input p))
+  _ => objectSchema (inputFields (input p))
 
 ||| A nested read's row schema: its fields, then each child's, a Many child an array of its rows, a One child its row;
 ||| every member required, no other.
@@ -760,14 +801,14 @@ segmentJson (ScalarOf (WNumeric _)) = EString "number"
 segmentJson (ScalarOf _) = EString "string"
 segmentJson (TextOf _) = EString "string"
 segmentJson (ByteaOf _ _) = EString "string"
--- Lower.Endpoints.segmentOf refuses vector path segments before any route reaches Emit.Http.
+-- Lower.Endpoints refuses vector and date-range URL/header bindings before any route reaches Emit.Http.
 segmentJson (VectorOf _ _ _) = EString "string"
 segmentJson (DomainOf _ w) = segmentJson w
 
 ||| A route's segments as the edge matches them: each a literal, or a member the path binds, with how its text reads.
 segmentsValue : LoginSpec -> EndpointRoutes lg -> Route -> TsExpr
 segmentsValue l e r = case r.at of
-  Declared _ (MkNonEmpty s ss) _ _ => EArray (map segment (s :: ss))
+  Declared _ (MkNonEmpty s ss) _ _ _ _ => EArray (map segment (s :: ss))
   where
     segment : RouteSegment (length (input r.program)) -> TsExpr
     segment (SegLiteral t) = EObject [("kind", EString "literal"), ("text", EString t.text)]
@@ -793,6 +834,30 @@ bodyModeExpr BodyNone = EString "none"
 bodyModeExpr BodyEmptyOrJson = EString "emptyOrJson"
 bodyModeExpr BodyJson = EString "json"
 
+cacheValue : Route -> TsExpr
+cacheValue r = case routeCache r of
+  EmitNoStore => EObject [("kind", EString "noStore")]
+  EmitNoCache => EObject [("kind", EString "noCache")]
+  EmitPrivateMaxAge s => EObject [("kind", EString "privateMaxAge"), ("seconds", EInteger s.value)]
+  EmitImmutable => EObject [("kind", EString "immutable")]
+  EmitValidator i tgt sf mf =>
+    let tgtExpr = case tgt of
+          ValidatorRow => EObject [("kind", EString "row")]
+          ValidatorBody bn => EObject [("kind", EString "body"), ("body", EString bn.text)] in
+    EObject [ ("kind", EString "validator")
+            , ("ifNoneMatchParam", EString (keyText (memberName (index' (input r.program) i))))
+            , ("target", tgtExpr)
+            , ("stampField", EString sf.text)
+            , ("matchedField", EString mf.text) ]
+
+ifMatchValue : Route -> TsExpr
+ifMatchValue r = case routeIfMatch r of
+  EmitIfMatchNone => EObject [("kind", EString "none")]
+  EmitIfMatchParam j w =>
+    EObject [ ("kind", EString "param")
+            , ("name", EString (keyText (memberName (index' (input r.program) j))))
+            , ("json", segmentJson w) ]
+
 ||| A call of a program as `role` (`ToolCall<S>`): its role, whether its role reads attested memberships, its program,
 ||| its JSON Schemas, its body's budget and its authorization, what an HTTP route and an MCP tool hold alike.
 callMembers : ProgramRefs -> LoginSpec -> (role : UserName) -> (p : ProgramSpec ev) -> (0 ok : RouteCase (shape p)) -> List (PropKey, TsExpr)
@@ -802,13 +867,14 @@ callMembers refs l role p ok =
   , ("inputSchema", jsonValue (inputSchemaOf p)), ("outputSchema", jsonValue (outputSchemaOf p))
   , ("maxBodyBytes", EInteger (cast (bodyBytesOf p))), ("authorize", authorizeOf refs l role p ok) ]
 
-||| One route as the edge reads it (`HttpEndpoint<S>`): its method, path, segments, query parameters, success status and
-||| body mode, then its call.
+||| One route as the edge reads it (`HttpEndpoint<S>`): its method, path, segments, query parameters, success status,
+||| body mode, cache policy and `If-Match` binding, then its call.
 routeValue : ProgramRefs -> LoginSpec -> EndpointRoutes lg -> Route -> TsExpr
 routeValue refs l e r =
   EObject ([ ("method", EString (wireWord methodWords (routeMethod r))), ("path", EString (routePath l r))
            , ("segments", segmentsValue l e r), ("query", queryValue r)
-           , ("status", EInteger (natToInteger (statusCode (routeStatus r)))), ("body", bodyModeExpr (routeBodyMode r)) ]
+           , ("status", EInteger (natToInteger (statusCode (routeStatus r)))), ("body", bodyModeExpr (routeBodyMode r))
+           , ("cache", cacheValue r), ("ifMatch", ifMatchValue r) ]
            ++ callMembers refs l (roleOf e) (program r) (routable r))
 
 ||| An MCP tool's call as the edge reads it (`ToolCall<S>`), run as `role`, using resolved program identifiers.
@@ -894,7 +960,7 @@ endpointsDecls = endpointsDeclsWith localProgramRefs
 
 ||| Where an OpenAPI parameter stands on the HTTP request.
 public export
-data OpenApiParamLocation = ParamInPath | ParamInQuery
+data OpenApiParamLocation = ParamInPath | ParamInQuery | ParamInHeader
 
 ||| One parameter of an OpenAPI operation: its wire name, location, whether it is required, and its JSON Schema.
 public export
@@ -905,8 +971,8 @@ record OpenApiParam where
   paramRequired : Bool
   paramSchema : Json
 
-||| Every route of a login with its JSON Schemas, parameters, body mode, status and path: what Emit.OpenApi and
-||| Emit.Mcp's catalogue print.
+||| Every route of a login with its JSON Schemas, parameters, body mode, status, conditional headers and path: what
+||| Emit.OpenApi and Emit.Mcp's catalogue print.
 public export
 record RouteDoc where
   constructor MkRouteDoc
@@ -916,6 +982,8 @@ record RouteDoc where
   docWrites : Bool
   docStatus : SuccessStatus
   docBodyMode : RouteBodyMode
+  docHasValidator : Bool
+  docHasIfMatch : Bool
   docParams : List OpenApiParam
   docBodySchema : Json
   docInput : Json
@@ -940,22 +1008,46 @@ routeDocs l es = mapOutcome (map doc) (checkedRoutes l es)
 
     routeParamsOf : (r : Route) -> List OpenApiParam
     routeParamsOf r = case r.at of
-      Declared _ segs qs _ => pathParams (neToList segs) ++ map queryParam qs
+      Declared _ segs qs _ c im =>
+        pathParams (neToList segs) ++ map queryParam qs ++ cacheHeader c ++ ifMatchHeader im
       where
         pathParams : List (RouteSegment (length (input (program r)))) -> List OpenApiParam
         pathParams [] = []
         pathParams (SegLiteral _ :: rest) = pathParams rest
         pathParams (SegMember i w :: rest) =
           MkOpenApiParam (memberName (index' (input (program r)) i)) ParamInPath True (scalarSchema w) :: pathParams rest
+        parseIntDefault : List Char -> Maybe Integer
+        parseIntDefault ['0'] = Just 0
+        parseIntDefault ['-', '0'] = Just 0
+        parseIntDefault ('-' :: cs@(c :: _)) =
+          if '1' <= c && c <= '9' && all (\d => '0' <= d && d <= '9') cs
+            then Just (negate (accDigits 0 cs))
+            else Nothing
+          where
+            accDigits : Integer -> List Char -> Integer
+            accDigits acc [] = acc
+            accDigits acc (d :: ds) = accDigits (acc * 10 + cast (ord d - ord '0')) ds
+        parseIntDefault cs@(c :: _) =
+          if '1' <= c && c <= '9' && all (\d => '0' <= d && d <= '9') cs
+            then Just (accDigits 0 cs)
+            else Nothing
+          where
+            accDigits : Integer -> List Char -> Integer
+            accDigits acc [] = acc
+            accDigits acc (d :: ds) = accDigits (acc * 10 + cast (ord d - ord '0')) ds
+        parseIntDefault [] = Nothing
         defaultJson : ScalarWire -> PgText -> Maybe Json
-        defaultJson (ScalarOf WBool) v = Just (JBool (v.raw == "true"))
-        defaultJson (ScalarOf WInt2) _ = Nothing
-        defaultJson (ScalarOf WInt4) _ = Nothing
-        defaultJson (ScalarOf WInt8) _ = Nothing
-        defaultJson (ScalarOf WNatural) _ = Nothing
-        defaultJson (ScalarOf WFloat4) _ = Nothing
-        defaultJson (ScalarOf WFloat8) _ = Nothing
-        defaultJson (ScalarOf (WNumeric _)) _ = Nothing
+        defaultJson (ScalarOf WBool) v =
+          if v.raw == "true" then Just (JBool True)
+          else if v.raw == "false" then Just (JBool False)
+          else Nothing
+        defaultJson (ScalarOf WInt2) v = map JInt (parseIntDefault (unpack v.raw))
+        defaultJson (ScalarOf WInt4) v = map JInt (parseIntDefault (unpack v.raw))
+        defaultJson (ScalarOf WInt8) v = map JInt (parseIntDefault (unpack v.raw))
+        defaultJson (ScalarOf WNatural) v = map JInt (parseIntDefault (unpack v.raw))
+        defaultJson (ScalarOf WFloat4) v = map JInt (parseIntDefault (unpack v.raw))
+        defaultJson (ScalarOf WFloat8) v = map JInt (parseIntDefault (unpack v.raw))
+        defaultJson (ScalarOf (WNumeric _)) v = map JInt (parseIntDefault (unpack v.raw))
         defaultJson (DomainOf _ inner) v = defaultJson inner v
         defaultJson _ v = Just (JString v.raw)
         queryParam : RouteQueryParam (length (input (program r))) -> OpenApiParam
@@ -968,6 +1060,24 @@ routeDocs l es = mapOutcome (map doc) (checkedRoutes l es)
                     (JObject ms, Just dj) => JObject (ms ++ [("default", dj)])
                     _ => base in
               MkOpenApiParam (propKey q.queryName.text) ParamInQuery False withDefault
+        cacheHeader : RouteCache k -> List OpenApiParam
+        cacheHeader (EmitValidator _ _ _ _) =
+          [MkOpenApiParam (propKey "If-None-Match") ParamInHeader False (JObject [("type", JString "string")])]
+        cacheHeader _ = []
+        ifMatchHeader : RouteIfMatch k -> List OpenApiParam
+        ifMatchHeader (EmitIfMatchParam _ _) =
+          [MkOpenApiParam (propKey "If-Match") ParamInHeader True (JObject [("type", JString "string")])]
+        ifMatchHeader EmitIfMatchNone = []
+
+    hasValidator : Route -> Bool
+    hasValidator r = case routeCache r of
+      EmitValidator _ _ _ _ => True
+      _ => False
+
+    hasIfMatch : Route -> Bool
+    hasIfMatch r = case routeIfMatch r of
+      EmitIfMatchParam _ _ => True
+      EmitIfMatchNone => False
 
     bodyFieldsOf : (ms : List InputMember) -> List (Fin (length ms)) -> List (PropKey, Wire)
     bodyFieldsOf ms bound = go ms bound
@@ -981,11 +1091,11 @@ routeDocs l es = mapOutcome (map doc) (checkedRoutes l es)
 
     bodySchemaOf : Route -> Json
     bodySchemaOf r = case shape (program r) of
-      PageCase _ _ _ => inputSchemaOf (program r)
+      PageCase f _ _ => pageEnvelopeSchema f (bodyFieldsOf (input (program r)) (routeBoundMembers r))
       _ => objectSchema (bodyFieldsOf (input (program r)) (routeBoundMembers r))
 
     doc : (EndpointRoutes l.login.declared, Route) -> RouteDoc
     doc (e, r) = let p = program r in
       MkRouteDoc (routePath l r) (routeMethod r) ((roleOf e).userNameText ++ "." ++ programName p) (caseWrites (shape p))
-                 (routeStatus r) (routeBodyMode r) (routeParamsOf r) (bodySchemaOf r)
+                 (routeStatus r) (routeBodyMode r) (hasValidator r) (hasIfMatch r) (routeParamsOf r) (bodySchemaOf r)
                  (inputSchemaOf p) (outputSchemaOf p) (bodyBytesOf p) (expectedRefusalsOf p)

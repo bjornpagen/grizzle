@@ -10,6 +10,7 @@ import * as R from "@bjornpagen/grizzle-run"
 import {
 	isObject,
 	type Json,
+	jsonNumber,
 	jsonObject,
 	readJson,
 	safeInteger,
@@ -65,6 +66,7 @@ const echoCall = (
 	authorize: () => ({
 		tag: "Encoded",
 		value: {
+			viewerHash: "viewer_rest",
 			admitted: Effect.succeed(new Map([[name, { tag: "Admitted" }]])),
 			input: (json) => ({
 				tag: "Encoded",
@@ -102,7 +104,9 @@ const restModule: Endpoints<string, never, false> = {
 				}
 			],
 			status: 200,
-			body: "none"
+			body: "none",
+			cache: { kind: "noCache" },
+			ifMatch: { kind: "none" }
 		},
 		{
 			...echoCall("createItem", "Write"),
@@ -114,7 +118,9 @@ const restModule: Endpoints<string, never, false> = {
 			],
 			query: [],
 			status: 201,
-			body: "json"
+			body: "json",
+			cache: { kind: "noStore" },
+			ifMatch: { kind: "none" }
 		},
 		{
 			...echoCall("queueJob", "Write"),
@@ -127,7 +133,9 @@ const restModule: Endpoints<string, never, false> = {
 			],
 			query: [],
 			status: 202,
-			body: "json"
+			body: "json",
+			cache: { kind: "noStore" },
+			ifMatch: { kind: "none" }
 		},
 		{
 			...echoCall("addOwner", "Write"),
@@ -140,7 +148,9 @@ const restModule: Endpoints<string, never, false> = {
 			],
 			query: [],
 			status: 200,
-			body: "emptyOrJson"
+			body: "emptyOrJson",
+			cache: { kind: "noStore" },
+			ifMatch: { kind: "none" }
 		},
 		{
 			...echoCall("removeOwner", "Write"),
@@ -153,7 +163,71 @@ const restModule: Endpoints<string, never, false> = {
 			],
 			query: [],
 			status: 204,
-			body: "emptyOrJson"
+			body: "emptyOrJson",
+			cache: { kind: "noStore" },
+			ifMatch: { kind: "none" }
+		},
+		{
+			role: "author",
+			readsAttestation: false,
+			program: { tag: "Page", name: "pageItemTags", roles: ["author"] },
+			inputSchema: anySchema,
+			outputSchema: anySchema,
+			maxBodyBytes: 1024,
+			method: "POST",
+			path: "/api/items/{id}/tags/page",
+			segments: [
+				{ kind: "literal", text: "api" },
+				{ kind: "literal", text: "items" },
+				{ kind: "member", name: "id", json: "string" },
+				{ kind: "literal", text: "tags" },
+				{ kind: "literal", text: "page" }
+			],
+			query: [
+				{
+					name: "prefix",
+					param: "prefix",
+					json: "string",
+					presence: { kind: "defaulted", value: "" }
+				}
+			],
+			status: 200,
+			body: "json",
+			cache: { kind: "noStore" },
+			ifMatch: { kind: "none" },
+			authorize: () => ({
+				tag: "Encoded",
+				value: {
+					viewerHash: "viewer_rest",
+					admitted: Effect.succeed(new Map([["pageItemTags", { tag: "Admitted" }]])),
+					input: (json) => {
+						const decoded = R.json.decode(1024, (c) =>
+							c.page(json, (e, ic) => ({
+								id: ic.text(ic.member(e, "id", ["input"]), 64, ["input", "id"]),
+								prefix: ic.text(ic.member(e, "prefix", ["input"]), 64, ["input", "prefix"]),
+								tag: ic.text(ic.member(e, "tag", ["input"]), 64, ["input", "tag"])
+							}))
+						)
+						if (decoded.tag === "InputRefused") {
+							return decoded
+						}
+						return {
+							tag: "Encoded",
+							value: {
+								run: Effect.succeed(
+									jsonObject([
+										["id", decoded.value.input.id],
+										["prefix", decoded.value.input.prefix],
+										["tag", decoded.value.input.tag],
+										["size", jsonNumber(String(decoded.value.size))],
+										["fromTag", decoded.value.from.tag]
+									])
+								)
+							}
+						}
+					}
+				}
+			})
 		}
 	],
 	mcp: []
@@ -401,6 +475,60 @@ export const emptyOrJsonWriteBodyStillRefusesMalformedOrDuplicateJson = property
 			name: "emptyOrJson accepts empty body as {}, still refuses non-JSON or duplicated path members with 400"
 		},
 		box: "malformed JSON and duplicate path param on PUT /api/owners/:email",
+		kept: [],
+		kills: []
+	}
+)
+
+const pageCases = ["validDefaultQuery", "validExplicitQuery", "duplicatePathInInput"] as const
+
+export const postPageRouteMergesPathAndQueryMembersIntoBodyInput = property.exhaust(
+	finite((source) => source.draw(element(pageCases))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (which) =>
+			Effect.gen(function* () {
+				const url =
+					which === "validExplicitQuery"
+						? "https://edge.invalid/api/items/item-7/tags/page?prefix=al"
+						: "https://edge.invalid/api/items/item-7/tags/page"
+				const bodyInput =
+					which === "duplicatePathInInput" ? { id: "dup", tag: "alpha" } : { tag: "alpha" }
+				const answer = yield* send(
+					new Request(url, {
+						method: "POST",
+						headers: { "content-type": "application/json" },
+						body: JSON.stringify({ input: bodyInput, size: 10, from: { tag: "First" } })
+					})
+				)
+				if (which === "duplicatePathInInput") {
+					assert.equal(answer.status, 400, "path member duplicated in body.input is refused 400")
+					const parsed = readJsonOrFail(answer.text)
+					assert.ok(
+						isObject(parsed) &&
+							parsed.members.get("_tag") === "RequestRefused" &&
+							parsed.members.get("kind") === "input",
+						`duplicate path member answers RequestRefused input: ${answer.text}`
+					)
+				} else {
+					assert.equal(answer.status, 200, `${which} POST page answers 200: ${answer.text}`)
+					const parsed = readJsonOrFail(answer.text)
+					assert.ok(isObject(parsed), "page route echoes decoded page input")
+					assert.equal(parsed.members.get("id"), "item-7", "path member merged into body.input")
+					assert.equal(
+						parsed.members.get("prefix"),
+						which === "validExplicitQuery" ? "al" : "",
+						"query member merged into body.input"
+					)
+					assert.equal(parsed.members.get("tag"), "alpha", "body.input member preserved")
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "POST page routes merge path and query members into body.input for R.json.page and refuse duplication inside body.input"
+		},
+		box: "default query, explicit query, and duplicate path member in body.input on POST /api/items/{id}/tags/page",
 		kept: [],
 		kills: []
 	}

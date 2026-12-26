@@ -274,7 +274,15 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			assert.ok(isArray(ownersDel) && ownersDel.items.length === 0, "DELETE removed owner")
 
 			const snapText = yield* fs.readFileString(`${dir}/migrations/${root}/1_init/snapshot.json`)
-			const legacyText = Str.replaceAll(',"query":[],"status":"200"', "")(snapText)
+			const legacyText = Str.replaceAll(
+				',"query":[],"status":"200"',
+				""
+			)(
+				Str.replaceAll(
+					'{"cache":{"kind":"noStore"},"ifMatch":{"kind":"none"},',
+					"{"
+				)(Str.replaceAll('{"cache":{"kind":"noCache"},"ifMatch":{"kind":"none"},', "{")(snapText))
+			)
 			const legacyRead = gSnapshot.readSnapshot(legacyText)
 			assert.equal(
 				legacyRead.kind,
