@@ -35,6 +35,7 @@ import Grizzle.Access.Endpoint
 import DraftBeside
 import Grizzle.Ddl.Role
 import Grizzle.Ddl.Object
+import Grizzle.Ddl.Key
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.Access
 import Grizzle.Ddl.Claims
@@ -117,7 +118,7 @@ columnChanges root rel title headline goal =
       t = spellIn (UserSchema root) (UserRelation rel)
       ti = spell (UserColumn title)
       hd = spell (UserColumn headline)
-  in [ neToList (printChange {ev = NoLocks} (DropColumn t ti (grantsOnColumn t ti stored)))
+  in [ neToList (printChange {ev = NoLocks} (DropColumn t ti (grantsOnColumn t ti stored) []))
      , neToList (printChange {ev = NoLocks} (RenameColumn t ti hd (grantsOnColumn t ti stored) (grantsOnColumn t hd stored)))
      , neToList (printChange {ev = NoLocks} (AddColumn t ti (TyBuiltin TText) (spell (Alias 2)) (LitBool False) (grantsOnColumn t ti stored))) ]
 

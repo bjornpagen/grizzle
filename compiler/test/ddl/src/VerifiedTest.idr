@@ -60,7 +60,7 @@ catalogs pg a b =
       domain = stored (DbDomain (MkDomainObj b (TyBuiltin TBool) []))
       add = AddColumn {ev = Ev} a col (TyNamed b) name (LitBool False) (grantsOnColumn a col []) in
   (case decideMigration {ev = Ev} (axiomHolds pg AxDdlLockTable) [fk] [] noRenames
-          [ownTransaction (DropColumn a col (grantsOnColumn a col []))] of
+          [ownTransaction (DropColumn a col (grantsOnColumn a col []) [])] of
      LocksRejected (MkNonEmpty (PreconditionNotHeld _ NoForeignKeyOnColumn) []) => True
      _ => False) &&
   all (\(old, new) => case decideMigration (axiomHolds pg AxDdlLockTable) old new noRenames

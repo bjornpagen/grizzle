@@ -18,6 +18,8 @@
 |||    - missing `--drop` refuses `GZ1001`;
 |||    - `--drop` while retained open-window writeFunction references the column refuses `GZ0090`;
 |||    - `--contract --drop` after closing the window drafts `DROP COLUMN`;
+|||    - a column typed by a domain that leaves with it: without `--drop` refuses `GZ1001` (not `GZ1007`); with it,
+|||      `DROP COLUMN` in place and then `DROP DOMAIN`, no empty-table guard, and the plan is in sequence;
 ||| 5. Domain check changes (`KDomain`) + `FilledBy` table refill:
 |||    - unreferenced domain check change drafts `ALTER DOMAIN ... DROP CONSTRAINT` + `ADD CONSTRAINT ... NOT VALID` + `VALIDATE CONSTRAINT`;
 |||    - domain held by a `FilledBy` table drafts `ClearStoredTable` -> `ALTER DOMAIN ... DROP/ADD NOT VALID` ->
@@ -648,8 +650,35 @@ runSuite pg =
                 , ("fills", JArray []), ("reshapes", JArray [JString "TblAlt.Item.id"]) ] in
           [ ("--drop and --reshape on same table refuses GZ1010", refusedCode "GZ1010" (decodeAuthorization dropAndReshape))
           , ("--rename and --reshape on same table refuses GZ1010", refusedCode "GZ1010" (decodeAuthorization renameAndReshape))
-          , ("--reshape naming a column refuses GZ1012", refusedCode "GZ1012" (decodeAuthorization attrReshape)) ] in
-      onlineChecks ++ domainChecks ++ reshapeChecks ++ runRefillSourceChecks pg emptyCat rp ++ authChecks
+          , ("--reshape naming a column refuses GZ1012", refusedCode "GZ1012" (decodeAuthorization attrReshape)) ]
+
+        -- 6. Dropping the one column typed by a domain, the domain leaving with it: `--drop` of the column, in place
+        domColV1 = MkTableObj itemTbl Logged
+          (MkNonEmpty (colOf itemIdent idIdent (TyBuiltin TInt4))
+                      [colOf itemIdent kindColIdent (TyNamed kindDomQual)])
+          (pkOf1 itemIdent idIdent) [] Written FullPages
+        domColV2 = MkTableObj itemTbl Logged
+          (MkNonEmpty (colOf itemIdent idIdent (TyBuiltin TInt4)) [])
+          (pkOf1 itemIdent idIdent) [] Written FullPages
+        dcV1Objs = baseEnv ++ [DbDomain (kindDomain 2), DbTable domColV1]
+        dcV2Objs = baseEnv ++ [DbTable domColV2]
+        domainColumnChecks = case draft pg Fresh (freshTarget emptyCat rp "dc-v1" dcV1Objs) noAuthorization of
+          Done (Drafted _ _ sc1) =>
+            let rNoDrop = draft pg (Installed sc1) (windowTarget emptyCat rp "dc-v2" [] [] dcV2Objs) contracting
+                rDrop = draft pg (Installed sc1) (windowTarget emptyCat rp "dc-v2" [] [] dcV2Objs) (dropAuth True "TblAlt.Item.kind") in
+            [ ("dropping a domain-typed column without --drop refuses GZ1001 and not GZ1007",
+                refusedCode "GZ1001" rNoDrop && not (refusedCode "GZ1007" rNoDrop))
+            , ("--contract --drop drops a domain-typed column in place, then its domain, in sequence",
+                case rDrop of
+                  Done dc@(Drafted _ _ sc2) =>
+                    let sql = sqlOf dc in
+                    isInfixOf "ALTER TABLE \"TblAlt\".\"Item\" DROP COLUMN \"kind\"" sql
+                      && isInfixOf "DROP DOMAIN \"TblAlt\".\"KindDom\"" sql
+                      && not (isInfixOf "GZ010" sql)
+                      && isSeqOk sc1 sc2 dc
+                  _ => False) ]
+          _ => [("domain column v1 drafts cleanly", False)] in
+      onlineChecks ++ domainChecks ++ reshapeChecks ++ runRefillSourceChecks pg emptyCat rp ++ authChecks ++ domainColumnChecks
     _ => [("empty catalogue plans locks", False)]
 
 -- Synthetic ~6,000-object reshape scale & O(N log N) budget test.

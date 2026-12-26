@@ -125,8 +125,8 @@ main = do
           && not (isNil (createdHeld (\_ => Missing) psqlGrant)))
     (die "psql login CONNECT lock demand differs from login CONNECT")
   let selected = grantsOnColumn rel col [held, psqlHeld, column]
-  let change = neToList (printChange {ev=Ev} (DropColumn rel col selected))
-      alone = neToList (printChange {ev=Ev} (DropColumn rel col (grantsOnColumn rel col [column])))
+  let change = neToList (printChange {ev=Ev} (DropColumn rel col selected []))
+      alone = neToList (printChange {ev=Ev} (DropColumn rel col (grantsOnColumn rel col [column]) []))
   unless (change == alone && length change == 2) (die "a database grant is among column privilege changes")
   Drafted _ _ s <- required (draft pg Fresh start noAuthorization) | _ => exitFailure
   added@(Drafted _ _ m) <- required (draft pg (Installed s) middle noAuthorization) | _ => exitFailure

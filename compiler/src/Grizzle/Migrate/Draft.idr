@@ -1384,11 +1384,19 @@ addColumnOnline auth relQual tblName old (StoredColumn cn ty nn Supplied) =
         ([AddColumn tblName cn ty nn lit (grantsOnColumn tblName cn []), DropDefault tblName cn], [(relQual, catalogName cn)], [])
 addColumnOnline _ _ _ old _ = ([], [], [changedRefusal old])
 
-dropColumnOnline : MigrationAuth -> QualName -> QualIdent -> ObjKey -> QualCatalog -> StoredObject
+-- Each of a table's dropped columns beside the table's dependencies once it is gone (DropColumn's `after`): `before`
+-- until the last is dropped, so no type is accounted released while a column yet to drop may hold it, `after` from
+-- then on.
+withDepsAfter : (before, after : List ObjKey) -> List a -> List (a, List ObjKey)
+withDepsAfter _ _ [] = []
+withDepsAfter _ after [c] = [(c, after)]
+withDepsAfter before after (c :: cs) = (c, before) :: withDepsAfter before after cs
+
+dropColumnOnline : MigrationAuth -> QualName -> QualIdent -> ObjKey -> QualCatalog -> StoredObject -> (after : List ObjKey)
                 -> List StoredObject -> TotalMap (QualCatalog, CatalogName) (List StoredObject)
                 -> DropHolders -> StoredColumn
                 -> (List (DdlChange ev), List (QualName, CatalogName), List Refusal)
-dropColumnOnline auth relQual tblName k tqCat old keptOnTable newColGrants holders oc =
+dropColumnOnline auth relQual tblName k tqCat old after keptOnTable newColGrants holders oc =
   let colStr = catalogText oc.name
       hasAuth = any (dropsAttr relQual oc.name) auth.drops
       keptUsers = filter (keptObjectUsesColumn k tqCat oc.name) keptOnTable
@@ -1401,7 +1409,7 @@ dropColumnOnline auth relQual tblName k tqCat old keptOnTable newColGrants holde
   else if not (null keptRef) || not (null grantRef)
     then ([], [(relQual, oc.name)], keptRef ++ grantRef)
   else case parseUserColumnIdent oc.name of
-    Found ci => ([DropColumn tblName ci (grantsOnColumn tblName ci [])], [(relQual, oc.name)], [])
+    Found ci => ([DropColumn tblName ci (grantsOnColumn tblName ci []) after], [(relQual, oc.name)], [])
     Missing => ([], [(relQual, oc.name)], [changedRefusal old])
 
 -- Classify one changed user KTable across its three modes:
@@ -1516,7 +1524,17 @@ planTableChange auth changedDomainSet ix
                 else
                   let hasNonSuppliedAdd = any (\tc => case tc of { StoredColumn _ _ _ Supplied => False; _ => True }) addedCols
                       hasTemporalUniqueAdd = any (\c => case c of { UniqueKey _ (TemporalKey _ _ _) => True; _ => False }) addedCons
-                      needsReshape = pkChanged || not (null modifiedCols) || hasNonSuppliedAdd || hasTemporalUniqueAdd || nds /= ds in
+                      -- A domain or composite the table no longer depends on, where it drops a column and keeps every
+                      -- other column as it was (`modifiedCols` is empty), is a type a dropped part held: `DROP COLUMN`
+                      -- releases it (a catalog change whatever the column's type; the last DropColumn carries the
+                      -- table's dependencies after), so it is no reshape. A dependency gained, or one lost that is no
+                      -- domain or composite, or lost with no column dropped, still is.
+                      lostDeps = filter (\d => not (elem d nds)) ds
+                      gainedDeps = filter (\d => not (elem d ds)) nds
+                      lostWithDroppedCols = not (null droppedCols)
+                        && all (\d => memberMap d ix.allDomSet || not (isMissing (lookupMap d ix.compDoms))) lostDeps
+                      depsReshape = not (null gainedDeps) || not (null lostDeps || lostWithDroppedCols)
+                      needsReshape = pkChanged || not (null modifiedCols) || hasNonSuppliedAdd || hasTemporalUniqueAdd || depsReshape in
                   if needsReshape
                     then { alterRefusals := [MkRefusal (InDescription []) (ReshapeNotAuthorized (RelTarget relQual))] } emptyAlterPlan
                     else
@@ -1530,7 +1548,8 @@ planTableChange auth changedDomainSet ix
                           orderedDroppedCols = fst dropSplit ++ snd dropSplit
                           droppedColNames = map (.name) orderedDroppedCols
                           keptOnTable = lookupList k ix.keptByDep
-                          dropColResults = map (dropColumnOnline auth relQual t.name k tqCat old keptOnTable ix.newColGrants ix.holders) orderedDroppedCols
+                          dropColResults = map (\(oc, after) => dropColumnOnline auth relQual t.name k tqCat old after keptOnTable ix.newColGrants ix.holders oc)
+                                               (withDepsAfter ds nds orderedDroppedCols)
                           dropColChanges = concatMap fst dropColResults
                           usedColDrops = concatMap (fst . snd) dropColResults
                           dropColRefusals = concatMap (snd . snd) dropColResults
@@ -2169,7 +2188,7 @@ onlineAlterSegments creating drops creates ap steps =
       postAlterDrops = filter (\o => memberMap o.key postSet) earlyTxDrops
       preDropKeys = mapFromList (map (\o => (o.key, ())) preAlterDrops)
       preDropColMap = foldl (\m, c => case c of
-        DropColumn t col _ => insertWithMap (++) (catalogQual t) [catalogName col] m
+        DropColumn t col _ _ => insertWithMap (++) (catalogQual t) [catalogName col] m
         _ => m) (the (TotalMap QualCatalog (List CatalogName)) emptyMap) ap.tablePre
       reshapedTables = mapFromList (concatMap (\c => case c of
         ReshapeEmptyTable _ t => [(typeRelKey t.name, ())]

@@ -3,7 +3,7 @@ module Grizzle.Ddl.Alter
 -- The changes a migration makes to an installed catalogue, and their statements, printed by the same printer as a
 -- fresh install (Ddl.Print), so a migrated catalogue and a fresh install print alike. Each form is the online one
 -- PostgreSQL 19 offers: CHECKs and foreign keys added NOT VALID then validated (SHARE UPDATE EXCLUSIVE; a domain's
--- VALIDATE takes SHARE on tables holding the domain, which no table column does: columns hold base types), keys
+-- VALIDATE takes SHARE on each table holding the domain and reads its rows: an enumeration's column holds one), keys
 -- over an index built CONCURRENTLY, supplied columns added with a constant default (a catalog change) and the
 -- default dropped, a dropped object dropped by the statement stored with it (never CASCADE). No change rewrites a
 -- table: a column's type changes by expand and contract. RENAME and SET SCHEMA take ACCESS EXCLUSIVE briefly, no scan.
@@ -143,8 +143,13 @@ data DdlChange : (0 ev : Evidence) -> Type where
   AddColumn                : (table : QualIdent) -> (name : SqlIdent) -> (type : SqlType) -> (notNull : SqlIdent)
                           -> (fill : SqlLit) -> (granted : ColumnGrants table name) -> DdlChange ev
   DropDefault              : (table : QualIdent) -> (column : SqlIdent) -> DdlChange ev
-  ||| A column dropped, its grants revoked before it (its attribute's privileges go with it).
-  DropColumn               : (table : QualIdent) -> (column : SqlIdent) -> (revoked : ColumnGrants table column) -> DdlChange ev
+  ||| A column dropped, its grants revoked before it (its attribute's privileges go with it). `after` is what the
+  ||| table depends on once this statement has run, as the plan accounts it: PostgreSQL drops the column's dependency
+  ||| on its type with the column (catalog/heap.c RemoveAttributeById), so a domain or composite only dropped columns
+  ||| held is free to drop afterwards. The table's last dropped column carries the dependencies of the table the plan
+  ||| leaves (Ddl.Graph objDeps); one dropped ahead of it carries the table's dependencies before, releasing none.
+  DropColumn               : (table : QualIdent) -> (column : SqlIdent) -> (revoked : ColumnGrants table column)
+                          -> (after : List ObjKey) -> DdlChange ev
   RenameTable              : (table : QualIdent) -> (to : SqlIdent) -> DdlChange ev
   ||| A column renamed: the grants on its old name revoked before, the ones on its new name granted after, so the
   ||| installed keys (by name) and the attribute's privileges agree.
@@ -287,7 +292,7 @@ printChange (AddColumn t n ty nn d g)   =
   MkNonEmpty (render (alterTable t (kws [KAdd, KColumn] <~> columnDef (StoredColumn n ty nn Supplied) <~> kw KDefault
     <~> exprOf {p = 0} (ELit d)))) (grantsOf g)
 printChange (DropDefault t c)           = one (alterTable t (kws [KAlter, KColumn] <~> ident c <~> kws [KDrop, KDefault]))
-printChange (DropColumn t c g)          = appendLast (revokesOf g) (alterTable t (kws [KDrop, KColumn] <~> ident c))
+printChange (DropColumn t c g _)        = appendLast (revokesOf g) (alterTable t (kws [KDrop, KColumn] <~> ident c))
 printChange (RenameTable t to)          = one (alterTable t (kws [KRename, KTo] <~> ident to))
 printChange (RenameColumn t from to r g) =
   appendRest (appendLast (revokesOf r) (alterTable t (kws [KRename, KColumn] <~> ident from <~> kw KTo <~> ident to))) (grantsOf g)

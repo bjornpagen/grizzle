@@ -410,10 +410,11 @@ redeps : Described ObjKey -> Effect ObjKey
 redeps (MkDescribed x _ ds) = Redeps x ds
 
 ||| What each change does to the catalog. A constraint added or validated, a default dropped, a function's caller
-||| revoked and a domain's CHECK validated change no catalog object (a CHECK, key or NOT NULL is part of its table, an
-||| EXECUTE privilege of its function), so they require the objects they name standing. A replaced view, function or
-||| policy depends on what its new definition reads. Renames, column changes, a key built over its own index and a
-||| domain's CHECK added or dropped are not drafted yet; each is never in order until its effect is modelled here.
+||| revoked and a domain's CHECK added, dropped or validated change no catalog object (a CHECK, key or NOT NULL is part
+||| of its table, an EXECUTE privilege of its function), so they require the objects they name standing. A replaced
+||| view, function or policy depends on what its new definition reads; a table a column was dropped from, on what the
+||| change says it is left depending on. A rename, a move to another schema and a column added or dropped with grants
+||| on it are never in order until their effect is modelled here.
 public export
 effectOf : {0 ev : Evidence} -> DdlChange ev -> Effect ObjKey
 effectOf (Create o _)                          = creates (describeObject o)
@@ -434,8 +435,8 @@ effectOf c@(AddColumn t _ ty _ _ g)            = case columnGrantsList g of
   [] => Requires (typeRelKey t :: objectRefs (typeRefs ty []))
   _  => Unmodeled (opKindOf c)
 effectOf (DropDefault t _)                     = Requires [typeRelKey t]
-effectOf c@(DropColumn t _ g)                  = case columnGrantsList g of
-  [] => Requires [typeRelKey t]
+effectOf c@(DropColumn t _ g after)            = case columnGrantsList g of
+  [] => Redeps (typeRelKey t) after
   _  => Unmodeled (opKindOf c)
 effectOf c@(RenameTable _ _)                   = Unmodeled (opKindOf c)
 effectOf c@(RenameColumn _ _ _ _ _)            = Unmodeled (opKindOf c)
