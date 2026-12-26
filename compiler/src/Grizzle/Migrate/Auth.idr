@@ -117,6 +117,17 @@ reshapeTarget r = RelTarget r.relation
 public export
 data RetireDeclaration = NoRetirement | RetiresPredecessor Nat
 
+||| One installation's verdict, as `grizzle plan` answers it (the protocol's Verdict; Migrate.Draft's Admitted, its
+||| proofs forgotten): the generation its draft advances to is its first; or its write functions serve beside the
+||| committed generation's (its ordinal), so bindings of both may run together; or they cannot (each conflict) and the
+||| committed generation retires with the folder, as the installation declared, so its bindings drain before the folder
+||| serves.
+public export
+data GenerationVerdict : Type where
+  VerdictFirst : GenerationVerdict
+  VerdictBeside : (committed : Nat) -> GenerationVerdict
+  VerdictRetiring : (committed : Nat) -> (conflicts : NonEmpty BesideConflict) -> GenerationVerdict
+
 ||| One data step of a migration, as its installation's request entry states it (`grizzle migrate new --step`, its
 ||| input encoded by the program's own codec, so a malformed row is refused before the engine is asked): a call of the
 ||| write function of the program named `program` that `principal` calls, under the principal's claims (their canonical

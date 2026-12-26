@@ -235,26 +235,99 @@ export const refusedDraft = (mode: string) =>
 	)
 
 /** What a plan is asked about. */
-type Planned = "nothing dropped" | "a drop"
+export type Planned =
+	| "a first generation"
+	| "a generation beside the committed one"
+	| "a declared retirement"
+	| "a refused plan"
+	| "a stray step root"
 
-export const plans: Gen<Planned> = (s) => s.draw(element(["nothing dropped", "a drop"] as const))
+export const plans: Gen<Planned> = (s) =>
+	s.draw(
+		element([
+			"a first generation",
+			"a generation beside the committed one",
+			"a declared retirement",
+			"a refused plan",
+			"a stray step root"
+		] as const)
+	)
 
-/** A plan with nothing dropped is compatible; one that drops is Breaking, naming the installation. */
+/**
+ * A plan prints each installation's verdict and writes nothing: a first generation and one beside the committed
+ * generation pass; a declared retirement is Breaking, naming the installation after its verdict's line; what the engine
+ * refuses is refused as a draft's refusal is, at the same argument; a stray `--step` root is refused malformed.
+ */
 export const planned = (p: Planned, c: Case<Planned>) =>
 	inScratch((project) =>
 		Effect.gen(function* () {
 			c.note(p)
-			if (p === "nothing dropped") {
-				yield* plan(project, engine("generate"), declaredOf([]))
+			const fs = yield* FileSystem.FileSystem
+			const cap = captureConsole()
+			const asked = (
+				of: Project,
+				args: ReadonlyArray<string>,
+				steps: ReadonlyArray<{ readonly root: string; readonly module: string }>
+			) =>
+				plan(of, engine("generate"), declaredOf(args), steps).pipe(
+					Effect.provideService(Console.Console, cap.service)
+				)
+			if (p === "a first generation") {
+				yield* asked(project, [], [])
+				assert.deepEqual(cap.logs, ["Shop first generation"])
+				assert.equal(
+					yield* fs.exists(joinPath(project.root, "migrations")),
+					false,
+					"a plan writes nothing"
+				)
 				return
 			}
-			const { reason } = yield* Effect.flip(
-				plan(project, engine("generate"), declaredOf(["--drop=Shop.Tag"]))
-			)
-			assert.equal(reason._tag, "Breaking", "a breaking plan refuses")
-			if (reason._tag === "Breaking") {
-				assert.deepEqual(reason.roots, ["Shop"], "naming the installation")
+			if (p === "a refused plan") {
+				const drop = ["--drop=Nope"]
+				const planRefused = yield* Effect.flip(asked(project, drop, []))
+				const draftRefused = yield* Effect.flip(
+					migrateNew(project, engine("generate"), "init", declaredOf(drop), [])
+				)
+				assert.equal(planRefused.reason._tag, "Refused", "the engine's refusal refuses the plan")
+				assert.deepEqual(
+					diagnosticOf(planRefused.reason),
+					diagnosticOf(draftRefused.reason),
+					"a plan's refusal is the draft's"
+				)
+				assert.deepEqual(cap.logs, [], "a refused plan prints no verdict")
+				return
 			}
+			if (p === "a stray step root") {
+				const { reason } = yield* Effect.flip(
+					asked(project, [], [{ root: "Missing", module: "step.ts" }])
+				)
+				assert.equal(
+					reason._tag,
+					"ArgumentsMalformed",
+					"a plan with a stray --step root is refused malformed"
+				)
+				return
+			}
+			yield* migrateNew(project, engine("generate"), "init", declaredOf([]), [])
+			const committed = yield* fs.readDirectory(joinPath(project.root, "migrations/Shop"))
+			if (p === "a generation beside the committed one") {
+				yield* asked(project, [], [])
+				assert.deepEqual(cap.logs, ["Shop serves beside generation 0"])
+			} else {
+				const { reason } = yield* Effect.flip(
+					asked({ ...project, retirements: [{ root: "Shop", ordinal: 0 }] }, [], [])
+				)
+				assert.deepEqual(cap.logs, ["Shop retires generation 0: a stand-in conflict on Shop.Tag"])
+				assert.equal(reason._tag, "Breaking", "a plan that retires a generation refuses")
+				if (reason._tag === "Breaking") {
+					assert.deepEqual(reason.roots, ["Shop"], "naming the installation")
+				}
+			}
+			assert.deepEqual(
+				yield* fs.readDirectory(joinPath(project.root, "migrations/Shop")),
+				committed,
+				"a plan drafts no folder"
+			)
 		})
 	)
 
@@ -379,10 +452,10 @@ export const windowAdvised = (input: WindowAdvisoryCase, c: Case<WindowAdvisoryS
 				return
 			}
 			const capPlan = captureConsole()
-			yield* plan(project, engine("generate"), declaredOf([])).pipe(
+			yield* plan(project, engine("generate"), declaredOf([]), []).pipe(
 				Effect.provideService(Console.Console, capPlan.service)
 			)
-			assert.deepEqual(capPlan.logs, ["Shop compatible"])
+			assert.deepEqual(capPlan.logs, ["Shop serves beside generation 0"])
 			if (shouldWarn) {
 				assert.equal(capPlan.errors.length, 1, "plan emits one stderr advisory line")
 				assert.ok(

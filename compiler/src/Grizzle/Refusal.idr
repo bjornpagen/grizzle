@@ -1041,7 +1041,6 @@ data Unimplemented : Type where
   InstallationsReadEachOther : Unimplemented
   ||| A login kept bound while its next generation no longer reads all its committed generation reads.
   RetainedLoginReadsLess : Unimplemented
-  PlanCommand : Unimplemented
   ApplyingRelationRename : (from : QualName) -> (to : QualName) -> Unimplemented
   ApplyingColumnRename : (relation : QualName) -> (from : String) -> (to : String) -> Unimplemented
   ChangingInstalled : (kind : ObjKind) -> (key : List String) -> Unimplemented

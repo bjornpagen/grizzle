@@ -635,19 +635,30 @@ survivingForBreaking recorded locks False s own =
                   Missing => False)
          (snapshotAccepted s)
 
-||| Whether a target's write functions cannot serve beside the committed snapshot's recorded generation: checkAcross
-||| found conflicts.
+||| That a target's write functions cannot serve beside the committed snapshot's recorded generation: checkAcross
+||| found these conflicts.
 public export
-ApartFrom : Snapshot -> Target ev -> Type
-ApartFrom s t = (cs : NonEmpty ConflictReason ** checkAcross (snapshotRecorded s) t.locks = Conflicts cs)
+ApartFrom : Snapshot -> Target ev -> NonEmpty ConflictReason -> Type
+ApartFrom s t cs = checkAcross (snapshotRecorded s) t.locks = Conflicts cs
 
-||| Why a draft may activate its generation: its write functions serve beside the committed ones (or nothing is
-||| committed), or they cannot and the committed generation retires with this folder (the installation declared it,
-||| Migrate.Auth.RetiresPredecessor, and the snapshot's window is alone, why `breaking`).
+||| Why a draft may activate its generation, as `place` decided it and `grizzle plan` answers it: nothing is committed
+||| (its installation's first generation); its write functions serve beside the committed generation's, which stays
+||| accepted; or they cannot (checkAcross's conflicts) and the committed generation retires with this folder (the
+||| installation declared it, Migrate.Auth.RetiresPredecessor, and the snapshot's window is alone, why `breaking`).
 public export
 data Admitted : History Snapshot -> Target ev -> Type where
-  ServesBeside : (0 beside : RunsBeside prior goal) -> Admitted prior goal
-  RetiresCommitted : (0 apart : ApartFrom s goal) -> Admitted (Installed s) goal
+  ServesFirst : Admitted Fresh goal
+  ServesBeside : (0 beside : RunsBeside (Installed s) goal) -> Admitted (Installed s) goal
+  RetiresCommitted : (conflicts : NonEmpty ConflictReason) -> (0 apart : ApartFrom s goal conflicts)
+                  -> Admitted (Installed s) goal
+
+||| An admission as `grizzle plan` answers it (Migrate.Auth.GenerationVerdict): the committed generation is the prior
+||| snapshot's own and the conflicts are the ones checkAcross found, neither stated beside its source.
+export
+verdictOf : (prior : History Snapshot) -> Admitted prior goal -> GenerationVerdict
+verdictOf Fresh ServesFirst = VerdictFirst
+verdictOf (Installed s) (ServesBeside _) = VerdictBeside (snapshotGeneration s).ordinal
+verdictOf (Installed s) (RetiresCommitted cs _) = VerdictRetiring (snapshotGeneration s).ordinal (neMap besideConflict cs)
 
 ||| A migration drafted from a previous snapshot to a target: nothing to write (the next snapshot is the committed
 ||| one), the snapshot alone written (the description or the bound contracts changed and no installed object did, or a
@@ -2287,12 +2298,12 @@ retireRefusal k = Refused (MkNonEmpty (MkRefusal (InDescription []) k) [])
 -- What checkAcross decides over the committed snapshot's recorded generation: its proof either way.
 data Across : Snapshot -> Target ev -> Type where
   Together : (0 ok : RunsBeside (Installed s) t) -> Across s t
-  Apart : (cs : NonEmpty ConflictReason) -> (0 ok : ApartFrom s t) -> Across s t
+  Apart : (cs : NonEmpty ConflictReason) -> (0 ok : ApartFrom s t cs) -> Across s t
 
 across : (s : Snapshot) -> (t : Target ev) -> Across s t
 across s t with (checkAcross (snapshotRecorded s) t.locks) proof eq
   _ | RunsTogether = Together eq
-  _ | Conflicts cs = Apart cs (cs ** eq)
+  _ | Conflicts cs = Apart cs eq
 
 -- Every contract in `cs` other than `own`, packaged into the exact `Keeps` arm its count states (so a revert to a
 -- still-accepted contract never duplicates `own` or forms a 1-element `WindowRetained`).
@@ -2308,8 +2319,10 @@ keepsBesides cs own ifNone = case filter (\c => contractId c /= contractId own) 
 -- open window); with `--contract`, serving the committed contract closes the window (`AloneSame`) and serving a new
 -- contract retires generations older than the committed one (`KeepsPrevious`); one that cannot serve beside the
 -- committed generation runs alone, retiring it, only when the installation declares exactly that retirement.
+-- A retirement naming another generation than the committed one is refused GZ1017 immediately in O(1), before
+-- `checkAcross`, so a stale entry never pays cross-generation conflict analysis.
 place : (prior : History Snapshot) -> (t : Target ev) -> RetireDeclaration -> (contract : Bool) -> Outcome (Keeps, Admitted prior t)
-place Fresh _ NoRetirement _ = Done (KeepsAlone AloneInitial, ServesBeside ())
+place Fresh _ NoRetirement _ = Done (KeepsAlone AloneInitial, ServesFirst)
 place Fresh _ (RetiresPredecessor d) _ = retireRefusal (RetireUnused d NoCommittedGeneration)
 place (Installed s) t retires contract =
   let n = (snapshotGeneration s).ordinal
@@ -2322,9 +2335,11 @@ place (Installed s) t retires contract =
     declared n True = retireRefusal (RetireUnused n ServesCommittedContract)
     declared n False = case across s t of
       Together _ => retireRefusal (RetireUnused n GenerationsRunTogether)
-      Apart _ ok => case survivingForBreaking (earlierRecordedOf t.committed) t.locks contract s t.contract of
-        [] => Done (KeepsAlone (AloneBreaking n), RetiresCommitted ok)
-        (c :: cs) => Done (KeepsBreakingRetained n (c ::: cs), RetiresCommitted ok)
+      Apart cs ok =>
+        let admitted = RetiresCommitted cs ok in
+        case survivingForBreaking (earlierRecordedOf t.committed) t.locks contract s t.contract of
+          [] => Done (KeepsAlone (AloneBreaking n), admitted)
+          (c :: more) => Done (KeepsBreakingRetained n (c ::: more), admitted)
     undeclared : Nat -> Bool -> Outcome (Keeps, Admitted (Installed s) t)
     undeclared n same = case across s t of
       Together ok =>
@@ -2413,20 +2428,31 @@ draftWithNextBody pg previous target auth goalObjs keeps admitted steps nextObjs
                   mapOutcome (\d => (d, Element nextObjs nextEq))
                     (verified pg previous target nextObjs nextEq admitted plan next))))
 
-||| The next migration of an installation beside its precomputed `nextObjects` (so `Migrate.Coordinated` never
-||| recomputes `storedOf` over every target object when verifying the coordinated bundle).
+||| An installation's next migration as it was placed: why it may activate its generation (the one decision `place`
+||| makes, which `grizzle migrate new` drafts under and `grizzle plan` answers), its draft, and its precomputed
+||| `nextObjects` (so `Migrate.Coordinated` never recomputes `storedOf` over every target object when verifying the
+||| coordinated bundle).
+public export
+record Placed (0 previous : History Snapshot) (0 target : Target ev) where
+  constructor MkPlaced
+  admitted : Admitted previous target
+  draft    : Draft previous target
+  next     : Subset (List StoredObject) (\os => os = nextObjects previous target)
+
+||| The next migration of an installation, placed (Placed).
 export
 draftWithNext : (0 pg : Pg19Assumed) -> (previous : History Snapshot) -> (target : Target ev) -> MigrationAuth
-             -> Outcome (Draft previous target, Subset (List StoredObject) (\os => os = nextObjects previous target))
+             -> Outcome (Placed previous target)
 draftWithNext pg previous target auth =
   if not (sameRoot previous target) then Internal (MkIce InMigrateDraft (Rejected ForeignSnapshot WholeInstallation)) else
   if not (null (conflictingKeys target))
     then Internal (MkIce InMigrateDraft (TwoWhereOne TwiceObject WholeInstallation))
     else
-  let goalObjs = targetObjects target in
   andThen (place previous target auth.retires auth.contract) (\(keeps, admitted) =>
+  let goalObjs = targetObjects target in
   andThen (traverseO (stepCall target.root goalObjs target.catalogue) auth.steps) (\steps =>
-    draftWithNextBody pg previous target auth goalObjs keeps admitted steps (nextObjects previous target) Refl))
+    mapOutcome (\(d, next) => MkPlaced admitted d next)
+      (draftWithNextBody pg previous target auth goalObjs keeps admitted steps (nextObjects previous target) Refl)))
 
 ||| The next migration of an installation: its committed snapshot (or none) against the objects its accepted schema
 ||| installs, under the author's authorization, its data steps run after every creation and before every drop (a folder
@@ -2435,4 +2461,4 @@ draftWithNext pg previous target auth =
 export
 draft : (0 pg : Pg19Assumed) -> (previous : History Snapshot) -> (target : Target ev) -> MigrationAuth
      -> Outcome (Draft previous target)
-draft pg previous target auth = mapOutcome fst (draftWithNext pg previous target auth)
+draft pg previous target auth = mapOutcome (.draft) (draftWithNext pg previous target auth)

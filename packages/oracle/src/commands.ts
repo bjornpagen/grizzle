@@ -85,7 +85,8 @@ export const grizzleAsk = Effect.fn("grizzleAsk")(function* (
 
 /**
  * Whether a side's `plan` says nothing is pending: v1's exits 0 with every schema's line saying nothing to apply (it
- * exits 0 with folders to apply too); v2's exits 0 exactly when nothing is pending.
+ * exits 0 with folders to apply too); v2's exits 0 exactly when every installation's next generation is its first or
+ * serves beside its committed one, none refused and none retiring.
  */
 export const planClean = (cli: Side["cli"], plan: Command): boolean =>
 	plan.status === 0 &&

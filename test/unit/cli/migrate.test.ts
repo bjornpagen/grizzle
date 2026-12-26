@@ -1,8 +1,8 @@
 /**
  * `grizzle migrate new` and `grizzle plan` against a stand-in engine that keeps the protocol of
  * packages/engine/src/protocol.ts: a first draft writes its folder and snapshot, an unchanged schema drafts nothing and
- * keeps the folder byte for byte, a refused authorization entry prints at its argument, and a plan that drops is
- * breaking.
+ * keeps the folder byte for byte, a refused authorization entry prints at its argument, and a plan prints each
+ * installation's verdict, refusing exactly as a draft does and when a generation retires.
  *
  * Oracle: the specification, packages/engine/src/protocol.ts and packages/cli/src/migrate.ts.
  */
@@ -14,6 +14,7 @@ import {
 	composed,
 	drafted,
 	drafts,
+	type Planned,
 	planned,
 	plans,
 	refusedDraft,
@@ -163,22 +164,33 @@ export const aDraftSnapshotNamesItsInstallationAndGeneration = property.exhaust(
 	}
 )
 
-/** A plan with nothing dropped passes; one that drops is breaking. */
-export const aPlanThatDropsIsBreaking = property.exhaust(finite(plans), {
+/** A plan prints the engine's verdict of each installation and exits Breaking exactly when one retires a generation. */
+export const aPlanPrintsEachVerdictAndRefusesARetirement = property.exhaust(finite(plans), {
 	needs: {},
-	situations: ["nothing dropped", "a drop"] satisfies ReadonlyArray<
-		Reached<"nothing dropped" | "a drop">
-	>,
+	situations: [
+		"a first generation",
+		"a generation beside the committed one",
+		"a declared retirement",
+		"a refused plan",
+		"a stray step root"
+	] satisfies ReadonlyArray<Reached<Planned>>,
 	check: (_, c) => (p) => planned(p, c),
 	oracle: { kind: "specification", name: "packages/cli/src/migrate.ts plan" },
-	box: "a plan with and without a drop",
+	box: "a plan of a fresh installation, of a committed one with and without a declared retirement, a refused one, and one with a stray --step root",
 	kept: [],
 	kills: [
 		{
 			file: "packages/cli/src/migrate.ts",
-			original: "\t\tif (b !== undefined) {\n",
-			replacement: "\t\tif (false) {\n",
-			why: "A plan that passes a breaking verdict."
+			original:
+				'\t\tconst [b, ...more] = Arr.filter(answer.plans, (p) => p.verdict.kind === "retiring")\n',
+			replacement: "\t\tconst [b, ...more] = Arr.filter(answer.plans, () => false)\n",
+			why: "A plan that retires a committed generation would exit 0, as one that serves beside it."
+		},
+		{
+			file: "packages/cli/src/migrate.ts",
+			original: "\t\t\treturn `${root} serves beside generation ${String(verdict.committed)}`\n",
+			replacement: "\t\t\treturn `${root} first generation`\n",
+			why: "A plan would not say which committed generation the next one serves beside."
 		}
 	]
 })

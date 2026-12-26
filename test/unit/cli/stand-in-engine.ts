@@ -56,7 +56,9 @@ const nodeNamed = (desc: unknown, name: string): number => {
 
 /**
  * An unchanged description under the same advice mode drafts nothing. A different advice mode alone writes
- * the next snapshot and no SQL. A drop of Nope is refused, and a plan with any drop is breaking.
+ * the next snapshot and no SQL. A drop of Nope is refused, for a draft and a plan alike. A plan's verdict is first
+ * where the installation has no committed snapshot, retiring its committed generation where the installation declares
+ * a retirement, and beside it otherwise.
  */
 const draftAnswer = (kind: "migrateNew" | "plan", request: unknown, mode: string): string => {
 	const authorization = field(request, "authorization")
@@ -67,15 +69,17 @@ const draftAnswer = (kind: "migrateNew" | "plan", request: unknown, mode: string
 	}
 	const installations = items(field(request, "installations"))
 	if (kind === "plan") {
-		const verdict =
-			drops.length > 0
-				? `{"kind":"breaking","objects":[${Arr.join(
-						Arr.map(drops, (d) => jsonString(text(d))),
-						","
-					)}]}`
-				: `{"kind":"compatible"}`
 		const plans = Arr.map(installations, (i) => {
 			const root = text(field(field(field(i, "input"), "description"), "root"))
+			const held = field(field(field(field(i, "history"), "snapshot"), "generation"), "ordinal")
+			const verdict =
+				typeof held !== "number"
+					? `{"kind":"first"}`
+					: field(field(i, "retirePredecessor"), "kind") === "predecessor"
+						? `{"committed":${String(held)},"conflicts":[{"kind":"notRobust","message":${jsonString(
+								`a stand-in conflict on ${root}.Tag`
+							)},"relation":${jsonString(`${root}.Tag`)}}],"kind":"retiring"}`
+						: `{"committed":${String(held)},"kind":"beside"}`
 			return `{"root":${jsonString(root)},"verdict":${verdict}}`
 		})
 		return `{"kind":"plans","plans":[${Arr.join(plans, ",")}]}`

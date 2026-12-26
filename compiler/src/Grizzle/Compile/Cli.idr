@@ -58,7 +58,7 @@ record Installation where
   ||| The installation's declared retirement of its committed generation (its entry's `retirePredecessor`, which
   ||| `migrateNew` and `plan` entries state and a `generate` entry never does: none there).
   retires : RetireDeclaration
-  ||| The installation's data steps (its `migrateNew` entry's `steps`; none for `generate` and `plan`).
+  ||| The installation's data steps (its `migrateNew` and `plan` entry's `steps`; none for `generate`).
   steps : List DataStep
 
 ||| An installation of `migrateNew`: the installation and the folder its draft is written as (`<n>_<name>`).
@@ -500,12 +500,13 @@ installed after i at (JObject [("history", h), ("input", raw), ("installer", ins
   installedWith after i at h raw ins p NoRetirement []
 installed _ _ at _ = nonCanonical at "not an installation: {history, input, installer, planAdvice}"
 
--- An installation as `plan` carries it: `generate`'s members and its declared retirement.
+-- An installation as `plan` carries it: `generate`'s members, its declared retirement and its data steps.
 planned : After -> Nat -> JsonPath -> Json -> Reading Installation
-planned after i at (JObject [("history", h), ("input", raw), ("installer", ins), ("planAdvice", p), ("retirePredecessor", r)]) = do
+planned after i at (JObject [("history", h), ("input", raw), ("installer", ins), ("planAdvice", p), ("retirePredecessor", r), ("steps", st)]) = do
   retires <- readRetires (at ++ [AtKey "retirePredecessor"]) r
-  installedWith after i at h raw ins p retires []
-planned _ _ at _ = nonCanonical at "not an installation: {history, input, installer, planAdvice, retirePredecessor}"
+  steps <- readSteps (at ++ [AtKey "steps"]) st
+  installedWith after i at h raw ins p retires steps
+planned _ _ at _ = nonCanonical at "not an installation: {history, input, installer, planAdvice, retirePredecessor, steps}"
 
 drafting : After -> Nat -> JsonPath -> Json -> Reading Drafting
 drafting after i at (JObject [("folder", f), ("history", h), ("input", raw), ("installer", ins), ("planAdvice", p), ("retirePredecessor", r), ("steps", st)]) = do

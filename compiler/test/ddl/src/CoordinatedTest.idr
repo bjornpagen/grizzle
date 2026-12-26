@@ -373,8 +373,11 @@ windowChecks pg rp cm q a m who =
 
     agrees : Bool -> List RootName -> Either CoordinationError (Coordinated inv Ev) -> Bool
     agrees False _ (Left (RetainedReads r)) = r == a
-    agrees True [] (Left NothingToApply) = True
-    agrees True changed (Right c) = sort (map fst (folders c)) == sort changed
+    agrees True [] (Left (NothingToApply vs)) =
+      sort (map fst vs) == sort [q, a, m] && all (\(_, v) => case v of { VerdictBeside _ => True; _ => False }) vs
+    agrees True changed (Right c) =
+      sort (map fst (folders c)) == sort changed
+        && all (\(_, v) => case v of { VerdictRetiring _ _ => False; _ => True }) (partVerdicts (coordinatedParts c))
     agrees _ _ _ = False
 
 export

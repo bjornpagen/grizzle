@@ -2,17 +2,20 @@
  * `grizzle migrate new` and `grizzle plan`: each installation's committed history and its current description, sent to
  * the engine in one request with the declared authorization. migrate new writes each changed installation's next
  * folder, `migrations/<key>/<n>_<name>/`, including its snapshot and any interface, by a single rename. It never rewrites a folder.
- * plan prints one verdict per installation and refuses when any is breaking.
+ * plan asks the engine for the decision that draft is made under and writes nothing: one verdict per installation,
+ * or the refusals `migrate new` would answer for the same configuration and arguments.
  */
 
 import {
 	type Answer,
 	type Change,
+	type DataStep,
 	jsonString,
 	type NonEmpty,
 	readCanonical,
 	type RetireDeclaration,
-	requestLine
+	requestLine,
+	type Verdict
 } from "@bjornpagen/grizzle-text/protocol"
 import {
 	Array as Arr,
@@ -244,6 +247,30 @@ const retirementOf = (project: Project, root: string): RetireDeclaration => {
 		: { kind: "none" }
 }
 
+/** Validates every `--step` root against the project's installations and loads each step module in argument order. */
+const loadSteps = (
+	project: Project,
+	installations: ReadonlyArray<{ readonly root: string }>,
+	steps: ReadonlyArray<StepArgument>
+): Effect.Effect<
+	ReadonlyArray<{ readonly root: string; readonly step: DataStep }>,
+	CliError,
+	FileSystem.FileSystem | Path.Path
+> =>
+	Effect.gen(function* () {
+		const stray = Arr.findFirst(steps, (s) => !Arr.some(installations, (i) => i.root === s.root))
+		if (stray._tag === "Some") {
+			return yield* cliError(
+				new ArgumentsMalformed({
+					detail: `--step ${stray.value.root}=${stray.value.module}: ${jsonString(stray.value.root)} is no installation of this project`
+				})
+			)
+		}
+		return yield* Effect.forEach(steps, (s) =>
+			Effect.map(loadStep(project.root, s.module), (step) => ({ root: s.root, step }))
+		)
+	})
+
 /** `grizzle migrate new`: drafts each changed installation's next folder; an unchanged one writes nothing. */
 export const migrateNew = (
 	project: Project,
@@ -259,17 +286,7 @@ export const migrateNew = (
 			installations
 		)
 		yield* strayRetirement(project, installations)
-		const stray = Arr.findFirst(steps, (s) => !Arr.some(installations, (i) => i.root === s.root))
-		if (stray._tag === "Some") {
-			return yield* cliError(
-				new ArgumentsMalformed({
-					detail: `--step ${stray.value.root}=${stray.value.module}: ${jsonString(stray.value.root)} is no installation of this project`
-				})
-			)
-		}
-		const loaded = yield* Effect.forEach(steps, (s) =>
-			Effect.map(loadStep(project.root, s.module), (step) => ({ root: s.root, step }))
-		)
+		const loaded = yield* loadSteps(project, installations, steps)
 		const drafted = Arr.map(Arr.zip(installations, installed), ([i, inst]) => ({
 			installed: inst,
 			ordinal: i.folders.length,
@@ -325,11 +342,32 @@ export const migrateNew = (
 		}
 	})
 
-/** `grizzle plan`: one line per installation; Breaking when any installation's drafts would break a running binding. */
+/** One installation's verdict as `grizzle plan` prints it. */
+const verdictLine = (root: string, verdict: Verdict): string => {
+	switch (verdict.kind) {
+		case "first":
+			return `${root} first generation`
+		case "beside":
+			return `${root} serves beside generation ${String(verdict.committed)}`
+		case "retiring":
+			return `${root} retires generation ${String(verdict.committed)}: ${Arr.join(
+				Arr.map(verdict.conflicts, (c) => c.message),
+				"; "
+			)}`
+	}
+}
+
+/**
+ * `grizzle plan`: what `grizzle migrate new` would decide for the same configuration and arguments, without drafting:
+ * one line per installation (its Verdict), or the refusals `migrate new` would print, each retirement the
+ * configuration lacks or has no use for among them (GZ1016, GZ1017, GZ1018). Breaking when an installation's committed
+ * generation retires: its bindings drain before the drafted folder serves.
+ */
 export const plan = (
 	project: Project,
 	engine: Engine,
-	declared: Declared
+	declared: Declared,
+	steps: ReadonlyArray<StepArgument>
 ): Effect.Effect<void, CliError, Services> =>
 	Effect.gen(function* () {
 		const installations = yield* installationsOf(project)
@@ -338,11 +376,16 @@ export const plan = (
 			installations
 		)
 		yield* strayRetirement(project, installations)
+		const loaded = yield* loadSteps(project, installations, steps)
 		const request = requestLine({
 			kind: "plan",
 			installations: Arr.map(Arr.zip(installations, planned), ([i, p]) => ({
 				installed: p,
-				retirePredecessor: retirementOf(project, i.root)
+				retirePredecessor: retirementOf(project, i.root),
+				steps: Arr.map(
+					Arr.filter(loaded, (l) => l.root === i.root),
+					(l) => l.step
+				)
 			})),
 			authorization: declared.authorization
 		})
@@ -353,27 +396,29 @@ export const plan = (
 		if (!sameRoots(installations, answer.plans)) {
 			return yield* internal("the engine's plans name other installations than the request's")
 		}
-		const lines = Arr.map(answer.plans, (p) =>
-			p.verdict.kind === "compatible"
-				? `${p.root} compatible`
-				: `${p.root} breaking: ${Arr.join(p.verdict.objects, ", ")}`
+		yield* Console.log(
+			Arr.join(
+				Arr.map(answer.plans, (p) => verdictLine(p.root, p.verdict)),
+				"\n"
+			)
 		)
-		yield* Console.log(Arr.join(lines, "\n"))
-		for (const i of installations) {
-			const head = Arr.last(i.folders)
-			if (Option.isSome(head)) {
-				const advisory = openWindowAdvisory(
-					i.root,
-					project.configFile,
-					acceptedContractCount(head.value.value),
-					openWindowAdvisoryThreshold
-				)
-				if (advisory.kind === "advisory") {
-					yield* Console.error(advisory.message)
+		if (!declared.authorization.contract) {
+			for (const i of installations) {
+				const head = Arr.last(i.folders)
+				if (Option.isSome(head)) {
+					const advisory = openWindowAdvisory(
+						i.root,
+						project.configFile,
+						acceptedContractCount(head.value.value),
+						openWindowAdvisoryThreshold
+					)
+					if (advisory.kind === "advisory") {
+						yield* Console.error(advisory.message)
+					}
 				}
 			}
 		}
-		const [b, ...more] = Arr.filter(answer.plans, (p) => p.verdict.kind === "breaking")
+		const [b, ...more] = Arr.filter(answer.plans, (p) => p.verdict.kind === "retiring")
 		if (b !== undefined) {
 			return yield* cliError(new Breaking({ roots: [b.root, ...Arr.map(more, (p) => p.root)] }))
 		}

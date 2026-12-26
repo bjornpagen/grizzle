@@ -97,6 +97,7 @@ checkRefused pg reqJson wantCodes = case readRequest (bytesFromUtf8 reqJson) of
     AnswerIce ice => Left ("unexpected ICE: " ++ renderDoc (iceDoc ice))
     AnswerGenerated _ => Left ("expected refusals " ++ show wantCodes ++ ", got AnswerGenerated")
     AnswerMigrations _ => Left ("expected refusals " ++ show wantCodes ++ ", got AnswerMigrations")
+    AnswerPlans _ => Left ("expected refusals " ++ show wantCodes ++ ", got AnswerPlans")
     AnswerUnreadable u => Left ("unexpected AnswerUnreadable: " ++ u.message)
 
 cases : (0 pg : Pg19Assumed) -> List (String, Either String ())

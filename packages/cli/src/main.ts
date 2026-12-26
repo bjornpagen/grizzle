@@ -94,7 +94,7 @@ export const runCliWith = <R>(
 				)
 				break
 			case "plan":
-				yield* Effect.flatMap(engine, (e) => plan(project, e, command.declared))
+				yield* Effect.flatMap(engine, (e) => plan(project, e, command.declared, command.steps))
 				break
 			case "migrateCross":
 				yield* Effect.flatMap(engine, (e) =>

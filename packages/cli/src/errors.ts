@@ -124,7 +124,11 @@ export class Stale extends Data.TaggedError("Stale")<{
 	}>
 }> {}
 
-/** The drafts of these installations would break an object a running binding still uses (GZ0913). */
+/**
+ * The drafts of these installations retire their committed generation, as the configuration declares (GZ0913): the
+ * next generation's write functions cannot serve beside the committed one's, so its bindings drain before the drafted
+ * folder serves.
+ */
 export class Breaking extends Data.TaggedError("Breaking")<{
 	readonly roots: Arr.NonEmptyReadonlyArray<string>
 }> {}
@@ -533,8 +537,8 @@ const notReadyLine = (configFile: string, u: UnreadyInstallation): string => {
  * committed folders (1); GZ0918 migrate: a later folder met bindings leased under members no contract it accepts holds, whose deployments drain first (1); GZ0919
  * migrate: the installer may not grant CONNECT on the database a first folder's logins connect to (1); GZ0922 migrate: the database refused a statement or the connection failed (70); GZ0910,
  * GZ0911, GZ0912 check: a file
- * the engine answers is not on disk, one on disk differs, a recorded generated file the engine no longer answers (1); GZ0913 plan: an installation's drafts would break objects a running
- * binding uses (1); GZ0920 the
+ * the engine answers is not on disk, one on disk differs, a recorded generated file the engine no longer answers (1); GZ0913 plan: an installation's drafts retire its committed
+ * generation (1); GZ0920 the
  * engine faulted: none for this target, a digest that does not hold, a crash, an unreadable request, an internal
  * compiler error, an answer not of the protocol (70); GZ0921 a file read or write failed (70). Engine and schema
  * refusals print at their TypeScript lines with their own codes (1); GZ0010 a schema module imported outside its
@@ -652,7 +656,8 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 			return {
 				lines: Arr.map(
 					reason.roots,
-					(root) => `${root} GZ0913 the drafts would break objects a running binding uses`
+					(root) =>
+						`${root} GZ0913 the drafts retire the committed generation, whose bindings must drain before the next folder serves`
 				),
 				status: 1
 			}

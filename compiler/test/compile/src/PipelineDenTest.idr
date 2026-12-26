@@ -177,6 +177,7 @@ checkRefusedAtFlow pg label expectedCode d = do
     expectRefused tag (AnswerUnreadable u) = Left (tag ++ ": unreadable: " ++ u.message)
     expectRefused tag (AnswerGenerated _) = Left (tag ++ ": expected refusal, got generated")
     expectRefused tag (AnswerMigrations _) = Left (tag ++ ": expected refusal, got migrations")
+    expectRefused tag (AnswerPlans _) = Left (tag ++ ": expected refusal, got plans")
 
 checkClean : (0 pg : Pg19Assumed) -> SemanticDesc -> Either String ()
 checkClean pg d = do
@@ -300,6 +301,7 @@ extractFolder tag (AnswerRefused rs) = Left (tag ++ ": unexpected refusals: " ++
 extractFolder tag (AnswerIce ice) = Left (tag ++ ": unexpected ICE: " ++ renderDoc (iceDoc ice))
 extractFolder tag (AnswerUnreadable u) = Left (tag ++ ": unreadable: " ++ u.message)
 extractFolder tag (AnswerGenerated _) = Left (tag ++ ": unexpected generated")
+extractFolder tag (AnswerPlans _) = Left (tag ++ ": unexpected plans")
 
 contractOfSnap : String -> Json -> Either String String
 contractOfSnap tag (JObject ms) = case member "generation" ms of

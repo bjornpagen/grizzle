@@ -85,8 +85,9 @@ export interface Authorization {
  *   `generated`.
  * - migrateNew: each installation and the folder its draft is written as, `<n>_<name>` (n one more than the highest
  *   committed ordinal, 1 on a fresh history), with the authorization. Answered by `migrations`.
- * - plan: each installation, with the authorization: whether applying the drafts keeps every object a running binding
- *   still uses. Answered by `plans`.
+ * - plan: each installation, with the authorization: the decision a migrateNew of the same installations and
+ *   authorization drafts under, without its folders: how each installation's next generation stands to its committed
+ *   one (Verdict). Answered by `plans`, or refused with exactly the refusals that migrateNew answers.
  * - cross: one installed installation (its root, its committed snapshot's canonical text) with the v1 source it carries
  *   (CrossSource). Answered by `migrations`, one folder, which the command line writes as `<n>_crossing`.
  * Any kind may instead be answered `refused`, `unreadable` or `ice`.
@@ -108,6 +109,7 @@ export type Request =
 			readonly installations: NonEmpty<{
 				readonly installed: Installed
 				readonly retirePredecessor: RetireDeclaration
+				readonly steps: ReadonlyArray<DataStep>
 			}>
 			readonly authorization: Authorization
 	  }
@@ -119,7 +121,7 @@ export type Request =
 	  }
 
 /**
- * A data step of a `migrateNew` installation (its `steps`, in the author's order): a call of the write program named
+ * A data step of a `migrateNew` or `plan` installation (its `steps`, in the author's order): a call of the write program named
  * `program` as the principal `principal`, under its claims' canonical JSON (`claims`, as the role's writer prints
  * them), on `args`, each parameter in its type's text input form, in the program's parameter order (the call's encoder
  * answers them: a string as itself, bytes as `\x` and their hex). The engine prints it as one call in the folder's
@@ -248,10 +250,35 @@ export type Change =
 			readonly interface: Published
 	  }
 
-/** Whether applying an installation's drafts keeps every object a running binding still uses. */
+/**
+ * Why two generations' write functions cannot serve together: a counterflow link on `relation` lies on a dangerous
+ * cycle, so together they are not robust under READ COMMITTED (`notRobust`), or they take row locks of `relations` in
+ * a cycle, so they can deadlock (`rowCycle`). `message` is the engine's sentence for it, the one GZ1016 says.
+ */
+export type BesideConflict =
+	| { readonly kind: "notRobust"; readonly relation: string; readonly message: string }
+	| { readonly kind: "rowCycle"; readonly relations: NonEmpty<string>; readonly message: string }
+
+/**
+ * One installation's verdict: how the generation its drafts advance to stands to its committed one, decided by the
+ * engine's one placement of a draft (Migrate.Draft's `place`), which `migrateNew` drafts under:
+ * - first: nothing is committed, so it is the installation's first generation;
+ * - beside: its write functions serve beside those of the committed generation (`committed`, its ordinal), so bindings
+ *   of both may run together and no retirement is declared;
+ * - retiring: they cannot (each conflict), and the committed generation retires with the folder, as the installation's
+ *   `retirePredecessor` declares: its bindings drain before the folder serves.
+ * A generation that cannot serve beside its committed one where no retirement is declared, and a declaration the draft
+ * has no use for, are no verdict: they are refused as `migrateNew` refuses them (GZ1016, GZ1017, GZ1018), each naming
+ * the retirements entry the configuration needs.
+ */
 export type Verdict =
-	| { readonly kind: "compatible" }
-	| { readonly kind: "breaking"; readonly objects: NonEmpty<string> }
+	| { readonly kind: "first" }
+	| { readonly kind: "beside"; readonly committed: number }
+	| {
+			readonly kind: "retiring"
+			readonly committed: number
+			readonly conflicts: NonEmpty<BesideConflict>
+	  }
 
 /**
  * An answer:
@@ -721,28 +748,81 @@ const readRooted = <A>(
 		(m) => [m.root]
 	)
 
+const readConflict = (v: unknown): Read<BesideConflict> => {
+	if (!isRecord(v)) {
+		return malformed("a conflict is no object")
+	}
+	if (v["kind"] === "notRobust") {
+		const r = exactly(v, ["kind", "message", "relation"], "a notRobust conflict")
+		if (r.kind === "malformed") {
+			return r
+		}
+		const { message, relation } = r.value
+		return typeof message === "string" && typeof relation === "string"
+			? read({ kind: "notRobust", relation, message })
+			: malformed("a notRobust conflict's members are no strings")
+	}
+	const r = exactly(v, ["kind", "message", "relations"], "a rowCycle conflict")
+	if (r.kind === "malformed") {
+		return r
+	}
+	const { message, relations } = r.value
+	if (r.value["kind"] !== "rowCycle" || typeof message !== "string" || !Array.isArray(relations)) {
+		return malformed("a conflict is neither notRobust nor rowCycle")
+	}
+	const items: ReadonlyArray<unknown> = relations
+	const names = items.filter((o): o is string => typeof o === "string")
+	const [first, ...rest] = names
+	return first === undefined || names.length !== items.length
+		? malformed("a rowCycle conflict names no relation, or one that is no string")
+		: read({ kind: "rowCycle", relations: [first, ...rest], message })
+}
+
 const readVerdict = (v: unknown): Read<Verdict> => {
 	if (!isRecord(v)) {
 		return malformed("a verdict is no object")
 	}
-	if (v["kind"] === "compatible") {
-		const r = exactly(v, ["kind"], "a compatible verdict")
-		return r.kind === "malformed" ? r : read({ kind: "compatible" })
+	switch (v["kind"]) {
+		case "first": {
+			const r = exactly(v, ["kind"], "a first verdict")
+			return r.kind === "malformed" ? r : read({ kind: "first" })
+		}
+		case "beside": {
+			const r = exactly(v, ["committed", "kind"], "a beside verdict")
+			if (r.kind === "malformed") {
+				return r
+			}
+			const { committed } = r.value
+			return isCount(committed)
+				? read({ kind: "beside", committed })
+				: malformed("a beside verdict's committed is no ordinal")
+		}
+		case "retiring": {
+			const r = exactly(v, ["committed", "conflicts", "kind"], "a retiring verdict")
+			if (r.kind === "malformed") {
+				return r
+			}
+			const { committed, conflicts } = r.value
+			if (!isCount(committed) || !Array.isArray(conflicts)) {
+				return malformed("a retiring verdict's committed is no ordinal, or its conflicts no array")
+			}
+			const items: ReadonlyArray<unknown> = conflicts
+			const out: Array<BesideConflict> = []
+			for (const item of items) {
+				const one = readConflict(item)
+				if (one.kind === "malformed") {
+					return one
+				}
+				out.push(one.value)
+			}
+			const [first, ...rest] = out
+			return first === undefined
+				? malformed("a retiring verdict names no conflict")
+				: read({ kind: "retiring", committed, conflicts: [first, ...rest] })
+		}
+		default:
+			return malformed("a verdict is neither first, beside nor retiring")
 	}
-	const r = exactly(v, ["kind", "objects"], "a breaking verdict")
-	if (r.kind === "malformed") {
-		return r
-	}
-	const objects = r.value["objects"]
-	if (r.value["kind"] !== "breaking" || !Array.isArray(objects)) {
-		return malformed("a verdict is neither compatible nor breaking")
-	}
-	const items: ReadonlyArray<unknown> = objects
-	const names = items.filter((o): o is string => typeof o === "string")
-	const [first, ...rest] = names
-	return first === undefined || names.length !== items.length
-		? malformed("a breaking verdict names no objects, or one that is no string")
-		: read({ kind: "breaking", objects: [first, ...rest] })
 }
 
 const readMigrations = (v: JsonRecord): Read<Answer> => {
@@ -918,7 +998,7 @@ export const requestLine = (request: Request): string => {
 				return `{"authorization":${authorizationText(request.authorization)},"installations":[${request.installations
 					.map(
 						(i) =>
-							`{${installedMembers(i.installed)},"retirePredecessor":${retireText(i.retirePredecessor)}}`
+							`{${installedMembers(i.installed)},"retirePredecessor":${retireText(i.retirePredecessor)},"steps":[${i.steps.map(stepText).join(",")}]}`
 					)
 					.join(",")}],"kind":"plan"}`
 			case "cross":

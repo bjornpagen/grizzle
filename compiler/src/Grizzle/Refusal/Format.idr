@@ -916,7 +916,6 @@ unimplementedDoc (LoginRepeated n) = "repeated login " <+> Quote (QName n)
 unimplementedDoc BundleReadsUnresolved = "a coordinated migration whose installations' reads do not resolve against their publishers' next publications"
 unimplementedDoc InstallationsReadEachOther = "installations that read each other (no order puts each publisher before its readers)"
 unimplementedDoc RetainedLoginReadsLess = "keeping a login bound while its next generation no longer reads what its committed one reads"
-unimplementedDoc PlanCommand = "grizzle plan (deciding the drafts against the running bindings)"
 unimplementedDoc (ApplyingRelationRename f t) =
   "applying the rename " <+> Quote (QQual f) <+> " to " <+> Quote (QQual t)
 unimplementedDoc (ApplyingColumnRename r f t) =

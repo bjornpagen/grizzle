@@ -353,7 +353,7 @@ const contractFlagBox = finite<ContractFlagCase>((source) => ({
 
 type ContractFlagSituation = "expand-only default" | "explicit --contract"
 
-/** `grizzle migrate new` defaults `authorization.contract` to `false`, sets it to `true` only with `--contract`, and refuses `--contract=<value>` or `--contract` on `plan`. */
+/** `grizzle migrate new` and `grizzle plan` both default `authorization.contract` to `false`, accept `--contract` and `--step`, and refuse malformed flags (`--contract=<value>`, unknown flags, or `--contract` on `generate`). */
 export const migrateNewContractFlagDefaultsToExpandOnly = property.exhaust(contractFlagBox, {
 	needs: {},
 	situations: ["expand-only default", "explicit --contract"] satisfies ReadonlyArray<
@@ -380,7 +380,22 @@ export const migrateNewContractFlagDefaultsToExpandOnly = property.exhaust(contr
 			assert.equal(
 				parsed.command.declared.authorization.contract,
 				input.contract,
-				"authorization.contract matches --contract flag presence"
+				"migrate new authorization.contract matches --contract flag presence"
+			)
+			const parsedPlan = parseCommand(["plan", "grizzle.config.ts", ...flags])
+			assert.ok(
+				parsedPlan.kind === "command" && parsedPlan.command.kind === "plan",
+				"plan accepts the same --contract and --step flags as migrate new"
+			)
+			assert.equal(
+				parsedPlan.command.declared.authorization.contract,
+				input.contract,
+				"plan authorization.contract matches --contract flag presence"
+			)
+			assert.deepEqual(
+				parsedPlan.command.steps,
+				parsed.command.steps,
+				"plan parses the same --step arguments as migrate new"
 			)
 			const wire = requestLine({
 				kind: "migrateNew",
@@ -403,23 +418,59 @@ export const migrateNewContractFlagDefaultsToExpandOnly = property.exhaust(contr
 				Str.includes(`"authorization":{"contract":${input.contract ? "true" : "false"},`)(wire),
 				`protocol wire text carries canonical contract boolean: ${wire}`
 			)
+			const planWire = requestLine({
+				kind: "plan",
+				installations: [
+					{
+						installed: {
+							input: "{}",
+							history: { kind: "fresh" },
+							planAdvice: "off",
+							installer: "managedAdministrator"
+						},
+						retirePredecessor: { kind: "none" },
+						steps: []
+					}
+				],
+				authorization: parsedPlan.command.declared.authorization
+			})
+			assert.ok(
+				Str.includes(`"authorization":{"contract":${input.contract ? "true" : "false"},`)(
+					planWire
+				) && Str.includes(`"steps":[]`)(planWire),
+				`plan wire text carries canonical contract boolean and steps: ${planWire}`
+			)
 			assert.equal(
 				parseCommand(["migrate", "new", "grizzle.config.ts", "x", "--contract=true"]).kind,
 				"malformed"
 			)
-			assert.equal(parseCommand(["plan", "grizzle.config.ts", "--contract"]).kind, "malformed")
+			assert.equal(parseCommand(["plan", "grizzle.config.ts", "--contract=true"]).kind, "malformed")
+			assert.equal(
+				parseCommand(["plan", "grizzle.config.ts", "--step", "missing_equals"]).kind,
+				"malformed"
+			)
+			assert.equal(parseCommand(["plan", "grizzle.config.ts", "--bogus"]).kind, "malformed")
+			assert.equal(parseCommand(["generate", "grizzle.config.ts", "--contract"]).kind, "malformed")
 		}),
 	oracle: {
 		kind: "specification",
-		name: "packages/cli/src/command.ts --contract flag and packages/text/src/protocol.ts Authorization.contract"
+		name: "packages/cli/src/command.ts --contract and --step flags on migrate new and plan, and packages/text/src/protocol.ts"
 	},
 	kept: [],
 	kills: [
 		{
 			file: "packages/cli/src/command.ts",
-			original: '\t\tif (command === "migrate new" && arg === "--contract") {',
+			original: '\t\tif (arg === "--contract") {',
 			replacement: "\t\tif (false) {",
-			why: "Passing --contract to grizzle migrate new would be rejected as an unknown flag."
+			why: "Passing --contract to grizzle migrate new or grizzle plan would be rejected as an unknown flag."
+		},
+		{
+			file: "packages/cli/src/command.ts",
+			original:
+				'\t\t\t\t\t\tcommand: { kind: "plan", config, declared: read.declared, steps: stepped.steps }',
+			replacement:
+				'\t\t\t\t\t\tcommand: { kind: "plan", config, declared: read.declared, steps: [] }',
+			why: "Passing --step to grizzle plan would drop parsed steps instead of carrying them into command.steps."
 		}
 	]
 })

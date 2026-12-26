@@ -56,14 +56,21 @@ record Request (0 ev : Evidence) where
   goal          : Target ev
   authorization : MigrationAuth
 
-||| One installation's part of a coordinated migration: its request, its own draft, and the generation the draft leaves
-||| it at (its request's successor when the draft writes, its committed generation when it does not).
+||| One installation's part of a coordinated migration: its request, why its draft may activate its generation
+||| (Migrate.Draft.place's one decision), its own draft, and the generation the draft leaves it at (its request's
+||| successor when the draft writes, its committed generation when it does not).
 public export
 record Part (0 ev : Evidence) where
   constructor MkPart
   request    : Request ev
+  admitted   : Admitted request.prior request.goal
   draft      : Draft request.prior request.goal
   generation : Generation
+
+||| Each part's verdict under its root, in the parts' order.
+public export
+partVerdicts : List (Part ev) -> List (RootName, GenerationVerdict)
+partVerdicts = map (\p => (p.request.goal.root, verdictOf p.request.prior p.admitted))
 
 ||| The verified transactions a part contributes (none for a part that writes no folder).
 public export
@@ -140,8 +147,9 @@ data CoordinationError : Type where
   OutOfOrder    : Unsequenced ObjKey -> CoordinationError
   Views         : ViewFailure -> CoordinationError
   Roles         : RoleFault -> CoordinationError
-  ||| No installation writes a folder: nothing it installs or serves changes.
-  NothingToApply : CoordinationError
+  ||| No installation writes a folder: nothing it installs or serves changes. Each installation's verdict, as its
+  ||| draft was admitted.
+  NothingToApply : (verdicts : List (RootName, GenerationVerdict)) -> CoordinationError
   ||| A request's drafted snapshot is not the generation it states: another installation contract than its target
   ||| serves, or another position than one past its committed snapshot.
   GenerationMismatch : (root : RootName) -> CoordinationError
@@ -423,7 +431,8 @@ partsOf pg held (r :: rs) =
     (Refused fs, Left (Drafts (MkNonEmpty m ms))) => Left (Drafts (MkNonEmpty (root, fs) (m :: ms)))
     (Refused fs, _) => Left (Drafts (MkNonEmpty (root, fs) []))
     (Done _, Left e) => Left e
-    (Done (d, Element nextObjs nextEq), Right ps) => map (\g => MkPlannedPart (MkPart r d g) nextObjs nextEq :: ps) (generationOf held r d)
+    (Done (MkPlaced admitted d (Element nextObjs nextEq)), Right ps) =>
+      map (\g => MkPlannedPart (MkPart r admitted d g) nextObjs nextEq :: ps) (generationOf held r d)
 
 -- The one transaction verified (none when the parts only restamp); a database whose installations all write nothing
 -- has no migration. A single-installation drafted part already carries `Verified` from `Migrate.Draft`, so its proof
@@ -438,8 +447,8 @@ verifiedAll pg c planned exact bindings =
     verifyParts : (ps : List (Part ev)) -> (prevs, nexts : List StoredObject)
                -> (0 prevsEq : prevs = allPrevious ps) -> (0 nextsEq : nexts = allNext ps)
                -> Either CoordinationError (Subset () (\_ => Verified (allPrevious ps) (allNext ps) Graph.noRenames (allTransactions ps)))
-    verifyParts [MkPart req (Drafted plan ok next) gen] _ _ _ _ =
-      Right (Element () (singleVerified (MkPart req (Drafted plan ok next) gen) plan ok Refl))
+    verifyParts [MkPart req admitted (Drafted plan ok next) gen] _ _ _ _ =
+      Right (Element () (singleVerified (MkPart req admitted (Drafted plan ok next) gen) plan ok Refl))
     verifyParts ps prevs nexts prevsEq nextsEq =
       case decideMigration (axiomHolds pg AxDdlLockTable) prevs nexts Graph.noRenames (allTransactions ps) of
         MigrationPasses ok => Right (Element () (rewrite sym prevsEq in rewrite sym nextsEq in ok))
@@ -453,7 +462,7 @@ verifiedAll pg c planned exact bindings =
       -> (0 bindings : All (Bound (checkedTransition c)) parts)
       -> Either CoordinationError (Coordinated inv ev)
     go parts prevs prevsEq nexts nextsEq exact bindings with (publishedParts parts) proof written
-      _ | [] = Left NothingToApply
+      _ | [] = Left (NothingToApply (partVerdicts parts))
       _ | (_ :: _) =
         case sequenced prevs nexts (allChanges parts) of
           EffectsOutOfOrder u => Left (OutOfOrder u)

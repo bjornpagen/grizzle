@@ -36,7 +36,12 @@ export type Command =
 			readonly declared: Declared
 			readonly steps: ReadonlyArray<StepArgument>
 	  }
-	| { readonly kind: "plan"; readonly config: string; readonly declared: Declared }
+	| {
+			readonly kind: "plan"
+			readonly config: string
+			readonly declared: Declared
+			readonly steps: ReadonlyArray<StepArgument>
+	  }
 	| { readonly kind: "migrate"; readonly config: string; readonly lockWait: LockWait }
 	| { readonly kind: "ready"; readonly config: string }
 	| {
@@ -90,9 +95,12 @@ export const usage = `Usage:
       Each --step runs one call of a write program in the installation <key>'s folder, in the order given: <module>,
       from the project root, default-exports { program, principal, input }, a write program of the installation's
       generated module, a principal of one of its roles and the program's input, encoded by the program's own encoder.
-  grizzle plan <config> [--rename <from>=<to>]... [--drop <name>]... [--fill <column>=<value>]... [--reshape <schema>.<table>]...
-      whether applying the drafts keeps every object a running binding still uses: one line per
-      installation, compatible or breaking with the objects it would break; exit 1 if any is breaking.
+  grizzle plan <config> [--contract] [--rename <from>=<to>]... [--drop <name>]... [--fill <column>=<value>]... [--reshape <schema>.<table>]... [--step <key>=<module>]...
+      what grizzle migrate new would decide for the same configuration and arguments, writing nothing and
+      reading no database: one line per installation, its first generation, one that serves beside the
+      committed generation, or one that retires it as the configuration's retirements declare (exit 1: its
+      bindings drain first); or migrate new's own refusals, among them the retirements entry the
+      configuration lacks (GZ1016) or has no use for (GZ1017, GZ1018).
   grizzle migrate cross <config> <key> --from <v1 migrations directory> [--rename <v1 layer>=<layer>]... [--replaces <v1 login>=<login>]... [--empty <layer>.<relation>]... [--verify-derived <v1 schema>.<v1 table>=<next schema>.<next table>]...
       draft the crossing of the v1 installation <directory> holds (its snapshot.json, and its tables in the
       database PostgreSQL's environment names) into the installed installation <key>, as
@@ -117,7 +125,7 @@ export const usage = `Usage:
 <config> is the configuration file, grizzle.config.ts by convention, absolute or relative to the directory
 grizzle runs in; its directory is the project root every path is read from.
 
-Exit status: 0 done, 1 refused (a schema's or the engine's refusal, a stale generated file, an undrafted installation, a breaking plan, an unready database),
+Exit status: 0 done, 1 refused (a schema's or the engine's refusal, a stale generated file, an undrafted installation, a plan that retires a generation, an unready database),
 2 malformed arguments or configuration, 70 an engine or internal fault.`
 
 const malformed = (detail: string): Malformed => ({ kind: "malformed", detail })
@@ -191,13 +199,9 @@ const readFlag = (
 	const split: Split = Str.startsWith("--")(arg) ? splitAt(arg, "=") : { kind: "whole" }
 	const flag = split.kind === "split" ? split.left : arg
 	if (!isDeclaredFlag(flag)) {
-		const accepted =
-			command === "migrate new"
-				? "--contract, --rename, --drop, --fill and --reshape"
-				: "--rename, --drop, --fill and --reshape"
 		return {
 			kind: "malformed",
-			detail: `grizzle ${command} takes ${accepted}, not ${jsonString(arg)}`
+			detail: `grizzle ${command} takes --contract, --rename, --drop, --fill, --reshape and --step, not ${jsonString(arg)}`
 		}
 	}
 	if (split.kind === "split") {
@@ -223,12 +227,12 @@ const readDeclared = (
 	let left: ReadonlyArray<string> = args
 	while (Arr.isReadonlyArrayNonEmpty(left)) {
 		const [arg, ...after] = left
-		if (command === "migrate new" && arg === "--contract") {
+		if (arg === "--contract") {
 			contract = true
 			left = after
 			continue
 		}
-		if (command === "migrate new" && Str.startsWith("--contract=")(arg)) {
+		if (Str.startsWith("--contract=")(arg)) {
 			return malformed("--contract takes no value")
 		}
 		const read = readFlag(command, arg, after)
@@ -425,10 +429,17 @@ export const parseCommand = (argv: ReadonlyArray<string>): Parsed => {
 		case "migrateCross":
 			return readCross(config, rest)
 		case "plan": {
-			const read = readDeclared("plan", rest)
+			const stepped = readSteps(rest)
+			if (stepped.kind === "malformed") {
+				return stepped
+			}
+			const read = readDeclared("plan", stepped.rest)
 			return read.kind === "malformed"
 				? read
-				: { kind: "command", command: { kind: "plan", config, declared: read.declared } }
+				: {
+						kind: "command",
+						command: { kind: "plan", config, declared: read.declared, steps: stepped.steps }
+					}
 		}
 	}
 }

@@ -215,6 +215,37 @@ windowOf o = case written o of
                ++ (case readSnapshot (snapshotJson s) of { SnapshotIs _ => ""; SnapshotUnreadable _ why => " unreadable: " ++ why })
   Missing => "no snapshot"
 
+-- Each conflict's sentence, as GZ1016 says it.
+conflictsText : NonEmpty BesideConflict -> String
+conflictsText cs = joinBy "; " (map (\c => renderDoc (besideDoc c)) (neToList cs))
+
+-- The verdict a draft was placed under (Migrate.Draft.verdictOf of its Admitted), or its one refusal's code.
+verdictText : (p : History Snapshot) -> Outcome (Placed p t) -> String
+verdictText p (Done placed) = case verdictOf p placed.admitted of
+  VerdictFirst => "first"
+  VerdictBeside n => "beside " ++ show n
+  VerdictRetiring n cs => "retiring " ++ show n ++ ": " ++ conflictsText cs
+verdictText _ (Refused (MkNonEmpty r [])) = "refused " ++ refusalCode r
+verdictText _ _ = "neither one verdict nor one refusal"
+
+-- The conflicts an undeclared retirement's refusal names.
+undeclaredConflicts : Outcome (Draft p t) -> String
+undeclaredConflicts (Refused (MkNonEmpty (MkRefusal _ (RetireUndeclared _ cs)) [])) = conflictsText cs
+undeclaredConflicts _ = "no undeclared retirement"
+
+-- A stale declaration's refusal: carries declared and committed ordinals alone (no checkAcross conflicts computed).
+staleMessage : Outcome (Draft p t) -> String
+staleMessage (Refused (MkNonEmpty r@(MkRefusal _ (RetireStale _ _)) [])) = renderDoc (refusalMessage r)
+staleMessage _ = "no stale declaration"
+
+-- A draft is written, or has nothing to write, exactly when its placement answers a verdict; refused, both refuse
+-- with one code.
+draftAgrees : (0 pg : Pg19Assumed) -> (p : History Snapshot) -> (t : Target Ev) -> MigrationAuth -> Bool
+draftAgrees pg p t auth = case (draft pg p t auth, draftWithNext pg p t auth) of
+  (Done _, Done _) => True
+  (Refused (MkNonEmpty a []), Refused (MkNonEmpty b [])) => refusalCode a == refusalCode b
+  _ => False
+
 -- An installation declaring the retirement of generation `n`.
 retiring : Nat -> MigrationAuth
 retiring n = { retires := RetiresPredecessor n } noAuthorization
@@ -263,6 +294,29 @@ retireChecks pg r =
                   refusedWith "GZ1018" (draft pg (Installed s) together (retiring 0)))
               , ("declaring a retirement while serving the committed contract again is refused GZ1018",
                   refusedWith "GZ1018" (draft pg (Installed s) again (retiring 0)))
+              , ("a stale declaration refuses GZ1017 directly with declared and committed ordinals, without checkAcross",
+                  staleMessage (draft pg (Installed s) conflicting (retiring 3))
+                    == "this installation's retirements entry names generation 3, but the committed generation is 0; name 0 or remove the entry")
+              , ("a fresh installation's first generation is answered first",
+                  verdictText Fresh (draftWithNext pg Fresh initial noAuthorization) == "first")
+              , ("a generation serving beside the committed one is answered beside it, by the committed ordinal",
+                  verdictText (Installed s) (draftWithNext pg (Installed s) together noAuthorization) == "beside 0")
+              , ("a declared retirement of a generation that cannot serve beside the committed one is answered retiring it, by the conflicts its undeclared refusal names",
+                  verdictText (Installed s) (draftWithNext pg (Installed s) conflicting (retiring 0))
+                    == "retiring 0: " ++ undeclaredConflicts (draft pg (Installed s) conflicting noAuthorization))
+              , ("an unchanged installation is answered beside its committed generation, by its own ordinal",
+                  case written adjacent of
+                    Found s2 => verdictText (Installed s2) (draftWithNext pg (Installed s2) unchangedTarget noAuthorization) == "beside 1"
+                    Missing => False)
+              , ("explicit --contract on an open adjacent window with same contract is answered beside its committed generation",
+                  case written adjacent of
+                    Found s2 => verdictText (Installed s2) (draftWithNext pg (Installed s2) unchangedTarget contracting) == "beside 1"
+                    Missing => False)
+              , ("every draft agrees with its placement: a verdict exactly when it is not refused, and the same refusal",
+                  all (\auth => draftAgrees pg Fresh initial auth
+                               && all (\t => draftAgrees pg (Installed s) t auth)
+                                      (the (List (Target Ev)) [conflicting, together, again, unchangedTarget]))
+                      (the (List MigrationAuth) [noAuthorization, retiring 0, retiring 3, contracting]))
               , ("an unchanged installation keeps its exact adjacent window: nothing to write",
                   case written adjacent of
                     Found s2 => case draft pg (Installed s2) unchangedTarget noAuthorization of

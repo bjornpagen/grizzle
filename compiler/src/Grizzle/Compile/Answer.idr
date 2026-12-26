@@ -12,6 +12,7 @@ import Grizzle.Refusal
 import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
 import Grizzle.UserName
+import Grizzle.Migrate.Auth
 
 %default total
 
@@ -117,6 +118,7 @@ public export
 data Answer : Type where
   AnswerGenerated  : Outputs -> Answer
   AnswerMigrations : NonEmpty (IdentName, Change) -> Answer
+  AnswerPlans      : NonEmpty (IdentName, GenerationVerdict) -> Answer
   AnswerRefused    : NonEmpty Located -> Answer
   AnswerUnreadable : Unreadable -> Answer
   AnswerIce        : Ice -> Answer
@@ -166,6 +168,21 @@ changeJson (Folder fs snap pub) =
           , ("kind", JString "folder")
           , ("snapshot", snap) ]
 
+-- A conflict between two generations: its facts, and the words every refusal naming it says.
+conflictJson : BesideConflict -> Json
+conflictJson c@(BesideNotRobust r) =
+  JObject [("kind", JString "notRobust"), ("message", JString (renderDoc (besideDoc c))), ("relation", JString r)]
+conflictJson c@(BesideRowCycle rs) =
+  JObject [ ("kind", JString "rowCycle"), ("message", JString (renderDoc (besideDoc c)))
+          , ("relations", JArray (map JString (neToList rs))) ]
+
+verdictJson : GenerationVerdict -> Json
+verdictJson VerdictFirst = JObject [("kind", JString "first")]
+verdictJson (VerdictBeside n) = JObject [("committed", natJson n), ("kind", JString "beside")]
+verdictJson (VerdictRetiring n cs) =
+  JObject [ ("committed", natJson n), ("conflicts", JArray (map conflictJson (neToList cs)))
+          , ("kind", JString "retiring") ]
+
 answerJson : Answer -> Json
 answerJson (AnswerGenerated (MkOutputs ms ds as rs ps)) =
   JObject [ ("admin", JArray (map rootTextJson (mapToList as)))
@@ -177,6 +194,9 @@ answerJson (AnswerGenerated (MkOutputs ms ds as rs ps)) =
 answerJson (AnswerMigrations (MkNonEmpty m ms)) =
   JObject [ ("kind", JString "migrations")
           , ("migrations", JArray (map (\(r, c) => JObject [("change", changeJson c), ("root", JString (identNameText r))]) (m :: ms))) ]
+answerJson (AnswerPlans (MkNonEmpty p ps)) =
+  JObject [ ("kind", JString "plans")
+          , ("plans", JArray (map (\(r, v) => JObject [("root", JString (identNameText r)), ("verdict", verdictJson v)]) (p :: ps))) ]
 answerJson (AnswerRefused (MkNonEmpty r rs)) =
   JObject [("kind", JString "refused"), ("refusals", JArray (map locatedJson (r :: rs)))]
 answerJson (AnswerUnreadable (MkUnreadable code path message)) =

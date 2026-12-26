@@ -8,7 +8,7 @@
  * - generate of both is generated;
  * - the same pair written by g.publish and g.import generates, the visitor's reads of Zone each a statement of its own
  *   over its barrier view (a keyed one binding the key), and a principal Qti does not offer `items` to is refused GZ1102;
- * - plan reports a missing publisher before declining to decide a live migration.
+ * - plan reports a missing publisher, as the draft of the same request does (a plan is the draft's decision);
  * - an unrecognised recipient and a non-key import name the defective consumer.
  * - a consumer pinned to another definition than the publisher's is refused GZ1110 at Web;
  * - a request of two installations, one refused at its own check and the other at planning, answers both refusals in
@@ -268,7 +268,11 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 								requestLine({
 									kind: "plan",
 									installations: [
-										{ installed: installed(consumer), retirePredecessor: { kind: "none" } }
+										{
+											installed: installed(consumer),
+											retirePredecessor: { kind: "none" },
+											steps: []
+										}
 									],
 									authorization: {
 										contract: false,
