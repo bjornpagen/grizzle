@@ -183,10 +183,34 @@ export const generatedClientRoundTripsBigIntSha256PageVectorAndConditionalHeader
 			({ kind, updatedAt, digest, owner, withEtag }) =>
 				Effect.gen(function* () {
 					assert.deepEqual(
-						Arr.map(VecClient.routes, (r) => ({ name: r.name, method: r.method, path: r.path })),
+						Arr.map(VecClient.routes, (r) => ({
+							name: r.name,
+							method: r.method,
+							path: r.path,
+							status: r.status,
+							bodyMode: r.bodyMode,
+							cache: r.cache,
+							ifMatch: r.ifMatch
+						})),
 						[
-							{ name: "distanceSmall", method: "POST", path: "/distance-small" },
-							{ name: "echoSmall", method: "POST", path: "/echo-small" }
+							{
+								name: "distanceSmall",
+								method: "POST",
+								path: "/distance-small",
+								status: 200,
+								bodyMode: "json",
+								cache: { kind: "noStore" },
+								ifMatch: { kind: "none" }
+							},
+							{
+								name: "echoSmall",
+								method: "POST",
+								path: "/echo-small",
+								status: 200,
+								bodyMode: "json",
+								cache: { kind: "noStore" },
+								ifMatch: { kind: "none" }
+							}
 						],
 						"vector routes manifest preserves order and metadata"
 					)
@@ -206,10 +230,17 @@ export const generatedClientRoundTripsBigIntSha256PageVectorAndConditionalHeader
 						return req.text().then((body) => {
 							seen.push({ url: req.url, method: req.method, headers: req.headers, body })
 							if (req.headers.get("if-none-match") === etagText) {
-								return new Response(null, { status: 304, headers: { etag: etagText } })
+								return new Response(null, {
+									status: 304,
+									headers: { etag: etagText, "cache-control": "private, no-cache" }
+								})
 							}
 							const headers = withEtag
-								? { "content-type": "application/json", etag: etagText }
+								? {
+										"content-type": "application/json",
+										etag: etagText,
+										"cache-control": "private, no-cache"
+									}
 								: { "content-type": "application/json" }
 							return new Response(
 								`{"rows":[{"identifier":${JSON.stringify(owner)},"updatedAt":${updatedAt.toString()}}],"before":{"tag":"End"},"after":{"tag":"More","cursor":"cur_1"}}`,
@@ -239,6 +270,10 @@ export const generatedClientRoundTripsBigIntSha256PageVectorAndConditionalHeader
 							okRes.etag,
 							withEtag ? { tag: "Etag", value: etagText } : { tag: "NoEtag" }
 						)
+						assert.deepEqual(
+							okRes.cacheControl,
+							withEtag ? { tag: "Present", value: "private, no-cache" } : { tag: "Absent" }
+						)
 						assert.equal(okRes.data.rows.length, 1)
 						assert.equal(okRes.data.rows[0]?.identifier, owner)
 						assert.equal(okRes.data.rows[0]?.updatedAt, updatedAt)
@@ -255,14 +290,15 @@ export const generatedClientRoundTripsBigIntSha256PageVectorAndConditionalHeader
 					assert.equal(Str.includes(`"kind":${kind.toString()}`)(sent.body), true)
 
 					const notModRes = yield* Effect.promise(() =>
-						pageClient.owned_reader_app_reader_pageOwnerIdentifierAsc(req, {
-							...PageClient.noHeaders,
-							ifNoneMatch: PageClient.headerValue(etagText)
-						})
+						pageClient.owned_reader_app_reader_pageOwnerIdentifierAsc(
+							req,
+							PageClient.withIfNoneMatch({ tag: "Etag", value: etagText })
+						)
 					)
 					assert.deepEqual(notModRes, {
 						tag: "NotModified",
-						etag: { tag: "Etag", value: etagText }
+						etag: { tag: "Etag", value: etagText },
+						cacheControl: { tag: "Present", value: "private, no-cache" }
 					})
 
 					const vecFetch: typeof globalThis.fetch = (_input, _init) =>
@@ -316,6 +352,7 @@ const errorKinds = [
 	"CommitUnknown",
 	"EngineFault",
 	"Malformed200",
+	"WrongSuccessStatus",
 	"UnknownStatus"
 ] as const
 
@@ -425,6 +462,11 @@ const responseFor = (kind: ErrorKind): Response => {
 			})
 		case "Malformed200":
 			return new Response('{"wrong":"shape"}', { status: 200, headers: jsonHeaders })
+		case "WrongSuccessStatus":
+			return new Response(`[{"distance":0.25,"embedding":[1,0,0],"id":"v1"}]`, {
+				status: 201,
+				headers: jsonHeaders
+			})
 		case "UnknownStatus":
 			return new Response("teapot", { status: 418 })
 	}
@@ -469,6 +511,7 @@ const expectedTagFor = (kind: ErrorKind): VecClient.ClientError["tag"] => {
 		case "EngineFault":
 			return "EngineFault"
 		case "Malformed200":
+		case "WrongSuccessStatus":
 		case "UnknownStatus":
 			return "Unexpected"
 	}

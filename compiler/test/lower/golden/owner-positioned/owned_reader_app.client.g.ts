@@ -2,7 +2,38 @@
 
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
+export type SuccessStatus = 200 | 201 | 202 | 204;
+
+export type BodyMode = "none" | "emptyOrJson" | "json";
+
+export type RouteKind = "Read" | "RoleRead" | "Page" | "Write" | "Snapshot" | "RoleSnapshot";
+
+export type RouteCachePolicy =
+	| { readonly kind: "noStore" }
+	| { readonly kind: "noCache" }
+	| { readonly kind: "privateMaxAge"; readonly seconds: number }
+	| { readonly kind: "immutable" }
+	| { readonly kind: "validator" };
+
+export type RouteIfMatchPolicy =
+	| { readonly kind: "none" }
+	| { readonly kind: "param"; readonly name: string };
+
 export type NonEmpty<A> = readonly [A, ...ReadonlyArray<A>];
+
+export interface NoContent {
+	readonly tag: "NoContent";
+}
+
+export const noContent: NoContent = Object.freeze({ tag: "NoContent" });
+
+export type QueryDefault<A> =
+	| { readonly tag: "Default" }
+	| { readonly tag: "Value"; readonly value: A };
+
+export const queryDefaultUse: { readonly tag: "Default" } = Object.freeze({ tag: "Default" });
+
+export const queryValue = <A>(value: A): QueryDefault<A> => ({ tag: "Value", value });
 
 export interface DateRange {
 	readonly start: number;
@@ -84,6 +115,35 @@ export type EtagValue =
 	| { readonly tag: "NoEtag" }
 	| { readonly tag: "Etag"; readonly value: string };
 
+export const noEtag: EtagValue = Object.freeze({ tag: "NoEtag" });
+
+export const etagHeader = (etag: EtagValue): HeaderValue => (etag.tag === "Etag" ? headerValue(etag.value) : headerAbsent);
+
+export const withIfNoneMatch = (etag: EtagValue): RequestHeaders => ({
+	ifNoneMatch: etagHeader(etag),
+	ifMatch: headerAbsent,
+	idempotencyKey: headerAbsent,
+	extra: noHeaders.extra
+});
+
+export const withIfMatch = (etag: EtagValue): RequestHeaders => ({
+	ifNoneMatch: headerAbsent,
+	ifMatch: etagHeader(etag),
+	idempotencyKey: headerAbsent,
+	extra: noHeaders.extra
+});
+
+export type IfMatchValue<A> =
+	| { readonly tag: "Absent" }
+	| { readonly tag: "Stamp"; readonly value: A }
+	| { readonly tag: "Etag"; readonly value: string };
+
+export const ifMatchAbsent: { readonly tag: "Absent" } = Object.freeze({ tag: "Absent" });
+
+export const ifMatchStamp = <A>(value: A): IfMatchValue<A> => ({ tag: "Stamp", value });
+
+export const ifMatchEtag = (etag: EtagValue): IfMatchValue<never> => (etag.tag === "Etag" ? { tag: "Etag", value: etag.value } : ifMatchAbsent);
+
 export type StaleReason = "Behind" | "Migrating" | "Migrated" | "Incompatible";
 
 export type ViolatingKeys =
@@ -115,9 +175,9 @@ export type ClientError =
 	| { readonly tag: "EngineFault"; readonly sqlstate: string; readonly message: string }
 	| { readonly tag: "Unexpected"; readonly detail: string; readonly body: string };
 
-export type ClientResult<Output, Err> =
-	| { readonly tag: "Ok"; readonly status: number; readonly data: Output; readonly etag: EtagValue }
-	| { readonly tag: "NotModified"; readonly etag: EtagValue }
+export type ClientResult<Output, Err, Status extends SuccessStatus = SuccessStatus> =
+	| { readonly tag: "Ok"; readonly status: Status; readonly data: Output; readonly etag: EtagValue; readonly cacheControl: HeaderValue }
+	| { readonly tag: "NotModified"; readonly etag: EtagValue; readonly cacheControl: HeaderValue }
 	| { readonly tag: "Refused"; readonly status: number; readonly error: Err };
 
 export type DecodeResult<A> =
@@ -129,6 +189,8 @@ export type EncodedBody =
 	| { readonly tag: "Body"; readonly text: string };
 
 export type QueryParamEntry = readonly [string, string];
+
+export type HeaderEntry = readonly [string, string];
 
 export interface ClientTransport {
 	readonly baseUrl: string;
@@ -142,15 +204,21 @@ export interface RouteManifestEntry {
 	readonly path: string;
 	readonly program: string;
 	readonly role: string;
-	readonly kind: "Read" | "RoleRead" | "Page" | "Write";
-	readonly status: number;
+	readonly kind: RouteKind;
+	readonly status: SuccessStatus;
+	readonly bodyMode: BodyMode;
+	readonly cache: RouteCachePolicy;
+	readonly ifMatch: RouteIfMatchPolicy;
 }
 
-export interface RouteCodec<Req, Out> {
+export interface RouteCodec<Req, Out, Status extends SuccessStatus = SuccessStatus> {
 	readonly method: HttpMethod;
+	readonly status: Status;
+	readonly bodyMode: BodyMode;
 	readonly pathTemplate: string;
 	readonly buildPath: (input: Req) => string;
 	readonly encodeBody: (input: Req) => EncodedBody;
+	readonly encodeHeaders: (input: Req) => ReadonlyArray<HeaderEntry>;
 	readonly decodeOutputText: (text: string) => DecodeResult<Out>;
 	readonly decodeOutputJson: (json: Json) => DecodeResult<Out>;
 }
@@ -528,6 +596,7 @@ const encPageFrom = (from: BidirectionalPageFrom): Json => {
 	}
 };
 const noBodyValue: EncodedBody = Object.freeze({ tag: "NoBody" });
+const noRouteHeadersValue: ReadonlyArray<HeaderEntry> = Object.freeze([]);
 const wire = Object.freeze({
 	ok,
 	fail,
@@ -541,20 +610,25 @@ const wire = Object.freeze({
 	dateToText,
 	timestampToText,
 	noBody: noBodyValue,
+	noRouteHeaders: noRouteHeadersValue,
 	body: (json: Json): EncodedBody => ({ tag: "Body", text: writeJson(json) }),
+	ifMatchHeader: <A>(v: IfMatchValue<A>, format: (value: A) => string): ReadonlyArray<HeaderEntry> => {
+		if (v.tag === "Absent") return noRouteHeadersValue;
+		if (v.tag === "Etag") return [["if-match", v.value]];
+		return [["if-match", format(v.value)]];
+	},
 	pathBool: (v: boolean): string => (v ? "true" : "false"),
 	pathInt: (v: number): string => String(v),
 	pathBigInt: (v: bigint): string => v.toString(),
 	pathFloat: (v: number): string => (Number.isFinite(v) ? String(v === 0 ? 0 : v) : String(v)),
 	appendQuery: (path: string, entries: ReadonlyArray<QueryParamEntry>): string => {
 		if (entries.length === 0) return path;
-		const qs = new URLSearchParams();
+		const parts: Array<string> = [];
 		for (let i = 0; i < entries.length; i += 1) {
 			const entry = entries[i];
-			if (entry !== undefined) qs.append(entry[0], entry[1]);
+			if (entry !== undefined) parts.push(encodeURIComponent(entry[0]) + "=" + encodeURIComponent(entry[1]));
 		}
-		const text = qs.toString();
-		return text === "" ? path : path + "?" + text;
+		return parts.length === 0 ? path : path + "?" + parts.join("&");
 	},
 	encInt: (v: number): Json => jsonNumber(String(v)),
 	encBigInt: (v: bigint): Json => jsonNumber(v.toString()),
@@ -689,6 +763,8 @@ const wire = Object.freeze({
 			if (after.tag === "Malformed") return after;
 			return ok({ rows: rows.value, before: before.value, after: after.value });
 		}),
+	decNoContentText: (text: string): DecodeResult<NoContent> => (text === "" ? ok(noContent) : fail("expected empty 204 response body")),
+	decNoContentJson: (j: Json): DecodeResult<NoContent> => (isJsonObject(j) && j.members.size === 0 ? ok(noContent) : fail("expected empty 204 object")),
 	decodeText: <A>(text: string, dec: (j: Json) => DecodeResult<A>): DecodeResult<A> => {
 		const parsed = readJson(text);
 		return parsed.tag === "Malformed" ? parsed : dec(parsed.value);
@@ -812,7 +888,7 @@ const decodeError = <Err>(status: number, allowHeader: string, rawBody: string, 
 					if (status === 405 || kind === "method") return { tag: "MethodNotAllowed", allow: parseAllow(allowHeader), message };
 					if (status === 412) return { tag: "PreconditionFailed", message };
 					if (status === 426) return { tag: "UpgradeRequired", message };
-					if (status === 428) return { tag: "PreconditionRequired", message };
+					if (status === 428 || kind === "preconditionRequired") return { tag: "PreconditionRequired", message };
 					return { tag: "RequestRefused", kind, message };
 				}
 			}
@@ -832,9 +908,13 @@ const joinUrl = (baseUrl: string, path: string): string => {
 	const trimmed = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
 	return trimmed + path;
 };
-const buildHeaders = (base: Readonly<Record<string, string>>, req: RequestHeaders, hasBody: boolean): Headers => {
+const buildHeaders = (base: Readonly<Record<string, string>>, routeHeaders: ReadonlyArray<HeaderEntry>, req: RequestHeaders, hasBody: boolean): Headers => {
 	const h = new Headers();
 	for (const [k, v] of Object.entries(base)) h.set(k, v);
+	for (let i = 0; i < routeHeaders.length; i += 1) {
+		const entry = routeHeaders[i];
+		if (entry !== undefined) h.set(entry[0], entry[1]);
+	}
 	for (const [k, v] of Object.entries(req.extra)) h.set(k, v);
 	if (hasBody) h.set("content-type", "application/json");
 	if (req.ifNoneMatch.tag === "Present") h.set("if-none-match", req.ifNoneMatch.value);
@@ -844,21 +924,30 @@ const buildHeaders = (base: Readonly<Record<string, string>>, req: RequestHeader
 };
 const etagOf = (response: Response): EtagValue => {
 	const raw = response.headers.get("etag");
-	return raw === null ? { tag: "NoEtag" } : { tag: "Etag", value: raw };
+	return raw === null ? noEtag : { tag: "Etag", value: raw };
 };
-const sendRoute = <Req, Out, Err>(transport: ClientTransport, codec: RouteCodec<Req, Out>, input: Req, requestHeaders: RequestHeaders, decodeExpected: (code: string, constraint: string) => DecodeResult<Err>): Promise<ClientResult<Out, Err | ClientError>> => {
+const headerOf = (response: Response, name: string): HeaderValue => {
+	const raw = response.headers.get(name);
+	return raw === null ? headerAbsent : headerValue(raw);
+};
+const sendRoute = <Req, Out, Err, Status extends SuccessStatus>(transport: ClientTransport, codec: RouteCodec<Req, Out, Status>, input: Req, requestHeaders: RequestHeaders, decodeExpected: (code: string, constraint: string) => DecodeResult<Err>): Promise<ClientResult<Out, Err | ClientError, Status>> => {
 	const url = joinUrl(transport.baseUrl, codec.buildPath(input));
 	const body = codec.encodeBody(input);
-	const headers = buildHeaders(transport.headers(), requestHeaders, body.tag === "Body");
+	const headers = buildHeaders(transport.headers(), codec.encodeHeaders(input), requestHeaders, body.tag === "Body");
 	const init: RequestInit = body.tag === "Body" ? { method: codec.method, headers, body: body.text } : { method: codec.method, headers };
-	return transport.fetch(url, init).then((response): Promise<ClientResult<Out, Err | ClientError>> => {
+	return transport.fetch(url, init).then((response): Promise<ClientResult<Out, Err | ClientError, Status>> => {
 		const etag = etagOf(response);
-		if (response.status === 304) return Promise.resolve({ tag: "NotModified", etag });
-		return response.text().then((bodyText): ClientResult<Out, Err | ClientError> => {
-			if (response.status >= 200 && response.status < 300) {
-				const payload = response.status === 204 && bodyText === "" ? "{}" : bodyText;
-				const decoded = codec.decodeOutputText(payload);
-				if (decoded.tag === "Decoded") return { tag: "Ok", status: response.status, data: decoded.value, etag };
+		const cacheControl = headerOf(response, "cache-control");
+		if (response.status === 304) return Promise.resolve({ tag: "NotModified", etag, cacheControl });
+		if (response.status === codec.status && codec.status === 204) {
+			const decoded = codec.decodeOutputText("");
+			if (decoded.tag === "Decoded") return Promise.resolve({ tag: "Ok", status: codec.status, data: decoded.value, etag, cacheControl });
+			return Promise.resolve({ tag: "Refused", status: response.status, error: { tag: "Unexpected", detail: decoded.detail, body: "" } });
+		}
+		return response.text().then((bodyText): ClientResult<Out, Err | ClientError, Status> => {
+			if (response.status === codec.status) {
+				const decoded = codec.decodeOutputText(bodyText);
+				if (decoded.tag === "Decoded") return { tag: "Ok", status: codec.status, data: decoded.value, etag, cacheControl };
 				return { tag: "Refused", status: response.status, error: { tag: "Unexpected", detail: decoded.detail, body: bodyText } };
 			}
 			const allow = response.headers.get("allow");
@@ -896,32 +985,38 @@ export const routes = [
 		program: "owned_reader_app_reader_pageOwnerIdentifierAsc",
 		role: "owned_reader_app_reader",
 		kind: "Page",
-		status: 200
+		status: 200,
+		bodyMode: "json",
+		cache: { kind: "noStore" },
+		ifMatch: { kind: "none" }
 	}
 ] as const;
 
 const decode$owned_reader_app_reader_pageOwnerIdentifierAsc = (j: Json): DecodeResult<owned_reader_app_reader_pageOwnerIdentifierAsc$Output> => wire.decPage<owned_reader_app_reader_pageOwnerIdentifierAsc$Row>(j, (r): DecodeResult<owned_reader_app_reader_pageOwnerIdentifierAsc$Row> => wire.decObject<owned_reader_app_reader_pageOwnerIdentifierAsc$Row>(r, ["identifier", "updatedAt"], (o0): DecodeResult<owned_reader_app_reader_pageOwnerIdentifierAsc$Row> => { const f1_0 = wire.decText(wire.member(o0, "identifier")); if (f1_0.tag === "Malformed") return f1_0; const f1_1 = wire.decInt8(wire.member(o0, "updatedAt")); if (f1_1.tag === "Malformed") return f1_1; return wire.ok({ identifier: f1_0.value, updatedAt: f1_1.value }); }));
 
 export interface ClientRouteCodecs {
-	readonly owned_reader_app_reader_pageOwnerIdentifierAsc: RouteCodec<owned_reader_app_reader_pageOwnerIdentifierAsc$Request, owned_reader_app_reader_pageOwnerIdentifierAsc$Output>;
+	readonly owned_reader_app_reader_pageOwnerIdentifierAsc: RouteCodec<owned_reader_app_reader_pageOwnerIdentifierAsc$Request, owned_reader_app_reader_pageOwnerIdentifierAsc$Output, 200>;
 }
 
 export const routeCodecs: ClientRouteCodecs = Object.freeze({
 	owned_reader_app_reader_pageOwnerIdentifierAsc: Object.freeze({
 		method: "POST",
+		status: 200,
+		bodyMode: "json",
 		pathTemplate: "/owned_reader_app/reader/pageOwnerIdentifierAsc",
 		buildPath: (_input: owned_reader_app_reader_pageOwnerIdentifierAsc$Request): string => "/owned_reader_app/reader/pageOwnerIdentifierAsc",
 		encodeBody: (input: owned_reader_app_reader_pageOwnerIdentifierAsc$Request): EncodedBody => wire.body(wire.encPageRequest(wire.jsonObject([["kind", wire.encBigInt(input.input.kind)], ["owner", input.input.owner], ["ownerDigest", wire.bytesToBase64(input.input.ownerDigest)]]), input.size, input.from)),
+		encodeHeaders: (_input: owned_reader_app_reader_pageOwnerIdentifierAsc$Request): ReadonlyArray<HeaderEntry> => wire.noRouteHeaders,
 		decodeOutputText: (text: string): DecodeResult<owned_reader_app_reader_pageOwnerIdentifierAsc$Output> => wire.decodeText(text, decode$owned_reader_app_reader_pageOwnerIdentifierAsc),
 		decodeOutputJson: decode$owned_reader_app_reader_pageOwnerIdentifierAsc
 	})
 });
 
 export interface Client {
-	readonly owned_reader_app_reader_pageOwnerIdentifierAsc: (input: owned_reader_app_reader_pageOwnerIdentifierAsc$Request, headers: RequestHeaders) => Promise<ClientResult<owned_reader_app_reader_pageOwnerIdentifierAsc$Output, owned_reader_app_reader_pageOwnerIdentifierAsc$Error>>;
+	readonly owned_reader_app_reader_pageOwnerIdentifierAsc: (input: owned_reader_app_reader_pageOwnerIdentifierAsc$Request, headers: RequestHeaders) => Promise<ClientResult<owned_reader_app_reader_pageOwnerIdentifierAsc$Output, owned_reader_app_reader_pageOwnerIdentifierAsc$Error, 200>>;
 }
 
 export const createClient = (transport: ClientTransport): Client =>
 	Object.freeze({
-		owned_reader_app_reader_pageOwnerIdentifierAsc: (input: owned_reader_app_reader_pageOwnerIdentifierAsc$Request, headers: RequestHeaders): Promise<ClientResult<owned_reader_app_reader_pageOwnerIdentifierAsc$Output, owned_reader_app_reader_pageOwnerIdentifierAsc$Error>> => sendRoute(transport, routeCodecs.owned_reader_app_reader_pageOwnerIdentifierAsc, input, headers, wire.noExpected)
+		owned_reader_app_reader_pageOwnerIdentifierAsc: (input: owned_reader_app_reader_pageOwnerIdentifierAsc$Request, headers: RequestHeaders): Promise<ClientResult<owned_reader_app_reader_pageOwnerIdentifierAsc$Output, owned_reader_app_reader_pageOwnerIdentifierAsc$Error, 200>> => sendRoute(transport, routeCodecs.owned_reader_app_reader_pageOwnerIdentifierAsc, input, headers, wire.noExpected)
 	});
