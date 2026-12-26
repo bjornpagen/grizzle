@@ -3233,11 +3233,11 @@ fuseSides : Rel {r} renv c l -> Rel {r} (l :: renv) c lh -> Rel {r} (l :: renv) 
 -- head) has the projection set under the tests, each test reading the head's columns its binding-row columns are
 -- projected plainly to. Missing where none holds (both sides read it, or a side that reads it has no region to fuse into).
 fuseInto : Rel {r} renv c l -> Rel {r} (l :: renv) c h -> Lookup (Rel {r} renv c h)
-fuseInto (DJoin DSemi left right SemiOut _) body@(Join h (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) [] p _ _) =
+fuseInto (DJoin DSemi left right SemiOut _) body@(Join h (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) [] p BagHead _) =
   case (fuseInto left body, strengthenRel (Narrow (plainFrom h p) (Thinned ThinId)) right) of
     (Found l', StrongRel right') => Found (mkDJoin DSemi l' right' SemiOut)
     _ => Missing
-fuseInto (DJoin DAnti left right AntiOut _) body@(Join h (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) [] p _ _) =
+fuseInto (DJoin DAnti left right AntiOut _) body@(Join h (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) [] p BagHead _) =
   case (fuseInto left body, strengthenRel (Narrow (plainFrom h p) (Thinned ThinId)) right) of
     (Found l', StrongRel right') => Found (mkDJoin DAnti l' right' AntiOut)
     _ => Missing
@@ -3632,7 +3632,7 @@ mutual
     _ => Missing
 
 arrivalLetsOf : Rel {r} [] [] h -> Lookup (List (ArrivalLets {r} h))
-arrivalLetsOf t = peelArrivals [] id (fuseLets t)
+arrivalLetsOf t = peelArrivals [] id (fuseLets (asBag t))
 
 ||| The rows an insert makes arrive in a derived relation `q` (heading `h`): each term of its definition's arrivals
 ||| (Logical.Definitions.arrivalsThrough, one per positive read of the inserted relation, a union's arm by arm), fused
@@ -3876,7 +3876,7 @@ mutual
     _ => Missing
 
 arrivalSidesOf : (h : Heading r) -> Rel {r} [] [] h -> Lookup (List (ArrivalSide {r} h))
-arrivalSidesOf h t = peelPairSides [] id h (asBag (fuseLets t))
+arrivalSidesOf h t = peelPairSides [] id h (asBag (fuseLets (asBag t)))
 
 ||| A definition arm peeled on top of an arrival side's outer lets `renvA`: any unfused outer lets of the arm (e.g. a
 ||| `GroupBy` CTE) stack inside `renvA` with `liftA` lifting `renvA` into the combined `renvAB`.
@@ -3915,7 +3915,7 @@ mutual
     _ => Missing
 
 armSidesOn : (a : ArrivalSide {r} h) -> (h : Heading r) -> Rel {r} [] [] h -> Lookup (List (ArmOnArrival {r} a.renv h))
-armSidesOn a h b = peelArmOn a.renv ThinId a.wrap h (asBag (fuseLets (thinLets (thinFromNil a.renv) b)))
+armSidesOn a h b = peelArmOn a.renv ThinId a.wrap h (asBag (fuseLets (asBag (thinLets (thinFromNil a.renv) b))))
 
 ||| The probe of a derived relation's key (Logical.DerivedCheck) for one arrival side (under `renvA`, lifted by `liftA`
 ||| into `renv`) and one arm of its definition (under `renv`): `let p = (arrivals × arm, the key equal, some other column
@@ -4489,16 +4489,25 @@ dedupSameDelta xh = go []
         else s :: go (s.pins :: seen) ss
       No _ => s :: go seen ss
 
-||| Generalized leaver sources for a derived relation `body` (heading `ph`, paired columns `paired`) when base table `t`
-||| loses or gains rows under antijoins of `body`: `delta` (heading `xh`) holds the write's affected rows of `t`,
-||| `tColToX` maps each column position of `t` available on `delta` (for inserts, identity; for puts/updates, unchanged
-||| columns; for deletes, columns present in `c.input`), and `allowDerived` permits chasing `t` through derived relations
-||| read inside antijoins (true for inserts via `arrivalsThrough`). Handles outer helper `Let`s not reading `t`, nested
-||| `Let`/`DJoin DAnti`/`DJoin DSemi`/`FacetUnion`, and multi-atom `Join`s with transitive equality closure.
-leaverSourcesWith : {0 r : Roster} -> Definitions r -> (ph : Heading r) -> List Nat -> (t : QualName)
-                 -> (xh : Heading r) -> Rel {r} [] [] xh -> (Nat -> Lookup Nat) -> Bool
+||| How a write moves rows of a base relation `t` in the antijoin chain walk: rows leave (`DeleteOp`/`DeleteUnderOp`),
+||| rows change on `mods` (`PutOp`/`UpdateOp`), or rows arrive (`InsertOp`).
+data DeltaDirection
+  = DeltaLeaves
+  | DeltaChanges (List Nat)
+  | DeltaArrives
+
+||| Direction-aware leaver sources for a derived relation `body` (heading `ph`, paired columns `paired`) when base table
+||| `t` moves as `dir` states: `delta` (heading `xh`) holds the write's affected rows of `t`, `tColToX` maps each column
+||| position of `t` available on `delta`, and `allowDerived` permits chasing `t` through derived relations read inside
+||| antijoins (`arrivalsThrough`). Under `DeltaArrives`, a depth-two read of `t` (negative inside an antijoin's right
+||| side) only removes rows from that right side and therefore removes no row from `body` (`Found []`), while a depth-one
+||| read pins leavers and any opaque read (depth >= 3, aggregation, order, recursion) stays `Missing`. Under `DeltaLeaves`
+||| or `DeltaChanges`, any depth-two or opaque read stays `Missing` (never silently `Found []`).
+leaverSourcesBody : {0 r : Roster} -> Definitions r -> (ph : Heading r) -> List Nat -> (t : QualName)
+                 -> (xh : Heading r) -> Rel {r} [] [] xh -> (Nat -> Lookup Nat) -> Bool -> DeltaDirection
+                 -> ((dh : Heading r) -> List Nat -> Rel {r} [] [] dh -> Lookup (List (LeaverSource {r})))
                  -> Rel {r} [] [] ph -> Lookup (List (LeaverSource {r}))
-leaverSourcesWith d ph paired t xh delta tColToX allowDerived body =
+leaverSourcesBody d ph paired t xh delta tColToX allowDerived dir recurse body =
   mapLookup (dedupSameDelta xh . concat) (everyFound (arm False) (unionArms body))
   where
     mentionsT : Rel {r} rv cv hd -> Bool
@@ -4513,73 +4522,145 @@ leaverSourcesWith d ph paired t xh delta tColToX allowDerived body =
       if not allowDerived then Missing
       else case lookupMap q d of
         Found def => case decEq def.defHeading dh of
-          Yes Refl => Found (arrivalsThrough d t xh delta def.defBody)
+          Yes Refl => case arrivalsThrough d t xh delta def.defBody of
+            [] => Missing
+            ds@(_ :: _) => Found ds
           No _ => Missing
-        Missing => Found []
+        Missing => Missing
 
     -- extract LeaverSources from an antijoin's right side correlated by binding row `b` (at depth `bDepth` in `cenv`).
     mutual
       tested : {0 rv, cv : List (Heading r)} -> Nat -> List (Nat, BindingCell r) -> Rel {r} rv cv rh
             -> Lookup (List (LeaverSource {r}))
       tested bDepth cells right =
-        let rr = readsOf d right in
-        if not (any (\(q, _) => q == t) rr) then Found []
-        else if all (\(q, how) => orB (q /= t) (how == ReadsNegatively)) rr then Found []
-        else if any (\(q, how) => andB (q == t) (how == ReadsOpaquely)) rr then Missing
-        else case right of
-          Join _ atoms sel _ _ _ =>
-            let eqs = filterMapLookup columnEquality (concatMap conjuncts sel)
-                bRow = atomsCount atoms + bDepth
-                atomSources : (Nat, ProbeAtomKind) -> Lookup (List (LeaverSource {r}))
-                atomSources (rw, KindTable q) =
-                  if q /= t then Found []
-                  else
-                    let pins = filterMapLookup (\(c, cell) => case cell of
+        let rr = readsOf d right
+            hasPos = any (\(q, how) => andB (q == t) (how == ReadsPositively)) rr
+            hasNeg = any (\(q, how) => andB (q == t) (how == ReadsNegatively)) rr
+            hasOpq = any (\(q, how) => andB (q == t) (how == ReadsOpaquely)) rr
+        in if not (orB hasPos (orB hasNeg hasOpq)) then Found []
+           else if hasOpq then Missing
+           else case dir of
+             DeltaLeaves =>
+               if hasNeg then Missing else Found []
+             DeltaChanges _ =>
+               if hasNeg then Missing else testedBody bDepth cells right
+             DeltaArrives =>
+               if not hasPos then Found [] else testedBody bDepth cells right
+
+      testedBody : {0 rv, cv : List (Heading r)} -> Nat -> List (Nat, BindingCell r) -> Rel {r} rv cv rh
+                -> Lookup (List (LeaverSource {r}))
+      testedBody bDepth cells right = case right of
+        Join _ atoms sel _ _ _ =>
+          let eqs = filterMapLookup columnEquality (concatMap conjuncts sel)
+              bRow = atomsCount atoms + bDepth
+              atomSources : (Nat, ProbeAtomKind) -> Lookup (List (LeaverSource {r}))
+              atomSources (rw, KindTable q) =
+                if q /= t then Found []
+                else
+                  let pins = filterMapLookup (\(c, cell) => case cell of
+                                 OfLiteral tl lit => Found (c, PinLiteral tl lit)
+                                 OfBinding j =>
+                                   firstFound (\(r', tc) => if r' == rw then mapLookup (\xc => (c, PinColumn xc)) (tColToX tc) else Missing)
+                                              (equalClass eqs (bRow, j))) cells
+                  in case pins of
+                       [] => Missing
+                       (_ :: _) => Found [MkLeaverSource xh delta pins]
+              atomSources (rw, KindDerived q) =
+                let qr = sideReadsOf d q in
+                if not (any (\(q', _) => q' == t) qr) then Found []
+                else if any (\(q', how) => andB (q' == t) (how == ReadsOpaquely)) qr then Missing
+                else if all (\(q', how) => orB (q' /= t) (how == ReadsNegatively)) qr then
+                  (case dir of { DeltaArrives => Found []; _ => Missing })
+                else case lookupMap q d of
+                  Found def =>
+                    let dh = def.defHeading
+                        pins = filterMapLookup (\(c, cell) => case cell of
                                    OfLiteral tl lit => Found (c, PinLiteral tl lit)
                                    OfBinding j =>
-                                     firstFound (\(r', tc) => if r' == rw then mapLookup (\xc => (c, PinColumn xc)) (tColToX tc) else Missing)
+                                     firstFound (\(r', dc) => if r' == rw then Found (c, PinColumn dc) else Missing)
                                                 (equalClass eqs (bRow, j))) cells
-                    in Found [MkLeaverSource xh delta pins]
-                atomSources (rw, KindDerived q) =
-                  let qr = sideReadsOf d q in
-                  if not (any (\(q', _) => q' == t) qr) then Found []
-                  else if all (\(q', how) => orB (q' /= t) (how == ReadsNegatively)) qr then Found []
-                  else if any (\(q', how) => andB (q' == t) (how == ReadsOpaquely)) qr then Missing
-                  else case lookupMap q d of
-                    Found def =>
-                      let dh = def.defHeading
-                          pins = filterMapLookup (\(c, cell) => case cell of
-                                     OfLiteral tl lit => Found (c, PinLiteral tl lit)
-                                     OfBinding j =>
-                                       firstFound (\(r', dc) => if r' == rw then Found (c, PinColumn dc) else Missing)
-                                                  (equalClass eqs (bRow, j))) cells
-                      in mapLookup (map (\dx => MkLeaverSource dh dx pins)) (arrivalsAt q dh)
-                    Missing => Missing
-                atomSources (_, KindLet _) = Found []
-                atomSources (_, KindOther) = Found []
-            in mapLookup concat (everyFound atomSources (atomsIndexed atoms))
-          FacetUnion a b' rest _ =>
-            case (tested bDepth cells a, tested bDepth cells b', testedAll bDepth cells rest) of
-              (Found as, Found bs, Found rs) => Found (as ++ bs ++ rs)
-              _ => Missing
-          Let bound body' _ =>
-            if not (mentionsT bound) then tested bDepth cells body'
-            else case body' of
-              Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _ => tested bDepth cells bound
-              _ => Missing
-          DJoin DAnti l rg AntiOut _ =>
-            if onlyPositively (readsOf d rg) then tested bDepth cells l else Missing
-          DJoin DSemi l rg SemiOut _ =>
-            case (tested bDepth cells l, tested (S bDepth) cells rg) of
-              (Found ls, Found rs) => Found (ls ++ rs)
-              _ => Missing
-          _ => Missing
+                    in case pins of
+                         [] => Missing
+                         (_ :: _) => mapLookup (map (\dx => MkLeaverSource dh dx pins)) (arrivalsAt q dh)
+                  Missing => Missing
+              atomSources (_, KindLet _) = Found []
+              atomSources (_, KindOther) = Found []
+          in mapLookup concat (everyFound atomSources (atomsIndexed atoms))
+        FacetUnion a b' rest _ =>
+          case (tested bDepth cells a, tested bDepth cells b', testedAll bDepth cells rest) of
+            (Found as, Found bs, Found rs) => Found (as ++ bs ++ rs)
+            _ => Missing
+        Let bound body' _ =>
+          if not (mentionsT bound) then tested bDepth cells body'
+          else case body' of
+            Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _ => tested bDepth cells bound
+            _ => Missing
+        DJoin DAnti l rg AntiOut _ =>
+          let rgSafe = case dir of
+                DeltaArrives => onlyPositively (readsOf d rg)
+                _ => not (mentionsT rg)
+          in if rgSafe then tested bDepth cells l else Missing
+        DJoin DSemi l rg SemiOut _ =>
+          case (tested bDepth cells l, tested (S bDepth) cells rg) of
+            (Found ls, Found rs) => Found (ls ++ rs)
+            _ => Missing
+        _ => Missing
 
       testedAll : {0 rv, cv : List (Heading r)} -> Nat -> List (Nat, BindingCell r) -> List (Rel {r} rv cv rh)
                -> Lookup (List (LeaverSource {r}))
       testedAll _ _ [] = Found []
       testedAll bDepth cells (x :: xs) = case (tested bDepth cells x, testedAll bDepth cells xs) of
         (Found y, Found ys) => Found (y ++ ys)
+        _ => Missing
+
+    -- A chain's base region (or a non-antijoin arm): carries no leavers when it reads `t` only positively, or (under
+    -- `DeltaArrives`) when every derived atom it reads by name has its own leavers accounted for recursively.
+    baseLeavers : {0 rv : List (Heading r)} -> (b : Heading r) -> List (Nat, BindingCell r) -> Rel {r} rv [] b
+               -> Lookup (List (LeaverSource {r}))
+    baseLeavers b cells base =
+      if onlyPositively (readsOf d base) then Found []
+      else case (dir, base) of
+        (DeltaArrives, Join _ atoms sel pBase _ _) =>
+          let eqs = filterMapLookup columnEquality (concatMap conjuncts sel)
+              lits : List (Nat, LeaverPin r)
+              lits = filterMapLookup (\(c, cell) => case cell of
+                       OfLiteral tl lit => Found (c, PinLiteral tl lit)
+                       OfBinding j => case lookupColAt b j of
+                         ColFound _ (MkColIx pos _ prf) => case projAt pBase pos prf of
+                           ELit tl lit => Found (c, PinLiteral tl lit)
+                           _ => Missing
+                         ColMissing => Missing) cells
+              forAtom : (Nat, ProbeAtomKind) -> Lookup (List (LeaverSource {r}))
+              forAtom (rw, KindDerived q') =
+                if onlyPositively (sideReadsOf d q') then Found []
+                else case lookupMap q' d of
+                  Missing => Missing
+                  Found def =>
+                    let parentToQ : List (Nat, Nat)
+                        parentToQ = concatMap (\(c, cell) => case cell of
+                                      OfLiteral _ _ => []
+                                      OfBinding j => case lookupColAt b j of
+                                        ColFound _ (MkColIx pos _ prf) => case plainCols (projAt pBase pos prf) of
+                                          [rc] => filterMapLookup (\(r', qc) => if r' == rw then Found (c, qc) else Missing) (equalClass eqs rc)
+                                          _ => []
+                                        ColMissing => []) cells
+                    in case recurse def.defHeading (nub (map snd parentToQ)) def.defBody of
+                         Missing => Missing
+                         Found [] => Found []
+                         Found srcs@(_ :: _) =>
+                           everyFound (\src =>
+                             let renamed = concatMap (\(c, qc) =>
+                                             case findFirst (\(qc', _) => qc' == qc) src.pins of
+                                               Found (_, pin) => [(c, pin)]
+                                               Missing => []) parentToQ
+                                 allPins = renamed ++ lits
+                             in case allPins of
+                                  [] => Missing
+                                  (_ :: _) => Found (MkLeaverSource src.xh src.delta allPins)) srcs
+              forAtom (_, KindTable _) = Found []
+              forAtom (_, KindLet _) = Found []
+              forAtom (_, KindOther) = Found []
+          in mapLookup concat (everyFound forAtom (atomsIndexed atoms))
         _ => Missing
 
     -- an arm's antijoins down to its base, over the binding row `b`, each right side's sources
@@ -4590,7 +4671,7 @@ leaverSourcesWith d ph paired t xh delta tColToX allowDerived body =
       _ => Missing
     chain b cells (DJoin DSemi left right SemiOut _) =
       if onlyPositively (readsOf d right) then chain b cells left else Missing
-    chain _ _ base = if onlyPositively (readsOf d base) then Found [] else Missing
+    chain b cells base = baseLeavers b cells base
 
     -- a paired column as the parent's own row states it: its literal where the chain's base projects one, else itself
     ownCell : {0 rv : List (Heading r)} -> Rel {r} rv [] ph -> Nat -> (Nat, BindingCell r)
@@ -4613,20 +4694,33 @@ leaverSourcesWith d ph paired t xh delta tColToX allowDerived body =
 
     arm : {0 rv : List (Heading r)} -> Bool -> Rel {r} rv [] ph -> Lookup (List (LeaverSource {r}))
     arm _ a@(DJoin DAnti _ _ AntiOut _) = chain ph (map (ownCell a) paired) a
+    arm _ a@(DJoin DSemi _ _ SemiOut _) = chain ph (map (ownCell a) paired) a
     arm _ a@(Let bound body _) = case body of
       Join _ (AtomsSnoc AtomsNil (AtomLet b (MkLetIx Z Refl))) _ p _ _ =>
-        case filterMapLookup (ruleCell b p) paired of
-          cells@(_ :: _) => chain b cells bound
-          [] => if onlyPositively (readsOf d a) then Found [] else Missing
+        chain b (filterMapLookup (ruleCell b p) paired) bound
       _ => if not (mentionsT bound) then arm True body
            else if onlyPositively (readsOf d a) then Found [] else Missing
-    arm _ a = if onlyPositively (readsOf d a) then Found [] else Missing
+    arm _ a = baseLeavers ph (map (ownCell a) paired) a
+
+leaverSourcesFuel : {0 r : Roster} -> Nat -> Definitions r -> (ph : Heading r) -> List Nat -> (t : QualName)
+                 -> (xh : Heading r) -> Rel {r} [] [] xh -> (Nat -> Lookup Nat) -> Bool -> DeltaDirection
+                 -> Rel {r} [] [] ph -> Lookup (List (LeaverSource {r}))
+leaverSourcesFuel Z d ph paired t xh delta tColToX allowDerived dir body =
+  leaverSourcesBody d ph paired t xh delta tColToX allowDerived dir (\_, _, _ => Missing) body
+leaverSourcesFuel (S k) d ph paired t xh delta tColToX allowDerived dir body =
+  leaverSourcesBody d ph paired t xh delta tColToX allowDerived dir
+    (\dh, ps, bd => leaverSourcesFuel k d dh ps t xh delta tColToX allowDerived dir bd) body
+
+leaverSourcesWith : {0 r : Roster} -> Definitions r -> (ph : Heading r) -> List Nat -> (t : QualName)
+                 -> (xh : Heading r) -> Rel {r} [] [] xh -> (Nat -> Lookup Nat) -> Bool -> DeltaDirection
+                 -> Rel {r} [] [] ph -> Lookup (List (LeaverSource {r}))
+leaverSourcesWith d = leaverSourcesFuel (S (mapSize d)) d
 
 ||| The sources of the rows a derived parent (heading `ph`, definition `body`) loses when an insert's rows arrive in `t`,
 ||| arm by arm (each arm of its union).
 leaverSources : {0 r : Roster} -> Definitions r -> (ph : Heading r) -> List Nat -> (t : QualName) -> (ht : Heading r) -> Rel {r} [] [] ht
              -> Rel {r} [] [] ph -> Lookup (List (LeaverSource {r}))
-leaverSources d ph paired t ht delta body = leaverSourcesWith d ph paired t ht delta Found True body
+leaverSources d ph paired t ht delta body = leaverSourcesWith d ph paired t ht delta Found True DeltaArrives body
 
 ||| What a pin binds in a child arm: an output column of the region it reaches, or a literal the arm's rule projects
 ||| where the pinned column stands (the pin's value must be that literal).
@@ -5483,57 +5577,113 @@ positiveLeaverSources d ph paired t xh delta tColToX body = mapLookup (dedupSame
           _ => if not (mentionsT bound) then arm True body' else Missing
         _ => fromBase ph (map (\c => (c, OfBinding c)) paired) a
 
--- For one arm `arm` of a derived relation (heading `qh`) reading base table `t` negatively under antijoins, produce
--- closed terms of `qh` pinned to `delta` (heading `xh`, with `tColToX` mapping unchanged/available columns of `t` onto
--- `xh`) for every antijoin that can unblock rows of `arm`. When `mods` is `Just ms` (`PutOp`/`UpdateOp`), an antijoin
--- reading no column of `t` in `ms` provably unblocks 0 rows and emits `[]`; an antijoin that DOES read a modified
--- column (or a `DeleteOp`/`DeleteUnderOp` where `mods = Nothing`) must pin at least one column of the arm's binding row
--- via `tColToX`, else returns `Missing` (fail-closed).
+-- For one arm `arm` of a derived relation (heading `qh`) reading base table `t` under one or two nested antijoins,
+-- produce closed terms of `qh` pinned to each source's delta (`delta` at `xh`, with `tColToX` mapping available columns
+-- of `t` onto `xh`, or a derived relation's arrivals when `allowDerived`) for every antijoin that can unblock rows of
+-- `arm` under direction `dir`:
+-- - `DeltaLeaves` (`DeleteOp`/`DeleteUnderOp`): depth-one reads of `t` unblock `arm`; depth-two reads gain rows only
+--   and unblock nothing (`Found []`).
+-- - `DeltaChanges ms` (`PutOp`/`UpdateOp`): depth-one reads of `t` reading a column in `ms` unblock `arm`; depth-two
+--   reads stay refused (`Missing`).
+-- - `DeltaArrives` (`InsertOp`): depth-two reads of `t` (both named derived relations via `leaverSourcesWith` and
+--   inline `DJoin DAnti` chains) lose rows from the outer antijoin's right side and therefore unblock `arm`, pinned on
+--   every column the antijoin chain equates end to end; depth-one reads gain rows only and unblock nothing (`Found []`).
+-- Any opaque read of `t` not accounted for (depth >= 3, aggregation, order, recursion, unpinned chain) returns `Missing`.
 --
 -- An arm reading a derived relation by name means that relation's definition there, so the rows the arm gains are the
 -- rows its own antijoins unblock and, for each derived relation its head region reads, the rows that relation gains
--- (each arm of its definition, the same way) arriving at that read (Logical.Definitions.arrivalsAt): a law stated as
--- an atom of `Item ▷ Mark` gains, at a delete of `Mark`, the rows the law written out over `Item` and `Mark` gains.
+-- (each arm of its definition, the same way) arriving at that read (Logical.Definitions.arrivalsAt).
 unblockArmTerms : {0 r : Roster} -> Definitions r -> (qh : Heading r) -> (t : QualName) -> (xh : Heading r)
-               -> Rel {r} [] [] xh -> (Nat -> Lookup Nat) -> Maybe (List Nat) -> Rel {r} [] [] qh
+               -> Rel {r} [] [] xh -> (Nat -> Lookup Nat) -> DeltaDirection -> Rel {r} [] [] qh
                -> Lookup (List (Rel {r} [] [] qh))
-unblockArmTerms d qh t xh delta tColToX mods arm0 = unblock (S (mapSize d)) qh arm0
+unblockArmTerms d qh t xh delta tColToX dir arm0 = unblock (S (mapSize d)) qh arm0
   where
-    dedupPins : List (List (Nat, LeaverPin r)) -> List (List (Nat, LeaverPin r))
-    dedupPins = go []
+    isPinColumn : (Nat, LeaverPin r) -> Bool
+    isPinColumn (_, PinColumn _) = True
+    isPinColumn _ = False
+
+    dedupSources : List (Bool, LeaverSource {r}) -> List (LeaverSource {r})
+    dedupSources = go []
       where
-        go : List (List (Nat, LeaverPin r)) -> List (List (Nat, LeaverPin r)) -> List (List (Nat, LeaverPin r))
+        go : List (List (Nat, LeaverPin r)) -> List (Bool, LeaverSource {r}) -> List (LeaverSource {r})
         go _ [] = []
-        go seen (ps :: rest) =
-          if any (samePinList ps) seen then go seen rest
-          else ps :: go (ps :: seen) rest
+        go seen ((True, s) :: rest) =
+          if any (samePinList s.pins) seen then go seen rest
+          else s :: go (s.pins :: seen) rest
+        go seen ((False, s) :: rest) = s :: go seen rest
+
     mentionsT : Rel {r} rv cv hd -> Bool
     mentionsT term = any (\(q', _) => q' == t) (readsOf d term)
 
     onlyPositively : List (QualName, ReadHow) -> Bool
     onlyPositively = all (\(q', how) => orB (q' /= t) (how == ReadsPositively))
 
+    -- Every derived atom of a head `Join` must appear in `d` at its declared heading so `derivedReadsPositively`
+    -- carries it to `through` without skipping any read of `t`.
+    headAtomsCarried : Atoms {r} rv cv out -> Bool
+    headAtomsCarried AtomsNil = True
+    headAtomsCarried (AtomsSnoc rest (AtomDerived (MkDerivedRef q' dh _))) =
+      andB (headAtomsCarried rest) (case lookupMap q' d of
+        Found def => case decEq def.defHeading dh of { Yes _ => True; No _ => False }
+        Missing => False)
+    headAtomsCarried (AtomsSnoc rest _) = headAtomsCarried rest
+    headAtomsCarried (AtomsBuiltin rest _ _) = headAtomsCarried rest
+
     -- Whether every row a chain's head gains is carried to it (`unblock`): a region of atoms gains rows only as a
-    -- derived relation it reads by name does, whose definition reads `t` negatively and nowhere opaquely; any other
-    -- head must read `t` only positively, and so gain none.
+    -- derived relation it reads by name does (recursively verified by `through`, which returns `Missing` for any
+    -- unstated read of `t`); any other head must read `t` only positively, and so gain none here.
     headCarried : Rel {r} rv cv hd -> Bool
-    headCarried base@(Join _ _ _ _ _ _) = not (any (\(q', how) => andB (q' == t) (how == ReadsOpaquely)) (readsOf d base))
+    headCarried (Join _ atoms _ _ _ _) = headAtomsCarried atoms
     headCarried base = onlyPositively (readsOf d base)
 
-    -- Collect non-empty pin lists on binding row `b` (at depth `bDepth` in `cenv`) from an antijoin's right side.
+    -- Pairs `(j, lCol)` where outer binding row `b`'s column `j` (at `bDepth` in `l`'s correlation env) is equated
+    -- to output column `lCol` of `l` (heading `lh`), through `l`'s projection and selection equalities.
+    leftEquatesToB : {0 rv, cv : List (Heading r)} -> (b : Heading r) -> Nat -> (lh : Heading r) -> Rel {r} rv cv lh -> List (Nat, Nat)
+    leftEquatesToB b bDepth lh (Join _ lAtoms lSel lProj _ _) =
+      let lEqs = filterMapLookup columnEquality (concatMap conjuncts lSel)
+          bRowL = atomsCount lAtoms + bDepth
+      in concatMap (\lCol => case lookupColAt lh lCol of
+           ColFound _ (MkColIx pos _ prf) => case plainCols (projAt lProj pos prf) of
+             [cell] => filterMapLookup (\(r', j) => if r' == bRowL then Found (j, lCol) else Missing) (equalClass lEqs cell)
+             _ => []
+           ColMissing => []) (positionsOf lh)
+    leftEquatesToB b bDepth lh (DJoin DAnti l' _ AntiOut _) = leftEquatesToB b bDepth lh l'
+    leftEquatesToB b bDepth lh (DJoin DSemi l' _ SemiOut _) = leftEquatesToB b bDepth lh l'
+    leftEquatesToB b bDepth lh (Let bound (Join _ (AtomsSnoc AtomsNil (AtomLet lb (MkLetIx Z Refl))) lSel lProj _ _) _) =
+      let lEqs = filterMapLookup columnEquality (concatMap conjuncts lSel)
+          bRowL = 1 + bDepth
+          boundPairs = leftEquatesToB b bDepth lb bound
+      in concatMap (\lCol => case lookupColAt lh lCol of
+           ColFound _ (MkColIx pos _ prf) => case plainCols (projAt lProj pos prf) of
+             [cell] =>
+               let cls = equalClass lEqs cell
+                   direct = filterMapLookup (\(r', j) => if r' == bRowL then Found (j, lCol) else Missing) cls
+                   viaBound = concatMap (\(r', lbCol) =>
+                                if r' == 0
+                                  then map (\(j, _) => (j, lCol)) (filter (\(_, lc) => lc == lbCol) boundPairs)
+                                  else []) cls
+               in nub (direct ++ viaBound)
+             _ => []
+           ColMissing => []) (positionsOf lh)
+    leftEquatesToB b bDepth lh (Let _ body' _) = leftEquatesToB b bDepth lh body'
+    leftEquatesToB _ _ _ _ = []
+
+    -- Collect non-empty pin sources on binding row `b` (at depth `bDepth` in `cenv`) from an antijoin's right side
+    -- losing rows when `t` leaves or changes (`DeltaLeaves` / `DeltaChanges`).
     mutual
       rightPins : {0 rv, cv : List (Heading r)} -> (b : Heading r) -> Nat -> Rel {r} rv cv rh
-               -> Lookup (List (List (Nat, LeaverPin r)))
+               -> Lookup (List (Bool, LeaverSource {r}))
       rightPins b bDepth right =
         let rr = readsOf d right in
         if not (any (\(q', _) => q' == t) rr) then Found []
-        else if all (\(q', how) => orB (q' /= t) (how == ReadsNegatively)) rr then Found []
         else if any (\(q', how) => andB (q' == t) (how == ReadsOpaquely)) rr then Missing
+        else if all (\(q', how) => orB (q' /= t) (how == ReadsNegatively)) rr then
+          (case dir of { DeltaLeaves => Found []; _ => Missing })
         else case right of
           Join _ atoms sel _ _ _ =>
             let eqs = filterMapLookup columnEquality (concatMap conjuncts sel)
                 bRow = atomsCount atoms + bDepth
-                atomPins : (Nat, ProbeAtomKind) -> Lookup (List (List (Nat, LeaverPin r)))
+                atomPins : (Nat, ProbeAtomKind) -> Lookup (List (Bool, LeaverSource {r}))
                 atomPins (rw, KindTable q') =
                   if q' /= t then Found []
                   else
@@ -5542,7 +5692,7 @@ unblockArmTerms d qh t xh delta tColToX mods arm0 = unblock (S (mapSize d)) qh a
                                           (equalClass eqs (bRow, j))) (positionsOf b)
                     in case ps of
                          [] => Missing
-                         (_ :: _) => Found [ps]
+                         (_ :: _) => Found [(True, MkLeaverSource xh delta ps)]
                 atomPins (_, KindDerived q') =
                   if any (\(q'', _) => q'' == t) (sideReadsOf d q') then Missing else Found []
                 atomPins (_, KindLet _) = Found []
@@ -5558,7 +5708,10 @@ unblockArmTerms d qh t xh delta tColToX mods arm0 = unblock (S (mapSize d)) qh a
               Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _ => rightPins b bDepth bound
               _ => Missing
           DJoin DAnti l rg AntiOut _ =>
-            if onlyPositively (readsOf d rg) then rightPins b bDepth l else Missing
+            let rgSafe = case dir of
+                  DeltaLeaves => onlyPositively (readsOf d rg)
+                  _ => not (mentionsT rg)
+            in if rgSafe then rightPins b bDepth l else Missing
           DJoin DSemi l rg SemiOut _ =>
             case (rightPins b bDepth l, rightPins b (S bDepth) rg) of
               (Found ls, Found rs) => Found (ls ++ rs)
@@ -5566,26 +5719,183 @@ unblockArmTerms d qh t xh delta tColToX mods arm0 = unblock (S (mapSize d)) qh a
           _ => Missing
 
       rightPinsAll : {0 rv, cv : List (Heading r)} -> (b : Heading r) -> Nat -> List (Rel {r} rv cv rh)
-                  -> Lookup (List (List (Nat, LeaverPin r)))
+                  -> Lookup (List (Bool, LeaverSource {r}))
       rightPinsAll _ _ [] = Found []
       rightPinsAll b bDepth (x :: xs) = case (rightPins b bDepth x, rightPinsAll b bDepth xs) of
         (Found y, Found ys) => Found (y ++ ys)
         _ => Missing
 
-    -- Walk a `DJoin DAnti` chain over binding row `b` under lets `renv`, collecting pin lists for each antijoin
-    -- that can unblock rows of `b`.
+    -- Collect pin sources on outer binding row `b` from the inner antijoin right side `rg` (reading `t` positively)
+    -- of an inline `DJoin DAnti l rg AntiOut` inside an outer antijoin's right side, when rows arrive in `t`.
+    mutual
+      inlinePosPins : {0 rv, cv : List (Heading r)} -> (b : Heading r) -> Nat -> Nat -> List (Nat, Nat) -> Rel {r} rv cv rgh
+                   -> Lookup (List (Bool, LeaverSource {r}))
+      inlinePosPins b bDepthInRg lDepthInRg bFromL rg =
+        let rr = readsOf d rg in
+        if not (any (\(q', _) => q' == t) rr) then Found []
+        else if any (\(q', how) => andB (q' == t) (how /= ReadsPositively)) rr then Missing
+        else case rg of
+          Join _ atoms sel _ _ _ =>
+            let eqs = filterMapLookup columnEquality (concatMap conjuncts sel)
+                bRow = atomsCount atoms + bDepthInRg
+                lRow = atomsCount atoms + lDepthInRg
+                classForB : Nat -> List (Nat, Nat)
+                classForB j =
+                  let starts = (bRow, j) :: map (\(_, lCol) => (lRow, lCol)) (filter (\(j', _) => j' == j) bFromL) in
+                  nub (concatMap (equalClass eqs) starts)
+                atomSrcs : (Nat, ProbeAtomKind) -> Lookup (List (Bool, LeaverSource {r}))
+                atomSrcs (rw, KindTable q') =
+                  if q' /= t then Found []
+                  else
+                    let ps = filterMapLookup (\j =>
+                               firstFound (\(r', tc) => if r' == rw then mapLookup (\xc => (j, PinColumn xc)) (tColToX tc) else Missing)
+                                          (classForB j)) (positionsOf b)
+                    in case ps of
+                         [] => Missing
+                         (_ :: _) => Found [(True, MkLeaverSource xh delta ps)]
+                atomSrcs (rw, KindDerived q') =
+                  let qr = sideReadsOf d q' in
+                  if not (any (\(q'', _) => q'' == t) qr) then Found []
+                  else if any (\(q'', how) => andB (q'' == t) (how /= ReadsPositively)) qr then Missing
+                  else case lookupMap q' d of
+                    Missing => Missing
+                    Found def =>
+                      let ps = filterMapLookup (\j =>
+                                 firstFound (\(r', dc) => if r' == rw then Found (j, PinColumn dc) else Missing)
+                                            (classForB j)) (positionsOf b)
+                      in case (ps, arrivalsThrough d t xh delta def.defBody) of
+                           (_ :: _, ds@(_ :: _)) => Found (map (\dx => (False, MkLeaverSource def.defHeading dx ps)) ds)
+                           _ => Missing
+                atomSrcs (_, KindLet _) = Found []
+                atomSrcs (_, KindOther) = Found []
+            in mapLookup concat (everyFound atomSrcs (atomsIndexed atoms))
+          FacetUnion a b' rest _ =>
+            case (inlinePosPins b bDepthInRg lDepthInRg bFromL a, inlinePosPins b bDepthInRg lDepthInRg bFromL b', inlinePosPinsAll b bDepthInRg lDepthInRg bFromL rest) of
+              (Found as, Found bs, Found rs) => Found (as ++ bs ++ rs)
+              _ => Missing
+          Let bound body' _ =>
+            if not (mentionsT bound) then inlinePosPins b bDepthInRg lDepthInRg bFromL body'
+            else case body' of
+              Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _ => inlinePosPins b bDepthInRg lDepthInRg bFromL bound
+              _ => Missing
+          DJoin DAnti l2 rg2 AntiOut _ =>
+            if not (mentionsT rg2) then inlinePosPins b bDepthInRg lDepthInRg bFromL l2 else Missing
+          DJoin DSemi l2 rg2 SemiOut _ =>
+            case (inlinePosPins b bDepthInRg lDepthInRg bFromL l2, inlinePosPins b (S bDepthInRg) (S lDepthInRg) bFromL rg2) of
+              (Found ls, Found rs) => Found (ls ++ rs)
+              _ => Missing
+          _ => Missing
+
+      inlinePosPinsAll : {0 rv, cv : List (Heading r)} -> (b : Heading r) -> Nat -> Nat -> List (Nat, Nat) -> List (Rel {r} rv cv rgh)
+                      -> Lookup (List (Bool, LeaverSource {r}))
+      inlinePosPinsAll _ _ _ _ [] = Found []
+      inlinePosPinsAll b bDepthInRg lDepthInRg bFromL (x :: xs) =
+        case (inlinePosPins b bDepthInRg lDepthInRg bFromL x, inlinePosPinsAll b bDepthInRg lDepthInRg bFromL xs) of
+          (Found y, Found ys) => Found (y ++ ys)
+          _ => Missing
+
+    -- Collect pin sources on binding row `b` (at depth `bDepth` in `cenv`) from an antijoin's right side losing rows
+    -- when rows arrive in `t` (`DeltaArrives`, depth-two antijoins: named `KindDerived` or inline `DJoin DAnti`).
+    mutual
+      rightArrivalPins : {0 rv, cv : List (Heading r)} -> (b : Heading r) -> Nat -> Rel {r} rv cv rh
+                      -> Lookup (List (Bool, LeaverSource {r}))
+      rightArrivalPins b bDepth right =
+        let rr = readsOf d right
+            hasNeg = any (\(q', how) => andB (q' == t) (how == ReadsNegatively)) rr
+            hasOpq = any (\(q', how) => andB (q' == t) (how == ReadsOpaquely)) rr
+        in if hasOpq then Missing
+           else if not hasNeg then Found []
+           else case right of
+             Join _ atoms sel _ _ _ =>
+               let eqs = filterMapLookup columnEquality (concatMap conjuncts sel)
+                   bRow = atomsCount atoms + bDepth
+                   atomSrcs : (Nat, ProbeAtomKind) -> Lookup (List (Bool, LeaverSource {r}))
+                   atomSrcs (_, KindTable _) = Found []
+                   atomSrcs (rw, KindDerived q') =
+                     let qr = sideReadsOf d q'
+                         qHasNeg = any (\(q'', how) => andB (q'' == t) (how == ReadsNegatively)) qr
+                         qHasOpq = any (\(q'', how) => andB (q'' == t) (how == ReadsOpaquely)) qr
+                     in if qHasOpq then Missing
+                        else if not qHasNeg then Found []
+                        else case lookupMap q' d of
+                          Missing => Missing
+                          Found def =>
+                            let bToQ : List (Nat, Nat)
+                                bToQ = concatMap (\j =>
+                                         filterMapLookup (\(r', qc) => if r' == rw then Found (j, qc) else Missing)
+                                                         (equalClass eqs (bRow, j))) (positionsOf b)
+                                pairedQ = nub (map snd bToQ)
+                            in case leaverSourcesWith d def.defHeading pairedQ t xh delta tColToX True DeltaArrives def.defBody of
+                                 Missing => Missing
+                                 Found [] => Missing
+                                 Found srcs@(_ :: _) =>
+                                   everyFound (\src =>
+                                     let renamed = concatMap (\j =>
+                                                     case firstFound (\(_, qc) =>
+                                                            case findFirst (\(qc', _) => qc' == qc) src.pins of
+                                                              Found (_, pin) => Found (j, pin)
+                                                              Missing => Missing) (filter (\(j', _) => j' == j) bToQ) of
+                                                       Found p => [p]
+                                                       Missing => []) (positionsOf b)
+                                     in if any isPinColumn renamed
+                                          then Found (False, MkLeaverSource src.xh src.delta renamed)
+                                          else Missing) srcs
+                   atomSrcs (_, KindLet _) = Found []
+                   atomSrcs (_, KindOther) = Found []
+               in mapLookup concat (everyFound atomSrcs (atomsIndexed atoms))
+             FacetUnion a b' rest _ =>
+               case (rightArrivalPins b bDepth a, rightArrivalPins b bDepth b', rightArrivalPinsAll b bDepth rest) of
+                 (Found as, Found bs, Found rs) => Found (as ++ bs ++ rs)
+                 _ => Missing
+             Let bound body' _ =>
+               if not (mentionsT bound) then rightArrivalPins b bDepth body'
+               else case body' of
+                 Join _ (AtomsSnoc AtomsNil (AtomLet _ (MkLetIx Z Refl))) _ _ _ _ => rightArrivalPins b bDepth bound
+                 _ => Missing
+             DJoin DAnti l rg AntiOut _ =>
+               case headingOfRel l of
+                 MkHeadingOf lh =>
+                   let bFromL = leftEquatesToB b bDepth lh l in
+                   case (rightArrivalPins b bDepth l, inlinePosPins b (S bDepth) 0 bFromL rg) of
+                     (Found ls, Found rs) => Found (ls ++ rs)
+                     _ => Missing
+             DJoin DSemi l rg SemiOut _ =>
+               case (rightArrivalPins b bDepth l, rightArrivalPins b (S bDepth) rg) of
+                 (Found ls, Found rs) => Found (ls ++ rs)
+                 _ => Missing
+             _ => Missing
+
+      rightArrivalPinsAll : {0 rv, cv : List (Heading r)} -> (b : Heading r) -> Nat -> List (Rel {r} rv cv rh)
+                         -> Lookup (List (Bool, LeaverSource {r}))
+      rightArrivalPinsAll _ _ [] = Found []
+      rightArrivalPinsAll b bDepth (x :: xs) = case (rightArrivalPins b bDepth x, rightArrivalPinsAll b bDepth xs) of
+        (Found y, Found ys) => Found (y ++ ys)
+        _ => Missing
+
+    -- Walk a `DJoin DAnti` chain over binding row `b` under lets `renv`, collecting pin sources for each antijoin
+    -- that can unblock rows of `b` under `dir`.
     chainPins : {0 rv : List (Heading r)} -> (b : Heading r) -> Rel {r} rv [] b
-             -> Lookup (List (List (Nat, LeaverPin r)))
+             -> Lookup (List (Bool, LeaverSource {r}))
     chainPins b (DJoin DAnti left right AntiOut _) =
       let rr = readsOf d right
-          rightUnblocks : Lookup (List (List (Nat, LeaverPin r)))
+          hasPos = any (\(q', how) => andB (q' == t) (how == ReadsPositively)) rr
+          hasNeg = any (\(q', how) => andB (q' == t) (how == ReadsNegatively)) rr
+          hasOpq = any (\(q', how) => andB (q' == t) (how == ReadsOpaquely)) rr
+          rightUnblocks : Lookup (List (Bool, LeaverSource {r}))
           rightUnblocks =
-            if not (any (\(q', _) => q' == t) rr) then Found []
-            else if all (\(q', how) => orB (q' /= t) (how == ReadsNegatively)) rr then Found []
-            else if any (\(q', how) => andB (q' == t) (how == ReadsOpaquely)) rr then Missing
-            else case mods of
-              Just ms => if not (readsModifiedCol d t ms True right) then Found [] else rightPins b 0 right
-              Nothing => rightPins b 0 right
+            if not (orB hasPos (orB hasNeg hasOpq)) then Found []
+            else if hasOpq then Missing
+            else case dir of
+              DeltaLeaves =>
+                if not hasPos then Found []
+                else rightPins b 0 right
+              DeltaChanges ms =>
+                if hasNeg then Missing
+                else if not (readsModifiedCol d t ms True right) then Found []
+                else rightPins b 0 right
+              DeltaArrives =>
+                if not hasNeg then Found []
+                else rightArrivalPins b 0 right
       in case (chainPins b left, rightUnblocks) of
            (Found ls, Found rs) => Found (ls ++ rs)
            _ => Missing
@@ -5599,21 +5909,29 @@ unblockArmTerms d qh t xh delta tColToX mods arm0 = unblock (S (mapSize d)) qh a
     peel ah renv wrap a@(DJoin DAnti _ _ AntiOut _) =
       case chainPins ah a of
         Missing => Missing
-        Found pinLists =>
-          everyFound (\ps =>
-            let targets = map (\(j, pin) => (AtOutput j, pin)) ps in
-            mapLookup (\pinned => wrap (mkLet (thinLets (thinFromNil renv) delta) pinned))
-                      (pinRelAt xh (MkLetIx 0 Refl) targets (thinLets (Drop ThinId) a))) (dedupPins pinLists)
+        Found srcs =>
+          everyFound (\src =>
+            let targets = map (\(j, pin) => (AtOutput j, pin)) src.pins in
+            mapLookup (\pinned => wrap (mkLet (thinLets (thinFromNil renv) src.delta) pinned))
+                      (pinRelAt src.xh (MkLetIx 0 Refl) targets (thinLets (Drop ThinId) a))) (dedupSources srcs)
+    peel ah renv wrap a@(DJoin DSemi _ _ SemiOut _) =
+      case chainPins ah a of
+        Missing => Missing
+        Found srcs =>
+          everyFound (\src =>
+            let targets = map (\(j, pin) => (AtOutput j, pin)) src.pins in
+            mapLookup (\pinned => wrap (mkLet (thinLets (thinFromNil renv) src.delta) pinned))
+                      (pinRelAt src.xh (MkLetIx 0 Refl) targets (thinLets (Drop ThinId) a))) (dedupSources srcs)
     peel ah renv wrap (Let bound body _) = case body of
       Join _ (AtomsSnoc AtomsNil (AtomLet b (MkLetIx Z Refl))) _ _ _ _ =>
         case chainPins b bound of
           Missing => Missing
-          Found pinLists =>
-            everyFound (\ps =>
-              let targets = map (\(j, pin) => (AtOutput j, pin)) ps in
-              mapLookup (\pinned => wrap (mkLet (thinLets (thinFromNil renv) delta)
+          Found srcs =>
+            everyFound (\src =>
+              let targets = map (\(j, pin) => (AtOutput j, pin)) src.pins in
+              mapLookup (\pinned => wrap (mkLet (thinLets (thinFromNil renv) src.delta)
                                                 (mkLet pinned (thinLets (Keep (Drop ThinId)) body))))
-                        (pinRelAt xh (MkLetIx 0 Refl) targets (thinLets (Drop ThinId) bound))) (dedupPins pinLists)
+                        (pinRelAt src.xh (MkLetIx 0 Refl) targets (thinLets (Drop ThinId) bound))) (dedupSources srcs)
       _ => if not (mentionsT bound)
              then case headingOfRel bound of
                MkHeadingOf l => peel ah (l :: renv) (\x => wrap (mkLet bound x)) body
@@ -5627,7 +5945,7 @@ unblockArmTerms d qh t xh delta tColToX mods arm0 = unblock (S (mapSize d)) qh a
     -- The fuel is one more than the definitions there are: a stratified set reads none of its own through itself.
     unblock : Nat -> (ah : Heading r) -> Rel {r} [] [] ah -> Lookup (List (Rel {r} [] [] ah))
     unblock fuel ah arm =
-      if not (any (\(q', how) => andB (q' == t) (how == ReadsNegatively)) (readsOf d arm))
+      if onlyPositively (readsOf d arm)
         then Found []
         else case fuel of
           Z => Missing
@@ -5707,7 +6025,7 @@ tupleGainsBody pcache deps ls facts w irs paired ref owner qh kh proj rejects re
        else
          let hasOpaqueChanges = any (\(_, ch) => any (\(r', how) => andB (r' == relRefName ch.target) (how == ReadsOpaquely)) reads) activePaired in
          andThen (if hasOpaqueChanges
-                    then mapOutcome flatten (gatherAll (armProbes d qh kh proj rejects) (map (bindDerivedReads d) (unionArms body)))
+                    then mapOutcome flatten (gatherAll (armProbes d qh kh proj rejects) (unionArms body))
                     else Done []) $ \opaqueTerms =>
          andThen (mapOutcome concat (gatherAll (nonOpaqueFor d qh kh proj rejects reads body) activePaired)) $ \nonOpqResults =>
          andThen (mapOutcome concat (gatherAll (ownerGains d qh body reads) activePaired)) $ \postRows =>
@@ -5815,7 +6133,7 @@ tupleGainsBody pcache deps ls facts w irs paired ref owner qh kh proj rejects re
                     tColToX = \tc => if elem tc mods then Missing else Found tc
                     matching = filter (\ir => ir.target == t) irs in
                 andThen (mapOutcome concat $
-                         gatherAll (\ir => case mapLookup concat (everyFound (unblockArmTerms d qh t ir.head ir.arrivals tColToX (Just mods)) (unionArms body)) of
+                         gatherAll (\ir => case mapLookup concat (everyFound (unblockArmTerms d qh t ir.head ir.arrivals tColToX (DeltaChanges mods)) (unionArms body)) of
                                              Found ts => Done ts
                                              Missing => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)) matching) $ \gained =>
                 mapOutcome (\tss => [(True, concat tss)]) (gatherAll (probeOfGained d qh kh proj rejects) gained)
@@ -5824,21 +6142,21 @@ tupleGainsBody pcache deps ls facts w irs paired ref owner qh kh proj rejects re
               [] =>
                 let mods = modifiedPositions ch
                     tColToX = inputColMap ch.targetHeading ch.inputHeading mods in
-                case mapLookup concat (everyFound (unblockArmTerms d qh t ch.inputHeading ch.input tColToX (Just mods)) (unionArms body)) of
+                case mapLookup concat (everyFound (unblockArmTerms d qh t ch.inputHeading ch.input tColToX (DeltaChanges mods)) (unionArms body)) of
                   Missing => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
                   Found gained => mapOutcome (\tss => [(True, concat tss)]) (gatherAll (probeOfGained d qh kh proj rejects) gained)
             DeleteOp => case orig.guards of
               (_ :: _) => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
               [] =>
                 let tColToX = inputColMap ch.targetHeading ch.inputHeading [] in
-                case mapLookup concat (everyFound (unblockArmTerms d qh t ch.inputHeading ch.input tColToX Nothing) (unionArms body)) of
+                case mapLookup concat (everyFound (unblockArmTerms d qh t ch.inputHeading ch.input tColToX DeltaLeaves) (unionArms body)) of
                   Missing => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
                   Found gained => mapOutcome (\tss => [(True, concat tss)]) (gatherAll (probeOfGained d qh kh proj rejects) gained)
             DeleteUnderOp => case orig.guards of
               (_ :: _) => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
               [] =>
                 let tColToX = inputColMap ch.targetHeading ch.inputHeading [] in
-                case mapLookup concat (everyFound (unblockArmTerms d qh t ch.inputHeading ch.input tColToX Nothing) (unionArms body)) of
+                case mapLookup concat (everyFound (unblockArmTerms d qh t ch.inputHeading ch.input tColToX DeltaLeaves) (unionArms body)) of
                   Missing => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
                   Found gained => mapOutcome (\tss => [(True, concat tss)]) (gatherAll (probeOfGained d qh kh proj rejects) gained)
       in andThen posOut (\ps => mapOutcome (ps ++) negOut)
@@ -5971,7 +6289,11 @@ tupleGainsBody pcache deps ls facts w irs paired ref owner qh kh proj rejects re
     armProbes d qh kh proj rejects arm =
       let armReads = readsOf d arm
           armOpaque = filter (\ir => any (\(q', how) => andB (q' == ir.target) (how == ReadsOpaquely)) armReads) irs
-      in mapOutcome concat (gatherAll (armForInsert d qh kh proj rejects arm) armOpaque)
+          forOne : InsertReady {r = R} (schemaOf ls) -> Outcome (List (Rel {r = R} [] [] kh))
+          forOne ir = case unblockArmTerms d qh ir.target ir.head ir.arrivals Found DeltaArrives arm of
+            Found gained@(_ :: _) => mapOutcome concat (gatherAll (probeOfGained d qh kh proj rejects) gained)
+            _ => armForInsert d qh kh proj rejects (bindDerivedReads d arm) ir
+      in mapOutcome concat (gatherAll forOne armOpaque)
 
 tupleGainsAtKeys : ProbeSchemaCache -> Dependencies -> (ls : LogicalSet) -> OptFacts (SetRoster ls) -> WriteIR (SetRoster ls)
                 -> List (InsertReady {r = SetRoster ls} (schemaOf ls))
@@ -6061,7 +6383,9 @@ keyGainsOtherwise pcache deps ls facts w irs paired c =
     refusedGain reads readNames (_, ch) =
       let t = relRefName ch.target
           advancesRead = andB (movesMembersOp ch.op) (any (\o => elem o readNames) (advancedOwnersIn pcache t))
-          opaque = any (\(r', how) => andB (r' == t) (how == ReadsOpaquely)) reads
+          opaque = case ch.op of
+            InsertOp _ => False
+            _ => any (\(r', how) => andB (r' == t) (how == ReadsOpaquely)) reads
       in orB advancesRead opaque
 
     gainedFor : Definitions R -> (h : Heading R) -> List (QualName, ReadHow) -> Rel {r = R} [] [] h
@@ -6070,6 +6394,7 @@ keyGainsOtherwise pcache deps ls facts w irs paired c =
       let t = relRefName ch.target
           hasPos = any (\(r', how) => andB (r' == t) (how == ReadsPositively)) reads
           hasNeg = any (\(r', how) => andB (r' == t) (how == ReadsNegatively)) reads
+          hasOpq = any (\(r', how) => andB (r' == t) (how == ReadsOpaquely)) reads
           posOut : Outcome (List (Rel {r = R} [] [] h))
           posOut = if not hasPos then Done [] else case ch.op of
             InsertOp _ => Done []
@@ -6081,8 +6406,15 @@ keyGainsOtherwise pcache deps ls facts w irs paired c =
             DeleteOp => Done []
             DeleteUnderOp => Done []
           negOut : Outcome (List (Rel {r = R} [] [] h))
-          negOut = if not hasNeg then Done [] else case ch.op of
-            InsertOp _ => Done []
+          negOut = if not (orB hasNeg hasOpq) then Done [] else case ch.op of
+            InsertOp _ =>
+              let matching = filter (\ir => ir.target == t) irs in
+              case (matching, hasOpq) of
+                ([], True) => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
+                _ => mapOutcome concat $
+                       gatherAll (\ir => case mapLookup concat (everyFound (unblockArmTerms d h t ir.head ir.arrivals Found DeltaArrives) (unionArms body)) of
+                                           Found ts => if andB hasOpq (isNil ts) then refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise) else Done ts
+                                           Missing => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)) matching
             PutOp => case orig.guards of
               (_ :: _) => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
               [] =>
@@ -6090,7 +6422,7 @@ keyGainsOtherwise pcache deps ls facts w irs paired c =
                     tColToX = \tc => if elem tc mods then Missing else Found tc
                     matching = filter (\ir => ir.target == t) irs in
                 mapOutcome concat $
-                  gatherAll (\ir => case mapLookup concat (everyFound (unblockArmTerms d h t ir.head ir.arrivals tColToX (Just mods)) (unionArms body)) of
+                  gatherAll (\ir => case mapLookup concat (everyFound (unblockArmTerms d h t ir.head ir.arrivals tColToX (DeltaChanges mods)) (unionArms body)) of
                                       Found ts => Done ts
                                       Missing => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)) matching
             UpdateOp => case orig.guards of
@@ -6098,21 +6430,21 @@ keyGainsOtherwise pcache deps ls facts w irs paired c =
               [] =>
                 let mods = modifiedPositions ch
                     tColToX = inputColMap ch.targetHeading ch.inputHeading mods in
-                case mapLookup concat (everyFound (unblockArmTerms d h t ch.inputHeading ch.input tColToX (Just mods)) (unionArms body)) of
+                case mapLookup concat (everyFound (unblockArmTerms d h t ch.inputHeading ch.input tColToX (DeltaChanges mods)) (unionArms body)) of
                   Missing => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
                   Found ts => Done ts
             DeleteOp => case orig.guards of
               (_ :: _) => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
               [] =>
                 let tColToX = inputColMap ch.targetHeading ch.inputHeading [] in
-                case mapLookup concat (everyFound (unblockArmTerms d h t ch.inputHeading ch.input tColToX Nothing) (unionArms body)) of
+                case mapLookup concat (everyFound (unblockArmTerms d h t ch.inputHeading ch.input tColToX DeltaLeaves) (unionArms body)) of
                   Missing => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
                   Found ts => Done ts
             DeleteUnderOp => case orig.guards of
               (_ :: _) => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
               [] =>
                 let tColToX = inputColMap ch.targetHeading ch.inputHeading [] in
-                case mapLookup concat (everyFound (unblockArmTerms d h t ch.inputHeading ch.input tColToX Nothing) (unionArms body)) of
+                case mapLookup concat (everyFound (unblockArmTerms d h t ch.inputHeading ch.input tColToX DeltaLeaves) (unionArms body)) of
                   Missing => refuseAt w.at (NotImplemented ProbeDerivedGainsOtherwise)
                   Found ts => Done ts
       in andThen posOut (\ps => mapOutcome (ps ++) negOut)
@@ -6192,8 +6524,7 @@ derivedRowsOtherwise pcache deps ls facts w irs paired k =
           let hasPos = any (\(r', how) => andB (r' == t) (how == ReadsPositively)) cReads
               hasNeg = any (\(r', how) => andB (r' == t) (how == ReadsNegatively)) cReads
               hasOpq = any (\(r', how) => andB (r' == t) (how == ReadsOpaquely)) cReads in
-          if hasOpq then refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
-          else andThen (definitionAt d child CH) $ \cBody =>
+          andThen (definitionAt d child CH) $ \cBody =>
                let posOut : Outcome (List (ArrivalLets {r = R} CH))
                    posOut = if not hasPos then Done [] else case c.op of
                      InsertOp _ => Done []
@@ -6206,8 +6537,16 @@ derivedRowsOtherwise pcache deps ls facts w irs paired k =
                      DeleteOp => Done []
                      DeleteUnderOp => Done []
                    negOut : Outcome (List (ArrivalLets {r = R} CH))
-                   negOut = if not hasNeg then Done [] else case c.op of
-                     InsertOp _ => Done []
+                   negOut = if not (orB hasNeg hasOpq) then Done [] else case c.op of
+                     InsertOp _ =>
+                       let matching = filter (\ir => ir.target == t) irs in
+                       case (matching, hasOpq) of
+                         ([], True) => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
+                         _ => andThen (mapOutcome concat $
+                                       gatherAll (\ir => case mapLookup concat (everyFound (unblockArmTerms d CH t ir.head ir.arrivals Found DeltaArrives) (unionArms cBody)) of
+                                                           Found ts => if andB hasOpq (isNil ts) then refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise) else Done ts
+                                                           Missing => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)) matching) $ \ts =>
+                              mapOutcome concat (gatherAll (toArrivalLets CH) ts)
                      PutOp => case orig.guards of
                        (_ :: _) => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
                        [] =>
@@ -6215,7 +6554,7 @@ derivedRowsOtherwise pcache deps ls facts w irs paired k =
                              tColToX = \tc => if elem tc mods then Missing else Found tc
                              matching = filter (\ir => ir.target == t) irs in
                          andThen (mapOutcome concat $
-                                  gatherAll (\ir => case mapLookup concat (everyFound (unblockArmTerms d CH t ir.head ir.arrivals tColToX (Just mods)) (unionArms cBody)) of
+                                  gatherAll (\ir => case mapLookup concat (everyFound (unblockArmTerms d CH t ir.head ir.arrivals tColToX (DeltaChanges mods)) (unionArms cBody)) of
                                                       Found ts => Done ts
                                                       Missing => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)) matching) $ \ts =>
                          mapOutcome concat (gatherAll (toArrivalLets CH) ts)
@@ -6224,21 +6563,21 @@ derivedRowsOtherwise pcache deps ls facts w irs paired k =
                        [] =>
                          let mods = modifiedPositions c
                              tColToX = inputColMap c.targetHeading c.inputHeading mods in
-                         case mapLookup concat (everyFound (unblockArmTerms d CH t c.inputHeading c.input tColToX (Just mods)) (unionArms cBody)) of
+                         case mapLookup concat (everyFound (unblockArmTerms d CH t c.inputHeading c.input tColToX (DeltaChanges mods)) (unionArms cBody)) of
                            Missing => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
                            Found ts => mapOutcome concat (gatherAll (toArrivalLets CH) ts)
                      DeleteOp => case orig.guards of
                        (_ :: _) => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
                        [] =>
                          let tColToX = inputColMap c.targetHeading c.inputHeading [] in
-                         case mapLookup concat (everyFound (unblockArmTerms d CH t c.inputHeading c.input tColToX Nothing) (unionArms cBody)) of
+                         case mapLookup concat (everyFound (unblockArmTerms d CH t c.inputHeading c.input tColToX DeltaLeaves) (unionArms cBody)) of
                            Missing => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
                            Found ts => mapOutcome concat (gatherAll (toArrivalLets CH) ts)
                      DeleteUnderOp => case orig.guards of
                        (_ :: _) => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
                        [] =>
                          let tColToX = inputColMap c.targetHeading c.inputHeading [] in
-                         case mapLookup concat (everyFound (unblockArmTerms d CH t c.inputHeading c.input tColToX Nothing) (unionArms cBody)) of
+                         case mapLookup concat (everyFound (unblockArmTerms d CH t c.inputHeading c.input tColToX DeltaLeaves) (unionArms cBody)) of
                            Missing => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
                            Found ts => mapOutcome concat (gatherAll (toArrivalLets CH) ts)
                in andThen posOut (\ps => mapOutcome (ps ++) negOut)
@@ -6289,8 +6628,7 @@ derivedRowsOtherwise pcache deps ls facts w irs paired k =
           let hasPos = any (\(r', how) => andB (r' == t) (how == ReadsPositively)) pReads
               hasNeg = any (\(r', how) => andB (r' == t) (how == ReadsNegatively)) pReads
               hasOpq = any (\(r', how) => andB (r' == t) (how == ReadsOpaquely)) pReads in
-          if hasOpq then refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
-          else andThen (definitionAt d parent ph) $ \pBody =>
+          andThen (definitionAt d parent ph) $ \pBody =>
                let posOut : Outcome (List (LeaverSource {r = R}))
                    posOut = if not hasPos then Done [] else case c.op of
                      InsertOp _ => Done []
@@ -6327,28 +6665,42 @@ derivedRowsOtherwise pcache deps ls facts w irs paired k =
                            Found ss => Done ss
                            Missing => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
                    negOut : Outcome (List (LeaverSource {r = R}))
-                   negOut = if not hasNeg then Done [] else case c.op of
+                   negOut = if not (orB hasNeg hasOpq) then Done [] else case c.op of
                      InsertOp _ =>
-                       mapOutcome concat $
-                         gatherAll (\ir => case leaverSources d ph pCols ir.target ir.head ir.arrivals pBody of
-                                             Found ss => Done ss
-                                             Missing => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise))
-                                   (filter (\ir => ir.target == t) irs)
+                       let matching = filter (\ir => ir.target == t) irs in
+                       case (matching, hasOpq) of
+                         ([], True) => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
+                         _ => mapOutcome concat $
+                                gatherAll (\ir => case leaverSourcesWith d ph pCols ir.target ir.head ir.arrivals Found True DeltaArrives pBody of
+                                                    Found ss => Done ss
+                                                    Missing => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)) matching
                      PutOp =>
-                       mapOutcome concat $
-                         gatherAll (\ir => case leaverSources d ph pCols ir.target ir.head ir.arrivals pBody of
-                                             Found ss => Done ss
-                                             Missing => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise))
-                                   (filter (\ir => ir.target == t) irs)
+                       let mods = modifiedPositions c
+                           matching = filter (\ir => ir.target == t) irs in
+                       case (matching, hasOpq) of
+                         ([], True) => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
+                         _ => mapOutcome concat $
+                                gatherAll (\ir => case leaverSourcesWith d ph pCols ir.target ir.head ir.arrivals Found True (DeltaChanges mods) pBody of
+                                                    Found ss => Done ss
+                                                    Missing => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)) matching
                      UpdateOp => case relationNamed (schemaOf ls) t of
                        Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl (MkDeclPath DeclRelation t))))
                        Found trg =>
+                         let mods = modifiedPositions c in
                          andThen (updateArrivals (schemaOf ls) trg w.at w.path orig c) $ \postRows =>
-                         case leaverSources d ph pCols t (heading (envOf (schemaOf ls)) trg) postRows pBody of
+                         case leaverSourcesWith d ph pCols t (heading (envOf (schemaOf ls)) trg) postRows Found True (DeltaChanges mods) pBody of
                            Found ss => Done ss
                            Missing => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
-                     DeleteOp => Done []
-                     DeleteUnderOp => Done []
+                     DeleteOp =>
+                       let tColToX = inputColMap c.targetHeading c.inputHeading [] in
+                       case leaverSourcesWith d ph pCols t c.inputHeading c.input tColToX False DeltaLeaves pBody of
+                         Found ss => Done ss
+                         Missing => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
+                     DeleteUnderOp =>
+                       let tColToX = inputColMap c.targetHeading c.inputHeading [] in
+                       case leaverSourcesWith d ph pCols t c.inputHeading c.input tColToX False DeltaLeaves pBody of
+                         Found ss => Done ss
+                         Missing => refuseAt w.at (NotImplemented ProbeDerivedRowsOtherwise)
                in andThen posOut (\ps => mapOutcome (ps ++) negOut)
 
 ||| Commit-time PK-keyed probe for a base-table tuple constraint reading an accumulated column (directly or through a

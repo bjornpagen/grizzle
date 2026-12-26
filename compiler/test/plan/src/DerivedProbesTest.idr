@@ -19,10 +19,14 @@
 |||    `fixtures/derived-law-delete-written.desc`, one law each way; `fixtures/derived-law-gains.desc`, each law
 |||    beside the same law written out: a selection, a relation joined in the law, a relation joined inside the
 |||    derived relation, a derived relation read through another, two antijoins, an antijoin on a modified column.
-||| 7. Negative fail-closed (`fixtures/derived-probes-two-antijoins.desc`): an insert into a relation read under two
-|||    nested antijoins (`Lift` in `Standing`'s arms `Event |> (Hold |> Lift)` and `Item |> (Hold |> Lift) |> Event`)
-|||    makes the derived relation gain rows no arrivals term states, so `addLift` MUST be refused
-|||    `ProbeDerivedGainsOtherwise`, never planned with no probe of `Standing`'s key.
+||| 7. Two nested antijoins (`fixtures/derived-probes-two-antijoins.desc`, `fixtures/derived-nested-antijoin.desc`): an
+|||    insert into a relation read under two nested antijoins (`Lift` in `Standing`'s arms `Event |> (Hold |> Lift)` and
+|||    `Item |> (Hold |> Lift) |> Event`, and both named derived middle `MiddleNamed` and inline query middle
+|||    `middleInline` across inclusion child, inclusion parent, derived key, tuple constraint, and denial constraint)
+|||    plans pinned O(k log n) probes (0 SEQ_SCAN) and loses 0 rows on a derived parent.
+||| 8. Negative fail-closed nested antijoins (`fixtures/derived-nested-antijoin-{unpinned,depth3,agg,parent-delete}.desc`):
+|||    unpinned chain (no shared column), 3rd nested antijoin, aggregation in the chain, and deleting under two antijoins
+|||    of a derived parent MUST stay refused GZ0090.
 module DerivedProbesTest
 
 import Data.List
@@ -191,6 +195,17 @@ runNegative pg = do
         else ["negative fixture expected 1x ProbeDerivedGainsOtherwise, got: " ++ show msgs]
       Internal ice => ["negative fixture internal: " ++ renderDoc (iceDoc ice)]
 
+checkWriteProbes : List WriteSummary -> String -> String -> Nat -> List String -> List String
+checkWriteProbes ws wn cn minCount required = case filter (\w => w.writeName == wn) ws of
+  [w] =>
+    let ps = filter (\p => p.constraint == cn) w.probes
+        combined = concatMap (\p => p.sql ++ " " ++ p.advice ++ "\n") ps in
+    (if (minCount == 0 && isNil ps) || (minCount > 0 && length ps >= minCount) then []
+     else [wn ++ " has " ++ show (length ps) ++ " probes for " ++ cn ++ ", expected " ++ (if minCount == 0 then "0" else ">= " ++ show minCount)])
+    ++ concatMap (\p => if isInfixOf "SEQ_SCAN(" p.advice then [wn ++ "/" ++ cn ++ " advises SEQ_SCAN: " ++ p.advice] else []) ps
+    ++ concatMap (\tok => if isInfixOf tok combined then [] else [wn ++ "/" ++ cn ++ " missing " ++ tok ++ " in: " ++ combined]) required
+  other => [wn ++ " planned " ++ show (length other) ++ " times, expected 1"]
+
 covering
 runTwoAntijoins : (0 pg : Pg19Assumed) -> IO (List String)
 runTwoAntijoins pg = do
@@ -199,14 +214,69 @@ runTwoAntijoins pg = do
   pure $ case decodeInputBytes (bytesFromUtf8 (trim text)) of
     NotDecoded u => ["two-antijoins fixture decode failed at " ++ printJsonPath u.path ++ ": " ++ u.message]
     Decoded i => case planWrites pg i.description of
-      Done ws => ["two-antijoins fixture planned, expected addLift refused ProbeDerivedGainsOtherwise; its probes of Standing__pkey: "
-                  ++ show (concatMap (\w => if w.writeName == "addLift" then map (.sql) (filter (\p => p.constraint == "Standing__pkey") w.probes) else []) ws)]
+      Done ws =>
+        checkWriteProbes ws "addLift" "Standing__pkey" 2 ["NOT EXISTS", "Hold__pkey", "Lift__pkey"]
+      Refused (MkNonEmpty r rs) => map (\x => "two-antijoins fixture refused: " ++ renderDoc (refusalMessage x)) (r :: rs)
+      Internal ice => ["two-antijoins fixture internal: " ++ renderDoc (iceDoc ice)]
+
+covering
+runNestedAntijoinPositive : (0 pg : Pg19Assumed) -> IO (List String)
+runNestedAntijoinPositive pg = do
+  Right text <- readFile "fixtures/derived-nested-antijoin.desc"
+    | Left e => pure ["nested-antijoin fixture unreadable: " ++ show e]
+  pure $ case decodeInputBytes (bytesFromUtf8 (trim text)) of
+    NotDecoded u => ["nested-antijoin fixture decode failed at " ++ printJsonPath u.path ++ ": " ++ u.message]
+    Decoded i => case planWrites pg i.description of
+      Refused (MkNonEmpty r rs) => map (\x => "nested-antijoin fixture refused: " ++ renderDoc (refusalMessage x)) (r :: rs)
+      Internal ice => ["nested-antijoin fixture internal: " ++ renderDoc (iceDoc ice)]
+      Done ws =>
+        -- Named derived middle relation
+        checkWriteProbes ws "addLift" "ChildNamedInTarget" 1 ["NOT EXISTS", "Item__pkey", "Target__pkey", "Hold__pkey", "Lift__pkey"]
+        ++ checkWriteProbes ws "addLift" "WrappedNamedInTarget" 1 ["NOT EXISTS", "Item__pkey", "Target__pkey", "Hold__pkey", "Lift__pkey"]
+        ++ checkWriteProbes ws "addLift" "RequiredInParentNamed" 0 []
+        ++ checkWriteProbes ws "addLift" "RequiredInWrappedNamed" 0 []
+        ++ checkWriteProbes ws "addLift" "KeyedNamed__pkey" 2 ["NOT EXISTS", "Hold__pkey", "Lift__pkey"]
+        ++ checkWriteProbes ws "addLift" "ActiveNamedWantPos" 1 ["NOT EXISTS", "Item__pkey", "Hold__pkey", "Lift__pkey"]
+        ++ checkWriteProbes ws "addLift" "DenyNamed" 1 ["NOT EXISTS", "Item__pkey", "Denied__pkey", "Hold__pkey", "Lift__pkey"]
+        -- Inline query middle
+        ++ checkWriteProbes ws "addLift" "ChildInlineInTarget" 1 ["NOT EXISTS", "Item__pkey", "Target__pkey", "Hold__pkey", "Lift__pkey"]
+        ++ checkWriteProbes ws "addLift" "RequiredInParentInline" 0 []
+        ++ checkWriteProbes ws "addLift" "KeyedInline__pkey" 2 ["NOT EXISTS", "Hold__pkey", "Lift__pkey"]
+        ++ checkWriteProbes ws "addLift" "ActiveInlineWantPos" 1 ["NOT EXISTS", "Item__pkey", "Hold__pkey", "Lift__pkey"]
+        ++ checkWriteProbes ws "addLift" "DenyInline" 1 ["NOT EXISTS", "Item__pkey", "Denied__pkey", "Hold__pkey", "Lift__pkey"]
+        -- Write changing Hold and Lift together: parent loses rows via Hold (pinned), child/key/tuple gain rows via Lift (pinned)
+        ++ checkWriteProbes ws "addHoldAndLift" "ChildNamedInTarget" 1 ["NOT EXISTS", "Item__pkey", "Target__pkey", "Hold__pkey", "Lift__pkey"]
+        ++ checkWriteProbes ws "addHoldAndLift" "RequiredInParentNamed" 1 ["NOT EXISTS", "Required__pkey", "Item__pkey", "Hold__pkey", "Lift__pkey"]
+        ++ checkWriteProbes ws "addHoldAndLift" "ChildInlineInTarget" 1 ["NOT EXISTS", "Item__pkey", "Target__pkey", "Hold__pkey", "Lift__pkey"]
+        ++ checkWriteProbes ws "addHoldAndLift" "RequiredInParentInline" 1 ["NOT EXISTS", "Required__pkey", "Item__pkey", "Hold__pkey", "Lift__pkey"]
+        ++ checkWriteProbes ws "addHoldAndLift" "KeyedNamed__pkey" 2 ["NOT EXISTS", "Hold__pkey", "Lift__pkey"]
+        ++ checkWriteProbes ws "addHoldAndLift" "KeyedInline__pkey" 2 ["NOT EXISTS", "Hold__pkey", "Lift__pkey"]
+
+covering
+expectAllRefusedGZ0090 : (0 pg : Pg19Assumed) -> String -> Nat -> IO (List String)
+expectAllRefusedGZ0090 pg name wantCount = do
+  Right text <- readFile ("fixtures/" ++ name ++ ".desc")
+    | Left e => pure [name ++ " fixture unreadable: " ++ show e]
+  pure $ case decodeInputBytes (bytesFromUtf8 (trim text)) of
+    NotDecoded u => [name ++ " fixture decode failed at " ++ printJsonPath u.path ++ ": " ++ u.message]
+    Decoded i => case planWrites pg i.description of
+      Done _ => [name ++ " fixture planned, expected " ++ show wantCount ++ "x GZ0090 refusal"]
       Refused (MkNonEmpty r rs) =>
         let msgs = map (renderDoc . refusalMessage) (r :: rs)
-            gains = filter (isInfixOf "planning a probe of the rows a derived relation gains otherwise than by an insert") msgs in
-        if length gains == 1 && length msgs == 1 then []
-        else ["two-antijoins fixture expected 1x ProbeDerivedGainsOtherwise (addLift), got: " ++ show msgs]
-      Internal ice => ["two-antijoins fixture internal: " ++ renderDoc (iceDoc ice)]
+            matching = filter (\m => orB (isInfixOf "planning a probe of the rows a derived relation gains otherwise than by an insert" m)
+                                         (isInfixOf "planning a probe of the rows a write removes from a derived parent otherwise than by an insert under its antijoin" m)) msgs in
+        if length matching == wantCount && length msgs == wantCount then []
+        else [name ++ " expected " ++ show wantCount ++ "x GZ0090 probe refusal, got: " ++ show msgs]
+      Internal ice => [name ++ " fixture internal: " ++ renderDoc (iceDoc ice)]
+
+covering
+runNestedAntijoinNegatives : (0 pg : Pg19Assumed) -> IO (List String)
+runNestedAntijoinNegatives pg = do
+  u <- expectAllRefusedGZ0090 pg "derived-nested-antijoin-unpinned" 2
+  d3 <- expectAllRefusedGZ0090 pg "derived-nested-antijoin-depth3" 3
+  ag <- expectAllRefusedGZ0090 pg "derived-nested-antijoin-agg" 2
+  pd <- expectAllRefusedGZ0090 pg "derived-nested-antijoin-parent-delete" 1
+  pure (u ++ d3 ++ ag ++ pd)
 
 covering
 runUnblockDerivedSelfJoin : (0 pg : Pg19Assumed) -> IO (List String)
@@ -312,10 +382,12 @@ main = do
   pos <- runPositive pg
   neg <- runNegative pg
   two <- runTwoAntijoins pg
+  nestPos <- runNestedAntijoinPositive pg
+  nestNeg <- runNestedAntijoinNegatives pg
   unb <- runUnblockDerivedSelfJoin pg
   law <- runLawOverDerived pg
-  case pos ++ neg ++ two ++ unb ++ law of
-    [] => putStrLn "DerivedProbesTest: PASS (all 4 derived-probe categories + twice-read join + derived-antijoin unblock + fail-closed negatives + laws over derived relations)"
+  case pos ++ neg ++ two ++ nestPos ++ nestNeg ++ unb ++ law of
+    [] => putStrLn "DerivedProbesTest: PASS (all 4 derived-probe categories + twice-read join + derived-antijoin unblock + nested-antijoin probes + fail-closed negatives + laws over derived relations)"
     fs => do
       putStrLn ("FAIL DerivedProbesTest: " ++ show (length fs) ++ " failures")
       traverse_ (\f => putStrLn ("  " ++ f)) fs
