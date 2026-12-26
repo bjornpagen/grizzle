@@ -1,19 +1,20 @@
 /**
  * A document's check settled, as a project the den commit test (test/pg/run/den-commit-strata.test.ts) generates and
- * runs: a `Check` task ends through `settle`, a call program of two strata. Stratum 1 records each failed check of the
- * document as a `Verdict`; stratum 2 puts the document's `Head` to phase 2 (returned) where a verdict of it stands and
- * to phase 1 (cleared) where none does, one change of two branches (a semijoin and an antijoin of one source), reading
- * what stratum 1 wrote. Den commits the whole program under the claim's lease: a call that holds no live lease writes
- * no row of either stratum.
+ * runs: a `Check` task ends through `settle`, a call program of three strata. Stratum 1 inserts each failed check of
+ * the document as a `Verdict`; stratum 2 puts the document's `Head` to phase 2 (returned) where a verdict of it stands
+ * and to phase 1 (cleared) where none does, one change of two branches (a semijoin and an antijoin of one source),
+ * reading what stratum 1 wrote; stratum 3 deletes the document's `Pending` marker row (joining den's final stratum). Den
+ * commits the whole program under the claim's lease: a call that holds no live lease writes no row of any stratum.
  */
 import * as g from "@bjornpagen/grizzle/schema"
 import * as den from "@bjornpagen/grizzle/schema/flow"
 
 const Docs = g.lockGroup("Docs", { doc: g.int8 }, g.anyFirstInsert, g.keyed, g.kept)
 const Head = g.mutable(Docs, "Head", { doc: g.int8, phase: g.int2 }, (t) => [t.doc])
+const Pending = g.mutable(Docs, "Pending", { doc: g.int8, note: g.int2 }, (t) => [t.doc])
 const Verdict = g.relation("Verdict", { doc: g.int8, check: g.int2 }, (t) => [t.doc, t.check])
 
-export const Laws = g.schema("Laws", [Head, Verdict], [Docs])
+export const Laws = g.schema("Laws", [Head, Pending, Verdict], [Docs])
 
 const settled = {
 	error: den.never,
@@ -50,11 +51,19 @@ const head = g
 		)
 	])
 
+/** Stratum 3: clear the document's pending marker row alongside den's attempt end. */
+const clearPending = g
+	.transition(Laws)
+	.params(params)
+	.changes((u, p) => [
+		u.delete(Pending, (r) => r.atom(Pending, { doc: p.doc }).project({ doc: p.doc }))
+	])
+
 export const settle = g.updateProgram(
 	"settle",
 	Laws,
 	g.call,
-	g.sequential(verdicts, head),
+	g.sequential(verdicts, head, clearPending),
 	[],
 	[],
 	() => []
@@ -93,6 +102,20 @@ export const ask = g.updateProgram(
 	() => []
 )
 
+/** Seeds `Pending` rows before settlement so stratum 3's delete has rows to remove or leave intact. */
+export const seedPending = g.updateProgram(
+	"seedPending",
+	Laws,
+	g.call,
+	g
+		.transition(Laws)
+		.params({ rows: g.tuplesOf(Pending) })
+		.changes((u, p) => [u.insert(Pending, p.rows)]),
+	[],
+	[],
+	() => []
+)
+
 export const Settler = g.principal(
 	"settler",
 	Laws,
@@ -101,11 +124,22 @@ export const Settler = g.principal(
 	[settle],
 	[],
 	[],
-	[g.policy(Head, g.allTuples), g.policy(Verdict, g.allTuples)],
+	[g.policy(Head, g.allTuples), g.policy(Pending, g.allTuples), g.policy(Verdict, g.allTuples)],
 	[],
 	[]
 )
-export const Asker = g.principal("asker", Laws, [], [], [ask], [], [], [], [], [])
+export const Asker = g.principal(
+	"asker",
+	Laws,
+	[],
+	[],
+	[ask, seedPending],
+	[],
+	[],
+	[g.policy(Pending, g.allTuples)],
+	[],
+	[]
+)
 
 export const Settling = den.flow("Settling", Laws, {
 	writer: Settler,

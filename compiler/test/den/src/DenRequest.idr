@@ -98,6 +98,7 @@ cases =
   , MkCase "fixtures/commit-through-put.desc" "golden/commit-through-put/"
   , MkCase "fixtures/commit-through-strata.desc" "golden/commit-through-strata/"
   , MkCase "fixtures/commit-through-strata-delete.desc" "golden/commit-through-strata-delete/"
+  , MkCase "fixtures/commit-through-canon-strata.desc" "golden/commit-through-canon-strata/"
   , MkCase "fixtures/commit-through-lets.desc" "golden/commit-through-lets/"
   , MkCase "fixtures/commit-clock.desc" "golden/commit-clock/"
   , MkCase "fixtures/commit-clock-unbound.desc" "golden/commit-clock-unbound/"

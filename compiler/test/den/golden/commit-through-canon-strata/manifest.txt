@@ -1,0 +1,59 @@
+flow Embed writer embedder
+  claim EmbedClaimAttempt
+  spend EmbedSpendAttempt
+  requeue EmbedRequeueAttempt
+  lapse EmbedLapseAttempt
+  admit EmbedAdmitRoots
+  finishGroups EmbedFinishGroups
+  kind RunEmbedDoc
+    due EmbedDueRunEmbedDoc
+    expired EmbedExpiredRunEmbedDoc
+    done EmbedCommitRunEmbedDoc
+    failed bare EmbedFailAttempt
+  kind EmbedDocFinish
+    due EmbedDueEmbedDocFinish
+    expired EmbedExpiredEmbedDocFinish
+    done EmbedCommitEmbedDocFinish
+    failed bare EmbedFailAttempt
+  endings EmbedDocFinish RunEmbedDoc by root EmbedEndingsEmbedDocFinishRunEmbedDoc
+  standing EmbedDoc EmbedStandingEmbedDoc roots EmbedRootsEmbedDoc
+flow Notify writer notifier
+  claim NotifyClaimAttempt
+  spend NotifySpendAttempt
+  requeue NotifyRequeueAttempt
+  lapse NotifyLapseAttempt
+  admit NotifyAdmitRoots
+  finishGroups NotifyFinishGroups
+  kind RunSyncNotice
+    due NotifyDueRunSyncNotice
+    expired NotifyExpiredRunSyncNotice
+    done NotifyCommitRunSyncNotice
+    failed bare NotifyFailAttempt
+  kind SyncNoticeFinish
+    due NotifyDueSyncNoticeFinish
+    expired NotifyExpiredSyncNoticeFinish
+    done NotifyCommitSyncNoticeFinish
+    failed bare NotifyFailAttempt
+  endings SyncNoticeFinish RunSyncNotice by root NotifyEndingsSyncNoticeFinishRunSyncNotice
+  standing SyncNotice NotifyStandingSyncNotice roots NotifyRootsSyncNotice
+flow Settling writer settler
+  claim SettlingClaimAttempt
+  spend SettlingSpendAttempt
+  requeue SettlingRequeueAttempt
+  lapse SettlingLapseAttempt
+  admit SettlingAdmitRoots
+  finishGroups SettlingFinishGroups
+  kind Check
+    due SettlingDueCheck
+    expired SettlingExpiredCheck
+    done outcome.Cleared SettlingCommitCheckCleared
+    done outcome.Flagged SettlingCommitCheckFlagged
+    done outcome.Failed SettlingCommitCheckFailed
+    failed bare SettlingFailAttempt
+  kind SettleFinish
+    due SettlingDueSettleFinish
+    expired SettlingExpiredSettleFinish
+    done SettlingCommitSettleFinish
+    failed bare SettlingFailAttempt
+  endings SettleFinish Check by root SettlingEndingsSettleFinishCheck outputs SettlingOutputsSettleFinishCheck
+  standing Settle SettlingStandingSettle roots SettlingRootsSettle

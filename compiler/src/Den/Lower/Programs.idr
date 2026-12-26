@@ -572,13 +572,18 @@ commitProgram at ns cl f app inputs end output ix arms =
                     (MkAttribute (colName ColPrior) natural :: neToList q.elements)))) seqs
       baseParams = paramsOf ByHolder ++ map (\fd => MkParam fd.name (ParamScalar fd.type)) outFields
                      ++ map (\(_, fd, q) => MkParam q (ParamScalar fd.type)) armPs ++ seqParams
-      -- the program's strata: the app's before its last, each guarded, then den's own facts with the app's last
-      final = MkStratumDesc primLets (MkNonEmpty c (cs ++ appChanges))
+      -- the program's strata: stratum 0 holds the call's one `live` let (in scope for every later stratum, den's final
+      -- stratum and any request-pending marker appended after it); the app's earlier strata run in order, then den's own
+      -- facts join the app's last stratum
+      strata = case appEarlier of
+        [] => one (MkStratumDesc primLets (MkNonEmpty c (cs ++ appChanges)))
+        (MkStratumDesc _ cs0 :: ss) =>
+          MkNonEmpty (MkStratumDesc primLets cs0) (ss ++ [MkStratumDesc [] (MkNonEmpty c (cs ++ appChanges))])
       -- a commit through a load is a load (its relations staged by COPY), which reads nothing back: its end is read after
       -- it by the flow's Ended query
       primary = MkUpdateProgram name mode
         (baseParams ++ appParams)
-        (case appEarlier of { [] => one final; (s :: ss) => MkNonEmpty s (ss ++ [final]) })
+        strata
         (case mode of { ModeCall => holderBacks ns ++ appReads; ModeLoad => [] })
         appExpected [] []
       primaryArms = case appExpected of
@@ -611,26 +616,26 @@ commitProgram at ns cl f app inputs end output ix arms =
     refuseAt : Unimplemented -> Outcome b
     refuseAt what = Refused (one (MkRefusal (InDescription at) (NotImplemented what)))
 
-    -- Whether a change of a program in `mode` reads its stratum's `live` let for its guard: a call program's change of
-    -- one rule (one probe of the lease for all the stratum's targets). Every other change reads the claim in each rule.
-    readsLive : ProgramMode -> ChangeDesc -> Bool
-    readsLive ModeCall (MkChange _ _ (MkNonEmpty (MkBranchDesc (TuplesExpr (RelRules (MkNonEmpty _ []))) _) [])) = True
-    readsLive ModeCall (MkChange _ _ (MkNonEmpty (MkBranchDesc (TuplesParam _) _) [])) = True
-    readsLive _ _ = False
+    -- Whether a change of a program in `mode` reads the call's stratum-0 `live` let for its guard: every change of a
+    -- call program (every stratum, every branch) reads that one let, so a commit probes the lease once regardless of
+    -- stratum or branch count. A load program holds no `live` let and reads the claim in each rule.
+    readsLive : ProgramMode -> Bool
+    readsLive ModeCall = True
+    readsLive ModeLoad = False
 
     -- An app change of the end's commit, guarded as den's own rows are, whatever it does to its relation (an insert,
-    -- a put, a delete) and however many branches it has: every rule of every branch is guarded, by the stratum's
-    -- `live` let where the change reads it (`readsLive`), else by the holder's claim at the call's attempt, its lease
+    -- a put, a delete) and however many branches it has: every rule of every branch is guarded, by the call's
+    -- stratum-0 `live` let where `readsLive mode` holds, else by the holder's claim at the call's attempt, its lease
     -- holding, the attempt not ended, the task not resulted. So a commit whose lease was lost writes none of the app's
     -- rows either. A branch of the call's rows (a relation parameter) becomes one rule over them; a branch of another
     -- form, which no claim can guard, is refused by name. Every rule gains the same guard, so two branches the engine
     -- proves disjoint as the app wrote them it proves disjoint guarded.
     guardApp : ProgramMode -> Name -> List ParamDesc -> ChangeDesc -> Outcome ChangeDesc
-    guardApp mode u ps change@(MkChange op (TargetRelation rel) branches) =
+    guardApp mode u ps (MkChange op (TargetRelation rel) branches) =
       gatherNE guardBranch branches `andThen` \bs => Done (MkChange op (TargetRelation rel) bs)
       where
         guardRule : RuleDesc -> Outcome RuleDesc
-        guardRule (MkRule as sel proj) = if readsLive mode change
+        guardRule (MkRule as sel proj) = if readsLive mode
           then Done (MkRule (as ++ [liveAtom]) sel proj)
           else case mkSafeNat (length as) of
             IsSafeNat i => Done (MkRule (as ++ [atom ns RClaim heldAttempt])
@@ -688,8 +693,8 @@ commitProgram at ns cl f app inputs end output ix arms =
     -- are written with them, after every earlier stratum has read the attempt still live), its read-backs and expected
     -- conflicts, joined to the end's (Commits only: a failure writes nothing of the app's), with every expected
     -- conflict arm of the program mapped in `conflicts` and no stray arm mapped. Every change of every stratum is
-    -- guarded (`guardApp`); a stratum before the last whose changes read `live` holds that let itself. A program of
-    -- lets is refused by name.
+    -- guarded (`guardApp`), reading the call's single stratum-0 `live` let in ModeCall (or the claim per rule in
+    -- ModeLoad). A program of lets is refused by name.
     unlowered : Outcome (ProgramMode, List ParamDesc, List StratumDesc, List ChangeDesc, List ReadBackDesc, List ExpectedDesc, List CommitConflict)
     unlowered =
       let refuse' = \what => the (Outcome (ProgramMode, List ParamDesc, List StratumDesc, List ChangeDesc, List ReadBackDesc, List ExpectedDesc, List CommitConflict))
@@ -722,7 +727,7 @@ commitProgram at ns cl f app inputs end output ix arms =
                       MkNonEmpty s0 ss = p.strata
                       (before, MkStratumDesc _ lastChanges) = lastOf s0 ss
                       earlier = \s => gatherNE guarded s.changes `andThen` \cs =>
-                        Done (MkStratumDesc (if any (readsLive p.mode) (neToList s.changes) then [liveLet ns ByHolder holdsLease AnyKind []] else []) cs) in
+                        Done (MkStratumDesc [] cs) in
                   case filter (\q => any (\m => caseless m.text == caseless q.name.text) mine) params of
                     (q :: _) => refuse' (DenCommitParameterOfEnd k u q.name)
                     [] => if any (\s => not (isNil s.lets)) (s0 :: ss)
@@ -1231,6 +1236,9 @@ record FlowDecls where
   ||| An app program of the layer with the stratum that marks each request it writes pending (Request.withPending), for
   ||| each request relation of the flow.
   pending      : UpdateProgramDesc -> UpdateProgramDesc
+  ||| Commit programs lowered by `commitPrograms`, which may carry app changes inserting into visible flows' request
+  ||| relations (marked pending in Pass 3 beside app programs, never double-marking den's own request programs).
+  commitNames  : List Name
   ||| The flow's own lock groups: its roots' graphs' and its pause targets'.
   lockGroups   : List LockGroupDesc
 
@@ -1304,7 +1312,9 @@ flowDecls appPrograms appQueries appSnapshots at w c = unlowerable `andThen` \()
     (concatMap (grantsOf f.writer) relations) ({ endings := endingsReads, standings := standingReads } manifest) (concatMap (\q => q.relation :: map (.declared) q.sequences) rs)
     (case rs of { [] => []; _ => unadmittedRelation ns :: filter (\r => r.name == ns.relation RAdmission) (moduleRelations m) })
     (map (\q => (q.rootKind.name, q.program.name)) rs)
-    (\p => foldr (\q, acc => withPending ns q.relation.name q.rootKind q.heading acc) p rs) (moduleLockGroups m))
+    (\p => foldr (\q, acc => withPending ns q.relation.name q.rootKind q.heading acc) p rs)
+    (map (\(_, p) => p.name) commits)
+    (moduleLockGroups m))
   where
     -- every form of the flow the lowering does not lower yet, refused by name at the flow (Den.Lower.Forms), never dropped
     unlowerable : Outcome ()
@@ -1521,18 +1531,25 @@ expandFlows d = case flowPaths d of
                                              (lf.schema.queries ++ concatMap (.queries) below) (lf.schema.snapshots ++ concatMap (.snapshots) below) at
                                              (watchingOf cs.flows c) c) lf.flows
       `andThen` \fds0 => Done (MkLayerLowered lf.index lf.schema fds0)) resolved `andThen` \lowered =>
-    -- Pass 3: mark every app program writing any visible request relation pending, resolve principals' `requests`,
-    -- attach requester policies (own flows in `fds`, base flows in `extraPolicies`), and expand each layer
+    -- Pass 3: mark every app program and every flow's commit-through program writing any visible request relation
+    -- pending, resolve principals' `requests`, attach requester policies (including flow writers whose commit-through
+    -- programs write another flow's request relations; own flows in `fds`, base flows in `extraPolicies`), and expand
+    -- each layer
     let markedAll = map (\ll =>
-          let visFds = concatMap (\b => fds0Of lowered b.name) (basesOf d ll.schema) ++ ll.decls in
-          MkLayerMarked ll.index ll.schema ll.decls (map (\pr => foldr (\fd, acc => fd.pending acc) pr visFds) ll.schema.updatePrograms)) lowered in
+          let visFds = concatMap (\b => fds0Of lowered b.name) (basesOf d ll.schema) ++ ll.decls
+              mark = \pr => foldr (\fd, acc => fd.pending acc) pr visFds
+              decls' = map (markFlowCommits mark) ll.decls in
+          MkLayerMarked ll.index ll.schema decls' (map mark ll.schema.updatePrograms)) lowered in
     gatherAll (\lm =>
-      let baseFds = concatMap (\b => fds0Of lowered b.name) (basesOf d lm.schema)
+      let baseFds = concatMap (\b => declsOf markedAll b.name) (basesOf d lm.schema)
           visFds  = baseFds ++ lm.decls in
       resolvedPrincipals lm.index lm.schema.principals (concatMap (.rootRequests) visFds) `andThen` \prs =>
-      let visProgs = lm.marked ++ concatMap (\b => markedOf markedAll b.name) (basesOf d lm.schema) ++ concatMap (.programs) visFds
-          fds = map (\fd => { policies $= (++ requesterPolicies prs visProgs fd) } fd) lm.decls
-          extraPolicies = concatMap (\fd => case requesterPolicies prs visProgs fd of
+      let prsWithFlows = foldl (\ps, fd => map (\p => if p.name == fd.writer
+                                                      then { updates := p.updates ++ map (.name) fd.programs } p
+                                                      else p) ps) prs lm.decls
+          visProgs = lm.marked ++ concatMap (\b => markedOf markedAll b.name) (basesOf d lm.schema) ++ concatMap (.programs) visFds
+          fds = map (\fd => { policies $= (++ requesterPolicies prsWithFlows visProgs fd) } fd) lm.decls
+          extraPolicies = concatMap (\fd => case requesterPolicies prsWithFlows visProgs fd of
                                               [] => []
                                               ep => [(fd.at, ep)]) baseFds
           s' = { principals := prs, updatePrograms := lm.marked } lm.schema in
@@ -1567,6 +1584,14 @@ expandFlows d = case flowPaths d of
 
     fds0Of : List LayerLowered -> Name -> List FlowDecls
     fds0Of ls n = concatMap (\ll => if ll.schema.name == n then ll.decls else []) ls
+
+    declsOf : List LayerMarked -> Name -> List FlowDecls
+    declsOf ms n = concatMap (\lm => if lm.schema.name == n then lm.decls else []) ms
+
+    markFlowCommits : (UpdateProgramDesc -> UpdateProgramDesc) -> FlowDecls -> FlowDecls
+    markFlowCommits mark fd =
+      let tagged = map (\(a, p) => (a, if elem p.name fd.commitNames then mark p else p)) fd.taggedPrograms in
+      { taggedPrograms := tagged, programs := map snd tagged } fd
 
     markedOf : List LayerMarked -> Name -> List UpdateProgramDesc
     markedOf ms n = concatMap (\lm => if lm.schema.name == n then lm.marked else []) ms
