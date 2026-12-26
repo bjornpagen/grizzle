@@ -21,6 +21,7 @@ import {
 	descVersion,
 	directions,
 	disclosures,
+	expectedStatuses,
 	firstInserts,
 	languages,
 	matchFlags,
@@ -382,7 +383,7 @@ const sumArmShape: Shape = rec({ attributes: set(ref("attribute")), check: check
 
 const sumTypeShape: Shape = rec({ arms: set1(sumArmShape), name: str, tags: str })
 
-const expectedShape: Shape = rec({ arm: str, constraint: str })
+const expectedShape: Shape = rec({ arm: str, constraint: str, status: oneOf(expectedStatuses) })
 
 const outcomeArmShape: Shape = rec({ arm: str, body: ref("relationExpr") })
 

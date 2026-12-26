@@ -5,7 +5,14 @@
  */
 export { type Authorize, authorize, type Caller, type Query } from "#edge/authorize.ts"
 export type { ClerkApi, ClerkBackendConfig, ClerkBackendTag, ClerkConfig } from "#edge/clerk.ts"
-export { callStatus, refusalStatus, RequestRefused, type RefusalKind } from "#edge/errors.ts"
+export {
+	callStatus,
+	type EndpointError,
+	ExpectedRefusal,
+	refusalStatus,
+	RequestRefused,
+	type RefusalKind
+} from "#edge/errors.ts"
 export type * from "#edge/generated.ts"
 export { type DirectAnswer, type DirectRoute, webResponse } from "#edge/host.ts"
 export type { Answer } from "#edge/mcp.ts"

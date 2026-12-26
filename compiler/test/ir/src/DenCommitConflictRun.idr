@@ -145,7 +145,7 @@ checkCase label (Left err) = do
   pure False
 
 loadedTwiceExpected : List ExpectedDesc
-loadedTwiceExpected = [MkExpected (nm "ReleaseLoaded_graph_release_key") (nm "loadedTwice")]
+loadedTwiceExpected = [MkExpected (nm "ReleaseLoaded_graph_release_key") (nm "loadedTwice") ExpectedOk]
 
 typedErr : ErrorPayloadDesc
 typedErr = ErrorPayload (MkPayload [PayloadFlat (nm "why") (FlowTypeOf textAny)])

@@ -445,58 +445,81 @@ export const anUnclaimedViolationOnAServingInstallationIsADefectNeverStale = pro
 )
 
 /**
- * A write's expected conflict is an outcome, never a refusal: its own statement failing 23505 under the program's
- * expected constraint answers that arm as the call's value, and the same SQLSTATE under another constraint of the same
- * program, one a refusal claims, stays that refusal.
+ * A write's expected constraint arm is an outcome, never a refusal: its own statement failing under a declared
+ * `(sqlstate, constraint)` pair (`23505`, `23514`, `23503`, `23P01`) answers that arm as the call's value; another
+ * constraint or a mismatched SQLSTATE stays a refusal or fault.
  */
 export const anExpectedConflictAnswersItsArmAndNoOtherConstraintDoes = property.exhaust(
-	finite((source) => source.draw(element(["alignment_turn", "alignment_pkey"] as const))),
+	finite((source) => ({
+		code: source.draw(element(["23505", "23514", "23503", "23P01"] as const)),
+		constraint: source.draw(
+			element([
+				"alignment_turn",
+				"alignment_score_check",
+				"alignment_doc_fkey",
+				"alignment_period_excl",
+				"alignment_pkey"
+			] as const)
+		)
+	})),
 	{
 		needs: {},
 		situations: [],
-		check: () => (constraint) =>
-			Effect.gen(function* () {
-				const script = (sent: Sent): Reply =>
-					sent.name === "s_align"
-						? {
-								tag: "Server",
-								code: "23505",
-								schema: "qti",
-								dataType: "",
-								constraint,
-								detail: "i_1",
-								fatal: false
-							}
-						: ordinary(sent)
-				const { outcome } = yield* runScripted("write", script, deadlineMillis)
-				assert.deepEqual(
-					outcome,
-					constraint === "alignment_turn"
-						? { tag: "Value", value: "busy" }
-						: { tag: "Error", error: "Refused", detail: "Alignment.key Confirmed i_1" },
-					"the expected constraint answers its arm; another constraint stays its refusal"
-				)
-			}),
+		check:
+			() =>
+			({ code, constraint }) =>
+				Effect.gen(function* () {
+					const script = (sent: Sent): Reply =>
+						sent.name === "s_align"
+							? {
+									tag: "Server",
+									code,
+									schema: "qti",
+									dataType: "",
+									constraint,
+									detail: "i_1",
+									fatal: false
+								}
+							: ordinary(sent)
+					const { outcome } = yield* runScripted("write", script, deadlineMillis)
+					const matchedArm =
+						code === "23505" && constraint === "alignment_turn"
+							? "busy"
+							: code === "23514" && constraint === "alignment_score_check"
+								? "badScore"
+								: code === "23503" && constraint === "alignment_doc_fkey"
+									? "missingDoc"
+									: code === "23P01" && constraint === "alignment_period_excl"
+										? "overlap"
+										: ""
+					assert.deepEqual(
+						outcome,
+						matchedArm !== ""
+							? { tag: "Value", value: matchedArm }
+							: code === "23505" && constraint === "alignment_pkey"
+								? { tag: "Error", error: "Refused", detail: "Alignment.key Confirmed i_1" }
+								: { tag: "Error", error: "Stale", detail: "Migrated" },
+						"the expected (sqlstate, constraint) answers its arm; any other pair stays a refusal or diagnosed failure"
+					)
+				}),
 		oracle: {
 			kind: "specification",
-			name: "DEN-LIVE-CLAIMS (a): run.write maps only (23505, the program's expected constraint) to its arm"
+			name: "run.write maps exact (sqlstate, constraint) pairs across 23505, 23514, 23503, 23P01 to their declared expected arm and leaves all others refused"
 		},
-		box: "the write's own statement failing 23505 under its expected constraint and under a refusal's",
+		box: "every (sqlstate, constraint) pair over the four constraint SQLSTATEs and four declared expected constraints plus a refusal key",
 		kept: [],
 		kills: [
 			{
 				file: "packages/run/src/run.ts",
-				original: "Arr.findFirst(expected, (e) => e.constraint === target.constraint),",
-				replacement: "Arr.head(expected),",
-				why: "Any unique violation answers the expected arm, so a refused key reads as a met conflict."
+				original: "(e) => e.sqlstate === failure.code.tag && e.constraint === target.constraint",
+				replacement: "(e) => e.constraint === target.constraint",
+				why: "Ignoring sqlstate matches an arm even when a different SQLSTATE fired under the same constraint name."
 			},
 			{
 				file: "packages/run/src/run.ts",
-				original:
-					'if (failure.tag !== "Server" || failure.code.tag !== "23505") {\n\t\treturn Option.none()\n\t}',
-				replacement:
-					'if (failure.tag !== "Server" || failure.code.tag !== "23514") {\n\t\treturn Option.none()\n\t}',
-				why: "A met expected conflict reads as a failure, never as the arm its program declares."
+				original: "(e) => e.sqlstate === failure.code.tag && e.constraint === target.constraint",
+				replacement: '(e) => failure.code.tag === "23505" && e.constraint === target.constraint',
+				why: "Hardcoding 23505 drops CHECK (23514), FK (23503) and exclusion (23P01) expected arms."
 			}
 		]
 	}

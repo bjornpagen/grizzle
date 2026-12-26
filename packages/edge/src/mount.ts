@@ -351,9 +351,9 @@ type Bound<X> = R.Deadline | R.SqlToolDb | X
  * Login L's sessions, provided to a call: its QueryDb and CopyDb (keyed by L's name, the only sessions a principal of
  * L is served by), needing the host's `X` (a Worker's request).
  */
-type SessionsOf<L extends string, X> = <A>(
-	self: Effect.Effect<A, CallError, Query<L>>
-) => Effect.Effect<A, CallError, Bound<X>>
+type SessionsOf<L extends string, X> = <A, E>(
+	self: Effect.Effect<A, E, Query<L>>
+) => Effect.Effect<A, E, Bound<X>>
 
 /** A call bound to its login's sessions: every run of it provided them, and nothing else. */
 const boundCall = <L extends string, X, C extends ToolCall<Query<L>>>(

@@ -2298,11 +2298,15 @@ readBackName {r = MkReadBack n b} = shapeStep readBackObj.shape (Here [b, n]) (I
 
 export
 expectedArm : {e : ExpectedDesc} -> At e -> At e.arm
-expectedArm {e = MkExpected c a} = shapeStep expectedObj.shape (Here [a, c]) (InRecord MHere)
+expectedArm {e = MkExpected c a s} = shapeStep expectedObj.shape (Here [a, c, s]) (InRecord MHere)
 
 export
 expectedConstraint : {e : ExpectedDesc} -> At e -> At e.constraint
-expectedConstraint {e = MkExpected c a} = shapeStep expectedObj.shape (Here [a, c]) (InRecord (MThere MHere))
+expectedConstraint {e = MkExpected c a s} = shapeStep expectedObj.shape (Here [a, c, s]) (InRecord (MThere MHere))
+
+export
+expectedStatus : {e : ExpectedDesc} -> At e -> At e.status
+expectedStatus {e = MkExpected c a s} = shapeStep expectedObj.shape (Here [a, c, s]) (InRecord (MThere (MThere MHere)))
 
 export
 updateProgramStrata : {u : UpdateProgramDesc} -> At u -> At u.strata

@@ -6,7 +6,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { boolean, element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Result, Struct } from "effect"
-import { indexesOf, constraintsOf } from "#cli/snapshot.ts"
+import { indexesOf, constraintsOf, readSnapshot } from "#cli/snapshot.ts"
 import { repoRoot } from "#test/support/files.ts"
 
 /** A counted collection with one inferred key and one explicitly ordered derived key. */
@@ -337,6 +337,92 @@ export const crossingKeepsHolePositions = property.exhaust(
 				original: "slot.members.size === 1",
 				replacement: "slot.members.size >= 1",
 				why: "A hole with a handle would silently drop the retired name."
+			}
+		]
+	}
+)
+
+/** A committed v5 snapshot whose expected entries omit `status` normalizes cleanly to `status: "200"`. */
+export const aLegacyV5SnapshotWithoutExpectedStatusNormalizesTo200 = property.exhaust(
+	finite((source) => source.draw(element(["legacy", "current"] as const))),
+	{
+		box: "a v5 snapshot holding updatePrograms[*].expected entries with or without the status member",
+		needs: {},
+		situations: [],
+		check: () => (form) =>
+			Effect.sync(() => {
+				const Box = g.relation("Box", { id: g.int4, tag: g.str.bytes(32) }, (b) => [b.id])
+				const tagOnce = g.key(
+					"tagOnce",
+					g.disclosed,
+					g.on(Box, (b) => [b.tag])
+				)
+				const layerDecl = g.schema("LegacyExpected", [Box], [tagOnce])
+				const putBox = g.updateProgram(
+					"putBox",
+					layerDecl,
+					g.call,
+					g
+						.transition(layerDecl)
+						.params({ id: g.int4, tag: g.str.bytes(32) })
+						.changes((u, p) => [u.insert(Box, (r) => r.project({ id: p.id, tag: p.tag }))]),
+					[g.expected(tagOnce, "duplicateTag")],
+					[],
+					() => []
+				)
+				const described = descOf(repoRoot, [
+					{ module: "legacy.schema.ts", export: "LegacyExpected", value: layerDecl },
+					{ module: "legacy.schema.ts", export: "putBox", value: putBox }
+				])
+				if (described.kind === "refused") {
+					return assert.fail(textOf(described.refusals))
+				}
+				const [input] = described.inputs
+				if (input === undefined) {
+					return assert.fail("missing installation")
+				}
+				const [layer] = input.description.schemas
+				const updatePrograms =
+					form === "legacy"
+						? Arr.map(layer.updatePrograms, (p) => ({
+								...p,
+								expected: Arr.map(p.expected, (e) => ({ arm: e.arm, constraint: e.constraint }))
+							}))
+						: layer.updatePrograms
+				const snap = textOf({
+					format: "grizzle.snapshot",
+					version: 5,
+					root: input.description.root,
+					generation: { ordinal: 0 },
+					description: {
+						...input.description,
+						schemas: [{ ...layer, updatePrograms }]
+					},
+					objects: []
+				})
+				const read = readSnapshot(snap)
+				assert.equal(read.kind, "read", `${form}: snapshot decodes cleanly`)
+				if (read.kind === "read") {
+					const [readLayer] = read.value.description.schemas
+					const [readProgram] = readLayer.updatePrograms
+					assert.deepEqual(
+						readProgram?.expected,
+						[{ arm: "duplicateTag", constraint: "tagOnce", status: "200" }],
+						`${form}: normalized expected carries status "200"`
+					)
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "packages/cli/src/snapshot.ts normalizeLegacyDesc carries legacy 2-key expected entries forward to status '200'"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/cli/src/snapshot.ts",
+				original: 'if (keys.length === 2 && keys[0] === "arm" && keys[1] === "constraint")',
+				replacement: 'if (keys.length === 99 && keys[0] === "arm" && keys[1] === "constraint")',
+				why: "Disabling legacy expected normalization refuses pre-existing committed v5 snapshots lacking status."
 			}
 		]
 	}

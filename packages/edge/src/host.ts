@@ -5,7 +5,13 @@ import { HttpEffect, type HttpServerRequest, HttpServerResponse } from "effect/h
 import * as Http from "effect/http"
 import { notRoleClaims } from "#edge/authorize.ts"
 import { requestJson } from "#edge/body.ts"
-import { type CallError, errorJson, refusalStatus, RequestRefused } from "#edge/errors.ts"
+import {
+	type CallError,
+	type EndpointError,
+	errorJson,
+	refusalStatus,
+	RequestRefused
+} from "#edge/errors.ts"
 import type { Endpoints } from "#edge/generated.ts"
 import {
 	type Answer,
@@ -131,7 +137,7 @@ type Routed<S> =
 			readonly serve: (
 				sessions: Sessions<S>,
 				run: Runner<S>
-			) => Effect.Effect<Answer, RequestRefused | CallError>
+			) => Effect.Effect<Answer, RequestRefused | EndpointError>
 	  }
 
 const unmatched: DirectRoute = { tag: "Unmatched" }

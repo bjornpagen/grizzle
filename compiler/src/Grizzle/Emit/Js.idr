@@ -219,10 +219,15 @@ programValue p logins = valueOf (shape p)
     ||| A write's outcome, `(rows) => ({ <name>: R.kit.back(rows, at, width).map(decode), ... })`: each read-back's rows,
     ||| which the call's one row answers as `width` arrays from column `at` on (the commit mark is column 0, then each
     ||| read-back's columns in the program's order), each row its columns' values at one position.
-    ||| An expected conflict: the key's constraint name (the compiler's own), and the answer the call gives when a unique
-    ||| violation of it rolled the call back.
+    ||| An expected constraint: its DDL constraint name, SQLSTATE, arm tag, HTTP status, and runtime answer when a
+    ||| violation of it rolled the call back whole.
     expectedArm : ExpectedArmSpec -> TsExpr
-    expectedArm a = EObject [("constraint", EString (identText a.constraint)), ("answer", EObject [("tag", EString (identNameText a.arm))])]
+    expectedArm a =
+      EObject [ ("constraint", EString (identText a.constraint))
+              , ("sqlstate", EString (pack (sqlstateChars a.sqlstate)))
+              , ("arm", EString (identNameText a.arm))
+              , ("status", EInteger (natToInteger (expectedStatusCode a.status)))
+              , ("answer", EObject [("tag", EString (identNameText a.arm))]) ]
 
     ||| A program answering expected conflicts answers its committed call as `{ tag: "committed", row }`, `row` its
     ||| read-backs; one answering none, its read-backs alone.

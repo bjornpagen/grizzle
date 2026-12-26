@@ -6,10 +6,29 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Name
+import Grizzle.Desc.Ast as Desc
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Scan
 import public Grizzle.Logical.Arm
+
+%hide Grizzle.Desc.Ast.ChangeOp
+%hide Grizzle.Desc.Ast.MkChange
+%hide Grizzle.Desc.Ast.MkReadBack
+%hide Grizzle.Desc.Ast.ProgramMode
+%hide Grizzle.Desc.Ast.MkOutcomeArm
+%hide Grizzle.Desc.Ast.ChangeDesc.op
+%hide Grizzle.Desc.Ast.ChangeDesc.target
+%hide Grizzle.Desc.Ast.UpdateProgramDesc.mode
+%hide Grizzle.Desc.Ast.UpdateProgramDesc.params
+%hide Grizzle.Desc.Ast.UpdateProgramDesc.strata
+%hide Grizzle.Desc.Ast.UpdateProgramDesc.expected
+%hide Grizzle.Desc.Ast.UpdateProgramDesc.gates
+%hide Grizzle.Desc.Ast.UpdateProgramDesc.outcome
+%hide Grizzle.Desc.Ast.ExpectedDesc.arm
+%hide Grizzle.Desc.Ast.ExpectedDesc.constraint
+%hide Grizzle.Desc.Ast.ExpectedDesc.status
+%hide Grizzle.Desc.Ast.OutcomeArmDesc.arm
 
 %default total
 
@@ -293,15 +312,17 @@ answerArms : WriteAnswer r w -> List (OutcomeArm r w)
 answerArms AnswersCommit = []
 answerArms (AnswersArms as l _) = as ++ [l]
 
-||| A conflict an update program answers as one of its outcomes: its arm, the key or inclusion that is met, and the
-||| changes (by their place in the program's change order) that can meet it, at least one. Built only by Check.Program,
-||| which refuses a constraint named twice, one no change can meet, and an arm answering two constraints one change can
-||| meet alike, so an arm always says which constraint was met.
+||| A constraint an update program answers as one of its outcomes: its arm, the constraint that is met, its HTTP
+||| status (`ExpectedOk` for a regular 200 outcome arm, or a 4xx expected refusal status), and the changes (by their
+||| place in the program's change order) that can meet it, at least one. Built only by Check.Program, which refuses a
+||| constraint named twice, one proved never to raise, one no change can meet, and an arm answering two constraints one
+||| change can meet alike, so an arm always says which constraint was met.
 public export
 record ExpectedConflict (0 r : Roster) (0 w : Writer) where
   constructor MkExpectedConflict
   arm : ArmTag w
   constraint : Slot r KConstraint
+  status : Desc.ExpectedStatus
   sites : NonEmpty Nat
 
 ||| An update program's logical IR.

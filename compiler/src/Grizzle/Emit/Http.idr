@@ -283,10 +283,12 @@ outputSchemaOf p = case shape p of
         , ("required", JArray [JString "rows", JString "before", JString "after"])
         , ("additionalProperties", JBool False) ]
   WriteCase _ _ _ arms@(_ :: _) _ =>
-    JObject [ ("type", JString "object")
-            , ("oneOf", JArray
-                (taggedSchema "committed" [("row", objectSchema (output p))]
-                 :: map (\arm => taggedSchema (identNameText arm) []) (uniqueArms arms))) ]
+    let committed = taggedSchema "committed" [("row", objectSchema (output p))] in
+    case uniqueArms (filter (\a => a.status == ExpectedOk) arms) of
+      [] => committed
+      ok@(_ :: _) =>
+        JObject [ ("type", JString "object")
+                , ("oneOf", JArray (committed :: map (\arm => taggedSchema (identNameText arm) []) ok)) ]
   _ => objectSchema (output p)
   where
     edgeSchema : Json
@@ -769,13 +771,21 @@ record RouteDoc where
   docInput : Json
   docOutput : Json
   docMaxBodyBytes : Bits64
+  docExpectedRefusals : List ExpectedArmSpec
 
 ||| A login's routes as documented: the checked routes, each once, or checkedRoutes' internal error.
 export
 routeDocs : (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> Outcome (List RouteDoc)
 routeDocs l es = mapOutcome (map doc) (checkedRoutes l es)
   where
+    expectedRefusalsOf : ProgramSpec ev -> List ExpectedArmSpec
+    expectedRefusalsOf p = case shape p of
+      WriteCase _ _ _ arms _ =>
+        nubBy (\a, b => a.status == b.status && a.arm == b.arm && a.constraint == b.constraint)
+              (filter (\a => a.status /= ExpectedOk) arms)
+      _ => []
+
     doc : (EndpointRoutes l.login.declared, Route) -> RouteDoc
     doc (e, r) = let p = program r in
       MkRouteDoc (routePath l r) (routeMethod r) ((roleOf e).userNameText ++ "." ++ programName p) (caseWrites (shape p))
-                 (inputSchemaOf p) (outputSchemaOf p) (bodyBytesOf p)
+                 (inputSchemaOf p) (outputSchemaOf p) (bodyBytesOf p) (expectedRefusalsOf p)

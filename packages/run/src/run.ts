@@ -2434,21 +2434,24 @@ export const failedWrite = <I, Ks extends RefusalKeys>(
 	classifyWriteFailure(session, who, refusals, patterns, failure, inputs, atCommit, false)
 
 /**
- * The outcome a failed call answers as an expected conflict: a unique violation (23505) of one of the program's
- * expected keys, which rolled the call back whole. Any other failure, a unique violation of another key among them,
- * stays a refusal or a fault.
+ * The outcome a failed call answers as an expected constraint arm: a constraint violation whose SQLSTATE and
+ * constraint name match one of the program's expected arms, which rolled the call back whole. Any other failure stays
+ * a refusal or a fault.
  */
 const expectedOf = <O>(
 	expected: ReadonlyArray<ExpectedArm<O>>,
 	failure: Failure
 ): Option.Option<O> => {
-	if (failure.tag !== "Server" || failure.code.tag !== "23505") {
+	if (failure.tag !== "Server") {
 		return Option.none()
 	}
 	const target = failure.target
 	return target.tag === "Constraint"
 		? Option.map(
-				Arr.findFirst(expected, (e) => e.constraint === target.constraint),
+				Arr.findFirst(
+					expected,
+					(e) => e.sqlstate === failure.code.tag && e.constraint === target.constraint
+				),
 				(e) => e.answer
 			)
 		: Option.none()

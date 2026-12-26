@@ -429,6 +429,43 @@ checkWideLoadBundled pg = case decodeInputBytes (bytesFromUtf8 (wideWriteDesc "l
     other => Left ("checkInstallation failed: " ++ failOf other)
 
 ------------------------------------------------------------------------------------------------------------------------
+-- Expected constraints raising under one constraint name: only one entry's arm could answer a call
+
+-- `Item` under two key constraints, `uniqueSeq` on {seq} and `key` on `terms`, written by a program expecting both:
+-- `uniqueSeq` under the arm `duplicateSeq` (200) and `key` under `arm` (422).
+expectedTwoKeysDesc : (key : String) -> (terms : List String) -> (arm : String) -> String
+expectedTwoKeysDesc key terms arm =
+  "{\"description\":{\"root\":\"Shop\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[{\"disclosure\":\"hidden\",\"name\":\"uniqueSeq\",\"rule\":{\"kind\":\"key\",\"side\":{\"relation\":\"Item\",\"terms\":[{\"attribute\":\"seq\",\"kind\":\"attribute\"}],\"where\":[]}}},"
+  ++ "{\"disclosure\":\"hidden\",\"name\":\"" ++ key ++ "\",\"rule\":{\"kind\":\"key\",\"side\":{\"relation\":\"Item\",\"terms\":["
+  ++ joinBy "," (map (\t => "{\"attribute\":\"" ++ t ++ "\",\"kind\":\"attribute\"}") terms) ++ "],\"where\":[]}}}"
+  ++ "],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[{\"connections\":8,\"name\":\"app\",\"principals\":[\"writer\"],\"slaMillis\":1000}],\"name\":\"Shop\",\"policies\":[{\"principal\":\"writer\",\"relation\":\"Item\",\"rows\":{\"kind\":\"all\"}}],\"principals\":[{\"claims\":[],\"hiddenReads\":[],\"name\":\"writer\",\"opens\":[],\"reads\":[],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[\"createItems\"]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"bytes\":{\"bytes\":32,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"seq\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"status\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"tag\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[{\"expected\":[{\"arm\":\"duplicateSeq\",\"constraint\":\"uniqueSeq\",\"status\":\"200\"},"
+  ++ "{\"arm\":\"" ++ arm ++ "\",\"constraint\":\"" ++ key ++ "\",\"status\":\"422\"}"
+  ++ "],\"gates\":[],\"mode\":\"call\",\"name\":\"createItems\",\"outcome\":[],\"params\":[{\"name\":\"items\",\"type\":{\"heading\":[{\"name\":\"id\",\"type\":{\"bytes\":{\"bytes\":32,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}},{\"name\":\"seq\",\"type\":{\"kind\":\"int8\"}},{\"name\":\"status\",\"type\":{\"kind\":\"int8\"}},{\"name\":\"tag\",\"type\":{\"kind\":\"int8\"}}],\"kind\":\"relation\"}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"kind\":\"param\",\"name\":\"items\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"lets\":[]}]}],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+
+-- `uniqueStatusSeq` holds `uniqueSeq`'s column, so `uniqueSeq`'s index enforces both and a violation of either raises
+-- under `uniqueSeq`'s name: its second arm could answer no call, and the entry is refused naming both constraints.
+checkExpectedOneNameTwoArms : (0 pg : Pg19Assumed) -> Either String ()
+checkExpectedOneNameTwoArms pg =
+  case decodeInputBytes (bytesFromUtf8 (expectedTwoKeysDesc "uniqueStatusSeq" ["seq", "status"] "duplicateStatusSeq")) of
+    NotDecoded u => Left ("decode error: " ++ u.message)
+    Decoded inp => case checkInstallation pg Fresh authorsOnly inp of
+      Done ci => case lower BootstrapSuperuser AdviceOn ci noBundleImports of
+        Refused (MkNonEmpty r []) =>
+          let told = codeText (refusalCodeNumber r.kind) ++ " " ++ renderDoc (refusalMessage r)
+              place = case r.at of
+                InDescription p => printJsonPath p
+                _ => "elsewhere" in
+          okIf (isPrefixOf "GZ0603 " told && isInfixOf "`Shop.uniqueStatusSeq`" told && isInfixOf "`Shop.uniqueSeq`" told
+                  && place == "$.schemas[0].updatePrograms[0].expected[1]")
+            ("expected GZ0603 naming uniqueStatusSeq and uniqueSeq at expected[1], got " ++ told ++ " at " ++ place)
+        other => Left ("expected one GZ0603 refusal naming uniqueStatusSeq and uniqueSeq, got " ++ failOf other)
+      other => Left ("checkInstallation failed: " ++ failOf other)
+
+-- `uniqueTag` has an index of its own, so each constraint raises under its own name and each arm can answer.
+checkExpectedTwoNamesTwoArms : (0 pg : Pg19Assumed) -> Either String ()
+checkExpectedTwoNamesTwoArms pg = checkEndToEndOk pg (expectedTwoKeysDesc "uniqueTag" ["tag"] "duplicateTag")
+
+------------------------------------------------------------------------------------------------------------------------
 -- Runner (100% total)
 
 report : List (String, Either String ()) -> IO Bool
@@ -496,6 +533,8 @@ main = do
         , ("OVER-100 CallMode 107 params (88 rels + 19 scalars, AdviceOn) bundles cleanly", checkWideCallBundled pg AdviceOn)
         , ("OVER-100 CallMode 100 params boundary stays DirectPack", checkWideCallBoundaryDirect pg)
         , ("OVER-100 LoadMode 105 params (102 rels + 3 scalars) bundles cleanly", checkWideLoadBundled pg)
+        , ("EXPECTED two constraints one index enforces, under two arms, refused naming both", checkExpectedOneNameTwoArms pg)
+        , ("EXPECTED two constraints of two indexes, under two arms, lowers", checkExpectedTwoNamesTwoArms pg)
         ]
   ok <- report results
   if ok

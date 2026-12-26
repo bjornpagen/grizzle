@@ -6,6 +6,23 @@ import { Array as Arr, Data } from "effect"
 export type CallError = R.WriteError<R.RefusalKeys>
 
 /**
+ * An expected constraint refusal of a write whose declared HTTP status is 4xx: the transaction rolled back whole,
+ * nothing committed, and the endpoint answers `status` with `{ _tag: "ExpectedRefusal", code, constraint }`.
+ */
+export class ExpectedRefusal extends Data.TaggedError("ExpectedRefusal")<{
+	readonly status: R.ExpectedRefusalStatus
+	readonly code: string
+	readonly constraint: string
+}> {
+	override get message(): string {
+		return `ExpectedRefusal (${String(this.status)}): ${this.code} (${this.constraint})`
+	}
+}
+
+/** Every error a prepared endpoint call can fail with: a runtime CallError, or a 4xx ExpectedRefusal. */
+export type EndpointError = CallError | ExpectedRefusal
+
+/**
  * The status each runtime error is answered with: an input the program's encoders or a domain's CHECK refuse 400; a write its constraints
  * refuse 409; a call past its transaction's share of the server's lock table, which the same input meets again, 413; an
  * installation that does not serve the deployed binding, or a call that reached no COMMIT, nothing
@@ -88,8 +105,14 @@ export const refusalStatus: { readonly [K in RefusalKind]: number } = {
  * The JSON body of a refusal or an error: its tag (the runtime's, or `RequestRefused` with its kind) and its members,
  * every one present; the caller tells arms apart by `_tag`.
  */
-export const errorJson = (error: RequestRefused | CallError): Json => {
+export const errorJson = (error: RequestRefused | EndpointError): Json => {
 	switch (error._tag) {
+		case "ExpectedRefusal":
+			return jsonObject([
+				["_tag", error._tag],
+				["code", error.code],
+				["constraint", error.constraint]
+			])
 		case "RequestRefused":
 			return jsonObject([
 				["_tag", error._tag],
@@ -159,5 +182,9 @@ export const errorJson = (error: RequestRefused | CallError): Json => {
 }
 
 /** The status of a refusal or an error. */
-export const statusOf = (error: RequestRefused | CallError): number =>
-	error._tag === "RequestRefused" ? refusalStatus[error.kind] : callStatus[error._tag]
+export const statusOf = (error: RequestRefused | EndpointError): number =>
+	error._tag === "RequestRefused"
+		? refusalStatus[error.kind]
+		: error._tag === "ExpectedRefusal"
+			? error.status
+			: callStatus[error._tag]

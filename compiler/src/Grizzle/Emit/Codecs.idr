@@ -1141,15 +1141,18 @@ data ViolatingSpec : (0 ev : Evidence) -> Nat -> Type where
   ViolatingFromDetail : ViolatingSpec ev k
   ViolatingFromRead   : PreparedSpec ev k WholeInput -> ViolatingSpec ev k
 
-||| An expected conflict a write answers itself: a unique violation (23505) of `constraint`, the compiler's own name of
-||| the key it minted (Ddl.ConstraintName.constraintIdent), rolls the call back whole and answers its arm `{ tag: arm }`
-||| as the call's outcome, never a refusal (WriteIR.expected: only a key's conflict, Check.Program). Both are spelt as
-||| strings only where the module is printed (Emit.Js).
+||| An expected constraint outcome a write answers itself: a violation (`sqlstate`, e.g. 23505, 23514, 23503, 23P01) of
+||| `constraint`, the compiler's own name of the constraint (Ddl.ConstraintName.constraintIdent), rolls the call back
+||| whole and answers its arm `{ tag: arm }` as the call's runtime outcome (and on HTTP endpoints, either 200 with
+||| `{ tag: arm }` or the declared 4xx refusal status with `{ _tag: "ExpectedRefusal", code: arm, constraint }`). Both
+||| are spelt as strings only where the module is printed (Emit.Js).
 public export
 record ExpectedArmSpec where
   constructor MkExpectedArmSpec
   constraint : SqlIdent
+  sqlstate : SqlState
   arm : IdentName
+  status : ExpectedStatus
 
 public export
 record RefusalSpec (0 ev : Evidence) (k : Nat) where
@@ -1575,10 +1578,10 @@ programType p logins =
        PageCase (BidirectionalSpec _ _ _ _ _) _ _ => TRun TyPage [i, row, TLitString "Bidirectional", ls, rs]
        PageCase (PositionedSpec _) _ _ => TRun TyPage [i, row, TLitString "Positioned", ls, rs]
        WriteCase refusals _ _ [] _ => TRun TyWrite [i, row, refusalKeys refusals, ls, rs]
-       -- a program answering expected conflicts: its committed answer (tag `committed`, its read-backs its `row`) or an arm's
+       -- a program answering expected constraints: its committed answer (tag `committed`, its read-backs its `row`) or an arm's
        WriteCase refusals _ _ (a :: as) _ =>
          TRun TyWrite [ i, TUnion (TRecord [MkTsField (propKey "tag") (TLitString "committed"), MkTsField (propKey "row") row]
-                                  ::: map (\x => TRecord [MkTsField (propKey "tag") (TLitString (identNameText x.arm))]) (a :: as))
+                                  ::: map (\arm => TRecord [MkTsField (propKey "tag") (TLitString (identNameText arm))]) (nub (map (.arm) (a :: as))))
                       , refusalKeys refusals, ls, rs]
        -- a load: its scalars, one document, each expected arm's answer (`never` when none) and its refusals
        LoadCase _ refusals _ arms _ =>
@@ -1592,7 +1595,9 @@ programType p logins =
     -- Each expected arm's answer, `{ readonly tag: "<arm>" }`, a union; `never` for a load answering none.
     armAnswers : List ExpectedArmSpec -> TsType
     armAnswers [] = TNever
-    armAnswers (a :: as) = TUnion (map (\x => TRecord [MkTsField (propKey "tag") (TLitString (identNameText x.arm))]) (a ::: as))
+    armAnswers arms@(_ :: _) = case nub (map (.arm) arms) of
+      [] => TNever
+      (x :: xs) => TUnion (map (\arm => TRecord [MkTsField (propKey "tag") (TLitString (identNameText arm))]) (x ::: xs))
 
 ||| The type of a login's export: `R.Login<"name", { readonly role: R.Role<"name", "role", <Login><Role>Claims, true | false>; ... }>`.
 export

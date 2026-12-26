@@ -1233,13 +1233,47 @@ record ReadBackDesc where
 public export
 data ProgramMode = ModeCall | ModeLoad
 
-||| A key or inclusion constraint the program's changes may raise, answered as the named success arm beside the
-||| call's refusals (every other constraint it can raise stays a refusal).
+||| The HTTP status an endpoint answers when an expected constraint fires: 200 (the arm is a regular outcome of the
+||| call, answered as `{ tag: "<arm>" }`), or one of the closed 4xx refusal statuses (403, 404, 409, 412, 422),
+||| answered as `{ _tag: "ExpectedRefusal", code: "<arm>", constraint: "<constraint>" }`.
+public export
+data ExpectedStatus
+  = ExpectedOk
+  | ExpectedForbidden
+  | ExpectedNotFound
+  | ExpectedConflict
+  | ExpectedPreconditionFailed
+  | ExpectedUnprocessable
+
+public export
+Eq ExpectedStatus where
+  ExpectedOk == ExpectedOk = True
+  ExpectedForbidden == ExpectedForbidden = True
+  ExpectedNotFound == ExpectedNotFound = True
+  ExpectedConflict == ExpectedConflict = True
+  ExpectedPreconditionFailed == ExpectedPreconditionFailed = True
+  ExpectedUnprocessable == ExpectedUnprocessable = True
+  _ == _ = False
+
+||| The HTTP status code of an ExpectedStatus.
+public export
+expectedStatusCode : ExpectedStatus -> Nat
+expectedStatusCode ExpectedOk = 200
+expectedStatusCode ExpectedForbidden = 403
+expectedStatusCode ExpectedNotFound = 404
+expectedStatusCode ExpectedConflict = 409
+expectedStatusCode ExpectedPreconditionFailed = 412
+expectedStatusCode ExpectedUnprocessable = 422
+
+||| A declared schema constraint the program's changes may raise, answered as the named arm beside the call's refusals
+||| (every other constraint it can raise stays a refusal), with its HTTP status (`200` for an outcome arm, or a 4xx
+||| expected refusal status).
 public export
 record ExpectedDesc where
   constructor MkExpected
   constraint : Name
   arm : Name
+  status : ExpectedStatus
 
 ||| One arm of an update program's outcome: its name, and its body, read in the call's final state, of at most one tuple.
 public export

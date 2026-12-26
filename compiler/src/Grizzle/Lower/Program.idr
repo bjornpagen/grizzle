@@ -1951,9 +1951,8 @@ lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
               sentTypes = sentTypesOf env.speller ns rowId sent
               bundledWriters = if isNil pack.bundles then [] else writers in
           andThen (traverseO (perRole members rps sentTypes pack gates before stmts checks outs lock) (neToList (writeProofs w))) (\calls =>
-          -- each expected conflict: its key's name as the DDL mints it, and its arm (a call's or a load's alike)
-          andThen (traverseO (\e => mapOutcome (\n => MkExpectedArmSpec n (armTagName e.arm))
-                               (constraintIdent cs (MkDecl e.constraint))) ir.expected) (\arms =>
+          -- each expected constraint: its DDL constraint name, every SQLSTATE it can raise, its arm and HTTP status
+          andThen (andThen (traverseO expectedArmOf ir.expected) (answeredOnce 0 [])) (\arms =>
             case ir.mode of
               CallMode =>
                 mapOutcome (\roles =>
@@ -1963,6 +1962,56 @@ lowerWrite cs writesByAt env ns rowId root cr objs names loads rs advice rp w =
                   (rolesMap (map (\c => (c.principal, c.call)) calls))
               LoadMode => mapOutcome (\(s, os) => (s, os, allJudges, maintainHelpers, pack.bundles, bundledWriters)) (loadOf pack.layout members refusals footprint arms calls adm)))))))))))))))))))))
   where
+    constraintSqlstates : Decl (envOf cs) KConstraint -> List SqlState
+    constraintSqlstates d = case constraintRole cs d of
+      KeyOf _ _ => [SqlUniqueViolation]
+      PartialKeyOf _ _ _ => [SqlUniqueViolation]
+      OverlapKeyOf _ _ => [SqlExclusionViolation]
+      ProbedKeyOf _ _ => [SqlCheckViolation]
+      InclusionOf _ (NativeInclusion i) => case nativeEnforcement i of
+        Immediate _ => [SqlForeignKeyViolation]
+        AtCommit => [SqlCheckViolation]
+      InclusionOf _ (SetWise _) => [SqlCheckViolation]
+      ImportReferenceOf _ _ _ => [SqlForeignKeyViolation]
+      PeriodReferenceOf _ _ _ _ => [SqlForeignKeyViolation]
+      TupleOf _ _ => [SqlCheckViolation]
+      AccumulatedTupleOf _ _ => [SqlCheckViolation]
+      ProbedTupleOf _ _ => [SqlCheckViolation]
+      DenialOf _ _ _ => [SqlCheckViolation]
+      SequenceOf q => case (nativeEnforcement q.inclusion, q.ordering) of
+        (Immediate _, PositionedAt _) => [SqlForeignKeyViolation, SqlCheckViolation]
+        (Immediate _, Unpositioned) => [SqlForeignKeyViolation]
+        (AtCommit, _) => [SqlCheckViolation]
+      HierarchyOf _ => [SqlUniqueViolation, SqlCheckViolation]
+      DenseSequenceOf _ _ => []
+      FirstWriterOf _ => []
+      ProvedTupleOf _ => []
+      ProvedDenialOf => []
+      FoldOf _ => []
+
+    expectedArmOf : {0 wr : Writer} -> ExpectedConflict (rosterOf (envOf cs)) wr -> Outcome (QualName, List ExpectedArmSpec)
+    expectedArmOf e =
+      let d = MkDecl e.constraint in
+      andThen (constraintIdent cs d) (\n =>
+        case constraintSqlstates d of
+          [] => ice (Disagreed RefusalSpecsDisagree (SubjectDecl (declPath (envOf cs) d)))
+          sts@(_ :: _) => Done ((declPath (envOf cs) d).declName, map (\st => MkExpectedArmSpec n st (armTagName e.arm) e.status) sts))
+
+    -- The expected entries' arms in the entries' order. A call's answer is found by (constraint name, SQLSTATE), the
+    -- first entry's that holds the pair: an entry sharing a pair with an entry before it under another arm or status
+    -- could answer no call, and is refused at its node `expected[j]`, naming both constraints.
+    answeredOnce : Nat -> List (QualName, List ExpectedArmSpec) -> List (QualName, List ExpectedArmSpec) -> Outcome (List ExpectedArmSpec)
+    answeredOnce _ _ [] = Done []
+    answeredOnce j before ((q, arms) :: rest) =
+      let shadows : ExpectedArmSpec -> ExpectedArmSpec -> Bool
+          shadows o a = o.constraint == a.constraint && o.sqlstate == a.sqlstate && not (o.arm == a.arm && o.status == a.status)
+          refused : List Refusal
+          refused = concatMap (\(oq, os) =>
+            if any (\a => any (\o => shadows o a) os) arms
+              then [MkRefusal (InDescription ((writeIR w).at ++ [AtKey "expected", AtIndex j])) (ExpectedConflictRefused q (RaisesAs oq))]
+              else []) before in
+      mapOutcome (\(here, after) => here ++ after)
+        (both (case refused of { [] => Done arms; (r :: rs) => Refused (MkNonEmpty r rs) }) (answeredOnce (S j) (before ++ [(q, arms)]) rest))
     -- the writer roles of the principals the write serves: the callers of its judges
     writers : List (RoleRef WriterRole)
     writers = nubBy (\a, b => roleIdent a == roleIdent b)

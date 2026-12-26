@@ -1084,16 +1084,55 @@ export const keysOf = <H extends Heading>(
 		)
 	)
 
-/** A key or inclusion constraint a program's changes may raise, answered as the named success arm, not refused. */
+/** An HTTP 4xx refusal status for an expected schema constraint (`g.expectedRefusal`). */
+export type ExpectedRefusalStatus = 403 | 404 | 409 | 412 | 422
+
+/** An HTTP status an expected schema constraint answers on an endpoint (`200` or a 4xx refusal status). */
+export type ExpectedStatus = 200 | ExpectedRefusalStatus
+
+const expectedStatusWord = (status: ExpectedStatus): D.ExpectedStatus => {
+	switch (status) {
+		case 200:
+			return "200"
+		case 403:
+			return "403"
+		case 404:
+			return "404"
+		case 409:
+			return "409"
+		case 412:
+			return "412"
+		case 422:
+			return "422"
+	}
+}
+
+/** A declared schema constraint a program's changes may raise, answered as the named arm with its HTTP status. */
 export interface ExpectedOutcome {
 	readonly constraint: Constraint
 	readonly arm: string
+	readonly status: ExpectedStatus
 }
 
-/** `g.expected(alignedItem, "unknownItem")`. */
+/** `g.expected(alignedItem, "unknownItem")`: answers `{ tag: "unknownItem" }` with HTTP 200. */
 export const expected = (constraint: Constraint, arm: string): ExpectedOutcome => ({
 	constraint,
-	arm
+	arm,
+	status: 200
+})
+
+/**
+ * `g.expectedRefusal(staleDraft, "staleDraft", 412)`: answers `{ tag: "staleDraft" }` in `R.write`, and on an HTTP
+ * endpoint answers `status` (`403 | 404 | 409 | 412 | 422`) with `{ _tag: "ExpectedRefusal", code: arm, constraint }`.
+ */
+export const expectedRefusal = (
+	constraint: Constraint,
+	arm: string,
+	status: ExpectedRefusalStatus
+): ExpectedOutcome => ({
+	constraint,
+	arm,
+	status
 })
 
 export type ProgramBody<N extends string, P> = (
@@ -1784,7 +1823,11 @@ export const updateProgram = <N extends string, P extends ParamSpecs>(
 									params: params.lower(l),
 									strata: [stratumOf(first), ...rest.map(stratumOf)],
 									reads: lowered.reads,
-									expected: outcomes.map((e) => ({ constraint: l.ref(e.constraint), arm: e.arm })),
+									expected: outcomes.map((e) => ({
+										constraint: l.ref(e.constraint),
+										arm: e.arm,
+										status: expectedStatusWord(e.status)
+									})),
 									gates: gates.map((g) => g.expr(l)),
 									outcome: armsLowered.map((a) =>
 										l.spanned({ arm: a.arm, body: a.lower(l) }, a.span)

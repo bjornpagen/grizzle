@@ -2364,7 +2364,7 @@ const elicitEndpoints: Endpoints<string, ElicitLedger, false> = {
 					call: {
 						role: "author",
 						readsAttestation: false,
-						program: { tag: "Write", name: "Signoff.commit", roles: ["author"] },
+						program: { tag: "Write", name: "Signoff.commit", roles: ["author"], expected: [] },
 						inputSchema: anyObjectSchema,
 						outputSchema: anyObjectSchema,
 						maxBodyBytes: 512,
@@ -2462,7 +2462,7 @@ const elicitEndpoints: Endpoints<string, ElicitLedger, false> = {
 					call: {
 						role: "author",
 						readsAttestation: false,
-						program: { tag: "Write", name: "Signoff.bare", roles: ["author"] },
+						program: { tag: "Write", name: "Signoff.bare", roles: ["author"], expected: [] },
 						inputSchema: anyObjectSchema,
 						outputSchema: anyObjectSchema,
 						maxBodyBytes: 512,

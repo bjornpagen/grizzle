@@ -9,12 +9,15 @@ module Grizzle.Emit.OpenApi
 
 import Data.List
 import Grizzle.Base.Prelude
+import Grizzle.Types
 import Grizzle.Refusal
 import Grizzle.Desc.Ast
 import Grizzle.Json
 import Grizzle.Encoding.Sha256
 import Grizzle.Emit.Codecs
 import Grizzle.Program
+import Grizzle.Name
+import Grizzle.Sql.Ast
 import Grizzle.Emit.Http
 
 %default total
@@ -64,6 +67,12 @@ unavailable = errorArm "Unavailable" [("retry", JObject [("const", JString "safe
 commitUnknown : Json
 commitUnknown = errorArm "CommitUnknown" [("retry", JObject [("const", JString "never")]), ("phase", string)]
 
+expectedRefusalArm : ExpectedArmSpec -> Json
+expectedRefusalArm a =
+  errorArm "ExpectedRefusal"
+    [ ("code", JObject [("const", JString (identNameText a.arm))])
+    , ("constraint", JObject [("const", JString (identText a.constraint))]) ]
+
 anyOf : List Json -> Json
 anyOf [x] = x
 anyOf xs = JObject [("oneOf", JArray xs)]
@@ -75,19 +84,31 @@ response : String -> Json -> Json
 response what schema = JObject [("description", JString what), ("content", jsonBody schema)]
 
 ||| The statuses the edge answers for a route, in ascending order, each with the exact error bodies it can carry
-||| (`refusalStatus` and `callStatus`): a read never answers 409 or 500, a write may. 413 states the route's bound.
+||| (`refusalStatus`, `callStatus` and any 4xx expected refusals): a read never answers 409 or 500, a write may.
+||| 413 states the route's bound.
 responses : RouteDoc -> Json
 responses r =
+  let refsFor : ExpectedStatus -> List Json
+      refsFor st = map expectedRefusalArm (filter (\a => a.status == st) (docExpectedRefusals r))
+      optStatus : ExpectedStatus -> List JsonMember
+      optStatus st = case refsFor st of
+        [] => []
+        xs@(_ :: _) => [(show (expectedStatusCode st), response "An expected constraint refused the write." (anyOf xs))] in
   JObject ([ ("200", response "The program's output." (docOutput r))
            , ("400", response "The body is not the program's input, or a refinement type's CHECK refused it."
                        (anyOf [requestRefused ["input"], inputRefused, domainRefused]))
            , ("401", response "No Clerk session token, or one that does not verify or has expired."
                        (requestRefused ["unauthenticated", "tokenExpired"]))
-           , ("403", response "The session's claims are not the route's role's." (requestRefused ["forbidden"])) ]
+           , ("403", response "The session's claims are not the route's role's."
+                       (anyOf (requestRefused ["forbidden"] :: refsFor ExpectedForbidden))) ]
+           ++ optStatus ExpectedNotFound
            ++ (if docWrites r
-                 then [("409", response "A constraint refused the write; its violating keys when the read confirmed them." refused)]
+                 then [("409", response "A constraint refused the write; its violating keys when the read confirmed them."
+                                 (anyOf (refused :: refsFor ExpectedConflict)))]
                  else [])
+           ++ optStatus ExpectedPreconditionFailed
            ++ [ ("413", response ("The body holds more than " ++ show (docMaxBodyBytes r) ++ " bytes.") (requestRefused ["inputTooLarge"])) ]
+           ++ optStatus ExpectedUnprocessable
            ++ (if docWrites r
                  then [("500", response "The COMMIT was sent and its answer never came; it may have committed." commitUnknown)]
                  else [])

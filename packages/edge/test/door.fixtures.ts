@@ -125,7 +125,10 @@ const callOf = <L extends string, N extends string>(
 ): ToolCall<Ledger> => ({
 	role: role.name,
 	readsAttestation: role.readsAttestation,
-	program: { tag, name, roles: [role.name] },
+	program:
+		tag === "Write"
+			? { tag: "Write", name, roles: [role.name], expected: [] }
+			: { tag: "Read", name, roles: [role.name] },
 	inputSchema: anyObject,
 	outputSchema: anyObject,
 	maxBodyBytes: 1024,

@@ -415,17 +415,30 @@ export interface Write<I, O, Ks extends RefusalKeys, L extends string, R extends
 	/** The outcome: the call's one row decoded, each read-back's rows and its children's read from its arrays (kit.backRead). */
 	readonly outcome: (rows: ReadonlyArray<Cells>) => O
 	/**
-	 * Each expected conflict the program answers itself: a unique violation (23505) of `constraint`, the key's name as
-	 * the compiler minted it, rolled the call back whole, and the call answers `answer`, one of its outcomes.
+	 * Each expected constraint the program answers itself: a violation (`sqlstate`, e.g. 23505, 23514, 23503, 23P01) of
+	 * `constraint`, the constraint's name as the compiler minted it, rolled the call back whole, and the call answers
+	 * `answer`, one of its outcomes.
 	 */
 	readonly expected: ReadonlyArray<ExpectedArm<O>>
 	readonly refusals: ReadonlyArray<RefusalOf<I, Ks>>
 	readonly footprint: LockFootprint<I>
 }
 
-/** An expected conflict of a write: its key's constraint name and the outcome the call answers when it was met. */
+/** An HTTP 4xx refusal status for an expected schema constraint. */
+export type ExpectedRefusalStatus = 403 | 404 | 409 | 412 | 422
+
+/** The HTTP status an expected constraint arm maps to on an endpoint (`200` or a 4xx refusal status). */
+export type ExpectedStatus = 200 | ExpectedRefusalStatus
+
+/**
+ * An expected constraint of a write or load: its DDL constraint name, SQLSTATE, arm tag, HTTP status, and the outcome
+ * the call answers when it was met.
+ */
 export interface ExpectedArm<O> {
 	readonly constraint: string
+	readonly sqlstate: RefusalSqlState
+	readonly arm: string
+	readonly status: ExpectedStatus
 	readonly answer: O
 }
 

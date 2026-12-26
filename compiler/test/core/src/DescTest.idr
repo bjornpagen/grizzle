@@ -955,7 +955,7 @@ schema n bases =
                    [ oneBranch ChangePut (nm "B") (TuplesExpr body) [], oneBranch ChangeUpdate (nm "B") (TuplesParam (nm "rows")) []
                    , MkChange ChangeDelete (TargetRequestSequence (nm "R3") (nm "items")) (ne (MkBranchDesc (TuplesParam (nm "rows")) []) []) ]))
             [MkStratumDesc [] (ne (oneBranch ChangeInsert (nm "B") (TuplesLet (nm "rows__2")) []) [])])
-        [MkReadBack (nm "back") body] [MkExpected (nm "c1") (nm "taken"), MkExpected (nm "c0") (nm "missing")]
+        [MkReadBack (nm "back") body] [MkExpected (nm "c1") (nm "taken") ExpectedOk, MkExpected (nm "c0") (nm "missing") ExpectedConflict]
         [ExprCompare CompareEq (ExprClaim (nm "C") (nm "a")) (ExprLiteral (ValueText (pgText "x")))]
         [MkOutcomeArm (nm "bound") body, MkOutcomeArm (nm "unknown") body]
     , oneStratumProgram (nm "L") ModeLoad [] (ne (oneBranch ChangeInsert (nm "I") (TuplesParam (nm "rows")) []) []) [] [] [] ]

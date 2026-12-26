@@ -470,6 +470,33 @@ programModeWords =
        ModeLoad => Refl
     )
 
+||| ExpectedStatus's words.
+public export
+expectedStatusWords : Words ExpectedStatus
+expectedStatusWords =
+  MkWords
+    (descTs "ExpectedStatus"
+      [ "The HTTP status an endpoint answers when an expected constraint fires: \"200\" for a regular outcome arm"
+      , "(`{ tag: \"<arm>\" }`), or a 4xx refusal status (`{ _tag: \"ExpectedRefusal\", code, constraint }`)." ])
+    (descTsName "expectedStatuses")
+    [ExpectedOk, ExpectedForbidden, ExpectedNotFound, ExpectedConflict, ExpectedPreconditionFailed, ExpectedUnprocessable]
+    (\x => case x of
+       ExpectedOk => "200"
+       ExpectedForbidden => "403"
+       ExpectedNotFound => "404"
+       ExpectedConflict => "409"
+       ExpectedPreconditionFailed => "412"
+       ExpectedUnprocessable => "422"
+    )
+    (\x => case x of
+       ExpectedOk => Refl
+       ExpectedForbidden => Refl
+       ExpectedNotFound => Refl
+       ExpectedConflict => Refl
+       ExpectedPreconditionFailed => Refl
+       ExpectedUnprocessable => Refl
+    )
+
 ||| Visibility's words.
 public export
 visibilityWords : Words Visibility
@@ -1847,8 +1874,9 @@ readBackTs = descTs "ReadBack" []
 public export
 expectedTs : DescTsDecl
 expectedTs = descTs "Expected"
-  [ "A key or inclusion constraint the program can name, which one of its changes can raise, answered as the success arm"
-  , "`arm` beside the call's refusals. Every other constraint the program can raise is a refusal." ]
+  [ "A declared schema constraint the program can name, which one of its changes can raise, answered as the named arm"
+  , "`arm` beside the call's refusals, with HTTP `status` (\"200\" for a regular outcome arm, or a 4xx refusal status)."
+  , "Every other constraint the program can raise is a refusal." ]
 
 public export
 updateProgramTs : DescTsDecl
@@ -2780,8 +2808,9 @@ readBackObj = recordObj readBackTs (member "body" (knot KRelation) $ member "nam
 
 public export
 expectedObj : Obj ExpectedDesc
-expectedObj = recordObj expectedTs (member "arm" nameS $ member "constraint" nameS none)
-  (\[a, c] => MkExpected c a) (\(MkExpected c a) => [a, c]) (\[_, _] => Refl) (\(MkExpected _ _) => Refl) Refl
+expectedObj = recordObj expectedTs
+  (member "arm" nameS $ member "constraint" nameS $ member "status" (word expectedStatusWords) none)
+  (\[a, c, s] => MkExpected c a s) (\(MkExpected c a s) => [a, c, s]) (\[_, _, _] => Refl) (\(MkExpected _ _ _) => Refl) Refl
 
 public export
 outcomeArmTs : DescTsDecl

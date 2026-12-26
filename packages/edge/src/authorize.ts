@@ -7,7 +7,7 @@ import {
 	jsonObject
 } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Effect } from "effect"
-import { type CallError, RequestRefused } from "#edge/errors.ts"
+import { type EndpointError, ExpectedRefusal, RequestRefused } from "#edge/errors.ts"
 import type { EndpointCall } from "#edge/generated.ts"
 
 /** What login L's generated endpoints' calls need: its QueryDb, the call's Deadline, and its SQL tools' sessions. */
@@ -175,12 +175,49 @@ export const notRoleClaims = (role: string, fault: R.InputFault): RequestRefused
  * no Effect of its own: the role's claims decoded from the payload (R.principal fixing who calls), then the body's JSON
  * decoded by the endpoint's `input` codec, then `run` on the runtime, its output encoded by `output`.
  */
+const encodeWriteOutput = <O>(
+	expected: ReadonlyArray<R.ExpectedArm<O>>,
+	out: O,
+	encode: (output: O) => Json
+): Effect.Effect<Json, ExpectedRefusal> => {
+	if (expected.length === 0) {
+		return Effect.succeed(encode(out))
+	}
+	const byRef = Arr.findFirst(expected, (arm) => arm.answer === out)
+	if (byRef._tag === "Some") {
+		const arm = byRef.value
+		return arm.status === 200
+			? Effect.succeed(encode(out))
+			: Effect.fail(
+					new ExpectedRefusal({
+						status: arm.status,
+						code: arm.arm,
+						constraint: arm.constraint
+					})
+				)
+	}
+	const json = encode(out)
+	const tag = isObject(json) ? json.members.get("tag") : undefined
+	if (typeof tag === "string") {
+		const byTag = Arr.findFirst(expected, (arm) => arm.arm === tag)
+		if (byTag._tag === "Some" && byTag.value.status !== 200) {
+			return Effect.fail(
+				new ExpectedRefusal({
+					status: byTag.value.status,
+					code: byTag.value.arm,
+					constraint: byTag.value.constraint
+				})
+			)
+		}
+	}
+	return Effect.succeed(json)
+}
+
 const authorizeWith =
-	<C, L extends string, Name extends string, I, O>(
+	<C, L extends string, Name extends string, I>(
 		role: R.Role<L, Name, C, boolean>,
 		input: (json: Json) => R.Encoded<I>,
-		output: (output: O) => Json,
-		run: (input: I, who: R.Principal<L, Name>) => Effect.Effect<O, CallError, Query<L>>
+		run: (input: I, who: R.Principal<L, Name>) => Effect.Effect<Json, EndpointError, Query<L>>
 	): Authorize<L> =>
 	(payload) => {
 		const caller = callerOf(role, payload)
@@ -196,7 +233,7 @@ const authorizeWith =
 					const decoded = input(json)
 					return decoded.tag === "InputRefused"
 						? decoded
-						: { tag: "Encoded", value: { run: Effect.map(run(decoded.value, who), output) } }
+						: { tag: "Encoded", value: { run: run(decoded.value, who) } }
 				}
 			}
 		}
@@ -215,7 +252,7 @@ export const authorize = Object.freeze({
 		input: (json: Json) => R.Encoded<I>,
 		output: (output: O) => Json
 	): Authorize<P> =>
-		authorizeWith(role, input, output, (decoded, who) => R.read(program, decoded, who)),
+		authorizeWith(role, input, (decoded, who) => Effect.map(R.read(program, decoded, who), output)),
 	page: <
 		I,
 		Row,
@@ -231,7 +268,7 @@ export const authorize = Object.freeze({
 		input: (json: Json) => R.Encoded<R.PageRequest<I, F>>,
 		output: (output: R.PageOf<Row>) => Json
 	): Authorize<P> =>
-		authorizeWith(role, input, output, (decoded, who) => R.page(program, decoded, who)),
+		authorizeWith(role, input, (decoded, who) => Effect.map(R.page(program, decoded, who), output)),
 	write: <
 		I,
 		O,
@@ -247,5 +284,9 @@ export const authorize = Object.freeze({
 		input: (json: Json) => R.Encoded<I>,
 		output: (output: O) => Json
 	): Authorize<P> =>
-		authorizeWith(role, input, output, (decoded, who) => R.write(program, decoded, who))
+		authorizeWith(role, input, (decoded, who) =>
+			Effect.flatMap(R.write(program, decoded, who), (out) =>
+				encodeWriteOutput(program.expected, out, output)
+			)
+		)
 })

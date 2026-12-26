@@ -540,11 +540,25 @@ normalizeLegacyPsqlLogin (JObject [("connections", c), ("name", n), ("principals
   JObject [("connections", c), ("name", n), ("principals", ps), ("statementTimeoutMillis", JInt (natToInteger legacyPsqlStatementTimeoutMillis))]
 normalizeLegacyPsqlLogin v = v
 
+normalizeLegacyExpected : Json -> Json
+normalizeLegacyExpected (JObject [("arm", a), ("constraint", c)]) =
+  JObject [("arm", a), ("constraint", c), ("status", JString "200")]
+normalizeLegacyExpected v = v
+
+normalizeLegacyUpdateProgram : Json -> Json
+normalizeLegacyUpdateProgram (JObject ms) = JObject (map patch ms)
+  where
+    patch : JsonMember -> JsonMember
+    patch ("expected", JArray xs) = ("expected", JArray (map normalizeLegacyExpected xs))
+    patch kv = kv
+normalizeLegacyUpdateProgram v = v
+
 normalizeLegacySchema : Json -> Json
 normalizeLegacySchema (JObject ms) = JObject (map patch ms)
   where
     patch : JsonMember -> JsonMember
     patch ("psqlLogins", JArray xs) = ("psqlLogins", JArray (map normalizeLegacyPsqlLogin xs))
+    patch ("updatePrograms", JArray xs) = ("updatePrograms", JArray (map normalizeLegacyUpdateProgram xs))
     patch kv = kv
 normalizeLegacySchema v = v
 

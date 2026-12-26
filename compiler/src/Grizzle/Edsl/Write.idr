@@ -127,24 +127,30 @@ readBack s e = ReadBackStep (\at => lift2 MkReadBack (nameOf at BearsReadBack s)
 -- ---------------------------------------------------------------------------------------------------------------
 -- Update programs
 
-||| An outcome the program's caller handles: a constraint its changes may raise, answered as the named arm.
+||| An outcome the program's caller handles: a constraint its changes may raise, answered as the named arm with its HTTP status.
 public export
 data ExpectedOutcome : Type where
-  MkExpectedOutcome : Constraint q -> (arm : String) -> ExpectedOutcome
+  MkExpectedOutcome : Constraint q -> (arm : String) -> ExpectedStatus -> ExpectedOutcome
 
-||| `expected alignedItem "unknownItem"` (`g.expected`).
+||| `expected alignedItem "unknownItem"` (`g.expected`, status 200).
 export
 expected : Constraint q -> String -> ExpectedOutcome
-expected = MkExpectedOutcome
+expected c arm = MkExpectedOutcome c arm ExpectedOk
+
+||| `withStatus ExpectedNotFound (expected alignedItem "unknownItem")` (`g.expectedRefusal`, explicit HTTP refusal status).
+export
+withStatus : ExpectedStatus -> ExpectedOutcome -> ExpectedOutcome
+withStatus st (MkExpectedOutcome c arm _) = MkExpectedOutcome c arm st
 
 expectedDesc : DeclPath -> ExpectedOutcome -> Outcome ExpectedDesc
-expectedDesc at (MkExpectedOutcome c arm) = lift2 MkExpected (constraintName c) (nameOf at BearsExpectedArm arm)
+expectedDesc at (MkExpectedOutcome c arm status) =
+  mapOutcome (\(cn, an) => MkExpected cn an status) (both (constraintName c) (nameOf at BearsExpectedArm arm))
 
 -- No two expected outcomes of one arm or one constraint.
 distinctExpected : DeclPath -> List ExpectedDesc -> Outcome (List ExpectedDesc)
 distinctExpected at es =
-  andThen (distinctAttributes at (map (\(MkExpected _ a) => text a) es)) (\_ =>
-    mapOutcome (\_ => es) (distinctAttributes at (map (\(MkExpected c _) => text c) es)))
+  andThen (distinctAttributes at (map (\(MkExpected _ a _) => text a) es)) (\_ =>
+    mapOutcome (\_ => es) (distinctAttributes at (map (\(MkExpected c _ _) => text c) es)))
 
 ||| An update program reading layer `sn`, with parameters `ps`.
 public export

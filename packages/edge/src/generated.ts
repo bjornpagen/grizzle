@@ -1,7 +1,7 @@
 import type * as R from "@bjornpagen/grizzle-run"
 import type { Json, JsonObject } from "@bjornpagen/grizzle-text/json"
 import type { Effect } from "effect"
-import type { CallError } from "#edge/errors.ts"
+import type { CallError, EndpointError } from "#edge/errors.ts"
 
 /**
  * What the edge serves of a generated module (`<m>.schema.g.js`): one `<login>Endpoints` export per login it serves (a module may serve two logins), which the engine's
@@ -32,15 +32,33 @@ export interface Endpoints<L extends string, S, Attested extends boolean> {
  * as `forbidden`), and with them the call, its principal fixed (R.principal): the input's JSON to the program's input
  * (refused as R.InputRefused, with the member's path), the program run (R.read, R.page or R.write), its output to JSON.
  */
+/** The HTTP methods declared routes use. */
+export type Method = "GET" | "POST"
+
+/** The program metadata a mounted call carries: reads, pages, or writes (with their declared expected arms). */
+export type EndpointProgram =
+	| {
+			readonly tag: "Read" | "RoleRead" | "Page"
+			readonly name: string
+			readonly roles: ReadonlyArray<string>
+	  }
+	| {
+			readonly tag: "Write"
+			readonly name: string
+			readonly roles: ReadonlyArray<string>
+			readonly expected: ReadonlyArray<{
+				readonly constraint: string
+				readonly sqlstate: R.RefusalSqlState
+				readonly arm: string
+				readonly status: R.ExpectedStatus
+			}>
+	  }
+
 export interface ToolCall<S> {
 	readonly role: string
 	/** Whether `role` reads any attested membership claim (Clerk's Backend API). */
 	readonly readsAttestation: boolean
-	readonly program: {
-		readonly tag: "Read" | "RoleRead" | "Page" | "Write"
-		readonly name: string
-		readonly roles: ReadonlyArray<string>
-	}
+	readonly program: EndpointProgram
 	readonly inputSchema: JsonObject
 	readonly outputSchema: JsonObject
 	readonly maxBodyBytes: number
@@ -54,7 +72,7 @@ export interface ToolCall<S> {
  * declared routes are HTTP endpoints: an MCP tool's call is none (ToolCall).
  */
 export interface HttpEndpoint<S> extends ToolCall<S> {
-	readonly method: "GET" | "POST"
+	readonly method: Method
 	readonly path: string
 	readonly segments: readonly [PathSegment, ...ReadonlyArray<PathSegment>]
 }
@@ -85,7 +103,7 @@ export interface EndpointCall<S> {
 
 /** A call whose input decoded: run, it answers the program's output as JSON or the call's error. */
 export interface PreparedCall<S> {
-	readonly run: Effect.Effect<Json, CallError, S>
+	readonly run: Effect.Effect<Json, EndpointError, S>
 }
 
 /**

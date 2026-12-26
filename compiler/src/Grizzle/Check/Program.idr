@@ -4812,26 +4812,82 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
         inserted (MkChange ChangePut (TargetRelation n) _) = case lookupName nt KRelation n of { Found r => [r]; Missing => [] }
         inserted _ = []
 
-    -- Whether a change can meet a conflict on a relation's key: it writes rows of it.
+    -- Whether a change can meet a constraint raised by inserting, putting or updating rows of a relation.
     writesRows : Logical.Write.ChangeOp -> Bool
     writesRows DeleteOp = False
-    writesRows (DeleteUnderOp) = False
+    writesRows DeleteUnderOp = False
     writesRows _ = True
 
-    -- The changes, by their place in the program's order, that can meet constraint `d`, or why it is no conflict.
+    -- Every base relation `r` reads, directly (itself if base) or transitively through derived relations.
+    basesOf : Nat -> Decl (envOf c) KRelation -> List QualName
+    basesOf Z r = [declName (envOf c) r]
+    basesOf (S f) r = case definition c r of
+      DerivedBody _ =>
+        nubOrd (concatMap (\br => case br of { ReadsRelationOf r' => basesOf f r'; _ => [] }) (derivedReadsOf c r))
+      _ => [declName (envOf c) r]
+
+    relFuel : Nat
+    relFuel = S (declarationCount (envOf c) KRelation)
+
+    -- Every base relation whose changes can affect a denial constraint's violation query.
+    denialBases : RelationExprDesc -> List QualName
+    denialBases body =
+      let rels : List (Decl (envOf c) KRelation)
+          rels = concatMap (\n => case lookupName nt KRelation n of { Found r => [r]; Missing => [] })
+                   (namedRelations qs (S qs.remaining) (exprSources body)) in
+      nubOrd (concatMap (basesOf relFuel) rels)
+
+    -- Every base relation whose changes advance an accumulator on `owner`.
+    accumulatorMembers : Decl (envOf c) KRelation -> List QualName
+    accumulatorMembers owner =
+      let oq = declName (envOf c) owner in
+      nubOrd (concatMap (\k => case constraintRole c k of
+        SequenceOf sq => if declName (envOf c) sq.owner == oq then [declName (envOf c) sq.member] else []
+        FoldOf fd => if declName (envOf c) fd.owner == oq then [declName (envOf c) fd.member] else []
+        HierarchyOf hy => if declName (envOf c) hy.relation == oq then [declName (envOf c) hy.relation] else []
+        _ => []) (declarations (envOf c) KConstraint))
+
+    -- The changes, by their place in the program's order, that can meet constraint `d`, or why it never raises.
     sitesOf : {0 ls : List (Heading (rosterOf (envOf c)))} -> List (Change (rosterOf (envOf c)) ls) -> Decl (envOf c) KConstraint -> Either ExpectedFault (List Nat)
     sitesOf cs d =
-      let at' = \rel, ok => map fst (filter (\(_, x) => relRefName x.target == declName (envOf c) rel && ok x.op) (indexed cs)) in
+      let at' = \rel, ok => map fst (filter (\(_, x) => relRefName x.target == declName (envOf c) rel && ok x.op) (indexed cs))
+          atAny = \rels => map fst (filter (\(_, x) => elem (relRefName x.target) rels) (indexed cs))
+          inclusionSites = \child, parent =>
+            let cq = declName (envOf c) child
+                pq = declName (envOf c) parent in
+            map fst (filter (\(_, x) =>
+              let q = relRefName x.target in
+              case x.op of
+                InsertOp _ => q == cq
+                PutOp => q == cq || q == pq
+                UpdateOp => q == cq || q == pq
+                DeleteOp => q == pq
+                DeleteUnderOp => q == pq) (indexed cs)) in
       case constraintRole c d of
-        -- only a key's unique violation (23505) is answered as an arm: the call rolls back whole and the runtime reads
-        -- the key by the name the DDL minted; an overlap key (23P01), an inclusion or a law stays its own refusal
         KeyOf r _ => Right (at' r writesRows)
-        _ => Left NoConflict
+        PartialKeyOf r _ _ => Right (at' r writesRows)
+        OverlapKeyOf r _ => Right (at' r writesRows)
+        ProbedKeyOf r _ => Right (atAny (basesOf relFuel r))
+        InclusionOf _ (NativeInclusion i) => Right (inclusionSites (nativeChild i) (nativeParent i))
+        InclusionOf _ (SetWise {child} {parent} _) => Right (atAny (nubOrd (basesOf relFuel child ++ basesOf relFuel parent)))
+        ImportReferenceOf child _ _ => Right (at' child writesRows)
+        PeriodReferenceOf child parent _ _ => Right (inclusionSites child parent)
+        TupleOf r _ => Right (at' r writesRows)
+        AccumulatedTupleOf r _ => Right (nubOrd (at' r writesRows ++ atAny (accumulatorMembers r)))
+        ProbedTupleOf r _ => Right (atAny (basesOf relFuel r))
+        DenialOf _ _ body => Right (atAny (denialBases body))
+        SequenceOf q => Right (inclusionSites q.member q.owner)
+        HierarchyOf q => Right (at' q.relation (const True))
+        DenseSequenceOf _ _ => Left NoConflict
+        FirstWriterOf _ => Left NoConflict
+        ProvedTupleOf _ => Left NoConflict
+        ProvedDenialOf => Left NoConflict
+        FoldOf _ => Left NoConflict
 
-    -- The program's expected conflicts, each at its node `expected[j]`: its constraint resolved (a key or an
-    -- inclusion), the changes that can meet it (at least one), its arm; a constraint named twice, and an arm answering
-    -- two constraints one change can meet alike, refused there. A conflict no entry names is no arm: it stays the
-    -- refusal of its own constraint.
+    -- The program's expected constraints, each at its node `expected[j]`: its constraint resolved, the changes that
+    -- can meet it (at least one), its arm and HTTP status; a constraint named twice, one proved never to raise, and an
+    -- arm answering two constraints one change can meet alike, refused there. A constraint no entry names is no arm:
+    -- it stays the refusal of its own constraint.
     expectedOf : {0 ls : List (Heading (rosterOf (envOf c)))} -> List (Change (rosterOf (envOf c)) ls) -> Outcome (List (ExpectedConflict (rosterOf (envOf c)) wr))
     expectedOf cs = andThen (gatherAll one (indexed expecteds)) (\es =>
         closeWith (refusing (concatMap (clash es) (indexed es))) (Done (map (\(_, _, e) => e) es)))
@@ -4839,14 +4895,14 @@ writeProgram c nt qs order wr p at (MkUpdateProgram name mode params strata read
         refuseExpected : Nat -> QualName -> ExpectedFault -> Refusal
         refuseExpected j q f = refuseAt (at ++ [AtKey "expected", AtIndex j]) (ExpectedConflictRefused q f)
         one : (Nat, ExpectedDesc) -> Outcome (Name, QualName, ExpectedConflict (rosterOf (envOf c)) wr)
-        one (j, MkExpected cn arm) =
+        one (j, MkExpected cn arm status) =
           let ea = at ++ [AtKey "expected", AtIndex j] in
           case lookupName nt KConstraint cn of
             Missing => Refused (MkNonEmpty (refuseAt (ea ++ [AtKey "constraint"]) (UnknownDeclaration DeclConstraint cn.text NoNearest)) [])
             Found d => let q = declName (envOf c) d in case sitesOf cs d of
               Left f => Refused (MkNonEmpty (refuseExpected j q f) [])
               Right [] => Refused (MkNonEmpty (refuseExpected j q NoChangeMeets) [])
-              Right (x :: xs) => mapOutcome (\u => (arm, q, MkExpectedConflict u d.declSlot (MkNonEmpty x xs))) (armNameIn wr ea (\_ => ExpectedConflictRefused q ExpectedArmCommitted) arm)
+              Right (x :: xs) => mapOutcome (\u => (arm, q, MkExpectedConflict u d.declSlot status (MkNonEmpty x xs))) (armNameIn wr ea (\_ => ExpectedConflictRefused q ExpectedArmCommitted) arm)
         -- a constraint named again, or an arm whose constraints one change meets alike, refused at the later entry
         clash : List (Name, QualName, ExpectedConflict (rosterOf (envOf c)) wr) -> (Nat, (Name, QualName, ExpectedConflict (rosterOf (envOf c)) wr))
              -> List Refusal

@@ -11,7 +11,7 @@ import { Array as Arr, Effect, Order, Record as Rec, Result, String as Str } fro
 import { appCallable, namedSettings, type MountedResource, mountedResource } from "#edge/apps.ts"
 import { notRoleClaims } from "#edge/authorize.ts"
 import { confirmFieldsFault } from "#edge/confirm.ts"
-import { type CallError, RequestRefused } from "#edge/errors.ts"
+import { type CallError, type EndpointError, RequestRefused } from "#edge/errors.ts"
 import type {
 	EndpointCall,
 	Endpoints,
@@ -476,7 +476,7 @@ export const prepareEndpoint = <S>(
 export const runAuthorized = <S>(
 	call: EndpointCall<S>,
 	json: Effect.Effect<Json, RequestRefused>
-): Effect.Effect<Json, RequestRefused | CallError, S> =>
+): Effect.Effect<Json, RequestRefused | EndpointError, S> =>
 	Effect.flatMap(prepareAuthorized(call, json), (prepared) => prepared.run)
 
 /** One call: prepared (prepareEndpoint), then run. */
@@ -484,5 +484,5 @@ export const callEndpoint = <S>(
 	target: ToolCall<S>,
 	payload: JsonObject,
 	json: Effect.Effect<Json, RequestRefused>
-): Effect.Effect<Json, RequestRefused | CallError, S> =>
+): Effect.Effect<Json, RequestRefused | EndpointError, S> =>
 	Effect.flatMap(prepareEndpoint(target, payload, json), (prepared) => prepared.run)

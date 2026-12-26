@@ -1278,12 +1278,16 @@ refusalDoc (BranchesMayOverlap r i j) =
     <+> " may write one key in one call: give one a semijoin and the other an antijoin of one closed source under one binding over parameters, claims, literals, or the target's primary key (a literal standing for the key states its type; a rule projecting only counts and sums has its row under no such test)"
 refusalDoc (ExpectedConflictRefused c ExpectedTwice) = "the expected conflict " <+> qual c <+> " is named twice; name it once"
 refusalDoc (ExpectedConflictRefused c NoConflict) =
-  "the expected conflict " <+> qual c <+> " is no unique key: a write answers only a key's unique violation as an arm, rolled back whole; expect a key, or let this constraint refuse"
+  "the expected constraint " <+> qual c <+> " is proved by construction and never raises at run time; drop its expected entry"
 refusalDoc (ExpectedConflictRefused c NoChangeMeets) =
   "no change of this program writes where " <+> qual c <+> " can be met; drop its expected entry"
 refusalDoc (ExpectedConflictRefused c (ArmOverlaps arm other j)) =
   "the arm " <+> named arm <+> " answers both " <+> qual c <+> " and " <+> qual other
     <+> ", which change " <+> Shown (show j) <+> " can meet alike; give each its own arm"
+refusalDoc (ExpectedConflictRefused c (RaisesAs other)) =
+  "the expected constraints " <+> qual c <+> " and " <+> qual other <+> " raise under one constraint name and SQLSTATE, so the entry of "
+    <+> qual other <+> " answers a violation of either and the arm of " <+> qual c
+    <+> " could answer no call; drop one of the two entries: the other's arm answers both"
 refusalDoc (ExpectedConflictRefused c ExpectedArmCommitted) =
   "the expected conflict " <+> qual c <+> "'s arm takes the tag of a call that commits stating no arm; name it otherwise"
 refusalDoc (OutcomeArmRefused a OutcomeArmTwice) = "the outcome arm " <+> quoted (identNameText a) <+> " is named twice, as an outcome arm or an expected conflict; name each outcome once"

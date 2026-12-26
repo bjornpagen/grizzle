@@ -123,9 +123,29 @@ type AlignKeys = {
 
 const itemJson = (key: { readonly item: string }) => json.object([["item", json.of.text(key.item)]])
 
+const expectedArmOf = (
+	constraint: string,
+	sqlstate: "23505" | "23514" | "23503" | "23P01",
+	name: string,
+	status: 200 | 404 | 409 | 422
+) => ({
+	constraint,
+	sqlstate,
+	arm: name,
+	status,
+	answer: name
+})
+
+const alignExpected = [
+	expectedArmOf("alignment_turn", "23505", "busy", 200),
+	expectedArmOf("alignment_score_check", "23514", "badScore", 422),
+	expectedArmOf("alignment_doc_fkey", "23503", "missingDoc", 404),
+	expectedArmOf("alignment_period_excl", "23P01", "overlap", 409)
+] as const
+
 /**
  * A write whose function can be refused for `Alignment.key` (a Detail violating) or `Alignment.item` (a Read violating),
- * and whose one expected conflict, a unique violation of `alignment_turn`, answers `busy`.
+ * and whose expected constraint arms cover all four constraint SQLSTATEs (23505, 23514, 23503, 23P01).
  */
 const align: Write<{ readonly item: string }, string, AlignKeys, "web", "author"> = {
 	tag: "Write",
@@ -140,7 +160,7 @@ const align: Write<{ readonly item: string }, string, AlignKeys, "web", "author"
 		}
 	},
 	outcome: (rows) => rows[0]?.[0] ?? "",
-	expected: [{ constraint: "alignment_turn", answer: "busy" }],
+	expected: alignExpected,
 	footprint: { fixed: 4, perRow: [] },
 	refusals: [
 		{

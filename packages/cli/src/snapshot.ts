@@ -113,17 +113,53 @@ const normalizeLegacyPsqlLogin = (entry: unknown): unknown => {
 	return entry
 }
 
+const normalizeLegacyExpected = (entry: unknown): unknown => {
+	if (!isNode(entry)) {
+		return entry
+	}
+	const keys = Rec.keys(entry)
+	if (keys.length === 2 && keys[0] === "arm" && keys[1] === "constraint") {
+		return {
+			arm: entry["arm"],
+			constraint: entry["constraint"],
+			status: "200"
+		}
+	}
+	return entry
+}
+
+const normalizeLegacyUpdateProgram = (entry: unknown): unknown =>
+	isNode(entry) && Arr.isArray(entry["expected"])
+		? { ...entry, expected: Arr.map(entry["expected"], normalizeLegacyExpected) }
+		: entry
+
+const normalizeLegacySchema = (schema: unknown): unknown => {
+	if (!isNode(schema)) {
+		return schema
+	}
+	const psqlLogins = schema["psqlLogins"]
+	const updatePrograms = schema["updatePrograms"]
+	const hasPsql = Arr.isArray(psqlLogins)
+	const hasPrograms = Arr.isArray(updatePrograms)
+	if (!hasPsql && !hasPrograms) {
+		return schema
+	}
+	return {
+		...schema,
+		...(hasPsql ? { psqlLogins: Arr.map(psqlLogins, normalizeLegacyPsqlLogin) } : {}),
+		...(hasPrograms
+			? { updatePrograms: Arr.map(updatePrograms, normalizeLegacyUpdateProgram) }
+			: {})
+	}
+}
+
 const normalizeLegacyDesc = (description: unknown): unknown => {
 	if (!isNode(description) || !Arr.isArray(description["schemas"])) {
 		return description
 	}
 	return {
 		...description,
-		schemas: Arr.map(description["schemas"], (schema) =>
-			isNode(schema) && Arr.isArray(schema["psqlLogins"])
-				? { ...schema, psqlLogins: Arr.map(schema["psqlLogins"], normalizeLegacyPsqlLogin) }
-				: schema
-		)
+		schemas: Arr.map(description["schemas"], normalizeLegacySchema)
 	}
 }
 

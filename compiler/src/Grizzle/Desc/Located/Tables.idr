@@ -799,8 +799,9 @@ outerSteps OStratum FZ FZ = \[c, l] => stratumChanges {s = MkStratumDesc l c}
 outerSteps OStratum FZ (FS FZ) = \[c, l] => stratumLets {s = MkStratumDesc l c}
 outerSteps OReadBack FZ FZ = \[b, n] => readBackBody {r = MkReadBack n b}
 outerSteps OReadBack FZ (FS FZ) = \[b, n] => readBackName {r = MkReadBack n b}
-outerSteps OExpected FZ FZ = \[a, c] => expectedArm {e = MkExpected c a}
-outerSteps OExpected FZ (FS FZ) = \[a, c] => expectedConstraint {e = MkExpected c a}
+outerSteps OExpected FZ FZ = \[a, c, s] => expectedArm {e = MkExpected c a s}
+outerSteps OExpected FZ (FS FZ) = \[a, c, s] => expectedConstraint {e = MkExpected c a s}
+outerSteps OExpected FZ (FS (FS FZ)) = \[a, c, s] => expectedStatus {e = MkExpected c a s}
 outerSteps OOutcomeArm FZ FZ = \[n, b] => outcomeArmName {a = MkOutcomeArm n b}
 outerSteps OOutcomeArm FZ (FS FZ) = \[n, b] => outcomeArmBody {a = MkOutcomeArm n b}
 outerSteps OUpdateProgram FZ FZ = \[e, g, m, n, o, p, r, c] => updateProgramExpected {u = MkUpdateProgram n m p c r e g o}
@@ -1152,7 +1153,7 @@ outerReach OChange = ((OBranch ** Refl), ((), ((OChangeTarget ** Refl), ())))
 outerReach OLet = ((), ((), ()))
 outerReach OStratum = ((OChange ** Refl), ((OLet ** Refl), ()))
 outerReach OReadBack = ((), ((), ()))
-outerReach OExpected = ((), ((), ()))
+outerReach OExpected = ((), ((), ((), ())))
 outerReach OOutcomeArm = ((), ((), ()))
 outerReach OUpdateProgram = ((OExpected ** Refl), ((), ((), ((), ((OOutcomeArm ** Refl), ((OParam ** Refl), ((OReadBack ** Refl), ((OStratum ** Refl), ()))))))))
 outerReach OTokenAt = ((), ((), ()))

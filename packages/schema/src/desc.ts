@@ -1504,13 +1504,22 @@ export interface UpdateProgram {
 }
 
 /**
- * A key or inclusion constraint the program can name, which one of its changes can raise, answered as the success arm
- * `arm` beside the call's refusals. Every other constraint the program can raise is a refusal.
+ * A declared schema constraint the program can name, which one of its changes can raise, answered as the named arm
+ * `arm` beside the call's refusals, with HTTP `status` ("200" for a regular outcome arm, or a 4xx refusal status).
+ * Every other constraint the program can raise is a refusal.
  */
 export interface Expected {
 	readonly arm: string
 	readonly constraint: string
+	readonly status: ExpectedStatus
 }
+
+/**
+ * The HTTP status an endpoint answers when an expected constraint fires: "200" for a regular outcome arm
+ * (`{ tag: "<arm>" }`), or a 4xx refusal status (`{ _tag: "ExpectedRefusal", code, constraint }`).
+ */
+export const expectedStatuses = ["200", "403", "404", "409", "412", "422"] as const
+export type ExpectedStatus = (typeof expectedStatuses)[number]
 
 export const programModes = ["call", "load"] as const
 export type ProgramMode = (typeof programModes)[number]

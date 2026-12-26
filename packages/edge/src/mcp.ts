@@ -25,7 +25,13 @@ import {
 	confirmationOf,
 	formElicitation
 } from "#edge/confirm.ts"
-import { type CallError, RequestRefused, errorJson, statusOf } from "#edge/errors.ts"
+import {
+	type CallError,
+	type EndpointError,
+	RequestRefused,
+	errorJson,
+	statusOf
+} from "#edge/errors.ts"
 import type { EndpointCall, McpSqlTool } from "#edge/generated.ts"
 import { type ChallengeError, challenge, type ProtectedResource } from "#edge/oauth/resource.ts"
 import {
@@ -172,7 +178,7 @@ export const plain: Challenger = { kind: "plain" }
  */
 export const refusalAnswer =
 	(challenger: Challenger) =>
-	(error: RequestRefused | CallError): Answer =>
+	(error: RequestRefused | EndpointError): Answer =>
 		answer(statusOf(error), errorJson(error), challengeOf(challenger, error))
 
 /** A Bearer challenge of `error`, by its challenger. */
@@ -187,7 +193,7 @@ const bearerChallenge = (challenger: Challenger, error: ChallengeError): Answer[
 
 const challengeOf = (
 	challenger: Challenger,
-	error: RequestRefused | CallError
+	error: RequestRefused | EndpointError
 ): Answer["headers"] => {
 	if (error._tag !== "RequestRefused") {
 		return []

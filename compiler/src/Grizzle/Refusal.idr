@@ -172,17 +172,19 @@ data ConflictSelectReason : Type where
 public export
 data CaseArmFault = UnknownArm String | RepeatedArm String | MissingArms (NonEmpty String)
 
-||| Why an update program's expected conflict is no arm it can answer: the constraint is named by two entries; it is
-||| no unique key (an expected conflict is a key's unique violation, 23505, which rolls the call back whole and answers
-||| its arm; an inclusion, an overlap key, a tuple check or any law stays its own refusal); no change of the program
-||| writes where it can be met; or its arm also
-||| answers another constraint one change can meet beside it, so the arm would not say which was met.
+||| Why an update program's expected constraint is no arm it can answer: the constraint is named by two entries; it is
+||| proved by construction and never raises at run time (dense sequence, first-writer-wins, fold, proved tuple or
+||| proved denial); no change of the program writes where it can be met; or its arm also answers another constraint one
+||| change can meet beside it, so the arm would not say which was met; or it raises under the constraint name and
+||| SQLSTATE of another entry (one index enforcing both keys, say) that answers another arm or status, so only one of
+||| the two arms could answer a call.
 public export
 data ExpectedFault : Type where
   ExpectedTwice : ExpectedFault
   NoConflict : ExpectedFault
   NoChangeMeets : ExpectedFault
   ArmOverlaps : (arm : Name) -> (other : QualName) -> (change : Nat) -> ExpectedFault
+  RaisesAs : (other : QualName) -> ExpectedFault
   ||| Its arm is named `committed`, the tag of a call that commits stating no outcome arm.
   ExpectedArmCommitted : ExpectedFault
 

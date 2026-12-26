@@ -1034,5 +1034,5 @@ moduleLockGroups = (.lockGroups)
 export
 expected : FlowNames -> (c : DenConstraint) -> {auto 0 ok : listed (namedConflict c (neToList Schema.conflictTable)) = True}
         -> ExpectedDesc
-expected ns c {ok} = MkExpected (ns.constraint c) (conflictName (found (namedConflict c (neToList Schema.conflictTable)) ok))
+expected ns c {ok} = MkExpected (ns.constraint c) (conflictName (found (namedConflict c (neToList Schema.conflictTable)) ok)) ExpectedOk
 
