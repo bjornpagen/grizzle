@@ -705,13 +705,17 @@ export const checksComputedDerivedLawRefused = property.exhaust(
 								yield* fileSys.writeFileString(checksPath, editedChecks)
 								const pullsSrc = yield* fileSys.readFileString(pullsPath)
 								const editedPulls = Str.replace(
-									`export const check_reader = g.principal("check_reader", CheckPulls, [], [pullTestsOf], [], [], [], [g.policy(Pull, g.allTuples)], [], [])`,
+									`export const check_reader = g.principal(\n\t"check_reader",\n\tCheckPulls,\n\t[],\n\t[pullTestsOf],\n\t[],\n\t[],\n\t[],\n\t[g.policy(Pull, g.allTuples)],\n\t[],\n\t[]\n)`,
 									`export const closedPullTestsOf = g\n\t.query("closedPullTestsOf", CheckPulls)\n\t.params({ store: g.str.matchingWithin(g.regexDotAll("^.*$"), 256), source: g.natural })\n\t.rule((r, p) => {\n\t\tconst { c } = r.vars({ c: ClosedPullCheck })\n\t\treturn r\n\t\t\t.atom(ClosedPullCheck, { store: p.store, source: p.source, tests: c.tests })\n\t\t\t.project({ tests: c.tests })\n\t})\n\nexport const check_reader = g.principal("check_reader", CheckPulls, [], [pullTestsOf, closedPullTestsOf], [], [], [], [g.policy(Pull, g.allTuples), g.policy(PullDone, g.allTuples)], [], [])`
 								)(
 									Str.replace(
 										`import { Checks, Pull } from "./Checks.schema.ts"`,
 										`import { Checks, ClosedPullCheck, Pull, PullDone } from "./Checks.schema.ts"`
 									)(pullsSrc)
+								)
+								assert.ok(
+									Str.includes("closedPullTestsOf")(editedPulls),
+									"CheckPulls.schema.ts declares closedPullTestsOf, the read of ClosedPullCheck"
 								)
 								yield* fileSys.writeFileString(pullsPath, editedPulls)
 							}).pipe(Effect.orDie)
@@ -952,8 +956,8 @@ export const checksFoundingTamperRefused = property.exhaust(
 								const src = yield* fileSys.readFileString(checksPath)
 								const groupDecl = `const SubjectUnit = g.lockGroup("SubjectUnit", { digest: g.sha256 }, g.writeOnce, g.keyed, g.kept)\n\n`
 								const edited = Str.replace(
-									`\t[\n\t\tg.counted("PullTests",`,
-									`\t[\n\t\tSubjectUnit,\n\t\tg.counted("PullTests",`
+									`\t[\n\t\tg.counted(\n\t\t\t"PullTests",`,
+									`\t[\n\t\tSubjectUnit,\n\t\tg.counted(\n\t\t\t"PullTests",`
 								)(
 									Str.replace(
 										`export const Subject = g.relation(\n\t"Subject",`,
@@ -961,8 +965,9 @@ export const checksFoundingTamperRefused = property.exhaust(
 									)(src)
 								)
 								assert.ok(
-									Str.includes("SubjectUnit")(edited) && Str.includes("g.writeOnce")(edited),
-									"Checks.schema.ts declares write-once SubjectUnit lock group on Subject"
+									Str.includes("g.writeOnce")(edited) &&
+										Str.includes(`\t[\n\t\tSubjectUnit,\n`)(edited),
+									"Checks.schema.ts declares write-once SubjectUnit lock group on Subject and its schema lists it"
 								)
 								yield* fileSys.writeFileString(checksPath, edited)
 							}).pipe(Effect.orDie)

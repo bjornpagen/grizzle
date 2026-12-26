@@ -262,8 +262,8 @@ export const GradeKGatedSubject = g.derivedRelationKeyed(
 				`[Pull, PullTest, PullDone, Subject, Ran, SubjectGate, GatedSubject, GradeKGatedSubject],`
 			),
 			Str.replace(
-				`\t[\n\t\tg.counted("PullTests",`,
-				`\t[\n\t\tSubjectUnit,\n\t\tg.key("Subject_test_registry_key", g.hidden, g.on(Subject, (s) => [s.test, s.registry])),\n\t\tg.key("PullTest_digest_store_source_key", g.hidden, g.on(PullTest, (t) => [t.digest, t.store, t.source])),\n\t\tg.tupleConstraint("Subject_ran_ge_gated", g.hidden, Subject, (s) => g.ge(s.ran, s.gated)),\n\t\tg.tupleConstraint("PullDone_tests_ge_refused", g.hidden, PullDone, (d) => g.ge(d.tests, d.refused)),\n\t\tg.counted("PullTests",`
+				`\t[\n\t\tg.counted(\n\t\t\t"PullTests",`,
+				`\t[\n\t\tSubjectUnit,\n\t\tg.key("Subject_test_registry_key", g.hidden, g.on(Subject, (s) => [s.test, s.registry])),\n\t\tg.key("PullTest_digest_store_source_key", g.hidden, g.on(PullTest, (t) => [t.digest, t.store, t.source])),\n\t\tg.tupleConstraint("Subject_ran_ge_gated", g.hidden, Subject, (s) => g.ge(s.ran, s.gated)),\n\t\tg.tupleConstraint("PullDone_tests_ge_refused", g.hidden, PullDone, (d) => g.ge(d.tests, d.refused)),\n\t\tg.counted(\n\t\t\t"PullTests",`
 			)
 		)
 		assert.ok(
@@ -359,7 +359,7 @@ export const gradeKSubjectsByRegistry = g
 				`import { Checks, GatedSubject, GradeKGatedSubject, Pull, PullDone, PullTest, Ran, Subject, SubjectGate } from "./Checks.schema.ts"`
 			),
 			Str.replace(
-				`export const check_reader = g.principal("check_reader", CheckPulls, [], [pullTestsOf], [], [], [], [g.policy(Pull, g.allTuples)], [], [])`,
+				`export const check_reader = g.principal(\n\t"check_reader",\n\tCheckPulls,\n\t[],\n\t[pullTestsOf],\n\t[],\n\t[],\n\t[],\n\t[g.policy(Pull, g.allTuples)],\n\t[],\n\t[]\n)`,
 				`${extraQueries}\nexport const check_reader = g.principal(\n\t"check_reader",\n\tCheckPulls,\n\t[],\n\t[pullTestsOf, pullTestsByDigest, subjectsByRegistry, pullDoneByTests, runsOfSubject, gatedSubjectsByRegistry, gradeKSubjectsByRegistry],\n\t[],\n\t[],\n\t[],\n\t[\n\t\tg.policy(Pull, g.allTuples),\n\t\tg.policy(PullTest, g.allTuples),\n\t\tg.policy(PullDone, g.allTuples),\n\t\tg.policy(Subject, g.allTuples),\n\t\tg.policy(Ran, g.allTuples),\n\t\tg.policy(SubjectGate, g.allTuples)\n\t],\n\t[],\n\t[]\n)`
 			)
 		)
