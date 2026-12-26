@@ -40,6 +40,7 @@ import Grizzle.Lower.Endpoints
 import Grizzle.Emit.Http
 import Grizzle.Emit.Mcp
 import Grizzle.Emit.OpenApi
+import Grizzle.Emit.Client
 import Grizzle.Check.Published
 import Grizzle.Lower.Login
 import Grizzle.Ddl.Object
@@ -201,13 +202,14 @@ filesOf pg c i = case (checkInstallation pg) Fresh authorsOnly i of
     other => Left (failure other)
   other => Left (failure other)
   where
-    -- A login's documents as golden files: its OpenAPI document and its MCP catalogue, each where it has one.
+    -- A login's documents as golden files: its OpenAPI document, its browser-safe HTTP client and its MCP catalogue, each where it has one.
     documents : LoginEndpoints -> Outcome (List (String, String))
     documents e =
       let login = loginExport e.spec in
-      mapOutcome (\api => map (\d => (login ++ ".openapi.json", printJson d ++ "\n")) api
-                          ++ map (\d => (login ++ ".mcp.json", printJson d ++ "\n")) (mcpCatalogue e.spec e.mcp))
-        (openApiDocument e.spec e.spec.login.contractId e.http)
+      mapOutcome (\(api, cli) => map (\d => (login ++ ".openapi.json", printJson d ++ "\n")) api
+                              ++ map (\c => (login ++ ".client.g.ts", c.source)) cli
+                              ++ map (\d => (login ++ ".mcp.json", printJson d ++ "\n")) (mcpCatalogue e.spec e.mcp))
+        (both (openApiDocument e.spec e.spec.login.contractId e.http) (clientModule e.spec e.http))
 
 ||| The judges' content addressing, held on every case's DDL: a law's judge (`j__…`) is named by the digest of its whole
 ||| definition including its caller set (`GRANT EXECUTE ... TO <caller>`), so each name is created once (one definition:

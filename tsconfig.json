@@ -310,6 +310,32 @@
 					},
 					{
 						"include": [
+							"compiler/test/lower/golden/marks/owned_reader_app.client.g.ts",
+							"compiler/test/lower/golden/nested-antijoin-grouped/check_reader.client.g.ts",
+							"compiler/test/lower/golden/owned-setwise/owned_reader_app.client.g.ts",
+							"compiler/test/lower/golden/owner-page/owned_reader_app.client.g.ts",
+							"compiler/test/lower/golden/owner-positioned-range-desc/owned_reader_app.client.g.ts",
+							"compiler/test/lower/golden/owner-positioned-range/owned_reader_app.client.g.ts",
+							"compiler/test/lower/golden/owner-positioned/owned_reader_app.client.g.ts",
+							"compiler/test/lower/golden/pantry-packageof/author_app.client.g.ts",
+							"compiler/test/lower/golden/pull-tally/check_loader.client.g.ts",
+							"compiler/test/lower/golden/qti-media/timeback_loader_app.client.g.ts",
+							"compiler/test/lower/golden/qti-media/timeback_reader_app.client.g.ts",
+							"compiler/test/lower/golden/qti-modulepaths/timeback_reader_app.client.g.ts",
+							"compiler/test/lower/golden/qti-modulepaths/timeback_writer_app.client.g.ts",
+							"compiler/test/lower/golden/vector/app.client.g.ts"
+						],
+						"options": {
+							"diagnosticSeverity": {
+								"preferEffectArray": "off",
+								"preferEffectNumber": "off",
+								"preferEffectRecord": "off",
+								"preferEffectString": "off"
+							}
+						}
+					},
+					{
+						"include": [
 							"scripts/pg/tls-probe.ts",
 							"scripts/pack.ts",
 							"scripts/boundary.ts",

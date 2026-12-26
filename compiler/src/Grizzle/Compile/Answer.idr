@@ -13,6 +13,7 @@ import Grizzle.Refusal.Format
 import Grizzle.Desc.Ast
 import Grizzle.UserName
 import Grizzle.Migrate.Auth
+import Grizzle.Emit.Client
 
 %default total
 
@@ -71,6 +72,8 @@ record Outputs where
   constructor MkOutputs
   ||| By schema module, its path from the project root (`<m>.ts`).
   modules   : TotalMap ProjectPath ModulePair
+  ||| By installation root and login: the browser-safe client module `clients/<root>/<login>.client.g.ts`.
+  clients   : TotalMap (IdentName, IdentName) ClientModule
   ||| By file; each value the document, a JSON value printed canonically with its final newline.
   documents : TotalMap DocumentKey Json
   ||| By installation root: the text of `admin/<root>.ts`, the installation's deploy statements.
@@ -156,6 +159,9 @@ rootTextJson (r, t) = JObject [("root", JString (identNameText r)), ("text", JSt
 reportJson : ((IdentName, String), String) -> Json
 reportJson ((r, n), t) = JObject [("name", JString n), ("root", JString (identNameText r)), ("text", JString t)]
 
+clientJson : ((IdentName, IdentName), ClientModule) -> Json
+clientJson ((r, l), c) = JObject [("login", JString (identNameText l)), ("root", JString (identNameText r)), ("text", JString c.source)]
+
 publishedJson : Published -> Json
 publishedJson (Exports r) = JObject [("kind", JString "exports"), ("record", r)]
 publishedJson NoExports   = JObject [("kind", JString "none")]
@@ -184,8 +190,9 @@ verdictJson (VerdictRetiring n cs) =
           , ("kind", JString "retiring") ]
 
 answerJson : Answer -> Json
-answerJson (AnswerGenerated (MkOutputs ms ds as rs ps)) =
+answerJson (AnswerGenerated (MkOutputs ms cs ds as rs ps)) =
   JObject [ ("admin", JArray (map rootTextJson (mapToList as)))
+          , ("clients", JArray (map clientJson (mapToList cs)))
           , ("documents", JArray (map documentJson (mapToList ds)))
           , ("kind", JString "generated")
           , ("modules", JArray (map moduleJson (mapToList ms)))

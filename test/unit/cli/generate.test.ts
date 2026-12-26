@@ -92,6 +92,18 @@ export const generateWritesWhatCheckAcceptsAndCheckRefusesEveryStaleFile = prope
 				original: "\t\t\tif (!inputs.has(p.root)) {",
 				replacement: "\t\t\tif (false) {",
 				why: "Publications of a root no installation holds are written as if the project published them."
+			},
+			{
+				file: "packages/cli/src/generate.ts",
+				original: "\t\t\tfiles.push({ path: `clients/",
+				replacement: "\t\t\tvoid ({ path: `clients/",
+				why: "A generate that drops generated clients leaves a consumer with no browser-safe HTTP client."
+			},
+			{
+				file: "packages/cli/src/generate.ts",
+				original: "\t\t\tif (!inputs.has(c.root) || !isOwnedSegment(c.login)) {",
+				replacement: "\t\t\tif (false) {",
+				why: "Clients naming no installation's login are written as if the project declared them."
 			}
 		]
 	}

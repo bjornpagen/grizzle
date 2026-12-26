@@ -176,6 +176,13 @@ export interface ModuleOutput {
 export const documentKinds = ["mcp", "openapi"] as const
 export type DocumentKind = (typeof documentKinds)[number]
 
+/** One browser-safe HTTP client module of an installation's login role, the file `clients/<root>/<login>.client.g.ts`. */
+export interface Client {
+	readonly root: string
+	readonly login: string
+	readonly text: string
+}
+
 /** One document of an installation's login role, the file `<kind>/<root>/<name>.json`. */
 export interface Document {
 	readonly kind: DocumentKind
@@ -295,6 +302,7 @@ export type Answer =
 	| {
 			readonly kind: "generated"
 			readonly modules: ReadonlyArray<ModuleOutput>
+			readonly clients: ReadonlyArray<Client>
 			readonly documents: ReadonlyArray<Document>
 			readonly admin: ReadonlyArray<Admin>
 			readonly publications: ReadonlyArray<Publications>
@@ -615,10 +623,21 @@ const readReport = (v: unknown): Read<Report> => {
 		: malformed("a report's members are no strings")
 }
 
+const readClient = (v: unknown): Read<Client> => {
+	const r = exactly(v, ["login", "root", "text"], "a client module")
+	if (r.kind === "malformed") {
+		return r
+	}
+	const { login, root, text } = r.value
+	return isSegment(login) && isSegment(root) && typeof text === "string"
+		? read({ root, login, text })
+		: malformed("a client module's members are malformed")
+}
+
 const readGenerated = (v: JsonRecord): Read<Answer> => {
 	const r = exactly(
 		v,
-		["admin", "documents", "kind", "modules", "publications", "reports"],
+		["admin", "clients", "documents", "kind", "modules", "publications", "reports"],
 		"generated"
 	)
 	if (r.kind === "malformed") {
@@ -627,6 +646,10 @@ const readGenerated = (v: JsonRecord): Read<Answer> => {
 	const modules = readSeq(r.value["modules"], "modules", readModule, (m) => [m.module])
 	if (modules.kind === "malformed") {
 		return modules
+	}
+	const clients = readSeq(r.value["clients"], "clients", readClient, (c) => [c.root, c.login])
+	if (clients.kind === "malformed") {
+		return clients
 	}
 	const documents = readSeq(r.value["documents"], "documents", readDocument, (d) => [
 		d.kind,
@@ -656,6 +679,7 @@ const readGenerated = (v: JsonRecord): Read<Answer> => {
 	return read({
 		kind: "generated",
 		modules: modules.value,
+		clients: clients.value,
 		documents: documents.value,
 		admin: admin.value,
 		publications: publications.value,

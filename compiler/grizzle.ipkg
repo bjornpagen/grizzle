@@ -242,6 +242,7 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Emit.Http
         , Grizzle.Emit.Mcp
         , Grizzle.Emit.OpenApi
+        , Grizzle.Emit.Client
         , Grizzle.Lower.Locks
         , Grizzle.Lower.Founding
         , Grizzle.Lower.LawCheck

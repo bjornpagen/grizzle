@@ -53,6 +53,7 @@ import Grizzle.Lower.Locks
 import Grizzle.Lower.Endpoints
 import Grizzle.Emit.Http
 import Grizzle.Emit.OpenApi
+import Grizzle.Emit.Client
 import Grizzle.Emit.Mcp
 import Grizzle.Migrate.Draft
 import Grizzle.Migrate.Auth
@@ -261,8 +262,17 @@ record Emitted where
   root      : RootName
   modules   : TotalMap ProjectPath ModulePair
   admin     : String
+  clients   : TotalMap (IdentName, IdentName) ClientModule
   documents : TotalMap DocumentKey Json
   publications : PublicationPins
+
+-- The browser-safe HTTP clients, by installation root and login (`clients/<root>/<login>.client.g.ts`), emitted for
+-- every login declaring at least one HTTP route.
+clientsOf : RootName -> Lowered -> Outcome (TotalMap (IdentName, IdentName) ClientModule)
+clientsOf root lw = mapOutcome (mapFromList . concat) (gatherAll one lw.endpoints)
+  where
+    one : LoginEndpoints -> Outcome (List ((IdentName, IdentName), ClientModule))
+    one e = mapOutcome (map (\m => ((root, e.spec.login.declared), m))) (clientModule e.spec e.http)
 
 -- The documents, by file: each login's OpenAPI document (`openapi/<root>/<login>.json`), from its HTTP endpoints'
 -- routes, and its MCP catalogue (`mcp/<root>/<login>.json`), from its MCP endpoints (a login with none of either has
@@ -439,9 +449,9 @@ generatedOf priorSumsFor b ks (MkChecked i hist c den origin) =
       idxHist = indexHistoryOf False hist in
   -- every refusal of a node den added (a lowering's, an emitter's) stands at its flow, as a check's does
   fromOrigin origin (andThen (both (loweredOfWithHistory idxHist priorSumsFor i.installer i.advice ks c) (wakesOf (installationLogical c) den)) (\((pub, lw), wakes) =>
-  mapOutcome (\(ms, (admin, (docs, ()))) => (pub, MkEmitted root ms admin docs (pinsOf c)))
+  mapOutcome (\(ms, (admin, (cls, (docs, ())))) => (pub, MkEmitted root ms admin cls docs (pinsOf c)))
     (both (modulesOf i.input.emit.exports den wakes lw)
-          (both (mapOutcome (\(n, own) => adminText root n own lw.extensions lw.migrationLocks) (both (positionOf b root) (fenceOf b))) (both (documentsOf root lw) (exportsComputed c lw))))))
+          (both (mapOutcome (\(n, own) => adminText root n own lw.extensions lw.migrationLocks) (both (positionOf b root) (fenceOf b))) (both (clientsOf root lw) (both (documentsOf root lw) (exportsComputed c lw)))))))
 
 -- A draft's answer: its folder's files by name and the snapshot after it. Its interface record is none: what an
 -- installation publishes stands in its snapshot's description, which the next migration re-checks as the committed bundle.
@@ -689,7 +699,7 @@ throughAll pg is f = do
 outputsOf : NonEmpty (Installation, Emitted) -> Either Ice (Either (NonEmpty Located) Outputs)
 outputsOf es = case shared (neToList es) emptyMap of
   x :: more => map Left (locatedAll x more)
-  [] => map Right (foldlM add (MkOutputs emptyMap emptyMap emptyMap emptyMap emptyMap) (neToList es))
+  [] => map Right (foldlM add (MkOutputs emptyMap emptyMap emptyMap emptyMap emptyMap emptyMap) (neToList es))
   where
     -- Each schema module an installation exports that an earlier one exported, with the earlier's root.
     shared : List (Installation, Emitted) -> TotalMap ProjectPath Name -> List (Installation, Refusal)
@@ -712,10 +722,11 @@ outputsOf es = case shared (neToList es) emptyMap of
     add : Outputs -> (Installation, Emitted) -> Either Ice Outputs
     add o (i, e) = do
       ms <- once o.modules (mapToList e.modules)
+      cs <- once o.clients (mapToList e.clients)
       ds <- once o.documents (mapToList e.documents)
       as <- once o.admin [(e.root, e.admin)]
       ps <- once o.publications (case e.publications of { PinsText t => [(e.root, t)]; NoPublications => [] })
-      Right (MkOutputs ms ds as o.reports ps)
+      Right (MkOutputs ms cs ds as o.reports ps)
 
 -- One installation's part of the bundle's coordinated migration, before the committed bundle is read: its check, its
 -- root and contract, the contracts it retains given whether contraction was requested, its already-lowered facts

@@ -136,6 +136,14 @@ const filesOf = (
 				besides.push({ file: pair, shown: shownOf(pair), text })
 			}
 		}
+		for (const c of answer.clients) {
+			if (!inputs.has(c.root) || !isOwnedSegment(c.login)) {
+				return yield* internal(
+					`the engine answered the client ${c.root}/${c.login}, which names no installation's login`
+				)
+			}
+			files.push({ path: `clients/${c.root}/${c.login}.client.g.ts`, text: c.text })
+		}
 		for (const d of answer.documents) {
 			if (!inputs.has(d.root) || !isOwnedSegment(d.name)) {
 				return yield* internal(

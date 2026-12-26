@@ -238,6 +238,7 @@ export const stringPositionBounds: ReadonlyMap<string, number> = new Map([
 	["compiler/src/Grizzle/Watch/Hub.idr", 3],
 	["compiler/src/Grizzle/Watch/Tables.idr", 1],
 	["compiler/src/Grizzle/Emit/Admin.idr", 1],
+	["compiler/src/Grizzle/Emit/Client.idr", 66],
 	["compiler/src/Grizzle/Emit/Codecs.idr", 21],
 	["compiler/src/Grizzle/Emit/Http.idr", 15],
 	["compiler/src/Grizzle/Emit/Js.idr", 5],

@@ -55,6 +55,7 @@ ir run grizzle-watch-test WatchRun WatchAppendCases
 ir built grizzle-xsd-probes XsdProbes
 kills run grizzle-kills-utf8 Utf8Kill
 lower run grizzle-lower-admin AdminTest
+lower run grizzle-lower-client ClientTest
 lower run grizzle-lower-enum EnumCodesTest
 lower run grizzle-lower-fixtures BoundaryFixtures
 lower run grizzle-lower-latent LatentLowerTest

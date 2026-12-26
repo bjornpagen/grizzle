@@ -207,10 +207,24 @@ export const generateThenCheck = (t: Tamper, c: Case<TamperSituation>) =>
 				"EngineFault",
 				"publications naming no installation are the engine's fault"
 			)
+			const strayClient = yield* Effect.flip(generate(project, engine("client-unknown")))
+			assert.equal(
+				strayClient.reason._tag,
+				"EngineFault",
+				"clients naming no installation are the engine's fault"
+			)
 			yield* migrateNew(project, engine("generate"), "init", emptyDeclared(), [])
 			yield* generate(project, engine("generate"))
 			const js = yield* fs.readFileString(joinPath(project.root, "app.schema.g.js"))
 			assert.equal(js, 'export const roots = "Shop"\n', "the module's pair is the engine's answer")
+			const clientFile = yield* fs.readFileString(
+				joinPath(project.root, "clients/Shop/web.client.g.ts")
+			)
+			assert.equal(
+				clientFile,
+				"export const routes = [] as const\n",
+				"the login's browser-safe client is written under its root"
+			)
 			const mcp = yield* fs.exists(joinPath(project.root, "mcp/Shop/web.json"))
 			assert.equal(mcp, true, "the installation's document is written under its root")
 			const publications = yield* fs.readFileString(
@@ -465,16 +479,16 @@ const moduleText = (m: string): string => `{"dts":"d","js":"j","module":"${m}"}`
 
 const lines: Readonly<Record<Malformed, string>> = {
 	whitespace: wrap(
-		`{"admin":[],"documents":[], "kind":"generated","modules":[],"publications":[],"reports":[]}`
+		`{"admin":[],"clients":[],"documents":[], "kind":"generated","modules":[],"publications":[],"reports":[]}`
 	),
 	"members out of order": wrap(
-		`{"admin":[],"kind":"generated","documents":[],"modules":[],"publications":[],"reports":[]}`
+		`{"admin":[],"clients":[],"kind":"generated","documents":[],"modules":[],"publications":[],"reports":[]}`
 	),
 	"modules out of order": wrap(
-		`{"admin":[],"documents":[],"kind":"generated","modules":[${moduleText("b.schema.ts")},${moduleText("a.schema.ts")}],"publications":[],"reports":[]}`
+		`{"admin":[],"clients":[],"documents":[],"kind":"generated","modules":[${moduleText("b.schema.ts")},${moduleText("a.schema.ts")}],"publications":[],"reports":[]}`
 	),
 	"an extra member": wrap(
-		`{"admin":[],"documents":[],"extra":1,"kind":"generated","modules":[],"publications":[],"reports":[]}`
+		`{"admin":[],"clients":[],"documents":[],"extra":1,"kind":"generated","modules":[],"publications":[],"reports":[]}`
 	),
 	"an unknown kind": wrap(`{"kind":"maybe"}`),
 	"another format": `{"answer":{"kind":"ice","message":"m"},"format":"grizzle.engine.answers","version":2}`,
@@ -579,7 +593,7 @@ export const malformedAnswersAreRefused = (m: Malformed, c: Case<Malformed>) =>
 		assert.equal(
 			readAnswer(
 				wrap(
-					`{"admin":[],"documents":[],"kind":"generated","modules":[],"publications":[],"reports":[]}`
+					`{"admin":[],"clients":[],"documents":[],"kind":"generated","modules":[],"publications":[],"reports":[]}`
 				)
 			).kind,
 			"read",

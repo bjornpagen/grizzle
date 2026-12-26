@@ -41,6 +41,7 @@
 		// Every golden generated module's TypeScript form (the boundary's and each QTI case's): a generated module is an
 		// app's entry.
 		"compiler/test/lower/golden/*/*.schema.g.ts",
+		"compiler/test/lower/golden/*/*.client.g.ts",
 		"scripts/pack.ts",
 		"scripts/boundary.ts",
 		// The v1-to-Next codemod, run by hand over a consumer tree; and its fixtures, the Next modules it ports small v1
