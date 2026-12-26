@@ -67,11 +67,12 @@ const encoded = <A>(value: A): R.Encoded<A> => ({ tag: "Encoded", value })
 const staffRole = <L extends string, N extends string>(
 	login: L,
 	name: N
-): R.Role<L, N, StaffClaims> => ({
+): R.Role<L, N, StaffClaims, false> => ({
 	login,
 	name,
 	dbRole: `${login}_${name}`,
 	admission: { tag: "AllOpen", open: [] },
+	readsAttestation: false,
 	json: (claims) =>
 		writeJson(
 			jsonObject([
@@ -118,11 +119,12 @@ const anyObject = jsonObject([["type", "object"]])
 
 /** A tool's call of program `name` (a read or a write) as `role`, answering who ran it and recording it. */
 const callOf = <L extends string, N extends string>(
-	role: R.Role<L, N, StaffClaims>,
+	role: R.Role<L, N, StaffClaims, false>,
 	tag: "Read" | "Write",
 	name: string
 ): ToolCall<Ledger> => ({
 	role: role.name,
+	readsAttestation: role.readsAttestation,
 	program: { tag, name, roles: [role.name] },
 	inputSchema: anyObject,
 	outputSchema: anyObject,
@@ -205,8 +207,9 @@ const staffPart = (
 	resources
 })
 
-const blueprintApp: Endpoints<"blueprint_app", Ledger> = {
+const blueprintApp: Endpoints<"blueprint_app", Ledger, false> = {
 	login: loginOf("blueprint_app"),
+	readsAttestation: false,
 	http: [],
 	mcp: [
 		staffPart(
@@ -231,8 +234,9 @@ const blueprintApp: Endpoints<"blueprint_app", Ledger> = {
 	]
 }
 
-const blueprintPublish: Endpoints<"blueprint_publish", Ledger> = {
+const blueprintPublish: Endpoints<"blueprint_publish", Ledger, false> = {
 	login: loginOf("blueprint_publish"),
+	readsAttestation: false,
 	http: [],
 	mcp: [
 		staffPart(
@@ -261,8 +265,9 @@ const blueprintPublish: Endpoints<"blueprint_publish", Ledger> = {
 	]
 }
 
-const blueprintPreview: Endpoints<"blueprint_preview", Ledger> = {
+const blueprintPreview: Endpoints<"blueprint_preview", Ledger, false> = {
 	login: loginOf("blueprint_preview"),
+	readsAttestation: false,
 	http: [],
 	mcp: [
 		staffPart(
@@ -302,6 +307,7 @@ export const doorModules = [blueprintApp, blueprintPublish, blueprintPreview] as
 export const sqlOnlyDoorModules = [
 	{
 		login: loginOf("blueprint_app"),
+		readsAttestation: false,
 		http: [],
 		mcp: [
 			{
@@ -324,7 +330,7 @@ export const sqlOnlyDoorModules = [
 				resources: []
 			}
 		]
-	} satisfies Endpoints<"blueprint_app", Ledger>
+	} satisfies Endpoints<"blueprint_app", Ledger, false>
 ] as const
 
 const doorUri = "https://door.example/m/mcp"
@@ -373,7 +379,7 @@ export interface DoorAnswer {
 
 /** Serves one request to the door's mount over `modules`, as `caller`, with a fresh ledger. */
 export const askDoor = (
-	modules: Arr.NonEmptyReadonlyArray<Endpoints<string, Ledger>>,
+	modules: Arr.NonEmptyReadonlyArray<Endpoints<string, Ledger, boolean>>,
 	caller: Caller,
 	request: DoorRequest
 ): Effect.Effect<DoorAnswer> =>

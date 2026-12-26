@@ -987,10 +987,16 @@ public export
 data RoleClaimSet = ProductRole (TotalMap PropKey Claim) | SumRole (TotalMap PropKey Claim) (List1 ClaimsArm)
 
 ||| Every claim a role may hold, each once: the common ones and every arm's.
-export
+public export
 everyClaim : RoleClaimSet -> List (PropKey, Claim)
 everyClaim (ProductRole cs) = mapToList cs
 everyClaim (SumRole cs as) = mapToList cs ++ concatMap (mapToList . (.armClaims)) (forget as)
+
+||| Whether any claim a role may read comes from the server's attestation (`FromAttested`), in its common claims or any
+||| arm of a claims sum.
+public export
+roleReadsAttestation : RoleClaimSet -> Bool
+roleReadsAttestation cs = any (\(_, c) => case c.source of { FromAttested => True; FromToken => False }) (everyClaim cs)
 
 -- One claim read from the payload, at its source's member and JSON path.
 claimMember : (PropKey, Claim) -> (PropKey, TsExpr)
@@ -1501,6 +1507,13 @@ loginRoles l = mapFromList (withClaims l.login.roles l.roleClaims l.roleAdmissio
     withClaims [] [] [] = []
     withClaims (r :: rs) (c :: cs) (a :: as) = (identUser r.role, MkRoleSpec r.dbRole c a) :: withClaims rs cs as
 
+||| Whether `role` on login `l` reads any attested claim (ClaimSource `FromAttested`).
+export
+loginRoleAttested : LoginSpec -> UserName -> Bool
+loginRoleAttested l role = case lookupMap role (loginRoles l) of
+  Found r => roleReadsAttestation r.claims
+  Missing => False
+
 ||| Whether a program writes: a write or a load (an endpoint's route is a read, a page or a write by type; see
 ||| Emit.Http's `RouteCase`).
 public export
@@ -1581,14 +1594,16 @@ programType p logins =
     armAnswers [] = TNever
     armAnswers (a :: as) = TUnion (map (\x => TRecord [MkTsField (propKey "tag") (TLitString (identNameText x.arm))]) (a ::: as))
 
-||| The type of a login's export: `R.Login<"name", { readonly role: R.Role<"name", "role", <Login><Role>Claims>; ... }>`.
+||| The type of a login's export: `R.Login<"name", { readonly role: R.Role<"name", "role", <Login><Role>Claims, true | false>; ... }>`.
 export
 loginType : LoginSpec -> TsType
 loginType l =
-  TRun TyLogin [TLitString (loginName l), TRecord (map roleField (mapKeys (loginRoles l)))]
+  TRun TyLogin [TLitString (loginName l), TRecord (map roleField (mapToList (loginRoles l)))]
   where
-    roleField : UserName -> TsField
-    roleField r = MkTsField (propKey r.userNameText) (TRun TyRole [TLitString (loginName l), TLitString r.userNameText, named (claimsTypeName l r)])
+    roleField : (UserName, RoleSpec) -> TsField
+    roleField (r, spec) =
+      MkTsField (propKey r.userNameText)
+        (TRun TyRole [TLitString (loginName l), TLitString r.userNameText, named (claimsTypeName l r), TLitBool (roleReadsAttestation spec.claims)])
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Refinement types a module names

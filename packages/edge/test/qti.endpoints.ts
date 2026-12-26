@@ -103,11 +103,12 @@ const publishItem: R.Write<Item, { readonly inserted: Item }, ItemKeys, "web", "
 }
 
 /** The author's claims: a verified credential's `token.sub`, a `user_` id (its claims declaration's source: the token). */
-export const author: R.Role<"web", "author", AuthorClaims> = {
+export const author: R.Role<"web", "author", AuthorClaims, false> = {
 	login: "web",
 	name: "author",
 	dbRole: "qti_author",
 	admission: { tag: "AllOpen", open: [] },
+	readsAttestation: false,
 	json: (claims) => writeJson(jsonObject([["sub", claims.sub]])),
 	claims: (payload) => {
 		const token = payload.members.get("token")
@@ -128,11 +129,12 @@ interface ReviewerClaims {
  * A role whose claims read the Grant's `client_id` from the token (metis's reviewer, its audit recording the client): a
  * Clerk OAuth grant's payload holds it, a session token's does not, so a session caller is no reviewer.
  */
-export const reviewer: R.Role<"web", "reviewer", ReviewerClaims> = {
+export const reviewer: R.Role<"web", "reviewer", ReviewerClaims, false> = {
 	login: "web",
 	name: "reviewer",
 	dbRole: "qti_reviewer",
 	admission: { tag: "AllOpen", open: [] },
+	readsAttestation: false,
 	json: (claims) =>
 		writeJson(
 			jsonObject([
@@ -252,9 +254,10 @@ export const listJson = (rows: ReadonlyArray<Item>): Json =>
 export const insertedJson = (outcome: { readonly inserted: Item }): Json =>
 	jsonObject([["inserted", itemJson(outcome.inserted)]])
 
-export const endpointsOver = <S>(runs: Runs<S>): Endpoints<"web", S> => {
+export const endpointsOver = <S>(runs: Runs<S>): Endpoints<"web", S, false> => {
 	const listCall: ToolCall<S> = {
 		role: "author",
+		readsAttestation: false,
 		program: listItems,
 		authorize: authorized((who) => ({
 			input: () =>
@@ -289,6 +292,7 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<"web", S> => {
 	}
 	const insertCall: ToolCall<S> = {
 		role: "author",
+		readsAttestation: false,
 		program: insertItem,
 		authorize: authorized((who) => ({
 			input: (json) => {
@@ -314,11 +318,13 @@ export const endpointsOver = <S>(runs: Runs<S>): Endpoints<"web", S> => {
 	const publishCall: ToolCall<S> = { ...insertCall, program: publishItem }
 	return {
 		login: web,
+		readsAttestation: false,
 		http: [
 			{
 				method: "GET",
 				path: "/web/author/items/{id}",
 				role: "author",
+				readsAttestation: false,
 				program: listItems,
 				segments: [
 					{ kind: "literal", text: "web" },

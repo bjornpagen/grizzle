@@ -42,7 +42,9 @@ const oracleSessions: Sessions<never> = {
  * §6.4), which no name ever resolves to, so the metadata and challenges it answers name resources no authorization
  * server issues a grant for; its callers are its header's.
  */
-const oracleResources = <S>(modules: ReadonlyArray<Endpoints<string, S>>): McpResources => ({
+const oracleResources = <S>(
+	modules: ReadonlyArray<Endpoints<string, S, boolean>>
+): McpResources => ({
 	authorizationServer: "https://clerk.oracle.invalid",
 	endpoints: Rec.fromEntries(
 		Arr.map(
@@ -63,7 +65,7 @@ const oracleResources = <S>(modules: ReadonlyArray<Endpoints<string, S>>): McpRe
  * (`<origin>/mcp`), which `grizzle serve` prints as `listening <http> <mcp>`.
  */
 export const serveOracle = <S>(
-	modules: Arr.NonEmptyReadonlyArray<Endpoints<string, S>>,
+	modules: Arr.NonEmptyReadonlyArray<Endpoints<string, S, boolean>>,
 	services: Kept<S>,
 	sqlTools: ReadonlyArray<R.SqlToolSession>,
 	mcpSettings: { readonly [name: string]: string },

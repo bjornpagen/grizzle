@@ -29,7 +29,8 @@ export const author = Object.freeze({
 					fault: Object.freeze({ path: ["sub"], fault: "a string" })
 				})
 	},
-	json: (claims) => JSON.stringify({ sub: claims.sub })
+	json: (claims) => JSON.stringify({ sub: claims.sub }),
+	readsAttestation: false
 })
 
 /** The titles plan's verdict: it reads Item by its standard's index, `Item_standard`. */

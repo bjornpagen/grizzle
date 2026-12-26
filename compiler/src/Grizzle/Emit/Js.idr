@@ -319,15 +319,16 @@ programDecl s =
 -- ---------------------------------------------------------------------------------------------------------------
 -- Logins and roles
 
-||| A role of login `l`: `{ login, name, dbRole, claims, json, admission }`, its login's PostgreSQL name, its claims decoded
-||| from a verified Clerk payload and printed as the canonical JSON the prologue sets, and its admission of the programs
-||| it serves (R.admittedAll): `{ tag: "AllOpen", open }` or `{ tag: "Batched", open, statement, gated }`.
+||| A role of login `l`: `{ login, name, dbRole, claims, json, admission, readsAttestation }`, its login's PostgreSQL
+||| name, its claims decoded from a verified Clerk payload and printed as the canonical JSON the prologue sets, its
+||| admission of the programs it serves (R.admittedAll), and whether any claim it reads comes from server attestation.
 roleValue : LoginSpec -> (UserName, RoleSpec) -> (PropKey, TsExpr)
 roleValue l (name, r) =
   ( propKey name.userNameText
   , EObject [ ("login", EString (loginName l)), ("name", EString name.userNameText), ("dbRole", EString (identText (dbRole r)))
             , ("claims", claimsDecoder (claims r)), ("json", claimsJson (claims r))
-            , ("admission", admissionValue (admission r)) ] )
+            , ("admission", admissionValue (admission r))
+            , ("readsAttestation", EBool (roleReadsAttestation (claims r))) ] )
   where
     names : List DeclPath -> TsExpr
     names ns = EArray (map (\p => EString p.declName.name.userNameText) ns)

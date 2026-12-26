@@ -348,7 +348,7 @@ export declare const itemsByStandard: R.Read<{ readonly standard: string },
   ReadonlyArray<{ readonly id: ItemId; readonly title: string }>, "author">
 export declare const align: R.Write<{ readonly rows: ReadonlyArray<{ readonly item: string; readonly standard: string }> },
   R.Outcome<"Alignment">, "Alignment.key" | "align.where", "author">
-export declare const Web: R.Login<"web", { readonly author: R.Role<"author", { readonly sub: UserId }> }>
+export declare const Web: R.Login<"web", { readonly author: R.Role<"web", "author", { readonly sub: UserId }, false> }>
 ```
 
 Brands are minted only by generated decoders; the brand's symbol is not exported to consumer code.

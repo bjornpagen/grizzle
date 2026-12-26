@@ -371,7 +371,7 @@ const doorOf = <S>(
  * names. The MCP endpoints of one name, of every module, are one mounted MCP endpoint.
  */
 export const tablesOf = <S>(
-	modules: Arr.NonEmptyReadonlyArray<Endpoints<string, S>>,
+	modules: Arr.NonEmptyReadonlyArray<Endpoints<string, S, boolean>>,
 	settings: { readonly [name: string]: string }
 ): Result.Result<Tables<S>, string> =>
 	Result.gen(function* () {
@@ -382,6 +382,19 @@ export const tablesOf = <S>(
 				return yield* Result.fail(`two modules are login ${module.login.name}'s`)
 			}
 			logins.add(module.login.name)
+			const anyAttested =
+				Arr.some(module.http, (ep) => ep.readsAttestation) ||
+				Arr.some(
+					module.mcp,
+					(mcp) =>
+						Arr.some(mcp.tools, (t) => t.call.readsAttestation) ||
+						Arr.some(mcp.sqlTools, (t) => t.audit.readsAttestation)
+				)
+			if (module.readsAttestation !== anyAttested) {
+				return yield* Result.fail(
+					`login ${module.login.name}'s module states readsAttestation ${String(module.readsAttestation)}, which disagrees with its endpoints`
+				)
+			}
 			for (const endpoint of module.http) {
 				if (!mayRun(endpoint)) {
 					return yield* Result.fail(`endpoint ${endpoint.path}: ${roleFault(endpoint)}`)

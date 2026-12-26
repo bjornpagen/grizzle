@@ -137,7 +137,7 @@ const attestedViewsOf = (payload: JsonObject): Arr.NonEmptyReadonlyArray<JsonObj
  * a role passes here: a generated endpoint's `authorize` and a host's own session reader (mount.ts callerPrincipal).
  */
 export const callerOf = <L extends string, Name extends string, C>(
-	role: R.Role<L, Name, C>,
+	role: R.Role<L, Name, C, boolean>,
 	payload: JsonObject
 ): R.Encoded<Caller<L, Name, C>> => {
 	const [first, ...rest] = attestedViewsOf(payload)
@@ -177,7 +177,7 @@ export const notRoleClaims = (role: string, fault: R.InputFault): RequestRefused
  */
 const authorizeWith =
 	<C, L extends string, Name extends string, I, O>(
-		role: R.Role<L, Name, C>,
+		role: R.Role<L, Name, C, boolean>,
 		input: (json: Json) => R.Encoded<I>,
 		output: (output: O) => Json,
 		run: (input: I, who: R.Principal<L, Name>) => Effect.Effect<O, CallError, Query<L>>
@@ -211,7 +211,7 @@ const authorizeWith =
 export const authorize = Object.freeze({
 	read: <I, O, L extends string, Names extends string, P extends L, Name extends Names, C>(
 		program: R.Read<I, O, L, Names> | R.RoleRead<I, O, L, Names>,
-		role: R.Role<P, Name, C>,
+		role: R.Role<P, Name, C, boolean>,
 		input: (json: Json) => R.Encoded<I>,
 		output: (output: O) => Json
 	): Authorize<P> =>
@@ -227,7 +227,7 @@ export const authorize = Object.freeze({
 		C
 	>(
 		program: R.Page<I, Row, F, L, Names>,
-		role: R.Role<P, Name, C>,
+		role: R.Role<P, Name, C, boolean>,
 		input: (json: Json) => R.Encoded<R.PageRequest<I, F>>,
 		output: (output: R.PageOf<Row>) => Json
 	): Authorize<P> =>
@@ -243,7 +243,7 @@ export const authorize = Object.freeze({
 		C
 	>(
 		program: R.Write<I, O, Ks, L, Names>,
-		role: R.Role<P, Name, C>,
+		role: R.Role<P, Name, C, boolean>,
 		input: (json: Json) => R.Encoded<I>,
 		output: (output: O) => Json
 	): Authorize<P> =>

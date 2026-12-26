@@ -104,4 +104,4 @@ export declare const nearest: R.Read<nearest$Input, ReadonlyArray<nearest$Row>, 
 
 export declare const loadEmbeddings: R.Load<loadEmbeddings$Params, loadEmbeddings$Document, never, Readonly<Record<string, never>>, "l__qti__web", "author">;
 
-export declare const web: R.Login<"l__qti__web", { readonly author: R.Role<"l__qti__web", "author", web$author$Claims>; readonly reader: R.Role<"l__qti__web", "reader", web$reader$Claims> }>;
+export declare const web: R.Login<"l__qti__web", { readonly author: R.Role<"l__qti__web", "author", web$author$Claims, false>; readonly reader: R.Role<"l__qti__web", "reader", web$reader$Claims, false> }>;

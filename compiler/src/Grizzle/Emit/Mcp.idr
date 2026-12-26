@@ -365,7 +365,7 @@ toolDoc m t =
 
 ||| A login's MCP catalogue (`mcp/<root>/<login>.json`): each MCP endpoint, what its apps may call, its tools; none
 ||| when the login has no MCP endpoint. Where an endpoint is reached is its mount's declared protected resource (the
-||| edge's mcpResources), never the catalogue's; resource URIs, MIME types and tool annotations are the edge's to derive.
+||| edge's McpDoor), never the catalogue's; resource URIs, MIME types and tool annotations are the edge's to derive.
 export
 mcpCatalogue : (l : LoginSpec) -> List (McpEndpoint l.login.declared) -> List Json
 mcpCatalogue _ [] = []
@@ -412,7 +412,8 @@ moduleEndpoints placement bundles =
             epNames = map (\c => endpointsName c.login) active in
         mapOutcome
           (\refs => DImport Edge :: refs.decls
-                    ++ map (\c => endpointsConst refs c.login c.routes (map (mcpValueWith refs c.login) c.mcp)) active)
+                    ++ map (\c => endpointsConst refs c.login c.routes
+                                    (map (\m => ((not (isNil (tools m)) || not (isNil (sqlTools m))) && loginRoleAttested c.login (mcpRole m), mcpValueWith refs c.login m)) c.mcp)) active)
           (resolveProgramImports (withTaken epNames placement) targets))
   where
     checkOne : LoginEndpointBundle -> Outcome CheckedBundleEndpoints

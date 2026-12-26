@@ -276,7 +276,7 @@ const route = <S>(
  * exchange, each call within its own login's SLA on its own login's session.
  */
 export const answersOf = <S>(
-	modules: Arr.NonEmptyReadonlyArray<Endpoints<string, S>>,
+	modules: Arr.NonEmptyReadonlyArray<Endpoints<string, S, boolean>>,
 	mcpSettings: { readonly [name: string]: string },
 	resources: McpResources
 ): Answers<Served<S>> => {
@@ -317,7 +317,7 @@ export const respondingWith =
 
 /** The Web handler serving endpoints modules, one per login: their answers (answersOf), each written as a response. */
 export const handlerOf = <S>(
-	modules: Arr.NonEmptyReadonlyArray<Endpoints<string, S>>,
+	modules: Arr.NonEmptyReadonlyArray<Endpoints<string, S, boolean>>,
 	mcpSettings: { readonly [name: string]: string },
 	resources: McpResources
 ): Handler<Served<S>> => respondingWith(answersOf(modules, mcpSettings, resources))

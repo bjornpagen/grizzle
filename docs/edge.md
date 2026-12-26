@@ -214,12 +214,13 @@ is not the role's session (403).
 
 | `backend` | Carries | The deployment |
 |---|---|---|
-| `{ tag: "None" }` | nothing: no secret key, no Organization | verifies session tokens alone, and makes no call to Clerk. Every caller's attestation states no membership. It verifies no grant: its `mcp` is `Unserved`, and its `callerPrincipal` admits `{ kind: "sessions" }` alone |
+| `{ tag: "None" }` | nothing: no secret key, no Organization | verifies session tokens alone for roles that read `token` claims alone (`readsAttestation: false`), and makes no call to Clerk. It verifies no grant and attests no membership: its `mcp` is `Unserved`, every mounted module states `readsAttestation: false`, and its `callerPrincipal` admits `{ kind: "sessions" }` for token-only roles alone |
 | `{ tag: "Api", apiUrl, secretKey, organizations }` | the Backend API's origin (`https://api.clerk.com`), the Worker's secret holding the instance's secret key, and the Organizations whose memberships every caller's attestation states (none, and no caller is attested any) | also verifies an MCP endpoint's grants, and attests the memberships of a caller whose role reads them, by the Backend API on every such call |
 
-A grant is verified by the Backend API alone, so `Served` MCP endpoints over `None`, and `callerPrincipal` admitting
-grants over `None`, are type errors, and a mount so stated throws when the Worker's module is evaluated. A deployment
-whose callers are session tokens alone states exactly what it uses, and no placeholder for the rest:
+A grant is verified and a membership attested by the Backend API alone, so `Served` MCP endpoints over `None`, a mounted
+module whose endpoints read attested memberships (`readsAttestation: true`) over `None`, and `callerPrincipal` admitting
+grants or attested roles over `None` are type errors, and a mount so stated throws when the Worker's module is evaluated.
+A deployment whose callers are token-only sessions states exactly what it uses, and no placeholder for the rest:
 
 ```ts
 const clerk = {

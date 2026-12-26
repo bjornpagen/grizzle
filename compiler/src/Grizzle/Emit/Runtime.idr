@@ -422,12 +422,12 @@ data RType : Nat -> Type where
   TySnapshot  : RType 4
   TyRoleSnapshot : RType 4
   TyLogin     : RType 2
-  TyRole      : RType 3
+  TyRole      : RType 4
   TyPattern   : RType 1
   TyNonEmpty  : RType 1
   TyQuery     : RType 1
   TyAdmin     : RType 0
-  TyEndpoints : RType 2
+  TyEndpoints : RType 3
   ||| `R.DenEnd<Out, L, R>`: a den kind's end, from its attempt's keys and the ending's output `Out` to the bound call
   ||| of the program its output chooses.
   TyDenEnd    : RType 3

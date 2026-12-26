@@ -15,7 +15,7 @@ interface Claims {
 
 declare const callOfA: ToolCall<Query<"a">>
 declare const callOfB: ToolCall<Query<"b">>
-declare const roleOfA: R.Role<"a", "builder", Claims>
+declare const roleOfA: R.Role<"a", "builder", Claims, false>
 declare const readOfB: R.Read<Record<string, never>, string, "b", "builder">
 declare const readOfBoth: R.Read<Record<string, never>, string, "a" | "b", "builder">
 

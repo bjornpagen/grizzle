@@ -29,8 +29,10 @@ import { Array as Arr, Clock, DateTime, Effect, Layer, Result, String as Str } f
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { TestClock } from "effect/testing"
 import {
+	attestedModuleFixture,
 	type ClerkConfiguration,
-	callerPrincipalWithClient,
+	callerPrincipalWithSessionOnlyClient,
+	callerPrincipalWithStaffClient,
 	clerkApi,
 	clerkBackend,
 	clerkStating,
@@ -44,8 +46,10 @@ import {
 	qtiResource,
 	resources,
 	resourcesRefused,
+	sessionDecodeExitWithClient,
 	signedSessionToken,
 	type StatedBackend,
+	tokenOnlyModuleFixture,
 	unservedMountRefused,
 	workerAnswer,
 	staffOrganization
@@ -736,7 +740,8 @@ const backendConfigs: ReadonlyArray<{
 
 /**
  * A mount takes a Clerk configuration's Backend API part exactly when its API URL is a canonical https origin and its
- * Organizations ids, each once; one stating no Backend API, exactly when the mount serves no MCP endpoint.
+ * Organizations ids, each once; one stating no Backend API, exactly when the mount serves no MCP endpoint and mounts
+ * no module reading attested memberships.
  */
 export const aClerkConfigurationIsReadOnceAtMount = property.exhaust(
 	finite((source) => Arr.getUnsafe(backendConfigs, source.draw(int(0, backendConfigs.length - 1)))),
@@ -747,38 +752,59 @@ export const aClerkConfigurationIsReadOnceAtMount = property.exhaust(
 			Effect.sync(() => {
 				const clerk = clerkStating(value.backend)
 				assert.equal(
-					Result.isSuccess(backendFault(clerk, { tag: "Served", resources: {}, settings: {} })),
+					Result.isSuccess(
+						backendFault(clerk, { tag: "Served", resources: {}, settings: {} }, [
+							tokenOnlyModuleFixture
+						])
+					),
 					value.mounts.served,
 					`${value.name}: under a mount serving MCP endpoints`
 				)
 				assert.equal(
-					Result.isSuccess(backendFault(clerk, { tag: "Unserved" })),
+					Result.isSuccess(backendFault(clerk, { tag: "Unserved" }, [tokenOnlyModuleFixture])),
 					value.mounts.unserved,
-					`${value.name}: under a mount serving no MCP endpoint`
+					`${value.name}: under a mount serving no MCP endpoint and token-only modules`
 				)
 				assert.equal(
-					unservedMountRefused(value.backend),
+					Result.isSuccess(backendFault(clerk, { tag: "Unserved" }, [attestedModuleFixture])),
+					value.mounts.served,
+					`${value.name}: under a mount serving no MCP endpoint and an attested module`
+				)
+				assert.equal(
+					unservedMountRefused(value.backend, false),
 					!value.mounts.unserved,
-					`${value.name}: a Worker's mount serving no MCP endpoint`
+					`${value.name}: a Worker's mount serving no MCP endpoint, token-only`
+				)
+				assert.equal(
+					unservedMountRefused(value.backend, true),
+					!value.mounts.served,
+					`${value.name}: a Worker's mount serving no MCP endpoint, attested`
 				)
 			}),
 		show: (value) => value.name,
 		oracle: {
 			kind: "specification",
-			name: "backend.ts backendConfig: Clerk's Backend API origin and Organization ids; clerk.ts ClerkBackendConfig: no Backend API, no MCP endpoint"
+			name: "backend.ts backendConfig: Clerk's Backend API origin and Organization ids; clerk.ts ClerkBackendConfig: no Backend API, no MCP endpoint and no attested role"
 		},
-		box: "every configuration of backendConfigs, under a mount serving MCP endpoints and one serving none",
+		box: "every configuration of backendConfigs, under a mount serving MCP endpoints, token-only Unserved, and attested Unserved",
 		kept: [],
 		kills: [
 			{
 				file: "packages/edge/src/mount.ts",
-				original: ': mcp.tag === "Served"',
-				replacement: ": false",
+				original: 'if (mcp.tag === "Served") {',
+				replacement: "if (false) {",
 				why: "A mount serving MCP endpoints stands on a Clerk configuration that reaches no Backend API: it deploys, and every MCP call is refused."
 			},
 			{
 				file: "packages/edge/src/mount.ts",
-				original: "backendFault(options.clerk, options.mcp),",
+				original:
+					"if (attestedRoles.length > 0 || Arr.some(modules, (module) => module.readsAttestation)) {",
+				replacement: "if (false) {",
+				why: "A mount serving an attested role stands on a Clerk configuration that reaches no Backend API: it deploys instead of refusing at mount."
+			},
+			{
+				file: "packages/edge/src/mount.ts",
+				original: "backendFault(options.clerk, options.mcp, options.modules),",
 				replacement: "Result.void,",
 				why: "A mount reads no Clerk configuration: one whose API URL is http deploys, and sends the secret key in the clear."
 			}
@@ -912,10 +938,11 @@ interface AttestedStaffClaims {
 	readonly StaffMembership__role: "org:member" | "org:admin"
 }
 
-const staffRoleFixture: R.Role<"l__metis__staff", "builder", AttestedStaffClaims> = {
+const staffRoleFixture: R.Role<"l__metis__staff", "builder", AttestedStaffClaims, true> = {
 	login: "l__metis__staff",
 	name: "builder",
 	dbRole: "r__metis__builder",
+	readsAttestation: true,
 	claims: (p) =>
 		R.json.decode(4096, (c) => ({
 			Session__sub: c.text(c.at(p, ["token", "sub"]), 255, ["token", "sub"]),
@@ -1062,11 +1089,13 @@ const readUserSub = (c: JsonCheck, p: JsonObject): string => {
 const studentRoleFixture: R.Role<
 	"l__metis__student",
 	"student",
-	{ readonly Session__sub: string }
+	{ readonly Session__sub: string },
+	false
 > = {
 	login: "l__metis__student",
 	name: "student",
 	dbRole: "r__metis__student",
+	readsAttestation: false,
 	claims: (p) => R.json.decode(4096, (c) => ({ Session__sub: readUserSub(c, p) })),
 	json: (k) => R.json.canonical([["Session__sub", R.json.of.text(k.Session__sub)]]),
 	admission: { tag: "AllOpen", open: [] }
@@ -1077,11 +1106,13 @@ const signInRoleFixture: R.Role<
 	"l__metis__sign_in",
 	"signIn",
 	| { readonly tag: "Verified"; readonly Session__sub: string; readonly Session__email: string }
-	| { readonly tag: "Unverified"; readonly Session__sub: string }
+	| { readonly tag: "Unverified"; readonly Session__sub: string },
+	false
 > = {
 	login: "l__metis__sign_in",
 	name: "signIn",
 	dbRole: "r__metis__sign_in",
+	readsAttestation: false,
 	claims: (p) =>
 		R.json.decode(4096, (c) =>
 			c.firstArm([
@@ -1116,7 +1147,7 @@ const signInRoleFixture: R.Role<
 }
 
 /** Attested staff role enforcing `user_` on `token.sub` beside `attested.organization` and `attested.role`. */
-const strictStaffRoleFixture: R.Role<"l__metis__staff", "builder", AttestedStaffClaims> = {
+const strictStaffRoleFixture: R.Role<"l__metis__staff", "builder", AttestedStaffClaims, true> = {
 	...staffRoleFixture,
 	claims: (p) =>
 		R.json.decode(4096, (c) => ({
@@ -1142,11 +1173,13 @@ const staffOrGuestRoleFixture: R.Role<
 			readonly Session__sub: string
 			readonly StaffMembership__role: "org:member" | "org:admin"
 	  }
-	| { readonly tag: "Guest"; readonly Session__sub: string }
+	| { readonly tag: "Guest"; readonly Session__sub: string },
+	true
 > = {
 	login: "l__metis__mixed",
 	name: "mixed",
 	dbRole: "r__metis__mixed",
+	readsAttestation: true,
 	claims: (p) =>
 		R.json.decode(4096, (c) =>
 			c.firstArm([
@@ -1269,13 +1302,15 @@ type AttestationExpectation = {
 	readonly outcome:
 		| { readonly kind: "ok"; readonly claimsContains: string }
 		| { readonly kind: "refused"; readonly refusal: RefusalKind; readonly status: number }
+		| { readonly kind: "defect" }
 }
 
 /**
  * Specification oracle for session token verification over a Clerk configuration reaching no Backend API (`backend:
- * None`): no role makes a Clerk call, whatever Clerk's availability; every caller's attestation states no membership,
- * so a role reading `token` alone decodes as under any configuration, a role requiring a membership is refused
- * `forbidden`, and a claims sum falls to its token-only arm; forged `attested` claims inside the JWT have zero effect.
+ * None`): no role makes a Clerk call, whatever Clerk's availability; roles reading `token` alone (and failing
+ * `token.sub` short-circuits) decode identically with zero Clerk calls; any role that actually reads `attested`
+ * (including mixed claims sums with an earlier attested arm) fails closed with a configuration defect rather than
+ * silently returning 403 or downgrading to a fallback arm; forged `attested` claims inside the JWT have zero effect.
  */
 const expectedSessionOnly = (input: SessionAttestationInput): AttestationExpectation => {
 	if (!isUserSub(input.sub)) {
@@ -1293,9 +1328,8 @@ const expectedSessionOnly = (input: SessionAttestationInput): AttestationExpecta
 				outcome: { kind: "ok", claimsContains: '"Session__arm":"Unverified"' }
 			}
 		case "staff":
-			return { calls: 0, outcome: { kind: "refused", refusal: "forbidden", status: 403 } }
 		case "staffOrGuest":
-			return { calls: 0, outcome: { kind: "ok", claimsContains: '"Session__arm":"Guest"' } }
+			return { calls: 0, outcome: { kind: "defect" } }
 	}
 }
 
@@ -1352,24 +1386,46 @@ const runCallerPrincipal = (
 	role: SessionAttestationInput["role"],
 	token: string,
 	client: HttpClient.HttpClient
-): Effect.Effect<Result.Result<string, RefusalKind>> => {
-	const mapOutcome = <L extends string, Name extends string, C>(
-		r: R.Role<L, Name, C>
-	): Effect.Effect<Result.Result<string, RefusalKind>> =>
-		Effect.map(callerPrincipalWithClient(configuration, r, token, client), (res) =>
+): Effect.Effect<
+	| { readonly kind: "ok"; readonly claims: string }
+	| { readonly kind: "refused"; readonly refusal: RefusalKind }
+	| { readonly kind: "defect" }
+> => {
+	const mapStaff = <L extends string, Name extends string, C, Attested extends boolean>(
+		r: R.Role<L, Name, C, Attested>
+	) =>
+		Effect.map(callerPrincipalWithStaffClient(r, token, client), (res) =>
 			Result.isSuccess(res)
-				? Result.succeed(res.success.principal.claims)
-				: Result.fail(res.failure.kind)
+				? { kind: "ok" as const, claims: res.success.principal.claims }
+				: { kind: "refused" as const, refusal: res.failure.kind }
 		)
+	const mapSessionOnly = <L extends string, Name extends string, C>(r: R.Role<L, Name, C, false>) =>
+		Effect.map(callerPrincipalWithSessionOnlyClient(r, token, client), (res) =>
+			Result.isSuccess(res)
+				? { kind: "ok" as const, claims: res.success.principal.claims }
+				: { kind: "refused" as const, refusal: res.failure.kind }
+		)
+	if (configuration === "sessionOnly") {
+		switch (role) {
+			case "student":
+				return mapSessionOnly(studentRoleFixture)
+			case "signIn":
+				return mapSessionOnly(signInRoleFixture)
+			case "staff":
+				return sessionDecodeExitWithClient(strictStaffRoleFixture, token, client)
+			case "staffOrGuest":
+				return sessionDecodeExitWithClient(staffOrGuestRoleFixture, token, client)
+		}
+	}
 	switch (role) {
 		case "student":
-			return mapOutcome(studentRoleFixture)
+			return mapStaff(studentRoleFixture)
 		case "signIn":
-			return mapOutcome(signInRoleFixture)
+			return mapStaff(signInRoleFixture)
 		case "staff":
-			return mapOutcome(strictStaffRoleFixture)
+			return mapStaff(strictStaffRoleFixture)
 		case "staffOrGuest":
-			return mapOutcome(staffOrGuestRoleFixture)
+			return mapStaff(staffOrGuestRoleFixture)
 	}
 }
 
@@ -1378,16 +1434,43 @@ const runHttpEndpoint = (
 	role: SessionAttestationInput["role"],
 	token: string,
 	client: HttpClient.HttpClient
-): Effect.Effect<{ readonly status: number; readonly text: string }> => {
+): Effect.Effect<
+	| { readonly kind: "http"; readonly status: number; readonly text: string }
+	| { readonly kind: "defect" }
+> => {
+	if (configuration === "sessionOnly" && (role === "staff" || role === "staffOrGuest")) {
+		const exitEffect =
+			role === "staff"
+				? sessionDecodeExitWithClient(strictStaffRoleFixture, token, client)
+				: sessionDecodeExitWithClient(staffOrGuestRoleFixture, token, client)
+		return Effect.map(exitEffect, (res) =>
+			res.kind === "defect"
+				? { kind: "defect" as const }
+				: res.kind === "refused"
+					? {
+							kind: "http" as const,
+							status: 403,
+							text: `{"_tag":"RequestRefused","kind":"${res.refusal}"}`
+						}
+					: { kind: "http" as const, status: 200, text: `{"claims":${writeJson(res.claims)}}` }
+		)
+	}
+	const run = <L extends string, Name extends string, C, Attested extends boolean>(
+		r: R.Role<L, Name, C, Attested>
+	) =>
+		Effect.map(httpEndpointWithClient(configuration, r, token, client), (ans) => ({
+			kind: "http" as const,
+			...ans
+		}))
 	switch (role) {
 		case "student":
-			return httpEndpointWithClient(configuration, studentRoleFixture, token, client)
+			return run(studentRoleFixture)
 		case "signIn":
-			return httpEndpointWithClient(configuration, signInRoleFixture, token, client)
+			return run(signInRoleFixture)
 		case "staff":
-			return httpEndpointWithClient(configuration, strictStaffRoleFixture, token, client)
+			return run(strictStaffRoleFixture)
 		case "staffOrGuest":
-			return httpEndpointWithClient(configuration, staffOrGuestRoleFixture, token, client)
+			return run(staffOrGuestRoleFixture)
 	}
 }
 
@@ -1396,7 +1479,8 @@ const runHttpEndpoint = (
  * (including token-only claims sums), while every role that reads `attested` (including mixed claims sums with an
  * attested arm before a token-only arm) calls Clerk, fails closed 503 when Clerk is unavailable or leaks another
  * user's membership, and refuses forged `attested` claims inside the JWT. A deployment whose Clerk configuration
- * reaches no Backend API (`backend: None`) calls Clerk for no role, and attests every caller no membership.
+ * reaches no Backend API (`backend: None`) calls Clerk for no role, admits token-only roles networklessly, and fails
+ * closed with a configuration defect if an attested role reaches session decoding past mount-time checks.
  */
 export const tokenOnlySessionsSkipClerkAttestationWhileAttestedRolesRequireIt = property.exhaust(
 	finite((source): SessionAttestationInput => ({
@@ -1420,24 +1504,34 @@ export const tokenOnlySessionsSkipClerkAttestationWhileAttestedRolesRequireIt = 
 				if (value.surface === "callerPrincipal") {
 					const read = yield* runCallerPrincipal(value.configuration, value.role, token, client)
 					assert.equal(counter.calls, expected.calls, `${label}: Clerk Backend API calls`)
-					if (expected.outcome.kind === "ok") {
-						assert.ok(Result.isSuccess(read), `${label}: expected success`)
-						if (Result.isSuccess(read)) {
+					if (expected.outcome.kind === "defect") {
+						assert.equal(read.kind, "defect", `${label}: expected configuration defect`)
+					} else if (expected.outcome.kind === "ok") {
+						assert.equal(read.kind, "ok", `${label}: expected success`)
+						if (read.kind === "ok") {
 							assert.ok(
-								Str.includes(expected.outcome.claimsContains)(read.success),
-								`${label}: claims ${read.success}`
+								Str.includes(expected.outcome.claimsContains)(read.claims),
+								`${label}: claims ${read.claims}`
 							)
 						}
 					} else {
-						assert.ok(Result.isFailure(read), `${label}: expected refusal`)
-						if (Result.isFailure(read)) {
-							assert.equal(read.failure, expected.outcome.refusal, `${label}: refusal kind`)
+						assert.equal(read.kind, "refused", `${label}: expected refusal`)
+						if (read.kind === "refused") {
+							assert.equal(read.refusal, expected.outcome.refusal, `${label}: refusal kind`)
 						}
 					}
 					return
 				}
 				const answer = yield* runHttpEndpoint(value.configuration, value.role, token, client)
 				assert.equal(counter.calls, expected.calls, `${label}: Clerk Backend API calls`)
+				if (expected.outcome.kind === "defect") {
+					assert.equal(answer.kind, "defect", `${label}: expected configuration defect`)
+					return
+				}
+				assert.equal(answer.kind, "http", `${label}: expected http answer`)
+				if (answer.kind !== "http") {
+					return
+				}
 				if (expected.outcome.kind === "ok") {
 					assert.equal(answer.status, 200, `${label}: status`)
 					const parsed = readJson(answer.text)
@@ -1455,7 +1549,7 @@ export const tokenOnlySessionsSkipClerkAttestationWhileAttestedRolesRequireIt = 
 			`${value.configuration}/${value.surface}/${value.role}/${value.sub}/${value.extra}/${value.backend}`,
 		oracle: {
 			kind: "specification",
-			name: "sessions.ts sessionDecode and authorize.ts tryTokenOnly: zero-network token-only verification vs Clerk-attested roles; clerk.ts ClerkBackendConfig: no Backend API, no call and no membership"
+			name: "sessions.ts sessionDecode and authorize.ts tryTokenOnly: zero-network token-only verification vs Clerk-attested roles; clerk.ts ClerkBackendConfig: no Backend API, zero calls for token-only roles and configuration defect on attested roles"
 		},
 		box: "every combination of configuration (attesting an Organization, reaching no Backend API), surface, role (token-only, claims sum, attested, mixed), subject, forged JWT claims, and Clerk availability",
 		kept: [],
@@ -1468,10 +1562,11 @@ export const tokenOnlySessionsSkipClerkAttestationWhileAttestedRolesRequireIt = 
 			},
 			{
 				file: "packages/edge/src/sessions.ts",
-				original: "return decode(principalPayload(session.payload, []))",
+				original:
+					'if (sources.backend.tag === "None") {\n\t\t\treturn yield* Effect.die(\n\t\t\t\tnew Error(\n\t\t\t\t\t"grizzle-edge: the Clerk configuration states no Backend API (backend None), and this role reads attested memberships: state backend Api"\n\t\t\t\t)\n\t\t\t)\n\t\t}',
 				replacement:
-					'return decode(principalPayload(session.payload, [{ organization: "org_staff", role: "org:admin" }]))',
-				why: "A deployment that reaches no Backend API attests a membership no one verified: every signed-in user is its staff."
+					'if (sources.backend.tag === "None") {\n\t\t\treturn decode(principalPayload(session.payload, []))\n\t\t}',
+				why: "A deployment that reaches no Backend API silently decodes attested roles against an empty attestation instead of failing closed, turning attested roles into runtime 403s and silently downgrading mixed claims sums to a fallback arm."
 			},
 			{
 				file: "packages/edge/src/authorize.ts",

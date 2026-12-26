@@ -241,11 +241,12 @@ export const aClaimAnswerMapsEachChannelToItsClaimOutcome = property.exhaust(
 	}
 )
 
-const safetyRole: Role<"den", "writer", { readonly sub: string }> = {
+const safetyRole: Role<"den", "writer", { readonly sub: string }, false> = {
 	login: "den",
 	name: "writer",
 	dbRole: "r_writer",
 	admission: { tag: "AllOpen", open: [] },
+	readsAttestation: false,
 	claims: () => ({ tag: "Encoded", value: { sub: "den" } }),
 	json: (claims) => `{"sub":"${claims.sub}"}`
 }

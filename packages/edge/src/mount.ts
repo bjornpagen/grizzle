@@ -161,22 +161,57 @@ const clerkSources = <Env>(clerk: ClerkConfig<Env>, env: Env): ClerkSources => (
 				}
 })
 
+/** Every role name among `modules` whose endpoint, MCP tool or SQL tool audit reads attested memberships. */
+const attestedRolesOf = <S>(
+	modules: ReadonlyArray<Endpoints<string, S, boolean>>
+): ReadonlyArray<string> =>
+	Arr.dedupe(
+		Arr.flatMap(modules, (module) => [
+			...Arr.map(
+				Arr.filter(module.http, (ep) => ep.readsAttestation),
+				(ep) => ep.role
+			),
+			...Arr.flatMap(module.mcp, (mcp) => [
+				...Arr.map(
+					Arr.filter(mcp.tools, (t) => t.call.readsAttestation),
+					(t) => t.call.role
+				),
+				...Arr.map(
+					Arr.filter(mcp.sqlTools, (t) => t.audit.readsAttestation),
+					(t) => t.audit.role
+				)
+			])
+		])
+	)
+
 /**
  * Why a Clerk configuration's Backend API part cannot stand under a mount, read once when the mount is built: a
- * Backend API whose reads cannot be made (oauth/backend.ts backendConfig), or none where the mount serves MCP
- * endpoints, whose callers are grants the Backend API alone verifies.
+ * Backend API whose reads cannot be made (oauth/backend.ts backendConfig); none where the mount serves MCP
+ * endpoints, whose callers are grants the Backend API alone verifies; or none where any mounted module or endpoint
+ * reads attested memberships, which the Backend API alone attests.
  */
-export const backendFault = <Env>(
+export const backendFault = <Env, S>(
 	clerk: ClerkConfig<Env>,
-	mcp: McpDoor
-): Result.Result<void, string> =>
-	clerk.backend.tag === "Api"
-		? backendConfig(clerk.backend.apiUrl, clerk.backend.organizations)
-		: mcp.tag === "Served"
-			? Result.fail(
-					"it states no Backend API (backend None), and the mount serves MCP endpoints, whose callers' grants the Backend API alone verifies: state backend Api, or mcp Unserved"
-				)
-			: Result.void
+	mcp: McpDoor,
+	modules: ReadonlyArray<Endpoints<string, S, boolean>>
+): Result.Result<void, string> => {
+	if (clerk.backend.tag === "Api") {
+		return backendConfig(clerk.backend.apiUrl, clerk.backend.organizations)
+	}
+	if (mcp.tag === "Served") {
+		return Result.fail(
+			"it states no Backend API (backend None), and the mount serves MCP endpoints, whose callers' grants the Backend API alone verifies: state backend Api, or mcp Unserved"
+		)
+	}
+	const attestedRoles = attestedRolesOf(modules)
+	if (attestedRoles.length > 0 || Arr.some(modules, (module) => module.readsAttestation)) {
+		const naming = attestedRoles.length > 0 ? ` (${Arr.join(attestedRoles, ", ")})` : ""
+		return Result.fail(
+			`it states no Backend API (backend None), and the mounted modules read attested memberships${naming}, which the Backend API alone attests: state backend Api`
+		)
+	}
+	return Result.void
+}
 
 /** What a request verifies its caller with: Web Crypto for session tokens, the platform's fetch
  * (FetchHttpClient) for Clerk's Backend API. */
@@ -209,14 +244,33 @@ export type Admits =
  * tokens alone: a grant is verified by the Backend API alone, so admitting grants over it is a type error, and every
  * grant presented to it is refused `unauthenticated`.
  */
-export const callerPrincipal = <Env, L extends string, Name extends string, C, A extends Admits>(
-	clerk: ClerkConfig<Env> & ([A] extends [{ readonly kind: "sessions" }] ? unknown : ClerkApi<Env>),
+export const callerPrincipal = <
+	Env,
+	L extends string,
+	Name extends string,
+	C,
+	Attested extends boolean,
+	A extends Admits
+>(
+	clerk: ClerkConfig<Env> &
+		([A] extends [{ readonly kind: "sessions" }]
+			? [Attested] extends [false]
+				? unknown
+				: ClerkApi<Env>
+			: ClerkApi<Env>),
 	env: Env,
-	role: R.Role<L, Name, C>,
+	role: R.Role<L, Name, C, Attested>,
 	admits: A,
 	token: string
 ): Effect.Effect<Caller<L, Name, C>, RequestRefused, Signature.Signature | HttpClient.HttpClient> =>
 	Effect.gen(function* () {
+		if (clerk.backend.tag === "None" && role.readsAttestation) {
+			return yield* Effect.die(
+				new Error(
+					`grizzle-edge: the Clerk configuration: it states no Backend API (backend None), and role ${role.name} reads attested memberships, which the Backend API alone attests: state backend Api`
+				)
+			)
+		}
 		const sources = clerkSources(clerk, env)
 		const credential = yield* Effect.fromResult(credentialOf(token))
 		const caller = yield* credential.kind === "session"
@@ -259,7 +313,7 @@ const runnerOf =
  * each module's calls need its own login's sessions (R.QueryDb<L>) and no other's.
  */
 export type Modules<Ls extends ReadonlyArray<string>> = {
-	readonly [I in keyof Ls]: Endpoints<Ls[I], Query<Ls[I]>>
+	readonly [I in keyof Ls]: Endpoints<Ls[I], Query<Ls[I]>, boolean>
 }
 
 /** What a bound module's calls still need: the call's deadline, the SQL tools' sessions, and the host's `X`. */
@@ -303,11 +357,12 @@ const boundCall = <L extends string, X, C extends ToolCall<Query<L>>>(
  * tool's audit, runs with login L's sessions provided at the call and no other login's, so a mount over several logins
  * cannot run a call on another login's session: the bound calls need no QueryDb at all.
  */
-const bound = <L extends string, X>(
-	module: Endpoints<L, Query<L>>,
+const bound = <L extends string, X, Attested extends boolean>(
+	module: Endpoints<L, Query<L>, Attested>,
 	sessions: SessionsOf<L, X>
-): Endpoints<L, Bound<X>> => ({
+): Endpoints<L, Bound<X>, Attested> => ({
 	login: module.login,
+	readsAttestation: module.readsAttestation,
 	http: Arr.map(module.http, (endpoint) => boundCall(endpoint, sessions)),
 	mcp: Arr.map(module.mcp, (mcp) => ({
 		...mcp,
@@ -337,7 +392,7 @@ const poolerConnection = <Env>(pooler: WorkerPooler<Env>, env: Env): string => {
  * Worker mounts one module; more throws, as an SQL tool does.
  */
 const workers = <Env, L extends string>(
-	module: Endpoints<L, Query<L>>,
+	module: Endpoints<L, Query<L>, boolean>,
 	more: number,
 	clerk: ClerkConfig<Env>,
 	resources: McpResources,
@@ -437,10 +492,10 @@ export const boundModules = <Ls extends readonly [string, ...Array<string>]>(
 	},
 	kind: R.Host
 ): {
-	readonly modules: Arr.NonEmptyReadonlyArray<Endpoints<string, Bound<never>>>
+	readonly modules: Arr.NonEmptyReadonlyArray<Endpoints<string, Bound<never>, boolean>>
 	readonly dispose: () => Promise<void>
 } => {
-	const each = <L extends string>(module: Endpoints<L, Query<L>>) => {
+	const each = <L extends string>(module: Endpoints<L, Query<L>, boolean>) => {
 		const runtime = ManagedRuntime.make(
 			R.NodeDb.layer({
 				login: module.login,
@@ -514,7 +569,7 @@ const longLived = <Env, Ls extends readonly [string, ...Array<string>]>(
  */
 const doorOf = <S>(
 	door: McpDoor,
-	modules: ReadonlyArray<Endpoints<string, S>>,
+	modules: ReadonlyArray<Endpoints<string, S, boolean>>,
 	authorizationServer: string
 ): { readonly resources: McpResources; readonly settings: { readonly [name: string]: string } } => {
 	const listed = Arr.dedupe(
@@ -563,7 +618,7 @@ interface MountedBy<Env, Ls extends readonly [string, ...Array<string>]> {
  * login the host does not reach throws, so a host that would answer it with no session never starts.
  */
 const sqlToolsServed = <S>(
-	modules: Arr.NonEmptyReadonlyArray<Endpoints<string, S>>,
+	modules: Arr.NonEmptyReadonlyArray<Endpoints<string, S, boolean>>,
 	logins: ReadonlyArray<SqlToolReach>,
 	host: R.Host,
 	deploymentId: string
@@ -591,25 +646,31 @@ const sqlToolsServed = <S>(
  * `mcp` states the mount's MCP endpoints (McpDoor): `Unserved` where no module lists one, and a module that lists one
  * throws; `Served` with every MCP endpoint's protected resource and its apps' settings, and modules that list none, an
  * MCP endpoint that declares no resource, a declaration naming none or a setting no app names throws.
- * A `clerk` that reaches no Backend API (clerk.ts ClerkBackendConfig `None`) is taken only where `mcp` is `Unserved`:
- * an MCP endpoint's caller is a grant, which the Backend API alone verifies, so `Served` over it is a type error, and
- * the mount throws (backendFault).
+ * A `clerk` that reaches no Backend API (clerk.ts ClerkBackendConfig `None`) is taken only where `mcp` is `Unserved`
+ * and every mounted module states `readsAttestation: false`: an MCP endpoint's caller is a grant and an attested role's
+ * memberships come from the Backend API alone, so either over `None` is a type error, and the mount throws
+ * (backendFault).
  */
 export const mount = <
 	Env,
 	const Ls extends readonly [string, ...Array<string>],
+	const Ms extends Modules<Ls>,
 	K extends keyof Hosts<Env>,
 	M extends McpDoor
 >(options: {
-	readonly modules: Modules<Ls>
+	readonly modules: Ms & Modules<Ls>
 	readonly clerk: ClerkConfig<Env> &
-		([M] extends [{ readonly tag: "Unserved" }] ? unknown : ClerkApi<Env>)
+		([M] extends [{ readonly tag: "Unserved" }]
+			? [Ms[number]["readsAttestation"]] extends [false]
+				? unknown
+				: ClerkApi<Env>
+			: ClerkApi<Env>)
 	readonly mcp: M
 	readonly kind: K
 	readonly host: Hosts<Env>[K]
 }): MountedBy<Env, Ls>[K] => {
 	Result.getOrThrowWith(
-		backendFault(options.clerk, options.mcp),
+		backendFault(options.clerk, options.mcp, options.modules),
 		(fault) => new Error(`grizzle-edge: the Clerk configuration: ${fault}`)
 	)
 	const { clerk } = options

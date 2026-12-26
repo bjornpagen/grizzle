@@ -624,11 +624,12 @@ const makeStubLogin = (
 	roles: {}
 })
 
-const speechRole: Role<"speech", "writer", { readonly sub: string }> = {
+const speechRole: Role<"speech", "writer", { readonly sub: string }, false> = {
 	login: "speech",
 	name: "writer",
 	dbRole: "r_speech_writer",
 	admission: { tag: "AllOpen", open: [] },
+	readsAttestation: false,
 	claims: () => ({ tag: "Encoded", value: { sub: "den" } }),
 	json: (claims) => `{"sub":"${claims.sub}"}`
 }

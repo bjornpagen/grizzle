@@ -12,8 +12,8 @@ import { type Effect, Layer } from "effect"
 
 declare const shop: R.Login<"l_shop", unknown>
 declare const blog: R.Login<"l_blog", unknown>
-declare const shopAuthor: R.Role<"l_shop", "author", { readonly sub: string }>
-declare const blogAuthor: R.Role<"l_blog", "author", { readonly sub: string }>
+declare const shopAuthor: R.Role<"l_shop", "author", { readonly sub: string }, false>
+declare const blogAuthor: R.Role<"l_blog", "author", { readonly sub: string }, false>
 declare const shopTitles: R.Read<
 	{ readonly standard: string },
 	ReadonlyArray<string>,

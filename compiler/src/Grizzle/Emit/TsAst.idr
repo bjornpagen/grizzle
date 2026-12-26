@@ -185,6 +185,7 @@ mutual
     TNever : TsType
     TLitString : String -> TsType
     TLitNumber : Integer -> TsType
+    TLitBool : Bool -> TsType
     ||| A type the module declares (`ItemId`, `TitlesInput`).
     TRef : TsName -> List TsType -> TsType
     ||| A type of the runtime or the edge (`R.Read<I, O, R>`), its arguments counted by its type.
@@ -327,6 +328,8 @@ mutual
   printType TNever = "never"
   printType (TLitString s) = tsString s
   printType (TLitNumber n) = show n
+  printType (TLitBool True) = "true"
+  printType (TLitBool False) = "false"
   printType (TRef q []) = tsNameText q
   printType (TRef q args) = tsNameText q ++ "<" ++ commaSep (printTypes args) ++ ">"
   printType (TRun t []) = let (i, n) = typeRef t in printRef i [n]

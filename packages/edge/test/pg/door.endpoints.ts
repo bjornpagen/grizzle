@@ -134,11 +134,12 @@ const roleOf = <L extends string, N extends string>(
 	name: N,
 	dbRole: string,
 	admission: R.RoleAdmission
-): R.Role<L, N, Claims> => ({
+): R.Role<L, N, Claims, false> => ({
 	login,
 	name,
 	dbRole,
 	admission,
+	readsAttestation: false,
 	json: (claims) =>
 		writeJson(
 			jsonObject([
@@ -204,11 +205,12 @@ const whoJson = (who: Who): Json =>
 
 /** The one tool of a login's part of MCP endpoint `staff`: its read, as its role. */
 const toolPart = <L extends string, N extends string>(
-	role: R.Role<L, N, Claims>,
+	role: R.Role<L, N, Claims, boolean>,
 	name: string
 ): McpEndpoint<Query<L>> => {
 	const call: ToolCall<Query<L>> = {
 		role: role.name,
+		readsAttestation: role.readsAttestation,
 		program: { tag: "Read", name, roles: [role.name] },
 		inputSchema: anyObject,
 		outputSchema: anyObject,
@@ -253,14 +255,16 @@ const roleB = roleOf("l_door_b", "b", "r_door_b", {
 	gated: ["whoB"]
 })
 
-export const doorA: Endpoints<"l_door_a", Query<"l_door_a">> = {
+export const doorA: Endpoints<"l_door_a", Query<"l_door_a">, false> = {
 	login: loginOf("l_door_a", { a: roleA }),
+	readsAttestation: false,
 	http: [],
 	mcp: [toolPart(roleA, "whoA")]
 }
 
-export const doorB: Endpoints<"l_door_b", Query<"l_door_b">> = {
+export const doorB: Endpoints<"l_door_b", Query<"l_door_b">, false> = {
 	login: loginOf("l_door_b", { b: roleB }),
+	readsAttestation: false,
 	http: [],
 	mcp: [toolPart(roleB, "whoB")]
 }
@@ -268,11 +272,12 @@ export const doorB: Endpoints<"l_door_b", Query<"l_door_b">> = {
 /**
  * Login A's role as a Clerk session token alone states it: its claims the token's `sub`, its one program open.
  */
-const roleOfSession: R.Role<"l_door_a", "a", { readonly sub: string }> = {
+const roleOfSession: R.Role<"l_door_a", "a", { readonly sub: string }, false> = {
 	login: "l_door_a",
 	name: "a",
 	dbRole: "r_door_a",
 	admission: { tag: "AllOpen", open: ["whoA"] },
+	readsAttestation: false,
 	json: (claims) => writeJson(jsonObject([["sub", claims.sub]])),
 	claims: (payload) => {
 		const token = payload.members.get("token")
@@ -286,6 +291,7 @@ const roleOfSession: R.Role<"l_door_a", "a", { readonly sub: string }> = {
 /** Login A's read at `GET /who`: an HTTP endpoint, its caller a Clerk session. */
 const whoEndpoint: HttpEndpoint<Query<"l_door_a">> = {
 	role: "a",
+	readsAttestation: false,
 	program: { tag: "Read", name: "whoA", roles: ["a"] },
 	inputSchema: anyObject,
 	outputSchema: anyObject,
@@ -302,8 +308,9 @@ const whoEndpoint: HttpEndpoint<Query<"l_door_a">> = {
 }
 
 /** Login A's module as a Worker mounts it: one HTTP endpoint, no MCP endpoint. */
-export const doorWorker: Endpoints<"l_door_a", Query<"l_door_a">> = {
+export const doorWorker: Endpoints<"l_door_a", Query<"l_door_a">, false> = {
 	login: loginOf("l_door_a", { a: roleOfSession }),
+	readsAttestation: false,
 	http: [whoEndpoint],
 	mcp: []
 }

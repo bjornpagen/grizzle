@@ -35,9 +35,9 @@ export interface ClerkConfig<Env> {
 /**
  * Whether a deployment reaches its Clerk instance's Backend API, one of two:
  *
- * - `None`: it reaches none and holds no secret key. Its callers are session tokens, verified networkless; every
- *   caller's attestation states no membership; it verifies no grant, so it serves no MCP endpoint (mount.ts mount) and
- *   admits no grant (mount.ts callerPrincipal).
+ * - `None`: it reaches none and holds no secret key. Its callers are session tokens of roles that read `token` claims
+ *   alone, verified networkless; it serves no MCP endpoint and no role reading attested memberships (mount.ts mount) and
+ *   admits no grant and no attested role (mount.ts callerPrincipal).
  * - `Api`: `apiUrl`, the Backend API (`https://api.clerk.com`), and `secretKey`, the Worker's secret holding the
  *   instance's secret key (Clerk's `CLERK_SECRET_KEY`), by which an MCP endpoint's grants are verified and callers
  *   attested (oauth/backend.ts); `organizations`, the Organizations whose memberships every caller's attestation

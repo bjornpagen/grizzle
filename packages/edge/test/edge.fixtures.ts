@@ -51,13 +51,20 @@ import type { RequestRefused } from "#edge/errors.ts"
 import type { Endpoints } from "#edge/generated.ts"
 import { handlerOf, providing, webResponse } from "#edge/host.ts"
 import { kept } from "#edge/kept.ts"
-import { type Admits, callerPrincipal, type McpDoor, mount, type Mounted } from "#edge/mount.ts"
+import {
+	type Admits,
+	backendFault,
+	callerPrincipal,
+	type McpDoor,
+	mount,
+	type Mounted
+} from "#edge/mount.ts"
 import { listen } from "#edge/node.ts"
 import { principalPayload } from "#edge/oauth/attest.ts"
 import type { McpResources, ResourceDeclaration } from "#edge/oauth/resource.ts"
 import { serveOracle } from "#edge/oracle.ts"
 import type { Hyperdrive } from "#edge/runtime.ts"
-import { type ClerkSources, clerkSessions } from "#edge/sessions.ts"
+import { type ClerkSources, clerkSessions, sessionDecode } from "#edge/sessions.ts"
 
 /** The application's origin, its one authorized party, and its Clerk instance's Frontend API URL. */
 const appOrigin = "https://app.example"
@@ -420,7 +427,7 @@ const reachable: Effect.Effect<Store, R.Unavailable, ModelDb> = Effect.gen(funct
 })
 
 /** The fixture module over the model. */
-export const endpoints: Endpoints<string, ModelDb> = endpointsOver(modelRuns)
+export const endpoints: Endpoints<string, ModelDb, false> = endpointsOver(modelRuns)
 
 /** The Worker's environment: Clerk's key secret holding the instance's current and previous keys, and Hyperdrive. */
 interface Env {
@@ -433,7 +440,12 @@ const mcpSettings = { MEDIA_ORIGIN: "https://media.example.com" } as const
 
 /** A host serving `module` as a production mount does (Clerk's sessions), over the model's store, its MCP endpoints the protected resources `declared` states. */
 const worker =
-	(store: Store, module: Endpoints<string, ModelDb>, lifetime: number, declared: McpResources) =>
+	(
+		store: Store,
+		module: Endpoints<string, ModelDb, false>,
+		lifetime: number,
+		declared: McpResources
+	) =>
 	(request: Request, env: Env): Promise<Response> =>
 		handlerOf<ModelDb | Signature.Signature | HttpClient.HttpClient>(
 			[module],
@@ -1424,7 +1436,7 @@ export { clerkApi, issuer }
 /** A module the engine never emits, by what breaks it, each one mutation of the fixture module. */
 interface BrokenModule {
 	readonly name: string
-	readonly modules: Arr.NonEmptyReadonlyArray<Endpoints<string, ModelDb>>
+	readonly modules: Arr.NonEmptyReadonlyArray<Endpoints<string, ModelDb, boolean>>
 }
 
 const listEndpoint = Option.getOrUndefined(Arr.findFirst(endpoints.http, (e) => e.path === list))
@@ -1440,7 +1452,7 @@ const insertTool = Option.getOrUndefined(
 )
 
 /** The fixture module again, as login `staff`'s: a second login's module, its MCP endpoint of the same name. */
-const staffModule: Endpoints<string, ModelDb> = {
+const staffModule: Endpoints<string, ModelDb, false> = {
 	...endpoints,
 	login: { ...endpoints.login, name: "staff" },
 	http: []
@@ -1457,6 +1469,14 @@ export const brokenModules: ReadonlyArray<BrokenModule> =
 				{
 					name: "an endpoint whose role may not run its program",
 					modules: [{ ...endpoints, http: [{ ...listEndpoint, role: "editor" }] }]
+				},
+				{
+					name: "a module stating readsAttestation false when an HTTP endpoint reads attestation",
+					modules: [{ ...endpoints, http: [{ ...listEndpoint, readsAttestation: true }] }]
+				},
+				{
+					name: "a module stating readsAttestation true when no endpoint reads attestation",
+					modules: [{ ...endpoints, readsAttestation: true }]
 				},
 				{
 					name: "two endpoints at one path",
@@ -1760,7 +1780,7 @@ export const resourcesRefused = (declared: McpResources): boolean => {
 
 /** Whether mounting `module` throws, as a Worker's module evaluation would. */
 export const mountRefuses = (
-	modules: Arr.NonEmptyReadonlyArray<Endpoints<string, ModelDb>>
+	modules: Arr.NonEmptyReadonlyArray<Endpoints<string, ModelDb, boolean>>
 ): boolean => {
 	try {
 		handlerOf(modules, mcpSettings, resources)
@@ -1819,7 +1839,11 @@ export const oracleAnswer = (c: OracleCase): Effect.Effect<number> =>
  * The fixture module over grizzle's runtime itself, each endpoint's authorize built as a generated module builds it,
  * by the edge's authorize helpers (authorize.read, authorize.write) over R.read and R.write.
  */
-const runtimeEndpoints: Endpoints<"web", Query<"web">> = ((): Endpoints<"web", Query<"web">> => {
+const runtimeEndpoints: Endpoints<"web", Query<"web">, false> = ((): Endpoints<
+	"web",
+	Query<"web">,
+	false
+> => {
 	const over = endpointsOver<Query<"web">>({
 		list: (who) => R.read(listItems, {}, who),
 		insert: (written, who) => R.write(insertItem, written, who)
@@ -2324,8 +2348,9 @@ const signoffAdmitted: ReadonlyMap<string, R.Verdict> = new Map([
 const anyObjectSchema = jsonObject([["type", "object"]])
 
 /** A small MCP module with one multi-field elicited write (`signoff_item`) and one zero-field elicited write (`confirm_bare`). */
-const elicitEndpoints: Endpoints<string, ElicitLedger> = {
+const elicitEndpoints: Endpoints<string, ElicitLedger, false> = {
 	login: endpoints.login,
+	readsAttestation: false,
 	http: [],
 	mcp: [
 		{
@@ -2339,6 +2364,7 @@ const elicitEndpoints: Endpoints<string, ElicitLedger> = {
 					title: "Commit a human-confirmed signoff.",
 					call: {
 						role: "author",
+						readsAttestation: false,
 						program: { tag: "Write", name: "Signoff.commit", roles: ["author"] },
 						inputSchema: anyObjectSchema,
 						outputSchema: anyObjectSchema,
@@ -2436,6 +2462,7 @@ const elicitEndpoints: Endpoints<string, ElicitLedger> = {
 					title: "Commit a confirmation with zero fields.",
 					call: {
 						role: "author",
+						readsAttestation: false,
 						program: { tag: "Write", name: "Signoff.bare", roles: ["author"] },
 						inputSchema: anyObjectSchema,
 						outputSchema: anyObjectSchema,
@@ -2930,7 +2957,7 @@ export const elicitCommitRun = (c: ElicitCommitCase): Effect.Effect<ElicitCommit
  * The fixture's Clerk configuration with `staffOrganization` configured for attestation: the same config every
  * production surface shares (token-only roles and attested roles alike).
  */
-const staffClerk: ClerkConfig<Env> = {
+const staffClerk: ClerkConfig<Env> & ClerkApi<Env> = {
 	...fixtureClerk,
 	backend: { ...fixtureClerk.backend, organizations: [staffOrganization] }
 }
@@ -2965,14 +2992,49 @@ export const clerkStating = (stated: StatedBackend): ClerkConfig<Env> => ({
 	backend: stated.tag === "None" ? stated : { ...stated, secretKey: () => clerkApi.secretKey }
 })
 
+/** A minimal attested endpoints module (readsAttestation: true, no MCP) for testing mount-time backend checks. */
+export const attestedModuleFixture: Endpoints<"web", Query<"web">, true> = {
+	...runtimeEndpoints,
+	readsAttestation: true,
+	http: Arr.map(runtimeEndpoints.http, (ep) => ({ ...ep, readsAttestation: true })),
+	mcp: []
+}
+
+/** A minimal token-only endpoints module (readsAttestation: false, no MCP) for testing mount-time backend checks. */
+export const tokenOnlyModuleFixture: Endpoints<"web", Query<"web">, false> = {
+	...runtimeEndpoints,
+	mcp: []
+}
+
 /**
- * Whether a Worker's mount throws, of a module that lists no MCP endpoint, stating none served, on the fixture's Clerk
- * configuration stating `stated`.
+ * Whether a Worker's mount throws, of a module that lists no MCP endpoint (attested when `readsAttestation` is true,
+ * token-only otherwise), stating none served, on the fixture's Clerk configuration stating `stated`.
  */
-export const unservedMountRefused = (stated: StatedBackend): boolean => {
+export const unservedMountRefused = (stated: StatedBackend, readsAttestation: boolean): boolean => {
 	try {
+		if (readsAttestation) {
+			const clerk = clerkStating(stated)
+			if (clerk.backend.tag === "Api") {
+				mount({
+					modules: [attestedModuleFixture],
+					clerk: { ...clerk, backend: clerk.backend },
+					mcp: { tag: "Unserved" },
+					kind: "workers",
+					host: {
+						pooler: { tag: "Pooled", connectionString: () => unreachableString },
+						deployment: () => "test"
+					}
+				})
+				return false
+			}
+			Result.getOrThrowWith(
+				backendFault(clerk, { tag: "Unserved" }, [attestedModuleFixture]),
+				(fault) => new Error(`grizzle-edge: the Clerk configuration: ${fault}`)
+			)
+			return false
+		}
 		mount({
-			modules: [{ ...runtimeEndpoints, mcp: [] }],
+			modules: [tokenOnlyModuleFixture],
 			clerk: clerkStating(stated),
 			mcp: { tag: "Unserved" },
 			kind: "workers",
@@ -3013,12 +3075,16 @@ export const signedSessionToken = (
 	)
 
 /**
- * Runs `callerPrincipal`, admitting session tokens alone, under `configuration` (`staffClerk`, or `sessionOnlyClerk`)
- * against the supplied `client`.
+ * Runs `callerPrincipal`, admitting session tokens alone, under `staffClerk` (`organizations: [staffOrganization]`)
+ * against the supplied `client`, for any role (token-only or attested).
  */
-export const callerPrincipalWithClient = <L extends string, Name extends string, C>(
-	configuration: ClerkConfiguration,
-	role: R.Role<L, Name, C>,
+export const callerPrincipalWithStaffClient = <
+	L extends string,
+	Name extends string,
+	C,
+	Attested extends boolean
+>(
+	role: R.Role<L, Name, C, Attested>,
 	token: string,
 	client: HttpClient.HttpClient
 ): Effect.Effect<Result.Result<Caller<L, Name, C>, RequestRefused>> =>
@@ -3026,13 +3092,24 @@ export const callerPrincipalWithClient = <L extends string, Name extends string,
 		const k = yield* keys
 		const services = Layer.merge(clerkCrypto, Layer.succeed(HttpClient.HttpClient, client))
 		return yield* Effect.result(
-			callerPrincipal(
-				configuration === "staff" ? staffClerk : sessionOnlyClerk,
-				envOf(k),
-				role,
-				{ kind: "sessions" },
-				token
-			)
+			callerPrincipal(staffClerk, envOf(k), role, { kind: "sessions" }, token)
+		).pipe(Effect.provide(services))
+	})
+
+/**
+ * Runs `callerPrincipal`, admitting session tokens alone, under `sessionOnlyClerk` (`backend: None`) against the
+ * supplied `client`, for a token-only role (`readsAttestation: false`).
+ */
+export const callerPrincipalWithSessionOnlyClient = <L extends string, Name extends string, C>(
+	role: R.Role<L, Name, C, false>,
+	token: string,
+	client: HttpClient.HttpClient
+): Effect.Effect<Result.Result<Caller<L, Name, C>, RequestRefused>> =>
+	Effect.gen(function* () {
+		const k = yield* keys
+		const services = Layer.merge(clerkCrypto, Layer.succeed(HttpClient.HttpClient, client))
+		return yield* Effect.result(
+			callerPrincipal(sessionOnlyClerk, envOf(k), role, { kind: "sessions" }, token)
 		).pipe(Effect.provide(services))
 	})
 
@@ -3041,22 +3118,29 @@ export const callerPrincipalWithClient = <L extends string, Name extends string,
  * [staffOrganization]`, or no Backend API) and sends a bearer-authenticated request using `client` as Clerk's Backend
  * API.
  */
-export const httpEndpointWithClient = <L extends string, Name extends string, C>(
+export const httpEndpointWithClient = <
+	L extends string,
+	Name extends string,
+	C,
+	Attested extends boolean
+>(
 	configuration: ClerkConfiguration,
-	role: R.Role<L, Name, C>,
+	role: R.Role<L, Name, C, Attested>,
 	token: string,
 	client: HttpClient.HttpClient
 ): Effect.Effect<{ readonly status: number; readonly text: string }> =>
 	Effect.gen(function* () {
 		const k = yield* keys
 		const env = envOf(k)
-		const singleEndpointModule: Endpoints<string, never> = {
+		const singleEndpointModule: Endpoints<string, never, Attested> = {
 			login: endpoints.login,
+			readsAttestation: role.readsAttestation,
 			http: [
 				{
 					method: "POST",
 					path: "/web/read",
 					role: role.name,
+					readsAttestation: role.readsAttestation,
 					program: { tag: "Read", name: "Item.read", roles: [role.name] },
 					segments: [
 						{ kind: "literal", text: "web" },
@@ -3112,6 +3196,47 @@ export const httpEndpointWithClient = <L extends string, Name extends string, C>
 		)
 		const text = yield* Effect.promise(() => response.text())
 		return { status: response.status, text }
+	})
+
+/**
+ * Runs `sessionDecode` directly against `role` under `sessionOnlyClerk` (`backend: None`), returning whether it
+ * returned a decoded/refused `Result` or died with a configuration defect (when `role` reads `attested` under `None`).
+ */
+export const sessionDecodeExitWithClient = <
+	L extends string,
+	Name extends string,
+	C,
+	Attested extends boolean
+>(
+	role: R.Role<L, Name, C, Attested>,
+	token: string,
+	client: HttpClient.HttpClient
+): Effect.Effect<
+	| { readonly kind: "ok"; readonly claims: string }
+	| { readonly kind: "refused"; readonly refusal: RequestRefused["kind"] }
+	| { readonly kind: "defect" }
+> =>
+	Effect.gen(function* () {
+		const k = yield* keys
+		const env = envOf(k)
+		const services = Layer.merge(clerkCrypto, Layer.succeed(HttpClient.HttpClient, client))
+		const exit = yield* Effect.exit(
+			sessionDecode(fixtureSources(env.CLERK_JWT_KEY, { tag: "None" }), token, (payload) =>
+				callerOf(role, payload)
+			).pipe(Effect.provide(services))
+		)
+		if (exit._tag === "Failure") {
+			if (Arr.some(exit.cause.reasons, (r) => r._tag === "Die")) {
+				return { kind: "defect" as const }
+			}
+			const fail = Arr.findFirst(exit.cause.reasons, (r) => r._tag === "Fail")
+			return fail._tag === "Some"
+				? { kind: "refused" as const, refusal: fail.value.error.kind }
+				: { kind: "defect" as const }
+		}
+		return exit.value.tag === "Encoded"
+			? { kind: "ok" as const, claims: exit.value.value.principal.claims }
+			: { kind: "refused" as const, refusal: "forbidden" as const }
 	})
 
 /**

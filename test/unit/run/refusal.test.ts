@@ -20,11 +20,12 @@ import { type Principal, principal } from "#run/principal.ts"
 import type { Role } from "#run/program.ts"
 
 /** A role whose claims are a `sub`, run as `r_author`. */
-const author: Role<"web", "author", { readonly sub: string }> = {
+const author: Role<"web", "author", { readonly sub: string }, false> = {
 	login: "web",
 	name: "author",
 	dbRole: "r_author",
 	admission: { tag: "AllOpen", open: [] },
+	readsAttestation: false,
 	claims: () => ({ tag: "Encoded", value: { sub: "user_1" } }),
 	json: (claims) => `{"sub":"${claims.sub}"}`
 }

@@ -10,7 +10,7 @@ export interface Item {
 	readonly standard: string
 }
 
-export declare const author: R.Role<"l_qti_web", "author", { readonly sub: string }>
+export declare const author: R.Role<"l_qti_web", "author", { readonly sub: string }, false>
 export declare const web: R.Login<"l_qti_web", { readonly author: typeof author }>
 export declare const titles: R.Read<
 	{ readonly standard: string },

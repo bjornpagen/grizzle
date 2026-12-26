@@ -86,6 +86,6 @@ export declare const loadSmall: R.Load<loadSmall$Params, loadSmall$Document, nev
     };
 }, "l__Vecs__app", "reader">;
 export declare const app: R.Login<"l__Vecs__app", {
-    readonly reader: R.Role<"l__Vecs__app", "reader", app$reader$Claims>;
+    readonly reader: R.Role<"l__Vecs__app", "reader", app$reader$Claims, false>;
 }>;
-export declare const appEndpoints: E.Endpoints<"l__Vecs__app", E.Query<"l__Vecs__app">>;
+export declare const appEndpoints: E.Endpoints<"l__Vecs__app", E.Query<"l__Vecs__app">, false>;

@@ -518,10 +518,11 @@ export interface VerifyCase {
 
 /**
  * A role: its name, the PostgreSQL role its calls run as (`SET ROLE` in the prologue; NOLOGIN, granted to the login),
- * the decoder of its typed claims from a verified Clerk token's payload, and the claims' canonical JSON, which the
- * prologue puts in `grizzle_r.claims` for the role's policies.
+ * the decoder of its typed claims from a verified Clerk token's payload, the claims' canonical JSON, which the
+ * prologue puts in `grizzle_r.claims` for the role's policies, its admission of the programs it serves, and whether
+ * any claim it reads comes from the server's attestation (Clerk's Backend API).
  */
-export interface Role<L extends string, Name extends string, C> {
+export interface Role<L extends string, Name extends string, C, Attested extends boolean> {
 	/** The login the role is a role of: a principal of it runs only that login's programs. */
 	readonly login: L
 	readonly name: Name
@@ -530,6 +531,8 @@ export interface Role<L extends string, Name extends string, C> {
 	readonly json: (claims: C) => string
 	/** Its admission of the programs it serves (R.admittedAll). */
 	readonly admission: RoleAdmission
+	/** Whether any claim this role reads comes from server attestation (Clerk's Backend API). */
+	readonly readsAttestation: Attested
 }
 
 export type { Principal } from "#run/principal.ts"

@@ -53,11 +53,12 @@ const statement = (name: string, text: string, advice: string): Statement => ({
 const encodedOf = <A>(value: A): Encoded<A> => ({ tag: "Encoded", value })
 
 /** The fixture's role: claims `{ sub }`, run as `r_author`. */
-const author: Role<"web", "author", { readonly sub: string }> = {
+const author: Role<"web", "author", { readonly sub: string }, false> = {
 	login: "web",
 	name: "author",
 	dbRole: "r_author",
 	admission: { tag: "AllOpen", open: [] },
+	readsAttestation: false,
 	claims: () => encodedOf({ sub: "user_1" }),
 	json: (claims) => `{"sub":"${claims.sub}"}`
 }
@@ -331,7 +332,7 @@ export const runUnserved = (mismatch: "login" | "role") =>
 	Effect.gen(function* () {
 		const trace: Trace = { sent: [], silences: [], releases: [], cancels: [], background: [] }
 		const session = scripted(ordinary, trace)
-		const role: Role<string, string, { readonly sub: string }> = {
+		const role: Role<string, string, { readonly sub: string }, false> = {
 			...author,
 			login: mismatch === "login" ? "service" : "web",
 			name: mismatch === "role" ? "reader" : "author"

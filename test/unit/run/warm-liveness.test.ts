@@ -70,11 +70,12 @@ const makeStatement = (name: string, text: string): Statement => ({
 
 const encodedOk = <A>(value: A): Encoded<A> => ({ tag: "Encoded", value })
 
-const readerRole: Role<"qti", "reader", { readonly sub: string }> = {
+const readerRole: Role<"qti", "reader", { readonly sub: string }, false> = {
 	login: "qti",
 	name: "reader",
 	dbRole: "r_qti_reader",
 	admission: { tag: "AllOpen", open: [] },
+	readsAttestation: false,
 	claims: () => encodedOk({ sub: "learner_1" }),
 	json: (claims) => `{"sub":"${claims.sub}"}`
 }

@@ -35,7 +35,7 @@ export class Principal<L extends string, Name extends string> {
 
 	/** The principal of `role` with `claims`. */
 	static of<L extends string, Name extends string, C>(
-		role: Role<L, Name, C>,
+		role: Role<L, Name, C, boolean>,
 		claims: C
 	): Principal<L, Name> {
 		return new Principal(role.login, role.name, role.dbRole, role.admission, role.json(claims))
@@ -44,6 +44,6 @@ export class Principal<L extends string, Name extends string> {
 
 /** Who a call runs as: `role` with `claims`, the role's login and database role and the claims' JSON by its writer. */
 export const principal = <L extends string, Name extends string, C>(
-	role: Role<L, Name, C>,
+	role: Role<L, Name, C, boolean>,
 	claims: C
 ): Principal<L, Name> => Principal.of(role, claims)

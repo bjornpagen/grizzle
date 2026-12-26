@@ -7,7 +7,9 @@
  */
 
 import type * as R from "@bjornpagen/grizzle-run"
+import type { Query } from "#edge/authorize.ts"
 import type { ClerkConfig } from "#edge/clerk.ts"
+import type { Endpoints } from "#edge/generated.ts"
 import {
 	type Admits,
 	callerPrincipal,
@@ -29,9 +31,16 @@ interface Claims {
 
 declare const env: Env
 declare const token: string
-declare const role: R.Role<"a", "builder", Claims>
-declare const modules: Modules<readonly ["a"]>
+declare const role: R.Role<"a", "builder", Claims, false>
+declare const attestedRole: R.Role<"a", "staff", Claims, true>
+declare const wideRole: R.Role<"a", "any", Claims, boolean>
+declare const tokenOnlyModA: Endpoints<"a", Query<"a">, false>
+declare const attestedModB: Endpoints<"b", Query<"b">, true>
+declare const modules: readonly [Endpoints<"a", Query<"a">, false>]
+declare const attestedModules: readonly [Endpoints<"a", Query<"a">, true>]
+declare const wideModules: Modules<readonly ["a"]>
 declare const host: Hosts<Env>["workers"]
+declare const nodeHost: Hosts<Env>["node"]
 declare const resource: ResourceDeclaration
 declare const door: McpDoor
 declare const admits: Admits
@@ -129,9 +138,80 @@ export const anyAdmitsOverNone = callerPrincipal(
 	token
 )
 
-/** A deployment reaching the Backend API mounts under every door and reads a caller by every credential. */
+/** A mount serving an attested module over a configuration that reaches no Backend API: attested memberships cannot be read. */
+export const attestedModuleOverNone = mount({
+	modules: attestedModules,
+	// @ts-expect-error an attested module needs the Backend API, which attests its memberships
+	clerk: sessionOnly,
+	mcp: { tag: "Unserved" },
+	kind: "workers",
+	host
+})
+
+/** A mount mixing a token-only module and an attested module over a configuration that reaches no Backend API. */
+export const mixedAttestedOverNone = mount({
+	modules: [tokenOnlyModA, attestedModB],
+	// @ts-expect-error any attested module in the mount needs the Backend API
+	clerk: sessionOnly,
+	mcp: { tag: "Unserved" },
+	kind: "node",
+	host: nodeHost
+})
+
+/** A mount whose modules' attestation requirement is not known to be false, over a configuration that reaches no Backend API. */
+export const wideAttestedOverNone = mount({
+	modules: wideModules,
+	// @ts-expect-error modules that may read attested memberships need the Backend API
+	clerk: sessionOnly,
+	mcp: { tag: "Unserved" },
+	kind: "workers",
+	host
+})
+
+/** A caller reading an attested role over a configuration that reaches no Backend API. */
+export const attestedRoleOverNone = callerPrincipal(
+	// @ts-expect-error an attested role needs the Backend API, which attests its memberships
+	sessionOnly,
+	env,
+	attestedRole,
+	{ kind: "sessions" },
+	token
+)
+
+/** A caller whose role's attestation requirement is not known to be false, over a configuration that reaches no Backend API. */
+export const wideRoleOverNone = callerPrincipal(
+	// @ts-expect-error a role that may read attested memberships needs the Backend API
+	sessionOnly,
+	env,
+	wideRole,
+	{ kind: "sessions" },
+	token
+)
+
+/** A deployment reaching the Backend API mounts under every door and attestation shape and reads every role and credential. */
 export const reachingMounts = [
 	mount({ modules, clerk: reaching, mcp: { tag: "Unserved" }, kind: "workers", host }),
+	mount({
+		modules: attestedModules,
+		clerk: reaching,
+		mcp: { tag: "Unserved" },
+		kind: "workers",
+		host
+	}),
+	mount({
+		modules: wideModules,
+		clerk: reaching,
+		mcp: { tag: "Unserved" },
+		kind: "workers",
+		host
+	}),
+	mount({
+		modules: [tokenOnlyModA, attestedModB],
+		clerk: reaching,
+		mcp: { tag: "Unserved" },
+		kind: "node",
+		host: nodeHost
+	}),
 	mount({
 		modules,
 		clerk: reaching,
@@ -143,6 +223,9 @@ export const reachingMounts = [
 ]
 export const reachingCallers = [
 	callerPrincipal(reaching, env, role, { kind: "sessions" }, token),
+	callerPrincipal(reaching, env, attestedRole, { kind: "sessions" }, token),
+	callerPrincipal(reaching, env, wideRole, { kind: "sessions" }, token),
 	callerPrincipal(reaching, env, role, { kind: "sessionsAndGrants", resource }, token),
+	callerPrincipal(reaching, env, attestedRole, { kind: "sessionsAndGrants", resource }, token),
 	callerPrincipal(reaching, env, role, admits, token)
 ]

@@ -13,8 +13,10 @@ import type { CallError } from "#edge/errors.ts"
  * PROVISIONAL (lane NEXT-EDGE's half of the generated-module contract, beside NEXT-RUN's docs/generated-module.md):
  * C-EMIT's Grizzle.Emit.Http and Grizzle.Emit.Mcp print this shape; a change to it is made here and in that document together.
  */
-export interface Endpoints<L extends string, S> {
+export interface Endpoints<L extends string, S, Attested extends boolean> {
 	readonly login: R.Login<L, unknown>
+	/** Whether any HTTP endpoint, MCP tool or SQL tool audit in this module runs as a role reading attested memberships. */
+	readonly readsAttestation: Attested
 	readonly http: ReadonlyArray<HttpEndpoint<S>>
 	readonly mcp: ReadonlyArray<McpEndpoint<S>>
 }
@@ -32,6 +34,8 @@ export interface Endpoints<L extends string, S> {
  */
 export interface ToolCall<S> {
 	readonly role: string
+	/** Whether `role` reads any attested membership claim (Clerk's Backend API). */
+	readonly readsAttestation: boolean
 	readonly program: {
 		readonly tag: "Read" | "RoleRead" | "Page" | "Write"
 		readonly name: string

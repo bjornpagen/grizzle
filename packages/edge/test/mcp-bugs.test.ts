@@ -45,7 +45,7 @@ const baseStatement: R.Statement = {
 	columns: []
 }
 
-const staffRole: R.Role<"app", "staff", { readonly sub: string }> = {
+const staffRole: R.Role<"app", "staff", { readonly sub: string }, false> = {
 	login: "app",
 	name: "staff",
 	dbRole: "r_app_staff",
@@ -53,6 +53,7 @@ const staffRole: R.Role<"app", "staff", { readonly sub: string }> = {
 		tag: "AllOpen",
 		open: ["failTool", "nestedTool", "emptyTool", "confirmTool", "auditSql"]
 	},
+	readsAttestation: false,
 	json: (c) => writeJson(jsonObject([["sub", c.sub]])),
 	claims: (payload) => {
 		const token = payload.members.get("token")
@@ -102,7 +103,7 @@ const at = (value: Json, ...path: ReadonlyArray<string | number>): Json =>
 const textOf = (value: Json): string => (typeof value === "string" ? value : "")
 
 const callMcp = <S>(
-	endpoints: Endpoints<string, S>,
+	endpoints: Endpoints<string, S, boolean>,
 	toolName: string,
 	args: Json,
 	extraParams: ReadonlyArray<readonly [string, Json]>,
@@ -282,6 +283,7 @@ export const everyMcpToolRefusalEmitsNonEmptyHumanReadableContentText = property
 				const spec = refusalErrorFor(kind)
 				const failCall: ToolCall<never> = {
 					role: "staff",
+					readsAttestation: false,
 					program: { tag: "Write", name: "failTool", roles: ["staff"] },
 					inputSchema: jsonObject([
 						["type", "object"],
@@ -323,8 +325,9 @@ export const everyMcpToolRefusalEmitsNonEmptyHumanReadableContentText = property
 								})
 							}
 						: failCall
-				const eps: Endpoints<"app", never> = {
+				const eps: Endpoints<"app", never, false> = {
 					login: appLogin,
+					readsAttestation: false,
 					http: [],
 					mcp: [
 						{
@@ -507,6 +510,7 @@ export const mcpToolsAndSqlToolRejectNulBytesAndUnknownPropertiesBeforeExecution
 				])
 				const makeCall = (name: string, inputSchema: typeof nestedSchema): ToolCall<never> => ({
 					role: "staff",
+					readsAttestation: false,
 					program: { tag: "Write", name, roles: ["staff"] },
 					inputSchema,
 					outputSchema: jsonObject([["type", "object"]]),
@@ -527,8 +531,9 @@ export const mcpToolsAndSqlToolRejectNulBytesAndUnknownPropertiesBeforeExecution
 						}
 					})
 				})
-				const eps: Endpoints<"app", never> = {
+				const eps: Endpoints<"app", never, false> = {
 					login: appLogin,
+					readsAttestation: false,
 					http: [],
 					mcp: [
 						{
@@ -896,8 +901,9 @@ export const authorizeWritePreservesExpectedConflictArmTagOnMcp = property.exhau
 						: { tag: "versionAlreadySuperseded" }
 				const encoded = outputEncoder(expectedAnswer)
 				assert.equal(at(encoded, "tag"), outcome, `${outcome}: encoder preserves tag`)
-				const eps: Endpoints<"app", never> = {
+				const eps: Endpoints<"app", never, false> = {
 					login: appLogin,
+					readsAttestation: false,
 					http: [],
 					mcp: [
 						{
@@ -911,6 +917,7 @@ export const authorizeWritePreservesExpectedConflictArmTagOnMcp = property.exhau
 									title: "Supersede version",
 									call: {
 										role: "staff",
+										readsAttestation: false,
 										program: supersedeProgram,
 										inputSchema: jsonObject([
 											["type", "object"],

@@ -59,9 +59,10 @@ const noBackend: RequestRefused = new RequestRefused({
  * A Clerk session token decoded by `decode`: the token verified networkless (clerk.ts verifyClerkSession), then decoded
  * against its token claims alone (authorize.ts tryTokenOnly); only when `decode` reads `attested` are the user's
  * memberships attested from Clerk's Backend API (oauth/attest.ts) and decoded again against `principalPayload`. A role
- * reading `token` alone makes zero Backend API calls. A deployment that reaches no Backend API attests no membership:
- * its payload's attestation is the empty one, and it makes no call. The one reader of a session token: an HTTP
- * endpoint's caller (clerkSessions) and a host's own (mount.ts callerPrincipal) both pass here.
+ * reading `token` alone makes zero Backend API calls. A deployment that reaches no Backend API (`backend: None`)
+ * refuses any role that reads `attested` as a configuration defect rather than silently returning empty memberships.
+ * The one reader of a session token: an HTTP endpoint's caller (clerkSessions) and a host's own (mount.ts
+ * callerPrincipal) both pass here.
  */
 export const sessionDecode = <A>(
 	sources: ClerkSources,
@@ -70,12 +71,16 @@ export const sessionDecode = <A>(
 ): Effect.Effect<Encoded<A>, RequestRefused, Signature.Signature | HttpClient.HttpClient> =>
 	Effect.gen(function* () {
 		const session = yield* verifyClerkSession(sources.keys, token)
-		if (sources.backend.tag === "None") {
-			return decode(principalPayload(session.payload, []))
-		}
 		const tried = tryTokenOnly(session.payload, decode)
 		if (tried.kind === "done") {
 			return tried.encoded
+		}
+		if (sources.backend.tag === "None") {
+			return yield* Effect.die(
+				new Error(
+					"grizzle-edge: the Clerk configuration states no Backend API (backend None), and this role reads attested memberships: state backend Api"
+				)
+			)
 		}
 		const memberships = yield* attestedMemberships(
 			sources.backend,
