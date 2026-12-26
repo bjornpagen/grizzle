@@ -1916,6 +1916,7 @@ export const doorRefused = (lists: boolean, served: boolean): Effect.Effect<bool
 				clerk,
 				mcp: served ? stated : { tag: "Unserved" },
 				onCommit: { tag: "None" },
+				denWake: { tag: "None" },
 				kind: "workers",
 				host: {
 					pooler: { tag: "Pooled", connectionString: () => unreachableString },
@@ -2023,6 +2024,7 @@ export const hostAnswer = (c: HostCase): Effect.Effect<{ readonly status: number
 						clerk,
 						mcp: { tag: "Served", resources: { qti: qtiDeclared }, settings: mcpSettings },
 						onCommit: { tag: "None" },
+						denWake: { tag: "None" },
 						kind: "workers",
 						host: {
 							pooler:
@@ -2055,6 +2057,7 @@ export const hostAnswer = (c: HostCase): Effect.Effect<{ readonly status: number
 						clerk,
 						mcp: { tag: "Served", resources: { qti: qtiDeclared }, settings: mcpSettings },
 						onCommit: { tag: "None" },
+						denWake: { tag: "None" },
 						kind: "node",
 						host: { env, ...unreachable, deploymentId: "test", sqlTools: [] }
 					})
@@ -2078,6 +2081,7 @@ export const hostAnswer = (c: HostCase): Effect.Effect<{ readonly status: number
 						clerk,
 						mcp: { tag: "Served", resources: { qti: qtiDeclared }, settings: mcpSettings },
 						onCommit: { tag: "None" },
+						denWake: { tag: "None" },
 						kind: "vercel",
 						host: {
 							env,
@@ -2369,7 +2373,13 @@ const elicitEndpoints: Endpoints<string, ElicitLedger, false> = {
 					call: {
 						role: "author",
 						readsAttestation: false,
-						program: { tag: "Write", name: "Signoff.commit", roles: ["author"], expected: [] },
+						program: {
+							tag: "Write",
+							name: "Signoff.commit",
+							roles: ["author"],
+							expected: [],
+							wakes: []
+						},
 						inputSchema: anyObjectSchema,
 						outputSchema: anyObjectSchema,
 						maxBodyBytes: 512,
@@ -2467,7 +2477,13 @@ const elicitEndpoints: Endpoints<string, ElicitLedger, false> = {
 					call: {
 						role: "author",
 						readsAttestation: false,
-						program: { tag: "Write", name: "Signoff.bare", roles: ["author"], expected: [] },
+						program: {
+							tag: "Write",
+							name: "Signoff.bare",
+							roles: ["author"],
+							expected: [],
+							wakes: []
+						},
 						inputSchema: anyObjectSchema,
 						outputSchema: anyObjectSchema,
 						maxBodyBytes: 512,
@@ -3025,6 +3041,7 @@ export const unservedMountRefused = (stated: StatedBackend, readsAttestation: bo
 					clerk: { ...clerk, backend: clerk.backend },
 					mcp: { tag: "Unserved" },
 					onCommit: { tag: "None" },
+					denWake: { tag: "None" },
 					kind: "workers",
 					host: {
 						pooler: { tag: "Pooled", connectionString: () => unreachableString },
@@ -3044,6 +3061,7 @@ export const unservedMountRefused = (stated: StatedBackend, readsAttestation: bo
 			clerk: clerkStating(stated),
 			mcp: { tag: "Unserved" },
 			onCommit: { tag: "None" },
+			denWake: { tag: "None" },
 			kind: "workers",
 			host: {
 				pooler: { tag: "Pooled", connectionString: () => unreachableString },
@@ -3371,6 +3389,7 @@ export const directAnswer = (
 				clerk,
 				mcp: { tag: "Served", resources: { qti: qtiDeclared }, settings: mcpSettings },
 				onCommit: { tag: "None" },
+				denWake: { tag: "None" },
 				kind: "workers",
 				host: {
 					pooler: { tag: "Pooled", connectionString: () => unreachableString },

@@ -6,11 +6,12 @@
 ||| A wake of a flow finds work where its housekeeping or a kind's walk does (packages/run den.ts `wake`): a kind's
 ||| `due` or `expired` query answers a row, or its `admit`, `finishGroups` or `claim` program has a row to change. What
 ||| those programs read is the flow's work reads, each with its polarity (Logical.Definitions.polarityOf: through every
-||| derived relation's definition, down to the installation's tables). A write can make work for the flow where one
-||| of its changes moves a relation the way a work read gains rows by: an insert under a positive read, a delete under
-||| a negative one (an antijoin's right side), either under an opaque one, an update under any. A write's moves are
-||| the catalogue's effects (Analysis.Catalogue.changesEffects: each change's own, and each family owner's accumulator
-||| its members advance).
+||| derived relation's definition, down to the installation's tables, and through each stored one's, which a program
+||| reads as its table and a write moves by its maintenance: `throughStored`). A write can make work for the flow where
+||| one of its changes moves a relation the way a work read gains rows by: an insert under a positive read, a delete
+||| under a negative one (an antijoin's right side), either under an opaque one, an update under any. A write's moves
+||| are the catalogue's effects (Analysis.Catalogue.changesEffects: each change's own, and each family owner's
+||| accumulator its members advance).
 |||
 ||| It is a static superset: a write is listed for every flow it can make work for, whatever its arguments, so a
 ||| ring can find nothing due (a wake is a hint, den.ts). It is never a subset for a write of this installation's
@@ -107,14 +108,72 @@ workPrograms fm =
 opaquely : List (QualName, ReadHow) -> List (QualName, ReadHow)
 opaquely = map (\(q, _) => (q, ReadsOpaquely))
 
+-- Combine two read polarities: an outer polarity applied to an inner read.
+composeHow : ReadHow -> ReadHow -> ReadHow
+composeHow ReadsPositively inner = inner
+composeHow ReadsNegatively inner = negated inner
+composeHow ReadsOpaquely   _     = ReadsOpaquely
+
+mutual
+  -- Which outer lets (above `depth` locally bound lets/fixpoints) `rel` references, each with its read polarity.
+  letUses : Nat -> ReadHow -> Rel {r} renv c h -> List (Nat, ReadHow)
+  letUses depth s (Join _ atoms _ _ _ _) = atomLetUses depth s atoms
+  letUses depth _ (GroupBy _ input _ _) = letUses depth ReadsOpaquely input
+  letUses depth _ (OrderLimit input _ _) = letUses depth ReadsOpaquely input
+  letUses depth s (FacetUnion a b rest _) = letUses depth s a ++ letUses depth s b ++ letUsesAll depth s rest
+  letUses depth _ (Fix base arm _) = letUses depth ReadsOpaquely base ++ letUses (S depth) ReadsOpaquely arm
+  letUses depth s (Let bound body _) =
+    let boundPols = nub (concatMap (\(k, h) => case k of { Z => [h]; S _ => [] }) (letUses Z s body))
+        outerBound = if isNil boundPols then []
+                       else concatMap (\p => map (\(j, h) => (j, composeHow p h)) (letUses depth ReadsPositively bound)) boundPols in
+    outerBound ++ letUses (S depth) s body
+  letUses depth s (DJoin DAnti left right _ _) = letUses depth s left ++ letUses depth (negated s) right
+  letUses depth s (DJoin DSemi left right _ _) = letUses depth s left ++ letUses depth s right
+  letUses depth s (DJoin DInner left right _ _) = letUses depth s left ++ letUses depth s right
+  letUses depth s (DJoin DMark left right _ _) = letUses depth s left ++ letUses depth ReadsOpaquely right
+
+  letUsesAll : Nat -> ReadHow -> List (Rel {r} renv c h) -> List (Nat, ReadHow)
+  letUsesAll _ _ [] = []
+  letUsesAll depth s (x :: xs) = letUses depth s x ++ letUsesAll depth s xs
+
+  atomLetUses : Nat -> ReadHow -> Atoms {r} renv c out -> List (Nat, ReadHow)
+  atomLetUses _ _ AtomsNil = []
+  atomLetUses depth s (AtomsSnoc rest (AtomLet _ (MkLetIx j _))) =
+    (if j >= depth then [(minus j depth, s)] else []) ++ atomLetUses depth s rest
+  atomLetUses depth s (AtomsSnoc rest _) = atomLetUses depth s rest
+  atomLetUses depth s (AtomsBuiltin rest _ _) = atomLetUses depth s rest
+
+-- Walk a write's lets from newest (index 0) to oldest, propagating each downstream let reference's polarity into its
+-- body's base reads and references to earlier lets.
+walkLets : Definitions r -> TotalMap Nat (List ReadHow) -> Lets r ls -> List (QualName, ReadHow)
+walkLets _ _ NoLets = []
+walkLets defs uses (LetThen rest _ _ _ body) =
+  let myUses = nub (lookupOr [] (lookupMap Z uses))
+      direct = if isNil myUses then []
+                 else concatMap (\u => map (\(q, h) => (q, composeHow u h)) (polarityOf defs body)) myUses
+      shifted = foldl (\m, (k, hs) => case k of { Z => m; S k' => insertWithMap (++) k' hs m }) emptyMap (mapToList uses)
+      fromBody = if isNil myUses then []
+                   else concatMap (\u => map (\(j, h) => (j, composeHow u h)) (letUses Z ReadsPositively body)) myUses
+      nextUses = foldl (\m, (j, h) => insertWithMap (++) j [h] m) shifted fromBody in
+  direct ++ walkLets defs nextUses rest
+
+-- The outermost OrderLimit of a due/expired walk bounds how many rows one poll takes (`LIMIT 1`), never whether the
+-- walk has a row to answer: adding a row to its input can turn an empty walk non-empty, removing a row cannot.
+-- Nested OrderLimit inside a derived relation stays opaque via `polarityOf`.
+queryReads : Definitions r -> Rel {r} renv c h -> List (QualName, ReadHow)
+queryReads defs (OrderLimit input _ _) = polarityOf defs input
+queryReads defs rel = polarityOf defs rel
+
 -- What a work program reads, each with how a row of it bears on the program having work: a query's terms as they
--- read; a write's change inputs as they read (each input row is a change), its lets and guards opaquely (a let is
--- read by the inputs however they read it; a guard's rows decide a refusal either way).
+-- read (peeling the outermost poll LIMIT); a write's change inputs and the lets they read with exact polarity, its
+-- guards opaquely (a guard's rows decide a refusal either way).
 workReads : Definitions r -> LogicalProgram r -> List (QualName, ReadHow)
-workReads defs p@(ReadLogical _) = concatMap (\t => polarityOf defs t.someRel) (programTerms p)
+workReads defs p@(ReadLogical _) = concatMap (\t => queryReads defs t.someRel) (programTerms p)
 workReads defs (WriteLogical w) =
-  concatMap (\l => opaquely (polarityOf defs l.letBody)) (letsInOrder w.lets)
-  ++ concatMap (\c => polarityOf defs c.input ++ concatMap (\g => opaquely (polarityOf defs (predBody g))) c.guards) (writeChanges w)
+  let changes = writeChanges w
+      direct = concatMap (\c => polarityOf defs c.input ++ concatMap (\g => opaquely (polarityOf defs (predBody g))) c.guards) changes
+      initialUses = foldl (\m, (j, h) => insertWithMap (++) j [h] m) emptyMap (concatMap (\c => letUses Z ReadsPositively c.input) changes) in
+  direct ++ walkLets defs initialUses w.lets
 
 -- A program's key, as den's manifest names what it declared: its kind and its name (Compile.Pipeline keys a program's
 -- module so). No name of den's is empty, so a path of an empty name is no program of a flow.
@@ -123,10 +182,26 @@ programKey p = case mkName p.declName.name.userNameText of
   IsName n => Found (p.declKind, n)
   EmptyName => Missing
 
+-- Work reads through the stored derived relations among them. A program reads a stored relation as its table
+-- (Analysis.Storage), so `polarityOf` lists it by its own name; its rows move only where a write moves a relation its
+-- definition reads, in that write's transaction (its maintenance), and no write's moves name it. So each read of one
+-- also reads, as it is read, what its definition reads (Logical.Definitions.sideReadsOf: a table's is itself), round
+-- by round through the stored relations those name, until a round adds none: the definitions' count bounds the rounds.
+throughStored : Definitions r -> List (QualName, ReadHow) -> List (QualName, ReadHow)
+throughStored defs reads = go (S (length (mapToList defs))) (nub reads)
+  where
+    step : List (QualName, ReadHow) -> List (QualName, ReadHow)
+    step rs = nub (rs ++ concatMap (\(q, how) => map (\(q', h) => (q', composeHow how h)) (sideReadsOf defs q)) rs)
+    go : Nat -> List (QualName, ReadHow) -> List (QualName, ReadHow)
+    go Z rs = rs
+    go (S k) rs =
+      let rs' = step rs in
+      if length rs' == length rs then rs else go k rs'
+
 flowWork : Definitions r -> TotalMap (DeclKind, Name) (LogicalProgram r) -> FlowManifest -> Outcome FlowWork
 flowWork defs programs fm =
   mapOutcome (\ps => MkFlowWork fm.flow (ownPrograms fm)
-                       (foldl (\m, (q, how) => insertWithMap (++) q [how] m) emptyMap (concatMap (workReads defs) ps)))
+                       (foldl (\m, (q, how) => insertWithMap (++) q [how] m) emptyMap (throughStored defs (concatMap (workReads defs) ps))))
              (gatherAll program (workPrograms fm))
   where
     -- a program den declared is a program of the logical set

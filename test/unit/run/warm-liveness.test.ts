@@ -208,7 +208,14 @@ const multiRootSnapshot: Snapshot<
 
 type EmptyRefusals = { readonly none: { readonly id: string } }
 
-const itemWrite: Write<{ readonly id: string }, string, EmptyRefusals, "qti", "reader"> = {
+const itemWrite: Write<
+	{ readonly id: string },
+	string,
+	EmptyRefusals,
+	"qti",
+	"reader",
+	readonly []
+> = {
 	tag: "Write",
 	name: "itemWrite",
 	logins: ["qti"],

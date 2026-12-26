@@ -51,7 +51,8 @@ export declare const align: R.Write<
 		readonly "Alignment.item": { readonly item: string }
 	},
 	"l_qti_web",
-	"author"
+	"author",
+	readonly []
 >
 export declare const itemsPage: R.Page<
 	{},
@@ -66,5 +67,6 @@ export declare const loadItems: R.Load<
 	never,
 	{ readonly "Item.key": { readonly id: string } },
 	"l_qti_web",
-	"author"
+	"author",
+	readonly []
 >

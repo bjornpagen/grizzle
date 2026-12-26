@@ -729,35 +729,43 @@ checkedRoutes l es = go emptyMap (concatMap (\e => map (\r => (e, r)) (routes e)
 
 ||| One login's `<login>Endpoints` value declaration, from its already-checked HTTP routes and MCP endpoint values
 ||| (each paired with whether its role reads attested memberships).
+||| When `hasWakes` is True (at least one served HTTP endpoint, MCP tool, or MCP SQL tool audit wakes a den flow), the
+||| export is typed `E.Endpoints<L, E.WakingQuery<L>, Attested>` so `gEdge.mount` statically requires a `DenQueue`.
 export
-endpointsConst : ProgramRefs -> (l : LoginSpec) -> List (EndpointRoutes l.login.declared, Route) -> (mcpValues : List (Bool, TsExpr)) -> TsDecl
-endpointsConst refs l rs mcpValues =
-  let attested = any (\(e, _) => loginRoleAttested l (roleOf e)) rs || any fst mcpValues in
+endpointsConst : ProgramRefs -> (l : LoginSpec) -> (hasWakes : Bool) -> List (EndpointRoutes l.login.declared, Route) -> (mcpValues : List (Bool, TsExpr)) -> TsDecl
+endpointsConst refs l hasWakes rs mcpValues =
+  let attested = any (\(e, _) => loginRoleAttested l (roleOf e)) rs || any fst mcpValues
+      queryTy = if hasWakes
+                  then TRun TyWakingQuery [TLitString (loginName l)]
+                  else TRun TyQuery [TLitString (loginName l)] in
   DConst (endpointsName l)
-    (TRun TyEndpoints [TLitString (loginName l), TRun TyQuery [TLitString (loginName l)], TLitBool attested])
+    (TRun TyEndpoints [TLitString (loginName l), queryTy, TLitBool attested])
     (frozen (EObject [ ("login", EName (tsIdent (loginExport l)))
                      , ("readsAttestation", EBool attested)
                      , ("http", EArray (map (\(e, r) => routeValue refs l e r) rs))
                      , ("mcp", EArray (map snd mcpValues)) ]))
 
 ||| A login's endpoints export with resolved program references: `{ login, readsAttestation, http, mcp }`, typed
-||| `E.Endpoints<"<login>", E.Query<"<login>">, true | false>`, the edge import and any cross-module imports in `refs`,
-||| or nothing when the login has neither a route nor an MCP endpoint.
+||| `E.Endpoints<"<login>", E.Query<"<login>">, true | false>` (or `E.WakingQuery<"<login>">` when any served write
+||| wakes a den flow), the edge import and any cross-module imports in `refs`, or nothing when the login has neither a
+||| route nor an MCP endpoint.
 export
-endpointsDeclsWith : ProgramRefs -> (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> (mcpValues : List (Bool, TsExpr)) -> Outcome (List TsDecl)
-endpointsDeclsWith refs l es mcpValues =
+endpointsDeclsWith : ProgramRefs -> (wakes : DeclPath -> List Name) -> (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> (mcpValues : List (Bool, TsExpr)) -> Outcome (List TsDecl)
+endpointsDeclsWith refs wakes l es mcpValues =
   mapOutcome
     (\rs => case (rs, mcpValues) of
        ([], []) => []
-       _ => DImport Edge :: refs.decls ++ [endpointsConst refs l rs mcpValues])
+       _ =>
+         let hasWakes = any (\(_, r) => not (isNil (wakes (program r).programPath))) rs in
+         DImport Edge :: refs.decls ++ [endpointsConst refs l hasWakes rs mcpValues])
     (checkedRoutes l es)
 
 ||| A login's endpoints export (same-module program identifiers): `{ login, readsAttestation, http, mcp }`, typed
-||| `E.Endpoints<"<login>", E.Query<"<login>">, true | false>`, and the edge import, or nothing when the login has neither
-||| a route nor an MCP endpoint. `http` holds its declared routes alone; `mcpValues` are Emit.Mcp's MCP endpoint values
-||| for the same login, each tool holding its own call.
+||| `E.Endpoints<"<login>", E.Query<"<login>">, true | false>` (or `E.WakingQuery<"<login>">`), and the edge import, or
+||| nothing when the login has neither a route nor an MCP endpoint. `http` holds its declared routes alone; `mcpValues`
+||| are Emit.Mcp's MCP endpoint values for the same login, each tool holding its own call.
 export
-endpointsDecls : (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> (mcpValues : List (Bool, TsExpr)) -> Outcome (List TsDecl)
+endpointsDecls : (wakes : DeclPath -> List Name) -> (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> (mcpValues : List (Bool, TsExpr)) -> Outcome (List TsDecl)
 endpointsDecls = endpointsDeclsWith localProgramRefs
 
 ||| Every route of a login with its JSON Schemas and path: what Emit.OpenApi and Emit.Mcp's catalogue print.

@@ -57,32 +57,56 @@ export const ring = (wakes: ReadonlyArray<WakeRequest>): Effect.Effect<void, nev
 	Effect.flatMap(DenQueue, (queue) => queue.ring(wakes))
 
 /**
- * The ring of a committed write's flows (its program's `wakes`, compiler-derived), for the runtime to run after the
- * commit: each flow rung once, at the UTC minute of the ring by the caller's clock, on the `DenQueue` of the caller's
- * context; both are taken here, so the ring runs wherever the host runs background work. None where the program wakes
- * no flow, and none where the caller's context holds no `DenQueue` (a script, a test, a deployment that runs no flow):
- * the cron census then wakes its flows, as it does for every wake a queue loses.
+ * Whether a write or load requires `DenQueue` in its Effect context: none when its compiler-derived `wakes` tuple is
+ * statically empty (`readonly []`), `DenQueue` otherwise (any non-empty tuple or widened `ReadonlyArray<string>`).
  */
-export const ringOf = (
-	flows: ReadonlyArray<string>
-): Effect.Effect<Option.Option<Effect.Effect<void>>> =>
-	Arr.isReadonlyArrayNonEmpty(flows)
-		? Effect.clockWith((clock) =>
-				Effect.map(
-					Effect.serviceOption(DenQueue),
-					Option.map((queue) =>
-						Effect.flatMap(clock.currentTimeMillis, (now) =>
-							queue.ring(
-								Arr.map(flows, (flow) => ({
-									wake: { flow, minuteMillis: now - (now % 60_000) },
-									delaySeconds: 0
-								}))
+export type WakeService<W extends ReadonlyArray<string>> = [W] extends [readonly []]
+	? never
+	: DenQueue
+
+/**
+ * A non-empty `wakes` tuple cannot inhabit `readonly []`, so `WakeService<W>` is `DenQueue` whenever `flows` holds at
+ * least one flow; TypeScript does not narrow a type parameter `W` from a runtime length check on `flows`.
+ */
+const provedWakeService: <W extends ReadonlyArray<string>, A>(
+	effect: Effect.Effect<A, never, DenQueue>
+) => asserts effect is Effect.Effect<A, never, WakeService<W>> = () => undefined
+
+/**
+ * The ring of a committed write's flows (its program's `wakes`, compiler-derived), for the runtime to run after the
+ * commit: each flow rung once, at the UTC minute of the ring by the caller's clock, on the `DenQueue` required in the
+ * caller's context; both are taken here, so the ring runs wherever the host runs background work. None where the
+ * program wakes no flow (`readonly []`: requires no `DenQueue`). Where `flows` is non-empty, `DenQueue` is required by
+ * type (`WakeService<W>`) and obtained directly from the Effect context, never silently skipped.
+ */
+export const ringOf = <W extends ReadonlyArray<string>>(
+	flows: W
+): Effect.Effect<Option.Option<Effect.Effect<void>>, never, WakeService<W>> => {
+	if (!Arr.isReadonlyArrayNonEmpty(flows)) {
+		return Effect.succeedNone
+	}
+	const rung: Effect.Effect<Option.Option<Effect.Effect<void>>, never, DenQueue> = Effect.clockWith(
+		(clock) =>
+			DenQueue.pipe(
+				Effect.map((queue) =>
+					Option.some(
+						clock.currentTimeMillis.pipe(
+							Effect.flatMap((now) =>
+								queue.ring(
+									Arr.map(flows, (flow) => ({
+										wake: { flow, minuteMillis: now - (now % 60_000) },
+										delaySeconds: 0
+									}))
+								)
 							)
 						)
 					)
 				)
 			)
-		: Effect.succeedNone
+	)
+	provedWakeService<W, Option.Option<Effect.Effect<void>>>(rung)
+	return rung
+}
 
 /** Normalizes negative zero to positive zero so canonical keys and JSON text stay deterministic. */
 const canonicalMillis = (minuteMillis: number): number => (minuteMillis === 0 ? 0 : minuteMillis)

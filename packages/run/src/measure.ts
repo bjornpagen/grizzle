@@ -235,9 +235,10 @@ export const measureWrite = <
 	Ks extends RefusalKeys,
 	L extends string,
 	R extends string,
+	W extends ReadonlyArray<string>,
 	P extends L
 >(
-	program: Write<I, O, Ks, L, R>,
+	program: Write<I, O, Ks, L, R, W>,
 	input: I,
 	who: Principal<P, NoInfer<R>>
 ): Effect.Effect<

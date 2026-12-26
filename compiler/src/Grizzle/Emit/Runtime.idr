@@ -417,20 +417,21 @@ data RType : Nat -> Type where
   TyRead      : RType 4
   TyRoleRead  : RType 4
   TyPage      : RType 5
-  TyWrite     : RType 5
-  TyLoad      : RType 6
+  TyWrite     : RType 6
+  TyLoad      : RType 7
   TySnapshot  : RType 4
   TyRoleSnapshot : RType 4
   TyLogin     : RType 2
   TyRole      : RType 4
   TyPattern   : RType 1
   TyNonEmpty  : RType 1
-  TyQuery     : RType 1
-  TyAdmin     : RType 0
-  TyEndpoints : RType 3
-  ||| `R.DenEnd<Out, L, R>`: a den kind's end, from its attempt's keys and the ending's output `Out` to the bound call
-  ||| of the program its output chooses.
-  TyDenEnd    : RType 3
+  TyQuery       : RType 1
+  TyWakingQuery : RType 1
+  TyAdmin       : RType 0
+  TyEndpoints   : RType 3
+  ||| `R.DenEnd<Out, L, R, W>`: a den kind's end, from its attempt's keys and the ending's output `Out` to the bound call
+  ||| of the program its output chooses, carrying `W` (the flows its programs wake).
+  TyDenEnd    : RType 4
   ||| `R.FlowOf<M>`: the den flow a manifest of type `M` binds.
   TyFlowOf    : RType 1
   ||| `R.Sha256`: a SHA-256 digest's branded 32 bytes (docs/generated-module.md).
@@ -451,8 +452,9 @@ typeRef TyLogin     = (Runtime, "Login")
 typeRef TyRole      = (Runtime, "Role")
 typeRef TyPattern   = (Runtime, "Pattern")
 typeRef TyNonEmpty  = (Runtime, "NonEmpty")
-typeRef TyQuery     = (Edge, "Query")
-typeRef TyAdmin     = (Runtime, "Admin")
+typeRef TyQuery       = (Edge, "Query")
+typeRef TyWakingQuery = (Edge, "WakingQuery")
+typeRef TyAdmin       = (Runtime, "Admin")
 typeRef TyEndpoints = (Edge, "Endpoints")
 typeRef TyDenEnd    = (Runtime, "DenEnd")
 typeRef TyFlowOf    = (Runtime, "FlowOf")
@@ -539,7 +541,7 @@ allMembers =
      , method EncodeKit MPosition, method JsonKit JAt, method JsonKit JMember, method JsonKit JRecord
      , method JsonKit JArray, method JsonKit JSum, method JsonKit JPage, method JsonKit JPageBidirectional, method JsonKit JFirstArm ]
   ++ [ type TyRead, type TyRoleRead, type TyPage, type TyWrite, type TyLoad, type TySnapshot, type TyRoleSnapshot, type TyLogin, type TyRole, type TyPattern, type TyNonEmpty
-     , type TyQuery, type TyAdmin, type TyEndpoints, type TyDenEnd, type TyFlowOf, type TySha256, type TyVectorInput ]
+     , type TyQuery, type TyWakingQuery, type TyAdmin, type TyEndpoints, type TyDenEnd, type TyFlowOf, type TySha256, type TyVectorInput ]
 
 ||| An entry's identity: where it lives and its path (a type and a value never share a path's text).
 export

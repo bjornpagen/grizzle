@@ -1554,19 +1554,20 @@ claimsTypeName l r = derivedName (RoleClaims (loginExport l) r.userNameText)
 named : TsName -> TsType
 named n = TRef n []
 
-||| The type of a program's export: `R.Read<I, O, L, R>`, `R.Page<I, Row, F, L, R>`, `R.Write<I, O, Ks, L, R>`,
-||| `R.Load<P, D, A, Ks, L, R>` (P its scalars, D one document, A its expected arms' answers, Ks each refusal's constraint
-||| id with its key's type), `R.Snapshot<I, O, L, R>`, L the logins
+||| The type of a program's export: `R.Read<I, O, L, R>`, `R.Page<I, Row, F, L, R>`, `R.Write<I, O, Ks, L, R, W>`,
+||| `R.Load<P, D, A, Ks, L, R, W>` (P its scalars, D one document, A its expected arms' answers, Ks each refusal's constraint
+||| id with its key's type, W the literal tuple of den flows a committed call wakes), `R.Snapshot<I, O, L, R>`, L the logins
 ||| that serve it, by name (O its bodies' results by
 ||| name, its Row), with `I = <Prog>Input`, `Row = <Prog>Row`, a read's `O` its row or
 ||| a readonly array of rows by cardinality, a write's `O` the read-back row.
 export
-programType : (ProgramSpec ev) -> List1 String -> TsType
-programType p logins =
+programType : (ProgramSpec ev) -> List1 String -> List Name -> TsType
+programType p logins wakes =
   let i = named (inputTypeName p)
       row = named (rowTypeName p)
       ls = literals (forget logins)
       rs = literals (map (.userNameText) (roleNames p))
+      ws = TTuple (map (\n => TLitString n.text) wakes)
   in case shape p of
        ReadCase One _ _ _      => TRun TyRead [i, row, ls, rs]
        ReadCase Many _ _ _     => TRun TyRead [i, TArray row, ls, rs]
@@ -1577,15 +1578,15 @@ programType p logins =
        PageCase (KeysetSpec _ _ _) _ _ => TRun TyPage [i, row, TLitString "Keyset", ls, rs]
        PageCase (BidirectionalSpec _ _ _ _ _) _ _ => TRun TyPage [i, row, TLitString "Bidirectional", ls, rs]
        PageCase (PositionedSpec _) _ _ => TRun TyPage [i, row, TLitString "Positioned", ls, rs]
-       WriteCase refusals _ _ [] _ => TRun TyWrite [i, row, refusalKeys refusals, ls, rs]
+       WriteCase refusals _ _ [] _ => TRun TyWrite [i, row, refusalKeys refusals, ls, rs, ws]
        -- a program answering expected constraints: its committed answer (tag `committed`, its read-backs its `row`) or an arm's
        WriteCase refusals _ _ (a :: as) _ =>
          TRun TyWrite [ i, TUnion (TRecord [MkTsField (propKey "tag") (TLitString "committed"), MkTsField (propKey "row") row]
                                   ::: map (\arm => TRecord [MkTsField (propKey "tag") (TLitString (identNameText arm))]) (nub (map (.arm) (a :: as))))
-                      , refusalKeys refusals, ls, rs]
+                      , refusalKeys refusals, ls, rs, ws]
        -- a load: its scalars, one document, each expected arm's answer (`never` when none) and its refusals
        LoadCase _ refusals _ arms _ =>
-         TRun TyLoad [named (paramsTypeName p), named (documentTypeName p), armAnswers arms, refusalKeys refusals, ls, rs]
+         TRun TyLoad [named (paramsTypeName p), named (documentTypeName p), armAnswers arms, refusalKeys refusals, ls, rs, ws]
        SnapshotCase _ _        => TRun TySnapshot [i, row, ls, rs]
        RoleSnapshotCase _ _    => TRun TyRoleSnapshot [i, row, ls, rs]
   where

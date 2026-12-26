@@ -105,7 +105,8 @@ const saveBareProgram: R.Write<
 	{ readonly saved: ReadonlyArray<{ readonly doc: string }> },
 	Record<string, never>,
 	"app",
-	"writer"
+	"writer",
+	readonly []
 > = {
 	tag: "Write",
 	name: "saveBare",
@@ -121,7 +122,8 @@ const saveBareProgram: R.Write<
 	outcome: () => ({ saved: [{ doc: "d_bare" }] }),
 	expected: [],
 	refusals: [],
-	footprint: { fixed: 2, perRow: [] }
+	footprint: { fixed: 2, perRow: [] },
+	wakes: []
 }
 
 type DraftOutcome =
@@ -148,7 +150,8 @@ const saveDraftProgram: R.Write<
 	DraftOutcome,
 	{ readonly "App.other": { readonly doc: string } },
 	"app",
-	"writer"
+	"writer",
+	readonly []
 > = {
 	tag: "Write",
 	name: "saveDraft",
@@ -176,7 +179,8 @@ const saveDraftProgram: R.Write<
 			keyJson: (k) => jsonObject([["doc", k.doc]])
 		}
 	],
-	footprint: { fixed: 2, perRow: [] }
+	footprint: { fixed: 2, perRow: [] },
+	wakes: []
 }
 
 const readDocProgram: R.Read<{ readonly doc: string }, { readonly doc: string }, "app", "writer"> =

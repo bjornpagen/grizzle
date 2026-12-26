@@ -150,7 +150,7 @@ const alignExpected = [
  * A write whose function can be refused for `Alignment.key` (a Detail violating) or `Alignment.item` (a Read violating),
  * and whose expected constraint arms cover all four constraint SQLSTATEs (23505, 23514, 23503, 23P01).
  */
-const align: Write<{ readonly item: string }, string, AlignKeys, "web", "author"> = {
+const align: Write<{ readonly item: string }, string, AlignKeys, "web", "author", readonly []> = {
 	tag: "Write",
 	name: "align",
 	logins: ["web"],
@@ -363,7 +363,8 @@ export const runUnserved = (mismatch: "login" | "role") =>
 		}
 		const who = principal(role, { sub: "user_1" })
 		const query: Read<{ readonly standard: string }, ReadonlyArray<string>, string, string> = titles
-		const change: Write<{ readonly item: string }, string, AlignKeys, string, string> = align
+		const change: Write<{ readonly item: string }, string, AlignKeys, string, string, readonly []> =
+			align
 		const run = <A, E>(op: Effect.Effect<A, E, QueryDb<string> | Deadline>) =>
 			op.pipe(
 				Deadline.within(Duration.millis(deadlineMillis)),
@@ -1053,7 +1054,8 @@ const alignLoad: Load<
 	string,
 	AlignKeys,
 	"web",
-	"author"
+	"author",
+	readonly []
 > = {
 	tag: "Load",
 	name: "alignLoad",
@@ -1240,12 +1242,11 @@ export const runColdCall = (
 		}
 	}).pipe(Effect.provideServiceEffect(Clock.Clock, TestClock.make()), Effect.scoped)
 
-/** A waking case: the call, how it ends, whether its program wakes flows, and the caller's `DenQueue`. */
+/** A waking case: the call, how it ends, and its wake/queue mode (non-empty wakes statically require DenQueue). */
 export interface WakingCase {
 	readonly call: "write" | "load"
 	readonly ending: "committed" | "expected conflict" | "refused" | "commit unknown"
-	readonly wakes: "two flows" | "none"
-	readonly queue: "provided" | "absent" | "dies"
+	readonly mode: WakingMode
 }
 
 export const wakingCalls = ["write", "load"] as const
@@ -1255,8 +1256,15 @@ export const wakingEndings = [
 	"refused",
 	"commit unknown"
 ] as const
-export const wakingWakes = ["two flows", "none"] as const
-export const wakingQueues = ["provided", "absent", "dies"] as const
+export const wakingModes = [
+	"two flows with queue",
+	"two flows with dying queue",
+	"none with queue",
+	"none without queue",
+	"none with dying queue"
+] as const
+
+type WakingMode = (typeof wakingModes)[number]
 
 /** The flows the waking programs name, as the compiler orders them. */
 export const wakingFlows = ["Grading", "Intake"] as const
@@ -1325,28 +1333,41 @@ export const runWaking = (
 			}
 		}
 		const who = principal(author, { sub: "user_1" })
-		const wakes = c.wakes === "two flows" ? wakingFlows : []
-		const called: Effect.Effect<unknown, WriteError<AlignKeys>, Deadline> = c.call === "write"
-			? write({ ...align, wakes }, { item: "i_1" }, who).pipe(
-					Effect.provideService(QueryDb.of("web"), session)
-				)
-			: load(
-					{ ...alignLoad, wakes },
-					{ batch: "b_1" },
-					[{ item: "i_1" }, { item: "i_2" }],
-					who
-				).pipe(Effect.provideService(CopyDb.of("web"), session))
-		const queued =
-			c.queue === "absent"
-				? called
-				: called.pipe(
-						Effect.provideService(DenQueue, {
-							ring: (rung) =>
-								c.queue === "dies"
-									? Effect.die("the queue is down")
-									: Effect.sync(() => void rings.push(rung))
-						})
+		const queueOf = (dies: boolean) => ({
+			ring: (rung: ReadonlyArray<WakeRequest>) =>
+				dies ? Effect.die("the queue is down") : Effect.sync(() => void rings.push(rung))
+		})
+		const runQuiet = (): Effect.Effect<unknown, WriteError<AlignKeys>, Deadline> =>
+			c.call === "write"
+				? write(align, { item: "i_1" }, who).pipe(Effect.provideService(QueryDb.of("web"), session))
+				: load(alignLoad, { batch: "b_1" }, [{ item: "i_1" }, { item: "i_2" }], who).pipe(
+						Effect.provideService(CopyDb.of("web"), session)
 					)
+		const runWakingCall = (): Effect.Effect<unknown, WriteError<AlignKeys>, Deadline | DenQueue> =>
+			c.call === "write"
+				? write({ ...align, wakes: wakingFlows }, { item: "i_1" }, who).pipe(
+						Effect.provideService(QueryDb.of("web"), session)
+					)
+				: load(
+						{ ...alignLoad, wakes: wakingFlows },
+						{ batch: "b_1" },
+						[{ item: "i_1" }, { item: "i_2" }],
+						who
+					).pipe(Effect.provideService(CopyDb.of("web"), session))
+		const queued: Effect.Effect<unknown, WriteError<AlignKeys>, Deadline> = (() => {
+			switch (c.mode) {
+				case "two flows with queue":
+					return runWakingCall().pipe(Effect.provideService(DenQueue, queueOf(false)))
+				case "two flows with dying queue":
+					return runWakingCall().pipe(Effect.provideService(DenQueue, queueOf(true)))
+				case "none with queue":
+					return runQuiet().pipe(Effect.provideService(DenQueue, queueOf(false)))
+				case "none with dying queue":
+					return runQuiet().pipe(Effect.provideService(DenQueue, queueOf(true)))
+				case "none without queue":
+					return runQuiet()
+			}
+		})()
 		yield* TestClock.adjust(Duration.millis(wakingAtMillis))
 		const fiber = yield* queued.pipe(
 			Deadline.within(Duration.millis(deadlineMillis)),

@@ -35,7 +35,10 @@ export interface Endpoints<L extends string, S, Attested extends boolean> {
 /** The HTTP methods declared routes use. */
 export type Method = "GET" | "POST"
 
-/** The program metadata a mounted call carries: reads, pages, or writes (with their declared expected arms). */
+/**
+ * The program metadata a mounted call carries: a read, a page, or a write (with its declared expected arms and the
+ * den flows the compiler derived it wakes).
+ */
 export type EndpointProgram =
 	| {
 			readonly tag: "Read" | "RoleRead" | "Page"
@@ -52,6 +55,7 @@ export type EndpointProgram =
 				readonly arm: string
 				readonly status: R.ExpectedStatus
 			}>
+			readonly wakes: ReadonlyArray<string>
 	  }
 
 export interface ToolCall<S> {

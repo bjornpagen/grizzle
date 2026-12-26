@@ -6,6 +6,7 @@
 ||| (`<flow>`, `R.den.flow`) binds each kind where the module states its types.
 module Den.Emit
 
+import Data.List
 import Data.List1
 import Data.Vect
 import Data.String
@@ -42,7 +43,7 @@ servedIn ps n = case findFirst (\s => programName s.spec == n.text) ps of
 
 ||| A served program's export and its type.
 typedOf : Served ev -> Outcome Typed
-typedOf s = mapOutcome (\t => (EName t, programType s.spec s.logins)) (exportedName (exportName s.spec))
+typedOf s = mapOutcome (\t => (EName t, programType s.spec s.logins s.wakes)) (exportedName (exportName s.spec))
 
 ||| The module's program named `n`: its export and its type.
 programIn : List (Served ev) -> Name -> Outcome Typed
@@ -162,19 +163,34 @@ armsDispatch ps ended cs fld t e ((t', e') :: rest) =
   both (dispatchOf ps ended (cs ++ [(fld, t)]) e) (armsDispatch ps ended cs fld t' e' rest) `andThen` \(yes, no) =>
   Done (ECond (EEq (EProp (EProp (EName (tsNameLit "o")) (propKey fld.text)) "tag") (EString t.text)) yes no)
 
+||| Every served program an end can call (each leaf and each expected-conflict fallback).
+endServed : List (Served ev) -> EndPrograms -> Outcome (List (Served ev))
+armServed : List (Served ev) -> List (Name, EndPrograms) -> Outcome (List (Served ev))
+endServed ps (Whole p conflicts) =
+  both (servedIn ps p) (gatherAll (\(_, fb) => servedIn ps fb) conflicts) `andThen` \(s, fbs) => Done (s :: fbs)
+endServed ps (ByArm _ (MkNonEmpty (_, e) rest)) =
+  both (endServed ps e) (armServed ps rest) `andThen` \(x, xs) => Done (x ++ xs)
+armServed _ [] = Done []
+armServed ps ((_, e) :: rest) =
+  both (endServed ps e) (armServed ps rest) `andThen` \(x, xs) => Done (x ++ xs)
+
 ||| A kind's end: its output's type, a union over its programs declared as `alias`, and the end itself, typed
-||| `R.DenEnd<alias, L, R>` (its programs' logins and roles).
+||| `R.DenEnd<alias, L, R, W>` (its programs' logins, roles, and woken flows).
 endOf : List (Served ev) -> Name -> TsName -> EndPrograms -> Outcome (TsDecl, Typed)
 endOf ps ended alias e =
-  both (leavesOf ps [] e) (dispatchOf ps ended [] e) `andThen` \(leaves, body) => case leaves of
+  both (both (leavesOf ps [] e) (endServed ps e)) (dispatchOf ps ended [] e) `andThen` \((leaves, called), body) => case leaves of
     [] => ice (Missed (LookupMember MProgram WholeInstallation))
     ((c, s) :: rest) =>
       let out = TUnion (outputOf c s ::: map (\(c', s') => outputOf c' s') rest)
           reads = \(c', s') => any (\m => case sourceOf c' (memberName m) of { FromKeys => False; _ => True }) (input s'.spec)
-          o = if not (isNil rest) || any reads leaves then tsNameLit "o" else tsNameLit "_o" in
+          o = if not (isNil rest) || any reads leaves then tsNameLit "o" else tsNameLit "_o"
+          wakes = sortBy (\a, b => compare a.text b.text) (nub (concatMap (.wakes) called)) in
       Done ( DTypeAlias alias out
            , ( EArrow [tsNameLit "k", o] body
-             , TRun TyDenEnd [TRef alias [], literals (forget s.logins), literals (map (.userNameText) (roleNames s.spec))] ) )
+             , TRun TyDenEnd [ TRef alias []
+                             , literals (forget s.logins)
+                             , literals (map (.userNameText) (roleNames s.spec))
+                             , TTuple (map (\n => TLitString n.text) wakes) ] ) )
 
 ||| A kind's manifest and the aliases of its ends' outputs (`<flow><Kind>$Done`, `<flow><Kind>$Failed`).
 kindOf : List (Served ev) -> Name -> Name -> KindManifest -> Outcome (List TsDecl, (PropKey, Typed))

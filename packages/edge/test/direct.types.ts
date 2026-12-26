@@ -64,6 +64,7 @@ const noneWorker = mount({
 	clerk: noneClerk,
 	mcp: { tag: "Unserved" },
 	onCommit: { tag: "None" },
+	denWake: { tag: "None" },
 	kind: "workers",
 	host
 })
@@ -73,6 +74,7 @@ const apiWorker = mount({
 	clerk: apiClerk,
 	mcp: { tag: "Unserved" },
 	onCommit: { tag: "None" },
+	denWake: { tag: "None" },
 	kind: "workers",
 	host
 })

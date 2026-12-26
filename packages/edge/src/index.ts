@@ -3,7 +3,13 @@
  * verified Clerk session whose typed claims are its programs' claims, each call run by grizzle's runtime over
  * node-postgres through the Worker's transaction pooler (a caching-disabled Hyperdrive, or one that caches no read).
  */
-export { type Authorize, authorize, type Caller, type Query } from "#edge/authorize.ts"
+export {
+	type Authorize,
+	authorize,
+	type Caller,
+	type Query,
+	type WakingQuery
+} from "#edge/authorize.ts"
 export type { ClerkApi, ClerkBackendConfig, ClerkBackendTag, ClerkConfig } from "#edge/clerk.ts"
 export {
 	type CommitHook,
@@ -25,6 +31,7 @@ export type * from "#edge/generated.ts"
 export { type DirectAnswer, type DirectRoute, webResponse } from "#edge/host.ts"
 export type { Answer } from "#edge/mcp.ts"
 export {
+	type DenWake,
 	type Hosts,
 	clerkServices,
 	mount,

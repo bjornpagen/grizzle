@@ -41,6 +41,7 @@ export default mount({
     },
     deployment: (env: Env) => env.CF_VERSION_METADATA.id,
   },
+  denWake: { tag: "None" }, // or { tag: "Queue", layer: (env: Env) => R.denCloudflareQueue.layer(env.DEN_QUEUE) } when any mounted write wakes a den flow
 })
 ```
 
@@ -50,8 +51,11 @@ per request, typed against its `Env`. `tokenLifetimeSeconds` is the instance's "
 `deployment` is the version metadata binding's id, which the runtime's binding lease stores. Every call runs within
 the login's SLA (`R.Deadline`), its database service `R.CloudflareDb`: the isolate's part made on its first request,
 the request's part (a `pg.Client` over the Worker's pooler, released with the request, background work by
-`ctx.waitUntil`) for the request alone. A load (COPY) or a watch is no endpoint's on Workers: an endpoints module for
-a Worker needs `QueryDb | Deadline` alone.
+`ctx.waitUntil`) for the request alone. A load (COPY) or a watch is no endpoint's on Workers: an endpoints module
+whose writes wake no den flows needs `Query<L>` (`QueryDb<L> | Deadline`) alone and accepts
+`denWake: { tag: "None" }`; an endpoints module with any waking HTTP endpoint, MCP tool, or MCP SQL audit carries
+`WakingQuery<L>` (`Query<L> | R.DenQueue`) and statically requires `denWake: { tag: "Queue", layer: (env) => ... }`
+(a mount that states `None` over a waking module throws when it is built).
 
 `mcp` states the MCP endpoints the mount serves, one of two:
 

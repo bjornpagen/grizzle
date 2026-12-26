@@ -72,11 +72,11 @@ const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: s
  */
 const appProgram = Arr.join(
 	[
-		`import { Effect } from "effect"`,
+		`import { Effect, Layer } from "effect"`,
 		`import pg from "pg"`,
 		`import * as G from "@bjornpagen/grizzle/run"`,
 		`import * as T from "./load-release.schema.g.js"`,
-		`const layer = G.NodeDb.layer({ login: T.loaders, deploymentId: "den-flow", reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }, credential: { tag: "Peer" }, host: { tag: "LongLived" } })`,
+		`const layer = Layer.merge(G.NodeDb.layer({ login: T.loaders, deploymentId: "den-flow", reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }, credential: { tag: "Peer" }, host: { tag: "LongLived" } }), Layer.succeed(G.DenQueue, { ring: () => Effect.void }))`,
 		`const run = (op) => Effect.runPromise(Effect.result(op.pipe(G.Deadline.within("60 seconds"), Effect.provide(layer))))`,
 		`const admin = G.principal(T.loaders.roles.releaseAdmin, {})`,
 		`const loader = G.principal(T.loaders.roles.standardsLoader, {})`,

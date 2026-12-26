@@ -15,6 +15,7 @@
 import {
 	type CopyDb,
 	Deadline,
+	DenQueue,
 	den,
 	NodeDb,
 	principal,
@@ -22,7 +23,7 @@ import {
 	read,
 	write
 } from "@bjornpagen/grizzle/run"
-import { Duration, Effect, type Layer } from "effect"
+import { Duration, Effect, Layer } from "effect"
 import {
 	blueprint_app,
 	builder,
@@ -56,14 +57,24 @@ const reached = {
 } as const
 
 const run = <A, E>(
-	db: Layer.Layer<QueryDb | CopyDb>,
-	effect: Effect.Effect<A, E, QueryDb | CopyDb | Deadline>
+	db: Layer.Layer<QueryDb | CopyDb | DenQueue>,
+	effect: Effect.Effect<A, E, QueryDb | CopyDb | DenQueue | Deadline>
 ): Promise<A> =>
 	Effect.runPromise(effect.pipe(Deadline.within(Duration.seconds(30)), Effect.provide(db)))
 
-const admin = NodeDb.layer({ login: standards_admin, ...reached, deploymentId: "e2e" })
-const loader = NodeDb.layer({ login: standards, ...reached, deploymentId: "e2e" })
-const app = NodeDb.layer({ login: blueprint_app, ...reached, deploymentId: "e2e" })
+const noOpQueue = Layer.succeed(DenQueue, { ring: () => Effect.void })
+const admin = Layer.merge(
+	NodeDb.layer({ login: standards_admin, ...reached, deploymentId: "e2e" }),
+	noOpQueue
+)
+const loader = Layer.merge(
+	NodeDb.layer({ login: standards, ...reached, deploymentId: "e2e" }),
+	noOpQueue
+)
+const app = Layer.merge(
+	NodeDb.layer({ login: blueprint_app, ...reached, deploymentId: "e2e" }),
+	noOpQueue
+)
 const anAdmin = principal(releaseAdmin, { sub: "user_admin", role: "admin" })
 const theLoader = principal(standardsLoader, {})
 const anEditor = principal(builder, { sub: "user_x", role: "editor" })

@@ -339,7 +339,7 @@ export
 programDecl : Served ev -> Outcome TsDecl
 programDecl s =
   andThen (exportedName (exportName s.spec)) (\n =>
-    mapOutcome (\ms => DConst n (programType s.spec s.logins) (frozen (EObject (ms ++ wakesMember s)))) (programMembers s.spec s.logins))
+    mapOutcome (\ms => DConst n (programType s.spec s.logins s.wakes) (frozen (EObject (ms ++ wakesMember s)))) (programMembers s.spec s.logins))
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Logins and roles

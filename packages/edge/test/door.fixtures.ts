@@ -127,7 +127,7 @@ const callOf = <L extends string, N extends string>(
 	readsAttestation: role.readsAttestation,
 	program:
 		tag === "Write"
-			? { tag: "Write", name, roles: [role.name], expected: [] }
+			? { tag: "Write", name, roles: [role.name], expected: [], wakes: [] }
 			: { tag: "Read", name, roles: [role.name] },
 	inputSchema: anyObject,
 	outputSchema: anyObject,

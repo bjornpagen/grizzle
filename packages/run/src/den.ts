@@ -28,6 +28,7 @@ import {
 	Record as Rec
 } from "effect"
 import { Deadline, remaining } from "#run/deadline.ts"
+import type { WakeService } from "#run/den-wake.ts"
 import {
 	CommitUnknown,
 	type ReadError,
@@ -717,18 +718,18 @@ export interface AttemptKeys {
 }
 
 /** One end program's call, bound to its input: called as a principal of its login, it answers the end's outcome. */
-export type Bound<L extends string, R extends string> = (
+export type Bound<L extends string, R extends string, EWake> = (
 	who: Principal<L, R>
-) => Effect.Effect<EndOutcome, WriteError<RefusalKeys>, FlowEnv<L>>
+) => Effect.Effect<EndOutcome, WriteError<RefusalKeys>, FlowEnv<L> | EWake>
 
 /**
  * A kind's end, as the generated module emits it: from the attempt's keys and the ending's output, the bound call of
  * the program the output's tags choose, its input written out member by member where the module states its types.
  */
-export type DenEnd<Out, L extends string, R extends string> = (
+export type DenEnd<Out, L extends string, R extends string, W extends ReadonlyArray<string>> = (
 	keys: AttemptKeys,
 	output: Out
-) => Bound<L, R>
+) => Bound<L, R, WakeService<W>>
 
 /** What a holder's end reads back: the attempt's end, whoever made it, and its own passed lease where it wrote nothing. */
 export interface HolderEndRow {
@@ -781,21 +782,38 @@ export interface First {
 }
 
 /** A kind's manifest: its walks and its done end, its failure `Failed`. */
-export interface KindManifest<D extends DueRow, Out, Failed, L extends string, R extends string> {
+export interface KindManifest<
+	D extends DueRow,
+	Out,
+	Failed,
+	L extends string,
+	R extends string,
+	WD extends ReadonlyArray<string>
+> {
 	readonly due: Read<First, ReadonlyArray<D>, L, R>
 	readonly expired: Read<First, ReadonlyArray<ExpiredRow>, L, R>
-	readonly done: DenEnd<Out, L, R>
+	readonly done: DenEnd<Out, L, R, WD>
 	readonly failed: Failed
 }
 
 /** A failure with no value, through the flow's FailAttempt. */
-export interface BareFail<Ks extends RefusalKeys, L extends string, R extends string> {
+export interface BareFail<
+	Ks extends RefusalKeys,
+	L extends string,
+	R extends string,
+	W extends ReadonlyArray<string>
+> {
 	readonly tag: "Bare"
-	readonly program: Write<AttemptKeys, HolderEndRow, Ks, L, R>
+	readonly program: Write<AttemptKeys, HolderEndRow, Ks, L, R, W>
 }
 
 /** A scheduled root as the manifest states it: its request takes the instants and members it requests. */
-export interface ScheduleManifest<Ks extends RefusalKeys, L extends string, R extends string> {
+export interface ScheduleManifest<
+	Ks extends RefusalKeys,
+	L extends string,
+	R extends string,
+	W extends ReadonlyArray<string>
+> {
 	readonly root: string
 	readonly cron: Cron
 	readonly members: readonly [string, ...Array<string>]
@@ -804,7 +822,8 @@ export interface ScheduleManifest<Ks extends RefusalKeys, L extends string, R ex
 		unknown,
 		Ks,
 		L,
-		R
+		R,
+		W
 	>
 }
 
@@ -818,7 +837,14 @@ export interface FlowManifest<
 	GKs extends RefusalKeys,
 	TKs extends RefusalKeys,
 	L extends string,
-	R extends string
+	R extends string,
+	WC extends ReadonlyArray<string>,
+	WS extends ReadonlyArray<string>,
+	WQ extends ReadonlyArray<string>,
+	WL extends ReadonlyArray<string>,
+	WA extends ReadonlyArray<string>,
+	WG extends ReadonlyArray<string>,
+	WT extends ReadonlyArray<string>
 > {
 	readonly claim: Write<
 		{
@@ -830,26 +856,29 @@ export interface FlowManifest<
 		ClaimAnswer,
 		CKs,
 		L,
-		R
+		R,
+		WC
 	>
-	readonly spend: Write<AttemptKeys, HolderEndRow, SKs, L, R>
+	readonly spend: Write<AttemptKeys, HolderEndRow, SKs, L, R, WS>
 	readonly requeue: Write<
 		AttemptKeys & { readonly how: EndHow; readonly delay: bigint },
 		HolderEndRow,
 		QKs,
 		L,
-		R
+		R,
+		WQ
 	>
 	readonly lapse: Write<
 		{ readonly root: Uint8Array; readonly task: Uint8Array; readonly attempt: Uint8Array },
 		LapseRow,
 		LKs,
 		L,
-		R
+		R,
+		WL
 	>
-	readonly admit: Write<Readonly<Record<string, never>>, unknown, AKs, L, R>
-	readonly finishGroups: Write<Readonly<Record<string, never>>, unknown, GKs, L, R>
-	readonly schedules: ReadonlyArray<ScheduleManifest<TKs, L, R>>
+	readonly admit: Write<Readonly<Record<string, never>>, unknown, AKs, L, R, WA>
+	readonly finishGroups: Write<Readonly<Record<string, never>>, unknown, GKs, L, R, WG>
+	readonly schedules: ReadonlyArray<ScheduleManifest<TKs, L, R, WT>>
 }
 
 /** Where a generated flow's calls run: a session of its login (a load's COPY session among them), under a deadline. */
@@ -927,10 +956,10 @@ const keysOf = (a: Attempt): AttemptKeys => ({
 
 /** One end program's call with its input, bound where the generated module states their types. */
 export const bind =
-	<I, Ks extends RefusalKeys, L extends string, R extends string>(
-		program: Write<I, HolderEndRow, Ks, L, R>,
+	<I, Ks extends RefusalKeys, L extends string, R extends string, W extends ReadonlyArray<string>>(
+		program: Write<I, HolderEndRow, Ks, L, R, W>,
 		input: I
-	): Bound<L, R> =>
+	): Bound<L, R, WakeService<W>> =>
 	(who) =>
 		Effect.map(write(program, input, who), holderEnded)
 
@@ -952,12 +981,14 @@ export const bindExpected =
 		A extends { readonly tag: string },
 		Ks extends RefusalKeys,
 		L extends string,
-		R extends string
+		R extends string,
+		W extends ReadonlyArray<string>,
+		EWake
 	>(
-		program: Write<I, { readonly tag: "committed"; readonly row: Row } | A, Ks, L, R>,
+		program: Write<I, { readonly tag: "committed"; readonly row: Row } | A, Ks, L, R, W>,
 		input: I,
-		onExpected: (answer: A) => Bound<L, R>
-	): Bound<L, R> =>
+		onExpected: (answer: A) => Bound<L, R, EWake>
+	): Bound<L, R, WakeService<W> | EWake> =>
 	(who) =>
 		Effect.flatMap(write(program, input, who), (answer) =>
 			isWriteCommitted(answer) ? Effect.succeed(holderEnded(answer.row)) : onExpected(answer)(who)
@@ -989,13 +1020,22 @@ const isCommitted = <Ks extends RefusalKeys, A>(
  * CommitUnknown, never a retry-safe Unavailable).
  */
 export const bindLoad =
-	<P extends AttemptKeys, D, A, Ks extends RefusalKeys, L extends string, R extends string>(
-		program: Load<P, D, Exclude<A, { readonly tag: "committed" }>, Ks, L, R>,
+	<
+		P extends AttemptKeys,
+		D,
+		A,
+		Ks extends RefusalKeys,
+		L extends string,
+		R extends string,
+		W extends ReadonlyArray<string>,
+		EWake
+	>(
+		program: Load<P, D, Exclude<A, { readonly tag: "committed" }>, Ks, L, R, W>,
 		params: P,
 		document: D,
 		ended: Read<AttemptRefKeys, ReadonlyArray<{ readonly how: EndHow }>, L, R>,
-		onExpected: (answer: Exclude<A, { readonly tag: "committed" }>) => Bound<L, R>
-	): Bound<L, R> =>
+		onExpected: (answer: Exclude<A, { readonly tag: "committed" }>) => Bound<L, R, EWake>
+	): Bound<L, R, WakeService<W> | EWake> =>
 	(who) =>
 		Effect.gen(function* () {
 			const outcome = yield* load(program, params, [document], who)
@@ -1040,8 +1080,10 @@ export const bindLoad =
 
 /** A kind's end as den's runtime calls it: the attempt's keys and the output to the call the output chooses. */
 const endBy =
-	<Out, L extends string, R extends string>(end: DenEnd<Out, L, R>) =>
-	(attempt: Attempt, output: Out): Bound<L, R> =>
+	<Out, L extends string, R extends string, W extends ReadonlyArray<string>>(
+		end: DenEnd<Out, L, R, W>
+	) =>
+	(attempt: Attempt, output: Out): Bound<L, R, WakeService<W>> =>
 		end(keysOf(attempt), output)
 
 /** A kind's walks, read as `who`. */
@@ -1068,27 +1110,67 @@ export const kind = <
 	Out,
 	FKs extends RefusalKeys,
 	L extends string,
-	R extends string
+	R extends string,
+	WD extends ReadonlyArray<string>,
+	WF extends ReadonlyArray<string>
 >(
-	k: KindManifest<D, Out, BareFail<FKs, L, R>, L, R>
-): KindPrograms<Principal<L, R>, Omit<D, keyof DueRow>, Out, Bare, FlowEnv<L>> => ({
+	k: KindManifest<D, Out, BareFail<FKs, L, R, WF>, L, R, WD>
+): KindPrograms<
+	Principal<L, R>,
+	Omit<D, keyof DueRow>,
+	Out,
+	Bare,
+	FlowEnv<L> | WakeService<WD> | WakeService<WF>
+> => ({
 	...walksOf(k.due, k.expired),
 	done: endBy(k.done),
 	failed: (attempt) => bind(k.failed.program, keysOf(attempt))
 })
 
 /** A kind that fails with a value, bound to den's runtime: its walks and its ends. */
-export const kindTyped = <D extends DueRow, Out, F, L extends string, R extends string>(
-	k: KindManifest<D, Out, DenEnd<F, L, R>, L, R>
-): KindPrograms<Principal<L, R>, Omit<D, keyof DueRow>, Out, F, FlowEnv<L>> => ({
+export const kindTyped = <
+	D extends DueRow,
+	Out,
+	F,
+	L extends string,
+	R extends string,
+	WD extends ReadonlyArray<string>,
+	WF extends ReadonlyArray<string>
+>(
+	k: KindManifest<D, Out, DenEnd<F, L, R, WF>, L, R, WD>
+): KindPrograms<
+	Principal<L, R>,
+	Omit<D, keyof DueRow>,
+	Out,
+	F,
+	FlowEnv<L> | WakeService<WD> | WakeService<WF>
+> => ({
 	...walksOf(k.due, k.expired),
 	done: endBy(k.done),
 	failed: endBy(k.failed)
 })
 
+type ManifestWakeEnv<
+	WC extends ReadonlyArray<string>,
+	WS extends ReadonlyArray<string>,
+	WQ extends ReadonlyArray<string>,
+	WL extends ReadonlyArray<string>,
+	WA extends ReadonlyArray<string>,
+	WG extends ReadonlyArray<string>,
+	WT extends ReadonlyArray<string>
+> =
+	| WakeService<WC>
+	| WakeService<WS>
+	| WakeService<WQ>
+	| WakeService<WL>
+	| WakeService<WA>
+	| WakeService<WG>
+	| WakeService<WT>
+
 /** A flow's manifest bound to den's runtime, its kinds each bound where the module states its types (`kind`). */
 export const flow = <
-	Kinds extends Readonly<Record<string, AnyKind<Principal<L, R>, FlowEnv<L>>>>,
+	KE,
+	Kinds extends Readonly<Record<string, AnyKind<Principal<L, R>, FlowEnv<L> | KE>>>,
 	CKs extends RefusalKeys,
 	SKs extends RefusalKeys,
 	QKs extends RefusalKeys,
@@ -1097,11 +1179,18 @@ export const flow = <
 	GKs extends RefusalKeys,
 	TKs extends RefusalKeys,
 	L extends string,
-	R extends string
+	R extends string,
+	WC extends ReadonlyArray<string>,
+	WS extends ReadonlyArray<string>,
+	WQ extends ReadonlyArray<string>,
+	WL extends ReadonlyArray<string>,
+	WA extends ReadonlyArray<string>,
+	WG extends ReadonlyArray<string>,
+	WT extends ReadonlyArray<string>
 >(
-	m: FlowManifest<CKs, SKs, QKs, LKs, AKs, GKs, TKs, L, R>,
+	m: FlowManifest<CKs, SKs, QKs, LKs, AKs, GKs, TKs, L, R, WC, WS, WQ, WL, WA, WG, WT>,
 	kinds: Kinds
-): Flow<Principal<L, R>, Kinds, FlowEnv<L>> => ({
+): Flow<Principal<L, R>, Kinds, FlowEnv<L> | KE | ManifestWakeEnv<WC, WS, WQ, WL, WA, WG, WT>> => ({
 	kinds,
 	claim: (task, holder, leaseMillis) => (who) =>
 		Effect.flatMap(
@@ -1125,27 +1214,97 @@ export const flow = <
 		),
 	admit: (who) => Effect.as(write(m.admit, {}, who), { tag: "admitted" } as const),
 	finishGroups: (who) => Effect.asVoid(write(m.finishGroups, {}, who)),
-	schedules: Arr.map(m.schedules, (s): Schedule<Principal<L, R>, FlowEnv<L>> => ({
-		root: s.root,
-		cron: s.cron,
-		members: s.members,
-		request: (atMillis, member) => (who) =>
-			Effect.asVoid(write(s.request, { requests: [{ at: BigInt(atMillis) * 1000n, member }] }, who))
-	}))
+	schedules: Arr.map(
+		m.schedules,
+		(
+			s
+		): Schedule<
+			Principal<L, R>,
+			FlowEnv<L> | KE | ManifestWakeEnv<WC, WS, WQ, WL, WA, WG, WT>
+		> => ({
+			root: s.root,
+			cron: s.cron,
+			members: s.members,
+			request: (atMillis, member) => (who) =>
+				Effect.asVoid(
+					write(s.request, { requests: [{ at: BigInt(atMillis) * 1000n, member }] }, who)
+				)
+		})
+	)
 })
+
+type WriteWake<P> =
+	P extends Write<infer _I, infer _O, infer _Ks, infer _L, infer _R, infer W>
+		? WakeService<W>
+		: never
+
+type KindWake<K> =
+	K extends KindManifest<infer _D, infer _Out, infer Failed, infer _L, infer _R, infer WD>
+		? | WakeService<WD>
+			| (Failed extends DenEnd<infer _F, infer _L2, infer _R2, infer WF>
+					? WakeService<WF>
+					: Failed extends { readonly tag: "Bare"; readonly program: infer P }
+						? WriteWake<P>
+						: never)
+		: never
+
+type ScheduleWake<S> =
+	S extends ReadonlyArray<infer Entry>
+		? Entry extends { readonly request: infer P }
+			? WriteWake<P>
+			: never
+		: never
 
 /** The type of a flow bound from its manifest `M`, as its generated module declares it. */
 export type FlowOf<M> = M extends {
 	readonly kinds: infer Kinds
-	readonly claim: Write<infer _I, infer _O, infer _Ks, infer L, infer R>
+	readonly claim: Write<infer _I, infer _O, infer _Ks, infer L, infer R, infer WC>
+	readonly spend: infer S
+	readonly requeue: infer Q
+	readonly lapse: infer Lp
+	readonly admit: infer A
+	readonly finishGroups: infer G
+	readonly schedules: infer Sch
 }
-	? Flow<Principal<L, R>, { readonly [K in keyof Kinds]: KindOf<Kinds[K], L, R> }, FlowEnv<L>>
+	? Flow<
+			Principal<L, R>,
+			{ readonly [K in keyof Kinds]: KindOf<Kinds[K], L, R> },
+			| FlowEnv<L>
+			| WakeService<WC>
+			| WriteWake<S>
+			| WriteWake<Q>
+			| WriteWake<Lp>
+			| WriteWake<A>
+			| WriteWake<G>
+			| ScheduleWake<Sch>
+			| KindWake<Kinds[keyof Kinds]>
+		>
 	: never
 
-/** A kind's programs from its manifest. */
+/**
+ * A kind's programs from its manifest. A failure with no value is read by its record's shape, its program's input the
+ * generated module's own (its keys branded), which `BareFail`'s input of plain bytes does not admit.
+ */
 export type KindOf<K, L extends string, R extends string> =
-	K extends KindManifest<infer D, infer Out, infer Failed, L, R>
-		? Failed extends DenEnd<infer F, L, R>
-			? KindPrograms<Principal<L, R>, Omit<D, keyof DueRow>, Out, F, FlowEnv<L>>
-			: KindPrograms<Principal<L, R>, Omit<D, keyof DueRow>, Out, Bare, FlowEnv<L>>
+	K extends KindManifest<infer D, infer Out, infer Failed, L, R, infer WD>
+		? Failed extends DenEnd<infer F, L, R, infer WF>
+			? KindPrograms<
+					Principal<L, R>,
+					Omit<D, keyof DueRow>,
+					Out,
+					F,
+					FlowEnv<L> | WakeService<WD> | WakeService<WF>
+				>
+			: Failed extends {
+						readonly tag: "Bare"
+						readonly program: Write<infer _I, infer _O, infer _Ks, L, R, infer WF>
+				  }
+				? KindPrograms<
+						Principal<L, R>,
+						Omit<D, keyof DueRow>,
+						Out,
+						Bare,
+						FlowEnv<L> | WakeService<WD> | WakeService<WF>
+					>
+				: never
 		: never

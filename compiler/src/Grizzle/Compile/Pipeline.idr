@@ -190,7 +190,7 @@ modulesOf es den wakes lw =
       let moduleOf = \dp : DeclPath => exportModule dp.declKind dp.declName.name.userNameText byKey
           mine = map (\e => MkLoginEndpointBundle e.spec e.http e.mcp)
                      (filter (\e => elem (loginExport e.spec) (map loginExport ls)) lw.endpoints) in
-      moduleEndpoints (CrossModulePrograms mo moduleOf taken) mine
+      moduleEndpoints (CrossModulePrograms mo moduleOf taken) (\p => not (isNil (wakes p))) mine
     -- The types, the values, the flows' manifests and the endpoints read the programs and logins alone and are emitted
     -- side by side, each refusal of any answered.
     pair : (ProjectPath, (List (ProgramSpec ev), List LoginSpec)) -> Outcome (ProjectPath, ModulePair)

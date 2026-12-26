@@ -38,7 +38,7 @@ declare const tokenOnlyModA: Endpoints<"a", Query<"a">, false>
 declare const attestedModB: Endpoints<"b", Query<"b">, true>
 declare const modules: readonly [Endpoints<"a", Query<"a">, false>]
 declare const attestedModules: readonly [Endpoints<"a", Query<"a">, true>]
-declare const wideModules: Modules<readonly ["a"]>
+declare const wideModules: Modules<readonly ["a"], never>
 declare const host: Hosts<Env>["workers"]
 declare const nodeHost: Hosts<Env>["node"]
 declare const resource: ResourceDeclaration
@@ -86,6 +86,7 @@ export const sessionOnlyMount = mount({
 	clerk: sessionOnly,
 	mcp: { tag: "Unserved" },
 	onCommit: { tag: "None" },
+	denWake: { tag: "None" },
 	kind: "workers",
 	host
 })
@@ -106,6 +107,7 @@ export const servedOverNone = mount({
 	clerk: sessionOnly,
 	mcp: { tag: "Served", resources: { qti: resource }, settings: {} },
 	onCommit: { tag: "None" },
+	denWake: { tag: "None" },
 	kind: "workers",
 	host
 })
@@ -147,6 +149,7 @@ export const attestedModuleOverNone = mount({
 	clerk: sessionOnly,
 	mcp: { tag: "Unserved" },
 	onCommit: { tag: "None" },
+	denWake: { tag: "None" },
 	kind: "workers",
 	host
 })
@@ -158,6 +161,7 @@ export const mixedAttestedOverNone = mount({
 	clerk: sessionOnly,
 	mcp: { tag: "Unserved" },
 	onCommit: { tag: "None" },
+	denWake: { tag: "None" },
 	kind: "node",
 	host: nodeHost
 })
@@ -169,6 +173,7 @@ export const wideAttestedOverNone = mount({
 	clerk: sessionOnly,
 	mcp: { tag: "Unserved" },
 	onCommit: { tag: "None" },
+	denWake: { tag: "None" },
 	kind: "workers",
 	host
 })
@@ -200,6 +205,7 @@ export const reachingMounts = [
 		clerk: reaching,
 		mcp: { tag: "Unserved" },
 		onCommit: { tag: "None" },
+		denWake: { tag: "None" },
 		kind: "workers",
 		host
 	}),
@@ -208,6 +214,7 @@ export const reachingMounts = [
 		clerk: reaching,
 		mcp: { tag: "Unserved" },
 		onCommit: { tag: "None" },
+		denWake: { tag: "None" },
 		kind: "workers",
 		host
 	}),
@@ -216,6 +223,7 @@ export const reachingMounts = [
 		clerk: reaching,
 		mcp: { tag: "Unserved" },
 		onCommit: { tag: "None" },
+		denWake: { tag: "None" },
 		kind: "workers",
 		host
 	}),
@@ -224,6 +232,7 @@ export const reachingMounts = [
 		clerk: reaching,
 		mcp: { tag: "Unserved" },
 		onCommit: { tag: "None" },
+		denWake: { tag: "None" },
 		kind: "node",
 		host: nodeHost
 	}),
@@ -232,6 +241,7 @@ export const reachingMounts = [
 		clerk: reaching,
 		mcp: { tag: "Served", resources: { qti: resource }, settings: {} },
 		onCommit: { tag: "None" },
+		denWake: { tag: "None" },
 		kind: "workers",
 		host
 	}),
@@ -240,6 +250,7 @@ export const reachingMounts = [
 		clerk: reaching,
 		mcp: door,
 		onCommit: { tag: "None" },
+		denWake: { tag: "None" },
 		kind: "workers",
 		host
 	})

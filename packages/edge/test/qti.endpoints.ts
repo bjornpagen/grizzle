@@ -80,7 +80,14 @@ type ItemKeys = { readonly "Item.key": { readonly id: string } }
 export const itemKeyJson = (key: { readonly id: string }) =>
 	R.json.object([["id", R.json.of.text(key.id)]])
 
-export const insertItem: R.Write<Item, { readonly inserted: Item }, ItemKeys, "web", "author"> = {
+export const insertItem: R.Write<
+	Item,
+	{ readonly inserted: Item },
+	ItemKeys,
+	"web",
+	"author",
+	readonly []
+> = {
 	tag: "Write",
 	name: "Item.insert",
 	logins: ["web"],
@@ -98,7 +105,14 @@ export const insertItem: R.Write<Item, { readonly inserted: Item }, ItemKeys, "w
  * Item.publish: an insert a person confirms (the confirmed tool's program), so, as the engine's GZ0806 holds, no
  * declared HTTP route calls it: it is reached only as its MCP tool.
  */
-const publishItem: R.Write<Item, { readonly inserted: Item }, ItemKeys, "web", "author"> = {
+const publishItem: R.Write<
+	Item,
+	{ readonly inserted: Item },
+	ItemKeys,
+	"web",
+	"author",
+	readonly []
+> = {
 	...insertItem,
 	name: "Item.publish"
 }

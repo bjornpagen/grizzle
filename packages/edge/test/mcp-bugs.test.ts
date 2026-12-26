@@ -284,7 +284,7 @@ export const everyMcpToolRefusalEmitsNonEmptyHumanReadableContentText = property
 				const failCall: ToolCall<never> = {
 					role: "staff",
 					readsAttestation: false,
-					program: { tag: "Write", name: "failTool", roles: ["staff"], expected: [] },
+					program: { tag: "Write", name: "failTool", roles: ["staff"], expected: [], wakes: [] },
 					inputSchema: jsonObject([
 						["type", "object"],
 						["properties", jsonObject([])],
@@ -511,7 +511,7 @@ export const mcpToolsAndSqlToolRejectNulBytesAndUnknownPropertiesBeforeExecution
 				const makeCall = (name: string, inputSchema: typeof nestedSchema): ToolCall<never> => ({
 					role: "staff",
 					readsAttestation: false,
-					program: { tag: "Write", name, roles: ["staff"], expected: [] },
+					program: { tag: "Write", name, roles: ["staff"], expected: [], wakes: [] },
 					inputSchema,
 					outputSchema: jsonObject([["type", "object"]]),
 					maxBodyBytes: 4096,
@@ -855,7 +855,8 @@ export const authorizeWritePreservesExpectedConflictArmTagOnMcp = property.exhau
 					Outcome,
 					Record<string, never>,
 					"app",
-					"staff"
+					"staff",
+					readonly []
 				> = {
 					tag: "Write",
 					name: "supersedeVersion",

@@ -16,7 +16,7 @@ import {
 	Record
 } from "effect"
 import { Deadline, remaining } from "#run/deadline.ts"
-import { ringOf } from "#run/den-wake.ts"
+import { ringOf, type WakeService } from "#run/den-wake.ts"
 import {
 	CommitUnknown,
 	DomainRefused,
@@ -2463,10 +2463,10 @@ const expectedOf = <O>(
  * the caller's `DenQueue` as the session's background work (den-wake.ts `ringOf`), so the ring never delays or fails
  * the call. A call that rolled back runs none: it made no work.
  */
-const rungOnCommit = (
+const rungOnCommit = <W extends ReadonlyArray<string>>(
 	session: Session,
-	wakes: ReadonlyArray<string>
-): Effect.Effect<Effect.Effect<void>> =>
+	wakes: W
+): Effect.Effect<Effect.Effect<void>, never, WakeService<W>> =>
 	Effect.map(
 		ringOf(wakes),
 		Option.match({
@@ -2486,12 +2486,13 @@ export const write = <
 	Ks extends RefusalKeys,
 	L extends string,
 	R extends string,
+	W extends ReadonlyArray<string>,
 	P extends L
 >(
-	program: Write<I, O, Ks, L, R>,
+	program: Write<I, O, Ks, L, R, W>,
 	input: NoInfer<I>,
 	who: Principal<P, NoInfer<R>>
-): Effect.Effect<O, WriteError<Ks>, QueryDb<P> | Deadline> =>
+): Effect.Effect<O, WriteError<Ks>, QueryDb<P> | Deadline | WakeService<W>> =>
 	Effect.gen(function* () {
 		yield* requireCaller(program, who)
 		const session = yield* QueryDb.of(who.login)
@@ -2622,7 +2623,7 @@ export type LoadOutcome<Ks extends RefusalKeys, A> =
 const documentRefusal = <S, D, A, Ks extends RefusalKeys>(
 	session: Session,
 	who: Principal<string, string>,
-	program: Load<S, D, A, Ks, string, string>,
+	program: Load<S, D, A, Ks, string, string, ReadonlyArray<string>>,
 	failure: Failure,
 	input: S & D
 ): Effect.Effect<RefusedFor<Ks> | DomainRefused | InputRefused, WriteError<Ks>, Deadline> =>
@@ -2687,13 +2688,14 @@ export const load = <
 	Ks extends RefusalKeys,
 	L extends string,
 	R extends string,
+	W extends ReadonlyArray<string>,
 	P extends L
 >(
-	program: Load<S, D, A, Ks, L, R>,
+	program: Load<S, D, A, Ks, L, R, W>,
 	params: NoInfer<S>,
 	documents: ReadonlyArray<NoInfer<D>>,
 	who: Principal<P, NoInfer<R>>
-): Effect.Effect<LoadOutcome<Ks, A>, WriteError<Ks>, CopyDb<P> | Deadline> =>
+): Effect.Effect<LoadOutcome<Ks, A>, WriteError<Ks>, CopyDb<P> | Deadline | WakeService<W>> =>
 	Effect.gen(function* () {
 		yield* requireCaller(program, who)
 		const session = yield* CopyDb.of(who.login)

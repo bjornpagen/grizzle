@@ -214,7 +214,8 @@ export const expectedRefusalArmsAnswerExactStatusAndUniformEnvelope = property.e
 						Out,
 						Record<string, never>,
 						"app",
-						"staff"
+						"staff",
+						readonly []
 					> = {
 						tag: "Write",
 						name: "saveDraft",
@@ -230,7 +231,8 @@ export const expectedRefusalArmsAnswerExactStatusAndUniformEnvelope = property.e
 						outcome: () => ({ tag: "committed", row: { doc: "d_1" } }),
 						expected: [expectedArm],
 						refusals: [],
-						footprint: { fixed: 2, perRow: [] }
+						footprint: { fixed: 2, perRow: [] },
+						wakes: []
 					}
 					const encodeOut = (o: Out): Json =>
 						R.json.sumOf(o, {

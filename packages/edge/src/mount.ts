@@ -338,29 +338,59 @@ const runnerOf =
 		provide(self.pipe(R.Deadline.within(Duration.millis(slaMillis))))
 
 /**
- * The modules a mount serves, one per login: each a generated module's `<login>Endpoints`, typed by its own login, so
- * each module's calls need its own login's sessions (R.QueryDb<L>) and no other's.
+ * Whether a mount supplies a `DenQueue` for writes that wake den flows:
+ * - `None`: no mounted endpoint's write wakes a flow (`modules` need `Query<L>` alone; mounting a module that requires
+ *   `R.DenQueue` is a compile-time type error, and a module holding any write with non-empty `wakes` throws at mount).
+ * - `Queue`: supplies the deployment's `DenQueue` layer from `env`, required whenever any mounted endpoint's write
+ *   wakes a den flow; committed writes ring their flows off-path via the host's background runner (`ctx.waitUntil` on
+ *   Workers/Vercel, detached fiber on Node).
  */
-export type Modules<Ls extends ReadonlyArray<string>> = {
-	readonly [I in keyof Ls]: Endpoints<Ls[I], Query<Ls[I]>, boolean>
+export type DenWake<Env> =
+	| { readonly tag: "None" }
+	| { readonly tag: "Queue"; readonly layer: (env: Env) => Layer.Layer<R.DenQueue> }
+
+/** Whether one module's calls require `R.DenQueue` in their Effect environment. */
+type ModuleNeedsDenQueue<M> =
+	M extends Endpoints<string, infer S, boolean>
+		? R.DenQueue extends S
+			? "NeedsQueue"
+			: "Quiet"
+		: "Quiet"
+
+/**
+ * The `DenWake` type admitted for `Ms`: when any module in `Ms` requires `R.DenQueue`, `denWake` must be the `Queue`
+ * arm (failing closed on `{ tag: "None" }` and on unnarrowed `DenWake<Env>` unions); otherwise either arm is admitted.
+ */
+type DenWakeFor<Env, Ms extends ReadonlyArray<unknown>> =
+	"NeedsQueue" extends ModuleNeedsDenQueue<Ms[number]>
+		? Extract<DenWake<Env>, { readonly tag: "Queue" }>
+		: DenWake<Env>
+
+/**
+ * The modules a mount serves, one per login: each a generated module's `<login>Endpoints`, typed by its own login, so
+ * each module's calls need its own login's sessions (R.QueryDb<L>) and no other's, plus `Extra` (`R.DenQueue` where a
+ * served write wakes a den flow, `never` otherwise).
+ */
+export type Modules<Ls extends ReadonlyArray<string>, Extra> = {
+	readonly [I in keyof Ls]: Endpoints<Ls[I], Query<Ls[I]> | Extra, boolean>
 }
 
 /** What a bound module's calls still need: the call's deadline, the SQL tools' sessions, and the host's `X`. */
 type Bound<X> = R.Deadline | R.SqlToolDb | X
 
 /**
- * Login L's sessions, provided to a call: its QueryDb and CopyDb (keyed by L's name, the only sessions a principal of
- * L is served by), needing the host's `X` (a Worker's request).
+ * Login L's sessions, provided to a call: its QueryDb (keyed by L's name, the only sessions a principal of L is served
+ * by), needing the host's `X` (a Worker's request) and carrying `Extra` (`R.DenQueue` where served).
  */
-type SessionsOf<L extends string, X> = <A, E>(
-	self: Effect.Effect<A, E, Query<L>>
-) => Effect.Effect<A, E, Bound<X>>
+type SessionsOf<L extends string, Extra, X> = <A, E>(
+	self: Effect.Effect<A, E, Query<L> | Extra>
+) => Effect.Effect<A, E, Bound<X | Extra>>
 
 /** A call bound to its login's sessions: every run of it provided them, and nothing else. */
-const boundCall = <L extends string, X, C extends ToolCall<Query<L>>>(
+const boundCall = <L extends string, Extra, X, C extends ToolCall<Query<L> | Extra>>(
 	call: C,
-	sessions: SessionsOf<L, X>
-): Omit<C, "authorize"> & ToolCall<Bound<X>> => ({
+	sessions: SessionsOf<L, Extra, X>
+): Omit<C, "authorize"> & ToolCall<Bound<X | Extra>> => ({
 	...call,
 	authorize: (payload) => {
 		const authorized = call.authorize(payload)
@@ -386,10 +416,10 @@ const boundCall = <L extends string, X, C extends ToolCall<Query<L>>>(
  * tool's audit, runs with login L's sessions provided at the call and no other login's, so a mount over several logins
  * cannot run a call on another login's session: the bound calls need no QueryDb at all.
  */
-const bound = <L extends string, X, Attested extends boolean>(
-	module: Endpoints<L, Query<L>, Attested>,
-	sessions: SessionsOf<L, X>
-): Endpoints<L, Bound<X>, Attested> => ({
+const bound = <L extends string, Extra, X, Attested extends boolean>(
+	module: Endpoints<L, Query<L> | Extra, Attested>,
+	sessions: SessionsOf<L, Extra, X>
+): Endpoints<L, Bound<X | Extra>, Attested> => ({
 	login: module.login,
 	readsAttestation: module.readsAttestation,
 	http: Arr.map(module.http, (endpoint) => boundCall(endpoint, sessions)),
@@ -398,6 +428,50 @@ const bound = <L extends string, X, Attested extends boolean>(
 		tools: Arr.map(mcp.tools, (tool) => ({ ...tool, call: boundCall(tool.call, sessions) })),
 		sqlTools: Arr.map(mcp.sqlTools, (tool) => ({ ...tool, audit: boundCall(tool.audit, sessions) }))
 	}))
+})
+
+/** Every den flow name any mounted HTTP endpoint, MCP tool, or MCP SQL tool audit wakes, deduplicated. */
+const wokenFlowsOf = <S>(
+	modules: ReadonlyArray<Endpoints<string, S, boolean>>
+): ReadonlyArray<string> => {
+	const flows: Array<string> = []
+	const collect = (call: ToolCall<S>): void => {
+		if (call.program.tag === "Write") {
+			for (const flow of call.program.wakes) {
+				flows.push(flow)
+			}
+		}
+	}
+	for (const module of modules) {
+		for (const endpoint of module.http) {
+			collect(endpoint)
+		}
+		for (const mcp of module.mcp) {
+			for (const tool of mcp.tools) {
+				collect(tool.call)
+			}
+			for (const sqlTool of mcp.sqlTools) {
+				collect(sqlTool.audit)
+			}
+		}
+	}
+	return Arr.dedupe(flows)
+}
+
+/**
+ * Defense-in-depth `DenQueue` for a `None` mount: unreachable for valid modules because `mount` throws at evaluation
+ * when any mounted write has non-empty `wakes`, and fails closed if bypassed dynamically.
+ */
+const noDenQueue: Layer.Layer<R.DenQueue> = Layer.succeed(R.DenQueue, {
+	ring: (wakes) =>
+		Effect.die(
+			new Error(
+				`grizzle-edge: a mounted write rang ${Arr.join(
+					Arr.map(wakes, (w) => w.wake.flow),
+					", "
+				)}, and the mount's denWake is None`
+			)
+		)
 })
 
 /** A Worker's request, which its login's session through the Worker's pooler is made of (R.CloudflareDb). */
@@ -421,12 +495,13 @@ const poolerConnection = <Env>(pooler: WorkerPooler<Env>, env: Env): string => {
  * Worker mounts one module; more throws, as an SQL tool does.
  */
 const workers = <Env, L extends string, B extends ClerkBackendTag>(
-	module: Endpoints<L, Query<L>, boolean>,
+	module: Endpoints<L, Query<L> | R.DenQueue, boolean>,
 	more: number,
 	clerk: ClerkConfig<Env>,
 	resources: McpResources,
 	mcpSettings: { readonly [name: string]: string },
 	onCommit: CommitHook<Env>,
+	denWake: DenWake<Env>,
 	host: WorkersHost<Env>
 ): Worker<Env, L, B> => {
 	if (more > 0) {
@@ -442,9 +517,11 @@ const workers = <Env, L extends string, B extends ClerkBackendTag>(
 	const isolates = new Map<string, R.CloudflareIsolate<L>>()
 	const isolateOf = (deployment: string) =>
 		isolates.getOrInsertComputed(deployment, () => R.CloudflareDb.isolate(module.login, deployment))
-	const answers = answersOf<Bound<WorkerRequest> | Signature.Signature | HttpClient.HttpClient>(
+	const answers = answersOf<
+		Bound<WorkerRequest | R.DenQueue> | Signature.Signature | HttpClient.HttpClient
+	>(
 		[
-			bound(module, (self) =>
+			bound<L, R.DenQueue, WorkerRequest, boolean>(module, (self) =>
 				Effect.gen(function* () {
 					const request = yield* WorkerRequest
 					return yield* self.pipe(
@@ -466,8 +543,11 @@ const workers = <Env, L extends string, B extends ClerkBackendTag>(
 		waitUntil: (promise: Promise<unknown>) => context.waitUntil(promise),
 		deploymentId: host.deployment(env)
 	})
+	const denQueueOf = (env: Env): Layer.Layer<R.DenQueue> =>
+		denWake.tag === "Queue" ? denWake.layer(env) : noDenQueue
 	const servingOf = (
 		workerRequest: ReturnType<typeof requestOf>,
+		denQueue: Layer.Layer<R.DenQueue>,
 		sessions: Sessions<Signature.Signature | HttpClient.HttpClient>,
 		sink: CommitSink
 	) => ({
@@ -475,7 +555,12 @@ const workers = <Env, L extends string, B extends ClerkBackendTag>(
 		authorizedParties: clerk.authorizedParties,
 		provide: runnerOf(
 			providing(
-				Layer.mergeAll(clerkServices, R.noSqlTools, Layer.succeed(WorkerRequest, workerRequest))
+				Layer.mergeAll(
+					clerkServices,
+					R.noSqlTools,
+					Layer.succeed(WorkerRequest, workerRequest),
+					denQueue
+				)
 			)
 		),
 		onCommit: sink
@@ -503,6 +588,7 @@ const workers = <Env, L extends string, B extends ClerkBackendTag>(
 				request,
 				servingOf(
 					workerRequest,
+					denQueueOf(env),
 					clerkSessions(clerkSources(clerk, env)),
 					commitSinkOf(onCommit, env, context)
 				)
@@ -512,6 +598,7 @@ const workers = <Env, L extends string, B extends ClerkBackendTag>(
 			const workerRequest = requestOf(env, context)
 			const sources = clerkSources(clerk, env)
 			const sink = commitSinkOf(onCommit, env, context)
+			const denQueue = denQueueOf(env)
 			return {
 				db: R.CloudflareDb.layer(isolateOf(workerRequest.deploymentId), workerRequest),
 				verify: (request) =>
@@ -539,7 +626,12 @@ const workers = <Env, L extends string, B extends ClerkBackendTag>(
 				call: (request, session) =>
 					answers(
 						request,
-						servingOf(workerRequest, verifiedSessions(mountIdentity, sources, session), sink)
+						servingOf(
+							workerRequest,
+							denQueue,
+							verifiedSessions(mountIdentity, sources, session),
+							sink
+						)
 					)
 			}
 		}
@@ -550,8 +642,8 @@ const workers = <Env, L extends string, B extends ClerkBackendTag>(
  * A long-lived host's modules, each bound to its own login's sessions (R.NodeDb, built once per login and kept, keyed by
  * the login's name), and their disposal. The one way a long-lived host's modules meet their sessions.
  */
-export const boundModules = <Ls extends readonly [string, ...Array<string>]>(
-	modules: Modules<Ls>,
+const boundModulesWith = <Ls extends readonly [string, ...Array<string>], Extra>(
+	modules: Modules<Ls, Extra>,
 	host: {
 		readonly reach: R.Reach
 		readonly credential: R.Credential
@@ -559,10 +651,10 @@ export const boundModules = <Ls extends readonly [string, ...Array<string>]>(
 	},
 	kind: R.Host
 ): {
-	readonly modules: Arr.NonEmptyReadonlyArray<Endpoints<string, Bound<never>, boolean>>
+	readonly modules: Arr.NonEmptyReadonlyArray<Endpoints<string, Bound<Extra>, boolean>>
 	readonly dispose: () => Promise<void>
 } => {
-	const each = <L extends string>(module: Endpoints<L, Query<L>, boolean>) => {
+	const each = <L extends string>(module: Endpoints<L, Query<L> | Extra, boolean>) => {
 		const runtime = ManagedRuntime.make(
 			R.NodeDb.layer({
 				login: module.login,
@@ -573,7 +665,7 @@ export const boundModules = <Ls extends readonly [string, ...Array<string>]>(
 			})
 		)
 		return {
-			module: bound(module, (self) =>
+			module: bound<L, Extra, never, boolean>(module, (self) =>
 				Effect.flatMap(runtime.contextEffect, (context) => Effect.provideContext(self, context))
 			),
 			dispose: () => runtime.dispose()
@@ -591,13 +683,27 @@ export const boundModules = <Ls extends readonly [string, ...Array<string>]>(
 	}
 }
 
-/** A long-lived host's mount: its bound modules' handler, its SQL tools and Clerk's services kept, every call within its login's SLA. */
+export const boundModules = <Ls extends readonly [string, ...Array<string>]>(
+	modules: Modules<Ls, never>,
+	host: {
+		readonly reach: R.Reach
+		readonly credential: R.Credential
+		readonly deploymentId: string
+	},
+	kind: R.Host
+): {
+	readonly modules: Arr.NonEmptyReadonlyArray<Endpoints<string, Bound<never>, boolean>>
+	readonly dispose: () => Promise<void>
+} => boundModulesWith(modules, host, kind)
+
+/** A long-lived host's mount: its bound modules' handler, its SQL tools, DenQueue, and Clerk's services kept, every call within its login's SLA. */
 const longLived = <Env, Ls extends readonly [string, ...Array<string>]>(
-	modules: Modules<Ls>,
+	modules: Modules<Ls, R.DenQueue>,
 	clerk: ClerkConfig<Env>,
 	resources: McpResources,
 	mcpSettings: { readonly [name: string]: string },
 	onCommit: CommitHook<Env>,
+	denWake: DenWake<Env>,
 	host: {
 		readonly env: Env
 		readonly reach: R.Reach
@@ -607,16 +713,18 @@ const longLived = <Env, Ls extends readonly [string, ...Array<string>]>(
 	},
 	kind: R.Host
 ): Mounted => {
-	const sessions = boundModules(modules, host, kind)
-	const handler = handlerOf<Bound<never> | Signature.Signature | HttpClient.HttpClient>(
+	const sessions = boundModulesWith(modules, host, kind)
+	const handler = handlerOf<Bound<R.DenQueue> | Signature.Signature | HttpClient.HttpClient>(
 		sessions.modules,
 		mcpSettings,
 		resources
 	)
 	const services = kept(
-		R.NodeDb.sqlTools(
-			sqlToolsServed(sessions.modules, host.sqlTools, kind, host.deploymentId)
-		).pipe(Layer.merge(clerkServices))
+		Layer.mergeAll(
+			R.NodeDb.sqlTools(sqlToolsServed(sessions.modules, host.sqlTools, kind, host.deploymentId)),
+			clerkServices,
+			denWake.tag === "Queue" ? denWake.layer(host.env) : noDenQueue
+		)
 	)
 	const verified = clerkSessions(clerkSources(clerk, host.env))
 	const context: WorkerContext =
@@ -736,12 +844,12 @@ const sqlToolsServed = <S>(
 export const mount = <
 	Env,
 	const Ls extends readonly [string, ...Array<string>],
-	const Ms extends Modules<Ls>,
+	const Ms extends Modules<Ls, R.DenQueue>,
 	K extends keyof Hosts<Env>,
 	M extends McpDoor,
 	const B extends ClerkBackendTag
 >(options: {
-	readonly modules: Ms & Modules<Ls>
+	readonly modules: Ms & Modules<Ls, R.DenQueue>
 	readonly clerk: ClerkConfig<Env> & {
 		readonly backend: Extract<ClerkBackendConfig<Env>, { readonly tag: B }>
 	} & ([M] extends [{ readonly tag: "Unserved" }]
@@ -751,6 +859,7 @@ export const mount = <
 			: ClerkApi<Env>)
 	readonly mcp: M
 	readonly onCommit: CommitHook<Env>
+	readonly denWake: DenWakeFor<Env, Ms>
 	readonly kind: K
 	readonly host: Hosts<Env>[K]
 }): MountedBy<Env, Ls, B>[K] => {
@@ -759,18 +868,26 @@ export const mount = <
 		(fault) => new Error(`grizzle-edge: the Clerk configuration: ${fault}`)
 	)
 	const { clerk, onCommit } = options
+	const denWake: DenWake<Env> = options.denWake
+	const woken = wokenFlowsOf(options.modules)
+	if (denWake.tag === "None" && woken.length > 0) {
+		throw new Error(
+			`grizzle-edge: mounted endpoints wake den flows (${Arr.join(woken, ", ")}), and denWake is None: state denWake Queue`
+		)
+	}
 	const { resources, settings: mcpSettings } = doorOf(options.mcp, options.modules, clerk.issuer)
 	const [first, ...rest] = options.modules
 	const mounters: {
 		readonly [H in keyof Hosts<Env>]: (host: Hosts<Env>[H]) => MountedBy<Env, Ls, B>[H]
 	} = {
-		workers: (host) => workers(first, rest.length, clerk, resources, mcpSettings, onCommit, host),
+		workers: (host) =>
+			workers(first, rest.length, clerk, resources, mcpSettings, onCommit, denWake, host),
 		node: (host) =>
-			longLived(options.modules, clerk, resources, mcpSettings, onCommit, host, {
+			longLived(options.modules, clerk, resources, mcpSettings, onCommit, denWake, host, {
 				tag: "LongLived"
 			}),
 		vercel: (host) =>
-			longLived(options.modules, clerk, resources, mcpSettings, onCommit, host, {
+			longLived(options.modules, clerk, resources, mcpSettings, onCommit, denWake, host, {
 				tag: "Freezable",
 				waitUntil: host.waitUntil
 			})

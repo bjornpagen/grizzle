@@ -400,19 +400,23 @@ mcpRefTargets = concatMap (\m => map (\t => refTargetOf (program (call t))) (too
 
 ||| Every login's endpoints export for one generated module, resolving cross-module program references once across all
 ||| logins of that module (so shared imports are deduplicated and any local identifier collision is aliased cleanly).
+||| `wakesAny` reports whether a program wakes at least one den flow (so the login's export types as `E.WakingQuery`).
 export
-moduleEndpoints : ProgramPlacement -> List LoginEndpointBundle -> Outcome (List TsDecl)
-moduleEndpoints placement bundles =
+moduleEndpoints : ProgramPlacement -> (wakesAny : DeclPath -> Bool) -> List LoginEndpointBundle -> Outcome (List TsDecl)
+moduleEndpoints placement wakesAny bundles =
   andThen (gatherAll checkOne bundles) (\checked =>
     let active = filter (\c => not (isNil c.routes && isNil c.mcp)) checked in
     case active of
       [] => Done []
       _  =>
         let targets = concatMap (\c => map (\(_, r) => refTargetOf (program r)) c.routes ++ mcpRefTargets c.mcp) active
-            epNames = map (\c => endpointsName c.login) active in
+            epNames = map (\c => endpointsName c.login) active
+            bundleWakes = \c : CheckedBundleEndpoints =>
+              any (\(_, r) => wakesAny (program r).programPath) c.routes
+              || any (\t => wakesAny t.path) (mcpRefTargets c.mcp) in
         mapOutcome
           (\refs => DImport Edge :: refs.decls
-                    ++ map (\c => endpointsConst refs c.login c.routes
+                    ++ map (\c => endpointsConst refs c.login (bundleWakes c) c.routes
                                     (map (\m => ((not (isNil (tools m)) || not (isNil (sqlTools m))) && loginRoleAttested c.login (mcpRole m), mcpValueWith refs c.login m)) c.mcp)) active)
           (resolveProgramImports (withTaken epNames placement) targets))
   where
@@ -422,11 +426,11 @@ moduleEndpoints placement bundles =
 
 ||| A login's endpoints export under a given program placement (single-module or multi-module).
 export
-endpointsOfIn : ProgramPlacement -> (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> List (McpEndpoint l.login.declared) -> Outcome (List TsDecl)
-endpointsOfIn placement l es ms = moduleEndpoints placement [MkLoginEndpointBundle l es ms]
+endpointsOfIn : ProgramPlacement -> (wakesAny : DeclPath -> Bool) -> (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> List (McpEndpoint l.login.declared) -> Outcome (List TsDecl)
+endpointsOfIn placement wakesAny l es ms = moduleEndpoints placement wakesAny [MkLoginEndpointBundle l es ms]
 
 ||| A login's endpoints export: its HTTP endpoints' declared routes (each path once, Emit.Http) and its MCP endpoints,
 ||| each tool holding its own call, so no tool is an HTTP route; nothing when the login has no endpoint.
 export
-endpointsOf : (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> List (McpEndpoint l.login.declared) -> Outcome (List TsDecl)
+endpointsOf : (wakesAny : DeclPath -> Bool) -> (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> List (McpEndpoint l.login.declared) -> Outcome (List TsDecl)
 endpointsOf = endpointsOfIn SameModulePrograms

@@ -97,11 +97,11 @@ const copyProject = Effect.fn("copyProject")(function* (
  */
 const strataAppProgram = Arr.join(
 	[
-		`import { Effect } from "effect"`,
+		`import { Effect, Layer } from "effect"`,
 		`import pg from "pg"`,
 		`import * as G from "@bjornpagen/grizzle/run"`,
 		`import * as T from "./settle.schema.g.js"`,
-		`const layer = G.NodeDb.layer({ login: T.settlers, deploymentId: "den-commit-strata", reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }, credential: { tag: "Peer" }, host: { tag: "LongLived" } })`,
+		`const layer = Layer.merge(G.NodeDb.layer({ login: T.settlers, deploymentId: "den-commit-strata", reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }, credential: { tag: "Peer" }, host: { tag: "LongLived" } }), Layer.succeed(G.DenQueue, { ring: () => Effect.void }))`,
 		`const run = (op) => Effect.runPromise(Effect.result(op.pipe(G.Deadline.within("60 seconds"), Effect.provide(layer))))`,
 		`const asker = G.principal(T.settlers.roles.asker, {})`,
 		`const settler = G.principal(T.settlers.roles.settler, {})`,
@@ -252,11 +252,11 @@ const strataExpected: Printed = {
  */
 const canonAppProgram = Arr.join(
 	[
-		`import { Effect } from "effect"`,
+		`import { Effect, Layer } from "effect"`,
 		`import pg from "pg"`,
 		`import * as G from "@bjornpagen/grizzle/run"`,
 		`import * as T from "./canon-settle.schema.g.js"`,
-		`const layer = G.NodeDb.layer({ login: T.workers, deploymentId: "den-commit-canon", reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }, credential: { tag: "Peer" }, host: { tag: "LongLived" } })`,
+		`const layer = Layer.merge(G.NodeDb.layer({ login: T.workers, deploymentId: "den-commit-canon", reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }, credential: { tag: "Peer" }, host: { tag: "LongLived" } }), Layer.succeed(G.DenQueue, { ring: () => Effect.void }))`,
 		`const run = (op) => Effect.runPromise(Effect.result(op.pipe(G.Deadline.within("60 seconds"), Effect.provide(layer))))`,
 		`const seeder = G.principal(T.workers.roles.seeder, {})`,
 		`const settler = G.principal(T.workers.roles.settler, {})`,

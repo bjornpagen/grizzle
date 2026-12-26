@@ -92,16 +92,16 @@ export declare const nested: R.Read<nested$Input, ReadonlyArray<nested$Row>, "l_
 
 export declare const itemsAt: R.Page<itemsAt$Input, itemsAt$Row, "Positioned", "l__qti__web", "reader">;
 
-export declare const tagItem: R.Write<tagItem$Input, tagItem$Row, { readonly "Tag.key": { readonly item: ItemId; readonly tag: string } }, "l__qti__web", "author">;
+export declare const tagItem: R.Write<tagItem$Input, tagItem$Row, { readonly "Tag.key": { readonly item: ItemId; readonly tag: string } }, "l__qti__web", "author", readonly []>;
 
 export declare const measure: R.Read<measure$Input, measure$Row, "l__qti__web", "reader">;
 
 export declare const byKind: R.Read<byKind$Input, ReadonlyArray<byKind$Row>, "l__qti__web", "reader">;
 
-export declare const loadItems: R.Load<loadItems$Params, loadItems$Document, { readonly tag: "itemTaken" }, Readonly<Record<string, never>>, "l__qti__web", "author">;
+export declare const loadItems: R.Load<loadItems$Params, loadItems$Document, { readonly tag: "itemTaken" }, Readonly<Record<string, never>>, "l__qti__web", "author", readonly []>;
 
 export declare const nearest: R.Read<nearest$Input, ReadonlyArray<nearest$Row>, "l__qti__web", "reader">;
 
-export declare const loadEmbeddings: R.Load<loadEmbeddings$Params, loadEmbeddings$Document, never, Readonly<Record<string, never>>, "l__qti__web", "author">;
+export declare const loadEmbeddings: R.Load<loadEmbeddings$Params, loadEmbeddings$Document, never, Readonly<Record<string, never>>, "l__qti__web", "author", readonly []>;
 
 export declare const web: R.Login<"l__qti__web", { readonly author: R.Role<"l__qti__web", "author", web$author$Claims, false>; readonly reader: R.Role<"l__qti__web", "reader", web$reader$Claims, false> }>;

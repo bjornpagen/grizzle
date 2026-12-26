@@ -402,7 +402,14 @@ export interface PageOf<Row> {
  * and read-backs are the function's: its one row is its commit mark, then each read-back's columns as arrays. Needs
  * QueryDb.
  */
-export interface Write<I, O, Ks extends RefusalKeys, L extends string, R extends string> {
+export interface Write<
+	I,
+	O,
+	Ks extends RefusalKeys,
+	L extends string,
+	R extends string,
+	W extends ReadonlyArray<string>
+> {
 	readonly tag: "Write"
 	readonly name: string
 	/** Every login whose principal serves it, at least one: a call runs on its caller's login, one of these. */
@@ -427,7 +434,7 @@ export interface Write<I, O, Ks extends RefusalKeys, L extends string, R extends
 	 * changes and each flow's work reads (Den.Wakes): the runtime rings each on the deployment's `DenQueue` when the
 	 * call's transaction commits (den-wake.ts `ringOf`). No caller rings them by hand.
 	 */
-	readonly wakes: ReadonlyArray<string>
+	readonly wakes: W
 }
 
 /** An HTTP 4xx refusal status for an expected schema constraint. */
@@ -474,7 +481,15 @@ export type RoleCalls<I, R extends string> = { readonly [Name in R]: Prepared<I>
  * in document order and settles the rest, each with its own refusal or expected arm. A scalar is the call's, never a
  * document's, so no two documents of one call can state it differently.
  */
-export interface Load<S, D, A, Ks extends RefusalKeys, L extends string, R extends string> {
+export interface Load<
+	S,
+	D,
+	A,
+	Ks extends RefusalKeys,
+	L extends string,
+	R extends string,
+	W extends ReadonlyArray<string>
+> {
 	readonly tag: "Load"
 	readonly name: string
 	/** Every login whose principal serves it, at least one: a call runs on its caller's login, one of these. */
@@ -500,7 +515,7 @@ export interface Load<S, D, A, Ks extends RefusalKeys, L extends string, R exten
 	readonly refusals: ReadonlyArray<RefusalOf<S & D, Ks>>
 	readonly footprint: LockFootprint<D>
 	/** The flows a committed load can make work for, as a write's `wakes`. */
-	readonly wakes: ReadonlyArray<string>
+	readonly wakes: W
 }
 
 /**

@@ -13,8 +13,11 @@ import type { EndpointCall } from "#edge/generated.ts"
 /** What login L's generated endpoints' calls need: its QueryDb, the call's Deadline, and its SQL tools' sessions. */
 export type Query<L extends string> = R.QueryDb<L> | R.Deadline | R.SqlToolDb
 
+/** What login L's generated endpoints' calls need when at least one served write wakes a den flow. */
+export type WakingQuery<L extends string> = Query<L> | R.DenQueue
+
 /** An endpoint's authorization: a verified session's payload to its call, or the role's refusal of its claims. */
-export type Authorize<L extends string> = (payload: JsonObject) => R.Encoded<EndpointCall<Query<L>>>
+export type Authorize<S> = (payload: JsonObject) => R.Encoded<EndpointCall<S>>
 
 /**
  * A verified caller of `role`: the principal its calls run as, and its claims as the role types them, decoded once here,
@@ -214,11 +217,14 @@ const encodeWriteOutput = <O>(
 }
 
 const authorizeWith =
-	<C, L extends string, Name extends string, I>(
+	<C, L extends string, Name extends string, I, Extra>(
 		role: R.Role<L, Name, C, boolean>,
 		input: (json: Json) => R.Encoded<I>,
-		run: (input: I, who: R.Principal<L, Name>) => Effect.Effect<Json, EndpointError, Query<L>>
-	): Authorize<L> =>
+		run: (
+			input: I,
+			who: R.Principal<L, Name>
+		) => Effect.Effect<Json, EndpointError, Query<L> | Extra>
+	): Authorize<Query<L> | Extra> =>
 	(payload) => {
 		const caller = callerOf(role, payload)
 		if (caller.tag === "InputRefused") {
@@ -243,7 +249,7 @@ const authorizeWith =
  * The `authorize` of a generated endpoint, by its program's case (Grizzle.Emit.Http prints these calls): a read
  * or a read of an import (R.read), a page (R.page, its input a PageRequest) or a write (R.write), each with the role it runs as and its JSON
  * codecs. A program several logins serve is authorized as one login's role, and the call needs that login's sessions
- * alone (Authorize<P>), as the runtime's calls take a principal of one of the program's logins.
+ * alone (`Query<P>`, plus `R.DenQueue` when a write wakes den flows), as the runtime's calls take a principal of one of the program's logins.
  */
 export const authorize = Object.freeze({
 	read: <I, O, L extends string, Names extends string, P extends L, Name extends Names, C>(
@@ -251,8 +257,10 @@ export const authorize = Object.freeze({
 		role: R.Role<P, Name, C, boolean>,
 		input: (json: Json) => R.Encoded<I>,
 		output: (output: O) => Json
-	): Authorize<P> =>
-		authorizeWith(role, input, (decoded, who) => Effect.map(R.read(program, decoded, who), output)),
+	): Authorize<Query<P>> =>
+		authorizeWith<C, P, Name, I, never>(role, input, (decoded, who) =>
+			Effect.map(R.read(program, decoded, who), output)
+		),
 	page: <
 		I,
 		Row,
@@ -267,24 +275,27 @@ export const authorize = Object.freeze({
 		role: R.Role<P, Name, C, boolean>,
 		input: (json: Json) => R.Encoded<R.PageRequest<I, F>>,
 		output: (output: R.PageOf<Row>) => Json
-	): Authorize<P> =>
-		authorizeWith(role, input, (decoded, who) => Effect.map(R.page(program, decoded, who), output)),
+	): Authorize<Query<P>> =>
+		authorizeWith<C, P, Name, R.PageRequest<I, F>, never>(role, input, (decoded, who) =>
+			Effect.map(R.page(program, decoded, who), output)
+		),
 	write: <
 		I,
 		O,
 		Ks extends R.RefusalKeys,
 		L extends string,
 		Names extends string,
+		W extends ReadonlyArray<string>,
 		P extends L,
 		Name extends Names,
 		C
 	>(
-		program: R.Write<I, O, Ks, L, Names>,
+		program: R.Write<I, O, Ks, L, Names, W>,
 		role: R.Role<P, Name, C, boolean>,
 		input: (json: Json) => R.Encoded<I>,
 		output: (output: O) => Json
-	): Authorize<P> =>
-		authorizeWith(role, input, (decoded, who) =>
+	): Authorize<Query<P> | R.WakeService<W>> =>
+		authorizeWith<C, P, Name, I, R.WakeService<W>>(role, input, (decoded, who) =>
 			Effect.flatMap(R.write(program, decoded, who), (out) =>
 				encodeWriteOutput(program.expected, out, output)
 			)

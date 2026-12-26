@@ -71,11 +71,11 @@ const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: s
  */
 const clientProgram = Arr.join(
 	[
-		`import { Effect } from "effect"`,
+		`import { Effect, Layer } from "effect"`,
 		`import pg from "pg"`,
 		`import * as G from "@bjornpagen/grizzle/run"`,
 		`import * as T from "./busy.schema.g.js"`,
-		`const call = (op) => Effect.runPromise(Effect.result(op).pipe(G.Deadline.within("20 seconds"), Effect.provide(G.NodeDb.layer({ login: T.workers, deploymentId: "den-busy", reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }, credential: { tag: "Peer" }, host: { tag: "LongLived" } }))))`,
+		`const call = (op) => Effect.runPromise(Effect.result(op).pipe(G.Deadline.within("20 seconds"), Effect.provide(Layer.merge(G.NodeDb.layer({ login: T.workers, deploymentId: "den-busy", reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }, credential: { tag: "Peer" }, host: { tag: "LongLived" } }), Layer.succeed(G.DenQueue, { ring: () => Effect.void })))))`,
 		`const p = G.principal(T.workers.roles.worker, {})`,
 		`const must = async (op, what) => { const r = await call(op); if (r._tag !== "Success") throw new Error(what + ": " + String(r.failure?._tag ?? r._tag)); return r.success }`,
 		`await must(G.write(T.WorksRequestBegin, { requests: [{ key: "a", code: "a" }, { key: "b", code: "b" }] }, p), "request")`,

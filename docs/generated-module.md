@@ -29,8 +29,8 @@ the types of `program.ts`). The schema module itself is never imported by produc
 |---|---|---|---|
 | a read | `Read<I, O, R>` | `QueryDb` | `g.query` |
 | a page | `Page<I, Row, "Keyset" \| "Bidirectional", R>` | `QueryDb` | `g.paged` |
-| a write | `Write<I, O, K, R>` | `QueryDb` | `g.write` |
-| a load | `Load<P, D, A, K, L, R>` | `CopyDb` | `g.load` |
+| a write | `Write<I, O, K, L, R, W>` | `QueryDb` (and `DenQueue` when `W` is non-empty) | `g.write` |
+| a load | `Load<P, D, A, K, L, R, W>` | `CopyDb` (and `DenQueue` when `W` is non-empty) | `g.load` |
 | a watch | `Watch<I, Row, R>` | `QueryDb` and `LiveDb` | a live read |
 | a login | `Login<Name, Roles>` | | `g.login`; its `roles` record holds each `Role` |
 | a brand | a type only (`string & R.Brand<"ItemId">`) | | each domain |
@@ -265,10 +265,13 @@ COMMIT
 - **Wakes.** A write or a load whose transaction committed, or whose commit is unknown, rings each flow of its
   program's `wakes` once, at the current UTC minute, on the `DenQueue` of the caller's context
   (`R.denWake.ringOf`), as the session's background work: it adds no statement to the call, and the queue's failure
-  is logged and never the call's. A call that rolled back rings nothing, and so does a caller whose context holds
-  no `DenQueue` (the cron census then wakes its flows within its period). A deployment that runs flows provides
-  its queue's `DenQueue` layer (`R.denQueue.layer`, `R.denCloudflareQueue.layer`) to the runtime its writes run in;
-  no application lists which write wakes which flow or rings one after a write.
+  is logged and never the call's. A call that rolled back rings nothing. The type parameter `W` on `Write` and `Load`
+  holds the exact literal tuple of woken flow names (`readonly []` or `readonly ["FlowA", ...]`), so `write` and
+  `load` statically require `DenQueue` in the Effect context (`R.WakeService<W>`) whenever `W` is non-empty, and
+  require no `DenQueue` when `W` is `readonly []`: forgetting `DenQueue` on a waking write is a compile-time error,
+  never silent degradation to the cron census. A deployment that runs flows provides its queue's `DenQueue` layer
+  (`R.denQueue.layer`, `R.denCloudflareQueue.layer`) to the runtime its writes run in and via `denWake: { tag: "Queue", layer }`
+  to `gEdge.mount`; no application lists which write wakes which flow or rings one after a write.
 - **Commit-unknown.** A write's pipeline holds its COMMIT, so once it is handed to pg an ERROR on any message proves
   a rollback, while a lost connection, silence past the grace, or a FATAL or PANIC answering the COMMIT itself (the
   server ended the session, perhaps after the commit was durable) is `CommitUnknown`. A FATAL answering an earlier
@@ -379,8 +382,8 @@ import * as R from "@bjornpagen/grizzle/run"
 R.principal(role, claims): Principal<Name>
 R.read(program, input, who): Effect<O, ReadError, R.QueryDb | R.Deadline>
 R.page(program, { input, size, from }, who): Effect<PageOf<Row>, ReadError, R.QueryDb | R.Deadline>
-R.write(program, input, who): Effect<O, WriteError<K>, R.QueryDb | R.Deadline>
-R.load(program, params, documents, who): Effect<LoadOutcome<K, A>, WriteError<K>, R.CopyDb | R.Deadline>
+R.write(program, input, who): Effect<O, WriteError<K>, R.QueryDb | R.Deadline | R.WakeService<W>>
+R.load(program, params, documents, who): Effect<LoadOutcome<K, A>, WriteError<K>, R.CopyDb | R.Deadline | R.WakeService<W>>
 R.watch(program, input, who, perRead): Stream<LiveEvent<Row>, ReadError, R.QueryDb | R.LiveDb>
 R.probeCache: Effect<void, Unavailable, R.QueryDb | R.Deadline>   // the Hyperdrive cache probe, for a deploy gate
 R.Deadline.within(duration)(effect)          // every call runs under a deadline

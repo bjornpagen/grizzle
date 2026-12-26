@@ -444,24 +444,425 @@ checkWakes pg = do
             , ("installer", JString "managedAdministrator")
             , ("planAdvice", JString "off") ] ])
     , ("kind", JString "generate") ]))
-  js <- case ans of
+  modPair <- case ans of
     AnswerGenerated out => case lookupMap (pp "jobs.schema.ts") out.modules of
-      Found m => Right m.js
+      Found m => Right m
       Missing => Left "wakes: generate answered no jobs.schema.ts"
     AnswerIce ice => Left ("wakes: unexpected ICE: " ++ renderDoc (iceDoc ice))
     AnswerRefused rs => Left ("wakes: unexpected refusals: " ++ show (map refusalKey (neToList rs)))
     _ => Left "wakes: unexpected answer"
-  traverse_ (holds js)
+  traverse_ (holdsJs modPair.js)
     [ ("SweepsRequestSweep", "wakes: [\"Sweeps\"] });")
     , ("SweepsAdmitRoots", "wakes: [] });")
     , ("SweepsClaimAttempt", "wakes: [] });")
     , ("addNote", "wakes: [] });") ]
+  traverse_ (holdsDts modPair.dts)
+    [ ("SweepsRequestSweep", ", readonly [\"Sweeps\"]>;")
+    , ("SweepsAdmitRoots", ", readonly []>;")
+    , ("SweepsClaimAttempt", ", readonly []>;")
+    , ("addNote", ", readonly []>;") ]
   where
-    holds : String -> (String, String) -> Either String ()
-    holds js (program, wakes) = case filter (isPrefixOf ("export const " ++ program ++ " = ")) (lines js) of
+    holdsJs : String -> (String, String) -> Either String ()
+    holdsJs js (program, wakes) = case filter (isPrefixOf ("export const " ++ program ++ " = ")) (lines js) of
       [line] => if isSuffixOf wakes line then Right ()
                 else Left ("wakes: " ++ program ++ " does not end `" ++ wakes ++ "`")
       found => Left ("wakes: " ++ show (length found) ++ " exports named " ++ program)
+    holdsDts : String -> (String, String) -> Either String ()
+    holdsDts dts (program, wakesTy) = case filter (isPrefixOf ("export declare const " ++ program ++ ": ")) (lines dts) of
+      [line] => if isSuffixOf wakesTy line then Right ()
+                else Left ("wakes dts: " ++ program ++ " does not end `" ++ wakesTy ++ "`: " ++ line)
+      found => Left ("wakes dts: " ++ show (length found) ++ " decls named " ++ program)
+
+-- Case 6: exact read polarity (positive, negative, opaque) and write moves (insert, delete, update, put), plus
+-- endpoint query typing (`E.WakingQuery` vs `E.Query`).
+-- Task `Work` awaits `GateClear = Gate ▷ Blocker` (so `Gate` is read positively through double negation and `Blocker`
+-- negatively) and `VoteCount = count(Vote)` (opaque via aggregation), and uses pause handle `hold` (`Paused` read
+-- negatively by Due/Claim).
+denPolarityDesc : SemanticDesc
+denPolarityDesc =
+  let itemsLock = MkLockGroup (nm "Items") (MkNonEmpty (MkAttribute (nm "id") sha256) []) FirstInsertAny LockingKeyed RetentionKept
+      gateRel = MkRelation (nm "Gate")
+                  (DefinitionBase (MkNonEmpty (nm "id") []) (WriteMutable (nm "Items"))
+                    (MkNonEmpty (MkBaseAttribute (nm "id") sha256 WritingCaller)
+                      [MkBaseAttribute (nm "note") sha256 WritingCaller]))
+      blockerRel = MkRelation (nm "Blocker")
+                     (DefinitionBase (MkNonEmpty (nm "id") []) (WriteMutable (nm "Items"))
+                       (MkNonEmpty (MkBaseAttribute (nm "id") sha256 WritingCaller)
+                         [MkBaseAttribute (nm "reason") sha256 WritingCaller]))
+      voteRel = MkRelation (nm "Vote")
+                  (DefinitionBase (MkNonEmpty (nm "id") [nm "voter"]) (WriteMutable (nm "Items"))
+                    (MkNonEmpty (MkBaseAttribute (nm "id") sha256 WritingCaller)
+                      [MkBaseAttribute (nm "voter") sha256 WritingCaller]))
+      gateClearRel = MkRelation (nm "GateClear")
+                       (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty (nm "id") []))
+                         (MkNonEmpty (MkAttribute (nm "id") sha256) [])
+                         (RelRules (MkNonEmpty
+                           (MkRule [MkAtom (SourceRelation (nm "Gate")) []]
+                             [ExprAntijoin (SourceRelation (nm "Blocker")) [MkBinding (nm "id") (ExprAttribute (safeNat 0) (nm "id"))]]
+                             (MkNonEmpty (MkProjected (nm "id") (HeadTerm (ExprAttribute (safeNat 0) (nm "id")))) []))
+                           []))
+                         [])
+      voteCountRel = MkRelation (nm "VoteCount")
+                       (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty (nm "id") []))
+                         (MkNonEmpty (MkAttribute (nm "id") sha256) [MkAttribute (nm "n") (TypeScalar ScalarNatural)])
+                         (RelRules (MkNonEmpty
+                           (MkRule [MkAtom (SourceRelation (nm "Vote")) []]
+                             []
+                             (MkNonEmpty (MkProjected (nm "id") (HeadTerm (ExprAttribute (safeNat 0) (nm "id"))))
+                               [MkProjected (nm "n") HeadCountNatural]))
+                           []))
+                         [])
+      intLit : String -> ExprDesc
+      intLit s = case checkBool (isIntegerText s) of
+        IsTrue p => ExprLiteral (ValueInteger (MkIntegerText s p))
+        IsFalse _ => ExprLiteral (ValueBoolean False)
+      voteExactOneRel = MkRelation (nm "VoteExactOne")
+                          (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty (nm "id") []))
+                            (MkNonEmpty (MkAttribute (nm "id") sha256) [])
+                            (RelRules (MkNonEmpty
+                              (MkRule [ MkAtom (SourceRelation (nm "Gate")) []
+                                      , MkAtom (SourceRelation (nm "VoteCount"))
+                                          [MkBinding (nm "id") (ExprLiteral (ValueTyped sha256 "\\x0000000000000000000000000000000000000000000000000000000000000001"))] ]
+                                [ExprCompare CompareEq (ExprAttribute (safeNat 1) (nm "n")) (intLit "1")]
+                                (MkNonEmpty (MkProjected (nm "id") (HeadTerm (ExprAttribute (safeNat 0) (nm "id")))) []))
+                              []))
+                            [])
+      prog : Name -> ChangeOp -> Name -> NonEmpty AttributeDesc -> UpdateProgramDesc
+      prog pName op rel cols =
+        oneStratumProgram pName ModeCall [MkParam (nm "rows") (ParamRelation cols)]
+          (MkNonEmpty (oneBranch op rel (TuplesParam (nm "rows")) []) []) [] [] []
+      idCol = MkNonEmpty (MkAttribute (nm "id") sha256) []
+      gateCols = MkNonEmpty (MkAttribute (nm "id") sha256) [MkAttribute (nm "note") sha256]
+      blockerCols = MkNonEmpty (MkAttribute (nm "id") sha256) [MkAttribute (nm "reason") sha256]
+      voteCols = MkNonEmpty (MkAttribute (nm "id") sha256) [MkAttribute (nm "voter") sha256]
+      progs =
+        [ prog (nm "addGate") ChangeInsert (nm "Gate") gateCols
+        , prog (nm "delGate") ChangeDelete (nm "Gate") idCol
+        , prog (nm "updGate") ChangeUpdate (nm "Gate") gateCols
+        , prog (nm "putGate") ChangePut (nm "Gate") gateCols
+        , prog (nm "addBlocker") ChangeInsert (nm "Blocker") blockerCols
+        , prog (nm "delBlocker") ChangeDelete (nm "Blocker") idCol
+        , prog (nm "updBlocker") ChangeUpdate (nm "Blocker") blockerCols
+        , prog (nm "putBlocker") ChangePut (nm "Blocker") blockerCols
+        , prog (nm "addVote") ChangeInsert (nm "Vote") voteCols
+        , prog (nm "delVote") ChangeDelete (nm "Vote") voteCols ]
+      workInput = MkPayload [PayloadFlat (nm "id") (FlowTypeOf sha256)]
+      workTask = MkTask (nm "Work") workInput (MkPayload []) ErrorNever []
+                   [ MkKeyedRow (nm "GateClear") (MkNonEmpty (MkBinding (nm "id") (ExprInput (nm "id"))) [])
+                   , MkKeyedRow (nm "VoteExactOne") (MkNonEmpty (MkBinding (nm "id") (ExprInput (nm "id"))) []) ]
+                   [] [nm "Hold"] AgainUntilSettled AgainUntilSettled DueSpawned CommitNothing
+      root = MkRoot (nm "Begin") TriggerCommanded RootGiven workInput
+               [SpawnOne (nm "Work") [MkArgument (nm "id") (ExprInput (nm "id"))]]
+               emptyFinish Shared WindowAlways PreconditionNone
+      flow = MkFlow (nm "Works") (nm "app") [workTask] [] [root] [] [] [nm "Hold"]
+      allPols = \p => map (\r => MkPolicy p r PolicyAll) [nm "Gate", nm "Blocker", nm "Vote"]
+      allProgNames = map (.name) progs
+      wakingEp = EndpointHttp (nm "wakingEp") (nm "wakingLogin") (nm "waker")
+                   (MkNonEmpty (MkRoute MethodPost (MkNonEmpty (PathLiteral (nm "gate")) []) (nm "addGate")) [])
+      quietEp = EndpointHttp (nm "quietEp") (nm "quietLogin") (nm "quieter")
+                  (MkNonEmpty (MkRoute MethodPost (MkNonEmpty (PathLiteral (nm "ungate")) []) (nm "delGate")) [])
+  in oneLayer (MkSchema
+       (nm "Polar") noNames [] [] [] [gateRel, blockerRel, voteRel, gateClearRel, voteCountRel, voteExactOneRel] [] [itemsLock] [] []
+       (allPols (nm "app") ++ [MkPolicy (nm "waker") (nm "Gate") PolicyAll, MkPolicy (nm "quieter") (nm "Gate") PolicyAll])
+       [] [] progs
+       [ MkPrincipal (nm "app") [] [] allProgNames [] [] [nm "Begin"] [] []
+       , MkPrincipal (nm "waker") [] [] [nm "addGate"] [] [] [] [] []
+       , MkPrincipal (nm "quieter") [] [] [nm "delGate"] [] [] [] [] [] ]
+       [ MkLoginRole (nm "worker") (MkNonEmpty (nm "app") []) pos10 pos1000
+       , MkLoginRole (nm "wakingLogin") (MkNonEmpty (nm "waker") []) pos10 pos1000
+       , MkLoginRole (nm "quietLogin") (MkNonEmpty (nm "quieter") []) pos10 pos1000 ]
+       [] [] [wakingEp, quietEp] [flow] [])
+
+denPolarityEmit : EmitMap
+denPolarityEmit =
+  let mo = pp "polar.schema.ts"
+      up : Name -> Export
+      up n = MkExport DeclUpdateProgram Refl n mo n in
+  MkEmitMap
+    [ MkExport DeclFlow Refl (nm "Works") mo (nm "Works")
+    , up (nm "addGate"), up (nm "delGate"), up (nm "updGate"), up (nm "putGate")
+    , up (nm "addBlocker"), up (nm "delBlocker"), up (nm "updBlocker"), up (nm "putBlocker")
+    , up (nm "addVote"), up (nm "delVote")
+    , MkExport DeclLoginRole Refl (nm "worker") mo (nm "worker")
+    , MkExport DeclLoginRole Refl (nm "wakingLogin") mo (nm "wakingLogin")
+    , MkExport DeclLoginRole Refl (nm "quietLogin") mo (nm "quietLogin") ]
+
+checkWakesPolarity : (0 pg : Pg19Assumed) -> Either String ()
+checkWakesPolarity pg = do
+  ans <- runReq pg (envelopeOf (JObject
+    [ ("installations", JArray
+        [ JObject
+            [ ("history", JObject [("kind", JString "fresh")])
+            , ("input", encodeInputJson (unspanned denPolarityDesc denPolarityEmit))
+            , ("installer", JString "managedAdministrator")
+            , ("planAdvice", JString "off") ] ])
+    , ("kind", JString "generate") ]))
+  modPair <- case ans of
+    AnswerGenerated out => case lookupMap (pp "polar.schema.ts") out.modules of
+      Found m => Right m
+      Missing => Left "polarity: generate answered no polar.schema.ts"
+    AnswerIce ice => Left ("polarity: unexpected ICE: " ++ renderDoc (iceDoc ice))
+    AnswerRefused rs => Left ("polarity: unexpected refusals: " ++ show (map refusalKey (neToList rs)))
+    _ => Left "polarity: unexpected answer"
+  traverse_ (holdsJs modPair.js)
+    [ ("addGate", "wakes: [\"Works\"] });")
+    , ("delGate", "wakes: [] });")
+    , ("updGate", "wakes: [\"Works\"] });")
+    , ("putGate", "wakes: [\"Works\"] });")
+    , ("addBlocker", "wakes: [] });")
+    , ("delBlocker", "wakes: [\"Works\"] });")
+    , ("updBlocker", "wakes: [\"Works\"] });")
+    , ("putBlocker", "wakes: [\"Works\"] });")
+    , ("addVote", "wakes: [\"Works\"] });")
+    , ("delVote", "wakes: [\"Works\"] });")
+    , ("WorksPause", "wakes: [] });")
+    , ("WorksResume", "wakes: [\"Works\"] });") ]
+  traverse_ (holdsDts modPair.dts)
+    [ ("addGate", ", readonly [\"Works\"]>;")
+    , ("delGate", ", readonly []>;")
+    , ("addBlocker", ", readonly []>;")
+    , ("delBlocker", ", readonly [\"Works\"]>;")
+    , ("addVote", ", readonly [\"Works\"]>;")
+    , ("delVote", ", readonly [\"Works\"]>;")
+    , ("wakingLoginEndpoints", "E.Endpoints<\"l__Polar__wakingLogin\", E.WakingQuery<\"l__Polar__wakingLogin\">, false>;")
+    , ("quietLoginEndpoints", "E.Endpoints<\"l__Polar__quietLogin\", E.Query<\"l__Polar__quietLogin\">, false>;") ]
+  where
+    holdsJs : String -> (String, String) -> Either String ()
+    holdsJs js (program, wakes) = case filter (isPrefixOf ("export const " ++ program ++ " = ")) (lines js) of
+      [line] => if isSuffixOf wakes line then Right ()
+                else Left ("polarity js: " ++ program ++ " does not end `" ++ wakes ++ "`: " ++ line)
+      found => Left ("polarity js: " ++ show (length found) ++ " exports named " ++ program)
+    holdsDts : String -> (String, String) -> Either String ()
+    holdsDts dts (sym, want) = case filter (isPrefixOf ("export declare const " ++ sym ++ ": ")) (lines dts) of
+      [line] => if isSuffixOf want line then Right ()
+                else Left ("polarity dts: " ++ sym ++ " does not end `" ++ want ++ "`: " ++ line)
+      found => Left ("polarity dts: " ++ show (length found) ++ " decls named " ++ sym)
+
+-- Case 7: cross-flow wakes & no self-ring / housekeeping loops.
+-- `FlowA`'s task `StepA` commits through `writeHandOff` inserting into `HandOff` (awaited positively by `FlowB`'s
+-- `StepB`), and `FlowB`'s commanded root `StartB` has `PreconditionIdle [FlowA]` (reading `FlowAOpen` negatively,
+-- deleted by `FlowA`'s root finish `FlowACommitStartAFinish`).
+-- Expected:
+-- - `FlowACommitStepA` wakes `["FlowB"]` (not `"FlowA"`) and `FlowA$Manifest` carries `readonly ["FlowB"]` on `StepA`'s `DenEnd`.
+-- - `FlowACommitStartAFinish` wakes `["FlowB"]` (not `"FlowA"`) via negative `FlowAOpen` deletion.
+-- - `FlowA`'s housekeeping (`FlowAAdmitRoots`, `FlowAFinishGroups`) and self-drain (`FlowAClaimAttempt`,
+--   `FlowASpendAttempt`, `FlowARequeueAttempt`, `FlowALapseAttempt`) wake `[]`.
+-- - `FlowB`'s housekeeping, self-drain, and `FlowBCommitStepB` wake `[]`.
+-- - `writeHandOff` (app program) wakes `["FlowB"]`; `askBoth` (inserts `StartA` request + `HandOff`) wakes `["FlowA", "FlowB"]`.
+denCrossFlowDesc : SemanticDesc
+denCrossFlowDesc =
+  let handOffRel = MkRelation (nm "HandOff")
+                     (DefinitionBase (MkNonEmpty (nm "id") []) (WriteInsertOnly ClockOwnRows)
+                       (MkNonEmpty (MkBaseAttribute (nm "id") sha256 WritingCaller) []))
+      idCols = MkNonEmpty (MkAttribute (nm "id") sha256) []
+      writeHandOff = oneStratumProgram (nm "writeHandOff") ModeCall
+                       [MkParam (nm "rows") (ParamRelation idCols)]
+                       (MkNonEmpty (oneBranch ChangeInsert (nm "HandOff") (TuplesParam (nm "rows")) []) [])
+                       [] [] []
+      askBoth = oneStratumProgram (nm "askBoth") ModeCall
+                  [ MkParam (nm "reqA") (ParamRelation (MkNonEmpty (MkAttribute (nm "key") (TypeText [] BytesUnbounded)) [MkAttribute (nm "id") sha256]))
+                  , MkParam (nm "hand") (ParamRelation idCols) ]
+                  (MkNonEmpty
+                    (MkChange ChangeInsert (TargetRequest (nm "StartA")) (MkNonEmpty (MkBranchDesc (TuplesParam (nm "reqA")) []) []))
+                    [oneBranch ChangeInsert (nm "HandOff") (TuplesParam (nm "hand")) []])
+                  [] [] []
+      idPayload = MkPayload [PayloadFlat (nm "id") (FlowTypeOf sha256)]
+      stepA = MkTask (nm "StepA") idPayload (MkPayload [])
+                ErrorNever [] [] [] [] AgainUntilSettled AgainUntilSettled DueSpawned (CommitThrough (nm "writeHandOff") [] [])
+      startA = MkRoot (nm "StartA") TriggerCommanded RootGiven idPayload
+                 [SpawnOne (nm "StepA") [MkArgument (nm "id") (ExprInput (nm "id"))]]
+                 emptyFinish Shared WindowAlways PreconditionNone
+      flowA = MkFlow (nm "FlowA") (nm "app") [stepA] [] [startA] [] [] []
+      stepB = MkTask (nm "StepB") idPayload (MkPayload []) ErrorNever []
+                [MkKeyedRow (nm "HandOff") (MkNonEmpty (MkBinding (nm "id") (ExprInput (nm "id"))) [])]
+                [] [] AgainUntilSettled AgainUntilSettled DueSpawned CommitNothing
+      startB = MkRoot (nm "StartB") TriggerCommanded RootGiven idPayload
+                 [SpawnOne (nm "StepB") [MkArgument (nm "id") (ExprInput (nm "id"))]]
+                 emptyFinish Shared WindowAlways (PreconditionIdle (MkNonEmpty (nm "FlowA") []))
+      flowB = MkFlow (nm "FlowB") (nm "app") [stepB] [] [startB] [] [] []
+  in oneLayer (MkSchema
+       (nm "Cross") noNames [] [] [] [handOffRel] [] [] [] [] [MkPolicy (nm "app") (nm "HandOff") PolicyAll]
+       [] [] [writeHandOff, askBoth]
+       [MkPrincipal (nm "app") [] [] [nm "writeHandOff", nm "askBoth"] [] [] [nm "StartA", nm "StartB"] [] []]
+       [MkLoginRole (nm "worker") (MkNonEmpty (nm "app") []) pos10 pos1000]
+       [] [] [] [flowA, flowB] [])
+
+denCrossFlowEmit : EmitMap
+denCrossFlowEmit =
+  let mo = pp "cross.schema.ts" in
+  MkEmitMap
+    [ MkExport DeclFlow Refl (nm "FlowA") mo (nm "FlowA")
+    , MkExport DeclFlow Refl (nm "FlowB") mo (nm "FlowB")
+    , MkExport DeclUpdateProgram Refl (nm "writeHandOff") mo (nm "writeHandOff")
+    , MkExport DeclUpdateProgram Refl (nm "askBoth") mo (nm "askBoth")
+    , MkExport DeclLoginRole Refl (nm "worker") mo (nm "worker") ]
+
+checkWakesCrossFlow : (0 pg : Pg19Assumed) -> Either String ()
+checkWakesCrossFlow pg = do
+  ans <- runReq pg (envelopeOf (JObject
+    [ ("installations", JArray
+        [ JObject
+            [ ("history", JObject [("kind", JString "fresh")])
+            , ("input", encodeInputJson (unspanned denCrossFlowDesc denCrossFlowEmit))
+            , ("installer", JString "managedAdministrator")
+            , ("planAdvice", JString "off") ] ])
+    , ("kind", JString "generate") ]))
+  modPair <- case ans of
+    AnswerGenerated out => case lookupMap (pp "cross.schema.ts") out.modules of
+      Found m => Right m
+      Missing => Left "cross-flow: generate answered no cross.schema.ts"
+    AnswerIce ice => Left ("cross-flow: unexpected ICE: " ++ renderDoc (iceDoc ice))
+    AnswerRefused rs => Left ("cross-flow: unexpected refusals: " ++ show (map refusalKey (neToList rs)))
+    _ => Left "cross-flow: unexpected answer"
+  traverse_ (holdsJs modPair.js)
+    [ ("FlowACommitStepA", "wakes: [\"FlowB\"] });")
+    , ("FlowACommitStartAFinish", "wakes: [\"FlowB\"] });")
+    , ("FlowAAdmitRoots", "wakes: [] });")
+    , ("FlowAFinishGroups", "wakes: [] });")
+    , ("FlowAClaimAttempt", "wakes: [] });")
+    , ("FlowASpendAttempt", "wakes: [] });")
+    , ("FlowARequeueAttempt", "wakes: [] });")
+    , ("FlowALapseAttempt", "wakes: [] });")
+    , ("FlowBAdmitRoots", "wakes: [] });")
+    , ("FlowBFinishGroups", "wakes: [] });")
+    , ("FlowBClaimAttempt", "wakes: [] });")
+    , ("FlowBCommitStepB", "wakes: [] });")
+    , ("writeHandOff", "wakes: [\"FlowB\"] });")
+    , ("askBoth", "wakes: [\"FlowA\", \"FlowB\"] });") ]
+  if isInfixOf "R.DenEnd<FlowAStepA$Done, \"l__Cross__worker\", \"app\", readonly [\"FlowB\"]>" modPair.dts
+    then Right ()
+    else Left "cross-flow dts: FlowAStepA$Done DenEnd missing readonly [\"FlowB\"]"
+  if isInfixOf "R.DenEnd<FlowAStartAFinish$Done, \"l__Cross__worker\", \"app\", readonly [\"FlowB\"]>" modPair.dts
+    then Right ()
+    else Left "cross-flow dts: FlowAStartAFinish$Done DenEnd missing readonly [\"FlowB\"]"
+  if isInfixOf "R.DenEnd<FlowBStepB$Done, \"l__Cross__worker\", \"app\", readonly []>" modPair.dts
+    then Right ()
+    else Left "cross-flow dts: FlowBStepB$Done DenEnd missing readonly []"
+  where
+    holdsJs : String -> (String, String) -> Either String ()
+    holdsJs js (program, wakes) = case filter (isPrefixOf ("export const " ++ program ++ " = ")) (lines js) of
+      [line] => if isSuffixOf wakes line then Right ()
+                else Left ("cross-flow js: " ++ program ++ " does not end `" ++ wakes ++ "`: " ++ line)
+      found => Left ("cross-flow js: " ++ show (length found) ++ " exports named " ++ program)
+
+-- Case 8: a flow whose Due reads a STORED derived relation is woken by the application writes that feed it, through
+-- every stored relation between them, by each one's polarity. `Open = Gate ▷ Blocker` and `Ready = Open ▷ Veto` are
+-- each read ordered by a query (`firstOpen`, `firstReady`), so the storage plan stores both and every reader reads them
+-- as their tables; task `Work` awaits its row of `Ready`. A row arrives in `Ready` where a `Gate` is added (through
+-- `Open`), a `Blocker` is deleted (through `Open`'s antijoin) or a `Veto` is deleted (`Ready`'s own antijoin): each of
+-- those writes wakes `Works`; a deleted `Gate`, an added `Blocker` and an added `Veto` only take rows from it.
+denStoredDesc : SemanticDesc
+denStoredDesc =
+  let itemsLock = MkLockGroup (nm "Items") (MkNonEmpty (MkAttribute (nm "id") sha256) []) FirstInsertAny LockingKeyed RetentionKept
+      base : Name -> Name -> RelationDesc
+      base rel other = MkRelation rel
+                         (DefinitionBase (MkNonEmpty (nm "id") []) (WriteMutable (nm "Items"))
+                           (MkNonEmpty (MkBaseAttribute (nm "id") sha256 WritingCaller)
+                             [MkBaseAttribute other sha256 WritingCaller]))
+      without : Name -> Name -> Name -> RelationDesc
+      without rel from test = MkRelation rel
+                                (DefinitionDerived (DerivedKeyDeclared (MkNonEmpty (nm "id") []))
+                                  (MkNonEmpty (MkAttribute (nm "id") sha256) [])
+                                  (RelRules (MkNonEmpty
+                                    (MkRule [MkAtom (SourceRelation from) []]
+                                      [ExprAntijoin (SourceRelation test) [MkBinding (nm "id") (ExprAttribute (safeNat 0) (nm "id"))]]
+                                      (MkNonEmpty (MkProjected (nm "id") (HeadTerm (ExprAttribute (safeNat 0) (nm "id")))) []))
+                                    []))
+                                  [])
+      first : Name -> Name -> QueryDesc
+      first qName rel =
+        MkQuery qName Many []
+          (RelTake
+            (RelOrder
+              (RelRules (MkNonEmpty
+                (MkRule [MkAtom (SourceRelation rel) []] []
+                  (MkNonEmpty (MkProjected (nm "id") (HeadTerm (ExprAttribute (safeNat 0) (nm "id")))) []))
+                []))
+              (MkNonEmpty (MkOrdering (nm "id") Ascending) []))
+            (CountLiteral (MkSafeInt 1 Refl)))
+          [] [] PremiseNone
+      prog : Name -> ChangeOp -> Name -> NonEmpty AttributeDesc -> UpdateProgramDesc
+      prog pName op rel cols =
+        oneStratumProgram pName ModeCall [MkParam (nm "rows") (ParamRelation cols)]
+          (MkNonEmpty (oneBranch op rel (TuplesParam (nm "rows")) []) []) [] [] []
+      idCol = MkNonEmpty (MkAttribute (nm "id") sha256) []
+      cols : Name -> NonEmpty AttributeDesc
+      cols other = MkNonEmpty (MkAttribute (nm "id") sha256) [MkAttribute other sha256]
+      progs =
+        [ prog (nm "addGate") ChangeInsert (nm "Gate") (cols (nm "note"))
+        , prog (nm "delGate") ChangeDelete (nm "Gate") idCol
+        , prog (nm "addBlocker") ChangeInsert (nm "Blocker") (cols (nm "reason"))
+        , prog (nm "delBlocker") ChangeDelete (nm "Blocker") idCol
+        , prog (nm "addVeto") ChangeInsert (nm "Veto") (cols (nm "reason"))
+        , prog (nm "delVeto") ChangeDelete (nm "Veto") idCol ]
+      workInput = MkPayload [PayloadFlat (nm "id") (FlowTypeOf sha256)]
+      workTask = MkTask (nm "Work") workInput (MkPayload []) ErrorNever []
+                   [MkKeyedRow (nm "Ready") (MkNonEmpty (MkBinding (nm "id") (ExprInput (nm "id"))) [])]
+                   [] [] AgainUntilSettled AgainUntilSettled DueSpawned CommitNothing
+      root = MkRoot (nm "Begin") TriggerCommanded RootGiven workInput
+               [SpawnOne (nm "Work") [MkArgument (nm "id") (ExprInput (nm "id"))]]
+               emptyFinish Shared WindowAlways PreconditionNone
+      flow = MkFlow (nm "Works") (nm "app") [workTask] [] [root] [] [] []
+  in oneLayer (MkSchema
+       (nm "Stored") noNames [] [] []
+       [ base (nm "Gate") (nm "note"), base (nm "Blocker") (nm "reason"), base (nm "Veto") (nm "reason")
+       , without (nm "Open") (nm "Gate") (nm "Blocker"), without (nm "Ready") (nm "Open") (nm "Veto") ]
+       [] [itemsLock] [] []
+       (map (\r => MkPolicy (nm "app") r PolicyAll) [nm "Gate", nm "Blocker", nm "Veto"])
+       [first (nm "firstOpen") (nm "Open"), first (nm "firstReady") (nm "Ready")] [] progs
+       [MkPrincipal (nm "app") [] [nm "firstOpen", nm "firstReady"] (map (.name) progs) [] [] [nm "Begin"] [] []]
+       [MkLoginRole (nm "worker") (MkNonEmpty (nm "app") []) pos10 pos1000]
+       [] [] [] [flow] [])
+
+denStoredEmit : EmitMap
+denStoredEmit =
+  let mo = pp "stored.schema.ts"
+      up : Name -> Export
+      up n = MkExport DeclUpdateProgram Refl n mo n in
+  MkEmitMap
+    [ MkExport DeclFlow Refl (nm "Works") mo (nm "Works")
+    , up (nm "addGate"), up (nm "delGate"), up (nm "addBlocker"), up (nm "delBlocker"), up (nm "addVeto"), up (nm "delVeto")
+    , MkExport DeclQuery Refl (nm "firstOpen") mo (nm "firstOpen")
+    , MkExport DeclQuery Refl (nm "firstReady") mo (nm "firstReady")
+    , MkExport DeclLoginRole Refl (nm "worker") mo (nm "worker") ]
+
+checkWakesThroughStored : (0 pg : Pg19Assumed) -> Either String ()
+checkWakesThroughStored pg = do
+  ans <- runReq pg (envelopeOf (JObject
+    [ ("installations", JArray
+        [ JObject
+            [ ("history", JObject [("kind", JString "fresh")])
+            , ("input", encodeInputJson (unspanned denStoredDesc denStoredEmit))
+            , ("installer", JString "managedAdministrator")
+            , ("planAdvice", JString "off") ] ])
+    , ("kind", JString "generate") ]))
+  modPair <- case ans of
+    AnswerGenerated out => case lookupMap (pp "stored.schema.ts") out.modules of
+      Found m => Right m
+      Missing => Left "stored: generate answered no stored.schema.ts"
+    AnswerIce ice => Left ("stored: unexpected ICE: " ++ renderDoc (iceDoc ice))
+    AnswerRefused rs => Left ("stored: unexpected refusals: " ++ show (map refusalKey (neToList rs)))
+    _ => Left "stored: unexpected answer"
+  traverse_ (readsTable modPair.js) [("firstOpen", "Open"), ("firstReady", "Ready")]
+  traverse_ (holdsJs modPair.js)
+    [ ("addGate", "wakes: [\"Works\"] });")
+    , ("delGate", "wakes: [] });")
+    , ("addBlocker", "wakes: [] });")
+    , ("delBlocker", "wakes: [\"Works\"] });")
+    , ("addVeto", "wakes: [] });")
+    , ("delVeto", "wakes: [\"Works\"] });") ]
+  where
+    -- the relation is stored: its ordered reader reads its table, never its definition's sources
+    readsTable : String -> (String, String) -> Either String ()
+    readsTable js (query, rel) = case filter (isPrefixOf ("export const " ++ query ++ " = ")) (lines js) of
+      [line] => if isInfixOf ("FROM \\\"Stored\\\".\\\"" ++ rel ++ "\\\" AS") line then Right ()
+                else Left ("stored: " ++ rel ++ " is not stored, so the case proves nothing: " ++ line)
+      found => Left ("stored js: " ++ show (length found) ++ " exports named " ++ query)
+    holdsJs : String -> (String, String) -> Either String ()
+    holdsJs js (program, wakes) = case filter (isPrefixOf ("export const " ++ program ++ " = ")) (lines js) of
+      [line] => if isSuffixOf wakes line then Right ()
+                else Left ("stored js: " ++ program ++ " does not end `" ++ wakes ++ "`: " ++ line)
+      found => Left ("stored js: " ++ show (length found) ++ " exports named " ++ program)
 
 runAll : (0 pg : Pg19Assumed) -> List String
 runAll pg = concatMap one
@@ -469,7 +870,10 @@ runAll pg = concatMap one
   , checkRefusedAtFlow pg "denUpdateRefusal" "GZ0703" denUpdateRefusalDesc
   , checkClean pg denCleanDesc
   , checkExpandContractAdjacent pg
-  , checkWakes pg ]
+  , checkWakes pg
+  , checkWakesPolarity pg
+  , checkWakesCrossFlow pg
+  , checkWakesThroughStored pg ]
   where
     one : Either String () -> List String
     one (Right ()) = []
@@ -479,7 +883,7 @@ main : IO ()
 main = do
   pg <- assumePg19
   case runAll pg of
-    [] => putStrLn "grizzle-compile-den-test: 5/5 cases passed"
+    [] => putStrLn "grizzle-compile-den-test: 8/8 cases passed"
     errs => do
       traverse_ (\e => putStrLn ("FAIL: " ++ e)) errs
       exitWith (ExitFailure 1)
