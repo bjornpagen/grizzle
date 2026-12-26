@@ -20,9 +20,12 @@ export default mount({
     jwtKey: (env: Env) => env.CLERK_JWT_KEY,
     authorizedParties: ["https://app.example.com"],
     tokenLifetimeSeconds: 60,
-    apiUrl: "https://api.clerk.com",
-    secretKey: (env: Env) => env.CLERK_SECRET_KEY,
-    organizations: [],
+    backend: {
+      tag: "Api",
+      apiUrl: "https://api.clerk.com",
+      secretKey: (env: Env) => env.CLERK_SECRET_KEY,
+      organizations: [],
+    },
   },
   mcp: {
     tag: "Served",
@@ -42,8 +45,8 @@ export default mount({
 ```
 
 `modules` is one generated module's `<login>Endpoints` export per login the host serves (a Worker serves one).
-`jwtKey`, `secretKey`, the pooler's members and `deployment` read the Worker's bindings off its `env` per request,
-typed against its `Env`. `tokenLifetimeSeconds` is the instance's "Token lifetime" setting (60 by default);
+`jwtKey`, the backend's `secretKey`, the pooler's members and `deployment` read the Worker's bindings off its `env`
+per request, typed against its `Env`. `tokenLifetimeSeconds` is the instance's "Token lifetime" setting (60 by default);
 `deployment` is the version metadata binding's id, which the runtime's binding lease stores. Every call runs within
 the login's SLA (`R.Deadline`), its database service `R.CloudflareDb`: the isolate's part made on its first request,
 the request's part (a `pg.Client` over the Worker's pooler, released with the request, background work by
@@ -74,7 +77,7 @@ with no MCP endpoint therefore states `Unserved` and nothing else, never an empt
 `wrangler secret put CLERK_JWT_KEY` holds the instance's PEM public key (Clerk Dashboard, API keys, "JWKS Public
 Key"); while Clerk rotates, put both keys' PEM blocks in it, one after the other. `wrangler secret put
 CLERK_SECRET_KEY` holds the instance's secret key, by which an MCP endpoint's grants are verified and callers
-attested.
+attested; a deployment whose `clerk.backend` is `None` ("Clerk", below) holds none.
 
 ### Hosts
 
@@ -206,6 +209,29 @@ Every one of these failing is 401; a verified session whose claims the role refu
 
 The verified payload goes to the endpoint's role's `claims` decoder (docs/generated-module.md 4); a payload it refuses
 is not the role's session (403).
+
+`clerk.backend` states whether the deployment reaches the instance's Backend API, one of two:
+
+| `backend` | Carries | The deployment |
+|---|---|---|
+| `{ tag: "None" }` | nothing: no secret key, no Organization | verifies session tokens alone, and makes no call to Clerk. Every caller's attestation states no membership. It verifies no grant: its `mcp` is `Unserved`, and its `callerPrincipal` admits `{ kind: "sessions" }` alone |
+| `{ tag: "Api", apiUrl, secretKey, organizations }` | the Backend API's origin (`https://api.clerk.com`), the Worker's secret holding the instance's secret key, and the Organizations whose memberships every caller's attestation states (none, and no caller is attested any) | also verifies an MCP endpoint's grants, and attests the memberships of a caller whose role reads them, by the Backend API on every such call |
+
+A grant is verified by the Backend API alone, so `Served` MCP endpoints over `None`, and `callerPrincipal` admitting
+grants over `None`, are type errors, and a mount so stated throws when the Worker's module is evaluated. A deployment
+whose callers are session tokens alone states exactly what it uses, and no placeholder for the rest:
+
+```ts
+const clerk = {
+  issuer: "https://clerk.example.com",
+  jwtKey: (env: Env) => env.CLERK_JWT_KEY,
+  authorizedParties: ["https://app.example.com"],
+  tokenLifetimeSeconds: 60,
+  backend: { tag: "None" },
+} as const
+
+const edge = mount({ modules: [webEndpoints], clerk, mcp: { tag: "Unserved" }, kind: "workers", host })
+```
 
 ## Endpoints
 

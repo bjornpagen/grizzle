@@ -46,7 +46,7 @@ import {
 	type Runs
 } from "#edge-test/qti.endpoints.ts"
 import { authorize, callerOf, type Caller, type Query } from "#edge/authorize.ts"
-import { type ClerkConfig, clerkCrypto } from "#edge/clerk.ts"
+import { type ClerkApi, type ClerkConfig, clerkCrypto } from "#edge/clerk.ts"
 import type { RequestRefused } from "#edge/errors.ts"
 import type { Endpoints } from "#edge/generated.ts"
 import { handlerOf, providing, webResponse } from "#edge/host.ts"
@@ -57,7 +57,7 @@ import { principalPayload } from "#edge/oauth/attest.ts"
 import type { McpResources, ResourceDeclaration } from "#edge/oauth/resource.ts"
 import { serveOracle } from "#edge/oracle.ts"
 import type { Hyperdrive } from "#edge/runtime.ts"
-import { clerkSessions } from "#edge/sessions.ts"
+import { type ClerkSources, clerkSessions } from "#edge/sessions.ts"
 
 /** The application's origin, its one authorized party, and its Clerk instance's Frontend API URL. */
 const appOrigin = "https://app.example"
@@ -447,8 +447,7 @@ const worker =
 					authorizedParties: [appOrigin],
 					tokenLifetimeSeconds: lifetime
 				},
-				backend: clerkApi,
-				organizations: [staffOrganization]
+				backend: { tag: "Api", ...clerkApi, organizations: [staffOrganization] }
 			}),
 			authorizedParties: [appOrigin],
 			provide: (self, slaMillis) =>
@@ -1392,20 +1391,33 @@ export const workerAnswer = (
 		return { status: response.status, headers: response.headers, text }
 	})
 
-/** The fixture's Clerk sessions, over its Backend API model, as a production mount builds them. */
-export const fixtureSessions = (secretKey: string) =>
-	Effect.map(keys, (k) =>
-		clerkSessions({
-			keys: {
-				issuer,
-				pem: envOf(k).CLERK_JWT_KEY,
-				authorizedParties: [appOrigin],
-				tokenLifetimeSeconds: farFuture
-			},
-			backend: { apiUrl: clerkApi.apiUrl, secretKey },
-			organizations: [staffOrganization]
-		})
-	)
+/** How a fixture's deployment reaches Clerk's Backend API: by a secret key (`Api`), or not at all (`None`). */
+export type FixtureBackend =
+	| { readonly tag: "Api"; readonly secretKey: string }
+	| { readonly tag: "None" }
+
+/** What a production mount's sessions read of the fixture's Clerk instance, its Backend API reached as `backend` states. */
+const fixtureSources = (pem: string, backend: FixtureBackend): ClerkSources => ({
+	keys: {
+		issuer,
+		pem,
+		authorizedParties: [appOrigin],
+		tokenLifetimeSeconds: farFuture
+	},
+	backend:
+		backend.tag === "None"
+			? backend
+			: {
+					tag: "Api",
+					apiUrl: clerkApi.apiUrl,
+					secretKey: backend.secretKey,
+					organizations: [staffOrganization]
+				}
+})
+
+/** The fixture's Clerk sessions as a production mount builds them, its Backend API model reached as `backend` states. */
+export const fixtureSessions = (backend: FixtureBackend) =>
+	Effect.map(keys, (k) => clerkSessions(fixtureSources(envOf(k).CLERK_JWT_KEY, backend)))
 
 export { clerkApi, issuer }
 
@@ -1847,9 +1859,12 @@ export const mountCaller = Effect.gen(function* () {
 			jwtKey: (e: Env) => e.CLERK_JWT_KEY,
 			authorizedParties: [appOrigin],
 			tokenLifetimeSeconds: farFuture,
-			apiUrl: clerkApi.apiUrl,
-			secretKey: () => clerkApi.secretKey,
-			organizations: []
+			backend: {
+				tag: "Api",
+				apiUrl: clerkApi.apiUrl,
+				secretKey: () => clerkApi.secretKey,
+				organizations: []
+			}
 		} as const,
 		env: envOf(k),
 		token,
@@ -2127,14 +2142,17 @@ export const originCases: ReadonlyArray<{ readonly text: string; readonly origin
  * The fixture's Clerk configuration as a deployment states it to `mount`, its Organizations none, so reading a caller
  * fetches no attestation.
  */
-const fixtureClerk: ClerkConfig<Env> = {
+const fixtureClerk: ClerkConfig<Env> & ClerkApi<Env> = {
 	issuer,
 	jwtKey: (env) => env.CLERK_JWT_KEY,
 	authorizedParties: [appOrigin],
 	tokenLifetimeSeconds: farFuture,
-	apiUrl: clerkApi.apiUrl,
-	secretKey: () => clerkApi.secretKey,
-	organizations: []
+	backend: {
+		tag: "Api",
+		apiUrl: clerkApi.apiUrl,
+		secretKey: () => clerkApi.secretKey,
+		organizations: []
+	}
 }
 
 /** What a server action admits (session tokens alone) and what a route an MCP client reaches admits (grants for qti too). */
@@ -2878,8 +2896,7 @@ export const elicitCommitRun = (c: ElicitCommitCase): Effect.Effect<ElicitCommit
 						authorizedParties: [appOrigin],
 						tokenLifetimeSeconds: farFuture
 					},
-					backend: clerkApi,
-					organizations: [staffOrganization]
+					backend: { tag: "Api", ...clerkApi, organizations: [staffOrganization] }
 				}),
 				authorizedParties: [appOrigin],
 				provide: (self, slaMillis) =>
@@ -2915,7 +2932,59 @@ export const elicitCommitRun = (c: ElicitCommitCase): Effect.Effect<ElicitCommit
  */
 const staffClerk: ClerkConfig<Env> = {
 	...fixtureClerk,
-	organizations: [staffOrganization]
+	backend: { ...fixtureClerk.backend, organizations: [staffOrganization] }
+}
+
+/**
+ * The fixture's Clerk configuration as a deployment whose callers are session tokens alone states it: no Backend API,
+ * so no secret key and no Organization.
+ */
+const sessionOnlyClerk: ClerkConfig<Env> = {
+	issuer,
+	jwtKey: (env) => env.CLERK_JWT_KEY,
+	authorizedParties: [appOrigin],
+	tokenLifetimeSeconds: farFuture,
+	backend: { tag: "None" }
+}
+
+/** A deployment's Clerk configuration: one attesting `staffOrganization` (`staff`), or one reaching no Backend API. */
+export type ClerkConfiguration = "staff" | "sessionOnly"
+
+/** A Clerk configuration's Backend API part as a deployment states it, less its secret key: its reads, or none. */
+export type StatedBackend =
+	| {
+			readonly tag: "Api"
+			readonly apiUrl: string
+			readonly organizations: ReadonlyArray<string>
+	  }
+	| { readonly tag: "None" }
+
+/** The fixture's Clerk configuration, its Backend API part as `stated`. */
+export const clerkStating = (stated: StatedBackend): ClerkConfig<Env> => ({
+	...sessionOnlyClerk,
+	backend: stated.tag === "None" ? stated : { ...stated, secretKey: () => clerkApi.secretKey }
+})
+
+/**
+ * Whether a Worker's mount throws, of a module that lists no MCP endpoint, stating none served, on the fixture's Clerk
+ * configuration stating `stated`.
+ */
+export const unservedMountRefused = (stated: StatedBackend): boolean => {
+	try {
+		mount({
+			modules: [{ ...runtimeEndpoints, mcp: [] }],
+			clerk: clerkStating(stated),
+			mcp: { tag: "Unserved" },
+			kind: "workers",
+			host: {
+				pooler: { tag: "Pooled", connectionString: () => unreachableString },
+				deployment: () => "test"
+			}
+		})
+		return false
+	} catch {
+		return true
+	}
 }
 
 /** A signed active Clerk session token for `sub`, optionally holding extra JWT claims (such as forged `attested`). */
@@ -2943,8 +3012,12 @@ export const signedSessionToken = (
 		)
 	)
 
-/** Runs `callerPrincipal` under `staffClerk` (`organizations: [staffOrganization]`) against the supplied `client`. */
+/**
+ * Runs `callerPrincipal`, admitting session tokens alone, under `configuration` (`staffClerk`, or `sessionOnlyClerk`)
+ * against the supplied `client`.
+ */
 export const callerPrincipalWithClient = <L extends string, Name extends string, C>(
+	configuration: ClerkConfiguration,
 	role: R.Role<L, Name, C>,
 	token: string,
 	client: HttpClient.HttpClient
@@ -2953,15 +3026,23 @@ export const callerPrincipalWithClient = <L extends string, Name extends string,
 		const k = yield* keys
 		const services = Layer.merge(clerkCrypto, Layer.succeed(HttpClient.HttpClient, client))
 		return yield* Effect.result(
-			callerPrincipal(staffClerk, envOf(k), role, sessionsAlone, token)
+			callerPrincipal(
+				configuration === "staff" ? staffClerk : sessionOnlyClerk,
+				envOf(k),
+				role,
+				{ kind: "sessions" },
+				token
+			)
 		).pipe(Effect.provide(services))
 	})
 
 /**
- * Mounts one HTTP endpoint (`POST /web/read`) authorized by `role` under `staffClerk` (`organizations:
- * [staffOrganization]`) and sends a bearer-authenticated request using `client` as Clerk's Backend API.
+ * Mounts one HTTP endpoint (`POST /web/read`) authorized by `role` under `configuration` (`organizations:
+ * [staffOrganization]`, or no Backend API) and sends a bearer-authenticated request using `client` as Clerk's Backend
+ * API.
  */
 export const httpEndpointWithClient = <L extends string, Name extends string, C>(
+	configuration: ClerkConfiguration,
 	role: R.Role<L, Name, C>,
 	token: string,
 	client: HttpClient.HttpClient
@@ -3014,16 +3095,14 @@ export const httpEndpointWithClient = <L extends string, Name extends string, C>
 		)
 		const response = yield* Effect.promise(() =>
 			handler(post("/web/read", "{}", [bearer(token)]), {
-				sessions: clerkSessions({
-					keys: {
-						issuer,
-						pem: env.CLERK_JWT_KEY,
-						authorizedParties: [appOrigin],
-						tokenLifetimeSeconds: farFuture
-					},
-					backend: clerkApi,
-					organizations: [staffOrganization]
-				}),
+				sessions: clerkSessions(
+					fixtureSources(
+						env.CLERK_JWT_KEY,
+						configuration === "staff"
+							? { tag: "Api", secretKey: clerkApi.secretKey }
+							: { tag: "None" }
+					)
+				),
 				authorizedParties: [appOrigin],
 				provide: (self, slaMillis) =>
 					providing(

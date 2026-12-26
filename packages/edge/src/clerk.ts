@@ -22,20 +22,39 @@ import { RequestRefused } from "#edge/errors.ts"
  * - `authorizedParties`: the origins that may have minted the token, one of which its `azp` must be;
  * - `tokenLifetimeSeconds`: the instance's session token lifetime (the Dashboard's "Token lifetime"), which no token's
  *   `exp − iat` may pass;
- * - `apiUrl` and `secretKey`: the instance's Backend API (`https://api.clerk.com`) and the Worker's secret holding its
- *   secret key (Clerk's `CLERK_SECRET_KEY`), by which an MCP endpoint's grants are verified and callers attested
- *   (oauth/backend.ts);
- * - `organizations`: the Organizations whose memberships every caller's attestation states (oauth/attest.ts), each
- *   once; none, and no caller is attested any.
+ * - `backend`: whether the deployment reaches the instance's Backend API (ClerkBackendConfig).
  */
 export interface ClerkConfig<Env> {
 	readonly issuer: string
 	readonly jwtKey: (env: Env) => string
 	readonly authorizedParties: Arr.NonEmptyReadonlyArray<string>
 	readonly tokenLifetimeSeconds: number
-	readonly apiUrl: string
-	readonly secretKey: (env: Env) => string
-	readonly organizations: ReadonlyArray<string>
+	readonly backend: ClerkBackendConfig<Env>
+}
+
+/**
+ * Whether a deployment reaches its Clerk instance's Backend API, one of two:
+ *
+ * - `None`: it reaches none and holds no secret key. Its callers are session tokens, verified networkless; every
+ *   caller's attestation states no membership; it verifies no grant, so it serves no MCP endpoint (mount.ts mount) and
+ *   admits no grant (mount.ts callerPrincipal).
+ * - `Api`: `apiUrl`, the Backend API (`https://api.clerk.com`), and `secretKey`, the Worker's secret holding the
+ *   instance's secret key (Clerk's `CLERK_SECRET_KEY`), by which an MCP endpoint's grants are verified and callers
+ *   attested (oauth/backend.ts); `organizations`, the Organizations whose memberships every caller's attestation
+ *   states (oauth/attest.ts), each once; none, and no caller is attested any.
+ */
+export type ClerkBackendConfig<Env> =
+	| { readonly tag: "None" }
+	| {
+			readonly tag: "Api"
+			readonly apiUrl: string
+			readonly secretKey: (env: Env) => string
+			readonly organizations: ReadonlyArray<string>
+	  }
+
+/** A Clerk configuration that reaches the Backend API: what verifying a grant needs. */
+export interface ClerkApi<Env> {
+	readonly backend: Extract<ClerkBackendConfig<Env>, { readonly tag: "Api" }>
 }
 
 /** What one request's verification reads: the config, with the key secret's text the Worker's env holds. */

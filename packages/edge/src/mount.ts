@@ -4,7 +4,7 @@ import { Array as Arr, Context, Duration, Effect, Layer, ManagedRuntime, Result 
 import type { Signature } from "effect/crypto"
 import { FetchHttpClient, type HttpClient } from "effect/http"
 import { type Caller, callerOf, notRoleClaims, type Query } from "#edge/authorize.ts"
-import { type ClerkConfig, clerkCrypto } from "#edge/clerk.ts"
+import { type ClerkApi, type ClerkConfig, clerkCrypto } from "#edge/clerk.ts"
 import { type CallError, RequestRefused } from "#edge/errors.ts"
 import type { Endpoints, ToolCall } from "#edge/generated.ts"
 import { answersOf, handlerOf, providing, respondingWith, webResponse } from "#edge/host.ts"
@@ -150,9 +150,33 @@ const clerkSources = <Env>(clerk: ClerkConfig<Env>, env: Env): ClerkSources => (
 		authorizedParties: clerk.authorizedParties,
 		tokenLifetimeSeconds: clerk.tokenLifetimeSeconds
 	},
-	backend: { apiUrl: clerk.apiUrl, secretKey: clerk.secretKey(env) },
-	organizations: clerk.organizations
+	backend:
+		clerk.backend.tag === "None"
+			? clerk.backend
+			: {
+					tag: "Api",
+					apiUrl: clerk.backend.apiUrl,
+					secretKey: clerk.backend.secretKey(env),
+					organizations: clerk.backend.organizations
+				}
 })
+
+/**
+ * Why a Clerk configuration's Backend API part cannot stand under a mount, read once when the mount is built: a
+ * Backend API whose reads cannot be made (oauth/backend.ts backendConfig), or none where the mount serves MCP
+ * endpoints, whose callers are grants the Backend API alone verifies.
+ */
+export const backendFault = <Env>(
+	clerk: ClerkConfig<Env>,
+	mcp: McpDoor
+): Result.Result<void, string> =>
+	clerk.backend.tag === "Api"
+		? backendConfig(clerk.backend.apiUrl, clerk.backend.organizations)
+		: mcp.tag === "Served"
+			? Result.fail(
+					"it states no Backend API (backend None), and the mount serves MCP endpoints, whose callers' grants the Backend API alone verifies: state backend Api, or mcp Unserved"
+				)
+			: Result.void
 
 /** What a request verifies its caller with: Web Crypto for session tokens, the platform's fetch
  * (FetchHttpClient) for Clerk's Backend API. */
@@ -181,12 +205,15 @@ export type Admits =
  * token Clerk did not issue, an expired one or another party's `unauthenticated` (401), claims not the role's
  * `forbidden` (403). A grant resource that is no canonical one is the deployment's defect, as `mount` throws on it. It
  * needs Clerk's services (clerkServices), which the application's runtime provides once, at its entry point.
+ * A `clerk` that reaches no Backend API (clerk.ts ClerkBackendConfig `None`) is taken only where `admits` is session
+ * tokens alone: a grant is verified by the Backend API alone, so admitting grants over it is a type error, and every
+ * grant presented to it is refused `unauthenticated`.
  */
-export const callerPrincipal = <Env, L extends string, Name extends string, C>(
-	clerk: ClerkConfig<Env>,
+export const callerPrincipal = <Env, L extends string, Name extends string, C, A extends Admits>(
+	clerk: ClerkConfig<Env> & ([A] extends [{ readonly kind: "sessions" }] ? unknown : ClerkApi<Env>),
 	env: Env,
 	role: R.Role<L, Name, C>,
-	admits: Admits,
+	admits: A,
 	token: string
 ): Effect.Effect<Caller<L, Name, C>, RequestRefused, Signature.Signature | HttpClient.HttpClient> =>
 	Effect.gen(function* () {
@@ -564,20 +591,25 @@ const sqlToolsServed = <S>(
  * `mcp` states the mount's MCP endpoints (McpDoor): `Unserved` where no module lists one, and a module that lists one
  * throws; `Served` with every MCP endpoint's protected resource and its apps' settings, and modules that list none, an
  * MCP endpoint that declares no resource, a declaration naming none or a setting no app names throws.
+ * A `clerk` that reaches no Backend API (clerk.ts ClerkBackendConfig `None`) is taken only where `mcp` is `Unserved`:
+ * an MCP endpoint's caller is a grant, which the Backend API alone verifies, so `Served` over it is a type error, and
+ * the mount throws (backendFault).
  */
 export const mount = <
 	Env,
 	const Ls extends readonly [string, ...Array<string>],
-	K extends keyof Hosts<Env>
+	K extends keyof Hosts<Env>,
+	M extends McpDoor
 >(options: {
 	readonly modules: Modules<Ls>
-	readonly clerk: ClerkConfig<Env>
-	readonly mcp: McpDoor
+	readonly clerk: ClerkConfig<Env> &
+		([M] extends [{ readonly tag: "Unserved" }] ? unknown : ClerkApi<Env>)
+	readonly mcp: M
 	readonly kind: K
 	readonly host: Hosts<Env>[K]
 }): MountedBy<Env, Ls>[K] => {
 	Result.getOrThrowWith(
-		backendConfig(options.clerk.apiUrl, options.clerk.organizations),
+		backendFault(options.clerk, options.mcp),
 		(fault) => new Error(`grizzle-edge: the Clerk configuration: ${fault}`)
 	)
 	const { clerk } = options

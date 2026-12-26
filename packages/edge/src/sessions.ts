@@ -33,19 +33,35 @@ export interface Sessions<R> {
 	) => Effect.Effect<JsonObject, RequestRefused, R>
 }
 
-/** What Clerk's sessions read: the session token's keys, the Backend API, and the Organizations it attests. */
-export interface ClerkSources {
-	readonly keys: ClerkKeys
-	readonly backend: ClerkBackend
+/** The Backend API as one request reaches it, and the Organizations it attests (clerk.ts ClerkBackendConfig `Api`). */
+interface ApiSources extends ClerkBackend {
+	readonly tag: "Api"
 	readonly organizations: ReadonlyArray<string>
 }
+
+/**
+ * What Clerk's sessions read: the session token's keys, and the Backend API where the deployment reaches one
+ * (clerk.ts ClerkBackendConfig).
+ */
+export interface ClerkSources {
+	readonly keys: ClerkKeys
+	readonly backend: { readonly tag: "None" } | ApiSources
+}
+
+/** The refusal of a grant by a deployment that reaches no Backend API, so verifies none. */
+const noBackend: RequestRefused = new RequestRefused({
+	kind: "unauthenticated",
+	detail:
+		"this deployment's Clerk configuration states no Backend API (backend None), so it verifies no Clerk OAuth grant"
+})
 
 /**
  * A Clerk session token decoded by `decode`: the token verified networkless (clerk.ts verifyClerkSession), then decoded
  * against its token claims alone (authorize.ts tryTokenOnly); only when `decode` reads `attested` are the user's
  * memberships attested from Clerk's Backend API (oauth/attest.ts) and decoded again against `principalPayload`. A role
- * reading `token` alone makes zero Backend API calls. The one reader of a session token: an HTTP endpoint's caller
- * (clerkSessions) and a host's own (mount.ts callerPrincipal) both pass here.
+ * reading `token` alone makes zero Backend API calls. A deployment that reaches no Backend API attests no membership:
+ * its payload's attestation is the empty one, and it makes no call. The one reader of a session token: an HTTP
+ * endpoint's caller (clerkSessions) and a host's own (mount.ts callerPrincipal) both pass here.
  */
 export const sessionDecode = <A>(
 	sources: ClerkSources,
@@ -54,13 +70,16 @@ export const sessionDecode = <A>(
 ): Effect.Effect<Encoded<A>, RequestRefused, Signature.Signature | HttpClient.HttpClient> =>
 	Effect.gen(function* () {
 		const session = yield* verifyClerkSession(sources.keys, token)
+		if (sources.backend.tag === "None") {
+			return decode(principalPayload(session.payload, []))
+		}
 		const tried = tryTokenOnly(session.payload, decode)
 		if (tried.kind === "done") {
 			return tried.encoded
 		}
 		const memberships = yield* attestedMemberships(
 			sources.backend,
-			sources.organizations,
+			sources.backend.organizations,
 			session.subject
 		)
 		return decode(principalPayload(session.payload, memberships))
@@ -69,7 +88,8 @@ export const sessionDecode = <A>(
 /**
  * A Clerk OAuth grant's payload as every role reads it: the grant verified by the Backend API for `resource` alone
  * (oauth/grant.ts verifyGrant), then its user's memberships attested. The one reader of a grant: an MCP endpoint's caller
- * (clerkSessions) and a host's own (mount.ts callerPrincipal) both pass here.
+ * (clerkSessions) and a host's own (mount.ts callerPrincipal) both pass here. A deployment that reaches no Backend API
+ * verifies no grant: it refuses every one, `unauthenticated`, and makes no call.
  */
 export const grantPayload = (
 	sources: ClerkSources,
@@ -77,12 +97,12 @@ export const grantPayload = (
 	token: string
 ): Effect.Effect<JsonObject, RequestRefused, HttpClient.HttpClient> =>
 	Effect.gen(function* () {
-		const grant = yield* verifyGrant(sources.backend, resource, token)
-		const memberships = yield* attestedMemberships(
-			sources.backend,
-			sources.organizations,
-			grant.subject
-		)
+		const backend = sources.backend
+		if (backend.tag === "None") {
+			return yield* noBackend
+		}
+		const grant = yield* verifyGrant(backend, resource, token)
+		const memberships = yield* attestedMemberships(backend, backend.organizations, grant.subject)
 		return principalPayload(grantClaims(grant, resource), memberships)
 	})
 
