@@ -167,6 +167,8 @@ data RMember : Nat -> Type where
   AuthorizePage   : RMember 4
   ||| `E.authorize.write(program, role, input, output)`.
   AuthorizeWrite  : RMember 4
+  ||| `E.authorize.snapshot(program, role, input, output)`.
+  AuthorizeSnapshot : RMember 4
   ||| `R.den.flow(manifest, kinds)`: a flow's manifest bound to den's runtime, its kinds bound beside it.
   DenFlow         : RMember 2
   ||| `R.den.kind(manifest)`: a kind that fails with no value, bound to den's runtime.
@@ -226,6 +228,7 @@ memberRef JsonPage        = (Runtime, ["json", "page"])
 memberRef AuthorizeRead   = (Edge, ["authorize", "read"])
 memberRef AuthorizePage   = (Edge, ["authorize", "page"])
 memberRef AuthorizeWrite  = (Edge, ["authorize", "write"])
+memberRef AuthorizeSnapshot = (Edge, ["authorize", "snapshot"])
 memberRef DenFlow         = (Runtime, ["den", "flow"])
 memberRef DenKind         = (Runtime, ["den", "kind"])
 memberRef DenKindTyped    = (Runtime, ["den", "kindTyped"])
@@ -529,7 +532,7 @@ allMembers =
   [ member Frozen, member KitAt, member KitNarrow, member KitOne, member KitBackRead, member KitBody, member KitMany, member KitSingle, member KitNonEmpty, member KitSome, member KitSum, member KitComposite
   , member KitEncode, member KitCopy, member KitCursor, member KitKeyText, member KitVerdictOf, member KitHandleOf, member WireArray
   , member JsonDecode, member JsonObject, member JsonList, member JsonSumOf, member JsonCode, member JsonCanonical, member JsonCanonicalArm, member JsonPage
-  , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, value NoParams, member KitDetailKeys
+  , member AuthorizeRead, member AuthorizePage, member AuthorizeWrite, member AuthorizeSnapshot, value NoParams, member KitDetailKeys
   , member DenFlow, member DenKind, member DenKindTyped, member DenBind, member DenBindExpected, member DenBindLoad ]
   ++ map (member . KitKeyPart) allRead ++ map (member . WireRead) allRead ++ map (member . JsonOf) allRead
   ++ [method EncodeKit MHandle, method JsonKit MHandle, method CopyKit MHandle, method CopyKit MArmField, method CopyKit MVectorText, method CopyKit MVectorNonZeroText]

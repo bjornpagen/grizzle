@@ -333,11 +333,13 @@ checkPolicies s adm =
 public export
 data BoundProgram : (s : CheckedSchema) -> AdmittedPrograms s -> Type where
   BoundQuery : AdmittedQuery s -> BoundProgram s progs
+  BoundSnapshot : AdmittedSnapshot s -> BoundProgram s progs
   BoundWrite : AdmittedWrite s -> BoundProgram s progs
 
 export
 programClaimsOf : BoundProgram s progs -> List (Decl (envOf s) KClaims)
 programClaimsOf (BoundQuery q) = queryClaims q
+programClaimsOf (BoundSnapshot sn) = snapshotClaims sn
 programClaimsOf (BoundWrite w) = writeClaims w
 
 ||| Every claims declaration a program reads is one its principal holds.
@@ -386,6 +388,7 @@ data EndpointKind = HttpEndpoint | McpReadsOnly | McpReadsAndWrites
 export
 boundParams : BoundProgram s progs -> List (ParamSpec (rosterOf (envOf s)))
 boundParams (BoundQuery q) = (queryRead q).readParams
+boundParams (BoundSnapshot sn) = snapshotParams sn
 boundParams (BoundWrite w) = (writeOf w).params
 
 ||| A scalar parameter: what a path segment can bind (a rows parameter is a body's).
@@ -447,6 +450,7 @@ record CheckedRoute (s : CheckedSchema) (pol : CheckedPolicies s) (progs : Admit
 public export
 auditShaped : BoundProgram s progs -> Bool
 auditShaped (BoundQuery _) = False
+auditShaped (BoundSnapshot _) = False
 auditShaped (BoundWrite w) = case (writeOf w).params of
   [RowsParam _ h] => case h.attributes of
     [MkAttribute _ TyText] => True
@@ -641,6 +645,7 @@ endpoints = (.eps)
 -- Whether two bound programs are one program.
 sameProgram : BoundProgram s progs -> BoundProgram s progs -> Bool
 sameProgram (BoundQuery a) (BoundQuery b) = decided (decEqDecl (queryDecl a) (queryDecl b))
+sameProgram (BoundSnapshot a) (BoundSnapshot b) = decided (decEqDecl (snapshotDecl a) (snapshotDecl b))
 sameProgram (BoundWrite a) (BoundWrite b) = decided (decEqDecl (writeDecl a) (writeDecl b))
 sameProgram _ _ = False
 
@@ -654,20 +659,29 @@ principalBindings : (s : CheckedSchema) -> (pol : CheckedPolicies s) -> (progs :
                  -> Decl (envOf s) KPrincipal -> Outcome (List (Binding s pol progs))
 principalBindings s pol progs p =
   andThen (gatherAll query (concatMap queryOf (principalReads s p))) $ \qs =>
-  mapOutcome (qs ++) (gatherAll write (principalUpdates s p))
+  andThen (gatherAll snap (concatMap snapshotOf (principalReads s p))) $ \sns =>
+  mapOutcome ((qs ++ sns) ++) (gatherAll write (principalUpdates s p))
   where
     bind : BoundProgram s progs -> Outcome (Binding s pol progs)
     bind bp = case covered (programClaimsOf bp) (principalClaims s p) of
       Right ok => Done (MkBinding p bp ok)
       Left c => Refused (neSingleton (refuseAt (declAt (envOf s) p) (ClaimsNotHeld (declPath (envOf s) p) (declName (envOf s) c))))
-    -- a read of a relation is a policy's, no program's; a snapshot's bodies read no claim (a read's slice types none)
+    -- a read of a relation is a policy's, no program's
     queryOf : ReadTarget s -> List (Decl (envOf s) KQuery)
     queryOf (ReadsQuery q) = [q]
     queryOf (ReadsRelation _) = []
     queryOf (ReadsSnapshot _) = []
+    snapshotOf : ReadTarget s -> List (Decl (envOf s) KSnapshot)
+    snapshotOf (ReadsSnapshot sn) = [sn]
+    snapshotOf (ReadsQuery _) = []
+    snapshotOf (ReadsRelation _) = []
     query : Decl (envOf s) KQuery -> Outcome (Binding s pol progs)
     query d = case admittedQuery progs d of
       Found q => bind (BoundQuery q)
+      Missing => Internal (MkIce InCheckAccess (Disagreed AdmissionAccess (SubjectDecl (declPath (envOf s) d))))
+    snap : Decl (envOf s) KSnapshot -> Outcome (Binding s pol progs)
+    snap d = case admittedSnapshot progs d of
+      Found sn => bind (BoundSnapshot sn)
       Missing => Internal (MkIce InCheckAccess (Disagreed AdmissionAccess (SubjectDecl (declPath (envOf s) d))))
     write : Decl (envOf s) KUpdate -> Outcome (Binding s pol progs)
     write d = case admittedWrite progs d of
@@ -766,6 +780,7 @@ checkEndpoint s adm bs e =
     toolUse (UiViewless _) = AppTool
     programPath : BoundProgram s progs -> DeclPath
     programPath (BoundQuery q) = declPath (envOf s) (queryDecl q)
+    programPath (BoundSnapshot sn) = declPath (envOf s) (snapshotDecl sn)
     programPath (BoundWrite w) = declPath (envOf s) (writeDecl w)
     -- Whether a binding's program is the declaration a name resolved to.
     isDecl : Lookup (Decl (envOf s) k) -> Decl (envOf s) k -> Bool
@@ -776,17 +791,20 @@ checkEndpoint s adm bs e =
     member : DeclPath -> DeclPath -> Decl (envOf s) KPrincipal -> (JsonPath, Name, EndpointUse) -> Outcome (Binding s pol progs, EndpointUse)
     member epath ppath p (mat, n, use) =
       let q = lookupName nt KQuery n
+          sn = lookupName nt KSnapshot n
           u = lookupName nt KUpdate n
           mine = filter (\b => b.principal == p) bs
           named = \b => case b.program of
                     BoundQuery x => isDecl q (queryDecl x)
+                    BoundSnapshot x => isDecl sn (snapshotDecl x)
                     BoundWrite w => isDecl u (writeDecl w) in
       case findFirst named mine of
         Found b => Done (b, use)
-        Missing => case (q, u) of
-          (Missing, Missing) => Refused (neSingleton (refuseAt mat (UnknownDeclaration DeclQuery n.text NoNearest)))
-          (Found d, _) => Refused (neSingleton (refuseAt mat (EndpointProgramOutsidePrincipal epath ppath (declPath (envOf s) d))))
-          (_, Found d) => Refused (neSingleton (refuseAt mat (EndpointProgramOutsidePrincipal epath ppath (declPath (envOf s) d))))
+        Missing => case (q, sn, u) of
+          (Missing, Missing, Missing) => Refused (neSingleton (refuseAt mat (UnknownDeclaration DeclQuery n.text NoNearest)))
+          (Found d, _, _) => Refused (neSingleton (refuseAt mat (EndpointProgramOutsidePrincipal epath ppath (declPath (envOf s) d))))
+          (_, Found d, _) => Refused (neSingleton (refuseAt mat (EndpointProgramOutsidePrincipal epath ppath (declPath (envOf s) d))))
+          (_, _, Found d) => Refused (neSingleton (refuseAt mat (EndpointProgramOutsidePrincipal epath ppath (declPath (envOf s) d))))
     -- A route's path over its program's parameters: each segment a literal or one of its scalar parameters, a GET
     -- binding every parameter exactly once, a POST each it names at most once.
     pathOf : DeclPath -> DeclPath -> JsonPath -> Method -> (ps : List (ParamSpec r)) -> NonEmpty PathSegmentDesc
@@ -827,17 +845,19 @@ checkEndpoint s adm bs e =
     served : DeclPath -> JsonPath -> Name -> Outcome (NonEmpty (Served s pol progs))
     served epath mat n =
       let q = lookupName nt KQuery n
+          sn = lookupName nt KSnapshot n
           u = lookupName nt KUpdate n
           named = \b => case b.program of
                     BoundQuery x => isDecl q (queryDecl x)
+                    BoundSnapshot x => isDecl sn (snapshotDecl x)
                     BoundWrite w => isDecl u (writeDecl w)
           on = \b => mapMaybe (\l => case decEq (holdsPrincipal s l (bindingPrincipal b)) True of
                                        Yes ok => Just (MkServed l b ok)
                                        No _ => Nothing) (declarations (envOf s) KLogin) in
       case concatMap on (filter named bs) of
         (x :: xs) => Done (MkNonEmpty x xs)
-        [] => case (q, u) of
-          (Missing, Missing) => Refused (neSingleton (refuseAt mat (UnknownDeclaration DeclQuery n.text NoNearest)))
+        [] => case (q, sn, u) of
+          (Missing, Missing, Missing) => Refused (neSingleton (refuseAt mat (UnknownDeclaration DeclQuery n.text NoNearest)))
           _ => Refused (neSingleton (refuseAt mat (McpRefused epath (ToolUnserved n))))
     -- A door's principal served under two of its logins: a caller's claims choose the principal, never the login.
     twoLogins : DeclPath -> JsonPath -> CheckedEndpoint s pol progs -> List Refusal

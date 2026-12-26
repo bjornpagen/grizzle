@@ -139,6 +139,8 @@ data RouteCase : CaseSpec ev k -> Type where
   RouteRoleRead : RouteCase (RoleReadCase c calls)
   RoutePage  : RouteCase (PageCase f kids rs)
   RouteWrite : RouteCase (WriteCase rs bs fp es calls)
+  RouteSnapshot : RouteCase (SnapshotCase bs rs)
+  RouteRoleSnapshot : RouteCase (RoleSnapshotCase sh calls)
 
 ||| A segment of a route's path over its program's input of `k` members: a literal, or a member the path binds, by
 ||| position, with its scalar wire (Check.Access proved it a scalar parameter of the program, bound once).
@@ -261,12 +263,44 @@ nestedSchema fs kids@(_ :: _) =
     kidSchemas (MkChildSpec key AtLeastOne _ out grand :: rest) =
       (keyText key, JObject [("type", JString "array"), ("items", nestedSchema out grand)]) :: kidSchemas rest
 
+nestedShapeSchema : List (PropKey, Wire) -> List ChildShape -> Json
+nestedShapeSchema fs [] = objectSchema fs
+nestedShapeSchema fs kids@(_ :: _) =
+  JObject [ ("type", JString "object"), ("properties", JObject (propertySchemas fs ++ kidSchemas kids))
+      , ("required", JArray (map (JString . keyText . fst) fs ++ kidNames kids)), ("additionalProperties", JBool False) ]
+  where
+    kidNames : List ChildShape -> List Json
+    kidNames [] = []
+    kidNames (MkChildShape key _ _ _ :: rest) = JString (keyText key) :: kidNames rest
+    kidSchemas : List ChildShape -> List JsonMember
+    kidSchemas [] = []
+    kidSchemas (MkChildShape key One out grand :: rest) = (keyText key, nestedShapeSchema out grand) :: kidSchemas rest
+    kidSchemas (MkChildShape key Many out grand :: rest) =
+      (keyText key, JObject [("type", JString "array"), ("items", nestedShapeSchema out grand)]) :: kidSchemas rest
+    kidSchemas (MkChildShape key AtLeastOne out grand :: rest) =
+      (keyText key, JObject [("type", JString "array"), ("items", nestedShapeSchema out grand)]) :: kidSchemas rest
+
+snapshotOutputSchema : List1 BodyShape -> Json
+snapshotOutputSchema shapes =
+  let bs = forget shapes in
+  JObject [ ("type", JString "object")
+          , ("properties", JObject (map bodyMember bs))
+          , ("required", JArray (map (\b => JString (keyText b.bodyKey)) bs))
+          , ("additionalProperties", JBool False) ]
+  where
+    bodyMember : BodyShape -> JsonMember
+    bodyMember (MkBodyShape key One out kids) = (keyText key, nestedShapeSchema out kids)
+    bodyMember (MkBodyShape key Many out kids) =
+      (keyText key, JObject [("type", JString "array"), ("items", nestedShapeSchema out kids)])
+    bodyMember (MkBodyShape key AtLeastOne out kids) =
+      (keyText key, JObject [("type", JString "array"), ("items", nestedShapeSchema out kids)])
+
 ||| The distinct arm tag names of a write's expected conflicts, in declaration order.
 uniqueArms : List ExpectedArmSpec -> List IdentName
 uniqueArms = nub . map (.arm)
 
-||| A route's output JSON Schema: a read's row or rows, a page of rows with its edges, a write's read-back or tagged
-||| expected-conflict union.
+||| A route's output JSON Schema: a read's row or rows, a page of rows with its edges, a snapshot's closed body object,
+||| or a write's read-back or tagged expected-conflict union.
 export
 outputSchemaOf : (ProgramSpec ev) -> Json
 outputSchemaOf p = case shape p of
@@ -276,6 +310,8 @@ outputSchemaOf p = case shape p of
   RoleReadCase One _ => objectSchema (output p)
   RoleReadCase Many _ => JObject [("type", JString "array"), ("items", objectSchema (output p))]
   RoleReadCase AtLeastOne _ => JObject [("type", JString "array"), ("items", objectSchema (output p))]
+  SnapshotCase bs _ => snapshotOutputSchema (map bodyShape bs)
+  RoleSnapshotCase sh _ => snapshotOutputSchema sh
   PageCase _ kids _ =>
     JObject [ ("type", JString "object")
         , ("properties", JObject [ ("rows", JObject [("type", JString "array"), ("items", nestedSchema (output p) kids)])
@@ -628,6 +664,10 @@ authorizeOf refs l role p routable = go (shape p) routable
       ERun AuthorizeWrite [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), rowOut]
     go (WriteCase _ _ _ arms@(_ :: _) _) RouteWrite =
       ERun AuthorizeWrite [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), expectedOut (uniqueArms arms)]
+    go (SnapshotCase bs _) RouteSnapshot =
+      ERun AuthorizeSnapshot [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), snapshotJsonEncoder (map bodyShape bs)]
+    go (RoleSnapshotCase sh _) RouteRoleSnapshot =
+      ERun AuthorizeSnapshot [prog, roleExpr, jsonRecordDecoder (maxInputBytes p) (inputFields (input p)), snapshotJsonEncoder sh]
 
 ||| The most bytes a route's JSON body may hold: its input within the encoder's budget at its worst-case JSON, a
 ||| page's request envelope around it (Codecs' `maxBodyBytes`), so the edge's 413 never refuses a body the encoder

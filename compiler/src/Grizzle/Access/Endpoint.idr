@@ -271,6 +271,7 @@ proveEndpoint proved e = gatherAll slice (neToList (endpointSlices e))
   where
     programPath : BoundProgram s progs -> DeclPath
     programPath (BoundQuery q) = declPath (envOf s) (queryDecl q)
+    programPath (BoundSnapshot sn) = declPath (envOf s) (snapshotDecl sn)
     programPath (BoundWrite w) = declPath (envOf s) (writeDecl w)
     member : (Binding s pol progs, EndpointUse) -> Outcome (ProvedProgram views, EndpointUse)
     member (b, use) = case proofFor proved (declPath (envOf s) (bindingPrincipal b)) (programPath (bindingProgram b)) of

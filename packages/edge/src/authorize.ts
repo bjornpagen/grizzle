@@ -299,5 +299,14 @@ export const authorize = Object.freeze({
 			Effect.flatMap(R.write(program, decoded, who), (out) =>
 				encodeWriteOutput(program.expected, out, output)
 			)
+		),
+	snapshot: <I, O, L extends string, Names extends string, P extends L, Name extends Names, C>(
+		program: R.Snapshot<I, O, L, Names> | R.RoleSnapshot<I, O, L, Names>,
+		role: R.Role<P, Name, C, boolean>,
+		input: (json: Json) => R.Encoded<I>,
+		output: (output: O) => Json
+	): Authorize<Query<P>> =>
+		authorizeWith<C, P, Name, I, never>(role, input, (decoded, who) =>
+			Effect.map(R.snapshot(program, decoded, who), output)
 		)
 })

@@ -5010,10 +5010,21 @@ record AdmittedSnapshot (s : CheckedSchema) where
   constructor MkAdmittedSnapshot
   decl : Decl (envOf s) KSnapshot
   bodies : NonEmpty (IdentName, BuiltRead (rosterOf (envOf s)))
+  claimsRead : List (Decl (envOf s) KClaims)
 
 export
 snapshotDecl : AdmittedSnapshot s -> Decl (envOf s) KSnapshot
 snapshotDecl = (.decl)
+
+||| The claims declarations a snapshot's bodies read, each once: what each binding's ClaimsCovered proves its principal holds.
+export
+snapshotClaims : AdmittedSnapshot s -> List (Decl (envOf s) KClaims)
+snapshotClaims = (.claimsRead)
+
+||| An admitted snapshot's parameters, shared by every body.
+export
+snapshotParams : AdmittedSnapshot s -> List (ParamSpec (rosterOf (envOf s)))
+snapshotParams a = let MkNonEmpty (_, b) _ = a.bodies in b.program.readParams
 
 ||| An admitted snapshot's bodies, each by its name with its read program, its parameters' and its result's wires, in
 ||| the snapshot's order.
@@ -5169,6 +5180,11 @@ export
 admittedWrite : AdmittedPrograms s -> Decl (envOf s) KUpdate -> Lookup (AdmittedWrite s)
 admittedWrite ap d = findFirst (\w => w.decl == d) ap.writes
 
+||| A declared snapshot's admission, by its declaration.
+export
+admittedSnapshot : AdmittedPrograms s -> Decl (envOf s) KSnapshot -> Lookup (AdmittedSnapshot s)
+admittedSnapshot ap d = findFirst (\sn => sn.decl == d) ap.snapshots
+
 ||| What every program's rules and every derived relation's definition read through: the schema's named queries, by name
 ||| (each its layer, node and description), all of them left to read, and the storage plan.
 export
@@ -5200,7 +5216,7 @@ admitPrograms c dens adm sp =
                      standAlone
       ws = gatherAll (\d => let (p, w) = updateNode adm d in mapOutcome (\(x ** f) => MkAdmittedWrite d x f (programClaimsRead c nt (w.gates ++ updateClaims w ++ concatMap snd (inheritedGates c nt (namedRelations called (S called.remaining) (updateSources w)) (WriteLogical x))))) (writeProgram c nt called order (writerAt dens p) (declPath (envOf c) d) p w))
                      (declarations (envOf c) KUpdate)
-      ss = gatherAll (\d => let (p, x) = snapshotNode adm d in mapOutcome (MkAdmittedSnapshot d) (snapshotProgram c nt called (declPath (envOf c) d) p x))
+      ss = gatherAll (\d => let (p, x) = snapshotNode adm d in mapOutcome (\bs => MkAdmittedSnapshot d bs (programClaimsRead c nt (concatMap (\b => exprClaims b.body) (neToList x.bodies) ++ concatMap (\(_, br) => concatMap snd (inheritedGates c nt (concatMap (\b => namedRelations called (S called.remaining) (exprSources b.body)) (neToList x.bodies)) (ReadLogical br.program))) (neToList bs)))) (snapshotProgram c nt called (declPath (envOf c) d) p x))
                      (declarations (envOf c) KSnapshot) in
   closeWith (refusing (releaseClaimRefusals c nt))
     (mapOutcome (\(a, (b, sn)) => MkAdmittedPrograms a b sn readIn) (both qs (both ws ss)))

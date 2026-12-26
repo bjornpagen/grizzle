@@ -1381,6 +1381,40 @@ nestedJsonEncoder fs kids@(_ :: _) = EArrow [param POut] (nodeJson fs kids (loca
         EArray [EString (keyText key), ERun JsonList [EMap (EProp v key) (EArrow [param PElem] (nodeJson out grand (local PElem)))]]
           :: kidsJson rest v
 
+||| A snapshot's result as JSON: a closed object with one member per body, a `One` body its nested row object, a `Many`
+||| or `AtLeastOne` body a JSON array of its nested row objects.
+export
+snapshotJsonEncoder : List1 BodyShape -> TsExpr
+snapshotJsonEncoder shapes = EArrow [param POut] (ERun JsonObject [EArray (map bodyJson (forget shapes))])
+  where
+    mutual
+      nodeShapeJson : List (PropKey, Wire) -> List ChildShape -> TsExpr -> TsExpr
+      nodeShapeJson out grand v = ERun JsonObject [EArray (jsonFields out v ++ childShapesJson grand v)]
+
+      childShapesJson : List ChildShape -> TsExpr -> List TsExpr
+      childShapesJson [] _ = []
+      childShapesJson (MkChildShape key One out grand :: rest) v =
+        EArray [EString (keyText key), nodeShapeJson out grand (EProp v key)] :: childShapesJson rest v
+      childShapesJson (MkChildShape key Many out grand :: rest) v =
+        EArray [EString (keyText key), ERun JsonList [EMap (EProp v key) (rowArrow out grand)]]
+          :: childShapesJson rest v
+      childShapesJson (MkChildShape key AtLeastOne out grand :: rest) v =
+        EArray [EString (keyText key), ERun JsonList [EMap (EProp v key) (rowArrow out grand)]]
+          :: childShapesJson rest v
+
+      rowArrow : List (PropKey, Wire) -> List ChildShape -> TsExpr
+      rowArrow out grand =
+        let p = if isNil out && isNil grand then unread PElem else param PElem in
+        EArrow [p] (nodeShapeJson out grand (local PElem))
+
+    bodyJson : BodyShape -> TsExpr
+    bodyJson (MkBodyShape key One out kids) =
+      EArray [EString (keyText key), nodeShapeJson out kids (EProp (local POut) key)]
+    bodyJson (MkBodyShape key Many out kids) =
+      EArray [EString (keyText key), ERun JsonList [EMap (EProp (local POut) key) (rowArrow out kids)]]
+    bodyJson (MkBodyShape key AtLeastOne out kids) =
+      EArray [EString (keyText key), ERun JsonList [EMap (EProp (local POut) key) (rowArrow out kids)]]
+
 ||| What a call runs after its prologue and before its own statements: nothing, or its gate statement,
 ||| `SELECT <internals>.gate(<its gates over the read side's claim accessors>)`, which refuses the call (GZ004,
 ||| NotPermitted) before any of its statements runs. A read's or a page's; a write's gates run inside its function.

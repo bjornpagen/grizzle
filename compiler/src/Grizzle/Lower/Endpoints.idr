@@ -49,11 +49,13 @@ ice f = Internal (MkIce InEmitHttp f)
 -- A bound program's declaration.
 boundPath : (s : CheckedSchema) -> {0 progs : AdmittedPrograms s} -> BoundProgram s progs -> DeclPath
 boundPath s (BoundQuery q) = declPath (envOf s) (queryDecl q)
+boundPath s (BoundSnapshot sn) = declPath (envOf s) (snapshotDecl sn)
 boundPath s (BoundWrite w) = declPath (envOf s) (writeDecl w)
 
 -- A bound program's node.
 boundAt : (s : CheckedSchema) -> {0 progs : AdmittedPrograms s} -> BoundProgram s progs -> JsonPath
 boundAt s (BoundQuery q) = declAt (envOf s) (queryDecl q)
+boundAt s (BoundSnapshot sn) = declAt (envOf s) (snapshotDecl sn)
 boundAt s (BoundWrite w) = declAt (envOf s) (writeDecl w)
 
 -- The lowered program of a declaration.
@@ -62,11 +64,10 @@ specOf ps p = case findFirst (\x => x.programPath == p) ps of
   Found x => Done x
   Missing => ice (Missed (LookupDecl p))
 
--- Whether a program is one a route may serve (a read, a page or a write), with the proof, or a load or a snapshot.
+-- Whether a program is one a route may serve (a read, a snapshot, a page or a write), with the proof, or a load.
 data Routable : CaseSpec ev k -> Type where
   IsRoute : (0 ok : RouteCase c) -> Routable c
   IsLoad : Routable c
-  IsSnapshot : Routable c
 
 routable : (c : CaseSpec ev k) -> Routable c
 routable (ReadCase _ _ _ _) = IsRoute RouteRead
@@ -74,8 +75,8 @@ routable (RoleReadCase _ _) = IsRoute RouteRoleRead
 routable (PageCase _ _ _) = IsRoute RoutePage
 routable (WriteCase _ _ _ _ _) = IsRoute RouteWrite
 routable (LoadCase _ _ _ _ _) = IsLoad
-routable (SnapshotCase _ _) = IsSnapshot
-routable (RoleSnapshotCase _ _) = IsSnapshot
+routable (SnapshotCase _ _) = IsRoute RouteSnapshot
+routable (RoleSnapshotCase _ _) = IsRoute RouteRoleSnapshot
 
 -- Whether an input member is the one a parameter is (admission and the lowering name both by the parameter).
 isMember : ParamSpec r -> InputMember -> Bool
@@ -126,7 +127,8 @@ routeOf s specs r =
       at = InDescription (boundAt s (bindingProgram (binding r))) in
   andThen (specOf specs prog) $ \spec => case (routable (shape spec), methodOf (routeCheckedPath r), shape spec) of
     (IsLoad, _, _) => Refused (neSingleton (MkRefusal at (NotImplemented LoadServedByRoute)))
-    (IsSnapshot, _, _) => Refused (neSingleton (MkRefusal at (NotImplemented SnapshotServedByEndpoint)))
+    (IsRoute _, MethodPost, SnapshotCase _ _) => Refused (neSingleton (MkRefusal at (NotImplemented SnapshotServedByEndpoint)))
+    (IsRoute _, MethodPost, RoleSnapshotCase _ _) => Refused (neSingleton (MkRefusal at (NotImplemented SnapshotServedByEndpoint)))
     (IsRoute _, MethodGet, PageCase _ _ _) => Refused (neSingleton (MkRefusal at (NotImplemented PageServedByGet)))
     (IsRoute _, MethodGet, WriteCase _ _ _ _ _) => Refused (neSingleton (MkRefusal at (NotImplemented WriteServedByGet)))
     (IsRoute ok, m, _) =>
@@ -258,10 +260,11 @@ toolOf : (s : CheckedSchema) -> {0 pol : CheckedPolicies s} -> {0 progs : Admitt
       -> (Nat, ((Binding s pol progs, EndpointUse), ToolDesc)) -> Outcome (Tool (length vs))
 toolOf s specs ep at vs (j, ((b, _), t)) =
   let tat = at ++ [AtKey "tools", AtIndex j] in
-  andThen (specOf specs (boundPath s (bindingProgram b))) $ \spec => case routable (shape spec) of
-    IsLoad => Refused (neSingleton (MkRefusal (InDescription tat) (NotImplemented LoadServedByTool)))
-    IsSnapshot => Refused (neSingleton (MkRefusal (InDescription tat) (NotImplemented SnapshotServedByEndpoint)))
-    IsRoute ok =>
+  andThen (specOf specs (boundPath s (bindingProgram b))) $ \spec => case (routable (shape spec), shape spec) of
+    (IsLoad, _) => Refused (neSingleton (MkRefusal (InDescription tat) (NotImplemented LoadServedByTool)))
+    (IsRoute _, SnapshotCase _ _) => Refused (neSingleton (MkRefusal (InDescription tat) (NotImplemented SnapshotServedByEndpoint)))
+    (IsRoute _, RoleSnapshotCase _ _) => Refused (neSingleton (MkRefusal (InDescription tat) (NotImplemented SnapshotServedByEndpoint)))
+    (IsRoute ok, _) =>
       andThen (uiOf ep tat t.program vs t.ui) $ \u =>
         mapOutcome (\c => Grizzle.Emit.Mcp.MkTool (MkToolCall spec ok) t.title.text u c)
           (confirmOf ep tat t.program (input spec) (shape spec) t.confirm)
@@ -288,10 +291,11 @@ sqlToolOf s specs ep at (j, q, audit) =
   let root = schemaRoot (envOf s)
       qat = at ++ [AtKey "sqlTools", AtIndex j, AtKey "audit"] in
   let u = declIdent (envOf s) q.login in
-  andThen (specOf specs (boundPath s (bindingProgram audit))) $ \spec => case routable (shape spec) of
-    IsLoad => Refused (neSingleton (MkRefusal (InDescription qat) (NotImplemented LoadAuditingSqlTool)))
-    IsSnapshot => Refused (neSingleton (MkRefusal (InDescription qat) (NotImplemented SnapshotServedByEndpoint)))
-    IsRoute ok => case (isItSucc (integerToNat q.budget.value), spec.input) of
+  andThen (specOf specs (boundPath s (bindingProgram audit))) $ \spec => case (routable (shape spec), shape spec) of
+    (IsLoad, _) => Refused (neSingleton (MkRefusal (InDescription qat) (NotImplemented LoadAuditingSqlTool)))
+    (IsRoute _, SnapshotCase _ _) => Refused (neSingleton (MkRefusal (InDescription qat) (NotImplemented SnapshotServedByEndpoint)))
+    (IsRoute _, RoleSnapshotCase _ _) => Refused (neSingleton (MkRefusal (InDescription qat) (NotImplemented SnapshotServedByEndpoint)))
+    (IsRoute ok, _) => case (isItSucc (integerToNat q.budget.value), spec.input) of
       (Yes pos, [RowsInput rows [(statement, _)]]) =>
         Done (MkMcpSqlTool u (spell (PsqlLoginRole root u)) (spellIn (ReaderSchema root) (SqlToolFn u))
                 (integerToNat q.budget.value) pos (MkToolCall spec ok) rows statement)

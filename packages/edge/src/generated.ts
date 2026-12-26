@@ -41,7 +41,7 @@ export type Method = "GET" | "POST"
  */
 export type EndpointProgram =
 	| {
-			readonly tag: "Read" | "RoleRead" | "Page"
+			readonly tag: "Read" | "RoleRead" | "Page" | "Snapshot" | "RoleSnapshot"
 			readonly name: string
 			readonly roles: ReadonlyArray<string>
 	  }
