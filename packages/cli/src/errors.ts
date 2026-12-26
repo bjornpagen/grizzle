@@ -223,9 +223,10 @@ export class ConnectNotGrantable extends Data.TaggedError("ConnectNotGrantable")
 }> {}
 
 /**
- * The migrating role owns schemas, or objects in schemas, outside the installation (itself or through a role it is a
- * member of): one owner would bridge two installations by ownership, so the folder is refused before any statement
- * (GZ0924).
+ * The migrating role owns schemas, or objects in schemas, that belong to no installation of the project it migrates
+ * (itself or through a role it is a member of). One migration installs every installation of the project in one
+ * transaction as that one role, so it may own them all, connected or not, and nothing else: the migration is refused
+ * before any statement, naming the schemas (GZ0924).
  */
 export class OwnerBridges extends Data.TaggedError("OwnerBridges")<{
 	readonly at: string
@@ -562,7 +563,7 @@ const notReadyLine = (configFile: string, u: UnreadyInstallation): string => {
  * compiler error, an answer not of the protocol (70); GZ0921 a file read or write failed (70). Engine and schema
  * refusals print at their TypeScript lines with their own codes (1); GZ0010 a schema module imported outside its
  * confinement (1); GZ0923 a committed migration folder is misnamed, or shares its ordinal with another (1); GZ0924
- * migrate: the migrating role owns schemas or objects outside the installation, naming them (1); GZ0925 migrate: a
+ * migrate: the migrating role owns schemas or objects outside the project's installations, naming them (1); GZ0925 migrate: a
  * superuser-only extension the installation's types need is absent, naming it and its schema (1); GZ0926 migrate cross: the v1
  * source does not read, the database holds no table it names, or the Next installation is not installed yet (1);
  * GZ0927 migrate: the role running it lacks what its configured installer needs, naming each lack (1); GZ0928 migrate:
@@ -754,7 +755,7 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 		case "OwnerBridges":
 			return {
 				lines: [
-					`${reason.at} GZ0924 the migrating role owns ${Arr.join(reason.foreign, ", ")} outside this installation, so one owner would bridge two installations: migrate each installation as a role that owns only it`
+					`${reason.at} GZ0924 the migrating role owns ${Arr.join(reason.foreign, ", ")} outside this project's installations, which one migration installs together as one role: migrate as a role that owns nothing else, itself or through a role it is a member of`
 				],
 				status: 1
 			}

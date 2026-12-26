@@ -351,7 +351,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				[bridged.status, ...bridged.lines],
 				[
 					1,
-					"Cbx GZ0924 the migrating role owns Other outside this installation, so one owner would bridge two installations: migrate each installation as a role that owns only it"
+					"Cbx GZ0924 the migrating role owns Other outside this project's installations, which one migration installs together as one role: migrate as a role that owns nothing else, itself or through a role it is a member of"
 				],
 				"a schema the migrating role owns outside the bundle, named at the first installation fenced (ascending root)"
 			)

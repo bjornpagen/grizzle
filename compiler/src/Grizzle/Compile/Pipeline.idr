@@ -367,26 +367,12 @@ positionOf b root =
     at _ [] = Internal (MkIce InCompilePipeline (Missed (LookupMember MInstallation WholeInstallation)))
     at n (r :: rs) = if r == root then Done n else at (S n) rs
 
--- The installations `grizzle migrate` installs in one transaction with `root`: those the bundle's import contracts
--- connect it to, itself first. Each step adds a connected installation or none, so as many steps as installations
--- reach them all.
-coordinatedWith : CheckedBundle -> RootName -> List RootName
-coordinatedWith b root = grow (length (bundleMembers b)) [root]
-  where
-    edges : List (RootName, RootName)
-    edges = map (\k => (contractConsumer k, contractPublisher k)) (bundleContracts b)
-    step : List RootName -> List RootName
-    step rs = nub (rs ++ concatMap (\(c, p) => if elem c rs then [p] else if elem p rs then [c] else []) edges)
-    grow : Nat -> List RootName -> List RootName
-    grow Z rs = rs
-    grow (S n) rs = grow n (step rs)
-
--- The schemas the owner fence admits for an installation (Emit.Admin.ownSchemas of each installation migrated in its
--- one transaction): the one role that runs that transaction owns them all, and nothing else.
-fenceOf : CheckedBundle -> RootName -> Outcome (List1 SqlIdent)
-fenceOf b root =
-  let peers = coordinatedWith b root in
-  andThen (gatherAll (ownSchemas . installationSchema . snd) (filter (\(r, _) => elem r peers) (bundleMembers b))) (\ls =>
+-- The schemas the owner fence admits for a bundle (Emit.Admin.ownSchemas of every installation in the bundle, which
+-- `grizzle migrate` applies together in one transaction): the installer that runs that transaction owns them all, and
+-- nothing outside the bundle (GZ0924).
+fenceOf : CheckedBundle -> Outcome (List1 SqlIdent)
+fenceOf b =
+  andThen (gatherAll (ownSchemas . installationSchema . snd) (bundleMembers b)) (\ls =>
     case concatMap forget ls of
       [] => Internal (MkIce InCompilePipeline (Missed (LookupMember MInstallation WholeInstallation)))
       (x :: xs) => Done (x ::: xs))
@@ -436,7 +422,7 @@ generatedOf b ks (MkChecked i hist c den origin) =
   fromOrigin origin (andThen (both (loweredOfWith idxHist i.installer i.advice ks c) (wakesOf (installationLogical c) den)) (\((pub, lw), wakes) =>
   mapOutcome (\(ms, (admin, (docs, ()))) => (pub, MkEmitted root ms admin docs (pinsOf c)))
     (both (modulesOf i.input.emit.exports den wakes lw)
-          (both (mapOutcome (\(n, own) => adminText root n own lw.extensions lw.migrationLocks) (both (positionOf b root) (fenceOf b root))) (both (documentsOf root lw) (exportsComputed c lw))))))
+          (both (mapOutcome (\(n, own) => adminText root n own lw.extensions lw.migrationLocks) (both (positionOf b root) (fenceOf b))) (both (documentsOf root lw) (exportsComputed c lw))))))
 
 -- A draft's answer: its folder's files by name and the snapshot after it. Its interface record is none: what an
 -- installation publishes stands in its snapshot's description, which the next migration re-checks as the committed bundle.

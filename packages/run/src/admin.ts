@@ -38,11 +38,10 @@ export interface AdminHistory {
 	/** Every stored large object (`int8` id, `text` owner), in id order: grizzle writes none. */
 	readonly largeObjects: Statement
 	/**
-	 * The schemas outside the installation's own, and outside those of the installations its publications and imports
-	 * connect it to (which the same transaction migrates), that the migrating role owns, or holds an object it owns in,
-	 * itself or through a role it is a member of (`text`, each once): run first in the migration's transaction, before
-	 * the lock; any row refuses it, naming the other installation, so no shared owner bridges two installations the
-	 * migration does not install together.
+	 * The schemas outside those of every installation of the project (which one transaction migrates as one role,
+	 * connected or not) that the migrating role owns, or holds an object it owns in, itself or through a role it is a
+	 * member of (`text`, each once): run first in the migration's transaction, before the lock; any row refuses it,
+	 * naming those schemas, so the migrating role owns nothing that belongs to no installation it migrates.
 	 */
 	readonly ownerForeign: Statement
 	/**

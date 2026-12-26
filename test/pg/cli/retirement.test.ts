@@ -128,7 +128,8 @@ const qtiB = Effect.fn("qtiB")(function* (dir: string) {
 
 /**
  * The stationary installation's project in `dir`: the aggregate fixture's schema, under plan advice off, installed by a
- * managed administrator of its own (the owner fence, GZ0924: one role owns one installation).
+ * managed administrator of its own (the owner fence, GZ0924: a migrating role owns nothing outside its project's
+ * installations).
  */
 const tallyAt = Effect.fn("tallyAt")(function* (checkoutRoot: string, dir: string) {
 	const fs = yield* FileSystem.FileSystem
@@ -195,9 +196,9 @@ const installerDropped = (database: string, role: string): ReadonlyArray<string>
 
 /**
  * The module's sequence, steps 1 to 6 and the configuration's retirements after them. Each installation is installed
- * by an installer of its own, since one role owns one installation (the owner fence, GZ0924): the stationary one
- * generated, drafted and migrated by the command line, and QTI's a then b applied together (adjacent, both contracts
- * accepted) before c, b's contract again alone and the same, retires a's.
+ * by an installer of its own, since a migrating role owns nothing outside its project's installations (the owner fence,
+ * GZ0924): the stationary one generated, drafted and migrated by the command line, and QTI's a then b applied together
+ * (adjacent, both contracts accepted) before c, b's contract again alone and the same, retires a's.
  */
 const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 	Effect.scoped(

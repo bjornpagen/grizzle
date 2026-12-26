@@ -455,10 +455,11 @@ historyDrain r =
        (dmlHolds (EBinOp OpEq (ECol alias (colOf ColDeployment)) (EParam 0))) NoRowsReturned))
     []
 
-||| The schemas outside the installation's own (`own`) that the migrating role owns, or holds an object it owns in,
-||| itself or through a role it is a member of (one `text` column, each once): the owner fence the CLI runs first in
-||| every folder's transaction, before its lock, refusing the folder and naming the other installation when it answers
-||| any row, so no shared owner bridges two installations by ownership (QTI-service GRZ-2349).
+||| The schemas outside `own` (the schemas of every installation of the bundle one migration installs, connected or
+||| not: Compile.Pipeline's fenceOf) that the migrating role owns, or holds an object it owns in, itself or through a
+||| role it is a member of (one `text` column, each once): the owner fence the CLI runs first in the migration's
+||| transaction, before its lock, refusing the migration and naming those schemas when it answers any row, so the one
+||| role that installs the bundle owns nothing that belongs to no installation of it (QTI-service GRZ-2349).
 export
 historyOwnerForeign : List1 SqlIdent -> AdminStmt
 historyOwnerForeign own =

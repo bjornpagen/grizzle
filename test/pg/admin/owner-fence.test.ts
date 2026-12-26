@@ -7,7 +7,8 @@
  * schema is refused naming public; a superuser, a member of every role (PostgreSQL 19's is_member_of_role), is refused
  * alike. The database's shared extensions schema and its system schemas are never another installation.
  *
- * Oracle: the specification, packages/run's AdminHistory.ownerForeign: no shared owner bridges two installations.
+ * Oracle: the specification, packages/run's AdminHistory.ownerForeign: the migrating role owns nothing outside the
+ * installations it migrates.
  *
  * Features: how the migrating role reaches the other installation's schema.
  */
@@ -183,7 +184,7 @@ export const theOwnerFenceNamesEverySchemaTheMigratingRoleBridgesTo = property.e
 				),
 		oracle: {
 			kind: "specification",
-			name: "packages/run's AdminHistory.ownerForeign: no shared owner bridges two installations"
+			name: "packages/run's AdminHistory.ownerForeign: the migrating role owns nothing outside the installations it migrates"
 		},
 		box: "root Shop's internals beside schema Other and its table, each owned by the migrating role, its owner's member or another role",
 		kept: [],

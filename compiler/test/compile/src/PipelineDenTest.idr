@@ -790,7 +790,42 @@ checkLoginOnlyEndpointEmit pg =
       AnswerRefused rs => Left ("loginOnlyEndpointEmit: unexpected refusals: " ++ show (map refusalKey (neToList rs)))
       _ => Left "loginOnlyEndpointEmit: unexpected answer"
 
--- Case 9: a flow whose Due reads a STORED derived relation is woken by the application writes that feed it, through
+-- Case 9: two installations in one bundle with no current import contract (the state after a consumer unimports a
+-- publisher before draining and withdrawing) still admit every bundle installation's schemas in each admin module's
+-- ownerForeign fence, because `grizzle migrate` applies all bundle installations in one transaction.
+checkBundleOwnerFenceWithoutActiveContract : (0 pg : Pg19Assumed) -> Either String ()
+checkBundleOwnerFenceWithoutActiveContract pg =
+  let instOf = \rootName : Name =>
+        oneLayer (MkSchema
+          rootName noNames [] [] [] [] [] [] [] [] [] [] [] []
+          [MkPrincipal (nm "app") [] [] [] [] [] [] [] []]
+          [MkLoginRole (nm "worker") (MkNonEmpty (nm "app") []) pos10 pos1000]
+          [] [] [] [] [])
+      itemOf = \rootName : Name =>
+        JObject
+          [ ("history", JObject [("kind", JString "fresh")])
+          , ("input", encodeInputJson (unspanned (instOf rootName) (MkEmitMap [])))
+          , ("installer", JString "bootstrapSuperuser")
+          , ("planAdvice", JString "off") ]
+      reqBytes = envelopeOf (JObject
+        [ ("installations", JArray [itemOf (nm "Alpha"), itemOf (nm "Beta")])
+        , ("kind", JString "generate") ])
+      hasBoth = \txt : String =>
+        isInfixOf "E'__grizzle__Alpha'" txt && isInfixOf "E'Alpha'" txt
+        && isInfixOf "E'__grizzle__Beta'" txt && isInfixOf "E'Beta'" txt in
+  do
+    ans <- runReq pg reqBytes
+    case ans of
+      AnswerGenerated out =>
+        let admins = mapToList out.admin in
+        if length admins == 2 && all (\(_, txt) => hasBoth txt) admins
+          then Right ()
+          else Left ("bundleOwnerFence: expected both Alpha and Beta schemas in both admin ownerForeign queries")
+      AnswerIce ice => Left ("bundleOwnerFence: unexpected ICE: " ++ renderDoc (iceDoc ice))
+      AnswerRefused rs => Left ("bundleOwnerFence: unexpected refusals: " ++ show (map refusalKey (neToList rs)))
+      _ => Left "bundleOwnerFence: unexpected answer"
+
+-- Case 10: a flow whose Due reads a STORED derived relation is woken by the application writes that feed it, through
 -- every stored relation between them, by each one's polarity. `Open = Gate ▷ Blocker` and `Ready = Open ▷ Veto` are
 -- each read ordered by a query (`firstOpen`, `firstReady`), so the storage plan stores both and every reader reads them
 -- as their tables; task `Work` awaits its row of `Ready`. A row arrives in `Ready` where a `Gate` is added (through
@@ -909,7 +944,7 @@ checkWakesThroughStored pg = do
                 else Left ("stored js: " ++ program ++ " does not end `" ++ wakes ++ "`: " ++ line)
       found => Left ("stored js: " ++ show (length found) ++ " exports named " ++ program)
 
--- Case 10: one unexported query served by exported login roles of two schema modules has no module both generated
+-- Case 11: one unexported query served by exported login roles of two schema modules has no module both generated
 -- modules can import it from without an import the author's source does not have (placed in the first login role's
 -- module, the other module would import it from there and the two could import each other), so it is refused, naming
 -- the query and the repair.
@@ -963,6 +998,7 @@ runAll pg = concatMap one
   , checkWakesPolarity pg
   , checkWakesCrossFlow pg
   , checkLoginOnlyEndpointEmit pg
+  , checkBundleOwnerFenceWithoutActiveContract pg
   , checkWakesThroughStored pg
   , checkSplitServedRefused pg ]
   where
@@ -974,7 +1010,7 @@ main : IO ()
 main = do
   pg <- assumePg19
   case runAll pg of
-    [] => putStrLn "grizzle-compile-den-test: 10/10 cases passed"
+    [] => putStrLn "grizzle-compile-den-test: 11/11 cases passed"
     errs => do
       traverse_ (\e => putStrLn ("FAIL: " ++ e)) errs
       exitWith (ExitFailure 1)
