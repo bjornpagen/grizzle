@@ -1,7 +1,8 @@
 /**
  * What the properties of generate.test.ts read: a scratch copy of the fixture project (test/unit/cli/fixtures/project)
  * under the checkout's cache, so its schema module resolves the TypeScript API from the workspace; the
- * stand-in engine run by Node; and the answer lines the protocol reader is held to.
+ * stand-in engine run by Node; the committed folders a check passes over; and the answer lines the protocol reader is
+ * held to.
  */
 
 import { readAnswer } from "@bjornpagen/grizzle-engine/protocol"
@@ -20,9 +21,16 @@ import {
 	type Scope,
 	String as Str
 } from "effect"
+import {
+	newTransactionHeader,
+	noTransactionHeader,
+	verifyOnlineFolderResumable
+} from "#cli/apply.ts"
+import { parseCommand } from "#cli/command.ts"
 import type { Engine } from "#cli/engine.ts"
 import { type CliError, type CliReason, diagnosticOf, type Staleness } from "#cli/errors.ts"
 import { check, generate } from "#cli/generate.ts"
+import { migrateNew } from "#cli/migrate.ts"
 import { loadProject, type Project } from "#cli/project.ts"
 import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
 
@@ -248,6 +256,139 @@ export const generateThenCheck = (t: Tamper, c: Case<TamperSituation>) =>
 				const kept = yield* fs.exists(joinPath(project.root, vendored))
 				assert.equal(kept, true, "generate never deletes a file it never wrote")
 			}
+		})
+	)
+
+/** The declared authorization of `args`, read as `grizzle migrate new grizzle.config.ts init <args>` reads it. */
+export const declaredOf = (args: ReadonlyArray<string>) => {
+	const parsed = parseCommand(["migrate", "new", "grizzle.config.ts", "init", ...args])
+	return parsed.kind === "command" && parsed.command.kind === "migrateNew"
+		? parsed.command.declared
+		: assert.fail(`the arguments do not read: ${Arr.join(args, " ")}`)
+}
+
+/** What the committed folder a check passes over holds: SQL a draft and an apply take, or one way they refuse it. */
+export type Committed =
+	| "an atomic folder"
+	| "a guard after a pre-final commit"
+	| "an uncleared guard in the final transaction"
+	| "a clear after a pre-final commit"
+	| "a pre-final statement outside the resumable set"
+	| "a no-transaction file that builds no index"
+
+export const committeds: Gen<Committed> = (s) =>
+	s.draw(
+		element([
+			"an atomic folder",
+			"a guard after a pre-final commit",
+			"an uncleared guard in the final transaction",
+			"a clear after a pre-final commit",
+			"a pre-final statement outside the resumable set",
+			"a no-transaction file that builds no index"
+		] as const)
+	)
+
+/** The folder the fixture project's first draft commits. */
+const committed = "migrations/Shop/1_init"
+
+/** An index built outside a transaction: once it is built, the folder's earlier files have committed. */
+const builtIndex = `${noTransactionHeader}CREATE INDEX CONCURRENTLY "Item_title" ON "Shop"."Item" USING btree ("title");\n`
+
+/** A reshape behind the engine's empty-table guard: it raises GZ010 on a table that holds a row. */
+const guardedReshape =
+	'DO LANGUAGE plpgsql E\'BEGIN LOCK TABLE "Shop"."Item" IN ACCESS EXCLUSIVE MODE; IF EXISTS (SELECT 1 FROM "Shop"."Item" LIMIT 1) THEN RAISE EXCEPTION USING ERRCODE = \'\'GZ010\'\', MESSAGE = E\'\'table "Shop"."Item" is not empty: empty-table reshape refused\'\'; END IF;  END;\';\nALTER TABLE "Shop"."Item" DROP CONSTRAINT "TitleLength";\n'
+
+/** The folder's last transaction, which commits with the history. */
+const lastTransaction = `${newTransactionHeader}ALTER TABLE "Shop"."Item" VALIDATE CONSTRAINT "TitleLength";\n`
+
+/**
+ * Each committed folder's SQL files in their order, and the lines a draft and an apply print for them
+ * (packages/cli/src/apply.ts verifyOnlineFolderResumable): none for a folder they take, else its refusal GZ0934 at the
+ * file that cannot resume.
+ */
+const committedAs: Readonly<
+	Record<
+		Committed,
+		{
+			readonly files: ReadonlyArray<{ readonly file: string; readonly text: string }>
+			readonly lines: ReadonlyArray<string>
+		}
+	>
+> = {
+	"an atomic folder": {
+		files: [{ file: "1.sql", text: "CREATE SCHEMA Shop;\n" }],
+		lines: []
+	},
+	"a guard after a pre-final commit": {
+		files: [
+			{ file: "1.sql", text: builtIndex },
+			{ file: "2.sql", text: guardedReshape },
+			{ file: "3.sql", text: lastTransaction }
+		],
+		lines: [
+			`${committed}/2.sql GZ0934 a live-data empty-table guard (GZ010) cannot be scheduled after a prior pre-final commit`
+		]
+	},
+	"an uncleared guard in the final transaction": {
+		files: [
+			{ file: "1.sql", text: builtIndex },
+			{ file: "2.sql", text: guardedReshape }
+		],
+		lines: [
+			`${committed}/2.sql GZ0934 live-data empty-table guard (GZ010) on uncleared table "Shop"."Item" is scheduled after a pre-final commit`
+		]
+	},
+	"a clear after a pre-final commit": {
+		files: [
+			{ file: "1.sql", text: builtIndex },
+			{ file: "2.sql", text: 'DELETE FROM "Shop"."Item";\n' },
+			{ file: "3.sql", text: lastTransaction }
+		],
+		lines: [
+			`${committed}/2.sql GZ0934 a stored-table clear (DELETE FROM) cannot be scheduled after a prior pre-final commit`
+		]
+	},
+	"a pre-final statement outside the resumable set": {
+		files: [
+			{ file: "1.sql", text: 'SELECT 1 FROM "Shop"."Item";\n' },
+			{ file: "2.sql", text: builtIndex }
+		],
+		lines: [
+			`${committed}/1.sql GZ0934 pre-final online migration statement is not in the proven-resumable DDL set; retrying after a failure could leave the folder half-applied`
+		]
+	},
+	"a no-transaction file that builds no index": {
+		files: [{ file: "1.sql", text: `${noTransactionHeader}VACUUM "Shop"."Item";\n` }],
+		lines: [
+			`${committed}/1.sql GZ0934 a -- grizzle: no-transaction file must be a single CREATE/DROP INDEX CONCURRENTLY statement`
+		]
+	}
+}
+
+/**
+ * A first draft commits the fixture project's folder, whose SQL is then the case's. A draft and an apply judge that
+ * SQL, taking it or refusing it GZ0934 at its file; check passes over it either way, as it does after generate with
+ * no folder at all: it judges generated files alone, and no generate repairs a committed folder.
+ */
+export const checkedOverCommitted = (f: Committed, c: Case<Committed>) =>
+	inScratch((project) =>
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
+			c.note(f)
+			const { files, lines } = committedAs[f]
+			yield* migrateNew(project, engine("generate"), "init", declaredOf([]), [])
+			yield* fs.remove(joinPath(project.root, committed, "1.sql"))
+			for (const { file, text } of files) {
+				yield* fs.writeFileString(joinPath(project.root, committed, file), text)
+			}
+			const judged = yield* Effect.result(verifyOnlineFolderResumable(committed, files))
+			assert.deepEqual(
+				judged._tag === "Failure" ? diagnosticOf(judged.failure.reason).lines : [],
+				lines,
+				"a draft and an apply take the folder, or refuse it at the file that cannot resume"
+			)
+			yield* generate(project, engine("generate"))
+			yield* check(project, engine("generate"))
 		})
 	)
 

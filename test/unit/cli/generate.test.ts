@@ -8,14 +8,20 @@
  * - A refusal at a node of the desc is reported at the line of the TypeScript call that built it, and nothing is
  *   written.
  * - Every answer line that breaks the protocol is refused.
+ * - check judges generated files alone: it passes over a committed folder whether a draft and an apply take it or
+ *   refuse it as unresumable (GZ0934), since no generate repairs a committed folder.
  *
- * Oracle: the specification, packages/engine/src/protocol.ts; the fixture module's own source lines for spans.
+ * Oracle: the specification, packages/engine/src/protocol.ts; the fixture module's own source lines for spans; and
+ * packages/cli/src/apply.ts verifyOnlineFolderResumable for what a draft and an apply refuse.
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import {
+	type Committed,
+	checkedOverCommitted,
+	committeds,
 	generateThenCheck,
 	type Malformed,
 	malformations,
@@ -83,6 +89,48 @@ export const generateWritesWhatCheckAcceptsAndCheckRefusesEveryStaleFile = prope
 				original: "\t\t\tif (!inputs.has(p.root)) {",
 				replacement: "\t\t\tif (false) {",
 				why: "Publications of a root no installation holds are written as if the project published them."
+			}
+		]
+	}
+)
+
+/**
+ * check passes over a committed folder a draft and an apply refuse as unresumable (GZ0934), as over one they take:
+ * the refusal is theirs, raised where a folder is drafted and where it is applied. A check that raised it would fail
+ * on a folder every database has applied, which nothing can then change.
+ */
+export const checkPassesOverACommittedFolderADraftAndAnApplyRefuse = property.exhaust(
+	finite(committeds),
+	{
+		needs: {},
+		situations: [
+			"an atomic folder",
+			"a guard after a pre-final commit",
+			"an uncleared guard in the final transaction",
+			"a clear after a pre-final commit",
+			"a pre-final statement outside the resumable set",
+			"a no-transaction file that builds no index"
+		] satisfies ReadonlyArray<Reached<Committed>>,
+		check: (_, c) => (f) => checkedOverCommitted(f, c),
+		oracle: {
+			kind: "specification",
+			name: "packages/cli/src/generate.ts check: Stale alone; packages/cli/src/apply.ts verifyOnlineFolderResumable: GZ0934, raised by migrate new and migrate"
+		},
+		box: "a committed folder a draft and an apply take, and each way they refuse one as unresumable",
+		kept: [],
+		kills: [
+			{
+				file: "packages/cli/src/generate.ts",
+				original: "\t\tconst found = [\n",
+				replacement:
+					'\t\tconst folderFiles = yield* FileSystem.FileSystem\n\t\tconst { verifyOnlineFolderResumable } = yield* Effect.promise(() => import("#cli/apply.ts"))\n\t\tfor (const inst of yield* installationsOf(project)) {\n\t\t\tfor (const { folder } of inst.folders) {\n\t\t\t\tconst at = "migrations/" + inst.root + "/" + folder\n\t\t\t\tconst dir = project.root + "/" + at\n\t\t\t\tconst names = yield* folderFiles.readDirectory(dir).pipe(Effect.orDie)\n\t\t\t\tconst sql = yield* Effect.forEach(Arr.sort(Arr.filter(names, Str.endsWith(".sql")), textOrder), (file) => folderFiles.readFileString(dir + "/" + file).pipe(Effect.orDie, Effect.map((text) => ({ file, text }))))\n\t\t\t\tyield* verifyOnlineFolderResumable(at, sql)\n\t\t\t}\n\t\t}\n\t\tconst found = [\n',
+				why: "A check that judges each committed folder's resumability refuses a folder no generate repairs."
+			},
+			{
+				file: "packages/cli/src/apply.ts",
+				original: '\t\t\t\tif (d.kind === "guardedFirstTxBlock") {\n\t\t\t\t\tif (segIdx > 0) {',
+				replacement: '\t\t\t\tif (d.kind === "guardedFirstTxBlock") {\n\t\t\t\t\tif (false) {',
+				why: "A verifier that takes a guard after a pre-final commit leaves a draft and an apply nothing to refuse: the folder commits its first files, then stops at the guard on a table that holds a row."
 			}
 		]
 	}

@@ -30,7 +30,6 @@ import {
 	String as Str
 } from "effect"
 import type { ChildProcessSpawner } from "effect/process"
-import { verifyOnlineFolderResumable } from "#cli/apply.ts"
 import { isInsidePath, isOwnedSegment } from "#cli/config.ts"
 import { packageModuleFiles } from "#cli/describe.ts"
 import { type Engine, exchange } from "#cli/engine.ts"
@@ -377,36 +376,12 @@ const drift = (
 		)
 	})
 
-/** Verifies every committed online multi-transaction migration folder is provably resumable (GZ0934). */
-const verifyCommittedOnlineFolders = (
-	project: Project
-): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
-	Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem
-		const path = yield* Path.Path
-		const installations = yield* installationsOf(project)
-		for (const inst of installations) {
-			for (const entry of inst.folders) {
-				const rel = `migrations/${inst.root}/${entry.folder}`
-				const dir = path.join(project.root, rel)
-				const entries = yield* fs.readDirectory(dir).pipe(Effect.mapError(fileFault(rel)))
-				const sqlNames = Arr.sort(
-					Arr.filter(entries, (name) => Str.endsWith(".sql")(name)),
-					textOrder
-				)
-				const sqlFiles: Array<Readonly<{ readonly file: string; readonly text: string }>> = []
-				for (const name of sqlNames) {
-					const text = yield* fs
-						.readFileString(path.join(dir, name))
-						.pipe(Effect.mapError(fileFault(`${rel}/${name}`)))
-					sqlFiles.push({ file: name, text })
-				}
-				yield* verifyOnlineFolderResumable(rel, sqlFiles)
-			}
-		}
-	})
-
-/** `grizzle check`: fails OnlineFolderUnresumable on unresumable online folders and Stale on drifted generated files. */
+/**
+ * `grizzle check`: fails Stale naming every generated file that is not what generate writes. It judges generated
+ * files alone: whether a committed online folder can resume (GZ0934) is judged where the folder is drafted
+ * (`grizzle migrate new`) and where it is applied (`grizzle migrate`), never here, so a folder every database has
+ * already applied cannot fail a check that nothing can then repair.
+ */
 export const check = (
 	project: Project,
 	engine: Engine
@@ -416,7 +391,6 @@ export const check = (
 	FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > =>
 	Effect.gen(function* () {
-		yield* verifyCommittedOnlineFolders(project)
 		const { files, besides } = yield* compile(project, engine)
 		const drifted = yield* drift(project, files)
 		const besideDrifted = yield* besideDrift(besides)

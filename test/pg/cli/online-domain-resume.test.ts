@@ -11,8 +11,9 @@
  *   online migration), then runs `grizzle migrate` and verifies exact-definition skip + full completion + all receipts.
  * - `half-applied-definition-mismatch-diverges`: alters an already-present pre-final domain's definition before retry
  *   and verifies `grizzle migrate` fails closed with `GZ0917` (`Diverged`) instead of silently skipping.
- * - `unresumable-folder-refused-by-check`: injects an unresumable SQL statement into a pre-final segment and verifies
- *   `grizzle check` refuses `GZ0934` (`OnlineFolderUnresumable`).
+ * - `unresumable-folder-refused-by-migrate`: injects an unresumable SQL statement into a pre-final segment and verifies
+ *   `grizzle check` stays green (it judges generated files alone) while `grizzle migrate` refuses `GZ0934`
+ *   (`OnlineFolderUnresumable`) before it applies anything.
  *
  * Oracle: PostgreSQL 19 catalog (`pg_type`, `pg_constraint.convalidated`, `pg_index.indisvalid`,
  * `__grizzle__DomRes.generation`, `__grizzle__DomRes.migration_history`) and CLI exit codes (`0`, `GZ0917`, `GZ0934`).
@@ -248,7 +249,7 @@ const scenarioKinds = [
 	"half-applied-resume-exact-match",
 	"half-applied-filled-table-resume",
 	"half-applied-definition-mismatch-diverges",
-	"unresumable-folder-refused-by-check"
+	"unresumable-folder-refused-by-migrate"
 ] as const
 
 type ScenarioKind = (typeof scenarioKinds)[number]
@@ -357,13 +358,15 @@ export const onlineDomainWideningAndPreFinalResumeOnPg19 = property.exhaust(scen
 						return
 					}
 
-					if (scenario === "unresumable-folder-refused-by-check") {
+					if (scenario === "unresumable-folder-refused-by-migrate") {
 						yield* fs.writeFileString(`${v2Dir}/000.sql`, `SELECT 1 FROM "${root}"."Event";\n`)
-						const bad = yield* runRaw(["check", "grizzle.config.ts"])
+						yield* ok(["check", "grizzle.config.ts"])
+						const bad = yield* runRaw(["migrate", "grizzle.config.ts", "--lock-wait", "5"])
 						assert.ok(
 							bad.status === 1 && Arr.some(bad.lines, Str.includes("GZ0934")),
-							`grizzle check must refuse unresumable pre-final file with GZ0934: ${Arr.join(bad.lines, "\n")}`
+							`grizzle migrate must refuse unresumable pre-final file with GZ0934: ${Arr.join(bad.lines, "\n")}`
 						)
+						assert.deepEqual(yield* genCount(), ["1"], "the refusal applies nothing of v2")
 						return
 					}
 
@@ -472,9 +475,9 @@ export const onlineDomainWideningAndPreFinalResumeOnPg19 = property.exhaust(scen
 			),
 	oracle: {
 		kind: "specification",
-		name: "Online enum-domain widening validates without GZ010, pre-final CREATE DOMAIN/TYPE resume verifies exact definition (Diverged on mismatch), and grizzle check refuses unresumable pre-final files (GZ0934)"
+		name: "Online enum-domain widening validates without GZ010, pre-final CREATE DOMAIN/TYPE resume verifies exact definition (Diverged on mismatch), and grizzle migrate refuses unresumable pre-final files (GZ0934) that grizzle check passes"
 	},
-	box: "(scenario: widened-enum-on-populated-table | half-applied-resume-exact-match | half-applied-filled-table-resume | half-applied-definition-mismatch-diverges | unresumable-folder-refused-by-check)",
+	box: "(scenario: widened-enum-on-populated-table | half-applied-resume-exact-match | half-applied-filled-table-resume | half-applied-definition-mismatch-diverges | unresumable-folder-refused-by-migrate)",
 	kept: [],
 	kills: []
 })

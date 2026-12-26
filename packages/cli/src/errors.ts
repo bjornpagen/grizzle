@@ -185,7 +185,12 @@ export class StepRefused extends Data.TaggedError("StepRefused")<{
 	readonly fault: string
 }> {}
 
-/** migrate new / check / migrate: an online multi-transaction folder holds a pre-final file not proven resumable (GZ0934). */
+/**
+ * migrate new / migrate: an online folder cannot resume once interrupted (GZ0934): a file outside a transaction that
+ * is no single concurrent index statement, a pre-final statement not proven resumable, or a guard or clear scheduled
+ * after a pre-final commit. It is raised where a folder is drafted and where it is applied, never by check, which
+ * judges generated files alone.
+ */
 export class OnlineFolderUnresumable extends Data.TaggedError("OnlineFolderUnresumable")<{
 	readonly at: string
 	readonly detail: string
@@ -376,8 +381,8 @@ const stalenessLine = (f: { readonly path: string; readonly staleness: Staleness
  * DATABASE the operator runs (1); GZ0930 migrate: a first install's lock demand passes the server's whole lock table (1);
  * GZ0931 migrate: a call holds the call gate while a folder retires contracts, nothing applied (1); GZ0932 migrate new: a
  * --step module is missing, does not load, or exports no call of a write program (2); GZ0933 migrate new: the program's
- * encoder refused a --step module's input, nothing drafted (1); GZ0934 migrate new / check / migrate: a
- * multi-transaction online folder holds a pre-final file not proven resumable (1).
+ * encoder refused a --step module's input, nothing drafted (1); GZ0934 migrate new / migrate: an online folder
+ * cannot resume once interrupted (1).
  */
 export const diagnosticOf = (reason: CliReason): Diagnostic => {
 	switch (reason._tag) {

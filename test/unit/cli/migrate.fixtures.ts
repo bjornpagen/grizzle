@@ -9,7 +9,6 @@ import type { Gen } from "@bjornpagen/testing/gen"
 import { element } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Console, Effect, FileSystem, String as Str } from "effect"
-import { parseCommand } from "#cli/command.ts"
 import { diagnosticOf } from "#cli/errors.ts"
 import { installationsOf, installedOf } from "#cli/installations.ts"
 import {
@@ -21,15 +20,7 @@ import {
 } from "#cli/migrate.ts"
 import type { Project } from "#cli/project.ts"
 import { joinPath } from "#test/support/files.ts"
-import { engine, inScratch } from "#test/unit/cli/generate.fixtures.ts"
-
-/** The declared authorization of `args`, read as `grizzle migrate new grizzle.config.ts init <args>` reads it. */
-const declaredOf = (args: ReadonlyArray<string>) => {
-	const parsed = parseCommand(["migrate", "new", "grizzle.config.ts", "init", ...args])
-	return parsed.kind === "command" && parsed.command.kind === "migrateNew"
-		? parsed.command.declared
-		: assert.fail(`the arguments do not read: ${Arr.join(args, " ")}`)
-}
+import { declaredOf, engine, inScratch } from "#test/unit/cli/generate.fixtures.ts"
 
 /** The committed folders a draft beside a stray folder meets, the stray's name and the refusal's lines. */
 const strays: Readonly<
