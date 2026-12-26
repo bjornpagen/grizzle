@@ -16,18 +16,16 @@
  */
 
 import * as R from "@bjornpagen/grizzle-run"
-import { jsonObject } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember } from "@bjornpagen/testing/resources"
 import { Effect, Layer } from "effect"
 import { mountCaller } from "#edge-test/edge.fixtures.ts"
-import { doorWorker, whoRun } from "#edge-test/pg/door.endpoints.ts"
+import { doorWorker, roleOfSession, whoRun } from "#edge-test/pg/door.endpoints.ts"
 import { installed, superuserClient } from "#edge-test/pg/door.fixtures.ts"
 import { providing, webResponse } from "#edge/host.ts"
 import { mount, type WorkerPooler } from "#edge/mount.ts"
-import { principalPayload } from "#edge/oauth/attest.ts"
 
 /** The member as a Worker's pooler would reach it for login `l_door_a`: its connection string, over its socket. */
 const connectionOf = (member: PgMember, database: string): string =>
@@ -125,13 +123,11 @@ export const aWorkersColdCallProbesTheCacheOnlyOverHyperdrive = property.exhaust
 /** The ways a request reaches a mounted Worker's login: its `fetch`, its direct call, its direct QueryDb. */
 const ways = ["fetch", "call", "db"] as const
 
-/** The session's payload as the application verified it: what `fetch` decodes the role's claims from. */
-const verified = principalPayload(jsonObject([["sub", "user_2abc"]]), [])
-
 /**
  * A cold isolate's two reads through one mounted Worker over Hyperdrive, each by any of its ways, answer the same
  * rows, and the cache probe ran once: the ways share the mount's one isolate state, so the second read handshakes and
- * probes nothing.
+ * probes nothing. The direct part mints its `VerifiedSession` via `direct.verify` and decodes its role via
+ * `direct.caller` with zero second JWT verification.
  */
 export const aWorkersWaysToItsLoginShareOneColdIsolate = property.exhaust(
 	finite((source) => ({
@@ -159,6 +155,8 @@ export const aWorkersWaysToItsLoginShareOneColdIsolate = property.exhaust(
 					})
 					const background: Array<Promise<unknown>> = []
 					const context = { waitUntil: (promise: Promise<unknown>) => background.push(promise) }
+					const direct = worker.direct(env, context)
+					const verified = yield* direct.verify(get("/who")).pipe(Effect.orDie)
 					const read = (way: (typeof ways)[number]): Effect.Effect<string> => {
 						switch (way) {
 							case "fetch":
@@ -170,10 +168,26 @@ export const aWorkersWaysToItsLoginShareOneColdIsolate = property.exhaust(
 									.direct(env, context)
 									.call(new Request("https://edge.example/who"), verified)
 									.pipe(
+										Effect.tap((answer) =>
+											Effect.sync(() => {
+												assert.deepEqual(
+													answer.route,
+													{
+														tag: "Matched",
+														method: "GET",
+														path: "/who",
+														role: "a",
+														program: "whoA"
+													},
+													"direct.call reports the matched endpoint"
+												)
+											})
+										),
 										Effect.flatMap((answer) => Effect.promise(() => webResponse(answer).text()))
 									)
 							case "db":
-								return whoRun(verified).pipe(
+								return direct.caller(verified, roleOfSession).pipe(
+									Effect.flatMap((caller) => whoRun(caller.principal)),
 									providing(Layer.merge(worker.direct(env, context).db, R.noSqlTools)),
 									Effect.orDie
 								)

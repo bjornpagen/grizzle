@@ -1,15 +1,28 @@
 import * as R from "@bjornpagen/grizzle-run"
-import type { JsonObject } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Context, Duration, Effect, Layer, ManagedRuntime, Result } from "effect"
 import type { Signature } from "effect/crypto"
 import { FetchHttpClient, type HttpClient } from "effect/http"
 import { type Caller, callerOf, notRoleClaims, type Query } from "#edge/authorize.ts"
-import { type ClerkApi, type ClerkConfig, clerkCrypto } from "#edge/clerk.ts"
+import {
+	type ClerkApi,
+	type ClerkBackendConfig,
+	type ClerkBackendTag,
+	type ClerkConfig,
+	clerkCrypto
+} from "#edge/clerk.ts"
 import { type CallError, RequestRefused } from "#edge/errors.ts"
 import type { Endpoints, ToolCall } from "#edge/generated.ts"
-import { answersOf, handlerOf, providing, respondingWith, webResponse } from "#edge/host.ts"
+import {
+	answersOf,
+	type DirectAnswer,
+	handlerOf,
+	providing,
+	providingServices,
+	respondingWith,
+	webResponse
+} from "#edge/host.ts"
 import { kept } from "#edge/kept.ts"
-import { type Answer, plain, refusalAnswer } from "#edge/mcp.ts"
+import { plain, refusalAnswer } from "#edge/mcp.ts"
 import { backendConfig } from "#edge/oauth/backend.ts"
 import {
 	type McpResources,
@@ -25,7 +38,9 @@ import {
 	credentialOf,
 	grantPayload,
 	sessionDecode,
+	sessionDecodeVerified,
 	type Sessions,
+	VerifiedSession,
 	verifiedSessions
 } from "#edge/sessions.ts"
 
@@ -110,26 +125,39 @@ export interface VercelHost<Env> {
  * A Worker's module export: its fetch handler (developers.cloudflare.com/workers/runtime-apis/handlers/fetch), and
  * `direct`, one request's direct part (Direct), for an application whose own fetch handler serves the module's login
  * beside the mount. Both are made over the mount's one isolate state per deployment, so a Worker handshakes once per
- * cold isolate however its requests reach the login.
+ * cold isolate however its requests reach the login. `B` records whether the mount's Clerk configuration reaches the
+ * Backend API (`"Api"` or `"None"`), holding `direct.caller` to the same attestation discipline as `mount` and
+ * `callerPrincipal`.
  */
-export interface Worker<Env, L extends string> {
+export interface Worker<Env, L extends string, B extends ClerkBackendTag> {
 	readonly fetch: (request: Request, env: Env, context: WorkerContext) => Promise<Response>
-	readonly direct: (env: Env, context: WorkerContext) => Direct<L>
+	readonly direct: (env: Env, context: WorkerContext) => Direct<L, B>
 }
 
 /**
  * One request's direct part of a mounted Worker, over the host's pooler and the mount's isolate:
  *
  * - `db`: login L's QueryDb, for a program the application runs itself.
+ * - `verify`: verifies `request`'s `Authorization: Bearer` Clerk session token once using the mount's own Clerk keys
+ *   (networkless WebCrypto RS256, zero Clerk Backend API calls) and mints an opaque, mount-bound `VerifiedSession`
+ *   carrying `subject`, `expiresAtSeconds`, and the verified JWT `payload`.
+ * - `caller`: decodes a `VerifiedSession` minted by this mount into a typed `Caller<L, Name, C>` (`principal` and
+ *   `claims`) for one of login L's roles without verifying the JWT a second time; an attested role is admitted only on
+ *   a mount reaching Clerk's Backend API (`B = "Api"`).
  * - `call`: the request answered as the Worker's `fetch` answers it (the same route, method, role's claims, input,
- *   SLA, statuses and bodies; host.ts answersOf), its caller `principal`: the payload a role's claims decode from
- *   (oauth/attest.ts principalPayload), which the application has verified. `call` reads no bearer token and verifies
- *   nothing of `principal`. An MCP endpoint's caller is a grant for its resource, never a payload, so its path
- *   answers `unauthenticated`. The answer is data, its output JSON unwritten.
+ *   SLA, statuses and bodies; host.ts answersOf), taking a `VerifiedSession` minted by this mount (`direct.verify`) so
+ *   unverified payloads cannot compile and the JWT is never verified twice. An MCP endpoint's caller is a grant for its
+ *   resource, never a session, so its path answers `unauthenticated`. The answer is data (`DirectAnswer`), carrying
+ *   the matched `route` beside its status, headers, and unwritten JSON body.
  */
-export interface Direct<L extends string> {
+export interface Direct<L extends string, B extends ClerkBackendTag> {
 	readonly db: Layer.Layer<R.QueryDb<L>>
-	readonly call: (request: Request, principal: JsonObject) => Effect.Effect<Answer>
+	readonly verify: (request: Request) => Effect.Effect<VerifiedSession, RequestRefused>
+	readonly caller: <Name extends string, C>(
+		session: VerifiedSession,
+		role: R.Role<L, Name, C, [B] extends ["Api"] ? boolean : false>
+	) => Effect.Effect<Caller<L, Name, C>, RequestRefused>
+	readonly call: (request: Request, session: VerifiedSession) => Effect.Effect<DirectAnswer>
 }
 
 /**
@@ -391,14 +419,14 @@ const poolerConnection = <Env>(pooler: WorkerPooler<Env>, env: Env): string => {
  * A Worker over one login's module: its pooler reaches that login alone (and serves no SQL tool's psql login), so a
  * Worker mounts one module; more throws, as an SQL tool does.
  */
-const workers = <Env, L extends string>(
+const workers = <Env, L extends string, B extends ClerkBackendTag>(
 	module: Endpoints<L, Query<L>, boolean>,
 	more: number,
 	clerk: ClerkConfig<Env>,
 	resources: McpResources,
 	mcpSettings: { readonly [name: string]: string },
 	host: WorkersHost<Env>
-): Worker<Env, L> => {
+): Worker<Env, L, B> => {
 	if (more > 0) {
 		throw new Error("grizzle-edge: a Worker mounts one login's module (its pooler's)")
 	}
@@ -407,6 +435,7 @@ const workers = <Env, L extends string>(
 			"grizzle-edge: a Worker serves no SQL tool (its pooler reaches the module's one login)"
 		)
 	}
+	const mountIdentity = {}
 	const sla = Duration.millis(module.login.slaMillis)
 	const isolates = new Map<string, R.CloudflareIsolate<L>>()
 	const isolateOf = (deployment: string) =>
@@ -470,10 +499,36 @@ const workers = <Env, L extends string>(
 		},
 		direct: (env, context) => {
 			const workerRequest = requestOf(env, context)
+			const sources = clerkSources(clerk, env)
 			return {
 				db: R.CloudflareDb.layer(isolateOf(workerRequest.deploymentId), workerRequest),
-				call: (request, principal) =>
-					answers(request, servingOf(workerRequest, verifiedSessions(principal)))
+				verify: (request) =>
+					VerifiedSession.verify(mountIdentity, sources, request).pipe(
+						providingServices(clerkCrypto)
+					),
+				caller: (session, role) => {
+					if (sources.backend.tag === "None" && role.readsAttestation) {
+						return Effect.die(
+							new Error(
+								`grizzle-edge: the Clerk configuration: it states no Backend API (backend None), and role ${role.name} reads attested memberships, which the Backend API alone attests: state backend Api`
+							)
+						)
+					}
+					return Effect.flatMap(
+						sessionDecodeVerified(mountIdentity, sources, session, (payload) =>
+							callerOf(role, payload)
+						),
+						(decoded) =>
+							decoded.tag === "InputRefused"
+								? notRoleClaims(role.name, decoded.fault)
+								: Effect.succeed(decoded.value)
+					).pipe(providingServices(clerkServices))
+				},
+				call: (request, session) =>
+					answers(
+						request,
+						servingOf(workerRequest, verifiedSessions(mountIdentity, sources, session))
+					)
 			}
 		}
 	}
@@ -607,8 +662,12 @@ export interface Hosts<Env> {
 }
 
 /** What each host's mount answers: a Worker, or a long-lived process's handler. */
-interface MountedBy<Env, Ls extends readonly [string, ...Array<string>]> {
-	readonly workers: Worker<Env, Ls[0]>
+interface MountedBy<
+	Env,
+	Ls extends readonly [string, ...Array<string>],
+	B extends ClerkBackendTag
+> {
+	readonly workers: Worker<Env, Ls[0], B>
 	readonly node: Mounted
 	readonly vercel: Mounted
 }
@@ -656,11 +715,13 @@ export const mount = <
 	const Ls extends readonly [string, ...Array<string>],
 	const Ms extends Modules<Ls>,
 	K extends keyof Hosts<Env>,
-	M extends McpDoor
+	M extends McpDoor,
+	const B extends ClerkBackendTag
 >(options: {
 	readonly modules: Ms & Modules<Ls>
-	readonly clerk: ClerkConfig<Env> &
-		([M] extends [{ readonly tag: "Unserved" }]
+	readonly clerk: ClerkConfig<Env> & {
+		readonly backend: Extract<ClerkBackendConfig<Env>, { readonly tag: B }>
+	} & ([M] extends [{ readonly tag: "Unserved" }]
 			? [Ms[number]["readsAttestation"]] extends [false]
 				? unknown
 				: ClerkApi<Env>
@@ -668,7 +729,7 @@ export const mount = <
 	readonly mcp: M
 	readonly kind: K
 	readonly host: Hosts<Env>[K]
-}): MountedBy<Env, Ls>[K] => {
+}): MountedBy<Env, Ls, B>[K] => {
 	Result.getOrThrowWith(
 		backendFault(options.clerk, options.mcp, options.modules),
 		(fault) => new Error(`grizzle-edge: the Clerk configuration: ${fault}`)
@@ -677,7 +738,7 @@ export const mount = <
 	const { resources, settings: mcpSettings } = doorOf(options.mcp, options.modules, clerk.issuer)
 	const [first, ...rest] = options.modules
 	const mounters: {
-		readonly [H in keyof Hosts<Env>]: (host: Hosts<Env>[H]) => MountedBy<Env, Ls>[H]
+		readonly [H in keyof Hosts<Env>]: (host: Hosts<Env>[H]) => MountedBy<Env, Ls, B>[H]
 	} = {
 		workers: (host) => workers(first, rest.length, clerk, resources, mcpSettings, host),
 		node: (host) =>

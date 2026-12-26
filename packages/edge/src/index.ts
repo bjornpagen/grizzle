@@ -4,10 +4,10 @@
  * node-postgres through the Worker's transaction pooler (a caching-disabled Hyperdrive, or one that caches no read).
  */
 export { type Authorize, authorize, type Caller, type Query } from "#edge/authorize.ts"
-export type { ClerkApi, ClerkBackendConfig, ClerkConfig } from "#edge/clerk.ts"
+export type { ClerkApi, ClerkBackendConfig, ClerkBackendTag, ClerkConfig } from "#edge/clerk.ts"
 export { callStatus, refusalStatus, RequestRefused, type RefusalKind } from "#edge/errors.ts"
 export type * from "#edge/generated.ts"
-export { webResponse } from "#edge/host.ts"
+export { type DirectAnswer, type DirectRoute, webResponse } from "#edge/host.ts"
 export type { Answer } from "#edge/mcp.ts"
 export {
 	type Hosts,
@@ -26,3 +26,4 @@ export {
 	type Worker
 } from "#edge/mount.ts"
 export type { Hyperdrive, WorkerContext } from "#edge/runtime.ts"
+export type { VerifiedSession } from "#edge/sessions.ts"

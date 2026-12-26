@@ -52,6 +52,9 @@ export type ClerkBackendConfig<Env> =
 			readonly organizations: ReadonlyArray<string>
 	  }
 
+/** The tag of a Clerk Backend API configuration: `None` or `Api`. */
+export type ClerkBackendTag = ClerkBackendConfig<never>["tag"]
+
 /** A Clerk configuration that reaches the Backend API: what verifying a grant needs. */
 export interface ClerkApi<Env> {
 	readonly backend: Extract<ClerkBackendConfig<Env>, { readonly tag: "Api" }>
@@ -65,9 +68,13 @@ export interface ClerkKeys {
 	readonly tokenLifetimeSeconds: number
 }
 
-/** A verified Clerk session: the Clerk user it is for, and its token's whole payload, which a role's claims read. */
+/**
+ * A verified Clerk session: the Clerk user it is for, when its token expires (RFC 7519 `exp`, Unix seconds), and its
+ * token's whole payload, which a role's claims read.
+ */
 interface ClerkSession {
 	readonly subject: string
+	readonly expiresAtSeconds: number
 	readonly payload: JsonObject
 }
 
@@ -200,7 +207,10 @@ const checkClaims = (
 	keys: ClerkKeys,
 	payload: JsonObject,
 	nowSeconds: number
-): Result.Result<string, RequestRefused> => {
+): Result.Result<
+	{ readonly subject: string; readonly expiresAtSeconds: number },
+	RequestRefused
+> => {
 	if (textClaim(payload, "iss") !== keys.issuer) {
 		return Result.fail(unauthenticated("the token's issuer is not the instance's"))
 	}
@@ -236,7 +246,7 @@ const checkClaims = (
 			new RequestRefused({ kind: "tokenExpired", detail: "the token is expired or not yet valid" })
 		)
 	}
-	return Result.succeed(subject)
+	return Result.succeed({ subject, expiresAtSeconds: exp })
 }
 
 /** Whether a JOSE failure is a signature that is not this key's, so the next key of a rotation is tried. */
@@ -269,6 +279,10 @@ export const verifyClerkSession = (
 		const verified = yield* verifyBy(imported)
 		const payload = yield* Effect.fromResult(payloadOf(verified.payload))
 		const now = yield* Clock.currentTimeMillis
-		const subject = yield* Effect.fromResult(checkClaims(keys, payload, Math.floor(now / 1000)))
-		return { subject, payload }
+		const checked = yield* Effect.fromResult(checkClaims(keys, payload, Math.floor(now / 1000)))
+		return {
+			subject: checked.subject,
+			expiresAtSeconds: checked.expiresAtSeconds,
+			payload
+		}
 	})

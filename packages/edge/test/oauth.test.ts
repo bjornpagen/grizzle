@@ -1557,7 +1557,7 @@ export const tokenOnlySessionsSkipClerkAttestationWhileAttestedRolesRequireIt = 
 			{
 				file: "packages/edge/src/sessions.ts",
 				original: 'if (tried.kind === "done") {',
-				replacement: 'if (tried.kind === "done" && token.length < 0) {',
+				replacement: 'if (tried.kind === "done" && subject.length < 0) {',
 				why: "A token-only role calls Clerk's Backend API (attestedMemberships) on every session verification, breaking zero-network verification and failing 503 when Clerk is unavailable."
 			},
 			{
@@ -1565,7 +1565,7 @@ export const tokenOnlySessionsSkipClerkAttestationWhileAttestedRolesRequireIt = 
 				original:
 					'if (sources.backend.tag === "None") {\n\t\t\treturn yield* Effect.die(\n\t\t\t\tnew Error(\n\t\t\t\t\t"grizzle-edge: the Clerk configuration states no Backend API (backend None), and this role reads attested memberships: state backend Api"\n\t\t\t\t)\n\t\t\t)\n\t\t}',
 				replacement:
-					'if (sources.backend.tag === "None") {\n\t\t\treturn decode(principalPayload(session.payload, []))\n\t\t}',
+					'if (sources.backend.tag === "None") {\n\t\t\treturn decode(principalPayload(payload, []))\n\t\t}',
 				why: "A deployment that reaches no Backend API silently decodes attested roles against an empty attestation instead of failing closed, turning attested roles into runtime 403s and silently downgrading mixed claims sums to a fallback arm."
 			},
 			{

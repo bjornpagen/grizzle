@@ -9,13 +9,7 @@
  */
 
 import * as R from "@bjornpagen/grizzle-run"
-import {
-	isObject,
-	type Json,
-	type JsonObject,
-	jsonObject,
-	writeJson
-} from "@bjornpagen/grizzle-text/json"
+import { isObject, type Json, jsonObject, writeJson } from "@bjornpagen/grizzle-text/json"
 import { Duration, Effect } from "effect"
 import { authorize, type Query } from "#edge/authorize.ts"
 import type { CallError } from "#edge/errors.ts"
@@ -272,7 +266,7 @@ export const doorB: Endpoints<"l_door_b", Query<"l_door_b">, false> = {
 /**
  * Login A's role as a Clerk session token alone states it: its claims the token's `sub`, its one program open.
  */
-const roleOfSession: R.Role<"l_door_a", "a", { readonly sub: string }, false> = {
+export const roleOfSession: R.Role<"l_door_a", "a", { readonly sub: string }, false> = {
 	login: "l_door_a",
 	name: "a",
 	dbRole: "r_door_a",
@@ -316,22 +310,13 @@ export const doorWorker: Endpoints<"l_door_a", Query<"l_door_a">, false> = {
 }
 
 /**
- * `GET /who`'s read as an application runs it itself for the caller `principal`, on login A's QueryDb within the
- * login's SLA: its output's JSON text. A principal the role or the read refuses is the test's defect.
+ * `GET /who`'s read as an application runs it itself for the verified principal `who`, on login A's QueryDb within the
+ * login's SLA: its output's JSON text.
  */
 export const whoRun = (
-	principal: JsonObject
-): Effect.Effect<string, CallError, R.QueryDb<"l_door_a"> | R.SqlToolDb> => {
-	const authorized = whoEndpoint.authorize(principal)
-	if (authorized.tag === "InputRefused") {
-		return Effect.die(new Error(`the role refused the principal: ${authorized.fault.fault}`))
-	}
-	const prepared = authorized.value.input(jsonObject([]))
-	if (prepared.tag === "InputRefused") {
-		return Effect.die(new Error(`the read refused its input: ${prepared.fault.fault}`))
-	}
-	return prepared.value.run.pipe(
-		Effect.map(writeJson),
+	who: R.Principal<"l_door_a", "a">
+): Effect.Effect<string, CallError, R.QueryDb<"l_door_a">> =>
+	R.read(whoRead("l_door_a", "a", "whoA"), {}, who).pipe(
+		Effect.map((row) => writeJson(whoJson(row))),
 		R.Deadline.within(Duration.millis(doorWorker.login.slaMillis))
 	)
-}

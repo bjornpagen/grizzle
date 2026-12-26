@@ -154,8 +154,8 @@ Over Hyperdrive:
 ### A Worker's direct part
 
 A Worker's mount also answers `direct(env, ctx)`: one request's direct part, for an application whose own fetch handler
-serves the module's login beside the mount (a page's loader that verified the session already, a program the
-application runs itself).
+serves the module's login beside the mount (a page's loader that inspects the verified session or rewrites an endpoint's
+output without verifying the Clerk JWT a second time, or a program the application runs itself).
 
 ```ts
 // src/worker.ts
@@ -163,9 +163,11 @@ const edge = mount({ modules: [webEndpoints], clerk, mcp: { tag: "Unserved" }, k
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    const session = await verifiedSession(request, env) // the application's own verification
-    if (session === undefined) return edge.fetch(request, env, ctx)
-    const answer = await Effect.runPromise(edge.direct(env, ctx).call(request, session.principal))
+    const direct = edge.direct(env, ctx)
+    const verified = await Effect.runPromise(Effect.result(direct.verify(request)))
+    if (Result.isFailure(verified)) return edge.fetch(request, env, ctx)
+    const session = verified.success
+    const answer = await Effect.runPromise(direct.call(request, session))
     return webResponse(answer)
   },
 }
@@ -173,7 +175,9 @@ export default {
 
 | `direct(env, ctx)` | Is |
 |---|---|
-| `call(request, principal)` | the request answered as `fetch` answers it, by the same tables: the same route, method, role's claims, body bound, input decoding, SLA, statuses and bodies ("Answers"). Its caller is `principal`, the payload a role's claims decode from (`{ token, attested }`, packages/edge/src/oauth/attest.ts `principalPayload`). It reads no bearer token and calls Clerk for nothing. It answers an `Answer` (status, headers, and the output as JSON not yet written), which `webResponse` writes as a `Response`. |
+| `verify(request)` | verifies `request`'s `Authorization: Bearer` Clerk session token once using the mount's own Clerk keys (networkless WebCrypto RS256, zero Clerk Backend API calls) and mints an opaque, nominal, mount-bound `VerifiedSession` holding `subject`, `expiresAtSeconds` (RFC 7519 `exp`), and the verified JWT `payload`. |
+| `caller(session, role)` | decodes a `VerifiedSession` minted by this mount into a typed `Caller` (`{ principal, claims }`) for one of login `L`'s roles without verifying the JWT a second time; attested roles are admitted only on a mount reaching Clerk's Backend API (`backend: Api`). |
+| `call(request, session)` | the request answered as `fetch` answers it, by the same tables: the same route, method, role's claims (attesting memberships only when the role reads them under `backend: Api`), body bound, input decoding, SLA, statuses and bodies ("Answers"). It takes a `VerifiedSession` minted by this mount's `verify` (passing a raw `JsonObject` is a type error, and a session minted by another mount is refused 401 `unauthenticated`), so the JWT is verified once. It answers a `DirectAnswer`: `Answer` (status, headers, and unwritten JSON body, which `webResponse` writes as a `Response`) beside `route` (`Matched { method, path, role, program }` or `Unmatched`). |
 | `db` | the login's `R.QueryDb` layer over the host's pooler, for a program the application runs itself within `R.Deadline`. |
 
 Both are made over the mount's one isolate state per deployment, the one `fetch` uses, so a cold isolate handshakes,
@@ -181,9 +185,13 @@ and over Hyperdrive probes, once, whichever of the three its requests take
 (packages/edge/test/pg/pooler.test.ts). An application that built a second `R.CloudflareDb.isolate` beside the mount
 would pay both twice.
 
-`call` verifies nothing of `principal`: the application states that it verified the session the payload is of, and a
-payload it did not verify is a caller let in. An MCP endpoint's caller is a Clerk OAuth grant for its resource, never
-a session's payload, so `call` answers an MCP endpoint's path 401 `unauthenticated`; MCP is `fetch`'s alone.
+`VerifiedSession` is minted by `direct.verify` alone: no public cast turns an unverified `JsonObject` into a caller,
+and a session minted by one mount is refused by another. A session is what `verify` found when it ran: `caller` and
+`call` read its claims as verified, for whatever request `call` is given and whenever it is called, and check neither
+its expiry again nor that the request is the one it was minted from. The application holds it for the request it
+verified; one that keeps it longer keeps it no longer than its `expiresAtSeconds`. An MCP endpoint's caller is a
+Clerk OAuth grant for its resource, never a session token, so `call` answers an MCP endpoint's path 401
+`unauthenticated`; MCP is `fetch`'s alone.
 
 ### Clerk
 

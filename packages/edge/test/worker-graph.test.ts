@@ -61,9 +61,9 @@ export const theEdgesEntryLoadsNoNodeServer = property.exhaust(
 		kills: [
 			{
 				file: "packages/edge/src/mount.ts",
-				original: 'import { type Answer, plain, refusalAnswer } from "#edge/mcp.ts"\n',
+				original: 'import { plain, refusalAnswer } from "#edge/mcp.ts"\n',
 				replacement:
-					'import { type Answer, plain, refusalAnswer } from "#edge/mcp.ts"\nimport "#edge/node.ts"\n',
+					'import { plain, refusalAnswer } from "#edge/mcp.ts"\nimport "#edge/node.ts"\n',
 				why: "mount.ts imports the Node listener, as it did until 25 Dec 2026: every host's entry loads @effect/platform-node's server and ws, and a Worker's bundle, where ws has no WebSocket, fails as it starts."
 			}
 		]

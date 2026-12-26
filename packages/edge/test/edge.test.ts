@@ -179,6 +179,12 @@ export const mountingAModuleTheEngineNeverEmitsThrowsSoItsWorkerNeverDeploys = p
 				original: "tool.call.role !== admission.role",
 				replacement: 'tool.call.role === ""',
 				why: "An MCP endpoint whose tools run as two roles mounts, so its admission (its first tool's role) decides for a tool of another role."
+			},
+			{
+				file: "packages/edge/src/serve.ts",
+				original: "if (module.readsAttestation !== anyAttested) {",
+				replacement: "if (false) {",
+				why: "A module stating readsAttestation false while an HTTP endpoint reads attested memberships mounts without failing tablesOf."
 			}
 		]
 	}
@@ -232,10 +238,11 @@ export const mountServesOneModuleOnEveryHost = property.exhaust(
 )
 
 /**
- * A mounted Worker's direct call (mount.ts Direct) answers a request as its `fetch` answers it, its caller the payload
- * the application verified: the same route, method, role's claims and input refusals in the same order, the runtime
- * reached after them, and an MCP endpoint's path refused, since its caller is a grant for its resource and never a
- * payload.
+ * A mounted Worker's direct part (mount.ts Direct) verifies a Clerk session once via `direct.verify`, decodes its role
+ * via `direct.caller`, and answers a request via `direct.call` as `fetch` answers it: the same route, method, role's
+ * claims and input refusals in the same order, the runtime reached after them, the matched `route` on `DirectAnswer`,
+ * an MCP endpoint's path refused 401, and a `VerifiedSession` minted by another mount refused 401 on both `call` and
+ * `caller`.
  */
 export const aDirectCallAnswersItsVerifiedCallerAsFetchAnswersASession = property.exhaust(
 	finite((source) => Arr.getUnsafe(directCases, source.draw(int(0, directCases.length - 1)))),
@@ -243,8 +250,34 @@ export const aDirectCallAnswersItsVerifiedCallerAsFetchAnswersASession = propert
 		needs: {},
 		situations: [],
 		check: () => (value) =>
-			Effect.map(directAnswer(value), ({ direct, fetched }) => {
+			Effect.map(directAnswer(value), ({ direct, route, fetched, sessionMeta, callerOutcome }) => {
 				assert.equal(direct.status, value.status, `${value.name}: the status`)
+				assert.deepEqual(route, value.route, `${value.name}: the matched route`)
+				assert.equal(sessionMeta.subject, value.session.sub, `${value.name}: verified subject`)
+				assert.equal(
+					sessionMeta.expiresAtSeconds,
+					value.session.exp,
+					`${value.name}: verified expiresAtSeconds`
+				)
+				if (value.crossMount) {
+					assert.deepEqual(
+						callerOutcome,
+						{ kind: "refused", refusal: "unauthenticated" },
+						`${value.name}: cross-mount caller refused unauthenticated`
+					)
+				} else if (Str.startsWith("user_")(value.session.sub)) {
+					assert.deepEqual(
+						callerOutcome,
+						{ kind: "ok", sub: value.session.sub },
+						`${value.name}: direct.caller decodes role claims`
+					)
+				} else {
+					assert.deepEqual(
+						callerOutcome,
+						{ kind: "refused", refusal: "forbidden" },
+						`${value.name}: direct.caller refuses non-role claims`
+					)
+				}
 				if (value.asFetch) {
 					assert.deepEqual(direct, fetched, `${value.name}: the direct call's answer, and fetch's`)
 				}
@@ -252,18 +285,24 @@ export const aDirectCallAnswersItsVerifiedCallerAsFetchAnswersASession = propert
 		show: (value) => value.name,
 		oracle: {
 			kind: "specification",
-			name: "docs/edge.md Answers: the statuses and their order; an MCP endpoint's caller is a grant. And the Worker's own fetch, of the same request sent by the session's token"
+			name: "docs/edge.md Answers and Direct: VerifiedSession minted by direct.verify, mount-bound, matching fetch's status, body and route; MCP refused 401"
 		},
-		box: "every direct case: each refusal of the order, the runtime reached, and an MCP endpoint's path",
+		box: "every direct case: each refusal of the order, the runtime reached, an MCP endpoint's path, and a cross-mount VerifiedSession",
 		kept: [],
 		kills: [
 			{
 				file: "packages/edge/src/sessions.ts",
 				original:
-					"endpoint: (_request, decode) => Effect.succeed(decode(principal)),\n\tmcp: () =>\n\t\tEffect.fail(",
+					"endpoint: (_request, decode) => sessionDecodeVerified(mount, sources, session, decode),\n\tmcp: () =>\n\t\tEffect.fail(",
 				replacement:
-					"endpoint: (_request, decode) => Effect.succeed(decode(principal)),\n\tmcp: () =>\n\t\tEffect.succeed(principal) ?? Effect.fail(",
-				why: "A verified session's payload passes for an MCP endpoint's grant: a caller no authorization server issued a grant for its resource reaches the MCP endpoint's exchange."
+					"endpoint: (_request, decode) => sessionDecodeVerified(mount, sources, session, decode),\n\tmcp: () =>\n\t\tEffect.succeed(session.payload) ?? Effect.fail(",
+				why: "A verified session passes for an MCP endpoint's grant: a caller no authorization server issued a grant for its resource reaches the MCP endpoint's exchange."
+			},
+			{
+				file: "packages/edge/src/sessions.ts",
+				original: "return session.#mount === mount",
+				replacement: "return session.#mount === mount || true",
+				why: "A VerifiedSession minted by one mount is accepted by another mount's direct.call and direct.caller."
 			}
 		]
 	}

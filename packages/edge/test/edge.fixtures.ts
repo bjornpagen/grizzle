@@ -49,7 +49,7 @@ import { authorize, callerOf, type Caller, type Query } from "#edge/authorize.ts
 import { type ClerkApi, type ClerkConfig, clerkCrypto } from "#edge/clerk.ts"
 import type { RequestRefused } from "#edge/errors.ts"
 import type { Endpoints } from "#edge/generated.ts"
-import { handlerOf, providing, webResponse } from "#edge/host.ts"
+import { type DirectRoute, handlerOf, providing, webResponse } from "#edge/host.ts"
 import { kept } from "#edge/kept.ts"
 import {
 	type Admits,
@@ -60,7 +60,6 @@ import {
 	type Mounted
 } from "#edge/mount.ts"
 import { listen } from "#edge/node.ts"
-import { principalPayload } from "#edge/oauth/attest.ts"
 import type { McpResources, ResourceDeclaration } from "#edge/oauth/resource.ts"
 import { serveOracle } from "#edge/oracle.ts"
 import type { Hyperdrive } from "#edge/runtime.ts"
@@ -3240,58 +3239,92 @@ export const sessionDecodeExitWithClient = <
 	})
 
 /**
- * A direct call of a mounted Worker (mount.ts Direct): a request, the session whose payload is its caller, the status
- * it must answer, and whether the Worker's `fetch` answers the same request, sent by that session's token, alike.
+ * A direct call of a mounted Worker (mount.ts Direct): a request, the session whose token is verified via
+ * `direct.verify`, whether the session comes from the same mount or another mount (cross-mount refusal), the status
+ * and matched route it must answer, and whether the Worker's `fetch` answers the same request alike.
  */
 interface DirectCase {
 	readonly name: string
 	readonly request: Request
 	readonly session: SessionClaims
+	readonly crossMount: boolean
 	readonly status: number
+	readonly route: DirectRoute
 	readonly asFetch: boolean
 }
+
+const listRoute: DirectRoute = {
+	tag: "Matched",
+	method: "POST",
+	path: list,
+	role: "author",
+	program: "Item.list"
+}
+
+const unmatchedRoute: DirectRoute = { tag: "Unmatched" }
 
 export const directCases: ReadonlyArray<DirectCase> = [
 	{
 		name: "a verified caller's read, the database unreachable",
 		request: post(list, "{}", []),
 		session: activeSession,
+		crossMount: false,
 		status: 503,
+		route: listRoute,
 		asFetch: true
 	},
 	{
 		name: "a verified caller whose claims are not the role's",
 		request: post(list, "{}", []),
 		session: { ...activeSession, sub: "org_2abc" },
+		crossMount: false,
 		status: 403,
+		route: listRoute,
 		asFetch: true
 	},
 	{
 		name: "a path no endpoint is at",
 		request: post("/web/author/Item.drop", "{}", []),
 		session: activeSession,
+		crossMount: false,
 		status: 404,
+		route: unmatchedRoute,
 		asFetch: true
 	},
 	{
 		name: "a GET of an endpoint",
 		request: new Request(at(list)),
 		session: activeSession,
+		crossMount: false,
 		status: 405,
+		route: unmatchedRoute,
 		asFetch: true
 	},
 	{
 		name: "a body that is no JSON",
 		request: post(list, "{", []),
 		session: activeSession,
+		crossMount: false,
 		status: 400,
+		route: listRoute,
 		asFetch: true
 	},
 	{
-		name: "an MCP endpoint's path: its caller is a grant, never a payload",
+		name: "an MCP endpoint's path: its caller is a grant, never a session",
 		request: post("/mcp/qti", "{}", [["accept", "application/json, text/event-stream"]]),
 		session: activeSession,
+		crossMount: false,
 		status: 401,
+		route: unmatchedRoute,
+		asFetch: false
+	},
+	{
+		name: "a VerifiedSession minted by another mount is refused unauthenticated",
+		request: post(list, "{}", []),
+		session: activeSession,
+		crossMount: true,
+		status: 401,
+		route: listRoute,
 		asFetch: false
 	}
 ]
@@ -3304,39 +3337,58 @@ interface Answered {
 
 /**
  * What a mounted Worker answers `c` with, its runtime the real one over a database nothing listens for: `direct`, its
- * direct call's answer written as a response, its caller the payload of `c`'s session as the application verified it;
- * `fetched`, its `fetch`'s, the same request sent by that session's token.
+ * direct call's answer written as a response (with `route` beside it), its caller a `VerifiedSession` minted by
+ * `direct.verify` (on the same mount, or on a second mount when `c.crossMount` is true); `callerOutcome`, the result of
+ * `direct.caller(verified, author)`; `sessionMeta`, the verified session's subject and expiration; and `fetched`, its
+ * `fetch`'s answer to the same request sent by that session's token.
  */
 export const directAnswer = (
 	c: DirectCase
-): Effect.Effect<{ readonly direct: Answered; readonly fetched: Answered }> =>
+): Effect.Effect<{
+	readonly direct: Answered
+	readonly route: DirectRoute
+	readonly fetched: Answered
+	readonly sessionMeta: { readonly subject: string; readonly expiresAtSeconds: number }
+	readonly callerOutcome:
+		| { readonly kind: "ok"; readonly sub: string }
+		| { readonly kind: "refused"; readonly refusal: RequestRefused["kind"] }
+}> =>
 	Effect.gen(function* () {
 		const { clerk, env } = yield* mountCaller
 		const token = yield* sessionToken(c.session, (yield* keys).current)
-		const mounted = mount({
-			modules: [runtimeEndpoints],
-			clerk,
-			mcp: { tag: "Served", resources: { qti: qtiDeclared }, settings: mcpSettings },
-			kind: "workers",
-			host: {
-				pooler: { tag: "Pooled", connectionString: () => unreachableString },
-				deployment: () => "test"
-			}
-		})
+		const mountWorker = () =>
+			mount({
+				modules: [runtimeEndpoints],
+				clerk,
+				mcp: { tag: "Served", resources: { qti: qtiDeclared }, settings: mcpSettings },
+				kind: "workers",
+				host: {
+					pooler: { tag: "Pooled", connectionString: () => unreachableString },
+					deployment: () => "test"
+				}
+			})
+		const mounted = mountWorker()
+		const mintingMount = c.crossMount ? mountWorker() : mounted
 		const context = { waitUntil: () => undefined }
 		const written = (response: Response): Effect.Effect<Answered> =>
 			Effect.map(
 				Effect.promise(() => response.text()),
 				(text) => ({ status: response.status, text })
 			)
-		const answer = yield* mounted
-			.direct(env, context)
-			.call(c.request.clone(), principalPayload(sessionJson(c.session), []))
 		const sent = c.request.clone()
 		const [name, value] = bearer(token)
 		sent.headers.set(name, value)
+		const verified = yield* mintingMount.direct(env, context).verify(sent).pipe(Effect.orDie)
+		const callerResult = yield* Effect.result(mounted.direct(env, context).caller(verified, author))
+		const callerOutcome = Result.isSuccess(callerResult)
+			? { kind: "ok" as const, sub: callerResult.success.claims.sub }
+			: { kind: "refused" as const, refusal: callerResult.failure.kind }
+		const answer = yield* mounted.direct(env, context).call(c.request.clone(), verified)
 		return {
 			direct: yield* written(webResponse(answer)),
-			fetched: yield* written(yield* Effect.promise(() => mounted.fetch(sent, env, context)))
+			route: answer.route,
+			fetched: yield* written(yield* Effect.promise(() => mounted.fetch(sent, env, context))),
+			sessionMeta: { subject: verified.subject, expiresAtSeconds: verified.expiresAtSeconds },
+			callerOutcome
 		}
 	})

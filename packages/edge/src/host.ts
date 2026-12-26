@@ -44,8 +44,29 @@ interface Serving<S> {
 	readonly provide: Runner<S>
 }
 
-/** An endpoints module's answers: a request and how it is mounted, to its answer as data. */
-type Answers<S> = (request: Request, serving: Serving<S>) => Effect.Effect<Answer>
+/**
+ * Which HTTP endpoint a direct call reached: `Matched`, naming the endpoint's method, declared path template, role and
+ * program (so an application rewriting one read's output dispatches on the matched endpoint without re-matching the
+ * URL), or `Unmatched`, when the request reached no HTTP endpoint (404, 405, protected resource metadata, or an MCP
+ * endpoint's path).
+ */
+export type DirectRoute =
+	| {
+			readonly tag: "Matched"
+			readonly method: "GET" | "POST"
+			readonly path: string
+			readonly role: string
+			readonly program: string
+	  }
+	| { readonly tag: "Unmatched" }
+
+/** A direct call's answer: its HTTP answer (which `webResponse` writes) beside the route it matched. */
+export interface DirectAnswer extends Answer {
+	readonly route: DirectRoute
+}
+
+/** An endpoints module's answers: a request and how it is mounted, to its answer as data beside its matched route. */
+type Answers<S> = (request: Request, serving: Serving<S>) => Effect.Effect<DirectAnswer>
 
 /** A Web request handler over an endpoints module: a request and how it is mounted, to its response. */
 type Handler<S> = (request: Request, serving: Serving<S>) => Promise<Response>
@@ -98,15 +119,22 @@ const methodRefused = (
  * admits and every refusal challenged as its endpoint challenges (`challenger`).
  */
 type Routed<S> =
-	| { readonly tag: "answered"; readonly answer: Effect.Effect<Answer> }
+	| {
+			readonly tag: "answered"
+			readonly route: DirectRoute
+			readonly answer: Effect.Effect<Answer>
+	  }
 	| {
 			readonly tag: "mounted"
+			readonly route: DirectRoute
 			readonly challenger: Challenger
 			readonly serve: (
 				sessions: Sessions<S>,
 				run: Runner<S>
 			) => Effect.Effect<Answer, RequestRefused | CallError>
 	  }
+
+const unmatched: DirectRoute = { tag: "Unmatched" }
 
 /** An MCP endpoint mounted as an OAuth 2.1 protected resource: its route and its resource. */
 interface ProtectedMcp<S> {
@@ -198,19 +226,28 @@ const route = <S>(
 	const path = new URL(request.url).pathname
 	const described = routes.metadata.get(path)
 	if (described !== undefined) {
-		return { tag: "answered", answer: Effect.succeed(metadataAnswer(request, described)) }
+		return {
+			tag: "answered",
+			route: unmatched,
+			answer: Effect.succeed(metadataAnswer(request, described))
+		}
 	}
 	const parts = pathParts(path)
 	const reached = Result.isSuccess(parts) ? routesAt(routes.tables.endpoints, parts.success) : []
 	const mcp = routes.mcp.get(path)
 	if (reached.length === 0 && mcp === undefined) {
-		return { tag: "answered", answer: refused("route", `no endpoint is at ${path}`) }
+		return {
+			tag: "answered",
+			route: unmatched,
+			answer: refused("route", `no endpoint is at ${path}`)
+		}
 	}
 	if (Result.isSuccess(parts) && Arr.isReadonlyArrayNonEmpty(reached)) {
 		const endpoint = Arr.findFirst(reached, (r) => r.endpoint.method === request.method)
 		if (endpoint._tag === "None") {
 			return {
 				tag: "answered",
+				route: unmatched,
 				answer: methodRefused(
 					path,
 					Arr.map(reached, (r) => r.endpoint.method)
@@ -220,6 +257,13 @@ const route = <S>(
 		const target = endpoint.value
 		return {
 			tag: "mounted",
+			route: {
+				tag: "Matched",
+				method: target.endpoint.method,
+				path: target.endpoint.path,
+				role: target.endpoint.role,
+				program: target.endpoint.program.name
+			},
 			challenger: plain,
 			serve: (sessions, run) =>
 				Effect.gen(function* () {
@@ -246,7 +290,7 @@ const route = <S>(
 		}
 	}
 	if (request.method !== "POST") {
-		return { tag: "answered", answer: methodRefused(path, ["POST"]) }
+		return { tag: "answered", route: unmatched, answer: methodRefused(path, ["POST"]) }
 	}
 	if (mcp !== undefined && originAdmitted(request, serving.authorizedParties)) {
 		const slaMillis = Arr.max(
@@ -255,6 +299,7 @@ const route = <S>(
 		)
 		return {
 			tag: "mounted",
+			route: unmatched,
 			challenger: { kind: "resource", resource: mcp.resource },
 			serve: (sessions, run) =>
 				run(sessions.mcp(request, mcp.resource), slaMillis).pipe(
@@ -262,7 +307,11 @@ const route = <S>(
 				)
 		}
 	}
-	return { tag: "answered", answer: refused("origin", "the Origin is no authorized party") }
+	return {
+		tag: "answered",
+		route: unmatched,
+		answer: refused("origin", "the Origin is no authorized party")
+	}
 }
 
 /**
@@ -291,13 +340,17 @@ export const answersOf = <S>(
 	return (request, serving) =>
 		Effect.suspend(() => {
 			const routed = route(routes, serving, request)
-			return routed.tag === "answered"
-				? routed.answer
-				: routed
-						.serve(serving.sessions, serving.provide)
-						.pipe(
-							Effect.catch((error) => error.pipe(refusalAnswer(routed.challenger), Effect.succeed))
-						)
+			const base =
+				routed.tag === "answered"
+					? routed.answer
+					: routed
+							.serve(serving.sessions, serving.provide)
+							.pipe(
+								Effect.catch((error) =>
+									error.pipe(refusalAnswer(routed.challenger), Effect.succeed)
+								)
+							)
+			return Effect.map(base, (answer): DirectAnswer => ({ ...answer, route: routed.route }))
 		})
 }
 
@@ -326,4 +379,10 @@ export const handlerOf = <S>(
 export const providing =
 	<S>(layer: Layer.Layer<S, CallError>) =>
 	<A, E>(self: Effect.Effect<A, E, S>): Effect.Effect<A, E | CallError> =>
+		Effect.provide(self, layer)
+
+/** Provides an infallible service layer (such as Clerk's cryptography or HTTP client) without widening the error channel. */
+export const providingServices =
+	<S>(layer: Layer.Layer<S>) =>
+	<A, E>(self: Effect.Effect<A, E, S>): Effect.Effect<A, E> =>
 		Effect.provide(self, layer)
