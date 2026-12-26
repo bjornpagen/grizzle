@@ -683,6 +683,7 @@ const preFinalCases = [
 	"dropColumn",
 	"dropDomainConstraint",
 	"addDomainCheckNotValid",
+	"addDomainCheckValidated",
 	"other"
 ] as const
 
@@ -786,6 +787,20 @@ export const parsePreFinalDdlRecognizesOnlinePreFinalStatements = property.exhau
 				)
 				return
 			}
+			if (kind === "addDomainCheckValidated") {
+				assert.deepEqual(
+					parsePreFinalDdl(
+						'ALTER DOMAIN "TblAlt"."KindDom" ADD CONSTRAINT "enum_chk" CHECK (VALUE = ANY (ARRAY[0, 1]::int2[]));'
+					),
+					{
+						kind: "addDomainCheckValidated",
+						domainSchema: "TblAlt",
+						domainName: "KindDom",
+						constraintName: "enum_chk"
+					}
+				)
+				return
+			}
 			assert.deepEqual(
 				parsePreFinalDdl(
 					'ALTER TABLE "TblAlt"."Item" ADD CONSTRAINT "PricePositive" CHECK ("price" >= 1);'
@@ -798,7 +813,7 @@ export const parsePreFinalDdlRecognizesOnlinePreFinalStatements = property.exhau
 		kind: "specification",
 		name: "PostgreSQL pre-final online DDL retry classifier"
 	},
-	box: "pre-final online DDL statement kind (8 cases)",
+	box: "pre-final online DDL statement kind (9 cases)",
 	kept: [],
 	kills: [
 		{
@@ -806,6 +821,12 @@ export const parsePreFinalDdlRecognizesOnlinePreFinalStatements = property.exhau
 			original: '\t\tconst afterDrop = matchSqlKeyword(sql, domQual.next, "DROP")',
 			replacement: '\t\tconst afterDrop = matchSqlKeyword(sql, domQual.next, "NEVER")',
 			why: "ALTER DOMAIN DROP CONSTRAINT files would fall through to other instead of skipping cleanly on retry."
+		},
+		{
+			file: "packages/cli/src/apply.ts",
+			original: '\t\t\t\t\t\t\t: "addDomainCheckValidated",',
+			replacement: '\t\t\t\t\t\t\t: "addDomainCheckNotValid",',
+			why: "A domain CHECK added validated would read as one added NOT VALID: skipped on retry where its name stands, and exempt from the first-transaction rule."
 		}
 	]
 })
@@ -912,6 +933,9 @@ const resumabilityCases = [
 	"unresumable-pre-final-sql",
 	"post-commit-empty-guard-refused",
 	"cleared-table-empty-guard-allowed",
+	"first-transaction-validated-domain-check-allowed",
+	"post-commit-validated-domain-check-refused",
+	"final-transaction-validated-domain-check-refused",
 	"invalid-no-tx-file-refused",
 	"single-tx-folder-exempt"
 ] as const
@@ -1282,6 +1306,47 @@ export const onlineFolderResumabilityVerifierEnforcesClosedPreFinalSet = propert
 					])
 					return
 				}
+				if (
+					mode === "first-transaction-validated-domain-check-allowed" ||
+					mode === "post-commit-validated-domain-check-refused" ||
+					mode === "final-transaction-validated-domain-check-refused"
+				) {
+					const dropSql = 'ALTER DOMAIN "Narrow"."ItemKind" DROP CONSTRAINT "enum_chk";'
+					const addSql =
+						'ALTER DOMAIN "Narrow"."ItemKind" ADD CONSTRAINT "enum_chk" CHECK (VALUE = ANY (ARRAY[0, 1]::int2[]));'
+					const laterSql = `${newTransactionHeader}SELECT 1 FROM "Narrow"."Embed";`
+					if (mode === "first-transaction-validated-domain-check-allowed") {
+						yield* verifyOnlineFolderResumable("migrations/Narrow/2_first", [
+							{ file: "001.sql", text: dropSql },
+							{ file: "002.sql", text: addSql },
+							{ file: "003.sql", text: laterSql }
+						])
+						return
+					}
+					const clearSql = 'DELETE FROM "Narrow"."Seed";'
+					const files =
+						mode === "post-commit-validated-domain-check-refused"
+							? [
+									{ file: "001.sql", text: clearSql },
+									{ file: "002.sql", text: `${newTransactionHeader}${dropSql}` },
+									{ file: "003.sql", text: addSql },
+									{ file: "004.sql", text: laterSql }
+								]
+							: [
+									{ file: "001.sql", text: clearSql },
+									{ file: "002.sql", text: `${newTransactionHeader}${dropSql}` },
+									{ file: "003.sql", text: addSql }
+								]
+					const res = yield* Effect.result(
+						verifyOnlineFolderResumable("migrations/Narrow/2_late", files)
+					)
+					if (res._tag !== "Failure") {
+						assert.fail("expected a validated domain CHECK after a pre-final commit to fail")
+					}
+					assert.ok(res.failure.reason instanceof OnlineFolderUnresumable)
+					assert.equal(res.failure.reason.at, "migrations/Narrow/2_late/003.sql")
+					return
+				}
 				if (mode === "invalid-no-tx-file-refused") {
 					const res = yield* Effect.result(
 						verifyOnlineFolderResumable("migrations/App/10_bad_notx", [
@@ -1302,7 +1367,7 @@ export const onlineFolderResumabilityVerifierEnforcesClosedPreFinalSet = propert
 			kind: "specification",
 			name: "Closed resumable pre-final DDL invariant (GZ0934) across CREATE DOMAIN, CREATE TYPE, -- grizzle: no-transaction, and post-commit GZ010 guards"
 		},
-		box: "online folder resumability verification case (13 cases)",
+		box: "online folder resumability verification case (16 cases)",
 		kept: [],
 		kills: [
 			{

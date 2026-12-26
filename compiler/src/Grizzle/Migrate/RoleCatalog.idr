@@ -136,6 +136,7 @@ advanceRoles _ rs (AlterDomainAddNotValid _ _) = Right rs
 advanceRoles _ rs (AlterDomainValidate _ _) = Right rs
 advanceRoles _ rs (AlterDomainValidateWidened _ _) = Right rs
 advanceRoles _ rs (AlterDomainValidateEmpty _ _ _) = Right rs
+advanceRoles _ rs (AlterDomainAddValidated _ _ _) = Right rs
 advanceRoles _ rs (AlterDomainDropCheck _ _) = Right rs
 advanceRoles _ rs (ReshapeEmptyTable _ _) = Right rs
 advanceRoles _ rs (ClearStoredTable _ _) = Right rs

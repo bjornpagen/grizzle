@@ -173,6 +173,13 @@ data DdlChange : (0 ev : Evidence) -> Type where
   ||| Validates a domain constraint after proving at runtime under ACCESS EXCLUSIVE that every table holding a column of
   ||| the domain has zero rows (so PostgreSQL's `validateDomainCheckConstraint` scans zero heap pages).
   AlterDomainValidateEmpty   : (domain : QualIdent) -> (name : SqlIdent) -> (holders : List QualIdent) -> DdlChange ev
+  ||| A domain's CHECK added validated at once: an enumeration's CHECK replaced by one admitting fewer codes
+  ||| (`newCodes ⊂ oldCodes`), under `--contract`, after the old CHECK's drop in the same transaction. PostgreSQL takes
+  ||| SHARE on every table holding a column of the domain (`holders`) and reads every row of each before the statement
+  ||| returns (commands/typecmds.c validateDomainCheckConstraint); a row outside the CHECK fails it with SQLSTATE 23514
+  ||| and rolls the transaction back, the old CHECK with it. The gate keeps it in the plan's first transaction, so a
+  ||| refusal leaves the installation as it was.
+  AlterDomainAddValidated    : (domain : QualIdent) -> NamedCheck -> (holders : List QualIdent) -> DdlChange ev
   AlterDomainDropCheck     : (domain : QualIdent) -> (name : SqlIdent) -> DdlChange ev
   ||| A guarded empty-table in-place structural reshape (`--reshape <schema>.<table>`): atomically locks the table
   ||| ACCESS EXCLUSIVE, refuses `GZ010` if any row exists, and executes its `ALTER TABLE` actions in place preserving
@@ -316,6 +323,7 @@ printChange (AlterDomainValidateEmpty d n hs) =
   case hs of
     [] => one validate
     _  => MkNonEmpty (render (emptyGuardBlock True hs)) [render validate]
+printChange (AlterDomainAddValidated d c _)  = one (kws [KAlter, KDomain] <~> qual d <~> kw KAdd <~> domainCheck c)
 printChange (AlterDomainDropCheck d n)  = one (kws [KAlter, KDomain] <~> qual d <~> kws [KDrop, KConstraint] <~> ident n)
 printChange (ReshapeEmptyTable actions next) =
   MkNonEmpty (render (emptyGuardBlock True [next.name])) (map (render . reshapeActionSql next.name) actions)

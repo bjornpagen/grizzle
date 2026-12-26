@@ -1342,10 +1342,28 @@ isStrictlyWideningDomainCheck oldParts nc =
         Nothing => False
     _ => False
 
+-- True iff `nc` replaces a prior CHECK of the same name whose allowed int2 enum codes strictly contain `nc`'s codes
+-- (`newCodes ⊂ oldCodes`): an enumeration that lost a value and gained none.
+isStrictlyNarrowingDomainCheck : List StoredPart -> NamedCheck -> Bool
+isStrictlyNarrowingDomainCheck oldParts nc =
+  let name = catalogName nc.name
+      newDef = render (domainCheck nc) in
+  case (find (\p => p.name == name) oldParts, parseInt2EnumCheck (unpack newDef)) of
+    (Just oldPart, Just newCodes) =>
+      case parseInt2EnumCheck (unpack oldPart.definition) of
+        Just oldCodes => all (\c => elem c oldCodes) newCodes && any (\c => not (elem c newCodes)) oldCodes
+        Nothing => False
+    _ => False
+
 -- Classify one changed KDomain: base type and deps unchanged, only named CHECK constraints added/dropped/replaced.
 -- `postPreHolders` holds the live domain-holder map after TX_PRE (dropped tables removed, reshaped tables updated).
-planDomainChange : DomainHolders -> TotalMap ObjKey (DbObject ev) -> StoredObject -> AlterPlan ev
-planDomainChange postPreHolders goalByKey old@(MkStoredObject k@(TypeRelKey _) KDomain ds _ dropSql (DomainParts obase ocks) ow nm _) =
+-- A CHECK added to a domain that tables hold: one that widens an enumeration validates over the live rows (they met
+-- the narrower CHECK before); one that narrows it, where `narrowsValidated` (under `--contract`, in a plan that clears
+-- no stored table before TX_PRE), is added validated in TX_PRE beside the old CHECK's drop, PostgreSQL reading every
+-- holder's rows under SHARE and refusing the transaction on a row that holds a retired code; any other validates only
+-- over holders proven empty.
+planDomainChange : (narrowsValidated : Bool) -> DomainHolders -> TotalMap ObjKey (DbObject ev) -> StoredObject -> AlterPlan ev
+planDomainChange narrowsValidated postPreHolders goalByKey old@(MkStoredObject k@(TypeRelKey _) KDomain ds _ dropSql (DomainParts obase ocks) ow nm _) =
   case lookupMap k goalByKey of
     Found o@(DbDomain d) =>
       case (identObj d.name.name, storedOf {ev} o) of
@@ -1359,18 +1377,21 @@ planDomainChange postPreHolders goalByKey old@(MkStoredObject k@(TypeRelKey _) K
                 (Found dropIds, Found holderQuals) =>
                   let sortedHolders = sortBy (\a, b => compare (catalogQual a) (catalogQual b)) holderQuals
                       drops = map (AlterDomainDropCheck d.name) dropIds
-                      adds = map (AlterDomainAddNotValid d.name) addedChecks
+                      addedValidated = \nc : NamedCheck => narrowsValidated && not (null sortedHolders) && isStrictlyNarrowingDomainCheck ocks nc
+                      (narrowed, laterValidated) = partition addedValidated addedChecks
+                      adds = map (AlterDomainAddNotValid d.name) laterValidated
+                             ++ map (\nc => AlterDomainAddValidated d.name nc sortedHolders) narrowed
                       vals = map (\nc => case sortedHolders of
                                            [] => AlterDomainValidate d.name nc.name
                                            hs => if isStrictlyWideningDomainCheck ocks nc
                                                    then AlterDomainValidateWidened d.name nc.name
-                                                   else AlterDomainValidateEmpty d.name nc.name hs) addedChecks in
+                                                   else AlterDomainValidateEmpty d.name nc.name hs) laterValidated in
                   { domainPre := drops ++ adds, domainValidates := vals } emptyAlterPlan
                 _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
             else { alterRefusals := [changedRefusal old] } emptyAlterPlan
         _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
     _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
-planDomainChange _ _ old = { alterRefusals := [changedRefusal old] } emptyAlterPlan
+planDomainChange _ _ _ old = { alterRefusals := [changedRefusal old] } emptyAlterPlan
 
 addColumnOnline : MigrationAuth -> QualName -> QualIdent -> StoredObject -> ColumnObj
                -> (List (DdlChange ev), List (QualName, CatalogName), List Refusal)
@@ -1651,7 +1672,7 @@ planAllAlters auth holders olds news keptFromOld dropped goal changed =
               droppedTablesInPre = filter (\o => case o.kind of { KTable => not (memberMap o.key protectedMap); _ => False }) dropped
               afterPreDrops = foldl (\p, s => advance {ev} p (DropStored s)) initPrefix droppedTablesInPre
               afterPreReshapes = foldl (advance {ev}) afterPreDrops basePlan.tableReshapes in
-          foldl (\acc, o => mergeAlterPlan acc (planDomainChange afterPreReshapes.domainHolders ix.goalByKey o)) emptyAlterPlan changedDomains
+          foldl (\acc, o => mergeAlterPlan acc (planDomainChange (auth.contract && null basePlan.clearStored) afterPreReshapes.domainHolders ix.goalByKey o)) emptyAlterPlan changedDomains
       combined = mergeAlterPlan basePlan domainPlan in
   case combined.droppedTableKeys of
     [] => combined

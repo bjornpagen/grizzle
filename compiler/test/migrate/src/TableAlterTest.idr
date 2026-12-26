@@ -24,6 +24,10 @@
 |||    - unreferenced domain check change drafts `ALTER DOMAIN ... DROP CONSTRAINT` + `ADD CONSTRAINT ... NOT VALID` + `VALIDATE CONSTRAINT`;
 |||    - domain held by a `FilledBy` table drafts `ClearStoredTable` -> `ALTER DOMAIN ... DROP/ADD NOT VALID` ->
 |||      `AlterDomainValidateEmpty` (locking holder `ACCESS EXCLUSIVE` + `GZ010` 0-row check) -> `RefillStored`;
+|||    - an enumeration's domain that loses a code and gains none, held by a written table: under `--contract`,
+|||      `ALTER DOMAIN ... DROP CONSTRAINT` + `ADD CONSTRAINT ... CHECK` added validated (no `NOT VALID`, no `VALIDATE`,
+|||      no empty-table guard) and the plan is in sequence; without `--contract`, or losing one code and gaining
+|||      another, refuses `GZ0090`; held by no table, `NOT VALID` + `VALIDATE` as any other change;
 ||| 6. Guarded empty-table `--reshape`:
 |||    - PK change / column type change without `--reshape` refuses `GZ1007`;
 |||    - unused `--reshape` refuses `GZ1022`;
@@ -225,6 +229,21 @@ freeDomain hi =
   MkDomainObj freeDomQual (TyBuiltin TInt4)
     [MkNamedCheck (domainCheckIdent freeDomIdent (ident "bound"))
                   (PredCheck (EBinOp OpLte EDomainValue (ELit (LitInt hi))))]
+
+-- An enumeration's domain as `Grizzle.Ddl.EnumCodes.enumDomain` emits it: smallint, one CHECK admitting its live codes.
+enumKindDomain : List Integer -> DomainObj
+enumKindDomain codes =
+  MkDomainObj kindDomQual (TyBuiltin TInt2)
+    [MkNamedCheck (domainCheckIdent kindDomIdent (ident "live"))
+                  (PredCheck (EEqAny EDomainValue (EArray (TyBuiltin TInt2) (map (\c => ELit (LitInt c)) codes))))]
+
+-- A written table `Item (id, kind)` whose `kind` holds the enumeration's domain.
+enumHolder : TableObj
+enumHolder =
+  MkTableObj itemTbl Logged
+    (MkNonEmpty (colOf itemIdent idIdent (TyBuiltin TInt4))
+                [colOf itemIdent kindColIdent (TyNamed kindDomQual)])
+    (pkOf1 itemIdent idIdent) [] Written FullPages
 
 selectConstInt : Integer -> SelectStmt 0
 selectConstInt v =
@@ -450,6 +469,49 @@ runRefillSourceChecks pg cat rp =
         _ => [("FilledBy domain + source-change v1 drafts cleanly", False)] in
   part1 ++ part2
 
+-- 5. An enumeration's domain that loses a code: `Item.kind` holds codes 0, 1, 2 and the goal admits 0, 1.
+runEnumNarrowChecks : (0 pg : Pg19Assumed) -> (cat : Catalogue) -> RobustPlan cat -> List (String, Bool)
+runEnumNarrowChecks pg cat rp =
+  let heldObjs : List Integer -> List (DbObject Ev)
+      heldObjs codes = baseEnv ++ [DbDomain (enumKindDomain codes), DbTable enumHolder]
+      freeObjs : List Integer -> List (DbObject Ev)
+      freeObjs codes = baseEnv ++ [DbDomain (enumKindDomain codes)]
+      narrowed : String
+      narrowed = "CHECK (VALUE = ANY (ARRAY[0, 1]::int2[]))"
+      held : List (String, Bool)
+      held = case draft pg Fresh (freshTarget cat rp "enum-v1" (heldObjs [0, 1, 2])) noAuthorization of
+        Done (Drafted _ _ se1) =>
+          let rContract = draft pg (Installed se1) (windowTarget cat rp "enum-v2" [] [] (heldObjs [0, 1])) contracting
+              rOpen = draft pg (Installed se1) (windowTarget cat rp "enum-v2" [] [] (heldObjs [0, 1])) noAuthorization
+              rMixed = draft pg (Installed se1) (windowTarget cat rp "enum-v3" [] [] (heldObjs [0, 1, 3])) contracting in
+          [ ("enumeration losing a code under --contract adds the narrowed CHECK validated, unguarded, in sequence",
+              case rContract of
+                Done d@(Drafted _ _ se2) =>
+                  let sql = sqlOf d in
+                  isInfixOf "ALTER DOMAIN \"TblAlt\".\"KindDom\" DROP CONSTRAINT" sql
+                    && isInfixOf "ALTER DOMAIN \"TblAlt\".\"KindDom\" ADD CONSTRAINT" sql
+                    && isInfixOf (narrowed ++ ";") sql
+                    && not (isInfixOf "NOT VALID" sql)
+                    && not (isInfixOf "VALIDATE CONSTRAINT" sql)
+                    && not (isInfixOf "GZ010" sql)
+                    && isSeqOk se1 se2 d
+                _ => False)
+          , ("enumeration losing a code without --contract refuses GZ0090", refusedCode "GZ0090" rOpen)
+          , ("enumeration losing one code and gaining another refuses GZ0090", refusedCode "GZ0090" rMixed) ]
+        _ => [("enumeration v1 drafts cleanly", False)]
+      free : List (String, Bool)
+      free = case draft pg Fresh (freshTarget cat rp "enum-free-v1" (freeObjs [0, 1, 2])) noAuthorization of
+        Done (Drafted _ _ sf1) =>
+          [ ("enumeration held by no table losing a code still adds NOT VALID and validates",
+              case draft pg (Installed sf1) (windowTarget cat rp "enum-free-v2" [] [] (freeObjs [0, 1])) contracting of
+                Done d@(Drafted _ _ _) =>
+                  let sql = sqlOf d in
+                  isInfixOf (narrowed ++ " NOT VALID;") sql
+                    && isInfixOf "ALTER DOMAIN \"TblAlt\".\"KindDom\" VALIDATE CONSTRAINT" sql
+                _ => False) ]
+        _ => [("unheld enumeration v1 drafts cleanly", False)] in
+  held ++ free
+
 runSuite : (0 pg : Pg19Assumed) -> List (String, Bool)
 runSuite pg =
   case planLocks emptyCat of
@@ -556,7 +618,7 @@ runSuite pg =
         -- 2. Domain check alter (0 holders + FilledBy holder)
         domV1Objs = baseEnv ++ [DbDomain (freeDomain 5), DbDomain (kindDomain 2), DbTable (seedTable 1)]
         domV2Objs = baseEnv ++ [DbDomain (freeDomain 10), DbDomain (kindDomain 4), DbTable (seedTable 3)]
-        domainChecks = case draft pg Fresh (freshTarget emptyCat rp "dom-v1" domV1Objs) noAuthorization of
+        domainAlterChecks = case draft pg Fresh (freshTarget emptyCat rp "dom-v1" domV1Objs) noAuthorization of
           Done (Drafted _ _ sd1) =>
             case draft pg (Installed sd1) (windowTarget emptyCat rp "dom-v2" [] [] domV2Objs) contracting of
               Done dd2@(Drafted _ _ _) =>
@@ -573,6 +635,7 @@ runSuite pg =
                       && isInfixOf "INSERT INTO \"TblAlt\".\"Seed\"" sql) ]
               _ => [("domain + FilledBy alter drafts cleanly", False)]
           _ => [("domain v1 drafts cleanly", False)]
+        domainChecks = domainAlterChecks ++ runEnumNarrowChecks pg emptyCat rp
 
         -- 3. Guarded empty-table --reshape + FK re-binding + rebuilt reader view & leaf SRF
         parentV1 = MkTableObj itemTbl Logged

@@ -151,6 +151,7 @@ opKindOf (AlterDomainAddNotValid _ _)     = AddDomainCheck NotValid
 opKindOf (AlterDomainValidate _ _)        = ValidateDomainCheck
 opKindOf (AlterDomainValidateWidened _ _) = ValidateDomainCheck
 opKindOf (AlterDomainValidateEmpty _ _ _) = ValidateDomainCheck
+opKindOf (AlterDomainAddValidated _ _ _)  = AddDomainCheck Validated
 opKindOf (AlterDomainDropCheck _ _)     = DropDomainCheck
 opKindOf (ReshapeEmptyTable _ _)        = CreateTable
 opKindOf (ClearStoredTable _ _)         = UpdateRows
@@ -286,6 +287,7 @@ subjectsOf (AlterDomainAddNotValid _ _)     = []
 subjectsOf (AlterDomainValidate _ _)        = []
 subjectsOf (AlterDomainValidateWidened _ _) = []
 subjectsOf (AlterDomainValidateEmpty _ _ _) = []
+subjectsOf (AlterDomainAddValidated _ _ _)  = []
 subjectsOf (AlterDomainDropCheck _ _)   = []
 subjectsOf (ReshapeEmptyTable _ t)      = on t.name
 subjectsOf (ClearStoredTable t srcs)    = (Target, typeRelKey t) :: map (\s => (Source, typeRelKey s)) srcs
@@ -572,6 +574,8 @@ stateSubjects p (AlterDomainValidateWidened d _) =
   map (\h => (TablesUsingDomain, h)) (tablesHoldingDomain (typeRelKey d) p.domainHolders)
 stateSubjects p (AlterDomainValidateEmpty d _ _) =
   map (\h => (TablesUsingDomain, h)) (tablesHoldingDomain (typeRelKey d) p.domainHolders)
+stateSubjects p (AlterDomainAddValidated d _ _) =
+  map (\h => (TablesUsingDomain, h)) (tablesHoldingDomain (typeRelKey d) p.domainHolders)
 stateSubjects _ _ = []
 
 -- One statement
@@ -654,8 +658,9 @@ data Unsafety : Type where
   ValidatesUnadded    : DdlOpKind -> Unsafety
   ||| A constraint the plan adds NOT VALID and never validates: a later plan would read it as valid.
   LeftNotValid        : DdlOpKind -> Unsafety
-  ||| A live-data empty-table guard (`GZ010`) scheduled after an earlier transaction or `-- grizzle: no-transaction`
-  ||| statement already committed, so a refusal on populated tables would leave the folder half-applied.
+  ||| A live-data guard (a `GZ010` empty-table guard; a domain CHECK added validated, SQLSTATE 23514) scheduled after
+  ||| an earlier transaction or `-- grizzle: no-transaction` statement already committed, so a refusal on populated
+  ||| tables would leave the folder half-applied.
   GuardAfterNonAtomicCommit : DdlOpKind -> Unsafety
 
 public export
@@ -723,10 +728,14 @@ effectNeedsSubjects k e = case e.subject of
   TablesUsingDomain => True
   s => requiredSubject k s || not (online e.mode && isCatalogOnlyCost e.cost)
 
-||| One effect of a statement's row over the tables it falls on.
+||| One effect of a statement's row over the tables it falls on. `scanAccepted` marks a domain CHECK whose read of
+||| the rows of the tables holding it the plan takes as the statement's own bound (an enumeration's CHECK widened and
+||| validated; one narrowed and added validated under `--contract`): its SHARE lock on each holder still counts as the
+||| transaction's traffic stop, kept while PostgreSQL reads the holder's rows once, and the read is not counted as a
+||| row touch, so the statement passes alone and fails beside any other statement of its transaction that touches rows.
 public export
-effectVerdict : DomainHolders -> Bool -> List ObjKey -> CreatedSet -> DdlOpKind -> List (LockSubject, ObjKey) -> Effect -> Verdict
-effectVerdict dh widenedDomain guardedEmpty created k ts e =
+effectVerdict : DomainHolders -> (scanAccepted : Bool) -> List ObjKey -> CreatedSet -> DdlOpKind -> List (LockSubject, ObjKey) -> Effect -> Verdict
+effectVerdict dh scanAccepted guardedEmpty created k ts e =
   let eff' = effectiveEffect created k ts e in
   case eff'.subject of
     TablesUsingDomain => case dh of
@@ -737,7 +746,7 @@ effectVerdict dh widenedDomain guardedEmpty created k ts e =
                 ExistingTable t =>
                   if any (== t) guardedEmpty
                     then { mode := AccessExclusive, cost := CatalogOnly } eff'
-                    else if widenedDomain
+                    else if scanAccepted
                       then { cost := CatalogOnly } eff'
                       else eff'
                 _ => eff' in
@@ -775,13 +784,13 @@ statementVerdict : CreatedSet -> Prefix -> DdlChange ev -> Verdict
 statementVerdict created p c =
   let k = opKindOf c
       row = axiomOf k
-      widenedDomain = case c of { AlterDomainValidateWidened _ _ => True; _ => False }
+      scanAccepted = case c of { AlterDomainValidateWidened _ _ => True; AlterDomainAddValidated _ _ _ => True; _ => False }
       guardedEmpty = case c of { AlterDomainValidateEmpty _ _ hs => map typeRelKey hs; _ => [] }
       effects =
         if any (effectNeedsSubjects k) row.effects
           then
             let ts = allSubjects p c in
-            foldr (\e, v => alongside (effectVerdict p.domainHolders widenedDomain guardedEmpty created k ts e) v) (MkVerdict [] quiet) row.effects
+            foldr (\e, v => alongside (effectVerdict p.domainHolders scanAccepted guardedEmpty created k ts e) v) (MkVerdict [] quiet) row.effects
           else MkVerdict [] quiet in
   alongside effects (MkVerdict (map (PreconditionNotHeld k) (filter (not . holds p c) row.preconditions) ++ dropsLiveFk p c) quiet)
 
@@ -897,6 +906,7 @@ changeTxMode (AlterDomainAddNotValid _ _) = ChangeInTx Refl
 changeTxMode (AlterDomainValidate _ _) = ChangeInTx Refl
 changeTxMode (AlterDomainValidateWidened _ _) = ChangeInTx Refl
 changeTxMode (AlterDomainValidateEmpty _ _ _) = ChangeInTx Refl
+changeTxMode (AlterDomainAddValidated _ _ _) = ChangeInTx Refl
 changeTxMode (AlterDomainDropCheck _ _) = ChangeInTx Refl
 changeTxMode (ReshapeEmptyTable _ _) = ChangeInTx Refl
 changeTxMode (ClearStoredTable _ _) = ChangeInTx Refl
@@ -1063,18 +1073,21 @@ clearedByChange : DdlChange ev -> List ObjKey
 clearedByChange (ClearStoredTable t _) = [typeRelKey t]
 clearedByChange _ = []
 
-||| Whether a change carries a live-data empty-table guard (`GZ010`) that can fail on populated live tables not
-||| already cleared by an earlier `ClearStoredTable` in the same migration.
+||| Whether a change carries a live-data guard that can fail on populated live tables: an empty-table guard (`GZ010`)
+||| on a table not already cleared by an earlier `ClearStoredTable` in the same migration, or a domain CHECK added
+||| validated (SQLSTATE 23514 on a row outside it), which no clear excuses: it only ever opens a plan.
 public export
 isUnclearLiveDataGuard : List ObjKey -> DdlChange ev -> Bool
 isUnclearLiveDataGuard cleared (AlterDomainValidateEmpty _ _ hs@(_ :: _)) =
   any (\h => not (any (== typeRelKey h) cleared)) hs
+isUnclearLiveDataGuard _ (AlterDomainAddValidated _ _ _) = True
 isUnclearLiveDataGuard _ (ReshapeEmptyTable _ _) = True
 isUnclearLiveDataGuard _ (ClearStoredTable _ (_ :: _)) = True
 isUnclearLiveDataGuard _ _ = False
 
-||| No live-data empty-table guard (`GZ010`) may execute after an earlier transaction or `-- grizzle: no-transaction`
-||| statement has already committed, so a refusal on populated live tables can never leave a folder half-applied.
+||| No live-data guard (`GZ010`; a validated domain CHECK's 23514) may execute after an earlier transaction or
+||| `-- grizzle: no-transaction` statement has already committed, so a refusal on populated live tables can never leave
+||| a folder half-applied.
 public export
 guardOrderWalk : (hasPriorCommit : Bool) -> (cleared : List ObjKey) -> List (Transaction ev) -> List Unsafety
 guardOrderWalk _ _ [] = []
@@ -1092,7 +1105,7 @@ guardOrderFailures = guardOrderWalk False []
 
 ||| The proof term that a plan passes the gate: no lock or precondition failure given the previous
 ||| snapshot's foreign keys and the domains, every NOT VALID constraint validated in a later transaction of it,
-||| and no live-data empty-table guard scheduled after a non-atomic pre-final commit.
+||| and no live-data guard scheduled after a non-atomic pre-final commit.
 ||| Its constructor is private: `decidePlan` is the one way to make it, under the erased DDL axiom.
 export
 data PlanSafe : (previousForeignKeys : List StoredObject) -> (domains : List ObjKey) -> (holders : DomainHolders)

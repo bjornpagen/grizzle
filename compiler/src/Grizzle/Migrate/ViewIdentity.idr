@@ -167,6 +167,7 @@ advanceView live (AlterDomainAddNotValid _ _) = Right live
 advanceView live (AlterDomainValidate _ _) = Right live
 advanceView live (AlterDomainValidateWidened _ _) = Right live
 advanceView live (AlterDomainValidateEmpty _ _ _) = Right live
+advanceView live (AlterDomainAddValidated _ _ _) = Right live
 advanceView live (AlterDomainDropCheck _ _) = Right live
 advanceView live (ReshapeEmptyTable _ _) = Right live
 advanceView live (ClearStoredTable _ _) = Right live

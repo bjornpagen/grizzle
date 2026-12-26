@@ -451,6 +451,7 @@ effectOf (AlterDomainAddNotValid d _)          = Requires [typeRelKey d]
 effectOf (AlterDomainValidate d _)             = Requires [typeRelKey d]
 effectOf (AlterDomainValidateWidened d _)      = Requires [typeRelKey d]
 effectOf (AlterDomainValidateEmpty d _ hs)     = Requires (typeRelKey d :: map typeRelKey hs)
+effectOf (AlterDomainAddValidated d _ hs)      = Requires (typeRelKey d :: map typeRelKey hs)
 effectOf (AlterDomainDropCheck d _)            = Requires [typeRelKey d]
 effectOf (ReshapeEmptyTable _ t)               = redeps (describeObject {ev} (DbTable t))
 effectOf (ClearStoredTable t srcs)             = Requires (typeRelKey t :: map typeRelKey srcs)

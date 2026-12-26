@@ -967,7 +967,7 @@ unimplementedDoc (StatementOutsideTransaction (OpLeavesNotValid k)) =
     <+> " leaves a constraint NOT VALID)"
 unimplementedDoc (StatementOutsideTransaction (OpGuardAfterNonAtomicCommit k)) =
   "a migration statement outside one transaction (op " <+> numBits k
-    <+> " runs a live-data empty-table guard after a non-atomic pre-final commit)"
+    <+> " runs a live-data guard after a non-atomic pre-final commit)"
 unimplementedDoc (DenSeatFieldUnheld r n) =
   "den root " <+> Quote (QName r.text) <+> "'s exclusive seat over " <+> Quote (QName n.text)
     <+> ", a field its request does not hold (a derived root's seat reads its key fields)"

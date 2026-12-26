@@ -1803,6 +1803,12 @@ export type ParsedPreFinalDdl =
 			readonly constraintName: string
 	  }
 	| {
+			readonly kind: "addDomainCheckValidated"
+			readonly domainSchema: string
+			readonly domainName: string
+			readonly constraintName: string
+	  }
+	| {
 			readonly kind: "dropDomainConstraint"
 			readonly domainSchema: string
 			readonly domainName: string
@@ -2861,9 +2867,11 @@ export const parsePreFinalDdl = (sql: string): ParsedPreFinalDdl => {
 				: { kind: "none" as const }
 			if (con.kind !== "none") {
 				const afterCheck = matchSqlKeyword(sql, con.next, "CHECK")
-				if (Option.isSome(afterCheck) && endsWithNotValidSemicolon(sql, afterCheck.value)) {
+				if (Option.isSome(afterCheck)) {
 					return {
-						kind: "addDomainCheckNotValid",
+						kind: endsWithNotValidSemicolon(sql, afterCheck.value)
+							? "addDomainCheckNotValid"
+							: "addDomainCheckValidated",
 						domainSchema: domQual.schema,
 						domainName: domQual.name,
 						constraintName: con.name
@@ -3141,11 +3149,15 @@ export const emptyGuardTablesInSql = (
 	return out
 }
 
+const validatedDomainCheckAfterCommit =
+	"a domain CHECK added validated (it fails 23514 on a stored row outside it) cannot be scheduled after a prior pre-final commit"
+
 /**
  * Verifies that any multi-transaction / online migration folder (`-- grizzle: no-transaction` or
  * `-- grizzle: new-transaction`) is provably resumable: every pre-final transactional file is recognized by
  * `parseAddForeignKeyNotValid` or `parsePreFinalDdl`, every `-- grizzle: no-transaction` file is a valid concurrent
- * index create/drop, and no uncleared `GZ010` empty-table guard is scheduled after a pre-final commit.
+ * index create/drop, and no live-data guard (an uncleared `GZ010` empty-table guard; a domain CHECK added validated,
+ * which fails 23514 on a stored row outside it) is scheduled after a pre-final commit.
  */
 export const verifyOnlineFolderResumable = (
 	folderPath: string,
@@ -3218,11 +3230,29 @@ export const verifyOnlineFolderResumable = (
 						)
 					}
 					cleared.add(`${d.tableSchema}.${d.tableName}`)
+				} else if (d.kind === "addDomainCheckValidated" && segIdx > 0) {
+					return yield* cliError(
+						new OnlineFolderUnresumable({
+							at: `${folderPath}/${x.file}`,
+							detail: validatedDomainCheckAfterCommit
+						})
+					)
 				}
 			}
 		}
 		if (preSegments.length > 0) {
 			for (const x of finalTxFiles) {
+				if (
+					Str.includes("ALTER DOMAIN")(x.text) &&
+					parsePreFinalDdl(x.text).kind === "addDomainCheckValidated"
+				) {
+					return yield* cliError(
+						new OnlineFolderUnresumable({
+							at: `${folderPath}/${x.file}`,
+							detail: validatedDomainCheckAfterCommit
+						})
+					)
+				}
 				const guarded = emptyGuardTablesInSql(x.text)
 				for (const tbl of guarded) {
 					if (!cleared.has(`${tbl.schema}.${tbl.name}`)) {
@@ -3669,6 +3699,7 @@ const shouldSkipPreFinalDdl = (
 		case "other":
 		case "installExtensions":
 		case "validateDomainConstraint":
+		case "addDomainCheckValidated":
 		case "validateTableConstraint":
 		case "alterColumnDropDefault":
 		case "alterTableRls":
