@@ -2,10 +2,10 @@
  * A claims sum on PostgreSQL 19: the DDL the gate's build of grizzle-ddl-claims prints for
  * compiler/test/ir/claims/claims-arms.desc (EmailHolder keyed by its folded email; Session a sum, Verified { email, sub }
  * or Unverified { sub }; the member's read policy `folded = lowerAscii(Session.email)`, a claim the Verified arm alone
- * carries) installed by the bootstrap superuser and seeded; then each check under a role with its claims set as the
- * prologue sets them. A verified caller reads its own row by its folded email; an unverified one is admitted and reads
- * none, its email accessor holding no value (never an error, never compared with a missing value); a claim every arm
- * carries still raises when the claims lack it.
+ * carries) installed by the bootstrap superuser and seeded in each case's own database; then the case's check under a
+ * role with its claims set as the prologue sets them. A verified caller reads its own row by its folded email; an
+ * unverified one is admitted and reads none, its email accessor holding no value (never an error, never compared with
+ * a missing value); a claim every arm carries still raises when the claims lack it.
  *
  * Oracle: PostgreSQL's row security against the printed policy and accessors, and the seeded rows.
  *
@@ -16,24 +16,19 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import { property } from "@bjornpagen/testing/property"
-import {
-	Database,
-	type PgMember,
-	Template,
-	type TemplateDatabase
-} from "@bjornpagen/testing/resources"
+import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, Record as Rec, Stream, String as Str } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import * as Pg from "pg"
+import { dropRoles } from "#test/pg/cli/cli.fixtures.ts"
 
 /**
- * The CPU a worker may spend opening the fixture's template: one print of the driver, a few dozen statements and the
- * seeded rows.
+ * The CPU a worker may spend opening the test's template, an empty database.
  *
  * @limitKind provisional
  * @owner the principal contract's test (test/pg/claims)
  * @unit milliseconds of CPU
- * @scope one template build of the printed DDL and its rows on one member
+ * @scope one template build of an empty database on one member
  * @guards a build that hangs or grows holds a worker without bound
  */
 const templateBudgetMillis = 30_000
@@ -47,9 +42,15 @@ const description = new URL("../../../compiler/test/ir/claims/claims-arms.desc",
 	.pathname
 
 /**
- * The fixture's roles are cluster-wide, and a former build's template database may still hold objects they own, so a
- * build keeps a role that already stands and creates the others: each printed `CREATE ROLE` of a standing role is
- * left out.
+ * The root every role of the fixture is named for. The fixture's roles are the cluster's, the ones any installation of
+ * a root of this name creates.
+ */
+const root = "Web"
+
+/**
+ * The fixture's roles. Another database of the member may still hold objects they own (a case that ended before its
+ * cleanup), so an installation keeps a role that already stands and creates the others: each printed `CREATE ROLE` of
+ * a standing role is left out.
  */
 const fixtureRoles = ["Web__internals", "r__Web__member", "w__Web__member"] as const
 
@@ -83,39 +84,46 @@ const printedDdl: Effect.Effect<string, never, ChildProcessSpawner.ChildProcessS
 		})
 	)
 
-/** The fixture installed and seeded, built once per member by the bootstrap superuser. */
-const installed = Template.database({
+/**
+ * An empty database. No kept template holds the fixture: its roles are the cluster's, and a template holding them
+ * would refuse every later installation of a root named Web on its member, so each case installs the fixture in its
+ * own database and drops the roles when it ends.
+ */
+const empty = Template.database({
 	declaredIn: import.meta,
 	name: "claims-arms",
-	content: "compiler/test/ir/claims/claims-arms.desc, printed by grizzle-ddl-claims",
+	content: "an empty database",
 	from: Template.cluster,
 	budget: templateBudgetMillis,
-	build: (target: TemplateDatabase) =>
-		Effect.gen(function* () {
-			const sql = yield* printedDdl
-			yield* Effect.acquireUseRelease(
-				Effect.promise(() => connected(superuser(target.member, target.name))),
-				(client) =>
-					Effect.promise(() =>
-						client
-							.query<{ readonly rolname: string }>(
-								"SELECT rolname FROM pg_roles WHERE rolname = ANY($1::text[])",
-								[fixtureRoles]
-							)
-							.then((standing) =>
-								client.query(
-									withoutStanding(
-										sql,
-										Arr.map(standing.rows, (row) => row.rolname)
-									)
+	build: () => Effect.void
+})
+
+/** The fixture installed and seeded in `database` by the member's bootstrap superuser. */
+const installed = (member: PgMember, database: string) =>
+	Effect.gen(function* () {
+		const sql = yield* printedDdl
+		yield* Effect.acquireUseRelease(
+			Effect.promise(() => connected(superuser(member, database))),
+			(client) =>
+				Effect.promise(() =>
+					client
+						.query<{ readonly rolname: string }>(
+							"SELECT rolname FROM pg_roles WHERE rolname = ANY($1::text[])",
+							[fixtureRoles]
+						)
+						.then((standing) =>
+							client.query(
+								withoutStanding(
+									sql,
+									Arr.map(standing.rows, (row) => row.rolname)
 								)
 							)
-							.then(() => client.query(seeded))
-					),
-				(client) => Effect.promise(() => client.end())
-			)
-		})
-})
+						)
+						.then(() => client.query(seeded))
+				),
+			(client) => Effect.promise(() => client.end())
+		)
+	})
 
 /** The member's bootstrap superuser over its socket, in `database`. */
 const superuser = (member: PgMember, database: string): Pg.ClientConfig => ({
@@ -258,14 +266,14 @@ const checkNames = Rec.keys(checks)
 assert.ok(Arr.isReadonlyArrayNonEmpty(checkNames), "the contract's test states its checks")
 
 /**
- * Each check under its role and claims on a fresh clone of the installed fixture: a verified caller reads its own row by
- * its folded email, an unverified one is admitted and reads none (its arm-only claim holds no value), and a claim every
- * arm carries raises when missing.
+ * Each check under its role and claims on a fresh database its case installs the fixture in: a verified caller reads
+ * its own row by its folded email, an unverified one is admitted and reads none (its arm-only claim holds no value),
+ * and a claim every arm carries raises when missing.
  */
 export const aClaimsSumReadsItsOwnArmsRowsAndNoneOutside = property.exhaust(
 	finite((source) => source.draw(element(checkNames))),
 	{
-		needs: { db: Database.fresh(installed) },
+		needs: { db: Database.fresh(empty) },
 		situations: [],
 		check:
 			({ db }) =>
@@ -275,8 +283,11 @@ export const aClaimsSumReadsItsOwnArmsRowsAndNoneOutside = property.exhaust(
 						const clone = yield* db
 						const check = checks[name]
 						assert.ok(check !== undefined, `a check named ${name}`)
-						const got = yield* answered(superuser(clone.member, clone.name), check.as, check.sql)
-						assert.equal(got, check.answer, name)
+						yield* Effect.gen(function* () {
+							yield* installed(clone.member, clone.name)
+							const got = yield* answered(superuser(clone.member, clone.name), check.as, check.sql)
+							assert.equal(got, check.answer, name)
+						}).pipe(Effect.ensuring(dropRoles(clone.member, clone.name, root)))
 					})
 				),
 		oracle: {
