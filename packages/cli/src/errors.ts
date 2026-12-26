@@ -160,10 +160,27 @@ export class Diverged extends Data.TaggedError("Diverged")<{
 	readonly detail: string
 }> {}
 
-/** A later folder met bindings leased under members no contract it accepts holds: those deployments drain first (GZ0918). */
+/**
+ * A later folder met bindings leased under members no contract it accepts holds: those deployments drain first, by
+ * `grizzle drain` once each is gone (GZ0918).
+ */
 export class Leased extends Data.TaggedError("Leased")<{
 	readonly at: string
 	readonly deployments: Arr.NonEmptyReadonlyArray<string>
+}> {}
+
+/**
+ * drain: a named deployment holds no lease in any installation the database holds; `leasing` are the deployments that
+ * do, in order. Nothing was drained (GZ0936).
+ */
+export class NotLeased extends Data.TaggedError("NotLeased")<{
+	readonly deployments: Arr.NonEmptyReadonlyArray<string>
+	readonly leasing: ReadonlyArray<string>
+}> {}
+
+/** drain: another session holds an installation's history lock, a migration in flight. Nothing was drained (GZ0916). */
+export class DrainBusy extends Data.TaggedError("DrainBusy")<{
+	readonly root: string
 }> {}
 
 /**
@@ -431,6 +448,8 @@ export type CliReason =
 	| Busy
 	| Diverged
 	| Leased
+	| NotLeased
+	| DrainBusy
 	| RetirementBusy
 	| StepUnloaded
 	| StepRefused
@@ -533,8 +552,8 @@ const notReadyLine = (configFile: string, u: UnreadyInstallation): string => {
  * would write exists (1); GZ0908 grizzle.generated.json is malformed, or names a path generate may not own (1); GZ0909 generate answers a
  * file on disk that grizzle.generated.json does not name (1); GZ0914 a generated file's path passes through a symbolic
  * link (1); GZ0915 migrate: an installation's admin/<root>.ts is missing or no admin module of it (1); GZ0916 migrate:
- * another session held the history lock past --lock-wait (1); GZ0917 migrate: the applied history is no prefix of the
- * committed folders (1); GZ0918 migrate: a later folder met bindings leased under members no contract it accepts holds, whose deployments drain first (1); GZ0919
+ * another session held the history lock past --lock-wait, or drain: one holds it, nothing drained (1); GZ0917 migrate: the applied history is no prefix of the
+ * committed folders (1); GZ0918 migrate: a later folder met bindings leased under members no contract it accepts holds, whose deployments drain first, by grizzle drain (1); GZ0936 drain: a named deployment holds no lease in any installation, naming it and the deployments that do, nothing drained (1); GZ0919
  * migrate: the installer may not grant CONNECT on the database a first folder's logins connect to (1); GZ0922 migrate: the database refused a statement or the connection failed (70); GZ0910,
  * GZ0911, GZ0912 check: a file
  * the engine answers is not on disk, one on disk differs, a recorded generated file the engine no longer answers (1); GZ0913 plan: an installation's drafts retire its committed
@@ -679,7 +698,25 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 		case "Leased":
 			return {
 				lines: [
-					`${reason.at} GZ0918 ${Arr.join(reason.deployments, ", ")} still lease bindings no contract the folder accepts holds: each drains first`
+					`${reason.at} GZ0918 ${Arr.join(reason.deployments, ", ")} still lease bindings no contract the folder accepts holds: each drains first (grizzle drain, once the deployment is gone)`
+				],
+				status: 1
+			}
+		case "NotLeased":
+			return {
+				lines: [
+					`grizzle GZ0936 no installation of this database holds a lease of ${Arr.join(reason.deployments, ", ")}: nothing was drained; ${
+						Arr.isReadonlyArrayNonEmpty(reason.leasing)
+							? `the deployments that lease are ${Arr.join(reason.leasing, ", ")}`
+							: "no deployment leases"
+					}`
+				],
+				status: 1
+			}
+		case "DrainBusy":
+			return {
+				lines: [
+					`${reason.root} GZ0916 another session holds the migration history's lock: nothing was drained; drain again once its migration ends`
 				],
 				status: 1
 			}

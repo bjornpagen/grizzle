@@ -67,7 +67,9 @@ import {
 	cliError,
 	DatabaseFault,
 	Diverged,
+	DrainBusy,
 	Leased,
+	NotLeased,
 	RetirementBusy
 } from "#cli/errors.ts"
 import { fileFault, type Installation, installationsOf, textOrder } from "#cli/installations.ts"
@@ -4703,3 +4705,107 @@ export const migrate = (
 	lockWait: LockWait
 ): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
 	migrateWithCrossingConfig(project, lockWait, defaultCrossingExecutionConfig)
+
+/** One deployment's leases in one installation, as `grizzle drain` read them under the installation's history lock. */
+interface Drained {
+	readonly root: string
+	readonly history: AdminHistory
+	readonly deployment: string
+	readonly leases: number
+}
+
+/**
+ * `grizzle drain <config> <deployment>...`: every lease of each of `deployments` ended, in every installation the
+ * database holds, in ONE transaction, by each installation's one drain statement (`history.drain`, keyed by the
+ * deployment). Each installation's history lock is asked NOWAIT first, as a migration asks it: held by another session
+ * (a migration in flight) the drain is refused at once (DrainBusy), and under it no lease is registered, so the leases
+ * read are every lease there is; an installation whose internals are not there yet holds none. A named deployment that
+ * holds no lease in any installation refuses the whole drain by name (NotLeased, with the deployments that do lease),
+ * so a mistyped id is never reported as drained. Each (installation, deployment) drained prints one line, in the
+ * installations' order and the order the deployments were named.
+ *
+ * PostgreSQL holds nothing that tells a deployment that still serves from one that is gone: a lease is its row, never
+ * dated and never renewed, and a session is known by its login, which every deployment of that login shares. So a
+ * deployment that still serves is drained like any other, on the caller's word: it leases again at its next cold
+ * handshake while the installation accepts a contract it holds (and `grizzle migrate` refuses a retiring folder over it
+ * again), and once a folder retires that contract the fence refuses each of its calls whole (the runtime's Stale).
+ */
+export const drain = (
+	project: Project,
+	deployments: Arr.NonEmptyReadonlyArray<string>
+): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.gen(function* () {
+		const installations = yield* installationsOf(project)
+		const admins: Array<{ readonly root: string; readonly history: AdminHistory }> = []
+		for (const i of installations) {
+			admins.push({ root: i.root, history: (yield* adminOf(project, i.root)).history })
+		}
+		const byRoot = Arr.sort(
+			admins,
+			Order.mapInput(textOrder, (a: { readonly root: string }) => a.root)
+		)
+		const drained = yield* Effect.gen(function* () {
+			const db = yield* Effect.mapError(adminConnection, (u) =>
+				cliError(new DatabaseFault({ detail: `connecting: ${u.detail}` }))
+			)
+			const rollback = Effect.ignore(utility(db, "rolling back the drain", "ROLLBACK"))
+			const within = Effect.gen(function* () {
+				const held: Array<Drained> = []
+				const leasing: Array<string> = []
+				for (const a of byRoot) {
+					const asked = yield* lockOf(db, a.root, a.history)
+					if (asked === "held") {
+						return yield* cliError(new DrainBusy({ root: a.root }))
+					}
+					if (asked === "fresh") {
+						continue
+					}
+					const live = yield* statement(
+						db,
+						`${a.root}: reading the leases`,
+						a.history.live.text,
+						[]
+					)
+					const lessees = Arr.map(live.rows, ([deployment = ""]) => deployment)
+					for (const lessee of lessees) {
+						leasing.push(lessee)
+					}
+					for (const deployment of deployments) {
+						const leases = Arr.filter(lessees, (d) => d === deployment).length
+						if (leases > 0) {
+							held.push({ root: a.root, history: a.history, deployment, leases })
+						}
+					}
+				}
+				const absent = Arr.filter(deployments, (d) => !Arr.some(held, (h) => h.deployment === d))
+				if (Arr.isReadonlyArrayNonEmpty(absent)) {
+					return yield* cliError(
+						new NotLeased({
+							deployments: absent,
+							leasing: Arr.sort(Arr.dedupe(leasing), textOrder)
+						})
+					)
+				}
+				for (const h of held) {
+					yield* statement(db, `${h.root}: draining ${h.deployment}`, h.history.drain.text, [
+						h.deployment
+					])
+				}
+				return held
+			})
+			yield* utility(db, "beginning the drain", "BEGIN ISOLATION LEVEL READ COMMITTED")
+			const held = yield* within.pipe(Effect.tapError(() => rollback))
+			const committed = yield* utility(db, "committing the drain", "COMMIT")
+			if (committed.command !== "COMMIT") {
+				return yield* cliError(
+					new DatabaseFault({
+						detail: `committing the drain: COMMIT answered ${committed.command}`
+					})
+				)
+			}
+			return held
+		}).pipe(Effect.scoped)
+		for (const d of drained) {
+			yield* Console.log(`${d.root} drained ${d.deployment}: leases ended ${String(d.leases)}`)
+		}
+	})

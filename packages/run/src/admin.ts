@@ -96,7 +96,10 @@ export interface AdminHistory {
 	 * window. A lease is live while its row exists.
 	 */
 	readonly live: Statement
-	/** Ends every lease of a deployment (`text`): the one explicit drain, when the deployment is gone. */
+	/**
+	 * Ends every lease of a deployment (`text`): the one explicit drain, when the deployment is gone, which
+	 * `grizzle drain` runs.
+	 */
 	readonly drain: Statement
 	/**
 	 * Whether the installer may grant CONNECT on the database (one `bool`): read before a folder that installs or retires

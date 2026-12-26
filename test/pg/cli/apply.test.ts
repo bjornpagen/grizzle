@@ -280,7 +280,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				[leased.status, ...leased.lines],
 				[
 					1,
-					`${b2} GZ0918 dep-stray still lease bindings no contract the folder accepts holds: each drains first`
+					`${b2} GZ0918 dep-stray still lease bindings no contract the folder accepts holds: each drains first (grizzle drain, once the deployment is gone)`
 				],
 				"a lease no accepted contract admits"
 			)

@@ -26,6 +26,11 @@ and whatever only it used. `grizzle migrate` applies it once the previous genera
 their leases are drained, and refuses it (GZ0918) before. One folder that does both is refused (GZ0090) and names
 this route.
 
+A lease has no lifetime: it ends only when `grizzle drain grizzle.config.ts <deployment>...` ends it. Run it for
+each deployment that is gone. PostgreSQL records nothing that tells a deployment that still serves from one that
+is gone, so the command does not refuse one that still serves: that deployment leases again at its next cold
+start, and once the folder that retires its generation is applied each of its calls is refused as stale.
+
 This layout requires the snapshot for every folder. Preserve older histories and their backups. A single head
 snapshot cannot recover the contracts of earlier generations. For a v1 installation, draft a separate format migration with
 `grizzle migrate cross grizzle.config.ts <root> --from <v1 migrations directory>`. Review the generated SQL and

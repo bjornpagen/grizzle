@@ -342,7 +342,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				[String(leased.status), ...Arr.filter(leased.lines, Str.startsWith(c3))],
 				[
 					"1",
-					`${c3} GZ0918 dep-a still lease bindings no contract the folder accepts holds: each drains first`
+					`${c3} GZ0918 dep-a still lease bindings no contract the folder accepts holds: each drains first (grizzle drain, once the deployment is gone)`
 				],
 				"an incompatible live lease refuses the retirement"
 			)

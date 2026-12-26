@@ -45,6 +45,11 @@ export type Command =
 	| { readonly kind: "migrate"; readonly config: string; readonly lockWait: LockWait }
 	| { readonly kind: "ready"; readonly config: string }
 	| {
+			readonly kind: "drain"
+			readonly config: string
+			readonly deployments: Arr.NonEmptyReadonlyArray<string>
+	  }
+	| {
 			readonly kind: "migrateCross"
 			readonly config: string
 			readonly root: string
@@ -121,6 +126,14 @@ export const usage = `Usage:
       prove every installation is installed, in state ready, and accepts this build's compiled contract
       (read from its generated schema modules), taking no write locks and creating no leases; exit 1 if any
       installation is not ready (GZ0938).
+  grizzle drain <config> <deployment>...
+      end every lease of each named deployment, in every installation the database holds, in one transaction:
+      run it once a deployment is gone, when grizzle migrate refuses a folder over its leases (GZ0918). Refused,
+      and nothing drained, if a named deployment holds no lease (the deployments that do are listed) or another
+      session holds an installation's history lock (a migration in flight). PostgreSQL records nothing that tells
+      a deployment that still serves from one that is gone, so naming one that still serves is not refused: its
+      leases end, it leases again at its next cold start, and once a folder retires its contract each of its
+      calls is refused whole as stale.
 
 <config> is the configuration file, grizzle.config.ts by convention, absolute or relative to the directory
 grizzle runs in; its directory is the project root every path is read from.
@@ -353,6 +366,7 @@ const namedOf = (name: string, after: ReadonlyArray<string>): Named => {
 		case "generate":
 		case "check":
 		case "plan":
+		case "drain":
 		case "ready":
 			return { kind: "named", sub: name, words: name, args: after }
 		case "migrate": {
@@ -428,6 +442,14 @@ export const parseCommand = (argv: ReadonlyArray<string>): Parsed => {
 		}
 		case "migrateCross":
 			return readCross(config, rest)
+		case "drain": {
+			const deployments = Arr.dedupe(rest)
+			return Arr.isReadonlyArrayNonEmpty(deployments) && !Arr.contains(deployments, "")
+				? { kind: "command", command: { kind: "drain", config, deployments } }
+				: malformed(
+						"grizzle drain takes its configuration file and the deployments to drain, at least one"
+					)
+		}
 		case "plan": {
 			const stepped = readSteps(rest)
 			if (stepped.kind === "malformed") {

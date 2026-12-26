@@ -142,7 +142,7 @@ interface Login {
   prologue: Statement
   handshake: Statement
   cacheProbe: { read: Statement; bump: Statement }   // (may change: lane NEXT-EDGE)
-  lease: { statement: Statement; ttlMillis: number }
+  lease: Statement
   live: { slot: string; publication: string }        // the installation's replication slot and publication
   verifier: { lockKey: string; record: Statement; cases: { statement: string; prepare: string; explain: string }[] }
   roles: Record<string, { name: string; dbRole: string }>   // + each role's claims decoder and JSON printer
@@ -164,7 +164,7 @@ interface Login {
 - `handshake`, `diagnose`, `cacheProbe`, `lease` and `verifier.record` run as the login itself, outside the prologue;
   the compiler grants the login EXECUTE on exactly the functions they call.
 - `cacheProbe` *(may change)*: `read` answers one cacheable row of a counter, `bump` changes it.
-- `lease.statement` is `lease_binding($1 deployment id, $2 fingerprint)`; `ttlMillis` is the lease's lifetime.
+- `lease` is `lease_binding($1 deployment id, $2 member)`, the member the login's contract id's bytes.
 - `verifier.lockKey` is a decimal `int8` text (the installation's verifier lock key). `verifier.record` is
   `record_plan_verdict($1 mode, $2 statement name, $3 verdict tag, $4 notes text[])`. Each case's `prepare` uses a
   `v_` name, never an `s_` one.
@@ -313,8 +313,13 @@ the first call.
   typed dummy arguments), reads the verdict of each plan with the case's `verdictOf`, and stores each verdict with `record`. Others
   skip. Verdicts never refuse a call. It runs in the background (`waitUntil` on Vercel and Workers) on a connection
   destroyed after, so its prepared names never reach the pool.
-- **Lease.** The runtime renews the binding's lease when a quarter of `ttlMillis` passed since its last renewal, in
-  the background; a lease is seeded at deploy, so a renewal never gates a call.
+- **Lease.** The handshake registers the binding's lease (deployment, login, member) once per pool or isolate; a
+  lease already standing is left as it is. A lease has no lifetime and is never renewed: it ends only when
+  `grizzle drain <config> <deployment>...` ends it, run once the deployment is gone. `grizzle migrate` refuses a
+  folder that retires a contract a leased binding holds (GZ0918), naming the deployments. PostgreSQL holds nothing
+  that tells a deployment that still serves from one that is gone, so `grizzle drain` does not refuse one that still
+  serves: drained, it leases again at its next handshake, and once a folder retires its contract each of its calls
+  is `Stale`.
 - **Fence.** On GZ001 / `grizzle_fence`, or a catalog-drift SQLSTATE (0A000, 26000, 42P05, 42883, 42P01, 42703,
   XX000, an unmapped 23xxx), the runtime discards the client and runs `fence.diagnose` once on a fresh one, as the
   login: `Stale { reason }` (3F000 or 42P01 from the diagnosis itself is `Behind`).
