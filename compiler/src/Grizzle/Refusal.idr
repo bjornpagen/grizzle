@@ -1051,6 +1051,9 @@ data Unimplemented : Type where
   WriteServedByGet : Unimplemented
   -- the pipeline and migrations
   LoweringExport : (exported : DeclPath) -> Unimplemented
+  ||| A program no schema module exports that the endpoints of login roles of more than one schema module serve: no
+  ||| generated module holds it without another importing it from there, an import the schema modules do not have.
+  ServedAcrossModules : (program : DeclPath) -> Unimplemented
   MigrationWithoutLoginContract : Unimplemented
   LoginRepeated : (login : String) -> Unimplemented
   ||| A bundle whose installations' next reads do not resolve against their publishers' next publications.

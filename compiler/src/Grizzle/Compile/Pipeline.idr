@@ -161,15 +161,20 @@ modulesByProgram es =
 -- program wakes (Den.Wakes.wakesOf), what its value's `wakes` member holds.
 modulesOf : List Export -> List FlowManifest -> (wakes : DeclPath -> List Name) -> Lowered -> Outcome (TotalMap ProjectPath ModulePair)
 modulesOf es den wakes lw =
-  let empty : TotalMap ProjectPath (List (ProgramSpec ev), List LoginSpec)
+  let byBase : TotalMap (DeclKind, Name) ProjectPath
+      byBase = foldl withFlow (modulesByProgram es) den
+      byKey : TotalMap (DeclKind, Name) ProjectPath
+      byKey = foldl withEndpoint byBase lw.endpoints
+      empty : TotalMap ProjectPath (List (ProgramSpec ev), List LoginSpec)
       empty = foldl (\m, e => insertWithMap (\_, old => old) e.modulePath ([], []) m) emptyMap es
       withPrograms = foldl (\m, p => case exportModule p.programPath.declKind p.programPath.declName.name.userNameText byKey of
-                                        Found mo => insertWithMap (\_, (ps, ls) => (ps ++ [p], ls)) mo ([p], []) m
+                                        Found mo => insertWithMap (\_, (ps, ls) => (p :: ps, ls)) mo ([p], []) m
                                         Missing  => m) empty lw.programs
       grouped = foldl (\m, l => case exportModule DeclLoginRole (loginExport l) byKey of
-                                   Found mo => insertWithMap (\_, (ps, ls) => (ps, ls ++ [l])) mo ([], [l]) m
+                                   Found mo => insertWithMap (\_, (ps, ls) => (ps, l :: ls)) mo ([], [l]) m
                                    Missing  => m) withPrograms lw.logins in
-  mapOutcome mapFromList (gatherAll pair (mapToList grouped))
+  andThen (gatherAll (\dp => the (Outcome ()) (Refused (MkNonEmpty (MkRefusal (InDescription []) (NotImplemented (ServedAcrossModules dp))) []))) (nub (concatMap (acrossModules byBase byKey) lw.endpoints))) $ \_ =>
+    mapOutcome mapFromList (gatherAll (\(mo, (ps, ls)) => pair byKey (mo, (reverse ps, reverse ls))) (mapToList grouped))
   where
     -- The export of a flow, where a module exports it.
     flowExport : FlowManifest -> Lookup Export
@@ -179,27 +184,55 @@ modulesOf es den wakes lw =
     withFlow m fm = case flowExport fm of
       Found e => foldl (\acc, (k, n) => insertMap (programKey k n) e.modulePath acc) m fm.declared
       Missing => m
-    byKey : TotalMap (DeclKind, Name) ProjectPath
-    byKey = foldl withFlow (modulesByProgram es) den
+    -- Every program served by an exported login role's HTTP or MCP endpoints belongs to that login role's module unless
+    -- the emit map already assigns it a module of its own, so generated endpoint modules always emit and resolve every
+    -- program they reference instead of failing in Emit.Http.
+    endpointPaths : LoginEndpoints -> List DeclPath
+    endpointPaths le =
+      concatMap (\er => map (\r => r.program.programPath) er.routes) le.http
+        ++ concatMap (\m => map (\t => t.call.program.programPath) m.tools
+                         ++ map (\q => q.audit.program.programPath) m.sqlTools) le.mcp
+    withEndpoint : TotalMap (DeclKind, Name) ProjectPath -> LoginEndpoints -> TotalMap (DeclKind, Name) ProjectPath
+    withEndpoint m le = case exportModule DeclLoginRole (loginExport le.spec) m of
+      Found mo => foldl (\acc, dp => case mkName dp.declName.name.userNameText of
+                                       IsName n => insertWithMap (\_, old => old) (programKey dp.declKind n) mo acc
+                                       EmptyName => acc) m (endpointPaths le)
+      Missing => m
+    -- The programs a login role's endpoints serve that no module exports and that stand in another module than the
+    -- login role's (withEndpoint placed them in the module of an earlier login role serving them): the login role's
+    -- module would import each from there, an import the author's source does not have, and the two generated modules
+    -- could import each other and fail to load. Each is refused (ServedAcrossModules); a program served by the login
+    -- roles of one module alone adds no import.
+    acrossModules : TotalMap (DeclKind, Name) ProjectPath -> TotalMap (DeclKind, Name) ProjectPath -> LoginEndpoints -> List DeclPath
+    acrossModules byBase byKey le = case exportModule DeclLoginRole (loginExport le.spec) byBase of
+      Found mo => filter (\dp => case exportModule dp.declKind dp.declName.name.userNameText byBase of
+                                   Found _ => False
+                                   Missing => case exportModule dp.declKind dp.declName.name.userNameText byKey of
+                                     Found placed => placed /= mo
+                                     Missing => False) (endpointPaths le)
+      Missing => []
     -- The manifests of the flows a module exports, each named by the flow's export (Den.Emit).
     manifestsIn : ProjectPath -> List (ProgramSpec ev) -> Outcome (List TsDecl)
-    manifestsIn mo ps = andThen (gatherAll (servedBy lw.logins wakes) ps) $ \ss => mapOutcome concat $ gatherAll (\(e, fm) => manifestDecl ss e.exportName fm)
-      (concatMap (\fm => case flowExport fm of { Found e => if e.modulePath == mo then [(e, fm)] else []; Missing => [] }) den)
-    -- A module's logins' endpoints exports (Emit.Mcp), each login's beside its value, importing any program defined in
+    manifestsIn mo ps =
+      case concatMap (\fm => case flowExport fm of { Found e => if e.modulePath == mo then [(e, fm)] else []; Missing => [] }) den of
+        [] => Done []
+        inMo => andThen (gatherAll (servedBy lw.logins wakes) ps) $ \ss => mapOutcome concat $ gatherAll (\(e, fm) => manifestDecl ss e.exportName fm) inMo
+    -- A module's login roles' endpoints exports (Emit.Mcp), each login role's beside its value, importing any program defined in
     -- another generated module by its relative ESM specifier.
-    endpointsIn : ProjectPath -> List TsName -> List LoginSpec -> Outcome (List TsDecl)
-    endpointsIn mo taken ls =
+    endpointsIn : TotalMap (DeclKind, Name) ProjectPath -> ProjectPath -> List TsName -> List LoginSpec -> Outcome (List TsDecl)
+    endpointsIn byKey mo taken ls =
       let moduleOf = \dp : DeclPath => exportModule dp.declKind dp.declName.name.userNameText byKey
+          loginNames = map loginExport ls
           mine = map (\e => MkLoginEndpointBundle e.spec e.http e.mcp)
-                     (filter (\e => elem (loginExport e.spec) (map loginExport ls)) lw.endpoints) in
+                     (filter (\e => elem (loginExport e.spec) loginNames) lw.endpoints) in
       moduleEndpoints (CrossModulePrograms mo moduleOf taken) (\p => not (isNil (wakes p))) mine
-    -- The types, the values, the flows' manifests and the endpoints read the programs and logins alone and are emitted
+    -- The types, the values, the flows' manifests and the endpoints read the programs and login roles alone and are emitted
     -- side by side, each refusal of any answered.
-    pair : (ProjectPath, (List (ProgramSpec ev), List LoginSpec)) -> Outcome (ProjectPath, ModulePair)
-    pair (mo, (ps, ls)) =
+    pair : TotalMap (DeclKind, Name) ProjectPath -> (ProjectPath, (List (ProgramSpec ev), List LoginSpec)) -> Outcome (ProjectPath, ModulePair)
+    pair byKey (mo, (ps, ls)) =
       andThen (both (moduleTypes ps ls) (both (moduleValues (servedBy lw.logins wakes) ps ls) (manifestsIn mo ps))) $ \(types, (values, flows)) =>
         let taken = boundNames (types ++ values ++ flows) in
-        andThen (endpointsIn mo taken ls) $ \eps =>
+        andThen (endpointsIn byKey mo taken ls) $ \eps =>
           mapOutcome (\ds => let m = MkTsModule ds in (mo, MkModulePair (printTs Js m) (printTs Dts m))) (mergeDecls [types, values, eps, flows])
 
 -- A construct this engine does not compute yet, refused at one path of the description.

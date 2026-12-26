@@ -745,7 +745,52 @@ checkWakesCrossFlow pg = do
                 else Left ("cross-flow js: " ++ program ++ " does not end `" ++ wakes ++ "`: " ++ line)
       found => Left ("cross-flow js: " ++ show (length found) ++ " exports named " ++ program)
 
--- Case 8: a flow whose Due reads a STORED derived relation is woken by the application writes that feed it, through
+-- Case 8: a compile input whose emit map exports only its login role while its HTTP endpoint serves a query and an
+-- update program (the shape imported v1 installations build) generates cleanly without Emit.Http ICE, emitting both
+-- served programs alongside the login role and endpoints export in that module.
+loginOnlyEndpointDesc : SemanticDesc
+loginOnlyEndpointDesc =
+  let ep = EndpointHttp (nm "api") (nm "worker") (nm "app")
+             (MkNonEmpty
+               (MkRoute MethodPost (MkNonEmpty (PathLiteral (nm "byId")) []) (nm "byId"))
+               [MkRoute MethodPost (MkNonEmpty (PathLiteral (nm "addNote")) []) (nm "addNote")]) in
+  oneLayer (MkSchema
+    (nm "Jobs") noNames [] [] [] [noteRelation] [] [] [] []
+    [MkPolicy (nm "app") (nm "Note") PolicyAll]
+    [noteQuery (nm "byId") (nm "id")] [] [addNoteProg]
+    [MkPrincipal (nm "app") [] [nm "byId"] [nm "addNote"] [] [] [] [] []]
+    [MkLoginRole (nm "worker") (MkNonEmpty (nm "app") []) pos10 pos1000]
+    [] [] [ep] [] [])
+
+checkLoginOnlyEndpointEmit : (0 pg : Pg19Assumed) -> Either String ()
+checkLoginOnlyEndpointEmit pg =
+  let modPath = pp "Jobs.schema.ts"
+      emit = MkEmitMap [MkExport DeclLoginRole Refl (nm "worker") modPath (nm "worker")]
+      reqBytes = envelopeOf (JObject
+        [ ("installations", JArray
+            [ JObject
+                [ ("history", JObject [("kind", JString "fresh")])
+                , ("input", encodeInputJson (unspanned loginOnlyEndpointDesc emit))
+                , ("installer", JString "managedAdministrator")
+                , ("planAdvice", JString "off") ] ])
+        , ("kind", JString "generate") ]) in
+  do
+    ans <- runReq pg reqBytes
+    case ans of
+      AnswerGenerated out => case lookupMap modPath out.modules of
+        Missing => Left "loginOnlyEndpointEmit: missing Jobs.schema.ts in generated modules"
+        Found pair =>
+          if isInfixOf "export const worker " pair.js
+             && isInfixOf "export const workerEndpoints " pair.js
+             && isInfixOf "export const byId " pair.js
+             && isInfixOf "export const addNote " pair.js
+            then Right ()
+            else Left ("loginOnlyEndpointEmit: expected worker, workerEndpoints, byId and addNote in generated JS:\n" ++ pair.js)
+      AnswerIce ice => Left ("loginOnlyEndpointEmit: unexpected ICE: " ++ renderDoc (iceDoc ice))
+      AnswerRefused rs => Left ("loginOnlyEndpointEmit: unexpected refusals: " ++ show (map refusalKey (neToList rs)))
+      _ => Left "loginOnlyEndpointEmit: unexpected answer"
+
+-- Case 9: a flow whose Due reads a STORED derived relation is woken by the application writes that feed it, through
 -- every stored relation between them, by each one's polarity. `Open = Gate ▷ Blocker` and `Ready = Open ▷ Veto` are
 -- each read ordered by a query (`firstOpen`, `firstReady`), so the storage plan stores both and every reader reads them
 -- as their tables; task `Work` awaits its row of `Ready`. A row arrives in `Ready` where a `Gate` is added (through
@@ -864,6 +909,50 @@ checkWakesThroughStored pg = do
                 else Left ("stored js: " ++ program ++ " does not end `" ++ wakes ++ "`: " ++ line)
       found => Left ("stored js: " ++ show (length found) ++ " exports named " ++ program)
 
+-- Case 10: one unexported query served by exported login roles of two schema modules has no module both generated
+-- modules can import it from without an import the author's source does not have (placed in the first login role's
+-- module, the other module would import it from there and the two could import each other), so it is refused, naming
+-- the query and the repair.
+splitServedDesc : SemanticDesc
+splitServedDesc =
+  let epOf = \name, login : Name =>
+        EndpointHttp name login (nm "app")
+          (MkNonEmpty (MkRoute MethodPost (MkNonEmpty (PathLiteral (nm "byId")) []) (nm "byId")) []) in
+  oneLayer (MkSchema
+    (nm "Jobs") noNames [] [] [] [noteRelation] [] [] [] []
+    [MkPolicy (nm "app") (nm "Note") PolicyAll]
+    [noteQuery (nm "byId") (nm "id")] [] []
+    [MkPrincipal (nm "app") [] [nm "byId"] [] [] [] [] [] []]
+    [ MkLoginRole (nm "worker") (MkNonEmpty (nm "app") []) pos10 pos1000
+    , MkLoginRole (nm "clerk") (MkNonEmpty (nm "app") []) pos10 pos1000 ]
+    [] [] [epOf (nm "api") (nm "worker"), epOf (nm "desk") (nm "clerk")] [] [])
+
+checkSplitServedRefused : (0 pg : Pg19Assumed) -> Either String ()
+checkSplitServedRefused pg =
+  let emit = MkEmitMap
+        [ MkExport DeclLoginRole Refl (nm "worker") (pp "Workers.schema.ts") (nm "worker")
+        , MkExport DeclLoginRole Refl (nm "clerk") (pp "Clerks.schema.ts") (nm "clerk") ]
+      reqBytes = envelopeOf (JObject
+        [ ("installations", JArray
+            [ JObject
+                [ ("history", JObject [("kind", JString "fresh")])
+                , ("input", encodeInputJson (unspanned splitServedDesc emit))
+                , ("installer", JString "managedAdministrator")
+                , ("planAdvice", JString "off") ] ])
+        , ("kind", JString "generate") ]) in
+  do
+    ans <- runReq pg reqBytes
+    case ans of
+      AnswerRefused (MkNonEmpty (MkLocated _ r) []) =>
+        let text = renderDoc (refusalDoc r.kind) in
+        if refusalCode r == "GZ0090" && isInfixOf "byId" text && isInfixOf "more than one schema module" text
+          then Right ()
+          else Left ("splitServed: expected GZ0090 naming byId and its modules, got " ++ refusalCode r ++ ": " ++ text)
+      AnswerRefused rs => Left ("splitServed: expected one refusal, got: " ++ show (map refusalKey (neToList rs)))
+      AnswerGenerated _ => Left "splitServed: generated an unexported query served by login roles of two schema modules"
+      AnswerIce ice => Left ("splitServed: unexpected ICE: " ++ renderDoc (iceDoc ice))
+      _ => Left "splitServed: unexpected answer"
+
 runAll : (0 pg : Pg19Assumed) -> List String
 runAll pg = concatMap one
   [ checkRefusedAtFlow pg "denQueryRefusal" "GZ0307" denQueryRefusalDesc
@@ -873,7 +962,9 @@ runAll pg = concatMap one
   , checkWakes pg
   , checkWakesPolarity pg
   , checkWakesCrossFlow pg
-  , checkWakesThroughStored pg ]
+  , checkLoginOnlyEndpointEmit pg
+  , checkWakesThroughStored pg
+  , checkSplitServedRefused pg ]
   where
     one : Either String () -> List String
     one (Right ()) = []
@@ -883,7 +974,7 @@ main : IO ()
 main = do
   pg <- assumePg19
   case runAll pg of
-    [] => putStrLn "grizzle-compile-den-test: 8/8 cases passed"
+    [] => putStrLn "grizzle-compile-den-test: 10/10 cases passed"
     errs => do
       traverse_ (\e => putStrLn ("FAIL: " ++ e)) errs
       exitWith (ExitFailure 1)
