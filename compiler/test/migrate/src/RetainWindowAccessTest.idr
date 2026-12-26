@@ -21,6 +21,19 @@
 |||    - modifying a `KPolicy` predicate under the SAME `PolicyKey` during an open window is NOT shadowed by
 |||      `keptAccessOf` and is still refused `GZ0090 ChangingInstalled`;
 |||    - closing the window (`goal.retained = []`) drops obsolete policies and revokes obsolete grants immediately.
+||| 6. `DropHolder` split (`StatedByNext | KeptByWindow | KeptByConsumer | HoldsRows`) and two-folder drop:
+|||    - `KeptByWindow`: dropping a table with the principal over it in one folder is refused `GZ0090
+|||      DroppingRetainedDependency` with `KeptByWindow`, in exact non-hedging words naming `--contract` and the drain;
+|||      the folder without the drop drops nothing and keeps the table and `w__*`, and the drop under `--contract` then
+|||      drops `w__*`, the table and the principal's roles.
+|||    - `StatedByNext`: dropping a table that a `w__*` the target itself states depends on is refused with
+|||      `StatedByNext`, naming no `--contract` route.
+|||    - `KeptByConsumer`: dropping a table that a published source view (`ps__*`) kept via `readByOthers` depends on is
+|||      refused with `KeptByConsumer` (both with a closed window and with an open window, proving `KeptByConsumer` takes
+|||      precedence over `KeptByWindow`), naming the coordinated migration and not `--contract`.
+|||    - `HoldsRows`: dropping a domain that a content-addressed staging table (`st__*`, modeling `LoadStage.paramsStageOf`
+|||      with a domain-typed column) depends on is refused with `HoldsRows` (both with a closed window under `--contract`
+|||      and with an open window, proving `HoldsRows` takes precedence over `KeptByWindow`), naming no `--contract` route.
 module RetainWindowAccessTest
 
 import Data.List
@@ -138,6 +151,32 @@ mkStagingTableObj tag =
     (spell (Derived PrimaryKeyName (OnUser itemIdent [])), PlainKey (MkNonEmpty idCol []) Refl)
     [] Written FullPages
 
+codeDomIdent : IdentName
+codeDomIdent = ident "Code"
+
+codeDom : QualIdent
+codeDom = spellIn (UserSchema rt) (UserRelation codeDomIdent)
+
+codeDomObj : DbObject Ev
+codeDomObj = DbDomain (MkDomainObj codeDom (TyBuiltin TText) [])
+
+-- A content-addressed staging table with a domain-typed column (modeling `Lower.LoadStage.paramsStageOf`, whose
+-- parameter-stage columns carry `sqlTypeOf` rather than the stripped base type).
+mkDomainStagingTableObj : String -> QualIdent -> TableObj
+mkDomainStagingTableObj tag dom =
+  let q = stagingTbl tag
+      cId = StoredColumn idCol (TyBuiltin TInt4) (spell (TableConstraint itemIdent (NotNullOf idIdent))) Supplied
+      cVal = StoredColumn valCol (TyNamed dom) (spell (TableConstraint itemIdent (NotNullOf valIdent))) Supplied in
+  MkTableObj q Unlogged (MkNonEmpty cId [cVal])
+    (spell (Derived PrimaryKeyName (OnUser itemIdent [])), PlainKey (MkNonEmpty idCol []) Refl)
+    [] Written FullPages
+
+pubSchema : SqlIdent
+pubSchema = spell (PublishedSchema rt)
+
+pubSrcView : String -> QualIdent
+pubSrcView tag = spellIn (PublishedSchema rt) (Content SourceContent (contentOf SourceContent (bytesFromUtf8 tag)))
+
 selectFrom : QualIdent -> SelectStmt 0
 selectFrom src =
   let alias = spell (Alias 0)
@@ -180,6 +219,10 @@ windowTarget : (cat : Catalogue) -> RobustPlan cat -> String -> List Installatio
 windowTarget cat rp label retained keptNames objs =
   MkTarget rt emptyDesc AdviceOff (contractOf label) retained objs cat rp (CommittedPlan keptNames [] emptyMap) emptyCodebook [] []
 
+consumerTarget : (cat : Catalogue) -> RobustPlan cat -> String -> List InstallationContract -> List ObjKey -> List ObjKey -> List (DbObject Ev) -> Target Ev
+consumerTarget cat rp label retained keptNames readByOthers objs =
+  MkTarget rt emptyDesc AdviceOff (contractOf label) retained objs cat rp (CommittedPlan keptNames readByOthers emptyMap) emptyCodebook [] []
+
 contracting : MigrationAuth
 contracting = { contract := True } noAuthorization
 
@@ -191,6 +234,31 @@ dropAuth s = case parseTarget s of
 refusedCode : String -> Outcome a -> Bool
 refusedCode code (Refused rs) = any (\r => codeText (refusalCodeNumber r.kind) == code) (neToList rs)
 refusedCode _ _ = False
+
+-- The words of each refusal that a drop of `dropK` is refused because `keptK`, held as `holder`, depends on it.
+dropHeldWords : ObjKind -> ObjKind -> (DropHolder -> Bool) -> Outcome a -> List String
+dropHeldWords dropK keptK holder (Refused rs) =
+  concatMap (\r => case r.kind of
+    NotImplemented (DroppingRetainedDependency dk _ kk _ h) =>
+      if dk == dropK && kk == keptK && holder h then [renderDoc (refusalMessage r)] else []
+    _ => []) (neToList rs)
+dropHeldWords _ _ _ _ = []
+
+isStatedByNext : DropHolder -> Bool
+isStatedByNext StatedByNext = True
+isStatedByNext _ = False
+
+isKeptByWindow : DropHolder -> Bool
+isKeptByWindow KeptByWindow = True
+isKeptByWindow _ = False
+
+isKeptByConsumer : DropHolder -> Bool
+isKeptByConsumer KeptByConsumer = True
+isKeptByConsumer _ = False
+
+isHoldsRows : DropHolder -> Bool
+isHoldsRows HoldsRows = True
+isHoldsRows _ = False
 
 workerWriterRef : RoleRef WriterRole
 workerWriterRef = principalRole (principalWriter rt workerIdent)
@@ -385,7 +453,8 @@ checksWith pg cat rp =
         _ => ("N-2 step 1 fresh drafts", False)
 
       -- 4. Content-addressed staging-table grant (`GrantStagingTableInsert` on `st__*`):
-      --    NOT revoked while predecessor stays retained, revoked atomically on `--contract` (while `st__*` stays for gc).
+      --    NOT revoked while predecessor stays retained, revoked atomically on `--contract` (while `st__*`, a table,
+      --    stays installed).
       st1 = mkStagingTableObj "stage-v1"
       st2 = mkStagingTableObj "stage-v2"
       gSt1 = DbGrant ReadRole (GrantStagingTableInsert (stagingTbl "stage-v1") idCol workerReadRef)
@@ -403,7 +472,7 @@ checksWith pg cat rp =
                   not (isInfixOf "REVOKE INSERT" sqlS2)
                     && elem (typeRelKey (stagingTbl "stage-v1")) ss2Keys
                     && elem (objKey gSt1) ss2Keys)
-              , ("content-addressed GrantStagingTableInsert on st__v1 is revoked on --contract while st__v1 stays for gc",
+              , ("content-addressed GrantStagingTableInsert on st__v1 is revoked on --contract while st__v1, a table, stays installed",
                   case draft pg (Installed ss2) (windowTarget cat rp "st-v2" [] [] stV2Objs) contracting of
                     Done dS3@(Drafted _ _ ss3) =>
                       let sqlS3 = concatMap folderFileText (draftFiles dS3)
@@ -459,9 +528,116 @@ checksWith pg cat rp =
                   && not (elem (objKey pReach) sc2Keys)
                   && not (elem (objKey gSelId) sc2Keys))
             _ => ("closed window drop drafts", False)
-        _ => ("fresh installation for closed-window control drafts", False) in
+        _ => ("fresh installation for closed-window control drafts", False)
+
+      -- 6. DropHolder exact split (`KeptByWindow`, `StatedByNext`, `KeptByConsumer`, `HoldsRows`) and two-folder drop.
+      --    The next generation states `wV2`, so each of its folders has a change to draft.
+      wDisp = DbWriteFunction (mkWriteFn legacyIdent "write-disposable" (Just disposableTbl))
+      legacyOverDisp = [DbRole legacyReadRoleObj, DbRole legacyWriterRoleObj, mLegacy, wDisp]
+      keepsTable = v2Objs ++ [dispTblObj, dispRls]
+      dropDisposable = dropAuth "RetAcc.Disposable"
+      servedDropChecks = case draft pg Fresh (freshTarget cat rp "s-v1" (commonBase ++ [dispTblObj, dispRls] ++ legacyOverDisp)) noAuthorization of
+        Done (Drafted _ _ sv1) =>
+          let sv1Keys = map (.key) (snapshotObjects sv1)
+              window = windowTarget cat rp "s-v2" [contractOf "s-v1"] sv1Keys
+              oneFolder = dropHeldWords KTable KWriteFunction isKeptByWindow
+                            (draft pg (Installed sv1) (window v2Objs) dropDisposable)
+              statedFolder = dropHeldWords KTable KWriteFunction isStatedByNext
+                               (draft pg (Installed sv1) (window (v2Objs ++ legacyOverDisp)) dropDisposable) in
+          [ ("KeptByWindow: one folder dropping a table with the principal over it is refused GZ0090 without hedging, naming --contract and the drain",
+              refusedCode "GZ0090" (draft pg (Installed sv1) (window v2Objs) dropDisposable)
+                && not (null oneFolder)
+                && all (\w => isInfixOf "which a generation the installation still serves keeps" w
+                                && isInfixOf "--contract" w && isInfixOf "drained" w
+                                && not (isInfixOf "if a generation" w)
+                                && not (isInfixOf "grizzle gc" w)) oneFolder)
+          , ("StatedByNext: a table's drop that a w__* the target states depends on is refused GZ0090 with StatedByNext, naming no route",
+              not (null statedFolder)
+                && all (\w => isInfixOf "which the next schema states" w && not (isInfixOf "--contract" w)) statedFolder) ]
+            ++ (case draft pg (Installed sv1) (window keepsTable) noAuthorization of
+                  Done dA@(Drafted _ _ sa) =>
+                    let sqlA = concatMap folderFileText (draftFiles dA)
+                        saKeys = map (.key) (snapshotObjects sa) in
+                    [ ("the folder without the drop drops nothing and keeps the table and the w__*",
+                        not (isInfixOf "DROP " sqlA)
+                          && elem (objKey wDisp) saKeys
+                          && elem (objKey dispTblObj) saKeys)
+                    , ("the drop under --contract then drops the w__*, the table and the principal's roles",
+                        case draft pg (Installed sa) (windowTarget cat rp "s-v2" [] [] v2Objs) ({ contract := True } dropDisposable) of
+                          Done dB@(Drafted _ _ sb) =>
+                            let sqlB = concatMap folderFileText (draftFiles dB)
+                                sbKeys = map (.key) (snapshotObjects sb) in
+                            isInfixOf "DROP FUNCTION" sqlB
+                              && isInfixOf "DROP TABLE \"RetAcc\".\"Disposable\"" sqlB
+                              && isInfixOf "DROP ROLE \"r__RetAcc__legacy\"" sqlB
+                              && isInfixOf "DROP ROLE \"w__RetAcc__legacy\"" sqlB
+                              && not (elem (objKey wDisp) sbKeys)
+                              && not (elem (objKey dispTblObj) sbKeys)
+                          _ => False) ]
+                  _ => [("the folder without the drop drafts", False)])
+        _ => [("fresh installation with a principal over Disposable drafts", False)]
+
+      -- 6b. KeptByConsumer: a published source view (`ps__*`) kept by `readByOthers` refuses dropping its base table
+      --     with `KeptByConsumer`, both when the window is closed and when the window is open (`KeptByConsumer` takes
+      --     precedence over `KeptByWindow`).
+      pubR = publisherRole rt
+      pubReach = [GrantUsage mainSchema pubR, GrantSelect disposableTbl idCol pubR]
+      pubView = pubSrcView "disp-pub-v1"
+      pubViewKey = typeRelKey pubView
+      pubViewObj = DbView (MkViewObj pubView SourceBarrierView (PublisherOwns pubR pubReach) (selectFrom disposableTbl))
+      pubV1Objs = commonBase ++ [dispTblObj, DbSchema pubSchema, DbRole (publisherRoleObj rt)]
+                    ++ map (DbGrant PublisherRole) pubReach ++ [pubViewObj]
+      consumerDropChecks = case draft pg Fresh (freshTarget cat rp "c-pub-v1" pubV1Objs) noAuthorization of
+        Done (Drafted _ _ scv1) =>
+          let scv1Keys = map (.key) (snapshotObjects scv1)
+              closedOut = draft pg (Installed scv1)
+                            (consumerTarget cat rp "c-pub-v2" [] [] [pubViewKey] v2Objs)
+                            ({ contract := True } dropDisposable)
+              openOut = draft pg (Installed scv1)
+                          (consumerTarget cat rp "c-pub-v2" [contractOf "c-pub-v1"] scv1Keys [pubViewKey] v2Objs)
+                          dropDisposable
+              closedWords = dropHeldWords KTable KView isKeptByConsumer closedOut
+              openWords = dropHeldWords KTable KView isKeptByConsumer openOut
+              okConsumer = \ws => not (null ws) && all (\w =>
+                isInfixOf "which another installation's committed reads keep" w
+                  && isInfixOf "coordinated migration" w
+                  && not (isInfixOf "--contract" w)
+                  && not (isInfixOf "grizzle gc" w)) ws in
+          [ ("KeptByConsumer: dropping a table kept by readByOthers (closed window) refuses GZ0090 with KeptByConsumer",
+              okConsumer closedWords)
+          , ("KeptByConsumer > KeptByWindow: dropping a table kept by both readByOthers and open window refuses with KeptByConsumer (never falsely advising --contract)",
+              okConsumer openWords && null (dropHeldWords KTable KView isKeptByWindow openOut)) ]
+        _ => [("fresh installation with published source view over Disposable drafts", False)]
+
+      -- 6c. HoldsRows (and the `LoadStage.paramsStageOf` domain-typed staging table corner): a content-addressed
+      --     staging table (`st__*`) with a domain-typed column stays installed because `holdsRows` is permanent, so
+      --     dropping the domain is refused with `HoldsRows` both under `--contract` (closed window) and during an open
+      --     window (`HoldsRows` takes precedence over `KeptByWindow`).
+      stDom = mkDomainStagingTableObj "params-stage-code" codeDom
+      domStageV1Objs = commonBase ++ [codeDomObj, DbTable stDom]
+      holdsRowsDropChecks = case draft pg Fresh (freshTarget cat rp "hr-v1" domStageV1Objs) noAuthorization of
+        Done (Drafted _ _ shr1) =>
+          let shr1Keys = map (.key) (snapshotObjects shr1)
+              closedOut = draft pg (Installed shr1)
+                            (windowTarget cat rp "hr-v2" [] [] v2Objs)
+                            contracting
+              openOut = draft pg (Installed shr1)
+                          (windowTarget cat rp "hr-v2" [contractOf "hr-v1"] shr1Keys v2Objs)
+                          noAuthorization
+              closedWords = dropHeldWords KDomain KTable isHoldsRows closedOut
+              openWords = dropHeldWords KDomain KTable isHoldsRows openOut
+              okRows = \ws => not (null ws) && all (\w =>
+                isInfixOf "kept because a content-addressed table holds rows and is never released by a migration" w
+                  && not (isInfixOf "--contract" w)
+                  && not (isInfixOf "grizzle gc" w)) ws in
+          [ ("HoldsRows: dropping a domain pinned by a content-addressed staging table (closed window / --contract) refuses GZ0090 with HoldsRows",
+              okRows closedWords)
+          , ("HoldsRows > KeptByWindow: dropping a domain pinned by a staging table during an open window refuses with HoldsRows (never falsely advising --contract)",
+              okRows openWords && null (dropHeldWords KDomain KTable isKeptByWindow openOut)) ]
+        _ => [("fresh installation with domain-typed staging table drafts", False)] in
   bugBChecks ++ principalChecks ++ [nMinus2Check] ++ stagingChecks
     ++ [dropTableInWindowCheck, sameKeyChangedPolicyCheck, closedWindowDropsImmediatelyCheck]
+    ++ servedDropChecks ++ consumerDropChecks ++ holdsRowsDropChecks
 
 export
 main : IO ()

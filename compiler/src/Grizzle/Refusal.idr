@@ -648,6 +648,18 @@ data BesideConflict : Type where
 public export
 data RetireNeedless = NoCommittedGeneration | ServesCommittedContract | GenerationsRunTogether
 
+||| Why an object a drop depends on stays installed past the folder:
+||| - `StatedByNext`: the next schema states it;
+||| - `KeptByWindow`: a generation the installation's compatibility window still serves beside keeps it (released by
+|||   drafting this folder without the drop, draining that generation's deployments, then drafting the drop with
+|||   `--contract`);
+||| - `KeptByConsumer`: another installation's committed reads keep it (released once those readers move off it in a
+|||   coordinated migration);
+||| - `HoldsRows`: a content-addressed table holds rows and is never released by a migration (the object itself or a
+|||   content-addressed dependency kept for one).
+public export
+data DropHolder = StatedByNext | KeptByWindow | KeptByConsumer | HoldsRows
+
 ||| Which literal of the description is invalid.
 public export
 data LiteralSite : Type where
@@ -1045,7 +1057,8 @@ data Unimplemented : Type where
   ApplyingColumnRename : (relation : QualName) -> (from : String) -> (to : String) -> Unimplemented
   ChangingInstalled : (kind : ObjKind) -> (key : List String) -> Unimplemented
   ReplacingInstalled : (kind : ObjKind) -> (key : List String) -> Unimplemented
-  DroppingRetainedDependency : (kind : ObjKind) -> (key : List String) -> (keptKind : ObjKind) -> (kept : List String) -> Unimplemented
+  DroppingRetainedDependency : (kind : ObjKind) -> (key : List String) -> (keptKind : ObjKind) -> (kept : List String)
+                            -> (holder : DropHolder) -> Unimplemented
   StatementOutsideTransaction : (why : UnsafeStatement) -> Unimplemented
   -- den flows
   DenSeatFieldUnheld : (root : Name) -> (field : Name) -> Unimplemented

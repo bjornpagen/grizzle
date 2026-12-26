@@ -277,8 +277,19 @@ checksWith pg cat rp =
                 dropsPs0 = any (\c => case c of { DropStored o => o.key == ps0Key; _ => False }) (draftChanges d1) in
             [ ("publisher keeps ps__v0 while readByOthers names it (no premature DROP VIEW)",
                 elem ps0Key keptKeys && elem ps1Key keptKeys && not dropsPs0)
-            , ("dropping base table Item while kept ps__v0 depends on it is refused GZ0090",
-                refusedCode "GZ0090" (draft pg (Installed sq0) qskDropWhileKept (dropAuth "Qsk.Item")))
+            , ("dropping base table Item while kept ps__v0 depends on it is refused GZ0090 with KeptByConsumer",
+                let out = draft pg (Installed sq0) qskDropWhileKept (dropAuth "Qsk.Item") in
+                case out of
+                  Refused rs =>
+                    any (\r => case r.kind of
+                      NotImplemented (DroppingRetainedDependency KTable _ KView _ KeptByConsumer) =>
+                        let w = renderDoc (refusalMessage r) in
+                        isInfixOf "another installation's committed reads keep" w
+                          && isInfixOf "coordinated migration" w
+                          && not (isInfixOf "--contract" w)
+                          && not (isInfixOf "grizzle gc" w)
+                      _ => False) (neToList rs)
+                  _ => False)
             , ("publisher drops ps__v0 once readByOthers moves to ps__v1",
                 case draft pg (Installed sq1) qsk2Released noAuthorization of
                   Done d2@(Drafted _ _ sq2) =>

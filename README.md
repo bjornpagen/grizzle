@@ -18,6 +18,14 @@ Each installation advances independently. A generation serves its own contract a
 predecessor. A migration refuses a change that would strand a leased login. The command commits one folder at
 a time and checks the database's accepted contracts and their login fingerprints before advancing.
 
+Dropping a table, a type, a program or a principal that the previous generation still serves takes two folders.
+Draft the first without the drop: delete the programs and principals that use the table and keep the table. It
+drops nothing, so deployments of the previous generation keep calling. Draft the second with `grizzle migrate new
+grizzle.config.ts <name> --contract --drop <schema>.<table>`: it retires the kept generation and drops the table
+and whatever only it used. `grizzle migrate` applies it once the previous generation's deployments are gone and
+their leases are drained, and refuses it (GZ0918) before. One folder that does both is refused (GZ0090) and names
+this route.
+
 This layout requires the snapshot for every folder. Preserve older histories and their backups. A single head
 snapshot cannot recover the contracts of earlier generations. For a v1 installation, draft a separate format migration with
 `grizzle migrate cross grizzle.config.ts <root> --from <v1 migrations directory>`. Review the generated SQL and

@@ -39,7 +39,7 @@ data ViewFailure
 data Rebuild = Standing | DroppedForRebuild | Rebuilt
 
 -- A content-addressed view the next snapshot holds with another definition is recreated (it must end Rebuilt); one it
--- no longer holds is released (dropped by the migration, or left for grizzle gc).
+-- no longer holds is released (dropped by the migration).
 data Destination = Keep ObjKey ObjKey | Retire ObjKey | Recreate ObjKey Rebuild | Release ObjKey
 
 Live : Type

@@ -7,8 +7,8 @@
 ||| key, and an object whose kind changes under one key is dropped and created. A content-addressed object (a table,
 ||| view, composite type or function in the installation's internals schema whose name is a content name, SHA-256 of its
 ||| whole definition, and every object attached to one: its grants, indexes, policies) is never changed: a new one is
-||| installed beside the old, and an old one no longer in the next snapshot is left to `grizzle gc`, which drops it
-||| once no live binding leases it; so the diff never drops one.
+||| installed beside the old, and an old one no longer in the next snapshot is `Unreferenced`, never a drop of the
+||| diff's: the drafter drops it in the folder whose next snapshot stops keeping it (Migrate.Draft's `releasedOf`).
 |||
 ||| Two objects are the same exactly when their printed statements are (Ddl.Print is the only producer of that text,
 ||| and the previous snapshot's was printed by it too). Renames are not guessed: the caller renames the next plan's
@@ -164,7 +164,7 @@ data NominalChange : Type where
   ||| In both under one key and of one kind, with different statements (the next one already renamed back).
   Changed : (previous : StoredObject) -> (next : StoredObject) -> NominalChange
 
-||| A content-addressed object's change: installed, or left for `gc`. Never a drop.
+||| A content-addressed object's change: installed, or no longer in the next snapshot. Never a drop.
 public export
 data ContentChange : Type where
   Install      : (next : StoredObject) -> ContentChange

@@ -683,6 +683,22 @@ objKindDoc KGrant = "grant"
 objKindDoc KRlsEnable = "rlsEnable"
 objKindDoc KPolicy = "policy"
 
+||| Why the object a drop depends on stays installed past the folder, naming the exact route for each cause without
+||| hedging: `StatedByNext` (stated by the next schema), `KeptByWindow` (two folders: without the drop, then
+||| `--contract` once that generation's deployments have drained), `KeptByConsumer` (move other installations' readers
+||| off it in a coordinated migration, then draft the drop), and `HoldsRows` (kept because a content-addressed table
+||| holds rows and is never released by a migration).
+dropHolderDoc : DropHolder -> Doc
+dropHolderDoc StatedByNext = ", which the next schema states, depends on it"
+dropHolderDoc KeptByWindow =
+  ", which a generation the installation still serves keeps, depends on it (draft this folder without the drop, then"
+    <+> " draft the drop with --contract once that generation's deployments have drained)"
+dropHolderDoc KeptByConsumer =
+  ", which another installation's committed reads keep, depends on it (move those readers off it in a coordinated"
+    <+> " migration, then draft the drop)"
+dropHolderDoc HoldsRows =
+  ", kept because a content-addressed table holds rows and is never released by a migration, depends on it"
+
 ||| What an unimplemented construct is, as its message names it.
 public export
 unimplementedDoc : Unimplemented -> Doc
@@ -924,9 +940,9 @@ unimplementedDoc (ChangingInstalled k key) =
   "changing the installed " <+> objKindDoc k <+> " " <+> joinDocs "." (map (Quote . QName) key) <+> " under its own key"
 unimplementedDoc (ReplacingInstalled k key) =
   "replacing the installed " <+> objKindDoc k <+> " " <+> joinDocs "." (map (Quote . QName) key) <+> " by an object of another kind"
-unimplementedDoc (DroppingRetainedDependency k key rk r) =
+unimplementedDoc (DroppingRetainedDependency k key rk r holder) =
   "dropping the installed " <+> objKindDoc k <+> " " <+> joinDocs "." (map (Quote . QName) key) <+> " while " <+> objKindDoc rk <+> " "
-    <+> joinDocs "." (map (Quote . QName) r) <+> ", kept for grizzle gc, depends on it"
+    <+> joinDocs "." (map (Quote . QName) r) <+> dropHolderDoc holder
 unimplementedDoc (StatementOutsideTransaction (OpStopsTraffic k t)) =
   "a migration statement outside one transaction (op " <+> numBits k <+> " stops traffic on "
     <+> joinDocs "." (map (Quote . QName) t) <+> ")"

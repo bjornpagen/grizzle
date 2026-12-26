@@ -138,13 +138,6 @@ record AdminVerify where
   adviceMode : AdminStmt
   cases      : List VerifyCase
 
-||| `grizzle gc`: the objects no live binding references, and their drop.
-public export
-record AdminGc where
-  constructor MkAdminGc
-  mark  : AdminStmt
-  sweep : AdminStmt
-
 ||| An installation's admin value (format grizzle.admin, version 1, fixed by the printer). Its internals schema is
 ||| `spell (InternalsSchema root)`, derived by the printer, never a second field.
 public export
@@ -157,7 +150,6 @@ record Admin where
   history      : AdminHistory
   drift        : AdminStmt
   verify       : AdminVerify
-  gc           : AdminGc
   uninstall    : AdminStmt
 
 -- The builders ------------------------------------------------------------------------------------------------------

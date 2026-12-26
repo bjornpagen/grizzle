@@ -19,8 +19,11 @@
 ||| authorization names it (`--drop`, GZ1001 otherwise), and an authorization entry the plan never uses is refused.
 ||| Not drafted yet, each refused GZ0090 where it stands, never guessed: an object changed under its own key (a table gaining a
 ||| column, a retyped domain), an object replaced under its key by one of another kind, a rename, and a drop that a
-||| content-addressed object the installation keeps for `grizzle gc` still depends on. A content-addressed object the
-||| next schema no longer names stays installed until `grizzle gc`, so the next snapshot keeps it.
+||| content-addressed object of the next snapshot still depends on. A content-addressed object the next schema no longer
+||| names is released, dropped in the folder, unless the next snapshot keeps it (`nextObjects`): the window does, while
+||| the folder keeps a generation that uses it serving beside (a later folder drafted with `--contract` retires that
+||| generation, and applies once its deployments' leases have drained, GZ0918 before); another installation's committed
+||| objects do, while they read it; and a table always, since it holds rows.
 module Grizzle.Migrate.Draft
 
 import Decidable.Equality
@@ -146,8 +149,9 @@ previousObjects Fresh = []
 previousObjects (Installed s) = snapshotObjects s
 
 ||| Whether an object confers authority: a grant or a role membership. Revocation is atomic with the change that
-||| revokes it (Bjorn, ruling 2): an authority object the target no longer holds is dropped in the migration's own
-||| transaction, never left for `grizzle gc`, even when it is attached to a content-addressed object that is.
+||| revokes it (Bjorn, ruling 2): an authority object the next snapshot no longer holds is dropped in the migration's
+||| own transaction, even when it is attached to a content-addressed object that stays installed (a table); the window
+||| alone keeps one, with the generation that uses it (`keptAccessOf`).
 public export
 confersAuthority : StoredObject -> Bool
 confersAuthority o = case o.kind of
@@ -161,8 +165,9 @@ unnamed prior next =
   let names = mapFromList (map (\o => (o.key, ())) next) in
   filter (\o => not (memberMap o.key names)) (contentObjects (previousObjects prior))
 
-||| The previous snapshot's content-addressed objects the target no longer names, kept installed for `grizzle gc`:
-||| every one but an authority object, which is revoked at once (`revokedOf`).
+||| The previous snapshot's content-addressed objects the target no longer names that a migration may keep installed
+||| (`keptRetained` decides which; the rest are released, `releasedOf`): every one but an authority object, which is
+||| revoked (`revokedOf`).
 export
 retainedOf : History Snapshot -> List StoredObject -> List StoredObject
 retainedOf prior next = filter (not . confersAuthority) (unnamed prior next)
@@ -203,11 +208,11 @@ conflictingKeys goal = go Nothing (sortBy (\a, b => compare (fst a) (fst b)) (ma
         else go Nothing ((kb, b) :: rest)
     go _ _ = []
 
--- The keys the window keeps: the committed generation's own objects, when the target keeps it serving beside.
-keptKeys : Target ev -> List ObjKey
-keptKeys goal = case (goal.retained, goal.committed) of
-  (_ :: _, CommittedPlan named others _) => named ++ others
-  (_, CommittedPlan _ others _) => others
+-- The keys the open compatibility window keeps: the committed generation's own objects, when the target keeps a
+-- generation serving beside (`goal.retained` non-empty).
+windowKeys : Target ev -> List ObjKey
+windowKeys goal = case (goal.retained, goal.committed) of
+  (_ :: _, CommittedPlan named _ _) => named
   _ => []
 
 -- The keys other installations' committed objects depend on (a publisher's source views their barrier views read).
@@ -215,6 +220,10 @@ readByOthersOf : Target ev -> List ObjKey
 readByOthersOf goal = case goal.committed of
   CommittedPlan _ others _ => others
   NothingCommitted => []
+
+-- All keys kept from the committed plan: the window's own keys plus keys read by other installations.
+keptKeys : Target ev -> List ObjKey
+keptKeys goal = windowKeys goal ++ readByOthersOf goal
 
 -- Recorded lock plans of earlier accepted generations carried by the committed history.
 earlierRecordedOf : Committed -> TotalMap Digest RecordedGeneration
@@ -291,12 +300,28 @@ keptClosure pool seeds =
         let (work', vis') = pushDeps pd ds rest vis in
         walk f pd work' vis'
 
+-- Seed keys of `pool` kept because a content-addressed table holds rows, because another installation's committed
+-- objects read them (directly or through kept published source views), or because the open compatibility window serves
+-- a previous generation beside the next.
+rowSeedsOf : List StoredObject -> TotalMap ObjKey ()
+rowSeedsOf = foldl (\m, o => if holdsRows o then insertMap o.key () m else m) emptyMap
+
+consumerSeedsOf : List StoredObject -> List StoredObject -> Target ev -> TotalMap ObjKey ()
+consumerSeedsOf pool sources goal =
+  let cKeys = foldl (\m, k => insertMap k () m)
+                (foldl (\m, k => insertMap k () m) emptyMap (readByOthersOf goal))
+                (concatMap (.deps) sources) in
+  foldl (\m, o => if memberMap o.key cKeys then insertMap o.key () m else m) emptyMap pool
+
+windowSeedsOf : List StoredObject -> Target ev -> TotalMap ObjKey ()
+windowSeedsOf pool goal =
+  let wKeys = foldl (\m, k => insertMap k () m) emptyMap (windowKeys goal) in
+  foldl (\m, o => if memberMap o.key wKeys then insertMap o.key () m else m) emptyMap pool
+
 keptRetained : List StoredObject -> List StoredObject -> Target ev -> TotalMap ObjKey ()
 keptRetained pool sources goal =
-  let keptSet = foldl (\m, k => insertMap k () m)
-                  (foldl (\m, k => insertMap k () m) emptyMap (keptKeys goal))
-                  (concatMap (.deps) sources)
-      seeds = foldl (\m, o => if holdsRows o || memberMap o.key keptSet then insertMap o.key () m else m) emptyMap pool in
+  let seeds = unionMapWith (\a, _ => a) (rowSeedsOf pool)
+                (unionMapWith (\a, _ => a) (consumerSeedsOf pool sources goal) (windowSeedsOf pool goal)) in
   keptClosure pool seeds
 
 ||| The previous snapshot's content-addressed objects the target no longer names and the window does not keep: released
@@ -805,6 +830,46 @@ authorizationRefusals auth dropped usedCols usedFills usedReshapes =
 changedRefusal : StoredObject -> Refusal
 changedRefusal o = notYet (InDescription []) (ChangingInstalled o.kind (keyParts o.key))
 
+-- Exact retention sets for objects that stay installed past the folder, derived from the same seed sets as
+-- `nextObjects` (`rowSeedsOf`, `consumerSeedsOf`, `keptSourcesOf`, `readByOthersOf`):
+--   1. `stated`: stated by the next schema (`StatedByNext`);
+--   2. `rows`: content-addressed tables (`holdsRows`) and their transitive dependencies in `pool` (`HoldsRows`);
+--   3. `consumer`: kept published source views, their support objects, `readByOthers`, and their transitive dependencies
+--      in `pool` (`KeptByConsumer`);
+--   4. everything else kept from the previous snapshot is kept exclusively by the open compatibility window
+--      (`KeptByWindow`).
+-- Precedence runs from hardest blocker to most releasable (`StatedByNext > HoldsRows > KeptByConsumer > KeptByWindow`),
+-- so `KeptByWindow` is reported only when drafting without the drop, draining, and `--contract` will actually release
+-- the holder.
+record DropHolders where
+  constructor MkDropHolders
+  stated   : TotalMap ObjKey ()
+  rows     : TotalMap ObjKey ()
+  consumer : TotalMap ObjKey ()
+
+dropHoldersOf : History Snapshot -> TotalMap ObjKey () -> List StoredObject -> Target ev -> DropHolders
+dropHoldersOf prior stated nextGoalStored goal =
+  let sources = keptSourcesOf prior nextGoalStored goal
+      pool = retainedOf prior (nextGoalStored ++ sources)
+      rows = keptClosure pool (rowSeedsOf pool)
+      consumerClosed = keptClosure pool (consumerSeedsOf pool sources goal)
+      consumer = foldl (\m, k => insertMap k () m)
+                   (foldl (\m, o => insertMap o.key () m) consumerClosed sources)
+                   (readByOthersOf goal) in
+  MkDropHolders stated rows consumer
+
+holderIn : DropHolders -> StoredObject -> DropHolder
+holderIn hs o =
+  if memberMap o.key hs.stated then StatedByNext
+  else if memberMap o.key hs.rows then HoldsRows
+  else if memberMap o.key hs.consumer then KeptByConsumer
+  else KeptByWindow
+
+-- A drop of (part of) the object under `key` that `user`, installed past the folder, depends on.
+retainedRefusal : ObjKind -> ObjKey -> DropHolder -> (user : StoredObject) -> Refusal
+retainedRefusal kind key holder user =
+  notYet (InDescription []) (DroppingRetainedDependency kind (keyParts key) user.kind (keyParts user.key) holder)
+
 -- A login whose session bounds (CONNECTION LIMIT, and statement_timeout for a psql login) alone changed, as the target
 -- states it: altered in place when its previous stored form is exactly the target's role with its previous bounds, or
 -- when a pre-v6 stored `PsqlLoginRole` (`LoginSessions`, lacking `statement_timeout`) upgrades to `PsqlSessions`.
@@ -1112,6 +1177,7 @@ mergeAlterPlan a b =
 record AlterIndex (0 ev : Evidence) where
   constructor MkAlterIndex
   goalByKey         : TotalMap ObjKey (DbObject ev)
+  holders           : DropHolders
   oldTableKeys      : TotalMap ObjKey ()
   allDomSet         : TotalMap ObjKey ()
   compDoms          : TotalMap ObjKey (List ObjKey)
@@ -1146,13 +1212,14 @@ indexGrantsByOwner objs =
     (KGrant, OwnedBy _ p) => insertWithMap (++) p [o] m
     _ => m) emptyMap objs
 
-buildAlterIndex : List StoredObject -> List StoredObject -> List StoredObject -> List (DbObject ev) -> AlterIndex ev
-buildAlterIndex olds news keptFromOld goal =
+buildAlterIndex : DropHolders -> List StoredObject -> List StoredObject -> List StoredObject -> List (DbObject ev) -> AlterIndex ev
+buildAlterIndex holders olds news keptFromOld goal =
   let oldTbls = mapFromList (concatMap (\o => case o.kind of { KTable => [(o.key, ())]; _ => [] }) olds)
       domSet = mapFromList (concatMap (\o => case o.kind of { KDomain => [(o.key, ())]; _ => [] }) (olds ++ news))
       cDoms = compositeDomainsOf domSet (olds ++ news) in
   MkAlterIndex
     (mapFromList (map (\o => (objKey o, o)) goal))
+    holders
     oldTbls
     domSet
     cDoms
@@ -1318,15 +1385,16 @@ addColumnOnline auth relQual tblName old (StoredColumn cn ty nn Supplied) =
 addColumnOnline _ _ _ old _ = ([], [], [changedRefusal old])
 
 dropColumnOnline : MigrationAuth -> QualName -> QualIdent -> ObjKey -> QualCatalog -> StoredObject
-                -> List StoredObject -> TotalMap (QualCatalog, CatalogName) (List StoredObject) -> StoredColumn
+                -> List StoredObject -> TotalMap (QualCatalog, CatalogName) (List StoredObject)
+                -> DropHolders -> StoredColumn
                 -> (List (DdlChange ev), List (QualName, CatalogName), List Refusal)
-dropColumnOnline auth relQual tblName k tqCat old keptOnTable newColGrants oc =
+dropColumnOnline auth relQual tblName k tqCat old keptOnTable newColGrants holders oc =
   let colStr = catalogText oc.name
       hasAuth = any (dropsAttr relQual oc.name) auth.drops
       keptUsers = filter (keptObjectUsesColumn k tqCat oc.name) keptOnTable
       liveGrants = lookupList (tqCat, oc.name) newColGrants
-      keptRef = map (\r => notYet (InDescription []) (DroppingRetainedDependency KTable (keyParts k) r.kind (keyParts r.key))) keptUsers
-      grantRef = map (\g => notYet (InDescription []) (DroppingRetainedDependency KTable (keyParts k) g.kind (keyParts g.key)))
+      keptRef = map (\r => retainedRefusal KTable k (holderIn holders r) r) keptUsers
+      grantRef = map (\g => retainedRefusal KTable k (holderIn holders g) g)
                      (filter (\g => not (any (\ku => ku.key == g.key) keptUsers)) liveGrants) in
   if not hasAuth
     then ([], [], [MkRefusal (InDescription []) (DropNotAuthorized (MkTarget (AttrTarget relQual colStr)))])
@@ -1394,9 +1462,9 @@ planTableChange auth changedDomainSet ix
                 then
                   let keptDeps = lookupList k ix.keptByDep
                       dropColGrantBlocked = concatMap (\oc =>
-                        map (\g => notYet (InDescription []) (DroppingRetainedDependency KTable (keyParts k) g.kind (keyParts g.key)))
+                        map (\g => retainedRefusal KTable k (holderIn ix.holders g) g)
                             (lookupList (tqCat, oc.name) ix.newColGrants)) droppedCols
-                      keptRefs = map (\r => notYet (InDescription []) (DroppingRetainedDependency KTable (keyParts k) r.kind (keyParts r.key))) keptDeps
+                      keptRefs = map (\r => retainedRefusal KTable k (holderIn ix.holders r) r) keptDeps
                       -- Columns that must be dropped & re-added (Supplied -> GeneratedStored, or generated type changed)
                       dropReaddNames = concatMap (\tc => case (tc, findOldCol (catalogName (columnName tc))) of
                         (StoredColumn cn _ _ (GeneratedStored _), Found oc) =>
@@ -1462,7 +1530,7 @@ planTableChange auth changedDomainSet ix
                           orderedDroppedCols = fst dropSplit ++ snd dropSplit
                           droppedColNames = map (.name) orderedDroppedCols
                           keptOnTable = lookupList k ix.keptByDep
-                          dropColResults = map (dropColumnOnline auth relQual t.name k tqCat old keptOnTable ix.newColGrants) orderedDroppedCols
+                          dropColResults = map (dropColumnOnline auth relQual t.name k tqCat old keptOnTable ix.newColGrants ix.holders) orderedDroppedCols
                           dropColChanges = concatMap fst dropColResults
                           usedColDrops = concatMap (fst . snd) dropColResults
                           dropColRefusals = concatMap (snd . snd) dropColResults
@@ -1536,7 +1604,7 @@ rebindForeignKey oldFkByKey droppedKeyMap o@(DbForeignKey fk) =
                 (case hitTarget of { Found (_, _, rt) => any (\c => any (== c) rt) tCols; Missing => False })
                   || (case hitChild of { Found (_, _, rt) => any (\c => any (== c) rt) cCols; Missing => False }) in
           case droppedKeyHit of
-            Just False => ([], [], [notYet (InDescription []) (DroppingRetainedDependency KTable (keyParts tKey) KForeignKey (keyParts oldFk.key))])
+            Just False => ([], [], [retainedRefusal KTable tKey StatedByNext oldFk])
             Just True => ([oldFk], [fk], [])
             Nothing => if retypedHit then ([oldFk], [fk], []) else ([], [], [])
       Missing => ([], [], [])
@@ -1545,11 +1613,11 @@ rebindForeignKey _ _ _ = ([], [], [])
 -- Classify every changed nominal object, then compute domain validation holders after TX_PRE and any unchanged
 -- surviving FKs that must be dropped before table alters and re-bound after (e.g. when a UNIQUE constraint is
 -- absorbed into a new PRIMARY KEY or renamed, or when an FK column is retyped in a reshaped table).
-planAllAlters : MigrationAuth -> List StoredObject -> List StoredObject -> List StoredObject -> List StoredObject
+planAllAlters : MigrationAuth -> DropHolders -> List StoredObject -> List StoredObject -> List StoredObject -> List StoredObject
              -> List (DbObject ev) -> List StoredObject -> AlterPlan ev
-planAllAlters _ _ _ _ _ _ [] = emptyAlterPlan
-planAllAlters auth olds news keptFromOld dropped goal changed =
-  let ix = buildAlterIndex olds news keptFromOld goal
+planAllAlters _ _ _ _ _ _ _ [] = emptyAlterPlan
+planAllAlters auth holders olds news keptFromOld dropped goal changed =
+  let ix = buildAlterIndex holders olds news keptFromOld goal
       changedDomains = filter (\o => case o.kind of { KDomain => True; _ => False }) changed
       changedDomainSet = mapFromList (map (\o => (o.key, ())) changedDomains)
       nonDomains = filter (\o => case o.kind of { KDomain => False; _ => True }) changed
@@ -1602,11 +1670,11 @@ isLegacyAltersOnly ap =
 replacedRefusal : StoredObject -> Refusal
 replacedRefusal o = notYet (InDescription []) (ReplacingInstalled o.kind (keyParts o.key))
 
--- A drop a retained content-addressed object (kept for `grizzle gc`) depends on: PostgreSQL refuses it (no CASCADE).
-retainedRefusals : TotalMap ObjKey (List StoredObject) -> StoredObject -> List Refusal
-retainedRefusals retainedByDep o =
-  map (\r => notYet (InDescription []) (DroppingRetainedDependency o.kind (keyParts o.key) r.kind (keyParts r.key)))
-      (lookupList o.key retainedByDep)
+-- A drop that a content-addressed object or source view of the next snapshot depends on (one the target states, or one
+-- the window, another installation's reads or its own rows keep installed): PostgreSQL refuses it (no CASCADE).
+retainedRefusals : DropHolders -> TotalMap ObjKey (List StoredObject) -> StoredObject -> List Refusal
+retainedRefusals holders retainedByDep o =
+  map (\r => retainedRefusal o.kind o.key (holderIn holders r) r) (lookupList o.key retainedByDep)
 
 -- What the gate refused, as the facts its refusal names.
 export
@@ -2372,6 +2440,9 @@ draftWithNextBody pg previous target auth goalObjs keeps admitted steps nextObjs
           nextGoalStored = filter (\o => memberMap o.key goalKeyMap) news
           released = releasedOfWith previous nextGoalStored target
           keptFromOld = filter (\o => not (memberMap o.key goalKeyMap)) news
+          holders = if null dropped && null changed
+                      then MkDropHolders goalKeyMap emptyMap emptyMap
+                      else dropHoldersOf previous goalKeyMap nextGoalStored target
           retainedByDep : TotalMap ObjKey (List StoredObject)
           retainedByDep = case dropped of
             [] => emptyMap
@@ -2380,11 +2451,11 @@ draftWithNextBody pg previous target auth goalObjs keeps admitted steps nextObjs
                   contentNewsKeys = mapFromList (map (\o => (o.key, ())) contentNews)
                   retained = contentNews ++ filter (\o => isSourceView o && not (memberMap o.key contentNewsKeys)) news in
               indexByDep (\_ => True) retained
-          ap = planAllAlters auth olds news keptFromOld dropped goalObjs changed
+          ap = planAllAlters auth holders olds news keptFromOld dropped goalObjs changed
           installs = concatMap (\c => case c of { Install n => [(n.key, ())]; _ => [] }) content
           creating = unionMapWith (\a, _ => a) createdKeys (mapFromList installs)
           refusals = ap.alterRefusals ++ map replacedRefusal replaced
-                       ++ concatMap (retainedRefusals retainedByDep) dropped
+                       ++ concatMap (retainedRefusals holders retainedByDep) dropped
                        ++ concatMap (dropRefusals auth.drops) dropped
                        ++ authorizationRefusals auth dropped ap.usedAttrDrops ap.usedFills ap.usedReshapes in
       case refusals of
