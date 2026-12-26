@@ -73,7 +73,13 @@ import Grizzle.Analysis.Delta.Term
 import Grizzle.Access.Endpoint
 import Grizzle.Access.Program
 import Grizzle.Access.Views
+import Grizzle.Access.Privileges
 import Grizzle.Access.ErrorChannel
+import Grizzle.Opt.Inclusion
+import Grizzle.Opt.Passes
+import Grizzle.Analysis.Bounds.Term
+import Grizzle.Logical.Expr
+import Grizzle.Logical.Rel
 import Grizzle.Ddl.Objects
 import Grizzle.Ddl.ConstraintName
 import Grizzle.Plan.Catalogue
@@ -420,6 +426,140 @@ indexesOf names rel which = map (.ident) (filter (\f => f.rel == rel && which f)
 
 isKey : IndexFacts -> Bool
 isKey f = f.key
+
+-- Commit S post-Opt privilege derivation and Opt.Inclusion admission checks:
+-- (1) On `../lower/fixtures/owned-setwise.desc`, pre-Opt `proofPrivileges` omits `LiveOwner.kind` from
+--     `owned_reader_app_reader`'s `writerReads`, while post-Opt `cataloguePrivileges` (derived from the post-Opt
+--     proved logical IR before Plan/Sql) includes `LiveOwner.kind`.
+-- (2) `factsForPrincipals` keeps `LiveOwner ⊆ Entry` for `owned_reader_app_reader` and drops it for an unprivileged
+--     principal (`NoRead`).
+-- (3) On `fixtures/scoped-mapped.desc`, `admittedByViews` refuses an inclusion whose `parent` is the `ViaMapping`
+--     scope mapping relation (`ClerkAccount`) while admitting one whose `parent` is unrelated.
+-- (4) On `fixtures/roster-gated-parent.desc` (`EntryOwner(identifier, kind) ⊆ Entry(identifier, kind)`; `member`
+--     reads Entry through a roster gate on Member and every EntryOwner; `open` reads every row of both),
+--     `factsForPrincipals` drops the inclusion wherever `member` serves, so the semijoin onto the gated parent stays,
+--     and keeps it for `open` alone.
+covering
+postOptPrivilegeChecks : (0 pg : Pg19Assumed) -> IO (List String)
+postOptPrivilegeChecks pg = do
+  Right ownedText <- readFile "../lower/fixtures/owned-setwise.desc"
+    | Left e => pure ["postOptPrivilegeChecks: owned-setwise unreadable: " ++ show e]
+  Right mappedText <- readFile "fixtures/scoped-mapped.desc"
+    | Left e => pure ["postOptPrivilegeChecks: scoped-mapped unreadable: " ++ show e]
+  Right gatedText <- readFile "fixtures/roster-gated-parent.desc"
+    | Left e => pure ["postOptPrivilegeChecks: roster-gated-parent unreadable: " ++ show e]
+  let ownedErrs : List String
+      ownedErrs = case decodeFixture ownedText of
+        NotDecoded u => ["postOptPrivilegeChecks: owned-setwise decode: " ++ u.message]
+        Decoded i => case checkOwned i.description of
+          Done errs => errs
+          Refused (MkNonEmpty rg rs) => map (renderDoc . refusalMessage) (rg :: rs)
+          Internal ice => ["postOptPrivilegeChecks: owned-setwise ICE: " ++ renderDoc (iceDoc ice)]
+      mappedErrs : List String
+      mappedErrs = case decodeFixture mappedText of
+        NotDecoded u => ["postOptPrivilegeChecks: scoped-mapped decode: " ++ u.message]
+        Decoded i => case checkMapped i.description of
+          Done errs => errs
+          Refused (MkNonEmpty rg rs) => map (renderDoc . refusalMessage) (rg :: rs)
+          Internal ice => ["postOptPrivilegeChecks: scoped-mapped ICE: " ++ renderDoc (iceDoc ice)]
+      gatedErrs : List String
+      gatedErrs = case decodeFixture gatedText of
+        NotDecoded u => ["postOptPrivilegeChecks: roster-gated-parent decode: " ++ u.message]
+        Decoded i => case checkGated i.description of
+          Done errs => errs
+          Refused (MkNonEmpty rg rs) => map (renderDoc . refusalMessage) (rg :: rs)
+          Internal ice => ["postOptPrivilegeChecks: roster-gated-parent ICE: " ++ renderDoc (iceDoc ice)]
+  pure (ownedErrs ++ mappedErrs ++ gatedErrs)
+  where
+    hasWriterRead : DerivedPrivileges -> DeclPath -> String -> String -> Bool
+    hasWriterRead dp p relName colName =
+      any (\(q, pv) => q.name.userNameText == relName && any (\a => attrNameText a == colName) pv.writerReads)
+          (privilegesOf dp p)
+
+    checkOwned : SemanticDesc -> Outcome (List String)
+    checkOwned d =
+      andThen (checkInstallation pg Fresh authorsOnly (unspanned d (MkEmitMap []))) $ \ci =>
+      let ls = installationLogical ci
+          sp = storagePlanOf ls in
+      andThen (entailConstraints (schemaOf ls) ls) $ \cpl =>
+      andThen (proveAccess cpl sp ls) $ \proofs =>
+      andThen (renderOf (schemaOf ls)) $ \cat =>
+      andThen (watchedOf ci cat.catTable) $ \watched =>
+      andThen (inclusionFacts ls) $ \incs =>
+      andThen (planCatalogue ls proofs (spellingOf (schemaOf ls) cat watched) (indexName (schemaOf ls)) (noImports (schemaRoot (envOf (schemaOf ls)))) []) $ \(pc ** _) =>
+      let views = proofViews proofs
+          ps = map fst (principalPolicies views)
+          readerP = findFirst (\p => p.declName.name.userNameText == "owned_reader_app_reader") ps
+          inst = MkInstallationFacts (catalogueEnv (declaredCallBounds (schemaOf ls)) (map extentOf (relationsIR ls))) incs
+          readFacts = atStatement inst ReadCall in
+      case (readerP, identName "no_such_principal") of
+        (Found p, IsIdentName bogusU) =>
+          let preHasKind = hasWriterRead (proofPrivileges proofs) p "LiveOwner" "kind"
+              postHasKind = hasWriterRead (cataloguePrivileges pc) p "LiveOwner" "kind"
+              keptForReader = not (null (factsForPrincipals views [p] readFacts).inclusions)
+              bogusP = MkDeclPath DeclPrincipal (MkQualName p.declName.schema (identUser bogusU))
+              droppedForBogus = null (factsForPrincipals views [p, bogusP] readFacts).inclusions in
+          Done ((if not preHasKind then [] else ["postOptPrivilegeChecks: pre-Opt proofPrivileges already had LiveOwner.kind"])
+             ++ (if postHasKind then [] else ["postOptPrivilegeChecks: post-Opt cataloguePrivileges missing LiveOwner.kind"])
+             ++ (if keptForReader then [] else ["postOptPrivilegeChecks: factsForPrincipals dropped admitted LiveOwner <= Entry"])
+             ++ (if droppedForBogus then [] else ["postOptPrivilegeChecks: factsForPrincipals kept inclusion for unprivileged principal"]))
+        _ => Done ["postOptPrivilegeChecks: owned_reader_app_reader not found in PolicyViews"]
+
+    checkMapped : SemanticDesc -> Outcome (List String)
+    checkMapped d =
+      andThen (checkInstallation pg Fresh authorsOnly (unspanned d (MkEmitMap []))) $ \ci =>
+      let ls = installationLogical ci
+          sp = storagePlanOf ls in
+      andThen (entailConstraints (schemaOf ls) ls) $ \cpl =>
+      andThen (proveAccess cpl sp ls) $ \proofs =>
+      let views = proofViews proofs
+          ps = map fst (principalPolicies views)
+          graderP = findFirst (\p => p.declName.name.userNameText == "grader") ps
+          rels = map relationName (relationsIR ls)
+          scoreQ = findFirst (\q => q.name.userNameText == "Grade") rels
+          clerkQ = findFirst (\q => q.name.userNameText == "ClerkAccount") rels in
+      case (graderP, scoreQ, clerkQ, identName "UnrelatedParent") of
+        (Found gp, Found sq, Found cq, IsIdentName otherU) =>
+          let dummyHead : Heading (SetRoster ls)
+              dummyHead = MkHeading [MkAttribute (Positional 0 0) TyInt8] Refl
+              otherQ = MkQualName sq.schema (identUser otherU)
+              c0 : ColIx {r = SetRoster ls} dummyHead TyInt8
+              c0 = MkColIx 0 TyInt8 Refl
+              pair0 : NonEmpty (ColPair {r = SetRoster ls} dummyHead dummyHead)
+              pair0 = MkNonEmpty (MkColPair c0 c0) []
+              viaMapHolding : Holding (SetRoster ls) ReadCall
+              viaMapHolding = MkHolding (MkInclusionFact EachStatement sq dummyHead cq dummyHead pair0) AtEveryStatement
+              otherHolding : Holding (SetRoster ls) ReadCall
+              otherHolding = MkHolding (MkInclusionFact EachStatement sq dummyHead otherQ dummyHead pair0) AtEveryStatement
+              refusesMapping = not (admittedByViews views [gp] viaMapHolding)
+              admitsOther = admittedByViews views [gp] otherHolding in
+          Done ((if refusesMapping then [] else ["postOptPrivilegeChecks: admittedByViews allowed ViaMapping parent as eliminated parent"])
+             ++ (if admitsOther then [] else ["postOptPrivilegeChecks: admittedByViews refused unrelated parent for direct ReadGranted child"]))
+        _ => Done ["postOptPrivilegeChecks: scoped-mapped missing grader/Score/ClerkAccount"]
+
+    checkGated : SemanticDesc -> Outcome (List String)
+    checkGated d =
+      andThen (checkInstallation pg Fresh authorsOnly (unspanned d (MkEmitMap []))) $ \ci =>
+      let ls = installationLogical ci
+          sp = storagePlanOf ls in
+      andThen (entailConstraints (schemaOf ls) ls) $ \cpl =>
+      andThen (proveAccess cpl sp ls) $ \proofs =>
+      andThen (inclusionFacts ls) $ \incs =>
+      let views = proofViews proofs
+          ps = map fst (principalPolicies views)
+          gatedP = findFirst (\p => p.declName.name.userNameText == "member") ps
+          openP = findFirst (\p => p.declName.name.userNameText == "open") ps
+          inst = MkInstallationFacts (catalogueEnv (declaredCallBounds (schemaOf ls)) (map extentOf (relationsIR ls))) incs
+          readFacts = atStatement inst ReadCall in
+      case (gatedP, openP) of
+        (Found gp, Found op) =>
+          let keptForOpen = not (null (factsForPrincipals views [op] readFacts).inclusions)
+              droppedForGated = null (factsForPrincipals views [gp] readFacts).inclusions
+              droppedForBoth = null (factsForPrincipals views [op, gp] readFacts).inclusions in
+          Done ((if keptForOpen then [] else ["postOptPrivilegeChecks: factsForPrincipals dropped EntryOwner <= Entry for a principal reading every Entry"])
+             ++ (if droppedForGated then [] else ["postOptPrivilegeChecks: factsForPrincipals kept EntryOwner <= Entry for a principal whose read of Entry is roster-gated"])
+             ++ (if droppedForBoth then [] else ["postOptPrivilegeChecks: factsForPrincipals kept EntryOwner <= Entry where a roster-gated principal serves beside an ungated one"]))
+        _ => Done ["postOptPrivilegeChecks: roster-gated-parent missing member/open"]
 
 -- Every pipeline check in order, the first refusal ending it.
 planned : (0 pg : Pg19Assumed) -> SemanticDesc -> Outcome Planned
@@ -2282,6 +2422,10 @@ undeclaredScan d = either (const d) id (stackLayers (neMap schema (layerList d))
     schema : SchemaDesc -> SchemaDesc
     schema s = { queries := map query s.queries } s
 
+-- Each named read planned.
+readChecks : List String -> Planned -> List String
+readChecks names (MkPlannedReads rs _ _) = concatMap (\n => if any (\rg => isInfixOf n rg.name) rs then [] else ["read " ++ n ++ " is not planned: " ++ show (map (.name) rs)]) names
+
 -- Each named write planned.
 writtenChecks : List String -> Planned -> List String
 writtenChecks names p = concatMap (\n => if any (\(w, _) => isInfixOf n w) p.writes then [] else ["write " ++ n ++ " is not planned: " ++ show (map fst p.writes)]) names
@@ -2812,9 +2956,21 @@ catalogueFailures = do
   sd <- (fixtureFailures pg) "fixtures/scoped-direct.desc" (writtenChecks ["presence", "submit"])
   sm <- (fixtureFailures pg) "fixtures/scoped-mapped.desc" (writtenChecks ["grade"])
   sp <- (refusalFailures pg) "fixtures/scoped-param.desc" ["takes the parameter", "MappedParam.LearnerId"]
+  pop <- postOptPrivilegeChecks pg
+  -- an update by key whose rows a bound query reads from a relation its principal's view bounds (a constant
+  -- predicate's publicWriter, a roster's member): the post-Opt verification reads the change's rows as the admission
+  -- did, without the key order its plan adds, so the write plans and the two proofs agree
+  bu <- (fixtureFailures pg) "fixtures/bound-update.desc" (writtenChecks ["updatePublicNote", "updateDoc"])
+  -- a nested child that groups the rows of a relation its principal's claim bounds (myDrafts' kinds, a count for each
+  -- kind): the planner orders it by its grouping attributes, its result key, which decides every row of a parent; the
+  -- post-Opt verification reads the child as the admission did, without that order, so the read plans and the two
+  -- proofs agree. The same child ordered by one column its author states is still refused where it was, by the
+  -- admission (claim-ordered-child: kinds by kind alone, which ties two drafts of a kind)
+  cgc <- (fixtureFailures pg) "fixtures/claim-grouped-child.desc" (readChecks ["myDrafts"])
+  coc <- (refusalFailures pg) "fixtures/claim-ordered-child.desc" ["an order that does not decide every row"]
   let pl = putLockChecks pg
   let uc = updateChildInclusionChecks pg
   let duo = distinctUnifiedOrderChecks pg
   let dci = distinctComputedPkInsertChecks pg
   let mil = multiInsertAndLockProbeChecks pg
-  pure (mil ++ pl ++ uc ++ duo ++ dci ++ anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ lo ++ ld ++ lc ++ lp ++ sv ++ sd2 ++ sd3 ++ si ++ sw ++ lt ++ mk ++ ds ++ dw ++ kg ++ ku ++ ko ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ zq ++ zr ++ zs ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)
+  pure (pop ++ bu ++ cgc ++ coc ++ mil ++ pl ++ uc ++ duo ++ dci ++ anr ++ cf0 ++ cf1 ++ cf2 ++ mt ++ lo ++ ld ++ lc ++ lp ++ sv ++ sd2 ++ sd3 ++ si ++ sw ++ lt ++ mk ++ ds ++ dw ++ kg ++ ku ++ ko ++ pu ++ sd ++ sm ++ sp ++ ok ++ cd ++ dr1 ++ dr2 ++ dr3 ++ rg ++ a ++ b ++ c ++ d ++ e ++ g ++ h ++ i ++ j ++ k ++ l ++ m ++ n ++ x ++ y ++ o ++ p ++ q ++ dr ++ du ++ dv ++ dg ++ rl ++ rq ++ xr ++ xp ++ rgd ++ dh ++ co ++ su ++ z ++ zk ++ nq ++ rgc ++ oe ++ om ++ zp ++ zd ++ zq ++ zr ++ zs ++ mx ++ ca ++ cf ++ dor ++ sc ++ su' ++ sn ++ ow)

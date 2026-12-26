@@ -66,7 +66,8 @@ const goldenCases: ReadonlyArray<string> = [
 	"lamb-laws/lamb",
 	"empty-enum/shop",
 	"range-of/shop",
-	"claim-in/roles"
+	"claim-in/roles",
+	"owned-setwise/owned"
 ]
 
 /** A line each case reports once its checks held: a run that skipped a case never prints it. */
@@ -92,6 +93,7 @@ const finalLines: ReadonlyArray<string> = [
 	"pg19-qti: products' declared scan reads Product's 40000 rows once, by its advised sequential scan, no node disabled",
 	"pg19-qti: featuredName is a partial unique index: a second featured Tea is refused under its name, unfeatured Teas are stored",
 	"pg19-qti: every owned statement parses with no parameter type, each $n one its text reads",
+	"pg19-qti: noteThenFirstVisible runs its inclusion-eliminated read-back over LiveOwner as its principal's writer role",
 	"pg19-qti: gapless versions: a family in one call, an append onto its predecessor and 64 versions at once are accepted",
 	"pg19-qti: caller-written dense sequences: numbers in one call out of order, an append onto the greatest and 64 at once are accepted",
 	"pg19-qti: a hierarchy: a tree in one call out of order, an append onto a stored leaf and 64 children at once are accepted with their counts",

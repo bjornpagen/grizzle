@@ -137,6 +137,7 @@ GRANT SELECT ("owner") ON TABLE "Owned"."LiveOwner" TO "r__Owned__owned_reader_a
 CREATE POLICY "owned_reader_app_reader__select__policy" ON "Owned"."LiveOwner" AS PERMISSIVE FOR SELECT TO "r__Owned__owned_reader_app_reader" USING (true);
 GRANT SELECT ("identifier") ON TABLE "Owned"."LiveOwner" TO "w__Owned__owned_reader_app_reader";
 GRANT SELECT ("owner") ON TABLE "Owned"."LiveOwner" TO "w__Owned__owned_reader_app_reader";
+GRANT SELECT ("kind") ON TABLE "Owned"."LiveOwner" TO "w__Owned__owned_reader_app_reader";
 CREATE POLICY "owned_reader_app_reader__writer_select__policy" ON "Owned"."LiveOwner" AS PERMISSIVE FOR SELECT TO "w__Owned__owned_reader_app_reader" USING (true);
 GRANT SELECT ("identifier") ON TABLE "Owned"."Note" TO "w__Owned__owned_reader_app_reader";
 CREATE POLICY "owned_reader_app_reader__writer_select__policy" ON "Owned"."Note" AS PERMISSIVE FOR SELECT TO "w__Owned__owned_reader_app_reader" USING (true);

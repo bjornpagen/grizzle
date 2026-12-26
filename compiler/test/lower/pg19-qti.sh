@@ -1541,6 +1541,21 @@ if required "$g/owned.ddl.sql"; then
 	[ "$(run "$d" -c "SELECT count(*) FROM \"Owned\".\"LiveOwner\" WHERE identifier IN ('e00001', 'e00011') AND owner = 'o9'")" = 2 ] \
 		|| { echo "pg19-qti: LiveOwner lacks the claimed rows" >&2; exit 1; }
 	echo "pg19-qti: LiveOwner, stored, equals OwnerClaim ▷ OwnerReleased after claimThenFirstVisible, its maintenance seeking every table"
+	# noteThenFirstVisible writes only Note (neither side of ownedEntryOfItsKind), so its read-back's post-Opt IR
+	# reads LiveOwner.kind directly; calling it as the login's principal proves w__Owned__owned_reader_app_reader holds
+	# SELECT on LiveOwner.kind (42501 without it).
+	nstmt=$(stmt_of noteThenFirstVisible)
+	nn=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$nstmt")
+	note_out=$(psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" \
+		-c 'SET ROLE "l__Owned__owned_reader_app"' -c 'SET ROLE "r__Owned__owned_reader_app_reader"' -c "SET grizzle_r.claims = '{}'" \
+		-c "$nstmt" -c "EXECUTE $nn(5, $(rows_of '{"n1"}'), 'o5')" 2>&1 || true)
+	if grep -q "ERROR" <<<"$note_out"; then
+		printf 'pg19-qti: noteThenFirstVisible failed:\n%s\n' "$note_out" >&2
+		exit 1
+	fi
+	[ "$(run "$d" -c "SELECT identifier FROM \"Owned\".\"Note\" ORDER BY 1")" = "n1" ] \
+		|| { echo "pg19-qti: noteThenFirstVisible did not insert n1" >&2; exit 1; }
+	echo "pg19-qti: noteThenFirstVisible runs its inclusion-eliminated read-back over LiveOwner as its principal's writer role"
 fi
 
 # The marks (golden/marks, lane MARK: QTI's putAdvanced heads `g.cond(r.semijoin(..), ..)`, here keyed by the outer

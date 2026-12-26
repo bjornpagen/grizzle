@@ -123,12 +123,13 @@ record ServedTouches where
   touches : List Touch
   typeSchemas : List SchemaName
 
-||| Every principal's privileges from the touches of the programs it serves, each derived relation standing for its
-||| body's reads (to the depth of the derived relations, each body read once), imports dropped.
+||| Augments derived privileges with additional proved touches (such as columns read by post-Opt proved logical IR
+||| terms), each derived relation standing for its body's reads (to the depth of the derived relations, each body read
+||| once) and imports dropped.
 export
-derivePrivileges : (ls : LogicalSet) -> List ServedTouches -> Outcome DerivedPrivileges
-derivePrivileges ls served =
-  mapOutcome (MkDerivedPrivileges . foldl add emptyMap) (gatherAll expanded served)
+augmentPrivileges : (ls : LogicalSet) -> DerivedPrivileges -> List ServedTouches -> Outcome DerivedPrivileges
+augmentPrivileges ls base served =
+  mapOutcome (MkDerivedPrivileges . foldl add base.principals) (gatherAll expanded served)
   where
     derivedOf : QualName -> Lookup (RelationIR (schemaOf ls))
     derivedOf q = if isStored (storagePlanOf ls) q then Missing else findFirst (\r => relationName r == q) (derivedRelations ls)
@@ -179,6 +180,12 @@ derivePrivileges ls served =
           seen = foldl (\acc, q => insertMap q () acc) pp.touched names
           used = foldl (\acc, sc => insertMap sc () acc) pp.typeSchemas schemas in
       insertMap p (MkPrincipalPrivileges byRel seen used) m
+
+||| Every principal's privileges from the touches of the programs it serves, each derived relation standing for its
+||| body's reads (to the depth of the derived relations, each body read once), imports dropped.
+export
+derivePrivileges : (ls : LogicalSet) -> List ServedTouches -> Outcome DerivedPrivileges
+derivePrivileges ls served = augmentPrivileges ls (MkDerivedPrivileges emptyMap) served
 
 ||| The principals some psql login of the installation serves: their policies grant the read surface's entries.
 psqlPrincipals : (ls : LogicalSet) -> List DeclPath

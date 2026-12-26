@@ -19,11 +19,14 @@
  * - compile-time refusals: partial-PK, non-PK, correlated, antijoin, disjunction, float, and derived-relation
  *   semijoins (`GZ0090`), missing `hiddenReads` (`GZ0718`), compile-time non-escalation when a roster-bound
  *   principal writes its own roster relation (`GZ0720`), `psqlLogin` serving a roster-bound policy (`GZ0715`),
- *   un-gated table referencing a roster-gated parent (`GZ0707`), and raising selection qual over hidden rows (`GZ0090`).
+ *   un-gated table referencing a roster-gated parent (`GZ0707`), and raising selection qual over hidden rows (`GZ0090`);
+ * - gated parent inclusion: a read of a roster-gated parent semijoined to a child included in it keeps the
+ *   parent (the inclusion never rewrites the read onto the child alone), so it answers the child's rows with the
+ *   gate open and no row to an inactive or absent member.
  *
  * Oracle: Access.Views (`RosterBound`, `RosterGate`, `rosterGovernedBy`), Access.ReadWrite (`noRosterEscalation`),
  * Access.ErrorChannel (`gatesCovered`), Ddl.Access (`buildRosterGate`, `PolicyReaderRole`), Ddl.Reader (`GZ0715`),
- * Migrate.Draft (`policyAltered`), and stock PostgreSQL 19 execution.
+ * Migrate.Draft (`policyAltered`), Opt.Inclusion (`admittedByViews`), and stock PostgreSQL 19 execution.
  */
 
 import {
@@ -502,11 +505,70 @@ const Note = g.relation("Note", { id: DocId, docId: DocId }, (r) => [r.id])
 const Session = g.claims("Session", { email: Email, score: g.float8 }, g.fromToken)
 `
 
+const gatedParentSchema = `import * as g from "@bjornpagen/grizzle/schema"
+
+const Email = g.refinement("Email", g.str.bytes(254))
+const Member = g.relation("Member", { email: Email, active: g.bool }, (r) => [r.email])
+const Entry = g.relation("Entry", { identifier: g.int8, kind: g.int8 }, (e) => [e.identifier])
+const EntryOwner = g.relation(
+	"EntryOwner",
+	{ identifier: g.int8, kind: g.int8, owner: g.int8 },
+	(o) => [o.identifier]
+)
+const entryOfItsKind = g.key("entryOfItsKind", g.hidden, g.on(Entry, (e) => [e.identifier, e.kind]))
+const ownedEntryOfItsKind = g.inclusion(
+	"ownedEntryOfItsKind",
+	g.hidden,
+	g.on(EntryOwner, (o) => [o.identifier, o.kind]),
+	g.on(Entry, (e) => [e.identifier, e.kind])
+)
+const Session = g.claims("Session", { email: Email }, g.fromToken)
+
+export const RosterPol = g.schema(
+	"RosterPol",
+	[Member, Entry, EntryOwner],
+	[entryOfItsKind, ownedEntryOfItsKind, Session]
+)
+
+export const visible = g
+	.query("visible", RosterPol)
+	.params({ kind: g.int8, owner: g.int8 })
+	.rule((r, p) => {
+		const { e } = r.vars({ e: Entry })
+		return r
+			.atom(Entry, { identifier: e.identifier, kind: p.kind })
+			.select(r.semijoin(EntryOwner, { identifier: e.identifier, owner: p.owner }))
+			.project({ identifier: e.identifier })
+	})
+
+export const member = g.principal(
+	"member",
+	RosterPol,
+	[Session],
+	[visible],
+	[],
+	[],
+	[Member],
+	[
+		g.policy(
+			Entry,
+			g.tuplesWhere((_t, j) => j.semijoin(Member, { email: Session.claim.email, active: true }))
+		),
+		g.policy(EntryOwner, g.allTuples)
+	],
+	[],
+	[]
+)
+
+export const app = g.loginRole("app", RosterPol, [member], 4, 10_000)
+`
+
 const scenarios = [
 	"active-revoked-absent-and-zero-select",
 	"scale-and-plan-budget",
 	"online-migration-lifecycle",
-	"compile-refusals"
+	"compile-refusals",
+	"gated-parent-inclusion"
 ] as const
 type Scenario = (typeof scenarios)[number]
 
@@ -519,6 +581,46 @@ const runScenario = (
 ) =>
 	Effect.scoped(
 		Effect.gen(function* () {
+			if (scenario === "gated-parent-inclusion") {
+				const dir = yield* installSchema(checkoutRoot, member, database, gatedParentSchema)
+				const admin = yield* client(member, database)
+				yield* query(
+					admin,
+					`INSERT INTO "${root}"."Member" ("email", "active") VALUES ('alice@club.test', true), ('carol@club.test', false)`
+				)
+				yield* query(
+					admin,
+					`INSERT INTO "${root}"."Entry" ("identifier", "kind") VALUES (10, 2), (20, 2), (30, 3)`
+				)
+				yield* query(
+					admin,
+					`INSERT INTO "${root}"."EntryOwner" ("identifier", "kind", "owner") VALUES (10, 2, 7), (20, 2, 8), (30, 3, 7)`
+				)
+				const gatedProg = Arr.join(
+					[
+						`import { Effect } from "effect"`,
+						`import * as G from "@bjornpagen/grizzle/run"`,
+						`import * as T from "./roster-pol.schema.g.js"`,
+						`const run = (op) => Effect.runPromise(op.pipe(G.Deadline.within("20 seconds"), Effect.provide(G.NodeDb.layer({ login: T.app, deploymentId: "rosterpol-gated", reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }, credential: { tag: "Peer" }, host: { tag: "LongLived" } }))))`,
+						`const ids = (rows) => rows.map((row) => String(row.identifier))`,
+						`const as = (email) => G.principal(T.app.roles.member, { Session__email: email })`,
+						`const open = await run(G.read(T.visible, { kind: 2n, owner: 7n }, as("alice@club.test")))`,
+						`const inactive = await run(G.read(T.visible, { kind: 2n, owner: 7n }, as("carol@club.test")))`,
+						`const absent = await run(G.read(T.visible, { kind: 2n, owner: 7n }, as("stranger@club.test")))`,
+						`console.log(JSON.stringify({ open: ids(open), inactive: ids(inactive), absent: ids(absent) }))`
+					],
+					"\n"
+				)
+				const ran = yield* node(dir, gatedProg, [], member, database, asSuperuser)
+				assert.equal(ran.status, 0, `gated parent inclusion: ${Arr.join(ran.lines, "; ")}`)
+				assert.deepEqual(
+					printedJson(ran),
+					jsonOf({ open: ["10"], inactive: [], absent: [] }),
+					"a read of a roster-gated parent semijoined to its included child answers the child's rows only with the gate open"
+				)
+				return
+			}
+
 			if (scenario === "compile-refusals") {
 				yield* expectCompileRefusal(
 					checkoutRoot,
@@ -1339,7 +1441,7 @@ export const rosterBackedRowSecurityHoldsOnPg19 = property.exhaust(
 			kind: "specification",
 			name: "roster-backed row security enforces PolicyReaderRole InitPlan, zero-SELECT isolation, O(log |R|) plan budget, online migrations, and compile-time non-escalation"
 		},
-		box: "active/revoked/absent enforcement & zero-SELECT isolation, 50k x 50k InitPlan O(log |R|) budget, online migration lifecycle, and compile-time refusals",
+		box: "active/revoked/absent enforcement & zero-SELECT isolation, 50k x 50k InitPlan O(log |R|) budget, online migration lifecycle, compile-time refusals, and a roster-gated parent read through an inclusion",
 		kept: [],
 		kills: []
 	}

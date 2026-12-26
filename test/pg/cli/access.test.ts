@@ -29,7 +29,12 @@
  *   planner's cap of eight, so the planner fences an antijoin's inner side, which reads two of Section's three
  *   columns: each of `placer`'s roles holds exactly the columns its programs read, Section's `engine` not among them,
  *   and the read and the write, called through the generated module as the login, both succeed. A fence naming every
- *   column of its relations is refused by PostgreSQL at the call (42501, metis's Testing grader at its generation 2).
+ *   column of its relations is refused by PostgreSQL at the call (42501, metis's Testing grader at its generation 2);
+ * - "a semijoin eliminated by an inclusion" (included.schema.ts): `visible` and `note`'s read-back each state
+ *   `Entry{kind} ⋉ EntryOwner{identifier, owner}` while `ownedEntryOfItsKind` proves `EntryOwner(identifier, kind) ⊆
+ *   Entry(identifier, kind)`: post-Opt, `SemijoinByInclusion` rewrites both to read EntryOwner.kind directly. Each of
+ *   `keeper`'s roles holds SELECT on EntryOwner.kind (from the post-Opt proved logical IR) and never on EntryOwner's
+ *   unread `secret`, and both the read and the write succeed through the generated module as the login.
  *
  * Oracle: the specification (Access.Privileges: a principal's roles hold exactly its served programs' touches; a policy
  * states rows alone), and PostgreSQL's privilege checks.
@@ -202,6 +207,43 @@ const derivedFenced: ReadonlyArray<string> = [
 ]
 
 /**
+ * What `keeper`'s roles hold for included.schema.ts: the authored reads plus EntryOwner's `kind` read by the post-Opt
+ * proved logical IR (`SemijoinByInclusion`), and never EntryOwner's unread `secret`.
+ */
+const derivedIncluded: ReadonlyArray<string> = [
+	"r__keeper|Entry|identifier|SELECT",
+	"r__keeper|Entry|kind|SELECT",
+	"r__keeper|EntryOwner|identifier|SELECT",
+	"r__keeper|EntryOwner|kind|SELECT",
+	"r__keeper|EntryOwner|owner|SELECT",
+	"w__keeper|Entry|identifier|SELECT",
+	"w__keeper|Entry|kind|SELECT",
+	"w__keeper|EntryOwner|identifier|SELECT",
+	"w__keeper|EntryOwner|kind|SELECT",
+	"w__keeper|EntryOwner|owner|SELECT",
+	"w__keeper|Note|identifier|INSERT",
+	"w__keeper|Note|identifier|SELECT"
+]
+
+/**
+ * `visible`, then `note`, of included.schema.ts, through the module generated beside it, run by a child of this
+ * process's own Node as an application runs it under the login `app`: one JSON line with both answers.
+ */
+const includedClient = Arr.join(
+	[
+		`import { Effect } from "effect"`,
+		`import * as G from "@bjornpagen/grizzle/run"`,
+		`import * as T from "./included.schema.g.js"`,
+		`const call = (op) => Effect.runPromise(Effect.result(op).pipe(G.Deadline.within("20 seconds"), Effect.provide(G.NodeDb.layer({ login: T.app, deploymentId: "access-included", reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }, credential: { tag: "Peer" }, host: { tag: "LongLived" } }))))`,
+		`const p = G.principal(T.app.roles.keeper, {})`,
+		`const read = await call(G.read(T.visible, { kind: 2n, owner: 7n }, p))`,
+		`const write = await call(G.write(T.note, { identifier: 99n, kind: 2n, owner: 7n }, p))`,
+		`console.log(JSON.stringify({ read: read._tag === "Success" ? read.success.map((row) => String(row.identifier)) : read, write: write._tag === "Success" ? write.success.visible.map((row) => String(row.identifier)) : write }))`
+	],
+	"\n"
+)
+
+/**
  * `unplaced`, then `place`, of fenced.schema.ts from 1, through the module generated beside it, run by a child of this
  * process's own Node as an application runs it under the login `app`: one JSON line, the read's rows and the write's
  * tag, or each one's failure.
@@ -317,7 +359,8 @@ const cases = [
 	"no policy through a derived relation",
 	"relation read",
 	"two families of one owner",
-	"a join past the planner's cap"
+	"a join past the planner's cap",
+	"a semijoin eliminated by an inclusion"
 ] as const
 type Case = (typeof cases)[number]
 
@@ -440,6 +483,39 @@ const run = (which: Case, checkoutRoot: string, member: PgMember, database: stri
 					`SELECT test, start FROM "Catalog"."Placed" ORDER BY 1, 2`
 				)
 				assert.deepEqual(placed, ["8|1"], "the write placed that member")
+				return
+			}
+			case "a semijoin eliminated by an inclusion": {
+				const dir = yield* installed(checkoutRoot, member, database, "included.schema.ts")
+				const admin = yield* client(member, database)
+				const held = yield* query(admin, roster("Ledger"))
+				const bare = yield* query(admin, unpoliced("Ledger"))
+				assert.deepEqual(bare, [], "no role holds a grant on a table without a policy to it")
+				assert.deepEqual(
+					held,
+					[...derivedIncluded],
+					"each of keeper's roles holds EntryOwner.kind from post-Opt IR and never EntryOwner.secret"
+				)
+				yield* query(
+					admin,
+					`INSERT INTO "Ledger"."Entry" (identifier, kind) VALUES (10, 2), (20, 2), (30, 3)`
+				)
+				yield* query(
+					admin,
+					`INSERT INTO "Ledger"."EntryOwner" (identifier, kind, owner, secret) VALUES (10, 2, 7, 111), (20, 2, 8, 222), (30, 3, 7, 333)`
+				)
+				const answered = yield* node(dir, includedClient, [], member, database, asSuperuser)
+				assert.equal(answered.status, 0, `the client: ${Arr.join(answered.lines, "; ")}`)
+				assert.deepEqual(
+					Arr.filter(answered.lines, Str.startsWith('{"read":')),
+					['{"read":["10"],"write":["10"]}'],
+					"both visible and note's read-back succeed as keeper and answer entry 10"
+				)
+				const notes = yield* query(
+					admin,
+					`SELECT identifier FROM "Ledger"."Note" ORDER BY identifier`
+				)
+				assert.deepEqual(notes, ["99"], "note inserted its row")
 				return
 			}
 			case "derived grants": {

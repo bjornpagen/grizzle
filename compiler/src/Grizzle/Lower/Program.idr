@@ -3503,7 +3503,7 @@ lowerWith idxHist installer advice i imports =
   -- the installation's schema objects, once: its tables and domains, which a load's stages read, and its DDL
   andThen (schemaObjects (schemaOf (installationLogical i)) cb spelling.catalogue (catalogueIndexes pc) sp (plannedFills pc)) (\schema =>
   andThen (lowerParts (installationLogical i) cb spelling schema advice pc loads) (\ps =>
-  andThen (objectsOf (installationLogical i) (installationWatches i) (proofViews proofs) (proofPrivileges proofs) schema spelling.catalogue installer advice (releasedReadsOf pc) imports.contracts ps) (\os =>
+  andThen (objectsOf (installationLogical i) (installationWatches i) (proofViews proofs) (cataloguePrivileges pc) schema spelling.catalogue installer advice (releasedReadsOf pc) imports.contracts ps) (\os =>
   andThen (loginSpecsOf advice (schemaOf (installationLogical i)) (policyCheckOf (installationLogical i)) (claimWireOf (wireEnvOf cb (schemaOf (installationLogical i)))) (loginDomains os.schema) ps.programs (roleAdmissionOf {rp = ps.robust} ps.programs)) (\logins =>
   andThen (derivedSourcesOf pc) (\derived =>
   mapOutcome (\eps => MkLoweredPrograms cb ps.catalogue ps.robust ps.programs logins os eps derived (publisherPlansOf pc))

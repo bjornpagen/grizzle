@@ -55,6 +55,7 @@ import Grizzle.Access.Views
 import Grizzle.Access.Terms
 import Grizzle.Access.Program
 import Grizzle.Access.ReadWrite
+import Grizzle.Access.Privileges
 import Grizzle.Access.Endpoint
 import Grizzle.Opt.Passes
 import Grizzle.Opt.GroupPush
@@ -603,6 +604,14 @@ record PlannedCatalogue {0 r : Roster} (0 s : CheckedSchema) (ap : (AccessProofs
   ||| Each stored relation's maintenance function, every write that changes it calling it.
   maintenance : List (PlannedMaintenance {r} installationIndexes)
   writes : List (PlannedWrite {r} (proofViews ap) installationIndexes catalogue robust)
+  ||| Every principal's privileges derived from the pre-Opt access proofs augmented with the post-Opt proved logical IR
+  ||| (strictly before physical planning and SQL projection, so Plan and Sql can never widen grants).
+  privileges : DerivedPrivileges
+
+||| Every principal's derived privileges from the proved logical IR (pre-Opt and post-Opt, before Plan/Sql).
+export
+cataloguePrivileges : (PlannedCatalogue {r} cs) ap -> DerivedPrivileges
+cataloguePrivileges = (.privileges)
 
 ||| The installation's index plan: the indexes the DDL creates, the ones every planned read seeks.
 export
@@ -782,20 +791,21 @@ topSizes sz = MkAtomSizes (const (Unknown UnreadableView)) sz.callRows sz.relati
 data ReadPaging = WholeRead | KeysetRead | PositionedRead RankDemand
 
 -- A nested read's child made ready to plan as its own statement: its name and cardinality, the heading of the parent
--- columns it is sent (those it reads) and their positions in its parent's result, its term (those rows dependently joined to its relation,
--- ordered by its result order, then optimized, so lateral decorrelation fuses the join into one region and each parent
--- row drives the child's keyed reads), the term's demands and its own children, each over its rows.
+-- columns it is sent (those it reads) and their positions in its parent's result, its result order (its result key's,
+-- or the one its author stated), its term (those rows dependently joined to its relation, ordered by that result
+-- order, then optimized, so lateral decorrelation fuses the join into one region and each parent row drives the
+-- child's keyed reads), the term's demands and its own children, each over its rows.
 data ReadyChild : {0 r : Roster} -> (0 s : CheckedSchema) -> Type where
-  MkReadyChild : Name -> Cardinality -> (sent : Heading r) -> (positions : List Nat) -> (head : Heading r) -> Rel {r} [] [] head
-              -> List (SeekDemand s) -> List (ReadyChild {r} s) -> ReadyChild {r} s
+  MkReadyChild : Name -> Cardinality -> (sent : Heading r) -> (positions : List Nat) -> (head : Heading r) -> ResultOrder {r} head
+              -> Rel {r} [] [] head -> List (SeekDemand s) -> List (ReadyChild {r} s) -> ReadyChild {r} s
 
 -- Every demand of children and their children, each child's own, then its children's, in order.
 childDemands : List (ReadyChild {r} s) -> List (SeekDemand s)
 childDemands [] = []
-childDemands (MkReadyChild _ _ _ _ _ _ ds kids :: more) = ds ++ (childDemands kids ++ childDemands more)
+childDemands (MkReadyChild _ _ _ _ _ _ _ ds kids :: more) = ds ++ (childDemands kids ++ childDemands more)
 
 -- A read made ready to plan: optimized (its root as Logical.Build ordered it), its root's keyed reads, its children,
--- its node and the proofs of every principal serving it.
+-- its node, the proofs of every principal serving it, and its verified post-Opt logical-IR read touches.
 record Ready {0 r : Roster} (0 s : CheckedSchema) (0 views : (PolicyViews r)) where
   constructor MkReady
   ref : ProgramRef
@@ -808,6 +818,7 @@ record Ready {0 r : Roster} (0 s : CheckedSchema) (0 views : (PolicyViews r)) wh
   rootDemands : List (SeekDemand s)
   children : List (ReadyChild {r} s)
   paged : ReadPaging
+  postOptTouches : List ServedTouches
 
 -- A ready read's demands: its root's, then its children's.
 readyDemands : (Ready {r} s) v -> List (SeekDemand s)
@@ -898,30 +909,61 @@ readyChildren cs deps scans facts path at p above (Child n card (MkNestedPlan {h
           andThen (case mkName n of
                      IsName childName => Done childName
                      EmptyName => Internal (MkIce InPlanCatalogue (Rejected PlanFailed (SubjectNode at)))) $ \childName =>
-          mapOutcome (\(others, ow) => (MkReadyChild childName card sent read ch term tr.demands grandkids :: others, tr.wholes ++ gw ++ ow))
+          mapOutcome (\(others, ow) => (MkReadyChild childName card sent read ch order term tr.demands grandkids :: others, tr.wholes ++ gw ++ ow))
             (readyChildren cs deps scans facts path at p above more)
 
--- One proved read made ready: optimized (Opt.Passes), its root and its children, each child read keyed by its parent's
--- rows (readyChildren) whether the root is read whole or as a page (a keyset page's or a positioned page's rows are
--- the parent rows its children are sent), its demands read off the terms that run (so the installation's index plan
--- serves exactly what runs), and each scan it declares read whole by one of them (scansUsed). Its proofs are its own
--- by their type.
-ready : Dependencies -> (cs : CheckedSchema) -> Definitions (rosterOf (envOf cs)) -> {0 v : PolicyViews (rosterOf (envOf cs))} -> OptFacts (rosterOf (envOf cs)) -> ProvedRead {r = rosterOf (envOf cs)} v -> Outcome ((Ready {r = rosterOf (envOf cs)} cs) v)
-ready deps cs defs facts pr =
-  -- a derived relation the read still reads by its name (a test's inner side) is read through its definition, bound
-  -- once as a let of its own statement, before the read is optimized
-  andThen (optimizeRead (declaredCallBounds cs) facts ({ readPlan $= boundPlan } (provedReadIR pr))) $ \o =>
-  case optimizedRead o of
-    ir@(MkReadIR _ _ _ _ _ (MkNestedPlan {h} root0 _ kids) paging _ _ _ _) =>
-      andThen (checkCard ir root0) $ \_ =>
-      andThen (case pushGroupBindings deps root0 of
-                 Unchanged => Done root0
-                 Pushed t1 => mapOutcome optimizedTerm (optimizeRel facts t1)) $ \root =>
-      case paging of
-        Unpaged => readyAs o ir h root kids (Done WholeRead)
-        Paged PageKeyset => readyAs o ir h root kids (Done KeysetRead)
-        Paged PageBidirectional => refuseAt ir.readAt (NotImplemented PlanBidirectionalPage)
-        Paged PagePositioned => readyAs o ir h root kids (mapOutcome PositionedRead (rankDemandOf ir.readAt root))
+-- Map parent output claims onto the narrowed heading `sent` sent to a nested child as `RowsOfParent`.
+sentClaimsOf : Heading r -> Heading r -> List (Nat, Access.Terms.Bound r) -> List (Nat, Access.Terms.Bound r)
+sentClaimsOf parentH sentH parentClaims =
+  concatMap (\(pCol, b) => case indexList pCol (attributes parentH) of
+    Missing => []
+    Found a => case indexWhere (\sa => sa.attributeName == a.attributeName) (attributes sentH) of
+      Found sCol => [(sCol, b)]
+      Missing => []) parentClaims
+
+-- A child's term as its admission read it (Access.ReadWrite's nestedReading, over the child's own root): without the
+-- order readyChildren adds by its result key, which decides every row of one parent by construction (a grouped child's
+-- grouping attributes, any other's whole heading: Check.Program's resultKeyOf) and which the admission never saw. An
+-- order its author stated stands in the child's own root, where the admission judged it, so it is read as written.
+admittedChildTerm : ResultOrder {r} h -> Rel {r} [] [] h -> Rel {r} [] [] h
+admittedChildTerm ByResultKey (OrderLimit input (ExactOrder _ Unlimited) _) = input
+admittedChildTerm _ term = term
+
+-- Verify post-Opt nested children against one principal's `PolicyViews`, carrying `parentClaims` through `RowsOfParent`.
+mutual
+  verifyChildPostOpt : Site -> RefinementEq r -> ViewsFor {r} v p -> (RowsSource -> List (Nat, Access.Terms.Bound r))
+                    -> Heading r -> List (Nat, Access.Terms.Bound r) -> ReadyChild {r} cs -> Outcome Reading
+  verifyChildPostOpt site eq vf baseRows parentH parentClaims (MkReadyChild _ _ sent _ ch order term _ grand) =
+    let sClaims = sentClaimsOf parentH sent parentClaims
+        rk = \src => case src of { RowsOfParent => sClaims; _ => baseRows src }
+        (childOut, childClaims) = termReadingOverRows site eq (readGrant vf) (insertGrant vf) rk [] [] (admittedChildTerm order term) in
+    mapOutcome (uncurry joinReading)
+      (both childOut (verifyChildrenPostOpt site eq vf baseRows ch childClaims grand))
+
+  verifyChildrenPostOpt : Site -> RefinementEq r -> ViewsFor {r} v p -> (RowsSource -> List (Nat, Access.Terms.Bound r))
+                       -> Heading r -> List (Nat, Access.Terms.Bound r) -> List (ReadyChild {r} cs) -> Outcome Reading
+  verifyChildrenPostOpt _ _ _ _ _ _ [] = Done nothingRead
+  verifyChildrenPostOpt site eq vf baseRows parentH parentClaims (c :: cs') =
+    mapOutcome (uncurry joinReading)
+      (both (verifyChildPostOpt site eq vf baseRows parentH parentClaims c)
+            (verifyChildrenPostOpt site eq vf baseRows parentH parentClaims cs'))
+
+-- Verify a post-Opt logical IR root and its children against one principal's `PolicyViews`.
+verifyTermWith : Site -> RefinementEq r -> ViewsFor {r} views p -> (RowsSource -> List (Nat, Access.Terms.Bound r))
+              -> (h : Heading r) -> Rel {r} [] [] h -> List (ReadyChild {r} cs) -> Outcome Reading
+verifyTermWith site eq vf baseRows h term children =
+  let (rootOut, parentClaims) = termReadingOverRows site eq (readGrant vf) (insertGrant vf) baseRows [] [] term in
+  mapOutcome (uncurry joinReading) (both rootOut (verifyChildrenPostOpt site eq vf baseRows h parentClaims children))
+
+-- One proved read made ready: optimized (Opt.Passes) under inclusions admitted by every serving principal's
+-- `PolicyViews`, verified post-Opt against every serving principal's `PolicyViews` (forbidding `SemijoinByInclusion`
+-- if any principal's post-Opt check refuses), its demands read off the terms that run, and its verified post-Opt
+-- read touches carried forward to `Access.Privileges` before physical planning or SQL projection runs.
+ready : Dependencies -> (cs : CheckedSchema) -> Definitions (rosterOf (envOf cs)) -> (v : PolicyViews (rosterOf (envOf cs))) -> OptFacts (rosterOf (envOf cs)) -> ProvedRead {r = rosterOf (envOf cs)} v -> Outcome ((Ready {r = rosterOf (envOf cs)} cs) v)
+ready deps cs defs v facts pr =
+  let principals = map readPrincipal (neToList (provedReadProofs pr))
+      rFacts = factsForPrincipals v principals facts in
+  attempt 1 principals rFacts
   where
     boundPlan : NestedPlan {r = rosterOf (envOf cs)} [] [] t -> NestedPlan {r = rosterOf (envOf cs)} [] [] t
     boundPlan (MkNestedPlan root order kids) = MkNestedPlan (bindDerivedReads defs root) order kids
@@ -941,15 +983,49 @@ ready deps cs defs facts pr =
               Refused (MkNonEmpty (MkRefusal _ (CardinalityUnproved _ _ (NotFixed _))) _) => preErr
               _ => rootErr
 
-    -- the read's root of heading `h` and its children made ready, its root read as `paging` reads it
-    readyAs : OptimizedRead (rosterOf (envOf cs)) -> (ir : ReadIR (rosterOf (envOf cs))) -> (h : Heading (rosterOf (envOf cs))) -> Rel {r = rosterOf (envOf cs)} [] [] h
-           -> {kids : List (OutChild (rosterOf (envOf cs)))} -> Children {r = rosterOf (envOf cs)} [] [h] kids -> Outcome ReadPaging -> Outcome ((Ready {r = rosterOf (envOf cs)} cs) v)
-    readyAs o ir h root kids paging =
-      andThen paging $ \pg =>
-      andThen (termReads cs deps ir.readScans ir.readPath ir.readAt root) $ \tr =>
-      andThen (readyChildren cs deps ir.readScans facts ir.readPath ir.readAt h [] kids) $ \(children, cw) =>
-      mapOutcome (\_ => MkReady (provedReadRef pr) (provedReadProofs pr) ir ir.readAt (optimizedSizes o) h root tr.demands children pg)
-        (scansUsed ir.readPath ir.readAt ir.readScans (tr.wholes ++ cw))
+    verifyReadFor : (ir : ReadIR (rosterOf (envOf cs))) -> (h : Heading (rosterOf (envOf cs)))
+                 -> Rel {r = rosterOf (envOf cs)} [] [] h -> List (ReadyChild {r = rosterOf (envOf cs)} cs)
+                 -> DeclPath -> Outcome ServedTouches
+    verifyReadFor ir h root children p = case viewsOf v p of
+      NoViews => Internal (MkIce InPlanCatalogue (Disagreed PrincipalViewless (SubjectDecl p)))
+      ViewsFound vf =>
+        let site = MkSite p ir.readPath ir.readAt
+            eq = refinementEqOf (rosterOf (envOf cs)) in
+        andThen (verifyTermWith site eq vf (\_ => []) h root children) $ \combined =>
+        mapOutcome (\rd => MkServedTouches p AsReader (map (\(q, cols) => TouchRead q cols) (mapToList rd.readColumns)) [])
+          (finishReading site combined)
+
+    -- Optimize under `f`, verify post-Opt logical IR against every serving principal's `PolicyViews`, and retry once
+    -- with inclusions disabled (`fuel = 0`) if `SemijoinByInclusion` produced a term any principal's views refuse.
+    attempt : Nat -> List DeclPath -> OptFacts (rosterOf (envOf cs)) -> Outcome ((Ready {r = rosterOf (envOf cs)} cs) v)
+    attempt fuel principals f =
+      -- a derived relation the read still reads by its name (a test's inner side) is read through its definition, bound
+      -- once as a let of its own statement, before the read is optimized
+      andThen (optimizeRead (declaredCallBounds cs) f ({ readPlan $= boundPlan } (provedReadIR pr))) $ \o =>
+      case optimizedRead o of
+        ir@(MkReadIR _ _ _ _ _ (MkNestedPlan {h} root0 _ kids) paging _ _ _ _) =>
+          andThen (checkCard ir root0) $ \_ =>
+          andThen (case pushGroupBindings deps root0 of
+                     Unchanged => Done root0
+                     Pushed t1 => mapOutcome optimizedTerm (optimizeRel f t1)) $ \root =>
+          let pgOut : Outcome ReadPaging
+              pgOut = case paging of
+                Unpaged => Done WholeRead
+                Paged PageKeyset => Done KeysetRead
+                Paged PageBidirectional => refuseAt ir.readAt (NotImplemented PlanBidirectionalPage)
+                Paged PagePositioned => mapOutcome PositionedRead (rankDemandOf ir.readAt root) in
+          andThen pgOut $ \pg =>
+          andThen (termReads cs deps ir.readScans ir.readPath ir.readAt root) $ \tr =>
+          andThen (readyChildren cs deps ir.readScans f ir.readPath ir.readAt h [] kids) $ \(children, cw) =>
+          andThen (scansUsed ir.readPath ir.readAt ir.readScans (tr.wholes ++ cw)) $ \_ =>
+          case gatherAll (verifyReadFor ir h root children) principals of
+            Done touches => Done (MkReady (provedReadRef pr) (provedReadProofs pr) ir ir.readAt (optimizedSizes o) h root tr.demands children pg touches)
+            Internal ice => Internal ice
+            Refused _ => case fuel of
+              S next => if not (isNil f.inclusions)
+                          then attempt next principals (withoutInclusions f)
+                          else Internal (MkIce InPlanCatalogue (Disagreed AdmissionAccess (SubjectDecl ir.readPath)))
+              Z => Internal (MkIce InPlanCatalogue (Disagreed AdmissionAccess (SubjectDecl ir.readPath)))
 
 -- A read's parameters in $n order: each scalar parameter one, each relation parameter one array of its row type.
 stmtParamsOf : List (ParamSpec r) -> List (StmtParam r)
@@ -1250,7 +1326,7 @@ planChildrenMemo : {cs : CheckedSchema} -> {ixp : IndexPlan cs} -> PlanMemo -> I
                 -> (kids : List (ReadyChild {r = rosterOf (envOf cs)} cs)) -> Seeks ixp (childDemands kids)
                 -> Outcome (List (PlannedChild {r = rosterOf (envOf cs)} ixp), PlanMemo)
 planChildrenMemo memo _ _ _ _ _ _ _ _ _ [] _ = Done ([], memo)
-planChildrenMemo memo names sp side path scans at sizes imports own (MkReadyChild n card p positions ch term ds grand :: more) ss =
+planChildrenMemo memo names sp side path scans at sizes imports own (MkReadyChild n card p positions ch _ term ds grand :: more) ss =
   let (mine, rest1) = splitSeeks {xs = ds} ss
       (theirs, rest) = splitSeeks {xs = childDemands grand} rest1
       ps = readBy term own ++ map ParentField p.attributes
@@ -7867,7 +7943,8 @@ readBackDemands : List (ReadBackReady {r} cs) -> List (SeekDemand cs) -> List (S
 readBackDemands [] ws = ws
 readBackDemands (rb :: rbs) ws = backDemands rb ++ readBackDemands rbs ws
 
--- A proved write made ready: the post-lock decision, its changes, then the commit-time probes.
+-- A proved write made ready: the post-lock decision, its changes, then the commit-time probes, and its verified
+-- post-Opt logical-IR read touches carried forward to `Access.Privileges` before physical planning or SQL projection.
 record WriteReady {0 r : Roster} (0 s : CheckedSchema) (0 views : (PolicyViews r)) where
   constructor MkWriteReady
   proved : ProvedWrite views
@@ -7879,13 +7956,17 @@ record WriteReady {0 r : Roster} (0 s : CheckedSchema) (0 views : (PolicyViews r
   probes : List (ProbeReady {r} s)
   readBacks : List (ReadBackReady {r} s)
   arms : List (ReadBackReady {r} s)
+  postOptTouches : List ServedTouches
 
-writeReady : ProbeSchemaCache -> Dependencies -> (ls : LogicalSet) -> AC.CatSchemaCache (schemaOf ls) -> {0 v : PolicyViews (rosterOf (envOf (schemaOf ls)))} -> InstallationFacts (SetRoster ls) -> AC.Catalogue
+writeReady : ProbeSchemaCache -> Dependencies -> (ls : LogicalSet) -> AC.CatSchemaCache (schemaOf ls) -> (v : PolicyViews (rosterOf (envOf (schemaOf ls)))) -> InstallationFacts (SetRoster ls) -> AC.Catalogue
           -> ProvedWrite {r = rosterOf (envOf (schemaOf ls))} v
           -> Outcome ((WriteReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)) v)
-writeReady pcache deps ls catCache inst cat pw =
+writeReady pcache deps ls catCache v inst cat pw =
   let w = provedWriteIR pw
-      lets = letsInOrder w.lets in
+      lets = letsInOrder w.lets
+      principals = map writePrincipal (neToList (provedWriteProofs pw))
+      internalFacts = writeFacts inst w
+      wFacts0 = factsForPrincipals v principals internalFacts in
   case writePartsOf cat w.path of
     Missing => Internal (MkIce InPlanCatalogue (Missed (LookupDecl w.path)))
     Found st =>
@@ -7893,24 +7974,14 @@ writeReady pcache deps ls catCache inst cat pw =
         then Internal (MkIce InPlanCatalogue (LengthsDiffer PairChanges (SubjectDecl w.path)))
         else
           andThen (letNumbers w.letEnv (letSplitsOf st)) $ \ns =>
-          andThen (gatherAll (letReady (letSplitsOf st)) (zip [0 .. length lets] lets)) $ \fills =>
-          andThen (let closed = map (closeChange w.letEnv ns) (writeChanges w) in mapOutcome (\res => (closed, res)) (decided (changeSplitsOf st) closed)) $ \(closed, (admission, splits, changes)) =>
-          andThen (inOrder st.splitFeeds fills splits) $ \ordered =>
-          andThen (gatherAll (\(i, (f, c)) => changeReady deps noScans (schemaOf ls) (writeFacts inst w) w.at w.path i f c)
-                             (zip [0 .. length st.changes] (zip st.changes changes))) $ \irs =>
-          andThen (callsReady deps ls (writeFacts inst w) (storagePlanOf ls) w irs) $ \calls =>
-          -- its probes, read-backs and arms read only its changes, each decided beside the others
-          mapOutcome (\(prs, (rbs, arms)) => MkWriteReady pw admission ordered irs calls prs rbs arms)
-            (both (mapOutcome concat (gatherAll (probeReady pcache deps ls (writeFacts inst w) w (insertsOf irs) (zip closed changes)) (AC.commitProbesWith catCache (definitionsOf ls) (denialsIR ls) (foundedBy (schemaOf ls) w) w)))
-              (both (gatherAll (readBackReady deps (schemaOf ls) (writeFacts inst w) w ns) w.readBacks)
-                    (gatherAll (armReady deps (schemaOf ls) (writeFacts inst w) w) (indexed (answerArms w.outcome)))))
+          attempt 1 w st ns principals internalFacts wFacts0
   where
     -- each let read once, by its own split read (Lower fills its columns' locals before any statement reading it), its
     -- body reading the lets before it as their split reads' rows
-    letReady : List Nat -> (Nat, SomeLet (rosterOf (envOf (schemaOf ls)))) -> Outcome (SplitReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls))
-    letReady nums (i, l) = andThen (letNumbers l.before (take i nums)) $ \ns =>
+    letReady : OptFacts (SetRoster ls) -> List Nat -> (Nat, SomeLet (rosterOf (envOf (schemaOf ls)))) -> Outcome (SplitReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls))
+    letReady wf nums (i, l) = andThen (letNumbers l.before (take i nums)) $ \ns =>
       mapOutcome (\query => MkSplitReady (FillsLet i) (MkProbeTerm l.letHeading query))
-        (writeTerm (schemaOf ls) (writeFacts inst (provedWriteIR pw)) deps noScans (provedWriteIR pw).path l.letAt (closeLets l.before ns l.letBody))
+        (writeTerm (schemaOf ls) wf deps noScans (provedWriteIR pw).path l.letAt (closeLets l.before ns l.letBody))
     -- the write's split reads in the catalogue's order (split read n its entry n): each let's fill and each split
     -- change's read; a change's split read the catalogue states and no change answers is the guard decision's
     inOrder : List SplitFeeds -> List (SplitReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)) -> List (SplitReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls))
@@ -7924,10 +7995,85 @@ writeReady pcache deps ls catCache inst cat pw =
         one (FeedsChange i) = Done (filter (\s => case s.feeds of { FeedsChange j => j == i; FillsLet _ => False }) splits)
     -- the changes the catalogue reads stored rows for: a lone guarded change's read is the guard decision's, every
     -- other such change is written from its split read
-    decided : List (Nat, Nat) -> List (Change (rosterOf (envOf (schemaOf ls))) []) -> Outcome ((GuardReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)), List (SplitReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)), List (Change (rosterOf (envOf (schemaOf ls))) []))
-    decided split changes = case changes of
-      [MkChange _ _ _ _ _ (_ :: _) _] => mapOutcome (\(g, cs') => (g, [], cs')) (decisionOf deps (schemaOf ls) (writeFacts inst (provedWriteIR pw)) (provedWriteIR pw) (length split) changes)
-      _ => mapOutcome (\(ss, cs') => (Unguarded, ss, cs')) (splitChanges deps (schemaOf ls) (writeFacts inst (provedWriteIR pw)) (provedWriteIR pw) split changes)
+    decided : OptFacts (SetRoster ls) -> List (Nat, Nat) -> List (Change (rosterOf (envOf (schemaOf ls))) []) -> Outcome ((GuardReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)), List (SplitReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)), List (Change (rosterOf (envOf (schemaOf ls))) []))
+    decided wf split changes = case changes of
+      [MkChange _ _ _ _ _ (_ :: _) _] => mapOutcome (\(g, cs') => (g, [], cs')) (decisionOf deps (schemaOf ls) wf (provedWriteIR pw) (length split) changes)
+      _ => mapOutcome (\(ss, cs') => (Unguarded, ss, cs')) (splitChanges deps (schemaOf ls) wf (provedWriteIR pw) split changes)
+
+    verifyWriteFor : (w : WriteIR (SetRoster ls))
+                  -> Vect (length w.letEnv) Nat
+                  -> GuardReady {r = SetRoster ls} (schemaOf ls)
+                  -> List (SplitReady {r = SetRoster ls} (schemaOf ls))
+                  -> List (ChangeReady {r = SetRoster ls} (schemaOf ls))
+                  -> List (ReadBackReady {r = SetRoster ls} (schemaOf ls))
+                  -> List (ReadBackReady {r = SetRoster ls} (schemaOf ls))
+                  -> DeclPath -> Outcome ServedTouches
+    verifyWriteFor w ns adm ord chs rbs arms p =
+      case viewsOf v p of
+        NoViews => Internal (MkIce InPlanCatalogue (Disagreed PrincipalViewless (SubjectDecl p)))
+        ViewsFound vf =>
+          let site = MkSite p w.path w.at
+              eq = refinementEqOf (rosterOf (envOf (schemaOf ls)))
+              letPairs = zip (toList ns) (letClaimsOf eq vf w.lets)
+              baseRows : RowsSource -> List (Nat, Access.Terms.Bound (SetRoster ls))
+              baseRows (RowsOfParam nm) = case findFirst (\(n, _) => show (MkSplitRows n) == nm) letPairs of
+                Found (_, cs) => cs
+                Missing => []
+              baseRows _ = []
+              admOut : Outcome Reading
+              admOut = case adm of
+                Unguarded => Done nothingRead
+                MatchRequired _ _ pt => fst (termReadingOverRows site eq (readGrant vf) (insertGrant vf) baseRows [] [] (planTerm pt.query))
+              splitOut : SplitReady {r = SetRoster ls} (schemaOf ls) -> Outcome Reading
+              splitOut s = fst (termReadingOverRows site eq (readGrant vf) (insertGrant vf) baseRows [] [] (planTerm s.read.query))
+              insertRelRead : (QualName, List AttrName) -> Outcome Reading
+              insertRelRead (q, cols) = case readGrant vf q of
+                NoRead => refuse site (NoReadPolicy q)
+                ReadReleased _ => refuse site (NoReadPolicy q)
+                _ => Done (MkReading (singletonMap q cols) [] AllLeakproof OrdersDecided)
+              changeOut : ChangeReady {r = SetRoster ls} (schemaOf ls) -> Outcome Reading
+              changeOut (InsertChange ir) =
+                mapOutcome (foldl joinReading nothingRead) (gatherAll insertRelRead (mapToList (relReadColumns (planTerm ir.query))))
+              -- a keyed change's rows are read as the admission read them (changedRows), without the key order its plan
+              -- adds (keyedReady): that order decides every row of a call, since a key submitted twice refuses it
+              changeOut (KeyedChange kr) =
+                fst (termReadingOverRows site eq (readGrant vf) (insertGrant vf) baseRows [] [] (changedRows (KeyedChange kr)).rows)
+              backOut : ReadBackReady {r = SetRoster ls} (schemaOf ls) -> Outcome Reading
+              backOut rb = verifyTermWith site eq vf baseRows rb.head rb.term rb.children
+          in
+          andThen (both admOut
+                    (both (mapOutcome (foldl joinReading nothingRead) (gatherAll splitOut ord))
+                      (both (mapOutcome (foldl joinReading nothingRead) (gatherAll changeOut chs))
+                        (both (mapOutcome (foldl joinReading nothingRead) (gatherAll backOut rbs))
+                              (mapOutcome (foldl joinReading nothingRead) (gatherAll backOut arms)))))) $
+            \(r0, (r1, (r2, (r3, r4)))) =>
+            let combined = joinReading r0 (joinReading r1 (joinReading r2 (joinReading r3 r4))) in
+            mapOutcome (\rd => MkServedTouches p AsWriter (map (\(q, cols) => TouchRead q cols) (mapToList rd.readColumns)) [])
+              (finishReading site combined)
+
+    attempt : Nat -> (w : WriteIR (SetRoster ls)) -> WriteParts -> Vect (length w.letEnv) Nat -> List DeclPath
+           -> OptFacts (SetRoster ls) -> OptFacts (SetRoster ls)
+           -> Outcome ((WriteReady {r = rosterOf (envOf (schemaOf ls))} (schemaOf ls)) v)
+    attempt fuel w st ns principals internalFacts wf =
+      let lets = letsInOrder w.lets in
+      andThen (gatherAll (letReady wf (letSplitsOf st)) (zip [0 .. length lets] lets)) $ \fills =>
+      andThen (let closed = map (closeChange w.letEnv ns) (writeChanges w) in mapOutcome (\res => (closed, res)) (decided wf (changeSplitsOf st) closed)) $ \(closed, (admission, splits, changes)) =>
+      andThen (inOrder st.splitFeeds fills splits) $ \ordered =>
+      andThen (gatherAll (\(i, (f, c)) => changeReady deps noScans (schemaOf ls) wf w.at w.path i f c)
+                         (zip [0 .. length st.changes] (zip st.changes changes))) $ \irs =>
+      andThen (callsReady deps ls internalFacts (storagePlanOf ls) w irs) $ \calls =>
+      -- its probes run in InternalsRole judges; its read-backs and arms run as the writer role under `wf`
+      andThen (both (mapOutcome concat (gatherAll (probeReady pcache deps ls internalFacts w (insertsOf irs) (zip closed changes)) (AC.commitProbesWith catCache (definitionsOf ls) (denialsIR ls) (foundedBy (schemaOf ls) w) w)))
+                (both (gatherAll (readBackReady deps (schemaOf ls) wf w ns) w.readBacks)
+                      (gatherAll (armReady deps (schemaOf ls) wf w) (indexed (answerArms w.outcome))))) $ \(prs, (rbs, arms)) =>
+      case gatherAll (verifyWriteFor w ns admission ordered irs rbs arms) principals of
+        Done touches => Done (MkWriteReady pw admission ordered irs calls prs rbs arms touches)
+        Internal ice => Internal ice
+        Refused _ => case fuel of
+          S next => if not (isNil wf.inclusions)
+                      then attempt next w st ns principals internalFacts (withoutInclusions wf)
+                      else Internal (MkIce InPlanCatalogue (Disagreed AdmissionAccess (SubjectDecl w.path)))
+          Z => Internal (MkIce InPlanCatalogue (Disagreed AdmissionAccess (SubjectDecl w.path)))
 
 foreignKeyDemands : List (ForeignKeyReady {r} cs) -> List (SeekDemand cs) -> List (SeekDemand cs)
 foreignKeyDemands [] ws = ws
@@ -9477,7 +9623,7 @@ planChildrenPruned : {cs : CheckedSchema} -> {ixp, pruned : IndexPlan cs}
                   -> Seeks ixp (childDemands kids) -> Seeks pruned (childDemands kids)
                   -> Outcome (List (PlannedChild {r = rosterOf (envOf cs)} pruned), PlanMemo)
 planChildrenPruned memo _ _ _ _ _ _ _ _ _ _ [] _ _ _ = Done ([], memo)
-planChildrenPruned memo remap names sp side path scans at sizes imports own (MkReadyChild n card p positions ch term ds grand :: more) prev s1 s2 =
+planChildrenPruned memo remap names sp side path scans at sizes imports own (MkReadyChild n card p positions ch _ term ds grand :: more) prev s1 s2 =
   let (mine1, rest1a) = splitSeeks {xs = ds} s1
       (theirs1, rest1) = splitSeeks {xs = childDemands grand} rest1a
       (mine2, rest2a) = splitSeeks {xs = ds} s2
@@ -9822,9 +9968,9 @@ record RoundPlan {ls : LogicalSet} {ap : AccessProofs (SetRoster ls)} (cat : AC.
   lawSeeks : Seeks ixp laws
 
 toPlannedPair : {ls : LogicalSet} -> {ap : AccessProofs (SetRoster ls)} -> {cat : AC.Catalogue} -> {rp : RobustPlan cat} -> {laws : List (SeekDemand (schemaOf ls))} -> {ixp : IndexPlan (schemaOf ls)}
-             -> RoundPlan {ls} {ap} cat rp laws ixp -> (pc : PlannedCatalogue {r = SetRoster ls} (schemaOf ls) ap ** Seeks (catalogueIndexes pc) laws)
-toPlannedPair r1 =
-  (MkPlannedCatalogue ixp r1.names r1.reads r1.released r1.published r1.keyedAdvice r1.keyedOccs r1.filled cat rp r1.maintained r1.writes ** r1.lawSeeks)
+             -> DerivedPrivileges -> RoundPlan {ls} {ap} cat rp laws ixp -> (pc : PlannedCatalogue {r = SetRoster ls} (schemaOf ls) ap ** Seeks (catalogueIndexes pc) laws)
+toPlannedPair privs r1 =
+  (MkPlannedCatalogue ixp r1.names r1.reads r1.released r1.published r1.keyedAdvice r1.keyedOccs r1.filled cat rp r1.maintained r1.writes privs ** r1.lawSeeks)
 
 -- The catalogue's statements planned against one index plan, each demand with its seek on it: its reads, releases,
 -- publications, fills, publications' keyed reads, maintenance functions and writes, in the demands' order; the law
@@ -9856,7 +10002,7 @@ statementsOn sp indexName iv sz cat rp rds rels pubs fls keyeds mrs wrs ws laws 
 -- Round 2 against the pruned index plan: lifts every statement (and every write sub-statement) whose seeks are
 -- unchanged from Round 1 in O(|occurrences| + |regions|), falling back to full planning only where a seek changed.
 statementsOnPruned : {ls : LogicalSet} -> {ap : AccessProofs (SetRoster ls)} -> Spelling (SetRoster ls) -> (Index (schemaOf ls) -> Outcome QualIdent) -> ImportViews
-                  -> SizeEnv -> (cat : AC.Catalogue) -> (rp : RobustPlan cat)
+                  -> DerivedPrivileges -> SizeEnv -> (cat : AC.Catalogue) -> (rp : RobustPlan cat)
                   -> (rds : List (Ready {r = SetRoster ls} (schemaOf ls) (proofViews ap)))
                   -> (rels : List (ReleaseReady {r = SetRoster ls} ForRelease (schemaOf ls) (proofViews ap)))
                   -> (pubs : List (ReleaseReady {r = SetRoster ls} ForPublication (schemaOf ls) (proofViews ap)))
@@ -9868,7 +10014,7 @@ statementsOnPruned : {ls : LogicalSet} -> {ap : AccessProofs (SetRoster ls)} -> 
                   -> RoundPlan {ls} {ap} cat rp laws ixp -> (pruned : IndexPlan (schemaOf ls))
                   -> Seeks pruned (allDemands rds (releaseDemands rels (releaseDemands pubs (releaseDemands fls (pubKeyDemands keyeds (maintenancesDemands mrs (writesDemands wrs (ws ++ laws))))))))
                   -> Outcome (pc : PlannedCatalogue {r = SetRoster ls} (schemaOf ls) ap ** Seeks (catalogueIndexes pc) laws)
-statementsOnPruned sp indexName iv sz cat rp rds rels pubs fls keyeds mrs wrs ws laws ixp seeks1 r1 pruned seeks2 =
+statementsOnPruned sp indexName iv privs sz cat rp rds rels pubs fls keyeds mrs wrs ws laws ixp seeks1 r1 pruned seeks2 =
   let remap = buildIndexRemap (schemaOf ls) ixp pruned in
   andThen (namesOf indexName pruned.indexes) $ \names =>
   carryOn (planAllPruned emptyPlanMemo remap names sp iv rds r1.reads seeks1 seeks2) $ \(reads, ar1, ar2, memo1) =>
@@ -9883,7 +10029,7 @@ statementsOnPruned sp indexName iv sz cat rp rds rels pubs fls keyeds mrs wrs ws
              else planPubKeys names sp keyeds fl2) $ \(keyedAdvice, keyedOccs, afterKeyed2) =>
   andThen (planMaintenancesPruned remap names sp sz True [] mrs r1.maintained ak1 afterKeyed2) $ \(maintained, sameFns, rest1, rest2) =>
   carryOn (planWritesPruned rp memo1 remap names sp iv sz sameFns (map (\m => (m.relation, m.name)) maintained) wrs r1.writes rest1 rest2) $ \(planned, _, left2) =>
-  Done (MkPlannedCatalogue pruned names reads released published keyedAdvice keyedOccs filled cat rp maintained planned ** snd (splitSeeks {xs = ws} left2))
+  Done (MkPlannedCatalogue pruned names reads released published keyedAdvice keyedOccs filled cat rp maintained planned privs ** snd (splitSeeks {xs = ws} left2))
 
 ||| Every proved program of the catalogue planned, every refusal gathered: each read made ready (optimized) and each
 ||| write's statements made ready, then the installation's one index plan over the demands of exactly the terms that
@@ -9914,9 +10060,10 @@ planCatalogueWith idxHist ls ap sp indexName iv laws =
       anyTx = atStatement inst AnyTransaction in
   -- each program, release, publication and fill is made ready on its own: one refused is kept from
   -- every later pass (it reaches none of them), and every other is planned beside it, so its refusal hides none of theirs
-  siftAll (ready deps (schemaOf ls) (definitionsOf ls) (atStatement inst ReadCall)) (provedReads ap) $ \readied =>
+  siftAll (ready deps (schemaOf ls) (definitionsOf ls) (proofViews ap) (atStatement inst ReadCall)) (provedReads ap) $ \readied =>
   carryOn (rankHooksOf (schemaOf ls) sp readied) $ \(rds, rowHooks) =>
-  siftAll (writeReady pcache deps ls (AC.catSchemaCacheOf (schemaOf ls) checks) inst cat) (provedWrites ap) $ \wrs =>
+  siftAll (writeReady pcache deps ls (AC.catSchemaCacheOf (schemaOf ls) checks) (proofViews ap) inst cat) (provedWrites ap) $ \wrs =>
+  andThen (augmentPrivileges ls (proofPrivileges ap) (concatMap (.postOptTouches) rds ++ concatMap (.postOptTouches) wrs)) $ \privs =>
   andThen (provedReleases (proofViews ap)) $ \releases =>
   siftAll (\rl => releaseReady deps ls anyTx ForRelease rl (releasedPrincipal rl) (releasedRelation rl)) releases $ \rels =>
   siftAll (\(p, q) => releaseReady deps ls anyTx ForPublication (MkPublishedDerived p q) (MkDeclPath DeclPublication p) q) derivedPublications $ \pubs =>
@@ -9934,7 +10081,7 @@ planCatalogueWith idxHist ls ap sp indexName iv laws =
       allDs = allDemands rds (releaseDemands rels (releaseDemands pubs (releaseDemands fls (pubKeyDemands keyeds (maintenancesDemands mrs (writesDemands wrs (ws ++ laws))))))) in
   andThen (planIndexesWith idxHist (schemaOf ls) deps (allDemands rds (releaseDemands rels (releaseDemands pubs (releaseDemands fls (pubKeyDemands keyeds (maintenancesDemands mrs (writesDemands wrs (ws ++ laws))))))))) $ \(MkPlanned ixp seeks) =>
   andThen (statementsOn sp indexName iv sz cat rp rds rels pubs fls keyeds mrs wrs ws laws ixp seeks) $ \r1 =>
-  let first = toPlannedPair r1
+  let first = toPlannedPair privs r1
   -- the plan planned every probe an atom could make; the statements chose one each. A planned index none of them seeks
   -- would cost every write its maintenance: the plan is cut to the sought ones (its keys kept) and the statements planned
   -- against it again, each candidate it no longer serves lost. They choose as they did (each access costs what it did,
@@ -9944,7 +10091,7 @@ planCatalogueWith idxHist ls ap sp indexName iv laws =
     [] => Done first
     (_ :: _) =>
       let pruned = prunedPlan ixp used1 in
-      andThen (statementsOnPruned sp indexName iv sz cat rp rds rels pubs fls keyeds mrs wrs ws laws ixp seeks r1 pruned
+      andThen (statementsOnPruned sp indexName iv privs sz cat rp rds rels pubs fls keyeds mrs wrs ws laws ixp seeks r1 pruned
                  (reseek pruned (allDemands rds (releaseDemands rels (releaseDemands pubs (releaseDemands fls (pubKeyDemands keyeds (maintenancesDemands mrs (writesDemands wrs (ws ++ laws)))))))))) $ \second =>
       mapOutcome (const second) (everyIndexSought (schemaOf ls) pruned (usedBy allDs second))
   where

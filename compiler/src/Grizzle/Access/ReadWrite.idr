@@ -298,6 +298,15 @@ noRosterEscalation s v rel = case rosterGovernedBy v rel of
   Found governed => refuse s (RosterEscalation rel governed)
   Missing => Done ()
 
+||| Output column claims of an update program's lets (latest first, matching `ls`), so post-Opt checking of read-backs
+||| and split-let consumers preserves claim pins carried through `#splitN` rows.
+export
+letClaimsOf : RefinementEq r -> ViewsFor {r} views p -> Lets r ls -> List (List (Nat, Bound r))
+letClaimsOf _ _ NoLets = []
+letClaimsOf eq v (LetThen rest _ _ _ body) =
+  let prev = letClaimsOf eq v rest in
+  inputClaimsWith eq (insertGrant v) prev [] body :: prev
+
 ||| One change against its operation's grant, with its touches. Its relation is found once, by the change's target
 ||| (relationNamed, the boundary until the IR carries its Decl); a changed relation the catalogue lacks is the
 ||| pipeline's bug.

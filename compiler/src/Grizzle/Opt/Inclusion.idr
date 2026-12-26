@@ -43,6 +43,7 @@ import Grizzle.Logical.Build
 import Grizzle.Logical.Definitions
 import Grizzle.Logical.Write
 import Grizzle.Analysis.Bounds.Term
+import Grizzle.Access.Views
 
 %default total
 
@@ -454,3 +455,50 @@ record InstallationFacts (0 r : Roster) where
 export
 atStatement : InstallationFacts r -> (w : Prior) -> OptFacts r
 atStatement inst w = MkOptFacts inst.sizes w (holdingAt w inst.inclusions)
+
+||| Whether an inclusion `child ⊆ parent` is admissible for `SemijoinByInclusion` under every serving principal's
+||| `PolicyViews`: every principal must hold a direct read policy on `child` (never `NoRead` or `ReadReleased`) whose
+||| row bindings do not depend on `parent` as a scope mapping relation (`ViaMapping parent _ _`) and whose roster gates
+||| read no roster that is `parent`; and no principal's read grant of `parent` may be `RosterBound`. A roster gate is
+||| a condition of the principal's view of `parent` that no term states (Access.Terms asks a read for `viewBindings`
+||| only), so the read rewritten onto `child` alone loses it: with the gate closed the authored read answers no row
+||| and the rewritten one answers `child`'s. A `ClaimBound` or `ConstBound` parent keeps its conditions, which are
+||| conditions of the term that `onInner` carries onto `child` through the pairs.
+export
+admittedByViews : PolicyViews r -> List DeclPath -> Holding r w -> Bool
+admittedByViews views ps (MkHolding (MkInclusionFact _ child _ parent _ _) _) =
+  all admissibleFor ps
+  where
+    rowSafe : ClaimBinding r -> Bool
+    rowSafe b = case b.via of
+      ViaClaim => True
+      ViaMapping m _ _ => m /= parent
+    gateSafe : RosterGate r -> Bool
+    gateSafe g = g.roster /= parent && all rowSafe (neToList g.claims)
+    parentUngated : ReadGrant r -> Bool
+    parentUngated (ReadGranted (RosterBound _ _ _)) = False
+    parentUngated _ = True
+    admissibleFor : DeclPath -> Bool
+    admissibleFor p = case viewsOf views p of
+      NoViews => False
+      ViewsFound vf => parentUngated (readGrant vf parent) && case readGrant vf child of
+        NoRead => False
+        ReadReleased _ => False
+        ReadThroughBody => True
+        ReadThroughImport => True
+        ReadGranted EveryRow => True
+        ReadGranted (ConstBound _) => True
+        ReadGranted (ClaimBound bs _) => all rowSafe (neToList bs)
+        ReadGranted (RosterBound gs bs _) => all rowSafe bs && all gateSafe (neToList gs)
+
+||| The statement's optimizer facts narrowed to inclusions admitted by every serving principal's `PolicyViews`.
+export
+factsForPrincipals : PolicyViews r -> List DeclPath -> OptFacts r -> OptFacts r
+factsForPrincipals views ps (MkOptFacts sz pr incs) =
+  MkOptFacts sz pr (filter (admittedByViews views ps) incs)
+
+||| The statement's optimizer facts with all inclusion eliminations disabled (used to forbid `SemijoinByInclusion` if a
+||| rewritten term fails post-Opt access verification for any serving principal).
+export
+withoutInclusions : OptFacts r -> OptFacts r
+withoutInclusions (MkOptFacts sz pr _) = MkOptFacts sz pr []
