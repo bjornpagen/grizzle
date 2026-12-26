@@ -19,12 +19,17 @@
  *   (Pipeline's coordinatedOf, Migrate.Coordinated, each root answered in the request's order): QTI's folder
  *   creates its source view, Web's takes its offer on it and creates its barrier view; and the same bundle again, from
  *   the snapshots it answered, changes neither.
+ * - a publisher that newly offers `items` to Web drafts a snapshot-only folder beside Web's; with Web's folder
+ *   committed and the publisher's snapshot-only folder omitted, the next migrateNew strictly refuses the committed
+ *   bundle with GZ1013 at Web (no fallback to recorded barrier views), and once the publisher's snapshot-only folder is
+ *   present beside Web's the same migrateNew resolves unchanged.
  *
  * Oracle: the specification, Pipeline's checkedStage, throughAll and coordinatedOf.
  */
 
 import {
 	type Answer,
+	type Authorization,
 	type Installed,
 	readCanonical,
 	requestLine,
@@ -168,6 +173,7 @@ const cases = [
 	"both",
 	"stale pin",
 	"migrate both",
+	"partial bundle commit without publisher folder",
 	"written by the TypeScript API",
 	"an unoffered principal",
 	"one schema module",
@@ -185,6 +191,44 @@ const refusedAt = (a: Answer): ReadonlyArray<string> =>
 					`${r.code} ${r.at.kind === "authorization" || r.at.kind === "source" ? r.at.kind : r.at.root}`
 			)
 		: [a.kind]
+
+/** The snapshot of the folder an answer drafts for `root`. */
+const snapshotIn = (answer: Answer, root: string): string =>
+	answer.kind === "migrations"
+		? Option.getOrElse(
+				Arr.findFirst(answer.migrations, (m) => m.root === root).pipe(
+					Option.flatMap((m) =>
+						m.change.kind === "folder" ? Option.some(m.change.snapshot) : Option.none()
+					)
+				),
+				() => assert.fail(`${root}'s folder: ${Arr.join(refusedAt(answer), "; ")}`)
+			)
+		: assert.fail(`${root}'s folder: ${Arr.join(refusedAt(answer), "; ")}`)
+
+/** An installation whose newest committed folder holds `snapshot`. */
+const at = (text: string, snapshot: string): Installed => ({
+	...installed(text),
+	history: { kind: "installed", snapshot }
+})
+
+/** An installation whose newest committed folder holds `snapshot`, drafted after the folder holding `previous`. */
+const following = (text: string, previous: string, snapshot: string): Installed => ({
+	...installed(text),
+	history: { kind: "following", previous, snapshot }
+})
+
+/** The authorization of a request that declares nothing. */
+const auth: Authorization = { contract: false, renames: [], drops: [], fills: [], reshapes: [] }
+
+/** Each installation's change by its kind, a drafted folder with the number of SQL files it holds. */
+const changesOf = (a: Answer): ReadonlyArray<string> =>
+	a.kind === "migrations"
+		? Arr.map(a.migrations, (m) =>
+				m.change.kind === "folder"
+					? `${m.root} folder of ${m.change.files.length}`
+					: `${m.root} ${m.change.kind}`
+			)
+		: refusedAt(a)
 
 export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 	finite((source) => source.draw(element(cases))),
@@ -207,6 +251,17 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 					}
 					const consumer = consumerOf(e2e, pinned, "id")
 					const ask = (line: string) => Effect.orDie(exchange(engine, line))
+					const draft = (qti: Installed, web: Installed, folder: string) =>
+						ask(
+							requestLine({
+								kind: "migrateNew",
+								installations: [
+									{ installed: qti, folder, retirePredecessor: { kind: "none" }, steps: [] },
+									{ installed: web, folder, retirePredecessor: { kind: "none" }, steps: [] }
+								],
+								authorization: auth
+							})
+						)
 					switch (which) {
 						case "plan without publisher": {
 							const a = yield* ask(
@@ -534,6 +589,46 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 							)
 							break
 						}
+						case "partial bundle commit without publisher folder": {
+							const offering = served()
+							const withheld = withLayer(offering, (layer) => ({
+								...layer,
+								publications: Arr.map(layer.publications, (p) => ({
+									...p,
+									recipients: [{ installation: "Atlas", principal: "reader" }]
+								}))
+							}))
+							const first = yield* draft(installed(withheld), installed(e2e), "1_init")
+							const q0 = snapshotIn(first, "Qti")
+							const w0 = snapshotIn(first, "Web")
+							const second = yield* draft(at(offering, q0), at(consumer, w0), "2_read")
+							assert.deepEqual(
+								Arr.map(changesOf(second), (item) =>
+									Str.startsWith("Web folder")(item) ? "Web folder" : item
+								),
+								["Qti folder of 0", "Web folder"],
+								"an offer changes no object of its publisher: its folder is its snapshot alone, drafted beside its reader's"
+							)
+							const q1 = snapshotIn(second, "Qti")
+							const w1 = snapshotIn(second, "Web")
+							const partial = yield* draft(at(offering, q0), following(consumer, w0, w1), "3_next")
+							assert.deepEqual(
+								refusedAt(partial),
+								["GZ1013 Web"],
+								"a reader's folder committed without its publisher's snapshot-only folder is strictly refused GZ1013 at the reader's snapshot"
+							)
+							const restored = yield* draft(
+								following(offering, q0, q1),
+								following(consumer, w0, w1),
+								"3_next"
+							)
+							assert.deepEqual(
+								changesOf(restored),
+								["Qti unchanged", "Web unchanged"],
+								"restoring the publisher's snapshot-only folder resolves the committed bundle with no further change"
+							)
+							break
+						}
 						case "migrate both": {
 							const qti = served()
 							const a = yield* ask(
@@ -644,28 +739,6 @@ export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 								["Qti unchanged", "Web unchanged"],
 								"the same bundle again changes nothing"
 							)
-							const snapshotIn = (answer: Answer, root: string): string =>
-								answer.kind === "migrations"
-									? Option.getOrElse(
-											Arr.findFirst(answer.migrations, (m) => m.root === root).pipe(
-												Option.flatMap((m) =>
-													m.change.kind === "folder"
-														? Option.some(m.change.snapshot)
-														: Option.none()
-												)
-											),
-											() => assert.fail(`${root}'s folder: ${Arr.join(refusedAt(answer), "; ")}`)
-										)
-									: assert.fail(`${root}'s folder: ${Arr.join(refusedAt(answer), "; ")}`)
-							const at = (text: string, snapshot: string): Installed => ({
-								...installed(text),
-								history: { kind: "installed", snapshot }
-							})
-							const following = (text: string, previous: string, snapshot: string): Installed => ({
-								...installed(text),
-								history: { kind: "following", previous, snapshot }
-							})
-							const auth = { contract: false, renames: [], drops: [], fills: [], reshapes: [] }
 							const q0 = snapshotIn(a, "Qti")
 							const w0 = snapshotIn(a, "Web")
 							const site2 = deadline(consumer, 1001)
