@@ -285,8 +285,9 @@ multiBranchConflict = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\
 constantHasInQuery : String
 constantHasInQuery = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[{\"key\":[{\"atom\":0,\"attribute\":\"code\",\"kind\":\"attribute\"}],\"kind\":\"constantHas\",\"relation\":\"Allowed\"}]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"allowedItems\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"code\",\"type\":{\"bytes\":{\"bytes\":16,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"},{\"definition\":{\"body\":{\"heading\":[{\"name\":\"code\",\"type\":{\"bytes\":{\"bytes\":16,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}],\"kind\":\"values\",\"tuples\":[[{\"kind\":\"text\",\"text\":\"ok\"}]]},\"gates\":[],\"heading\":[{\"name\":\"code\",\"type\":{\"bytes\":{\"bytes\":16,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}],\"key\":{\"attributes\":[\"code\"],\"kind\":\"declared\"},\"kind\":\"derived\"},\"name\":\"Allowed\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
 
--- Gate-4 PutOfFilledAttribute: mutable relation with Computed (GENERATED ALWAYS STORED) column is admitted on u.put;
--- non-computed filled attributes (transactionTime) stay refused (omitted or caller-supplied).
+-- A put's relation may hold a column the database fills alike on the put's two arms (Check.Program.putAdmits): a
+-- computed column (GENERATED ALWAYS STORED) and the writing transaction's time, each left out by the put's caller.
+-- The caller giving the time is refused as any insert's is; a stamp stays PutOfFilledAttribute.
 putComputedCol : String
 putComputedCol = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[{\"firstInsert\":\"any\",\"key\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}],\"locking\":{\"kind\":\"keyed\"},\"name\":\"G\",\"retention\":{\"kind\":\"kept\"}}],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"n\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"next\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"expr\":{\"args\":[{\"arg\":{\"attribute\":\"n\",\"kind\":\"row\"},\"kind\":\"cast\",\"to\":{\"kind\":\"int8\"}},{\"kind\":\"literal\",\"value\":{\"integer\":\"1\",\"kind\":\"integer\"}}],\"fn\":\"add\",\"kind\":\"compute\"},\"kind\":\"computed\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"kind\":\"mutable\",\"lockGroup\":\"G\"}},\"name\":\"Clock\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"putClock\",\"outcome\":[],\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}},{\"name\":\"n\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"n\"}},\"name\":\"n\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"put\",\"target\":{\"kind\":\"relation\",\"name\":\"Clock\"}}],\"lets\":[]}]}],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
 
@@ -295,6 +296,13 @@ putTxTimeCol = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"
 
 putCallerWritesFilled : String
 putCallerWritesFilled = "{\"description\":{\"root\":\"Qti\",\"schemas\":[{\"bases\":[],\"claims\":[],\"constraints\":[],\"endpoints\":[],\"enumerations\":[],\"flows\":[],\"functions\":[],\"lockGroups\":[{\"firstInsert\":\"any\",\"key\":[{\"name\":\"id\",\"type\":{\"kind\":\"int4\"}}],\"locking\":{\"kind\":\"keyed\"},\"name\":\"G\",\"retention\":{\"kind\":\"kept\"}}],\"loginRoles\":[],\"name\":\"Qti\",\"policies\":[],\"principals\":[],\"psqlLogins\":[],\"publications\":[],\"queries\":[],\"refinements\":[],\"relations\":[{\"definition\":{\"attributes\":[{\"name\":\"at\",\"type\":{\"kind\":\"timestamp\"},\"writing\":{\"kind\":\"transactionTime\"}},{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"n\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"kind\":\"mutable\",\"lockGroup\":\"G\"}},\"name\":\"Clock\"}],\"snapshots\":[],\"sums\":[],\"updatePrograms\":[{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"putClock\",\"outcome\":[],\"params\":[{\"name\":\"at\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"timestamp\"}}},{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}},{\"name\":\"n\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int4\"}}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"at\"}},\"name\":\"at\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"n\"}},\"name\":\"n\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"put\",\"target\":{\"kind\":\"relation\",\"name\":\"Clock\"}}],\"lets\":[]}]}],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+
+-- putTxTimeCol, its time a stamp of the lock group's clock, standing in the key after the group's.
+putStampCol : String
+putStampCol =
+  replaceFirst "\"key\":[\"id\"],\"kind\":\"base\"" "\"key\":[\"id\",\"at\"],\"kind\":\"base\""
+    (replaceFirst "{\"name\":\"at\",\"type\":{\"kind\":\"timestamp\"},\"writing\":{\"kind\":\"transactionTime\"}}"
+                  "{\"name\":\"at\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"stamp\"}}" putTxTimeCol)
 
 wholeCases : List (String, String, Lookup (JsonPath, String))
 wholeCases =
@@ -359,14 +367,17 @@ wholeCases =
   , ("constantHas in a program rule's selection predicate is admitted", constantHasInQuery, Missing)
   , ("a put on a mutable relation with a Computed (GENERATED ALWAYS STORED) attribute is admitted",
       putComputedCol, Missing)
-  , ("negative control: a put on a mutable relation with a transactionTime filled attribute is refused PutOfFilledAttribute",
-      putTxTimeCol,
-      Found ([AtKey "schemas", AtIndex 0, AtKey "updatePrograms", AtIndex 0, AtKey "strata", AtIndex 0, AtKey "changes", AtIndex 0],
-             "database-filled attribute"))
-  , ("negative control: a put with caller-supplied value to a transactionTime filled attribute is refused PutOfFilledAttribute",
+  , ("a put on a mutable relation with a transactionTime attribute its caller leaves out is admitted",
+      putTxTimeCol, Missing)
+  , ("negative control: a put whose caller gives a transactionTime attribute is refused at its tuples, as an insert's is",
       putCallerWritesFilled,
+      Found ([AtKey "schemas", AtIndex 0, AtKey "updatePrograms", AtIndex 0, AtKey "strata", AtIndex 0, AtKey "changes", AtIndex 0,
+              AtKey "branches", AtIndex 0, AtKey "tuples"],
+             "is not the caller's to give"))
+  , ("negative control: a put on a mutable relation with a stamp is refused PutOfFilledAttribute",
+      putStampCol,
       Found ([AtKey "schemas", AtIndex 0, AtKey "updatePrograms", AtIndex 0, AtKey "strata", AtIndex 0, AtKey "changes", AtIndex 0],
-             "database-filled attribute"))
+             "a put of a relation with a stamp"))
  ]
 
 holds : Answer -> Lookup (JsonPath, String) -> Bool

@@ -139,6 +139,39 @@ writeFillOf _ _ _ Accumulated = Done FilledByDatabase
 writeFillOf _ _ _ Maintained = Done FilledByDatabase
 writeFillOf _ _ _ ReadFromPublisher = Done FilledByDatabase
 
+||| Whether a put can write this relation, by its columns' roles. A put has two arms, the insert of a new key and the
+||| replacement of a stored one, and each column takes the same value whichever arm stores the row:
+||| - one its caller gives;
+||| - the writing transaction's time, at a timestamp or in microseconds, which both arms fill: the replacement writes it
+|||   again (outside the key; inside it, the stored row's is already this transaction's);
+||| - a computed column, which PostgreSQL recomputes over the row it stores;
+||| - an owner's accumulator, which starts at its identity on the insert and keeps its stored value on the replacement.
+||| PostgreSQL judges a tuple constraint and evaluates a computed expression over the proposed insert row, whose
+||| accumulators are at their identities, before it finds the stored row whose accumulators the replacement keeps: so
+||| a relation holding an accumulator holds neither, until both rows can be judged.
+||| Refused: a stamp (an own stamp stands in its key, where each call's is new, so its put could only insert; a carried
+||| one's replacement is not built), and a position and a family member's accumulator, which no replacement fills. A
+||| maintained column and a publisher's are never asked: their relations are refused before a put's columns are read.
+putAdmits : (s : CheckedSchema) -> (r : Decl (envOf s) KRelation) -> Bool
+putAdmits s r =
+  let cols = neToList (columns s r)
+      accumulates = any (\col => case columnRole s col of { Accumulated => True; _ => False }) cols
+      unconstrained = isNil (tupleConstraints s r) in
+  all (\col => admits accumulates unconstrained col (columnRole s col)) cols
+  where
+    admits : (accumulates : Bool) -> (unconstrained : Bool) -> (c : Column s r) -> {0 t : ScalarTy (rosterOf (envOf s))} -> ColumnRole s r t -> Bool
+    admits _ _ _ ByCaller = True
+    admits _ _ _ AtTransactionTime = True
+    admits _ _ _ (AtTransactionMicros _) = True
+    admits accumulates _ _ (Computed _) = not accumulates
+    admits _ _ _ (ClockStamp _) = False
+    admits _ _ _ (Position _) = False
+    admits _ unconstrained c Accumulated = case accumulatorAt s c of
+      Found (OwnerAccumulator _) => unconstrained
+      _ => False
+    admits _ _ _ Maintained = False
+    admits _ _ _ ReadFromPublisher = False
+
 ||| Each column's fill, by name, from its role (a stamp's from Check.Schema.Stamp.stampFillOf, refused there as the
 ||| stamp check refuses it).
 export
@@ -4393,23 +4426,6 @@ buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) branches) =
             _ => False in
       not (keyOnly || keyedLockable)
 
-    -- An owner's count and fold end start at their identity on insert. A replacement keeps the
-    -- stored values. Pre-insert tuple checks and computed expressions see the proposed insert
-    -- row, so refuse them on these owners until both versions of the row can be checked.
-    canPut : (d : Decl (envOf c) KRelation) -> Bool
-    canPut d =
-      let cols = neToList (columns c d)
-          owner = any (\col => case columnRole c col of { Accumulated => True; _ => False }) cols
-          admitted : Column c d -> Bool
-          admitted col = case columnRole c col of
-            ByCaller => True
-            Computed _ => not owner
-            Accumulated => case accumulatorAt c col of
-              Found (OwnerAccumulator _) => isNil (tupleConstraints c d)
-              _ => False
-            _ => False
-      in all admitted cols
-
     gates : Decl (envOf c) KRelation -> Outcome ChangeKind
     gates d = case definition c d of
      ImportedFrom _ => Refused (MkNonEmpty (refuseAt (at ++ [AtKey "target", AtKey "name"]) (ImportNotHeld (declName (envOf c) d) WrittenTo)) [])
@@ -4422,11 +4438,10 @@ buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) branches) =
         -- a put keeps its key and removes no row, so an inclusion into it over its key holds, and a set-wise inclusion
         -- whose parent side covers its primary key is enforced by a locking leavers' probe at commit; its other unique
         -- keys and its own inclusions out are met on its insert and its update as any insert's and update's are.
-        -- Computed columns (`GENERATED ALWAYS AS (...) STORED`) are recomputed by PostgreSQL and excluded from
-        -- `PutSite`'s `DO UPDATE SET` list; all other database-filled attributes (apart from owner accumulators) stay refused.
+        -- Which columns a put's relation may hold is `putAdmits`.
         else if any (overNonKey d) (inclusionsIn c d)
           then Refused (MkNonEmpty (notYetAt at PutBesideOtherConstraint) [])
-        else if not (canPut d)
+        else if not (putAdmits c d)
           then Refused (MkNonEmpty (notYetAt at PutOfFilledAttribute) [])
         else Done InsertingChange
 

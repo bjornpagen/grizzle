@@ -799,7 +799,8 @@ unimplementedDoc GuardOnDerived = "a guard on a derived relation"
 unimplementedDoc GuardBindingBeyondRowField = "a guard binding other than a row field"
 unimplementedDoc GuardBeyondSemijoin = "a guard other than a single semijoin on row fields"
 unimplementedDoc PutBesideOtherConstraint = "a put of a relation another includes over columns outside its key"
-unimplementedDoc PutOfFilledAttribute = "a put with a database-filled attribute"
+unimplementedDoc PutOfFilledAttribute =
+  "a put of a relation with a stamp, a position or a family member's accumulator, or with an accumulator beside a tuple constraint or a computed attribute"
 unimplementedDoc DeleteBeyondKey = "a delete given a column beyond its key"
 unimplementedDoc LoadWrite = "a load"
 unimplementedDoc (LoadRead f) = loadReadDoc f
