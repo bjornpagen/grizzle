@@ -26,7 +26,7 @@ import {
 	noTransactionHeader,
 	verifyOnlineFolderResumable
 } from "#cli/apply.ts"
-import { parseCommand } from "#cli/command.ts"
+import { type Declared, parseCommand } from "#cli/command.ts"
 import type { Engine } from "#cli/engine.ts"
 import { type CliError, type CliReason, diagnosticOf, type Staleness } from "#cli/errors.ts"
 import { check, generate } from "#cli/generate.ts"
@@ -207,6 +207,7 @@ export const generateThenCheck = (t: Tamper, c: Case<TamperSituation>) =>
 				"EngineFault",
 				"publications naming no installation are the engine's fault"
 			)
+			yield* migrateNew(project, engine("generate"), "init", emptyDeclared(), [])
 			yield* generate(project, engine("generate"))
 			const js = yield* fs.readFileString(joinPath(project.root, "app.schema.g.js"))
 			assert.equal(js, 'export const roots = "Shop"\n', "the module's pair is the engine's answer")
@@ -482,6 +483,94 @@ const lines: Readonly<Record<Malformed, string>> = {
 		`{"kind":"refused","refusals":[{"at":{"kind":"node","node":0,"root":"R"},"code":"GZ12","message":"m"}]}`
 	)
 }
+
+/** Empty declared authorization for unit drafts. */
+const emptyDeclared = (): Declared => ({
+	authorization: { contract: false, renames: [], drops: [], fills: [], reshapes: [] },
+	arguments: new Map()
+})
+
+/** One undrafted state checked by `grizzle check`. */
+export type UndraftedSituation =
+	| "no folder yet"
+	| "schema changed without draft"
+	| "planAdvice changed without draft"
+
+export const undraftedCases: Gen<UndraftedSituation> = (s) =>
+	s.draw(
+		element([
+			"no folder yet",
+			"schema changed without draft",
+			"planAdvice changed without draft"
+		] as const)
+	)
+
+/**
+ * `grizzle check` refuses when no migration folder has been drafted yet, when the schema changed after the head
+ * folder, or when `planAdvice` changed after the head folder; once `migrate new` drafts the change, `check` passes.
+ */
+export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSituation>) =>
+	inScratch((project) =>
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
+			c.note(u)
+			if (u === "no folder yet") {
+				yield* generate(project, engine("generate"))
+				const { reason } = yield* Effect.flip(check(project, engine("generate")))
+				assert.equal(reason._tag, "Undrafted", "fresh project with zero folders fails Undrafted")
+				assert.deepEqual(
+					diagnosticOf(reason),
+					{
+						lines: [
+							"migrations/Shop GZ0937 has no drafted migration folder for the current schema: run grizzle migrate new grizzle.config.ts <name>"
+						],
+						status: 1
+					},
+					"GZ0937 names the root with no folder"
+				)
+				yield* migrateNew(project, engine("generate"), "init", emptyDeclared(), [])
+				yield* check(project, engine("generate"))
+				return
+			}
+			yield* migrateNew(project, engine("generate"), "init", emptyDeclared(), [])
+			yield* generate(project, engine("generate"))
+			yield* check(project, engine("generate"))
+			let nextProject = project
+			if (u === "planAdvice changed without draft") {
+				nextProject = { ...project, planAdvice: "on" as const }
+			} else {
+				const altDir = joinPath(project.root, "edited")
+				yield* fs.makeDirectory(altDir)
+				yield* fs.copyFile(
+					joinPath(project.root, "grizzle.config.ts"),
+					joinPath(altDir, "grizzle.config.ts")
+				)
+				const before = yield* fs.readFileString(joinPath(project.root, "app.schema.ts"))
+				yield* fs.writeFileString(
+					joinPath(altDir, "app.schema.ts"),
+					Str.replace("g.str.bytes(200)", "g.str.bytes(250)")(before)
+				)
+				yield* fs.copy(joinPath(project.root, "migrations"), joinPath(altDir, "migrations"))
+				nextProject = yield* loadProject(joinPath(altDir, "grizzle.config.ts"))
+			}
+			yield* generate(nextProject, engine("generate"))
+			const { reason } = yield* Effect.flip(check(nextProject, engine("generate")))
+			assert.equal(reason._tag, "Undrafted", `${u} fails Undrafted`)
+			assert.deepEqual(
+				diagnosticOf(reason),
+				{
+					lines: [
+						"migrations/Shop/1_init GZ0937 does not match the current schema or compiled objects: run grizzle migrate new grizzle.config.ts <name>"
+					],
+					status: 1
+				},
+				"GZ0937 names the stale latest folder"
+			)
+			yield* migrateNew(nextProject, engine("generate"), "update", emptyDeclared(), [])
+			yield* generate(nextProject, engine("generate"))
+			yield* check(nextProject, engine("generate"))
+		})
+	)
 
 /** A well-formed line reads; each malformation of the protocol is refused, so the command line faults (exit 70). */
 export const malformedAnswersAreRefused = (m: Malformed, c: Case<Malformed>) =>

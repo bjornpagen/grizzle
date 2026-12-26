@@ -4,6 +4,7 @@ import { boolean, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Effect, FileSystem } from "effect"
 import { check, generate } from "#cli/generate.ts"
+import { migrateNew } from "#cli/migrate.ts"
 import { loadProject } from "#cli/project.ts"
 import { joinPath } from "#test/support/files.ts"
 import { engine, inScratch } from "#test/unit/cli/generate.fixtures.ts"
@@ -33,6 +34,16 @@ const beside = (listed: boolean) =>
 			const project = yield* loadProject(config)
 			const run = generate(project, engine("generate"))
 			if (listed) {
+				yield* migrateNew(
+					project,
+					engine("generate"),
+					"init",
+					{
+						authorization: { contract: false, renames: [], drops: [], fills: [], reshapes: [] },
+						arguments: new Map()
+					},
+					[]
+				)
 				yield* run
 				yield* check(project, engine("generate"))
 			} else {

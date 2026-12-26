@@ -170,13 +170,13 @@ export const shopPhases = (run: Run): ReadonlyArray<Phase> => {
 		{
 			name: "check",
 			setup: false,
-			needs: ["generated-pair"],
+			needs: ["generated-pair", "migration-written"],
 			body: Effect.as(
 				succeed(run, "check", at(shop), `${shop.dir}/node_modules/.bin/grizzle`, [
 					"check",
 					"grizzle.config.ts"
 				]),
-				"grizzle check finds every generated file current"
+				"grizzle check finds every generated file and committed migration current"
 			)
 		},
 		{

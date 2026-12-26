@@ -15,7 +15,9 @@
 import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
 import {
 	type Answer,
+	type Installed,
 	jsonString,
+	type NonEmpty,
 	readCanonical,
 	requestLine
 } from "@bjornpagen/grizzle-text/protocol"
@@ -23,6 +25,7 @@ import {
 	Array as Arr,
 	Effect,
 	FileSystem,
+	Option,
 	Order,
 	Path,
 	Predicate,
@@ -40,14 +43,18 @@ import {
 	NotOwned,
 	Stale,
 	type Staleness,
-	Symlinked
+	Symlinked,
+	Undrafted,
+	type UndraftedInstallation
 } from "#cli/errors.ts"
 import {
 	fileFault,
+	type Installation,
 	installedOf,
 	installationsOf,
 	internal,
 	refusedLines,
+	snapshotContractOf,
 	textOrder
 } from "#cli/installations.ts"
 import type { Project } from "#cli/project.ts"
@@ -169,6 +176,12 @@ const filesOf = (
 		return outputs
 	})
 
+/** Everything `compile` computes: the generated outputs plus the project's installations and request inputs. */
+interface Compiled extends Outputs {
+	readonly installations: NonEmpty<Installation>
+	readonly installed: NonEmpty<Installed>
+}
+
 /**
  * Runs the schema modules and the engine to the files generate writes, every one checked: on the author's mistakes the
  * run fails `Refused`, each at its span, and nothing is answered.
@@ -177,7 +190,7 @@ const compile = (
 	project: Project,
 	engine: Engine
 ): Effect.Effect<
-	Outputs,
+	Compiled,
 	CliError,
 	FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > =>
@@ -190,11 +203,12 @@ const compile = (
 				: []
 		)
 		const inputs = new Map(Arr.map(installations, (i) => [i.root, i.input] as const))
+		const installed = yield* installedOf({ ...project, retirements: [] }, installations)
 		const answer = yield* exchange(
 			engine,
 			requestLine({
 				kind: "generate",
-				installations: yield* installedOf({ ...project, retirements: [] }, installations)
+				installations: installed
 			})
 		)
 		switch (answer.kind) {
@@ -214,14 +228,16 @@ const compile = (
 					(module) => path.resolve(project.root, module),
 					(file) => path.relative(project.root, file)
 				)
-				const outputs: Outputs = {
+				const compiled: Compiled = {
 					files: [
 						...answered.files,
 						{ path: manifestFile, text: manifestText(Arr.map(answered.files, (f) => f.path)) }
 					],
-					besides: answered.besides
+					besides: answered.besides,
+					installations,
+					installed
 				}
-				return outputs
+				return compiled
 			}
 			case "migrations":
 			case "plans":
@@ -377,10 +393,111 @@ const drift = (
 	})
 
 /**
- * `grizzle check`: fails Stale naming every generated file that is not what generate writes. It judges generated
- * files alone: whether a committed online folder can resume (GZ0934) is judged where the folder is drafted
- * (`grizzle migrate new`) and where it is applied (`grizzle migrate`), never here, so a folder every database has
- * already applied cannot fail a check that nothing can then repair.
+ * Verifies every installation's committed migration history covers the current schema and compiled objects: runs the
+ * engine's `migrateNew` check without writing any files, refusing with `Undrafted` (GZ0937) when any installation has
+ * no folder yet or would draft a new folder, or with the engine's migration refusal when drafting requires explicit
+ * authorization (`--drop`, `--fill`, `--reshape`, `retirements`) or the committed bundle is broken (`GZ1013`).
+ */
+const verifyDrafted = (
+	project: Project,
+	engine: Engine,
+	installations: NonEmpty<Installation>,
+	installed: NonEmpty<Installed>
+): Effect.Effect<void, CliError, ChildProcessSpawner.ChildProcessSpawner> =>
+	Effect.gen(function* () {
+		if (Arr.every(installations, (i) => i.folders.length === 0)) {
+			const missing = Arr.map(installations, (i): UndraftedInstallation => ({
+				root: i.root,
+				state: { kind: "noFolder" }
+			}))
+			return yield* cliError(
+				new Undrafted({ configFile: project.configFile, installations: missing })
+			)
+		}
+		const answer = yield* exchange(
+			engine,
+			requestLine({
+				kind: "migrateNew",
+				installations: Arr.map(Arr.zip(installations, installed), ([i, inst]) => ({
+					installed: inst,
+					folder: `${i.folders.length + 1}_check`,
+					retirePredecessor: { kind: "none" },
+					steps: []
+				})),
+				authorization: { contract: false, renames: [], drops: [], fills: [], reshapes: [] }
+			})
+		)
+		switch (answer.kind) {
+			case "ice":
+				return yield* internal(`internal compiler error: ${answer.message}`)
+			case "unreadable":
+				return yield* internal(
+					`the engine could not read the request (${answer.code} at ${answer.path}): ${answer.message}`
+				)
+			case "refused":
+				return yield* refusedLines(project, installations, () => undefined, answer.refusals)
+			case "generated":
+			case "plans":
+				return yield* internal(`the engine answered a migrateNew request with ${answer.kind}`)
+			case "migrations": {
+				const sameRoots =
+					answer.migrations.length === installations.length &&
+					Arr.every(answer.migrations, (m, i) => m.root === installations[i]?.root)
+				if (!sameRoots) {
+					return yield* internal(
+						"the engine's migrations name other installations than the request's"
+					)
+				}
+				const undrafted: Array<UndraftedInstallation> = []
+				for (const [m, inst] of Arr.zip(answer.migrations, installations)) {
+					if (m.change.kind === "unchanged") {
+						continue
+					}
+					const head = Arr.last(inst.folders)
+					if (Option.isNone(head)) {
+						undrafted.push({ root: inst.root, state: { kind: "noFolder" } })
+						continue
+					}
+					const committed = snapshotContractOf(head.value.value)
+					const parsed = readCanonical(m.change.snapshot)
+					const compiled = parsed.kind === "read" ? snapshotContractOf(parsed.value) : Option.none()
+					if (
+						Option.isSome(committed) &&
+						Option.isSome(compiled) &&
+						committed.value !== compiled.value
+					) {
+						undrafted.push({
+							root: inst.root,
+							state: {
+								kind: "contractChanged",
+								latest: head.value.folder,
+								committedContract: committed.value,
+								compiledContract: compiled.value
+							}
+						})
+					} else {
+						undrafted.push({
+							root: inst.root,
+							state: { kind: "objectsChanged", latest: head.value.folder }
+						})
+					}
+				}
+				if (Arr.isReadonlyArrayNonEmpty(undrafted)) {
+					return yield* cliError(
+						new Undrafted({ configFile: project.configFile, installations: undrafted })
+					)
+				}
+			}
+		}
+	})
+
+/**
+ * `grizzle check`: fails Stale naming every generated file that is not what generate writes, and Undrafted (GZ0937)
+ * naming every installation whose committed migration folders do not cover the current schema and compiled objects.
+ * The working tree repairs both (`grizzle generate`, `grizzle migrate new`). Whether a committed online folder can
+ * resume (GZ0934) is judged where the folder is drafted (`grizzle migrate new`) and where it is applied
+ * (`grizzle migrate`), never here, so a folder every database has already applied cannot fail a check that nothing
+ * can then repair.
  */
 export const check = (
 	project: Project,
@@ -391,7 +508,7 @@ export const check = (
 	FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > =>
 	Effect.gen(function* () {
-		const { files, besides } = yield* compile(project, engine)
+		const { files, besides, installations, installed } = yield* compile(project, engine)
 		const drifted = yield* drift(project, files)
 		const besideDrifted = yield* besideDrift(besides)
 		const found = [
@@ -401,6 +518,7 @@ export const check = (
 		if (Arr.isArrayNonEmpty(found)) {
 			return yield* cliError(new Stale({ files: found }))
 		}
+		yield* verifyDrafted(project, engine, installations, installed)
 	})
 
 /** `grizzle generate`: writes each missing or differing file by a rename over it, and deletes each unanswered one. */

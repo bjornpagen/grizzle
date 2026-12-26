@@ -76,7 +76,8 @@ export const usage = `Usage:
       changing migrations/.
   grizzle check <config>
       the same compile, writing nothing: exit 1 if a generated file is missing, differs or is no longer
-      answered.
+      answered, or if any installation's committed migration folder does not cover the current schema
+      and compiled objects.
   grizzle migrate new <config> <name> [--contract] [--rename <from>=<to>]... [--drop <name>]... [--fill <column>=<value>]... [--reshape <schema>.<table>]... [--step <key>=<module>]...
       draft each changed installation's next migration as migrations/<key>/<n>_<name>/, containing its
       snapshot.json and any interface.json; an existing folder is never rewritten. <name> is lowercase letters
@@ -110,7 +111,7 @@ export const usage = `Usage:
 <config> is the configuration file, grizzle.config.ts by convention, absolute or relative to the directory
 grizzle runs in; its directory is the project root every path is read from.
 
-Exit status: 0 done, 1 refused (a schema's or the engine's refusal, a stale generated file, a breaking plan),
+Exit status: 0 done, 1 refused (a schema's or the engine's refusal, a stale generated file, an undrafted installation, a breaking plan),
 2 malformed arguments or configuration, 70 an engine or internal fault.`
 
 const malformed = (detail: string): Malformed => ({ kind: "malformed", detail })

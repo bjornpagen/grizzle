@@ -8,7 +8,8 @@ values. The Idris compiler checks their descriptions and produces SQL and typed 
    `interface.json`. Even a change with no SQL has a snapshot, so Git preserves every generation.
 2. Run `grizzle generate grizzle.config.ts` to write the client modules, administration statements and documents.
    Applications import the generated `<m>.schema.g.js` beside each schema. The runtime uses node-postgres.
-3. Run `grizzle check grizzle.config.ts` to check generated files. Use `grizzle migrate grizzle.config.ts
+3. Run `grizzle check grizzle.config.ts` to verify generated files and that every installation's committed
+   migration folder covers the current schema and compiled objects. Use `grizzle migrate grizzle.config.ts
    --lock-wait <seconds>` to apply the committed folders to the selected database in order.
 
 Each installation advances independently. A generation serves its own contract and may retain its immediate

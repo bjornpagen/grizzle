@@ -271,7 +271,8 @@ export const installationsOf = (
 			: [first, ...rest]
 	})
 
-const snapshotContractOf = (value: unknown): Option.Option<string> => {
+/** Reads a snapshot JSON value's `generation.contract` hex digest, when present. */
+export const snapshotContractOf = (value: unknown): Option.Option<string> => {
 	if (!Predicate.isObject(value) || !Predicate.hasProperty(value, "generation")) {
 		return Option.none()
 	}

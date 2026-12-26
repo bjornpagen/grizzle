@@ -21,6 +21,7 @@ import { property } from "@bjornpagen/testing/property"
 import {
 	type Committed,
 	checkedOverCommitted,
+	checkRefusesUndrafted,
 	committeds,
 	generateThenCheck,
 	type Malformed,
@@ -29,7 +30,9 @@ import {
 	refusalAtItsLine,
 	refusedAts,
 	type TamperSituation,
-	tampers
+	tampers,
+	undraftedCases,
+	type UndraftedSituation
 } from "#test/unit/cli/generate.fixtures.ts"
 
 /** generate writes what check accepts, and check refuses every stale generated file until generate runs again. */
@@ -192,3 +195,34 @@ export const everyAnswerLineThatBreaksTheProtocolIsRefused = property.exhaust(
 		]
 	}
 )
+
+/** `grizzle check` refuses installations with no drafted folder or whose head snapshot differs from the current schema or settings. */
+export const checkRefusesUndraftedInstallations = property.exhaust(finite(undraftedCases), {
+	needs: {},
+	situations: [
+		"no folder yet",
+		"schema changed without draft",
+		"planAdvice changed without draft"
+	] satisfies ReadonlyArray<Reached<UndraftedSituation>>,
+	check: (_, c) => (u) => checkRefusesUndrafted(u, c),
+	oracle: {
+		kind: "specification",
+		name: "packages/cli/src/generate.ts check and verifyDrafted (GZ0937)"
+	},
+	box: "fresh project with zero folders, schema changed without draft, and planAdvice changed without draft",
+	kept: [],
+	kills: [
+		{
+			file: "packages/cli/src/generate.ts",
+			original: "\t\tyield* verifyDrafted(project, engine, installations, installed)",
+			replacement: "\t\tvoid verifyDrafted",
+			why: "Skipping verifyDrafted lets undrafted installations pass grizzle check."
+		},
+		{
+			file: "packages/cli/src/generate.ts",
+			original: "\t\t\t\tif (Arr.isReadonlyArrayNonEmpty(undrafted)) {",
+			replacement: "\t\t\t\tif (undrafted.length < 0 && Arr.isReadonlyArrayNonEmpty(undrafted)) {",
+			why: "Ignoring folder changes from migrateNew lets stale committed snapshots pass grizzle check."
+		}
+	]
+})

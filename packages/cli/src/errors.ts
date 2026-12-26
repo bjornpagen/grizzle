@@ -312,6 +312,36 @@ export class RolesHeld extends Data.TaggedError("RolesHeld")<{
 	readonly held: Arr.NonEmptyReadonlyArray<HeldRole>
 }> {}
 
+/**
+ * Why an installation's committed migration history does not cover the current schema and compiled objects: no folder
+ * has been drafted yet, the compiled contract moved from the latest committed folder's contract, or the current schema,
+ * installed objects or configuration differ from the latest committed folder.
+ */
+export type UndraftedState =
+	| { readonly kind: "noFolder" }
+	| {
+			readonly kind: "contractChanged"
+			readonly latest: string
+			readonly committedContract: string
+			readonly compiledContract: string
+	  }
+	| { readonly kind: "objectsChanged"; readonly latest: string }
+
+/** One installation that `grizzle check` found undrafted. */
+export interface UndraftedInstallation {
+	readonly root: string
+	readonly state: UndraftedState
+}
+
+/**
+ * check: one or more installations have no committed migration folder covering the current schema and compiled objects
+ * (GZ0937).
+ */
+export class Undrafted extends Data.TaggedError("Undrafted")<{
+	readonly configFile: string
+	readonly installations: Arr.NonEmptyReadonlyArray<UndraftedInstallation>
+}> {}
+
 /** The database refused a statement, or the connection failed (GZ0922). */
 export class DatabaseFault extends Data.TaggedError("DatabaseFault")<{ readonly detail: string }> {}
 
@@ -353,6 +383,7 @@ export type CliReason =
 	| AdvicePreloadMissing
 	| LockTableShort
 	| CrossSourceUnfit
+	| Undrafted
 	| RolesHeld
 	| DatabaseFault
 
@@ -396,6 +427,17 @@ const importLine = (i: ImportRefusal): string =>
 const stalenessLine = (f: { readonly path: string; readonly staleness: Staleness }): string =>
 	`${f.path} ${stalenessCodes[f.staleness].code} ${stalenessCodes[f.staleness].text}; run grizzle generate`
 
+const undraftedLine = (configFile: string, u: UndraftedInstallation): string => {
+	switch (u.state.kind) {
+		case "noFolder":
+			return `migrations/${u.root} GZ0937 has no drafted migration folder for the current schema: run grizzle migrate new ${configFile} <name>`
+		case "contractChanged":
+			return `migrations/${u.root}/${u.state.latest} GZ0937 does not match the current build (compiled contract ${u.state.compiledContract} differs from committed ${u.state.committedContract}): run grizzle migrate new ${configFile} <name>`
+		case "objectsChanged":
+			return `migrations/${u.root}/${u.state.latest} GZ0937 does not match the current schema or compiled objects: run grizzle migrate new ${configFile} <name>`
+	}
+}
+
 /**
  * A reason's diagnostic lines and exit status: the command line's codes. GZ0901 the configuration file is missing or
  * does not load (2); GZ0902 its default export is malformed, named by setting (2); GZ0903 malformed arguments (2);
@@ -426,7 +468,8 @@ const stalenessLine = (f: { readonly path: string; readonly staleness: Staleness
  * --step module is missing, does not load, or exports no call of a write program (2); GZ0933 migrate new: the program's
  * encoder refused a --step module's input, nothing drafted (1); GZ0934 migrate new / migrate: an online folder
  * cannot resume once interrupted (1); GZ0935 migrate: a role the installation's folders create stands in the cluster
- * and something holds it, naming each; no role dropped (1).
+ * and something holds it, naming each; no role dropped (1); GZ0937 check: an installation has no committed migration
+ * folder covering the current schema and compiled objects (1).
  */
 export const diagnosticOf = (reason: CliReason): Diagnostic => {
 	switch (reason._tag) {
@@ -638,6 +681,11 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 					(r) =>
 						`${reason.at} GZ0935 the installation's role ${r.role} stands in this cluster and is held (${Arr.join(Arr.map(r.holds, holdText), "; ")}): a role is the cluster's and two installations never share one, so migrate drops and creates again only a role nothing holds; nothing was dropped`
 				),
+				status: 1
+			}
+		case "Undrafted":
+			return {
+				lines: Arr.map(reason.installations, (u) => undraftedLine(reason.configFile, u)),
 				status: 1
 			}
 		case "DatabaseFault":
