@@ -128,6 +128,8 @@ names : SqlNames
 names = MkSqlNames rootName
           (\q => case userIdent q.name of { IsIdentName u => declaredIdent u; NotIdentName _ => declaredIdent valueIdent })
           (\q, h => if q.name.userNameText == "Tag" then armCode h else colourCode h)
+          (\_ => Missing)
+          (\_, _ => Missing)
           InStatement
 
 image : SumImage R

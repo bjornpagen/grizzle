@@ -42,6 +42,7 @@ import Grizzle.Check.Access
 import Grizzle.Logical.Program
 import Grizzle.Logical.Build
 import Grizzle.Logical.Sql
+import Grizzle.Scalar.Sql
 import Grizzle.Emit.Admin
 import Grizzle.Emit.Dts
 import Grizzle.Emit.Js
@@ -119,15 +120,20 @@ record Lowered where
   migrationLocks : Nat
 
 export
-loweredOfWith : IndexHistory -> InstallerPrivilege -> AdviceMode -> BundleImports -> CheckedInstallation -> Outcome (Publisher, Lowered)
-loweredOfWith idxHist installer advice ks c =
-  andThen (lowerWith idxHist installer advice c ks) (\lp =>
+loweredOfWithHistory : IndexHistory -> (RootName -> QualName -> Lookup PriorSumLayout) -> InstallerPrivilege -> AdviceMode -> BundleImports -> CheckedInstallation -> Outcome (Publisher, Lowered)
+loweredOfWithHistory idxHist priorSumsFor installer advice ks c =
+  let root = schemaRoot (envOf (installationSchema c)) in
+  andThen (lowerWithHistory idxHist (priorSumsFor root) installer advice c ks) (\lp =>
     let objects = loweredObjects lp
         typed = objExtensions objects in
-    andThen (publishedObjects (schemaRoot (envOf (installationSchema c))) c (map (\(r, p) => (r, publisherInstallation p)) ks.members) (loweredDerivedSources lp) ks.contracts ks.references) (\crossing =>
+    andThen (publishedObjectsWith priorSumsFor root c (map (\(r, p) => (r, publisherInstallation p)) ks.members) (loweredDerivedSources lp) ks.contracts ks.references) (\crossing =>
     mapOutcome (\_ => (publisherOf c lp, MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp) typed
                         (demandOf (freshHeld runnerHeld (BtreeGist :: typed) (objects ++ crossing)))))
       (checkHeldWith lp crossing)))
+
+export
+loweredOfWith : IndexHistory -> InstallerPrivilege -> AdviceMode -> BundleImports -> CheckedInstallation -> Outcome (Publisher, Lowered)
+loweredOfWith idxHist = loweredOfWithHistory idxHist (\_, _ => Missing)
 
 export
 loweredOf : InstallerPrivilege -> AdviceMode -> BundleImports -> CheckedInstallation -> Outcome (Publisher, Lowered)
@@ -411,15 +417,28 @@ indexHistoryOf _ Fresh = FreshIndexes
 indexHistoryOf True (Installed ch) = PreserveOrder (snapshotPriorIndexes (chainCurrent ch))
 indexHistoryOf False (Installed ch) = ReuseWider (snapshotPriorIndexes (chainCurrent ch))
 
+-- Installed sum cell layouts carried from a committed snapshot chain: fresh compiles hold none; installed snapshots
+-- preserve each installed sum's cell composite and slot assignments so adding arms stays online.
+sumHistoryOf : History Chain -> QualName -> Lookup PriorSumLayout
+sumHistoryOf Fresh = \_ => Missing
+sumHistoryOf (Installed ch) = snapshotPriorSums (chainCurrent ch)
+
+priorSumsForBundle : List Checked -> RootName -> QualName -> Lookup PriorSumLayout
+priorSumsForBundle ks =
+  let byRoot = mapFromList (map (\k => (schemaRoot (envOf (installationSchema k.checked)), sumHistoryOf k.history)) ks) in
+  \r, q => case lookupMap r byRoot of
+    Found f => f q
+    Missing => Missing
+
 -- One installation's generated outputs, from its one check: the lowering, then the emitted modules, the admin module
 -- (its position in the bundle's apply order and its owner fence read off the bundle), the documents and every export's value, each decided on
 -- its own so every refusal is answered together.
-generatedOf : CheckedBundle -> BundleImports -> Checked -> Outcome (Publisher, Emitted)
-generatedOf b ks (MkChecked i hist c den origin) =
+generatedOf : (RootName -> QualName -> Lookup PriorSumLayout) -> CheckedBundle -> BundleImports -> Checked -> Outcome (Publisher, Emitted)
+generatedOf priorSumsFor b ks (MkChecked i hist c den origin) =
   let root = schemaRoot (envOf (installationSchema c))
       idxHist = indexHistoryOf False hist in
   -- every refusal of a node den added (a lowering's, an emitter's) stands at its flow, as a check's does
-  fromOrigin origin (andThen (both (loweredOfWith idxHist i.installer i.advice ks c) (wakesOf (installationLogical c) den)) (\((pub, lw), wakes) =>
+  fromOrigin origin (andThen (both (loweredOfWithHistory idxHist priorSumsFor i.installer i.advice ks c) (wakesOf (installationLogical c) den)) (\((pub, lw), wakes) =>
   mapOutcome (\(ms, (admin, (docs, ()))) => (pub, MkEmitted root ms admin docs (pinsOf c)))
     (both (modulesOf i.input.emit.exports den wakes lw)
           (both (mapOutcome (\(n, own) => adminText root n own lw.extensions lw.migrationLocks) (both (positionOf b root) (fenceOf b))) (both (documentsOf root lw) (exportsComputed c lw))))))
@@ -650,13 +669,15 @@ data Through : Type -> Type where
 -- installation the bundle admits lowered by `f` (lowerEach). A refusal of one installation or one pass hides no other
 -- installation's: only an installation's own later passes (and its importers') read what a refused pass would have
 -- given, so only they are skipped. Every refusal is answered in the request's installation order.
-throughAll : (0 pg : Pg19Assumed) -> NonEmpty Installation -> (CheckedBundle -> BundleImports -> Checked -> Outcome (Publisher, a))
+throughAll : (0 pg : Pg19Assumed) -> NonEmpty Installation -> ((RootName -> QualName -> Lookup PriorSumLayout) -> CheckedBundle -> BundleImports -> Checked -> Outcome (Publisher, a))
           -> Either Ice (Through a)
 throughAll pg is f = do
   (checkRefusals, stage) <- checkedStage pg is
   MkSorted lowerRefusals lowered <- case stage of
     NoneBundled => Right (MkSorted [] [])
-    BundledOf ks b => lowerEach b (.installation) checkedRoot (publisherOnly . (.checked)) (f b) (neToList ks)
+    BundledOf ks b =>
+      let priorSumsFor = priorSumsForBundle (neToList ks) in
+      lowerEach b (.installation) checkedRoot (publisherOnly . (.checked)) (f priorSumsFor b) (neToList ks)
   case (inRequestOrder (neToList is) (checkRefusals ++ lowerRefusals), stage, lowered) of
     (l :: ls, _, _) => Right (RefusedThrough (MkNonEmpty l ls))
     ([], BundledOf _ b, (k, a) :: more) => Right (AllThrough b (MkNonEmpty (k.installation, a) (map (\(k', a') => (k'.installation, a')) more)))
@@ -726,18 +747,18 @@ lawImportViewsOf root contracts =
 -- The laws no FOREIGN KEY checks that a checked installation holds, each as its check (Lower.LawCheck), its tables
 -- spelled as the installation spells them under its codebook, any non-stored derived side expanded from its logical
 -- definition, and any imported relation read through its consumer law barrier view.
-lawsOf : RootName -> Codebook -> List ImportContract -> CheckedInstallation -> Outcome (List LawCheck)
-lawsOf root book contracts c =
+lawsOf : RootName -> Codebook -> (QualName -> Lookup PriorSumLayout) -> List ImportContract -> CheckedInstallation -> Outcome (List LawCheck)
+lawsOf root book priorSums contracts c =
   let ls = installationLogical c in
-  andThen (baseRender (schemaOf ls) (sqlNamesOf root book)) (\render => lawChecks ls render (lawImportViewsOf root contracts))
+  andThen (baseRender (schemaOf ls) (sqlNamesOfWith priorSums root book)) (\render => lawChecks ls render (lawImportViewsOf root contracts))
 
 -- An installation's part prepared, from its one check and its one lowering under the current bundle: its target is the
 -- objects its lowering installs (each write function under its own plan, carried to the bundle's evidence) and its
 -- publications' and imports' objects, the catalogue and lock plan the lowering gives, the contracts its logins serve,
 -- its description's digest and the project's plan-advice switch. A stale retirement declaration (`d /= committed`) or
 -- a retirement declared on a fresh installation is refused in O(1) before lowering or `checkAcross`.
-preparedOf : (contract : Bool) -> CheckedBundle -> BundleImports -> Checked -> Outcome (Publisher, Prepared)
-preparedOf contract b ks k@(MkChecked i prev c _ origin) =
+preparedOf : (contract : Bool) -> (RootName -> QualName -> Lookup PriorSumLayout) -> CheckedBundle -> BundleImports -> Checked -> Outcome (Publisher, Prepared)
+preparedOf contract priorSumsFor b ks k@(MkChecked i prev c _ origin) =
   case (prev, i.retires) of
     (Fresh, RetiresPredecessor d) => Refused (MkNonEmpty (MkRefusal (InDescription []) (RetireUnused d NoCommittedGeneration)) [])
     (Installed ch, RetiresPredecessor d) =>
@@ -750,11 +771,12 @@ preparedOf contract b ks k@(MkChecked i prev c _ origin) =
     lowerPrepared : Outcome (Publisher, Prepared)
     lowerPrepared =
       let root = schemaRoot (envOf (installationSchema c))
-          idxHist = indexHistoryOf contract prev in
+          idxHist = indexHistoryOf contract prev
+          priorSums = priorSumsFor root in
       -- every refusal of a node den added (a lowering's, a law check's) stands at its flow, as a check's and generate's do
-      fromOrigin origin (andThen (lowerWith idxHist i.installer i.advice c ks) (\lp =>
-      andThen (lawsOf root (installationCodebook c) (bundleContracts b) c) (\laws =>
-      andThen (publishedObjects root c (bundleMembers b) (loweredDerivedSources lp) (bundleContracts b) (bundleReferences b)) (\crossing =>
+      fromOrigin origin (andThen (lowerWithHistory idxHist priorSums i.installer i.advice c ks) (\lp =>
+      andThen (lawsOf root (installationCodebook c) priorSums (bundleContracts b) c) (\laws =>
+      andThen (publishedObjectsWith priorSumsFor root c (bundleMembers b) (loweredDerivedSources lp) (bundleContracts b) (bundleReferences b)) (\crossing =>
       andThen (heldBy (map (carryObject (toBundle (loweredRobust lp))) (loweredObjects lp) ++ crossing) [] []) (\_ =>
       case map (\l => MkMember (catalogName l.login.name) l.login.contractId) (loweredLogins lp) of
         [] => refuseNotYet [] MigrationWithoutLoginContract
@@ -964,6 +986,13 @@ heldOf pg contract currentBundle ps = case concatMap installed ps of
           needsDerived = hasDerivedPub c && not (sameDerivedOf b0 allSame p h sameDesc) in
       needsOwnKeys || needsDerived
 
+    committedPriorSums : RootName -> QualName -> Lookup PriorSumLayout
+    committedPriorSums =
+      let byRoot = mapFromList (map (\p => (p.root, sumHistoryOf p.checked.history)) ps) in
+      \r, q => case lookupMap r byRoot of
+        Found f => f q
+        Missing => Missing
+
     committedLaws : CheckedBundle -> Prepared -> Chain -> Bool -> CheckedInstallation -> Outcome (List LawCheck)
     committedLaws b0 p h sameDesc c =
       let s = chainCurrent h
@@ -972,7 +1001,7 @@ heldOf pg contract currentBundle ps = case concatMap installed ps of
            && snapshotCodebook s == installationCodebook p.checked.checked
            && mapToList (lawImportViewsOf r (bundleContracts b0)) == mapToList (lawImportViewsOf r (bundleContracts currentBundle))
         then Done p.laws
-        else lawsOf r (snapshotCodebook s) (bundleContracts b0) c
+        else lawsOf r (snapshotCodebook s) (snapshotPriorSums s) (bundleContracts b0) c
 
     plannedFast : CheckedBundle -> Bool -> (RootName -> List ObjKey) -> (Installation, (Prepared, Chain, Bool, CheckedInstallation))
                -> Outcome (RootName, (Committed, List LawCheck), (List RootName, List (DbObject Grizzle.Lower.Locks.bundleEvidence)))
@@ -984,7 +1013,7 @@ heldOf pg contract currentBundle ps = case concatMap installed ps of
           objsOut =
             if not (hasAnyCrossing b0 c r) then Done []
             else if allSame && sameBook then Done p.crossing
-            else publishedObjects r c (bundleMembers b0) (if hasDerivedPub c then p.derivedSources else []) (bundleContracts b0) (bundleReferences b0)
+            else publishedObjectsWith committedPriorSums r c (bundleMembers b0) (if hasDerivedPub c then p.derivedSources else []) (bundleContracts b0) (bundleReferences b0)
           named =
             if not retainsOwn then []
             else if contract && hasOpenWindow (snapshotWindow s) then actualCommittedFor h ++ map objKey p.ownObjects
@@ -1006,7 +1035,7 @@ heldOf pg contract currentBundle ps = case concatMap installed ps of
         else
           let s = chainCurrent h
               r = p.root in
-          case lowerWith (PreserveOrder (snapshotPriorIndexes s)) i.installer (snapshotAdviceMode s) c ks of
+          case lowerWithHistory (PreserveOrder (snapshotPriorIndexes s)) (snapshotPriorSums s) i.installer (snapshotAdviceMode s) c ks of
             Done lp =>
               andThen (committedLaws b0 p h sameDesc c) (\laws =>
               let actualCommitted =
@@ -1018,7 +1047,7 @@ heldOf pg contract currentBundle ps = case concatMap installed ps of
               mapOutcome (\objs => (publisherOf c lp, (r, (CommittedPlan
                                                              (actualCommitted ++ map objKey (loweredObjects lp) ++ map objKey objs) (readBy r) (chainRecorded h), laws),
                                                       (pubs, objs))))
-                (publishedObjects r c (bundleMembers b0) (loweredDerivedSources lp) (bundleContracts b0) (bundleReferences b0)))
+                (publishedObjectsWith committedPriorSums r c (bundleMembers b0) (loweredDerivedSources lp) (bundleContracts b0) (bundleReferences b0)))
             Refused _ => Refused (MkNonEmpty (MkRefusal (InSnapshot [AtKey "description"])
                            (SnapshotUnreadable "a description this compiler checks and lowers, to plan the generation still serving")) [])
             Internal ice => Internal ice
@@ -1200,7 +1229,7 @@ crossed pg x = case readSnapshot x.snapshot of
       andThen (checkInstallation pg (Installed (snapshotCodebook s)) (denNodesOf e.origin) (unspanned e.description (MkEmitMap []))) (\c =>
       let ls = installationLogical c in
       andThen (checkStamps (schemaOf ls)) (\stamps =>
-      andThen (baseRender (schemaOf ls) (sqlNamesOf (snapshotRoot s) (snapshotCodebook s))) (\render =>
+      andThen (baseRender (schemaOf ls) (sqlNamesOfWith (snapshotPriorSums s) (snapshotRoot s) (snapshotCodebook s))) (\render =>
       andThen (lawChecks ls render emptyMap) (\laws =>
       andThen (variantLayouts (schemaOf ls) (snapshotCodebook s) render) (\layouts =>
       Done (case seedsOf layouts (snapshotRoot s) (schemaOf ls) stamps of

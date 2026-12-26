@@ -225,7 +225,7 @@ schemaUsageFixture =
     ++ "\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
 
 fixtureSqlNames : RootName -> Codebook -> SqlNames
-fixtureSqlNames r book = MkSqlNames r named (enumCodeOf book) InStatement
+fixtureSqlNames r book = MkSqlNames r named (enumCodeOf book) (\_ => Missing) (\_, _ => Missing) InStatement
   where
     named : QualName -> QualIdent
     named q = case (identName q.schema.schemaText, userIdent q.name) of

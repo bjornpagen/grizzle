@@ -25,6 +25,13 @@
  *   4. After deleting the retired row, pre-applying tx 0 and the `no-transaction` concurrent index directly (leaving
  *      generation at 1) simulates an interrupted online migration; `grizzle migrate` resumes cleanly (re-running tx 0's
  *      `DROP CONSTRAINT` + validated `ADD CONSTRAINT`, skipping the valid index, committing generation 2).
+ * - `held-through-composite-refused`:
+ *   1. v1 installs `EnumCut.Embed(id, tag, mark: Mark)`, `Mark` a sum whose arm `stated` has the attribute `kind:
+ *      ItemKind`: `ItemKind` is an attribute of a composite type that a column of `Embed` holds. No row is stored.
+ *   2. PostgreSQL 19 itself refuses a validated `ALTER DOMAIN ... ADD CONSTRAINT` on `ItemKind` with 0A000 (`cannot
+ *      alter type ... because column ... uses it`), with no row to read.
+ *   3. v2 retires `person`: drafting refuses `GZ0090` (changing the installed domain) with `--contract` as without
+ *      it and writes no folder, so the narrowed CHECK is never added validated; the domain is as v1 installed it.
  *
  * Bound, stated before it was measured: the validated `ALTER DOMAIN ... ADD CONSTRAINT` takes SHARE on each table
  * holding the domain, held to its transaction's COMMIT (writers of the table wait, readers do not), and reads each of
@@ -128,6 +135,53 @@ export const app = g.principal(
 export const enumcut_app = g.loginRole("enumcut_app", EnumCut, [app], 4, 10_000)
 `
 
+/** The schema whose `Embed` holds `ItemKind` only through its sum `Mark` (the attribute `kind` of the arm `stated`). */
+const heldThroughCompositeSchemaText = (
+	hasPerson: boolean
+): string => `import * as g from "@bjornpagen/grizzle/schema"
+
+export const ItemKind = g.enumeration("ItemKind", ["term"${hasPerson ? ', "person"' : ""}, "rule"])
+export const MarkTag = g.unorderedEnumeration("MarkTag", ["none", "stated"])
+export const Mark = g.sum(
+	"Mark",
+	MarkTag,
+	{
+		none: {},
+		stated: { kind: ItemKind.one }
+	},
+	{
+		none: g.noCheck,
+		stated: g.noCheck
+	}
+)
+export const Embed = g.relation("Embed", { id: g.int8, tag: g.str.bytes(32), mark: Mark }, (e) => [e.id])
+
+export const EnumCut = g.schema("EnumCut", [Embed], [])
+
+export const allEmbeds = g
+	.query("allEmbeds", EnumCut)
+	.scans(Embed)
+	.rule((r) => {
+		const { e } = r.vars({ e: Embed })
+		return r.atom(Embed, { id: e.id, tag: e.tag }).project({ id: e.id, tag: e.tag })
+	})
+
+export const app = g.principal(
+	"app",
+	EnumCut,
+	[],
+	[allEmbeds],
+	[],
+	[],
+	[],
+	[g.policy(Embed, g.allTuples)],
+	[],
+	[]
+)
+
+export const enumcut_app = g.loginRole("enumcut_app", EnumCut, [app], 4, 10_000)
+`
+
 const clientScript = (checkoutRoot: string, dir: string, checkTagLookup: boolean): string => `
 import * as G from "${checkoutRoot}/packages/run/src/index.ts"
 import { Effect } from "effect"
@@ -189,7 +243,11 @@ const probeDropped: ReadonlyArray<string> = [
 	"DO $$ BEGIN PERFORM set_config('allow_system_table_mods', 'on', true); DROP SCHEMA pg_probe CASCADE; END $$"
 ]
 
-const scenarioKinds = ["populated-enumeration-loses-a-value", "multi-tx-narrow-resume"] as const
+const scenarioKinds = [
+	"populated-enumeration-loses-a-value",
+	"multi-tx-narrow-resume",
+	"held-through-composite-refused"
+] as const
 type ScenarioKind = (typeof scenarioKinds)[number]
 
 const scenarioBox = finite<ScenarioKind>((source) => source.draw(element(scenarioKinds)))
@@ -240,6 +298,66 @@ export const narrowsEnumerationOverPopulatedTableValidated = property.exhaust(sc
 						q(
 							`SELECT count(*) FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class tbl ON tbl.oid = i.indrelid JOIN pg_catalog.pg_namespace n ON n.oid = tbl.relnamespace WHERE n.nspname = '${root}' AND tbl.relname = 'Embed' AND NOT i.indisprimary AND i.indisvalid`
 						)
+
+					if (scenario === "held-through-composite-refused") {
+						yield* fs.writeFileString(
+							`${dir}/enum-cut.schema.ts`,
+							heldThroughCompositeSchemaText(true)
+						)
+						yield* ok(["migrate", "new", "grizzle.config.ts", "v1"])
+						yield* ok(["generate", "grizzle.config.ts"])
+						yield* ok(["migrate", "grizzle.config.ts", "--lock-wait", "5"])
+						const installed = yield* domainChecks()
+						assert.deepEqual(installed, ["0,1,2|true"], "v1's domain admits codes 0, 1 and 2")
+						assert.deepEqual(
+							yield* q(
+								`SELECT (count(*) > 0)::text FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid = a.attrelid WHERE c.relkind = 'c' AND a.atttypid = '"${root}"."ItemKind"'::pg_catalog.regtype`
+							),
+							["true"],
+							"the enumeration's domain is an attribute of a composite type"
+						)
+						assert.deepEqual(
+							yield* q(
+								`DO $$ BEGIN ALTER DOMAIN "${root}"."ItemKind" ADD CONSTRAINT "ItemKind_narrowed" CHECK (VALUE = ANY (ARRAY[0, 2]::int2[])); RAISE EXCEPTION 'PostgreSQL validated a CHECK of a domain a composite column holds'; EXCEPTION WHEN feature_not_supported THEN NULL; END $$`
+							),
+							[],
+							"PostgreSQL refuses the validated ADD CONSTRAINT with 0A000 while a column holds the composite, with no row stored"
+						)
+						yield* fs.writeFileString(
+							`${dir}/enum-cut.schema.ts`,
+							heldThroughCompositeSchemaText(false)
+						)
+						for (const flags of [[], ["--contract"]]) {
+							const drafted = yield* runRaw([
+								"migrate",
+								"new",
+								"grizzle.config.ts",
+								"v2_cut_person",
+								...flags
+							])
+							assert.ok(
+								drafted.status === 1 &&
+									Arr.some(
+										drafted.lines,
+										(line) =>
+											Str.includes("GZ0090")(line) &&
+											Str.includes(`changing the installed domain \`${root}\`.\`ItemKind\``)(line)
+									),
+								`an enumeration held through a composite losing a value refuses GZ0090, naming the domain (${Arr.join(flags, " ")}): ${Arr.join(drafted.lines, "\n")}`
+							)
+							assert.deepEqual(
+								Arr.filter(
+									yield* fs.readDirectory(`${dir}/migrations/${root}`),
+									Str.startsWith("2_")
+								),
+								[],
+								"the refused narrowing wrote no folder"
+							)
+						}
+						assert.deepEqual(yield* domainChecks(), installed, "the domain is as v1 installed it")
+						assert.deepEqual(yield* generations(), ["1"], "one generation is installed")
+						return
+					}
 
 					const isMultiTx = scenario === "multi-tx-narrow-resume"
 
@@ -437,9 +555,9 @@ export const narrowsEnumerationOverPopulatedTableValidated = property.exhaust(sc
 			),
 	oracle: {
 		kind: "specification",
-		name: "PG19 validated ALTER DOMAIN ADD CONSTRAINT narrowing an enumeration over a populated table under --contract, including multi-tx resume"
+		name: "PG19 validated ALTER DOMAIN ADD CONSTRAINT narrowing an enumeration over a populated table under --contract, including multi-tx resume; held through a composite, PG19 refuses the validated ADD (0A000) and the draft refuses GZ0090"
 	},
-	box: "(scenario: populated-enumeration-loses-a-value | multi-tx-narrow-resume)",
+	box: "(scenario: populated-enumeration-loses-a-value | multi-tx-narrow-resume | held-through-composite-refused)",
 	kept: [],
 	kills: []
 })

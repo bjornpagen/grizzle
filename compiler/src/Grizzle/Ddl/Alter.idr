@@ -171,6 +171,11 @@ data DdlChange : (0 ev : Evidence) -> Type where
   RevokeExecute            : FunctionObj -> (role : SqlIdent) -> DdlChange ev
   AlterPolicy              : RlsPolicyObj -> DdlChange ev
   AlterDomainAddNotValid     : (domain : QualIdent) -> NamedCheck -> DdlChange ev
+  ||| Adds a strictly-widening CHECK (`oldCodes ⊆ newCodes`) NOT VALID on a domain embedded inside a composite type
+  ||| held by a live table, where PostgreSQL 19 (`typecmds.c get_rels_with_domain`) refuses `VALIDATE CONSTRAINT` with
+  ||| `0A000`. PostgreSQL enforces the CHECK on all new writes and casts immediately, and every existing row already
+  ||| satisfied the stricter subset CHECK.
+  AlterDomainAddWidenedInComposite : (domain : QualIdent) -> NamedCheck -> DdlChange ev
   AlterDomainValidate        : (domain : QualIdent) -> (name : SqlIdent) -> DdlChange ev
   ||| Validates a strictly-widening enumeration domain constraint (`oldCodes ⊆ newCodes`) without an empty-table guard:
   ||| every existing row already satisfied the prior subset CHECK, so validation cannot fail on live data.
@@ -321,6 +326,7 @@ printChange (RevokeExecute f r)         =
 printChange (AlterPolicy (MkRlsPolicyObj n t _ _ _ r cl)) =
   one (kws [KAlter, KPolicy] <~> ident n <~> kw KOn <~> qual t <~> kw KTo <~> ident (roleIdent r) <~> clauses cl)
 printChange (AlterDomainAddNotValid d c)     = one (notValid (kws [KAlter, KDomain] <~> qual d <~> kw KAdd <~> domainCheck c))
+printChange (AlterDomainAddWidenedInComposite d c) = one (notValid (kws [KAlter, KDomain] <~> qual d <~> kw KAdd <~> domainCheck c))
 printChange (AlterDomainValidate d n)        = one (kws [KAlter, KDomain] <~> qual d <~> kws [KValidate, KConstraint] <~> ident n)
 printChange (AlterDomainValidateWidened d n) = one (kws [KAlter, KDomain] <~> qual d <~> kws [KValidate, KConstraint] <~> ident n)
 printChange (AlterDomainValidateEmpty d n hs) =

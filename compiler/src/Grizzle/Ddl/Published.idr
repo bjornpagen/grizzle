@@ -69,8 +69,8 @@ projecting g source columns =
     [] NoLimit NoOffset
 
 -- An installation's SqlNames for spelling declared types and reading enumeration codes in barrier view conversions.
-sqlNamesFor : RootName -> Codebook -> SqlNames
-sqlNamesFor r cb = MkSqlNames r named (enumCodeOf cb) InStatement
+sqlNamesFor : (QualName -> Lookup PriorSumLayout) -> RootName -> Codebook -> SqlNames
+sqlNamesFor priorSums r cb = MkSqlNames r named (enumCodeOf cb) priorSums (\_, _ => Missing) InStatement
   where
     named : QualName -> QualIdent
     named q = case (identName q.schema.schemaText, identName q.name.userNameText) of
@@ -180,7 +180,7 @@ convertSum pubS pubCb pubCells conS conCb conCells conNs (S fuel) pubSlot conSlo
     convertField _ _ val = Done (val, [])
 
     buildSlot : SumCell (rosterOf (envOf conS)) -> ArmCell (rosterOf (envOf pubS)) -> ArmCell (rosterOf (envOf conS))
-             -> ArmSlot (rosterOf (envOf conS)) -> Outcome (SqlExpr 0 NotNull, List SqlIdent)
+             -> CellSlot -> Outcome (SqlExpr 0 NotNull, List SqlIdent)
     buildSlot conCell pubArm conArm sl = case conArm of
       Fieldless _ => Done (EArray (TyNamed sl.composite) [], [sl.composite.schema])
       Slotted _ ownCon =>
@@ -218,7 +218,7 @@ convertSum pubS pubCb pubCells conS conCb conCells conNs (S fuel) pubSlot conSlo
             let rowExpr = ECast (ERow (tagExpr ::: map fst slotPairs)) (TyNamed conCell.domain)
                 schemas = conCell.domain.schema :: conCell.tagDomain.schema :: concatMap snd slotPairs in
             (pubCode, rowExpr, schemas))
-            (traverseO (buildSlot conCell pubArm conArm) (slots conCell))
+            (traverseO (buildSlot conCell pubArm conArm) conCell.cellSlots)
 
 -- Whether a scalar type may need cross-installation conversion in a ConsumerBarrierView (a sum's composite OID,
 -- or an enumeration whose publisher/consumer codebooks may diverge).
@@ -231,10 +231,10 @@ needsBoundaryCheck _ = False
 -- columns (and code-aligned bare enums) project directly as bare column references for full B-tree index pushdown;
 -- `TySum` columns (and codebook-diverging `TyEnum` columns) are converted into the consumer's exact domain and
 -- codebook.
-projectBarrier : RootName -> CheckedInstallation -> List (RootName, CheckedInstallation)
+projectBarrier : (RootName -> QualName -> Lookup PriorSumLayout) -> RootName -> CheckedInstallation -> List (RootName, CheckedInstallation)
               -> ImportContract -> SqlIdent -> QualIdent -> NonEmpty IdentName
               -> Outcome (SelectStmt 0, List SqlIdent)
-projectBarrier consumerRoot consumerInst publishers k alias source columns =
+projectBarrier priorSumsFor consumerRoot consumerInst publishers k alias source columns =
   let conS = installationSchema consumerInst
       conCb = installationCodebook consumerInst in
   case relationNamed conS (contractRelation k) of
@@ -251,8 +251,8 @@ projectBarrier consumerRoot consumerInst publishers k alias source columns =
           Found (_, pubInst) =>
             let pubS = installationSchema pubInst
                 pubCb = installationCodebook pubInst
-                pubNs = sqlNamesFor (contractPublisher k) pubCb
-                conNs = sqlNamesFor consumerRoot conCb in
+                pubNs = sqlNamesFor (priorSumsFor (contractPublisher k)) (contractPublisher k) pubCb
+                conNs = sqlNamesFor (priorSumsFor consumerRoot) consumerRoot conCb in
             case findFirst (\p => declName (envOf pubS) p == contractPublication k) (declarations (envOf pubS) KPublication) of
               Missing => Internal (MkIce InDdlPublished (Missed (LookupDecl (MkDeclPath DeclPublication (contractPublication k)))))
               Found pubDecl =>
@@ -385,8 +385,8 @@ sourceOf root s derived p =
 -- named by its read edge (Check.Published.readViewName: never the import's local name), each read by that principal's
 -- read role alone. Each view's body reads the source view aliased by the barrier view's own name, so the subplan
 -- PostgreSQL plans the publisher's relation in is named by it (Plan.Project advises that scan as g__0 there).
-bindingsOf : RootName -> CheckedInstallation -> List (RootName, CheckedInstallation) -> ImportContract -> Outcome (List (DbObject ev))
-bindingsOf consumerRoot consumerInst publishers k =
+bindingsOf : (RootName -> QualName -> Lookup PriorSumLayout) -> RootName -> CheckedInstallation -> List (RootName, CheckedInstallation) -> ImportContract -> Outcome (List (DbObject ev))
+bindingsOf priorSumsFor consumerRoot consumerInst publishers k =
   let views = barrierViews k in
   andThen (traverseO (admitted . AttributeOf (contractRelation k)) (contractHeading k)) (\cols =>
   case cols of
@@ -410,7 +410,7 @@ bindingsOf consumerRoot consumerInst publishers k =
         (typeSchemas,
          DbView (MkViewObj (barrierViewName v) ConsumerBarrierView (ImporterOwns owner reach) stmt)
          :: granted (reading (barrierViewName v) columns (principalRole (principalRead (contractConsumer k) u)))))
-        (projectBarrier consumerRoot consumerInst publishers k (barrierViewName v).name source columns)
+        (projectBarrier priorSumsFor consumerRoot consumerInst publishers k (barrierViewName v).name source columns)
 
     lawView : NonEmpty IdentName -> QualIdent -> RoleRef ImportRole -> List (GrantObj ImportRole)
            -> Outcome (List SqlIdent, List (DbObject ev))
@@ -420,7 +420,7 @@ bindingsOf consumerRoot consumerInst publishers k =
         mapOutcome (\(stmt, typeSchemas) =>
           let reach = offer ++ map (\sc => GrantUsage sc owner) typeSchemas in
           (typeSchemas, [DbView (MkViewObj lv ConsumerBarrierView (ImporterOwns owner reach) stmt)]))
-          (projectBarrier consumerRoot consumerInst publishers k lv.name source columns)
+          (projectBarrier priorSumsFor consumerRoot consumerInst publishers k lv.name source columns)
 
 -- One inclusion into an import's key as its foreign key: on the child's table, named by its constraint as a native
 -- inclusion's is (ConstraintName.foreignKeyIdent), onto the publisher's relation's primary key, NO ACTION, so
@@ -444,14 +444,14 @@ referenceOf b =
 ||| of each inclusion of its own into an import's key (`references`, the bundle's; this installation's those it
 ||| consumes). Each USAGE grant once. An installation that neither publishes nor imports has none.
 export
-publishedObjects : RootName -> CheckedInstallation -> List (RootName, CheckedInstallation) -> List DerivedSource
-                -> List ImportContract -> List BundleReference -> Outcome (List (DbObject ev))
-publishedObjects root inst publishers derived contracts references =
+publishedObjectsWith : (RootName -> QualName -> Lookup PriorSumLayout) -> RootName -> CheckedInstallation -> List (RootName, CheckedInstallation) -> List DerivedSource
+                    -> List ImportContract -> List BundleReference -> Outcome (List (DbObject ev))
+publishedObjectsWith priorSumsFor root inst publishers derived contracts references =
   let s = installationSchema inst
       mine = filter (\k => contractConsumer k == root) contracts in
   andThen (traverseO (sourceOf root s derived) (declarations (envOf s) KPublication)) (\sources =>
   andThen (traverseO referenceOf (filter (\b => referenceConsumer b == root) references)) (\keys =>
-  andThen (traverseO (bindingsOf root inst publishers) mine) (\bound =>
+  andThen (traverseO (bindingsOf priorSumsFor root inst publishers) mine) (\bound =>
   let publisher = case sources of
         [] => []
         _ :: _ => [DbRole (publisherRoleObj root), DbSchema (spell (PublishedSchema root))] ++ concat sources
@@ -459,3 +459,8 @@ publishedObjects root inst publishers derived contracts references =
         [] => []
         _ :: _ => [DbRole (importRoleObj root), DbSchema (spell (ImportsSchema root))] ++ concat bound
   in Done (onceEach (publisher ++ importer ++ keys)))))
+
+export
+publishedObjects : RootName -> CheckedInstallation -> List (RootName, CheckedInstallation) -> List DerivedSource
+                -> List ImportContract -> List BundleReference -> Outcome (List (DbObject ev))
+publishedObjects = publishedObjectsWith (\_, _ => Missing)

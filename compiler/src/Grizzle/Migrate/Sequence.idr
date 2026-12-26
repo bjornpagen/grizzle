@@ -448,6 +448,7 @@ effectOf (ReplaceGrant {k} g)                  = redeps (describeObject {ev} (Db
 effectOf (RevokeExecute f _)                   = Requires [fnKey (fnName f)]
 effectOf (AlterPolicy p)                       = redeps (describeObject {ev} (DbRlsPolicy p))
 effectOf (AlterDomainAddNotValid d _)          = Requires [typeRelKey d]
+effectOf (AlterDomainAddWidenedInComposite d _) = Requires [typeRelKey d]
 effectOf (AlterDomainValidate d _)             = Requires [typeRelKey d]
 effectOf (AlterDomainValidateWidened d _)      = Requires [typeRelKey d]
 effectOf (AlterDomainValidateEmpty d _ hs)     = Requires (typeRelKey d :: map typeRelKey hs)

@@ -148,6 +148,7 @@ opKindOf (ReplaceGrant g)               = grantKind g
 opKindOf (RevokeExecute _ _)            = RevokeOnFunction
 opKindOf (AlterPolicy _)                = AlterPolicy
 opKindOf (AlterDomainAddNotValid _ _)     = AddDomainCheck NotValid
+opKindOf (AlterDomainAddWidenedInComposite _ _) = AddDomainCheck NotValid
 opKindOf (AlterDomainValidate _ _)        = ValidateDomainCheck
 opKindOf (AlterDomainValidateWidened _ _) = ValidateDomainCheck
 opKindOf (AlterDomainValidateEmpty _ _ _) = ValidateDomainCheck
@@ -284,6 +285,7 @@ subjectsOf (RevokeExecute _ _)          = []
 subjectsOf (AlterPolicy p@(MkRlsPolicyObj _ t _ _ _ _ _)) =
   (Target, typeRelKey t) :: map (\k => (Source, k)) (reads (typeRelKey t) (DbRlsPolicy {ev} p))
 subjectsOf (AlterDomainAddNotValid _ _)     = []
+subjectsOf (AlterDomainAddWidenedInComposite _ _) = []
 subjectsOf (AlterDomainValidate _ _)        = []
 subjectsOf (AlterDomainValidateWidened _ _) = []
 subjectsOf (AlterDomainValidateEmpty _ _ _) = []
@@ -357,16 +359,21 @@ afterCreated _                        created = created
 
 ||| What the gate knows about which standing tables hold columns of each domain: `UnknownHolders` (standalone lock
 ||| checks without snapshot catalogs: fail closed with `DomainHoldersUnknown`), or `KnownHolders` derived from the
-||| snapshots' tables and composites (`domainSet` holds every known domain key; `compositeDomains` maps each composite
-||| type to the domains its fields transitively hold; `tableDomains` maps each live table to its domains; and
-||| `domainToTables` is the inverted index from each domain to the live tables holding it, updated in O(d log V)).
+||| snapshots' tables, domains and composites (`domainSet` holds every known domain key; `compositeDomains` maps each
+||| composite type and domain to the domains its deps transitively hold; `compEmbeddedDomains` maps each composite type
+||| and domain to the domains transitively nested inside at least one composite type; `tableDomains` and
+||| `tableCompDomains` map each live table to its held and composite-embedded domains; and `domainToTables` /
+||| `compDomToTables` are their inverted indexes, updated in O(d log V)).
 public export
 data DomainHolders : Type where
   UnknownHolders : DomainHolders
   KnownHolders   : (domainSet : TotalMap ObjKey ())
                 -> (compositeDomains : TotalMap ObjKey (List ObjKey))
+                -> (compEmbeddedDomains : TotalMap ObjKey (List ObjKey))
                 -> (tableDomains : TotalMap ObjKey (List ObjKey))
+                -> (tableCompDomains : TotalMap ObjKey (List ObjKey))
                 -> (domainToTables : TotalMap ObjKey (TotalMap ObjKey ()))
+                -> (compDomToTables : TotalMap ObjKey (TotalMap ObjKey ()))
                 -> DomainHolders
 
 public export
@@ -382,10 +389,13 @@ domainsOfDeps domSet compDoms deps =
 public export
 compositeDomainsOf : TotalMap ObjKey () -> List StoredObject -> TotalMap ObjKey (List ObjKey)
 compositeDomainsOf domSet objs =
-  let compMap = mapFromList (concatMap (\o => case o.kind of { KComposite => [(o.key, o.deps)]; _ => [] }) objs)
-      comps = mapToList compMap
-      init = mapFromList (map (\(k, ds) => (k, filter (\d => memberMap d domSet) ds)) comps) in
-  go (length comps) comps init
+  let typeMap = mapFromList (concatMap (\o => case o.kind of
+                  KComposite => [(o.key, o.deps)]
+                  KDomain    => [(o.key, o.deps)]
+                  _ => []) objs)
+      types = mapToList typeMap
+      init = mapFromList (map (\(k, ds) => (k, filter (\d => memberMap d domSet) ds)) types) in
+  go (length types) types init
   where
     stepOne : List (ObjKey, List ObjKey) -> TotalMap ObjKey (List ObjKey) -> (Bool, TotalMap ObjKey (List ObjKey))
     stepOne cs cur =
@@ -399,6 +409,38 @@ compositeDomainsOf domSet objs =
     go (S k) cs cur =
       let (changed, next) = stepOne cs cur in
       if not changed then cur else go k cs next
+
+-- Domains transitively reachable THROUGH at least one KComposite from each type (KComposite or KDomain).
+-- For a KComposite, every domain inside its fields is composite-embedded; for a KDomain, only domains embedded
+-- inside a composite its definition depends on are composite-embedded (the domain itself is not).
+compEmbeddedOf : TotalMap ObjKey () -> TotalMap ObjKey (List ObjKey) -> List StoredObject -> TotalMap ObjKey (List ObjKey)
+compEmbeddedOf domSet typeDoms objs =
+  let compMap = mapFromList (concatMap (\o => case o.kind of { KComposite => [(o.key, o.deps)]; _ => [] }) objs)
+      domMap  = mapFromList (concatMap (\o => case o.kind of { KDomain => [(o.key, o.deps)]; _ => [] }) objs)
+      comps   = mapToList compMap
+      doms    = mapToList domMap
+      init    = foldl (\m, (ck, deps) => insertMap ck (domainsOfDeps domSet typeDoms deps) m)
+                      (the (TotalMap ObjKey (List ObjKey)) emptyMap) comps
+      allEntries = map (\(k, ds) => (True, k, ds)) comps ++ map (\(k, ds) => (False, k, ds)) doms in
+  go (length allEntries) allEntries init
+  where
+    lookupEmbedded : TotalMap ObjKey (List ObjKey) -> List ObjKey -> List ObjKey
+    lookupEmbedded cur deps =
+      dedupKeys (concatMap (\d => case lookupMap d cur of { Found ds => ds; Missing => [] }) deps)
+
+    stepOne : List (Bool, ObjKey, List ObjKey) -> TotalMap ObjKey (List ObjKey) -> (Bool, TotalMap ObjKey (List ObjKey))
+    stepOne es cur =
+      foldl (\(changed, m), (isComp, k, deps) =>
+        let prev = case lookupMap k cur of { Found ds => ds; Missing => [] }
+            base = if isComp then domainsOfDeps domSet typeDoms deps else []
+            next = dedupKeys (base ++ lookupEmbedded cur deps) in
+        (changed || length next /= length prev, insertMap k next m)) (False, cur) es
+
+    go : Nat -> List (Bool, ObjKey, List ObjKey) -> TotalMap ObjKey (List ObjKey) -> TotalMap ObjKey (List ObjKey)
+    go Z _ cur = cur
+    go (S k) es cur =
+      let (changed, next) = stepOne es cur in
+      if not changed then cur else go k es next
 
 addTableD2t : ObjKey -> List ObjKey -> TotalMap ObjKey (TotalMap ObjKey ()) -> TotalMap ObjKey (TotalMap ObjKey ())
 addTableD2t tk ds d2t =
@@ -414,52 +456,81 @@ removeTableD2t tk ds d2t =
       if mapSize s' == 0 then deleteMap d m else insertMap d s' m
     Missing => m) d2t ds
 
+embeddedDomainsOfDeps : TotalMap ObjKey (List ObjKey) -> List ObjKey -> List ObjKey
+embeddedDomainsOfDeps compEmb deps =
+  dedupKeys (concatMap (\d => case lookupMap d compEmb of { Found ds => ds; Missing => [] }) deps)
+
 ||| Initial domain-holder map from the previous snapshot's tables and both snapshots' composites and domains.
 public export
 domainHoldersOf : (old, new : List StoredObject) -> DomainHolders
 domainHoldersOf old new =
-  let domSet = mapFromList (concatMap (\o => case o.kind of { KDomain => [(o.key, ())]; _ => [] }) (old ++ new))
-      compDoms = compositeDomainsOf domSet (old ++ new)
-      init = foldl (\(td, d2t), o => case o.kind of
+  let allObjs = old ++ new
+      domSet = mapFromList (concatMap (\o => case o.kind of { KDomain => [(o.key, ())]; _ => [] }) allObjs)
+      compDoms = compositeDomainsOf domSet allObjs
+      compEmb = compEmbeddedOf domSet compDoms allObjs
+      init = foldl (\(td, tcd, d2t, cd2t), o => case o.kind of
         KTable =>
-          let ds = domainsOfDeps domSet compDoms o.deps in
-          (insertMap o.key ds td, addTableD2t o.key ds d2t)
-        _ => (td, d2t)) (the (TotalMap ObjKey (List ObjKey)) emptyMap, the (TotalMap ObjKey (TotalMap ObjKey ())) emptyMap) old in
-  KnownHolders domSet compDoms (fst init) (snd init)
+          let ds = domainsOfDeps domSet compDoms o.deps
+              cds = embeddedDomainsOfDeps compEmb o.deps in
+          (insertMap o.key ds td, insertMap o.key cds tcd, addTableD2t o.key ds d2t, addTableD2t o.key cds cd2t)
+        _ => (td, tcd, d2t, cd2t))
+        (the (TotalMap ObjKey (List ObjKey)) emptyMap,
+         the (TotalMap ObjKey (List ObjKey)) emptyMap,
+         the (TotalMap ObjKey (TotalMap ObjKey ())) emptyMap,
+         the (TotalMap ObjKey (TotalMap ObjKey ())) emptyMap) old
+      (td, tcd, d2t, cd2t) = init in
+  KnownHolders domSet compDoms compEmb td tcd d2t cd2t
 
 public export
 tablesHoldingDomain : ObjKey -> DomainHolders -> List ObjKey
 tablesHoldingDomain _ UnknownHolders = []
-tablesHoldingDomain d (KnownHolders _ _ _ d2t) = case lookupMap d d2t of
+tablesHoldingDomain d (KnownHolders _ _ _ _ _ d2t _) = case lookupMap d d2t of
   Found ts => map fst (mapToList ts)
   Missing => []
 
+||| True iff domain `d` is embedded inside a composite type held by at least one live table in `dh` (in which case
+||| PostgreSQL 19 `typecmds.c get_rels_with_domain` refuses `ALTER DOMAIN d VALIDATE CONSTRAINT` with `0A000`).
+public export
+domainInCompositeTable : ObjKey -> DomainHolders -> Bool
+domainInCompositeTable _ UnknownHolders = False
+domainInCompositeTable d (KnownHolders _ _ _ _ _ _ cd2t) = case lookupMap d cd2t of
+  Found ts => mapSize ts > 0
+  Missing => False
+
 addDomainToHolders : ObjKey -> DomainHolders -> DomainHolders
 addDomainToHolders _ UnknownHolders = UnknownHolders
-addDomainToHolders dk (KnownHolders domSet compDoms td d2t) =
-  KnownHolders (insertMap dk () domSet) compDoms td d2t
+addDomainToHolders dk (KnownHolders domSet compDoms compEmb td tcd d2t cd2t) =
+  KnownHolders (insertMap dk () domSet) compDoms compEmb td tcd d2t cd2t
 
 updateTableDomains : ObjKey -> List ObjKey -> DomainHolders -> DomainHolders
 updateTableDomains _ _ UnknownHolders = UnknownHolders
-updateTableDomains tk deps (KnownHolders domSet compDoms td d2t) =
+updateTableDomains tk deps (KnownHolders domSet compDoms compEmb td tcd d2t cd2t) =
   let oldDs = case lookupMap tk td of { Found ds => ds; Missing => [] }
+      oldCds = case lookupMap tk tcd of { Found ds => ds; Missing => [] }
       d2t0 = removeTableD2t tk oldDs d2t
-      newDs = domainsOfDeps domSet compDoms deps in
-  KnownHolders domSet compDoms (insertMap tk newDs td) (addTableD2t tk newDs d2t0)
+      cd2t0 = removeTableD2t tk oldCds cd2t
+      newDs = domainsOfDeps domSet compDoms deps
+      newCds = embeddedDomainsOfDeps compEmb deps in
+  KnownHolders domSet compDoms compEmb (insertMap tk newDs td) (insertMap tk newCds tcd)
+               (addTableD2t tk newDs d2t0) (addTableD2t tk newCds cd2t0)
 
 dropTableDomains : ObjKey -> DomainHolders -> DomainHolders
 dropTableDomains _ UnknownHolders = UnknownHolders
-dropTableDomains tk (KnownHolders domSet compDoms td d2t) =
-  case lookupMap tk td of
-    Found oldDs => KnownHolders domSet compDoms (deleteMap tk td) (removeTableD2t tk oldDs d2t)
-    Missing => KnownHolders domSet compDoms td d2t
+dropTableDomains tk (KnownHolders domSet compDoms compEmb td tcd d2t cd2t) =
+  let d2t' = case lookupMap tk td of { Found oldDs => removeTableD2t tk oldDs d2t; Missing => d2t }
+      cd2t' = case lookupMap tk tcd of { Found oldCds => removeTableD2t tk oldCds cd2t; Missing => cd2t } in
+  KnownHolders domSet compDoms compEmb (deleteMap tk td) (deleteMap tk tcd) d2t' cd2t'
 
 relocateTableDomains : ObjKey -> ObjKey -> DomainHolders -> DomainHolders
 relocateTableDomains _ _ UnknownHolders = UnknownHolders
-relocateTableDomains old new (KnownHolders domSet compDoms td d2t) =
-  case lookupMap old td of
-    Found ds => KnownHolders domSet compDoms (insertMap new ds (deleteMap old td)) (addTableD2t new ds (removeTableD2t old ds d2t))
-    Missing => KnownHolders domSet compDoms td d2t
+relocateTableDomains old new (KnownHolders domSet compDoms compEmb td tcd d2t cd2t) =
+  let (td', d2t') = case lookupMap old td of
+        Found ds => (insertMap new ds (deleteMap old td), addTableD2t new ds (removeTableD2t old ds d2t))
+        Missing => (td, d2t)
+      (tcd', cd2t') = case lookupMap old tcd of
+        Found cds => (insertMap new cds (deleteMap old tcd), addTableD2t new cds (removeTableD2t old cds cd2t))
+        Missing => (tcd, cd2t) in
+  KnownHolders domSet compDoms compEmb td' tcd' d2t' cd2t'
 
 ||| What the plan has done before a change, and what the installation held before the plan: the live foreign keys (the
 ||| previous snapshot's, then the plan's adds and drops), the NOT NULLs it
@@ -743,7 +814,7 @@ effectVerdict dh scanAccepted guardedEmpty created k ts e =
   case eff'.subject of
     TablesUsingDomain => case dh of
       UnknownHolders => MkVerdict [DomainHoldersUnknown k] quiet
-      KnownHolders _ _ _ _ =>
+      KnownHolders _ _ _ _ _ _ _ =>
         foldr (\st, v =>
           let effOn = case st of
                 ExistingTable t =>
@@ -915,6 +986,7 @@ changeTxMode (ReplaceGrant g) = ChangeInTx (grantInTransaction g)
 changeTxMode (RevokeExecute _ _) = ChangeInTx Refl
 changeTxMode (AlterPolicy _) = ChangeInTx Refl
 changeTxMode (AlterDomainAddNotValid _ _) = ChangeInTx Refl
+changeTxMode (AlterDomainAddWidenedInComposite _ _) = ChangeInTx Refl
 changeTxMode (AlterDomainValidate _ _) = ChangeInTx Refl
 changeTxMode (AlterDomainValidateWidened _ _) = ChangeInTx Refl
 changeTxMode (AlterDomainValidateEmpty _ _ _) = ChangeInTx Refl
@@ -1055,11 +1127,17 @@ validatedKind : Pending -> DdlOpKind
 validatedKind (PendingOnTable a) = validateKind a
 validatedKind (PendingOnDomain _ _) = ValidateDomainCheck
 
--- What a change adds NOT VALID, and what it validates.
+-- What a change adds NOT VALID that the plan owes a validation, and what it validates. A widened CHECK added to a
+-- domain inside a composite a table holds (`AlterDomainAddWidenedInComposite`) is added NOT VALID and owes none:
+-- PostgreSQL validates no CHECK of such a domain (`typecmds.c get_rels_with_domain`, 0A000), and the drafter adds it
+-- only where it admits every value the CHECK it replaces admitted (`Migrate.Draft.isStrictlyWideningDomainCheck`),
+-- so every stored value meets it and every write and cast is checked against it from the ADD's commit. pg_constraint
+-- holds it NOT VALID for good.
 public export
 addsPending : DdlChange ev -> List Pending
 addsPending (AddNotValid a) = [PendingOnTable a]
 addsPending (AlterDomainAddNotValid d c) = [PendingOnDomain d c.name]
+addsPending (AlterDomainAddWidenedInComposite _ _) = []
 addsPending _ = []
 
 public export
@@ -1072,7 +1150,9 @@ validates _ = []
 
 ||| The constraints a plan adds NOT VALID validate in a later transaction of the same plan, and every one is validated
 ||| by its end, so new writes are enforced from the ADD's commit, the rows before are verified at the VALIDATE's, and
-||| no plan leaves an installation holding a constraint a later plan would read as valid.
+||| no plan leaves an installation holding a constraint a later plan would read as valid. The one constraint a plan
+||| leaves NOT VALID owes no validation (`addsPending`): a widened CHECK of a domain inside a composite a table holds,
+||| which a later plan reads as holding of every stored value, as it does (each met the narrower CHECK it replaced).
 public export
 validationWalk : (pending : List Pending) -> List (Transaction ev) -> List Unsafety
 validationWalk pending [] = map (LeftNotValid . leftKind) pending

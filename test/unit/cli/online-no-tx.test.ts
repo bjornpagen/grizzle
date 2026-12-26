@@ -1220,6 +1220,29 @@ export const onlineFolderResumabilityVerifierEnforcesClosedPreFinalSet = propert
 					assert.deepEqual(parsePreFinalDdl('ALTER ROLE "l__App__a" RENAME TO "l__App__b";'), {
 						kind: "other"
 					})
+					const revokeOnTblSql =
+						'REVOKE SELECT ("id") ON TABLE "Facts"."LegacyNote" FROM "r__App__oldReader";'
+					const actingRevokeViewSql = Arr.join(
+						[
+							'GRANT "r__App__reader_owner" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;',
+							'REVOKE SELECT ("id") ON TABLE "__grizzle__App__read"."SpecView" FROM "r__App__oldReader";',
+							'REVOKE "r__App__reader_owner" FROM CURRENT_USER;'
+						],
+						"\n"
+					)
+					assert.deepEqual(parsePreFinalDdl(revokeOnTblSql), {
+						kind: "revokeOnTable",
+						tableSchema: "Facts",
+						tableName: "LegacyNote"
+					})
+					assert.deepEqual(parsePreFinalDdl(actingRevokeViewSql), {
+						kind: "actingForBlock",
+						check: {
+							kind: "revokeOnTable",
+							tableSchema: "__grizzle__App__read",
+							tableName: "SpecView"
+						}
+					})
 					yield* verifyOnlineFolderResumable("migrations/App/12_resumable_ddl", [
 						{ file: "001.sql", text: alterPolSql },
 						{ file: "002.sql", text: refillSql },
@@ -1227,7 +1250,9 @@ export const onlineFolderResumabilityVerifierEnforcesClosedPreFinalSet = propert
 						{ file: "004.sql", text: actingCreateViewSql },
 						{ file: "005.sql", text: notNullNotValidSql },
 						{ file: "006.sql", text: alterRoleSql },
-						{ file: "007.sql", text: `${newTransactionHeader}SELECT 1;` }
+						{ file: "007.sql", text: revokeOnTblSql },
+						{ file: "008.sql", text: actingRevokeViewSql },
+						{ file: "009.sql", text: `${newTransactionHeader}SELECT 1;` }
 					])
 					return
 				}

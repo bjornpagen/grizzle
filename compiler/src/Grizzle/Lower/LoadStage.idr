@@ -166,30 +166,34 @@ conjAll x xs = foldl (EBinOp OpAnd) x xs
 -- A staged sum: its tag column, then for each arm with fields one array column per field (`c__<n>` from `next`), the
 -- rebuilt cell, and its checks over the staged base columns: its tags domain's checks over the tag, then its own
 -- `arms` check over the rebuilt composite (never cast into the sum's domain), guarded by the tag's (a CASE: a bad code
--- never reaches the tag's cast).
+-- never reaches the tag's cast). A slot arms share is rebuilt from the tagged arm's arrays alone, so the rebuilt
+-- composite never shows what another of its arms staged: of such a slot the `arms` check holds only together with
+-- each of its arms' staged arrays being empty unless the tag is that arm's code, and a row staging another arm's
+-- payload there is refused as `arms`, as it is where the arm has a slot of its own.
 sumStaged : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> List DomainObj -> List SumObject -> JsonPath -> SqlIdent -> SumCell (rosterOf (envOf cs)) -> Nat
          -> Outcome (StagedColumns, Nat)
 sumStaged cs render domains sumObjs at name c next =
-  let tagCol = spell (FenceColumn (cast next)) in
-  andThen (slotsFrom (S next) (slots c)) (\(armCols, after) =>
-    let columns = (tagCol, TyBuiltin TInt2) :: concatMap (\(_, fs) => map (\(n, sf, _) => (n, TyArray (stagedElementType sf))) fs) armCols
+  let tagCol = spell (FenceColumn (cast next))
+      slottedArms = concatMap (\a => case a of { Fieldless _ => []; Slotted t s => [(t.code, s)] }) (neToList c.arms) in
+  andThen (slotsFrom (S next) slottedArms) (\(armCols, after) =>
+    let columns = (tagCol, TyBuiltin TInt2) :: concatMap (\(_, _, _, fs) => map (\(n, sf, _) => (n, TyArray (stagedElementType sf))) fs) armCols
         tagChecks = checksOf domains c.tagDomain
         armsChecks = concatMap (\o => case o of { SumDomain d => if d.name == c.domain then d.checks else []; _ => [] }) sumObjs
         attr = \a =>
           let tagged = ECol a tagCol
-              raw = ECast (ERow (ECast tagged (TyNamed c.tagDomain) ::: map (armArray a) armCols)) (TyNamed c.composite)
+              raw = ECast (ERow (ECast tagged (TyNamed c.tagDomain) ::: map (cellSlotExpr a tagged armCols) c.cellSlots)) (TyNamed c.composite)
               tagOk = map (\k => checkExpr tagged k.pred) tagChecks
               guard = case tagOk of { [] => ELit (LitBool True); (x :: xs) => conjAll x xs }
-              own = map (\k => (c.domain, k.name, ECase ((guard, checkExpr raw k.pred) ::: []) (ELit (LitBool False)))) armsChecks
+              own = map (\k => (c.domain, k.name, ECase ((guard, conjAll (checkExpr raw k.pred) (concatMap (sharedUntaggedEmpty a tagged armCols) c.cellSlots)) ::: []) (ELit (LitBool False)))) armsChecks
           in StagedSum (ECast raw (TyNamed c.domain)) (map (\k => (c.tagDomain, k.name, checkExpr tagged k.pred)) tagChecks ++ own)
     in Done (MkStagedColumns columns attr, after))
   where
-    -- each arm with fields: its slot's composite and its fields' staged columns (name, staging, field index)
-    slotsFrom : Nat -> List (ArmSlot (rosterOf (envOf cs))) -> Outcome (List (QualIdent, List (SqlIdent, StagedArmField, Nat)), Nat)
+    -- each arm with fields: its tag code, physical slot, composite, and fields' staged columns (name, staging, field index)
+    slotsFrom : Nat -> List (Nat, ArmSlot (rosterOf (envOf cs))) -> Outcome (List (Nat, SqlIdent, QualIdent, List (SqlIdent, StagedArmField, Nat)), Nat)
     slotsFrom k [] = Done ([], k)
-    slotsFrom k (s :: rest) =
+    slotsFrom k ((code, s) :: rest) =
       andThen (fieldsFrom k 0 (neToList s.fields)) (\(fs, k') =>
-        mapOutcome (\(more, k'') => ((s.composite, fs) :: more, k'')) (slotsFrom k' rest))
+        mapOutcome (\(more, k'') => ((code, s.slot, s.composite, fs) :: more, k'')) (slotsFrom k' rest))
       where
         fieldsFrom : Nat -> Nat -> List (Name, Typed (rosterOf (envOf cs))) -> Outcome (List (SqlIdent, StagedArmField, Nat), Nat)
         fieldsFrom j _ [] = Done ([], j)
@@ -198,8 +202,8 @@ sumStaged cs render domains sumObjs at name c next =
             mapOutcome (\(xs, j') => ((spell (FenceColumn (cast j)), sf, i) :: xs, j')) (fieldsFrom (S j) (S i) more))
     -- an arm's array, rebuilt from its fields' staged arrays zipped (unnest pads the shorter with NULL, so the arm's
     -- check sees every element count and every absent field): ARRAY(SELECT ROW(u.c__0, …)::<arm> FROM unnest(…) AS u)
-    armArray : SqlIdent -> (QualIdent, List (SqlIdent, StagedArmField, Nat)) -> SqlExpr 0 NotNull
-    armArray a (comp, fs) = case fs of
+    armArray : SqlIdent -> QualIdent -> List (SqlIdent, StagedArmField, Nat) -> SqlExpr 0 NotNull
+    armArray a comp fs = case fs of
       [] => EArray (TyNamed comp) []
       ((n0, sf0, i0) :: rest) =>
         let u = spell (LowerAlias 40)
@@ -208,6 +212,28 @@ sumStaged cs render domains sumObjs at name c next =
             row = ECast (ERow (readArmElement u (spell (FenceColumn (cast i0))) sf0 ::: map readAt rest)) (TyNamed comp)
         in EArraySubquery (MkSelectStmt [] (BodySingle (MkSelectCore SelectAll (SelectExpr row DerivedLabel ::: [])
              [FromUnnest (ECol a n0 ::: map (\(n, _, _) => ECol a n) rest) u (FnCols outs)] NoWhere [] NoHaving)) [] NoLimit NoOffset)
+    -- an arm's staged arrays hold no element unless the tag is the arm's code (a stage's columns are NOT NULL, so
+    -- no cardinality is NULL)
+    untaggedEmpty : SqlIdent -> SqlExpr 0 NotNull -> (Nat, SqlIdent, QualIdent, List (SqlIdent, StagedArmField, Nat)) -> List (SqlExpr 0 NotNull)
+    untaggedEmpty a tagged (code, _, _, fs) = case map (\(n, _, _) => EBinOp OpEq (EFnCall (Catalog FnCardinality) [ECol a n]) (ELit (LitInt 0))) fs of
+      [] => []
+      (e :: es) => [EBinOp OpOr (EBinOp OpEq tagged (ELit (LitInt (natToInteger code)))) (conjAll e es)]
+    -- `untaggedEmpty` of each arm of a slot arms share: exactly the arrays `cellSlotExpr` leaves out of the cell.
+    sharedUntaggedEmpty : SqlIdent -> SqlExpr 0 NotNull -> List (Nat, SqlIdent, QualIdent, List (SqlIdent, StagedArmField, Nat)) -> CellSlot -> List (SqlExpr 0 NotNull)
+    sharedUntaggedEmpty a tagged armCols csl =
+      case filter (\(_, sl, _, _) => sl == csl.slot) armCols of
+        sharing@(_ :: _ :: _) => concatMap (untaggedEmpty a tagged) sharing
+        _ => []
+    -- one physical cell slot's array expression: direct armArray when unshared, or CASE tagged when shared across arms.
+    cellSlotExpr : SqlIdent -> SqlExpr 0 NotNull -> List (Nat, SqlIdent, QualIdent, List (SqlIdent, StagedArmField, Nat)) -> CellSlot -> SqlExpr 0 NotNull
+    cellSlotExpr a tagged armCols csl =
+      case filter (\(_, sl, _, _) => sl == csl.slot) armCols of
+        [] => EArray (TyNamed csl.composite) []
+        [(_, _, comp, fs)] => armArray a comp fs
+        ((code0, _, comp0, fs0) :: more) =>
+          let w0 = (ELit (LitInt (natToInteger code0)), armArray a comp0 fs0)
+              ws = map (\(code, _, comp, fs) => (ELit (LitInt (natToInteger code)), armArray a comp fs)) more in
+          ECaseSimple tagged (w0 ::: ws) (EArray (TyNamed csl.composite) [])
 
 -- One input attribute's staged columns, from column number `next` for a sum's parts.
 attrStaged : (cs : CheckedSchema) -> CatalogRender (rosterOf (envOf cs)) -> List DomainObj -> List SumObject -> List (SumCell (rosterOf (envOf cs)))

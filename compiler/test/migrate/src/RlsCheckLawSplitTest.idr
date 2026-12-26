@@ -18,7 +18,8 @@
 |||    with `CREATE POLICY` in catalog-only TX 1 BEFORE `CallProgram` + `CheckLaw` in TX 2 (so the writer's new policy
 |||    is active before `CallProgram` executes and `CheckLaw` runs after `CallProgram` updates rows);
 ||| 7. `CallProgram` + `FilledBy` scanning existing table + `CreatePolicy` on existing table + `DropPolicy` in
-|||    `tailDrops` drafts 4 verified transactions (`FilledBy` -> `CREATE POLICY` -> `CallProgram` -> `DROP POLICY`);
+|||    `preStepDrops` drafts 3 verified transactions (`FilledBy` -> `CREATE POLICY` + `DROP POLICY` -> `CallProgram` +
+|||    `CheckLaw`), keeping `CallProgram` atomic in the final transaction so online resumability (`GZ0934`) holds;
 ||| 8. `ReplaceView` (`ConsumerBarrierView` updated in place) alongside a `CheckLaw` reading that replaced view runs
 |||    `ReplaceView` in TX 1 BEFORE `CheckLaw` in TX 2 (`postAlterLaws`, never hoisted before the view updates);
 ||| 9. Direct `Migrate.Gate` soundness controls remain 100% unweakened: combining `CreatePolicy`, `EnableRowSecurity`,
@@ -458,7 +459,7 @@ checksWith pg catE rpE catB rpB =
               _ => False in
         ("6. CallProgram + CreatePolicy on existing table + CheckLaw puts CREATE POLICY in TX 1 before CallProgram + CheckLaw in TX 2", ok)
 
-      -- 7. CallProgram + FilledBy scanning existing table + CreatePolicy on existing table + DropPolicy in tailDrops (4 TXs)
+      -- 7. CallProgram + FilledBy scanning existing table + CreatePolicy on existing table + DropPolicy in preStepDrops (3 TXs, CallProgram atomic in final TX)
       case7 : (String, Bool)
       case7 =
         let v1WithRev = v1Objs ++ [DbRole reviewerRoleObj, reviewerItemPolicy]
@@ -468,15 +469,15 @@ checksWith pg catE rpE catB rpB =
                 case draft pg (Installed s1) (nextTarget catB rpB "v2-full" v2Objs [existingLaw]) backfillAuth of
                   Done d@(Drafted txs _ s2) =>
                     let sql = concatMap folderFileText (draftFiles d) in
-                    length (neToList txs) == 4
+                    length (neToList txs) == 3
                       && isSequenced s1 s2 d
                       && appearsBefore "INSERT INTO \"RlsSplit\".\"ItemSummary\"" "CREATE POLICY" sql
-                      && appearsBefore "CREATE POLICY" "SET LOCAL ROLE" sql
+                      && appearsBefore "CREATE POLICY" "DROP POLICY" sql
+                      && appearsBefore "DROP POLICY" "SET LOCAL ROLE" sql
                       && appearsBefore "SET LOCAL ROLE" "ItemTagLaw" sql
-                      && appearsBefore "ItemTagLaw" "DROP POLICY" sql
                   _ => False
               _ => False in
-        ("7. FilledBy + CreatePolicy + CallProgram + CheckLaw + DropPolicy drafts verified 4-TX split in exact order", ok)
+        ("7. FilledBy + CreatePolicy + DropPolicy + CallProgram + CheckLaw drafts verified 3-TX split with CallProgram in final TX", ok)
 
       -- 8. ReplaceView (ConsumerBarrierView in alters) + CheckLaw reading that replaced view (postAlterLaws)
       case8 : (String, Bool)
@@ -527,6 +528,42 @@ checksWith pg catE rpE catB rpB =
               _ => False in
         ("8. ReplaceView + CheckLaw reading replaced view puts ReplaceView before CheckLaw across new-transaction", ok)
 
+      -- 10. ReplaceView switching its source to a new view while the old source view is dropped, beside an online
+      -- table CHECK (added NOT VALID, then validated): the new source view is created before the view reading it is
+      -- replaced, and the old source view is dropped after
+      case10 : (String, Bool)
+      case10 =
+        let pub = publisherRole pubRt
+            imp = importRole rt
+            viewObjs = \item : TableObj, src : QualIdent =>
+              the (List (DbObject Ev))
+              [ DbSchema mainSchema
+              , DbSchema pubSchema
+              , DbSchema (spell (PublishedSchema pubRt))
+              , DbSchema importsSchema
+              , DbRole (publisherRoleObj pubRt)
+              , DbRole (importRoleObj rt)
+              , DbTable item
+              , DbGrant PublisherRole (GrantUsage mainSchema pub)
+              , DbGrant PublisherRole (GrantUsage pubSchema pub)
+              , DbGrant PublisherRole (GrantSelect itemTbl idCol pub)
+              , DbGrant ImportRole (GrantUsage (spell (PublishedSchema pubRt)) imp)
+              , srcViewObj src
+              , DbGrant ImportRole (GrantSelect src idCol imp)
+              , barrierViewObj src ]
+            ok = case draft pg Fresh (freshTarget catE rpE "v1-view" (viewObjs itemTableObj srcViewA)) noAuthorization of
+              Done (Drafted _ _ s1) =>
+                case draft pg (Installed s1) (nextTarget catE rpE "v2-view-check" (viewObjs itemTableWithCheckObj srcViewB) []) noAuthorization of
+                  Done d@(Drafted txs _ s2) =>
+                    let sql = concatMap folderFileText (draftFiles d) in
+                    isSequenced s1 s2 d
+                      && isInfixOf "VALIDATE CONSTRAINT \"ScoreNonNeg\"" sql
+                      && appearsBefore ("CREATE VIEW " ++ printQual srcViewB) "CREATE OR REPLACE VIEW" sql
+                      && appearsBefore "CREATE OR REPLACE VIEW" ("DROP VIEW " ++ printQual srcViewA) sql
+                  _ => False
+              _ => False in
+        ("10. ReplaceView onto a new source view beside an online CHECK creates the new source before the replace and drops the old one after", ok)
+
       -- 9. Direct Migrate.Gate soundness controls remain 100% unweakened (single TX still refused StopsTrafficWhileTouchingRows)
       gatePolCheck =
         let fs = planFailures {ev = Ev} [] [] (planTransactions [Create reviewerItemPolicy Refl, CheckLaw existingLaw]) in
@@ -547,7 +584,7 @@ checksWith pg catE rpE catB rpB =
         let fs = planFailures {ev = Ev} [] [] (planTransactions [DropStored (storedOf {ev = Ev} reviewerItemPolicy), CheckLaw existingLaw]) in
         ("9d. Direct Gate still refuses DropPolicy + CheckLaw on existing table in one TX (StopsTrafficWhileTouchingRows)",
           hasStopsWhileTouching fs) in
-  [case1, case2, case3, case4, case5, case6, case7, case8, gatePolCheck, gateRlsEnableCheck, gateDropCkCheck, gateDropPolCheck]
+  [case1, case2, case3, case4, case5, case6, case7, case8, case10, gatePolCheck, gateRlsEnableCheck, gateDropCkCheck, gateDropPolCheck]
 
 export
 main : IO ()

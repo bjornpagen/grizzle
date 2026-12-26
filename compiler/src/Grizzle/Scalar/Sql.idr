@@ -29,19 +29,42 @@ import Grizzle.Desc.Ast
 public export
 data ExprSite = InStatement | InDefinition
 
+||| One physical array slot of an installed sum cell composite (`c__<k> <composite>[]`), read from a committed snapshot.
+public export
+record PriorSumSlot where
+  constructor MkPriorSumSlot
+  slot      : SqlIdent
+  composite : QualIdent
+  colTypes  : List (List Char)
+
+||| An installed sum's physical layout, read from a committed snapshot: its cell composite, its physical array slots in
+||| column order (`c__1 .. c__M`), and each installed arm's tag code paired with its assigned physical slot (`Nothing`
+||| for a fieldless arm).
+public export
+record PriorSumLayout where
+  constructor MkPriorSumLayout
+  cell     : QualIdent
+  slots    : List PriorSumSlot
+  armSlots : List (Nat, Maybe SqlIdent)
+
 ||| How the printer names what the schema declares: the installation's root (whose internals schema holds the
 ||| helpers, Name's closed `Helper`: total SQL functions of NOT NULL arguments for what PostgreSQL has no expression
 ||| of), and the installation's types (refinement, sum, enumerated and set types) by their semantic names, which the
-||| pipeline spells from its checked catalogue; and where its expressions are printed.
+||| pipeline spells from its checked catalogue; prior installed sum layouts (`priorSum`) and resolved arm-to-slot
+||| bindings (`sumSlotOf`); and where its expressions are printed.
 public export
 record SqlNames where
   constructor MkSqlNames
-  root : RootName
+  root      : RootName
   namedType : QualName -> QualIdent
   ||| A handle's live code in its enumerated type (Grizzle.Check.Codebook, gaps left by retired codes kept), the
   ||| value a literal of the enumeration is printed as; a handle no live code holds is missing.
-  enumCode : QualName -> String -> Lookup Nat
-  site : ExprSite
+  enumCode  : QualName -> String -> Lookup Nat
+  ||| An installed sum's physical cell composite and slot layout from the committed snapshot (Missing for a fresh sum).
+  priorSum  : QualName -> Lookup PriorSumLayout
+  ||| A sum arm's assigned physical cell slot (`c__k`), populated once `SumCell` lays out the installation's sums.
+  sumSlotOf : QualName -> List Char -> Lookup SqlIdent
+  site      : ExprSite
 
 ||| A range base's built-in range type, the one SQL type of a range: every statement's and its column's DDL.
 export
@@ -164,7 +187,14 @@ asRendered (MkFramed hs g) = MkRendered hs (\sp, ns => Done (g sp ns))
 -- array>) WHEN 1 THEN ... ELSE '\x' END`: only the tag's arm holds its element, so the bytes are the code and that
 -- arm's fields, each length-framed (a nested sum's form among them), injective as every form is.
 frameOf : {0 r : Roster} -> {0 ar : Nat} -> ((SendTy r), SqlExpr ar NotNull) -> Framed r ar
-frameOf (t, x) = framed (sendForm t x)
+frameOf (t, x) =
+  let hs = (framed (sendForm t x)).framedHelpers in
+  MkFramed hs (\sp, ns =>
+    let slotFor : Slot r KSum -> Name -> Nat -> SqlIdent
+        slotFor d h k = case ns.sumSlotOf (sp.slotName d) (unpack h.text) of
+          Found s => s
+          Missing => spell (FenceColumn (cast k)) in
+    (framed (sendFormWith slotFor t x)).framedSql sp ns)
   where
     plain : SqlExpr ar NotNull -> Framed r ar
     plain e = MkFramed [] (\_, _ => e)
@@ -495,18 +525,20 @@ sumDigestSql img x = MkRendered helpersOf (\sp, ns => mapOutcome (\c => cat FnSh
             ECase ((EBinOp OpContainedBy (EArray ty [ECast (ELit (LitInt c)) ty]) e, bytes (handleDigest h)) ::: []) (bytes emptyBytes))
           (codeOf ns q h)) (codePointOrder hs))
 
-    -- An arm's bytes: its handle's digest, then each field's image, field i at `(((x).c_k)[1]).c_i`.
-    armBytes : RosterSpell r -> SqlNames -> Nat -> ArmImage r -> Outcome (SqlExpr ar NotNull)
-    armBytes sp ns k a =
+    -- An arm's bytes: its handle's digest, then each field's image, field i at `(((x).<slot>)[1]).c_i`.
+    armBytes : RosterSpell r -> SqlNames -> SqlIdent -> ArmImage r -> Outcome (SqlExpr ar NotNull)
+    armBytes sp ns slot a =
       mapOutcome (foldl (EBinOp OpConcat) (bytes (handleDigest a.handle)))
-        (gatherAll (\(i, p) => fieldImage sp ns p (EFieldAccess (ESumArm x (cellCol k)) (cellCol i))) (zip [0 .. length a.fields] a.fields))
+        (gatherAll (\(i, p) => fieldImage sp ns p (EFieldAccess (ESumArm x slot) (cellCol i))) (zip [0 .. length a.fields] a.fields))
 
-    -- Every arm's bytes by its handle, an arm with fields at the next slot from 1.
+    -- Every arm's bytes by its handle, reading its physical slot from `ns.sumSlotOf` (or sequential `k` from 1).
     armsBytes : RosterSpell r -> SqlNames -> Nat -> List (ArmImage r) -> Outcome (List (Name, SqlExpr ar NotNull))
     armsBytes _ _ _ [] = Done []
     armsBytes sp ns k (a :: as) =
-      let k' = case a.fields of { [] => k; _ => S k } in
-      andThen (armBytes sp ns k a) (\b => mapOutcome ((a.handle, b) ::) (armsBytes sp ns k' as))
+      let (slot, k') = case a.fields of
+            [] => (cellCol k, k)
+            _ => (case ns.sumSlotOf (sp.slotName img.sum) (unpack a.handle.text) of { Found s => s; Missing => cellCol k }, S k) in
+      andThen (armBytes sp ns slot a) (\b => mapOutcome ((a.handle, b) ::) (armsBytes sp ns k' as))
 
     armsCase : RosterSpell r -> SqlNames -> Outcome (SqlExpr ar NotNull)
     armsCase sp ns = andThen (armsBytes sp ns 1 (neToList img.arms)) (\bs => case bs of

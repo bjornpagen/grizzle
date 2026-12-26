@@ -133,6 +133,7 @@ advanceRoles _ rs (MoveToSchema _ _) = Right rs
 advanceRoles {ev} _ sc (ReplaceView v) = replaceUses {ev} sc (DbView v)
 advanceRoles {ev} _ sc (TransferReplaceView v) = replaceUses {ev} sc (DbView v)
 advanceRoles _ rs (AlterDomainAddNotValid _ _) = Right rs
+advanceRoles _ rs (AlterDomainAddWidenedInComposite _ _) = Right rs
 advanceRoles _ rs (AlterDomainValidate _ _) = Right rs
 advanceRoles _ rs (AlterDomainValidateWidened _ _) = Right rs
 advanceRoles _ rs (AlterDomainValidateEmpty _ _ _) = Right rs

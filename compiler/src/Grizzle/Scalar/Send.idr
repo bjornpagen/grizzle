@@ -27,9 +27,9 @@ data SendTy : (0 r : Roster) -> Type where
   SendBool, SendInt2, SendInt4, SendInt8, SendNatural, SendText, SendBytea, SendSha256, SendUuid, SendDate, SendTimestamp : SendTy r
   SendNumeric : NumericPrecision -> SendTy r
   SendEnum : Slot r KEnum -> SendTy r
-  ||| A sum: its arms with fields in its cell's order (the arm at `c_<k>`, k from 1), each its fields' forms (field i at
+  ||| A sum: its arms with fields in its cell's order (each arm's handle and its fields' forms, field i at
   ||| `c_<i>` of its element), the fields at their base types as the arm's composite stores them.
-  SendSum : Slot r KSum -> List (List1 (SendTy r)) -> SendTy r
+  SendSum : Slot r KSum -> List (Name, List1 (SendTy r)) -> SendTy r
 
 ||| A send type as the scalar type it is.
 export
@@ -57,14 +57,14 @@ record SumShape (0 r : Roster) where
   tags : Slot r KEnum
   arms : NonEmpty (Name, List (ScalarTy r))
 
-||| The arms of a shape that hold fields, in the cell's order: each its fields' types.
+||| The arms of a shape that hold fields, in the cell's order: each its handle and its fields' types.
 export
-fieldedArms : SumShape r -> List (List1 (ScalarTy r))
+fieldedArms : SumShape r -> List (Name, List1 (ScalarTy r))
 fieldedArms s = concatMap one (neToList s.arms)
   where
-    one : (Name, List (ScalarTy r)) -> List (List1 (ScalarTy r))
+    one : (Name, List (ScalarTy r)) -> List (Name, List1 (ScalarTy r))
     one (_, []) = []
-    one (_, f :: fs) = [f ::: fs]
+    one (h, f :: fs) = [(h, f ::: fs)]
 
 ||| How each sum's cell lays its arms out (`shape`), each enumeration's handles (`handles`, its declared values), and
 ||| the number of sums, the longest chain of sums one nests in another's arm (the checker refuses a sum reaching
@@ -120,10 +120,10 @@ sendTyOf l = go l.sums
         TySet _ => Missing
         TyPattern _ => Missing
 
-      arms : Nat -> List (List1 (ScalarTy r)) -> Lookup (List (List1 (SendTy r)))
+      arms : Nat -> List (Name, List1 (ScalarTy r)) -> Lookup (List (Name, List1 (SendTy r)))
       arms _ [] = Found []
-      arms k ((f ::: fs) :: rest) = case (go k f, fields k fs, arms k rest) of
-        (Found s, Found ss, Found as) => Found ((s ::: ss) :: as)
+      arms k ((h, f ::: fs) :: rest) = case (go k f, fields k fs, arms k rest) of
+        (Found s, Found ss, Found as) => Found ((h, s ::: ss) :: as)
         _ => Missing
 
       fields : Nat -> List (ScalarTy r) -> Lookup (List (SendTy r))
@@ -163,33 +163,46 @@ cat f e = EFnCall (Catalog f) [e]
 cellAt : Nat -> SqlIdent
 cellAt n = spell (FenceColumn (cast n))
 
-sumArms : {0 ar : Nat} -> SqlExpr ar NotNull -> Nat -> List (List1 (SendTy r)) -> List (SqlExpr ar NotNull, List1 (SendBytes r ar))
-armFields : {0 ar : Nat} -> SqlExpr ar NotNull -> SqlIdent -> Nat -> List (SendTy r) -> List (SendBytes r ar)
+mutual
+  ||| A value's binary form at its send type, resolving each sum arm's physical cell slot via `slotOf` and deduplicating
+  ||| shared physical slots so each slot of a sum cell is framed once.
+  export
+  sendFormWith : {0 ar : Nat} -> (Slot r KSum -> Name -> Nat -> SqlIdent) -> SendTy r -> SqlExpr ar NotNull -> SendBytes r ar
+  sendFormWith _ SendBool e = Plain (cat FnBoolSend e)
+  sendFormWith _ SendInt2 e = Plain (cat FnInt2Send e)
+  sendFormWith _ SendInt4 e = Plain (cat FnInt4Send e)
+  sendFormWith _ SendInt8 e = Plain (cat FnInt8Send e)
+  sendFormWith _ SendNatural e = Plain (cat FnInt8Send e)
+  sendFormWith _ (SendNumeric _) e = Plain (cat FnNumericSend (cat FnTrimScale e))
+  sendFormWith _ SendText e = Utf8Of e
+  sendFormWith _ SendBytea e = Plain e
+  sendFormWith _ SendSha256 e = Plain e
+  sendFormWith _ SendUuid e = Plain (cat FnUuidSend e)
+  sendFormWith _ SendDate e = Plain (cat FnDateSend e)
+  sendFormWith _ SendTimestamp e = Plain (cat FnTimestamptzSend e)
+  sendFormWith _ (SendEnum _) e = Plain (cat FnInt2Send (ECast e (TyBuiltin TInt2)))
+  sendFormWith slotOf (SendSum d as) e =
+    SumOf (cat FnInt2Send (ECast (EFieldAccess e (cellAt 0)) (TyBuiltin TInt2))) (sumArms slotOf d e 1 [] as)
 
-||| A value's binary form at its send type.
+  -- A sum's arms with fields from slot k on: each distinct physical slot's array and its fields' forms, field i read
+  -- from its element.
+  sumArms : {0 ar : Nat} -> (Slot r KSum -> Name -> Nat -> SqlIdent) -> Slot r KSum -> SqlExpr ar NotNull -> Nat
+         -> List SqlIdent -> List (Name, List1 (SendTy r)) -> List (SqlExpr ar NotNull, List1 (SendBytes r ar))
+  sumArms _ _ _ _ _ [] = []
+  sumArms slotOf d e k seen ((h, t ::: ts) :: rest) =
+    let s = slotOf d h k in
+    if any (== s) seen
+      then sumArms slotOf d e (S k) seen rest
+      else (EFieldAccess e s, sendFormWith slotOf t (EFieldAccess (ESumArm e s) (cellAt 0)) ::: armFields slotOf e s 1 ts)
+             :: sumArms slotOf d e (S k) (s :: seen) rest
+
+  -- An arm's fields from position i on, each its form.
+  armFields : {0 ar : Nat} -> (Slot r KSum -> Name -> Nat -> SqlIdent) -> SqlExpr ar NotNull -> SqlIdent -> Nat
+           -> List (SendTy r) -> List (SendBytes r ar)
+  armFields _ _ _ _ [] = []
+  armFields slotOf e s i (t :: ts) = sendFormWith slotOf t (EFieldAccess (ESumArm e s) (cellAt i)) :: armFields slotOf e s (S i) ts
+
+||| A value's binary form at its send type, using sequential slot numbering (`c_1`, `c_2`, ...).
 export
 sendForm : {0 ar : Nat} -> SendTy r -> SqlExpr ar NotNull -> SendBytes r ar
-sendForm SendBool e = Plain (cat FnBoolSend e)
-sendForm SendInt2 e = Plain (cat FnInt2Send e)
-sendForm SendInt4 e = Plain (cat FnInt4Send e)
-sendForm SendInt8 e = Plain (cat FnInt8Send e)
-sendForm SendNatural e = Plain (cat FnInt8Send e)
-sendForm (SendNumeric _) e = Plain (cat FnNumericSend (cat FnTrimScale e))
-sendForm SendText e = Utf8Of e
-sendForm SendBytea e = Plain e
-sendForm SendSha256 e = Plain e
-sendForm SendUuid e = Plain (cat FnUuidSend e)
-sendForm SendDate e = Plain (cat FnDateSend e)
-sendForm SendTimestamp e = Plain (cat FnTimestamptzSend e)
-sendForm (SendEnum _) e = Plain (cat FnInt2Send (ECast e (TyBuiltin TInt2)))
-sendForm (SendSum _ as) e = SumOf (cat FnInt2Send (ECast (EFieldAccess e (cellAt 0)) (TyBuiltin TInt2))) (sumArms e 1 as)
-
--- A sum's arms with fields from slot k on: each its array and its fields' forms, field i read from its element.
-sumArms _ _ [] = []
-sumArms e k ((t ::: ts) :: rest) =
-  let s = cellAt k in
-  (EFieldAccess e s, sendForm t (EFieldAccess (ESumArm e s) (cellAt 0)) ::: armFields e s 1 ts) :: sumArms e (S k) rest
-
--- An arm's fields from position i on, each its form.
-armFields _ _ _ [] = []
-armFields e s i (t :: ts) = sendForm t (EFieldAccess (ESumArm e s) (cellAt i)) :: armFields e s (S i) ts
+sendForm = sendFormWith (\_, _, k => cellAt k)

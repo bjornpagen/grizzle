@@ -297,7 +297,7 @@ momentTy = RangeRefined momentSlot RangeInt8 Refl
 epochSql : Resolution -> String
 epochSql res = case identName "Web" of
   IsIdentName root => case (scalarRendered {r = R} {ar = 0} (FnTime (Epoch res)) [EUnqualCol (spell (Variable 1))]).render
-                                  spellR (MkSqlNames root (\q => MkQualIdent (spell (UserSchema root)) (spell (UserSchema root))) (\_, _ => Missing) InStatement) of
+                                  spellR (MkSqlNames root (\q => MkQualIdent (spell (UserSchema root)) (spell (UserSchema root))) (\_, _ => Missing) (\_ => Missing) (\_, _ => Missing) InStatement) of
     Done e => printExpr e
     _ => "no sql"
   NotIdentName _ => "no root"
@@ -363,7 +363,7 @@ dayRange = TyRange (RangeRefined daySlot RangeDate Refl)
 rangeCases : List (String, Bool)
 rangeCases =
   [ ("a range of a refinement over date is a daterange, as its column's DDL states", case identName "Web" of
-      IsIdentName root => printType (sqlTypeOf spellR (MkSqlNames root (\q => MkQualIdent (spell (UserSchema root)) (spell (UserSchema root))) (\_, _ => Missing) InStatement) dayRange) == "daterange"
+      IsIdentName root => printType (sqlTypeOf spellR (MkSqlNames root (\q => MkQualIdent (spell (UserSchema root)) (spell (UserSchema root))) (\_, _ => Missing) (\_ => Missing) (\_, _ => Missing) InStatement) dayRange) == "daterange"
       NotIdentName _ => False) ]
 
 -- N-SWEEP's silent wrong answers, held: a compute outside its domain (add of two texts; a timestamp range's width,

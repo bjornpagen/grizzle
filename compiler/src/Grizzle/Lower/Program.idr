@@ -47,6 +47,7 @@ import Grizzle.Check.Program
 import Grizzle.Logical.Claim
 import Grizzle.Logical.Rel
 import Grizzle.Logical.Sql
+import Grizzle.Logical.SumCell
 import Grizzle.Logical.Expr
 import Grizzle.Logical.Program
 import Grizzle.Logical.Build
@@ -170,15 +171,21 @@ author s = case identName s of
   IsIdentName u => Found u
   NotIdentName _ => Missing
 
-||| The installation's spelling of a named type (a refinement, enumeration, sum or set's element) in its layer.
+||| The installation's spelling of a named type (a refinement, enumeration, sum or set's element) in its layer, with
+||| prior installed sum cell layouts from the committed snapshot.
 export
-sqlNamesOf : RootName -> Codebook -> SqlNames
-sqlNamesOf r cb = MkSqlNames r named (enumCodeOf cb) InStatement
+sqlNamesOfWith : (QualName -> Lookup PriorSumLayout) -> RootName -> Codebook -> SqlNames
+sqlNamesOfWith priorSums r cb = MkSqlNames r named (enumCodeOf cb) priorSums (\_, _ => Missing) InStatement
   where
     named : QualName -> QualIdent
     named q = case (author q.schema.schemaText, author q.name.userNameText) of
       (Found l, Found n) => spellIn (UserSchema l) (UserRelation n)
       _ => MkQualIdent unspellable unspellable
+
+||| The installation's spelling of a named type with no prior sum history (fresh installation).
+export
+sqlNamesOf : RootName -> Codebook -> SqlNames
+sqlNamesOf = sqlNamesOfWith (\_ => Missing)
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Wires: a declared type as the generated module carries it
@@ -232,7 +239,7 @@ record WireEnv (0 r : Roster) where
   codebook : Codebook
   speller : RosterSpell r
   refinements : Slot r KRefinement -> (WireType r, DomainBounds)
-  sums : Slot r KSum -> (Slot r KEnum, NonEmpty (Name, List (Name, WireType r)))
+  sums : Slot r KSum -> (Slot r KEnum, List (List PropKey), NonEmpty (Name, List (Name, WireType r)))
   ||| The number of sums, the longest chain of sums one nests in another's arm (the checker refuses a sum holding
   ||| itself, GZ0243), which bounds a nested sum's wire.
   nesting : Nat
@@ -306,11 +313,13 @@ refinementBounds cs d =
       else
         inclusiveIntBounds bs
 
-||| The catalogue's wire facts by declaration: each refinement type with its base's wire type and proven bounds, each
-||| sum with its arms'.
+||| The catalogue's wire facts by declaration, reading each sum's exact physical cell slots from `SumCell` under `ns`.
 export
-wireEnvOf : Codebook -> (cs : CheckedSchema) -> WireEnv (rosterOf (envOf cs))
-wireEnvOf cb cs = MkWireEnv cb (spellerOf (rosterNames (envOf cs))) refinement sum (declarationCount (envOf cs) KSum)
+wireEnvOfWith : SqlNames -> Codebook -> (cs : CheckedSchema) -> WireEnv (rosterOf (envOf cs))
+wireEnvOfWith ns cb cs =
+  let cells : List (SumCell (rosterOf (envOf cs)))
+      cells = case sumCells ns cs of { Done xs => xs; _ => [] } in
+  MkWireEnv cb (spellerOf (rosterNames (envOf cs))) refinement (sum cells) (declarationCount (envOf cs) KSum)
   where
     typedWire : Typed (rosterOf (envOf cs)) -> WireType (rosterOf (envOf cs))
     typedWire t = MkWireType t.ty t.bytes (contentOfFacts t.facts)
@@ -319,8 +328,22 @@ wireEnvOf cb cs = MkWireEnv cb (spellerOf (rosterNames (envOf cs))) refinement s
       let decl = MkDecl {e = envOf cs} d
           facts = refinementFacts cs decl in
       (MkWireType (refinementBaseTy cs decl) (bytesOfFacts facts) (contentOfFacts facts), refinementBounds cs decl)
-    sum : Slot (rosterOf (envOf cs)) KSum -> (Slot (rosterOf (envOf cs)) KEnum, NonEmpty (Name, List (Name, WireType (rosterOf (envOf cs)))))
-    sum d = ((sumTags cs (MkDecl d)).declSlot, neMap (\(h, fs) => (h, map (\(n, t) => (n, typedWire t)) fs)) (sumArmFields cs (MkDecl d)))
+    armWire : ArmCell (rosterOf (envOf cs)) -> (Name, List (Name, WireType (rosterOf (envOf cs))))
+    armWire (Fieldless t) = (t.handle, [])
+    armWire (Slotted t sl) = (t.handle, map (\(n, x) => (n, typedWire x)) (neToList sl.fields))
+    sum : List (SumCell (rosterOf (envOf cs))) -> Slot (rosterOf (envOf cs)) KSum
+       -> (Slot (rosterOf (envOf cs)) KEnum, List (List PropKey), NonEmpty (Name, List (Name, WireType (rosterOf (envOf cs)))))
+    sum cells d = case findFirst (\c => c.sumSlot == d) cells of
+      Found c => ((sumTags cs (MkDecl d)).declSlot, map (map (\n => propKey n.text)) (wireSlotsOf c), neMap armWire c.arms)
+      Missing =>
+        let raw = neMap (\(h, fs) => (h, map (\(n, t) => (n, typedWire t)) fs)) (sumArmFields cs (MkDecl d))
+            defaultSlots = concatMap (\(h, fs) => if isNil fs then [] else [[propKey h.text]]) (neToList raw) in
+        ((sumTags cs (MkDecl d)).declSlot, defaultSlots, raw)
+
+||| The catalogue's wire facts by declaration for a fresh installation (no prior sum history).
+export
+wireEnvOf : Codebook -> (cs : CheckedSchema) -> WireEnv (rosterOf (envOf cs))
+wireEnvOf cb cs = wireEnvOfWith (sqlNamesOf (schemaRoot (envOf cs)) cb) cb cs
 
 ||| An enumeration's live handle as its wire states it: its code and its label, a member key.
 handleKey : (Nat, String) -> (Nat, PropKey)
@@ -390,7 +413,7 @@ wireOf env = wireAt env.nesting
     wireAt _ p (MkWireType (TyRefinement d) _ _) = refinedWire env p d
     wireAt Z _ (MkWireType (TySum d) _ _) = ice (Missed (LookupDecl (MkDeclPath DeclSum (env.speller.slotName d))))
     wireAt (S k) p (MkWireType (TySum d) _ _) = case env.sums d of
-      (tq, MkNonEmpty a as) => andThen (tagsOf tq) (\hs => andThen (arm a) (\a' => mapOutcome (\as' => Sum hs (a' ::: as')) (gatherAll arm as)))
+      (tq, sls, MkNonEmpty a as) => andThen (tagsOf tq) (\hs => andThen (arm a) (\a' => mapOutcome (\as' => Sum hs sls (a' ::: as')) (gatherAll arm as)))
       where
         arm : (Name, List (Name, WireType r)) -> Outcome (PropKey, List (PropKey, Wire))
         arm (h, fs) = mapOutcome (\ws => (propKey h.text, ws)) (gatherAll (\(n, t) => mapOutcome (\w => (propKey n.text, w)) (wireAt k p t)) fs)
@@ -442,15 +465,19 @@ statementSpelling root side =
 ||| and each declared constraint's (Ddl.ConstraintName.constraintIdent, the name a refusal carries), and where each
 ||| watched table's changes append (Watch.Tables.watchedOf over the installation's watches, by the catalogue's tables).
 export
-spellingOf : (i : CheckedInstallation) -> Outcome (Spelling (rosterOf (envOf (schemaOf (installationLogical i)))))
-spellingOf i = spellingIn (schemaOf (installationLogical i)) (installationCodebook i) (watchedOf i)
+spellingOfWith : (QualName -> Lookup PriorSumLayout) -> (i : CheckedInstallation) -> Outcome (Spelling (rosterOf (envOf (schemaOf (installationLogical i)))))
+spellingOfWith priorSums i = spellingIn (schemaOf (installationLogical i)) (installationCodebook i) (watchedOf i)
   where
     spellingIn : (cs : CheckedSchema) -> Codebook -> ((QualName -> QualIdent) -> Outcome Watched) -> Outcome (Spelling (rosterOf (envOf cs)))
     spellingIn cs cb watchedBy =
       let root = schemaRoot (envOf cs) in
-      andThen (baseRender cs (sqlNamesOf root cb)) (\render =>
+      andThen (baseRender cs (sqlNamesOfWith priorSums root cb)) (\render =>
       mapOutcome (\watched => MkSpelling render (statementSpelling root) (constraintRefIdent cs) computedCheckIdent watched)
         (watchedBy render.catTable))
+
+export
+spellingOf : (i : CheckedInstallation) -> Outcome (Spelling (rosterOf (envOf (schemaOf (installationLogical i)))))
+spellingOf = spellingOfWith (\_ => Missing)
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- A planned read's program
@@ -2780,8 +2807,8 @@ lowerParts : (ls : LogicalSet) -> Codebook -> Spelling (SetRoster ls) -> SchemaO
           -> List (LoadSeeks (schemaOf ls) (catalogueIndexes pc)) -> Outcome Parts
 lowerParts ls cb sp objs advice pc loads =
   let root = schemaRoot (envOf (schemaOf ls))
-      env = wireEnvOf cb (schemaOf ls)
-      ns = sqlNamesOf root cb
+      ns = sp.catalogue.sqlNames
+      env = wireEnvOfWith ns cb (schemaOf ls)
       readWires = readWiresMapOf (schemaOf ls) (admittedOf ls)
       writesByAt = foldl (\m, u => insertWithMap (\_, old => old) (declAt (envOf (schemaOf ls)) (writeDecl u)) u m)
                          emptyMap (admittedWrites (admittedOf ls)) in
@@ -3557,18 +3584,18 @@ importViewsOf cs b =
 
 ||| The front half of an installation's lowering, each part derived once: its imports' views, its constraint plans,
 ||| storage, access proofs, spelling and planned catalogue, handed to `k`.
-planWith : IndexHistory -> (i : CheckedInstallation) -> BundleImports
+planWith : IndexHistory -> (QualName -> Lookup PriorSumLayout) -> (i : CheckedInstallation) -> BundleImports
         -> ((plans : ConstraintPlans) -> (sp : StoragePlan) -> (proofs : AccessProofs (SetRoster (installationLogical i)))
             -> (spelling : Spelling (SetRoster (installationLogical i)))
             -> (pc : PlannedCatalogue {r = SetRoster (installationLogical i)} (schemaOf (installationLogical i)) proofs)
             -> List (LoadSeeks (schemaOf (installationLogical i)) (catalogueIndexes pc)) -> Outcome a)
         -> Outcome a
-planWith idxHist i imports k =
+planWith idxHist priorSums i imports k =
   andThen (importViewsOf (schemaOf (installationLogical i)) imports) (\iv =>
   andThen (entailConstraints (schemaOf (installationLogical i)) (installationLogical i)) (\plans =>
   let sp = storagePlanOf (installationLogical i) in
   andThen (proveAccess plans sp (installationLogical i)) (\proofs =>
-  andThen (spellingOf i) (\spelling =>
+  andThen (spellingOfWith priorSums i) (\spelling =>
   -- a load's law probes are demands of the index plan: its laws are built first
   andThen (loadPlansOf (installationLogical i) (installationCodebook i) spelling) (\loads =>
   andThen (planCatalogueWith idxHist (installationLogical i) proofs spelling (indexName (schemaOf (installationLogical i))) iv (loadsDemands loads)) (\(pc ** seeks) =>
@@ -3583,28 +3610,29 @@ loginDomains schema = schema.domains ++ mapMaybe sumDomain schema.sums
     sumDomain (SumDomain domain) = Just domain
     sumDomain (SumComposite _) = Nothing
 
-||| The one lowering of a checked installation with explicit index history (`IndexHistory`): its constraint plans,
-||| storage, access proofs, spelling and planned catalogue, each derived once from the installation, then its programs,
-||| objects and logins. The codebook is read once, before anything is spelled, so the plan's literals, the domains'
-||| CHECKs and the wire codecs read the same live codes: the checked installation's (`installationCodebook`), its
-||| history's codes carried to this version, never recomputed here. `imports` are the request's import contracts
-||| (`Check.Published`): a program reading an import of this installation reads it through each calling principal's
-||| barrier view.
+||| The one lowering of a checked installation with explicit index history (`IndexHistory`) and prior installed sum
+||| layouts (`priorSums`): its constraint plans, storage, access proofs, spelling and planned catalogue, each derived
+||| once from the installation, then its programs, objects and logins.
 export
-lowerWith : IndexHistory -> InstallerPrivilege -> AdviceMode -> (i : CheckedInstallation) -> BundleImports -> Outcome (LoweredPrograms i)
-lowerWith idxHist installer advice i imports =
+lowerWithHistory : IndexHistory -> (QualName -> Lookup PriorSumLayout) -> InstallerPrivilege -> AdviceMode -> (i : CheckedInstallation) -> BundleImports -> Outcome (LoweredPrograms i)
+lowerWithHistory idxHist priorSums installer advice i imports =
   let cb = installationCodebook i in
-  planWith idxHist i imports (\plans, sp, proofs, spelling, pc, loads =>
+  planWith idxHist priorSums i imports (\plans, sp, proofs, spelling, pc, loads =>
   -- the installation's schema objects, once: its tables and domains, which a load's stages read, and its DDL
   andThen (schemaObjects (schemaOf (installationLogical i)) cb spelling.catalogue (catalogueIndexes pc) sp (plannedFills pc)) (\schema =>
   andThen (lowerParts (installationLogical i) cb spelling schema advice pc loads) (\ps =>
   andThen (objectsOf (installationLogical i) (installationWatches i) (proofViews proofs) (cataloguePrivileges pc) schema spelling.catalogue installer advice (releasedReadsOf pc) imports.contracts ps) (\os =>
   let (roleStmts, roleCopies) = roleStatementsOf ps.roles ps.programs in
   andThen (heldBy (inCreationOrder os ++ consumerReadBarrierGrants ps.root ps.roles imports.contracts) roleStmts roleCopies) (\_ =>
-  andThen (loginSpecsOf advice (schemaOf (installationLogical i)) (policyCheckOf (installationLogical i)) (claimWireOf (wireEnvOf cb (schemaOf (installationLogical i)))) (loginDomains os.schema) ps.programs (roleAdmissionOf {rp = ps.robust} ps.programs)) (\logins =>
+  andThen (loginSpecsOf advice (schemaOf (installationLogical i)) (policyCheckOf (installationLogical i)) (claimWireOf (wireEnvOfWith spelling.catalogue.sqlNames cb (schemaOf (installationLogical i)))) (loginDomains os.schema) ps.programs (roleAdmissionOf {rp = ps.robust} ps.programs)) (\logins =>
   andThen (derivedSourcesOf pc) (\derived =>
   mapOutcome (\eps => MkLoweredPrograms cb ps.catalogue ps.robust ps.roles ps.programs logins os eps derived (publisherPlansOf pc))
     (loginEndpointsOf (installationLogical i) proofs ps.programs logins))))))))
+
+||| Lowering with explicit index history and no prior sum history.
+export
+lowerWith : IndexHistory -> InstallerPrivilege -> AdviceMode -> (i : CheckedInstallation) -> BundleImports -> Outcome (LoweredPrograms i)
+lowerWith idxHist = lowerWithHistory idxHist (\_ => Missing)
 
 ||| Stateless lowering (`FreshIndexes`): identical to `lowerWith FreshIndexes`.
 export

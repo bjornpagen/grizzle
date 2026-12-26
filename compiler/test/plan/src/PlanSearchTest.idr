@@ -1026,7 +1026,7 @@ parameters (fx : Fixture)
         cat : CatalogRender R0
         cat =
           MkCatalogRender
-            (MkSqlNames (identLit (userNameLit "s")) (\_ => MkQualIdent (spell (SubplanName 0)) (spell (Alias 0))) (\_, _ => Missing) InStatement)
+            (MkSqlNames (identLit (userNameLit "s")) (\_ => MkQualIdent (spell (SubplanName 0)) (spell (Alias 0))) (\_, _ => Missing) (\_ => Missing) (\_, _ => Missing) InStatement)
             (MkRosterSpell (\_ => MkQualName (MkSchemaName "S") (userNameLit "x")) (\_ => Unordered) (\_ => Unordered))
             (\_ => MkQualIdent (spell (SubplanName 0)) (spell (Alias 0)))
             (\a => spell (attrColumn a))

@@ -404,17 +404,17 @@ domainOf s render d =
 -- over the field, as a stored column of its type states them.
 sumObjects : (s : CheckedSchema) -> Codebook -> (CatalogRender (rosterOf (envOf s))) -> SumCell (rosterOf (envOf s)) -> Outcome (List CompositeObj, CompositeObj, DomainObj)
 sumObjects s cb render c =
-  andThen (gatherAll armComposite (slots c)) (\arms =>
   andThen (armWhen (neHead c.arms)) (\w0 =>
   andThen (gatherAll armWhen (neTail c.arms)) (\ws =>
   andThen (user c.sum.name.userNameText) (\sumName => andThen (user "arms") (\armsName =>
-    let cell = MkCompositeObj c.composite (MkNonEmpty (MkCompositeField tagColumn (TyNamed c.tagDomain))
-                 (map (\sl => MkCompositeField sl.slot (TyArray (TyNamed sl.composite))) (slots c)))
+    let arms = map armComposite c.cellSlots
+        cell = MkCompositeObj c.composite (MkNonEmpty (MkCompositeField tagColumn (TyNamed c.tagDomain))
+                 (map (\sl => MkCompositeField sl.slot (TyArray (TyNamed sl.composite))) c.cellSlots))
         tagged = ECaseSimple (EFieldAccess EDomainValue tagColumn) (w0 ::: ws) (ELit (LitBool False))
-        pred = case map slotOf (slots c) of
+        pred = case map slotOf c.cellSlots of
                  [] => tagged
                  (x :: xs) => EBinOp OpAnd (EBinOp OpEq (EFnCall (Catalog FnNumNulls) (x :: xs)) (ELit (LitInt 0))) tagged in
-    Done (arms, cell, MkDomainObj c.domain (TyNamed c.composite) [MkNamedCheck (domainCheckIdent sumName armsName) (PredCheck pred)]))))))
+    Done (arms, cell, MkDomainObj c.domain (TyNamed c.composite) [MkNamedCheck (domainCheckIdent sumName armsName) (PredCheck pred)])))))
   where
     at : JsonPath
     at = [AtKey "sums"]
@@ -426,10 +426,10 @@ sumObjects s cb render c =
         go _ [] = []
         go i (x :: xs) = (i, x) :: go (S i) xs
 
-    slotOf : ArmSlot (rosterOf (envOf s)) -> SqlExpr 0 NotNull
+    slotOf : CellSlot -> SqlExpr 0 NotNull
     slotOf sl = EFieldAccess EDomainValue sl.slot
 
-    empty : ArmSlot (rosterOf (envOf s)) -> SqlExpr 0 NotNull
+    empty : CellSlot -> SqlExpr 0 NotNull
     empty sl = EBinOp OpEq (slotOf sl) (EArray (TyNamed sl.composite) [])
 
     fieldAt : ArmSlot (rosterOf (envOf s)) -> Nat -> SqlExpr 0 NotNull
@@ -439,12 +439,11 @@ sumObjects s cb render c =
     fieldResolved : Typed (rosterOf (envOf s)) -> Outcome Resolved
     fieldResolved t = resolve s cb render at t.ty t.facts
 
-    armComposite : ArmSlot (rosterOf (envOf s)) -> Outcome CompositeObj
+    armComposite : CellSlot -> CompositeObj
     armComposite sl =
-      andThen (gatherAll (\(i, (_, t)) => mapOutcome (\r => MkCompositeField (cellColumn i) r.base) (fieldResolved t))
-                 (numbered (neToList sl.fields))) (\fs => case fs of
-        [] => ice (WasEmpty (EmptyOf MArm) (SubjectDecl (MkDeclPath DeclSum c.sum)))
-        (f :: rest) => Done (MkCompositeObj sl.composite (MkNonEmpty f rest)))
+      MkCompositeObj sl.composite
+        (MkNonEmpty (MkCompositeField (cellColumn 0) sl.fieldTypes.neHead)
+          (map (\(i, ty) => MkCompositeField (cellColumn (S i)) ty) (numbered sl.fieldTypes.neTail)))
 
     conj : SqlExpr 0 NotNull -> List (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
     conj x xs = foldl (EBinOp OpAnd) x xs
@@ -467,16 +466,16 @@ sumObjects s cb render c =
       Missing => ice (Missed (LookupMember MArm (SubjectDecl (MkDeclPath DeclSum c.sum))))
 
     armWhen : ArmCell (rosterOf (envOf s)) -> Outcome (SqlExpr 0 NotNull, SqlExpr 0 NotNull)
-    armWhen (Fieldless t) = Done (tagSql c t, conj (ELit (LitBool True)) (map empty (slots c)))
+    armWhen (Fieldless t) = Done (tagSql c t, conj (ELit (LitBool True)) (map empty c.cellSlots))
     armWhen (Slotted t own) =
       let tag = tagSql c t in
       andThen (armCheckSql own t.handle) (\armChecks =>
       andThen (gatherAll (\(i, (_, t)) => mapOutcome (\r => map (checkExpr (fieldAt own i) . snd) r.checks) (fieldResolved t))
                  (numbered (neToList own.fields))) (\checks =>
         let fields = map (\(i, _) => fieldAt own i) (numbered (neToList own.fields))
-            one = EBinOp OpEq (EFnCall (Catalog FnCardinality) [slotOf own]) (ELit (LitInt 1))
+            one = EBinOp OpEq (EFnCall (Catalog FnCardinality) [EFieldAccess EDomainValue own.slot]) (ELit (LitInt 1))
             noNulls = EBinOp OpEq (EFnCall (Catalog FnNumNulls) fields) (ELit (LitInt 0))
-            others = map empty (filter (\sl => sl.slot /= own.slot) (slots c)) in
+            others = map empty (filter (\sl => sl.slot /= own.slot) c.cellSlots) in
         Done (tag, conj one (noNulls :: concat checks ++ armChecks ++ others))))
 
 -- Tables --------------------------------------------------------------------------------------------------------------

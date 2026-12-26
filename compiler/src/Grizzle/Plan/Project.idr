@@ -330,7 +330,10 @@ builtinItem arg a (CallSumArm c arm) = andThen (fromOutcome arm) (\u => map (ite
       IsIdentName u => spell (UserColumn u)
       NotIdentName _ => spell (FenceColumn 0)
     item : ArmUnnest -> SqlExpr ar NotNull -> FromItem ar
-    item (ArmArray slot fs) x = FromUnnest (EFieldAccess x slot ::: []) a (FnCols (map field (neToList fs)))
+    item (ArmArray slot Nothing fs) x = FromUnnest (EFieldAccess x slot ::: []) a (FnCols (map field (neToList fs)))
+    item (ArmArray slot (Just (code, tags, comp)) fs) x =
+      FromUnnest (ECase ((EBinOp OpEq (EFieldAccess x (spell (FenceColumn 0))) (ECast (ELit (LitInt code)) (TyNamed tags)), EFieldAccess x slot) ::: [])
+                        (EArray (TyNamed comp) []) ::: []) a (FnCols (map field (neToList fs)))
     item (ArmTagOnly code tags) x =
       FromUnnest (ECase ((EBinOp OpEq (EFieldAccess x (spell (FenceColumn 0))) (ECast (ELit (LitInt code)) (TyNamed tags)), EArray (TyBuiltin TBool) [ELit (LitBool True)]) ::: [])
                         (EArray (TyBuiltin TBool) []) ::: []) a (FnCols [spell (FenceColumn 0)])

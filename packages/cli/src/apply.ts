@@ -1907,6 +1907,11 @@ export type ParsedPreFinalDdl =
 			readonly kind: "grantOrRevoke"
 	  }
 	| {
+			readonly kind: "revokeOnTable"
+			readonly tableSchema: string
+			readonly tableName: string
+	  }
+	| {
 			readonly kind: "actingForBlock"
 			readonly check:
 				| { readonly kind: "alwaysRun" }
@@ -1914,6 +1919,11 @@ export type ParsedPreFinalDdl =
 				| { readonly kind: "createView"; readonly viewSchema: string; readonly viewName: string }
 				| { readonly kind: "dropFunction"; readonly signature: string }
 				| { readonly kind: "dropView"; readonly viewSchema: string; readonly viewName: string }
+				| {
+						readonly kind: "revokeOnTable"
+						readonly tableSchema: string
+						readonly tableName: string
+				  }
 	  }
 	| {
 			readonly kind: "idempotentLawCheck"
@@ -2062,6 +2072,18 @@ const isGrantOrRevokeStmt = (stmt: string): boolean =>
 	Option.isSome(matchSqlKeyword(stmt, 0, "GRANT")) ||
 	Option.isSome(matchSqlKeyword(stmt, 0, "REVOKE"))
 
+const parseRevokeOnTable = (stmt: string): PgQualRead => {
+	const afterRevoke = matchSqlKeyword(stmt, 0, "REVOKE")
+	if (Option.isNone(afterRevoke)) {
+		return { kind: "none" }
+	}
+	const onIdx = Str.indexOf(" ON TABLE ")(stmt)
+	if (Option.isNone(onIdx)) {
+		return { kind: "none" }
+	}
+	return readPgQualIdent(stmt, onIdx.value + " ON TABLE ".length)
+}
+
 const isSetOrResetRoleStmt = (stmt: string): boolean => {
 	const afterSet = matchSqlKeyword(stmt, 0, "SET")
 	if (Option.isSome(afterSet)) {
@@ -2122,6 +2144,15 @@ const parseDeleteFromTable = (
 	return { schema: qual.schema, name: qual.name }
 }
 
+/**
+ * Whether an acting-for block's check read so far yields to the block's CREATE or DROP: none is read, or a table
+ * revoke's alone. A block is told done by its one CREATE or DROP wherever a `REVOKE … ON TABLE` stands beside it, and
+ * by the revoke's table only where it holds neither.
+ */
+const yieldsToWork = (
+	check: Extract<ParsedPreFinalDdl, { readonly kind: "actingForBlock" }>["check"]
+): boolean => check.kind === "alwaysRun" || check.kind === "revokeOnTable"
+
 const parseActingForBlock = (
 	stmts: ReadonlyArray<string>
 ): Extract<ParsedPreFinalDdl, { readonly kind: "actingForBlock" }> | { readonly kind: "other" } => {
@@ -2143,6 +2174,17 @@ const parseActingForBlock = (
 	}
 	for (let idx = 1; idx < stmts.length - 1; idx += 1) {
 		const s = stmts[idx] ?? ""
+		const revokeTbl = parseRevokeOnTable(s)
+		if (revokeTbl.kind === "qual") {
+			if (check.kind === "alwaysRun") {
+				check = {
+					kind: "revokeOnTable",
+					tableSchema: revokeTbl.schema,
+					tableName: revokeTbl.name
+				}
+			}
+			continue
+		}
 		if (isGrantOrRevokeStmt(s) || isSetOrResetRoleStmt(s) || isReadOnlyCheckLawStmt(s)) {
 			continue
 		}
@@ -2173,7 +2215,7 @@ const parseActingForBlock = (
 			const afterFn = matchSqlKeyword(s, afterCreate.value, "FUNCTION")
 			if (Option.isSome(afterFn)) {
 				const qual = readPgQualIdent(s, afterFn.value)
-				if (qual.kind === "none" || check.kind !== "alwaysRun") {
+				if (qual.kind === "none" || !yieldsToWork(check)) {
 					return { kind: "other" }
 				}
 				check = { kind: "createFunction", fnSchema: qual.schema, fnName: qual.name }
@@ -2182,7 +2224,7 @@ const parseActingForBlock = (
 			const afterView = matchSqlKeyword(s, afterCreate.value, "VIEW")
 			if (Option.isSome(afterView)) {
 				const qual = readPgQualIdent(s, afterView.value)
-				if (qual.kind === "none" || check.kind !== "alwaysRun") {
+				if (qual.kind === "none" || !yieldsToWork(check)) {
 					return { kind: "other" }
 				}
 				check = { kind: "createView", viewSchema: qual.schema, viewName: qual.name }
@@ -2194,7 +2236,7 @@ const parseActingForBlock = (
 		if (Option.isSome(afterDrop)) {
 			const afterFn = matchSqlKeyword(s, afterDrop.value, "FUNCTION")
 			if (Option.isSome(afterFn)) {
-				if (check.kind !== "alwaysRun") {
+				if (!yieldsToWork(check)) {
 					return { kind: "other" }
 				}
 				check = { kind: "dropFunction", signature: Str.trim(Str.slice(afterFn.value)(s)) }
@@ -2203,11 +2245,7 @@ const parseActingForBlock = (
 			const afterView = matchSqlKeyword(s, afterDrop.value, "VIEW")
 			if (Option.isSome(afterView)) {
 				const qual = readPgQualIdent(s, afterView.value)
-				if (
-					qual.kind === "none" ||
-					!isSingleStatementEnd(s, qual.next) ||
-					check.kind !== "alwaysRun"
-				) {
+				if (qual.kind === "none" || !isSingleStatementEnd(s, qual.next) || !yieldsToWork(check)) {
 					return { kind: "other" }
 				}
 				check = { kind: "dropView", viewSchema: qual.schema, viewName: qual.name }
@@ -2577,7 +2615,10 @@ export const parsePreFinalDdl = (sql: string): ParsedPreFinalDdl => {
 		return { kind: "installExtensions" }
 	}
 	if (isGrantOrRevokeStmt(stmt)) {
-		return { kind: "grantOrRevoke" }
+		const revokeTbl = parseRevokeOnTable(stmt)
+		return revokeTbl.kind === "qual"
+			? { kind: "revokeOnTable", tableSchema: revokeTbl.schema, tableName: revokeTbl.name }
+			: { kind: "grantOrRevoke" }
 	}
 	if (isReadOnlyCheckLawStmt(stmt)) {
 		return { kind: "idempotentLawCheck" }
@@ -3705,13 +3746,34 @@ const shouldSkipPreFinalDdl = (
 		case "addDomainCheckValidated":
 		case "validateTableConstraint":
 		case "alterColumnDropDefault":
-		case "alterTableRls":
 		case "createOrReplace":
 		case "grantOrRevoke":
 		case "idempotentLawCheck":
 		case "clearStoredTable":
 		case "guardedFirstTxBlock":
 			return Effect.succeed(false)
+		case "alterTableRls":
+			return parsed.enabled
+				? Effect.succeed(false)
+				: Effect.map(
+						statement(
+							db,
+							`${fileAt}: inspecting relation ${parsed.tableSchema}.${parsed.tableName}`,
+							relationKindQuery,
+							[parsed.tableSchema, parsed.tableName]
+						),
+						(res) => res.rows.length === 0
+					)
+		case "revokeOnTable":
+			return Effect.map(
+				statement(
+					db,
+					`${fileAt}: inspecting relation ${parsed.tableSchema}.${parsed.tableName}`,
+					relationKindQuery,
+					[parsed.tableSchema, parsed.tableName]
+				),
+				(res) => res.rows.length === 0
+			)
 		case "createFunction":
 			return Effect.map(
 				statement(
@@ -3912,6 +3974,16 @@ const shouldSkipPreFinalDdl = (
 							`${fileAt}: inspecting view ${parsed.check.viewSchema}.${parsed.check.viewName}`,
 							relationKindQuery,
 							[parsed.check.viewSchema, parsed.check.viewName]
+						),
+						(res) => res.rows.length === 0
+					)
+				case "revokeOnTable":
+					return Effect.map(
+						statement(
+							db,
+							`${fileAt}: inspecting relation ${parsed.check.tableSchema}.${parsed.check.tableName}`,
+							relationKindQuery,
+							[parsed.check.tableSchema, parsed.check.tableName]
 						),
 						(res) => res.rows.length === 0
 					)

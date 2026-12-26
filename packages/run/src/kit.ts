@@ -313,10 +313,16 @@ export const body = <A>(levels: Levels, name: string, decode: (level: Level) => 
  * inferred from one arm's, so each arm is checked against the whole sum. The arrays are the cell's storage alone: no
  * caller sees one.
  */
+/** One physical slot of a sum cell: a single arm's tag, or the tags sharing that slot after online sum expansion. */
+type SumSlot = string | ReadonlyArray<string>
+
+const slotHas = (slot: SumSlot, tag: string): boolean =>
+	typeof slot === "string" ? slot === tag : Arr.contains(slot, tag)
+
 export const sum = <A>(
 	cell: string,
 	names: Readonly<Record<string, string>>,
-	slots: ReadonlyArray<string>,
+	slots: ReadonlyArray<SumSlot>,
 	arms: Readonly<Record<string, (fields: Cells) => NoInfer<A>>>
 ): A => {
 	const [code = "", ...held] = wire.record(cell)
@@ -325,7 +331,8 @@ export const sum = <A>(
 	if (arm === undefined || held.length !== slots.length) {
 		throw wire.unreadable(`no arm ${tag} of ${slots.length} slots`)
 	}
-	const own = slots.indexOf(tag)
+	const ownFound = Arr.findFirstIndex(slots, (slot) => slotHas(slot, tag))
+	const own = Option.isSome(ownFound) ? ownFound.value : -1
 	const elements = Arr.map(held, wire.array)
 	Arr.forEach(elements, (es, i) => {
 		if ((i === own) !== es.length > 0) {
@@ -721,7 +728,7 @@ export interface Check {
 	readonly sumOf: <V extends { readonly tag: string }>(
 		value: V,
 		codes: Readonly<Record<V["tag"], number>>,
-		slots: ReadonlyArray<string>,
+		slots: ReadonlyArray<SumSlot>,
 		arms: {
 			readonly [T in V["tag"]]: (
 				arm: Extract<V, { readonly tag: T }>,
@@ -897,7 +904,7 @@ const checkWithin = (budget: { spent: number; readonly max: number }): Check => 
 			const held = Arr.map(slots, (slot) =>
 				literal(
 					wire.arrayLiteral,
-					slot === value.tag ? [literal(wire.recordLiteral, fields, [])] : [],
+					slotHas(slot, value.tag) ? [literal(wire.recordLiteral, fields, [])] : [],
 					[]
 				)
 			)

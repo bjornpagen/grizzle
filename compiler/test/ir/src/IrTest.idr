@@ -240,7 +240,7 @@ spellR : RosterSpell EmptyRoster
 spellR = emptySpell
 
 qtiNames : SqlNames
-qtiNames = MkSqlNames (user "qti") (\_ => spellIn (UserSchema (user "qti")) (UserRelation (user "Item"))) (\_, _ => Missing) InStatement
+qtiNames = MkSqlNames (user "qti") (\_ => spellIn (UserSchema (user "qti")) (UserRelation (user "Item"))) (\_, _ => Missing) (\_ => Missing) (\_, _ => Missing) InStatement
 
 printerGoldens : List (String, String, String)
 printerGoldens =

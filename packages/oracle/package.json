@@ -24,6 +24,7 @@
 		"./databases": "./src/databases.ts",
 		"./explain": "./src/explain.ts",
 		"./contracts": "./src/contracts.ts",
+		"./sql": "./src/sql.ts",
 		"./package.json": "./package.json"
 	},
 	"bin": {

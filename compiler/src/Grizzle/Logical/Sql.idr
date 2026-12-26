@@ -25,10 +25,13 @@ import Grizzle.Logical.Write
 -- row's bare columns, a parameter is the prologue's or the function's, a claim the claims accessor's.
 
 ||| A sum's arm read as rows (an atom over sumArm), as its FROM item unnests it: an arm with fields is its cell's array
-||| `slot` of its composite, the fields (named in declared order) its columns; a fieldless arm one row of `true` where the
-||| cell's tag is the arm's `code` (at its tags enumeration's domain `tags`), none otherwise.
+||| `slot` of its composite (guarded by `(tagCode, tagsDomain, armComposite)` whenever another arm shares `slot`), the
+||| fields (named in declared order) its columns; a fieldless arm one row of `true` where the cell's tag is the arm's
+||| `code` (at its tags enumeration's domain `tags`), none otherwise.
 public export
-data ArmUnnest = ArmArray SqlIdent (NonEmpty Name) | ArmTagOnly Integer QualIdent
+data ArmUnnest
+  = ArmArray SqlIdent (Maybe (Integer, QualIdent, QualIdent)) (NonEmpty Name)
+  | ArmTagOnly Integer QualIdent
 
 ||| How a sum type's value is spelled (Logical.SumCell's typed cell): its tag, an arm's tag as a value the tag is
 ||| compared with (of the sum type, by its handle), a field of an arm (of the cell's sum type), a made value of an arm,

@@ -34,7 +34,11 @@
 |||      plan updates domain holders before narrowing, and refuses `GZ0090`: `Migrate.Gate` takes the validated add's
 |||      read as its own bound only where its transaction holds no traffic-stopping lock already (`DROP COLUMN`'s
 |||      ACCESS EXCLUSIVE here), and the narrowing alone is still added validated; so for a widened CHECK's `VALIDATE`
-|||      behind `ADD CONSTRAINT ... UNIQUE USING INDEX` on a holder;
+|||      behind `ADD CONSTRAINT ... UNIQUE USING INDEX` on a holder; behind a `DROP INDEX CONCURRENTLY`
+|||      that commits before TX_PRE the narrowing is not added validated (`NOT VALID` + guarded `VALIDATE`, which
+|||      `Migrate.Gate` refuses as it does without `--contract`); held through a composite column (alone or beside a
+|||      column of the domain) the narrowing refuses `GZ0090` and is never added validated, and a composite that changes
+|||      in the same folder refuses `GZ0090` itself;
 ||| 6. Guarded empty-table `--reshape`:
 |||    - PK change / column type change without `--reshape` refuses `GZ1007`;
 |||    - unused `--reshape` refuses `GZ1022`;
@@ -577,6 +581,74 @@ runEnumNarrowHeldLockChecks pg cat rp =
             _ => False) ]
     _ => [("held-lock enumeration v1 drafts cleanly", False)]
 
+-- 5c. A narrowing behind a committed index drop: `Item (id, kind, obsolete)` with a btree index on `obsolete` drops
+-- the column, so `DROP INDEX CONCURRENTLY` commits before TX_PRE and TX_PRE is not the plan's first transaction.
+runEnumNarrowIndexDropChecks : (0 pg : Pg19Assumed) -> (cat : Catalogue) -> RobustPlan cat -> List (String, Bool)
+runEnumNarrowIndexDropChecks pg cat rp =
+  let obsoleteIdx : DbObject Ev
+      obsoleteIdx = DbIndex (MkIndexObj (spell (Derived IndexName (OnUser itemIdent [oldColIdent]))) itemTbl
+                      (BtreeIndex NonUniqueIndex (MkNonEmpty (KeyColumn oldCol DefaultOpClass SortAsc) []) [] Refl) AllRows)
+      indexedObjs : List (DbObject Ev)
+      indexedObjs = baseEnv ++ [DbDomain (enumKindDomain [0, 1, 2]), DbTable enumWideHolder, obsoleteIdx]
+      narrowObjs : List (DbObject Ev)
+      narrowObjs = baseEnv ++ [DbDomain (enumKindDomain [0, 1]), DbTable enumHolder]
+      guardAfterCommit : DdlOpKind -> UnsafeStatement -> Bool
+      guardAfterCommit k (OpGuardAfterNonAtomicCommit op) = op == ddlOpNumber k
+      guardAfterCommit _ _ = False
+      names : DdlOpKind -> UnsafeStatement -> Bool
+      names k (OpStopsTraffic op _) = op == ddlOpNumber k
+      names k u = guardAfterCommit k u in
+  case draft pg Fresh (freshTarget cat rp "idx-v1" indexedObjs) noAuthorization of
+    Done (Drafted _ _ si1) =>
+      let r = draft pg (Installed si1) (windowTarget cat rp "idx-v2" [] [] narrowObjs) (dropAuth True "TblAlt.Item.obsolete") in
+      [ ("enumeration losing a code behind a committed DROP INDEX CONCURRENTLY is never added validated: the folder refuses GZ0090 as the narrowing without --contract does",
+          refusedUnsafe (guardAfterCommit ValidateDomainCheck) r && not (refusedUnsafe (names (AddDomainCheck Validated)) r)) ]
+    _ => [("indexed enumeration v1 drafts cleanly", False)]
+
+-- 5d. An enumeration held through a composite loses a code: `KindComp (kind KindDom)` is the type of `Item.meta`, and
+-- PostgreSQL refuses every `ALTER DOMAIN ... ADD CONSTRAINT` on such a domain (0A000), rows or none.
+runEnumNarrowInCompositeChecks : (0 pg : Pg19Assumed) -> (cat : Catalogue) -> RobustPlan cat -> List (String, Bool)
+runEnumNarrowInCompositeChecks pg cat rp =
+  let kindCompQual : QualIdent
+      kindCompQual = spellIn (UserSchema rt) (UserRelation (ident "KindComp"))
+      kindComp : CompositeObj
+      kindComp = MkCompositeObj kindCompQual (MkNonEmpty (MkCompositeField kindCol (TyNamed kindDomQual)) [])
+      taggedKindComp : CompositeObj
+      taggedKindComp = MkCompositeObj kindCompQual
+        (MkNonEmpty (MkCompositeField tagCol (TyBuiltin TText)) [MkCompositeField kindCol (TyNamed kindDomQual)])
+      tagOnlyComp : CompositeObj
+      tagOnlyComp = MkCompositeObj kindCompQual (MkNonEmpty (MkCompositeField tagCol (TyBuiltin TText)) [])
+      metaCol : ColumnObj
+      metaCol = colOf itemIdent (ident "meta") (TyNamed kindCompQual)
+      throughComposite : TableObj
+      throughComposite = MkTableObj itemTbl Logged
+        (MkNonEmpty (colOf itemIdent idIdent (TyBuiltin TInt4)) [metaCol])
+        (pkOf1 itemIdent idIdent) [] Written FullPages
+      bothWays : TableObj
+      bothWays = MkTableObj itemTbl Logged
+        (MkNonEmpty (colOf itemIdent idIdent (TyBuiltin TInt4)) [colOf itemIdent kindColIdent (TyNamed kindDomQual), metaCol])
+        (pkOf1 itemIdent idIdent) [] Written FullPages
+      objs : CompositeObj -> TableObj -> List Integer -> List (DbObject Ev)
+      objs c t codes = baseEnv ++ [DbDomain (enumKindDomain codes), DbComposite c, DbTable t]
+      refusedChanging : ObjKind -> Outcome a -> Bool
+      refusedChanging k (Refused rs) =
+        any (\r => case r.kind of { NotImplemented (ChangingInstalled k' _) => k' == k; _ => False }) (neToList rs)
+      refusedChanging _ _ = False
+      -- The folder from `(c1, t)` holding codes 0, 1, 2 to `(c2, t)` admitting 0, 1, under `--contract`: refused for
+      -- changing the installed object of `kind`.
+      narrowingRefuses : String -> CompositeObj -> CompositeObj -> TableObj -> ObjKind -> Bool
+      narrowingRefuses label c1 c2 t kind =
+        case draft pg Fresh (freshTarget cat rp (label ++ "-v1") (objs c1 t [0, 1, 2])) noAuthorization of
+          Done (Drafted _ _ s1) =>
+            refusedChanging kind (draft pg (Installed s1) (windowTarget cat rp (label ++ "-v2") [] [] (objs c2 t [0, 1])) contracting)
+          _ => False in
+  [ ("enumeration held only through a composite column losing a code under --contract refuses GZ0090, never a validated ADD",
+      narrowingRefuses "cmp-enum" kindComp kindComp throughComposite KDomain)
+  , ("enumeration held by a column and through a composite column losing a code under --contract refuses GZ0090",
+      narrowingRefuses "cmp-both" kindComp kindComp bothWays KDomain)
+  , ("composite losing its enumeration attribute in the folder that narrows the enumeration refuses GZ0090 for the composite",
+      narrowingRefuses "cmp-attr" taggedKindComp tagOnlyComp throughComposite KComposite) ]
+
 -- 6. Dropping columns/CHECKs typed by a domain or composite (and surviving/dropped CHECK dep tracking + drop/narrow combo)
 runDomainColumnChecks : (0 pg : Pg19Assumed) -> (cat : Catalogue) -> RobustPlan cat -> List (String, Bool)
 runDomainColumnChecks pg cat rp =
@@ -959,7 +1031,8 @@ runSuite pg =
           , ("--rename and --reshape on same table refuses GZ1010", refusedCode "GZ1010" (decodeAuthorization renameAndReshape))
           , ("--reshape naming a column refuses GZ1012", refusedCode "GZ1012" (decodeAuthorization attrReshape)) ] in
       onlineChecks ++ domainChecks ++ reshapeChecks ++ runRefillSourceChecks pg emptyCat rp ++ authChecks ++ runDomainColumnChecks pg emptyCat rp
-        ++ runEnumNarrowHeldLockChecks pg emptyCat rp
+        ++ runEnumNarrowHeldLockChecks pg emptyCat rp ++ runEnumNarrowIndexDropChecks pg emptyCat rp
+        ++ runEnumNarrowInCompositeChecks pg emptyCat rp
     _ => [("empty catalogue plans locks", False)]
 
 -- Synthetic ~6,000-object reshape scale & O(N log N) budget test.

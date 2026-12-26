@@ -282,7 +282,7 @@ spellingOf cs cat w = MkSpelling cat stmt (constraintRefIdent cs) Grizzle.Ddl.Co
 renderOf : (cs : CheckedSchema) -> Outcome (CatalogRender (rosterOf (envOf cs)))
 renderOf cs = andThen (user "gp") (\root =>
   andThen (nextCodebook emptyCodebook cs) (\book =>
-    baseRender cs (MkSqlNames root (\_ => spellIn (UserSchema root) (UserRelation root)) (enumCodeOf book) InStatement)))
+    baseRender cs (MkSqlNames root (\_ => spellIn (UserSchema root) (UserRelation root)) (enumCodeOf book) (\_ => Missing) (\_, _ => Missing) InStatement)))
 
 record ReadSql where
   constructor MkReadSql

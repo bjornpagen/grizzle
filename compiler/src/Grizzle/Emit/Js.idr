@@ -193,9 +193,9 @@ programMembers p logins = valueOf (shape p)
         cellsOf [] [] = Done []
         cellsOf [] (_ :: _) = mismatch
         cellsOf (_ :: _) [] = mismatch
-        cellsOf ((k, Sum hs arms) :: more) ((_, TyBuiltin TInt2) :: cols) =
+        cellsOf ((k, Sum hs _ arms) :: more) ((_, TyBuiltin TInt2) :: cols) =
           andThen (armCells k (forget arms) cols) (\(cells, rest) => mapOutcome (\cs => CopySumTag k hs :: cells ++ cs) (cellsOf more rest))
-        cellsOf ((_, Sum _ _) :: _) (_ :: _) = mismatch
+        cellsOf ((_, Sum _ _ _) :: _) (_ :: _) = mismatch
         cellsOf ((k, EnumCodes _ hs) :: more) ((c, TyBuiltin TInt2) :: cols) =
           andThen (named k c) (\() => mapOutcome (CopyHandle k hs ::) (cellsOf more cols))
         cellsOf ((_, EnumCodes _ _) :: _) (_ :: _) = mismatch

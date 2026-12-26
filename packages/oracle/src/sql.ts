@@ -10,20 +10,32 @@ const acl = (column: string): string =>
 	`coalesce((select string_agg(x::text, ',' order by x::text collate "C") from unnest(${column}) x), '-')`
 
 /**
+ * Whether PostgreSQL can validate no check of the domain `domain` (an expression over the constraint's row): a
+ * relation with storage holds the domain inside another type (a composite's attribute, an array's element, a range's
+ * subtype, or a domain over one of those), where `ALTER DOMAIN … VALIDATE CONSTRAINT` answers 0A000 for good. A check
+ * widened online there stays unvalidated in a migrated installation and stands validated in a fresh one, over the same
+ * values (`Migrate.Gate.addsPending` asks no validation of it), so its validity is no fact two installations differ by.
+ * `inside` is false of the domain itself and of a domain over it, whose columns PostgreSQL does validate.
+ */
+const unvalidatable = (domain: string): string =>
+	`exists (with recursive holder(typ, inside) as (select ${domain}, false union select x.typ, x.inside from holder h cross join lateral (select t.oid as typ, h.inside as inside from pg_type t where t.typtype = 'd' and t.typbasetype = h.typ union all select t.typarray, true from pg_type t where t.oid = h.typ and t.typarray <> 0 union all select r.rngtypid, true from pg_range r where r.rngsubtype = h.typ union all select r.rngmultitypid, true from pg_range r where r.rngtypid = h.typ union all select c.reltype, true from pg_attribute a join pg_class c on c.oid = a.attrelid where a.atttypid = h.typ and a.attnum > 0 and not a.attisdropped and c.relkind in ('c', 'v') and c.reltype <> 0) x) select from holder h join pg_attribute a on a.atttypid = h.typ and a.attnum > 0 and not a.attisdropped join pg_class c on c.oid = a.attrelid where h.inside and c.relkind in ('r', 'm', 'p', 'i'))`
+
+/**
  * The installation's catalog, one fact a line (a definition's newlines written `\n`, so each stays one line): each
  * schema with its owner and grants; each relation with its kind, persistence, row security, options, owner and grants
  * (a view's definition beside it); each live column at its position with its type, collation, nullability, identity,
  * generation, default and grants; each constraint, index, trigger (and whether it fires), policy (its mode, command,
  * roles and expressions) and function or procedure (its definition, owner and grants) as PostgreSQL prints it; each type
  * and domain with its owner and grants, each enum's labels in order; each default privilege; each role but the
- * cluster's owner with its attributes and settings, and each membership.
+ * cluster's owner with its attributes and settings, and each membership. A check PostgreSQL has not validated reads
+ * as unvalidated, but for a domain's check it cannot validate (`unvalidatable`), which reads as a validated one does.
  */
 export const catalogSql = `select replace(line, E'\\n', '\\n') from (
 select 'schema ' || n.nspname || ' owner=' || pg_get_userbyid(n.nspowner) || ' acl=' || ${acl("n.nspacl")} as line from pg_namespace n where ${ownSchemas}
 union all select 'relation ' || n.nspname || '.' || c.relname || ' ' || c.relkind::text || ' persistence=' || c.relpersistence::text || ' rls=' || c.relrowsecurity::text || ' forcerls=' || c.relforcerowsecurity::text || ' options=' || coalesce(array_to_string(c.reloptions, ','), '-') || ' owner=' || pg_get_userbyid(c.relowner) || ' acl=' || ${acl("c.relacl")} || case when c.relkind in ('v', 'm') then ' view=' || pg_get_viewdef(c.oid) else '' end from pg_class c join pg_namespace n on n.oid = c.relnamespace where ${ownSchemas}
 union all select 'column ' || n.nspname || '.' || c.relname || ' ' || a.attnum || ' ' || a.attname || ' ' || format_type(a.atttypid, a.atttypmod) || ' collation=' || coalesce((select co.collname from pg_collation co where co.oid = a.attcollation), '-') || case when a.attnotnull then ' not null' else '' end || ' identity=' || a.attidentity::text || ' generated=' || a.attgenerated::text || coalesce(' default ' || pg_get_expr(d.adbin, d.adrelid), '') || ' acl=' || ${acl("a.attacl")} from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum where ${ownSchemas} and a.attnum > 0 and not a.attisdropped and c.relkind in ('r', 'p', 'v', 'm', 'c', 'f')
 union all select 'dropped ' || n.nspname || '.' || c.relname || ' ' || a.attnum from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace where ${ownSchemas} and a.attnum > 0 and a.attisdropped
-union all select 'constraint ' || n.nspname || '.' || co.conname || ' on ' || coalesce(c.relname, '-') || ' type ' || coalesce(format_type(nullif(co.contypid, 0), null), '-') || ' ' || pg_get_constraintdef(co.oid) || case when co.convalidated then '' else ' not valid' end from pg_constraint co join pg_namespace n on n.oid = co.connamespace left join pg_class c on c.oid = co.conrelid where ${ownSchemas}
+union all select 'constraint ' || n.nspname || '.' || co.conname || ' on ' || coalesce(c.relname, '-') || ' type ' || coalesce(format_type(nullif(co.contypid, 0), null), '-') || ' ' || case when co.convalidated then pg_get_constraintdef(co.oid) when co.contypid <> 0 and ${unvalidatable("co.contypid")} then regexp_replace(pg_get_constraintdef(co.oid), ' NOT VALID$', '') else pg_get_constraintdef(co.oid) || ' not valid' end from pg_constraint co join pg_namespace n on n.oid = co.connamespace left join pg_class c on c.oid = co.conrelid where ${ownSchemas}
 union all select 'index ' || pg_get_indexdef(i.indexrelid) || case when i.indisvalid then '' else ' invalid' end || case when i.indisready then '' else ' unready' end from pg_index i join pg_class c on c.oid = i.indexrelid join pg_namespace n on n.oid = c.relnamespace where ${ownSchemas}
 union all select 'trigger ' || pg_get_triggerdef(t.oid) || ' enabled=' || t.tgenabled::text from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace where ${ownSchemas} and not t.tgisinternal
 union all select 'policy ' || n.nspname || '.' || c.relname || ' ' || p.polname || ' permissive=' || p.polpermissive::text || ' ' || p.polcmd::text || ' to=' || coalesce((select string_agg(case when r = 0 then 'public' else pg_get_userbyid(r) end, ',' order by 1) from unnest(p.polroles) r), '-') || ' using ' || coalesce(pg_get_expr(p.polqual, p.polrelid), '-') || ' check ' || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '-') from pg_policy p join pg_class c on c.oid = p.polrelid join pg_namespace n on n.oid = c.relnamespace where ${ownSchemas}

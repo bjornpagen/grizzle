@@ -1348,17 +1348,35 @@ parseInt2EnumCheck chars =
         [] => Nothing
         _  => traverse parseSignedInt parts
 
--- True iff `nc` replaces a prior CHECK of the same name whose allowed int2 enum codes are a subset of `nc`'s codes.
+-- True iff every `(tag, body)` pair in `oldArms` appears unchanged in `newArms` and every tag in `newArms` is distinct
+-- (no duplicate WHEN branch can shadow an old arm), proving `oldSumCheck(v) => newSumCheck(v)` for all `v`.
+isStrictlyWideningSumCheck : List Char -> List Char -> Bool
+isStrictlyWideningSumCheck oldDef newDef =
+  case (parseSumArmsCheckParts oldDef, parseSumArmsCheckParts newDef) of
+    (Found (oldPre, oldArms), Found (newPre, newArms)) =>
+      oldPre == newPre
+        && allDistinctTags newArms
+        && all (\oa => any (== oa) newArms) oldArms
+    _ => False
+  where
+    allDistinctTags : List (List Char, List Char) -> Bool
+    allDistinctTags [] = True
+    allDistinctTags ((t, _) :: rest) = not (any (\(t', _) => t' == t) rest) && allDistinctTags rest
+
+-- True iff `nc` replaces a prior CHECK of the same name whose predicate strictly widens the prior CHECK: either an int2
+-- enumeration domain whose allowed codes are a superset (`oldCodes ⊆ newCodes`), or a sum domain's `arms__check`
+-- preserving the identical `num_nulls` prefix and every existing `WHEN <tag> THEN <body>` branch unchanged while adding
+-- new distinct arms.
 isStrictlyWideningDomainCheck : List StoredPart -> NamedCheck -> Bool
 isStrictlyWideningDomainCheck oldParts nc =
   let name = catalogName nc.name
       newDef = render (domainCheck nc) in
-  case (find (\p => p.name == name) oldParts, parseInt2EnumCheck (unpack newDef)) of
-    (Just oldPart, Just newCodes) =>
-      case parseInt2EnumCheck (unpack oldPart.definition) of
-        Just oldCodes => all (\c => elem c newCodes) oldCodes
-        Nothing => False
-    _ => False
+  case find (\p => p.name == name) oldParts of
+    Nothing => False
+    Just oldPart =>
+      case (parseInt2EnumCheck (unpack oldPart.definition), parseInt2EnumCheck (unpack newDef)) of
+        (Just oldCodes, Just newCodes) => all (\c => elem c newCodes) oldCodes
+        _ => isStrictlyWideningSumCheck (unpack oldPart.definition) (unpack newDef)
 
 -- True iff `nc` replaces a prior CHECK of the same name whose allowed int2 enum codes strictly contain `nc`'s codes
 -- (`newCodes ⊂ oldCodes`): an enumeration that lost a value and gained none.
@@ -1377,8 +1395,8 @@ isStrictlyNarrowingDomainCheck oldParts nc =
 -- `postPreHolders` holds the live domain-holder map after TX_PRE's table drops, table alters (`DropColumn` and
 -- `DropConstraint`), and table reshapes.
 -- A CHECK added to a domain that tables hold: one that widens an enumeration validates over the live rows (they met
--- the narrower CHECK before); one that narrows it, where `narrowsValidated` (under `--contract`, in a plan that clears
--- no stored table before TX_PRE), is added validated in TX_PRE after `tablePre` and `tableReshapes` beside the old
+-- the narrower CHECK before); one that narrows it, where `narrowsValidated` (under `--contract`, in a plan whose first
+-- transaction is TX_PRE), is added validated in TX_PRE after `tablePre` and `tableReshapes` beside the old
 -- CHECK's drop, PostgreSQL reading every surviving holder's rows under SHARE and refusing the transaction on a row
 -- that holds a retired code; any other validates only over holders proven empty.
 planDomainChange : (narrowsValidated : Bool) -> DomainHolders -> TotalMap ObjKey (DbObject ev) -> StoredObject -> AlterPlan ev
@@ -1391,26 +1409,36 @@ planDomainChange narrowsValidated postPreHolders goalByKey old@(MkStoredObject k
             then
               let droppedParts = filter (\c => not (elem c ncks)) ocks
                   addedChecks = filter (\nc => not (elem (MkStoredPart (catalogName nc.name) (render (domainCheck nc))) ocks)) d.checks
-                  holderKeys = tablesHoldingDomain k postPreHolders in
+                  holderKeys = tablesHoldingDomain k postPreHolders
+                  inCompTbl = domainInCompositeTable k postPreHolders in
               case (allFound (parseDomainCheckIdent dn) droppedParts, allFound (tableQualOf goalByKey) holderKeys) of
                 (Found dropIds, Found holderQuals) =>
-                  let sortedHolders = sortBy (\a, b => compare (catalogQual a) (catalogQual b)) holderQuals
-                      addedValidated = \nc : NamedCheck => narrowsValidated && not (null sortedHolders) && isStrictlyNarrowingDomainCheck ocks nc
-                      (narrowed, laterValidated) = partition addedValidated addedChecks
-                      narrowedNames = map (\nc => catalogName nc.name) narrowed
-                      (narrowDropIds, otherDropIds) = partition (\did => any (== catalogName did) narrowedNames) dropIds
-                      preDrops = map (AlterDomainDropCheck d.name) otherDropIds
-                      narrowDrops = map (AlterDomainDropCheck d.name) narrowDropIds
-                      preAdds = map (AlterDomainAddNotValid d.name) laterValidated
-                      narrowAdds = map (\nc => AlterDomainAddValidated d.name nc sortedHolders) narrowed
-                      vals = map (\nc => case sortedHolders of
-                                           [] => AlterDomainValidate d.name nc.name
-                                           hs => if isStrictlyWideningDomainCheck ocks nc
-                                                   then AlterDomainValidateWidened d.name nc.name
-                                                   else AlterDomainValidateEmpty d.name nc.name hs) laterValidated in
-                  { domainPre := preDrops ++ preAdds
-                  , domainPostTablePre := narrowDrops ++ narrowAdds
-                  , domainValidates := vals } emptyAlterPlan
+                  if inCompTbl
+                    then
+                      if all (isStrictlyWideningDomainCheck ocks) addedChecks
+                        then
+                          let drops = map (AlterDomainDropCheck d.name) dropIds
+                              adds = map (AlterDomainAddWidenedInComposite d.name) addedChecks in
+                          { domainPre := drops ++ adds } emptyAlterPlan
+                        else { alterRefusals := [changedRefusal old] } emptyAlterPlan
+                    else
+                      let sortedHolders = sortBy (\a, b => compare (catalogQual a) (catalogQual b)) holderQuals
+                          addedValidated = \nc : NamedCheck => narrowsValidated && not (null sortedHolders) && isStrictlyNarrowingDomainCheck ocks nc
+                          (narrowed, laterValidated) = partition addedValidated addedChecks
+                          narrowedNames = map (\nc => catalogName nc.name) narrowed
+                          (narrowDropIds, otherDropIds) = partition (\did => any (== catalogName did) narrowedNames) dropIds
+                          preDrops = map (AlterDomainDropCheck d.name) otherDropIds
+                          narrowDrops = map (AlterDomainDropCheck d.name) narrowDropIds
+                          preAdds = map (AlterDomainAddNotValid d.name) laterValidated
+                          narrowAdds = map (\nc => AlterDomainAddValidated d.name nc sortedHolders) narrowed
+                          vals = map (\nc => case sortedHolders of
+                                               [] => AlterDomainValidate d.name nc.name
+                                               hs => if isStrictlyWideningDomainCheck ocks nc
+                                                       then AlterDomainValidateWidened d.name nc.name
+                                                       else AlterDomainValidateEmpty d.name nc.name hs) laterValidated in
+                      { domainPre := preDrops ++ preAdds
+                      , domainPostTablePre := narrowDrops ++ narrowAdds
+                      , domainValidates := vals } emptyAlterPlan
                 _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
             else { alterRefusals := [changedRefusal old] } emptyAlterPlan
         _ => { alterRefusals := [changedRefusal old] } emptyAlterPlan
@@ -1695,13 +1723,31 @@ rebindForeignKey oldFkByKey droppedKeyMap o@(DbForeignKey fk) =
       Missing => ([], [], [])
 rebindForeignKey _ _ _ = ([], [], [])
 
+-- The objects of `os` in an order where each follows every object of `os` it depends on, or a dependency cycle (an
+-- internal error: the engine's objects never form one). Evaluates `keyOf` and `depsOf` once per element.
+ordered : (a -> ObjKey) -> (a -> List ObjKey) -> List a -> Outcome (List a)
+ordered keyOf depsOf os =
+  let keyed = map (\o => (keyOf o, o, depsOf o)) os
+      byKey = mapFromList (map (\(k, o, _) => (k, o)) keyed)
+      edges = concatMap (\(k, _, ds) => map (\d => (d, k)) (filter (\d => d /= k && memberMap d byKey) ds)) keyed in
+  case topoSort (graphFromEdges (map fst keyed) edges) of
+    Ordered ks => Done (concatMap (\k => case lookupMap k byKey of { Found o => [o]; Missing => [] }) ks)
+    Cyclic (MkNonEmpty k ks) =>
+      Internal (MkIce InMigrateDraft (FuelRanOut (FuelCycle (MkNonEmpty WholeInstallation []))))
+
+-- An alter plan with its unchanged surviving FKs re-bound (defined under `planAllAlters`, which ends in it).
+reboundForeignKeys : (olds : List StoredObject) -> (goal : List (DbObject ev)) -> AlterPlan ev -> AlterPlan ev
+
 -- Classify every changed nominal object, then compute domain validation holders after TX_PRE and any unchanged
 -- surviving FKs that must be dropped before table alters and re-bound after (e.g. when a UNIQUE constraint is
 -- absorbed into a new PRIMARY KEY or renamed, or when an FK column is retyped in a reshaped table).
-planAllAlters : MigrationAuth -> DropHolders -> List StoredObject -> List StoredObject -> List StoredObject -> List StoredObject
+-- `txPreFirst` tells of the alters of everything but the domains, their FKs re-bound, whether TX_PRE is the first
+-- transaction of their plan (a domain change adds no statement before TX_PRE): only there is a narrowed enumeration
+-- CHECK added validated.
+planAllAlters : MigrationAuth -> (txPreFirst : AlterPlan ev -> Bool) -> DropHolders -> List StoredObject -> List StoredObject -> List StoredObject -> List StoredObject
              -> List (DbObject ev) -> List StoredObject -> AlterPlan ev
-planAllAlters _ _ _ _ _ _ _ [] = emptyAlterPlan
-planAllAlters auth holders olds news keptFromOld dropped goal changed =
+planAllAlters _ _ _ _ _ _ _ _ [] = emptyAlterPlan
+planAllAlters auth txPreFirst holders olds news keptFromOld dropped goal changed =
   let ix = buildAlterIndex holders olds news keptFromOld goal
       changedDomains = filter (\o => case o.kind of { KDomain => True; _ => False }) changed
       changedDomainSet = mapFromList (map (\o => (o.key, ())) changedDomains)
@@ -1717,9 +1763,16 @@ planAllAlters auth holders olds news keptFromOld dropped goal changed =
               droppedTablesInPre = filter (\o => case o.kind of { KTable => not (memberMap o.key protectedMap); _ => False }) dropped
               afterPreDrops = foldl (\p, s => advance {ev} p (DropStored s)) initPrefix droppedTablesInPre
               afterPreTable = foldl (advance {ev}) afterPreDrops basePlan.tablePre
-              afterPreReshapes = foldl (advance {ev}) afterPreTable basePlan.tableReshapes in
-          foldl (\acc, o => mergeAlterPlan acc (planDomainChange (auth.contract && null basePlan.clearStored) afterPreReshapes.domainHolders ix.goalByKey o)) emptyAlterPlan changedDomains
+              afterPreReshapes = foldl (advance {ev}) afterPreTable basePlan.tableReshapes
+              orderedDomains = case ordered (.key) (.deps) changedDomains of
+                Done xs => xs
+                _ => changedDomains
+              narrowsValidated = auth.contract && txPreFirst (reboundForeignKeys olds goal basePlan) in
+          foldl (\acc, o => mergeAlterPlan acc (planDomainChange narrowsValidated afterPreReshapes.domainHolders ix.goalByKey o)) emptyAlterPlan orderedDomains
       combined = mergeAlterPlan basePlan domainPlan in
+  reboundForeignKeys olds goal combined
+
+reboundForeignKeys olds goal combined =
   case combined.droppedTableKeys of
     [] => combined
     _ =>
@@ -1775,18 +1828,6 @@ unsafeStatement (StopsTrafficWhileTouchingRows _ _) = StopsTrafficTouchingRows
 unsafeStatement (ValidatesUnadded k)                = OpValidatesUnadded (ddlOpNumber k)
 unsafeStatement (LeftNotValid k)                    = OpLeavesNotValid (ddlOpNumber k)
 unsafeStatement (GuardAfterNonAtomicCommit k)       = OpGuardAfterNonAtomicCommit (ddlOpNumber k)
-
--- The objects of `os` in an order where each follows every object of `os` it depends on, or a dependency cycle (an
--- internal error: the engine's objects never form one). Evaluates `keyOf` and `depsOf` once per element.
-ordered : (a -> ObjKey) -> (a -> List ObjKey) -> List a -> Outcome (List a)
-ordered keyOf depsOf os =
-  let keyed = map (\o => (keyOf o, o, depsOf o)) os
-      byKey = mapFromList (map (\(k, o, _) => (k, o)) keyed)
-      edges = concatMap (\(k, _, ds) => map (\d => (d, k)) (filter (\d => d /= k && memberMap d byKey) ds)) keyed in
-  case topoSort (graphFromEdges (map fst keyed) edges) of
-    Ordered ks => Done (concatMap (\k => case lookupMap k byKey of { Found o => [o]; Missing => [] }) ks)
-    Cyclic (MkNonEmpty k ks) =>
-      Internal (MkIce InMigrateDraft (FuelRanOut (FuelCycle (MkNonEmpty WholeInstallation []))))
 
 -- How one created object enters the plan: created by its own CREATE, an index built plainly when its table is created
 -- in the same folder or CONCURRENTLY outside a transaction when its table already exists, a foreign key added and
@@ -2023,38 +2064,44 @@ changeSegments existing creating drops creates alters steps =
           , map (ValidateConstraint . ForeignKeyAdd) lateNotValidFks
           , alters ++ tailDrops ]
         else if hasDataSteps then
-          let dropSegs : List (List (DdlChange ev))
-              dropSegs = if hasDropStop then [tailDrops] else []
-              inlineDrops : List (DdlChange ev)
-              inlineDrops = if hasDropStop then [] else tailDrops in
+          -- Partition reverse-topologically-sorted `txDrops` into `preStepDrops` (every traffic-stopping drop plus
+          -- every drop that transitively depends on one, which runs in the pre-step catalog-only transaction after
+          -- `restInTx` and `alters` so `dataSteps` always commits atomically in the final transaction) and
+          -- `finalDrops` (non-blocking drops that share the final transaction with `dataSteps`).
+          let preStepSet : TotalMap ObjKey ()
+              preStepSet = foldr (\o, s =>
+                if stopsTrafficOp (DropStored {ev} o) || any (\d => memberMap d s) o.deps
+                  then insertMap o.key () s
+                  else s) emptyMap txDrops
+              preStepSplit = partition (\o => memberMap o.key preStepSet) txDrops
+              preStepDrops = map DropStored (fst preStepSplit)
+              finalDrops = map DropStored (snd preStepSplit) in
           if not hasFilledExisting then
             if null lateNotValidFks && not hasCreateStop && not hasAlterStop then
               if null lateOnlineIndexes
-                then [ map (createChange creating) restInTx ++ alters ++ dataSteps ++ lawSteps
-                     , tailDrops ]
+                then [ map (createChange creating) restInTx ++ alters ++ preStepDrops
+                     , dataSteps ++ lawSteps ++ finalDrops ]
                 else [ map (createChange creating) restInTx
                      , map (createChange creating) lateOnlineIndexes
-                     , alters ++ dataSteps ++ lawSteps
-                     , tailDrops ]
+                     , alters ++ preStepDrops
+                     , dataSteps ++ lawSteps ++ finalDrops ]
             else
-              [ map (createChangeOnlineFk creating creatingWritten) restInTx ++ alters
+              [ map (createChangeOnlineFk creating creatingWritten) restInTx ++ alters ++ preStepDrops
               , map (createChange creating) lateOnlineIndexes
-              , dataSteps ++ map (ValidateConstraint . ForeignKeyAdd) lateNotValidFks ++ lawSteps ++ inlineDrops ]
-              ++ dropSegs
+              , dataSteps ++ map (ValidateConstraint . ForeignKeyAdd) lateNotValidFks ++ lawSteps ++ finalDrops ]
           else
             let isDeferredFk = \o : DbObject ev => isLateNotValidFk o || isEmptyChildToExistingFk o
                 (deferredObjs, mainCreates) = partition (\o => isDeferredFk o || isExistingRls creating o) restInTx
                 deferredFks = the (List ForeignKeyObj) (concatMap (\o => case o of { DbForeignKey fk => if isDeferredFk o then [fk] else []; _ => [] }) deferredObjs)
                 deferredRls = filter (isExistingRls creating) deferredObjs
-                catalogGate = map (createChange creating) deferredRls ++ map (AddNotValid . ForeignKeyAdd) deferredFks ++ alters in
+                catalogGate = map (createChange creating) deferredRls ++ map (AddNotValid . ForeignKeyAdd) deferredFks ++ alters ++ preStepDrops in
             if null catalogGate && null lateOnlineIndexes then
-              [ map (createChange creating) mainCreates ++ dataSteps ++ lawSteps ++ inlineDrops ] ++ dropSegs
+              [ map (createChange creating) mainCreates ++ dataSteps ++ lawSteps ++ finalDrops ]
             else
               [ map (createChange creating) mainCreates
               , map (createChange creating) lateOnlineIndexes
               , catalogGate
-              , dataSteps ++ map (ValidateConstraint . ForeignKeyAdd) deferredFks ++ lawSteps ++ inlineDrops ]
-              ++ dropSegs
+              , dataSteps ++ map (ValidateConstraint . ForeignKeyAdd) deferredFks ++ lawSteps ++ finalDrops ]
         else
           let isDeferredFk = \o : DbObject ev => isLateNotValidFk o || isEmptyChildToExistingFk o
               (deferredObjs, mainCreates) = partition (\o => isDeferredFk o || isExistingRls creating o) restInTx
@@ -2193,9 +2240,21 @@ isCatPostInPlace : DdlChange ev -> Bool
 isCatPostInPlace (AlterPolicy _) = True
 isCatPostInPlace _               = False
 
+-- The next catalog's object an in-place alter of `inPlaceOthers` restates: what its statement reads is that object's
+-- dependencies.
+inPlaceGoal : DdlChange ev -> List (DbObject ev)
+inPlaceGoal (ReplaceView v)         = [DbView v]
+inPlaceGoal (TransferReplaceView v) = [DbView v]
+inPlaceGoal (ReplaceFunction fn)    = [DbFunction fn]
+inPlaceGoal (ReplaceGrant {k} g)    = [DbGrant k g]
+inPlaceGoal (AlterPolicy p)         = [DbRlsPolicy p]
+inPlaceGoal (AlterLoginLimit r _)   = [DbRole r]
+inPlaceGoal _                       = []
+
 isCatPostDrop : StoredObject -> Bool
 isCatPostDrop o = case o.kind of
   KTable      => True
+  KView       => True
   KForeignKey => True
   KRlsEnable  => True
   KPolicy     => True
@@ -2232,6 +2291,8 @@ orderRefillsAndFilled creating refills filledK =
 --      drops; each in its own `-- grizzle: no-transaction` file);
 --   5. `TX_POST_CAT` (catalog-only `FirstStop`): `uniqueAttach`, `domainValidates`, `FirstStop` `catPostCreates`
 --      (new Written tables, plain indexes, valid/NOT VALID FKs, RLS), `reboundFks` (`AddNotValid`), `AlterPolicy`;
+--      when a `postAlterDrop` takes a catalog lock (`isCatPostDrop`), every in-place alter too, before those drops,
+--      and with them here every create an in-place alter of this segment reads (`inPlaceGoal`'s dependencies);
 --   6. `TX_FINAL` (all `NoStop` row-touching + `quiet` objects, committed atomically with generation history):
 --      `checkValidates`, `ValidateConstraint` for `NOT VALID` FKs, `quiet` creates (functions, writeFunctions, views,
 --      grants), `quiet` in-place alters (`ReplaceView`/`ReplaceFunction`/`ReplaceGrant`/`AlterLoginLimit`),
@@ -2283,7 +2344,12 @@ onlineAlterSegments creating drops creates ap steps =
       (onlineIdxObjs, restCreates1) = partition isOnlineCreateIdx restCreates0
       onlineCreateIndexes = the (List IndexObj) (concatMap (\(_, o, _) => case o of { DbIndex i => [i]; _ => [] }) onlineIdxObjs)
       (newFilledAndDepsK, postAlterCreatesK) = partitionFilledCreates creating restCreates1
-      catInPlaceDeps = concatMap (\c => case c of { AlterPolicy p => objDeps {ev} (DbRlsPolicy p); _ => [] }) ap.inPlaceOthers
+      hasCatPostDrop = any isCatPostDrop postAlterDrops
+      (catInPlace, quietInPlace) =
+        if hasCatPostDrop
+          then (ap.inPlaceOthers, the (List (DdlChange ev)) [])
+          else partition isCatPostInPlace ap.inPlaceOthers
+      catInPlaceDeps = concatMap (\c => concatMap (objDeps {ev}) (inPlaceGoal c)) catInPlace
       catSeeds = foldl (\m, k => insertMap k () m)
                    (mapFromList (concatMap (\(k, o, _) => if isCatPostCreateSeed o then [(k, ())] else []) postAlterCreatesK))
                    catInPlaceDeps
@@ -2300,11 +2366,6 @@ onlineAlterSegments creating drops creates ap steps =
             && not (memberMap (typeRelKey fk.table) creating && memberMap (typeRelKey fk.target) creating)
         _ => False
       postNotValidFks = the (List ForeignKeyObj) (concatMap (\o => case o of { DbForeignKey fk => if isPostNotValidFk o then [fk] else []; _ => [] }) catPostCreates)
-      hasCatPostDrop = any isCatPostDrop postAlterDrops
-      (catInPlace, quietInPlace) =
-        if hasCatPostDrop
-          then (ap.inPlaceOthers, the (List (DdlChange ev)) [])
-          else partition isCatPostInPlace ap.inPlaceOthers
       (catPostDrops, earlyQuietPostDrops) =
         if hasCatPostDrop
           then (postAlterDrops, the (List StoredObject) [])
@@ -2354,6 +2415,13 @@ onlineAlterSegments creating drops creates ap steps =
       case sameKind o.kind KIndex of
         Found isIndex => (DropIndexOnline o isIndex :: online, rest)
         Missing => (online, o :: rest)
+
+-- Whether TX_PRE is the first transaction of the online plan of `ap` over `drops`: nothing is in the two segments
+-- `onlineAlterSegments` puts before it (`TX_CLEAR` and `NO_TX_PRE_DROP_IDX`, which no create and no step enters).
+txPreIsFirst : (drops : List StoredObject) -> AlterPlan ev -> Bool
+txPreIsFirst drops ap = case onlineAlterSegments emptyMap drops [] ap [] of
+  clear :: preDropIdx :: _ => null clear && null preDropIdx
+  _ => False
 
 -- The next snapshot at an ordinal, keeping this window, or the engine's own fault (a contract id or an object key given
 -- twice, or a window the ordinal cannot hold).
@@ -2543,7 +2611,14 @@ draftWithNextBody pg previous target auth goalObjs keeps admitted steps nextObjs
                   contentNewsKeys = mapFromList (map (\o => (o.key, ())) contentNews)
                   retained = contentNews ++ filter (\o => isSourceView o && not (memberMap o.key contentNewsKeys)) news in
               indexByDep (\_ => True) retained
-          ap = planAllAlters auth holders olds news keptFromOld dropped goalObjs changed
+          -- The plan's drops before they are ordered, its alters rebuilding `rebuilt`.
+          dropInputsOf : List StoredObject -> List StoredObject
+          dropInputsOf rebuilt = dedupByKey (.key) (dropped ++ released ++ revoked ++ rebuilt)
+          txPreFirst : AlterPlan ev -> Bool
+          txPreFirst alters = case ordered (.key) (.deps) (dropInputsOf (dedupByKey (.key) alters.rebuiltDrops)) of
+            Done dropOrder => txPreIsFirst (reverse dropOrder) alters
+            _ => False
+          ap = planAllAlters auth txPreFirst holders olds news keptFromOld dropped goalObjs changed
           installs = concatMap (\c => case c of { Install n => [(n.key, ())]; _ => [] }) content
           creating = unionMapWith (\a, _ => a) createdKeys (mapFromList installs)
           refusals = ap.alterRefusals ++ map replacedRefusal replaced
@@ -2558,7 +2633,7 @@ draftWithNextBody pg previous target auth goalObjs keeps admitted steps nextObjs
               dedupRebuiltCreates = dedupByKey objKey ap.rebuiltCreates
               dedupReboundFks = dedupByKey (\fk => objKey {ev} (DbForeignKey fk)) ap.reboundFks
               apDedup = { rebuiltDrops := dedupRebuiltDrops, rebuiltCreates := dedupRebuiltCreates, reboundFks := dedupReboundFks } ap
-              allDropInputs = dedupByKey (.key) (dropped ++ released ++ revoked ++ dedupRebuiltDrops)
+              allDropInputs = dropInputsOf dedupRebuiltDrops
               allCreateInputs = dedupByKey objKey (filter (\o => memberMap (objKey o) creating) goalObjs ++ dedupRebuiltCreates)
               keyedCreateInputs = map (\o => (objKey o, o, objDeps o)) allCreateInputs in
           andThen (ordered (.key) (.deps) allDropInputs) (\dropOrder =>

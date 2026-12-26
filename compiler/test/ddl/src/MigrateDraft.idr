@@ -79,7 +79,7 @@ NoLocks = NoBodies
 
 -- The installation's names under root `r`.
 names : RootName -> Codebook -> SqlNames
-names r book = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r)) (enumCodeOf book) InStatement
+names r book = MkSqlNames r (\q => spellIn (UserSchema r) (UserRelation r)) (enumCodeOf book) (\_ => Missing) (\_, _ => Missing) InStatement
 
 -- The schema's objects, as the tuple driver builds them (TupleDdl), with no program's index demand.
 schemaOf : (0 pg : Pg19Assumed) -> Codebook -> CompileInput -> Outcome (RootName, Codebook, SchemaObjects)

@@ -260,7 +260,10 @@ builtinFromItem _ rd a (BSeries lo hi) =
 builtinFromItem render rd a (BSumArm cellTy cell tag _) =
   andThen (render.catSums.sumArmUnnest cellTy tag) (\u =>
   mapOutcome (\x => case u of
-    ArmArray slot fs => FromUnnest (EFieldAccess x slot ::: []) a (FnCols (map field (neToList fs)))
+    ArmArray slot Nothing fs => FromUnnest (EFieldAccess x slot ::: []) a (FnCols (map field (neToList fs)))
+    ArmArray slot (Just (code, tags, comp)) fs =>
+      FromUnnest (ECase ((EBinOp OpEq (EFieldAccess x (spell (FenceColumn 0))) (ECast (Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitInt code)) (TyNamed tags)), EFieldAccess x slot) ::: [])
+                        (EArray (TyNamed comp) []) ::: []) a (FnCols (map field (neToList fs)))
     ArmTagOnly code tags =>
       FromUnnest (ECase ((EBinOp OpEq (EFieldAccess x (spell (FenceColumn 0))) (ECast (Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitInt code)) (TyNamed tags)),
                           EArray (TyBuiltin TBool) [Grizzle.Sql.Ast.ELit (Grizzle.Sql.Ast.LitBool True)]) ::: [])

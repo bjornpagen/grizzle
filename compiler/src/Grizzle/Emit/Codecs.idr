@@ -136,9 +136,15 @@ public export
 keyStrings : List PropKey -> TsExpr
 keyStrings ks = EArray (map (EString . keyText) ks)
 
-||| A sum cell's slots (Logical.SumCell): its arms with fields, in order, by tag.
-sumSlots : List (PropKey, List (PropKey, Wire)) -> TsExpr
-sumSlots arms = keyStrings (map fst (filter (\(_, fs) => not (isNil fs)) arms))
+||| A sum cell's physical slots (Logical.SumCell): for each slot in composite column order, the single arm handle bound
+||| to it (`"Circle"`) or the array of handles sharing that physical slot (`["edit-rejected", "retire-rejected"]`).
+||| Single-arm slots emit plain strings so existing schemas keep byte-identical codecs and contract ids.
+sumSlots : List (List PropKey) -> TsExpr
+sumSlots slots = EArray (map oneSlot slots)
+  where
+    oneSlot : List PropKey -> TsExpr
+    oneSlot [k] = EString (keyText k)
+    oneSlot ks = keyStrings ks
 
 public export
 natExpr : Nat -> TsExpr
@@ -209,7 +215,7 @@ mutual
   wireTypeOf _ (Domain d _)       = domainType d
   wireTypeOf dir (Record fs)      = TRecord (fieldTypesOf dir fs)
   wireTypeOf dir (Array w)        = TArray (wireTypeOf dir w)
-  wireTypeOf dir (Sum _ (a ::: as)) = TUnion (armTypeOf dir a ::: armTypesOf dir as)
+  wireTypeOf dir (Sum _ _ (a ::: as)) = TUnion (armTypeOf dir a ::: armTypesOf dir as)
   wireTypeOf _ (EnumCodes _ hs)   = literals (map (keyText . snd) hs)
 
   public export
@@ -278,7 +284,7 @@ readScalar (Domain d w)    = case readScalar w of
   NotScalar k => NotScalar k
 readScalar (Record _) = NotScalar WireComposite
 readScalar (Array _)    = NotScalar WireArray
-readScalar (Sum _ _)    = NotScalar WireSum
+readScalar (Sum _ _ _)  = NotScalar WireSum
 readScalar (EnumCodes _ _) = NotScalar WireEnumeration
 
 ||| A scalar's tag in every kit (Grizzle.Emit.Runtime): `c.int8`, `R.wire.int8`, `R.kit.keyPart.int8`, `R.json.of.int8`.
@@ -364,7 +370,7 @@ mutual
     ERun KitComposite [cell, EArrow [paramFor fs PFields] (EObject (readFields fs (local PFields)))]
   readCell (Array w)        cell =
     EMap (ERun WireArray [cell]) (EArrow [param PElem] (readCell w (local PElem)))
-  readCell (Sum hs (a ::: as)) cell = ERun KitSum [cell, handleNames (forget hs), sumSlots (a :: as), EObject (armReader a :: armReaders as)]
+  readCell (Sum hs sls (a ::: as)) cell = ERun KitSum [cell, handleNames (forget hs), sumSlots sls, EObject (armReader a :: armReaders as)]
   readCell (EnumCodes _ hs)    cell = ERun KitHandleOf [cell, handleNames hs]
 
   ||| The members of `fields`, member n read from cell n of `row` (an expression of `Cells`).
@@ -557,7 +563,7 @@ mutual
   writeParam _ (Array w)        v p =
     EKit MArray
       [v, pathExpr p, EKitArrow [param PValue] UsesKit [param PPath] (writeParam InLiteral w (local PValue) (Under (param PPath) []))]
-  writeParam _ (Sum hs (a ::: as)) v p = EKit MSumOf [v, handleCodes (forget hs), sumSlots (a :: as), EObject (armWriter p a :: armWriters p as)]
+  writeParam _ (Sum hs sls (a ::: as)) v p = EKit MSumOf [v, handleCodes (forget hs), sumSlots sls, EObject (armWriter p a :: armWriters p as)]
   writeParam _ (EnumCodes _ hs)    v p = EKit {k = EncodeKit} MHandle [v, handleCodes hs, pathExpr p]
 
   ||| A composite's fields, each in a literal, its path the composite's and the field's name.
@@ -883,7 +889,7 @@ mutual
   jsonRead (Record fs) v p =
     EKit JRecord [v, keyStrings p, EKitArrow [paramFor fs PElem] (kitUseFor fs) [] (EObject (jsonMembers p fs))]
   jsonRead (Array w) v p = EKit JArray [v, keyStrings p, EKitArrow [param PElem] UsesKit [] (jsonRead w (local PElem) p)]
-  jsonRead (Sum _ (a ::: as)) v p = EKit JSum [v, keyStrings p, EObject (jsonArm p a :: jsonArms p as)]
+  jsonRead (Sum _ _ (a ::: as)) v p = EKit JSum [v, keyStrings p, EObject (jsonArm p a :: jsonArms p as)]
   jsonRead (Scalar s) v p = writeScalar JsonKit JsonNotCopy (ScalarOf s) v (Static p)
   jsonRead (EnumCodes _ hs) v p = EKit {k = JsonKit} MHandle [v, handleCodes hs, keyStrings p]
 
@@ -911,7 +917,7 @@ mutual
   jsonWrite (Record fs)  v = ERun JsonObject [EArray (jsonFields fs v)]
   jsonWrite (Array w)      v =
     ERun JsonList [EMap v (EArrow [param PElem] (jsonWrite w (local PElem)))]
-  jsonWrite (Sum _ (a ::: as)) v = ERun JsonSumOf [v, EObject (jsonArmWriter a :: jsonArmWriters as)]
+  jsonWrite (Sum _ _ (a ::: as)) v = ERun JsonSumOf [v, EObject (jsonArmWriter a :: jsonArmWriters as)]
   jsonWrite (Scalar s)     v = ERun (JsonOf (Fixed (fixedOf s))) [v]
   jsonWrite (Text _)       v = ERun (JsonOf ReadText) [v]
   jsonWrite (Bytea _ _)    v = ERun (JsonOf ReadBytea) [v]
@@ -1642,7 +1648,7 @@ mutual
   refinementsOf acc (Domain d w)   = refinementsOf (addRefinement acc (d, w)) w
   refinementsOf acc (Record fs)  = fieldRefinements acc fs
   refinementsOf acc (Array w)      = refinementsOf acc w
-  refinementsOf acc (Sum _ ((_, fs) ::: as)) = armRefinements (fieldRefinements acc fs) as
+  refinementsOf acc (Sum _ _ ((_, fs) ::: as)) = armRefinements (fieldRefinements acc fs) as
   refinementsOf acc (Scalar _)     = acc
   refinementsOf acc (Text _)       = acc
   refinementsOf acc (Bytea _ _)    = acc
@@ -1753,7 +1759,7 @@ mutual
   paramTextBytes (Scalar WSha256)    = 66
   paramTextBytes (Record fs)  = 2 + fieldTextBytes fs
   paramTextBytes (Array _)      = 2
-  paramTextBytes (Sum _ _)      = 2
+  paramTextBytes (Sum _ _ _)    = 2
   paramTextBytes (EnumCodes _ _)   = 5   -- a code is a smallint of at least 0
 
   fieldTextBytes : List (PropKey, Wire) -> Nat
@@ -1766,7 +1772,7 @@ mutual
   export
   jsonOverhead : Wire -> Nat
   jsonOverhead (Record fs)  = 2 + fieldsOverhead fs
-  jsonOverhead (Sum _ (a ::: as)) = max (armOverhead a) (armsOverhead as)
+  jsonOverhead (Sum _ _ (a ::: as)) = max (armOverhead a) (armsOverhead as)
   jsonOverhead (Array _)      = 2
   jsonOverhead (Domain _ w)   = jsonOverhead w
   jsonOverhead _              = 2
@@ -1789,7 +1795,7 @@ mutual
   elementOverheads : Wire -> List Nat
   elementOverheads (Array w)      = (jsonOverhead w + 1) :: elementOverheads w
   elementOverheads (Record fs)  = fieldsElements fs
-  elementOverheads (Sum _ ((_, fs) ::: as)) = fieldsElements fs ++ armsElements as
+  elementOverheads (Sum _ _ ((_, fs) ::: as)) = fieldsElements fs ++ armsElements as
   elementOverheads (Domain _ w)   = elementOverheads w
   elementOverheads _              = []
 
@@ -1828,7 +1834,7 @@ mutual
   armShadowsTag (Domain _ w)  = armShadowsTag w
   armShadowsTag (Record fs) = fieldsShadowTag fs
   armShadowsTag (Array w)     = armShadowsTag w
-  armShadowsTag (Sum _ ((_, fs) ::: as)) = elem "tag" (map fst fs) || fieldsShadowTag fs || armsShadowTag as
+  armShadowsTag (Sum _ _ ((_, fs) ::: as)) = elem "tag" (map fst fs) || fieldsShadowTag fs || armsShadowTag as
   armShadowsTag (Scalar _)    = False
   armShadowsTag (Text _)      = False
   armShadowsTag (Bytea _ _)   = False

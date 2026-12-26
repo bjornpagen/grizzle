@@ -552,15 +552,18 @@ unspelt = spell (Variable 4294967295)
 export
 baseRender : (cat : CheckedSchema) -> SqlNames -> Outcome (CatalogRender (rosterOf (envOf cat)))
 baseRender cat names =
-  let fns = declarations (envOf cat) KFunction
+  let names' = case sumCells names cat of
+                 Done cs => { sumSlotOf := sumSlotLookup cs } names
+                 _ => names
+      fns = declarations (envOf cat) KFunction
       -- each declared relation, layer and function by its name, spelled once from its declaration's identifier
       tables = mapFromList (map (\r => ((declName (envOf cat) r).name, spell (UserRelation (declIdent (envOf cat) r)))) (declarations (envOf cat) KRelation))
       schemas = mapFromList (map (\l => ((declName (envOf cat) l).schema, spell (UserSchema (declIdent (envOf cat) l)))) (declarations (envOf cat) KLayer))
       fnIdents = mapFromList (map (\f => ((declName (envOf cat) f).name.userNameText, spell (UserFunction (declIdent (envOf cat) f)))) fns)
       -- each declared function by its name: its layer and its arguments' declared order
       fnDecls = mapFromList (map (\f => ((declName (envOf cat) f).name.userNameText, ((declName (envOf cat) f).schema, map fst (fnSig (envOf cat) f).args))) fns) in
-  Done (MkCatalogRender names (spellerOf (rosterNames (envOf cat))) (table schemas tables) (\a => spell (attrColumn a))
-          (call fnDecls schemas fnIdents) (sumSpelling names cat) (\n => spell (Alias (cast n))))
+  Done (MkCatalogRender names' (spellerOf (rosterNames (envOf cat))) (table schemas tables) (\a => spell (attrColumn a))
+          (call fnDecls schemas fnIdents) (sumSpelling names' cat) (\n => spell (Alias (cast n))))
   where
     -- a name the catalogue lacks: unreachable for catalogue-derived terms
     ident : Ord k => TotalMap k SqlIdent -> k -> SqlIdent

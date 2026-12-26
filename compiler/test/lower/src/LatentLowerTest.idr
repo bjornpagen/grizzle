@@ -207,7 +207,7 @@ jsVectorSumArmSpec stagedElemTy armWire =
                    , (spell (FenceColumn 1), TyArray stagedElemTy) ]
       copySpec : CopySpec 1
       copySpec = MkCopySpec (MkStagingTableCopy stageTbl stCols) FZ
-      sumWire = Sum ((0, propKey "empty") ::: [(1, propKey "vec")])
+      sumWire = Sum ((0, propKey "empty") ::: [(1, propKey "vec")]) [[propKey "vec"]]
                     ((propKey "empty", []) ::: [(propKey "vec", [(propKey "v", armWire)])])
   in MkProgramSpec
        (MkDeclPath DeclUpdateProgram (MkQualName (MkSchemaName "Load") (userNameLit "loadItems")))

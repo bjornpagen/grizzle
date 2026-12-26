@@ -1029,7 +1029,7 @@ storedScopedDerivedFailures pg =
             named q = case (identName q.schema.schemaText, identName q.name.userNameText) of
               (IsIdentName l, IsIdentName n) => spellIn (UserSchema l) (UserRelation n)
               _ => MkQualIdent unsp unsp
-            ns = MkSqlNames root named (\_, _ => Missing) InStatement
+            ns = MkSqlNames root named (\_, _ => Missing) (\_ => Missing) (\_, _ => Missing) InStatement
             actorIdent = identLit (userNameLit "actor")
             roles = ddlRoles [MkGrizzleRole actorPath (spell (ReadRole root actorIdent)) (spell (WriterRole root actorIdent))] in
         case baseRender (schemaOf ls) ns of
@@ -1167,7 +1167,7 @@ rosterPolicyFailures pg =
                       named q = case (identName q.schema.schemaText, identName q.name.userNameText) of
                         (IsIdentName l, IsIdentName n) => spellIn (UserSchema l) (UserRelation n)
                         _ => MkQualIdent unsp unsp
-                      ns = MkSqlNames root named (\_, _ => Missing) InStatement
+                      ns = MkSqlNames root named (\_, _ => Missing) (\_ => Missing) (\_, _ => Missing) InStatement
                       actorIdent = identLit (userNameLit "actor")
                       roles = ddlRoles [MkGrizzleRole actorPath (spell (ReadRole root actorIdent)) (spell (WriterRole root actorIdent))] in
                   case baseRender (schemaOf ls) ns of

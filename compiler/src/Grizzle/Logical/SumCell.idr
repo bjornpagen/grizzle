@@ -27,6 +27,7 @@ import Grizzle.TypeSpelling
 import Grizzle.Refusal
 import Grizzle.Name
 import Grizzle.Sql.Ast
+import Grizzle.Sql.Print
 import Grizzle.Scalar.Sql
 import Grizzle.Check.Schema
 import Grizzle.Check.Catalogue
@@ -47,8 +48,17 @@ export
 tagColumn : SqlIdent
 tagColumn = cellColumn 0
 
-||| An arm with fields: its slot in the cell (`c_<k>`, k from 1 in declared order among the arms with fields), its own
-||| composite, and its fields in declared order, field i at `c_<i>` of the composite.
+||| One distinct physical array slot in a sum's cell composite (`c__<k> <composite>[]`), possibly shared across
+||| multiple arms whose fields resolve to the same base SQL types.
+public export
+record CellSlot where
+  constructor MkCellSlot
+  slot       : SqlIdent
+  composite  : QualIdent
+  fieldTypes : NonEmpty SqlType
+
+||| An arm with fields: its slot in the cell (`c_<k>`, k from 1), that slot's composite, and the arm's fields in
+||| declared order, field i at `c_<i>` of the composite.
 public export
 record ArmSlot (0 r : Roster) where
   constructor MkArmSlot
@@ -79,7 +89,9 @@ armHandle : ArmCell r -> Name
 armHandle = (.handle) . armTag
 
 ||| A sum's cell: its domain (the type every column, cast and parameter of the sum is typed by), its composite, its
-||| tags enumeration's domain (the tag's type) and its arms in that enumeration's order.
+||| tags enumeration's domain (the tag's type), its distinct physical array slots (`cellSlots`, in composite column
+||| order `c__1 .. c__M`), and its arms (in codebook code order when fitting an installed cell, or the enumeration's
+||| order on a fresh install).
 public export
 record SumCell (0 r : Roster) where
   constructor MkSumCell
@@ -88,9 +100,10 @@ record SumCell (0 r : Roster) where
   domain : QualIdent
   composite : QualIdent
   tagDomain : QualIdent
+  cellSlots : List CellSlot
   arms : NonEmpty (ArmCell r)
 
-||| The slots of a cell's arms with fields, in order.
+||| Every slotted arm's binding (one per arm with fields; multiple arms may share one physical `CellSlot`).
 export
 slots : {0 r : Roster} -> SumCell r -> List (ArmSlot r)
 slots c = concatMap one (neToList c.arms)
@@ -98,6 +111,24 @@ slots c = concatMap one (neToList c.arms)
     one : ArmCell r -> List (ArmSlot r)
     one (Fieldless _) = []
     one (Slotted _ s) = [s]
+
+||| For each physical slot in `c.cellSlots`, the arm handle names bound to that slot (in `c.arms` order).
+export
+wireSlotsOf : {0 r : Roster} -> SumCell r -> List (List Name)
+wireSlotsOf c = map (\cs => concatMap (matches cs.slot) (neToList c.arms)) c.cellSlots
+  where
+    matches : SqlIdent -> ArmCell r -> List Name
+    matches _ (Fieldless _) = []
+    matches sl (Slotted t a) = if a.slot == sl then [t.handle] else []
+
+||| Lookup an arm's assigned physical cell slot (`c__k`) across a list of `SumCell`s.
+export
+sumSlotLookup : {0 r : Roster} -> List (SumCell r) -> QualName -> List Char -> Lookup SqlIdent
+sumSlotLookup cs q handle = case findFirst (\c => c.sum == q) cs of
+  Missing => Missing
+  Found c => case findFirst (\a => unpack (armHandle a).text == handle) (neToList c.arms) of
+    Found (Slotted _ s) => Found s.slot
+    _ => Missing
 
 -- A content-named internals composite, its content the lines that decide its attributes (its kind, the sum's layer
 -- and name, the arm's tag, each field's name and type spelling).
@@ -108,31 +139,132 @@ composite root lines =
 fieldLines : RosterSpell r -> List (Name, Typed r) -> List Bytes
 fieldLines sp fs = map (\(f, t) => bytesFromUtf8 (f.text ++ "\t" ++ spellingText (spellIn sp t.ty) ++ "\n")) fs
 
-||| The cell of a sum declared with `tags` and `arms` (in the enumeration's order), its names under `ns`: each arm's tag
-||| holds its value's live code, from the codebook carried to this description (Check.Codebook), which holds a code for
-||| every declared value, so a value without one is an internal error.
+||| The base PostgreSQL type stored in an arm composite attribute for a declared field type (resolving refinement types
+||| to their base type, matching `Ddl.Objects.resolve`).
 export
-sumCellOf : {0 r : Roster} -> SqlNames -> RosterSpell r -> Slot r KSum -> QualName -> QualName -> NonEmpty (Name, List (Name, Typed r)) -> Outcome (SumCell r)
-sumCellOf ns sp sl q tags (MkNonEmpty a0 as) =
-  let head = bytesFromUtf8 (schemaText q.schema ++ "\n" ++ q.name.userNameText ++ "\n")
-      body = bytesFromUtf8 "sum\n" :: head :: bytesFromUtf8 ("tags\t" ++ schemaText tags.schema ++ "\t" ++ tags.name.userNameText ++ "\n")
-             :: concatMap (\(h, fs) => bytesFromUtf8 ("arm\t" ++ h.text ++ "\n") :: fieldLines sp fs) (a0 :: as) in
-  andThen (arm head 1 a0) (\(c0, k) =>
-    mapOutcome (\cs => MkSumCell sl q (namedType ns q) (composite ns.root body) (namedType ns tags) (MkNonEmpty c0 cs))
-      (layout head k as))
+sumFieldSqlType : (s : CheckedSchema) -> SqlNames -> ScalarTy (rosterOf (envOf s)) -> SqlType
+sumFieldSqlType s ns (TyRefinement sl) =
+  sqlTypeOf (spellerOf (rosterNames (envOf s))) ns (refinementBaseTy s (MkDecl sl))
+sumFieldSqlType s ns t =
+  sqlTypeOf (spellerOf (rosterNames (envOf s))) ns t
+
+||| The cell of a sum declared with `tags` and `arms`, its names under `ns`: each arm's tag holds its value's live code
+||| from the codebook (`ns.enumCode`). When the sum is already installed (`ns.priorSum q`), keeps the installed cell
+||| composite and every existing arm's slot, assigning any new fieldless arm as `Fieldless` and any new payload arm to
+||| an existing physical slot whose base column types match (preserving the installed composite OID and arity online);
+||| otherwise lays out a fresh cell composite with one slot per arm with fields.
+export
+sumCellOf : (s : CheckedSchema) -> SqlNames -> Slot (rosterOf (envOf s)) KSum -> QualName -> QualName
+         -> NonEmpty (Name, List (Name, Typed (rosterOf (envOf s)))) -> Outcome (SumCell (rosterOf (envOf s)))
+sumCellOf s ns sl q tags armsNe@(MkNonEmpty a0 as) =
+  let sp = spellerOf (rosterNames (envOf s)) in
+  andThen (tagArm a0) (\ta0 =>
+  andThen (gatherAll tagArm as) (\tas =>
+    case fitPrior (ns.priorSum q) (MkNonEmpty ta0 tas) of
+      Just fitted => Done fitted
+      Nothing => freshCell sp (MkNonEmpty ta0 tas)))
   where
+    fieldTy : Typed (rosterOf (envOf s)) -> SqlType
+    fieldTy t = sumFieldSqlType s ns t.ty
+
     tagOf : Name -> Outcome ArmTag
     tagOf h = case ns.enumCode tags h.text of
       Found n => Done (MkArmTag h n)
       Missing => Internal (MkIce InLogicalSql (Missed (LookupMember MCodebookEntry (SubjectDecl (MkDeclPath DeclEnumeration tags)))))
-    arm : Bytes -> Nat -> (Name, List (Name, Typed r)) -> Outcome (ArmCell r, Nat)
-    arm _ k (h, []) = mapOutcome (\t => (Fieldless t, k)) (tagOf h)
-    arm head k (h, f :: fs) =
-      let body = bytesFromUtf8 "sum-arm\n" :: head :: bytesFromUtf8 (h.text ++ "\n") :: fieldLines sp (f :: fs) in
-      mapOutcome (\t => (Slotted t (MkArmSlot (cellColumn k) (composite ns.root body) (MkNonEmpty f fs)), S k)) (tagOf h)
-    layout : Bytes -> Nat -> List (Name, List (Name, Typed r)) -> Outcome (List (ArmCell r))
-    layout _ _ [] = Done []
-    layout head k (x :: rest) = andThen (arm head k x) (\(c, k') => mapOutcome (c ::) (layout head k' rest))
+
+    tagArm : (Name, List (Name, Typed (rosterOf (envOf s)))) -> Outcome (ArmTag, List (Name, Typed (rosterOf (envOf s))))
+    tagArm (h, fs) = mapOutcome (\t => (t, fs)) (tagOf h)
+
+    traverseMaybe : (a -> Maybe b) -> List a -> Maybe (List b)
+    traverseMaybe _ [] = Just []
+    traverseMaybe f (x :: xs) = case (f x, traverseMaybe f xs) of
+      (Just y, Just ys) => Just (y :: ys)
+      _ => Nothing
+
+    -- An arm of the prior layout keeps its slot where its fields' base types are still that slot's columns (or stays
+    -- fieldless); a new arm is fieldless or takes the first prior slot of its fields' base types. Base types alone
+    -- decide the fit: a slot's composite holds base types by position, never a field's name or its refinement, and
+    -- each arm's refinements and its own check stand under its own tag in the sum's `arms` CHECK, so arms sharing a
+    -- slot are each checked as declared. Whether the fitted declaration may replace the installed one online is the
+    -- drafter's question (`Migrate.Draft.isStrictlyWideningSumCheck`: every installed arm's branch unchanged).
+    fitArm : PriorSumLayout -> (ArmTag, List (Name, Typed (rosterOf (envOf s)))) -> Maybe (ArmCell (rosterOf (envOf s)))
+    fitArm prior (t, fs) = case findFirst (\(c, _) => c == t.code) prior.armSlots of
+      Found (_, Nothing) => case fs of
+        [] => Just (Fieldless t)
+        _ => Nothing
+      Found (_, Just oldSlot) => case (fs, findFirst (\ps => ps.slot == oldSlot) prior.slots) of
+        (f :: fsRest, Found pSlot) =>
+          let curTypes = map (unpack . printType . fieldTy . snd) (f :: fsRest) in
+          if curTypes == pSlot.colTypes
+            then Just (Slotted t (MkArmSlot pSlot.slot pSlot.composite (MkNonEmpty f fsRest)))
+            else Nothing
+        _ => Nothing
+      Missing => case fs of
+        [] => Just (Fieldless t)
+        (f :: fsRest) =>
+          let curTypes = map (unpack . printType . fieldTy . snd) (f :: fsRest) in
+          case findFirst (\ps => ps.colTypes == curTypes) prior.slots of
+            Found pSlot => Just (Slotted t (MkArmSlot pSlot.slot pSlot.composite (MkNonEmpty f fsRest)))
+            Missing => Nothing
+
+    buildPriorCellSlot : List (ArmCell (rosterOf (envOf s))) -> PriorSumSlot -> Maybe CellSlot
+    buildPriorCellSlot armCells pSlot = case findFirst (usesSlot pSlot.slot) armCells of
+      Found (Slotted _ a) => Just (MkCellSlot pSlot.slot pSlot.composite (neMap (fieldTy . snd) a.fields))
+      _ => Nothing
+      where
+        usesSlot : SqlIdent -> ArmCell (rosterOf (envOf s)) -> Bool
+        usesSlot target (Slotted _ a) = a.slot == target
+        usesSlot _ (Fieldless _) = False
+
+    -- The cell fitted to the installed layout: the prior's composite and slots, the prior's arms in their installed
+    -- order, then the new arms by code (wherever the declaration states them). It is not the fresh cell of the same
+    -- declaration (`freshCell`: arms in declared order, a slot each), so an installation that expanded a sum online
+    -- and one installed fresh hold different cell composites and `arms` CHECKs over the same values; a redraft over
+    -- the fitted layout fits it again unchanged.
+    fitPrior : Lookup PriorSumLayout -> NonEmpty (ArmTag, List (Name, Typed (rosterOf (envOf s)))) -> Maybe (SumCell (rosterOf (envOf s)))
+    fitPrior Missing _ = Nothing
+    fitPrior (Found prior) tagged =
+      let taggedList = neToList tagged
+          keepsAllOld = all (\(c, _) => any (\(t, _) => t.code == c) taggedList) prior.armSlots in
+      if not keepsAllOld then Nothing
+      else case traverseMaybe (fitArm prior) taggedList of
+        Nothing => Nothing
+        Just armList =>
+          let priorArms = concatMap (\(c, _) => case findFirst (\a => (armTag a).code == c) armList of
+                                                  Found a => [a]
+                                                  Missing => []) prior.armSlots
+              newArms = sortBy (\a, b => compare (armTag a).code (armTag b).code)
+                               (filter (\a => not (any (\(c, _) => c == (armTag a).code) prior.armSlots)) armList)
+              orderedArms = priorArms ++ newArms in
+          case (orderedArms, traverseMaybe (buildPriorCellSlot orderedArms) prior.slots) of
+            (c0 :: cs, Just cSlots) =>
+              Just (MkSumCell sl q (namedType ns q) prior.cell (namedType ns tags) cSlots (MkNonEmpty c0 cs))
+            _ => Nothing
+
+    freshCell : RosterSpell (rosterOf (envOf s)) -> NonEmpty (ArmTag, List (Name, Typed (rosterOf (envOf s)))) -> Outcome (SumCell (rosterOf (envOf s)))
+    freshCell sp (MkNonEmpty (t0, f0) rest) =
+      let head = bytesFromUtf8 (schemaText q.schema ++ "\n" ++ q.name.userNameText ++ "\n")
+          body = bytesFromUtf8 "sum\n" :: head :: bytesFromUtf8 ("tags\t" ++ schemaText tags.schema ++ "\t" ++ tags.name.userNameText ++ "\n")
+                 :: concatMap (\(h, fs) => bytesFromUtf8 ("arm\t" ++ h.text ++ "\n") :: fieldLines sp fs) (a0 :: as)
+          (c0, cs0, k1) = buildArm head 1 (t0, f0)
+          (csRest, cSlotsRest) = buildRest head k1 rest in
+      Done (MkSumCell sl q (namedType ns q) (composite ns.root body) (namedType ns tags) (cs0 ++ cSlotsRest) (MkNonEmpty c0 csRest))
+      where
+        buildArm : Bytes -> Nat -> (ArmTag, List (Name, Typed (rosterOf (envOf s)))) -> (ArmCell (rosterOf (envOf s)), List CellSlot, Nat)
+        buildArm _ k (t, []) = (Fieldless t, [], k)
+        buildArm head k (t, f :: fs) =
+          let body = bytesFromUtf8 "sum-arm\n" :: head :: bytesFromUtf8 (t.handle.text ++ "\n") :: fieldLines sp (f :: fs)
+              col = cellColumn k
+              comp = composite ns.root body
+              neFields = MkNonEmpty f fs in
+          (Slotted t (MkArmSlot col comp neFields), [MkCellSlot col comp (neMap (fieldTy . snd) neFields)], S k)
+
+        buildRest : Bytes -> Nat -> List (ArmTag, List (Name, Typed (rosterOf (envOf s)))) -> (List (ArmCell (rosterOf (envOf s))), List CellSlot)
+        buildRest _ _ [] = ([], [])
+        buildRest head k (x :: xs) =
+          let (c, csl, k') = buildArm head k x
+              (moreC, moreSl) = buildRest head k' xs in
+          (c :: moreC, csl ++ moreSl)
 
 ||| The sums a cell's arms hold a field of (a sum nested in an arm), by their slots.
 export
@@ -165,7 +297,7 @@ innerFirst cs = visitAll (length cs) [] cs
 export
 sumCells : SqlNames -> (s : CheckedSchema) -> Outcome (List (SumCell (rosterOf (envOf s))))
 sumCells ns s =
-  mapOutcome innerFirst $ gatherAll (\d => sumCellOf ns (spellerOf (rosterNames (envOf s))) d.declSlot (declName (envOf s) d) (declName (envOf s) (sumTags s d))
+  mapOutcome innerFirst $ gatherAll (\d => sumCellOf s ns d.declSlot (declName (envOf s) d) (declName (envOf s) (sumTags s d))
                      (sumArmFields s d))
     (declarations (envOf s) KSum)
 
@@ -210,21 +342,21 @@ fieldSql c s x named = case fieldIndex s.fields named of
   Found i => Done (EFieldAccess (ESumArm x s.slot) (cellColumn i))
   Missing => ice (Missed (LookupMember MField (SubjectDecl (MkDeclPath DeclSum c.sum))))
 
--- A made arm: `ROW(<code>::<tags>, <its array of its one element, every other arm's '{}'>)::<sum>`, each field's term
+-- A made arm: `ROW(<code>::<tags>, <its array of its one element, every other slot's '{}'>)::<sum>`, each field's term
 -- by `argOf`.
 makeSql : {0 r : Roster} -> {0 a : Nat} -> SumCell r -> ArmCell r -> (Name -> Outcome (SqlExpr a NotNull)) -> Outcome (SqlExpr a NotNull)
 makeSql c own argOf =
-  mapOutcome (\vs => ECast (ERow (tagSql c (armTag own) ::: vs)) (TyNamed c.domain)) (gatherAll slotValue (slots c))
+  mapOutcome (\vs => ECast (ERow (tagSql c (armTag own) ::: vs)) (TyNamed c.domain)) (gatherAll slotValue c.cellSlots)
   where
     element : ArmSlot r -> Outcome (SqlExpr a NotNull)
     element s = andThen (argOf (fst (neHead s.fields))) (\e0 =>
       mapOutcome (\es => ECast (ERow (e0 ::: es)) (TyNamed s.composite)) (gatherAll (argOf . fst) (neTail s.fields)))
-    slotValue : ArmSlot r -> Outcome (SqlExpr a NotNull)
-    slotValue s = case own of
-      Slotted _ mine => if mine.slot == s.slot
-                          then mapOutcome (\e => EArray (TyNamed s.composite) [e]) (element s)
-                          else Done (EArray (TyNamed s.composite) [])
-      Fieldless _ => Done (EArray (TyNamed s.composite) [])
+    slotValue : CellSlot -> Outcome (SqlExpr a NotNull)
+    slotValue cs = case own of
+      Slotted _ mine => if mine.slot == cs.slot
+                          then mapOutcome (\e => EArray (TyNamed cs.composite) [e]) (element mine)
+                          else Done (EArray (TyNamed cs.composite) [])
+      Fieldless _ => Done (EArray (TyNamed cs.composite) [])
 
 ||| The installation's sum spelling, from its catalogue's sums: a term over a sum the catalogue does not declare is an
 ||| internal error (the typer admits only declared sums, arms and fields).
@@ -242,5 +374,8 @@ sumSpelling ns s =
          Found e => Done e
          Missing => ice (Missed (LookupMember MField (SubjectDecl (MkDeclPath DeclSum c.sum))))))))
     (\t, h => andThen cells (\cs => mapOutcome (\(c, arm) => case arm of
-       Slotted _ s => ArmArray s.slot (neMap fst s.fields)
+       Slotted g s =>
+         let shared = length (filter (\a => case a of { Slotted _ s' => s'.slot == s.slot; Fieldless _ => False }) (neToList c.arms)) > 1
+             guard = if shared then Just (natToInteger g.code, c.tagDomain, s.composite) else Nothing in
+         ArmArray s.slot guard (neMap fst s.fields)
        Fieldless g => ArmTagOnly (natToInteger g.code) c.tagDomain) (cellArm cs t (\n => n.text == h))))

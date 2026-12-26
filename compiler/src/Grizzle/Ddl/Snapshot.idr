@@ -14,11 +14,14 @@ import Data.DPair
 import Data.List
 import Data.List.Elem
 import Grizzle.Base.Prelude
+import Grizzle.Base.Collections
 import Grizzle.Types
 import Grizzle.Json
 import Grizzle.Encoding.Sha256
 import Grizzle.Encoding.Text
 import Grizzle.Name
+import Grizzle.Sql.Ast
+import Grizzle.Scalar.Sql
 import Grizzle.Ddl.Key
 import Grizzle.Ddl.Codec
 import Grizzle.Ddl.CodecRead
@@ -779,3 +782,248 @@ priorIndexesOfObjects = concatMap (\o => case priorIndexOf o of { Found p => [p]
 export
 snapshotPriorIndexes : Snapshot -> List PriorIndex
 snapshotPriorIndexes = priorIndexesOfObjects . snapshotObjects
+
+-- Prior installed sum layouts -----------------------------------------------------------------------------------------
+
+stripSuffixChars : List Char -> List Char -> Lookup (List Char)
+stripSuffixChars suf xs = mapLookup reverse (stripPrefixChars (reverse suf) (reverse xs))
+
+parseQualSqlIdent : List Char -> Lookup ((List Char, List Char), List Char)
+parseQualSqlIdent cs = case parseSqlIdent (skipSpaces cs) of
+  Missing => Missing
+  Found (schChars, cs1) => case stripPrefixChars ['.'] cs1 of
+    Missing => Missing
+    Found cs2 => case parseSqlIdent cs2 of
+      Missing => Missing
+      Found (nameChars, rest) => Found ((schChars, nameChars), rest)
+
+-- Split a comma-separated list of SQL composite fields at outer `, ` outside parens and double quotes.
+splitCompositeFields : List Char -> List (List Char)
+splitCompositeFields = go 0 False []
+  where
+    go : Nat -> Bool -> List Char -> List Char -> List (List Char)
+    go _ _ cur [] = [reverse cur]
+    go d True cur ('"' :: '"' :: xs) = go d True ('"' :: '"' :: cur) xs
+    go d True cur ('"' :: xs) = go d False ('"' :: cur) xs
+    go d False cur ('"' :: xs) = go d True ('"' :: cur) xs
+    go d False cur ('(' :: xs) = go (S d) False ('(' :: cur) xs
+    go (S d) False cur (')' :: xs) = go d False (')' :: cur) xs
+    go Z False cur (',' :: ' ' :: xs) = reverse cur :: go Z False [] xs
+    go d q cur (c :: xs) = go d q (c :: cur) xs
+
+parseCompositeFields : List Char -> Lookup (List (List Char, List Char))
+parseCompositeFields cs = case stripPrefixChars (unpack "CREATE TYPE ") cs of
+  Missing => Missing
+  Found cs1 => case parseQualSqlIdent cs1 of
+    Missing => Missing
+    Found (_, cs2) => case stripPrefixChars (unpack " AS (") cs2 of
+      Missing => Missing
+      Found cs3 => case stripSuffixChars [')'] cs3 of
+        Missing => Missing
+        Found inner => traverseField (splitCompositeFields inner)
+  where
+    oneField : List Char -> Lookup (List Char, List Char)
+    oneField fc = case parseSqlIdent (skipSpaces fc) of
+      Missing => Missing
+      Found (colChars, rest) => case skipSpaces rest of
+        [] => Missing
+        tyChars => Found (colChars, tyChars)
+    traverseField : List (List Char) -> Lookup (List (List Char, List Char))
+    traverseField [] = Found []
+    traverseField (x :: xs) = case (oneField x, traverseField xs) of
+      (Found p, Found ps) => Found (p :: ps)
+      _ => Missing
+
+parseInternalsCompositeQual : List Char -> List Char -> Lookup QualIdent
+parseInternalsCompositeQual sch nm = case (parse SchemaSpace (pack sch), parse InternalRelationSpace (pack nm)) of
+  (Found s@(InternalsSchema _), Found o@(Content CompositeType _)) => Found (MkQualIdent (spell s) (spell o))
+  _ => Missing
+
+parseFenceSlotIdent : List Char -> Lookup SqlIdent
+parseFenceSlotIdent s = case parse LocalSpace (pack s) of
+  Found o@(FenceColumn _) => Found (spell o)
+  _ => Missing
+
+-- Split outer SQL text on a keyword separator (outside parens, nested CASE..END blocks, double quotes, and
+-- single/E-quoted literals).
+splitOuterSql : List Char -> List Char -> List (List Char)
+splitOuterSql sep cs = go (S (length cs)) 0 0 False False False [] cs
+  where
+    isIdentCh : Char -> Bool
+    isIdentCh c = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+
+    wordBoundary : List Char -> Bool
+    wordBoundary [] = True
+    wordBoundary (c :: _) = not (isIdentCh c)
+
+    go : Nat -> Nat -> Nat -> Bool -> Bool -> Bool -> List Char -> List Char -> List (List Char)
+    go Z _ _ _ _ _ cur xs = [reverse cur ++ xs]
+    go _ _ _ _ _ _ cur [] = [reverse cur]
+    go (S f) d cd True sq esq cur ('"' :: '"' :: xs) = go f d cd True sq esq ('"' :: '"' :: cur) xs
+    go (S f) d cd True sq esq cur ('"' :: xs) = go f d cd False sq esq ('"' :: cur) xs
+    go (S f) d cd True sq esq cur (c :: xs) = go f d cd True sq esq (c :: cur) xs
+    go (S f) d cd False True True cur ('\\' :: c :: xs) = go f d cd False True True (c :: '\\' :: cur) xs
+    go (S f) d cd False True esq cur ('\'' :: '\'' :: xs) = go f d cd False True esq ('\'' :: '\'' :: cur) xs
+    go (S f) d cd False True _ cur ('\'' :: xs) = go f d cd False False False ('\'' :: cur) xs
+    go (S f) d cd False True esq cur (c :: xs) = go f d cd False True esq (c :: cur) xs
+    go (S f) d cd False False _ cur ('"' :: xs) = go f d cd True False False ('"' :: cur) xs
+    go (S f) d cd False False _ cur ('E' :: '\'' :: xs) = go f d cd False True True ('\'' :: 'E' :: cur) xs
+    go (S f) d cd False False _ cur ('\'' :: xs) = go f d cd False True False ('\'' :: cur) xs
+    go (S f) d cd False False _ cur ('(' :: xs) = go f (S d) cd False False False ('(' :: cur) xs
+    go (S f) (S d) cd False False _ cur (')' :: xs) = go f d cd False False False (')' :: cur) xs
+    go (S f) Z Z False False _ cur xs@(c :: rest) =
+      case stripPrefixChars sep xs of
+        Found after => reverse cur :: go f Z Z False False False [] after
+        Missing =>
+          if wordBoundary cur then
+            case stripPrefixChars (unpack "CASE ") xs of
+              Found _ => go f Z 1 False False False (c :: cur) rest
+              Missing => go f Z Z False False False (c :: cur) rest
+          else go f Z Z False False False (c :: cur) rest
+    go (S f) d cd False False _ cur xs@(c :: rest) =
+      if wordBoundary cur then
+        case stripPrefixChars (unpack "CASE ") xs of
+          Found _ => go f d (S cd) False False False (c :: cur) rest
+          Missing => case (cd, stripPrefixChars (unpack "END") xs) of
+            (S cd', Found afterEnd) =>
+              if wordBoundary afterEnd
+                then go f d cd' False False False (c :: cur) rest
+                else go f d cd False False False (c :: cur) rest
+            _ => go f d cd False False False (c :: cur) rest
+      else go f d cd False False False (c :: cur) rest
+
+-- Split on the first occurrence of `sep` outside quotes/parens.
+splitFirstSql : List Char -> List Char -> Lookup (List Char, List Char)
+splitFirstSql sep cs = go (S (length cs)) 0 False False False [] cs
+  where
+    go : Nat -> Nat -> Bool -> Bool -> Bool -> List Char -> List Char -> Lookup (List Char, List Char)
+    go Z _ _ _ _ _ _ = Missing
+    go _ _ _ _ _ _ [] = Missing
+    go (S f) d True sq esq cur ('"' :: '"' :: xs) = go f d True sq esq ('"' :: '"' :: cur) xs
+    go (S f) d True sq esq cur ('"' :: xs) = go f d False sq esq ('"' :: cur) xs
+    go (S f) d False True True cur ('\\' :: c :: xs) = go f d False True True (c :: '\\' :: cur) xs
+    go (S f) d False True esq cur ('\'' :: '\'' :: xs) = go f d False True esq ('\'' :: '\'' :: cur) xs
+    go (S f) d False True _ cur ('\'' :: xs) = go f d False False False ('\'' :: cur) xs
+    go (S f) d False False _ cur ('"' :: xs) = go f d True False False ('"' :: cur) xs
+    go (S f) d False False _ cur ('E' :: '\'' :: xs) = go f d False True True ('\'' :: 'E' :: cur) xs
+    go (S f) d False False _ cur ('\'' :: xs) = go f d False True False ('\'' :: cur) xs
+    go (S f) d False False _ cur ('(' :: xs) = go f (S d) False False False ('(' :: cur) xs
+    go (S f) (S d) False False _ cur (')' :: xs) = go f d False False False (')' :: cur) xs
+    go (S f) Z False False _ cur xs@(c :: rest) =
+      case stripPrefixChars sep xs of
+        Found after => Found (reverse cur, after)
+        Missing => go f Z False False False (c :: cur) rest
+    go (S f) d dq sq esq cur (c :: xs) = go f d dq sq esq (c :: cur) xs
+
+-- Split a rendered sum domain `arms__check` definition into its pre-CASE prefix (e.g. `pg_catalog.num_nulls(...) = 0 AND `
+-- or empty for a fieldless-only sum) and its ordered list of `(whenTagSql, thenBranchSql)` pairs. Returns `Missing` for
+-- any constraint not of the canonical `CONSTRAINT ... CHECK (<prefix>CASE (VALUE).c__0 WHEN ... ELSE false END)` form.
+export
+parseSumArmsCheckParts : List Char -> Lookup (List Char, List (List Char, List Char))
+parseSumArmsCheckParts def =
+  case splitFirstSql (unpack "CHECK (") def of
+    Missing => Missing
+    Found (_, afterCheck) =>
+      case stripSuffixChars (unpack " ELSE false END)") afterCheck of
+        Missing => Missing
+        Found body =>
+          case splitFirstSql (unpack "CASE (VALUE).c__0 WHEN ") body of
+            Missing => Missing
+            Found (prefixChars, armsBody) =>
+              let rawArms = splitOuterSql (unpack " WHEN ") armsBody in
+              mapLookup (\arms => (prefixChars, arms)) (parseArms rawArms)
+  where
+    parseOneArm : List Char -> Lookup (List Char, List Char)
+    parseOneArm cs = case splitFirstSql (unpack " THEN ") cs of
+      Found (tagChars, branchChars) => Found (tagChars, branchChars)
+      Missing => Missing
+
+    parseArms : List (List Char) -> Lookup (List (List Char, List Char))
+    parseArms [] = Found []
+    parseArms (a :: as) = case (parseOneArm a, parseArms as) of
+      (Found p, Found ps) => Found (p :: ps)
+      _ => Missing
+
+parseLeadingNat : List Char -> Lookup (Nat, List Char)
+parseLeadingNat cs = go 0 False cs
+  where
+    go : Nat -> Bool -> List Char -> Lookup (Nat, List Char)
+    go acc True [] = Found (acc, [])
+    go _ False [] = Missing
+    go acc seen (c :: rest) =
+      if c >= '0' && c <= '9'
+        then go (acc * 10 + cast (ord c - ord '0')) True rest
+        else if seen then Found (acc, c :: rest) else Missing
+
+parseSumArmCodeSlot : (List Char, List Char) -> Lookup (Nat, Maybe SqlIdent)
+parseSumArmCodeSlot (tagChars, branchChars) =
+  case parseLeadingNat tagChars of
+    Missing => Missing
+    Found (code, afterCode) => case stripPrefixChars (unpack "::") afterCode of
+      Missing => Missing
+      Found _ =>
+        case stripPrefixChars (unpack "pg_catalog.cardinality((VALUE).") branchChars of
+          Missing => Found (code, Nothing)
+          Found afterCard => case parseSqlIdent afterCard of
+            Missing => Missing
+            Found (slotChars, afterSlot) => case stripPrefixChars (unpack ") = 1") afterSlot of
+              Missing => Missing
+              Found _ => mapLookup (\sl => (code, Just sl)) (parseFenceSlotIdent slotChars)
+
+traverseLookup : (a -> Lookup b) -> List a -> Lookup (List b)
+traverseLookup _ [] = Found []
+traverseLookup f (x :: xs) = case (f x, traverseLookup f xs) of
+  (Found y, Found ys) => Found (y :: ys)
+  _ => Missing
+
+||| Every installed sum domain's physical cell layout recorded in a snapshot's stored objects.
+export
+priorSumsOfObjects : List StoredObject -> TotalMap QualName PriorSumLayout
+priorSumsOfObjects objs =
+  let comps : TotalMap (List Char, List Char) (List (List Char, List Char))
+      comps = foldl addComp emptyMap objs in
+  foldl (addSum comps) emptyMap objs
+  where
+    addComp : TotalMap (List Char, List Char) (List (List Char, List Char)) -> StoredObject -> TotalMap (List Char, List Char) (List (List Char, List Char))
+    addComp m (MkStoredObject (TypeRelKey q) KComposite _ (MkNonEmpty stmt []) _ _ _ _ _) =
+      case parseCompositeFields (unpack stmt) of
+        Found fs => insertMap (unpack (catalogText q.schema), unpack (catalogText q.name)) fs m
+        Missing => m
+    addComp m _ = m
+
+    parseSlotDef : TotalMap (List Char, List Char) (List (List Char, List Char)) -> (List Char, List Char) -> Lookup PriorSumSlot
+    parseSlotDef comps (colName, arrTy) =
+      case (parseFenceSlotIdent colName, stripSuffixChars (unpack "[]") arrTy) of
+        (Found slotIdent, Found elemChars) =>
+          case parseQualSqlIdent elemChars of
+            Found ((armSch, armNm), []) =>
+              case (parseInternalsCompositeQual armSch armNm, lookupMap (armSch, armNm) comps) of
+                (Found armQual, Found armFs) => Found (MkPriorSumSlot slotIdent armQual (map snd armFs))
+                _ => Missing
+            _ => Missing
+        _ => Missing
+
+    addSum : TotalMap (List Char, List Char) (List (List Char, List Char)) -> TotalMap QualName PriorSumLayout -> StoredObject -> TotalMap QualName PriorSumLayout
+    addSum comps m (MkStoredObject (TypeRelKey q) KDomain _ _ _ (DomainParts baseStr checks) _ AuthorNamed _) =
+      case (textUserName (catalogText q.name), parseQualSqlIdent (unpack baseStr)) of
+        (Found uName, Found ((cellSch, cellNm), [])) =>
+          case (parseInternalsCompositeQual cellSch cellNm, lookupMap (cellSch, cellNm) comps, findFirst (\p => catalogText p.name == "arms__check") checks) of
+            (Found cellQual, Found ((['c', '_', '_', '0'], _) :: slotDefs), Found armsPart) =>
+              case (traverseLookup (parseSlotDef comps) slotDefs, parseSumArmsCheckParts (unpack armsPart.definition)) of
+                (Found pSlots, Found (_, rawArms)) =>
+                  case traverseLookup parseSumArmCodeSlot rawArms of
+                    Found armSlots =>
+                      insertMap (MkQualName (MkSchemaName (catalogText q.schema)) uName)
+                                (MkPriorSumLayout cellQual pSlots armSlots) m
+                    Missing => m
+                _ => m
+            _ => m
+        _ => m
+    addSum _ m _ = m
+
+||| Lookup an installed sum's physical cell composite and slot layout from a committed snapshot.
+export
+snapshotPriorSums : Snapshot -> QualName -> Lookup PriorSumLayout
+snapshotPriorSums s =
+  let layouts = priorSumsOfObjects (snapshotObjects s) in
+  \q => lookupMap q layouts
