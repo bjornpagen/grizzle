@@ -20,6 +20,7 @@ ddl run grizzle-ddl-admin AdminBuild
 ddl built grizzle-ddl-claims ClaimsDdl
 ddl run grizzle-ddl-connect ConnectDraft
 ddl run grizzle-ddl-crossing CrossingTest
+ddl run grizzle-ddl-held HeldTest
 ddl run grizzle-ddl-migrate MigrateDraft
 ddl run grizzle-ddl-rank RankDdl
 ddl built grizzle-ddl-reader ReaderDdl

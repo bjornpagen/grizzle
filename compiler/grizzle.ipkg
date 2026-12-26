@@ -221,6 +221,7 @@ modules = Grizzle.Base.Ascii
         , Grizzle.Ddl.Alter
         , Grizzle.Ddl.Snapshot
         , Grizzle.Ddl.Access
+        , Grizzle.Ddl.Held
         , Grizzle.Ddl.Reader
         , Grizzle.Ddl.Published
         , Grizzle.Ddl.SqlTool

@@ -76,12 +76,18 @@ data Reads : Type where
   ||| `l JOIN r ON on`: its left side (aliases, reads), its right side, which has the left side to its left, and its ON,
   ||| which reads its two sides alone.
   Joined : List Binding -> Reads -> List Binding -> Reads -> Reads -> Reads
+  ||| A DML target's clauses (`SET`, `WHERE`, `ON CONFLICT`, `RETURNING`), where unqualified column references name
+  ||| columns of `target` under alias `alias`.
+  InTarget : SqlIdent -> ObjRef -> Reads -> Reads
+  ||| A `SELECT` query, resetting any enclosing DML target so unqualified `ORDER BY`/`GROUP BY` references stay labels.
+  InSelect : Reads -> Reads
 
 ||| Lists of bindings joined (one type, so no `++` of Data.Vect is tried).
 cat : List a -> List a -> List a
 cat xs ys = xs ++ ys
 
 ||| The aliases a FROM item binds, each with what it stands for: its own, or both sides' of a join.
+export
 aliasesOf : FromItem p -> List Binding
 aliasesOf (FromTable t a) = (a, Stored t) :: Nil
 aliasesOf (FromCte c a) = (a, Entry c) :: Nil
@@ -97,6 +103,7 @@ aliasesOf (FromInstalled _ _ a _) = (a, Computed) :: Nil
 aliasesOf (FromRowsFrom _ _ a) = (a, Computed) :: Nil
 aliasesOf (FromJoin _ l r) = cat (aliasesOf l) (aliasesOf r)
 
+export
 aliasesOfAll : List (FromItem p) -> List Binding
 aliasesOfAll [] = Nil
 aliasesOfAll (f :: fs) = cat (aliasesOf f) (aliasesOfAll fs)
@@ -270,19 +277,19 @@ mutual
   ||| A SELECT: a single block's ORDER BY and LIMIT read its FROM; a union's read only its output labels.
   rSelect : SelectStmt p -> Reads
   rSelect (MkSelectStmt cs (BodySingle c) os l _) =
-    Both (rCtes cs) (Both (rCore c) (Binds (aliasesOfCore c) (Both (rOrder os) (rLimit l))))
+    InSelect (Both (rCtes cs) (Both (rCore c) (Binds (aliasesOfCore c) (Both (rOrder os) (rLimit l)))))
   rSelect (MkSelectStmt cs (BodyUnion _ c (d ::: ds)) os l _) =
-    Both (rCtes cs) (Both (rCore c) (Both (rCore d) (Both (rCores ds) (Both (rOrder os) (rLimit l)))))
+    InSelect (Both (rCtes cs) (Both (rCore c) (Both (rCore d) (Both (rCores ds) (Both (rOrder os) (rLimit l))))))
 
   rSets : List (SetAssign p) -> Reads
   rSets [] = None
   rSets (MkSetAssign _ e :: rest) = Both (rExpr e) (rSets rest)
 
-  rReturning : ReturningClause p -> Reads
-  rReturning NoReturning = None
-  rReturning (ReturningItems DefaultReturningAliases (i ::: is)) = Both (rItem i) (rItems is)
-  rReturning (ReturningItems (CustomReturningAliases o n) (i ::: is)) =
-    Binds ((o, Computed) :: (n, Computed) :: Nil) (Both (rItem i) (rItems is))
+  rReturning : ObjRef -> ReturningClause p -> Reads
+  rReturning _ NoReturning = None
+  rReturning _ (ReturningItems DefaultReturningAliases (i ::: is)) = Both (rItem i) (rItems is)
+  rReturning t (ReturningItems (CustomReturningAliases o n) (i ::: is)) =
+    Binds ((o, Stored t) :: (n, Stored t) :: Nil) (Both (rItem i) (rItems is))
 
   rRowsReturning : RowsReturning p -> Reads
   rRowsReturning NoRowsReturned = None
@@ -309,17 +316,17 @@ mutual
   ||| An INSERT: its source reads nothing of its target; ON CONFLICT and RETURNING read the target.
   rInsert : InsertStmt p -> Reads
   rInsert (MkInsertStmt cs t a _ src oc ret) =
-    Both (rCtes cs) (Both (rSource src) (Binds ((a, Stored t) :: Nil) (Both (rConflict oc) (rRowsReturning ret))))
+    Both (rCtes cs) (Both (rSource src) (Binds ((a, Stored t) :: Nil) (InTarget a t (Both (rConflict oc) (rRowsReturning ret)))))
 
   rUpdate : UpdateStmt p -> Reads
   rUpdate (MkUpdateStmt cs t a (MkSetAssign _ e ::: ss) fr wh ret) =
     Both (rCtes cs) (Both (Fresh (rFroms fr))
-      (Binds ((a, Stored t) :: aliasesOfAll fr) (Both (rExpr e) (Both (rSets ss) (Both (rDml wh) (rReturning ret))))))
+      (Binds ((a, Stored t) :: aliasesOfAll fr) (InTarget a t (Both (rExpr e) (Both (rSets ss) (Both (rDml wh) (rReturning t ret)))))))
 
   rDelete : DeleteStmt p -> Reads
   rDelete (MkDeleteStmt cs t a us wh ret) =
     Both (rCtes cs) (Both (Fresh (rFroms us))
-      (Binds ((a, Stored t) :: aliasesOfAll us) (Both (rDml wh) (rRowsReturning ret))))
+      (Binds ((a, Stored t) :: aliasesOfAll us) (InTarget a t (Both (rDml wh) (rRowsReturning ret)))))
 
 ||| What `a` stands for in the scopes of `env`, innermost first.
 boundIn : List (List Binding) -> SqlIdent -> Lookup Bound
@@ -344,6 +351,8 @@ strays env _ (Fresh r) = strays env Nil r
 strays env left (Item as r rest) = cat (strays env left r) (strays env (cat left as) rest)
 strays env left (Joined al l ar r on) =
   cat (strays env left l) (cat (strays env (cat left al) r) (strays (cat al ar :: env) Nil on))
+strays env left (InTarget _ _ r) = strays env left r
+strays env left (InSelect r) = strays env left r
 
 ||| Every alias a column reference of the statement names where no FROM scope enclosing it binds it, in tree order:
 ||| none for a statement PostgreSQL parses. A statement standing alone (a planned query, a CTE's body, a subquery) is
@@ -362,26 +371,40 @@ wholeOf [] acc = acc
 wholeOf ((a, b) :: rest) acc = ReadWhole a b :: wholeOf rest acc
 
 ||| The uses `r` makes, before `acc`: each reference with what its alias stands for in the scopes of `env` (innermost
-||| first), `left` the FROM items to the left of where it stands. A reference no scope binds is no use (strays reports
-||| it).
-uses : List (List Binding) -> List Binding -> Reads -> List Use -> List Use
-uses _ _ None acc = acc
-uses env _ (Ref a c) acc = case boundIn env a of
+||| first), `left` the FROM items to the left of where it stands, and `tgt` the enclosing DML target (if any, outside a
+||| nested `SELECT`). A reference no scope binds is no use (strays reports it).
+uses : Maybe (SqlIdent, ObjRef) -> List (List Binding) -> List Binding -> Reads -> List Use -> List Use
+uses _ _ _ None acc = acc
+uses _ env _ (Ref a c) acc = case boundIn env a of
   Found b => ReadColumn a b c :: acc
   Missing => acc
-uses _ _ (Bare l) acc = ReadLabel l :: acc
-uses [] _ Star acc = acc
-uses (sc :: _) _ Star acc = wholeOf sc acc
-uses env left (Both a b) acc = uses env left a (uses env left b acc)
-uses env _ (Binds as r) acc = uses (as :: env) Nil r acc
-uses env left (LeftOf r) acc = uses (left :: env) Nil r acc
-uses env _ (Fresh r) acc = uses env Nil r acc
-uses env left (Item as r rest) acc = uses env left r (uses env (cat left as) rest acc)
-uses env left (Joined al l ar r on) acc =
-  uses env left l (uses env (cat left al) r (uses (cat al ar :: env) Nil on acc))
+uses (Just (a, t)) _ _ (Bare c) acc = ReadColumn a (Stored t) c :: acc
+uses Nothing _ _ (Bare l) acc = ReadLabel l :: acc
+uses _ [] _ Star acc = acc
+uses _ (sc :: _) _ Star acc = wholeOf sc acc
+uses tgt env left (Both a b) acc = uses tgt env left a (uses tgt env left b acc)
+uses tgt env _ (Binds as r) acc = uses tgt (as :: env) Nil r acc
+uses tgt env left (LeftOf r) acc = uses tgt (left :: env) Nil r acc
+uses tgt env _ (Fresh r) acc = uses tgt env Nil r acc
+uses tgt env left (Item as r rest) acc = uses tgt env left r (uses tgt env (cat left as) rest acc)
+uses tgt env left (Joined al l ar r on) acc =
+  uses tgt env left l (uses tgt env (cat left al) r (uses tgt (cat al ar :: env) Nil on acc))
+uses _ env left (InTarget a t r) acc = uses (Just (a, t)) env left r acc
+uses _ env left (InSelect r) acc = uses Nothing env left r acc
 
 ||| Every use a SELECT makes of what it names, in tree order: each column reference with what its alias stands for
 ||| where it is read, each `*`, each bare label.
 export
 usesOfSelect : SelectStmt p -> List Use
-usesOfSelect q = uses Nil Nil (rSelect q) Nil
+usesOfSelect q = uses Nothing Nil Nil (rSelect q) Nil
+
+||| Every use a statement body (`SELECT`, `INSERT`, `UPDATE`, `DELETE`) makes of what it names, in tree order.
+export
+usesOfBody : SqlBody p -> List Use
+usesOfBody b = uses Nothing Nil Nil (rBody b) Nil
+
+||| Every use a standalone expression (such as a gate or PL/pgSQL call argument, including any nested subqueries) makes
+||| of what it names, in tree order.
+export
+usesOfExpr : SqlExpr p n -> List Use
+usesOfExpr e = uses Nothing Nil Nil (rExpr e) Nil

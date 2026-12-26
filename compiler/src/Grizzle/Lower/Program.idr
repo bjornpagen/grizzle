@@ -101,6 +101,7 @@ import Grizzle.Scalar.Registry
 import Grizzle.Scalar.Helpers
 import Grizzle.Ddl.Functions
 import Grizzle.Ddl.Access
+import Grizzle.Ddl.Held
 import Grizzle.Ddl.Reader
 import Grizzle.Ddl.Key
 import Grizzle.Ddl.Graph
@@ -3195,6 +3196,91 @@ referencedSchemaUsage root userSchemas roles programs bundledWriters claims exis
           if memberMap key seen then go seen acc rest else go (insertMap key () seen) (o :: acc) rest
         go seen acc (o :: rest) = go seen (o :: acc) rest
 
+-- Every prepared statement and load COPY of `programs`, paired with each executing `ReadRole` (for Ddl.Held.heldBy).
+roleStatementsOf : DdlRoles -> List (ProgramSpec ev) -> (List (RoleStmt ev), List RoleCopy)
+roleStatementsOf roles programs =
+  let readRolesMap = mapValues reverse (foldl add emptyMap (grizzleRoles roles))
+      perProg = map (one readRolesMap) programs in
+  (concatMap Builtin.fst perProg, concatMap Builtin.snd perProg)
+  where
+    add : TotalMap UserName (List SqlIdent) -> GrizzleRole -> TotalMap UserName (List SqlIdent)
+    add m g = case rolesOf roles g.path of
+      Found (r, _) => insertWithMap (\new, old => new ++ old) g.path.declName.name [roleIdent r] m
+      Missing => m
+
+    mutual
+      childStmts : ChildSpec ev k -> List (Stmt ev)
+      childStmts (MkChildSpec _ _ sp _ grand) = sp.statement :: childrenStmts grand
+
+      childrenStmts : List (ChildSpec ev k) -> List (Stmt ev)
+      childrenStmts [] = []
+      childrenStmts (c :: cs) = childStmts c ++ childrenStmts cs
+
+    pageStmts : PageSpec ev k -> List (Stmt ev)
+    pageStmts (KeysetSpec f a _) = [f.statement, a.statement]
+    pageStmts (BidirectionalSpec f a l b _) = [f.statement, a.statement, l.statement, b.statement]
+    pageStmts (PositionedSpec at) = [at.statement]
+
+    refusalStmts : List (RefusalSpec ev k) -> List (Stmt ev)
+    refusalStmts = concatMap (\r => case r.violating of
+      ViolatingColumn _ => []
+      ViolatingPeriod _ => []
+      ViolatingFromDetail => []
+      ViolatingFromRead sp => [sp.statement])
+
+    gateStmts : CallGate ev -> List (Stmt ev)
+    gateStmts Ungated = []
+    gateStmts (GatedBy s) = [s]
+
+    one : TotalMap UserName (List SqlIdent) -> ProgramSpec ev -> (List (RoleStmt ev), List RoleCopy)
+    one rmap p =
+      let path = p.programPath
+          gs = gateStmts p.gate
+          forUsers : List UserName -> List (Stmt ev) -> List (RoleStmt ev)
+          forUsers us ss = concatMap (\u => concatMap (\r => map (MkRoleStmt r path) ss) (entriesAt u rmap)) us
+          forMap : List (UserName, List (Stmt ev)) -> List (RoleStmt ev)
+          forMap pairs = concatMap (\(u, ss) => forUsers [u] (gs ++ ss)) pairs in
+      case p.shape of
+        ReadCase _ sp kids users =>
+          (forUsers (map Builtin.fst (mapToList users)) (gs ++ sp.statement :: childrenStmts kids), [])
+        RoleReadCase _ calls =>
+          (forMap (map (\(u, sp) => (u, [sp.statement])) (mapToList calls)), [])
+        PageCase form kids users =>
+          (forUsers (map Builtin.fst (mapToList users)) (gs ++ pageStmts form ++ childrenStmts kids), [])
+        SnapshotCase bodies users =>
+          (forUsers (map Builtin.fst (mapToList users)) (gs ++ concatMap (\b => b.prepared.statement :: childrenStmts b.children) (forget bodies)), [])
+        RoleSnapshotCase _ calls =>
+          (forMap (map (\(u, bodies) => (u, concatMap (\b => b.prepared.statement :: childrenStmts b.children) (forget bodies))) (mapToList calls)), [])
+        WriteCase rs _ _ _ calls =>
+          (forMap (map (\(u, sp) => (u, sp.statement :: refusalStmts rs)) (mapToList calls)), [])
+        LoadCase copies rs _ _ calls =>
+          let us = map Builtin.fst (mapToList calls)
+              cops = concatMap (\u => concatMap (\r => map (\cp => MkRoleCopy r path cp.table) (forget copies)) (entriesAt u rmap)) us in
+          (forMap (map (\(u, sp) => (u, sp.statement :: refusalStmts rs)) (mapToList calls)), cops)
+
+-- ReadRole USAGE and SELECT grants on consumer barrier views that Ddl.Published.bindingsOf emits when the bundle's
+-- published objects are assembled (used by lowerWith so Ddl.Held.heldBy verifies standalone lowerings too;
+-- Compile.Pipeline re-verifies against the real publishedObjects without synthetic grants).
+consumerReadBarrierGrants : RootName -> DdlRoles -> List ImportContract -> List (DbObject ev)
+consumerReadBarrierGrants root roles contracts =
+  let readRolesMap = mapValues reverse (foldl add emptyMap (grizzleRoles roles)) in
+  concatMap (forContract readRolesMap) (filter (\k => contractConsumer k == root) contracts)
+  where
+    add : TotalMap UserName (List (RoleRef ReadRole)) -> GrizzleRole -> TotalMap UserName (List (RoleRef ReadRole))
+    add m g = case rolesOf roles g.path of
+      Found (r, _) => insertWithMap (\new, old => new ++ old) g.path.declName.name [r] m
+      Missing => m
+
+    forContract : TotalMap UserName (List (RoleRef ReadRole)) -> ImportContract -> List (DbObject ev)
+    forContract rmap k =
+      concatMap (\(u ** bv) =>
+        let q = barrierViewName bv in
+        concatMap (\r =>
+          DbGrant ReadRole (GrantUsage q.schema r)
+          :: concatMap (\col => case identName (attrNameText col.columnName) of
+               IsIdentName cn => [DbGrant ReadRole (GrantSelect q (spell (UserColumn cn)) r)]
+               NotIdentName _ => []) (contractHeading k)) (entriesAt (identUser u) rmap)) (barrierViews k)
+
 -- USAGE on ImportsSchema and column SELECT on each principal's ConsumerBarrierView for writer roles whose write
 -- programs read imported relations.
 writerImportGrants : RootName -> List (RoleRef WriterRole, UserName, QualName) -> List ImportContract -> List (DbObject ev)
@@ -3292,6 +3378,7 @@ record LoweredPrograms (0 i : CheckedInstallation) where
   codebook : Codebook
   catalogue : Catalogue
   robust : RobustPlan catalogue
+  roles : DdlRoles
   programs : List (ProgramSpec (installationEvidence robust))
   logins : List LoginSpec
   objects : InstallationObjects (installationEvidence robust)
@@ -3357,6 +3444,14 @@ loweredRobust = (.robust)
 export
 loweredObjects : (lp : LoweredPrograms i) -> List (DbObject (installationEvidence (loweredRobust lp)))
 loweredObjects lp = inCreationOrder lp.objects
+
+||| Verify that every installed function, view, prepared statement, and COPY of `lp` plus cross-installation `crossing`
+||| objects holds all required privileges against the combined DDL grants (Ddl.Held.heldBy).
+export
+checkHeldWith : (lp : LoweredPrograms i) -> List (DbObject (installationEvidence (loweredRobust lp))) -> Outcome ()
+checkHeldWith lp crossing =
+  let (stmts, copies) = roleStatementsOf lp.roles lp.programs in
+  heldBy (loweredObjects lp ++ crossing) stmts copies
 
 ||| What an installation of a request imports from: the request's import contracts (Check.Published) and the
 ||| installations lowered before it, each by its root and as its own lowering left it (Publisher), its publishers among
@@ -3504,10 +3599,12 @@ lowerWith idxHist installer advice i imports =
   andThen (schemaObjects (schemaOf (installationLogical i)) cb spelling.catalogue (catalogueIndexes pc) sp (plannedFills pc)) (\schema =>
   andThen (lowerParts (installationLogical i) cb spelling schema advice pc loads) (\ps =>
   andThen (objectsOf (installationLogical i) (installationWatches i) (proofViews proofs) (cataloguePrivileges pc) schema spelling.catalogue installer advice (releasedReadsOf pc) imports.contracts ps) (\os =>
+  let (roleStmts, roleCopies) = roleStatementsOf ps.roles ps.programs in
+  andThen (heldBy (inCreationOrder os ++ consumerReadBarrierGrants ps.root ps.roles imports.contracts) roleStmts roleCopies) (\_ =>
   andThen (loginSpecsOf advice (schemaOf (installationLogical i)) (policyCheckOf (installationLogical i)) (claimWireOf (wireEnvOf cb (schemaOf (installationLogical i)))) (loginDomains os.schema) ps.programs (roleAdmissionOf {rp = ps.robust} ps.programs)) (\logins =>
   andThen (derivedSourcesOf pc) (\derived =>
-  mapOutcome (\eps => MkLoweredPrograms cb ps.catalogue ps.robust ps.programs logins os eps derived (publisherPlansOf pc))
-    (loginEndpointsOf (installationLogical i) proofs ps.programs logins)))))))
+  mapOutcome (\eps => MkLoweredPrograms cb ps.catalogue ps.robust ps.roles ps.programs logins os eps derived (publisherPlansOf pc))
+    (loginEndpointsOf (installationLogical i) proofs ps.programs logins))))))))
 
 ||| Stateless lowering (`FreshIndexes`): identical to `lowerWith FreshIndexes`.
 export

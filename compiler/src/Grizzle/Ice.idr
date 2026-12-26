@@ -55,6 +55,7 @@ data Pass : Type where
   InLowerProgram : Pass
   InDdlObjects : Pass
   InDdlAccess : Pass
+  InDdlHeld : Pass
   InDdlReader : Pass
   InDdlPublished : Pass
   InDdlClaims : Pass
@@ -357,6 +358,18 @@ record RegionEdge where
   left : List Nat
   right : List Nat
 
+||| What privilege an executing role lacked when running an emitted statement, function, or view (Ddl.Held.heldBy).
+public export
+data NeededPrivilege : Type where
+  NeedSelect : (column : Doc) -> NeededPrivilege
+  NeedSelectWhole : NeededPrivilege
+  NeedSelectAny : NeededPrivilege
+  NeedInsert : (column : Doc) -> NeededPrivilege
+  NeedUpdate : (column : Doc) -> NeededPrivilege
+  NeedDelete : NeededPrivilege
+  NeedLock : NeededPrivilege
+  NeedUsage : (schema : Doc) -> NeededPrivilege
+
 ||| An impossible case: what failed, about what.
 public export
 data Fault : Type where
@@ -385,6 +398,9 @@ data Fault : Type where
   ||| A join region no join plan completes: every candidate leaves an access without the row that binds it. The
   ||| region, as its relations and edges, is the diagnosis.
   NoJoinPlan : List RegionMember -> List RegionEdge -> Subject -> Fault
+  ||| An emitted SQL statement, installed function, or view body names a relation, column, row lock, or schema
+  ||| privilege that its executing role's granted DDL objects do not hold (Ddl.Held.heldBy).
+  NamedBeyondGrants : (role : Doc) -> (statement : Doc) -> (relation : Doc) -> (needed : NeededPrivilege) -> Fault
 
 ||| An internal compiler error: the pass that met it, and what failed.
 public export
@@ -432,6 +448,7 @@ passDoc InLowerLogin = "Lower.Login"
 passDoc InLowerProgram = "Lower.Program"
 passDoc InDdlObjects = "Ddl.Objects"
 passDoc InDdlAccess = "Ddl.Access"
+passDoc InDdlHeld = "Ddl.Held"
 passDoc InDdlReader = "Ddl.Reader"
 passDoc InDdlPublished = "Ddl.Published"
 passDoc InDdlClaims = "Ddl.Claims"
@@ -619,6 +636,16 @@ emptyDoc : IceEmpty -> Doc
 emptyDoc (EmptyOf m) = "no " <+> memberDoc m
 emptyDoc NoRefusal = "a refusal of no refusal"
 
+neededDoc : NeededPrivilege -> Doc
+neededDoc (NeedSelect col) = "SELECT(" <+> col <+> ")"
+neededDoc NeedSelectWhole = "SELECT(*)"
+neededDoc NeedSelectAny = "SELECT"
+neededDoc (NeedInsert col) = "INSERT(" <+> col <+> ")"
+neededDoc (NeedUpdate col) = "UPDATE(" <+> col <+> ")"
+neededDoc NeedDelete = "DELETE"
+neededDoc NeedLock = "ROW LOCK (UPDATE)"
+neededDoc (NeedUsage sch) = "USAGE on schema " <+> sch
+
 faultDoc : Fault -> Doc
 faultDoc (Missed l) = lookupDoc l
 faultDoc (PastItsEnd m s) = "a " <+> memberDoc m <+> " past the end of " <+> subjectDoc s
@@ -653,6 +680,8 @@ faultDoc (NoJoinPlan ms es s) =
     joinWord EdgeAnti = "anti"
     edgeDoc : RegionEdge -> Doc
     edgeDoc e = joinWord e.join <+> " " <+> positions e.left <+> " to " <+> positions e.right
+faultDoc (NamedBeyondGrants role stmt rel needed) =
+  "role " <+> role <+> " lacks " <+> neededDoc needed <+> " on " <+> rel <+> " named by " <+> stmt
 
 ||| An internal compiler error's message: the pass, then what failed.
 export

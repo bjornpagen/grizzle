@@ -62,6 +62,7 @@ import Grizzle.Migrate.Kinds
 import Grizzle.Migrate.Gate
 import Grizzle.Migrate.Installation
 import Grizzle.Ddl.Published
+import Grizzle.Ddl.Held
 import Grizzle.Migrate.Demand
 import Data.List
 import Grizzle.Ddl.Snapshot
@@ -123,9 +124,10 @@ loweredOfWith idxHist installer advice ks c =
   andThen (lowerWith idxHist installer advice c ks) (\lp =>
     let objects = loweredObjects lp
         typed = objExtensions objects in
-    mapOutcome (\crossing => (publisherOf c lp, MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp) typed
-                               (demandOf (freshHeld runnerHeld (BtreeGist :: typed) (objects ++ crossing)))))
-      (publishedObjects (schemaRoot (envOf (installationSchema c))) c (map (\(r, p) => (r, publisherInstallation p)) ks.members) (loweredDerivedSources lp) ks.contracts ks.references))
+    andThen (publishedObjects (schemaRoot (envOf (installationSchema c))) c (map (\(r, p) => (r, publisherInstallation p)) ks.members) (loweredDerivedSources lp) ks.contracts ks.references) (\crossing =>
+    mapOutcome (\_ => (publisherOf c lp, MkLowered (loweredPrograms lp) (loweredLogins lp) (loweredEndpoints lp) typed
+                        (demandOf (freshHeld runnerHeld (BtreeGist :: typed) (objects ++ crossing)))))
+      (checkHeldWith lp crossing)))
 
 export
 loweredOf : InstallerPrivilege -> AdviceMode -> BundleImports -> CheckedInstallation -> Outcome (Publisher, Lowered)
@@ -734,6 +736,7 @@ preparedOf contract b ks k@(MkChecked i prev c _ origin) =
       fromOrigin origin (andThen (lowerWith idxHist i.installer i.advice c ks) (\lp =>
       andThen (lawsOf root (installationCodebook c) (bundleContracts b) c) (\laws =>
       andThen (publishedObjects root c (bundleMembers b) (loweredDerivedSources lp) (bundleContracts b) (bundleReferences b)) (\crossing =>
+      andThen (heldBy (map (carryObject (toBundle (loweredRobust lp))) (loweredObjects lp) ++ crossing) [] []) (\_ =>
       case map (\l => MkMember (catalogName l.login.name) l.login.contractId) (loweredLogins lp) of
         [] => refuseNotYet [] MigrationWithoutLoginContract
         m :: ms => case mkContract (m ::: ms) of
@@ -752,7 +755,7 @@ preparedOf contract b ks k@(MkChecked i prev c _ origin) =
                             _ => let ownKeys = mapFromList (map (\o => (objKey o, ())) objects) in
                                  filter (\o => not (memberMap (objKey o) ownKeys)) kept in
                       MkTarget root i.input.description i.advice bundle (retaining contract) (objects ++ keptNew) (loweredCatalogue lp)
-                        (loweredRobust lp) committed (installationCodebook c) laws held))))))
+                        (loweredRobust lp) committed (installationCodebook c) laws held)))))))
 
 -- The generation an installation advances to when its draft writes, sealed from the current checked bundle
 -- (Migrate.Installation.sealedGeneration: its publications and reads are that bundle's grants of it): its first (a

@@ -28,7 +28,7 @@ controls=(engine-absent engine-main-broken test-import-missing library-import-mi
 	values-inner-refused inner-cross-dropped tested-fence-materialized closed-side-unplanned clusters-past-need
 	cross-bounds-fence fence-ungrounded-built fence-exposes-test-inner scope-holds-test-inner fenced-let-inlined lateral-row-unread
 	group-keys-ignored union-side-unplanned lay-per-arm pin-dropped-unproven groups-whole
-	self-equality-kept pin-uncollapsed leavers-none-dropped)
+	self-equality-kept pin-uncollapsed leavers-none-dropped fence-unnarrowed)
 
 # edit <file> <sed expression> <text the result must hold>: the mutation, refused (stale) when it did not apply.
 edit() {
@@ -360,6 +360,13 @@ mutate_lateral-row-unread() {
 # den-request (every den golden at SweepsSpendAttempt).
 mutate_fenced-let-inlined() {
 	edit "$1/compiler/src/Grizzle/Plan/Rel.idr" 's/^letForm _ _ = FencedLet$/letForm _ _ = InlinedLet/' 'letForm _ _ = InlinedLet'
+}
+
+# A fenced join is not narrowed (Sql.Narrow.narrowed disabled: `narrowed q = q`), so fences name unread columns of
+# their tables. Because privileges derive from post-Opt logical IR before Plan/Sql, Ddl.Held.heldBy catches the
+# ungranted column at compile time with Ice.NamedBeyondGrants (non-tautology proof); HeldTest and NarrowTest detect it.
+mutate_fence-unnarrowed() {
+	edit "$1/compiler/src/Grizzle/Sql/Narrow.idr" 's/^narrowed q = let us = usesOfSelect q in go (length us) us q$/narrowed q = q/' 'narrowed q = q'
 }
 
 # --- Running -------------------------------------------------------------------------------------------------------
