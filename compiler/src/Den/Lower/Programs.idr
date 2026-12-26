@@ -609,38 +609,52 @@ commitProgram at ns cl f app inputs end output ix arms =
     refuseAt : Unimplemented -> Outcome b
     refuseAt what = Refused (one (MkRefusal (InDescription at) (NotImplemented what)))
 
-    -- An app change of the end's commit, guarded as den's own rows are: for a call program, each rule reads the
-    -- stratum's `live` let (avoiding repeating Claim/AttemptEnd/Result probes per target); for a load program, each
-    -- rule reads the holder's claim at the call's attempt, its lease holding, the attempt not ended, the task not
-    -- resulted, so a commit whose lease was lost writes none of the app's rows either. A change of the call's rows (a
-    -- relation parameter) becomes one rule over them; a change of another form, which no claim can guard, is refused
-    -- by name.
+    -- Whether a change of a program in `mode` reads its stratum's `live` let for its guard: a call program's change of
+    -- one rule (one probe of the lease for all the stratum's targets). Every other change reads the claim in each rule.
+    readsLive : ProgramMode -> ChangeDesc -> Bool
+    readsLive ModeCall (MkChange _ _ (MkNonEmpty (MkBranchDesc (TuplesExpr (RelRules (MkNonEmpty _ []))) _) [])) = True
+    readsLive ModeCall (MkChange _ _ (MkNonEmpty (MkBranchDesc (TuplesParam _) _) [])) = True
+    readsLive _ _ = False
+
+    -- An app change of the end's commit, guarded as den's own rows are, whatever it does to its relation (an insert,
+    -- a put, a delete) and however many branches it has: every rule of every branch is guarded, by the stratum's
+    -- `live` let where the change reads it (`readsLive`), else by the holder's claim at the call's attempt, its lease
+    -- holding, the attempt not ended, the task not resulted. So a commit whose lease was lost writes none of the app's
+    -- rows either. A branch of the call's rows (a relation parameter) becomes one rule over them; a branch of another
+    -- form, which no claim can guard, is refused by name. Every rule gains the same guard, so two branches the engine
+    -- proves disjoint as the app wrote them it proves disjoint guarded.
     guardApp : ProgramMode -> Name -> List ParamDesc -> ChangeDesc -> Outcome ChangeDesc
-    guardApp mode u ps (MkChange ChangeInsert (TargetRelation rel) (MkNonEmpty (MkBranchDesc (TuplesExpr (RelRules (MkNonEmpty r rs))) gs) [])) =
-      let useLet = case (mode, rs) of { (ModeCall, []) => True; _ => False } in
-      both (guardRule useLet r) (gatherAll (guardRule useLet) rs) `andThen` \(r', rs') =>
-      Done (oneBranch ChangeInsert rel (TuplesExpr (RelRules (MkNonEmpty r' rs'))) gs)
+    guardApp mode u ps change@(MkChange op (TargetRelation rel) branches) =
+      gatherNE guardBranch branches `andThen` \bs => Done (MkChange op (TargetRelation rel) bs)
       where
-        guardRule : Bool -> RuleDesc -> Outcome RuleDesc
-        guardRule True (MkRule as sel proj) = Done (MkRule (as ++ [liveAtom]) sel proj)
-        guardRule False (MkRule as sel proj) = case mkSafeNat (length as) of
-          IsSafeNat i => Done (MkRule (as ++ [atom ns RClaim heldAttempt])
-            (sel ++ [ cmp CompareGe (attrOf (Fixed RClaim) i ColUntil) now, absent ns RAttemptEnd theAttempt, unresulted ns ])
-            proj)
-          TooLarge => Internal (MkIce InDenLower (Unadmitted (AdmittedRange (SubjectNode at))))
-    guardApp mode u ps (MkChange ChangeInsert (TargetRelation rel) (MkNonEmpty (MkBranchDesc (TuplesParam q) gs) [])) =
-      case findFirst (\p => p.name == q) ps of
-        Found (MkParam _ (ParamRelation h)) =>
-          let (claimAt, claimGuards) = case mode of
-                ModeCall => (liveAtom, [])
-                ModeLoad => (atom ns RClaim heldAttempt, [ cmp CompareGe (attrOf (Fixed RClaim) (safeNat 1) ColUntil) now, absent ns RAttemptEnd theAttempt, unresulted ns ]) in
-          Done (oneBranch ChangeInsert rel (TuplesExpr (RelRules (one (MkRule
-            [MkAtom (SourceRelationParam q) [], claimAt]
-            claimGuards
-            (neMap (\a => MkProjected a.name (HeadTerm (ExprAttribute (safeNat 0) a.name))) h))))) gs)
-        _ => refuseAt (DenCommitChangeReadsNoParameter k u rel q)
-    guardApp _ u _ (MkChange _ (TargetRelation rel) _) =
-      refuseAt (DenCommitChangeUnguarded k u rel)
+        guardRule : RuleDesc -> Outcome RuleDesc
+        guardRule (MkRule as sel proj) = if readsLive mode change
+          then Done (MkRule (as ++ [liveAtom]) sel proj)
+          else case mkSafeNat (length as) of
+            IsSafeNat i => Done (MkRule (as ++ [atom ns RClaim heldAttempt])
+              (sel ++ [ cmp CompareGe (attrOf (Fixed RClaim) i ColUntil) now, absent ns RAttemptEnd theAttempt, unresulted ns ])
+              proj)
+            TooLarge => Internal (MkIce InDenLower (Unadmitted (AdmittedRange (SubjectNode at))))
+
+        -- A rule whose every head is a count or an aggregate is one ungrouped aggregation, which yields its row over
+        -- no rows: the guard, empty where the lease was lost, would not stop its write, so it is refused by name.
+        grouped : RuleDesc -> Outcome RuleDesc
+        grouped r@(MkRule _ _ proj) = if any termHead (neToList proj) then Done r else refuseAt (DenCommitChangeUnguarded k u rel)
+          where
+            termHead : ProjectedDesc -> Bool
+            termHead (MkProjected _ (HeadTerm _)) = True
+            termHead (MkProjected _ _) = False
+
+        guardBranch : BranchDesc -> Outcome BranchDesc
+        guardBranch (MkBranchDesc (TuplesExpr (RelRules rs)) gs) =
+          gatherNE (\r => grouped r `andThen` guardRule) rs `andThen` \rs' => Done (MkBranchDesc (TuplesExpr (RelRules rs')) gs)
+        guardBranch (MkBranchDesc (TuplesParam q) gs) = case findFirst (\p => p.name == q) ps of
+          Found (MkParam _ (ParamRelation h)) =>
+            guardRule (MkRule [MkAtom (SourceRelationParam q) []] []
+              (neMap (\a => MkProjected a.name (HeadTerm (ExprAttribute (safeNat 0) a.name))) h)) `andThen` \r =>
+            Done (MkBranchDesc (TuplesExpr (RelRules (one r))) gs)
+          _ => refuseAt (DenCommitChangeReadsNoParameter k u rel q)
+        guardBranch (MkBranchDesc _ _) = refuseAt (DenCommitChangeUnguarded k u rel)
     -- the layer's request targets are resolved to their relations before any flow lowers (Den.Lower.Requests)
     guardApp _ _ _ (MkChange _ _ _) = Internal (MkIce InDenLower (Missed (LookupKind DeclFlow)))
 

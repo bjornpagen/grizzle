@@ -1,0 +1,19 @@
+flow Settling writer settler
+  claim SettlingClaimAttempt
+  spend SettlingSpendAttempt
+  requeue SettlingRequeueAttempt
+  lapse SettlingLapseAttempt
+  admit SettlingAdmitRoots
+  finishGroups SettlingFinishGroups
+  kind Check
+    due SettlingDueCheck
+    expired SettlingExpiredCheck
+    done SettlingCommitCheck
+    failed bare SettlingFailAttempt
+  kind SettleFinish
+    due SettlingDueSettleFinish
+    expired SettlingExpiredSettleFinish
+    done SettlingCommitSettleFinish
+    failed bare SettlingFailAttempt
+  endings SettleFinish Check by root SettlingEndingsSettleFinishCheck
+  standing Settle SettlingStandingSettle roots SettlingRootsSettle

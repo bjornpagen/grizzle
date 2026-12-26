@@ -235,6 +235,8 @@ mutual
 rq_target : Walk -> ChangeTarget -> Outcome ChangeTarget
 rq_target s t = s.target t
 
+||| Each element of a non-empty list made by `g`.
+export
 gatherNE : (a -> Outcome b) -> NonEmpty a -> Outcome (NonEmpty b)
 gatherNE g (MkNonEmpty x xs) = lift2 MkNonEmpty (g x) (gatherAll g xs)
 

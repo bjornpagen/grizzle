@@ -94,6 +94,8 @@ cases =
   , MkCase "fixtures/pool-groups.desc" "golden/pool-groups/"
   , MkCase "fixtures/commit-through.desc" "golden/commit-through/"
   , MkCase "fixtures/commit-through-unknown.desc" "golden/commit-through-unknown/"
+  , MkCase "fixtures/commit-through-count.desc" "golden/commit-through-count/"
+  , MkCase "fixtures/commit-through-put.desc" "golden/commit-through-put/"
   , MkCase "fixtures/commit-clock.desc" "golden/commit-clock/"
   , MkCase "fixtures/commit-clock-unbound.desc" "golden/commit-clock-unbound/"
   , MkCase "fixtures/retry-once.desc" "golden/retry-once/"
