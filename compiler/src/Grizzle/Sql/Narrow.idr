@@ -69,16 +69,19 @@ selecting isRead (MkSelectStmt cs (BodySingle (MkSelectCore SelectAll (i ::: is)
   in MkSelectStmt cs (BodySingle (MkSelectCore SelectAll items fr wh [] NoHaving)) os l o
 selecting _ q = q
 
-||| One pass: each derived table selecting what the statement, making the uses `us`, reads of it.
+||| A subquery in FROM selecting what the demand `d` reads under its alias.
+underAlias : Demand -> SqlIdent -> SelectStmt k -> SelectStmt k
+underAlias d a = selecting (\l => memberMap (a, l) d.aliased || memberMap a d.wholeAliased || memberMap l d.bare)
+
+||| A WITH entry's query selecting what the demand `d` reads by the entry's name.
+byEntry : Demand -> SqlIdent -> SelectStmt k -> SelectStmt k
+byEntry d e = selecting (\l => memberMap (e, l) d.entered || memberMap e d.wholeEntered || memberMap l d.bare)
+
+||| One pass: each derived table selecting what the statement, making the uses `us`, reads of it. The demand is
+||| built once a pass (a `let`, never a definition under `where`, which is built again at each label it is asked
+||| of: one build an item is quadratic in the statement's size).
 pass : List Use -> SelectStmt p -> SelectStmt p
-pass us q = mapDerived underAlias byEntry q
-  where
-    d : Demand
-    d = demandOf us
-    underAlias : {0 k : Nat} -> SqlIdent -> SelectStmt k -> SelectStmt k
-    underAlias a = selecting (\l => memberMap (a, l) d.aliased || memberMap a d.wholeAliased || memberMap l d.bare)
-    byEntry : {0 k : Nat} -> SqlIdent -> SelectStmt k -> SelectStmt k
-    byEntry e = selecting (\l => memberMap (e, l) d.entered || memberMap e d.wholeEntered || memberMap l d.bare)
+pass us q = let d = demandOf us in mapDerived (underAlias d) (byEntry d) q
 
 ||| The statement with each derived table selecting only the columns the statement reads of it.
 export

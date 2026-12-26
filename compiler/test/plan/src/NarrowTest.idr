@@ -10,6 +10,11 @@
 |||
 ||| Oracle: the specification. PostgreSQL checks SELECT on every column a statement's text names of a table
 ||| (ExecCheckPermissions over each range table entry's selectedCols), so the columns named are what the role must hold.
+|||
+||| Scale: narrowing is O(n log n) in the statement's size, so a fence passing 6,000 columns is narrowed inside a
+||| stated budget, read of every column or of one alone (23 ms measured). Narrowing that builds the statement's demand
+||| again at each select item is quadratic and takes 18 s here (on metis's Testing schema `grizzle generate` went from
+||| 371 s to past 860 s, unfinished).
 module NarrowTest
 
 import Data.List
@@ -23,6 +28,7 @@ import Grizzle.Sql.Scope
 import Grizzle.Sql.Narrow
 import Grizzle.Sql.Print
 import System
+import System.Clock
 
 %default total
 
@@ -177,13 +183,54 @@ keptFailures =
      ++ whole "a column list" listed
      ++ (if named ordered == columnsAt [0, 1] then [] else ["an ordered label: narrowed to " ++ printSelect ordered])
 
+||| The columns a wide fence passes up.
+wideColumns : Nat
+wideColumns = 6000
+
+||| Hard ceiling (milliseconds) for narrowing the two wide statements: 12,000 select items and 12,002 uses in all.
+scaleBudgetMs : Integer
+scaleBudgetMs = 3000
+
+||| The positions below `n`, ascending, before `rest`.
+positionsBelow : Nat -> List Nat -> List Nat
+positionsBelow Z rest = rest
+positionsBelow (S k) rest = positionsBelow k (k :: rest)
+
+||| One fence passing `wideColumns` columns of a table, the statement reading the labels at `read`.
+covering
+wide : List Nat -> SelectStmt 0
+wide read =
+  let positions = positionsBelow wideColumns []
+      passed = map (\i => SelectExpr (ECol g (spell (UserColumn (user ("c" ++ show i))))) (Labelled (label i))) positions
+  in select [] (reading (fence 1) read) [FromSubquery NonLateral (select [] passed [FromTable (Named table) g] NoOffset) (fence 1)] NoOffset
+
+nanosOf : Clock Monotonic -> Integer
+nanosOf c = seconds c * 1000000000 + nanoseconds c
+
+||| The wide statements narrowed inside the budget: read of every column it keeps every item (each read once of the
+||| fence and once of the table), read of one it keeps that one.
+covering
+scaleFailures : IO (List String)
+scaleFailures = do
+  t0 <- clockTime Monotonic
+  let every = length (usesOfSelect (narrowed (wide (positionsBelow wideColumns []))))
+  let one = length (usesOfSelect (narrowed (wide [0])))
+  t1 <- clockTime Monotonic
+  let ms = (nanosOf t1 - nanosOf t0) `div` 1000000
+      at = "a fence of " ++ show wideColumns ++ " columns: "
+  putStrLn ("grizzle-plan-narrow-test: " ++ at ++ "read of every column and of one, narrowed in " ++ show ms ++ " ms (budget " ++ show scaleBudgetMs ++ " ms)")
+  pure ((if every == 2 * wideColumns then [] else [at ++ "read of every column it makes " ++ show every ++ " uses"])
+        ++ (if one == 2 then [] else [at ++ "read of one column it makes " ++ show one ++ " uses"])
+        ++ (if ms < scaleBudgetMs then [] else [at ++ "narrowed in " ++ show ms ++ " ms, over the budget of " ++ show scaleBudgetMs ++ " ms"]))
+
 covering
 main : IO ()
-main =
+main = do
   let failures = concatMap (\form => concatMap (\depth => concatMap (fencedFailures form depth) (subsets [0, 1, 2, 3])) [1, 2])
                    [InFrom, InFromLateral, InWith]
-                 ++ keptFailures in
-  case failures of
+                 ++ keptFailures
+  scale <- scaleFailures
+  case failures ++ scale of
     [] => putStrLn "grizzle-plan-narrow-test: every statement of the box names exactly the columns it reads"
     fs => do traverse_ (\f => putStrLn ("FAIL: " ++ f)) fs
              exitFailure
