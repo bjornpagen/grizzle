@@ -290,12 +290,15 @@ allVals [] = Found []
 allVals (V x :: rest) = mapLookup (x ::) (allVals rest)
 allVals (Fails :: _) = Missing
 
--- The atoms' candidate rows: the product of Doc's rows, in the context order (the last atom is row 0).
-candidates : Env -> Atoms {r = EmptyRoster} [] cenv out -> List Row -> List (List Row)
-candidates _ AtomsNil outer = [outer]
-candidates e (AtomsSnoc rest (AtomRel _)) outer = [r :: c | c <- candidates e rest outer, r <- e.db]
-candidates _ (AtomsSnoc _ _) _ = []
-candidates _ (AtomsBuiltin _ _ _) _ = []
+-- The atoms' candidate rows: the product of Doc's and let-bound rows, in the context order (the last atom is row 0).
+candidates : Env -> List (List Row) -> Atoms {r = EmptyRoster} renv cenv out -> List Row -> List (List Row)
+candidates _ _ AtomsNil outer = [outer]
+candidates e lets (AtomsSnoc rest (AtomRel _)) outer = [r :: c | c <- candidates e lets rest outer, r <- e.db]
+candidates e lets (AtomsSnoc rest (AtomLet _ ix)) outer =
+  let rows = case at (letPos ix) lets of { Found rs => rs; Missing => [] } in
+  [r :: c | c <- candidates e lets rest outer, r <- rows]
+candidates _ _ (AtomsSnoc _ _) _ = []
+candidates _ _ (AtomsBuiltin _ _ _) _ = []
 
 conjunctList : List (Expr {r = EmptyRoster} ctx TyBool) -> List (Expr {r = EmptyRoster} ctx TyBool)
 conjunctList [] = []
@@ -303,9 +306,9 @@ conjunctList (EAnd a b bs :: rest) = a :: b :: bs ++ conjunctList rest
 conjunctList (x :: rest) = x :: conjunctList rest
 
 mutual
-  evalRel : Env -> List Row -> Rel {r = EmptyRoster} [] cenv h -> Obs
-  evalRel e outer (Join _ atoms sel proj sb _) =
-    let fates = map (\c => (c, fate (map (eval e c) (conjunctList sel)))) (candidates e atoms outer)
+  evalRel : Env -> List (List Row) -> List Row -> Rel {r = EmptyRoster} renv cenv h -> Obs
+  evalRel e lets outer (Join _ atoms sel proj sb _) =
+    let fates = map (\c => (c, fate (map (eval e c) (conjunctList sel)))) (candidates e lets atoms outer)
         mustFail = any (\(_, f) => case f of { MustFail => True; _ => False }) fates
         mayFail = any (\(_, f) => case f of { DropOrFail => True; _ => False }) fates
         kept = map fst (filter (\(_, f) => case f of { Keep => True; _ => False }) fates)
@@ -314,22 +317,27 @@ mutual
       case allFound projected of
         Found rows => MkObs (Found (distinctIf sb (sort rows))) mayFail
         Missing => failsOnly
-  evalRel e outer (GroupBy _ input _ _) = case evalRel e outer input of
+  evalRel e lets outer (GroupBy _ input _ _) = case evalRel e lets outer input of
     MkObs (Found rows) f => MkObs (Found [[cast (length rows)]]) f
     o => o
-  evalRel e outer (DJoin DSemi left right SemiOut _) = dependent e outer True left right
-  evalRel e outer (DJoin DAnti left right AntiOut _) = dependent e outer False left right
-  evalRel e outer (FacetUnion a b rest _) = unionObs (evalRel e outer a :: evalRel e outer b :: armsObs e outer rest)
-  evalRel _ _ _ = failsOnly
-
-  armsObs : Env -> List Row -> List (Rel {r = EmptyRoster} [] cenv h) -> List Obs
-  armsObs _ _ [] = []
-  armsObs e outer (a :: as) = evalRel e outer a :: armsObs e outer as
-
-  dependent : Env -> List Row -> Bool -> Rel {r = EmptyRoster} [] cenv l -> Rel {r = EmptyRoster} [] (l :: cenv) r -> Obs
-  dependent e outer keepIfAny left right = case evalRel e outer left of
+  evalRel e lets outer (Let bound body _) = case evalRel e lets outer bound of
     MkObs (Found rows) f =>
-      let inner = map (\row => (row, evalRel e (row :: outer) right)) rows
+      let MkObs ok f2 = evalRel e (rows :: lets) outer body in
+      MkObs ok (f || f2)
+    o => o
+  evalRel e lets outer (DJoin DSemi left right SemiOut _) = dependent e lets outer True left right
+  evalRel e lets outer (DJoin DAnti left right AntiOut _) = dependent e lets outer False left right
+  evalRel e lets outer (FacetUnion a b rest _) = unionObs (evalRel e lets outer a :: evalRel e lets outer b :: armsObs e lets outer rest)
+  evalRel _ _ _ _ = failsOnly
+
+  armsObs : Env -> List (List Row) -> List Row -> List (Rel {r = EmptyRoster} renv cenv h) -> List Obs
+  armsObs _ _ _ [] = []
+  armsObs e lets outer (a :: as) = evalRel e lets outer a :: armsObs e lets outer as
+
+  dependent : Env -> List (List Row) -> List Row -> Bool -> Rel {r = EmptyRoster} renv cenv l -> Rel {r = EmptyRoster} renv (l :: cenv) r -> Obs
+  dependent e lets outer keepIfAny left right = case evalRel e lets outer left of
+    MkObs (Found rows) f =>
+      let inner = map (\row => (row, evalRel e lets (row :: outer) right)) rows
           anyFail = f || any (\(_, o) => o.mayFail) inner
           neverOk = any (\(_, o) => case o.okRows of { Missing => True; _ => False }) inner in
       if neverOk then failsOnly
@@ -538,6 +546,25 @@ cases =
       (top (docOne [] [cmp CmpEq (col [hDoc] 0 "v") (lit 1)] "id")) RefusedWithChannel
   , MkCase "claim+const-bound read wrong const (v = 0)" tenantAndV1Grant
       (top (docOne [] [bound [], cmp CmpEq (col [hDoc] 0 "v") (lit 0)] "id")) RefusedWithChannel
+  -- Item 33: the model evaluates a `Let` as PostgreSQL does a `MATERIALIZED` CTE, its bound in full before any
+  -- reader's filter. A pure bound a reader pins and a raising bound that pins itself show no channel; both are
+  -- admitted.
+  , MkCase "materialized let: unpinned pure projection, caller pins claim" tenantAll
+      (top (mkLet
+        (mkJoin hDoc oneDoc []
+          (ProjCons (col [hDoc] 0 "id") (ProjCons (col [hDoc] 0 "org") (ProjCons (col [hDoc] 0 "v") ProjNil)))
+          SetHead)
+        (mkJoin hTwo (AtomsSnoc AtomsNil (AtomLet hDoc (MkLetIx Z Refl))) [bound []]
+          (ProjCons (col [hDoc] 0 "id") (ProjCons (col [hDoc] 0 "v") ProjNil))
+          SetHead))) Admitted
+  , MkCase "materialized let: self-pinned raising projection" tenantAll
+      (top (mkLet
+        (mkJoin hDoc oneDoc [bound []]
+          (ProjCons (col [hDoc] 0 "id") (ProjCons (col [hDoc] 0 "org") (ProjCons (divide (lit 1) (col [hDoc] 0 "v")) ProjNil)))
+          SetHead)
+        (mkJoin hTwo (AtomsSnoc AtomsNil (AtomLet hDoc (MkLetIx Z Refl))) []
+          (ProjCons (col [hDoc] 0 "id") (ProjCons (col [hDoc] 0 "v") ProjNil))
+          SetHead))) Admitted
   ]
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -553,7 +580,7 @@ admitted c = case readingWith site (refinementEqOf EmptyRoster) (\q => if q == q
   _ => False
 
 observe : (SomeRel EmptyRoster) -> List Row -> Integer -> Obs
-observe (MkSomeRel [] [] _ r) db p = evalRel (MkEnv db p) [] r
+observe (MkSomeRel [] [] _ r) db p = evalRel (MkEnv db p) [] [] r
 observe _ _ _ = failsOnly
 
 -- A pair of databases with equal views and different observations, if any.
@@ -851,6 +878,12 @@ accessProverRegressions pg =
         "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"org\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Span\"}}],\"projection\":[{\"head\":{\"arg\":{\"args\":[{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"},{\"kind\":\"literal\",\"value\":{\"integer\":\"1\",\"kind\":\"integer\"}}],\"fn\":\"add\",\"kind\":\"compute\"},\"fn\":\"sum\",\"kind\":\"aggregate\"},\"name\":\"total\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"org\",\"kind\":\"attribute\"}},\"name\":\"org\"}],\"selection\":[]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"aggSpan\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
       queryReadsRaisingAggInSel =
         "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[],\"source\":{\"bind\":[],\"kind\":\"query\",\"name\":\"aggSpan\",\"rows\":[]}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"org\",\"kind\":\"attribute\"}},\"name\":\"org\"}],\"selection\":[{\"kind\":\"compare\",\"left\":{\"atom\":0,\"attribute\":\"total\",\"kind\":\"attribute\"},\"op\":\"gt\",\"right\":{\"kind\":\"literal\",\"value\":{\"integer\":\"0\",\"kind\":\"integer\"}}}]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
+      -- Item 33: two-site caller over unpinned helper projecting raising `1 / id` with caller-side `org = Sess.org`:
+      -- raise-safety gate refuses to hoist `unpinnedDivSpan`, so both arms unfold with `org = Sess.org` beside `1 / id`.
+      helperUnpinnedDivSpan =
+        "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"id\",\"value\":{\"kind\":\"param\",\"name\":\"k\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Span\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"args\":[{\"kind\":\"literal\",\"value\":{\"integer\":\"1\",\"kind\":\"integer\"}},{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}],\"fn\":\"div\",\"kind\":\"compute\"}},\"name\":\"inv\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"org\",\"kind\":\"attribute\"}},\"name\":\"org\"}],\"selection\":[]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"unpinnedDivSpan\",\"params\":[{\"name\":\"k\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int8\"}}}],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
+      queryTwoSiteUnpinnedDiv =
+        "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"id\",\"value\":{\"kind\":\"param\",\"name\":\"i\"}},{\"attribute\":\"org\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"bind\":[{\"name\":\"k\",\"value\":{\"kind\":\"param\",\"name\":\"k\"}}],\"kind\":\"query\",\"name\":\"unpinnedDivSpan\",\"rows\":[]}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"inv\",\"kind\":\"attribute\"}},\"name\":\"inv\"}],\"selection\":[]},{\"atoms\":[{\"bindings\":[{\"attribute\":\"id\",\"value\":{\"kind\":\"param\",\"name\":\"j\"}},{\"attribute\":\"org\",\"value\":{\"attribute\":\"org\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"source\":{\"bind\":[{\"name\":\"k\",\"value\":{\"kind\":\"param\",\"name\":\"k\"}}],\"kind\":\"query\",\"name\":\"unpinnedDivSpan\",\"rows\":[]}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"inv\",\"kind\":\"attribute\"}},\"name\":\"inv\"}],\"selection\":[]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[{\"name\":\"i\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int8\"}}},{\"name\":\"j\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int8\"}}},{\"name\":\"k\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int8\"}}}],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
       checkDerivedGrant : String -> String -> Bool -> List String
       checkDerivedGrant label desc wantScoped = case decodeInputBytes (bytesFromUtf8 desc) of
         NotDecoded (MkUnreadable _ _ msg) => [label ++ " failed to decode: " ++ msg]
@@ -974,6 +1007,9 @@ accessProverRegressions pg =
   ++ checkAccess "Fix 4 negative E: Let over GroupBy with raising aggregate read in outer selection refused GZ0090"
     (schemaWith "" "" "" spanRel spanScoped "" "\"q\"" (queryReadsRaisingAggInSel ++ "," ++ helperAggSpan) "" "")
     (expectRaising "Fix 4 negative E: Let over GroupBy with raising aggregate read in outer selection refused GZ0090")
+  ++ checkAccess "Item 33: two-site caller over unpinned raising helper stays unhoisted and admitted safely"
+    (schemaWith "" "" "" spanRel spanScoped "" "\"q\"" (queryTwoSiteUnpinnedDiv ++ "," ++ helperUnpinnedDivSpan) "" "")
+    (expectAdmitted "Item 33: two-site caller over unpinned raising helper stays unhoisted and admitted safely")
 
 -- Stored derived relations under `scopeThrough`: a stored derived relation (ordered read + FK target) carrying columns
 -- of a `scopeThrough` principal's scope refinement receives `StoredRows (ClaimBound [ViaMapping ...])` (emitting both
