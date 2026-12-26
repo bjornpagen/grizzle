@@ -11,12 +11,12 @@ The repository is a pnpm workspace of grizzle's packages, every directory under 
 the dev tools and the testing library beside them and the tests and scripts at its root:
 
 - **`compiler/`** is the compiler, in Idris 2: one package with one source tree (`compiler/README.md`). It reads a
-  schema description (`SemanticDesc`) and writes an installation's migrations, snapshot, generated modules and
-  documents.
-- **`packages/text`** (`@bjornpagen/grizzle-text`) is grizzle's text primitives and its one regex engine,
-  dependency-free and browser-safe: code point order, UTF-8, NFC, SHA-256, XML's whiteSpace collapse and replace, the
-  regex IR, its parsers, automata and printer, and the base they stand on. It loads no Effect at run time and no Node
-  module, and reads no clock, randomness, environment or I/O.
+  schema description (`SemanticDesc`), holds grizzle's regex engine (`compiler/src/Grizzle/Regex/`), and writes an
+  installation's migrations, snapshot, generated modules and documents.
+- **`packages/text`** (`@bjornpagen/grizzle-text`) is grizzle's text and wire primitives, dependency-free and
+  browser-safe: UTF-8, code point sets and order, NFC quick check, SHA-256 and digest framing, exact `Decimal`,
+  canonical JSON, and the engine protocol and manifest codecs (grizzle's regex engine lives in `compiler/src/Grizzle/Regex/`).
+  It loads no Effect at run time and no Node module, and reads no clock, randomness, environment or I/O.
 - **`packages/pg`** (`@bjornpagen/grizzle-pg`) is the PostgreSQL 19 pin and its build, and the postmasters the test
   clusters run.
 - **`packages/pg-socket`** (`@bjornpagen/grizzle-pg-socket`) supplies the Node Duplex required by node-postgres.
@@ -24,10 +24,11 @@ the dev tools and the testing library beside them and the tests and scripts at i
   The runtime owns the authenticated HTTPS upgrade and the errors a caller may see.
 - **`packages/run`** (`@bjornpagen/grizzle-run`) is the runtime: a thin Effect layer over node-postgres that runs the
   programs a generated `<m>.schema.g.js` exports. A write is one call of its installed function.
-- **The API, the edge and the oracle** (`packages/schema`, `packages/edge`, `packages/oracle`) join the workspace with
-  their first sources: each package's `package.json`, its `tsconfig.json` extending the root `tsconfig.json` (as
-  `packages/run`'s does), or `tsconfig.base.json` for an Effect-free package (listed in `toolchain.config.ts`'s
-  `effectFree`), its zone in `.fallowrc.json` and its line in the root `tsconfig.json`'s references when it is composite.
+- **The API, the edge, the command line, the engine, the den model and the oracle** (`packages/schema`,
+  `packages/edge`, `packages/cli`, `packages/engine`, `packages/den-model`, `packages/oracle`) are workspace packages:
+  each holds its `package.json`, its `tsconfig.json` extending the root `tsconfig.json` (as `packages/run`'s does) or
+  `tsconfig.base.json` for an Effect-free package (listed in `toolchain.config.ts`'s `effectFree`), its zone in
+  `.fallowrc.json` and its line in the root `tsconfig.json`'s references when it is composite.
 - **`grizzle generate`** is the Turbo task `generate` (`turbo.json`): a package with schema modules declares a
   `generate` script, and the task's key holds its sources, its `grizzle.config.ts`, its committed migrations and the
   compiler, so an unchanged schema reruns nothing. Commit the generated pairs, administration statements and documents.
@@ -52,7 +53,7 @@ the dev tools and the testing library beside them and the tests and scripts at i
   lint holds the tiers (`oxlint.config.ts` TEST_TIERS, `tierLayering`).
 - **`.agents/skills/`** is the one agent skills folder: `.claude/skills` and `.cursor/skills` link to it, its
   `indefensible-numbers` links the toolchain's (`vendor/toolchain/packages/devtools/skills/indefensible-numbers`), pnpm
-  links approved dependencies' skills into it (`skills.dirs` and `permissions` in `pnpm-workspace.yaml`) behind its own
+  links approved dependencies' skills into it (`permissions` in `pnpm-workspace.yaml`) behind its own
   `.gitignore` there, and a personal skill is `local-<name>`, ignored.
 
 ## Development environment
@@ -108,7 +109,7 @@ A lane's scripts are committed under `scripts/`, never kept under `~/.cache`.
 | `pnpm lint` | Every package's oxlint and the root's, through turbo. |
 | `pnpm format` / `pnpm format:write` | oxfmt's check, or its rewrite, over the repository. |
 | `pnpm dead-code` / `pnpm architecture` | fallow (`.fallowrc.json`): unused files, exports and dependencies; the zones each package may import. |
-| `pnpm documents` | The properties that read the tree's texts as data: references, optional members and retired names. |
+| `pnpm documents` | The properties that read the tree's texts as data: references, optional members, retired names and string bounds. |
 | `turbo run generate` | Runs `grizzle generate` for each package that declares it and writes the generated modules, administration statements and documents. |
 | `node_modules/.bin/toolchain-test run [paths \| ids]` | Every test module, or the paths and properties named. |
 | `node_modules/.bin/toolchain-test fuzz <fuzztime> [paths \| ids]` | Fresh seeds round after round for the fuzz time. |
