@@ -4256,6 +4256,38 @@ buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) branches) =
     closedTerm (ExprLiteral _) = True
     closedTerm _ = False
 
+    -- A pure, total, deterministic leaf term eligible to witness a per-written-key binding: a rule atom's column or a
+    -- closed term (never a function call, cast or volatile expression).
+    pureBindingTerm : ExprDesc -> Bool
+    pureBindingTerm (ExprAttribute _ _) = True
+    pureBindingTerm e = closedTerm e
+
+    -- Whether a base scalar type's PostgreSQL `=` is both leakproof and exact value identity: excludes float4/float8
+    -- (-0.0 = +0.0, NaN) and numeric (1.0 = 1.00, non-leakproof), as well as range/vector/search/sum/set types.
+    keyWitnessBase : ScalarTy (rosterOf (envOf c)) -> Bool
+    keyWitnessBase TyBool = True
+    keyWitnessBase TyInt2 = True
+    keyWitnessBase TyInt4 = True
+    keyWitnessBase TyInt8 = True
+    keyWitnessBase TyNatural = True
+    keyWitnessBase TyMoney = True
+    keyWitnessBase TyDate = True
+    keyWitnessBase TyTimestamp = True
+    keyWitnessBase TyUuid = True
+    keyWitnessBase TyBytea = True
+    keyWitnessBase TySha256 = True
+    keyWitnessBase TyInet = True
+    keyWitnessBase TyCidr = True
+    keyWitnessBase TyText = True
+    keyWitnessBase (TyEnum _) = True
+    keyWitnessBase _ = False
+
+    -- Whether a target primary-key column's type admits per-written-key semijoin/antijoin contradiction (a refinement
+    -- by its base).
+    keyWitnessType : ScalarTy (rosterOf (envOf c)) -> Bool
+    keyWitnessType (TyRefinement q) = keyWitnessBase (refinementBaseTy c (MkDecl q))
+    keyWitnessType t = keyWitnessBase t
+
     closedArgument : ArgumentDesc -> Bool
     closedArgument (MkArgument _ v) = closedTerm v
 
@@ -4268,14 +4300,6 @@ buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) branches) =
     closedSource (SourceRelationParam _) = True
     closedSource (SourceQuery _ args _) = all closedArgument args
     closedSource _ = False
-
-    -- One existence test of a closed source under closed bindings, as its canonical value: one value, one set of rows,
-    -- in every rule of the change.
-    closedTest : SourceDesc -> List BindingDesc -> List Json
-    closedTest s bs =
-      if closedSource s && all closedBinding bs
-        then [JArray [encodeKnot KSource s, JArray (map (encodeKnot KBinding) bs)]]
-        else []
 
     -- Two canonical values are one test exactly when they are one value, member for member.
     mutual
@@ -4297,16 +4321,92 @@ buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) branches) =
       sameMembers ((k, x) :: xs) ((l, y) :: ys) = k == l && sameJson x y && sameMembers xs ys
       sameMembers _ _ = False
 
-    -- The closed tests a rule's selection requires to hold (semijoins) and to fail (antijoins).
-    present : RuleDesc -> List Json
-    present r = concatMap (\s => case s of { ExprSemijoin src bs => closedTest src bs; _ => [] }) r.selection
+    -- Each primary-key column of `d` whose type admits per-written-key witness matching, by its position in `d`'s
+    -- primary key and the canonical JSON of the pure leaf term `r` projects for it.
+    pkWitnesses : Decl (envOf c) KRelation -> RuleDesc -> List (Nat, Json)
+    pkWitnesses d r =
+      let projs = neToList r.projection in
+      concatMap (\(i, col) =>
+        if keyWitnessType (columnType c col)
+          then case findFirst (\p => p.name.text == identNameText (columnName c col)) projs of
+            Found (MkProjected _ (HeadTerm e)) => if pureBindingTerm e then [(i, encodeKnot KExpr e)] else []
+            _ => []
+          else []) (indexed (neToList (primaryKey c d)))
 
-    absent : RuleDesc -> List Json
-    absent r = concatMap (\s => case s of { ExprAntijoin src bs => closedTest src bs; _ => [] }) r.selection
+    -- A pure binding term that states its own type: an attribute, a parameter, a claim or a typed literal. A literal
+    -- written without a type is read at the type of whatever it stands beside, so one text is one value at a key
+    -- column's type (two spellings of one uuid) and two at a source attribute's (two texts).
+    typedBindingTerm : ExprDesc -> Bool
+    typedBindingTerm (ExprLiteral (ValueTyped _ _)) = True
+    typedBindingTerm (ExprLiteral _) = False
+    typedBindingTerm e = pureBindingTerm e
 
-    -- Two rules no row satisfies together: one requires a closed test to hold that the other requires to fail.
-    contradict : RuleDesc -> RuleDesc -> Bool
-    contradict x y = any (\t => any (sameJson t) (absent y)) (present x) || any (\t => any (sameJson t) (absent x)) (present y)
+    allDistinct : Eq a => List a -> Bool
+    allDistinct [] = True
+    allDistinct (a :: as) = not (elem a as) && allDistinct as
+
+    -- Whether two binding terms evaluate to the same value whenever `x` and `y` write the same primary key of `d`:
+    -- either both are the exact same closed term, or both equal the same target PK column's pure projected term at a
+    -- value-identity, leakproof, non-float, non-numeric type, each stating its own type (so the binding compares it
+    -- where the key does).
+    sameBoundTerm : List (Nat, Json) -> List (Nat, Json) -> ExprDesc -> ExprDesc -> Bool
+    sameBoundTerm pksX pksY vx vy =
+      let jx = encodeKnot KExpr vx
+          jy = encodeKnot KExpr vy in
+      (closedTerm vx && closedTerm vy && sameJson jx jy) ||
+      (typedBindingTerm vx && typedBindingTerm vy &&
+        any (\(i, pkX) => sameJson jx pkX && any (\(j, pkY) => i == j && sameJson jy pkY) pksY) pksX)
+
+    -- Whether two binding lists over one closed source evaluate the exact same equality predicates whenever `x` and
+    -- `y` write the same target primary key: either both are identical closed binding lists, or they bind the exact
+    -- same set of distinct source attributes and each pair satisfies `sameBoundTerm`.
+    sameBindings : List (Nat, Json) -> List (Nat, Json) -> List BindingDesc -> List BindingDesc -> Bool
+    sameBindings pksX pksY bsX bsY =
+      (all closedBinding bsX && all closedBinding bsY &&
+        sameJson (JArray (map (encodeKnot KBinding) bsX)) (JArray (map (encodeKnot KBinding) bsY))) ||
+      (length bsX == length bsY &&
+        allDistinct (map (\(MkBinding a _) => a) bsX) &&
+        allDistinct (map (\(MkBinding a _) => a) bsY) &&
+        all (\(MkBinding a vx) => case findFirst (\(MkBinding b _) => b.text == a.text) bsY of
+          Found (MkBinding _ vy) => sameBoundTerm pksX pksY vx vy
+          Missing => False) bsX)
+
+    -- Whether a closed-source existence test `(srcX, bsX)` in `x` and `(srcY, bsY)` in `y` are one test whenever `x`
+    -- and `y` write the same primary key of `d`.
+    sameTest : List (Nat, Json) -> List (Nat, Json) -> (SourceDesc, List BindingDesc) -> (SourceDesc, List BindingDesc) -> Bool
+    sameTest pksX pksY (srcX, bsX) (srcY, bsY) =
+      closedSource srcX && closedSource srcY &&
+      sameJson (encodeKnot KSource srcX) (encodeKnot KSource srcY) &&
+      sameBindings pksX pksY bsX bsY
+
+    -- An aggregate that has a value over no row: a count or a sum (Logical.Write.TotalAgg).
+    totalHead : HeadDesc -> Bool
+    totalHead HeadCount = True
+    totalHead HeadCountNatural = True
+    totalHead (HeadAggregate AggregateSum _) = True
+    totalHead _ = False
+
+    -- The selection a rule's rows wait for: its own, as a row stands on a selected tuple (each group's, and the one
+    -- row of a mean, min or max of no group); none where the rule projects only counts and sums, whose one row stands
+    -- whatever its selection holds (Logical.Write.TotalUngrouped).
+    rowConditions : RuleDesc -> List ExprDesc
+    rowConditions r = if all (\p => totalHead p.head) (neToList r.projection) then [] else r.selection
+
+    -- The closed-source existence tests a rule's rows require to hold (semijoins) and to fail (antijoins).
+    present : RuleDesc -> List (SourceDesc, List BindingDesc)
+    present r = concatMap (\s => case s of { ExprSemijoin src bs => if closedSource src then [(src, bs)] else []; _ => [] }) (rowConditions r)
+
+    absent : RuleDesc -> List (SourceDesc, List BindingDesc)
+    absent r = concatMap (\s => case s of { ExprAntijoin src bs => if closedSource src then [(src, bs)] else []; _ => [] }) (rowConditions r)
+
+    -- Two rules no key satisfies together: one requires a closed-source existence test (bound to closed terms or to
+    -- the rule's projected primary-key terms) to hold that the other requires to fail.
+    contradict : Decl (envOf c) KRelation -> RuleDesc -> RuleDesc -> Bool
+    contradict d x y =
+      let pksX = pkWitnesses d x
+          pksY = pkWitnesses d y in
+      any (\tx => any (sameTest pksX pksY tx) (absent y)) (present x) ||
+      any (\ty => any (sameTest pksY pksX ty) (absent x)) (present y)
 
     -- Two rules that cannot write two distinct rows for one primary key of `d`: every projected attribute outside the
     -- primary key is projected by both rules as the exact same closed term (a literal, parameter or claim), so any key
@@ -4335,7 +4435,7 @@ buildChange c nt env ls erasing at (MkChange op (TargetRelation rel) branches) =
     branchRules (j, _) = Left (notYetAt (branchAtOf j) ChangeBranches)
 
     disjoint : Decl (envOf c) KRelation -> NonEmpty RuleDesc -> NonEmpty RuleDesc -> Bool
-    disjoint d xs ys = all (\x => all (\y => contradict x y || agreeBeyondKey d x y) (neToList ys)) (neToList xs)
+    disjoint d xs ys = all (\x => all (\y => contradict d x y || agreeBeyondKey d x y) (neToList ys)) (neToList xs)
 
     -- Every two branches whose rules are neither pairwise contradictory nor provably identical beyond the key, refused
     -- at the change, naming both.

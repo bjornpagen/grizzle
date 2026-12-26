@@ -1275,7 +1275,7 @@ refusalDoc (KeyOutsideLockGroup r g) =
 refusalDoc (TwoMembersOneKey r) = "two members of this write write " <+> qual r <+> " by its key; make them one"
 refusalDoc (BranchesMayOverlap r i j) =
   "branches " <+> Numeral (natToInteger i) <+> " and " <+> Numeral (natToInteger j) <+> " of this change to " <+> qual r
-    <+> " may write one key in one call: give one a semijoin and the other an antijoin of one source under one binding, each over parameters, claims or literals"
+    <+> " may write one key in one call: give one a semijoin and the other an antijoin of one closed source under one binding over parameters, claims, literals, or the target's primary key (a literal standing for the key states its type; a rule projecting only counts and sums has its row under no such test)"
 refusalDoc (ExpectedConflictRefused c ExpectedTwice) = "the expected conflict " <+> qual c <+> " is named twice; name it once"
 refusalDoc (ExpectedConflictRefused c NoConflict) =
   "the expected conflict " <+> qual c <+> " is no unique key: a write answers only a key's unique violation as an arm, rolled back whole; expect a key, or let this constraint refuse"
