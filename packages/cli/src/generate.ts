@@ -31,6 +31,7 @@ import {
 	Path,
 	Predicate,
 	Random,
+	Result,
 	String as Str
 } from "effect"
 import type { ChildProcessSpawner } from "effect/process"
@@ -457,16 +458,27 @@ const verifyDrafted = (
 				})
 			)
 		const initial = yield* ask(installed, () => ({ kind: "none" }))
-		const matchingRetirements = Arr.filter(project.retirements, (r) =>
-			Arr.some(
-				installations,
-				(i) => i.root === r.root && Option.exists(latestOrdinalOf(i), (ord) => ord === r.ordinal)
-			)
+		const g1016Roots =
+			initial.kind === "refused"
+				? new Set(
+						Arr.filterMap(initial.refusals, (r) =>
+							r.code === "GZ1016" && (r.at.kind === "node" || r.at.kind === "snapshot")
+								? Result.succeed(r.at.root)
+								: Result.failVoid
+						)
+					)
+				: new Set<string>()
+		const matchingRetirements = Arr.filter(
+			project.retirements,
+			(r) =>
+				g1016Roots.has(r.root) &&
+				Arr.some(
+					installations,
+					(i) => i.root === r.root && Option.exists(latestOrdinalOf(i), (ord) => ord === r.ordinal)
+				)
 		)
 		const answer =
-			initial.kind === "refused" &&
-			matchingRetirements.length > 0 &&
-			Arr.some(initial.refusals, (r) => r.code === "GZ1016")
+			initial.kind === "refused" && matchingRetirements.length > 0
 				? yield* installedOf({ ...project, retirements: matchingRetirements }, installations).pipe(
 						Effect.flatMap((withRetirements) =>
 							ask(withRetirements, (i): RetireDeclaration => {

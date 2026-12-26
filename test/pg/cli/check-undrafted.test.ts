@@ -5,20 +5,29 @@
  * - `fresh-no-folder`: a config with zero migration folders after `grizzle generate` is refused `GZ0937` until
  *   `grizzle migrate new <config> init` drafts `1_init`.
  * - `undrafted-index-same-contract`: adding a unique key (`g.key`, lowering to `CREATE UNIQUE INDEX CONCURRENTLY`) on a
- *   read-only table leaves the login's `contractId` byte-identical to `1_init/snapshot.json`, yet `grizzle check`
+ *   read-only table leaves the login role's `contractId` byte-identical to `1_init/snapshot.json`, yet `grizzle check`
  *   refuses `GZ0937` until `grizzle migrate new` drafts the folder creating the index.
- * - `undrafted-contract-move`: adding a table and write program moves the login's `contractId`; `grizzle generate`
+ * - `undrafted-contract-move`: adding a table and write program moves the login role's `contractId`; `grizzle generate`
  *   without `grizzle migrate new` is refused `GZ0937` naming both the compiled and committed contract digests, then
  *   passes once drafted.
  * - `undrafted-drop-refused`: removing a table and running `grizzle generate` without `grizzle migrate new --drop` is
  *   refused `GZ1001` (`DropNotAuthorized`) and writes zero folders into `migrations/`.
  * - `undrafted-advice-change`: changing `planAdvice` in `grizzle.config.ts` and running `grizzle generate` without
- *   `grizzle migrate new` is refused `GZ0937` (catching settings/repin drift where `description` is unchanged).
+ *   `grizzle migrate new` is refused `GZ0937` (catching settings drift where `description` is unchanged).
+ * - `undrafted-repin-object-body`: when a Grizzle repin changes an emitted function body in `objects` while
+ *   `description`, `adviceMode`, and `contractId` stay byte-identical, `grizzle check` refuses `GZ0937`.
+ * - `undrafted-declared-retirement`: a real breaking lock-order advance refuses `GZ1016` while undeclared, refuses
+ *   `GZ0937` once `retirements` declares the committed ordinal before drafting, and exits `0` once drafted even while
+ *   `retirements` remains in `grizzle.config.ts`.
+ * - `undrafted-multi-installation`: in a two-installation bundle where only one installation has an undrafted change,
+ *   `grizzle check` refuses `GZ0937` naming only the undrafted installation.
+ * - `corrupted-or-missing-folder`: missing `snapshot.json`, corrupt `snapshot.json`, or a misnamed extra folder under
+ *   `migrations/<Root>/` causes `grizzle check` to fail non-zero (`GZ0906` / `GZ0923`).
  *
  * Oracle: `Migrate.Draft`'s exact `Unchanged` vs `Folder` decision and `packages/cli/src/generate.ts` `check`.
  */
 
-import { readCanonical } from "@bjornpagen/grizzle-engine/protocol"
+import { readCanonical, textOf } from "@bjornpagen/grizzle-engine/protocol"
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import type { Reached } from "@bjornpagen/testing/features"
@@ -53,16 +62,24 @@ const empty = Template.database({
 })
 
 const root = "ChkUndraft"
+const bundleRootA = "ChkUndraftA"
+const bundleRootB = "ChkUndraftB"
+const retireRoot = "ChkUndraftRet"
 
 const configText = (
-	planAdvice: "off" | "on"
+	planAdvice: "off" | "on",
+	modules: ReadonlyArray<string>,
+	retirements: string
 ): string => `import type * as gConfig from "@bjornpagen/grizzle"
 
 export default {
-	modules: ["shop.schema.ts"],
+	modules: [${Arr.join(
+		Arr.map(modules, (m) => JSON.stringify(m)),
+		", "
+	)}],
 	planAdvice: "${planAdvice}",
 	installer: "bootstrapSuperuser",
-	retirements: []
+	retirements: ${retirements}
 } satisfies gConfig.Config
 `
 
@@ -72,7 +89,7 @@ interface SchemaSpec {
 	readonly withTempNote: boolean
 }
 
-const schemaText = (spec: SchemaSpec): string => {
+const schemaText = (spec: SchemaSpec, schemaRoot: string): string => {
 	const relations = Arr.filter(
 		["Catalog", "Event", spec.withReview ? "Review" : "", spec.withTempNote ? "TempNote" : ""],
 		Str.isNonEmpty
@@ -92,15 +109,15 @@ ${spec.withReview ? `export const Review = g.relation("Review", { id: g.int4, bo
 ${spec.withTempNote ? `export const TempNote = g.relation("TempNote", { id: g.int4, body: g.str.bytes(64) }, (n) => [n.id])` : ""}
 ${spec.withCatalogKey ? `const catalogCodeKey = g.key("catalogCodeKey", g.hidden, g.on(Catalog, (c) => [c.code]))` : ""}
 
-export const ${root} = g.schema("${root}", [${Arr.join(relations, ", ")}], [${Arr.join(constraints, ", ")}])
+export const ${schemaRoot} = g.schema("${schemaRoot}", [${Arr.join(relations, ", ")}], [${Arr.join(constraints, ", ")}])
 
-export const events = g.query("events", ${root}).scans(Event).rule((r) => {
+export const events = g.query("events", ${schemaRoot}).scans(Event).rule((r) => {
 	const { e } = r.vars({ e: Event })
 	return r.atom(Event, { id: e.id, note: e.note }).project({ id: e.id, note: e.note })
 })
 ${
 	spec.withReview
-		? `export const reviews = g.query("reviews", ${root}).scans(Review).rule((r) => {
+		? `export const reviews = g.query("reviews", ${schemaRoot}).scans(Review).rule((r) => {
 	const { v } = r.vars({ v: Review })
 	return r.atom(Review, { id: v.id, body: v.body }).project({ id: v.id, body: v.body })
 })`
@@ -109,9 +126,9 @@ ${
 
 export const addEvents = g.updateProgram(
 	"addEvents",
-	${root},
+	${schemaRoot},
 	g.call,
-	g.transition(${root}).params({ rows: g.tuplesOf(Event) }).changes((u, p) => [u.insert(Event, p.rows)]),
+	g.transition(${schemaRoot}).params({ rows: g.tuplesOf(Event) }).changes((u, p) => [u.insert(Event, p.rows)]),
 	[],
 	[],
 	() => []
@@ -120,9 +137,9 @@ ${
 	spec.withReview
 		? `export const addReviews = g.updateProgram(
 	"addReviews",
-	${root},
+	${schemaRoot},
 	g.call,
-	g.transition(${root}).params({ rows: g.tuplesOf(Review) }).changes((u, p) => [u.insert(Review, p.rows)]),
+	g.transition(${schemaRoot}).params({ rows: g.tuplesOf(Review) }).changes((u, p) => [u.insert(Review, p.rows)]),
 	[],
 	[],
 	() => []
@@ -130,10 +147,30 @@ ${
 		: ""
 }
 
-export const clerk = g.principal("clerk", ${root}, [], [${Arr.join(reads, ", ")}], [${Arr.join(writes, ", ")}], [], [], [${Arr.join(policies, ", ")}], [], [])
-export const till = g.loginRole("till", ${root}, [clerk], 4, 10_000)
+export const clerk = g.principal("clerk", ${schemaRoot}, [], [${Arr.join(reads, ", ")}], [${Arr.join(writes, ", ")}], [], [], [${Arr.join(policies, ", ")}], [], [])
+export const till = g.loginRole("till", ${schemaRoot}, [clerk], 4, 10_000)
 `
 }
+
+const breakingSchemaText = (
+	withForward: boolean
+): string => `import * as g from "@bjornpagen/grizzle/schema"
+
+export const Keys = g.lockGroup("Keys", { k: g.int8 }, g.anyFirstInsert, g.keyed, g.kept)
+export const Left = g.mutable(Keys, "Left", { k: g.int8, x: g.int8 }, (t) => [t.k])
+export const Right = g.mutable(Keys, "Right", { k: g.int8, x: g.int8 }, (t) => [t.k])
+
+export const ${retireRoot} = g.schema("${retireRoot}", [Left, Right], [Keys])
+
+const left = g.transition(${retireRoot}).params({ left: g.tuplesOf(Left) }).changes((u, p) => [u.update(Left, p.left)])
+const right = g.transition(${retireRoot}).params({ right: g.tuplesOf(Right) }).changes((u, p) => [u.update(Right, p.right)])
+
+${withForward ? `export const forward = g.updateProgram("forward", ${retireRoot}, g.call, g.sequential(left, right), [], [], () => [])` : ""}
+export const backward = g.updateProgram("backward", ${retireRoot}, g.call, g.sequential(right, left), [], [], () => [])
+
+export const writer = g.principal("pair_writer", ${retireRoot}, [], [Left, Right], [${withForward ? "forward, " : ""}backward], [], [], [g.policy(Left, g.allTuples), g.policy(Right, g.allTuples)], [], [])
+export const pair_app = g.loginRole("pair_app", ${retireRoot}, [writer], 4, 10_000)
+`
 
 const snapshotContract = (text: string): string => {
 	const read = readCanonical(text)
@@ -143,6 +180,35 @@ const snapshotContract = (text: string): string => {
 	const generation = Reflect.get(read.value, "generation")
 	const contract = Predicate.isObject(generation) ? Reflect.get(generation, "contract") : undefined
 	return Predicate.isString(contract) ? contract : assert.fail("expected generation.contract")
+}
+
+/** Mutates one stored function object's SQL statement text while keeping canonical JSON, description, adviceMode, and contract identical. */
+const withAlteredFunctionBody = (snapshotText: string): string => {
+	const read = readCanonical(snapshotText)
+	if (read.kind !== "read" || !Predicate.isObject(read.value)) {
+		return assert.fail("expected canonical snapshot JSON")
+	}
+	const rawObjects = Reflect.get(read.value, "objects")
+	if (!Arr.isArray(rawObjects)) {
+		return assert.fail("expected snapshot objects array")
+	}
+	let mutated = false
+	const objects = Arr.map(rawObjects, (obj) => {
+		if (mutated || !Predicate.isObject(obj) || Reflect.get(obj, "kind") !== "function") {
+			return obj
+		}
+		const stmts = Reflect.get(obj, "statements")
+		if (!Arr.isArray(stmts) || !Predicate.isString(stmts[0])) {
+			return obj
+		}
+		mutated = true
+		return {
+			...obj,
+			statements: [`-- repin body drift\n${stmts[0]}`, ...Arr.drop(stmts, 1)]
+		}
+	})
+	assert.ok(mutated, "found at least one stored function object to simulate repin drift")
+	return textOf({ ...read.value, objects })
 }
 
 const readLoginContractId = (dir: string, member: PgMember, database: string) =>
@@ -167,7 +233,11 @@ const scenarios = [
 	"undrafted-index-same-contract",
 	"undrafted-contract-move",
 	"undrafted-drop-refused",
-	"undrafted-advice-change"
+	"undrafted-advice-change",
+	"undrafted-repin-object-body",
+	"undrafted-declared-retirement",
+	"undrafted-multi-installation",
+	"corrupted-or-missing-folder"
 ] as const
 
 type Scenario = (typeof scenarios)[number]
@@ -175,13 +245,14 @@ const scenarioBox = finite<Scenario>((source) => source.draw(element(scenarios))
 
 /**
  * `grizzle check` refuses every undrafted state (fresh config with zero folders, same-contract index addition,
- * contract-moving schema edit, unauthorized drop, and planAdvice change) and passes once `grizzle migrate new` and
- * `grizzle generate` cover the current state.
+ * contract-moving schema edit, unauthorized drop, planAdvice change, repin emitted-body drift, declared retirement
+ * before drafting, single undrafted installation in a bundle, and missing/corrupted migration folders) and passes once
+ * `grizzle migrate new` and `grizzle generate` cover the current state.
  */
 export const checkRefusesUndraftedInstallationsOnRealEngine = property.exhaust(scenarioBox, {
 	needs: { db: Database.fresh(empty), checkout: Checkout.dir },
 	situations: [...scenarios] satisfies ReadonlyArray<Reached<Scenario>>,
-	box: "(scenario: fresh-no-folder | undrafted-index-same-contract | undrafted-contract-move | undrafted-drop-refused | undrafted-advice-change)",
+	box: "(scenario: 9 real-engine undrafted and corrupted-folder cases)",
 	check:
 		({ db, checkout }, c: Case<Scenario>) =>
 		(scenario) =>
@@ -194,9 +265,18 @@ export const checkRefusesUndraftedInstallationsOnRealEngine = property.exhaust(s
 					const dir = yield* fs.makeTempDirectoryScoped({
 						prefix: `grizzle-chk-undraft-${scenario}-`
 					})
-					yield* Effect.addFinalizer(() => Effect.ignore(dropRoles(member, database, root)))
+					yield* Effect.addFinalizer(() =>
+						Effect.all(
+							[
+								Effect.ignore(dropRoles(member, database, root)),
+								Effect.ignore(dropRoles(member, database, bundleRootA)),
+								Effect.ignore(dropRoles(member, database, bundleRootB)),
+								Effect.ignore(dropRoles(member, database, retireRoot))
+							],
+							{ discard: true }
+						)
+					)
 					yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
-					yield* fs.writeFileString(`${dir}/grizzle.config.ts`, configText("off"))
 
 					const run = (argv: ReadonlyArray<string>) =>
 						grizzle(checkoutRoot, dir, argv, member, database, asSuperuser)
@@ -206,12 +286,91 @@ export const checkRefusesUndraftedInstallationsOnRealEngine = property.exhaust(s
 							return r
 						})
 
+					if (scenario === "undrafted-multi-installation") {
+						yield* fs.writeFileString(
+							`${dir}/grizzle.config.ts`,
+							configText("off", ["alpha.schema.ts", "beta.schema.ts"], "[]")
+						)
+						const base: SchemaSpec = {
+							withCatalogKey: false,
+							withReview: false,
+							withTempNote: false
+						}
+						yield* fs.writeFileString(`${dir}/alpha.schema.ts`, schemaText(base, bundleRootA))
+						yield* fs.writeFileString(`${dir}/beta.schema.ts`, schemaText(base, bundleRootB))
+						yield* ok(["migrate", "new", "grizzle.config.ts", "init"])
+						yield* ok(["generate", "grizzle.config.ts"])
+						yield* ok(["check", "grizzle.config.ts"])
+
+						yield* fs.writeFileString(
+							`${dir}/beta.schema.ts`,
+							schemaText({ ...base, withCatalogKey: true }, bundleRootB)
+						)
+						yield* ok(["generate", "grizzle.config.ts"])
+						const undrafted = yield* run(["check", "grizzle.config.ts"])
+						assert.ok(
+							undrafted.status === 1 &&
+								Arr.some(
+									undrafted.lines,
+									Str.startsWith(`migrations/${bundleRootB}/1_init GZ0937 `)
+								) &&
+								!Arr.some(undrafted.lines, Str.includes(bundleRootA)),
+							`bundle check must refuse only undrafted ${bundleRootB}: ${String(undrafted.status)} ${Arr.join(undrafted.lines, "; ")}`
+						)
+						yield* ok(["migrate", "new", "grizzle.config.ts", "beta_index"])
+						yield* ok(["generate", "grizzle.config.ts"])
+						yield* ok(["check", "grizzle.config.ts"])
+						return
+					}
+
+					if (scenario === "undrafted-declared-retirement") {
+						yield* fs.writeFileString(
+							`${dir}/grizzle.config.ts`,
+							configText("off", ["pair.schema.ts"], "[]")
+						)
+						yield* fs.writeFileString(`${dir}/pair.schema.ts`, breakingSchemaText(true))
+						yield* ok(["migrate", "new", "grizzle.config.ts", "init"])
+						yield* ok(["generate", "grizzle.config.ts"])
+						yield* ok(["check", "grizzle.config.ts"])
+
+						yield* fs.writeFileString(`${dir}/pair.schema.ts`, breakingSchemaText(false))
+						yield* ok(["generate", "grizzle.config.ts"])
+						const undeclared = yield* run(["check", "grizzle.config.ts"])
+						assert.ok(
+							undeclared.status === 1 && Arr.some(undeclared.lines, Str.includes("GZ1016")),
+							`undeclared breaking advance must refuse GZ1016: ${String(undeclared.status)} ${Arr.join(undeclared.lines, "; ")}`
+						)
+
+						yield* fs.writeFileString(
+							`${dir}/grizzle.config.ts`,
+							configText("off", ["pair.schema.ts"], `[{ root: "${retireRoot}", ordinal: 0 }]`)
+						)
+						const declaredUndrafted = yield* run(["check", "grizzle.config.ts"])
+						assert.ok(
+							declaredUndrafted.status === 1 &&
+								Arr.some(
+									declaredUndrafted.lines,
+									Str.startsWith(`migrations/${retireRoot}/1_init GZ0937 `)
+								),
+							`declared breaking retirement before drafting must refuse GZ0937: ${String(declaredUndrafted.status)} ${Arr.join(declaredUndrafted.lines, "; ")}`
+						)
+
+						yield* ok(["migrate", "new", "grizzle.config.ts", "retire_gen0"])
+						yield* ok(["generate", "grizzle.config.ts"])
+						yield* ok(["check", "grizzle.config.ts"])
+						return
+					}
+
+					yield* fs.writeFileString(
+						`${dir}/grizzle.config.ts`,
+						configText("off", ["shop.schema.ts"], "[]")
+					)
 					const v1: SchemaSpec = {
 						withCatalogKey: false,
 						withReview: false,
 						withTempNote: scenario === "undrafted-drop-refused"
 					}
-					yield* fs.writeFileString(`${dir}/shop.schema.ts`, schemaText(v1))
+					yield* fs.writeFileString(`${dir}/shop.schema.ts`, schemaText(v1, root))
 					yield* ok(["generate", "grizzle.config.ts"])
 
 					if (scenario === "fresh-no-folder") {
@@ -236,23 +395,67 @@ export const checkRefusesUndraftedInstallationsOnRealEngine = property.exhaust(s
 					yield* ok(["generate", "grizzle.config.ts"])
 					yield* ok(["check", "grizzle.config.ts"])
 
-					const initSnapshot = yield* fs.readFileString(
-						`${dir}/migrations/${root}/1_init/snapshot.json`
-					)
+					const snapshotPath = `${dir}/migrations/${root}/1_init/snapshot.json`
+					const initSnapshot = yield* fs.readFileString(snapshotPath)
 					const initContract = snapshotContract(initSnapshot)
+
+					if (scenario === "corrupted-or-missing-folder") {
+						yield* fs.remove(snapshotPath)
+						const missing = yield* run(["check", "grizzle.config.ts"])
+						assert.ok(
+							missing.status === 1 && Arr.some(missing.lines, Str.includes("GZ0906")),
+							`missing snapshot.json must fail GZ0906: ${String(missing.status)} ${Arr.join(missing.lines, "; ")}`
+						)
+
+						yield* fs.writeFileString(snapshotPath, "{corrupt json")
+						const corrupt = yield* run(["check", "grizzle.config.ts"])
+						assert.ok(
+							corrupt.status === 1 && Arr.some(corrupt.lines, Str.includes("GZ0906")),
+							`corrupt snapshot.json must fail GZ0906: ${String(corrupt.status)} ${Arr.join(corrupt.lines, "; ")}`
+						)
+
+						yield* fs.writeFileString(snapshotPath, initSnapshot)
+						yield* fs.makeDirectory(`${dir}/migrations/${root}/02_stray`)
+						const misnamed = yield* run(["check", "grizzle.config.ts"])
+						assert.ok(
+							misnamed.status === 1 && Arr.some(misnamed.lines, Str.includes("GZ0923")),
+							`misnamed extra folder must fail GZ0923: ${String(misnamed.status)} ${Arr.join(misnamed.lines, "; ")}`
+						)
+						yield* fs.remove(`${dir}/migrations/${root}/02_stray`, { recursive: true })
+						yield* ok(["check", "grizzle.config.ts"])
+						return
+					}
+
+					if (scenario === "undrafted-repin-object-body") {
+						yield* fs.writeFileString(snapshotPath, withAlteredFunctionBody(initSnapshot))
+						const repinDrift = yield* run(["check", "grizzle.config.ts"])
+						assert.ok(
+							repinDrift.status === 1 &&
+								Arr.some(
+									repinDrift.lines,
+									(l) =>
+										Str.startsWith(`migrations/${root}/1_init GZ0937 `)(l) &&
+										Str.includes("schema or compiled objects")(l)
+								),
+							`same-description repin function body drift must fail GZ0937: ${String(repinDrift.status)} ${Arr.join(repinDrift.lines, "; ")}`
+						)
+						yield* fs.writeFileString(snapshotPath, initSnapshot)
+						yield* ok(["check", "grizzle.config.ts"])
+						return
+					}
 
 					if (scenario === "undrafted-index-same-contract") {
 						const loginContractBefore = yield* readLoginContractId(dir, member, database)
 						yield* fs.writeFileString(
 							`${dir}/shop.schema.ts`,
-							schemaText({ ...v1, withCatalogKey: true })
+							schemaText({ ...v1, withCatalogKey: true }, root)
 						)
 						yield* ok(["generate", "grizzle.config.ts"])
 						const loginContractAfter = yield* readLoginContractId(dir, member, database)
 						assert.equal(
 							loginContractAfter,
 							loginContractBefore,
-							"adding g.key on a read-only table keeps the login contractId identical (contract-only compare would miss it)"
+							"adding g.key on a read-only table keeps the login role contractId identical (contract-only compare would miss it)"
 						)
 						const undrafted = yield* run(["check", "grizzle.config.ts"])
 						assert.ok(
@@ -274,7 +477,7 @@ export const checkRefusesUndraftedInstallationsOnRealEngine = property.exhaust(s
 					if (scenario === "undrafted-contract-move") {
 						yield* fs.writeFileString(
 							`${dir}/shop.schema.ts`,
-							schemaText({ ...v1, withReview: true })
+							schemaText({ ...v1, withReview: true }, root)
 						)
 						yield* ok(["generate", "grizzle.config.ts"])
 						const undrafted = yield* run(["check", "grizzle.config.ts"])
@@ -298,7 +501,7 @@ export const checkRefusesUndraftedInstallationsOnRealEngine = property.exhaust(s
 					if (scenario === "undrafted-drop-refused") {
 						yield* fs.writeFileString(
 							`${dir}/shop.schema.ts`,
-							schemaText({ ...v1, withTempNote: false })
+							schemaText({ ...v1, withTempNote: false }, root)
 						)
 						yield* ok(["generate", "grizzle.config.ts"])
 						const foldersBefore = yield* fs.readDirectory(`${dir}/migrations/${root}`)
@@ -325,7 +528,10 @@ export const checkRefusesUndraftedInstallationsOnRealEngine = property.exhaust(s
 						return
 					}
 
-					yield* fs.writeFileString(`${dir}/grizzle.config.ts`, configText("on"))
+					yield* fs.writeFileString(
+						`${dir}/grizzle.config.ts`,
+						configText("on", ["shop.schema.ts"], "[]")
+					)
 					yield* ok(["generate", "grizzle.config.ts"])
 					const adviceUndrafted = yield* run(["check", "grizzle.config.ts"])
 					assert.ok(

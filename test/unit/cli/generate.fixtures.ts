@@ -510,6 +510,9 @@ export type UndraftedSituation =
 	| "schema changed without draft"
 	| "planAdvice changed without draft"
 	| "declared retirement undrafted"
+	| "multi-installation declared retirement with unrelated retirement"
+	| "multi-installation one undrafted"
+	| "corrupted or missing committed snapshot"
 
 export const undraftedCases: Gen<UndraftedSituation> = (s) =>
 	s.draw(
@@ -517,13 +520,38 @@ export const undraftedCases: Gen<UndraftedSituation> = (s) =>
 			"no folder yet",
 			"schema changed without draft",
 			"planAdvice changed without draft",
-			"declared retirement undrafted"
+			"declared retirement undrafted",
+			"multi-installation declared retirement with unrelated retirement",
+			"multi-installation one undrafted",
+			"corrupted or missing committed snapshot"
 		] as const)
 	)
 
+const multiInstallationConfig = `import type * as gConfig from "@bjornpagen/grizzle"
+
+export default {
+	modules: ["alpha.schema.ts", "beta.schema.ts"],
+	planAdvice: "off",
+	installer: "bootstrapSuperuser",
+	retirements: []
+} satisfies gConfig.Config
+`
+
+const rootSchemaModule = (
+	root: string,
+	bytes: number
+): string => `import * as g from "@bjornpagen/grizzle/schema"
+
+const Entry = g.relation("Entry", { id: g.int4, note: g.str.bytes(${String(bytes)}) }, (e) => [e.id])
+
+export const ${root} = g.schema("${root}", [Entry], [])
+`
+
 /**
  * `grizzle check` refuses when no migration folder has been drafted yet, when the schema changed after the head
- * folder, or when `planAdvice` changed after the head folder; once `migrate new` drafts the change, `check` passes.
+ * folder, when `planAdvice` changed after the head folder, when one installation of a bundle is undrafted, when a
+ * breaking advance has a matching declared retirement, or when committed migration folders are missing or malformed;
+ * once `migrate new` drafts the change, `check` passes.
  */
 export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSituation>) =>
 	inScratch((project) =>
@@ -548,9 +576,149 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 				yield* check(project, engine("generate"))
 				return
 			}
+			if (
+				u === "multi-installation declared retirement with unrelated retirement" ||
+				u === "multi-installation one undrafted"
+			) {
+				const bundleDir = joinPath(project.root, "bundle")
+				yield* fs.makeDirectory(bundleDir)
+				yield* fs.writeFileString(joinPath(bundleDir, "grizzle.config.ts"), multiInstallationConfig)
+				yield* fs.writeFileString(
+					joinPath(bundleDir, "alpha.schema.ts"),
+					rootSchemaModule("Alpha", 64)
+				)
+				yield* fs.writeFileString(
+					joinPath(bundleDir, "beta.schema.ts"),
+					rootSchemaModule("Beta", 64)
+				)
+				const initialBundle = yield* loadProject(joinPath(bundleDir, "grizzle.config.ts"))
+				const mode =
+					u === "multi-installation declared retirement with unrelated retirement"
+						? "breaking-retire"
+						: "generate"
+				yield* migrateNew(initialBundle, engine(mode), "init", emptyDeclared(), [])
+				yield* generate(initialBundle, engine(mode))
+				yield* check(initialBundle, engine(mode))
+
+				const editedDir = joinPath(project.root, "bundle-edited")
+				yield* fs.makeDirectory(editedDir)
+				yield* fs.writeFileString(joinPath(editedDir, "grizzle.config.ts"), multiInstallationConfig)
+				if (u === "multi-installation one undrafted") {
+					yield* fs.writeFileString(
+						joinPath(editedDir, "alpha.schema.ts"),
+						rootSchemaModule("Alpha", 64)
+					)
+					yield* fs.writeFileString(
+						joinPath(editedDir, "beta.schema.ts"),
+						rootSchemaModule("Beta", 96)
+					)
+					yield* fs.copy(joinPath(bundleDir, "migrations"), joinPath(editedDir, "migrations"))
+					const edited = yield* loadProject(joinPath(editedDir, "grizzle.config.ts"))
+					yield* generate(edited, engine("generate"))
+					const { reason } = yield* Effect.flip(check(edited, engine("generate")))
+					assert.equal(reason._tag, "Undrafted", "bundle with one undrafted root fails Undrafted")
+					assert.deepEqual(
+						diagnosticOf(reason),
+						{
+							lines: [
+								"migrations/Beta/1_init GZ0937 does not match the current schema or compiled objects: run grizzle migrate new grizzle.config.ts <name>"
+							],
+							status: 1
+						},
+						"GZ0937 names only the undrafted root in the bundle"
+					)
+					yield* migrateNew(edited, engine("generate"), "beta_v2", emptyDeclared(), [])
+					yield* generate(edited, engine("generate"))
+					yield* check(edited, engine("generate"))
+					return
+				}
+
+				yield* fs.writeFileString(
+					joinPath(editedDir, "alpha.schema.ts"),
+					rootSchemaModule("Alpha", 96)
+				)
+				yield* fs.writeFileString(
+					joinPath(editedDir, "beta.schema.ts"),
+					rootSchemaModule("Beta", 64)
+				)
+				yield* fs.copy(joinPath(bundleDir, "migrations"), joinPath(editedDir, "migrations"))
+				const edited = yield* loadProject(joinPath(editedDir, "grizzle.config.ts"))
+				yield* generate(edited, engine("breaking-retire"))
+				const withUnrelatedBetaRetirement = {
+					...edited,
+					retirements: [
+						{ root: "Alpha", ordinal: 0 },
+						{ root: "Beta", ordinal: 0 }
+					]
+				}
+				const { reason } = yield* Effect.flip(
+					check(withUnrelatedBetaRetirement, engine("breaking-retire"))
+				)
+				assert.equal(
+					reason._tag,
+					"Undrafted",
+					`declared retirement for GZ1016 root Alpha must not pass Beta's unused retirement and trigger GZ1018: ${Arr.join(diagnosticOf(reason).lines, "; ")}`
+				)
+				assert.deepEqual(
+					diagnosticOf(reason),
+					{
+						lines: [
+							"migrations/Alpha/1_init GZ0937 does not match the current schema or compiled objects: run grizzle migrate new grizzle.config.ts <name>"
+						],
+						status: 1
+					},
+					"GZ0937 names Alpha cleanly without GZ1018 noise from unchanged Beta"
+				)
+				const withAlphaOnly = { ...edited, retirements: [{ root: "Alpha", ordinal: 0 }] }
+				yield* migrateNew(
+					withAlphaOnly,
+					engine("breaking-retire"),
+					"retire_alpha",
+					emptyDeclared(),
+					[]
+				)
+				yield* generate(withAlphaOnly, engine("breaking-retire"))
+				yield* check(withAlphaOnly, engine("breaking-retire"))
+				return
+			}
 			yield* migrateNew(project, engine("generate"), "init", emptyDeclared(), [])
 			yield* generate(project, engine("generate"))
 			yield* check(project, engine("generate"))
+			if (u === "corrupted or missing committed snapshot") {
+				const snapshotPath = joinPath(project.root, "migrations/Shop/1_init/snapshot.json")
+				const validSnapshot = yield* fs.readFileString(snapshotPath)
+				yield* fs.remove(snapshotPath)
+				const missing = yield* Effect.flip(check(project, engine("generate")))
+				assert.equal(missing.reason._tag, "SnapshotMissing", "missing snapshot.json fails GZ0906")
+				assert.equal(diagnosticOf(missing.reason).status, 1)
+
+				yield* fs.writeFileString(snapshotPath, "{corrupt json")
+				const malformed = yield* Effect.flip(check(project, engine("generate")))
+				assert.equal(
+					malformed.reason._tag,
+					"SnapshotMalformed",
+					"corrupt snapshot.json fails GZ0906"
+				)
+				assert.equal(diagnosticOf(malformed.reason).status, 1)
+
+				yield* fs.writeFileString(snapshotPath, validSnapshot)
+				const misnamedDir = joinPath(project.root, "migrations/Shop/02_bad")
+				yield* fs.makeDirectory(misnamedDir)
+				const misnamed = yield* Effect.flip(check(project, engine("generate")))
+				assert.equal(misnamed.reason._tag, "FolderMisnamed", "misnamed folder fails GZ0923")
+				assert.equal(diagnosticOf(misnamed.reason).status, 1)
+				yield* fs.remove(misnamedDir, { recursive: true })
+
+				const gapDir = joinPath(project.root, "migrations/Shop/3_gap")
+				yield* fs.makeDirectory(gapDir)
+				const gap = yield* Effect.flip(check(project, engine("generate")))
+				assert.equal(gap.reason._tag, "Diverged", "ordinal gap fails GZ0917")
+				assert.equal(diagnosticOf(gap.reason).status, 1)
+				yield* fs.remove(gapDir, { recursive: true })
+
+				yield* check(project, engine("generate"))
+				return
+			}
 			if (u === "declared retirement undrafted") {
 				const altDir = joinPath(project.root, "edited")
 				yield* fs.makeDirectory(altDir)

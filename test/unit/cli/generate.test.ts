@@ -216,14 +216,17 @@ export const checkRefusesUndraftedInstallations = property.exhaust(finite(undraf
 		"no folder yet",
 		"schema changed without draft",
 		"planAdvice changed without draft",
-		"declared retirement undrafted"
+		"declared retirement undrafted",
+		"multi-installation declared retirement with unrelated retirement",
+		"multi-installation one undrafted",
+		"corrupted or missing committed snapshot"
 	] satisfies ReadonlyArray<Reached<UndraftedSituation>>,
 	check: (_, c) => (u) => checkRefusesUndrafted(u, c),
 	oracle: {
 		kind: "specification",
 		name: "packages/cli/src/generate.ts check and verifyDrafted (GZ0937)"
 	},
-	box: "fresh project with zero folders, schema changed without draft, and planAdvice changed without draft",
+	box: "fresh project with zero folders, schema changed without draft, planAdvice changed without draft, declared retirement undrafted, multi-installation bundle undrafted and retirement scoping, and corrupted or missing snapshots",
 	kept: [],
 	kills: [
 		{
@@ -237,6 +240,12 @@ export const checkRefusesUndraftedInstallations = property.exhaust(finite(undraf
 			original: "\t\t\t\tif (Arr.isReadonlyArrayNonEmpty(undrafted)) {",
 			replacement: "\t\t\t\tif (undrafted.length < 0 && Arr.isReadonlyArrayNonEmpty(undrafted)) {",
 			why: "Ignoring folder changes from migrateNew lets stale committed snapshots pass grizzle check."
+		},
+		{
+			file: "packages/cli/src/generate.ts",
+			original: "\t\t\t\tg1016Roots.has(r.root) &&",
+			replacement: "\t\t\t\tg1016Roots.size > 0 &&",
+			why: "Retrying with retirements for roots that did not receive GZ1016 triggers spurious GZ1018 refusals on unchanged bundle peers."
 		}
 	]
 })
