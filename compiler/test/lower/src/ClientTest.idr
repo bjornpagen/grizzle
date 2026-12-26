@@ -41,19 +41,30 @@ import Grizzle.Emit.Client
 %default total
 
 -- ---------------------------------------------------------------------------------------------------------------
--- Compile-time domain collision proofs
+-- Derived reserved type-name collision checks (Item 22: every DOM/ES/preamble identifier is auto-renamed)
 
-0 ordinaryDomainUnchanged :
-  clientDomainName (MkDomainRef (MkQualName (MkSchemaName "Shop") (userNameLit "ItemId")) NoPattern NoBounds)
-    = tsNameLit "ItemId"
-ordinaryDomainUnchanged = Refl
+checkDomainCollision : UserName -> String -> List String
+checkDomainCollision u want =
+  let got = tsNameText (clientDomainName (MkDomainRef (MkQualName (MkSchemaName "Shop") u) NoPattern NoBounds)) in
+  if got == want then [] else ["clientDomainName " ++ u.userNameText ++ ": got " ++ got ++ ", want " ++ want]
 
-0 preludeCollidingDomainsRenamed :
-  ( clientDomainName (MkDomainRef (MkQualName (MkSchemaName "Shop") (userNameLit "Json")) NoPattern NoBounds)
-      = tsNameLit "Json$Domain"
-  , clientDomainName (MkDomainRef (MkQualName (MkSchemaName "Shop") (userNameLit "Client")) NoPattern NoBounds)
-      = tsNameLit "Client$Domain" )
-preludeCollidingDomainsRenamed = (Refl, Refl)
+checkDomainCollisions : List String
+checkDomainCollisions =
+  checkDomainCollision (userNameLit "ItemId") "ItemId"
+  ++ checkDomainCollision (userNameLit "Json") "Json$Domain"
+  ++ checkDomainCollision (userNameLit "Client") "Client$Domain"
+  ++ checkDomainCollision (userNameLit "Response") "Response$Domain"
+  ++ checkDomainCollision (userNameLit "Headers") "Headers$Domain"
+  ++ checkDomainCollision (userNameLit "RequestInit") "RequestInit$Domain"
+  ++ checkDomainCollision (userNameLit "Promise") "Promise$Domain"
+  ++ checkDomainCollision (userNameLit "Array") "Array$Domain"
+  ++ checkDomainCollision (userNameLit "Map") "Map$Domain"
+  ++ checkDomainCollision (userNameLit "ReadonlyMap") "ReadonlyMap$Domain"
+  ++ checkDomainCollision (userNameLit "Float32Array") "Float32Array$Domain"
+  ++ checkDomainCollision (userNameLit "ParseFrame") "ParseFrame$Domain"
+  ++ checkDomainCollision (userNameLit "WriteStep") "WriteStep$Domain"
+  ++ checkDomainCollision (userNameLit "EncodedPath") "EncodedPath$Domain"
+  ++ checkDomainCollision (userNameLit "EncodedHeaders") "EncodedHeaders$Domain"
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Forbidden browser-safety tokens
@@ -105,25 +116,30 @@ lowerClients pg raw = case decodeInputBytes (bytesFromUtf8 (trim raw)) of
 -- If-Match PUT (excluded from JSON body + 412 ExpectedRefusal), fully-bound DELETE 204 (NoContent + wire.noBody),
 -- sum/enum/bigint/sha256/timestamp codecs, write read-back + expected arm (`duplicateSeq`), prelude-colliding
 -- domain (`Json`), and two routes sharing `listItems`.
-richDesc : String
-richDesc =
+richDescWith : Bool -> String
+richDescWith swapEndpoints =
+  let listAll = "{\"cache\":{\"kind\":\"noCache\"},\"ifMatch\":{\"kind\":\"none\"},\"method\":\"GET\",\"path\":[{\"kind\":\"literal\",\"text\":\"all-items\"}],\"program\":\"listItems\",\"query\":[],\"status\":\"200\"}"
+      listMain = "{\"cache\":{\"kind\":\"noCache\"},\"ifMatch\":{\"kind\":\"none\"},\"method\":\"GET\",\"path\":[{\"kind\":\"literal\",\"text\":\"items\"}],\"program\":\"listItems\",\"query\":[],\"status\":\"200\"}"
+      (inApiA, inApiB) = if swapEndpoints then (listMain, listAll) else (listAll, listMain) in
   "{\"description\":{\"root\":\"Shop\",\"schemas\":[{\"bases\":[],\"claims\":[],"
   ++ "\"constraints\":["
   ++ "{\"disclosure\":\"hidden\",\"name\":\"taggedItem\",\"rule\":{\"from\":{\"relation\":\"Tag\",\"terms\":[{\"attribute\":\"item\",\"kind\":\"attribute\"}],\"where\":[]},\"kind\":\"inclusion\",\"to\":{\"relation\":\"Item\",\"terms\":[{\"attribute\":\"id\",\"kind\":\"attribute\"}],\"where\":[]}}},"
   ++ "{\"disclosure\":\"hidden\",\"name\":\"uniqueSeq\",\"rule\":{\"kind\":\"key\",\"side\":{\"relation\":\"Item\",\"terms\":[{\"attribute\":\"seq\",\"kind\":\"attribute\"}],\"where\":[]}}}"
   ++ "],"
-  ++ "\"endpoints\":[{\"kind\":\"http\",\"loginRole\":\"app\",\"name\":\"api\",\"principal\":\"editor\",\"routes\":["
+  ++ "\"endpoints\":["
+  ++ "{\"kind\":\"http\",\"loginRole\":\"app\",\"name\":\"api\",\"principal\":\"editor\",\"routes\":["
   ++ "{\"cache\":{\"ifNoneMatchParam\":\"ifNoneMatchStamp\",\"kind\":\"validator\",\"matchedField\":\"matched\",\"stampField\":\"stamp\",\"target\":{\"body\":\"validator\",\"kind\":\"body\"}},\"ifMatch\":{\"kind\":\"none\"},\"method\":\"GET\",\"path\":[{\"kind\":\"literal\",\"text\":\"screen\"},{\"kind\":\"param\",\"name\":\"id\"}],\"program\":\"itemScreen\",\"query\":[],\"status\":\"200\"},"
   ++ "{\"cache\":{\"kind\":\"immutable\"},\"ifMatch\":{\"kind\":\"none\"},\"method\":\"GET\",\"path\":[{\"kind\":\"literal\",\"text\":\"items\"},{\"kind\":\"param\",\"name\":\"id\"}],\"program\":\"getItem\",\"query\":[],\"status\":\"200\"},"
-  ++ "{\"cache\":{\"kind\":\"noCache\"},\"ifMatch\":{\"kind\":\"none\"},\"method\":\"GET\",\"path\":[{\"kind\":\"literal\",\"text\":\"all-items\"}],\"program\":\"listItems\",\"query\":[],\"status\":\"200\"},"
-  ++ "{\"cache\":{\"kind\":\"noCache\"},\"ifMatch\":{\"kind\":\"none\"},\"method\":\"GET\",\"path\":[{\"kind\":\"literal\",\"text\":\"items\"}],\"program\":\"listItems\",\"query\":[],\"status\":\"200\"},"
+  ++ inApiA ++ ","
   ++ "{\"cache\":{\"kind\":\"noCache\"},\"ifMatch\":{\"kind\":\"none\"},\"method\":\"GET\",\"path\":[{\"kind\":\"literal\",\"text\":\"search\"}],\"program\":\"searchItem\",\"query\":[{\"name\":\"q\",\"param\":\"id\",\"presence\":{\"kind\":\"required\"}},{\"name\":\"tag\",\"param\":\"label\",\"presence\":{\"kind\":\"defaulted\",\"value\":\"alpha\"}}],\"status\":\"200\"},"
   ++ "{\"cache\":{\"kind\":\"noStore\"},\"ifMatch\":{\"kind\":\"none\"},\"method\":\"DELETE\",\"path\":[{\"kind\":\"literal\",\"text\":\"items\"},{\"kind\":\"param\",\"name\":\"id\"},{\"kind\":\"literal\",\"text\":\"tags\"},{\"kind\":\"param\",\"name\":\"label\"}],\"program\":\"removeTag\",\"query\":[],\"status\":\"204\"},"
   ++ "{\"cache\":{\"kind\":\"noStore\"},\"ifMatch\":{\"kind\":\"none\"},\"method\":\"PATCH\",\"path\":[{\"kind\":\"literal\",\"text\":\"items\"},{\"kind\":\"param\",\"name\":\"id\"},{\"kind\":\"literal\",\"text\":\"stamp\"}],\"program\":\"patchStamp\",\"query\":[],\"status\":\"202\"},"
   ++ "{\"cache\":{\"kind\":\"noStore\"},\"ifMatch\":{\"kind\":\"none\"},\"method\":\"POST\",\"path\":[{\"kind\":\"literal\",\"text\":\"items\"},{\"kind\":\"param\",\"name\":\"id\"},{\"kind\":\"literal\",\"text\":\"tags\"}],\"program\":\"addTag\",\"query\":[],\"status\":\"201\"},"
   ++ "{\"cache\":{\"kind\":\"noStore\"},\"ifMatch\":{\"kind\":\"none\"},\"method\":\"POST\",\"path\":[{\"kind\":\"literal\",\"text\":\"items\"}],\"program\":\"createItem\",\"query\":[],\"status\":\"200\"},"
   ++ "{\"cache\":{\"kind\":\"noStore\"},\"ifMatch\":{\"kind\":\"param\",\"name\":\"expectedStamp\"},\"method\":\"PUT\",\"path\":[{\"kind\":\"literal\",\"text\":\"items\"},{\"kind\":\"param\",\"name\":\"id\"},{\"kind\":\"literal\",\"text\":\"stamp\"}],\"program\":\"bumpStamp\",\"query\":[],\"status\":\"200\"}"
-  ++ "]}],"
+  ++ "]},"
+  ++ "{\"kind\":\"http\",\"loginRole\":\"app\",\"name\":\"api2\",\"principal\":\"editor\",\"routes\":[" ++ inApiB ++ "]}"
+  ++ "],"
   ++ "\"enumerations\":[{\"name\":\"PayloadTag\",\"values\":{\"kind\":\"ordered\",\"values\":[\"note\",\"score\",\"blank\"]}},{\"name\":\"Status\",\"values\":{\"kind\":\"ordered\",\"values\":[\"draft\",\"published\"]}}],"
   ++ "\"flows\":[],\"functions\":[],\"lockGroups\":["
   ++ "{\"firstInsert\":\"any\",\"key\":[{\"name\":\"id\",\"type\":{\"kind\":\"refinement\",\"name\":\"Json\"}}],\"locking\":{\"kind\":\"keyed\"},\"name\":\"StampLock\",\"retention\":{\"kind\":\"kept\"}},"
@@ -139,10 +155,13 @@ richDesc =
   ++ "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"item\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},{\"attribute\":\"label\",\"value\":{\"kind\":\"param\",\"name\":\"label\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Tag\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"item\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"label\"}},\"name\":\"label\"}],\"selection\":[]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"searchItem\",\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"refinement\",\"name\":\"Json\"}}},{\"name\":\"label\",\"type\":{\"kind\":\"scalar\",\"type\":{\"bytes\":{\"bytes\":40,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}}],\"premise\":{\"kind\":\"none\"},\"scans\":[]},"
   ++ "{\"body\":{\"cardinality\":\"many\",\"child\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"item\",\"value\":{\"attribute\":\"id\",\"kind\":\"outer\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Tag\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"label\",\"kind\":\"attribute\"}},\"name\":\"label\"}],\"selection\":[]}],\"kind\":\"rules\"},\"input\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"id\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"createdAt\",\"kind\":\"attribute\"}},\"name\":\"createdAt\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"digest\",\"kind\":\"attribute\"}},\"name\":\"digest\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"payload\",\"kind\":\"attribute\"}},\"name\":\"payload\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"seq\",\"kind\":\"attribute\"}},\"name\":\"seq\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"status\",\"kind\":\"attribute\"}},\"name\":\"status\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"nest\",\"name\":\"tags\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"getItem\",\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"refinement\",\"name\":\"Json\"}}}],\"premise\":{\"kind\":\"none\"},\"scans\":[]}"
   ++ "],"
-  ++ "\"refinements\":[{\"base\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"check\":{\"kind\":\"none\"},\"name\":\"Json\"}],"
+  ++ "\"refinements\":["
+  ++ "{\"base\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"check\":{\"kind\":\"none\"},\"name\":\"Json\"},"
+  ++ "{\"base\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"check\":{\"kind\":\"none\"},\"name\":\"Response\"}"
+  ++ "],"
   ++ "\"relations\":["
   ++ "{\"definition\":{\"attributes\":[{\"name\":\"createdAt\",\"type\":{\"kind\":\"timestamp\"},\"writing\":{\"kind\":\"transactionTime\"}},{\"name\":\"digest\",\"type\":{\"kind\":\"sha256\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"id\",\"type\":{\"kind\":\"refinement\",\"name\":\"Json\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"payload\",\"type\":{\"kind\":\"sum\",\"name\":\"Payload\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"seq\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"status\",\"type\":{\"kind\":\"enum\",\"name\":\"Status\",\"only\":{\"kind\":\"every\"}},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Item\"},"
-  ++ "{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"refinement\",\"name\":\"Json\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"stamp\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"kind\":\"mutable\",\"lockGroup\":\"StampLock\"}},\"name\":\"Stamp\"},"
+  ++ "{\"definition\":{\"attributes\":[{\"name\":\"id\",\"type\":{\"kind\":\"refinement\",\"name\":\"Json\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"stamp\",\"type\":{\"kind\":\"refinement\",\"name\":\"Response\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"kind\":\"mutable\",\"lockGroup\":\"StampLock\"}},\"name\":\"Stamp\"},"
   ++ "{\"definition\":{\"attributes\":[{\"name\":\"item\",\"type\":{\"kind\":\"refinement\",\"name\":\"Json\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"label\",\"type\":{\"bytes\":{\"bytes\":40,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"item\",\"label\"],\"kind\":\"base\",\"writeMode\":{\"kind\":\"mutable\",\"lockGroup\":\"TagLock\"}},\"name\":\"Tag\"}"
   ++ "],"
   ++ "\"snapshots\":["
@@ -150,28 +169,45 @@ richDesc =
   ++ "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"id\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"count\"},\"name\":\"itemCount\"}],\"selection\":[]}],\"kind\":\"rules\"},\"cardinality\":\"one\",\"name\":\"summary\",\"scans\":[]},"
   ++ "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"id\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Stamp\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"stamp\",\"kind\":\"attribute\"}},\"name\":\"stamp\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"cond\",\"pred\":{\"kind\":\"compare\",\"left\":{\"atom\":0,\"attribute\":\"stamp\",\"kind\":\"attribute\"},\"op\":\"eq\",\"right\":{\"kind\":\"param\",\"name\":\"ifNoneMatchStamp\"}},\"whenFalse\":{\"kind\":\"literal\",\"value\":{\"kind\":\"typed\",\"text\":\"false\",\"type\":{\"kind\":\"bool\"}}},\"whenTrue\":{\"kind\":\"literal\",\"value\":{\"kind\":\"typed\",\"text\":\"true\",\"type\":{\"kind\":\"bool\"}}}}},\"name\":\"matched\"}],\"selection\":[]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"name\":\"validator\",\"scans\":[]},"
   ++ "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"item\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Tag\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"label\",\"kind\":\"attribute\"}},\"name\":\"label\"}],\"selection\":[]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"name\":\"tags\",\"scans\":[]}"
-  ++ "],\"name\":\"itemScreen\",\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"refinement\",\"name\":\"Json\"}}},{\"name\":\"ifNoneMatchStamp\",\"type\":{\"kind\":\"scalar\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}}]}"
+  ++ "],\"name\":\"itemScreen\",\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"refinement\",\"name\":\"Json\"}}},{\"name\":\"ifNoneMatchStamp\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"refinement\",\"name\":\"Response\"}}}]}"
   ++ "],"
   ++ "\"sums\":[{\"arms\":[{\"attributes\":[],\"check\":{\"kind\":\"none\"},\"tag\":\"blank\"},{\"attributes\":[{\"name\":\"body\",\"type\":{\"bytes\":{\"bytes\":200,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}],\"check\":{\"kind\":\"none\"},\"tag\":\"note\"},{\"attributes\":[{\"name\":\"points\",\"type\":{\"kind\":\"int8\"}}],\"check\":{\"kind\":\"none\"},\"tag\":\"score\"}],\"name\":\"Payload\",\"tags\":\"PayloadTag\"}],"
   ++ "\"updatePrograms\":["
   ++ "{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"addTag\",\"outcome\":[],\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"refinement\",\"name\":\"Json\"}}},{\"name\":\"label\",\"type\":{\"kind\":\"scalar\",\"type\":{\"bytes\":{\"bytes\":40,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}}],\"reads\":[{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"item\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Tag\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"label\",\"kind\":\"attribute\"}},\"name\":\"label\"}],\"selection\":[]}],\"kind\":\"rules\"},\"name\":\"tags\"}],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"item\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"label\"}},\"name\":\"label\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"Tag\"}}],\"lets\":[]}]},"
-  ++ "{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"bumpStamp\",\"outcome\":[],\"params\":[{\"name\":\"expectedStamp\",\"type\":{\"kind\":\"scalar\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}},{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"refinement\",\"name\":\"Json\"}}},{\"name\":\"nextStamp\",\"type\":{\"kind\":\"scalar\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"id\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},{\"attribute\":\"stamp\",\"value\":{\"kind\":\"param\",\"name\":\"expectedStamp\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Stamp\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"nextStamp\"}},\"name\":\"stamp\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"put\",\"target\":{\"kind\":\"relation\",\"name\":\"Stamp\"}}],\"lets\":[]}]},"
-  ++ "{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"patchStamp\",\"outcome\":[],\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"refinement\",\"name\":\"Json\"}}},{\"name\":\"nextStamp\",\"type\":{\"kind\":\"scalar\",\"type\":{\"bytes\":{\"bytes\":64,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"id\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Stamp\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"nextStamp\"}},\"name\":\"stamp\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"put\",\"target\":{\"kind\":\"relation\",\"name\":\"Stamp\"}}],\"lets\":[]}]},"
+  ++ "{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"bumpStamp\",\"outcome\":[],\"params\":[{\"name\":\"expectedStamp\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"refinement\",\"name\":\"Response\"}}},{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"refinement\",\"name\":\"Json\"}}},{\"name\":\"nextStamp\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"refinement\",\"name\":\"Response\"}}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"id\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},{\"attribute\":\"stamp\",\"value\":{\"kind\":\"param\",\"name\":\"expectedStamp\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Stamp\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"nextStamp\"}},\"name\":\"stamp\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"put\",\"target\":{\"kind\":\"relation\",\"name\":\"Stamp\"}}],\"lets\":[]}]},"
+  ++ "{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"patchStamp\",\"outcome\":[],\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"refinement\",\"name\":\"Json\"}}},{\"name\":\"nextStamp\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"refinement\",\"name\":\"Response\"}}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"id\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Stamp\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"nextStamp\"}},\"name\":\"stamp\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"put\",\"target\":{\"kind\":\"relation\",\"name\":\"Stamp\"}}],\"lets\":[]}]},"
   ++ "{\"expected\":[],\"gates\":[],\"mode\":\"call\",\"name\":\"removeTag\",\"outcome\":[],\"params\":[{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"refinement\",\"name\":\"Json\"}}},{\"name\":\"label\",\"type\":{\"kind\":\"scalar\",\"type\":{\"bytes\":{\"bytes\":40,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}}],\"reads\":[],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"item\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"label\"}},\"name\":\"label\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"delete\",\"target\":{\"kind\":\"relation\",\"name\":\"Tag\"}}],\"lets\":[]}]},"
   ++ "{\"expected\":[{\"arm\":\"duplicateSeq\",\"constraint\":\"uniqueSeq\",\"status\":\"200\"}],\"gates\":[],\"mode\":\"call\",\"name\":\"createItem\",\"outcome\":[],\"params\":[{\"name\":\"digest\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"sha256\"}}},{\"name\":\"id\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"refinement\",\"name\":\"Json\"}}},{\"name\":\"payload\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"sum\",\"name\":\"Payload\"}}},{\"name\":\"seq\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"int8\"}}},{\"name\":\"status\",\"type\":{\"kind\":\"scalar\",\"type\":{\"kind\":\"enum\",\"name\":\"Status\",\"only\":{\"kind\":\"every\"}}}},{\"name\":\"tag\",\"type\":{\"kind\":\"scalar\",\"type\":{\"bytes\":{\"bytes\":40,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}}],\"reads\":[{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[{\"attribute\":\"id\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}}],\"source\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"createdAt\",\"kind\":\"attribute\"}},\"name\":\"createdAt\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"digest\",\"kind\":\"attribute\"}},\"name\":\"digest\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"payload\",\"kind\":\"attribute\"}},\"name\":\"payload\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"seq\",\"kind\":\"attribute\"}},\"name\":\"seq\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"status\",\"kind\":\"attribute\"}},\"name\":\"status\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"name\":\"created\"}],\"strata\":[{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"digest\"}},\"name\":\"digest\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"id\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"payload\"}},\"name\":\"payload\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"seq\"}},\"name\":\"seq\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"status\"}},\"name\":\"status\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"Item\"}}],\"lets\":[]},{\"changes\":[{\"branches\":[{\"guards\":[],\"tuples\":{\"body\":{\"arms\":[{\"atoms\":[],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"id\"}},\"name\":\"item\"},{\"head\":{\"kind\":\"term\",\"value\":{\"kind\":\"param\",\"name\":\"tag\"}},\"name\":\"label\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"expr\"}}],\"op\":\"insert\",\"target\":{\"kind\":\"relation\",\"name\":\"Tag\"}}],\"lets\":[]}]}"
   ++ "],\"watches\":[]}]},"
   ++ "\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
 
 checkRich : (0 pg : Pg19Assumed) -> List String
-checkRich pg = case lowerClients pg richDesc of
+checkRich pg =
+  let swappedErrs = case lowerClients pg (richDescWith True) of
+        Left err => ["richDesc(swapped): " ++ err]
+        Right [("app", [MkClientModule srcSwapped])] =>
+          checkContains "richDesc(swapped)" srcSwapped
+            [ "\t\tname: \"listItems$GET$all_hitems\",\n\t\tmethod: \"GET\",\n\t\tpath: \"/all-items\","
+            , "\t\tname: \"listItems$GET$items\",\n\t\tmethod: \"GET\",\n\t\tpath: \"/items\","
+            , "name: \"getItem\"" ]
+          ++ checkAbsent "richDesc(swapped)" srcSwapped
+            [ "name: \"listItems\","
+            , "name: \"listItems$1\"" ]
+        Right other => ["richDesc(swapped): unexpected login clients count: " ++ show (length other)] in
+  swappedErrs ++ case lowerClients pg (richDescWith False) of
   Left err => ["richDesc: " ++ err]
   Right [("app", [MkClientModule src])] =>
     checkBrowserSafe "richDesc" src
     ++ checkContains "richDesc" src
          [ "export type Json$Domain = string;"
+         , "export type Response$Domain = string;"
+         , "export type StaleReason = \"Behind\" | \"Migrating\" | \"Migrated\" | \"NotInstalled\";"
+         , "const send = transport.fetch;"
+         , "path segment cannot be '.' or '..'"
+         , "leading path segment cannot be empty"
          , "name: \"getItem\""
-         , "name: \"listItems\""
-         , "name: \"listItems$1\""
+         , "\t\tname: \"listItems$GET$all_hitems\",\n\t\tmethod: \"GET\",\n\t\tpath: \"/all-items\","
+         , "\t\tname: \"listItems$GET$items\",\n\t\tmethod: \"GET\",\n\t\tpath: \"/items\","
          , "name: \"searchItem\""
          , "name: \"itemScreen\""
          , "name: \"addTag\""
@@ -188,7 +224,7 @@ checkRich pg = case lowerClients pg richDesc of
          , "status: 204"
          , "bodyMode: \"emptyOrJson\""
          , "readonly label: QueryDefault<string>;"
-         , "readonly expectedStamp: IfMatchValue<string>;"
+         , "readonly expectedStamp: IfMatchValue<Response$Domain>;"
          , "export type removeTag$Output = NoContent;"
          , "readonly summary: { readonly itemCount: bigint };"
          , "readonly tags: ReadonlyArray<{ readonly label: string }>;"
@@ -199,7 +235,7 @@ checkRich pg = case lowerClients pg richDesc of
          , "case \"duplicateSeq\":"
          , "encodeBody: (input: addTag$Request): EncodedBody => wire.body(wire.jsonObject([[\"label\", input.label]]))"
          , "encodeBody: (input: bumpStamp$Request): EncodedBody => wire.body(wire.jsonObject([[\"nextStamp\", input.nextStamp]]))"
-         , "encodeHeaders: (input: bumpStamp$Request): ReadonlyArray<HeaderEntry> => wire.ifMatchHeader(input.expectedStamp, (v: string): string => v)"
+         , "encodeHeaders: (input: bumpStamp$Request): EncodedHeaders => wire.ifMatchHeader(\"expectedStamp\", input.expectedStamp, (v: Response$Domain): string => v)"
          , "encodeBody: (_input: removeTag$Request): EncodedBody => wire.noBody"
          , "decodeOutputText: (text: string): DecodeResult<removeTag$Output> => wire.decNoContentText(text)"
          , "wire.decInt8("
@@ -210,7 +246,9 @@ checkRich pg = case lowerClients pg richDesc of
     ++ checkAbsent "richDesc" src
          [ "encodeBody: (input: addTag$Request): EncodedBody => wire.body(wire.jsonObject([[\"id\","
          , "encodeBody: (input: bumpStamp$Request): EncodedBody => wire.body(wire.jsonObject([[\"expectedStamp\","
-         , "readonly ifNoneMatchStamp:" ]
+         , "readonly ifNoneMatchStamp:"
+         , "\"Incompatible\""
+         , "transport.fetch(" ]
   Right other => ["richDesc: unexpected login clients count: " ++ show (length other)]
 
 covering
@@ -240,7 +278,7 @@ main = do
   writeErrs <- checkFixture pg "fixtures/owned-setwise.desc" True ["kind: \"Write\"", "wire.encBigInt(", "wire.decArray<"]
   mediaErrs <- checkFixture pg "fixtures/qti-media.desc" True ["wire.bytesToBase64(", "wire.decSha256("]
   doorErrs <- checkFixture pg "fixtures/door.desc" False []
-  let allErrs = richErrs ++ vecErrs ++ pageErrs ++ writeErrs ++ mediaErrs ++ doorErrs
+  let allErrs = checkDomainCollisions ++ richErrs ++ vecErrs ++ pageErrs ++ writeErrs ++ mediaErrs ++ doorErrs
   case allErrs of
     [] => putStrLn "grizzle-lower-client: all client emission checks hold"
     errs => do

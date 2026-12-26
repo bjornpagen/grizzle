@@ -302,6 +302,15 @@ const hostRunner = (checkoutRoot: string) =>
 			`  const bump412Req = recorded[recorded.length - 1]`,
 			`  const bumpMatch200 = await client.bumpStamp({ spaceId: "sp-1", expectedStamp: Client.ifMatchEtag(coldEtag), nextStamp: "st_2" }, Client.noHeaders)`,
 			`  const bump200Req = recorded[recorded.length - 1]`,
+			`  // Item 39: lossless If-Match stamp round-trip across empty, quoted, W/-prefixed, whitespace, and non-Latin-1 stamps`,
+			`  const bumpToEmpty = await client.bumpStamp({ spaceId: "sp-1", expectedStamp: Client.ifMatchStamp("st_2"), nextStamp: "" }, Client.noHeaders)`,
+			`  const bumpFromEmpty = await client.bumpStamp({ spaceId: "sp-1", expectedStamp: Client.ifMatchStamp(""), nextStamp: "\\"v1\\"" }, Client.noHeaders)`,
+			`  const bumpFromQuoted = await client.bumpStamp({ spaceId: "sp-1", expectedStamp: Client.ifMatchStamp("\\"v1\\""), nextStamp: "W/x" }, Client.noHeaders)`,
+			`  const bumpFromWeak = await client.bumpStamp({ spaceId: "sp-1", expectedStamp: Client.ifMatchStamp("W/x"), nextStamp: " a " }, Client.noHeaders)`,
+			`  const bumpFromSpaces = await client.bumpStamp({ spaceId: "sp-1", expectedStamp: Client.ifMatchStamp(" a "), nextStamp: "st_€" }, Client.noHeaders)`,
+			`  const screenEuroCold = await client.spaceScreen({ spaceId: "sp-1" }, Client.noHeaders)`,
+			`  const screenEuroWarm = await client.spaceScreen({ spaceId: "sp-1" }, Client.withIfNoneMatch(screenEuroCold.tag === "Ok" ? screenEuroCold.etag : Client.noEtag))`,
+			`  const bumpFromEuro = await client.bumpStamp({ spaceId: "sp-1", expectedStamp: Client.ifMatchStamp("st_€"), nextStamp: "st_2" }, Client.noHeaders)`,
 			`  // Validator after bump -> 200 with new ETag`,
 			`  const screenAfterBump = await client.spaceScreen({ spaceId: "sp-1" }, Client.withIfNoneMatch(coldEtag))`,
 			`  // 7. DELETE fully path-bound returning 204 No Content (0-byte request + 0-byte response, never JSON.parse or response.text/json)`,
@@ -319,10 +328,38 @@ const hostRunner = (checkoutRoot: string) =>
 			`  const immutableRes = await client.getRevision({ revId: "rev-1" }, Client.noHeaders)`,
 			`  // Query percent-encoding check via pure buildPath`,
 			`  const encodedQueryPath = Client.routeCodecs.searchDocs.buildPath({ spaceId: "sp/1 & 2", status: Client.queryValue("a=b&c 3"), archived: Client.queryDefaultUse })`,
+			`  // Reviewer H 18/19/20: browser fetch receiver, dot segments, and lone surrogates refused without network I/O`,
+			`  const sentCountBeforeRefusals = recorded.length`,
+			`  const dotSingle = await client.getRevision({ revId: "." }, Client.noHeaders)`,
+			`  const dotDouble = await client.getRevision({ revId: ".." }, Client.noHeaders)`,
+			`  const surrogatePath = await client.getRevision({ revId: "bad\\ud800" }, Client.noHeaders)`,
+			`  const surrogateQuery = await client.searchDocs({ spaceId: "sp-1", status: Client.queryValue("bad\\udfff"), archived: Client.queryDefaultUse }, Client.noHeaders)`,
+			`  const surrogateBody = await client.createDoc({ spaceId: "sp-1", docId: "doc-s", title: "bad\\ud800", status: "draft", archived: false }, Client.noHeaders)`,
+			`  const surrogateHeader = await client.bumpStamp({ spaceId: "sp-1", expectedStamp: Client.ifMatchStamp("bad\\ud800"), nextStamp: "st_3" }, Client.noHeaders)`,
+			`  const nonLatinIfMatchEtag = await client.bumpStamp({ spaceId: "sp-1", expectedStamp: Client.ifMatchEtag({ tag: "Etag", value: "st_€" }), nextStamp: "st_3" }, Client.noHeaders)`,
+			`  const crlfIfMatchEtag = await client.bumpStamp({ spaceId: "sp-1", expectedStamp: Client.ifMatchEtag({ tag: "Etag", value: "st\\n1" }), nextStamp: "st_3" }, Client.noHeaders)`,
+			`  // Item 40: leading empty path segment with baseUrl: "" must refuse as InputRefused before fetch (never //rest)`,
+			`  const sameOriginUrls = []`,
+			`  const sameOriginClient = Client.createClient({`,
+			`    baseUrl: "",`,
+			`    headers: () => ({ authorization: "Bearer secret" }),`,
+			`    fetch: async (input, init) => { sameOriginUrls.push(String(input)); return new Response("{}", { status: 200 }) }`,
+			`  })`,
+			`  const emptyLeadingSeg = await sameOriginClient.getRevisionBySlug({ revId: "" }, Client.noHeaders)`,
+			`  const sameOriginFetchCount = sameOriginUrls.length`,
+			`  const nonEmptyLeadingPath = Client.routeCodecs.getRevisionBySlug.buildPath({ revId: "rev-1" })`,
+			`  const emptyInnerPath = Client.routeCodecs.spaceOverview.buildPath({ spaceId: "" })`,
+			`  const sentCountAfterRefusals = recorded.length`,
+			`  const slugLiveRes = await client.getRevisionBySlug({ revId: "rev-1" }, Client.noHeaders)`,
 			`  const replacer = (_k, v) => typeof v === "bigint" ? v.toString() + "n" : v instanceof Uint8Array ? Array.from(v) : v`,
 			`  console.log(JSON.stringify({`,
 			`    routes: Client.routes,`,
 			`    encodedQueryPath,`,
+			`    sentCountBeforeRefusals, sentCountAfterRefusals,`,
+			`    dotSingle, dotDouble, surrogatePath, surrogateQuery, surrogateBody, surrogateHeader,`,
+			`    nonLatinIfMatchEtag, crlfIfMatchEtag,`,
+			`    emptyLeadingSeg, sameOriginFetchCount, nonEmptyLeadingPath, emptyInnerPath, slugLiveRes,`,
+			`    bumpToEmpty, bumpFromEmpty, bumpFromQuoted, bumpFromWeak, bumpFromSpaces, screenEuroCold, screenEuroWarm, bumpFromEuro,`,
 			`    created, createReq,`,
 			`    overview, overviewRttOk: overviewRttRes.tag === "Ok", overviewWireRounds, overviewAcquires,`,
 			`    searchDefault, searchDefaultReq,`,
@@ -397,6 +434,11 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				false,
 				"validator ifNoneMatchParam must be excluded from typed route input"
 			)
+			assert.equal(
+				Str.includes("export type Response$Domain = string;")(clientSource),
+				true,
+				"refinement named Response is renamed to Response$Domain without shadowing DOM Response"
+			)
 
 			yield* browserTypecheck(checkoutRoot, dir)
 
@@ -434,8 +476,8 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 
 			const routesManifest = at(out, "routes")
 			assert.ok(
-				isArray(routesManifest) && routesManifest.items.length === 8,
-				"manifest has 8 routes"
+				isArray(routesManifest) && routesManifest.items.length === 9,
+				"manifest has 9 routes"
 			)
 			const routeNamed = (name: string): Json => {
 				if (!isArray(routesManifest)) {
@@ -526,10 +568,57 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				"getRevision immutable manifest entry"
 			)
 
-			assert.equal(
-				at(out, "encodedQueryPath"),
-				"/api/docs?spaceId=sp%2F1%20%26%202&status=a%3Db%26c%203",
+			assert.deepEqual(
+				[at(out, "encodedQueryPath", "tag"), at(out, "encodedQueryPath", "path")],
+				["Path", "/api/docs?spaceId=sp%2F1%20%26%202&status=a%3Db%26c%203"],
 				"buildPath encodes required & Value query params with encodeURIComponent and omits Default"
+			)
+			assert.equal(
+				safeInteger(at(out, "sentCountAfterRefusals")),
+				safeInteger(at(out, "sentCountBeforeRefusals")),
+				"dot-segment and lone-surrogate inputs are refused client-side before any fetch call"
+			)
+			for (const [label, key, field] of [
+				["single dot path segment", "dotSingle", "revId"],
+				["double dot path segment", "dotDouble", "revId"],
+				["lone surrogate path segment", "surrogatePath", "revId"],
+				["lone surrogate query param", "surrogateQuery", "status"],
+				["lone surrogate JSON body", "surrogateBody", "title"],
+				["lone surrogate If-Match header", "surrogateHeader", "expectedStamp"],
+				["non-ByteString If-Match Etag", "nonLatinIfMatchEtag", "expectedStamp"],
+				["CRLF If-Match Etag", "crlfIfMatchEtag", "expectedStamp"],
+				["empty leading path segment before literal", "emptyLeadingSeg", "revId"]
+			] as const) {
+				assert.deepEqual(
+					[
+						at(out, key, "tag"),
+						safeInteger(at(out, key, "status")),
+						at(out, key, "error", "tag"),
+						at(out, key, "error", "path", 0)
+					],
+					["Refused", 400, "InputRefused", field],
+					`${label}: ${writeJson(at(out, key))}`
+				)
+			}
+			assert.equal(
+				safeInteger(at(out, "sameOriginFetchCount")),
+				0,
+				"empty leading path segment with baseUrl: '' makes 0 fetch calls (never //rest)"
+			)
+			assert.deepEqual(
+				[at(out, "nonEmptyLeadingPath", "tag"), at(out, "nonEmptyLeadingPath", "path")],
+				["Path", "/rev-1/rest"],
+				"non-empty leading path member encodes cleanly"
+			)
+			assert.deepEqual(
+				[at(out, "emptyInnerPath", "tag"), at(out, "emptyInnerPath", "path")],
+				["Path", "/api/spaces//overview"],
+				"empty non-leading path member remains allowed"
+			)
+			assert.equal(
+				at(out, "slugLiveRes", "tag"),
+				"Ok",
+				`non-empty leading-member route answers 200 live: ${writeJson(at(out, "slugLiveRes"))}`
 			)
 
 			assert.deepEqual(
@@ -697,7 +786,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 					at(out, "bumpStale412", "error", "tag"),
 					at(out, "bumpStale412", "error", "code")
 				],
-				["wrong_stamp", "Refused", 412, "ExpectedRefusal", "staleStamp"],
+				['"wrong_stamp"', "Refused", 412, "ExpectedRefusal", "staleStamp"],
 				`412 ExpectedRefusal: ${writeJson(at(out, "bumpStale412"))}`
 			)
 			assert.deepEqual(
@@ -711,6 +800,31 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				],
 				[coldEtagValue, "Ok", 200, "committed", "st_2", "private, no-store"],
 				`200 matching If-Match PUT: ${writeJson(at(out, "bumpMatch200"))}`
+			)
+
+			for (const [label, key] of [
+				["bump st_2 -> empty", "bumpToEmpty"],
+				['bump empty -> "v1"', "bumpFromEmpty"],
+				['bump "v1" -> W/x', "bumpFromQuoted"],
+				['bump W/x -> " a "', "bumpFromWeak"],
+				['bump " a " -> st_€', "bumpFromSpaces"],
+				["bump st_€ -> st_2", "bumpFromEuro"]
+			] as const) {
+				assert.deepEqual(
+					[at(out, key, "tag"), safeInteger(at(out, key, "status")), at(out, key, "data", "tag")],
+					["Ok", 200, "committed"],
+					`${label}: ${writeJson(at(out, key))}`
+				)
+			}
+			assert.equal(
+				at(out, "screenEuroCold", "tag"),
+				"Ok",
+				`GET spaceScreen with st_€ stamp answers 200: ${writeJson(at(out, "screenEuroCold"))}`
+			)
+			assert.equal(
+				at(out, "screenEuroWarm", "tag"),
+				"NotModified",
+				`warm GET spaceScreen with st_€ ETag answers 304: ${writeJson(at(out, "screenEuroWarm"))}`
 			)
 
 			assert.deepEqual(

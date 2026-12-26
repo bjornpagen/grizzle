@@ -11,6 +11,7 @@
  *    `PreconditionRequired`, `UpgradeRequired`, `Stale`, `Unavailable`, `CommitUnknown`, `EngineFault`, `Unexpected`).
  */
 
+import type * as R from "@bjornpagen/grizzle-run"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import {
@@ -516,6 +517,205 @@ const expectedTagFor = (kind: ErrorKind): VecClient.ClientError["tag"] => {
 			return "Unexpected"
 	}
 }
+
+const staleReasonUnion = regex("export type StaleReason = ([^\\n]+)")
+const quotedLiteral = regex('"([^"]+)"', "g")
+
+const staleReasonFromRun = (reason: R.StaleReason): VecClient.StaleReason => reason
+const staleReasonToRun = (reason: VecClient.StaleReason): R.StaleReason => reason
+
+/**
+ * Browser-safe transport invariants (Reviewer H 18, 20, 21):
+ * - `transport.fetch` is called unbound (`this === undefined`), never as a method of `transport`;
+ * - lone UTF-16 surrogates in JSON bodies are refused client-side as `InputRefused` without calling `fetch`;
+ * - `StaleReason` matches `packages/run/src/program.ts`'s exact server list (`Behind | Migrating | Migrated | NotInstalled`).
+ */
+export const generatedClientHoldsBrowserFetchReceiverSurrogateRefusalAndServerStaleReasons =
+	property.exhaust(
+		finite(() => "browser-transport-and-stale-reasons"),
+		{
+			needs: { checkout: Checkout.dir },
+			situations: [],
+			check:
+				({ checkout }) =>
+				() =>
+					Effect.gen(function* () {
+						const root = yield* checkout
+						const fs = yield* FileSystem.FileSystem
+
+						let fetchCalls = 0
+						const strictFetch: typeof globalThis.fetch = function (this: unknown, input, init) {
+							if (this !== undefined) {
+								throw new TypeError("Illegal invocation")
+							}
+							fetchCalls += 1
+							const req = new Request(input, init)
+							const parsed = new URL(req.url)
+							assert.equal(parsed.pathname, "/echo-small")
+							return Promise.resolve(
+								new Response(`[{"embedding":[1,0,0],"id":"ok","probe":[1,0,0]}]`, {
+									status: 200,
+									headers: { "content-type": "application/json" }
+								})
+							)
+						}
+
+						const strictClient = VecClient.createClient({
+							baseUrl: "https://edge.example.test",
+							fetch: strictFetch,
+							headers: () => ({ authorization: "Bearer jwt_1" })
+						})
+
+						const okRes = yield* Effect.promise(() =>
+							strictClient.echoSmall({ id: "ok", probe: [1, 0, 0] }, VecClient.noHeaders)
+						)
+						assert.equal(
+							okRes.tag,
+							"Ok",
+							"strict unbound fetch succeeds without Illegal invocation"
+						)
+						assert.equal(fetchCalls, 1)
+
+						const badBodyRes = yield* Effect.promise(() =>
+							strictClient.echoSmall({ id: "bad\ud800text", probe: [1, 0, 0] }, VecClient.noHeaders)
+						)
+						assert.equal(fetchCalls, 1, "lone surrogate body refused before calling fetch")
+						assert.deepEqual(badBodyRes, {
+							tag: "Refused",
+							status: 400,
+							error: { tag: "InputRefused", path: ["id"], fault: "string holds lone surrogate" }
+						})
+
+						const encodedBad = VecClient.routeCodecs.echoSmall.encodeBody({
+							id: "lone\udfff",
+							probe: [1, 0, 0]
+						})
+						assert.deepEqual(encodedBad, {
+							tag: "Refused",
+							path: ["id"],
+							fault: "string holds lone surrogate"
+						})
+
+						const nonLatinHeader = yield* Effect.promise(() =>
+							strictClient.echoSmall(
+								{ id: "ok", probe: [1, 0, 0] },
+								VecClient.withIfNoneMatch({ tag: "Etag", value: "st_€" })
+							)
+						)
+						assert.equal(fetchCalls, 1, "non-ByteString If-None-Match refused before fetch")
+						assert.equal(nonLatinHeader.tag, "Refused")
+						if (nonLatinHeader.tag === "Refused") {
+							assert.equal(nonLatinHeader.status, 400)
+							assert.equal(nonLatinHeader.error.tag, "InputRefused")
+							if (nonLatinHeader.error.tag === "InputRefused") {
+								assert.deepEqual(nonLatinHeader.error.path, ["headers", "if-none-match"])
+							}
+						}
+
+						const crlfHeader = yield* Effect.promise(() =>
+							strictClient.echoSmall(
+								{ id: "ok", probe: [1, 0, 0] },
+								{
+									ifNoneMatch: VecClient.headerAbsent,
+									ifMatch: VecClient.headerAbsent,
+									idempotencyKey: VecClient.headerValue("k\r\n"),
+									extra: {}
+								}
+							)
+						)
+						assert.equal(fetchCalls, 1, "CRLF idempotency-key refused before fetch")
+						assert.equal(crlfHeader.tag, "Refused")
+						if (crlfHeader.tag === "Refused") {
+							assert.equal(crlfHeader.error.tag, "InputRefused")
+						}
+
+						const nulExtraHeader = yield* Effect.promise(() =>
+							strictClient.echoSmall(
+								{ id: "ok", probe: [1, 0, 0] },
+								{
+									ifNoneMatch: VecClient.headerAbsent,
+									ifMatch: VecClient.headerAbsent,
+									idempotencyKey: VecClient.headerAbsent,
+									extra: { "x-bad": "v\0" }
+								}
+							)
+						)
+						assert.equal(fetchCalls, 1, "NUL custom header refused before fetch")
+						assert.equal(nulExtraHeader.tag, "Refused")
+						if (nulExtraHeader.tag === "Refused") {
+							assert.equal(nulExtraHeader.error.tag, "InputRefused")
+						}
+
+						const programSrc = yield* fs.readFileString(
+							joinPath(root, "packages/run/src/program.ts")
+						)
+						const unionMatch = staleReasonUnion.exec(programSrc)
+						const unionText = defined(unionMatch?.[1], "StaleReason declaration in packages/run")
+						const serverReasons = Arr.map(
+							Arr.fromIterable(Str.matchAll(quotedLiteral)(unionText)),
+							(m) => defined(m[1], "StaleReason arm")
+						)
+						assert.ok(serverReasons.length >= 4, "server StaleReason has all arms")
+						assert.equal(
+							staleReasonToRun(staleReasonFromRun("NotInstalled")),
+							"NotInstalled",
+							"bidirectional StaleReason assignability holds"
+						)
+
+						for (const reason of serverReasons) {
+							const staleClient = VecClient.createClient({
+								baseUrl: "https://edge.example.test",
+								fetch: () =>
+									Promise.resolve(
+										new Response(JSON.stringify({ _tag: "Stale", reason }), {
+											status: 503,
+											headers: { "content-type": "application/json" }
+										})
+									),
+								headers: () => ({})
+							})
+							const staleRes = yield* Effect.promise(() =>
+								staleClient.distanceSmall({ query: [1, 0, 0] }, VecClient.noHeaders)
+							)
+							const decodedReason: string =
+								staleRes.tag === "Refused" && staleRes.error.tag === "Stale"
+									? staleRes.error.reason
+									: assert.fail(`server StaleReason ${reason} did not decode to Stale`)
+							assert.equal(decodedReason, reason)
+						}
+
+						const incompatClient = VecClient.createClient({
+							baseUrl: "https://edge.example.test",
+							fetch: () =>
+								Promise.resolve(
+									new Response('{"_tag":"Stale","reason":"Incompatible"}', {
+										status: 503,
+										headers: { "content-type": "application/json" }
+									})
+								),
+							headers: () => ({})
+						})
+						const incompatRes = yield* Effect.promise(() =>
+							incompatClient.distanceSmall({ query: [1, 0, 0] }, VecClient.noHeaders)
+						)
+						assert.equal(incompatRes.tag, "Refused")
+						if (incompatRes.tag === "Refused") {
+							assert.notEqual(
+								incompatRes.error.tag,
+								"Stale",
+								"unknown StaleReason 'Incompatible' is not decoded as Stale"
+							)
+						}
+					}).pipe(Effect.orDie),
+			oracle: {
+				kind: "specification",
+				name: "Reviewer H items 18, 20, 21: unbound browser fetch, lone surrogate refusal, and packages/run StaleReason parity"
+			},
+			box: "browser fetch receiver, lone surrogate refusal, and every server StaleReason arm",
+			kept: [],
+			kills: []
+		}
+	)
 
 /** Every HTTP refusal status, edge error tag, and malformed response decodes into its exact ClientError arm. */
 export const generatedClientDecodesEveryErrorAndStatusArm = property.exhaust(

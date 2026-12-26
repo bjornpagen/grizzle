@@ -118,6 +118,39 @@ export const getItem = g
 		g.many
 	)
 
+/** One item's tags paged in label order, with `id` bound from the URL path. */
+export const pageTags = g
+	.query("pageTags", Shop)
+	.params({ id: ItemId })
+	.rule((r, p) => {
+		const { t } = r.vars({ t: Tag })
+		return r.atom(Tag, { item: p.id, label: t.label }).project({ label: t.label })
+	})
+	.page((h) => [g.asc(h.label)], g.keyset)
+
+/** One item's tags filtered by minSeq (defaulted query), tagGuard (If-Match), and maxLabel (body), paged (Item 38). */
+export const pageTagsFrom = g
+	.query("pageTagsFrom", Shop)
+	.params({ id: ItemId, minSeq: g.int8, tagGuard: g.str.bytes(40), maxLabel: g.str.bytes(40) })
+	.rule((r, p) => {
+		const { i, t } = r.vars({ i: Item, t: Tag })
+		return r
+			.atom(Item, {
+				id: p.id,
+				seq: i.seq,
+				status: i.status,
+				payload: i.payload,
+				digest: i.digest,
+				createdAt: i.createdAt
+			})
+			.atom(Tag, { item: p.id, label: t.label })
+			.select(g.ge(i.seq, p.minSeq))
+			.select(g.ge(t.label, p.tagGuard))
+			.select(g.le(t.label, p.maxLabel))
+			.project({ label: t.label })
+	})
+	.page((h) => [g.asc(h.label)], g.keyset)
+
 /** Creates an item with its first tag, reads the inserted row back with its commit timestamp, and answers duplicateSeq on seq conflict. */
 export const createItem = g.updateProgram(
 	"createItem",
@@ -198,7 +231,7 @@ export const editor = g.principal(
 	"editor",
 	Shop,
 	[Session, EditorClaim],
-	[listItems, getItem],
+	[listItems, getItem, pageTags, pageTagsFrom],
 	[createItem, addTag],
 	[],
 	[],
@@ -212,6 +245,11 @@ export const app = g.loginRole("app", Shop, [editor], 4, 5_000)
 export const api = g.http("api", Shop, app, editor, [
 	g.route(g.GET, listItems, () => ["items"]),
 	g.route(g.GET, getItem, (p) => ["items", p.id]),
+	g.route(g.POST, pageTags, (p) => ["items", p.id, "tags", "page"]),
+	g
+		.route(g.POST, pageTagsFrom, (p) => ["items", p.id, "tags", "filter-page"])
+		.query((p) => [g.queryDefault(p.minSeq, "0")])
+		.ifMatch((p) => p.tagGuard),
 	g.route(g.POST, createItem, () => ["items"]),
 	g.route(g.POST, addTag, (p) => ["items", p.id, "tags"])
 ])

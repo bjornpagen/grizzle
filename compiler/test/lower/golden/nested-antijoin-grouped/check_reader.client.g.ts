@@ -144,7 +144,7 @@ export const ifMatchStamp = <A>(value: A): IfMatchValue<A> => ({ tag: "Stamp", v
 
 export const ifMatchEtag = (etag: EtagValue): IfMatchValue<never> => (etag.tag === "Etag" ? { tag: "Etag", value: etag.value } : ifMatchAbsent);
 
-export type StaleReason = "Behind" | "Migrating" | "Migrated" | "Incompatible";
+export type StaleReason = "Behind" | "Migrating" | "Migrated" | "NotInstalled";
 
 export type ViolatingKeys =
 	| { readonly tag: "Confirmed"; readonly keys: ReadonlyArray<Json> }
@@ -184,9 +184,18 @@ export type DecodeResult<A> =
 	| { readonly tag: "Decoded"; readonly value: A }
 	| { readonly tag: "Malformed"; readonly detail: string };
 
+export type EncodedPath =
+	| { readonly tag: "Path"; readonly path: string }
+	| { readonly tag: "Refused"; readonly path: ReadonlyArray<string>; readonly fault: string };
+
 export type EncodedBody =
 	| { readonly tag: "NoBody" }
-	| { readonly tag: "Body"; readonly text: string };
+	| { readonly tag: "Body"; readonly text: string }
+	| { readonly tag: "Refused"; readonly path: ReadonlyArray<string>; readonly fault: string };
+
+export type EncodedHeaders =
+	| { readonly tag: "Headers"; readonly entries: ReadonlyArray<HeaderEntry> }
+	| { readonly tag: "Refused"; readonly path: ReadonlyArray<string>; readonly fault: string };
 
 export type QueryParamEntry = readonly [string, string];
 
@@ -216,9 +225,9 @@ export interface RouteCodec<Req, Out, Status extends SuccessStatus = SuccessStat
 	readonly status: Status;
 	readonly bodyMode: BodyMode;
 	readonly pathTemplate: string;
-	readonly buildPath: (input: Req) => string;
+	readonly buildPath: (input: Req) => EncodedPath;
 	readonly encodeBody: (input: Req) => EncodedBody;
-	readonly encodeHeaders: (input: Req) => ReadonlyArray<HeaderEntry>;
+	readonly encodeHeaders: (input: Req) => EncodedHeaders;
 	readonly decodeOutputText: (text: string) => DecodeResult<Out>;
 	readonly decodeOutputJson: (json: Json) => DecodeResult<Out>;
 }
@@ -595,8 +604,77 @@ const encPageFrom = (from: BidirectionalPageFrom): Json => {
 		case "Before": return jsonObject([["tag", "Before"], ["cursor", from.cursor]]);
 	}
 };
+type JsonCheckStep = { readonly path: ReadonlyArray<string>; readonly value: Json };
+const findIllFormedJson = (value: Json): { readonly tag: "Ok" } | { readonly tag: "Bad"; readonly path: ReadonlyArray<string>; readonly fault: string } => {
+	const stack: Array<JsonCheckStep> = [{ path: [], value }];
+	while (stack.length > 0) {
+		const step = stack.pop();
+		if (step === undefined) break;
+		const v = step.value;
+		if (typeof v === "string") {
+			if (!isWellFormedString(v)) return { tag: "Bad", path: step.path, fault: "string holds lone surrogate" };
+			continue;
+		}
+		if (typeof v === "boolean") continue;
+		if (v.tag === "JsonArray") {
+			for (let i = v.items.length - 1; i >= 0; i -= 1) {
+				const item = v.items[i];
+				if (item !== undefined) stack.push({ path: [...step.path, String(i)], value: item });
+			}
+		} else if (v.tag === "JsonObject") {
+			const entries = Array.from(v.members.entries());
+			for (let i = entries.length - 1; i >= 0; i -= 1) {
+				const entry = entries[i];
+				if (entry !== undefined) {
+					if (!isWellFormedString(entry[0])) return { tag: "Bad", path: [...step.path, entry[0]], fault: "key holds lone surrogate" };
+					stack.push({ path: [...step.path, entry[0]], value: entry[1] });
+				}
+			}
+		}
+	}
+	return { tag: "Ok" };
+};
+type PathSegmentPart =
+	| { readonly kind: "lit"; readonly text: string }
+	| { readonly kind: "mem"; readonly name: string; readonly value: string };
+type QueryPart = readonly [string, string, string];
+const encodePath = (parts: ReadonlyArray<PathSegmentPart>, query: ReadonlyArray<QueryPart>): EncodedPath => {
+	let out = "";
+	for (let i = 0; i < parts.length; i += 1) {
+		const part = parts[i];
+		if (part === undefined) continue;
+		if (part.kind === "lit") { out += "/" + part.text; continue; }
+		if (!isWellFormedString(part.value)) return { tag: "Refused", path: [part.name], fault: "string holds lone surrogate" };
+		if (part.value === "." || part.value === "..") return { tag: "Refused", path: [part.name], fault: "path segment cannot be '.' or '..'" };
+		if (i === 0 && parts.length > 1 && part.value === "") return { tag: "Refused", path: [part.name], fault: "leading path segment cannot be empty" };
+		out += "/" + encodeURIComponent(part.value);
+	}
+	if (query.length === 0) return { tag: "Path", path: out };
+	const qs: Array<string> = [];
+	for (let i = 0; i < query.length; i += 1) {
+		const entry = query[i];
+		if (entry === undefined) continue;
+		if (!isWellFormedString(entry[2])) return { tag: "Refused", path: [entry[0]], fault: "string holds lone surrogate" };
+		qs.push(encodeURIComponent(entry[1]) + "=" + encodeURIComponent(entry[2]));
+	}
+	return { tag: "Path", path: qs.length === 0 ? out : out + "?" + qs.join("&") };
+};
+const encodeIfMatchStamp = (s: string): string => {
+	const enc = encodeURIComponent(s);
+	let out = "\"";
+	for (let i = 0; i < enc.length; i += 1) {
+		const ch = enc.charAt(i);
+		if (ch === "!") out += "%21";
+		else if (ch === "'") out += "%27";
+		else if (ch === "(") out += "%28";
+		else if (ch === ")") out += "%29";
+		else if (ch === "*") out += "%2A";
+		else out += ch;
+	}
+	return out + "\"";
+};
 const noBodyValue: EncodedBody = Object.freeze({ tag: "NoBody" });
-const noRouteHeadersValue: ReadonlyArray<HeaderEntry> = Object.freeze([]);
+const noRouteHeadersValue: EncodedHeaders = Object.freeze({ tag: "Headers", entries: Object.freeze([]) });
 const wire = Object.freeze({
 	ok,
 	fail,
@@ -611,25 +689,28 @@ const wire = Object.freeze({
 	timestampToText,
 	noBody: noBodyValue,
 	noRouteHeaders: noRouteHeadersValue,
-	body: (json: Json): EncodedBody => ({ tag: "Body", text: writeJson(json) }),
-	ifMatchHeader: <A>(v: IfMatchValue<A>, format: (value: A) => string): ReadonlyArray<HeaderEntry> => {
+	staticPath: (path: string): EncodedPath => ({ tag: "Path", path }),
+	encodePath,
+	body: (json: Json): EncodedBody => {
+		const checked = findIllFormedJson(json);
+		if (checked.tag === "Bad") return { tag: "Refused", path: checked.path, fault: checked.fault };
+		return { tag: "Body", text: writeJson(json) };
+	},
+	ifMatchHeader: <A>(name: string, v: IfMatchValue<A>, format: (value: A) => string): EncodedHeaders => {
 		if (v.tag === "Absent") return noRouteHeadersValue;
-		if (v.tag === "Etag") return [["if-match", v.value]];
-		return [["if-match", format(v.value)]];
+		if (v.tag === "Etag") {
+			if (!isWellFormedString(v.value)) return { tag: "Refused", path: [name], fault: "string holds lone surrogate" };
+			if (!isHeaderValue(v.value)) return { tag: "Refused", path: [name], fault: "header value contains invalid character" };
+			return { tag: "Headers", entries: [["if-match", v.value]] };
+		}
+		const raw = format(v.value);
+		if (!isWellFormedString(raw)) return { tag: "Refused", path: [name], fault: "string holds lone surrogate" };
+		return { tag: "Headers", entries: [["if-match", encodeIfMatchStamp(raw)]] };
 	},
 	pathBool: (v: boolean): string => (v ? "true" : "false"),
 	pathInt: (v: number): string => String(v),
 	pathBigInt: (v: bigint): string => v.toString(),
 	pathFloat: (v: number): string => (Number.isFinite(v) ? String(v === 0 ? 0 : v) : String(v)),
-	appendQuery: (path: string, entries: ReadonlyArray<QueryParamEntry>): string => {
-		if (entries.length === 0) return path;
-		const parts: Array<string> = [];
-		for (let i = 0; i < entries.length; i += 1) {
-			const entry = entries[i];
-			if (entry !== undefined) parts.push(encodeURIComponent(entry[0]) + "=" + encodeURIComponent(entry[1]));
-		}
-		return parts.length === 0 ? path : path + "?" + parts.join("&");
-	},
 	encInt: (v: number): Json => jsonNumber(String(v)),
 	encBigInt: (v: bigint): Json => jsonNumber(v.toString()),
 	encFloat: (v: number): Json => (Number.isFinite(v) ? jsonNumber(String(v === 0 ? 0 : v)) : String(v)),
@@ -850,7 +931,7 @@ const decodeError = <Err>(status: number, allowHeader: string, rawBody: string, 
 			}
 			if (tag === "Stale") {
 				const reason = o.members.get("reason");
-				if (reason === "Behind" || reason === "Migrating" || reason === "Migrated" || reason === "Incompatible") {
+				if (reason === "Behind" || reason === "Migrating" || reason === "Migrated" || reason === "NotInstalled") {
 					return { tag: "Stale", reason };
 				}
 			}
@@ -908,19 +989,64 @@ const joinUrl = (baseUrl: string, path: string): string => {
 	const trimmed = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
 	return trimmed + path;
 };
-const buildHeaders = (base: Readonly<Record<string, string>>, routeHeaders: ReadonlyArray<HeaderEntry>, req: RequestHeaders, hasBody: boolean): Headers => {
+const isHeaderName = (s: string): boolean => {
+	if (s.length === 0) return false;
+	for (let i = 0; i < s.length; i += 1) {
+		const c = s.charCodeAt(i);
+		const ok = (c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a)
+			|| c === 0x21 || c === 0x23 || c === 0x24 || c === 0x25 || c === 0x26 || c === 0x27 || c === 0x2a
+			|| c === 0x2b || c === 0x2d || c === 0x2e || c === 0x5e || c === 0x5f || c === 0x60 || c === 0x7c || c === 0x7e;
+		if (!ok) return false;
+	}
+	return true;
+};
+const isHeaderValue = (s: string): boolean => {
+	for (let i = 0; i < s.length; i += 1) {
+		const c = s.charCodeAt(i);
+		if (c > 0xff || c === 0x00 || c === 0x0a || c === 0x0d) return false;
+	}
+	return true;
+};
+type BuiltHeaders =
+	| { readonly tag: "Ok"; readonly headers: Headers }
+	| { readonly tag: "Refused"; readonly path: ReadonlyArray<string>; readonly fault: string };
+const setCheckedHeader = (h: Headers, k: string, v: string): { readonly tag: "Ok" } | { readonly tag: "Refused"; readonly path: ReadonlyArray<string>; readonly fault: string } => {
+	if (!isHeaderName(k)) return { tag: "Refused", path: ["headers", k], fault: "header name contains invalid character" };
+	if (!isHeaderValue(v)) return { tag: "Refused", path: ["headers", k], fault: "header value contains invalid character" };
+	h.set(k, v);
+	return { tag: "Ok" };
+};
+const buildHeaders = (base: Readonly<Record<string, string>>, routeHeaders: ReadonlyArray<HeaderEntry>, req: RequestHeaders, hasBody: boolean): BuiltHeaders => {
 	const h = new Headers();
-	for (const [k, v] of Object.entries(base)) h.set(k, v);
+	for (const [k, v] of Object.entries(base)) {
+		const r = setCheckedHeader(h, k, v);
+		if (r.tag === "Refused") return r;
+	}
 	for (let i = 0; i < routeHeaders.length; i += 1) {
 		const entry = routeHeaders[i];
-		if (entry !== undefined) h.set(entry[0], entry[1]);
+		if (entry !== undefined) {
+			const r = setCheckedHeader(h, entry[0], entry[1]);
+			if (r.tag === "Refused") return r;
+		}
 	}
-	for (const [k, v] of Object.entries(req.extra)) h.set(k, v);
+	for (const [k, v] of Object.entries(req.extra)) {
+		const r = setCheckedHeader(h, k, v);
+		if (r.tag === "Refused") return r;
+	}
 	if (hasBody) h.set("content-type", "application/json");
-	if (req.ifNoneMatch.tag === "Present") h.set("if-none-match", req.ifNoneMatch.value);
-	if (req.ifMatch.tag === "Present") h.set("if-match", req.ifMatch.value);
-	if (req.idempotencyKey.tag === "Present") h.set("idempotency-key", req.idempotencyKey.value);
-	return h;
+	if (req.ifNoneMatch.tag === "Present") {
+		const r = setCheckedHeader(h, "if-none-match", req.ifNoneMatch.value);
+		if (r.tag === "Refused") return r;
+	}
+	if (req.ifMatch.tag === "Present") {
+		const r = setCheckedHeader(h, "if-match", req.ifMatch.value);
+		if (r.tag === "Refused") return r;
+	}
+	if (req.idempotencyKey.tag === "Present") {
+		const r = setCheckedHeader(h, "idempotency-key", req.idempotencyKey.value);
+		if (r.tag === "Refused") return r;
+	}
+	return { tag: "Ok", headers: h };
 };
 const etagOf = (response: Response): EtagValue => {
 	const raw = response.headers.get("etag");
@@ -931,11 +1057,18 @@ const headerOf = (response: Response, name: string): HeaderValue => {
 	return raw === null ? headerAbsent : headerValue(raw);
 };
 const sendRoute = <Req, Out, Err, Status extends SuccessStatus>(transport: ClientTransport, codec: RouteCodec<Req, Out, Status>, input: Req, requestHeaders: RequestHeaders, decodeExpected: (code: string, constraint: string) => DecodeResult<Err>): Promise<ClientResult<Out, Err | ClientError, Status>> => {
-	const url = joinUrl(transport.baseUrl, codec.buildPath(input));
+	const builtPath = codec.buildPath(input);
+	if (builtPath.tag === "Refused") return Promise.resolve({ tag: "Refused", status: 400, error: { tag: "InputRefused", path: builtPath.path, fault: builtPath.fault } });
 	const body = codec.encodeBody(input);
-	const headers = buildHeaders(transport.headers(), codec.encodeHeaders(input), requestHeaders, body.tag === "Body");
-	const init: RequestInit = body.tag === "Body" ? { method: codec.method, headers, body: body.text } : { method: codec.method, headers };
-	return transport.fetch(url, init).then((response): Promise<ClientResult<Out, Err | ClientError, Status>> => {
+	if (body.tag === "Refused") return Promise.resolve({ tag: "Refused", status: 400, error: { tag: "InputRefused", path: body.path, fault: body.fault } });
+	const routeHeaders = codec.encodeHeaders(input);
+	if (routeHeaders.tag === "Refused") return Promise.resolve({ tag: "Refused", status: 400, error: { tag: "InputRefused", path: routeHeaders.path, fault: routeHeaders.fault } });
+	const url = joinUrl(transport.baseUrl, builtPath.path);
+	const builtHeaders = buildHeaders(transport.headers(), routeHeaders.entries, requestHeaders, body.tag === "Body");
+	if (builtHeaders.tag === "Refused") return Promise.resolve({ tag: "Refused", status: 400, error: { tag: "InputRefused", path: builtHeaders.path, fault: builtHeaders.fault } });
+	const init: RequestInit = body.tag === "Body" ? { method: codec.method, headers: builtHeaders.headers, body: body.text } : { method: codec.method, headers: builtHeaders.headers };
+	const send = transport.fetch;
+	return send(url, init).then((response): Promise<ClientResult<Out, Err | ClientError, Status>> => {
 		const etag = etagOf(response);
 		const cacheControl = headerOf(response, "cache-control");
 		if (response.status === 304) return Promise.resolve({ tag: "NotModified", etag, cacheControl });
@@ -1003,9 +1136,9 @@ export const routeCodecs: ClientRouteCodecs = Object.freeze({
 		status: 200,
 		bodyMode: "emptyOrJson",
 		pathTemplate: "/check_reader/reader/pullRefusedCounts",
-		buildPath: (_input: pullRefusedCounts$Request): string => "/check_reader/reader/pullRefusedCounts",
+		buildPath: (_input: pullRefusedCounts$Request): EncodedPath => wire.staticPath("/check_reader/reader/pullRefusedCounts"),
 		encodeBody: (_input: pullRefusedCounts$Request): EncodedBody => wire.noBody,
-		encodeHeaders: (_input: pullRefusedCounts$Request): ReadonlyArray<HeaderEntry> => wire.noRouteHeaders,
+		encodeHeaders: (_input: pullRefusedCounts$Request): EncodedHeaders => wire.noRouteHeaders,
 		decodeOutputText: (text: string): DecodeResult<pullRefusedCounts$Output> => wire.decodeText(text, decode$pullRefusedCounts),
 		decodeOutputJson: decode$pullRefusedCounts
 	})

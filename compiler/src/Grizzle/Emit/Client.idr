@@ -44,691 +44,34 @@ Eq ClientModule where
   a == b = a.source == b.source
 
 -- ---------------------------------------------------------------------------------------------------------------
--- Prelude names and collision-free domain / route identifiers
-
-public export
-preludeTypeNames : List String
-preludeTypeNames =
-  [ "HttpMethod", "SuccessStatus", "BodyMode", "RouteKind"
-  , "RouteCachePolicy", "RouteIfMatchPolicy", "NonEmpty", "NoContent"
-  , "QueryDefault", "IfMatchValue", "DateRange", "VectorInput"
-  , "JsonNull", "JsonNumber", "JsonArray", "JsonObject", "Json"
-  , "PageFrom", "BidirectionalPageFrom", "PageRequest", "PageEdge", "PageOf"
-  , "HeaderValue", "RequestHeaders", "EtagValue", "StaleReason", "ViolatingKeys"
-  , "ExpectedRefusal", "ClientError", "ClientResult", "DecodeResult", "EncodedBody"
-  , "QueryParamEntry", "HeaderEntry", "ClientTransport", "RouteManifestEntry", "RouteCodec"
-  , "ClientRouteCodecs", "Client" ]
-
-||| A refinement domain's TypeScript type name in the browser client: its declared name, or `<name>$Domain` when it
-||| would shadow one of the client prelude's exported type names.
-public export
-clientDomainName : DomainRef -> TsName
-clientDomainName d =
-  let raw = d.decl.name.userNameText in
-  if elem raw preludeTypeNames then tsIdent (raw ++ "$Domain") else tsIdent raw
-
-||| One checked HTTP route with its resolved, unique client method identifier.
-public export
-record ClientRoute (0 login : IdentName) where
-  constructor MkClientRoute
-  clientName : String
-  endpoint   : EndpointRoutes login
-  route      : Route
-
-||| Assigns deterministic, collision-free method names to a login's checked HTTP routes: each route takes its program's
-||| declared name when unique within the login, else `<program>$<n>` for subsequent occurrences.
-assignRouteNames : List (EndpointRoutes lg, Route) -> List (ClientRoute lg)
-assignRouteNames rs = go emptyMap rs
-  where
-    fresh : TotalMap String Nat -> String -> (String, TotalMap String Nat)
-    fresh counts base = case lookupMap base counts of
-      Missing => (base, insertMap base 1 counts)
-      Found n => (base ++ "$" ++ show n, insertMap base (S n) counts)
-
-    go : TotalMap String Nat -> List (EndpointRoutes lg, Route) -> List (ClientRoute lg)
-    go _ [] = []
-    go counts ((e, r) :: rest) =
-      let (nm, counts') = fresh counts (programName (program r)) in
-      MkClientRoute nm e r :: go counts' rest
-
-||| The login's checked HTTP routes with assigned client method names.
-export
-clientRoutes : (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> Outcome (List (ClientRoute l.login.declared))
-clientRoutes l es = mapOutcome assignRouteNames (checkedRoutes l es)
-
--- ---------------------------------------------------------------------------------------------------------------
--- Browser-safe TypeScript types (zero Runtime / Edge / Effect references)
-
-clientScalarType : WireScalar -> TsType
-clientScalarType WBool      = TBoolean
-clientScalarType WInt2      = TNumber
-clientScalarType WInt4      = TNumber
-clientScalarType WInt8      = TBigint
-clientScalarType WNatural   = TBigint
-clientScalarType WFloat4    = TNumber
-clientScalarType WFloat8    = TNumber
-clientScalarType (WNumeric NumericIntegral) = TBigint
-clientScalarType (WNumeric _) = TString
-clientScalarType WTimestamp = TBigint
-clientScalarType WDate      = TNumber
-clientScalarType WDateRange = TRef (tsNameLit "DateRange") []
-clientScalarType WUuid      = TString
-clientScalarType WInet      = TString
-clientScalarType WCidr      = TString
-clientScalarType WMoney     = TString
-clientScalarType WSha256    = TBytes
-
-mutual
-  clientWireType : WireDir -> Wire -> TsType
-  clientWireType _ (Scalar s)            = clientScalarType s
-  clientWireType _ (Text _)              = TString
-  clientWireType _ (Bytea _ _)           = TBytes
-  clientWireType InputWire  (Vector _ _ _) = TRef (tsNameLit "VectorInput") []
-  clientWireType OutputWire (Vector _ _ _) = TArray TNumber
-  clientWireType _ (Domain d _)          = TRef (clientDomainName d) []
-  clientWireType dir (Record fs)         = TRecord (clientFieldTypes dir fs)
-  clientWireType dir (Array w)           = TArray (clientWireType dir w)
-  clientWireType dir (Sum _ _ (a ::: as)) = TUnion (clientArmType dir a ::: clientArmTypes dir as)
-  clientWireType _ (EnumCodes _ hs)      = literals (map (keyText . snd) hs)
-
-  clientFieldTypes : WireDir -> List (PropKey, Wire) -> List TsField
-  clientFieldTypes _ [] = []
-  clientFieldTypes dir ((k, w) :: fs) = MkTsField k (clientWireType dir w) :: clientFieldTypes dir fs
-
-  clientArmType : WireDir -> (PropKey, List (PropKey, Wire)) -> TsType
-  clientArmType dir (tag, fs) = TRecord (MkTsField "tag" (TLitString (keyText tag)) :: clientFieldTypes dir fs)
-
-  clientArmTypes : WireDir -> List (PropKey, List (PropKey, Wire)) -> List TsType
-  clientArmTypes _ [] = []
-  clientArmTypes dir (a :: as) = clientArmType dir a :: clientArmTypes dir as
-
-bodyAsChild : BodyShape -> ChildShape
-bodyAsChild (MkBodyShape key card out kids) = MkChildShape key card out kids
-
-mutual
-  clientDeliveredShapeType : Cardinality -> List (PropKey, Wire) -> List ChildShape -> TsType
-  clientDeliveredShapeType One out kids = TRecord (clientFieldTypes OutputWire out ++ clientChildShapeFieldTypes kids)
-  clientDeliveredShapeType Many out kids = TArray (TRecord (clientFieldTypes OutputWire out ++ clientChildShapeFieldTypes kids))
-  clientDeliveredShapeType AtLeastOne out kids = TRef (tsNameLit "NonEmpty") [TRecord (clientFieldTypes OutputWire out ++ clientChildShapeFieldTypes kids)]
-
-  clientChildShapeFieldTypes : List ChildShape -> List TsField
-  clientChildShapeFieldTypes [] = []
-  clientChildShapeFieldTypes (MkChildShape key card out kids :: rest) =
-    MkTsField key (clientDeliveredShapeType card out kids) :: clientChildShapeFieldTypes rest
-
--- ---------------------------------------------------------------------------------------------------------------
--- Property access & literal key formatting
-
-readProp : String -> PropKey -> String
-readProp obj ProtoKey = obj ++ ".__proto__"
-readProp obj (BareKey k _) = obj ++ "." ++ k
-readProp obj (QuotedKey k _) = obj ++ "[" ++ tsString k ++ "]"
-
-objPropKey : PropKey -> String
-objPropKey ProtoKey = "[\"__proto__\"]"
-objPropKey (BareKey k _) = k
-objPropKey (QuotedKey k _) = tsString k
-
--- ---------------------------------------------------------------------------------------------------------------
--- Path segment encoding (matching packages/edge/src/serve.ts memberJson)
-
-pathScalarExpr : ScalarWire -> String -> String
-pathScalarExpr (ScalarOf WBool)      v = "wire.pathBool(" ++ v ++ ")"
-pathScalarExpr (ScalarOf WInt2)      v = "wire.pathInt(" ++ v ++ ")"
-pathScalarExpr (ScalarOf WInt4)      v = "wire.pathInt(" ++ v ++ ")"
-pathScalarExpr (ScalarOf WInt8)      v = "wire.pathBigInt(" ++ v ++ ")"
-pathScalarExpr (ScalarOf WNatural)   v = "wire.pathBigInt(" ++ v ++ ")"
-pathScalarExpr (ScalarOf WFloat4)    v = "wire.pathFloat(" ++ v ++ ")"
-pathScalarExpr (ScalarOf WFloat8)    v = "wire.pathFloat(" ++ v ++ ")"
-pathScalarExpr (ScalarOf (WNumeric NumericIntegral)) v = "wire.pathBigInt(" ++ v ++ ")"
-pathScalarExpr (ScalarOf (WNumeric _)) v = v
-pathScalarExpr (ScalarOf WTimestamp) v = "wire.timestampToText(" ++ v ++ ")"
-pathScalarExpr (ScalarOf WDate)      v = "wire.dateToText(" ++ v ++ ")"
-pathScalarExpr (ScalarOf WDateRange) v = "wire.dateToText(" ++ v ++ ".start) + \",\" + wire.dateToText(" ++ v ++ ".end)"
-pathScalarExpr (ScalarOf WUuid)      v = v
-pathScalarExpr (ScalarOf WInet)      v = v
-pathScalarExpr (ScalarOf WCidr)      v = v
-pathScalarExpr (ScalarOf WMoney)     v = v
-pathScalarExpr (ScalarOf WSha256)    v = "wire.bytesToBase64(" ++ v ++ ")"
-pathScalarExpr (TextOf _)            v = v
-pathScalarExpr (ByteaOf _ _)         v = "wire.bytesToBase64(" ++ v ++ ")"
-pathScalarExpr (VectorOf _ _ _)      _ = "\"\""
-pathScalarExpr (DomainOf _ w)        v = pathScalarExpr w v
-
-hasPathMember : List (RouteSegment k) -> Bool
-hasPathMember [] = False
-hasPathMember (SegLiteral _ :: rest) = hasPathMember rest
-hasPathMember (SegMember _ _ :: _) = True
-
-hasDefaultedQuery : List (RouteQueryParam k) -> Bool
-hasDefaultedQuery [] = False
-hasDefaultedQuery (q :: qs) = case q.presence of
-  QueryDefaulted _ => True
-  QueryRequired => hasDefaultedQuery qs
-
-allPositions : (xs : List InputMember) -> List (Fin (length xs), InputMember)
-allPositions [] = []
-allPositions (x :: xs) = (FZ, x) :: map (\(i, m) => (FS i, m)) (allPositions xs)
-
-isDefaultedQuery : Fin k -> List (RouteQueryParam k) -> Bool
-isDefaultedQuery _ [] = False
-isDefaultedQuery i (q :: qs) = case q.presence of
-  QueryDefaulted _ => if q.memberIdx == i then True else isDefaultedQuery i qs
-  QueryRequired => isDefaultedQuery i qs
-
-isValidatorParam : Fin k -> RouteCache k -> Bool
-isValidatorParam i (EmitValidator j _ _ _) = i == j
-isValidatorParam _ _ = False
-
-isIfMatchParam : Fin k -> RouteIfMatch k -> Bool
-isIfMatchParam i (EmitIfMatchParam j _) = i == j
-isIfMatchParam _ EmitIfMatchNone = False
-
-routeInputFields : (r : Route) -> List TsField
-routeInputFields (MkRoute p _ (Declared _ _ qs _ cache im)) = go (allPositions (input p))
-  where
-    go : List (Fin (length (input p)), InputMember) -> List TsField
-    go [] = []
-    go ((i, m) :: rest) =
-      if isValidatorParam i cache then go rest
-      else
-        let baseTy = clientWireType InputWire (memberWire m)
-            ty = if isDefaultedQuery i qs
-                   then TRef (tsNameLit "QueryDefault") [baseTy]
-                   else if isIfMatchParam i im
-                     then TRef (tsNameLit "IfMatchValue") [baseTy]
-                     else baseTy in
-        MkTsField (memberName m) ty :: go rest
-
--- ---------------------------------------------------------------------------------------------------------------
--- JSON encoding expressions (matching packages/run/src/json.ts `decode` expectations)
-
-encScalarExpr : WireScalar -> String -> String
-encScalarExpr WBool      v = v
-encScalarExpr WInt2      v = "wire.encInt(" ++ v ++ ")"
-encScalarExpr WInt4      v = "wire.encInt(" ++ v ++ ")"
-encScalarExpr WInt8      v = "wire.encBigInt(" ++ v ++ ")"
-encScalarExpr WNatural   v = "wire.encBigInt(" ++ v ++ ")"
-encScalarExpr WFloat4    v = "wire.encFloat(" ++ v ++ ")"
-encScalarExpr WFloat8    v = "wire.encFloat(" ++ v ++ ")"
-encScalarExpr (WNumeric NumericIntegral) v = "wire.encBigInt(" ++ v ++ ")"
-encScalarExpr (WNumeric _) v = "wire.encNumeric(" ++ v ++ ")"
-encScalarExpr WTimestamp v = "wire.timestampToText(" ++ v ++ ")"
-encScalarExpr WDate      v = "wire.dateToText(" ++ v ++ ")"
-encScalarExpr WDateRange v = "wire.encDateRange(" ++ v ++ ")"
-encScalarExpr WUuid      v = v
-encScalarExpr WInet      v = v
-encScalarExpr WCidr      v = v
-encScalarExpr WMoney     v = v
-encScalarExpr WSha256    v = "wire.bytesToBase64(" ++ v ++ ")"
-
-mutual
-  encWireExpr : Nat -> Wire -> String -> String
-  encWireExpr _ (Scalar s)      v = encScalarExpr s v
-  encWireExpr _ (Text _)        v = v
-  encWireExpr _ (Bytea _ _)     v = "wire.bytesToBase64(" ++ v ++ ")"
-  encWireExpr _ (Vector _ _ _)  v = "wire.encVector(" ++ v ++ ")"
-  encWireExpr d (Domain _ w)    v = encWireExpr d w v
-  encWireExpr d (Record fs)     v = "wire.jsonObject([" ++ commaSep (encFieldPairs d fs v) ++ "])"
-  encWireExpr d (Array w)       v =
-    let ev = "e" ++ show d
-        et = printType (clientWireType InputWire w) in
-    "wire.jsonArray(" ++ v ++ ".map((" ++ ev ++ ": " ++ et ++ "): Json => " ++ encWireExpr (S d) w ev ++ "))"
-  encWireExpr d s@(Sum _ _ (a ::: as)) v =
-    let sv = "s" ++ show d
-        st = printType (clientWireType InputWire s)
-        cases = encArmCase d sv a :: encArmCases d sv as in
-    "((" ++ sv ++ ": " ++ st ++ "): Json => { switch (" ++ sv ++ ".tag) { " ++ joinBy " " cases ++ " } })(" ++ v ++ ")"
-  encWireExpr _ (EnumCodes _ []) v = "wire.encNever(" ++ v ++ ")"
-  encWireExpr _ (EnumCodes _ (_ :: _)) v = v
-
-  encFieldPairs : Nat -> List (PropKey, Wire) -> String -> List String
-  encFieldPairs _ [] _ = []
-  encFieldPairs d ((k, w) :: fs) v =
-    ("[" ++ tsString (keyText k) ++ ", " ++ encWireExpr d w (readProp v k) ++ "]") :: encFieldPairs d fs v
-
-  encArmCase : Nat -> String -> (PropKey, List (PropKey, Wire)) -> String
-  encArmCase d sv (tag, fs) =
-    let tagPair = "[\"tag\", " ++ tsString (keyText tag) ++ "]"
-        allPairs = tagPair :: encFieldPairs (S d) fs sv in
-    "case " ++ tsString (keyText tag) ++ ": return wire.jsonObject([" ++ commaSep allPairs ++ "]);"
-
-  encArmCases : Nat -> String -> List (PropKey, List (PropKey, Wire)) -> List String
-  encArmCases _ _ [] = []
-  encArmCases d sv (a :: as) = encArmCase d sv a :: encArmCases d sv as
-
--- ---------------------------------------------------------------------------------------------------------------
--- JSON decoding expressions (matching packages/run/src/json.ts `of` output)
-
-decScalarExpr : WireScalar -> String -> String
-decScalarExpr WBool      j = "wire.decBool(" ++ j ++ ")"
-decScalarExpr WInt2      j = "wire.decInt2(" ++ j ++ ")"
-decScalarExpr WInt4      j = "wire.decInt4(" ++ j ++ ")"
-decScalarExpr WInt8      j = "wire.decInt8(" ++ j ++ ")"
-decScalarExpr WNatural   j = "wire.decNatural(" ++ j ++ ")"
-decScalarExpr WFloat4    j = "wire.decFloat(" ++ j ++ ")"
-decScalarExpr WFloat8    j = "wire.decFloat(" ++ j ++ ")"
-decScalarExpr (WNumeric NumericIntegral) j = "wire.decNumericIntegral(" ++ j ++ ")"
-decScalarExpr (WNumeric _) j = "wire.decNumeric(" ++ j ++ ")"
-decScalarExpr WTimestamp j = "wire.decTimestamp(" ++ j ++ ")"
-decScalarExpr WDate      j = "wire.decDate(" ++ j ++ ")"
-decScalarExpr WDateRange j = "wire.decDateRange(" ++ j ++ ")"
-decScalarExpr WUuid      j = "wire.decText(" ++ j ++ ")"
-decScalarExpr WInet      j = "wire.decText(" ++ j ++ ")"
-decScalarExpr WCidr      j = "wire.decText(" ++ j ++ ")"
-decScalarExpr WMoney     j = "wire.decText(" ++ j ++ ")"
-decScalarExpr WSha256    j = "wire.decSha256(" ++ j ++ ")"
-
-mutual
-  decWireExpr : Nat -> Wire -> String -> String
-  decWireExpr _ (Scalar s)       j = decScalarExpr s j
-  decWireExpr _ (Text _)         j = "wire.decText(" ++ j ++ ")"
-  decWireExpr _ (Bytea _ _)      j = "wire.decBytes(" ++ j ++ ")"
-  decWireExpr _ (Vector dim _ _) j = "wire.decVector(" ++ j ++ ", " ++ show (cast {to = Integer} dim) ++ ")"
-  decWireExpr d (Domain _ w)     j = decWireExpr d w j
-  decWireExpr _ (Record [])      j = "wire.decZeroObject(" ++ j ++ ")"
-  decWireExpr d (Record fs@(_ :: _)) j =
-    let ty = printType (clientWireType OutputWire (Record fs))
-        ov = "o" ++ show d
-        keys = "[" ++ commaSep (map (tsString . keyText . fst) fs) ++ "]"
-        (stmts, entries) = decFieldStmts d 0 ov fs in
-    "wire.decObject<" ++ ty ++ ">(" ++ j ++ ", " ++ keys ++ ", (" ++ ov ++ "): DecodeResult<" ++ ty ++ "> => { "
-      ++ joinBy " " stmts ++ " return wire.ok({ " ++ commaSep entries ++ " }); })"
-  decWireExpr d (Array w)        j =
-    let ty = printType (clientWireType OutputWire w)
-        ev = "e" ++ show d in
-    "wire.decArray<" ++ ty ++ ">(" ++ j ++ ", (" ++ ev ++ "): DecodeResult<" ++ ty ++ "> => " ++ decWireExpr (S d) w ev ++ ")"
-  decWireExpr d s@(Sum _ _ (a ::: as)) j =
-    let ty = printType (clientWireType OutputWire s)
-        ov = "o" ++ show d
-        tv = "t" ++ show d
-        cases = decArmCase (S d) ty ov a :: decArmCases (S d) ty ov as in
-    "wire.decTag<" ++ ty ++ ">(" ++ j ++ ", (" ++ ov ++ ", " ++ tv ++ "): DecodeResult<" ++ ty ++ "> => { switch (" ++ tv ++ ") { "
-      ++ joinBy " " cases ++ " default: return wire.fail(\"unknown tag: \" + " ++ tv ++ "); } })"
-  decWireExpr _ (EnumCodes _ []) _ = "wire.fail(\"uninhabited enumeration\")"
-  decWireExpr d (EnumCodes _ hs@(_ :: _)) j =
-    let ty = printType (literals (map (keyText . snd) hs))
-        ev = "h" ++ show d
-        cond = joinBy " || " (map (\(_, h) => ev ++ " === " ++ tsString (keyText h)) hs) in
-    "((" ++ ev ++ ": Json): DecodeResult<" ++ ty ++ "> => " ++ cond ++ " ? wire.ok(" ++ ev ++ ") : wire.fail(\"expected enumeration handle\"))(" ++ j ++ ")"
-
-  decFieldStmts : Nat -> Nat -> String -> List (PropKey, Wire) -> (List String, List String)
-  decFieldStmts _ _ _ [] = ([], [])
-  decFieldStmts d i ov ((k, w) :: fs) =
-    let fv = "f" ++ show d ++ "_" ++ show i
-        stmt = "const " ++ fv ++ " = " ++ decWireExpr (S d) w ("wire.member(" ++ ov ++ ", " ++ tsString (keyText k) ++ ")") ++ "; if (" ++ fv ++ ".tag === \"Malformed\") return " ++ fv ++ ";"
-        entry = objPropKey k ++ ": " ++ fv ++ ".value"
-        (moreStmts, moreEntries) = decFieldStmts d (S i) ov fs in
-    (stmt :: moreStmts, entry :: moreEntries)
-
-  decArmCase : Nat -> String -> String -> (PropKey, List (PropKey, Wire)) -> String
-  decArmCase d sumTy ov (tag, []) =
-    let av = "_a" ++ show d in
-    "case " ++ tsString (keyText tag) ++ ": return wire.decArm<" ++ sumTy ++ ">(" ++ ov ++ ", [\"tag\"], (" ++ av ++ "): DecodeResult<" ++ sumTy ++ "> => wire.ok({ tag: " ++ tsString (keyText tag) ++ " }));"
-  decArmCase d sumTy ov (tag, fs@(_ :: _)) =
-    let av = "a" ++ show d
-        keys = "[" ++ commaSep ("\"tag\"" :: map (tsString . keyText . fst) fs) ++ "]"
-        (stmts, entries) = decFieldStmts (S d) 0 av fs in
-    "case " ++ tsString (keyText tag) ++ ": return wire.decArm<" ++ sumTy ++ ">(" ++ ov ++ ", " ++ keys ++ ", (" ++ av ++ "): DecodeResult<" ++ sumTy ++ "> => { "
-      ++ joinBy " " stmts ++ " return wire.ok({ " ++ commaSep (("tag: " ++ tsString (keyText tag)) :: entries) ++ " }); });"
-
-  decArmCases : Nat -> String -> String -> List (PropKey, List (PropKey, Wire)) -> List String
-  decArmCases _ _ _ [] = []
-  decArmCases d sumTy ov (a :: as) = decArmCase d sumTy ov a :: decArmCases d sumTy ov as
-
-mutual
-  decNestedShapeRowExpr : Nat -> String -> List (PropKey, Wire) -> List ChildShape -> String -> String
-  decNestedShapeRowExpr _ _ [] [] j = "wire.decZeroObject(" ++ j ++ ")"
-  decNestedShapeRowExpr d rowTy fs kids j =
-    let ov = "o" ++ show d
-        allKeys = map (tsString . keyText . fst) fs ++ childShapeKeyStrings kids
-        (fStmts, fEntries) = decFieldStmts (S d) 0 ov fs
-        (cStmts, cEntries) = decChildShapeStmts (S d) (length fs) ov kids in
-    "wire.decObject<" ++ rowTy ++ ">(" ++ j ++ ", [" ++ commaSep allKeys ++ "], (" ++ ov ++ "): DecodeResult<" ++ rowTy ++ "> => { "
-      ++ joinBy " " (fStmts ++ cStmts) ++ " return wire.ok({ " ++ commaSep (fEntries ++ cEntries) ++ " }); })"
-
-  childShapeKeyStrings : List ChildShape -> List String
-  childShapeKeyStrings [] = []
-  childShapeKeyStrings (MkChildShape key _ _ _ :: rest) = tsString (keyText key) :: childShapeKeyStrings rest
-
-  decChildShapeStmts : Nat -> Nat -> String -> List ChildShape -> (List String, List String)
-  decChildShapeStmts _ _ _ [] = ([], [])
-  decChildShapeStmts d i ov (MkChildShape key card out grand :: rest) =
-    let fv = "f" ++ show d ++ "_" ++ show i
-        childRowTy = printType (TRecord (clientFieldTypes OutputWire out ++ clientChildShapeFieldTypes grand))
-        raw = "wire.member(" ++ ov ++ ", " ++ tsString (keyText key) ++ ")"
-        ev = "c" ++ show d ++ "_" ++ show i
-        decExpr = case card of
-          One => decNestedShapeRowExpr (S d) childRowTy out grand raw
-          Many => "wire.decArray<" ++ childRowTy ++ ">(" ++ raw ++ ", (" ++ ev ++ "): DecodeResult<" ++ childRowTy ++ "> => " ++ decNestedShapeRowExpr (S (S d)) childRowTy out grand ev ++ ")"
-          AtLeastOne => "wire.decNonEmpty<" ++ childRowTy ++ ">(" ++ raw ++ ", (" ++ ev ++ "): DecodeResult<" ++ childRowTy ++ "> => " ++ decNestedShapeRowExpr (S (S d)) childRowTy out grand ev ++ ")"
-        stmt = "const " ++ fv ++ " = " ++ decExpr ++ "; if (" ++ fv ++ ".tag === \"Malformed\") return " ++ fv ++ ";"
-        entry = objPropKey key ++ ": " ++ fv ++ ".value"
-        (moreStmts, moreEntries) = decChildShapeStmts d (S i) ov rest in
-    (stmt :: moreStmts, entry :: moreEntries)
-
--- ---------------------------------------------------------------------------------------------------------------
--- Per-route types, path builder, body encoder, header encoder, output decoder, expected decoder
-
-routeKindText : {0 ev : Evidence} -> CaseSpec ev k -> String
-routeKindText (ReadCase _ _ _ _) = "Read"
-routeKindText (RoleReadCase _ _) = "RoleRead"
-routeKindText (PageCase _ _ _)   = "Page"
-routeKindText (WriteCase _ _ _ _ _) = "Write"
-routeKindText (LoadCase _ _ _ _ _) = "Write"
-routeKindText (SnapshotCase _ _) = "Snapshot"
-routeKindText (RoleSnapshotCase _ _) = "RoleSnapshot"
-
-uniqueExpectedArms : List ExpectedArmSpec -> List IdentName
-uniqueExpectedArms = nub . map (.arm)
-
-routeExpectedArms : {0 ev : Evidence} -> ProgramSpec ev -> List IdentName
-routeExpectedArms p = case shape p of
-  WriteCase _ _ _ arms _ => uniqueExpectedArms arms
-  _ => []
-
-routeInputTypeName : ClientRoute lg -> TsName
-routeInputTypeName cr = tsIdent (cr.clientName ++ "$Input")
-
-routeRowTypeName : ClientRoute lg -> TsName
-routeRowTypeName cr = tsIdent (cr.clientName ++ "$Row")
-
-routeRequestTypeName : ClientRoute lg -> TsName
-routeRequestTypeName cr = tsIdent (cr.clientName ++ "$Request")
-
-routeOutputTypeName : ClientRoute lg -> TsName
-routeOutputTypeName cr = tsIdent (cr.clientName ++ "$Output")
-
-routeExpectedTypeName : ClientRoute lg -> TsName
-routeExpectedTypeName cr = tsIdent (cr.clientName ++ "$Expected")
-
-routeErrorTypeName : ClientRoute lg -> TsName
-routeErrorTypeName cr = tsIdent (cr.clientName ++ "$Error")
-
-routeRowFields : {0 ev : Evidence} -> ProgramSpec ev -> List TsField
-routeRowFields p = case shape p of
-  ReadCase _ _ kids _   => clientFieldTypes OutputWire (output p) ++ clientChildShapeFieldTypes (shapesOf kids)
-  PageCase _ kids _     => clientFieldTypes OutputWire (output p) ++ clientChildShapeFieldTypes (shapesOf kids)
-  SnapshotCase bs _     => clientChildShapeFieldTypes (map (bodyAsChild . bodyShape) (forget bs))
-  RoleSnapshotCase sh _ => clientChildShapeFieldTypes (map bodyAsChild (forget sh))
-  _ => clientFieldTypes OutputWire (output p)
-
-printNamedRecord : TsName -> List TsField -> String
-printNamedRecord n [] = "export type " ++ tsNameText n ++ " = Readonly<Record<string, never>>;"
-printNamedRecord n fs = printInterface n fs
-
-routeTypeDecls : ClientRoute lg -> List String
-routeTypeDecls cr =
-  let p = program cr.route
-      inName = routeInputTypeName cr
-      rowName = routeRowTypeName cr
-      reqName = routeRequestTypeName cr
-      outName = routeOutputTypeName cr
-      errName = routeErrorTypeName cr
-      inDecl = printNamedRecord inName (routeInputFields cr.route)
-      rowDecl = printNamedRecord rowName (routeRowFields p)
-      reqType = case shape p of
-        PageCase (BidirectionalSpec _ _ _ _ _) _ _ =>
-          TRef (tsNameLit "PageRequest") [TRef inName [], TRef (tsNameLit "BidirectionalPageFrom") []]
-        PageCase _ _ _ =>
-          TRef (tsNameLit "PageRequest") [TRef inName [], TRef (tsNameLit "PageFrom") []]
-        _ => TRef inName []
-      reqDecl = "export type " ++ tsNameText reqName ++ " = " ++ printType reqType ++ ";"
-      rowRef = TRef rowName []
-      outType = if routeStatus cr.route == Status204
-        then TRef (tsNameLit "NoContent") []
-        else case shape p of
-          ReadCase One _ _ _        => rowRef
-          ReadCase Many _ _ _       => TArray rowRef
-          ReadCase AtLeastOne _ _ _ => TRef (tsNameLit "NonEmpty") [rowRef]
-          RoleReadCase One _        => rowRef
-          RoleReadCase Many _       => TArray rowRef
-          RoleReadCase AtLeastOne _ => TRef (tsNameLit "NonEmpty") [rowRef]
-          PageCase _ _ _            => TRef (tsNameLit "PageOf") [rowRef]
-          SnapshotCase _ _          => rowRef
-          RoleSnapshotCase _ _      => rowRef
-          WriteCase _ _ _ [] _      => rowRef
-          WriteCase _ _ _ arms@(_ :: _) _ =>
-            let committed = TRecord [MkTsField "tag" (TLitString "committed"), MkTsField "row" rowRef]
-                okArms = uniqueExpectedArms (filter (\a => a.status == ExpectedOk) arms) in
-            case okArms of
-              [] => committed
-              _  => TUnion (committed ::: map (\a => TRecord [MkTsField "tag" (TLitString (identNameText a))]) okArms)
-          _ => rowRef
-      outDecl = "export type " ++ tsNameText outName ++ " = " ++ printType outType ++ ";"
-      expDecls = case routeExpectedArms p of
-        [] => ["export type " ++ tsNameText errName ++ " = ClientError;"]
-        arms@(_ :: _) =>
-          let expName = routeExpectedTypeName cr
-              expType = literals (map identNameText arms) in
-          [ "export type " ++ tsNameText expName ++ " = " ++ printType expType ++ ";"
-          , "export type " ++ tsNameText errName ++ " = ExpectedRefusal<" ++ tsNameText expName ++ "> | ClientError;" ] in
-  [inDecl, rowDecl, reqDecl, outDecl] ++ expDecls
-
-routeBuildPathExpr : ClientRoute lg -> String
-routeBuildPathExpr cr@(MkClientRoute _ _ (MkRoute p _ (Declared _ segs qs _ _ _))) =
-  let reqTy = tsNameText (routeRequestTypeName cr)
-      list = neToList segs
-      root = case shape p of
-        PageCase _ _ _ => "input.input"
-        _ => "input"
-      baseExpr = if not (hasPathMember list)
-        then tsString (fastConcat (concatMap (\s => ["/", case s of { SegLiteral t => t.text; SegMember _ _ => "" }]) list))
-        else
-          let parts = map (\s => case s of
-                SegLiteral t => tsString ("/" ++ t.text)
-                SegMember idx w =>
-                  let member = memberName (index' (input p) idx) in
-                  "\"/\" + encodeURIComponent(" ++ pathScalarExpr w (readProp root member) ++ ")") list in
-          joinBy " + " parts in
-  case qs of
-    [] =>
-      if not (hasPathMember list)
-        then "(_input: " ++ reqTy ++ "): string => " ++ baseExpr
-        else "(input: " ++ reqTy ++ "): string => " ++ baseExpr
-    _ =>
-      if not (hasDefaultedQuery qs)
-        then
-          let pairs = map (\q =>
-                let member = memberName (index' (input p) q.memberIdx) in
-                "[" ++ tsString q.queryName.text ++ ", " ++ pathScalarExpr q.wire (readProp root member) ++ "]") qs in
-          "(input: " ++ reqTy ++ "): string => wire.appendQuery(" ++ baseExpr ++ ", [" ++ commaSep pairs ++ "])"
-        else
-          let stmts = map (\q =>
-                let member = memberName (index' (input p) q.memberIdx)
-                    acc = readProp root member in
-                case q.presence of
-                  QueryRequired =>
-                    "q.push([" ++ tsString q.queryName.text ++ ", " ++ pathScalarExpr q.wire acc ++ "]);"
-                  QueryDefaulted _ =>
-                    "if (" ++ acc ++ ".tag === \"Value\") q.push([" ++ tsString q.queryName.text ++ ", " ++ pathScalarExpr q.wire (acc ++ ".value") ++ "]);") qs in
-          "(input: " ++ reqTy ++ "): string => { const q: Array<QueryParamEntry> = []; " ++ joinBy " " stmts ++ " return wire.appendQuery(" ++ baseExpr ++ ", q); }"
-
-unindexedFilter : (ms : List InputMember) -> List (Fin (length ms)) -> List (PropKey, Wire)
-unindexedFilter ms bound = go (allPositions ms)
-  where
-    go : List (Fin (length ms), InputMember) -> List (PropKey, Wire)
-    go [] = []
-    go ((i, m) :: rest) =
-      if elem i bound then go rest
-      else (memberName m, memberWire m) :: go rest
-
-routeEncodeBodyExpr : ClientRoute lg -> String
-routeEncodeBodyExpr cr =
-  let r = cr.route
-      reqTy = tsNameText (routeRequestTypeName cr) in
-  case routeBodyMode r of
-    BodyNone => "(_input: " ++ reqTy ++ "): EncodedBody => wire.noBody"
-    BodyEmptyOrJson => "(_input: " ++ reqTy ++ "): EncodedBody => wire.noBody"
-    BodyJson => case shape (program r) of
-      PageCase _ _ _ =>
-        let allFs = inputFields (input (program r))
-            inObj = case allFs of
-              [] => "wire.jsonObject([])"
-              _  => "wire.jsonObject([" ++ commaSep (encFieldPairs 0 allFs "input.input") ++ "])" in
-        "(input: " ++ reqTy ++ "): EncodedBody => wire.body(wire.encPageRequest(" ++ inObj ++ ", input.size, input.from))"
-      _ =>
-        let bodyFs = unindexedFilter (input (program r)) (routeBoundMembers r) in
-        case bodyFs of
-          [] => "(_input: " ++ reqTy ++ "): EncodedBody => wire.noBody"
-          _  => "(input: " ++ reqTy ++ "): EncodedBody => wire.body(wire.jsonObject([" ++ commaSep (encFieldPairs 0 bodyFs "input") ++ "]))"
-
-routeEncodeHeadersExpr : ClientRoute lg -> String
-routeEncodeHeadersExpr cr@(MkClientRoute _ _ (MkRoute p _ (Declared _ _ _ _ _ im))) =
-  let reqTy = tsNameText (routeRequestTypeName cr) in
-  case im of
-    EmitIfMatchNone => "(_input: " ++ reqTy ++ "): ReadonlyArray<HeaderEntry> => wire.noRouteHeaders"
-    EmitIfMatchParam idx w =>
-      let member = memberName (index' (input p) idx)
-          root = case shape p of
-            PageCase _ _ _ => "input.input"
-            _ => "input"
-          vTy = printType (clientWireType InputWire (scalarWire w)) in
-      "(input: " ++ reqTy ++ "): ReadonlyArray<HeaderEntry> => wire.ifMatchHeader(" ++ readProp root member ++ ", (v: " ++ vTy ++ "): string => " ++ pathScalarExpr w "v" ++ ")"
-
-routeRowDecoderExpr : ClientRoute lg -> String -> String
-routeRowDecoderExpr cr j =
-  let p = program cr.route
-      rowTy = tsNameText (routeRowTypeName cr) in
-  case shape p of
-    ReadCase _ _ kids _ => decNestedShapeRowExpr 0 rowTy (output p) (shapesOf kids) j
-    PageCase _ kids _   => decNestedShapeRowExpr 0 rowTy (output p) (shapesOf kids) j
-    _ => decNestedShapeRowExpr 0 rowTy (output p) [] j
-
-routeOutputDecoderDecl : ClientRoute lg -> String
-routeOutputDecoderDecl cr =
-  let p = program cr.route
-      nm = cr.clientName
-      fnName = tsNameText (tsIdent ("decode$" ++ nm))
-      rowTy = tsNameText (routeRowTypeName cr)
-      outTy = tsNameText (routeOutputTypeName cr)
-      body = if routeStatus cr.route == Status204
-        then "wire.decNoContentJson(j)"
-        else case shape p of
-          ReadCase One _ _ _        => routeRowDecoderExpr cr "j"
-          ReadCase Many _ _ _       => "wire.decArray<" ++ rowTy ++ ">(j, (r): DecodeResult<" ++ rowTy ++ "> => " ++ routeRowDecoderExpr cr "r" ++ ")"
-          ReadCase AtLeastOne _ _ _ => "wire.decNonEmpty<" ++ rowTy ++ ">(j, (r): DecodeResult<" ++ rowTy ++ "> => " ++ routeRowDecoderExpr cr "r" ++ ")"
-          RoleReadCase One _        => routeRowDecoderExpr cr "j"
-          RoleReadCase Many _       => "wire.decArray<" ++ rowTy ++ ">(j, (r): DecodeResult<" ++ rowTy ++ "> => " ++ routeRowDecoderExpr cr "r" ++ ")"
-          RoleReadCase AtLeastOne _ => "wire.decNonEmpty<" ++ rowTy ++ ">(j, (r): DecodeResult<" ++ rowTy ++ "> => " ++ routeRowDecoderExpr cr "r" ++ ")"
-          PageCase _ _ _            => "wire.decPage<" ++ rowTy ++ ">(j, (r): DecodeResult<" ++ rowTy ++ "> => " ++ routeRowDecoderExpr cr "r" ++ ")"
-          SnapshotCase bs _         => decNestedShapeRowExpr 0 outTy [] (map (bodyAsChild . bodyShape) (forget bs)) "j"
-          RoleSnapshotCase sh _     => decNestedShapeRowExpr 0 outTy [] (map bodyAsChild (forget sh)) "j"
-          WriteCase _ _ _ [] _      => routeRowDecoderExpr cr "j"
-          WriteCase _ _ _ arms@(_ :: _) _ =>
-            let okArms = uniqueExpectedArms (filter (\a => a.status == ExpectedOk) arms)
-                rowFn = "((r: Json): DecodeResult<" ++ rowTy ++ "> => " ++ routeRowDecoderExpr cr "r" ++ ")"
-                armCases = concatMap (\a =>
-                  "case " ++ tsString (identNameText a) ++ ": return wire.decArm<" ++ outTy ++ ">(o, [\"tag\"], (_a): DecodeResult<" ++ outTy ++ "> => wire.ok({ tag: " ++ tsString (identNameText a) ++ " })); ") okArms in
-            "wire.decTag<" ++ outTy ++ ">(j, (o, t): DecodeResult<" ++ outTy ++ "> => { switch (t) { case \"committed\": return wire.decArm<" ++ outTy ++ ">(o, [\"tag\", \"row\"], (a): DecodeResult<" ++ outTy ++ "> => { const row = " ++ rowFn ++ "(wire.member(a, \"row\")); if (row.tag === \"Malformed\") return row; return wire.ok({ tag: \"committed\", row: row.value }); }); "
-              ++ armCases ++ "default: return wire.fail(\"unknown write outcome tag: \" + t); } })"
-          _ => routeRowDecoderExpr cr "j" in
-  "const " ++ fnName ++ " = (j: Json): DecodeResult<" ++ outTy ++ "> => " ++ body ++ ";"
-
-routeExpectedDecoderDecl : ClientRoute lg -> List String
-routeExpectedDecoderDecl cr =
-  let p = program cr.route
-      nm = cr.clientName in
-  case routeExpectedArms p of
-    [] => []
-    arms@(_ :: _) =>
-      let fnName = tsNameText (tsIdent ("expected$" ++ nm))
-          errTy = tsNameText (routeErrorTypeName cr)
-          cond = joinBy " || " (map (\a => "code === " ++ tsString (identNameText a)) arms) in
-      [ "const " ++ fnName ++ " = (code: string, constraint: string): DecodeResult<" ++ errTy ++ "> => "
-          ++ cond ++ " ? wire.ok({ tag: \"ExpectedRefusal\", code, constraint }) : wire.fail(\"unknown expected refusal code: \" + code);" ]
-
--- ---------------------------------------------------------------------------------------------------------------
--- Manifest, codecs object and createClient
-
-routeManifestEntry : LoginSpec -> ClientRoute lg -> String
-routeManifestEntry l cr@(MkClientRoute nm ep r@(MkRoute p _ (Declared m _ _ st cache im))) =
-  let bodyModeTxt = case routeBodyMode r of
-        BodyNone => "none"
-        BodyEmptyOrJson => "emptyOrJson"
-        BodyJson => "json"
-      cacheTxt = case cache of
-        EmitNoStore => "{ kind: \"noStore\" }"
-        EmitNoCache => "{ kind: \"noCache\" }"
-        EmitPrivateMaxAge s => "{ kind: \"privateMaxAge\", seconds: " ++ show s.value ++ " }"
-        EmitImmutable => "{ kind: \"immutable\" }"
-        EmitValidator _ _ _ _ => "{ kind: \"validator\" }"
-      ifMatchTxt = case im of
-        EmitIfMatchNone => "{ kind: \"none\" }"
-        EmitIfMatchParam j _ => "{ kind: \"param\", name: " ++ tsString (keyText (memberName (index' (input p) j))) ++ " }" in
-  "\t{\n"
-  ++ "\t\tname: " ++ tsString nm ++ ",\n"
-  ++ "\t\tmethod: " ++ tsString (wireWord methodWords m) ++ ",\n"
-  ++ "\t\tpath: " ++ tsString (routePath l r) ++ ",\n"
-  ++ "\t\tprogram: " ++ tsString (programName p) ++ ",\n"
-  ++ "\t\trole: " ++ tsString (roleOf ep).userNameText ++ ",\n"
-  ++ "\t\tkind: " ++ tsString (routeKindText (shape p)) ++ ",\n"
-  ++ "\t\tstatus: " ++ show (statusCode st) ++ ",\n"
-  ++ "\t\tbodyMode: " ++ tsString bodyModeTxt ++ ",\n"
-  ++ "\t\tcache: " ++ cacheTxt ++ ",\n"
-  ++ "\t\tifMatch: " ++ ifMatchTxt ++ "\n"
-  ++ "\t}"
-
-routeCodecInterfaceMember : ClientRoute lg -> String
-routeCodecInterfaceMember cr =
-  let k = objPropKey (propKey cr.clientName)
-      reqTy = tsNameText (routeRequestTypeName cr)
-      outTy = tsNameText (routeOutputTypeName cr)
-      stTxt = show (statusCode (routeStatus cr.route)) in
-  "\treadonly " ++ k ++ ": RouteCodec<" ++ reqTy ++ ", " ++ outTy ++ ", " ++ stTxt ++ ">;"
-
-routeCodecValueMember : LoginSpec -> ClientRoute lg -> String
-routeCodecValueMember l cr =
-  let k = objPropKey (propKey cr.clientName)
-      nm = cr.clientName
-      decFn = tsNameText (tsIdent ("decode$" ++ nm))
-      outTy = tsNameText (routeOutputTypeName cr)
-      st = routeStatus cr.route
-      bodyModeTxt = case routeBodyMode cr.route of
-        BodyNone => "none"
-        BodyEmptyOrJson => "emptyOrJson"
-        BodyJson => "json"
-      decTextExpr = if st == Status204
-        then "(text: string): DecodeResult<" ++ outTy ++ "> => wire.decNoContentText(text)"
-        else "(text: string): DecodeResult<" ++ outTy ++ "> => wire.decodeText(text, " ++ decFn ++ ")" in
-  "\t" ++ k ++ ": Object.freeze({\n"
-  ++ "\t\tmethod: " ++ tsString (wireWord methodWords (routeMethod cr.route)) ++ ",\n"
-  ++ "\t\tstatus: " ++ show (statusCode st) ++ ",\n"
-  ++ "\t\tbodyMode: " ++ tsString bodyModeTxt ++ ",\n"
-  ++ "\t\tpathTemplate: " ++ tsString (routePath l cr.route) ++ ",\n"
-  ++ "\t\tbuildPath: " ++ routeBuildPathExpr cr ++ ",\n"
-  ++ "\t\tencodeBody: " ++ routeEncodeBodyExpr cr ++ ",\n"
-  ++ "\t\tencodeHeaders: " ++ routeEncodeHeadersExpr cr ++ ",\n"
-  ++ "\t\tdecodeOutputText: " ++ decTextExpr ++ ",\n"
-  ++ "\t\tdecodeOutputJson: " ++ decFn ++ "\n"
-  ++ "\t})"
-
-clientInterfaceMember : ClientRoute lg -> String
-clientInterfaceMember cr =
-  let k = objPropKey (propKey cr.clientName)
-      reqTy = tsNameText (routeRequestTypeName cr)
-      outTy = tsNameText (routeOutputTypeName cr)
-      errTy = tsNameText (routeErrorTypeName cr)
-      stTxt = show (statusCode (routeStatus cr.route)) in
-  "\treadonly " ++ k ++ ": (input: " ++ reqTy ++ ", headers: RequestHeaders) => Promise<ClientResult<" ++ outTy ++ ", " ++ errTy ++ ", " ++ stTxt ++ ">>;"
-
-clientMethodMember : ClientRoute lg -> String
-clientMethodMember cr =
-  let k = objPropKey (propKey cr.clientName)
-      nm = cr.clientName
-      reqTy = tsNameText (routeRequestTypeName cr)
-      outTy = tsNameText (routeOutputTypeName cr)
-      errTy = tsNameText (routeErrorTypeName cr)
-      stTxt = show (statusCode (routeStatus cr.route))
-      codecRef = readProp "routeCodecs" (propKey nm)
-      expRef = case routeExpectedArms (program cr.route) of
-        [] => "wire.noExpected"
-        (_ :: _) => tsNameText (tsIdent ("expected$" ++ nm)) in
-  "\t\t" ++ k ++ ": (input: " ++ reqTy ++ ", headers: RequestHeaders): Promise<ClientResult<" ++ outTy ++ ", " ++ errTy ++ ", " ++ stTxt ++ ">> => sendRoute(transport, " ++ codecRef ++ ", input, headers, " ++ expRef ++ ")"
-
-domainAliasDecl : (DomainRef, Wire) -> String
-domainAliasDecl (d, base) =
-  "export type " ++ tsNameText (clientDomainName d) ++ " = " ++ printType (clientWireType OutputWire base) ++ ";"
+-- Prelude names and collision-free domain / route identifiers (derived by construction from preambleLines)
+
+data ScanState = ScanOut | ScanStr | ScanUpper (List Char) | ScanLower
+
+scanChars : ScanState -> List Char -> List String
+scanChars (ScanUpper acc) [] = [pack (reverse acc)]
+scanChars _ [] = []
+scanChars ScanOut ('/' :: '/' :: _) = []
+scanChars ScanOut ('"' :: cs) = scanChars ScanStr cs
+scanChars ScanOut (c :: cs) =
+  if isUpper c then scanChars (ScanUpper [c]) cs
+  else if isLower c || c == '_' || c == '$' then scanChars ScanLower cs
+  else scanChars ScanOut cs
+scanChars ScanStr ('\\' :: _ :: cs) = scanChars ScanStr cs
+scanChars ScanStr ('"' :: cs) = scanChars ScanOut cs
+scanChars ScanStr (_ :: cs) = scanChars ScanStr cs
+scanChars (ScanUpper acc) (c :: cs) =
+  if isAlphaNum c || c == '_' || c == '$' then scanChars (ScanUpper (c :: acc)) cs
+  else if c == '"' then pack (reverse acc) :: scanChars ScanStr cs
+  else case (c, cs) of
+    ('/', '/' :: _) => [pack (reverse acc)]
+    _ => pack (reverse acc) :: scanChars ScanOut cs
+scanChars ScanLower (c :: cs) =
+  if isAlphaNum c || c == '_' || c == '$' then scanChars ScanLower cs
+  else if c == '"' then scanChars ScanStr cs
+  else case (c, cs) of
+    ('/', '/' :: _) => []
+    _ => scanChars ScanOut cs
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Zero-dependency browser-safe runtime preamble
@@ -881,7 +224,7 @@ preambleLines =
   , ""
   , "export const ifMatchEtag = (etag: EtagValue): IfMatchValue<never> => (etag.tag === \"Etag\" ? { tag: \"Etag\", value: etag.value } : ifMatchAbsent);"
   , ""
-  , "export type StaleReason = \"Behind\" | \"Migrating\" | \"Migrated\" | \"Incompatible\";"
+  , "export type StaleReason = \"Behind\" | \"Migrating\" | \"Migrated\" | \"NotInstalled\";"
   , ""
   , "export type ViolatingKeys ="
   , "\t| { readonly tag: \"Confirmed\"; readonly keys: ReadonlyArray<Json> }"
@@ -921,9 +264,18 @@ preambleLines =
   , "\t| { readonly tag: \"Decoded\"; readonly value: A }"
   , "\t| { readonly tag: \"Malformed\"; readonly detail: string };"
   , ""
+  , "export type EncodedPath ="
+  , "\t| { readonly tag: \"Path\"; readonly path: string }"
+  , "\t| { readonly tag: \"Refused\"; readonly path: ReadonlyArray<string>; readonly fault: string };"
+  , ""
   , "export type EncodedBody ="
   , "\t| { readonly tag: \"NoBody\" }"
-  , "\t| { readonly tag: \"Body\"; readonly text: string };"
+  , "\t| { readonly tag: \"Body\"; readonly text: string }"
+  , "\t| { readonly tag: \"Refused\"; readonly path: ReadonlyArray<string>; readonly fault: string };"
+  , ""
+  , "export type EncodedHeaders ="
+  , "\t| { readonly tag: \"Headers\"; readonly entries: ReadonlyArray<HeaderEntry> }"
+  , "\t| { readonly tag: \"Refused\"; readonly path: ReadonlyArray<string>; readonly fault: string };"
   , ""
   , "export type QueryParamEntry = readonly [string, string];"
   , ""
@@ -953,9 +305,9 @@ preambleLines =
   , "\treadonly status: Status;"
   , "\treadonly bodyMode: BodyMode;"
   , "\treadonly pathTemplate: string;"
-  , "\treadonly buildPath: (input: Req) => string;"
+  , "\treadonly buildPath: (input: Req) => EncodedPath;"
   , "\treadonly encodeBody: (input: Req) => EncodedBody;"
-  , "\treadonly encodeHeaders: (input: Req) => ReadonlyArray<HeaderEntry>;"
+  , "\treadonly encodeHeaders: (input: Req) => EncodedHeaders;"
   , "\treadonly decodeOutputText: (text: string) => DecodeResult<Out>;"
   , "\treadonly decodeOutputJson: (json: Json) => DecodeResult<Out>;"
   , "}"
@@ -1332,8 +684,77 @@ preambleLines =
   , "\t\tcase \"Before\": return jsonObject([[\"tag\", \"Before\"], [\"cursor\", from.cursor]]);"
   , "\t}"
   , "};"
+  , "type JsonCheckStep = { readonly path: ReadonlyArray<string>; readonly value: Json };"
+  , "const findIllFormedJson = (value: Json): { readonly tag: \"Ok\" } | { readonly tag: \"Bad\"; readonly path: ReadonlyArray<string>; readonly fault: string } => {"
+  , "\tconst stack: Array<JsonCheckStep> = [{ path: [], value }];"
+  , "\twhile (stack.length > 0) {"
+  , "\t\tconst step = stack.pop();"
+  , "\t\tif (step === undefined) break;"
+  , "\t\tconst v = step.value;"
+  , "\t\tif (typeof v === \"string\") {"
+  , "\t\t\tif (!isWellFormedString(v)) return { tag: \"Bad\", path: step.path, fault: \"string holds lone surrogate\" };"
+  , "\t\t\tcontinue;"
+  , "\t\t}"
+  , "\t\tif (typeof v === \"boolean\") continue;"
+  , "\t\tif (v.tag === \"JsonArray\") {"
+  , "\t\t\tfor (let i = v.items.length - 1; i >= 0; i -= 1) {"
+  , "\t\t\t\tconst item = v.items[i];"
+  , "\t\t\t\tif (item !== undefined) stack.push({ path: [...step.path, String(i)], value: item });"
+  , "\t\t\t}"
+  , "\t\t} else if (v.tag === \"JsonObject\") {"
+  , "\t\t\tconst entries = Array.from(v.members.entries());"
+  , "\t\t\tfor (let i = entries.length - 1; i >= 0; i -= 1) {"
+  , "\t\t\t\tconst entry = entries[i];"
+  , "\t\t\t\tif (entry !== undefined) {"
+  , "\t\t\t\t\tif (!isWellFormedString(entry[0])) return { tag: \"Bad\", path: [...step.path, entry[0]], fault: \"key holds lone surrogate\" };"
+  , "\t\t\t\t\tstack.push({ path: [...step.path, entry[0]], value: entry[1] });"
+  , "\t\t\t\t}"
+  , "\t\t\t}"
+  , "\t\t}"
+  , "\t}"
+  , "\treturn { tag: \"Ok\" };"
+  , "};"
+  , "type PathSegmentPart ="
+  , "\t| { readonly kind: \"lit\"; readonly text: string }"
+  , "\t| { readonly kind: \"mem\"; readonly name: string; readonly value: string };"
+  , "type QueryPart = readonly [string, string, string];"
+  , "const encodePath = (parts: ReadonlyArray<PathSegmentPart>, query: ReadonlyArray<QueryPart>): EncodedPath => {"
+  , "\tlet out = \"\";"
+  , "\tfor (let i = 0; i < parts.length; i += 1) {"
+  , "\t\tconst part = parts[i];"
+  , "\t\tif (part === undefined) continue;"
+  , "\t\tif (part.kind === \"lit\") { out += \"/\" + part.text; continue; }"
+  , "\t\tif (!isWellFormedString(part.value)) return { tag: \"Refused\", path: [part.name], fault: \"string holds lone surrogate\" };"
+  , "\t\tif (part.value === \".\" || part.value === \"..\") return { tag: \"Refused\", path: [part.name], fault: \"path segment cannot be '.' or '..'\" };"
+  , "\t\tif (i === 0 && parts.length > 1 && part.value === \"\") return { tag: \"Refused\", path: [part.name], fault: \"leading path segment cannot be empty\" };"
+  , "\t\tout += \"/\" + encodeURIComponent(part.value);"
+  , "\t}"
+  , "\tif (query.length === 0) return { tag: \"Path\", path: out };"
+  , "\tconst qs: Array<string> = [];"
+  , "\tfor (let i = 0; i < query.length; i += 1) {"
+  , "\t\tconst entry = query[i];"
+  , "\t\tif (entry === undefined) continue;"
+  , "\t\tif (!isWellFormedString(entry[2])) return { tag: \"Refused\", path: [entry[0]], fault: \"string holds lone surrogate\" };"
+  , "\t\tqs.push(encodeURIComponent(entry[1]) + \"=\" + encodeURIComponent(entry[2]));"
+  , "\t}"
+  , "\treturn { tag: \"Path\", path: qs.length === 0 ? out : out + \"?\" + qs.join(\"&\") };"
+  , "};"
+  , "const encodeIfMatchStamp = (s: string): string => {"
+  , "\tconst enc = encodeURIComponent(s);"
+  , "\tlet out = \"\\\"\";"
+  , "\tfor (let i = 0; i < enc.length; i += 1) {"
+  , "\t\tconst ch = enc.charAt(i);"
+  , "\t\tif (ch === \"!\") out += \"%21\";"
+  , "\t\telse if (ch === \"'\") out += \"%27\";"
+  , "\t\telse if (ch === \"(\") out += \"%28\";"
+  , "\t\telse if (ch === \")\") out += \"%29\";"
+  , "\t\telse if (ch === \"*\") out += \"%2A\";"
+  , "\t\telse out += ch;"
+  , "\t}"
+  , "\treturn out + \"\\\"\";"
+  , "};"
   , "const noBodyValue: EncodedBody = Object.freeze({ tag: \"NoBody\" });"
-  , "const noRouteHeadersValue: ReadonlyArray<HeaderEntry> = Object.freeze([]);"
+  , "const noRouteHeadersValue: EncodedHeaders = Object.freeze({ tag: \"Headers\", entries: Object.freeze([]) });"
   , "const wire = Object.freeze({"
   , "\tok,"
   , "\tfail,"
@@ -1348,25 +769,28 @@ preambleLines =
   , "\ttimestampToText,"
   , "\tnoBody: noBodyValue,"
   , "\tnoRouteHeaders: noRouteHeadersValue,"
-  , "\tbody: (json: Json): EncodedBody => ({ tag: \"Body\", text: writeJson(json) }),"
-  , "\tifMatchHeader: <A>(v: IfMatchValue<A>, format: (value: A) => string): ReadonlyArray<HeaderEntry> => {"
+  , "\tstaticPath: (path: string): EncodedPath => ({ tag: \"Path\", path }),"
+  , "\tencodePath,"
+  , "\tbody: (json: Json): EncodedBody => {"
+  , "\t\tconst checked = findIllFormedJson(json);"
+  , "\t\tif (checked.tag === \"Bad\") return { tag: \"Refused\", path: checked.path, fault: checked.fault };"
+  , "\t\treturn { tag: \"Body\", text: writeJson(json) };"
+  , "\t},"
+  , "\tifMatchHeader: <A>(name: string, v: IfMatchValue<A>, format: (value: A) => string): EncodedHeaders => {"
   , "\t\tif (v.tag === \"Absent\") return noRouteHeadersValue;"
-  , "\t\tif (v.tag === \"Etag\") return [[\"if-match\", v.value]];"
-  , "\t\treturn [[\"if-match\", format(v.value)]];"
+  , "\t\tif (v.tag === \"Etag\") {"
+  , "\t\t\tif (!isWellFormedString(v.value)) return { tag: \"Refused\", path: [name], fault: \"string holds lone surrogate\" };"
+  , "\t\t\tif (!isHeaderValue(v.value)) return { tag: \"Refused\", path: [name], fault: \"header value contains invalid character\" };"
+  , "\t\t\treturn { tag: \"Headers\", entries: [[\"if-match\", v.value]] };"
+  , "\t\t}"
+  , "\t\tconst raw = format(v.value);"
+  , "\t\tif (!isWellFormedString(raw)) return { tag: \"Refused\", path: [name], fault: \"string holds lone surrogate\" };"
+  , "\t\treturn { tag: \"Headers\", entries: [[\"if-match\", encodeIfMatchStamp(raw)]] };"
   , "\t},"
   , "\tpathBool: (v: boolean): string => (v ? \"true\" : \"false\"),"
   , "\tpathInt: (v: number): string => String(v),"
   , "\tpathBigInt: (v: bigint): string => v.toString(),"
   , "\tpathFloat: (v: number): string => (Number.isFinite(v) ? String(v === 0 ? 0 : v) : String(v)),"
-  , "\tappendQuery: (path: string, entries: ReadonlyArray<QueryParamEntry>): string => {"
-  , "\t\tif (entries.length === 0) return path;"
-  , "\t\tconst parts: Array<string> = [];"
-  , "\t\tfor (let i = 0; i < entries.length; i += 1) {"
-  , "\t\t\tconst entry = entries[i];"
-  , "\t\t\tif (entry !== undefined) parts.push(encodeURIComponent(entry[0]) + \"=\" + encodeURIComponent(entry[1]));"
-  , "\t\t}"
-  , "\t\treturn parts.length === 0 ? path : path + \"?\" + parts.join(\"&\");"
-  , "\t},"
   , "\tencInt: (v: number): Json => jsonNumber(String(v)),"
   , "\tencBigInt: (v: bigint): Json => jsonNumber(v.toString()),"
   , "\tencFloat: (v: number): Json => (Number.isFinite(v) ? jsonNumber(String(v === 0 ? 0 : v)) : String(v)),"
@@ -1587,7 +1011,7 @@ preambleLines =
   , "\t\t\t}"
   , "\t\t\tif (tag === \"Stale\") {"
   , "\t\t\t\tconst reason = o.members.get(\"reason\");"
-  , "\t\t\t\tif (reason === \"Behind\" || reason === \"Migrating\" || reason === \"Migrated\" || reason === \"Incompatible\") {"
+  , "\t\t\t\tif (reason === \"Behind\" || reason === \"Migrating\" || reason === \"Migrated\" || reason === \"NotInstalled\") {"
   , "\t\t\t\t\treturn { tag: \"Stale\", reason };"
   , "\t\t\t\t}"
   , "\t\t\t}"
@@ -1645,19 +1069,64 @@ preambleLines =
   , "\tconst trimmed = baseUrl.endsWith(\"/\") ? baseUrl.slice(0, -1) : baseUrl;"
   , "\treturn trimmed + path;"
   , "};"
-  , "const buildHeaders = (base: Readonly<Record<string, string>>, routeHeaders: ReadonlyArray<HeaderEntry>, req: RequestHeaders, hasBody: boolean): Headers => {"
+  , "const isHeaderName = (s: string): boolean => {"
+  , "\tif (s.length === 0) return false;"
+  , "\tfor (let i = 0; i < s.length; i += 1) {"
+  , "\t\tconst c = s.charCodeAt(i);"
+  , "\t\tconst ok = (c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a)"
+  , "\t\t\t|| c === 0x21 || c === 0x23 || c === 0x24 || c === 0x25 || c === 0x26 || c === 0x27 || c === 0x2a"
+  , "\t\t\t|| c === 0x2b || c === 0x2d || c === 0x2e || c === 0x5e || c === 0x5f || c === 0x60 || c === 0x7c || c === 0x7e;"
+  , "\t\tif (!ok) return false;"
+  , "\t}"
+  , "\treturn true;"
+  , "};"
+  , "const isHeaderValue = (s: string): boolean => {"
+  , "\tfor (let i = 0; i < s.length; i += 1) {"
+  , "\t\tconst c = s.charCodeAt(i);"
+  , "\t\tif (c > 0xff || c === 0x00 || c === 0x0a || c === 0x0d) return false;"
+  , "\t}"
+  , "\treturn true;"
+  , "};"
+  , "type BuiltHeaders ="
+  , "\t| { readonly tag: \"Ok\"; readonly headers: Headers }"
+  , "\t| { readonly tag: \"Refused\"; readonly path: ReadonlyArray<string>; readonly fault: string };"
+  , "const setCheckedHeader = (h: Headers, k: string, v: string): { readonly tag: \"Ok\" } | { readonly tag: \"Refused\"; readonly path: ReadonlyArray<string>; readonly fault: string } => {"
+  , "\tif (!isHeaderName(k)) return { tag: \"Refused\", path: [\"headers\", k], fault: \"header name contains invalid character\" };"
+  , "\tif (!isHeaderValue(v)) return { tag: \"Refused\", path: [\"headers\", k], fault: \"header value contains invalid character\" };"
+  , "\th.set(k, v);"
+  , "\treturn { tag: \"Ok\" };"
+  , "};"
+  , "const buildHeaders = (base: Readonly<Record<string, string>>, routeHeaders: ReadonlyArray<HeaderEntry>, req: RequestHeaders, hasBody: boolean): BuiltHeaders => {"
   , "\tconst h = new Headers();"
-  , "\tfor (const [k, v] of Object.entries(base)) h.set(k, v);"
+  , "\tfor (const [k, v] of Object.entries(base)) {"
+  , "\t\tconst r = setCheckedHeader(h, k, v);"
+  , "\t\tif (r.tag === \"Refused\") return r;"
+  , "\t}"
   , "\tfor (let i = 0; i < routeHeaders.length; i += 1) {"
   , "\t\tconst entry = routeHeaders[i];"
-  , "\t\tif (entry !== undefined) h.set(entry[0], entry[1]);"
+  , "\t\tif (entry !== undefined) {"
+  , "\t\t\tconst r = setCheckedHeader(h, entry[0], entry[1]);"
+  , "\t\t\tif (r.tag === \"Refused\") return r;"
+  , "\t\t}"
   , "\t}"
-  , "\tfor (const [k, v] of Object.entries(req.extra)) h.set(k, v);"
+  , "\tfor (const [k, v] of Object.entries(req.extra)) {"
+  , "\t\tconst r = setCheckedHeader(h, k, v);"
+  , "\t\tif (r.tag === \"Refused\") return r;"
+  , "\t}"
   , "\tif (hasBody) h.set(\"content-type\", \"application/json\");"
-  , "\tif (req.ifNoneMatch.tag === \"Present\") h.set(\"if-none-match\", req.ifNoneMatch.value);"
-  , "\tif (req.ifMatch.tag === \"Present\") h.set(\"if-match\", req.ifMatch.value);"
-  , "\tif (req.idempotencyKey.tag === \"Present\") h.set(\"idempotency-key\", req.idempotencyKey.value);"
-  , "\treturn h;"
+  , "\tif (req.ifNoneMatch.tag === \"Present\") {"
+  , "\t\tconst r = setCheckedHeader(h, \"if-none-match\", req.ifNoneMatch.value);"
+  , "\t\tif (r.tag === \"Refused\") return r;"
+  , "\t}"
+  , "\tif (req.ifMatch.tag === \"Present\") {"
+  , "\t\tconst r = setCheckedHeader(h, \"if-match\", req.ifMatch.value);"
+  , "\t\tif (r.tag === \"Refused\") return r;"
+  , "\t}"
+  , "\tif (req.idempotencyKey.tag === \"Present\") {"
+  , "\t\tconst r = setCheckedHeader(h, \"idempotency-key\", req.idempotencyKey.value);"
+  , "\t\tif (r.tag === \"Refused\") return r;"
+  , "\t}"
+  , "\treturn { tag: \"Ok\", headers: h };"
   , "};"
   , "const etagOf = (response: Response): EtagValue => {"
   , "\tconst raw = response.headers.get(\"etag\");"
@@ -1668,11 +1137,18 @@ preambleLines =
   , "\treturn raw === null ? headerAbsent : headerValue(raw);"
   , "};"
   , "const sendRoute = <Req, Out, Err, Status extends SuccessStatus>(transport: ClientTransport, codec: RouteCodec<Req, Out, Status>, input: Req, requestHeaders: RequestHeaders, decodeExpected: (code: string, constraint: string) => DecodeResult<Err>): Promise<ClientResult<Out, Err | ClientError, Status>> => {"
-  , "\tconst url = joinUrl(transport.baseUrl, codec.buildPath(input));"
+  , "\tconst builtPath = codec.buildPath(input);"
+  , "\tif (builtPath.tag === \"Refused\") return Promise.resolve({ tag: \"Refused\", status: 400, error: { tag: \"InputRefused\", path: builtPath.path, fault: builtPath.fault } });"
   , "\tconst body = codec.encodeBody(input);"
-  , "\tconst headers = buildHeaders(transport.headers(), codec.encodeHeaders(input), requestHeaders, body.tag === \"Body\");"
-  , "\tconst init: RequestInit = body.tag === \"Body\" ? { method: codec.method, headers, body: body.text } : { method: codec.method, headers };"
-  , "\treturn transport.fetch(url, init).then((response): Promise<ClientResult<Out, Err | ClientError, Status>> => {"
+  , "\tif (body.tag === \"Refused\") return Promise.resolve({ tag: \"Refused\", status: 400, error: { tag: \"InputRefused\", path: body.path, fault: body.fault } });"
+  , "\tconst routeHeaders = codec.encodeHeaders(input);"
+  , "\tif (routeHeaders.tag === \"Refused\") return Promise.resolve({ tag: \"Refused\", status: 400, error: { tag: \"InputRefused\", path: routeHeaders.path, fault: routeHeaders.fault } });"
+  , "\tconst url = joinUrl(transport.baseUrl, builtPath.path);"
+  , "\tconst builtHeaders = buildHeaders(transport.headers(), routeHeaders.entries, requestHeaders, body.tag === \"Body\");"
+  , "\tif (builtHeaders.tag === \"Refused\") return Promise.resolve({ tag: \"Refused\", status: 400, error: { tag: \"InputRefused\", path: builtHeaders.path, fault: builtHeaders.fault } });"
+  , "\tconst init: RequestInit = body.tag === \"Body\" ? { method: codec.method, headers: builtHeaders.headers, body: body.text } : { method: codec.method, headers: builtHeaders.headers };"
+  , "\tconst send = transport.fetch;"
+  , "\treturn send(url, init).then((response): Promise<ClientResult<Out, Err | ClientError, Status>> => {"
   , "\t\tconst etag = etagOf(response);"
   , "\t\tconst cacheControl = headerOf(response, \"cache-control\");"
   , "\t\tif (response.status === 304) return Promise.resolve({ tag: \"NotModified\", etag, cacheControl });"
@@ -1693,6 +1169,707 @@ preambleLines =
   , "\t});"
   , "};"
   ]
+
+||| Every type identifier declared or referenced by the emitted client preamble (exported types, unexported helper
+||| types, DOM/ES built-in types, module-level interfaces, and TypeScript primitive keywords), derived directly from
+||| `preambleLines` so no refinement alias can ever shadow a type the emitted client uses.
+public export
+preludeTypeNames : List String
+preludeTypeNames =
+  nub (concatMap (scanChars ScanOut . unpack) preambleLines
+       ++ [ "ClientRouteCodecs", "Client"
+          , "string", "number", "boolean", "bigint", "never"
+          , "void", "unknown", "any", "object", "symbol", "undefined", "null" ])
+
+||| A refinement domain's TypeScript type name in the browser client: its declared name, or `<name>$Domain` when it
+||| would shadow any type identifier declared or referenced by the client preamble.
+public export
+clientDomainName : DomainRef -> TsName
+clientDomainName d =
+  let raw = d.decl.name.userNameText in
+  if elem raw preludeTypeNames then tsIdent (raw ++ "$Domain") else tsIdent raw
+
+||| One checked HTTP route with its resolved, unique client method identifier.
+public export
+record ClientRoute (0 login : IdentName) where
+  constructor MkClientRoute
+  clientName : String
+  endpoint   : EndpointRoutes login
+  route      : Route
+
+-- Prefix-free, injective encoding of a path segment's characters into bare JS identifier characters [A-Za-z0-9_].
+routeSegToken : List Char -> List Char
+routeSegToken [] = []
+routeSegToken ('_' :: cs) = '_' :: '_' :: routeSegToken cs
+routeSegToken ('-' :: cs) = '_' :: 'h' :: routeSegToken cs
+routeSegToken ('.' :: cs) = '_' :: 'p' :: routeSegToken cs
+routeSegToken ('~' :: cs) = '_' :: 't' :: routeSegToken cs
+routeSegToken (c :: cs)   = c :: routeSegToken cs
+
+||| Assigns deterministic, declaration-order-independent, collision-free method names to a login's checked HTTP routes:
+||| each program routed once keeps its declared name; a program routed more than once takes `<program>$<METHOD>$<seg>...`,
+||| which depends only on the route's own method and path segments (non-overlapping within the login).
+assignRouteNames : List (EndpointRoutes lg, Route) -> List (ClientRoute lg)
+assignRouteNames rs = map nameOne rs
+  where
+    counts : TotalMap String Nat
+    counts = foldl (\m, (_, r) =>
+        let base = programName (program r) in
+        insertMap base (case lookupMap base m of { Missing => 1; Found n => S n }) m)
+      emptyMap rs
+
+    routeSegText : (r : Route) -> RouteSegment (length (input (program r))) -> String
+    routeSegText _ (SegLiteral t) = pack (routeSegToken (unpack t.text))
+    routeSegText r (SegMember idx _) = pack (routeSegToken (unpack (keyText (memberName (index' (input (program r)) idx)))))
+
+    multiName : Route -> String
+    multiName r@(MkRoute p _ (Declared m segs _ _ _ _)) =
+      joinBy "$" (programName p :: wireWord methodWords m :: map (routeSegText r) (neToList segs))
+
+    nameOne : (EndpointRoutes lg, Route) -> ClientRoute lg
+    nameOne (e, r) =
+      let base = programName (program r)
+          nm = case lookupMap base counts of
+            Found (S (S _)) => multiName r
+            _ => base in
+      MkClientRoute nm e r
+
+||| The login's checked HTTP routes with assigned client method names.
+export
+clientRoutes : (l : LoginSpec) -> List (EndpointRoutes l.login.declared) -> Outcome (List (ClientRoute l.login.declared))
+clientRoutes l es = mapOutcome assignRouteNames (checkedRoutes l es)
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Browser-safe TypeScript types (zero Runtime / Edge / Effect references)
+
+clientScalarType : WireScalar -> TsType
+clientScalarType WBool      = TBoolean
+clientScalarType WInt2      = TNumber
+clientScalarType WInt4      = TNumber
+clientScalarType WInt8      = TBigint
+clientScalarType WNatural   = TBigint
+clientScalarType WFloat4    = TNumber
+clientScalarType WFloat8    = TNumber
+clientScalarType (WNumeric NumericIntegral) = TBigint
+clientScalarType (WNumeric _) = TString
+clientScalarType WTimestamp = TBigint
+clientScalarType WDate      = TNumber
+clientScalarType WDateRange = TRef (tsNameLit "DateRange") []
+clientScalarType WUuid      = TString
+clientScalarType WInet      = TString
+clientScalarType WCidr      = TString
+clientScalarType WMoney     = TString
+clientScalarType WSha256    = TBytes
+
+mutual
+  clientWireType : WireDir -> Wire -> TsType
+  clientWireType _ (Scalar s)            = clientScalarType s
+  clientWireType _ (Text _)              = TString
+  clientWireType _ (Bytea _ _)           = TBytes
+  clientWireType InputWire  (Vector _ _ _) = TRef (tsNameLit "VectorInput") []
+  clientWireType OutputWire (Vector _ _ _) = TArray TNumber
+  clientWireType _ (Domain d _)          = TRef (clientDomainName d) []
+  clientWireType dir (Record fs)         = TRecord (clientFieldTypes dir fs)
+  clientWireType dir (Array w)           = TArray (clientWireType dir w)
+  clientWireType dir (Sum _ _ (a ::: as)) = TUnion (clientArmType dir a ::: clientArmTypes dir as)
+  clientWireType _ (EnumCodes _ hs)      = literals (map (keyText . snd) hs)
+
+  clientFieldTypes : WireDir -> List (PropKey, Wire) -> List TsField
+  clientFieldTypes _ [] = []
+  clientFieldTypes dir ((k, w) :: fs) = MkTsField k (clientWireType dir w) :: clientFieldTypes dir fs
+
+  clientArmType : WireDir -> (PropKey, List (PropKey, Wire)) -> TsType
+  clientArmType dir (tag, fs) = TRecord (MkTsField "tag" (TLitString (keyText tag)) :: clientFieldTypes dir fs)
+
+  clientArmTypes : WireDir -> List (PropKey, List (PropKey, Wire)) -> List TsType
+  clientArmTypes _ [] = []
+  clientArmTypes dir (a :: as) = clientArmType dir a :: clientArmTypes dir as
+
+bodyAsChild : BodyShape -> ChildShape
+bodyAsChild (MkBodyShape key card out kids) = MkChildShape key card out kids
+
+mutual
+  clientDeliveredShapeType : Cardinality -> List (PropKey, Wire) -> List ChildShape -> TsType
+  clientDeliveredShapeType One out kids = TRecord (clientFieldTypes OutputWire out ++ clientChildShapeFieldTypes kids)
+  clientDeliveredShapeType Many out kids = TArray (TRecord (clientFieldTypes OutputWire out ++ clientChildShapeFieldTypes kids))
+  clientDeliveredShapeType AtLeastOne out kids = TRef (tsNameLit "NonEmpty") [TRecord (clientFieldTypes OutputWire out ++ clientChildShapeFieldTypes kids)]
+
+  clientChildShapeFieldTypes : List ChildShape -> List TsField
+  clientChildShapeFieldTypes [] = []
+  clientChildShapeFieldTypes (MkChildShape key card out kids :: rest) =
+    MkTsField key (clientDeliveredShapeType card out kids) :: clientChildShapeFieldTypes rest
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Property access & literal key formatting
+
+readProp : String -> PropKey -> String
+readProp obj ProtoKey = obj ++ ".__proto__"
+readProp obj (BareKey k _) = obj ++ "." ++ k
+readProp obj (QuotedKey k _) = obj ++ "[" ++ tsString k ++ "]"
+
+objPropKey : PropKey -> String
+objPropKey ProtoKey = "[\"__proto__\"]"
+objPropKey (BareKey k _) = k
+objPropKey (QuotedKey k _) = tsString k
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Path segment encoding (matching packages/edge/src/serve.ts memberJson)
+
+pathScalarExpr : ScalarWire -> String -> String
+pathScalarExpr (ScalarOf WBool)      v = "wire.pathBool(" ++ v ++ ")"
+pathScalarExpr (ScalarOf WInt2)      v = "wire.pathInt(" ++ v ++ ")"
+pathScalarExpr (ScalarOf WInt4)      v = "wire.pathInt(" ++ v ++ ")"
+pathScalarExpr (ScalarOf WInt8)      v = "wire.pathBigInt(" ++ v ++ ")"
+pathScalarExpr (ScalarOf WNatural)   v = "wire.pathBigInt(" ++ v ++ ")"
+pathScalarExpr (ScalarOf WFloat4)    v = "wire.pathFloat(" ++ v ++ ")"
+pathScalarExpr (ScalarOf WFloat8)    v = "wire.pathFloat(" ++ v ++ ")"
+pathScalarExpr (ScalarOf (WNumeric NumericIntegral)) v = "wire.pathBigInt(" ++ v ++ ")"
+pathScalarExpr (ScalarOf (WNumeric _)) v = v
+pathScalarExpr (ScalarOf WTimestamp) v = "wire.timestampToText(" ++ v ++ ")"
+pathScalarExpr (ScalarOf WDate)      v = "wire.dateToText(" ++ v ++ ")"
+pathScalarExpr (ScalarOf WDateRange) _ = "\"\""
+pathScalarExpr (ScalarOf WUuid)      v = v
+pathScalarExpr (ScalarOf WInet)      v = v
+pathScalarExpr (ScalarOf WCidr)      v = v
+pathScalarExpr (ScalarOf WMoney)     v = v
+pathScalarExpr (ScalarOf WSha256)    v = "wire.bytesToBase64(" ++ v ++ ")"
+pathScalarExpr (TextOf _)            v = v
+pathScalarExpr (ByteaOf _ _)         v = "wire.bytesToBase64(" ++ v ++ ")"
+pathScalarExpr (VectorOf _ _ _)      _ = "\"\""
+pathScalarExpr (DomainOf _ w)        v = pathScalarExpr w v
+
+hasPathMember : List (RouteSegment k) -> Bool
+hasPathMember [] = False
+hasPathMember (SegLiteral _ :: rest) = hasPathMember rest
+hasPathMember (SegMember _ _ :: _) = True
+
+hasDefaultedQuery : List (RouteQueryParam k) -> Bool
+hasDefaultedQuery [] = False
+hasDefaultedQuery (q :: qs) = case q.presence of
+  QueryDefaulted _ => True
+  QueryRequired => hasDefaultedQuery qs
+
+allPositions : (xs : List InputMember) -> List (Fin (length xs), InputMember)
+allPositions [] = []
+allPositions (x :: xs) = (FZ, x) :: map (\(i, m) => (FS i, m)) (allPositions xs)
+
+isDefaultedQuery : Fin k -> List (RouteQueryParam k) -> Bool
+isDefaultedQuery _ [] = False
+isDefaultedQuery i (q :: qs) = case q.presence of
+  QueryDefaulted _ => if q.memberIdx == i then True else isDefaultedQuery i qs
+  QueryRequired => isDefaultedQuery i qs
+
+isValidatorParam : Fin k -> RouteCache k -> Bool
+isValidatorParam i (EmitValidator j _ _ _) = i == j
+isValidatorParam _ _ = False
+
+isIfMatchParam : Fin k -> RouteIfMatch k -> Bool
+isIfMatchParam i (EmitIfMatchParam j _) = i == j
+isIfMatchParam _ EmitIfMatchNone = False
+
+routeInputFields : (r : Route) -> List TsField
+routeInputFields (MkRoute p _ (Declared _ _ qs _ cache im)) = go (allPositions (input p))
+  where
+    go : List (Fin (length (input p)), InputMember) -> List TsField
+    go [] = []
+    go ((i, m) :: rest) =
+      if isValidatorParam i cache then go rest
+      else
+        let baseTy = clientWireType InputWire (memberWire m)
+            ty = if isDefaultedQuery i qs
+                   then TRef (tsNameLit "QueryDefault") [baseTy]
+                   else if isIfMatchParam i im
+                     then TRef (tsNameLit "IfMatchValue") [baseTy]
+                     else baseTy in
+        MkTsField (memberName m) ty :: go rest
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- JSON encoding expressions (matching packages/run/src/json.ts `decode` expectations)
+
+encScalarExpr : WireScalar -> String -> String
+encScalarExpr WBool      v = v
+encScalarExpr WInt2      v = "wire.encInt(" ++ v ++ ")"
+encScalarExpr WInt4      v = "wire.encInt(" ++ v ++ ")"
+encScalarExpr WInt8      v = "wire.encBigInt(" ++ v ++ ")"
+encScalarExpr WNatural   v = "wire.encBigInt(" ++ v ++ ")"
+encScalarExpr WFloat4    v = "wire.encFloat(" ++ v ++ ")"
+encScalarExpr WFloat8    v = "wire.encFloat(" ++ v ++ ")"
+encScalarExpr (WNumeric NumericIntegral) v = "wire.encBigInt(" ++ v ++ ")"
+encScalarExpr (WNumeric _) v = "wire.encNumeric(" ++ v ++ ")"
+encScalarExpr WTimestamp v = "wire.timestampToText(" ++ v ++ ")"
+encScalarExpr WDate      v = "wire.dateToText(" ++ v ++ ")"
+encScalarExpr WDateRange v = "wire.encDateRange(" ++ v ++ ")"
+encScalarExpr WUuid      v = v
+encScalarExpr WInet      v = v
+encScalarExpr WCidr      v = v
+encScalarExpr WMoney     v = v
+encScalarExpr WSha256    v = "wire.bytesToBase64(" ++ v ++ ")"
+
+mutual
+  encWireExpr : Nat -> Wire -> String -> String
+  encWireExpr _ (Scalar s)      v = encScalarExpr s v
+  encWireExpr _ (Text _)        v = v
+  encWireExpr _ (Bytea _ _)     v = "wire.bytesToBase64(" ++ v ++ ")"
+  encWireExpr _ (Vector _ _ _)  v = "wire.encVector(" ++ v ++ ")"
+  encWireExpr d (Domain _ w)    v = encWireExpr d w v
+  encWireExpr d (Record fs)     v = "wire.jsonObject([" ++ commaSep (encFieldPairs d fs v) ++ "])"
+  encWireExpr d (Array w)       v =
+    let ev = "e" ++ show d
+        et = printType (clientWireType InputWire w) in
+    "wire.jsonArray(" ++ v ++ ".map((" ++ ev ++ ": " ++ et ++ "): Json => " ++ encWireExpr (S d) w ev ++ "))"
+  encWireExpr d s@(Sum _ _ (a ::: as)) v =
+    let sv = "s" ++ show d
+        st = printType (clientWireType InputWire s)
+        cases = encArmCase d sv a :: encArmCases d sv as in
+    "((" ++ sv ++ ": " ++ st ++ "): Json => { switch (" ++ sv ++ ".tag) { " ++ joinBy " " cases ++ " } })(" ++ v ++ ")"
+  encWireExpr _ (EnumCodes _ []) v = "wire.encNever(" ++ v ++ ")"
+  encWireExpr _ (EnumCodes _ (_ :: _)) v = v
+
+  encFieldPairs : Nat -> List (PropKey, Wire) -> String -> List String
+  encFieldPairs _ [] _ = []
+  encFieldPairs d ((k, w) :: fs) v =
+    ("[" ++ tsString (keyText k) ++ ", " ++ encWireExpr d w (readProp v k) ++ "]") :: encFieldPairs d fs v
+
+  encArmCase : Nat -> String -> (PropKey, List (PropKey, Wire)) -> String
+  encArmCase d sv (tag, fs) =
+    let tagPair = "[\"tag\", " ++ tsString (keyText tag) ++ "]"
+        allPairs = tagPair :: encFieldPairs (S d) fs sv in
+    "case " ++ tsString (keyText tag) ++ ": return wire.jsonObject([" ++ commaSep allPairs ++ "]);"
+
+  encArmCases : Nat -> String -> List (PropKey, List (PropKey, Wire)) -> List String
+  encArmCases _ _ [] = []
+  encArmCases d sv (a :: as) = encArmCase d sv a :: encArmCases d sv as
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- JSON decoding expressions (matching packages/run/src/json.ts `of` output)
+
+decScalarExpr : WireScalar -> String -> String
+decScalarExpr WBool      j = "wire.decBool(" ++ j ++ ")"
+decScalarExpr WInt2      j = "wire.decInt2(" ++ j ++ ")"
+decScalarExpr WInt4      j = "wire.decInt4(" ++ j ++ ")"
+decScalarExpr WInt8      j = "wire.decInt8(" ++ j ++ ")"
+decScalarExpr WNatural   j = "wire.decNatural(" ++ j ++ ")"
+decScalarExpr WFloat4    j = "wire.decFloat(" ++ j ++ ")"
+decScalarExpr WFloat8    j = "wire.decFloat(" ++ j ++ ")"
+decScalarExpr (WNumeric NumericIntegral) j = "wire.decNumericIntegral(" ++ j ++ ")"
+decScalarExpr (WNumeric _) j = "wire.decNumeric(" ++ j ++ ")"
+decScalarExpr WTimestamp j = "wire.decTimestamp(" ++ j ++ ")"
+decScalarExpr WDate      j = "wire.decDate(" ++ j ++ ")"
+decScalarExpr WDateRange j = "wire.decDateRange(" ++ j ++ ")"
+decScalarExpr WUuid      j = "wire.decText(" ++ j ++ ")"
+decScalarExpr WInet      j = "wire.decText(" ++ j ++ ")"
+decScalarExpr WCidr      j = "wire.decText(" ++ j ++ ")"
+decScalarExpr WMoney     j = "wire.decText(" ++ j ++ ")"
+decScalarExpr WSha256    j = "wire.decSha256(" ++ j ++ ")"
+
+mutual
+  decWireExpr : Nat -> Wire -> String -> String
+  decWireExpr _ (Scalar s)       j = decScalarExpr s j
+  decWireExpr _ (Text _)         j = "wire.decText(" ++ j ++ ")"
+  decWireExpr _ (Bytea _ _)      j = "wire.decBytes(" ++ j ++ ")"
+  decWireExpr _ (Vector dim _ _) j = "wire.decVector(" ++ j ++ ", " ++ show (cast {to = Integer} dim) ++ ")"
+  decWireExpr d (Domain _ w)     j = decWireExpr d w j
+  decWireExpr _ (Record [])      j = "wire.decZeroObject(" ++ j ++ ")"
+  decWireExpr d (Record fs@(_ :: _)) j =
+    let ty = printType (clientWireType OutputWire (Record fs))
+        ov = "o" ++ show d
+        keys = "[" ++ commaSep (map (tsString . keyText . fst) fs) ++ "]"
+        (stmts, entries) = decFieldStmts d 0 ov fs in
+    "wire.decObject<" ++ ty ++ ">(" ++ j ++ ", " ++ keys ++ ", (" ++ ov ++ "): DecodeResult<" ++ ty ++ "> => { "
+      ++ joinBy " " stmts ++ " return wire.ok({ " ++ commaSep entries ++ " }); })"
+  decWireExpr d (Array w)        j =
+    let ty = printType (clientWireType OutputWire w)
+        ev = "e" ++ show d in
+    "wire.decArray<" ++ ty ++ ">(" ++ j ++ ", (" ++ ev ++ "): DecodeResult<" ++ ty ++ "> => " ++ decWireExpr (S d) w ev ++ ")"
+  decWireExpr d s@(Sum _ _ (a ::: as)) j =
+    let ty = printType (clientWireType OutputWire s)
+        ov = "o" ++ show d
+        tv = "t" ++ show d
+        cases = decArmCase (S d) ty ov a :: decArmCases (S d) ty ov as in
+    "wire.decTag<" ++ ty ++ ">(" ++ j ++ ", (" ++ ov ++ ", " ++ tv ++ "): DecodeResult<" ++ ty ++ "> => { switch (" ++ tv ++ ") { "
+      ++ joinBy " " cases ++ " default: return wire.fail(\"unknown tag: \" + " ++ tv ++ "); } })"
+  decWireExpr _ (EnumCodes _ []) _ = "wire.fail(\"uninhabited enumeration\")"
+  decWireExpr d (EnumCodes _ hs@(_ :: _)) j =
+    let ty = printType (literals (map (keyText . snd) hs))
+        ev = "h" ++ show d
+        cond = joinBy " || " (map (\(_, h) => ev ++ " === " ++ tsString (keyText h)) hs) in
+    "((" ++ ev ++ ": Json): DecodeResult<" ++ ty ++ "> => " ++ cond ++ " ? wire.ok(" ++ ev ++ ") : wire.fail(\"expected enumeration handle\"))(" ++ j ++ ")"
+
+  decFieldStmts : Nat -> Nat -> String -> List (PropKey, Wire) -> (List String, List String)
+  decFieldStmts _ _ _ [] = ([], [])
+  decFieldStmts d i ov ((k, w) :: fs) =
+    let fv = "f" ++ show d ++ "_" ++ show i
+        stmt = "const " ++ fv ++ " = " ++ decWireExpr (S d) w ("wire.member(" ++ ov ++ ", " ++ tsString (keyText k) ++ ")") ++ "; if (" ++ fv ++ ".tag === \"Malformed\") return " ++ fv ++ ";"
+        entry = objPropKey k ++ ": " ++ fv ++ ".value"
+        (moreStmts, moreEntries) = decFieldStmts d (S i) ov fs in
+    (stmt :: moreStmts, entry :: moreEntries)
+
+  decArmCase : Nat -> String -> String -> (PropKey, List (PropKey, Wire)) -> String
+  decArmCase d sumTy ov (tag, []) =
+    let av = "_a" ++ show d in
+    "case " ++ tsString (keyText tag) ++ ": return wire.decArm<" ++ sumTy ++ ">(" ++ ov ++ ", [\"tag\"], (" ++ av ++ "): DecodeResult<" ++ sumTy ++ "> => wire.ok({ tag: " ++ tsString (keyText tag) ++ " }));"
+  decArmCase d sumTy ov (tag, fs@(_ :: _)) =
+    let av = "a" ++ show d
+        keys = "[" ++ commaSep ("\"tag\"" :: map (tsString . keyText . fst) fs) ++ "]"
+        (stmts, entries) = decFieldStmts (S d) 0 av fs in
+    "case " ++ tsString (keyText tag) ++ ": return wire.decArm<" ++ sumTy ++ ">(" ++ ov ++ ", " ++ keys ++ ", (" ++ av ++ "): DecodeResult<" ++ sumTy ++ "> => { "
+      ++ joinBy " " stmts ++ " return wire.ok({ " ++ commaSep (("tag: " ++ tsString (keyText tag)) :: entries) ++ " }); });"
+
+  decArmCases : Nat -> String -> String -> List (PropKey, List (PropKey, Wire)) -> List String
+  decArmCases _ _ _ [] = []
+  decArmCases d sumTy ov (a :: as) = decArmCase d sumTy ov a :: decArmCases d sumTy ov as
+
+mutual
+  decNestedShapeRowExpr : Nat -> String -> List (PropKey, Wire) -> List ChildShape -> String -> String
+  decNestedShapeRowExpr _ _ [] [] j = "wire.decZeroObject(" ++ j ++ ")"
+  decNestedShapeRowExpr d rowTy fs kids j =
+    let ov = "o" ++ show d
+        allKeys = map (tsString . keyText . fst) fs ++ map (\(MkChildShape key _ _ _) => tsString (keyText key)) kids
+        (fStmts, fEntries) = decFieldStmts (S d) 0 ov fs
+        (cStmts, cEntries) = decChildShapeStmts (S d) (length fs) ov kids in
+    "wire.decObject<" ++ rowTy ++ ">(" ++ j ++ ", [" ++ commaSep allKeys ++ "], (" ++ ov ++ "): DecodeResult<" ++ rowTy ++ "> => { "
+      ++ joinBy " " (fStmts ++ cStmts) ++ " return wire.ok({ " ++ commaSep (fEntries ++ cEntries) ++ " }); })"
+
+  decChildShapeStmts : Nat -> Nat -> String -> List ChildShape -> (List String, List String)
+  decChildShapeStmts _ _ _ [] = ([], [])
+  decChildShapeStmts d i ov (MkChildShape key card out grand :: rest) =
+    let fv = "f" ++ show d ++ "_" ++ show i
+        childRowTy = printType (TRecord (clientFieldTypes OutputWire out ++ clientChildShapeFieldTypes grand))
+        raw = "wire.member(" ++ ov ++ ", " ++ tsString (keyText key) ++ ")"
+        ev = "c" ++ show d ++ "_" ++ show i
+        decExpr = case card of
+          One => decNestedShapeRowExpr (S d) childRowTy out grand raw
+          Many => "wire.decArray<" ++ childRowTy ++ ">(" ++ raw ++ ", (" ++ ev ++ "): DecodeResult<" ++ childRowTy ++ "> => " ++ decNestedShapeRowExpr (S (S d)) childRowTy out grand ev ++ ")"
+          AtLeastOne => "wire.decNonEmpty<" ++ childRowTy ++ ">(" ++ raw ++ ", (" ++ ev ++ "): DecodeResult<" ++ childRowTy ++ "> => " ++ decNestedShapeRowExpr (S (S d)) childRowTy out grand ev ++ ")"
+        stmt = "const " ++ fv ++ " = " ++ decExpr ++ "; if (" ++ fv ++ ".tag === \"Malformed\") return " ++ fv ++ ";"
+        entry = objPropKey key ++ ": " ++ fv ++ ".value"
+        (moreStmts, moreEntries) = decChildShapeStmts d (S i) ov rest in
+    (stmt :: moreStmts, entry :: moreEntries)
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Per-route types, path builder, body encoder, header encoder, output decoder, expected decoder
+
+uniqueExpectedArms : List ExpectedArmSpec -> List IdentName
+uniqueExpectedArms = nub . map (.arm)
+
+routeExpectedArms : {0 ev : Evidence} -> ProgramSpec ev -> List IdentName
+routeExpectedArms p = case shape p of
+  WriteCase _ _ _ arms _ => uniqueExpectedArms arms
+  _ => []
+
+routeInputTypeName : ClientRoute lg -> TsName
+routeInputTypeName cr = tsIdent (cr.clientName ++ "$Input")
+
+routeRowTypeName : ClientRoute lg -> TsName
+routeRowTypeName cr = tsIdent (cr.clientName ++ "$Row")
+
+routeRequestTypeName : ClientRoute lg -> TsName
+routeRequestTypeName cr = tsIdent (cr.clientName ++ "$Request")
+
+routeOutputTypeName : ClientRoute lg -> TsName
+routeOutputTypeName cr = tsIdent (cr.clientName ++ "$Output")
+
+routeExpectedTypeName : ClientRoute lg -> TsName
+routeExpectedTypeName cr = tsIdent (cr.clientName ++ "$Expected")
+
+routeErrorTypeName : ClientRoute lg -> TsName
+routeErrorTypeName cr = tsIdent (cr.clientName ++ "$Error")
+
+routeRowFields : {0 ev : Evidence} -> ProgramSpec ev -> List TsField
+routeRowFields p = case shape p of
+  ReadCase _ _ kids _   => clientFieldTypes OutputWire (output p) ++ clientChildShapeFieldTypes (shapesOf kids)
+  PageCase _ kids _     => clientFieldTypes OutputWire (output p) ++ clientChildShapeFieldTypes (shapesOf kids)
+  SnapshotCase bs _     => clientChildShapeFieldTypes (map (bodyAsChild . bodyShape) (forget bs))
+  RoleSnapshotCase sh _ => clientChildShapeFieldTypes (map bodyAsChild (forget sh))
+  _ => clientFieldTypes OutputWire (output p)
+
+printNamedRecord : TsName -> List TsField -> String
+printNamedRecord n [] = "export type " ++ tsNameText n ++ " = Readonly<Record<string, never>>;"
+printNamedRecord n fs = printInterface n fs
+
+routeTypeDecls : ClientRoute lg -> List String
+routeTypeDecls cr =
+  let p = program cr.route
+      inName = routeInputTypeName cr
+      rowName = routeRowTypeName cr
+      reqName = routeRequestTypeName cr
+      outName = routeOutputTypeName cr
+      errName = routeErrorTypeName cr
+      inDecl = printNamedRecord inName (routeInputFields cr.route)
+      rowDecl = printNamedRecord rowName (routeRowFields p)
+      reqType = case shape p of
+        PageCase (BidirectionalSpec _ _ _ _ _) _ _ =>
+          TRef (tsNameLit "PageRequest") [TRef inName [], TRef (tsNameLit "BidirectionalPageFrom") []]
+        PageCase _ _ _ =>
+          TRef (tsNameLit "PageRequest") [TRef inName [], TRef (tsNameLit "PageFrom") []]
+        _ => TRef inName []
+      reqDecl = "export type " ++ tsNameText reqName ++ " = " ++ printType reqType ++ ";"
+      rowRef = TRef rowName []
+      outType = if routeStatus cr.route == Status204
+        then TRef (tsNameLit "NoContent") []
+        else case shape p of
+          ReadCase One _ _ _        => rowRef
+          ReadCase Many _ _ _       => TArray rowRef
+          ReadCase AtLeastOne _ _ _ => TRef (tsNameLit "NonEmpty") [rowRef]
+          RoleReadCase One _        => rowRef
+          RoleReadCase Many _       => TArray rowRef
+          RoleReadCase AtLeastOne _ => TRef (tsNameLit "NonEmpty") [rowRef]
+          PageCase _ _ _            => TRef (tsNameLit "PageOf") [rowRef]
+          SnapshotCase _ _          => rowRef
+          RoleSnapshotCase _ _      => rowRef
+          WriteCase _ _ _ [] _      => rowRef
+          WriteCase _ _ _ arms@(_ :: _) _ =>
+            let committed = TRecord [MkTsField "tag" (TLitString "committed"), MkTsField "row" rowRef]
+                okArms = uniqueExpectedArms (filter (\a => a.status == ExpectedOk) arms) in
+            case okArms of
+              [] => committed
+              _  => TUnion (committed ::: map (\a => TRecord [MkTsField "tag" (TLitString (identNameText a))]) okArms)
+          _ => rowRef
+      outDecl = "export type " ++ tsNameText outName ++ " = " ++ printType outType ++ ";"
+      expDecls = case routeExpectedArms p of
+        [] => ["export type " ++ tsNameText errName ++ " = ClientError;"]
+        arms@(_ :: _) =>
+          let expName = routeExpectedTypeName cr
+              expType = literals (map identNameText arms) in
+          [ "export type " ++ tsNameText expName ++ " = " ++ printType expType ++ ";"
+          , "export type " ++ tsNameText errName ++ " = ExpectedRefusal<" ++ tsNameText expName ++ "> | ClientError;" ] in
+  [inDecl, rowDecl, reqDecl, outDecl] ++ expDecls
+
+routeBuildPathExpr : ClientRoute lg -> String
+routeBuildPathExpr cr@(MkClientRoute _ _ (MkRoute p _ (Declared _ segs qs _ _ _))) =
+  let reqTy = tsNameText (routeRequestTypeName cr)
+      list = neToList segs
+      root = case shape p of
+        PageCase _ _ _ => "input.input"
+        _ => "input" in
+  if not (hasPathMember list) && isNil qs
+    then "(_input: " ++ reqTy ++ "): EncodedPath => wire.staticPath("
+           ++ tsString (fastConcat (concatMap (\s => ["/", case s of { SegLiteral t => t.text; SegMember _ _ => "" }]) list)) ++ ")"
+    else
+      let segParts = map (\s => case s of
+            SegLiteral t => "{ kind: \"lit\", text: " ++ tsString t.text ++ " }"
+            SegMember idx w =>
+              let member = memberName (index' (input p) idx) in
+              "{ kind: \"mem\", name: " ++ tsString (keyText member) ++ ", value: " ++ pathScalarExpr w (readProp root member) ++ " }") list
+          segsExpr = "[" ++ commaSep segParts ++ "]" in
+      case qs of
+        [] => "(input: " ++ reqTy ++ "): EncodedPath => wire.encodePath(" ++ segsExpr ++ ", [])"
+        _ =>
+          if not (hasDefaultedQuery qs)
+            then
+              let pairs = map (\q =>
+                    let member = memberName (index' (input p) q.memberIdx) in
+                    "[" ++ tsString (keyText member) ++ ", " ++ tsString q.queryName.text ++ ", " ++ pathScalarExpr q.wire (readProp root member) ++ "]") qs in
+              "(input: " ++ reqTy ++ "): EncodedPath => wire.encodePath(" ++ segsExpr ++ ", [" ++ commaSep pairs ++ "])"
+            else
+              let stmts = map (\q =>
+                    let member = memberName (index' (input p) q.memberIdx)
+                        acc = readProp root member in
+                    case q.presence of
+                      QueryRequired =>
+                        "q.push([" ++ tsString (keyText member) ++ ", " ++ tsString q.queryName.text ++ ", " ++ pathScalarExpr q.wire acc ++ "]);"
+                      QueryDefaulted _ =>
+                        "if (" ++ acc ++ ".tag === \"Value\") q.push([" ++ tsString (keyText member) ++ ", " ++ tsString q.queryName.text ++ ", " ++ pathScalarExpr q.wire (acc ++ ".value") ++ "]);") qs in
+              "(input: " ++ reqTy ++ "): EncodedPath => { const q: Array<QueryPart> = []; " ++ joinBy " " stmts ++ " return wire.encodePath(" ++ segsExpr ++ ", q); }"
+
+unindexedFilter : (ms : List InputMember) -> List (Fin (length ms)) -> List (PropKey, Wire)
+unindexedFilter ms bound = go (allPositions ms)
+  where
+    go : List (Fin (length ms), InputMember) -> List (PropKey, Wire)
+    go [] = []
+    go ((i, m) :: rest) =
+      if elem i bound then go rest
+      else (memberName m, memberWire m) :: go rest
+
+routeEncodeBodyExpr : ClientRoute lg -> String
+routeEncodeBodyExpr cr =
+  let r = cr.route
+      reqTy = tsNameText (routeRequestTypeName cr) in
+  case routeBodyMode r of
+    BodyNone => "(_input: " ++ reqTy ++ "): EncodedBody => wire.noBody"
+    BodyEmptyOrJson => "(_input: " ++ reqTy ++ "): EncodedBody => wire.noBody"
+    BodyJson => case shape (program r) of
+      PageCase _ _ _ =>
+        let bodyFs = unindexedFilter (input (program r)) (routeBoundMembers r)
+            inObj = case bodyFs of
+              [] => "wire.jsonObject([])"
+              _  => "wire.jsonObject([" ++ commaSep (encFieldPairs 0 bodyFs "input.input") ++ "])" in
+        "(input: " ++ reqTy ++ "): EncodedBody => wire.body(wire.encPageRequest(" ++ inObj ++ ", input.size, input.from))"
+      _ =>
+        let bodyFs = unindexedFilter (input (program r)) (routeBoundMembers r) in
+        case bodyFs of
+          [] => "(_input: " ++ reqTy ++ "): EncodedBody => wire.noBody"
+          _  => "(input: " ++ reqTy ++ "): EncodedBody => wire.body(wire.jsonObject([" ++ commaSep (encFieldPairs 0 bodyFs "input") ++ "]))"
+
+routeEncodeHeadersExpr : ClientRoute lg -> String
+routeEncodeHeadersExpr cr@(MkClientRoute _ _ (MkRoute p _ (Declared _ _ _ _ _ im))) =
+  let reqTy = tsNameText (routeRequestTypeName cr) in
+  case im of
+    EmitIfMatchNone => "(_input: " ++ reqTy ++ "): EncodedHeaders => wire.noRouteHeaders"
+    EmitIfMatchParam idx w =>
+      let member = memberName (index' (input p) idx)
+          root = case shape p of
+            PageCase _ _ _ => "input.input"
+            _ => "input"
+          vTy = printType (clientWireType InputWire (scalarWire w)) in
+      "(input: " ++ reqTy ++ "): EncodedHeaders => wire.ifMatchHeader(" ++ tsString (keyText member) ++ ", " ++ readProp root member ++ ", (v: " ++ vTy ++ "): string => " ++ pathScalarExpr w "v" ++ ")"
+
+routeRowDecoderExpr : ClientRoute lg -> String -> String
+routeRowDecoderExpr cr j =
+  let p = program cr.route
+      rowTy = tsNameText (routeRowTypeName cr) in
+  case shape p of
+    ReadCase _ _ kids _ => decNestedShapeRowExpr 0 rowTy (output p) (shapesOf kids) j
+    PageCase _ kids _   => decNestedShapeRowExpr 0 rowTy (output p) (shapesOf kids) j
+    _ => decNestedShapeRowExpr 0 rowTy (output p) [] j
+
+routeOutputDecoderDecl : ClientRoute lg -> String
+routeOutputDecoderDecl cr =
+  let p = program cr.route
+      nm = cr.clientName
+      fnName = tsNameText (tsIdent ("decode$" ++ nm))
+      rowTy = tsNameText (routeRowTypeName cr)
+      outTy = tsNameText (routeOutputTypeName cr)
+      body = if routeStatus cr.route == Status204
+        then "wire.decNoContentJson(j)"
+        else case shape p of
+          ReadCase One _ _ _        => routeRowDecoderExpr cr "j"
+          ReadCase Many _ _ _       => "wire.decArray<" ++ rowTy ++ ">(j, (r): DecodeResult<" ++ rowTy ++ "> => " ++ routeRowDecoderExpr cr "r" ++ ")"
+          ReadCase AtLeastOne _ _ _ => "wire.decNonEmpty<" ++ rowTy ++ ">(j, (r): DecodeResult<" ++ rowTy ++ "> => " ++ routeRowDecoderExpr cr "r" ++ ")"
+          RoleReadCase One _        => routeRowDecoderExpr cr "j"
+          RoleReadCase Many _       => "wire.decArray<" ++ rowTy ++ ">(j, (r): DecodeResult<" ++ rowTy ++ "> => " ++ routeRowDecoderExpr cr "r" ++ ")"
+          RoleReadCase AtLeastOne _ => "wire.decNonEmpty<" ++ rowTy ++ ">(j, (r): DecodeResult<" ++ rowTy ++ "> => " ++ routeRowDecoderExpr cr "r" ++ ")"
+          PageCase _ _ _            => "wire.decPage<" ++ rowTy ++ ">(j, (r): DecodeResult<" ++ rowTy ++ "> => " ++ routeRowDecoderExpr cr "r" ++ ")"
+          SnapshotCase bs _         => decNestedShapeRowExpr 0 outTy [] (map (bodyAsChild . bodyShape) (forget bs)) "j"
+          RoleSnapshotCase sh _     => decNestedShapeRowExpr 0 outTy [] (map bodyAsChild (forget sh)) "j"
+          WriteCase _ _ _ [] _      => routeRowDecoderExpr cr "j"
+          WriteCase _ _ _ arms@(_ :: _) _ =>
+            let okArms = uniqueExpectedArms (filter (\a => a.status == ExpectedOk) arms)
+                rowFn = "((r: Json): DecodeResult<" ++ rowTy ++ "> => " ++ routeRowDecoderExpr cr "r" ++ ")"
+                armCases = concatMap (\a =>
+                  "case " ++ tsString (identNameText a) ++ ": return wire.decArm<" ++ outTy ++ ">(o, [\"tag\"], (_a): DecodeResult<" ++ outTy ++ "> => wire.ok({ tag: " ++ tsString (identNameText a) ++ " })); ") okArms in
+            "wire.decTag<" ++ outTy ++ ">(j, (o, t): DecodeResult<" ++ outTy ++ "> => { switch (t) { case \"committed\": return wire.decArm<" ++ outTy ++ ">(o, [\"tag\", \"row\"], (a): DecodeResult<" ++ outTy ++ "> => { const row = " ++ rowFn ++ "(wire.member(a, \"row\")); if (row.tag === \"Malformed\") return row; return wire.ok({ tag: \"committed\", row: row.value }); }); "
+              ++ armCases ++ "default: return wire.fail(\"unknown write outcome tag: \" + t); } })"
+          _ => routeRowDecoderExpr cr "j" in
+  "const " ++ fnName ++ " = (j: Json): DecodeResult<" ++ outTy ++ "> => " ++ body ++ ";"
+
+routeExpectedDecoderDecl : ClientRoute lg -> List String
+routeExpectedDecoderDecl cr =
+  let p = program cr.route
+      nm = cr.clientName in
+  case routeExpectedArms p of
+    [] => []
+    arms@(_ :: _) =>
+      let fnName = tsNameText (tsIdent ("expected$" ++ nm))
+          errTy = tsNameText (routeErrorTypeName cr)
+          cond = joinBy " || " (map (\a => "code === " ++ tsString (identNameText a)) arms) in
+      [ "const " ++ fnName ++ " = (code: string, constraint: string): DecodeResult<" ++ errTy ++ "> => "
+          ++ cond ++ " ? wire.ok({ tag: \"ExpectedRefusal\", code, constraint }) : wire.fail(\"unknown expected refusal code: \" + code);" ]
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Manifest, codecs object and createClient
+
+routeManifestEntry : LoginSpec -> ClientRoute lg -> String
+routeManifestEntry l cr@(MkClientRoute nm ep r@(MkRoute p _ (Declared m _ _ st cache im))) =
+  let bodyModeTxt = case routeBodyMode r of
+        BodyNone => "none"
+        BodyEmptyOrJson => "emptyOrJson"
+        BodyJson => "json"
+      cacheTxt = case cache of
+        EmitNoStore => "{ kind: \"noStore\" }"
+        EmitNoCache => "{ kind: \"noCache\" }"
+        EmitPrivateMaxAge s => "{ kind: \"privateMaxAge\", seconds: " ++ show s.value ++ " }"
+        EmitImmutable => "{ kind: \"immutable\" }"
+        EmitValidator _ _ _ _ => "{ kind: \"validator\" }"
+      ifMatchTxt = case im of
+        EmitIfMatchNone => "{ kind: \"none\" }"
+        EmitIfMatchParam j _ => "{ kind: \"param\", name: " ++ tsString (keyText (memberName (index' (input p) j))) ++ " }"
+      kindTxt = case shape p of
+        ReadCase _ _ _ _ => "Read"
+        RoleReadCase _ _ => "RoleRead"
+        PageCase _ _ _ => "Page"
+        WriteCase _ _ _ _ _ => "Write"
+        LoadCase _ _ _ _ _ => "Write"
+        SnapshotCase _ _ => "Snapshot"
+        RoleSnapshotCase _ _ => "RoleSnapshot" in
+  "\t{\n"
+  ++ "\t\tname: " ++ tsString nm ++ ",\n"
+  ++ "\t\tmethod: " ++ tsString (wireWord methodWords m) ++ ",\n"
+  ++ "\t\tpath: " ++ tsString (routePath l r) ++ ",\n"
+  ++ "\t\tprogram: " ++ tsString (programName p) ++ ",\n"
+  ++ "\t\trole: " ++ tsString (roleOf ep).userNameText ++ ",\n"
+  ++ "\t\tkind: " ++ tsString kindTxt ++ ",\n"
+  ++ "\t\tstatus: " ++ show (statusCode st) ++ ",\n"
+  ++ "\t\tbodyMode: " ++ tsString bodyModeTxt ++ ",\n"
+  ++ "\t\tcache: " ++ cacheTxt ++ ",\n"
+  ++ "\t\tifMatch: " ++ ifMatchTxt ++ "\n"
+  ++ "\t}"
+
+routeCodecInterfaceMember : ClientRoute lg -> String
+routeCodecInterfaceMember cr =
+  let k = objPropKey (propKey cr.clientName)
+      reqTy = tsNameText (routeRequestTypeName cr)
+      outTy = tsNameText (routeOutputTypeName cr)
+      stTxt = show (statusCode (routeStatus cr.route)) in
+  "\treadonly " ++ k ++ ": RouteCodec<" ++ reqTy ++ ", " ++ outTy ++ ", " ++ stTxt ++ ">;"
+
+routeCodecValueMember : LoginSpec -> ClientRoute lg -> String
+routeCodecValueMember l cr =
+  let k = objPropKey (propKey cr.clientName)
+      nm = cr.clientName
+      decFn = tsNameText (tsIdent ("decode$" ++ nm))
+      outTy = tsNameText (routeOutputTypeName cr)
+      st = routeStatus cr.route
+      bodyModeTxt = case routeBodyMode cr.route of
+        BodyNone => "none"
+        BodyEmptyOrJson => "emptyOrJson"
+        BodyJson => "json"
+      decTextExpr = if st == Status204
+        then "(text: string): DecodeResult<" ++ outTy ++ "> => wire.decNoContentText(text)"
+        else "(text: string): DecodeResult<" ++ outTy ++ "> => wire.decodeText(text, " ++ decFn ++ ")" in
+  "\t" ++ k ++ ": Object.freeze({\n"
+  ++ "\t\tmethod: " ++ tsString (wireWord methodWords (routeMethod cr.route)) ++ ",\n"
+  ++ "\t\tstatus: " ++ show (statusCode st) ++ ",\n"
+  ++ "\t\tbodyMode: " ++ tsString bodyModeTxt ++ ",\n"
+  ++ "\t\tpathTemplate: " ++ tsString (routePath l cr.route) ++ ",\n"
+  ++ "\t\tbuildPath: " ++ routeBuildPathExpr cr ++ ",\n"
+  ++ "\t\tencodeBody: " ++ routeEncodeBodyExpr cr ++ ",\n"
+  ++ "\t\tencodeHeaders: " ++ routeEncodeHeadersExpr cr ++ ",\n"
+  ++ "\t\tdecodeOutputText: " ++ decTextExpr ++ ",\n"
+  ++ "\t\tdecodeOutputJson: " ++ decFn ++ "\n"
+  ++ "\t})"
+
+clientInterfaceMember : ClientRoute lg -> String
+clientInterfaceMember cr =
+  let k = objPropKey (propKey cr.clientName)
+      reqTy = tsNameText (routeRequestTypeName cr)
+      outTy = tsNameText (routeOutputTypeName cr)
+      errTy = tsNameText (routeErrorTypeName cr)
+      stTxt = show (statusCode (routeStatus cr.route))
+      doc = case cr.route.at of
+        Declared _ segs _ _ _ _ =>
+          if hasPathMember (neToList segs)
+            then "\t/** Path members equal to `.` or `..`, empty leading members before another segment, or lone UTF-16 surrogates have no safe URL and are refused client-side as `InputRefused`. */\n"
+            else "" in
+  doc ++ "\treadonly " ++ k ++ ": (input: " ++ reqTy ++ ", headers: RequestHeaders) => Promise<ClientResult<" ++ outTy ++ ", " ++ errTy ++ ", " ++ stTxt ++ ">>;"
+
+clientMethodMember : ClientRoute lg -> String
+clientMethodMember cr =
+  let k = objPropKey (propKey cr.clientName)
+      nm = cr.clientName
+      reqTy = tsNameText (routeRequestTypeName cr)
+      outTy = tsNameText (routeOutputTypeName cr)
+      errTy = tsNameText (routeErrorTypeName cr)
+      stTxt = show (statusCode (routeStatus cr.route))
+      codecRef = readProp "routeCodecs" (propKey nm)
+      expRef = case routeExpectedArms (program cr.route) of
+        [] => "wire.noExpected"
+        (_ :: _) => tsNameText (tsIdent ("expected$" ++ nm)) in
+  "\t\t" ++ k ++ ": (input: " ++ reqTy ++ ", headers: RequestHeaders): Promise<ClientResult<" ++ outTy ++ ", " ++ errTy ++ ", " ++ stTxt ++ ">> => sendRoute(transport, " ++ codecRef ++ ", input, headers, " ++ expRef ++ ")"
+
+domainAliasDecl : (DomainRef, Wire) -> String
+domainAliasDecl (d, base) =
+  "export type " ++ tsNameText (clientDomainName d) ++ " = " ++ printType (clientWireType OutputWire base) ++ ";"
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Emitting one login's browser-safe client module

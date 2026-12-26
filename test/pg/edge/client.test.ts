@@ -168,6 +168,14 @@ const hostRunner = (checkoutRoot: string, arm: PayloadArm) =>
 			`  const duplicate = await client.createItem({ id: "other-" + arm, seq, status: "draft", payload: { tag: "blank" }, digest, tag: "dup" }, Client.noHeaders)`,
 			`  const tagged = await client.addTag({ id, label: "beta" }, Client.noHeaders)`,
 			`  const fetched = await client.getItem({ id }, Client.noHeaders)`,
+			`  const page1 = await client.pageTags({ input: { id }, size: 1, from: { tag: "First" } }, Client.noHeaders)`,
+			`  const page2 = page1.tag === "Ok" && page1.data.after.tag === "More" ? await client.pageTags({ input: { id }, size: 1, from: { tag: "After", cursor: page1.data.after.cursor } }, Client.noHeaders) : page1`,
+			`  const encodePageBody = Client.routeCodecs.pageTags.encodeBody({ input: { id }, size: 1, from: { tag: "First" } })`,
+			`  const encodePageFromBody = Client.routeCodecs.pageTagsFrom.encodeBody({ input: { id, minSeq: Client.queryDefaultUse, tagGuard: Client.ifMatchStamp("alpha"), maxLabel: "zeta" }, size: 5, from: { tag: "First" } })`,
+			`  const pageDefaultQuery = await client.pageTagsFrom({ input: { id, minSeq: Client.queryDefaultUse, tagGuard: Client.ifMatchStamp("alpha"), maxLabel: "zeta" }, size: 5, from: { tag: "First" } }, Client.noHeaders)`,
+			`  const pageExplicitQuery = await client.pageTagsFrom({ input: { id, minSeq: Client.queryValue(seq), tagGuard: Client.ifMatchStamp("beta"), maxLabel: "zeta" }, size: 5, from: { tag: "First" } }, Client.noHeaders)`,
+			`  const pageFilteredOutQuery = await client.pageTagsFrom({ input: { id, minSeq: Client.queryValue(seq + 1n), tagGuard: Client.ifMatchStamp("alpha"), maxLabel: "zeta" }, size: 5, from: { tag: "First" } }, Client.noHeaders)`,
+			`  const pageIfMatch428 = await client.pageTagsFrom({ input: { id, minSeq: Client.queryDefaultUse, tagGuard: Client.ifMatchAbsent, maxLabel: "zeta" }, size: 5, from: { tag: "First" } }, Client.noHeaders)`,
 			`  const listed = await client.listItems({}, Client.noHeaders)`,
 			`  const badInput = await client.addTag({ id, label: "cafe\\u0301" }, Client.noHeaders)`,
 			`  const expectedClient = Client.createClient({`,
@@ -183,6 +191,14 @@ const hostRunner = (checkoutRoot: string, arm: PayloadArm) =>
 			`    routes: Client.routes,`,
 			`    builtPath,`,
 			`    encodeTagBody,`,
+			`    encodePageBody,`,
+			`    page1,`,
+			`    page2,`,
+			`    encodePageFromBody,`,
+			`    pageDefaultQuery,`,
+			`    pageExplicitQuery,`,
+			`    pageFilteredOutQuery,`,
+			`    pageIfMatch428,`,
 			`    unauth,`,
 			`    forbidden,`,
 			`    created,`,
@@ -281,7 +297,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, arm:
 			)
 
 			assert.equal(
-				at(answer, "builtPath"),
+				at(answer, "builtPath", "path"),
 				`/items/${encodeURIComponent(`item/with space ${arm}`)}`,
 				"buildPath percent-encodes path parameter"
 			)
@@ -289,6 +305,73 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, arm:
 				at(answer, "encodeTagBody", "text"),
 				'{"label":"beta"}',
 				"POST with path param omits path-bound member from JSON body"
+			)
+			assert.equal(
+				at(answer, "encodePageBody", "text"),
+				'{"input":{},"size":1,"from":{"tag":"First"}}',
+				"POST page with path param omits path-bound member from body.input"
+			)
+			assert.equal(
+				at(answer, "page1", "tag"),
+				"Ok",
+				`200 POST page route with path param (page 1): ${writeJson(at(answer, "page1"))}`
+			)
+			assert.equal(
+				at(answer, "page2", "tag"),
+				"Ok",
+				`200 POST page route with path param (page 2): ${writeJson(at(answer, "page2"))}`
+			)
+			assert.equal(
+				Str.includes('"label":"alpha"')(writeJson(at(answer, "page1", "data", "rows"))) &&
+					Str.includes('"label":"beta"')(writeJson(at(answer, "page2", "data", "rows"))),
+				true,
+				`POST page with path param returns both pages in order: p1=${writeJson(at(answer, "page1"))} p2=${writeJson(at(answer, "page2"))}`
+			)
+			assert.deepEqual(
+				[at(answer, "encodePageFromBody", "tag"), at(answer, "encodePageFromBody", "text")],
+				["Body", '{"input":{"maxLabel":"zeta"},"size":5,"from":{"tag":"First"}}'],
+				`POST page encodeBody omits path, defaulted query, and If-Match members while keeping unbound body members: ${writeJson(at(answer, "encodePageFromBody"))}`
+			)
+			assert.equal(
+				at(answer, "pageDefaultQuery", "tag"),
+				"Ok",
+				`POST page with defaulted query + If-Match answers 200: ${writeJson(at(answer, "pageDefaultQuery"))}`
+			)
+			assert.equal(
+				Str.includes('"label":"alpha"')(
+					writeJson(at(answer, "pageDefaultQuery", "data", "rows"))
+				) &&
+					Str.includes('"label":"beta"')(writeJson(at(answer, "pageDefaultQuery", "data", "rows"))),
+				true,
+				`POST page defaulted minSeq=0 returns both tags: ${writeJson(at(answer, "pageDefaultQuery"))}`
+			)
+			assert.equal(
+				at(answer, "pageExplicitQuery", "tag"),
+				"Ok",
+				`POST page with explicit bigint query + If-Match answers 200: ${writeJson(at(answer, "pageExplicitQuery"))}`
+			)
+			assert.equal(
+				!Str.includes('"label":"alpha"')(
+					writeJson(at(answer, "pageExplicitQuery", "data", "rows"))
+				) &&
+					Str.includes('"label":"beta"')(
+						writeJson(at(answer, "pageExplicitQuery", "data", "rows"))
+					),
+				true,
+				`POST page explicit If-Match "beta" filters to beta only: ${writeJson(at(answer, "pageExplicitQuery"))}`
+			)
+			assert.deepEqual(
+				[
+					at(answer, "pageFilteredOutQuery", "tag"),
+					writeJson(at(answer, "pageFilteredOutQuery", "data", "rows"))
+				],
+				["Ok", "[]"],
+				`POST page explicit minSeq=seq+1 filters out all rows: ${writeJson(at(answer, "pageFilteredOutQuery"))}`
+			)
+			assert.deepEqual(
+				[at(answer, "pageIfMatch428", "tag"), at(answer, "pageIfMatch428", "error", "tag")],
+				["Refused", "PreconditionRequired"],
+				`POST page with absent If-Match answers 428: ${writeJson(at(answer, "pageIfMatch428"))}`
 			)
 
 			assert.deepEqual(

@@ -16,6 +16,7 @@ import * as g from "@bjornpagen/grizzle/schema"
 const SpaceId = g.refinement("SpaceId", g.str.bytes(64))
 const DocId = g.refinement("DocId", g.str.bytes(64))
 const RevId = g.refinement("RevId", g.str.bytes(64))
+const Response = g.refinement("Response", g.str.bytes(400))
 const StampText = g.refinement("StampText", g.str.bytes(64))
 const DocStatus = g.refinement("DocStatus", g.str.bytes(32))
 
@@ -55,11 +56,9 @@ const Tag = g.mutable(
 	(t) => [t.spaceId, t.docId, t.label]
 )
 
-const Revision = g.relation(
-	"Revision",
-	{ revId: RevId, docId: DocId, content: g.str.bytes(400) },
-	(r) => [r.revId]
-)
+const Revision = g.relation("Revision", { revId: RevId, docId: DocId, content: Response }, (r) => [
+	r.revId
+])
 
 const staleStamp = g.denialConstraint("staleStamp", g.disclosed, (r) => {
 	const { s, t } = r.vars({ s: SpaceStamp, t: StampTarget })
@@ -322,11 +321,22 @@ export const getRevision = g
 			.project({ revId: p.revId, docId: rev.docId, content: rev.content })
 	})
 
+/** 9. Leading-member-segment route (`/:revId/rest`) for protocol-relative `//rest` refusal coverage (Item 40). */
+export const getRevisionBySlug = g
+	.query("getRevisionBySlug", ClientRoutes)
+	.params({ revId: RevId })
+	.rule((r, p) => {
+		const { rev } = r.vars({ rev: Revision })
+		return r
+			.atom(Revision, { revId: p.revId, docId: rev.docId, content: rev.content })
+			.project({ revId: p.revId, docId: rev.docId, content: rev.content })
+	})
+
 export const editor = g.principal(
 	"editor",
 	ClientRoutes,
 	[Session],
-	[spaceOverview, searchDocs, spaceScreen, getRevision],
+	[spaceOverview, searchDocs, spaceScreen, getRevision, getRevisionBySlug],
 	[createDoc, bumpStamp, patchDoc, deleteDoc],
 	[],
 	[],
@@ -361,5 +371,6 @@ export const api = g.http("api", ClientRoutes, app, editor, [
 		.ifMatch((p) => p.expectedStamp),
 	g.route(g.PATCH, patchDoc, (p) => ["api", "spaces", p.spaceId, "docs", p.docId]).status(202),
 	g.route(g.DELETE, deleteDoc, (p) => ["api", "spaces", p.spaceId, "docs", p.docId]).status(204),
-	g.route(g.GET, getRevision, (p) => ["api", "revisions", p.revId]).cache(g.cacheImmutable)
+	g.route(g.GET, getRevision, (p) => ["api", "revisions", p.revId]).cache(g.cacheImmutable),
+	g.route(g.GET, getRevisionBySlug, (p) => [p.revId, "rest"])
 ])
