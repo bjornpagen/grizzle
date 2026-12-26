@@ -342,6 +342,62 @@ export class Undrafted extends Data.TaggedError("Undrafted")<{
 	readonly installations: Arr.NonEmptyReadonlyArray<UndraftedInstallation>
 }> {}
 
+/** Why the target database is not ready to serve one installation of this build. */
+export type ReadyShortfall =
+	| {
+			readonly kind: "notInstalled"
+			readonly buildContract: string
+			readonly pendingFolders: ReadonlyArray<string>
+	  }
+	| {
+			readonly kind: "notReadyState"
+			readonly buildContract: string
+			readonly state: string
+	  }
+	| {
+			readonly kind: "contractNotAccepted"
+			readonly buildContract: string
+			readonly acceptedContracts: ReadonlyArray<string>
+			readonly pendingFolders: ReadonlyArray<string>
+	  }
+	| {
+			readonly kind: "memberMissing"
+			readonly buildContract: string
+			readonly login: string
+			readonly expectedMember: string
+	  }
+	| {
+			readonly kind: "memberMismatch"
+			readonly buildContract: string
+			readonly login: string
+			readonly expectedMember: string
+			readonly actualMember: string
+	  }
+
+/** One installation that `grizzle ready` found unready in the target database. */
+export interface UnreadyInstallation {
+	readonly root: string
+	readonly shortfall: ReadyShortfall
+}
+
+/**
+ * ready: one or more installations in the target database do not accept this build's compiled contract (not installed,
+ * migrating, or contract/member absent from accepted contracts) (GZ0938).
+ */
+export class NotReady extends Data.TaggedError("NotReady")<{
+	readonly configFile: string
+	readonly installations: Arr.NonEmptyReadonlyArray<UnreadyInstallation>
+}> {}
+
+/**
+ * ready: an installation's generated schema module (`<m>.schema.g.js`) is missing, does not load, or lacks a login
+ * role export's contract digest; run `grizzle generate` (GZ0939).
+ */
+export class BindingUnloaded extends Data.TaggedError("BindingUnloaded")<{
+	readonly at: string
+	readonly detail: string
+}> {}
+
 /** The database refused a statement, or the connection failed (GZ0922). */
 export class DatabaseFault extends Data.TaggedError("DatabaseFault")<{ readonly detail: string }> {}
 
@@ -383,8 +439,10 @@ export type CliReason =
 	| AdvicePreloadMissing
 	| LockTableShort
 	| CrossSourceUnfit
-	| Undrafted
 	| RolesHeld
+	| Undrafted
+	| NotReady
+	| BindingUnloaded
 	| DatabaseFault
 
 /** What a reason prints, one line each, and the exit status it ends the process with. */
@@ -438,6 +496,30 @@ const undraftedLine = (configFile: string, u: UndraftedInstallation): string => 
 	}
 }
 
+const notReadyLine = (configFile: string, u: UnreadyInstallation): string => {
+	const s = u.shortfall
+	switch (s.kind) {
+		case "notInstalled":
+			return Arr.isReadonlyArrayNonEmpty(s.pendingFolders)
+				? `${u.root} GZ0938 database is not ready for contract ${s.buildContract}: installation is not installed in this database (pending folders: ${Arr.join(s.pendingFolders, ", ")}; run grizzle migrate ${configFile} --lock-wait <seconds>)`
+				: `${u.root} GZ0938 database is not ready for contract ${s.buildContract}: installation is not installed in this database (no committed folders on disk; run grizzle migrate new ${configFile} <name> then grizzle migrate ${configFile} --lock-wait <seconds>)`
+		case "notReadyState":
+			return `${u.root} GZ0938 database is not ready for contract ${s.buildContract}: installation state is ${s.state}, not ready (a migration is in progress or fenced)`
+		case "contractNotAccepted": {
+			const accepted = Arr.isReadonlyArrayNonEmpty(s.acceptedContracts)
+				? Arr.join(s.acceptedContracts, ", ")
+				: "none"
+			return Arr.isReadonlyArrayNonEmpty(s.pendingFolders)
+				? `${u.root} GZ0938 database is not ready for contract ${s.buildContract}: accepted contracts are ${accepted} (pending folders: ${Arr.join(s.pendingFolders, ", ")}; run grizzle migrate ${configFile} --lock-wait <seconds>)`
+				: `${u.root} GZ0938 database is not ready for contract ${s.buildContract}: accepted contracts are ${accepted} (no pending folders on disk; this build's contract has either been retired or not yet drafted)`
+		}
+		case "memberMissing":
+			return `${u.root} GZ0938 database is not ready for contract ${s.buildContract}: accepted contract lacks login role ${s.login} (expected member ${s.expectedMember})`
+		case "memberMismatch":
+			return `${u.root} GZ0938 database is not ready for contract ${s.buildContract}: login role ${s.login} member is ${s.actualMember}, expected ${s.expectedMember}`
+	}
+}
+
 /**
  * A reason's diagnostic lines and exit status: the command line's codes. GZ0901 the configuration file is missing or
  * does not load (2); GZ0902 its default export is malformed, named by setting (2); GZ0903 malformed arguments (2);
@@ -469,7 +551,9 @@ const undraftedLine = (configFile: string, u: UndraftedInstallation): string => 
  * encoder refused a --step module's input, nothing drafted (1); GZ0934 migrate new / migrate: an online folder
  * cannot resume once interrupted (1); GZ0935 migrate: a role the installation's folders create stands in the cluster
  * and something holds it, naming each; no role dropped (1); GZ0937 check: an installation has no committed migration
- * folder covering the current schema and compiled objects (1).
+ * folder covering the current schema and compiled objects (1); GZ0938 ready: the target database does not accept this
+ * build's compiled contract for an installation (1); GZ0939 ready: a generated schema module is missing, does not
+ * load, or lacks a login role export's contract digest (1).
  */
 export const diagnosticOf = (reason: CliReason): Diagnostic => {
 	switch (reason._tag) {
@@ -688,6 +772,13 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 				lines: Arr.map(reason.installations, (u) => undraftedLine(reason.configFile, u)),
 				status: 1
 			}
+		case "NotReady":
+			return {
+				lines: Arr.map(reason.installations, (u) => notReadyLine(reason.configFile, u)),
+				status: 1
+			}
+		case "BindingUnloaded":
+			return { lines: [`${reason.at} GZ0939 ${reason.detail}`], status: 1 }
 		case "DatabaseFault":
 			return { lines: [`grizzle GZ0922 ${reason.detail}`], status: 70 }
 	}

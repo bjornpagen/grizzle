@@ -38,6 +38,7 @@ export type Command =
 	  }
 	| { readonly kind: "plan"; readonly config: string; readonly declared: Declared }
 	| { readonly kind: "migrate"; readonly config: string; readonly lockWait: LockWait }
+	| { readonly kind: "ready"; readonly config: string }
 	| {
 			readonly kind: "migrateCross"
 			readonly config: string
@@ -107,11 +108,16 @@ export const usage = `Usage:
       apply each installation's committed folders, in order, to the database PostgreSQL's environment
       names (PGHOST, PGDATABASE, ...): each folder in one transaction under the installation's history
       lock, waited for at most <seconds> (a positive whole number); an applied folder is a no-op.
+  grizzle ready <config>
+      read-only deploy pre-flight against the database PostgreSQL's environment names (PGHOST, PGDATABASE, ...):
+      prove every installation is installed, in state ready, and accepts this build's compiled contract
+      (read from its generated schema modules), taking no write locks and creating no leases; exit 1 if any
+      installation is not ready (GZ0938).
 
 <config> is the configuration file, grizzle.config.ts by convention, absolute or relative to the directory
 grizzle runs in; its directory is the project root every path is read from.
 
-Exit status: 0 done, 1 refused (a schema's or the engine's refusal, a stale generated file, an undrafted installation, a breaking plan),
+Exit status: 0 done, 1 refused (a schema's or the engine's refusal, a stale generated file, an undrafted installation, a breaking plan, an unready database),
 2 malformed arguments or configuration, 70 an engine or internal fault.`
 
 const malformed = (detail: string): Malformed => ({ kind: "malformed", detail })
@@ -343,6 +349,7 @@ const namedOf = (name: string, after: ReadonlyArray<string>): Named => {
 		case "generate":
 		case "check":
 		case "plan":
+		case "ready":
 			return { kind: "named", sub: name, words: name, args: after }
 		case "migrate": {
 			const [next, ...rest] = after
@@ -378,6 +385,7 @@ export const parseCommand = (argv: ReadonlyArray<string>): Parsed => {
 	switch (sub) {
 		case "generate":
 		case "check":
+		case "ready":
 			return Arr.isArrayNonEmpty(rest)
 				? malformed(
 						`grizzle ${words} takes no argument after its configuration: ${Arr.join(rest, " ")}`

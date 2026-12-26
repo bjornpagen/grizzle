@@ -10,7 +10,9 @@ values. The Idris compiler checks their descriptions and produces SQL and typed 
    Applications import the generated `<m>.schema.g.js` beside each schema. The runtime uses node-postgres.
 3. Run `grizzle check grizzle.config.ts` to verify generated files and that every installation's committed
    migration folder covers the current schema and compiled objects. Use `grizzle migrate grizzle.config.ts
-   --lock-wait <seconds>` to apply the committed folders to the selected database in order.
+   --lock-wait <seconds>` to apply the committed folders to the selected database in order, and run
+   `grizzle ready grizzle.config.ts` before deploying a build to prove the target database already accepts its
+   compiled contract.
 
 Each installation advances independently. A generation serves its own contract and may retain its immediate
 predecessor. A migration refuses a change that would strand a leased login. The command commits one folder at

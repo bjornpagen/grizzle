@@ -356,6 +356,7 @@
 		"test",
 		"packages/cli/src/admin-module.d.ts",
 		"packages/cli/src/config-module.d.ts",
+		"packages/cli/src/generated-module.d.ts",
 		"packages/cli/src/schemas-module.d.ts",
 		"packages/cli/src/step-module.d.ts",
 		"scripts/gen",

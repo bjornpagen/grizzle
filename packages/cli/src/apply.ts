@@ -220,7 +220,10 @@ export const isAdmin = (v: unknown): v is Admin =>
  * The installation's generated admin module, `admin/<root>.ts`, imported by the one fixed specifier `grizzle:admin`
  * (a resolve hook registered for this import alone, as the configuration's): its export `admin`, an Admin of `root`.
  */
-const adminOf = (project: Project, root: string): Effect.Effect<Admin, CliError, Path.Path> =>
+export const adminOf = (
+	project: Project,
+	root: string
+): Effect.Effect<Admin, CliError, Path.Path> =>
 	Effect.gen(function* () {
 		const path = yield* Path.Path
 		const at = `admin/${root}.ts`
@@ -265,24 +268,29 @@ const adminOf = (project: Project, root: string): Effect.Effect<Admin, CliError,
 	})
 
 /** A database failure, as the command line's fault: what was being done, and the server's SQLSTATE and message. */
-const faultOf = (what: string, failure: Failure): CliError =>
+export const faultOf = (what: string, failure: Failure): CliError =>
 	cliError(
 		new DatabaseFault({
 			detail: `${what}: ${failure.tag === "Lost" ? failure.message : `${sqlStateText(failure.code)} ${failure.message}`}`
 		})
 	)
 
-const settled = (run: () => Promise<StatementOutcome>): Effect.Effect<Answer, Failure> =>
+export const settled = (run: () => Promise<StatementOutcome>): Effect.Effect<Answer, Failure> =>
 	Effect.flatMap(Effect.promise(run), (outcome) =>
 		outcome.tag === "Answered" ? Effect.succeed(outcome.answer) : Effect.fail(outcome.failure)
 	)
 
 /** A statement of no parameters (a folder's file, a transaction's control, a history read), its rows' text cells. */
-const utility = (db: Connection, what: string, text: string) =>
+export const utility = (db: Connection, what: string, text: string) =>
 	settled(() => db.utility(text)).pipe(Effect.mapError((failure) => faultOf(what, failure)))
 
 /** A statement with parameters, as the unnamed statement. */
-const statement = (db: Connection, what: string, text: string, values: ReadonlyArray<string>) =>
+export const statement = (
+	db: Connection,
+	what: string,
+	text: string,
+	values: ReadonlyArray<string>
+) =>
 	settled(() => db.statement("", text, values)).pipe(
 		Effect.mapError((failure) => faultOf(what, failure))
 	)
@@ -576,7 +584,7 @@ const memberAt = (v: unknown, key: string): unknown =>
 const HEX = "0123456789abcdef"
 
 /** A SHA-256 digest's text: 64 lower-case hex digits. */
-const isHex32 = (v: unknown): v is string =>
+export const isHex32 = (v: unknown): v is string =>
 	typeof v === "string" &&
 	v.length === 64 &&
 	Arr.every(Str.split("")(v), (c) => Str.includes(c)(HEX))
@@ -695,7 +703,8 @@ type Decision = "pending" | "applied"
 const bytea = (hex: string): string => `\\x${hex}`
 
 /** A bytea cell's text (`\x` and its hex) as the digest's lower-case hex. */
-const hexOf = (cell: string): string => (Str.startsWith("\\x")(cell) ? Str.slice(2)(cell) : cell)
+export const hexOf = (cell: string): string =>
+	Str.startsWith("\\x")(cell) ? Str.slice(2)(cell) : cell
 
 /**
  * Under the history lock each accepted contract must hold exactly its snapshot's login-to-member map.

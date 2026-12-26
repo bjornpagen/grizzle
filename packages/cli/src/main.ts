@@ -21,6 +21,7 @@ import {
 import { check, generate } from "#cli/generate.ts"
 import { migrateNew, plan } from "#cli/migrate.ts"
 import { loadProject, type Project } from "#cli/project.ts"
+import { ready } from "#cli/ready.ts"
 
 /** The exit statuses a run ends with. */
 export type Status = 0 | 1 | 2 | 70
@@ -111,6 +112,9 @@ export const runCliWith = <R>(
 				break
 			case "migrate":
 				yield* migrate(project, command.lockWait)
+				break
+			case "ready":
+				yield* ready(project)
 		}
 		return done
 	}).pipe(

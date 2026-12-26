@@ -51,7 +51,13 @@
 		"compiler/test/lower/detail-keys.ts"
 	],
 	// The fixed specifiers the command line's resolve hooks map to the project's configuration and schema modules.
-	"ignoreDependencies": ["grizzle:admin", "grizzle:config", "grizzle:schemas", "grizzle:step"],
+	"ignoreDependencies": [
+		"grizzle:admin",
+		"grizzle:config",
+		"grizzle:generated",
+		"grizzle:schemas",
+		"grizzle:step"
+	],
 	"ignoreExports": [
 		// The CLI runner and oracle import this entry from the checkout in a generated child script.
 		{ "file": "packages/cli/src/project.ts", "exports": ["describedProject"] },

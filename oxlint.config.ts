@@ -377,6 +377,7 @@ export default defineConfig(
 					{ file: "packages/cli/src/project.ts", specifier: "grizzle:config" },
 					{ file: "packages/cli/src/describe.ts", specifier: "grizzle:schemas" },
 					{ file: "packages/cli/src/apply.ts", specifier: "grizzle:admin" },
+					{ file: "packages/cli/src/ready.ts", specifier: "grizzle:generated" },
 					{ file: "packages/cli/src/step.ts", specifier: "grizzle:step" },
 					{ file: "packages/cli/src/engine.ts", specifier: "@bjornpagen/grizzle-engine" }
 				]
