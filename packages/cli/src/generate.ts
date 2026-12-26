@@ -19,7 +19,8 @@ import {
 	jsonString,
 	type NonEmpty,
 	readCanonical,
-	requestLine
+	requestLine,
+	type RetireDeclaration
 } from "@bjornpagen/grizzle-text/protocol"
 import {
 	Array as Arr,
@@ -400,11 +401,30 @@ const drift = (
 		)
 	})
 
+/** The committed generation ordinal of an installation's latest folder, when readable from its head snapshot. */
+const latestOrdinalOf = (installation: Installation): Option.Option<number> =>
+	Arr.last(installation.folders).pipe(
+		Option.flatMap((head) => {
+			if (!isRecord(head.value)) {
+				return Option.none()
+			}
+			const generation = head.value["generation"]
+			if (!isRecord(generation)) {
+				return Option.none()
+			}
+			const ordinal = generation["ordinal"]
+			return typeof ordinal === "number" ? Option.some(ordinal) : Option.none()
+		})
+	)
+
 /**
  * Verifies every installation's committed migration history covers the current schema and compiled objects: runs the
  * engine's `migrateNew` check without writing any files, refusing with `Undrafted` (GZ0937) when any installation has
  * no folder yet or would draft a new folder, or with the engine's migration refusal when drafting requires explicit
  * authorization (`--drop`, `--fill`, `--reshape`, `retirements`) or the committed bundle is broken (`GZ1013`).
+ * When the check with no retirement returns `GZ1016` (`RetireUndeclared`) and `project.retirements` already declares
+ * a retirement matching a committed head ordinal, retries under those matching retirements so an undrafted breaking
+ * advance reports `GZ0937` (`Undrafted`) while an already-drafted retirement still checks clean without `GZ1017`/`GZ1018`.
  */
 const verifyDrafted = (
 	project: Project,
@@ -422,19 +442,43 @@ const verifyDrafted = (
 				new Undrafted({ configFile: project.configFile, installations: missing })
 			)
 		}
-		const answer = yield* exchange(
-			engine,
-			requestLine({
-				kind: "migrateNew",
-				installations: Arr.map(Arr.zip(installations, installed), ([i, inst]) => ({
-					installed: inst,
-					folder: `${i.folders.length + 1}_check`,
-					retirePredecessor: { kind: "none" },
-					steps: []
-				})),
-				authorization: { contract: false, renames: [], drops: [], fills: [], reshapes: [] }
-			})
+		const ask = (inputs: NonEmpty<Installed>, retireFor: (i: Installation) => RetireDeclaration) =>
+			exchange(
+				engine,
+				requestLine({
+					kind: "migrateNew",
+					installations: Arr.map(Arr.zip(installations, inputs), ([i, inst]) => ({
+						installed: inst,
+						folder: `${i.folders.length + 1}_check`,
+						retirePredecessor: retireFor(i),
+						steps: []
+					})),
+					authorization: { contract: false, renames: [], drops: [], fills: [], reshapes: [] }
+				})
+			)
+		const initial = yield* ask(installed, () => ({ kind: "none" }))
+		const matchingRetirements = Arr.filter(project.retirements, (r) =>
+			Arr.some(
+				installations,
+				(i) => i.root === r.root && Option.exists(latestOrdinalOf(i), (ord) => ord === r.ordinal)
+			)
 		)
+		const answer =
+			initial.kind === "refused" &&
+			matchingRetirements.length > 0 &&
+			Arr.some(initial.refusals, (r) => r.code === "GZ1016")
+				? yield* installedOf({ ...project, retirements: matchingRetirements }, installations).pipe(
+						Effect.flatMap((withRetirements) =>
+							ask(withRetirements, (i): RetireDeclaration => {
+								const declared = Arr.findFirst(matchingRetirements, (r) => r.root === i.root)
+								return Option.match(declared, {
+									onNone: () => ({ kind: "none" }),
+									onSome: (r) => ({ kind: "predecessor", ordinal: r.ordinal })
+								})
+							})
+						)
+					)
+				: initial
 		switch (answer.kind) {
 			case "ice":
 				return yield* internal(`internal compiler error: ${answer.message}`)

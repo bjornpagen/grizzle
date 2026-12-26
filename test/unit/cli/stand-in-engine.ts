@@ -84,6 +84,50 @@ const draftAnswer = (kind: "migrateNew" | "plan", request: unknown, mode: string
 		})
 		return `{"kind":"plans","plans":[${Arr.join(plans, ",")}]}`
 	}
+	if (mode === "breaking-retire") {
+		const refusals: Array<string> = []
+		for (const i of installations) {
+			const description = field(field(i, "input"), "description")
+			const root = text(field(description, "root"))
+			const at = `{"kind":"node","node":0,"root":${jsonString(root)}}`
+			const previous = field(field(i, "history"), "snapshot")
+			const held = field(field(previous, "generation"), "ordinal")
+			const advice = text(field(i, "planAdvice"))
+			const same = textOf(field(previous, "description")) === textOf(description)
+			const ret = field(i, "retirePredecessor")
+			const retKind = text(field(ret, "kind"))
+			const retOrd = field(ret, "ordinal")
+			if (typeof held !== "number") {
+				if (retKind === "predecessor") {
+					refusals.push(
+						`{"at":${at},"code":"GZ1018","message":"retirement declared with no committed generation"}`
+					)
+				}
+				continue
+			}
+			if (same && field(previous, "adviceMode") === advice) {
+				if (retKind === "predecessor") {
+					const code = retOrd !== held ? "GZ1017" : "GZ1018"
+					refusals.push(
+						`{"at":${at},"code":${jsonString(code)},"message":"declared retirement not usable on unchanged schema"}`
+					)
+				}
+				continue
+			}
+			if (retKind !== "predecessor") {
+				refusals.push(
+					`{"at":${at},"code":"GZ1016","message":"declare a retirement of generation ${String(held)}"}`
+				)
+			} else if (retOrd !== held) {
+				refusals.push(
+					`{"at":${at},"code":"GZ1017","message":"declared retirement ordinal ${String(retOrd)} differs from committed ${String(held)}"}`
+				)
+			}
+		}
+		if (refusals.length > 0) {
+			return `{"kind":"refused","refusals":[${Arr.join(refusals, ",")}]}`
+		}
+	}
 	const migrations = Arr.map(installations, (i) => {
 		const description = field(field(i, "input"), "description")
 		const root = text(field(description, "root"))

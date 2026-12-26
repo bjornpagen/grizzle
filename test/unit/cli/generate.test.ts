@@ -214,7 +214,8 @@ export const checkRefusesUndraftedInstallations = property.exhaust(finite(undraf
 	situations: [
 		"no folder yet",
 		"schema changed without draft",
-		"planAdvice changed without draft"
+		"planAdvice changed without draft",
+		"declared retirement undrafted"
 	] satisfies ReadonlyArray<Reached<UndraftedSituation>>,
 	check: (_, c) => (u) => checkRefusesUndrafted(u, c),
 	oracle: {

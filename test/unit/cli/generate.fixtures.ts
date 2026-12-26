@@ -509,13 +509,15 @@ export type UndraftedSituation =
 	| "no folder yet"
 	| "schema changed without draft"
 	| "planAdvice changed without draft"
+	| "declared retirement undrafted"
 
 export const undraftedCases: Gen<UndraftedSituation> = (s) =>
 	s.draw(
 		element([
 			"no folder yet",
 			"schema changed without draft",
-			"planAdvice changed without draft"
+			"planAdvice changed without draft",
+			"declared retirement undrafted"
 		] as const)
 	)
 
@@ -549,6 +551,50 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 			yield* migrateNew(project, engine("generate"), "init", emptyDeclared(), [])
 			yield* generate(project, engine("generate"))
 			yield* check(project, engine("generate"))
+			if (u === "declared retirement undrafted") {
+				const altDir = joinPath(project.root, "edited")
+				yield* fs.makeDirectory(altDir)
+				yield* fs.copyFile(
+					joinPath(project.root, "grizzle.config.ts"),
+					joinPath(altDir, "grizzle.config.ts")
+				)
+				const before = yield* fs.readFileString(joinPath(project.root, "app.schema.ts"))
+				yield* fs.writeFileString(
+					joinPath(altDir, "app.schema.ts"),
+					Str.replace("g.str.bytes(200)", "g.str.bytes(250)")(before)
+				)
+				yield* fs.copy(joinPath(project.root, "migrations"), joinPath(altDir, "migrations"))
+				const undeclared = yield* loadProject(joinPath(altDir, "grizzle.config.ts"))
+				yield* generate(undeclared, engine("breaking-retire"))
+				const { reason: noRetReason } = yield* Effect.flip(
+					check(undeclared, engine("breaking-retire"))
+				)
+				assert.equal(
+					noRetReason._tag,
+					"Refused",
+					"undeclared breaking advance still refuses GZ1016"
+				)
+				assert.ok(
+					Arr.some(diagnosticOf(noRetReason).lines, Str.includes("GZ1016")),
+					"undeclared breaking advance reports GZ1016"
+				)
+				const withRetirement = {
+					...undeclared,
+					retirements: [{ root: "Shop", ordinal: 0 }]
+				}
+				const { reason: retReason } = yield* Effect.flip(
+					check(withRetirement, engine("breaking-retire"))
+				)
+				assert.equal(
+					retReason._tag,
+					"Undrafted",
+					`declared retirement whose folder is undrafted answers GZ0937 Undrafted, not GZ1016: ${Arr.join(diagnosticOf(retReason).lines, "; ")}`
+				)
+				yield* migrateNew(withRetirement, engine("breaking-retire"), "retire", emptyDeclared(), [])
+				yield* generate(withRetirement, engine("breaking-retire"))
+				yield* check(withRetirement, engine("breaking-retire"))
+				return
+			}
 			let nextProject = project
 			if (u === "planAdvice changed without draft") {
 				nextProject = { ...project, planAdvice: "on" as const }
