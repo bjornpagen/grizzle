@@ -723,10 +723,68 @@ checksWith pg cat rp =
                     _ => [("roster migration v3->v4 drafts", False)]
                 _ => [("roster migration v2->v3 drafts", False)]
             _ => [("roster migration v1->v2 drafts", False)]
-        _ => [("roster migration fresh v1 drafts", False)] in
+        _ => [("roster migration fresh v1 drafts", False)]
+      -- 6d. Item 14: Pipeline.keptOf appends kept committed crossing objects (`ps__*` and its publisher grants) into
+      --     `goal.objects` alongside `readByOthers`; dropping the table or a published column must still report
+      --     `KeptByConsumer` (the coordinated-migration route), never `StatedByNext`.
+      storedPubReach : List (GrantObj PublisherRole)
+      storedPubReach = [GrantUsage extraSchema pubR, GrantSelect storedTbl idCol pubR, GrantSelect storedTbl valCol pubR]
+      storedPubView : QualIdent
+      storedPubView = pubSrcView "stored-pub-v1"
+      storedPubViewKey : ObjKey
+      storedPubViewKey = typeRelKey storedPubView
+      storedPubViewObj : DbObject Ev
+      storedPubViewObj = DbView (MkViewObj storedPubView SourceBarrierView (PublisherOwns pubR storedPubReach) (selectFrom storedTbl))
+      storedPubV1Objs : List (DbObject Ev)
+      storedPubV1Objs = commonBase ++ [DbSchema pubSchema, DbRole (publisherRoleObj rt)]
+                          ++ map (DbGrant PublisherRole) storedPubReach ++ [storedPubViewObj]
+      storedWithoutVal : DbObject Ev
+      storedWithoutVal = DbTable (mkTable storedIdent storedTbl (MkNonEmpty idIdent []))
+      v2WithoutVal : List (DbObject Ev)
+      v2WithoutVal =
+        [ DbSchema mainSchema
+        , DbSchema extraSchema
+        , DbSchema internalsSchema
+        , DbRole appLoginRoleObj
+        , DbRole workerReadRoleObj
+        , DbRole workerWriterRoleObj
+        , DbMembership (MkMembershipObj workerReadRef appLoginRef)
+        , DbGrant LoginRole (GrantConnect appLoginRef)
+        , DbGrant ReadRole (GrantUsage internalsSchema workerReadRef)
+        , DbGrant WriterRole (GrantUsage mainSchema workerWriterRef)
+        , DbTable (mkTable itemIdent itemTbl (MkNonEmpty idIdent []))
+        , DbRlsEnable itemTbl
+        , storedWithoutVal
+        , DbRlsEnable storedTbl
+        , wV2 ]
+      keptInGoalConsumerChecks : List (String, Bool)
+      keptInGoalConsumerChecks =
+        let tblCheck = case draft pg Fresh (freshTarget cat rp "kg-tbl-v1" pubV1Objs) noAuthorization of
+              Done (Drafted _ _ sk1) =>
+                let keptCrossing = [DbSchema pubSchema, DbRole (publisherRoleObj rt)]
+                                     ++ map (DbGrant PublisherRole) pubReach ++ [pubViewObj]
+                    out = draft pg (Installed sk1)
+                            (consumerTarget cat rp "kg-tbl-v2" [] [] [pubViewKey] (v2Objs ++ keptCrossing))
+                            ({ contract := True } dropDisposable) in
+                ("Item 14 table drop: kept crossing ps__* in goal.objects + readByOthers reports KeptByConsumer, not StatedByNext",
+                  not (null (dropHeldWords KTable KView isKeptByConsumer out))
+                    && null (dropHeldWords KTable KView isStatedByNext out))
+              _ => ("Item 14 table drop fresh v1 drafts", False)
+            colCheck = case draft pg Fresh (freshTarget cat rp "kg-col-v1" storedPubV1Objs) noAuthorization of
+              Done (Drafted _ _ sk2) =>
+                let keptCrossing = [DbSchema pubSchema, DbRole (publisherRoleObj rt)]
+                                     ++ map (DbGrant PublisherRole) storedPubReach ++ [storedPubViewObj]
+                    out = draft pg (Installed sk2)
+                            (consumerTarget cat rp "kg-col-v2" [] [] [storedPubViewKey] (v2WithoutVal ++ keptCrossing))
+                            ({ contract := True } (dropAuth "Extra.Stored.val")) in
+                ("Item 14 column drop: kept crossing GRANT SELECT in goal.objects + readByOthers reports KeptByConsumer, not StatedByNext",
+                  not (null (dropHeldWords KTable KGrant isKeptByConsumer out))
+                    && null (dropHeldWords KTable KGrant isStatedByNext out))
+              _ => ("Item 14 column drop fresh v1 drafts", False) in
+        [tblCheck, colCheck] in
   bugBChecks ++ principalChecks ++ [nMinus2Check] ++ stagingChecks
     ++ [dropTableInWindowCheck, sameKeyChangedPolicyCheck, closedWindowDropsImmediatelyCheck]
-    ++ servedDropChecks ++ consumerDropChecks ++ holdsRowsDropChecks
+    ++ servedDropChecks ++ consumerDropChecks ++ keptInGoalConsumerChecks ++ holdsRowsDropChecks
     ++ rosterMigrationChecks
 
 export

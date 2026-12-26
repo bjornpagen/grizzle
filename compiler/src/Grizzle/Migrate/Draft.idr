@@ -852,11 +852,20 @@ dropHoldersOf prior stated nextGoalStored goal =
   let sources = keptSourcesOf prior nextGoalStored goal
       pool = retainedOf prior (nextGoalStored ++ sources)
       rows = keptClosure pool (rowSeedsOf pool)
+      readBySet = mapFromList (map (\k => (k, ())) (readByOthersOf goal))
+      consumerViewsInGoal = filter (\o => isSourceView o && memberMap o.key readBySet) nextGoalStored
+      ownGoalObjs = filter (\o => not (isSourceView o && memberMap o.key readBySet)) nextGoalStored
+      ownDeps = mapFromList (map (\k => (k, ())) (concatMap (.deps) ownGoalObjs))
+      consumerSupportKeys = mapFromList (map (\k => (k, ()))
+                              (filter (\k => not (memberMap k ownDeps)) (concatMap (.deps) consumerViewsInGoal)))
+      consumerSupportsInGoal = filter (\o => isSourceSupport o && memberMap o.key consumerSupportKeys) nextGoalStored
+      consumerInGoal = foldl (\m, o => insertMap o.key () m) emptyMap (consumerViewsInGoal ++ consumerSupportsInGoal)
+      statedOwn = mapFromList (filter (\(k, _) => not (memberMap k consumerInGoal)) (mapToList stated))
       consumerClosed = keptClosure pool (consumerSeedsOf pool sources goal)
       consumer = foldl (\m, k => insertMap k () m)
-                   (foldl (\m, o => insertMap o.key () m) consumerClosed sources)
+                   (foldl (\m, o => insertMap o.key () m) (unionMapWith (\a, _ => a) consumerClosed consumerInGoal) sources)
                    (readByOthersOf goal) in
-  MkDropHolders stated rows consumer
+  MkDropHolders statedOwn rows consumer
 
 holderIn : DropHolders -> StoredObject -> DropHolder
 holderIn hs o =
