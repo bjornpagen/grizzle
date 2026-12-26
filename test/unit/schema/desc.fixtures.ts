@@ -3,7 +3,14 @@
 import * as g from "@bjornpagen/grizzle-schema"
 import { type CompileInput, descVersion } from "@bjornpagen/grizzle-schema/desc"
 import { descOf, type ModuleExport } from "@bjornpagen/grizzle-schema/desc-of"
-import { type Decoded, decodeInput, descDigest, encodeInput } from "@bjornpagen/grizzle-schema/wire"
+import { descShape } from "@bjornpagen/grizzle-schema/shape"
+import {
+	canonical,
+	type Decoded,
+	decodeInput,
+	descDigest,
+	encodeInput
+} from "@bjornpagen/grizzle-schema/wire"
 import { assert } from "@bjornpagen/testing/assert"
 import type { Gen } from "@bjornpagen/testing/gen"
 import { element } from "@bjornpagen/testing/gen"
@@ -424,5 +431,48 @@ export const malformedTextsAreRefused = (m: Mutation, c: Case<Mutation>) =>
 		assert.equal(decoded.kind, "refused", `${m} is refused`)
 		if (decoded.kind === "refused") {
 			assert.equal(decoded.refusal.code, expectedCode(m), `${m}'s code`)
+		}
+	})
+
+/** An array of a description holding nothing where an element goes. */
+export type Absence = "an absent element of a sequence" | "an absent element of a set"
+
+export const absences: Gen<Absence> = (s) =>
+	s.draw(element(["an absent element of a sequence", "an absent element of a set"] as const))
+
+const qtiDescription = inputOf(qti).description
+
+const qtiFirstSchema = Option.getOrElse(Arr.head(qtiDescription.schemas), () =>
+	assert.fail("the fixture declares a schema")
+)
+
+/** The fixture's description with undefined after an array's last element, and the path of that element. */
+const absent: Readonly<Record<Absence, () => { readonly value: unknown; readonly path: string }>> =
+	{
+		"an absent element of a sequence": () => ({
+			value: { ...qtiDescription, schemas: [...qtiDescription.schemas, undefined] },
+			path: `$.schemas[${qtiDescription.schemas.length}]`
+		}),
+		"an absent element of a set": () => ({
+			value: {
+				...qtiDescription,
+				schemas: [
+					{ ...qtiFirstSchema, bases: [...qtiFirstSchema.bases, undefined] },
+					...Arr.drop(qtiDescription.schemas, 1)
+				]
+			},
+			path: `$.schemas[0].bases[${qtiFirstSchema.bases.length}]`
+		})
+	}
+
+/** A description holding nothing where an array's element goes is refused, at that element. */
+export const absentElementsAreRefused = (a: Absence, c: Case<Absence>) =>
+	Effect.sync(() => {
+		c.note(a)
+		const { value, path } = absent[a]()
+		const written = canonical(descShape, value, "$")
+		assert.equal(written.kind, "refused", `${a} is refused`)
+		if (written.kind === "refused") {
+			assert.equal(written.refusal.path, path, "at the element")
 		}
 	})

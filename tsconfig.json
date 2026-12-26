@@ -379,6 +379,7 @@
 		}
 	],
 	"include": [
+		"bench",
 		"test",
 		"packages/cli/src/admin-module.d.ts",
 		"packages/cli/src/config-module.d.ts",

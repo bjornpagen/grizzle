@@ -17,9 +17,9 @@ export interface WireRefusal {
 	readonly message: string
 }
 
-/** A value's canonical text, or the first refusal met writing it. */
+/** A value's canonical text, whether every set in it was already in canonical order, or the first refusal met writing it. */
 export type Written =
-	| { readonly kind: "text"; readonly text: string }
+	| { readonly kind: "text"; readonly text: string; readonly ordered: boolean }
 	| { readonly kind: "refused"; readonly refusal: WireRefusal }
 
 const refused = (path: string, message: string): Written => ({
@@ -27,19 +27,31 @@ const refused = (path: string, message: string): Written => ({
 	refusal: { code: "GZ0001", path, message }
 })
 
-const text = (t: string): Written => ({ kind: "text", text: t })
+const text = (t: string, ordered: boolean): Written => ({ kind: "text", text: t, ordered })
 
 /** Code point order of two strings, which is the order of their UTF-8 bytes (UTF-16 order differs past U+FFFF). */
 export const compareCodePoints = (a: string, b: string): number => {
 	const n = Math.min(a.length, b.length)
 	for (let i = 0; i < n; i++) {
-		const x = a.codePointAt(i) ?? 0
-		const y = b.codePointAt(i) ?? 0
-		if (x !== y) {
+		const ca = a.charCodeAt(i)
+		const cb = b.charCodeAt(i)
+		if (ca !== cb) {
+			if (ca < 0xd800 && cb < 0xd800) {
+				return ca - cb
+			}
+			const x = a.codePointAt(i) ?? 0
+			const y = b.codePointAt(i) ?? 0
 			return x - y
 		}
-		if (x > 0xffff) {
-			i++
+		if (ca >= 0xd800 && ca <= 0xdbff) {
+			const x = a.codePointAt(i) ?? 0
+			const y = b.codePointAt(i) ?? 0
+			if (x !== y) {
+				return x - y
+			}
+			if (x > 0xffff) {
+				i++
+			}
 		}
 	}
 	return a.length - b.length
@@ -48,7 +60,22 @@ export const compareCodePoints = (a: string, b: string): number => {
 const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
 	typeof v === "object" && v !== null && !Array.isArray(v)
 
+/** Whether every UTF-16 code unit in `v` is below U+0080 (pure ASCII is guaranteed well-formed and NFC). */
+const isAscii = (v: string): boolean => {
+	for (let i = 0; i < v.length; i += 1) {
+		if (v.charCodeAt(i) >= 0x80) {
+			return false
+		}
+	}
+	return true
+}
+
 const stringText = (v: string, path: string): Written => {
+	if (isAscii(v)) {
+		return v.includes("\u0000")
+			? refused(path, "a string holds U+0000, which no text of PostgreSQL's holds")
+			: text(JSON.stringify(v), true)
+	}
 	if (!v.isWellFormed()) {
 		return refused(path, "a string holds a lone surrogate")
 	}
@@ -58,46 +85,105 @@ const stringText = (v: string, path: string): Written => {
 	if (v.includes("\u0000")) {
 		return refused(path, "a string holds U+0000, which no text of PostgreSQL's holds")
 	}
-	return text(JSON.stringify(v))
+	return text(JSON.stringify(v), true)
 }
 
-/** The texts of `items`, each by `write`, or the first refusal. */
+/** The texts of `items`, each by `write`, whether every item was already ordered, or the first refusal. */
 const allWritten = <A>(
 	items: ReadonlyArray<A>,
 	write: (a: A, i: number) => Written
 ):
-	| { readonly kind: "texts"; readonly texts: ReadonlyArray<string> }
+	| { readonly kind: "texts"; readonly texts: ReadonlyArray<string>; readonly ordered: boolean }
 	| { readonly kind: "refused"; readonly refusal: WireRefusal } => {
 	const texts: Array<string> = []
-	for (const [i, item] of items.entries()) {
+	let ordered = true
+	let i = 0
+	for (const item of items) {
 		const w = write(item, i)
 		if (w.kind === "refused") {
 			return w
 		}
+		if (!w.ordered) {
+			ordered = false
+		}
 		texts.push(w.text)
+		i += 1
 	}
-	return { kind: "texts", texts }
+	return { kind: "texts", texts, ordered }
+}
+
+/** Whether a record also carries a sum's discriminant `kind` member. */
+type KindField = { readonly kind: "none" } | { readonly kind: "tag"; readonly tag: string }
+
+const noKindField: KindField = { kind: "none" }
+
+const isSortedStrings = (names: ReadonlyArray<string>): boolean => {
+	for (let i = 1; i < names.length; i += 1) {
+		const prev = names[i - 1]
+		const cur = names[i]
+		if (prev !== undefined && cur !== undefined && prev > cur) {
+			return false
+		}
+	}
+	return true
 }
 
 const membersText = (
 	members: Readonly<Record<string, Shape>>,
 	v: Readonly<Record<string, unknown>>,
-	path: string
+	path: string,
+	kindField: KindField
 ): Written => {
-	const extra = Object.keys(v).find((k) => !Object.hasOwn(members, k))
-	if (extra !== undefined) {
-		return refused(`${path}.${extra}`, "a member the node does not have")
+	const names = Object.keys(members)
+	const hasTag = kindField.kind === "tag"
+	const expectedCount = hasTag ? names.length + 1 : names.length
+	let actualCount = 0
+	for (const k in v) {
+		if (!Object.hasOwn(v, k)) {
+			continue
+		}
+		if (!Object.hasOwn(members, k) && !(hasTag && k === "kind")) {
+			return refused(`${path}.${k}`, "a member the node does not have")
+		}
+		actualCount += 1
 	}
-	const missing = Object.keys(members).find((k) => !Object.hasOwn(v, k))
-	if (missing !== undefined) {
-		return refused(`${path}.${missing}`, "a member is missing")
+	if (actualCount !== expectedCount) {
+		for (let i = 0; i < names.length; i += 1) {
+			const k = names[i]
+			if (k !== undefined && !Object.hasOwn(v, k)) {
+				return refused(`${path}.${k}`, "a member is missing")
+			}
+		}
+		if (hasTag && !Object.hasOwn(v, "kind")) {
+			return refused(`${path}.kind`, "a member is missing")
+		}
 	}
-	const names = Object.keys(members).toSorted()
-	const parts = allWritten(names, (k) => {
+	const sorted = hasTag
+		? [...names, "kind"].toSorted()
+		: isSortedStrings(names)
+			? names
+			: names.toSorted()
+	const parts: Array<string> = []
+	let ordered = true
+	for (let i = 0; i < sorted.length; i += 1) {
+		const k = sorted[i]
+		if (k === undefined) {
+			continue
+		}
+		if (kindField.kind === "tag" && k === "kind") {
+			parts.push(`"kind":${JSON.stringify(kindField.tag)}`)
+			continue
+		}
 		const w = canonical(members[k] ?? { t: "string" }, v[k], `${path}.${k}`)
-		return w.kind === "refused" ? w : text(`${JSON.stringify(k)}:${w.text}`)
-	})
-	return parts.kind === "refused" ? parts : text(`{${parts.texts.join(",")}}`)
+		if (w.kind === "refused") {
+			return w
+		}
+		if (!w.ordered) {
+			ordered = false
+		}
+		parts.push(`${JSON.stringify(k)}:${w.text}`)
+	}
+	return text(`{${parts.join(",")}}`, ordered)
 }
 
 const sumText = (
@@ -113,7 +199,7 @@ const sumText = (
 	if (!Object.hasOwn(arms, kind) || arm === undefined) {
 		return refused(`${path}.kind`, `an unknown kind ${JSON.stringify(kind)}`)
 	}
-	return membersText({ ...arm, kind: { t: "enum", values: [kind] } }, v, path)
+	return membersText(arm, v, path, { kind: "tag", tag: kind })
 }
 
 const arrayText = (
@@ -133,13 +219,14 @@ const arrayText = (
 		return written
 	}
 	if (shape.order === "seq") {
-		return text(`[${written.texts.join(",")}]`)
+		return text(`[${written.texts.join(",")}]`, written.ordered)
 	}
 	const sorted = written.texts.toSorted(compareCodePoints)
 	const duplicate = sorted.findIndex((t, i) => i > 0 && t === sorted[i - 1])
+	const inOrder = written.ordered && written.texts.every((t, i) => t === sorted[i])
 	return duplicate >= 0
 		? refused(path, "a set holds two equal elements")
-		: text(`[${sorted.join(",")}]`)
+		: text(`[${sorted.join(",")}]`, inOrder)
 }
 
 /**
@@ -153,16 +240,18 @@ export const canonical = (shape: Shape, v: unknown, path: string): Written => {
 			return typeof v === "string" ? stringText(v, path) : refused(path, "expected a string")
 		case "int":
 			return typeof v === "number" && Number.isSafeInteger(v) && !Object.is(v, -0)
-				? text(String(v))
+				? text(String(v), true)
 				: refused(path, "expected an integer in the safe range")
 		case "bool":
-			return typeof v === "boolean" ? text(String(v)) : refused(path, "expected a boolean")
+			return typeof v === "boolean" ? text(String(v), true) : refused(path, "expected a boolean")
 		case "enum":
 			return (typeof v === "string" || typeof v === "number") && shape.values.includes(v)
-				? text(JSON.stringify(v))
+				? text(JSON.stringify(v), true)
 				: refused(path, `expected one of ${shape.values.map((x) => JSON.stringify(x)).join(", ")}`)
 		case "record":
-			return isRecord(v) ? membersText(shape.members, v, path) : refused(path, "expected an object")
+			return isRecord(v)
+				? membersText(shape.members, v, path, noKindField)
+				: refused(path, "expected an object")
 		case "sum":
 			return sumText(shape.arms, v, path)
 		case "array":

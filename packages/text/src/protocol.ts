@@ -18,16 +18,9 @@
 
 import { framed } from "#text/framing.ts"
 import { countedFamilies, type V1Family } from "#text/h14.ts"
-import {
-	canonicalJson,
-	compareCodePoints,
-	type Json,
-	isArray,
-	isObject,
-	readJson,
-	writeJson
-} from "#text/json.ts"
+import { compareCodePoints, isArray, isObject, readJson, writeJson } from "#text/json.ts"
 import { sha256 } from "#text/sha256.ts"
+import { jsonText, jsonValue } from "#text/utf8.ts"
 
 /** The installation contract id, over the ordered login names and their decoded member digests. */
 export const contractId = (
@@ -334,7 +327,8 @@ const read = <A>(value: A): Read<A> => ({ kind: "read", value })
 const malformed = <A>(detail: string): Read<A> => ({ kind: "malformed", detail })
 
 /** The JSON text of a string: the one quoting of a text in the protocol and in messages. */
-export const jsonString = (text: string): string => writeJson(text)
+export const jsonString = (text: string): string =>
+	text.isWellFormed() ? jsonText(text) : writeJson(text)
 
 /** Code point order of two texts, which is the order of their UTF-8 bytes. */
 export const compareText = (a: string, b: string): -1 | 0 | 1 => {
@@ -357,58 +351,477 @@ type JsonRecord = Readonly<Record<string, unknown>>
 const isRecord = (v: unknown): v is JsonRecord =>
 	typeof v === "object" && v !== null && !Array.isArray(v)
 
-const isNfc = (text: string): boolean => text.isWellFormed() && text.normalize("NFC") === text
+/**
+ * The decimal width of IEEE 754 binary64 Number.MAX_SAFE_INTEGER (2^53 - 1 = 9007199254740991).
+ *
+ * @formatConstant IEEE 754 binary64 safe integer decimal digit count
+ */
+const maxSafeIntegerDigits = 16
 
-/** Whether a number's text is a safe integer's canonical text: no sign on zero, no leading zero, no fraction. */
-const isCanonicalInteger = (text: string): boolean => {
-	const n = Number(text)
-	return Number.isSafeInteger(n) && `${n}` === text && text !== "-0"
+/**
+ * The first fifteen decimal digits of Number.MAX_SAFE_INTEGER (9007199254740991).
+ *
+ * @formatConstant IEEE 754 binary64 safe integer leading fifteen digits
+ */
+const maxSafeIntegerPrefix = 900_719_925_474_099
+
+/**
+ * The sixteenth decimal digit of Number.MAX_SAFE_INTEGER (9007199254740991).
+ *
+ * @formatConstant IEEE 754 binary64 safe integer trailing digit
+ */
+const maxSafeIntegerLastDigit = 1
+
+/** Reusable scratch slot holding the last object key scanned by `scanKey`, avoiding per-key allocations. */
+interface KeySlot {
+	start: number
+	end: number
+	simple: boolean
+	decoded: string
+}
+
+/** Whether `text[aStart..aEnd)` is strictly less than `text[bStart..bEnd)` in code unit order (exact code point order for escape-free, surrogate-free strings). */
+const isSliceLess = (
+	text: string,
+	aStart: number,
+	aEnd: number,
+	bStart: number,
+	bEnd: number
+): boolean => {
+	const aLen = aEnd - aStart
+	const bLen = bEnd - bStart
+	const minLen = aLen < bLen ? aLen : bLen
+	for (let i = 0; i < minLen; i += 1) {
+		const ca = text.charCodeAt(aStart + i)
+		const cb = text.charCodeAt(bStart + i)
+		if (ca !== cb) {
+			return ca < cb
+		}
+	}
+	return aLen < bLen
+}
+
+/** Unescapes a string slice whose escapes were already validated as canonical JSON escapes. */
+const unescapeCanonical = (text: string, start: number, end: number): string => {
+	let out = ""
+	let chunkStart = start
+	let i = start
+	while (i < end) {
+		if (text.charCodeAt(i) === 0x5c) {
+			if (i > chunkStart) {
+				out += text.slice(chunkStart, i)
+			}
+			const e = text.charCodeAt(i + 1)
+			if (e === 0x22) {
+				out += '"'
+				i += 2
+			} else if (e === 0x5c) {
+				out += "\\"
+				i += 2
+			} else if (e === 0x62) {
+				out += "\b"
+				i += 2
+			} else if (e === 0x66) {
+				out += "\f"
+				i += 2
+			} else if (e === 0x6e) {
+				out += "\n"
+				i += 2
+			} else if (e === 0x72) {
+				out += "\r"
+				i += 2
+			} else if (e === 0x74) {
+				out += "\t"
+				i += 2
+			} else {
+				const hi = text.charCodeAt(i + 4) - 0x30
+				const loChar = text.charCodeAt(i + 5)
+				const lo = loChar <= 0x39 ? loChar - 0x30 : loChar - 0x61 + 10
+				out += String.fromCharCode((hi << 4) | lo)
+				i += 6
+			}
+			chunkStart = i
+		} else {
+			i += 1
+		}
+	}
+	if (chunkStart < end) {
+		out += text.slice(chunkStart, end)
+	}
+	return out
 }
 
 /**
- * The plain value of JSON a canonical text holds (docs/desc.md section 1): no null, integers in the safe range, every
- * string and key NFC; anything else malformed, naming the path of the first offending node.
+ * Validates one canonical escape starting at `text[at] === '\\'` and returns the index after it, or `-4` when
+ * invalid or non-canonical (`canonicalJson` emits only `\"`, `\\`, `\b`, `\f`, `\n`, `\r`, `\t`, and lowercase
+ * `\u00xx` for the remaining control characters below U+0020).
  */
-const plainOf = (v: Json, path: string): Read<unknown> => {
-	if (typeof v === "boolean") {
-		return read(v)
+const skipCanonicalEscape = (text: string, at: number, len: number): number => {
+	const next = text.charCodeAt(at + 1)
+	if (
+		next === 0x22 ||
+		next === 0x5c ||
+		next === 0x62 ||
+		next === 0x66 ||
+		next === 0x6e ||
+		next === 0x72 ||
+		next === 0x74
+	) {
+		return at + 2
 	}
-	if (typeof v === "string") {
-		return isNfc(v) ? read(v) : malformed(`${path} is no NFC string`)
-	}
-	switch (v.tag) {
-		case "JsonNull":
-			return malformed(`${path} is null`)
-		case "JsonNumber":
-			return isCanonicalInteger(v.text)
-				? read(Number(v.text))
-				: malformed(`${path} is no safe integer`)
-		case "JsonArray": {
-			const items: Array<unknown> = []
-			for (const [i, item] of v.items.entries()) {
-				const one = plainOf(item, `${path}[${i}]`)
-				if (one.kind === "malformed") {
-					return one
-				}
-				items.push(one.value)
-			}
-			return read(items)
+	if (next === 0x75 && at + 5 < len) {
+		const h0 = text.charCodeAt(at + 2)
+		const h1 = text.charCodeAt(at + 3)
+		if (h0 !== 0x30 || h1 !== 0x30) {
+			return -4
 		}
-		case "JsonObject": {
-			const members: Array<readonly [string, unknown]> = []
-			for (const [k, member] of v.members) {
-				if (!isNfc(k)) {
-					return malformed(`${path} holds a key that is no NFC string`)
-				}
-				const one = plainOf(member, `${path}.${k}`)
-				if (one.kind === "malformed") {
-					return one
-				}
-				members.push([k, one.value])
-			}
-			return read(Object.fromEntries(members))
+		const h2 = text.charCodeAt(at + 4)
+		const h3 = text.charCodeAt(at + 5)
+		if (h2 === 0x30) {
+			return (h3 >= 0x30 && h3 <= 0x37) || h3 === 0x62 || h3 === 0x65 || h3 === 0x66 ? at + 6 : -4
+		}
+		if (h2 === 0x31) {
+			return (h3 >= 0x30 && h3 <= 0x39) || (h3 >= 0x61 && h3 <= 0x66) ? at + 6 : -4
 		}
 	}
+	return -4
+}
+
+/** Diagnostic message for a negative error code returned by `scanStringValue` or `scanKey`. */
+const stringFault = (code: number): string => {
+	switch (code) {
+		case -1:
+			return "not JSON: a string is not closed"
+		case -2:
+			return "not JSON: a string holds a control character"
+		case -3:
+			return "not JSON: a string holds a lone surrogate"
+		case -5:
+			return "a string is no NFC string"
+		default:
+			return "not canonical JSON"
+	}
+}
+
+/**
+ * Validates one canonical NFC JSON string value starting at `openQuote`, returning the index past its closing `"` or a
+ * negative fault code. Pure ASCII strings are guaranteed well-formed and NFC without allocating a substring.
+ */
+const scanStringValue = (text: string, openQuote: number, len: number): number => {
+	let at = openQuote + 1
+	const start = at
+	let hasEscape = false
+	let hasNonAscii = false
+	while (at < len) {
+		const c = text.charCodeAt(at)
+		if (c >= 0x20 && c < 0x80 && c !== 0x22 && c !== 0x5c) {
+			at += 1
+			continue
+		}
+		if (c === 0x22) {
+			if (hasNonAscii) {
+				const decoded = hasEscape ? unescapeCanonical(text, start, at) : text.slice(start, at)
+				if (decoded.normalize("NFC") !== decoded) {
+					return -5
+				}
+			}
+			return at + 1
+		}
+		if (c === 0x5c) {
+			hasEscape = true
+			const nextAt = skipCanonicalEscape(text, at, len)
+			if (nextAt < 0) {
+				return nextAt
+			}
+			at = nextAt
+			continue
+		}
+		if (c < 0x20) {
+			return -2
+		}
+		hasNonAscii = true
+		if (c >= 0xd800 && c <= 0xdfff) {
+			if (c <= 0xdbff) {
+				const low = text.charCodeAt(at + 1)
+				if (low >= 0xdc00 && low <= 0xdfff) {
+					at += 2
+					continue
+				}
+			}
+			return -3
+		}
+		at += 1
+	}
+	return -1
+}
+
+/**
+ * Validates one canonical NFC JSON object key starting at `openQuote`, records its raw span (and decoded text when
+ * escaped or holding a surrogate) into `out`, and returns the index past its closing `"` or a negative fault code.
+ */
+const scanKey = (text: string, openQuote: number, len: number, out: KeySlot): number => {
+	let at = openQuote + 1
+	const start = at
+	let hasEscape = false
+	let hasNonAscii = false
+	let hasSurrogate = false
+	while (at < len) {
+		const c = text.charCodeAt(at)
+		if (c >= 0x20 && c < 0x80 && c !== 0x22 && c !== 0x5c) {
+			at += 1
+			continue
+		}
+		if (c === 0x22) {
+			const end = at
+			let decoded = ""
+			if (hasNonAscii) {
+				decoded = hasEscape ? unescapeCanonical(text, start, end) : text.slice(start, end)
+				if (decoded.normalize("NFC") !== decoded) {
+					return -5
+				}
+			} else if (hasEscape) {
+				decoded = unescapeCanonical(text, start, end)
+			}
+			out.start = start
+			out.end = end
+			out.simple = !hasEscape && !hasSurrogate
+			out.decoded = out.simple ? "" : decoded
+			return end + 1
+		}
+		if (c === 0x5c) {
+			hasEscape = true
+			const nextAt = skipCanonicalEscape(text, at, len)
+			if (nextAt < 0) {
+				return nextAt
+			}
+			at = nextAt
+			continue
+		}
+		if (c < 0x20) {
+			return -2
+		}
+		hasNonAscii = true
+		if (c >= 0xd800 && c <= 0xdfff) {
+			if (c <= 0xdbff) {
+				const low = text.charCodeAt(at + 1)
+				if (low >= 0xdc00 && low <= 0xdfff) {
+					hasSurrogate = true
+					at += 2
+					continue
+				}
+			}
+			return -3
+		}
+		at += 1
+	}
+	return -1
+}
+
+/**
+ * Verifies in one iterative zero-AST pass that `text` is one canonical protocol JSON value: zero whitespace outside
+ * strings, no `null`, canonical safe integers, canonical string escapes, no lone surrogates, NFC strings and keys, and
+ * object keys in strictly ascending Unicode code point order (which rejects duplicates too). Returns a fault message
+ * or `undefined` when valid.
+ */
+const verifyCanonical = (text: string): string | undefined => {
+	const len = text.length
+	let at = 0
+	const kinds: Array<number> = []
+	const prevSimple: Array<boolean> = []
+	const prevStart: Array<number> = []
+	const prevEnd: Array<number> = []
+	const prevKey: Array<string> = []
+	const key: KeySlot = { start: 0, end: 0, simple: true, decoded: "" }
+	let depth = 0
+	let expectValue = true
+	for (;;) {
+		if (expectValue) {
+			if (at >= len) {
+				return `not JSON: no JSON value starts at ${at}`
+			}
+			const c = text.charCodeAt(at)
+			if (c === 0x22) {
+				const nextAt = scanStringValue(text, at, len)
+				if (nextAt < 0) {
+					return stringFault(nextAt)
+				}
+				at = nextAt
+				expectValue = false
+				if (depth === 0) {
+					break
+				}
+			} else if (c === 0x7b) {
+				at += 1
+				if (at < len && text.charCodeAt(at) === 0x7d) {
+					at += 1
+					expectValue = false
+					if (depth === 0) {
+						break
+					}
+				} else {
+					if (at >= len || text.charCodeAt(at) !== 0x22) {
+						return "not canonical JSON"
+					}
+					const nextAt = scanKey(text, at, len, key)
+					if (nextAt < 0) {
+						return stringFault(nextAt)
+					}
+					at = nextAt
+					if (at >= len || text.charCodeAt(at) !== 0x3a) {
+						return "not canonical JSON"
+					}
+					at += 1
+					kinds[depth] = 1
+					prevSimple[depth] = key.simple
+					prevStart[depth] = key.start
+					prevEnd[depth] = key.end
+					prevKey[depth] = key.decoded
+					depth += 1
+				}
+			} else if (c === 0x5b) {
+				at += 1
+				if (at < len && text.charCodeAt(at) === 0x5d) {
+					at += 1
+					expectValue = false
+					if (depth === 0) {
+						break
+					}
+				} else {
+					kinds[depth] = 0
+					depth += 1
+				}
+			} else if (c === 0x74) {
+				if (
+					text.charCodeAt(at + 1) === 0x72 &&
+					text.charCodeAt(at + 2) === 0x75 &&
+					text.charCodeAt(at + 3) === 0x65
+				) {
+					at += 4
+					expectValue = false
+					if (depth === 0) {
+						break
+					}
+				} else {
+					return `not JSON: no JSON value starts at ${at}`
+				}
+			} else if (c === 0x66) {
+				if (
+					text.charCodeAt(at + 1) === 0x61 &&
+					text.charCodeAt(at + 2) === 0x6c &&
+					text.charCodeAt(at + 3) === 0x73 &&
+					text.charCodeAt(at + 4) === 0x65
+				) {
+					at += 5
+					expectValue = false
+					if (depth === 0) {
+						break
+					}
+				} else {
+					return `not JSON: no JSON value starts at ${at}`
+				}
+			} else if (c === 0x30) {
+				at += 1
+				expectValue = false
+				if (depth === 0) {
+					break
+				}
+			} else if (c === 0x2d || (c >= 0x31 && c <= 0x39)) {
+				const digitStart = c === 0x2d ? at + 1 : at
+				if (c === 0x2d) {
+					at += 1
+					const first = text.charCodeAt(at)
+					if (!(first >= 0x31 && first <= 0x39)) {
+						return "not canonical JSON"
+					}
+				}
+				at += 1
+				while (at < len) {
+					const d = text.charCodeAt(at)
+					if (d < 0x30 || d > 0x39) {
+						break
+					}
+					at += 1
+				}
+				const digits = at - digitStart
+				if (digits >= maxSafeIntegerDigits) {
+					if (digits > maxSafeIntegerDigits) {
+						return "a number is no safe integer"
+					}
+					let hi15 = 0
+					for (let i = 0; i < maxSafeIntegerDigits - 1; i += 1) {
+						hi15 = hi15 * 10 + (text.charCodeAt(digitStart + i) - 0x30)
+					}
+					const last = text.charCodeAt(digitStart + maxSafeIntegerDigits - 1) - 0x30
+					if (
+						hi15 > maxSafeIntegerPrefix ||
+						(hi15 === maxSafeIntegerPrefix && last > maxSafeIntegerLastDigit)
+					) {
+						return "a number is no safe integer"
+					}
+				}
+				expectValue = false
+				if (depth === 0) {
+					break
+				}
+			} else if (c === 0x6e) {
+				return "null is not admitted in canonical JSON"
+			} else {
+				return "not canonical JSON"
+			}
+		} else {
+			if (at >= len) {
+				return `not JSON: unclosed container at ${at}`
+			}
+			const c = text.charCodeAt(at)
+			const top = depth - 1
+			const isObj = kinds[top] === 1
+			if (c === 0x2c) {
+				at += 1
+				if (isObj) {
+					if (at >= len || text.charCodeAt(at) !== 0x22) {
+						return "not canonical JSON"
+					}
+					const nextAt = scanKey(text, at, len, key)
+					if (nextAt < 0) {
+						return stringFault(nextAt)
+					}
+					at = nextAt
+					const pSimple = prevSimple[top] === true
+					const pStart = prevStart[top] ?? 0
+					const pEnd = prevEnd[top] ?? 0
+					if (pSimple && key.simple) {
+						if (!isSliceLess(text, pStart, pEnd, key.start, key.end)) {
+							return "not canonical JSON"
+						}
+					} else {
+						const prevStr = pSimple ? text.slice(pStart, pEnd) : (prevKey[top] ?? "")
+						const curStr = key.simple ? text.slice(key.start, key.end) : key.decoded
+						if (compareCodePoints(prevStr, curStr) >= 0) {
+							return "not canonical JSON"
+						}
+					}
+					if (at >= len || text.charCodeAt(at) !== 0x3a) {
+						return "not canonical JSON"
+					}
+					at += 1
+					prevSimple[top] = key.simple
+					prevStart[top] = key.start
+					prevEnd[top] = key.end
+					prevKey[top] = key.decoded
+				}
+				expectValue = true
+			} else if (c === (isObj ? 0x7d : 0x5d)) {
+				at += 1
+				depth -= 1
+				if (depth === 0) {
+					break
+				}
+			} else {
+				return "not canonical JSON"
+			}
+		}
+	}
+	return at === len ? undefined : "not canonical JSON"
 }
 
 /**
@@ -416,13 +829,11 @@ const plainOf = (v: Json, path: string): Read<unknown> => {
  * strings), to its plain value.
  */
 export const readCanonical = (text: string): Read<unknown> => {
-	const parsed = readJson(text)
-	if (parsed.tag === "Refused") {
-		return malformed(`not JSON: ${parsed.fault.fault} at ${parsed.fault.at}`)
+	const fault = verifyCanonical(text)
+	if (fault !== undefined) {
+		return malformed(fault)
 	}
-	return canonicalJson(parsed.value) === text
-		? plainOf(parsed.value, "$")
-		: malformed("not canonical JSON")
+	return read(jsonValue(text))
 }
 
 const exactly = (v: unknown, members: ReadonlyArray<string>, what: string): Read<JsonRecord> => {

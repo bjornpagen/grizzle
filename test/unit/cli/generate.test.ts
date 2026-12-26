@@ -200,8 +200,9 @@ export const everyAnswerLineThatBreaksTheProtocolIsRefused = property.exhaust(
 		kills: [
 			{
 				file: "packages/text/src/protocol.ts",
-				original: "\treturn canonicalJson(parsed.value) === text\n",
-				replacement: "\treturn true\n",
+				original:
+					"\tconst fault = verifyCanonical(text)\n\tif (fault !== undefined) {\n\t\treturn malformed(fault)\n\t}\n",
+				replacement: "\tvoid verifyCanonical(text)\n",
 				why: "A reader that skips the canonical check reads whitespace and unsorted members."
 			}
 		]

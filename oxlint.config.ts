@@ -314,7 +314,7 @@ export default defineConfig(
 			],
 			readers: ["packages/cli/src/bin.ts"]
 		},
-		ceremony: ["test/**", "scripts/**", "packages/pg/**"],
+		ceremony: ["bench/**", "test/**", "scripts/**", "packages/pg/**"],
 		plugin: {
 			"bearer-owners": {
 				owners: [

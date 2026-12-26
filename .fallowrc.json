@@ -1,6 +1,7 @@
 {
 	"$schema": "./node_modules/fallow/schema.json",
 	"entry": [
+		"bench/*.ts",
 		"scripts/gen/unicode/main.ts",
 		// Writes every fixture a writer writes (pnpm gen:fixtures).
 		"test/unit/write-fixtures.ts",
@@ -137,6 +138,7 @@
 		"coverage": {
 			"requireAllFiles": true,
 			"allowUnmatched": [
+				"bench/**",
 				"test/**",
 				"scripts/**",
 				"compiler/**",

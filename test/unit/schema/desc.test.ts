@@ -9,6 +9,8 @@
  * - Refusals: every text that is no canonical compile input (whitespace, members or sets out of order, a duplicate, an
  *   unknown kind, a member missing or extra, a string not NFC, a fraction, another version, a span past the last
  *   node) is refused with its code.
+ * - Absent elements: a description holding undefined where an element of a sequence or of a set goes is refused at that
+ *   element, not written without it.
  *
  * Oracle: the specification, desc.ts's wire rules, for the canonical text; the fixtures' own source lines for spans.
  */
@@ -17,6 +19,9 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import {
+	type Absence,
+	absences,
+	absentElementsAreRefused,
 	malformedTextsAreRefused,
 	moduleSets,
 	type Mutation,
@@ -110,6 +115,34 @@ export const everyTextThatIsNoCanonicalCompileInputIsRefusedWithItsCode = proper
 				original: '\tif (v.normalize("NFC") !== v) {',
 				replacement: "\tif (false) {",
 				why: "A reader that skips the NFC check accepts a decomposed string."
+			}
+		]
+	}
+)
+
+/** A description holding nothing where an array's element goes is refused, at that element. */
+export const aDescriptionHoldingNothingWhereAnElementGoesIsRefusedAtThatElement = property.exhaust(
+	finite(absences),
+	{
+		needs: {},
+		situations: [
+			"an absent element of a sequence",
+			"an absent element of a set"
+		] satisfies ReadonlyArray<Reached<Absence>>,
+		check: (_, c) => (a) => absentElementsAreRefused(a, c),
+		oracle: {
+			kind: "specification",
+			name: "desc.ts wire rules: every element is a value of its shape"
+		},
+		box: "undefined after the last element of the schemas sequence and of a schema's bases set",
+		kept: [],
+		kills: [
+			{
+				file: "packages/schema/src/wire.ts",
+				original: "\t\tconst w = write(item, i)\n",
+				replacement:
+					"\t\tif (item === undefined) {\n\t\t\ti += 1\n\t\t\tcontinue\n\t\t}\n\t\tconst w = write(item, i)\n",
+				why: "A writer that skips an absent element writes the array without it: the description encodes."
 			}
 		]
 	}

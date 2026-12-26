@@ -132,9 +132,16 @@ export const aSnapshotStatesItsIndexesAndConstraints = property.exhaust(
 		kills: [
 			{
 				file: "packages/cli/src/snapshot.ts",
-				original: "textOf(value) === written.text",
-				replacement: "textOf(value).length === written.text.length",
-				why: "Checking only the length would admit a permutation of the same relations."
+				original: "value === description && written.ordered",
+				replacement: "value === description",
+				why: "Skipping written.ordered would admit a permutation of the same relations."
+			},
+			{
+				file: "packages/schema/src/wire.ts",
+				original:
+					"const inOrder = written.ordered && written.texts.every((t, i) => t === sorted[i])",
+				replacement: "const inOrder = written.ordered",
+				why: "Skipping element-order equality in canonical sets would admit a permutation of the same relations."
 			},
 			{
 				file: "packages/cli/src/snapshot.ts",

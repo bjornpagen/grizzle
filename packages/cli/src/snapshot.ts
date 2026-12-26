@@ -7,7 +7,7 @@ import { canonical } from "@bjornpagen/grizzle-schema/wire"
  * integrity constraints, each declared constraint and each relation's key (constraintsOf). Nothing here checks a value:
  * PostgreSQL alone checks every domain, pattern and constraint, and a call one refuses answers DomainRefused or Refused.
  */
-import { type Read, readCanonical, textOf } from "@bjornpagen/grizzle-text/protocol"
+import { type Read, readCanonical } from "@bjornpagen/grizzle-text/protocol"
 import { Array as Arr, Data, Record as Rec, Result } from "effect"
 
 /** A snapshot text that is no snapshot grizzle wrote: why, at the node that is not one. */
@@ -229,8 +229,9 @@ export const readSnapshot = (
 		const { path, message } = written.refusal
 		return { kind: "misplaced", detail: `${path} ${message}` }
 	}
-	const isWritten = (value: unknown): value is SemanticDesc => textOf(value) === written.text
-	if (!isWritten(description)) {
+	const isCanonicalDesc = (value: unknown): value is SemanticDesc =>
+		value === description && written.ordered
+	if (!isCanonicalDesc(description)) {
 		return { kind: "misplaced", detail: "$.description has a set out of canonical order" }
 	}
 	if (description.root !== top["root"]) {
