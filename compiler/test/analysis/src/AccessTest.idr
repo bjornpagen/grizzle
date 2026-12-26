@@ -449,6 +449,26 @@ tenantAndV1Grant = ReadGranted orgAndV1
 everyRow : (ReadGrant EmptyRoster)
 everyRow = ReadGranted EveryRow
 
+rosterGate : Lookup (RosterGate EmptyRoster)
+rosterGate = case orgClaim of
+  Found k => Found (MkRosterGate (qual "Roster") (MkNonEmpty (MkClaimBinding (Authored "org") TyInt8 k [] ViaClaim) []) [])
+  Missing => Missing
+
+rosterGateOnly : (ReadGrant EmptyRoster)
+rosterGateOnly = case rosterGate of
+  Found g => ReadGranted (RosterBound (MkNonEmpty g []) [] [])
+  Missing => NoRead
+
+rosterAndOrgGrant : (ReadGrant EmptyRoster)
+rosterAndOrgGrant = case (rosterGate, orgClaim) of
+  (Found g, Found k) => ReadGranted (RosterBound (MkNonEmpty g []) [MkClaimBinding (Authored "org") TyInt8 k [] ViaClaim] [])
+  _ => NoRead
+
+rosterAndV1Grant : (ReadGrant EmptyRoster)
+rosterAndV1Grant = case rosterGate of
+  Found g => ReadGranted (RosterBound (MkNonEmpty g []) [] [MkConstBinding (Authored "v") TyInt8 (LitInteger 1)])
+  Missing => NoRead
+
 ||| Admitted (and every view-equal pair observed alike); refused with a channel this evaluator shows; or refused for a
 ||| channel only PostgreSQL's physical layout shows (ties broken by heap order: research/RED-TEAM/probes/access-ties.sql),
 ||| which this evaluator does not model.
@@ -565,6 +585,24 @@ cases =
         (mkJoin hTwo (AtomsSnoc AtomsNil (AtomLet hDoc (MkLetIx Z Refl))) []
           (ProjCons (col [hDoc] 0 "id") (ProjCons (col [hDoc] 0 "v") ProjNil))
           SetHead))) Admitted
+  , MkCase "roster gate-only raising condition" rosterGateOnly
+      (top (docOne [] [cmp CmpGt (divide (lit 1) (col [hDoc] 0 "id")) (lit 0)] "id")) Admitted
+  , MkCase "roster gate-only undecided order" rosterGateOnly
+      (top (mkOrderLimit (docTwo [] [] "id" "v")
+              (ExactOrder (MkOrderBy (MkOrderKey (col [hTwo] 0 "y") Asc) []) (LimitTo (lit 1))))) Admitted
+  , MkCase "roster gate-only nearest first" rosterGateOnly
+      (top (mkOrderLimit (docTwo [] [] "id" "v")
+              (NearestFirst (MkOrderBy (MkOrderKey (col [hTwo] 0 "x") Asc) [MkOrderKey (col [hTwo] 0 "y") Asc]) (lit 1)))) Admitted
+  , MkCase "roster+claim raising condition beside org = claim" rosterAndOrgGrant
+      (top (docOne [] [bound [], cmp CmpGt (divide (lit 1) (col [hDoc] 0 "id")) (lit 0)] "id")) RefusedWithChannel
+  , MkCase "roster+claim undecided order beside org = claim" rosterAndOrgGrant
+      (top (mkOrderLimit (docTwo [] [bound []] "id" "v")
+              (ExactOrder (MkOrderBy (MkOrderKey (col [hTwo] 0 "y") Asc) []) (LimitTo (lit 1))))) RefusedByLayout
+  , MkCase "roster+const raising condition beside v = 1" rosterAndV1Grant
+      (top (docOne [] [cmp CmpEq (col [hDoc] 0 "v") (lit 1), cmp CmpGt (divide (lit 1) (col [hDoc] 0 "id")) (lit 0)] "id")) RefusedWithChannel
+  , MkCase "roster+const undecided order beside v = 1" rosterAndV1Grant
+      (top (mkOrderLimit (docTwo [] [cmp CmpEq (col [hDoc] 0 "v") (lit 1)] "id" "org")
+              (ExactOrder (MkOrderBy (MkOrderKey (col [hTwo] 0 "y") Asc) []) (LimitTo (lit 1))))) RefusedByLayout
   ]
 
 ------------------------------------------------------------------------------------------------------------------------
@@ -1263,11 +1301,80 @@ rosterPolicyFailures pg =
   ++ expectRefusal "RosterBound non-escalation (writing roster Member)" (mkDesc "\"Member\"" (docPol rosterPred ++ "," ++ memberAllPol) "\"putMember\"" putMember) "GZ0720"
   ++ expectRefusal "RosterBound non-escalation (appending to a sequence the roster owns)" appendToOwnedSequence "GZ0720"
 
+-- Gate-only RosterBound (`bs = []`, `cs = []`) has no hidden-row channel (all rows visible when open, zero rows at
+-- security_level = 0 when closed), so raising filters/casts and undecided orders over unorderable `g.sum` columns are
+-- admitted; combined RosterBound + ClaimBound / ConstBound still has hidden rows when open and stays refused GZ0090.
+rosterGateTermFailures : Pg19Assumed -> List String
+rosterGateTermFailures pg =
+  let noticeTagEnum = "{\"name\":\"NoticeTag\",\"values\":{\"kind\":\"unordered\",\"values\":[\"created\",\"noted\"]}}"
+      noticeEventSum = "{\"arms\":[{\"attributes\":[],\"check\":{\"kind\":\"none\"},\"tag\":\"created\"},{\"attributes\":[{\"name\":\"note\",\"type\":{\"bytes\":{\"bytes\":100,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}],\"check\":{\"kind\":\"none\"},\"tag\":\"noted\"}],\"name\":\"NoticeEvent\",\"tags\":\"NoticeTag\"}"
+      memberRel = "{\"definition\":{\"attributes\":[{\"name\":\"active\",\"type\":{\"kind\":\"bool\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"email\",\"type\":{\"bytes\":{\"bytes\":254,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"email\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Member\"}"
+      noticeRel = "{\"definition\":{\"attributes\":[{\"name\":\"a\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"b\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"big\",\"type\":{\"kind\":\"int8\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"event\",\"type\":{\"kind\":\"sum\",\"name\":\"NoticeEvent\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"id\",\"type\":{\"kind\":\"int4\"},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"owner\",\"type\":{\"bytes\":{\"bytes\":254,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]},\"writing\":{\"kind\":\"caller\"}},{\"name\":\"published\",\"type\":{\"kind\":\"bool\"},\"writing\":{\"kind\":\"caller\"}}],\"key\":[\"id\"],\"kind\":\"base\",\"writeMode\":{\"clock\":{\"kind\":\"own\"},\"kind\":\"insertOnly\"}},\"name\":\"Notice\"}"
+      rosterPred = "{\"bindings\":[{\"attribute\":\"active\",\"value\":{\"kind\":\"literal\",\"value\":{\"boolean\":true,\"kind\":\"boolean\"}}},{\"attribute\":\"email\",\"value\":{\"attribute\":\"email\",\"claims\":\"Sess\",\"kind\":\"claim\"}}],\"kind\":\"semijoin\",\"source\":{\"kind\":\"relation\",\"name\":\"Member\"}}"
+      ownerPred = "{\"kind\":\"compare\",\"left\":{\"attribute\":\"owner\",\"kind\":\"field\"},\"op\":\"eq\",\"right\":{\"attribute\":\"email\",\"claims\":\"Sess\",\"kind\":\"claim\"}}"
+      pubPred = "{\"kind\":\"compare\",\"left\":{\"attribute\":\"published\",\"kind\":\"field\"},\"op\":\"eq\",\"right\":{\"kind\":\"literal\",\"value\":{\"boolean\":true,\"kind\":\"boolean\"}}}"
+      rosterAndClaimPred = "{\"args\":[" ++ rosterPred ++ "," ++ ownerPred ++ "],\"kind\":\"and\"}"
+      rosterAndConstPred = "{\"args\":[" ++ rosterPred ++ "," ++ pubPred ++ "],\"kind\":\"and\"}"
+      addCond = "{\"kind\":\"compare\",\"left\":{\"args\":[{\"atom\":0,\"attribute\":\"a\",\"kind\":\"attribute\"},{\"atom\":0,\"attribute\":\"b\",\"kind\":\"attribute\"}],\"fn\":\"add\",\"kind\":\"compute\"},\"op\":\"gt\",\"right\":{\"kind\":\"literal\",\"value\":{\"integer\":\"0\",\"kind\":\"integer\"}}}"
+      castCond = "{\"kind\":\"compare\",\"left\":{\"arg\":{\"atom\":0,\"attribute\":\"big\",\"kind\":\"attribute\"},\"kind\":\"cast\",\"to\":{\"kind\":\"int4\"}},\"op\":\"gt\",\"right\":{\"kind\":\"literal\",\"value\":{\"integer\":\"0\",\"kind\":\"integer\"}}}"
+      ownerBind = "{\"attribute\":\"owner\",\"value\":{\"attribute\":\"email\",\"claims\":\"Sess\",\"kind\":\"claim\"}}"
+      pubBind = "{\"attribute\":\"published\",\"value\":{\"kind\":\"literal\",\"value\":{\"boolean\":true,\"kind\":\"boolean\"}}}"
+      mkRaisingQuery : String -> String
+      mkRaisingQuery binds =
+        "{\"body\":{\"arms\":[{\"atoms\":[{\"bindings\":[" ++ binds ++ "],\"source\":{\"kind\":\"relation\",\"name\":\"Notice\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[" ++ castCond ++ "," ++ addCond ++ "]}],\"kind\":\"rules\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[\"Notice\"]}"
+      mkSumOrderQuery : String -> String
+      mkSumOrderQuery binds =
+        "{\"body\":{\"count\":{\"count\":1,\"kind\":\"literal\"},\"input\":{\"by\":[{\"attribute\":\"id\",\"direction\":\"asc\"}],\"input\":{\"arms\":[{\"atoms\":[{\"bindings\":[" ++ binds ++ "],\"source\":{\"kind\":\"relation\",\"name\":\"Notice\"}}],\"projection\":[{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"event\",\"kind\":\"attribute\"}},\"name\":\"event\"},{\"head\":{\"kind\":\"term\",\"value\":{\"atom\":0,\"attribute\":\"id\",\"kind\":\"attribute\"}},\"name\":\"id\"}],\"selection\":[]}],\"kind\":\"rules\"},\"kind\":\"order\"},\"kind\":\"take\"},\"cardinality\":\"many\",\"gates\":[],\"name\":\"q\",\"params\":[],\"premise\":{\"kind\":\"none\"},\"scans\":[\"Notice\"]}"
+      mkDesc : String -> String -> String
+      mkDesc policyPred queryJson =
+        "{\"description\":{\"root\":\"T\",\"schemas\":[{\"bases\":[],\"claims\":[{\"attributes\":[{\"name\":\"email\",\"type\":{\"bytes\":{\"bytes\":254,\"kind\":\"atMost\"},\"kind\":\"text\",\"patterns\":[]}}],\"name\":\"Sess\",\"shape\":{\"kind\":\"product\"},\"source\":{\"at\":{\"kind\":\"payload\"},\"kind\":\"token\"}}],\"constraints\":[],\"endpoints\":[],\"enumerations\":[" ++ noticeTagEnum ++ "],\"flows\":[],\"functions\":[],\"lockGroups\":[],\"loginRoles\":[{\"connections\":10,\"name\":\"app\",\"principals\":[\"actor\"],\"slaMillis\":1000}],\"name\":\"T\",\"policies\":[{\"principal\":\"actor\",\"relation\":\"Notice\",\"rows\":{\"kind\":\"where\",\"predicate\":" ++ policyPred ++ "}}],\"principals\":[{\"claims\":[\"Sess\"],\"hiddenReads\":[\"Member\"],\"name\":\"actor\",\"opens\":[],\"reads\":[\"q\"],\"releases\":[],\"requests\":[],\"scopes\":[],\"updates\":[]}],\"psqlLogins\":[],\"publications\":[],\"queries\":[" ++ queryJson ++ "],\"refinements\":[],\"relations\":[" ++ noticeRel ++ "," ++ memberRel ++ "],\"snapshots\":[],\"sums\":[" ++ noticeEventSum ++ "],\"updatePrograms\":[],\"watches\":[]}]},\"emit\":{\"exports\":[]},\"format\":\"grizzle.desc\",\"spans\":{\"files\":[],\"spans\":[]},\"version\":44}"
+      checkAccess : String -> String -> (Outcome () -> List String) -> List String
+      checkAccess label desc f = case decodeInputBytes (bytesFromUtf8 desc) of
+        NotDecoded (MkUnreadable _ _ msg) => [label ++ " failed to decode: " ++ msg]
+        Decoded inp => case checkInstallation pg Fresh authorsOnly inp of
+          Done ci =>
+            let ls = installationLogical ci in
+            case entailConstraints (schemaOf ls) ls of
+              Done cp => f (mapOutcome (\_ => ()) (proveAccess cp (storagePlanOf ls) ls))
+              Refused rs => [label ++ " entailConstraints refused: " ++ joinBy "," (map refusalCode (neToList rs))]
+              Internal _ => [label ++ " entailConstraints ICE"]
+          Refused rs => [label ++ " checkInstallation refused: " ++ joinBy "; " (map (\r => refusalCode r ++ " (" ++ renderDoc (refusalMessage r) ++ ")") (neToList rs))]
+          Internal _ => [label ++ " checkInstallation ICE"]
+      expectAdmitted : String -> Outcome () -> List String
+      expectAdmitted _ (Done ()) = []
+      expectAdmitted label (Refused rs) = [label ++ ": unexpectedly refused " ++ joinBy "; " (map (\r => refusalCode r ++ " (" ++ renderDoc (refusalMessage r) ++ ")") (neToList rs))]
+      expectAdmitted label (Internal _) = [label ++ ": internal error"]
+      expectReason : String -> String -> Outcome () -> List String
+      expectReason label needle (Refused rs) =
+        if any (\r => refusalCode r == "GZ0090" && isInfixOf needle (renderDoc (refusalMessage r))) (neToList rs)
+          then []
+          else [label ++ ": expected GZ0090 mentioning " ++ needle ++ ", got " ++ joinBy "; " (map (\r => refusalCode r ++ " (" ++ renderDoc (refusalMessage r) ++ ")") (neToList rs))]
+      expectReason label needle (Done ()) = [label ++ ": unexpectedly admitted (expected GZ0090 mentioning " ++ needle ++ ")"]
+      expectReason label _ (Internal _) = [label ++ ": internal error"] in
+  checkAccess "Gate-only RosterBound with raising add + cast in selection"
+    (mkDesc rosterPred (mkRaisingQuery ""))
+    (expectAdmitted "Gate-only RosterBound with raising add + cast in selection")
+  ++ checkAccess "Gate-only RosterBound with ORDER BY LIMIT over unorderable g.sum"
+    (mkDesc rosterPred (mkSumOrderQuery ""))
+    (expectAdmitted "Gate-only RosterBound with ORDER BY LIMIT over unorderable g.sum")
+  ++ checkAccess "Combined RosterBound+ClaimBound with raising add + cast refused"
+    (mkDesc rosterAndClaimPred (mkRaisingQuery ownerBind))
+    (expectReason "Combined RosterBound+ClaimBound with raising add + cast refused" "a term that can raise an error")
+  ++ checkAccess "Combined RosterBound+ConstBound with raising add + cast refused"
+    (mkDesc rosterAndConstPred (mkRaisingQuery pubBind))
+    (expectReason "Combined RosterBound+ConstBound with raising add + cast refused" "a term that can raise an error")
+  ++ checkAccess "Combined RosterBound+ClaimBound with TiesByLayout g.sum order refused"
+    (mkDesc rosterAndClaimPred (mkSumOrderQuery ownerBind))
+    (expectReason "Combined RosterBound+ClaimBound with TiesByLayout g.sum order refused" "an order that does not decide every row")
+  ++ checkAccess "Combined RosterBound+ConstBound with TiesByLayout g.sum order refused"
+    (mkDesc rosterAndConstPred (mkSumOrderQuery pubBind))
+    (expectReason "Combined RosterBound+ConstBound with TiesByLayout g.sum order refused" "an order that does not decide every row")
+
 covering
 main : IO ()
 main = do
   pg <- assumePg19
-  let failures = concatMap verdict cases ++ claimKeyFailures ++ putInsertReadsFailures pg ++ setWiseErrorChannelFailures pg ++ accessProverRegressions pg ++ storedScopedDerivedFailures pg ++ rosterPolicyFailures pg
+  let failures = concatMap verdict cases ++ claimKeyFailures ++ putInsertReadsFailures pg ++ setWiseErrorChannelFailures pg ++ accessProverRegressions pg ++ storedScopedDerivedFailures pg ++ rosterPolicyFailures pg ++ rosterGateTermFailures pg
   traverse_ putStrLn failures
   putStrLn ("access: " ++ show (length cases) ++ " cases over " ++ show (length databases) ++ " databases, "
             ++ show (length failures) ++ " failures")

@@ -13,10 +13,16 @@
 ||| the binding) and reads only the view's columns, so it is a function of V_p(D); by induction over the term (every
 ||| other node reads only its children's rows, its own terms and the correlation rows its children export) the
 ||| program's rows, multiplicities and order are a function of V_p(D). Errors are part of the observation: a condition
-||| PostgreSQL may evaluate on a hidden row before the binding (it orders a scan's quals by cost, and pushes quals into
-||| subqueries) could raise there, so a program reading a claim-bound relation must have only leakproof conditions
-||| (AxLeakproofCatalog); one that may raise is refused. A function call's reads are not known to this check, so a call
-||| is refused wherever it stands. Permitted disclosures: none beyond V_p(D) (timing excluded).
+||| PostgreSQL may evaluate on a hidden row before a row-level binding (it orders a scan's quals by cost, and pushes
+||| quals into subqueries) could raise there, and an undecided order breaks ties by physical layout which hidden rows
+||| change, so a program reading a row-filtered relation (ClaimBound, ConstBound, or a RosterBound carrying row-level
+||| claim or constant equalities) must have only leakproof conditions (AxLeakproofCatalog) and decided orders; one that
+||| may raise or tie is refused. A gate-only RosterBound (no row-level equalities) is all-or-nothing: when every gate
+||| is open V_p(D) = R (zero hidden rows, identical to EveryRow), and when any gate is closed PostgreSQL evaluates the
+||| RLS `USING ((SELECT pr__()))` clause at security_level = 0 strictly before any security_level >= 1 non-leakproof
+||| expression, join condition, aggregate, ORDER BY or LIMIT, yielding zero rows and zero errors. A function call's
+||| reads are not known to this check, so a call is refused wherever it stands. Permitted disclosures: none beyond
+||| V_p(D) (timing excluded).
 module Grizzle.Access.Terms
 
 import Data.List
@@ -611,6 +617,12 @@ occurrence s v eqs bmap used i q hd =
     -- an import read through the principal's barrier view
     ReadThroughImport => Done (MkReading (singletonMap q cols) [] AllLeakproof OrdersDecided)
     ReadGranted EveryRow => Done (MkReading (singletonMap q cols) [] AllLeakproof OrdersDecided)
+    -- A gate-only RosterBound (`bs = []`, `cs = []`) is all-or-nothing: when every gate is open, every row of `q` is
+    -- visible (zero hidden rows exist, identical to EveryRow); when any gate is closed, PostgreSQL enforces RLS
+    -- `USING ((SELECT pr__()))` at security_level = 0 before any security_level >= 1 non-leakproof expression, ORDER BY,
+    -- LIMIT or aggregate. A RosterBound combined with row-level claim/const equalities still has hidden rows when open
+    -- and stays in claimBound.
+    ReadGranted (RosterBound _ [] []) => Done (MkReading (singletonMap q cols) [] AllLeakproof OrdersDecided)
     ReadGranted rows =>
       case map rowBindingText (filter (not . statesRowBinding (attributes hd) eqs bmap i) (viewBindings rows)) of
         [] => Done (MkReading (singletonMap q cols) [q] AllLeakproof OrdersDecided)

@@ -16,10 +16,19 @@
  * - online migration lifecycle (`migrate new` + `migrate`): transitions `allTuples` -> `RosterBound` ->
  *   altered `RosterBound` (adding a constant filter column) -> `allTuples` (`--contract`), applying every
  *   migration live to PostgreSQL 19 and verifying clean `PolicyReaderRole` creation, `ALTER POLICY`, and cleanup;
+ * - gate-only `RosterBound` raising-term and order adversarial proof on live PG 19: a gate-only `RosterBound`
+ *   table (`Notice`) with raising filters (`g.add`, `g.div`, narrowing `g.cast`, checked refinement `g.cast`),
+ *   raising projections, `ORDER BY ... LIMIT 1` over an unorderable `g.sum` column, and an inner join against an
+ *   `EveryRow` table (`PublicTag`) compiles cleanly; with poison rows inserted (`2147483647 + 1` -> `22003`,
+ *   `10 / 0` -> `22012`, `3000000000::int4` -> `22003`, `-5::PosInt` -> `23514`, `'not-an-int'::int4` -> `22P02`),
+ *   deactivated and absent members observe 0 rows and ZERO PostgreSQL errors (proving PG 19 evaluates RLS
+ *   `USING ((SELECT pr__()))` at `security_level = 0` strictly before any `security_level >= 1` non-leakproof
+ *   expression, join, `ORDER BY` or `LIMIT`), while an active member observes all rows identically to `EveryRow`;
  * - compile-time refusals: partial-PK, non-PK, correlated, antijoin, disjunction, float, and derived-relation
  *   semijoins (`GZ0090`), missing `hiddenReads` (`GZ0718`), compile-time non-escalation when a roster-bound
  *   principal writes its own roster relation (`GZ0720`), `psqlLogin` serving a roster-bound policy (`GZ0715`),
- *   un-gated table referencing a roster-gated parent (`GZ0707`), and raising selection qual over hidden rows (`GZ0090`);
+ *   un-gated table referencing a roster-gated parent (`GZ0707`), and combined `RosterBound` + row-level
+ *   `ClaimBound` / `ConstBound` policies with raising selection quals or undecided `g.sum` orders (`GZ0090`);
  * - gated parent inclusion: a read of a roster-gated parent semijoined to a child included in it keeps the
  *   parent (the inclusion never rewrites the read onto the child alone), so it answers the child's rows with the
  *   gate open and no row to an inactive or absent member.
@@ -488,6 +497,13 @@ const refusalBase = `import * as g from "@bjornpagen/grizzle/schema"
 const Email = g.refinement("Email", g.str.bytes(254))
 const OrgId = g.refinement("OrgId", g.str.bytes(64))
 const DocId = g.refinement("DocId", g.str.matching(g.regex("^d_[0-9a-z_]{1,32}$")))
+const NoticeTag = g.unorderedEnumeration("NoticeTag", ["created", "noted"])
+const NoticeEvent = g.sum(
+	"NoticeEvent",
+	NoticeTag,
+	{ created: {}, noted: { note: g.str.bytes(100) } },
+	{ created: g.noCheck, noted: g.noCheck }
+)
 const Members = g.lockGroup("Members", { email: Email }, g.anyFirstInsert, g.keyed, g.kept)
 const Member = g.mutable(Members, "Member", { email: Email, active: g.bool }, (r) => [r.email])
 const OrgMember = g.relation("OrgMember", { org: OrgId, email: Email, active: g.bool }, (r) => [r.org, r.email])
@@ -501,6 +517,11 @@ const ActiveMember = g.derivedRelationKeyed(
 	(r) => [r.email]
 )
 const Doc = g.relation("Doc", { id: DocId, title: g.str.bytes(200), score: g.int8 }, (r) => [r.id])
+const ScopedNotice = g.relation(
+	"ScopedNotice",
+	{ id: DocId, owner: Email, published: g.bool, score: g.int8, event: NoticeEvent },
+	(r) => [r.id]
+)
 const Note = g.relation("Note", { id: DocId, docId: DocId }, (r) => [r.id])
 const Session = g.claims("Session", { email: Email, score: g.float8 }, g.fromToken)
 `
@@ -563,10 +584,225 @@ export const member = g.principal(
 export const app = g.loginRole("app", RosterPol, [member], 4, 10_000)
 `
 
+const adversarialSchema = `import * as g from "@bjornpagen/grizzle/schema"
+
+const Email = g.refinement("Email", g.str.bytes(254))
+const DocId = g.refinement("DocId", g.str.matching(g.regex("^d_[0-9a-z_]{1,32}$")))
+export const PosInt = g.checkedRefinement("PosInt", g.int4, (v) => g.gt(v, 0n))
+export const NoticeTag = g.unorderedEnumeration("NoticeTag", ["created", "noted"])
+export const NoticeEvent = g.sum(
+	"NoticeEvent",
+	NoticeTag,
+	{
+		created: {},
+		noted: { note: g.str.bytes(100) }
+	},
+	{
+		created: g.noCheck,
+		noted: g.noCheck
+	}
+)
+const Members = g.lockGroup("Members", { email: Email }, g.anyFirstInsert, g.keyed, g.kept)
+const Member = g.mutable(Members, "Member", { email: Email, active: g.bool }, (r) => [r.email])
+const Notice = g.relation(
+	"Notice",
+	{
+		id: DocId,
+		a: g.int4,
+		b: g.int4,
+		big: g.int8,
+		rawText: g.str.bytes(64),
+		event: NoticeEvent
+	},
+	(r) => [r.id]
+)
+const PublicTag = g.relation(
+	"PublicTag",
+	{ id: DocId, label: g.str.bytes(64) },
+	(r) => [r.id]
+)
+
+const Session = g.claims("Session", { email: Email }, g.fromToken)
+
+export const RosterPol = g.schema("RosterPol", [Member, Notice, PublicTag], [Session, Members])
+
+export const filterAdd = g
+	.query("filterAdd", RosterPol)
+	.scans(Notice)
+	.params({})
+	.rule((r) => {
+		const { n } = r.vars({ n: Notice })
+		return r
+			.atom(Notice, { id: n.id, a: n.a, b: n.b })
+			.select(g.gt(g.add(n.a, n.b), g.int4.of(0n)))
+			.project({ id: n.id })
+	})
+
+export const filterDiv = g
+	.query("filterDiv", RosterPol)
+	.scans(Notice)
+	.params({})
+	.rule((r) => {
+		const { n } = r.vars({ n: Notice })
+		return r
+			.atom(Notice, { id: n.id, b: n.b })
+			.select(g.gt(g.div(g.int4.of(10n), n.b), g.int4.of(0n)))
+			.project({ id: n.id })
+	})
+
+export const filterCastRange = g
+	.query("filterCastRange", RosterPol)
+	.scans(Notice)
+	.params({})
+	.rule((r) => {
+		const { n } = r.vars({ n: Notice })
+		return r
+			.atom(Notice, { id: n.id, big: n.big })
+			.select(g.gt(g.cast(g.int4, n.big), g.int4.of(0n)))
+			.project({ id: n.id })
+	})
+
+export const filterCastRefinement = g
+	.query("filterCastRefinement", RosterPol)
+	.scans(Notice)
+	.params({})
+	.rule((r) => {
+		const { n } = r.vars({ n: Notice })
+		return r
+			.atom(Notice, { id: n.id, a: n.a })
+			.select(g.gt(g.cast(g.int4, g.cast(PosInt, n.a)), g.int4.of(0n)))
+			.project({ id: n.id })
+	})
+
+export const projAdd = g
+	.query("projAdd", RosterPol)
+	.scans(Notice)
+	.params({})
+	.rule((r) => {
+		const { n } = r.vars({ n: Notice })
+		return r
+			.atom(Notice, { id: n.id, a: n.a, b: n.b })
+			.project({ id: n.id, total: g.add(n.a, n.b) })
+	})
+
+export const topNoticeWithSum = g
+	.query("topNoticeWithSum", RosterPol)
+	.params({})
+	.rule((r) => {
+		const { n } = r.vars({ n: Notice })
+		return r
+			.atom(Notice, { id: n.id, rawText: n.rawText, event: n.event })
+			.project({ id: n.id, rawText: n.rawText, event: n.event })
+	})
+	.orderBy((row) => [g.asc(row.id)])
+	.take(1)
+
+export const joinPublicRaising = g
+	.query("joinPublicRaising", RosterPol)
+	.scans(Notice, PublicTag)
+	.params({})
+	.rule((r) => {
+		const { n, p } = r.vars({ n: Notice, p: PublicTag })
+		return r
+			.atom(PublicTag, { id: p.id, label: p.label })
+			.atom(Notice, { id: p.id, a: n.a, b: n.b, event: n.event })
+			.select(g.gt(g.add(n.a, n.b), g.int4.of(0n)))
+			.project({ id: p.id, label: p.label, total: g.add(n.a, n.b), event: n.event })
+	})
+	.orderBy((row) => [g.asc(row.id)])
+	.take(1)
+
+export const addNotice = g.updateProgram(
+	"addNotice",
+	RosterPol,
+	g.call,
+	g
+		.transition(RosterPol)
+		.params({ rows: g.tuplesOf(Notice) })
+		.changes((u, p) => [u.insert(Notice, p.rows)]),
+	[],
+	[],
+	() => []
+)
+
+export const addPublicTag = g.updateProgram(
+	"addPublicTag",
+	RosterPol,
+	g.call,
+	g
+		.transition(RosterPol)
+		.params({ rows: g.tuplesOf(PublicTag) })
+		.changes((u, p) => [u.insert(PublicTag, p.rows)]),
+	[],
+	[],
+	() => []
+)
+
+export const putMember = g.updateProgram(
+	"putMember",
+	RosterPol,
+	g.call,
+	g
+		.transition(RosterPol)
+		.params({ email: Email, active: g.bool })
+		.changes((u, p) => [u.put(Member, (r) => r.project({ email: p.email, active: p.active }))]),
+	[],
+	[],
+	() => []
+)
+
+export const member = g.principal(
+	"member",
+	RosterPol,
+	[Session],
+	[
+		filterAdd,
+		filterDiv,
+		filterCastRange,
+		filterCastRefinement,
+		projAdd,
+		topNoticeWithSum,
+		joinPublicRaising
+	],
+	[],
+	[],
+	[Member],
+	[
+		g.policy(
+			Notice,
+			g.tuplesWhere((_t, j) => j.semijoin(Member, { email: Session.claim.email, active: true }))
+		),
+		g.policy(PublicTag, g.allTuples)
+	],
+	[],
+	[]
+)
+
+export const operator = g.principal(
+	"operator",
+	RosterPol,
+	[],
+	[],
+	[putMember, addNotice, addPublicTag],
+	[],
+	[],
+	[
+		g.policy(Member, g.allTuples),
+		g.policy(Notice, g.allTuples),
+		g.policy(PublicTag, g.allTuples)
+	],
+	[],
+	[]
+)
+
+export const app = g.loginRole("app", RosterPol, [member, operator], 6, 10_000)
+`
+
 const scenarios = [
 	"active-revoked-absent-and-zero-select",
 	"scale-and-plan-budget",
 	"online-migration-lifecycle",
+	"gate-only-raising-and-order-adversarial",
 	"compile-refusals",
 	"gated-parent-inclusion"
 ] as const
@@ -884,24 +1120,305 @@ export const app = g.loginRole("app", RosterPol, [p], 2, 2_000)
 					checkoutRoot,
 					member,
 					database,
-					"raising selection qual over hidden rows of roster-gated table refused GZ0090",
+					"combined RosterBound+ClaimBound with raising selection qual refused GZ0090",
 					`${refusalBase}
-export const RosterPol = g.schema("RosterPol", [Member, Doc], [Session, Members])
-export const leaky = g.query("leaky", RosterPol).scans(Doc).rule((r) => {
-	const { d } = r.vars({ d: Doc })
+export const RosterPol = g.schema("RosterPol", [Member, ScopedNotice], [Session, Members])
+export const leaky = g.query("leaky", RosterPol).scans(ScopedNotice).rule((r) => {
+	const { n } = r.vars({ n: ScopedNotice })
 	return r
-		.atom(Doc, { id: d.id, score: d.score })
-		.select(g.eq(g.div(g.int8.of(10n), d.score), g.int8.of(1n)))
-		.project({ id: d.id })
+		.atom(ScopedNotice, { id: n.id, owner: Session.claim.email, score: n.score })
+		.select(g.eq(g.div(g.int8.of(10n), n.score), g.int8.of(1n)))
+		.project({ id: n.id })
 })
 export const p = g.principal("p", RosterPol, [Session], [leaky], [], [], [Member], [
-	g.policy(Doc, g.tuplesWhere((_t, j) => j.semijoin(Member, { email: Session.claim.email, active: true })))
+	g.policy(
+		ScopedNotice,
+		g.tuplesWhere((t, j) =>
+			g.and(
+				g.eq(t.owner, Session.claim.email),
+				j.semijoin(Member, { email: Session.claim.email, active: true })
+			)
+		)
+	)
 ], [], [])
 export const app = g.loginRole("app", RosterPol, [p], 2, 2_000)
 `,
 					"GZ0090",
-					""
+					"a term that can raise an error"
 				)
+
+				yield* expectCompileRefusal(
+					checkoutRoot,
+					member,
+					database,
+					"combined RosterBound+ConstBound with raising selection qual refused GZ0090",
+					`${refusalBase}
+export const RosterPol = g.schema("RosterPol", [Member, ScopedNotice], [Session, Members])
+export const leaky = g.query("leaky", RosterPol).scans(ScopedNotice).rule((r) => {
+	const { n } = r.vars({ n: ScopedNotice })
+	return r
+		.atom(ScopedNotice, { id: n.id, published: g.bool.of(true), score: n.score })
+		.select(g.gt(g.add(n.score, g.int8.of(1n)), g.int8.of(0n)))
+		.project({ id: n.id })
+})
+export const p = g.principal("p", RosterPol, [Session], [leaky], [], [], [Member], [
+	g.policy(
+		ScopedNotice,
+		g.tuplesWhere((t, j) =>
+			g.and(
+				t.published,
+				j.semijoin(Member, { email: Session.claim.email, active: true })
+			)
+		)
+	)
+], [], [])
+export const app = g.loginRole("app", RosterPol, [p], 2, 2_000)
+`,
+					"GZ0090",
+					"a term that can raise an error"
+				)
+
+				yield* expectCompileRefusal(
+					checkoutRoot,
+					member,
+					database,
+					"combined RosterBound+ClaimBound with undecided g.sum order refused GZ0090",
+					`${refusalBase}
+export const RosterPol = g.schema("RosterPol", [Member, ScopedNotice], [Session, Members])
+export const ordered = g
+	.query("ordered", RosterPol)
+	.scans(ScopedNotice)
+	.rule((r) => {
+		const { n } = r.vars({ n: ScopedNotice })
+		return r
+			.atom(ScopedNotice, { id: n.id, owner: Session.claim.email, event: n.event })
+			.project({ id: n.id, event: n.event })
+	})
+	.orderBy((row) => [g.asc(row.id)])
+	.take(1)
+export const p = g.principal("p", RosterPol, [Session], [ordered], [], [], [Member], [
+	g.policy(
+		ScopedNotice,
+		g.tuplesWhere((t, j) =>
+			g.and(
+				g.eq(t.owner, Session.claim.email),
+				j.semijoin(Member, { email: Session.claim.email, active: true })
+			)
+		)
+	)
+], [], [])
+export const app = g.loginRole("app", RosterPol, [p], 2, 2_000)
+`,
+					"GZ0090",
+					"an order that does not decide every row"
+				)
+
+				yield* expectCompileRefusal(
+					checkoutRoot,
+					member,
+					database,
+					"combined RosterBound+ConstBound with undecided g.sum order refused GZ0090",
+					`${refusalBase}
+export const RosterPol = g.schema("RosterPol", [Member, ScopedNotice], [Session, Members])
+export const ordered = g
+	.query("ordered", RosterPol)
+	.scans(ScopedNotice)
+	.rule((r) => {
+		const { n } = r.vars({ n: ScopedNotice })
+		return r
+			.atom(ScopedNotice, { id: n.id, published: g.bool.of(true), event: n.event })
+			.project({ id: n.id, event: n.event })
+	})
+	.orderBy((row) => [g.asc(row.id)])
+	.take(1)
+export const p = g.principal("p", RosterPol, [Session], [ordered], [], [], [Member], [
+	g.policy(
+		ScopedNotice,
+		g.tuplesWhere((t, j) =>
+			g.and(
+				t.published,
+				j.semijoin(Member, { email: Session.claim.email, active: true })
+			)
+		)
+	)
+], [], [])
+export const app = g.loginRole("app", RosterPol, [p], 2, 2_000)
+`,
+					"GZ0090",
+					"an order that does not decide every row"
+				)
+				return
+			}
+
+			if (scenario === "gate-only-raising-and-order-adversarial") {
+				const dir = yield* installSchema(checkoutRoot, member, database, adversarialSchema)
+				const admin = yield* client(member, database)
+				const readerRole = `r__${root}__member`
+
+				const safeAndPoisonProg = Arr.join(
+					[
+						`import { Effect, Logger } from "effect"`,
+						`import * as G from "@bjornpagen/grizzle/run"`,
+						`import * as T from "./roster-pol.schema.g.js"`,
+						`const layer = G.NodeDb.layer({ login: T.app, deploymentId: "roster-adv", reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }, credential: { tag: "Peer" }, host: { tag: "LongLived" } })`,
+						`const run = (op) => Effect.runPromise(op.pipe(G.Deadline.within("20 seconds"), Effect.provide(layer), Effect.provide(Logger.layer([]))))`,
+						`const runResult = (op) => Effect.runPromise(Effect.result(op).pipe(G.Deadline.within("20 seconds"), Effect.provide(layer), Effect.provide(Logger.layer([]))))`,
+						`const op = G.principal(T.app.roles.operator, {})`,
+						`const alice = G.principal(T.app.roles.member, { Session__email: "alice@club.test" })`,
+						`const carol = G.principal(T.app.roles.member, { Session__email: "carol@club.test" })`,
+						`const stranger = G.principal(T.app.roles.member, { Session__email: "stranger@club.test" })`,
+						`await run(G.write(T.putMember, { email: "alice@club.test", active: true }, op))`,
+						`await run(G.write(T.putMember, { email: "carol@club.test", active: false }, op))`,
+						`await run(G.write(T.addNotice, { rows: [{ id: "d_1", a: 10, b: 2, big: 50n, rawText: "42", event: { tag: "created" } }, { id: "d_2", a: 20, b: 5, big: 60n, rawText: "99", event: { tag: "noted", note: "hello" } }] }, op))`,
+						`await run(G.write(T.addPublicTag, { rows: [{ id: "d_1", label: "first" }, { id: "d_2", label: "second" }] }, op))`,
+						`const safeAliceAdd = await run(G.read(T.filterAdd, {}, alice))`,
+						`const safeAliceDiv = await run(G.read(T.filterDiv, {}, alice))`,
+						`const safeAliceCastRange = await run(G.read(T.filterCastRange, {}, alice))`,
+						`const safeAliceCastRef = await run(G.read(T.filterCastRefinement, {}, alice))`,
+						`const safeAliceProj = await run(G.read(T.projAdd, {}, alice))`,
+						`const safeAliceTop = await run(G.read(T.topNoticeWithSum, {}, alice))`,
+						`const safeAliceJoin = await run(G.read(T.joinPublicRaising, {}, alice))`,
+						`await run(G.write(T.addNotice, { rows: [{ id: "d_0_overflow", a: 2147483647, b: 1, big: 50n, rawText: "not-an-int", event: { tag: "created" } }, { id: "d_divzero", a: 10, b: 0, big: 50n, rawText: "10", event: { tag: "created" } }, { id: "d_bigcast", a: 10, b: 2, big: 3000000000n, rawText: "10", event: { tag: "created" } }, { id: "d_negref", a: -5, b: 2, big: 50n, rawText: "10", event: { tag: "noted", note: "poison" } }] }, op))`,
+						`await run(G.write(T.addPublicTag, { rows: [{ id: "d_0_overflow", label: "boom" }, { id: "d_divzero", label: "zero" }, { id: "d_bigcast", label: "wide" }, { id: "d_negref", label: "neg" }] }, op))`,
+						`const probeAll = async (who) => ({`,
+						`  filterAdd: await runResult(G.read(T.filterAdd, {}, who)),`,
+						`  filterDiv: await runResult(G.read(T.filterDiv, {}, who)),`,
+						`  filterCastRange: await runResult(G.read(T.filterCastRange, {}, who)),`,
+						`  filterCastRefinement: await runResult(G.read(T.filterCastRefinement, {}, who)),`,
+						`  projAdd: await runResult(G.read(T.projAdd, {}, who)),`,
+						`  topNoticeWithSum: await runResult(G.read(T.topNoticeWithSum, {}, who)),`,
+						`  joinPublicRaising: await runResult(G.read(T.joinPublicRaising, {}, who))`,
+						`})`,
+						`const summarize = (res) => Object.fromEntries(Object.entries(res).map(([k, v]) => [k, v._tag === "Success" ? { tag: "Success", count: v.success.length, ids: v.success.map((row) => row.id) } : { tag: "Failure" }]))`,
+						`const poisonCarol = summarize(await probeAll(carol))`,
+						`const poisonStranger = summarize(await probeAll(stranger))`,
+						`const poisonAlice = summarize(await probeAll(alice))`,
+						`console.log(JSON.stringify({`,
+						`  safeAliceAdd: safeAliceAdd.map((r) => r.id).sort(),`,
+						`  safeAliceDiv: safeAliceDiv.map((r) => r.id).sort(),`,
+						`  safeAliceCastRange: safeAliceCastRange.map((r) => r.id).sort(),`,
+						`  safeAliceCastRef: safeAliceCastRef.map((r) => r.id).sort(),`,
+						`  safeAliceProj: safeAliceProj.map((r) => r.id + ":" + String(r.total)).sort(),`,
+						`  safeAliceTop,`,
+						`  safeAliceJoin,`,
+						`  poisonCarol,`,
+						`  poisonStranger,`,
+						`  poisonAlice`,
+						`}))`
+					],
+					"\n"
+				)
+				const ran = yield* node(dir, safeAndPoisonProg, [], member, database, asSuperuser)
+				assert.equal(ran.status, 0, `gate-only adversarial run: ${Arr.join(ran.lines, "; ")}`)
+
+				const emptySuccess = { tag: "Success", count: 0, ids: [] }
+				assert.deepEqual(
+					printedJson(ran),
+					jsonOf({
+						safeAliceAdd: ["d_1", "d_2"],
+						safeAliceDiv: ["d_1", "d_2"],
+						safeAliceCastRange: ["d_1", "d_2"],
+						safeAliceCastRef: ["d_1", "d_2"],
+						safeAliceProj: ["d_1:12", "d_2:25"],
+						safeAliceTop: [{ id: "d_1", rawText: "42", event: { tag: "created" } }],
+						safeAliceJoin: [{ id: "d_1", label: "first", total: 12, event: { tag: "created" } }],
+						poisonCarol: {
+							filterAdd: emptySuccess,
+							filterDiv: emptySuccess,
+							filterCastRange: emptySuccess,
+							filterCastRefinement: emptySuccess,
+							projAdd: emptySuccess,
+							topNoticeWithSum: emptySuccess,
+							joinPublicRaising: emptySuccess
+						},
+						poisonStranger: {
+							filterAdd: emptySuccess,
+							filterDiv: emptySuccess,
+							filterCastRange: emptySuccess,
+							filterCastRefinement: emptySuccess,
+							projAdd: emptySuccess,
+							topNoticeWithSum: emptySuccess,
+							joinPublicRaising: emptySuccess
+						},
+						poisonAlice: {
+							filterAdd: { tag: "Failure" },
+							filterDiv: { tag: "Failure" },
+							filterCastRange: { tag: "Failure" },
+							filterCastRefinement: { tag: "Failure" },
+							projAdd: { tag: "Failure" },
+							topNoticeWithSum: { tag: "Success", count: 1, ids: ["d_0_overflow"] },
+							joinPublicRaising: { tag: "Failure" }
+						}
+					}),
+					"gate-only RosterBound admits raising terms and g.sum ORDER BY LIMIT; deactivated/absent members get 0 rows and 0 errors on poison rows while active member sees all rows identically to EveryRow"
+				)
+
+				const carolClaims = {
+					side: "r" as const,
+					json: '{"Session__email":"carol@club.test"}'
+				}
+				const strangerClaims = {
+					side: "r" as const,
+					json: '{"Session__email":"stranger@club.test"}'
+				}
+				const aliceClaims = {
+					side: "r" as const,
+					json: '{"Session__email":"alice@club.test"}'
+				}
+
+				const directSqlChecks: ReadonlyArray<{
+					readonly label: string
+					readonly sql: string
+					readonly aliceCode: string
+				}> = [
+					{
+						label: "int4 overflow WHERE filter",
+						sql: `SELECT "id" FROM "${root}"."Notice" WHERE ("a" + "b") > 0`,
+						aliceCode: "22003"
+					},
+					{
+						label: "int4 division by zero WHERE filter",
+						sql: `SELECT "id" FROM "${root}"."Notice" WHERE (10 / "b") > 0`,
+						aliceCode: "22012"
+					},
+					{
+						label: "text to int4 cast WHERE filter",
+						sql: `SELECT "id" FROM "${root}"."Notice" WHERE ("rawText")::int4 > 0`,
+						aliceCode: "22P02"
+					},
+					{
+						label: "int4 overflow projection",
+						sql: `SELECT "id", ("a" + "b") FROM "${root}"."Notice"`,
+						aliceCode: "22003"
+					},
+					{
+						label:
+							"EveryRow PublicTag joined with gate-only Notice on raising predicate and LIMIT 1",
+						sql: `SELECT p."id", n."event" FROM "${root}"."PublicTag" AS p JOIN "${root}"."Notice" AS n ON p."id" = n."id" WHERE (n."a" + n."b") > 0 ORDER BY p."id" ASC LIMIT 1`,
+						aliceCode: "22003"
+					}
+				]
+
+				for (const probe of directSqlChecks) {
+					const carolRes = yield* asRole(admin, readerRole, carolClaims, probe.sql)
+					assert.deepEqual(
+						carolRes,
+						{ state: "ok", rows: [], rowCount: 0 },
+						`deactivated member gets 0 rows and 0 errors for ${probe.label}`
+					)
+					const strangerRes = yield* asRole(admin, readerRole, strangerClaims, probe.sql)
+					assert.deepEqual(
+						strangerRes,
+						{ state: "ok", rows: [], rowCount: 0 },
+						`absent member gets 0 rows and 0 errors for ${probe.label}`
+					)
+					const aliceRes = yield* asRole(admin, readerRole, aliceClaims, probe.sql)
+					assert.equal(
+						aliceRes.state,
+						probe.aliceCode,
+						`active member observes exact PG error ${probe.aliceCode} on poison row for ${probe.label}`
+					)
+				}
 				return
 			}
 
@@ -1441,7 +1958,7 @@ export const rosterBackedRowSecurityHoldsOnPg19 = property.exhaust(
 			kind: "specification",
 			name: "roster-backed row security enforces PolicyReaderRole InitPlan, zero-SELECT isolation, O(log |R|) plan budget, online migrations, and compile-time non-escalation"
 		},
-		box: "active/revoked/absent enforcement & zero-SELECT isolation, 50k x 50k InitPlan O(log |R|) budget, online migration lifecycle, compile-time refusals, and a roster-gated parent read through an inclusion",
+		box: "active/revoked/absent enforcement & zero-SELECT isolation, 50k x 50k InitPlan O(log |R|) budget, online migration lifecycle, gate-only RosterBound raising/order adversarial PG 19 proof, compile-time refusals, and a roster-gated parent read through an inclusion",
 		kept: [],
 		kills: []
 	}
