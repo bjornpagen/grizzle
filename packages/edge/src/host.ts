@@ -44,6 +44,9 @@ interface Serving<S> {
 	readonly provide: Runner<S>
 }
 
+/** An endpoints module's answers: a request and how it is mounted, to its answer as data. */
+type Answers<S> = (request: Request, serving: Serving<S>) => Effect.Effect<Answer>
+
 /** A Web request handler over an endpoints module: a request and how it is mounted, to its response. */
 type Handler<S> = (request: Request, serving: Serving<S>) => Promise<Response>
 
@@ -263,20 +266,20 @@ const route = <S>(
 }
 
 /**
- * The Web handler serving endpoints modules, one per login: every HTTP endpoint and MCP endpoint the modules list (the
- * MCP endpoints of one name, of every login, as one), each MCP endpoint's protected resource metadata (RFC 9728), and
+ * The answers of endpoints modules, one per login: every HTTP endpoint and MCP endpoint the modules list (the MCP
+ * endpoints of one name, of every login, as one), each MCP endpoint's protected resource metadata (RFC 9728), and
  * nothing else. The modules' tables and their MCP endpoints' resources (each the one `resources` declares for it,
  * reached at its path) are built here, once, and a module that is no engine's output (serve.ts tablesOf), or a resource
  * configuration that names no canonical resource, throws, so a host over it never starts. A request is routed first
  * (route), answered there before any service is built; a routed one is mounted with its services (Serving.provide): its
- * caller verified as its endpoint admits before any byte of its body is read, then its call or exchange, each call within
- * its own login's SLA on its own login's session.
+ * caller read from its sessions' source as its endpoint admits before any byte of its body is read, then its call or
+ * exchange, each call within its own login's SLA on its own login's session.
  */
-export const handlerOf = <S>(
+export const answersOf = <S>(
 	modules: Arr.NonEmptyReadonlyArray<Endpoints<string, S>>,
 	mcpSettings: { readonly [name: string]: string },
 	resources: McpResources
-): Handler<Served<S>> => {
+): Answers<Served<S>> => {
 	const tables = Result.getOrThrowWith(
 		tablesOf(modules, mcpSettings),
 		(fault) => new Error(`grizzle-edge: the endpoints module is not the engine's: ${fault}`)
@@ -285,30 +288,39 @@ export const handlerOf = <S>(
 		routesOf(tables, resources),
 		(fault) => new Error(`grizzle-edge: the MCP endpoints' protected resource: ${fault}`)
 	)
-	const appFor = (serving: Serving<Served<S>>) =>
-		Effect.gen(function* () {
-			const source = (yield* Http.HttpServerRequest.HttpServerRequest).source
-			if (!(source instanceof Request)) {
-				return yield* Effect.die("unreachable: a Web handler's request is a Request")
-			}
-			const routed = route(routes, serving, source)
-			const answered =
-				routed.tag === "answered"
-					? yield* routed.answer
-					: yield* routed
-							.serve(serving.sessions, serving.provide)
-							.pipe(
-								Effect.catch((error) =>
-									error.pipe(refusalAnswer(routed.challenger), Effect.succeed)
-								)
-							)
-			return toResponse(answered)
-		})
 	return (request, serving) =>
-		HttpEffect.toWebHandlerWith<never, HttpServerRequest.HttpServerRequest>(Context.empty())(
-			appFor(serving)
-		)(request)
+		Effect.suspend(() => {
+			const routed = route(routes, serving, request)
+			return routed.tag === "answered"
+				? routed.answer
+				: routed
+						.serve(serving.sessions, serving.provide)
+						.pipe(
+							Effect.catch((error) => error.pipe(refusalAnswer(routed.challenger), Effect.succeed))
+						)
+		})
 }
+
+/** The Web handler of a module's answers: each request's answer written as its response. */
+export const respondingWith =
+	<S>(answers: Answers<S>): Handler<S> =>
+	(request, serving) =>
+		HttpEffect.toWebHandlerWith<never, HttpServerRequest.HttpServerRequest>(Context.empty())(
+			Effect.gen(function* () {
+				const source = (yield* Http.HttpServerRequest.HttpServerRequest).source
+				if (!(source instanceof Request)) {
+					return yield* Effect.die("unreachable: a Web handler's request is a Request")
+				}
+				return toResponse(yield* answers(source, serving))
+			})
+		)(request)
+
+/** The Web handler serving endpoints modules, one per login: their answers (answersOf), each written as a response. */
+export const handlerOf = <S>(
+	modules: Arr.NonEmptyReadonlyArray<Endpoints<string, S>>,
+	mcpSettings: { readonly [name: string]: string },
+	resources: McpResources
+): Handler<Served<S>> => respondingWith(answersOf(modules, mcpSettings, resources))
 
 /** The layer form of a request's services, as Serving.provide: provide it, its construction's failure the call's. */
 export const providing =

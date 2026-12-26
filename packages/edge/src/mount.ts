@@ -1,4 +1,5 @@
 import * as R from "@bjornpagen/grizzle-run"
+import type { JsonObject } from "@bjornpagen/grizzle-text/json"
 import { Array as Arr, Context, Duration, Effect, Layer, ManagedRuntime, Result } from "effect"
 import type { Signature } from "effect/crypto"
 import { FetchHttpClient, type HttpClient } from "effect/http"
@@ -6,9 +7,9 @@ import { type Caller, callerOf, notRoleClaims, type Query } from "#edge/authoriz
 import { type ClerkConfig, clerkCrypto } from "#edge/clerk.ts"
 import { type CallError, RequestRefused } from "#edge/errors.ts"
 import type { Endpoints, ToolCall } from "#edge/generated.ts"
-import { handlerOf, providing, webResponse } from "#edge/host.ts"
+import { answersOf, handlerOf, providing, respondingWith, webResponse } from "#edge/host.ts"
 import { kept } from "#edge/kept.ts"
-import { plain, refusalAnswer } from "#edge/mcp.ts"
+import { type Answer, plain, refusalAnswer } from "#edge/mcp.ts"
 import { backendConfig } from "#edge/oauth/backend.ts"
 import {
 	type McpResources,
@@ -23,7 +24,9 @@ import {
 	clerkSessions,
 	credentialOf,
 	grantPayload,
-	sessionDecode
+	sessionDecode,
+	type Sessions,
+	verifiedSessions
 } from "#edge/sessions.ts"
 
 /**
@@ -103,9 +106,30 @@ export interface VercelHost<Env> {
 	readonly waitUntil: (promise: Promise<unknown>) => void
 }
 
-/** A Worker's module export: its fetch handler (developers.cloudflare.com/workers/runtime-apis/handlers/fetch). */
-export interface Worker<Env> {
+/**
+ * A Worker's module export: its fetch handler (developers.cloudflare.com/workers/runtime-apis/handlers/fetch), and
+ * `direct`, one request's direct part (Direct), for an application whose own fetch handler serves the module's login
+ * beside the mount. Both are made over the mount's one isolate state per deployment, so a Worker handshakes once per
+ * cold isolate however its requests reach the login.
+ */
+export interface Worker<Env, L extends string> {
 	readonly fetch: (request: Request, env: Env, context: WorkerContext) => Promise<Response>
+	readonly direct: (env: Env, context: WorkerContext) => Direct<L>
+}
+
+/**
+ * One request's direct part of a mounted Worker, over the host's pooler and the mount's isolate:
+ *
+ * - `db`: login L's QueryDb, for a program the application runs itself.
+ * - `call`: the request answered as the Worker's `fetch` answers it (the same route, method, role's claims, input,
+ *   SLA, statuses and bodies; host.ts answersOf), its caller `principal`: the payload a role's claims decode from
+ *   (oauth/attest.ts principalPayload), which the application has verified. `call` reads no bearer token and verifies
+ *   nothing of `principal`. An MCP endpoint's caller is a grant for its resource, never a payload, so its path
+ *   answers `unauthenticated`. The answer is data, its output JSON unwritten.
+ */
+export interface Direct<L extends string> {
+	readonly db: Layer.Layer<R.QueryDb<L>>
+	readonly call: (request: Request, principal: JsonObject) => Effect.Effect<Answer>
 }
 
 /**
@@ -292,7 +316,7 @@ const workers = <Env, L extends string>(
 	resources: McpResources,
 	mcpSettings: { readonly [name: string]: string },
 	host: WorkersHost<Env>
-): Worker<Env> => {
+): Worker<Env, L> => {
 	if (more > 0) {
 		throw new Error("grizzle-edge: a Worker mounts one login's module (its pooler's)")
 	}
@@ -305,7 +329,7 @@ const workers = <Env, L extends string>(
 	const isolates = new Map<string, R.CloudflareIsolate<L>>()
 	const isolateOf = (deployment: string) =>
 		isolates.getOrInsertComputed(deployment, () => R.CloudflareDb.isolate(module.login, deployment))
-	const handler = handlerOf<Bound<WorkerRequest> | Signature.Signature | HttpClient.HttpClient>(
+	const answers = answersOf<Bound<WorkerRequest> | Signature.Signature | HttpClient.HttpClient>(
 		[
 			bound(module, (self) =>
 				Effect.gen(function* () {
@@ -322,28 +346,36 @@ const workers = <Env, L extends string>(
 		mcpSettings,
 		resources
 	)
+	const handler = respondingWith(answers)
+	const requestOf = (env: Env, context: WorkerContext) => ({
+		connectionString: poolerConnection(host.pooler, env),
+		pooler: host.pooler.tag,
+		waitUntil: (promise: Promise<unknown>) => context.waitUntil(promise),
+		deploymentId: host.deployment(env)
+	})
+	const servingOf = (
+		workerRequest: ReturnType<typeof requestOf>,
+		sessions: Sessions<Signature.Signature | HttpClient.HttpClient>
+	) => ({
+		sessions,
+		authorizedParties: clerk.authorizedParties,
+		provide: runnerOf(
+			providing(
+				Layer.mergeAll(clerkServices, R.noSqlTools, Layer.succeed(WorkerRequest, workerRequest))
+			)
+		)
+	})
 	return {
 		fetch: (request, env, context) => {
-			const deployment = host.deployment(env)
+			const workerRequest = requestOf(env, context)
 			const pooler = host.pooler
-			const workerRequest = {
-				connectionString: poolerConnection(pooler, env),
-				pooler: pooler.tag,
-				waitUntil: (promise: Promise<unknown>) => context.waitUntil(promise),
-				deploymentId: deployment
-			}
-			const services = Layer.mergeAll(
-				clerkServices,
-				R.noSqlTools,
-				Layer.succeed(WorkerRequest, workerRequest)
-			)
 			if (pooler.tag === "Hyperdrive" && new URL(request.url).pathname === probePath) {
 				if (!deployAdmitted(request, pooler.deployToken(env))) {
 					return Promise.resolve(webResponse(probeRefused))
 				}
 				const probed = answerProbe(request, module.login.name).pipe(
 					R.Deadline.within(sla),
-					providing(R.CloudflareDb.layer(isolateOf(deployment), workerRequest))
+					providing(R.CloudflareDb.layer(isolateOf(workerRequest.deploymentId), workerRequest))
 				)
 				return Effect.runPromise(
 					probed.pipe(
@@ -352,11 +384,15 @@ const workers = <Env, L extends string>(
 					)
 				)
 			}
-			return handler(request, {
-				sessions: clerkSessions(clerkSources(clerk, env)),
-				authorizedParties: clerk.authorizedParties,
-				provide: runnerOf(providing(services))
-			})
+			return handler(request, servingOf(workerRequest, clerkSessions(clerkSources(clerk, env))))
+		},
+		direct: (env, context) => {
+			const workerRequest = requestOf(env, context)
+			return {
+				db: R.CloudflareDb.layer(isolateOf(workerRequest.deploymentId), workerRequest),
+				call: (request, principal) =>
+					answers(request, servingOf(workerRequest, verifiedSessions(principal)))
+			}
 		}
 	}
 }
@@ -489,8 +525,8 @@ export interface Hosts<Env> {
 }
 
 /** What each host's mount answers: a Worker, or a long-lived process's handler. */
-interface MountedBy<Env> {
-	readonly workers: Worker<Env>
+interface MountedBy<Env, Ls extends readonly [string, ...Array<string>]> {
+	readonly workers: Worker<Env, Ls[0]>
 	readonly node: Mounted
 	readonly vercel: Mounted
 }
@@ -539,7 +575,7 @@ export const mount = <
 	readonly mcp: McpDoor
 	readonly kind: K
 	readonly host: Hosts<Env>[K]
-}): MountedBy<Env>[K] => {
+}): MountedBy<Env, Ls>[K] => {
 	Result.getOrThrowWith(
 		backendConfig(options.clerk.apiUrl, options.clerk.organizations),
 		(fault) => new Error(`grizzle-edge: the Clerk configuration: ${fault}`)
@@ -547,16 +583,17 @@ export const mount = <
 	const { clerk } = options
 	const { resources, settings: mcpSettings } = doorOf(options.mcp, options.modules, clerk.issuer)
 	const [first, ...rest] = options.modules
-	const mounters: { readonly [H in keyof Hosts<Env>]: (host: Hosts<Env>[H]) => MountedBy<Env>[H] } =
-		{
-			workers: (host) => workers(first, rest.length, clerk, resources, mcpSettings, host),
-			node: (host) =>
-				longLived(options.modules, clerk, resources, mcpSettings, host, { tag: "LongLived" }),
-			vercel: (host) =>
-				longLived(options.modules, clerk, resources, mcpSettings, host, {
-					tag: "Freezable",
-					waitUntil: host.waitUntil
-				})
-		}
+	const mounters: {
+		readonly [H in keyof Hosts<Env>]: (host: Hosts<Env>[H]) => MountedBy<Env, Ls>[H]
+	} = {
+		workers: (host) => workers(first, rest.length, clerk, resources, mcpSettings, host),
+		node: (host) =>
+			longLived(options.modules, clerk, resources, mcpSettings, host, { tag: "LongLived" }),
+		vercel: (host) =>
+			longLived(options.modules, clerk, resources, mcpSettings, host, {
+				tag: "Freezable",
+				waitUntil: host.waitUntil
+			})
+	}
 	return mounters[options.kind](options.host)
 }

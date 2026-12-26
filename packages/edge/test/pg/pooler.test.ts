@@ -8,19 +8,26 @@
  * probe counter moved; over `Pooled`, a pooler with no cache, no probe runs: the counter stands where it stood, and
  * the cold call cost no statement and no row lock beyond its handshake, its lease and itself.
  *
+ * It also holds that a Worker has one isolate state however a request reaches its login: its `fetch`, its direct call
+ * and its direct QueryDb (mount.ts Direct) handshake, and over Hyperdrive probe, once per cold isolate between them.
+ *
  * Oracle: PostgreSQL's own row, the installation's probe counter (`cache_probe.n`), read by a superuser after the
  * call was answered.
  */
 
+import * as R from "@bjornpagen/grizzle-run"
+import { jsonObject } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember } from "@bjornpagen/testing/resources"
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
 import { mountCaller } from "#edge-test/edge.fixtures.ts"
-import { doorWorker } from "#edge-test/pg/door.endpoints.ts"
+import { doorWorker, whoRun } from "#edge-test/pg/door.endpoints.ts"
 import { installed, superuserClient } from "#edge-test/pg/door.fixtures.ts"
+import { providing, webResponse } from "#edge/host.ts"
 import { mount, type WorkerPooler } from "#edge/mount.ts"
+import { principalPayload } from "#edge/oauth/attest.ts"
 
 /** The member as a Worker's pooler would reach it for login `l_door_a`: its connection string, over its socket. */
 const connectionOf = (member: PgMember, database: string): string =>
@@ -107,9 +114,98 @@ export const aWorkersColdCallProbesTheCacheOnlyOverHyperdrive = property.exhaust
 		kills: [
 			{
 				file: "packages/edge/src/mount.ts",
-				original: "pooler: pooler.tag,",
+				original: "pooler: host.pooler.tag,",
 				replacement: 'pooler: "Hyperdrive" as const,',
 				why: "Every Worker's session is made for Hyperdrive, as it was until 26 Dec 2026: a Worker over a pooler that caches nothing runs the cache probe on each cold isolate, an extra pipeline and a row lock on the installation's one probe row."
+			}
+		]
+	}
+)
+
+/** The ways a request reaches a mounted Worker's login: its `fetch`, its direct call, its direct QueryDb. */
+const ways = ["fetch", "call", "db"] as const
+
+/** The session's payload as the application verified it: what `fetch` decodes the role's claims from. */
+const verified = principalPayload(jsonObject([["sub", "user_2abc"]]), [])
+
+/**
+ * A cold isolate's two reads through one mounted Worker over Hyperdrive, each by any of its ways, answer the same
+ * rows, and the cache probe ran once: the ways share the mount's one isolate state, so the second read handshakes and
+ * probes nothing.
+ */
+export const aWorkersWaysToItsLoginShareOneColdIsolate = property.exhaust(
+	finite((source) => ({
+		first: source.draw(element(ways)),
+		second: source.draw(element(ways))
+	})),
+	{
+		needs: { db: Database.fresh(installed) },
+		situations: [],
+		check:
+			({ db }) =>
+			(order) =>
+				Effect.gen(function* () {
+					const clone = yield* db
+					const { clerk, env, get } = yield* mountCaller
+					const worker = mount({
+						modules: [doorWorker],
+						clerk,
+						mcp: { tag: "Unserved" },
+						kind: "workers",
+						host: {
+							pooler: poolerOf("Hyperdrive", connectionOf(clone.member, clone.name)),
+							deployment: () => "d_direct"
+						}
+					})
+					const background: Array<Promise<unknown>> = []
+					const context = { waitUntil: (promise: Promise<unknown>) => background.push(promise) }
+					const read = (way: (typeof ways)[number]): Effect.Effect<string> => {
+						switch (way) {
+							case "fetch":
+								return Effect.promise(() =>
+									worker.fetch(get("/who"), env, context).then((response) => response.text())
+								)
+							case "call":
+								return worker
+									.direct(env, context)
+									.call(new Request("https://edge.example/who"), verified)
+									.pipe(
+										Effect.flatMap((answer) => Effect.promise(() => webResponse(answer).text()))
+									)
+							case "db":
+								return whoRun(verified).pipe(
+									providing(Layer.merge(worker.direct(env, context).db, R.noSqlTools)),
+									Effect.orDie
+								)
+						}
+					}
+					const first = yield* read(order.first)
+					const second = yield* read(order.second)
+					yield* Effect.forEach(background, (settling) => Effect.promise(() => settling), {
+						concurrency: "unbounded",
+						discard: true
+					})
+					assert.equal(second, first, "both reads answer the session's login and role")
+					assert.equal(
+						yield* probeCount(clone.member, clone.name),
+						"1",
+						"the cache probe ran once: one cold isolate"
+					)
+				}),
+		show: (order) => `${order.first}, then ${order.second}`,
+		oracle: {
+			kind: "specification",
+			name: "PostgreSQL's own row: the installation's cache probe counter after both reads"
+		},
+		box: "every ordered pair of the ways a request reaches a Worker's login",
+		kept: [],
+		kills: [
+			{
+				file: "packages/edge/src/mount.ts",
+				original: "db: R.CloudflareDb.layer(isolateOf(workerRequest.deploymentId), workerRequest),",
+				replacement:
+					"db: R.CloudflareDb.layer(R.CloudflareDb.isolate(module.login, workerRequest.deploymentId), workerRequest),",
+				why: "The direct QueryDb is made over an isolate state of its own, as Canon's was until this change: a cold Worker handshakes and probes twice, once for the application's reads and once for the mount's."
 			}
 		]
 	}

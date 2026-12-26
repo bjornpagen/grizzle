@@ -82,7 +82,7 @@ One `mount`, three hosts, the same module and Clerk configuration; `kind` picks 
 
 | `kind` | `host` | Answers | Database service |
 |---|---|---|---|
-| `workers` | `pooler` (below), `deployment(env)` | `{ fetch(request, env, ctx) }`, the Worker's export | `R.CloudflareDb`: a `pg.Client` per request over the Worker's pooler |
+| `workers` | `pooler` (below), `deployment(env)` | `{ fetch(request, env, ctx), direct(env, ctx) }`: `fetch` the Worker's export, `direct` a request's direct part (below) | `R.CloudflareDb`: a `pg.Client` per request over the Worker's pooler |
 | `node` | `env`, `reach`, `credential`, `deploymentId`, `sqlTools` | `{ fetch(request), dispose() }`; serve `fetch` with the Node entry's `listen` | `R.NodeDb` on a `LongLived` host |
 | `vercel` | `env`, `reach`, `credential`, `deploymentId`, `sqlTools`, `waitUntil` (from `@vercel/functions`) | `{ fetch(request), dispose() }`; export `fetch` as the route's `POST` | `R.NodeDb` on a `Freezable` host |
 
@@ -147,6 +147,40 @@ Over Hyperdrive:
 - **What a Worker cannot run.** Hyperdrive serves no COPY and no replication, and a Worker's database service is
   `QueryDb` alone over either pooler, so a load or a watch is no endpoint's on Cloudflare: an endpoint's program is `R.ProgramOf<"QueryCap">` (a read, a page or a write), and a module naming
   another does not typecheck. Live reads on Workers wait on the Durable Object broker (DESIGN-FINAL).
+
+### A Worker's direct part
+
+A Worker's mount also answers `direct(env, ctx)`: one request's direct part, for an application whose own fetch handler
+serves the module's login beside the mount (a page's loader that verified the session already, a program the
+application runs itself).
+
+```ts
+// src/worker.ts
+const edge = mount({ modules: [webEndpoints], clerk, mcp: { tag: "Unserved" }, kind: "workers", host })
+
+export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const session = await verifiedSession(request, env) // the application's own verification
+    if (session === undefined) return edge.fetch(request, env, ctx)
+    const answer = await Effect.runPromise(edge.direct(env, ctx).call(request, session.principal))
+    return webResponse(answer)
+  },
+}
+```
+
+| `direct(env, ctx)` | Is |
+|---|---|
+| `call(request, principal)` | the request answered as `fetch` answers it, by the same tables: the same route, method, role's claims, body bound, input decoding, SLA, statuses and bodies ("Answers"). Its caller is `principal`, the payload a role's claims decode from (`{ token, attested }`, packages/edge/src/oauth/attest.ts `principalPayload`). It reads no bearer token and calls Clerk for nothing. It answers an `Answer` (status, headers, and the output as JSON not yet written), which `webResponse` writes as a `Response`. |
+| `db` | the login's `R.QueryDb` layer over the host's pooler, for a program the application runs itself within `R.Deadline`. |
+
+Both are made over the mount's one isolate state per deployment, the one `fetch` uses, so a cold isolate handshakes,
+and over Hyperdrive probes, once, whichever of the three its requests take
+(packages/edge/test/pg/pooler.test.ts). An application that built a second `R.CloudflareDb.isolate` beside the mount
+would pay both twice.
+
+`call` verifies nothing of `principal`: the application states that it verified the session the payload is of, and a
+payload it did not verify is a caller let in. An MCP endpoint's caller is a Clerk OAuth grant for its resource, never
+a session's payload, so `call` answers an MCP endpoint's path 401 `unauthenticated`; MCP is `fetch`'s alone.
 
 ### Clerk
 

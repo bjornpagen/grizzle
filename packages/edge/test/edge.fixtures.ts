@@ -5,6 +5,7 @@ import {
 	isArray,
 	isObject,
 	type Json,
+	type JsonObject,
 	jsonArray,
 	jsonNull,
 	jsonNumber,
@@ -48,10 +49,11 @@ import { authorize, callerOf, type Caller, type Query } from "#edge/authorize.ts
 import { type ClerkConfig, clerkCrypto } from "#edge/clerk.ts"
 import type { RequestRefused } from "#edge/errors.ts"
 import type { Endpoints } from "#edge/generated.ts"
-import { handlerOf, providing } from "#edge/host.ts"
+import { handlerOf, providing, webResponse } from "#edge/host.ts"
 import { kept } from "#edge/kept.ts"
 import { type Admits, callerPrincipal, type McpDoor, mount, type Mounted } from "#edge/mount.ts"
 import { listen } from "#edge/node.ts"
+import { principalPayload } from "#edge/oauth/attest.ts"
 import type { McpResources, ResourceDeclaration } from "#edge/oauth/resource.ts"
 import { serveOracle } from "#edge/oracle.ts"
 import type { Hyperdrive } from "#edge/runtime.ts"
@@ -346,21 +348,22 @@ const activeSession: SessionClaims = {
 	act: false
 }
 
-const sessionPayload = (session: SessionClaims): string =>
-	writeJson(
-		jsonObject([
-			...(session.act ? ([["act", jsonObject([["sub", "user_admin"]])]] as const) : []),
-			["azp", session.azp],
-			["exp", jsonNumber(String(session.exp))],
-			["iat", jsonNumber(String(session.iat))],
-			["iss", session.iss],
-			["nbf", jsonNumber(String(session.nbf))],
-			["sid", "sess_2abc"],
-			["sts", session.sts],
-			["sub", session.sub],
-			["v", jsonNumber("2")]
-		])
-	)
+/** A session token's payload as Clerk states `session`. */
+const sessionJson = (session: SessionClaims): JsonObject =>
+	jsonObject([
+		...(session.act ? ([["act", jsonObject([["sub", "user_admin"]])]] as const) : []),
+		["azp", session.azp],
+		["exp", jsonNumber(String(session.exp))],
+		["iat", jsonNumber(String(session.iat))],
+		["iss", session.iss],
+		["nbf", jsonNumber(String(session.nbf))],
+		["sid", "sess_2abc"],
+		["sts", session.sts],
+		["sub", session.sub],
+		["v", jsonNumber("2")]
+	])
+
+const sessionPayload = (session: SessionClaims): string => writeJson(sessionJson(session))
 
 /** A token over `payload`, its JSON text as written, signed by `key`. */
 const signedText = (payload: string, key: InstanceKey): Effect.Effect<string> =>
@@ -3030,4 +3033,106 @@ export const httpEndpointWithClient = <L extends string, Name extends string, C>
 		)
 		const text = yield* Effect.promise(() => response.text())
 		return { status: response.status, text }
+	})
+
+/**
+ * A direct call of a mounted Worker (mount.ts Direct): a request, the session whose payload is its caller, the status
+ * it must answer, and whether the Worker's `fetch` answers the same request, sent by that session's token, alike.
+ */
+interface DirectCase {
+	readonly name: string
+	readonly request: Request
+	readonly session: SessionClaims
+	readonly status: number
+	readonly asFetch: boolean
+}
+
+export const directCases: ReadonlyArray<DirectCase> = [
+	{
+		name: "a verified caller's read, the database unreachable",
+		request: post(list, "{}", []),
+		session: activeSession,
+		status: 503,
+		asFetch: true
+	},
+	{
+		name: "a verified caller whose claims are not the role's",
+		request: post(list, "{}", []),
+		session: { ...activeSession, sub: "org_2abc" },
+		status: 403,
+		asFetch: true
+	},
+	{
+		name: "a path no endpoint is at",
+		request: post("/web/author/Item.drop", "{}", []),
+		session: activeSession,
+		status: 404,
+		asFetch: true
+	},
+	{
+		name: "a GET of an endpoint",
+		request: new Request(at(list)),
+		session: activeSession,
+		status: 405,
+		asFetch: true
+	},
+	{
+		name: "a body that is no JSON",
+		request: post(list, "{", []),
+		session: activeSession,
+		status: 400,
+		asFetch: true
+	},
+	{
+		name: "an MCP endpoint's path: its caller is a grant, never a payload",
+		request: post("/mcp/qti", "{}", [["accept", "application/json, text/event-stream"]]),
+		session: activeSession,
+		status: 401,
+		asFetch: false
+	}
+]
+
+/** An answer's status and its body's text. */
+interface Answered {
+	readonly status: number
+	readonly text: string
+}
+
+/**
+ * What a mounted Worker answers `c` with, its runtime the real one over a database nothing listens for: `direct`, its
+ * direct call's answer written as a response, its caller the payload of `c`'s session as the application verified it;
+ * `fetched`, its `fetch`'s, the same request sent by that session's token.
+ */
+export const directAnswer = (
+	c: DirectCase
+): Effect.Effect<{ readonly direct: Answered; readonly fetched: Answered }> =>
+	Effect.gen(function* () {
+		const { clerk, env } = yield* mountCaller
+		const token = yield* sessionToken(c.session, (yield* keys).current)
+		const mounted = mount({
+			modules: [runtimeEndpoints],
+			clerk,
+			mcp: { tag: "Served", resources: { qti: qtiDeclared }, settings: mcpSettings },
+			kind: "workers",
+			host: {
+				pooler: { tag: "Pooled", connectionString: () => unreachableString },
+				deployment: () => "test"
+			}
+		})
+		const context = { waitUntil: () => undefined }
+		const written = (response: Response): Effect.Effect<Answered> =>
+			Effect.map(
+				Effect.promise(() => response.text()),
+				(text) => ({ status: response.status, text })
+			)
+		const answer = yield* mounted
+			.direct(env, context)
+			.call(c.request.clone(), principalPayload(sessionJson(c.session), []))
+		const sent = c.request.clone()
+		const [name, value] = bearer(token)
+		sent.headers.set(name, value)
+		return {
+			direct: yield* written(webResponse(answer)),
+			fetched: yield* written(yield* Effect.promise(() => mounted.fetch(sent, env, context)))
+		}
 	})

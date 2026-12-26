@@ -127,3 +127,19 @@ export const clerkSessions = (
 			grantPayload(sources, resource, token)
 		)
 })
+
+/**
+ * The sessions of a caller its application verified itself (mount.ts Direct): an HTTP endpoint's caller is `principal`,
+ * the payload a role's claims decode from, read as given; an MCP endpoint's is a Clerk OAuth grant for its resource
+ * alone, which no payload is, so it is refused.
+ */
+export const verifiedSessions = (principal: JsonObject): Sessions<never> => ({
+	endpoint: (_request, decode) => Effect.succeed(decode(principal)),
+	mcp: () =>
+		Effect.fail(
+			new RequestRefused({
+				kind: "unauthenticated",
+				detail: "an MCP endpoint's caller is a Clerk OAuth grant for its resource"
+			})
+		)
+})

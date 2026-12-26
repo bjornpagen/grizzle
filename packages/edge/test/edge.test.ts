@@ -31,6 +31,8 @@ import {
 	doorRefused,
 	elicitCommitCases,
 	elicitCommitRun,
+	directAnswer,
+	directCases,
 	hostAnswer,
 	hostCases,
 	mountRefuses,
@@ -226,6 +228,44 @@ export const mountServesOneModuleOnEveryHost = property.exhaust(
 		box: "every host, with and without a session",
 		kept: [],
 		kills: []
+	}
+)
+
+/**
+ * A mounted Worker's direct call (mount.ts Direct) answers a request as its `fetch` answers it, its caller the payload
+ * the application verified: the same route, method, role's claims and input refusals in the same order, the runtime
+ * reached after them, and an MCP endpoint's path refused, since its caller is a grant for its resource and never a
+ * payload.
+ */
+export const aDirectCallAnswersItsVerifiedCallerAsFetchAnswersASession = property.exhaust(
+	finite((source) => Arr.getUnsafe(directCases, source.draw(int(0, directCases.length - 1)))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (value) =>
+			Effect.map(directAnswer(value), ({ direct, fetched }) => {
+				assert.equal(direct.status, value.status, `${value.name}: the status`)
+				if (value.asFetch) {
+					assert.deepEqual(direct, fetched, `${value.name}: the direct call's answer, and fetch's`)
+				}
+			}),
+		show: (value) => value.name,
+		oracle: {
+			kind: "specification",
+			name: "docs/edge.md Answers: the statuses and their order; an MCP endpoint's caller is a grant. And the Worker's own fetch, of the same request sent by the session's token"
+		},
+		box: "every direct case: each refusal of the order, the runtime reached, and an MCP endpoint's path",
+		kept: [],
+		kills: [
+			{
+				file: "packages/edge/src/sessions.ts",
+				original:
+					"endpoint: (_request, decode) => Effect.succeed(decode(principal)),\n\tmcp: () =>\n\t\tEffect.fail(",
+				replacement:
+					"endpoint: (_request, decode) => Effect.succeed(decode(principal)),\n\tmcp: () =>\n\t\tEffect.succeed(principal) ?? Effect.fail(",
+				why: "A verified session's payload passes for an MCP endpoint's grant: a caller no authorization server issued a grant for its resource reaches the MCP endpoint's exchange."
+			}
+		]
 	}
 )
 

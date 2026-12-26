@@ -4,12 +4,21 @@
  * one read, `whoA` and `whoB`, answering the session's PostgreSQL login (`session_user`) and the role its prologue set
  * (`current_user`), each a tool of MCP endpoint `staff`. Mounted together they are metis's one door over several logins
  * (G1): a call of `whoA` must answer `l_door_a`, `r_door_a`, whatever else the mount serves. `doorWorker` is login
- * `l_door_a`'s module as a Worker mounts it: the same read at one HTTP endpoint, `GET /who`, and no MCP endpoint.
+ * `l_door_a`'s module as a Worker mounts it: the same read at one HTTP endpoint, `GET /who`, and no MCP endpoint;
+ * `whoRun` is that read as an application runs it itself on the login's QueryDb.
  */
 
 import * as R from "@bjornpagen/grizzle-run"
-import { isObject, type Json, jsonObject, writeJson } from "@bjornpagen/grizzle-text/json"
+import {
+	isObject,
+	type Json,
+	type JsonObject,
+	jsonObject,
+	writeJson
+} from "@bjornpagen/grizzle-text/json"
+import { Duration, Effect } from "effect"
 import { authorize, type Query } from "#edge/authorize.ts"
+import type { CallError } from "#edge/errors.ts"
 import type { Endpoints, HttpEndpoint, McpEndpoint, ToolCall } from "#edge/generated.ts"
 
 const statement = (
@@ -297,4 +306,25 @@ export const doorWorker: Endpoints<"l_door_a", Query<"l_door_a">> = {
 	login: loginOf("l_door_a", { a: roleOfSession }),
 	http: [whoEndpoint],
 	mcp: []
+}
+
+/**
+ * `GET /who`'s read as an application runs it itself for the caller `principal`, on login A's QueryDb within the
+ * login's SLA: its output's JSON text. A principal the role or the read refuses is the test's defect.
+ */
+export const whoRun = (
+	principal: JsonObject
+): Effect.Effect<string, CallError, R.QueryDb<"l_door_a"> | R.SqlToolDb> => {
+	const authorized = whoEndpoint.authorize(principal)
+	if (authorized.tag === "InputRefused") {
+		return Effect.die(new Error(`the role refused the principal: ${authorized.fault.fault}`))
+	}
+	const prepared = authorized.value.input(jsonObject([]))
+	if (prepared.tag === "InputRefused") {
+		return Effect.die(new Error(`the read refused its input: ${prepared.fault.fault}`))
+	}
+	return prepared.value.run.pipe(
+		Effect.map(writeJson),
+		R.Deadline.within(Duration.millis(doorWorker.login.slaMillis))
+	)
 }

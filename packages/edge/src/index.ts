@@ -7,12 +7,15 @@ export { type Authorize, authorize, type Caller, type Query } from "#edge/author
 export type { ClerkConfig } from "#edge/clerk.ts"
 export { callStatus, refusalStatus, RequestRefused, type RefusalKind } from "#edge/errors.ts"
 export type * from "#edge/generated.ts"
+export { webResponse } from "#edge/host.ts"
+export type { Answer } from "#edge/mcp.ts"
 export {
 	type Hosts,
 	clerkServices,
 	mount,
 	callerPrincipal,
 	type Admits,
+	type Direct,
 	type McpDoor,
 	type NodeHost,
 	type VercelHost,
