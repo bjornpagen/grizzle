@@ -125,7 +125,6 @@ export const aComputedPatternSourceMatchesOnPostgres = property.exhaust(
 					Effect.gen(function* () {
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
-						yield* dropRoles(clone.member, clone.name, root)
 						const fs = yield* FileSystem.FileSystem
 						const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-regex-of-" })
 						yield* projectAt(checkoutRoot, dir, "computed")

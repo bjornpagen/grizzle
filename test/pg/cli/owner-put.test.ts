@@ -276,7 +276,6 @@ export const replacingAnOwnerPreservesItsFolds = property.exhaust(
 					Effect.gen(function* () {
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
-						yield* dropRoles(clone.member, clone.name, root)
 						yield* sequence(
 							source === "stored totals" ? crossOwners : crossChain,
 							checkoutRoot,

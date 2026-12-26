@@ -300,7 +300,6 @@ export const aWatchedWritesAdviceMatchesItsReference = property.exhaust(
 							dropRoles(clone.member, clone.name, "Watched"),
 							dropRoles(clone.member, clone.name, "Plain")
 						)
-						yield* dropBoth
 						yield* Effect.scoped(run(checkoutRoot, clone.member, clone.name)).pipe(
 							Effect.ensuring(dropBoth)
 						)

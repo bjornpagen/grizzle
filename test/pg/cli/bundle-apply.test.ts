@@ -431,7 +431,6 @@ export const aBundleInstallsInOneMigration = property.exhaust(
 							dropRoles(clone.member, clone.name, "Cbx"),
 							dropRoles(clone.member, clone.name, "Pbx")
 						)
-						yield* drop
 						yield* sequence(checkoutRoot, clone.member, clone.name).pipe(Effect.ensuring(drop))
 					})
 				),

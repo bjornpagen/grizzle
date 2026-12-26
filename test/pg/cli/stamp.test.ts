@@ -351,7 +351,6 @@ export const aClockStampIsWrittenInItsCallsOrder = property.exhaust(
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
 						const root = which === "own clock" ? "Web" : which === "unit's clock" ? "Docs" : "Snaps"
-						yield* dropRoles(clone.member, clone.name, root)
 						const run =
 							which === "own clock" ? ownClock : which === "unit's clock" ? unitClock : groupClock
 						yield* run(checkoutRoot, clone.member, clone.name).pipe(

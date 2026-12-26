@@ -271,7 +271,6 @@ export const aDataStepIsAKeyedCallOfAProgram = property.exhaust(
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
 						const drop = cleared(clone.member, clone.name)
-						yield* drop
 						yield* sequence(checkoutRoot, clone.member, clone.name).pipe(Effect.ensuring(drop))
 					})
 				),

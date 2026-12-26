@@ -462,7 +462,6 @@ export const gateOneServesTheGoldenOnPostgres = property.exhaust(
 					Effect.gen(function* () {
 						const checkoutRoot = yield* checkout
 						const first = yield* bySuperuser
-						yield* dropRoles(first.member, first.name, root)
 						yield* sequence(checkoutRoot, first.member, first.name, {
 							config: "bootstrapSuperuser",
 							runner: asSuperuser
@@ -490,7 +489,6 @@ export const gateOneServesTheGoldenOnPostgres = property.exhaust(
 							)
 						)
 						const third = yield* byAdvice
-						yield* dropRoles(third.member, third.name, root)
 						yield* adviceRefusal(checkoutRoot, third.member, third.name).pipe(
 							Effect.ensuring(dropRoles(third.member, third.name, root))
 						)

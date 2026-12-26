@@ -858,7 +858,6 @@ export const natCountLivePartRangeAndUnions = property.exhaust(
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
 						const drop = dropRoles(clone.member, clone.name, scenario1Root)
-						yield* drop
 						yield* runScenario1(checkoutRoot, clone.member, clone.name).pipe(Effect.ensuring(drop))
 					})
 				),
@@ -885,7 +884,6 @@ export const legacyV5SnapshotWithInt8CountRechecksAndMigratesCleanly = property.
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
 						const drop = dropRoles(clone.member, clone.name, scenario2Root)
-						yield* drop
 						yield* runScenario2(checkoutRoot, clone.member, clone.name).pipe(Effect.ensuring(drop))
 					})
 				),

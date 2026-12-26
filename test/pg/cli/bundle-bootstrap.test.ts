@@ -354,7 +354,6 @@ export const aBundleBootstrapsFromEmpty = property.exhaust(
 							dropRoles(clone.member, clone.name, "Obx"),
 							dropRoles(clone.member, clone.name, "Qbx")
 						])
-						yield* drop
 						yield* sequence(checkoutRoot, clone.member, clone.name).pipe(Effect.ensuring(drop))
 					})
 				),

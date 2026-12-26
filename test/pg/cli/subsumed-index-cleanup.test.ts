@@ -509,7 +509,6 @@ export const subsumedIndexCleanupFollowsAdviceModeOnPg19 = property.exhaust(
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
 						const drop = dropRoles(clone.member, clone.name, root)
-						yield* drop
 						yield* runLifecycle(checkoutRoot, clone.member, clone.name, advice, c).pipe(
 							Effect.ensuring(drop)
 						)

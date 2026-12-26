@@ -725,7 +725,6 @@ export const openWindowExpandAndOnlineConcurrentDropApplyOnPg19 = property.exhau
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
 						const drop = dropRoles(clone.member, clone.name, root)
-						yield* drop
 						yield* runPg19Lifecycle(checkoutRoot, clone.member, clone.name).pipe(
 							Effect.ensuring(drop)
 						)

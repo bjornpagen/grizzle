@@ -869,7 +869,6 @@ export const selectiveBreakingRetirementPreservesLiveEarlierContract = property.
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
 						const drop = dropRoles(clone.member, clone.name, scenario1Root)
-						yield* drop
 						yield* runScenario1(checkoutRoot, clone.member, clone.name).pipe(Effect.ensuring(drop))
 					})
 				),
@@ -896,7 +895,6 @@ export const ancestorWindowSurvivesSelectiveBreakingRetirement = property.exhaus
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
 						const drop = dropRoles(clone.member, clone.name, scenario5Root)
-						yield* drop
 						yield* runScenario5(checkoutRoot, clone.member, clone.name).pipe(Effect.ensuring(drop))
 					})
 				),
@@ -923,7 +921,6 @@ export const conflictingEarlierContractIsDroppedDuringBreakingRetirement = prope
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
 						const drop = dropRoles(clone.member, clone.name, scenario6Root)
-						yield* drop
 						yield* runScenario6(checkoutRoot, clone.member, clone.name).pipe(Effect.ensuring(drop))
 					})
 				),

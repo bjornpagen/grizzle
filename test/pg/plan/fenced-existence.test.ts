@@ -482,7 +482,6 @@ export const fencedExistenceAndLocalSharedTestsMatchAdviceOnPostgres = property.
 					Effect.gen(function* () {
 						const clone = yield* db
 						const dir = yield* checkout
-						yield* dropRoles(clone.member, clone.name, root)
 						yield* run(dir, clone.member, clone.name).pipe(
 							Effect.ensuring(dropRoles(clone.member, clone.name, root))
 						)

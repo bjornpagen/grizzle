@@ -105,7 +105,6 @@ export const aRefinedColumnCrossesInstallations = property.exhaust(
 							dropRoles(clone.member, clone.name, "Crf"),
 							dropRoles(clone.member, clone.name, "Prf")
 						])
-						yield* drop
 						yield* Effect.gen(function* () {
 							const fs = yield* FileSystem.FileSystem
 							const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-refined-" })

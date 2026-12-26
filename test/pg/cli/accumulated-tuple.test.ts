@@ -984,7 +984,6 @@ export const compositeOwnerCheckedByItsWholeKey = property.exhaust(
 						const { member, name: database } = yield* db
 						const fs = yield* FileSystem.FileSystem
 						const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-acc-key-" })
-						yield* dropRoles(member, database, root)
 						yield* Effect.addFinalizer(() => dropRoles(member, database, root))
 						yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
 						yield* fs.writeFileString(`${dir}/grizzle.config.ts`, configText)

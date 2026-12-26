@@ -318,7 +318,6 @@ export const loadStagePlansScaleLinearlyUnderPlanAdviceOff = property.exhaust(
 					Effect.gen(function* () {
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
-						yield* dropRoles(clone.member, clone.name, root)
 						yield* Effect.scoped(
 							Effect.gen(function* () {
 								const fs = yield* FileSystem.FileSystem

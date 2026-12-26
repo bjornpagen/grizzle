@@ -311,7 +311,6 @@ export const onceALoadRunsOnEmptyValidAndMixedBatchesAndSkipsWhenAllRefused = pr
 					Effect.gen(function* () {
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
-						yield* dropRoles(clone.member, clone.name, gateRoot)
 						yield* Effect.scoped(
 							Effect.gen(function* () {
 								const fs = yield* FileSystem.FileSystem

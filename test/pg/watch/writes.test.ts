@@ -169,7 +169,6 @@ export const aWatchedWriteAppendsItsChangesOnce = property.exhaust(
 					Effect.gen(function* () {
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
-						yield* dropRoles(clone.member, clone.name, "Web")
 						yield* Effect.scoped(run(checkoutRoot, clone.member, clone.name, advice)).pipe(
 							Effect.ensuring(dropRoles(clone.member, clone.name, "Web"))
 						)

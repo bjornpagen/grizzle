@@ -154,7 +154,6 @@ export const aDerivedRelationOverAnImportReadsTheBarrierView = property.exhaust(
 							dropRoles(clone.member, clone.name, "Aqd"),
 							dropRoles(clone.member, clone.name, "Pqd")
 						])
-						yield* drop
 						yield* Effect.gen(function* () {
 							const fs = yield* FileSystem.FileSystem
 							const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-derived-import-" })
@@ -320,7 +319,6 @@ export const aJoinBoundImportKeyIsProbedPerRow = property.exhaust(
 							dropRoles(clone.member, clone.name, "Aqd"),
 							dropRoles(clone.member, clone.name, "Pqd")
 						])
-						yield* drop
 						yield* Effect.gen(function* () {
 							const fs = yield* FileSystem.FileSystem
 							const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-import-probe-" })
@@ -473,7 +471,6 @@ export const anImportedBarrierViewReadTwiceIsAdvisedAndProbedPerRow = property.e
 							dropRoles(clone.member, clone.name, "Aqd"),
 							dropRoles(clone.member, clone.name, "Pqd")
 						])
-						yield* drop
 						yield* Effect.gen(function* () {
 							const fs = yield* FileSystem.FileSystem
 							const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-import-twice-" })

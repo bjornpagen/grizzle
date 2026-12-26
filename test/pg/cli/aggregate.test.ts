@@ -471,7 +471,6 @@ export const aGroupedReadAnswersItsAggregatesOnPostgres = property.exhaust(
 					Effect.gen(function* () {
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
-						yield* dropRoles(clone.member, clone.name, root)
 						yield* sequence(checkoutRoot, clone.member, clone.name, drawn[which]).pipe(
 							Effect.ensuring(dropRoles(clone.member, clone.name, root))
 						)

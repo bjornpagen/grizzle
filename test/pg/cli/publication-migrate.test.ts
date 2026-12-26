@@ -358,7 +358,6 @@ export const aPublicationMigrates = property.exhaust(
 							dropRoles(clone.member, clone.name, "Rbx"),
 							dropRoles(clone.member, clone.name, "Pbx")
 						])
-						yield* drop
 						yield* sequence(checkoutRoot, clone.member, clone.name).pipe(Effect.ensuring(drop))
 					})
 				),

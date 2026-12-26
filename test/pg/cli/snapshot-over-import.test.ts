@@ -515,7 +515,6 @@ export const aSnapshotCombiningLocalAndImportedRelationsRunsPerPrincipalAtomical
 								dropRoles(clone.member, clone.name, conRoot),
 								dropRoles(clone.member, clone.name, pubRoot)
 							])
-							yield* drop
 							yield* sequence(checkoutRoot, clone.member, clone.name).pipe(Effect.ensuring(drop))
 						})
 					),

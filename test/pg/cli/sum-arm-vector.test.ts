@@ -411,8 +411,6 @@ export const sumArmVectorRoundTripsAcrossLoadCallQueryAndPublishOnPg19 = propert
 					Effect.gen(function* () {
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
-						yield* dropRoles(clone.member, clone.name, conRoot)
-						yield* dropRoles(clone.member, clone.name, pubRoot)
 						yield* Effect.scoped(
 							Effect.gen(function* () {
 								const fs = yield* FileSystem.FileSystem

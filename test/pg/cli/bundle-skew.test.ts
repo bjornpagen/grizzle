@@ -552,7 +552,6 @@ export const aPinnedReaderReadsAcrossItsPublishersChange = property.exhaust(
 							dropRoles(clone.member, clone.name, "Osk"),
 							dropRoles(clone.member, clone.name, "Qsk")
 						])
-						yield* drop
 						yield* sequence(checkoutRoot, clone.member, clone.name).pipe(Effect.ensuring(drop))
 					})
 				),

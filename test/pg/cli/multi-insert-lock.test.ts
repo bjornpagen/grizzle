@@ -423,7 +423,6 @@ export const multiInsertAndLockProbesHoldOnPostgres = property.exhaust(
 					Effect.gen(function* () {
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
-						yield* dropRoles(clone.member, clone.name, root)
 						yield* Effect.gen(function* () {
 							const { generated } = yield* installed(checkoutRoot, clone.member, clone.name)
 							const admin = yield* client(clone.member, clone.name)

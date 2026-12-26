@@ -214,7 +214,6 @@ export const aPartialKeyRefusesADuplicateUnderItsSelection = property.exhaust(
 					Effect.gen(function* () {
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
-						yield* dropRoles(clone.member, clone.name, "Renames")
 						yield* Effect.gen(function* () {
 							yield* installed(checkoutRoot, clone.member, clone.name)
 							const admin = yield* client(clone.member, clone.name)

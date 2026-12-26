@@ -435,7 +435,6 @@ export const trigramIndexesBuildConcurrentlyAndExecuteWithMatchedPlanAdvice = pr
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
 						const drop = dropRoles(clone.member, clone.name, root)
-						yield* drop
 						yield* runUpgradeSequence(checkoutRoot, clone.member, clone.name).pipe(
 							Effect.ensuring(drop)
 						)
@@ -562,7 +561,6 @@ export const freshInstallBuildsTrigramIndexesInTransactionAndMatchesPlanAdvice =
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
 						const drop = dropRoles(clone.member, clone.name, root)
-						yield* drop
 						yield* runFreshSequence(checkoutRoot, clone.member, clone.name).pipe(
 							Effect.ensuring(drop)
 						)
@@ -596,7 +594,6 @@ export const onlineMigrationRecoversFromInvalidLeftoverAndValidPreexistingIndexe
 							const checkoutRoot = yield* checkout
 							const clone = yield* db
 							const drop = dropRoles(clone.member, clone.name, root)
-							yield* drop
 							yield* runRecoverySequence(checkoutRoot, clone.member, clone.name).pipe(
 								Effect.ensuring(drop)
 							)

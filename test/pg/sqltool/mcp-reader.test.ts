@@ -797,7 +797,6 @@ export const legacyV5SnapshotUpgradesInPlaceToReaderBarrierViewAndStatementTimeo
 						Effect.gen(function* () {
 							const checkoutRoot = yield* checkout
 							const clone = yield* db
-							yield* dropRoles(clone.member, clone.name, v5Root)
 							yield* v5UpgradeSequence(checkoutRoot, clone.member, clone.name).pipe(
 								Effect.ensuring(dropRoles(clone.member, clone.name, v5Root))
 							)
@@ -829,8 +828,6 @@ export const sqlOnlyMcpDoorCrossInstallBarrierViewsAndStatementTimeout = propert
 					Effect.gen(function* () {
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
-						yield* dropRoles(clone.member, clone.name, conRoot)
-						yield* dropRoles(clone.member, clone.name, pubRoot)
 						yield* sequence(checkoutRoot, clone.member, clone.name).pipe(
 							Effect.ensuring(
 								Effect.all([

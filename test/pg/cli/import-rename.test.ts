@@ -216,7 +216,6 @@ export const aKeptReaderReadsThroughItsImportsRename = property.exhaust(
 						const drop = dropRoles(clone.member, clone.name, "Pal").pipe(
 							Effect.andThen(dropRoles(clone.member, clone.name, "Cal"))
 						)
-						yield* drop
 						yield* sequence(checkoutRoot, clone.member, clone.name).pipe(Effect.ensuring(drop))
 					})
 				),

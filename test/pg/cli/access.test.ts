@@ -563,7 +563,6 @@ export const aPrincipalHoldsExactlyWhatItsProgramsTouch = property.exhaust(
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
 						const roots = ["Ledger", "Catalog", "Dead", "Opened", "Bare", "BareDerived"]
-						yield* Effect.forEach(roots, (r) => dropRoles(clone.member, clone.name, r))
 						yield* run(which, checkoutRoot, clone.member, clone.name).pipe(
 							Effect.ensuring(Effect.forEach(roots, (r) => dropRoles(clone.member, clone.name, r)))
 						)

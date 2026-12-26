@@ -92,7 +92,6 @@ export const aMigrationHoldsExactlyItsStatedLocks = property.exhaust(
 						const fs = yield* FileSystem.FileSystem
 						const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-migration-locks-" })
 						yield* gateProjectAt(checkoutRoot, dir)
-						yield* dropRoles(db.member, db.name, root)
 						const run = (argv: ReadonlyArray<string>) =>
 							grizzle(checkoutRoot, dir, argv, db.member, db.name, asSuperuser)
 						const drafted = yield* run(["migrate", "new", "grizzle.config.ts", "init"])

@@ -422,7 +422,6 @@ export const aDerivedPublicationIsReadThroughItsBarrierView = property.exhaust(
 							dropRoles(clone.member, clone.name, "Cdb"),
 							dropRoles(clone.member, clone.name, "Pdb")
 						)
-						yield* drop
 						yield* sequence(checkoutRoot, clone.member, clone.name).pipe(Effect.ensuring(drop))
 					})
 				),

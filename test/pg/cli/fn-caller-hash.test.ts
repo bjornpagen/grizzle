@@ -796,7 +796,6 @@ export const fnCallerHashMigratesAndContractsCleanly = property.exhaust(
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
 						const drop = dropRoles(clone.member, clone.name, root)
-						yield* drop
 						yield* runLifecycle(checkoutRoot, clone.member, clone.name).pipe(Effect.ensuring(drop))
 					})
 				),
