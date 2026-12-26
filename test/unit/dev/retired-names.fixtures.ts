@@ -269,7 +269,6 @@ const allowances: ReadonlyArray<Allowance> = [
 	{ file: "compiler/src/Grizzle/Check/Claims.idr", phrase: "topLevel", why: topLevelWord },
 	{ file: "compiler/src/Grizzle/Lower/Founding.idr", phrase: "topLevel", why: topLevelWord },
 	{ file: "compiler/src/Grizzle/Lower/LoadLaws.idr", phrase: "topLevel", why: topLevelWord },
-	{ file: "compiler/src/Grizzle/Plan/Dml.idr", phrase: "ChangeSet", why: adjacentNames },
 	{ file: "compiler/src/Grizzle/Plan/Rel.idr", phrase: "topLevel", why: topLevelWord },
 	{ file: "packages/schema/src/surface.ts", phrase: "topLevel", why: topLevelWord },
 	{ file: "scripts/codemod/project.ts", phrase: "ChangeSet", why: v1Codemod },

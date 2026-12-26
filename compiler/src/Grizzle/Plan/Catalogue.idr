@@ -2096,9 +2096,38 @@ record InsertReady {0 r : Roster} (0 s : CheckedSchema) where
   ||| When no post-insert probe can identify an exclusion, PostgreSQL must raise it itself.
   nativeExclusion : Bool
 
-||| What a keyed change does to the stored rows of its submitted keys: sets some of their caller-written columns, or
-||| deletes them.
-data KeyedKind = SetColumns (List1 AttrName) | DeleteRows | DeleteUnderRows
+||| One non-key column an update by key sets: its target attribute name and the typed expression over the submitted
+||| input row (`[ih]`) computing its new value (a caller-given column, or the writing transaction's timestamp / epoch
+||| microseconds).
+record KeyedSet (0 r : Roster) (0 ih : Heading r) where
+  constructor MkKeyedSet
+  attr : AttrName
+  value : AnyExpr {r} [ih]
+
+||| What a keyed change does to the stored rows of its submitted keys: sets these non-key columns (each with its typed
+||| expression over the input row), or deletes them.
+data KeyedKind : {0 r : Roster} -> (0 ih : Heading r) -> Type where
+  SetColumns : List1 (KeyedSet r ih) -> KeyedKind {r} ih
+  DeleteRows : KeyedKind {r} ih
+  DeleteUnderRows : KeyedKind {r} ih
+
+-- The non-key columns an update sets, each paired with its typed value expression over the input row `[ih]`:
+-- caller-given columns (`AssignFrom`, including any numeric widening cast), `g.transactionTime(g.timestamp)`
+-- (`AssignNow`, lowered as `ETransactionTime`), and `g.transactionTime(g.int8)` or a refinement over `int8`
+-- (`AssignFrom` carrying the epoch-microseconds expression over `ETransactionTime`). Computed (`GENERATED ALWAYS AS
+-- (...) STORED`), kept, stamped, and database-accumulated/positioned columns are excluded from `SET`.
+keyedSetsOf : (fs : List (Attribute r)) -> Assignment {r} [ih] fs -> List AttrName -> List (KeyedSet r ih)
+keyedSetsOf [] AssignNil _ = []
+keyedSetsOf (f :: fs) (AssignFrom e rest) key =
+  let tl = keyedSetsOf fs rest key in
+  if elem (attributeName f) key then tl else MkKeyedSet (attributeName f) (MkAnyExpr (attributeTy f) e) :: tl
+keyedSetsOf (f :: fs) (AssignNow _ rest) key =
+  let tl = keyedSetsOf fs rest key in
+  if elem (attributeName f) key then tl else MkKeyedSet (attributeName f) (MkAnyExpr TyTimestamp ETransactionTime) :: tl
+keyedSetsOf (_ :: fs) (AssignFilled rest) key = keyedSetsOf fs rest key
+keyedSetsOf (_ :: fs) (AssignStamped _ rest) key = keyedSetsOf fs rest key
+keyedSetsOf (_ :: fs) (AssignChecked _ rest) key = keyedSetsOf fs rest key
+keyedSetsOf (_ :: fs) (AssignKept rest) key = keyedSetsOf fs rest key
 
 ||| An update or delete of a mutable relation by its key, made ready: its input rows ordered by the key (the order the
 ||| stored rows are reached and row-locked in), the key's columns (named alike in the input and the relation), and what
@@ -2113,7 +2142,7 @@ record KeyedReady {0 r : Roster} (0 s : CheckedSchema) where
   input : (Heading r)
   query : WriteTerm {r} s input
   key : List1 AttrName
-  kind : KeyedKind
+  kind : KeyedKind {r} input
   fact : ChangeFact
   ||| The family its member relation removes from, if any: its owners locked and their counts undone before the delete.
   remove : List (AppendReady {r} s)
@@ -2925,11 +2954,13 @@ keyedReady deps sc cs facts at path i fact c op = case (c.guards, c.input) of
               if all invertible folds then mapOutcome (\x => [x]) (removal sq folds) else refuseAt at (NotImplemented ChangingValuedFoldMember)
             (UpdateOf, _) =>
               let MkNonEmpty pk _ = relRefKeys c.target
+                  pkNames = concatMap (\p => case indexList p (attributes c.targetHeading) of
+                                               Found a => [attributeName a]
+                                               Missing => []) (neToList pk)
                   setCols : List Nat
-                  setCols = filter (\p => not (elem p (neToList pk)))
-                              (concatMap (\a => case indexWhere (\b => b.attributeName == a) (attributes c.targetHeading) of
-                                                  Found p => [p]
-                                                  Missing => []) (assignedNames (attributes c.targetHeading) c.assignment))
+                  setCols = concatMap (\s => case indexWhere (\b => b.attributeName == s.attr) (attributes c.targetHeading) of
+                                               Found p => [p]
+                                               Missing => []) (keyedSetsOf (attributes c.targetHeading) c.assignment pkNames)
                   groupPos : List Nat
                   groupPos = map (columnPos . childColumn) (neToList (nativePairs sq.inclusion)) in
               if any (\p => elem p groupPos) setCols || any (\f => any (\p => elem p setCols) (foldTouchPositions cs f)) folds
@@ -2954,12 +2985,12 @@ keyedReady deps sc cs facts at path i fact c op = case (c.guards, c.input) of
             touchesOverlap k = any (\col => any (isAuthored (columnName cs col)) sets) (k.period :: k.equal) in
         if any touches (uniqueIndexesOf cs rg) || any touchesOverlap (overlapKeys cs rg)
           then refuseAt at (NotImplemented UpdateBesideUniqueIndex) else Done ()
-    kindOf : List1 AttrName -> Outcome KeyedKind
+    kindOf : List1 AttrName -> Outcome (KeyedKind {r = rosterOf (envOf cs)} c.inputHeading)
     kindOf names = case op of
       DeleteOf => Done DeleteRows
       DeleteUnderOf => Done DeleteUnderRows
-      UpdateOf => case filter (\n => not (elem n (forget names))) (assignedNames (attributes c.targetHeading) c.assignment) of
-        (s :: ss) => andThen (meetsNoUnique (s :: ss)) (\() => Done (SetColumns (s ::: ss)))
+      UpdateOf => case keyedSetsOf (attributes c.targetHeading) c.assignment (forget names) of
+        (s :: ss) => andThen (meetsNoUnique (map (.attr) (s :: ss))) (\() => Done (SetColumns (s ::: ss)))
         [] => refuseAt at (NotImplemented PlanUpdateSettingNothing)
 
 -- A change made ready by its operation.
@@ -6672,7 +6703,7 @@ onlyTakes _ _ = False
 changedRows : ChangeReady {r} cs -> ChangedRows r
 changedRows (InsertChange ir) = MkChangedRows ir.target ir.head ir.arrivals Arrive
 changedRows (KeyedChange kr) =
-  MkChangedRows kr.target kr.input (unordered (planTerm kr.query)) (case kr.kind of { SetColumns ss => SetTo ss; _ => Leave })
+  MkChangedRows kr.target kr.input (unordered (planTerm kr.query)) (case kr.kind of { SetColumns ss => SetTo (map (.attr) ss); _ => Leave })
   where
     unordered : Rel {r} [] [] h -> Rel {r} [] [] h
     unordered (OrderLimit input _ _) = input
@@ -8230,11 +8261,24 @@ planKeyed names sp imports sz w params kr ss =
     Missing => Internal (MkIce InPlanCatalogue (Missed (LookupMember MIndex (SubjectRelation kr.target))))
     Found (ix ** member) =>
       let col = \n => catAttribute sp.catalogue n
-          change = case kr.kind of
-            SetColumns sets => SetKeyed (map col sets)
-            DeleteRows => DeleteKeyed
-            DeleteUnderRows => DeleteUnderKeyed
+          qsIn = keyedInputAlias pr
+          rowCol : Nat -> Nat -> Outcome (SqlExpr (length params) NotNull)
+          rowCol Z pos = case indexList pos (attributes kr.input) of
+            Found a => Done (ECol qsIn (catAttribute sp.catalogue a.attributeName))
+            Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectRelation kr.target)))
+          rowCol _ _ = Internal (MkIce InPlanCatalogue (PastItsEnd MRow (SubjectRelation kr.target)))
+          setRender : SqlRender (rosterOf (envOf cs)) (length params)
+          setRender = MkSqlRender sp.catalogue ({ stmtColumn := rowCol } statement)
+          setAssign : KeyedSet (rosterOf (envOf cs)) kr.input -> Outcome (SetAssign (length params))
+          setAssign (MkKeyedSet a (MkAnyExpr _ e)) = mapOutcome (MkSetAssign (col a)) (exprSql setRender e)
+          changeO : Outcome (KeyedChange (length params))
+          changeO = case kr.kind of
+            SetColumns (s ::: ss) =>
+              andThen (setAssign s) (\s' => mapOutcome (\ss' => SetKeyed (s' ::: ss')) (gatherAll setAssign ss))
+            DeleteRows => Done DeleteKeyed
+            DeleteUnderRows => Done DeleteUnderKeyed
           keyRef = PrimaryKeyOf kr.target in
+      andThen changeO $ \change =>
       andThen (sp.constraintIdent keyRef) $ \keyName =>
       let violation = MkViolation (ViolatesConstraint keyRef) keyName kr.target
           refusals = MkKeyedRefusals violation violation

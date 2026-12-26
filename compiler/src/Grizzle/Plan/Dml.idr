@@ -31,12 +31,15 @@ import Grizzle.Watch.Tables
 public export
 data InsertConflict = RefuseConflict | SkipConflict | SkipKeyConflict (List1 SqlIdent) | ReplaceConflict (List1 SqlIdent) (List1 SqlIdent)
 
-||| What an update or delete by key does to the stored rows of its submitted keys: sets these columns from the
-||| submitted rows, or deletes them. A delete under a key deletes every stored row whose key leads with each submitted
-||| row (`key` is that lead): a key nothing is stored under is no refusal, so its statement names only the keys
-||| submitted twice.
+||| What an update or delete by key does to the stored rows of its submitted keys: sets these columns (each to its
+||| lowered SQL expression over the submitted row alias `keyedInputAlias` or `transaction_timestamp()`), or deletes
+||| them. A delete under a key deletes every stored row whose key leads with each submitted row (`key` is that lead): a
+||| key nothing is stored under is no refusal, so its statement names only the keys submitted twice.
 public export
-data KeyedChange = SetKeyed (List1 SqlIdent) | DeleteKeyed | DeleteUnderKeyed
+data KeyedChange : (ar : Nat) -> Type where
+  SetKeyed : List1 (SetAssign ar) -> KeyedChange ar
+  DeleteKeyed : KeyedChange ar
+  DeleteUnderKeyed : KeyedChange ar
 
 ||| How an owner's end advances by its new members (Plan.Catalogue.planAppend): a count by how many (optionally
 ||| narrowed by a row-local filter predicate over the CTE alias), a sum by its expression's sum (optionally filtered),
@@ -105,7 +108,7 @@ data DmlShape : {0 s : CheckedSchema} -> (0 ip : IndexPlan s) -> (ar : Nat) -> T
     (guard : SqlIdent -> SqlIdent -> List (SqlExpr ar NotNull)) -> (returning : List (SqlIdent, SqlIdent)) -> DmlShape ip ar
   DmlKeyed :
     (target : QualIdent) -> (keyIndex : Index s) -> (keyIndexIdent : QualIdent) ->
-    (0 member : Elem keyIndex ip.indexes) -> (key : List1 SqlIdent) -> (change : KeyedChange) -> DmlShape ip ar
+    (0 member : Elem keyIndex ip.indexes) -> (key : List1 SqlIdent) -> (change : KeyedChange ar) -> DmlShape ip ar
   ||| A family's owners its members name, locked in key order (each a no-op update of its count), before the members
   ||| it appends are read: `group` pairs each member column with the owner key column it holds.
   DmlLockOwners :
@@ -290,6 +293,22 @@ export
 advanceAlias : PlannedRel {r} ip h -> SqlIdent
 advanceAlias pr = let (_, _, _, rg, _) = appendNamesOfRel pr in aliasIdent rg
 
+-- Names taken by `DmlKeyed` from the statement's supply, in order: the target's alias, q_s, q_t, the input's scan
+-- alias `qsIn`, and the remaining supply for watch appends. Shared with `keyedInputAlias` so callers lowering UPDATE
+-- SET expressions over `qsIn` use the exact same alias by construction.
+keyedNamesOfRel : PlannedRel {r} ip h -> (OccId, PlanName, PlanName, OccId, Names)
+keyedNamesOfRel pr =
+  let (o, s1) = takeOcc (namesPast pr)
+      (p1, s2) = takePlan s1
+      (p2, s3) = takePlan s2
+      (i, s4) = takeOcc s3 in
+  (o, p1, p2, i, s4)
+
+||| The CTE scan alias `qsIn` under which `DmlKeyed` reads the submitted input rows in its UPDATE/DELETE.
+export
+keyedInputAlias : PlannedRel {r} ip h -> SqlIdent
+keyedInputAlias pr = let (_, _, _, i, _) = keyedNamesOfRel pr in aliasIdent i
+
 -- An owner update fed by its members' rows grouped per owner key, in key order (DmlLockOwners, DmlAdvance): the source
 -- the materialized CTE q_s of the plan's rows, the grouped q_d, its sets over the owner `g` and q_d, its aggregates.
 appendProjection : (StatementSpelling r) ar -> QualIdent -> List1 (SqlIdent, SqlIdent) -> PlannedRel {r} ip h
@@ -431,12 +450,7 @@ projectDml w st (DmlKeyed target _ keyIdent _ key change) pr =
   where
     -- its names from the statement's supply, in order: the target's alias, q_s, q_t, the input's scan, the appends'
     taken : (OccId, PlanName, PlanName, OccId, Names)
-    taken =
-      let (o, s1) = takeOcc (namesPast pr)
-          (p1, s2) = takePlan s1
-          (p2, s3) = takePlan s2
-          (i, s4) = takeOcc s3 in
-      (o, p1, p2, i, s4)
+    taken = keyedNamesOfRel pr
     g : SqlIdent
     g = aliasIdent (fst taken)
     qs : SqlIdent
@@ -456,7 +470,7 @@ projectDml w st (DmlKeyed target _ keyIdent _ key change) pr =
     -- after the key, and the CTE appending them after q_t (Watch.Append.appendReading), its names past the statement's
     names : AppendNames
     names = let (_, _, _, _, s) = taken in appendNamesOf s
-    rowsOf : KeyedChange -> ChangedRows
+    rowsOf : KeyedChange ar -> ChangedRows
     rowsOf (SetKeyed _) = OldAndNew (oldRow names) (newRow names)
     rowsOf DeleteKeyed = Changed g
     rowsOf DeleteUnderKeyed = Changed g
@@ -474,7 +488,7 @@ projectDml w st (DmlKeyed target _ keyIdent _ key change) pr =
       AppendsTo _ => CustomReturningAliases (oldRow names) (newRow names)
     touched : SqlBody ar
     touched = case change of
-      SetKeyed sets => BodyUpdate (MkUpdateStmt [] (Named target) g (map (\c => MkSetAssign c (ECol qsIn c)) sets)
+      SetKeyed sets => BodyUpdate (MkUpdateStmt [] (Named target) g sets
                          [FromCte qs qsIn] (dmlHolds (keyEq g qsIn)) (ReturningItems aliases returning))
       DeleteKeyed => BodyDelete (MkDeleteStmt [] (Named target) g [FromCte qs qsIn] (dmlHolds (keyEq g qsIn)) (ReturningRows returning))
       DeleteUnderKeyed => BodyDelete (MkDeleteStmt [] (Named target) g [FromCte qs qsIn] (dmlHolds (keyEq g qsIn)) (ReturningRows returning))

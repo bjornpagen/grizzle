@@ -106,17 +106,6 @@ data Assignment : List (Heading r) -> List (Attribute r) -> Type where
   AssignNow : (0 isTime : attributeTy f = TyTimestamp) -> Assignment {r} ctx fs -> Assignment ctx (f :: fs)
   AssignKept : Assignment {r} ctx fs -> Assignment ctx (f :: fs)
 
-||| The attribute names an assignment writes from the input.
-export
-assignedNames : (fs : List (Attribute r)) -> Assignment {r} ctx fs -> List AttrName
-assignedNames [] AssignNil = []
-assignedNames (f :: fs) (AssignFrom _ rest) = attributeName f :: assignedNames fs rest
-assignedNames (_ :: fs) (AssignFilled rest) = assignedNames fs rest
-assignedNames (_ :: fs) (AssignStamped _ rest) = assignedNames fs rest
-assignedNames (_ :: fs) (AssignChecked _ rest) = assignedNames fs rest
-assignedNames (_ :: fs) (AssignNow _ rest) = assignedNames fs rest
-assignedNames (_ :: fs) (AssignKept rest) = assignedNames fs rest
-
 ||| One change: an operation on one relation, its input relation (each row one operation) over the program's lets `ls`
 ||| (their headings, the latest first: its relation environment), the guards every input row must pass (else the call
 ||| is refused), and the assignment of the relation's attributes from the input row.
