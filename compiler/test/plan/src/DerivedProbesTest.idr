@@ -10,6 +10,19 @@
 ||| 4. `GZ0307` on twice-read plain derived joins (`MemberPair` joining `MemberView = BaseMember >< BaseRoot` twice).
 ||| 5. Negative fail-closed (`fixtures/derived-probes-refused.desc`): antijoin correlating on a modified non-key column
 |||    of a `PutOp` table (`Untagged`) MUST remain refused `ProbeDerivedGainsOtherwise`.
+||| 6. A law stated over a derived relation is its body's expansion: where a delete, a put or an update makes the
+|||    relation gain rows, the law probes as the same law written out over the base relations does, each statement a
+|||    seek from the written rows and none a scan: O(k log n) for k written rows over n stored. The statements are the
+|||    written-out law's own where the gained rows set into the law's one region, and seek the same indexes where
+|||    they are sought first and the law's head read from them (the law joins another relation to the derived one, or
+|||    the antijoin reads a column the derived relation's head drops): `fixtures/derived-law-delete.desc` beside
+|||    `fixtures/derived-law-delete-written.desc`, one law each way; `fixtures/derived-law-gains.desc`, each law
+|||    beside the same law written out: a selection, a relation joined in the law, a relation joined inside the
+|||    derived relation, a derived relation read through another, two antijoins, an antijoin on a modified column.
+||| 7. Negative fail-closed (`fixtures/derived-probes-two-antijoins.desc`): an insert into a relation read under two
+|||    nested antijoins (`Lift` in `Standing`'s arms `Event |> (Hold |> Lift)` and `Item |> (Hold |> Lift) |> Event`)
+|||    makes the derived relation gain rows no arrivals term states, so `addLift` MUST be refused
+|||    `ProbeDerivedGainsOtherwise`, never planned with no probe of `Standing`'s key.
 module DerivedProbesTest
 
 import Data.List
@@ -179,6 +192,23 @@ runNegative pg = do
       Internal ice => ["negative fixture internal: " ++ renderDoc (iceDoc ice)]
 
 covering
+runTwoAntijoins : (0 pg : Pg19Assumed) -> IO (List String)
+runTwoAntijoins pg = do
+  Right text <- readFile "fixtures/derived-probes-two-antijoins.desc"
+    | Left e => pure ["two-antijoins fixture unreadable: " ++ show e]
+  pure $ case decodeInputBytes (bytesFromUtf8 (trim text)) of
+    NotDecoded u => ["two-antijoins fixture decode failed at " ++ printJsonPath u.path ++ ": " ++ u.message]
+    Decoded i => case planWrites pg i.description of
+      Done ws => ["two-antijoins fixture planned, expected addLift refused ProbeDerivedGainsOtherwise; its probes of Standing__pkey: "
+                  ++ show (concatMap (\w => if w.writeName == "addLift" then map (.sql) (filter (\p => p.constraint == "Standing__pkey") w.probes) else []) ws)]
+      Refused (MkNonEmpty r rs) =>
+        let msgs = map (renderDoc . refusalMessage) (r :: rs)
+            gains = filter (isInfixOf "planning a probe of the rows a derived relation gains otherwise than by an insert") msgs in
+        if length gains == 1 && length msgs == 1 then []
+        else ["two-antijoins fixture expected 1x ProbeDerivedGainsOtherwise (addLift), got: " ++ show msgs]
+      Internal ice => ["two-antijoins fixture internal: " ++ renderDoc (iceDoc ice)]
+
+covering
 runUnblockDerivedSelfJoin : (0 pg : Pg19Assumed) -> IO (List String)
 runUnblockDerivedSelfJoin pg = do
   Right text <- readFile "fixtures/derived-unblock-selfjoin.desc"
@@ -199,15 +229,93 @@ runUnblockDerivedSelfJoin pg = do
           ++ concatMap (\tok => if isInfixOf tok combined then [] else ["removeOwner missing " ++ tok ++ " in: " ++ combined]) required
         other => ["removeOwner planned " ++ show (length other) ++ " times, expected 1"]
 
+-- A fixture's planned writes, or why it has none.
+covering
+plannedFixture : (0 pg : Pg19Assumed) -> String -> IO (Either (List String) (List WriteSummary))
+plannedFixture pg name = do
+  Right text <- readFile ("fixtures/" ++ name ++ ".desc")
+    | Left e => pure (Left [name ++ " fixture unreadable: " ++ show e])
+  pure $ case decodeInputBytes (bytesFromUtf8 (trim text)) of
+    NotDecoded u => Left [name ++ " fixture decode failed at " ++ printJsonPath u.path ++ ": " ++ u.message]
+    Decoded i => case planWrites pg i.description of
+      Done ws => Right ws
+      Refused (MkNonEmpty r rs) => Left (map (\x => name ++ " fixture refused: " ++ renderDoc (refusalMessage x)) (r :: rs))
+      Internal ice => Left [name ++ " fixture internal: " ++ renderDoc (iceDoc ice)]
+
+-- The statements a write runs for a constraint, each beside its advice, in one order whatever order they were planned in.
+probeTexts : List WriteSummary -> String -> String -> Either String (List String)
+probeTexts ws wn cn = case filter (\w => w.writeName == wn) ws of
+  [w] => Right (sort (map (\p => p.sql ++ " " ++ p.advice) (filter (\p => p.constraint == cn) w.probes)))
+  other => Left (wn ++ " planned " ++ show (length other) ++ " times, expected 1")
+
+-- How a law over a derived relation's probes stand to the same law's written out: the statements themselves, or (the
+-- rows the relation gains sought first, the law's head read from them) statements seeking the same indexes.
+data Standing = SameStatements | SameSeeks
+
+-- A law over a derived relation (`law` of `derived`'s write `wn`) probes as the same law written out does (`law'` of
+-- `written`'s): `count` statements each way, none a scan, each naming every one of `required`.
+sameProbes : Standing -> List WriteSummary -> List WriteSummary -> String -> String -> String -> Nat -> List String -> List String
+sameProbes standing derived written wn law law' count required = case (probeTexts derived wn law, probeTexts written wn law') of
+  (Right ds, Right ws) =>
+    (case standing of
+       SameStatements => if ds == ws then [] else [wn ++ "/" ++ law ++ " runs other statements than " ++ law' ++ ":\n    " ++ show ds ++ "\n    " ++ show ws]
+       SameSeeks => [])
+    ++ seeks law ds ++ seeks law' ws
+  (Left e, _) => [e]
+  (_, Left e) => [e]
+  where
+    seeks : String -> List String -> List String
+    seeks l ps =
+      (if length ps == count then [] else [wn ++ " has " ++ show (length ps) ++ " probes for " ++ l ++ ", expected " ++ show count ++ ": " ++ show ps])
+      ++ concatMap (\p => if isInfixOf "SEQ_SCAN(" p then [wn ++ "/" ++ l ++ " advises SEQ_SCAN: " ++ p] else []) ps
+      ++ concatMap (\p => concatMap (\tok => if isInfixOf tok p then [] else [wn ++ "/" ++ l ++ " missing " ++ tok ++ " in: " ++ p]) required) ps
+
+covering
+runLawOverDerived : (0 pg : Pg19Assumed) -> IO (List String)
+runLawOverDerived pg = do
+  Right derived <- plannedFixture pg "derived-law-delete"
+    | Left fs => pure fs
+  Right written <- plannedFixture pg "derived-law-delete-written"
+    | Left fs => pure fs
+  Right both <- plannedFixture pg "derived-law-gains"
+    | Left fs => pure fs
+  let pair : Standing -> String -> String -> Nat -> List String -> List String
+      pair standing wn law count required = sameProbes standing both both wn law (law ++ "Written") count required
+  pure $
+    sameProbes SameStatements derived written "unmark" "NoUnmarked" "NoUnmarked" 1 ["NOT EXISTS", "Item__pkey", "Mark__pkey"]
+    -- a delete under the antijoin: the law's atom alone, under a selection, joined to a relation, read through another
+    -- derived relation, and under two antijoins (each delete unblocks through its own)
+    ++ pair SameStatements "unmark" "NoUnmarked" 1 ["NOT EXISTS", "Item__pkey", "Mark__pkey"]
+    ++ pair SameSeeks "unmark" "NoStrictUnmarked" 1 ["NOT EXISTS", "Item__pkey", "Mark__pkey", "Strict__pkey"]
+    ++ pair SameSeeks "unmark" "NoStrictGroupUnmarked" 1 ["NOT EXISTS", "Item__pkey", "Mark__pkey", "Strict__pkey"]
+    ++ pair SameStatements "unmark" "NoUnsettled" 1 ["NOT EXISTS", "Item__pkey", "Mark__pkey", "Waiver__pkey"]
+    ++ pair SameStatements "unwaive" "NoUnsettled" 1 ["NOT EXISTS", "Item__pkey", "Mark__pkey", "Waiver__pkey"]
+    ++ pair SameSeeks "unmark" "NoUnweighed" 1 ["NOT EXISTS", "Item__pkey", "Mark__pkey", "Strict__pkey"]
+    -- the join inside the derived relation, the law its atom alone
+    ++ sameProbes SameStatements both both "unmark" "NoMarklessStrict" "NoStrictUnmarkedWritten" 1 ["NOT EXISTS", "Item__pkey", "Mark__pkey", "Strict__pkey"]
+    ++ sameProbes SameSeeks both both "unmark" "NoStrictUnweighed" "NoUnweighedWritten" 1 ["NOT EXISTS", "Item__pkey", "Mark__pkey", "Strict__pkey"]
+    -- a put and an update of a column no antijoin but Unweighed's reads: only Unweighed gains rows
+    ++ concatMap (\wn => concatMap (\law => pair SameStatements wn law 0 []) ["NoUnmarked", "NoStrictUnmarked", "NoStrictGroupUnmarked", "NoUnsettled"]
+                           ++ sameProbes SameStatements both both wn "NoMarklessStrict" "NoStrictUnmarkedWritten" 0 []
+                           ++ pair SameSeeks wn "NoUnweighed" 1 ["NOT EXISTS", "Item__pkey", "Mark__pkey", "Strict__pkey"]
+                           ++ sameProbes SameSeeks both both wn "NoStrictUnweighed" "NoUnweighedWritten" 1 ["NOT EXISTS", "Item__pkey", "Mark__pkey", "Strict__pkey"])
+                 ["remark", "reweigh"]
+    -- a delete of a relation the law reads under no antijoin makes no relation gain a row
+    ++ concatMap (\law => pair SameStatements "unwaive" law 0 []) ["NoUnmarked", "NoStrictUnmarked", "NoStrictGroupUnmarked", "NoUnweighed"]
+    ++ sameProbes SameStatements both both "unwaive" "NoMarklessStrict" "NoStrictUnmarkedWritten" 0 []
+    ++ sameProbes SameStatements both both "unwaive" "NoStrictUnweighed" "NoUnweighedWritten" 0 []
+
 covering
 main : IO ()
 main = do
   pg <- assumePg19
   pos <- runPositive pg
   neg <- runNegative pg
+  two <- runTwoAntijoins pg
   unb <- runUnblockDerivedSelfJoin pg
-  case pos ++ neg ++ unb of
-    [] => putStrLn "DerivedProbesTest: PASS (all 4 derived-probe categories + twice-read join + derived-antijoin unblock + fail-closed negative)"
+  law <- runLawOverDerived pg
+  case pos ++ neg ++ two ++ unb ++ law of
+    [] => putStrLn "DerivedProbesTest: PASS (all 4 derived-probe categories + twice-read join + derived-antijoin unblock + fail-closed negatives + laws over derived relations)"
     fs => do
       putStrLn ("FAIL DerivedProbesTest: " ++ show (length fs) ++ " failures")
       traverse_ (\f => putStrLn ("  " ++ f)) fs

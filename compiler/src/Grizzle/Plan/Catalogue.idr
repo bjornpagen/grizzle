@@ -5028,7 +5028,7 @@ lockedLeavers deps ls facts w irs paired k lock =
 boundSign : ReadHow -> List ReadHow -> ReadHow
 boundSign s [] = s
 boundSign s [ReadsPositively] = s
-boundSign s uses = if all (== ReadsNegatively) uses then negated s else ReadsOpaquely
+boundSign s uses = if all (== ReadsNegatively) uses then underAntijoin s else ReadsOpaquely
 
 mutual
   letUses : Nat -> ReadHow -> Rel {r} renv c h -> List ReadHow
@@ -5038,7 +5038,7 @@ mutual
   letUses k s (FacetUnion a b rest _) = letUses k s a ++ letUses k s b ++ letUsesAll k s rest
   letUses k _ (Fix base arm _) = letUses k ReadsOpaquely base ++ letUses (S k) ReadsOpaquely arm
   letUses k s (Let bound body _) = letUses k (boundSign s (letUses 0 ReadsPositively body)) bound ++ letUses (S k) s body
-  letUses k s (DJoin DAnti left right _ _) = letUses k s left ++ letUses k (negated s) right
+  letUses k s (DJoin DAnti left right _ _) = letUses k s left ++ letUses k (underAntijoin s) right
   letUses k s (DJoin DSemi left right _ _) = letUses k s left ++ letUses k s right
   letUses k s (DJoin DInner left right _ _) = letUses k s left ++ letUses k s right
   letUses k s (DJoin DMark left right _ _) = letUses k s left ++ letUses k ReadsOpaquely right
@@ -5408,13 +5408,15 @@ positiveLeaverSources d ph paired t xh delta tColToX body = mapLookup (dedupSame
 -- reading no column of `t` in `ms` provably unblocks 0 rows and emits `[]`; an antijoin that DOES read a modified
 -- column (or a `DeleteOp`/`DeleteUnderOp` where `mods = Nothing`) must pin at least one column of the arm's binding row
 -- via `tColToX`, else returns `Missing` (fail-closed).
+--
+-- An arm reading a derived relation by name means that relation's definition there, so the rows the arm gains are the
+-- rows its own antijoins unblock and, for each derived relation its head region reads, the rows that relation gains
+-- (each arm of its definition, the same way) arriving at that read (Logical.Definitions.arrivalsAt): a law stated as
+-- an atom of `Item ▷ Mark` gains, at a delete of `Mark`, the rows the law written out over `Item` and `Mark` gains.
 unblockArmTerms : {0 r : Roster} -> Definitions r -> (qh : Heading r) -> (t : QualName) -> (xh : Heading r)
                -> Rel {r} [] [] xh -> (Nat -> Lookup Nat) -> Maybe (List Nat) -> Rel {r} [] [] qh
                -> Lookup (List (Rel {r} [] [] qh))
-unblockArmTerms d qh t xh delta tColToX mods arm =
-  if not (any (\(q', how) => andB (q' == t) (how == ReadsNegatively)) (readsOf d arm))
-    then Found []
-    else peel [] id (inlineDerivedJoins d arm)
+unblockArmTerms d qh t xh delta tColToX mods arm0 = unblock (S (mapSize d)) qh arm0
   where
     dedupPins : List (List (Nat, LeaverPin r)) -> List (List (Nat, LeaverPin r))
     dedupPins = go []
@@ -5429,6 +5431,13 @@ unblockArmTerms d qh t xh delta tColToX mods arm =
 
     onlyPositively : List (QualName, ReadHow) -> Bool
     onlyPositively = all (\(q', how) => orB (q' /= t) (how == ReadsPositively))
+
+    -- Whether every row a chain's head gains is carried to it (`unblock`): a region of atoms gains rows only as a
+    -- derived relation it reads by name does, whose definition reads `t` negatively and nowhere opaquely; any other
+    -- head must read `t` only positively, and so gain none.
+    headCarried : Rel {r} rv cv hd -> Bool
+    headCarried base@(Join _ _ _ _ _ _) = not (any (\(q', how) => andB (q' == t) (how == ReadsOpaquely)) (readsOf d base))
+    headCarried base = onlyPositively (readsOf d base)
 
     -- Collect non-empty pin lists on binding row `b` (at depth `bDepth` in `cenv`) from an antijoin's right side.
     mutual
@@ -5501,19 +5510,20 @@ unblockArmTerms d qh t xh delta tColToX mods arm =
            _ => Missing
     chainPins b (DJoin DSemi left right SemiOut _) =
       if onlyPositively (readsOf d right) then chainPins b left else Missing
-    chainPins _ base = if onlyPositively (readsOf d base) then Found [] else Missing
+    chainPins _ base = if headCarried base then Found [] else Missing
 
-    peel : (renv : List (Heading r)) -> (forall g . Rel {r} renv [] g -> Rel {r} [] [] g)
-        -> Rel {r} renv [] qh -> Lookup (List (Rel {r} [] [] qh))
-    peel renv wrap a@(DJoin DAnti _ _ AntiOut _) =
-      case chainPins qh a of
+    -- The rows an arm's own antijoins unblock: the arm (heading `ah`) under the lets `renv`, none of which reads `t`.
+    peel : (ah : Heading r) -> (renv : List (Heading r)) -> (forall g . Rel {r} renv [] g -> Rel {r} [] [] g)
+        -> Rel {r} renv [] ah -> Lookup (List (Rel {r} [] [] ah))
+    peel ah renv wrap a@(DJoin DAnti _ _ AntiOut _) =
+      case chainPins ah a of
         Missing => Missing
         Found pinLists =>
           everyFound (\ps =>
             let targets = map (\(j, pin) => (AtOutput j, pin)) ps in
             mapLookup (\pinned => wrap (mkLet (thinLets (thinFromNil renv) delta) pinned))
                       (pinRelAt xh (MkLetIx 0 Refl) targets (thinLets (Drop ThinId) a))) (dedupPins pinLists)
-    peel renv wrap (Let bound body _) = case body of
+    peel ah renv wrap (Let bound body _) = case body of
       Join _ (AtomsSnoc AtomsNil (AtomLet b (MkLetIx Z Refl))) _ _ _ _ =>
         case chainPins b bound of
           Missing => Missing
@@ -5525,9 +5535,29 @@ unblockArmTerms d qh t xh delta tColToX mods arm =
                         (pinRelAt xh (MkLetIx 0 Refl) targets (thinLets (Drop ThinId) bound))) (dedupPins pinLists)
       _ => if not (mentionsT bound)
              then case headingOfRel bound of
-               MkHeadingOf l => peel (l :: renv) (\x => wrap (mkLet bound x)) body
+               MkHeadingOf l => peel ah (l :: renv) (\x => wrap (mkLet bound x)) body
              else Missing
-    peel _ _ a = if onlyPositively (readsOf d a) then Found [] else Missing
+    peel _ _ _ a = if headCarried a then Found [] else Missing
+
+    -- The rows an arm (heading `ah`) gains: those its own antijoins unblock (`peel`) and, for each derived relation it
+    -- reads positively by name, the rows each arm of that relation's definition gains, arriving at that read. `peel`
+    -- finds the arm's own only where every read of `t` it does not pin is one of those (`headCarried`), so no gain is
+    -- left out; each term is the arm with one read narrowed, so each of its rows is a row of the arm after the write.
+    -- The fuel is one more than the definitions there are: a stratified set reads none of its own through itself.
+    unblock : Nat -> (ah : Heading r) -> Rel {r} [] [] ah -> Lookup (List (Rel {r} [] [] ah))
+    unblock fuel ah arm =
+      if not (any (\(q', how) => andB (q' == t) (how == ReadsNegatively)) (readsOf d arm))
+        then Found []
+        else case fuel of
+          Z => Missing
+          S k =>
+            let a = inlineDerivedJoins d arm
+                through : (QualName, DefinitionOf r) -> Lookup (List (Rel {r} [] [] ah))
+                through (n, def) = mapLookup (concatMap (\gained => arrivalsAt n def.defHeading gained a) . concat)
+                                             (everyFound (unblock k def.defHeading) (unionArms def.defBody))
+            in case (peel ah [] id a, everyFound through (derivedReadsPositively d a)) of
+                 (Found own, Found carried) => Found (own ++ concat carried)
+                 _ => Missing
 
 -- Precomputed schema-wide lookups shared across all writes and commit probes (avoiding O(W * P * R) repeated
 -- `emptyRelations` and `advancedOwnersOf` scans).

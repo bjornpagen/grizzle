@@ -71,24 +71,35 @@ negated ReadsPositively = ReadsNegatively
 negated ReadsNegatively = ReadsPositively
 negated ReadsOpaquely = ReadsOpaquely
 
--- How a term reads the let at index `k` of its relation environment: one sign a read, as readsRel signs a relation's
--- (a let bound inside it reads it opaquely, as its own bound is read where its body reads it).
-mutual
-  letReads : Nat -> ReadHow -> Rel {r} renv c h -> List ReadHow
-  letReads k s (Join _ atoms _ _ _ _) = letAtoms k s atoms
-  letReads k _ (GroupBy _ input _ _) = letReads k ReadsOpaquely input
-  letReads k _ (OrderLimit input _ _) = letReads k ReadsOpaquely input
-  letReads k s (FacetUnion a b rest _) = letReads k s a ++ letReads k s b ++ letReadsAll k s rest
-  letReads k _ (Fix base arm _) = letReads k ReadsOpaquely base ++ letReads (S k) ReadsOpaquely arm
-  letReads k s (Let bound body _) = letReads k ReadsOpaquely bound ++ letReads (S k) s body
-  letReads k s (DJoin DAnti left right _ _) = letReads k s left ++ letReads k (negated s) right
-  letReads k s (DJoin DSemi left right _ _) = letReads k s left ++ letReads k s right
-  letReads k s (DJoin DInner left right _ _) = letReads k s left ++ letReads k s right
-  letReads k s (DJoin DMark left right _ _) = letReads k s left ++ letReads k ReadsOpaquely right
+||| How readsOf reads a relation under the right side of an antijoin read `s`. Under one antijoin a positive read is
+||| negative. Under a second (`A ▷ (B ▷ T)`) the rows of `T` add rows to the term again, but by no read arrivalsThrough
+||| plugs the arriving rows into (replaceRel plugs none under an antijoin's right side: the rows gained are those of `A`
+||| whose every `B` now has a `T`, no join to the arriving rows), so it is read opaquely: no caller takes a write of `T`
+||| for one whose gains an arrivals term states.
+export
+underAntijoin : ReadHow -> ReadHow
+underAntijoin ReadsPositively = ReadsNegatively
+underAntijoin ReadsNegatively = ReadsOpaquely
+underAntijoin ReadsOpaquely = ReadsOpaquely
 
-  letReadsAll : Nat -> ReadHow -> List (Rel {r} renv c h) -> List ReadHow
-  letReadsAll _ _ [] = []
-  letReadsAll k s (x :: xs) = letReads k s x ++ letReadsAll k s xs
+-- How a term reads the let at index `k` of its relation environment: one sign a read, as readsRel signs a relation's
+-- under the same `turn` (a let bound inside it reads it opaquely, as its own bound is read where its body reads it).
+mutual
+  letReads : (turn : ReadHow -> ReadHow) -> Nat -> ReadHow -> Rel {r} renv c h -> List ReadHow
+  letReads _ k s (Join _ atoms _ _ _ _) = letAtoms k s atoms
+  letReads turn k _ (GroupBy _ input _ _) = letReads turn k ReadsOpaquely input
+  letReads turn k _ (OrderLimit input _ _) = letReads turn k ReadsOpaquely input
+  letReads turn k s (FacetUnion a b rest _) = letReads turn k s a ++ letReads turn k s b ++ letReadsAll turn k s rest
+  letReads turn k _ (Fix base arm _) = letReads turn k ReadsOpaquely base ++ letReads turn (S k) ReadsOpaquely arm
+  letReads turn k s (Let bound body _) = letReads turn k ReadsOpaquely bound ++ letReads turn (S k) s body
+  letReads turn k s (DJoin DAnti left right _ _) = letReads turn k s left ++ letReads turn k (turn s) right
+  letReads turn k s (DJoin DSemi left right _ _) = letReads turn k s left ++ letReads turn k s right
+  letReads turn k s (DJoin DInner left right _ _) = letReads turn k s left ++ letReads turn k s right
+  letReads turn k s (DJoin DMark left right _ _) = letReads turn k s left ++ letReads turn k ReadsOpaquely right
+
+  letReadsAll : (turn : ReadHow -> ReadHow) -> Nat -> ReadHow -> List (Rel {r} renv c h) -> List ReadHow
+  letReadsAll _ _ _ [] = []
+  letReadsAll turn k s (x :: xs) = letReads turn k s x ++ letReadsAll turn k s xs
 
   letAtoms : Nat -> ReadHow -> Atoms {r} renv c out -> List ReadHow
   letAtoms _ _ AtomsNil = []
@@ -105,54 +116,63 @@ boundOnce _ = False
 
 -- How a let's bound term is read, where its body reads it `uses` (signed from the body's top) and the let is read `s`:
 -- read once, positively, as the let (`boundOnce`: the one read arrivalsThrough carries a bound's arrivals through);
--- every read negative, turned; read twice or more positively, mixed or opaquely, opaquely (rows the body gains from
--- arrivals in the bound pair them with its other reads, which no single arrivals term states). An unread bound reaches
--- no row of the term: read as the let.
-boundHow : ReadHow -> List ReadHow -> ReadHow
-boundHow s [] = s
-boundHow s uses =
+-- every read negative, as under an antijoin (`turn`); read twice or more positively, mixed or opaquely, opaquely (rows
+-- the body gains from arrivals in the bound pair them with its other reads, which no single arrivals term states). An
+-- unread bound reaches no row of the term: read as the let.
+boundHow : (turn : ReadHow -> ReadHow) -> ReadHow -> List ReadHow -> ReadHow
+boundHow _ s [] = s
+boundHow turn s uses =
   if boundOnce uses then s
-  else if all (== ReadsNegatively) uses then negated s
+  else if all (== ReadsNegatively) uses then turn s
   else ReadsOpaquely
 
 mutual
-  readsRel : Nat -> Definitions r -> ReadHow -> Rel {r} renv c h -> List (QualName, ReadHow)
-  readsRel f d s (Join _ atoms _ _ _ _) = readsAtoms f d s atoms
-  readsRel f d _ (GroupBy _ input _ _) = readsRel f d ReadsOpaquely input
-  readsRel f d _ (OrderLimit input _ _) = readsRel f d ReadsOpaquely input
-  readsRel f d s (FacetUnion a b rest _) = readsRel f d s a ++ readsRel f d s b ++ readsRels f d s rest
-  readsRel f d _ (Fix base arm _) = readsRel f d ReadsOpaquely base ++ readsRel f d ReadsOpaquely arm
-  readsRel f d s (Let bound body _) = readsRel f d (boundHow s (letReads 0 ReadsPositively body)) bound ++ readsRel f d s body
-  readsRel f d s (DJoin DAnti left right _ _) = readsRel f d s left ++ readsRel f d (negated s) right
-  readsRel f d s (DJoin DSemi left right _ _) = readsRel f d s left ++ readsRel f d s right
-  readsRel f d s (DJoin DInner left right _ _) = readsRel f d s left ++ readsRel f d s right
+  readsRel : (turn : ReadHow -> ReadHow) -> Nat -> Definitions r -> ReadHow -> Rel {r} renv c h -> List (QualName, ReadHow)
+  readsRel turn f d s (Join _ atoms _ _ _ _) = readsAtoms turn f d s atoms
+  readsRel turn f d _ (GroupBy _ input _ _) = readsRel turn f d ReadsOpaquely input
+  readsRel turn f d _ (OrderLimit input _ _) = readsRel turn f d ReadsOpaquely input
+  readsRel turn f d s (FacetUnion a b rest _) = readsRel turn f d s a ++ readsRel turn f d s b ++ readsRels turn f d s rest
+  readsRel turn f d _ (Fix base arm _) = readsRel turn f d ReadsOpaquely base ++ readsRel turn f d ReadsOpaquely arm
+  readsRel turn f d s (Let bound body _) = readsRel turn f d (boundHow turn s (letReads turn 0 ReadsPositively body)) bound ++ readsRel turn f d s body
+  readsRel turn f d s (DJoin DAnti left right _ _) = readsRel turn f d s left ++ readsRel turn f d (turn s) right
+  readsRel turn f d s (DJoin DSemi left right _ _) = readsRel turn f d s left ++ readsRel turn f d s right
+  readsRel turn f d s (DJoin DInner left right _ _) = readsRel turn f d s left ++ readsRel turn f d s right
   -- a mark reads its right side either way: its rows decide the mark, true or false
-  readsRel f d s (DJoin DMark left right _ _) = readsRel f d s left ++ readsRel f d ReadsOpaquely right
+  readsRel turn f d s (DJoin DMark left right _ _) = readsRel turn f d s left ++ readsRel turn f d ReadsOpaquely right
 
-  readsRels : Nat -> Definitions r -> ReadHow -> List (Rel {r} renv c h) -> List (QualName, ReadHow)
-  readsRels _ _ _ [] = []
-  readsRels f d s (r :: rs) = readsRel f d s r ++ readsRels f d s rs
+  readsRels : (turn : ReadHow -> ReadHow) -> Nat -> Definitions r -> ReadHow -> List (Rel {r} renv c h) -> List (QualName, ReadHow)
+  readsRels _ _ _ _ [] = []
+  readsRels turn f d s (r :: rs) = readsRel turn f d s r ++ readsRels turn f d s rs
 
-  readsAtoms : Nat -> Definitions r -> ReadHow -> Atoms {r} renv c out -> List (QualName, ReadHow)
-  readsAtoms _ _ _ AtomsNil = []
-  readsAtoms f d s (AtomsSnoc rest a) = readsAtoms f d s rest ++ readsAtom f d s a
-  readsAtoms f d s (AtomsBuiltin rest _ hd) = readsAtoms f d s rest
+  readsAtoms : (turn : ReadHow -> ReadHow) -> Nat -> Definitions r -> ReadHow -> Atoms {r} renv c out -> List (QualName, ReadHow)
+  readsAtoms _ _ _ _ AtomsNil = []
+  readsAtoms turn f d s (AtomsSnoc rest a) = readsAtoms turn f d s rest ++ readsAtom turn f d s a
+  readsAtoms turn f d s (AtomsBuiltin rest _ hd) = readsAtoms turn f d s rest
 
-  readsAtom : Nat -> Definitions r -> ReadHow -> Atom {r} renv c h -> List (QualName, ReadHow)
-  readsAtom _ _ s (AtomRel (MkRelRef q _ _ _)) = [(q, s)]
+  readsAtom : (turn : ReadHow -> ReadHow) -> Nat -> Definitions r -> ReadHow -> Atom {r} renv c h -> List (QualName, ReadHow)
+  readsAtom _ _ _ s (AtomRel (MkRelRef q _ _ _)) = [(q, s)]
   -- a derived relation Logical.Build built no definition of, or one read through more definitions than there are,
   -- is read opaquely
-  readsAtom Z _ _ (AtomDerived (MkDerivedRef q _ _)) = [(q, ReadsOpaquely)]
-  readsAtom (S f) d s (AtomDerived (MkDerivedRef q _ _)) = case lookupMap q d of
-    Found def => readsRel f d s def.defBody
+  readsAtom _ Z _ _ (AtomDerived (MkDerivedRef q _ _)) = [(q, ReadsOpaquely)]
+  readsAtom turn (S f) d s (AtomDerived (MkDerivedRef q _ _)) = case lookupMap q d of
+    Found def => readsRel turn f d s def.defBody
     Missing => [(q, ReadsOpaquely)]
-  readsAtom _ _ _ _ = []
+  readsAtom _ _ _ _ _ = []
 
 ||| The relations a term reads, each with how (a relation read twice is listed twice), through the definition of every
-||| derived relation it reads: only relations of the installation's tables are listed.
+||| derived relation it reads: only relations of the installation's tables are listed. A relation is read positively
+||| only where arrivalsThrough plugs the rows arriving in it: one under an antijoin under an antijoin is read opaquely
+||| (underAntijoin).
 export
 readsOf : Definitions r -> Rel {r} renv c h -> List (QualName, ReadHow)
-readsOf d r = readsRel (depthOf d) d ReadsPositively r
+readsOf d r = readsRel underAntijoin (depthOf d) d ReadsPositively r
+
+||| The relations a term reads as readsOf lists them, but each by which way its rows move the term's (an antijoin under
+||| an antijoin turns the read positive again, negated): for a caller that asks only whether a write can add rows to
+||| the term, and builds no term of the rows it adds.
+export
+polarityOf : Definitions r -> Rel {r} renv c h -> List (QualName, ReadHow)
+polarityOf d r = readsRel negated (depthOf d) d ReadsPositively r
 
 ||| The relations a side reads, each with how: a derived side's definition's, a table side's itself.
 export
@@ -247,7 +267,7 @@ mutual
         ra = replaceRel q hq target rb.next (letThin (Drop ThinId) ix) False arm
     in MkReplaced ra.next (mkFix rb.term ra.term)
   replaceRel q hq target n ix pos (Let bound body _) =
-    let rb = replaceRel q hq target n ix (pos && boundOnce (letReads 0 ReadsPositively body)) bound
+    let rb = replaceRel q hq target n ix (pos && boundOnce (letReads underAntijoin 0 ReadsPositively body)) bound
         ry = replaceRel q hq target rb.next (letThin (Drop ThinId) ix) pos body
     in MkReplaced ry.next (mkLet rb.term ry.term)
   replaceRel q hq target n ix pos (DJoin DAnti left right out _) =
@@ -295,41 +315,49 @@ upTo : Nat -> List Nat
 upTo Z = []
 upTo (S n) = upTo n ++ [n]
 
+||| Every derived relation a term reads positively by name (not through a definition), once each, with its definition.
+export
+derivedReadsPositively : Definitions r -> Rel {r} [] [] h -> List (QualName, DefinitionOf r)
+derivedReadsPositively d t = concatMap (\(n, def) => if positiveReads n def.defHeading t > 0 then [(n, def)] else []) (mapToList d)
+
+||| The rows a term gains when the rows `arrivals` arrive at the relation `q` (heading `hq`) it reads by name: one term
+||| per positive read of `q`, that read taken from the arrivals (bound once by a let) and every other read from the new
+||| state (a union's, one term per arm reading it: an arm that does not gains no row). A read of `q` through a derived
+||| relation's definition is none of them (arrivalsThrough carries the arrivals through each definition).
+export
+arrivalsAt : {0 r : Roster} -> {0 h : Heading r} -> (q : QualName) -> (hq : (Heading r)) -> (arrivals : Rel {r} [] [] hq) -> Rel {r} [] [] h
+          -> List (Rel {r} [] [] h)
+arrivalsAt q hq arrivals t = concatMap plug (upTo (positiveReads q hq t))
+  where
+    reading : Rel {r} [hq] [] h -> List (Rel {r} [] [] h)
+    reading arm = case dropLet arm of
+      Dropped _ => []
+      ReadsLet => [mkLet arrivals arm]
+
+    -- the term with its `i`th positive read of `q` taken from the arrivals, a union's arm by arm: an arm that does not
+    -- read them gains no row when they arrive, so only the arm that reads them is kept
+    plug : Nat -> List (Rel {r} [] [] h)
+    plug i = case (replaceRel q hq i 0 (MkLetIx 0 Refl) True (thinLets (Drop ThinId) t)).term of
+      FacetUnion a b rest _ => concatMap reading (a :: b :: rest)
+      body => [mkLet arrivals body]
+
 ||| The rows a term gains when the rows `arrivals` (of relation `q`, heading `hq`) arrive: one term per positive read of
-||| `q`, directly or through a derived relation's definition, that read taken from the arrivals (bound once by a let)
-||| and every other read from the new state (a union's, one term per arm reading it: an arm that does not gains no row).
-||| Each is closed. Their union holds every row the term gained, and each of their rows is a row of the term after the
-||| write.
+||| `q`, directly (arrivalsAt) or through a derived relation's definition (the definition's own arrivals arriving at the
+||| term's reads of that relation), that read taken from the arrivals (bound once by a let) and every other read from
+||| the new state. Each is closed. Their union holds every row the term gained, and each of their rows is a row of the
+||| term after the write.
 export
 arrivalsThrough : {0 r : Roster} -> {0 h : Heading r} -> Definitions r -> (q : QualName) -> (hq : (Heading r)) -> (arrivals : Rel {r} [] [] hq) -> Rel {r} [] [] h
                -> List (Rel {r} [] [] h)
 arrivalsThrough d q hq arrivals t0 = go (depthOf d) q hq arrivals t0
   where
-    -- the term with its `i`th positive read of `rel` (heading `hr`) taken from `delta`, a union's arm by arm: an arm
-    -- that does not read `delta` gains no row when it arrives, so only the arm that reads it is kept
-    plug : (rel : QualName) -> (hr : (Heading r)) -> Rel {r} [] [] hr -> Rel {r} [] [] h' -> Nat -> List (Rel {r} [] [] h')
-    plug rel hr delta t i = case (replaceRel rel hr i 0 (MkLetIx 0 Refl) True (thinLets (Drop ThinId) t)).term of
-      FacetUnion a b rest _ => concatMap reading (a :: b :: rest)
-      body => [mkLet delta body]
-      where
-        reading : Rel {r} [hr] [] h' -> List (Rel {r} [] [] h')
-        reading arm = case dropLet arm of
-          Dropped _ => []
-          ReadsLet => [mkLet delta arm]
-
-    -- every derived relation a term reads directly, by name, once each
-    derivedRead : Rel {r} [] [] h' -> List (QualName, (DefinitionOf r))
-    derivedRead t = concatMap (\(n, def) => if positiveReads n def.defHeading t > 0 then [(n, def)] else []) (mapToList d)
-
     go : Nat -> (q : QualName) -> (hq : (Heading r)) -> Rel {r} [] [] hq -> Rel {r} [] [] h' -> List (Rel {r} [] [] h')
     go f q hq arrivals t =
-      concatMap (plug q hq arrivals t) (upTo (positiveReads q hq t))
+      arrivalsAt q hq arrivals t
         ++ (case f of
               Z => []
-              S f' => concatMap (\(n, def) =>
-                        concatMap (\delta => concatMap (plug n def.defHeading delta t) (upTo (positiveReads n def.defHeading t)))
-                                  (go f' q hq arrivals def.defBody))
-                        (derivedRead t))
+              S f' => concatMap (\(n, def) => concatMap (\delta => arrivalsAt n def.defHeading delta t) (go f' q hq arrivals def.defBody))
+                        (derivedReadsPositively d t))
 
 ------------------------------------------------------------------------------------------------------------------------
 -- A definition bound by a correlation row
