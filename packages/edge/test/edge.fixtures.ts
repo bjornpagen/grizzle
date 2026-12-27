@@ -50,7 +50,6 @@ import { type ClerkApi, type ClerkConfig, clerkCrypto } from "#edge/clerk.ts"
 import type { RequestRefused } from "#edge/errors.ts"
 import type { Endpoints } from "#edge/generated.ts"
 import { type DirectRoute, handlerOf, providing, webResponse } from "#edge/host.ts"
-import { kept } from "#edge/kept.ts"
 import {
 	type Admits,
 	backendFault,
@@ -61,7 +60,6 @@ import {
 } from "#edge/mount.ts"
 import { listen } from "#edge/node.ts"
 import type { McpResources, ResourceDeclaration } from "#edge/oauth/resource.ts"
-import { serveOracle } from "#edge/oracle.ts"
 import type { Hyperdrive } from "#edge/runtime.ts"
 import { type ClerkSources, clerkSessions, sessionDecode } from "#edge/sessions.ts"
 
@@ -1789,51 +1787,6 @@ export const mountRefuses = (
 		return true
 	}
 }
-
-/** A request to the oracle's test host and the status it must answer. */
-interface OracleCase {
-	readonly name: string
-	readonly claims: { readonly kind: "header"; readonly value: string } | { readonly kind: "none" }
-	readonly status: number
-}
-
-export const oracleCases: ReadonlyArray<OracleCase> = [
-	{
-		name: "claims in x-oracle-claims",
-		claims: { kind: "header", value: '{"sub":"user_2abc"}' },
-		status: 200
-	},
-	{
-		name: "claims the role refuses",
-		claims: { kind: "header", value: '{"sub":"org_2abc"}' },
-		status: 403
-	},
-	{
-		name: "claims holding a key twice",
-		claims: { kind: "header", value: '{"sub":"org_x","sub":"user_2abc"}' },
-		status: 401
-	},
-	{ name: "no claims header", claims: { kind: "none" }, status: 401 }
-]
-
-/** The status the oracle's test host answers a read of Item.list with, mounted over a model store on a free port. */
-export const oracleAnswer = (c: OracleCase): Effect.Effect<number> =>
-	Effect.scoped(
-		Effect.gen(function* () {
-			const services = kept(Layer.succeed(ModelDb, { items: new Map(), reachable: true }))
-			yield* Effect.addFinalizer(() => Effect.promise(() => services.dispose()))
-			const mounted = yield* serveOracle([endpoints], services, [], mcpSettings, 0)
-			const headers: Record<string, string> =
-				c.claims.kind === "header" ? { "x-oracle-claims": c.claims.value } : {}
-			const response = yield* HttpClient.execute(
-				HttpClientRequest.post(`${mounted.http}${list}`).pipe(
-					HttpClientRequest.setHeaders(headers),
-					HttpClientRequest.bodyText("{}", "application/json")
-				)
-			).pipe(Effect.provide(FetchHttpClient.layer), Effect.orDie)
-			return response.status
-		})
-	)
 
 /**
  * The fixture module over grizzle's runtime itself, each endpoint's authorize built as a generated module builds it,

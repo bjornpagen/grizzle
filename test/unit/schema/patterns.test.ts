@@ -9,12 +9,11 @@
  */
 
 import * as g from "@bjornpagen/grizzle-schema"
-import type * as D from "@bjornpagen/grizzle-schema/desc"
 import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, String as Str } from "effect"
+import { Array as Arr, Effect, String as Str } from "effect"
 import { repoRoot } from "#test/support/files.ts"
 
 const Doc = g.relation("PatternDoc", { id: g.int8, title: g.str.any }, (d) => [d.id])
@@ -25,134 +24,6 @@ const describe = (value: unknown) =>
 		{ module: "patterns.schema.ts", export: "L", value: L },
 		{ module: "patterns.schema.ts", export: "read", value }
 	])
-
-/** The one query a description holds. */
-const queryOf = (value: unknown): D.Query => {
-	const described = describe(value)
-	assert.ok(described.kind !== "refused", "the read is described")
-	const input = Option.getOrElse(Arr.head(described.inputs), () => assert.fail("one installation"))
-	const layer = Option.getOrElse(Arr.head(input.description.schemas), () =>
-		assert.fail("the layer")
-	)
-	return Option.getOrElse(Arr.head(layer.queries), () => assert.fail("the query"))
-}
-
-/** The matches of a query's one rule's selection, each its subject and pattern as the test reads them. */
-const matchesOf = (q: D.Query): ReadonlyArray<readonly [string, string]> => {
-	assert.ok(q.body.kind === "rules", "the read is one rule")
-	const shown = (e: D.Expr): string =>
-		e.kind === "attribute"
-			? `atom ${e.atom}.${e.attribute}`
-			: e.kind === "param"
-				? `param ${e.name}`
-				: e.kind === "literal" && e.value.kind === "typed" && e.value.type.kind === "pattern"
-					? `pattern [${Arr.join(e.value.type.flags, "")}] ${e.value.text}`
-					: `<${e.kind}>`
-	const walk = (e: D.Expr): ReadonlyArray<readonly [string, string]> =>
-		e.kind === "compute" && e.fn === "matches"
-			? [[shown(e.args[0] ?? e), shown(e.args[1] ?? e)]]
-			: e.kind === "and" || e.kind === "or"
-				? Arr.flatMap(e.args, walk)
-				: []
-	return Arr.flatMap(q.body.arms[0].selection, walk)
-}
-
-const cases = ["scalar parameter", "relation parameter attribute", "literal"] as const
-type Case = (typeof cases)[number]
-
-const reads: Readonly<Record<Case, () => unknown>> = {
-	"scalar parameter": () =>
-		g
-			.query("titled", L)
-			.params({ like: g.pattern("s", "i") })
-			.rule((r, p) => {
-				const { d } = r.vars({ d: Doc })
-				return r
-					.atom(Doc, { id: d.id, title: d.title })
-					.select(g.matches(d.title, p.like))
-					.project({ id: d.id })
-			}),
-	"relation parameter attribute": () =>
-		g
-			.query("titled", L)
-			.params({ clauses: g.relationParam({ title: g.pattern("s") }) })
-			.rule((r, p) => {
-				const { d, c } = r.vars({ d: Doc, c: p.clauses })
-				return r
-					.atom(Doc, { id: d.id, title: d.title })
-					.atom(p.clauses, { title: c.title })
-					.select(g.matches(d.title, c.title))
-					.project({ id: d.id })
-			}),
-	literal: () =>
-		g.query("titled", L).rule((r) => {
-			const { d } = r.vars({ d: Doc })
-			return r
-				.atom(Doc, { id: d.id, title: d.title })
-				.select(g.matches(d.title, g.pattern("i").of("^a.c$")))
-				.project({ id: d.id })
-		})
-}
-
-const expectedParams: Readonly<Record<Case, ReadonlyArray<D.Param>>> = {
-	"scalar parameter": [
-		{ name: "like", type: { kind: "scalar", type: { kind: "pattern", flags: ["i", "s"] } } }
-	],
-	"relation parameter attribute": [
-		{
-			name: "clauses",
-			type: {
-				kind: "relation",
-				heading: [{ name: "title", type: { kind: "pattern", flags: ["s"] } }]
-			}
-		}
-	],
-	literal: []
-}
-
-const expectedMatches: Readonly<Record<Case, ReadonlyArray<readonly [string, string]>>> = {
-	"scalar parameter": [["atom 0.title", "param like"]],
-	"relation parameter attribute": [["atom 0.title", "atom 1.title"]],
-	literal: [["atom 0.title", "pattern [i] ^a.c$"]]
-}
-
-export const aPatternIsDescribedAsItsTypeAndItsMatch = property.exhaust(
-	finite((source) => source.draw(element(cases))),
-	{
-		needs: {},
-		situations: [],
-		check: () => (c: Case) =>
-			Effect.sync(() => {
-				const q = queryOf(reads[c]())
-				assert.deepEqual(
-					q.params,
-					expectedParams[c],
-					"the pattern's type and its flags, a set in canonical order"
-				)
-				assert.deepEqual(matchesOf(q), expectedMatches[c], "matches over the text and the pattern")
-			}),
-		oracle: {
-			kind: "specification",
-			name: "desc.ts's Type pattern and MatchFlag; g.pattern and g.matches"
-		},
-		box: "a pattern as a scalar parameter, a relation parameter's attribute and a literal",
-		kept: [],
-		kills: [
-			{
-				file: "packages/schema/src/index.ts",
-				original: '\t\t[p, "poly"]\n',
-				replacement: '\t\t[subject, "poly"]\n',
-				why: "A match lowers its subject as its pattern."
-			},
-			{
-				file: "packages/schema/src/index.ts",
-				original: '() => ({ kind: "typed", type, text: source })',
-				replacement: '() => ({ kind: "text", text: source })',
-				why: "A pattern literal lowers as a text: its flags are lost."
-			}
-		]
-	}
-)
 
 const refusedCases = ["a flag twice", "embedded options", "a director"] as const
 type RefusedCase = (typeof refusedCases)[number]

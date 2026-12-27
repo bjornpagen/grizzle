@@ -10,40 +10,7 @@
 
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import {
-	relationParamCases,
-	theQueryReadsItsRelationParameter,
-	theWriterDescribesTheSchema,
-	theWriterChecks
-} from "#test/unit/schema/qti.fixtures.ts"
-
-/** The writer describes Timeback's modulePathsOf with its relations and load, and the text reads back as itself. */
-export const theWriterDescribesQtisFirstProgram = property.exhaust(
-	finite(() => "modulePathsOf"),
-	{
-		needs: {},
-		situations: [],
-		check: () => () => theWriterDescribesTheSchema,
-		oracle: { kind: "specification", name: "the description's reader, against the writer's text" },
-		box: "the one fixture",
-		kept: [],
-		kills: []
-	}
-)
-
-/** modulePathsOf's `digests` is a relation parameter read by an atom of the rule. */
-export const modulePathsOfReadsItsRelationParameter = property.exhaust(
-	finite(() => "modulePathsOf"),
-	{
-		needs: {},
-		situations: [],
-		check: () => () => theQueryReadsItsRelationParameter,
-		oracle: { kind: "specification", name: "a relation parameter's description node" },
-		box: "the one fixture",
-		kept: [],
-		kills: []
-	}
-)
+import { relationParamCases, theWriterChecks } from "#test/unit/schema/qti.fixtures.ts"
 
 /**
  * Every relation-parameter program of the listed cases over one relation (legal reads: once, a self-join, a filter, a

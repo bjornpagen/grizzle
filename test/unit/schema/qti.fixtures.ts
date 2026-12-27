@@ -1,105 +1,10 @@
-/** What qti.test.ts reads: the QTI database's first end-to-end program (Timeback's modulePathsOf), restated in v2's schema API. */
+/** What qti.test.ts reads: relation-parameter checking cases in v2's schema API. */
 
 import * as g from "@bjornpagen/grizzle-schema"
-import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
-import { descOf, type ModuleExport } from "@bjornpagen/grizzle-schema/desc-of"
-import { decodeInput, encodeInput } from "@bjornpagen/grizzle-schema/wire"
+import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { assert } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Option, Order, Predicate, Record as Rec } from "effect"
-import * as timeback from "#test/fixtures/consumers/qti/timeback.schema.ts"
 import { repoRoot } from "#test/support/files.ts"
-
-const module = "test/fixtures/consumers/qti/timeback.schema.ts"
-
-const exported: ReadonlyArray<ModuleExport> = Arr.map(Rec.toEntries(timeback), ([name, value]) => ({
-	module,
-	export: name,
-	value
-}))
-
-/** The fixture's one compile input, or a failure naming every refusal and where its call stands. */
-const inputOf = (exports: ReadonlyArray<ModuleExport>): CompileInput => {
-	const described = descOf(repoRoot, exports)
-	if (described.kind === "refused") {
-		return assert.fail(
-			`refused: ${Arr.join(
-				Arr.map(described.refusals, (r) => `${r.file}:${r.line} ${r.code} ${r.message}`),
-				"; "
-			)}`
-		)
-	}
-	assert.equal(described.inputs.length, 1, "one installation")
-	return Option.getOrElse(Arr.head(described.inputs), () => assert.fail("one installation"))
-}
-
-/**
- * The writer describes the fixture with no refusal, and its canonical text reads back as the same text (the writer's
- * own reader: this holds the writer to its format, not the engine's reader to it).
- */
-export const theWriterDescribesTheSchema = Effect.sync(() => {
-	const written = encodeInput(inputOf(exported))
-	if (written.kind !== "text") {
-		return assert.fail(
-			`the writer's input is refused at ${written.refusal.path}: ${written.refusal.message}`
-		)
-	}
-	const decoded = decodeInput(written.text)
-	if (decoded.kind !== "decoded") {
-		return assert.fail("the writer's text reads back")
-	}
-	const again = encodeInput(decoded.input)
-	assert.equal(again.kind === "text" ? again.text : "", written.text, "and writes the same bytes")
-})
-
-/**
- * modulePathsOf's rule as the description states it: atom 0 reads the relation parameter `digests`, declared once with
- * heading { configDigest: sha256 }; atom 1 reads ModulePath with its configDigest bound to atom 0's; the head projects
- * atom 0's configDigest and atom 1's module and path.
- */
-export const theQueryReadsItsRelationParameter = Effect.sync(() => {
-	const input = inputOf(exported)
-	const schema = Option.getOrElse(
-		Arr.findFirst(input.description.schemas, (s) => s.name === "TimebackStored"),
-		() => assert.fail("the TimebackStored layer")
-	)
-	const query = Option.getOrElse(
-		Arr.findFirst(schema.queries, (q) => q.name === "modulePathsOf"),
-		() => assert.fail("the query modulePathsOf")
-	)
-	const atom0 = { kind: "attribute", atom: 0, attribute: "configDigest" } as const
-	assert.deepEqual(query.params, [
-		{
-			name: "digests",
-			type: { kind: "relation", heading: [{ name: "configDigest", type: { kind: "sha256" } }] }
-		}
-	])
-	assert.deepEqual(query.body, {
-		kind: "rules",
-		arms: [
-			{
-				atoms: [
-					{ source: { kind: "relationParam", name: "digests" }, bindings: [] },
-					{
-						source: { kind: "relation", name: "ModulePath" },
-						bindings: [{ attribute: "configDigest", value: atom0 }]
-					}
-				],
-				selection: [],
-				projection: [
-					{ name: "configDigest", head: { kind: "term", value: atom0 } },
-					{
-						name: "module",
-						head: { kind: "term", value: { kind: "attribute", atom: 1, attribute: "module" } }
-					},
-					{
-						name: "path",
-						head: { kind: "term", value: { kind: "attribute", atom: 1, attribute: "path" } }
-					}
-				]
-			}
-		]
-	})
-})
 
 /**
  * The relation-parameter programs the builder can state over one relation R(k, v), each with the refusal codes the

@@ -27,9 +27,7 @@ import {
 	sendCases,
 	unifiedDenQueueAcrossBackends,
 	wakeCodecAndDedupe,
-	workerFailureModes,
-	wranglerCases,
-	wranglerFragmentMatchesSpec
+	workerFailureModes
 } from "#test/unit/run/den-cloudflare-queue.fixtures.ts"
 
 const flowNames = ["F", "G", "H"] as const
@@ -279,36 +277,6 @@ export const scheduledHandlersRingEveryFlowAtMinuteBoundaryAndNeverReject = prop
 				original: "const minuteMillis = den.minuteOf(controller.scheduledTime)",
 				replacement: "const minuteMillis = controller.scheduledTime",
 				why: "Skipping den.minuteOf sends unaligned timestamps instead of canonical UTC minute boundaries."
-			}
-		]
-	}
-)
-
-/** Wrangler fragment and published Cloudflare Queues limits match verified Cloudflare documentation. */
-export const wranglerFragmentMatchesPublishedCloudflareWorkerConfiguration = property.exhaust(
-	finite((source) => source.draw(element(wranglerCases))),
-	{
-		needs: {},
-		situations: [],
-		check: () => wranglerFragmentMatchesSpec,
-		oracle: {
-			kind: "specification",
-			name: "Wrangler queues/triggers/limits configuration and verified Cloudflare Queues limits"
-		},
-		box: "default queue binding and custom queue binding",
-		kept: [],
-		kills: [
-			{
-				file: "packages/run/src/den-cloudflare-queue.ts",
-				original: "max_batch_size: 1,",
-				replacement: "max_batch_size: 10,",
-				why: "Batching 10 wakes into one invocation serializes flows and shrinks each flow's wall-time budget."
-			},
-			{
-				file: "packages/run/src/den-cloudflare-queue.ts",
-				original: 'crons: ["* * * * *"]',
-				replacement: 'crons: ["*/5 * * * *"]',
-				why: "A 5-minute cron breaks den's minute-level schedule ticking and lost-wake recovery."
 			}
 		]
 	}

@@ -14,12 +14,44 @@
 
 import * as g from "@bjornpagen/grizzle-schema"
 import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
+import * as den from "@bjornpagen/grizzle-schema/flow"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec, String as Str } from "effect"
 import { repoRoot } from "#test/support/files.ts"
-import { Release } from "#test/unit/schema/fixtures/release-carved.schema.ts"
+
+const ReleaseTask = den.task("StrayReleaseTask", {
+	input: den.nothing,
+	output: den.nothing,
+	reads: () => [],
+	awaits: () => [],
+	founded: () => [],
+	due: () => den.dueWhenSpawned,
+	error: den.never,
+	uses: [],
+	retry: den.untilSettled,
+	waits: den.once,
+	commit: den.commitsNothing
+})
+
+const Release = den.root("StrayRelease", {
+	entry: den.commanded(den.given),
+	input: den.nothing,
+	start: () => [ReleaseTask.of({})],
+	finish: {
+		reads: [ReleaseTask],
+		output: den.nothing,
+		error: den.never,
+		uses: [],
+		retry: den.untilSettled,
+		waits: den.once,
+		commit: den.commitsNothing
+	},
+	exclusive: () => den.shared,
+	window: den.always,
+	precondition: den.noPrecondition
+})
 
 const cases = [
 	"tuplesOf of undefined",

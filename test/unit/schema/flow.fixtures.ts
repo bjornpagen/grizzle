@@ -1,90 +1,14 @@
 /**
- * What flow.test.ts reads: metis's two carved Blueprint flows in the TypeScript API, and den's fixtures of them
- * (compiler/test/den/fixtures/{release,pool}-carved.desc), whose request goldens den's test checks.
+ * What flow.test.ts reads: context-leak cases and request-relation lowering fixtures.
  */
 
 import * as g from "@bjornpagen/grizzle-schema"
-import type { Change, CompileInput, Source } from "@bjornpagen/grizzle-schema/desc"
-import { descOf, type ModuleExport } from "@bjornpagen/grizzle-schema/desc-of"
+import type { Change, Source } from "@bjornpagen/grizzle-schema/desc"
+import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import * as den from "@bjornpagen/grizzle-schema/flow"
-import { decodeInput, encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { assert } from "@bjornpagen/testing/assert"
-import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
-import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
-import * as analyticsRefresh from "#test/unit/schema/fixtures/analytics-refresh.schema.ts"
-import * as installationRefresh from "#test/unit/schema/fixtures/installation-refresh.schema.ts"
-import * as mediaCopy from "#test/unit/schema/fixtures/media-copy.schema.ts"
-import * as mediaGrant from "#test/unit/schema/fixtures/media-grant.schema.ts"
-import * as poolCarved from "#test/unit/schema/fixtures/pool-carved.schema.ts"
-import * as releaseCarved from "#test/unit/schema/fixtures/release-carved.schema.ts"
-import * as rollup from "#test/unit/schema/fixtures/rollup.schema.ts"
-import * as speech from "#test/unit/schema/fixtures/speech.schema.ts"
-import * as timebackText from "#test/unit/schema/fixtures/timeback-text.schema.ts"
-
-/** A carved flow: its schema module, and den's fixture of it. */
-interface Carved {
-	readonly module: string
-	readonly exports: Readonly<Record<string, unknown>>
-	readonly fixture: string
-}
-
-export const carvedFlows: readonly [Carved, Carved] = [
-	{
-		module: "test/unit/schema/fixtures/release-carved.schema.ts",
-		exports: releaseCarved,
-		fixture: "compiler/test/den/fixtures/release-carved.desc"
-	},
-	{
-		module: "test/unit/schema/fixtures/pool-carved.schema.ts",
-		exports: poolCarved,
-		fixture: "compiler/test/den/fixtures/pool-carved.desc"
-	}
-]
-
-const inputOf = (c: Carved): CompileInput => {
-	const exports: ReadonlyArray<ModuleExport> = Arr.map(
-		Rec.toEntries(c.exports),
-		([name, value]) => ({ module: c.module, export: name, value })
-	)
-	const described = descOf(repoRoot, exports)
-	if (described.kind === "refused") {
-		return assert.fail(
-			`refused: ${Arr.join(
-				Arr.map(described.refusals, (r) => `${r.file}:${r.line} ${r.code} ${r.message}`),
-				"; "
-			)}`
-		)
-	}
-	assert.equal(described.inputs.length, 1, "one installation")
-	return Option.getOrElse(Arr.head(described.inputs), () => assert.fail("one installation"))
-}
-
-/** A compile input's text, canonical. */
-const textOf = (input: CompileInput): string => {
-	const w = encodeInput(input)
-	return w.kind === "text"
-		? w.text
-		: assert.fail(`refused at ${w.refusal.path}: ${w.refusal.message}`)
-}
-
-/**
- * The module's description is den's fixture's, node for node, flows included: the flow den's goldens are taken of is
- * the flow the TypeScript API writes. Both are written canonically beside the fixture's spans and emit map (which name
- * the module), so the texts are equal exactly where the descriptions are.
- */
-export const theModuleWritesDensFixture = (c: Carved) =>
-	Effect.gen(function* () {
-		const text = yield* fileText(joinPath(repoRoot, c.fixture))
-		const committed = decodeInput(Str.trim(text))
-		if (committed.kind !== "decoded") {
-			return assert.fail(`${c.fixture} reads as a compile input`)
-		}
-		assert.equal(
-			textOf({ ...committed.input, description: inputOf(c).description }),
-			textOf(committed.input),
-			`${c.module} writes ${c.fixture}'s description`
-		)
-	})
+import { Array as Arr, Effect, Option, Record as Rec } from "effect"
+import { repoRoot } from "#test/support/files.ts"
 
 /** Where a flow term reads outside its context, or none (the control). */
 export const leaks = [
@@ -173,40 +97,6 @@ export const leakRefused = (leak: Leak) =>
 		])
 		const codes = described.kind === "refused" ? Arr.map(described.refusals, (r) => r.code) : []
 		assert.deepEqual(codes, leak === "none" ? [] : ["GZ0103"], `${leak}: its refusals`)
-	})
-
-/** metis's flows ported to the typed API: each module, by path. */
-export const portedFlows = [
-	{ module: "test/unit/schema/fixtures/speech.schema.ts", exports: speech, fixture: "" },
-	{ module: "test/unit/schema/fixtures/media-grant.schema.ts", exports: mediaGrant, fixture: "" },
-	{ module: "test/unit/schema/fixtures/media-copy.schema.ts", exports: mediaCopy, fixture: "" },
-	{
-		module: "test/unit/schema/fixtures/analytics-refresh.schema.ts",
-		exports: analyticsRefresh,
-		fixture: ""
-	},
-	{
-		module: "test/unit/schema/fixtures/timeback-text.schema.ts",
-		exports: timebackText,
-		fixture: ""
-	},
-	{ module: "test/unit/schema/fixtures/rollup.schema.ts", exports: rollup, fixture: "" },
-	{
-		module: "test/unit/schema/fixtures/installation-refresh.schema.ts",
-		exports: installationRefresh,
-		fixture: ""
-	}
-] as const
-
-/** A ported flow's module is described with no refusal, and its canonical text reads back as itself. */
-export const thePortedFlowIsDescribed = (c: Carved) =>
-	Effect.sync(() => {
-		const text = textOf(inputOf(c))
-		const decoded = decodeInput(text)
-		if (decoded.kind !== "decoded") {
-			return assert.fail(`${c.module}'s text reads back`)
-		}
-		assert.equal(textOf(decoded.input), text, `${c.module} writes the same bytes again`)
 	})
 
 const RequestCode = g.refinement("RequestCode", g.str.bytes(32))

@@ -55,29 +55,7 @@
 		{ "file": "packages/run/src/den-queue.ts", "exports": ["ring"] },
 		{ "file": "packages/run/src/den-wake.ts", "exports": ["ring"] },
 		// The load and CLI suites use separate database clients and installation helpers.
-		{ "file": "test/pg/load/load.fixtures.ts", "exports": ["installed", "query"] },
-		// Independent schema projects deliberately repeat the domain names used in their wire descriptions.
-		{
-			"file": "test/unit/schema/fixtures/analytics-refresh.schema.ts",
-			"exports": ["AnalyticsRefresh", "Publish", "Publishes", "refreshKeyOf"]
-		},
-		{
-			"file": "test/unit/schema/fixtures/installation-refresh.schema.ts",
-			"exports": [
-				"AnalyticsPause",
-				"AnalyticsRefresh",
-				"Plan",
-				"Publish",
-				"Publishes",
-				"refreshKeyOf"
-			]
-		},
-		{ "file": "test/unit/schema/fixtures/media-copy.schema.ts", "exports": ["Each"] },
-		{ "file": "test/unit/schema/fixtures/pool-carved.schema.ts", "exports": ["Jobs", "Worker"] },
-		{ "file": "test/unit/schema/fixtures/release-carved.schema.ts", "exports": ["Jobs", "Worker"] },
-		{ "file": "test/unit/schema/fixtures/rollup.schema.ts", "exports": ["AnalyticsPause"] },
-		{ "file": "test/unit/schema/fixtures/speech.schema.ts", "exports": ["Each", "Plan"] },
-		{ "file": "test/unit/schema/fixtures/timeback-text.schema.ts", "exports": ["AnalyticsPause"] }
+		{ "file": "test/pg/load/load.fixtures.ts", "exports": ["installed", "query"] }
 	],
 	"ignorePatterns": [
 		// The toolchain, another repository's, which its own gate checks.

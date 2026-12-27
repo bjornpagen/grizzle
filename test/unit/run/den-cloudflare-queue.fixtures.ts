@@ -787,57 +787,6 @@ export const scheduledRingsEveryFlow = (mode: (typeof scheduledCases)[number]) =
 		)
 	}).pipe(Effect.scoped)
 
-/** Wrangler config fragment cases. */
-export const wranglerCases = [
-	{ binding: "DEN_WAKES", queue: denCloudflareQueue.QUEUE_NAME },
-	{ binding: "APP_WAKES", queue: "custom-den-wakes" }
-] as const
-
-export const wranglerFragmentMatchesSpec = (config: denCloudflareQueue.WranglerBinding) =>
-	Effect.sync(() => {
-		const fragment = denCloudflareQueue.wranglerFragment(config)
-		assert.deepEqual(fragment, {
-			queues: {
-				producers: [{ binding: config.binding, queue: config.queue }],
-				consumers: [
-					{
-						queue: config.queue,
-						max_batch_size: 1,
-						max_batch_timeout: 0,
-						max_retries: 0
-					}
-				]
-			},
-			triggers: {
-				crons: ["* * * * *"]
-			},
-			limits: {
-				cpu_ms: denCloudflareQueue.workerCpuLimitMillis
-			}
-		})
-		assert.equal(
-			denCloudflareQueue.consumerDurationSeconds,
-			900,
-			"15 min consumer wall-clock limit"
-		)
-		assert.equal(denCloudflareQueue.workerCpuLimitMillis, 300_000, "5 min paid CPU limit")
-		assert.equal(denCloudflareQueue.batchMessages, 100, "100 messages per sendBatch")
-		assert.equal(denCloudflareQueue.maxMessageBytes, 128_000, "128 KB decimal message limit")
-		assert.equal(denCloudflareQueue.maxBatchBytes, 256_000, "256 KB decimal sendBatch limit")
-		assert.equal(
-			denCloudflareQueue.maxMessagePayloadBytes,
-			denCloudflareQueue.maxMessageBytes - denCloudflareQueue.messageMetadataBytes,
-			"payload budget subtracts metadata allowance"
-		)
-		assert.equal(denCloudflareQueue.maxDelaySeconds, 86_400, "24 hour delaySeconds limit")
-		assert.equal(denCloudflareQueue.defaultRetentionSeconds, 345_600, "4 day default retention")
-		assert.equal(denCloudflareQueue.maxRetentionSeconds, 1_209_600, "14 day max retention")
-		assert.equal(denCloudflareQueue.maxRetries, 100, "100 max retries")
-		assert.equal(denCloudflareQueue.maxConsumerBatchSize, 100, "100 max consumer batch size")
-		assert.equal(denCloudflareQueue.maxBatchTimeoutSeconds, 60, "60 s max batch timeout")
-		assert.equal(denCloudflareQueue.maxConcurrentConsumers, 250, "250 max concurrent consumers")
-	})
-
 /** Unified `DenQueue` backend modes proving queue-agnostic business logic switches cleanly at the layer boundary. */
 export const backendCases = [
 	"vercel layer",

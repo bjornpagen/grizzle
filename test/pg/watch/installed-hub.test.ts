@@ -132,6 +132,14 @@ const subscriptions: Subscriptions = {
 	itemIds: ["4"]
 }
 
+/** What `role` may do on `table`, on the table or any column of it: INSERT, SELECT, DELETE, UPDATE, each t or f. */
+const privilegesSql = (role: string, table: string) => {
+	const on = `'${internals}."${table}"'`
+	const columnwise = (p: string) =>
+		`pg_catalog.has_table_privilege('${role}', ${on}, '${p}') OR EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid = ${on}::regclass AND a.attnum > 0 AND pg_catalog.has_column_privilege('${role}', a.attrelid, a.attnum, '${p}'))`
+	return `SELECT ${columnwise("INSERT")}, ${columnwise("SELECT")}, pg_catalog.has_table_privilege('${role}', ${on}, 'DELETE'), ${columnwise("UPDATE")}`
+}
+
 const run = (checkoutRoot: string, member: PgMember, database: string) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
@@ -141,13 +149,36 @@ const run = (checkoutRoot: string, member: PgMember, database: string) =>
 		const { dir, descs } = yield* projectOf(checkoutRoot, [["Web", watchedInput(corpus)]])
 		yield* installed(checkoutRoot, dir, descs, member, database)
 		const admin = yield* client(member, database)
+		const role = yield* readRole(admin, "Web")
+		const writerRole = Str.replace("r__", "w__")(role)
+		assert.deepEqual(
+			yield* query(admin, privilegesSql(writerRole, "ch__Web__Tag")),
+			["t|f|f|f"],
+			"the writer role of Tag inserts its change table and reads none of it"
+		)
+		assert.deepEqual(
+			yield* query(admin, privilegesSql(writerRole, "ch__Web__Item")),
+			["f|f|f|f"],
+			"the writer role holds nothing on Item's change table"
+		)
+		for (const table of ["ch__Web__Tag", "ch__Web__Item"]) {
+			assert.deepEqual(
+				yield* query(admin, privilegesSql("Web__internals", table)),
+				["f|t|t|f"],
+				`the internals role reads and deletes ${table}`
+			)
+			assert.deepEqual(
+				yield* query(admin, privilegesSql(role, table)),
+				["f|f|f|f"],
+				`the read role holds nothing on ${table}`
+			)
+		}
 		yield* query(
 			admin,
 			`INSERT INTO "Web"."Item" (id, title) VALUES ('i1', 'one'), ('i2', 'two'), ('i3', 'three'), ('i4', 'four')`
 		)
 		const write = yield* writeFunction(admin, "Web")
 		const spec = yield* rowParamSpec(admin, write)
-		const role = yield* readRole(admin, "Web")
 		/** A transaction of the read role tagging `item` with `tag`, left open: its id. */
 		const tagging = (c: Pg.Client, item: string, tag: string) =>
 			Effect.gen(function* () {

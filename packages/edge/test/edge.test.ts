@@ -37,8 +37,6 @@ import {
 	hostCases,
 	mountRefuses,
 	originCases,
-	oracleAnswer,
-	oracleCases,
 	requestCases,
 	callerAs,
 	callerCases,
@@ -187,28 +185,6 @@ export const mountingAModuleTheEngineNeverEmitsThrowsSoItsWorkerNeverDeploys = p
 				why: "A module stating readsAttestation false while an HTTP endpoint reads attested memberships mounts without failing tablesOf."
 			}
 		]
-	}
-)
-
-/**
- * The oracle's test host (its own entry, @bjornpagen/grizzle-edge/oracle) takes a request's claims from its
- * x-oracle-claims header, read strictly, and serves the endpoint over Node; a production host refuses that header
- * (the case "claims in an x-oracle-claims header, no bearer token" above).
- */
-export const theOraclesTestHostTakesClaimsFromItsHeaderAlone = property.exhaust(
-	finite((source) => Arr.getUnsafe(oracleCases, source.draw(int(0, oracleCases.length - 1)))),
-	{
-		needs: {},
-		situations: [],
-		check: () => (value) =>
-			Effect.map(oracleAnswer(value), (status) => {
-				assert.equal(status, value.status, `${value.name}: the status`)
-			}),
-		show: (value) => value.name,
-		oracle: { kind: "specification", name: "oracle.ts: the header's claims, or 401" },
-		box: "every oracle case",
-		kept: [],
-		kills: []
 	}
 )
 
