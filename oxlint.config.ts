@@ -9,11 +9,9 @@ const { active, lintConfig } = standard(toolchain)
 /**
  * The dictionary doors that mint (@bjornpagen/testing/dictionary's dictionary, which import-doors lets no other module
  * import): each holds the vocabularies of the test module beside it that are the domain itself, never cases a person
- * chose: the packages whose sources the optional-members property reads, the documents and headings the references property
- * resolves, the files, allowances and verbs the retired-names property reads, and the compiler modules the string-bound
- * property counts.
+ * chose: the description fixtures and the files embedding a description that the desc-canonical property reads.
  */
-const DICTIONARY_MINTS: ReadonlyArray<string> = []
+const DICTIONARY_MINTS = ["test/unit/dev/desc-canonical.dictionary.ts"] as const
 
 /** Every dictionary door, by its path from the repository root. */
 const DICTIONARY_MINT_FILES = DICTIONARY_MINTS
