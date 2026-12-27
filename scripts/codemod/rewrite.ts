@@ -37,6 +37,7 @@
 
 import { dirname, relative } from "node:path"
 import { policiesOfGrants } from "@bjornpagen/grizzle-oracle/grants"
+import { Decimal } from "@bjornpagen/grizzle-text/decimal"
 import { regex } from "arkregex"
 import {
 	type AstNode,
@@ -168,6 +169,9 @@ const AWAITS: ReadonlyMap<string, string> = new Map([
 	["g.role", "principal_and_policies"],
 	["Sum.digest.range", "sumDigest_over_a_range"],
 	["Numeric.fraction", "numeric_fraction_literal"],
+	["Numeric.of", "numeric_host_value"],
+	["Numeric.fromString", "numeric_host_value"],
+	["Numeric.parse", "numeric_host_value"],
 	["layer.name", "ROOT_CUT_layer_map"],
 	["g.login.principals", "workload_entry_kinds"],
 	["g.login.entry", "workload_entry_kinds"],
@@ -3182,13 +3186,30 @@ export const rewrite = (
 		) {
 			const arg = args[0]
 			const value: unknown = Reflect.get(arg, "value")
-			const isBig = arg.type === "Literal" && typeof value === "bigint"
+			const staticBigInt = (n: AstNode): bigint | undefined => {
+				if (n.type === "Literal") {
+					const v: unknown = Reflect.get(n, "value")
+					return typeof v === "bigint" ? v : undefined
+				}
+				if (n.type === "PrefixUnaryExpression" && original(n).startsWith("-")) {
+					const inner = childList(n, "children")[0]
+					const innerVal = inner === undefined ? undefined : staticBigInt(inner)
+					return innerVal === undefined ? undefined : -innerVal
+				}
+				return undefined
+			}
+			const bigVal = staticBigInt(arg)
+			const strVal = arg.type === "Literal" && typeof value === "string" ? value : undefined
 			const operandOf = parents.get(call)
 			const isOperand =
 				operandOf?.type === "CallExpression" &&
 				child(operandOf, "callee") !== call &&
 				gPath(child(operandOf, "callee"))?.[0] === "Logic"
-			if (isOperand && arg.type === "Literal" && (isBig || INTEGRAL.test(String(value)))) {
+			if (
+				isOperand &&
+				arg.type === "Literal" &&
+				(bigVal !== undefined || INTEGRAL.test(String(value)))
+			) {
 				ms.overwrite(call.start, call.end, `${String(value)}n`)
 				return true
 			}
@@ -3196,8 +3217,35 @@ export const rewrite = (
 				gap(call, "Numeric.fraction")
 				return true
 			}
-			renameCallee(isBig ? "Decimal.ofInteger" : "Decimal.fromText")
-			visitArgs()
+			const narrowCall = (ctor: "ofInteger" | "fromText", rawArg: string): string =>
+				`((r) => { if (r.tag === "Refused") { throw new RangeError(r.fault) } return r.value })(${G}.Decimal.${ctor}(${rawArg}))`
+			if (bigVal !== undefined) {
+				const read = Decimal.ofInteger(bigVal)
+				if (read.tag === "Refused") {
+					gap(call, key)
+					return true
+				}
+				ms.overwrite(
+					call.start,
+					call.end,
+					read.value === Decimal.zero ? `${G}.Decimal.zero` : narrowCall("ofInteger", original(arg))
+				)
+				return true
+			}
+			if (strVal !== undefined) {
+				const read = Decimal.fromText(strVal)
+				if (read.tag === "Refused") {
+					gap(call, key)
+					return true
+				}
+				ms.overwrite(
+					call.start,
+					call.end,
+					read.value === Decimal.zero ? `${G}.Decimal.zero` : narrowCall("fromText", original(arg))
+				)
+				return true
+			}
+			gap(call, key)
 			return true
 		}
 		if (key === "drawn" && args.length >= 1 && args[0] !== undefined) {
