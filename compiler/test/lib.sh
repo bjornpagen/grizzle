@@ -26,6 +26,7 @@ edsl_targets() {
 	cat <<'EOF'
 edsl built grizzle-edsl-counterpart Counterpart.Main Counterpart.Qti
 edsl proved - Diagnostics.Edsl
+edsl run grizzle-edsl-expr-test EdslExprTest
 EOF
 }
 

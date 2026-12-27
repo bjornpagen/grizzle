@@ -1041,6 +1041,8 @@ validateTyped env t s =
       Missing => refuse env (InvalidLiteral LiteralNumeric (NotADecimal s))
 
 -- Whether a literal written without a type can stand at a type (without a resolver: base types only).
+-- Every UInteger and UDecimal is already checked against PostgreSQL 19's numeric digit bounds at its sole construction
+-- sites (`inferGuarded` and `valueAt`).
 litFitsBase : UntypedLit -> (ScalarTy r) -> Bool
 litFitsBase (UBool _) TyBool = True
 litFitsBase (UBool _) _ = False
@@ -1048,14 +1050,14 @@ litFitsBase (UInteger n) TyInt2 = fitsInt2 n
 litFitsBase (UInteger n) TyInt4 = fitsInt4 n
 litFitsBase (UInteger n) TyInt8 = fitsInt8 n
 litFitsBase (UInteger n) TyNatural = fitsNatural n
-litFitsBase (UInteger n) (TyNumeric NumericAny) = isMissing (numericTextFault (show n))
-litFitsBase (UInteger n) (TyNumeric NumericIntegral) = isMissing (numericTextFault (show n))
+litFitsBase (UInteger _) (TyNumeric NumericAny) = True
+litFitsBase (UInteger _) (TyNumeric NumericIntegral) = True
 litFitsBase (UInteger n) (TyNumeric (NumericFixed p s _)) = fixedNumericFits p s (unpack (show n))
 litFitsBase (UInteger _) TyFloat4 = True
 litFitsBase (UInteger _) TyFloat8 = True
 litFitsBase (UInteger _) TyMoney = True
 litFitsBase (UInteger _) _ = False
-litFitsBase (UDecimal d) (TyNumeric NumericAny) = isMissing (numericTextFault d)
+litFitsBase (UDecimal _) (TyNumeric NumericAny) = True
 litFitsBase (UDecimal _) (TyNumeric NumericIntegral) = False
 litFitsBase (UDecimal d) (TyNumeric (NumericFixed p s _)) = fixedNumericFits p s (unpack d)
 litFitsBase (UDecimal _) TyFloat4 = True

@@ -17,7 +17,12 @@
 import * as g from "@bjornpagen/grizzle-schema"
 import { descOf } from "@bjornpagen/grizzle-schema/desc-of"
 import { encodeInput } from "@bjornpagen/grizzle-schema/wire"
-import { Decimal, maxFractionDigits, maxIntegerDigits } from "@bjornpagen/grizzle-text/decimal"
+import {
+	Decimal,
+	maxExponent,
+	maxFractionDigits,
+	maxIntegerDigits
+} from "@bjornpagen/grizzle-text/decimal"
 import { isArray, isObject, type Json, readJson } from "@bjornpagen/grizzle-text/json"
 import { requestLine } from "@bjornpagen/grizzle-text/protocol"
 import { assert } from "@bjornpagen/testing/assert"
@@ -100,6 +105,46 @@ const numericCheckInput = (placeholder: Decimal, splice: Option.Option<string>):
 	const Balance = g.relation("Balance", { id: g.int8, amount: g.numeric }, (r) => [r.id])
 	const bound = g.tupleConstraint("amount_bound", g.hidden, Balance, (r) =>
 		g.ge(r.amount, g.numeric.of(placeholder))
+	)
+	const Amounts = g.schema("Amounts", [Balance], [bound])
+	const byId = g
+		.query("byId", Amounts)
+		.params({ id: g.int8 })
+		.rule((r, p) => {
+			const { b } = r.vars({ b: Balance })
+			return r.atom(Balance, { id: p.id, amount: b.amount }).project({ amount: b.amount })
+		})
+	const reader = g.principal(
+		"reader",
+		Amounts,
+		[],
+		[byId],
+		[],
+		[],
+		[],
+		[g.policy(Balance, g.allTuples)],
+		[],
+		[]
+	)
+	const login = g.loginRole("amountsuser", Amounts, [reader], 4, 10_000)
+	const text = encodeSchema([
+		{ export: "Amounts", value: Amounts },
+		{ export: "byId", value: byId },
+		{ export: "reader", value: reader },
+		{ export: "login", value: login }
+	])
+	return Option.match(splice, {
+		onNone: () => text,
+		onSome: (replacement) => Str.replace(`"text":"${placeholder}"`, `"text":"${replacement}"`)(text)
+	})
+}
+
+/** Builds a schema with one relation carrying a numeric(10, 2) CHECK literal, replacing its sentinel text when `splice` is Some. */
+const fixedNumericCheckInput = (placeholder: Decimal, splice: Option.Option<string>): string => {
+	const colType = g.numericOf(10, 2)
+	const Balance = g.relation("Balance", { id: g.int8, amount: colType }, (r) => [r.id])
+	const bound = g.tupleConstraint("amount_bound", g.hidden, Balance, (r) =>
+		g.ge(r.amount, colType.of(placeholder))
 	)
 	const Amounts = g.schema("Amounts", [Balance], [bound])
 	const byId = g
@@ -272,16 +317,20 @@ const runDdlOnPg = (
 type BoundCaseKind =
 	| "numeric at 131072 integer digits installs on PG19"
 	| "numeric at 16383 fraction digits installs on PG19"
+	| "numeric(10,2) at 16383 trailing fraction zeros installs on PG19"
 	| "numeric past 131072 integer digits refused GZ0102"
 	| "numeric past 16383 fraction digits refused GZ0102"
+	| "numeric(10,2) past 16383 trailing fraction zeros refused GZ0102 and fails PG19 22003"
 	| "integral past 131072 digits via public API refused GZ0102"
 	| "constant row past 131072 digits refused GZ0102"
 
 const boundCases: ReadonlyArray<BoundCaseKind> & { readonly 0: BoundCaseKind } = [
 	"numeric at 131072 integer digits installs on PG19",
 	"numeric at 16383 fraction digits installs on PG19",
+	"numeric(10,2) at 16383 trailing fraction zeros installs on PG19",
 	"numeric past 131072 integer digits refused GZ0102",
 	"numeric past 16383 fraction digits refused GZ0102",
+	"numeric(10,2) past 16383 trailing fraction zeros refused GZ0102 and fails PG19 22003",
 	"integral past 131072 digits via public API refused GZ0102",
 	"constant row past 131072 digits refused GZ0102"
 ]
@@ -306,6 +355,14 @@ const inputFor = (
 				),
 				expectBound: Option.none()
 			}
+		case "numeric(10,2) at 16383 trailing fraction zeros installs on PG19":
+			return {
+				input: fixedNumericCheckInput(
+					mustDecimal(`0.${Str.repeat(maxFractionDigits)("0")}`),
+					Option.none()
+				),
+				expectBound: Option.none()
+			}
 		case "numeric past 131072 integer digits refused GZ0102":
 			return {
 				input: numericCheckInput(
@@ -318,6 +375,14 @@ const inputFor = (
 			return {
 				input: numericCheckInput(
 					mustDecimal("12345"),
+					Option.some(`0.${Str.repeat(maxFractionDigits + 1)("0")}`)
+				),
+				expectBound: Option.some(maxFractionDigits)
+			}
+		case "numeric(10,2) past 16383 trailing fraction zeros refused GZ0102 and fails PG19 22003":
+			return {
+				input: fixedNumericCheckInput(
+					mustDecimal("0.00"),
 					Option.some(`0.${Str.repeat(maxFractionDigits + 1)("0")}`)
 				),
 				expectBound: Option.some(maxFractionDigits)
@@ -398,6 +463,23 @@ export const compilerEnforcesPostgresNumericDigitBoundsAtCompileTime = property.
 								"; "
 							)}`
 						)
+						if (
+							kind ===
+							"numeric(10,2) past 16383 trailing fraction zeros refused GZ0102 and fails PG19 22003"
+						) {
+							const clone = yield* db
+							const pgErr = yield* runDdlOnPg(clone.member, clone.name, [
+								{
+									path: "probe.sql",
+									text: `CREATE TABLE fixed_zero_probe (amount numeric(10, 2) CHECK (amount >= '0.${Str.repeat(maxFractionDigits + 1)("0")}'::numeric(10, 2)))`
+								}
+							])
+							assert.equal(
+								pgErr,
+								"22003",
+								"PostgreSQL 19 itself refuses numeric(10,2) CHECK literal with 16384 trailing fraction zeros (SQLSTATE 22003)"
+							)
+						}
 					}
 					c.note(kind)
 				}),
@@ -460,6 +542,10 @@ export const typescriptAndIdrisNumericDigitBoundsAgree = property.exhaust(
 				const intPastProbe = `SELECT ('1' || repeat('0', ${String(maxIntegerDigits)}))::numeric`
 				const fracAtProbe = `SELECT ('0.' || repeat('0', ${String(maxFractionDigits)}))::numeric`
 				const fracPastProbe = `SELECT ('0.' || repeat('0', ${String(maxFractionDigits + 1)}))::numeric`
+				const fixedFracAtProbe = `SELECT ('0.' || repeat('0', ${String(maxFractionDigits)}))::numeric(10, 2)`
+				const fixedFracPastProbe = `SELECT ('0.' || repeat('0', ${String(maxFractionDigits + 1)}))::numeric(10, 2)`
+				const expAtProbe = `SELECT '0e${String(maxExponent)}'::numeric`
+				const expPastProbe = `SELECT '0e${String(maxExponent + 1)}'::numeric`
 				assert.ok(
 					Arr.contains(texts, intAtProbe) && Arr.contains(texts, intPastProbe),
 					`PgAxiom emits integer-digit limit probes for ${String(maxIntegerDigits)}`
@@ -468,12 +554,20 @@ export const typescriptAndIdrisNumericDigitBoundsAgree = property.exhaust(
 					Arr.contains(texts, fracAtProbe) && Arr.contains(texts, fracPastProbe),
 					`PgAxiom emits fraction-digit limit probes for ${String(maxFractionDigits)}`
 				)
+				assert.ok(
+					Arr.contains(texts, fixedFracAtProbe) && Arr.contains(texts, fixedFracPastProbe),
+					`PgAxiom emits numeric(10, 2) trailing-zero limit probes for ${String(maxFractionDigits)}`
+				)
+				assert.ok(
+					Arr.contains(texts, expAtProbe) && Arr.contains(texts, expPastProbe),
+					`PgAxiom emits exponent-magnitude limit probes for ${String(maxExponent)}`
+				)
 			}),
 		oracle: {
 			kind: "specification",
 			name: "packages/text/src/decimal.ts exported bounds compared against Grizzle.PgAxiom via grizzle-core-axioms"
 		},
-		box: "equality of TypeScript and Idris PostgreSQL 19 numeric integer and fraction digit bounds",
+		box: "equality of TypeScript and Idris PostgreSQL 19 numeric integer, fraction, and exponent bounds",
 		kept: [],
 		kills: [
 			{
@@ -487,6 +581,12 @@ export const typescriptAndIdrisNumericDigitBoundsAgree = property.exhaust(
 				original: "export const maxFractionDigits = 16383",
 				replacement: "export const maxFractionDigits = 16382",
 				why: "TypeScript's maxFractionDigits drifts from Grizzle.PgAxiom.pgNumericMaxFractionDigits."
+			},
+			{
+				file: "packages/text/src/decimal.ts",
+				original: "export const maxExponent = 1_073_741_823",
+				replacement: "export const maxExponent = 1_073_741_822",
+				why: "TypeScript's maxExponent drifts from Grizzle.PgAxiom.pgNumericMaxExponent."
 			}
 		]
 	}

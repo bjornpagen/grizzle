@@ -189,6 +189,11 @@ public export
 pgNumericMaxFractionDigits : Bits32
 pgNumericMaxFractionDigits = 16383
 
+||| The largest base-10 exponent magnitude PostgreSQL's `set_var_from_str` accepts (`PG_INT32_MAX / 2`).
+public export
+pgNumericMaxExponent : Integer
+pgNumericMaxExponent = 1073741823
+
 ||| The most display scale a numeric division answers (NUMERIC_MAX_DISPLAY_SCALE), and the significant digits it keeps
 ||| at least (NUMERIC_MIN_SIG_DIGITS).
 public export
@@ -1039,6 +1044,14 @@ axiomTest AxNumericResultScale = Probed
     , LimitProbe []
         ("SELECT ('0.' || repeat('0', " ++ show pgNumericMaxFractionDigits ++ "))::numeric")
         ("SELECT ('0.' || repeat('0', " ++ show (pgNumericMaxFractionDigits + 1) ++ "))::numeric")
+        NumericValueOutOfRange
+    , LimitProbe []
+        ("SELECT ('0.' || repeat('0', " ++ show pgNumericMaxFractionDigits ++ "))::numeric(10, 2)")
+        ("SELECT ('0.' || repeat('0', " ++ show (pgNumericMaxFractionDigits + 1) ++ "))::numeric(10, 2)")
+        NumericValueOutOfRange
+    , LimitProbe []
+        ("SELECT '0e" ++ show pgNumericMaxExponent ++ "'::numeric")
+        ("SELECT '0e" ++ show (pgNumericMaxExponent + 1) ++ "'::numeric")
         NumericValueOutOfRange
     ]))
 axiomTest AxLockTableShared = Probed

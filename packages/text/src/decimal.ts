@@ -35,7 +35,7 @@ export const maxFractionDigits = 16383
  * @source PostgreSQL 19.0 src/backend/utils/adt/numeric.c (set_var_from_str)
  * @quote if (exponent > PG_INT32_MAX / 2) goto out_of_range;
  */
-const maxExponent = 1_073_741_823
+export const maxExponent = 1_073_741_823
 
 /** Why a text or parts are no Decimal: no finite decimal's spelling, or a value outside numeric's format. */
 export type DecimalFault = "decimalSyntax" | "numericRange"
@@ -58,19 +58,16 @@ const digitsEnd = (text: string, at: number): number => {
 	return end
 }
 
-/** The exact form written by numeric_out within PostgreSQL 19's digit bounds, including display scale and unsigned zero. */
+/** The exact form written by numeric_out, including display scale and unsigned zero; digit bounds are enforced in `written`. */
 const isPrinted = (text: string): text is Decimal => {
 	const start = text.startsWith("-") ? 1 : 0
 	const end = digitsEnd(text, start)
-	if (end === start || end - start > maxIntegerDigits || (text[start] === "0" && end > start + 1)) {
+	if (end === start || (text[start] === "0" && end > start + 1)) {
 		return false
 	}
 	if (
 		end !== text.length &&
-		(text[end] !== "." ||
-			end + 1 === text.length ||
-			text.length - end - 1 > maxFractionDigits ||
-			digitsEnd(text, end + 1) !== text.length)
+		(text[end] !== "." || end + 1 === text.length || digitsEnd(text, end + 1) !== text.length)
 	) {
 		return false
 	}
