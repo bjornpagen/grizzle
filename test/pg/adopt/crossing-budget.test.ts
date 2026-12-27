@@ -7,7 +7,8 @@ import { Database, type PgMember } from "@bjornpagen/testing/resources"
 /**
  * The crossing's cost held to its bound, phase by phase (budgets live in tests: a regression fails). qti-pie's checks
  * installation at C4 holds a synthetic state of `n` subjects (subjectsPerPull a pull), next-checks is installed beside
- * it, `grizzle migrate cross` drafts its folder, and this test runs the folder's own statements, unchanged, in one
+ * it and its crossing folder is drafted via in-process `runCliWith` (`migrate new`, `generate`, `migrate`,
+ * `migrate cross`), and this test runs the folder's own statements, unchanged, in one
  * transaction as the cluster's superuser, phase by phase, reading the backend's CPU, user and system
  * (/proc/<pid>/schedstat of the session's pg_backend_pid()), around each, never the wall clock, so the machine's load
  * moves no verdict; then rolls the transaction back, so the same state is crossed again.

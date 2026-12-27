@@ -486,9 +486,9 @@ const lifecycleScenarios = [
 ] as const
 
 /**
- * 3 & 5: Full 2-TX lifecycle via real `grizzle migrate` over `next-gate`:
+ * 3 & 5: Full 2-TX lifecycle via in-process `runCliWith` (`grizzle migrate`) over `next-gate`:
  * - Non-empty target and unrevoked v1 login fail fast in Phase 0 without dropping constraints or leaving `migrating`.
- * - Mid-crossing failure leaves `installation.state = 'migrating'` and subsequent `grizzle migrate` refuses reuse.
+ * - Mid-crossing failure leaves `installation.state = 'migrating'` and subsequent in-process `runCliWith` (`grizzle migrate`) refuses reuse.
  * - V1 source table mutation between Phase 0 and Phase 7 is refused by the pgstats write-counter guard.
  * - Clean crossing commits TX #2 (`state = 'ready'`), and replay is a clean no-op.
  */

@@ -21,19 +21,22 @@ import { regex } from "arkregex"
  * old format holding data, crossed, has the catalog and rows a fresh install at the new format holding the same data
  * has"), over qti-pie's checks installation, whose Next form (test/fixtures/next-checks) keeps each owner's count of
  * its members in an accumulator (g.counted) and holds each stated count equal to its stored one ("stated equals
- * stored"). Each case draws a v1 checks state and holds two databases equal:
+ * stored"). Each case of `checksCrossedEqualsFresh` draws a v1 checks state and holds two databases equal:
  * - crossed: qti-pie's checks installation at C4 (grizzle 644629db, the generated folder the C4 bundle
  *   GRIZZLE_QTI_C4_BUNDLE names, key checks) holding the state as v1 stores it, written by v1's owner and held by v1's
- *   own laws at commit, then next-checks installed fresh beside it and `grizzle migrate cross` + `grizzle migrate`
- *   applied, so the crossing folds each accumulator from the carried members;
- * - fresh: next-checks installed on an empty database and the same state inserted as Next stores it, each accumulator
- *   stated by this test from the drawn members (a pull's tests its PullTests, a subject's runsHeld its Ran rows and
- *   gatesHeld its SubjectGate rows), never read from the crossing.
+ *   own laws at commit, then pre-drafted `next-checks` (`1_init` + `2_crossing`) applied in one in-process `runCliWith`
+ *   `migrate` invocation (explicit `AdminConnectionConfig`; `test/pg/cli/gate-one.test.ts` covers `bin.ts`, env
+ *   connection resolution, and `spawnExchange`), so the crossing folds each accumulator from the carried members;
+ * - fresh: `next-checks` (`1_init`) installed on an empty database via in-process `runCliWith` (`migrate`) and the same
+ *   state inserted as Next stores it, each accumulator stated by this test from the drawn members (a pull's tests its
+ *   PullTests, a subject's runsHeld its Ran rows and gatesHeld its SubjectGate rows), never read from the crossing.
  * Equal means the same catalogue of Next's schemas and the same rows in every Next relation. Each side's codes are its
- * own codebook's (v1's rosters, Next's snapshot codebook). Further properties hold the crossing's verification invariants:
- * a miscounted close refused (PullDone_tests_held), a Computed derived law violation caught by 02-verify.sql (F6a),
- * ANALYZE emitted before 02-verify.sql populating pg_statistic (F6b), a retired v1 enum slot refused instead of silently
- * reinterpreted (F18a), and a write-once founding table tamper caught by 02-verify.sql (F27).
+ * own codebook's (v1's rosters, Next's snapshot codebook). Further exhaust properties below hold the two-run shape
+ * (`1_init` installed first, then `2_crossing` drafted and applied in a second in-process `runCliWith` `migrate`
+ * invocation) and the crossing's verification invariants: a miscounted close refused (PullDone_tests_held), a Computed
+ * derived law violation caught by 02-verify.sql (F6a), ANALYZE emitted before 02-verify.sql populating pg_statistic
+ * (F6b), a retired v1 enum slot refused instead of silently reinterpreted (F18a), a write-once founding table tamper
+ * caught by 02-verify.sql (F27), and concurrent C4 checks installs serialized without role collisions.
  */
 import {
 	Array as Arr,

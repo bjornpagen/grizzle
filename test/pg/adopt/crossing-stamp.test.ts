@@ -14,7 +14,7 @@ import { Database } from "@bjornpagen/testing/resources"
  *
  * The case seeds two kinds of documents, three changes each: four stamped an hour before the seed's transaction (so a
  * later write takes its own transaction's time) and four stamped thirty days after it (so it must take head + 1, its
- * own time being earlier). Then v1 is crossed by the real command line (`grizzle migrate cross`, `grizzle migrate`), and
+ * own time being earlier). Then v1 is crossed by in-process `runCliWith` (`grizzle migrate cross`, `grizzle migrate`), and
  * each document is written once by next-history's update program as its principal's read role, as the runtime calls it
  * (ROW-ABI: one array parameter of the heading's composite row type).
  *

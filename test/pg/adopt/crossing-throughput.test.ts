@@ -17,7 +17,8 @@
  *
  * 2. Multi-table parallel throughput and byte-identity proof on local PG 19 over 60,000 subjects (282,000 carried base
  *    rows + 45,000 Stored derived rows + 60,000 write-once founding rows = 387,000 rows with wide text and sha256 bytea
- *    payloads), measuring `grizzle migrate` wall-clock time against the throughput floor budget, verifying `pg_statistic`
+ *    payloads), measuring in-process `runCliWith` (`migrate`, explicit `AdminConnectionConfig`) wall-clock time against
+ *    the throughput floor budget, verifying `pg_statistic`
  *    and `reltuples > 0` on every carried, derived, and founding table, and proving byte-identical read-back via exact
  *    bidirectional `EXCEPT ALL` across every table.
  */
@@ -903,15 +904,15 @@ const throughputSubjects = 60_000
 const nanosPerSecond = 1_000_000_000
 
 /**
- * Minimum sustained end-to-end throughput of `grizzle migrate` running the parallel bare-heap crossing over the
- * multi-table wide-payload C4 checks corpus (282,000 carried base rows across 6 tables + 45,000 two-wave Stored derived
- * rows + 60,000 write-once founding rows, with PK/UNIQUE/CHECK/refinement/FK/secondary index rebuilds, ANALYZE, and
- * 192-bit hash-aggregate verification).
+ * Minimum sustained end-to-end throughput of in-process `runCliWith` (`migrate`, explicit `AdminConnectionConfig`)
+ * running the parallel bare-heap crossing over the multi-table wide-payload C4 checks corpus (282,000 carried base
+ * rows across 6 tables + 45,000 two-wave Stored derived rows + 60,000 write-once founding rows, with
+ * PK/UNIQUE/CHECK/refinement/FK/secondary index rebuilds, ANALYZE, and 192-bit hash-aggregate verification).
  *
  * @limitKind measured
  * @owner the parallel crossing throughput proof (test/pg/adopt/crossing-throughput.test.ts)
- * @unit carried base rows per second of wall-clock time (including CLI startup, TX #1/#2, indexes, refills, and verify)
- * @scope one full `grizzle migrate` parallel crossing of 60,000 subjects (282,000 carried base rows, 387,000 total rows)
+ * @unit carried base rows per second of wall-clock time (including in-process `runCliWith` dispatch, TX #1/#2, indexes, refills, and verify)
+ * @scope one full in-process `runCliWith` (`migrate`) parallel crossing of 60,000 subjects (282,000 carried base rows, 387,000 total rows)
  * @evidence `test/pg/adopt/crossing-budget.test.ts` measured single-threaded crossing CPU on metis-box
  *   (`~/.cache/grizzle/N-CROSS/budget-evidence/run6.log` and `final.log`, 200,000 subjects / 940,000 carried rows:
  *   copy 2.387 s + foreignKey 0.142 s + keyJoin 1.278 s + law 0.033 s = 3.84 s total single-thread CPU -> 244,791 rows/s,

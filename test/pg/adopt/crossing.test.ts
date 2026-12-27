@@ -10,9 +10,15 @@ import { Database, Template, type TemplateDatabase } from "@bjornpagen/testing/r
  * draws a set of QTI media facts and holds two databases equal:
  * - crossed: QTI's v1 installation at T1 (grizzle 2248ec04, the committed timeback package GRIZZLE_QTI_V1_ARCHIVE
  *   names) holding the facts as v1 stores them, then Next's QTI media project (test/fixtures/next-gate) installed fresh
- *   beside it and crossed via `grizzle migrate` (`1_init` + `2_crossing` through `apply.ts` and `parallel-cross.ts`);
- * - fresh: Next's project installed on an empty database via `grizzle migrate` (`1_init`) and the same facts inserted as
- *   Next stores them.
+ *   beside it and crossed via in-process `runCliWith` (`migrate`, applying both pending folders `1_init` + `2_crossing`
+ *   in a single `migrate` invocation through `apply.ts` and `parallel-cross.ts`, using explicit `AdminConnectionConfig`;
+ *   `test/pg/cli/gate-one.test.ts` covers `bin.ts`, env connection resolution, and `spawnExchange`);
+ * - fresh: Next's project installed on an empty database via in-process `runCliWith` (`migrate` of `1_init`) and the
+ *   same facts inserted as Next stores them.
+ * `crossedEqualsFresh` exercises the single-invocation fresh-checkout production deploy shape (both `1_init` and
+ * `2_crossing` pending together); the two-run shape (`1_init` installed first, then `2_crossing` applied in a second
+ * `migrate` invocation) is held for T1 by `test/pg/adopt/offline-adoption.test.ts#t1CrossesIntoNext` and for C4 by the
+ * exhaust properties in `test/pg/adopt/crossing-checks.test.ts`.
  * Equal means the same catalogue of Next's schemas (every relation, column, type, constraint, index and function) and the
  * same rows in each media relation. Each side's codes are its own codebook's (v1's rosters, Next's snapshot codebook),
  * read by this test, never the crossing's mapping.
@@ -218,19 +224,24 @@ const empty = Template.database({
 })
 
 /**
- * The CPU a worker may spend building the v1 T1 QTI database template once per cluster member (SHA-256 verification of
- * `timeback.sha256` plus one T1 `migrate` into the template database).
+ * The CPU one template build of QTI's empty v1 T1 installation may take.
  *
  * @limitKind provisional
  * @owner the crossing's fuzz property (test/pg/adopt/crossing.test.ts)
- * @unit milliseconds of CPU
- * @scope one template build of QTI's v1 T1 installation on one cluster member
- * @guards a hung v1 T1 migration holds a worker without bound
- * @measure time `t1QtiTemplate`'s build on a loaded machine across runs and keep the slowest reading with headroom
- * @origin matches test/pg/cli/scalar-hex.test.ts templateBudgetMillis (60_000 ms)
- * @recorded 2026-12-26
+ * @unit milliseconds of CPU (worker, child processes, and PostgreSQL backends)
+ * @scope one cold template build of QTI's v1 T1 installation (`t1QtiTemplate`) on one cluster member, including a cold
+ *   `buildPin` when `~/.cache/grizzle/pins/2248ec04...` is absent
+ * @guards a hung or quadratic T1 pin/template build never holds a worker indefinitely
+ * @measure one combined cold `buildPin` + `t1QtiTemplate` build inside a traced `toolchain-test` worker run
+ * @origin tightened from main's 60,000 ms to 30,000 ms using two separate measurements on metis-box (2026-12-27):
+ *   (1) measured warm-pin `t1QtiTemplate` builds — 3,828.4 to 3,839.3 ms direct user CPU (4,129 ms combined traced
+ *   readying of `crossedEqualsFresh` under `strace`); plus (2) measured untraced cold `buildPin` of `2248ec04` —
+ *   2,669.3 ms total CPU (895.7 ms user + 1,773.6 ms sys; wall 2,237.7 ms). The sum (~6,798 ms) is an estimate because
+ *   cold `buildPin` was not run under `strace`; 30,000 ms (~4.4x that estimate, above the 3.6x contention factor) stays
+ *   provisional until measured traced end-to-end
+ * @recorded 2026-12-27
  */
-const v1TemplateBudgetMillis = 60_000
+const v1TemplateBudgetMillis = 30_000
 
 /** QTI's empty v1 installation at T1, verified against timeback.sha256 and migrated once per cluster member with a template-unique role prefix. */
 const t1QtiTemplate = Template.database({

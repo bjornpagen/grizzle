@@ -3,8 +3,9 @@ import { type PgMember, Template, type TemplateDatabase } from "@bjornpagen/test
 /**
  * What the crossing's properties over qti-pie's checks installation share (test/pg/adopt/crossing-checks.test.ts and
  * crossing-budget.test.ts): v1's checks installation at C4 migrated into a case's database by C4's own deployment entry
- * point, next-checks (layer CheckPulls over Checks) installed beside it by Next's command line as the case's installer,
- * the crossing drafted, and the empty database each case's databases clone.
+ * point, next-checks (layer CheckPulls over Checks) installed beside it by Next's command line (in-process via
+ * `runCliWith` with explicit `AdminConnectionConfig`) as the case's installer, the crossing drafted, and the empty
+ * database each case's databases clone.
  */
 import { Array as Arr, Config, Effect, FileSystem, Option, String as Str } from "effect"
 import {
@@ -188,14 +189,20 @@ export const v1ChecksCodes = (bundle: string): Effect.Effect<Codes, never, FileS
  *
  * @limitKind provisional
  * @owner the crossing's properties over qti-pie's checks installation (test/pg/adopt/checks.fixtures.ts)
- * @unit milliseconds of CPU
- * @scope one template build of v1's C4 checks installation on one cluster member
- * @guards a hung v1 C4 migration holds a worker without bound
- * @measure time `c4ChecksTemplate`'s build on a loaded machine across runs and keep the slowest reading with headroom
- * @origin matches test/pg/cli/scalar-hex.test.ts templateBudgetMillis (60_000 ms)
- * @recorded 2026-12-26
+ * @unit milliseconds of CPU (worker, child processes, and PostgreSQL backends)
+ * @scope one cold template build of v1's C4 checks installation (`c4ChecksTemplate`) on one cluster member, including a
+ *   cold `buildPin` when `~/.cache/grizzle/pins/644629db...` is absent
+ * @guards a hung or quadratic C4 pin/template build never holds a worker indefinitely
+ * @measure one combined cold `buildPin` + `c4ChecksTemplate` build inside a traced `toolchain-test` worker run
+ * @origin tightened from main's 60,000 ms to 25,000 ms using two separate measurements on metis-box (2026-12-27):
+ *   (1) measured warm-pin `c4ChecksTemplate` builds — 2,342.0 to 2,365.3 ms direct user CPU (4,043 ms combined traced
+ *   readying of `checksCrossedEqualsFresh` under `strace`); plus (2) measured untraced cold `buildPin` of `644629db` —
+ *   2,143.4 ms total CPU (866.4 ms user + 1,277.0 ms sys; wall 1,438.2 ms). The sum (~6,186 ms) is an estimate because
+ *   cold `buildPin` was not run under `strace`; 25,000 ms (~4.0x that estimate, above the 3.6x contention factor) stays
+ *   provisional until measured traced end-to-end
+ * @recorded 2026-12-27
  */
-const v1TemplateBudgetMillis = 60_000
+const v1TemplateBudgetMillis = 25_000
 
 /**
  * qti-pie's empty v1 checks installation at C4, migrated once per cluster member with a template-unique role prefix so

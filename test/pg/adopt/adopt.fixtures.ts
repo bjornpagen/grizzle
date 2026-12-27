@@ -8,7 +8,9 @@ import { regex } from "arkregex"
 /**
  * The harness the crossing's tests share (test/pg/adopt): running a process, the frozen v1 engines at QTI's T1 and C4
  * pins built into the pin cache and driven through their own deployment entry points, each side's codebook, Next's
- * command line run as a Next installer of the case's own, and taking either installation down after a case.
+ * command line run in-process via `runCliWith` (with explicit `AdminConnectionConfig`, while `test/pg/cli/gate-one.test.ts`
+ * covers `bin.ts`, env connection resolution, and `spawnExchange`) as a Next installer of the case's own, and taking
+ * either installation down after a case.
  */
 import {
 	Array as Arr,
@@ -23,7 +25,7 @@ import {
 } from "effect"
 import { ChildProcess, type ChildProcessSpawner } from "effect/process"
 import * as Pg from "pg"
-import { grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
+import { dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
 import { repoRoot } from "#test/support/files.ts"
 
 export type Services = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
@@ -499,23 +501,7 @@ export interface Answered {
 	readonly lines: ReadonlyArray<string>
 }
 
-/** Next's command line on `project`, against `database`, as `user` with `password`. */
-const nextCliAs = (
-	checkoutRoot: string,
-	project: string,
-	member: PgMember,
-	database: string,
-	user: string,
-	password: string,
-	argv: ReadonlyArray<string>
-): Effect.Effect<Answered, never, Services> =>
-	grizzle(checkoutRoot, project, argv, member, database, {
-		kind: "installer",
-		role: user,
-		password
-	}).pipe(Effect.orDie)
-
-/** Next's command line on `project`, against `database`, as `installer`. */
+/** Next's command line on `project`, against `database`, as `installer`, run in-process via `runCliWith` (explicit `AdminConnectionConfig`). */
 export const nextCli = (
 	checkoutRoot: string,
 	project: string,
@@ -524,7 +510,11 @@ export const nextCli = (
 	installer: string,
 	argv: ReadonlyArray<string>
 ): Effect.Effect<Answered, never, Services> =>
-	nextCliAs(checkoutRoot, project, member, database, installer, installerPassword, argv)
+	grizzle(checkoutRoot, project, argv, member, database, {
+		kind: "installer",
+		role: installer,
+		password: installerPassword
+	}).pipe(Effect.orDie)
 
 export const linesText = (ran: Answered): string =>
 	`exit ${String(ran.status)}: ${Arr.join(ran.lines, "; ")}`
@@ -823,7 +813,7 @@ export interface NextRun {
 export const nextOf = (n: NextRun, argv: ReadonlyArray<string>) =>
 	nextCli(n.checkout, n.project, n.member, n.database, n.installer, argv)
 
-/** Next's command line run on the case's project; the case fails unless it exits 0. */
+/** Next's command line run in-process via `runCliWith` on the case's project; the case fails unless it exits 0. */
 export const nextHeld = (n: NextRun, argv: ReadonlyArray<string>) =>
 	Effect.map(nextOf(n, argv), (ran) => {
 		assert.equal(ran.status, 0, `grizzle ${Arr.join(argv, " ")}: ${linesText(ran)}`)
@@ -861,8 +851,10 @@ export const templatePrefixOf = (templateDbName: string): string =>
 /**
  * Pre-drafted Next project directories and codebooks prepared once per worker against a live v1 template clone:
  * `initDir` holds `1_init` and its generated `admin/<root>.ts` for fresh comparison installs, while `crossDir` holds
- * both `1_init` and `2_crossing` plus `admin/<root>.ts` so every fuzz case applies the real `grizzle migrate` CLI
- * (`packages/cli/src/apply.ts` and `packages/cli/src/parallel-cross.ts`) with zero per-case engine compiles.
+ * both `1_init` and `2_crossing` plus `admin/<root>.ts` so every fuzz case runs `migrate` in-process via `runCliWith`
+ * (`packages/cli/src/apply.ts` and `packages/cli/src/parallel-cross.ts`, with explicit `AdminConnectionConfig`;
+ * `test/pg/cli/gate-one.test.ts` covers `bin.ts`, env connection resolution, and `spawnExchange`) with zero per-case
+ * engine compiles.
  */
 interface PreparedCrossing {
 	readonly v1Codes: Codes
@@ -872,20 +864,39 @@ interface PreparedCrossing {
 }
 
 /**
- * The CPU a worker may spend drafting `1_init`, generating `admin/<root>.ts`, and drafting `2_crossing` once per
- * worker against a live v1 template clone.
+ * The CPU a worker may spend drafting `1_init`, generating `admin/<root>.ts`, applying `1_init` (`migrate --lock-wait 30`),
+ * and drafting `2_crossing` (`migrate cross`) once per worker against a live v1 template clone.
  *
- * @limitKind provisional
+ * @limitKind measured
  * @owner crossing fuzz harnesses (test/pg/adopt/adopt.fixtures.ts)
- * @unit milliseconds of CPU
- * @scope one worker-scoped open of `preparedCrossingNeed` (three live CLI invocations: `migrate new init`, `generate`,
- *   and `migrate cross` against a v1 template clone)
- * @guards a hung compile or draft holds a worker without bound
- * @measure time `preparedCrossingNeed.open` on a loaded machine across runs and keep the slowest reading with headroom
- * @origin matches test/pg/cli/scalar-hex.test.ts compileBudgetMillis (60_000 ms) scaled for 3 live CLI invocations
- * @recorded 2026-12-26
+ * @unit milliseconds of user-mode CPU (worker, child `grizzle-compile` engine, and PostgreSQL backends)
+ * @scope one worker-scoped open of `preparedCrossingNeed` over a standing `v1Template` (clone, `holdClusterRoles`,
+ *   `dropRoles`, `makeInstaller`, four live in-process `runCliWith` invocations: `migrate new init`, `generate`,
+ *   `migrate --lock-wait 30`, and `migrate cross`, `dropNext` + `dropOwnedRoles`, `copyDir` to `initDir`, and codebook
+ *   parse; when `v1Template` is cold, `judgedGroup` sums `v1Template`'s own budget alongside this one)
+ * @evidence three opens each of `preparedQtiCrossing` and `preparedChecksCrossing` against standing templates on an
+ *   isolated `pg-held` PostgreSQL 19.0 cluster (reading `process.cpuUsage().user`, `/proc/self/stat` `cutime`, and
+ *   postmaster tree `utime + cutime`), cross-checked against cold `toolchain-test run` reports for
+ *   `test/pg/adopt/crossing.test.ts` and `test/pg/adopt/crossing-checks.test.ts` (load average 0.6 to 3.7, `CPUQuota=200%`)
+ * @observed 2026-12-27 07:21 to 07:44 UTC
+ * @environment metis-box (AWS Graviton Neoverse-V3, 64 arm64 CPUs, 494 GiB, Linux 7.0.0-1021-aws), load 2.7 to 3.7,
+ *   PostgreSQL 19.0 (fsync off), Node 26.15.1, grizzle at wip/oc-clean-grizzle-p3 (rooted at 1e5221e3c5)
+ * @workload three sequential opens of `preparedQtiCrossing` (`next-gate` / `TimebackLists`) and three of
+ *   `preparedChecksCrossing` (`next-checks` / `CheckPulls`), each running all 4 in-process `runCliWith` invocations
+ *   over a freshly cloned v1 template database with a scoped resident `grizzle-compile` child
+ * @result `preparedQtiCrossing`: 883.1 ms (first cold-worker ESM load: self 493.1 ms, `grizzle-compile` 280 ms,
+ *   PostgreSQL 110 ms; wall 885.2 ms), 652.8 ms (self 262.8 ms, child 280 ms, PG 110 ms; wall 811.2 ms), and 625.2 ms
+ *   (self 235.2 ms, child 280 ms, PG 110 ms; wall 778.9 ms). `preparedChecksCrossing`: 335.2 ms, 350.5 ms, and 332.5 ms
+ *   (self 65 to 73 ms, `grizzle-compile` 200 to 220 ms, PG 60 to 70 ms; wall 498 to 517 ms). Peak warm-template open:
+ *   883.1 ms (cold worker ESM load + 4 CLI invocations). Combined cold `toolchain-test` readying (template build +
+ *   prepared open + `strace`) spent 4,129 ms (QTI) and 4,043 ms (checks)
+ * @decision 10,000 ms (11.3x the 883.1 ms direct cold-worker peak): covers the testing library's measured 3.6x
+ *   cache-contention factor on user CPU (`cpu.ts`) plus `strace` tracing overhead on first-worker module loads and
+ *   project file copies (~2 s traced x 3.6 = 7.2 s) while catching a hung compile, install, or crossing draft promptly
+ * @revalidate a different machine, a PostgreSQL/Node/Idris engine upgrade, larger fixture schemas, or changes to
+ *   `preparedCrossingNeed.open`
  */
-const preparedCrossingBudgetMillis = 120_000
+const preparedCrossingBudgetMillis = 10_000
 
 /** Specification for building a worker-scoped `PreparedCrossing` need. */
 interface PreparedCrossingSpec {
@@ -897,11 +908,13 @@ interface PreparedCrossingSpec {
 }
 
 /**
- * A worker-scoped `Need<PreparedCrossing>` that drafts Next's `1_init`, generates `admin/<root>.ts`, and drafts
- * `2_crossing` once per worker using the live compiler and CLI against a clone of `v1Template`, returning scoped
- * read-only project directories (`initDir` and `crossDir`) and codebooks so every fuzz case applies the real
- * `grizzle migrate` CLI without recompiling the identical schema per case. Both temp directories belong to the
- * worker's scope and are removed automatically when the need closes.
+ * A worker-scoped `Need<PreparedCrossing>` that clones `v1Template`, installs Next's `1_init` via in-process
+ * `runCliWith` (`migrate new init`, `generate`, `migrate --lock-wait 30`), and drafts `2_crossing` (`migrate cross`,
+ * honoring `packages/cli/src/cross.ts`'s documented precondition that `1_init` is installed first) once per worker,
+ * dropping the temporary Next roles before releasing `holdClusterRoles` and returning scoped read-only project
+ * directories (`initDir` and `crossDir`) and codebooks so every fuzz case runs `migrate` in-process via `runCliWith`
+ * without recompiling the identical schema per case. Both temp directories belong to the worker's scope and are
+ * removed automatically when the need closes.
  */
 export const preparedCrossingNeed = (spec: PreparedCrossingSpec): Need<PreparedCrossing> => ({
 	key: spec.key,
@@ -923,25 +936,35 @@ export const preparedCrossingNeed = (spec: PreparedCrossingSpec): Need<PreparedC
 			yield* Effect.scoped(
 				Effect.gen(function* () {
 					const db = yield* opened.clone
-					const ownerPassword = Redacted.value(db.member.password)
-					const runDraft = (argv: ReadonlyArray<string>) =>
-						Effect.map(
-							nextCliAs(
-								checkoutRoot,
-								crossDir,
-								db.member,
-								db.name,
-								db.member.owner,
-								ownerPassword,
-								argv
-							),
-							(ran) => {
-								assert.equal(ran.status, 0, `grizzle ${Arr.join(argv, " ")}: ${linesText(ran)}`)
-							}
-						)
-					yield* runDraft(["migrate", "new", "grizzle.config.ts", "init"])
-					yield* runDraft(["generate", "grizzle.config.ts"])
-					yield* runDraft(["migrate", "cross", "grizzle.config.ts", spec.root, "--from", v1Dir])
+					yield* holdClusterRoles(db.member, [spec.root])
+					yield* Effect.addFinalizer(() =>
+						dropOwnedRoles(db.member, [db.name], {
+							prefixes: [prefixOf(db.name)],
+							roots: [spec.root]
+						})
+					)
+					yield* dropRoles(db.member, db.name, spec.root)
+					const installer = installerOf(db.name)
+					yield* makeInstaller(db.member, db.name, installer)
+					const run: NextRun = {
+						checkout: checkoutRoot,
+						project: crossDir,
+						member: db.member,
+						database: db.name,
+						installer
+					}
+					yield* nextHeld(run, ["migrate", "new", "grizzle.config.ts", "init"])
+					yield* nextHeld(run, ["generate", "grizzle.config.ts"])
+					yield* nextHeld(run, migrate)
+					yield* nextHeld(run, [
+						"migrate",
+						"cross",
+						"grizzle.config.ts",
+						spec.root,
+						"--from",
+						v1Dir
+					])
+					yield* dropNext(db.member, db.name, spec.root, installer)
 				})
 			)
 			yield* managedProjectAt(checkoutRoot, spec.fixture, initDir)
