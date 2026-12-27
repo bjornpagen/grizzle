@@ -364,7 +364,9 @@ with open(dst, 'w', encoding='utf-8') as out:
 PATCH_SS
 
 # 2. Compile grizzle-compile.ss from relative path with inspector info disabled so the FASL carries
-#    zero shebang and zero machine-local absolute paths (/home/..., /Users/...).
+#    zero shebang and zero machine-local absolute paths (/home/..., /Users/...), then pin Chez
+#    Scheme's per-process random 25-char base-36 program UID to a deterministic one derived from
+#    verified_ss_sha256 so repeated builds of the same verified source are byte-identical.
 (
 	cd "$work/build"
 	"$chez_bin" -q <<'SCHEME'
@@ -375,6 +377,32 @@ PATCH_SS
 (exit 0)
 SCHEME
 )
+python3 - "$work/build/grizzle-compile.so" "$verified_ss_sha256" <<'PIN_UID'
+import re, sys
+so_path, ss_sha = sys.argv[1], sys.argv[2]
+data = open(so_path, 'rb').read()
+matches = re.findall(rb'program\x1b([0-9a-z]{25})-0', data)
+if len(matches) != 1:
+    sys.stderr.write(f"ERROR: expected 1 Chez program UID header in {so_path}, found {len(matches)}\n")
+    sys.exit(1)
+random_uid = matches[0]
+alphabet = '0123456789abcdefghijklmnopqrstuvwxyz'
+n = int(ss_sha, 16)
+chars = []
+for _ in range(25):
+    chars.append(alphabet[n % 36])
+    n //= 36
+det_uid = ''.join(reversed(chars)).encode('ascii')
+needle = b'\x1b' + random_uid + b'-0'
+replacement = b'\x1b' + det_uid + b'-0'
+count = data.count(needle)
+if count != 2:
+    sys.stderr.write(
+        f"ERROR: expected exactly 2 occurrences of Chez program UID {random_uid!r} in {so_path}, found {count}\n"
+    )
+    sys.exit(1)
+open(so_path, 'wb').write(data.replace(needle, replacement))
+PIN_UID
 
 # 3. Compile native C host binary statically linking libidris2_support.a, libkernel.a, liblz4.a, libz.a.
 (
