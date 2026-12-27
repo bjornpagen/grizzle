@@ -412,7 +412,6 @@ export const transact = (
 					client
 						.query("BEGIN")
 						.then(() => client.query(sql))
-						.then(() => client.query("SELECT pg_catalog.pg_stat_force_next_flush()"))
 						.then(() => client.query("COMMIT"))
 						.then(
 							() => Option.none<string>(),
