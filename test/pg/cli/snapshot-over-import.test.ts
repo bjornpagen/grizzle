@@ -22,6 +22,11 @@
  * (d) Removing `viewerB`'s publication grant causes `grizzle generate` to refuse cleanly (`GZ1102`, `NotARecipient`),
  *     never falling back to `viewerA`'s barrier view.
  *
+ * Wait note: `awaitFact` polls `pg_locks` / `pg_stat_activity` on a 10 ms cadence for the snapshot backend to block
+ * (`AccessShareLock`, `NOT granted`) behind `admin`'s `ACCESS EXCLUSIVE` lock on `"SnapImpPub"."PublishedItem"`.
+ * PostgreSQL emits no notification, lock, or pipe event when another backend enters a lock wait; the 10 ms cadence sets
+ * only polling latency, while the verdict is the observed catalog row raced against early exit under its 20 s deadline.
+ *
  * Oracle: a second implementation, computing each body's rows in JavaScript from the written publisher and consumer rows,
  * plus PostgreSQL 19's `REPEATABLE READ`, index-seek pushdown, and barrier-view privilege specifications.
  */
@@ -272,17 +277,17 @@ const expected: ReadonlyArray<Printed> = [
  * Runs `combined` as both `viewerA` and `viewerB` over items 1, 2, 3, verifies per-principal barrier-view SQL
  * segregation and `EXPLAIN (ANALYZE, FORMAT JSON)` index-seek pushdown on `"SnapImpPub"."PublishedItem"`, then tests
  * atomic `REPEATABLE READ` visibility across local + imported bodies and nested children using a catalog
- * fact-observing wait on `pg_catalog.pg_locks` / `pg_catalog.pg_stat_activity` (re-querying on each yield, raced
- * against premature snapshot completion) until blocked on `"SnapImpPub"."PublishedItem"`.
+ * fact-observing wait on `pg_catalog.pg_locks` / `pg_catalog.pg_stat_activity` (re-querying every 10 ms via
+ * Effect.sleep, raced against premature snapshot completion) until blocked on `"SnapImpPub"."PublishedItem"`.
  */
 const clientProgram = (viewA: string, viewB: string) =>
 	Arr.join(
 		[
-			`import { Effect, ManagedRuntime, Option } from "effect"`,
+			`import { Duration, Effect, ManagedRuntime, Option } from "effect"`,
 			`import pg from "pg"`,
 			`import * as G from "@bjornpagen/grizzle/run"`,
 			`import * as T from "./consumer.schema.g.js"`,
-			`const awaitFact = (check) => Effect.gen(function* () { let seen = yield* check; while (Option.isNone(seen)) { yield* Effect.yieldNow; seen = yield* check } return seen.value })`,
+			`const awaitFact = (check) => Effect.gen(function* () { let seen = yield* check; while (Option.isNone(seen)) { yield* Effect.sleep(Duration.millis(10)); seen = yield* check } return seen.value })`,
 			`const textsOf = (bodies) => bodies.flatMap((b) => [b.prepared.statement.text, ...b.children.map((c) => c.prepared.statement.text)])`,
 			`const aTexts = textsOf(T.combined.calls.viewerA)`,
 			`const bTexts = textsOf(T.combined.calls.viewerB)`,

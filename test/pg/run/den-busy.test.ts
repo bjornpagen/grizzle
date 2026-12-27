@@ -12,6 +12,11 @@
  * 3. When the loser requeues into the future (`later`, releasing the seat), claiming that task answers genuinely
  *    future-due `{ tag: "due", dueMillis }` with `dueMillis` past the previous lease end.
  *
+ * Wait note: `awaitFact` polls `pg_catalog.pg_locks` on a 10 ms cadence until both concurrent `claim` backends are
+ * blocked (`WorksHold` `NOT granted` and `locktype = 'advisory'` `NOT granted`). PostgreSQL emits no notification,
+ * lock, or pipe event when another backend enters a lock wait; the 10 ms cadence sets only polling latency, while the
+ * verdict is the observed catalog counts raced against early exit under the calls' 20 s deadline.
+ *
  * Oracle: the specification, den's one-seat resource contract under READ COMMITTED advisory locking.
  */
 
@@ -65,18 +70,18 @@ const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: s
 /**
  * Two roots requested and admitted, their two Work tasks claimed at once through the generated `T.Works` flow while
  * the superuser holds WorksHold in SHARE mode, using a catalog fact-observing wait on `pg_catalog.pg_locks` scoped to
- * the current database (re-querying on each yield, raced against premature claim completion) until claim 1 waits on
- * WorksHold and claim 2 waits on claim 1's exclusive advisory lock. After release, verifies: winner claimed and loser
- * `resourceBusy` (`holds = 1, claims = 1`), winner finishing releases the seat so loser claims cleanly (`holds = 2,
- * claims = 2`), and a future requeue answers genuinely future `{ tag: "due" }`.
+ * the current database (re-querying every 10 ms via Effect.sleep, raced against premature claim completion) until
+ * claim 1 waits on WorksHold and claim 2 waits on claim 1's exclusive advisory lock. After release, verifies: winner
+ * claimed and loser `resourceBusy` (`holds = 1, claims = 1`), winner finishing releases the seat so loser claims
+ * cleanly (`holds = 2, claims = 2`), and a future requeue answers genuinely future `{ tag: "due" }`.
  */
 const clientProgram = Arr.join(
 	[
-		`import { Effect, Layer, Option } from "effect"`,
+		`import { Duration, Effect, Layer, Option } from "effect"`,
 		`import pg from "pg"`,
 		`import * as G from "@bjornpagen/grizzle/run"`,
 		`import * as T from "./busy.schema.g.js"`,
-		`const awaitFact = (check) => Effect.gen(function* () { let seen = yield* check; while (Option.isNone(seen)) { yield* Effect.yieldNow; seen = yield* check } return seen.value })`,
+		`const awaitFact = (check) => Effect.gen(function* () { let seen = yield* check; while (Option.isNone(seen)) { yield* Effect.sleep(Duration.millis(10)); seen = yield* check } return seen.value })`,
 		`const call = (op) => Effect.runPromise(Effect.result(op).pipe(G.Deadline.within("20 seconds"), Effect.provide(Layer.merge(G.NodeDb.layer({ login: T.workers, deploymentId: "den-busy", reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }, credential: { tag: "Peer" }, host: { tag: "LongLived" } }), Layer.succeed(G.DenQueue, { ring: () => Effect.void })))))`,
 		`const p = G.principal(T.workers.roles.worker, {})`,
 		`const must = async (op, what) => { const r = await call(op); if (r._tag !== "Success") throw new Error(what + ": " + String(r.failure?._tag ?? r._tag)); return r.success }`,

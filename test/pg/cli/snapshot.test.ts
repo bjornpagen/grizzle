@@ -8,6 +8,11 @@
  * It runs the engine the Idris gate built in the checkout (compiler/build/exec/grizzle-compile), a build output no
  * checkout copy a mutant runs in holds, so it states no kill.
  *
+ * Wait note: `awaitFact` polls `pg_blocking_pids` / `pg_locks` on a 10 ms cadence for two lock-blocked backends
+ * (`otherRead` and `pending` waiting on `admin`'s `ACCESS EXCLUSIVE` lock on `"Snapshots"."Learner"`). PostgreSQL emits
+ * no notification, lock, or pipe event when another backend enters a lock wait; the 10 ms cadence sets only polling
+ * latency, while the verdict is the observed catalog row raced against the call's early exit under its 20 s deadline.
+ *
  * Oracle: a second implementation, the written rows read in JavaScript: each body's rows computed from them.
  */
 
@@ -124,19 +129,20 @@ const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: s
  * The snapshot of each learner (1, 2 and 3, who has nothing) through the module generated in `dir`, run by a child of
  * this process's own Node as an application runs it; then learner 1's while the client, holding Learner's table
  * exclusively, runs catalog fact-observing waits on `pg_catalog.pg_blocking_pids` / `pg_catalog.pg_locks` (re-querying
- * on each yield, raced against premature completion) until the call blocks on Learner (its names body, after the call's
- * snapshot is taken) and commits a day of learner 1 releasing the lock, so a body run after the commit reads it only if
- * it reads a snapshot of its own; then learner 1's again. The background plan verifier can PREPARE the very same
- * statement under the same login before the snapshot starts. A second connection deliberately does that first. Release
- * the writer only on the generated names query itself, with the right database, holder, login and active snapshot.
+ * every 10 ms via Effect.sleep, raced against premature completion) until the call blocks on Learner (its names body,
+ * after the call's snapshot is taken) and commits a day of learner 1 releasing the lock, so a body run after the commit
+ * reads it only if it reads a snapshot of its own; then learner 1's again. The background plan verifier can PREPARE the
+ * very same statement under the same login before the snapshot starts. A second connection deliberately does that
+ * first. Release the writer only on the generated names query itself, with the right database, holder, login and active
+ * snapshot.
  */
 const clientProgram = Arr.join(
 	[
-		`import { Effect, Option } from "effect"`,
+		`import { Duration, Effect, Option } from "effect"`,
 		`import pg from "pg"`,
 		`import * as G from "@bjornpagen/grizzle/run"`,
 		`import * as T from "./snapshot.schema.g.js"`,
-		`const awaitFact = (check) => Effect.gen(function* () { let seen = yield* check; while (Option.isNone(seen)) { yield* Effect.yieldNow; seen = yield* check } return seen.value })`,
+		`const awaitFact = (check) => Effect.gen(function* () { let seen = yield* check; while (Option.isNone(seen)) { yield* Effect.sleep(Duration.millis(10)); seen = yield* check } return seen.value })`,
 		`const call = (op) => Effect.runPromise(Effect.result(op).pipe(G.Deadline.within("20 seconds"), Effect.provide(G.NodeDb.layer({ login: T.coaches, deploymentId: "snapshot", reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }, credential: { tag: "Peer" }, host: { tag: "LongLived" } }))))`,
 		`const p = G.principal(T.coaches.roles.coach, {})`,
 		`const out = []`,
