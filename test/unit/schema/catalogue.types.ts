@@ -171,9 +171,11 @@ export const refused = {
 	hexOfInt: g.hex(i4)
 }
 
+const oneRead = g.Decimal.ofInteger(1n)
+const oneDecimal: g.Decimal = oneRead.tag === "Read" ? oneRead.value : g.Decimal.zero
 const Currency = g.str.bytes(3)
 const Rates = g.constant("Rates", { code: Currency, rate: g.numeric }, (r) => [r.code], [
-	{ code: Currency.of("usd"), rate: g.numeric.of(g.Decimal.ofInteger(1n)) }
+	{ code: Currency.of("usd"), rate: g.numeric.of(oneDecimal) }
 ])
 const Labels = g.constant("Labels", { label: g.str.any }, (r) => [r.label], [
 	{ label: g.str.any.of("a") }
@@ -215,7 +217,7 @@ export const sumsAndConstantsRefused = {
 	// @ts-expect-error a key attribute missing
 	keyMissing: g.constantHas(Rates, {}),
 	// @ts-expect-error a non-key attribute in the key
-	keyExtra: g.constantHas(Rates, { code, rate: g.numeric.of(g.Decimal.ofInteger(1n)) }),
+	keyExtra: g.constantHas(Rates, { code, rate: g.numeric.of(oneDecimal) }),
 	// @ts-expect-error a relation that is no constant
 	notConstant: g.constantHas(Shape, { code }),
 	// @ts-expect-error the attribute of another constant

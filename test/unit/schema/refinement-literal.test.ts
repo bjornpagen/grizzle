@@ -1,5 +1,5 @@
 /**
- * A refinement's literal is typed by the refinement, never by its base: `Micros.of(Decimal.ofInteger(0n))` describes as
+ * A refinement's literal is typed by the refinement, never by its base: `Micros.of(Decimal.zero)` describes as
  * `{ kind: "typed", type: { kind: "refinement", name: "Micros" }, text: "0" }` wherever it stands, so a cond's zero arm
  * beside `g.cast(Micros, …)` is one type with it (qti-pie's sittings PartStretch.reached, which described the zero as a
  * bare numeric(20, 0) and was refused GZ0205).
@@ -21,7 +21,7 @@ const Stretch = g.relation(
 	{ id: g.int8, raw: g.numericOf(20, 0), reached: Micros },
 	(s) => [s.id]
 )
-const zero = Micros.of(g.Decimal.ofInteger(0n))
+const zero = Micros.of(g.Decimal.zero)
 const reached = g.tupleConstraint("reached_or_zero", g.hidden, Stretch, (s) =>
 	g.eq(s.reached, g.cond(g.eq(s.raw, s.raw), zero, g.cast(Micros, s.raw)))
 )

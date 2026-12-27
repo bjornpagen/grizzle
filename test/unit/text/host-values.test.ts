@@ -141,7 +141,7 @@ export const aDecimalIsNumericOutOfNumericInOfItsSpelling = property.exhaust(
 				assert.equal(Decimal.compare(read("0.09"), read("0.1")), -1, "0.09 is less than 0.1")
 				assert.equal(outcome(Decimal.fromUnits(150n, 2)), "1.50", "150 hundredths")
 				assert.equal(outcome(Decimal.fromUnits(-5n, 3)), "-0.005", "-5 thousandths")
-				assert.equal<string>(Decimal.ofInteger(-42n), "-42", "an integer at display scale 0")
+				assert.equal(outcome(Decimal.ofInteger(-42n)), "-42", "an integer at display scale 0")
 			}),
 		oracle: {
 			kind: "specification",
@@ -239,6 +239,72 @@ export const aDecimalIsNumericOutOfNumericInOfItsSpelling = property.exhaust(
 				replacement:
 					'\tlet magnitude = 0\n\tfor (let i = expStart; i < end; i++) {\n\t\tmagnitude = magnitude * 10 + (text.charCodeAt(i) - 0x30)\n\t\tif (magnitude > maxExponent) {\n\t\t\treturn refused("numericRange")\n\t\t}\n\t}\n\tif (end !== text.length) {\n\t\treturn refused("decimalSyntax")\n\t}',
 				why: "Trailing non-digits after an overflowing exponent are refused numericRange instead of decimalSyntax: 1e1073741824x fails."
+			}
+		]
+	}
+)
+
+type IntegerBoundary =
+	| { readonly label: string; readonly value: bigint; readonly reads: string }
+	| { readonly label: string; readonly value: bigint; readonly refused: DecimalFault }
+
+const tenTo131071 = 10n ** 131_071n
+const tenTo131072 = tenTo131071 * 10n
+
+/** Integers at and past PostgreSQL 19.0's 131,072 integer-digit limit (NUMERIC_WEIGHT_MAX = 32767). */
+const integerBoundaries: ReadonlyArray<IntegerBoundary> & { readonly 0: IntegerBoundary } = [
+	{ label: "0n", value: 0n, reads: "0" },
+	{ label: "-42n", value: -42n, reads: "-42" },
+	{ label: "10^131071", value: tenTo131071, reads: `1${Str.repeat(131_071)("0")}` },
+	{ label: "-10^131071", value: -tenTo131071, reads: `-1${Str.repeat(131_071)("0")}` },
+	{ label: "10^131072 - 1", value: tenTo131072 - 1n, reads: Str.repeat(131_072)("9") },
+	{ label: "-(10^131072 - 1)", value: -(tenTo131072 - 1n), reads: `-${Str.repeat(131_072)("9")}` },
+	{ label: "10^131072", value: tenTo131072, refused: "numericRange" },
+	{ label: "-10^131072", value: -tenTo131072, refused: "numericRange" }
+]
+
+/**
+ * `Decimal.ofInteger` enforces PostgreSQL 19's 131,072 integer-digit bound by construction and returns a `DecimalRead`,
+ * never minting an out-of-range branded `Decimal`.
+ */
+export const ofIntegerChecksNumericBoundsAndNeverMintsPastPostgresLimit = property.exhaust(
+	finite((source) => source.draw(element(integerBoundaries))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (c: IntegerBoundary) =>
+			Effect.sync(() => {
+				const r = Decimal.ofInteger(c.value)
+				if ("reads" in c) {
+					assert.equal(r.tag, "Read", `${c.label} reads`)
+					assert.equal(outcome(r), c.reads, `${c.label} prints as PostgreSQL numeric_out`)
+				} else {
+					assert.deepEqual(
+						r,
+						{ tag: "Refused", fault: c.refused },
+						`${c.label} is refused ${c.refused}`
+					)
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "PostgreSQL 19.0 numeric.c NUMERIC_WEIGHT_MAX (int16 weight <= 32767, at most 131,072 integer digits)"
+		},
+		box: "zero, negative, and positive/negative integers at 10^131071, 10^131072 - 1, and 10^131072",
+		kept: [],
+		kills: [
+			{
+				file: "packages/text/src/decimal.ts",
+				original: "const ofInteger = (value: bigint): DecimalRead => fromUnits(value, 0)",
+				replacement:
+					'const ofInteger = (value: bigint): DecimalRead => ({ tag: "Read", value: minted(value.toString()) })',
+				why: "ofInteger skips the bound refusal on 10^131072 instead of returning Refused numericRange."
+			},
+			{
+				file: "packages/text/src/decimal.ts",
+				original: "const ofInteger = (value: bigint): DecimalRead => fromUnits(value, 0)",
+				replacement: "const ofInteger = (value: bigint): DecimalRead => fromUnits(value, 1)",
+				why: "ofInteger writes at display scale 1 instead of 0: -42n reads as -4.2."
 			}
 		]
 	}

@@ -58,16 +58,19 @@ const digitsEnd = (text: string, at: number): number => {
 	return end
 }
 
-/** The exact form written by numeric_out, including a preserved display scale and unsigned zero. */
+/** The exact form written by numeric_out within PostgreSQL 19's digit bounds, including display scale and unsigned zero. */
 const isPrinted = (text: string): text is Decimal => {
 	const start = text.startsWith("-") ? 1 : 0
 	const end = digitsEnd(text, start)
-	if (end === start || (text[start] === "0" && end > start + 1)) {
+	if (end === start || end - start > maxIntegerDigits || (text[start] === "0" && end > start + 1)) {
 		return false
 	}
 	if (
 		end !== text.length &&
-		(text[end] !== "." || end + 1 === text.length || digitsEnd(text, end + 1) !== text.length)
+		(text[end] !== "." ||
+			end + 1 === text.length ||
+			text.length - end - 1 > maxFractionDigits ||
+			digitsEnd(text, end + 1) !== text.length)
 	) {
 		return false
 	}
@@ -122,8 +125,11 @@ const written = (negative: boolean, digits: string, point: number, scale: number
 /** Zero, at display scale 0. */
 const zero: Decimal = minted("0")
 
-/** An integer's Decimal, exactly, at display scale 0. */
-const ofInteger = (value: bigint): Decimal => minted(value.toString())
+/**
+ * An integer's Decimal, at display scale 0, or numericRange where its magnitude reaches 10^131072 (more than
+ * PostgreSQL 19's 131,072 integer digits).
+ */
+const ofInteger = (value: bigint): DecimalRead => fromUnits(value, 0)
 
 /**
  * The Decimal of `units` × 10^-scale, at display scale `scale` (a count of minor units: 150n at scale 2 is 1.50), or

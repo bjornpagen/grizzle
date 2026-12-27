@@ -94,7 +94,9 @@ type WireRow = g.CallerRow<typeof WireRowRel>
 
 const sampleBytes = new Uint8Array([1, 2, 3])
 const sampleDigest = g.Sha256.ofBytes(sampleBytes)
-const sampleDecimal = g.Decimal.ofInteger(42n)
+const sampleDecimalRead = g.Decimal.ofInteger(42n)
+const sampleDecimal: g.Decimal =
+	sampleDecimalRead.tag === "Read" ? sampleDecimalRead.value : g.Decimal.zero
 
 export const wireRowValid: WireRow = {
 	i2: 1,

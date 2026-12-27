@@ -7,7 +7,7 @@
  *   `g.upper(r.during)` are total in computed columns (`from`, `end`, and `reached`) with zero
  *   `GZ0090`.
  * - `asMicros` pairs `g.cast(Micros, g.cast(g.numericOf(20, 0), micros))` with the refinement
- *   literal `Micros.of(g.Decimal.ofInteger(0n))` in `PartStretch.reached` with zero `GZ0205`, and
+ *   literal `Micros.of(g.Decimal.zero)` in `PartStretch.reached` with zero `GZ0205`, and
  *   evaluates both the guarded `whenTrue` arm and the `Micros.of(0n)` `whenFalse` arm on PG19.
  * - Negative controls: PostgreSQL refuses empty, half-unbounded, doubly unbounded, and out-of-range
  *   values on `during` with SQLSTATE `23514`, and an out-of-bounds checked refinement literal
@@ -131,7 +131,7 @@ const sittingsInput = (checkoutRoot: string): string => {
 		g.cond(
 			g.between(micros, -microsReach, microsReach),
 			g.cast(Micros, g.cast(g.numericOf(20, 0), micros)),
-			Micros.of(g.Decimal.ofInteger(0n))
+			Micros.of(g.Decimal.zero)
 		)
 	const priorOrdinal = <V extends string>(n: g.Expr<g.Prim<"natural">, V>) =>
 		g.cond(g.ge(n, 1n), g.cast(g.natural, g.sub(n, 1n)), g.natural.of(0n))
@@ -217,10 +217,10 @@ const sittingsInput = (checkoutRoot: string): string => {
 		g.on(PartClock, (x) => [x.child, x.stage, x.part])
 	)
 	const stretchFromNothing = g.tupleConstraint("Stretch_from_nothing", g.hidden, PartStretch, (p) =>
-		g.or(g.gt(p.n, 0n), g.eq(p.before, Micros.of(g.Decimal.ofInteger(0n))))
+		g.or(g.gt(p.n, 0n), g.eq(p.before, Micros.of(g.Decimal.zero)))
 	)
 	const clockFromNothing = g.tupleConstraint("Clock_from_nothing", g.hidden, PartClock, (p) =>
-		g.or(g.gt(p.n, 0n), g.eq(p.banked, Micros.of(g.Decimal.ofInteger(0n))))
+		g.or(g.gt(p.n, 0n), g.eq(p.banked, Micros.of(g.Decimal.zero)))
 	)
 
 	const Layer = g.schema(
