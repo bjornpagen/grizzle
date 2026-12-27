@@ -82,13 +82,13 @@ type ProxyHook =
 			readonly kind: "dropReplyAfterFlight2Commit"
 			readonly flightFirstSql: string
 			readonly cutAt:
-				| { readonly kind: "beforeSetLocal"; readonly afterProbeSql: string }
+				| { readonly kind: "beforeSetLocal" }
 				| { readonly kind: "afterFileReplies"; readonly count: number }
 	  }
 	| {
 			readonly kind: "observeFlight2Commit"
 			readonly flightFirstSql: string
-			readonly onCommitForwarded: () => void
+			readonly onCommitForwarded: (backendPid: number) => void
 	  }
 
 interface WireFrame {
@@ -193,6 +193,11 @@ export const pgWireProxy = (
 					let flight2FileReadiesDelivered = 0
 					let flight2DropClient = false
 					let flight2HoldingServer = false
+					let backendPid = 0
+					let inTxFromBegin = false
+					let txSawSetLocal = false
+					let txParseCount = 0
+					let lastReadyStatus = 0
 
 					const sever = (): void => {
 						if (severed) {
@@ -258,13 +263,6 @@ export const pgWireProxy = (
 							if (hook.kind === "cutAfterCommits" && Str.includes(hook.afterMarkerSql)(sql)) {
 								markerSeen = true
 							}
-							if (
-								hook.kind === "dropReplyAfterFlight2Commit" &&
-								hook.cutAt.kind === "beforeSetLocal" &&
-								Str.includes(hook.cutAt.afterProbeSql)(sql)
-							) {
-								markerSeen = true
-							}
 							if (hook.kind === "severOnQuery" && Str.includes(hook.matchSql)(sql)) {
 								sever()
 								return
@@ -272,16 +270,39 @@ export const pgWireProxy = (
 						}
 						const isQuerySync = frame.tag === 0x51 || frame.tag === 0x53
 
-						if (isFlight2Hook && frame.tag === 0x51) {
-							if (
-								hook.kind === "dropReplyAfterFlight2Commit" &&
-								hook.cutAt.kind === "beforeSetLocal" &&
-								markerSeen &&
-								!flight2HoldingServer &&
-								Str.includes("SET LOCAL lock_timeout")(sql)
-							) {
-								flight2HoldingServer = true
+						if (frame.tag === 0x50 && inTxFromBegin) {
+							txParseCount += 1
+						}
+						if (frame.tag === 0x51) {
+							const trimmedSql = Str.trim(sql)
+							if (Str.startsWith("BEGIN")(trimmedSql)) {
+								inTxFromBegin = true
+								txSawSetLocal = false
+								txParseCount = 0
+							} else if (trimmedSql === "COMMIT" || trimmedSql === "ROLLBACK") {
+								inTxFromBegin = false
+								txSawSetLocal = false
+								txParseCount = 0
+							} else if (Str.includes("SET LOCAL lock_timeout")(sql)) {
+								const followsProbeFlight =
+									inTxFromBegin &&
+									!txSawSetLocal &&
+									txParseCount > 0 &&
+									inFlight === 0 &&
+									lastReadyStatus === 0x54
+								txSawSetLocal = true
+								if (
+									hook.kind === "dropReplyAfterFlight2Commit" &&
+									hook.cutAt.kind === "beforeSetLocal" &&
+									followsProbeFlight &&
+									!flight2HoldingServer
+								) {
+									flight2HoldingServer = true
+								}
 							}
+						}
+
+						if (isFlight2Hook && frame.tag === 0x51) {
 							if (!flight2Active && Str.includes(hook.flightFirstSql)(sql)) {
 								flight2Active = true
 								flight2ServerReadiesToSkip = inFlight
@@ -321,7 +342,7 @@ export const pgWireProxy = (
 								frame.tag === 0x51 &&
 								Str.trim(sql) === "COMMIT"
 							) {
-								hook.onCommitForwarded()
+								hook.onCommitForwarded(backendPid)
 							}
 						}
 					}
@@ -331,6 +352,12 @@ export const pgWireProxy = (
 					const handleServerFrame = (frame: WireFrame): void => {
 						if (severed) {
 							return
+						}
+						if (frame.tag === 0x4b && frame.payload.length >= 4) {
+							backendPid = frame.payload.readInt32BE(0)
+						}
+						if (frame.tag === 0x5a && frame.payload.length >= 1) {
+							lastReadyStatus = frame.payload[0] ?? 0
 						}
 						if (frame.tag === 0x43) {
 							const tag = decodeNullTerminated(frame.payload, 0).text
@@ -344,12 +371,17 @@ export const pgWireProxy = (
 							if (
 								hook.kind === "dropReplyAfterFlight2Commit" &&
 								flight2Active &&
-								flight2HoldingServer &&
-								tag === "COMMIT"
+								flight2HoldingServer
 							) {
-								state.serverCommittedFlight2 = true
-								closeAfterDeliveredReplies()
-								return
+								if (tag === "COMMIT") {
+									state.serverCommittedFlight2 = true
+									closeAfterDeliveredReplies()
+									return
+								}
+								if (tag === "ROLLBACK") {
+									closeAfterDeliveredReplies()
+									return
+								}
 							}
 						}
 

@@ -1331,7 +1331,8 @@ const isAsciiLetter = (c: string): boolean => (c >= "a" && c <= "z") || (c >= "A
 const isPgIdentStart = (c: string): boolean => isAsciiLetter(c) || c === "_"
 const isPgIdentChar = (c: string): boolean =>
 	isAsciiLetter(c) || isAsciiDigit(c) || c === "_" || c === "$"
-const isSqlSpace = (c: string): boolean => c === " " || c === "\t" || c === "\n" || c === "\r"
+const isSqlSpace = (c: string): boolean =>
+	c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f" || c === "\v"
 
 const skipSqlLeading = (text: string, start: number): number => {
 	let i = start
@@ -3386,6 +3387,9 @@ const isRetryableLock = (err: CliError): boolean =>
 const indexStateQuery =
 	"SELECT ix.indisvalid, tn.nspname, tc.relname FROM pg_catalog.pg_class ic JOIN pg_catalog.pg_namespace in_ns ON in_ns.oid = ic.relnamespace JOIN pg_catalog.pg_index ix ON ix.indexrelid = ic.oid JOIN pg_catalog.pg_class tc ON tc.oid = ix.indrelid JOIN pg_catalog.pg_namespace tn ON tn.oid = tc.relnamespace WHERE ic.relkind IN ('i', 'I') AND in_ns.nspname = $1 AND ic.relname = $2"
 
+const preFinalCreateIndexProbeQuery =
+	"SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_class ic JOIN pg_catalog.pg_namespace in_ns ON in_ns.oid = ic.relnamespace JOIN pg_catalog.pg_index ix ON ix.indexrelid = ic.oid WHERE ic.relkind IN ('i', 'I') AND in_ns.nspname = $1 AND ic.relname = $2), EXISTS (SELECT 1 FROM pg_catalog.pg_class tc JOIN pg_catalog.pg_namespace tn ON tn.oid = tc.relnamespace WHERE tn.nspname = $1 AND tc.relname = $3 AND (tc.relkind = 'p' OR tc.relhassubclass))"
+
 const sameStringList = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
 	a.length === b.length && Arr.every(Arr.zip(a, b), ([x, y]) => x === y)
 
@@ -3520,6 +3524,9 @@ const tableConstraintStateQuery =
 
 const tableColumnExistsQuery =
 	"SELECT a.attnotnull FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class r ON r.oid = a.attrelid JOIN pg_catalog.pg_namespace n ON n.oid = r.relnamespace WHERE n.nspname = $1 AND r.relname = $2 AND a.attname = $3 AND NOT a.attisdropped"
+
+const preFinalAddColumnProbeQuery =
+	"SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class r ON r.oid = a.attrelid JOIN pg_catalog.pg_namespace n ON n.oid = r.relnamespace WHERE n.nspname = $1 AND r.relname = $2 AND a.attname = $3 AND NOT a.attisdropped), EXISTS (SELECT 1 FROM pg_catalog.pg_class r JOIN pg_catalog.pg_namespace n ON n.oid = r.relnamespace WHERE n.nspname = $1 AND r.relname = $2 AND (r.relkind = 'p' OR r.relhassubclass))"
 
 const domainConstraintStateQuery =
 	"SELECT c.contype::text FROM pg_catalog.pg_constraint c JOIN pg_catalog.pg_type t ON t.oid = c.contypid JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = $1 AND t.typname = $2 AND c.conname = $3"
@@ -4122,9 +4129,11 @@ const preFinalCatalogProbeOf = (
 			return {
 				kind: "check",
 				what: `${fileAt}: inspecting index ${parsed.tableSchema}.${parsed.indexName}`,
-				text: indexStateQuery,
-				values: [parsed.tableSchema, parsed.indexName],
-				verdict: mustRunWhen((rows) => rows.length === 0)
+				text: preFinalCreateIndexProbeQuery,
+				values: [parsed.tableSchema, parsed.indexName, parsed.tableName],
+				verdict: mustRunWhen(
+					(rows) => rows.length === 1 && rows[0]?.[0] === "f" && rows[0][1] === "f"
+				)
 			}
 		case "createPolicy":
 			return {
@@ -4277,9 +4286,11 @@ const preFinalCatalogProbeOf = (
 			return {
 				kind: "check",
 				what: `${fileAt}: inspecting column ${parsed.tableSchema}.${parsed.tableName}.${parsed.columnName}`,
-				text: tableColumnExistsQuery,
+				text: preFinalAddColumnProbeQuery,
 				values: [parsed.tableSchema, parsed.tableName, parsed.columnName],
-				verdict: mustRunWhen((rows) => rows.length === 0)
+				verdict: mustRunWhen(
+					(rows) => rows.length === 1 && rows[0]?.[0] === "f" && rows[0][1] === "f"
+				)
 			}
 		case "dropColumn":
 			return {
@@ -5076,17 +5087,16 @@ const runPreFinalTxSegmentPerFile = (
  * failure maps directly through `faultOf`). Only `55P03` retries with fresh probes.
  *
  * Kill / disconnect contract once Flight 2 is written: because Flight 2 pipelines `SET LOCAL lock_timeout`, every
- * file of the segment, and `COMMIT` in one write burst, the client's death (`SIGKILL`) or connection drop after the
- * write flight is sent does not decide the outcome. PostgreSQL runs the queued statements and commits the segment
- * whole only if every queued statement succeeds within the attempt's `lock_timeout` (at most 1 s) and before
- * PostgreSQL observes the lost client; if any queued statement waits past `lock_timeout`, errors, or is aborted by a
- * lost connection before `COMMIT`, the segment rolls back whole. On connection loss during Flight 2, `grizzle migrate`
- * exits 70 (`GZ0922`) naming `bounding migration lock wait` when the loss occurs before the `SET LOCAL` reply, the
- * first file whose reply was lost when a file reply was lost, or `committing pre-online statements` when every file
- * reply arrived and only the `COMMIT` reply was lost—even if PostgreSQL committed the segment. In both outcomes, the
- * next `grizzle migrate` run reads the catalog during Flight 1's read-only probes (deferring to per-file checks and
- * skipping any already-applied files without taking table locks) and converges to the exact final catalog, rows, and
- * history.
+ * file of the segment, and `COMMIT` in one write burst, once sent the segment either commits whole or rolls back
+ * whole. It commits only if every lock it requests is granted within the attempt's `lock_timeout` (at most 1 s;
+ * `lock_timeout` bounds each lock wait, not how long a statement runs), every statement succeeds, and PostgreSQL
+ * reaches `COMMIT` before it notices the lost client; otherwise it rolls back whole. On connection loss during
+ * Flight 2, `grizzle migrate` exits 70 (`GZ0922`) naming `bounding migration lock wait` when the loss occurs before
+ * the `SET LOCAL` reply, the first file whose reply was lost when a file reply was lost, or `committing pre-online
+ * statements` when every file reply arrived and only the `COMMIT` reply was lost—even if PostgreSQL committed the
+ * segment. In both outcomes, the next `grizzle migrate` run reads the catalog during Flight 1's read-only probes
+ * (deferring to per-file checks and skipping any already-applied files without taking table locks) and converges to
+ * the exact final catalog, rows, and history.
  */
 const runPreFinalTxSegment = (
 	metered: MeteredConnection,

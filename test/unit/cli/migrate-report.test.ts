@@ -12,7 +12,7 @@ import { element, finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Effect, String as Str } from "effect"
-import { formatMigrateReport } from "#cli/apply.ts"
+import { formatMigrateReport, parsePreFinalDdl, planPreFinalTxSegment } from "#cli/apply.ts"
 import { parseCommand, usage } from "#cli/command.ts"
 
 const cliCases = [
@@ -138,22 +138,25 @@ const judgeCliCase = (c: CliCase): void => {
 					Str.includes("per file on resume")(usage) &&
 					Str.includes("always-run or unrecognised file precedes a probed file")(usage) &&
 					Str.includes("implicit relation/type")(usage) &&
-					Str.includes("client's death or connection drop does not decide the outcome")(usage) &&
-					Str.includes("only if every queued statement succeeds within the attempt's lock_timeout")(
-						usage
-					) &&
-					Str.includes("otherwise it rolls back whole")(usage) &&
+					Str.includes("the segment either commits whole or rolls back whole")(usage) &&
+					Str.includes("granted within the attempt's lock_timeout")(usage) &&
+					Str.includes("lock_timeout bounds each lock")(usage) &&
+					Str.includes("not how long a statement runs")(usage) &&
+					Str.includes("every statement succeeds, and PostgreSQL reaches COMMIT")(usage) &&
+					Str.includes("before it notices the lost client; otherwise it rolls back whole")(usage) &&
 					Str.includes("bounding migration lock wait")(usage) &&
 					Str.includes("first file whose reply was lost")(usage) &&
 					Str.includes("committing pre-online statements")(usage) &&
-					Str.includes("next run reads the catalog via read-only probes and converges")(usage) &&
+					Str.includes("next run reads the catalog via read-only probes")(usage) &&
 					Str.includes("estimate added post-startup network latency")(usage) &&
 					Str.includes("mainRoundTrips + workerRoundTrips")(usage) &&
 					Str.includes("handshakes")(usage) &&
+					!Str.includes("does not decide the outcome")(usage) &&
+					!Str.includes("succeeds within the attempt's lock_timeout")(usage) &&
 					!Str.includes("drains and commits the segment")(usage) &&
 					!Str.includes("one wire round trip")(usage) &&
 					!Str.includes("bound production")(usage),
-				"usage documents --report, two-RTT/all per-file cases, accurate Flight 2 kill/disconnect contract (including lock_timeout rollback and bounding migration lock wait diagnostic), main+worker latency estimate, and excluded costs without false claims"
+				"usage pins the corrected Flight 2 disconnect/lock_timeout contract text, --report, two-RTT/all per-file cases, main+worker latency estimate, and excluded costs"
 			)
 			return
 	}
@@ -215,17 +218,17 @@ export const migrateCommandParsesLockWaitAndReportFlag = property.exhaust(
 			{
 				file: "packages/cli/src/command.ts",
 				original:
-					"      segment whole only if every queued statement succeeds within the attempt's lock_timeout (at most\n      1 s), otherwise it rolls back whole; on connection loss grizzle migrate exits 70 (GZ0922) naming",
+					"      sent, the segment either commits whole or rolls back whole: it commits only if every lock it\n      requests is granted within the attempt's lock_timeout (at most 1 s; lock_timeout bounds each lock\n      wait, not how long a statement runs), every statement succeeds, and PostgreSQL reaches COMMIT\n      before it notices the lost client; otherwise it rolls back whole. On connection loss grizzle",
 				replacement:
-					"      segment whole after a kill; on connection loss grizzle migrate exits 70 (GZ0922) naming",
-				why: "Overclaiming unconditional commit after kill hides the attempt lock_timeout rollback contract."
+					"      sent, the segment always commits whole after a kill. On connection loss grizzle",
+				why: "Overclaiming unconditional commit after kill drops the pinned lock_timeout and lost-client contract text."
 			},
 			{
 				file: "packages/cli/src/command.ts",
 				original:
-					"      bounding migration lock wait (before the SET LOCAL reply), the first file whose reply was lost,",
-				replacement: "      the first file whose reply was lost,",
-				why: "Omitting bounding migration lock wait drops the pre-SET-LOCAL connection-loss diagnostic."
+					"      migrate exits 70 (GZ0922) naming bounding migration lock wait (before the SET LOCAL reply), the",
+				replacement: "      migrate exits 70 (GZ0922) naming the",
+				why: "Omitting bounding migration lock wait drops the pinned pre-SET-LOCAL connection-loss diagnostic text."
 			}
 		]
 	}
@@ -323,6 +326,167 @@ export const formatMigrateReportReportsConnectionsAndBoundsHonestly = property.e
 				original: "if (report.workerRoundTrips === 0 && report.connections === 1) {",
 				replacement: "if (true) {",
 				why: "Ignoring worker connections omits the worker-overlap added-latency qualifier."
+			}
+		]
+	}
+)
+
+const pgSqlWhitespaceNames = ["space", "tab", "lf", "cr", "ff", "vt"] as const
+type PgSqlWhitespaceName = (typeof pgSqlWhitespaceNames)[number]
+
+const pgSqlWhitespaceCharOf = (name: PgSqlWhitespaceName): string => {
+	switch (name) {
+		case "space":
+			return " "
+		case "tab":
+			return "\t"
+		case "lf":
+			return "\n"
+		case "cr":
+			return "\r"
+		case "ff":
+			return "\f"
+		case "vt":
+			return "\v"
+	}
+}
+
+const pgWhitespaceClauses = ["sequenceName", "partitionOf"] as const
+type PgWhitespaceClause = (typeof pgWhitespaceClauses)[number]
+type PgWhitespaceSituation = `${PgSqlWhitespaceName}:${PgWhitespaceClause}`
+
+const pgWhitespaceSituations: ReadonlyArray<Reached<PgWhitespaceSituation>> = [
+	"space:sequenceName",
+	"space:partitionOf",
+	"tab:sequenceName",
+	"tab:partitionOf",
+	"lf:sequenceName",
+	"lf:partitionOf",
+	"cr:sequenceName",
+	"cr:partitionOf",
+	"ff:sequenceName",
+	"ff:partitionOf",
+	"vt:sequenceName",
+	"vt:partitionOf"
+]
+
+/**
+ * `planPreFinalTxSegment` treats PostgreSQL's exact lexer `space` set (`[ \t\n\r\f\v]`) as SQL whitespace inside
+ * `SEQUENCE NAME` and `PARTITION OF` implicit-object wildcards, and rejects non-ASCII spaces such as NBSP (`\u00a0`).
+ */
+export const planPreFinalTxSegmentTreatsAllPgWhitespaceAsSpace = property.exhaust(
+	finite((source) => ({
+		wsName: source.draw(element(pgSqlWhitespaceNames)),
+		clause: source.draw(element(pgWhitespaceClauses))
+	})),
+	{
+		needs: {},
+		situations: pgWhitespaceSituations,
+		check:
+			(_, c: Case<PgWhitespaceSituation>) =>
+			({ wsName, clause }) =>
+				Effect.sync(() => {
+					c.note(`${wsName}:${clause}`)
+					const ws = pgSqlWhitespaceCharOf(wsName)
+					const sep = wsName === "space" ? "\t" : " "
+					if (clause === "sequenceName") {
+						const f1 = `CREATE${sep}TABLE${sep}"TimebackStored"."ws_seq_t"${sep}(id${sep}int8${sep}GENERATED${sep}ALWAYS${sep}AS${sep}IDENTITY${sep}(SEQUENCE${ws}NAME${sep}"OtherSchema"."ws_custom_seq"));\n`
+						const f2 = `CREATE${sep}TABLE${sep}"OtherSchema"."ws_custom_seq"${sep}(id${sep}int8${sep}PRIMARY${sep}KEY);\n`
+						assert.equal(
+							parsePreFinalDdl(f1).kind,
+							"createTable",
+							`${wsName}: f1 parses as createTable`
+						)
+						assert.equal(
+							parsePreFinalDdl(f2).kind,
+							"createTable",
+							`${wsName}: f2 parses as createTable`
+						)
+						assert.equal(
+							planPreFinalTxSegment("migrations/Ws/2_ws", [
+								{ file: "0001.sql", text: f1 },
+								{ file: "0002.sql", text: f2 }
+							]).kind,
+							"perFile",
+							`SEQUENCE${wsName}NAME must raise implicit wildcard and plan perFile`
+						)
+					} else {
+						const f1 = `CREATE${sep}TABLE${sep}"TimebackStored"."ws_part_p"${sep}PARTITION${ws}OF${sep}"TimebackStored"."ws_part_t"${sep}FOR${sep}VALUES${sep}IN${sep}(1);\n`
+						const f2 = `CREATE${sep}INDEX${sep}"ws_part_p_a_idx"${sep}ON${sep}"TimebackStored"."ws_u"${sep}(x);\n`
+						assert.equal(
+							parsePreFinalDdl(f1).kind,
+							"createTable",
+							`${wsName}: f1 parses as createTable`
+						)
+						assert.equal(
+							parsePreFinalDdl(f2).kind,
+							"createIndex",
+							`${wsName}: f2 parses as createIndex`
+						)
+						assert.equal(
+							planPreFinalTxSegment("migrations/Ws/2_ws", [
+								{ file: "0001.sql", text: f1 },
+								{ file: "0002.sql", text: f2 }
+							]).kind,
+							"perFile",
+							`PARTITION${wsName}OF must raise implicit wildcard and plan perFile`
+						)
+					}
+					assert.equal(
+						parsePreFinalDdl('CREATE\u00a0TABLE "TimebackStored"."nbsp_t" (id int8 PRIMARY KEY);\n')
+							.kind,
+						"other",
+						"non-ASCII NBSP is not PostgreSQL SQL whitespace"
+					)
+				}),
+		oracle: {
+			kind: "specification",
+			name: "PostgreSQL scan.l space [ \\t\\n\\r\\f\\v] in packages/cli/src/apply.ts isSqlSpace / scanTableImplicitDecls"
+		},
+		box: "(wsName: space | tab | lf | cr | ff | vt) x (clause: sequenceName | partitionOf)",
+		kept: [],
+		kills: [
+			{
+				file: "packages/cli/src/apply.ts",
+				original:
+					'\tc === " " || c === "\\t" || c === "\\n" || c === "\\r" || c === "\\f" || c === "\\v"',
+				replacement: '\tc === "\\t" || c === "\\n" || c === "\\r" || c === "\\f" || c === "\\v"',
+				why: "Dropping space (0x20) from isSqlSpace resets prevWord between SEQUENCE and NAME / PARTITION and OF."
+			},
+			{
+				file: "packages/cli/src/apply.ts",
+				original:
+					'\tc === " " || c === "\\t" || c === "\\n" || c === "\\r" || c === "\\f" || c === "\\v"',
+				replacement: '\tc === " " || c === "\\n" || c === "\\r" || c === "\\f" || c === "\\v"',
+				why: "Dropping tab (0x09) from isSqlSpace resets prevWord between SEQUENCE and NAME / PARTITION and OF."
+			},
+			{
+				file: "packages/cli/src/apply.ts",
+				original:
+					'\tc === " " || c === "\\t" || c === "\\n" || c === "\\r" || c === "\\f" || c === "\\v"',
+				replacement: '\tc === " " || c === "\\t" || c === "\\r" || c === "\\f" || c === "\\v"',
+				why: "Dropping LF (0x0a) from isSqlSpace resets prevWord between SEQUENCE and NAME / PARTITION and OF."
+			},
+			{
+				file: "packages/cli/src/apply.ts",
+				original:
+					'\tc === " " || c === "\\t" || c === "\\n" || c === "\\r" || c === "\\f" || c === "\\v"',
+				replacement: '\tc === " " || c === "\\t" || c === "\\n" || c === "\\f" || c === "\\v"',
+				why: "Dropping CR (0x0d) from isSqlSpace resets prevWord between SEQUENCE and NAME / PARTITION and OF."
+			},
+			{
+				file: "packages/cli/src/apply.ts",
+				original:
+					'\tc === " " || c === "\\t" || c === "\\n" || c === "\\r" || c === "\\f" || c === "\\v"',
+				replacement: '\tc === " " || c === "\\t" || c === "\\n" || c === "\\r" || c === "\\v"',
+				why: "Dropping FF (0x0c) from isSqlSpace resets prevWord between SEQUENCE and NAME / PARTITION and OF."
+			},
+			{
+				file: "packages/cli/src/apply.ts",
+				original:
+					'\tc === " " || c === "\\t" || c === "\\n" || c === "\\r" || c === "\\f" || c === "\\v"',
+				replacement: '\tc === " " || c === "\\t" || c === "\\n" || c === "\\r" || c === "\\f"',
+				why: "Dropping VT (0x0b) from isSqlSpace resets prevWord between SEQUENCE and NAME / PARTITION and OF."
 			}
 		]
 	}

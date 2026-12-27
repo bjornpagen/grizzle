@@ -136,12 +136,14 @@ export const usage = `Usage:
       trips on first application (per file on resume, intra-segment dependency, implicit relation/type
       collision, function overload, or whenever an always-run or unrecognised file precedes a probed file);
       once a qualifying segment's write flight (SET LOCAL lock_timeout, its statements, and COMMIT) is
-      sent, the client's death or connection drop does not decide the outcome: PostgreSQL commits the
-      segment whole only if every queued statement succeeds within the attempt's lock_timeout (at most
-      1 s), otherwise it rolls back whole; on connection loss grizzle migrate exits 70 (GZ0922) naming
-      bounding migration lock wait (before the SET LOCAL reply), the first file whose reply was lost,
-      or committing pre-online statements (if only the COMMIT reply was lost), and in both outcomes the
-      next run reads the catalog via read-only probes and converges; an applied folder is a no-op.
+      sent, the segment either commits whole or rolls back whole: it commits only if every lock it
+      requests is granted within the attempt's lock_timeout (at most 1 s; lock_timeout bounds each lock
+      wait, not how long a statement runs), every statement succeeds, and PostgreSQL reaches COMMIT
+      before it notices the lost client; otherwise it rolls back whole. On connection loss grizzle
+      migrate exits 70 (GZ0922) naming bounding migration lock wait (before the SET LOCAL reply), the
+      first file whose reply was lost, or committing pre-online statements (if only the COMMIT reply
+      was lost), and in both outcomes the next run reads the catalog via read-only probes and
+      converges; an applied folder is a no-op.
       With --report, also prints the measured post-startup PostgreSQL wire query/sync round-trip counts
       (main connection and parallel crossing workers separately, connection count) and local elapsed time
       so a rehearsal can estimate added post-startup network latency (mainRoundTrips * prodRttMs for one

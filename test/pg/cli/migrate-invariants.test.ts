@@ -11,10 +11,11 @@
  *      before the `SET LOCAL` reply after PG committed Flight 2 (names `bounding migration lock wait`, resume skips
  *      DDL), (b1) TCP cut dropping ONLY the `COMMIT` reply after PG committed Flight 2 (names `committing pre-online
  *      statements`, resume skips DDL), (b2) TCP cut dropping replies from `0002.sql` onward after PG committed Flight 2
- *      (names `0002.sql`, resume skips DDL), and (c) `SIGKILL` while Flight 2 is queued and blocked behind `ACCESS
- *      SHARE` (holder keeps lock until `pg_stat_activity`/`pg_locks` observes PG ended the waiting backend after
- *      `lock_timeout`, proving deterministic whole-segment rollback with zero wall-clock dependence, then resuming),
- *      each resuming to real `main`'s exact final catalog, table rows, and `migration_history`;
+ *      (names `0002.sql`, resume skips DDL), and (c) blocked pipelined Flight 2 rollback under `SET LOCAL lock_timeout`
+ *      (holder keeps `ACCESS SHARE` on `tf_gate`; proxy captures the backend PID from `BackendKeyData` and fires
+ *      `onCommitForwarded` on the Flight 2 `COMMIT` frame; PostgreSQL aborts the blocked segment on `lock_timeout` and
+ *      rolls back whole with zero dependence on `--lock-wait`, and the resume converges), each resuming to real
+ *      `main`'s exact final catalog, table rows, and `migration_history`;
  *    - `alterOnlineFolderFiles` (3 `perFile` pre-final tx segments + 2 `-- grizzle: no-transaction` concurrent index
  *      builds with real mid-build `SIGKILL` leaving genuine `indisvalid = false` indexes).
  * 3. `resumeNoLockOnAppliedSegment`: resumes a qualifying multi-table pre-final segment while another session holds
@@ -38,8 +39,10 @@
  *    `ADD COLUMN` / `similarity(int4)` skipped without an aborted write flight.
  * 9. `implicitObjectCollisionMatchesMain`: online folders colliding on implicit PG objects (`t_pkey` index from
  *    `CREATE TABLE ... PRIMARY KEY`, `t_id_seq` identity sequence, `_t` array type, `UNIQUE USING INDEX` rename,
- *    `CREATE TABLE ... PARTITION OF` cloned index, and `GENERATED ... AS IDENTITY (SEQUENCE NAME ...)`) -> diagnostic
- *    equals real `main`'s `Diverged` (`GZ0917`) verbatim with identical catalog and rows.
+ *    `CREATE TABLE ... PARTITION OF` cloned index, `GENERATED ... AS IDENTITY (SEQUENCE NAME ...)`, form-feed
+ *    `SEQUENCE\fNAME` / `PARTITION\fOF` whitespace, `CREATE INDEX` and `ADD COLUMN ... UNIQUE` on partitioned tables,
+ *    and `ADD COLUMN` propagation on inherited tables) -> exit status, diagnostic, catalog, and rows equal real
+ *    `main` verbatim.
  * 10. `preFinalWriteFlightFailureSingleAttempt`: qualifying pre-final segment where file 2 (`CREATE UNIQUE INDEX`)
  *     fails `23505` -> ONE attempt, `main`'s exact `GZ0922` diagnostic, 1 rollback, zero leaked objects, and each file
  *     transmitted AT MOST ONCE as counted directly on the wire proxy.
@@ -1328,7 +1331,7 @@ export default {
 										{
 											kind: "dropReplyAfterFlight2Commit",
 											flightFirstSql: 'ALTER TABLE "TimebackStored"."tf_gate"',
-											cutAt: { kind: "beforeSetLocal", afterProbeSql: "pg_catalog.pg_attribute" }
+											cutAt: { kind: "beforeSetLocal" }
 										}
 									)
 									const severed = yield* runBinOverProxy(
@@ -1505,7 +1508,7 @@ export default {
 							)
 							yield* verifyTwoFlightResume("dropmidreply", dropMidReplyDir, true)
 
-							const sigkillDir = yield* prepareTwoFlightDb("sigkill")
+							const blockedRollbackDir = yield* prepareTwoFlightDb("blockedrollback")
 							yield* Effect.scoped(
 								Effect.gen(function* () {
 									const holderRef: { client: Pg.Client | null } = { client: null }
@@ -1542,15 +1545,15 @@ export default {
 											})
 									)
 
-									let commitForwarded = false
-									const killProxy = yield* pgWireProxy(
+									let observedCommitPid: number | null = null
+									const blockedProxy = yield* pgWireProxy(
 										alt.member,
 										{ kind: "fast" },
 										{
 											kind: "observeFlight2Commit",
 											flightFirstSql: 'ALTER TABLE "TimebackStored"."tf_gate"',
-											onCommitForwarded: () => {
-												commitForwarded = true
+											onCommitForwarded: (backendPid) => {
+												observedCommitPid ??= backendPid
 											}
 										}
 									)
@@ -1563,14 +1566,14 @@ export default {
 												"migrate",
 												"grizzle.config.ts",
 												"--lock-wait",
-												"30"
+												"1"
 											],
 											{
-												cwd: sigkillDir,
+												cwd: blockedRollbackDir,
 												extendEnv: false,
 												env: {
 													PGHOST: "127.0.0.1",
-													PGPORT: String(killProxy.port),
+													PGPORT: String(blockedProxy.port),
 													PGUSER: bootstrapSuperuser(),
 													PGDATABASE: alt.name
 												},
@@ -1597,37 +1600,43 @@ export default {
 
 									const admin = yield* client(alt.member, alt.name)
 									const observed = yield* awaitFact(
-										Effect.gen(function* () {
+										Effect.sync(() => {
+											if (observedCommitPid !== null) {
+												return Option.some(String(observedCommitPid))
+											}
 											if (childExited) {
 												return Option.some("EXITED")
 											}
-											if (!commitForwarded) {
-												return Option.none()
-											}
-											const blocked = yield* query(
-												admin,
-												`SELECT pid::text FROM pg_catalog.pg_stat_activity
-WHERE datname = current_database()
-  AND pid <> pg_catalog.pg_backend_pid()
-  AND state = 'active'
-  AND wait_event_type = 'Lock'
-  AND query LIKE '%tf_gate%'`
-											)
-											const pid = blocked[0]
-											return pid === undefined ? Option.none() : Option.some(pid)
+											return Option.none()
 										})
 									)
 									assert.notEqual(
 										observed,
 										"EXITED",
-										"migrate must reach blocked 0001.sql with Flight 2 COMMIT already queued"
+										"blocked pipelined segment must forward Flight 2 COMMIT while holder holds ACCESS SHARE"
 									)
 									assert.ok(
-										killProxy.stats().pipelinedFlight2,
-										"SIGKILL test must observe pipelined Flight 2 before killing client"
+										Number(observed) > 0,
+										`proxy BackendKeyData must capture a positive PostgreSQL backend pid, got ${observed}`
 									)
-									yield* Effect.ignore(child.kill({ killSignal: "SIGKILL" }))
-									yield* childDone.pipe(Fiber.join, Effect.ignore)
+									assert.ok(
+										blockedProxy.stats().pipelinedFlight2,
+										"blocked pipelined rollback test must observe pipelined Flight 2"
+									)
+									const [blockedOut, blockedErr, blockedExit] = yield* Fiber.join(childDone)
+									const blockedLines = Arr.filter(
+										Str.split(`${blockedOut}${blockedErr}`, "\n"),
+										Str.isNonEmpty
+									)
+									assert.equal(
+										Number(blockedExit),
+										1,
+										`blocked pipelined segment under SET LOCAL lock_timeout must exit 1 Busy, got ${String(blockedExit)}: ${Arr.join(blockedLines, "; ")}`
+									)
+									assert.ok(
+										Arr.some(blockedLines, Str.includes("GZ0916")),
+										`blocked pipelined segment must report GZ0916 Busy, got: ${Arr.join(blockedLines, "; ")}`
+									)
 									yield* awaitFact(
 										Effect.gen(function* () {
 											const state = yield* query(
@@ -1652,7 +1661,7 @@ WHERE datname = current_database()
 									`SELECT count(*) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'TimebackStored' AND c.relname IN ('tf_first', 'tf_second')`
 								),
 								["0"],
-								"after SIGKILL while Flight 2 is blocked past lock_timeout, PG rolls back whole (no tf_first/tf_second)"
+								"blocked pipelined Flight 2 carrying SET LOCAL lock_timeout rolls back whole (no tf_first/tf_second)"
 							)
 							assert.deepEqual(
 								yield* rows(
@@ -1661,14 +1670,14 @@ WHERE datname = current_database()
 									`SELECT count(*) FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid = a.attrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'TimebackStored' AND c.relname = 'tf_gate' AND a.attname = 'extra' AND NOT a.attisdropped`
 								),
 								["0"],
-								"after SIGKILL while Flight 2 is blocked past lock_timeout, PG rolls back whole (no tf_gate.extra)"
+								"blocked pipelined Flight 2 carrying SET LOCAL lock_timeout rolls back whole (no tf_gate.extra)"
 							)
 							assert.deepEqual(
 								yield* rows(alt.member, alt.name, `SELECT count(*) FROM ${internals}.generation`),
 								["1"],
-								"generation still 1 after pre-final segment rolled back post-SIGKILL"
+								"generation still 1 after blocked pipelined segment rolled back under lock_timeout"
 							)
-							yield* verifyTwoFlightResume("sigkillRollback", sigkillDir, false)
+							yield* verifyTwoFlightResume("blockedLockTimeoutRollback", blockedRollbackDir, false)
 
 							yield* resetDatabase(alt.member, alt.name, root)
 							const alterInit = yield* runMigrate(checkoutRoot, dir, clone.member, clone.name, 10)
@@ -2367,8 +2376,152 @@ WHERE datname = current_database()
 										],
 										["0004.sql", `${newTransactionHeader}SELECT 1;\n`]
 									]
+								},
+								{
+									label: "createIndexOnPartitionedTable",
+									folderName: "2_imp_part_idx",
+									seedSqls: [
+										`CREATE TABLE "TimebackStored"."imp_ci_pt" (a int8 NOT NULL) PARTITION BY LIST (a)`,
+										`CREATE TABLE "TimebackStored"."imp_ci_pt_1" PARTITION OF "TimebackStored"."imp_ci_pt" FOR VALUES IN (1)`,
+										`CREATE TABLE "TimebackStored"."imp_u" (id int8 PRIMARY KEY, x int8 NOT NULL)`
+									],
+									files: [
+										[
+											"0001.sql",
+											`CREATE INDEX "imp_ci_pt_a_ix" ON "TimebackStored"."imp_ci_pt" (a);\n`
+										],
+										[
+											"0002.sql",
+											`CREATE INDEX "imp_ci_pt_1_a_idx" ON "TimebackStored"."imp_u" (x);\n`
+										],
+										[
+											"0003.sql",
+											`${noTransactionHeader}CREATE INDEX CONCURRENTLY "imp_u_x_idx" ON "TimebackStored"."imp_u" (x);\n`
+										],
+										["0004.sql", `${newTransactionHeader}SELECT 1;\n`]
+									]
+								},
+								{
+									label: "addColumnUniqueOnPartitionedTable",
+									folderName: "2_imp_part_addcol_uq",
+									seedSqls: [
+										`CREATE TABLE "TimebackStored"."imp_ac_pt" (a int8 NOT NULL) PARTITION BY LIST (a)`,
+										`CREATE TABLE "${root}"."imp_ac_pt_1" PARTITION OF "TimebackStored"."imp_ac_pt" FOR VALUES IN (1)`,
+										`CREATE TABLE "${root}"."imp_ac_u" (id int8 PRIMARY KEY, x int8 NOT NULL)`
+									],
+									files: [
+										[
+											"0001.sql",
+											`ALTER TABLE "TimebackStored"."imp_ac_pt" ADD COLUMN "c" int8 NOT NULL DEFAULT 1, ADD UNIQUE (a, c);\n`
+										],
+										[
+											"0002.sql",
+											`CREATE INDEX "imp_ac_pt_1_a_c_key" ON "${root}"."imp_ac_u" (x);\n`
+										],
+										[
+											"0003.sql",
+											`${noTransactionHeader}CREATE INDEX CONCURRENTLY "imp_ac_u_x_idx" ON "${root}"."imp_ac_u" (x);\n`
+										],
+										["0004.sql", `${newTransactionHeader}SELECT 1;\n`]
+									]
+								},
+								{
+									label: "createTablePartitionOfIndexFormFeed",
+									folderName: "2_imp_part_ff",
+									seedSqls: [
+										`CREATE TABLE "TimebackStored"."imp_part_ff_t" (id int8 NOT NULL, a int8 NOT NULL) PARTITION BY LIST (id)`,
+										`CREATE INDEX "imp_part_ff_t_a_idx" ON "TimebackStored"."imp_part_ff_t" (a)`,
+										`CREATE TABLE "TimebackStored"."imp_u" (id int8 PRIMARY KEY, x int8 NOT NULL)`
+									],
+									files: [
+										[
+											"0001.sql",
+											`CREATE TABLE "TimebackStored"."imp_part_ff_p" PARTITION\fOF "TimebackStored"."imp_part_ff_t" FOR VALUES IN (1);\n`
+										],
+										[
+											"0002.sql",
+											`CREATE INDEX "imp_part_ff_p_a_idx" ON "TimebackStored"."imp_u" (x);\n`
+										],
+										[
+											"0003.sql",
+											`${noTransactionHeader}CREATE INDEX CONCURRENTLY "imp_u_x_idx" ON "TimebackStored"."imp_u" (x);\n`
+										],
+										["0004.sql", `${newTransactionHeader}SELECT 1;\n`]
+									]
+								},
+								{
+									label: "createTableIdentitySequenceNameFormFeed",
+									folderName: "2_imp_seq_name_ff",
+									seedSqls: [
+										`CREATE TABLE "TimebackStored"."imp_u" (id int8 PRIMARY KEY, x int8 NOT NULL)`
+									],
+									files: [
+										[
+											"0001.sql",
+											`CREATE TABLE "TimebackStored"."imp_seqn_ff_t" (id int8 GENERATED ALWAYS AS IDENTITY (SEQUENCE\fNAME "TimebackStored"."custom_seq_ff_rel"));\n`
+										],
+										[
+											"0002.sql",
+											`CREATE TABLE "TimebackStored"."custom_seq_ff_rel" (id int8 PRIMARY KEY);\n`
+										],
+										[
+											"0003.sql",
+											`${noTransactionHeader}CREATE INDEX CONCURRENTLY "imp_u_x_idx" ON "TimebackStored"."imp_u" (x);\n`
+										],
+										["0004.sql", `${newTransactionHeader}SELECT 1;\n`]
+									]
 								}
 							]
+
+							const runImpCase = (
+								target: { readonly member: PgMember; readonly name: string },
+								treeRoot: string,
+								which: "base" | "rework",
+								imp: {
+									readonly label: string
+									readonly folderName: string
+									readonly seedSqls: ReadonlyArray<string>
+									readonly files: ReadonlyArray<readonly [string, string]>
+								}
+							) =>
+								Effect.gen(function* () {
+									yield* resetDatabase(target.member, target.name, root)
+									const subDir = yield* fs.makeTempDirectoryScoped({
+										prefix: `grizzle-imp-${imp.label}-${which}-`
+									})
+									const proj = yield* qtiProjectForRoot(checkoutRoot, subDir, root)
+									const init = yield* runBinDirect(
+										treeRoot,
+										subDir,
+										["migrate", "grizzle.config.ts", "--lock-wait", "5"],
+										target.member,
+										target.name
+									)
+									assert.equal(
+										init.status,
+										0,
+										`${imp.label} ${which} init failed: ${Arr.join(init.lines, "; ")}`
+									)
+									yield* execSqls(target.member, target.name, imp.seedSqls)
+									yield* writeFolder(
+										proj.folders,
+										imp.folderName,
+										1,
+										proj.aSnap,
+										[proj.aSnap.own],
+										{ kind: "alone", why: "same" },
+										imp.files
+									)
+									const ran = yield* runBinDirect(
+										treeRoot,
+										subDir,
+										["migrate", "grizzle.config.ts", "--lock-wait", "5"],
+										target.member,
+										target.name
+									)
+									const snap = yield* catalogSnapshot(target.member, target.name, internals)
+									return { ran, snap }
+								})
 
 							assert.equal(
 								planPreFinalTxSegment(`migrations/${root}/2_imp_seq_cross`, [
@@ -2385,54 +2538,10 @@ WHERE datname = current_database()
 								"cross-schema SEQUENCE NAME must conservatively plan perFile across schemas"
 							)
 							for (const imp of cases) {
-								const runImpSide = (
-									target: { readonly member: PgMember; readonly name: string },
-									treeRoot: string,
-									which: "base" | "rework"
-								) =>
-									Effect.gen(function* () {
-										yield* resetDatabase(target.member, target.name, root)
-										const subDir = yield* fs.makeTempDirectoryScoped({
-											prefix: `grizzle-imp-${imp.label}-${which}-`
-										})
-										const proj = yield* qtiProjectForRoot(checkoutRoot, subDir, root)
-										const init = yield* runBinDirect(
-											treeRoot,
-											subDir,
-											["migrate", "grizzle.config.ts", "--lock-wait", "5"],
-											target.member,
-											target.name
-										)
-										assert.equal(
-											init.status,
-											0,
-											`${imp.label} ${which} init failed: ${Arr.join(init.lines, "; ")}`
-										)
-										yield* execSqls(target.member, target.name, imp.seedSqls)
-										yield* writeFolder(
-											proj.folders,
-											imp.folderName,
-											1,
-											proj.aSnap,
-											[proj.aSnap.own],
-											{ kind: "alone", why: "same" },
-											imp.files
-										)
-										const ran = yield* runBinDirect(
-											treeRoot,
-											subDir,
-											["migrate", "grizzle.config.ts", "--lock-wait", "5"],
-											target.member,
-											target.name
-										)
-										const snap = yield* catalogSnapshot(target.member, target.name, internals)
-										return { ran, snap }
-									})
-
 								yield* resetDatabase(clone.member, clone.name, root)
-								const baseSide = yield* runImpSide(alt, baseTree, "base")
+								const baseSide = yield* runImpCase(alt, baseTree, "base", imp)
 								yield* resetDatabase(alt.member, alt.name, root)
-								const reworkSide = yield* runImpSide(clone, checkoutRoot, "rework")
+								const reworkSide = yield* runImpCase(clone, checkoutRoot, "rework", imp)
 								assert.equal(
 									baseSide.ran.status,
 									1,
@@ -2458,6 +2567,59 @@ WHERE datname = current_database()
 									`${imp.label}: catalog after refusal must equal main`
 								)
 							}
+							const inheritedImp: {
+								readonly label: string
+								readonly folderName: string
+								readonly seedSqls: ReadonlyArray<string>
+								readonly files: ReadonlyArray<readonly [string, string]>
+							} = {
+								label: "addColumnOnInheritedTable",
+								folderName: "2_imp_inh_addcol",
+								seedSqls: [
+									`CREATE TABLE "TimebackStored"."imp_inh_p" (id int8 PRIMARY KEY)`,
+									`CREATE TABLE "TimebackStored"."imp_inh_c" () INHERITS ("TimebackStored"."imp_inh_p")`,
+									`CREATE TABLE "TimebackStored"."imp_u" (id int8 PRIMARY KEY, x int8 NOT NULL)`
+								],
+								files: [
+									[
+										"0001.sql",
+										`ALTER TABLE "TimebackStored"."imp_inh_p" ADD COLUMN "c" int8 NOT NULL DEFAULT 1;\n`
+									],
+									[
+										"0002.sql",
+										`ALTER TABLE "TimebackStored"."imp_inh_c" ADD COLUMN "c" int8 NOT NULL DEFAULT 1;\n`
+									],
+									[
+										"0003.sql",
+										`${noTransactionHeader}CREATE INDEX CONCURRENTLY "imp_u_x_idx" ON "TimebackStored"."imp_u" (x);\n`
+									],
+									["0004.sql", `${newTransactionHeader}SELECT 1;\n`]
+								]
+							}
+							yield* resetDatabase(clone.member, clone.name, root)
+							const inhBase = yield* runImpCase(alt, baseTree, "base", inheritedImp)
+							yield* resetDatabase(alt.member, alt.name, root)
+							const inhRework = yield* runImpCase(clone, checkoutRoot, "rework", inheritedImp)
+							assert.equal(
+								inhBase.ran.status,
+								0,
+								`${inheritedImp.label}: real main must succeed with exit 0, got ${String(inhBase.ran.status)}: ${Arr.join(inhBase.ran.lines, "; ")}`
+							)
+							assert.equal(
+								inhRework.ran.status,
+								inhBase.ran.status,
+								`${inheritedImp.label}: rework exit must equal main (${String(inhBase.ran.status)}), got ${String(inhRework.ran.status)}: rework=${Arr.join(inhRework.ran.lines, "; ")} vs main=${Arr.join(inhBase.ran.lines, "; ")}`
+							)
+							assert.deepEqual(
+								inhRework.ran.lines,
+								inhBase.ran.lines,
+								`${inheritedImp.label}: rework output must equal main verbatim`
+							)
+							assert.deepEqual(
+								inhRework.snap,
+								inhBase.snap,
+								`${inheritedImp.label}: catalog after apply must equal main`
+							)
 							return
 						}
 
@@ -2769,7 +2931,7 @@ WHERE datname = current_database()
 				original: "\t\treturn yield* runAttempt(0)",
 				replacement:
 					"\t\treturn yield* runPreFinalTxSegmentPerFile(metered.connection, root, at, files, until)",
-				why: "Deleting the twoFlight path skips pipelined Flight 2 execution and fails killAfterEveryOnlineStep's twoFlight TCP cut and SIGKILL assertions."
+				why: "Deleting the twoFlight path skips pipelined Flight 2 execution and fails killAfterEveryOnlineStep's twoFlight TCP cut and blocked-rollback assertions."
 			},
 			{
 				file: "packages/cli/src/apply.ts",
@@ -2793,6 +2955,27 @@ WHERE datname = current_database()
 				replacement:
 					'\t\t\t} else if (prevWord === "SEQUENCE" && word === "NAME") {\n\t\t\t\tprevWord = word',
 				why: "Omitting the SEQUENCE NAME wildcard lets GENERATED ... AS IDENTITY (SEQUENCE NAME ...) + colliding relation fail 42P07 instead of main's GZ0917 Diverged."
+			},
+			{
+				file: "packages/cli/src/apply.ts",
+				original:
+					"WHERE tn.nspname = $1 AND tc.relname = $3 AND (tc.relkind = 'p' OR tc.relhassubclass)",
+				replacement: "WHERE tn.nspname = $1 AND tc.relname = $3 AND false",
+				why: "Removing the partitioned/inherited target check from createIndex's Flight 1 probe lets CREATE INDEX on a partitioned table pipeline and fail 42P07 instead of main's GZ0917 Diverged."
+			},
+			{
+				file: "packages/cli/src/apply.ts",
+				original:
+					"WHERE n.nspname = $1 AND r.relname = $2 AND (r.relkind = 'p' OR r.relhassubclass)",
+				replacement: "WHERE n.nspname = $1 AND r.relname = $2 AND false",
+				why: "Removing the partitioned/inherited target check from addColumn's Flight 1 probe lets ALTER TABLE <partitioned> ADD COLUMN ... UNIQUE pipeline and fail 42P07 instead of main's GZ0917 Diverged."
+			},
+			{
+				file: "packages/cli/src/apply.ts",
+				original:
+					"WHERE n.nspname = $1 AND r.relname = $2 AND (r.relkind = 'p' OR r.relhassubclass)",
+				replacement: "WHERE n.nspname = $1 AND r.relname = $2 AND r.relkind = 'p'",
+				why: "Checking only relkind = 'p' without relhassubclass in addColumn's Flight 1 probe lets inherited-table ADD COLUMN propagation fail 42701 instead of matching main."
 			}
 		]
 	}
@@ -3488,8 +3671,16 @@ export const migrateMatchesRealMainAcrossGeneratedCases = property.explore(
 											})
 										)
 										if (tc.holdAppliedLock && tc.seedMode !== "empty") {
-											lockSql = `LOCK TABLE "TimebackStored"."gen_a" IN ACCESS SHARE MODE`
-											lockWait = 1
+											const lockTarget = yield* rows(
+												target.member,
+												target.name,
+												`SELECT c.relname FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'TimebackStored' AND c.relkind = 'r' AND c.relname IN ('gen_a', 'gen_b', 'gen_ref') ORDER BY CASE c.relname WHEN 'gen_a' THEN 0 WHEN 'gen_b' THEN 1 ELSE 2 END LIMIT 1`
+											)
+											const tbl = lockTarget[0]
+											if (tbl !== undefined) {
+												lockSql = `LOCK TABLE "TimebackStored"."${tbl}" IN ACCESS SHARE MODE`
+												lockWait = 1
+											}
 										}
 									}
 								}
