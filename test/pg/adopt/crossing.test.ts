@@ -3,20 +3,21 @@ import { Checkout } from "@bjornpagen/testing/checkout"
 import { type Reached } from "@bjornpagen/testing/features"
 import { array, boolean, characterOf, type Gen, int, string } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
+import { Database, Template, type TemplateDatabase } from "@bjornpagen/testing/resources"
 /**
  * The crossing's fuzz property (AGENTS.md, "Format crossings carry the data": "an installation at the old format holding
  * data, crossed, has the catalog and rows a fresh install at the new format holding the same data has"). Each case
  * draws a set of QTI media facts and holds two databases equal:
  * - crossed: QTI's v1 installation at T1 (grizzle 2248ec04, the committed timeback package GRIZZLE_QTI_V1_ARCHIVE
  *   names) holding the facts as v1 stores them, then Next's QTI media project (test/fixtures/next-gate) installed fresh
- *   beside it and `grizzle migrate cross` + `grizzle migrate` applied;
- * - fresh: Next's project installed on an empty database and the same facts inserted as Next stores them.
+ *   beside it and crossed via `grizzle migrate` (`1_init` + `2_crossing` through `apply.ts` and `parallel-cross.ts`);
+ * - fresh: Next's project installed on an empty database via `grizzle migrate` (`1_init`) and the same facts inserted as
+ *   Next stores them.
  * Equal means the same catalogue of Next's schemas (every relation, column, type, constraint, index and function) and the
  * same rows in each media relation. Each side's codes are its own codebook's (v1's rosters, Next's snapshot codebook),
  * read by this test, never the crossing's mapping.
  */
-import { Array as Arr, Config, Effect, FileSystem, Option, Redacted } from "effect"
+import { Array as Arr, Config, Effect, FileSystem, Redacted } from "effect"
 import {
 	archiveInput,
 	buildPin,
@@ -30,23 +31,23 @@ import {
 	imageOf,
 	installerIn,
 	installerOf,
-	jsonFile,
-	linesText,
+	inTransaction,
 	makeInstaller,
-	managedProjectAt,
-	nextCli,
-	nextCodes,
+	migrate,
+	nextHeld,
 	pinDir,
 	prefixOf,
+	preparedCrossingNeed,
 	shaOfText as shaOf,
 	snake,
 	sqlText as text,
 	t1Driver,
 	t1Pin,
-	transact,
-	v1Codes
+	templatePrefixOf,
+	unsummed
 } from "#test/pg/adopt/adopt.fixtures.ts"
 import { dropRoles } from "#test/pg/cli/cli.fixtures.ts"
+import { repoRoot } from "#test/support/files.ts"
 
 const root = "TimebackLists"
 
@@ -216,6 +217,88 @@ const empty = Template.database({
 	build: () => Effect.void
 })
 
+/**
+ * The CPU a worker may spend building the v1 T1 QTI database template once per cluster member (SHA-256 verification of
+ * `timeback.sha256` plus one T1 `migrate` into the template database).
+ *
+ * @limitKind provisional
+ * @owner the crossing's fuzz property (test/pg/adopt/crossing.test.ts)
+ * @unit milliseconds of CPU
+ * @scope one template build of QTI's v1 T1 installation on one cluster member
+ * @guards a hung v1 T1 migration holds a worker without bound
+ * @measure time `t1QtiTemplate`'s build on a loaded machine across runs and keep the slowest reading with headroom
+ * @origin matches test/pg/cli/scalar-hex.test.ts templateBudgetMillis (60_000 ms)
+ * @recorded 2026-12-26
+ */
+const v1TemplateBudgetMillis = 60_000
+
+/** QTI's empty v1 installation at T1, verified against timeback.sha256 and migrated once per cluster member with a template-unique role prefix. */
+const t1QtiTemplate = Template.database({
+	declaredIn: import.meta,
+	name: "crossing-qti-t1-v1",
+	content: "QTI v1 installation at T1 migrated from GRIZZLE_QTI_V1_ARCHIVE",
+	from: Template.cluster,
+	budget: v1TemplateBudgetMillis,
+	build: (target: TemplateDatabase) =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const fs = yield* FileSystem.FileSystem
+				const archive = yield* Config.String(archiveInput).pipe(Effect.orDie)
+				const timeback = `${archive}/packages/timeback`
+				const list = yield* fs
+					.readFileString(`${repoRoot}test/pg/adopt/timeback.sha256`)
+					.pipe(Effect.orDie)
+				const wrong = yield* unsummed(timeback, list)
+				assert.equal(
+					Arr.join(wrong, "\n"),
+					"",
+					"the archived QTI timeback package holds the committed bytes"
+				)
+				const home = yield* Config.String("HOME").pipe(Effect.orDie)
+				const t1Dir = pinDir(home, t1Pin)
+				const built = yield* buildPin(t1Pin, t1Dir)
+				assert.equal(built.exit, 0, `building grizzle ${t1Pin}: ${built.stderr}`)
+				const workspace = yield* Effect.orDie(
+					fs.makeTempDirectoryScoped({ directory: `${t1Dir}/test`, prefix: ".tpl-" })
+				)
+				yield* Effect.orDie(fs.writeFileString(`${workspace}/v1.mjs`, t1Driver))
+				const installed = yield* exec(
+					workspace,
+					process.execPath,
+					[
+						`${workspace}/v1.mjs`,
+						"migrate",
+						`${timeback}/migrations`,
+						target.member.socket,
+						String(target.member.port),
+						target.name,
+						target.member.owner,
+						templatePrefixOf(target.name),
+						Redacted.value(target.member.password)
+					],
+					{}
+				)
+				assert.equal(
+					installed.exit,
+					0,
+					`v1 template migrate: ${installed.stdout}${installed.stderr}`
+				)
+			})
+		)
+})
+
+/** Worker-scoped pre-drafted `next-gate` projects (`initDir` and `crossDir`) over T1 QTI. */
+const preparedQtiCrossing = preparedCrossingNeed({
+	key: "grizzle.adopt.prepared-qti-crossing",
+	root,
+	fixture: "next-gate",
+	v1Template: t1QtiTemplate,
+	v1SnapshotDir: Effect.map(
+		Config.String(archiveInput).pipe(Effect.orDie),
+		(archive) => `${archive}/packages/timeback/migrations/qti`
+	)
+})
+
 type Situation =
 	| "an address answered by a named file"
 	| "an absent address"
@@ -229,36 +312,17 @@ const situations: ReadonlyArray<Reached<Situation>> = [
 	"no fact at all"
 ]
 
-/** Runs `sql` in one transaction as `user`, failing the case with its error. */
-const inTransaction = (
-	member: PgMember,
-	database: string,
-	user: "owner" | "superuser",
-	sql: string
-): Effect.Effect<void> =>
-	Effect.map(transact(member, database, user, sql), (error) =>
-		assert.ok(Option.isNone(error), `${user}: ${Option.getOrElse(error, () => "")}`)
-	)
-
-/** Next's command line on `project`, against `database`, as `installer`; the case fails unless it exits 0. */
-const next = (
-	checkout: string,
-	project: string,
-	member: PgMember,
-	database: string,
-	installer: string,
-	argv: ReadonlyArray<string>
-) =>
-	Effect.map(nextCli(checkout, project, member, database, installer, argv), (ran) => {
-		assert.equal(ran.status, 0, `grizzle ${Arr.join(argv, " ")}: ${linesText(ran)}`)
-	})
-
 /** A v1 installation holding the facts, crossed, holds Next's catalogue and rows of a fresh install holding them. */
 export const crossedEqualsFresh = property.explore(mediaGen, {
-	needs: { crossed: Database.fresh(empty), fresh: Database.fresh(empty), checkout: Checkout.dir },
+	needs: {
+		crossed: Database.fresh(t1QtiTemplate),
+		fresh: Database.fresh(empty),
+		prepared: preparedQtiCrossing,
+		checkout: Checkout.dir
+	},
 	situations,
 	check:
-		({ crossed, fresh, checkout }, c) =>
+		({ crossed, fresh, prepared, checkout }, c) =>
 		(media) =>
 			Effect.scoped(
 				Effect.gen(function* () {
@@ -275,44 +339,9 @@ export const crossedEqualsFresh = property.explore(mediaGen, {
 						c.note("no fact at all")
 					}
 					const checkoutRoot = yield* checkout
+					const prep = yield* prepared
 					const a = yield* crossed
 					const b = yield* fresh
-					const fs = yield* FileSystem.FileSystem
-					const archive = yield* Config.String(archiveInput).pipe(Effect.orDie)
-					const timeback = `${archive}/packages/timeback`
-					const home = yield* Config.String("HOME").pipe(Effect.orDie)
-					const t1Dir = pinDir(home, t1Pin)
-					const built = yield* buildPin(t1Pin, t1Dir)
-					assert.equal(built.exit, 0, `building grizzle ${t1Pin}: ${built.stderr}`)
-					const workspace = yield* Effect.orDie(
-						fs.makeTempDirectoryScoped({ directory: `${t1Dir}/test`, prefix: ".fuzz-" })
-					)
-					yield* Effect.orDie(fs.writeFileString(`${workspace}/v1.mjs`, t1Driver))
-					yield* holdClusterRoles(a.member, [root])
-					yield* Effect.addFinalizer(() =>
-						dropOwnedRoles(a.member, [a.name, b.name], {
-							prefixes: [prefixOf(a.name)],
-							roots: [root]
-						})
-					)
-					const installed = yield* exec(
-						workspace,
-						process.execPath,
-						[
-							`${workspace}/v1.mjs`,
-							"migrate",
-							`${timeback}/migrations`,
-							a.member.socket,
-							String(a.member.port),
-							a.name,
-							a.member.owner,
-							prefixOf(a.name),
-							Redacted.value(a.member.password)
-						],
-						{}
-					)
-					assert.equal(installed.exit, 0, `v1 migrate: ${installed.stdout}${installed.stderr}`)
-					const v1Snapshot = yield* jsonFile(`${timeback}/migrations/qti/snapshot.json`)
 					yield* inTransaction(
 						a.member,
 						a.name,
@@ -320,31 +349,30 @@ export const crossedEqualsFresh = property.explore(mediaGen, {
 						insertsOf(media, {
 							table: (r) => `timeback_stored.${snake(r)}`,
 							column: snake,
-							codes: v1Codes(v1Snapshot),
+							codes: prep.v1Codes,
 							storesUrlDigest: true
 						})
 					)
-					const crossedProject = yield* Effect.orDie(
-						fs.makeTempDirectoryScoped({ prefix: "grizzle-fuzz-crossed-" })
+					yield* holdClusterRoles(a.member, [root])
+					yield* Effect.addFinalizer(() =>
+						dropOwnedRoles(a.member, [a.name, b.name], {
+							prefixes: [prefixOf(a.name)],
+							roots: [root]
+						})
 					)
-					yield* managedProjectAt(checkoutRoot, "next-gate", crossedProject)
 					yield* dropRoles(a.member, a.name, root)
 					const installer = installerOf(a.name)
 					yield* makeInstaller(a.member, a.name, installer)
-					const run = (project: string, db: string, argv: ReadonlyArray<string>) =>
-						next(checkoutRoot, project, a.member, db, installer, argv)
-					yield* run(crossedProject, a.name, ["migrate", "new", "grizzle.config.ts", "init"])
-					yield* run(crossedProject, a.name, ["generate", "grizzle.config.ts"])
-					yield* run(crossedProject, a.name, ["migrate", "grizzle.config.ts", "--lock-wait", "30"])
-					yield* run(crossedProject, a.name, [
-						"migrate",
-						"cross",
-						"grizzle.config.ts",
-						root,
-						"--from",
-						`${timeback}/migrations/qti`
-					])
-					yield* run(crossedProject, a.name, ["migrate", "grizzle.config.ts", "--lock-wait", "30"])
+					yield* nextHeld(
+						{
+							checkout: checkoutRoot,
+							project: prep.crossDir,
+							member: a.member,
+							database: a.name,
+							installer
+						},
+						migrate
+					)
 					const crossedImage = yield* imageOf(
 						a.member,
 						a.name,
@@ -355,15 +383,15 @@ export const crossedEqualsFresh = property.explore(mediaGen, {
 					yield* dropNext(a.member, a.name, root, installer)
 					yield* installerIn(a.member, a.name, installer)
 					yield* installerIn(b.member, b.name, installer)
-					const freshProject = yield* Effect.orDie(
-						fs.makeTempDirectoryScoped({ prefix: "grizzle-fuzz-fresh-" })
-					)
-					yield* managedProjectAt(checkoutRoot, "next-gate", freshProject)
-					yield* run(freshProject, b.name, ["migrate", "new", "grizzle.config.ts", "init"])
-					yield* run(freshProject, b.name, ["generate", "grizzle.config.ts"])
-					yield* run(freshProject, b.name, ["migrate", "grizzle.config.ts", "--lock-wait", "30"])
-					const nextSnapshot = yield* jsonFile(
-						`${freshProject}/migrations/${root}/1_init/snapshot.json`
+					yield* nextHeld(
+						{
+							checkout: checkoutRoot,
+							project: prep.initDir,
+							member: b.member,
+							database: b.name,
+							installer
+						},
+						migrate
 					)
 					yield* inTransaction(
 						b.member,
@@ -372,7 +400,7 @@ export const crossedEqualsFresh = property.explore(mediaGen, {
 						insertsOf(media, {
 							table: (r) => `"TimebackStored"."${r}"`,
 							column: (n) => `"${n}"`,
-							codes: nextCodes(nextSnapshot),
+							codes: prep.nextCodes,
 							storesUrlDigest: false
 						})
 					)

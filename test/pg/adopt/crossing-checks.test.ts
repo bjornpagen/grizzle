@@ -59,12 +59,10 @@ import {
 	installerOf,
 	installNext,
 	inTransaction,
-	jsonFile,
 	linesText,
 	makeInstaller,
 	managedProjectAt,
 	migrate,
-	nextCodes,
 	nextHeld,
 	nextOf,
 	type NextRun,
@@ -75,15 +73,19 @@ import {
 } from "#test/pg/adopt/adopt.fixtures.ts"
 import {
 	bundleDir,
+	c4ChecksTemplate,
 	crossArgv,
+	crossArgvFrom,
 	empty,
 	installV1,
 	nextFixture,
+	preparedChecksCrossing,
 	root,
+	stageV1ChecksMigrations,
 	stored,
 	type V1,
-	v1Key,
-	v1Migrations
+	v1ChecksCodes,
+	v1ChecksDir
 } from "#test/pg/adopt/checks.fixtures.ts"
 import { dropRoles, rows } from "#test/pg/cli/cli.fixtures.ts"
 
@@ -310,12 +312,21 @@ const installV1Holding = (v: V1, facts: Facts) =>
 		inTransaction(v.member, v.database, "owner", insertsOf(facts, v1Spelling(codes)))
 	)
 
+/** Seeds `facts` into a cloned C4 checks database as v1's owner in one transaction, judged by v1's commit-time laws. */
+const seedV1Holding = (member: PgMember, database: string, codes: Codes, facts: Facts) =>
+	inTransaction(member, database, "owner", insertsOf(facts, v1Spelling(codes)))
+
 /** A v1 checks installation holding the facts, crossed, holds Next's catalogue and rows of a fresh install holding them. */
 export const checksCrossedEqualsFresh = property.explore(factsGen, {
-	needs: { crossed: Database.fresh(empty), fresh: Database.fresh(empty), checkout: Checkout.dir },
+	needs: {
+		crossed: Database.fresh(c4ChecksTemplate),
+		fresh: Database.fresh(empty),
+		prepared: preparedChecksCrossing,
+		checkout: Checkout.dir
+	},
 	situations,
 	check:
-		({ crossed, fresh, checkout }, c) =>
+		({ crossed, fresh, prepared, checkout }, c) =>
 		(facts) =>
 			Effect.scoped(
 				Effect.gen(function* () {
@@ -335,60 +346,49 @@ export const checksCrossedEqualsFresh = property.explore(factsGen, {
 						c.note("no fact at all")
 					}
 					const checkoutRoot = yield* checkout
+					const prep = yield* prepared
 					const a = yield* crossed
 					const b = yield* fresh
-					const fs = yield* FileSystem.FileSystem
-					const home = yield* Config.String("HOME").pipe(Effect.orDie)
-					const bundle = yield* bundleDir
+					yield* seedV1Holding(a.member, a.name, prep.v1Codes, facts)
 					yield* holdClusterRoles(a.member, [root])
 					yield* Effect.addFinalizer(() =>
 						dropOwnedRoles(a.member, [a.name, b.name], {
-							prefixes: [prefixOf(a.name), "checks__"],
+							prefixes: [prefixOf(a.name)],
 							roots: [root]
 						})
 					)
-					const scratch = yield* Effect.orDie(
-						fs.makeTempDirectoryScoped({ prefix: "grizzle-fuzz-checks-v1-" })
-					)
-					const v1: V1 = { member: a.member, database: a.name, scratch, home, bundle }
-					yield* installV1Holding(v1, facts)
 					yield* dropRoles(a.member, a.name, root)
 					const installer = installerOf(a.name)
 					yield* makeInstaller(a.member, a.name, installer)
-					const crossedRun: NextRun = {
-						checkout: checkoutRoot,
-						project: yield* Effect.orDie(
-							fs.makeTempDirectoryScoped({ prefix: "grizzle-fuzz-checks-crossed-" })
-						),
-						member: a.member,
-						database: a.name,
-						installer
-					}
-					yield* installNext(crossedRun, nextFixture)
-					yield* nextHeld(crossedRun, crossArgv(v1))
-					yield* nextHeld(crossedRun, migrate)
+					yield* nextHeld(
+						{
+							checkout: checkoutRoot,
+							project: prep.crossDir,
+							member: a.member,
+							database: a.name,
+							installer
+						},
+						migrate
+					)
 					const crossedImage = yield* image(a.member, a.name)
 					yield* dropNext(a.member, a.name, root, installer)
 					yield* installerIn(a.member, a.name, installer)
 					yield* installerIn(b.member, b.name, installer)
-					const freshRun: NextRun = {
-						checkout: checkoutRoot,
-						project: yield* Effect.orDie(
-							fs.makeTempDirectoryScoped({ prefix: "grizzle-fuzz-checks-fresh-" })
-						),
-						member: b.member,
-						database: b.name,
-						installer
-					}
-					yield* installNext(freshRun, nextFixture)
-					const snapshot = yield* jsonFile(
-						`${freshRun.project}/migrations/${root}/1_init/snapshot.json`
+					yield* nextHeld(
+						{
+							checkout: checkoutRoot,
+							project: prep.initDir,
+							member: b.member,
+							database: b.name,
+							installer
+						},
+						migrate
 					)
 					yield* inTransaction(
 						b.member,
 						b.name,
 						"superuser",
-						insertsOf(facts, nextSpelling(nextCodes(snapshot)))
+						insertsOf(facts, nextSpelling(prep.nextCodes))
 					)
 					const freshImage = yield* image(b.member, b.name)
 					yield* dropNext(b.member, b.name, root, installer)
@@ -433,7 +433,7 @@ export const checksMiscountRefused = property.exhaust(
 		s.draw(element(["a closed v1 pull whose PullDone.tests disagrees with its PullTest rows"]))
 	),
 	{
-		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
+		needs: { db: Database.fresh(c4ChecksTemplate), checkout: Checkout.dir },
 		situations: [],
 		check:
 			({ db, checkout }) =>
@@ -443,20 +443,8 @@ export const checksMiscountRefused = property.exhaust(
 						const checkoutRoot = yield* checkout
 						const a = yield* db
 						const fs = yield* FileSystem.FileSystem
-						const home = yield* Config.String("HOME").pipe(Effect.orDie)
 						const bundle = yield* bundleDir
-						yield* holdClusterRoles(a.member, [root])
-						yield* Effect.addFinalizer(() =>
-							dropOwnedRoles(a.member, [a.name], {
-								prefixes: [prefixOf(a.name), "checks__"],
-								roots: [root]
-							})
-						)
-						const scratch = yield* Effect.orDie(
-							fs.makeTempDirectoryScoped({ prefix: "grizzle-fuzz-checks-v1-" })
-						)
-						const v1: V1 = { member: a.member, database: a.name, scratch, home, bundle }
-						yield* installV1Holding(v1, miscounted)
+						yield* seedV1Holding(a.member, a.name, yield* v1ChecksCodes(bundle), miscounted)
 						yield* rows(
 							a.member,
 							a.name,
@@ -464,6 +452,13 @@ export const checksMiscountRefused = property.exhaust(
 								"checks_checks.pull_done",
 								"INSERT INTO checks_checks.pull_done (refused, source, store, tests) VALUES (0, 0, 'alpha', 2)"
 							)
+						)
+						yield* holdClusterRoles(a.member, [root])
+						yield* Effect.addFinalizer(() =>
+							dropOwnedRoles(a.member, [a.name], {
+								prefixes: [prefixOf(a.name)],
+								roots: [root]
+							})
 						)
 						yield* dropRoles(a.member, a.name, root)
 						const installer = installerOf(a.name)
@@ -478,7 +473,7 @@ export const checksMiscountRefused = property.exhaust(
 							installer
 						}
 						yield* installNext(run, nextFixture)
-						const drafted = yield* nextOf(run, crossArgv(v1))
+						const drafted = yield* nextOf(run, crossArgvFrom(v1ChecksDir(bundle)))
 						const refusal = drafted.status === 0 ? yield* nextOf(run, migrate) : drafted
 						const stateAfter = yield* rows(
 							a.member,
@@ -550,7 +545,7 @@ export const checksAnalyzePopulatesPgStatistic = property.exhaust(
 		)
 	),
 	{
-		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
+		needs: { db: Database.fresh(c4ChecksTemplate), checkout: Checkout.dir },
 		situations: [],
 		check:
 			({ db, checkout }) =>
@@ -560,20 +555,15 @@ export const checksAnalyzePopulatesPgStatistic = property.exhaust(
 						const checkoutRoot = yield* checkout
 						const a = yield* db
 						const fs = yield* FileSystem.FileSystem
-						const home = yield* Config.String("HOME").pipe(Effect.orDie)
 						const bundle = yield* bundleDir
+						yield* seedV1Holding(a.member, a.name, yield* v1ChecksCodes(bundle), miscounted)
 						yield* holdClusterRoles(a.member, [root])
 						yield* Effect.addFinalizer(() =>
 							dropOwnedRoles(a.member, [a.name], {
-								prefixes: [prefixOf(a.name), "checks__"],
+								prefixes: [prefixOf(a.name)],
 								roots: [root]
 							})
 						)
-						const scratch = yield* Effect.orDie(
-							fs.makeTempDirectoryScoped({ prefix: "grizzle-checks-analyze-v1-" })
-						)
-						const v1: V1 = { member: a.member, database: a.name, scratch, home, bundle }
-						yield* installV1Holding(v1, miscounted)
 						yield* dropRoles(a.member, a.name, root)
 						const installer = installerOf(a.name)
 						yield* makeInstaller(a.member, a.name, installer)
@@ -587,7 +577,7 @@ export const checksAnalyzePopulatesPgStatistic = property.exhaust(
 							installer
 						}
 						yield* installNext(run, nextFixture)
-						yield* nextHeld(run, crossArgv(v1))
+						yield* nextHeld(run, crossArgvFrom(v1ChecksDir(bundle)))
 						const folder = yield* crossingFiles(run, root)
 						for (const rel of nextRelations) {
 							const stmt = `ANALYZE "${stored}"."${rel}";`
@@ -638,7 +628,7 @@ export const checksComputedDerivedLawRefused = property.exhaust(
 		)
 	),
 	{
-		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
+		needs: { db: Database.fresh(c4ChecksTemplate), checkout: Checkout.dir },
 		situations: [],
 		check:
 			({ db, checkout }) =>
@@ -648,20 +638,8 @@ export const checksComputedDerivedLawRefused = property.exhaust(
 						const checkoutRoot = yield* checkout
 						const a = yield* db
 						const fs = yield* FileSystem.FileSystem
-						const home = yield* Config.String("HOME").pipe(Effect.orDie)
 						const bundle = yield* bundleDir
-						yield* holdClusterRoles(a.member, [root])
-						yield* Effect.addFinalizer(() =>
-							dropOwnedRoles(a.member, [a.name], {
-								prefixes: [prefixOf(a.name), "checks__"],
-								roots: [root]
-							})
-						)
-						const scratch = yield* Effect.orDie(
-							fs.makeTempDirectoryScoped({ prefix: "grizzle-checks-computed-law-v1-" })
-						)
-						const v1: V1 = { member: a.member, database: a.name, scratch, home, bundle }
-						yield* installV1Holding(v1, miscounted)
+						yield* seedV1Holding(a.member, a.name, yield* v1ChecksCodes(bundle), miscounted)
 						yield* rows(
 							a.member,
 							a.name,
@@ -669,6 +647,13 @@ export const checksComputedDerivedLawRefused = property.exhaust(
 								"checks_checks.pull_done",
 								"INSERT INTO checks_checks.pull_done (refused, source, store, tests) VALUES (0, 0, 'alpha', 2)"
 							)
+						)
+						yield* holdClusterRoles(a.member, [root])
+						yield* Effect.addFinalizer(() =>
+							dropOwnedRoles(a.member, [a.name], {
+								prefixes: [prefixOf(a.name)],
+								roots: [root]
+							})
 						)
 						yield* dropRoles(a.member, a.name, root)
 						const installer = installerOf(a.name)
@@ -735,7 +720,7 @@ export const checksComputedDerivedLawRefused = property.exhaust(
 							"0",
 							"ClosedPullCheck is Computed (no physical table or view installed in PostgreSQL)"
 						)
-						yield* nextHeld(run, crossArgv(v1))
+						yield* nextHeld(run, crossArgvFrom(v1ChecksDir(bundle)))
 						const folder = yield* crossingFiles(run, root)
 						assert.ok(
 							Str.includes("ClosedPullCheck_tests_held")(folder.verify),
@@ -804,7 +789,7 @@ export const checksRetiredEnumSlotRefused = property.exhaust(
 		)
 	),
 	{
-		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
+		needs: { db: Database.fresh(c4ChecksTemplate), checkout: Checkout.dir },
 		situations: [],
 		check:
 			({ db, checkout }) =>
@@ -814,19 +799,10 @@ export const checksRetiredEnumSlotRefused = property.exhaust(
 						const checkoutRoot = yield* checkout
 						const a = yield* db
 						const fs = yield* FileSystem.FileSystem
-						const home = yield* Config.String("HOME").pipe(Effect.orDie)
 						const bundle = yield* bundleDir
-						yield* holdClusterRoles(a.member, [root])
-						yield* Effect.addFinalizer(() =>
-							dropOwnedRoles(a.member, [a.name], {
-								prefixes: [prefixOf(a.name), "checks__"],
-								roots: [root]
-							})
-						)
 						const scratch = yield* Effect.orDie(
 							fs.makeTempDirectoryScoped({ prefix: "grizzle-checks-retired-enum-v1-" })
 						)
-						const v1: V1 = { member: a.member, database: a.name, scratch, home, bundle }
 						const retiredFacts: Facts = {
 							subjects: [],
 							pulls: [
@@ -840,13 +816,15 @@ export const checksRetiredEnumSlotRefused = property.exhaust(
 								}
 							]
 						}
-						yield* installV1Holding(v1, retiredFacts)
+						yield* seedV1Holding(a.member, a.name, yield* v1ChecksCodes(bundle), retiredFacts)
+						const v1Dir = `${scratch}/v1`
+						yield* stageV1ChecksMigrations(fs, bundle, v1Dir)
 						/**
 						 * Mark v1's PullKind slot 2 (`whole-reading`) as retired in v1's snapshot while slots 0 and 1
 						 * stay live and identical in Next (which reuses code 2 for `whole-other`, sorted after
 						 * `subset-reading` under unorderedEnumeration's lexicographical codebook order).
 						 */
-						const v1SnapPath = `${v1Migrations(v1)}/${v1Key}/snapshot.json`
+						const v1SnapPath = `${v1Dir}/snapshot.json`
 						const v1Snap = yield* Effect.orDie(fs.readFileString(v1SnapPath))
 						const retiredSnap = Str.replace(
 							V1_LIVE_WHOLE_READING,
@@ -858,6 +836,13 @@ export const checksRetiredEnumSlotRefused = property.exhaust(
 							"v1 snapshot PullKind slot `whole-reading` was marked retired"
 						)
 						yield* Effect.orDie(fs.writeFileString(v1SnapPath, retiredSnap))
+						yield* holdClusterRoles(a.member, [root])
+						yield* Effect.addFinalizer(() =>
+							dropOwnedRoles(a.member, [a.name], {
+								prefixes: [prefixOf(a.name)],
+								roots: [root]
+							})
+						)
 						yield* dropRoles(a.member, a.name, root)
 						const installer = installerOf(a.name)
 						yield* makeInstaller(a.member, a.name, installer)
@@ -882,7 +867,7 @@ export const checksRetiredEnumSlotRefused = property.exhaust(
 								yield* fileSys.writeFileString(checksPath, edited)
 							}).pipe(Effect.orDie)
 						)
-						yield* nextHeld(run, crossArgv(v1))
+						yield* nextHeld(run, crossArgvFrom(v1Dir))
 						const folder = yield* crossingFiles(run, root)
 						assert.ok(
 							Str.includes('CASE "kind"::int2 WHEN 0 THEN 0 WHEN 1 THEN 1 END')(folder.cross),
@@ -921,7 +906,7 @@ export const checksFoundingTamperRefused = property.exhaust(
 		)
 	),
 	{
-		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
+		needs: { db: Database.fresh(c4ChecksTemplate), checkout: Checkout.dir },
 		situations: [],
 		check:
 			({ db, checkout }) =>
@@ -931,20 +916,15 @@ export const checksFoundingTamperRefused = property.exhaust(
 						const checkoutRoot = yield* checkout
 						const a = yield* db
 						const fs = yield* FileSystem.FileSystem
-						const home = yield* Config.String("HOME").pipe(Effect.orDie)
 						const bundle = yield* bundleDir
+						yield* seedV1Holding(a.member, a.name, yield* v1ChecksCodes(bundle), miscounted)
 						yield* holdClusterRoles(a.member, [root])
 						yield* Effect.addFinalizer(() =>
 							dropOwnedRoles(a.member, [a.name], {
-								prefixes: [prefixOf(a.name), "checks__"],
+								prefixes: [prefixOf(a.name)],
 								roots: [root]
 							})
 						)
-						const scratch = yield* Effect.orDie(
-							fs.makeTempDirectoryScoped({ prefix: "grizzle-checks-founding-v1-" })
-						)
-						const v1: V1 = { member: a.member, database: a.name, scratch, home, bundle }
-						yield* installV1Holding(v1, miscounted)
 						yield* dropRoles(a.member, a.name, root)
 						const installer = installerOf(a.name)
 						yield* makeInstaller(a.member, a.name, installer)
@@ -979,7 +959,7 @@ export const checksFoundingTamperRefused = property.exhaust(
 								yield* fileSys.writeFileString(checksPath, edited)
 							}).pipe(Effect.orDie)
 						)
-						yield* nextHeld(run, crossArgv(v1))
+						yield* nextHeld(run, crossArgvFrom(v1ChecksDir(bundle)))
 						const folder = yield* crossingFiles(run, root)
 						const foundingTable = `"__grizzle__${root}"."fd__Checks__SubjectUnit"`
 						assert.ok(

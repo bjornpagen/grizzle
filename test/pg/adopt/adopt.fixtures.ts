@@ -2,7 +2,8 @@ import { isObject, itemsOf, type Json, member, parseJson } from "@bjornpagen/gri
 import { sha256 } from "@bjornpagen/grizzle-text/sha256"
 import { assert } from "@bjornpagen/testing/assert"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
-import type { PgMember } from "@bjornpagen/testing/resources"
+import type { Need } from "@bjornpagen/testing/property"
+import { type DatabaseTemplate, type PgMember, templateKeyOf } from "@bjornpagen/testing/resources"
 import { regex } from "arkregex"
 /**
  * The harness the crossing's tests share (test/pg/adopt): running a process, the frozen v1 engines at QTI's T1 and C4
@@ -15,16 +16,43 @@ import {
 	Effect,
 	FileSystem,
 	Option,
+	Path,
 	Redacted,
 	Stream,
 	String as Str
 } from "effect"
 import { ChildProcess, type ChildProcessSpawner } from "effect/process"
 import * as Pg from "pg"
-import { copied, rows } from "#test/pg/cli/cli.fixtures.ts"
+import { grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
 import { repoRoot } from "#test/support/files.ts"
 
-export type Services = FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner
+export type Services = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+
+/**
+ * Copies a directory tree with no empty subdirectories or symlinks using pure `readdir` + `readFile` + `writeFile`
+ * (zero `stat`/`lstat`, and never calling `readdir` on a file path), preserving verdict cacheability.
+ */
+const copyDir = (fs: FileSystem.FileSystem, from: string, to: string): Effect.Effect<void> =>
+	Effect.gen(function* () {
+		yield* fs.makeDirectory(to, { recursive: true })
+		const entries = yield* fs.readDirectory(from, { recursive: true })
+		const dirs = new Set<string>()
+		for (const entry of entries) {
+			const parts = Str.split(entry, "/")
+			for (let i = 1; i < parts.length; i++) {
+				dirs.add(Arr.join(Arr.take(parts, i), "/"))
+			}
+		}
+		for (const dir of dirs) {
+			yield* fs.makeDirectory(`${to}/${dir}`, { recursive: true })
+		}
+		for (const entry of entries) {
+			if (!dirs.has(entry)) {
+				const bytes = yield* fs.readFile(`${from}/${entry}`)
+				yield* fs.writeFile(`${to}/${entry}`, bytes)
+			}
+		}
+	}).pipe(Effect.orDie)
 
 /** The input naming the archived QTI checkout (a directory holding packages/timeback, as `git archive` of qti-pie wrote it). */
 export const archiveInput = "GRIZZLE_QTI_V1_ARCHIVE"
@@ -108,7 +136,13 @@ if mv -T "$own" "$dir"; then trap - EXIT; else [ -d "$dir" ]; fi
 
 /** `pin`'s checkout built at `dir` (once: a built one is kept). */
 export const buildPin = (pin: string, dir: string) =>
-	exec(repoRoot, "bash", ["-c", buildScript, "bash", repoRoot, pin, dir], {})
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		if (yield* Effect.orDie(fs.exists(dir))) {
+			return { exit: 0, stdout: "", stderr: "" } satisfies Ran
+		}
+		return yield* exec(repoRoot, "bash", ["-c", buildScript, "bash", repoRoot, pin, dir], {})
+	})
 
 /** v1's deployment entry points at T1 (@bjornpagen/grizzle/deploy: migrate and drift) over a migrations directory. */
 export const t1Driver = `import { Effect, Redacted } from "effect"
@@ -295,11 +329,9 @@ export const c4QtiLayout = (q: QtiV1): Effect.Effect<Observed, never, Services> 
 			return failed(`building grizzle ${c4Pin}: ${built.stderr}`)
 		}
 		const qti = `${c4QtiMigrations(q)}/qti`
-		yield* fs.copy(`${bundle.value}/packages/qti-history/migrations/qti`, qti).pipe(Effect.orDie)
+		yield* copyDir(fs, `${bundle.value}/packages/qti-history/migrations/qti`, qti)
 		for (const folder of ["1_init", "2_f"]) {
-			yield* fs
-				.copy(`${q.timeback}/migrations/qti/${folder}`, `${qti}/${folder}`)
-				.pipe(Effect.orDie)
+			yield* copyDir(fs, `${q.timeback}/migrations/qti/${folder}`, `${qti}/${folder}`)
 		}
 		yield* fs.writeFileString(`${q.scratch}/c4.mjs`, c4Driver).pipe(Effect.orDie)
 		yield* rows(q.member, q.database, `GRANT pg_signal_backend TO "${q.member.owner}"`)
@@ -380,6 +412,7 @@ export const transact = (
 					client
 						.query("BEGIN")
 						.then(() => client.query(sql))
+						.then(() => client.query("SELECT pg_catalog.pg_stat_force_next_flush()"))
 						.then(() => client.query("COMMIT"))
 						.then(
 							() => Option.none<string>(),
@@ -461,24 +494,27 @@ export const prefixOf = (database: string): string =>
 export const installerOf = (database: string): string => `${prefixOf(database)}_next`
 export const installerPassword = "next"
 
-/** The command line's run of `argv`: the checkout's main.ts with the engine the Idris gate built. */
-const nextDriver = (checkoutRoot: string): string =>
-	Arr.join(
-		[
-			`import * as NodeServices from "@effect/platform-node/NodeServices"`,
-			`import { Effect } from "effect"`,
-			`import { runCli } from "${checkoutRoot}/packages/cli/src/main.ts"`,
-			`const executable = "${checkoutRoot}/compiler/build/exec/grizzle-compile"`,
-			`process.exitCode = await Effect.runPromise(runCli(process.argv.slice(1), process.cwd(), Effect.succeed({ executable, args: [] })).pipe(Effect.provide(NodeServices.layer)))`
-		],
-		"\n"
-	)
-
 /** What one run of Next's command line answered: its exit status and every line it printed, out then err. */
 export interface Answered {
 	readonly status: number
 	readonly lines: ReadonlyArray<string>
 }
+
+/** Next's command line on `project`, against `database`, as `user` with `password`. */
+const nextCliAs = (
+	checkoutRoot: string,
+	project: string,
+	member: PgMember,
+	database: string,
+	user: string,
+	password: string,
+	argv: ReadonlyArray<string>
+): Effect.Effect<Answered, never, Services> =>
+	grizzle(checkoutRoot, project, argv, member, database, {
+		kind: "installer",
+		role: user,
+		password
+	}).pipe(Effect.orDie)
 
 /** Next's command line on `project`, against `database`, as `installer`. */
 export const nextCli = (
@@ -488,25 +524,8 @@ export const nextCli = (
 	database: string,
 	installer: string,
 	argv: ReadonlyArray<string>
-): Effect.Effect<Answered, never, ChildProcessSpawner.ChildProcessSpawner> =>
-	Effect.map(
-		exec(
-			project,
-			process.execPath,
-			["--input-type=module", "-e", nextDriver(checkoutRoot), "--", ...argv],
-			{
-				PGHOST: member.socket,
-				PGPORT: String(member.port),
-				PGUSER: installer,
-				PGPASSWORD: installerPassword,
-				PGDATABASE: database
-			}
-		),
-		(ran) => ({
-			status: ran.exit,
-			lines: Arr.filter(Str.split(`${ran.stdout}${ran.stderr}`, "\n"), Str.isNonEmpty)
-		})
-	)
+): Effect.Effect<Answered, never, Services> =>
+	nextCliAs(checkoutRoot, project, member, database, installer, installerPassword, argv)
 
 export const linesText = (ran: Answered): string =>
 	`exit ${String(ran.status)}: ${Arr.join(ran.lines, "; ")}`
@@ -519,14 +538,7 @@ export const managedProjectAt = (checkoutRoot: string, fixture: string, dir: str
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const from = `${checkoutRoot}/test/fixtures/${fixture}`
-		for (const entry of yield* fs.readDirectory(from, { recursive: true })) {
-			const info = yield* fs.stat(`${from}/${entry}`)
-			if (info.type === "Directory") {
-				yield* fs.makeDirectory(`${dir}/${entry}`, { recursive: true })
-			} else {
-				yield* copied(`${from}/${entry}`, `${dir}/${entry}`)
-			}
-		}
+		yield* copyDir(fs, from, dir)
 		yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
 		const config = yield* fs.readFileString(`${dir}/grizzle.config.ts`)
 		yield* fs.writeFileString(
@@ -534,6 +546,43 @@ export const managedProjectAt = (checkoutRoot: string, fixture: string, dir: str
 			Str.replace(`installer: "bootstrapSuperuser"`, `installer: "managedAdministrator"`)(config)
 		)
 	}).pipe(Effect.orDie)
+
+/** Connection identity for `scopedPgClient`: the cluster's bootstrap superuser, or a named password login. */
+type PgLogin =
+	| { readonly kind: "superuser" }
+	| { readonly kind: "password"; readonly user: string; readonly password: string }
+
+/** Opens a single scoped `Pg.Client` returning raw text cells, as `rows` does. */
+const scopedPgClient = (member: PgMember, database: string, login: PgLogin) =>
+	Effect.acquireRelease(
+		Effect.promise(() => {
+			const client = new Pg.Client({
+				host: member.socket,
+				port: member.port,
+				user: login.kind === "superuser" ? bootstrapSuperuser() : login.user,
+				...(login.kind === "password" ? { password: login.password } : {}),
+				database,
+				types: { getTypeParser: () => (text: string) => text }
+			})
+			return client.connect().then(() => client)
+		}),
+		(client) => Effect.promise(() => client.end())
+	)
+
+const superuserLogin: PgLogin = { kind: "superuser" }
+
+/** Runs `sql` on an open client, returning each row's cells joined by `|`. */
+const clientRows = (client: Pg.Client, sql: string) =>
+	Effect.promise(() => client.query({ text: sql, rowMode: "array" })).pipe(
+		Effect.map((result) =>
+			Arr.map(result.rows, (row: ReadonlyArray<unknown>) =>
+				Arr.join(
+					Arr.map(row, (c) => String(c)),
+					"|"
+				)
+			)
+		)
+	)
 
 /**
  * `installer` made able to install Next in `database`: CREATE and CONNECT WITH GRANT OPTION. Granted again on both
@@ -548,19 +597,24 @@ export const installerIn = (member: PgMember, database: string, installer: strin
 
 /** The Next installer made in `database` (LOGIN CREATEROLE), able to install there and to read every v1 schema's tables. */
 export const makeInstaller = (member: PgMember, database: string, installer: string) =>
-	Effect.gen(function* () {
-		yield* rows(
-			member,
-			database,
-			`CREATE ROLE "${installer}" LOGIN CREATEROLE PASSWORD '${installerPassword}'`
-		)
-		yield* installerIn(member, database, installer)
-		yield* rows(
-			member,
-			database,
-			`DO $$ DECLARE s text; BEGIN FOR s IN SELECT nspname FROM pg_catalog.pg_namespace WHERE nspname !~ '^pg_' AND nspname NOT IN ('information_schema', 'public') LOOP EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', s, '${installer}'); EXECUTE format('GRANT SELECT ON ALL TABLES IN SCHEMA %I TO %I', s, '${installer}'); END LOOP; END $$`
-		)
-	})
+	Effect.scoped(
+		Effect.gen(function* () {
+			const client = yield* scopedPgClient(member, database, superuserLogin)
+			yield* Effect.promise(() =>
+				client.query(`CREATE ROLE "${installer}" LOGIN CREATEROLE PASSWORD '${installerPassword}'`)
+			)
+			yield* Effect.promise(() =>
+				client.query(
+					`GRANT CREATE, CONNECT ON DATABASE "${database}" TO "${installer}" WITH GRANT OPTION`
+				)
+			)
+			yield* Effect.promise(() =>
+				client.query(
+					`DO $$ DECLARE s text; BEGIN FOR s IN SELECT nspname FROM pg_catalog.pg_namespace WHERE nspname !~ '^pg_' AND nspname NOT IN ('information_schema', 'public') LOOP EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', s, '${installer}'); EXECUTE format('GRANT SELECT ON ALL TABLES IN SCHEMA %I TO %I', s, '${installer}'); END LOOP; END $$`
+				)
+			)
+		})
+	)
 
 /** The catalogue of `schemas`: relations and columns, constraints, indexes and functions, one line each. */
 const catalogueSql = (schemas: ReadonlyArray<string>): string => {
@@ -594,16 +648,19 @@ export const imageOf = (
 	schema: string,
 	relations: ReadonlyArray<string>
 ) =>
-	Effect.gen(function* () {
-		const catalogue = yield* rows(member, database, catalogueSql(schemas))
-		const tables = yield* Effect.forEach(relations, (r) =>
-			Effect.map(
-				rows(member, database, `SELECT t::text FROM "${schema}"."${r}" t`),
-				(rs) => `${r}: ${Arr.join(Arr.sort(rs, Str.Order), " ")}`
+	Effect.scoped(
+		Effect.gen(function* () {
+			const client = yield* scopedPgClient(member, database, superuserLogin)
+			const catalogue = yield* clientRows(client, catalogueSql(schemas))
+			const tables = yield* Effect.forEach(relations, (r) =>
+				Effect.map(
+					clientRows(client, `SELECT t::text FROM "${schema}"."${r}" t`),
+					(rs) => `${r}: ${Arr.join(Arr.sort(rs, Str.Order), " ")}`
+				)
 			)
-		)
-		return `${Arr.join(Arr.sort(catalogue, Str.Order), "\n")}\n${Arr.join(tables, "\n")}`
-	})
+			return `${Arr.join(Arr.sort(catalogue, Str.Order), "\n")}\n${Arr.join(tables, "\n")}`
+		})
+	)
 
 /**
  * Next's installation of `root` in `database` taken down whole, so the next one on the cluster can create its roles
@@ -611,22 +668,22 @@ export const imageOf = (
  * them hold each other, so one at a time is refused).
  */
 export const dropNext = (member: PgMember, database: string, root: string, installer: string) =>
-	Effect.gen(function* () {
-		const roles = yield* rows(
-			member,
-			database,
-			`SELECT rolname FROM pg_catalog.pg_roles WHERE rolname LIKE '%${root}%'`
-		)
-		const quoted = Arr.map(roles, (r) => `"${r}"`)
-		yield* rows(
-			member,
-			database,
-			`DROP OWNED BY ${Arr.join([...quoted, `"${installer}"`], ", ")} CASCADE`
-		)
-		if (Arr.isReadonlyArrayNonEmpty(quoted)) {
-			yield* rows(member, database, `DROP ROLE ${Arr.join(quoted, ", ")}`)
-		}
-	})
+	Effect.scoped(
+		Effect.gen(function* () {
+			const client = yield* scopedPgClient(member, database, superuserLogin)
+			const roles = yield* clientRows(
+				client,
+				`SELECT rolname FROM pg_catalog.pg_roles WHERE rolname LIKE '%${root}%'`
+			)
+			const quoted = Arr.map(roles, (r) => `"${r}"`)
+			yield* Effect.promise(() =>
+				client.query(`DROP OWNED BY ${Arr.join([...quoted, `"${installer}"`], ", ")} CASCADE`)
+			)
+			if (Arr.isReadonlyArrayNonEmpty(quoted)) {
+				yield* Effect.promise(() => client.query(`DROP ROLE ${Arr.join(quoted, ", ")}`))
+			}
+		})
+	)
 
 /** Which cluster-wide roles a crossing case owns and may clean up at teardown without touching sibling workers. */
 interface OwnedRoles {
@@ -797,3 +854,115 @@ export const crossingFiles = (run: NextRun, root: string) =>
 		const verify = yield* Effect.orDie(fs.readFileString(`${at}/${folder}/02-verify.sql`))
 		return { cross, verify }
 	})
+
+/** A unique v1 role prefix derived from a database template's build key (13 lowercase alphanumeric bytes, disjoint from case prefixes). */
+export const templatePrefixOf = (templateDbName: string): string =>
+	`v${Str.slice(-12)(templateKeyOf(templateDbName))}`
+
+/**
+ * Pre-drafted Next project directories and codebooks prepared once per worker against a live v1 template clone:
+ * `initDir` holds `1_init` and its generated `admin/<root>.ts` for fresh comparison installs, while `crossDir` holds
+ * both `1_init` and `2_crossing` plus `admin/<root>.ts` so every fuzz case applies the real `grizzle migrate` CLI
+ * (`packages/cli/src/apply.ts` and `packages/cli/src/parallel-cross.ts`) with zero per-case engine compiles.
+ */
+interface PreparedCrossing {
+	readonly v1Codes: Codes
+	readonly nextCodes: Codes
+	readonly initDir: string
+	readonly crossDir: string
+}
+
+/**
+ * The CPU a worker may spend drafting `1_init`, generating `admin/<root>.ts`, and drafting `2_crossing` once per
+ * worker against a live v1 template clone.
+ *
+ * @limitKind provisional
+ * @owner crossing fuzz harnesses (test/pg/adopt/adopt.fixtures.ts)
+ * @unit milliseconds of CPU
+ * @scope one worker-scoped open of `preparedCrossingNeed` (three live CLI invocations: `migrate new init`, `generate`,
+ *   and `migrate cross` against a v1 template clone)
+ * @guards a hung compile or draft holds a worker without bound
+ * @measure time `preparedCrossingNeed.open` on a loaded machine across runs and keep the slowest reading with headroom
+ * @origin matches test/pg/cli/scalar-hex.test.ts compileBudgetMillis (60_000 ms) scaled for 3 live CLI invocations
+ * @recorded 2026-12-26
+ */
+const preparedCrossingBudgetMillis = 120_000
+
+/** Specification for building a worker-scoped `PreparedCrossing` need. */
+interface PreparedCrossingSpec {
+	readonly key: string
+	readonly root: string
+	readonly fixture: string
+	readonly v1Template: DatabaseTemplate
+	readonly v1SnapshotDir: Effect.Effect<string, never, FileSystem.FileSystem>
+}
+
+/**
+ * A worker-scoped `Need<PreparedCrossing>` that drafts Next's `1_init`, generates `admin/<root>.ts`, and drafts
+ * `2_crossing` once per worker using the live compiler and CLI against a clone of `v1Template`, returning scoped
+ * read-only project directories (`initDir` and `crossDir`) and codebooks so every fuzz case applies the real
+ * `grizzle migrate` CLI without recompiling the identical schema per case. Both temp directories belong to the
+ * worker's scope and are removed automatically when the need closes.
+ */
+export const preparedCrossingNeed = (spec: PreparedCrossingSpec): Need<PreparedCrossing> => ({
+	key: spec.key,
+	budget: preparedCrossingBudgetMillis,
+	runNeeds: [],
+	open: Effect.map(
+		Effect.gen(function* () {
+			const checkoutRoot = process.cwd()
+			const fs = yield* FileSystem.FileSystem
+			const v1Dir = yield* spec.v1SnapshotDir
+			const crossDir = yield* Effect.orDie(
+				fs.makeTempDirectoryScoped({ prefix: `grizzle-prep-cross-${spec.root}-` })
+			)
+			const initDir = yield* Effect.orDie(
+				fs.makeTempDirectoryScoped({ prefix: `grizzle-prep-init-${spec.root}-` })
+			)
+			yield* managedProjectAt(checkoutRoot, spec.fixture, crossDir)
+			const opened = yield* spec.v1Template.open
+			yield* Effect.scoped(
+				Effect.gen(function* () {
+					const db = yield* opened.clone
+					const ownerPassword = Redacted.value(db.member.password)
+					const runDraft = (argv: ReadonlyArray<string>) =>
+						Effect.map(
+							nextCliAs(
+								checkoutRoot,
+								crossDir,
+								db.member,
+								db.name,
+								db.member.owner,
+								ownerPassword,
+								argv
+							),
+							(ran) => {
+								assert.equal(ran.status, 0, `grizzle ${Arr.join(argv, " ")}: ${linesText(ran)}`)
+							}
+						)
+					yield* runDraft(["migrate", "new", "grizzle.config.ts", "init"])
+					yield* runDraft(["generate", "grizzle.config.ts"])
+					yield* runDraft(["migrate", "cross", "grizzle.config.ts", spec.root, "--from", v1Dir])
+				})
+			)
+			yield* managedProjectAt(checkoutRoot, spec.fixture, initDir)
+			yield* copyDir(fs, `${crossDir}/admin`, `${initDir}/admin`)
+			yield* copyDir(
+				fs,
+				`${crossDir}/migrations/${spec.root}/1_init`,
+				`${initDir}/migrations/${spec.root}/1_init`
+			)
+			const manifest = yield* Effect.orDie(fs.readFile(`${crossDir}/grizzle.generated.json`))
+			yield* Effect.orDie(fs.writeFile(`${initDir}/grizzle.generated.json`, manifest))
+			const v1Snap = yield* jsonFile(`${v1Dir}/snapshot.json`)
+			const nextSnap = yield* jsonFile(`${initDir}/migrations/${spec.root}/1_init/snapshot.json`)
+			return {
+				v1Codes: v1Codes(v1Snap),
+				nextCodes: nextCodes(nextSnap),
+				initDir,
+				crossDir
+			} satisfies PreparedCrossing
+		}),
+		(prepared) => Effect.succeed(prepared)
+	)
+})

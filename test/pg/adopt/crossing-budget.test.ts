@@ -76,13 +76,14 @@ import {
 } from "#test/pg/adopt/adopt.fixtures.ts"
 import {
 	bundleDir,
-	crossArgv,
+	c4ChecksTemplate,
+	crossArgvFrom,
 	empty,
-	installV1,
 	nextFixture,
 	root,
 	stored,
-	type V1
+	v1ChecksCodes,
+	v1ChecksDir
 } from "#test/pg/adopt/checks.fixtures.ts"
 import {
 	crossHistory,
@@ -808,7 +809,7 @@ export const theCrossingCostsItsBound = property.exhaust(
 		s.draw(element([`${String(smaller)} and ${String(2 * smaller)} subjects`] as const))
 	),
 	{
-		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
+		needs: { db: Database.fresh(c4ChecksTemplate), checkout: Checkout.dir },
 		situations: [],
 		check:
 			({ db, checkout }) =>
@@ -818,26 +819,21 @@ export const theCrossingCostsItsBound = property.exhaust(
 						const checkoutRoot = yield* checkout
 						const a = yield* db
 						const fs = yield* FileSystem.FileSystem
-						const home = yield* Config.String("HOME").pipe(Effect.orDie)
 						const bundle = yield* bundleDir
-						yield* holdClusterRoles(a.member, [root])
-						yield* Effect.addFinalizer(() =>
-							dropOwnedRoles(a.member, [a.name], {
-								prefixes: [prefixOf(a.name), "checks__"],
-								roots: [root]
-							})
-						)
-						const scratch = yield* Effect.orDie(
-							fs.makeTempDirectoryScoped({ prefix: "grizzle-budget-checks-v1-" })
-						)
-						const v1: V1 = { member: a.member, database: a.name, scratch, home, bundle }
-						const codes = yield* installV1(v1)
+						const codes = yield* v1ChecksCodes(bundle)
 						const grown = (from: number, to: number) =>
 							Effect.andThen(
 								inTransaction(a.member, a.name, "superuser", seedSql(codes, from, to)),
 								rows(a.member, a.name, `VACUUM ANALYZE ${Arr.join(v1Tables, ", ")}`)
 							)
 						yield* grown(0, smaller)
+						yield* holdClusterRoles(a.member, [root])
+						yield* Effect.addFinalizer(() =>
+							dropOwnedRoles(a.member, [a.name], {
+								prefixes: [prefixOf(a.name)],
+								roots: [root]
+							})
+						)
 						yield* dropRoles(a.member, a.name, root)
 						const installer = installerOf(a.name)
 						yield* makeInstaller(a.member, a.name, installer)
@@ -851,7 +847,7 @@ export const theCrossingCostsItsBound = property.exhaust(
 							installer
 						}
 						yield* installNext(run, nextFixture)
-						yield* nextHeld(run, crossArgv(v1))
+						yield* nextHeld(run, crossArgvFrom(v1ChecksDir(bundle)))
 						const folder = yield* crossingFiles(run, root)
 						const m = yield* measuredCrossing(
 							checksShape,

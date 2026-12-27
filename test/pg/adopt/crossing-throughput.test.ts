@@ -54,13 +54,14 @@ import {
 } from "#test/pg/adopt/adopt.fixtures.ts"
 import {
 	bundleDir,
-	crossArgv,
+	c4ChecksTemplate,
+	crossArgvFrom,
 	empty,
-	installV1,
 	nextFixture,
 	root,
 	stored,
-	type V1
+	v1ChecksCodes,
+	v1ChecksDir
 } from "#test/pg/adopt/checks.fixtures.ts"
 import {
 	draftHistoryCrossing,
@@ -571,7 +572,11 @@ export const checksCatalogParityAfterParallelCrossing = property.exhaust(
 		)
 	),
 	{
-		needs: { crossed: Database.fresh(empty), fresh: Database.fresh(empty), checkout: Checkout.dir },
+		needs: {
+			crossed: Database.fresh(c4ChecksTemplate),
+			fresh: Database.fresh(empty),
+			checkout: Checkout.dir
+		},
 		situations: [],
 		check:
 			({ crossed, fresh, checkout }) =>
@@ -582,22 +587,17 @@ export const checksCatalogParityAfterParallelCrossing = property.exhaust(
 						const a = yield* crossed
 						const b = yield* fresh
 						const fs = yield* FileSystem.FileSystem
-						const home = yield* Config.String("HOME").pipe(Effect.orDie)
 						const bundle = yield* bundleDir
+						const codes = yield* v1ChecksCodes(bundle)
+						yield* inTransaction(a.member, a.name, "superuser", seedChecksCorpusSql(codes, 200))
+						yield* rows(a.member, a.name, `VACUUM ANALYZE ${Arr.join(v1ChecksTables, ", ")}`)
 						yield* holdClusterRoles(a.member, [root])
 						yield* Effect.addFinalizer(() =>
 							dropOwnedRoles(a.member, [a.name, b.name], {
-								prefixes: [prefixOf(a.name), "checks__"],
+								prefixes: [prefixOf(a.name)],
 								roots: [root]
 							})
 						)
-						const scratch = yield* Effect.orDie(
-							fs.makeTempDirectoryScoped({ prefix: "grizzle-parity-checks-v1-" })
-						)
-						const v1: V1 = { member: a.member, database: a.name, scratch, home, bundle }
-						const codes = yield* installV1(v1)
-						yield* inTransaction(a.member, a.name, "superuser", seedChecksCorpusSql(codes, 200))
-						yield* rows(a.member, a.name, `VACUUM ANALYZE ${Arr.join(v1ChecksTables, ", ")}`)
 						yield* dropRoles(a.member, a.name, root)
 						const installer = installerOf(a.name)
 						yield* makeInstaller(a.member, a.name, installer)
@@ -611,7 +611,7 @@ export const checksCatalogParityAfterParallelCrossing = property.exhaust(
 							installer
 						}
 						yield* installEditedFixture(crossedRun, nextFixture, editFullChecksProject)
-						yield* nextHeld(crossedRun, crossArgv(v1))
+						yield* nextHeld(crossedRun, crossArgvFrom(v1ChecksDir(bundle)))
 						const folder = yield* crossingFiles(crossedRun, root)
 						assert.ok(
 							Str.startsWith("-- grizzle-crossing-parallel: 1\n")(folder.cross) &&
@@ -981,7 +981,7 @@ const assertExactTableParity = (
 	})
 
 /**
- * Requirement 3: multi-table parallel throughput, `pg_statistic` / `reltuples > 0`, and byte-identical read-back proof
+ * Requirement 2: multi-table parallel throughput, `pg_statistic` / `reltuples > 0`, and byte-identical read-back proof
  * on local PostgreSQL 19 over 60,000 subjects (282,000 carried base rows, 45,000 two-wave Stored derived rows, and
  * 60,000 write-once founding rows = 387,000 rows with wide text and sha256 bytea payloads).
  */
@@ -994,7 +994,7 @@ export const parallelCrossingMeetsThroughputBudgetAndByteParity = property.exhau
 		)
 	),
 	{
-		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
+		needs: { db: Database.fresh(c4ChecksTemplate), checkout: Checkout.dir },
 		situations: [],
 		check:
 			({ db, checkout }) =>
@@ -1004,20 +1004,8 @@ export const parallelCrossingMeetsThroughputBudgetAndByteParity = property.exhau
 						const checkoutRoot = yield* checkout
 						const a = yield* db
 						const fs = yield* FileSystem.FileSystem
-						const home = yield* Config.String("HOME").pipe(Effect.orDie)
 						const bundle = yield* bundleDir
-						yield* holdClusterRoles(a.member, [root])
-						yield* Effect.addFinalizer(() =>
-							dropOwnedRoles(a.member, [a.name], {
-								prefixes: [prefixOf(a.name), "checks__"],
-								roots: [root]
-							})
-						)
-						const scratch = yield* Effect.orDie(
-							fs.makeTempDirectoryScoped({ prefix: "grizzle-throughput-v1-" })
-						)
-						const v1: V1 = { member: a.member, database: a.name, scratch, home, bundle }
-						const codes = yield* installV1(v1)
+						const codes = yield* v1ChecksCodes(bundle)
 						yield* inTransaction(
 							a.member,
 							a.name,
@@ -1025,6 +1013,13 @@ export const parallelCrossingMeetsThroughputBudgetAndByteParity = property.exhau
 							seedChecksCorpusSql(codes, throughputSubjects)
 						)
 						yield* rows(a.member, a.name, `VACUUM ANALYZE ${Arr.join(v1ChecksTables, ", ")}`)
+						yield* holdClusterRoles(a.member, [root])
+						yield* Effect.addFinalizer(() =>
+							dropOwnedRoles(a.member, [a.name], {
+								prefixes: [prefixOf(a.name)],
+								roots: [root]
+							})
+						)
 						yield* dropRoles(a.member, a.name, root)
 						const installer = installerOf(a.name)
 						yield* makeInstaller(a.member, a.name, installer)
@@ -1038,7 +1033,7 @@ export const parallelCrossingMeetsThroughputBudgetAndByteParity = property.exhau
 							installer
 						}
 						yield* installEditedFixture(run, nextFixture, editFullChecksProject)
-						yield* nextHeld(run, crossArgv(v1))
+						yield* nextHeld(run, crossArgvFrom(v1ChecksDir(bundle)))
 						const folder = yield* crossingFiles(run, root)
 						assert.ok(
 							Str.startsWith("-- grizzle-crossing-parallel: 1\n")(folder.cross) &&
