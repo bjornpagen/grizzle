@@ -12,6 +12,20 @@ trap 'echo "pg19-qti: stopped at line $LINENO (status $?): $BASH_COMMAND" >&2' E
 unset PGHOSTADDR PGOPTIONS PGSERVICE PGSERVICEFILE PGSSLMODE PGTARGETSESSIONATTRS PGCLIENTENCODING PGDATESTYLE PGTZ PSQLRC CDPATH
 export LC_ALL=C.UTF-8
 here=$(cd "$(dirname "$0")" && pwd)
+selected_group=${QTI_GROUP:-}
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--group)
+			[ $# -ge 2 ] || { echo "pg19-qti: --group requires a group name" >&2; exit 2; }
+			selected_group=$2
+			shift 2
+			;;
+		*)
+			echo "pg19-qti: unknown argument: $1" >&2
+			exit 2
+			;;
+	esac
+done
 hex() { printf '\\x'; printf "$1%.0s" $(seq 64); }
 
 # A relation input is one parameter, an array of its row type (`"<internals>".t__<digest>[]`, the heading's attributes
@@ -41,21 +55,266 @@ rows_of() {
 	rows_sql "${fields[@]}"
 }
 
-# install <name> <ddl file>: a fresh database for one case holding its generated DDL, its name in $d. The DDL creates the
-# installation's roles, which are cluster-wide: each must not exist yet (another run holds it), and at exit every
-# database is dropped, then every role. Both lists are global here, never filled in a subshell.
+# Cluster-wide role serialization: PostgreSQL roles live across the whole cluster member, while pg19-qti's own split
+# groups (and concurrent direct runs of this script) share unprefixed role roots (Shop across four groups). Before any
+# install runs, one persistent psql session acquires session-level advisory locks on `postgres` for every role root
+# the selected group touches, in LC_ALL=C sorted order (deadlock-free), and holds them until exit_cleanup has dropped
+# every database and every role this run created. This serializes pg19-qti runs against each other on a shared member;
+# cross-suite isolation against other test suites that touch Shop, Sets, or Standards roles (admin.test.ts,
+# upgrade-lifecycle.test.ts, sets.fixtures.ts, unique-refusal.test.ts) rests on pg.config.ts's workersPerMember = 1.
+# Note: acquire_role_locks's 300 s wait is unreachable inside toolchain-test's 60 s idle-case deadline
+# (caseDeadlineMillis) because a queued group consumes no CPU while blocked; revisit before raising workersPerMember.
+role_lock_dir=
+role_lock_pid=
+role_lock_in=
+role_lock_out=
+declare -A locked_role_roots=()
+
+group_role_roots() {
+	case "$1" in
+		den-due)           printf '%s\n' Jobs ;;
+		scan-pull-counts)  printf '%s\n' CheckPulls Pulls Shop checks ;;
+		bulk-branches)     printf '%s\n' Branches Bulk ;;
+		media-core)        printf '%s\n' Learning QtiTraits Roles Strata TimebackLists ;;
+		sequences-founded) printf '%s\n' Docs Ledger Sets Shelves Shop Standards Sums ;;
+		mutable-derived)   printf '%s\n' Shop Sittings dl lam_laws lamb_laws ;;
+		stored-owned)      printf '%s\n' Owned Shop ;;
+		"")
+			printf '%s\n' Branches Bulk CheckPulls Docs Jobs Learning Ledger Owned Pulls QtiTraits \
+				Roles Sets Shelves Shop Sittings Standards Strata Sums TimebackLists checks dl lam_laws lamb_laws
+			;;
+		*) echo "pg19-qti: unknown group: $1" >&2; exit 2 ;;
+	esac
+}
+
+role_root_of() {
+	local r=$1 rest
+	if [[ "$r" == *__internals ]]; then
+		printf '%s\n' "${r%__internals}"
+	elif [[ "$r" == [lrw]__*__* ]]; then
+		rest=${r#?__}
+		printf '%s\n' "${rest%%__*}"
+	else
+		printf 'pg19-qti: unexpected role name format: %s\n' "$r" >&2
+		return 1
+	fi
+}
+
+# Validate --group before opening any connection or registering cluster cleanup.
+case "$selected_group" in
+	""|den-due|scan-pull-counts|bulk-branches|media-core|sequences-founded|mutable-derived|stored-owned) ;;
+	*) echo "pg19-qti: unknown group: $selected_group" >&2; exit 2 ;;
+esac
+in_group() { [ -z "$selected_group" ] || [ "$selected_group" = "$1" ]; }
+
+# hold_start <dir> <name> <db> <outfile> [extra psql args...]:
+# Starts a persistent psql session whose complete stdout+stderr is written directly by an inside-pipeline
+# `stdbuf -oL tee <outfile>` (so commit-time output can never be lost if bash reaps the process) while also
+# streaming lines to a caller-owned read fd so `hold_until` waits for a ready token with zero sleep.
+hold_pid=
+hold_in=
+hold_out=
+hold_file=
+hold_matched_line=
+hold_start() {
+	local dir=$1 name=$2 db=$3 out=$4
+	shift 4
+	local fifo_in="$dir/$name.fifo.in" fifo_out="$dir/$name.fifo.out"
+	mkfifo "$fifo_in" "$fifo_out"
+	: >"$out"
+	(
+		set -o pipefail
+		[ -n "${role_lock_in:-}" ] && exec {role_lock_in}>&-
+		[ -n "${role_lock_out:-}" ] && exec {role_lock_out}<&-
+		stdbuf -oL -eL psql -X -q -A -t -d "$db" "$@" <"$fifo_in" 2>&1 | stdbuf -oL tee "$out" >"$fifo_out"
+	) &
+	hold_pid=$!
+	hold_file=$out
+	exec {hold_in}>"$fifo_in"
+	exec {hold_out}<"$fifo_out"
+}
+
+# hold_until <token>: blocks on $hold_out until a line starts with <token> or contains ERROR:/FATAL: (or EOF),
+# storing the matched line in $hold_matched_line so callers never race with tee's write to $hold_file.
+hold_until() {
+	local token=$1 line
+	hold_matched_line=
+	while IFS= read -r -t 60 line <&"$hold_out"; do
+		if [[ "$line" == "$token"* || "$line" == *"ERROR:"* || "$line" == *"FATAL:"* ]]; then
+			hold_matched_line=$line
+			return 0
+		fi
+	done
+	return 1
+}
+
+# hold_close [end_sql...]: sends optional ending SQL and \q, closes stdin, drains $hold_out to /dev/null so `tee`
+# never blocks on a full pipe buffer, closes $hold_out, and waits for the pipeline so $hold_file is complete.
+# Returns psql's exit status (via pipefail).
+hold_close() {
+	local rc=0
+	if [ -n "$hold_in" ]; then
+		if [ $# -gt 0 ]; then
+			( printf '%s\n' "$@" '\q' >&"$hold_in" ) 2>/dev/null || true
+		else
+			( printf '\\q\n' >&"$hold_in" ) 2>/dev/null || true
+		fi
+		exec {hold_in}>&-
+		hold_in=
+	fi
+	if [ -n "$hold_out" ]; then
+		cat <&"$hold_out" >/dev/null
+		exec {hold_out}<&-
+		hold_out=
+	fi
+	if [ -n "$hold_pid" ]; then
+		wait "$hold_pid" || rc=$?
+		hold_pid=
+	fi
+	return "$rc"
+}
+
+acquire_role_locks() {
+	local root line sorted_roots=() err_log=
+	mapfile -t sorted_roots < <(group_role_roots "$1" | LC_ALL=C sort -u)
+	role_lock_dir=$(mktemp -d)
+	mkfifo "$role_lock_dir/lock.fifo.in" "$role_lock_dir/lock.fifo.out"
+	: >"$role_lock_dir/lock.log"
+	stdbuf -oL psql -X -q -A -t -d postgres -v ON_ERROR_STOP=1 <"$role_lock_dir/lock.fifo.in" \
+		>"$role_lock_dir/lock.fifo.out" 2>"$role_lock_dir/lock.log" &
+	role_lock_pid=$!
+	exec {role_lock_in}>"$role_lock_dir/lock.fifo.in"
+	exec {role_lock_out}<"$role_lock_dir/lock.fifo.out"
+	(
+		for root in "${sorted_roots[@]}"; do
+			printf "SELECT pg_catalog.pg_advisory_lock(pg_catalog.hashtextextended('grizzle:cluster-roles:%s', 0));\n" "$root"
+		done
+		printf "SELECT 'ROLE_LOCKS_READY';\n"
+	) >&"$role_lock_in" 2>/dev/null || true
+	for root in "${sorted_roots[@]}"; do
+		locked_role_roots["$root"]=1
+	done
+	while IFS= read -r -t 300 line <&"$role_lock_out"; do
+		if [ "$line" = "ROLE_LOCKS_READY" ]; then
+			return 0
+		fi
+	done
+	kill -TERM "$role_lock_pid" 2>/dev/null || true
+	exec {role_lock_in}>&- 2>/dev/null || true
+	role_lock_in=
+	exec {role_lock_out}<&- 2>/dev/null || true
+	role_lock_out=
+	sleep 0.2
+	kill -KILL "$role_lock_pid" 2>/dev/null || true
+	wait "$role_lock_pid" 2>/dev/null || true
+	role_lock_pid=
+	err_log=$(cat "$role_lock_dir/lock.log" 2>/dev/null || true)
+	rm -rf "$role_lock_dir"
+	role_lock_dir=
+	printf 'pg19-qti: failed to acquire cluster role locks:\n%s\n' "$err_log" >&2
+	exit 1
+}
+
+require_role_locks_alive() {
+	local line want=${#locked_role_roots[@]} rc=0
+	if [ -z "${role_lock_pid:-}" ] || [ -z "${role_lock_in:-}" ] || [ -z "${role_lock_out:-}" ] \
+		|| ! kill -0 "$role_lock_pid" 2>/dev/null; then
+		echo "pg19-qti: cluster role lock session is not alive" >&2
+		return 1
+	fi
+	if ! ( printf "SELECT 'ROLE_LOCKS_ALIVE:' || count(*) FROM pg_catalog.pg_locks WHERE pid = pg_catalog.pg_backend_pid() AND locktype = 'advisory' AND granted;\n" >&"$role_lock_in" ) 2>/dev/null; then
+		echo "pg19-qti: cluster role lock session stdin closed" >&2
+		return 1
+	fi
+	IFS= read -r -t 30 line <&"$role_lock_out" || rc=$?
+	if [ "$rc" -gt 128 ]; then
+		echo "pg19-qti: cluster role lock liveness probe timed out after 30s (hang guard; lock session stalled)" >&2
+		return 1
+	fi
+	if [ "$rc" -ne 0 ] || [ "$line" != "ROLE_LOCKS_ALIVE:$want" ]; then
+		echo "pg19-qti: cluster role lock session lost its locks (got '${line:-EOF}', expected 'ROLE_LOCKS_ALIVE:$want')" >&2
+		return 1
+	fi
+	return 0
+}
+
+release_role_locks() {
+	if [ -n "$role_lock_in" ]; then
+		( printf '\\q\n' >&"$role_lock_in" ) 2>/dev/null || true
+		exec {role_lock_in}>&- 2>/dev/null || true
+		role_lock_in=
+	fi
+	if [ -n "$role_lock_out" ]; then
+		exec {role_lock_out}<&- 2>/dev/null || true
+		role_lock_out=
+	fi
+	if [ -n "$role_lock_pid" ]; then
+		wait "$role_lock_pid" 2>/dev/null || true
+		role_lock_pid=
+	fi
+	if [ -n "$role_lock_dir" ]; then
+		rm -rf "$role_lock_dir"
+		role_lock_dir=
+	fi
+}
+
+# install <name> <ddl file>: a fresh database for one case holding its generated DDL, its name in $d. Every role the
+# DDL creates must belong to a role root already held by acquire_role_locks; only roles created by this run (absent
+# before install) are recorded in $roles and dropped by cleanup after its databases are dropped. Both lists are global
+# here, never filled in a subshell.
 dbs=()
 roles=()
 cleanup() {
-	for d in "${dbs[@]}"; do psql -X -q -d postgres -c "DROP DATABASE IF EXISTS $d WITH (FORCE)"; done
-	for r in "${roles[@]}"; do psql -X -q -d postgres -c "DROP ROLE IF EXISTS \"$r\""; done
+	local db role fail=0
+	for db in "${dbs[@]}"; do
+		psql -X -q -d postgres -c "DROP DATABASE IF EXISTS $db WITH (FORCE)" || fail=1
+	done
+	dbs=()
+	if [ "${#roles[@]}" -gt 0 ] || [ -n "${role_lock_pid:-}" ]; then
+		require_role_locks_alive || return 1
+	fi
+	for role in "${roles[@]}"; do
+		psql -X -q -d postgres -c "DROP ROLE IF EXISTS \"$role\"" || fail=1
+	done
+	roles=()
+	return "$fail"
 }
-trap cleanup EXIT
+exit_cleanup() {
+	local rc=$?
+	trap - ERR
+	if [ -n "$hold_in" ]; then
+		( printf '\\q\n' >&"$hold_in" ) 2>/dev/null || true
+		exec {hold_in}>&- 2>/dev/null || true
+		hold_in=
+	fi
+	if [ -n "$hold_out" ]; then
+		exec {hold_out}<&- 2>/dev/null || true
+		hold_out=
+	fi
+	if [ -n "$hold_pid" ]; then
+		wait "$hold_pid" 2>/dev/null || true
+		hold_pid=
+	fi
+	if ! cleanup; then
+		[ "$rc" -eq 0 ] && rc=1
+	fi
+	release_role_locks || true
+	exit "$rc"
+}
+trap exit_cleanup EXIT
+acquire_role_locks "$selected_group"
+
 install() {
-	local r
+	local r root
+	require_role_locks_alive
 	d="grizzle_nemit_$1_$$"
 	for r in $(sed -n 's/^CREATE ROLE "\([^"]*\)".*/\1/p' "$2"); do
-		if [ -z "$(psql -X -q -A -t -d postgres -c "SELECT 1 FROM pg_roles WHERE rolname = '$r'")" ]; then
+		root=$(role_root_of "$r")
+		if [ -z "${locked_role_roots[$root]:-}" ]; then
+			printf 'pg19-qti: role %s (root %s) is not in group %s lock set\n' "$r" "$root" "${selected_group:-all}" >&2
+			exit 1
+		fi
+		if [ -z "$(psql -X -q -A -t -d postgres -c "SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = '$r'")" ]; then
 			roles+=("$r")
 		fi
 	done
@@ -66,6 +325,130 @@ install() {
 run() { local d=$1; shift; psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 "$@"; }
 # required <file>: a case's golden must exist; a missing one fails the run, never skips its case.
 required() { [ -f "$1" ] || { echo "pg19-qti: $1 is missing" >&2; exit 1; }; }
+
+# wait_for_blocked <db> <holder_pid> <waiter_shell_pid> <waited_outfile> [locktype]:
+# waits until PostgreSQL reports a backend in <db> waiting on a lock held by <holder_pid> (via pg_blocking_pids,
+# optionally filtered by pg_locks.locktype such as 'advisory'), or until <waiter_shell_pid> exits.
+# Writes `<waiter_pg_pid> <wait_event_type> <wait_event>` to <waited_outfile>.
+wait_for_blocked() {
+	local db=$1 holder=$2 waiter=$3 out=$4 locktype=${5:-} sql
+	: >"$out"
+	if [ -n "$locktype" ]; then
+		sql="SELECT a.pid || ' ' || a.wait_event_type || ' ' || a.wait_event FROM pg_catalog.pg_stat_activity a JOIN pg_catalog.pg_locks l ON l.pid = a.pid WHERE a.datname = '$db' AND l.locktype = '$locktype' AND NOT l.granted AND array_position(pg_catalog.pg_blocking_pids(a.pid), $holder) IS NOT NULL LIMIT 1"
+	else
+		sql="SELECT pid || ' ' || wait_event_type || ' ' || wait_event FROM pg_catalog.pg_stat_activity WHERE datname = '$db' AND wait_event_type = 'Lock' AND array_position(pg_catalog.pg_blocking_pids(pid), $holder) IS NOT NULL LIMIT 1"
+	fi
+	for _ in $(seq 500); do
+		psql -X -q -A -t -d postgres -c "$sql" >"$out"
+		[ -s "$out" ] && return 0
+		kill -0 "$waiter" 2>/dev/null || return 0
+		sleep 0.02
+	done
+	return 0
+}
+
+# assert_blocked_on <db> <holder_pid> <out_prefix> <locktype> <label> <cmd...>:
+# launches <cmd...> in the background, verifies via pg_blocking_pids that its PostgreSQL backend actually blocks on
+# <holder_pid> (never inferring a wait from a timer), then cancels that backend and reaps the shell so no row commits.
+assert_blocked_on() {
+	local db=$1 holder=$2 prefix=$3 locktype=$4 label=$5
+	shift 5
+	"$@" >"$prefix.out" 2>&1 &
+	local shell_pid=$!
+	wait_for_blocked "$db" "$holder" "$shell_pid" "$prefix.wait" "$locktype"
+	if [ ! -s "$prefix.wait" ]; then
+		kill "$shell_pid" 2>/dev/null || true
+		wait "$shell_pid" 2>/dev/null || true
+		printf 'pg19-qti: %s did not block on holder pid %s:\n%s\n' "$label" "$holder" "$(cat "$prefix.out")" >&2
+		return 1
+	fi
+	local waiter_pg_pid
+	waiter_pg_pid=$(awk '{print $1}' "$prefix.wait")
+	psql -X -q -A -t -d postgres -c "SELECT pg_catalog.pg_cancel_backend($waiter_pg_pid)" >/dev/null 2>&1 || true
+	wait "$shell_pid" 2>/dev/null || true
+	return 0
+}
+
+# write_of <golden dir> <relation>: the PREPARE line of the Shop write inserting into <relation>.
+write_of() {
+	local fn
+	fn=$(grep "^CREATE FUNCTION \"__grizzle__Shop\".w__.*INSERT INTO \"Shop\".\"$2\"" "$1/shop.ddl.sql" | sed -n 's/^CREATE FUNCTION "__grizzle__Shop".\(w__[a-z0-9]*\)(.*/\1/p')
+	grep "$fn(" "$1/shop.statements.sql"
+}
+derived_call() { # derived_call <write PREPARE line> <args>
+	local name
+	name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$1")
+	# auto_explain, loaded and set by the superuser before the role changes, logs each nested statement's plan to the client
+	psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" -c "LOAD 'auto_explain'" \
+		-c "SET auto_explain.log_min_duration = 0" -c "SET auto_explain.log_nested_statements = on" -c "SET client_min_messages = log" \
+		-c 'SET ROLE "l__Shop__till"' -c 'SET ROLE "r__Shop__clerk"' -c "SET grizzle_r.claims = '{}'" -c "$1" -c "EXECUTE $name($2)" 2>&1
+}
+derived_refused() { # derived_refused <what> <out> <constraint> <detail>
+	if ! grep -q "ERROR:  23514:" <<<"$2" || ! grep -q "CONSTRAINT NAME:  $3\$" <<<"$2" || ! grep -qF "DETAIL:  $4" <<<"$2"; then
+		printf 'pg19-qti: %s was not refused 23514 %s with DETAIL %s:\n%s\n' "$1" "$3" "$4" "$2" >&2
+		exit 1
+	fi
+}
+derived_seeks() { # derived_seeks <what> <out> <relation> <index>: the probe's nested plan seeks <relation> by <index>
+	if grep -q "Seq Scan on \"\{0,1\}$3\"\{0,1\} " <<<"$2" || ! grep -q "Index.*Scan using \"\{0,1\}$4\"\{0,1\} on \"\{0,1\}$3\"\{0,1\} " <<<"$2"; then
+		printf 'pg19-qti: %s does not seek %s by %s:\n%s\n' "$1" "$3" "$4" "$2" >&2
+		exit 1
+	fi
+}
+
+# Two served writes racing in two sessions (lane MUTABLE-CYCLE): `race_hold` calls a write in session X and holds its
+# transaction open; `race_against` calls another write in session Y to its commit, under a 10 s lock_timeout, while X holds;
+# `race_release` commits X. Y's output is in $race/Y, X's in $race/X (captured inside the pipeline by tee through X's
+# COMMIT and verified via 'X committed'), and $race/waited holds the wait event Y waited on, read while X held.
+race_principal=()
+race_db=
+race_x_pid=
+race_x_rc=0
+race_hold() { # race_hold <PREPARE line> <args>
+	local name
+	name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$1")
+	race=$(mktemp -d)
+	race_x_pid=
+	race_x_rc=0
+	hold_start "$race" X "$race_db" "$race/X" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose
+	printf '%s\n' "BEGIN;" "${race_principal[@]}" "$1" "EXECUTE $name($2);" "SELECT 'X_PID:' || pg_catalog.pg_backend_pid();" >&"$hold_in"
+	hold_until "X_PID:" || true
+	if [[ "$hold_matched_line" =~ ^X_PID:([0-9]+)$ ]]; then
+		race_x_pid=${BASH_REMATCH[1]}
+	fi
+	if [ -z "$race_x_pid" ]; then
+		hold_close || true
+		printf 'pg19-qti: session X did not reach its end:\n%s\n' "$(cat "$race/X")" >&2; exit 1
+	fi
+}
+race_against() { # race_against <PREPARE line> <args>
+	local name
+	name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$1")
+	( printf '%s\n' "SET lock_timeout = '10s';" "BEGIN;" "${race_principal[@]}" "$1" "EXECUTE $name($2);" "COMMIT;" "SELECT 'Y committed';" \
+		| psql -X -q -A -t -d "$race_db" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose >"$race/Y" 2>&1 || true ) &
+	race_y=$!
+	wait_for_blocked "$race_db" "$race_x_pid" "$race_y" "$race/waited"
+}
+race_release() {
+	race_x_rc=0
+	hold_close "COMMIT;" "SELECT 'X committed';" || race_x_rc=$?
+	wait "$race_y" || true
+}
+race_waited() { # race_waited <what>: Y waited on a lock X held
+	[ -s "$race/waited" ] || { printf 'pg19-qti: %s did not wait on the held write:\n%s\n' "$1" "$(cat "$race/Y")" >&2; exit 1; }
+}
+race_clean() { # race_clean <what>: neither session failed, no deadlock was detected, and both X and Y committed
+	if [ "$race_x_rc" != 0 ] || ! grep -q "X committed" "$race/X" || grep -q "ERROR" "$race/X" "$race/Y" || ! grep -q "Y committed" "$race/Y"; then
+		printf 'pg19-qti: %s failed (X rc=%s):\nX:\n%s\nY:\n%s\n' "$1" "$race_x_rc" "$(cat "$race/X")" "$(cat "$race/Y")" >&2; exit 1
+	fi
+}
+race_refused() { # race_refused <what> <constraint> <detail>: Y was refused 23514 under the law, X committed, never a deadlock
+	if [ "$race_x_rc" != 0 ] || ! grep -q "X committed" "$race/X" || grep -q "ERROR" "$race/X" || grep -q "40P01\|55P03" "$race/Y" || ! grep -q "ERROR:  23514:" "$race/Y" \
+		|| ! grep -q "CONSTRAINT NAME:  $2\$" "$race/Y" || ! grep -qF "DETAIL:  $3" "$race/Y"; then
+		printf 'pg19-qti: %s was not refused 23514 %s with DETAIL %s (X rc=%s):\nX:\n%s\nY:\n%s\n' "$1" "$2" "$3" "$race_x_rc" "$(cat "$race/X")" "$(cat "$race/Y")" >&2
+		exit 1
+	fi
+}
 
 # expect <case> <db> <statement line> <execute args> <expected rows> <index>: the rows, then the generic plan's scan.
 expect() {
@@ -87,7 +470,7 @@ expect() {
 
 # pantry's author_app_author_packageOf: a seek by the whole key, so at most one row and no ORDER BY.
 g="$here/golden/pantry-packageof"
-if required "$g/pantry.ddl.sql"; then
+if in_group media-core && required "$g/pantry.ddl.sql"; then
 	install pantry "$g/pantry.ddl.sql"
 	run "$d" -c "INSERT INTO \"Qti\".\"Package\" VALUES ('$(hex a)'::bytea, '$(hex 1)'::bytea), ('$(hex b)'::bytea, '$(hex 2)'::bytea)"
 	prepare=$(sed -n 1p "$g/pantry.statements.sql")
@@ -97,7 +480,7 @@ fi
 
 # timeback's modulePathsOf: a key set, unnested, each key sought in ModulePath's key; the rows by the whole heading.
 g="$here/golden/qti-modulepaths"
-if required "$g/timeback.ddl.sql"; then
+if in_group media-core && required "$g/timeback.ddl.sql"; then
 	install timeback "$g/timeback.ddl.sql"
 	run "$d" -c "INSERT INTO \"TimebackStored\".\"MediaFile\" VALUES ('json', '$(hex 1)'::bytea), ('json', '$(hex 2)'::bytea), ('json', '$(hex 3)'::bytea)" \
 		-c "INSERT INTO \"TimebackStored\".\"ModulePath\" VALUES ('$(hex 1)'::bytea, 'b', '/b'), ('$(hex 1)'::bytea, 'a', '/a'), ('$(hex 2)'::bytea, 'c', '/c'), ('$(hex 3)'::bytea, 'z', '/z')"
@@ -118,7 +501,7 @@ fi
 # generated read, in the canonical order; a duplicate sku is refused by Product__pkey inside the function; the read
 # role cannot insert directly.
 g="$here/golden/shop"
-if required "$g/shop.ddl.sql"; then
+if in_group scan-pull-counts && required "$g/shop.ddl.sql"; then
 	install shop "$g/shop.ddl.sql"
 	read=$(sed -n 1p "$g/shop.statements.sql")
 	call=$(sed -n 2p "$g/shop.statements.sql")
@@ -154,7 +537,7 @@ fi
 # any table and every row of alice and the course; a second erase of bob changes nothing and is no refusal; the read
 # role cannot delete directly.
 g="$here/golden/erase"
-if required "$g/learning.ddl.sql"; then
+if in_group media-core && required "$g/learning.ddl.sql"; then
 	install learning "$g/learning.ddl.sql"
 	courses=$(sed -n 1p "$g/learning.statements.sql")
 	learners=$(sed -n 2p "$g/learning.statements.sql")
@@ -196,7 +579,7 @@ fi
 # is its own program's write function (two functions, never one name installed twice), each locking as the robust plan
 # orders for its own program, and each, called as the login's principal, writes its own rows.
 g="$here/golden/lock-pair"
-if required "$g/shelves.ddl.sql"; then
+if in_group sequences-founded && required "$g/shelves.ddl.sql"; then
 	install shelves "$g/shelves.ddl.sql"
 	fns=$(run "$d" -c "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = '__grizzle__Shelves' AND p.proname LIKE 'w\_\_%'")
 	if [ "$fns" != 2 ]; then
@@ -224,7 +607,7 @@ fi
 # fresh MediaFile absent); a ModulePath with no MediaFile is refused whole (23503 under the inclusion's own constraint,
 # exactly the orphan's whole child key in DETAIL, nothing written); the reader answers exactly the requested configuration's paths.
 g="$here/golden/qti-media"
-if required "$g/timeback.ddl.sql"; then
+if in_group media-core && required "$g/timeback.ddl.sql"; then
 	# The modulePaths case holds the same installation's roles (cluster-wide): it is retired first.
 	cleanup; dbs=(); roles=()
 	install media "$g/timeback.ddl.sql"
@@ -284,7 +667,7 @@ fi
 # input: no NULL row or cell), the claims, the lock set and its 2 locks, 6 inserts, 10 probes (auto_explain's nested statements). Each budget is a bound that only goes
 # down: a fused probe set lowers it, and any extra seek or statement fails here.
 g="$here/golden/qti-media-whole"
-if required "$g/timeback.ddl.sql"; then
+if in_group media-core && required "$g/timeback.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install whole "$g/timeback.ddl.sql"
 	w=$(sed -n 3p "$g/timeback.statements.sql"); wn=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$w")
@@ -334,7 +717,7 @@ fi
 # EXECUTE on. The loader's writer role writes a row and its digest is SHA-256 of the url's UTF-8 bytes; the same write
 # with the writer's EXECUTE revoked is refused 42501, so the grant the lowering minted is the one the write needs.
 g="$here/golden/helper"
-if [ -f "$g/timeback.ddl.sql" ]; then
+if in_group media-core && [ -f "$g/timeback.ddl.sql" ]; then
 	# The media cases hold the same installation's roles (cluster-wide): they are retired first.
 	cleanup; dbs=(); roles=()
 	install helper "$g/timeback.ddl.sql"
@@ -358,6 +741,7 @@ fi
 # A refusal's DETAIL round trip: the keys a write function gathers (Sql.Print's keysInto, its composite texts sorted,
 # raised as `__keys::text`), one row and six rows holding bytea, commas, quotes, a newline, a backslash, parentheses and
 # braces, read by packages/run's kit.detailKeys exactly as PostgreSQL reads that array back (unnest).
+if in_group media-core; then
 db=grizzle_nemit_detail_$$
 psql -X -q -d postgres -c "CREATE DATABASE $db"
 dbs+=("$db")
@@ -373,6 +757,7 @@ for rowsql in "VALUES ('only', '\\x00'::bytea)" \
 	fi
 done
 echo "pg19-qti: a refusal's DETAIL keys read back exactly as PostgreSQL reads them (one row; six rows of bytea, commas, quotes, a newline)"
+fi
 
 # Set-wise checks over derived relations (lane N-SETDERIVED; fixtures parent-derived.desc and child-derived.desc), each
 # write called as the login's principal: a derived relation has no table, so each commit-time probe reads it through
@@ -382,34 +767,8 @@ echo "pg19-qti: a refusal's DETAIL keys read back exactly as PostgreSQL reads th
 # violating write is refused whole, 23514 under the inclusion's own name, exactly its counterexamples' keys in DETAIL; a
 # valid one is accepted; and each probe, run by the write function, seeks its relation by the index (auto_explain of
 # the function's nested statements), never scanning it.
-# write_of <golden dir> <relation>: the PREPARE line of the write inserting into <relation>.
-write_of() {
-	local fn
-	fn=$(grep "^CREATE FUNCTION \"__grizzle__Shop\".w__.*INSERT INTO \"Shop\".\"$2\"" "$1/shop.ddl.sql" | sed -n 's/^CREATE FUNCTION "__grizzle__Shop".\(w__[a-z0-9]*\)(.*/\1/p')
-	grep "$fn(" "$1/shop.statements.sql"
-}
-derived_call() { # derived_call <write PREPARE line> <args>
-	local name
-	name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$1")
-	# auto_explain, loaded and set by the superuser before the role changes, logs each nested statement's plan to the client
-	psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "LOAD 'pg_plan_advice'" -c "LOAD 'auto_explain'" \
-		-c "SET auto_explain.log_min_duration = 0" -c "SET auto_explain.log_nested_statements = on" -c "SET client_min_messages = log" \
-		-c 'SET ROLE "l__Shop__till"' -c 'SET ROLE "r__Shop__clerk"' -c "SET grizzle_r.claims = '{}'" -c "$1" -c "EXECUTE $name($2)" 2>&1
-}
-derived_refused() { # derived_refused <what> <out> <constraint> <detail>
-	if ! grep -q "ERROR:  23514:" <<<"$2" || ! grep -q "CONSTRAINT NAME:  $3\$" <<<"$2" || ! grep -qF "DETAIL:  $4" <<<"$2"; then
-		printf 'pg19-qti: %s was not refused 23514 %s with DETAIL %s:\n%s\n' "$1" "$3" "$4" "$2" >&2
-		exit 1
-	fi
-}
-derived_seeks() { # derived_seeks <what> <out> <relation> <index>: the probe's nested plan seeks <relation> by <index>
-	if grep -q "Seq Scan on \"\{0,1\}$3\"\{0,1\} " <<<"$2" || ! grep -q "Index.*Scan using \"\{0,1\}$4\"\{0,1\} on \"\{0,1\}$3\"\{0,1\} " <<<"$2"; then
-		printf 'pg19-qti: %s does not seek %s by %s:\n%s\n' "$1" "$3" "$4" "$2" >&2
-		exit 1
-	fi
-}
 g="$here/golden/parent-derived"
-if required "$g/shop.ddl.sql"; then
+if in_group mutable-derived && required "$g/shop.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install derived_parent "$g/shop.ddl.sql"
 	run "$d" -c "INSERT INTO \"Shop\".\"Product\" VALUES ('Tea', 's1')" \
@@ -451,11 +810,11 @@ if required "$g/shop.ddl.sql"; then
 	fname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$fan")
 	as_principal="LOAD 'pg_plan_advice'; SET ROLE \"l__Shop__till\"; SET ROLE \"r__Shop__clerk\"; SET grizzle_r.claims = '{}';"
 	race=$(mktemp -d)
-	coproc X { psql -X -q -A -t -d "$d" -v VERBOSITY=verbose >"$race/X" 2>&1; }
-	echo "BEGIN; $as_principal $addReview; $mention; EXECUTE $rname($(rows_of '{"fred"}' '{"new"}' '{"Tea"}' '{"s1"}')); EXECUTE $mname($(rows_of '{"cat"}' '{"s1"}')); SELECT 'X holds';" >&"${X[1]}"
-	for _ in $(seq 100); do grep -q "X holds" "$race/X" && break; sleep 0.1; done
-	if ! grep -q "X holds" "$race/X"; then
-		echo '\q' >&"${X[1]}"; wait
+	hold_start "$race" X "$d" "$race/X" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose
+	echo "BEGIN; $as_principal $addReview; $mention; EXECUTE $rname($(rows_of '{"fred"}' '{"new"}' '{"Tea"}' '{"s1"}')); EXECUTE $mname($(rows_of '{"cat"}' '{"s1"}')); SELECT 'X holds';" >&"$hold_in"
+	hold_until "X holds" || true
+	if [[ "$hold_matched_line" != "X holds"* ]]; then
+		hold_close || true
 		printf 'pg19-qti: session X did not reach its end:\n%s\n' "$(cat "$race/X")" >&2; exit 1
 	fi
 	principal() { timeout 10 psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "SET lock_timeout = '5s'" -c "BEGIN" \
@@ -463,8 +822,11 @@ if required "$g/shop.ddl.sql"; then
 	other=$(principal -c "$mention" -c "EXECUTE $mname($(rows_of '{"ann","dan"}' '{"s1","s1"}'))" -c "$fan" -c "EXECUTE $fname($(rows_of '{"cat"}' '{"club"}'))" \
 		-c "$addReview" -c "EXECUTE $rname($(rows_of '{"eve"}' '{"fine"}' '{"Tea"}' '{"s1"}'))" -c "COMMIT" -c "SELECT 'Y done'") || true
 	early=$(principal -c "$mention" -c "EXECUTE $mname($(rows_of '{"fred"}' '{"s1"}'))" -c "COMMIT") || true
-	echo "COMMIT;" >&"${X[1]}"; echo '\q' >&"${X[1]}"
-	wait
+	x_rc=0
+	hold_close "COMMIT;" "SELECT 'X committed';" || x_rc=$?
+	if [ "$x_rc" != 0 ] || grep -q "ERROR" "$race/X" || ! grep -q "X committed" "$race/X"; then
+		printf 'pg19-qti: held Mention and Review session X failed to commit (rc=%s):\n%s\n' "$x_rc" "$(cat "$race/X")" >&2; exit 1
+	fi
 	grep -q "Y done" <<<"$other" || { printf 'pg19-qti: writers beside a held Mention and Review write waited or failed:\n%s\n' "$other" >&2; exit 1; }
 	derived_refused "a mention of an uncommitted reviewer" "$early" mentionReviewed '{"(fred,s1)"}'
 	grep -q "lock timeout\|55P03" <<<"$early" && { printf 'pg19-qti: the mention of an uncommitted reviewer waited:\n%s\n' "$early" >&2; exit 1; }
@@ -476,7 +838,7 @@ if required "$g/shop.ddl.sql"; then
 	echo "pg19-qti: the Mention, Fan and Review writes take no lock: writers beside a held Mention and Review write never wait, a mention of an uncommitted reviewer is refused at once, 0 orphans"
 fi
 g="$here/golden/child-derived"
-if required "$g/shop.ddl.sql"; then
+if in_group mutable-derived && required "$g/shop.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install derived_child "$g/shop.ddl.sql"
 	run "$d" -c "INSERT INTO \"Shop\".\"Product\" VALUES ('Tea', 's1')"
@@ -495,7 +857,7 @@ fi
 # no row of the list holds, 23514 under the inclusion's name with the row's key in DETAIL, before inserting it; the
 # table's CHECK refuses the same pair from any other writer.
 g="$here/golden/constant-parent"
-if required "$g/shop.ddl.sql"; then
+if in_group mutable-derived && required "$g/shop.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install constant_parent "$g/shop.ddl.sql"
 	tag=$(write_of "$g" Tag)
@@ -514,7 +876,7 @@ fi
 # and Pull own, so its writer reads and advances each owner through every family it appends to. Each of its append
 # policies is one per table (two of one name on one table fail 42710): the DDL installs whole.
 g="$here/golden/current-counts"
-if required "$g/checks.ddl.sql"; then
+if in_group scan-pull-counts && required "$g/checks.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install current_counts "$g/checks.ddl.sql"
 	dup=$(run "$d" -c "SELECT c.relname || ' ' || p.polname FROM pg_catalog.pg_policy p JOIN pg_catalog.pg_class c ON c.oid = p.polrelid GROUP BY 1 HAVING count(*) > 1")
@@ -531,7 +893,7 @@ fi
 # pred(number)] (a head names a version with a successor), seeks Version at at + 1: a head at 2 of a document holding
 # version 3 is accepted, a head at 0 of one holding no version 1 is refused naming its key.
 g="$here/golden/gapless"
-if required "$g/docs.ddl.sql"; then
+if in_group sequences-founded && required "$g/docs.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install gapless "$g/docs.ddl.sql"
 	# each write's PREPARE line, found by its program's statement name (programs.json), never by its call's spelling
@@ -598,7 +960,7 @@ fi
 # refused 23505 by the key; 64 numbers in one call take at most three seeks of the key a row (the arbiter's, the
 # replay probe's of a stored row that differs, the predecessor's).
 g="$here/golden/dense-sequence"
-if required "$g/ledger.ddl.sql"; then
+if in_group sequences-founded && required "$g/ledger.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install dense_sequence "$g/ledger.ddl.sql"
 	pn=$(jq -r '.publish[0]' "$g/ledger.programs.json"); pw=$(grep "PREPARE $pn[ (]" "$g/ledger.statements.sql")
@@ -660,7 +1022,7 @@ fi
 # order, is accepted with its counts; a child appended later advances its parent; a cycle, a dangling parent, a gap and
 # a slot twice are refused whole under the hierarchy's name; 64 children in one call take at most five seeks a row.
 g="$here/golden/hierarchy"
-if required "$g/standards.ddl.sql"; then
+if in_group sequences-founded && required "$g/standards.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install hierarchy "$g/standards.ddl.sql"
 	hn=$(jq -r '.loadOutline[0]' "$g/standards.programs.json"); hw=$(grep "PREPARE $hn[ (]" "$g/standards.statements.sql")
@@ -736,7 +1098,7 @@ fi
 # advanced owner, never a count: a close that miscounts, a page after its pull's close and a run after its subject are
 # each refused whole, 23514 under the law's name, the child's key in DETAIL.
 g="$here/golden/counts"
-if required "$g/pulls.ddl.sql"; then
+if in_group scan-pull-counts && required "$g/pulls.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install counts "$g/pulls.ddl.sql"
 	# the PREPARE line of the write function inserting into <relation> (and not into <other>, where two do)
@@ -790,55 +1152,6 @@ if required "$g/pulls.ddl.sql"; then
 		|| { printf 'pg19-qti: the late run does not seek Subject by its key:\n%s\n' "$out" >&2; exit 1; }
 	echo "pg19-qti: stated-equals-stored counts: a close at its pull's count and a subject with its stated runs are accepted; a miscounted close, a page after its close and a run after its subject are refused whole, each probe a keyed seek"
 fi
-# Two served writes racing in two sessions (lane MUTABLE-CYCLE): `hold` calls a write in session X and holds its
-# transaction open; `against` calls another write in session Y to its commit, under a 10 s lock_timeout, while X holds;
-# `release` commits X. Y's output is in $race/Y, X's in $race/X, and $race/waited holds the wait event Y waited on,
-# where it waited (pg_stat_activity), read while X held.
-race_principal=()
-race_db=
-race_hold() { # race_hold <PREPARE line> <args>
-	local name
-	name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$1")
-	race=$(mktemp -d)
-	coproc X { psql -X -q -A -t -d "$race_db" -v VERBOSITY=verbose >"$race/X" 2>&1; }
-	printf '%s\n' "BEGIN;" "${race_principal[@]}" "$1" "EXECUTE $name($2);" "SELECT 'X holds';" >&"${X[1]}"
-	for _ in $(seq 100); do grep -q "X holds" "$race/X" && return 0; sleep 0.1; done
-	echo '\q' >&"${X[1]}"; wait
-	printf 'pg19-qti: session X did not reach its end:\n%s\n' "$(cat "$race/X")" >&2; exit 1
-}
-race_against() { # race_against <PREPARE line> <args>
-	local name
-	name=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$1")
-	( printf '%s\n' "SET lock_timeout = '10s';" "BEGIN;" "${race_principal[@]}" "$1" "EXECUTE $name($2);" "COMMIT;" "SELECT 'Y committed';" \
-		| psql -X -q -A -t -d "$race_db" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose >"$race/Y" 2>&1 || true ) &
-	race_y=$!
-	: >"$race/waited"
-	for _ in $(seq 50); do
-		psql -X -q -A -t -d postgres -c "SELECT wait_event_type || ' ' || wait_event FROM pg_stat_activity WHERE datname = '$race_db' AND wait_event_type = 'Lock'" >"$race/waited"
-		[ -s "$race/waited" ] && break
-		grep -q "Y committed\|ERROR" "$race/Y" && break
-		sleep 0.1
-	done
-}
-race_release() {
-	echo "COMMIT;" >&"${X[1]}"; echo '\q' >&"${X[1]}"
-	wait "$race_y"; wait
-}
-race_waited() { # race_waited <what>: Y waited on a lock X held
-	[ -s "$race/waited" ] || { printf 'pg19-qti: %s did not wait on the held write:\n%s\n' "$1" "$(cat "$race/Y")" >&2; exit 1; }
-}
-race_clean() { # race_clean <what>: neither session failed, no deadlock was detected, and Y committed
-	if grep -q "ERROR" "$race/X" "$race/Y" || ! grep -q "Y committed" "$race/Y"; then
-		printf 'pg19-qti: %s failed:\nX:\n%s\nY:\n%s\n' "$1" "$(cat "$race/X")" "$(cat "$race/Y")" >&2; exit 1
-	fi
-}
-race_refused() { # race_refused <what> <constraint> <detail>: Y was refused 23514 under the law, X committed, never a deadlock
-	if grep -q "ERROR" "$race/X" || grep -q "40P01\|55P03" "$race/Y" || ! grep -q "ERROR:  23514:" "$race/Y" \
-		|| ! grep -q "CONSTRAINT NAME:  $2\$" "$race/Y" || ! grep -qF "DETAIL:  $3" "$race/Y"; then
-		printf 'pg19-qti: %s was not refused 23514 %s with DETAIL %s:\nX:\n%s\nY:\n%s\n' "$1" "$2" "$3" "$(cat "$race/X")" "$(cat "$race/Y")" >&2
-		exit 1
-	fi
-}
 # Locking commit-time probes (lane MUTABLE-CYCLE; fixture mutable-cycle.desc): Product and Stock are mutable (lock group
 # ShopSku, keyed by sku), Product[sku] ⊆ Stock[sku] ⊆ Product[sku] a cycle of inclusions whose both sides lose rows, and
 # Review[sku] ⊆ Product[sku] an insert-only child of a mutable parent. Each arrival's probe locks the parent rows its
@@ -850,7 +1163,7 @@ race_refused() { # race_refused <what> <constraint> <detail>: Y was refused 2351
 # each law: no write takes an advisory lock for one (the Review write, whose only lock would be reviewOfProduct's, takes
 # none), so dropping the Review probe's FOR KEY SHARE leaves an orphan (pg19-qti.test.ts's kill).
 g="$here/golden/mutable-cycle"
-if required "$g/shop.ddl.sql"; then
+if in_group mutable-derived && required "$g/shop.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install mutable_cycle "$g/shop.ddl.sql"
 	race_db=$d
@@ -924,7 +1237,7 @@ fi
 # is refused doneHeld (its probe of the advanced pull's children sees the close). Never a closed pull with an uncounted
 # page.
 g="$here/golden/counts"
-if required "$g/pulls.ddl.sql"; then
+if in_group scan-pull-counts && required "$g/pulls.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install counts_race "$g/pulls.ddl.sql"
 	race_db=$d
@@ -957,7 +1270,7 @@ fi
 # other exists: both are judged at commit (Check.Catalogue's enforcementAt). One call founds a pair; a person with no
 # card and a card with no person are each refused 23514 under the law's name, the row's key in DETAIL, leaving no row.
 g="$here/golden/load-sets"
-if required "$g/sets.ddl.sql"; then
+if in_group sequences-founded && required "$g/sets.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install sets_cycle "$g/sets.ddl.sql"
 	if grep '^ALTER TABLE "Sets"\.' "$g/sets.ddl.sql" | grep -q "FOREIGN KEY"; then
@@ -989,7 +1302,7 @@ fi
 # 23514 under the constraint's name with its keys in DETAIL; a valid one is accepted; the key probe seeks Review by its
 # key's sku prefix.
 g="$here/golden/derived-probes"
-if required "$g/shop.ddl.sql"; then
+if in_group mutable-derived && required "$g/shop.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install derived_probes "$g/shop.ddl.sql"
 	run "$d" -c "INSERT INTO \"Shop\".\"Product\" VALUES ('Tea', 's1'), ('Cake', 's2')"
@@ -1023,7 +1336,7 @@ fi
 # sessions racing to take a second unended sitting of one test are serialized: the second waits for the first's commit,
 # then is refused.
 g="$here/golden/derived-keys"
-if required "$g/sittings.ddl.sql"; then
+if in_group mutable-derived && required "$g/sittings.ddl.sql"; then
 	grep -q UnendedSitting_child_stage_key "$g/sittings.ddl.sql" && { echo "pg19-qti: the proved key UnendedSitting_child_stage_key is checked" >&2; exit 1; }
 	cleanup; dbs=(); roles=()
 	install derived_keys "$g/sittings.ddl.sql"
@@ -1086,23 +1399,43 @@ if required "$g/sittings.ddl.sql"; then
 	out=$(sit_call "$expiries" "$(rows_of '{c1}' '{n2}')"); accepted "an expiry of an open assignment" "$out"
 	[ "$(run "$d" -c "SELECT count(*) FROM \"Sittings\".\"Attempt\"") $(run "$d" -c "SELECT count(*) FROM \"Sittings\".\"CatOutcomeFeed\"") $(run "$d" -c "SELECT count(*) FROM \"Sittings\".\"ItemStage\"")" = "1 1 1" ] \
 		|| { echo "pg19-qti: a refused write left rows behind" >&2; exit 1; }
-	# The race: X takes a sitting of (c9, p, t9) and holds its transaction 3 s; Y, started while X holds, takes another
-	# of the same test. Y waits for X's commit, then its probe sees X's sitting and refuses it; one sitting stands.
+	# The race: X takes a sitting of (c9, p, t9) and holds its transaction open; Y, started while X holds, takes another
+	# of the same test. Y blocks on X's lock (observed via pg_blocking_pids), then after X commits its probe sees X's
+	# sitting and refuses it; one sitting stands.
 	race=$(mktemp -d)
-	start=$(date +%s.%N)
-	sit_call "$sessions" "$(rows_of '{c9}' '{p}' '{t9}' '{sA}')" "SELECT pg_sleep(3)" >"$race/X" 2>&1 &
-	xp=$!
-	sleep 1
-	out=$(sit_call "$sessions" "$(rows_of '{c9}' '{p}' '{t9}' '{sB}')" || true)
-	took=$(echo "$(date +%s.%N) - $start" | bc)
-	wait $xp
+	sname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$sessions")
+	hold_start "$race" X "$d" "$race/X" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose
+	printf '%s\n' "LOAD 'pg_plan_advice';" "LOAD 'auto_explain';" "SET auto_explain.log_min_duration = 0;" \
+		"SET auto_explain.log_nested_statements = on;" "SET client_min_messages = log;" \
+		'SET ROLE "l__Sittings__desk";' 'SET ROLE "r__Sittings__proctor";' "SET grizzle_r.claims = '{}';" \
+		"$sessions" "BEGIN;" "EXECUTE $sname($(rows_of '{c9}' '{p}' '{t9}' '{sA}'));" \
+		"SELECT 'X_PID:' || pg_catalog.pg_backend_pid();" >&"$hold_in"
+	hold_until "X_PID:" || true
+	x_pid=
+	if [[ "$hold_matched_line" =~ ^X_PID:([0-9]+)$ ]]; then
+		x_pid=${BASH_REMATCH[1]}
+	fi
+	if [ -z "$x_pid" ]; then
+		hold_close || true
+		printf 'pg19-qti: session X did not reach its end:\n%s\n' "$(cat "$race/X")" >&2; exit 1
+	fi
+	( sit_call "$sessions" "$(rows_of '{c9}' '{p}' '{t9}' '{sB}')" >"$race/Y" 2>&1 || true ) &
+	yp=$!
+	wait_for_blocked "$d" "$x_pid" "$yp" "$race/waited"
+	x_rc=0
+	hold_close "COMMIT;" "SELECT 'X committed';" || x_rc=$?
+	wait "$yp" || true
+	out=$(cat "$race/Y")
+	if [ "$x_rc" != 0 ] || ! grep -q "X committed" "$race/X"; then
+		printf 'pg19-qti: the first racing sitting failed to commit (rc=%s):\n%s\n' "$x_rc" "$(cat "$race/X")" >&2; exit 1
+	fi
 	accepted "the first racing sitting" "$(cat "$race/X")"
 	derived_refused "the second racing sitting" "$out" UnendedSitting__UnendedSitting_child_package_path_key__key '{"(c9,p,t9)"}'
-	[ "$(echo "$took >= 3" | bc)" = 1 ] || { printf 'pg19-qti: the second racing sitting did not wait for the first (%s s)\n' "$took" >&2; exit 1; }
+	[ -s "$race/waited" ] || { printf 'pg19-qti: the second racing sitting did not wait on the first'"'"'s lock:\n%s\n' "$out" >&2; exit 1; }
 	[ "$(run "$d" -c "SELECT count(*) FROM \"Sittings\".\"TestSession\" WHERE child = 'c9'")" = 1 ] \
 		|| { echo "pg19-qti: the race left two sittings of one test" >&2; exit 1; }
 	rm -r "$race"
-	echo "pg19-qti: keys declared over derived relations hold as laws: conforming writes accepted, violating ones refused 23514 under the key, each probe a keyed seek, a proved key unchecked, a racing second sitting serialized after the first and refused (${took} s)"
+	echo "pg19-qti: keys declared over derived relations hold as laws: conforming writes accepted, violating ones refused 23514 under the key, each probe a keyed seek, a proved key unchecked, a racing second sitting serialized after the first and refused"
 fi
 # A law over content joined to learner rows, at a founded key (lane DERIVED-SIDE-KEYED, implied constraints emit no check
 # emit nothing; fixture founded-law.desc): Product is clocked under the write-once group Catalog (its key, sku, founded
@@ -1114,7 +1447,7 @@ fi
 # call founds only the skus of the rows it adds (an exact replay none, so it is accepted; a row at a founded key from
 # another transaction is refused 23503, held by the founded section below).
 g="$here/golden/founded-law"
-if required "$g/shop.ddl.sql"; then
+if in_group sequences-founded && required "$g/shop.ddl.sql"; then
 	product=$(grep '^CREATE FUNCTION "__grizzle__Shop".w__.*INSERT INTO "Shop"."Product"' "$g/shop.ddl.sql")
 	review=$(grep '^CREATE FUNCTION "__grizzle__Shop".w__.*INSERT INTO "Shop"."Review"' "$g/shop.ddl.sql")
 	grep -q reviewerNotAnon <<<"$product" && { echo "pg19-qti: the founding Product write probes reviewerNotAnon" >&2; exit 1; }
@@ -1148,7 +1481,7 @@ fi
 # holds neither reviewerNotAnon's probe nor ReviewedName's key's (derived-probes' write holds both), every write of a
 # review is refused 23514 by the domain, whether called or direct, and every read of Review answers no row.
 g="$here/golden/empty-enum"
-if required "$g/shop.ddl.sql"; then
+if in_group scan-pull-counts && required "$g/shop.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install empty_enum "$g/shop.ddl.sql"
 	grep -q '^CREATE DOMAIN "Shop"."Nothing" AS int2 .*ANY (.{}.::int2\[\])' "$g/shop.ddl.sql" \
@@ -1176,7 +1509,7 @@ fi
 # Moments; openSpans writes Span.during = rangeOf(at, at + 1) of every Sign, an int8range. Each range is [lo, hi), never
 # empty: a sign whose end is not past its start writes no window, and every range read back is the exact [lo, hi).
 g="$here/golden/range-of"
-if required "$g/shop.ddl.sql"; then
+if in_group scan-pull-counts && required "$g/shop.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install range_of "$g/shop.ddl.sql"
 	run "$d" -c "INSERT INTO \"Shop\".\"Sign\" (\"at\", \"end\", \"id\") VALUES (10, 20, 1), (30, 30, 2), (40, 41, 3)"
@@ -1205,7 +1538,7 @@ fi
 # A derived relation of two rules (fixture derived-union.desc, QTI-service's A2): Named is Product's names and Review's
 # product names; namesOf(sku) reads it as the union of its two rules, each a seek of its relation by sku.
 g="$here/golden/derived-union"
-if required "$g/shop.ddl.sql"; then
+if in_group mutable-derived && required "$g/shop.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install derived_union "$g/shop.ddl.sql"
 	run "$d" -c "INSERT INTO \"Shop\".\"Product\" VALUES ('Tea', 's1'), ('Cake', 's2')" \
@@ -1229,7 +1562,7 @@ fi
 # an arm breaking its own check, a text past its bound, an unknown tag; the inner sum's domain refuses an outer arm
 # holding an inner cell that is no arm.
 g="$here/golden/sums"
-if required "$g/sums.ddl.sql"; then
+if in_group sequences-founded && required "$g/sums.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install sums "$g/sums.ddl.sql"
 	stmt() { # stmt <program>: its PREPARE line, by its one statement's name in the compiler's record (sums.programs.json)
@@ -1295,7 +1628,7 @@ fi
 # transaction writing there is refused whole, 23503 under the founding table's key, the shelf in DETAIL; a writer racing
 # a founder in flight waits for it, and is refused when it commits, or founds the shelf itself when it rolls back.
 g="$here/golden/founded"
-if required "$g/shelves.ddl.sql"; then
+if in_group sequences-founded && required "$g/shelves.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install founded "$g/shelves.ddl.sql"
 	a=$(sed -n 1p "$g/shelves.statements.sql"); an=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$a")
@@ -1326,21 +1659,42 @@ if required "$g/shelves.ddl.sql"; then
 	founded_accepted "a replay beside a new shelf" "$(founded_call "EXECUTE $an($(rows_of '{"s1","s5"}' '{"a","a"}'));")"
 	[ "$(skus s1)/$(skus s5)" = "a,b/a" ] || { printf 'pg19-qti: the replays left %s/%s\n' "$(skus s1)" "$(skus s5)" >&2; exit 1; }
 	founded_refused "a late row at a shelf a replay founded" "$(founded_call "$(put s5 b)")" s5
-	founded_call "BEGIN; $(put s6 a) SELECT pg_sleep(2); COMMIT;" >/dev/null &
-	first=$!; sleep 0.5
-	out=$(founded_call "$(put s6 a)"); wait $first
+	founded_race() { # founded_race <what> <first_put> <first_end> <second_put>
+		local rdir x_pid yp x_rc=0
+		rdir=$(mktemp -d)
+		hold_start "$rdir" X "$d" "$rdir/X" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose
+		printf '%s\n' "LOAD 'pg_plan_advice';" 'SET ROLE "l__Shelves__till";' 'SET ROLE "r__Shelves__clerk";' \
+			"SET grizzle_r.claims = '{}';" "$a" "BEGIN;" "$2" "SELECT 'X_PID:' || pg_catalog.pg_backend_pid();" >&"$hold_in"
+		hold_until "X_PID:" || true
+		x_pid=
+		if [[ "$hold_matched_line" =~ ^X_PID:([0-9]+)$ ]]; then
+			x_pid=${BASH_REMATCH[1]}
+		fi
+		if [ -z "$x_pid" ]; then
+			hold_close || true
+			printf 'pg19-qti: %s founder did not reach its hold:\n%s\n' "$1" "$(cat "$rdir/X")" >&2; rm -rf "$rdir"; exit 1
+		fi
+		( founded_call "$4" >"$rdir/Y" 2>&1 ) &
+		yp=$!
+		wait_for_blocked "$d" "$x_pid" "$yp" "$rdir/waited"
+		hold_close "$3;" "SELECT 'X ended';" || x_rc=$?
+		wait "$yp" || true
+		if [ "$x_rc" != 0 ] || grep -q "ERROR" "$rdir/X" || ! grep -q "X ended" "$rdir/X"; then
+			printf 'pg19-qti: %s founder failed at %s (rc=%s):\n%s\n' "$1" "$3" "$x_rc" "$(cat "$rdir/X")" >&2; rm -rf "$rdir"; exit 1
+		fi
+		[ -s "$rdir/waited" ] || { printf 'pg19-qti: %s did not wait on the founder:\n%s\n' "$1" "$(cat "$rdir/Y")" >&2; rm -rf "$rdir"; exit 1; }
+		out=$(cat "$rdir/Y")
+		rm -rf "$rdir"
+	}
+	founded_race "an exact replay racing its founder" "$(put s6 a)" "COMMIT" "$(put s6 a)"
 	founded_accepted "an exact replay racing its founder" "$out"
 	[ "$(skus s6)" = "a" ] || { printf 'pg19-qti: the replay race left %s\n' "$(skus s6)" >&2; exit 1; }
 	[ "$(run "$d" -c "SELECT count(*) FROM \"__grizzle__Shelves\".\"fd__Shelves__Shelf\" WHERE shelf IN ('s1', 's5', 's6')")" = "3" ] \
 		|| { echo "pg19-qti: a replay founded a key twice or lost one" >&2; exit 1; }
-	founded_call "BEGIN; $(put s3 a) SELECT pg_sleep(2); COMMIT;" >/dev/null &
-	first=$!; sleep 0.5
-	out=$(founded_call "$(put s3 b)"); wait $first
+	founded_race "a writer racing a founder that commits" "$(put s3 a)" "COMMIT" "$(put s3 b)"
 	founded_refused "a writer racing a founder that commits" "$out" s3
 	[ "$(skus s3)" = "a" ] || { printf 'pg19-qti: the race left %s\n' "$(skus s3)" >&2; exit 1; }
-	founded_call "BEGIN; $(put s4 a) SELECT pg_sleep(2); ROLLBACK;" >/dev/null &
-	first=$!; sleep 0.5
-	out=$(founded_call "$(put s4 b)"); wait $first
+	founded_race "a writer after a founder that rolled back" "$(put s4 a)" "ROLLBACK" "$(put s4 b)"
 	founded_accepted "a writer after a founder that rolled back" "$out"
 	[ "$(skus s4)" = "b" ] || { printf 'pg19-qti: the rolled-back race left %s\n' "$(skus s4)" >&2; exit 1; }
 	echo "pg19-qti: a founded shelf holds its founding transaction's rows alone; an exact replay founds nothing and is accepted, a replay beside a new shelf founds it alone; a racing writer waits, then is refused or founds"
@@ -1352,7 +1706,7 @@ fi
 # loops are exactly the keys) and no node reads a table sequentially; products, its program's declared scan of
 # Product, reads Product's rows once.
 g="$here/golden/scan"
-if required "$g/shop.ddl.sql"; then
+if in_group scan-pull-counts && required "$g/shop.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install scan "$g/shop.ddl.sql"
 	seq 1 40000 | awk '{ print "p" $1 "\ts" $1 }' | run "$d" -c "COPY \"Shop\".\"Product\" FROM STDIN"
@@ -1390,7 +1744,7 @@ fi
 # Product__pkey and the Boolean is the residual filter: onSale answers k1's row and not k2's, notOnSale the reverse, and
 # whenFlag / whenNotFlag answer k1's row exactly when the flag is true / false.
 g="$here/golden/bool-conjuncts"
-if required "$g/shop.ddl.sql"; then
+if in_group scan-pull-counts && required "$g/shop.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install bools "$g/shop.ddl.sql"
 	run "$d" -c "INSERT INTO \"Shop\".\"Product\" VALUES ('Apple', true, 'k1'), ('Pear', false, 'k2')"
@@ -1419,7 +1773,7 @@ fi
 # (a review of that key and author already stored with another body: Review__pkey) refuses the whole call, so the
 # product stratum 0 inserted is not stored either.
 g="$here/golden/strata"
-if required "$g/strata.ddl.sql"; then
+if in_group media-core && required "$g/strata.ddl.sql"; then
 	install strata "$g/strata.ddl.sql"
 	call=$(grep -E "PREPARE $(jq -er '.addReviewed | if length == 1 then .[0] else error("not one statement") end' "$g/strata.programs.json")\(" "$g/strata.statements.sql")
 	cname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$call")
@@ -1456,7 +1810,7 @@ fi
 # 3 rows. The same read as a write's read-back after a call that wrote OwnerClaim keeps the join (the call's own rows are
 # no committed state). The rows are inserted into OwnerClaim and LiveOwner alike (a direct insert runs no maintenance).
 g="$here/golden/owned-setwise"
-if required "$g/owned.ddl.sql"; then
+if in_group stored-owned && required "$g/owned.ddl.sql"; then
 	install owned "$g/owned.ddl.sql"
 	# 2,000 entries over 10 kinds; every fifth owned, by 20 owners, each at its entry's (identifier, kind)
 	run "$d" -c "INSERT INTO \"Owned\".\"Entry\" SELECT i % 7 = 0, 'e' || lpad(i::text, 5, '0'), i % 10 FROM generate_series(1, 2000) i" \
@@ -1566,7 +1920,7 @@ fi
 # fence: PostgreSQL's simplify_EXISTS_query declines it, so no exists_to_any alternative is planned) or a Seq Scan. The
 # bound: one B-tree descent per output row per mark.
 g="$here/golden/marks"
-if required "$g/owned.ddl.sql"; then
+if in_group stored-owned && required "$g/owned.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install marks "$g/owned.ddl.sql"
 	# 2,000 entries over 10 kinds; every fifth owned, every third blocked, every seventh flagged
@@ -1649,7 +2003,7 @@ fi
 # selection; two featured products of one name are refused 23505 under the index's name, and products of one name of
 # which at most one is featured are each stored.
 g="$here/golden/partial-key"
-if required "$g/shop.ddl.sql"; then
+if in_group scan-pull-counts && required "$g/shop.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install partial_key "$g/shop.ddl.sql"
 	def=$(run "$d" -c "SELECT pg_catalog.pg_get_indexdef(i.indexrelid) FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid WHERE c.relname = 'Product__featuredName__key'")
@@ -1677,7 +2031,7 @@ fi
 # fast: each arm reads at most its limit plus the rows of the due it stops in (the ties its Incremental Sort orders),
 # and every index search is that walk's or one of its two probes per row read.
 g="$here/golden/den-due"
-if required "$g/jobs.ddl.sql"; then
+if in_group den-due && required "$g/jobs.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install den_due "$g/jobs.ddl.sql"
 	run "$d" -c "INSERT INTO \"Jobs\".\"SweepsRoot\" SELECT now(), 0, sha256(int8send(i)) FROM generate_series(1, 1000) i" \
@@ -1745,14 +2099,17 @@ if required "$g/jobs.ddl.sql"; then
 	tasks=$(jobs_prepare SweepsAddTasks); claims=$(jobs_prepare SweepsAddClaims); requeues=$(jobs_prepare SweepsAddRequeues); results=$(jobs_prepare SweepsAddResults)
 	[ -n "$tasks" ] && [ -n "$claims" ] && [ -n "$requeues" ] && [ -n "$results" ] || { echo "pg19-qti: den-due's writes are missing from the goldens" >&2; exit 1; }
 	def_of() { sed -n 's/^INSERT INTO "Jobs"."[A-Za-z]*" ([^)]*) \(SELECT .*\);$/\1/p' <<<"$1"; }
+	rf_cols=$(sed -n 's/^INSERT INTO "Jobs"."[A-Za-z]*" (\([^)]*\)).*/\1/p' <<<"$ready_first")
+	rf_def=$(def_of "$ready_first")
+	ra_cols=$(sed -n 's/^INSERT INTO "Jobs"."[A-Za-z]*" (\([^)]*\)).*/\1/p' <<<"$ready_again")
+	ra_def=$(def_of "$ready_again")
 	ready_equal() { # ready_equal <after what>: each stored relation is exactly its definition
-		local rel fill def diff
-		for rel in SweepsReadyFirst SweepsReadyAgain; do
-			fill=$(grep "^INSERT INTO \"Jobs\".\"$rel\"" "$g/jobs.ddl.sql"); def=$(def_of "$fill")
-			cols=$(sed -n 's/^INSERT INTO "Jobs"."[A-Za-z]*" (\([^)]*\)).*/\1/p' <<<"$fill")
-			diff=$(run "$d" -c "SELECT count(*) FROM ((SELECT $cols FROM \"Jobs\".\"$rel\" EXCEPT $def) UNION ALL ($def EXCEPT SELECT $cols FROM \"Jobs\".\"$rel\")) x")
-			[ "$diff" = 0 ] || { printf 'pg19-qti: after %s %s differs from its definition in %s rows\n' "$1" "$rel" "$diff" >&2; exit 1; }
-		done
+		local diffs d1 d2
+		diffs=$(run "$d" \
+			-c "WITH s1 AS MATERIALIZED (SELECT $rf_cols FROM \"Jobs\".\"SweepsReadyFirst\"), d1 AS MATERIALIZED ($rf_def), s2 AS MATERIALIZED (SELECT $ra_cols FROM \"Jobs\".\"SweepsReadyAgain\"), d2 AS MATERIALIZED ($ra_def) SELECT (SELECT count(*) FROM ((SELECT * FROM s1 EXCEPT SELECT * FROM d1) UNION ALL (SELECT * FROM d1 EXCEPT SELECT * FROM s1)) x)::text || '|' || (SELECT count(*) FROM ((SELECT * FROM s2 EXCEPT SELECT * FROM d2) UNION ALL (SELECT * FROM d2 EXCEPT SELECT * FROM s2)) y)::text")
+		IFS='|' read -r d1 d2 <<<"$diffs"
+		[ "$d1" = 0 ] || { printf 'pg19-qti: after %s SweepsReadyFirst differs from its definition in %s rows\n' "$1" "$d1" >&2; exit 1; }
+		[ "$d2" = 0 ] || { printf 'pg19-qti: after %s SweepsReadyAgain differs from its definition in %s rows\n' "$1" "$d2" >&2; exit 1; }
 	}
 	jobs_call() { # jobs_call <what> <write PREPARE line> <args>: the call succeeds, seeks every table, and both stored relations equal their definitions
 		local name out
@@ -1771,19 +2128,19 @@ if required "$g/jobs.ddl.sql"; then
 	r="sha256(int8send(1::int8))"
 	ids=$(run "$d" -c "SELECT encode(sha256('b1-task-a'), 'hex'), encode(sha256('b1-task-b'), 'hex'), encode($r, 'hex'), encode(sha256('holder'), 'hex')")
 	IFS='|' read -r ta tb rh hh <<<"$ids"
-	hex() { echo "decode('$1', 'hex')"; }
-	a1=$(run "$d" -c "SELECT encode($(framed "$(hex "$rh")" "$(hex "$ta")"), 'hex')"); b1=$(run "$d" -c "SELECT encode($(framed "$(hex "$rh")" "$(hex "$tb")"), 'hex')")
-	a2=$(run "$d" -c "SELECT encode(sha256(int8send(octet_length($(hex "$a1"))::int8) || $(hex "$a1")), 'hex')"); b2=$(run "$d" -c "SELECT encode(sha256(int8send(octet_length($(hex "$b1"))::int8) || $(hex "$b1")), 'hex')")
-	arr() { echo "ARRAY[$(hex "$1")]"; }
+	decode_hex() { echo "decode('$1', 'hex')"; }
+	a1=$(run "$d" -c "SELECT encode($(framed "$(decode_hex "$rh")" "$(decode_hex "$ta")"), 'hex')"); b1=$(run "$d" -c "SELECT encode($(framed "$(decode_hex "$rh")" "$(decode_hex "$tb")"), 'hex')")
+	a2=$(run "$d" -c "SELECT encode(sha256(int8send(octet_length($(decode_hex "$a1"))::int8) || $(decode_hex "$a1")), 'hex')"); b2=$(run "$d" -c "SELECT encode(sha256(int8send(octet_length($(decode_hex "$b1"))::int8) || $(decode_hex "$b1")), 'hex')")
+	arr() { echo "ARRAY[$(decode_hex "$1")]"; }
 	seen=
 	ready_equal "the fill"
-	jobs_call "two tasks arriving" "$tasks" "$(rows_sql "ARRAY[now() - interval '1 hour', now() - interval '1 hour']" "'{0,0}'::int8[]" "ARRAY[$(hex "$rh"), $(hex "$rh")]" "ARRAY[$(hex "$ta"), $(hex "$tb")]")"
-	[ "$(run "$d" -c "SELECT count(*) FROM \"Jobs\".\"SweepsReadyFirst\" WHERE task IN ($(hex "$ta"), $(hex "$tb"))")" = 2 ] || { echo "pg19-qti: the new tasks are not ready" >&2; exit 1; }
-	jobs_call "their first claims" "$claims" "$(rows_sql "ARRAY[$(hex "$a1"), $(hex "$b1")]" "ARRAY[$(hex "$hh"), $(hex "$hh")]" "ARRAY[$(hex "$rh"), $(hex "$rh")]" "ARRAY[$(hex "$ta"), $(hex "$tb")]" "ARRAY[now() + interval '1 minute', now() + interval '1 minute']")"
-	run "$d" -c "INSERT INTO \"Jobs\".\"SweepsAttemptEnd\" VALUES (now(), $(hex "$a1"), 3, $(hex "$rh"), $(hex "$ta")), (now(), $(hex "$b1"), 3, $(hex "$rh"), $(hex "$tb"))"
-	req_rows=$(rows_sql "ARRAY[$(hex "$a1"), $(hex "$b1")]" "ARRAY['2026-01-01T00:00:00Z'::timestamptz, '2026-01-01T00:00:00Z'::timestamptz]" "'{0,0}'::int8[]" "ARRAY[$(hex "$rh"), $(hex "$rh")]" "ARRAY[$(hex "$ta"), $(hex "$tb")]")
+	jobs_call "two tasks arriving" "$tasks" "$(rows_sql "ARRAY[now() - interval '1 hour', now() - interval '1 hour']" "'{0,0}'::int8[]" "ARRAY[$(decode_hex "$rh"), $(decode_hex "$rh")]" "ARRAY[$(decode_hex "$ta"), $(decode_hex "$tb")]")"
+	[ "$(run "$d" -c "SELECT count(*) FROM \"Jobs\".\"SweepsReadyFirst\" WHERE task IN ($(decode_hex "$ta"), $(decode_hex "$tb"))")" = 2 ] || { echo "pg19-qti: the new tasks are not ready" >&2; exit 1; }
+	jobs_call "their first claims" "$claims" "$(rows_sql "ARRAY[$(decode_hex "$a1"), $(decode_hex "$b1")]" "ARRAY[$(decode_hex "$hh"), $(decode_hex "$hh")]" "ARRAY[$(decode_hex "$rh"), $(decode_hex "$rh")]" "ARRAY[$(decode_hex "$ta"), $(decode_hex "$tb")]" "ARRAY[now() + interval '1 minute', now() + interval '1 minute']")"
+	run "$d" -c "INSERT INTO \"Jobs\".\"SweepsAttemptEnd\" VALUES (now(), $(decode_hex "$a1"), 3, $(decode_hex "$rh"), $(decode_hex "$ta")), (now(), $(decode_hex "$b1"), 3, $(decode_hex "$rh"), $(decode_hex "$tb"))"
+	req_rows=$(rows_sql "ARRAY[$(decode_hex "$a1"), $(decode_hex "$b1")]" "ARRAY['2026-01-01T00:00:00Z'::timestamptz, '2026-01-01T00:00:00Z'::timestamptz]" "'{0,0}'::int8[]" "ARRAY[$(decode_hex "$rh"), $(decode_hex "$rh")]" "ARRAY[$(decode_hex "$ta"), $(decode_hex "$tb")]")
 	jobs_call "both lapsed attempts requeued" "$requeues" "$req_rows"
-	[ "$(run "$d" -c "SELECT count(*) FROM \"Jobs\".\"SweepsReadyAgain\" WHERE attempt IN ($(hex "$a2"), $(hex "$b2"))")" = 2 ] || { echo "pg19-qti: the requeues are not ready at their next attempts" >&2; exit 1; }
+	[ "$(run "$d" -c "SELECT count(*) FROM \"Jobs\".\"SweepsReadyAgain\" WHERE attempt IN ($(decode_hex "$a2"), $(decode_hex "$b2"))")" = 2 ] || { echo "pg19-qti: the requeues are not ready at their next attempts" >&2; exit 1; }
 	# An idempotent replay of SweepsAddRequeues reaches both live SweepsReadyAgain keys; DeleteRemoved must match the
 	# definition by attribute name (root=root, task=task, next=attempt) and delete 0 rows from SweepsReadyAgain.
 	rqname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$requeues")
@@ -1794,13 +2151,14 @@ if required "$g/jobs.ddl.sql"; then
 	[ "$replay_del" = 0 ] || { printf 'pg19-qti: idempotent SweepsAddRequeues replay deleted %s live rows from SweepsReadyAgain (expected 0)\n' "$replay_del" >&2; exit 1; }
 	jobs_call "a's requeued attempt claimed" "$claims" "$(rows_sql "$(arr "$a2")" "$(arr "$hh")" "$(arr "$rh")" "$(arr "$ta")" "ARRAY[now() + interval '1 minute']")"
 	jobs_call "b's requeued attempt claimed" "$claims" "$(rows_sql "$(arr "$b2")" "$(arr "$hh")" "$(arr "$rh")" "$(arr "$tb")" "ARRAY[now() + interval '1 minute']")"
-	run "$d" -c "INSERT INTO \"Jobs\".\"SweepsAttemptEnd\" VALUES (now(), $(hex "$b2"), 0, $(hex "$rh"), $(hex "$tb"))"
+	run "$d" -c "INSERT INTO \"Jobs\".\"SweepsAttemptEnd\" VALUES (now(), $(decode_hex "$b2"), 0, $(decode_hex "$rh"), $(decode_hex "$tb"))"
 	jobs_call "b's result, naming its task alone" "$results" "$(rows_sql "$(arr "$b2")" "'{0}'::int8[]" "'{0}'::int8[]" "$(arr "$rh")" "$(arr "$tb")")"
-	[ -z "$(run "$d" -c "SELECT 1 FROM \"Jobs\".\"SweepsReadyAgain\" WHERE task IN ($(hex "$ta"), $(hex "$tb"))")" ] || { echo "pg19-qti: a claimed or finished attempt is still ready" >&2; exit 1; }
+	[ -z "$(run "$d" -c "SELECT 1 FROM \"Jobs\".\"SweepsReadyAgain\" WHERE task IN ($(decode_hex "$ta"), $(decode_hex "$tb"))")" ] || { echo "pg19-qti: a claimed or finished attempt is still ready" >&2; exit 1; }
 	for rel in SweepsReadyFirst SweepsReadyAgain; do
 		grep -q "Index.*Scan using \"\{0,1\}${rel}__pkey\"\{0,1\} on \"\{0,1\}$rel\"\{0,1\} " <<<"$seen" || { printf 'pg19-qti: no maintenance statement sought %s by its key:\n%s\n' "$rel" "$seen" >&2; exit 1; }
 	done
 	echo "pg19-qti: den's writes keep the stored ReadyFirst and ReadyAgain equal to their definitions, every maintenance statement a seek"
+	seen=
 	# R6c4's pause, kept by maintenance by restriction (lane B1-HALFB): ReadyFirst's and ReadyAgain's arms each test
 	# Paused at a constant target (their root kind's), so SweepsPause, inserting the target's Paused row, reaches the
 	# stored rows those arms hold constant (their kind), sought by each relation's (kind, due) index, and deletes them:
@@ -1843,30 +2201,42 @@ if required "$g/jobs.ddl.sql"; then
 	# Ready relation is exactly its definition: no row lost, none doubled
 	cname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$claims"); rname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$resume")
 	as_app=(-c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__Jobs__worker"' -c 'SET ROLE "r__Jobs__app"' -c "SET grizzle_r.claims = '{}'")
-	race() { # race <what> <first prepare> <first call> <second prepare> <second call>: the second waits on an advisory lock until the first commits
-		local waited
-		psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 "${as_app[@]}" -c "BEGIN" -c "$2" -c "$3" -c "SELECT pg_catalog.pg_sleep(2)" -c "COMMIT" >/dev/null 2>"$race_err.1" &
-		local first=$!
-		sleep 0.5
-		psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 "${as_app[@]}" -c "BEGIN" -c "$4" -c "$5" -c "COMMIT" >/dev/null 2>"$race_err.2" &
-		local second=$!
-		sleep 0.7
-		waited=$(run "$d" -c "SELECT count(*) FROM pg_catalog.pg_locks WHERE locktype = 'advisory' AND NOT granted")
-		wait "$first" && wait "$second" || { printf 'pg19-qti: %s failed:\n%s\n%s\n' "$1" "$(cat "$race_err.1")" "$(cat "$race_err.2")" >&2; exit 1; }
-		[ "$waited" -ge 1 ] || { printf 'pg19-qti: in %s the second write did not wait on the first'"'"'s lock\n' "$1" >&2; exit 1; }
+	den_due_race() { # den_due_race <what> <first prepare> <first call> <second prepare> <second call>: the second waits on an advisory lock until the first commits
+		local rdir x_pid second x_rc=0 y_rc=0
+		rdir=$(mktemp -d)
+		hold_start "$rdir" X "$d" "$rdir/X" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose
+		printf '%s\n' "LOAD 'pg_plan_advice';" 'SET ROLE "l__Jobs__worker";' 'SET ROLE "r__Jobs__app";' \
+			"SET grizzle_r.claims = '{}';" "BEGIN;" "$2" "$3;" "SELECT 'X_PID:' || pg_catalog.pg_backend_pid();" >&"$hold_in"
+		hold_until "X_PID:" || true
+		x_pid=
+		if [[ "$hold_matched_line" =~ ^X_PID:([0-9]+)$ ]]; then
+			x_pid=${BASH_REMATCH[1]}
+		fi
+		if [ -z "$x_pid" ]; then
+			hold_close || true
+			printf 'pg19-qti: %s first session did not reach its hold:\n%s\n' "$1" "$(cat "$rdir/X")" >&2; rm -rf "$rdir"; exit 1
+		fi
+		( psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 "${as_app[@]}" -c "BEGIN" -c "$4" -c "$5" -c "COMMIT" >/dev/null 2>"$rdir/Y" ) &
+		second=$!
+		wait_for_blocked "$d" "$x_pid" "$second" "$rdir/waited" advisory
+		hold_close "COMMIT;" "SELECT 'X committed';" || x_rc=$?
+		wait "$second" || y_rc=$?
+		if [ "$x_rc" != 0 ] || [ "$y_rc" != 0 ] || grep -q "ERROR" "$rdir/X" || ! grep -q "X committed" "$rdir/X"; then
+			printf 'pg19-qti: %s failed (X rc=%s, Y rc=%s):\n%s\n%s\n' "$1" "$x_rc" "$y_rc" "$(cat "$rdir/X")" "$(cat "$rdir/Y")" >&2; rm -rf "$rdir"; exit 1
+		fi
+		[ -s "$rdir/waited" ] || { printf 'pg19-qti: in %s the second write did not wait on the first'"'"'s lock\n' "$1" >&2; rm -rf "$rdir"; exit 1; }
+		rm -rf "$rdir"
 		ready_equal "$1"
 	}
-	race_err=$(mktemp)
 	rt=$(run "$d" -c "SELECT encode(sha256('b1-race-a'), 'hex'), encode(sha256('b1-race-b'), 'hex')")
 	IFS='|' read -r ra rb <<<"$rt"
-	jobs_call "two racing tasks arriving" "$tasks" "$(rows_sql "ARRAY[now() - interval '2 hours', now() - interval '2 hours']" "'{0,0}'::int8[]" "ARRAY[$(hex "$rh"), $(hex "$rh")]" "ARRAY[$(hex "$ra"), $(hex "$rb")]")"
-	ca=$(run "$d" -c "SELECT encode($(framed "$(hex "$rh")" "$(hex "$ra")"), 'hex')"); cb=$(run "$d" -c "SELECT encode($(framed "$(hex "$rh")" "$(hex "$rb")"), 'hex')")
-	race "a claim, then a pause" "$claims" "EXECUTE $cname($(rows_sql "$(arr "$ca")" "$(arr "$hh")" "$(arr "$rh")" "$(arr "$ra")" "ARRAY[now() + interval '1 minute']"))" "$pause" "EXECUTE $pname(0)"
+	jobs_call "two racing tasks arriving" "$tasks" "$(rows_sql "ARRAY[now() - interval '2 hours', now() - interval '2 hours']" "'{0,0}'::int8[]" "ARRAY[$(decode_hex "$rh"), $(decode_hex "$rh")]" "ARRAY[$(decode_hex "$ra"), $(decode_hex "$rb")]")"
+	ca=$(run "$d" -c "SELECT encode($(framed "$(decode_hex "$rh")" "$(decode_hex "$ra")"), 'hex')"); cb=$(run "$d" -c "SELECT encode($(framed "$(decode_hex "$rh")" "$(decode_hex "$rb")"), 'hex')")
+	den_due_race "a claim, then a pause" "$claims" "EXECUTE $cname($(rows_sql "$(arr "$ca")" "$(arr "$hh")" "$(arr "$rh")" "$(arr "$ra")" "ARRAY[now() + interval '1 minute']"))" "$pause" "EXECUTE $pname(0)"
 	jobs_call "the target resumed after the race" "$resume" "0"
-	race "a pause, then a claim" "$pause" "EXECUTE $pname(0)" "$claims" "EXECUTE $cname($(rows_sql "$(arr "$cb")" "$(arr "$hh")" "$(arr "$rh")" "$(arr "$rb")" "ARRAY[now() + interval '1 minute']"))"
+	den_due_race "a pause, then a claim" "$pause" "EXECUTE $pname(0)" "$claims" "EXECUTE $cname($(rows_sql "$(arr "$cb")" "$(arr "$hh")" "$(arr "$rh")" "$(arr "$rb")" "ARRAY[now() + interval '1 minute']"))"
 	jobs_call "the target resumed after the second race" "$resume" "0"
-	[ -z "$(run "$d" -c "SELECT 1 FROM \"Jobs\".\"SweepsReadyFirst\" WHERE task IN ($(hex "$ra"), $(hex "$rb"))")" ] || { echo "pg19-qti: a task claimed in a race is still ready" >&2; exit 1; }
-	rm -f "$race_err" "$race_err.1" "$race_err.2"
+	[ -z "$(run "$d" -c "SELECT 1 FROM \"Jobs\".\"SweepsReadyFirst\" WHERE task IN ($(decode_hex "$ra"), $(decode_hex "$rb"))")" ] || { echo "pg19-qti: a task claimed in a race is still ready" >&2; exit 1; }
 	echo "pg19-qti: den's pause holds its groups' locks alone ($locks advisory locks over 200k ready rows as over none), and a pause racing a claim of the kind waits for it, or makes it wait, either order leaving Ready exactly its definition"
 fi
 
@@ -1876,7 +2246,7 @@ fi
 # the table, its fill and the rest), Listed's rows are its definition's, EXCEPT both ways empty. A control installs the
 # same DDL with the fill removed: Listed is then empty and the check sees it (the fill is what makes it hold).
 g="$here/golden/stored-fill"
-if required "$g/shop.ddl.sql"; then
+if in_group stored-owned && required "$g/shop.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	at=$(grep -n '^CREATE TABLE "Shop"."Listed"' "$g/shop.ddl.sql" | cut -d: -f1)
 	[ -n "$at" ] || { echo "pg19-qti: stored-fill's DDL creates no Listed table" >&2; exit 1; }
@@ -1910,7 +2280,7 @@ fi
 # above each stored one, which the key then refuses); nextVersion(b) adds 3; nextVersion(c), of no version, adds
 # nothing; advanced(a) reads a|8 and greatest(a) 7, each seeking Version__pkey (advanced through its fence).
 g="$here/golden/greatest"
-if required "$g/shop.ddl.sql"; then
+if in_group stored-owned && required "$g/shop.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install greatest "$g/shop.ddl.sql"
 	run "$d" -c "INSERT INTO \"Shop\".\"Version\" (\"identifier\", \"number\") VALUES ('a', 0), ('a', 5), ('b', 2)"
@@ -1940,7 +2310,7 @@ fi
 # Version__pkey under a Limit (Index Searches = loops, one row each), never a Seq Scan or a Sort under the Limit; EXPLAIN
 # (GENERIC_PLAN, PLAN_ADVICE) of its statement under its own advice reports every supplied item matched.
 g="$here/golden/greatest-correlated"
-if required "$g/shop.ddl.sql"; then
+if in_group stored-owned && required "$g/shop.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install greatestcorr "$g/shop.ddl.sql"
 	run "$d" -c "INSERT INTO \"Shop\".\"Version\" (\"identifier\", \"number\") VALUES ('a', 0), ('a', 5), ('b', 2)"
@@ -1990,7 +2360,7 @@ fi
 # definition (it recomputes exactly those keys). A failing maintenance aborts its write under its own SQLSTATE with a
 # fixed message, leaving nothing behind.
 g="$here/golden/stored-derived"
-if required "$g/shop.ddl.sql"; then
+if in_group stored-owned && required "$g/shop.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install stored_derived "$g/shop.ddl.sql"
 	write_by() { # write_by <statement the write function runs>: the write's PREPARE line
@@ -2061,7 +2431,7 @@ fi
 # added) and performs the rank index's Apply once, after the kernels. After each write Listed equals its definition, every
 # node of the rank index counts exactly the rows of its range, and the page at every position answers OFFSET's rows.
 g="$here/golden/stored-positioned"
-if required "$g/shop.ddl.sql"; then
+if in_group stored-owned && required "$g/shop.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install stored_positioned "$g/shop.ddl.sql"
 	nodes=$(sed -n 's/^CREATE TABLE \("__grizzle__Shop"\.rk__[a-z0-9]*\) .*/\1/p' "$g/shop.ddl.sql")
@@ -2115,7 +2485,7 @@ fi
 # LiveFacetSubject's maintenance and VersionDigest's run under is left unmatched or failed, and no statement scans a
 # table.
 g="$here/golden/live-entry"
-if required "$g/shop.ddl.sql"; then
+if in_group stored-owned && required "$g/shop.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install live_entry "$g/shop.ddl.sql"
 	le_prepare() { grep "PREPARE $(grep -o "\"$1\"[^}]*calls: { clerk: { statement: { name: \"s__[a-z0-9]*\"" "$g/shop.schema.g.ts" | sed -n 's/.*name: "\(s__[a-z0-9]*\)"$/\1/p')(" "$g/shop.statements.sql"; }
@@ -2186,7 +2556,7 @@ fi
 # a put of one key, holds its kind's lock shared and its (identifier, kind) lock exclusive. Its first call is a text
 # key's lock id: the internals helper utf8_bytes is installed and its owner reaches it (USAGE and EXECUTE).
 g="$here/golden/bulk"
-if required "$g/bulk.ddl.sql"; then
+if in_group bulk-branches && required "$g/bulk.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install bulk "$g/bulk.ddl.sql"
 	# patchMany takes its rows as one array of its row type (digest, identifier, kind); patchOne its key's three scalars
@@ -2200,33 +2570,55 @@ if required "$g/bulk.ddl.sql"; then
 	echo "pg19-qti: a text-keyed lock group's first call takes its lock (utf8_bytes installed, its owner reaches it)"
 	rows=100000
 	race=$(mktemp -d)
-	coproc A { psql -X -q -A -t -d "$d" -v VERBOSITY=verbose >"$race/A" 2>&1; }
-	echo "BEGIN; $as SELECT \"__grizzle__Bulk\".$many(ARRAY(SELECT ROW(pg_catalog.sha256(i::text::bytea), 'k' || i, (i % 2)::int2)::$row FROM generate_series(1, $rows) AS i)); RESET ROLE; SELECT 'A holds ' || count(*) FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'advisory';" >&"${A[1]}"
-	for _ in $(seq 600); do grep -q "A holds" "$race/A" && break; grep -q ERROR "$race/A" && break; sleep 0.1; done
-	held=$(sed -n 's/^A holds //p' "$race/A")
-	if [ "$held" != 2 ]; then
-		echo '\q' >&"${A[1]}"; wait
-		printf 'pg19-qti: a %s-row batch of two kinds holds %s advisory locks, not 2:\n%s\n' "$rows" "${held:-no}" "$(cat "$race/A")" >&2; exit 1
+	hold_start "$race" A "$d" "$race/A" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose
+	echo "SELECT 'A_PID ' || pg_backend_pid(); BEGIN; $as SELECT \"__grizzle__Bulk\".$many(ARRAY(SELECT ROW(pg_catalog.sha256(i::text::bytea), 'k' || i, (i % 2)::int2)::$row FROM generate_series(1, $rows) AS i)); RESET ROLE; SELECT 'A holds ' || count(*) FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'advisory';" >&"$hold_in"
+	hold_until "A_PID " || true
+	a_pid=${hold_matched_line#A_PID }
+	hold_until "A holds " || true
+	held=
+	if [[ "$hold_matched_line" == "A holds "* ]]; then
+		held=${hold_matched_line#A holds }
 	fi
-	# a key of a kind the batch holds waits (lock_timeout: 55P03); a key of a kind it does not hold does not
-	waits=$(psql -X -q -A -t -d "$d" -v VERBOSITY=verbose -c "SET lock_timeout = '2s'; $as $(callOne waits 0)" 2>&1 || true)
+	if [ -z "$a_pid" ] || [ "$held" != 2 ]; then
+		hold_close || true
+		printf 'pg19-qti: a %s-row batch of two kinds holds %s advisory locks (pid=%s), not 2:\n%s\n' "$rows" "${held:-no}" "${a_pid:-none}" "$(cat "$race/A")" >&2; exit 1
+	fi
+	# a key of a kind the batch holds blocks on A's advisory lock (pg_blocking_pids); a key of another kind commits freely
+	waits_ok=0
+	assert_blocked_on "$d" "$a_pid" "$race/waits" "advisory" "a key of a kind a batch holds" \
+		psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$as $(callOne waits 0)" || waits_ok=1
 	free=$(psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -c "SET lock_timeout = '2s'; $as $(callOne free 2)" 2>&1) || free="ERROR $free"
-	echo "COMMIT;" >&"${A[1]}"; echo '\q' >&"${A[1]}"; wait
-	grep -q "ERROR:  55P03" <<<"$waits" || { printf 'pg19-qti: a key of a kind a batch holds did not wait on it:\n%s\n' "$waits" >&2; exit 1; }
+	a_rc=0
+	hold_close "COMMIT;" "SELECT 'A committed';" || a_rc=$?
+	if [ "$a_rc" != 0 ] || grep -q "ERROR" "$race/A" || ! grep -q "A committed" "$race/A"; then
+		printf 'pg19-qti: the %s-row bulk batch failed to commit (rc=%s):\n%s\n' "$rows" "$a_rc" "$(cat "$race/A")" >&2; exit 1
+	fi
+	[ "$waits_ok" = 0 ] || exit 1
 	grep -q "ERROR" <<<"$free" && { printf 'pg19-qti: a key of a kind no batch holds waited:\n%s\n' "$free" >&2; exit 1; }
 	[ "$(run "$d" -c "SELECT count(*) FROM \"Bulk\".\"TimebackKey\"")" = $((rows + 2)) ] \
 		|| { echo "pg19-qti: the batch did not write its $rows keys" >&2; exit 1; }
-	# two keys of one kind: neither waits on the other (the kind's lock is shared between them)
-	coproc B { psql -X -q -A -t -d "$d" >"$race/B" 2>&1; }
-	echo "BEGIN; $as $(callOne x 0) SELECT 'B holds';" >&"${B[1]}"
-	for _ in $(seq 100); do grep -q "B holds" "$race/B" && break; sleep 0.1; done
+	# two keys of one kind: neither waits on the other (the kind's lock is shared between them), one key on itself blocks on B
+	hold_start "$race" B "$d" "$race/B" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose
+	echo "SELECT 'B_PID ' || pg_backend_pid(); BEGIN; $as $(callOne x 0) SELECT 'B holds';" >&"$hold_in"
+	hold_until "B_PID " || true
+	b_pid=${hold_matched_line#B_PID }
+	hold_until "B holds" || true
+	if [ -z "$b_pid" ] || [[ "$hold_matched_line" != "B holds"* ]]; then
+		hold_close || true
+		printf 'pg19-qti: the first key'"'"'s put did not hold:\n%s\n' "$(cat "$race/B")" >&2; exit 1
+	fi
 	other=$(psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -c "SET lock_timeout = '2s'; $as $(callOne y 0)" 2>&1) || other="ERROR $other"
-	same=$(psql -X -q -A -t -d "$d" -v VERBOSITY=verbose -c "SET lock_timeout = '2s'; $as $(callOne x 0)" 2>&1 || true)
-	echo "COMMIT;" >&"${B[1]}"; echo '\q' >&"${B[1]}"; wait
-	grep -q "B holds" "$race/B" || { printf 'pg19-qti: the first key'"'"'s put did not hold:\n%s\n' "$(cat "$race/B")" >&2; exit 1; }
+	same_ok=0
+	assert_blocked_on "$d" "$b_pid" "$race/same" "advisory" "a key waiting on its own held key" \
+		psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$as $(callOne x 0)" || same_ok=1
+	b_rc=0
+	hold_close "COMMIT;" "SELECT 'B committed';" || b_rc=$?
+	if [ "$b_rc" != 0 ] || grep -q "ERROR" "$race/B" || ! grep -q "B committed" "$race/B"; then
+		printf 'pg19-qti: the first key'"'"'s put failed to commit (rc=%s):\n%s\n' "$b_rc" "$(cat "$race/B")" >&2; exit 1
+	fi
 	grep -q "ERROR" <<<"$other" && { printf 'pg19-qti: a key waited on another key of its kind:\n%s\n' "$other" >&2; exit 1; }
-	grep -q "ERROR:  55P03" <<<"$same" || { printf 'pg19-qti: a key did not wait on its own key held:\n%s\n' "$same" >&2; exit 1; }
-	rm -r "$race"
+	[ "$same_ok" = 0 ] || exit 1
+	rm -rf "$race"
 	echo "pg19-qti: a $rows-row bulk batch of two kinds holds 2 advisory locks; a key of a held kind waits, of another kind does not; two keys of one kind do not wait on each other, one key on itself does"
 fi
 
@@ -2235,7 +2627,7 @@ fi
 # selections (a semijoin and an antijoin of one bound query, `live` or `banned`), the change one statement over their
 # union: a key no Item holds is missing, one Banned holds forbidden, any other allowed; exactly one row each.
 g="$here/golden/branches"
-if required "$g/branches.ddl.sql"; then
+if in_group bulk-branches && required "$g/branches.ddl.sql"; then
 	install branches "$g/branches.ddl.sql"
 	call=$(grep -E "PREPARE $(jq -er '.attempt | if length == 1 then .[0] else error("not one statement") end' "$g/branches.programs.json")\(" "$g/branches.statements.sql")
 	cname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$call")
@@ -2279,13 +2671,18 @@ if required "$g/branches.ddl.sql"; then
 		-c "INSERT INTO \"Branches\".\"Banned\" SELECT 'k' || i FROM generate_series(2, 200, 2) i"
 	keys=$( (seq 1 200 | sed "s/^/k/"; seq 1 100 | sed "s/^/m/") )
 	race=$(mktemp -d)
+	branch_pids=()
 	for order in cat tac; do
 		( for k in $($order <<<"$keys"); do printf "EXECUTE %s('%s');\n" "$cname" "$k"; done ) > "$race/$order.sql"
 		run "$d" "${as[@]}" -c "$call" -f "$race/$order.sql" > "$race/$order.out" 2>&1 &
+		branch_pids+=("$!")
 	done
-	wait
-	if grep -q "ERROR" "$race"/*.out; then
-		printf 'pg19-qti: a concurrent attempt failed:\n%s\n' "$(grep ERROR "$race"/*.out | head -5)" >&2
+	branch_rc=0
+	for bp in "${branch_pids[@]}"; do
+		wait "$bp" || branch_rc=$?
+	done
+	if [ "$branch_rc" != 0 ] || grep -q "ERROR" "$race"/*.out; then
+		printf 'pg19-qti: a concurrent attempt failed (rc=%s):\n%s\n' "$branch_rc" "$(grep ERROR "$race"/*.out | head -5)" >&2
 		exit 1
 	fi
 	got=$(run "$d" -c "SELECT count(*), count(DISTINCT \"id\"),
@@ -2307,7 +2704,8 @@ fi
 # which stops at its first entry, O(log n), never a Seq Scan, no node disabled (the advice matched) and no declared
 # scan. nextPlace answers 0 while AssignmentNumber is empty, and no row once it holds one.
 g="$here/golden/exists-any"
-if required "$g/shop.ddl.sql"; then
+if in_group scan-pull-counts && required "$g/shop.ddl.sql"; then
+	cleanup; dbs=(); roles=()
 	install exists_any "$g/shop.ddl.sql"
 	probe=$(sed -n 1p "$g/shop.statements.sql")
 	expect "nextPlace (an empty series)" "$d" "$probe" "" "0" "AssignmentNumber__pkey"
@@ -2329,7 +2727,7 @@ fi
 # call failed with 42P01 "missing FROM-clause entry for table g__14" (PostgreSQL parses a PL/pgSQL statement when it
 # first runs it, so DDL alone does not show it). itemAnswer, called as the learner, runs every statement it holds.
 g="$here/golden/fence-scope"
-if required "$g/lam.ddl.sql"; then
+if in_group mutable-derived && required "$g/lam.ddl.sql"; then
 	install fencescope "$g/lam.ddl.sql"
 	call=$(grep -E "PREPARE $(jq -er '.itemAnswer | if length == 1 then .[0] else error("not one statement") end' "$g/lam.programs.json")\(" "$g/lam.statements.sql")
 	cname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$call")
@@ -2352,7 +2750,7 @@ fi
 # test runs only for a closing arm (B) does not hold), the same over twice the table. A closing whose count is its pull's tests (or 0 where it holds none) is
 # accepted; any other is refused 23514 in_10 with exactly its key in DETAIL. Neither closePull nor openPull locks.
 g="$here/golden/pull-tally"
-if required "$g/checks.ddl.sql"; then
+if in_group scan-pull-counts && required "$g/checks.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install pull_tally "$g/checks.ddl.sql"
 	load_pulls() { # load_pulls <first> <last> <tests each>: pulls of store st, each holding its tests; 50 tests named
@@ -2424,7 +2822,7 @@ fi
 # is refused 23514 under the law's name with the snapshot's key in DETAIL, the row lane LA's exercise saw committed when
 # the law could not be declared.
 g="$here/golden/lamb-laws"
-if required "$g/lamb.ddl.sql"; then
+if in_group mutable-derived && required "$g/lamb.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install lamb_laws "$g/lamb.ddl.sql"
 	# other children's moments and part ends, enough that a whole read of PartEnd is the plan's dearer choice
@@ -2466,7 +2864,7 @@ fi
 # StaffRole. myRole reads no relation: one row, the caller's sub and role, while they hold editor or admin, none
 # otherwise; staffNotes reads Note only for them. A code no live handle holds is refused by StaffRole's CHECK (23514).
 g="$here/golden/claim-in"
-if required "$g/roles.ddl.sql"; then
+if in_group media-core && required "$g/roles.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install claimin "$g/roles.ddl.sql"
 	run "$d" -c "INSERT INTO \"Roles\".\"Note\" (id, body) VALUES ('n1', 'outline'), ('n2', 'release')"
@@ -2509,7 +2907,7 @@ fi
 # leaving no score behind; a score of a doc with no child is accepted. Each probe is index seeks alone (auto_explain of the function's nested
 # statements, no Seq Scan) under its advice, every supplied item enforced (pg_plan_advice's feedback warnings).
 g="$here/golden/derived-leavers"
-if required "$g/dl.ddl.sql"; then
+if in_group mutable-derived && required "$g/dl.ddl.sql"; then
 	cleanup; dbs=(); roles=()
 	install derived_leavers "$g/dl.ddl.sql"
 	run "$d" -c "INSERT INTO \"dl\".\"Doc\" VALUES ('a', 's1'), ('b', 's1'), ('c', 's1'), ('z', 's1')" \
@@ -2544,8 +2942,8 @@ if required "$g/dl.ddl.sql"; then
 		|| { echo "pg19-qti: a refused score left rows behind" >&2; exit 1; }
 	# Keyed locks (ParentKeying, the check's key at the paired values, for the table child Claim and the derived child
 	# Cited alike): session X scores doc d1 and holds its transaction open. Meanwhile a call claiming and citing doc d2
-	# commits under a 5 s lock_timeout, never waiting on X; a claim and a cite of d1 each wait on X's key lock (refused
-	# 55P03 under a 1 s lock_timeout). No relation lock serializes writes at disjoint values.
+	# commits under a 5 s lock_timeout, never waiting on X; a claim and a cite of d1 each block on X's backend pid as
+	# observed via pg_blocking_pids. No relation lock serializes writes at disjoint values.
 	run "$d" -c "INSERT INTO \"dl\".\"Doc\" VALUES ('d1', 's1'), ('d2', 's1')"
 	claims=$(grep "PREPARE $(jq -r '.addClaims[0]' "$g/dl.programs.json")(" "$g/dl.statements.sql")
 	cites=$(grep "PREPARE $(jq -r '.addCites[0]' "$g/dl.programs.json")(" "$g/dl.statements.sql")
@@ -2553,11 +2951,13 @@ if required "$g/dl.ddl.sql"; then
 	tname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$cites")
 	as_writer="LOAD 'pg_plan_advice'; SET ROLE \"l__dl__writer_app\"; SET ROLE \"r__dl__writer\"; SET grizzle_r.claims = '{}';"
 	race=$(mktemp -d)
-	coproc X { psql -X -q -A -t -d "$d" -v VERBOSITY=verbose >"$race/X" 2>&1; }
-	echo "BEGIN; $as_writer $scores; EXECUTE $sname($(rows_of '{"d1"}' '{"s1"}')); SELECT 'X holds';" >&"${X[1]}"
-	for _ in $(seq 100); do grep -q "X holds" "$race/X" && break; sleep 0.1; done
-	if ! grep -q "X holds" "$race/X"; then
-		echo '\q' >&"${X[1]}"; wait
+	hold_start "$race" X "$d" "$race/X" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose
+	echo "SELECT 'X_PID ' || pg_backend_pid(); BEGIN; $as_writer $scores; EXECUTE $sname($(rows_of '{"d1"}' '{"s1"}')); SELECT 'X holds';" >&"$hold_in"
+	hold_until "X_PID " || true
+	x_pid=${hold_matched_line#X_PID }
+	hold_until "X holds" || true
+	if [ -z "$x_pid" ] || [[ "$hold_matched_line" != "X holds"* ]]; then
+		hold_close || true
 		printf 'pg19-qti: session X did not reach its end:\n%s\n' "$(cat "$race/X")" >&2; exit 1
 	fi
 	writer() { # writer <lock_timeout> <psql args>...: one transaction as the writer
@@ -2567,15 +2967,24 @@ if required "$g/dl.ddl.sql"; then
 	}
 	other=$(writer 5s -c "$claims" -c "EXECUTE $cname($(rows_of '{"bob"}' '{"d2"}' '{"s1"}'))" -c "$cites" \
 		-c "EXECUTE $tname($(rows_of '{"rob"}' '{"d2"}' '{"s1"}'))" -c "COMMIT" -c "SELECT 'Y done'") || true
-	claimed=$(writer 1s -c "$claims" -c "EXECUTE $cname($(rows_of '{"bob"}' '{"d1"}' '{"s1"}'))") || true
-	cited=$(writer 1s -c "$cites" -c "EXECUTE $tname($(rows_of '{"rob"}' '{"d1"}' '{"s1"}'))") || true
-	echo "COMMIT;" >&"${X[1]}"; echo '\q' >&"${X[1]}"
-	wait
+	claimed_ok=0
+	assert_blocked_on "$d" "$x_pid" "$race/claimed" "" "a claim of the held score's doc" \
+		psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "BEGIN" \
+		-c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__dl__writer_app"' -c 'SET ROLE "r__dl__writer"' -c "SET grizzle_r.claims = '{}'" \
+		-c "$claims" -c "EXECUTE $cname($(rows_of '{"bob"}' '{"d1"}' '{"s1"}'))" || claimed_ok=1
+	cited_ok=0
+	assert_blocked_on "$d" "$x_pid" "$race/cited" "" "a cite of the held score's doc" \
+		psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "BEGIN" \
+		-c "LOAD 'pg_plan_advice'" -c 'SET ROLE "l__dl__writer_app"' -c 'SET ROLE "r__dl__writer"' -c "SET grizzle_r.claims = '{}'" \
+		-c "$cites" -c "EXECUTE $tname($(rows_of '{"rob"}' '{"d1"}' '{"s1"}'))" || cited_ok=1
+	x_rc=0
+	hold_close "COMMIT;" "SELECT 'X committed';" || x_rc=$?
+	if [ "$x_rc" != 0 ] || grep -q "ERROR" "$race/X" || ! grep -q "X committed" "$race/X"; then
+		printf 'pg19-qti: held score session X failed to commit (rc=%s):\n%s\n' "$x_rc" "$(cat "$race/X")" >&2; rm -rf "$race"; exit 1
+	fi
 	rm -rf "$race"
 	grep -q "Y done" <<<"$other" || { printf 'pg19-qti: a claim and a cite of another doc waited on a held score, or failed:\n%s\n' "$other" >&2; exit 1; }
-	for o in "$claimed" "$cited"; do
-		grep -q "55P03" <<<"$o" || { printf 'pg19-qti: a claim or cite of the held score'"'"'s doc did not wait on its key lock:\n%s\n' "$o" >&2; exit 1; }
-	done
+	[ "$claimed_ok" = 0 ] && [ "$cited_ok" = 0 ] || exit 1
 	echo "pg19-qti: a derived parent's leavers lock its key at the scored docs alone: writes at other docs commit beside them, writes at the same doc wait"
 	echo "pg19-qti: a derived parent's leavers' children are probed by key from the write's rows: a pinned doc's claim stays, orphaning scores are refused"
 fi
