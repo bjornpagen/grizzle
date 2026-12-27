@@ -538,6 +538,60 @@ routePathChecks pg = do
         , ( "query default \"draft\" on text parameter is admitted"
           , checkRouteDesc pg (queryDefaultDesc (textType 32) "draft")
           , isAdmitted )
+        , ( "query default \"1e00000000001\" on numeric parameter is admitted"
+          , checkRouteDesc pg (queryDefaultDesc (jObj [("kind", jStr "numeric"), ("precision", jObj [("kind", jStr "any")])]) "1e00000000001")
+          , isAdmitted )
+        , ( "query default \"0e147456\" on numeric parameter is admitted"
+          , checkRouteDesc pg (queryDefaultDesc (jObj [("kind", jStr "numeric"), ("precision", jObj [("kind", jStr "any")])]) "0e147456")
+          , isAdmitted )
+        , ( "query default \"0e1073741823\" on numeric parameter is admitted"
+          , checkRouteDesc pg (queryDefaultDesc (jObj [("kind", jStr "numeric"), ("precision", jObj [("kind", jStr "any")])]) "0e1073741823")
+          , isAdmitted )
+        , ( "query default \"1e131072\" on numeric parameter is refused GZ0102 naming 131072"
+          , checkRouteDesc pg (queryDefaultDesc (jObj [("kind", jStr "numeric"), ("precision", jObj [("kind", jStr "any")])]) "1e131072")
+          , hasRefusal "GZ0102" "131072" )
+        , ( "query default \"1e-16384\" on numeric parameter is refused GZ0102 naming 16383"
+          , checkRouteDesc pg (queryDefaultDesc (jObj [("kind", jStr "numeric"), ("precision", jObj [("kind", jStr "any")])]) "1e-16384")
+          , hasRefusal "GZ0102" "16383" )
+        , ( "query default \"0e1073741824\" on numeric parameter is refused GZ0102 naming 1073741823"
+          , checkRouteDesc pg (queryDefaultDesc (jObj [("kind", jStr "numeric"), ("precision", jObj [("kind", jStr "any")])]) "0e1073741824")
+          , hasRefusal "GZ0102" "1073741823" )
+        , ( "query default \"0.<16384 zeros>1e147456\" on numeric parameter is admitted"
+          , checkRouteDesc pg (queryDefaultDesc (jObj [("kind", jStr "numeric"), ("precision", jObj [("kind", jStr "any")])]) ("0." ++ pack (replicate 16384 '0') ++ "1e147456"))
+          , isAdmitted )
+        , ( "query default \"0.<16384 zeros>1e147457\" on numeric parameter is refused GZ0102 naming 131072"
+          , checkRouteDesc pg (queryDefaultDesc (jObj [("kind", jStr "numeric"), ("precision", jObj [("kind", jStr "any")])]) ("0." ++ pack (replicate 16384 '0') ++ "1e147457"))
+          , hasRefusal "GZ0102" "131072" )
+        , ( "query default 10^131072 on integral numeric parameter is refused GZ0102 naming 131072"
+          , checkRouteDesc pg (queryDefaultDesc (jObj [("kind", jStr "numeric"), ("precision", jObj [("kind", jStr "integral")])]) ("1" ++ pack (replicate 131072 '0')))
+          , hasRefusal "GZ0102" "131072" )
+        , ( "query default \"15e-1\" on numeric(5, 2) parameter is admitted"
+          , checkRouteDesc pg (queryDefaultDesc (jObj [("kind", jStr "numeric"), ("precision", jObj [("kind", jStr "fixed"), ("precision", JInt 5), ("scale", JInt 2)])]) "15e-1")
+          , isAdmitted )
+        , ( "query default \"1000\" on numeric(5, 2) parameter is refused GZ0102"
+          , checkRouteDesc pg (queryDefaultDesc (jObj [("kind", jStr "numeric"), ("precision", jObj [("kind", jStr "fixed"), ("precision", JInt 5), ("scale", JInt 2)])]) "1000")
+          , hasRefusal "GZ0102" "1000" )
+        , ( "query default \"1.005\" on numeric(5, 2) parameter is refused GZ0102"
+          , checkRouteDesc pg (queryDefaultDesc (jObj [("kind", jStr "numeric"), ("precision", jObj [("kind", jStr "fixed"), ("precision", JInt 5), ("scale", JInt 2)])]) "1.005")
+          , hasRefusal "GZ0102" "1.005" )
+        , ( "query default \"0.000\" on numeric(5, 2) parameter is refused GZ0102"
+          , checkRouteDesc pg (queryDefaultDesc (jObj [("kind", jStr "numeric"), ("precision", jObj [("kind", jStr "fixed"), ("precision", JInt 5), ("scale", JInt 2)])]) "0.000")
+          , hasRefusal "GZ0102" "0.000" )
+        , ( "query default \"0.00\" on numeric(5, 2) parameter is admitted"
+          , checkRouteDesc pg (queryDefaultDesc (jObj [("kind", jStr "numeric"), ("precision", jObj [("kind", jStr "fixed"), ("precision", JInt 5), ("scale", JInt 2)])]) "0.00")
+          , isAdmitted )
+        , ( "query default \"12345e2\" on numeric(5, -2) parameter is admitted"
+          , checkRouteDesc pg (queryDefaultDesc (jObj [("kind", jStr "numeric"), ("precision", jObj [("kind", jStr "fixed"), ("precision", JInt 5), ("scale", JInt (-2))])]) "12345e2")
+          , isAdmitted )
+        , ( "query default \"123450\" on numeric(5, -2) parameter is refused GZ0102"
+          , checkRouteDesc pg (queryDefaultDesc (jObj [("kind", jStr "numeric"), ("precision", jObj [("kind", jStr "fixed"), ("precision", JInt 5), ("scale", JInt (-2))])]) "123450")
+          , hasRefusal "GZ0102" "123450" )
+        , ( "query default \"abc\" on numeric parameter is refused GZ0804"
+          , checkRouteDesc pg (queryDefaultDesc (jObj [("kind", jStr "numeric"), ("precision", jObj [("kind", jStr "any")])]) "abc")
+          , hasRefusal "GZ0804" "abc" )
+        , ( "query default \"1.5\" on integral numeric parameter is refused GZ0804"
+          , checkRouteDesc pg (queryDefaultDesc (jObj [("kind", jStr "numeric"), ("precision", jObj [("kind", jStr "integral")])]) "1.5")
+          , hasRefusal "GZ0804" "1.5" )
         , ( "validator param of checked predicate refinement is refused GZ0804 naming route and type"
           , let nonEmptyRef =
                   jObj [ ("base", textType 64)

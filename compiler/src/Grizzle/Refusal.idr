@@ -531,12 +531,21 @@ data LiteralFault : Type where
   IntegerOutsideSafeRange : Integer -> LiteralFault
   NotADecimal : String -> LiteralFault
   NumericDigitsPastLimit : (part : NumericDigitPart) -> (actual : Bits32) -> (0 past : Lt32 (numericDigitLimit part) actual) -> LiteralFault
+  NumericExponentPastLimit : (actual : Integer) -> (0 past : (Grizzle.PgAxiom.pgNumericMaxExponent < actual) = True) -> LiteralFault
+  NumericOutsideFixedPrecision : (text : String) -> (precision : Bits32) -> (scale : Int32) -> LiteralFault
   ||| An integer that must be at least 1 (a row bound, a count) and is not.
   NotPositive : Integer -> LiteralFault
 
+export
 checkNumericLimit : (part : NumericDigitPart) -> (actual : Bits32) -> Lookup LiteralFault
 checkNumericLimit part actual with (numericDigitLimit part < actual) proof q
   _ | True = Found (NumericDigitsPastLimit part actual q)
+  _ | False = Missing
+
+export
+checkNumericExponent : (actual : Integer) -> Lookup LiteralFault
+checkNumericExponent actual with (Grizzle.PgAxiom.pgNumericMaxExponent < actual) proof q
+  _ | True = Found (NumericExponentPastLimit actual q)
   _ | False = Missing
 
 ||| Checks significant integer digits and total fraction digits against PostgreSQL 19's numeric format limits.
@@ -737,6 +746,7 @@ data DropHolder = StatedByNext | KeptByWindow | KeptByConsumer | HoldsRows
 public export
 data LiteralSite : Type where
   LiteralNumeric : LiteralSite
+  LiteralQueryDefault : Name -> LiteralSite
   LiteralRowBound : LiteralSite
   LiteralByteBound : LiteralSite
   LiteralTakeCount : LiteralSite

@@ -209,3 +209,10 @@ failing "Mismatch between: True and False"
 failing "Mismatch between: True and False"
   withinFracDigits : LiteralFault
   withinFracDigits = NumericDigitsPastLimit NumericFractionDigits 16383 Refl
+
+pastExponent : LiteralFault
+pastExponent = NumericExponentPastLimit 1073741824 Refl
+
+failing "Mismatch between: True and False"
+  withinExponent : LiteralFault
+  withinExponent = NumericExponentPastLimit 1073741823 Refl

@@ -812,68 +812,166 @@ parseIntChars cs@(c :: _) =
     accDigits acc (d :: ds) = accDigits (acc * 10 + cast (ord d - ord '0')) ds
 parseIntChars [] = Nothing
 
+record Rfc8259Number where
+  constructor MkRfc8259Number
+  intDigits : List Char
+  fracDigits : List Char
+  expNeg : Bool
+  expDigits : List Char
+
 -- Exact RFC 8259 number grammar (`^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$`), matching edge `scalarJson`.
-isRfc8259Number : List Char -> Bool
-isRfc8259Number raw = case raw of
+parseRfc8259Number : List Char -> Maybe Rfc8259Number
+parseRfc8259Number raw = case raw of
   ('-' :: cs) => intPart cs
   cs => intPart cs
   where
-    expPart : List Char -> Bool
-    expPart [] = True
-    expPart (e :: rest) =
+    expPart : List Char -> List Char -> List Char -> Maybe Rfc8259Number
+    expPart ip fp [] = Just (MkRfc8259Number ip fp False [])
+    expPart ip fp (e :: rest) =
       if e == 'e' || e == 'E' then
-        let digits = case rest of
-              ('+' :: ds) => ds
-              ('-' :: ds) => ds
-              ds => ds in
-        not (isNil digits) && all isAsciiDigit digits
-      else False
+        let (neg, digits) = case rest of
+              ('-' :: ds) => (True, ds)
+              ('+' :: ds) => (False, ds)
+              ds => (False, ds) in
+        if not (isNil digits) && all isAsciiDigit digits
+          then Just (MkRfc8259Number ip fp neg digits)
+          else Nothing
+      else Nothing
 
-    fracPart : List Char -> Bool
-    fracPart [] = True
-    fracPart ('.' :: ds) =
+    fracPart : List Char -> List Char -> Maybe Rfc8259Number
+    fracPart ip [] = Just (MkRfc8259Number ip [] False [])
+    fracPart ip ('.' :: ds) =
       let (fDigits, afterFrac) = span isAsciiDigit ds in
-      not (isNil fDigits) && expPart afterFrac
-    fracPart rest = expPart rest
+      if isNil fDigits then Nothing else expPart ip fDigits afterFrac
+    fracPart ip rest = expPart ip [] rest
 
-    intPart : List Char -> Bool
-    intPart ('0' :: rest) = fracPart rest
+    intPart : List Char -> Maybe Rfc8259Number
+    intPart ('0' :: rest) = fracPart ['0'] rest
     intPart (c :: rest) =
-      if '1' <= c && c <= '9' then fracPart (dropWhile isAsciiDigit rest)
-      else False
-    intPart [] = False
+      if '1' <= c && c <= '9' then
+        let (more, afterInt) = span isAsciiDigit rest in
+        fracPart (c :: more) afterInt
+      else Nothing
+    intPart [] = Nothing
 
--- Whether a query parameter's default text fits its scalar wire type (matching edge `scalarJson` and runtime codecs).
-queryDefaultValid : (s : CheckedSchema) -> ScalarTy (rosterOf (envOf s)) -> PgText -> Bool
-queryDefaultValid s ty v = go 2 ty
+clampBits32 : Integer -> Bits32
+clampBits32 x =
+  if x <= 0 then 0
+  else if x >= 4294967295 then 4294967295
+  else cast x
+
+parseExpMag : Integer -> List Char -> Integer
+parseExpMag acc [] = acc
+parseExpMag acc (c :: cs) = parseExpMag (acc * 10 + cast (ord c - ord '0')) cs
+
+-- Bounds an RFC 8259 numeric text the same way `Decimal.fromText` and PostgreSQL 19 `set_var_from_str` do:
+-- exponent magnitude first (ignoring leading zeros), then post-exponent significant integer digits and display scale.
+rfc8259NumericFault : Rfc8259Number -> Lookup LiteralFault
+rfc8259NumericFault n =
+  let expMag = parseExpMag 0 (dropWhile (== '0') n.expDigits) in
+  case checkNumericExponent expMag of
+    Found fault => Found fault
+    Missing =>
+      let exp : Integer = if n.expNeg then negate expMag else expMag
+          (leadZeros, sigDigits) = span (== '0') (n.intDigits ++ n.fracDigits)
+          isZero = isNil sigDigits
+          sigPoint : Integer = cast (length n.intDigits) + exp - cast (length leadZeros)
+          dscale : Integer = max 0 (cast (length n.fracDigits) - exp) in
+      case (if not isZero && sigPoint > 0 then checkNumericLimit NumericIntegerDigits (clampBits32 sigPoint) else Missing) of
+        Found fault => Found fault
+        Missing => checkNumericLimit NumericFractionDigits (clampBits32 dscale)
+
+-- Whether a range-checked RFC 8259 numeric text fits `numeric(pr, sc)` at its post-exponent display scale, matching
+-- `packages/run/src/kit.ts` `fitsNumeric(Decimal.fromText(text), pr, sc)`.
+fixedRfc8259Fits : Bits32 -> Int32 -> Rfc8259Number -> Bool
+fixedRfc8259Fits pr sc n =
+  let p : Integer = cast pr
+      scI : Integer = cast sc
+      expMag = parseExpMag 0 (dropWhile (== '0') n.expDigits)
+      exp : Integer = if n.expNeg then negate expMag else expMag
+      (leadZeros, sigDigits) = span (== '0') (n.intDigits ++ n.fracDigits)
+      isZero = isNil sigDigits
+      sigPoint : Integer = cast (length n.intDigits) + exp - cast (length leadZeros)
+      dscale : Integer = max 0 (cast (length n.fracDigits) - exp) in
+  if scI >= 0 then
+    dscale <= scI && (isZero || sigPoint <= p - scI)
+  else
+    let trailing : Integer =
+          cast (length (takeWhile (== '0') (reverse sigDigits)))
+            + (sigPoint - cast (length sigDigits)) in
+    dscale == 0 && (isZero || (trailing >= negate scI && sigPoint <= p - scI))
+
+data QueryDefaultCheck : Type where
+  DefaultAdmitted : QueryDefaultCheck
+  DefaultInvalidSyntax : QueryDefaultCheck
+  DefaultLiteralFault : LiteralFault -> QueryDefaultCheck
+
+-- Whether a query parameter's default text fits its scalar wire type and PostgreSQL 19's numeric bounds (matching edge
+-- `scalarJson` and runtime codecs). Out-of-range numeric defaults fail with `DefaultLiteralFault` (GZ0102); syntax
+-- mismatches fail with `DefaultInvalidSyntax` (GZ0804).
+checkQueryDefault : (s : CheckedSchema) -> ScalarTy (rosterOf (envOf s)) -> PgText -> QueryDefaultCheck
+checkQueryDefault s ty v = go 2 ty
   where
     cs : List Char
     cs = unpack v.raw
-    go : Nat -> ScalarTy (rosterOf (envOf s)) -> Bool
-    go Z _ = False
+    boolCheck : Bool -> QueryDefaultCheck
+    boolCheck True = DefaultAdmitted
+    boolCheck False = DefaultInvalidSyntax
+    checkIntegral : List Char -> QueryDefaultCheck
+    checkIntegral ['0'] = DefaultAdmitted
+    checkIntegral ['-', '0'] = DefaultAdmitted
+    checkIntegral ('-' :: ds@(c :: _)) =
+      if '1' <= c && c <= '9' && all isAsciiDigit ds
+        then case checkNumericLimit NumericIntegerDigits (clampBits32 (cast (length ds))) of
+          Found fault => DefaultLiteralFault fault
+          Missing => DefaultAdmitted
+        else DefaultInvalidSyntax
+    checkIntegral ds@(c :: _) =
+      if '1' <= c && c <= '9' && all isAsciiDigit ds
+        then case checkNumericLimit NumericIntegerDigits (clampBits32 (cast (length ds))) of
+          Found fault => DefaultLiteralFault fault
+          Missing => DefaultAdmitted
+        else DefaultInvalidSyntax
+    checkIntegral [] = DefaultInvalidSyntax
+    go : Nat -> ScalarTy (rosterOf (envOf s)) -> QueryDefaultCheck
+    go Z _ = DefaultInvalidSyntax
     go (S k) (TyRefinement sl) = go k (refinementBaseTy s (MkDecl sl))
-    go (S _) TyBool = v.raw == "true" || v.raw == "false"
-    go (S _) TyInt2 = case parseIntChars cs of
+    go (S _) TyBool = boolCheck (v.raw == "true" || v.raw == "false")
+    go (S _) TyInt2 = boolCheck $ case parseIntChars cs of
       Just n => (-32768) <= n && n <= 32767
       Nothing => False
-    go (S _) TyInt4 = case parseIntChars cs of
+    go (S _) TyInt4 = boolCheck $ case parseIntChars cs of
       Just n => (-2147483648) <= n && n <= 2147483647
       Nothing => False
-    go (S _) TyInt8 = case parseIntChars cs of
+    go (S _) TyInt8 = boolCheck $ case parseIntChars cs of
       Just n => (-9223372036854775808) <= n && n <= 9223372036854775807
       Nothing => False
-    go (S _) TyNatural = case cs of
+    go (S _) TyNatural = boolCheck $ case cs of
       ('-' :: _) => False
       _ => case parseIntChars cs of
         Just n => 0 <= n && n <= 9223372036854775807
         Nothing => False
-    go (S _) (TyNumeric NumericIntegral) = case parseIntChars cs of
-      Just _ => True
-      Nothing => False
-    go (S _) TyFloat4 = isRfc8259Number cs
-    go (S _) TyFloat8 = isRfc8259Number cs
-    go (S _) (TyNumeric _) = isRfc8259Number cs
-    go (S _) _ = True
+    go (S _) (TyNumeric NumericIntegral) = checkIntegral cs
+    go (S _) TyFloat4 = case parseRfc8259Number cs of
+      Just _ => DefaultAdmitted
+      Nothing => DefaultInvalidSyntax
+    go (S _) TyFloat8 = case parseRfc8259Number cs of
+      Just _ => DefaultAdmitted
+      Nothing => DefaultInvalidSyntax
+    go (S _) (TyNumeric NumericAny) = case parseRfc8259Number cs of
+      Nothing => DefaultInvalidSyntax
+      Just n => case rfc8259NumericFault n of
+        Found fault => DefaultLiteralFault fault
+        Missing => DefaultAdmitted
+    go (S _) (TyNumeric (NumericFixed pr sc _)) = case parseRfc8259Number cs of
+      Nothing => DefaultInvalidSyntax
+      Just n => case rfc8259NumericFault n of
+        Found fault => DefaultLiteralFault fault
+        Missing =>
+          if fixedRfc8259Fits pr sc n
+            then DefaultAdmitted
+            else DefaultLiteralFault (NumericOutsideFixedPrecision v.raw pr sc)
+    go (S _) _ = DefaultAdmitted
 
 -- Whether a validator `ifNoneMatchParam` type is plain text (or a text refinement with no CHECK predicate or pattern;
 -- a byte bound alone admits `""`).
@@ -1092,9 +1190,12 @@ checkEndpoint s adm bs e =
               IsScalar sc => case q.presence of
                 QueryRequired => Done (MkCheckedQueryParam q.name i sc QueryRequired)
                 QueryDefaulted v =>
-                  if queryDefaultValid s (scalarParamTy (index' ps i) sc) v
-                    then Done (MkCheckedQueryParam q.name i sc (QueryDefaulted v))
-                    else refuse (qat ++ [AtIndex j, AtKey "presence", AtKey "value"]) (QueryDefaultInvalid q.name v)
+                  let vat = qat ++ [AtIndex j, AtKey "presence", AtKey "value"] in
+                  case checkQueryDefault s (scalarParamTy (index' ps i) sc) v of
+                    DefaultAdmitted => Done (MkCheckedQueryParam q.name i sc (QueryDefaulted v))
+                    DefaultInvalidSyntax => refuse vat (QueryDefaultInvalid q.name v)
+                    DefaultLiteralFault fault =>
+                      Refused (neSingleton (refuseAt vat (InvalidLiteral (LiteralQueryDefault q.name) fault)))
               IsRows => refuse sat (PathParamNotScalar q.param)
         checkGetCache : JsonPath -> RouteCacheDesc -> Outcome (CheckedCache ps)
         checkGetCache _ CacheNoStore = Done CheckedNoStore

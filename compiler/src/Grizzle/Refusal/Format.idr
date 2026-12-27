@@ -610,6 +610,7 @@ familyDoc f HierarchySlotsMiswritten =
 public export
 literalSiteDoc : LiteralSite -> Doc
 literalSiteDoc LiteralNumeric = "numeric literal"
+literalSiteDoc (LiteralQueryDefault n) = "default for query parameter " <+> Shown n.text
 literalSiteDoc LiteralRowBound = "row bound of a function"
 literalSiteDoc LiteralByteBound = "byte bound"
 literalSiteDoc LiteralTakeCount = "count of a take"
@@ -1067,6 +1068,12 @@ refusalDoc (InvalidLiteral what (NumericDigitsPastLimit NumericFractionDigits ac
   "the " <+> literalSiteDoc what <+> " has " <+> Numeral (cast actual)
     <+> " fraction digits; PostgreSQL numeric holds at most " <+> Numeral (cast pgNumericMaxFractionDigits)
     <+> " digits after the decimal point"
+refusalDoc (InvalidLiteral what (NumericExponentPastLimit actual _)) =
+  "the " <+> literalSiteDoc what <+> " has exponent magnitude " <+> Numeral actual
+    <+> "; PostgreSQL numeric accepts exponent magnitudes up to " <+> Numeral pgNumericMaxExponent
+refusalDoc (InvalidLiteral what (NumericOutsideFixedPrecision t p s)) =
+  "the " <+> literalSiteDoc what <+> " " <+> Shown t <+> " does not fit numeric("
+    <+> Numeral (cast p) <+> ", " <+> Numeral (cast s) <+> ")"
 refusalDoc (InclusionDependencyArity from to) =
   "the sides of this inclusion dependency name " <+> numNat from <+> " and " <+> numNat to <+> " attributes; they need one arity"
 refusalDoc (UnknownDeclaration k n near) = "no " <+> KindWord k <+> " is named " <+> quoted n <+> nearest near
