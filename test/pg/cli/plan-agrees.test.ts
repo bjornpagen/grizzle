@@ -34,8 +34,8 @@ import { Checkout } from "@bjornpagen/testing/checkout"
 import type { Reached } from "@bjornpagen/testing/features"
 import { boolean, element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, FileSystem, Predicate, Record as Rec, String as Str } from "effect"
-import { exchange } from "#cli/engine.ts"
+import { Array as Arr, Effect, Predicate, Record as Rec } from "effect"
+import { engineCpuMillis, ResidentEngine, type ResidentEngineHandle } from "#test/support/engine.ts"
 
 const variants = ["both", "backward", "forward"] as const
 type Variant = (typeof variants)[number]
@@ -188,13 +188,9 @@ const snapshotOf = (text: string): unknown => {
 const codesOf = (a: Answer): ReadonlyArray<string> =>
 	a.kind === "refused" ? Arr.map(a.refusals, (r) => r.code) : [a.kind]
 
-/** This process's waited children's CPU, user and system, in milliseconds (/proc/self/stat, in ticks of 10 ms). */
-const childrenCpuMillis = Effect.gen(function* () {
-	const fs = yield* FileSystem.FileSystem
-	const stat = yield* fs.readFileString("/proc/self/stat")
-	const fields = Str.split(" ")(Arr.lastNonEmpty(Str.split(") ")(stat)))
-	return (Number(fields[13] ?? "0") + Number(fields[14] ?? "0")) * 10
-})
+/** The resident engine child's own CPU, user and system, in milliseconds (/proc/<pid>/stat, in ticks of 10 ms). */
+const residentCpuMillis = (resident: ResidentEngineHandle) =>
+	Effect.orDie(engineCpuMillis(resident))
 
 /**
  * How much of a draft's CPU a plan of the same request may cost the engine, over one advance's three requests of each.
@@ -242,10 +238,14 @@ const writtenSnapshot = (a: Answer, what: string): string => {
 const verdictOf = (a: Answer): Verdict | undefined =>
 	a.kind === "plans" ? a.plans[0].verdict : undefined
 
-const agrees = (checkoutRoot: string, advance: Advance, c: Case<Situation>) =>
+const agrees = (
+	checkoutRoot: string,
+	resident: ResidentEngineHandle,
+	advance: Advance,
+	c: Case<Situation>
+) =>
 	Effect.gen(function* () {
-		const engine = { executable: `${checkoutRoot}/compiler/build/exec/grizzle-compile`, args: [] }
-		const ask = (line: string) => Effect.orDie(exchange(engine, line))
+		const ask = (line: string) => Effect.orDie(resident.exchange(line))
 		const authorization = authorizationOf(false)
 		const draft = (installed: Installed, folder: string, retirePredecessor: RetireDeclaration) =>
 			ask(
@@ -305,11 +305,11 @@ const agrees = (checkoutRoot: string, advance: Advance, c: Case<Situation>) =>
 		let draftMillis = 0
 		const decided = (declared: RetireDeclaration) =>
 			Effect.gen(function* () {
-				const t0 = yield* childrenCpuMillis
+				const t0 = yield* residentCpuMillis(resident)
 				const planned = yield* planOf(installed, declared)
-				const t1 = yield* childrenCpuMillis
+				const t1 = yield* residentCpuMillis(resident)
 				const drafted = yield* draft(installed, folder, declared)
-				const t2 = yield* childrenCpuMillis
+				const t2 = yield* residentCpuMillis(resident)
 				planMillis += t1 - t0
 				draftMillis += t2 - t1
 				if (planned.kind === "refused") {
@@ -418,7 +418,7 @@ export const aPlanAnswersWhatTheDraftDecides = property.exhaust(
 		deadline: source.draw(element(deadlines))
 	})),
 	{
-		needs: { checkout: Checkout.dir },
+		needs: { checkout: Checkout.dir, engine: ResidentEngine },
 		situations: [
 			"a first generation",
 			"a generation beside the committed one",
@@ -429,9 +429,13 @@ export const aPlanAnswersWhatTheDraftDecides = property.exhaust(
 			"an unused retirement refused"
 		] satisfies ReadonlyArray<Reached<Situation>>,
 		check:
-			({ checkout }, c: Case<Situation>) =>
+			({ checkout, engine }, c: Case<Situation>) =>
 			(advance) =>
-				Effect.flatMap(checkout, (checkoutRoot) => agrees(checkoutRoot, advance, c)),
+				Effect.gen(function* () {
+					const checkoutRoot = yield* checkout
+					const resident = yield* engine
+					yield* agrees(checkoutRoot, resident, advance, c)
+				}),
 		oracle: {
 			kind: "specification",
 			name: "Migrate.Draft's place, and Compile.Pipeline's drafted: a plan is the draft's decision"
@@ -508,7 +512,7 @@ export const aPlanWithContractAndStepsAgreesWithMigrateNew = property.exhaust(
 		stepKind: source.draw(element(stepKinds))
 	})),
 	{
-		needs: { checkout: Checkout.dir },
+		needs: { checkout: Checkout.dir, engine: ResidentEngine },
 		situations: [
 			"contract closes open window",
 			"expand-only keeps open window",
@@ -518,15 +522,12 @@ export const aPlanWithContractAndStepsAgreesWithMigrateNew = property.exhaust(
 			"wrong arity data step refused GZ1020"
 		] satisfies ReadonlyArray<Reached<ContractStepSituation>>,
 		check:
-			({ checkout }, c: Case<ContractStepSituation>) =>
+			({ checkout, engine }, c: Case<ContractStepSituation>) =>
 			({ contract, stepKind }) =>
 				Effect.gen(function* () {
 					const checkoutRoot = yield* checkout
-					const engine = {
-						executable: `${checkoutRoot}/compiler/build/exec/grizzle-compile`,
-						args: []
-					}
-					const ask = (line: string) => Effect.orDie(exchange(engine, line))
+					const resident = yield* engine
+					const ask = (line: string) => Effect.orDie(resident.exchange(line))
 					const first = writtenSnapshot(
 						yield* ask(
 							requestLine({
@@ -663,19 +664,16 @@ type StaleScenario = (typeof staleScenarios)[number]
 export const aStaleRetirementRefusesWithoutConflictAnalysis = property.exhaust(
 	finite<StaleScenario>((source) => source.draw(element(staleScenarios))),
 	{
-		needs: { checkout: Checkout.dir },
+		needs: { checkout: Checkout.dir, engine: ResidentEngine },
 		situations: [...staleScenarios] satisfies ReadonlyArray<Reached<StaleScenario>>,
 		check:
-			({ checkout }, c: Case<StaleScenario>) =>
+			({ checkout, engine }, c: Case<StaleScenario>) =>
 			(scenario) =>
 				Effect.gen(function* () {
 					c.note(scenario)
 					const checkoutRoot = yield* checkout
-					const engine = {
-						executable: `${checkoutRoot}/compiler/build/exec/grizzle-compile`,
-						args: []
-					}
-					const ask = (line: string) => Effect.orDie(exchange(engine, line))
+					const resident = yield* engine
+					const ask = (line: string) => Effect.orDie(resident.exchange(line))
 					const first = writtenSnapshot(
 						yield* ask(
 							requestLine({
@@ -705,7 +703,7 @@ export const aStaleRetirementRefusesWithoutConflictAnalysis = property.exhaust(
 					const installed = installedOf(nextInput, { kind: "installed", snapshot: first })
 					const baseline = installedOf(baselineInput, { kind: "installed", snapshot: first })
 					const stale: RetireDeclaration = { kind: "predecessor", ordinal: 3 }
-					const t0 = yield* childrenCpuMillis
+					const t0 = yield* residentCpuMillis(resident)
 					const planned = yield* ask(
 						requestLine({
 							kind: "plan",
@@ -713,7 +711,7 @@ export const aStaleRetirementRefusesWithoutConflictAnalysis = property.exhaust(
 							authorization: authorizationOf(false)
 						})
 					)
-					const t1 = yield* childrenCpuMillis
+					const t1 = yield* residentCpuMillis(resident)
 					const drafted = yield* ask(
 						requestLine({
 							kind: "migrateNew",
@@ -721,7 +719,7 @@ export const aStaleRetirementRefusesWithoutConflictAnalysis = property.exhaust(
 							authorization: authorizationOf(false)
 						})
 					)
-					const t2 = yield* childrenCpuMillis
+					const t2 = yield* residentCpuMillis(resident)
 					const sameContractPlanned = yield* ask(
 						requestLine({
 							kind: "plan",

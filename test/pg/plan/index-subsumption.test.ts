@@ -35,7 +35,6 @@ import { Database, type PgMember, Template } from "@bjornpagen/testing/resources
 import { regex } from "arkregex"
 import { Array as Arr, Effect, FileSystem, String as Str } from "effect"
 import type * as Pg from "pg"
-import { exchange } from "#cli/engine.ts"
 import {
 	client,
 	dropRoles,
@@ -44,6 +43,7 @@ import {
 	projectOf,
 	query
 } from "#test/pg/cli/cli.fixtures.ts"
+import { ResidentEngine, withResidentEngine } from "#test/support/engine.ts"
 
 /**
  * The CPU one template build of an empty database may take.
@@ -743,16 +743,18 @@ const scenarioNames: readonly [string] = [
 export const singleGenerationIndexSubsumptionOnPostgres = property.exhaust(
 	finite((source) => source.draw(element(scenarioNames))),
 	{
-		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
+		needs: { db: Database.fresh(empty), checkout: Checkout.dir, engine: ResidentEngine },
 		situations: [],
 		check:
-			({ db, checkout }) =>
+			({ db, checkout, engine }) =>
 			() =>
 				Effect.scoped(
 					Effect.gen(function* () {
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
+						const resident = yield* engine
 						yield* runPostgresSubsumption(checkoutRoot, clone.member, clone.name).pipe(
+							withResidentEngine(resident),
 							Effect.ensuring(dropRoles(clone.member, clone.name, root))
 						)
 					})
@@ -1002,7 +1004,7 @@ type ExploreSituation =
 export const noSingleGenerationEmitsLeftPrefixRedundantBtreeIndex = property.explore(
 	schemaSpecGen,
 	{
-		needs: { checkout: Checkout.dir },
+		needs: { checkout: Checkout.dir, engine: ResidentEngine },
 		situations: [
 			"mixed order directions",
 			"composite unique key",
@@ -1010,10 +1012,11 @@ export const noSingleGenerationEmitsLeftPrefixRedundantBtreeIndex = property.exp
 			"merged into one index"
 		] satisfies ReadonlyArray<Reached<ExploreSituation>>,
 		check:
-			({ checkout }, c: Case<ExploreSituation>) =>
+			({ checkout, engine }, c: Case<ExploreSituation>) =>
 			(spec) =>
 				Effect.gen(function* () {
 					const checkoutRoot = yield* checkout
+					const resident = yield* engine
 					if (spec.hasUniqueBc) {
 						c.note("composite unique key")
 					}
@@ -1043,10 +1046,7 @@ export const noSingleGenerationEmitsLeftPrefixRedundantBtreeIndex = property.exp
 						],
 						authorization: { contract: false, renames: [], drops: [], fills: [], reshapes: [] }
 					})
-					const answer = yield* exchange(
-						{ executable: `${checkoutRoot}/compiler/build/exec/grizzle-compile`, args: [] },
-						request
-					)
+					const answer = yield* resident.exchange(request)
 					assert.equal(answer.kind, "migrations", "drawn schema compiles cleanly in one generation")
 					if (answer.kind !== "migrations") {
 						return

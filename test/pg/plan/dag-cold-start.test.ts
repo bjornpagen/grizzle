@@ -38,7 +38,7 @@ import {
 import { regex } from "arkregex"
 import { Array as Arr, Effect, FileSystem, Option, Order, String as Str } from "effect"
 import type * as Pg from "pg"
-import { exchange } from "#cli/engine.ts"
+import { EngineTransport, exchange } from "#cli/engine.ts"
 import {
 	begin,
 	client,
@@ -50,6 +50,7 @@ import {
 	rowArraySql,
 	rowParamSpec
 } from "#test/pg/cli/cli.fixtures.ts"
+import { openResidentEngine, ResidentEngine, withResidentEngine } from "#test/support/engine.ts"
 import { repoRoot } from "#test/support/files.ts"
 
 /**
@@ -1203,21 +1204,24 @@ const runDiamond = (checkoutRoot: string, member: PgMember, database: string) =>
 export const dagWritesStayLinearAndMatchAdviceOnPostgres = property.exhaust(
 	finite((source) => source.draw(element(["presence", "diamond"] as const))),
 	{
-		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
+		needs: { db: Database.fresh(empty), checkout: Checkout.dir, engine: ResidentEngine },
 		situations: [],
 		check:
-			({ db, checkout }) =>
+			({ db, checkout, engine }) =>
 			(which) =>
 				Effect.scoped(
 					Effect.gen(function* () {
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
+						const resident = yield* engine
 						if (which === "presence") {
 							yield* runPresence(checkoutRoot, clone.member, clone.name).pipe(
+								withResidentEngine(resident),
 								Effect.ensuring(dropRoles(clone.member, clone.name, presenceRoot))
 							)
 						} else {
 							yield* runDiamond(checkoutRoot, clone.member, clone.name).pipe(
+								withResidentEngine(resident),
 								Effect.ensuring(dropRoles(clone.member, clone.name, diamondRoot))
 							)
 						}
@@ -1333,7 +1337,7 @@ const extractWriteFn = (js: string, writeName: string): string => {
 }
 
 /** Compiles one installation through `grizzle-compile` (`migrateNew` + `generate` with `planAdvice: "on"`). */
-const compileFull = (checkoutRoot: string, input: string) =>
+const compileFullWith = (checkoutRoot: string, input: string) =>
 	Effect.gen(function* () {
 		const engineArgs: ReadonlyArray<string> = []
 		const engine = {
@@ -1390,6 +1394,18 @@ const compileFull = (checkoutRoot: string, input: string) =>
 		const mod = defined(genAns.modules[0], "one generated module")
 		return { migrationFiles, generatedJs: mod.js } satisfies CompiledBundle
 	})
+
+const compileFull = (checkoutRoot: string, input: string) =>
+	Effect.flatMap(EngineTransport, (transport) =>
+		transport.kind === "custom"
+			? compileFullWith(checkoutRoot, input)
+			: openResidentEngine(`${checkoutRoot}/compiler/build/exec/grizzle-compile`, []).pipe(
+					Effect.flatMap((resident) =>
+						compileFullWith(checkoutRoot, input).pipe(withResidentEngine(resident))
+					),
+					Effect.scoped
+				)
+	)
 
 const installBundle = (admin: Pg.Client, database: string, bundle: CompiledBundle) =>
 	Effect.gen(function* () {
@@ -2051,25 +2067,29 @@ export const dagHoistRaiseSafetyAndRlsOnPostgres = property.exhaust(
 		source.draw(element(["raise-safety", "rls-error-channel", "let-pin-post-opt"] as const))
 	),
 	{
-		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
+		needs: { db: Database.fresh(empty), checkout: Checkout.dir, engine: ResidentEngine },
 		situations: [],
 		check:
-			({ db, checkout }) =>
+			({ db, checkout, engine }) =>
 			(which) =>
 				Effect.scoped(
 					Effect.gen(function* () {
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
+						const resident = yield* engine
 						if (which === "raise-safety") {
 							yield* runRaiseSafety(checkoutRoot, clone.member, clone.name).pipe(
+								withResidentEngine(resident),
 								Effect.ensuring(dropRoles(clone.member, clone.name, raiseRoot))
 							)
 						} else if (which === "rls-error-channel") {
 							yield* runRlsErrorChannel(checkoutRoot, clone.member, clone.name).pipe(
+								withResidentEngine(resident),
 								Effect.ensuring(dropRoles(clone.member, clone.name, rlsRoot))
 							)
 						} else {
 							yield* runLetPinPostOpt(checkoutRoot, clone.member, clone.name).pipe(
+								withResidentEngine(resident),
 								Effect.ensuring(dropRoles(clone.member, clone.name, metisPinRoot))
 							)
 						}

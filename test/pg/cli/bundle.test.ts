@@ -54,7 +54,7 @@ import {
 	Record as Rec,
 	String as Str
 } from "effect"
-import { exchange } from "#cli/engine.ts"
+import { ResidentEngine } from "#test/support/engine.ts"
 import { bundleExports, pinned, publisherText } from "#test/unit/schema/publish.fixtures.ts"
 
 /** The fixtures each have one layer. The wire writer orders all its declarations after the change. */
@@ -233,24 +233,21 @@ const changesOf = (a: Answer): ReadonlyArray<string> =>
 export const theEngineChecksARequestsInstallationsTogether = property.exhaust(
 	finite((source) => source.draw(element(cases))),
 	{
-		needs: { checkout: Checkout.dir },
+		needs: { checkout: Checkout.dir, engine: ResidentEngine },
 		situations: [...cases] satisfies ReadonlyArray<Reached<BundleCase>>,
 		check:
-			({ checkout }, c: Case<BundleCase>) =>
+			({ checkout, engine }, c: Case<BundleCase>) =>
 			(which) =>
 				Effect.gen(function* () {
 					const root = yield* checkout
+					const resident = yield* engine
 					const fs = yield* FileSystem.FileSystem
 					const corpus = yield* fs.readFileString(
 						`${root}/compiler/test/core/desc-corpus/e2e-v1-0.desc`
 					)
 					const e2e = Str.trim(corpus)
-					const engine = {
-						executable: `${root}/compiler/build/exec/grizzle-compile`,
-						args: []
-					}
 					const consumer = consumerOf(e2e, pinned, "id")
-					const ask = (line: string) => Effect.orDie(exchange(engine, line))
+					const ask = (line: string) => Effect.orDie(resident.exchange(line))
 					const draft = (qti: Installed, web: Installed, folder: string) =>
 						ask(
 							requestLine({

@@ -1,10 +1,12 @@
 /**
  * What the command line's PostgreSQL tests (test/pg/cli) share: a statement run as the cluster's superuser, the roles
- * an installation of a root creates dropped where they stand, a file copied into a case's own project, and one run of
- * the command line from the checkout with the engine the Idris gate built, and a case's own project of descriptions
- * drafted, generated and migrated, with the superuser's session over it.
+ * an installation of a root creates dropped where they stand, a file copied into a case's own project, in-process
+ * and subprocess command-line runners from the checkout with the engine the Idris gate built, and a case's own project
+ * of descriptions drafted, generated and migrated, with the superuser's session over it.
  */
 
+import { registerHooks } from "node:module"
+import { pathToFileURL } from "node:url"
 import {
 	itemsOf,
 	type Json,
@@ -14,22 +16,39 @@ import {
 	member as memberAt,
 	parseJson
 } from "@bjornpagen/grizzle-oracle/json"
+import { decodeInput } from "@bjornpagen/grizzle-schema/wire"
+import { sha256 } from "@bjornpagen/grizzle-text/sha256"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { awaitFact } from "@bjornpagen/testing/fact"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import type { PgMember } from "@bjornpagen/testing/resources"
 import {
 	Array as Arr,
+	Console,
+	Deferred,
 	Effect,
 	Fiber,
 	FileSystem,
 	Option,
+	Path,
+	type PlatformError,
+	Random,
 	Record as Rec,
+	Redacted,
+	Scope,
 	Stream,
 	String as Str
 } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import * as Pg from "pg"
+import { parseCommand } from "#cli/command.ts"
+import type { Described } from "#cli/describe.ts"
+import { EngineTransport, type EngineTransportShape, exchange } from "#cli/engine.ts"
+import type { CliError } from "#cli/errors.ts"
+import { runCliWith } from "#cli/main.ts"
+import { describedProject, loadProject, type Project } from "#cli/project.ts"
+import { type AdminConnection, AdminConnectionConfig } from "#run/layers.ts"
+import { openResidentEngine, type ResidentEngineHandle } from "#test/support/engine.ts"
 
 const config = (member: PgMember, database: string): Pg.ClientConfig => ({
 	host: member.socket,
@@ -193,19 +212,6 @@ interface Ran {
 	readonly lines: ReadonlyArray<string>
 }
 
-/** The command line's run of `process.argv.slice(1)`: the checkout's main.ts with the engine the Idris gate built. */
-const driver = (checkoutRoot: string): string =>
-	Arr.join(
-		[
-			`import * as NodeServices from "@effect/platform-node/NodeServices"`,
-			`import { Effect } from "effect"`,
-			`import { runCli } from "${checkoutRoot}/packages/cli/src/main.ts"`,
-			`const executable = "${checkoutRoot}/compiler/build/exec/grizzle-compile"`,
-			`process.exitCode = await Effect.runPromise(runCli(process.argv.slice(1), process.cwd(), Effect.succeed({ executable, args: [] })).pipe(Effect.provide(NodeServices.layer)))`
-		],
-		"\n"
-	)
-
 /**
  * Who runs the command line: the cluster's bootstrap superuser, or an installer role logging in by its password (a
  * managed service's administrator).
@@ -221,6 +227,310 @@ const credentialOf = (runner: Runner): Readonly<Record<string, string>> =>
 	runner.kind === "superuser"
 		? { PGUSER: bootstrapSuperuser() }
 		: { PGUSER: runner.role, PGPASSWORD: runner.password }
+
+/** Explicit hermetic admin connection configuration for in-process CLI runs without mutating `process.env`. */
+const adminConnectionOf = (
+	member: PgMember,
+	database: string,
+	runner: Runner
+): AdminConnection => ({
+	tag: "Explicit",
+	transport: { tag: "Socket", directory: member.socket, port: member.port },
+	user: runner.kind === "superuser" ? bootstrapSuperuser() : runner.role,
+	database,
+	credential:
+		runner.kind === "superuser"
+			? { tag: "Peer" }
+			: { tag: "Password", secret: Redacted.make(runner.password) }
+})
+
+const noop = (): void => undefined
+
+/** Captures Effect `Console.log` then `Console.error` output in the exact `out` then `err` line order of `node`. */
+const captureConsole = (): {
+	readonly service: Console.Console
+	readonly lines: () => ReadonlyArray<string>
+} => {
+	const out: Array<string> = []
+	const err: Array<string> = []
+	const format = (args: ReadonlyArray<unknown>): string => Arr.join(Arr.map(args, String), " ")
+	const service: Console.Console = {
+		assert: noop,
+		clear: noop,
+		count: noop,
+		countReset: noop,
+		debug: noop,
+		dir: noop,
+		dirxml: noop,
+		error: (...args: ReadonlyArray<unknown>) => {
+			err.push(format(args))
+		},
+		group: noop,
+		groupCollapsed: noop,
+		groupEnd: noop,
+		info: noop,
+		log: (...args: ReadonlyArray<unknown>) => {
+			out.push(format(args))
+		},
+		table: noop,
+		time: noop,
+		timeEnd: noop,
+		timeLog: noop,
+		trace: noop,
+		warn: noop
+	}
+	return {
+		service,
+		lines: () =>
+			Arr.filter(
+				[
+					...Arr.flatMap(out, (entry) => Str.split(entry, "\n")),
+					...Arr.flatMap(err, (entry) => Str.split(entry, "\n"))
+				],
+				Str.isNonEmpty
+			)
+	}
+}
+
+/** Per-scope state for in-process CLI runs: lazily opened resident engines bound to the enclosing case scope. */
+interface ScopeState {
+	readonly engines: Map<string, Effect.Effect<ResidentEngineHandle, CliError>>
+}
+
+const scopeStates = new WeakMap<Scope.Scope, ScopeState>()
+
+const stateOfScope = (scope: Scope.Scope): ScopeState => {
+	const existing = scopeStates.get(scope)
+	if (existing !== undefined) {
+		return existing
+	}
+	const created: ScopeState = { engines: new Map() }
+	scopeStates.set(scope, created)
+	return created
+}
+
+/**
+ * An `EngineTransportShape` bound to `scope`: lazily starts ONE resident `grizzle-compile` process on the first
+ * engine request in `scope` and reuses it across every subsequent CLI invocation until `scope` closes. Commands that
+ * never call the engine (`migrate`, `ready`, `drain`) spawn no engine process at all.
+ */
+const scopedEngineTransport = (
+	executable: string,
+	scope: Scope.Scope,
+	spawner: ChildProcessSpawner.ChildProcessSpawner["Service"]
+): EngineTransportShape => {
+	const state = stateOfScope(scope)
+	const openOnce = (): Effect.Effect<ResidentEngineHandle, CliError> => {
+		const kept = state.engines.get(executable)
+		if (kept !== undefined) {
+			return kept
+		}
+		const cell = Deferred.makeUnsafe<ResidentEngineHandle, CliError>()
+		let started = false
+		const effect = Effect.suspend(() => {
+			if (started) {
+				return Deferred.await(cell)
+			}
+			started = true
+			return openResidentEngine(executable, []).pipe(
+				Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+				Scope.provide(scope),
+				Effect.onError(() =>
+					Effect.sync(() => {
+						if (state.engines.get(executable) === effect) {
+							state.engines.delete(executable)
+						}
+					})
+				),
+				Deferred.into(cell),
+				Effect.forkIn(scope),
+				Effect.andThen(Deferred.await(cell))
+			)
+		})
+		state.engines.set(executable, effect)
+		return effect
+	}
+	return {
+		kind: "custom",
+		exchange: (eng, request) =>
+			eng.executable === executable && eng.args.length === 0
+				? Effect.flatMap(openOnce(), (handle) => handle.exchange(request))
+				: exchange(eng, request).pipe(
+						Effect.provideService(EngineTransport, { kind: "spawn" }),
+						Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)
+					)
+	}
+}
+
+const isJsOrTs = (name: string): boolean =>
+	Str.endsWith(".ts")(name) || Str.endsWith(".js")(name) || Str.endsWith(".mjs")(name)
+
+/**
+ * Hashes every `.ts`, `.js`, and `.mjs` file under `root` (skipping `node_modules` without calling `stat`) so the
+ * in-process resolve hook can attach `?h=<sha256>` to every project module loaded directly from `root`.
+ */
+const collectModuleHashes = (
+	fs: FileSystem.FileSystem,
+	path: Path.Path,
+	root: string
+): Effect.Effect<ReadonlyMap<string, string>> =>
+	Effect.gen(function* () {
+		const hashes = new Map<string, string>()
+		const topEntries = yield* fs
+			.readDirectory(root)
+			.pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+		const toHash: Array<string> = []
+		for (const entry of topEntries) {
+			if (entry === "node_modules") {
+				continue
+			}
+			if (isJsOrTs(entry)) {
+				toHash.push(entry)
+				continue
+			}
+			if (
+				Str.endsWith(".json")(entry) ||
+				Str.endsWith(".desc")(entry) ||
+				Str.endsWith(".sql")(entry)
+			) {
+				continue
+			}
+			const nested = yield* fs
+				.readDirectory(path.join(root, entry), { recursive: true })
+				.pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+			for (const sub of nested) {
+				const rel = `${entry}/${sub}`
+				if (
+					!Str.includes("/node_modules/")(rel) &&
+					!Str.startsWith("node_modules/")(rel) &&
+					isJsOrTs(sub)
+				) {
+					toHash.push(rel)
+				}
+			}
+		}
+		for (const rel of toHash) {
+			const bytes = yield* fs.readFile(path.join(root, rel)).pipe(
+				Effect.asSome,
+				Effect.orElseSucceed(() => Option.none<Uint8Array>())
+			)
+			if (Option.isSome(bytes)) {
+				hashes.set(rel, sha256(bytes.value).toHex())
+			}
+		}
+		return hashes
+	})
+
+const rewriteArgPath = (arg: string, fromDir: string, toDir: string): string =>
+	arg === fromDir
+		? toDir
+		: Str.startsWith(`${fromDir}/`)(arg)
+			? `${toDir}${Str.slice(fromDir.length)(arg)}`
+			: arg
+
+/**
+ * Runs the command line in-process directly on the real project directory `dir` via `runCliWith` (exercising real
+ * `loadProject` and real `describe` with zero staging or file stripping): binds an ephemeral scoped symlink alias to
+ * `dir` so `describe.ts`'s `grizzle:schemas?...` specifier never hits a stale Node ESM entry after in-place schema
+ * edits, attaches `?h=<sha256>` via `registerHooks` to every `.ts`/`.js`/`.mjs` module loaded under `dir`, captures
+ * `Console`, supplies hermetic `AdminConnectionConfig`, and routes engine requests through the caller's
+ * `EngineTransport` or a lazily opened scope-bound resident engine.
+ */
+const runCliInProcess = (
+	checkoutRoot: string,
+	dir: string,
+	argv: ReadonlyArray<string>,
+	member: PgMember,
+	database: string,
+	runner: Runner,
+	load: (file: string) => Effect.Effect<Project, CliError, FileSystem.FileSystem | Path.Path>
+): Effect.Effect<
+	Ran,
+	PlatformError.PlatformError,
+	FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+> =>
+	Scope.Scope.pipe(
+		Effect.serviceOption,
+		Effect.flatMap((outerScope) =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+					const existingTransport = yield* EngineTransport
+					const executable = `${checkoutRoot}/compiler/build/exec/grizzle-compile`
+					const resolvedDir = path.resolve(dir)
+					const realDir = yield* fs
+						.realPath(resolvedDir)
+						.pipe(Effect.orElseSucceed(() => resolvedDir))
+					const aliasParent = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-run-" })
+					const aliasDir = path.join(aliasParent, "p")
+					yield* fs.symlink(realDir, aliasDir)
+					const hashes = yield* collectModuleHashes(fs, path, realDir)
+					const nonce = yield* Random.nextIntBetween(0, Number.MAX_SAFE_INTEGER)
+					const realPrefix = pathToFileURL(`${realDir}/`).href
+					const aliasPrefix = pathToFileURL(`${aliasDir}/`).href
+					yield* Effect.acquireRelease(
+						Effect.sync(() =>
+							registerHooks({
+								resolve: (specifier, context, nextResolve) => {
+									const resolved = nextResolve(specifier, context)
+									const [cleanUrl] = Str.split(resolved.url, "?")
+									const rel = Str.startsWith(realPrefix)(cleanUrl)
+										? Str.slice(realPrefix.length)(cleanUrl)
+										: Str.startsWith(aliasPrefix)(cleanUrl)
+											? Str.slice(aliasPrefix.length)(cleanUrl)
+											: undefined
+									if (
+										rel === undefined ||
+										Str.startsWith("node_modules/")(rel) ||
+										Str.includes("/node_modules/")(rel)
+									) {
+										return resolved
+									}
+									if (isJsOrTs(rel)) {
+										const hash = hashes.get(decodeURIComponent(rel))
+										return {
+											...resolved,
+											url: `${aliasPrefix}${rel}?h=${hash ?? String(nonce)}`
+										}
+									}
+									return { ...resolved, url: `${aliasPrefix}${rel}` }
+								}
+							})
+						),
+						(hook) => Effect.sync(() => hook.deregister())
+					)
+					const rewrittenArgv = Arr.map(argv, (arg) =>
+						rewriteArgPath(rewriteArgPath(arg, resolvedDir, aliasDir), realDir, aliasDir)
+					)
+					const cap = captureConsole()
+					const transport: EngineTransportShape =
+						existingTransport.kind === "custom"
+							? existingTransport
+							: Option.match(outerScope, {
+									onNone: () => ({ kind: "spawn" }),
+									onSome: (scope) => scopedEngineTransport(executable, scope, spawner)
+								})
+					const status = yield* runCliWith(
+						rewrittenArgv,
+						aliasDir,
+						Effect.succeed({ executable, args: [] }),
+						load
+					).pipe(
+						Effect.provideService(Console.Console, cap.service),
+						Effect.provideService(
+							AdminConnectionConfig,
+							adminConnectionOf(member, database, runner)
+						),
+						Effect.provideService(EngineTransport, transport)
+					)
+					const ran: Ran = { status, lines: cap.lines() }
+					return ran
+				})
+			)
+		)
+	)
 
 /**
  * `program`, an ES module's text, run with `argv` by a child of this process's own Node in `dir` (whose node_modules
@@ -267,37 +577,78 @@ export const node = (
 		})
 	)
 
-/**
- * The command line over a project whose installations are the compile inputs in `descs` (files beside the
- * configuration), already described: main.ts runCliWith with project.ts describedProject, its schema modules never run.
- */
-const describedDriver = (checkoutRoot: string, descs: ReadonlyArray<string>): string =>
+/** Subprocess CLI driver running `main.ts` `runCli` with real `PG*` env and production `spawnExchange`. */
+const subprocessCompileDriver = (checkoutRoot: string): string =>
 	Arr.join(
 		[
-			`import { readFileSync } from "node:fs"`,
 			`import * as NodeServices from "@effect/platform-node/NodeServices"`,
 			`import { Effect } from "effect"`,
-			`import { decodeInput } from "${checkoutRoot}/packages/schema/src/wire.ts"`,
-			`import { runCliWith } from "${checkoutRoot}/packages/cli/src/main.ts"`,
-			`import { describedProject } from "${checkoutRoot}/packages/cli/src/project.ts"`,
+			`import { runCli } from "${checkoutRoot}/packages/cli/src/main.ts"`,
 			`const executable = "${checkoutRoot}/compiler/build/exec/grizzle-compile"`,
-			`const described = ${Arr.join(
-				[
-					"[",
-					Arr.join(
-						Arr.map(descs, (d) => `"${d}"`),
-						", "
-					),
-					"]"
-				],
-				""
-			)}.map((file) => { const text = readFileSync(file, "utf8"); const decoded = decodeInput(text); if (decoded.kind !== "decoded") throw new Error(file + ": " + decoded.refusal.message); return { input: decoded.input, text } })`,
-			`process.exitCode = await Effect.runPromise(runCliWith(process.argv.slice(1), process.cwd(), Effect.succeed({ executable, args: [] }), (file) => describedProject(file, described)).pipe(Effect.provide(NodeServices.layer)))`
+			`process.exitCode = await Effect.runPromise(runCli(process.argv.slice(1), process.cwd(), Effect.succeed({ executable, args: [] })).pipe(Effect.provide(NodeServices.layer)))`
 		],
 		"\n"
 	)
 
-/** `grizzle <argv>` in `dir` over the described inputs `descs` (describedDriver), run by `node`. */
+/**
+ * `grizzle <argv>` in `dir` executed as a real child Node process with real `PG*` environment variables and
+ * production `spawnExchange`: deploy and help commands (`migrate`, `ready`, `drain`, `help`) execute
+ * `node packages/cli/src/bin.ts` directly (exercising `bin.ts`'s `adminTlsFromEnv`, `AdminConnection` `{ tag: "Env" }`,
+ * and `runCli`), while compile commands run `main.ts` `runCli` against the checkout's built `grizzle-compile` with
+ * default `spawnExchange`.
+ */
+export const grizzleSubprocess = (
+	checkoutRoot: string,
+	dir: string,
+	argv: ReadonlyArray<string>,
+	member: PgMember,
+	database: string,
+	runner: Runner
+): Effect.Effect<Ran, PlatformError.PlatformError, ChildProcessSpawner.ChildProcessSpawner> => {
+	const parsed = parseCommand(argv)
+	const runBinDirectly =
+		parsed.kind === "malformed" ||
+		parsed.command.kind === "help" ||
+		parsed.command.kind === "migrate" ||
+		parsed.command.kind === "ready" ||
+		parsed.command.kind === "drain"
+	if (!runBinDirectly) {
+		return node(dir, subprocessCompileDriver(checkoutRoot), argv, member, database, runner)
+	}
+	return Effect.scoped(
+		Effect.gen(function* () {
+			const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+			const handle = yield* spawner.spawn(
+				ChildProcess.make(process.execPath, [`${checkoutRoot}/packages/cli/src/bin.ts`, ...argv], {
+					cwd: dir,
+					extendEnv: false,
+					env: {
+						PGHOST: member.socket,
+						PGPORT: String(member.port),
+						...credentialOf(runner),
+						PGDATABASE: database
+					},
+					stdin: "ignore"
+				})
+			)
+			const [out, err, status] = yield* Effect.all(
+				[
+					handle.stdout.pipe(Stream.decodeText, Stream.mkString),
+					handle.stderr.pipe(Stream.decodeText, Stream.mkString),
+					handle.exitCode
+				],
+				{ concurrency: "unbounded" }
+			)
+			const ran: Ran = {
+				status: Number(status),
+				lines: Arr.filter(Str.split(`${out}${err}`, "\n"), Str.isNonEmpty)
+			}
+			return ran
+		})
+	)
+}
+
+/** `grizzle <argv>` in `dir` over the described inputs `descs`, run in-process with `runCliWith`. */
 export const grizzleDescribed = (
 	checkoutRoot: string,
 	dir: string,
@@ -305,9 +656,36 @@ export const grizzleDescribed = (
 	argv: ReadonlyArray<string>,
 	member: PgMember,
 	database: string
-) => node(dir, describedDriver(checkoutRoot, descs), argv, member, database, asSuperuser)
+): Effect.Effect<
+	Ran,
+	PlatformError.PlatformError,
+	FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		const decodedList: Array<Described> = []
+		for (const file of descs) {
+			const text = yield* fs.readFileString(path.resolve(dir, file))
+			const decoded = decodeInput(text)
+			if (decoded.kind !== "decoded") {
+				const failed: Ran = { status: 1, lines: [`${file}: ${decoded.refusal.message}`] }
+				return failed
+			}
+			decodedList.push({ input: decoded.input, text })
+		}
+		const [first, ...rest] = decodedList
+		if (first === undefined) {
+			const failed: Ran = { status: 1, lines: ["no described compile input"] }
+			return failed
+		}
+		const described: readonly [Described, ...Array<Described>] = [first, ...rest]
+		return yield* runCliInProcess(checkoutRoot, dir, argv, member, database, asSuperuser, (file) =>
+			describedProject(file, described)
+		)
+	})
 
-/** `grizzle <argv>` in `dir`: the checkout's command line (main.ts runCli) with the built engine, run by `node`. */
+/** `grizzle <argv>` in `dir`: the checkout's command line (`runCliWith` + `loadProject`) with the built engine, run in-process. */
 export const grizzle = (
 	checkoutRoot: string,
 	dir: string,
@@ -315,7 +693,11 @@ export const grizzle = (
 	member: PgMember,
 	database: string,
 	runner: Runner
-) => node(dir, driver(checkoutRoot), argv, member, database, runner)
+): Effect.Effect<
+	Ran,
+	PlatformError.PlatformError,
+	FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+> => runCliInProcess(checkoutRoot, dir, argv, member, database, runner, loadProject)
 
 /** The last line a run printed, read as JSON (numbers kept as their text); a run that printed no JSON fails the case. */
 export const printedJson = (ran: Ran): Json =>

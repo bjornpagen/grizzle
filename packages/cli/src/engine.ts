@@ -13,7 +13,7 @@ import {
 	targetOf
 } from "@bjornpagen/grizzle-text/engine-manifest"
 import { type Answer, readAnswer } from "@bjornpagen/grizzle-text/protocol"
-import { Array as Arr, Effect, FileSystem, Path, Stream, String as Str } from "effect"
+import { Array as Arr, Context, Effect, FileSystem, Path, Stream, String as Str } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { type CliError, cliError, EngineFault } from "#cli/errors.ts"
 
@@ -22,6 +22,26 @@ export interface Engine {
 	readonly executable: string
 	readonly args: ReadonlyArray<string>
 }
+
+/**
+ * How the command line exchanges one request line with an engine: `spawn` starts one process per request (the
+ * default), while `custom` routes requests to a caller-provided handler.
+ */
+export type EngineTransportShape =
+	| { readonly kind: "spawn" }
+	| {
+			readonly kind: "custom"
+			readonly exchange: (engine: Engine, request: string) => Effect.Effect<Answer, CliError>
+	  }
+
+/**
+ * The command line's engine transport service: defaults to spawning one process per request (`spawn`), and can be
+ * overridden with a custom handler.
+ */
+export class EngineTransport extends Context.Reference<EngineTransportShape>(
+	"@bjornpagen/grizzle/engine/EngineTransport",
+	{ defaultValue: (): EngineTransportShape => ({ kind: "spawn" }) }
+) {}
 
 const fault = (detail: string): CliError => cliError(new EngineFault({ detail }))
 
@@ -108,11 +128,8 @@ export const packagedEngine = (
 		return yield* engineIn(targetDirectory(of.target), of.target)
 	})
 
-/**
- * Sends the engine one request line and reads its one answer line: an exit other than 0, or output other than one
- * line, is the engine's fault.
- */
-export const exchange = (
+/** Spawns one engine process for a single request line and reads its one answer line. */
+const spawnExchange = (
 	engine: Engine,
 	request: string
 ): Effect.Effect<Answer, CliError, ChildProcessSpawner.ChildProcessSpawner> =>
@@ -149,4 +166,18 @@ export const exchange = (
 			}
 			return answer.value
 		})
+	)
+
+/**
+ * Sends the engine one request line and reads its one answer line: an exit other than 0, or output other than one
+ * line, is the engine's fault. Routes through `EngineTransport` when a custom transport is provided.
+ */
+export const exchange = (
+	engine: Engine,
+	request: string
+): Effect.Effect<Answer, CliError, ChildProcessSpawner.ChildProcessSpawner> =>
+	Effect.flatMap(EngineTransport, (transport) =>
+		transport.kind === "custom"
+			? transport.exchange(engine, request)
+			: spawnExchange(engine, request)
 	)

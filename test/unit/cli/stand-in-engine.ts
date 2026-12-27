@@ -12,9 +12,18 @@
  * It reads no file and no environment, as the engine.
  */
 
-import { text as streamText } from "node:stream/consumers"
 import { compareText, jsonString, readCanonical, textOf } from "@bjornpagen/grizzle-engine/protocol"
-import { Array as Arr, Order, Predicate, Record as Rec, String as Str } from "effect"
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
+import {
+	Array as Arr,
+	Effect,
+	FileSystem,
+	ManagedRuntime,
+	Order,
+	Predicate,
+	Record as Rec,
+	String as Str
+} from "effect"
 
 type JsonRecord = Readonly<Record<string, unknown>>
 
@@ -174,7 +183,7 @@ const draftAnswer = (kind: "migrateNew" | "plan", request: unknown, mode: string
 const line = (answer: string): string =>
 	`{"answer":${answer},"format":"grizzle.engine.answer","version":2}\n`
 
-const answerTo = (requestText: string, mode: string): string => {
+export const answerTo = (requestText: string, mode: string): string => {
 	const read = readCanonical(requestText)
 	if (read.kind === "malformed") {
 		return line(
@@ -232,10 +241,130 @@ const answerTo = (requestText: string, mode: string): string => {
 	)
 }
 
-const mode = process.argv[2] ?? "generate"
-const requests = Str.split("\n")(await streamText(process.stdin))
-for (const request of requests) {
-	if (request !== "") {
-		process.stdout.write(answerTo(request, mode))
+const writeLargeAnswer = (): void => {
+	const chunkPayload = Str.repeat(20_000)("x")
+	const fullPayload = Str.repeat(15)(chunkPayload)
+	const answer = line(
+		`{"admin":[],"clients":[],"documents":[],"kind":"generated","modules":[{"dts":"export {}\\n","js":${jsonString(fullPayload)},"module":"large.schema.ts"}],"publications":[],"reports":[]}`
+	)
+	const step = 16_384
+	for (let i = 0; i < answer.length; i += step) {
+		process.stdout.write(Str.slice(i, i + step)(answer))
 	}
+}
+
+const handleMainLine = (request: string, mode: string, markerFile: string): void => {
+	switch (mode) {
+		case "spawn-exit-70":
+			process.stdout.write(answerTo(request, "generate"))
+			process.stderr.write("exit-70-stderr\n")
+			process.exit(70)
+		case "spawn-empty":
+			process.exit(0)
+		case "spawn-no-newline":
+			process.stdout.write(Str.trimEnd(answerTo(request, "generate")))
+			process.exit(0)
+		case "spawn-two-lines":
+			process.stdout.write(answerTo(request, "generate"))
+			process.stdout.write(answerTo(request, "generate"))
+			process.exit(0)
+		case "spawn-trailing-blank":
+			process.stdout.write(`${answerTo(request, "generate")}\n`)
+			process.exit(0)
+		case "spawn-malformed":
+			process.stdout.write('{"not":"an answer"}\n')
+			process.exit(0)
+		case "spawn-check-env": {
+			const env: unknown = Reflect.get(process, "env")
+			const keys = Predicate.isObject(env) ? Rec.keys({ ...env }) : []
+			if (keys.length > 0) {
+				process.stderr.write(`unexpected env: ${Arr.join(keys, ",")}\n`)
+				process.exit(71)
+			}
+			process.stdout.write(answerTo(request, "generate"))
+			return
+		}
+		case "resident-large":
+			writeLargeAnswer()
+			return
+		case "resident-hang-on-marker":
+			if (Str.includes("HANG_MARKER")(request)) {
+				if (markerFile !== "") {
+					ManagedRuntime.make(NodeFileSystem.layer).runFork(
+						FileSystem.FileSystem.pipe(
+							Effect.flatMap((fs) => fs.writeFileString(markerFile, "hanging\n")),
+							Effect.ignore
+						)
+					)
+				}
+				return
+			}
+			process.stdout.write(answerTo(request, "generate"))
+			return
+		case "resident-crash-on-marker":
+			if (Str.includes("CRASH_MARKER")(request)) {
+				process.stderr.write("resident-crash-stderr\n")
+				process.exit(42)
+			}
+			process.stdout.write(answerTo(request, "generate"))
+			return
+		case "resident-empty-line-on-marker":
+			if (Str.includes("EMPTY_LINE_MARKER")(request)) {
+				process.stdout.write("\n")
+				return
+			}
+			process.stdout.write(answerTo(request, "generate"))
+			return
+		case "resident-extra-line-on-marker":
+			if (Str.includes("EXTRA_LINE_MARKER")(request)) {
+				const one = answerTo(request, "generate")
+				process.stdout.write(`${one}${one}`)
+				return
+			}
+			process.stdout.write(answerTo(request, "generate"))
+			return
+		case "resident-exit-70-on-eof":
+			process.stdout.write(answerTo(request, "generate"))
+			return
+		default:
+			process.stdout.write(answerTo(request, mode))
+	}
+}
+
+if (import.meta.main) {
+	const mode = process.argv[2] ?? "generate"
+	const markerFile = process.argv[3] ?? ""
+	let pendingChunks: Array<string> = []
+	process.stdin.setEncoding("utf8")
+	process.stdin.on("data", (chunk: string) => {
+		const parts = Str.split("\n")(chunk)
+		if (parts.length === 1) {
+			pendingChunks.push(chunk)
+			return
+		}
+		const [firstPart, ...restParts] = parts
+		const trailingPart = Arr.lastNonEmpty(parts)
+		const middleParts = Arr.dropRight(restParts, 1)
+		const firstLine =
+			pendingChunks.length === 0 ? firstPart : `${Arr.join(pendingChunks, "")}${firstPart}`
+		pendingChunks = trailingPart === "" ? [] : [trailingPart]
+		for (const request of [firstLine, ...middleParts]) {
+			if (request !== "") {
+				handleMainLine(request, mode, markerFile)
+			}
+		}
+	})
+	process.stdin.on("end", () => {
+		if (pendingChunks.length > 0) {
+			const trailing = Arr.join(pendingChunks, "")
+			pendingChunks = []
+			if (trailing !== "") {
+				handleMainLine(trailing, mode, markerFile)
+			}
+		}
+		if (mode === "resident-exit-70-on-eof") {
+			process.stderr.write("eof-flush-fault\n")
+			process.exit(70)
+		}
+	})
 }

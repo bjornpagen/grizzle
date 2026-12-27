@@ -35,8 +35,13 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
-import { property } from "@bjornpagen/testing/property"
-import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
+import { type Need, property } from "@bjornpagen/testing/property"
+import {
+	Database,
+	type PgMember,
+	Template,
+	type TemplateDatabase
+} from "@bjornpagen/testing/resources"
 import { Array as Arr, DateTime, Effect, Option, Stream, String as Str } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import * as Pg from "pg"
@@ -463,15 +468,31 @@ const drawGen: Gen<ReadonlyMap<string, Draw>> = (s) =>
 
 const templateBudgetMillis = 30_000
 
-/** An empty database: what the probes' setup installs into. */
-const empty = Template.database({
-	declaredIn: import.meta,
-	name: "helpers",
-	content: "an empty database",
-	from: Template.cluster,
-	budget: templateBudgetMillis,
-	build: () => Effect.void
-})
+/**
+ * The CPU a worker may spend running the helper probe printer once per worker.
+ *
+ * @limitKind measured
+ * @owner the helper probe test (test/pg/frame/helpers.test.ts)
+ * @unit milliseconds of CPU
+ * @scope one `grizzle-helper-probes` invocation per worker
+ * @evidence cold Chez Scheme probe binary run takes ~230 ms CPU on metis-box; 10_000 ms leaves >40x headroom
+ * @observed 2026-12-26
+ * @environment metis-box, arm64 Linux, stock Idris 2 on Chez Scheme
+ * @decision 10_000 ms bounds a hung printer while never tripping under load
+ * @revalidate if the probe binary startup cost changes materially
+ */
+const probeNeedBudgetMillis = 10_000
+
+/** Worker-scoped cached output of `grizzle-helper-probes` so the binary runs once per worker, not once per case. */
+const helperProbes: Need<{
+	readonly setup: ReadonlyArray<string>
+	readonly cases: ReadonlyArray<HelperCase>
+}> = {
+	key: "grizzle.test.frame.helper-probes",
+	budget: probeNeedBudgetMillis,
+	runNeeds: [],
+	open: Effect.map(printed, (probes) => Effect.succeed(probes))
+}
 
 const superuser = (member: PgMember, database: string): Pg.ClientConfig => ({
 	host: member.socket,
@@ -481,16 +502,40 @@ const superuser = (member: PgMember, database: string): Pg.ClientConfig => ({
 	types: { getTypeParser: () => (text: string) => text }
 })
 
+/** A database with the helper probes' setup DDL already installed once per cluster member. */
+const installed = Template.database({
+	declaredIn: import.meta,
+	name: "helpers",
+	content: "helper probes setup installed",
+	from: Template.cluster,
+	budget: templateBudgetMillis,
+	build: (target: TemplateDatabase) =>
+		Effect.gen(function* () {
+			const { setup } = yield* printed
+			yield* Effect.acquireUseRelease(
+				Effect.promise(() => {
+					const c = new Pg.Client(superuser(target.member, target.name))
+					return c.connect().then(() => c)
+				}),
+				(client) =>
+					Effect.forEach(setup, (sql) => Effect.promise(() => client.query(sql)), {
+						discard: true
+					}),
+				(client) => Effect.promise(() => client.end())
+			)
+		})
+})
+
 export const eachHelperAnswersWhatTypeScriptStatesItsFunctionIs = property.explore(drawGen, {
-	needs: { db: Database.fresh(empty) },
+	needs: { db: Database.fresh(installed), probes: helperProbes },
 	situations: [],
 	check:
-		({ db }) =>
+		({ db, probes: probesNeed }) =>
 		(draws: ReadonlyMap<string, Draw>) =>
 			Effect.scoped(
 				Effect.gen(function* () {
 					const clone = yield* db
-					const probes = yield* printed
+					const probes = yield* probesNeed
 					assert.ok(probes.cases.length > 0, "the helper printer printed no case")
 					const client = yield* Effect.acquireRelease(
 						Effect.promise(() => {
@@ -499,9 +544,6 @@ export const eachHelperAnswersWhatTypeScriptStatesItsFunctionIs = property.explo
 						}),
 						(c) => Effect.promise(() => c.end())
 					)
-					for (const sql of probes.setup) {
-						yield* Effect.promise(() => client.query(sql))
-					}
 					for (const c of probes.cases) {
 						const of = draws.get(Arr.join(c.types, ","))
 						assert.ok(of !== undefined, `no draws of (${Arr.join(c.types, ", ")})`)

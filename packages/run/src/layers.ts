@@ -13,7 +13,17 @@
  *   a session learns once (the handshake's facts and the lease) lives in an isolate made once at the top of the module,
  *   so it is learned once per isolate, not per request.
  */
-import { Array as Arr, Context, Effect, Layer, Number as Num, type Scope } from "effect"
+import {
+	Array as Arr,
+	Context,
+	Effect,
+	Layer,
+	Number as Num,
+	Predicate,
+	Redacted,
+	type Scope,
+	String as Str
+} from "effect"
 import * as Pg from "pg"
 import { from as copyFrom } from "pg-copy-streams"
 import { Unavailable } from "#run/errors.ts"
@@ -638,7 +648,44 @@ export class AdminTlsConfig extends Context.Reference<AdminTls>(
 	{ defaultValue: (): AdminTls => ({ tag: "Default" }) }
 ) {}
 
-const adminClientConfigOf = (tls: AdminTls): Pg.ClientConfig => {
+/**
+ * How an explicit admin connection reaches PostgreSQL: a Unix-domain socket (always unencrypted) or a TCP host and
+ * port with explicit TLS settings.
+ */
+export type AdminTransport =
+	| { readonly tag: "Socket"; readonly directory: string; readonly port: number }
+	| { readonly tag: "Tcp"; readonly host: string; readonly port: number; readonly tls: AdminTls }
+
+/** How an explicit admin connection authenticates: local peer/trust with no secret, or a redacted password. */
+export type AdminCredential =
+	| { readonly tag: "Peer" }
+	| { readonly tag: "Password"; readonly secret: Redacted.Redacted }
+
+/**
+ * How `adminConnection` configures its node-postgres client: `Env` reads the process's `PG*` environment variables
+ * alongside `AdminTlsConfig`, while `Explicit` supplies every connection member explicitly and isolates the client
+ * from every `PG*` environment variable and `~/.pgpass`.
+ */
+export type AdminConnection =
+	| { readonly tag: "Env" }
+	| {
+			readonly tag: "Explicit"
+			readonly transport: AdminTransport
+			readonly user: string
+			readonly database: string
+			readonly credential: AdminCredential
+	  }
+
+/**
+ * The admin connection's target service (`Env` by default, or `Explicit` for callers that provide connection
+ * parameters without mutating `process.env`).
+ */
+export class AdminConnectionConfig extends Context.Reference<AdminConnection>(
+	"@bjornpagen/grizzle-run/layers/AdminConnectionConfig",
+	{ defaultValue: (): AdminConnection => ({ tag: "Env" }) }
+) {}
+
+const adminEnvClientConfigOf = (tls: AdminTls): Pg.ClientConfig => {
 	switch (tls.tag) {
 		case "Default":
 			return { types: rawTypes, connectionTimeoutMillis: connectTimeoutMillis }
@@ -657,23 +704,134 @@ const adminClientConfigOf = (tls: AdminTls): Pg.ClientConfig => {
 	}
 }
 
+const explicitTcpSsl = (tls: AdminTls): Pg.ClientConfig["ssl"] => {
+	switch (tls.tag) {
+		case "Default":
+			return false
+		case "VerifyFull":
+			return { ca: tls.ca, rejectUnauthorized: true }
+		case "VerifyCa":
+			return { ca: tls.ca, rejectUnauthorized: true, checkServerIdentity: () => undefined }
+	}
+}
+
+const explicitConfigError = (detail: string): Unavailable =>
+	new Unavailable({ retry: "safe", phase: "connect", detail })
+
+const stripExplicitEnvDefaults = (client: Pg.Client): void => {
+	const params: unknown = Reflect.get(client, "connectionParameters")
+	if (Predicate.isObject(params)) {
+		Reflect.set(params, "options", undefined)
+		Reflect.set(params, "binary", false)
+		Reflect.set(params, "replication", undefined)
+	}
+	Reflect.set(client, "binary", false)
+	Reflect.set(client, "replication", undefined)
+}
+
+/**
+ * Builds the un-connected node-postgres client for `conn` and `tls`: `Env` keeps node-postgres's environment
+ * resolution with `AdminTlsConfig`, while `Explicit` validates every required member and clears every falsy-default
+ * `PG*` environment fallback (`PGOPTIONS`, `PGBINARY`, `PGREPLICATION`).
+ */
+export const adminClientOf = (
+	conn: AdminConnection,
+	tls: AdminTls
+): Effect.Effect<Pg.Client, Unavailable> => {
+	if (conn.tag === "Env") {
+		return Effect.try({
+			try: () => new Pg.Client(adminEnvClientConfigOf(tls)),
+			catch: connectFailed
+		})
+	}
+	if (conn.user === "") {
+		return Effect.fail(explicitConfigError("Explicit admin connection requires a non-empty user"))
+	}
+	if (conn.database === "") {
+		return Effect.fail(
+			explicitConfigError("Explicit admin connection requires a non-empty database")
+		)
+	}
+	if (
+		!Number.isSafeInteger(conn.transport.port) ||
+		conn.transport.port <= 0 ||
+		conn.transport.port > 65_535
+	) {
+		return Effect.fail(
+			explicitConfigError("Explicit admin connection requires a port between 1 and 65535")
+		)
+	}
+	if (
+		conn.transport.tag === "Socket" &&
+		(conn.transport.directory === "" || !Str.startsWith("/")(conn.transport.directory))
+	) {
+		return Effect.fail(
+			explicitConfigError("Explicit socket admin connection requires an absolute socket directory")
+		)
+	}
+	if (
+		conn.transport.tag === "Tcp" &&
+		(conn.transport.host === "" || Str.startsWith("/")(conn.transport.host))
+	) {
+		return Effect.fail(
+			explicitConfigError("Explicit TCP admin connection requires a non-empty host name")
+		)
+	}
+	const password: () => Promise<string> = (() => {
+		switch (conn.credential.tag) {
+			case "Peer":
+				return () => Promise.reject(new Error("Peer credential has no password"))
+			case "Password": {
+				const secret = conn.credential.secret
+				return () => Promise.resolve(Redacted.value(secret))
+			}
+		}
+	})()
+	const config: Pg.ClientConfig = {
+		types: rawTypes,
+		connectionTimeoutMillis: connectTimeoutMillis,
+		host: conn.transport.tag === "Socket" ? conn.transport.directory : conn.transport.host,
+		port: conn.transport.port,
+		user: conn.user,
+		database: conn.database,
+		password,
+		ssl: conn.transport.tag === "Socket" ? false : explicitTcpSsl(conn.transport.tls),
+		sslnegotiation: "postgres",
+		application_name: "grizzle",
+		client_encoding: "UTF8"
+	}
+	return Effect.try({
+		try: () => {
+			const c = new Pg.Client(config)
+			stripExplicitEnvDefaults(c)
+			return c
+		},
+		catch: connectFailed
+	})
+}
+
 /**
  * The deploy verbs' connection (`grizzle migrate`): one client out of pipeline mode, opened from the process's
- * PostgreSQL environment (PGHOST, PGDATABASE, ...) and ended with its scope, as a Connection, so a migration's
- * statements and the SQLSTATE of each failure pass through the runtime's one contact with node-postgres (pg.ts).
+ * PostgreSQL environment (`PGHOST`, `PGDATABASE`, ...) by default or from `AdminConnectionConfig` when explicitly
+ * provided, and ended with its scope, as a Connection, so a migration's statements and the SQLSTATE of each failure
+ * pass through the runtime's one contact with node-postgres (pg.ts).
  */
 export const adminConnection: Effect.Effect<Connection, Unavailable, Scope.Scope> = Effect.gen(
 	function* () {
+		const conn = yield* AdminConnectionConfig
 		const tls = yield* AdminTlsConfig
 		const client = yield* Effect.acquireRelease(
-			Effect.tryPromise({
-				try: () => {
-					const c = new Pg.Client(adminClientConfigOf(tls))
-					c.on("error", () => undefined)
-					return c.connect().then(() => c)
-				},
-				catch: connectFailed
-			}),
+			adminClientOf(conn, tls).pipe(
+				Effect.flatMap((c) =>
+					Effect.tryPromise({
+						try: () => {
+							c.on("error", () => undefined)
+							return c.connect().then(() => c)
+						},
+						catch: connectFailed
+					})
+				)
+			),
 			(c) =>
 				Effect.promise(() => {
 					try {

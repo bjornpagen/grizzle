@@ -34,7 +34,7 @@ import {
 	asSuperuser,
 	dropRoles,
 	gateProjectAt,
-	grizzle,
+	grizzleSubprocess,
 	node,
 	type Runner,
 	rows
@@ -208,7 +208,7 @@ const refusals = (
 		const fs = yield* FileSystem.FileSystem
 		const login = `l__${root}__timeback_reader_app`
 		const migrate = (who: Runner) =>
-			grizzle(
+			grizzleSubprocess(
 				checkoutRoot,
 				dir,
 				["migrate", "grizzle.config.ts", "--lock-wait", "2"],
@@ -217,7 +217,7 @@ const refusals = (
 				who
 			)
 		const run = (argv: ReadonlyArray<string>) =>
-			grizzle(checkoutRoot, dir, argv, member, database, runner)
+			grizzleSubprocess(checkoutRoot, dir, argv, member, database, runner)
 		const schema = `${dir}/qti/TimebackLists.schema.ts`
 		const schemaText = yield* fs.readFileString(schema)
 		yield* fs.writeFileString(schema, Str.replace("16_929", "16_931")(schemaText))
@@ -320,7 +320,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string, inst
 				)(configText)
 			)
 			const run = (argv: ReadonlyArray<string>) =>
-				grizzle(checkoutRoot, dir, argv, member, database, installer.runner)
+				grizzleSubprocess(checkoutRoot, dir, argv, member, database, installer.runner)
 			const drafted = yield* run(["migrate", "new", "grizzle.config.ts", "init"])
 			assert.deepEqual(
 				[drafted.status, ...drafted.lines],
@@ -407,7 +407,7 @@ const adviceRefusal = (checkoutRoot: string, member: PgMember, database: string)
 				`ALTER DATABASE "${database}" SET session_preload_libraries = 'pg_overexplain'`
 			)
 			const run = (argv: ReadonlyArray<string>) =>
-				grizzle(checkoutRoot, dir, argv, member, database, asSuperuser)
+				grizzleSubprocess(checkoutRoot, dir, argv, member, database, asSuperuser)
 			const drafted = yield* run(["migrate", "new", "grizzle.config.ts", "init"])
 			assert.equal(drafted.status, 0, `migrate new: ${Arr.join(drafted.lines, "; ")}`)
 			const generated = yield* run(["generate", "grizzle.config.ts"])

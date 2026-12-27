@@ -42,6 +42,7 @@ import { Database, type PgMember, Template } from "@bjornpagen/testing/resources
 import { Array as Arr, Effect, FileSystem, Option, String as Str } from "effect"
 import { exchange } from "#cli/engine.ts"
 import { asSuperuser, dropRoles, grizzle, node, rows } from "#test/pg/cli/cli.fixtures.ts"
+import { ResidentEngine, withResidentEngine } from "#test/support/engine.ts"
 
 /**
  * The CPU one template build of an empty database may take.
@@ -848,17 +849,21 @@ const runScenario2 = (checkoutRoot: string, pg: PgMember, database: string) =>
 export const natCountLivePartRangeAndUnions = property.exhaust(
 	finite(() => "nat-count-live-part-range-and-unions"),
 	{
-		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
+		needs: { db: Database.fresh(empty), checkout: Checkout.dir, engine: ResidentEngine },
 		situations: [],
 		check:
-			({ db, checkout }) =>
+			({ db, checkout, engine }) =>
 			() =>
 				Effect.scoped(
 					Effect.gen(function* () {
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
+						const resident = yield* engine
 						const drop = dropRoles(clone.member, clone.name, scenario1Root)
-						yield* runScenario1(checkoutRoot, clone.member, clone.name).pipe(Effect.ensuring(drop))
+						yield* runScenario1(checkoutRoot, clone.member, clone.name).pipe(
+							withResidentEngine(resident),
+							Effect.ensuring(drop)
+						)
 					})
 				),
 		oracle: {
@@ -874,17 +879,21 @@ export const natCountLivePartRangeAndUnions = property.exhaust(
 export const legacyV5SnapshotWithInt8CountRechecksAndMigratesCleanly = property.exhaust(
 	finite(() => "legacy-v5-snapshot-int8-count-migration"),
 	{
-		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
+		needs: { db: Database.fresh(empty), checkout: Checkout.dir, engine: ResidentEngine },
 		situations: [],
 		check:
-			({ db, checkout }) =>
+			({ db, checkout, engine }) =>
 			() =>
 				Effect.scoped(
 					Effect.gen(function* () {
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
+						const resident = yield* engine
 						const drop = dropRoles(clone.member, clone.name, scenario2Root)
-						yield* runScenario2(checkoutRoot, clone.member, clone.name).pipe(Effect.ensuring(drop))
+						yield* runScenario2(checkoutRoot, clone.member, clone.name).pipe(
+							withResidentEngine(resident),
+							Effect.ensuring(drop)
+						)
 					})
 				),
 		oracle: {

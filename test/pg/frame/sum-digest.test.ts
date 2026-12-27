@@ -30,8 +30,13 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
-import { property } from "@bjornpagen/testing/property"
-import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
+import { type Need, property } from "@bjornpagen/testing/property"
+import {
+	Database,
+	type PgMember,
+	Template,
+	type TemplateDatabase
+} from "@bjornpagen/testing/resources"
 import { regex } from "arkregex"
 import {
 	Array as Arr,
@@ -403,15 +408,32 @@ const poolGen: Gen<Pool> = (s) =>
 
 const templateBudgetMillis = 30_000
 
-/** An empty database: what the probes' setup installs into. */
-const empty = Template.database({
-	declaredIn: import.meta,
-	name: "sum-digest",
-	content: "an empty database",
-	from: Template.cluster,
-	budget: templateBudgetMillis,
-	build: () => Effect.void
-})
+/**
+ * The CPU a worker may spend running the digest probe printer once per worker.
+ *
+ * @limitKind measured
+ * @owner the sum-digest probe test (test/pg/frame/sum-digest.test.ts)
+ * @unit milliseconds of CPU
+ * @scope one `grizzle-digest-probes` invocation per worker
+ * @evidence cold Chez Scheme probe binary run takes ~230 ms CPU on metis-box; 10_000 ms leaves >40x headroom
+ * @observed 2026-12-26
+ * @environment metis-box, arm64 Linux, stock Idris 2 on Chez Scheme
+ * @decision 10_000 ms bounds a hung printer while never tripping under load
+ * @revalidate if the probe binary startup cost changes materially
+ */
+const probeNeedBudgetMillis = 10_000
+
+/** Worker-scoped cached output of `grizzle-digest-probes` so the binary runs once per worker, not once per case. */
+const sumDigestProbes: Need<{
+	readonly setup: ReadonlyArray<string>
+	readonly colours: Readonly<Record<string, number>>
+	readonly cases: ReadonlyArray<ImageCase>
+}> = {
+	key: "grizzle.test.frame.sum-digest-probes",
+	budget: probeNeedBudgetMillis,
+	runNeeds: [],
+	open: Effect.map(printed, (probes) => Effect.succeed(probes))
+}
 
 const superuser = (member: PgMember, database: string): Pg.ClientConfig => ({
 	host: member.socket,
@@ -421,16 +443,40 @@ const superuser = (member: PgMember, database: string): Pg.ClientConfig => ({
 	types: { getTypeParser: () => (text: string) => text }
 })
 
+/** A database with the sum-digest probes' setup DDL already installed once per cluster member. */
+const installed = Template.database({
+	declaredIn: import.meta,
+	name: "sum-digest",
+	content: "sum digest probes setup installed",
+	from: Template.cluster,
+	budget: templateBudgetMillis,
+	build: (target: TemplateDatabase) =>
+		Effect.gen(function* () {
+			const { setup } = yield* printed
+			yield* Effect.acquireUseRelease(
+				Effect.promise(() => {
+					const c = new Pg.Client(superuser(target.member, target.name))
+					return c.connect().then(() => c)
+				}),
+				(client) =>
+					Effect.forEach(setup, (sql) => Effect.promise(() => client.query(sql)), {
+						discard: true
+					}),
+				(client) => Effect.promise(() => client.end())
+			)
+		})
+})
+
 export const aSumsDigestIsV1sIdentityImage = property.explore(poolGen, {
-	needs: { db: Database.fresh(empty) },
+	needs: { db: Database.fresh(installed), probes: sumDigestProbes },
 	situations: [],
 	check:
-		({ db }) =>
+		({ db, probes: probesNeed }) =>
 		(pool: Pool) =>
 			Effect.scoped(
 				Effect.gen(function* () {
 					const clone = yield* db
-					const probes = yield* printed
+					const probes = yield* probesNeed
 					assert.ok(probes.cases.length > 0, "the image printer printed no case")
 					const client = yield* Effect.acquireRelease(
 						Effect.promise(() => {
@@ -439,9 +485,6 @@ export const aSumsDigestIsV1sIdentityImage = property.explore(poolGen, {
 						}),
 						(c) => Effect.promise(() => c.end())
 					)
-					for (const sql of probes.setup) {
-						yield* Effect.promise(() => client.query(sql))
-					}
 					const code = (h: string): number => {
 						const c = probes.colours[h]
 						assert.ok(c !== undefined, `the image printer wrote no code for ${h}`)

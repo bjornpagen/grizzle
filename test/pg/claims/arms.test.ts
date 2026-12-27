@@ -15,7 +15,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
-import { property } from "@bjornpagen/testing/property"
+import { type Need, property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, Record as Rec, Stream, String as Str } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
@@ -85,6 +85,29 @@ const printedDdl: Effect.Effect<string, never, ChildProcessSpawner.ChildProcessS
 	)
 
 /**
+ * The CPU a worker may spend running the claims-arms DDL driver once per worker.
+ *
+ * @limitKind measured
+ * @owner the claims-arms test (test/pg/claims/arms.test.ts)
+ * @unit milliseconds of CPU
+ * @scope one `grizzle-ddl-claims` invocation per worker
+ * @evidence cold Chez Scheme driver run takes ~230 ms CPU on metis-box; 10_000 ms leaves >40x headroom
+ * @observed 2026-12-26
+ * @environment metis-box, arm64 Linux, stock Idris 2 on Chez Scheme
+ * @decision 10_000 ms bounds a hung driver while never tripping under load
+ * @revalidate if the driver startup cost changes materially
+ */
+const ddlNeedBudgetMillis = 10_000
+
+/** Worker-scoped cached output of `grizzle-ddl-claims` for `claims-arms.desc` so the driver runs once per worker. */
+const armsDdl: Need<string> = {
+	key: "grizzle.test.claims.arms-ddl",
+	budget: ddlNeedBudgetMillis,
+	runNeeds: [],
+	open: Effect.map(printedDdl, (sql) => Effect.succeed(sql))
+}
+
+/**
  * An empty database. No kept template holds the fixture: its roles are the cluster's, and a template holding them
  * would refuse every later installation of a root named Web on its member, so each case installs the fixture in its
  * own database and drops the roles when it ends.
@@ -99,31 +122,28 @@ const empty = Template.database({
 })
 
 /** The fixture installed and seeded in `database` by the member's bootstrap superuser. */
-const installed = (member: PgMember, database: string) =>
-	Effect.gen(function* () {
-		const sql = yield* printedDdl
-		yield* Effect.acquireUseRelease(
-			Effect.promise(() => connected(superuser(member, database))),
-			(client) =>
-				Effect.promise(() =>
-					client
-						.query<{ readonly rolname: string }>(
-							"SELECT rolname FROM pg_roles WHERE rolname = ANY($1::text[])",
-							[fixtureRoles]
-						)
-						.then((standing) =>
-							client.query(
-								withoutStanding(
-									sql,
-									Arr.map(standing.rows, (row) => row.rolname)
-								)
+const installed = (member: PgMember, database: string, sql: string) =>
+	Effect.acquireUseRelease(
+		Effect.promise(() => connected(superuser(member, database))),
+		(client) =>
+			Effect.promise(() =>
+				client
+					.query<{ readonly rolname: string }>(
+						"SELECT rolname FROM pg_roles WHERE rolname = ANY($1::text[])",
+						[fixtureRoles]
+					)
+					.then((standing) =>
+						client.query(
+							withoutStanding(
+								sql,
+								Arr.map(standing.rows, (row) => row.rolname)
 							)
 						)
-						.then(() => client.query(seeded))
-				),
-			(client) => Effect.promise(() => client.end())
-		)
-	})
+					)
+					.then(() => client.query(seeded))
+			),
+		(client) => Effect.promise(() => client.end())
+	)
 
 /** The member's bootstrap superuser over its socket, in `database`. */
 const superuser = (member: PgMember, database: string): Pg.ClientConfig => ({
@@ -273,18 +293,19 @@ assert.ok(Arr.isReadonlyArrayNonEmpty(checkNames), "the contract's test states i
 export const aClaimsSumReadsItsOwnArmsRowsAndNoneOutside = property.exhaust(
 	finite((source) => source.draw(element(checkNames))),
 	{
-		needs: { db: Database.fresh(empty) },
+		needs: { db: Database.fresh(empty), ddl: armsDdl },
 		situations: [],
 		check:
-			({ db }) =>
+			({ db, ddl }) =>
 			(name) =>
 				Effect.scoped(
 					Effect.gen(function* () {
 						const clone = yield* db
+						const sql = yield* ddl
 						const check = checks[name]
 						assert.ok(check !== undefined, `a check named ${name}`)
 						yield* Effect.gen(function* () {
-							yield* installed(clone.member, clone.name)
+							yield* installed(clone.member, clone.name, sql)
 							const got = yield* answered(superuser(clone.member, clone.name), check.as, check.sql)
 							assert.equal(got, check.answer, name)
 						}).pipe(Effect.ensuring(dropRoles(clone.member, clone.name, root)))

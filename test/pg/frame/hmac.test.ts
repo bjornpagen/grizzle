@@ -26,8 +26,13 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
-import { property } from "@bjornpagen/testing/property"
-import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
+import { type Need, property } from "@bjornpagen/testing/property"
+import {
+	Database,
+	type PgMember,
+	Template,
+	type TemplateDatabase
+} from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, Record as Rec, Stream, String as Str } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import * as Pg from "pg"
@@ -230,15 +235,31 @@ const knownAnswers: ReadonlyArray<KnownAnswer> = [
 
 const templateBudgetMillis = 30_000
 
-/** An empty database: what the probes' setup installs into. */
-const empty = Template.database({
-	declaredIn: import.meta,
-	name: "hmac",
-	content: "an empty database",
-	from: Template.cluster,
-	budget: templateBudgetMillis,
-	build: () => Effect.void
-})
+/**
+ * The CPU a worker may spend running the digest probe printer once per worker.
+ *
+ * @limitKind measured
+ * @owner the HMAC probe test (test/pg/frame/hmac.test.ts)
+ * @unit milliseconds of CPU
+ * @scope one `grizzle-digest-probes` invocation per worker
+ * @evidence cold Chez Scheme probe binary run takes ~230 ms CPU on metis-box; 10_000 ms leaves >40x headroom
+ * @observed 2026-12-26
+ * @environment metis-box, arm64 Linux, stock Idris 2 on Chez Scheme
+ * @decision 10_000 ms bounds a hung printer while never tripping under load
+ * @revalidate if the probe binary startup cost changes materially
+ */
+const probeNeedBudgetMillis = 10_000
+
+/** Worker-scoped cached output of `grizzle-digest-probes` so the binary runs once per worker, not once per case. */
+const hmacProbes: Need<{
+	readonly setup: ReadonlyArray<string>
+	readonly cases: ReadonlyArray<HmacCase>
+}> = {
+	key: "grizzle.test.frame.hmac-probes",
+	budget: probeNeedBudgetMillis,
+	runNeeds: [],
+	open: Effect.map(printed, (probes) => Effect.succeed(probes))
+}
 
 const superuser = (member: PgMember, database: string): Pg.ClientConfig => ({
 	host: member.socket,
@@ -248,16 +269,40 @@ const superuser = (member: PgMember, database: string): Pg.ClientConfig => ({
 	types: { getTypeParser: () => (text: string) => text }
 })
 
+/** A database with the digest probes' setup DDL already installed once per cluster member. */
+const installed = Template.database({
+	declaredIn: import.meta,
+	name: "hmac",
+	content: "digest probes setup installed",
+	from: Template.cluster,
+	budget: templateBudgetMillis,
+	build: (target: TemplateDatabase) =>
+		Effect.gen(function* () {
+			const { setup } = yield* printed
+			yield* Effect.acquireUseRelease(
+				Effect.promise(() => {
+					const c = new Pg.Client(superuser(target.member, target.name))
+					return c.connect().then(() => c)
+				}),
+				(client) =>
+					Effect.forEach(setup, (sql) => Effect.promise(() => client.query(sql)), {
+						discard: true
+					}),
+				(client) => Effect.promise(() => client.end())
+			)
+		})
+})
+
 export const anHmacGrizzlesSqlComputesIsCreateHmacs = property.explore(poolGen, {
-	needs: { db: Database.fresh(empty) },
+	needs: { db: Database.fresh(installed), probes: hmacProbes },
 	situations: [],
 	check:
-		({ db }) =>
+		({ db, probes }) =>
 		(pool: Pool) =>
 			Effect.scoped(
 				Effect.gen(function* () {
 					const clone = yield* db
-					const { setup, cases } = yield* printed
+					const { cases } = yield* probes
 					assert.equal(
 						cases.length,
 						9,
@@ -270,9 +315,6 @@ export const anHmacGrizzlesSqlComputesIsCreateHmacs = property.explore(poolGen, 
 						}),
 						(c) => Effect.promise(() => c.end())
 					)
-					for (const sql of setup) {
-						yield* Effect.promise(() => client.query(sql))
-					}
 					const run = (c: HmacCase, key: Input, message: Input) =>
 						Effect.promise(() =>
 							client.query({ text: c.sql, values: [key.param, message.param], rowMode: "array" })

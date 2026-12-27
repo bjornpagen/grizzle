@@ -18,8 +18,13 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
-import { property } from "@bjornpagen/testing/property"
-import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
+import { type Need, property } from "@bjornpagen/testing/property"
+import {
+	Database,
+	type PgMember,
+	Template,
+	type TemplateDatabase
+} from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, Stream, String as Str } from "effect"
 import { ChildProcess } from "effect/process"
 import * as Pg from "pg"
@@ -49,14 +54,28 @@ const printedStatements = Effect.scoped(
 
 const templateBudgetMillis = 30_000
 
-const empty = Template.database({
-	declaredIn: import.meta,
-	name: "watch-append",
-	content: "an empty database",
-	from: Template.cluster,
-	budget: templateBudgetMillis,
-	build: () => Effect.void
-})
+/**
+ * The CPU a worker may spend running `grizzle-watch-test print-appends` once per worker.
+ *
+ * @limitKind measured
+ * @owner the watch append test (test/pg/watch/append.test.ts)
+ * @unit milliseconds of CPU
+ * @scope one `grizzle-watch-test` invocation per worker
+ * @evidence cold Chez Scheme watch-test binary run takes ~230 ms CPU on metis-box; 10_000 ms leaves >40x headroom
+ * @observed 2026-12-26
+ * @environment metis-box, arm64 Linux, stock Idris 2 on Chez Scheme
+ * @decision 10_000 ms bounds a hung printer while never tripping under load
+ * @revalidate if the watch-test binary startup cost changes materially
+ */
+const statementsNeedBudgetMillis = 10_000
+
+/** Worker-scoped cached output of `grizzle-watch-test print-appends` so the binary runs once per worker. */
+const watchStatements: Need<ReadonlyMap<string, string>> = {
+	key: "grizzle.test.watch.append-statements",
+	budget: statementsNeedBudgetMillis,
+	runNeeds: [],
+	open: Effect.map(printedStatements, (statements) => Effect.succeed(statements))
+}
 
 const superuser = (member: PgMember, database: string): Pg.ClientConfig => ({
 	host: member.socket,
@@ -92,6 +111,42 @@ const rows = (
 
 const run = (client: Pg.Client, sql: string): Effect.Effect<void> =>
 	Effect.asVoid(rows(client, sql, []))
+
+const installWatchTables = (target: TemplateDatabase, routed: boolean) =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const client = yield* session(target.member, target.name)
+			for (const ddl of [
+				`CREATE SCHEMA app`,
+				`CREATE TABLE app."Tag" (item int8 PRIMARY KEY, tag int8 NOT NULL)`,
+				`CREATE SCHEMA __grizzle__app`,
+				routed
+					? `CREATE TABLE __grizzle__app."Tag" (__xact xid8 NOT NULL, tag int8 NOT NULL, PRIMARY KEY (__xact, tag))`
+					: `CREATE TABLE __grizzle__app."Tag" (__xact xid8 NOT NULL, PRIMARY KEY (__xact))`
+			]) {
+				yield* run(client, ddl)
+			}
+		})
+	)
+
+const watchTemplates = {
+	routed: Template.database({
+		declaredIn: import.meta,
+		name: "watch-append-routed",
+		content: "app.Tag and routed __grizzle__app.Tag tables installed",
+		from: Template.cluster,
+		budget: templateBudgetMillis,
+		build: (target: TemplateDatabase) => installWatchTables(target, true)
+	}),
+	whole: Template.database({
+		declaredIn: import.meta,
+		name: "watch-append-whole",
+		content: "app.Tag and whole __grizzle__app.Tag tables installed",
+		from: Template.cluster,
+		budget: templateBudgetMillis,
+		build: (target: TemplateDatabase) => installWatchTables(target, false)
+	})
+} as const
 
 /** The change rows of this transaction, each its route value (or `changed` where the table holds none). */
 const changesOfThisTransaction = (client: Pg.Client, routed: boolean) =>
@@ -300,31 +355,24 @@ const scenarios: Readonly<Record<ScenarioName, Scenario>> = {
 export const aWatchedWriteAppendsExactlyItsChanges = property.exhaust(
 	finite((source) => source.draw(element(scenarioNames))),
 	{
-		needs: { db: Database.fresh(empty) },
+		needs: {
+			...Database.oneOf(watchTemplates, Database.fresh),
+			statements: watchStatements
+		},
 		situations: [],
 		check:
-			({ db }) =>
+			({ routed, whole, statements: statementsNeed }) =>
 			(name) =>
 				Effect.scoped(
 					Effect.gen(function* () {
-						const clone = yield* db
 						const scenario = scenarios[name]
-						const statements = yield* printedStatements
+						const clone = yield* scenario.routed ? routed : whole
+						const statements = yield* statementsNeed
 						const sql = statements.get(scenario.statement)
 						if (sql === undefined) {
 							return assert.fail(`the watch test printed no statement ${scenario.statement}`)
 						}
 						const client = yield* session(clone.member, clone.name)
-						for (const ddl of [
-							`CREATE SCHEMA app`,
-							`CREATE TABLE app."Tag" (item int8 PRIMARY KEY, tag int8 NOT NULL)`,
-							`CREATE SCHEMA __grizzle__app`,
-							scenario.routed
-								? `CREATE TABLE __grizzle__app."Tag" (__xact xid8 NOT NULL, tag int8 NOT NULL, PRIMARY KEY (__xact, tag))`
-								: `CREATE TABLE __grizzle__app."Tag" (__xact xid8 NOT NULL, PRIMARY KEY (__xact))`
-						]) {
-							yield* run(client, ddl)
-						}
 						yield* scenario.check(client, sql)
 					})
 				),

@@ -21,8 +21,13 @@ import { isArray, isObject, readJson } from "@bjornpagen/grizzle-text/json"
 import { assert } from "@bjornpagen/testing/assert"
 import * as Gen from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
-import { type Case, property } from "@bjornpagen/testing/property"
-import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
+import { type Case, type Need, property } from "@bjornpagen/testing/property"
+import {
+	Database,
+	type PgMember,
+	Template,
+	type TemplateDatabase
+} from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, Number as Num, Option, Stream, String as Str } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import * as Pg from "pg"
@@ -426,15 +431,31 @@ const batches = Gen.aimed<ReadonlyArray<Built>, Feature>(Gen.array(filler, { min
 
 const templateBudgetMillis = 30_000
 
-/** An empty database: what the probe's setup installs into. */
-const empty = Template.database({
-	declaredIn: import.meta,
-	name: "xsd-pattern",
-	content: "an empty database",
-	from: Template.cluster,
-	budget: templateBudgetMillis,
-	build: () => Effect.void
-})
+/**
+ * The CPU a worker may spend running the XSD pattern probe printer once per worker.
+ *
+ * @limitKind measured
+ * @owner the XSD pattern probe test (test/pg/frame/xsd-pattern.test.ts)
+ * @unit milliseconds of CPU
+ * @scope one `grizzle-xsd-probes` invocation per worker
+ * @evidence cold Chez Scheme probe binary run takes ~230 ms CPU on metis-box; 10_000 ms leaves >40x headroom
+ * @observed 2026-12-26
+ * @environment metis-box, arm64 Linux, stock Idris 2 on Chez Scheme
+ * @decision 10_000 ms bounds a hung printer while never tripping under load
+ * @revalidate if the probe binary startup cost changes materially
+ */
+const probeNeedBudgetMillis = 10_000
+
+/** Worker-scoped cached output of `grizzle-xsd-probes` so the binary runs once per worker, not once per case. */
+const xsdProbes: Need<{
+	readonly setup: ReadonlyArray<string>
+	readonly sql: string
+}> = {
+	key: "grizzle.test.frame.xsd-probes",
+	budget: probeNeedBudgetMillis,
+	runNeeds: [],
+	open: Effect.map(printed, (probe) => Effect.succeed(probe))
+}
 
 const superuser = (member: PgMember, database: string): Pg.ClientConfig => ({
 	host: member.socket,
@@ -442,6 +463,30 @@ const superuser = (member: PgMember, database: string): Pg.ClientConfig => ({
 	user: bootstrapSuperuser(),
 	database,
 	types: { getTypeParser: () => (text: string) => text }
+})
+
+/** A database with the XSD pattern probe's setup DDL already installed once per cluster member. */
+const installed = Template.database({
+	declaredIn: import.meta,
+	name: "xsd-pattern",
+	content: "xsd pattern probe setup installed",
+	from: Template.cluster,
+	budget: templateBudgetMillis,
+	build: (target: TemplateDatabase) =>
+		Effect.gen(function* () {
+			const { setup } = yield* printed
+			yield* Effect.acquireUseRelease(
+				Effect.promise(() => {
+					const c = new Pg.Client(superuser(target.member, target.name))
+					return c.connect().then(() => c)
+				}),
+				(client) =>
+					Effect.forEach(setup, (sql) => Effect.promise(() => client.query(sql)), {
+						discard: true
+					}),
+				(client) => Effect.promise(() => client.end())
+			)
+		})
 })
 
 /** A text as a message shows it, quoted: its code points outside printable ASCII, a quote and a backslash as escapes. */
@@ -457,14 +502,14 @@ const shown = (text: string): string =>
 	)}"`
 
 export const isXsdPatternsSqlDecidesWhatXmlSchemasPatternReaderDecides = property.explore(batches, {
-	needs: { db: Database.fresh(empty) },
+	needs: { db: Database.fresh(installed), probe: xsdProbes },
 	check:
-		({ db }, c: Case<Feature>) =>
+		({ db, probe: probeNeed }, c: Case<Feature>) =>
 		(batch: ReadonlyArray<Built>) =>
 			Effect.scoped(
 				Effect.gen(function* () {
 					const clone = yield* db
-					const probe = yield* printed
+					const probe = yield* probeNeed
 					const client = yield* Effect.acquireRelease(
 						Effect.promise(() => {
 							const pg = new Pg.Client(superuser(clone.member, clone.name))
@@ -472,9 +517,6 @@ export const isXsdPatternsSqlDecidesWhatXmlSchemasPatternReaderDecides = propert
 						}),
 						(pg) => Effect.promise(() => pg.end())
 					)
-					for (const sql of probe.setup) {
-						yield* Effect.promise(() => client.query(sql))
-					}
 					for (const b of batch) {
 						const result = yield* Effect.promise(() =>
 							client.query({ text: probe.sql, values: [b.text], rowMode: "array" })

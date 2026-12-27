@@ -27,12 +27,20 @@ import {
 	verifyOnlineFolderResumable
 } from "#cli/apply.ts"
 import { type Declared, parseCommand } from "#cli/command.ts"
-import type { Engine } from "#cli/engine.ts"
-import { type CliError, type CliReason, diagnosticOf, type Staleness } from "#cli/errors.ts"
+import { type Engine, EngineTransport, type EngineTransportShape } from "#cli/engine.ts"
+import {
+	type CliError,
+	type CliReason,
+	cliError,
+	diagnosticOf,
+	EngineFault,
+	type Staleness
+} from "#cli/errors.ts"
 import { check, generate } from "#cli/generate.ts"
 import { migrateNew } from "#cli/migrate.ts"
 import { loadProject, type Project } from "#cli/project.ts"
-import { fileText, joinPath, repoRoot } from "#test/support/files.ts"
+import { copyFile, copyTree, fileText, joinPath, repoRoot } from "#test/support/files.ts"
+import { answerTo } from "#test/unit/cli/stand-in-engine.ts"
 
 const here = import.meta.dirname
 
@@ -49,6 +57,22 @@ export const engine = (mode: string): Engine => ({
 	args: [standIn, mode]
 })
 
+/** In-process engine transport backed by the stand-in's pure `answerTo`, avoiding Node subprocess spawns. */
+const standInTransport: EngineTransportShape = {
+	kind: "custom",
+	exchange: (eng, request) =>
+		Effect.suspend(() => {
+			const mode = eng.args[1] ?? "generate"
+			const raw = Str.trimEnd(answerTo(request, mode))
+			const answer = readAnswer(raw)
+			return answer.kind === "malformed"
+				? new EngineFault({
+						detail: `${eng.executable} answered no grizzle.engine.answer: ${answer.detail}`
+					}).pipe(cliError, Effect.fail)
+				: Effect.succeed(answer.value)
+		})
+}
+
 /** Runs `f` on a fresh copy of the fixture project, removed when the case ends. */
 export const inScratch = <A, E>(
 	f: (project: Project) => Effect.Effect<A, E, NodeServices.NodeServices>
@@ -62,11 +86,11 @@ export const inScratch = <A, E>(
 		yield* fs.makeDirectory(scratch, { recursive: true })
 		const dir = yield* fs.makeTempDirectoryScoped({ directory: scratch, prefix: "cli-" })
 		for (const file of ["grizzle.config.ts", "app.schema.ts"]) {
-			yield* fs.copyFile(joinPath(fixture, file), joinPath(dir, file))
+			yield* copyFile(fs, joinPath(fixture, file), joinPath(dir, file))
 		}
 		const project = yield* loadProject(joinPath(dir, "grizzle.config.ts"))
 		return yield* f(project)
-	}).pipe(Effect.orDie)
+	}).pipe(Effect.provideService(EngineTransport, standInTransport), Effect.orDie)
 
 /** What is done to the generated files between a generate and a check. */
 type Tamper = "none" | "missing" | "differs" | "extra" | "gone" | "vendored" | "unowned" | "linked"
@@ -612,7 +636,7 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 						joinPath(editedDir, "beta.schema.ts"),
 						rootSchemaModule("Beta", 96)
 					)
-					yield* fs.copy(joinPath(bundleDir, "migrations"), joinPath(editedDir, "migrations"))
+					yield* copyTree(fs, joinPath(bundleDir, "migrations"), joinPath(editedDir, "migrations"))
 					const edited = yield* loadProject(joinPath(editedDir, "grizzle.config.ts"))
 					yield* generate(edited, engine("generate"))
 					const { reason } = yield* Effect.flip(check(edited, engine("generate")))
@@ -641,7 +665,7 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 					joinPath(editedDir, "beta.schema.ts"),
 					rootSchemaModule("Beta", 64)
 				)
-				yield* fs.copy(joinPath(bundleDir, "migrations"), joinPath(editedDir, "migrations"))
+				yield* copyTree(fs, joinPath(bundleDir, "migrations"), joinPath(editedDir, "migrations"))
 				const edited = yield* loadProject(joinPath(editedDir, "grizzle.config.ts"))
 				yield* generate(edited, engine("breaking-retire"))
 				const withUnrelatedBetaRetirement = {
@@ -722,7 +746,8 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 			if (u === "declared retirement undrafted") {
 				const altDir = joinPath(project.root, "edited")
 				yield* fs.makeDirectory(altDir)
-				yield* fs.copyFile(
+				yield* copyFile(
+					fs,
 					joinPath(project.root, "grizzle.config.ts"),
 					joinPath(altDir, "grizzle.config.ts")
 				)
@@ -731,7 +756,7 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 					joinPath(altDir, "app.schema.ts"),
 					Str.replace("g.str.bytes(200)", "g.str.bytes(250)")(before)
 				)
-				yield* fs.copy(joinPath(project.root, "migrations"), joinPath(altDir, "migrations"))
+				yield* copyTree(fs, joinPath(project.root, "migrations"), joinPath(altDir, "migrations"))
 				const undeclared = yield* loadProject(joinPath(altDir, "grizzle.config.ts"))
 				yield* generate(undeclared, engine("breaking-retire"))
 				const { reason: noRetReason } = yield* Effect.flip(
@@ -769,7 +794,8 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 			} else {
 				const altDir = joinPath(project.root, "edited")
 				yield* fs.makeDirectory(altDir)
-				yield* fs.copyFile(
+				yield* copyFile(
+					fs,
 					joinPath(project.root, "grizzle.config.ts"),
 					joinPath(altDir, "grizzle.config.ts")
 				)
@@ -778,7 +804,7 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 					joinPath(altDir, "app.schema.ts"),
 					Str.replace("g.str.bytes(200)", "g.str.bytes(250)")(before)
 				)
-				yield* fs.copy(joinPath(project.root, "migrations"), joinPath(altDir, "migrations"))
+				yield* copyTree(fs, joinPath(project.root, "migrations"), joinPath(altDir, "migrations"))
 				nextProject = yield* loadProject(joinPath(altDir, "grizzle.config.ts"))
 			}
 			yield* generate(nextProject, engine("generate"))
