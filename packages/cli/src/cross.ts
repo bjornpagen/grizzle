@@ -12,7 +12,7 @@
  * v1 installation's.
  */
 
-import { adminConnection, type Connection } from "@bjornpagen/grizzle-run"
+import { adminConnection, type PipelinedConnection } from "@bjornpagen/grizzle-run"
 import {
 	type CrossSource,
 	jsonString,
@@ -121,7 +121,7 @@ interface ForeignKey {
 	readonly referenced: Array<string>
 }
 
-const referencesOf = (db: Connection, v1: V1Snapshot, schemas: ReadonlyArray<string>) =>
+const referencesOf = (db: PipelinedConnection, v1: V1Snapshot, schemas: ReadonlyArray<string>) =>
 	Effect.gen(function* () {
 		const keys: Array<ForeignKey> = []
 		if (v1.families.length === 0) {
@@ -200,7 +200,7 @@ const chainsOf = (
 
 /** The v1 relations with the catalogue's columns; a relation whose table the catalogue lacks is refused. */
 const relationsOf = (
-	db: Connection,
+	db: PipelinedConnection,
 	at: string,
 	v1: V1Snapshot
 ): Effect.Effect<ReadonlyArray<V1Relation>, CliError> =>

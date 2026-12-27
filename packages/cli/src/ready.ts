@@ -23,7 +23,12 @@
  */
 
 import { registerHooks } from "node:module"
-import { type Admin, adminConnection, type Connection, SqlStateCode } from "@bjornpagen/grizzle-run"
+import {
+	type Admin,
+	adminConnection,
+	type PipelinedConnection,
+	SqlStateCode
+} from "@bjornpagen/grizzle-run"
 import { contractId } from "@bjornpagen/grizzle-text/protocol"
 import {
 	Array as Arr,
@@ -553,7 +558,7 @@ export const loadReadyBuild = (
 
 /** Checks one installation inside a `REPEATABLE READ READ ONLY` transaction (zero write locks, zero leases). */
 const checkInstallationReady = (
-	db: Connection,
+	db: PipelinedConnection,
 	loaded: LoadedReady
 ): Effect.Effect<ReadyVerdict, CliError> =>
 	Effect.gen(function* () {

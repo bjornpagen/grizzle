@@ -34,7 +34,7 @@
 import {
 	type AdminHistory,
 	type Answer,
-	type Connection,
+	type PipelinedConnection,
 	type Failure,
 	SqlStateCode,
 	sqlStateText,
@@ -1574,10 +1574,15 @@ const settled = (run: () => Promise<StatementOutcome>): Effect.Effect<Answer, Fa
 		outcome.tag === "Answered" ? Effect.succeed(outcome.answer) : Effect.fail(outcome.failure)
 	)
 
-const runUtility = (db: Connection, what: string, text: string) =>
+const runUtility = (db: PipelinedConnection, what: string, text: string) =>
 	settled(() => db.utility(text)).pipe(Effect.mapError((failure) => faultOf(what, failure)))
 
-const runStatement = (db: Connection, what: string, text: string, values: ReadonlyArray<string>) =>
+const runStatement = (
+	db: PipelinedConnection,
+	what: string,
+	text: string,
+	values: ReadonlyArray<string>
+) =>
 	settled(() => db.statement("", text, values)).pipe(
 		Effect.mapError((failure) => faultOf(what, failure))
 	)
@@ -1600,7 +1605,7 @@ interface TableSize {
 }
 
 const queryTableSizes = (
-	db: Connection,
+	db: PipelinedConnection,
 	at: string,
 	tables: ReadonlyArray<string>
 ): Effect.Effect<ReadonlyMap<string, TableSize>, CliError> => {
@@ -1640,7 +1645,7 @@ const sourceTablesOf = (plan: CrossingPlan): ReadonlyArray<string> =>
 	)
 
 const snapshotSourceWriteCounters = (
-	db: Connection,
+	db: PipelinedConnection,
 	at: string,
 	tables: ReadonlyArray<string>
 ): Effect.Effect<ReadonlyMap<string, bigint>, CliError> => {
@@ -1676,7 +1681,7 @@ const snapshotSourceWriteCounters = (
 }
 
 const queryServerCapabilities = (
-	db: Connection,
+	db: PipelinedConnection,
 	at: string
 ): Effect.Effect<Readonly<{ capabilities: ServerCapabilities; blockSize: number }>, CliError> =>
 	Effect.map(
@@ -1710,7 +1715,7 @@ const queryServerCapabilities = (
 	)
 
 const configureWorkerSession = (
-	conn: Connection,
+	conn: PipelinedConnection,
 	at: string,
 	sizing: WorkerSizing
 ): Effect.Effect<void, CliError> =>
@@ -1732,7 +1737,10 @@ const configureWorkerSession = (
 		)
 	)
 
-const cancelWorkerBackends = (db: Connection, pids: ReadonlyArray<number>): Effect.Effect<void> => {
+const cancelWorkerBackends = (
+	db: PipelinedConnection,
+	pids: ReadonlyArray<number>
+): Effect.Effect<void> => {
 	if (Arr.isReadonlyArrayEmpty(pids)) {
 		return Effect.void
 	}
@@ -1747,7 +1755,7 @@ const cancelWorkerBackends = (db: Connection, pids: ReadonlyArray<number>): Effe
 }
 
 const waitForWorkersToExit = (
-	db: Connection,
+	db: PipelinedConnection,
 	at: string,
 	pids: ReadonlyArray<number>
 ): Effect.Effect<void, CliError> => {
@@ -1782,11 +1790,11 @@ const sortWeightedDescending = <A>(
 	)
 
 const executePlanPhases = (
-	db: Connection,
+	db: PipelinedConnection,
 	at: string,
 	plan: CrossingPlan,
 	config: CrossingExecutionConfig,
-	openWorker: Effect.Effect<Connection, CliError, Scope.Scope>
+	openWorker: Effect.Effect<PipelinedConnection, CliError, Scope.Scope>
 ): Effect.Effect<ParallelCrossingReport, CliError> =>
 	Effect.gen(function* () {
 		const { capabilities, blockSize } = yield* queryServerCapabilities(db, at)
@@ -1798,8 +1806,8 @@ const executePlanPhases = (
 
 		yield* Effect.scoped(
 			Effect.gen(function* () {
-				const idle = yield* Queue.bounded<Connection>(sizing.workers)
-				const workers: Array<Connection> = []
+				const idle = yield* Queue.bounded<PipelinedConnection>(sizing.workers)
+				const workers: Array<PipelinedConnection> = []
 				for (let w = 0; w < sizing.workers; w += 1) {
 					const conn = yield* openWorker
 					if (conn.key.tag === "Backend") {
@@ -1811,7 +1819,7 @@ const executePlanPhases = (
 				}
 
 				const withWorker = <A>(
-					fn: (conn: Connection) => Effect.Effect<A, CliError>
+					fn: (conn: PipelinedConnection) => Effect.Effect<A, CliError>
 				): Effect.Effect<A, CliError> =>
 					Effect.acquireUseRelease(
 						Queue.take(idle),
@@ -1833,7 +1841,7 @@ const executePlanPhases = (
 					)
 
 				const runStatementOnWorker = (
-					conn: Connection,
+					conn: PipelinedConnection,
 					file: string,
 					phase: string,
 					sql: string
@@ -2203,12 +2211,12 @@ const executePlanPhases = (
  * connections derived from the target PostgreSQL server and `config`. Intended for direct verification in PG tests.
  */
 export const executeParallelCrossingPhases = (
-	db: Connection,
+	db: PipelinedConnection,
 	at: string,
 	crossText: string,
 	verifyText: string,
 	config: CrossingExecutionConfig,
-	openWorker: Effect.Effect<Connection, CliError, Scope.Scope>
+	openWorker: Effect.Effect<PipelinedConnection, CliError, Scope.Scope>
 ): Effect.Effect<ParallelCrossingReport, CliError> =>
 	Effect.gen(function* () {
 		const plan = yield* Effect.fromResult(buildCrossingPlan(at, crossText, verifyText))
@@ -2216,7 +2224,7 @@ export const executeParallelCrossingPhases = (
 	})
 
 const lockHistory = (
-	db: Connection,
+	db: PipelinedConnection,
 	root: string,
 	h: AdminHistory
 ): Effect.Effect<"locked" | "held" | "fresh", CliError> =>
@@ -2254,7 +2262,7 @@ const lockHistory = (
 	})
 
 const checkOwnerFence = (
-	db: Connection,
+	db: PipelinedConnection,
 	root: string,
 	h: AdminHistory
 ): Effect.Effect<void, CliError> =>
@@ -2272,7 +2280,7 @@ const checkOwnerFence = (
 	})
 
 const checkMembers = (
-	db: Connection,
+	db: PipelinedConnection,
 	h: AdminHistory,
 	at: string,
 	stated: CrossingStated
@@ -2311,7 +2319,7 @@ const sameTexts = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean 
 	a.length === b.length && Arr.every(Arr.zip(a, b), ([x, y]) => x === y)
 
 const verifyEarlierGenerations = (
-	db: Connection,
+	db: PipelinedConnection,
 	root: string,
 	h: AdminHistory,
 	at: string,
@@ -2356,7 +2364,7 @@ const verifyEarlierGenerations = (
 	})
 
 const verifyStateForCrossing = (
-	db: Connection,
+	db: PipelinedConnection,
 	root: string,
 	h: AdminHistory,
 	at: string,
@@ -2431,7 +2439,7 @@ const verifyStateForCrossing = (
  *    accepted contracts, checks members, and commits.
  */
 export const applyParallelCrossing = (
-	db: Connection,
+	db: PipelinedConnection,
 	root: string,
 	h: AdminHistory,
 	earlier: ReadonlyArray<CrossingFolder>,
@@ -2440,7 +2448,7 @@ export const applyParallelCrossing = (
 		transaction: (lockTimeoutMillis: number) => Effect.Effect<A, CliError>
 	) => Effect.Effect<A, CliError>,
 	config: CrossingExecutionConfig,
-	openWorker: Effect.Effect<Connection, CliError, Scope.Scope>
+	openWorker: Effect.Effect<PipelinedConnection, CliError, Scope.Scope>
 ): Effect.Effect<ParallelCrossingReport, CliError> =>
 	Effect.gen(function* () {
 		const at = `migrations/${root}/${folder.folder}`

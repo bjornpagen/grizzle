@@ -1,8 +1,12 @@
 /**
- * `grizzle migrate <config> --lock-wait <seconds>`: applies every installation's committed folders
+ * `grizzle migrate <config> --lock-wait <seconds> [--report]`: applies every installation's committed folders
  * (`migrations/<root>/<n>_<name>/`, by ordinal) to the database the process's PostgreSQL environment names (PGHOST,
- * PGDATABASE, ...), over one non-pipelined client, with the history statements of each installation's generated admin
- * module (`admin/<root>.ts`, packages/run's Admin), in ONE transaction, publishers before their readers (`migrate`).
+ * PGDATABASE, ...), over one pipelined client, with the history statements of each installation's generated admin
+ * module (`admin/<root>.ts`, packages/run's Admin), in ONE transaction, publishers before their readers (`migrate`),
+ * pipelining single-transaction batches in O(1) wire round trips and qualifying online pre-final segments in two wire
+ * round trips on first application (per file on resume, intra-segment dependency, implicit relation/type collision,
+ * function overload, or whenever an always-run or unrecognised file precedes a probed file), and measuring real
+ * post-startup wire round trips per connection for honest rehearsals.
  * Each installation's history lock is taken NOWAIT in it, every transaction attempt bounds PostgreSQL lock waits with
  * `SET LOCAL lock_timeout` (capped per attempt so a pending `ACCESS EXCLUSIVE` DDL request never wedges PostgreSQL's
  * FIFO lock queue behind a slow reader), and any `55P03` lock refusal (history lock, retirement barrier, or DDL file
@@ -24,8 +28,10 @@ import {
 	type AdminHistory,
 	adminConnection,
 	type Answer,
-	type Connection,
 	type Failure,
+	meteredAdminConnection,
+	type MeteredConnection,
+	type PipelinedConnection,
 	SqlStateCode,
 	sqlStateText,
 	type StatementOutcome
@@ -35,6 +41,7 @@ import {
 	Array as Arr,
 	Clock,
 	Console,
+	Deferred,
 	Duration,
 	Effect,
 	FileSystem,
@@ -283,12 +290,12 @@ export const settled = (run: () => Promise<StatementOutcome>): Effect.Effect<Ans
 	)
 
 /** A statement of no parameters (a folder's file, a transaction's control, a history read), its rows' text cells. */
-export const utility = (db: Connection, what: string, text: string) =>
+export const utility = (db: PipelinedConnection, what: string, text: string) =>
 	settled(() => db.utility(text)).pipe(Effect.mapError((failure) => faultOf(what, failure)))
 
 /** A statement with parameters, as the unnamed statement. */
 export const statement = (
-	db: Connection,
+	db: PipelinedConnection,
 	what: string,
 	text: string,
 	values: ReadonlyArray<string>
@@ -296,6 +303,200 @@ export const statement = (
 	settled(() => db.statement("", text, values)).pipe(
 		Effect.mapError((failure) => faultOf(what, failure))
 	)
+
+/** One folder decision as `grizzle migrate` reports it. */
+export interface MigrateFolderDecision {
+	readonly at: string
+	readonly decision: "applied" | "already applied"
+}
+
+/**
+ * Structured outcome of `grizzle migrate`: the decided folders, post-startup PostgreSQL wire query/sync round-trip
+ * counts measured separately on the main sequential connection (`mainRoundTrips`) and across any concurrent parallel
+ * crossing worker connections (`workerRoundTrips`), the total number of PostgreSQL connections opened (`connections`,
+ * each adding TCP/TLS/startup handshake round trips outside these query/sync counts), peak outgoing socket
+ * write-buffer depth (`peakBufferedBytes`), and local elapsed monotonic duration in milliseconds (`elapsedMillis`).
+ */
+export interface MigrateReport {
+	readonly folders: ReadonlyArray<MigrateFolderDecision>
+	readonly mainRoundTrips: number
+	readonly workerRoundTrips: number
+	readonly connections: number
+	readonly peakBufferedBytes: number
+	readonly elapsedMillis: number
+}
+
+/**
+ * Renders a `MigrateReport` as one summary line for `grizzle migrate --report`, stating main and worker post-startup
+ * query/sync round trips separately, connection count, and an estimate of added post-startup RTT latency (explicitly
+ * noting what is counted and what is excluded: per-connection handshakes, server execution, lock waits, and bandwidth
+ * transfer time).
+ */
+export const formatMigrateReport = (report: MigrateReport): string => {
+	const connWord = report.connections === 1 ? "connection" : "connections"
+	const prefix = `grizzle migrate: mainRoundTrips=${String(report.mainRoundTrips)} workerRoundTrips=${String(report.workerRoundTrips)} connections=${String(report.connections)} elapsedMs=${String(report.elapsedMillis)}`
+	if (report.workerRoundTrips === 0 && report.connections === 1) {
+		return `${prefix} (estimated added post-startup RTT latency at r ms/RTT: ${String(report.mainRoundTrips)} * r ms; counts post-startup query/sync RTTs only, excludes handshakes on 1 connection, server execution, lock waits, and transfer time)`
+	}
+	const sumTrips = report.mainRoundTrips + report.workerRoundTrips
+	return `${prefix} (estimated added post-startup RTT latency at r ms/RTT: <= ${String(sumTrips)} * r ms since workers overlap; counts post-startup query/sync RTTs only, excludes handshakes on ${String(report.connections)} ${connWord}, server execution, lock waits, and transfer time)`
+}
+
+/** One queued query inside a pipelined PostgreSQL wire flight. */
+type PipelineStep =
+	| {
+			readonly kind: "utility"
+			readonly sql: string
+			readonly onFailure: (failure: Failure) => CliError
+	  }
+	| {
+			readonly kind: "statement"
+			readonly text: string
+			readonly values: ReadonlyArray<string>
+			readonly onFailure: (failure: Failure) => CliError
+	  }
+
+const utilityStep = (what: string, sql: string): PipelineStep => ({
+	kind: "utility",
+	sql,
+	onFailure: (failure) => faultOf(what, failure)
+})
+
+const statementStep = (
+	what: string,
+	text: string,
+	values: ReadonlyArray<string>
+): PipelineStep => ({
+	kind: "statement",
+	text,
+	values,
+	onFailure: (failure) => faultOf(what, failure)
+})
+
+/** One step's settled handle inside a flight: guaranteed 1-to-1 with its own step, never missing. */
+interface FlightStepHandle {
+	readonly outcome: Effect.Effect<StatementOutcome>
+	readonly answer: Effect.Effect<Answer, CliError>
+}
+
+interface FlightBuilder {
+	readonly add: (step: PipelineStep) => FlightStepHandle
+	readonly utility: (what: string, sql: string) => FlightStepHandle
+	readonly statement: (
+		what: string,
+		text: string,
+		values: ReadonlyArray<string>
+	) => FlightStepHandle
+}
+
+/**
+ * Builds and executes ONE pipelined PostgreSQL wire flight on `metered`: `build` registers every step synchronously
+ * and returns a typed structure carrying each step's own `FlightStepHandle`, so missing answers or index drift are
+ * unrepresentable. Steps are submitted in corked bursts bounded by socket backpressure (`writeBuffer` / `waitDrain`),
+ * and every queued outcome settles before returning so the wire is always drained ahead of any follow-up flight.
+ */
+const executeFlight = <A>(
+	metered: MeteredConnection,
+	build: (f: FlightBuilder) => A
+): Effect.Effect<A> =>
+	Effect.gen(function* () {
+		const entries: Array<{
+			readonly step: PipelineStep
+			readonly cell: Deferred.Deferred<StatementOutcome>
+		}> = []
+		const add = (step: PipelineStep): FlightStepHandle => {
+			const cell = Deferred.makeUnsafe<StatementOutcome>()
+			entries.push({ step, cell })
+			const outcome = Deferred.await(cell)
+			const answer = Effect.flatMap(outcome, (o) =>
+				o.tag === "Answered" ? Effect.succeed(o.answer) : Effect.fail(step.onFailure(o.failure))
+			)
+			return { outcome, answer }
+		}
+		const built = build({
+			add,
+			utility: (what, sql) => add(utilityStep(what, sql)),
+			statement: (what, text, values) => add(statementStep(what, text, values))
+		})
+		const queued: Array<{
+			readonly promise: Promise<StatementOutcome>
+			readonly cell: Deferred.Deferred<StatementOutcome>
+		}> = []
+		let index = 0
+		while (index < entries.length) {
+			metered.cork()
+			try {
+				while (index < entries.length) {
+					const entry = entries[index]
+					if (entry === undefined) {
+						break
+					}
+					index += 1
+					const { step, cell } = entry
+					queued.push({
+						promise:
+							step.kind === "utility"
+								? metered.connection.utility(step.sql)
+								: metered.connection.statement("", step.text, step.values),
+						cell
+					})
+					if (index < entries.length && metered.writeBuffer() === "NeedsDrain") {
+						break
+					}
+				}
+			} finally {
+				metered.uncork()
+			}
+			if (index < entries.length) {
+				yield* metered.waitDrain
+			}
+		}
+		yield* Effect.forEach(
+			queued,
+			({ promise, cell }) =>
+				Effect.flatMap(
+					Effect.promise(() => promise),
+					(o) => Deferred.succeed(cell, o)
+				),
+			{ concurrency: "unbounded" }
+		)
+		return built
+	})
+
+/** One queued SQL step paired with its post-answer judgment, executed and judged strictly in submission order. */
+interface JudgedStep {
+	readonly step: PipelineStep
+	readonly after: (answer: Answer) => Effect.Effect<void, CliError>
+}
+
+const uncheckedStep = (step: PipelineStep): JudgedStep => ({
+	step,
+	after: () => Effect.void
+})
+
+/**
+ * Executes `steps` in one pipelined wire flight and judges every step's outcome and `after` check in exact submission
+ * order, so an earlier folder's `Diverged` (e.g. `verifyMembersRows`) always wins over any later step's failure.
+ */
+const runJudgedSteps = (
+	metered: MeteredConnection,
+	steps: ReadonlyArray<JudgedStep>
+): Effect.Effect<void, CliError> =>
+	Effect.gen(function* () {
+		if (steps.length === 0) {
+			return
+		}
+		const handles = yield* executeFlight(metered, (f) =>
+			Arr.map(steps, (item) => ({
+				handle: f.add(item.step),
+				after: item.after
+			}))
+		)
+		for (const { handle, after } of handles) {
+			const answer = yield* handle.answer
+			yield* after(answer)
+		}
+	})
 
 /**
  * What asking one installation's history lock NOWAIT met, inside the migration's one transaction: the lock; another
@@ -325,7 +526,11 @@ const lockRefusal =
  * The history lock of one installation, taken NOWAIT under a savepoint of the migration's one transaction, so a refusal
  * ends only the savepoint: locked; held by another session; or fresh, the installation's internals not there yet.
  */
-const lockOf = (db: Connection, root: string, h: AdminHistory): Effect.Effect<Asked, CliError> =>
+const lockOf = (
+	db: PipelinedConnection,
+	root: string,
+	h: AdminHistory
+): Effect.Effect<Asked, CliError> =>
 	Effect.gen(function* () {
 		yield* utility(db, `${root}: marking the lock's savepoint`, "SAVEPOINT grizzle__lock")
 		const asked = yield* settled(() => db.utility(h.lock.utility)).pipe(
@@ -340,97 +545,18 @@ const lockOf = (db: Connection, root: string, h: AdminHistory): Effect.Effect<As
 	})
 
 /**
- * The owner fence, first in the migration's transaction and before any lock: a role that owns anything outside the
- * installations the transaction migrates would bridge two installations by ownership (GZ0924).
+ * Validates the owner fence rows: a role owning anything outside the installations the transaction migrates would
+ * bridge two installations by ownership (GZ0924).
  */
-const fenced = (db: Connection, root: string, h: AdminHistory): Effect.Effect<void, CliError> =>
-	Effect.gen(function* () {
-		const foreign = yield* statement(
-			db,
-			`${root}: reading what its role owns outside it`,
-			h.ownerForeign.text,
-			[]
-		)
-		const schemas = Arr.map(foreign.rows, (row) => row[0] ?? "")
-		if (Arr.isReadonlyArrayNonEmpty(schemas)) {
-			return yield* cliError(new OwnerBridges({ at: root, foreign: schemas }))
-		}
-	})
-
-/**
- * The superuser-only extensions an installation's types live in, read before the migration's transaction begins: only a
- * superuser creates one, so a folder whose own CREATE EXTENSION would fail mid-transaction is refused first, naming
- * each (GZ0925).
- */
-const extensionsPresent = (
-	db: Connection,
+const verifyFencedRows = (
 	root: string,
-	h: AdminHistory
-): Effect.Effect<void, CliError> =>
-	Effect.gen(function* () {
-		const absent = yield* statement(
-			db,
-			`${root}: reading which superuser-only extensions its database lacks`,
-			h.extensionsAbsent.text,
-			[]
-		)
-		const missing = Arr.map(absent.rows, (row) => ({
-			extension: row[0] ?? "",
-			schema: row[1] ?? ""
-		}))
-		if (Arr.isReadonlyArrayNonEmpty(missing)) {
-			return yield* cliError(new ExtensionsAbsent({ at: root, missing }))
-		}
-	})
-
-/**
- * Whether an installation is installed, read before BEGIN: its applied receipts answer, or its internals' schema or
- * history table is missing (3F000, 42P01), a fresh installation.
- */
-const isFresh = (db: Connection, root: string, h: AdminHistory): Effect.Effect<boolean, CliError> =>
-	settled(() => db.statement("", h.applied.text, [])).pipe(
-		Effect.as(false),
-		Effect.catch((failure) =>
-			failure.tag === "Server" &&
-			(failure.code.tag === SqlStateCode.InvalidSchemaName ||
-				failure.code.tag === SqlStateCode.UndefinedTable)
-				? Effect.succeed(true)
-				: Effect.fail(faultOf(`${root}: reading whether it is installed`, failure))
-		)
-	)
-
-/**
- * A first install's lock demand held against the server's whole lock table, before BEGIN: the sum of the fresh
- * installations' migrationLocks (each exactly what its first install holds, the compiler's Migrate.Demand) against the
- * table's capacity (lockCapacity, PostgreSQL 19's NLOCKENTS, every transaction's together). Past it no server state
- * could run the install, so it is refused (LockTableShort); below it the transaction runs, and where live sessions crowd
- * the table PostgreSQL's own 53200 rolls it back whole. An installed installation's pending folders take what their own
- * statements lock, far below any table that holds its first install, so it adds nothing here.
- */
-const lockTableHolds = (
-	db: Connection,
-	fresh: ReadonlyArray<Loaded>
-): Effect.Effect<void, CliError> =>
-	Effect.gen(function* () {
-		const first = fresh[0]
-		if (first === undefined) {
-			return
-		}
-		const demand = Arr.reduce(fresh, 0, (sum, l) => sum + l.admin.history.migrationLocks)
-		if (demand === 0) {
-			return
-		}
-		const read = yield* statement(
-			db,
-			"reading the lock table's capacity",
-			first.admin.history.lockCapacity.text,
-			[]
-		)
-		const capacity = Number(read.rows[0]?.[0] ?? "0")
-		if (demand > capacity) {
-			return yield* cliError(new LockTableShort({ demand, capacity }))
-		}
-	})
+	rows: ReadonlyArray<ReadonlyArray<string>>
+): Effect.Effect<void, CliError> => {
+	const schemas = Arr.map(rows, (row) => row[0] ?? "")
+	return Arr.isReadonlyArrayNonEmpty(schemas)
+		? new OwnerBridges({ at: root, foreign: schemas }).pipe(cliError, Effect.fail)
+		: Effect.void
+}
 
 /**
  * The roles named in $1 that stand in the cluster, one row per role and thing that holds it (a role nothing holds has
@@ -486,33 +612,156 @@ const holdOf = (kind: string, name: string): RoleHold => {
 }
 
 /**
- * The orphaned roles of every fresh installation dropped, in one transaction of its own before the migration's, so the
- * folders' CREATE ROLE creates each again and nothing of a role that stood before survives: no attribute, password,
- * setting, connection limit or membership. A role is the cluster's and outlives its database, so a database dropped
- * beneath its installation leaves them standing. The transaction reads each fresh installation's stated roles that
- * stand (standingRolesQuery) and drops them only when nothing holds any of them; one held role refuses the installation
- * (RolesHeld), the transaction rolled back, no role dropped: an installed installation's internals are owned by one of
- * its roles, so its roles are never all unheld and never dropped. DROP ROLE checks pg_shdepend again under the role's
- * lock. Its own transaction, so the migration's holds exactly the locks its admin module states.
+ * Pipelines every pre-BEGIN check for all installations in `byRoot` into ONE autocommit wire round trip
+ * (superuser-only extensions, installer standing and per-role ADMIN OPTION checks, large objects, installation
+ * presence, lock-table capacity, and cluster standing roles), evaluates every refusal in original order, and drops
+ * any unheld orphaned roles of fresh installations in one pipelined transaction of its own (0 extra round trips when
+ * no orphaned roles stand). Returns the set of roots observed fresh before BEGIN.
  */
-const orphansDropped = (
-	db: Connection,
-	fresh: ReadonlyArray<Loaded>
-): Effect.Effect<void, CliError> =>
+const checkPreFlight = (
+	metered: MeteredConnection,
+	installer: Installer,
+	byRoot: ReadonlyArray<Loaded>
+): Effect.Effect<Set<string>, CliError> =>
 	Effect.gen(function* () {
-		if (Arr.isReadonlyArrayEmpty(fresh)) {
-			return
+		const firstLoaded = byRoot[0]
+		if (firstLoaded === undefined) {
+			return new Set<string>()
 		}
-		yield* utility(db, "beginning the orphaned roles' drop", "BEGIN ISOLATION LEVEL READ COMMITTED")
-		const dropped = yield* Effect.gen(function* () {
-			let any = false
-			for (const l of fresh) {
-				const read = yield* statement(
-					db,
+		const flight = yield* executeFlight(metered, (f) => {
+			const slots = Arr.map(byRoot, (l) => {
+				const h = l.admin.history
+				const roles = rolesOf(l)
+				const advice: "Off" | "On" = Arr.some(l.folders, (folder) => folder.stated.advice === "On")
+					? "On"
+					: "Off"
+				const ext = f.statement(
+					`${l.root}: reading which superuser-only extensions its database lacks`,
+					h.extensionsAbsent.text,
+					[]
+				)
+				const inst = f.statement(
+					`${l.root}: reading the installer's standing`,
+					h.installer.text,
+					[]
+				)
+				const unadmin =
+					installer === "managedAdministrator"
+						? Arr.map(roles, (role) => ({
+								role,
+								handle: f.statement(
+									`${l.root}: reading whether the installer administers ${role}`,
+									h.unadministered.text,
+									[role]
+								)
+							}))
+						: []
+				const lo = f.statement(
+					`${l.root}: reading the stored large objects`,
+					h.largeObjects.text,
+					[]
+				)
+				const applied = f.statement(
+					`${l.root}: reading whether it is installed`,
+					h.applied.text,
+					[]
+				)
+				const standing = f.statement(
 					`${l.root}: reading its roles that stand in the cluster`,
 					standingRolesQuery,
-					[pgArrayLiteral(rolesOf(l))]
+					[pgArrayLiteral(roles)]
 				)
+				return { loaded: l, advice, ext, inst, unadmin, lo, applied, standing }
+			})
+			const lockCap = f.statement(
+				"reading the lock table's capacity",
+				firstLoaded.admin.history.lockCapacity.text,
+				[]
+			)
+			return { slots, lockCap }
+		})
+		for (const slot of flight.slots) {
+			const { loaded: l } = slot
+			const absent = yield* slot.ext.answer
+			const missing = Arr.map(absent.rows, (row) => ({
+				extension: row[0] ?? "",
+				schema: row[1] ?? ""
+			}))
+			if (Arr.isReadonlyArrayNonEmpty(missing)) {
+				return yield* cliError(new ExtensionsAbsent({ at: l.root, missing }))
+			}
+			const read = yield* slot.inst.answer
+			const [superuser, createRole, createOnDatabase, serverAdvice, database = ""] =
+				read.rows[0] ?? []
+			const unadministered: Array<ReadonlyArray<InstallerShortfall>> = []
+			for (const entry of slot.unadmin) {
+				const ans = yield* entry.handle.answer
+				unadministered.push(
+					Arr.map(ans.rows, (row) => ({
+						tag: "NoAdminOption" as const,
+						role: row[0] ?? entry.role
+					}))
+				)
+			}
+			const lacks: ReadonlyArray<InstallerShortfall> =
+				installer === "bootstrapSuperuser"
+					? superuser === "t"
+						? []
+						: [{ tag: "NotSuperuser" }]
+					: [
+							...(createRole === "t" ? [] : [{ tag: "NoCreateRole" } as const]),
+							...(createOnDatabase === "t" ? [] : [{ tag: "NoCreateOnDatabase" } as const]),
+							...Arr.flatten(unadministered)
+						]
+			if (Arr.isReadonlyArrayNonEmpty(lacks)) {
+				return yield* cliError(new InstallerLacks({ at: l.root, installer, lacks }))
+			}
+			if (slot.advice === "On" && serverAdvice !== "On") {
+				return yield* cliError(new AdvicePreloadMissing({ at: l.root, database }))
+			}
+			const stored = yield* slot.lo.answer
+			const objects = Arr.map(stored.rows, ([id = "", owner = ""]): StoredLargeObject => ({
+				id,
+				owner
+			}))
+			if (Arr.isReadonlyArrayNonEmpty(objects)) {
+				return yield* cliError(new LargeObjectsStored({ at: l.root, objects }))
+			}
+		}
+		const freshSlots: Array<(typeof flight.slots)[number]> = []
+		const freshRoots = new Set<string>()
+		for (const slot of flight.slots) {
+			const appliedOutcome = yield* slot.applied.outcome
+			if (appliedOutcome.tag === "Failed") {
+				const failure = appliedOutcome.failure
+				if (
+					failure.tag === "Server" &&
+					(failure.code.tag === SqlStateCode.InvalidSchemaName ||
+						failure.code.tag === SqlStateCode.UndefinedTable)
+				) {
+					freshSlots.push(slot)
+					freshRoots.add(slot.loaded.root)
+				} else {
+					return yield* faultOf(`${slot.loaded.root}: reading whether it is installed`, failure)
+				}
+			}
+		}
+		if (Arr.isReadonlyArrayNonEmpty(freshSlots)) {
+			const demand = Arr.reduce(
+				freshSlots,
+				0,
+				(sum, s) => sum + s.loaded.admin.history.migrationLocks
+			)
+			if (demand > 0) {
+				const cap = yield* flight.lockCap.answer
+				const capacity = Number(cap.rows[0]?.[0] ?? "0")
+				if (demand > capacity) {
+					return yield* cliError(new LockTableShort({ demand, capacity }))
+				}
+			}
+			const dropSteps: Array<PipelineStep> = []
+			for (const slot of freshSlots) {
+				const read = yield* slot.standing.answer
 				const held: ReadonlyArray<HeldRole> = Arr.filterMap(
 					Arr.dedupe(Arr.map(read.rows, (row) => row[0] ?? "")),
 					(role) => {
@@ -527,36 +776,42 @@ const orphansDropped = (
 					}
 				)
 				if (Arr.isReadonlyArrayNonEmpty(held)) {
-					return yield* cliError(new RolesHeld({ at: l.root, held }))
+					return yield* cliError(new RolesHeld({ at: slot.loaded.root, held }))
 				}
 				const orphans = Arr.dedupe(Arr.map(read.rows, (row) => row[1] ?? ""))
 				if (Arr.isReadonlyArrayNonEmpty(orphans)) {
-					yield* utility(
-						db,
-						`${l.root}: dropping its orphaned roles`,
-						`DROP ROLE ${Arr.join(orphans, ", ")}`
+					dropSteps.push(
+						utilityStep(
+							`${slot.loaded.root}: dropping its orphaned roles`,
+							`DROP ROLE ${Arr.join(orphans, ", ")}`
+						)
 					)
-					any = true
 				}
 			}
-			return any
-		}).pipe(
-			Effect.tapError(() =>
-				Effect.ignore(utility(db, "rolling back the orphaned roles' drop", "ROLLBACK"))
-			)
-		)
-		const ended = yield* utility(
-			db,
-			"ending the orphaned roles' drop",
-			dropped ? "COMMIT" : "ROLLBACK"
-		)
-		if (dropped && ended.command !== "COMMIT") {
-			return yield* cliError(
-				new DatabaseFault({
-					detail: `committing the orphaned roles' drop: COMMIT answered ${ended.command}`
-				})
-			)
+			if (Arr.isReadonlyArrayNonEmpty(dropSteps)) {
+				const dropFlight = yield* executeFlight(metered, (f) => ({
+					begin: f.utility(
+						"beginning the orphaned roles' drop",
+						"BEGIN ISOLATION LEVEL READ COMMITTED"
+					),
+					drops: Arr.map(dropSteps, (step) => f.add(step)),
+					commit: f.utility("ending the orphaned roles' drop", "COMMIT")
+				}))
+				yield* dropFlight.begin.answer
+				for (const drop of dropFlight.drops) {
+					yield* drop.answer
+				}
+				const ended = yield* dropFlight.commit.answer
+				if (ended.command !== "COMMIT") {
+					return yield* cliError(
+						new DatabaseFault({
+							detail: `committing the orphaned roles' drop: COMMIT answered ${ended.command}`
+						})
+					)
+				}
+			}
 		}
+		return freshRoots
 	})
 
 /** One contract the committed snapshot accepts: its id and each login's member, every digest in lower-case hex. */
@@ -709,13 +964,11 @@ export const hexOf = (cell: string): string =>
 	Str.startsWith("\\x")(cell) ? Str.slice(2)(cell) : cell
 
 /**
- * Under the history lock each accepted contract must hold exactly its snapshot's login-to-member map.
- * A contract may return after withdrawal. Its insert preserves existing rows, so the rows must agree
- * before committing as well as on a repeat. Withdrawn contracts otherwise remain history.
+ * Validates that every accepted contract's rows in `contract_member` agree exactly with the committed snapshot's
+ * login-to-member map. Withdrawn contracts otherwise remain history.
  */
-const holdsMembers = (
-	db: Connection,
-	h: AdminHistory,
+const verifyMembersRows = (
+	rows: ReadonlyArray<ReadonlyArray<string>>,
 	at: string,
 	stated: Stated
 ): Effect.Effect<void, CliError> =>
@@ -729,8 +982,7 @@ const holdsMembers = (
 			const members = new Map(Arr.map(c.members, (m) => [m.login, m.member] as const))
 			missing.set(c.id, members)
 		}
-		const held = yield* statement(db, `${at}: reading the contract members`, h.members.text, [])
-		for (const [contract, login, member] of held.rows) {
+		for (const [contract, login, member] of rows) {
 			if (contract === undefined || login === undefined || member === undefined) {
 				return yield* cliError(new Diverged({ at, detail: "incomplete contract member" }))
 			}
@@ -837,96 +1089,112 @@ const isLockNotAvailable = (failure: Failure): boolean =>
 	failure.tag === "Server" && failure.code.tag === SqlStateCode.LockNotAvailable
 
 /**
- * What a pending folder writes, in its transaction, beside its files: every contract the snapshot accepts and each of
- * its members, the folder's generation, one receipt per file of `f` (its ordinal the history's next, `first` the
- * first's), the SQL files `filesToRun` in name order, and, after `serve` (the installation's install or state move),
- * the accepted contracts withdrawn and the snapshot's accepted.
+ * Appends a pending folder's SQL files and history writes to `steps` as `JudgedStep`s for single-flight pipelined
+ * execution, ending with a `h.members` read whose `after` judgment verifies exact member agreement in flight order
+ * before any subsequent folder's steps are examined or `COMMIT` is sent. Shared by both single-transaction and online
+ * folder commits.
  */
-const writeFolder = (
-	db: Connection,
+const appendFolderWriteSteps = (
+	steps: Array<JudgedStep>,
 	root: string,
 	h: AdminHistory,
 	f: Folder,
 	filesToRun: ReadonlyArray<FolderFile>,
 	stated: Stated,
 	first: number,
-	serve: Effect.Effect<void, CliError>
-): Effect.Effect<void, CliError> =>
-	Effect.gen(function* () {
-		const at = `migrations/${root}/${f.folder}`
-		for (const x of filesToRun) {
-			yield* settled(() => db.utility(x.text)).pipe(
-				Effect.catch((failure) =>
+	serveSteps: ReadonlyArray<PipelineStep>
+): void => {
+	const at = `migrations/${root}/${f.folder}`
+	for (const x of filesToRun) {
+		steps.push(
+			uncheckedStep({
+				kind: "utility",
+				sql: x.text,
+				onFailure: (failure) =>
 					isLockNotAvailable(failure)
 						? cliError(new Busy({ root, refusals: 1 }))
-						: Effect.fail(faultOf(`${at}/${x.file}`, failure))
+						: faultOf(`${at}/${x.file}`, failure)
+			})
+		)
+	}
+	for (const c of stated.accepted) {
+		steps.push(
+			uncheckedStep(
+				statementStep(`${root}: holding the contract ${c.id}`, h.contract.text, [bytea(c.id)])
+			)
+		)
+		for (const m of c.members) {
+			steps.push(
+				uncheckedStep(
+					statementStep(`${root}: holding ${m.login}'s member of ${c.id}`, h.member.text, [
+						bytea(c.id),
+						m.login,
+						bytea(m.member)
+					])
 				)
 			)
 		}
-		for (const c of stated.accepted) {
-			yield* statement(db, `${root}: holding the contract ${c.id}`, h.contract.text, [bytea(c.id)])
-			for (const m of c.members) {
-				yield* statement(db, `${root}: holding ${m.login}'s member of ${c.id}`, h.member.text, [
-					bytea(c.id),
-					m.login,
-					bytea(m.member)
-				])
-			}
-		}
-		yield* statement(db, `${root}: recording ${f.folder}'s generation`, h.generation.text, [
-			String(stated.ordinal),
-			f.folder,
-			bytea(stated.contract)
-		])
-		for (const [n, r] of receiptsOf(f).entries()) {
-			yield* statement(db, `${root}: recording ${r.file}`, h.receipt.text, [
-				String(first + n),
-				r.folder,
-				r.file,
-				bytea(r.digest)
+	}
+	steps.push(
+		uncheckedStep(
+			statementStep(`${root}: recording ${f.folder}'s generation`, h.generation.text, [
+				String(stated.ordinal),
+				f.folder,
+				bytea(stated.contract)
 			])
-		}
-		yield* serve
-		yield* statement(db, `${root}: withdrawing the accepted contracts`, h.withdraw.text, [])
-		for (const c of stated.accepted) {
-			yield* statement(db, `${root}: accepting ${c.id}`, h.accept.text, [bytea(c.id)])
-		}
-		yield* holdsMembers(db, h, at, stated)
+		)
+	)
+	for (const [n, r] of receiptsOf(f).entries()) {
+		steps.push(
+			uncheckedStep(
+				statementStep(`${root}: recording ${r.file}`, h.receipt.text, [
+					String(first + n),
+					r.folder,
+					r.file,
+					bytea(r.digest)
+				])
+			)
+		)
+	}
+	for (const s of serveSteps) {
+		steps.push(uncheckedStep(s))
+	}
+	steps.push(
+		uncheckedStep(statementStep(`${root}: withdrawing the accepted contracts`, h.withdraw.text, []))
+	)
+	for (const c of stated.accepted) {
+		steps.push(
+			uncheckedStep(statementStep(`${root}: accepting ${c.id}`, h.accept.text, [bytea(c.id)]))
+		)
+	}
+	steps.push({
+		step: statementStep(`${at}: reading the contract members`, h.members.text, []),
+		after: (ans) => verifyMembersRows(ans.rows, at, stated)
 	})
+}
 
 /**
  * The last folder applied to the database must still hold under this lock, including its contracts, members and
  * advice mode. Only a pending successor may resume from Migrating. The checked state selects its transition.
  */
-const holdsStated = (
-	db: Connection,
-	root: string,
+const verifyStatedFrom = (
 	h: AdminHistory,
 	at: string,
 	stated: Stated,
 	generations: ReadonlyArray<ReadonlyArray<string>>,
+	acceptedRows: ReadonlyArray<ReadonlyArray<string>>,
+	installationRows: ReadonlyArray<ReadonlyArray<string>>,
+	membersRows: ReadonlyArray<ReadonlyArray<string>>,
 	action: "repeat" | "advance"
 ): Effect.Effect<AdminHistory["serveFromReady"], CliError> =>
 	Effect.gen(function* () {
-		const accepted = yield* statement(
-			db,
-			`${root}: reading the accepted contracts`,
-			h.accepted.text,
-			[]
-		)
-		const installation = yield* statement(
-			db,
-			`${root}: reading the installation`,
-			h.installation.text,
-			[]
-		)
 		const [contract = ""] = Arr.lastNonEmpty([[], ...generations])
-		const ids = Arr.map(accepted.rows, ([id = ""]) => hexOf(id))
+		const ids = Arr.map(acceptedRows, ([id = ""]) => hexOf(id))
 		const wanted = Arr.sort(
 			Arr.map(stated.accepted, (c) => c.id),
 			Order.String
 		)
-		const [state = "", mode = ""] = installation.rows[0] ?? []
+		const [state = "", mode = ""] = installationRows[0] ?? []
 		const validState = state === "ready" || (action === "advance" && state === "migrating")
 		const expected = action === "repeat" ? "ready" : "ready or migrating"
 		const differs = [
@@ -949,211 +1217,57 @@ const holdsStated = (
 				})
 			)
 		}
-		yield* holdsMembers(db, h, at, stated)
+		yield* verifyMembersRows(membersRows, at, stated)
 		return state === "migrating" ? h.serveRetry : h.serveFromReady
 	})
 
+/** Refuses `Leased` if any live binding lease is not admitted by `stated.accepted`. */
+const verifyLeasesFrom = (
+	at: string,
+	stated: Stated,
+	liveRows: ReadonlyArray<ReadonlyArray<string>>
+): Effect.Effect<void, CliError> => {
+	const admitted = (login: string, member: string) =>
+		Arr.some(stated.accepted, (c) =>
+			Arr.some(c.members, (m) => m.login === login && m.member === member)
+		)
+	const deployments = Arr.dedupe(
+		Arr.filterMap(liveRows, ([deployment = "", login = "", member = ""]) =>
+			admitted(login, hexOf(member)) ? Result.failVoid : Result.succeed(deployment)
+		)
+	)
+	return Arr.isReadonlyArrayNonEmpty(deployments)
+		? new Leased({ at, deployments }).pipe(cliError, Effect.fail)
+		: Effect.void
+}
+
+/** Whether the migrating role holds GRANT OPTION on CONNECT for the current database. */
+type ConnectGrantability = "Grantable" | "NotGrantable"
+
+const connectGrantabilityOf = (rows: ReadonlyArray<ReadonlyArray<string>>): ConnectGrantability =>
+	rows[0]?.[0] === "t" ? "Grantable" : "NotGrantable"
+
 /**
- * Decides one folder inside the migration's one transaction. For an installation whose internals are not there yet
- * (lockOf's fresh), its first folder installs it: the installer must be able to grant CONNECT (connectGrantable),
- * then writeFolder and install under the snapshot's advice mode. Otherwise, under the history lock, the recorded
- * generations decide: already applied (they begin with every earlier folder's and this one's, and for the `last`
- * folder are exactly those, so a generation of no committed folder is never passed over; this folder's receipts must
- * be its files', or it is Diverged: a no-op), or pending (they are every earlier folder's): the folder the snapshot
- * names, applies once every leased binding is one a contract it accepts admits (its login's member there,
- * as the fence admits a session; Leased otherwise: a deployment the new contracts would refuse drains first), by
- * writeFolder and a state move with the snapshot's advice mode; anything else is
- * Diverged. The caller rolls the transaction back on any refusal or error, and commits it once every folder is decided.
+ * Whether an earlier refused `LOCK TABLE ... NOWAIT` left `SAVEPOINT grizzle__lock` aborted and standing
+ * (`Standing`) or no lock savepoint awaits rollback and release (`Clear`).
  */
-const applyFolder = (
-	db: Connection,
-	root: string,
-	h: AdminHistory,
-	earlier: ReadonlyArray<Folder>,
-	f: Folder,
-	last: boolean,
-	held: "locked" | "fresh"
-): Effect.Effect<Decision, CliError> =>
-	Effect.gen(function* () {
-		const { stated } = f
-		const at = `migrations/${root}/${f.folder}`
-		const fresh = Effect.gen(function* () {
-			if (stated.ordinal !== 0n) {
-				return yield* cliError(
-					new Diverged({
-						at,
-						detail:
-							"the database holds no installation, though the folders before this one are applied"
-					})
-				)
-			}
-			const grantable = yield* statement(
-				db,
-				`${root}: reading whether CONNECT is grantable`,
-				h.connectGrantable.text,
-				[]
-			)
-			if (grantable.rows[0]?.[0] !== "t") {
-				return yield* cliError(new ConnectNotGrantable({ at }))
-			}
-			yield* writeFolder(
-				db,
-				root,
-				h,
-				f,
-				f.files,
-				stated,
-				0,
-				Effect.asVoid(statement(db, `${root}: installing`, h.install.text, [stated.advice]))
-			)
-			return "pending" as const
-		})
-		const locked = Effect.gen(function* () {
-			const recorded = yield* statement(
-				db,
-				`${root}: reading the generations`,
-				h.generations.text,
-				[]
-			)
-			const folders = Arr.map(recorded.rows, ([, folder = ""]) => folder)
-			const gap = Arr.findFirstIndex(
-				recorded.rows,
-				([, , ordinal = ""], n) => ordinal !== String(n)
-			)
-			if (Option.isSome(gap)) {
-				return yield* cliError(
-					new Diverged({
-						at,
-						detail: `the history's generations are not numbered 0 to ${recorded.rows.length - 1} in order: the one in position ${gap.value} is numbered ${recorded.rows[gap.value]?.[2] ?? ""}`
-					})
-				)
-			}
-			const applied = yield* statement(
-				db,
-				`${root}: reading the applied receipts`,
-				h.applied.text,
-				[]
-			)
-			const names = Arr.map(earlier, (folder) => folder.folder)
-			const through = [...names, f.folder]
-			const same = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
-				a.length === b.length && Arr.every(Arr.zip(a, b), ([x, y]) => x === y)
-			if (last ? same(folders, through) : same(Arr.take(folders, through.length), through)) {
-				const [contract = ""] = recorded.rows[earlier.length] ?? []
-				if (hexOf(contract) !== stated.contract) {
-					return yield* cliError(
-						new Diverged({
-							at,
-							detail:
-								"the recorded generation serves a different contract from its committed snapshot"
-						})
-					)
-				}
-				const mine = Arr.filter(
-					Arr.map(applied.rows, ([folder = "", file = "", digest = ""]) => ({
-						folder,
-						file,
-						digest: hexOf(digest)
-					})),
-					(r) => r.folder === f.folder
-				)
-				if (!sameReceipts(mine, receiptsOf(f))) {
-					return yield* cliError(
-						new Diverged({
-							at,
-							detail: `applied with other files than it holds now: its ${mine.length} receipts are not its ${f.files.length} files'`
-						})
-					)
-				}
-				if (last) {
-					yield* holdsStated(db, root, h, at, stated, recorded.rows, "repeat")
-				}
-				return "applied" as const
-			}
-			if (!same(folders, names)) {
-				return yield* cliError(
-					new Diverged({
-						at,
-						detail: `the history holds ${folders.length} generations that are neither every earlier folder's nor those and this folder's`
-					})
-				)
-			}
-			const previous = Arr.last(earlier)
-			if (Option.isNone(previous)) {
-				return yield* cliError(
-					new Diverged({ at, detail: "the installation exists without an applied generation" })
-				)
-			}
-			const serve = yield* holdsStated(
-				db,
-				root,
-				h,
-				at,
-				previous.value.stated,
-				recorded.rows,
-				"advance"
-			)
-			/**
-			 * A folder retiring a contract the previous generation accepts first takes the retirement barrier: the accepted
-			 * contracts and the leases ACCESS EXCLUSIVE NOWAIT, so no call is past its call gate while it retires (a 55P03
-			 * rolls the attempt back and retries cleanly within `--lock-wait`, refusing GZ0931 once the budget runs out so
-			 * the history stays as it was), and every call gated after it commits reads the retirement. The leases are read
-			 * under the barrier.
-			 */
-			const retired = Arr.filter(
-				previous.value.stated.accepted,
-				(c) => !Arr.some(stated.accepted, (n) => n.id === c.id)
-			)
-			if (Arr.isReadonlyArrayNonEmpty(retired)) {
-				yield* settled(() => db.utility(h.retirement.lock.utility)).pipe(
-					Effect.catch((failure) =>
-						isLockNotAvailable(failure)
-							? cliError(new RetirementBusy({ at, contracts: Arr.map(retired, (c) => c.id) }))
-							: Effect.fail(faultOf(`${root}: taking the retirement barrier`, failure))
-					)
-				)
-			}
-			const grantable = yield* statement(
-				db,
-				`${root}: reading whether CONNECT is grantable`,
-				h.connectGrantable.text,
-				[]
-			)
-			if (grantable.rows[0]?.[0] !== "t") {
-				return yield* cliError(new ConnectNotGrantable({ at }))
-			}
-			const live = yield* statement(db, `${root}: reading the leases`, h.live.text, [])
-			const admitted = (login: string, member: string) =>
-				Arr.some(stated.accepted, (c) =>
-					Arr.some(c.members, (m) => m.login === login && m.member === member)
-				)
-			const deployments = Arr.dedupe(
-				Arr.filterMap(live.rows, ([deployment = "", login = "", member = ""]) =>
-					admitted(login, hexOf(member)) ? Result.failVoid : Result.succeed(deployment)
-				)
-			)
-			if (Arr.isReadonlyArrayNonEmpty(deployments)) {
-				return yield* cliError(new Leased({ at, deployments }))
-			}
-			yield* writeFolder(
-				db,
-				root,
-				h,
-				f,
-				f.files,
-				stated,
-				applied.rows.length,
-				Effect.gen(function* () {
-					yield* statement(db, `${root}: serving ${f.folder}`, serve.text, [])
-					yield* statement(db, `${root}: setting the advice mode`, h.adviceMode.text, [
-						stated.advice
-					])
-				})
-			)
-			return "pending" as const
-		})
-		return yield* held === "fresh" ? fresh : locked
-	})
+type LockSavepointState = "Clear" | "Standing"
+
+/** History tables read once under the installation's history lock at transaction entry. */
+interface LockedSnapshot {
+	readonly generations: ReadonlyArray<ReadonlyArray<string>>
+	readonly applied: ReadonlyArray<ReadonlyArray<string>>
+	readonly accepted: ReadonlyArray<ReadonlyArray<string>>
+	readonly installation: ReadonlyArray<ReadonlyArray<string>>
+	readonly members: ReadonlyArray<ReadonlyArray<string>>
+	readonly connectGrantability: ConnectGrantability
+	readonly live: ReadonlyArray<ReadonlyArray<string>>
+}
+
+/** An installation's state inside the migration transaction: fresh (no internals yet) or locked with history read. */
+type LockedState =
+	| { readonly kind: "fresh"; readonly connectGrantability: ConnectGrantability }
+	| { readonly kind: "locked"; readonly snapshot: LockedSnapshot }
 
 /** One installation as `grizzle migrate` reads it: its root, admin module and committed folders. */
 interface Loaded {
@@ -1166,9 +1280,9 @@ interface Loaded {
 const rolesOf = (l: Loaded): ReadonlyArray<string> =>
 	Arr.dedupe(Arr.flatMap(l.folders, (f) => f.stated.roles))
 
-/** An installation inside the migration's transaction: its history locked, or its internals not there yet. */
+/** An installation inside the migration's transaction: its history locked with its snapshot, or fresh. */
 interface Locked extends Loaded {
-	readonly state: "locked" | "fresh"
+	readonly state: LockedState
 }
 
 /**
@@ -1195,88 +1309,6 @@ const inApplyOrder = <L extends Loaded>(
 			}
 		}
 		return placed
-	})
-
-/**
- * The installer the configuration states, held against the role running the migration before any folder: the bootstrap
- * superuser must be a superuser (its large-object revoke takes effect only then); a managed administrator must create
- * roles, create in the database, and hold ADMIN OPTION on every standing role of the installation, which it acts for
- * (each definer function is created, replaced and dropped acting for its owner). Every lack is named (GZ0927).
- */
-const installerHolds = (
-	db: Connection,
-	root: string,
-	h: AdminHistory,
-	installer: Installer,
-	advice: "Off" | "On",
-	roles: ReadonlyArray<string>
-): Effect.Effect<void, CliError> =>
-	Effect.gen(function* () {
-		const read = yield* statement(
-			db,
-			`${root}: reading the installer's standing`,
-			h.installer.text,
-			[]
-		)
-		const [superuser, createRole, createOnDatabase, serverAdvice, database = ""] =
-			read.rows[0] ?? []
-		const unadministered =
-			installer === "managedAdministrator"
-				? yield* Effect.forEach(roles, (role) =>
-						Effect.map(
-							statement(
-								db,
-								`${root}: reading whether the installer administers ${role}`,
-								h.unadministered.text,
-								[role]
-							),
-							(r): ReadonlyArray<InstallerShortfall> =>
-								Arr.map(r.rows, (row) => ({ tag: "NoAdminOption", role: row[0] ?? role }))
-						)
-					)
-				: []
-		const lacks: ReadonlyArray<InstallerShortfall> =
-			installer === "bootstrapSuperuser"
-				? superuser === "t"
-					? []
-					: [{ tag: "NotSuperuser" }]
-				: [
-						...(createRole === "t" ? [] : [{ tag: "NoCreateRole" } as const]),
-						...(createOnDatabase === "t" ? [] : [{ tag: "NoCreateOnDatabase" } as const]),
-						...Arr.flatten(unadministered)
-					]
-		if (Arr.isReadonlyArrayNonEmpty(lacks)) {
-			return yield* cliError(new InstallerLacks({ at: root, installer, lacks }))
-		}
-		if (advice === "On" && serverAdvice !== "On") {
-			return yield* cliError(new AdvicePreloadMissing({ at: root, database }))
-		}
-	})
-
-/**
- * Every stored large object refused before any folder, each named with its owner and the statement that removes it
- * (GZ0928): grizzle writes none, so one is a breach of the read-only surface or of "only grizzle writes". grizzle never
- * removes one: deleting data is the operator's, who runs the named statements and migrates again.
- */
-const largeObjectsRefused = (
-	db: Connection,
-	root: string,
-	h: AdminHistory
-): Effect.Effect<void, CliError> =>
-	Effect.gen(function* () {
-		const stored = yield* statement(
-			db,
-			`${root}: reading the stored large objects`,
-			h.largeObjects.text,
-			[]
-		)
-		const objects = Arr.map(stored.rows, ([id = "", owner = ""]): StoredLargeObject => ({
-			id,
-			owner
-		}))
-		if (Arr.isReadonlyArrayNonEmpty(objects)) {
-			return yield* cliError(new LargeObjectsStored({ at: root, objects }))
-		}
 	})
 
 /** Exact first line marking a migration SQL file that PostgreSQL must execute outside any transaction block. */
@@ -3351,181 +3383,60 @@ type DecidePass =
 const isRetryableLock = (err: CliError): boolean =>
 	err.reason._tag === "Busy" || err.reason._tag === "RetirementBusy"
 
-const checkOnlineLeases = (
-	db: Connection,
-	root: string,
-	h: AdminHistory,
-	at: string,
-	stated: Stated
-): Effect.Effect<void, CliError> =>
-	Effect.gen(function* () {
-		const live = yield* statement(db, `${root}: reading the leases`, h.live.text, [])
-		const isAdmitted = (login: string, member: string) =>
-			Arr.some(stated.accepted, (c) =>
-				Arr.some(c.members, (m) => m.login === login && m.member === member)
-			)
-		const deployments = Arr.dedupe(
-			Arr.filterMap(live.rows, ([deployment = "", login = "", member = ""]) =>
-				isAdmitted(login, hexOf(member)) ? Result.failVoid : Result.succeed(deployment)
-			)
-		)
-		if (Arr.isReadonlyArrayNonEmpty(deployments)) {
-			return yield* cliError(new Leased({ at, deployments }))
-		}
-	})
-
 const indexStateQuery =
 	"SELECT ix.indisvalid, tn.nspname, tc.relname FROM pg_catalog.pg_class ic JOIN pg_catalog.pg_namespace in_ns ON in_ns.oid = ic.relnamespace JOIN pg_catalog.pg_index ix ON ix.indexrelid = ic.oid JOIN pg_catalog.pg_class tc ON tc.oid = ix.indrelid JOIN pg_catalog.pg_namespace tn ON tn.oid = tc.relnamespace WHERE ic.relkind IN ('i', 'I') AND in_ns.nspname = $1 AND ic.relname = $2"
 
+const sameStringList = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
+	a.length === b.length && Arr.every(Arr.zip(a, b), ([x, y]) => x === y)
+
 /**
- * Inspects a folder containing `-- grizzle: no-transaction` files inside a normal migration pass: validates it as
- * already applied (contract, all receipts, and final snapshot state), validates all preconditions (predecessor
- * snapshot, CONNECT WITH GRANT OPTION, and active deployment leases) before yielding `"online"`, or refuses
- * `Diverged` / `ConnectNotGrantable` / `Leased` otherwise.
+ * Acquires the online migration session advisory lock and reads recorded generations in one 1-RTT pipeline on each
+ * attempt, releasing the advisory lock when the scope closes.
  */
-const inspectNoTxFolder = (
-	db: Connection,
+const acquireOnlineAdvisoryLock = (
+	metered: MeteredConnection,
 	root: string,
 	h: AdminHistory,
-	earlier: ReadonlyArray<Folder>,
-	f: Folder,
-	last: boolean,
-	held: "locked" | "fresh"
-): Effect.Effect<"applied" | "online", CliError> =>
-	Effect.gen(function* () {
-		const { stated } = f
-		const at = `migrations/${root}/${f.folder}`
-		if (held === "fresh") {
-			return yield* cliError(
-				new Diverged({
-					at,
-					detail:
-						"the database holds no installation, though the folders before this one are applied"
-				})
-			)
-		}
-		const recorded = yield* statement(
-			db,
-			`${root}: reading the generations`,
-			h.generations.text,
-			[]
-		)
-		const folders = Arr.map(recorded.rows, ([, folder = ""]) => folder)
-		const gap = Arr.findFirstIndex(recorded.rows, ([, , ordinal = ""], n) => ordinal !== String(n))
-		if (Option.isSome(gap)) {
-			return yield* cliError(
-				new Diverged({
-					at,
-					detail: `the history's generations are not numbered 0 to ${recorded.rows.length - 1} in order: the one in position ${gap.value} is numbered ${recorded.rows[gap.value]?.[2] ?? ""}`
-				})
-			)
-		}
-		const applied = yield* statement(
-			db,
-			`${root}: reading the applied receipts`,
-			h.applied.text,
-			[]
-		)
-		const names = Arr.map(earlier, (folder) => folder.folder)
-		const through = [...names, f.folder]
-		const same = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
-			a.length === b.length && Arr.every(Arr.zip(a, b), ([x, y]) => x === y)
-		if (last ? same(folders, through) : same(Arr.take(folders, through.length), through)) {
-			const [contract = ""] = recorded.rows[earlier.length] ?? []
-			if (hexOf(contract) !== stated.contract) {
-				return yield* cliError(
-					new Diverged({
-						at,
-						detail:
-							"the recorded generation serves a different contract from its committed snapshot"
-					})
-				)
-			}
-			const mine = Arr.filter(
-				Arr.map(applied.rows, ([folder = "", file = "", digest = ""]) => ({
-					folder,
-					file,
-					digest: hexOf(digest)
-				})),
-				(r) => r.folder === f.folder
-			)
-			if (!sameReceipts(mine, receiptsOf(f))) {
-				return yield* cliError(
-					new Diverged({
-						at,
-						detail: `applied with other files than it holds now: its ${mine.length} receipts are not its ${f.files.length} files'`
-					})
-				)
-			}
-			if (last) {
-				yield* holdsStated(db, root, h, at, stated, recorded.rows, "repeat")
-			}
-			return "applied" as const
-		}
-		if (!same(folders, names)) {
-			return yield* cliError(
-				new Diverged({
-					at,
-					detail: `the history holds ${folders.length} generations that are neither every earlier folder's nor those and this folder's`
-				})
-			)
-		}
-		const previous = Arr.last(earlier)
-		if (Option.isNone(previous)) {
-			return yield* cliError(
-				new Diverged({ at, detail: "the installation exists without an applied generation" })
-			)
-		}
-		yield* holdsStated(db, root, h, at, previous.value.stated, recorded.rows, "advance")
-		const grantable = yield* statement(
-			db,
-			`${root}: reading whether CONNECT is grantable`,
-			h.connectGrantable.text,
-			[]
-		)
-		if (grantable.rows[0]?.[0] !== "t") {
-			return yield* cliError(new ConnectNotGrantable({ at }))
-		}
-		yield* checkOnlineLeases(db, root, h, at, stated)
-		return "online" as const
-	})
-
-const acquireOnlineAdvisoryLock = (
-	db: Connection,
-	root: string,
 	until: bigint
-): Effect.Effect<void, CliError, Scope.Scope> =>
-	Effect.acquireRelease(
-		Effect.gen(function* () {
-			const lockKey = `grizzle:online:${root}`
-			let refusals = 0
-			for (;;) {
-				const res = yield* statement(
-					db,
-					`${root}: acquiring the online migration advisory lock`,
-					"SELECT pg_catalog.pg_try_advisory_lock(pg_catalog.hashtextextended($1, 0))",
-					[lockKey]
-				)
-				if (res.rows[0]?.[0] === "t") {
-					return lockKey
+): Effect.Effect<ReadonlyArray<ReadonlyArray<string>>, CliError, Scope.Scope> =>
+	Effect.map(
+		Effect.acquireRelease(
+			Effect.gen(function* () {
+				const lockKey = `grizzle:online:${root}`
+				let refusals = 0
+				for (;;) {
+					const flight = yield* executeFlight(metered, (f) => ({
+						lock: f.statement(
+							`${root}: acquiring the online migration advisory lock`,
+							"SELECT pg_catalog.pg_try_advisory_lock(pg_catalog.hashtextextended($1, 0))",
+							[lockKey]
+						),
+						generations: f.statement(`${root}: reading the generations`, h.generations.text, [])
+					}))
+					const lockAns = yield* flight.lock.answer
+					if (lockAns.rows[0]?.[0] === "t") {
+						const genAns = yield* flight.generations.answer
+						return { lockKey, generations: genAns.rows }
+					}
+					const now = yield* Clock.monotonicTimeNanos
+					if (now >= until) {
+						return yield* cliError(new Busy({ root, refusals: refusals + 1 }))
+					}
+					yield* Effect.sleep(Duration.nanos(retryPauseNanos(refusals, until - now)))
+					refusals += 1
 				}
-				const now = yield* Clock.monotonicTimeNanos
-				if (now >= until) {
-					return yield* cliError(new Busy({ root, refusals: refusals + 1 }))
-				}
-				yield* Effect.sleep(Duration.nanos(retryPauseNanos(refusals, until - now)))
-				refusals += 1
-			}
-		}),
-		(lockKey) =>
-			Effect.ignore(
-				statement(
-					db,
-					`${root}: releasing the online migration advisory lock`,
-					"SELECT pg_catalog.pg_advisory_unlock(pg_catalog.hashtextextended($1, 0))",
-					[lockKey]
+			}),
+			({ lockKey }) =>
+				Effect.ignore(
+					statement(
+						metered.connection,
+						`${root}: releasing the online migration advisory lock`,
+						"SELECT pg_catalog.pg_advisory_unlock(pg_catalog.hashtextextended($1, 0))",
+						[lockKey]
+					)
 				)
-			)
+		),
+		({ generations }) => generations
 	)
 
 const pgArrayLiteral = (items: ReadonlyArray<string>): string =>
@@ -3538,7 +3449,7 @@ const foreignKeyStateQuery =
 	"SELECT c.contype::text, COALESCE(fn.nspname, ''), COALESCE(fr.relname, ''), COALESCE((SELECT pg_catalog.array_agg(a.attname::text ORDER BY u.ord) FROM pg_catalog.unnest(c.conkey) WITH ORDINALITY AS u(attnum, ord) JOIN pg_catalog.pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = u.attnum AND NOT a.attisdropped) = $4::text[], false), COALESCE((SELECT pg_catalog.array_agg(fa.attname::text ORDER BY u.ord) FROM pg_catalog.unnest(c.confkey) WITH ORDINALITY AS u(attnum, ord) JOIN pg_catalog.pg_attribute fa ON fa.attrelid = c.confrelid AND fa.attnum = u.attnum AND NOT fa.attisdropped) = $5::text[], false), c.confdeltype::text, c.condeferrable, c.condeferred, c.conperiod, c.conenforced FROM pg_catalog.pg_constraint c JOIN pg_catalog.pg_class r ON r.oid = c.conrelid JOIN pg_catalog.pg_namespace n ON n.oid = r.relnamespace LEFT JOIN pg_catalog.pg_class fr ON fr.oid = c.confrelid LEFT JOIN pg_catalog.pg_namespace fn ON fn.oid = fr.relnamespace WHERE n.nspname = $1 AND r.relname = $2 AND c.conname = $3"
 
 const checkExistingForeignKey = (
-	db: Connection,
+	db: PipelinedConnection,
 	fileAt: string,
 	parsed: Extract<ParsedAddFkNotValid, { readonly kind: "addForeignKeyNotValid" }>
 ): Effect.Effect<"absent" | "matches", CliError> =>
@@ -3638,7 +3549,7 @@ const functionExistsQuery =
 const regprocedureExistsQuery = "SELECT (pg_catalog.to_regprocedure($1) IS NOT NULL)"
 
 const verifyTypeWithTempCandidate = (
-	db: Connection,
+	db: PipelinedConnection,
 	fileAt: string,
 	schema: string,
 	name: string,
@@ -3707,7 +3618,7 @@ const verifyTypeWithTempCandidate = (
 	})
 
 const shouldSkipCreateView = (
-	db: Connection,
+	db: PipelinedConnection,
 	fileAt: string,
 	viewSchema: string,
 	viewName: string
@@ -3735,7 +3646,7 @@ const shouldSkipCreateView = (
 	})
 
 const shouldSkipPreFinalDdl = (
-	db: Connection,
+	db: PipelinedConnection,
 	fileAt: string,
 	parsed: ParsedPreFinalDdl
 ): Effect.Effect<boolean, CliError> => {
@@ -4076,8 +3987,1021 @@ const shouldSkipPreFinalDdl = (
 	}
 }
 
-const runPreFinalTxSegment = (
-	db: Connection,
+/** Whether a pre-final catalog probe proves the file is definitely absent/unapplied (`MustRun`) or defers to per-file replay (`DeferPerFile`). */
+type PreFinalProbeVerdict = "MustRun" | "DeferPerFile"
+
+/** One read-only catalog probe step for a pre-final transactional DDL file. */
+interface PreFinalCatalogProbeCheck {
+	readonly kind: "check"
+	readonly what: string
+	readonly text: string
+	readonly values: ReadonlyArray<string>
+	readonly verdict: (rows: ReadonlyArray<ReadonlyArray<string>>) => PreFinalProbeVerdict
+}
+
+/**
+ * Read-only catalog probe for one pre-final transactional DDL file: taking zero user-table locks, determines whether
+ * the file is definitely not yet applied and not diverged (`MustRun`). Any `DeferPerFile` answer routes the segment
+ * straight to `runPreFinalTxSegmentPerFile` without sending any DDL lock request.
+ */
+type PreFinalCatalogProbe = { readonly kind: "alwaysRun" } | PreFinalCatalogProbeCheck
+
+const mustRunWhen =
+	(predicate: (rows: ReadonlyArray<ReadonlyArray<string>>) => boolean) =>
+	(rows: ReadonlyArray<ReadonlyArray<string>>): PreFinalProbeVerdict =>
+		predicate(rows) ? "MustRun" : "DeferPerFile"
+
+const preFinalCatalogProbeOf = (
+	fileAt: string,
+	parsedFk: ParsedAddFkNotValid,
+	parsed: ParsedPreFinalDdl
+): PreFinalCatalogProbe => {
+	if (parsedFk.kind === "addForeignKeyNotValid") {
+		return {
+			kind: "check",
+			what: `${fileAt}: inspecting constraint ${parsedFk.tableSchema}.${parsedFk.tableName}.${parsedFk.constraintName}`,
+			text: foreignKeyStateQuery,
+			values: [
+				parsedFk.tableSchema,
+				parsedFk.tableName,
+				parsedFk.constraintName,
+				pgArrayLiteral(parsedFk.columns),
+				pgArrayLiteral(parsedFk.refColumns)
+			],
+			verdict: mustRunWhen((rows) => rows.length === 0)
+		}
+	}
+	switch (parsed.kind) {
+		case "other":
+		case "installExtensions":
+		case "validateDomainConstraint":
+		case "addDomainCheckValidated":
+		case "validateTableConstraint":
+		case "alterColumnDropDefault":
+		case "createOrReplace":
+		case "grantOrRevoke":
+		case "idempotentLawCheck":
+		case "clearStoredTable":
+		case "guardedFirstTxBlock":
+			return { kind: "alwaysRun" }
+		case "alterTableRls":
+			return parsed.enabled
+				? { kind: "alwaysRun" }
+				: {
+						kind: "check",
+						what: `${fileAt}: inspecting relation ${parsed.tableSchema}.${parsed.tableName}`,
+						text: relationKindQuery,
+						values: [parsed.tableSchema, parsed.tableName],
+						verdict: mustRunWhen((rows) => rows.length > 0)
+					}
+		case "revokeOnTable":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting relation ${parsed.tableSchema}.${parsed.tableName}`,
+				text: relationKindQuery,
+				values: [parsed.tableSchema, parsed.tableName],
+				verdict: mustRunWhen((rows) => rows.length > 0)
+			}
+		case "createFunction":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting function ${parsed.fnSchema}.${parsed.fnName}`,
+				text: functionExistsQuery,
+				values: [parsed.fnSchema, parsed.fnName],
+				verdict: mustRunWhen((rows) => rows.length === 0)
+			}
+		case "createView":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting view ${parsed.viewSchema}.${parsed.viewName}`,
+				text: relationKindQuery,
+				values: [parsed.viewSchema, parsed.viewName],
+				verdict: mustRunWhen((rows) => rows.length === 0)
+			}
+		case "createDomain":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting domain ${parsed.domainSchema}.${parsed.domainName}`,
+				text: pgTypeKindQuery,
+				values: [parsed.domainSchema, parsed.domainName],
+				verdict: mustRunWhen((rows) => rows.length === 0)
+			}
+		case "createCompositeType":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting composite type ${parsed.typeSchema}.${parsed.typeName}`,
+				text: pgTypeKindQuery,
+				values: [parsed.typeSchema, parsed.typeName],
+				verdict: mustRunWhen((rows) => rows.length === 0)
+			}
+		case "createSchema":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting schema ${parsed.schemaName}`,
+				text: schemaExistsQuery,
+				values: [parsed.schemaName],
+				verdict: mustRunWhen((rows) => rows.length === 0)
+			}
+		case "createRole":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting role ${parsed.roleName}`,
+				text: roleExistsQuery,
+				values: [parsed.roleName],
+				verdict: mustRunWhen((rows) => rows.length === 0)
+			}
+		case "createTable":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting table ${parsed.tableSchema}.${parsed.tableName}`,
+				text: relationKindQuery,
+				values: [parsed.tableSchema, parsed.tableName],
+				verdict: mustRunWhen((rows) => rows.length === 0)
+			}
+		case "createIndex":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting index ${parsed.tableSchema}.${parsed.indexName}`,
+				text: indexStateQuery,
+				values: [parsed.tableSchema, parsed.indexName],
+				verdict: mustRunWhen((rows) => rows.length === 0)
+			}
+		case "createPolicy":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting policy ${parsed.policyName} on ${parsed.tableSchema}.${parsed.tableName}`,
+				text: policyExistsQuery,
+				values: [parsed.tableSchema, parsed.tableName, parsed.policyName],
+				verdict: mustRunWhen((rows) => rows.length === 0)
+			}
+		case "dropPolicy":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting policy ${parsed.policyName} on ${parsed.tableSchema}.${parsed.tableName}`,
+				text: policyExistsQuery,
+				values: [parsed.tableSchema, parsed.tableName, parsed.policyName],
+				verdict: mustRunWhen((rows) => rows.length > 0)
+			}
+		case "dropTable":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting table ${parsed.tableSchema}.${parsed.tableName}`,
+				text: relationKindQuery,
+				values: [parsed.tableSchema, parsed.tableName],
+				verdict: mustRunWhen((rows) => rows.length > 0)
+			}
+		case "dropDomain":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting domain ${parsed.domainSchema}.${parsed.domainName}`,
+				text: pgTypeKindQuery,
+				values: [parsed.domainSchema, parsed.domainName],
+				verdict: mustRunWhen((rows) => rows.length > 0)
+			}
+		case "dropType":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting type ${parsed.typeSchema}.${parsed.typeName}`,
+				text: pgTypeKindQuery,
+				values: [parsed.typeSchema, parsed.typeName],
+				verdict: mustRunWhen((rows) => rows.length > 0)
+			}
+		case "dropView":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting view ${parsed.viewSchema}.${parsed.viewName}`,
+				text: relationKindQuery,
+				values: [parsed.viewSchema, parsed.viewName],
+				verdict: mustRunWhen((rows) => rows.length > 0)
+			}
+		case "dropFunction":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting function ${parsed.signature}`,
+				text: regprocedureExistsQuery,
+				values: [parsed.signature],
+				verdict: mustRunWhen((rows) => rows[0]?.[0] === "t")
+			}
+		case "actingForBlock":
+			switch (parsed.check.kind) {
+				case "alwaysRun":
+					return { kind: "alwaysRun" }
+				case "createFunction":
+					return {
+						kind: "check",
+						what: `${fileAt}: inspecting function ${parsed.check.fnSchema}.${parsed.check.fnName}`,
+						text: functionExistsQuery,
+						values: [parsed.check.fnSchema, parsed.check.fnName],
+						verdict: mustRunWhen((rows) => rows.length === 0)
+					}
+				case "createView":
+					return {
+						kind: "check",
+						what: `${fileAt}: inspecting view ${parsed.check.viewSchema}.${parsed.check.viewName}`,
+						text: relationKindQuery,
+						values: [parsed.check.viewSchema, parsed.check.viewName],
+						verdict: mustRunWhen((rows) => rows.length === 0)
+					}
+				case "dropFunction":
+					return {
+						kind: "check",
+						what: `${fileAt}: inspecting function ${parsed.check.signature}`,
+						text: regprocedureExistsQuery,
+						values: [parsed.check.signature],
+						verdict: mustRunWhen((rows) => rows[0]?.[0] === "t")
+					}
+				case "dropView":
+					return {
+						kind: "check",
+						what: `${fileAt}: inspecting view ${parsed.check.viewSchema}.${parsed.check.viewName}`,
+						text: relationKindQuery,
+						values: [parsed.check.viewSchema, parsed.check.viewName],
+						verdict: mustRunWhen((rows) => rows.length > 0)
+					}
+				case "revokeOnTable":
+					return {
+						kind: "check",
+						what: `${fileAt}: inspecting relation ${parsed.check.tableSchema}.${parsed.check.tableName}`,
+						text: relationKindQuery,
+						values: [parsed.check.tableSchema, parsed.check.tableName],
+						verdict: mustRunWhen((rows) => rows.length > 0)
+					}
+			}
+		case "addForeignKeyValid":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting constraint ${parsed.fk.tableSchema}.${parsed.fk.tableName}.${parsed.fk.constraintName}`,
+				text: foreignKeyStateQuery,
+				values: [
+					parsed.fk.tableSchema,
+					parsed.fk.tableName,
+					parsed.fk.constraintName,
+					pgArrayLiteral(parsed.fk.columns),
+					pgArrayLiteral(parsed.fk.refColumns)
+				],
+				verdict: mustRunWhen((rows) => rows.length === 0)
+			}
+		case "addCheckNotValid":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting check constraint ${parsed.tableSchema}.${parsed.tableName}.${parsed.constraintName}`,
+				text: tableConstraintStateQuery,
+				values: [parsed.tableSchema, parsed.tableName, parsed.constraintName],
+				verdict: mustRunWhen((rows) => rows.length === 0)
+			}
+		case "addNotNullNotValid":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting not-null constraint ${parsed.tableSchema}.${parsed.tableName}.${parsed.constraintName}`,
+				text: tableConstraintStateQuery,
+				values: [parsed.tableSchema, parsed.tableName, parsed.constraintName],
+				verdict: mustRunWhen((rows) => rows.length === 0)
+			}
+		case "addUniqueUsingIndex":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting unique constraint ${parsed.tableSchema}.${parsed.tableName}.${parsed.constraintName}`,
+				text: tableConstraintStateQuery,
+				values: [parsed.tableSchema, parsed.tableName, parsed.constraintName],
+				verdict: mustRunWhen((rows) => rows.length === 0)
+			}
+		case "dropTableConstraint":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting constraint ${parsed.tableSchema}.${parsed.tableName}.${parsed.constraintName}`,
+				text: tableConstraintStateQuery,
+				values: [parsed.tableSchema, parsed.tableName, parsed.constraintName],
+				verdict: mustRunWhen((rows) => rows.length > 0)
+			}
+		case "addColumn":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting column ${parsed.tableSchema}.${parsed.tableName}.${parsed.columnName}`,
+				text: tableColumnExistsQuery,
+				values: [parsed.tableSchema, parsed.tableName, parsed.columnName],
+				verdict: mustRunWhen((rows) => rows.length === 0)
+			}
+		case "dropColumn":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting column ${parsed.tableSchema}.${parsed.tableName}.${parsed.columnName}`,
+				text: tableColumnExistsQuery,
+				values: [parsed.tableSchema, parsed.tableName, parsed.columnName],
+				verdict: mustRunWhen((rows) => rows.length > 0)
+			}
+		case "addDomainCheckNotValid":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting domain constraint ${parsed.domainSchema}.${parsed.domainName}.${parsed.constraintName}`,
+				text: domainConstraintStateQuery,
+				values: [parsed.domainSchema, parsed.domainName, parsed.constraintName],
+				verdict: mustRunWhen((rows) => rows.length === 0)
+			}
+		case "dropDomainConstraint":
+			return {
+				kind: "check",
+				what: `${fileAt}: inspecting domain constraint ${parsed.domainSchema}.${parsed.domainName}.${parsed.constraintName}`,
+				text: domainConstraintStateQuery,
+				values: [parsed.domainSchema, parsed.domainName, parsed.constraintName],
+				verdict: mustRunWhen((rows) => rows.length > 0)
+			}
+	}
+}
+
+/**
+ * Static pre-flight execution plan for one pre-final transactional segment: `twoFlight` only when no file's
+ * catalog probe target (table, relation, implicit index/sequence/array type, column, constraint, index, policy,
+ * domain, type, function, schema, or role) can be created, dropped, renamed, or altered by an earlier file of the
+ * same segment and no always-run or unclassified file (including `CREATE EXTENSION`, `CREATE OR REPLACE`,
+ * `actingForBlock`, or `other`) precedes any probed file; every other segment runs `perFile` directly before sending
+ * anything.
+ */
+export type PreFinalSegmentPlan =
+	| {
+			readonly kind: "twoFlight"
+			readonly probes: ReadonlyArray<PreFinalCatalogProbeCheck>
+	  }
+	| { readonly kind: "perFile" }
+
+const qualKey = (schema: string, name: string): string => `${schema}\0${name}`
+const memberKey = (schema: string, owner: string, member: string): string =>
+	`${schema}\0${owner}\0${member}`
+
+const stripTrailingAsciiDigits = (name: string): string => {
+	let end = name.length
+	while (end > 0 && isAsciiDigit(name[end - 1] ?? "")) {
+		end -= 1
+	}
+	return Str.slice(0, end)(name)
+}
+
+/** Whether `name` carries a PostgreSQL auto-generated table relation suffix (`_pkey`, `_key`, `_excl`, `_seq`) with optional collision digits. */
+const isImplicitRelationSuffix = (name: string): boolean => {
+	const stem = stripTrailingAsciiDigits(name)
+	return (
+		Str.endsWith("_pkey")(stem) ||
+		Str.endsWith("_key")(stem) ||
+		Str.endsWith("_excl")(stem) ||
+		Str.endsWith("_seq")(stem)
+	)
+}
+
+type UniqueUsingIndexRead =
+	| { readonly kind: "index"; readonly name: string }
+	| { readonly kind: "none" }
+
+/** Reads the index name `<idx>` of `ALTER TABLE [ONLY] <qual> ADD CONSTRAINT <con> UNIQUE USING INDEX <idx>`. */
+const uniqueUsingIndexNameOf = (sql: string): UniqueUsingIndexRead => {
+	const afterAlter = matchSqlKeyword(sql, 0, "ALTER")
+	const afterTable = Option.flatMap(afterAlter, (n) => matchSqlKeyword(sql, n, "TABLE"))
+	if (Option.isNone(afterTable)) {
+		return { kind: "none" }
+	}
+	let cursor = afterTable.value
+	const afterOnly = matchSqlKeyword(sql, cursor, "ONLY")
+	if (Option.isSome(afterOnly)) {
+		cursor = afterOnly.value
+	}
+	const tblQual = readPgQualIdent(sql, cursor)
+	if (tblQual.kind === "none") {
+		return { kind: "none" }
+	}
+	const afterAdd = matchSqlKeyword(sql, tblQual.next, "ADD")
+	const afterCon = Option.flatMap(afterAdd, (n) => matchSqlKeyword(sql, n, "CONSTRAINT"))
+	if (Option.isNone(afterCon)) {
+		return { kind: "none" }
+	}
+	const con = readPgIdent(sql, afterCon.value)
+	if (con.kind === "none") {
+		return { kind: "none" }
+	}
+	const afterUnique = matchSqlKeyword(sql, con.next, "UNIQUE")
+	const afterUsing = Option.flatMap(afterUnique, (n) => matchSqlKeyword(sql, n, "USING"))
+	const afterIndex = Option.flatMap(afterUsing, (n) => matchSqlKeyword(sql, n, "INDEX"))
+	if (Option.isNone(afterIndex)) {
+		return { kind: "none" }
+	}
+	const idx = readPgIdent(sql, afterIndex.value)
+	if (idx.kind === "none" || !isSingleStatementEnd(sql, idx.next)) {
+		return { kind: "none" }
+	}
+	return { kind: "index", name: idx.name }
+}
+
+type ImplicitWildcardState = "None" | "Schema" | "AnySchema"
+
+/**
+ * Scans a `CREATE TABLE` or `ALTER TABLE ... ADD COLUMN` statement outside strings/comments for explicit
+ * `CONSTRAINT <name>` declarations (whose PK/UNIQUE/EXCLUDE forms create backing relations named `<name>`),
+ * `LIKE`/`INHERITS`/`PARTITION OF` clauses (which can copy or clone arbitrary constraint/index names in the table's
+ * schema), and `SEQUENCE NAME` identity options (which can create a sequence in any schema).
+ */
+const scanTableImplicitDecls = (
+	sql: string
+): Readonly<{
+	readonly explicitConstraints: ReadonlyArray<string>
+	readonly wildcard: ImplicitWildcardState
+}> => {
+	const explicitConstraints: Array<string> = []
+	let wildcard: ImplicitWildcardState = "None"
+	let prevWord = ""
+	let i = 0
+	while (i < sql.length) {
+		const ch = sql[i] ?? ""
+		if (ch === "-" && sql[i + 1] === "-") {
+			const nl = Str.indexOf("\n")(Str.slice(i)(sql))
+			i = Option.isSome(nl) ? i + nl.value + 1 : sql.length
+			continue
+		}
+		if (ch === "/" && sql[i + 1] === "*") {
+			let depth = 1
+			i += 2
+			while (i < sql.length && depth > 0) {
+				if (sql[i] === "/" && sql[i + 1] === "*") {
+					depth += 1
+					i += 2
+				} else if (sql[i] === "*" && sql[i + 1] === "/") {
+					depth -= 1
+					i += 2
+				} else {
+					i += 1
+				}
+			}
+			continue
+		}
+		if (ch === '"') {
+			prevWord = ""
+			i += 1
+			while (i < sql.length) {
+				if (sql[i] === '"') {
+					if (sql[i + 1] === '"') {
+						i += 2
+						continue
+					}
+					i += 1
+					break
+				}
+				i += 1
+			}
+			continue
+		}
+		if ((ch === "E" || ch === "e") && sql[i + 1] === "'") {
+			prevWord = ""
+			i += 2
+			while (i < sql.length) {
+				if (sql[i] === "\\") {
+					i += 2
+					continue
+				}
+				if (sql[i] === "'") {
+					if (sql[i + 1] === "'") {
+						i += 2
+						continue
+					}
+					i += 1
+					break
+				}
+				i += 1
+			}
+			continue
+		}
+		if (ch === "'") {
+			prevWord = ""
+			i += 1
+			while (i < sql.length) {
+				if (sql[i] === "'") {
+					if (sql[i + 1] === "'") {
+						i += 2
+						continue
+					}
+					i += 1
+					break
+				}
+				i += 1
+			}
+			continue
+		}
+		if (ch === "$") {
+			let j = i + 1
+			while (j < sql.length && isPgIdentChar(sql[j] ?? "")) {
+				j += 1
+			}
+			if (sql[j] === "$") {
+				const tag = Str.slice(i, j + 1)(sql)
+				const close = Str.indexOf(tag)(Str.slice(j + 1)(sql))
+				if (Option.isSome(close)) {
+					prevWord = ""
+					i = j + 1 + close.value + tag.length
+					continue
+				}
+			}
+		}
+		if (isPgIdentStart(ch)) {
+			let j = i + 1
+			while (j < sql.length && isPgIdentChar(sql[j] ?? "")) {
+				j += 1
+			}
+			const word = Str.toUpperCase(Str.slice(i, j)(sql))
+			i = j
+			if (word === "CONSTRAINT") {
+				const nextIdent = readPgIdent(sql, i)
+				if (nextIdent.kind !== "none") {
+					explicitConstraints.push(nextIdent.name)
+					i = nextIdent.next
+				}
+				prevWord = ""
+			} else if (word === "LIKE" || word === "INHERITS") {
+				if (wildcard === "None") {
+					wildcard = "Schema"
+				}
+				prevWord = word
+			} else if (prevWord === "PARTITION" && word === "OF") {
+				if (wildcard === "None") {
+					wildcard = "Schema"
+				}
+				prevWord = word
+			} else if (prevWord === "SEQUENCE" && word === "NAME") {
+				wildcard = "AnySchema"
+				prevWord = word
+			} else {
+				prevWord = word
+			}
+			continue
+		}
+		if (!isSqlSpace(ch)) {
+			prevWord = ""
+		}
+		i += 1
+	}
+	return { explicitConstraints, wildcard }
+}
+
+export const planPreFinalTxSegment = (
+	at: string,
+	files: ReadonlyArray<Readonly<{ readonly file: string; readonly text: string }>>
+): PreFinalSegmentPlan => {
+	let sawAlwaysRun = false
+	let sawFunctionMutation = false
+	let anySchemaImplicitWildcard = false
+	const schemas = new Set<string>()
+	const roles = new Set<string>()
+	const wholeTables = new Set<string>()
+	const relations = new Set<string>()
+	const tableColumns = new Set<string>()
+	const tableIndexes = new Set<string>()
+	const constraints = new Set<string>()
+	const indexes = new Set<string>()
+	const policies = new Set<string>()
+	const wholeTypes = new Set<string>()
+	const domainConstraints = new Set<string>()
+	const functions = new Set<string>()
+	const schemaCreatedImplicitRelations = new Set<string>()
+	const schemaImplicitWildcard = new Set<string>()
+	const schemaDroppedRelations = new Set<string>()
+	const schemaArrayTypeMutations = new Set<string>()
+	const explicitConstraints = new Set<string>()
+	const probes: Array<PreFinalCatalogProbeCheck> = []
+
+	const couldBeImplicitRelation = (schema: string, name: string): boolean =>
+		anySchemaImplicitWildcard ||
+		schemaImplicitWildcard.has(schema) ||
+		schemaDroppedRelations.has(schema) ||
+		(schemaCreatedImplicitRelations.has(schema) && isImplicitRelationSuffix(name)) ||
+		explicitConstraints.has(qualKey(schema, name)) ||
+		explicitConstraints.has(qualKey(schema, stripTrailingAsciiDigits(name)))
+
+	const couldBeImplicitType = (schema: string, name: string): boolean =>
+		wholeTypes.has(qualKey(schema, name)) ||
+		(schemaArrayTypeMutations.has(schema) && Str.startsWith("_")(name)) ||
+		couldBeImplicitRelation(schema, name)
+
+	const recordArrayType = (schema: string, name: string): void => {
+		wholeTypes.add(qualKey(schema, `_${name}`))
+		schemaArrayTypeMutations.add(schema)
+	}
+
+	const recordTableImplicitObjects = (schema: string, table: string, sql: string): void => {
+		const pkey = qualKey(schema, `${table}_pkey`)
+		relations.add(pkey)
+		indexes.add(pkey)
+		schemaCreatedImplicitRelations.add(schema)
+		const scanned = scanTableImplicitDecls(sql)
+		if (scanned.wildcard === "AnySchema") {
+			anySchemaImplicitWildcard = true
+		} else if (scanned.wildcard === "Schema") {
+			schemaImplicitWildcard.add(schema)
+		}
+		for (const cname of scanned.explicitConstraints) {
+			const rel = qualKey(schema, cname)
+			relations.add(rel)
+			indexes.add(rel)
+			explicitConstraints.add(rel)
+			constraints.add(memberKey(schema, table, cname))
+		}
+	}
+
+	for (const x of files) {
+		const parsedFk = parseAddForeignKeyNotValid(x.text)
+		const parsed: ParsedPreFinalDdl =
+			parsedFk.kind === "addForeignKeyNotValid" ? { kind: "other" } : parsePreFinalDdl(x.text)
+		const probe = preFinalCatalogProbeOf(`${at}/${x.file}`, parsedFk, parsed)
+		if (probe.kind === "check") {
+			if (sawAlwaysRun) {
+				return { kind: "perFile" }
+			}
+			probes.push(probe)
+		}
+
+		if (parsedFk.kind === "addForeignKeyNotValid") {
+			const tbl = qualKey(parsedFk.tableSchema, parsedFk.tableName)
+			const con = memberKey(parsedFk.tableSchema, parsedFk.tableName, parsedFk.constraintName)
+			if (
+				wholeTables.has(tbl) ||
+				relations.has(tbl) ||
+				constraints.has(con) ||
+				couldBeImplicitRelation(parsedFk.tableSchema, parsedFk.tableName)
+			) {
+				return { kind: "perFile" }
+			}
+			constraints.add(con)
+			continue
+		}
+
+		switch (parsed.kind) {
+			case "other":
+			case "installExtensions":
+			case "validateDomainConstraint":
+			case "addDomainCheckValidated":
+			case "validateTableConstraint":
+			case "alterColumnDropDefault":
+			case "createOrReplace":
+			case "grantOrRevoke":
+			case "idempotentLawCheck":
+			case "clearStoredTable":
+			case "guardedFirstTxBlock":
+				sawAlwaysRun = true
+				break
+			case "alterTableRls": {
+				if (parsed.enabled) {
+					sawAlwaysRun = true
+					break
+				}
+				const tbl = qualKey(parsed.tableSchema, parsed.tableName)
+				if (
+					relations.has(tbl) ||
+					wholeTables.has(tbl) ||
+					couldBeImplicitRelation(parsed.tableSchema, parsed.tableName)
+				) {
+					return { kind: "perFile" }
+				}
+				wholeTables.add(tbl)
+				break
+			}
+			case "revokeOnTable": {
+				const tbl = qualKey(parsed.tableSchema, parsed.tableName)
+				if (
+					relations.has(tbl) ||
+					wholeTables.has(tbl) ||
+					couldBeImplicitRelation(parsed.tableSchema, parsed.tableName)
+				) {
+					return { kind: "perFile" }
+				}
+				wholeTables.add(tbl)
+				break
+			}
+			case "createSchema":
+				if (schemas.has(parsed.schemaName)) {
+					return { kind: "perFile" }
+				}
+				schemas.add(parsed.schemaName)
+				break
+			case "createRole":
+				if (roles.has(parsed.roleName)) {
+					return { kind: "perFile" }
+				}
+				roles.add(parsed.roleName)
+				break
+			case "createTable": {
+				const tbl = qualKey(parsed.tableSchema, parsed.tableName)
+				if (
+					relations.has(tbl) ||
+					wholeTables.has(tbl) ||
+					couldBeImplicitType(parsed.tableSchema, parsed.tableName)
+				) {
+					return { kind: "perFile" }
+				}
+				wholeTables.add(tbl)
+				relations.add(tbl)
+				wholeTypes.add(tbl)
+				recordArrayType(parsed.tableSchema, parsed.tableName)
+				recordTableImplicitObjects(parsed.tableSchema, parsed.tableName, x.text)
+				break
+			}
+			case "dropTable": {
+				const tbl = qualKey(parsed.tableSchema, parsed.tableName)
+				if (
+					relations.has(tbl) ||
+					wholeTables.has(tbl) ||
+					couldBeImplicitType(parsed.tableSchema, parsed.tableName)
+				) {
+					return { kind: "perFile" }
+				}
+				wholeTables.add(tbl)
+				relations.add(tbl)
+				wholeTypes.add(tbl)
+				recordArrayType(parsed.tableSchema, parsed.tableName)
+				schemaDroppedRelations.add(parsed.tableSchema)
+				break
+			}
+			case "createView":
+			case "dropView": {
+				const v = qualKey(parsed.viewSchema, parsed.viewName)
+				if (
+					relations.has(v) ||
+					wholeTables.has(v) ||
+					couldBeImplicitType(parsed.viewSchema, parsed.viewName)
+				) {
+					return { kind: "perFile" }
+				}
+				relations.add(v)
+				wholeTypes.add(v)
+				recordArrayType(parsed.viewSchema, parsed.viewName)
+				break
+			}
+			case "createDomain":
+			case "dropDomain": {
+				const d = qualKey(parsed.domainSchema, parsed.domainName)
+				if (relations.has(d) || couldBeImplicitType(parsed.domainSchema, parsed.domainName)) {
+					return { kind: "perFile" }
+				}
+				wholeTypes.add(d)
+				recordArrayType(parsed.domainSchema, parsed.domainName)
+				break
+			}
+			case "createCompositeType":
+			case "dropType": {
+				const t = qualKey(parsed.typeSchema, parsed.typeName)
+				if (relations.has(t) || couldBeImplicitType(parsed.typeSchema, parsed.typeName)) {
+					return { kind: "perFile" }
+				}
+				wholeTypes.add(t)
+				relations.add(t)
+				recordArrayType(parsed.typeSchema, parsed.typeName)
+				break
+			}
+			case "addDomainCheckNotValid":
+			case "dropDomainConstraint": {
+				const d = qualKey(parsed.domainSchema, parsed.domainName)
+				const dc = memberKey(parsed.domainSchema, parsed.domainName, parsed.constraintName)
+				if (
+					couldBeImplicitType(parsed.domainSchema, parsed.domainName) ||
+					domainConstraints.has(dc)
+				) {
+					return { kind: "perFile" }
+				}
+				wholeTypes.add(d)
+				domainConstraints.add(dc)
+				break
+			}
+			case "addColumn": {
+				const tbl = qualKey(parsed.tableSchema, parsed.tableName)
+				if (
+					wholeTables.has(tbl) ||
+					relations.has(tbl) ||
+					tableColumns.has(tbl) ||
+					couldBeImplicitRelation(parsed.tableSchema, parsed.tableName)
+				) {
+					return { kind: "perFile" }
+				}
+				wholeTables.add(tbl)
+				tableColumns.add(tbl)
+				recordTableImplicitObjects(parsed.tableSchema, parsed.tableName, x.text)
+				break
+			}
+			case "dropColumn": {
+				const tbl = qualKey(parsed.tableSchema, parsed.tableName)
+				if (
+					wholeTables.has(tbl) ||
+					relations.has(tbl) ||
+					tableColumns.has(tbl) ||
+					couldBeImplicitRelation(parsed.tableSchema, parsed.tableName)
+				) {
+					return { kind: "perFile" }
+				}
+				wholeTables.add(tbl)
+				tableColumns.add(tbl)
+				schemaDroppedRelations.add(parsed.tableSchema)
+				break
+			}
+			case "addCheckNotValid": {
+				const tbl = qualKey(parsed.tableSchema, parsed.tableName)
+				const con = memberKey(parsed.tableSchema, parsed.tableName, parsed.constraintName)
+				if (
+					wholeTables.has(tbl) ||
+					relations.has(tbl) ||
+					constraints.has(con) ||
+					couldBeImplicitRelation(parsed.tableSchema, parsed.tableName)
+				) {
+					return { kind: "perFile" }
+				}
+				wholeTables.add(tbl)
+				constraints.add(con)
+				break
+			}
+			case "addNotNullNotValid": {
+				const tbl = qualKey(parsed.tableSchema, parsed.tableName)
+				const con = memberKey(parsed.tableSchema, parsed.tableName, parsed.constraintName)
+				if (
+					wholeTables.has(tbl) ||
+					relations.has(tbl) ||
+					constraints.has(con) ||
+					couldBeImplicitRelation(parsed.tableSchema, parsed.tableName)
+				) {
+					return { kind: "perFile" }
+				}
+				constraints.add(con)
+				tableColumns.add(tbl)
+				break
+			}
+			case "addUniqueUsingIndex": {
+				const idxRead = uniqueUsingIndexNameOf(x.text)
+				if (idxRead.kind === "none") {
+					return { kind: "perFile" }
+				}
+				const tbl = qualKey(parsed.tableSchema, parsed.tableName)
+				const con = memberKey(parsed.tableSchema, parsed.tableName, parsed.constraintName)
+				const idxRel = qualKey(parsed.tableSchema, idxRead.name)
+				const conRel = qualKey(parsed.tableSchema, parsed.constraintName)
+				if (
+					wholeTables.has(tbl) ||
+					relations.has(tbl) ||
+					tableIndexes.has(tbl) ||
+					constraints.has(con) ||
+					relations.has(idxRel) ||
+					indexes.has(idxRel) ||
+					relations.has(conRel) ||
+					indexes.has(conRel) ||
+					couldBeImplicitRelation(parsed.tableSchema, parsed.tableName) ||
+					couldBeImplicitRelation(parsed.tableSchema, idxRead.name) ||
+					couldBeImplicitRelation(parsed.tableSchema, parsed.constraintName)
+				) {
+					return { kind: "perFile" }
+				}
+				constraints.add(con)
+				tableIndexes.add(tbl)
+				relations.add(idxRel)
+				indexes.add(idxRel)
+				relations.add(conRel)
+				indexes.add(conRel)
+				break
+			}
+			case "addForeignKeyValid": {
+				const tbl = qualKey(parsed.fk.tableSchema, parsed.fk.tableName)
+				const con = memberKey(parsed.fk.tableSchema, parsed.fk.tableName, parsed.fk.constraintName)
+				if (
+					wholeTables.has(tbl) ||
+					relations.has(tbl) ||
+					constraints.has(con) ||
+					couldBeImplicitRelation(parsed.fk.tableSchema, parsed.fk.tableName)
+				) {
+					return { kind: "perFile" }
+				}
+				constraints.add(con)
+				break
+			}
+			case "dropTableConstraint": {
+				const tbl = qualKey(parsed.tableSchema, parsed.tableName)
+				const con = memberKey(parsed.tableSchema, parsed.tableName, parsed.constraintName)
+				const conRel = qualKey(parsed.tableSchema, parsed.constraintName)
+				if (
+					wholeTables.has(tbl) ||
+					relations.has(tbl) ||
+					constraints.has(con) ||
+					couldBeImplicitRelation(parsed.tableSchema, parsed.tableName)
+				) {
+					return { kind: "perFile" }
+				}
+				wholeTables.add(tbl)
+				constraints.add(con)
+				tableColumns.add(tbl)
+				tableIndexes.add(tbl)
+				relations.add(conRel)
+				indexes.add(conRel)
+				schemaDroppedRelations.add(parsed.tableSchema)
+				break
+			}
+			case "createIndex": {
+				const tbl = qualKey(parsed.tableSchema, parsed.tableName)
+				const idxRel = qualKey(parsed.tableSchema, parsed.indexName)
+				if (
+					wholeTables.has(tbl) ||
+					relations.has(tbl) ||
+					tableIndexes.has(tbl) ||
+					relations.has(idxRel) ||
+					indexes.has(idxRel) ||
+					couldBeImplicitRelation(parsed.tableSchema, parsed.tableName) ||
+					couldBeImplicitRelation(parsed.tableSchema, parsed.indexName)
+				) {
+					return { kind: "perFile" }
+				}
+				indexes.add(idxRel)
+				relations.add(idxRel)
+				tableIndexes.add(tbl)
+				break
+			}
+			case "createPolicy":
+			case "dropPolicy": {
+				const tbl = qualKey(parsed.tableSchema, parsed.tableName)
+				const pol = memberKey(parsed.tableSchema, parsed.tableName, parsed.policyName)
+				if (
+					wholeTables.has(tbl) ||
+					relations.has(tbl) ||
+					policies.has(pol) ||
+					couldBeImplicitRelation(parsed.tableSchema, parsed.tableName)
+				) {
+					return { kind: "perFile" }
+				}
+				policies.add(pol)
+				break
+			}
+			case "createFunction": {
+				const fn = qualKey(parsed.fnSchema, parsed.fnName)
+				if (sawFunctionMutation || functions.has(fn)) {
+					return { kind: "perFile" }
+				}
+				functions.add(fn)
+				break
+			}
+			case "dropFunction":
+				if (sawFunctionMutation || functions.size > 0) {
+					return { kind: "perFile" }
+				}
+				sawFunctionMutation = true
+				break
+			case "actingForBlock":
+				switch (parsed.check.kind) {
+					case "alwaysRun":
+						sawAlwaysRun = true
+						break
+					case "createFunction": {
+						const fn = qualKey(parsed.check.fnSchema, parsed.check.fnName)
+						if (sawFunctionMutation || functions.has(fn)) {
+							return { kind: "perFile" }
+						}
+						functions.add(fn)
+						sawAlwaysRun = true
+						break
+					}
+					case "createView":
+					case "dropView": {
+						const v = qualKey(parsed.check.viewSchema, parsed.check.viewName)
+						if (
+							relations.has(v) ||
+							wholeTables.has(v) ||
+							couldBeImplicitType(parsed.check.viewSchema, parsed.check.viewName)
+						) {
+							return { kind: "perFile" }
+						}
+						relations.add(v)
+						wholeTypes.add(v)
+						recordArrayType(parsed.check.viewSchema, parsed.check.viewName)
+						sawAlwaysRun = true
+						break
+					}
+					case "dropFunction":
+						if (sawFunctionMutation || functions.size > 0) {
+							return { kind: "perFile" }
+						}
+						sawFunctionMutation = true
+						sawAlwaysRun = true
+						break
+					case "revokeOnTable": {
+						const tbl = qualKey(parsed.check.tableSchema, parsed.check.tableName)
+						if (
+							relations.has(tbl) ||
+							wholeTables.has(tbl) ||
+							couldBeImplicitRelation(parsed.check.tableSchema, parsed.check.tableName)
+						) {
+							return { kind: "perFile" }
+						}
+						wholeTables.add(tbl)
+						sawAlwaysRun = true
+						break
+					}
+				}
+				break
+		}
+	}
+
+	return { kind: "twoFlight", probes }
+}
+
+/**
+ * Exact catalog-verifying per-file execution of a pre-final transactional segment: checks each file against
+ * `pg_catalog` immediately before deciding whether to skip or run it, taking zero locks on already-applied objects.
+ */
+const runPreFinalTxSegmentPerFile = (
+	db: PipelinedConnection,
 	root: string,
 	at: string,
 	files: Arr.NonEmptyReadonlyArray<FolderFile>,
@@ -4142,12 +5066,115 @@ const runPreFinalTxSegment = (
 	return run(0)
 }
 
+/**
+ * Runs one pre-final transactional segment in 2 RTTs on first application for statically qualified segments and
+ * per-file otherwise: `planPreFinalTxSegment` rejects any segment with intra-segment probe-target mutation (including
+ * implicit indexes, identity sequences, array types, and `UNIQUE USING INDEX` renames) or an always-run/unclassified
+ * file before a probed file up front before sending anything; for qualified segments, Flight 1 opens the transaction
+ * (`BEGIN`) and runs all read-only catalog probes (zero user-table locks); if every probe answers `MustRun`, Flight 2
+ * writes `SET LOCAL lock_timeout; ...files; COMMIT` ONCE with zero second pass on server errors (every non-55P03
+ * failure maps directly through `faultOf`). Only `55P03` retries with fresh probes.
+ *
+ * Kill / disconnect contract once Flight 2 is written: because Flight 2 pipelines `SET LOCAL lock_timeout`, every
+ * file of the segment, and `COMMIT` in one write burst, the client's death (`SIGKILL`) or connection drop after the
+ * write flight is sent does not decide the outcome. PostgreSQL runs the queued statements and commits the segment
+ * whole only if every queued statement succeeds within the attempt's `lock_timeout` (at most 1 s) and before
+ * PostgreSQL observes the lost client; if any queued statement waits past `lock_timeout`, errors, or is aborted by a
+ * lost connection before `COMMIT`, the segment rolls back whole. On connection loss during Flight 2, `grizzle migrate`
+ * exits 70 (`GZ0922`) naming `bounding migration lock wait` when the loss occurs before the `SET LOCAL` reply, the
+ * first file whose reply was lost when a file reply was lost, or `committing pre-online statements` when every file
+ * reply arrived and only the `COMMIT` reply was lost—even if PostgreSQL committed the segment. In both outcomes, the
+ * next `grizzle migrate` run reads the catalog during Flight 1's read-only probes (deferring to per-file checks and
+ * skipping any already-applied files without taking table locks) and converges to the exact final catalog, rows, and
+ * history.
+ */
+const runPreFinalTxSegment = (
+	metered: MeteredConnection,
+	root: string,
+	at: string,
+	files: Arr.NonEmptyReadonlyArray<FolderFile>,
+	until: bigint
+): Effect.Effect<void, CliError> =>
+	Effect.gen(function* () {
+		const plan = planPreFinalTxSegment(at, files)
+		if (plan.kind === "perFile") {
+			return yield* runPreFinalTxSegmentPerFile(metered.connection, root, at, files, until)
+		}
+		const rollback = Effect.ignore(
+			utility(metered.connection, "rolling back the migration", "ROLLBACK")
+		)
+		const runAttempt = (refusals: number): Effect.Effect<void, CliError> =>
+			Effect.gen(function* () {
+				const probeFlight = yield* executeFlight(metered, (f) => ({
+					begin: f.utility("beginning the migration", "BEGIN ISOLATION LEVEL READ COMMITTED"),
+					checks: Arr.map(plan.probes, (probe) => ({
+						probe,
+						handle: f.statement(probe.what, probe.text, probe.values)
+					}))
+				}))
+				yield* probeFlight.begin.answer
+				for (const { probe, handle } of probeFlight.checks) {
+					const ans = yield* handle.answer.pipe(Effect.tapError(() => rollback))
+					if (probe.verdict(ans.rows) === "DeferPerFile") {
+						yield* utility(metered.connection, "ending pre-flight probe transaction", "ROLLBACK")
+						return yield* runPreFinalTxSegmentPerFile(metered.connection, root, at, files, until)
+					}
+				}
+				const remainingMillis = attemptLockTimeoutMillis(until - (yield* Clock.monotonicTimeNanos))
+				const flight = yield* executeFlight(metered, (f) => ({
+					timeout: f.utility(
+						"bounding migration lock wait",
+						`SET LOCAL lock_timeout = '${String(remainingMillis)}ms'`
+					),
+					fileHandles: Arr.map(files, (x) => ({
+						file: x,
+						handle: f.add({
+							kind: "utility",
+							sql: x.text,
+							onFailure: (failure) =>
+								isLockNotAvailable(failure)
+									? cliError(new Busy({ root, refusals: 1 }))
+									: faultOf(`${at}/${x.file}`, failure)
+						})
+					})),
+					commit: f.utility("committing pre-online statements", "COMMIT")
+				}))
+				yield* flight.timeout.answer
+				for (const { file, handle } of flight.fileHandles) {
+					const outcome = yield* handle.outcome
+					if (outcome.tag !== "Failed") {
+						continue
+					}
+					const failure = outcome.failure
+					if (isLockNotAvailable(failure)) {
+						const now = yield* Clock.monotonicTimeNanos
+						if (now < until) {
+							yield* Effect.sleep(Duration.nanos(retryPauseNanos(refusals, until - now)))
+							return yield* runAttempt(refusals + 1)
+						}
+						return yield* cliError(new Busy({ root, refusals: refusals + 1 }))
+					}
+					return yield* faultOf(`${at}/${file.file}`, failure)
+				}
+				const committed = yield* flight.commit.answer
+				if (committed.command !== "COMMIT") {
+					return yield* cliError(
+						new DatabaseFault({
+							detail: `committing pre-online statements: COMMIT answered ${committed.command}`
+						})
+					)
+				}
+			})
+		return yield* runAttempt(0)
+	})
+
 const runNoTransactionFile = (
-	db: Connection,
+	metered: MeteredConnection,
 	at: string,
 	file: FolderFile
 ): Effect.Effect<void, CliError> =>
 	Effect.gen(function* () {
+		const db = metered.connection
 		const fileAt = `${at}/${file.file}`
 		const parsed = parseConcurrentIndexCreate(file.text)
 		if (parsed.kind === "malformed") {
@@ -4159,13 +5186,16 @@ const runNoTransactionFile = (
 		}
 		if (parsed.kind === "dropIndexConcurrently") {
 			const dropSql = `DROP INDEX CONCURRENTLY IF EXISTS ${quotePgIdent(parsed.indexSchema)}.${quotePgIdent(parsed.indexName)}`
-			yield* utility(db, fileAt, dropSql)
-			const remaining = yield* statement(
-				db,
-				`${fileAt}: verifying ${parsed.indexSchema}.${parsed.indexName} is dropped`,
-				indexStateQuery,
-				[parsed.indexSchema, parsed.indexName]
-			)
+			const flight = yield* executeFlight(metered, (f) => ({
+				drop: f.utility(fileAt, dropSql),
+				remaining: f.statement(
+					`${fileAt}: verifying ${parsed.indexSchema}.${parsed.indexName} is dropped`,
+					indexStateQuery,
+					[parsed.indexSchema, parsed.indexName]
+				)
+			}))
+			yield* flight.drop.answer
+			const remaining = yield* flight.remaining.answer
 			if (remaining.rows.length !== 0) {
 				return yield* cliError(
 					new DatabaseFault({
@@ -4209,13 +5239,16 @@ const runNoTransactionFile = (
 				dropSql
 			)
 		}
-		yield* utility(db, fileAt, file.text)
-		const verified = yield* statement(
-			db,
-			`${fileAt}: verifying ${parsed.tableSchema}.${parsed.indexName} is valid`,
-			indexStateQuery,
-			[parsed.tableSchema, parsed.indexName]
-		)
+		const built = yield* executeFlight(metered, (f) => ({
+			build: f.utility(fileAt, file.text),
+			verified: f.statement(
+				`${fileAt}: verifying ${parsed.tableSchema}.${parsed.indexName} is valid`,
+				indexStateQuery,
+				[parsed.tableSchema, parsed.indexName]
+			)
+		}))
+		yield* built.build.answer
+		const verified = yield* built.verified.answer
 		const [validAfter = "", tblSchemaAfter = "", tblNameAfter = ""] = verified.rows[0] ?? []
 		if (
 			verified.rows.length !== 1 ||
@@ -4232,7 +5265,7 @@ const runNoTransactionFile = (
 	})
 
 const commitOnlineFolder = (
-	db: Connection,
+	metered: MeteredConnection,
 	root: string,
 	h: AdminHistory,
 	earlier: ReadonlyArray<Folder>,
@@ -4240,28 +5273,58 @@ const commitOnlineFolder = (
 	finalTxFiles: ReadonlyArray<FolderFile>,
 	until: bigint
 ): Effect.Effect<"applied" | "alreadyApplied", CliError> => {
+	const db = metered.connection
 	const at = `migrations/${root}/${f.folder}`
 	const rollback = Effect.ignore(utility(db, "rolling back the migration", "ROLLBACK"))
 	const run = (refusals: number): Effect.Effect<"applied" | "alreadyApplied", CliError> =>
 		Effect.gen(function* () {
 			const remainingMillis = attemptLockTimeoutMillis(until - (yield* Clock.monotonicTimeNanos))
-			yield* utility(db, "beginning the migration", "BEGIN ISOLATION LEVEL READ COMMITTED")
-			yield* utility(
-				db,
-				"bounding migration lock wait",
-				`SET LOCAL lock_timeout = '${String(remainingMillis)}ms'`
-			)
-			const asked = yield* lockOf(db, root, h).pipe(Effect.tapError(() => rollback))
-			if (asked === "held") {
-				yield* utility(db, `${root}: rolling back a refused lock`, "ROLLBACK")
-				const now = yield* Clock.monotonicTimeNanos
-				if (now >= until) {
-					return yield* cliError(new Busy({ root, refusals: refusals + 1 }))
+			const entered = yield* executeFlight(metered, (fl) => ({
+				begin: fl.utility("beginning the migration", "BEGIN ISOLATION LEVEL READ COMMITTED"),
+				timeout: fl.utility(
+					"bounding migration lock wait",
+					`SET LOCAL lock_timeout = '${String(remainingMillis)}ms'`
+				),
+				savepoint: fl.utility(`${root}: marking the lock's savepoint`, "SAVEPOINT grizzle__lock"),
+				lock: fl.utility(`${root}: taking the history lock`, h.lock.utility),
+				release: fl.utility(
+					`${root}: releasing the lock's savepoint`,
+					"RELEASE SAVEPOINT grizzle__lock"
+				),
+				foreign: fl.statement(
+					`${root}: reading what its role owns outside it`,
+					h.ownerForeign.text,
+					[]
+				),
+				generations: fl.statement(`${root}: reading the generations`, h.generations.text, []),
+				applied: fl.statement(`${root}: reading the applied receipts`, h.applied.text, []),
+				accepted: fl.statement(`${root}: reading the accepted contracts`, h.accepted.text, []),
+				installation: fl.statement(`${root}: reading the installation`, h.installation.text, []),
+				members: fl.statement(`${at}: reading the contract members`, h.members.text, []),
+				grantable: fl.statement(
+					`${root}: reading whether CONNECT is grantable`,
+					h.connectGrantable.text,
+					[]
+				),
+				live: fl.statement(`${root}: reading the leases`, h.live.text, [])
+			}))
+			yield* entered.begin.answer
+			yield* entered.timeout.answer.pipe(Effect.tapError(() => rollback))
+			yield* entered.savepoint.answer.pipe(Effect.tapError(() => rollback))
+			const lockOutcome = yield* entered.lock.outcome
+			if (lockOutcome.tag === "Failed") {
+				const asked = yield* lockRefusal(root)(lockOutcome.failure).pipe(
+					Effect.tapError(() => rollback)
+				)
+				if (asked === "held") {
+					yield* utility(db, `${root}: rolling back a refused lock`, "ROLLBACK")
+					const now = yield* Clock.monotonicTimeNanos
+					if (now >= until) {
+						return yield* cliError(new Busy({ root, refusals: refusals + 1 }))
+					}
+					yield* Effect.sleep(Duration.nanos(retryPauseNanos(refusals, until - now)))
+					return yield* run(refusals + 1)
 				}
-				yield* Effect.sleep(Duration.nanos(retryPauseNanos(refusals, until - now)))
-				return yield* run(refusals + 1)
-			}
-			if (asked === "fresh") {
 				yield* rollback
 				return yield* cliError(
 					new Diverged({
@@ -4273,13 +5336,10 @@ const commitOnlineFolder = (
 			}
 			const outcome = yield* Effect.result(
 				Effect.gen(function* () {
-					yield* fenced(db, root, h)
-					const recorded = yield* statement(
-						db,
-						`${root}: reading the generations`,
-						h.generations.text,
-						[]
-					)
+					yield* entered.release.answer
+					const foreign = yield* entered.foreign.answer
+					yield* verifyFencedRows(root, foreign.rows)
+					const recorded = yield* entered.generations.answer
 					const folders = Arr.map(recorded.rows, ([, folder = ""]) => folder)
 					const gap = Arr.findFirstIndex(
 						recorded.rows,
@@ -4293,20 +5353,13 @@ const commitOnlineFolder = (
 							})
 						)
 					}
-					const applied = yield* statement(
-						db,
-						`${root}: reading the applied receipts`,
-						h.applied.text,
-						[]
-					)
+					const applied = yield* entered.applied.answer
 					const names = Arr.map(earlier, (folder) => folder.folder)
 					const through = [...names, f.folder]
-					const same = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
-						a.length === b.length && Arr.every(Arr.zip(a, b), ([x, y]) => x === y)
-					if (same(Arr.take(folders, through.length), through)) {
+					if (sameStringList(Arr.take(folders, through.length), through)) {
 						return "alreadyApplied" as const
 					}
-					if (!same(folders, names)) {
+					if (!sameStringList(folders, names)) {
 						return yield* cliError(
 							new Diverged({
 								at,
@@ -4323,14 +5376,20 @@ const commitOnlineFolder = (
 							})
 						)
 					}
+					const acceptedAns = yield* entered.accepted.answer
+					const instAns = yield* entered.installation.answer
+					const membersAns = yield* entered.members.answer
+					const grantableAns = yield* entered.grantable.answer
+					let liveRows = (yield* entered.live.answer).rows
 					const { stated } = f
-					const serve = yield* holdsStated(
-						db,
-						root,
+					const serve = yield* verifyStatedFrom(
 						h,
 						at,
 						previous.value.stated,
 						recorded.rows,
+						acceptedAns.rows,
+						instAns.rows,
+						membersAns.rows,
 						"advance"
 					)
 					const retired = Arr.filter(
@@ -4338,39 +5397,39 @@ const commitOnlineFolder = (
 						(c) => !Arr.some(stated.accepted, (n) => n.id === c.id)
 					)
 					if (Arr.isReadonlyArrayNonEmpty(retired)) {
-						yield* settled(() => db.utility(h.retirement.lock.utility)).pipe(
-							Effect.catch((failure) =>
-								isLockNotAvailable(failure)
-									? cliError(new RetirementBusy({ at, contracts: Arr.map(retired, (c) => c.id) }))
-									: Effect.fail(faultOf(`${root}: taking the retirement barrier`, failure))
-							)
-						)
+						const barrier = yield* executeFlight(metered, (fl) => ({
+							lock: fl.add({
+								kind: "utility",
+								sql: h.retirement.lock.utility,
+								onFailure: (failure) =>
+									isLockNotAvailable(failure)
+										? cliError(new RetirementBusy({ at, contracts: Arr.map(retired, (c) => c.id) }))
+										: faultOf(`${root}: taking the retirement barrier`, failure)
+							}),
+							live: fl.statement(`${root}: reading the leases`, h.live.text, [])
+						}))
+						yield* barrier.lock.answer
+						liveRows = (yield* barrier.live.answer).rows
 					}
-					const grantable = yield* statement(
-						db,
-						`${root}: reading whether CONNECT is grantable`,
-						h.connectGrantable.text,
-						[]
-					)
-					if (grantable.rows[0]?.[0] !== "t") {
+					if (grantableAns.rows[0]?.[0] !== "t") {
 						return yield* cliError(new ConnectNotGrantable({ at }))
 					}
-					yield* checkOnlineLeases(db, root, h, at, stated)
-					yield* writeFolder(
-						db,
+					yield* verifyLeasesFrom(at, stated, liveRows)
+					const writeSteps: Array<JudgedStep> = []
+					appendFolderWriteSteps(
+						writeSteps,
 						root,
 						h,
 						f,
 						finalTxFiles,
 						stated,
 						applied.rows.length,
-						Effect.gen(function* () {
-							yield* statement(db, `${root}: serving ${f.folder}`, serve.text, [])
-							yield* statement(db, `${root}: setting the advice mode`, h.adviceMode.text, [
-								stated.advice
-							])
-						})
+						[
+							statementStep(`${root}: serving ${f.folder}`, serve.text, []),
+							statementStep(`${root}: setting the advice mode`, h.adviceMode.text, [stated.advice])
+						]
 					)
+					yield* runJudgedSteps(metered, writeSteps)
 					return "applied" as const
 				}).pipe(Effect.tapError(() => rollback))
 			)
@@ -4407,12 +5466,14 @@ const commitOnlineFolder = (
 
 /**
  * Applies one pending migration folder containing `-- grizzle: no-transaction` files (e.g. `CREATE INDEX
- * CONCURRENTLY`): acquires a session advisory lock for the installation, runs pre-final transactional segments and
- * non-transactional index builds (skipping already-valid indexes and dropping/rebuilding any invalid leftovers), and
- * finishes in one atomic history-locked commit transaction recording all contracts, generation, and receipts.
+ * CONCURRENTLY`): acquires a session advisory lock for the installation, runs pre-final transactional segments (2 RTTs
+ * on first application, exact catalog-verified per-file replay on resume) and non-transactional index builds
+ * (inspecting before building so already-valid indexes return with zero lock, dropping invalid leftovers in their own
+ * flight, and pipelining build + post-build verification), and finishes in one atomic history-locked commit
+ * transaction recording all contracts, generation, and receipts.
  */
 const applyOnlineFolder = (
-	db: Connection,
+	metered: MeteredConnection,
 	root: string,
 	h: AdminHistory,
 	earlier: ReadonlyArray<Folder>,
@@ -4420,14 +5481,8 @@ const applyOnlineFolder = (
 	until: bigint
 ): Effect.Effect<"applied" | "alreadyApplied", CliError> =>
 	Effect.gen(function* () {
-		yield* acquireOnlineAdvisoryLock(db, root, until)
-		const recorded = yield* statement(
-			db,
-			`${root}: reading the generations`,
-			h.generations.text,
-			[]
-		)
-		const folders = Arr.map(recorded.rows, ([, folder = ""]) => folder)
+		const recordedRows = yield* acquireOnlineAdvisoryLock(metered, root, h, until)
+		const folders = Arr.map(recordedRows, ([, folder = ""]) => folder)
 		const through = [...Arr.map(earlier, (folder) => folder.folder), f.folder]
 		if (
 			folders.length >= through.length &&
@@ -4440,108 +5495,13 @@ const applyOnlineFolder = (
 		const { preSegments, finalTxFiles } = partitionOnlineFiles(f.files)
 		for (const segment of preSegments) {
 			if (segment.kind === "tx") {
-				yield* runPreFinalTxSegment(db, root, at, segment.files, until)
+				yield* runPreFinalTxSegment(metered, root, at, segment.files, until)
 			} else {
-				yield* runNoTransactionFile(db, at, segment.file)
+				yield* runNoTransactionFile(metered, at, segment.file)
 			}
 		}
-		return yield* commitOnlineFolder(db, root, h, earlier, f, finalTxFiles, until)
+		return yield* commitOnlineFolder(metered, root, h, earlier, f, finalTxFiles, until)
 	}).pipe(Effect.scoped)
-
-/**
- * Inspects a parallel crossing folder inside a normal migration pass: validates it as already applied (contract,
- * receipts, and final snapshot state), yields `"crossing"` when pending so the caller commits earlier folders and
- * invokes `applyParallelCrossing`, or refuses `Diverged` otherwise.
- */
-const inspectParallelFolder = (
-	db: Connection,
-	root: string,
-	h: AdminHistory,
-	earlier: ReadonlyArray<Folder>,
-	f: Folder,
-	last: boolean,
-	held: "locked" | "fresh"
-): Effect.Effect<"applied" | "crossing", CliError> =>
-	Effect.gen(function* () {
-		const { stated } = f
-		const at = `migrations/${root}/${f.folder}`
-		if (held === "fresh") {
-			return yield* cliError(
-				new Diverged({
-					at,
-					detail:
-						"the database holds no installation, though the folders before this one are applied"
-				})
-			)
-		}
-		const recorded = yield* statement(
-			db,
-			`${root}: reading the generations`,
-			h.generations.text,
-			[]
-		)
-		const folders = Arr.map(recorded.rows, ([, folder = ""]) => folder)
-		const gap = Arr.findFirstIndex(recorded.rows, ([, , ordinal = ""], n) => ordinal !== String(n))
-		if (Option.isSome(gap)) {
-			return yield* cliError(
-				new Diverged({
-					at,
-					detail: `the history's generations are not numbered 0 to ${recorded.rows.length - 1} in order: the one in position ${gap.value} is numbered ${recorded.rows[gap.value]?.[2] ?? ""}`
-				})
-			)
-		}
-		const applied = yield* statement(
-			db,
-			`${root}: reading the applied receipts`,
-			h.applied.text,
-			[]
-		)
-		const names = Arr.map(earlier, (folder) => folder.folder)
-		const through = [...names, f.folder]
-		const same = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
-			a.length === b.length && Arr.every(Arr.zip(a, b), ([x, y]) => x === y)
-		if (last ? same(folders, through) : same(Arr.take(folders, through.length), through)) {
-			const [contract = ""] = recorded.rows[earlier.length] ?? []
-			if (hexOf(contract) !== stated.contract) {
-				return yield* cliError(
-					new Diverged({
-						at,
-						detail:
-							"the recorded generation serves a different contract from its committed snapshot"
-					})
-				)
-			}
-			const mine = Arr.filter(
-				Arr.map(applied.rows, ([folder = "", file = "", digest = ""]) => ({
-					folder,
-					file,
-					digest: hexOf(digest)
-				})),
-				(r) => r.folder === f.folder
-			)
-			if (!sameReceipts(mine, receiptsOf(f))) {
-				return yield* cliError(
-					new Diverged({
-						at,
-						detail: `applied with other files than it holds now: its ${mine.length} receipts are not its ${f.files.length} files'`
-					})
-				)
-			}
-			if (last) {
-				yield* holdsStated(db, root, h, at, stated, recorded.rows, "repeat")
-			}
-			return "applied" as const
-		}
-		if (!same(folders, names)) {
-			return yield* cliError(
-				new Diverged({
-					at,
-					detail: `the history holds ${folders.length} generations that are neither every earlier folder's nor those and this folder's`
-				})
-			)
-		}
-		return "crossing" as const
-	})
 
 /**
  * Only the crossing's two coordinator transactions can signal a retryable lock refusal.
@@ -4577,17 +5537,415 @@ const withCrossingLock =
 		return attempt(0)
 	}
 
+type EnterResult =
+	| { readonly kind: "contended"; readonly root: string }
+	| {
+			readonly kind: "entered"
+			readonly locked: ReadonlyArray<Locked>
+			readonly lockSavepoint: LockSavepointState
+	  }
+
+/**
+ * Opens the migration transaction (`BEGIN`, `SET LOCAL lock_timeout`), takes every installation's history lock NOWAIT,
+ * checks the owner fence (`ownerForeign`) in one shared verification loop across every branch, and reads locked
+ * installations' history tables in O(1) pipelined round trips: 1 RTT when all installations are installed or when a
+ * single installation is fresh.
+ */
+const enterTransaction = (
+	metered: MeteredConnection,
+	byRoot: ReadonlyArray<Loaded>,
+	freshRoots: Set<string>,
+	remainingMillis: number
+): Effect.Effect<EnterResult, CliError> =>
+	Effect.gen(function* () {
+		const db = metered.connection
+		const rollback = Effect.ignore(utility(db, "rolling back the migration", "ROLLBACK"))
+		const beginStep = utilityStep("beginning the migration", "BEGIN ISOLATION LEVEL READ COMMITTED")
+		const timeoutStep = utilityStep(
+			"bounding migration lock wait",
+			`SET LOCAL lock_timeout = '${String(remainingMillis)}ms'`
+		)
+		const checkFences = (
+			fences: ReadonlyArray<{
+				readonly root: string
+				readonly rows: ReadonlyArray<ReadonlyArray<string>>
+			}>
+		): Effect.Effect<void, CliError> =>
+			Effect.gen(function* () {
+				for (const fence of fences) {
+					yield* verifyFencedRows(fence.root, fence.rows).pipe(Effect.tapError(() => rollback))
+				}
+			})
+
+		const readLockedSnapshotAfterLock = (
+			root: string,
+			h: AdminHistory,
+			connectGrantability: ConnectGrantability
+		): Effect.Effect<LockedSnapshot, CliError> =>
+			Effect.gen(function* () {
+				const hist = yield* executeFlight(metered, (f) => ({
+					release: f.utility(
+						`${root}: releasing the lock's savepoint`,
+						"RELEASE SAVEPOINT grizzle__lock"
+					),
+					generations: f.statement(`${root}: reading the generations`, h.generations.text, []),
+					applied: f.statement(`${root}: reading the applied receipts`, h.applied.text, []),
+					accepted: f.statement(`${root}: reading the accepted contracts`, h.accepted.text, []),
+					installation: f.statement(`${root}: reading the installation`, h.installation.text, []),
+					members: f.statement(`${root}: reading the contract members`, h.members.text, []),
+					live: f.statement(`${root}: reading the leases`, h.live.text, [])
+				}))
+				yield* hist.release.answer.pipe(Effect.tapError(() => rollback))
+				const generations = (yield* hist.generations.answer.pipe(Effect.tapError(() => rollback)))
+					.rows
+				const applied = (yield* hist.applied.answer.pipe(Effect.tapError(() => rollback))).rows
+				const accepted = (yield* hist.accepted.answer.pipe(Effect.tapError(() => rollback))).rows
+				const installation = (yield* hist.installation.answer.pipe(Effect.tapError(() => rollback)))
+					.rows
+				const members = (yield* hist.members.answer.pipe(Effect.tapError(() => rollback))).rows
+				const live = (yield* hist.live.answer.pipe(Effect.tapError(() => rollback))).rows
+				return {
+					generations,
+					applied,
+					accepted,
+					installation,
+					members,
+					connectGrantability,
+					live
+				}
+			})
+
+		const enterInstalled = (): Effect.Effect<
+			EnterResult | { readonly kind: "retryFresh" },
+			CliError
+		> =>
+			Effect.gen(function* () {
+				const flight = yield* executeFlight(metered, (f) => ({
+					begin: f.add(beginStep),
+					timeout: f.add(timeoutStep),
+					locks: Arr.map(byRoot, (l) => ({
+						loaded: l,
+						savepoint: f.utility(
+							`${l.root}: marking the lock's savepoint`,
+							"SAVEPOINT grizzle__lock"
+						),
+						lock: f.utility(`${l.root}: taking the history lock`, l.admin.history.lock.utility),
+						release: f.utility(
+							`${l.root}: releasing the lock's savepoint`,
+							"RELEASE SAVEPOINT grizzle__lock"
+						)
+					})),
+					fences: Arr.map(byRoot, (l) => ({
+						loaded: l,
+						foreign: f.statement(
+							`${l.root}: reading what its role owns outside it`,
+							l.admin.history.ownerForeign.text,
+							[]
+						)
+					})),
+					histories: Arr.map(byRoot, (l) => {
+						const h = l.admin.history
+						return {
+							loaded: l,
+							generations: f.statement(
+								`${l.root}: reading the generations`,
+								h.generations.text,
+								[]
+							),
+							applied: f.statement(`${l.root}: reading the applied receipts`, h.applied.text, []),
+							accepted: f.statement(
+								`${l.root}: reading the accepted contracts`,
+								h.accepted.text,
+								[]
+							),
+							installation: f.statement(
+								`${l.root}: reading the installation`,
+								h.installation.text,
+								[]
+							),
+							members: f.statement(`${l.root}: reading the contract members`, h.members.text, []),
+							grantable: f.statement(
+								`${l.root}: reading whether CONNECT is grantable`,
+								h.connectGrantable.text,
+								[]
+							),
+							live: f.statement(`${l.root}: reading the leases`, h.live.text, [])
+						}
+					})
+				}))
+				yield* flight.begin.answer
+				yield* flight.timeout.answer.pipe(Effect.tapError(() => rollback))
+				for (const item of flight.locks) {
+					yield* item.savepoint.answer.pipe(Effect.tapError(() => rollback))
+					const lockOut = yield* item.lock.outcome
+					if (lockOut.tag === "Failed") {
+						const asked = yield* lockRefusal(item.loaded.root)(lockOut.failure).pipe(
+							Effect.tapError(() => rollback)
+						)
+						if (asked === "held") {
+							return { kind: "contended" as const, root: item.loaded.root }
+						}
+						yield* rollback
+						freshRoots.add(item.loaded.root)
+						return { kind: "retryFresh" as const }
+					}
+					yield* item.release.answer.pipe(Effect.tapError(() => rollback))
+				}
+				const fenceRows: Array<{
+					readonly root: string
+					readonly rows: ReadonlyArray<ReadonlyArray<string>>
+				}> = []
+				for (const item of flight.fences) {
+					const foreign = yield* item.foreign.answer.pipe(Effect.tapError(() => rollback))
+					fenceRows.push({ root: item.loaded.root, rows: foreign.rows })
+				}
+				yield* checkFences(fenceRows)
+				const locked: Array<Locked> = []
+				for (const item of flight.histories) {
+					const genAns = yield* item.generations.answer.pipe(Effect.tapError(() => rollback))
+					const appliedAns = yield* item.applied.answer.pipe(Effect.tapError(() => rollback))
+					const acceptedAns = yield* item.accepted.answer.pipe(Effect.tapError(() => rollback))
+					const instAns = yield* item.installation.answer.pipe(Effect.tapError(() => rollback))
+					const membersAns = yield* item.members.answer.pipe(Effect.tapError(() => rollback))
+					const grantableAns = yield* item.grantable.answer.pipe(Effect.tapError(() => rollback))
+					const liveAns = yield* item.live.answer.pipe(Effect.tapError(() => rollback))
+					locked.push({
+						...item.loaded,
+						state: {
+							kind: "locked",
+							snapshot: {
+								generations: genAns.rows,
+								applied: appliedAns.rows,
+								accepted: acceptedAns.rows,
+								installation: instAns.rows,
+								members: membersAns.rows,
+								connectGrantability: connectGrantabilityOf(grantableAns.rows),
+								live: liveAns.rows
+							}
+						}
+					})
+				}
+				return { kind: "entered" as const, locked, lockSavepoint: "Clear" }
+			})
+
+		if (freshRoots.size === 0) {
+			const fast = yield* enterInstalled()
+			if (fast.kind !== "retryFresh") {
+				return fast
+			}
+		}
+
+		const only = byRoot[0]
+		if (byRoot.length === 1 && only !== undefined) {
+			const h = only.admin.history
+			const flight = yield* executeFlight(metered, (f) => ({
+				begin: f.add(beginStep),
+				timeout: f.add(timeoutStep),
+				foreign: f.statement(
+					`${only.root}: reading what its role owns outside it`,
+					h.ownerForeign.text,
+					[]
+				),
+				grantable: f.statement(
+					`${only.root}: reading whether CONNECT is grantable`,
+					h.connectGrantable.text,
+					[]
+				),
+				savepoint: f.utility(
+					`${only.root}: marking the lock's savepoint`,
+					"SAVEPOINT grizzle__lock"
+				),
+				lock: f.utility(`${only.root}: taking the history lock`, h.lock.utility)
+			}))
+			yield* flight.begin.answer
+			yield* flight.timeout.answer.pipe(Effect.tapError(() => rollback))
+			const foreign = yield* flight.foreign.answer.pipe(Effect.tapError(() => rollback))
+			const grantable = yield* flight.grantable.answer.pipe(Effect.tapError(() => rollback))
+			const connectGrantability = connectGrantabilityOf(grantable.rows)
+			yield* flight.savepoint.answer.pipe(Effect.tapError(() => rollback))
+			const lockOut = yield* flight.lock.outcome
+			if (lockOut.tag === "Failed") {
+				const asked = yield* lockRefusal(only.root)(lockOut.failure).pipe(
+					Effect.tapError(() => rollback)
+				)
+				if (asked === "held") {
+					return { kind: "contended" as const, root: only.root }
+				}
+				yield* checkFences([{ root: only.root, rows: foreign.rows }])
+				return {
+					kind: "entered" as const,
+					locked: [
+						{
+							...only,
+							state: { kind: "fresh", connectGrantability }
+						}
+					],
+					lockSavepoint: "Standing"
+				}
+			}
+			yield* checkFences([{ root: only.root, rows: foreign.rows }])
+			const snapshot = yield* readLockedSnapshotAfterLock(only.root, h, connectGrantability)
+			return {
+				kind: "entered" as const,
+				locked: [{ ...only, state: { kind: "locked", snapshot } }],
+				lockSavepoint: "Clear"
+			}
+		}
+
+		const initFlight = yield* executeFlight(metered, (f) => ({
+			begin: f.add(beginStep),
+			timeout: f.add(timeoutStep),
+			roots: Arr.map(byRoot, (l) => ({
+				loaded: l,
+				foreign: f.statement(
+					`${l.root}: reading what its role owns outside it`,
+					l.admin.history.ownerForeign.text,
+					[]
+				),
+				grantable: f.statement(
+					`${l.root}: reading whether CONNECT is grantable`,
+					l.admin.history.connectGrantable.text,
+					[]
+				)
+			}))
+		}))
+		yield* initFlight.begin.answer
+		yield* initFlight.timeout.answer.pipe(Effect.tapError(() => rollback))
+		const initRoots: Array<{
+			readonly loaded: Loaded
+			readonly foreignRows: ReadonlyArray<ReadonlyArray<string>>
+			readonly connectGrantability: ConnectGrantability
+		}> = []
+		for (const item of initFlight.roots) {
+			const foreign = yield* item.foreign.answer.pipe(Effect.tapError(() => rollback))
+			const grantable = yield* item.grantable.answer.pipe(Effect.tapError(() => rollback))
+			initRoots.push({
+				loaded: item.loaded,
+				foreignRows: foreign.rows,
+				connectGrantability: connectGrantabilityOf(grantable.rows)
+			})
+		}
+
+		const locked: Array<Locked> = []
+		let lockSavepoint: LockSavepointState = "Clear"
+		for (const item of initRoots) {
+			const { loaded: l, connectGrantability } = item
+			const h = l.admin.history
+			const expectingInstalled = !freshRoots.has(l.root)
+			const savepointBeforeLock = lockSavepoint
+			lockSavepoint = "Clear"
+			const lockFlight = yield* executeFlight(metered, (f) => {
+				const cleanup =
+					savepointBeforeLock === "Standing"
+						? [
+								f.utility(
+									`${l.root}: undoing a refused lock`,
+									"ROLLBACK TO SAVEPOINT grizzle__lock"
+								),
+								f.utility(
+									`${l.root}: releasing the lock's savepoint`,
+									"RELEASE SAVEPOINT grizzle__lock"
+								)
+							]
+						: []
+				const savepoint = f.utility(
+					`${l.root}: marking the lock's savepoint`,
+					"SAVEPOINT grizzle__lock"
+				)
+				const lock = f.utility(`${l.root}: taking the history lock`, h.lock.utility)
+				const installedHist = expectingInstalled
+					? {
+							kind: "some" as const,
+							release: f.utility(
+								`${l.root}: releasing the lock's savepoint`,
+								"RELEASE SAVEPOINT grizzle__lock"
+							),
+							generations: f.statement(
+								`${l.root}: reading the generations`,
+								h.generations.text,
+								[]
+							),
+							applied: f.statement(`${l.root}: reading the applied receipts`, h.applied.text, []),
+							accepted: f.statement(
+								`${l.root}: reading the accepted contracts`,
+								h.accepted.text,
+								[]
+							),
+							installation: f.statement(
+								`${l.root}: reading the installation`,
+								h.installation.text,
+								[]
+							),
+							members: f.statement(`${l.root}: reading the contract members`, h.members.text, []),
+							live: f.statement(`${l.root}: reading the leases`, h.live.text, [])
+						}
+					: { kind: "none" as const }
+				return { cleanup, savepoint, lock, installedHist }
+			})
+			for (const c of lockFlight.cleanup) {
+				yield* c.answer.pipe(Effect.tapError(() => rollback))
+			}
+			yield* lockFlight.savepoint.answer.pipe(Effect.tapError(() => rollback))
+			const lockOut = yield* lockFlight.lock.outcome
+			if (lockOut.tag === "Failed") {
+				const asked = yield* lockRefusal(l.root)(lockOut.failure).pipe(
+					Effect.tapError(() => rollback)
+				)
+				if (asked === "held") {
+					return { kind: "contended" as const, root: l.root }
+				}
+				lockSavepoint = "Standing"
+				locked.push({ ...l, state: { kind: "fresh", connectGrantability } })
+				continue
+			}
+			if (lockFlight.installedHist.kind === "some") {
+				const ih = lockFlight.installedHist
+				yield* ih.release.answer.pipe(Effect.tapError(() => rollback))
+				const genAns = yield* ih.generations.answer.pipe(Effect.tapError(() => rollback))
+				const appliedAns = yield* ih.applied.answer.pipe(Effect.tapError(() => rollback))
+				const acceptedAns = yield* ih.accepted.answer.pipe(Effect.tapError(() => rollback))
+				const instAns = yield* ih.installation.answer.pipe(Effect.tapError(() => rollback))
+				const membersAns = yield* ih.members.answer.pipe(Effect.tapError(() => rollback))
+				const liveAns = yield* ih.live.answer.pipe(Effect.tapError(() => rollback))
+				locked.push({
+					...l,
+					state: {
+						kind: "locked",
+						snapshot: {
+							generations: genAns.rows,
+							applied: appliedAns.rows,
+							accepted: acceptedAns.rows,
+							installation: instAns.rows,
+							members: membersAns.rows,
+							connectGrantability,
+							live: liveAns.rows
+						}
+					}
+				})
+			} else {
+				const snapshot = yield* readLockedSnapshotAfterLock(l.root, h, connectGrantability)
+				locked.push({ ...l, state: { kind: "locked", snapshot } })
+			}
+		}
+		yield* checkFences(
+			Arr.map(initRoots, (item) => ({ root: item.loaded.root, rows: item.foreignRows }))
+		)
+		return { kind: "entered" as const, locked, lockSavepoint }
+	})
+
 /**
  * `grizzle migrate` with an explicit parallel crossing execution configuration (`pagesPerSlice` and `workerLimit`):
- * non-crossing folders apply in ONE transaction; any pending parallel crossing folder commits earlier non-crossing
- * folders first, runs `applyParallelCrossing`, and then continues with any remaining folders.
+ * non-crossing folders apply in ONE transaction with each transaction segment pipelined into O(1) wire round trips;
+ * any pending parallel crossing or online folder commits earlier non-crossing folders first, runs its executor, and
+ * then continues with any remaining folders. Returns the structured `MigrateReport`.
  */
 const migrateWithCrossingConfig = (
 	project: Project,
 	lockWait: LockWait,
 	crossingConfig: CrossingExecutionConfig
-): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
+): Effect.Effect<MigrateReport, CliError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
+		const startedNanos = yield* Clock.monotonicTimeNanos
 		const installations = yield* installationsOf(project)
 		const loaded: Array<Loaded> = []
 		for (const i of installations) {
@@ -4599,118 +5957,394 @@ const migrateWithCrossingConfig = (
 			loaded,
 			Order.mapInput(textOrder, (l: Loaded) => l.root)
 		)
-		yield* Effect.gen(function* () {
-			const db = yield* Effect.mapError(adminConnection, (u) =>
+		let mainRoundTrips = 0
+		let workerRoundTrips = 0
+		let connections = 0
+		let peakBufferedBytes = 0
+		const finalDecided = yield* Effect.gen(function* () {
+			const metered = yield* Effect.mapError(meteredAdminConnection, (u) =>
 				cliError(new DatabaseFault({ detail: `connecting: ${u.detail}` }))
 			)
-			for (const l of byRoot) {
-				yield* extensionsPresent(db, l.root, l.admin.history)
-				const advice: "Off" | "On" = Arr.some(l.folders, (f) => f.stated.advice === "On")
-					? "On"
-					: "Off"
-				yield* installerHolds(db, l.root, l.admin.history, project.installer, advice, rolesOf(l))
-				yield* largeObjectsRefused(db, l.root, l.admin.history)
-			}
-			const fresh: Array<Loaded> = []
-			for (const l of byRoot) {
-				if (yield* isFresh(db, l.root, l.admin.history)) {
-					fresh.push(l)
-				}
-			}
-			yield* lockTableHolds(db, fresh)
-			yield* orphansDropped(db, fresh)
+			connections += 1
+			const db = metered.connection
+			const freshRoots = yield* checkPreFlight(metered, project.installer, byRoot)
 			const now = yield* Clock.monotonicTimeNanos
 			const until = now + lockWait.nanos
 			const rollback = Effect.ignore(utility(db, "rolling back the migration", "ROLLBACK"))
-			const enter = Effect.gen(function* () {
-				const locked: Array<Locked> = []
-				for (const l of byRoot) {
-					const asked = yield* lockOf(db, l.root, l.admin.history)
-					if (asked === "held") {
-						return { kind: "contended", root: l.root } as const
-					}
-					locked.push({ ...l, state: asked })
-				}
-				for (const l of byRoot) {
-					yield* fenced(db, l.root, l.admin.history)
-				}
-				return { kind: "entered", locked } as const
-			})
-			const decide = (locked: ReadonlyArray<Locked>): Effect.Effect<DecidePass, CliError> =>
+
+			const decide = (
+				locked: ReadonlyArray<Locked>,
+				initialLockSavepoint: LockSavepointState
+			): Effect.Effect<DecidePass, CliError> =>
 				Effect.gen(function* () {
 					const decided: Array<Readonly<{ at: string; decision: Decision }>> = []
-					for (const l of yield* inApplyOrder(locked)) {
-						const earlier: Array<Folder> = []
-						for (const [n, f] of l.folders.entries()) {
-							if (isParallelCrossing(f)) {
-								const status = yield* inspectParallelFolder(
-									db,
-									l.root,
-									l.admin.history,
-									earlier,
-									f,
-									n === l.folders.length - 1,
-									n === 0 ? l.state : "locked"
+					const pendingSteps: Array<JudgedStep> = []
+					let lockSavepoint: LockSavepointState = initialLockSavepoint
+
+					const addSavepointCleanup = (target: Array<JudgedStep>): void => {
+						if (lockSavepoint === "Standing") {
+							target.push(
+								uncheckedStep(
+									utilityStep("undoing a refused lock", "ROLLBACK TO SAVEPOINT grizzle__lock")
+								),
+								uncheckedStep(
+									utilityStep("releasing the lock's savepoint", "RELEASE SAVEPOINT grizzle__lock")
 								)
-								if (status === "crossing") {
+							)
+							lockSavepoint = "Clear"
+						}
+					}
+
+					const flushPending = (): Effect.Effect<void, CliError> =>
+						Effect.gen(function* () {
+							if (pendingSteps.length === 0) {
+								return
+							}
+							const batch = [...pendingSteps]
+							pendingSteps.length = 0
+							yield* runJudgedSteps(metered, batch)
+						})
+
+					/**
+					 * Raises a TypeScript-decided refusal only after every earlier queued folder's SQL steps and
+					 * member checks have executed and passed in exact base order.
+					 */
+					const refuse = (error: CliError): Effect.Effect<never, CliError> =>
+						Effect.gen(function* () {
+							yield* flushPending()
+							return yield* error
+						})
+
+					const refuseReason = (reason: CliError["reason"]): Effect.Effect<never, CliError> =>
+						reason.pipe(cliError, refuse)
+
+					const judge = <A>(effect: Effect.Effect<A, CliError>): Effect.Effect<A, CliError> =>
+						Effect.catch(effect, (err) => refuse(err))
+
+					for (const l of yield* inApplyOrder(locked)) {
+						const h = l.admin.history
+						const earlier: Array<Folder> = []
+						let rootState:
+							| { readonly kind: "fresh"; readonly connectGrantability: ConnectGrantability }
+							| {
+									readonly kind: "locked"
+									readonly snapshot: LockedSnapshot
+									live: ReadonlyArray<ReadonlyArray<string>>
+							  }
+							| {
+									readonly kind: "queuedPending"
+									previousStated: Stated
+									receiptCount: number
+									readonly connectGrantability: ConnectGrantability
+									live: ReadonlyArray<ReadonlyArray<string>>
+							  } =
+							l.state.kind === "fresh"
+								? { kind: "fresh", connectGrantability: l.state.connectGrantability }
+								: {
+										kind: "locked",
+										snapshot: l.state.snapshot,
+										live: l.state.snapshot.live
+									}
+
+						/**
+						 * Flushes all earlier queued folders' SQL steps and member checks BEFORE taking the
+						 * ACCESS EXCLUSIVE retirement barrier, so the barrier is never held during earlier folders'
+						 * files and an earlier folder's failure never triggers or is masked by GZ0931.
+						 */
+						const takeRetirementBarrier = (
+							at: string,
+							retired: Arr.NonEmptyReadonlyArray<Contract>
+						): Effect.Effect<ReadonlyArray<ReadonlyArray<string>>, CliError> =>
+							Effect.gen(function* () {
+								yield* flushPending()
+								const savepointBeforeBarrier = lockSavepoint
+								lockSavepoint = "Clear"
+								const barrier = yield* executeFlight(metered, (f) => ({
+									cleanup:
+										savepointBeforeBarrier === "Standing"
+											? [
+													f.utility(
+														"undoing a refused lock",
+														"ROLLBACK TO SAVEPOINT grizzle__lock"
+													),
+													f.utility(
+														"releasing the lock's savepoint",
+														"RELEASE SAVEPOINT grizzle__lock"
+													)
+												]
+											: [],
+									lock: f.add({
+										kind: "utility",
+										sql: h.retirement.lock.utility,
+										onFailure: (failure) =>
+											isLockNotAvailable(failure)
+												? cliError(
+														new RetirementBusy({ at, contracts: Arr.map(retired, (c) => c.id) })
+													)
+												: faultOf(`${l.root}: taking the retirement barrier`, failure)
+									}),
+									live: f.statement(`${l.root}: reading the leases`, h.live.text, [])
+								}))
+								for (const c of barrier.cleanup) {
+									yield* c.answer
+								}
+								yield* barrier.lock.answer
+								return (yield* barrier.live.answer).rows
+							})
+
+						for (const [n, f] of l.folders.entries()) {
+							const at = `migrations/${l.root}/${f.folder}`
+							const last = n === l.folders.length - 1
+							const { stated } = f
+							const isCrossing = isParallelCrossing(f)
+							const isOnline = !isCrossing && hasMultiTransactionFiles(f)
+
+							if (rootState.kind === "fresh") {
+								if (isCrossing || isOnline || stated.ordinal !== 0n) {
+									return yield* refuseReason(
+										new Diverged({
+											at,
+											detail:
+												"the database holds no installation, though the folders before this one are applied"
+										})
+									)
+								}
+								if (rootState.connectGrantability === "NotGrantable") {
+									return yield* refuseReason(new ConnectNotGrantable({ at }))
+								}
+								addSavepointCleanup(pendingSteps)
+								appendFolderWriteSteps(pendingSteps, l.root, h, f, f.files, stated, 0, [
+									statementStep(`${l.root}: installing`, h.install.text, [stated.advice])
+								])
+								decided.push({ at, decision: "pending" })
+								earlier.push(f)
+								rootState = {
+									kind: "queuedPending",
+									previousStated: stated,
+									receiptCount: f.files.length,
+									connectGrantability: rootState.connectGrantability,
+									live: []
+								}
+								continue
+							}
+
+							if (rootState.kind === "queuedPending") {
+								if (isCrossing) {
+									yield* flushPending()
 									return {
 										kind: "crossing" as const,
 										decided,
 										target: { root: l.root, admin: l.admin, earlier, folder: f }
 									}
 								}
-								decided.push({ at: `migrations/${l.root}/${f.folder}`, decision: "applied" })
-								earlier.push(f)
-								continue
-							}
-							if (hasMultiTransactionFiles(f)) {
-								const status = yield* inspectNoTxFolder(
-									db,
-									l.root,
-									l.admin.history,
-									earlier,
-									f,
-									n === l.folders.length - 1,
-									n === 0 ? l.state : "locked"
-								)
-								if (status === "online") {
+								if (isOnline) {
+									if (rootState.connectGrantability === "NotGrantable") {
+										return yield* refuseReason(new ConnectNotGrantable({ at }))
+									}
+									yield* judge(verifyLeasesFrom(at, stated, rootState.live))
+									yield* flushPending()
 									return {
 										kind: "online" as const,
 										decided,
 										target: { root: l.root, admin: l.admin, earlier, folder: f }
 									}
 								}
-								decided.push({ at: `migrations/${l.root}/${f.folder}`, decision: "applied" })
+								const retired = Arr.filter(
+									rootState.previousStated.accepted,
+									(c) => !Arr.some(stated.accepted, (next) => next.id === c.id)
+								)
+								if (Arr.isReadonlyArrayNonEmpty(retired)) {
+									rootState.live = yield* takeRetirementBarrier(at, retired)
+								}
+								if (rootState.connectGrantability === "NotGrantable") {
+									return yield* refuseReason(new ConnectNotGrantable({ at }))
+								}
+								yield* judge(verifyLeasesFrom(at, stated, rootState.live))
+								addSavepointCleanup(pendingSteps)
+								appendFolderWriteSteps(
+									pendingSteps,
+									l.root,
+									h,
+									f,
+									f.files,
+									stated,
+									rootState.receiptCount,
+									[
+										statementStep(`${l.root}: serving ${f.folder}`, h.serveFromReady.text, []),
+										statementStep(`${l.root}: setting the advice mode`, h.adviceMode.text, [
+											stated.advice
+										])
+									]
+								)
+								decided.push({ at, decision: "pending" })
+								earlier.push(f)
+								rootState.previousStated = stated
+								rootState.receiptCount += f.files.length
+								continue
+							}
+
+							const snap: LockedSnapshot = rootState.snapshot
+							const folders = Arr.map(snap.generations, ([, folder = ""]) => folder)
+							const gap = Arr.findFirstIndex(
+								snap.generations,
+								([, , ordinal = ""], pos) => ordinal !== String(pos)
+							)
+							if (Option.isSome(gap)) {
+								return yield* refuseReason(
+									new Diverged({
+										at,
+										detail: `the history's generations are not numbered 0 to ${snap.generations.length - 1} in order: the one in position ${gap.value} is numbered ${snap.generations[gap.value]?.[2] ?? ""}`
+									})
+								)
+							}
+							const names = Arr.map(earlier, (folder) => folder.folder)
+							const through = [...names, f.folder]
+							if (
+								last
+									? sameStringList(folders, through)
+									: sameStringList(Arr.take(folders, through.length), through)
+							) {
+								const [contract = ""] = snap.generations[earlier.length] ?? []
+								if (hexOf(contract) !== stated.contract) {
+									return yield* refuseReason(
+										new Diverged({
+											at,
+											detail:
+												"the recorded generation serves a different contract from its committed snapshot"
+										})
+									)
+								}
+								const mine = Arr.filter(
+									Arr.map(snap.applied, ([folder = "", file = "", digest = ""]) => ({
+										folder,
+										file,
+										digest: hexOf(digest)
+									})),
+									(r) => r.folder === f.folder
+								)
+								if (!sameReceipts(mine, receiptsOf(f))) {
+									return yield* refuseReason(
+										new Diverged({
+											at,
+											detail: `applied with other files than it holds now: its ${mine.length} receipts are not its ${f.files.length} files'`
+										})
+									)
+								}
+								if (last) {
+									yield* judge(
+										verifyStatedFrom(
+											h,
+											at,
+											stated,
+											snap.generations,
+											snap.accepted,
+											snap.installation,
+											snap.members,
+											"repeat"
+										)
+									)
+								}
+								decided.push({ at, decision: "applied" })
 								earlier.push(f)
 								continue
 							}
-							const decision = yield* applyFolder(
-								db,
-								l.root,
-								l.admin.history,
-								earlier,
-								f,
-								n === l.folders.length - 1,
-								n === 0 ? l.state : "locked"
+							if (!sameStringList(folders, names)) {
+								return yield* refuseReason(
+									new Diverged({
+										at,
+										detail: `the history holds ${folders.length} generations that are neither every earlier folder's nor those and this folder's`
+									})
+								)
+							}
+							if (isCrossing) {
+								yield* flushPending()
+								return {
+									kind: "crossing" as const,
+									decided,
+									target: { root: l.root, admin: l.admin, earlier, folder: f }
+								}
+							}
+							const previous = Arr.last(earlier)
+							if (Option.isNone(previous)) {
+								return yield* refuseReason(
+									new Diverged({
+										at,
+										detail: "the installation exists without an applied generation"
+									})
+								)
+							}
+							const serve = yield* judge(
+								verifyStatedFrom(
+									h,
+									at,
+									previous.value.stated,
+									snap.generations,
+									snap.accepted,
+									snap.installation,
+									snap.members,
+									"advance"
+								)
 							)
-							decided.push({ at: `migrations/${l.root}/${f.folder}`, decision })
+							if (isOnline) {
+								if (snap.connectGrantability === "NotGrantable") {
+									return yield* refuseReason(new ConnectNotGrantable({ at }))
+								}
+								yield* judge(verifyLeasesFrom(at, stated, rootState.live))
+								yield* flushPending()
+								return {
+									kind: "online" as const,
+									decided,
+									target: { root: l.root, admin: l.admin, earlier, folder: f }
+								}
+							}
+							const retired = Arr.filter(
+								previous.value.stated.accepted,
+								(c) => !Arr.some(stated.accepted, (next) => next.id === c.id)
+							)
+							if (Arr.isReadonlyArrayNonEmpty(retired)) {
+								rootState.live = yield* takeRetirementBarrier(at, retired)
+							}
+							if (snap.connectGrantability === "NotGrantable") {
+								return yield* refuseReason(new ConnectNotGrantable({ at }))
+							}
+							yield* judge(verifyLeasesFrom(at, stated, rootState.live))
+							addSavepointCleanup(pendingSteps)
+							appendFolderWriteSteps(
+								pendingSteps,
+								l.root,
+								h,
+								f,
+								f.files,
+								stated,
+								snap.applied.length,
+								[
+									statementStep(`${l.root}: serving ${f.folder}`, serve.text, []),
+									statementStep(`${l.root}: setting the advice mode`, h.adviceMode.text, [
+										stated.advice
+									])
+								]
+							)
+							decided.push({ at, decision: "pending" })
 							earlier.push(f)
+							rootState = {
+								kind: "queuedPending",
+								previousStated: stated,
+								receiptCount: snap.applied.length + f.files.length,
+								connectGrantability: snap.connectGrantability,
+								live: rootState.live
+							}
 						}
 					}
+					yield* flushPending()
 					return { kind: "done" as const, decided }
 				})
+
 			const attempt = (refusals: number): Effect.Effect<DecidePass, CliError> =>
 				Effect.gen(function* () {
 					const remainingMillis = attemptLockTimeoutMillis(
 						until - (yield* Clock.monotonicTimeNanos)
 					)
-					yield* utility(db, "beginning the migration", "BEGIN ISOLATION LEVEL READ COMMITTED")
-					yield* utility(
-						db,
-						"bounding migration lock wait",
-						`SET LOCAL lock_timeout = '${String(remainingMillis)}ms'`
-					)
-					const entered = yield* enter.pipe(Effect.tapError(() => rollback))
+					const entered = yield* enterTransaction(metered, byRoot, freshRoots, remainingMillis)
 					if (entered.kind === "contended") {
 						yield* utility(db, `${entered.root}: rolling back a refused lock`, "ROLLBACK")
 						const at = yield* Clock.monotonicTimeNanos
@@ -4721,7 +6355,7 @@ const migrateWithCrossingConfig = (
 						return yield* attempt(refusals + 1)
 					}
 					const outcome = yield* Effect.result(
-						decide(entered.locked).pipe(Effect.tapError(() => rollback))
+						decide(entered.locked, entered.lockSavepoint).pipe(Effect.tapError(() => rollback))
 					)
 					if (Result.isFailure(outcome)) {
 						const err = outcome.failure
@@ -4747,16 +6381,46 @@ const migrateWithCrossingConfig = (
 								})
 							)
 						}
+						for (const d of pass.decided) {
+							if (d.decision !== "pending") {
+								continue
+							}
+							const parts = Str.split("/")(d.at)
+							const committedRoot = parts[1]
+							if (committedRoot !== undefined) {
+								freshRoots.delete(committedRoot)
+							}
+						}
 					} else {
 						yield* utility(db, "ending a no-op", "ROLLBACK")
 					}
 					return pass
 				})
+
 			const appliedAts = new Set<string>()
-			const openWorker = Effect.mapError(adminConnection, (u) =>
+			const openWorker = Effect.mapError(meteredAdminConnection, (u) =>
 				cliError(new DatabaseFault({ detail: `connecting parallel crossing worker: ${u.detail}` }))
+			).pipe(
+				Effect.tap((worker) =>
+					Effect.sync(() => {
+						connections += 1
+					}).pipe(
+						Effect.andThen(
+							Effect.addFinalizer(() =>
+								Effect.sync(() => {
+									workerRoundTrips += worker.roundTrips()
+									const peak = worker.peakBufferedBytes()
+									if (peak > peakBufferedBytes) {
+										peakBufferedBytes = peak
+									}
+								})
+							)
+						)
+					)
+				),
+				Effect.map((worker) => worker.connection)
 			)
-			let finalDecided: Decided = []
+			let decidedAll: Decided = []
 			for (;;) {
 				const pass = yield* attempt(0)
 				for (const d of pass.decided) {
@@ -4765,14 +6429,14 @@ const migrateWithCrossingConfig = (
 					}
 				}
 				if (pass.kind === "done") {
-					finalDecided = Arr.map(pass.decided, (d) =>
+					decidedAll = Arr.map(pass.decided, (d) =>
 						appliedAts.has(d.at) ? { at: d.at, decision: "pending" as const } : d
 					)
 					break
 				}
 				if (pass.kind === "online") {
 					const status = yield* applyOnlineFolder(
-						db,
+						metered,
 						pass.target.root,
 						pass.target.admin.history,
 						pass.target.earlier,
@@ -4781,6 +6445,7 @@ const migrateWithCrossingConfig = (
 					)
 					if (status === "applied") {
 						appliedAts.add(`migrations/${pass.target.root}/${pass.target.folder.folder}`)
+						freshRoots.delete(pass.target.root)
 					}
 					continue
 				}
@@ -4795,21 +6460,43 @@ const migrateWithCrossingConfig = (
 					openWorker
 				)
 				appliedAts.add(`migrations/${pass.target.root}/${pass.target.folder.folder}`)
+				freshRoots.delete(pass.target.root)
 			}
-			for (const d of finalDecided) {
+			mainRoundTrips = metered.roundTrips()
+			const mainPeak = metered.peakBufferedBytes()
+			if (mainPeak > peakBufferedBytes) {
+				peakBufferedBytes = mainPeak
+			}
+			for (const d of decidedAll) {
 				yield* Console.log(`${d.at} ${d.decision === "applied" ? "already applied" : "applied"}`)
 			}
+			return decidedAll
 		}).pipe(Effect.scoped)
+		const elapsedMillis = Math.round(
+			Number((yield* Clock.monotonicTimeNanos) - startedNanos) / Number(nanosPerMillisecond)
+		)
+		return {
+			folders: Arr.map(finalDecided, (d): MigrateFolderDecision => ({
+				at: d.at,
+				decision: d.decision === "applied" ? "already applied" : "applied"
+			})),
+			mainRoundTrips,
+			workerRoundTrips,
+			connections,
+			peakBufferedBytes,
+			elapsedMillis
+		}
 	})
 
 /**
- * `grizzle migrate`: every installation's committed folders applied in ONE transaction (with parallel crossing
- * folders running through the atomic 2-TX parallel executor), publishers before their readers.
+ * `grizzle migrate`: every installation's committed folders applied in ONE transaction with pipelined segments
+ * (and parallel crossing / online folders running through their executors), publishers before their readers,
+ * returning the measured post-startup wire round-trip counts per connection and elapsed duration for honest rehearsals.
  */
 export const migrate = (
 	project: Project,
 	lockWait: LockWait
-): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
+): Effect.Effect<MigrateReport, CliError, FileSystem.FileSystem | Path.Path> =>
 	migrateWithCrossingConfig(project, lockWait, defaultCrossingExecutionConfig)
 
 /** One deployment's leases in one installation, as `grizzle drain` read them under the installation's history lock. */

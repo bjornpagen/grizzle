@@ -25,6 +25,9 @@ export interface Declared {
 	readonly arguments: ReadonlyMap<string, string>
 }
 
+/** Whether `grizzle migrate` prints only its folder decisions (`default`) or also its wire round-trip summary (`report`). */
+export type MigrateOutput = { readonly kind: "default" } | { readonly kind: "report" }
+
 export type Command =
 	| { readonly kind: "help" }
 	| { readonly kind: "generate"; readonly config: string }
@@ -42,7 +45,12 @@ export type Command =
 			readonly declared: Declared
 			readonly steps: ReadonlyArray<StepArgument>
 	  }
-	| { readonly kind: "migrate"; readonly config: string; readonly lockWait: LockWait }
+	| {
+			readonly kind: "migrate"
+			readonly config: string
+			readonly lockWait: LockWait
+			readonly output: MigrateOutput
+	  }
 	| { readonly kind: "ready"; readonly config: string }
 	| {
 			readonly kind: "drain"
@@ -117,10 +125,26 @@ export const usage = `Usage:
       refused while that v1 login can still write a carried table, as any role it can act as (inherited, or SET
       ROLE to), printing the REVOKE statements to run at v1, which end all of its reach; a login that only reads
       keeps reading v1.
-  grizzle migrate <config> --lock-wait <seconds>
+  grizzle migrate <config> --lock-wait <seconds> [--report]
       apply each installation's committed folders, in order, to the database PostgreSQL's environment
       names (PGHOST, PGDATABASE, ...): each folder in one transaction under the installation's history
-      lock, waited for at most <seconds> (a positive whole number); an applied folder is a no-op.
+      lock, waited for at most <seconds> (a positive whole number), pipelining single-transaction batches
+      in O(1) wire round trips (typically 4) and qualifying online pre-final segments in two wire round
+      trips on first application (per file on resume, intra-segment dependency, implicit relation/type
+      collision, function overload, or whenever an always-run or unrecognised file precedes a probed file);
+      once a qualifying segment's write flight (SET LOCAL lock_timeout, its statements, and COMMIT) is
+      sent, the client's death or connection drop does not decide the outcome: PostgreSQL commits the
+      segment whole only if every queued statement succeeds within the attempt's lock_timeout (at most
+      1 s), otherwise it rolls back whole; on connection loss grizzle migrate exits 70 (GZ0922) naming
+      bounding migration lock wait (before the SET LOCAL reply), the first file whose reply was lost,
+      or committing pre-online statements (if only the COMMIT reply was lost), and in both outcomes the
+      next run reads the catalog via read-only probes and converges; an applied folder is a no-op.
+      With --report, also prints the measured post-startup PostgreSQL wire query/sync round-trip counts
+      (main connection and parallel crossing workers separately, connection count) and local elapsed time
+      so a rehearsal can estimate added post-startup network latency (mainRoundTrips * prodRttMs for one
+      connection, or at most (mainRoundTrips + workerRoundTrips) * prodRttMs when workers overlap; counts
+      post-startup query/sync RTTs only and excludes per-connection TCP/TLS/startup handshakes, production
+      server execution, lock waits, and bandwidth transfer time).
   grizzle ready <config>
       read-only deploy pre-flight against the database PostgreSQL's environment names (PGHOST, PGDATABASE, ...):
       prove every installation is installed, in state ready, and accepts this build's compiled contract
@@ -329,26 +353,49 @@ export const argumentAt =
 		return undefined
 	}
 
-/** `--lock-wait <seconds>` or `--lock-wait=<seconds>`, a positive whole number, and nothing after it. */
-const readLockWait = (
+/**
+ * `--lock-wait <seconds>` (or `--lock-wait=<seconds>`), a positive whole number, and optional `--report` in either
+ * order. Any argument list without `--report` / `--report=...` yields the exact refusal text of `--lock-wait` alone.
+ */
+const readMigrateFlags = (
 	args: ReadonlyArray<string>
-): { readonly kind: "read"; readonly lockWait: LockWait } | Malformed => {
+):
+	| { readonly kind: "read"; readonly lockWait: LockWait; readonly output: MigrateOutput }
+	| Malformed => {
 	const refused = malformed(
 		"grizzle migrate takes its configuration file and --lock-wait <seconds>, a positive whole number"
 	)
-	const [arg, ...after] = args
-	if (arg === undefined) {
-		return refused
+	let lockWait: { readonly kind: "none" } | { readonly kind: "set"; readonly value: LockWait } = {
+		kind: "none"
 	}
-	const split = splitAt(arg, "=")
-	const flag = split.kind === "split" ? split.left : arg
-	const [value, ...extra] = split.kind === "split" ? [split.right, ...after] : after
-	if (flag !== "--lock-wait" || value === undefined || !isIndexText(value) || value === "0") {
-		return refused
+	let output: MigrateOutput = { kind: "default" }
+	let left: ReadonlyArray<string> = args
+	while (Arr.isReadonlyArrayNonEmpty(left)) {
+		const [arg, ...after] = left
+		if (arg === "--report") {
+			if (output.kind === "report") {
+				return malformed("grizzle migrate takes --report at most once")
+			}
+			output = { kind: "report" }
+			left = after
+			continue
+		}
+		if (Str.startsWith("--report=")(arg)) {
+			return malformed("--report takes no value")
+		}
+		if (lockWait.kind === "set") {
+			return malformed(`grizzle migrate takes nothing after --lock-wait: ${Arr.join(left, " ")}`)
+		}
+		const split = splitAt(arg, "=")
+		const flag = split.kind === "split" ? split.left : arg
+		const [value, ...extra] = split.kind === "split" ? [split.right, ...after] : after
+		if (flag !== "--lock-wait" || value === undefined || !isIndexText(value) || value === "0") {
+			return refused
+		}
+		lockWait = { kind: "set", value: { nanos: BigInt(value) * 1_000_000_000n } }
+		left = extra
 	}
-	return Arr.isArrayNonEmpty(extra)
-		? malformed(`grizzle migrate takes nothing after --lock-wait: ${Arr.join(extra, " ")}`)
-		: { kind: "read", lockWait: { nanos: BigInt(value) * 1_000_000_000n } }
+	return lockWait.kind === "none" ? refused : { kind: "read", lockWait: lockWait.value, output }
 }
 
 /** A command's name: the words it is written as and the arguments after them, or no command's. */
@@ -435,10 +482,13 @@ export const parseCommand = (argv: ReadonlyArray<string>): Parsed => {
 					}
 		}
 		case "migrate": {
-			const read = readLockWait(rest)
+			const read = readMigrateFlags(rest)
 			return read.kind === "malformed"
 				? read
-				: { kind: "command", command: { kind: "migrate", config, lockWait: read.lockWait } }
+				: {
+						kind: "command",
+						command: { kind: "migrate", config, lockWait: read.lockWait, output: read.output }
+					}
 		}
 		case "migrateCross":
 			return readCross(config, rest)

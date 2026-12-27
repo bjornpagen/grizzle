@@ -1020,8 +1020,8 @@ export const populatedMigrationRollsBackAtomicallyAndEnforcesLockWait = property
 			{
 				file: "packages/cli/src/apply.ts",
 				original:
-					'\t\t\t\t\tyield* utility(db, "beginning the migration", "BEGIN ISOLATION LEVEL READ COMMITTED")',
-				replacement: '\t\t\t\t\tyield* utility(db, "beginning the migration", "SELECT 1")',
+					'\t\tconst beginStep = utilityStep("beginning the migration", "BEGIN ISOLATION LEVEL READ COMMITTED")',
+				replacement: '\t\tconst beginStep = utilityStep("beginning the migration", "SELECT 1")',
 				why: "Removing BEGIN lets 001.sql DDL and populated-row UPDATE autocommit before 002.sql faults, breaking atomic rollback."
 			},
 			{

@@ -38,11 +38,12 @@ import {
 } from "#run/lessor.ts"
 import {
 	backendKeyOf,
-	type Connection,
 	type CopyIn,
 	connectionOf,
 	failureOf,
+	type PipelinedConnection,
 	pgClientOf,
+	pipelinedConnectionOf,
 	pooledPgClientOf,
 	rawTypes,
 	StatementFailed
@@ -685,20 +686,244 @@ export class AdminConnectionConfig extends Context.Reference<AdminConnection>(
 	{ defaultValue: (): AdminConnection => ({ tag: "Env" }) }
 ) {}
 
+/**
+ * Outgoing user-space write-buffer threshold for pipelined admin flights (`4 MiB`): normal migration segments stay
+ * below it and enqueue synchronously in one uninterrupted burst, while multi-megabyte migrations (such as 5,806-file
+ * installs totaling ~60 MiB) pause on `'drain'` once 4 MiB is queued on top of the kernel TCP send buffer so Node's
+ * event loop reads incoming `ReadyForQuery` frames full-duplex without deadlocking or buffering the whole payload.
+ *
+ * @limitKind derived
+ * @owner the runtime's pipelined admin connection (packages/run/src/layers.ts, `attachWireMeter`)
+ * @unit bytes
+ * @scope `stream.writableLength` on a pipelined `meteredAdminConnection` socket
+ * @guards unbounded synchronous writes buffering 60+ MiB in Node's `net.Socket` writable queue, while keeping well
+ *   above Node's 16 KiB default `writableHighWaterMark` and kernel TCP windows so the pipe never drains to zero
+ *   in-flight queries mid-segment
+ * @derivation 4 MiB exceeds typical kernel TCP send buffers and 100 ms WAN BDP at 300 Mbps (`3.75 MiB`), keeping
+ *   the pipe continuously full across `'drain'` yields while bounding JS buffer memory to O(4 MiB)
+ */
+export const adminPipelineHighWaterBytes = 4 * 1024 * 1024
+
+/**
+ * Whether a pipelined admin socket's outgoing user-space write buffer sits below `adminPipelineHighWaterBytes`
+ * (`Ready`) or has reached the high-water mark and should pause on `waitDrain` (`NeedsDrain`).
+ */
+export type WriteBufferState = "Ready" | "NeedsDrain"
+
+/**
+ * One pipelined admin connection with wire round-trip metering, socket corking, write-buffer backpressure, and peak
+ * buffered-byte measurement: `connection` submits queries over a `pg.Client` in pipeline mode (exposing no `copyIn`);
+ * `roundTrips()` counts every post-startup PostgreSQL wire round trip (each `'Q'` or `'S'` message submitted when zero
+ * prior queries are awaiting `'Z'` `ReadyForQuery`, excluding TCP/TLS/startup handshake round trips); `cork()` /
+ * `uncork()` coalesce pipelined bursts into contiguous writes even under `TCP_NODELAY`; `writeBuffer()` and
+ * `waitDrain` bound outgoing buffer memory near `adminPipelineHighWaterBytes`; `peakBufferedBytes()` reports the
+ * highest `stream.writableLength` observed right after wire submissions.
+ */
+export interface MeteredConnection {
+	readonly connection: PipelinedConnection
+	readonly roundTrips: () => number
+	readonly peakBufferedBytes: () => number
+	readonly cork: () => void
+	readonly uncork: () => void
+	readonly writeBuffer: () => WriteBufferState
+	readonly waitDrain: Effect.Effect<void>
+}
+
+const isNonNullObject = (value: unknown): value is object =>
+	typeof value === "object" && value !== null
+
+const hasPendingQueries = (client: Pg.Client): boolean => {
+	const active: unknown = Reflect.get(client, "_activeQuery")
+	const sent: unknown = Reflect.get(client, "_sentQueryQueue")
+	const queued: unknown = Reflect.get(client, "_queryQueue")
+	return (
+		active !== null ||
+		(Arr.isArray(sent) && sent.length > 0) ||
+		(Arr.isArray(queued) && queued.length > 0)
+	)
+}
+
+/**
+ * Hooks the connected `pg.Client`'s wire `Connection` (`query`, `sync`, and `readyForQuery`) to count real post-startup
+ * wire round trips (`wireInFlight: 0 -> 1` transitions), track peak outgoing `stream.writableLength`, and expose
+ * socket write-buffer backpressure (`writeBuffer` / `waitDrain`). Attaching `prependListener("readyForQuery", ...)`
+ * after `connect()` resolves skips startup framing and decrements `wireInFlight` before `pg` dispatches any queued
+ * query, so disabling `pipeline: true` immediately surfaces as `N` measured round trips instead of `1`.
+ */
+const attachWireMeter = (
+	client: Pg.Client
+): {
+	readonly roundTrips: () => number
+	readonly peakBufferedBytes: () => number
+	readonly cork: () => void
+	readonly uncork: () => void
+	readonly writeBuffer: () => WriteBufferState
+	readonly waitDrain: Effect.Effect<void>
+} => {
+	let wireInFlight = 0
+	let trips = 0
+	let peakBuffered = 0
+	const streamOf = (): object | null => {
+		const connection: unknown = Reflect.get(client, "connection")
+		if (!isNonNullObject(connection)) {
+			return null
+		}
+		const stream: unknown = Reflect.get(connection, "stream")
+		return isNonNullObject(stream) ? stream : null
+	}
+	const sampleBuffered = (): void => {
+		const stream = streamOf()
+		if (stream === null) {
+			return
+		}
+		const len: unknown = Reflect.get(stream, "writableLength")
+		if (typeof len === "number" && len > peakBuffered) {
+			peakBuffered = len
+		}
+	}
+	const conn: unknown = Reflect.get(client, "connection")
+	if (isNonNullObject(conn)) {
+		const prepend: unknown = Reflect.get(conn, "prependListener")
+		const once: unknown = Reflect.get(conn, "once")
+		const on: unknown = Reflect.get(conn, "on")
+		const origQuery: unknown = Reflect.get(conn, "query")
+		const origSync: unknown = Reflect.get(conn, "sync")
+		const recordSend = (): void => {
+			if (wireInFlight === 0) {
+				trips += 1
+			}
+			wireInFlight += 1
+		}
+		const recordReady = (): void => {
+			if (wireInFlight > 0) {
+				wireInFlight -= 1
+			}
+		}
+		const resetFlight = (): void => {
+			wireInFlight = 0
+		}
+		if (typeof prepend === "function") {
+			Reflect.apply(prepend, conn, ["readyForQuery", recordReady])
+		}
+		if (typeof once === "function") {
+			Reflect.apply(once, conn, ["end", resetFlight])
+		}
+		if (typeof on === "function") {
+			Reflect.apply(on, conn, ["error", resetFlight])
+		}
+		if (typeof origQuery === "function") {
+			Reflect.set(conn, "query", (text: unknown): void => {
+				recordSend()
+				Reflect.apply(origQuery, conn, [text])
+				sampleBuffered()
+			})
+		}
+		if (typeof origSync === "function") {
+			Reflect.set(conn, "sync", (): void => {
+				recordSend()
+				Reflect.apply(origSync, conn, [])
+				sampleBuffered()
+			})
+		}
+	}
+	const writeBuffer = (): WriteBufferState => {
+		const stream = streamOf()
+		if (stream === null) {
+			return "Ready"
+		}
+		const destroyed: unknown = Reflect.get(stream, "destroyed")
+		const writableEnded: unknown = Reflect.get(stream, "writableEnded")
+		const writableNeedDrain: unknown = Reflect.get(stream, "writableNeedDrain")
+		const writableLength: unknown = Reflect.get(stream, "writableLength")
+		return destroyed !== true &&
+			writableEnded !== true &&
+			writableNeedDrain === true &&
+			typeof writableLength === "number" &&
+			writableLength >= adminPipelineHighWaterBytes
+			? "NeedsDrain"
+			: "Ready"
+	}
+	const waitDrain: Effect.Effect<void> = Effect.callback<void>((resume) => {
+		if (writeBuffer() !== "NeedsDrain") {
+			resume(Effect.void)
+			return
+		}
+		const stream = streamOf()
+		if (stream === null) {
+			resume(Effect.void)
+			return
+		}
+		const onceFn: unknown = Reflect.get(stream, "once")
+		const offFn: unknown = Reflect.get(stream, "off")
+		if (typeof onceFn !== "function" || typeof offFn !== "function") {
+			resume(Effect.void)
+			return
+		}
+		const detach = (): void => {
+			Reflect.apply(offFn, stream, ["drain", done])
+			Reflect.apply(offFn, stream, ["close", done])
+			Reflect.apply(offFn, stream, ["error", done])
+		}
+		const done = (): void => {
+			detach()
+			resume(Effect.void)
+		}
+		Reflect.apply(onceFn, stream, ["drain", done])
+		Reflect.apply(onceFn, stream, ["close", done])
+		Reflect.apply(onceFn, stream, ["error", done])
+		return Effect.sync(detach)
+	})
+	const cork = (): void => {
+		const stream = streamOf()
+		if (stream === null) {
+			return
+		}
+		const fn: unknown = Reflect.get(stream, "cork")
+		if (typeof fn === "function") {
+			Reflect.apply(fn, stream, [])
+		}
+	}
+	const uncork = (): void => {
+		const stream = streamOf()
+		if (stream === null) {
+			return
+		}
+		const fn: unknown = Reflect.get(stream, "uncork")
+		if (typeof fn === "function") {
+			Reflect.apply(fn, stream, [])
+		}
+	}
+	return {
+		roundTrips: () => trips,
+		peakBufferedBytes: () => peakBuffered,
+		cork,
+		uncork,
+		writeBuffer,
+		waitDrain
+	}
+}
+
+const adminClientBaseConfig: Pick<
+	Pg.ClientConfig,
+	"types" | "pipeline" | "connectionTimeoutMillis"
+> = {
+	types: rawTypes,
+	pipeline: true,
+	connectionTimeoutMillis: connectTimeoutMillis
+}
+
 const adminEnvClientConfigOf = (tls: AdminTls): Pg.ClientConfig => {
 	switch (tls.tag) {
 		case "Default":
-			return { types: rawTypes, connectionTimeoutMillis: connectTimeoutMillis }
+			return { ...adminClientBaseConfig }
 		case "VerifyFull":
 			return {
-				types: rawTypes,
-				connectionTimeoutMillis: connectTimeoutMillis,
+				...adminClientBaseConfig,
 				ssl: { ca: tls.ca, rejectUnauthorized: true }
 			}
 		case "VerifyCa":
 			return {
-				types: rawTypes,
-				connectionTimeoutMillis: connectTimeoutMillis,
+				...adminClientBaseConfig,
 				ssl: { ca: tls.ca, rejectUnauthorized: true, checkServerIdentity: () => undefined }
 			}
 	}
@@ -788,8 +1013,7 @@ export const adminClientOf = (
 		}
 	})()
 	const config: Pg.ClientConfig = {
-		types: rawTypes,
-		connectionTimeoutMillis: connectTimeoutMillis,
+		...adminClientBaseConfig,
 		host: conn.transport.tag === "Socket" ? conn.transport.directory : conn.transport.host,
 		port: conn.transport.port,
 		user: conn.user,
@@ -811,13 +1035,13 @@ export const adminClientOf = (
 }
 
 /**
- * The deploy verbs' connection (`grizzle migrate`): one client out of pipeline mode, opened from the process's
- * PostgreSQL environment (`PGHOST`, `PGDATABASE`, ...) by default or from `AdminConnectionConfig` when explicitly
- * provided, and ended with its scope, as a Connection, so a migration's statements and the SQLSTATE of each failure
- * pass through the runtime's one contact with node-postgres (pg.ts).
+ * The deploy verbs' pipelined connection (`grizzle migrate`): one `pg.Client` in pipeline mode opened from the
+ * process's PostgreSQL environment (`PGHOST`, `PGDATABASE`, ...) by default or from `AdminConnectionConfig` when
+ * explicitly provided, ended with its scope (destroying the socket immediately if queries are still pending on
+ * abnormal close), and carrying post-startup wire round-trip metering, socket corking, and write-buffer backpressure.
  */
-export const adminConnection: Effect.Effect<Connection, Unavailable, Scope.Scope> = Effect.gen(
-	function* () {
+export const meteredAdminConnection: Effect.Effect<MeteredConnection, Unavailable, Scope.Scope> =
+	Effect.gen(function* () {
 		const conn = yield* AdminConnectionConfig
 		const tls = yield* AdminTlsConfig
 		const client = yield* Effect.acquireRelease(
@@ -835,15 +1059,37 @@ export const adminConnection: Effect.Effect<Connection, Unavailable, Scope.Scope
 			(c) =>
 				Effect.promise(() => {
 					try {
-						return c.end().then(
+						const ending = c.end().then(
 							() => undefined,
 							() => undefined
 						)
+						if (hasPendingQueries(c)) {
+							destroyOn({ tag: "LongLived" })(c)
+						}
+						return ending
 					} catch {
 						return Promise.resolve(undefined)
 					}
 				})
 		)
-		return connectionOf(pgClientOf(client), copyInOf(client))
-	}
-)
+		const meter = attachWireMeter(client)
+		return {
+			connection: pipelinedConnectionOf(pgClientOf(client)),
+			roundTrips: meter.roundTrips,
+			peakBufferedBytes: meter.peakBufferedBytes,
+			cork: meter.cork,
+			uncork: meter.uncork,
+			writeBuffer: meter.writeBuffer,
+			waitDrain: meter.waitDrain
+		}
+	})
+
+/**
+ * The deploy verbs' pipelined connection (`grizzle migrate`, `grizzle ready`, `grizzle drain`): one pipelined client
+ * opened from the process's PostgreSQL environment (`PGHOST`, `PGDATABASE`, ...) by default or from
+ * `AdminConnectionConfig` when explicitly provided, and ended with its scope, as a `PipelinedConnection` (omitting
+ * `copyIn`), so a migration's statements and the SQLSTATE of each failure pass through the runtime's one contact with
+ * node-postgres (pg.ts).
+ */
+export const adminConnection: Effect.Effect<PipelinedConnection, Unavailable, Scope.Scope> =
+	Effect.map(meteredAdminConnection, (metered) => metered.connection)

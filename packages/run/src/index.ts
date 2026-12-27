@@ -9,6 +9,7 @@ export { Deadline } from "#run/deadline.ts"
 export { CopyDb, HubDb, type HubLogin, QueryDb } from "#run/session.ts"
 export {
 	adminConnection,
+	adminPipelineHighWaterBytes,
 	type AdminTls,
 	AdminTlsConfig,
 	CloudflareDb,
@@ -17,8 +18,11 @@ export {
 	type CloudflareRequest,
 	type DbOptions,
 	type HubOptions,
+	meteredAdminConnection,
+	type MeteredConnection,
 	NodeDb,
-	type SqlToolOptions
+	type SqlToolOptions,
+	type WriteBufferState
 } from "#run/layers.ts"
 export type { GateReach } from "#run/gate.ts"
 export type { Host } from "#run/lessor.ts"
@@ -42,6 +46,7 @@ export {
 	type ErrorTarget,
 	type Failure,
 	failureOf,
+	type PipelinedConnection,
 	type ServerFailure,
 	type StatementOutcome
 } from "#run/pg.ts"

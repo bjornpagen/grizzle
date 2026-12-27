@@ -1,6 +1,6 @@
 /**
  * The admin module's types: what a generated `admin/<root>.ts` holds for the deploy verbs, every statement the
- * engine's, run by the command line over a non-pipelined client.
+ * engine's, run by the command line over a pipelined client.
  */
 import type { Statement, UtilityStatement } from "#run/program.ts"
 

@@ -72,21 +72,27 @@ export type StatementOutcome =
 	| { readonly tag: "Failed"; readonly failure: Failure }
 
 /**
- * A leased session. `statement` and `utility` only queue their message and return a never-rejecting promise of its
- * `StatementOutcome`, so calls made without awaiting go out in one pipeline on a pipelined client and a dropped
- * connection can never surface as an unhandled rejection. `copyIn` needs a client out of pipeline mode on a direct
- * connection.
+ * A leased pipelined session (`statement` and `utility` only): each call queues its message and returns a
+ * never-rejecting promise of its `StatementOutcome`, so calls made without awaiting go out in one pipeline on a
+ * pipelined client and a dropped connection can never surface as an unhandled rejection. Omits `copyIn`, which
+ * cannot run on a client in pipeline mode.
  */
-export interface Connection {
+export interface PipelinedConnection {
 	readonly statement: (
 		name: string,
 		text: string,
 		values: ReadonlyArray<Param>
 	) => Promise<StatementOutcome>
 	readonly utility: (text: string) => Promise<StatementOutcome>
-	readonly copyIn: CopyIn
 	/** The key the session's BackendKeyData gave it (`Backend`), or `Pooled` when a pooler such as Hyperdrive sends none. */
 	readonly key: ConnectionKey
+}
+
+/**
+ * A leased session that also carries `copyIn`: `copyIn` needs a client out of pipeline mode on a direct connection.
+ */
+export interface Connection extends PipelinedConnection {
+	readonly copyIn: CopyIn
 }
 
 /**
@@ -261,8 +267,8 @@ export type CopyIn = (
 	chunks: Iterable<Uint8Array>
 ) => Effect.Effect<void, StatementFailed>
 
-/** A Connection over a pg client whose queued queries never reject. */
-export const connectionOf = (client: PgClient, copyIn: CopyIn): Connection => ({
+/** A PipelinedConnection over a pg client in pipeline mode whose queued queries never reject (omits `copyIn`). */
+export const pipelinedConnectionOf = (client: PgClient): PipelinedConnection => ({
 	statement: (name, text, values) =>
 		runSettled(() =>
 			client.query({ name, text, values: [...values], rowMode: "array", types: rawTypes })
@@ -271,6 +277,11 @@ export const connectionOf = (client: PgClient, copyIn: CopyIn): Connection => ({
 		runSettled(() =>
 			client.query({ name: "", text, values: [], rowMode: "array", types: rawTypes })
 		),
-	copyIn,
 	key: client.key
+})
+
+/** A Connection over a pg client whose queued queries never reject and that admits `copyIn`. */
+export const connectionOf = (client: PgClient, copyIn: CopyIn): Connection => ({
+	...pipelinedConnectionOf(client),
+	copyIn
 })

@@ -487,8 +487,8 @@ export const migrateAppliesEachFolderOnce = property.exhaust(
 			},
 			{
 				file: "packages/cli/src/apply.ts",
-				original: "\t\tyield* holdsMembers(db, h, at, stated)\n\t})\n\n/**\n * The last folder",
-				replacement: "\t})\n\n/**\n * The last folder",
+				original: "\t\tafter: (ans) => verifyMembersRows(ans.rows, at, stated)",
+				replacement: "\t\tafter: () => Effect.void",
 				why: "A conflicting member silently survives the insert when the old row is kept."
 			},
 			{
@@ -506,7 +506,7 @@ export const migrateAppliesEachFolderOnce = property.exhaust(
 			{
 				file: "packages/cli/src/apply.ts",
 				original:
-					'\t\t\t\t\tyield* holdsStated(db, root, h, at, stated, recorded.rows, "repeat")\n',
+					'\t\t\t\t\t\t\t\tif (last) {\n\t\t\t\t\t\t\t\t\tyield* judge(\n\t\t\t\t\t\t\t\t\t\tverifyStatedFrom(\n\t\t\t\t\t\t\t\t\t\t\th,\n\t\t\t\t\t\t\t\t\t\t\tat,\n\t\t\t\t\t\t\t\t\t\t\tstated,\n\t\t\t\t\t\t\t\t\t\t\tsnap.generations,\n\t\t\t\t\t\t\t\t\t\t\tsnap.accepted,\n\t\t\t\t\t\t\t\t\t\t\tsnap.installation,\n\t\t\t\t\t\t\t\t\t\t\tsnap.members,\n\t\t\t\t\t\t\t\t\t\t\t"repeat"\n\t\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t}',
 				replacement: "",
 				why: "A repeat passes a database whose accepted contracts and advice mode the snapshot does not state as applied."
 			},
@@ -520,13 +520,14 @@ export const migrateAppliesEachFolderOnce = property.exhaust(
 			{
 				file: "packages/cli/src/apply.ts",
 				original:
-					"\t\t\t\t\tadmitted(login, hexOf(member)) ? Result.failVoid : Result.succeed(deployment)\n",
-				replacement: "\t\t\t\t\tResult.failVoid\n",
+					"\t\t\tadmitted(login, hexOf(member)) ? Result.failVoid : Result.succeed(deployment)\n",
+				replacement: "\t\t\tResult.failVoid\n",
 				why: "A deployment leasing a member no accepted contract holds is left running under contracts that refuse it."
 			},
 			{
 				file: "packages/cli/src/apply.ts",
-				original: "\t\t\t\t\tyield* fenced(db, l.root, l.admin.history)\n",
+				original:
+					"\t\t\t\t\tyield* verifyFencedRows(fence.root, fence.rows).pipe(Effect.tapError(() => rollback))\n",
 				replacement: "",
 				why: "A migrating role owning another installation's schema migrates this one, one owner bridging both."
 			},

@@ -7,7 +7,7 @@
 
 import { Array as Arr, Console, Effect, type FileSystem, Path, String as Str } from "effect"
 import type { ChildProcessSpawner } from "effect/process"
-import { drain, migrate } from "#cli/apply.ts"
+import { drain, formatMigrateReport, migrate } from "#cli/apply.ts"
 import { parseCommand, usage } from "#cli/command.ts"
 import { migrateCross } from "#cli/cross.ts"
 import type { Engine } from "#cli/engine.ts"
@@ -110,9 +110,13 @@ export const runCliWith = <R>(
 					)
 				)
 				break
-			case "migrate":
-				yield* migrate(project, command.lockWait)
+			case "migrate": {
+				const report = yield* migrate(project, command.lockWait)
+				if (command.output.kind === "report") {
+					yield* Console.log(formatMigrateReport(report))
+				}
 				break
+			}
 			case "ready":
 				yield* ready(project)
 				break
