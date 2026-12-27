@@ -3,6 +3,18 @@
  * an installation of a root creates dropped where they stand, a file copied into a case's own project, in-process
  * and subprocess command-line runners from the checkout with the engine the Idris gate built, and a case's own project
  * of descriptions drafted, generated and migrated, with the superuser's session over it.
+ *
+ * In-process CLI boundary (`grizzle`, `grizzleDescribed`): runs `runCliWith` directly in the worker process over an
+ * ephemeral symlink alias with hermetic `AdminConnection` (`{ tag: "Explicit", reach: SocketReach }`) and a lazily
+ * opened case-scoped resident `grizzle-compile` child (whose exit status 0 is verified when the case scope closes).
+ * If a project config names a package module or resolves any file outside the project directory (excluding
+ * `node_modules` and the checkout's own `packages/`/`vendor/`/`test/`), `grizzle` falls back to `grizzleSubprocess`
+ * and `grizzleDescribed` fails closed; concurrent in-process runs in the same process fail closed so the
+ * process-global `registerHooks` resolver never overlaps.
+ *
+ * End-to-end process boundary (`test/pg/cli/gate-one.test.ts`, `grizzleSubprocess`): solely holds node-postgres's
+ * `Env` connection (`AdminConnection` `{ tag: "Env" }` and `bin.ts`'s `adminTlsFromEnv`), production `spawnEngine`
+ * (`spawnExchange`) with the real `grizzle-compile` binary, and a fresh OS process per command.
  */
 
 import { registerHooks } from "node:module"
@@ -42,8 +54,9 @@ import {
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import * as Pg from "pg"
 import { parseCommand } from "#cli/command.ts"
+import { isPackageModule } from "#cli/config.ts"
 import type { Described } from "#cli/describe.ts"
-import { EngineTransport, type EngineTransportShape, exchange } from "#cli/engine.ts"
+import { type Engine, spawnEngine } from "#cli/engine.ts"
 import type { CliError } from "#cli/errors.ts"
 import { runCliWith } from "#cli/main.ts"
 import { describedProject, loadProject, type Project } from "#cli/project.ts"
@@ -153,19 +166,43 @@ export const rowsAdvised = (member: PgMember, database: string, advice: string, 
 	)
 
 /**
- * The roles an installation of `root` creates, dropped where they stand (a role is the cluster's): what each owns or is
- * granted in the case's database dropped first, skipping any role that still holds objects in another database on the
- * same cluster member (such as another suite's cached Template.database, e.g. psql-reader's Web__reader_owner).
- * A managed installer can grant database privileges to a login. Release every grantor's dependencies
- * before dropping any grantee, independently of the catalogue's row order.
+ * The roles an installation of `root` creates, dropped where they stand (a role is the cluster's): matches every exact
+ * role shape in `compiler/src/Grizzle/Name.idr` (`<root>__internals`, `<root>__maintainer`, `<root>__policy_reader`,
+ * `<root>__reader_owner`, `<root>__publisher`, `<root>__importer`, `<root>__hub`, and `[lrwp]__<root>__*`) plus the
+ * CLI crossing tests' exact `<root>Installer` and `<root>V1` helper roles, rather than a substring match, so dropping
+ * `Standards` never touches `DenFlowStandards` and dropping `Load` never touches `r__Standards__standardsLoader`. Skips
+ * any role that still holds objects in another database on the same cluster member (such as another suite's cached
+ * Template.database, e.g. psql-reader's Web__reader_owner). A managed installer can grant database privileges to a
+ * login. Release every grantor's dependencies before dropping any grantee, independently of the catalogue's row order.
  */
 export const dropRoles = (member: PgMember, database: string, root: string) =>
 	Effect.gen(function* () {
+		const sqlLit = Str.replaceAll("'", "''")(root)
+		const likeLit = Str.replaceAll(
+			"_",
+			"\\_"
+		)(Str.replaceAll("%", "\\%")(Str.replaceAll("\\", "\\\\")(sqlLit)))
 		const roles = yield* rows(
 			member,
 			database,
 			`SELECT r.rolname FROM pg_catalog.pg_roles AS r
-WHERE pg_catalog.strpos(r.rolname, '${Str.replaceAll("'", "''")(root)}') > 0
+WHERE (
+    r.rolname IN (
+      '${sqlLit}__internals',
+      '${sqlLit}__maintainer',
+      '${sqlLit}__policy_reader',
+      '${sqlLit}__reader_owner',
+      '${sqlLit}__publisher',
+      '${sqlLit}__importer',
+      '${sqlLit}__hub',
+      '${sqlLit}Installer',
+      '${sqlLit}V1'
+    )
+    OR r.rolname LIKE 'l\\_\\_${likeLit}\\_\\_%' ESCAPE '\\'
+    OR r.rolname LIKE 'r\\_\\_${likeLit}\\_\\_%' ESCAPE '\\'
+    OR r.rolname LIKE 'w\\_\\_${likeLit}\\_\\_%' ESCAPE '\\'
+    OR r.rolname LIKE 'p\\_\\_${likeLit}\\_\\_%' ESCAPE '\\'
+  )
   AND NOT EXISTS (
     SELECT FROM pg_catalog.pg_shdepend AS sd
     WHERE sd.refclassid = 'pg_catalog.pg_authid'::pg_catalog.regclass
@@ -235,13 +272,15 @@ const adminConnectionOf = (
 	runner: Runner
 ): AdminConnection => ({
 	tag: "Explicit",
-	transport: { tag: "Socket", directory: member.socket, port: member.port },
-	user: runner.kind === "superuser" ? bootstrapSuperuser() : runner.role,
-	database,
+	reach: { tag: "Socket", directory: member.socket, port: member.port, database },
+	role: runner.kind === "superuser" ? bootstrapSuperuser() : runner.role,
 	credential:
 		runner.kind === "superuser"
 			? { tag: "Peer" }
-			: { tag: "Password", secret: Redacted.make(runner.password) }
+			: {
+					tag: "Password",
+					secret: () => Effect.succeed(Redacted.make(runner.password))
+				}
 })
 
 const noop = (): void => undefined
@@ -310,15 +349,16 @@ const stateOfScope = (scope: Scope.Scope): ScopeState => {
 }
 
 /**
- * An `EngineTransportShape` bound to `scope`: lazily starts ONE resident `grizzle-compile` process on the first
- * engine request in `scope` and reuses it across every subsequent CLI invocation until `scope` closes. Commands that
- * never call the engine (`migrate`, `ready`, `drain`) spawn no engine process at all.
+ * An `Engine` bound to `scope`: lazily starts ONE resident `grizzle-compile` process on the first engine request in
+ * `scope` and reuses it across every subsequent exchange or CLI invocation until `scope` closes (where exit status 0
+ * is verified as part of the case's verdict). Commands that never call the engine (`migrate`, `ready`, `drain`) spawn
+ * no engine process at all.
  */
-const scopedEngineTransport = (
+const scopedEngine = (
 	executable: string,
 	scope: Scope.Scope,
 	spawner: ChildProcessSpawner.ChildProcessSpawner["Service"]
-): EngineTransportShape => {
+): Engine => {
 	const state = stateOfScope(scope)
 	const openOnce = (): Effect.Effect<ResidentEngineHandle, CliError> => {
 		const kept = state.engines.get(executable)
@@ -351,15 +391,35 @@ const scopedEngineTransport = (
 		return effect
 	}
 	return {
-		kind: "custom",
-		exchange: (eng, request) =>
-			eng.executable === executable && eng.args.length === 0
-				? Effect.flatMap(openOnce(), (handle) => handle.exchange(request))
-				: exchange(eng, request).pipe(
-						Effect.provideService(EngineTransport, { kind: "spawn" }),
-						Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)
-					)
+		executable,
+		args: [],
+		exchange: (request) => Effect.flatMap(openOnce(), (handle) => handle.exchange(request))
 	}
+}
+
+/**
+ * The checkout's built `grizzle-compile` engine lazily bound to the current case `Scope`: shared with any in-process
+ * `grizzle` / `grizzleDescribed` calls in the same scope and verified to exit 0 when the case scope closes.
+ */
+export const caseEngine = (
+	checkoutRoot: string
+): Effect.Effect<Engine, never, ChildProcessSpawner.ChildProcessSpawner | Scope.Scope> =>
+	Effect.gen(function* () {
+		const scope = yield* Effect.scope
+		const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+		return scopedEngine(`${checkoutRoot}/compiler/build/exec/grizzle-compile`, scope, spawner)
+	})
+
+const activeCliRuns = new WeakMap<NodeJS.Process, { dir: Option.Option<string> }>()
+
+const activeRunOf = (): { dir: Option.Option<string> } => {
+	const existing = activeCliRuns.get(process)
+	if (existing !== undefined) {
+		return existing
+	}
+	const created: { dir: Option.Option<string> } = { dir: Option.none() }
+	activeCliRuns.set(process, created)
+	return created
 }
 
 const isJsOrTs = (name: string): boolean =>
@@ -430,11 +490,13 @@ const rewriteArgPath = (arg: string, fromDir: string, toDir: string): string =>
 
 /**
  * Runs the command line in-process directly on the real project directory `dir` via `runCliWith` (exercising real
- * `loadProject` and real `describe` with zero staging or file stripping): binds an ephemeral scoped symlink alias to
+ * `loadProject` and real `describe` with zero staging or file stripping): fails closed if any other in-process run is
+ * already active in this process (since `registerHooks` is process-global), binds an ephemeral scoped symlink alias to
  * `dir` so `describe.ts`'s `grizzle:schemas?...` specifier never hits a stale Node ESM entry after in-place schema
- * edits, attaches `?h=<sha256>` via `registerHooks` to every `.ts`/`.js`/`.mjs` module loaded under `dir`, captures
- * `Console`, supplies hermetic `AdminConnectionConfig`, and routes engine requests through the caller's
- * `EngineTransport` or a lazily opened scope-bound resident engine.
+ * edits, attaches `?h=<sha256>` via `registerHooks` to every `.ts`/`.js`/`.mjs` module loaded under `dir`, detects any
+ * external package module or file resolved outside `dir` (falling back to `grizzleSubprocess` when allowed, or
+ * failing closed otherwise), captures `Console`, supplies hermetic `AdminConnectionConfig`, and passes an explicit
+ * `Engine` backed by a lazily opened scope-bound resident engine (or `spawnEngine` when unscoped).
  */
 const runCliInProcess = (
 	checkoutRoot: string,
@@ -443,7 +505,8 @@ const runCliInProcess = (
 	member: PgMember,
 	database: string,
 	runner: Runner,
-	load: (file: string) => Effect.Effect<Project, CliError, FileSystem.FileSystem | Path.Path>
+	load: (file: string) => Effect.Effect<Project, CliError, FileSystem.FileSystem | Path.Path>,
+	allowSubprocessFallback: boolean
 ): Effect.Effect<
 	Ran,
 	PlatformError.PlatformError,
@@ -452,83 +515,154 @@ const runCliInProcess = (
 	Scope.Scope.pipe(
 		Effect.serviceOption,
 		Effect.flatMap((outerScope) =>
-			Effect.scoped(
-				Effect.gen(function* () {
-					const fs = yield* FileSystem.FileSystem
-					const path = yield* Path.Path
-					const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-					const existingTransport = yield* EngineTransport
-					const executable = `${checkoutRoot}/compiler/build/exec/grizzle-compile`
-					const resolvedDir = path.resolve(dir)
-					const realDir = yield* fs
-						.realPath(resolvedDir)
-						.pipe(Effect.orElseSucceed(() => resolvedDir))
-					const aliasParent = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-run-" })
-					const aliasDir = path.join(aliasParent, "p")
-					yield* fs.symlink(realDir, aliasDir)
-					const hashes = yield* collectModuleHashes(fs, path, realDir)
-					const nonce = yield* Random.nextIntBetween(0, Number.MAX_SAFE_INTEGER)
-					const realPrefix = pathToFileURL(`${realDir}/`).href
-					const aliasPrefix = pathToFileURL(`${aliasDir}/`).href
-					yield* Effect.acquireRelease(
-						Effect.sync(() =>
-							registerHooks({
-								resolve: (specifier, context, nextResolve) => {
-									const resolved = nextResolve(specifier, context)
-									const [cleanUrl] = Str.split(resolved.url, "?")
-									const rel = Str.startsWith(realPrefix)(cleanUrl)
-										? Str.slice(realPrefix.length)(cleanUrl)
-										: Str.startsWith(aliasPrefix)(cleanUrl)
-											? Str.slice(aliasPrefix.length)(cleanUrl)
-											: undefined
-									if (
-										rel === undefined ||
-										Str.startsWith("node_modules/")(rel) ||
-										Str.includes("/node_modules/")(rel)
-									) {
+			Effect.gen(function* () {
+				const fs = yield* FileSystem.FileSystem
+				const path = yield* Path.Path
+				const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+				const executable = `${checkoutRoot}/compiler/build/exec/grizzle-compile`
+				const resolvedDir = path.resolve(dir)
+				const realDir = yield* fs
+					.realPath(resolvedDir)
+					.pipe(Effect.orElseSucceed(() => resolvedDir))
+				const checkoutReal = yield* fs
+					.realPath(checkoutRoot)
+					.pipe(Effect.orElseSucceed(() => path.resolve(checkoutRoot)))
+				const packagesPrefix = pathToFileURL(`${checkoutReal}/packages/`).href
+				const vendorPrefix = pathToFileURL(`${checkoutReal}/vendor/`).href
+				const testPrefix = pathToFileURL(`${checkoutReal}/test/`).href
+				const activeRun = activeRunOf()
+
+				const outcome = yield* Effect.scoped(
+					Effect.gen(function* () {
+						yield* Effect.acquireRelease(
+							Effect.suspend(() => {
+								if (Option.isSome(activeRun.dir)) {
+									return Effect.die(
+										`concurrent in-process CLI run over ${realDir} while ${activeRun.dir.value} holds the process-global module resolve hook; serialize callers or use grizzleSubprocess`
+									)
+								}
+								activeRun.dir = Option.some(realDir)
+								return Effect.void
+							}),
+							() =>
+								Effect.sync(() => {
+									activeRun.dir = Option.none()
+								})
+						)
+						const aliasParent = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-run-" })
+						const aliasDir = path.join(aliasParent, "p")
+						yield* fs.symlink(realDir, aliasDir)
+						const hashes = yield* collectModuleHashes(fs, path, realDir)
+						const nonce = yield* Random.nextIntBetween(0, Number.MAX_SAFE_INTEGER)
+						const realPrefix = pathToFileURL(`${realDir}/`).href
+						const aliasPrefix = pathToFileURL(`${aliasDir}/`).href
+						const external: { module: Option.Option<string> } = { module: Option.none() }
+						yield* Effect.acquireRelease(
+							Effect.sync(() =>
+								registerHooks({
+									resolve: (specifier, context, nextResolve) => {
+										const resolved = nextResolve(specifier, context)
+										const [cleanUrl] = Str.split(resolved.url, "?")
+										const rel = Str.startsWith(realPrefix)(cleanUrl)
+											? Str.slice(realPrefix.length)(cleanUrl)
+											: Str.startsWith(aliasPrefix)(cleanUrl)
+												? Str.slice(aliasPrefix.length)(cleanUrl)
+												: undefined
+										if (rel !== undefined) {
+											if (
+												Str.startsWith("node_modules/")(rel) ||
+												Str.includes("/node_modules/")(rel)
+											) {
+												return resolved
+											}
+											if (isJsOrTs(rel)) {
+												const hash = hashes.get(decodeURIComponent(rel))
+												return {
+													...resolved,
+													url: `${aliasPrefix}${rel}?h=${hash ?? String(nonce)}`
+												}
+											}
+											return { ...resolved, url: `${aliasPrefix}${rel}` }
+										}
+										const parent = context.parentURL ?? ""
+										const fromProject =
+											Str.startsWith(realPrefix)(parent) ||
+											Str.startsWith(aliasPrefix)(parent) ||
+											Str.startsWith("grizzle:schemas")(parent) ||
+											specifier === "grizzle:config" ||
+											specifier === "grizzle:step" ||
+											specifier === "grizzle:admin"
+										if (
+											fromProject &&
+											Str.startsWith("file:")(cleanUrl) &&
+											!Str.includes("/node_modules/")(cleanUrl) &&
+											!Str.startsWith(packagesPrefix)(cleanUrl) &&
+											!Str.startsWith(vendorPrefix)(cleanUrl) &&
+											!Str.startsWith(testPrefix)(cleanUrl)
+										) {
+											external.module = Option.some(cleanUrl)
+											throw new Error(`external module outside project root: ${cleanUrl}`)
+										}
 										return resolved
 									}
-									if (isJsOrTs(rel)) {
-										const hash = hashes.get(decodeURIComponent(rel))
-										return {
-											...resolved,
-											url: `${aliasPrefix}${rel}?h=${hash ?? String(nonce)}`
-										}
-									}
-									return { ...resolved, url: `${aliasPrefix}${rel}` }
-								}
-							})
-						),
-						(hook) => Effect.sync(() => hook.deregister())
-					)
-					const rewrittenArgv = Arr.map(argv, (arg) =>
-						rewriteArgPath(rewriteArgPath(arg, resolvedDir, aliasDir), realDir, aliasDir)
-					)
-					const cap = captureConsole()
-					const transport: EngineTransportShape =
-						existingTransport.kind === "custom"
-							? existingTransport
-							: Option.match(outerScope, {
-									onNone: () => ({ kind: "spawn" }),
-									onSome: (scope) => scopedEngineTransport(executable, scope, spawner)
 								})
-					const status = yield* runCliWith(
-						rewrittenArgv,
-						aliasDir,
-						Effect.succeed({ executable, args: [] }),
-						load
-					).pipe(
-						Effect.provideService(Console.Console, cap.service),
-						Effect.provideService(
-							AdminConnectionConfig,
-							adminConnectionOf(member, database, runner)
-						),
-						Effect.provideService(EngineTransport, transport)
+							),
+							(hook) => Effect.sync(() => hook.deregister())
+						)
+						const guardedLoad = (file: string) =>
+							load(file).pipe(
+								Effect.flatMap((project) => {
+									if (
+										project.inputs.kind === "modules" &&
+										Arr.some(project.inputs.modules, isPackageModule)
+									) {
+										const pkg = Option.getOrElse(
+											Arr.findFirst(project.inputs.modules, isPackageModule),
+											() => "package module"
+										)
+										external.module = Option.some(pkg)
+										return Effect.die(`external package module in config: ${pkg}`)
+									}
+									return Effect.succeed(project)
+								})
+							)
+						const rewrittenArgv = Arr.map(argv, (arg) =>
+							rewriteArgPath(rewriteArgPath(arg, resolvedDir, aliasDir), realDir, aliasDir)
+						)
+						const cap = captureConsole()
+						const engine: Engine = Option.match(outerScope, {
+							onNone: () => spawnEngine(executable, []),
+							onSome: (scope) => scopedEngine(executable, scope, spawner)
+						})
+						const status = yield* runCliWith(
+							rewrittenArgv,
+							aliasDir,
+							Effect.succeed(engine),
+							guardedLoad
+						).pipe(
+							Effect.provideService(Console.Console, cap.service),
+							Effect.provideService(
+								AdminConnectionConfig,
+								adminConnectionOf(member, database, runner)
+							)
+						)
+						if (Option.isSome(external.module)) {
+							return { kind: "external" as const, module: external.module.value }
+						}
+						const ran: Ran = { status, lines: cap.lines() }
+						return { kind: "ran" as const, ran }
+					})
+				)
+				if (outcome.kind === "external") {
+					if (allowSubprocessFallback) {
+						return yield* grizzleSubprocess(checkoutRoot, dir, argv, member, database, runner)
+					}
+					return yield* Effect.die(
+						`in-process CLI cannot isolate module outside project directory ${realDir}: ${outcome.module}`
 					)
-					const ran: Ran = { status, lines: cap.lines() }
-					return ran
-				})
-			)
+				}
+				return outcome.ran
+			})
 		)
 	)
 
@@ -577,15 +711,16 @@ export const node = (
 		})
 	)
 
-/** Subprocess CLI driver running `main.ts` `runCli` with real `PG*` env and production `spawnExchange`. */
+/** Subprocess CLI driver running `main.ts` `runCli` with real `PG*` env and production `spawnEngine`. */
 const subprocessCompileDriver = (checkoutRoot: string): string =>
 	Arr.join(
 		[
 			`import * as NodeServices from "@effect/platform-node/NodeServices"`,
 			`import { Effect } from "effect"`,
+			`import { spawnEngine } from "${checkoutRoot}/packages/cli/src/engine.ts"`,
 			`import { runCli } from "${checkoutRoot}/packages/cli/src/main.ts"`,
 			`const executable = "${checkoutRoot}/compiler/build/exec/grizzle-compile"`,
-			`process.exitCode = await Effect.runPromise(runCli(process.argv.slice(1), process.cwd(), Effect.succeed({ executable, args: [] })).pipe(Effect.provide(NodeServices.layer)))`
+			`process.exitCode = await Effect.runPromise(runCli(process.argv.slice(1), process.cwd(), Effect.succeed(spawnEngine(executable, []))).pipe(Effect.provide(NodeServices.layer)))`
 		],
 		"\n"
 	)
@@ -680,8 +815,15 @@ export const grizzleDescribed = (
 			return failed
 		}
 		const described: readonly [Described, ...Array<Described>] = [first, ...rest]
-		return yield* runCliInProcess(checkoutRoot, dir, argv, member, database, asSuperuser, (file) =>
-			describedProject(file, described)
+		return yield* runCliInProcess(
+			checkoutRoot,
+			dir,
+			argv,
+			member,
+			database,
+			asSuperuser,
+			(file) => describedProject(file, described),
+			false
 		)
 	})
 
@@ -697,7 +839,7 @@ export const grizzle = (
 	Ran,
 	PlatformError.PlatformError,
 	FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
-> => runCliInProcess(checkoutRoot, dir, argv, member, database, runner, loadProject)
+> => runCliInProcess(checkoutRoot, dir, argv, member, database, runner, loadProject, true)
 
 /** The last line a run printed, read as JSON (numbers kept as their text); a run that printed no JSON fails the case. */
 export const printedJson = (ran: Ran): Json =>

@@ -1,7 +1,8 @@
 /**
  * Compiler enforcement of PostgreSQL 19's numeric digit limits (`maxIntegerDigits = 131072`,
  * `maxFractionDigits = 16383`), held end-to-end through the public schema API (`@bjornpagen/grizzle-schema`,
- * `descOf`, `encodeInput`), `grizzle-compile` (`ResidentEngine`), `grizzle-core-axioms`, and stock PostgreSQL 19:
+ * `descOf`, `encodeInput`), `grizzle-compile` (case-scoped `openResidentEngine`), `grizzle-core-axioms`, and stock
+ * PostgreSQL 19:
  *
  * - Property: literals at PostgreSQL 19's exact digit bounds (`131072` integer digits, `16383` fraction digits)
  *   compile cleanly and their emitted DDL installs cleanly on PostgreSQL 19; literals past either bound (hand-built
@@ -26,6 +27,7 @@ import {
 import { isArray, isObject, type Json, readJson } from "@bjornpagen/grizzle-text/json"
 import { requestLine } from "@bjornpagen/grizzle-text/protocol"
 import { assert } from "@bjornpagen/testing/assert"
+import { Checkout } from "@bjornpagen/testing/checkout"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
@@ -39,7 +41,7 @@ import {
 import { Array as Arr, Effect, Option, Stream, String as Str } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import * as Pg from "pg"
-import { ResidentEngine } from "#test/support/engine.ts"
+import { openResidentEngine } from "#test/support/engine.ts"
 import { repoRoot } from "#test/support/files.ts"
 
 /**
@@ -403,86 +405,92 @@ const inputFor = (
 export const compilerEnforcesPostgresNumericDigitBoundsAtCompileTime = property.exhaust(
 	finite((source) => source.draw(element(boundCases))),
 	{
-		needs: { db: Database.fresh(empty), engine: ResidentEngine },
+		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
 		situations: [...boundCases] satisfies ReadonlyArray<Reached<BoundCaseKind>>,
 		check:
-			({ db, engine: engineNeed }, c: Case<BoundCaseKind>) =>
+			({ db, checkout }, c: Case<BoundCaseKind>) =>
 			(kind) =>
-				Effect.gen(function* () {
-					const engine = yield* engineNeed
-					const { input, expectBound } = inputFor(kind)
-					const answer = yield* engine.exchange(migrateNewRequest(input))
-					if (Option.isNone(expectBound)) {
-						const detail =
-							answer.kind === "refused"
-								? Arr.join(
-										Arr.map(answer.refusals, (r) => `${r.code}@${r.at.kind}: ${r.message}`),
-										"; "
-									)
-								: answer.kind
-						assert.equal(answer.kind, "migrations", `${kind}: compiler accepts (${detail})`)
-						if (answer.kind !== "migrations") {
-							return
-						}
-						const change = answer.migrations[0].change
-						assert.equal(change.kind, "folder", `${kind}: emits migration folder`)
-						if (change.kind !== "folder") {
-							return
-						}
-						const clone = yield* db
-						const pgErr = yield* runDdlOnPg(clone.member, clone.name, change.files)
-						assert.equal(pgErr, undefined, `${kind}: emitted DDL executes cleanly on PG19`)
-					} else {
-						const bound = expectBound.value
-						if (answer.kind === "migrations" && answer.migrations[0].change.kind === "folder") {
-							const clone = yield* db
-							const pgErr = yield* runDdlOnPg(
-								clone.member,
-								clone.name,
-								answer.migrations[0].change.files
-							)
-							assert.fail(
-								`${kind}: compiler wrongly accepted out-of-range numeric literal (PG19 DDL failed with ${String(pgErr)})`
-							)
-						}
-						assert.equal(answer.kind, "refused", `${kind}: compiler refuses at compile time`)
-						if (answer.kind !== "refused") {
-							return
-						}
-						const hit = Arr.findFirst(
-							answer.refusals,
-							(r) =>
-								r.code === "GZ0102" &&
-								r.at.kind === "node" &&
-								Str.includes(String(bound))(r.message)
+				Effect.scoped(
+					Effect.gen(function* () {
+						const checkoutRoot = yield* checkout
+						const engine = yield* openResidentEngine(
+							`${checkoutRoot}/compiler/build/exec/grizzle-compile`,
+							[]
 						)
-						assert.ok(
-							Option.isSome(hit),
-							`${kind}: expected GZ0102 at node naming ${String(bound)}, got ${Arr.join(
-								Arr.map(answer.refusals, (r) => `${r.code}@${r.at.kind}: ${r.message}`),
-								"; "
-							)}`
-						)
-						if (
-							kind ===
-							"numeric(10,2) past 16383 trailing fraction zeros refused GZ0102 and fails PG19 22003"
-						) {
+						const { input, expectBound } = inputFor(kind)
+						const answer = yield* engine.exchange(migrateNewRequest(input))
+						if (Option.isNone(expectBound)) {
+							const detail =
+								answer.kind === "refused"
+									? Arr.join(
+											Arr.map(answer.refusals, (r) => `${r.code}@${r.at.kind}: ${r.message}`),
+											"; "
+										)
+									: answer.kind
+							assert.equal(answer.kind, "migrations", `${kind}: compiler accepts (${detail})`)
+							if (answer.kind !== "migrations") {
+								return
+							}
+							const change = answer.migrations[0].change
+							assert.equal(change.kind, "folder", `${kind}: emits migration folder`)
+							if (change.kind !== "folder") {
+								return
+							}
 							const clone = yield* db
-							const pgErr = yield* runDdlOnPg(clone.member, clone.name, [
-								{
-									path: "probe.sql",
-									text: `CREATE TABLE fixed_zero_probe (amount numeric(10, 2) CHECK (amount >= '0.${Str.repeat(maxFractionDigits + 1)("0")}'::numeric(10, 2)))`
-								}
-							])
-							assert.equal(
-								pgErr,
-								"22003",
-								"PostgreSQL 19 itself refuses numeric(10,2) CHECK literal with 16384 trailing fraction zeros (SQLSTATE 22003)"
+							const pgErr = yield* runDdlOnPg(clone.member, clone.name, change.files)
+							assert.equal(pgErr, undefined, `${kind}: emitted DDL executes cleanly on PG19`)
+						} else {
+							const bound = expectBound.value
+							if (answer.kind === "migrations" && answer.migrations[0].change.kind === "folder") {
+								const clone = yield* db
+								const pgErr = yield* runDdlOnPg(
+									clone.member,
+									clone.name,
+									answer.migrations[0].change.files
+								)
+								assert.fail(
+									`${kind}: compiler wrongly accepted out-of-range numeric literal (PG19 DDL failed with ${String(pgErr)})`
+								)
+							}
+							assert.equal(answer.kind, "refused", `${kind}: compiler refuses at compile time`)
+							if (answer.kind !== "refused") {
+								return
+							}
+							const hit = Arr.findFirst(
+								answer.refusals,
+								(r) =>
+									r.code === "GZ0102" &&
+									r.at.kind === "node" &&
+									Str.includes(String(bound))(r.message)
 							)
+							assert.ok(
+								Option.isSome(hit),
+								`${kind}: expected GZ0102 at node naming ${String(bound)}, got ${Arr.join(
+									Arr.map(answer.refusals, (r) => `${r.code}@${r.at.kind}: ${r.message}`),
+									"; "
+								)}`
+							)
+							if (
+								kind ===
+								"numeric(10,2) past 16383 trailing fraction zeros refused GZ0102 and fails PG19 22003"
+							) {
+								const clone = yield* db
+								const pgErr = yield* runDdlOnPg(clone.member, clone.name, [
+									{
+										path: "probe.sql",
+										text: `CREATE TABLE fixed_zero_probe (amount numeric(10, 2) CHECK (amount >= '0.${Str.repeat(maxFractionDigits + 1)("0")}'::numeric(10, 2)))`
+									}
+								])
+								assert.equal(
+									pgErr,
+									"22003",
+									"PostgreSQL 19 itself refuses numeric(10,2) CHECK literal with 16384 trailing fraction zeros (SQLSTATE 22003)"
+								)
+							}
 						}
-					}
-					c.note(kind)
-				}),
+						c.note(kind)
+					})
+				),
 		oracle: {
 			kind: "second-implementation",
 			name: "PostgreSQL 19 numeric_in/DDL execution and packages/text/src/decimal.ts digit bounds"

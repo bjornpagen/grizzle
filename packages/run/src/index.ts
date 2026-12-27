@@ -8,6 +8,7 @@ export type { VectorInput } from "#run/wire.ts"
 export { Deadline } from "#run/deadline.ts"
 export { CopyDb, HubDb, type HubLogin, QueryDb } from "#run/session.ts"
 export {
+	AdminConfigError,
 	adminConnection,
 	adminPipelineHighWaterBytes,
 	type AdminTls,

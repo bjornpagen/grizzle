@@ -13,35 +13,18 @@ import {
 	targetOf
 } from "@bjornpagen/grizzle-text/engine-manifest"
 import { type Answer, readAnswer } from "@bjornpagen/grizzle-text/protocol"
-import { Array as Arr, Context, Effect, FileSystem, Path, Stream, String as Str } from "effect"
+import { Array as Arr, Effect, FileSystem, Path, Stream, String as Str } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { type CliError, cliError, EngineFault } from "#cli/errors.ts"
 
-/** An engine to run: its executable and the arguments it is run with. */
+/** An engine to run: its executable, its arguments, and how it exchanges one request line for one answer. */
 export interface Engine {
 	readonly executable: string
 	readonly args: ReadonlyArray<string>
+	readonly exchange: (
+		request: string
+	) => Effect.Effect<Answer, CliError, ChildProcessSpawner.ChildProcessSpawner>
 }
-
-/**
- * How the command line exchanges one request line with an engine: `spawn` starts one process per request (the
- * default), while `custom` routes requests to a caller-provided handler.
- */
-export type EngineTransportShape =
-	| { readonly kind: "spawn" }
-	| {
-			readonly kind: "custom"
-			readonly exchange: (engine: Engine, request: string) => Effect.Effect<Answer, CliError>
-	  }
-
-/**
- * The command line's engine transport service: defaults to spawning one process per request (`spawn`), and can be
- * overridden with a custom handler.
- */
-export class EngineTransport extends Context.Reference<EngineTransportShape>(
-	"@bjornpagen/grizzle/engine/EngineTransport",
-	{ defaultValue: (): EngineTransportShape => ({ kind: "spawn" }) }
-) {}
 
 const fault = (detail: string): CliError => cliError(new EngineFault({ detail }))
 
@@ -101,7 +84,7 @@ export const engineIn = (
 		if (artifactDigest(target, read.manifest.entry, files) !== read.manifest.digest) {
 			return yield* fault(`the engine's artifact ${directory} does not hold its manifest's digest`)
 		}
-		return { executable: path.join(directory, read.manifest.entry), args: [] }
+		return spawnEngine(path.join(directory, read.manifest.entry), [])
 	})
 
 /**
@@ -130,7 +113,8 @@ export const packagedEngine = (
 
 /** Spawns one engine process for a single request line and reads its one answer line. */
 const spawnExchange = (
-	engine: Engine,
+	executable: string,
+	args: ReadonlyArray<string>,
 	request: string
 ): Effect.Effect<Answer, CliError, ChildProcessSpawner.ChildProcessSpawner> =>
 	Effect.scoped(
@@ -138,8 +122,8 @@ const spawnExchange = (
 			const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 			const input = Stream.make(new TextEncoder().encode(`${request}\n`))
 			const handle = yield* spawner
-				.spawn(ChildProcess.make(engine.executable, engine.args, { env: {}, stdin: input }))
-				.pipe(Effect.mapError((e) => fault(`${engine.executable} did not start: ${e.message}`)))
+				.spawn(ChildProcess.make(executable, args, { env: {}, stdin: input }))
+				.pipe(Effect.mapError((e) => fault(`${executable} did not start: ${e.message}`)))
 			const [stdout, stderr, exit] = yield* Effect.all(
 				[
 					handle.stdout.pipe(Stream.decodeText, Stream.mkString),
@@ -147,37 +131,40 @@ const spawnExchange = (
 					handle.exitCode
 				],
 				{ concurrency: "unbounded" }
-			).pipe(Effect.mapError((e) => fault(`${engine.executable} failed: ${e.message}`)))
+			).pipe(Effect.mapError((e) => fault(`${executable} failed: ${e.message}`)))
 			if (exit !== 0) {
-				return yield* fault(`${engine.executable} ended with status ${exit}: ${Str.trim(stderr)}`)
+				return yield* fault(`${executable} ended with status ${exit}: ${Str.trim(stderr)}`)
 			}
 			const lines = Str.split("\n")(stdout)
 			const [line, end, ...rest] = lines
 			if (end !== "" || Arr.isArrayNonEmpty(rest)) {
-				return yield* fault(
-					`${engine.executable} answered other than one line: ${Str.trim(stderr)}`
-				)
+				return yield* fault(`${executable} answered other than one line: ${Str.trim(stderr)}`)
 			}
 			const answer = readAnswer(line)
 			if (answer.kind === "malformed") {
-				return yield* fault(
-					`${engine.executable} answered no grizzle.engine.answer: ${answer.detail}`
-				)
+				return yield* fault(`${executable} answered no grizzle.engine.answer: ${answer.detail}`)
 			}
 			return answer.value
 		})
 	)
 
 /**
- * Sends the engine one request line and reads its one answer line: an exit other than 0, or output other than one
- * line, is the engine's fault. Routes through `EngineTransport` when a custom transport is provided.
+ * Builds an `Engine` that starts one fresh process per request (`env: {}`), hands it one request line on standard
+ * input, closes standard input, and enforces exit status 0 and strictly one canonical answer line on standard output.
+ */
+export const spawnEngine = (executable: string, args: ReadonlyArray<string>): Engine => ({
+	executable,
+	args,
+	exchange: (request) => spawnExchange(executable, args, request)
+})
+
+/**
+ * Sends `engine` one request line and returns its answer by delegating to `engine.exchange`. Engines built with
+ * `spawnEngine` (including `engineIn` and `packagedEngine`) start a fresh process with an empty environment per
+ * request and treat any exit other than 0 or output other than one canonical line as the engine's fault.
  */
 export const exchange = (
 	engine: Engine,
 	request: string
 ): Effect.Effect<Answer, CliError, ChildProcessSpawner.ChildProcessSpawner> =>
-	Effect.flatMap(EngineTransport, (transport) =>
-		transport.kind === "custom"
-			? transport.exchange(engine, request)
-			: spawnExchange(engine, request)
-	)
+	engine.exchange(request)

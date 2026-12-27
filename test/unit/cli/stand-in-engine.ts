@@ -9,21 +9,59 @@
  * - `wrong-*`: a folder whose snapshot disagrees with the requested installation, generation or format;
  * - `ice`: an internal compiler error.
  *
- * It reads no file and no environment, as the engine.
+ * It reads no file and no environment, as the engine (except the `resident-hang-on-marker`,
+ * `resident-hold-until-release`, `resident-answer-then-exit-3`, and `resident-answer-then-late-line` test modes, which
+ * coordinate via marker/trigger files at `argv[3]`/`argv[4]` so concurrency, interruption, and idle-fault tests observe
+ * exact state transitions without sleeping).
  */
 
 import { compareText, jsonString, readCanonical, textOf } from "@bjornpagen/grizzle-engine/protocol"
-import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
+import * as NodeServices from "@effect/platform-node/NodeServices"
 import {
 	Array as Arr,
+	Deferred,
+	Duration,
 	Effect,
 	FileSystem,
 	ManagedRuntime,
 	Order,
+	Path,
 	Predicate,
 	Record as Rec,
+	Stream,
 	String as Str
 } from "effect"
+
+/**
+ * Waits for `targetFile` to exist using Effect `FileSystem.watch` merged with a low-rate 10 ms fallback tick (avoiding
+ * any TOCTOU window between `exists` and `watch` without busy-spinning), and aborts immediately when `stdinClosed`
+ * completes (including when the parent test process is SIGKILLed).
+ */
+const waitForFileOrStdinEnd = (
+	targetFile: string,
+	stdinClosed: Deferred.Deferred<void>,
+	onPresent: () => void
+): Effect.Effect<void, never, FileSystem.FileSystem | Path.Path> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		if (yield* fs.exists(targetFile)) {
+			onPresent()
+			return
+		}
+		const fired = yield* Stream.merge(
+			fs.watch(path.dirname(targetFile)),
+			Stream.tick(Duration.millis(10))
+		).pipe(
+			Stream.filterEffect(() => fs.exists(targetFile)),
+			Stream.take(1),
+			Stream.interruptWhen(Deferred.await(stdinClosed)),
+			Stream.runCount
+		)
+		if (fired > 0) {
+			onPresent()
+		}
+	}).pipe(Effect.ignore)
 
 type JsonRecord = Readonly<Record<string, unknown>>
 
@@ -253,7 +291,13 @@ const writeLargeAnswer = (): void => {
 	}
 }
 
-const handleMainLine = (request: string, mode: string, markerFile: string): void => {
+const handleMainLine = (
+	request: string,
+	mode: string,
+	markerFile: string,
+	releaseFile: string,
+	stdinClosed: Deferred.Deferred<void>
+): void => {
 	switch (mode) {
 		case "spawn-exit-70":
 			process.stdout.write(answerTo(request, "generate"))
@@ -290,7 +334,7 @@ const handleMainLine = (request: string, mode: string, markerFile: string): void
 		case "resident-hang-on-marker":
 			if (Str.includes("HANG_MARKER")(request)) {
 				if (markerFile !== "") {
-					ManagedRuntime.make(NodeFileSystem.layer).runFork(
+					ManagedRuntime.make(NodeServices.layer).runFork(
 						FileSystem.FileSystem.pipe(
 							Effect.flatMap((fs) => fs.writeFileString(markerFile, "hanging\n")),
 							Effect.ignore
@@ -301,7 +345,30 @@ const handleMainLine = (request: string, mode: string, markerFile: string): void
 			}
 			process.stdout.write(answerTo(request, "generate"))
 			return
+		case "resident-hold-until-release":
+			if (Str.includes("HOLD_MARKER")(request)) {
+				ManagedRuntime.make(NodeServices.layer).runFork(
+					Effect.gen(function* () {
+						const fs = yield* FileSystem.FileSystem
+						yield* fs.writeFileString(markerFile, "holding\n")
+						yield* waitForFileOrStdinEnd(releaseFile, stdinClosed, () => {
+							process.stdout.write(answerTo(request, "generate"))
+						})
+					}).pipe(Effect.ignore)
+				)
+				return
+			}
+			process.stdout.write(answerTo(request, "generate"))
+			return
 		case "resident-crash-on-marker":
+			if (Str.includes("CRASH_BEFORE_REOPEN")(request)) {
+				process.stderr.write("STDERR_MARKER_BEFORE_REOPEN\n")
+				process.exit(42)
+			}
+			if (Str.includes("CRASH_AFTER_REOPEN")(request)) {
+				process.stderr.write("STDERR_MARKER_AFTER_REOPEN\n")
+				process.exit(43)
+			}
 			if (Str.includes("CRASH_MARKER")(request)) {
 				process.stderr.write("resident-crash-stderr\n")
 				process.exit(42)
@@ -326,6 +393,28 @@ const handleMainLine = (request: string, mode: string, markerFile: string): void
 		case "resident-exit-70-on-eof":
 			process.stdout.write(answerTo(request, "generate"))
 			return
+		case "resident-answer-then-exit-3":
+			process.stdout.write(answerTo(request, "generate"))
+			if (markerFile !== "") {
+				ManagedRuntime.make(NodeServices.layer).runFork(
+					waitForFileOrStdinEnd(markerFile, stdinClosed, () => {
+						process.stderr.write("idle-exit-3-stderr\n")
+						process.exit(3)
+					})
+				)
+			}
+			return
+		case "resident-answer-then-late-line":
+			process.stdout.write(answerTo(request, "generate"))
+			if (markerFile !== "") {
+				ManagedRuntime.make(NodeServices.layer).runFork(
+					waitForFileOrStdinEnd(markerFile, stdinClosed, () => {
+						process.stderr.write("late-line-stderr\n")
+						process.stdout.write(answerTo(request, "generate"))
+					})
+				)
+			}
+			return
 		default:
 			process.stdout.write(answerTo(request, mode))
 	}
@@ -334,6 +423,8 @@ const handleMainLine = (request: string, mode: string, markerFile: string): void
 if (import.meta.main) {
 	const mode = process.argv[2] ?? "generate"
 	const markerFile = process.argv[3] ?? ""
+	const releaseFile = process.argv[4] ?? ""
+	const stdinClosed = Deferred.makeUnsafe<void>()
 	let pendingChunks: Array<string> = []
 	process.stdin.setEncoding("utf8")
 	process.stdin.on("data", (chunk: string) => {
@@ -350,7 +441,7 @@ if (import.meta.main) {
 		pendingChunks = trailingPart === "" ? [] : [trailingPart]
 		for (const request of [firstLine, ...middleParts]) {
 			if (request !== "") {
-				handleMainLine(request, mode, markerFile)
+				handleMainLine(request, mode, markerFile, releaseFile, stdinClosed)
 			}
 		}
 	})
@@ -359,12 +450,16 @@ if (import.meta.main) {
 			const trailing = Arr.join(pendingChunks, "")
 			pendingChunks = []
 			if (trailing !== "") {
-				handleMainLine(trailing, mode, markerFile)
+				handleMainLine(trailing, mode, markerFile, releaseFile, stdinClosed)
 			}
 		}
+		Deferred.doneUnsafe(stdinClosed, Effect.void)
 		if (mode === "resident-exit-70-on-eof") {
 			process.stderr.write("eof-flush-fault\n")
 			process.exit(70)
 		}
+	})
+	process.stdin.on("close", () => {
+		Deferred.doneUnsafe(stdinClosed, Effect.void)
 	})
 }

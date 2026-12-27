@@ -3,6 +3,7 @@
  * the exit status it ends the process with.
  */
 
+import type { AdminConfigError, Unavailable } from "@bjornpagen/grizzle-run"
 import { jsonString } from "@bjornpagen/grizzle-text/protocol"
 import { Array as Arr, Data, String as Str } from "effect"
 import type { ConfigFault } from "#cli/config.ts"
@@ -23,6 +24,11 @@ export class ConfigUnloaded extends Data.TaggedError("ConfigUnloaded")<{
 export class ConfigMalformed extends Data.TaggedError("ConfigMalformed")<{
 	readonly file: string
 	readonly fault: ConfigFault
+}> {}
+
+/** The admin PostgreSQL connection configuration is invalid (GZ0902). */
+export class AdminConfigMalformed extends Data.TaggedError("AdminConfigMalformed")<{
+	readonly detail: string
 }> {}
 
 /** The author's mistakes, each a diagnostic line at its span: the schema modules' or the engine's refusals. */
@@ -427,6 +433,7 @@ export type CliReason =
 	| ArgumentsMalformed
 	| ConfigUnloaded
 	| ConfigMalformed
+	| AdminConfigMalformed
 	| Refused
 	| ImportsRefused
 	| ModuleFailed
@@ -590,6 +597,8 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 			}
 		case "ConfigMalformed":
 			return { lines: [`${reason.file} GZ0902 ${faultText(reason.fault)}`], status: 2 }
+		case "AdminConfigMalformed":
+			return { lines: [`grizzle GZ0902 ${reason.detail}`], status: 2 }
 		case "Refused":
 			return { lines: reason.diagnostics, status: 1 }
 		case "ImportsRefused":
@@ -835,3 +844,12 @@ export class CliError extends Data.TaggedError("CliError")<{ readonly reason: Cl
 
 /** Fails with `reason`. */
 export const cliError = (reason: CliReason): CliError => new CliError({ reason })
+
+/** Maps an admin connection error to a typed configuration error (`GZ0902`, status 2) or a database fault (`GZ0922`, status 70). */
+export const adminConnectionError = (
+	error: Unavailable | AdminConfigError,
+	label: string
+): CliError =>
+	error._tag === "AdminConfigError"
+		? cliError(new AdminConfigMalformed({ detail: error.detail }))
+		: cliError(new DatabaseFault({ detail: `${label}: ${error.detail}` }))

@@ -5,7 +5,7 @@
  * `migrateNewRequestOf`).
  *
  * This suite runs `grizzle generate` first so every generated file is current and `check` reaches `verifyDrafted`,
- * against the real `grizzle-compile` engine (`ResidentEngine`, zero PostgreSQL). For every cell in both the
+ * against the real `grizzle-compile` engine (case-scoped `openResidentEngine`, zero PostgreSQL). For every cell in both the
  * single-installation and two-installation bundle spaces it asserts TWO independent claims:
  *
  * 1. Absolute expected answer from a pure coordinate oracle (independent of `packages/cli`), so a defect in the shared
@@ -45,13 +45,12 @@ import { Array as Arr, Console, Effect, FileSystem, Record as Rec, Result } from
 import type { Declared } from "#cli/command.ts"
 import type { Retirement } from "#cli/config.ts"
 import type { Described } from "#cli/describe.ts"
-import type { Engine } from "#cli/engine.ts"
 import { type CliError, diagnosticOf } from "#cli/errors.ts"
 import { check, generate } from "#cli/generate.ts"
 import { installationsOf, installedOf } from "#cli/installations.ts"
 import { migrateNew, plan } from "#cli/migrate.ts"
 import type { Project } from "#cli/project.ts"
-import { ResidentEngine, withResidentEngine } from "#test/support/engine.ts"
+import { openResidentEngine } from "#test/support/engine.ts"
 
 const gzCodePattern = regex("(GZ[0-9]{4})")
 
@@ -494,7 +493,7 @@ export const checkAgreesWithNoFlagPlan = property.exhaust(
 		return { history, current, retirement: s.draw(element(multiGenRetirements)) }
 	}),
 	{
-		needs: { engine: ResidentEngine },
+		needs: {},
 		situations: [
 			"unchanged -> exit 0",
 			"open window (2 contracts) unchanged -> exit 0",
@@ -509,124 +508,120 @@ export const checkAgreesWithNoFlagPlan = property.exhaust(
 			"unused retirement -> GZ1018",
 			"stray retirement -> GZ0902"
 		] satisfies ReadonlyArray<Reached<SingleSituation>>,
-		check:
-			({ engine }, c: Case<SingleSituation>) =>
-			(input) =>
+		check: (_, c: Case<SingleSituation>) => (input) =>
+			Effect.scoped(
 				Effect.gen(function* () {
-					const resident = yield* engine
-					return yield* Effect.scoped(
-						Effect.gen(function* () {
-							const fs = yield* FileSystem.FileSystem
-							const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-cpa-" })
-							const eng: Engine = { executable: resident.executable, args: resident.args }
-							const root = "Pair"
-							const gen0 = pairDescribed(root, "pair.schema.ts", "both", 10_000)
-							if (input.history !== "fresh") {
-								yield* migrateNew(projectOf(dir, [gen0], []), eng, "init", emptyDeclared(), [])
-							}
-							if (input.history === "gen1-expand" || input.history === "gen2-open-window") {
-								const gen1 = pairDescribed(root, "pair.schema.ts", "both", 10_001)
-								yield* migrateNew(projectOf(dir, [gen1], []), eng, "expand1", emptyDeclared(), [])
-							}
-							if (input.history === "gen2-open-window") {
-								const gen2 = pairDescribed(root, "pair.schema.ts", "both", 10_002)
-								yield* migrateNew(projectOf(dir, [gen2], []), eng, "expand2", emptyDeclared(), [])
-							} else if (input.history === "gen1-breaking") {
-								const gen1 = pairDescribed(root, "pair.schema.ts", "backward", 10_000)
-								yield* migrateNew(
-									projectOf(dir, [gen1], [{ root, ordinal: 0 }]),
-									eng,
-									"retire_gen0",
-									emptyDeclared(),
-									[]
-								)
-							}
-
-							const spec = targetSpecOf(input)
-							const targetDescribed = pairDescribed(root, "pair.schema.ts", spec.variant, spec.sla)
-							const target = projectOf(dir, [targetDescribed], retirementsFor(root, input))
-							yield* generate(target, eng)
-
-							if (
-								input.history === "gen2-open-window" &&
-								(input.retirement === "committed" ||
-									input.retirement === "older" ||
-									input.retirement === "future")
-							) {
-								const describedInstallations = yield* installationsOf(target)
-								const installed = yield* installedOf(target, describedInstallations)
-								assert.equal(
-									installed[0].history.kind,
-									"followingWithAncestors",
-									"3-folder open window with a declared retirement must carry ancestor snapshots via installedOf"
-								)
-								if (installed[0].history.kind === "followingWithAncestors") {
-									assert.equal(
-										installed[0].history.ancestors.length,
-										1,
-										"gen0 ancestor snapshot must be carried alongside gen1 previous and gen2 head"
-									)
-								}
-							}
-
-							const label = singleLabel(input)
-							const planOutcome = outcomeOf(
-								yield* Effect.result(plan(target, eng, emptyDeclared(), []))
-							)
-							const checkOutcome = outcomeOf(yield* Effect.result(check(target, eng)))
-							const expected = expectedSingle(input)
-
-							assert.equal(
-								planOutcome.status,
-								expected.plan.status,
-								`${label}: plan status (${String(planOutcome.status)}) must match coordinate oracle (${String(expected.plan.status)}); plan=${JSON.stringify(planOutcome)}`
-							)
-							assert.deepEqual(
-								planOutcome.codes,
-								expected.plan.codes,
-								`${label}: plan codes (${Arr.join(planOutcome.codes, ", ")}) must match coordinate oracle (${Arr.join(expected.plan.codes, ", ")})`
-							)
-							assert.equal(
-								checkOutcome.status,
-								expected.check.status,
-								`${label}: check status (${String(checkOutcome.status)}) must match coordinate oracle (${String(expected.check.status)}); check=${JSON.stringify(checkOutcome)}`
-							)
-							assert.deepEqual(
-								checkOutcome.codes,
-								expected.check.codes,
-								`${label}: check codes (${Arr.join(checkOutcome.codes, ", ")}) must match coordinate oracle (${Arr.join(expected.check.codes, ", ")})`
-							)
-
-							const hasChange = input.history === "fresh" || input.current !== "unchanged"
-							const mapped = expectedCheckFromPlan(planOutcome, hasChange)
-							assert.equal(
-								checkOutcome.status,
-								mapped.status,
-								`${label}: check status (${String(checkOutcome.status)}) must match mapped plan status (${String(mapped.status)})`
-							)
-							assert.deepEqual(
-								checkOutcome.codes,
-								mapped.codes,
-								`${label}: check codes (${Arr.join(checkOutcome.codes, ", ")}) must match mapped plan codes (${Arr.join(mapped.codes, ", ")})`
-							)
-							if (
-								planOutcome.kind === "failed" &&
-								planOutcome.tag !== "Breaking" &&
-								checkOutcome.kind === "failed"
-							) {
-								assert.deepEqual(
-									checkOutcome.lines,
-									planOutcome.lines,
-									`${label}: check refusal diagnostics must match plan's exact lines`
-								)
-							}
-							noteSingleSituation(c, input, planOutcome, checkOutcome)
-						})
-					).pipe(
-						withResidentEngine(resident),
-						Effect.provideService(Console.Console, silentConsole)
+					const fs = yield* FileSystem.FileSystem
+					const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-cpa-" })
+					const resident = yield* openResidentEngine(
+						`${process.cwd()}/compiler/build/exec/grizzle-compile`,
+						[]
 					)
-				}),
+					const eng = resident.engine
+					const root = "Pair"
+					const gen0 = pairDescribed(root, "pair.schema.ts", "both", 10_000)
+					if (input.history !== "fresh") {
+						yield* migrateNew(projectOf(dir, [gen0], []), eng, "init", emptyDeclared(), [])
+					}
+					if (input.history === "gen1-expand" || input.history === "gen2-open-window") {
+						const gen1 = pairDescribed(root, "pair.schema.ts", "both", 10_001)
+						yield* migrateNew(projectOf(dir, [gen1], []), eng, "expand1", emptyDeclared(), [])
+					}
+					if (input.history === "gen2-open-window") {
+						const gen2 = pairDescribed(root, "pair.schema.ts", "both", 10_002)
+						yield* migrateNew(projectOf(dir, [gen2], []), eng, "expand2", emptyDeclared(), [])
+					} else if (input.history === "gen1-breaking") {
+						const gen1 = pairDescribed(root, "pair.schema.ts", "backward", 10_000)
+						yield* migrateNew(
+							projectOf(dir, [gen1], [{ root, ordinal: 0 }]),
+							eng,
+							"retire_gen0",
+							emptyDeclared(),
+							[]
+						)
+					}
+
+					const spec = targetSpecOf(input)
+					const targetDescribed = pairDescribed(root, "pair.schema.ts", spec.variant, spec.sla)
+					const target = projectOf(dir, [targetDescribed], retirementsFor(root, input))
+					yield* generate(target, eng)
+
+					if (
+						input.history === "gen2-open-window" &&
+						(input.retirement === "committed" ||
+							input.retirement === "older" ||
+							input.retirement === "future")
+					) {
+						const describedInstallations = yield* installationsOf(target)
+						const installed = yield* installedOf(target, describedInstallations)
+						assert.equal(
+							installed[0].history.kind,
+							"followingWithAncestors",
+							"3-folder open window with a declared retirement must carry ancestor snapshots via installedOf"
+						)
+						if (installed[0].history.kind === "followingWithAncestors") {
+							assert.equal(
+								installed[0].history.ancestors.length,
+								1,
+								"gen0 ancestor snapshot must be carried alongside gen1 previous and gen2 head"
+							)
+						}
+					}
+
+					const label = singleLabel(input)
+					const planOutcome = outcomeOf(
+						yield* Effect.result(plan(target, eng, emptyDeclared(), []))
+					)
+					const checkOutcome = outcomeOf(yield* Effect.result(check(target, eng)))
+					const expected = expectedSingle(input)
+
+					assert.equal(
+						planOutcome.status,
+						expected.plan.status,
+						`${label}: plan status (${String(planOutcome.status)}) must match coordinate oracle (${String(expected.plan.status)}); plan=${JSON.stringify(planOutcome)}`
+					)
+					assert.deepEqual(
+						planOutcome.codes,
+						expected.plan.codes,
+						`${label}: plan codes (${Arr.join(planOutcome.codes, ", ")}) must match coordinate oracle (${Arr.join(expected.plan.codes, ", ")})`
+					)
+					assert.equal(
+						checkOutcome.status,
+						expected.check.status,
+						`${label}: check status (${String(checkOutcome.status)}) must match coordinate oracle (${String(expected.check.status)}); check=${JSON.stringify(checkOutcome)}`
+					)
+					assert.deepEqual(
+						checkOutcome.codes,
+						expected.check.codes,
+						`${label}: check codes (${Arr.join(checkOutcome.codes, ", ")}) must match coordinate oracle (${Arr.join(expected.check.codes, ", ")})`
+					)
+
+					const hasChange = input.history === "fresh" || input.current !== "unchanged"
+					const mapped = expectedCheckFromPlan(planOutcome, hasChange)
+					assert.equal(
+						checkOutcome.status,
+						mapped.status,
+						`${label}: check status (${String(checkOutcome.status)}) must match mapped plan status (${String(mapped.status)})`
+					)
+					assert.deepEqual(
+						checkOutcome.codes,
+						mapped.codes,
+						`${label}: check codes (${Arr.join(checkOutcome.codes, ", ")}) must match mapped plan codes (${Arr.join(mapped.codes, ", ")})`
+					)
+					if (
+						planOutcome.kind === "failed" &&
+						planOutcome.tag !== "Breaking" &&
+						checkOutcome.kind === "failed"
+					) {
+						assert.deepEqual(
+							checkOutcome.lines,
+							planOutcome.lines,
+							`${label}: check refusal diagnostics must match plan's exact lines`
+						)
+					}
+					noteSingleSituation(c, input, planOutcome, checkOutcome)
+				})
+			).pipe(Effect.provideService(Console.Console, silentConsole)),
 		oracle: {
 			kind: "specification",
 			name: "pure coordinate oracle (expectedSingle) plus no-flag plan's answer mapped by expectedCheckFromPlan"
@@ -749,7 +744,7 @@ export const bundleCheckAgreesWithNoFlagPlan = property.exhaust(
 		betaRetirement: s.draw(element(betaRetirements))
 	})),
 	{
-		needs: { engine: ResidentEngine },
+		needs: {},
 		situations: [
 			"bundle unchanged -> exit 0",
 			"bundle breaking declared -> GZ0937",
@@ -759,130 +754,114 @@ export const bundleCheckAgreesWithNoFlagPlan = property.exhaust(
 			"bundle peer future retirement -> GZ1017",
 			"bundle stray retirement -> GZ0902"
 		] satisfies ReadonlyArray<Reached<BundleSituation>>,
-		check:
-			({ engine }, c: Case<BundleSituation>) =>
-			(input) =>
+		check: (_, c: Case<BundleSituation>) => (input) =>
+			Effect.scoped(
 				Effect.gen(function* () {
-					const resident = yield* engine
-					return yield* Effect.scoped(
-						Effect.gen(function* () {
-							const fs = yield* FileSystem.FileSystem
-							const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-cpa-bundle-" })
-							const eng: Engine = { executable: resident.executable, args: resident.args }
-							const alpha0 = pairDescribed("Alpha", "alpha.schema.ts", "both", 10_000)
-							const beta0 = pairDescribed("Beta", "beta.schema.ts", "both", 10_000)
-							yield* migrateNew(
-								projectOf(dir, [alpha0, beta0], []),
-								eng,
-								"init",
-								emptyDeclared(),
-								[]
-							)
-							const alpha1 = pairDescribed("Alpha", "alpha.schema.ts", "both", 10_001)
-							const beta1 = pairDescribed("Beta", "beta.schema.ts", "both", 10_001)
-							yield* migrateNew(
-								projectOf(dir, [alpha1, beta1], []),
-								eng,
-								"expand",
-								emptyDeclared(),
-								[]
-							)
-
-							const alphaNext =
-								input.alpha === "unchanged"
-									? alpha1
-									: pairDescribed("Alpha", "alpha.schema.ts", "backward", 10_000)
-							const retirements: Array<Retirement> = []
-							if (input.alpha === "breaking-declared") {
-								retirements.push({ root: "Alpha", ordinal: 1 })
-							}
-							if (input.betaRetirement === "unused") {
-								retirements.push({ root: "Beta", ordinal: 1 })
-							} else if (input.betaRetirement === "older") {
-								retirements.push({ root: "Beta", ordinal: 0 })
-							} else if (input.betaRetirement === "future") {
-								retirements.push({ root: "Beta", ordinal: 2 })
-							} else if (input.betaRetirement === "stray") {
-								retirements.push({ root: "Ghost", ordinal: 0 })
-							}
-
-							const target = projectOf(dir, [alphaNext, beta1], retirements)
-							yield* generate(target, eng)
-
-							const label = `${input.alpha}/${input.betaRetirement}`
-							const planOutcome = outcomeOf(
-								yield* Effect.result(plan(target, eng, emptyDeclared(), []))
-							)
-							const checkOutcome = outcomeOf(yield* Effect.result(check(target, eng)))
-							const expected = expectedBundle(input)
-
-							assert.equal(
-								planOutcome.status,
-								expected.plan.status,
-								`${label}: plan status (${String(planOutcome.status)}) must match coordinate oracle (${String(expected.plan.status)})`
-							)
-							assert.deepEqual(
-								planOutcome.codes,
-								expected.plan.codes,
-								`${label}: plan codes (${Arr.join(planOutcome.codes, ", ")}) must match coordinate oracle (${Arr.join(expected.plan.codes, ", ")})`
-							)
-							assert.equal(
-								checkOutcome.status,
-								expected.check.status,
-								`${label}: check status (${String(checkOutcome.status)}) must match coordinate oracle (${String(expected.check.status)})`
-							)
-							assert.deepEqual(
-								checkOutcome.codes,
-								expected.check.codes,
-								`${label}: check codes (${Arr.join(checkOutcome.codes, ", ")}) must match coordinate oracle (${Arr.join(expected.check.codes, ", ")})`
-							)
-
-							const hasChange = input.alpha !== "unchanged"
-							const mapped = expectedCheckFromPlan(planOutcome, hasChange)
-							assert.equal(
-								checkOutcome.status,
-								mapped.status,
-								`${label}: check status (${String(checkOutcome.status)}) must match mapped plan status (${String(mapped.status)})`
-							)
-							assert.deepEqual(
-								checkOutcome.codes,
-								mapped.codes,
-								`${label}: check codes (${Arr.join(checkOutcome.codes, ", ")}) must match mapped plan codes (${Arr.join(mapped.codes, ", ")})`
-							)
-							if (
-								planOutcome.kind === "failed" &&
-								planOutcome.tag !== "Breaking" &&
-								checkOutcome.kind === "failed"
-							) {
-								assert.deepEqual(
-									checkOutcome.lines,
-									planOutcome.lines,
-									`${label}: check refusal lines must match plan's`
-								)
-							}
-							if (checkOutcome.kind === "ok") {
-								c.note("bundle unchanged -> exit 0")
-							} else if (Arr.contains(checkOutcome.codes, "GZ0902")) {
-								c.note("bundle stray retirement -> GZ0902")
-							} else if (Arr.contains(checkOutcome.codes, "GZ1017")) {
-								c.note(
-									input.betaRetirement === "older"
-										? "bundle peer older retirement -> GZ1017"
-										: "bundle peer future retirement -> GZ1017"
-								)
-							} else if (Arr.contains(checkOutcome.codes, "GZ1018")) {
-								c.note("bundle peer unused retirement -> GZ1018")
-							} else if (Arr.contains(checkOutcome.codes, "GZ1016")) {
-								c.note("bundle breaking undeclared -> GZ1016")
-							} else if (Arr.contains(checkOutcome.codes, "GZ0937")) {
-								c.note("bundle breaking declared -> GZ0937")
-							}
-						})
-					).pipe(
-						withResidentEngine(resident),
-						Effect.provideService(Console.Console, silentConsole)
+					const fs = yield* FileSystem.FileSystem
+					const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-cpa-bundle-" })
+					const resident = yield* openResidentEngine(
+						`${process.cwd()}/compiler/build/exec/grizzle-compile`,
+						[]
 					)
-				}),
+					const eng = resident.engine
+					const alpha0 = pairDescribed("Alpha", "alpha.schema.ts", "both", 10_000)
+					const beta0 = pairDescribed("Beta", "beta.schema.ts", "both", 10_000)
+					yield* migrateNew(projectOf(dir, [alpha0, beta0], []), eng, "init", emptyDeclared(), [])
+					const alpha1 = pairDescribed("Alpha", "alpha.schema.ts", "both", 10_001)
+					const beta1 = pairDescribed("Beta", "beta.schema.ts", "both", 10_001)
+					yield* migrateNew(projectOf(dir, [alpha1, beta1], []), eng, "expand", emptyDeclared(), [])
+
+					const alphaNext =
+						input.alpha === "unchanged"
+							? alpha1
+							: pairDescribed("Alpha", "alpha.schema.ts", "backward", 10_000)
+					const retirements: Array<Retirement> = []
+					if (input.alpha === "breaking-declared") {
+						retirements.push({ root: "Alpha", ordinal: 1 })
+					}
+					if (input.betaRetirement === "unused") {
+						retirements.push({ root: "Beta", ordinal: 1 })
+					} else if (input.betaRetirement === "older") {
+						retirements.push({ root: "Beta", ordinal: 0 })
+					} else if (input.betaRetirement === "future") {
+						retirements.push({ root: "Beta", ordinal: 2 })
+					} else if (input.betaRetirement === "stray") {
+						retirements.push({ root: "Ghost", ordinal: 0 })
+					}
+
+					const target = projectOf(dir, [alphaNext, beta1], retirements)
+					yield* generate(target, eng)
+
+					const label = `${input.alpha}/${input.betaRetirement}`
+					const planOutcome = outcomeOf(
+						yield* Effect.result(plan(target, eng, emptyDeclared(), []))
+					)
+					const checkOutcome = outcomeOf(yield* Effect.result(check(target, eng)))
+					const expected = expectedBundle(input)
+
+					assert.equal(
+						planOutcome.status,
+						expected.plan.status,
+						`${label}: plan status (${String(planOutcome.status)}) must match coordinate oracle (${String(expected.plan.status)})`
+					)
+					assert.deepEqual(
+						planOutcome.codes,
+						expected.plan.codes,
+						`${label}: plan codes (${Arr.join(planOutcome.codes, ", ")}) must match coordinate oracle (${Arr.join(expected.plan.codes, ", ")})`
+					)
+					assert.equal(
+						checkOutcome.status,
+						expected.check.status,
+						`${label}: check status (${String(checkOutcome.status)}) must match coordinate oracle (${String(expected.check.status)})`
+					)
+					assert.deepEqual(
+						checkOutcome.codes,
+						expected.check.codes,
+						`${label}: check codes (${Arr.join(checkOutcome.codes, ", ")}) must match coordinate oracle (${Arr.join(expected.check.codes, ", ")})`
+					)
+
+					const hasChange = input.alpha !== "unchanged"
+					const mapped = expectedCheckFromPlan(planOutcome, hasChange)
+					assert.equal(
+						checkOutcome.status,
+						mapped.status,
+						`${label}: check status (${String(checkOutcome.status)}) must match mapped plan status (${String(mapped.status)})`
+					)
+					assert.deepEqual(
+						checkOutcome.codes,
+						mapped.codes,
+						`${label}: check codes (${Arr.join(checkOutcome.codes, ", ")}) must match mapped plan codes (${Arr.join(mapped.codes, ", ")})`
+					)
+					if (
+						planOutcome.kind === "failed" &&
+						planOutcome.tag !== "Breaking" &&
+						checkOutcome.kind === "failed"
+					) {
+						assert.deepEqual(
+							checkOutcome.lines,
+							planOutcome.lines,
+							`${label}: check refusal lines must match plan's`
+						)
+					}
+					if (checkOutcome.kind === "ok") {
+						c.note("bundle unchanged -> exit 0")
+					} else if (Arr.contains(checkOutcome.codes, "GZ0902")) {
+						c.note("bundle stray retirement -> GZ0902")
+					} else if (Arr.contains(checkOutcome.codes, "GZ1017")) {
+						c.note(
+							input.betaRetirement === "older"
+								? "bundle peer older retirement -> GZ1017"
+								: "bundle peer future retirement -> GZ1017"
+						)
+					} else if (Arr.contains(checkOutcome.codes, "GZ1018")) {
+						c.note("bundle peer unused retirement -> GZ1018")
+					} else if (Arr.contains(checkOutcome.codes, "GZ1016")) {
+						c.note("bundle breaking undeclared -> GZ1016")
+					} else if (Arr.contains(checkOutcome.codes, "GZ0937")) {
+						c.note("bundle breaking declared -> GZ0937")
+					}
+				})
+			).pipe(Effect.provideService(Console.Console, silentConsole)),
 		oracle: {
 			kind: "specification",
 			name: "pure coordinate oracle (expectedBundle) plus no-flag plan's answer mapped by expectedCheckFromPlan over a two-installation bundle"

@@ -30,7 +30,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import type { Reached } from "@bjornpagen/testing/features"
 import { array, boolean, element, finite, type Gen, int } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, FileSystem, String as Str } from "effect"
@@ -43,7 +43,7 @@ import {
 	projectOf,
 	query
 } from "#test/pg/cli/cli.fixtures.ts"
-import { ResidentEngine, withResidentEngine } from "#test/support/engine.ts"
+import { openResidentEngine } from "#test/support/engine.ts"
 
 /**
  * The CPU one template build of an empty database may take.
@@ -743,18 +743,16 @@ const scenarioNames: readonly [string] = [
 export const singleGenerationIndexSubsumptionOnPostgres = property.exhaust(
 	finite((source) => source.draw(element(scenarioNames))),
 	{
-		needs: { db: Database.fresh(empty), checkout: Checkout.dir, engine: ResidentEngine },
+		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
 		situations: [],
 		check:
-			({ db, checkout, engine }) =>
+			({ db, checkout }) =>
 			() =>
 				Effect.scoped(
 					Effect.gen(function* () {
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
-						const resident = yield* engine
 						yield* runPostgresSubsumption(checkoutRoot, clone.member, clone.name).pipe(
-							withResidentEngine(resident),
 							Effect.ensuring(dropRoles(clone.member, clone.name, root))
 						)
 					})
@@ -1000,77 +998,122 @@ type ExploreSituation =
 	| "multiple non-unique indexes"
 	| "merged into one index"
 
+/**
+ * Search window size for `noSingleGenerationEmitsLeftPrefixRedundantBtreeIndex`: constant across widths so one seed
+ * draws the same cases at any worker count, split across `exploreBatches` concurrent batch-scoped resident engines.
+ *
+ * @limitKind derived
+ * @owner single-generation B-tree index subsumption search (test/pg/plan/index-subsumption.test.ts)
+ * @unit cases per search window
+ * @scope `property.batched` window for `noSingleGenerationEmitsLeftPrefixRedundantBtreeIndex`
+ * @derivation 4 batches x 16 cases = 64 amortizes one ~180 ms Chez Scheme boot to ~11 ms/case while keeping each
+ *   batch's clean exit-0 check inside its own verdict
+ */
+const exploreBatchWindow = 64
+
+/**
+ * Parallel batch count per search window for `noSingleGenerationEmitsLeftPrefixRedundantBtreeIndex`.
+ *
+ * @limitKind derived
+ * @owner single-generation B-tree index subsumption search (test/pg/plan/index-subsumption.test.ts)
+ * @unit evaluations per window
+ * @scope `property.batched` batching for `noSingleGenerationEmitsLeftPrefixRedundantBtreeIndex`
+ * @derivation `64 / 4 = 16` cases per batch runs 4 resident `grizzle-compile` instances concurrently per window
+ */
+const exploreBatches = 4
+
 /** No single-generation compile over generated multi-query schemas emits a left-prefix redundant B-tree index. */
-export const noSingleGenerationEmitsLeftPrefixRedundantBtreeIndex = property.explore(
+export const noSingleGenerationEmitsLeftPrefixRedundantBtreeIndex = property.batched(
 	schemaSpecGen,
 	{
-		needs: { checkout: Checkout.dir, engine: ResidentEngine },
+		needs: { checkout: Checkout.dir },
 		situations: [
 			"mixed order directions",
 			"composite unique key",
 			"multiple non-unique indexes",
 			"merged into one index"
 		] satisfies ReadonlyArray<Reached<ExploreSituation>>,
-		check:
-			({ checkout, engine }, c: Case<ExploreSituation>) =>
-			(spec) =>
-				Effect.gen(function* () {
-					const checkoutRoot = yield* checkout
-					const resident = yield* engine
-					if (spec.hasUniqueBc) {
-						c.note("composite unique key")
-					}
-					if (
-						Arr.some(
-							spec.queries,
-							(q) => Arr.some(q.orderCols, (o) => o.desc) && Arr.some(q.orderCols, (o) => !o.desc)
+		window: exploreBatchWindow,
+		batches: exploreBatches,
+		checkAll:
+			({ checkout }) =>
+			(cases) =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						const checkoutRoot = yield* checkout
+						const resident = yield* openResidentEngine(
+							`${checkoutRoot}/compiler/build/exec/grizzle-compile`,
+							[]
 						)
-					) {
-						c.note("mixed order directions")
-					}
-					const input = drawnSchemaInput(checkoutRoot, spec)
-					const request = requestLine({
-						kind: "migrateNew",
-						installations: [
-							{
-								installed: {
-									input,
-									history: { kind: "fresh" },
-									planAdvice: "off",
-									installer: "bootstrapSuperuser"
-								},
-								folder: "1_init",
-								retirePredecessor: { kind: "none" },
-								steps: []
-							}
-						],
-						authorization: { contract: false, renames: [], drops: [], fills: [], reshapes: [] }
+						const verdicts: Array<Effect.Effect<void>> = []
+						for (const [spec, c] of cases) {
+							const input = drawnSchemaInput(checkoutRoot, spec)
+							const request = requestLine({
+								kind: "migrateNew",
+								installations: [
+									{
+										installed: {
+											input,
+											history: { kind: "fresh" },
+											planAdvice: "off",
+											installer: "bootstrapSuperuser"
+										},
+										folder: "1_init",
+										retirePredecessor: { kind: "none" },
+										steps: []
+									}
+								],
+								authorization: { contract: false, renames: [], drops: [], fills: [], reshapes: [] }
+							})
+							const answer = yield* resident.exchange(request)
+							verdicts.push(
+								Effect.sync(() => {
+									if (spec.hasUniqueBc) {
+										c.note("composite unique key")
+									}
+									if (
+										Arr.some(
+											spec.queries,
+											(q) =>
+												Arr.some(q.orderCols, (o) => o.desc) &&
+												Arr.some(q.orderCols, (o) => !o.desc)
+										)
+									) {
+										c.note("mixed order directions")
+									}
+									assert.equal(
+										answer.kind,
+										"migrations",
+										"drawn schema compiles cleanly in one generation"
+									)
+									if (answer.kind !== "migrations") {
+										return
+									}
+									const [draft] = answer.migrations
+									const change = defined(draft, "one installation draft").change
+									assert.equal(change.kind, "folder", "fresh installation emits a migration folder")
+									if (change.kind !== "folder") {
+										return
+									}
+									const ddl = Arr.join(
+										Arr.map(change.files, (f) => f.text),
+										"\n"
+									)
+									const indexes = parseMigrationBtreeIndexes(ddl)
+									const nonUnique = Arr.filter(indexes, (ix) => !ix.unique && !ix.partial)
+									if (nonUnique.length === 1) {
+										c.note("merged into one index")
+									}
+									if (nonUnique.length >= 2) {
+										c.note("multiple non-unique indexes")
+									}
+									assertNoLeftPrefixRedundancy("drawn single-generation schema", indexes)
+								})
+							)
+						}
+						return verdicts
 					})
-					const answer = yield* resident.exchange(request)
-					assert.equal(answer.kind, "migrations", "drawn schema compiles cleanly in one generation")
-					if (answer.kind !== "migrations") {
-						return
-					}
-					const [draft] = answer.migrations
-					const change = defined(draft, "one installation draft").change
-					assert.equal(change.kind, "folder", "fresh installation emits a migration folder")
-					if (change.kind !== "folder") {
-						return
-					}
-					const ddl = Arr.join(
-						Arr.map(change.files, (f) => f.text),
-						"\n"
-					)
-					const indexes = parseMigrationBtreeIndexes(ddl)
-					const nonUnique = Arr.filter(indexes, (ix) => !ix.unique && !ix.partial)
-					if (nonUnique.length === 1) {
-						c.note("merged into one index")
-					}
-					if (nonUnique.length >= 2) {
-						c.note("multiple non-unique indexes")
-					}
-					assertNoLeftPrefixRedundancy("drawn single-generation schema", indexes)
-				}),
+				),
 		oracle: {
 			kind: "specification",
 			name: "no non-unique B-tree index in single-generation DDL is a forward or reversed left-prefix of another B-tree index on the same table"

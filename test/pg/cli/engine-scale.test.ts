@@ -26,7 +26,7 @@ import { Checkout } from "@bjornpagen/testing/checkout"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, FileSystem, Option, String as Str } from "effect"
-import { exchange } from "#cli/engine.ts"
+import { exchange, spawnEngine } from "#cli/engine.ts"
 
 /**
  * The user CPU one query of the request may cost the engine.
@@ -119,7 +119,7 @@ const answered = (checkoutRoot: string, n: number) =>
 		const request = requestOf(n)
 		const before = yield* childrenUserMillis
 		const answer = yield* exchange(
-			{ executable: `${checkoutRoot}/compiler/build/exec/grizzle-compile`, args: [] },
+			spawnEngine(`${checkoutRoot}/compiler/build/exec/grizzle-compile`, []),
 			request
 		)
 		const after = yield* childrenUserMillis

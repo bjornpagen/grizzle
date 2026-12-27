@@ -16,11 +16,12 @@
 import {
 	Array as Arr,
 	Context,
+	Data,
 	Effect,
 	Layer,
 	Number as Num,
 	Predicate,
-	Redacted,
+	Record as Rec,
 	type Scope,
 	String as Str
 } from "effect"
@@ -54,7 +55,8 @@ import {
 	type Credential,
 	clientConfigOf,
 	connectTimeoutMillis,
-	type Reach
+	type Reach,
+	type SocketReach
 } from "#run/reach.ts"
 import {
 	CopyDb,
@@ -650,31 +652,17 @@ export class AdminTlsConfig extends Context.Reference<AdminTls>(
 ) {}
 
 /**
- * How an explicit admin connection reaches PostgreSQL: a Unix-domain socket (always unencrypted) or a TCP host and
- * port with explicit TLS settings.
- */
-export type AdminTransport =
-	| { readonly tag: "Socket"; readonly directory: string; readonly port: number }
-	| { readonly tag: "Tcp"; readonly host: string; readonly port: number; readonly tls: AdminTls }
-
-/** How an explicit admin connection authenticates: local peer/trust with no secret, or a redacted password. */
-export type AdminCredential =
-	| { readonly tag: "Peer" }
-	| { readonly tag: "Password"; readonly secret: Redacted.Redacted }
-
-/**
  * How `adminConnection` configures its node-postgres client: `Env` reads the process's `PG*` environment variables
- * alongside `AdminTlsConfig`, while `Explicit` supplies every connection member explicitly and isolates the client
- * from every `PG*` environment variable and `~/.pgpass`.
+ * alongside `AdminTlsConfig`, while `Explicit` connects over a local Unix-domain socket (`SocketReach`) with
+ * `reach.ts`'s `Credential` and `clientConfigOf`, isolated from every `PG*` environment variable and `~/.pgpass`.
  */
 export type AdminConnection =
 	| { readonly tag: "Env" }
 	| {
 			readonly tag: "Explicit"
-			readonly transport: AdminTransport
-			readonly user: string
-			readonly database: string
-			readonly credential: AdminCredential
+			readonly reach: SocketReach
+			readonly role: string
+			readonly credential: Credential
 	  }
 
 /**
@@ -912,6 +900,20 @@ const adminClientBaseConfig: Pick<
 	connectionTimeoutMillis: connectTimeoutMillis
 }
 
+/**
+ * Static misconfiguration or broken driver isolation on an admin connection: retrying cannot repair a malformed
+ * configuration, a `Peer` credential challenged for a password, an invalid `PG*` constructor parameter, or an
+ * unexpected node-postgres internal shape (`retry: "never"`), so it is never classified as a retry-safe `Unavailable`.
+ */
+export class AdminConfigError extends Data.TaggedError("AdminConfigError")<{
+	readonly retry: "never"
+	readonly phase: "connect"
+	readonly detail: string
+}> {
+	override get message(): string {
+		return `AdminConfigError (${this.phase}, retry: ${this.retry}): ${this.detail}`
+	}
+}
 const adminEnvClientConfigOf = (tls: AdminTls): Pg.ClientConfig => {
 	switch (tls.tag) {
 		case "Default":
@@ -929,109 +931,96 @@ const adminEnvClientConfigOf = (tls: AdminTls): Pg.ClientConfig => {
 	}
 }
 
-const explicitTcpSsl = (tls: AdminTls): Pg.ClientConfig["ssl"] => {
-	switch (tls.tag) {
-		case "Default":
-			return false
-		case "VerifyFull":
-			return { ca: tls.ca, rejectUnauthorized: true }
-		case "VerifyCa":
-			return { ca: tls.ca, rejectUnauthorized: true, checkServerIdentity: () => undefined }
-	}
-}
+const explicitConfigError = (detail: string): AdminConfigError =>
+	new AdminConfigError({ retry: "never", phase: "connect", detail })
 
-const explicitConfigError = (detail: string): Unavailable =>
-	new Unavailable({ retry: "safe", phase: "connect", detail })
-
-const stripExplicitEnvDefaults = (client: Pg.Client): void => {
-	const params: unknown = Reflect.get(client, "connectionParameters")
-	if (Predicate.isObject(params)) {
+/**
+ * Clears node-postgres's startup-packet `PGOPTIONS` and `PGREPLICATION` fallbacks on an `Explicit` client, failing
+ * closed with `AdminConfigError` if node-postgres does not expose `connectionParameters` with own `options` and
+ * `replication` properties.
+ */
+export const stripExplicitEnvDefaults = (client: unknown): Effect.Effect<void, AdminConfigError> =>
+	Effect.suspend(() => {
+		if (!Predicate.isObject(client)) {
+			return Effect.fail(explicitConfigError("node-postgres client is not an object"))
+		}
+		const params: unknown = Reflect.get(client, "connectionParameters")
+		if (
+			!Predicate.isObject(params) ||
+			!Rec.has(params, "options") ||
+			!Rec.has(params, "replication")
+		) {
+			return Effect.fail(
+				explicitConfigError(
+					"node-postgres client does not expose connectionParameters.options and connectionParameters.replication"
+				)
+			)
+		}
 		Reflect.set(params, "options", undefined)
-		Reflect.set(params, "binary", false)
 		Reflect.set(params, "replication", undefined)
-	}
-	Reflect.set(client, "binary", false)
-	Reflect.set(client, "replication", undefined)
-}
+		return Effect.void
+	})
+
+const configThrowError = (cause: unknown): AdminConfigError =>
+	explicitConfigError(Predicate.isError(cause) ? cause.message : String(cause))
 
 /**
  * Builds the un-connected node-postgres client for `conn` and `tls`: `Env` keeps node-postgres's environment
- * resolution with `AdminTlsConfig`, while `Explicit` validates every required member and clears every falsy-default
- * `PG*` environment fallback (`PGOPTIONS`, `PGBINARY`, `PGREPLICATION`).
+ * resolution with `AdminTlsConfig`, while `Explicit` validates every required `SocketReach` member, builds the
+ * client config through `reach.ts`'s `clientConfigOf` plus `adminClientBaseConfig` (preserving `pipeline: true`),
+ * pins admin socket defaults (`ssl: false`, `sslnegotiation: "postgres"`, `application_name: "grizzle"`,
+ * `client_encoding: "UTF8"`, and a rejecting `Peer` password callback), and clears startup-packet `PGOPTIONS` and
+ * `PGREPLICATION` fallbacks. Static mistakes and broken driver isolation fail closed with `AdminConfigError`
+ * (`retry: "never"`).
  */
 export const adminClientOf = (
 	conn: AdminConnection,
 	tls: AdminTls
-): Effect.Effect<Pg.Client, Unavailable> => {
+): Effect.Effect<Pg.Client, AdminConfigError> => {
 	if (conn.tag === "Env") {
 		return Effect.try({
 			try: () => new Pg.Client(adminEnvClientConfigOf(tls)),
-			catch: connectFailed
+			catch: configThrowError
 		})
 	}
-	if (conn.user === "") {
-		return Effect.fail(explicitConfigError("Explicit admin connection requires a non-empty user"))
+	if (conn.role === "") {
+		return Effect.fail(explicitConfigError("Explicit admin connection requires a non-empty role"))
 	}
-	if (conn.database === "") {
+	if (conn.reach.database === "") {
 		return Effect.fail(
 			explicitConfigError("Explicit admin connection requires a non-empty database")
 		)
 	}
-	if (
-		!Number.isSafeInteger(conn.transport.port) ||
-		conn.transport.port <= 0 ||
-		conn.transport.port > 65_535
-	) {
+	if (!Number.isInteger(conn.reach.port) || conn.reach.port < 1 || conn.reach.port > 65_535) {
 		return Effect.fail(
 			explicitConfigError("Explicit admin connection requires a port between 1 and 65535")
 		)
 	}
-	if (
-		conn.transport.tag === "Socket" &&
-		(conn.transport.directory === "" || !Str.startsWith("/")(conn.transport.directory))
-	) {
+	if (conn.reach.directory === "" || !Str.startsWith("/")(conn.reach.directory)) {
 		return Effect.fail(
 			explicitConfigError("Explicit socket admin connection requires an absolute socket directory")
 		)
 	}
-	if (
-		conn.transport.tag === "Tcp" &&
-		(conn.transport.host === "" || Str.startsWith("/")(conn.transport.host))
-	) {
-		return Effect.fail(
-			explicitConfigError("Explicit TCP admin connection requires a non-empty host name")
-		)
-	}
-	const password: () => Promise<string> = (() => {
-		switch (conn.credential.tag) {
-			case "Peer":
-				return () => Promise.reject(new Error("Peer credential has no password"))
-			case "Password": {
-				const secret = conn.credential.secret
-				return () => Promise.resolve(Redacted.value(secret))
-			}
-		}
-	})()
 	const config: Pg.ClientConfig = {
+		...clientConfigOf(conn.reach, conn.credential, conn.role),
 		...adminClientBaseConfig,
-		host: conn.transport.tag === "Socket" ? conn.transport.directory : conn.transport.host,
-		port: conn.transport.port,
-		user: conn.user,
-		database: conn.database,
-		password,
-		ssl: conn.transport.tag === "Socket" ? false : explicitTcpSsl(conn.transport.tls),
+		...(conn.credential.tag === "Peer"
+			? {
+					password: () =>
+						Promise.reject(
+							explicitConfigError(`Explicit peer admin connection for ${conn.role} has no password`)
+						)
+				}
+			: {}),
+		ssl: false,
 		sslnegotiation: "postgres",
 		application_name: "grizzle",
 		client_encoding: "UTF8"
 	}
 	return Effect.try({
-		try: () => {
-			const c = new Pg.Client(config)
-			stripExplicitEnvDefaults(c)
-			return c
-		},
-		catch: connectFailed
-	})
+		try: () => new Pg.Client(config),
+		catch: configThrowError
+	}).pipe(Effect.tap(stripExplicitEnvDefaults))
 }
 
 /**
@@ -1040,49 +1029,61 @@ export const adminClientOf = (
  * explicitly provided, ended with its scope (destroying the socket immediately if queries are still pending on
  * abnormal close), and carrying post-startup wire round-trip metering, socket corking, and write-buffer backpressure.
  */
-export const meteredAdminConnection: Effect.Effect<MeteredConnection, Unavailable, Scope.Scope> =
-	Effect.gen(function* () {
-		const conn = yield* AdminConnectionConfig
-		const tls = yield* AdminTlsConfig
-		const client = yield* Effect.acquireRelease(
-			adminClientOf(conn, tls).pipe(
-				Effect.flatMap((c) =>
-					Effect.tryPromise({
-						try: () => {
-							c.on("error", () => undefined)
-							return c.connect().then(() => c)
-						},
-						catch: connectFailed
-					})
-				)
-			),
-			(c) =>
-				Effect.promise(() => {
-					try {
-						const ending = c.end().then(
-							() => undefined,
-							() => undefined
+export const meteredAdminConnection: Effect.Effect<
+	MeteredConnection,
+	Unavailable | AdminConfigError,
+	Scope.Scope
+> = Effect.gen(function* () {
+	const conn = yield* AdminConnectionConfig
+	const tls = yield* AdminTlsConfig
+	const client = yield* Effect.acquireRelease(
+		adminClientOf(conn, tls).pipe(
+			Effect.flatMap((c) =>
+				Effect.tryPromise({
+					try: () => {
+						c.on("error", () => undefined)
+						return c.connect().then(
+							() => c,
+							(err: unknown) => {
+								try {
+									destroyOn({ tag: "LongLived" })(c)
+								} catch {}
+								throw err
+							}
 						)
-						if (hasPendingQueries(c)) {
-							destroyOn({ tag: "LongLived" })(c)
-						}
-						return ending
-					} catch {
-						return Promise.resolve(undefined)
-					}
+					},
+					catch: (cause): Unavailable | AdminConfigError =>
+						cause instanceof AdminConfigError ? cause : connectFailed(cause)
 				})
-		)
-		const meter = attachWireMeter(client)
-		return {
-			connection: pipelinedConnectionOf(pgClientOf(client)),
-			roundTrips: meter.roundTrips,
-			peakBufferedBytes: meter.peakBufferedBytes,
-			cork: meter.cork,
-			uncork: meter.uncork,
-			writeBuffer: meter.writeBuffer,
-			waitDrain: meter.waitDrain
-		}
-	})
+			)
+		),
+		(c) =>
+			Effect.promise(() => {
+				try {
+					const ending = c.end().then(
+						() => undefined,
+						() => undefined
+					)
+					if (hasPendingQueries(c)) {
+						destroyOn({ tag: "LongLived" })(c)
+					}
+					return ending
+				} catch {
+					return Promise.resolve(undefined)
+				}
+			})
+	)
+	const meter = attachWireMeter(client)
+	return {
+		connection: pipelinedConnectionOf(pgClientOf(client)),
+		roundTrips: meter.roundTrips,
+		peakBufferedBytes: meter.peakBufferedBytes,
+		cork: meter.cork,
+		uncork: meter.uncork,
+		writeBuffer: meter.writeBuffer,
+		waitDrain: meter.waitDrain
+	}
+})
 
 /**
  * The deploy verbs' pipelined connection (`grizzle migrate`, `grizzle ready`, `grizzle drain`): one pipelined client
@@ -1091,5 +1092,8 @@ export const meteredAdminConnection: Effect.Effect<MeteredConnection, Unavailabl
  * `copyIn`), so a migration's statements and the SQLSTATE of each failure pass through the runtime's one contact with
  * node-postgres (pg.ts).
  */
-export const adminConnection: Effect.Effect<PipelinedConnection, Unavailable, Scope.Scope> =
-	Effect.map(meteredAdminConnection, (metered) => metered.connection)
+export const adminConnection: Effect.Effect<
+	PipelinedConnection,
+	Unavailable | AdminConfigError,
+	Scope.Scope
+> = Effect.map(meteredAdminConnection, (metered) => metered.connection)

@@ -25,7 +25,13 @@ import {
 import { Array as Arr, Console, Effect, FileSystem, Path, Result, String as Str } from "effect"
 import type { ChildProcessSpawner } from "effect/process"
 import { type Engine, exchange } from "#cli/engine.ts"
-import { type CliError, CrossSourceUnfit, cliError, DatabaseFault } from "#cli/errors.ts"
+import {
+	adminConnectionError,
+	type CliError,
+	CrossSourceUnfit,
+	cliError,
+	DatabaseFault
+} from "#cli/errors.ts"
 import { installationsOf, internal, nextFolder, refusedLines } from "#cli/installations.ts"
 import { commit, verifyFolder } from "#cli/migrate.ts"
 import type { Project } from "#cli/project.ts"
@@ -311,7 +317,7 @@ export const migrateCross = (
 		const relations = yield* Effect.scoped(
 			Effect.gen(function* () {
 				const db = yield* Effect.mapError(adminConnection, (u) =>
-					cliError(new DatabaseFault({ detail: `connecting: ${u.detail}` }))
+					adminConnectionError(u, "connecting")
 				)
 				return yield* relationsOf(db, v1At, v1)
 			})

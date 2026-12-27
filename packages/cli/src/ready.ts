@@ -46,11 +46,11 @@ import { adminOf, faultOf, hexOf, isHex32, settled, statement, utility } from "#
 import { isInsidePath, isPackageModule } from "#cli/config.ts"
 import { packageModuleFiles } from "#cli/describe.ts"
 import {
+	adminConnectionError,
 	AdminUnloaded,
 	BindingUnloaded,
 	type CliError,
 	cliError,
-	DatabaseFault,
 	NotReady,
 	type ReadyShortfall,
 	type UnreadyInstallation
@@ -665,7 +665,7 @@ export const ready = (
 		const byRoot = yield* loadReadyBuild(project)
 		const shortfalls = yield* Effect.gen(function* () {
 			const db = yield* Effect.mapError(adminConnection, (u) =>
-				cliError(new DatabaseFault({ detail: `connecting: ${u.detail}` }))
+				adminConnectionError(u, "connecting")
 			)
 			const unready: Array<UnreadyInstallation> = []
 			for (const l of byRoot) {

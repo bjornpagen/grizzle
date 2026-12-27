@@ -1,33 +1,47 @@
 /**
- * Hermetic isolation of `AdminConnection` (`packages/run/src/layers.ts`, `adminClientOf`):
+ * Hermetic isolation, pipeline mode, and non-retryable static-error classification of `AdminConnection`
+ * (`packages/run/src/layers.ts`, `adminClientOf`, `adminConnection`, `stripExplicitEnvDefaults`, and
+ * `packages/run/src/reach.ts`, `clientConfigOf`):
  *
- * 1. `explicitAdminConnectionIgnoresEveryPgEnvironmentVariable`: under poisoned values for every `PG*` variable
+ * 1. `explicitAdminConnectionIgnoresEveryPgEnvironmentVariable`: under poisoned values for all 13 `PG*` variables
  *    node-postgres reads (`PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE`, `PGPASSWORD`, `PGSSLMODE`, `PGSSLNEGOTIATION`,
- *    `PGAPPNAME`, `PGOPTIONS`, `PGBINARY`, `PGCLIENTENCODING`, `PGCLIENT_ENCODING`, `PGREPLICATION`,
- *    `PGCONNECT_TIMEOUT`) and a conflicting `AdminTlsConfig`, every `(AdminTransport, AdminTls, AdminCredential)`
- *    combination resolves strictly from its explicit members, sets an async password callback so neither `PGPASSWORD`
- *    nor `~/.pgpass` is ever consulted, forces `ssl: false` on Unix sockets and `Tcp`/`Default`, and strips all
- *    falsy-default environment fallbacks (`options`, `binary`, `replication`) before connecting.
- * 2. `explicitAdminConnectionValidatesMembersAndEnvKeepsTls`: empty or malformed explicit members fail closed with
- *    `Unavailable` before constructing a `pg.Client` (never falling back to `PGUSER`/`PGDATABASE`/`PGHOST`/`PGPORT`),
- *    while `{ tag: "Env" }` keeps node-postgres's environment resolution and `AdminTls` handling intact.
+ *    `PGAPPNAME`, `PGOPTIONS`, `PGBINARY`, `PGCLIENT_ENCODING`, `PGREPLICATION`, `PGCONNECT_TIMEOUT`; `PGBINARY` is
+ *    inert on pg 8.23.1) and every conflicting `AdminTlsConfig` arm, every `SocketReach` + `Credential`
+ *    (`Peer | Password | EmptyPassword`) combination preserves `pipeline: true`, isolates the admin client from every
+ *    `PG*` fallback and `~/.pgpass`, rejects `Peer` password challenges with `AdminConfigError` (`retry: "never"`),
+ *    forces `ssl: false` on Unix sockets, clears startup-packet `options` and `replication`, and leaves `reach.ts`'s
+ *    `clientConfigOf` unchanged for runtime socket pools.
+ * 2. `explicitAdminConnectionValidatesMembersAndEnvKeepsTls`: empty or malformed explicit members, missing
+ *    `connectionParameters` properties, invalid `PGSSLNEGOTIATION` on `Env`, and a `Peer` credential challenged for a
+ *    password by a server all fail closed in the typed error channel with `AdminConfigError` (`retry: "never"`,
+ *    `phase: "connect"`), never as a defect or retry-safe `Unavailable`, while `{ tag: "Env" }` keeps `pipeline: true`,
+ *    node-postgres's environment resolution, and all three `AdminTls` arms intact.
  *
- * Oracle: node-postgres's `ConnectionParameters` and `Client.getStartupConf` contract.
+ * Oracle: node-postgres's `ConnectionParameters`, `Client.pipeline`, and `Client.getStartupConf` contract.
  */
 
+import * as net from "node:net"
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect, Predicate, Redacted, type Scope } from "effect"
+import { Effect, Exit, FileSystem, Predicate, Redacted, type Scope } from "effect"
 import {
 	adminClientOf,
+	AdminConfigError,
 	type AdminConnection,
-	type AdminCredential,
+	AdminConnectionConfig,
+	adminConnection,
 	type AdminTls,
-	type AdminTransport
+	AdminTlsConfig,
+	stripExplicitEnvDefaults
 } from "#run/layers.ts"
-import { connectTimeoutMillis } from "#run/reach.ts"
+import {
+	clientConfigOf,
+	connectTimeoutMillis,
+	type Credential,
+	type SocketReach
+} from "#run/reach.ts"
 
 const poisonedEnv: ReadonlyArray<readonly [string, string]> = [
 	["PGHOST", "poisoned.invalid"],
@@ -40,7 +54,6 @@ const poisonedEnv: ReadonlyArray<readonly [string, string]> = [
 	["PGAPPNAME", "poisoned_app"],
 	["PGOPTIONS", "-c search_path=poisoned"],
 	["PGBINARY", "true"],
-	["PGCLIENTENCODING", "LATIN1"],
 	["PGCLIENT_ENCODING", "LATIN1"],
 	["PGREPLICATION", "database"],
 	["PGCONNECT_TIMEOUT", "999"]
@@ -83,9 +96,6 @@ const withEnv = (
 		(saved) => Effect.sync(() => restoreEnvEntries(saved))
 	).pipe(Effect.asVoid)
 
-const transportKinds = ["Socket", "Tcp"] as const
-type TransportKind = (typeof transportKinds)[number]
-
 const tlsTags = ["Default", "VerifyFull", "VerifyCa"] as const
 type TlsTag = (typeof tlsTags)[number]
 
@@ -93,7 +103,6 @@ const credentialKinds = ["Peer", "Password", "EmptyPassword"] as const
 type CredentialKind = (typeof credentialKinds)[number]
 
 interface ExplicitCase {
-	readonly transportKind: TransportKind
 	readonly tlsTag: TlsTag
 	readonly credentialKind: CredentialKind
 }
@@ -101,10 +110,9 @@ interface ExplicitCase {
 type ExplicitSituation =
 	| "socket peer"
 	| "socket password"
-	| "tcp default tls"
-	| "tcp verify-full"
-	| "tcp verify-ca"
 	| "empty password secret"
+	| "conflicting env verify-full"
+	| "conflicting env verify-ca"
 
 const tlsOf = (tag: TlsTag, ca: string): AdminTls => {
 	switch (tag) {
@@ -117,19 +125,14 @@ const tlsOf = (tag: TlsTag, ca: string): AdminTls => {
 	}
 }
 
-const transportOf = (kind: TransportKind, tlsTag: TlsTag): AdminTransport =>
-	kind === "Socket"
-		? { tag: "Socket", directory: "/var/run/grizzle-explicit", port: 5439 }
-		: { tag: "Tcp", host: "db.explicit.test", port: 5440, tls: tlsOf(tlsTag, "EXPLICIT-CA") }
-
-const credentialOf = (kind: CredentialKind): AdminCredential => {
+const credentialOf = (kind: CredentialKind): Credential => {
 	switch (kind) {
 		case "Peer":
 			return { tag: "Peer" }
 		case "Password":
-			return { tag: "Password", secret: Redacted.make("explicit_secret") }
+			return { tag: "Password", secret: () => Effect.succeed(Redacted.make("explicit_secret")) }
 		case "EmptyPassword":
-			return { tag: "Password", secret: Redacted.make("") }
+			return { tag: "Password", secret: () => Effect.succeed(Redacted.make("")) }
 	}
 }
 
@@ -143,7 +146,6 @@ const startupConfOf = (client: object): unknown => {
 
 export const explicitAdminConnectionIgnoresEveryPgEnvironmentVariable = property.exhaust(
 	finite<ExplicitCase>((source) => ({
-		transportKind: source.draw(element(transportKinds)),
 		tlsTag: source.draw(element(tlsTags)),
 		credentialKind: source.draw(element(credentialKinds))
 	})),
@@ -152,73 +154,50 @@ export const explicitAdminConnectionIgnoresEveryPgEnvironmentVariable = property
 		situations: [
 			"socket peer",
 			"socket password",
-			"tcp default tls",
-			"tcp verify-full",
-			"tcp verify-ca",
-			"empty password secret"
+			"empty password secret",
+			"conflicting env verify-full",
+			"conflicting env verify-ca"
 		] satisfies ReadonlyArray<Reached<ExplicitSituation>>,
 		check:
 			(_, c: Case<ExplicitSituation>) =>
-			({ transportKind, tlsTag, credentialKind }) =>
+			({ tlsTag, credentialKind }) =>
 				Effect.scoped(
 					Effect.gen(function* () {
 						yield* withEnv(poisonedEnv)
-						const transport = transportOf(transportKind, tlsTag)
+						const reach: SocketReach = {
+							tag: "Socket",
+							directory: "/var/run/grizzle-explicit",
+							port: 5439,
+							database: "explicit_db"
+						}
 						const credential = credentialOf(credentialKind)
 						const explicit: AdminConnection = {
 							tag: "Explicit",
-							transport,
-							user: "explicit_admin",
-							database: "explicit_db",
+							reach,
+							role: "explicit_admin",
 							credential
 						}
-						const poisonedEnvTls: AdminTls = { tag: "VerifyFull", ca: "POISONED-ENV-CA" }
-						const client = yield* adminClientOf(explicit, poisonedEnvTls)
+						const conflictingEnvTls = tlsOf(tlsTag, "POISONED-ENV-CA")
+						if (tlsTag === "VerifyFull") {
+							c.note("conflicting env verify-full")
+						} else if (tlsTag === "VerifyCa") {
+							c.note("conflicting env verify-ca")
+						}
+						c.note(credential.tag === "Peer" ? "socket peer" : "socket password")
+						const client = yield* adminClientOf(explicit, conflictingEnvTls)
 						const params = propOf(client, "connectionParameters")
 						assert.ok(Predicate.isObject(params), "pg client exposes connectionParameters")
 
-						if (transport.tag === "Socket") {
-							c.note(credential.tag === "Peer" ? "socket peer" : "socket password")
-							assert.equal(propOf(params, "host"), "/var/run/grizzle-explicit")
-							assert.equal(propOf(params, "port"), 5439)
-							assert.equal(propOf(params, "isDomainSocket"), true)
-							assert.equal(propOf(params, "ssl"), false, "socket never enables TLS")
-							assert.equal(propOf(client, "ssl"), false)
-						} else {
-							c.note(
-								tlsTag === "Default"
-									? "tcp default tls"
-									: tlsTag === "VerifyFull"
-										? "tcp verify-full"
-										: "tcp verify-ca"
-							)
-							assert.equal(propOf(params, "host"), "db.explicit.test")
-							assert.equal(propOf(params, "port"), 5440)
-							assert.equal(propOf(params, "isDomainSocket"), false)
-							const ssl = propOf(params, "ssl")
-							if (tlsTag === "Default") {
-								assert.equal(ssl, false, "Tcp Default forces ssl: false instead of PGSSLMODE")
-								assert.equal(propOf(client, "ssl"), false)
-							} else {
-								assert.ok(
-									Predicate.isObject(ssl),
-									"Tcp VerifyFull/VerifyCa sets explicit TLS object"
-								)
-								assert.equal(
-									propOf(ssl, "ca"),
-									"EXPLICIT-CA",
-									"uses transport CA, never AdminTlsConfig"
-								)
-								assert.equal(propOf(ssl, "rejectUnauthorized"), true)
-								const checkId = propOf(ssl, "checkServerIdentity")
-								assert.equal(
-									typeof checkId,
-									tlsTag === "VerifyCa" ? "function" : "undefined",
-									"VerifyCa overrides server identity check; VerifyFull does not"
-								)
-							}
-						}
-
+						assert.equal(
+							propOf(client, "pipeline"),
+							true,
+							"Explicit admin client keeps pipeline mode"
+						)
+						assert.equal(propOf(params, "host"), "/var/run/grizzle-explicit")
+						assert.equal(propOf(params, "port"), 5439)
+						assert.equal(propOf(params, "isDomainSocket"), true)
+						assert.equal(propOf(params, "ssl"), false, "socket never enables TLS")
+						assert.equal(propOf(client, "ssl"), false)
 						assert.equal(propOf(params, "user"), "explicit_admin")
 						assert.equal(propOf(params, "database"), "explicit_db")
 						assert.equal(propOf(params, "sslnegotiation"), "postgres")
@@ -226,17 +205,27 @@ export const explicitAdminConnectionIgnoresEveryPgEnvironmentVariable = property
 						assert.equal(propOf(params, "client_encoding"), "UTF8")
 						assert.equal(propOf(params, "connect_timeout"), Math.floor(connectTimeoutMillis / 1000))
 						assert.equal(propOf(params, "options"), undefined, "PGOPTIONS never leaks")
-						assert.equal(propOf(params, "binary"), false, "PGBINARY never leaks into params")
-						assert.equal(propOf(client, "binary"), false, "PGBINARY never leaks into client")
 						assert.equal(
 							propOf(params, "replication"),
 							undefined,
 							"PGREPLICATION never leaks into params"
 						)
+
+						const poolConfig = clientConfigOf(reach, { tag: "Peer" }, "pool_role")
 						assert.equal(
-							propOf(client, "replication"),
+							propOf(poolConfig, "application_name"),
 							undefined,
-							"PGREPLICATION never leaks into client"
+							"runtime socket pool config keeps reach.ts unchanged"
+						)
+						assert.equal(
+							propOf(poolConfig, "password"),
+							undefined,
+							"runtime socket pool Peer config does not inject an admin password callback"
+						)
+						assert.equal(
+							propOf(poolConfig, "pipeline"),
+							undefined,
+							"runtime pool config never enables pipeline mode"
 						)
 
 						assert.deepEqual(
@@ -258,7 +247,10 @@ export const explicitAdminConnectionIgnoresEveryPgEnvironmentVariable = property
 						if (typeof passwordFn === "function") {
 							const outcome = yield* Effect.tryPromise({
 								try: () => Promise.resolve(Reflect.apply(passwordFn, client, [])),
-								catch: (cause) => (Error.isError(cause) ? cause.message : String(cause))
+								catch: (cause) =>
+									cause instanceof AdminConfigError
+										? ({ tag: "AdminConfigError", retry: cause.retry, phase: cause.phase } as const)
+										: ({ tag: "Other", detail: String(cause) } as const)
 							}).pipe(Effect.result)
 							if (credentialKind === "Peer") {
 								assert.equal(
@@ -266,6 +258,17 @@ export const explicitAdminConnectionIgnoresEveryPgEnvironmentVariable = property
 									"Failure",
 									"Peer password callback rejects instead of falling back"
 								)
+								if (outcome._tag === "Failure") {
+									assert.equal(
+										outcome.failure.tag,
+										"AdminConfigError",
+										"Peer password callback rejects with non-retryable AdminConfigError"
+									)
+									if (outcome.failure.tag === "AdminConfigError") {
+										assert.equal(outcome.failure.retry, "never")
+										assert.equal(outcome.failure.phase, "connect")
+									}
+								}
 							} else if (credentialKind === "Password") {
 								assert.equal(outcome._tag, "Success")
 								if (outcome._tag === "Success") {
@@ -287,9 +290,9 @@ export const explicitAdminConnectionIgnoresEveryPgEnvironmentVariable = property
 				),
 		oracle: {
 			kind: "specification",
-			name: "packages/run/src/layers.ts adminClientOf: Explicit isolates every node-postgres PG* env fallback and ~/.pgpass"
+			name: "packages/run/src/{layers,reach}.ts: Explicit SocketReach + Credential keeps pipeline mode, isolates admin PG* env fallbacks and ~/.pgpass, and leaves reach.ts socket pools unchanged"
 		},
-		box: "(Socket | Tcp) x (Default | VerifyFull | VerifyCa) x (Peer | Password | EmptyPassword) under all 14 poisoned PG* variables",
+		box: "SocketReach x (Default | VerifyFull | VerifyCa conflicting AdminTls) x (Peer | Password | EmptyPassword) under all 13 poisoned PG* variables",
 		kept: [],
 		kills: [
 			{
@@ -300,38 +303,79 @@ export const explicitAdminConnectionIgnoresEveryPgEnvironmentVariable = property
 			},
 			{
 				file: "packages/run/src/layers.ts",
-				original: '\t\tReflect.set(params, "binary", false)',
-				replacement: "",
-				why: "Leaving connectionParameters.binary set lets PGBINARY leak into Explicit admin connections."
-			},
-			{
-				file: "packages/run/src/layers.ts",
 				original: '\t\tReflect.set(params, "replication", undefined)',
 				replacement: "",
 				why: "Leaving connectionParameters.replication set lets PGREPLICATION leak into Explicit admin connections."
 			},
 			{
 				file: "packages/run/src/layers.ts",
-				original: '\t\tcase "Default":\n\t\t\treturn false',
-				replacement: '\t\tcase "Default":\n\t\t\treturn undefined',
-				why: "Leaving ssl undefined on Tcp Default lets PGSSLMODE override explicit TLS settings."
+				original: '\t\tssl: false,\n\t\tsslnegotiation: "postgres",',
+				replacement: '\t\tsslnegotiation: "postgres",',
+				why: "Leaving ssl undefined on Explicit admin SocketReach lets PGSSLMODE enable TLS on local Unix-domain sockets."
+			},
+			{
+				file: "packages/run/src/layers.ts",
+				original:
+					"\t\t...clientConfigOf(conn.reach, conn.credential, conn.role),\n\t\t...adminClientBaseConfig,",
+				replacement:
+					"\t\t...clientConfigOf(conn.reach, conn.credential, conn.role),\n\t\ttypes: rawTypes,",
+				why: "Dropping adminClientBaseConfig on Explicit admin connections silently disables pipeline mode while keeping the PipelinedConnection type."
 			}
 		]
 	}
 )
 
+/** Opens a local Unix-domain socket listener that replies to any PostgreSQL startup packet with AuthenticationCleartextPassword. */
+const withPasswordChallengeSocket = (
+	port: number
+): Effect.Effect<string, never, Scope.Scope | FileSystem.FileSystem> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const dir = yield* Effect.orDie(fs.makeTempDirectoryScoped({ prefix: "pg-auth-" }))
+		const socketPath = `${dir}/.s.PGSQL.${String(port)}`
+		const sockets = new Set<net.Socket>()
+		yield* Effect.acquireRelease(
+			Effect.callback<net.Server>((resume) => {
+				const server = net.createServer((socket) => {
+					sockets.add(socket)
+					socket.on("close", () => {
+						sockets.delete(socket)
+					})
+					socket.once("data", () => {
+						socket.write(Buffer.from([0x52, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x03]))
+					})
+					socket.on("error", () => undefined)
+				})
+				server.listen(socketPath, () => resume(Effect.succeed(server)))
+			}),
+			(server) =>
+				Effect.callback<void>((resume) => {
+					for (const socket of sockets) {
+						socket.destroy()
+					}
+					server.close(() => resume(Effect.void))
+				})
+		)
+		return dir
+	})
+
 const validationCases = [
-	"empty user",
+	"empty role",
 	"empty database",
 	"zero port",
 	"port above 65535",
+	"fractional port",
 	"empty socket directory",
 	"relative socket directory",
-	"empty tcp host",
-	"socket path as tcp host",
+	"missing connectionParameters",
+	"connectionParameters missing options",
+	"connectionParameters missing replication",
 	"env default",
 	"env verify-full",
-	"env verify-ca"
+	"env verify-ca",
+	"env invalid sslnegotiation",
+	"adminConnection typed empty role",
+	"adminConnection peer password challenge"
 ] as const
 type ValidationCase = (typeof validationCases)[number]
 
@@ -361,6 +405,7 @@ export const explicitAdminConnectionValidatesMembersAndEnvKeepsTls = property.ex
 									: { tag: "VerifyCa", ca: "ENV-CA" }
 						const client = yield* adminClientOf({ tag: "Env" }, tls)
 						const params = propOf(client, "connectionParameters")
+						assert.equal(propOf(client, "pipeline"), true, "Env admin client keeps pipeline mode")
 						assert.equal(propOf(params, "host"), "env.example.test")
 						assert.equal(propOf(params, "port"), 5432)
 						assert.equal(propOf(params, "user"), "env_user")
@@ -380,109 +425,187 @@ export const explicitAdminConnectionValidatesMembersAndEnvKeepsTls = property.ex
 						return
 					}
 
+					if (which === "env invalid sslnegotiation") {
+						yield* withEnv([["PGSSLNEGOTIATION", "bogus"]])
+						const failed = yield* Effect.flip(adminClientOf({ tag: "Env" }, { tag: "Default" }))
+						assert.ok(
+							failed instanceof AdminConfigError,
+							`invalid PGSSLNEGOTIATION must fail with AdminConfigError, got ${failed._tag}`
+						)
+						assert.equal(failed._tag, "AdminConfigError")
+						assert.equal(failed.phase, "connect")
+						assert.equal(failed.retry, "never")
+						return
+					}
+
+					if (which === "adminConnection typed empty role") {
+						const exit = yield* Effect.exit(
+							adminConnection.pipe(
+								Effect.provideService(AdminConnectionConfig, {
+									tag: "Explicit",
+									reach: { tag: "Socket", directory: "/var/run/pg", port: 5432, database: "app" },
+									role: "",
+									credential: { tag: "Peer" }
+								}),
+								Effect.provideService(AdminTlsConfig, { tag: "Default" })
+							)
+						)
+						assert.ok(Exit.isFailure(exit), "empty role fails adminConnection")
+						const reason = exit.cause.reasons[0]
+						assert.equal(
+							reason?._tag,
+							"Fail",
+							"AdminConfigError stays in the typed error channel instead of dying as a defect"
+						)
+						if (reason?._tag === "Fail") {
+							assert.ok(reason.error instanceof AdminConfigError)
+							assert.equal(reason.error.retry, "never")
+						}
+						return
+					}
+
+					if (which === "adminConnection peer password challenge") {
+						const port = 55_432
+						const dir = yield* withPasswordChallengeSocket(port)
+						const failed = yield* Effect.flip(
+							adminConnection.pipe(
+								Effect.provideService(AdminConnectionConfig, {
+									tag: "Explicit",
+									reach: { tag: "Socket", directory: dir, port, database: "app" },
+									role: "peer_admin",
+									credential: { tag: "Peer" }
+								}),
+								Effect.provideService(AdminTlsConfig, { tag: "Default" })
+							)
+						)
+						assert.ok(
+							failed instanceof AdminConfigError,
+							`Peer password challenge must fail with AdminConfigError, got ${failed._tag}`
+						)
+						assert.equal(failed._tag, "AdminConfigError")
+						assert.equal(failed.phase, "connect")
+						assert.equal(failed.retry, "never")
+						return
+					}
+
+					if (
+						which === "missing connectionParameters" ||
+						which === "connectionParameters missing options" ||
+						which === "connectionParameters missing replication"
+					) {
+						const brokenClient: unknown =
+							which === "missing connectionParameters"
+								? {}
+								: which === "connectionParameters missing options"
+									? { connectionParameters: { replication: undefined } }
+									: { connectionParameters: { options: undefined } }
+						const failed = yield* Effect.flip(stripExplicitEnvDefaults(brokenClient))
+						assert.ok(failed instanceof AdminConfigError)
+						assert.equal(failed._tag, "AdminConfigError")
+						assert.equal(failed.phase, "connect")
+						assert.equal(failed.retry, "never")
+						return
+					}
+
 					yield* withEnv(poisonedEnv)
 					const invalid: AdminConnection = (() => {
-						const validSocket: AdminTransport = {
+						const validReach: SocketReach = {
 							tag: "Socket",
 							directory: "/var/run/pg",
-							port: 5432
+							port: 5432,
+							database: "app"
 						}
 						switch (which) {
-							case "empty user":
+							case "empty role":
 								return {
 									tag: "Explicit",
-									transport: validSocket,
-									user: "",
-									database: "app",
+									reach: validReach,
+									role: "",
 									credential: { tag: "Peer" }
 								}
 							case "empty database":
 								return {
 									tag: "Explicit",
-									transport: validSocket,
-									user: "admin",
-									database: "",
+									reach: { ...validReach, database: "" },
+									role: "admin",
 									credential: { tag: "Peer" }
 								}
 							case "zero port":
 								return {
 									tag: "Explicit",
-									transport: { tag: "Socket", directory: "/var/run/pg", port: 0 },
-									user: "admin",
-									database: "app",
+									reach: { ...validReach, port: 0 },
+									role: "admin",
 									credential: { tag: "Peer" }
 								}
 							case "port above 65535":
 								return {
 									tag: "Explicit",
-									transport: { tag: "Tcp", host: "db.test", port: 70_000, tls: { tag: "Default" } },
-									user: "admin",
-									database: "app",
+									reach: { ...validReach, port: 70_000 },
+									role: "admin",
+									credential: { tag: "Peer" }
+								}
+							case "fractional port":
+								return {
+									tag: "Explicit",
+									reach: { ...validReach, port: 5432.5 },
+									role: "admin",
 									credential: { tag: "Peer" }
 								}
 							case "empty socket directory":
 								return {
 									tag: "Explicit",
-									transport: { tag: "Socket", directory: "", port: 5432 },
-									user: "admin",
-									database: "app",
+									reach: { ...validReach, directory: "" },
+									role: "admin",
 									credential: { tag: "Peer" }
 								}
 							case "relative socket directory":
 								return {
 									tag: "Explicit",
-									transport: { tag: "Socket", directory: "var/run/pg", port: 5432 },
-									user: "admin",
-									database: "app",
-									credential: { tag: "Peer" }
-								}
-							case "empty tcp host":
-								return {
-									tag: "Explicit",
-									transport: { tag: "Tcp", host: "", port: 5432, tls: { tag: "Default" } },
-									user: "admin",
-									database: "app",
-									credential: { tag: "Peer" }
-								}
-							case "socket path as tcp host":
-								return {
-									tag: "Explicit",
-									transport: {
-										tag: "Tcp",
-										host: "/var/run/pg",
-										port: 5432,
-										tls: { tag: "Default" }
-									},
-									user: "admin",
-									database: "app",
+									reach: { ...validReach, directory: "var/run/pg" },
+									role: "admin",
 									credential: { tag: "Peer" }
 								}
 						}
 					})()
 					const failed = yield* Effect.flip(adminClientOf(invalid, { tag: "Default" }))
-					assert.equal(failed._tag, "Unavailable")
+					assert.ok(failed instanceof AdminConfigError)
+					assert.equal(failed._tag, "AdminConfigError")
 					assert.equal(failed.phase, "connect")
-					assert.equal(failed.retry, "safe")
+					assert.equal(failed.retry, "never")
 				})
 			),
 		oracle: {
 			kind: "specification",
-			name: "packages/run/src/layers.ts adminClientOf: empty/malformed Explicit fields fail closed as Unavailable and Env preserves PG* + AdminTls"
+			name: "packages/run/src/layers.ts adminClientOf and stripExplicitEnvDefaults: static Explicit mistakes and missing connectionParameters fail closed with retry: never while Env preserves PG* + AdminTls"
 		},
-		box: "all invalid Explicit member combinations plus all three Env AdminTls arms",
+		box: "all invalid Explicit SocketReach member combinations, broken connectionParameters shapes, and all three Env AdminTls arms",
 		kept: [],
 		kills: [
 			{
 				file: "packages/run/src/layers.ts",
-				original: '\tif (conn.user === "") {',
+				original: '\tif (conn.role === "") {',
 				replacement: "\tif (false) {",
-				why: "Skipping the empty-user check lets pg fall back to PGUSER on Explicit connections."
+				why: "Skipping the empty-role check lets pg fall back to PGUSER on Explicit connections."
 			},
 			{
 				file: "packages/run/src/layers.ts",
-				original: '\tif (conn.database === "") {',
+				original: '\tif (conn.reach.database === "") {',
 				replacement: "\tif (false) {",
 				why: "Skipping the empty-database check lets pg fall back to PGDATABASE on Explicit connections."
+			},
+			{
+				file: "packages/run/src/layers.ts",
+				original:
+					"\t\treturn Effect.try({\n\t\t\ttry: () => new Pg.Client(adminEnvClientConfigOf(tls)),\n\t\t\tcatch: configThrowError\n\t\t})",
+				replacement: "\t\treturn Effect.sync(() => new Pg.Client(adminEnvClientConfigOf(tls)))",
+				why: "Leaving synchronous Env pg.Client constructor throws uncaught turns invalid PG* settings into a defect (EngineFault status 70) instead of a typed AdminConfigError."
+			},
+			{
+				file: "packages/run/src/layers.ts",
+				original:
+					"\t\t\t\t\tcatch: (cause): Unavailable | AdminConfigError =>\n\t\t\t\t\t\tcause instanceof AdminConfigError ? cause : connectFailed(cause)",
+				replacement: "\t\t\t\t\tcatch: connectFailed",
+				why: "Routing connect() rejections unconditionally through connectFailed turns a Peer password challenge's AdminConfigError into retry-safe Unavailable."
 			}
 		]
 	}

@@ -55,6 +55,7 @@ import {
 } from "effect"
 import type { LockWait } from "#cli/command.ts"
 import {
+	adminConnectionError,
 	AdminUnloaded,
 	Busy,
 	type CliError,
@@ -5973,7 +5974,7 @@ const migrateWithCrossingConfig = (
 		let peakBufferedBytes = 0
 		const finalDecided = yield* Effect.gen(function* () {
 			const metered = yield* Effect.mapError(meteredAdminConnection, (u) =>
-				cliError(new DatabaseFault({ detail: `connecting: ${u.detail}` }))
+				adminConnectionError(u, "connecting")
 			)
 			connections += 1
 			const db = metered.connection
@@ -6409,7 +6410,7 @@ const migrateWithCrossingConfig = (
 
 			const appliedAts = new Set<string>()
 			const openWorker = Effect.mapError(meteredAdminConnection, (u) =>
-				cliError(new DatabaseFault({ detail: `connecting parallel crossing worker: ${u.detail}` }))
+				adminConnectionError(u, "connecting parallel crossing worker")
 			).pipe(
 				Effect.tap((worker) =>
 					Effect.sync(() => {
@@ -6549,7 +6550,7 @@ export const drain = (
 		)
 		const drained = yield* Effect.gen(function* () {
 			const db = yield* Effect.mapError(adminConnection, (u) =>
-				cliError(new DatabaseFault({ detail: `connecting: ${u.detail}` }))
+				adminConnectionError(u, "connecting")
 			)
 			const rollback = Effect.ignore(utility(db, "rolling back the drain", "ROLLBACK"))
 			const within = Effect.gen(function* () {

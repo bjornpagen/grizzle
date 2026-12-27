@@ -38,9 +38,10 @@ import {
 import { regex } from "arkregex"
 import { Array as Arr, Effect, FileSystem, Option, Order, String as Str } from "effect"
 import type * as Pg from "pg"
-import { EngineTransport, exchange } from "#cli/engine.ts"
+import { type Engine, exchange } from "#cli/engine.ts"
 import {
 	begin,
+	caseEngine,
 	client,
 	dropRoles,
 	installed,
@@ -50,7 +51,7 @@ import {
 	rowArraySql,
 	rowParamSpec
 } from "#test/pg/cli/cli.fixtures.ts"
-import { openResidentEngine, ResidentEngine, withResidentEngine } from "#test/support/engine.ts"
+import { openResidentEngine } from "#test/support/engine.ts"
 import { repoRoot } from "#test/support/files.ts"
 
 /**
@@ -898,8 +899,8 @@ const diamondInput = (checkoutRoot: string, depth: 2 | 4 | 8): string => {
 	return written.kind === "text" ? written.text : assert.fail(written.refusal.message)
 }
 
-/** Compiles one input via the checkout's `grizzle-compile` with `planAdvice: "on"` and returns `writeDag` DDL. */
-const compileWriteDagSql = (checkoutRoot: string, input: string) =>
+/** Compiles one input via `engine` with `planAdvice: "on"` and returns `writeDag` DDL. */
+const compileWriteDagSql = (engine: Engine, input: string) =>
 	Effect.gen(function* () {
 		const req = requestLine({
 			kind: "migrateNew",
@@ -918,10 +919,7 @@ const compileWriteDagSql = (checkoutRoot: string, input: string) =>
 			],
 			authorization: { contract: false, renames: [], drops: [], fills: [], reshapes: [] }
 		})
-		const ans = yield* exchange(
-			{ executable: `${checkoutRoot}/compiler/build/exec/grizzle-compile`, args: [] },
-			req
-		)
+		const ans = yield* exchange(engine, req)
 		assert.equal(ans.kind, "migrations", `engine failed: ${JSON.stringify(ans)}`)
 		if (ans.kind !== "migrations") {
 			return assert.fail("unreachable")
@@ -1134,9 +1132,10 @@ const runPresence = (checkoutRoot: string, member: PgMember, database: string) =
 
 const runDiamond = (checkoutRoot: string, member: PgMember, database: string) =>
 	Effect.gen(function* () {
-		const d2 = yield* compileWriteDagSql(checkoutRoot, diamondInput(checkoutRoot, 2))
-		const d4 = yield* compileWriteDagSql(checkoutRoot, diamondInput(checkoutRoot, 4))
-		const d8 = yield* compileWriteDagSql(checkoutRoot, diamondInput(checkoutRoot, 8))
+		const engine = yield* caseEngine(checkoutRoot)
+		const d2 = yield* compileWriteDagSql(engine, diamondInput(checkoutRoot, 2))
+		const d4 = yield* compileWriteDagSql(engine, diamondInput(checkoutRoot, 4))
+		const d8 = yield* compileWriteDagSql(engine, diamondInput(checkoutRoot, 8))
 
 		assert.ok(
 			d8.length < maxDiamond8FnBytes,
@@ -1204,24 +1203,21 @@ const runDiamond = (checkoutRoot: string, member: PgMember, database: string) =>
 export const dagWritesStayLinearAndMatchAdviceOnPostgres = property.exhaust(
 	finite((source) => source.draw(element(["presence", "diamond"] as const))),
 	{
-		needs: { db: Database.fresh(empty), checkout: Checkout.dir, engine: ResidentEngine },
+		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
 		situations: [],
 		check:
-			({ db, checkout, engine }) =>
+			({ db, checkout }) =>
 			(which) =>
 				Effect.scoped(
 					Effect.gen(function* () {
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
-						const resident = yield* engine
 						if (which === "presence") {
 							yield* runPresence(checkoutRoot, clone.member, clone.name).pipe(
-								withResidentEngine(resident),
 								Effect.ensuring(dropRoles(clone.member, clone.name, presenceRoot))
 							)
 						} else {
 							yield* runDiamond(checkoutRoot, clone.member, clone.name).pipe(
-								withResidentEngine(resident),
 								Effect.ensuring(dropRoles(clone.member, clone.name, diamondRoot))
 							)
 						}
@@ -1336,14 +1332,9 @@ const extractWriteFn = (js: string, writeName: string): string => {
 	return Str.slice(fromIdx + fromPrefix.length, parenIdx)(callSql)
 }
 
-/** Compiles one installation through `grizzle-compile` (`migrateNew` + `generate` with `planAdvice: "on"`). */
-const compileFullWith = (checkoutRoot: string, input: string) =>
+/** Compiles one installation through `engine` (`migrateNew` + `generate` with `planAdvice: "on"`). */
+const compileFullWith = (engine: Engine, input: string) =>
 	Effect.gen(function* () {
-		const engineArgs: ReadonlyArray<string> = []
-		const engine = {
-			executable: `${checkoutRoot}/compiler/build/exec/grizzle-compile`,
-			args: engineArgs
-		}
 		const installedSpec = {
 			input,
 			history: { kind: "fresh" as const },
@@ -1396,15 +1387,9 @@ const compileFullWith = (checkoutRoot: string, input: string) =>
 	})
 
 const compileFull = (checkoutRoot: string, input: string) =>
-	Effect.flatMap(EngineTransport, (transport) =>
-		transport.kind === "custom"
-			? compileFullWith(checkoutRoot, input)
-			: openResidentEngine(`${checkoutRoot}/compiler/build/exec/grizzle-compile`, []).pipe(
-					Effect.flatMap((resident) =>
-						compileFullWith(checkoutRoot, input).pipe(withResidentEngine(resident))
-					),
-					Effect.scoped
-				)
+	openResidentEngine(`${checkoutRoot}/compiler/build/exec/grizzle-compile`, []).pipe(
+		Effect.flatMap((resident) => compileFullWith(resident.engine, input)),
+		Effect.scoped
 	)
 
 const installBundle = (admin: Pg.Client, database: string, bundle: CompiledBundle) =>
@@ -1930,11 +1915,7 @@ const letPinHoleInput = (checkoutRoot: string): string => {
 
 const runLetPinPostOpt = (checkoutRoot: string, member: PgMember, database: string) =>
 	Effect.gen(function* () {
-		const engineArgs: ReadonlyArray<string> = []
-		const engine = {
-			executable: `${checkoutRoot}/compiler/build/exec/grizzle-compile`,
-			args: engineArgs
-		}
+		const engine = yield* caseEngine(checkoutRoot)
 		const holeAns = yield* exchange(
 			engine,
 			requestLine({
@@ -1968,7 +1949,7 @@ const runLetPinPostOpt = (checkoutRoot: string, member: PgMember, database: stri
 			`expected GZ0701 naming Doc and bound pin fix, got: ${JSON.stringify(holeAns.refusals)}`
 		)
 
-		const bundle = yield* compileFull(checkoutRoot, metisPinShapeInput(checkoutRoot))
+		const bundle = yield* compileFullWith(engine, metisPinShapeInput(checkoutRoot))
 		const readRoot = extractReadStmt(bundle.generatedJs, "readSession")
 		const readScores = extractChildStmt(bundle.generatedJs, "readSession", "scores")
 		assert.ok(
@@ -2067,29 +2048,25 @@ export const dagHoistRaiseSafetyAndRlsOnPostgres = property.exhaust(
 		source.draw(element(["raise-safety", "rls-error-channel", "let-pin-post-opt"] as const))
 	),
 	{
-		needs: { db: Database.fresh(empty), checkout: Checkout.dir, engine: ResidentEngine },
+		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
 		situations: [],
 		check:
-			({ db, checkout, engine }) =>
+			({ db, checkout }) =>
 			(which) =>
 				Effect.scoped(
 					Effect.gen(function* () {
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
-						const resident = yield* engine
 						if (which === "raise-safety") {
 							yield* runRaiseSafety(checkoutRoot, clone.member, clone.name).pipe(
-								withResidentEngine(resident),
 								Effect.ensuring(dropRoles(clone.member, clone.name, raiseRoot))
 							)
 						} else if (which === "rls-error-channel") {
 							yield* runRlsErrorChannel(checkoutRoot, clone.member, clone.name).pipe(
-								withResidentEngine(resident),
 								Effect.ensuring(dropRoles(clone.member, clone.name, rlsRoot))
 							)
 						} else {
 							yield* runLetPinPostOpt(checkoutRoot, clone.member, clone.name).pipe(
-								withResidentEngine(resident),
 								Effect.ensuring(dropRoles(clone.member, clone.name, metisPinRoot))
 							)
 						}

@@ -1,19 +1,28 @@
 /**
- * Resident `grizzle-compile` engine harness for test suites (`test/pg/**` and `test/unit/cli/engine.test.ts`): keeps
- * one long-lived engine process per scope or worker over line-framed pipes so repeated requests avoid cold-booting
- * Chez Scheme, while preserving the spawn-per-request contract by construction:
+ * Case- and batch-scoped resident `grizzle-compile` engine harness for test suites (`test/pg/**` and
+ * `test/unit/cli/engine.test.ts`): keeps one long-lived engine process within a case or batch `Scope` over
+ * line-framed pipes so repeated requests avoid cold-booting Chez Scheme, exposing an explicit `Engine` value
+ * (`handle.engine`) rather than an ambient override.
  *
+ * Contract and boundary:
  * - linear O(n) newline framing (scans only newly arrived chunks, joining once per line);
- * - atomic request-answer pairing via a per-request `Deferred` FIFO inside `Effect.uninterruptibleMask`;
- * - fail-closed recovery: any interrupt, crash, unexpected EOF, malformed answer, empty line, or extra line kills the
- *   child immediately (`SIGKILL`), discards its state and stderr buffer, and lets the next exchange reopen a fresh
- *   child process cleanly;
- * - clean close verifies exit status 0 (reporting exact non-zero codes and signals) instead of ignoring exit status.
+ * - serialized FIFO turns (`withTurn`, keeping each waiter in `turnWaiters` until it acquires or interrupts so a
+ *   wake never leaks the lock);
+ * - latched child faults: the first fault of any child (crash, unexpected EOF, non-zero exit while idle or at close,
+ *   malformed answer, empty line, or extra/late line) kills the child (`SIGKILL`), latches on the handle, and fails
+ *   every subsequent `exchange`, `pid`, `warm`, `close`, and the enclosing scope's finalizer; `closeCleanly` on a
+ *   poisoned or busy child also kills and fails;
+ * - caller interrupt recovery: an explicit caller interrupt of an in-flight `exchange` kills the child without
+ *   latching a fault so a subsequent request can spawn a fresh child, and each spawned child owns a local
+ *   `stderrChunks` array;
+ * - orphan-free spawn: `spawnLive` forks `childScope` from `outerScope` and runs spawn-to-registration inside
+ *   `Effect.uninterruptible`, so no interrupt can orphan a child process;
+ * - clean close verifies exit status 0 inside the enclosing case or batch scope (so a non-zero exit fails the
+ *   verdict itself).
  */
 
 import type { Answer } from "@bjornpagen/grizzle-text/protocol"
 import { readAnswer } from "@bjornpagen/grizzle-text/protocol"
-import { type Need, NeedFailed } from "@bjornpagen/testing/property"
 import {
 	Array as Arr,
 	type Cause,
@@ -22,6 +31,7 @@ import {
 	Exit,
 	Fiber,
 	FileSystem,
+	Option,
 	type PlatformError,
 	Queue,
 	type Result,
@@ -30,18 +40,19 @@ import {
 	String as Str
 } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
-import { type Engine, EngineTransport, type EngineTransportShape, exchange } from "#cli/engine.ts"
+import { type Engine, spawnEngine } from "#cli/engine.ts"
 import { type CliError, cliError, EngineFault } from "#cli/errors.ts"
 
 /**
  * A long-lived engine process managed within a `Scope`: lazily spawned on first exchange (or eagerly via `warm`),
- * transparently reopened after any crash or interruption, and verified to exit 0 on clean close.
+ * exposed directly as an `Engine` (`engine`), latching the first fault of any child so later calls and scope close
+ * fail closed, and verifying exit status 0 on clean close.
  */
 export interface ResidentEngineHandle {
 	readonly executable: string
 	readonly args: ReadonlyArray<string>
+	readonly engine: Engine
 	readonly exchange: (request: string) => Effect.Effect<Answer, CliError>
-	readonly transport: EngineTransportShape
 	readonly pid: Effect.Effect<number, CliError>
 	readonly warm: Effect.Effect<void, CliError>
 	readonly close: Effect.Effect<void, CliError>
@@ -66,11 +77,6 @@ interface LiveProcess {
 }
 
 const fault = (detail: string): CliError => cliError(new EngineFault({ detail }))
-
-const sameEngine = (a: Engine, b: Engine): boolean =>
-	a.executable === b.executable &&
-	a.args.length === b.args.length &&
-	Arr.every(a.args, (arg, i) => arg === b.args[i])
 
 const formatExitFault = (
 	executable: string,
@@ -105,8 +111,8 @@ const failAllPending = (state: LiveState, error: CliError): Effect.Effect<void> 
 /**
  * Opens a resident engine handle for `executable` and `args` within the current `Scope`. The child starts with an
  * empty environment (`env: {}`) lazily on the first request (or `warm`), serializes exchanges over line-framed pipes,
- * kills and discards the child on any interrupt or protocol violation so later callers get a fresh process, and
- * verifies exit status 0 when closed cleanly.
+ * latches the first child fault across later calls and scope close, kills and replaces the child only on caller
+ * interruption, and verifies exit status 0 when closed cleanly inside the scope.
  */
 export const openResidentEngine = (
 	executable: string,
@@ -119,27 +125,34 @@ export const openResidentEngine = (
 	Effect.gen(function* () {
 		const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 		const outerScope = yield* Effect.scope
+		const childrenScope = yield* Scope.fork(outerScope)
 		const encoder = new TextEncoder()
-		const ownEngine: Engine = { executable, args }
+		const fallbackEngine = spawnEngine(executable, args)
 
 		let current: LiveProcess | undefined = undefined
+		let firstFault: CliError | undefined = undefined
 		let busy = false
 		const turnWaiters: Array<Deferred.Deferred<void>> = []
 
-		const releaseTurn = (): void => {
-			while (turnWaiters.length > 0) {
-				const next = turnWaiters.shift()
-				if (next !== undefined && Deferred.doneUnsafe(next, Exit.void)) {
-					return
-				}
+		const latchFault = (error: CliError): void => {
+			firstFault ??= error
+		}
+
+		const wakeHead = (): void => {
+			if (!busy && turnWaiters[0] !== undefined) {
+				Deferred.doneUnsafe(turnWaiters[0], Exit.void)
 			}
+		}
+
+		const releaseTurn = (): void => {
 			busy = false
+			wakeHead()
 		}
 
 		const withTurn = <A, E>(body: Effect.Effect<A, E>): Effect.Effect<A, E> =>
 			Effect.uninterruptibleMask((restore) =>
 				Effect.gen(function* () {
-					if (busy) {
+					if (busy || turnWaiters.length > 0) {
 						const gate = Deferred.makeUnsafe<void>()
 						turnWaiters.push(gate)
 						yield* restore(Deferred.await(gate)).pipe(
@@ -148,29 +161,31 @@ export const openResidentEngine = (
 									const idx = turnWaiters.indexOf(gate)
 									if (idx >= 0) {
 										turnWaiters.splice(idx, 1)
-									} else {
-										releaseTurn()
 									}
+									wakeHead()
 								})
 							)
 						)
-					} else {
-						busy = true
+						const idx = turnWaiters.indexOf(gate)
+						if (idx >= 0) {
+							turnWaiters.splice(idx, 1)
+						}
 					}
+					busy = true
 					return yield* restore(body).pipe(Effect.ensuring(Effect.sync(releaseTurn)))
 				})
 			)
 
-		const spawnFallback = (requested: Engine, request: string): Effect.Effect<Answer, CliError> =>
-			exchange(requested, request).pipe(
-				Effect.provideService(EngineTransport, { kind: "spawn" }),
-				Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)
-			)
+		const spawnFallback = (request: string): Effect.Effect<Answer, CliError> =>
+			fallbackEngine
+				.exchange(request)
+				.pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner))
 
 		const abortFromStdout = (state: LiveState, error: CliError): Effect.Effect<void> =>
 			Effect.uninterruptible(
 				Effect.gen(function* () {
 					state.poisoned = true
+					latchFault(error)
 					if (current?.state === state) {
 						current = undefined
 					}
@@ -203,8 +218,10 @@ export const openResidentEngine = (
 					current = undefined
 				}
 				if (state.poisoned || state.pending.length > 0) {
-					yield* killAndDiscard(live, fault(`${executable} closed while busy`))
-					return
+					const err = firstFault ?? fault(`${executable} closed while busy`)
+					latchFault(err)
+					yield* killAndDiscard(live, err)
+					return yield* err
 				}
 				state.closingCleanly = true
 				yield* Queue.end(state.stdinQueue).pipe(Effect.ignore)
@@ -213,151 +230,171 @@ export const openResidentEngine = (
 				const exited = yield* Effect.result(state.handle.exitStatus)
 				const stderrText = Arr.join(state.stderrChunks, "")
 				yield* Scope.close(state.childScope, Exit.void).pipe(Effect.ignore)
+				if (firstFault !== undefined) {
+					return yield* firstFault
+				}
 				if (state.extraOutput || state.trailingBytes) {
-					return yield* fault(`${executable} answered other than one line: ${Str.trim(stderrText)}`)
+					const err = fault(`${executable} answered other than one line: ${Str.trim(stderrText)}`)
+					latchFault(err)
+					return yield* err
 				}
 				if (exited._tag === "Failure") {
-					return yield* formatExitFault(executable, exited, stderrText)
+					const err = formatExitFault(executable, exited, stderrText)
+					latchFault(err)
+					return yield* err
 				}
 				if (exited.success._tag !== "Exited" || exited.success.code !== 0) {
-					return yield* formatExitFault(executable, exited, stderrText)
+					const err = formatExitFault(executable, exited, stderrText)
+					latchFault(err)
+					return yield* err
 				}
 			})
 
 		const spawnLive = (): Effect.Effect<LiveProcess, CliError> =>
-			Effect.gen(function* () {
-				const childScope = yield* Scope.make()
-				const stdinQueue = yield* Queue.unbounded<Uint8Array, Cause.Done>()
-				const handle = yield* spawner
-					.spawn(
-						ChildProcess.make(executable, args, {
-							env: {},
-							stdin: Stream.fromQueue(stdinQueue)
-						})
+			Effect.uninterruptible(
+				Effect.gen(function* () {
+					const childScope = yield* Scope.fork(childrenScope)
+					const stdinQueue = yield* Queue.unbounded<Uint8Array, Cause.Done>()
+					const handle = yield* spawner
+						.spawn(
+							ChildProcess.make(executable, args, {
+								env: {},
+								stdin: Stream.fromQueue(stdinQueue)
+							})
+						)
+						.pipe(
+							Scope.provide(childScope),
+							Effect.mapError((e) => fault(`${executable} did not start: ${e.message}`)),
+							Effect.tapError(() => Scope.close(childScope, Exit.void).pipe(Effect.ignore))
+						)
+					const stderrChunks: Array<string> = []
+					const stderrFiber = yield* handle.stderr.pipe(
+						Stream.decodeText,
+						Stream.runForEach((chunk) =>
+							Effect.sync(() => {
+								stderrChunks.push(chunk)
+							})
+						),
+						Effect.ignore,
+						Effect.forkIn(childScope)
 					)
-					.pipe(
-						Scope.provide(childScope),
-						Effect.mapError((e) => fault(`${executable} did not start: ${e.message}`)),
-						Effect.tapError(() => Scope.close(childScope, Exit.void).pipe(Effect.ignore)),
-						Effect.onInterrupt(() => Scope.close(childScope, Exit.void).pipe(Effect.ignore))
+					const state: LiveState = {
+						handle,
+						childScope,
+						stdinQueue,
+						pending: [],
+						stderrChunks,
+						stderrFiber,
+						closingCleanly: false,
+						extraOutput: false,
+						trailingBytes: false,
+						poisoned: false
+					}
+					let pendingChunks: Array<string> = []
+					const onStdoutEnd = Effect.gen(function* () {
+						if (pendingChunks.length > 0) {
+							state.trailingBytes = true
+						}
+						if (state.closingCleanly || state.poisoned) {
+							return
+						}
+						yield* Fiber.await(stderrFiber).pipe(Effect.ignore)
+						const exited = yield* Effect.result(handle.exitStatus)
+						const err = formatExitFault(executable, exited, Arr.join(stderrChunks, ""))
+						yield* abortFromStdout(state, err)
+					})
+					const stdoutFiber = yield* handle.stdout.pipe(
+						Stream.decodeText,
+						Stream.runForEach((chunk) =>
+							Effect.gen(function* () {
+								if (state.poisoned) {
+									return
+								}
+								const parts = Str.split("\n")(chunk)
+								if (parts.length === 1) {
+									pendingChunks.push(chunk)
+									return
+								}
+								const [firstPart, ...restParts] = parts
+								const trailingPart = Arr.lastNonEmpty(parts)
+								const middleParts = Arr.dropRight(restParts, 1)
+								const firstLine =
+									pendingChunks.length === 0
+										? firstPart
+										: `${Arr.join(pendingChunks, "")}${firstPart}`
+								pendingChunks = trailingPart === "" ? [] : [trailingPart]
+								if (firstLine === "") {
+									state.extraOutput = true
+									yield* abortFromStdout(
+										state,
+										fault(
+											`${executable} answered an empty line: ${Str.trim(Arr.join(stderrChunks, ""))}`
+										)
+									)
+									return
+								}
+								if (Arr.isArrayNonEmpty(middleParts) || pendingChunks.length > 0) {
+									state.extraOutput = true
+									yield* abortFromStdout(
+										state,
+										fault(
+											`${executable} answered other than one line: ${Str.trim(Arr.join(stderrChunks, ""))}`
+										)
+									)
+									return
+								}
+								const waiter = state.pending.shift()
+								if (waiter === undefined) {
+									state.extraOutput = true
+									yield* abortFromStdout(
+										state,
+										fault(
+											`${executable} answered other than one line: ${Str.trim(Arr.join(stderrChunks, ""))}`
+										)
+									)
+									return
+								}
+								yield* Deferred.succeed(waiter, firstLine)
+							})
+						),
+						Effect.ignore,
+						Effect.ensuring(onStdoutEnd),
+						Effect.forkIn(childScope)
 					)
-				const stderrChunks: Array<string> = []
-				const stderrFiber = yield* handle.stderr.pipe(
-					Stream.decodeText,
-					Stream.runForEach((chunk) =>
-						Effect.sync(() => {
-							stderrChunks.push(chunk)
-						})
-					),
-					Effect.ignore,
-					Effect.forkIn(childScope)
-				)
-				const state: LiveState = {
-					handle,
-					childScope,
-					stdinQueue,
-					pending: [],
-					stderrChunks,
-					stderrFiber,
-					closingCleanly: false,
-					extraOutput: false,
-					trailingBytes: false,
-					poisoned: false
-				}
-				let pendingChunks: Array<string> = []
-				const onStdoutEnd = Effect.gen(function* () {
-					if (pendingChunks.length > 0) {
-						state.trailingBytes = true
+					const live: LiveProcess = { state, stdoutFiber }
+					if (!state.poisoned) {
+						current = live
 					}
-					if (state.closingCleanly || state.poisoned) {
-						return
-					}
-					yield* Fiber.await(stderrFiber).pipe(Effect.ignore)
-					const exited = yield* Effect.result(handle.exitStatus)
-					const err = formatExitFault(executable, exited, Arr.join(stderrChunks, ""))
-					yield* abortFromStdout(state, err)
+					return live
 				})
-				const stdoutFiber = yield* handle.stdout.pipe(
-					Stream.decodeText,
-					Stream.runForEach((chunk) =>
-						Effect.gen(function* () {
-							if (state.poisoned) {
-								return
-							}
-							const parts = Str.split("\n")(chunk)
-							if (parts.length === 1) {
-								pendingChunks.push(chunk)
-								return
-							}
-							const [firstPart, ...restParts] = parts
-							const trailingPart = Arr.lastNonEmpty(parts)
-							const middleParts = Arr.dropRight(restParts, 1)
-							const firstLine =
-								pendingChunks.length === 0
-									? firstPart
-									: `${Arr.join(pendingChunks, "")}${firstPart}`
-							pendingChunks = trailingPart === "" ? [] : [trailingPart]
-							if (firstLine === "") {
-								state.extraOutput = true
-								yield* abortFromStdout(
-									state,
-									fault(
-										`${executable} answered an empty line: ${Str.trim(Arr.join(stderrChunks, ""))}`
-									)
-								)
-								return
-							}
-							if (Arr.isArrayNonEmpty(middleParts) || pendingChunks.length > 0) {
-								state.extraOutput = true
-								yield* abortFromStdout(
-									state,
-									fault(
-										`${executable} answered other than one line: ${Str.trim(Arr.join(stderrChunks, ""))}`
-									)
-								)
-								return
-							}
-							const waiter = state.pending.shift()
-							if (waiter === undefined) {
-								state.extraOutput = true
-								yield* abortFromStdout(
-									state,
-									fault(
-										`${executable} answered other than one line: ${Str.trim(Arr.join(stderrChunks, ""))}`
-									)
-								)
-								return
-							}
-							yield* Deferred.succeed(waiter, firstLine)
-						})
-					),
-					Effect.ignore,
-					Effect.ensuring(onStdoutEnd),
-					Effect.forkIn(childScope)
-				)
-				const live: LiveProcess = { state, stdoutFiber }
-				if (!state.poisoned) {
-					current = live
-				}
-				return live
-			})
+			)
 
 		const ensureLive = (): Effect.Effect<LiveProcess, CliError> =>
-			Effect.suspend(() =>
-				current !== undefined && !current.state.poisoned ? Effect.succeed(current) : spawnLive()
-			)
+			Effect.suspend(() => {
+				if (firstFault !== undefined) {
+					return Effect.fail(firstFault)
+				}
+				return current !== undefined && !current.state.poisoned
+					? Effect.succeed(current)
+					: spawnLive()
+			})
 
 		yield* Effect.addFinalizer((exit) =>
 			Effect.gen(function* () {
 				const live = current
-				if (live === undefined) {
+				if (!Exit.isSuccess(exit)) {
+					if (live !== undefined) {
+						yield* killAndDiscard(live, fault(`${executable} interrupted`))
+					}
 					return
 				}
-				if (!Exit.isSuccess(exit) || live.state.poisoned || live.state.pending.length > 0) {
-					yield* killAndDiscard(live, fault(`${executable} interrupted`))
+				if (live !== undefined) {
+					yield* closeCleanly(live).pipe(Effect.orDie)
 					return
 				}
-				yield* closeCleanly(live).pipe(Effect.orDie)
+				if (firstFault !== undefined) {
+					return yield* Effect.fail(firstFault).pipe(Effect.orDie)
+				}
 			})
 		)
 
@@ -368,7 +405,9 @@ export const openResidentEngine = (
 					if (state.poisoned) {
 						yield* Fiber.await(state.stderrFiber).pipe(Effect.ignore)
 						const exited = yield* Effect.result(state.handle.exitStatus)
-						const err = formatExitFault(executable, exited, Arr.join(state.stderrChunks, ""))
+						const err =
+							firstFault ?? formatExitFault(executable, exited, Arr.join(state.stderrChunks, ""))
+						latchFault(err)
 						yield* killAndDiscard(live, err)
 						return yield* err
 					}
@@ -380,7 +419,9 @@ export const openResidentEngine = (
 						state.pending.pop()
 						yield* Fiber.await(state.stderrFiber).pipe(Effect.ignore)
 						const exited = yield* Effect.result(state.handle.exitStatus)
-						const err = formatExitFault(executable, exited, Arr.join(state.stderrChunks, ""))
+						const err =
+							firstFault ?? formatExitFault(executable, exited, Arr.join(state.stderrChunks, ""))
+						latchFault(err)
 						yield* killAndDiscard(live, err)
 						return yield* err
 					}
@@ -388,15 +429,19 @@ export const openResidentEngine = (
 						Effect.onInterrupt(() => killAndDiscard(live, fault(`${executable} interrupted`)))
 					)
 					if (state.extraOutput) {
-						const err = fault(
-							`${executable} answered other than one line: ${Str.trim(Arr.join(state.stderrChunks, ""))}`
-						)
+						const err =
+							firstFault ??
+							fault(
+								`${executable} answered other than one line: ${Str.trim(Arr.join(state.stderrChunks, ""))}`
+							)
+						latchFault(err)
 						yield* killAndDiscard(live, err)
 						return yield* err
 					}
 					const answer = readAnswer(line)
 					if (answer.kind === "malformed") {
 						const err = fault(`${executable} answered no grizzle.engine.answer: ${answer.detail}`)
+						latchFault(err)
 						yield* killAndDiscard(live, err)
 						return yield* err
 					}
@@ -406,7 +451,13 @@ export const openResidentEngine = (
 
 		const sendOne = (request: string): Effect.Effect<Answer, CliError> => {
 			if (Str.includes("\n")(request)) {
-				return spawnFallback(ownEngine, request)
+				return Effect.suspend(() =>
+					firstFault !== undefined
+						? Effect.fail(firstFault)
+						: spawnFallback(request).pipe(
+								Effect.tapError((err) => Effect.sync(() => latchFault(err)))
+							)
+				).pipe(withTurn)
 			}
 			return ensureLive().pipe(
 				Effect.flatMap((live) => sendOnLive(live, request)),
@@ -421,77 +472,58 @@ export const openResidentEngine = (
 
 		const warm: Effect.Effect<void, CliError> = ensureLive().pipe(Effect.asVoid, withTurn)
 
-		const close: Effect.Effect<void, CliError> = Effect.suspend(() =>
-			current === undefined ? Effect.void : closeCleanly(current)
-		).pipe(withTurn)
+		const close: Effect.Effect<void, CliError> = Effect.suspend(() => {
+			if (current !== undefined) {
+				return closeCleanly(current)
+			}
+			return firstFault !== undefined ? Effect.fail(firstFault) : Effect.void
+		}).pipe(withTurn)
 
-		const transport: EngineTransportShape = {
-			kind: "custom",
-			exchange: (requested, request) =>
-				sameEngine(requested, ownEngine) ? sendOne(request) : spawnFallback(requested, request)
-		}
+		const engine: Engine = { executable, args, exchange: sendOne }
 
-		return { executable, args, exchange: sendOne, transport, pid, warm, close }
+		return { executable, args, engine, exchange: sendOne, pid, warm, close }
 	})
+
+const statCommOf = (stat: string): string => {
+	const open = Str.indexOf("(")(stat)
+	const close = Str.lastIndexOf(")")(stat)
+	return Option.isSome(open) && Option.isSome(close) && close.value > open.value
+		? Str.slice(open.value + 1, close.value)(stat)
+		: ""
+}
+
+const statCpuMillisOf = (stat: string): number => {
+	const fields = Str.split(" ")(Arr.lastNonEmpty(Str.split(") ")(stat)))
+	return (Number(fields[11] ?? "0") + Number(fields[12] ?? "0")) * 10
+}
 
 /**
  * The resident child process's own user + system CPU in milliseconds, read from `/proc/<pid>/stat` fields 14 and 15
- * (`utime` + `stime`, indices 11 and 12 after `") "`, in kernel clock ticks of 10 ms).
+ * (`utime` + `stime`, indices 11 and 12 after `") "`, in kernel clock ticks of 10 ms). When `toolchain-test` wraps a
+ * non-Node child under `strace`, `handle.pid` is `strace` itself (which reports ~0 ms), so this follows
+ * `/proc/<pid>/task/<pid>/children` past `strace` to read the traced engine child's own CPU.
  */
 export const engineCpuMillis = (
 	handle: ResidentEngineHandle
 ): Effect.Effect<number, CliError | PlatformError.PlatformError, FileSystem.FileSystem> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
-		const pid = yield* handle.pid
-		const stat = yield* fs.readFileString(`/proc/${String(pid)}/stat`)
-		const fields = Str.split(" ")(Arr.lastNonEmpty(Str.split(") ")(stat)))
-		return (Number(fields[11] ?? "0") + Number(fields[12] ?? "0")) * 10
-	})
-
-const residentEngineKey = "grizzle.test.resident-engine"
-
-/**
- * The CPU a worker may spend starting its resident `grizzle-compile` process once per worker.
- *
- * @limitKind measured
- * @owner the shared resident engine need (test/support/engine.ts)
- * @unit milliseconds of CPU
- * @scope one `grizzle-compile` Chez Scheme startup per worker
- * @evidence cold `grizzle-compile` startup takes ~237 ms CPU on metis-box; 10_000 ms leaves >40x headroom under load
- * @observed 2026-12-26
- * @environment metis-box, arm64 Linux, stock Idris 2 on Chez Scheme
- * @decision 10_000 ms bounds a hung binary while never tripping on a loaded worker
- * @revalidate if the engine binary startup cost changes materially
- */
-const residentEngineBudgetMillis = 10_000
-
-/**
- * Worker-scoped resident `grizzle-compile` need: starts one long-lived `grizzle-compile` process per worker in the
- * worker's scope, returning its `ResidentEngineHandle` to every case. Because the child warms inside the need's open,
- * `toolchain-test` traces it under the need's key so verdicts cache across all properties sharing the need.
- */
-export const ResidentEngine: Need<ResidentEngineHandle> = {
-	key: residentEngineKey,
-	budget: residentEngineBudgetMillis,
-	runNeeds: [],
-	open: Effect.suspend(() =>
-		openResidentEngine(`${process.cwd()}/compiler/build/exec/grizzle-compile`, []).pipe(
-			Effect.tap((handle) => handle.warm),
-			Effect.mapBoth({
-				onFailure: (error) =>
-					NeedFailed.make({
-						need: residentEngineKey,
-						message: error.message
-					}),
-				onSuccess: (handle) => Effect.succeed(handle)
+		const rootPid = yield* handle.pid
+		const readTree = (pid: number): Effect.Effect<number, PlatformError.PlatformError> =>
+			Effect.gen(function* () {
+				const stat = yield* fs.readFileString(`/proc/${String(pid)}/stat`)
+				const selfMillis = statCommOf(stat) === "strace" ? 0 : statCpuMillisOf(stat)
+				const childrenText = yield* fs
+					.readFileString(`/proc/${String(pid)}/task/${String(pid)}/children`)
+					.pipe(Effect.orElseSucceed(() => ""))
+				let total = selfMillis
+				for (const token of Str.split(" ")(Str.trim(childrenText))) {
+					const childPid = Number(token)
+					if (token !== "" && Number.isInteger(childPid) && childPid > 0) {
+						total += yield* readTree(childPid)
+					}
+				}
+				return total
 			})
-		)
-	)
-}
-
-/** Runs `effect` with `EngineTransport` bound to `handle.transport` so every engine exchange reuses the resident process. */
-export const withResidentEngine =
-	(handle: ResidentEngineHandle) =>
-	<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-		Effect.provideService(effect, EngineTransport, handle.transport)
+		return yield* readTree(rootPid)
+	})

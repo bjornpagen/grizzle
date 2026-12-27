@@ -138,6 +138,7 @@ const describedDriver = (checkoutRoot: string, descs: ReadonlyArray<string>): st
 			`import * as NodeServices from "@effect/platform-node/NodeServices"`,
 			`import { Effect } from "effect"`,
 			`import { decodeInput } from "${checkoutRoot}/packages/schema/src/wire.ts"`,
+			`import { spawnEngine } from "${checkoutRoot}/packages/cli/src/engine.ts"`,
 			`import { runCliWith } from "${checkoutRoot}/packages/cli/src/main.ts"`,
 			`import { describedProject } from "${checkoutRoot}/packages/cli/src/project.ts"`,
 			`const executable = "${checkoutRoot}/compiler/build/exec/grizzle-compile"`,
@@ -145,7 +146,7 @@ const describedDriver = (checkoutRoot: string, descs: ReadonlyArray<string>): st
 				Arr.map(descs, (d) => `"${d}"`),
 				", "
 			)}].map((file) => { const text = readFileSync(file, "utf8"); const decoded = decodeInput(text); if (decoded.kind !== "decoded") throw new Error(file + ": " + decoded.refusal.message); return { input: decoded.input, text } })`,
-			`process.exitCode = await Effect.runPromise(runCliWith(process.argv.slice(1), process.cwd(), Effect.succeed({ executable, args: [] }), (file) => describedProject(file, described)).pipe(Effect.provide(NodeServices.layer)))`
+			`process.exitCode = await Effect.runPromise(runCliWith(process.argv.slice(1), process.cwd(), Effect.succeed(spawnEngine(executable, [])), (file) => describedProject(file, described)).pipe(Effect.provide(NodeServices.layer)))`
 		],
 		"\n"
 	)

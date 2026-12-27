@@ -27,7 +27,7 @@ import {
 	verifyOnlineFolderResumable
 } from "#cli/apply.ts"
 import { type Declared, parseCommand } from "#cli/command.ts"
-import { type Engine, EngineTransport, type EngineTransportShape } from "#cli/engine.ts"
+import { type Engine } from "#cli/engine.ts"
 import {
 	type CliError,
 	type CliReason,
@@ -52,26 +52,21 @@ const scratch = joinPath(repoRoot, ".turbo/grizzle-cli-tests")
 const fixture = joinPath(here, "fixtures/project")
 const standIn = joinPath(here, "stand-in-engine.ts")
 
+/** In-process `Engine` capability backed by the stand-in's pure `answerTo`, avoiding Node subprocess spawns. */
 export const engine = (mode: string): Engine => ({
 	executable: process.execPath,
-	args: [standIn, mode]
-})
-
-/** In-process engine transport backed by the stand-in's pure `answerTo`, avoiding Node subprocess spawns. */
-const standInTransport: EngineTransportShape = {
-	kind: "custom",
-	exchange: (eng, request) =>
+	args: [standIn, mode],
+	exchange: (request) =>
 		Effect.suspend(() => {
-			const mode = eng.args[1] ?? "generate"
 			const raw = Str.trimEnd(answerTo(request, mode))
 			const answer = readAnswer(raw)
 			return answer.kind === "malformed"
 				? new EngineFault({
-						detail: `${eng.executable} answered no grizzle.engine.answer: ${answer.detail}`
+						detail: `${process.execPath} answered no grizzle.engine.answer: ${answer.detail}`
 					}).pipe(cliError, Effect.fail)
 				: Effect.succeed(answer.value)
 		})
-}
+})
 
 /** Runs `f` on a fresh copy of the fixture project, removed when the case ends. */
 export const inScratch = <A, E>(
@@ -90,7 +85,7 @@ export const inScratch = <A, E>(
 		}
 		const project = yield* loadProject(joinPath(dir, "grizzle.config.ts"))
 		return yield* f(project)
-	}).pipe(Effect.provideService(EngineTransport, standInTransport), Effect.orDie)
+	}).pipe(Effect.orDie)
 
 /** What is done to the generated files between a generate and a check. */
 type Tamper = "none" | "missing" | "differs" | "extra" | "gone" | "vendored" | "unowned" | "linked"
