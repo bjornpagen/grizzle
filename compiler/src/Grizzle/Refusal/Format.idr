@@ -1059,6 +1059,14 @@ refusalDoc (InvalidLiteral what (NotPositive v)) =
   "the " <+> literalSiteDoc what <+> " " <+> Numeral v <+> " is not positive; write a count of at least 1"
 refusalDoc (InvalidLiteral what (NotADecimal t)) =
   "the " <+> literalSiteDoc what <+> " " <+> Shown t <+> " is no decimal: write an optional minus, digits, and an optional point and digits"
+refusalDoc (InvalidLiteral what (NumericDigitsPastLimit NumericIntegerDigits actual _)) =
+  "the " <+> literalSiteDoc what <+> " has " <+> Numeral (cast actual)
+    <+> " integer digits; PostgreSQL numeric holds at most " <+> Numeral (cast pgNumericMaxIntegerDigits)
+    <+> " digits before the decimal point"
+refusalDoc (InvalidLiteral what (NumericDigitsPastLimit NumericFractionDigits actual _)) =
+  "the " <+> literalSiteDoc what <+> " has " <+> Numeral (cast actual)
+    <+> " fraction digits; PostgreSQL numeric holds at most " <+> Numeral (cast pgNumericMaxFractionDigits)
+    <+> " digits after the decimal point"
 refusalDoc (InclusionDependencyArity from to) =
   "the sides of this inclusion dependency name " <+> numNat from <+> " and " <+> numNat to <+> " attributes; they need one arity"
 refusalDoc (UnknownDeclaration k n near) = "no " <+> KindWord k <+> " is named " <+> quoted n <+> nearest near

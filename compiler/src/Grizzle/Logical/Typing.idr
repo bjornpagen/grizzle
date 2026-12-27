@@ -574,7 +574,8 @@ splitOnChar sep cs = go [] cs
     go cur [] = [reverse cur]
     go cur (c :: rest) = if c == sep then reverse cur :: go [] rest else go (c :: cur) rest
 
--- Arbitrary-precision finite decimal representation: (negative, significant int digits, significant frac digits).
+-- Arbitrary-precision finite decimal representation within PostgreSQL 19 numeric digit bounds:
+-- (negative, significant int digits, significant frac digits).
 parseDecimalExact : List Char -> Lookup (Bool, List Char, List Char)
 parseDecimalExact s =
   let (neg, body) = case s of
@@ -582,11 +583,11 @@ parseDecimalExact s =
         cs => (False, cs) in
   case splitOnChar '.' body of
     [ip] =>
-      if not (isNil ip) && all isAsciiDigit' ip
+      if not (isNil ip) && all isAsciiDigit' ip && isMissing (numericPartsFault ip [])
         then let si = dropWhile (== '0') ip in Found (if isNil si then False else neg, si, [])
         else Missing
     [ip, fp] =>
-      if not (isNil ip) && not (isNil fp) && all isAsciiDigit' ip && all isAsciiDigit' fp
+      if not (isNil ip) && not (isNil fp) && all isAsciiDigit' ip && all isAsciiDigit' fp && isMissing (numericPartsFault ip fp)
         then let si = dropWhile (== '0') ip
                  sf = reverse (dropWhile (== '0') (reverse fp)) in
              Found (if isNil si && isNil sf then False else neg, si, sf)
@@ -604,7 +605,8 @@ compareDecimalExact (n1, i1, f1) (n2, i2, f2) =
           o => o in
     if n1 then (case mag of { LT => GT; EQ => EQ; GT => LT }) else mag
 
--- Whether a numeric literal fits `numeric(pr, sc)` without rounding (or is NaN; no ±Infinity on fixed typmod).
+-- Whether a numeric literal fits `numeric(pr, sc)` without rounding (or is NaN; no ±Infinity on fixed typmod) and stays
+-- within PostgreSQL 19's numeric digit bounds.
 fixedNumericFits : Bits32 -> Int32 -> List Char -> Bool
 fixedNumericFits pr sc s =
   if s == unpack "NaN" then True
@@ -617,20 +619,22 @@ fixedNumericFits pr sc s =
   where
     fitsParts : List Char -> List Char -> Bool
     fitsParts ip fp =
-      let p = cast {to = Integer} pr
-          scI = cast {to = Integer} sc
-          si = dropWhile (== '0') ip
-          sf = reverse (dropWhile (== '0') (reverse fp)) in
-      if isNil si && isNil sf then True
-      else if scI >= 0 then
-        cast (length sf) <= scI
-        && (if not (isNil si) then cast (length si) <= p - scI
-            else if p < scI then cast (length (takeWhile (== '0') fp)) >= scI - p
-            else True)
+      if isFound (numericPartsFault ip fp) then False
       else
-        isNil sf
-        && cast (length (takeWhile (== '0') (reverse si))) >= negate scI
-        && cast (length si) <= p - scI
+        let p = cast {to = Integer} pr
+            scI = cast {to = Integer} sc
+            si = dropWhile (== '0') ip
+            sf = reverse (dropWhile (== '0') (reverse fp)) in
+        if isNil si && isNil sf then True
+        else if scI >= 0 then
+          cast (length sf) <= scI
+          && (if not (isNil si) then cast (length si) <= p - scI
+              else if p < scI then cast (length (takeWhile (== '0') fp)) >= scI - p
+              else True)
+        else
+          isNil sf
+          && cast (length (takeWhile (== '0') (reverse si))) >= negate scI
+          && cast (length si) <= p - scI
 
 -- Valid finite float text (decimal or scientific notation, no NaN/Infinity).
 validFiniteFloatText : List Char -> Bool
@@ -960,8 +964,8 @@ validTypedFor res t s = if hasNul s then False else go 2 t
     go (S k) TyInt4 = case parseIntStr s of { Found n => fitsInt4 n; Missing => False }
     go (S k) TyInt8 = case parseIntStr s of { Found n => fitsInt8 n; Missing => False }
     go (S k) TyNatural = case parseIntStr s of { Found n => fitsNatural n; Missing => False }
-    go (S k) (TyNumeric NumericAny) = isIntegerText s || isDecimalText s || s == "Infinity" || s == "-Infinity" || s == "NaN"
-    go (S k) (TyNumeric NumericIntegral) = isIntegerText s
+    go (S k) (TyNumeric NumericAny) = s == "Infinity" || s == "-Infinity" || s == "NaN" || ((isIntegerText s || isDecimalText s) && isMissing (numericTextFault s))
+    go (S k) (TyNumeric NumericIntegral) = isIntegerText s && isMissing (numericTextFault s)
     go (S k) (TyNumeric (NumericFixed p sc _)) = fixedNumericFits p sc chars
     go (S k) TyFloat4 = validFloatText chars
     go (S k) TyFloat8 = validFloatText chars
@@ -988,6 +992,32 @@ validTypedFor res t s = if hasNul s then False else go 2 t
     go (S k) (TySearch _) = False
     go (S k) (TySet _) = False
 
+numericRangeEndpointsFault : List Char -> Lookup LiteralFault
+numericRangeEndpointsFault s = case s of
+  (openC :: rest) =>
+    if openC /= '[' && openC /= '(' then Missing
+    else case reverse rest of
+      (closeC :: innerRev) =>
+        if closeC /= ']' && closeC /= ')' then Missing
+        else case splitOnChar ',' (reverse innerRev) of
+          [loCs, hiCs] => case numericTextFault (pack (stripQuotes loCs)) of
+            Found f => Found f
+            Missing => numericTextFault (pack (stripQuotes hiCs))
+          _ => Missing
+      _ => Missing
+  _ => Missing
+
+typedNumericFault : TypeResolver r -> Nat -> ScalarTy r -> String -> Lookup LiteralFault
+typedNumericFault _ Z _ _ = Missing
+typedNumericFault _ (S _) (TyNumeric _) s = numericTextFault s
+typedNumericFault _ (S _) (TyRange rt) s = case rangeBase rt of
+  RangeNumeric => numericRangeEndpointsFault (unpack s)
+  _ => Missing
+typedNumericFault res (S k) (TyRefinement q) s = case res.typeEntry (res.spell.slotName q).name of
+  Found (RefinementType _ _ base _ _) => typedNumericFault res k base s
+  _ => Missing
+typedNumericFault _ (S _) _ _ = Missing
+
 -- Validate a typed literal at its resolved ScalarTy, refusing NUL/non-NFC text, out-of-range numbers, unknown enum
 -- handles, empty/unbounded ranges, invalid refinements, or raw sum/search/set literals at the literal's own node.
 validateTyped : (TermEnv r) -> (ScalarTy r) -> String -> Outcome Literal
@@ -1000,11 +1030,15 @@ validateTyped env (TyPattern _) s =
 validateTyped env (TyRefinement q) s =
   if validTypedFor env.resolver (TyRefinement q) s
     then Done (LitTyped s)
-    else refuse env (LiteralOutsideRefinement (env.resolver.spell.slotName q) s)
+    else case typedNumericFault env.resolver 2 (TyRefinement q) s of
+      Found fault => refuse env (InvalidLiteral LiteralNumeric fault)
+      Missing => refuse env (LiteralOutsideRefinement (env.resolver.spell.slotName q) s)
 validateTyped env t s =
   if validTypedFor env.resolver t s
     then Done (LitTyped s)
-    else refuse env (InvalidLiteral LiteralNumeric (NotADecimal s))
+    else case typedNumericFault env.resolver 2 t s of
+      Found fault => refuse env (InvalidLiteral LiteralNumeric fault)
+      Missing => refuse env (InvalidLiteral LiteralNumeric (NotADecimal s))
 
 -- Whether a literal written without a type can stand at a type (without a resolver: base types only).
 litFitsBase : UntypedLit -> (ScalarTy r) -> Bool
@@ -1014,14 +1048,14 @@ litFitsBase (UInteger n) TyInt2 = fitsInt2 n
 litFitsBase (UInteger n) TyInt4 = fitsInt4 n
 litFitsBase (UInteger n) TyInt8 = fitsInt8 n
 litFitsBase (UInteger n) TyNatural = fitsNatural n
-litFitsBase (UInteger _) (TyNumeric NumericAny) = True
-litFitsBase (UInteger _) (TyNumeric NumericIntegral) = True
+litFitsBase (UInteger n) (TyNumeric NumericAny) = isMissing (numericTextFault (show n))
+litFitsBase (UInteger n) (TyNumeric NumericIntegral) = isMissing (numericTextFault (show n))
 litFitsBase (UInteger n) (TyNumeric (NumericFixed p s _)) = fixedNumericFits p s (unpack (show n))
 litFitsBase (UInteger _) TyFloat4 = True
 litFitsBase (UInteger _) TyFloat8 = True
 litFitsBase (UInteger _) TyMoney = True
 litFitsBase (UInteger _) _ = False
-litFitsBase (UDecimal _) (TyNumeric NumericAny) = True
+litFitsBase (UDecimal d) (TyNumeric NumericAny) = isMissing (numericTextFault d)
 litFitsBase (UDecimal _) (TyNumeric NumericIntegral) = False
 litFitsBase (UDecimal d) (TyNumeric (NumericFixed p s _)) = fixedNumericFits p s (unpack d)
 litFitsBase (UDecimal _) TyFloat4 = True
@@ -1287,9 +1321,22 @@ valueAt env t (ValueTyped ty s) = andThen (env.resolver.scalarOf ty) (\u =>
     fitsNumeric (TyNumeric p) (TyNumeric q) = numericFits p q
     fitsNumeric _ _ = False
 valueAt env t (ValueText x) = fitting env t (UText x.raw)
-valueAt env t (ValueInteger (MkIntegerText x _)) = fitting env t (UInteger (cast x))
-valueAt env t (ValueDecimal (MkDecimalText x _)) = fitting env t (UDecimal x)
+valueAt env t (ValueInteger (MkIntegerText x _)) = case numericTextFault x of
+  Found fault => refuse env (InvalidLiteral LiteralNumeric fault)
+  Missing => fitting env t (UInteger (cast x))
+valueAt env t (ValueDecimal (MkDecimalText x _)) = case numericTextFault x of
+  Found fault => refuse env (InvalidLiteral LiteralNumeric fault)
+  Missing => fitting env t (UDecimal x)
 valueAt env t (ValueBoolean b) = fitting env t (UBool b)
+
+||| A constant relation's row checked cell-by-cell against its heading at `[AtIndex colIx]`.
+export
+litRowChecked : (TermEnv r) -> (fs : List (Attribute r)) -> Nat -> List ValueDesc -> Outcome (LitRow {r} fs)
+litRowChecked _ [] _ [] = Done LitNil
+litRowChecked env (f :: fs) colIx (v :: vs) =
+  mapOutcome (\(l, ls) => LitCons l ls)
+    (both (valueAt (under env [AtIndex colIx]) (attributeTy f) v) (litRowChecked env fs (S colIx) vs))
+litRowChecked _ _ _ _ = ice (LengthsDiffer PairConstantRow WholeInstallation)
 
 -- The attribute of a row of the context, by name.
 export
@@ -1598,8 +1645,12 @@ mutual
     andThen (env.resolver.scalarOf t) (\ty =>
       mapOutcome (\lit => Typed (MkAnyExpr ty (ELit ty lit))) (validateTyped env ty s))
   inferGuarded _ env ctx (ExprLiteral (ValueText s)) = Done (Untyped (UText s.raw))
-  inferGuarded _ env ctx (ExprLiteral (ValueInteger (MkIntegerText t _))) = Done (Untyped (UInteger (cast t)))
-  inferGuarded _ env ctx (ExprLiteral (ValueDecimal (MkDecimalText d _))) = Done (Untyped (UDecimal d))
+  inferGuarded _ env ctx (ExprLiteral (ValueInteger (MkIntegerText t _))) = case numericTextFault t of
+    Found fault => refuse env (InvalidLiteral LiteralNumeric fault)
+    Missing => Done (Untyped (UInteger (cast t)))
+  inferGuarded _ env ctx (ExprLiteral (ValueDecimal (MkDecimalText d _))) = case numericTextFault d of
+    Found fault => refuse env (InvalidLiteral LiteralNumeric fault)
+    Missing => Done (Untyped (UDecimal d))
   inferGuarded _ env ctx (ExprLiteral (ValueBoolean b)) = Done (Untyped (UBool b))
   inferGuarded _ env _ ExprTransactionTime = case env.context of
     OnRow _ _ _ => foreign env ReadsTransactionTime

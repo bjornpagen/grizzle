@@ -48,6 +48,8 @@ import Grizzle.Sql.Ast
 import Grizzle.Sql.Print
 import Grizzle.Scalar.Sql
 import Grizzle.Refusal
+import Grizzle.Refusal.Format
+import Grizzle.Doc
 import Grizzle.Ice
 import Grizzle.Logical.Tuple
 
@@ -714,8 +716,55 @@ typingSafetyCases =
       typeCheck (ExprLiteral (ValueTyped (TypeText [] BytesUnbounded) "a\0b")) == "refused:GZ0207@")
   -- PutSite setCols excludes AssignFilled and AssignChecked (GENERATED ALWAYS computed columns), keeping stored non-key AssignFrom
   , ("PutOp siteOf excludes AssignFilled and AssignChecked computed columns from PutSite setCols",
-      putSiteExcludesComputed) ]
+      putSiteExcludesComputed)
+  -- PostgreSQL 19 numeric digit bounds (131072 integer digits, 16383 fraction digits)
+  , ("ValueTyped numeric any admits 131072 integer digits",
+      typeCheck (ExprLiteral (ValueTyped (TypeNumeric PrecisionAny) intAtLimit)) == "ok")
+  , ("ValueTyped numeric any refuses 131073 integer digits with GZ0102 naming 131072",
+      isRefusedWith "GZ0102" "" "131072" (ExprLiteral (ValueTyped (TypeNumeric PrecisionAny) intPastLimit)))
+  , ("ValueTyped numeric any refuses -131073 integer digits at nested compare right with GZ0102 naming 131072",
+      isRefusedWith "GZ0102" "right" "131072"
+        (ExprCompare CompareEq (ExprParam (nameOf "na")) (ExprLiteral (ValueTyped (TypeNumeric PrecisionAny) ("-" ++ intPastLimit)))))
+  , ("ValueTyped numeric any admits 16383 fraction digits",
+      typeCheck (ExprLiteral (ValueTyped (TypeNumeric PrecisionAny) fracAtLimit)) == "ok")
+  , ("ValueTyped numeric any refuses 16384 fraction digits with GZ0102 naming 16383",
+      isRefusedWith "GZ0102" "" "16383" (ExprLiteral (ValueTyped (TypeNumeric PrecisionAny) fracPastLimit)))
+  , ("ValueTyped numeric any admits 131072 integer + 16383 fraction digits together",
+      typeCheck (ExprLiteral (ValueTyped (TypeNumeric PrecisionAny) (intAtLimit ++ "." ++ zeros16383))) == "ok")
+  , ("ValueTyped numeric integral admits 131072 digits",
+      typeCheck (ExprLiteral (ValueTyped (TypeNumeric PrecisionIntegral) intAtLimit)) == "ok")
+  , ("ValueTyped numeric integral refuses 131073 digits with GZ0102 naming 131072",
+      isRefusedWith "GZ0102" "" "131072" (ExprLiteral (ValueTyped (TypeNumeric PrecisionIntegral) intPastLimit)))
+  , ("ValueTyped numeric(10, 2) refuses 16384 trailing fraction zeros with GZ0102 naming 16383",
+      isRefusedWith "GZ0102" "" "16383"
+        (ExprLiteral (ValueTyped (TypeNumeric (PrecisionFixed (MkSafeInt 10 Refl) (MkSafeInt 2 Refl))) fracPastLimit)))
+  , ("ValueTyped numeric range admits 131072-digit and 16383-fraction endpoints",
+      typeCheck (ExprLiteral (ValueTyped (TypeRange (TypeNumeric PrecisionAny)) ("[" ++ fracAtLimit ++ "," ++ intAtLimit ++ "]"))) == "ok")
+  , ("ValueTyped numeric range refuses 131073-digit endpoint with GZ0102 naming 131072",
+      isRefusedWith "GZ0102" "" "131072"
+        (ExprLiteral (ValueTyped (TypeRange (TypeNumeric PrecisionAny)) ("[0," ++ intPastLimit ++ "]"))))
+  , ("ValueTyped numeric range refuses 16384-fraction endpoint with GZ0102 naming 16383",
+      isRefusedWith "GZ0102" "" "16383"
+        (ExprLiteral (ValueTyped (TypeRange (TypeNumeric PrecisionAny)) ("[" ++ fracPastLimit ++ ",1]"))))
+  , ("untyped ValueInteger of 131073 digits in ExprCompare right is refused GZ0102 at right naming 131072",
+      checkIntLitWith "GZ0102" "right" "131072" intPastLimit
+        (\v => ExprCompare CompareEq (ExprParam (nameOf "na")) (ExprLiteral v)))
+  , ("untyped ValueDecimal of 16384 fraction digits in ExprIn values.0 is refused GZ0102 at values.0 naming 16383",
+      checkDecLitWith "GZ0102" "values.0" "16383" fracPastLimit
+        (\v => ExprIn (ExprParam (nameOf "na")) (MkNonEmpty v []))) ]
   where
+    repeatZero : Nat -> String
+    repeatZero n = pack (replicate n '0')
+    zeros16383 : String
+    zeros16383 = repeatZero 16383
+    intAtLimit : String
+    intAtLimit = "1" ++ repeatZero 131071
+    intPastLimit : String
+    intPastLimit = "1" ++ repeatZero 131072
+    fracAtLimit : String
+    fracAtLimit = "0." ++ zeros16383
+    fracPastLimit : String
+    fracPastLimit = "0." ++ repeatZero 16384
     segText : JsonSegment -> String
     segText (AtKey k) = k
     segText (AtIndex i) = show i
@@ -739,6 +788,9 @@ typingSafetyCases =
         scalar (TypeScalar ScalarUuid) = Done TyUuid
         scalar (TypeScalar ScalarSha256) = Done TySha256
         scalar (TypeScalar ScalarCidr) = Done TyCidr
+        scalar (TypeNumeric PrecisionAny) = Done (TyNumeric NumericAny)
+        scalar (TypeNumeric PrecisionIntegral) = Done (TyNumeric NumericIntegral)
+        scalar (TypeNumeric (PrecisionFixed _ _)) = Done (TyNumeric (NumericFixed 10 2 Refl))
         scalar (TypeText _ _) = Done TyText
         scalar (TypeRange (TypeScalar ScalarInt4)) = Done (TyRange (RangeBuiltin RangeInt4))
         scalar (TypeRange (TypeScalar ScalarDate)) = Done (TyRange (RangeBuiltin RangeDate))
@@ -767,7 +819,8 @@ typingSafetyCases =
       , (nameOf "trng", TyRange (RangeBuiltin RangeTimestamp))
       , (nameOf "vec", TyVector 2 Refl)
       , (nameOf "tag", TyEnum tagSlot)
-      , (nameOf "mom", TyRefinement momentSlot) ]
+      , (nameOf "mom", TyRefinement momentSlot)
+      , (nameOf "na", TyNumeric NumericAny) ]
     typeCheck : ExprDesc -> String
     typeCheck x =
       let env = MkTermEnv (InProgram ReadsNoClaim) safetyResolver "Test" NoAtoms Missing Missing Missing safetyParams emptyMap [] [] [] in
@@ -775,10 +828,25 @@ typingSafetyCases =
         Done _ => "ok"
         Refused (MkNonEmpty r _) => "refused:" ++ refusalCode r ++ "@" ++ pathText r.at
         Internal e => "internal:" ++ renderDoc (iceDoc e)
+    isRefusedWith : String -> String -> String -> ExprDesc -> Bool
+    isRefusedWith code path needle x =
+      let env = MkTermEnv (InProgram ReadsNoClaim) safetyResolver "Test" NoAtoms Missing Missing Missing safetyParams emptyMap [] [] [] in
+      case inferRaw env [] x of
+        Refused (MkNonEmpty r _) =>
+          refusalCode r == code && pathText r.at == path && isInfixOf needle (renderDoc (refusalDoc r.kind))
+        _ => False
     checkIntLit : String -> (ValueDesc -> ExprDesc) -> String
     checkIntLit s mk = case decEq (isIntegerText s) True of
       Yes p => typeCheck (mk (ValueInteger (MkIntegerText s p)))
       No _ => "invalid-int-lit"
+    checkIntLitWith : String -> String -> String -> String -> (ValueDesc -> ExprDesc) -> Bool
+    checkIntLitWith code path needle s mk = case decEq (isIntegerText s) True of
+      Yes p => isRefusedWith code path needle (mk (ValueInteger (MkIntegerText s p)))
+      No _ => False
+    checkDecLitWith : String -> String -> String -> String -> (ValueDesc -> ExprDesc) -> Bool
+    checkDecLitWith code path needle s mk = case decEq (isDecimalText s) True of
+      Yes p => isRefusedWith code path needle (mk (ValueDecimal (MkDecimalText s p)))
+      No _ => False
 
 computeFailures : List Failure
 computeFailures = concatMap (\(label, ok) => failIf (not ok) "resolveCompute" label) (computeCases ++ domainCases ++ rangeCases)

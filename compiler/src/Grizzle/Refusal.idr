@@ -11,6 +11,7 @@
 ||| (`outsideCliBand`). GZ0101 to GZ0104 are the TypeScript writer's too, for the same refusals.
 module Grizzle.Refusal
 
+import Data.List
 import Grizzle.Base.Prelude
 import Grizzle.Types
 import Grizzle.UserName
@@ -511,14 +512,61 @@ data PolicyFault : Type where
   ||| A roster-backed policy reading a base roster relation that the principal does not list in its `hiddenReads`.
   RosterNotHiddenRead : (roster : QualName) -> PolicyFault
 
-||| Why a literal is invalid: an integer outside the safe range [-(2^53 - 1), 2^53 - 1], or a text that is not the
-||| description's decimal spelling.
+||| Which digit count of a `numeric` literal exceeds PostgreSQL 19's storage format: integer digits before the decimal
+||| point (`pgNumericMaxIntegerDigits`, 131072) or fraction digits after it (`pgNumericMaxFractionDigits`, 16383).
+public export
+data NumericDigitPart = NumericIntegerDigits | NumericFractionDigits
+
+||| The PostgreSQL 19 digit limit of a numeric literal part.
+public export
+numericDigitLimit : NumericDigitPart -> Bits32
+numericDigitLimit NumericIntegerDigits = pgNumericMaxIntegerDigits
+numericDigitLimit NumericFractionDigits = pgNumericMaxFractionDigits
+
+||| Why a literal is invalid: an integer outside the safe range [-(2^53 - 1), 2^53 - 1], a text that is not the
+||| description's decimal spelling, a numeric literal whose digit count exceeds PostgreSQL 19's storage format, or an
+||| integer that must be positive.
 public export
 data LiteralFault : Type where
   IntegerOutsideSafeRange : Integer -> LiteralFault
   NotADecimal : String -> LiteralFault
+  NumericDigitsPastLimit : (part : NumericDigitPart) -> (actual : Bits32) -> (0 past : Lt32 (numericDigitLimit part) actual) -> LiteralFault
   ||| An integer that must be at least 1 (a row bound, a count) and is not.
   NotPositive : Integer -> LiteralFault
+
+checkNumericLimit : (part : NumericDigitPart) -> (actual : Bits32) -> Lookup LiteralFault
+checkNumericLimit part actual with (numericDigitLimit part < actual) proof q
+  _ | True = Found (NumericDigitsPastLimit part actual q)
+  _ | False = Missing
+
+||| Checks significant integer digits and total fraction digits against PostgreSQL 19's numeric format limits.
+export
+numericPartsFault : List Char -> List Char -> Lookup LiteralFault
+numericPartsFault ip fp =
+  let intCount : Bits32 = cast (length (dropWhile (== '0') ip))
+      fracCount : Bits32 = cast (length fp) in
+  case checkNumericLimit NumericIntegerDigits intCount of
+    Found f => Found f
+    Missing => checkNumericLimit NumericFractionDigits fracCount
+
+||| If `s` is a canonical integer or decimal text (`-`? digits (`.` digits)?) whose digit count exceeds PostgreSQL 19's
+||| numeric format bounds, returns the tagged `NumericDigitsPastLimit` fault naming the exceeded part and actual count.
+export
+numericTextFault : String -> Lookup LiteralFault
+numericTextFault s =
+  let body = case unpack s of
+        ('-' :: rest) => rest
+        cs => cs
+      isAscDigit : Char -> Bool
+      isAscDigit c = c >= '0' && c <= '9' in
+  case break (== '.') body of
+    (ip, []) =>
+      if not (isNil ip) && all isAscDigit ip then numericPartsFault ip [] else Missing
+    (ip, '.' :: fp) =>
+      if not (isNil ip) && not (isNil fp) && all isAscDigit ip && all isAscDigit fp
+        then numericPartsFault ip fp
+        else Missing
+    _ => Missing
 
 ||| What is wrong with who owns a position attribute: no dense sequence, sequence or hierarchy written as its position
 ||| owns it; two do; or a dense sequence written as a position names an attribute written otherwise.

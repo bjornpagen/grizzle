@@ -21,8 +21,8 @@ export type Decimal = string & { readonly [decimalBrand]: true }
  * @source https://www.postgresql.org/docs/19/datatype-numeric.html
  * @quote up to 131072 digits before the decimal point; up to 16383 digits after the decimal point
  */
-const maxIntegerDigits = 131072
-const maxFractionDigits = 16383
+export const maxIntegerDigits = 131072
+export const maxFractionDigits = 16383
 
 /**
  * The largest exponent magnitude PostgreSQL's `set_var_from_str` accepts (`PG_INT32_MAX / 2`): any larger exponent is

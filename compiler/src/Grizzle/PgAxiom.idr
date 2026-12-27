@@ -179,6 +179,16 @@ public export
 pgNumericMaxScale : Int32
 pgNumericMaxScale = 1000
 
+||| The most digits before the decimal point a `numeric` holds ((NUMERIC_WEIGHT_MAX + 1) * DEC_DIGITS = 32768 * 4).
+public export
+pgNumericMaxIntegerDigits : Bits32
+pgNumericMaxIntegerDigits = 131072
+
+||| The most digits after the decimal point a `numeric` holds (NUMERIC_DSCALE_MAX = 0x3FFF).
+public export
+pgNumericMaxFractionDigits : Bits32
+pgNumericMaxFractionDigits = 16383
+
 ||| The most display scale a numeric division answers (NUMERIC_MAX_DISPLAY_SCALE), and the significant digits it keeps
 ||| at least (NUMERIC_MIN_SIG_DIGITS).
 public export
@@ -1022,6 +1032,14 @@ axiomTest AxNumericResultScale = Probed
         ("SELECT scale(1.00::numeric(3, 2) / 3::numeric(1, 0)) = 20 AND scale(0.0001::numeric(5, 4) / 99999999::numeric(8, 0)) = 28"
          ++ " AND scale(0.1::numeric / '1e999'::numeric) = " ++ show pgNumericMaxDisplayScale)
         (ValueBool True)
+    , LimitProbe []
+        ("SELECT ('1' || repeat('0', " ++ show (pgNumericMaxIntegerDigits - 1) ++ "))::numeric")
+        ("SELECT ('1' || repeat('0', " ++ show pgNumericMaxIntegerDigits ++ "))::numeric")
+        NumericValueOutOfRange
+    , LimitProbe []
+        ("SELECT ('0.' || repeat('0', " ++ show pgNumericMaxFractionDigits ++ "))::numeric")
+        ("SELECT ('0.' || repeat('0', " ++ show (pgNumericMaxFractionDigits + 1) ++ "))::numeric")
+        NumericValueOutOfRange
     ]))
 axiomTest AxLockTableShared = Probed
   "src/backend/storage/lmgr/lock.c NLOCKENTS, LockManagerShmemRequest, LockAcquireExtended; src/backend/access/heap/heapam.c heap_lock_tuple"

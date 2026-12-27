@@ -19,6 +19,7 @@ import Grizzle.TypeSpelling
 import Grizzle.Desc.Ast
 import Grizzle.Emit.TsAst
 import Grizzle.Emit.Runtime
+import Grizzle.PgAxiom
 import Grizzle.Refusal
 import Data.Vect
 import Data.Fin
@@ -1782,7 +1783,7 @@ mutual
   paramTextBytes (Scalar WNatural)   = 19
   paramTextBytes (Scalar WFloat4)    = 15
   paramTextBytes (Scalar WFloat8)    = 24
-  paramTextBytes (Scalar (WNumeric _)) = 147457   -- 131072 digits before the point, 16383 after, sign and point
+  paramTextBytes (Scalar (WNumeric _)) = cast pgNumericMaxIntegerDigits + cast pgNumericMaxFractionDigits + 2   -- 131072 digits before the point, 16383 after, sign and point
   paramTextBytes (Scalar WTimestamp) = 32   -- six-digit years and " BC": 294276-12-31 23:59:59.999999 BC
   paramTextBytes (Scalar WDateRange) = 39   -- two quoted dates of at most 16 bytes and the three delimiters
   paramTextBytes (Scalar WDate)      = 16   -- seven-digit years and " BC": 5874897-12-31 BC

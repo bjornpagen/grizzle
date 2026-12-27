@@ -4267,9 +4267,16 @@ mutual
   buildRelExpr env renv cenv target (RelRules arms) =
     mapOutcome (\(MkRelOut h r) => MkShaped h r ByResultKey [] Unpaged) (buildArms (under env [AtKey "arms"]) renv cenv target arms)
   buildRelExpr env renv cenv target (RelValues heading _ tuples) = andThen (headingFor env target heading) (\hd =>
-    andThen (outcomeList (\t => litRowOf (attributes hd) (vectList t)) tuples) (\rows =>
+    andThen (checkedRows (under env [AtKey "tuples"]).term (attributes hd) 0 tuples) (\rows =>
       Done (MkShaped hd (mkJoin hd (AtomsSnoc AtomsNil (AtomValues hd rows)) [] (identityProj {ctx = cenv} hd) SetHead)
         ByResultKey [] Unpaged)))
+    where
+      checkedRows : TermEnv (rosterOf (envOf s)) -> (fs : List (Attribute (rosterOf (envOf s)))) -> Nat
+                 -> List (Vect (neLength heading) ValueDesc) -> Outcome (List (LitRow fs))
+      checkedRows _ _ _ [] = Done []
+      checkedRows tenv fs rowIx (t :: ts) =
+        mapOutcome (\(r, rs) => r :: rs)
+          (both (litRowChecked (under tenv [AtIndex rowIx]) fs 0 (vectList t)) (checkedRows tenv fs (S rowIx) ts))
   buildRelExpr env renv cenv target (RelRecursive heading base inductive) = andThen (headingFor env target heading) (\hd =>
     let envI = the (Env s) ({ envSite := recursiveArm env.envSite } (shiftLet env)) in
     andThen (buildArms (under env [AtKey "base"]) renv cenv (Declared (targetName target) hd) base) (\b =>

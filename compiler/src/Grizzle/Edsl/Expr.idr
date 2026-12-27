@@ -269,11 +269,14 @@ export
 naturalValue : Nat -> Literal ENatural
 naturalValue n = MkLiteral (\_ => integerDesc (natToInteger n)) []
 
-||| `decimalValue "12.50"`: a numeric literal in the description's decimal spelling, refused otherwise.
+||| `decimalValue "12.50"`: a numeric literal in the description's decimal spelling within PostgreSQL 19's digit bounds,
+||| refused otherwise.
 export
 decimalValue : String -> Literal (ENumeric NumericAny)
 decimalValue d with (checkBool (isDecimalText d))
-  decimalValue d | IsTrue ok = MkLiteral (\_ => Done (ValueDecimal (MkDecimalText d ok))) []
+  decimalValue d | IsTrue ok = case numericTextFault d of
+    Found fault => MkLiteral (\at => refuseAt at (InvalidLiteral LiteralNumeric fault)) []
+    Missing => MkLiteral (\_ => Done (ValueDecimal (MkDecimalText d ok))) []
   decimalValue d | IsFalse _ = MkLiteral (\at => refuseAt at (InvalidLiteral LiteralNumeric (NotADecimal d))) []
 
 ||| A value of a stated type in PostgreSQL's input text (`typed date "2026-12-13"`), checked by the engine.

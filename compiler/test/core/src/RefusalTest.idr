@@ -193,3 +193,19 @@ typedLiteral = InvalidLiteral LiteralTakeCount (IntegerOutsideSafeRange 90071992
 failing "Can't find an implementation for FromString LiteralSite"
   proseLiteral : RefusalKind
   proseLiteral = InvalidLiteral "count" (IntegerOutsideSafeRange 9007199254740992)
+
+-- Control: numeric digit-count refusals past PostgreSQL 19's limits (131072 integer, 16383 fraction).
+pastIntDigits : LiteralFault
+pastIntDigits = NumericDigitsPastLimit NumericIntegerDigits 131073 Refl
+
+pastFracDigits : LiteralFault
+pastFracDigits = NumericDigitsPastLimit NumericFractionDigits 16384 Refl
+
+-- A numeric digit-count refusal at or within PostgreSQL 19's limit is unwritable.
+failing "Mismatch between: True and False"
+  withinIntDigits : LiteralFault
+  withinIntDigits = NumericDigitsPastLimit NumericIntegerDigits 131072 Refl
+
+failing "Mismatch between: True and False"
+  withinFracDigits : LiteralFault
+  withinFracDigits = NumericDigitsPastLimit NumericFractionDigits 16383 Refl
