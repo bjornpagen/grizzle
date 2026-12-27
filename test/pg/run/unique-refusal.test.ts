@@ -4,12 +4,17 @@
  * Outline__Outline_tree__key holds no two siblings at one position). Over generated outline trees and collision
  * batches (single or multiple stored-slot collisions, mixed batches containing both colliding and valid siblings, and
  * intra-batch slot collisions), every violating row is Refused for "unique constraint Standards.Outline_tree" with its
- * exact confirmed violating keys, never an unclassified fault, and the refused call writes nothing.
+ * exact confirmed violating keys, never an unclassified fault, and the refused call leaves every row and column
+ * (including `children`) of `"Standards"."Outline"` byte-identical.
  *
  * @unit the runtime's refusal of a write (packages/run/src/run.ts) against the generated module's refusals, which
  *   name every unique index of the relations a write inserts into (Check.Catalogue.uniqueIndexesOf)
- * @scope one worker-scoped database clone of the test cluster reset via rowsEmptied between cases, the hierarchy
- *   golden's loader login
+ * @scope one worker-scoped database clone of the test cluster reset via rowsEmptied (Outline + bookkeeping tables)
+ *   between cases, connected over TLS with password authentication as the hierarchy golden's loader login. Carried
+ *   state between cases: dead tuples and planner statistics on `"Standards"."Outline"`, pooled connections with their
+ *   prepared statements, and the runtime's in-process `Known` session (whose `binding_lease` row is cleared on reset
+ *   and not re-registered by `withLeasedFacts`). No assertion in this file reads `binding_lease`, planner statistics,
+ *   or prepared-statement caches; assertions inspect only `"Standards"."Outline"` live rows and refusal payloads.
  */
 import { Deadline, NodeDb, principal, type QueryDb, write } from "@bjornpagen/grizzle-run"
 import { assert } from "@bjornpagen/testing/assert"
@@ -29,10 +34,12 @@ import {
 	Effect,
 	FileSystem,
 	Layer,
+	Redacted,
 	String as Str
 } from "effect"
 import * as Pg from "pg"
 import { loadOutline, standards_loader_app } from "#lower-golden/hierarchy/standards.schema.g.ts"
+import { memberCa, reachOf } from "#test/pg/run/reach.fixtures.ts"
 
 /**
  * The CPU a worker may spend building the template: the hierarchy golden installed and its loader login made callable.
@@ -96,17 +103,28 @@ const installed = Template.database({
 		})
 })
 
-type UniqueRefusalServices = Context.Context<QueryDb<typeof standards_loader_app.name>>
+interface UniqueRefusalSession {
+	readonly admin: Pg.Client
+	readonly services: Context.Context<QueryDb<typeof standards_loader_app.name>>
+}
 
-const resetSql = Arr.join(rowsEmptied(['"Standards"."Outline"']), ";\n")
+const resetSql = Arr.join(
+	rowsEmptied([
+		'"Standards"."Outline"',
+		'"__grizzle__Standards".plan_verdict',
+		'"__grizzle__Standards".binding_lease'
+	]),
+	";\n"
+)
 
 const sessionKey = `test/pg/run/unique-refusal.test.ts#session ${installed.key}`
 
 /**
- * One clone of `installed`, one superuser reset connection, and one TLS `NodeDb.layer` per worker: each case takes
- * exclusive use of the worker's clone and empties `"Standards"."Outline"` via `rowsEmptied` before running.
+ * One clone of `installed`, one superuser connection, and one TLS + password `NodeDb.layer` per worker: each case
+ * takes exclusive use of the worker's clone and empties `"Standards"."Outline"` and grizzle bookkeeping tables via
+ * `rowsEmptied` before running.
  */
-const workerSession: DatabaseNeed<UniqueRefusalServices> = {
+const workerSession: DatabaseNeed<UniqueRefusalSession> = {
 	key: sessionKey,
 	template: installed,
 	budget: templateBudgetMillis,
@@ -134,13 +152,11 @@ const workerSession: DatabaseNeed<UniqueRefusalServices> = {
 			const services = yield* Layer.build(
 				NodeDb.layer({
 					login: standards_loader_app,
-					reach: {
-						tag: "Socket",
-						directory: clone.member.socket,
-						port: clone.member.port,
-						database: clone.name
+					reach: reachOf(clone.member, clone.name, { tag: "Direct" }, memberCa),
+					credential: {
+						tag: "Password",
+						secret: () => Effect.succeed(Redacted.make("loader"))
 					},
-					credential: { tag: "Peer" },
 					host: { tag: "LongLived" },
 					deploymentId: "d_unique_refusal"
 				})
@@ -153,11 +169,23 @@ const workerSession: DatabaseNeed<UniqueRefusalServices> = {
 				Effect.onError(() => Effect.ignore(Effect.promise(() => admin.query("ROLLBACK")))),
 				Effect.asVoid
 			)
-			return { services, reset }
+			return { session: { admin, services }, reset }
 		}),
-		({ services, reset }) => Effect.as(reset, services)
+		({ session, reset }) => Effect.as(reset, session)
 	)
 }
+
+/** Deterministic full-table snapshot of every row and column (including `children`) of `"Standards"."Outline"`. */
+const snapshotOutline = (admin: Pg.Client) =>
+	Effect.promise(() =>
+		admin
+			.query(
+				`SELECT "release"::text, "framework"::text, "start"::text, "parent"::text, "at"::text, "end"::text, "children"::text, "standard"::text
+				 FROM "Standards"."Outline"
+				 ORDER BY "release", "framework", "start"`
+			)
+			.then((r) => JSON.stringify(r.rows))
+	)
 
 const within = Deadline.within(Duration.seconds(20))
 
@@ -303,7 +331,7 @@ export const aSiblingAtAStoredSiblingsPositionIsRefusedByItsUniqueIndex = proper
 			({ session }, c: Case<RefusalSituation>) =>
 			(sample: CollisionCase) =>
 				Effect.gen(function* () {
-					const services = yield* session
+					const { admin, services } = yield* session
 					const framework = uuidOf(sample.frameworkNum)
 					const { rows: initialRows, childCounts } = buildTree(framework, sample.treeParents)
 					const nextFreeStart = 10
@@ -384,6 +412,7 @@ export const aSiblingAtAStoredSiblingsPositionIsRefusedByItsUniqueIndex = proper
 							}
 						}
 
+						const beforeRefusal = yield* snapshotOutline(admin)
 						const e = yield* Effect.flip(
 							write(loadOutline, { outlineRows: batch }, who).pipe(within)
 						)
@@ -415,6 +444,12 @@ export const aSiblingAtAStoredSiblingsPositionIsRefusedByItsUniqueIndex = proper
 								"confirmed violating rows match the exact colliding keys and exclude valid rows"
 							)
 						}
+						const afterRefusal = yield* snapshotOutline(admin)
+						assert.equal(
+							afterRefusal,
+							beforeRefusal,
+							`refused ${sample.mode} write leaves every row and column (including children) of Standards.Outline byte-identical`
+						)
 
 						const freshValidStart = BigInt(cursorStart + 5)
 						yield* write(

@@ -4,7 +4,8 @@
  * `compiler/test/lower/golden/vector`:
  * - Generated 3D float32 vectors (varying signs, fractions, `-0` canonicalization, `Float32Array` vs
  *   `ReadonlyArray<number>`) round-trip through `loadSmall`, `addSmall`, `distanceSmall` (verified against an
- *   independent cosine-distance and tie-break ordering oracle), and `echoSmall`;
+ *   independent cosine-distance oracle, exact `0`/`1`/`2` checks on identical/orthogonal/opposite unit-axis vectors,
+ *   and exact `(distance, embedding, id)` tie-break ordering), and `echoSmall`;
  * - Generated 1536D sparse float32 vectors round-trip through `loadEmbeddings` (binary COPY), `addEmbeddings`,
  *   identical and conflicting replays, `getEmbedding`, and `distanceEmbeddings` cosine ordering;
  * - `NonZeroVectors` refuses all-zero vectors (both 3D with `±0` and 1536D) and generated dimension mismatches with
@@ -12,8 +13,13 @@
  *   vectors remain non-zero.
  *
  * @unit the generated vector codecs (`vector.schema.g.ts`) against PostgreSQL 19 + pgvector 0.8.7
- * @scope one worker-scoped database clone of the test cluster reset via rowsEmptied between cases, the vector
- *   golden's `app` login
+ * @scope one worker-scoped database clone of the test cluster reset via rowsEmptied (SmallVec, StandardEmbedding, and
+ *   bookkeeping tables) between cases, connected over TLS with password authentication as the vector golden's `app`
+ *   login. Carried state between cases: dead tuples and planner statistics on `"Vecs"."SmallVec"` and
+ *   `"Vecs"."StandardEmbedding"`, pooled connections with their prepared statements, and the runtime's in-process
+ *   `Known` session (whose `binding_lease` row is cleared on reset and not re-registered by `withLeasedFacts`). No
+ *   assertion in this file reads `binding_lease`, planner statistics, or prepared-statement caches; assertions verify
+ *   only live row round-trips, cosine-distance ordering, and input refusal errors.
  */
 import {
 	type CopyDb,
@@ -45,6 +51,7 @@ import {
 	FileSystem,
 	Layer,
 	Number as Num,
+	Redacted,
 	String as Str
 } from "effect"
 import * as Pg from "pg"
@@ -60,6 +67,7 @@ import {
 	loadEmbeddings,
 	loadSmall
 } from "#lower-golden/vector/vector.schema.g.ts"
+import { memberCa, reachOf } from "#test/pg/run/reach.fixtures.ts"
 
 /**
  * The CPU a worker may spend building the template: pgvector extension + vector golden installed.
@@ -132,13 +140,22 @@ interface VectorSession {
 	readonly services: Context.Context<QueryDb<typeof app.name> | CopyDb<typeof app.name>>
 }
 
-const resetSql = Arr.join(rowsEmptied(['"Vecs"."SmallVec"', '"Vecs"."StandardEmbedding"']), ";\n")
+const resetSql = Arr.join(
+	rowsEmptied([
+		'"Vecs"."SmallVec"',
+		'"Vecs"."StandardEmbedding"',
+		'"__grizzle__Vecs".plan_verdict',
+		'"__grizzle__Vecs".binding_lease'
+	]),
+	";\n"
+)
 
 const sessionKey = `test/pg/run/vector.test.ts#session ${installed.key}`
 
 /**
- * One clone of `installed`, one superuser connection, and one TLS `NodeDb.layer` per worker: each case empties
- * `"Vecs"."SmallVec"` and `"Vecs"."StandardEmbedding"` via `rowsEmptied` before running.
+ * One clone of `installed`, one superuser connection, and one TLS + password `NodeDb.layer` per worker: each case
+ * empties `"Vecs"."SmallVec"`, `"Vecs"."StandardEmbedding"`, and grizzle bookkeeping tables via `rowsEmptied` before
+ * running.
  */
 const workerSession: DatabaseNeed<VectorSession> = {
 	key: sessionKey,
@@ -168,13 +185,11 @@ const workerSession: DatabaseNeed<VectorSession> = {
 			const services = yield* Layer.build(
 				NodeDb.layer({
 					login: app,
-					reach: {
-						tag: "Socket",
-						directory: clone.member.socket,
-						port: clone.member.port,
-						database: clone.name
+					reach: reachOf(clone.member, clone.name, { tag: "Direct" }, memberCa),
+					credential: {
+						tag: "Password",
+						secret: () => Effect.succeed(Redacted.make("vecs"))
 					},
-					credential: { tag: "Peer" },
 					host: { tag: "LongLived" },
 					deploymentId: "d_vector_wire"
 				})
@@ -221,12 +236,20 @@ type VectorSituation =
 	| "Float32Array input"
 	| "ReadonlyArray input"
 	| "negative zero canonicalized"
+	| "tied cosine distance tie-break"
+	| "exact unit vector distances (0 and 1)"
 	| "1536-dim load, write, replay, cosine distance"
 	| "extension privileges verified"
 	| "dimension mismatch refused"
 
 const nonZeroPool = [-2, -1, -0.75, -0.5, -0.25, 0.25, 0.5, 0.75, 1, 2] as const
 const componentPool = [-2, -1, -0.5, -0.25, -0, 0, 0.25, 0.5, 1, 2] as const
+
+const unitAxes: ReadonlyArray<Vec3> = [
+	[1, 0, 0],
+	[0, 1, 0],
+	[0, 0, 1]
+]
 
 const nonZeroVec3Gen =
 	(forceNegZero: boolean): Gen<Vec3> =>
@@ -284,6 +307,38 @@ const vectorCaseOf =
 		}
 	}
 
+/** Generates tied cosine-distance and unit-axis rows inserted out of `id` order so `(distance, embedding, id)` sorting is tested. */
+const tiedUnitCaseGen: Gen<VectorCase> = (source) => {
+	const axisIdx = source.draw(int(0, 2))
+	const axisA = defined(unitAxes[axisIdx], "primary unit axis")
+	const axisB = defined(unitAxes[(axisIdx + 1) % 3], "first orthogonal unit axis")
+	const axisC = defined(unitAxes[(axisIdx + 2) % 3], "second orthogonal unit axis")
+	const negA: Vec3 = [-axisA[0], -axisA[1], -axisA[2]]
+	const hotIndexA = source.draw(int(0, 1535))
+	const hotOffset = source.draw(int(1, 1535))
+	const hotIndexB = (hotIndexA + hotOffset) % 1536
+	return {
+		rows: [
+			{ id: "s_z", embedding: axisA },
+			{ id: "s_o1", embedding: axisB },
+			{ id: "s_o2", embedding: axisC },
+			{ id: "s_a", embedding: axisA },
+			{ id: "s_neg", embedding: negA }
+		],
+		query: axisA,
+		probe: axisB,
+		asTypedArray: source.draw(boolean),
+		wrongDims: source.draw(element([0, 1, 2, 4, 5] as const)),
+		zeroSigns: [source.draw(boolean), source.draw(boolean), source.draw(boolean)],
+		hotIndexA,
+		hotIndexB,
+		scaleA: source.draw(element(nonZeroPool)),
+		scaleB: source.draw(element(nonZeroPool)),
+		run1536: false,
+		checkPrivileges: false
+	}
+}
+
 const some1536 = weighted<boolean>([
 	[1, () => true],
 	[4, () => false]
@@ -315,6 +370,8 @@ const vectorSpace = aimed<VectorCase, VectorSituation>(
 			() => false,
 			() => false
 		),
+		"tied cosine distance tie-break": tiedUnitCaseGen,
+		"exact unit vector distances (0 and 1)": tiedUnitCaseGen,
 		"1536-dim load, write, replay, cosine distance": vectorCaseOf(
 			boolean,
 			false,
@@ -343,6 +400,38 @@ const canonical3 = (v: Vec3): readonly [number, number, number] => {
 		return r === 0 ? 0 : r
 	}
 	return [f(v[0]), f(v[1]), f(v[2])]
+}
+
+/** Lexicographic vector comparison matching pgvector's `vector_cmp`. */
+const compareVec = (a: ReadonlyArray<number>, b: ReadonlyArray<number>): -1 | 0 | 1 => {
+	for (let i = 0; i < a.length; i += 1) {
+		const x = a[i] ?? 0
+		const y = b[i] ?? 0
+		if (x < y) {
+			return -1
+		}
+		if (x > y) {
+			return 1
+		}
+	}
+	return 0
+}
+
+/** Whether `v` is a signed coordinate unit vector (`(±1, 0, 0)` or permutation). */
+const isUnitAxis = (v: readonly [number, number, number]): boolean => {
+	const zeros = (v[0] === 0 ? 1 : 0) + (v[1] === 0 ? 1 : 0) + (v[2] === 0 ? 1 : 0)
+	const ones =
+		(Math.abs(v[0]) === 1 ? 1 : 0) + (Math.abs(v[1]) === 1 ? 1 : 0) + (Math.abs(v[2]) === 1 ? 1 : 0)
+	return zeros === 2 && ones === 1
+}
+
+/** Independent dot product over canonical binary32 vectors. */
+const dotProduct = (a: ReadonlyArray<number>, b: ReadonlyArray<number>): number => {
+	let dot = 0
+	for (let i = 0; i < a.length; i += 1) {
+		dot += (a[i] ?? 0) * (b[i] ?? 0)
+	}
+	return dot
 }
 
 /** Independent cosine distance `1 - (a·b) / (||a|| ||b||)` over canonical binary32 vectors. */
@@ -475,7 +564,17 @@ export const pgvectorRoundTripsAcrossLoadWriteReadAndHttpOnPg19 = property.explo
 						Arr.map(sample.rows, (r) => [r.id, canonical3(r.embedding)] as const)
 					)
 					const queryCanon = canonical3(sample.query)
-					let prevDistance = Number.NEGATIVE_INFINITY
+					const queryIsUnitAxis = isUnitAxis(queryCanon)
+					let seenExactZeroUnit = false
+					let seenExactOneOrtho = false
+					let seenIdTieBreak = false
+					let prevRow:
+						| {
+								readonly distance: number
+								readonly embedding: ReadonlyArray<number>
+								readonly id: string
+						  }
+						| undefined = undefined
 					for (const row of smallDists) {
 						const expectedVec = defined(
 							expectedById.get(row.id),
@@ -491,11 +590,61 @@ export const pgvectorRoundTripsAcrossLoadWriteReadAndHttpOnPg19 = property.explo
 							Math.abs(row.distance - refDist) < 1e-5,
 							`cosine distance ${String(row.distance)} matches oracle ${String(refDist)}`
 						)
-						assert.ok(
-							row.distance >= prevDistance - 1e-12,
-							`distanceSmall rows ordered by non-decreasing cosine distance`
-						)
-						prevDistance = row.distance
+						if (queryIsUnitAxis && isUnitAxis(expectedVec)) {
+							if (compareVec(expectedVec, queryCanon) === 0) {
+								assert.equal(
+									row.distance,
+									0,
+									`identical unit-axis vector ${row.id} has exact cosine distance 0`
+								)
+								seenExactZeroUnit = true
+							} else if (dotProduct(expectedVec, queryCanon) === 0) {
+								assert.equal(
+									row.distance,
+									1,
+									`orthogonal unit-axis vector ${row.id} has exact cosine distance 1`
+								)
+								seenExactOneOrtho = true
+							} else if (
+								expectedVec[0] === -queryCanon[0] &&
+								expectedVec[1] === -queryCanon[1] &&
+								expectedVec[2] === -queryCanon[2]
+							) {
+								assert.equal(
+									row.distance,
+									2,
+									`opposite unit-axis vector ${row.id} has exact cosine distance 2`
+								)
+							}
+						}
+						if (prevRow !== undefined) {
+							if (row.distance === prevRow.distance) {
+								const vecOrder = compareVec(prevRow.embedding, row.embedding)
+								assert.ok(
+									vecOrder <= 0,
+									`tied distance ${String(row.distance)} ordered by embedding ASC: ${JSON.stringify(prevRow.embedding)} <= ${JSON.stringify(row.embedding)}`
+								)
+								if (vecOrder === 0) {
+									assert.ok(
+										prevRow.id < row.id,
+										`tied distance and embedding ordered by id ASC: ${prevRow.id} < ${row.id}`
+									)
+									seenIdTieBreak = true
+								}
+							} else {
+								assert.ok(
+									row.distance > prevRow.distance,
+									`distanceSmall rows ordered by non-decreasing cosine distance`
+								)
+							}
+						}
+						prevRow = row
+					}
+					if (seenIdTieBreak) {
+						c.note("tied cosine distance tie-break")
+					}
+					if (seenExactZeroUnit && seenExactOneOrtho) {
+						c.note("exact unit vector distances (0 and 1)")
 					}
 
 					const echoed = yield* read(

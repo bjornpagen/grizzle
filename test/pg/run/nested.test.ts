@@ -2,14 +2,20 @@
  * A nested read on PostgreSQL 19, over the web fixture's courseTree (an organisation's courses, each with its units,
  * Many, each unit with its one lead, One): the runtime runs the read's statement, then each depth of its children with
  * their parents' rows as arrays, at one snapshot, and assembles the tree by each child row's parent ordinal. Generated
- * organisation trees (empty, courses of zero or many units, multiple courses) answer their exact assembled tree,
- * `read(singleUnitCourse, ...)` enforces `kit.single`'s `ChildNotOne` defect over live PostgreSQL 19 child rows
- * whenever a One child answers zero or multiple rows for a parent, and a measured call probes each child's key index
- * once per parent row and scans no table.
+ * organisation trees (empty, courses of zero or many units, multiple courses) answer their exact assembled tree; a
+ * custom test read (`singleUnitCourse`) reuses `courseTree`'s `Course` -> `Unit` statements while decoding the Many
+ * `units` child through `kit.single` to exercise `kit.single`'s `ChildNotOne` defect over live PostgreSQL 19 rows
+ * (compiler-emitted `One` children are proven cardinal 1); and a measured call probes each child's key index once per
+ * parent row and scans no table.
  *
  * @unit the runtime's nested reads (packages/run/src/run.ts readTree, kit.grouped, kit.many, kit.single)
- * @scope one worker-scoped database clone of the test cluster reset between cases while keeping `o_large`, the web
- *   login's author
+ * @scope one worker-scoped database clone of the test cluster reset between cases (rows + bookkeeping tables) while
+ *   keeping `o_large`, connected over TLS with password authentication as the web login's author. Carried state
+ *   between cases: dead tuples and planner statistics on `qti.{Course,Unit,UnitLead}`, pooled connections with their
+ *   prepared statements, and the runtime's in-process `Known` session (whose `binding_lease` row is cleared on reset
+ *   and not re-registered by `withLeasedFacts`). No assertion in this file reads `binding_lease`, prepared-statement
+ *   caches, or heap bloat, and measured reads run under generic-plan `pg_plan_advice` with `o_large` intact so exact
+ *   index-probe counts depend only on the forced index plan and live rows.
  */
 import {
 	Deadline,
@@ -44,10 +50,12 @@ import {
 	Exit,
 	FileSystem,
 	Layer,
+	Redacted,
 	String as Str
 } from "effect"
 import * as Pg from "pg"
 import { author, courseTree, web } from "#run-fixtures/web.schema.g.js"
+import { memberCa, reachOf } from "#test/pg/run/reach.fixtures.ts"
 
 /**
  * The CPU a worker may spend building the template: the web fixture installed and its nested relations filled.
@@ -108,7 +116,8 @@ interface NestedSession {
 
 /**
  * Deletes every case-inserted row in foreign-key child-before-parent order while preserving the baseline `o_large`
- * organisation, in one READ COMMITTED transaction.
+ * organisation, and clears grizzle's mutable bookkeeping rows (`plan_verdict`, `binding_lease`), in one READ COMMITTED
+ * transaction.
  */
 const resetNonLargeSql = `BEGIN ISOLATION LEVEL READ COMMITTED;
 DO $reset$
@@ -116,6 +125,8 @@ BEGIN
 	DELETE FROM qti."UnitLead" WHERE org <> 'o_large';
 	DELETE FROM qti."Unit" WHERE org <> 'o_large';
 	DELETE FROM qti."Course" WHERE org <> 'o_large';
+	DELETE FROM "__grizzle_qti".plan_verdict;
+	DELETE FROM "__grizzle_qti".binding_lease;
 END
 $reset$;
 COMMIT`
@@ -123,8 +134,8 @@ COMMIT`
 const sessionKey = `test/pg/run/nested.test.ts#session ${installed.key}`
 
 /**
- * One clone of `installed`, one superuser connection, and one TLS `NodeDb.layer` per worker: each case removes
- * non-`o_large` rows before inserting its generated tree.
+ * One clone of `installed`, one superuser connection, and one TLS + password `NodeDb.layer` per worker: each case
+ * removes non-`o_large` rows and bookkeeping rows before inserting its generated tree.
  */
 const workerSession: DatabaseNeed<NestedSession> = {
 	key: sessionKey,
@@ -151,17 +162,16 @@ const workerSession: DatabaseNeed<NestedSession> = {
 				}),
 				(client) => Effect.ignore(Effect.promise(() => client.end()))
 			)
-			const reach = {
-				tag: "Socket",
-				directory: clone.member.socket,
-				port: clone.member.port,
-				database: clone.name
+			const reach = reachOf(clone.member, clone.name, { tag: "Direct" }, memberCa)
+			const credential = {
+				tag: "Password",
+				secret: () => Effect.succeed(Redacted.make("web"))
 			} as const
 			const services = yield* Layer.build(
 				NodeDb.layer({
 					login: web,
 					reach,
-					credential: { tag: "Peer" },
+					credential,
 					host: { tag: "LongLived" },
 					deploymentId: "d_nested"
 				})
@@ -170,7 +180,7 @@ const workerSession: DatabaseNeed<NestedSession> = {
 				NodeDb.layer({
 					login: web,
 					reach,
-					credential: { tag: "Peer" },
+					credential,
 					host: { tag: "Freezable", waitUntil: () => undefined },
 					deploymentId: "d_nested_measure"
 				})
@@ -194,9 +204,9 @@ const who = principal(author, { sub: "user_1" })
 const within = Deadline.within(Duration.seconds(20))
 
 /**
- * Live PostgreSQL 19 read reusing `courseTree`'s prepared statements (`Course` -> `Unit`) while decoding each course's
- * `units` child with `kit.single`: succeeds iff every course holds exactly one unit, and otherwise dies with
- * `kit.ChildNotOne` naming the first offending course and its live child row count (0 or >= 2).
+ * Custom test read reusing `courseTree`'s `Course` -> `Unit` prepared statements while decoding the Many `units` child
+ * through `kit.single`: exercises `kit.single`'s `ChildNotOne` defect over live PostgreSQL 19 rows (0 or >= 2 units),
+ * since compiler-emitted `One` children are proven cardinal 1.
  */
 const singleUnitCourse: Read<
 	{ readonly org: string },
@@ -373,8 +383,8 @@ const scansOf = (
 	)
 
 /**
- * A nested read answers every generated tree accurately, probes each child's key once per parent row, and enforces
- * `kit.single` (`ChildNotOne`) over live PostgreSQL 19 child rows.
+ * A nested read answers every generated tree accurately, probes each child's key once per parent row, and exercises
+ * `kit.single` (`ChildNotOne`) over live PostgreSQL 19 rows via the custom `singleUnitCourse` test read.
  */
 export const aNestedReadAnswersItsTreeByOneKeyedProbeAParentRow = property.explore(nestedSpace, {
 	needs: { session: workerSession },
