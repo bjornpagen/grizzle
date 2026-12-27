@@ -15,12 +15,10 @@
 import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
 import {
 	type Answer,
-	type Installed,
 	jsonString,
 	type NonEmpty,
 	readCanonical,
-	requestLine,
-	type RetireDeclaration
+	requestLine
 } from "@bjornpagen/grizzle-text/protocol"
 import {
 	Array as Arr,
@@ -31,7 +29,6 @@ import {
 	Path,
 	Predicate,
 	Random,
-	Result,
 	String as Str
 } from "effect"
 import type { ChildProcessSpawner } from "effect/process"
@@ -55,6 +52,8 @@ import {
 	installedOf,
 	installationsOf,
 	internal,
+	migrateNewRequestOf,
+	noAuthorization,
 	refusedLines,
 	snapshotContractOf,
 	textOrder
@@ -214,10 +213,9 @@ const filesOf = (
 		return outputs
 	})
 
-/** Everything `compile` computes: the generated outputs plus the project's installations and request inputs. */
+/** Everything `compile` computes: the generated outputs plus the project's installations. */
 interface Compiled extends Outputs {
 	readonly installations: NonEmpty<Installation>
-	readonly installed: NonEmpty<Installed>
 }
 
 /**
@@ -241,12 +239,11 @@ const compile = (
 				: []
 		)
 		const inputs = new Map(Arr.map(installations, (i) => [i.root, i.input] as const))
-		const installed = yield* installedOf({ ...project, retirements: [] }, installations)
 		const answer = yield* exchange(
 			engine,
 			requestLine({
 				kind: "generate",
-				installations: installed
+				installations: yield* installedOf({ ...project, retirements: [] }, installations)
 			})
 		)
 		switch (answer.kind) {
@@ -273,8 +270,7 @@ const compile = (
 					],
 					besides: answered.besides,
 					unanswered: answered.unanswered,
-					installations,
-					installed
+					installations
 				}
 				return compiled
 			}
@@ -445,95 +441,31 @@ const drift = (
 		)
 	})
 
-/** The committed generation ordinal of an installation's latest folder, when readable from its head snapshot. */
-const latestOrdinalOf = (installation: Installation): Option.Option<number> =>
-	Arr.last(installation.folders).pipe(
-		Option.flatMap((head) => {
-			if (!isRecord(head.value)) {
-				return Option.none()
-			}
-			const generation = head.value["generation"]
-			if (!isRecord(generation)) {
-				return Option.none()
-			}
-			const ordinal = generation["ordinal"]
-			return typeof ordinal === "number" ? Option.some(ordinal) : Option.none()
-		})
-	)
-
 /**
- * Verifies every installation's committed migration history covers the current schema and compiled objects: runs the
- * engine's `migrateNew` check without writing any files, refusing with `Undrafted` (GZ0937) when any installation has
- * no folder yet or would draft a new folder, or with the engine's migration refusal when drafting requires explicit
- * authorization (`--drop`, `--fill`, `--reshape`, `retirements`) or the committed bundle is broken (`GZ1013`).
- * When the check with no retirement returns `GZ1016` (`RetireUndeclared`) and `project.retirements` already declares
- * a retirement matching a committed head ordinal, retries under those matching retirements so an undrafted breaking
- * advance reports `GZ0937` (`Undrafted`) while an already-drafted retirement still checks clean without `GZ1017`/`GZ1018`.
+ * Verifies every installation's committed migration history covers the current schema and compiled objects: builds the
+ * no-flag `migrateNew` request through the one request builder `grizzle migrate new` and `grizzle plan` share
+ * (`migrateNewRequestOf`, with `noAuthorization()` and zero steps, writing nothing). Refuses stray `retirements`
+ * entries (`GZ0902`), stale (`GZ1017`) or unused (`GZ1018`) retirements, undeclared breaking advances (`GZ1016`, naming
+ * the conflict and the declaration the author must add before drafting), unauthorized drops/fills/reshapes, or broken
+ * committed bundles (`GZ1013`) with the engine's own diagnostics; refuses any installation that would draft a folder
+ * (no folder yet, expand-only advance, or a breaking advance whose declared retirement matches) with `Undrafted`
+ * (`GZ0937`); and passes iff every installation is unchanged (including open compatibility windows, since `--contract`
+ * is a drafting flag of `plan` and `migrate new`, never `check`).
  */
 const verifyDrafted = (
 	project: Project,
 	engine: Engine,
-	installations: NonEmpty<Installation>,
-	installed: NonEmpty<Installed>
-): Effect.Effect<void, CliError, ChildProcessSpawner.ChildProcessSpawner> =>
+	installations: NonEmpty<Installation>
+): Effect.Effect<void, CliError, Path.Path | ChildProcessSpawner.ChildProcessSpawner> =>
 	Effect.gen(function* () {
-		if (Arr.every(installations, (i) => i.folders.length === 0)) {
-			const missing = Arr.map(installations, (i): UndraftedInstallation => ({
-				root: i.root,
-				state: { kind: "noFolder" }
-			}))
-			return yield* cliError(
-				new Undrafted({ configFile: project.configFile, installations: missing })
-			)
-		}
-		const ask = (inputs: NonEmpty<Installed>, retireFor: (i: Installation) => RetireDeclaration) =>
-			exchange(
-				engine,
-				requestLine({
-					kind: "migrateNew",
-					installations: Arr.map(Arr.zip(installations, inputs), ([i, inst]) => ({
-						installed: inst,
-						folder: `${i.folders.length + 1}_check`,
-						retirePredecessor: retireFor(i),
-						steps: []
-					})),
-					authorization: { contract: false, renames: [], drops: [], fills: [], reshapes: [] }
-				})
-			)
-		const initial = yield* ask(installed, () => ({ kind: "none" }))
-		const g1016Roots =
-			initial.kind === "refused"
-				? new Set(
-						Arr.filterMap(initial.refusals, (r) =>
-							r.code === "GZ1016" && (r.at.kind === "node" || r.at.kind === "snapshot")
-								? Result.succeed(r.at.root)
-								: Result.failVoid
-						)
-					)
-				: new Set<string>()
-		const matchingRetirements = Arr.filter(
-			project.retirements,
-			(r) =>
-				g1016Roots.has(r.root) &&
-				Arr.some(
-					installations,
-					(i) => i.root === r.root && Option.exists(latestOrdinalOf(i), (ord) => ord === r.ordinal)
-				)
+		const { request } = yield* migrateNewRequestOf(
+			project,
+			installations,
+			"check",
+			noAuthorization(),
+			[]
 		)
-		const answer =
-			initial.kind === "refused" && matchingRetirements.length > 0
-				? yield* installedOf({ ...project, retirements: matchingRetirements }, installations).pipe(
-						Effect.flatMap((withRetirements) =>
-							ask(withRetirements, (i): RetireDeclaration => {
-								const declared = Arr.findFirst(matchingRetirements, (r) => r.root === i.root)
-								return Option.match(declared, {
-									onNone: () => ({ kind: "none" }),
-									onSome: (r) => ({ kind: "predecessor", ordinal: r.ordinal })
-								})
-							})
-						)
-					)
-				: initial
+		const answer = yield* exchange(engine, request)
 		switch (answer.kind) {
 			case "ice":
 				return yield* internal(`internal compiler error: ${answer.message}`)
@@ -599,12 +531,14 @@ const verifyDrafted = (
 	})
 
 /**
- * `grizzle check`: fails Stale naming every generated file that is not what generate writes, and Undrafted (GZ0937)
- * naming every installation whose committed migration folders do not cover the current schema and compiled objects.
- * The working tree repairs both (`grizzle generate`, `grizzle migrate new`). Whether a committed online folder can
- * resume (GZ0934) is judged where the folder is drafted (`grizzle migrate new`) and where it is applied
- * (`grizzle migrate`), never here, so a folder every database has already applied cannot fail a check that nothing
- * can then repair.
+ * `grizzle check`: first compiles and requires every generated file to be current (failing `Stale` naming each
+ * missing, differing, or extra file before the migration check runs), then runs `verifyDrafted`, which asks the
+ * engine the no-flag `grizzle plan` question through the shared builder (`migrateNewRequestOf`) and passes only when
+ * no-flag `plan` exits 0 and there is no folder to draft (failing `Undrafted` GZ0937 when any installation would draft
+ * a folder, `ConfigMalformed` GZ0902 exit 2 on a stray retirement, or the engine's own refusal such as
+ * GZ1016/GZ1017/GZ1018/GZ1001). Whether a committed online folder can resume (GZ0934) is judged where the folder is
+ * drafted (`grizzle migrate new`) and where it is applied (`grizzle migrate`), never here, so a folder every database
+ * has already applied cannot fail a check that nothing can then repair.
  */
 export const check = (
 	project: Project,
@@ -615,7 +549,7 @@ export const check = (
 	FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > =>
 	Effect.gen(function* () {
-		const { files, besides, unanswered, installations, installed } = yield* compile(project, engine)
+		const { files, besides, unanswered, installations } = yield* compile(project, engine)
 		const drifted = yield* drift(project, files)
 		const besideDrifted = yield* besideDrift(besides, unanswered)
 		const found = [
@@ -629,7 +563,7 @@ export const check = (
 		if (Arr.isArrayNonEmpty(found)) {
 			return yield* cliError(new Stale({ files: found }))
 		}
-		yield* verifyDrafted(project, engine, installations, installed)
+		yield* verifyDrafted(project, engine, installations)
 	})
 
 /** `grizzle generate`: writes each missing or differing file by a rename over it, and deletes each unanswered one. */

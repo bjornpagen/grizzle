@@ -22,7 +22,9 @@
  * - `retirements`: each installation's declared retirement of its committed generation, `{ root, ordinal }` (a root at
  *   most once, `ordinal` the committed generation it retires): an advance whose write functions cannot serve beside the
  *   committed ones migrates only under its installation's declaration (the folder's window alone, breaking); an
- *   installation it names none of declares none. Stated, never defaulted (`[]` declares none).
+ *   installation it names none of declares none. Stated, never defaulted (`[]` declares none). Remove a retirement
+ *   entry in the same commit that drafts its folder: `grizzle check`, `grizzle plan`, and `grizzle migrate new` all
+ *   refuse a stale (`GZ1017`), unused (`GZ1018`), or stray (`GZ0902`) entry.
  *
  * The configuration's directory is the project root: every path the command line reads or writes, and every path a
  * span or a generated file names, is from there. Its migrations are `migrations/` there, fixed, so the key of the

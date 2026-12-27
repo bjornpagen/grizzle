@@ -26,8 +26,8 @@ import { Array as Arr, Console, Effect, FileSystem, Path, Result, String as Str 
 import type { ChildProcessSpawner } from "effect/process"
 import { type Engine, exchange } from "#cli/engine.ts"
 import { type CliError, CrossSourceUnfit, cliError, DatabaseFault } from "#cli/errors.ts"
-import { installationsOf, internal, refusedLines } from "#cli/installations.ts"
-import { commit, nextFolder, verifyFolder } from "#cli/migrate.ts"
+import { installationsOf, internal, nextFolder, refusedLines } from "#cli/installations.ts"
+import { commit, verifyFolder } from "#cli/migrate.ts"
 import type { Project } from "#cli/project.ts"
 
 type Services = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner

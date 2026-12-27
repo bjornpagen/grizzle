@@ -8,11 +8,16 @@
 
 import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
 import {
+	type Authorization,
 	compareText,
+	type DataStep,
 	type EngineRefusal,
 	type HistoryText,
 	type Installed,
-	type NonEmpty
+	jsonString,
+	type NonEmpty,
+	requestLine,
+	type RetireDeclaration
 } from "@bjornpagen/grizzle-text/protocol"
 import {
 	Array as Arr,
@@ -29,8 +34,10 @@ import { isMigrationName } from "#cli/command.ts"
 import { isModulePath, isOwnedSegment, isPackageModule } from "#cli/config.ts"
 import { type Described, describe, packageModuleFiles } from "#cli/describe.ts"
 import {
+	ArgumentsMalformed,
 	type CliError,
 	cliError,
+	ConfigMalformed,
 	Diverged,
 	EngineFault,
 	FolderMisnamed,
@@ -46,6 +53,7 @@ import {
 import { type Location, locator } from "#cli/locate.ts"
 import type { Project } from "#cli/project.ts"
 import { readSnapshot } from "#cli/snapshot.ts"
+import { loadStep, type StepArgument } from "#cli/step.ts"
 
 /** An engine fault: the engine's bug, never the author's. */
 export const internal = (detail: string): CliError => cliError(new EngineFault({ detail }))
@@ -592,4 +600,184 @@ export const installedOf = (
 			planAdvice: project.planAdvice,
 			installer: project.installer
 		}))
+	)
+
+/** Each draft names the successor of its own installation. */
+export const nextFolder = (i: Installation, name: string): string =>
+	`${i.folders.length + 1}_${name}`
+
+/** The empty authorization for a no-flag request (`grizzle check`, no-flag `plan` and `migrate new`). */
+export const noAuthorization = (): Authorization => ({
+	contract: false,
+	renames: [],
+	drops: [],
+	fills: [],
+	reshapes: []
+})
+
+/**
+ * The configuration's `retirements` checked against the project: an entry naming no installation of it is refused
+ * (GZ0902), so a stale or misspelt root is never silently ignored.
+ */
+const strayRetirement = (
+	project: Project,
+	installations: ReadonlyArray<{ readonly root: string }>
+): Effect.Effect<void, CliError> => {
+	const stray = Arr.findFirst(
+		project.retirements,
+		(r) => !Arr.some(installations, (i) => i.root === r.root)
+	)
+	return stray._tag === "Some"
+		? cliError(
+				new ConfigMalformed({
+					file: project.configFile,
+					fault: {
+						kind: "malformedSetting",
+						setting: "retirements",
+						detail: `${jsonString(stray.value.root)} is no installation of this project`
+					}
+				})
+			)
+		: Effect.void
+}
+
+/**
+ * The retirement the configuration declares for the installation at `root`: the committed generation its entry names,
+ * or none where no entry names it. With none, an advance whose write functions cannot serve beside the committed ones
+ * is refused GZ1016; a declaration the engine has no use for, GZ1017 or GZ1018.
+ */
+const retirementOf = (project: Project, root: string): RetireDeclaration => {
+	const declared = Arr.findFirst(project.retirements, (r) => r.root === root)
+	return declared._tag === "Some"
+		? { kind: "predecessor", ordinal: declared.value.ordinal }
+		: { kind: "none" }
+}
+
+/** Validates every `--step` root against the project's installations and loads each step module in argument order. */
+const loadSteps = (
+	project: Project,
+	installations: ReadonlyArray<{ readonly root: string }>,
+	steps: ReadonlyArray<StepArgument>
+): Effect.Effect<
+	ReadonlyArray<{ readonly root: string; readonly step: DataStep }>,
+	CliError,
+	Path.Path
+> =>
+	Effect.gen(function* () {
+		const stray = Arr.findFirst(steps, (s) => !Arr.some(installations, (i) => i.root === s.root))
+		if (stray._tag === "Some") {
+			return yield* cliError(
+				new ArgumentsMalformed({
+					detail: `--step ${stray.value.root}=${stray.value.module}: ${jsonString(stray.value.root)} is no installation of this project`
+				})
+			)
+		}
+		return yield* Effect.forEach(steps, (s) =>
+			Effect.map(loadStep(project.root, s.module), (step) => ({ root: s.root, step }))
+		)
+	})
+
+/** One installation prepared for either a `plan` or `migrateNew` request. */
+interface PreparedMigrationInstallation {
+	readonly installation: Installation
+	readonly installed: Installed
+	readonly retirePredecessor: RetireDeclaration
+	readonly steps: ReadonlyArray<DataStep>
+}
+
+/**
+ * The one preparation shared by `grizzle migrate new`, `grizzle plan`, and `grizzle check`: validates `project.retirements`
+ * against `installations` (`strayRetirement`, GZ0902), builds `Installed` inputs (carrying open-window ancestors when
+ * a retirement is declared and `--contract` is off), loads any `--step` modules, and attaches each installation's
+ * declared `retirePredecessor` so all three commands ask the engine the exact same question.
+ */
+const preparedMigrationInstallations = (
+	project: Project,
+	installations: NonEmpty<Installation>,
+	authorization: Authorization,
+	steps: ReadonlyArray<StepArgument>
+): Effect.Effect<NonEmpty<PreparedMigrationInstallation>, CliError, Path.Path> =>
+	Effect.gen(function* () {
+		yield* strayRetirement(project, installations)
+		const installed = yield* installedOf(
+			authorization.contract ? { ...project, retirements: [] } : project,
+			installations
+		)
+		const loaded = yield* loadSteps(project, installations, steps)
+		return Arr.map(Arr.zip(installations, installed), ([installation, inst]) => ({
+			installation,
+			installed: inst,
+			retirePredecessor: retirementOf(project, installation.root),
+			steps: Arr.map(
+				Arr.filter(loaded, (l) => l.root === installation.root),
+				(l) => l.step
+			)
+		}))
+	})
+
+/** One installation's target folder metadata for a `migrateNew` request. */
+export interface DraftTarget {
+	readonly root: string
+	readonly ordinal: number
+	readonly folder: string
+}
+
+/**
+ * Builds the canonical `migrateNew` request line and per-installation draft targets through the single shared
+ * preparation (`preparedMigrationInstallations`), used by both `grizzle migrate new` and `grizzle check`.
+ */
+export const migrateNewRequestOf = (
+	project: Project,
+	installations: NonEmpty<Installation>,
+	name: string,
+	authorization: Authorization,
+	steps: ReadonlyArray<StepArgument>
+): Effect.Effect<
+	{ readonly request: string; readonly drafted: NonEmpty<DraftTarget> },
+	CliError,
+	Path.Path
+> =>
+	Effect.map(
+		preparedMigrationInstallations(project, installations, authorization, steps),
+		(prepared) => ({
+			drafted: Arr.map(prepared, (p) => ({
+				root: p.installation.root,
+				ordinal: p.installation.folders.length,
+				folder: nextFolder(p.installation, name)
+			})),
+			request: requestLine({
+				kind: "migrateNew",
+				installations: Arr.map(prepared, (p) => ({
+					installed: p.installed,
+					folder: nextFolder(p.installation, name),
+					retirePredecessor: p.retirePredecessor,
+					steps: p.steps
+				})),
+				authorization
+			})
+		})
+	)
+
+/**
+ * Builds the canonical `plan` request line through the single shared preparation (`preparedMigrationInstallations`),
+ * guaranteeing `grizzle plan`, `grizzle migrate new`, and `grizzle check` send the engine identical installation inputs.
+ */
+export const planRequestOf = (
+	project: Project,
+	installations: NonEmpty<Installation>,
+	authorization: Authorization,
+	steps: ReadonlyArray<StepArgument>
+): Effect.Effect<string, CliError, Path.Path> =>
+	Effect.map(
+		preparedMigrationInstallations(project, installations, authorization, steps),
+		(prepared) =>
+			requestLine({
+				kind: "plan",
+				installations: Arr.map(prepared, (p) => ({
+					installed: p.installed,
+					retirePredecessor: p.retirePredecessor,
+					steps: p.steps
+				})),
+				authorization
+			})
 	)

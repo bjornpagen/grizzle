@@ -302,6 +302,10 @@ export const onlineDomainWideningAndPreFinalResumeOnPg19 = property.exhaust(scen
 						schemaText(isFilledPreFinal ? "v2_filled" : "v2")
 					)
 					yield* ok(["migrate", "new", "grizzle.config.ts", "v2_widen"])
+					yield* fs.writeFileString(
+						`${dir}/grizzle.config.ts`,
+						`export default {\n\tmodules: ["dom-res.schema.ts"],\n\tplanAdvice: "off",\n\tinstaller: "managedAdministrator",\n\tretirements: []\n}\n`
+					)
 					yield* ok(["generate", "grizzle.config.ts"])
 					yield* ok(["check", "grizzle.config.ts"])
 

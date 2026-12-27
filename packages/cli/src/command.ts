@@ -94,9 +94,12 @@ export const usage = `Usage:
       delete the generated files the compile no longer answers. Reads committed snapshots without
       changing migrations/.
   grizzle check <config>
-      the same compile, writing nothing: exit 1 if a generated file is missing, differs or is no longer
-      answered, or if any installation's committed migration folder does not cover the current schema
-      and compiled objects.
+      the same compile, writing nothing: first requires every generated file to be current (exit 1 if
+      missing, differs, or no longer answered), then asks the no-flag grizzle plan question: exit 1 if
+      any installation's committed migration folder does not cover the current schema and compiled
+      objects (GZ0937) or if no-flag plan refuses the configuration (undeclared breaking advances GZ1016,
+      stale or unused retirements GZ1017/GZ1018, unauthorized drops/fills/reshapes), or exit 2 if a
+      retirements entry names no installation of the project (GZ0902).
   grizzle migrate new <config> <name> [--contract] [--rename <from>=<to>]... [--drop <name>]... [--fill <column>=<value>]... [--reshape <schema>.<table>]... [--step <key>=<module>]...
       draft each changed installation's next migration as migrations/<key>/<n>_<name>/, containing its
       snapshot.json and any interface.json; an existing folder is never rewritten. <name> is lowercase letters

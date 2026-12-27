@@ -17,8 +17,9 @@
  * - `undrafted-repin-object-body`: when a Grizzle repin changes an emitted function body in `objects` while
  *   `description`, `adviceMode`, and `contractId` stay byte-identical, `grizzle check` refuses `GZ0937`.
  * - `undrafted-declared-retirement`: a real breaking lock-order advance refuses `GZ1016` while undeclared, refuses
- *   `GZ0937` once `retirements` declares the committed ordinal before drafting, and exits `0` once drafted even while
- *   `retirements` remains in `grizzle.config.ts`.
+ *   `GZ0937` once `retirements` declares the committed ordinal before drafting, refuses `GZ1017` if the stale entry
+ *   is left in `grizzle.config.ts` after drafting, and exits `0` once `retirements` is cleared in the commit that
+ *   drafts the folder.
  * - `undrafted-multi-installation`: in a two-installation bundle where only one installation has an undrafted change,
  *   `grizzle check` refuses `GZ0937` naming only the undrafted installation.
  * - `corrupted-or-missing-folder`: missing `snapshot.json`, corrupt `snapshot.json`, or a misnamed extra folder under
@@ -357,6 +358,16 @@ export const checkRefusesUndraftedInstallationsOnRealEngine = property.exhaust(s
 
 						yield* ok(["migrate", "new", "grizzle.config.ts", "retire_gen0"])
 						yield* ok(["generate", "grizzle.config.ts"])
+						const staleAfterDraft = yield* run(["check", "grizzle.config.ts"])
+						assert.ok(
+							staleAfterDraft.status === 1 &&
+								Arr.some(staleAfterDraft.lines, Str.includes("GZ1017")),
+							`stale retirement entry left after drafting must refuse GZ1017: ${String(staleAfterDraft.status)} ${Arr.join(staleAfterDraft.lines, "; ")}`
+						)
+						yield* fs.writeFileString(
+							`${dir}/grizzle.config.ts`,
+							configText("off", ["pair.schema.ts"], "[]")
+						)
 						yield* ok(["check", "grizzle.config.ts"])
 						return
 					}

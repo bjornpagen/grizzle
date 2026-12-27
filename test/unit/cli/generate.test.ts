@@ -231,7 +231,7 @@ export const checkRefusesUndraftedInstallations = property.exhaust(finite(undraf
 	kills: [
 		{
 			file: "packages/cli/src/generate.ts",
-			original: "\t\tyield* verifyDrafted(project, engine, installations, installed)",
+			original: "\t\tyield* verifyDrafted(project, engine, installations)",
 			replacement: "\t\tvoid verifyDrafted",
 			why: "Skipping verifyDrafted lets undrafted installations pass grizzle check."
 		},
@@ -243,9 +243,11 @@ export const checkRefusesUndraftedInstallations = property.exhaust(finite(undraf
 		},
 		{
 			file: "packages/cli/src/generate.ts",
-			original: "\t\t\t\tg1016Roots.has(r.root) &&",
-			replacement: "\t\t\t\tg1016Roots.size > 0 &&",
-			why: "Retrying with retirements for roots that did not receive GZ1016 triggers spurious GZ1018 refusals on unchanged bundle peers."
+			original:
+				'\t\tconst { request } = yield* migrateNewRequestOf(\n\t\t\tproject,\n\t\t\tinstallations,\n\t\t\t"check",',
+			replacement:
+				'\t\tconst { request } = yield* migrateNewRequestOf(\n\t\t\t{ ...project, retirements: [] },\n\t\t\tinstallations,\n\t\t\t"check",',
+			why: "Dropping project.retirements in verifyDrafted lets stale (GZ1017) and unused (GZ1018) retirements pass check and misreports declared undrafted breaking advances as GZ1016."
 		}
 	]
 })

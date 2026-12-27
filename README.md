@@ -8,15 +8,22 @@ values. The Idris compiler checks their descriptions and produces SQL and typed 
    `interface.json`. Even a change with no SQL has a snapshot, so Git preserves every generation.
 2. Run `grizzle generate grizzle.config.ts` to write the client modules, administration statements and documents.
    Applications import the generated `<m>.schema.g.js` beside each schema. The runtime uses node-postgres.
-3. Run `grizzle check grizzle.config.ts` to verify generated files and that every installation's committed
-   migration folder covers the current schema and compiled objects. Use `grizzle migrate grizzle.config.ts
-   --lock-wait <seconds>` to apply the committed folders to the selected database in order, and run
+3. Run `grizzle check grizzle.config.ts` to verify the project before committing: it first requires every generated
+   file to be current, then asks the no-flag `grizzle plan grizzle.config.ts` question, passing when no-flag `plan`
+   exits 0 (printing `<root> serves beside generation <n>` for every installation) and there is no migration folder to
+   draft (open compatibility windows stay valid until closed explicitly with `--contract`). Use `grizzle migrate
+   grizzle.config.ts --lock-wait <seconds>` to apply the committed folders to the selected database in order, and run
    `grizzle ready grizzle.config.ts` before deploying a build to prove the target database already accepts its
    compiled contract.
 
 Each installation advances independently. A generation serves its own contract and may retain its immediate
 predecessor. A migration refuses a change that would strand a leased login. The command commits one folder at
 a time and checks the database's accepted contracts and their login fingerprints before advancing.
+
+When an advance's write functions cannot serve beside the committed generation's (`GZ1016`), declare `{ root, ordinal }`
+in `grizzle.config.ts`'s `retirements`, draft the breaking folder with `grizzle migrate new`, and remove that entry from
+`retirements` in the same commit that drafts its folder: `grizzle check`, `grizzle plan`, and `grizzle migrate new` all
+refuse a stale (`GZ1017`), unused (`GZ1018`), or stray (`GZ0902`) entry.
 
 Dropping a table, a type, a program or a principal that the previous generation still serves takes two folders.
 Draft the first without the drop: delete the programs and principals that use the table and keep the table. It

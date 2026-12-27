@@ -9,12 +9,8 @@
 import {
 	type Answer,
 	type Change,
-	type DataStep,
-	jsonString,
 	type NonEmpty,
 	readCanonical,
-	type RetireDeclaration,
-	requestLine,
 	type Verdict
 } from "@bjornpagen/grizzle-text/protocol"
 import {
@@ -32,25 +28,19 @@ import { verifyOnlineFolderResumable } from "#cli/apply.ts"
 import { argumentAt, type Declared } from "#cli/command.ts"
 import { isOwnedSegment } from "#cli/config.ts"
 import { type Engine, exchange } from "#cli/engine.ts"
-import {
-	ArgumentsMalformed,
-	Breaking,
-	type CliError,
-	cliError,
-	ConfigMalformed,
-	FolderExists
-} from "#cli/errors.ts"
+import { Breaking, type CliError, cliError, FolderExists } from "#cli/errors.ts"
 import {
 	fileFault,
-	installedOf,
 	type Installation,
 	installationsOf,
 	internal,
+	migrateNewRequestOf,
+	planRequestOf,
 	readSnapshotAt,
 	refusedLines
 } from "#cli/installations.ts"
 import type { Project } from "#cli/project.ts"
-import { loadStep, type StepArgument } from "#cli/step.ts"
+import type { StepArgument } from "#cli/step.ts"
 
 type Services = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 
@@ -87,9 +77,6 @@ const sameRoots = (
 ): boolean =>
 	answered.length === installations.length &&
 	Arr.every(answered, (m, i) => m.root === installations[i]?.root)
-
-/** Each draft names the successor of its own installation. */
-export const nextFolder = (i: Installation, name: string) => `${i.folders.length + 1}_${name}`
 
 /**
  * Accepted-contract count at which `grizzle migrate new` and `grizzle plan` emit an open-window advisory on standard
@@ -209,68 +196,6 @@ export const commit = (
 			.pipe(Effect.mapError(fileFault(`migrations/${root}/${folder}`)))
 	}).pipe(Effect.scoped)
 
-/**
- * The configuration's `retirements` checked against the project: an entry naming no installation of it is refused
- * (GZ0902), so a stale or misspelt root is never silently ignored.
- */
-const strayRetirement = (
-	project: Project,
-	installations: ReadonlyArray<{ readonly root: string }>
-): Effect.Effect<void, CliError> => {
-	const stray = Arr.findFirst(
-		project.retirements,
-		(r) => !Arr.some(installations, (i) => i.root === r.root)
-	)
-	return stray._tag === "Some"
-		? cliError(
-				new ConfigMalformed({
-					file: project.configFile,
-					fault: {
-						kind: "malformedSetting",
-						setting: "retirements",
-						detail: `${jsonString(stray.value.root)} is no installation of this project`
-					}
-				})
-			)
-		: Effect.void
-}
-
-/**
- * The retirement the configuration declares for the installation at `root`: the committed generation its entry names,
- * or none where no entry names it. With none, an advance whose write functions cannot serve beside the committed ones
- * is refused GZ1016; a declaration the engine has no use for, GZ1017 or GZ1018.
- */
-const retirementOf = (project: Project, root: string): RetireDeclaration => {
-	const declared = Arr.findFirst(project.retirements, (r) => r.root === root)
-	return declared._tag === "Some"
-		? { kind: "predecessor", ordinal: declared.value.ordinal }
-		: { kind: "none" }
-}
-
-/** Validates every `--step` root against the project's installations and loads each step module in argument order. */
-const loadSteps = (
-	project: Project,
-	installations: ReadonlyArray<{ readonly root: string }>,
-	steps: ReadonlyArray<StepArgument>
-): Effect.Effect<
-	ReadonlyArray<{ readonly root: string; readonly step: DataStep }>,
-	CliError,
-	FileSystem.FileSystem | Path.Path
-> =>
-	Effect.gen(function* () {
-		const stray = Arr.findFirst(steps, (s) => !Arr.some(installations, (i) => i.root === s.root))
-		if (stray._tag === "Some") {
-			return yield* cliError(
-				new ArgumentsMalformed({
-					detail: `--step ${stray.value.root}=${stray.value.module}: ${jsonString(stray.value.root)} is no installation of this project`
-				})
-			)
-		}
-		return yield* Effect.forEach(steps, (s) =>
-			Effect.map(loadStep(project.root, s.module), (step) => ({ root: s.root, step }))
-		)
-	})
-
 /** `grizzle migrate new`: drafts each changed installation's next folder; an unchanged one writes nothing. */
 export const migrateNew = (
 	project: Project,
@@ -281,27 +206,13 @@ export const migrateNew = (
 ): Effect.Effect<void, CliError, Services> =>
 	Effect.gen(function* () {
 		const installations = yield* installationsOf(project)
-		const installed = yield* installedOf(
-			declared.authorization.contract ? { ...project, retirements: [] } : project,
-			installations
+		const { request, drafted } = yield* migrateNewRequestOf(
+			project,
+			installations,
+			name,
+			declared.authorization,
+			steps
 		)
-		yield* strayRetirement(project, installations)
-		const loaded = yield* loadSteps(project, installations, steps)
-		const drafted = Arr.map(Arr.zip(installations, installed), ([i, inst]) => ({
-			installed: inst,
-			ordinal: i.folders.length,
-			folder: nextFolder(i, name),
-			retirePredecessor: retirementOf(project, i.root),
-			steps: Arr.map(
-				Arr.filter(loaded, (l) => l.root === i.root),
-				(l) => l.step
-			)
-		}))
-		const request = requestLine({
-			kind: "migrateNew",
-			installations: drafted,
-			authorization: declared.authorization
-		})
 		const answer = yield* exchange(engine, request)
 		if (answer.kind !== "migrations") {
 			return yield* otherAnswer(project, installations, declared, answer, "migrateNew")
@@ -371,24 +282,7 @@ export const plan = (
 ): Effect.Effect<void, CliError, Services> =>
 	Effect.gen(function* () {
 		const installations = yield* installationsOf(project)
-		const planned = yield* installedOf(
-			declared.authorization.contract ? { ...project, retirements: [] } : project,
-			installations
-		)
-		yield* strayRetirement(project, installations)
-		const loaded = yield* loadSteps(project, installations, steps)
-		const request = requestLine({
-			kind: "plan",
-			installations: Arr.map(Arr.zip(installations, planned), ([i, p]) => ({
-				installed: p,
-				retirePredecessor: retirementOf(project, i.root),
-				steps: Arr.map(
-					Arr.filter(loaded, (l) => l.root === i.root),
-					(l) => l.step
-				)
-			})),
-			authorization: declared.authorization
-		})
+		const request = yield* planRequestOf(project, installations, declared.authorization, steps)
 		const answer = yield* exchange(engine, request)
 		if (answer.kind !== "plans") {
 			return yield* otherAnswer(project, installations, declared, answer, "plan")

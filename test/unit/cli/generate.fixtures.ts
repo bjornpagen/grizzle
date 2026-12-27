@@ -675,25 +675,37 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 						{ root: "Beta", ordinal: 0 }
 					]
 				}
-				const { reason } = yield* Effect.flip(
+				const { reason: unusedBetaReason } = yield* Effect.flip(
 					check(withUnrelatedBetaRetirement, engine("breaking-retire"))
 				)
 				assert.equal(
-					reason._tag,
+					unusedBetaReason._tag,
+					"Refused",
+					`unused retirement on unchanged peer Beta must refuse GZ1018 as plan does: ${Arr.join(diagnosticOf(unusedBetaReason).lines, "; ")}`
+				)
+				assert.ok(
+					Arr.some(diagnosticOf(unusedBetaReason).lines, Str.includes("GZ1018")),
+					`GZ1018 refuses Beta's unused retirement: ${Arr.join(diagnosticOf(unusedBetaReason).lines, "; ")}`
+				)
+				const withAlphaOnly = { ...edited, retirements: [{ root: "Alpha", ordinal: 0 }] }
+				const { reason: undraftedAlphaReason } = yield* Effect.flip(
+					check(withAlphaOnly, engine("breaking-retire"))
+				)
+				assert.equal(
+					undraftedAlphaReason._tag,
 					"Undrafted",
-					`declared retirement for GZ1016 root Alpha must not pass Beta's unused retirement and trigger GZ1018: ${Arr.join(diagnosticOf(reason).lines, "; ")}`
+					`declared retirement for Alpha before drafting refuses Undrafted: ${Arr.join(diagnosticOf(undraftedAlphaReason).lines, "; ")}`
 				)
 				assert.deepEqual(
-					diagnosticOf(reason),
+					diagnosticOf(undraftedAlphaReason),
 					{
 						lines: [
 							"migrations/Alpha/1_init GZ0937 does not match the current schema or compiled objects: run grizzle migrate new grizzle.config.ts <name>"
 						],
 						status: 1
 					},
-					"GZ0937 names Alpha cleanly without GZ1018 noise from unchanged Beta"
+					"GZ0937 names undrafted Alpha when only Alpha's matching retirement is declared"
 				)
-				const withAlphaOnly = { ...edited, retirements: [{ root: "Alpha", ordinal: 0 }] }
 				yield* migrateNew(
 					withAlphaOnly,
 					engine("breaking-retire"),
@@ -702,7 +714,19 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 					[]
 				)
 				yield* generate(withAlphaOnly, engine("breaking-retire"))
-				yield* check(withAlphaOnly, engine("breaking-retire"))
+				const { reason: staleAlphaReason } = yield* Effect.flip(
+					check(withAlphaOnly, engine("breaking-retire"))
+				)
+				assert.equal(
+					staleAlphaReason._tag,
+					"Refused",
+					`stale retirement left in config after drafting must refuse GZ1017: ${Arr.join(diagnosticOf(staleAlphaReason).lines, "; ")}`
+				)
+				assert.ok(
+					Arr.some(diagnosticOf(staleAlphaReason).lines, Str.includes("GZ1017")),
+					`GZ1017 refuses stale Alpha retirement: ${Arr.join(diagnosticOf(staleAlphaReason).lines, "; ")}`
+				)
+				yield* check(edited, engine("breaking-retire"))
 				return
 			}
 			yield* migrateNew(project, engine("generate"), "init", emptyDeclared(), [])
@@ -785,7 +809,19 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 				)
 				yield* migrateNew(withRetirement, engine("breaking-retire"), "retire", emptyDeclared(), [])
 				yield* generate(withRetirement, engine("breaking-retire"))
-				yield* check(withRetirement, engine("breaking-retire"))
+				const { reason: staleReason } = yield* Effect.flip(
+					check(withRetirement, engine("breaking-retire"))
+				)
+				assert.equal(
+					staleReason._tag,
+					"Refused",
+					`stale retirement left in config after drafting must refuse GZ1017: ${Arr.join(diagnosticOf(staleReason).lines, "; ")}`
+				)
+				assert.ok(
+					Arr.some(diagnosticOf(staleReason).lines, Str.includes("GZ1017")),
+					`GZ1017 refuses stale Shop retirement: ${Arr.join(diagnosticOf(staleReason).lines, "; ")}`
+				)
+				yield* check(undeclared, engine("breaking-retire"))
 				return
 			}
 			let nextProject = project
