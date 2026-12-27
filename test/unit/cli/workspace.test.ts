@@ -37,7 +37,7 @@ const beside = (listed: boolean) =>
 				`export default { modules: ["${entry}"], planAdvice: "off", installer: "bootstrapSuperuser", retirements: [] }\n`
 			)
 			const project = yield* loadProject(config)
-			const run = generate(project, engine("generate"))
+			const run = generate(project, engine("generate"), { kind: "absent" })
 			if (listed) {
 				yield* migrateNew(
 					project,
@@ -50,7 +50,7 @@ const beside = (listed: boolean) =>
 					[]
 				)
 				yield* run
-				yield* check(project, engine("generate"))
+				yield* check(project, engine("generate"), { kind: "absent" })
 			} else {
 				const { reason } = yield* Effect.flip(run)
 				assert.equal(reason._tag, "ModuleOutside", "a linked path grants no package file")
@@ -128,8 +128,8 @@ const unansweredPair = (left: Leftover) =>
 				},
 				[]
 			)
-			yield* generate(project, engine("generate"))
-			yield* check(project, engine("generate"))
+			yield* generate(project, engine("generate"), { kind: "absent" })
+			yield* check(project, engine("generate"), { kind: "absent" })
 			const planted = Arr.filter(
 				[".g.js", ".g.d.ts"] as const,
 				(suffix) => left === "both" || (left === "js") === (suffix === ".g.js")
@@ -140,7 +140,7 @@ const unansweredPair = (left: Leftover) =>
 					"export const stale = Object.freeze({ name: 'l__Shop__stale', bindingFormatVersion: 1 })\n"
 				)
 			}
-			const { reason } = yield* Effect.flip(check(project, engine("generate")))
+			const { reason } = yield* Effect.flip(check(project, engine("generate"), { kind: "absent" }))
 			if (reason._tag !== "Stale") {
 				return assert.fail(
 					`check refuses a listed package module's unanswered pair as stale, got ${reason._tag}`
@@ -150,12 +150,12 @@ const unansweredPair = (left: Leftover) =>
 				Arr.fromIterable(Arr.map(reason.files, (f) => `${f.path} ${f.staleness}`)),
 				Arr.map(planted, (suffix) => `../lib/idle.schema${suffix} extra`)
 			)
-			yield* generate(project, engine("generate"))
+			yield* generate(project, engine("generate"), { kind: "absent" })
 			for (const suffix of [".g.js", ".g.d.ts"]) {
 				const present = yield* fs.exists(joinPath(lib, `idle.schema${suffix}`))
 				assert.equal(present, false, "generate removes the pair its listing owns")
 			}
-			yield* check(project, engine("generate"))
+			yield* check(project, engine("generate"), { kind: "absent" })
 		})
 	)
 
@@ -220,7 +220,7 @@ const ownPackage = (planted: BesideIdle) =>
 				},
 				[]
 			)
-			yield* generate(project, engine("generate"))
+			yield* generate(project, engine("generate"), { kind: "absent" })
 			const suffixes = Arr.filter(
 				[".g.js", ".g.d.ts"] as const,
 				(suffix) =>
@@ -230,8 +230,8 @@ const ownPackage = (planted: BesideIdle) =>
 			for (const suffix of suffixes) {
 				yield* fs.writeFileString(joinPath(app, `idle.schema${suffix}`), "export const mine = 1\n")
 			}
-			yield* check(project, engine("generate"))
-			yield* generate(project, engine("generate"))
+			yield* check(project, engine("generate"), { kind: "absent" })
+			yield* generate(project, engine("generate"), { kind: "absent" })
 			for (const suffix of [".g.js", ".g.d.ts"]) {
 				const kept = yield* fs.exists(joinPath(app, `app.schema${suffix}`))
 				assert.equal(kept, true, "the project's own emitting module keeps its generated pair")
@@ -240,7 +240,7 @@ const ownPackage = (planted: BesideIdle) =>
 				const kept = yield* fs.exists(joinPath(app, `idle.schema${suffix}`))
 				assert.equal(kept, true, "generate leaves a file it never wrote")
 			}
-			yield* check(project, engine("generate"))
+			yield* check(project, engine("generate"), { kind: "absent" })
 		})
 	)
 

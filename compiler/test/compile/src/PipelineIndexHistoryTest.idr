@@ -44,6 +44,7 @@ import Grizzle.Ddl.Object
 import Grizzle.Ddl.Codec
 import Grizzle.Ddl.Snapshot
 import Grizzle.Analysis.Index
+import Grizzle.Migrate.Installation
 import Grizzle.Compile.Cli
 import Grizzle.Compile.Answer
 import Grizzle.Compile.Pipeline
@@ -349,6 +350,22 @@ pipelineLifecycle pg = do
     (priorIndexNamesOn "Note" s3Snap == [[("b", False), ("a", False), ("c", False)]])
   checkGenerateAgrees pg "M3 Fact" (histJsonFollowing s2Json s3Json) s3Snap s2Schema "Fact__a__b__idx"
   checkGenerateAgrees pg "M3 Note" (histJsonFollowing s2Json s3Json) s3Snap s2Schema "Note__b__a__c__idx"
+
+  -- Cross-language fixed bundleDigest vectors pinned identically in test/unit/cli/ready.test.ts.
+  let fixedEngineId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  let expectedVector = "0b6c5c74f494eb2c4c701c02fa6f8cdcd408442cf5a6274f9a97c0108ad28e62"
+  let actualVector = digestHex (bundleDigestFor fixedEngineId
+        [("Shop", AdviceOff, BootstrapSuperuser, "{\"root\":\"Shop\"}", "{\"exports\":[]}", "{\"kind\":\"fresh\"}")])
+  assertTrue ("bundleDigestFor fixed vector 1 (" ++ actualVector ++ " == " ++ expectedVector ++ ")")
+    (actualVector == expectedVector)
+  let fixedEngineId2 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  let expectedVector2 = "64653de485a734486a13d0296912e040ff5d652387f90fe5f288605e8d87169c"
+  let actualVector2 = digestHex (bundleDigestFor fixedEngineId2
+        [ ("Alpha", AdviceOn, ManagedAdministrator, "{\"root\":\"Alpha\"}", "{\"exports\":[\"a\"]}", "{\"kind\":\"installed\",\"snapshot\":{\"v\":1}}")
+        , ("Beta", AdviceOn, ManagedAdministrator, "{\"root\":\"Beta\"}", "{\"exports\":[\"b\"]}", "{\"kind\":\"following\",\"previous\":{\"v\":1},\"snapshot\":{\"v\":2}}")
+        ])
+  assertTrue ("bundleDigestFor fixed vector 2 (" ++ actualVector2 ++ " == " ++ expectedVector2 ++ ")")
+    (actualVector2 == expectedVector2)
 
   -- Redrafting M3 without --contract must be Unchanged (fixed point).
   m3Redraft <- runReq pg (migrateNewBytes False "4_noop" (histJsonFollowing s2Json s3Json) s2Schema)

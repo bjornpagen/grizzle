@@ -274,8 +274,25 @@ export const answerTo = (requestText: string, mode: string): string => {
 		const roots = Arr.join(Arr.dedupe(emitters.get(module) ?? []), ", ")
 		return `{"dts":${jsonString(`export declare const roots: string\n`)},"js":${jsonString(`export const roots = ${jsonString(roots)}\n`)},"module":${jsonString(module)}}`
 	})
+	const reports: Array<string> = []
+	if (Str.startsWith("build-report:")(mode)) {
+		const engineId = Str.slice("build-report:".length)(mode)
+		const zero = Str.repeat(64)("0")
+		for (const input of inputs) {
+			const root = text(field(field(input, "description"), "root"))
+			const reportText = `{"admin":${jsonString(zero)},"bundle":${jsonString(zero)},"clients":[],"documents":[],"engine":${jsonString(engineId)},"format":"grizzle.build","modules":[],"publications":{"kind":"none"},"root":${jsonString(root)},"version":1}\n`
+			reports.push(
+				`{"name":"build.json","root":${jsonString(root)},"text":${jsonString(reportText)}}`
+			)
+		}
+	} else if (mode === "build-report-malformed") {
+		for (const input of inputs) {
+			const root = text(field(field(input, "description"), "root"))
+			reports.push(`{"name":"build.json","root":${jsonString(root)},"text":"{bad"}`)
+		}
+	}
 	return line(
-		`{"admin":[${Arr.join(admin, ",")}],"clients":[${Arr.join(clients, ",")}],"documents":[${Arr.join(documents, ",")}],"kind":"generated","modules":[${Arr.join(modules, ",")}],"publications":[${Arr.join(publications, ",")}],"reports":[]}`
+		`{"admin":[${Arr.join(admin, ",")}],"clients":[${Arr.join(clients, ",")}],"documents":[${Arr.join(documents, ",")}],"kind":"generated","modules":[${Arr.join(modules, ",")}],"publications":[${Arr.join(publications, ",")}],"reports":[${Arr.join(reports, ",")}]}`
 	)
 }
 

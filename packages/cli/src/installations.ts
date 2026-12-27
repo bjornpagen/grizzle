@@ -13,11 +13,15 @@ import {
 	type DataStep,
 	type EngineRefusal,
 	type HistoryText,
+	historyText,
 	type Installed,
 	jsonString,
 	type NonEmpty,
+	readCanonicalFields,
+	readCanonicalFieldTexts,
 	requestLine,
-	type RetireDeclaration
+	type RetireDeclaration,
+	textOf
 } from "@bjornpagen/grizzle-text/protocol"
 import {
 	Array as Arr,
@@ -48,7 +52,8 @@ import {
 	Refused,
 	RootMalformed,
 	SnapshotMalformed,
-	SnapshotMissing
+	SnapshotMissing,
+	Symlinked
 } from "#cli/errors.ts"
 import { type Location, locator } from "#cli/locate.ts"
 import type { Project } from "#cli/project.ts"
@@ -63,6 +68,50 @@ export const fileFault =
 	(path: string) =>
 	(cause: { readonly message: string }): CliError =>
 		cliError(new FileFault({ path, detail: cause.message }))
+
+/**
+ * Refuses (GZ0914) a path whose existing part passes through a symbolic link: the real path of its longest existing
+ * prefix must be that prefix under the root's real path, so no read, write or delete leaves the project.
+ */
+export const contained = (
+	project: Project,
+	p: string
+): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		const root = yield* fs.realPath(project.root).pipe(Effect.mapError(fileFault(".")))
+		let prefix = p
+		while (prefix !== ".") {
+			const info = yield* fs.lstat(path.join(project.root, prefix)).pipe(
+				Effect.asSome,
+				Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
+				Effect.mapError(fileFault(p))
+			)
+			if (info._tag === "Some") {
+				if (info.value.type === "SymbolicLink") {
+					return yield* cliError(new Symlinked({ path: p }))
+				}
+				break
+			}
+			prefix = path.dirname(prefix)
+		}
+		const real = yield* fs
+			.realPath(path.join(project.root, prefix))
+			.pipe(Effect.mapError(fileFault(p)))
+		if (real !== path.join(root, prefix)) {
+			return yield* cliError(new Symlinked({ path: p }))
+		}
+	})
+
+/** The digits a digest's lower-case hex is written in. */
+const hexDigits = "0123456789abcdef"
+
+/** A SHA-256 digest's text: 64 lower-case hex digits. */
+export const isHex32 = (v: unknown): v is string =>
+	typeof v === "string" &&
+	v.length === 64 &&
+	Arr.every(Str.split("")(v), (c) => Str.includes(c)(hexDigits))
 
 /** The order of texts by their code points, which is the order of their UTF-8 bytes. */
 export const textOrder: Order.Order<string> = Order.make(compareText)
@@ -209,6 +258,65 @@ const readCommittedFolder = (
 	})
 
 /**
+ * Validates one non-head committed folder's `snapshot.json` at zero-based generation `index` without allocating AST
+ * for `objects` or `description`: verifies canonical JSON across every byte, requires format `grizzle.snapshot`
+ * version 5, matching `root`, matching `generation.ordinal`, and a valid 64-hex `generation.contract`, and returns
+ * the validated canonical text so `readyInstallationsOf` can build `historyText` for the preceding folder without a
+ * second read or AST parse.
+ */
+const verifyNonHeadCommittedFolder = (
+	project: Project,
+	root: string,
+	e: EntryName,
+	index: number
+): Effect.Effect<string, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		const snapshot = `migrations/${root}/${e.folder}/snapshot.json`
+		const text = yield* fs
+			.readFileString(path.join(project.root, snapshot))
+			.pipe(Effect.mapError(fileFault(snapshot)))
+		const read = readCanonicalFields(text, ["format", "generation", "root", "version"])
+		if (read.kind === "malformed") {
+			return yield* cliError(new SnapshotMalformed({ snapshot, detail: read.detail }))
+		}
+		const fields = read.value
+		if (fields.get("format") !== "grizzle.snapshot" || fields.get("version") !== 5) {
+			return yield* cliError(
+				new Diverged({
+					at: snapshot,
+					detail:
+						"expected a version 5 grizzle snapshot (an older one: purge and regenerate at the pin that wrote it)"
+				})
+			)
+		}
+		const generation = fields.get("generation")
+		const ordinal =
+			Predicate.isObject(generation) && Predicate.hasProperty(generation, "ordinal")
+				? generation.ordinal
+				: undefined
+		if (fields.get("root") !== root || ordinal !== index) {
+			return yield* cliError(
+				new Diverged({
+					at: snapshot,
+					detail: `expected a snapshot of ${root}, generation ${index}`
+				})
+			)
+		}
+		if (
+			!Predicate.isObject(generation) ||
+			!Predicate.hasProperty(generation, "contract") ||
+			!isHex32(generation.contract)
+		) {
+			return yield* cliError(
+				new SnapshotMalformed({ snapshot, detail: "states no generation contract" })
+			)
+		}
+		return text
+	})
+
+/**
  * An installation's committed migration folders, ascending by ordinal: the directories of migrations/<root>/ whose names
  * begin with a digit, none on a fresh installation. A misnamed one, or two of one ordinal, is refused (GZ0923).
  */
@@ -242,7 +350,7 @@ export interface Installation {
 
 /**
  * Latest committed migration folder on disk for an installation, when at least one folder exists: its name, its
- * snapshot's path and the contract that snapshot states.
+ * snapshot's path, the contract that snapshot states, its `adviceMode`, and its canonical normalized description text.
  */
 export type CommittedHead =
 	| { readonly kind: "none" }
@@ -251,15 +359,22 @@ export type CommittedHead =
 			readonly folder: string
 			readonly snapshot: string
 			readonly contract: string
+			readonly adviceMode: "off" | "on"
+			readonly descriptionText: string
 	  }
 
 /**
- * One installation as `grizzle ready` reads it: its root, compile input, ordered committed folder names, and head
- * snapshot contract (parsing only the head folder's snapshot, never earlier generations).
+ * One installation as `grizzle ready` reads it: its root, compile input, canonical description, emit, and committed
+ * history JSON texts (for `bundleDigest` verification matching the `generate` request), ordered committed folder
+ * names, and head snapshot metadata (non-head folders verified for canonical JSON, format/version, root, ordinal, and
+ * contract without allocating their `objects` AST).
  */
 export interface ReadyInstallation {
 	readonly root: string
 	readonly input: CompileInput
+	readonly descriptionText: string
+	readonly emitText: string
+	readonly historyText: string
 	readonly folders: ReadonlyArray<string>
 	readonly head: CommittedHead
 }
@@ -349,7 +464,9 @@ export const installationsOf = (
 
 /**
  * The project's installations for `grizzle ready`, ascending by root: validates folder sequences and `snapshot.json`
- * presence across all committed folders, and parses only the head folder's snapshot to cross-check its contract digest.
+ * presence across all committed folders, verifies every non-head folder's snapshot metadata (canonical JSON, format,
+ * version, root, ordinal, and contract) without allocating `objects`, and parses the head folder's snapshot to
+ * cross-check its contract digest, `adviceMode`, and schema description.
  */
 export const readyInstallationsOf = (
 	project: Project
@@ -359,35 +476,88 @@ export const readyInstallationsOf = (
 		const out: Array<ReadyInstallation> = []
 		for (const d of described) {
 			const root = d.input.description.root
+			const slices = readCanonicalFieldTexts(d.text, ["description", "emit"])
+			const descriptionText = slices.kind === "read" ? slices.value.get("description") : undefined
+			const emitText = slices.kind === "read" ? slices.value.get("emit") : undefined
+			if (descriptionText === undefined || emitText === undefined) {
+				return yield* internal(`the compile input of ${root} lacks canonical description or emit`)
+			}
 			const entries = yield* orderedFolderEntries(project, root)
 			const folders = Arr.map(entries, (e) => e.folder)
+			let previousText = ""
+			for (let index = 0; index + 1 < entries.length; index += 1) {
+				const entry = entries[index]
+				if (entry !== undefined) {
+					const verifiedText = yield* verifyNonHeadCommittedFolder(project, root, entry, index)
+					if (index + 2 === entries.length) {
+						previousText = verifiedText
+					}
+				}
+			}
 			const lastEntry = Arr.last(entries)
-			const head: CommittedHead = Option.isSome(lastEntry)
-				? yield* Effect.flatMap(
-						readCommittedFolder(project, root, lastEntry.value, entries.length - 1),
-						(committed): Effect.Effect<CommittedHead, CliError> => {
-							const digest = snapshotContractOf(committed.value)
-							return Option.isSome(digest)
-								? Effect.succeed({
-										kind: "head",
-										folder: committed.folder,
-										snapshot: committed.snapshot,
-										contract: digest.value
-									})
-								: cliError(
+			const headRead: { readonly head: CommittedHead; readonly history: HistoryText } =
+				Option.isSome(lastEntry)
+					? yield* Effect.flatMap(
+							readCommittedFolder(project, root, lastEntry.value, entries.length - 1),
+							(
+								committed
+							): Effect.Effect<
+								{ readonly head: CommittedHead; readonly history: HistoryText },
+								CliError
+							> => {
+								const digest = snapshotContractOf(committed.value)
+								if (Option.isNone(digest) || !isHex32(digest.value)) {
+									return cliError(
 										new SnapshotMalformed({
 											snapshot: committed.snapshot,
 											detail: "states no generation contract"
 										})
 									)
-						}
-					)
-				: { kind: "none" }
+								}
+								const advice =
+									Predicate.isObject(committed.value) &&
+									Predicate.hasProperty(committed.value, "adviceMode")
+										? committed.value.adviceMode
+										: undefined
+								if (advice !== "off" && advice !== "on") {
+									return cliError(
+										new SnapshotMalformed({
+											snapshot: committed.snapshot,
+											detail: "states no valid adviceMode"
+										})
+									)
+								}
+								const desc =
+									Predicate.isObject(committed.value) &&
+									Predicate.hasProperty(committed.value, "description")
+										? committed.value.description
+										: undefined
+								const history: HistoryText =
+									entries.length >= 2
+										? { kind: "following", previous: previousText, snapshot: committed.text }
+										: { kind: "installed", snapshot: committed.text }
+								return Effect.succeed({
+									head: {
+										kind: "head",
+										folder: committed.folder,
+										snapshot: committed.snapshot,
+										contract: digest.value,
+										adviceMode: advice,
+										descriptionText: textOf(desc)
+									},
+									history
+								})
+							}
+						)
+					: { head: { kind: "none" }, history: { kind: "fresh" } }
 			out.push({
 				root,
 				input: d.input,
+				descriptionText,
+				emitText,
+				historyText: historyText(headRead.history),
 				folders,
-				head
+				head: headRead.head
 			})
 		}
 		const [first, ...rest] = out

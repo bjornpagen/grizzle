@@ -56,7 +56,12 @@ import * as Pg from "pg"
 import { parseCommand } from "#cli/command.ts"
 import { isPackageModule } from "#cli/config.ts"
 import type { Described } from "#cli/describe.ts"
-import { type Engine, spawnEngine } from "#cli/engine.ts"
+import {
+	builtEngineIdentity,
+	builtEngineSource,
+	type Engine,
+	type EngineSource
+} from "#cli/engine.ts"
 import type { CliError } from "#cli/errors.ts"
 import { runCliWith } from "#cli/main.ts"
 import { describedProject, loadProject, type Project } from "#cli/project.ts"
@@ -488,6 +493,19 @@ const rewriteArgPath = (arg: string, fromDir: string, toDir: string): string =>
 			? `${toDir}${Str.slice(fromDir.length)(arg)}`
 			: arg
 
+/** Resolves `compiler/build/exec/grizzle-compile`, falling back through `node_modules` when running in a git-tracked mutant tree. */
+const builtEngineExecutable = (fs: FileSystem.FileSystem, path: Path.Path, checkoutRoot: string) =>
+	Effect.gen(function* () {
+		const direct = `${checkoutRoot}/compiler/build/exec/grizzle-compile`
+		if (yield* fs.exists(direct)) {
+			return direct
+		}
+		const realPnpm = yield* fs
+			.realPath(`${checkoutRoot}/node_modules/.pnpm`)
+			.pipe(Effect.orElseSucceed(() => `${checkoutRoot}/node_modules/.pnpm`))
+		return `${path.dirname(path.dirname(realPnpm))}/compiler/build/exec/grizzle-compile`
+	})
+
 /**
  * Runs the command line in-process directly on the real project directory `dir` via `runCliWith` (exercising real
  * `loadProject` and real `describe` with zero staging or file stripping): fails closed if any other in-process run is
@@ -519,7 +537,7 @@ const runCliInProcess = (
 				const fs = yield* FileSystem.FileSystem
 				const path = yield* Path.Path
 				const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-				const executable = `${checkoutRoot}/compiler/build/exec/grizzle-compile`
+				const executable = yield* builtEngineExecutable(fs, path, checkoutRoot)
 				const resolvedDir = path.resolve(dir)
 				const realDir = yield* fs
 					.realPath(resolvedDir)
@@ -630,14 +648,20 @@ const runCliInProcess = (
 							rewriteArgPath(rewriteArgPath(arg, resolvedDir, aliasDir), realDir, aliasDir)
 						)
 						const cap = captureConsole()
-						const engine: Engine = Option.match(outerScope, {
-							onNone: () => spawnEngine(executable, []),
-							onSome: (scope) => scopedEngine(executable, scope, spawner)
-						})
+						const engineSource: EngineSource<FileSystem.FileSystem | Path.Path> = Option.match(
+							outerScope,
+							{
+								onNone: () => builtEngineSource(executable),
+								onSome: (scope) => ({
+									engine: Effect.succeed(scopedEngine(executable, scope, spawner)),
+									identity: builtEngineIdentity(executable)
+								})
+							}
+						)
 						const status = yield* runCliWith(
 							rewrittenArgv,
 							aliasDir,
-							Effect.succeed(engine),
+							engineSource,
 							guardedLoad
 						).pipe(
 							Effect.provideService(Console.Console, cap.service),
@@ -717,10 +741,10 @@ const subprocessCompileDriver = (checkoutRoot: string): string =>
 		[
 			`import * as NodeServices from "@effect/platform-node/NodeServices"`,
 			`import { Effect } from "effect"`,
-			`import { spawnEngine } from "${checkoutRoot}/packages/cli/src/engine.ts"`,
+			`import { builtEngineSource } from "${checkoutRoot}/packages/cli/src/engine.ts"`,
 			`import { runCli } from "${checkoutRoot}/packages/cli/src/main.ts"`,
 			`const executable = "${checkoutRoot}/compiler/build/exec/grizzle-compile"`,
-			`process.exitCode = await Effect.runPromise(runCli(process.argv.slice(1), process.cwd(), Effect.succeed(spawnEngine(executable, []))).pipe(Effect.provide(NodeServices.layer)))`
+			`process.exitCode = await Effect.runPromise(runCli(process.argv.slice(1), process.cwd(), builtEngineSource(executable)).pipe(Effect.provide(NodeServices.layer)))`
 		],
 		"\n"
 	)

@@ -15,6 +15,7 @@
 import type { CompileInput } from "@bjornpagen/grizzle-schema/desc"
 import {
 	type Answer,
+	type DocumentKind,
 	jsonString,
 	type NonEmpty,
 	readCanonical,
@@ -32,9 +33,10 @@ import {
 	String as Str
 } from "effect"
 import type { ChildProcessSpawner } from "effect/process"
+import { buildReportName, parseBuildReport } from "#cli/build-report.ts"
 import { isInsidePath, isOwnedSegment } from "#cli/config.ts"
 import { packageModuleFiles } from "#cli/describe.ts"
-import { type Engine, exchange } from "#cli/engine.ts"
+import { type Engine, type ExpectedEngineIdentity, exchange } from "#cli/engine.ts"
 import {
 	type CliError,
 	cliError,
@@ -42,11 +44,11 @@ import {
 	NotOwned,
 	Stale,
 	type Staleness,
-	Symlinked,
 	Undrafted,
 	type UndraftedInstallation
 } from "#cli/errors.ts"
 import {
+	contained,
 	fileFault,
 	type Installation,
 	installedOf,
@@ -89,11 +91,12 @@ interface UnansweredBeside {
 }
 
 /**
- * Everything the run writes: the project's files, which the manifest owns, the pair of each listed package module
- * outside the project, and each file of such a pair the run does not answer.
+ * Everything the run writes: the project's files, which the manifest owns, their closed manifest inventory, the pair
+ * of each listed package module outside the project, and each file of such a pair the run does not answer.
  */
 interface Outputs {
 	readonly files: ReadonlyArray<OutputFile>
+	readonly inventory: ManifestInventory
 	readonly besides: ReadonlyArray<BesideFile>
 	readonly unanswered: ReadonlyArray<UnansweredBeside>
 }
@@ -102,6 +105,55 @@ const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
 	Predicate.isObject(v) && !Arr.isArray(v)
 
 const stemOf = (module: string): string => Str.slice(0, -".ts".length)(module)
+
+/**
+ * Closed inventory of every artifact category that `grizzle generate` can record in `grizzle.generated.json`:
+ * shared by `generate` (`compile`/`filesOf`) and `ready` (`verifyManifestCoverage`) so both derive the exact same
+ * closed manifest set by construction.
+ */
+export interface ManifestInventory {
+	readonly modules: ReadonlyArray<string>
+	readonly clients: ReadonlyArray<{ readonly root: string; readonly login: string }>
+	readonly documents: ReadonlyArray<{
+		readonly kind: DocumentKind
+		readonly root: string
+		readonly name: string
+	}>
+	readonly adminRoots: ReadonlyArray<string>
+	readonly publicationRoots: ReadonlyArray<string>
+	readonly reports: ReadonlyArray<{ readonly root: string; readonly name: string }>
+}
+
+/**
+ * The exact closed set of project-local paths recorded in `grizzle.generated.json` for `inventory`, in code point
+ * order: local `<m>.g.js` + `<m>.g.d.ts`, `clients/<root>/<login>.client.g.ts`, `<kind>/<root>/<name>.json`,
+ * `admin/<root>.ts`, `publications/<root>.json`, and `reports/<root>/<name>`. Both `generate` and `ready` call this
+ * single function so their closed manifest sets cannot diverge.
+ */
+export const manifestPathsOf = (inventory: ManifestInventory): ReadonlyArray<string> => {
+	const paths: Array<string> = []
+	for (const m of inventory.modules) {
+		if (isInsidePath(m)) {
+			paths.push(`${stemOf(m)}.g.js`, `${stemOf(m)}.g.d.ts`)
+		}
+	}
+	for (const c of inventory.clients) {
+		paths.push(`clients/${c.root}/${c.login}.client.g.ts`)
+	}
+	for (const d of inventory.documents) {
+		paths.push(`${d.kind}/${d.root}/${d.name}.json`)
+	}
+	for (const root of inventory.adminRoots) {
+		paths.push(`admin/${root}.ts`)
+	}
+	for (const root of inventory.publicationRoots) {
+		paths.push(`publications/${root}.json`)
+	}
+	for (const r of inventory.reports) {
+		paths.push(`reports/${r.root}/${r.name}`)
+	}
+	return Arr.sort(Arr.dedupe(paths), textOrder)
+}
 
 /**
  * The files a generated answer writes, each member checked against the request: a project module's pair beside it in
@@ -125,6 +177,16 @@ const filesOf = (
 		}
 		const files: Array<OutputFile> = []
 		const besides: Array<BesideFile> = []
+		const localModules: Array<string> = []
+		const clients: Array<{ readonly root: string; readonly login: string }> = []
+		const documents: Array<{
+			readonly kind: DocumentKind
+			readonly root: string
+			readonly name: string
+		}> = []
+		const adminRoots: Array<string> = []
+		const publicationRoots: Array<string> = []
+		const reports: Array<{ readonly root: string; readonly name: string }> = []
 		for (const m of answer.modules) {
 			if (!emitted.has(m.module)) {
 				return yield* internal(
@@ -132,6 +194,7 @@ const filesOf = (
 				)
 			}
 			if (isInsidePath(m.module)) {
+				localModules.push(m.module)
 				files.push(
 					{ path: `${stemOf(m.module)}.g.js`, text: m.js },
 					{ path: `${stemOf(m.module)}.g.d.ts`, text: m.dts }
@@ -158,6 +221,7 @@ const filesOf = (
 					`the engine answered the client ${c.root}/${c.login}, which names no installation's login`
 				)
 			}
+			clients.push({ root: c.root, login: c.login })
 			files.push({ path: `clients/${c.root}/${c.login}.client.g.ts`, text: c.text })
 		}
 		for (const d of answer.documents) {
@@ -166,6 +230,7 @@ const filesOf = (
 					`the engine answered the document ${d.kind}/${d.root}/${d.name}, which names no installation's login`
 				)
 			}
+			documents.push({ kind: d.kind, root: d.root, name: d.name })
 			files.push({ path: `${d.kind}/${d.root}/${d.name}.json`, text: d.text })
 		}
 		for (const a of answer.admin) {
@@ -174,6 +239,7 @@ const filesOf = (
 					`the engine answered admin/${a.root}.ts, which names no installation`
 				)
 			}
+			adminRoots.push(a.root)
 			files.push({ path: `admin/${a.root}.ts`, text: a.text })
 		}
 		for (const p of answer.publications) {
@@ -182,6 +248,7 @@ const filesOf = (
 					`the engine answered publications/${p.root}.json, which names no installation`
 				)
 			}
+			publicationRoots.push(p.root)
 			files.push({ path: `publications/${p.root}.json`, text: p.text })
 		}
 		for (const r of answer.reports) {
@@ -190,6 +257,7 @@ const filesOf = (
 					`the engine answered the report ${r.root}/${r.name}, which names no installation's`
 				)
 			}
+			reports.push({ root: r.root, name: r.name })
 			files.push({ path: `reports/${r.root}/${r.name}`, text: r.text })
 		}
 		const paths = new Set(Arr.map(files, (f) => f.path))
@@ -209,7 +277,15 @@ const filesOf = (
 				}
 			}
 		}
-		const outputs: Outputs = { files, besides, unanswered }
+		const inventory: ManifestInventory = {
+			modules: localModules,
+			clients,
+			documents,
+			adminRoots,
+			publicationRoots,
+			reports
+		}
+		const outputs: Outputs = { files, inventory, besides, unanswered }
 		return outputs
 	})
 
@@ -220,11 +296,14 @@ interface Compiled extends Outputs {
 
 /**
  * Runs the schema modules and the engine to the files generate writes, every one checked: on the author's mistakes the
- * run fails `Refused`, each at its span, and nothing is answered.
+ * run fails `Refused`, each at its span, and nothing is answered. When `expectedEngine` is `known`, verifies every
+ * installation's `reports/<root>/build.json` parses cleanly and carries `build.engine === expectedEngine.identity`,
+ * closing any divergence between an engine artifact's declared identity and the binary's emitted reports.
  */
 const compile = (
 	project: Project,
-	engine: Engine
+	engine: Engine,
+	expectedEngine: ExpectedEngineIdentity
 ): Effect.Effect<
 	Compiled,
 	CliError,
@@ -263,11 +342,39 @@ const compile = (
 					(module) => path.resolve(project.root, module),
 					(file) => path.relative(project.root, file)
 				)
+				if (expectedEngine.kind === "known") {
+					const seenBuildRoots = new Set<string>()
+					for (const r of answer.reports) {
+						if (r.name !== buildReportName) {
+							continue
+						}
+						const parsed = parseBuildReport(r.text, r.root)
+						if (parsed.kind === "malformed") {
+							return yield* internal(
+								`the engine at ${expectedEngine.at} answered a malformed reports/${r.root}/${r.name}; repack or reinstall the engine at ${expectedEngine.at}`
+							)
+						}
+						if (parsed.report.engine !== expectedEngine.identity) {
+							return yield* internal(
+								`the engine at ${expectedEngine.at} declares identity ${expectedEngine.identity} but answered reports/${r.root}/${r.name} with engine ${parsed.report.engine}; repack or reinstall the engine at ${expectedEngine.at}`
+							)
+						}
+						seenBuildRoots.add(r.root)
+					}
+					for (const root of inputs.keys()) {
+						if (!seenBuildRoots.has(root)) {
+							return yield* internal(
+								`the engine at ${expectedEngine.at} omitted reports/${root}/${buildReportName}; repack or reinstall the engine at ${expectedEngine.at}`
+							)
+						}
+					}
+				}
 				const compiled: Compiled = {
 					files: [
 						...answered.files,
-						{ path: manifestFile, text: manifestText(Arr.map(answered.files, (f) => f.path)) }
+						{ path: manifestFile, text: manifestText(manifestPathsOf(answered.inventory)) }
 					],
+					inventory: answered.inventory,
 					besides: answered.besides,
 					unanswered: answered.unanswered,
 					installations
@@ -312,41 +419,6 @@ const isOwnedPath = (project: Project, p: string): boolean =>
 	!Str.startsWith("migrations/")(p) &&
 	p !== manifestFile &&
 	p !== project.configFile
-
-/**
- * Refuses (GZ0914) a path whose existing part passes through a symbolic link: the real path of its longest existing
- * prefix must be that prefix under the root's real path, so no read, write or delete leaves the project.
- */
-export const contained = (
-	project: Project,
-	p: string
-): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
-	Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem
-		const path = yield* Path.Path
-		const root = yield* fs.realPath(project.root).pipe(Effect.mapError(fileFault(".")))
-		let prefix = p
-		while (prefix !== ".") {
-			const info = yield* fs.lstat(path.join(project.root, prefix)).pipe(
-				Effect.asSome,
-				Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
-				Effect.mapError(fileFault(p))
-			)
-			if (info._tag === "Some") {
-				if (info.value.type === "SymbolicLink") {
-					return yield* cliError(new Symlinked({ path: p }))
-				}
-				break
-			}
-			prefix = path.dirname(prefix)
-		}
-		const real = yield* fs
-			.realPath(path.join(project.root, prefix))
-			.pipe(Effect.mapError(fileFault(p)))
-		if (real !== path.join(root, prefix)) {
-			return yield* cliError(new Symlinked({ path: p }))
-		}
-	})
 
 /** Result of reading `grizzle.generated.json`: absent before the first generate, or its validated owned paths. */
 export type ManifestRead =
@@ -542,14 +614,19 @@ const verifyDrafted = (
  */
 export const check = (
 	project: Project,
-	engine: Engine
+	engine: Engine,
+	expectedEngine: ExpectedEngineIdentity
 ): Effect.Effect<
 	void,
 	CliError,
 	FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > =>
 	Effect.gen(function* () {
-		const { files, besides, unanswered, installations } = yield* compile(project, engine)
+		const { files, besides, unanswered, installations } = yield* compile(
+			project,
+			engine,
+			expectedEngine
+		)
 		const drifted = yield* drift(project, files)
 		const besideDrifted = yield* besideDrift(besides, unanswered)
 		const found = [
@@ -569,14 +646,19 @@ export const check = (
 /** `grizzle generate`: writes each missing or differing file by a rename over it, and deletes each unanswered one. */
 export const generate = (
 	project: Project,
-	engine: Engine
+	engine: Engine,
+	expectedEngine: ExpectedEngineIdentity
 ): Effect.Effect<
 	void,
 	CliError,
 	FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 > =>
 	Effect.gen(function* () {
-		const { files, besides, unanswered } = yield* compile(project, engine)
+		const { files, inventory, besides, unanswered } = yield* compile(
+			project,
+			engine,
+			expectedEngine
+		)
 		const drifted = yield* drift(project, files)
 		const besideDrifted = yield* besideDrift(besides, unanswered)
 		for (const d of besideDrifted) {
@@ -590,10 +672,7 @@ export const generate = (
 			return
 		}
 		const recorded = yield* owned(project)
-		const answered = Arr.filter(
-			Arr.map(files, (f) => f.path),
-			(p) => p !== manifestFile
-		)
+		const answered = manifestPathsOf(inventory)
 		yield* writeFile(project, {
 			path: manifestFile,
 			text: manifestText(Arr.dedupe([...recorded, ...answered]))

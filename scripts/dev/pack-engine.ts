@@ -2,6 +2,7 @@ import { DevtoolFailure, failureFrom } from "@bjornpagen/devtools/devtool"
 import { runDevtool } from "@bjornpagen/devtools/run"
 import {
 	artifactDigest,
+	isEngineDigest,
 	manifestText,
 	type Target,
 	targetDirectory,
@@ -137,23 +138,24 @@ const verifyNativeEntry = (target: Target, bytes: Uint8Array): NativeEntryVerdic
  * engine.json, reads it back with digest checked, and when packing for the host target smoke-tests it under an
  * empty environment (`env: {}`).
  *
- *   node scripts/dev/pack-engine.ts <target> <build directory> <entry>
+ *   node scripts/dev/pack-engine.ts <target> <build directory> <entry> <identity>
  */
 const main = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
-	const [targetName, source, entry, ...rest] = yield* Effect.sync((): ReadonlyArray<string> =>
-		process.argv.slice(2)
+	const [targetName, source, entry, identity, ...rest] = yield* Effect.sync(
+		(): ReadonlyArray<string> => process.argv.slice(2)
 	)
 	const [target] = Arr.filter(targets, (t) => t === targetName)
 	if (
 		target === undefined ||
 		source === undefined ||
 		entry === undefined ||
+		!isEngineDigest(identity) ||
 		Arr.isArrayNonEmpty(rest)
 	) {
 		return yield* DevtoolFailure.make({
-			detail: `Name the target (${Arr.join(targets, ", ")}), the build directory and the entry: node scripts/dev/pack-engine.ts <target> <build directory> <entry>`
+			detail: `Name the target (${Arr.join(targets, ", ")}), the build directory, the entry and its 64-hex compiler identity: node scripts/dev/pack-engine.ts <target> <build directory> <entry> <identity>`
 		})
 	}
 	const from = path.resolve(source)
@@ -206,13 +208,14 @@ const main = Effect.gen(function* () {
 	yield* fs
 		.copy(from, to)
 		.pipe(Effect.mapError(failureFrom(`${from} could not be copied to ${to}`)))
-	const digest = artifactDigest(target, entry, files)
+	const digest = artifactDigest(target, entry, identity, files)
 	const manifest = manifestText({
 		format: "grizzle.engine.manifest",
-		version: 1,
+		version: 2,
 		target,
 		entry,
-		digest
+		digest,
+		identity
 	})
 	yield* fs
 		.writeFileString(path.join(to, "engine.json"), manifest)

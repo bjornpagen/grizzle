@@ -30,6 +30,41 @@ export const contractId = (
 	return sha256(framed(members.flatMap((m) => [encoder.encode(m.login), m.member]))).toHex()
 }
 
+/** One installation's canonical inputs entering a bundle's build digest (`Grizzle.Compile.Pipeline.bundleDigest`). */
+export interface BundleDigestEntry {
+	readonly root: string
+	readonly planAdvice: PlanAdvice
+	readonly installer: Installer
+	readonly descriptionText: string
+	readonly emitText: string
+	readonly historyText: string
+}
+
+/**
+ * Framed SHA-256 over the compiler's source identity (`engineIdentity`) followed by the project's installations
+ * (ascending by root), matching `Grizzle.Compile.Pipeline.bundleDigest`: binds every compiler-written
+ * `reports/<root>/build.json` to every input the `generate` request carries and the compiler itself.
+ */
+export const bundleDigest = (
+	engineIdentity: string,
+	entries: ReadonlyArray<BundleDigestEntry>
+): string => {
+	const encoder = new TextEncoder()
+	return sha256(
+		framed([
+			encoder.encode(engineIdentity),
+			...entries.flatMap((e) => [
+				encoder.encode(e.root),
+				encoder.encode(e.planAdvice),
+				encoder.encode(e.installer),
+				encoder.encode(e.descriptionText),
+				encoder.encode(e.emitText),
+				encoder.encode(e.historyText)
+			])
+		])
+	).toHex()
+}
+
 /** The version both line formats carry; a reader reads exactly its own. */
 export const protocolVersion = 2
 
@@ -836,6 +871,126 @@ export const readCanonical = (text: string): Read<unknown> => {
 	return read(jsonValue(text))
 }
 
+/** Advances `at` past one already-validated canonical JSON string starting at `text[at] === '"'`. */
+const skipValidatedString = (text: string, at: number, len: number): number => {
+	let i = at + 1
+	while (i < len) {
+		const c = text.charCodeAt(i)
+		if (c === 0x22) {
+			return i + 1
+		}
+		if (c === 0x5c) {
+			i += 2
+			continue
+		}
+		i += 1
+	}
+	return len
+}
+
+/** Advances `at` past one already-validated canonical JSON value without allocating AST nodes. */
+const skipValidatedValue = (text: string, at: number, len: number): number => {
+	const first = text.charCodeAt(at)
+	if (first === 0x22) {
+		return skipValidatedString(text, at, len)
+	}
+	if (first === 0x74) {
+		return at + 4
+	}
+	if (first === 0x66) {
+		return at + 5
+	}
+	if (first === 0x7b || first === 0x5b) {
+		let depth = 1
+		let i = at + 1
+		while (i < len && depth > 0) {
+			const c = text.charCodeAt(i)
+			if (c === 0x22) {
+				i = skipValidatedString(text, i, len)
+				continue
+			}
+			if (c === 0x7b || c === 0x5b) {
+				depth += 1
+			} else if (c === 0x7d || c === 0x5d) {
+				depth -= 1
+			}
+			i += 1
+		}
+		return i
+	}
+	let i = at + 1
+	while (i < len) {
+		const c = text.charCodeAt(i)
+		if (c < 0x30 || c > 0x39) {
+			break
+		}
+		i += 1
+	}
+	return i
+}
+
+/**
+ * Verifies the whole `text` as canonical JSON in one zero-AST pass (`verifyCanonical`), requires a top-level JSON
+ * object, and returns the raw canonical JSON slice of ONLY the named top-level fields in `wanted`.
+ */
+export const readCanonicalFieldTexts = (
+	text: string,
+	wanted: ReadonlyArray<string>
+): Read<ReadonlyMap<string, string>> => {
+	const canonicalFault = verifyCanonical(text)
+	if (canonicalFault !== undefined) {
+		return malformed(canonicalFault)
+	}
+	const len = text.length
+	if (len === 0 || text.charCodeAt(0) !== 0x7b) {
+		return malformed("expected a JSON object")
+	}
+	const out = new Map<string, string>()
+	if (len === 2 && text.charCodeAt(1) === 0x7d) {
+		return read(out)
+	}
+	const wantSet = new Set(wanted)
+	let at = 1
+	while (at < len) {
+		const keyStart = at + 1
+		const afterKey = skipValidatedString(text, at, len)
+		const keyEnd = afterKey - 1
+		const rawKey = text.slice(keyStart, keyEnd)
+		const keyText = rawKey.includes("\\") ? unescapeCanonical(text, keyStart, keyEnd) : rawKey
+		const valStart = afterKey + 1
+		const valEnd = skipValidatedValue(text, valStart, len)
+		if (wantSet.has(keyText)) {
+			out.set(keyText, text.slice(valStart, valEnd))
+		}
+		at = valEnd
+		if (at >= len || text.charCodeAt(at) === 0x7d) {
+			break
+		}
+		at += 1
+	}
+	return read(out)
+}
+
+/**
+ * Verifies the whole `text` as canonical JSON in one zero-AST pass (`verifyCanonical`), requires a top-level JSON
+ * object, and parses ONLY the named top-level fields in `wanted` (skipping large sibling fields such as `objects`
+ * without allocating their AST).
+ */
+export const readCanonicalFields = (
+	text: string,
+	wanted: ReadonlyArray<string>
+): Read<ReadonlyMap<string, unknown>> => {
+	const raw = readCanonicalFieldTexts(text, wanted)
+	if (raw.kind === "malformed") {
+		return raw
+	}
+	const out = new Map<string, unknown>()
+	for (const [k, slice] of raw.value) {
+		out.set(k, jsonValue(slice))
+	}
+	return read(out)
+}
+
 const exactly = (v: unknown, members: ReadonlyArray<string>, what: string): Read<JsonRecord> => {
 	if (!isRecord(v)) {
 		return malformed(`${what} is no object`)
@@ -1385,7 +1540,8 @@ const retireText = (r: RetireDeclaration): string =>
 const stepText = (s: DataStep): string =>
 	`{"args":[${s.args.map(jsonString).join(",")}],"claims":${jsonString(s.claims)},"principal":${jsonString(s.principal)},"program":${jsonString(s.program)}}`
 
-const historyText = (h: HistoryText): string => {
+/** Canonical JSON serialization of an installation's committed history, as carried by engine requests. */
+export const historyText = (h: HistoryText): string => {
 	switch (h.kind) {
 		case "fresh":
 			return `{"kind":"fresh"}`

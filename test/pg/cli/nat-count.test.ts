@@ -784,6 +784,10 @@ const runScenario2 = (checkoutRoot: string, pg: PgMember, database: string) =>
 			for (const a of genV1.admin) {
 				yield* fs.writeFileString(`${dir}/admin/${a.root}.ts`, a.text)
 			}
+			for (const r of genV1.reports) {
+				yield* fs.makeDirectory(`${dir}/reports/${r.root}`, { recursive: true })
+				yield* fs.writeFileString(`${dir}/reports/${r.root}/${r.name}`, r.text)
+			}
 			for (const m of genV1.modules) {
 				const stem = Str.endsWith(".ts")(m.module) ? Str.slice(0, -3)(m.module) : m.module
 				yield* fs.writeFileString(`${dir}/${stem}.g.js`, m.js)
@@ -832,6 +836,7 @@ const runScenario2 = (checkoutRoot: string, pg: PgMember, database: string) =>
 			)
 
 			yield* fs.remove(`${dir}/admin`, { recursive: true })
+			yield* fs.remove(`${dir}/reports`, { recursive: true })
 			yield* fs.remove(`${dir}/natcountleg.schema.g.js`)
 			yield* fs.remove(`${dir}/natcountleg.schema.g.d.ts`)
 			yield* ok(["generate", "grizzle.config.ts"])

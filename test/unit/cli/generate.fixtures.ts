@@ -13,6 +13,7 @@ import type { Case } from "@bjornpagen/testing/property"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import {
 	Array as Arr,
+	Console,
 	Effect,
 	FileSystem,
 	Option,
@@ -27,7 +28,7 @@ import {
 	verifyOnlineFolderResumable
 } from "#cli/apply.ts"
 import { type Declared, parseCommand } from "#cli/command.ts"
-import { type Engine } from "#cli/engine.ts"
+import { type Engine, engineInSource, type ExpectedEngineIdentity } from "#cli/engine.ts"
 import {
 	type CliError,
 	type CliReason,
@@ -37,10 +38,13 @@ import {
 	type Staleness
 } from "#cli/errors.ts"
 import { check, generate } from "#cli/generate.ts"
+import { runCliWith } from "#cli/main.ts"
 import { migrateNew } from "#cli/migrate.ts"
 import { loadProject, type Project } from "#cli/project.ts"
 import { copyFile, copyTree, fileText, joinPath, repoRoot } from "#test/support/files.ts"
 import { answerTo } from "#test/unit/cli/stand-in-engine.ts"
+
+const absentEngine: ExpectedEngineIdentity = { kind: "absent" }
 
 const here = import.meta.dirname
 
@@ -220,20 +224,22 @@ export const generateThenCheck = (t: Tamper, c: Case<TamperSituation>) =>
 	inScratch((project) =>
 		Effect.gen(function* () {
 			const fs = yield* FileSystem.FileSystem
-			const stray = yield* Effect.flip(generate(project, engine("publish-unknown")))
+			const stray = yield* Effect.flip(generate(project, engine("publish-unknown"), absentEngine))
 			assert.equal(
 				stray.reason._tag,
 				"EngineFault",
 				"publications naming no installation are the engine's fault"
 			)
-			const strayClient = yield* Effect.flip(generate(project, engine("client-unknown")))
+			const strayClient = yield* Effect.flip(
+				generate(project, engine("client-unknown"), absentEngine)
+			)
 			assert.equal(
 				strayClient.reason._tag,
 				"EngineFault",
 				"clients naming no installation are the engine's fault"
 			)
 			yield* migrateNew(project, engine("generate"), "init", emptyDeclared(), [])
-			yield* generate(project, engine("generate"))
+			yield* generate(project, engine("generate"), absentEngine)
 			const js = yield* fs.readFileString(joinPath(project.root, "app.schema.g.js"))
 			assert.equal(js, 'export const roots = "Shop"\n', "the module's pair is the engine's answer")
 			const clientFile = yield* fs.readFileString(
@@ -254,14 +260,14 @@ export const generateThenCheck = (t: Tamper, c: Case<TamperSituation>) =>
 				'{"format":"grizzle.publications","publications":[],"root":"Shop","version":1}\n',
 				"the installation's publications are written by its root"
 			)
-			yield* check(project, engine("generate"))
+			yield* check(project, engine("generate"), absentEngine)
 			yield* tamperWith(project, t)
 			if (t === "none") {
-				yield* check(project, engine("generate"))
+				yield* check(project, engine("generate"), absentEngine)
 			} else if (t === "unowned" || t === "linked") {
 				c.note(situationOf[t])
 				for (const run of [check, generate]) {
-					const { reason } = yield* Effect.flip(run(project, engine("generate")))
+					const { reason } = yield* Effect.flip(run(project, engine("generate"), absentEngine))
 					const want = refusedWith[t]
 					assert.equal(reason._tag, want.tag, "the refusal names why")
 					assert.deepEqual(
@@ -275,17 +281,17 @@ export const generateThenCheck = (t: Tamper, c: Case<TamperSituation>) =>
 				c.note(situationOf[t])
 				const [first, ...rest] = expected[t]
 				if (first === undefined) {
-					yield* check(project, engine("generate"))
+					yield* check(project, engine("generate"), absentEngine)
 				} else {
-					const { reason } = yield* Effect.flip(check(project, engine("generate")))
+					const { reason } = yield* Effect.flip(check(project, engine("generate"), absentEngine))
 					assert.equal(reason._tag, "Stale", "the refusal is Stale")
 					if (reason._tag === "Stale") {
 						assert.deepEqual(reason.files, [first, ...rest], "naming each file and how it is stale")
 					}
 				}
 			}
-			yield* generate(project, engine("generate"))
-			yield* check(project, engine("generate"))
+			yield* generate(project, engine("generate"), absentEngine)
+			yield* check(project, engine("generate"), absentEngine)
 			if (t === "vendored") {
 				const kept = yield* fs.exists(joinPath(project.root, vendored))
 				assert.equal(kept, true, "generate never deletes a file it never wrote")
@@ -421,8 +427,8 @@ export const checkedOverCommitted = (f: Committed, c: Case<Committed>) =>
 				lines,
 				"a draft and an apply take the folder, or refuse it at the file that cannot resume"
 			)
-			yield* generate(project, engine("generate"))
-			yield* check(project, engine("generate"))
+			yield* generate(project, engine("generate"), absentEngine)
+			yield* check(project, engine("generate"), absentEngine)
 		})
 	)
 
@@ -450,7 +456,9 @@ export const refusalAtItsLine = (name: RefusedAt) =>
 		Effect.gen(function* () {
 			const fs = yield* FileSystem.FileSystem
 			const line = yield* declarationLine(name)
-			const { reason } = yield* Effect.flip(generate(project, engine(`refuse:${name}`)))
+			const { reason } = yield* Effect.flip(
+				generate(project, engine(`refuse:${name}`), absentEngine)
+			)
 			assert.equal(reason._tag, "Refused", "the refusal is the author's")
 			if (reason._tag === "Refused") {
 				const [first] = reason.diagnostics
@@ -530,6 +538,7 @@ export type UndraftedSituation =
 	| "planAdvice changed without draft"
 	| "declared retirement undrafted"
 	| "multi-installation declared retirement with unrelated retirement"
+	| "premature head retirement on clean bundle"
 	| "multi-installation one undrafted"
 	| "corrupted or missing committed snapshot"
 
@@ -541,6 +550,7 @@ export const undraftedCases: Gen<UndraftedSituation> = (s) =>
 			"planAdvice changed without draft",
 			"declared retirement undrafted",
 			"multi-installation declared retirement with unrelated retirement",
+			"premature head retirement on clean bundle",
 			"multi-installation one undrafted",
 			"corrupted or missing committed snapshot"
 		] as const)
@@ -578,8 +588,8 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 			const fs = yield* FileSystem.FileSystem
 			c.note(u)
 			if (u === "no folder yet") {
-				yield* generate(project, engine("generate"))
-				const { reason } = yield* Effect.flip(check(project, engine("generate")))
+				yield* generate(project, engine("generate"), absentEngine)
+				const { reason } = yield* Effect.flip(check(project, engine("generate"), absentEngine))
 				assert.equal(reason._tag, "Undrafted", "fresh project with zero folders fails Undrafted")
 				assert.deepEqual(
 					diagnosticOf(reason),
@@ -592,11 +602,12 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 					"GZ0937 names the root with no folder"
 				)
 				yield* migrateNew(project, engine("generate"), "init", emptyDeclared(), [])
-				yield* check(project, engine("generate"))
+				yield* check(project, engine("generate"), absentEngine)
 				return
 			}
 			if (
 				u === "multi-installation declared retirement with unrelated retirement" ||
+				u === "premature head retirement on clean bundle" ||
 				u === "multi-installation one undrafted"
 			) {
 				const bundleDir = joinPath(project.root, "bundle")
@@ -611,13 +622,30 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 					rootSchemaModule("Beta", 64)
 				)
 				const initialBundle = yield* loadProject(joinPath(bundleDir, "grizzle.config.ts"))
-				const mode =
-					u === "multi-installation declared retirement with unrelated retirement"
-						? "breaking-retire"
-						: "generate"
+				const mode = u === "multi-installation one undrafted" ? "generate" : "breaking-retire"
 				yield* migrateNew(initialBundle, engine(mode), "init", emptyDeclared(), [])
-				yield* generate(initialBundle, engine(mode))
-				yield* check(initialBundle, engine(mode))
+				yield* generate(initialBundle, engine(mode), absentEngine)
+				yield* check(initialBundle, engine(mode), absentEngine)
+
+				if (u === "premature head retirement on clean bundle") {
+					const withPrematureBeta = {
+						...initialBundle,
+						retirements: [{ root: "Beta", ordinal: 0 }]
+					}
+					const { reason } = yield* Effect.flip(
+						check(withPrematureBeta, engine("breaking-retire"), absentEngine)
+					)
+					assert.equal(
+						reason._tag,
+						"Refused",
+						`premature head retirement on unchanged bundle must fail Refused GZ1018: ${Arr.join(diagnosticOf(reason).lines, "; ")}`
+					)
+					assert.ok(
+						Arr.some(diagnosticOf(reason).lines, (l) => Str.includes("GZ1018")(l)),
+						`premature head retirement reports GZ1018: ${Arr.join(diagnosticOf(reason).lines, "; ")}`
+					)
+					return
+				}
 
 				const editedDir = joinPath(project.root, "bundle-edited")
 				yield* fs.makeDirectory(editedDir)
@@ -633,8 +661,8 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 					)
 					yield* copyTree(fs, joinPath(bundleDir, "migrations"), joinPath(editedDir, "migrations"))
 					const edited = yield* loadProject(joinPath(editedDir, "grizzle.config.ts"))
-					yield* generate(edited, engine("generate"))
-					const { reason } = yield* Effect.flip(check(edited, engine("generate")))
+					yield* generate(edited, engine("generate"), absentEngine)
+					const { reason } = yield* Effect.flip(check(edited, engine("generate"), absentEngine))
 					assert.equal(reason._tag, "Undrafted", "bundle with one undrafted root fails Undrafted")
 					assert.deepEqual(
 						diagnosticOf(reason),
@@ -647,8 +675,8 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 						"GZ0937 names only the undrafted root in the bundle"
 					)
 					yield* migrateNew(edited, engine("generate"), "beta_v2", emptyDeclared(), [])
-					yield* generate(edited, engine("generate"))
-					yield* check(edited, engine("generate"))
+					yield* generate(edited, engine("generate"), absentEngine)
+					yield* check(edited, engine("generate"), absentEngine)
 					return
 				}
 
@@ -662,7 +690,7 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 				)
 				yield* copyTree(fs, joinPath(bundleDir, "migrations"), joinPath(editedDir, "migrations"))
 				const edited = yield* loadProject(joinPath(editedDir, "grizzle.config.ts"))
-				yield* generate(edited, engine("breaking-retire"))
+				yield* generate(edited, engine("breaking-retire"), absentEngine)
 				const withUnrelatedBetaRetirement = {
 					...edited,
 					retirements: [
@@ -671,7 +699,7 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 					]
 				}
 				const { reason: unusedBetaReason } = yield* Effect.flip(
-					check(withUnrelatedBetaRetirement, engine("breaking-retire"))
+					check(withUnrelatedBetaRetirement, engine("breaking-retire"), absentEngine)
 				)
 				assert.equal(
 					unusedBetaReason._tag,
@@ -684,7 +712,7 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 				)
 				const withAlphaOnly = { ...edited, retirements: [{ root: "Alpha", ordinal: 0 }] }
 				const { reason: undraftedAlphaReason } = yield* Effect.flip(
-					check(withAlphaOnly, engine("breaking-retire"))
+					check(withAlphaOnly, engine("breaking-retire"), absentEngine)
 				)
 				assert.equal(
 					undraftedAlphaReason._tag,
@@ -708,9 +736,9 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 					emptyDeclared(),
 					[]
 				)
-				yield* generate(withAlphaOnly, engine("breaking-retire"))
+				yield* generate(withAlphaOnly, engine("breaking-retire"), absentEngine)
 				const { reason: staleAlphaReason } = yield* Effect.flip(
-					check(withAlphaOnly, engine("breaking-retire"))
+					check(withAlphaOnly, engine("breaking-retire"), absentEngine)
 				)
 				assert.equal(
 					staleAlphaReason._tag,
@@ -721,22 +749,22 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 					Arr.some(diagnosticOf(staleAlphaReason).lines, Str.includes("GZ1017")),
 					`GZ1017 refuses stale Alpha retirement: ${Arr.join(diagnosticOf(staleAlphaReason).lines, "; ")}`
 				)
-				yield* check(edited, engine("breaking-retire"))
+				yield* check(edited, engine("breaking-retire"), absentEngine)
 				return
 			}
 			yield* migrateNew(project, engine("generate"), "init", emptyDeclared(), [])
-			yield* generate(project, engine("generate"))
-			yield* check(project, engine("generate"))
+			yield* generate(project, engine("generate"), absentEngine)
+			yield* check(project, engine("generate"), absentEngine)
 			if (u === "corrupted or missing committed snapshot") {
 				const snapshotPath = joinPath(project.root, "migrations/Shop/1_init/snapshot.json")
 				const validSnapshot = yield* fs.readFileString(snapshotPath)
 				yield* fs.remove(snapshotPath)
-				const missing = yield* Effect.flip(check(project, engine("generate")))
+				const missing = yield* Effect.flip(check(project, engine("generate"), absentEngine))
 				assert.equal(missing.reason._tag, "SnapshotMissing", "missing snapshot.json fails GZ0906")
 				assert.equal(diagnosticOf(missing.reason).status, 1)
 
 				yield* fs.writeFileString(snapshotPath, "{corrupt json")
-				const malformed = yield* Effect.flip(check(project, engine("generate")))
+				const malformed = yield* Effect.flip(check(project, engine("generate"), absentEngine))
 				assert.equal(
 					malformed.reason._tag,
 					"SnapshotMalformed",
@@ -747,19 +775,19 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 				yield* fs.writeFileString(snapshotPath, validSnapshot)
 				const misnamedDir = joinPath(project.root, "migrations/Shop/02_bad")
 				yield* fs.makeDirectory(misnamedDir)
-				const misnamed = yield* Effect.flip(check(project, engine("generate")))
+				const misnamed = yield* Effect.flip(check(project, engine("generate"), absentEngine))
 				assert.equal(misnamed.reason._tag, "FolderMisnamed", "misnamed folder fails GZ0923")
 				assert.equal(diagnosticOf(misnamed.reason).status, 1)
 				yield* fs.remove(misnamedDir, { recursive: true })
 
 				const gapDir = joinPath(project.root, "migrations/Shop/3_gap")
 				yield* fs.makeDirectory(gapDir)
-				const gap = yield* Effect.flip(check(project, engine("generate")))
+				const gap = yield* Effect.flip(check(project, engine("generate"), absentEngine))
 				assert.equal(gap.reason._tag, "Diverged", "ordinal gap fails GZ0917")
 				assert.equal(diagnosticOf(gap.reason).status, 1)
 				yield* fs.remove(gapDir, { recursive: true })
 
-				yield* check(project, engine("generate"))
+				yield* check(project, engine("generate"), absentEngine)
 				return
 			}
 			if (u === "declared retirement undrafted") {
@@ -777,9 +805,9 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 				)
 				yield* copyTree(fs, joinPath(project.root, "migrations"), joinPath(altDir, "migrations"))
 				const undeclared = yield* loadProject(joinPath(altDir, "grizzle.config.ts"))
-				yield* generate(undeclared, engine("breaking-retire"))
+				yield* generate(undeclared, engine("breaking-retire"), absentEngine)
 				const { reason: noRetReason } = yield* Effect.flip(
-					check(undeclared, engine("breaking-retire"))
+					check(undeclared, engine("breaking-retire"), absentEngine)
 				)
 				assert.equal(
 					noRetReason._tag,
@@ -795,7 +823,7 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 					retirements: [{ root: "Shop", ordinal: 0 }]
 				}
 				const { reason: retReason } = yield* Effect.flip(
-					check(withRetirement, engine("breaking-retire"))
+					check(withRetirement, engine("breaking-retire"), absentEngine)
 				)
 				assert.equal(
 					retReason._tag,
@@ -803,9 +831,9 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 					`declared retirement whose folder is undrafted answers GZ0937 Undrafted, not GZ1016: ${Arr.join(diagnosticOf(retReason).lines, "; ")}`
 				)
 				yield* migrateNew(withRetirement, engine("breaking-retire"), "retire", emptyDeclared(), [])
-				yield* generate(withRetirement, engine("breaking-retire"))
+				yield* generate(withRetirement, engine("breaking-retire"), absentEngine)
 				const { reason: staleReason } = yield* Effect.flip(
-					check(withRetirement, engine("breaking-retire"))
+					check(withRetirement, engine("breaking-retire"), absentEngine)
 				)
 				assert.equal(
 					staleReason._tag,
@@ -816,7 +844,7 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 					Arr.some(diagnosticOf(staleReason).lines, Str.includes("GZ1017")),
 					`GZ1017 refuses stale Shop retirement: ${Arr.join(diagnosticOf(staleReason).lines, "; ")}`
 				)
-				yield* check(undeclared, engine("breaking-retire"))
+				yield* check(undeclared, engine("breaking-retire"), absentEngine)
 				return
 			}
 			let nextProject = project
@@ -838,8 +866,8 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 				yield* copyTree(fs, joinPath(project.root, "migrations"), joinPath(altDir, "migrations"))
 				nextProject = yield* loadProject(joinPath(altDir, "grizzle.config.ts"))
 			}
-			yield* generate(nextProject, engine("generate"))
-			const { reason } = yield* Effect.flip(check(nextProject, engine("generate")))
+			yield* generate(nextProject, engine("generate"), absentEngine)
+			const { reason } = yield* Effect.flip(check(nextProject, engine("generate"), absentEngine))
 			assert.equal(reason._tag, "Undrafted", `${u} fails Undrafted`)
 			assert.deepEqual(
 				diagnosticOf(reason),
@@ -852,8 +880,8 @@ export const checkRefusesUndrafted = (u: UndraftedSituation, c: Case<UndraftedSi
 				"GZ0937 names the stale latest folder"
 			)
 			yield* migrateNew(nextProject, engine("generate"), "update", emptyDeclared(), [])
-			yield* generate(nextProject, engine("generate"))
-			yield* check(nextProject, engine("generate"))
+			yield* generate(nextProject, engine("generate"), absentEngine)
+			yield* check(nextProject, engine("generate"), absentEngine)
 		})
 	)
 
@@ -872,3 +900,227 @@ export const malformedAnswersAreRefused = (m: Malformed, c: Case<Malformed>) =>
 		)
 		assert.equal(readAnswer(lines[m]).kind, "malformed", "the malformed line is refused")
 	})
+
+const engineAgreementCases = [
+	"matching-identity-passes",
+	"mismatched-identity-refused-generate",
+	"mismatched-identity-refused-check",
+	"malformed-build-report-refused",
+	"omitted-build-report-refused",
+	"cli-run-generate-passes-engine-identity",
+	"cli-run-check-passes-engine-identity",
+	"half-unpacked-engine-same-refusal-in-generate-and-ready"
+] as const
+
+export type EngineAgreementSituation = (typeof engineAgreementCases)[number]
+
+export const engineAgreementSpace: Gen<EngineAgreementSituation> = (s) =>
+	s.draw(element(engineAgreementCases))
+
+const idAlpha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+const idBeta = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+const knownEngineAt = "/opt/grizzle/targets/linux-arm64"
+
+/**
+ * Verifies `compile` (shared by `generate` and `check`) refuses an engine answer whose `build.json` omits the report,
+ * is malformed, or declares a `build.engine` differing from the resolved engine artifact's declared identity (`GZ0920`,
+ * exit 70) without writing a single output file.
+ */
+export const checkEngineIdentityAgreement = (
+	mode: EngineAgreementSituation,
+	c: Case<EngineAgreementSituation>
+) =>
+	inScratch((project) =>
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
+			c.note(mode)
+			const expectedAlpha: ExpectedEngineIdentity = {
+				kind: "known",
+				identity: idAlpha,
+				at: knownEngineAt
+			}
+			const expectedBeta: ExpectedEngineIdentity = {
+				kind: "known",
+				identity: idBeta,
+				at: knownEngineAt
+			}
+			const silentConsole = (captured: Array<string>): Console.Console => {
+				const noop = (): void => undefined
+				return {
+					assert: noop,
+					clear: noop,
+					count: noop,
+					countReset: noop,
+					debug: noop,
+					dir: noop,
+					dirxml: noop,
+					error: (...args: ReadonlyArray<unknown>) => {
+						captured.push(Arr.join(Arr.map(args, String), " "))
+					},
+					group: noop,
+					groupCollapsed: noop,
+					groupEnd: noop,
+					info: noop,
+					log: noop,
+					table: noop,
+					time: noop,
+					timeEnd: noop,
+					timeLog: noop,
+					trace: noop,
+					warn: noop
+				}
+			}
+			switch (mode) {
+				case "matching-identity-passes": {
+					yield* migrateNew(project, engine("generate"), "init", emptyDeclared(), [])
+					yield* generate(project, engine(`build-report:${idAlpha}`), expectedAlpha)
+					yield* check(project, engine(`build-report:${idAlpha}`), expectedAlpha)
+					return
+				}
+				case "mismatched-identity-refused-generate": {
+					const err = yield* Effect.flip(
+						generate(project, engine(`build-report:${idAlpha}`), expectedBeta)
+					)
+					assert.equal(err.reason._tag, "EngineFault")
+					assert.equal(diagnosticOf(err.reason).status, 70)
+					const line = Arr.join(diagnosticOf(err.reason).lines, "\n")
+					assert.ok(Str.includes(idBeta)(line) && Str.includes(idAlpha)(line), line)
+					assert.ok(Str.includes(knownEngineAt)(line), line)
+					assert.ok(
+						Str.includes(`repack or reinstall the engine at ${knownEngineAt}`)(line),
+						`mismatched identity refusal must name repack/reinstall remedy: ${line}`
+					)
+					assert.equal(
+						yield* fs.exists(joinPath(project.root, "reports/Shop/build.json")),
+						false,
+						"mismatched engine identity writes no build.json"
+					)
+					return
+				}
+				case "mismatched-identity-refused-check": {
+					const err = yield* Effect.flip(
+						check(project, engine(`build-report:${idAlpha}`), expectedBeta)
+					)
+					assert.equal(err.reason._tag, "EngineFault")
+					assert.equal(diagnosticOf(err.reason).status, 70)
+					const line = Arr.join(diagnosticOf(err.reason).lines, "\n")
+					assert.ok(
+						Str.includes(`repack or reinstall the engine at ${knownEngineAt}`)(line),
+						`mismatched identity refusal in check must name repack/reinstall remedy: ${line}`
+					)
+					return
+				}
+				case "malformed-build-report-refused": {
+					const err = yield* Effect.flip(
+						generate(project, engine("build-report-malformed"), expectedAlpha)
+					)
+					assert.equal(err.reason._tag, "EngineFault")
+					assert.equal(diagnosticOf(err.reason).status, 70)
+					const line = Arr.join(diagnosticOf(err.reason).lines, "\n")
+					assert.ok(
+						Str.includes("answered a malformed reports/Shop/build.json")(line) &&
+							Str.includes(`repack or reinstall the engine at ${knownEngineAt}`)(line),
+						`malformed build report refusal must name repack/reinstall remedy: ${line}`
+					)
+					assert.equal(
+						Str.includes("run grizzle generate")(line),
+						false,
+						`generate must not tell the user to run grizzle generate: ${line}`
+					)
+					return
+				}
+				case "omitted-build-report-refused": {
+					const err = yield* Effect.flip(generate(project, engine("generate"), expectedAlpha))
+					assert.equal(err.reason._tag, "EngineFault")
+					assert.equal(diagnosticOf(err.reason).status, 70)
+					const line = Arr.join(diagnosticOf(err.reason).lines, "\n")
+					assert.ok(
+						Str.includes("omitted reports/Shop/build.json")(line) &&
+							Str.includes(`repack or reinstall the engine at ${knownEngineAt}`)(line),
+						`omitted build report refusal must name repack/reinstall remedy: ${line}`
+					)
+					return
+				}
+				case "cli-run-generate-passes-engine-identity":
+				case "cli-run-check-passes-engine-identity": {
+					const lines: Array<string> = []
+					const sub = mode === "cli-run-generate-passes-engine-identity" ? "generate" : "check"
+					const status = yield* runCliWith(
+						[sub, "grizzle.config.ts"],
+						project.root,
+						{
+							engine: Effect.succeed(engine(`build-report:${idAlpha}`)),
+							identity: Effect.succeed(expectedBeta)
+						},
+						loadProject
+					).pipe(Effect.provideService(Console.Console, silentConsole(lines)))
+					assert.equal(
+						status,
+						70,
+						`runCliWith ${sub} must fail 70 when manifest identity disagrees with build.engine: ${Arr.join(lines, "; ")}`
+					)
+					const out = Arr.join(lines, "\n")
+					assert.ok(
+						Str.includes("GZ0920")(out) &&
+							Str.includes(idAlpha)(out) &&
+							Str.includes(`repack or reinstall the engine at ${knownEngineAt}`)(out),
+						out
+					)
+					return
+				}
+				case "half-unpacked-engine-same-refusal-in-generate-and-ready": {
+					yield* Effect.scoped(
+						Effect.gen(function* () {
+							const halfDir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-half-target-" })
+							yield* fs.writeFileString(joinPath(halfDir, "grizzle-compile"), "#!/bin/sh\n")
+							const halfSource = engineInSource(halfDir, "linux-arm64")
+							const genLines: Array<string> = []
+							const genStatus = yield* runCliWith(
+								["generate", "grizzle.config.ts"],
+								project.root,
+								halfSource,
+								loadProject
+							).pipe(Effect.provideService(Console.Console, silentConsole(genLines)))
+							const readyLines: Array<string> = []
+							const readyStatus = yield* runCliWith(
+								["ready", "grizzle.config.ts"],
+								project.root,
+								halfSource,
+								loadProject
+							).pipe(Effect.provideService(Console.Console, silentConsole(readyLines)))
+							assert.equal(
+								genStatus,
+								70,
+								`generate half-unpacked must exit 70: ${Arr.join(genLines, "; ")}`
+							)
+							assert.equal(
+								readyStatus,
+								70,
+								`ready half-unpacked must exit 70: ${Arr.join(readyLines, "; ")}`
+							)
+							const genOut = Arr.join(genLines, "\n")
+							const readyOut = Arr.join(readyLines, "\n")
+							assert.equal(
+								genOut,
+								readyOut,
+								"half-unpacked target directory must produce the exact same diagnostic in generate and ready"
+							)
+							assert.ok(
+								Str.includes("GZ0920")(genOut) &&
+									Str.includes(
+										`the engine's target directory ${halfDir} holds files without engine.json; repack or reinstall the engine`
+									)(genOut),
+								genOut
+							)
+							assert.equal(
+								Str.includes("is not installed")(genOut),
+								false,
+								`half-unpacked target must not say is not installed: ${genOut}`
+							)
+						})
+					)
+					return
+				}
+			}
+		})
+	)

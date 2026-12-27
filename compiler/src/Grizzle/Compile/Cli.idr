@@ -52,6 +52,9 @@ record Installation where
   inputAt : JsonPath
   input   : CompileInput
   locateNodes : List JsonPath -> List (Lookup Nat)
+  descriptionText : String
+  emitText : String
+  historyText : String
   history : History Folders
   installer : InstallerPrivilege
   advice  : AdviceMode
@@ -391,9 +394,9 @@ rawRoot (JObject ms) = case member descriptionMember ms of
 rawRoot _ = Missing
 
 -- An input at its path: its root held against the installation before it, then decoded where it stands.
-readInput : After -> Nat -> JsonPath -> History Folders -> InstallerPrivilege -> AdviceMode -> RetireDeclaration -> List DataStep -> Json
+readInput : After -> Nat -> JsonPath -> String -> History Folders -> InstallerPrivilege -> AdviceMode -> RetireDeclaration -> List DataStep -> Json
          -> Reading Installation
-readInput after i at hist installer advice retires steps raw@(JObject ms) = do
+readInput after i at histText hist installer advice retires steps raw@(JObject ms) = do
   case rawRoot raw of
     Found r =>
       if follows after r then Ok ()
@@ -404,8 +407,9 @@ readInput after i at hist installer advice retires steps raw@(JObject ms) = do
     NotDecoded (MkUnreadable code path message) => Stop (MkUnreadable code (at ++ path) message)
     Decoded decoded => do
       src <- required at descriptionMember ms
-      Ok (MkInstallation i at decoded (sourceNodes src) hist installer advice retires steps)
-readInput _ _ at _ _ _ _ _ _ = nonCanonical at "not a compile input: an object"
+      emitJson <- required at "emit" ms
+      Ok (MkInstallation i at decoded (sourceNodes src) (printJson src) (printJson emitJson) histText hist installer advice retires steps)
+readInput _ _ at _ _ _ _ _ _ _ = nonCanonical at "not a compile input: an object"
 
 -- The elements of a request's sequence of installations, each read by `one` (given the order so far, its ordinal and
 -- its path), each after the one before it by root.
@@ -426,6 +430,11 @@ sequenceOf at _ _ (JArray []) = nonCanonical at "no installation"
 sequenceOf at _ _ _           = nonCanonical at "not an array"
 
 -- The installer, as the configuration states it.
+export
+installerText : InstallerPrivilege -> String
+installerText BootstrapSuperuser   = "bootstrapSuperuser"
+installerText ManagedAdministrator = "managedAdministrator"
+
 readInstaller : JsonPath -> Json -> Reading InstallerPrivilege
 readInstaller _ (JString "bootstrapSuperuser")   = Ok BootstrapSuperuser
 readInstaller _ (JString "managedAdministrator") = Ok ManagedAdministrator
@@ -492,7 +501,7 @@ installedWith after i at h raw ins p retires steps = do
   hist <- readHistory (at ++ [AtKey "history"]) h
   installer <- readInstaller (at ++ [AtKey "installer"]) ins
   advice <- readAdvice (at ++ [AtKey "planAdvice"]) p
-  readInput after i (at ++ [AtKey "input"]) hist installer advice retires steps raw
+  readInput after i (at ++ [AtKey "input"]) (printJson h) hist installer advice retires steps raw
 
 -- An installation as `generate` carries it: its history, input, installer and plan-advice switch, no retirement.
 installed : After -> Nat -> JsonPath -> Json -> Reading Installation

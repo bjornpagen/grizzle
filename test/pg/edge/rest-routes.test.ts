@@ -273,6 +273,21 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			const ownersDel = at(result, "ownersAfterDel", "body")
 			assert.ok(isArray(ownersDel) && ownersDel.items.length === 0, "DELETE removed owner")
 
+			const manifestBefore = yield* fs.readFileString(`${dir}/grizzle.generated.json`)
+			const manifestFiles = at(jsonOf(manifestBefore, "grizzle.generated.json"), "files")
+			assert.ok(isArray(manifestFiles), "grizzle.generated.json lists generated files")
+			const nonBuildBefore = new Map<string, string>()
+			const buildReportPath = `reports/${root}/build.json`
+			for (const entry of manifestFiles.items) {
+				if (typeof entry === "string" && entry !== buildReportPath) {
+					nonBuildBefore.set(entry, yield* fs.readFileString(`${dir}/${entry}`))
+				}
+			}
+			assert.ok(
+				nonBuildBefore.size > 0,
+				"generated manifest records emitted modules, admin, clients, and OpenAPI docs beside build.json"
+			)
+
 			const snapText = yield* fs.readFileString(`${dir}/migrations/${root}/1_init/snapshot.json`)
 			const legacyText = Str.replaceAll(
 				',"query":[],"status":"200"',
@@ -290,11 +305,48 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				`packages/cli readSnapshot carries forward legacy v5 RouteDesc without query/status: ${JSON.stringify(legacyRead)}`
 			)
 			yield* fs.writeFileString(`${dir}/migrations/${root}/1_init/snapshot.json`, legacyText)
+			const checkedBeforeRegen = yield* run(["check", "grizzle.config.ts"])
+			assert.deepEqual(
+				{ status: checkedBeforeRegen.status, lines: checkedBeforeRegen.lines },
+				{
+					status: 1,
+					lines: [
+						`${buildReportPath} GZ0911 differs from what generate writes; run grizzle generate`
+					]
+				},
+				`Idris Ddl.Snapshot carries forward legacy v5 RouteDesc leaving every generated output other than ${buildReportPath} byte-identical: ${Arr.join(checkedBeforeRegen.lines, "; ")}`
+			)
+			const generatedLegacy = yield* run(["generate", "grizzle.config.ts"])
+			assert.equal(
+				generatedLegacy.status,
+				0,
+				`Idris generate carries forward legacy v5 RouteDesc without query/status: ${Arr.join(generatedLegacy.lines, "; ")}`
+			)
+			const manifestAfter = yield* fs.readFileString(`${dir}/grizzle.generated.json`)
+			assert.equal(
+				manifestAfter,
+				manifestBefore,
+				"manifest is byte-identical after regenerating over legacy v5 snapshot"
+			)
+			for (const [relPath, beforeText] of nonBuildBefore) {
+				const afterText = yield* fs.readFileString(`${dir}/${relPath}`)
+				assert.equal(
+					afterText,
+					beforeText,
+					`${relPath} is byte-identical after regenerating over legacy v5 snapshot`
+				)
+			}
 			const checkedLegacy = yield* run(["check", "grizzle.config.ts"])
 			assert.equal(
 				checkedLegacy.status,
 				0,
 				`Idris Ddl.Snapshot carries forward legacy v5 RouteDesc without query/status: ${Arr.join(checkedLegacy.lines, "; ")}`
+			)
+			const readyLegacy = yield* run(["ready", "grizzle.config.ts"])
+			assert.equal(
+				readyLegacy.status,
+				0,
+				`grizzle ready passes over legacy v5 head snapshot on PostgreSQL 19: ${Arr.join(readyLegacy.lines, "; ")}`
 			)
 
 			const bad204Dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-edge-bad204-" })

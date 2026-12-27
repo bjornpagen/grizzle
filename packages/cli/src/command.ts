@@ -144,6 +144,8 @@ export const usage = `Usage:
       first file whose reply was lost, or committing pre-online statements (if only the COMMIT reply
       was lost), and in both outcomes the next run reads the catalog via read-only probes and
       converges; an applied folder is a no-op.
+      Verifies admin/<key>.ts against reports/<key>/build.json (closing lone admin edits and malformed
+      reports while accepting a stale self-consistent pair).
       With --report, also prints the measured post-startup PostgreSQL wire query/sync round-trip counts
       (main connection and parallel crossing workers separately, connection count) and local elapsed time
       so a rehearsal can estimate added post-startup network latency (mainRoundTrips * prodRttMs for one
@@ -152,17 +154,19 @@ export const usage = `Usage:
       server execution, lock waits, and bandwidth transfer time).
   grizzle ready <config>
       read-only deploy pre-flight against the database PostgreSQL's environment names (PGHOST, PGDATABASE, ...):
-      prove every installation is installed, in state ready, and accepts this build's compiled contract
-      (read from its generated schema modules), taking no write locks and creating no leases; exit 1 if any
-      installation is not ready (GZ0938).
+      check generated artifacts against reports/<key>/build.json and grizzle.generated.json (closing stale
+      outputs, accidental edits, and partial checkouts) and prove every installation is installed, in state
+      ready, and accepts this build's compiled contract (read from its generated schema modules), taking no
+      write locks and creating no leases; exit 1 if any installation is not ready (GZ0938).
   grizzle drain <config> <deployment>...
       end every lease of each named deployment, in every installation the database holds, in one transaction:
-      run it once a deployment is gone, when grizzle migrate refuses a folder over its leases (GZ0918). Refused,
-      and nothing drained, if a named deployment holds no lease (the deployments that do are listed) or another
-      session holds an installation's history lock (a migration in flight). PostgreSQL records nothing that tells
-      a deployment that still serves from one that is gone, so naming one that still serves is not refused: its
-      leases end, it leases again at its next cold start, and once a folder retires its contract each of its
-      calls is refused whole as stale.
+      run it once a deployment is gone, when grizzle migrate refuses a folder over its leases (GZ0918). Verifies
+      admin/<key>.ts against reports/<key>/build.json (closing lone admin edits and malformed reports while
+      accepting a stale self-consistent pair). Refused, and nothing drained, if a named deployment holds no lease
+      (the deployments that do are listed) or another session holds an installation's history lock (a migration
+      in flight). PostgreSQL records nothing that tells a deployment that still serves from one that is gone, so
+      naming one that still serves is not refused: its leases end, it leases again at its next cold start, and
+      once a folder retires its contract each of its calls is refused whole as stale.
 
 <config> is the configuration file, grizzle.config.ts by convention, absolute or relative to the directory
 grizzle runs in; its directory is the project root every path is read from.

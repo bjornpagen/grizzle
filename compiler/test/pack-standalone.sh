@@ -161,18 +161,20 @@ verify_pack_repo_sources() {
 
 provenance_error=""
 verified_source_key=""
+verified_engine_identity=""
 verified_ss_sha256=""
 verified_stamp_head=""
 
 verify_ss_provenance() {
-	local ss=$1 expected_key=$2
+	local ss=$1 expected_key=$2 expected_eid=$3
 	local stamp="${ss}.stamp"
 	local line key val
-	local s_key="" s_ss="" s_head=""
+	local s_key="" s_eid="" s_ss="" s_head=""
 	local actual_ss=""
 
 	provenance_error=""
 	verified_source_key=""
+	verified_engine_identity=""
 	verified_ss_sha256=""
 	verified_stamp_head=""
 
@@ -200,6 +202,13 @@ verify_ss_provenance() {
 				fi
 				s_key=$val
 				;;
+			engine_identity)
+				if [[ -n "$s_eid" ]]; then
+					provenance_error="malformed provenance stamp $stamp: duplicate engine_identity"
+					return 1
+				fi
+				s_eid=$val
+				;;
 			ss_sha256)
 				if [[ -n "$s_ss" ]]; then
 					provenance_error="malformed provenance stamp $stamp: duplicate ss_sha256"
@@ -221,14 +230,20 @@ verify_ss_provenance() {
 		esac
 	done < "$stamp"
 
-	if [[ ! "$s_key" =~ ^[0-9a-f]{64}$ ]] || [[ ! "$s_ss" =~ ^[0-9a-f]{64}$ ]] ||
+	if [[ ! "$s_key" =~ ^[0-9a-f]{64}$ ]] || [[ ! "$s_eid" =~ ^[0-9a-f]{64}$ ]] ||
+		[[ ! "$s_ss" =~ ^[0-9a-f]{64}$ ]] ||
 		[[ ! "$s_head" =~ ^([0-9a-f]{40,64}|unknown)$ ]]; then
-		provenance_error="malformed provenance stamp $stamp: missing or invalid fields (source_key='$s_key' ss_sha256='$s_ss' git_head='$s_head')"
+		provenance_error="malformed provenance stamp $stamp: missing or invalid fields (source_key='$s_key' engine_identity='$s_eid' ss_sha256='$s_ss' git_head='$s_head')"
 		return 1
 	fi
 
 	if [[ "$s_key" != "$expected_key" ]]; then
 		provenance_error="stale provenance stamp $stamp: expected source_key=$expected_key, found stamp source_key=$s_key (git_head=$s_head)"
+		return 1
+	fi
+
+	if [[ "$s_eid" != "$expected_eid" ]]; then
+		provenance_error="stale provenance stamp $stamp: expected engine_identity=$expected_eid, found stamp engine_identity=$s_eid (git_head=$s_head)"
 		return 1
 	fi
 
@@ -239,6 +254,7 @@ verify_ss_provenance() {
 	fi
 
 	verified_source_key=$s_key
+	verified_engine_identity=$s_eid
 	verified_ss_sha256=$actual_ss
 	verified_stamp_head=$s_head
 	return 0
@@ -252,10 +268,11 @@ if [[ "$build_only" -eq 0 && "$allow_dirty" -eq 0 ]]; then
 fi
 
 expected_source_key=$(engine_source_key "$compiler" "$build_id")
+expected_engine_identity=$(compiler_source_digest "$compiler")
 verify_pack_repo_sources "$expected_source_key"
 
 if [[ "$source_ss_explicit" -eq 1 || "$rebuild_mode" == "never" ]]; then
-	if ! verify_ss_provenance "$src_ss" "$expected_source_key"; then
+	if ! verify_ss_provenance "$src_ss" "$expected_source_key" "$expected_engine_identity"; then
 		echo "ERROR: $provenance_error" >&2
 		if [[ "$source_ss_explicit" -eq 0 ]]; then
 			echo "ERROR: rebuild via compiler/test/engine.sh or omit --no-rebuild / --verify-only" >&2
@@ -272,13 +289,14 @@ elif [[ "$rebuild_mode" == "always" ]]; then
 		fi
 	fi
 	expected_source_key=$(engine_source_key "$compiler" "$build_id")
+	expected_engine_identity=$(compiler_source_digest "$compiler")
 	verify_pack_repo_sources "$expected_source_key"
-	if ! verify_ss_provenance "$src_ss" "$expected_source_key"; then
+	if ! verify_ss_provenance "$src_ss" "$expected_source_key" "$expected_engine_identity"; then
 		echo "ERROR: provenance verification failed after rebuild: $provenance_error" >&2
 		exit 1
 	fi
 else
-	if ! verify_ss_provenance "$src_ss" "$expected_source_key"; then
+	if ! verify_ss_provenance "$src_ss" "$expected_source_key" "$expected_engine_identity"; then
 		echo "pack-standalone: $provenance_error; rebuilding via compiler/test/engine.sh" >&2
 		"$compiler/test/engine.sh" >&2
 		if [[ "$build_only" -eq 0 && "$allow_dirty" -eq 0 ]]; then
@@ -288,8 +306,9 @@ else
 			fi
 		fi
 		expected_source_key=$(engine_source_key "$compiler" "$build_id")
+		expected_engine_identity=$(compiler_source_digest "$compiler")
 		verify_pack_repo_sources "$expected_source_key"
-		if ! verify_ss_provenance "$src_ss" "$expected_source_key"; then
+		if ! verify_ss_provenance "$src_ss" "$expected_source_key" "$expected_engine_identity"; then
 			echo "ERROR: provenance verification failed after rebuild: $provenance_error" >&2
 			exit 1
 		fi
@@ -315,6 +334,10 @@ live_chez_sha256=$(sha256sum "$compiler/tools/standalone-chez.c" | cut -c1-64)
 if [[ "$copied_chez_sha256" != "$live_chez_sha256" ]] ||
 	[[ "$(engine_source_key "$compiler" "$build_id")" != "$verified_source_key" ]]; then
 	echo "ERROR: compiler sources changed during packing (expected source_key=$verified_source_key)" >&2
+	exit 1
+fi
+if ! grep -qF "\"$verified_engine_identity\"" "$work/build/grizzle-compile.orig.ss"; then
+	echo "ERROR: $src_ss does not carry baked engine_identity=$verified_engine_identity" >&2
 	exit 1
 fi
 
@@ -433,10 +456,10 @@ fi
 
 if [[ "$build_only" -eq 1 ]]; then
 	echo "built standalone $target in $out (4 files; pack-engine skipped by --build-only)"
-	echo "verified source_key=$verified_source_key ss_sha256=$verified_ss_sha256 head=$verified_head"
+	echo "verified source_key=$verified_source_key engine_identity=$verified_engine_identity ss_sha256=$verified_ss_sha256 head=$verified_head"
 	exit 0
 fi
 
 # 7. Pack and verify manifest + binary/leak guards via pack-engine.ts.
-node --disable-proto=delete --disable-sigusr1 "$pack_repo/scripts/dev/pack-engine.ts" "$target" "$out" grizzle-compile
-echo "verified source_key=$verified_source_key ss_sha256=$verified_ss_sha256 head=$verified_head"
+node --disable-proto=delete --disable-sigusr1 "$pack_repo/scripts/dev/pack-engine.ts" "$target" "$out" grizzle-compile "$verified_engine_identity"
+echo "verified source_key=$verified_source_key engine_identity=$verified_engine_identity ss_sha256=$verified_ss_sha256 head=$verified_head"

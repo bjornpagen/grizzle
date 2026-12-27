@@ -32,6 +32,7 @@ data DocumentKind : Type where
   Mcp     : DocumentKind
   OpenApi : DocumentKind
 
+export
 documentKindName : DocumentKind -> String
 documentKindName Mcp     = "mcp"
 documentKindName OpenApi = "openapi"
@@ -74,8 +75,8 @@ record Outputs where
   modules   : TotalMap ProjectPath ModulePair
   ||| By installation root and login: the browser-safe client module `clients/<root>/<login>.client.g.ts`.
   clients   : TotalMap (IdentName, IdentName) ClientModule
-  ||| By file; each value the document, a JSON value printed canonically with its final newline.
-  documents : TotalMap DocumentKey Json
+  ||| By file; each value the rendered document text (canonical JSON plus its final newline, rendered once).
+  documents : TotalMap DocumentKey String
   ||| By installation root: the text of `admin/<root>.ts`, the installation's deploy statements.
   admin     : TotalMap IdentName String
   ||| By installation root and report name: the text of `reports/<root>/<name>`.
@@ -133,11 +134,16 @@ moduleJson : (ProjectPath, ModulePair) -> Json
 moduleJson (m, MkModulePair js dts) =
   JObject [("dts", JString dts), ("js", JString js), ("module", JString m.text)]
 
--- A document's file text: its value's canonical text and the newline every generated file ends in.
-documentJson : (DocumentKey, Json) -> Json
-documentJson (MkDocumentKey k r n, d) =
+||| A document's file text: its value's canonical JSON and the trailing newline every generated file ends in.
+public export
+documentText : Json -> String
+documentText d = printJson d ++ "\n"
+
+-- A document's answer entry: writes the already-rendered document text verbatim (same binding hashed into build.json).
+documentJson : (DocumentKey, String) -> Json
+documentJson (MkDocumentKey k r n, t) =
   JObject [ ("kind", JString (documentKindName k)), ("name", JString (identNameText n)), ("root", JString (identNameText r))
-          , ("text", JString (printJson d ++ "\n")) ]
+          , ("text", JString t) ]
 
 atJson : AnswerAt -> Json
 atJson (AtNode r n)        = JObject [("kind", JString "node"), ("node", natJson n), ("root", JString r.text)]

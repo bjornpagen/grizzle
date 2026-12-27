@@ -104,7 +104,8 @@ import {
 	qtiProjectForRoot,
 	rootForDb,
 	runBinDirect,
-	runBinOverProxy
+	runBinOverProxy,
+	writeAdminWithBuildReport
 } from "#test/pg/cli/pg-wire-proxy.fixtures.ts"
 
 /**
@@ -804,12 +805,14 @@ export default {
 } satisfies gConfig.Config
 `
 							)
-							yield* fs.writeFileString(
-								`${dir}/admin/${alphaRoot}.ts`,
+							yield* writeAdminWithBuildReport(
+								dir,
+								alphaRoot,
 								`export const admin = { format: "grizzle.admin", version: 3, root: "${alphaRoot}", internals: "__grizzle__${alphaRoot}", position: 0, history: ${alphaHistory} }\n`
 							)
-							yield* fs.writeFileString(
-								`${dir}/admin/${root}.ts`,
+							yield* writeAdminWithBuildReport(
+								dir,
+								root,
 								`export const admin = { format: "grizzle.admin", version: 3, root: "${root}", internals: "__grizzle__${root}", position: 1, history: ${bundleOwnerHistory} }\n`
 							)
 

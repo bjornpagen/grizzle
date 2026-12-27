@@ -10,7 +10,7 @@ import type { ChildProcessSpawner } from "effect/process"
 import { drain, formatMigrateReport, migrate } from "#cli/apply.ts"
 import { parseCommand, usage } from "#cli/command.ts"
 import { migrateCross } from "#cli/cross.ts"
-import type { Engine } from "#cli/engine.ts"
+import type { EngineSource } from "#cli/engine.ts"
 import {
 	ArgumentsMalformed,
 	type CliError,
@@ -43,12 +43,12 @@ const defectDetail = (defect: unknown): string =>
 
 /**
  * Runs the command line `argv` (the arguments after the program's own) from the directory `cwd`, with the engine
- * `engine` yields, to its exit status, its project the configuration file's (loadProject).
+ * source `engine`, to its exit status, its project the configuration file's (loadProject).
  */
 export const runCli = <R>(
 	argv: ReadonlyArray<string>,
 	cwd: string,
-	engine: Effect.Effect<Engine, CliError, R>
+	engine: EngineSource<R>
 ): Effect.Effect<
 	Status,
 	never,
@@ -62,7 +62,7 @@ export const runCli = <R>(
 export const runCliWith = <R>(
 	argv: ReadonlyArray<string>,
 	cwd: string,
-	engine: Effect.Effect<Engine, CliError, R>,
+	engine: EngineSource<R>,
 	load: (file: string) => Effect.Effect<Project, CliError, FileSystem.FileSystem | Path.Path>
 ): Effect.Effect<
 	Status,
@@ -82,22 +82,30 @@ export const runCliWith = <R>(
 		const path = yield* Path.Path
 		const project = yield* load(path.resolve(cwd, command.config))
 		switch (command.kind) {
-			case "generate":
-				yield* Effect.flatMap(engine, (e) => generate(project, e))
+			case "generate": {
+				const e = yield* engine.engine
+				const expectedEngine = yield* engine.identity
+				yield* generate(project, e, expectedEngine)
 				break
-			case "check":
-				yield* Effect.flatMap(engine, (e) => check(project, e))
+			}
+			case "check": {
+				const e = yield* engine.engine
+				const expectedEngine = yield* engine.identity
+				yield* check(project, e, expectedEngine)
 				break
+			}
 			case "migrateNew":
-				yield* Effect.flatMap(engine, (e) =>
+				yield* Effect.flatMap(engine.engine, (e) =>
 					migrateNew(project, e, command.name, command.declared, command.steps)
 				)
 				break
 			case "plan":
-				yield* Effect.flatMap(engine, (e) => plan(project, e, command.declared, command.steps))
+				yield* Effect.flatMap(engine.engine, (e) =>
+					plan(project, e, command.declared, command.steps)
+				)
 				break
 			case "migrateCross":
-				yield* Effect.flatMap(engine, (e) =>
+				yield* Effect.flatMap(engine.engine, (e) =>
 					migrateCross(
 						project,
 						e,
@@ -117,9 +125,11 @@ export const runCliWith = <R>(
 				}
 				break
 			}
-			case "ready":
-				yield* ready(project)
+			case "ready": {
+				const expectedEngine = yield* engine.identity
+				yield* ready(project, expectedEngine)
 				break
+			}
 			case "drain":
 				yield* drain(project, command.deployments)
 		}

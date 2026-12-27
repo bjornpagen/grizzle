@@ -21,7 +21,10 @@ import Grizzle.Base.Prelude
 import Grizzle.Base.Collections
 import Data.List1
 import Grizzle.Name
+import Grizzle.Base.Bytes
 import Grizzle.Encoding.Sha256
+import Grizzle.Encoding.Text
+import Grizzle.Scalar.Registry
 import Grizzle.Check.Catalogue
 import Grizzle.Roster
 import Grizzle.Schema.Env
@@ -83,6 +86,7 @@ import Grizzle.Analysis.Robust
 import Grizzle.Analysis.LockId
 import Grizzle.Compile.Cli
 import Grizzle.Compile.Answer
+import Grizzle.Compile.EngineIdentity
 import Grizzle.Desc.History
 import Den.Lower.Programs
 import Den.Lower.Manifest
@@ -256,14 +260,14 @@ data PublicationPins : Type where
   NoPublications : PublicationPins
 
 -- What one installation generates, under its checked root: its schema modules' pairs, its admin module's text, its
--- documents and its publication pins.
+-- documents (each rendered once) and its publication pins.
 record Emitted where
   constructor MkEmitted
   root      : RootName
   modules   : TotalMap ProjectPath ModulePair
   admin     : String
   clients   : TotalMap (IdentName, IdentName) ClientModule
-  documents : TotalMap DocumentKey Json
+  documents : TotalMap DocumentKey String
   publications : PublicationPins
 
 -- The browser-safe HTTP clients, by installation root and login (`clients/<root>/<login>.client.g.ts`), emitted for
@@ -276,14 +280,14 @@ clientsOf root lw = mapOutcome (mapFromList . concat) (gatherAll one lw.endpoint
 
 -- The documents, by file: each login's OpenAPI document (`openapi/<root>/<login>.json`), from its HTTP endpoints'
 -- routes, and its MCP catalogue (`mcp/<root>/<login>.json`), from its MCP endpoints (a login with none of either has
--- no such document).
-documentsOf : RootName -> Lowered -> Outcome (TotalMap DocumentKey Json)
+-- no such document), rendered once via `documentText` so `Answer` and `buildReportText` share one string binding.
+documentsOf : RootName -> Lowered -> Outcome (TotalMap DocumentKey String)
 documentsOf root lw = mapOutcome (mapFromList . concat) (gatherAll document lw.endpoints)
   where
-    document : LoginEndpoints -> Outcome (List (DocumentKey, Json))
+    document : LoginEndpoints -> Outcome (List (DocumentKey, String))
     document e =
-      mapOutcome (\ds => map (\d => (MkDocumentKey OpenApi root e.spec.login.declared, d)) ds
-                       ++ map (\d => (MkDocumentKey Mcp root e.spec.login.declared, d)) (mcpCatalogue e.spec e.mcp))
+      mapOutcome (\ds => map (\d => (MkDocumentKey OpenApi root e.spec.login.declared, documentText d)) ds
+                       ++ map (\d => (MkDocumentKey Mcp root e.spec.login.declared, documentText d)) (mcpCatalogue e.spec e.mcp))
         (openApiDocument e.spec e.spec.login.contractId e.http)
 
 -- Every export's value is in its module: a login role's module value is not computed yet (N-EMIT's LoginSpec), and a
@@ -693,11 +697,67 @@ throughAll pg is f = do
     ([], BundledOf _ b, (k, a) :: more) => Right (AllThrough b (MkNonEmpty (k.installation, a) (map (\(k', a') => (k'.installation, a')) more)))
     ([], _, _) => Left (MkIce InCompilePipeline (WasEmpty NoRefusal WholeInstallation))
 
+-- The bundle's canonical input digest (`packages/text/src/protocol.ts` `bundleDigest`): framed SHA-256 over the
+-- compiler's source identity (`eid`) followed by the bundle's installations ascending by root (`root`,
+-- `advice`, `installer`, canonical `description`, canonical `emit`, canonical `history`), recording in every
+-- compiler-emitted `reports/<root>/build.json` every input the `generate` request carries and the compiler identity.
+export
+bundleDigestFor : String -> List (String, AdviceMode, InstallerPrivilege, String, String, String) -> Digest
+bundleDigestFor eid xs =
+  framedSha256
+    (bytesFromUtf8 eid ::
+      concatMap (\(r, a, ins, d, e, h) =>
+        [ bytesFromUtf8 r
+        , bytesFromUtf8 (adviceModeText a)
+        , bytesFromUtf8 (installerText ins)
+        , bytesFromUtf8 d
+        , bytesFromUtf8 e
+        , bytesFromUtf8 h ]) xs)
+
+bundleDigest : NonEmpty Installation -> Digest
+bundleDigest is =
+  bundleDigestFor engineIdentity
+    (map (\i => ((installationRoot i).text, i.advice, i.installer, i.descriptionText, i.emitText, i.historyText)) (neToList is))
+
+-- Canonical JSON text of `reports/<root>/build.json` (`grizzle.build` v1): the compiler identity (`engine`), bundle
+-- input digest (`bundle`), and exact SHA-256 of every generated output the compiler produced for `e.root`, hashed from
+-- the exact string binding written to `Outputs` and read by `grizzle ready` / `grizzle migrate` with zero second derivation.
+buildReportText : Digest -> Emitted -> String
+buildReportText bundle e =
+  let hash : String -> Json
+      hash t = JString (digestHex (sha256Utf8 t))
+      modJson : (ProjectPath, ModulePair) -> Json
+      modJson (m, MkModulePair js dts) =
+        JObject [("dts", hash dts), ("js", hash js), ("module", JString m.text)]
+      clientEntry : ((IdentName, IdentName), ClientModule) -> Json
+      clientEntry ((_, l), c) =
+        JObject [("login", JString (identNameText l)), ("sha256", hash c.source)]
+      docEntry : (DocumentKey, String) -> Json
+      docEntry (MkDocumentKey k _ n, t) =
+        JObject [ ("kind", JString (documentKindName k))
+                , ("name", JString (identNameText n))
+                , ("sha256", hash t) ]
+      pubJson : Json
+      pubJson = case e.publications of
+        NoPublications => JObject [("kind", JString "none")]
+        PinsText t => JObject [("kind", JString "present"), ("sha256", hash t)] in
+  printJson (JObject
+    [ ("admin", hash e.admin)
+    , ("bundle", JString (digestHex bundle))
+    , ("clients", JArray (map clientEntry (mapToList e.clients)))
+    , ("documents", JArray (map docEntry (mapToList e.documents)))
+    , ("engine", JString engineIdentity)
+    , ("format", JString "grizzle.build")
+    , ("modules", JArray (map modJson (mapToList e.modules)))
+    , ("publications", pubJson)
+    , ("root", JString (identNameText e.root))
+    , ("version", JInt 1) ]) ++ "\n"
+
 -- Every installation's outputs, merged into the run's. A schema module two installations export is refused at the
 -- second's description (SchemaModuleShared, GZ1015): a generated module is one installation's. Every other output is
 -- keyed by its installation's root, so it is the run's once by construction; one met twice is an internal error.
-outputsOf : NonEmpty (Installation, Emitted) -> Either Ice (Either (NonEmpty Located) Outputs)
-outputsOf es = case shared (neToList es) emptyMap of
+outputsOf : Digest -> NonEmpty (Installation, Emitted) -> Either Ice (Either (NonEmpty Located) Outputs)
+outputsOf bundle es = case shared (neToList es) emptyMap of
   x :: more => map Left (locatedAll x more)
   [] => map Right (foldlM add (MkOutputs emptyMap emptyMap emptyMap emptyMap emptyMap emptyMap) (neToList es))
   where
@@ -725,8 +785,9 @@ outputsOf es = case shared (neToList es) emptyMap of
       cs <- once o.clients (mapToList e.clients)
       ds <- once o.documents (mapToList e.documents)
       as <- once o.admin [(e.root, e.admin)]
+      rs <- once o.reports [((e.root, "build.json"), buildReportText bundle e)]
       ps <- once o.publications (case e.publications of { PinsText t => [(e.root, t)]; NoPublications => [] })
-      Right (MkOutputs ms cs ds as o.reports ps)
+      Right (MkOutputs ms cs ds as rs ps)
 
 -- One installation's part of the bundle's coordinated migration, before the committed bundle is read: its check, its
 -- root and contract, the contracts it retains given whether contraction was requested, its already-lowered facts
@@ -1287,7 +1348,7 @@ answer : (0 pg : Pg19Assumed) -> Request -> Answer
 answer pg (Generate is) = case throughAll pg is generatedOf of
   Left ice => AnswerIce ice
   Right (RefusedThrough rs) => AnswerRefused rs
-  Right (AllThrough _ es) => case outputsOf es of
+  Right (AllThrough _ es) => case outputsOf (bundleDigest is) es of
     Left ice => AnswerIce ice
     Right (Left rs) => AnswerRefused rs
     Right (Right o) => AnswerGenerated o

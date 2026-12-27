@@ -21,8 +21,11 @@ import { property } from "@bjornpagen/testing/property"
 import {
 	type Committed,
 	checkedOverCommitted,
+	checkEngineIdentityAgreement,
 	checkRefusesUndrafted,
 	committeds,
+	type EngineAgreementSituation,
+	engineAgreementSpace,
 	generateThenCheck,
 	type Malformed,
 	malformations,
@@ -70,7 +73,7 @@ export const generateWritesWhatCheckAcceptsAndCheckRefusesEveryStaleFile = prope
 				why: "A generate that takes over any answered file overwrites one it never wrote."
 			},
 			{
-				file: "packages/cli/src/generate.ts",
+				file: "packages/cli/src/installations.ts",
 				original: "\t\tif (real !== path.join(root, prefix)) {",
 				replacement: "\t\tif (false) {",
 				why: "A generate that follows a symbolic link writes outside the project."
@@ -218,6 +221,7 @@ export const checkRefusesUndraftedInstallations = property.exhaust(finite(undraf
 		"planAdvice changed without draft",
 		"declared retirement undrafted",
 		"multi-installation declared retirement with unrelated retirement",
+		"premature head retirement on clean bundle",
 		"multi-installation one undrafted",
 		"corrupted or missing committed snapshot"
 	] satisfies ReadonlyArray<Reached<UndraftedSituation>>,
@@ -226,7 +230,7 @@ export const checkRefusesUndraftedInstallations = property.exhaust(finite(undraf
 		kind: "specification",
 		name: "packages/cli/src/generate.ts check and verifyDrafted (GZ0937)"
 	},
-	box: "fresh project with zero folders, schema changed without draft, planAdvice changed without draft, declared retirement undrafted, multi-installation bundle undrafted and retirement scoping, and corrupted or missing snapshots",
+	box: "fresh project with zero folders, schema changed without draft, planAdvice changed without draft, declared retirement undrafted, multi-installation bundle undrafted, retirement scoping, premature retirement, and corrupted or missing snapshots",
 	kept: [],
 	kills: [
 		{
@@ -251,3 +255,105 @@ export const checkRefusesUndraftedInstallations = property.exhaust(finite(undraf
 		}
 	]
 })
+
+/**
+ * `grizzle generate` and `grizzle check` refuse an engine answer whose `reports/<root>/build.json` is omitted,
+ * malformed, or carries a `build.engine` differing from the resolved engine artifact's declared identity (`GZ0920`,
+ * exit 70) before writing any file, closing the non-converging state between manifest `identity` and `build.engine`.
+ */
+export const compileRefusesBuildReportEngineIdentityMismatch = property.exhaust(
+	finite(engineAgreementSpace),
+	{
+		needs: {},
+		situations: [
+			"matching-identity-passes",
+			"mismatched-identity-refused-generate",
+			"mismatched-identity-refused-check",
+			"malformed-build-report-refused",
+			"omitted-build-report-refused",
+			"cli-run-generate-passes-engine-identity",
+			"cli-run-check-passes-engine-identity",
+			"half-unpacked-engine-same-refusal-in-generate-and-ready"
+		] satisfies ReadonlyArray<Reached<EngineAgreementSituation>>,
+		check: (_, c) => (mode) => checkEngineIdentityAgreement(mode, c),
+		oracle: {
+			kind: "specification",
+			name: "packages/cli/src/generate.ts compile, packages/cli/src/engine.ts classifyTargetDirectory, and packages/cli/src/main.ts runCliWith engine identity agreement (GZ0920)"
+		},
+		box: "matching identity, mismatched build.engine on generate/check/CLI, malformed build.json, omitted build.json, and half-unpacked target directory across both generate and ready (8 cases)",
+		kept: [],
+		kills: [
+			{
+				file: "packages/cli/src/generate.ts",
+				original: "\t\t\t\t\t\tif (parsed.report.engine !== expectedEngine.identity) {",
+				replacement:
+					'\t\t\t\t\t\tif (parsed.report.engine !== expectedEngine.identity && expectedEngine.identity === "") {',
+				why: "Skipping build.engine vs expectedEngine.identity check lets generate write reports that ready refuses forever."
+			},
+			{
+				file: "packages/cli/src/generate.ts",
+				original:
+					'\t\t\t\t\t\tif (parsed.kind === "malformed") {\n\t\t\t\t\t\t\treturn yield* internal(\n\t\t\t\t\t\t\t\t`the engine at ${expectedEngine.at} answered a malformed reports/${r.root}/${r.name}; repack or reinstall the engine at ${expectedEngine.at}`\n\t\t\t\t\t\t\t)\n\t\t\t\t\t\t}',
+				replacement:
+					'\t\t\t\t\t\tif (parsed.kind === "malformed") {\n\t\t\t\t\t\t\tseenBuildRoots.add(r.root)\n\t\t\t\t\t\t\tcontinue\n\t\t\t\t\t\t}',
+				why: "Ignoring malformed build.json reports from the engine lets generate write corrupt reports."
+			},
+			{
+				file: "packages/cli/src/generate.ts",
+				original:
+					"\t\t\t\t\t\t\treturn yield* internal(\n\t\t\t\t\t\t\t\t`the engine at ${expectedEngine.at} answered a malformed reports/${r.root}/${r.name}; repack or reinstall the engine at ${expectedEngine.at}`\n\t\t\t\t\t\t\t)",
+				replacement:
+					"\t\t\t\t\t\t\treturn yield* internal(\n\t\t\t\t\t\t\t\t`the engine answered malformed reports/${r.root}/${r.name}: ${parsed.detail}`\n\t\t\t\t\t\t\t)",
+				why: "Appending parsed.detail tells a user running grizzle generate to run grizzle generate instead of repacking or reinstalling the engine."
+			},
+			{
+				file: "packages/cli/src/generate.ts",
+				original:
+					"\t\t\t\t\t\t\treturn yield* internal(\n\t\t\t\t\t\t\t\t`the engine at ${expectedEngine.at} declares identity ${expectedEngine.identity} but answered reports/${r.root}/${r.name} with engine ${parsed.report.engine}; repack or reinstall the engine at ${expectedEngine.at}`\n\t\t\t\t\t\t\t)",
+				replacement:
+					"\t\t\t\t\t\t\treturn yield* internal(\n\t\t\t\t\t\t\t\t`the engine at ${expectedEngine.at} declares identity ${expectedEngine.identity} but answered reports/${r.root}/${r.name} with engine ${parsed.report.engine}`\n\t\t\t\t\t\t\t)",
+				why: "Omitting the repack/reinstall remedy from an engine identity mismatch leaves the operator with no working fix."
+			},
+			{
+				file: "packages/cli/src/generate.ts",
+				original:
+					"\t\t\t\t\t\t\treturn yield* internal(\n\t\t\t\t\t\t\t\t`the engine at ${expectedEngine.at} omitted reports/${root}/${buildReportName}; repack or reinstall the engine at ${expectedEngine.at}`\n\t\t\t\t\t\t\t)",
+				replacement:
+					"\t\t\t\t\t\t\treturn yield* internal(\n\t\t\t\t\t\t\t\t`the engine at ${expectedEngine.at} omitted reports/${root}/${buildReportName}`\n\t\t\t\t\t\t\t)",
+				why: "Omitting the repack/reinstall remedy from an omitted build report leaves the operator with no working fix."
+			},
+			{
+				file: "packages/cli/src/generate.ts",
+				original:
+					"\t\t\t\t\tfor (const root of inputs.keys()) {\n\t\t\t\t\t\tif (!seenBuildRoots.has(root)) {",
+				replacement:
+					'\t\t\t\t\tfor (const root of inputs.keys()) {\n\t\t\t\t\t\tif (!seenBuildRoots.has(root) && expectedEngine.at === "") {',
+				why: "Allowing a known engine to omit build.json skips identity agreement entirely."
+			},
+			{
+				file: "packages/cli/src/engine.ts",
+				original:
+					'\t\tconst state = yield* classifyTargetDirectory(directory, target)\n\t\tif (state.kind === "absent") {\n\t\t\tconst manifestFile = path.join(directory, "engine.json")\n\t\t\treturn yield* fault(`no engine for ${target}: ${manifestFile} is not installed`)\n\t\t}\n\t\tconst { manifest } = state',
+				replacement:
+					'\t\tconst fs = yield* FileSystem.FileSystem\n\t\tconst manifestFile = path.join(directory, "engine.json")\n\t\tconst text = yield* fs\n\t\t\t.readFileString(manifestFile)\n\t\t\t.pipe(\n\t\t\t\tEffect.mapError(() => fault(`no engine for ${target}: ${manifestFile} is not installed`))\n\t\t\t)\n\t\tconst manifest = yield* parseManifestIn(manifestFile, target, text)',
+				why: "Bypassing classifyTargetDirectory in engineIn misreports a half-unpacked target directory as not installed under generate while ready reports holds files without engine.json."
+			},
+			{
+				file: "packages/cli/src/main.ts",
+				original:
+					'\t\t\tcase "generate": {\n\t\t\t\tconst e = yield* engine.engine\n\t\t\t\tconst expectedEngine = yield* engine.identity\n\t\t\t\tyield* generate(project, e, expectedEngine)\n\t\t\t\tbreak\n\t\t\t}',
+				replacement:
+					'\t\t\tcase "generate": {\n\t\t\t\tconst e = yield* engine.engine\n\t\t\t\tyield* generate(project, e, { kind: "absent" })\n\t\t\t\tbreak\n\t\t\t}',
+				why: "Ignoring engine.identity in runCliWith generate disables manifest vs build.engine agreement."
+			},
+			{
+				file: "packages/cli/src/main.ts",
+				original:
+					'\t\t\tcase "check": {\n\t\t\t\tconst e = yield* engine.engine\n\t\t\t\tconst expectedEngine = yield* engine.identity\n\t\t\t\tyield* check(project, e, expectedEngine)\n\t\t\t\tbreak\n\t\t\t}',
+				replacement:
+					'\t\t\tcase "check": {\n\t\t\t\tconst e = yield* engine.engine\n\t\t\t\tyield* check(project, e, { kind: "absent" })\n\t\t\t\tbreak\n\t\t\t}',
+				why: "Ignoring engine.identity in runCliWith check disables manifest vs build.engine agreement."
+			}
+		]
+	}
+)

@@ -17,7 +17,9 @@
  * `spawnEngine` and `exchange`, and `packages/engine/src/protocol.ts`.
  */
 
+import { artifactDigest, manifestText, readManifest } from "@bjornpagen/grizzle-engine"
 import { assert } from "@bjornpagen/testing/assert"
+import { Checkout } from "@bjornpagen/testing/checkout"
 import { awaitFact } from "@bjornpagen/testing/fact"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
@@ -33,16 +35,29 @@ import {
 	Option,
 	Ref,
 	type Scope,
+	Stream,
 	String as Str
 } from "effect"
-import { ChildProcessSpawner } from "effect/process"
-import { type Engine, exchange, spawnEngine } from "#cli/engine.ts"
+import { ChildProcess, ChildProcessSpawner } from "effect/process"
+import { buildReportName } from "#cli/build-report.ts"
+import {
+	artifactFiles,
+	builtEngineIdentity,
+	type Engine,
+	engineIdentityIn,
+	engineIn,
+	engineInSource,
+	exchange,
+	packagedEngineIdentity,
+	spawnEngine
+} from "#cli/engine.ts"
 import { AdminConfigMalformed, adminConnectionError, diagnosticOf } from "#cli/errors.ts"
 import { runCliWith } from "#cli/main.ts"
 import { loadProject } from "#cli/project.ts"
+import { sha256 } from "#cli/sha256.ts"
 import { AdminConfigError, AdminConnectionConfig, AdminTlsConfig } from "#run/layers.ts"
 import { openResidentEngine } from "#test/support/engine.ts"
-import { joinPath, repoRoot } from "#test/support/files.ts"
+import { copyTree, joinPath, repoRoot } from "#test/support/files.ts"
 import { packedThenResolved, type Tampering, tamperings } from "#test/unit/cli/engine.fixtures.ts"
 
 const standIn = joinPath(import.meta.dirname, "stand-in-engine.ts")
@@ -65,7 +80,8 @@ export const aPackedArtifactResolvesAndEveryChangeAfterPackingIsRefused = proper
 			"a changed byte",
 			"a lost execute bit",
 			"an added file",
-			"a symbolic link"
+			"a symbolic link",
+			"an altered manifest identity"
 		] satisfies ReadonlyArray<Reached<Tampering>>,
 		check: (_, c) => (t) => packedThenResolved(t, c),
 		oracle: {
@@ -80,6 +96,20 @@ export const aPackedArtifactResolvesAndEveryChangeAfterPackingIsRefused = proper
 				original: '\t\tfield(f.executable ? "x" : "-")',
 				replacement: '\t\tfield("x")',
 				why: "A digest blind to the execute bit passes an entry that can no longer run."
+			},
+			{
+				file: "packages/text/src/engine-manifest.ts",
+				original: "\tfield(identity)",
+				replacement: '\tfield("")',
+				why: "A digest blind to manifest identity lets engine.json claim a forged identity without invalidating digest."
+			},
+			{
+				file: "packages/cli/src/engine.ts",
+				original:
+					"\t\t\treturn yield* fault(\n\t\t\t\t`the engine's artifact ${directory} does not hold its manifest's digest; repack or reinstall the engine`\n\t\t\t)",
+				replacement:
+					"\t\t\treturn yield* fault(`the engine's artifact ${directory} does not hold its manifest's digest`)",
+				why: "Omitting the repack or reinstall remedy from an artifact digest mismatch leaves the operator with no working next step."
 			}
 		]
 	}
@@ -1135,32 +1165,37 @@ export const cliReportsAdminConfigErrorsAsConfigurationErrorsNotEngineFaults = p
 						joinPath(import.meta.dirname, "fixtures", "project", "app.schema.ts"),
 						schemaFile
 					)
+					const adminText = Arr.join(
+						[
+							'const s = { name: "s", text: "SELECT 1" }',
+							'const u = { utility: "SELECT 1" }',
+							"export const admin = {",
+							'\tformat: "grizzle.admin",',
+							"\tversion: 3,",
+							'\troot: "Shop",',
+							'\tinternals: "__grizzle__Shop",',
+							"\tposition: 0,",
+							"\thistory: {",
+							"\t\tmigrationLocks: 0,",
+							"\t\tlock: u,",
+							"\t\tretirement: { lock: u },",
+							"\t\tlockCapacity: s, extensionsAbsent: s, installer: s, unadministered: s, largeObjects: s,",
+							"\t\townerForeign: s, applied: s, receipt: s, install: s, fence: s, rollback: s,",
+							"\t\tserveFromReady: s, serveRetry: s, adviceMode: s, withdraw: s, accept: s, contract: s,",
+							"\t\tmember: s, generation: s, live: s, drain: s, connectGrantable: s, installation: s,",
+							"\t\taccepted: s, generations: s, members: s",
+							"\t}",
+							"}"
+						],
+						"\n"
+					)
+					yield* fs.writeFileString(adminFile, adminText)
+					const adminSha = sha256(new TextEncoder().encode(adminText)).toHex()
+					const zeroSha = Str.repeat(64)("0")
+					yield* fs.makeDirectory(joinPath(dir, "reports", "Shop"), { recursive: true })
 					yield* fs.writeFileString(
-						adminFile,
-						Arr.join(
-							[
-								'const s = { name: "s", text: "SELECT 1" }',
-								'const u = { utility: "SELECT 1" }',
-								"export const admin = {",
-								'\tformat: "grizzle.admin",',
-								"\tversion: 3,",
-								'\troot: "Shop",',
-								'\tinternals: "__grizzle__Shop",',
-								"\tposition: 0,",
-								"\thistory: {",
-								"\t\tmigrationLocks: 0,",
-								"\t\tlock: u,",
-								"\t\tretirement: { lock: u },",
-								"\t\tlockCapacity: s, extensionsAbsent: s, installer: s, unadministered: s, largeObjects: s,",
-								"\t\townerForeign: s, applied: s, receipt: s, install: s, fence: s, rollback: s,",
-								"\t\tserveFromReady: s, serveRetry: s, adviceMode: s, withdraw: s, accept: s, contract: s,",
-								"\t\tmember: s, generation: s, live: s, drain: s, connectGrantable: s, installation: s,",
-								"\t\taccepted: s, generations: s, members: s",
-								"\t}",
-								"}"
-							],
-							"\n"
-						)
+						joinPath(dir, "reports", "Shop", buildReportName),
+						`{"admin":"${adminSha}","bundle":"${zeroSha}","clients":[],"documents":[],"engine":"${zeroSha}","format":"grizzle.build","modules":[],"publications":{"kind":"none"},"root":"Shop","version":1}\n`
 					)
 					const stderrLines: Array<string> = []
 					const noop = (): void => undefined
@@ -1190,7 +1225,10 @@ export const cliReportsAdminConfigErrorsAsConfigurationErrorsNotEngineFaults = p
 					const status = yield* runCliWith(
 						["drain", configFile, "dep-1"],
 						dir,
-						Effect.succeed(standInEngine("generate")),
+						{
+							engine: Effect.succeed(standInEngine("generate")),
+							identity: Effect.succeed({ kind: "absent" })
+						},
 						loadProject
 					).pipe(
 						Effect.provideService(Console.Console, captureConsole),
@@ -1232,6 +1270,483 @@ export const cliReportsAdminConfigErrorsAsConfigurationErrorsNotEngineFaults = p
 				original: '\terror._tag === "AdminConfigError"',
 				replacement: "\tfalse",
 				why: "Mapping AdminConfigError through DatabaseFault reports a static config mistake as GZ0922 status 70 instead of GZ0902 status 2."
+			}
+		]
+	}
+)
+
+const identityPlumbingCases = [
+	"manifest-v2-valid",
+	"manifest-v1-older-pack",
+	"manifest-v3-malformed",
+	"manifest-invalid-identity-rejected",
+	"manifest-extra-member-rejected",
+	"engineIn-v1-older-pack",
+	"engineIn-empty-dir-not-installed",
+	"engineIn-missing-dir-not-installed",
+	"engineIn-nonempty-dir-without-manifest-faults",
+	"engineIdentityIn-valid",
+	"engineIdentityIn-v1-older-pack",
+	"engineIdentityIn-empty-dir-absent",
+	"engineIdentityIn-missing-dir-absent",
+	"engineIdentityIn-nonempty-dir-without-manifest-faults",
+	"engineIdentityIn-malformed",
+	"builtEngineIdentity-valid",
+	"builtEngineIdentity-absent",
+	"builtEngineIdentity-missing-key",
+	"builtEngineIdentity-invalid-hex",
+	"builtEngineIdentity-repeated-key",
+	"packagedEngineIdentity-unsupported-platform",
+	"packagedEngineIdentity-absent-package-no-compiler",
+	"packagedEngineIdentity-broken-package-faults",
+	"engineInSource-reads-manifest-identity"
+] as const
+
+type IdentityPlumbingCase = (typeof identityPlumbingCases)[number]
+
+const sampleDigestA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+const sampleIdentityA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+/**
+ * Engine identity comes strictly from the resolved engine artifact (`engine.json` v2 or unpacked `.ss.stamp`):
+ * never hashes `compiler/`, returns `absent` when `@bjornpagen/grizzle-engine` is absent (`--prod` deploy closure),
+ * platform is unsupported, or target directory is missing/empty; fails closed (`GZ0920`, exit 70) on half-installed
+ * non-empty target directories without `engine.json`, older v1 packs (explaining repack/reinstall rather than
+ * "malformed"), malformed manifests/stamps, or broken engine packages.
+ */
+export const engineIdentityPlumbingReadsFromArtifactAndHandlesAbsence = property.exhaust(
+	finite((source) => source.draw(element(identityPlumbingCases))),
+	{
+		needs: { checkout: Checkout.dir },
+		situations: [...identityPlumbingCases] satisfies ReadonlyArray<Reached<IdentityPlumbingCase>>,
+		check:
+			({ checkout }, c: Case<IdentityPlumbingCase>) =>
+			(mode) =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						c.note(mode)
+						const checkoutRoot = yield* checkout
+						const fs = yield* FileSystem.FileSystem
+						const validManifest = manifestText({
+							format: "grizzle.engine.manifest",
+							version: 2,
+							target: "linux-arm64",
+							entry: "grizzle-compile",
+							digest: sampleDigestA,
+							identity: sampleIdentityA
+						})
+						const v1Text = `{"digest":"${sampleDigestA}","entry":"grizzle-compile","format":"grizzle.engine.manifest","target":"linux-arm64","version":1}`
+						switch (mode) {
+							case "manifest-v2-valid": {
+								const parsed = readManifest("linux-arm64", validManifest)
+								assert.equal(parsed.kind, "read")
+								if (parsed.kind === "read") {
+									assert.equal(parsed.manifest.version, 2)
+									assert.equal(parsed.manifest.identity, sampleIdentityA)
+									assert.equal(parsed.manifest.digest, sampleDigestA)
+								}
+								return
+							}
+							case "manifest-v1-older-pack": {
+								const parsed = readManifest("linux-arm64", v1Text)
+								assert.deepEqual(parsed, { kind: "olderVersion", version: 1 })
+								return
+							}
+							case "manifest-v3-malformed": {
+								const v3Text = `{"digest":"${sampleDigestA}","entry":"grizzle-compile","format":"grizzle.engine.manifest","identity":"${sampleIdentityA}","target":"linux-arm64","version":3}`
+								const parsed = readManifest("linux-arm64", v3Text)
+								assert.equal(parsed.kind, "malformed")
+								if (parsed.kind === "malformed") {
+									assert.ok(Str.includes("version 2")(parsed.detail), parsed.detail)
+								}
+								return
+							}
+							case "manifest-invalid-identity-rejected": {
+								const badText = `{"digest":"${sampleDigestA}","entry":"grizzle-compile","format":"grizzle.engine.manifest","identity":"not-hex","target":"linux-arm64","version":2}`
+								const parsed = readManifest("linux-arm64", badText)
+								assert.equal(parsed.kind, "malformed")
+								if (parsed.kind === "malformed") {
+									assert.ok(Str.includes("identity")(parsed.detail), parsed.detail)
+								}
+								return
+							}
+							case "manifest-extra-member-rejected": {
+								const extraText = `{"digest":"${sampleDigestA}","entry":"grizzle-compile","extra":1,"format":"grizzle.engine.manifest","identity":"${sampleIdentityA}","target":"linux-arm64","version":2}`
+								const parsed = readManifest("linux-arm64", extraText)
+								assert.equal(parsed.kind, "malformed")
+								return
+							}
+							case "engineIn-v1-older-pack":
+							case "engineIdentityIn-v1-older-pack": {
+								const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-eid-v1-" })
+								yield* fs.writeFileString(joinPath(dir, "engine.json"), v1Text)
+								const err = yield* mode === "engineIn-v1-older-pack"
+									? Effect.flip(engineIn(dir, "linux-arm64"))
+									: Effect.flip(engineIdentityIn(dir, "linux-arm64"))
+								assert.equal(err.reason._tag, "EngineFault")
+								const diag = diagnosticOf(err.reason)
+								assert.equal(diag.status, 70)
+								const line = diag.lines[0] ?? ""
+								assert.ok(Str.includes("GZ0920")(line), line)
+								assert.ok(Str.includes("older pack")(line), line)
+								assert.ok(Str.includes("repacked or reinstalled")(line), line)
+								assert.equal(
+									Str.includes("malformed")(line),
+									false,
+									`v1 manifest must not be called malformed: ${line}`
+								)
+								return
+							}
+							case "engineIdentityIn-valid": {
+								const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-eid-in-" })
+								yield* fs.writeFileString(joinPath(dir, "engine.json"), validManifest)
+								const res = yield* engineIdentityIn(dir, "linux-arm64")
+								assert.deepEqual(res, { kind: "known", identity: sampleIdentityA, at: dir })
+								return
+							}
+							case "engineIdentityIn-empty-dir-absent": {
+								const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-eid-absent-" })
+								const res = yield* engineIdentityIn(dir, "linux-arm64")
+								assert.deepEqual(res, { kind: "absent" })
+								return
+							}
+							case "engineIdentityIn-missing-dir-absent": {
+								const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-eid-missing-" })
+								const res = yield* engineIdentityIn(joinPath(dir, "nonexistent"), "linux-arm64")
+								assert.deepEqual(res, { kind: "absent" })
+								return
+							}
+							case "engineIn-empty-dir-not-installed":
+							case "engineIn-missing-dir-not-installed": {
+								const base = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-ein-absent-" })
+								const dir =
+									mode === "engineIn-empty-dir-not-installed" ? base : joinPath(base, "nonexistent")
+								const err = yield* Effect.flip(engineIn(dir, "linux-arm64"))
+								assert.equal(err.reason._tag, "EngineFault")
+								const diag = diagnosticOf(err.reason)
+								assert.equal(diag.status, 70)
+								const line = diag.lines[0] ?? ""
+								assert.ok(Str.includes("GZ0920")(line), line)
+								assert.ok(Str.includes("is not installed")(line), line)
+								assert.equal(
+									Str.includes("holds files without engine.json")(line),
+									false,
+									`truly absent/empty dir must keep is not installed: ${line}`
+								)
+								return
+							}
+							case "engineIn-nonempty-dir-without-manifest-faults":
+							case "engineIdentityIn-nonempty-dir-without-manifest-faults": {
+								const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-eid-half-" })
+								yield* fs.writeFileString(joinPath(dir, "grizzle-compile"), "#!/bin/sh\n")
+								const genErr = yield* Effect.flip(engineIn(dir, "linux-arm64"))
+								const readyErr = yield* Effect.flip(engineIdentityIn(dir, "linux-arm64"))
+								assert.equal(genErr.reason._tag, "EngineFault")
+								assert.equal(readyErr.reason._tag, "EngineFault")
+								const genDiag = diagnosticOf(genErr.reason)
+								const readyDiag = diagnosticOf(readyErr.reason)
+								assert.equal(genDiag.status, 70)
+								assert.equal(readyDiag.status, 70)
+								const genLine = genDiag.lines[0] ?? ""
+								const readyLine = readyDiag.lines[0] ?? ""
+								assert.equal(
+									genLine,
+									readyLine,
+									"half-unpacked target must produce the exact same diagnostic in engineIn and engineIdentityIn"
+								)
+								assert.ok(Str.includes("GZ0920")(genLine), genLine)
+								assert.ok(
+									Str.includes(
+										`the engine's target directory ${dir} holds files without engine.json; repack or reinstall the engine`
+									)(genLine),
+									genLine
+								)
+								assert.equal(
+									Str.includes("is not installed")(genLine),
+									false,
+									`half-unpacked target must not say is not installed: ${genLine}`
+								)
+								return
+							}
+							case "engineIdentityIn-malformed": {
+								const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-eid-bad-" })
+								yield* fs.writeFileString(joinPath(dir, "engine.json"), "{bad")
+								const err = yield* Effect.flip(engineIdentityIn(dir, "linux-arm64"))
+								assert.equal(err.reason._tag, "EngineFault")
+								return
+							}
+							case "builtEngineIdentity-valid": {
+								const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-eid-stamp-" })
+								const exe = joinPath(dir, "grizzle-compile")
+								yield* fs.makeDirectory(joinPath(dir, "grizzle-compile_app"), { recursive: true })
+								yield* fs.writeFileString(
+									joinPath(dir, "grizzle-compile_app/grizzle-compile.ss.stamp"),
+									`source_key=${sampleDigestA}\nengine_identity=${sampleIdentityA}\nss_sha256=${sampleDigestA}\ngit_head=unknown\n`
+								)
+								const res = yield* builtEngineIdentity(exe)
+								assert.deepEqual(res, { kind: "known", identity: sampleIdentityA, at: exe })
+								return
+							}
+							case "builtEngineIdentity-absent": {
+								const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-eid-nostamp-" })
+								const res = yield* builtEngineIdentity(joinPath(dir, "grizzle-compile"))
+								assert.deepEqual(res, { kind: "absent" })
+								return
+							}
+							case "builtEngineIdentity-missing-key": {
+								const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-eid-nokey-" })
+								const exe = joinPath(dir, "grizzle-compile")
+								yield* fs.makeDirectory(joinPath(dir, "grizzle-compile_app"), { recursive: true })
+								yield* fs.writeFileString(
+									joinPath(dir, "grizzle-compile_app/grizzle-compile.ss.stamp"),
+									`source_key=${sampleDigestA}\nss_sha256=${sampleDigestA}\ngit_head=unknown\n`
+								)
+								const err = yield* Effect.flip(builtEngineIdentity(exe))
+								assert.equal(err.reason._tag, "EngineFault")
+								return
+							}
+							case "builtEngineIdentity-invalid-hex": {
+								const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-eid-badhex-" })
+								const exe = joinPath(dir, "grizzle-compile")
+								yield* fs.makeDirectory(joinPath(dir, "grizzle-compile_app"), { recursive: true })
+								yield* fs.writeFileString(
+									joinPath(dir, "grizzle-compile_app/grizzle-compile.ss.stamp"),
+									`engine_identity=dev\n`
+								)
+								const err = yield* Effect.flip(builtEngineIdentity(exe))
+								assert.equal(err.reason._tag, "EngineFault")
+								return
+							}
+							case "builtEngineIdentity-repeated-key": {
+								const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-eid-dup-" })
+								const exe = joinPath(dir, "grizzle-compile")
+								yield* fs.makeDirectory(joinPath(dir, "grizzle-compile_app"), { recursive: true })
+								yield* fs.writeFileString(
+									joinPath(dir, "grizzle-compile_app/grizzle-compile.ss.stamp"),
+									`engine_identity=${sampleIdentityA}\nengine_identity=${sampleIdentityA}\n`
+								)
+								const err = yield* Effect.flip(builtEngineIdentity(exe))
+								assert.equal(err.reason._tag, "EngineFault")
+								return
+							}
+							case "packagedEngineIdentity-unsupported-platform": {
+								const res = yield* packagedEngineIdentity("freebsd", "riscv64")
+								assert.deepEqual(res, { kind: "absent" })
+								return
+							}
+							case "packagedEngineIdentity-absent-package-no-compiler":
+							case "packagedEngineIdentity-broken-package-faults": {
+								const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+								const iso = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-eid-iso-" })
+								yield* copyTree(fs, `${checkoutRoot}/packages/cli/src`, `${iso}/packages/cli/src`)
+								yield* fs.copyFile(
+									`${checkoutRoot}/packages/cli/package.json`,
+									`${iso}/packages/cli/package.json`
+								)
+								yield* copyTree(fs, `${checkoutRoot}/packages/text/src`, `${iso}/packages/text/src`)
+								yield* fs.copyFile(
+									`${checkoutRoot}/packages/text/package.json`,
+									`${iso}/packages/text/package.json`
+								)
+								yield* fs.makeDirectory(`${iso}/node_modules/@bjornpagen`, { recursive: true })
+								yield* fs.symlink(
+									`${checkoutRoot}/node_modules/effect`,
+									`${iso}/node_modules/effect`
+								)
+								yield* fs.symlink(
+									`${checkoutRoot}/node_modules/@effect`,
+									`${iso}/node_modules/@effect`
+								)
+								yield* fs.symlink(
+									`${iso}/packages/text`,
+									`${iso}/node_modules/@bjornpagen/grizzle-text`
+								)
+								if (mode === "packagedEngineIdentity-broken-package-faults") {
+									yield* fs.makeDirectory(`${iso}/node_modules/@bjornpagen/grizzle-engine`, {
+										recursive: true
+									})
+									yield* fs.writeFileString(
+										`${iso}/node_modules/@bjornpagen/grizzle-engine/package.json`,
+										'{"name":"@bjornpagen/grizzle-engine","type":"module","exports":{".":"./index.js"}}\n'
+									)
+									yield* fs.writeFileString(
+										`${iso}/node_modules/@bjornpagen/grizzle-engine/index.js`,
+										"export const broken = (\n"
+									)
+								}
+								const script = `
+import * as NodeServices from "@effect/platform-node/NodeServices"
+import { Effect } from "effect"
+import { packagedEngineIdentity } from "./packages/cli/src/engine.ts"
+const outcome = await Effect.runPromise(
+	packagedEngineIdentity("linux", "arm64").pipe(
+		Effect.map((id) => ({ ok: true, id })),
+		Effect.catch((err) => Effect.succeed({ ok: false, tag: err.reason._tag, detail: err.message })),
+		Effect.provide(NodeServices.layer)
+	)
+)
+console.log(JSON.stringify(outcome))
+`
+								const handle = yield* spawner.spawn(
+									ChildProcess.make(process.execPath, ["--input-type=module", "-e", script], {
+										cwd: iso,
+										stdin: "ignore"
+									})
+								)
+								const [stdout, stderr, exit] = yield* Effect.all(
+									[
+										handle.stdout.pipe(Stream.decodeText, Stream.mkString),
+										handle.stderr.pipe(Stream.decodeText, Stream.mkString),
+										handle.exitCode
+									],
+									{ concurrency: "unbounded" }
+								)
+								assert.equal(
+									Number(exit),
+									0,
+									`${mode} child exited ${String(exit)}: stdout=${stdout} stderr=${stderr}`
+								)
+								if (mode === "packagedEngineIdentity-absent-package-no-compiler") {
+									assert.equal(Str.trim(stdout), '{"ok":true,"id":{"kind":"absent"}}')
+								} else {
+									assert.ok(
+										Str.includes('"ok":false')(stdout) &&
+											Str.includes('"tag":"EngineFault"')(stdout),
+										`broken engine package must fail EngineFault, got: ${stdout}`
+									)
+								}
+								return
+							}
+							case "engineInSource-reads-manifest-identity": {
+								const dir = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-eid-src-" })
+								yield* fs.writeFileString(joinPath(dir, "grizzle-compile"), "#!/bin/sh\n")
+								yield* fs.chmod(joinPath(dir, "grizzle-compile"), 0o755)
+								const files = yield* artifactFiles(dir)
+								const digest = artifactDigest(
+									"linux-arm64",
+									"grizzle-compile",
+									sampleIdentityA,
+									files
+								)
+								yield* fs.writeFileString(
+									joinPath(dir, "engine.json"),
+									manifestText({
+										format: "grizzle.engine.manifest",
+										version: 2,
+										target: "linux-arm64",
+										entry: "grizzle-compile",
+										digest,
+										identity: sampleIdentityA
+									})
+								)
+								const src = engineInSource(dir, "linux-arm64")
+								const resolvedEngine = yield* src.engine
+								const resolvedId = yield* src.identity
+								assert.equal(resolvedEngine.executable, joinPath(dir, "grizzle-compile"))
+								assert.deepEqual(resolvedId, {
+									kind: "known",
+									identity: sampleIdentityA,
+									at: dir
+								})
+								return
+							}
+						}
+					})
+				),
+		oracle: {
+			kind: "specification",
+			name: "packages/text/src/engine-manifest.ts readManifest v2/olderVersion and packages/cli/src/engine.ts engineIdentityIn/builtEngineIdentity/packagedEngineIdentity"
+		},
+		box: "manifest v2 identity validation, v1 older-pack refusal, engineIn/engineIdentityIn empty/missing/half-installed/malformed handling, builtEngineIdentity, packagedEngineIdentity absent/unsupported/broken handling, and engineInSource (24 cases)",
+		kept: [],
+		kills: [
+			{
+				file: "packages/text/src/engine-manifest.ts",
+				original: "\tif (!isEngineDigest(identity)) {",
+				replacement: "\tif (false) {",
+				why: "Skipping identity hex validation accepts non-SHA-256 identity strings in engine.json."
+			},
+			{
+				file: "packages/text/src/engine-manifest.ts",
+				original:
+					'\tif (typeof version === "number" && Number.isInteger(version) && version >= 1 && version < 2) {',
+				replacement: "\tif (false) {",
+				why: "Skipping olderVersion classification reports a v1 engine manifest as malformed instead of an older pack."
+			},
+			{
+				file: "packages/text/src/engine-manifest.ts",
+				original: "\tif (version !== 2) {",
+				replacement: "\tif (false) {",
+				why: "Skipping manifest version 2 verification accepts unsupported manifest versions."
+			},
+			{
+				file: "packages/cli/src/engine.ts",
+				original:
+					'\t\tcase "olderVersion":\n\t\t\treturn Effect.fail(\n\t\t\t\tfault(\n\t\t\t\t\t`the engine at ${manifestFile} is from an older pack (manifest version ${String(read.version)}, expected 2) and must be repacked or reinstalled for this Grizzle`\n\t\t\t\t)\n\t\t\t)',
+				replacement:
+					'\t\tcase "olderVersion":\n\t\t\treturn Effect.fail(\n\t\t\t\tfault(`the engine\'s manifest ${manifestFile} is malformed: not grizzle.engine.manifest version 2`)\n\t\t\t)',
+				why: "Calling an older v1 pack malformed instead of advising repack/reinstall breaks operator guidance."
+			},
+			{
+				file: "packages/cli/src/engine.ts",
+				original: '\t\t\t: { kind: "known", identity: state.manifest.identity, at: directory }',
+				replacement: '\t\t\t: { kind: "absent" }',
+				why: "Returning absent instead of manifest.identity disables engine identity matching."
+			},
+			{
+				file: "packages/cli/src/engine.ts",
+				original:
+					"\t\t\treturn yield* fault(\n\t\t\t\t`the engine's target directory ${directory} holds files without engine.json; repack or reinstall the engine`\n\t\t\t)",
+				replacement: '\t\t\treturn { kind: "absent" }',
+				why: "Treating a non-empty target directory without engine.json as absent silently ignores a half-installed engine in ready and misreports it as not installed in generate."
+			},
+			{
+				file: "packages/cli/src/engine.ts",
+				original:
+					'\t\t\tif (Option.isNone(entries) || entries.value.length === 0) {\n\t\t\t\treturn { kind: "absent" }\n\t\t\t}',
+				replacement:
+					"\t\t\tif (Option.isNone(entries) || entries.value.length === 0) {\n\t\t\t\treturn yield* fault(`the engine's target directory ${directory} is missing or empty`)\n\t\t\t}",
+				why: "Faulting on a missing or empty target directory refuses checkouts without packed targets and breaks the is-not-installed message in engineIn."
+			},
+			{
+				file: "packages/cli/src/engine.ts",
+				original:
+					'\t\tconst manifest = yield* parseManifestIn(manifestFile, target, text)\n\t\treturn { kind: "present", manifest }',
+				replacement:
+					'\t\treturn yield* parseManifestIn(manifestFile, target, text).pipe(\n\t\t\tEffect.map((manifest): TargetDirectoryState => ({ kind: "present", manifest })),\n\t\t\tEffect.orElseSucceed((): TargetDirectoryState => ({ kind: "absent" }))\n\t\t)',
+				why: "Treating a malformed engine.json as absent fails open instead of raising EngineFault."
+			},
+			{
+				file: "packages/cli/src/engine.ts",
+				original:
+					'\t\tconst of = targetOf(platform, arch)\n\t\tif (of.kind === "unsupported") {\n\t\t\treturn { kind: "absent" }\n\t\t}',
+				replacement:
+					'\t\tconst of = targetOf(platform, arch)\n\t\tif (of.kind === "unsupported") {\n\t\t\treturn yield* fault(`no engine is built for ${of.platform}-${of.arch}`)\n\t\t}',
+				why: "Faulting on an unsupported platform in packagedEngineIdentity refuses lawful deploys on hosts without a prebuilt engine."
+			},
+			{
+				file: "packages/cli/src/engine.ts",
+				original: '\t\t\t\tif (found.kind === "known" || !isEngineDigest(value)) {',
+				replacement: "\t\t\t\tif (!isEngineDigest(value)) {",
+				why: "Allowing duplicate engine_identity lines in .ss.stamp silently overwrites the first identity."
+			},
+			{
+				file: "packages/cli/src/engine.ts",
+				original: '\t\tif (found.kind === "absent") {',
+				replacement: "\t\tif (false) {",
+				why: "Accepting a .ss.stamp without engine_identity silently degrades to absent instead of failing closed."
+			},
+			{
+				file: "packages/cli/src/engine.ts",
+				original: '\t\t\t\tisEnginePackageAbsent(cause)\n\t\t\t\t\t? { kind: "notInstalled" }',
+				replacement: '\t\t\t\tfalse\n\t\t\t\t\t? { kind: "notInstalled" }',
+				why: "Refusing absent @bjornpagen/grizzle-engine breaks lawful --prod deploy closures."
+			},
+			{
+				file: "packages/cli/src/engine.ts",
+				original: '\t\t\t\tisEnginePackageAbsent(cause)\n\t\t\t\t\t? { kind: "notInstalled" }',
+				replacement: '\t\t\t\tBoolean(cause)\n\t\t\t\t\t? { kind: "notInstalled" }',
+				why: "Swallowing non-not-found import errors hides a corrupt installed @bjornpagen/grizzle-engine package."
 			}
 		]
 	}

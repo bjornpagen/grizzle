@@ -439,6 +439,7 @@ export const checkRefusesUndraftedInstallationsOnRealEngine = property.exhaust(s
 
 					if (scenario === "undrafted-repin-object-body") {
 						yield* fs.writeFileString(snapshotPath, withAlteredFunctionBody(initSnapshot))
+						yield* ok(["generate", "grizzle.config.ts"])
 						const repinDrift = yield* run(["check", "grizzle.config.ts"])
 						assert.ok(
 							repinDrift.status === 1 &&
@@ -451,6 +452,7 @@ export const checkRefusesUndraftedInstallationsOnRealEngine = property.exhaust(s
 							`same-description repin function body drift must fail GZ0937: ${String(repinDrift.status)} ${Arr.join(repinDrift.lines, "; ")}`
 						)
 						yield* fs.writeFileString(snapshotPath, initSnapshot)
+						yield* ok(["generate", "grizzle.config.ts"])
 						yield* ok(["check", "grizzle.config.ts"])
 						return
 					}

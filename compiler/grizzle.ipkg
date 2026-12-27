@@ -277,6 +277,7 @@ modules = Grizzle.Base.Ascii
 -- layer compile
         , Grizzle.Compile.Cli
         , Grizzle.Compile.Answer
+        , Grizzle.Compile.EngineIdentity
         , Grizzle.Compile.Pipeline
         , Main
 

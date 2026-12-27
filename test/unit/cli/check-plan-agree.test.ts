@@ -544,7 +544,7 @@ export const checkAgreesWithNoFlagPlan = property.exhaust(
 					const spec = targetSpecOf(input)
 					const targetDescribed = pairDescribed(root, "pair.schema.ts", spec.variant, spec.sla)
 					const target = projectOf(dir, [targetDescribed], retirementsFor(root, input))
-					yield* generate(target, eng)
+					yield* generate(target, eng, { kind: "absent" })
 
 					if (
 						input.history === "gen2-open-window" &&
@@ -572,7 +572,9 @@ export const checkAgreesWithNoFlagPlan = property.exhaust(
 					const planOutcome = outcomeOf(
 						yield* Effect.result(plan(target, eng, emptyDeclared(), []))
 					)
-					const checkOutcome = outcomeOf(yield* Effect.result(check(target, eng)))
+					const checkOutcome = outcomeOf(
+						yield* Effect.result(check(target, eng, { kind: "absent" }))
+					)
 					const expected = expectedSingle(input)
 
 					assert.equal(
@@ -790,13 +792,15 @@ export const bundleCheckAgreesWithNoFlagPlan = property.exhaust(
 					}
 
 					const target = projectOf(dir, [alphaNext, beta1], retirements)
-					yield* generate(target, eng)
+					yield* generate(target, eng, { kind: "absent" })
 
 					const label = `${input.alpha}/${input.betaRetirement}`
 					const planOutcome = outcomeOf(
 						yield* Effect.result(plan(target, eng, emptyDeclared(), []))
 					)
-					const checkOutcome = outcomeOf(yield* Effect.result(check(target, eng)))
+					const checkOutcome = outcomeOf(
+						yield* Effect.result(check(target, eng, { kind: "absent" }))
+					)
 					const expected = expectedBundle(input)
 
 					assert.equal(

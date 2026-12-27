@@ -9,8 +9,9 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Gen } from "@bjornpagen/testing/gen"
 import { element } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Effect, FileSystem } from "effect"
+import { Array as Arr, Effect, FileSystem, String as Str } from "effect"
 import { artifactFiles, engineIn } from "#cli/engine.ts"
+import { diagnosticOf } from "#cli/errors.ts"
 import { joinPath, repoRoot } from "#test/support/files.ts"
 
 /**
@@ -26,6 +27,7 @@ export type Tampering =
 	| "a lost execute bit"
 	| "an added file"
 	| "a symbolic link"
+	| "an altered manifest identity"
 
 export const tamperings: Gen<Tampering> = (s) =>
 	s.draw(
@@ -34,11 +36,19 @@ export const tamperings: Gen<Tampering> = (s) =>
 			"a changed byte",
 			"a lost execute bit",
 			"an added file",
-			"a symbolic link"
+			"a symbolic link",
+			"an altered manifest identity"
 		] as const)
 	)
 
-const tamper = (dir: string, t: Tampering): Effect.Effect<void, never, FileSystem.FileSystem> =>
+const testEngineIdentity = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+const alteredEngineIdentity = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+
+const tamper = (
+	dir: string,
+	digest: string,
+	t: Tampering
+): Effect.Effect<void, never, FileSystem.FileSystem> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		switch (t) {
@@ -52,6 +62,18 @@ const tamper = (dir: string, t: Tampering): Effect.Effect<void, never, FileSyste
 				return yield* fs.writeFileString(joinPath(dir, "app/extra.so"), "extra")
 			case "a symbolic link":
 				return yield* fs.symlink("boot.bin", joinPath(dir, "app/link.bin"))
+			case "an altered manifest identity":
+				return yield* fs.writeFileString(
+					joinPath(dir, "engine.json"),
+					manifestText({
+						format: "grizzle.engine.manifest",
+						version: 2,
+						target: "linux-arm64",
+						entry: "grizzle-compile",
+						digest,
+						identity: alteredEngineIdentity
+					})
+				)
 		}
 	}).pipe(Effect.orDie)
 
@@ -69,19 +91,20 @@ export const packedThenResolved = (t: Tampering, c: Case<Tampering>) =>
 		yield* fs.chmod(joinPath(dir, "grizzle-compile"), 0o755)
 		yield* fs.writeFileString(joinPath(dir, "app/boot.bin"), "boot")
 		const files = yield* artifactFiles(dir)
-		const digest = artifactDigest("linux-arm64", "grizzle-compile", files)
+		const digest = artifactDigest("linux-arm64", "grizzle-compile", testEngineIdentity, files)
 		yield* fs.writeFileString(
 			joinPath(dir, "engine.json"),
 			manifestText({
 				format: "grizzle.engine.manifest",
-				version: 1,
+				version: 2,
 				target: "linux-arm64",
 				entry: "grizzle-compile",
-				digest
+				digest,
+				identity: testEngineIdentity
 			})
 		)
 		c.note(t)
-		yield* tamper(dir, t)
+		yield* tamper(dir, digest, t)
 		if (t === "none") {
 			const resolved = yield* engineIn(dir, "linux-arm64")
 			assert.equal(
@@ -93,4 +116,13 @@ export const packedThenResolved = (t: Tampering, c: Case<Tampering>) =>
 		}
 		const { reason } = yield* Effect.flip(engineIn(dir, "linux-arm64"))
 		assert.equal(reason._tag, "EngineFault", "as an engine fault")
+		const diag = diagnosticOf(reason)
+		assert.equal(diag.status, 70)
+		const line = Arr.join(diag.lines, "\n")
+		if (t !== "a symbolic link") {
+			assert.ok(
+				Str.includes("does not hold its manifest's digest; repack or reinstall the engine")(line),
+				`digest mismatch must name repack or reinstall remedy, got: ${line}`
+			)
+		}
 	}).pipe(Effect.orDie)

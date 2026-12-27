@@ -15,6 +15,7 @@
  */
 
 import { readCanonical, textOf } from "@bjornpagen/grizzle-engine/protocol"
+import { sha256 } from "@bjornpagen/grizzle-text/sha256"
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite, type Gen, int, weighted } from "@bjornpagen/testing/gen"
@@ -392,7 +393,10 @@ export const runCliWithCatchesDefectsAsExit70 = property.exhaust(
 				const status = yield* runCliWith(
 					["check", "grizzle.config.ts"],
 					repoRoot,
-					Effect.die("engine unused"),
+					{
+						engine: Effect.die("engine unused"),
+						identity: Effect.succeed({ kind: "absent" })
+					},
 					() =>
 						kind === "multilineError"
 							? Effect.die(new Error("first line\nsecond line"))
@@ -460,7 +464,9 @@ export const generateHardeningBlocksPartialBesideWritesAndDanglingSymlinks = pro
 							'export default { modules: ["@t/lib/shop"], planAdvice: "off", installer: "bootstrapSuperuser", retirements: [] }\n'
 						)
 						const appProject = yield* loadProject(config)
-						const err = yield* Effect.flip(generate(appProject, engine("generate")))
+						const err = yield* Effect.flip(
+							generate(appProject, engine("generate"), { kind: "absent" })
+						)
 						assert.equal(err.reason._tag, "ManifestMalformed", "corrupt manifest refuses generate")
 						const after = yield* fs.readFileString(joinPath(lib, "shop.schema.g.js"))
 						assert.equal(after, sentinel, "beside file must remain untouched when drift refuses")
@@ -472,7 +478,9 @@ export const generateHardeningBlocksPartialBesideWritesAndDanglingSymlinks = pro
 							joinPath(project.root, "does-not-exist-target"),
 							joinPath(project.root, "mcp/Shop/web.json")
 						)
-						const err = yield* Effect.flip(generate(project, engine("generate")))
+						const err = yield* Effect.flip(
+							generate(project, engine("generate"), { kind: "absent" })
+						)
 						assert.equal(err.reason._tag, "Symlinked", "dangling output symlink refuses GZ0914")
 						return
 					}
@@ -480,13 +488,13 @@ export const generateHardeningBlocksPartialBesideWritesAndDanglingSymlinks = pro
 						joinPath(project.root, "does-not-exist-manifest"),
 						joinPath(project.root, "grizzle.generated.json")
 					)
-					const err = yield* Effect.flip(generate(project, engine("generate")))
+					const err = yield* Effect.flip(generate(project, engine("generate"), { kind: "absent" }))
 					assert.equal(err.reason._tag, "Symlinked", "dangling manifest symlink refuses GZ0914")
 				})
 			),
 		oracle: {
 			kind: "specification",
-			name: "packages/cli/src/generate.ts contained, owned and generate"
+			name: "packages/cli/src/installations.ts contained and packages/cli/src/generate.ts owned and generate"
 		},
 		box: "refused manifest beside a workspace package, dangling symlink at generated output, dangling symlink at manifest",
 		kept: [],
@@ -500,7 +508,7 @@ export const generateHardeningBlocksPartialBesideWritesAndDanglingSymlinks = pro
 				why: "Writing besides before drift() mutates sibling packages before refusing a malformed manifest."
 			},
 			{
-				file: "packages/cli/src/generate.ts",
+				file: "packages/cli/src/installations.ts",
 				original: 'if (info.value.type === "SymbolicLink") {',
 				replacement: "if (false) {",
 				why: "Ignoring SymbolicLink from lstat allows a dangling symlink to bypass path confinement."
@@ -528,20 +536,72 @@ export const applyLoadsHashEncodedAdminPathAndRefusesNonArraySnapshotObjects = p
 					yield* fs.copyFile(joinPath(base.root, "app.schema.ts"), joinPath(dir, "app.schema.ts"))
 					const project = yield* loadProject(joinPath(dir, "grizzle.config.ts"))
 					const root = "Shop"
-					if (scenario === "hashPathBadAdmin") {
-						yield* fs.writeFileString(
-							joinPath(dir, `admin/${root}.ts`),
-							`export const admin = { format: "grizzle.admin", version: 3, root: "${root}", internals: "__grizzle__${root}", position: 0, history: {} }\n`
-						)
-						const err = yield* Effect.flip(migrate(project, { nanos: 1_000_000_000n }))
-						assert.equal(err.reason._tag, "AdminUnloaded")
-						if (err.reason._tag === "AdminUnloaded") {
-							assert.ok(
-								Str.includes("no grizzle.admin version 3")(err.reason.detail),
-								`expected deep isAdmin refusal (not URL load error), got: ${err.reason.detail}`
+					const writeBuildForAdmin = (adminSource: string) =>
+						Effect.gen(function* () {
+							yield* fs.makeDirectory(joinPath(dir, `reports/${root}`), { recursive: true })
+							yield* fs.writeFileString(
+								joinPath(dir, `reports/${root}/build.json`),
+								`${textOf({
+									admin: sha256(new TextEncoder().encode(adminSource)).toHex(),
+									bundle: Str.repeat(64)("0"),
+									clients: [],
+									documents: [],
+									engine: Str.repeat(64)("0"),
+									format: "grizzle.build",
+									modules: [],
+									publications: { kind: "none" },
+									root,
+									version: 1
+								})}\n`
 							)
-						}
-						return
+						})
+					if (scenario === "hashPathBadAdmin") {
+						return yield* Effect.scoped(
+							Effect.gen(function* () {
+								const iso = yield* fs.makeTempDirectoryScoped({ prefix: "grizzle-hash-admin-" })
+								const hashDir = joinPath(iso, "proj#1%20")
+								yield* fs.makeDirectory(joinPath(hashDir, "admin"), { recursive: true })
+								yield* fs.makeDirectory(joinPath(hashDir, `reports/${root}`), { recursive: true })
+								yield* fs.symlink(
+									joinPath(repoRoot, "node_modules"),
+									joinPath(hashDir, "node_modules")
+								)
+								yield* fs.copyFile(
+									joinPath(base.root, "grizzle.config.ts"),
+									joinPath(hashDir, "grizzle.config.ts")
+								)
+								yield* fs.copyFile(
+									joinPath(base.root, "app.schema.ts"),
+									joinPath(hashDir, "app.schema.ts")
+								)
+								const hashProject = yield* loadProject(joinPath(hashDir, "grizzle.config.ts"))
+								const badAdminSource = `import * as R from "@bjornpagen/grizzle/run"\nexport const admin = R.frozen({ format: "grizzle.admin", version: 3, root: "${root}", internals: "__grizzle__${root}", position: 0, history: {} })\n`
+								yield* fs.writeFileString(joinPath(hashDir, `admin/${root}.ts`), badAdminSource)
+								yield* fs.writeFileString(
+									joinPath(hashDir, `reports/${root}/build.json`),
+									`${textOf({
+										admin: sha256(new TextEncoder().encode(badAdminSource)).toHex(),
+										bundle: Str.repeat(64)("0"),
+										clients: [],
+										documents: [],
+										engine: Str.repeat(64)("0"),
+										format: "grizzle.build",
+										modules: [],
+										publications: { kind: "none" },
+										root,
+										version: 1
+									})}\n`
+								)
+								const err = yield* Effect.flip(migrate(hashProject, { nanos: 1_000_000_000n }))
+								assert.equal(err.reason._tag, "AdminUnloaded")
+								if (err.reason._tag === "AdminUnloaded") {
+									assert.ok(
+										Str.includes("no grizzle.admin version 3")(err.reason.detail),
+										`expected deep isAdmin refusal (not URL load error), got: ${err.reason.detail}`
+									)
+								}
+							})
+						)
 					}
 					const validHistory = yield* loadValidHistory
 					const adminText = textOf({
@@ -549,10 +609,9 @@ export const applyLoadsHashEncodedAdminPathAndRefusesNonArraySnapshotObjects = p
 						root,
 						internals: `__grizzle__${root}`
 					})
-					yield* fs.writeFileString(
-						joinPath(dir, `admin/${root}.ts`),
-						`export const admin = ${adminText}\n`
-					)
+					const validAdminSource = `export const admin = ${adminText}\n`
+					yield* fs.writeFileString(joinPath(dir, `admin/${root}.ts`), validAdminSource)
+					yield* writeBuildForAdmin(validAdminSource)
 					const folder = joinPath(dir, `migrations/${root}/1_init`)
 					yield* fs.makeDirectory(folder, { recursive: true })
 					const snapText = Str.trimEnd(

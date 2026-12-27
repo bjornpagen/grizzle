@@ -148,7 +148,11 @@ export class FileFault extends Data.TaggedError("FileFault")<{
 	readonly detail: string
 }> {}
 
-/** An installation's generated admin module, admin/<root>.ts, is missing or no admin module of it (GZ0915). */
+/**
+ * migrate / drain (and ready for an unrecorded or unloadable admin): an installation's `reports/<root>/build.json` is
+ * missing or malformed, or its generated admin module (`admin/<root>.ts`) is missing, differs from its build report
+ * digest, does not load, or is no admin module of it (GZ0915).
+ */
 export class AdminUnloaded extends Data.TaggedError("AdminUnloaded")<{
 	readonly at: string
 	readonly detail: string
@@ -418,8 +422,10 @@ export class NotReady extends Data.TaggedError("NotReady")<{
 }> {}
 
 /**
- * ready: an installation's generated schema module (`<m>.schema.g.js`) is missing, does not load, or lacks a login
- * role export's contract digest; run `grizzle generate` (GZ0939).
+ * ready: any disagreement with `reports/<root>/build.json` or `grizzle.generated.json` (missing or malformed build
+ * report, engine identity or bundle input mismatch, or missing, extra, or digest-mismatched generated schema module,
+ * declaration, admin, client, OpenAPI/MCP document, or publications file), or a generated schema module does not load
+ * or lacks a matching login role binding; run `grizzle generate` or reinstall the engine (GZ0939).
  */
 export class BindingUnloaded extends Data.TaggedError("BindingUnloaded")<{
 	readonly at: string
@@ -559,7 +565,8 @@ const notReadyLine = (configFile: string, u: UnreadyInstallation): string => {
  * migrations/<key>/<n>_<name>/ holds no snapshot, or one that is no canonical JSON text (1); GZ0907 migrate new: the folder a draft
  * would write exists (1); GZ0908 grizzle.generated.json is malformed, or names a path generate may not own (1); GZ0909 generate answers a
  * file on disk that grizzle.generated.json does not name (1); GZ0914 a generated file's path passes through a symbolic
- * link (1); GZ0915 migrate: an installation's admin/<root>.ts is missing or no admin module of it (1); GZ0916 migrate:
+ * link (1); GZ0915 migrate / drain: an installation's reports/<root>/build.json is missing or malformed, or its
+ * admin/<root>.ts is missing, differs from its build report digest, does not load, or is no admin module of it (1); GZ0916 migrate:
  * another session held the history lock past --lock-wait, or drain: one holds it, nothing drained (1); GZ0917 migrate: the applied history is no prefix of the
  * committed folders (1); GZ0918 migrate: a later folder met bindings leased under members no contract it accepts holds, whose deployments drain first, by grizzle drain (1); GZ0936 drain: a named deployment holds no lease in any installation, naming it and the deployments that do, nothing drained (1); GZ0919
  * migrate: the installer may not grant CONNECT on the database a first folder's logins connect to (1); GZ0922 migrate: the database refused a statement or the connection failed (70); GZ0910,
@@ -583,8 +590,9 @@ const notReadyLine = (configFile: string, u: UnreadyInstallation): string => {
  * cannot resume once interrupted (1); GZ0935 migrate: a role the installation's folders create stands in the cluster
  * and something holds it, naming each; no role dropped (1); GZ0937 check: an installation has no committed migration
  * folder covering the current schema and compiled objects (1); GZ0938 ready: the target database does not accept this
- * build's compiled contract for an installation (1); GZ0939 ready: a generated schema module is missing, does not
- * load, or lacks a login role export's contract digest (1).
+ * build's compiled contract for an installation (1); GZ0939 ready: any disagreement with reports/<root>/build.json or
+ * grizzle.generated.json (build report, engine identity, bundle inputs, schema modules, declarations, admin, clients,
+ * documents, or publications), or a generated schema module does not load or lacks a matching login role binding (1).
  */
 export const diagnosticOf = (reason: CliReason): Diagnostic => {
 	switch (reason._tag) {

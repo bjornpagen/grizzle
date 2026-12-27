@@ -11,6 +11,7 @@
 import { Buffer } from "node:buffer"
 import { createConnection, createServer, type Server, type Socket } from "node:net"
 import { contractId, readCanonical, textOf } from "@bjornpagen/grizzle-engine/protocol"
+import { sha256 } from "@bjornpagen/grizzle-text/sha256"
 import { assert } from "@bjornpagen/testing/assert"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
 import type { PgMember } from "@bjornpagen/testing/resources"
@@ -808,6 +809,33 @@ const retargetSnapshotText = (rawText: string, instRoot: string): string => {
 	})
 }
 
+/** Writes `admin/<root>.ts` and its self-consistent `reports/<root>/build.json` (`grizzle.build` v1) together. */
+export const writeAdminWithBuildReport = Effect.fn("writeAdminWithBuildReport")(function* (
+	dir: string,
+	root: string,
+	adminSource: string
+) {
+	const fs = yield* FileSystem.FileSystem
+	yield* fs.makeDirectory(`${dir}/admin`, { recursive: true })
+	yield* fs.writeFileString(`${dir}/admin/${root}.ts`, adminSource)
+	yield* fs.makeDirectory(`${dir}/reports/${root}`, { recursive: true })
+	yield* fs.writeFileString(
+		`${dir}/reports/${root}/build.json`,
+		`${textOf({
+			admin: sha256(new TextEncoder().encode(adminSource)).toHex(),
+			bundle: Str.repeat(64)("0"),
+			clients: [],
+			documents: [],
+			engine: Str.repeat(64)("0"),
+			format: "grizzle.build",
+			modules: [],
+			publications: { kind: "none" },
+			root,
+			version: 1
+		})}\n`
+	)
+})
+
 /**
  * Materializes the 269-file QTI migration project at `dir` under the isolated installation root `instRoot`
  * (retargeting schema layer, admin module, history SQL, 269 `1_init` SQL files, and snapshot contract IDs).
@@ -829,11 +857,8 @@ export const qtiProjectForRoot = Effect.fn("qtiProjectForRoot")(function* (
 	yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
 	const rawHistory = yield* fs.readFileString(`${checkoutRoot}/test/fixtures/apply/history.json`)
 	const historyText = Str.replaceAll("TimebackLists", instRoot)(rawHistory)
-	yield* fs.makeDirectory(`${dir}/admin`)
-	yield* fs.writeFileString(
-		`${dir}/admin/${instRoot}.ts`,
-		`export const admin = { format: "grizzle.admin", version: 3, root: "${instRoot}", internals: "__grizzle__${instRoot}", position: 0, history: ${historyText} }\n`
-	)
+	const adminSource = `export const admin = { format: "grizzle.admin", version: 3, root: "${instRoot}", internals: "__grizzle__${instRoot}", position: 0, history: ${historyText} }\n`
+	yield* writeAdminWithBuildReport(dir, instRoot, adminSource)
 	const folders = `${dir}/migrations/${instRoot}`
 	yield* fs.makeDirectory(`${folders}/1_init`, { recursive: true })
 	const sqlDir = `${checkoutRoot}/test/fixtures/apply/a/sql`

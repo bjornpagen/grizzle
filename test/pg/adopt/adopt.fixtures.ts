@@ -969,6 +969,7 @@ export const preparedCrossingNeed = (spec: PreparedCrossingSpec): Need<PreparedC
 			)
 			yield* managedProjectAt(checkoutRoot, spec.fixture, initDir)
 			yield* copyDir(fs, `${crossDir}/admin`, `${initDir}/admin`)
+			yield* copyDir(fs, `${crossDir}/reports`, `${initDir}/reports`)
 			yield* copyDir(
 				fs,
 				`${crossDir}/migrations/${spec.root}/1_init`,

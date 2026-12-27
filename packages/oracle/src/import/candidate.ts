@@ -19,7 +19,7 @@ const driverText = (
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { Effect } from "effect"
 import { decodeInput } from ${literal(`${checkout}/packages/schema/src/wire.ts`)}
-import { packagedEngine } from ${literal(`${checkout}/packages/cli/src/engine.ts`)}
+import { packagedEngineSource } from ${literal(`${checkout}/packages/cli/src/engine.ts`)}
 import { runCliWith } from ${literal(`${checkout}/packages/cli/src/main.ts`)}
 import { describedProject } from ${literal(`${checkout}/packages/cli/src/project.ts`)}
 
@@ -33,7 +33,7 @@ const described = [${Arr.join(
 	return { input: decoded.input, text }
 })
 process.exitCode = await Effect.runPromise(
-	runCliWith(process.argv.slice(2), process.cwd(), packagedEngine(process.platform, process.arch), (file) => describedProject(file, described)).pipe(
+	runCliWith(process.argv.slice(2), process.cwd(), packagedEngineSource(process.platform, process.arch), (file) => describedProject(file, described)).pipe(
 		Effect.provide(NodeServices.layer)
 	)
 )

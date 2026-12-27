@@ -49,10 +49,12 @@ import {
 	Option,
 	Order,
 	Predicate,
+	Random,
 	Result,
 	type Scope,
 	String as Str
 } from "effect"
+import { verifyAdminBytesAgainstBuildReport } from "#cli/build-report.ts"
 import type { LockWait } from "#cli/command.ts"
 import {
 	adminConnectionError,
@@ -80,7 +82,13 @@ import {
 	NotLeased,
 	RetirementBusy
 } from "#cli/errors.ts"
-import { fileFault, type Installation, installationsOf, textOrder } from "#cli/installations.ts"
+import {
+	fileFault,
+	type Installation,
+	installationsOf,
+	isHex32,
+	textOrder
+} from "#cli/installations.ts"
 import {
 	applyParallelCrossing,
 	type CrossingExecutionConfig,
@@ -227,12 +235,14 @@ export const isAdmin = (v: unknown): v is Admin =>
 	isAdminHistory(v["history"])
 
 /**
- * The installation's generated admin module, `admin/<root>.ts`, imported by the one fixed specifier `grizzle:admin`
- * (a resolve hook registered for this import alone, as the configuration's): its export `admin`, an Admin of `root`.
+ * Evaluates already SHA-256-verified raw bytes of `admin/<root>.ts` by serving that exact buffer directly to Node's
+ * ESM loader through a `resolve` + `load` (`shortCircuit: true`) hook under a fresh query nonce so Node never re-reads
+ * the file from disk and repeated in-process loads never reuse a stale cached module.
  */
-export const adminOf = (
+export const loadVerifiedAdmin = (
 	project: Project,
-	root: string
+	root: string,
+	verifiedBytes: Uint8Array
 ): Effect.Effect<Admin, CliError, Path.Path> =>
 	Effect.gen(function* () {
 		const path = yield* Path.Path
@@ -247,22 +257,44 @@ export const adminOf = (
 				)
 			)
 		)).href
+		const nonce = yield* Random.nextIntBetween(0, Number.MAX_SAFE_INTEGER)
+		const versionedUrl = `${url}?grizzle=${String(nonce)}`
 		const loaded = yield* Effect.tryPromise({
 			try: () => {
 				const hook = registerHooks({
-					resolve: (specifier, context, nextResolve) =>
-						specifier === "grizzle:admin" && context.parentURL === import.meta.url
-							? nextResolve(url, context)
-							: nextResolve(specifier, context)
+					resolve: (specifier, context, nextResolve) => {
+						if (specifier === "grizzle:admin" && context.parentURL === import.meta.url) {
+							return { url: versionedUrl, shortCircuit: true }
+						}
+						if (
+							context.parentURL === versionedUrl &&
+							(Str.startsWith("./")(specifier) ||
+								Str.startsWith("../")(specifier) ||
+								Str.startsWith("/")(specifier) ||
+								Str.startsWith("file:")(specifier))
+						) {
+							throw new AdminUnloaded({
+								at,
+								detail: `imports unverified relative module ${specifier}; run grizzle generate`
+							})
+						}
+						return nextResolve(specifier, context)
+					},
+					load: (loadedUrl, context, nextLoad) =>
+						loadedUrl === versionedUrl
+							? { format: "module-typescript", source: verifiedBytes, shortCircuit: true }
+							: nextLoad(loadedUrl, context)
 				})
 				return import("grizzle:admin").finally(() => hook.deregister())
 			},
 			catch: (e) =>
 				cliError(
-					new AdminUnloaded({
-						at,
-						detail: `does not load: ${messageOf(e)}; run grizzle generate`
-					})
+					e instanceof AdminUnloaded
+						? e
+						: new AdminUnloaded({
+								at,
+								detail: `does not load: ${messageOf(e)}; run grizzle generate`
+							})
 				)
 		})
 		const value: unknown = loaded.admin
@@ -276,6 +308,19 @@ export const adminOf = (
 		}
 		return value
 	})
+
+/**
+ * The installation's generated admin module, `admin/<root>.ts`, verified once against `reports/<root>/build.json`
+ * (`build.admin`) and served to Node from the exact verified buffer: closes lone edits to `admin/<root>.ts` and
+ * missing or malformed build reports while intentionally accepting a stale self-consistent pair.
+ */
+export const adminOf = (
+	project: Project,
+	root: string
+): Effect.Effect<Admin, CliError, FileSystem.FileSystem | Path.Path> =>
+	Effect.flatMap(verifyAdminBytesAgainstBuildReport(project, root), (verifiedBytes) =>
+		loadVerifiedAdmin(project, root, verifiedBytes)
+	)
 
 /** A database failure, as the command line's fault: what was being done, and the server's SQLSTATE and message. */
 export const faultOf = (what: string, failure: Failure): CliError =>
@@ -837,15 +882,6 @@ interface Stated {
 
 const memberAt = (v: unknown, key: string): unknown =>
 	Predicate.isObject(v) && Predicate.hasProperty(v, key) ? v[key] : undefined
-
-/** The digits a digest's lower-case hex is written in. */
-const HEX = "0123456789abcdef"
-
-/** A SHA-256 digest's text: 64 lower-case hex digits. */
-export const isHex32 = (v: unknown): v is string =>
-	typeof v === "string" &&
-	v.length === 64 &&
-	Arr.every(Str.split("")(v), (c) => Str.includes(c)(HEX))
 
 const contractOf = (v: unknown): Contract | undefined => {
 	const id = memberAt(v, "id")

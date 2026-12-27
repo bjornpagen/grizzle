@@ -67,9 +67,27 @@ toolchain_build_id() {
 	}
 	(cd "$tc" && find -H idris2 chez -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-64)
 }
+# compiler_source_digest <compiler_dir>: platform-independent SHA-256 fingerprint of the compiler's own
+# sources (grizzle.ipkg and every .idr under src/ in LC_ALL=C sorted path order, excluding the stamped
+# EngineIdentity.idr module), baked into grizzle-compile and recorded in the engine artifact's manifest
+# (engine.json) and build stamp (.ss.stamp) so the engine artifact is the single source of truth.
+compiler_source_digest() {
+	local dir=$1
+	[ -f "$dir/grizzle.ipkg" ] || { echo "idris: compiler_source_digest: missing $dir/grizzle.ipkg" >&2; return 1; }
+	[ -d "$dir/src" ] || { echo "idris: compiler_source_digest: missing $dir/src" >&2; return 1; }
+	{
+		printf 'grizzle.compiler.sources.v1\n'
+		(
+			cd "$dir"
+			sha256sum grizzle.ipkg
+			find src -path ./build -prune -o -name '*.idr' ! -path 'src/Grizzle/Compile/EngineIdentity.idr' -type f -print0 |
+				LC_ALL=C sort -z | xargs -0 -r sha256sum
+		)
+	} | sha256sum | cut -c1-64
+}
 # engine_source_key <compiler_dir> [build_id]: canonical SHA-256 fingerprint of the pinned toolchain
-# (build_id), grizzle.ipkg, every .idr file under src/ (in LC_ALL=C sorted path order), and
-# tools/standalone-chez.c.
+# (build_id), grizzle.ipkg, every .idr file under src/ (in LC_ALL=C sorted path order, excluding the
+# deterministically stamped EngineIdentity.idr), and tools/standalone-chez.c.
 engine_source_key() {
 	local dir=$1 bid=${2:-${build_id:-}}
 	[ -n "$bid" ] || { echo "idris: engine_source_key: empty build_id" >&2; return 1; }
@@ -82,7 +100,8 @@ engine_source_key() {
 		(
 			cd "$dir"
 			sha256sum grizzle.ipkg
-			sources_of src | xargs -0 -r sha256sum
+			find src -path ./build -prune -o -name '*.idr' ! -path 'src/Grizzle/Compile/EngineIdentity.idr' -type f -print0 |
+				LC_ALL=C sort -z | xargs -0 -r sha256sum
 			sha256sum tools/standalone-chez.c
 		)
 	} | sha256sum | cut -c1-64
@@ -108,18 +127,20 @@ git_head_of() {
 	fi
 }
 # write_engine_stamp <compiler_dir> <ss_path> <build_id> <repo_dir>: atomically writes <ss_path>.stamp
-# recording source_key (from <compiler_dir> and <build_id>), ss_sha256 (of <ss_path>) and git_head
-# (of <repo_dir>, or "unknown").
+# recording source_key (from <compiler_dir> and <build_id>), engine_identity (compiler_source_digest of
+# <compiler_dir>), ss_sha256 (of <ss_path>) and git_head (of <repo_dir>, or "unknown").
 write_engine_stamp() {
 	local cdir=$1 ss=$2 bid=$3 repo_dir=$4
-	local stamp="${ss}.stamp" tmp sk ss_hash head_sha
+	local stamp="${ss}.stamp" tmp sk eid ss_hash head_sha
 	[ -f "$ss" ] || { echo "idris: write_engine_stamp: missing $ss" >&2; return 1; }
 	sk=$(engine_source_key "$cdir" "$bid")
+	eid=$(compiler_source_digest "$cdir")
 	ss_hash=$(sha256sum "$ss" | cut -c1-64)
 	head_sha=$(git_head_of "$repo_dir")
 	tmp=$(mktemp "${stamp}.tmp.XXXXXX")
 	if ! {
 		printf 'source_key=%s\n' "$sk"
+		printf 'engine_identity=%s\n' "$eid"
 		printf 'ss_sha256=%s\n' "$ss_hash"
 		printf 'git_head=%s\n' "$head_sha"
 	} > "$tmp"; then
@@ -222,6 +243,23 @@ take_snapshot() {
 	if [ -f "$dir/tools/standalone-chez.c" ]; then
 		mkdir -p "$snap/tools"
 		cp --preserve=timestamps "$dir/tools/standalone-chez.c" "$snap/tools/standalone-chez.c"
+	fi
+	if [ "$name" = grizzle.ipkg ] && [ -f "$snap/src/Grizzle/Compile/EngineIdentity.idr" ]; then
+		local eid
+		eid=$(compiler_source_digest "$snap")
+		cat > "$snap/src/Grizzle/Compile/EngineIdentity.idr" <<EOF
+||| Compiler source identity stamped into the build snapshot (\`compiler/test/snapshot.sh\`), recorded in
+||| every \`reports/<root>/build.json\` (\`engine\` and \`bundle\`) and in the engine artifact's \`engine.json\` (\`identity\`).
+module Grizzle.Compile.EngineIdentity
+
+%default total
+
+||| Platform-independent SHA-256 of \`compiler/grizzle.ipkg\` and every \`.idr\` file under \`compiler/src/\`
+||| (excluding this stamped module), identifying the compiler build that wrote each \`reports/<root>/build.json\`.
+export
+engineIdentity : String
+engineIdentity = "$eid"
+EOF
 	fi
 	snap_key=$(key_of "$snap" "$name")
 	if [ "$name" != tests.list ] && [ -d "$dir/build" ]; then mv -T "$dir/build" "$snap/build"; fi

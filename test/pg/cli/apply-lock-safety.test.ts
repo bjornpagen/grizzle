@@ -16,6 +16,7 @@
  */
 
 import { readCanonical, textOf } from "@bjornpagen/grizzle-engine/protocol"
+import { sha256 } from "@bjornpagen/grizzle-text/sha256"
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { finite } from "@bjornpagen/testing/gen"
@@ -113,10 +114,24 @@ const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: s
 	yield* copied(`${gate}/grizzle.config.ts`, `${dir}/grizzle.config.ts`)
 	yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
 	const history = yield* fs.readFileString(`${checkoutRoot}/test/fixtures/apply/history.json`)
+	const adminSource = `export const admin = { format: "grizzle.admin", version: 3, root: "${root}", internals: "__grizzle__${root}", position: 0, history: ${history} }\n`
 	yield* fs.makeDirectory(`${dir}/admin`)
+	yield* fs.writeFileString(`${dir}/admin/${root}.ts`, adminSource)
+	yield* fs.makeDirectory(`${dir}/reports/${root}`, { recursive: true })
 	yield* fs.writeFileString(
-		`${dir}/admin/${root}.ts`,
-		`export const admin = { format: "grizzle.admin", version: 3, root: "${root}", internals: "__grizzle__${root}", position: 0, history: ${history} }\n`
+		`${dir}/reports/${root}/build.json`,
+		`${textOf({
+			admin: sha256(new TextEncoder().encode(adminSource)).toHex(),
+			bundle: Str.repeat(64)("0"),
+			clients: [],
+			documents: [],
+			engine: Str.repeat(64)("0"),
+			format: "grizzle.build",
+			modules: [],
+			publications: { kind: "none" },
+			root,
+			version: 1
+		})}\n`
 	)
 	const folders = `${dir}/migrations/${root}`
 	yield* fs.makeDirectory(`${folders}/1_init`, { recursive: true })

@@ -37,23 +37,26 @@ export const targetOf = (platform: string, arch: string): TargetOf => {
 	return target === undefined ? { kind: "unsupported", platform, arch } : { kind: "target", target }
 }
 
-/** A target's manifest: its executable's path inside the target's directory and the digest of the artifact. */
+/** A target's manifest: its executable's path inside the target's directory, the digest of the artifact, and the compiler source identity baked into the binary. */
 export interface Manifest {
 	readonly format: "grizzle.engine.manifest"
-	readonly version: 1
+	readonly version: 2
 	readonly target: Target
 	readonly entry: string
 	readonly digest: string
+	readonly identity: string
 }
 
 export type ManifestRead =
 	| { readonly kind: "read"; readonly manifest: Manifest }
+	| { readonly kind: "olderVersion"; readonly version: number }
 	| { readonly kind: "malformed"; readonly detail: string }
 
 const isHexDigit = (code: number): boolean =>
 	(code >= 0x30 && code <= 0x39) || (code >= 0x61 && code <= 0x66)
 
-const isDigest = (v: unknown): v is string => {
+/** Whether `v` is a 64-character lowercase hexadecimal SHA-256 digest. */
+export const isEngineDigest = (v: unknown): v is string => {
 	if (typeof v !== "string" || v.length !== 64) {
 		return false
 	}
@@ -69,13 +72,14 @@ const isDigest = (v: unknown): v is string => {
 export const isInsidePath = (path: string): boolean =>
 	!path.includes("\\") && path.split("/").every((s) => s !== "" && s !== "." && s !== "..")
 
-/** The canonical text of a manifest, the one its reader accepts (readCanonical): its five members sorted, no whitespace. */
+/** The canonical text of a manifest, the one its reader accepts (readCanonical): its six members sorted, no whitespace. */
 export const manifestText = (m: Manifest): string =>
 	canonicalJson(
 		jsonObject([
 			["digest", m.digest],
 			["entry", m.entry],
 			["format", m.format],
+			["identity", m.identity],
 			["target", m.target],
 			["version", jsonNumber(String(m.version))]
 		])
@@ -83,7 +87,8 @@ export const manifestText = (m: Manifest): string =>
 
 /**
  * Reads the manifest of `target` from its text: exactly the canonical text of a manifest of this format and version,
- * filed under the target it names, its entry a path inside the target's directory, its digest a SHA-256.
+ * filed under the target it names, its entry a path inside the target's directory, its digest and compiler identity
+ * lowercase hex SHA-256 strings.
  */
 export const readManifest = (target: Target, text: string): ManifestRead => {
 	const canonical = readCanonical(text)
@@ -96,11 +101,17 @@ export const readManifest = (target: Target, text: string): ManifestRead => {
 	}
 	const digest: unknown = Reflect.get(parsed, "digest")
 	const entry: unknown = Reflect.get(parsed, "entry")
-	if (
-		Reflect.get(parsed, "format") !== "grizzle.engine.manifest" ||
-		Reflect.get(parsed, "version") !== 1
-	) {
-		return { kind: "malformed", detail: "not grizzle.engine.manifest version 1" }
+	const identity: unknown = Reflect.get(parsed, "identity")
+	const format: unknown = Reflect.get(parsed, "format")
+	const version: unknown = Reflect.get(parsed, "version")
+	if (format !== "grizzle.engine.manifest") {
+		return { kind: "malformed", detail: "not grizzle.engine.manifest version 2" }
+	}
+	if (typeof version === "number" && Number.isInteger(version) && version >= 1 && version < 2) {
+		return { kind: "olderVersion", version }
+	}
+	if (version !== 2) {
+		return { kind: "malformed", detail: "not grizzle.engine.manifest version 2" }
 	}
 	if (Reflect.get(parsed, "target") !== target) {
 		return { kind: "malformed", detail: `filed under ${target}, naming another target` }
@@ -108,19 +119,23 @@ export const readManifest = (target: Target, text: string): ManifestRead => {
 	if (typeof entry !== "string" || !isInsidePath(entry)) {
 		return { kind: "malformed", detail: "its entry is no path inside the target's directory" }
 	}
-	if (!isDigest(digest)) {
+	if (!isEngineDigest(digest)) {
 		return { kind: "malformed", detail: "its digest is no lowercase hex SHA-256" }
+	}
+	if (!isEngineDigest(identity)) {
+		return { kind: "malformed", detail: "its identity is no lowercase hex SHA-256" }
 	}
 	const manifest: Manifest = {
 		format: "grizzle.engine.manifest",
-		version: 1,
+		version: 2,
 		target,
 		entry,
-		digest
+		digest,
+		identity
 	}
 	return manifestText(manifest) === text
 		? { kind: "read", manifest }
-		: { kind: "malformed", detail: "holds a member other than its five" }
+		: { kind: "malformed", detail: "holds a member other than its six" }
 }
 
 /** One regular file of an artifact: its path inside the target's directory, whether it is executable, its bytes. */
@@ -146,14 +161,15 @@ const compareBytes = (a: Uint8Array, b: Uint8Array): number => {
 }
 
 /**
- * The digest a manifest states for its artifact: the lowercase hex SHA-256 of `grizzle.engine.manifest.v1`, the
- * target and the entry, each ended by a 0x00 byte, then every file but the manifest, ascending by the UTF-8 bytes of
- * its path: its path, its mode (`x` executable, `-` not), its length in bytes in decimal, each ended by 0x00, then its
- * bytes.
+ * The digest a manifest states for its artifact: the lowercase hex SHA-256 of `grizzle.engine.manifest.v2`, the
+ * target, the entry and the compiler source identity, each ended by a 0x00 byte, then every file but the manifest,
+ * ascending by the UTF-8 bytes of its path: its path, its mode (`x` executable, `-` not), its length in bytes in
+ * decimal, each ended by 0x00, then its bytes.
  */
 export const artifactDigest = (
 	target: Target,
 	entry: string,
+	identity: string,
 	files: ReadonlyArray<ArtifactFile>
 ): string => {
 	const chunks: Array<Uint8Array> = []
@@ -166,9 +182,10 @@ export const artifactDigest = (
 		push(utf8Encoder.encode(text))
 		push(zero)
 	}
-	field("grizzle.engine.manifest.v1")
+	field("grizzle.engine.manifest.v2")
 	field(target)
 	field(entry)
+	field(identity)
 	const sorted = files.toSorted((a, b) =>
 		compareBytes(utf8Encoder.encode(a.path), utf8Encoder.encode(b.path))
 	)

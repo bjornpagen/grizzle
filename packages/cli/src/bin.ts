@@ -8,7 +8,7 @@
 import { type AdminTls, AdminTlsConfig } from "@bjornpagen/grizzle-run"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { Config, Console, Effect, FileSystem, Option, String as Str } from "effect"
-import { packagedEngine } from "#cli/engine.ts"
+import { packagedEngineSource } from "#cli/engine.ts"
 import { runCli } from "#cli/main.ts"
 
 const adminTlsFromEnv: Effect.Effect<AdminTls, string, FileSystem.FileSystem> = Effect.gen(
@@ -48,7 +48,11 @@ const adminTlsFromEnv: Effect.Effect<AdminTls, string, FileSystem.FileSystem> = 
 )
 
 process.exitCode = await Effect.runPromise(
-	runCli(process.argv.slice(2), process.cwd(), packagedEngine(process.platform, process.arch)).pipe(
+	runCli(
+		process.argv.slice(2),
+		process.cwd(),
+		packagedEngineSource(process.platform, process.arch)
+	).pipe(
 		Effect.provideServiceEffect(AdminTlsConfig, adminTlsFromEnv),
 		Effect.catch((detail) => Console.error(`grizzle: ${detail}`).pipe(Effect.as(1))),
 		Effect.provide(NodeServices.layer)
