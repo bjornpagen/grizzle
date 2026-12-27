@@ -20,6 +20,10 @@
  * - Property: a digest's hex reads back as the digest, a digest is the SHA-256 of its message (the FIPS 180-4 "abc"
  *   vector), equal digests in two arrays are equal, and a text or bytes of no digest are refused with their fault.
  *   Oracle: the specification, FIPS 180-4's example and PostgreSQL's `encode(sha256('abc'), 'hex')`.
+ * - Property `aGeneratedMessageDigestsToNodeCryptosSha256`: over generated `0..256`-byte messages, `Sha256.ofBytes`
+ *   matches Node's `crypto.createHash("sha256")`, round-trips through `toHex`/`fromHex` and `fromBytes` as a fresh
+ *   array, distinguishes single-byte mutations, and refuses uppercase hex, wrong hex lengths, non-hex characters, and
+ *   wrong byte lengths with their exact faults.
  * - Property: two digests one byte apart, at each of the 32 positions, are two. Oracle: a digest is its 32 bytes.
  */
 
@@ -28,11 +32,14 @@ import { Sha256, type Sha256Fault } from "@bjornpagen/grizzle-text/digest"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import {
+	aimed,
 	boolean,
+	bytes,
 	element,
 	finite,
 	type Gen,
 	int,
+	oneOf,
 	string as genString,
 	weighted
 } from "@bjornpagen/testing/gen"
@@ -1349,3 +1356,189 @@ export const twoDigestsOneByteApartAreTwo = property.exhaust(
 		]
 	}
 )
+
+/** node:crypto, OpenSSL's SHA-256 implementation. */
+const nodeCrypto = process.getBuiltinModule("node:crypto")
+
+const opensslSha256Hex = (message: Uint8Array): string =>
+	nodeCrypto.createHash("sha256").update(message).digest("hex")
+
+type DigestSituation =
+	| "empty message"
+	| "multi-block message"
+	| "uppercase hex refused"
+	| "wrong hex length refused"
+	| "non-hex character refused"
+	| "wrong byte length refused"
+
+type BadHexKind = "uppercase" | "short" | "long" | "nonHex"
+
+interface DigestCase {
+	readonly message: Uint8Array
+	readonly flipAt: number
+	readonly flipMask: number
+	readonly appendByte: number
+	readonly badHexKind: BadHexKind
+	readonly badHexAt: number
+	readonly badUpperChar: string
+	readonly badNonHexChar: string
+	readonly trimTo: number
+	readonly extraHex: string
+	readonly wrongByteLength: number
+}
+
+const upperHexChars = ["A", "B", "C", "D", "E", "F"] as const
+const nonHexChars = ["g", "z", "G", "/", ":", " ", "-", "_", "!"] as const
+const lowerHexChars = [
+	"0",
+	"1",
+	"2",
+	"3",
+	"4",
+	"5",
+	"6",
+	"7",
+	"8",
+	"9",
+	"a",
+	"b",
+	"c",
+	"d",
+	"e",
+	"f"
+] as const
+
+const digestCaseOf =
+	(msgLenGen: Gen<number>, badKindGen: Gen<BadHexKind>): Gen<DigestCase> =>
+	(source) => {
+		const len = source.draw(msgLenGen)
+		return {
+			message: source.draw(bytes({ min: len, max: len })),
+			flipAt: source.draw(int(0, Math.max(0, len - 1))),
+			flipMask: source.draw(int(1, 255)),
+			appendByte: source.draw(int(0, 255)),
+			badHexKind: source.draw(badKindGen),
+			badHexAt: source.draw(int(0, 63)),
+			badUpperChar: source.draw(element(upperHexChars)),
+			badNonHexChar: source.draw(element(nonHexChars)),
+			trimTo: source.draw(int(0, 63)),
+			extraHex: source.draw(genString(element(lowerHexChars), { min: 1, max: 8 })),
+			wrongByteLength: source.draw(oneOf([int(0, 31), int(33, 64)]))
+		}
+	}
+
+const allBadHexKinds = element(["uppercase", "short", "long", "nonHex"] as const)
+
+const digestCaseSpace = aimed<DigestCase, DigestSituation>(
+	digestCaseOf(
+		weighted([
+			[1, int(0, 0)],
+			[5, int(1, 64)],
+			[3, int(65, 256)]
+		]),
+		allBadHexKinds
+	),
+	{
+		"empty message": digestCaseOf(int(0, 0), allBadHexKinds),
+		"multi-block message": digestCaseOf(int(65, 256), allBadHexKinds),
+		"uppercase hex refused": digestCaseOf(int(1, 64), element(["uppercase"] as const)),
+		"wrong hex length refused": digestCaseOf(int(1, 64), element(["short", "long"] as const)),
+		"non-hex character refused": digestCaseOf(int(1, 64), element(["nonHex"] as const)),
+		"wrong byte length refused": digestCaseOf(int(1, 64), allBadHexKinds)
+	}
+)
+
+const replaceAt = (text: string, index: number, ch: string): string =>
+	`${Str.slice(0, index)(text)}${ch}${Str.slice(index + 1)(text)}`
+
+export const aGeneratedMessageDigestsToNodeCryptosSha256 = property.explore(digestCaseSpace, {
+	needs: {},
+	check: (_, c: Case<DigestSituation>) => (k: DigestCase) =>
+		Effect.sync(() => {
+			const digest = Sha256.ofBytes(k.message)
+			const expectedHex = opensslSha256Hex(k.message)
+			assert.equal(
+				Sha256.toHex(digest),
+				expectedHex,
+				`Sha256.ofBytes(${String(k.message.length)} bytes) matches OpenSSL SHA-256`
+			)
+
+			const fromHex = Sha256.fromHex(expectedHex)
+			assert.equal(fromHex.tag, "Read", "digest hex reads back")
+			if (fromHex.tag === "Read") {
+				assert.equal(Sha256.equals(fromHex.value, digest), true, "fromHex equals original digest")
+				assert.notEqual(fromHex.value, digest, "fromHex allocates a fresh array")
+			}
+
+			const fromBytes = Sha256.fromBytes(Uint8Array.from(digest))
+			assert.equal(fromBytes.tag, "Read", "32 digest bytes read back")
+			if (fromBytes.tag === "Read") {
+				assert.equal(Sha256.equals(fromBytes.value, digest), true, "fromBytes equals original")
+				assert.notEqual(fromBytes.value, digest, "fromBytes allocates a fresh array")
+			}
+
+			const otherMessage =
+				k.message.length === 0
+					? Uint8Array.from([k.appendByte])
+					: (() => {
+							const copy = Uint8Array.from(k.message)
+							copy[k.flipAt] = (copy[k.flipAt] ?? 0) ^ k.flipMask
+							return copy
+						})()
+			assert.equal(
+				Sha256.equals(Sha256.ofBytes(otherMessage), digest),
+				false,
+				"distinct messages produce distinct digests"
+			)
+
+			const badHex =
+				k.badHexKind === "uppercase"
+					? replaceAt(expectedHex, k.badHexAt, k.badUpperChar)
+					: k.badHexKind === "short"
+						? Str.slice(0, k.trimTo)(expectedHex)
+						: k.badHexKind === "long"
+							? `${expectedHex}${k.extraHex}`
+							: replaceAt(expectedHex, k.badHexAt, k.badNonHexChar)
+			assert.deepEqual(
+				Sha256.fromHex(badHex),
+				{ tag: "Refused", fault: "notDigestHex" },
+				`corrupted hex (${k.badHexKind}) is refused`
+			)
+
+			assert.deepEqual(
+				Sha256.fromBytes(new Uint8Array(k.wrongByteLength)),
+				{ tag: "Refused", fault: "notDigestLength" },
+				`${String(k.wrongByteLength)} bytes are refused as notDigestLength`
+			)
+
+			if (k.message.length === 0) {
+				c.note("empty message")
+			}
+			if (k.message.length > 64) {
+				c.note("multi-block message")
+			}
+			if (k.badHexKind === "uppercase") {
+				c.note("uppercase hex refused")
+			} else if (k.badHexKind === "short" || k.badHexKind === "long") {
+				c.note("wrong hex length refused")
+			} else {
+				c.note("non-hex character refused")
+			}
+			c.note("wrong byte length refused")
+		}),
+	oracle: {
+		kind: "second-implementation",
+		name: "node:crypto (OpenSSL) SHA-256 and FIPS 180-4 lowercase 64-hex canonical encoding"
+	},
+	kept: [],
+	kills: [
+		{
+			file: "packages/text/src/digest.ts",
+			original:
+				"const isLowerHex = (c: number): boolean => (c >= 0x30 && c <= 0x39) || (c >= 0x61 && c <= 0x66)",
+			replacement:
+				"const isLowerHex = (c: number): boolean => (c >= 0x30 && c <= 0x39) || (c >= 0x61 && c <= 0x66) || (c >= 0x41 && c <= 0x46)",
+			why: "An uppercase hex reads: one digest has two hexes."
+		}
+	]
+})
