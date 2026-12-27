@@ -1,11 +1,12 @@
 /**
- * Runtime input boundaries (packages/run/src/kit.ts, json.ts):
+ * Runtime error diagnostics and input boundaries (packages/run/src/errors.ts, kit.ts, json.ts):
+ * - Every runtime error class exposes a non-empty, deterministic `message` naming its tag and structured facts.
  * - Text, textNfc, inet, cidr and money inputs holding U+0000 are refused at every input boundary (`kit.encode`,
  *   `kit.copy`, `json.decode`) with `InputRefused` (`fault: "text with no NUL"`), never reaching PostgreSQL `22021`.
  * - `json.decode` refuses unknown properties on closed objects (`record`, `sum`, `page`, `pageBidirectional`,
  *   `dateRange`) with `InputRefused` naming the offending property path, while keeping `firstArm` claims decoding open.
  *
- * Oracle: specification of PostgreSQL UTF-8 NUL rejection and closed JSON Schema objects.
+ * Oracle: specification of the runtime error contracts, PostgreSQL UTF-8 NUL rejection, and closed JSON Schema objects.
  */
 
 import * as R from "@bjornpagen/grizzle-run"
@@ -14,7 +15,165 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { array, element, finite, type Gen, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, String as Str } from "effect"
+
+const errorTags = [
+	"InputRefused-missing",
+	"InputRefused-unknown",
+	"InputRefused-nul",
+	"InputRefused-other",
+	"DomainRefused",
+	"NotPermitted",
+	"OverShare",
+	"NoRowFits",
+	"Stale",
+	"EngineFault",
+	"Unavailable",
+	"CommitUnknown",
+	"Refused-confirmed-one",
+	"Refused-confirmed-many",
+	"Refused-concurrent",
+	"Refused-not-reported"
+] as const
+
+type ErrorTag = (typeof errorTags)[number]
+
+/** Constructs one concrete runtime error for `tag` with the expected diagnostic fragments its message must hold. */
+const errorFor = (
+	tag: ErrorTag
+): { readonly error: Error; readonly mustInclude: ReadonlyArray<string> } => {
+	switch (tag) {
+		case "InputRefused-missing":
+			return {
+				error: new R.InputRefused({ fault: { path: ["items", "0", "points"], fault: "a member" } }),
+				mustInclude: ["InputRefused", "missing required property", "items.0.points"]
+			}
+		case "InputRefused-unknown":
+			return {
+				error: new R.InputRefused({ fault: { path: ["extra"], fault: "unknown property" } }),
+				mustInclude: ["InputRefused", "unknown property", "extra"]
+			}
+		case "InputRefused-nul":
+			return {
+				error: new R.InputRefused({ fault: { path: ["body"], fault: "text with no NUL" } }),
+				mustInclude: ["InputRefused", "NUL", "body"]
+			}
+		case "InputRefused-other":
+			return {
+				error: new R.InputRefused({ fault: { path: ["count"], fault: "an int4" } }),
+				mustInclude: ["InputRefused", "count", "an int4"]
+			}
+		case "DomainRefused":
+			return {
+				error: new R.DomainRefused({
+					schema: "Blueprint",
+					domain: "Points",
+					constraint: "Points_predicate"
+				}),
+				mustInclude: ["DomainRefused", "Blueprint.Points", "Points_predicate"]
+			}
+		case "NotPermitted":
+			return {
+				error: new R.NotPermitted(),
+				mustInclude: ["NotPermitted"]
+			}
+		case "OverShare":
+			return {
+				error: new R.OverShare({ taking: 120, share: 64 }),
+				mustInclude: ["OverShare", "120", "64"]
+			}
+		case "NoRowFits":
+			return {
+				error: new R.NoRowFits({ along: "items", taking: 80, share: 64 }),
+				mustInclude: ["NoRowFits", "items", "80", "64"]
+			}
+		case "Stale":
+			return {
+				error: new R.Stale({ reason: "Migrated" }),
+				mustInclude: ["Stale", "Migrated"]
+			}
+		case "EngineFault":
+			return {
+				error: new R.EngineFault({ sqlstate: "42P01", message: "relation does not exist" }),
+				mustInclude: ["relation does not exist"]
+			}
+		case "Unavailable":
+			return {
+				error: new R.Unavailable({ retry: "safe", phase: "deadline", detail: "timed out" }),
+				mustInclude: ["Unavailable", "deadline", "timed out"]
+			}
+		case "CommitUnknown":
+			return {
+				error: new R.CommitUnknown({ retry: "never", phase: "connection" }),
+				mustInclude: ["CommitUnknown", "connection", "never"]
+			}
+		case "Refused-confirmed-one":
+			return {
+				error: R.refused("Version.superseded", [{ id: "v1" }], (k) =>
+					R.json.object([["id", R.json.of.text(k.id)]])
+				),
+				mustInclude: ["Refused", "Version.superseded", "v1"]
+			}
+		case "Refused-confirmed-many":
+			return {
+				error: R.refused("Item.key", [{ id: "i1" }, { id: "i2" }], (k) =>
+					R.json.object([["id", R.json.of.text(k.id)]])
+				),
+				mustInclude: ["Refused", "Item.key", "i1", "+1 more"]
+			}
+		case "Refused-concurrent":
+			return {
+				error: new R.Refused({
+					constraint: "Item.key",
+					violating: { tag: "ConcurrentChange" }
+				}),
+				mustInclude: ["Refused", "Item.key", "concurrent change"]
+			}
+		case "Refused-not-reported":
+			return {
+				error: new R.Refused({
+					constraint: "Item.period",
+					violating: { tag: "NotReported" }
+				}),
+				mustInclude: ["Refused", "Item.period"]
+			}
+	}
+}
+
+/** Every runtime error class exposes a non-empty deterministic `message` naming its tag and structured facts. */
+export const everyRuntimeErrorExposesAnInformativeNonEmptyMessage = property.exhaust(
+	finite((source) => source.draw(element(errorTags))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (tag) =>
+			Effect.sync(() => {
+				const { error, mustInclude } = errorFor(tag)
+				assert.ok(error.message.length > 0, `${tag}: error.message is non-empty`)
+				for (const fragment of mustInclude) {
+					assert.ok(
+						Str.includes(fragment)(error.message),
+						`${tag}: expected "${error.message}" to include "${fragment}"`
+					)
+				}
+			}),
+		show: (tag) => tag,
+		oracle: {
+			kind: "specification",
+			name: "every runtime error class exposes a non-empty message naming its tag and facts"
+		},
+		box: "every error class and refusal variant in packages/run/src/errors.ts",
+		kept: [],
+		kills: [
+			{
+				file: "packages/run/src/errors.ts",
+				original: '\t\treturn "NotPermitted: caller is not permitted to run this program"',
+				replacement: '\t\treturn ""',
+				why: "NotPermitted produces an empty message."
+			}
+		]
+	}
+)
 
 type NulFeature = "leading NUL" | "interior NUL" | "trailing NUL" | "clean text"
 

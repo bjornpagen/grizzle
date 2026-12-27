@@ -1,14 +1,16 @@
 /**
  * The writers of the fixtures a writer writes, each the text its writer writes now: the e2e request, Blueprint's
- * currentRelease request, QTI's module-paths request and the SQL tool's compile input. `pnpm gen:fixtures`
- * (test/unit/write-fixtures.ts) writes them. No test compares a committed fixture with its writer's text here, so
- * after a writer's change the committed text is the old one until it is written again.
+ * currentRelease request, QTI's module-paths request, the SQL tool's compile input, and a counterpart of the Idris
+ * API's (counterparts.fixtures.ts lists them). `pnpm gen:fixtures` (test/unit/write-fixtures.ts) writes them.
+ * test/unit/edsl/counterparts.test.ts holds each counterpart's committed text to its writer's here, so a writer's
+ * change fails it until the text is written again. No test compares the four requests with their writers' text.
  */
 
 import { requestLine } from "@bjornpagen/grizzle-engine/protocol"
-import { type CompileInput } from "@bjornpagen/grizzle-schema/desc"
+import { type CompileInput, descFormat, descVersion } from "@bjornpagen/grizzle-schema/desc"
 import { descOf, type ModuleExport } from "@bjornpagen/grizzle-schema/desc-of"
-import { encodeInput } from "@bjornpagen/grizzle-schema/wire"
+import { descShape } from "@bjornpagen/grizzle-schema/shape"
+import { canonical, encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { Array as Arr, Data, Effect, FileSystem, Path, Record as Rec } from "effect"
 import { installationsOf, installedOf } from "#cli/installations.ts"
 import { loadProject } from "#cli/project.ts"
@@ -117,6 +119,28 @@ const qtiModulePathsRequest = Effect.gen(function* () {
 	const line = requestLine({ kind: "generate", installations: installed })
 	return { path: "test/fixtures/consumers/qti/module-paths.request.jsonl", text: `${line}\n` }
 })
+
+/**
+ * The description text the TypeScript writer writes for a schema module the Idris API has a counterpart of
+ * (compiler/test/edsl/src/Counterpart), committed at compiler/test/edsl/counterparts/<name>.desc.json, which
+ * compiler/test/edsl/counterparts.sh holds the Idris API's text to.
+ */
+export const counterpart = (
+	name: string,
+	module: string,
+	ns: Readonly<Record<string, unknown>>
+): Effect.Effect<Written, WriterRefused> => {
+	const path = `compiler/test/edsl/counterparts/${name}.desc.json`
+	return Effect.flatMap(inputOf(path, exportsOf(module, ns)), (input) => {
+		const written = canonical(descShape, input.description, "$")
+		return written.kind === "text"
+			? Effect.succeed({
+					path,
+					text: `{"description":${written.text},"format":"${descFormat}","version":${String(descVersion)}}`
+				})
+			: Effect.fail(new WriterRefused({ fixture: path, detail: written.refusal.message }))
+	})
+}
 
 /**
  * The reviewer door's SQL tool fixture (test/pg/sqltool/review.schema.ts) as the compile input grizzle-ddl-sqltool
