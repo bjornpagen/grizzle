@@ -431,6 +431,39 @@ restrictTo ch ri pairs (Let bound body@(Join hd (AtomsSnoc AtomsNil (AtomLet _ (
        _ => Missing
 restrictTo _ _ _ _ = Missing
 
+||| A typed pairing of a column of `h` with the column of the same attribute name and scalar type in `ch`.
+||| Built only by `pairByName`, which looks up each attribute of `ch` by `AttrName` in both headings, so two
+||| separate position orders (such as primary-key declaration order and sorted heading order) can never be zipped.
+public export
+data SameAttrPair : {0 r : Roster} -> Heading r -> Heading r -> Type where
+  MkSameAttrPair : (t : ScalarTy r) -> (name : AttrName)
+                -> ColIx {r} h t -> ColIx {r} ch t -> SameAttrPair {r} h ch
+
+||| Pair every attribute of `ch` with the attribute of the same name and scalar type in `h` through one typed lookup.
+export
+pairByName : (h : Heading r) -> (ch : Heading r) -> Lookup (List (SameAttrPair {r} h ch))
+pairByName h ch = allFound one (attributes ch)
+  where
+    one : Attribute r -> Lookup (SameAttrPair {r} h ch)
+    one a = case (lookupColNamed h a.attributeName, lookupColNamed ch a.attributeName) of
+      (ColFound t oc, ColFound t' cc) => case decEq t t' of
+        Yes Refl => Found (MkSameAttrPair t a.attributeName oc cc)
+        No _ => Missing
+      _ => Missing
+
+||| Extract `(h position, ch position)` pairs from `SameAttrPair` witnesses.
+export
+sameAttrPositions : List (SameAttrPair {r} h ch) -> List (Nat, Nat)
+sameAttrPositions = map (\(MkSameAttrPair _ _ (MkColIx o _ _) (MkColIx c _ _)) => (o, c))
+
+||| Restrict a term's rows to those matching correlation row `ch` on every attribute of `ch` by attribute name.
+||| Because pairs are derived via `pairByName h ch`, callers cannot zip mismatched column orders.
+export
+restrictToByName : {h : Heading r} -> (ch : Heading r) -> RowIx {r} c ch -> Rel {r} renv c h -> Lookup (Rel {r} renv c h)
+restrictToByName {h} ch ri rel = case pairByName h ch of
+  Found ps => restrictTo ch ri (sameAttrPositions ps) rel
+  Missing => Missing
+
 ------------------------------------------------------------------------------------------------------------------------
 -- Derived reads bound as lets
 ------------------------------------------------------------------------------------------------------------------------

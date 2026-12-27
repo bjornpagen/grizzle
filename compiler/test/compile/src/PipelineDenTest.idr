@@ -988,6 +988,36 @@ checkSplitServedRefused pg =
       AnswerIce ice => Left ("splitServed: unexpected ICE: " ++ renderDoc (iceDoc ice))
       _ => Left "splitServed: unexpected answer"
 
+-- Case 12: stored-relation maintenance `DeleteRemoved` pairs reached key attributes by attribute name
+-- (`Logical.Definitions.restrictToByName` via `pairByName`), never by zipping PK declaration order against sorted
+-- heading order: on `WorksReadyAgain` (PK `(root, task, attempt)`, heading `(attempt, root, task)`), the inner
+-- `NOT EXISTS` binds `next = attempt`, `root = root`, and `task = task` (never `root = attempt`).
+checkReadyAgainDeleteKeyPairing : (0 pg : Pg19Assumed) -> Either String ()
+checkReadyAgainDeleteKeyPairing pg = do
+  ans <- runReq pg (migrateNewBytes denPolarityDesc)
+  (_, sql, _) <- extractFolder "readyAgainDeleteKeyPairing" ans
+  case stmtFrom "DELETE FROM \"Polar\".\"WorksReadyAgain\" AS " sql of
+    Nothing => Left "readyAgainDeleteKeyPairing: missing DELETE FROM \"Polar\".\"WorksReadyAgain\""
+    Just stmt =>
+      if isInfixOf ".\"root\" = g__3.\"attempt\"" stmt || isInfixOf ".\"root\" = g__0.\"attempt\"" stmt
+        then Left ("readyAgainDeleteKeyPairing: swapped key pairing found in: " ++ stmt)
+        else if isInfixOf ".\"next\" = g__" stmt && isInfixOf ".\"attempt\"" stmt
+                && (isInfixOf ".\"root\" = g__3.\"root\"" stmt || isInfixOf ".\"root\" = g__0.\"root\"" stmt)
+                && (isInfixOf ".\"task\" = g__3.\"task\"" stmt || isInfixOf ".\"task\" = g__0.\"task\"" stmt)
+                && (isInfixOf ".\"next\" = g__3.\"attempt\"" stmt || isInfixOf ".\"next\" = g__0.\"attempt\"" stmt)
+          then Right ()
+          else Left ("readyAgainDeleteKeyPairing: expected name-matched root/task/attempt in: " ++ stmt)
+  where
+    stmtFromGo : List Char -> List Char -> Maybe String
+    stmtFromGo _ [] = Nothing
+    stmtFromGo ncs xs@(_ :: tl) =
+      if isPrefixOf ncs xs
+        then Just (pack (takeWhile (/= ';') xs))
+        else stmtFromGo ncs tl
+
+    stmtFrom : String -> String -> Maybe String
+    stmtFrom needle hay = stmtFromGo (unpack needle) (unpack hay)
+
 runAll : (0 pg : Pg19Assumed) -> List String
 runAll pg = concatMap one
   [ checkRefusedAtFlow pg "denQueryRefusal" "GZ0307" denQueryRefusalDesc
@@ -1000,7 +1030,8 @@ runAll pg = concatMap one
   , checkLoginOnlyEndpointEmit pg
   , checkBundleOwnerFenceWithoutActiveContract pg
   , checkWakesThroughStored pg
-  , checkSplitServedRefused pg ]
+  , checkSplitServedRefused pg
+  , checkReadyAgainDeleteKeyPairing pg ]
   where
     one : Either String () -> List String
     one (Right ()) = []
@@ -1010,7 +1041,7 @@ main : IO ()
 main = do
   pg <- assumePg19
   case runAll pg of
-    [] => putStrLn "grizzle-compile-den-test: 11/11 cases passed"
+    [] => putStrLn "grizzle-compile-den-test: 12/12 cases passed"
     errs => do
       traverse_ (\e => putStrLn ("FAIL: " ++ e)) errs
       exitWith (ExitFailure 1)

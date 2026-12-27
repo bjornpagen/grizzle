@@ -1684,6 +1684,14 @@ pairedWith {r} op ph ch = everyFound pair
         compareMet op (MkAnyExpr tp (ECol (MkRowIx 0 Refl) pc)) (MkAnyExpr tc (ECol (MkRowIx 1 Refl) cc))
       _ => Missing
 
+-- Each attribute of `ch` compared against the attribute of the same name and type in `ph` (row 0 vs row 1),
+-- paired through `pairByName` so two separate position orders can never be zipped.
+pairedByName : CmpOp -> (ph : Heading r) -> (ch : Heading r) -> Lookup (List (Expr {r} [ph, ch] TyBool))
+pairedByName op ph ch = case pairByName ph ch of
+  Missing => Missing
+  Found ps => everyFound (\(MkSameAttrPair t _ pc cc) =>
+    compareMet op (MkAnyExpr t (ECol (MkRowIx 0 Refl) pc)) (MkAnyExpr t (ECol (MkRowIx 1 Refl) cc))) ps
+
 -- Columns of a row of `ch` (by position) as a heading of their own, each projected from that row (row 0): the
 -- submitted projection a probe names.
 keyHeadOf : (ch : (Heading r)) -> List Nat -> Lookup (kh ** Proj {r} [ch] (attributes kh))
@@ -6756,7 +6764,7 @@ accumulatedTupleProbes deps ls facts w irs paired c =
       case combineKeys kh allKeys of
         [] => Done []
         touched :: _ =>
-          case pairedWith CmpEq RH kh (zip (positionsOf kh) pk) of
+          case pairedByName CmpEq RH kh of
             Missing => Internal (MkIce InPlanCatalogue (PastItsEnd MColumn (SubjectDecl path)))
             Found eqs =>
               let body = mkJoin kh (AtomsSnoc (AtomsSnoc AtomsNil (AtomLet kh (MkLetIx 0 Refl))) (AtomRel ownerRel))
@@ -7749,7 +7757,7 @@ maintenanceReady deps ls cascades st =
       andThen (gatherAll (\arm => case storedAtKeys st.hd st.kh a arm of
                                     Found n => Done n
                                     Missing => refuseAt st.at (NotImplemented MaintainArmShape)) st.arms) $ \rows =>
-      andThen (case restrictTo st.kh (MkRowIx 0 Refl) pairs (thinRel (Drop ThinId) st.body) of
+      andThen (case restrictToByName {h = st.hd} st.kh (MkRowIx 0 Refl) (thinRel (Drop ThinId) st.body) of
                  Found bound => let t = asRows st.kh (mkDJoin DAnti reached bound AntiOut) in
                                 mapOutcome (\ds => [RemovedReady st.rel target st.kh st.key t ds]) (demands path t)
                  Missing => refuseAt st.at (NotImplemented MaintainArmShape)) $ \removes =>
@@ -7762,9 +7770,6 @@ maintenanceReady deps ls cascades st =
       Done (MkMaintenanceReady st.rel st.at st.kh (removes ++ changes ++ adds) cascades st.groups st.hd st.hooks)
     _ => Internal (MkIce InPlanCatalogue (PastItsEnd MKey (SubjectRelation st.rel)))
   where
-    -- each key attribute's (heading position, reached position)
-    pairs : List (Nat, Nat)
-    pairs = zip st.keys (positionsOf st.kh)
     demands : DeclPath -> Rel {r = SetRoster ls} [] [] h -> Outcome (List (SeekDemand (schemaOf ls)))
     demands path t = demandsOfRel (schemaOf ls) deps noScans path st.at t
 

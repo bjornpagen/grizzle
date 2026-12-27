@@ -223,6 +223,14 @@ export const theLoweringsQtiGoldensHoldOnPostgres = property.exhaust(
 				original: `FOR KEY SHARE OF g__1) SELECT coalesce(array_agg(DISTINCT ROW(__v."author", __v."sku")::text ORDER BY ROW(__v."author", __v."sku")::text), ''{}'') INTO __keys FROM (SELECT g__5."author" AS "author",`,
 				replacement: `) SELECT coalesce(array_agg(DISTINCT ROW(__v."author", __v."sku")::text ORDER BY ROW(__v."author", __v."sku")::text), ''{}'') INTO __keys FROM (SELECT g__5."author" AS "author",`,
 				why: "The review's probe is the one lock holding reviewOfProduct (no advisory lock beside it): without its row lock a review of a product being deleted neither waits nor is refused, and commits an orphan."
+			},
+			{
+				file: "compiler/test/lower/golden/den-due/jobs.ddl.sql",
+				original:
+					'g__5."next" = g__3."attempt" AND g__5."root" = g__3."root" AND g__5."task" = g__3."task" AND g__6."root" = g__3."root"',
+				replacement:
+					'g__5."root" = g__3."attempt" AND g__5."task" = g__3."root" AND g__5."next" = g__3."task" AND g__6."root" = g__3."attempt"',
+				why: "Zipping declared primary-key order (root, task, attempt) against sorted heading order (attempt, root, task) in SweepsReadyAgain's DeleteRemoved kernel compares mismatched columns, so an idempotent SweepsAddRequeues replay deletes live rows from SweepsReadyAgain."
 			}
 		]
 	}

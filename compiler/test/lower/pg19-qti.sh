@@ -1781,8 +1781,17 @@ if required "$g/jobs.ddl.sql"; then
 	[ "$(run "$d" -c "SELECT count(*) FROM \"Jobs\".\"SweepsReadyFirst\" WHERE task IN ($(hex "$ta"), $(hex "$tb"))")" = 2 ] || { echo "pg19-qti: the new tasks are not ready" >&2; exit 1; }
 	jobs_call "their first claims" "$claims" "$(rows_sql "ARRAY[$(hex "$a1"), $(hex "$b1")]" "ARRAY[$(hex "$hh"), $(hex "$hh")]" "ARRAY[$(hex "$rh"), $(hex "$rh")]" "ARRAY[$(hex "$ta"), $(hex "$tb")]" "ARRAY[now() + interval '1 minute', now() + interval '1 minute']")"
 	run "$d" -c "INSERT INTO \"Jobs\".\"SweepsAttemptEnd\" VALUES (now(), $(hex "$a1"), 3, $(hex "$rh"), $(hex "$ta")), (now(), $(hex "$b1"), 3, $(hex "$rh"), $(hex "$tb"))"
-	jobs_call "both lapsed attempts requeued" "$requeues" "$(rows_sql "ARRAY[$(hex "$a1"), $(hex "$b1")]" "ARRAY[now() - interval '1 hour', now() - interval '1 hour']" "'{0,0}'::int8[]" "ARRAY[$(hex "$rh"), $(hex "$rh")]" "ARRAY[$(hex "$ta"), $(hex "$tb")]")"
+	req_rows=$(rows_sql "ARRAY[$(hex "$a1"), $(hex "$b1")]" "ARRAY['2026-01-01T00:00:00Z'::timestamptz, '2026-01-01T00:00:00Z'::timestamptz]" "'{0,0}'::int8[]" "ARRAY[$(hex "$rh"), $(hex "$rh")]" "ARRAY[$(hex "$ta"), $(hex "$tb")]")
+	jobs_call "both lapsed attempts requeued" "$requeues" "$req_rows"
 	[ "$(run "$d" -c "SELECT count(*) FROM \"Jobs\".\"SweepsReadyAgain\" WHERE attempt IN ($(hex "$a2"), $(hex "$b2"))")" = 2 ] || { echo "pg19-qti: the requeues are not ready at their next attempts" >&2; exit 1; }
+	# An idempotent replay of SweepsAddRequeues reaches both live SweepsReadyAgain keys; DeleteRemoved must match the
+	# definition by attribute name (root=root, task=task, next=attempt) and delete 0 rows from SweepsReadyAgain.
+	rqname=$(sed -n 's/.*PREPARE \([^( ]*\).*/\1/p' <<<"$requeues")
+	replay_del=$(psql -X -q -A -t -d "$d" -v ON_ERROR_STOP=1 -c "LOAD 'pg_plan_advice'" -c "BEGIN" \
+		-c 'SET LOCAL ROLE "l__Jobs__worker"' -c 'SET LOCAL ROLE "r__Jobs__app"' -c "SET LOCAL grizzle_r.claims = '{}'" \
+		-c "$requeues" -c "EXECUTE $rqname($req_rows)" -c "RESET ROLE" \
+		-c "SELECT pg_catalog.pg_stat_get_xact_tuples_deleted('\"Jobs\".\"SweepsReadyAgain\"'::regclass)" -c "COMMIT" 2>&1 | tail -1)
+	[ "$replay_del" = 0 ] || { printf 'pg19-qti: idempotent SweepsAddRequeues replay deleted %s live rows from SweepsReadyAgain (expected 0)\n' "$replay_del" >&2; exit 1; }
 	jobs_call "a's requeued attempt claimed" "$claims" "$(rows_sql "$(arr "$a2")" "$(arr "$hh")" "$(arr "$rh")" "$(arr "$ta")" "ARRAY[now() + interval '1 minute']")"
 	jobs_call "b's requeued attempt claimed" "$claims" "$(rows_sql "$(arr "$b2")" "$(arr "$hh")" "$(arr "$rh")" "$(arr "$tb")" "ARRAY[now() + interval '1 minute']")"
 	run "$d" -c "INSERT INTO \"Jobs\".\"SweepsAttemptEnd\" VALUES (now(), $(hex "$b2"), 0, $(hex "$rh"), $(hex "$tb"))"
