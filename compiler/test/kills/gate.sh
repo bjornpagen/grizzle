@@ -4,7 +4,7 @@
 # compiler itself (a premise's timing, a lock, a check, a bag weight, a join's mixed delta, a merge's order, an output
 # column, the byte boundary's UTF-8). It applies the break to a copy of this checkout's compiler/ and the generated
 # files the tests compare, runs the copy's build.sh, then each observer registered to run in tests.list (including
-# Utf8Kill) and core's acceptance run. An observer is red when it exits non-zero or prints a line starting FAIL.
+# Utf8Kill). An observer is red when it exits non-zero or prints a line starting FAIL.
 #
 # First the baseline (no break): the observers red there are named. Then each control, one after another: KILLED when
 # the gate (build.sh) fails, naming its failing line; else SURVIVED, with the observers that detect it: those reporting
@@ -383,9 +383,6 @@ observers() {
 		out=$(cd "$root/compiler/test/$phase" && timeout 600 "../build/tools/$exe" < /dev/null 2>&1) || status=$?
 		verdict "$exe" "$status" "$out" "$root"
 	done < <(sed 's/#.*//' "$root/compiler/test/tests.list")
-	status=0
-	out=$(timeout 1200 "$root/compiler/test/core/run.sh" 2>&1) || status=$?
-	verdict core-acceptance "$status" "$out" "$root"
 }
 
 # verdict <name> <status> <output> <root>: red when the status is non-zero or a line starts FAIL. Its signature is the

@@ -60,6 +60,13 @@ export const noPackageSourceHoldsAnOptionTypedMember = property.exhaust(
 				replacement:
 					'export type CodePointSet = ReadonlyArray<Interval>\nexport const presented = (token: import("effect").Option.Option<string>): boolean => token._tag === "Some"',
 				why: "A parameter takes an Option: its caller hands on a maybe instead of the sum type of what it holds."
+			},
+			{
+				file: "packages/edge/src/oauth/resource.ts",
+				original: 'export type ChallengeError = "none" | "invalid_token" | "insufficient_scope"',
+				replacement:
+					'export type ChallengeError = "none" | "invalid_token" | "insufficient_scope"\nexport type Presented = string | undefined',
+				why: "A module in a directory under a package's source names a value that may be absent: the ban reads a package's source at every depth, never its top directory alone."
 			}
 		]
 	}

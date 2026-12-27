@@ -1,8 +1,8 @@
 /**
  * The writers of the fixtures a writer writes, each the text its writer writes now: the e2e request, Blueprint's
- * currentRelease request, QTI's module-paths request, and a counterpart of the Idris API's (counterparts.fixtures.ts
- * lists them). Each one's test holds the committed text to its writer's here, so a writer's change fails the tests
- * until they are written again (`pnpm gen:fixtures`).
+ * currentRelease request, QTI's module-paths request and the SQL tool's compile input. `pnpm gen:fixtures`
+ * (test/unit/write-fixtures.ts) writes them. No test compares a committed fixture with its writer's text here, so
+ * after a writer's change the committed text is the old one until it is written again.
  */
 
 import { requestLine } from "@bjornpagen/grizzle-engine/protocol"

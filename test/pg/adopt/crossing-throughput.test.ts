@@ -15,17 +15,7 @@
  *    Proves stripping PK/UNIQUE/CHECK/FK/indexes and setting `autovacuum_enabled = false` in Phase 0, then rebuilding,
  *    validating (`convalidated = true`), and `RESET (autovacuum_enabled)` in Phase 7 leaves zero catalog diff vs `1_init`.
  *
- * 2. Phase-6 192-bit multiset hash-aggregate verification corruption proof under pinned formatting GUCs
- *    (`bytea_output = 'hex'`, `extra_float_digits = 1`, `TimeZone = 'UTC'`, as `packages/cli/src/parallel-cross.ts`
- *    pins on every Phase-6 worker session) and exact 4-tuple
- *    `(count(*)::bigint, coalesce(bit_xor(hashtextextended(r, 0)), 0::bigint), coalesce(sum(hashtextextended(r, 0)), 0::numeric), coalesce(sum(hashtextextended(r, 1)), 0::numeric))`:
- *    - normalizes recoded enum columns (`CASE ... END::int2`), `int8` microsecond timestamps, and domain vs. base types so
- *      identical logical rows hash identically across v1 and Next;
- *    - refuses all 4 corruption classes on live PG 19 (single-bit flip in text and in bytea, missing row, extra row, and
- *      even-multiplicity duplicate pairs: `{A, B} -> {A, A}`, adding `{X, X}` where `h(X) XOR h(X) = 0`, and `{A, A}` vs
- *      `{B, B}` where both `count` and `bit_xor` match identically and only the two additive `sum` lanes catch the mismatch).
- *
- * 3. Multi-table parallel throughput and byte-identity proof on local PG 19 over 60,000 subjects (282,000 carried base
+ * 2. Multi-table parallel throughput and byte-identity proof on local PG 19 over 60,000 subjects (282,000 carried base
  *    rows + 45,000 Stored derived rows + 60,000 write-once founding rows = 387,000 rows with wide text and sha256 bytea
  *    payloads), measuring `grizzle migrate` wall-clock time against the throughput floor budget, verifying `pg_statistic`
  *    and `reltuples > 0` on every carried, derived, and founding table, and proving byte-identical read-back via exact

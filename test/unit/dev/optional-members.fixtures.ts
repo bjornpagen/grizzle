@@ -24,12 +24,15 @@ import { directoryNames, fileText, joinPath } from "#test/support/files.ts"
 const isSource = (file: string): boolean =>
 	regex("^packages/[^/]+/src/.+\\.ts$").test(file) && !Str.endsWith(".d.ts")(file)
 
-const emptyEntries: ReadonlyArray<string> = []
-
-/** Non-recursive `readdir` walk collecting `.ts` files under `dir` without calling `stat()`, so verdicts cache. */
+/**
+ * Every module under the directory `dir`, at every depth, by its path from the repository's root (`prefix` is `dir`'s).
+ * An entry whose name holds no dot is a directory and is read in turn; no entry is `stat`ed, so a verdict caches on
+ * the directories' listings. A directory that cannot be listed is a defect, never an empty one: a ban judged over the
+ * modules a failed read left out would hold nothing of them.
+ */
 const collectSources = (dir: string, prefix: string): Effect.Effect<ReadonlyArray<string>> =>
 	Effect.gen(function* () {
-		const entries = yield* directoryNames(dir).pipe(Effect.orElseSucceed(() => emptyEntries))
+		const entries = yield* Effect.orDie(directoryNames(dir))
 		const found: Array<string> = []
 		for (const entry of entries) {
 			const rel = `${prefix}/${entry}`
