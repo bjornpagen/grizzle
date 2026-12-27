@@ -1,18 +1,22 @@
 /**
  * The host values of grizzle's `numeric` and `sha256` types (packages/text/src/decimal.ts and digest.ts).
  *
- * - Property: each kept spelling reads as the Decimal PostgreSQL 19's numeric_out prints for numeric_in of it (its
- *   display scale as written, less its exponent), and each text no exact finite decimal spells is refused with its
- *   fault; two Decimals compare by value, their display scales aside. Oracle: the specification, PostgreSQL 19.0's
- *   numeric_in and numeric_out, each expected text observed on stock PostgreSQL 19.0 (Ubuntu 19.0-2.pgdg26.04+1) via
- *   `pg_input_error_info(s, 'numeric')` and `s::numeric::text` (syntax errors on trailing non-digits after an
- *   overflowing exponent are checked before range by construction).
+ * - Property: each kept spelling in `spellings` reads as the Decimal stock PostgreSQL 19.0 (Ubuntu 19.0-2.pgdg26.04+1)
+ *   prints for `numeric_in` of it (its display scale as written, less its exponent), and each refused spelling matches
+ *   PostgreSQL 19.0's refusal (or `Decimal`'s finite-exact-decimal scope for whitespace/NaN/Infinity).
+ * - Property: texts outside `Decimal.fromText`'s exact base-10 decimal grammar (`nonGrammarSpellings`), including
+ *   trailing non-digits after an overflowing exponent (`1e1073741824x`, where PostgreSQL 19.0's `set_var_from_str`
+ *   exits early with SQLSTATE 22003 before `numeric_in` checks trailing bytes) and PG16 underscores/non-decimal
+ *   integers (`1_000`, `0x10`), are refused `decimalSyntax` before any range check.
+ * - Property: `Decimal.ofInteger` enforces PostgreSQL 19's 131,072 integer-digit bound by construction.
  * - Property: over generated exact decimal spellings (including leading-zero exponents of 11+ digits, zero mantissas
  *   with huge positive and negative exponents up to and past PG_INT32_MAX / 2 and NUMERIC_DSCALE_MAX, small mantissas
- *   cancelling large positive exponents, large mantissas cancelling negative exponents, boundaries at both format
- *   limits, and malformed syntax strings), `Decimal.fromText` matches an independent base-10000 `NumericVar` oracle of
- *   PostgreSQL 19.0's `numeric_in`/`numeric_out`, `Decimal.compare`/`Decimal.equals` match exact BigInt rational
- *   ordering, and `Decimal.fromUnits` matches exact scaled integers.
+ *   cancelling large positive exponents, large mantissas cancelling negative exponents, dense significant mantissas at
+ *   both limits at once, long integer and long fraction parts together, `fromUnits` near 131,072 integer digits,
+ *   `compare`/`equals` on long values, and malformed syntax strings), `Decimal.fromText` matches an independent
+ *   base-10000 `NumericVar` model translated from PostgreSQL 19.0 `numeric.c` (`set_var_from_str` + `strip_var` +
+ *   `make_result_safe` + `get_str_from_var`), `Decimal.compare`/`Decimal.equals` match exact BigInt rational ordering,
+ *   and `Decimal.fromUnits` matches exact scaled integers.
  * - Property: a digest's hex reads back as the digest, a digest is the SHA-256 of its message (the FIPS 180-4 "abc"
  *   vector), equal digests in two arrays are equal, and a text or bytes of no digest are refused with their fault.
  *   Oracle: the specification, FIPS 180-4's example and PostgreSQL's `encode(sha256('abc'), 'hex')`.
@@ -33,7 +37,7 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect, Number as Num, Option, String as Str } from "effect"
+import { Array as Arr, Effect, Number as Num, Option, String as Str } from "effect"
 
 type Spelling =
 	| { readonly text: string; readonly reads: string }
@@ -41,7 +45,8 @@ type Spelling =
 
 /**
  * Each spelling with numeric_out's text of numeric_in's value, as stock PostgreSQL 19.0 (Ubuntu 19.0-2.pgdg26.04+1)
- * prints it, plus syntax-before-range refusal on trailing junk after an overflowing exponent.
+ * prints it, alongside the original finite-exact-decimal refusals pinned on main (whitespace, NaN, Infinity, malformed
+ * syntax, and numericRange past PostgreSQL 19's bounds).
  */
 const spellings: ReadonlyArray<Spelling> & { readonly 0: Spelling } = [
 	{ text: "1.50", reads: "1.50" },
@@ -111,8 +116,7 @@ const spellings: ReadonlyArray<Spelling> & { readonly 0: Spelling } = [
 	{ text: "00001e131071", reads: `1${Str.repeat(131071)("0")}` },
 	{ text: "00001e131072", refused: "numericRange" },
 	{ text: "1e+", refused: "decimalSyntax" },
-	{ text: "1e-", refused: "decimalSyntax" },
-	{ text: "1e1073741824x", refused: "decimalSyntax" }
+	{ text: "1e-", refused: "decimalSyntax" }
 ]
 
 /** A read's outcome as a text: the Decimal's, or its fault named. */
@@ -231,7 +235,73 @@ export const aDecimalIsNumericOutOfNumericInOfItsSpelling = property.exhaust(
 				original: '\treturn { tag: "Read", value: minted(negative ? `-${text}` : text) }',
 				replacement: '\treturn { tag: "Read", value: minted(text) }',
 				why: "Negative nonzero numbers drop their sign: -12.3400 reads as 12.3400."
-			},
+			}
+		]
+	}
+)
+
+interface NonGrammarCase {
+	readonly text: string
+	readonly whyPgDiffers: string
+}
+
+/**
+ * Texts outside `Decimal.fromText`'s exact base-10 decimal grammar (`[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?`) where
+ * PostgreSQL 19.0 `numeric_in` does not answer 22P02: `set_var_from_str` exits early with 22003 on an overflowing
+ * exponent before `numeric_in` inspects trailing junk, and PostgreSQL 16+ accepts underscores and non-decimal prefixes.
+ * `Decimal.fromText` enforces the full grammar before any range check so every non-grammar input is `decimalSyntax`.
+ */
+const nonGrammarSpellings: ReadonlyArray<NonGrammarCase> & { readonly 0: NonGrammarCase } = [
+	{
+		text: "1e1073741824x",
+		whyPgDiffers: "PG 19.0 exits set_var_from_str with 22003 before seeing trailing 'x'"
+	},
+	{
+		text: "1e99999999999x",
+		whyPgDiffers: "PG 19.0 exits set_var_from_str with 22003 before seeing trailing 'x'"
+	},
+	{
+		text: "1e1073741824e1",
+		whyPgDiffers: "PG 19.0 exits set_var_from_str with 22003 before seeing second exponent 'e1'"
+	},
+	{
+		text: "1e1073741824 ",
+		whyPgDiffers: "PG 19.0 ignores trailing whitespace and exits with 22003"
+	},
+	{
+		text: "1_000",
+		whyPgDiffers: "PG 16+ numeric_in accepts digit-separator underscores; Decimal is plain base-10"
+	},
+	{
+		text: "0x10",
+		whyPgDiffers: "PG 16+ numeric_in accepts hex integer literals; Decimal is plain base-10"
+	}
+]
+
+/**
+ * Texts outside `Decimal`'s exact base-10 grammar are refused `decimalSyntax` before range checks, even where
+ * PostgreSQL 19.0's `set_var_from_str` exits early with 22003 or accepts PG16 non-decimal/underscore extensions.
+ */
+export const nonGrammarTextsAreRefusedDecimalSyntaxBeforeRangeChecks = property.exhaust(
+	finite((source) => source.draw(element(nonGrammarSpellings))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (c: NonGrammarCase) =>
+			Effect.sync(() => {
+				assert.equal(
+					outcome(Decimal.fromText(c.text)),
+					"refused decimalSyntax",
+					`${c.text}: ${c.whyPgDiffers}`
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "Decimal.fromText exact base-10 decimal grammar checked before range bounds"
+		},
+		box: "trailing junk after overflowing exponents and PG16 underscore/hex forms",
+		kept: [],
+		kills: [
 			{
 				file: "packages/text/src/decimal.ts",
 				original:
@@ -310,11 +380,10 @@ export const ofIntegerChecksNumericBoundsAndNeverMintsPastPostgresLimit = proper
 	}
 )
 
-/** PostgreSQL 19.0 numeric.c limits for the independent NumericVar oracle. */
-const pgWeightMax = 32_767
-const pgWeightMin = -32_768
-const pgDscaleMax = 16_383
-const pgExponentMax = 1_073_741_823n
+/** PostgreSQL 19.0 numeric.c constants for the independent base-10000 NumericVar model. */
+const pgDecDigits = 4
+const pgDscaleMask = 0x3fff
+const pgExponentMax = 1_073_741_823
 
 type DecimalSituation =
 	| "leading-zero exponent (11+ digits) admitted"
@@ -323,6 +392,10 @@ type DecimalSituation =
 	| "zero mantissa with negative exponent near dscale limit"
 	| "small mantissa cancelling large positive exponent"
 	| "large mantissa cancelling negative exponent"
+	| "dense significant digits at both limits"
+	| "long integer and long fraction together"
+	| "fromUnits near 131072 integer-digit limit"
+	| "compare/equals on long values"
 	| "weight boundary admitted"
 	| "weight overflow refused"
 	| "dscale boundary admitted"
@@ -338,6 +411,8 @@ interface GeneratedSpelling {
 		| "small-cancel"
 		| "large-cancel"
 		| "leading-zero-exp"
+		| "dense-both-limits"
+		| "long-both"
 		| "ordinary"
 		| "syntax"
 }
@@ -345,6 +420,7 @@ interface GeneratedSpelling {
 interface ComparePair {
 	readonly a: string
 	readonly b: string
+	readonly isLong: boolean
 }
 
 interface GeneratedCase {
@@ -352,6 +428,7 @@ interface GeneratedCase {
 	readonly pair: ComparePair
 	readonly units: bigint
 	readonly unitScale: number
+	readonly unitsNearLimit: boolean
 }
 
 const signGen: Gen<Sign> = element(["", "+", "-"] as const)
@@ -363,6 +440,28 @@ const nonZeroDigitsGen =
 	(maxTail: number): Gen<string> =>
 	(s) =>
 		`${s.draw(nonZeroDigitGen)}${s.draw(genString(digitCharGen, { min: 0, max: maxTail }))}`
+
+/** A dense `len`-digit run (leading and trailing digits nonzero) tiled from a drawn multi-digit seed block. */
+const denseDigitsGen =
+	(len: number): Gen<string> =>
+	(s) => {
+		if (len <= 0) {
+			return ""
+		}
+		if (len === 1) {
+			return s.draw(nonZeroDigitGen)
+		}
+		const head = s.draw(nonZeroDigitGen)
+		const tail = s.draw(nonZeroDigitGen)
+		const middleLen = len - 2
+		if (middleLen === 0) {
+			return `${head}${tail}`
+		}
+		const block = s.draw(genString(digitCharGen, { min: 13, max: 23 }))
+		const repeats = Math.ceil(middleLen / block.length)
+		const middle = Str.slice(0, middleLen)(Str.repeat(repeats)(block))
+		return `${head}${middle}${tail}`
+	}
 
 /** A zero mantissa in any exact decimal spelling: 0, 000, 0., .0, 0.000, up to past dscale max. */
 const zeroMantissaGen: Gen<{
@@ -521,6 +620,52 @@ const spellingGen: Gen<GeneratedSpelling> = weighted([
 		}
 	],
 	[
+		3,
+		(s): GeneratedSpelling => {
+			const sign = s.draw(signGen)
+			const intLen = s.draw(int(131_069, 131_074))
+			const fracLen = s.draw(int(16_381, 16_385))
+			const intPart = s.draw(denseDigitsGen(intLen))
+			const fracPart = s.draw(denseDigitsGen(fracLen))
+			const hasExp = s.draw(boolean)
+			const expPart = hasExp
+				? formatExp(
+						s.draw(expMarkerGen),
+						s.draw(signGen),
+						s.draw(int(0, 12)),
+						String(s.draw(int(0, 3)))
+					)
+				: ""
+			return {
+				kind: "dense-both-limits",
+				text: `${sign}${intPart}.${fracPart}${expPart}`
+			}
+		}
+	],
+	[
+		3,
+		(s): GeneratedSpelling => {
+			const sign = s.draw(signGen)
+			const intLen = s.draw(int(2_000, 30_000))
+			const fracLen = s.draw(int(2_000, 16_386))
+			const intPart = s.draw(denseDigitsGen(intLen))
+			const fracPart = s.draw(denseDigitsGen(fracLen))
+			const expMag = s.draw(
+				weighted([
+					[2, (t) => t.draw(int(0, 10))],
+					[2, (t) => Math.max(0, fracLen - 16_383 + t.draw(int(-2, 2)))]
+				])
+			)
+			const expPart = s.draw(boolean)
+				? formatExp(s.draw(expMarkerGen), s.draw(signGen), s.draw(int(0, 12)), String(expMag))
+				: ""
+			return {
+				kind: "long-both",
+				text: `${sign}${intPart}.${fracPart}${expPart}`
+			}
+		}
+	],
+	[
 		4,
 		(s): GeneratedSpelling => {
 			const sign = s.draw(signGen)
@@ -619,21 +764,104 @@ const smallDecimalGen: Gen<string> = (s) => {
 	return `${sign}${intPart}${hasDot ? "." : ""}${fracPart}${expPart}`
 }
 
+const mutateLateDigit = (digits: string, delta: number): string => {
+	const at = Math.max(0, digits.length - 1 - delta)
+	const next = Option.match(Str.charCodeAt(at)(digits), {
+		onNone: () => "0",
+		onSome: (code) => (code === 0x39 ? "0" : String(code - 0x30 + 1))
+	})
+	return `${Str.slice(0, at)(digits)}${next}${Str.slice(at + 1)(digits)}`
+}
+
+const comparePairGen: Gen<ComparePair> = weighted([
+	[
+		4,
+		(s): ComparePair => ({ a: s.draw(smallDecimalGen), b: s.draw(smallDecimalGen), isLong: false })
+	],
+	[
+		2,
+		(s): ComparePair => {
+			const sign = s.draw(boolean) ? "-" : ""
+			const intLen = s.draw(
+				weighted([
+					[2, (t) => t.draw(int(5_000, 20_000))],
+					[1, (t) => t.draw(int(131_068, 131_072))]
+				])
+			)
+			const fracLen = s.draw(
+				weighted([
+					[2, (t) => t.draw(int(1_000, 6_000))],
+					[1, (t) => t.draw(int(16_378, 16_382))]
+				])
+			)
+			const baseInt = s.draw(denseDigitsGen(intLen))
+			const baseFrac = s.draw(denseDigitsGen(fracLen))
+			const variant = s.draw(int(0, 3))
+			if (variant === 0) {
+				const extraZeros = Str.repeat(Math.min(16_383 - fracLen, s.draw(int(1, 4))))("0")
+				return {
+					a: `${sign}${baseInt}.${baseFrac}`,
+					b: `${sign}${baseInt}.${baseFrac}${extraZeros}`,
+					isLong: true
+				}
+			}
+			if (variant === 1) {
+				const altFrac = mutateLateDigit(baseFrac, s.draw(int(0, 8)))
+				return {
+					a: `${sign}${baseInt}.${baseFrac}`,
+					b: `${sign}${baseInt}.${altFrac}`,
+					isLong: true
+				}
+			}
+			if (variant === 2) {
+				const altInt = mutateLateDigit(baseInt, s.draw(int(0, 8)))
+				return {
+					a: `${sign}${baseInt}.${baseFrac}`,
+					b: `${sign}${altInt}.${baseFrac}`,
+					isLong: true
+				}
+			}
+			const otherSign = sign === "-" ? "" : "-"
+			return {
+				a: `${sign}${baseInt}.${baseFrac}`,
+				b: `${otherSign}${baseInt}.${baseFrac}`,
+				isLong: true
+			}
+		}
+	]
+])
+
 const generatedCaseGen: Gen<GeneratedCase> = (s) => {
-	const unitMag = BigInt(s.draw(int(0, 1_000_000)))
-	const units = s.draw(boolean) ? -unitMag : unitMag
-	const unitScale = s.draw(
+	const unitsNearLimit = s.draw(
 		weighted([
-			[4, (t) => t.draw(int(0, 12))],
-			[1, (t) => t.draw(int(-2, -1))],
-			[1, (t) => t.draw(int(16_382, 16_385))]
+			[4, () => false],
+			[2, () => true]
 		])
 	)
+	const unitMag = unitsNearLimit
+		? BigInt(s.draw(denseDigitsGen(s.draw(int(131_070, 131_074)))))
+		: BigInt(s.draw(int(0, 1_000_000)))
+	const units = s.draw(boolean) ? -unitMag : unitMag
+	const unitScale = unitsNearLimit
+		? s.draw(
+				weighted([
+					[3, (t) => t.draw(int(0, 4))],
+					[1, (t) => t.draw(int(16_382, 16_385))]
+				])
+			)
+		: s.draw(
+				weighted([
+					[4, (t) => t.draw(int(0, 12))],
+					[1, (t) => t.draw(int(-2, -1))],
+					[1, (t) => t.draw(int(16_382, 16_385))]
+				])
+			)
 	return {
 		spelling: s.draw(spellingGen),
-		pair: { a: s.draw(smallDecimalGen), b: s.draw(smallDecimalGen) },
+		pair: s.draw(comparePairGen),
 		units,
-		unitScale
+		unitScale,
+		unitsNearLimit
 	}
 }
 
@@ -655,16 +883,28 @@ const isAscDigitAt = (text: string, at: number): boolean => {
 const indexOfExponent = (text: string): Option.Option<number> =>
 	Option.orElse(Str.indexOf("e")(text), () => Str.indexOf("E")(text))
 
+const nbaseGroup4 = (dig: number): string => {
+	const d1 = Math.trunc(dig / 1000)
+	const r1 = dig - d1 * 1000
+	const d2 = Math.trunc(r1 / 100)
+	const r2 = r1 - d2 * 100
+	const d3 = Math.trunc(r2 / 10)
+	const d4 = r2 - d3 * 10
+	return String.fromCharCode(0x30 + d1, 0x30 + d2, 0x30 + d3, 0x30 + d4)
+}
+
 /**
- * Independent reference implementation of PostgreSQL 19.0's `numeric_in` (`set_var_from_str` + `strip_var` +
- * `make_result_safe` + `get_str_from_var`) on exact base-10 decimal texts, computing the base-10000 `NumericVar`
- * weight and display scale with BigInt exponent checking.
+ * Independent base-10000 `NumericVar` model translated directly from PostgreSQL 19.0 `numeric.c` (`numeric_in` sign
+ * handling, `set_var_from_str` `decdigits` padding, `dweight`/`dscale`, exponent loop capped at `PG_INT32_MAX / 2`,
+ * base-10000 `digits[]` packing via `weight`/`offset`/`ndigits`, `strip_var`, `make_result_safe` int16 weight and
+ * `NUMERIC_DSCALE_MASK` checks, and `get_str_from_var` base-10000 digit-group printing). Exact base-10 grammar is
+ * checked before range bounds per `Decimal.fromText`'s specification.
  */
 const pgNumericOracle = (text: string): OracleRead => {
 	let at = 0
-	let negative = false
+	let sign = 1
 	if (charAt(text, at) === 0x2d) {
-		negative = true
+		sign = -1
 		at++
 	} else if (charAt(text, at) === 0x2b) {
 		at++
@@ -673,79 +913,138 @@ const pgNumericOracle = (text: string): OracleRead => {
 	while (isAscDigitAt(text, at)) {
 		at++
 	}
-	const intPart = Str.slice(intStart, at)(text)
-	let fracPart = ""
+	const intEnd = at
+	let fracStart = at
+	let fracEnd = at
 	if (charAt(text, at) === 0x2e) {
 		at++
-		const fracStart = at
+		fracStart = at
 		while (isAscDigitAt(text, at)) {
 			at++
 		}
-		fracPart = Str.slice(fracStart, at)(text)
+		fracEnd = at
 	}
-	if (intPart.length === 0 && fracPart.length === 0) {
+	const intLen = intEnd - intStart
+	const fracLen = fracEnd - fracStart
+	if (intLen === 0 && fracLen === 0) {
 		return { tag: "Refused", fault: "decimalSyntax" }
 	}
-	let expNegative = false
-	let expDigits = ""
+	let expNeg = false
+	let expStart = at
+	let expEnd = at
 	if (charAt(text, at) === 0x65 || charAt(text, at) === 0x45) {
 		at++
 		if (charAt(text, at) === 0x2d) {
-			expNegative = true
+			expNeg = true
 			at++
 		} else if (charAt(text, at) === 0x2b) {
 			at++
 		}
-		const expStart = at
+		expStart = at
 		while (isAscDigitAt(text, at)) {
 			at++
 		}
-		if (at === expStart) {
+		expEnd = at
+		if (expEnd === expStart) {
 			return { tag: "Refused", fault: "decimalSyntax" }
 		}
-		expDigits = Str.slice(expStart, at)(text)
 	}
 	if (at !== text.length) {
 		return { tag: "Refused", fault: "decimalSyntax" }
 	}
-	let expBig = 0n
-	if (expDigits.length > 0) {
-		expBig = BigInt(expDigits)
-		if (expBig > pgExponentMax) {
-			return { tag: "Refused", fault: "numericRange" }
+
+	const decDigitsBuf = new Uint8Array(intLen + fracLen + pgDecDigits * 2)
+	let bufIdx = pgDecDigits
+	let dweight = -1
+	let dscale = 0
+	for (let i = intStart; i < intEnd; i++) {
+		decDigitsBuf[bufIdx++] = (charAt(text, i) ?? 0x30) - 0x30
+		dweight++
+	}
+	for (let i = fracStart; i < fracEnd; i++) {
+		decDigitsBuf[bufIdx++] = (charAt(text, i) ?? 0x30) - 0x30
+		dscale++
+	}
+	const ddigits = bufIdx - pgDecDigits
+
+	if (expEnd > expStart) {
+		let expMag = 0
+		for (let i = expStart; i < expEnd; i++) {
+			expMag = expMag * 10 + ((charAt(text, i) ?? 0x30) - 0x30)
+			if (expMag > pgExponentMax) {
+				return { tag: "Refused", fault: "numericRange" }
+			}
+		}
+		const expVal = expNeg ? -expMag : expMag
+		dweight += expVal
+		dscale -= expVal
+		if (dscale < 0) {
+			dscale = 0
 		}
 	}
-	const exponent = expNegative ? -Number(expBig) : Number(expBig)
-	const dscale = Math.max(0, fracPart.length - exponent)
-	if (dscale > pgDscaleMax) {
+
+	let weight =
+		dweight >= 0
+			? Math.trunc((dweight + 1 + pgDecDigits - 1) / pgDecDigits) - 1
+			: -(Math.trunc((-dweight - 1) / pgDecDigits) + 1)
+	const offset = (weight + 1) * pgDecDigits - (dweight + 1)
+	const ndigits = Math.trunc((ddigits + offset + pgDecDigits - 1) / pgDecDigits)
+	const digits = new Int16Array(ndigits)
+	let decPos = pgDecDigits - offset
+	for (let k = 0; k < ndigits; k++) {
+		const d0 = decDigitsBuf[decPos] ?? 0
+		const d1 = decDigitsBuf[decPos + 1] ?? 0
+		const d2 = decDigitsBuf[decPos + 2] ?? 0
+		const d3 = decDigitsBuf[decPos + 3] ?? 0
+		digits[k] = ((d0 * 10 + d1) * 10 + d2) * 10 + d3
+		decPos += pgDecDigits
+	}
+
+	let start = 0
+	let n = ndigits
+	while (n > 0 && digits[start] === 0) {
+		start++
+		weight--
+		n--
+	}
+	while (n > 0 && digits[start + n - 1] === 0) {
+		n--
+	}
+	if (n === 0) {
+		weight = 0
+		sign = 1
+	}
+
+	const storedWeight = (weight << 16) >> 16
+	const storedDscale = dscale & pgDscaleMask
+	if (storedWeight !== weight || storedDscale !== dscale) {
 		return { tag: "Refused", fault: "numericRange" }
 	}
-	const allDigits = `${intPart}${fracPart}`
-	let firstNonZero = 0
-	while (firstNonZero < allDigits.length && charAt(allDigits, firstNonZero) === 0x30) {
-		firstNonZero++
+
+	const chunks: Array<string> = []
+	if (sign < 0) {
+		chunks.push("-")
 	}
-	if (firstNonZero === allDigits.length) {
-		const out = dscale > 0 ? `0.${Str.repeat(dscale)("0")}` : "0"
-		return { tag: "Read", value: out }
-	}
-	const trueDweight = intPart.length - 1 - firstNonZero + exponent
-	const weight = Math.floor(trueDweight / 4)
-	if (!Num.between({ minimum: pgWeightMin, maximum: pgWeightMax })(weight)) {
-		return { tag: "Refused", fault: "numericRange" }
-	}
-	const sig = Str.slice(firstNonZero)(allDigits)
-	const intDigitsCount = trueDweight + 1
-	let body: string
-	if (dscale === 0) {
-		body = `${sig}${Str.repeat(intDigitsCount - sig.length)("0")}`
-	} else if (intDigitsCount > 0) {
-		body = `${Str.slice(0, intDigitsCount)(sig)}.${Str.slice(intDigitsCount)(sig)}`
+	let d = 0
+	if (weight < 0) {
+		d = weight + 1
+		chunks.push("0")
 	} else {
-		body = `0.${Str.repeat(-intDigitsCount)("0")}${sig}`
+		for (d = 0; d <= weight; d++) {
+			const dig = d < n ? (digits[start + d] ?? 0) : 0
+			chunks.push(d === 0 ? String(dig) : nbaseGroup4(dig))
+		}
 	}
-	const printed = negative ? `-${body}` : body
-	return { tag: "Read", value: printed }
+	if (dscale > 0) {
+		chunks.push(".")
+		const fracChunks: Array<string> = []
+		for (let printed = 0; printed < dscale; d++, printed += pgDecDigits) {
+			const dig = d >= 0 && d < n ? (digits[start + d] ?? 0) : 0
+			fracChunks.push(nbaseGroup4(dig))
+		}
+		chunks.push(Str.slice(0, dscale)(Arr.join(fracChunks, "")))
+	}
+	return { tag: "Read", value: Arr.join(chunks, "") }
 }
 
 /** Exact rational (numerator, scale) for BigInt comparison of canonical Decimals. */
@@ -776,6 +1075,10 @@ export const generatedDecimalSpellingsMatchPostgresNumericIn = property.explore(
 		"zero mantissa with negative exponent near dscale limit",
 		"small mantissa cancelling large positive exponent",
 		"large mantissa cancelling negative exponent",
+		"dense significant digits at both limits",
+		"long integer and long fraction together",
+		"fromUnits near 131072 integer-digit limit",
+		"compare/equals on long values",
 		"weight boundary admitted",
 		"weight overflow refused",
 		"dscale boundary admitted",
@@ -806,7 +1109,7 @@ export const generatedDecimalSpellingsMatchPostgresNumericIn = property.explore(
 						c.note("zero mantissa with exponent past 147455 admitted")
 					}
 				} else if (expected.tag === "Refused") {
-					if (expVal > pgExponentMax) {
+					if (expVal > BigInt(pgExponentMax)) {
 						c.note("zero mantissa with exponent past PG_INT32_MAX/2 refused")
 					} else {
 						c.note("zero mantissa with negative exponent near dscale limit")
@@ -818,6 +1121,10 @@ export const generatedDecimalSpellingsMatchPostgresNumericIn = property.explore(
 				c.note("small mantissa cancelling large positive exponent")
 			} else if (sample.spelling.kind === "large-cancel" && expected.tag === "Read") {
 				c.note("large mantissa cancelling negative exponent")
+			} else if (sample.spelling.kind === "dense-both-limits" && expected.tag === "Read") {
+				c.note("dense significant digits at both limits")
+			} else if (sample.spelling.kind === "long-both" && expected.tag === "Read") {
+				c.note("long integer and long fraction together")
 			}
 
 			if (expected.tag === "Read") {
@@ -847,8 +1154,9 @@ export const generatedDecimalSpellingsMatchPostgresNumericIn = property.explore(
 					onNone: () => 0,
 					onSome: (dot) => mant.length - dot - 1
 				})
-				if (expVal <= pgExponentMax && expVal >= -pgExponentMax) {
-					if (BigInt(fracLen) - expVal > BigInt(pgDscaleMax)) {
+				const maxExpBig = BigInt(pgExponentMax)
+				if (expVal <= maxExpBig && expVal >= -maxExpBig) {
+					if (BigInt(fracLen) - expVal > BigInt(pgDscaleMask)) {
 						c.note("dscale overflow refused")
 					} else {
 						c.note("weight overflow refused")
@@ -860,20 +1168,19 @@ export const generatedDecimalSpellingsMatchPostgresNumericIn = property.explore(
 			const rb = Decimal.fromText(sample.pair.b)
 			if (ra.tag === "Read" && rb.tag === "Read") {
 				const wantCmp = compareRational(ra.value, rb.value)
-				assert.equal(
-					Decimal.compare(ra.value, rb.value),
-					wantCmp,
-					`compare(${ra.value}, ${rb.value})`
-				)
+				assert.equal(Decimal.compare(ra.value, rb.value), wantCmp, "compare matches exact rational")
 				assert.equal(
 					Decimal.equals(ra.value, rb.value),
 					wantCmp === 0,
-					`equals(${ra.value}, ${rb.value})`
+					"equals matches exact rational"
 				)
+				if (sample.pair.isLong) {
+					c.note("compare/equals on long values")
+				}
 			}
 
 			const fromUnitsActual = Decimal.fromUnits(sample.units, sample.unitScale)
-			if (!Num.between({ minimum: 0, maximum: pgDscaleMax })(sample.unitScale)) {
+			if (!Num.between({ minimum: 0, maximum: pgDscaleMask })(sample.unitScale)) {
 				assert.equal(outcome(fromUnitsActual), "refused numericRange", "fromUnits range refusal")
 			} else {
 				const unitsText = `${sample.units.toString()}e-${sample.unitScale}`
@@ -881,13 +1188,21 @@ export const generatedDecimalSpellingsMatchPostgresNumericIn = property.explore(
 				assert.equal(
 					outcome(fromUnitsActual),
 					oracleOutcome(unitsExpected),
-					`fromUnits(${sample.units}, ${sample.unitScale})`
+					`fromUnits(scale=${String(sample.unitScale)})`
+				)
+			}
+			if (sample.unitsNearLimit) {
+				c.note("fromUnits near 131072 integer-digit limit")
+				assert.equal(
+					outcome(Decimal.ofInteger(sample.units)),
+					oracleOutcome(pgNumericOracle(sample.units.toString())),
+					"ofInteger near 131072 integer-digit limit"
 				)
 			}
 		}),
 	oracle: {
 		kind: "second-implementation",
-		name: "base-10000 NumericVar model of PostgreSQL 19.0 numeric_in/numeric_out and BigInt rational comparison"
+		name: "base-10000 NumericVar model translated from PostgreSQL 19.0 numeric.c and BigInt rational comparison"
 	},
 	kept: [],
 	kills: [

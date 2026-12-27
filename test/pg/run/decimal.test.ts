@@ -259,6 +259,9 @@ type PgDiffSituation =
 	| "zero mantissa exponent past 147455 accepted"
 	| "exponent past PG_INT32_MAX/2 refused"
 	| "cancelling mantissa and exponent accepted"
+	| "dense significant digits at both limits accepted"
+	| "long integer and long fraction together accepted"
+	| "compare/equals on long values"
 	| "weight or dscale overflow refused"
 
 type Sign = "" | "+" | "-"
@@ -294,10 +297,47 @@ const expMagnitudeGen: Gen<string> = weighted([
 ])
 
 interface PgDiffCase {
-	readonly kind: "zero-exp" | "leading-zero-exp" | "small-cancel" | "large-cancel" | "ordinary"
+	readonly kind:
+		| "zero-exp"
+		| "leading-zero-exp"
+		| "small-cancel"
+		| "large-cancel"
+		| "dense-both-limits"
+		| "long-both"
+		| "ordinary"
 	readonly text: string
 	readonly pairA: string
 	readonly pairB: string
+	readonly longPair: boolean
+}
+
+const denseDigitsGen =
+	(len: number): Gen<string> =>
+	(s) => {
+		if (len <= 0) {
+			return ""
+		}
+		if (len === 1) {
+			return s.draw(nonZeroDigitGen)
+		}
+		const head = s.draw(nonZeroDigitGen)
+		const tail = s.draw(nonZeroDigitGen)
+		const middleLen = len - 2
+		if (middleLen === 0) {
+			return `${head}${tail}`
+		}
+		const block = s.draw(genString(digitCharGen, { min: 13, max: 23 }))
+		const repeats = Math.ceil(middleLen / block.length)
+		return `${head}${Str.slice(0, middleLen)(Str.repeat(repeats)(block))}${tail}`
+	}
+
+const mutateLateDigit = (digits: string, delta: number): string => {
+	const at = Math.max(0, digits.length - 1 - delta)
+	const next = Option.match(Str.charCodeAt(at)(digits), {
+		onNone: () => "0",
+		onSome: (code) => (code === 0x39 ? "0" : String(code - 0x30 + 1))
+	})
+	return `${Str.slice(0, at)(digits)}${next}${Str.slice(at + 1)(digits)}`
 }
 
 const smallDecimalGen: Gen<string> = (s) => {
@@ -317,6 +357,53 @@ const smallDecimalGen: Gen<string> = (s) => {
 		: ""
 	return `${sign}${intPart}${hasDot ? "." : ""}${fracPart}${expPart}`
 }
+
+interface PgComparePair {
+	readonly a: string
+	readonly b: string
+	readonly longPair: boolean
+}
+
+const pgComparePairGen: Gen<PgComparePair> = weighted<PgComparePair>([
+	[
+		4,
+		(s): PgComparePair => ({
+			a: s.draw(smallDecimalGen),
+			b: s.draw(smallDecimalGen),
+			longPair: false
+		})
+	],
+	[
+		2,
+		(s): PgComparePair => {
+			const sign = s.draw(boolean) ? "-" : ""
+			const intLen = s.draw(int(4_000, 20_000))
+			const fracLen = s.draw(int(1_000, 8_000))
+			const baseInt = s.draw(denseDigitsGen(intLen))
+			const baseFrac = s.draw(denseDigitsGen(fracLen))
+			const variant = s.draw(int(0, 2))
+			if (variant === 0) {
+				return {
+					a: `${sign}${baseInt}.${baseFrac}`,
+					b: `${sign}${baseInt}.${baseFrac}${Str.repeat(s.draw(int(1, 4)))("0")}`,
+					longPair: true
+				}
+			}
+			if (variant === 1) {
+				return {
+					a: `${sign}${baseInt}.${baseFrac}`,
+					b: `${sign}${baseInt}.${mutateLateDigit(baseFrac, s.draw(int(0, 6)))}`,
+					longPair: true
+				}
+			}
+			return {
+				a: `${sign}${baseInt}.${baseFrac}`,
+				b: `${sign}${mutateLateDigit(baseInt, s.draw(int(0, 6)))}.${baseFrac}`,
+				longPair: true
+			}
+		}
+	]
+])
 
 const pgDiffCaseGen: Gen<PgDiffCase> = (s) => {
 	const primary = s.draw(
@@ -400,6 +487,37 @@ const pgDiffCaseGen: Gen<PgDiffCase> = (s) => {
 				}
 			],
 			[
+				2,
+				(t): { readonly kind: PgDiffCase["kind"]; readonly text: string } => {
+					const sign = t.draw(signGen)
+					const intPart = t.draw(denseDigitsGen(t.draw(int(131_069, 131_074))))
+					const fracPart = t.draw(denseDigitsGen(t.draw(int(16_381, 16_385))))
+					const expPart = t.draw(boolean)
+						? formatExp(
+								t.draw(expMarkerGen),
+								t.draw(signGen),
+								t.draw(int(0, 10)),
+								String(t.draw(int(0, 3)))
+							)
+						: ""
+					return { kind: "dense-both-limits", text: `${sign}${intPart}.${fracPart}${expPart}` }
+				}
+			],
+			[
+				2,
+				(t): { readonly kind: PgDiffCase["kind"]; readonly text: string } => {
+					const sign = t.draw(signGen)
+					const intPart = t.draw(denseDigitsGen(t.draw(int(2_000, 20_000))))
+					const fracLen = t.draw(int(2_000, 16_386))
+					const fracPart = t.draw(denseDigitsGen(fracLen))
+					const expMag = Math.max(0, fracLen - 16_383 + t.draw(int(-2, 2)))
+					const expPart = t.draw(boolean)
+						? formatExp(t.draw(expMarkerGen), t.draw(signGen), t.draw(int(0, 10)), String(expMag))
+						: ""
+					return { kind: "long-both", text: `${sign}${intPart}.${fracPart}${expPart}` }
+				}
+			],
+			[
 				3,
 				(t): { readonly kind: PgDiffCase["kind"]; readonly text: string } => {
 					const sign = t.draw(signGen)
@@ -426,11 +544,13 @@ const pgDiffCaseGen: Gen<PgDiffCase> = (s) => {
 			]
 		])
 	)
+	const pair = s.draw(pgComparePairGen)
 	return {
 		kind: primary.kind,
 		text: primary.text,
-		pairA: s.draw(smallDecimalGen),
-		pairB: s.draw(smallDecimalGen)
+		pairA: pair.a,
+		pairB: pair.b,
+		longPair: pair.longPair
 	}
 }
 
@@ -443,6 +563,9 @@ export const generatedExactDecimalSpellingsMatchPostgresNumericInAndOut = proper
 			"zero mantissa exponent past 147455 accepted",
 			"exponent past PG_INT32_MAX/2 refused",
 			"cancelling mantissa and exponent accepted",
+			"dense significant digits at both limits accepted",
+			"long integer and long fraction together accepted",
+			"compare/equals on long values",
 			"weight or dscale overflow refused"
 		] satisfies ReadonlyArray<Reached<PgDiffSituation>>,
 		check:
@@ -483,8 +606,11 @@ export const generatedExactDecimalSpellingsMatchPostgresNumericInAndOut = proper
 						assert.equal(
 							Decimal.equals(ra.value, rb.value),
 							want === 0,
-							`equals(${ra.value}, ${rb.value})`
+							`equals(${preview(ra.value)}, ${preview(rb.value)})`
 						)
+						if (sample.longPair) {
+							c.note("compare/equals on long values")
+						}
 					}
 
 					const expVal = Str.indexOf("e")(sample.text).pipe(
@@ -505,6 +631,10 @@ export const generatedExactDecimalSpellingsMatchPostgresNumericInAndOut = proper
 						mainRow.sqlstate === null
 					) {
 						c.note("cancelling mantissa and exponent accepted")
+					} else if (sample.kind === "dense-both-limits" && mainRow.sqlstate === null) {
+						c.note("dense significant digits at both limits accepted")
+					} else if (sample.kind === "long-both" && mainRow.sqlstate === null) {
+						c.note("long integer and long fraction together accepted")
 					} else if (mainRow.sqlstate === "22003") {
 						if (expVal > 1_073_741_823n || expVal < -1_073_741_823n) {
 							c.note("exponent past PG_INT32_MAX/2 refused")
