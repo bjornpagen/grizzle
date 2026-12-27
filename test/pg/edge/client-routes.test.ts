@@ -55,6 +55,22 @@ import { asSuperuser, dropRoles, grizzle, node, rows } from "#test/pg/cli/cli.fi
  */
 const templateBudgetMillis = 30_000
 
+/**
+ * Fail-only hang guard for Headless Chrome to launch, execute all ClientRoutes and Shop client flows over loopback
+ * HTTP, and post `/__result`: expiry fails the test so a hung browser never blocks a worker, and a fast run never
+ * passes on timing alone.
+ *
+ * @limitKind provisional
+ * @owner the browser-safe HTTP client + routes PG19 test (test/pg/edge/client-routes.test.ts)
+ * @unit milliseconds of wall-clock time
+ * @scope one Headless Chrome browser execution of `browserRunnerModule` against the loopback test server
+ * @guards a hung Chrome launch or stuck client page fetch never blocks a worker indefinitely
+ * @measure separate browser-only wall-clock timing (from `spawn` to `/__result` receipt) under unloaded and full-gate load
+ * @origin unchanged 30,000 ms hang guard from main
+ * @recorded 2026-12-27
+ */
+const browserRunBudgetMillis = 30_000
+
 const blankDb = Template.database({
 	declaredIn: import.meta,
 	name: "edge-http-client-routes-chrome",
@@ -303,8 +319,8 @@ const browserRunnerModule = (origin: string, editorJwt: string, plainJwt: string
 			`  const digest = Uint8Array.from({ length: 32 }, (_, i) => (i * 7 + 3) & 0xff)`,
 			`  const armSpecs = [`,
 			`    { arm: "note", seq: 9_007_199_254_740_995n, payload: { tag: "note", body: "hello browser client" } },`,
-			`    { arm: "score", seq: 9_007_199_254_740_996n, payload: { tag: "score", points: -9_007_199_254_740_997n } },`,
-			`    { arm: "blank", seq: 9_007_199_254_740_997n, payload: { tag: "blank" } }`,
+			`    { arm: "score", seq: 9_007_199_254_740_997n, payload: { tag: "score", points: -9_007_199_254_740_997n } },`,
+			`    { arm: "blank", seq: 9_007_199_254_740_999n, payload: { tag: "blank" } }`,
 			`  ]`,
 			`  const shopArms = {}`,
 			`  for (const spec of armSpecs) {`,
@@ -518,6 +534,7 @@ const hostRunner = (checkoutRoot: string, chromePath: string) =>
 			`        "--disable-dev-shm-usage", "--disable-crash-reporter", "--disable-breakpad",`,
 			`        "--disable-extensions", "--disable-background-networking", "--disable-sync",`,
 			`        "--metrics-recording-only", "--no-first-run", "--mute-audio",`,
+			`        "--remote-debugging-pipe",`,
 			`        "--user-data-dir=" + chromeProfile, origin + "/"`,
 			`      ]`,
 			`      const chromeEnv = {`,
@@ -536,11 +553,19 @@ const hostRunner = (checkoutRoot: string, chromePath: string) =>
 			`      }`,
 			`      const child = spawn(chromeBinary, chromeArgs, {`,
 			`        detached: true,`,
-			`        stdio: ["ignore", "pipe", "pipe"],`,
+			`        stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],`,
 			`        env: chromeEnv`,
 			`      })`,
+			`      const debugOut = child.stdio[3]`,
+			`      const debugIn = child.stdio[4]`,
+			`      if (debugIn && typeof debugIn.resume === "function") { debugIn.resume() }`,
+			`      const closeDebugPipe = () => {`,
+			`        if (debugOut && typeof debugOut.destroy === "function") { try { debugOut.destroy() } catch {} }`,
+			`        if (debugIn && typeof debugIn.destroy === "function") { try { debugIn.destroy() } catch {} }`,
+			`      }`,
 			`      const killGroup = () => {`,
-			`        if (child.exitCode === null && child.signalCode === null && child.pid !== undefined) {`,
+			`        closeDebugPipe()`,
+			`        if (child.pid !== undefined) {`,
 			`          try { process.kill(-child.pid, "SIGKILL") } catch {}`,
 			`        }`,
 			`      }`,
@@ -558,8 +583,8 @@ const hostRunner = (checkoutRoot: string, chromePath: string) =>
 			`    ({ child, chromeBase, killGroup, onSignal }) => Effect.promise(async () => {`,
 			`      process.off("SIGTERM", onSignal)`,
 			`      process.off("SIGINT", onSignal)`,
-			`      if (child.exitCode === null && child.signalCode === null && child.pid !== undefined) {`,
-			`        killGroup()`,
+			`      killGroup()`,
+			`      if (child.exitCode === null && child.signalCode === null) {`,
 			`        await new Promise((resolve) => {`,
 			`          if (child.exitCode !== null || child.signalCode !== null) { resolve(); return }`,
 			`          child.once("exit", resolve)`,
@@ -568,9 +593,9 @@ const hostRunner = (checkoutRoot: string, chromePath: string) =>
 			`      rmSync(chromeBase, { recursive: true, force: true })`,
 			`    })`,
 			`  )`,
-			`  const browserResultOption = yield* Effect.promise(() => browserDone).pipe(Effect.timeoutOption(Duration.seconds(30)))`,
+			`  const browserResultOption = yield* Effect.promise(() => browserDone).pipe(Effect.timeoutOption(Duration.millis(${String(browserRunBudgetMillis)})))`,
 			`  if (Option.isNone(browserResultOption)) {`,
-			`    return yield* Effect.fail(new Error("Headless Chrome timed out after 30s; stderr=" + chromeStderr))`,
+			`    return yield* Effect.fail(new Error("Headless Chrome timed out after ${String(browserRunBudgetMillis)}ms; stderr=" + chromeStderr))`,
 			`  }`,
 			`  const browser = JSON.parse(browserResultOption.value)`,
 			`  console.log(JSON.stringify({`,
@@ -1173,8 +1198,8 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 
 			for (const [arm, seqText] of [
 				["note", "9007199254740995n"],
-				["score", "9007199254740996n"],
-				["blank", "9007199254740997n"]
+				["score", "9007199254740997n"],
+				["blank", "9007199254740999n"]
 			] as const) {
 				const a = at(out, "shopArms", arm)
 				assert.equal(
