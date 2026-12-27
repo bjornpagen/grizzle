@@ -30,11 +30,11 @@ export const directoryEntries = (path: string): Effect.Effect<ReadonlyArray<stri
  * The names of the entries directly under the directory at `path`, files and directories alike, read through Effect's
  * FileSystem: a listing a run needs and cannot read is a defect of the run, as fileText's is.
  */
-export const directoryNames = (path: string): Effect.Effect<ReadonlyArray<string>> =>
+const directoryNames = (path: string): Effect.Effect<ReadonlyArray<string>> =>
 	Effect.orDie(files.readDirectory(path))
 
 /** Whether the entry at `path` is a directory, read through Effect's FileSystem. */
-export const isDirectory = (path: string): Effect.Effect<boolean> =>
+const isDirectory = (path: string): Effect.Effect<boolean> =>
 	files.stat(path).pipe(
 		Effect.orDie,
 		Effect.map((info) => info.type === "Directory")

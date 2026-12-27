@@ -42,10 +42,8 @@
 		"compiler/test/lower/golden/*/*.schema.g.ts",
 		"compiler/test/lower/golden/*/*.client.g.ts",
 		"scripts/pack.ts",
-		// The v1-to-Next codemod, run by hand over a consumer tree; and its fixtures, the Next modules it ports small v1
-		// modules to, which the type checker alone reads.
+		// The v1-to-Next codemod, run by hand over a consumer tree.
 		"scripts/codemod/v1-to-next.ts",
-		"test/unit/codemod/fixtures/*.next.ts",
 		// The DETAIL reader pg19-qti.sh runs with node, against PostgreSQL's own reading of the same array.
 		"compiler/test/lower/detail-keys.ts"
 	],

@@ -538,3 +538,43 @@ export const aStrayShapeIsRefusedWhereItIsWritten = property.exhaust(
 		]
 	}
 )
+
+const SplitLine = g.relation("SplitLine", { id: g.int8, text: g.str.any }, (f) => [f.id])
+const SplitSchema = g.schema("SplitSchema", [SplitLine], [])
+
+/** A separator of no character, or of two, or U+0000 is refused where the builtin is built (GZ0102). */
+export const aSeparatorIsOneCharacter = property.exhaust(
+	finite((source) => source.draw(element(["", ",,", "ab", "\u0000"] as const))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (separator: string) =>
+			Effect.sync(() => {
+				const read = g.query("pieces", SplitSchema).rule((r) => {
+					const { f } = r.vars({ f: SplitLine })
+					const split = r.split(f.text, separator)
+					const { s } = r.vars({ s: split })
+					return r
+						.atom(SplitLine, { id: f.id, text: f.text })
+						.atom(split, { piece: s.piece })
+						.project({ id: f.id, piece: s.piece })
+				})
+				const described = listed({ SplitSchema, read })
+				assert.ok(described.kind === "refused", `the separator [${separator}] is refused`)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "desc.ts's BuiltinSource: a separator is one Unicode scalar value but U+0000"
+		},
+		box: "separators that are no single character",
+		kept: [],
+		kills: [
+			{
+				file: "packages/schema/src/rule.ts",
+				original: 'return points.length === 1 && s !== "\\u0000"',
+				replacement: "return true",
+				why: "Every separator is taken: a two-character one splits at a character pair."
+			}
+		]
+	}
+)

@@ -13,13 +13,7 @@ const { active, lintConfig } = standard(toolchain)
  * resolves, the files, allowances and verbs the retired-names property reads, and the compiler modules the string-bound
  * property counts.
  */
-const DICTIONARY_MINTS = [
-	"test/unit/dev/desc-canonical.dictionary.ts",
-	"test/unit/dev/optional-members.dictionary.ts",
-	"test/unit/dev/references.dictionary.ts",
-	"test/unit/dev/retired-names.dictionary.ts",
-	"test/unit/dev/string-bound.dictionary.ts"
-] as const
+const DICTIONARY_MINTS = ["test/unit/dev/optional-members.dictionary.ts"] as const
 
 /** Every dictionary door, by its path from the repository root. */
 const DICTIONARY_MINT_FILES = DICTIONARY_MINTS
@@ -291,8 +285,7 @@ export default defineConfig(
 			"**/*.g.ts",
 			"**/*.g.js",
 			"**/*.g.d.ts",
-			"test/e2e/consumer/*/main.ts",
-			"test/unit/codemod/fixtures/**"
+			"test/e2e/consumer/*/main.ts"
 		],
 		restrictedImports: { paths: [], patterns: [] },
 		restrictedGlobals: [],

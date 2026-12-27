@@ -114,14 +114,6 @@
 			"passThroughEnv": ["HOME"]
 		},
 		"//#format": {},
-		"//#load": {
-			"description": "toolchain-test load: every test module the runner includes loaded, together in a few processes and alone wherever a shared process cannot vouch for it (a closure holding an import cycle, an import that moved global state, a failure), failing on one that throws as it loads (a const read in its temporal dead zone, an initializer that throws, an export that is no property). Uncached by turbo: toolchain-test keeps each module's pass by its closure hash, so a check loads only what changed.",
-			"cache": false
-		},
-		"//#documents": {
-			"description": "The properties that read the tree's texts as data, which no test's imports lead to: every citation of a document names one heading of it (references), no package's source holds an optional member past its bound (optional-members), and each compiler module holds exactly its bound of String-typed positions and raw-Nat id aliases (string-bound). Uncached by turbo: toolchain-test keeps each property's pass by its closure hash and the reads it made.",
-			"cache": false
-		},
 		"//#dead-code": {
 			"inputs": ["$TURBO_DEFAULT$", "!**/*.md"]
 		},

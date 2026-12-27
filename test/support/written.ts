@@ -6,10 +6,9 @@
  */
 
 import { requestLine } from "@bjornpagen/grizzle-engine/protocol"
-import { type CompileInput, descFormat, descVersion } from "@bjornpagen/grizzle-schema/desc"
+import { type CompileInput } from "@bjornpagen/grizzle-schema/desc"
 import { descOf, type ModuleExport } from "@bjornpagen/grizzle-schema/desc-of"
-import { descShape } from "@bjornpagen/grizzle-schema/shape"
-import { canonical, encodeInput } from "@bjornpagen/grizzle-schema/wire"
+import { encodeInput } from "@bjornpagen/grizzle-schema/wire"
 import { Array as Arr, Data, Effect, FileSystem, Path, Record as Rec } from "effect"
 import { installationsOf, installedOf } from "#cli/installations.ts"
 import { loadProject } from "#cli/project.ts"
@@ -38,7 +37,7 @@ const exportsOf = (
 	Arr.map(Rec.toEntries(ns), ([name, value]) => ({ module, export: name, value }))
 
 /** The one compile input of `exports`, or the writer's refusals. */
-export const inputOf = (
+const inputOf = (
 	fixture: string,
 	exports: ReadonlyArray<ModuleExport>
 ): Effect.Effect<CompileInput, WriterRefused> => {
@@ -85,7 +84,7 @@ const freshRequest = (
 }
 
 /** The first end-to-end request: the e2e web schema module's fresh installation. */
-export const e2eRequest: Effect.Effect<Written, WriterRefused> = Effect.flatMap(
+const e2eRequest: Effect.Effect<Written, WriterRefused> = Effect.flatMap(
 	inputOf(
 		"test/fixtures/e2e-v1/request.json",
 		exportsOf("test/fixtures/e2e-v1/web.schema.ts", web)
@@ -97,19 +96,19 @@ export const e2eRequest: Effect.Effect<Written, WriterRefused> = Effect.flatMap(
  * Blueprint's two module export lists: the whole schema module, and currentRelease's slice, the first end-to-end
  * program, a module of its own listing the declarations it and its principal reach.
  */
-export const blueprintModules = [
+const blueprintModules = [
 	exportsOf("test/fixtures/consumers/blueprint/standards.schema.ts", blueprint),
 	exportsOf("test/fixtures/consumers/blueprint/current-release.schema.ts", currentRelease)
 ] as const
 
 /** currentRelease's request: its slice's fresh installation. */
-export const blueprintReleaseRequest: Effect.Effect<Written, WriterRefused> = Effect.flatMap(
+const blueprintReleaseRequest: Effect.Effect<Written, WriterRefused> = Effect.flatMap(
 	inputOf("test/fixtures/consumers/blueprint/release.request.json", blueprintModules[1]),
 	(input) => freshRequest("test/fixtures/consumers/blueprint/release.request.json", input)
 )
 
 /** QTI's module-paths request: the command line's generate request for the project, read as grizzle generate reads it. */
-export const qtiModulePathsRequest = Effect.gen(function* () {
+const qtiModulePathsRequest = Effect.gen(function* () {
 	const path = yield* Path.Path
 	const project = path.join(repoRoot, "test/fixtures/consumers/qti")
 	const loaded = yield* loadProject(path.join(project, "grizzle.config.ts"))
@@ -118,28 +117,6 @@ export const qtiModulePathsRequest = Effect.gen(function* () {
 	const line = requestLine({ kind: "generate", installations: installed })
 	return { path: "test/fixtures/consumers/qti/module-paths.request.jsonl", text: `${line}\n` }
 })
-
-/**
- * The description text the TypeScript writer writes for a schema module the Idris API has a counterpart of
- * (compiler/test/edsl/src/Counterpart), committed at compiler/test/edsl/counterparts/<name>.desc.json, which
- * compiler/test/edsl/counterparts.sh holds the Idris API's text to.
- */
-export const counterpart = (
-	name: string,
-	module: string,
-	ns: Readonly<Record<string, unknown>>
-): Effect.Effect<Written, WriterRefused> => {
-	const path = `compiler/test/edsl/counterparts/${name}.desc.json`
-	return Effect.flatMap(inputOf(path, exportsOf(module, ns)), (input) => {
-		const written = canonical(descShape, input.description, "$")
-		return written.kind === "text"
-			? Effect.succeed({
-					path,
-					text: `{"description":${written.text},"format":"${descFormat}","version":${String(descVersion)}}`
-				})
-			: Effect.fail(new WriterRefused({ fixture: path, detail: written.refusal.message }))
-	})
-}
 
 /**
  * The reviewer door's SQL tool fixture (test/pg/sqltool/review.schema.ts) as the compile input grizzle-ddl-sqltool

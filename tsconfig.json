@@ -355,7 +355,6 @@
 							"scripts/codemod/law-names.ts",
 							"scripts/codemod/physical-names.ts",
 							"scripts/codemod/outputs.ts",
-							"test/unit/codemod/outputs.test.ts",
 							"compiler/test/lower/detail-keys.ts"
 						],
 						"options": {
