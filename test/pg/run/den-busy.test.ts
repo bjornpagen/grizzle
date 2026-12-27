@@ -64,17 +64,19 @@ const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: s
 
 /**
  * Two roots requested and admitted, their two Work tasks claimed at once through the generated `T.Works` flow while
- * the superuser holds WorksHold in SHARE mode until claim 1 waits on WorksHold and claim 2 waits on claim 1's
- * exclusive advisory lock. After release, verifies: winner claimed and loser `resourceBusy` (`holds = 1, claims = 1`),
- * winner finishing releases the seat so loser claims cleanly (`holds = 2, claims = 2`), and a future requeue answers
- * genuinely future `{ tag: "due" }`.
+ * the superuser holds WorksHold in SHARE mode, using a catalog fact-observing wait on `pg_catalog.pg_locks` scoped to
+ * the current database (re-querying on each yield, raced against premature claim completion) until claim 1 waits on
+ * WorksHold and claim 2 waits on claim 1's exclusive advisory lock. After release, verifies: winner claimed and loser
+ * `resourceBusy` (`holds = 1, claims = 1`), winner finishing releases the seat so loser claims cleanly (`holds = 2,
+ * claims = 2`), and a future requeue answers genuinely future `{ tag: "due" }`.
  */
 const clientProgram = Arr.join(
 	[
-		`import { Effect, Layer } from "effect"`,
+		`import { Effect, Layer, Option } from "effect"`,
 		`import pg from "pg"`,
 		`import * as G from "@bjornpagen/grizzle/run"`,
 		`import * as T from "./busy.schema.g.js"`,
+		`const awaitFact = (check) => Effect.gen(function* () { let seen = yield* check; while (Option.isNone(seen)) { yield* Effect.yieldNow; seen = yield* check } return seen.value })`,
 		`const call = (op) => Effect.runPromise(Effect.result(op).pipe(G.Deadline.within("20 seconds"), Effect.provide(Layer.merge(G.NodeDb.layer({ login: T.workers, deploymentId: "den-busy", reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }, credential: { tag: "Peer" }, host: { tag: "LongLived" } }), Layer.succeed(G.DenQueue, { ring: () => Effect.void })))))`,
 		`const p = G.principal(T.workers.roles.worker, {})`,
 		`const must = async (op, what) => { const r = await call(op); if (r._tag !== "Success") throw new Error(what + ": " + String(r.failure?._tag ?? r._tag)); return r.success }`,
@@ -90,12 +92,10 @@ const clientProgram = Arr.join(
 		`await admin.query('LOCK TABLE "Busy"."WorksHold" IN SHARE MODE')`,
 		`const holderOf = (n) => new Uint8Array(32).fill(n)`,
 		`const claim = (t, n, lease) => call(T.Works.claim(t, holderOf(n), lease)(p))`,
-		`const pending = [claim(tasks[0], 1, 30000), claim(tasks[1], 2, 30000)]`,
-		`let holdWaiters = 0`,
-		`let advisoryWaiters = 0`,
-		`for (;;) { const r = await probe.query(\`SELECT count(*) FILTER (WHERE relation = '"Busy"."WorksHold"'::regclass AND NOT granted)::int AS holds, count(*) FILTER (WHERE locktype = 'advisory' AND NOT granted)::int AS advisory FROM pg_catalog.pg_locks\`); holdWaiters = r.rows[0].holds; advisoryWaiters = r.rows[0].advisory; if (holdWaiters >= 1 && advisoryWaiters >= 1) break; await new Promise((f) => setTimeout(f, 10)) }`,
+		`const pending = Promise.all([claim(tasks[0], 1, 30000), claim(tasks[1], 2, 30000)])`,
+		`const { holdWaiters, advisoryWaiters } = await Effect.runPromise(Effect.raceFirst(awaitFact(Effect.promise(() => probe.query(\`SELECT count(*) FILTER (WHERE relation = '"Busy"."WorksHold"'::regclass AND NOT granted)::int AS holds, count(*) FILTER (WHERE locktype = 'advisory' AND NOT granted)::int AS advisory FROM pg_catalog.pg_locks WHERE database = (SELECT oid FROM pg_catalog.pg_database WHERE datname = pg_catalog.current_database())\`)).pipe(Effect.map((r) => (r.rows[0].holds >= 1 && r.rows[0].advisory >= 1 ? Option.some({ holdWaiters: r.rows[0].holds, advisoryWaiters: r.rows[0].advisory }) : Option.none())))), Effect.promise(() => pending).pipe(Effect.flatMap(() => Effect.fail(new Error("claims ended before blocking on WorksHold and advisory lock"))))))`,
 		`await admin.query("COMMIT")`,
-		`const results = await Promise.all(pending)`,
+		`const results = await pending`,
 		`const outcomes = results.map((r) => r._tag !== "Success" ? { failed: String(r.failure?._tag ?? r._tag) } : r.success)`,
 		`const tags = outcomes.map((o) => "failed" in o ? "failed:" + o.failed : o.tag).sort()`,
 		`const holds = (await admin.query('SELECT count(*)::int AS n FROM "Busy"."WorksHold"')).rows[0].n`,

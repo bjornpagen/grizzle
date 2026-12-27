@@ -123,18 +123,20 @@ const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: s
 /**
  * The snapshot of each learner (1, 2 and 3, who has nothing) through the module generated in `dir`, run by a child of
  * this process's own Node as an application runs it; then learner 1's while the client, holding Learner's table
- * exclusively, waits for the call to block on it (its names body, after the call's snapshot is taken) and commits a day
- * of learner 1 releasing the lock, so a body run after the commit reads it only if it reads a snapshot of its own; then
- * learner 1's again. The background plan verifier can PREPARE the very same statement under the same login before
- * the snapshot starts. A second connection deliberately does that first. Release the writer only on the generated
- * names query itself, with the right database, holder, login and active snapshot.
+ * exclusively, runs catalog fact-observing waits on `pg_catalog.pg_blocking_pids` / `pg_catalog.pg_locks` (re-querying
+ * on each yield, raced against premature completion) until the call blocks on Learner (its names body, after the call's
+ * snapshot is taken) and commits a day of learner 1 releasing the lock, so a body run after the commit reads it only if
+ * it reads a snapshot of its own; then learner 1's again. The background plan verifier can PREPARE the very same
+ * statement under the same login before the snapshot starts. A second connection deliberately does that first. Release
+ * the writer only on the generated names query itself, with the right database, holder, login and active snapshot.
  */
 const clientProgram = Arr.join(
 	[
-		`import { Effect } from "effect"`,
+		`import { Effect, Option } from "effect"`,
 		`import pg from "pg"`,
 		`import * as G from "@bjornpagen/grizzle/run"`,
 		`import * as T from "./snapshot.schema.g.js"`,
+		`const awaitFact = (check) => Effect.gen(function* () { let seen = yield* check; while (Option.isNone(seen)) { yield* Effect.yieldNow; seen = yield* check } return seen.value })`,
 		`const call = (op) => Effect.runPromise(Effect.result(op).pipe(G.Deadline.within("20 seconds"), Effect.provide(G.NodeDb.layer({ login: T.coaches, deploymentId: "snapshot", reach: { tag: "Socket", directory: process.env.PGHOST, port: Number(process.env.PGPORT), database: process.env.PGDATABASE }, credential: { tag: "Peer" }, host: { tag: "LongLived" } }))))`,
 		`const p = G.principal(T.coaches.roles.coach, {})`,
 		`const out = []`,
@@ -153,26 +155,15 @@ const clientProgram = Arr.join(
 		`await unrelated.query("SELECT pg_catalog.set_config('role', $1, true)", [T.coaches.roles.coach.dbRole])`,
 		`const otherPid = (await unrelated.query("SELECT pg_catalog.pg_backend_pid() AS pid")).rows[0].pid`,
 		`const otherRead = unrelated.query('PREPARE other_names AS ' + names)`,
-		`for (;;) {
-			const blocked = await probe.query("SELECT $1 = ANY(pg_catalog.pg_blocking_pids($2)) AS waiting", [blocker, otherPid])
-			if (blocked.rows[0].waiting) break
-			await new Promise((f) => setTimeout(f, 10))
-		}`,
+		`await Effect.runPromise(Effect.raceFirst(awaitFact(Effect.promise(() => probe.query("SELECT $1 = ANY(pg_catalog.pg_blocking_pids($2)) AS waiting", [blocker, otherPid])).pipe(Effect.map((r) => (r.rows[0].waiting ? Option.some(true) : Option.none())))), Effect.promise(() => otherRead).pipe(Effect.flatMap(() => Effect.fail(new Error("other_names ended before blocking on Learner"))))))`,
 		`const pending = call(G.snapshot(T.activity, { learner: 1n }, p))`,
-		`const waiting = async () => {
-			for (;;) {
-				const r = await probe.query(\`SELECT FROM pg_catalog.pg_locks l
-					JOIN pg_catalog.pg_stat_activity a ON a.pid = l.pid AND a.datid = l.database
-					WHERE a.datname = pg_catalog.current_database() AND a.usename = $2 AND a.query = $3
-					  AND a.backend_xmin IS NOT NULL AND l.locktype = 'relation'
-					  AND l.relation = '"Snapshots"."Learner"'::regclass
-					  AND l.mode = 'AccessShareLock' AND NOT l.granted
-					  AND $1 = ANY(pg_catalog.pg_blocking_pids(l.pid))\`, [blocker, T.coaches.name, names])
-				if (r.rowCount === 1) return
-				await new Promise((f) => setTimeout(f, 10))
-			}
-		}`,
-		`await Promise.race([waiting(), pending.then(() => { throw new Error("snapshot ended before its authenticated reader blocked on Learner") })])`,
+		`await Effect.runPromise(Effect.raceFirst(awaitFact(Effect.promise(() => probe.query(\`SELECT FROM pg_catalog.pg_locks l
+			JOIN pg_catalog.pg_stat_activity a ON a.pid = l.pid AND a.datid = l.database
+			WHERE a.datname = pg_catalog.current_database() AND a.usename = $2 AND a.query = $3
+			  AND a.backend_xmin IS NOT NULL AND l.locktype = 'relation'
+			  AND l.relation = '"Snapshots"."Learner"'::regclass
+			  AND l.mode = 'AccessShareLock' AND NOT l.granted
+			  AND $1 = ANY(pg_catalog.pg_blocking_pids(l.pid))\`, [blocker, T.coaches.name, names])).pipe(Effect.map((r) => (r.rowCount === 1 ? Option.some(true) : Option.none())))), Effect.promise(() => pending).pipe(Effect.flatMap(() => Effect.fail(new Error("snapshot ended before its authenticated reader blocked on Learner"))))))`,
 		`await admin.query('INSERT INTO "Snapshots"."Day" (learner, day, xp) VALUES (1, 15, 2)')`,
 		`await admin.query("COMMIT")`,
 		`await otherRead`,

@@ -271,16 +271,18 @@ const expected: ReadonlyArray<Printed> = [
 /**
  * Runs `combined` as both `viewerA` and `viewerB` over items 1, 2, 3, verifies per-principal barrier-view SQL
  * segregation and `EXPLAIN (ANALYZE, FORMAT JSON)` index-seek pushdown on `"SnapImpPub"."PublishedItem"`, then tests
- * atomic `REPEATABLE READ` visibility across local + imported bodies and nested children while blocked on
- * `"SnapImpPub"."PublishedItem"`.
+ * atomic `REPEATABLE READ` visibility across local + imported bodies and nested children using a catalog
+ * fact-observing wait on `pg_catalog.pg_locks` / `pg_catalog.pg_stat_activity` (re-querying on each yield, raced
+ * against premature snapshot completion) until blocked on `"SnapImpPub"."PublishedItem"`.
  */
 const clientProgram = (viewA: string, viewB: string) =>
 	Arr.join(
 		[
-			`import { Effect, ManagedRuntime } from "effect"`,
+			`import { Effect, ManagedRuntime, Option } from "effect"`,
 			`import pg from "pg"`,
 			`import * as G from "@bjornpagen/grizzle/run"`,
 			`import * as T from "./consumer.schema.g.js"`,
+			`const awaitFact = (check) => Effect.gen(function* () { let seen = yield* check; while (Option.isNone(seen)) { yield* Effect.yieldNow; seen = yield* check } return seen.value })`,
 			`const textsOf = (bodies) => bodies.flatMap((b) => [b.prepared.statement.text, ...b.children.map((c) => c.prepared.statement.text)])`,
 			`const aTexts = textsOf(T.combined.calls.viewerA)`,
 			`const bTexts = textsOf(T.combined.calls.viewerB)`,
@@ -322,20 +324,13 @@ const clientProgram = (viewA: string, viewB: string) =>
 			`await admin.query('LOCK TABLE "${pubRoot}"."PublishedItem" IN ACCESS EXCLUSIVE MODE')`,
 			`const blocker = (await admin.query("SELECT pg_catalog.pg_backend_pid() AS pid")).rows[0].pid`,
 			`const pending = call(G.snapshot(T.combined, { itemId: 3 }, pA))`,
-			`const waiting = async () => {`,
-			`	for (;;) {`,
-			`		const r = await probe.query(\`SELECT FROM pg_catalog.pg_locks l`,
-			`			JOIN pg_catalog.pg_stat_activity a ON a.pid = l.pid AND a.datid = l.database`,
-			`			WHERE a.datname = pg_catalog.current_database() AND a.usename = 'l__${conRoot}__viewer_app'`,
-			`			  AND a.backend_xmin IS NOT NULL AND l.locktype = 'relation'`,
-			`			  AND l.relation = '"${pubRoot}"."PublishedItem"'::regclass`,
-			`			  AND l.mode = 'AccessShareLock' AND NOT l.granted`,
-			`			  AND $1 = ANY(pg_catalog.pg_blocking_pids(l.pid))\`, [blocker])`,
-			`		if (r.rowCount >= 1) return`,
-			`		await new Promise((f) => setTimeout(f, 10))`,
-			`	}`,
-			`}`,
-			`await Promise.race([waiting(), pending.then(() => { throw new Error("snapshot ended before blocking on PublishedItem") })])`,
+			`await Effect.runPromise(Effect.raceFirst(awaitFact(Effect.promise(() => probe.query(\`SELECT FROM pg_catalog.pg_locks l`,
+			`	JOIN pg_catalog.pg_stat_activity a ON a.pid = l.pid AND a.datid = l.database`,
+			`	WHERE a.datname = pg_catalog.current_database() AND a.usename = 'l__${conRoot}__viewer_app'`,
+			`	  AND a.backend_xmin IS NOT NULL AND l.locktype = 'relation'`,
+			`	  AND l.relation = '"${pubRoot}"."PublishedItem"'::regclass`,
+			`	  AND l.mode = 'AccessShareLock' AND NOT l.granted`,
+			`	  AND $1 = ANY(pg_catalog.pg_blocking_pids(l.pid))\`, [blocker])).pipe(Effect.map((r) => (r.rowCount >= 1 ? Option.some(true) : Option.none())))), Effect.promise(() => pending).pipe(Effect.flatMap(() => Effect.fail(new Error("snapshot ended before blocking on PublishedItem"))))))`,
 			`await admin.query('INSERT INTO "${pubRoot}"."PublishedItem" (id, code, label) VALUES (3, 303, \\'gamma\\')')`,
 			`await admin.query('INSERT INTO "${conRoot}"."LocalNote" (id, "itemId", body) VALUES (30, 3, \\'gamma-note\\')')`,
 			`await admin.query("COMMIT")`,

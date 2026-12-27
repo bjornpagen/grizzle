@@ -1,5 +1,5 @@
 /**
- * End-to-end browser-safe HTTP client schema (test/pg/edge/client.test.ts): GET reads (list + nested by path param)
+ * End-to-end browser-safe HTTP client schema (test/pg/edge/client-routes.test.ts): GET reads (list + nested by path param)
  * and POST writes (read-back + expected conflict arm + path-bound POST param) over bigint, timestamp, sha256, enum,
  * sum and refinement wire types, gated by two token claim sets so unauthenticated (401) and missing-role (403)
  * requests exercise the full edge refusal path.

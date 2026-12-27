@@ -17,7 +17,7 @@ const ReleaseRows = g.relation(
 	(r) => [r.release, r.standard]
 )
 
-export const Standards = g.schema("Standards", [LoadRequested, ReleaseRows], [])
+export const Standards = g.schema("DenFlowStandards", [LoadRequested, ReleaseRows], [])
 
 const settled = {
 	error: den.never,

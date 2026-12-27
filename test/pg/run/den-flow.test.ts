@@ -54,7 +54,7 @@ const empty = Template.database({
 	build: () => Effect.void
 })
 
-const root = "Standards"
+const root = "DenFlowStandards"
 
 /** The project (test/fixtures/den-load-release) in `dir`: its configuration and schema, the checkout's packages. */
 const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: string) {
@@ -157,6 +157,7 @@ export const aGeneratedFlowRunsEachLoadThroughItsArmsProgram = property.exhaust(
 					Effect.gen(function* () {
 						const checkoutRoot = yield* checkout
 						const clone = yield* db
+						yield* dropRoles(clone.member, clone.name, root)
 						yield* sequence(checkoutRoot, clone.member, clone.name).pipe(
 							Effect.ensuring(dropRoles(clone.member, clone.name, root))
 						)

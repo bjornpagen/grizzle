@@ -15,6 +15,7 @@ import type * as R from "@bjornpagen/grizzle-run"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import {
+	aimed,
 	boolean,
 	bytes,
 	codePoint,
@@ -24,7 +25,7 @@ import {
 	int,
 	string as genString
 } from "@bjornpagen/testing/gen"
-import { property } from "@bjornpagen/testing/property"
+import { type Case, type Need, NeedFailed, property } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, FileSystem, Stream, String as Str } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
@@ -524,198 +525,380 @@ const quotedLiteral = regex('"([^"]+)"', "g")
 const staleReasonFromRun = (reason: R.StaleReason): VecClient.StaleReason => reason
 const staleReasonToRun = (reason: VecClient.StaleReason): R.StaleReason => reason
 
+const knownStaleReasons = ["Behind", "Migrating", "Migrated", "NotInstalled"] as const
+
+/**
+ * The CPU reading packages/run/src/program.ts once per worker may spend.
+ *
+ * @limitKind provisional
+ * @owner the generated browser client unit tests (test/unit/cli/client.test.ts)
+ * @unit milliseconds of CPU
+ * @scope one read of packages/run/src/program.ts per worker
+ * @guards an open that hangs holds a worker without bound
+ */
+const staleReasonsNeedBudgetMillis = 1_000
+
+/** Reads the server `StaleReason` union arms from `packages/run/src/program.ts` under `Checkout.dir` once per worker. */
+const serverStaleReasonsNeed: Need<ReadonlyArray<string>> = {
+	key: "test/unit/cli/client.test.ts#serverStaleReasons",
+	budget: staleReasonsNeedBudgetMillis,
+	runNeeds: [],
+	open: Effect.map(
+		Effect.gen(function* () {
+			const takeCheckout = yield* Checkout.dir.open
+			const checkoutRoot = yield* takeCheckout
+			const fs = yield* FileSystem.FileSystem
+			const programSrc = yield* fs
+				.readFileString(joinPath(checkoutRoot, "packages/run/src/program.ts"))
+				.pipe(
+					Effect.mapError((error) =>
+						NeedFailed.make({
+							need: "serverStaleReasons",
+							message: `could not read packages/run/src/program.ts: ${String(error)}`
+						})
+					)
+				)
+			const unionMatch = staleReasonUnion.exec(programSrc)
+			const unionText = defined(unionMatch?.[1], "StaleReason declaration in packages/run")
+			return Arr.map(Arr.fromIterable(Str.matchAll(quotedLiteral)(unionText)), (m) =>
+				defined(m[1], "StaleReason arm")
+			)
+		}),
+		(reasons) => Effect.succeed(reasons)
+	)
+}
+
+type SurrogateKind = "highOnly" | "lowOnly" | "swappedPair"
+type BadHeaderKind = "nonLatin1" | "cr" | "lf" | "crlf" | "nul"
+type HeaderSlot = "if-none-match" | "idempotency-key" | "extra"
+
+type TransportSituation =
+	| "lone high surrogate"
+	| "lone low surrogate"
+	| "swapped surrogate pair"
+	| "non-latin1 header"
+	| "crlf header"
+	| "nul header"
+	| "stale Behind"
+	| "stale Migrating"
+	| "stale Migrated"
+	| "stale NotInstalled"
+
+interface TransportCase {
+	readonly validId: string
+	readonly prefix: string
+	readonly suffix: string
+	readonly surrogateKind: SurrogateKind
+	readonly highUnit: number
+	readonly lowUnit: number
+	readonly headerKind: BadHeaderKind
+	readonly headerSlot: HeaderSlot
+	readonly headerPrefix: string
+	readonly headerSuffix: string
+	readonly extraHeaderName: string
+	readonly nonLatinChar: number
+	readonly staleReason: VecClient.StaleReason
+	readonly unknownReasonSuffix: string
+}
+
+const safeAscii = codePoint(0x61, 0x7a)
+const headerTokenChar = codePoint(0x61, 0x7a)
+
+const transportCaseOf =
+	(
+		surrogateGen: Gen<SurrogateKind>,
+		headerKindGen: Gen<BadHeaderKind>,
+		staleReasonGen: Gen<VecClient.StaleReason>
+	): Gen<TransportCase> =>
+	(source) => ({
+		validId: source.draw(genString(safeAscii, { min: 1, max: 16 })),
+		prefix: source.draw(genString(safeAscii, { min: 0, max: 8 })),
+		suffix: source.draw(genString(safeAscii, { min: 0, max: 8 })),
+		surrogateKind: source.draw(surrogateGen),
+		highUnit: source.draw(int(0xd800, 0xdbff)),
+		lowUnit: source.draw(int(0xdc00, 0xdfff)),
+		headerKind: source.draw(headerKindGen),
+		headerSlot: source.draw(element(["if-none-match", "idempotency-key", "extra"] as const)),
+		headerPrefix: source.draw(genString(safeAscii, { min: 0, max: 8 })),
+		headerSuffix: source.draw(genString(safeAscii, { min: 0, max: 8 })),
+		extraHeaderName: `x-${source.draw(genString(headerTokenChar, { min: 1, max: 8 }))}`,
+		nonLatinChar: source.draw(int(0x0100, 0x20ac)),
+		staleReason: source.draw(staleReasonGen),
+		unknownReasonSuffix: source.draw(genString(safeAscii, { min: 1, max: 12 }))
+	})
+
+const allSurrogates = element(["highOnly", "lowOnly", "swappedPair"] as const)
+const allBadHeaders = element(["nonLatin1", "cr", "lf", "crlf", "nul"] as const)
+const allStaleReasons = element(knownStaleReasons)
+
+const transportCaseSpace = aimed<TransportCase, TransportSituation>(
+	transportCaseOf(allSurrogates, allBadHeaders, allStaleReasons),
+	{
+		"lone high surrogate": transportCaseOf(
+			element(["highOnly"] as const),
+			allBadHeaders,
+			allStaleReasons
+		),
+		"lone low surrogate": transportCaseOf(
+			element(["lowOnly"] as const),
+			allBadHeaders,
+			allStaleReasons
+		),
+		"swapped surrogate pair": transportCaseOf(
+			element(["swappedPair"] as const),
+			allBadHeaders,
+			allStaleReasons
+		),
+		"non-latin1 header": transportCaseOf(
+			allSurrogates,
+			element(["nonLatin1"] as const),
+			allStaleReasons
+		),
+		"crlf header": transportCaseOf(
+			allSurrogates,
+			element(["cr", "lf", "crlf"] as const),
+			allStaleReasons
+		),
+		"nul header": transportCaseOf(allSurrogates, element(["nul"] as const), allStaleReasons),
+		"stale Behind": transportCaseOf(allSurrogates, allBadHeaders, element(["Behind"] as const)),
+		"stale Migrating": transportCaseOf(
+			allSurrogates,
+			allBadHeaders,
+			element(["Migrating"] as const)
+		),
+		"stale Migrated": transportCaseOf(allSurrogates, allBadHeaders, element(["Migrated"] as const)),
+		"stale NotInstalled": transportCaseOf(
+			allSurrogates,
+			allBadHeaders,
+			element(["NotInstalled"] as const)
+		)
+	}
+)
+
+const loneSurrogateText = (sample: TransportCase): string => {
+	const bad =
+		sample.surrogateKind === "highOnly"
+			? String.fromCharCode(sample.highUnit)
+			: sample.surrogateKind === "lowOnly"
+				? String.fromCharCode(sample.lowUnit)
+				: String.fromCharCode(sample.lowUnit, sample.highUnit)
+	return `${sample.prefix}${bad}${sample.suffix}`
+}
+
+const badHeaderValue = (sample: TransportCase): string => {
+	const bad =
+		sample.headerKind === "nonLatin1"
+			? String.fromCodePoint(sample.nonLatinChar)
+			: sample.headerKind === "cr"
+				? "\r"
+				: sample.headerKind === "lf"
+					? "\n"
+					: sample.headerKind === "crlf"
+						? "\r\n"
+						: "\0"
+	return `${sample.headerPrefix}${bad}${sample.headerSuffix}`
+}
+
+const requestHeadersForBad = (
+	sample: TransportCase,
+	value: string
+): { readonly headers: VecClient.RequestHeaders; readonly expectedName: string } => {
+	if (sample.headerSlot === "if-none-match") {
+		return {
+			headers: VecClient.withIfNoneMatch({ tag: "Etag", value }),
+			expectedName: "if-none-match"
+		}
+	}
+	if (sample.headerSlot === "idempotency-key") {
+		return {
+			headers: {
+				ifNoneMatch: VecClient.headerAbsent,
+				ifMatch: VecClient.headerAbsent,
+				idempotencyKey: VecClient.headerValue(value),
+				extra: {}
+			},
+			expectedName: "idempotency-key"
+		}
+	}
+	return {
+		headers: {
+			ifNoneMatch: VecClient.headerAbsent,
+			ifMatch: VecClient.headerAbsent,
+			idempotencyKey: VecClient.headerAbsent,
+			extra: { [sample.extraHeaderName]: value }
+		},
+		expectedName: sample.extraHeaderName
+	}
+}
+
 /**
  * Browser-safe transport invariants (Reviewer H 18, 20, 21):
  * - `transport.fetch` is called unbound (`this === undefined`), never as a method of `transport`;
- * - lone UTF-16 surrogates in JSON bodies are refused client-side as `InputRefused` without calling `fetch`;
+ * - lone UTF-16 surrogates (high-only, low-only, swapped pair at arbitrary string positions) in JSON bodies are refused
+ *   client-side as `InputRefused` without calling `fetch`;
+ * - non-Latin1, CR, LF, CRLF, and NUL header values across standard and extra headers are refused client-side before `fetch`;
  * - `StaleReason` matches `packages/run/src/program.ts`'s exact server list (`Behind | Migrating | Migrated | NotInstalled`).
  */
 export const generatedClientHoldsBrowserFetchReceiverSurrogateRefusalAndServerStaleReasons =
-	property.exhaust(
-		finite(() => "browser-transport-and-stale-reasons"),
-		{
-			needs: { checkout: Checkout.dir },
-			situations: [],
-			check:
-				({ checkout }) =>
-				() =>
-					Effect.gen(function* () {
-						const root = yield* checkout
-						const fs = yield* FileSystem.FileSystem
+	property.explore(transportCaseSpace, {
+		needs: { checkout: Checkout.dir, serverReasons: serverStaleReasonsNeed },
+		check:
+			({ serverReasons }, c: Case<TransportSituation>) =>
+			(sample: TransportCase) =>
+				Effect.gen(function* () {
+					const reasons = yield* serverReasons
+					assert.deepEqual(
+						reasons,
+						knownStaleReasons,
+						"server StaleReason arms match generated client StaleReason arms"
+					)
 
-						let fetchCalls = 0
-						const strictFetch: typeof globalThis.fetch = function (this: unknown, input, init) {
-							if (this !== undefined) {
-								throw new TypeError("Illegal invocation")
-							}
-							fetchCalls += 1
-							const req = new Request(input, init)
-							const parsed = new URL(req.url)
-							assert.equal(parsed.pathname, "/echo-small")
-							return Promise.resolve(
-								new Response(`[{"embedding":[1,0,0],"id":"ok","probe":[1,0,0]}]`, {
+					let fetchCalls = 0
+					const strictFetch: typeof globalThis.fetch = function (this: unknown, input, init) {
+						if (this !== undefined) {
+							throw new TypeError("Illegal invocation")
+						}
+						fetchCalls += 1
+						const req = new Request(input, init)
+						const parsed = new URL(req.url)
+						assert.equal(parsed.pathname, "/echo-small")
+						return Promise.resolve(
+							new Response(
+								`[{"embedding":[1,0,0],"id":${JSON.stringify(sample.validId)},"probe":[1,0,0]}]`,
+								{
 									status: 200,
 									headers: { "content-type": "application/json" }
+								}
+							)
+						)
+					}
+
+					const strictClient = VecClient.createClient({
+						baseUrl: "https://edge.example.test",
+						fetch: strictFetch,
+						headers: () => ({ authorization: "Bearer jwt_1" })
+					})
+
+					const okRes = yield* Effect.promise(() =>
+						strictClient.echoSmall({ id: sample.validId, probe: [1, 0, 0] }, VecClient.noHeaders)
+					)
+					assert.equal(okRes.tag, "Ok", "strict unbound fetch succeeds without Illegal invocation")
+					assert.equal(fetchCalls, 1)
+
+					const badText = loneSurrogateText(sample)
+					const badBodyRes = yield* Effect.promise(() =>
+						strictClient.echoSmall({ id: badText, probe: [1, 0, 0] }, VecClient.noHeaders)
+					)
+					assert.equal(fetchCalls, 1, "lone surrogate body refused before calling fetch")
+					assert.deepEqual(badBodyRes, {
+						tag: "Refused",
+						status: 400,
+						error: { tag: "InputRefused", path: ["id"], fault: "string holds lone surrogate" }
+					})
+
+					const encodedBad = VecClient.routeCodecs.echoSmall.encodeBody({
+						id: badText,
+						probe: [1, 0, 0]
+					})
+					assert.deepEqual(encodedBad, {
+						tag: "Refused",
+						path: ["id"],
+						fault: "string holds lone surrogate"
+					})
+
+					const badHdr = badHeaderValue(sample)
+					const { headers: badHeaders, expectedName } = requestHeadersForBad(sample, badHdr)
+					const badHeaderRes = yield* Effect.promise(() =>
+						strictClient.echoSmall({ id: sample.validId, probe: [1, 0, 0] }, badHeaders)
+					)
+					assert.equal(
+						fetchCalls,
+						1,
+						`invalid header (${sample.headerKind}) in ${expectedName} refused before fetch`
+					)
+					assert.deepEqual(badHeaderRes, {
+						tag: "Refused",
+						status: 400,
+						error: {
+							tag: "InputRefused",
+							path: ["headers", expectedName],
+							fault: "header value contains invalid character"
+						}
+					})
+
+					assert.equal(
+						staleReasonToRun(staleReasonFromRun(sample.staleReason)),
+						sample.staleReason,
+						"bidirectional StaleReason assignability holds"
+					)
+
+					const staleClient = VecClient.createClient({
+						baseUrl: "https://edge.example.test",
+						fetch: () =>
+							Promise.resolve(
+								new Response(JSON.stringify({ _tag: "Stale", reason: sample.staleReason }), {
+									status: 503,
+									headers: { "content-type": "application/json" }
 								})
-							)
-						}
+							),
+						headers: () => ({})
+					})
+					const staleRes = yield* Effect.promise(() =>
+						staleClient.distanceSmall({ query: [1, 0, 0] }, VecClient.noHeaders)
+					)
+					const decodedReason: string =
+						staleRes.tag === "Refused" && staleRes.error.tag === "Stale"
+							? staleRes.error.reason
+							: assert.fail(`server StaleReason ${sample.staleReason} did not decode to Stale`)
+					assert.equal(decodedReason, sample.staleReason)
 
-						const strictClient = VecClient.createClient({
-							baseUrl: "https://edge.example.test",
-							fetch: strictFetch,
-							headers: () => ({ authorization: "Bearer jwt_1" })
-						})
+					const unknownReason = `Incompatible_${sample.unknownReasonSuffix}`
+					const incompatClient = VecClient.createClient({
+						baseUrl: "https://edge.example.test",
+						fetch: () =>
+							Promise.resolve(
+								new Response(JSON.stringify({ _tag: "Stale", reason: unknownReason }), {
+									status: 503,
+									headers: { "content-type": "application/json" }
+								})
+							),
+						headers: () => ({})
+					})
+					const incompatRes = yield* Effect.promise(() =>
+						incompatClient.distanceSmall({ query: [1, 0, 0] }, VecClient.noHeaders)
+					)
+					assert.equal(incompatRes.tag, "Refused")
+					if (incompatRes.tag === "Refused") {
+						assert.notEqual(
+							incompatRes.error.tag,
+							"Stale",
+							`unknown StaleReason ${unknownReason} is not decoded as Stale`
+						)
+					}
 
-						const okRes = yield* Effect.promise(() =>
-							strictClient.echoSmall({ id: "ok", probe: [1, 0, 0] }, VecClient.noHeaders)
-						)
-						assert.equal(
-							okRes.tag,
-							"Ok",
-							"strict unbound fetch succeeds without Illegal invocation"
-						)
-						assert.equal(fetchCalls, 1)
-
-						const badBodyRes = yield* Effect.promise(() =>
-							strictClient.echoSmall({ id: "bad\ud800text", probe: [1, 0, 0] }, VecClient.noHeaders)
-						)
-						assert.equal(fetchCalls, 1, "lone surrogate body refused before calling fetch")
-						assert.deepEqual(badBodyRes, {
-							tag: "Refused",
-							status: 400,
-							error: { tag: "InputRefused", path: ["id"], fault: "string holds lone surrogate" }
-						})
-
-						const encodedBad = VecClient.routeCodecs.echoSmall.encodeBody({
-							id: "lone\udfff",
-							probe: [1, 0, 0]
-						})
-						assert.deepEqual(encodedBad, {
-							tag: "Refused",
-							path: ["id"],
-							fault: "string holds lone surrogate"
-						})
-
-						const nonLatinHeader = yield* Effect.promise(() =>
-							strictClient.echoSmall(
-								{ id: "ok", probe: [1, 0, 0] },
-								VecClient.withIfNoneMatch({ tag: "Etag", value: "st_€" })
-							)
-						)
-						assert.equal(fetchCalls, 1, "non-ByteString If-None-Match refused before fetch")
-						assert.equal(nonLatinHeader.tag, "Refused")
-						if (nonLatinHeader.tag === "Refused") {
-							assert.equal(nonLatinHeader.status, 400)
-							assert.equal(nonLatinHeader.error.tag, "InputRefused")
-							if (nonLatinHeader.error.tag === "InputRefused") {
-								assert.deepEqual(nonLatinHeader.error.path, ["headers", "if-none-match"])
-							}
-						}
-
-						const crlfHeader = yield* Effect.promise(() =>
-							strictClient.echoSmall(
-								{ id: "ok", probe: [1, 0, 0] },
-								{
-									ifNoneMatch: VecClient.headerAbsent,
-									ifMatch: VecClient.headerAbsent,
-									idempotencyKey: VecClient.headerValue("k\r\n"),
-									extra: {}
-								}
-							)
-						)
-						assert.equal(fetchCalls, 1, "CRLF idempotency-key refused before fetch")
-						assert.equal(crlfHeader.tag, "Refused")
-						if (crlfHeader.tag === "Refused") {
-							assert.equal(crlfHeader.error.tag, "InputRefused")
-						}
-
-						const nulExtraHeader = yield* Effect.promise(() =>
-							strictClient.echoSmall(
-								{ id: "ok", probe: [1, 0, 0] },
-								{
-									ifNoneMatch: VecClient.headerAbsent,
-									ifMatch: VecClient.headerAbsent,
-									idempotencyKey: VecClient.headerAbsent,
-									extra: { "x-bad": "v\0" }
-								}
-							)
-						)
-						assert.equal(fetchCalls, 1, "NUL custom header refused before fetch")
-						assert.equal(nulExtraHeader.tag, "Refused")
-						if (nulExtraHeader.tag === "Refused") {
-							assert.equal(nulExtraHeader.error.tag, "InputRefused")
-						}
-
-						const programSrc = yield* fs.readFileString(
-							joinPath(root, "packages/run/src/program.ts")
-						)
-						const unionMatch = staleReasonUnion.exec(programSrc)
-						const unionText = defined(unionMatch?.[1], "StaleReason declaration in packages/run")
-						const serverReasons = Arr.map(
-							Arr.fromIterable(Str.matchAll(quotedLiteral)(unionText)),
-							(m) => defined(m[1], "StaleReason arm")
-						)
-						assert.ok(serverReasons.length >= 4, "server StaleReason has all arms")
-						assert.equal(
-							staleReasonToRun(staleReasonFromRun("NotInstalled")),
-							"NotInstalled",
-							"bidirectional StaleReason assignability holds"
-						)
-
-						for (const reason of serverReasons) {
-							const staleClient = VecClient.createClient({
-								baseUrl: "https://edge.example.test",
-								fetch: () =>
-									Promise.resolve(
-										new Response(JSON.stringify({ _tag: "Stale", reason }), {
-											status: 503,
-											headers: { "content-type": "application/json" }
-										})
-									),
-								headers: () => ({})
-							})
-							const staleRes = yield* Effect.promise(() =>
-								staleClient.distanceSmall({ query: [1, 0, 0] }, VecClient.noHeaders)
-							)
-							const decodedReason: string =
-								staleRes.tag === "Refused" && staleRes.error.tag === "Stale"
-									? staleRes.error.reason
-									: assert.fail(`server StaleReason ${reason} did not decode to Stale`)
-							assert.equal(decodedReason, reason)
-						}
-
-						const incompatClient = VecClient.createClient({
-							baseUrl: "https://edge.example.test",
-							fetch: () =>
-								Promise.resolve(
-									new Response('{"_tag":"Stale","reason":"Incompatible"}', {
-										status: 503,
-										headers: { "content-type": "application/json" }
-									})
-								),
-							headers: () => ({})
-						})
-						const incompatRes = yield* Effect.promise(() =>
-							incompatClient.distanceSmall({ query: [1, 0, 0] }, VecClient.noHeaders)
-						)
-						assert.equal(incompatRes.tag, "Refused")
-						if (incompatRes.tag === "Refused") {
-							assert.notEqual(
-								incompatRes.error.tag,
-								"Stale",
-								"unknown StaleReason 'Incompatible' is not decoded as Stale"
-							)
-						}
-					}).pipe(Effect.orDie),
-			oracle: {
-				kind: "specification",
-				name: "Reviewer H items 18, 20, 21: unbound browser fetch, lone surrogate refusal, and packages/run StaleReason parity"
-			},
-			box: "browser fetch receiver, lone surrogate refusal, and every server StaleReason arm",
-			kept: [],
-			kills: []
-		}
-	)
+					if (sample.surrogateKind === "highOnly") {
+						c.note("lone high surrogate")
+					} else if (sample.surrogateKind === "lowOnly") {
+						c.note("lone low surrogate")
+					} else {
+						c.note("swapped surrogate pair")
+					}
+					if (sample.headerKind === "nonLatin1") {
+						c.note("non-latin1 header")
+					} else if (sample.headerKind === "nul") {
+						c.note("nul header")
+					} else {
+						c.note("crlf header")
+					}
+					c.note(`stale ${sample.staleReason}`)
+				}).pipe(Effect.orDie),
+		oracle: {
+			kind: "specification",
+			name: "Reviewer H items 18, 20, 21: unbound browser fetch, lone surrogate & header refusal, and packages/run StaleReason parity"
+		},
+		kept: [],
+		kills: []
+	})
 
 /** Every HTTP refusal status, edge error tag, and malformed response decodes into its exact ClientError arm. */
 export const generatedClientDecodesEveryErrorAndStatusArm = property.exhaust(
