@@ -37,6 +37,7 @@ import { property } from "@bjornpagen/testing/property"
 import { Database, type PgMember, Template } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, FileSystem, Option, Order, Predicate, String as Str } from "effect"
 import { asSuperuser, copied, dropRoles, grizzle, rows } from "#test/pg/cli/cli.fixtures.ts"
+import { copyTree } from "#test/support/files.ts"
 
 /**
  * The CPU one template build of an empty database may take.
@@ -71,7 +72,7 @@ const stray = "00000000000000000000000000000000000000000000000000000000000000ff"
 const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: string) {
 	const fs = yield* FileSystem.FileSystem
 	const gate = `${checkoutRoot}/test/fixtures/next-gate`
-	yield* fs.copy(`${gate}/qti`, `${dir}/qti`)
+	yield* copyTree(fs, `${gate}/qti`, `${dir}/qti`)
 	yield* copied(`${gate}/grizzle.config.ts`, `${dir}/grizzle.config.ts`)
 	yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
 	const history = yield* fs.readFileString(`${checkoutRoot}/test/fixtures/apply/history.json`)

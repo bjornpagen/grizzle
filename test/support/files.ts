@@ -1,6 +1,14 @@
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import * as NodePath from "@effect/platform-node/NodePath"
-import { Array as Arr, Effect, FileSystem, Layer, ManagedRuntime, Path } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	FileSystem,
+	Layer,
+	ManagedRuntime,
+	Path,
+	String as Str
+} from "effect"
 
 /**
  * Node's file system and paths, taken once from a runtime of their layers: test code reads the files it loads through
@@ -81,3 +89,53 @@ export const sourceEntries = (root: string): Effect.Effect<ReadonlyArray<string>
 		return entries
 	})
 }
+
+/**
+ * Copies one regular file's bytes from `from` to `to` using pure `readFile` + `writeFile` (zero `stat`/`lstat`), so
+ * `toolchain-test` verdicts cache cleanly. Does not preserve file mode bits, follows symlinks as regular files, and
+ * defects (`orDie`) when `from` is missing or unreadable.
+ */
+export const copyFile = (
+	fs: FileSystem.FileSystem,
+	from: string,
+	to: string
+): Effect.Effect<void> =>
+	fs.readFile(from).pipe(
+		Effect.flatMap((bytes) => fs.writeFile(to, bytes)),
+		Effect.orDie
+	)
+
+/**
+ * Copies a directory tree from `from` to `to` using pure `readDirectory({ recursive: true })` + `readFile` +
+ * `writeFile` (zero `stat`/`lstat`, and never calling `readDirectory` on a file path), so `toolchain-test` verdicts
+ * cache cleanly.
+ *
+ * Contract: requires non-empty directories with no symlinked directories (an empty or symlinked directory dies with
+ * `EISDIR`), copies regular file bytes without preserving mode bits, merges into an existing destination, and defects
+ * (`orDie`) on missing or unreadable sources. Sufficient for test fixture, migration and generated trees.
+ */
+export const copyTree = (
+	fs: FileSystem.FileSystem,
+	from: string,
+	to: string
+): Effect.Effect<void> =>
+	Effect.gen(function* () {
+		yield* fs.makeDirectory(to, { recursive: true })
+		const entries = yield* fs.readDirectory(from, { recursive: true })
+		const dirs = new Set<string>()
+		for (const entry of entries) {
+			const parts = Str.split(entry, "/")
+			for (let i = 1; i < parts.length; i += 1) {
+				dirs.add(Arr.join(Arr.take(parts, i), "/"))
+			}
+		}
+		for (const dir of dirs) {
+			yield* fs.makeDirectory(joinPath(to, dir), { recursive: true })
+		}
+		for (const entry of entries) {
+			if (!dirs.has(entry)) {
+				const bytes = yield* fs.readFile(joinPath(from, entry))
+				yield* fs.writeFile(joinPath(to, entry), bytes)
+			}
+		}
+	}).pipe(Effect.orDie)

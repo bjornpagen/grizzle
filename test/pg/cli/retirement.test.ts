@@ -30,6 +30,7 @@ import { Database, type PgMember, Template } from "@bjornpagen/testing/resources
 import { Array as Arr, Effect, FileSystem, Option, Predicate, String as Str } from "effect"
 import * as Pg from "pg"
 import { copied, dropRoles, grizzle, type Runner, rows } from "#test/pg/cli/cli.fixtures.ts"
+import { copyTree } from "#test/support/files.ts"
 
 /**
  * The CPU one template build of an empty database may take.
@@ -107,7 +108,7 @@ const memberOf = (c: unknown, login: string): string => {
 const qtiAt = Effect.fn("qtiAt")(function* (checkoutRoot: string, dir: string) {
 	const fs = yield* FileSystem.FileSystem
 	const gate = `${checkoutRoot}/test/fixtures/next-gate`
-	yield* fs.copy(`${gate}/qti`, `${dir}/qti`)
+	yield* copyTree(fs, `${gate}/qti`, `${dir}/qti`)
 	const config = yield* fs.readFileString(`${gate}/grizzle.config.ts`)
 	yield* fs.writeFileString(
 		`${dir}/grizzle.config.ts`,

@@ -37,6 +37,7 @@ import {
 	rows,
 	stateOf
 } from "#test/pg/cli/cli.fixtures.ts"
+import { copyFile, copyTree } from "#test/support/files.ts"
 
 /**
  * The CPU one template build of an empty database may take.
@@ -262,13 +263,13 @@ const copyBuildSnapshot = (
 	checkoutRoot: string
 ) =>
 	Effect.gen(function* () {
-		yield* fs.copy(`${fromDir}/grizzle.config.ts`, `${toDir}/grizzle.config.ts`)
-		yield* fs.copy(`${fromDir}/app.schema.ts`, `${toDir}/app.schema.ts`)
-		yield* fs.copy(`${fromDir}/app.schema.g.js`, `${toDir}/app.schema.g.js`)
-		yield* fs.copy(`${fromDir}/app.schema.g.d.ts`, `${toDir}/app.schema.g.d.ts`)
-		yield* fs.copy(`${fromDir}/grizzle.generated.json`, `${toDir}/grizzle.generated.json`)
-		yield* fs.copy(`${fromDir}/admin`, `${toDir}/admin`)
-		yield* fs.copy(`${fromDir}/migrations`, `${toDir}/migrations`)
+		yield* copyFile(fs, `${fromDir}/grizzle.config.ts`, `${toDir}/grizzle.config.ts`)
+		yield* copyFile(fs, `${fromDir}/app.schema.ts`, `${toDir}/app.schema.ts`)
+		yield* copyFile(fs, `${fromDir}/app.schema.g.js`, `${toDir}/app.schema.g.js`)
+		yield* copyFile(fs, `${fromDir}/app.schema.g.d.ts`, `${toDir}/app.schema.g.d.ts`)
+		yield* copyFile(fs, `${fromDir}/grizzle.generated.json`, `${toDir}/grizzle.generated.json`)
+		yield* copyTree(fs, `${fromDir}/admin`, `${toDir}/admin`)
+		yield* copyTree(fs, `${fromDir}/migrations`, `${toDir}/migrations`)
 		yield* fs.symlink(`${checkoutRoot}/node_modules`, `${toDir}/node_modules`)
 	})
 
@@ -588,7 +589,7 @@ const runMultiLoginAndStaleArtifacts = (
 				multiLoginSchemaText(false, false)
 			)
 			yield* fs.remove(`${dirStaleExtraLogin}/migrations`, { recursive: true })
-			yield* fs.copy(`${dirV1}/migrations`, `${dirStaleExtraLogin}/migrations`)
+			yield* copyTree(fs, `${dirV1}/migrations`, `${dirStaleExtraLogin}/migrations`)
 			const staleExtraLogin = yield* runAt(dirStaleExtraLogin, ["ready", "grizzle.config.ts"])
 			assert.ok(
 				staleExtraLogin.status === 1 &&
@@ -621,7 +622,7 @@ const runMultiLoginAndStaleArtifacts = (
 
 			yield* copyBuildSnapshot(fs, dirV2, dirStaleSnapshot, checkoutRoot)
 			yield* fs.remove(`${dirStaleSnapshot}/migrations`, { recursive: true })
-			yield* fs.copy(`${dirV3}/migrations`, `${dirStaleSnapshot}/migrations`)
+			yield* copyTree(fs, `${dirV3}/migrations`, `${dirStaleSnapshot}/migrations`)
 			const staleAgainstSnapshot = yield* runAt(dirStaleSnapshot, ["ready", "grizzle.config.ts"])
 			assert.ok(
 				staleAgainstSnapshot.status === 1 &&
