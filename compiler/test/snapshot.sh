@@ -1,6 +1,6 @@
 #!/bin/bash
-# A package built from its snapshot: the content-addressed build every compiler script shares (sourced by lib.sh, by
-# snapshot-store.sh, which holds it, and by the build-what-you-touched scripts beside the gate). The caller sets:
+# A package built from its snapshot: the content-addressed build every compiler script shares (sourced by lib.sh,
+# structure.sh, and pack-standalone.sh). The caller sets:
 #   cache          the store, ~/.cache/grizzle/idris-ttc: one directory per key, each a whole build
 #   snapshot_root  a private directory on the same file system as compiler/ (a build moves in and out by rename)
 #   build_id       the pinned Idris 2's identity (lib.sh)
@@ -640,84 +640,6 @@ evict() {
 	done < <(aged_entries)
 	echo "idris: DISK PRESSURE: $cache's file system has $(free_bytes) bytes free, under the $floor the builds in flight need, with every entry outside the working set evicted: the rest is outside the store (free space on it; the working set stays). Failing: the build store cannot keep its floor." | tee /dev/stderr
 	exit 75
-}
-# Retention (not yet evict's rule: Bjorn's disk-cleanup pause stands, so nothing calls `unretained` to remove): the
-# store keeps an entry while a retained commit builds it. The hub every lane pushes next to, and the engines published
-# from next, with the live workspaces of the checkout's jj repository, name the retained commits.
-storeHub="$HOME/.local/var/hub/grizzle.git"
-storeEngines="$HOME/.cache/grizzle-reset/engines"
-# retained_commits: every retained commit, one "<git directory> <commit>" a line: next at the hub, each live
-# workspace's (its root stands) @ and @- in the checkout's jj repository, and each published engine's SHA. Fails, said,
-# when any of them cannot be read.
-retained_commits() {
-	local git c d
-	if ! c=$(git --git-dir="$storeHub" rev-parse --verify --quiet 'next^{commit}'); then
-		echo "idris: retention: $storeHub holds no next" >&2
-		return 1
-	fi
-	echo "$storeHub $c"
-	if ! git=$(cd "$snap_from" && jj --ignore-working-copy git root 2> /dev/null) ||
-		! (cd "$snap_from" && jj --ignore-working-copy workspace list -T 'target.commit_id() ++ " " ++ root ++ "\n"') > "$snapshot_root/workspaces" 2> /dev/null; then
-		echo "idris: retention: $snap_from is in no jj repository whose workspaces can be read" >&2
-		return 1
-	fi
-	while read -r c d; do
-		[ -d "$d" ] || continue
-		echo "$git $c"
-		git --git-dir="$git" rev-parse "$c^@" | sed "s|^|$git |"
-	done < "$snapshot_root/workspaces"
-	for c in "$storeEngines"/*/SHA; do
-		[ ! -e "$c" ] || echo "$git $(cat "$c")"
-	done
-}
-# keys_of_tree <git directory> <tree>: every key the gate stores for that compiler/ tree, one a line: the engine's
-# (grizzle.ipkg over src, under the checker's build_id) and each phase's (its tests.list lines over its src, under the
-# engine's key), each by key_of on the tree's own bytes read out of git, so each is the gate's key for those bytes.
-keys_of_tree() {
-	local t phase build_id=$build_id
-	t=$(mktemp -d "$snapshot_root/tree.XXXXXX")
-	git --git-dir="$1" archive "$2" | tar -x -C "$t"
-	if [ -f "$t/grizzle.ipkg" ]; then
-		build_id=$(key_of "$t" grizzle.ipkg)
-		echo "$build_id"
-		for phase in $(awk '!/^#/ && NF {print $1}' "$t/test/tests.list" | sort -u); do
-			awk -v p="$phase" '$1==p' "$t/test/tests.list" > "$t/test/$phase/tests.list"
-			key_of "$t/test/$phase" tests.list
-		done
-	fi
-	rm -rf "$t"
-}
-# retained: the keys of every retained commit's compiler/ tree, sorted, in $snapshot_root/retained (once a run; each
-# tree's keys kept in the store's .retained/<build_id>/<tree>, so a tree is keyed once); 1 when a retained commit
-# cannot be read.
-retained() {
-	local git c tree part
-	[ ! -e "$snapshot_root/retained" ] || return 0
-	retained_commits > "$snapshot_root/commits" || return 1
-	mkdir -p "$cache/.retained/$build_id"
-	sort -u "$snapshot_root/commits" | while read -r git c; do
-		if ! git --git-dir="$git" cat-file -e "$c^{commit}" 2> /dev/null; then
-			echo "idris: retention: $c is not in $git" >&2
-			return 1
-		fi
-		# A commit with no compiler/ builds nothing.
-		tree=$(git --git-dir="$git" rev-parse --verify --quiet "$c:compiler") || continue
-		if [ ! -e "$cache/.retained/$build_id/$tree" ]; then
-			part=$(mktemp "$cache/.retained/$build_id/.part.XXXXXX")
-			keys_of_tree "$git" "$tree" > "$part"
-			mv "$part" "$cache/.retained/$build_id/$tree"
-		fi
-		echo "$tree"
-	done > "$snapshot_root/trees" || return 1
-	(cd "$cache/.retained/$build_id" && sort -u "$snapshot_root/trees" | xargs -r cat) | LC_ALL=C sort -u > "$snapshot_root/retained.part"
-	mv "$snapshot_root/retained.part" "$snapshot_root/retained"
-}
-# unretained: the entries no retained commit builds, outside the working set (stamped longer than storeWindowSeconds
-# ago), one key a line: what retention lets evict remove. Fails when the retained commits cannot be read whole.
-unretained() {
-	retained || return 1
-	find "$cache" -mindepth 1 -maxdepth 1 -type d -regex '.*/[0-9a-f]+' -mmin "+$((storeWindowSeconds / 60))" -printf '%f\n' |
-		LC_ALL=C sort | LC_ALL=C comm -23 - "$snapshot_root/retained"
 }
 # give_back: the snapshot's build moved back into the checkout, the snapshot removed.
 give_back() {

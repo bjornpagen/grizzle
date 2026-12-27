@@ -299,7 +299,15 @@ checked() {
 	# repository property ran only in the full suite until 2026-12-12, so two landings broke the settled no-optional rule
 	# (06ff8e15; 0824dadf); and while only test/unit/dev ran here, a lease cutover (be664c59, 14 Dec) passed this script
 	# with test/unit/run/protocol.test.ts red. The whole tier runs in about 15 s. The runner names each failing property.
-	if ! (cd "$top" && node_modules/.bin/toolchain-test run test/unit); then
+	local gateTmp="$HOME/.cache/grizzle/gate-tmp" gateQti="$HOME/.cache/grizzle/qti"
+	mkdir -p "$gateTmp"
+	if ! (
+		cd "$top" &&
+			TMPDIR="$gateTmp" \
+			GRIZZLE_QTI_V1_ARCHIVE="$gateQti/v1-archive" \
+			GRIZZLE_QTI_C4_BUNDLE="$gateQti/c4-bundle" \
+			node_modules/.bin/toolchain-test run test/unit
+	); then
 		echo "land-push: a unit property (test/unit) fails on $(git rev-parse --short "$sha"), its property named above: fix it, then retry" >&2
 		exit 1
 	fi

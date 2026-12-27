@@ -14,8 +14,7 @@ core built grizzle-core-axioms AxiomProbes
 core run grizzle-core-desc-gen DescGen
 core run grizzle-core-desc-test DescTest
 core proved - RefusalTest DocTest
-core proved - Unwritable LockTableTest
-core built core-test CoreTest
+core proved - Unwritable LockTableTest CoreTest
 ddl run grizzle-ddl-acl AclDraft
 ddl run grizzle-ddl-admin AdminBuild
 ddl built grizzle-ddl-claims ClaimsDdl
@@ -30,7 +29,6 @@ ddl run grizzle-ddl-rolecatalog RoleCatalogTest
 ddl built grizzle-ddl-sqltool SqlToolDdl
 ddl run grizzle-ddl-temporal TemporalDdl TupleDdl
 ddl run grizzle-ddl-test DdlTest DraftBeside MigrateDemandTest MigrateGateTest MigrateProbes PsqlGateTest InclusionTest InstallationTest PublishedTest PublicationNameTest ViewIdentityTest VerifiedTest CoordinatedTest ConditionalKeysTest SequenceTest TestDesc
-ddl built grizzle-ddl-tuple TupleDdl
 den run grizzle-den-expand-refused ExpandRefusedTest
 den run grizzle-den-request DenRequest
 ir proved - ArmUnwritable
@@ -74,7 +72,7 @@ migrate run grizzle-migrate-rlschecklaw RlsCheckLawSplitTest
 migrate run grizzle-migrate-tablealter TableAlterTest
 migrate run grizzle-migrate-subsumed-index SubsumedIndexCleanupTest
 oracle run grizzle-oracle-test SemanticsTest Grizzle.Oracle.Semantics
-oracle built grizzle-oracle-audit Audit
+oracle proved - Audit
 plan run grizzle-dag-scale-test DagScaleTest
 plan run grizzle-derived-probes-test DerivedProbesTest
 plan run grizzle-derived-tuple-gains-test DerivedTupleGainsTest
