@@ -338,7 +338,6 @@
 						"include": [
 							"scripts/pg/tls-probe.ts",
 							"scripts/pack.ts",
-							"scripts/boundary.ts",
 							"scripts/codemod/v1-to-next.ts",
 							"scripts/codemod/rewrite.ts",
 							"scripts/codemod/surface.ts",
@@ -391,11 +390,9 @@
 		"scripts/pg/tls-probe.ts",
 		"scripts/codemod",
 		"scripts/pack.ts",
-		"scripts/boundary.ts",
 		"compiler/test/lower/golden",
 		"compiler/test/lower/detail-keys.ts",
 		"oxlint.config.ts",
-		"oxlint.ast.config.ts",
 		"pg.config.ts",
 		"toolchain.config.ts",
 		"test.config.ts"

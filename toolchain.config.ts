@@ -125,9 +125,7 @@ export default toolchain({
 			files: [
 				"upstream/v8-unicode-end-anchor-astral-class/repro.js",
 				"packages/run/test/fixtures/web.schema.g.js",
-				"compiler/test/lower/golden/boundary/boundary.schema.g.js",
-				"scripts/boundary/consumer.mjs",
-				"scripts/boundary/surface.mjs"
+				"compiler/test/lower/golden/boundary/boundary.schema.g.js"
 			]
 		},
 		{

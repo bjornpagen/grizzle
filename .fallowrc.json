@@ -6,7 +6,6 @@
 		// Writes every fixture a writer writes (pnpm gen:fixtures).
 		"test/unit/write-fixtures.ts",
 		"packages/pg/src/foreign-postmasters.ts",
-		"scripts/dev/toolchain-imports.ts",
 		"scripts/dev/pack-engine.ts",
 		// Standalone description and PostgreSQL probe commands.
 		"scripts/dev/desc-embeds.ts",
@@ -28,7 +27,6 @@
 		// line loads by path.
 		"test/unit/cli/stand-in-engine.ts",
 		"test/unit/cli/fixtures/project/*.ts",
-		"oxlint.ast.config.ts",
 		"test.config.ts",
 		// The cluster configuration, which the testing library's toolchain-pg reads by its path.
 		"pg.config.ts",
@@ -44,21 +42,12 @@
 		"compiler/test/lower/golden/*/*.schema.g.ts",
 		"compiler/test/lower/golden/*/*.client.g.ts",
 		"scripts/pack.ts",
-		"scripts/boundary.ts",
 		// The v1-to-Next codemod, run by hand over a consumer tree; and its fixtures, the Next modules it ports small v1
 		// modules to, which the type checker alone reads.
 		"scripts/codemod/v1-to-next.ts",
 		"test/unit/codemod/fixtures/*.next.ts",
 		// The DETAIL reader pg19-qti.sh runs with node, against PostgreSQL's own reading of the same array.
 		"compiler/test/lower/detail-keys.ts"
-	],
-	// The fixed specifiers the command line's resolve hooks map to the project's configuration and schema modules.
-	"ignoreDependencies": [
-		"grizzle:admin",
-		"grizzle:config",
-		"grizzle:generated",
-		"grizzle:schemas",
-		"grizzle:step"
 	],
 	"ignoreExports": [
 		// The CLI runner and oracle import this entry from the checkout in a generated child script.
@@ -95,14 +84,10 @@
 	"ignorePatterns": [
 		// The toolchain, another repository's, which its own gate checks.
 		"vendor/**",
-		// Reports for other projects and review records: no part of grizzle.
+		// Reports for other projects: no part of grizzle.
 		"upstream/**",
-		"research/**",
 		// The e2e consumer, an application outside grizzle that the e2e harness installs and checks in a directory of its own.
-		"test/e2e/consumer/*/main.ts",
-		// The packed consumer's run, which imports the generated module it is copied beside (scripts/boundary.ts).
-		"scripts/boundary/consumer.mjs",
-		"scripts/boundary/surface.mjs"
+		"test/e2e/consumer/*/main.ts"
 	],
 	"boundaries": {
 		// One zone a package, each lane's package joining with its first source: grizzle-text and the PostgreSQL pin import
@@ -143,7 +128,6 @@
 				"scripts/**",
 				"compiler/**",
 				"oxlint.config.ts",
-				"oxlint.ast.config.ts",
 				"pg.config.ts",
 				"toolchain.config.ts",
 				"test.config.ts"
