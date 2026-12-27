@@ -34,14 +34,14 @@ import TestDesc
 
 ||| The same program with the check: a restamp over an installed generation, admitted by its RunsBeside proof.
 checked : {0 ev : Evidence} -> (s : Snapshot) -> (t : Target ev) -> (0 ok : RunsBeside (Installed s) t)
-       -> (0 settled : OrdLaws ObjKey Prelude.compare -> Ordered {ev} (storedCatalog (snapshotObjects s)) [] (storedCatalog (nextObjects (Installed s) t)))
+       -> (0 settled : OrdLaws ObjKey Prelude.compare -> Ordered {ev} (storedCatalog (previousObjects (Installed s))) [] (storedCatalog (nextObjects (Installed s) t)))
        -> Snapshot -> Draft (Installed s) t
 checked s t ok settled next = Restamped {admitted = ServesBeside ok} {settled} next
 
 -- bug B19 (control checked): a migration activated its new write functions beside the committed generation's with no cross-generation lock check (checkAcross had no production caller; R6d, 2026-12-14)
 failing "admitted"
   unchecked : {0 ev : Evidence} -> (s : Snapshot) -> (t : Target ev)
-           -> (0 settled : OrdLaws ObjKey Prelude.compare -> Ordered {ev} (storedCatalog (snapshotObjects s)) [] (storedCatalog (nextObjects (Installed s) t)))
+           -> (0 settled : OrdLaws ObjKey Prelude.compare -> Ordered {ev} (storedCatalog (previousObjects (Installed s))) [] (storedCatalog (nextObjects (Installed s) t)))
            -> Snapshot -> Draft (Installed s) t
   unchecked s t settled next = Restamped {settled} next
 

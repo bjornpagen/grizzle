@@ -673,6 +673,13 @@ mutual
     ECurrentSetting : Setting -> SqlExpr p NotNull
     ||| `current_setting(name, true)`: NULL when the setting does not exist.
     ECurrentSettingMissingOk : Setting -> SqlExpr p Nullable
+    ||| `pg_catalog.array_lower(arr, 1)`: NULL on an empty array, so it prints only through `ECoalesce`.
+    EArrayLower : SqlExpr p NotNull -> SqlExpr p Nullable
+    ||| `pg_catalog.array_ndims(arr)`: NULL on an empty array, so it prints only through `ECoalesce`.
+    EArrayNdims : SqlExpr p NotNull -> SqlExpr p Nullable
+    ||| Guarded 1-D NULL-element check over an array cast to its base element type:
+    ||| `CASE WHEN coalesce(pg_catalog.array_ndims(arr), 0) = 1 THEN pg_catalog.array_position((arr)::base[], NULL::base) IS NULL ELSE false END`.
+    EArrayNoNulls : (baseTy : SqlType) -> SqlExpr p NotNull -> SqlExpr p NotNull
     EAggCountStar : SqlExpr p NotNull
     EAggNullable : AggCall p -> SqlExpr p Nullable
     ||| An aggregate of a non-null argument over a group its statement's GROUP BY formed of at least one row: never NULL,
@@ -975,6 +982,9 @@ mutual
   wExpr (ESetConfig _ _ v) = join (widths 3 0) (wExpr v)
   wExpr (ECurrentSetting _) = none
   wExpr (ECurrentSettingMissingOk _) = none
+  wExpr (EArrayLower e) = wExpr e
+  wExpr (EArrayNdims e) = wExpr e
+  wExpr (EArrayNoNulls _ e) = wExpr e
   wExpr EAggCountStar = none
   wExpr (EAggNullable c) = wAgg c
   wExpr (EAggOfGroup c) = wAgg c

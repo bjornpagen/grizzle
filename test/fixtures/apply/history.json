@@ -1,5 +1,5 @@
 {
-	"migrationLocks": 445,
+	"migrationLocks": 499,
 	"lockCapacity": {
 		"name": "s__modbqly4lygebqcbunpdhwlrgst7usdkkgizhmztdrvrwtt3ezja",
 		"text": "SELECT current_setting(E'max_locks_per_transaction')::int8 * (2 + current_setting(E'max_connections')::int8 + current_setting(E'autovacuum_worker_slots')::int8 + current_setting(E'max_worker_processes')::int8 + current_setting(E'max_wal_senders')::int8 + current_setting(E'max_prepared_transactions')::int8) AS g__1",
@@ -97,7 +97,7 @@
 		]
 	},
 	"lock": {
-		"utility": "LOCK TABLE \"__grizzle__TimebackLists\".migration_history, \"__grizzle__TimebackLists\".generation, \"__grizzle__TimebackLists\".contract, \"__grizzle__TimebackLists\".contract_member, \"__grizzle__TimebackLists\".installation, \"__grizzle__TimebackLists\".accepted_contract, \"__grizzle__TimebackLists\".binding_lease IN SHARE ROW EXCLUSIVE MODE NOWAIT"
+		"utility": "LOCK TABLE \"__grizzle__TimebackLists\".migration_history, \"__grizzle__TimebackLists\".generation, \"__grizzle__TimebackLists\".contract, \"__grizzle__TimebackLists\".contract_member, \"__grizzle__TimebackLists\".installation, \"__grizzle__TimebackLists\".accepted_contract, \"__grizzle__TimebackLists\".binding_lease, \"__grizzle__TimebackLists\".format_history IN SHARE ROW EXCLUSIVE MODE NOWAIT"
 	},
 	"retirement": {
 		"lock": {
@@ -132,15 +132,15 @@
 		"columns": []
 	},
 	"install": {
-		"name": "s__ryrdmfzzhpi4woibuao4voee337y7obdnq4d7kelsbsihgth657q",
-		"text": "WITH q__1 AS (INSERT INTO \"__grizzle__TimebackLists\".cache_probe AS g__0 (id, n) VALUES (true, 0)) INSERT INTO \"__grizzle__TimebackLists\".installation AS g__0 (id, state, advice_mode) VALUES (true, E'ready', $1::text)",
+		"name": "s__p4pwvxwp3gglxoqiohkaj2eh6uwbmcearcqhuhm6m2dsha4stdlq",
+		"text": "WITH q__1 AS (INSERT INTO \"__grizzle__TimebackLists\".cache_probe AS g__0 (id, n) VALUES (true, 0)), q__2 AS (INSERT INTO \"__grizzle__TimebackLists\".format_history AS g__0 (version, digest) VALUES (2, E'\\\\xb5391630671d2c33137e4bb9970fcee789017d50eb8a883640c97d244188d22d'::bytea::\"__grizzle__TimebackLists\".digest32)) INSERT INTO \"__grizzle__TimebackLists\".installation AS g__0 (id, advice_mode, lifecycle, internals_version) VALUES (true, $1::text, ROW(E'ready'::\"__grizzle__TimebackLists\".lifecycle_tag, '{}'::\"__grizzle__TimebackLists\".staging_arm[], '{}'::\"__grizzle__TimebackLists\".applying_arm[])::\"__grizzle__TimebackLists\".installation_lifecycle, 2)",
 		"advice": "",
 		"params": ["text"],
 		"columns": []
 	},
 	"fence": {
-		"name": "s__t6xh562oithxbrfkg3tix3dzn3abjzkyzfvjpbprmhllm2rcboga",
-		"text": "SELECT \"__grizzle__TimebackLists\".transition(E'ready', E'migrating')",
+		"name": "s__lb47xvptjsecsl6amf3sg5x7g7bcu27mu3mhvx52yamm3euwizra",
+		"text": "SELECT \"__grizzle__TimebackLists\".transition(E'ready', E'migrating_crossing')",
 		"advice": "",
 		"params": [],
 		"columns": [
@@ -151,8 +151,8 @@
 		]
 	},
 	"rollback": {
-		"name": "s__2mymhit626b5z73u3mthece37wywuthlrev3pl3kh2qi3wtooz5q",
-		"text": "SELECT \"__grizzle__TimebackLists\".transition(E'migrating', E'ready')",
+		"name": "s__52u2ktvdkjznpjxfq3xh5w2nz2qfxhykbfqkguyh2xysrtb3fuza",
+		"text": "SELECT \"__grizzle__TimebackLists\".transition(E'migrating_crossing', E'ready')",
 		"advice": "",
 		"params": [],
 		"columns": [
@@ -175,13 +175,61 @@
 		]
 	},
 	"serveRetry": {
-		"name": "s__2mymhit626b5z73u3mthece37wywuthlrev3pl3kh2qi3wtooz5q",
-		"text": "SELECT \"__grizzle__TimebackLists\".transition(E'migrating', E'ready')",
+		"name": "s__52u2ktvdkjznpjxfq3xh5w2nz2qfxhykbfqkguyh2xysrtb3fuza",
+		"text": "SELECT \"__grizzle__TimebackLists\".transition(E'migrating_crossing', E'ready')",
 		"advice": "",
 		"params": [],
 		"columns": [
 			{
 				"name": "transition",
+				"type": "bool"
+			}
+		]
+	},
+	"advanceStaging": {
+		"name": "s__chj7igeaes2izjvufgt5hgzfwiuqpddb72nx7scsaclk4lang55q",
+		"text": "SELECT \"__grizzle__TimebackLists\".advance_staging($1::int8, $2::text, $3::bytea, $4::text)",
+		"advice": "",
+		"params": ["int8", "text", "bytea", "text"],
+		"columns": [
+			{
+				"name": "advance_staging",
+				"type": "bool"
+			}
+		]
+	},
+	"enterApplying": {
+		"name": "s__plhez5wahaba4v7uulrpfait6dqilvyflb6zyqpe4jjrt56sz7ta",
+		"text": "SELECT \"__grizzle__TimebackLists\".enter_applying($1::text, $2::int8, $3::text, $4::bytea[], $5::text[], $6::bytea[], $7::bytea[], $8::bool)",
+		"advice": "",
+		"params": ["text", "int8", "text", "bytea[]", "text[]", "bytea[]", "bytea[]", "bool"],
+		"columns": [
+			{
+				"name": "enter_applying",
+				"type": "bool"
+			}
+		]
+	},
+	"advanceApplying": {
+		"name": "s__rjtcz6225pwvbhcwcjsxnuheoh243k32feutpbg4xrchb4d4wd6q",
+		"text": "SELECT \"__grizzle__TimebackLists\".advance_applying($1::int8, $2::text, $3::bytea, $4::text, $5::bool)",
+		"advice": "",
+		"params": ["int8", "text", "bytea", "text", "bool"],
+		"columns": [
+			{
+				"name": "advance_applying",
+				"type": "bool"
+			}
+		]
+	},
+	"finishApplying": {
+		"name": "s__aa3zwqgrtc4ppz62vg26ve2hhmh2wvanjpmfq4tny2j7pcm4kaeq",
+		"text": "SELECT \"__grizzle__TimebackLists\".finish_applying($1::int8, $2::text)",
+		"advice": "",
+		"params": ["int8", "text"],
+		"columns": [
+			{
+				"name": "finish_applying",
 				"type": "bool"
 			}
 		]
@@ -222,8 +270,8 @@
 		"columns": []
 	},
 	"generation": {
-		"name": "s__tylxrbtgiw3jfx2ltsp5royjkgllaycys2t3ge24haa4b3kc5b5q",
-		"text": "INSERT INTO \"__grizzle__TimebackLists\".generation AS g__0 (ordinal, folder, contract) VALUES ($1::int8, $2::text, $3::bytea)",
+		"name": "s__uxgojvhqx2noy3w6ncb4jkuvvtcpwy2n5i4i6gbqi4agta2ktu7a",
+		"text": "INSERT INTO \"__grizzle__TimebackLists\".generation AS g__0 (generation_ordinal, folder, contract) VALUES ($1::int8, $2::text, $3::bytea)",
 		"advice": "",
 		"params": ["int8", "text", "bytea"],
 		"columns": []
@@ -268,17 +316,25 @@
 		]
 	},
 	"installation": {
-		"name": "s__klkgmymdqjez75pntpx5zp4ecb25c3qajhcx4okrj3jgszjyijya",
-		"text": "SELECT g__0.state AS state, g__0.advice_mode AS advice_mode FROM \"__grizzle__TimebackLists\".installation AS g__0",
+		"name": "s__yz7gz5jdpq4beeet5u4b5pkwji5hc44rfcfqkazfds2lhrt4xuna",
+		"text": "SELECT (g__0.lifecycle).tag::text AS tag, g__0.advice_mode AS advice_mode, g__0.internals_version AS internals_version, CASE (g__0.lifecycle).tag WHEN E'staging' THEN (((g__0.lifecycle).staging)[1]).folder::text WHEN E'applying_serving' THEN (((g__0.lifecycle).applying)[1]).folder::text WHEN E'applying_fenced' THEN (((g__0.lifecycle).applying)[1]).folder::text ELSE E'' END AS folder FROM \"__grizzle__TimebackLists\".installation AS g__0",
 		"advice": "",
 		"params": [],
 		"columns": [
 			{
-				"name": "state",
+				"name": "tag",
 				"type": "text"
 			},
 			{
 				"name": "advice_mode",
+				"type": "text"
+			},
+			{
+				"name": "internals_version",
+				"type": "int4"
+			},
+			{
+				"name": "folder",
 				"type": "text"
 			}
 		]
@@ -296,8 +352,8 @@
 		]
 	},
 	"generations": {
-		"name": "s__hazhcde4fv4443yxt3zmvbatt2akvyhnqardv2632geqo7fctc7q",
-		"text": "SELECT g__0.contract AS contract, g__0.folder AS folder, g__0.ordinal AS ordinal FROM \"__grizzle__TimebackLists\".generation AS g__0 ORDER BY g__0.ordinal",
+		"name": "s__4p57si72cmdxnja2epxbwx3tschi2xz2zwhwyxvakutz6tleo6bq",
+		"text": "SELECT g__0.contract AS contract, g__0.folder AS folder, g__0.generation_ordinal AS generation_ordinal FROM \"__grizzle__TimebackLists\".generation AS g__0 ORDER BY g__0.generation_ordinal",
 		"advice": "",
 		"params": [],
 		"columns": [
@@ -310,7 +366,7 @@
 				"type": "text"
 			},
 			{
-				"name": "ordinal",
+				"name": "generation_ordinal",
 				"type": "int8"
 			}
 		]
@@ -332,6 +388,230 @@
 			{
 				"name": "member",
 				"type": "bytea"
+			}
+		]
+	},
+	"formatUpgrade": {
+		"formatVersion": 2,
+		"formatDigest": "b5391630671d2c33137e4bb9970fcee789017d50eb8a883640c97d244188d22d",
+		"v1Lock": {
+			"utility": "LOCK TABLE \"__grizzle__TimebackLists\".migration_history, \"__grizzle__TimebackLists\".generation, \"__grizzle__TimebackLists\".contract, \"__grizzle__TimebackLists\".contract_member, \"__grizzle__TimebackLists\".installation, \"__grizzle__TimebackLists\".accepted_contract, \"__grizzle__TimebackLists\".binding_lease IN SHARE ROW EXCLUSIVE MODE NOWAIT"
+		},
+		"installationLock": {
+			"utility": "LOCK TABLE \"__grizzle__TimebackLists\".installation, \"__grizzle__TimebackLists\".generation IN ACCESS EXCLUSIVE MODE NOWAIT"
+		},
+		"v1Install": {
+			"name": "s__ryrdmfzzhpi4woibuao4voee337y7obdnq4d7kelsbsihgth657q",
+			"text": "WITH q__1 AS (INSERT INTO \"__grizzle__TimebackLists\".cache_probe AS g__0 (id, n) VALUES (true, 0)) INSERT INTO \"__grizzle__TimebackLists\".installation AS g__0 (id, state, advice_mode) VALUES (true, E'ready', $1::text)",
+			"advice": "",
+			"params": ["text"],
+			"columns": []
+		},
+		"v1Generation": {
+			"name": "s__tylxrbtgiw3jfx2ltsp5royjkgllaycys2t3ge24haa4b3kc5b5q",
+			"text": "INSERT INTO \"__grizzle__TimebackLists\".generation AS g__0 (ordinal, folder, contract) VALUES ($1::int8, $2::text, $3::bytea)",
+			"advice": "",
+			"params": ["int8", "text", "bytea"],
+			"columns": []
+		},
+		"v1Installation": {
+			"name": "s__klkgmymdqjez75pntpx5zp4ecb25c3qajhcx4okrj3jgszjyijya",
+			"text": "SELECT g__0.state AS state, g__0.advice_mode AS advice_mode FROM \"__grizzle__TimebackLists\".installation AS g__0",
+			"advice": "",
+			"params": [],
+			"columns": [
+				{
+					"name": "state",
+					"type": "text"
+				},
+				{
+					"name": "advice_mode",
+					"type": "text"
+				}
+			]
+		},
+		"v1Generations": {
+			"name": "s__hazhcde4fv4443yxt3zmvbatt2akvyhnqardv2632geqo7fctc7q",
+			"text": "SELECT g__0.contract AS contract, g__0.folder AS folder, g__0.ordinal AS ordinal FROM \"__grizzle__TimebackLists\".generation AS g__0 ORDER BY g__0.ordinal",
+			"advice": "",
+			"params": [],
+			"columns": [
+				{
+					"name": "contract",
+					"type": "bytea"
+				},
+				{
+					"name": "folder",
+					"type": "text"
+				},
+				{
+					"name": "ordinal",
+					"type": "int8"
+				}
+			]
+		},
+		"ddlBeforeUpdate": [
+			{
+				"utility": "CREATE DOMAIN \"__grizzle__TimebackLists\".digest32 AS bytea NOT NULL CONSTRAINT digest32__len CHECK (pg_catalog.octet_length(VALUE) = 32)"
+			},
+			{
+				"utility": "CREATE DOMAIN \"__grizzle__TimebackLists\".nfc_ident AS text NOT NULL CONSTRAINT nfc_ident__nfc CHECK (VALUE <> E'' AND VALUE IS NFC NORMALIZED)"
+			},
+			{
+				"utility": "CREATE DOMAIN \"__grizzle__TimebackLists\".lifecycle_tag AS text NOT NULL CONSTRAINT lifecycle_tag__arm CHECK (VALUE IN (E'ready', E'migrating_crossing', E'staging', E'applying_serving', E'applying_fenced'))"
+			},
+			{
+				"utility": "CREATE TYPE \"__grizzle__TimebackLists\".staging_arm AS (ordinal int8, folder \"__grizzle__TimebackLists\".nfc_ident, segment_digests \"__grizzle__TimebackLists\".digest32[], pending_no_tx \"__grizzle__TimebackLists\".digest32[])"
+			},
+			{
+				"utility": "CREATE TYPE \"__grizzle__TimebackLists\".applying_arm AS (ordinal int8, folder \"__grizzle__TimebackLists\".nfc_ident, stage2_count int4, retirement_set \"__grizzle__TimebackLists\".digest32[], revoked_logins \"__grizzle__TimebackLists\".nfc_ident[], segment_digests \"__grizzle__TimebackLists\".digest32[], pending_no_tx \"__grizzle__TimebackLists\".digest32[])"
+			},
+			{
+				"utility": "CREATE TYPE \"__grizzle__TimebackLists\".lifecycle_cell AS (tag \"__grizzle__TimebackLists\".lifecycle_tag, staging \"__grizzle__TimebackLists\".staging_arm[], applying \"__grizzle__TimebackLists\".applying_arm[])"
+			},
+			{
+				"utility": "CREATE DOMAIN \"__grizzle__TimebackLists\".installation_lifecycle AS \"__grizzle__TimebackLists\".lifecycle_cell"
+			},
+			{
+				"utility": "CREATE TABLE \"__grizzle__TimebackLists\".format_history (version int4 CONSTRAINT version__not_null NOT NULL, digest \"__grizzle__TimebackLists\".digest32 CONSTRAINT digest__not_null NOT NULL, CONSTRAINT format_history__pkey PRIMARY KEY (version), CONSTRAINT format_history__version__check CHECK (version >= 2)) USING heap"
+			},
+			{
+				"utility": "ALTER TABLE \"__grizzle__TimebackLists\".installation ADD COLUMN lifecycle \"__grizzle__TimebackLists\".installation_lifecycle"
+			},
+			{
+				"utility": "ALTER TABLE \"__grizzle__TimebackLists\".installation ADD COLUMN internals_version int4"
+			}
+		],
+		"updateRow": [
+			{
+				"utility": "INSERT INTO \"__grizzle__TimebackLists\".format_history AS g__0 (version, digest) VALUES (2, E'\\\\xb5391630671d2c33137e4bb9970fcee789017d50eb8a883640c97d244188d22d'::bytea::\"__grizzle__TimebackLists\".digest32)"
+			},
+			{
+				"utility": "UPDATE \"__grizzle__TimebackLists\".installation AS g__0 SET lifecycle = ROW(E'ready'::\"__grizzle__TimebackLists\".lifecycle_tag, '{}'::\"__grizzle__TimebackLists\".staging_arm[], '{}'::\"__grizzle__TimebackLists\".applying_arm[])::\"__grizzle__TimebackLists\".installation_lifecycle, internals_version = 2"
+			}
+		],
+		"ddlAfterUpdate": [
+			{
+				"utility": "ALTER DOMAIN \"__grizzle__TimebackLists\".installation_lifecycle SET NOT NULL"
+			},
+			{
+				"utility": "ALTER DOMAIN \"__grizzle__TimebackLists\".installation_lifecycle ADD CONSTRAINT installation_lifecycle__arms CHECK (pg_catalog.num_nulls((VALUE).tag, (VALUE).staging, (VALUE).applying) = 0 AND CASE (VALUE).tag WHEN E'ready' THEN (VALUE).staging = '{}'::\"__grizzle__TimebackLists\".staging_arm[] AND (VALUE).applying = '{}'::\"__grizzle__TimebackLists\".applying_arm[] WHEN E'migrating_crossing' THEN (VALUE).staging = '{}'::\"__grizzle__TimebackLists\".staging_arm[] AND (VALUE).applying = '{}'::\"__grizzle__TimebackLists\".applying_arm[] WHEN E'staging' THEN (VALUE).applying = '{}'::\"__grizzle__TimebackLists\".applying_arm[] AND pg_catalog.cardinality((VALUE).staging) = 1 AND coalesce(pg_catalog.array_ndims((VALUE).staging), 0) = 1 AND coalesce(pg_catalog.array_lower((VALUE).staging, 1), 0) = 1 AND pg_catalog.num_nulls((((VALUE).staging)[1]).ordinal, (((VALUE).staging)[1]).folder, (((VALUE).staging)[1]).segment_digests, (((VALUE).staging)[1]).pending_no_tx) = 0 AND (((VALUE).staging)[1]).ordinal >= 1 AND (pg_catalog.cardinality((((VALUE).staging)[1]).segment_digests) >= 1 OR pg_catalog.cardinality((((VALUE).staging)[1]).pending_no_tx) = 1) AND pg_catalog.cardinality((((VALUE).staging)[1]).pending_no_tx) <= 1 AND ((((VALUE).staging)[1]).segment_digests = '{}'::\"__grizzle__TimebackLists\".digest32[] OR coalesce(pg_catalog.array_ndims((((VALUE).staging)[1]).segment_digests), 0) = 1 AND coalesce(pg_catalog.array_lower((((VALUE).staging)[1]).segment_digests, 1), 0) = 1 AND CASE WHEN coalesce(pg_catalog.array_ndims((((VALUE).staging)[1]).segment_digests), 0) = 1 THEN pg_catalog.array_position(((((VALUE).staging)[1]).segment_digests)::bytea[], NULL::bytea) IS NULL ELSE false END) AND ((((VALUE).staging)[1]).pending_no_tx = '{}'::\"__grizzle__TimebackLists\".digest32[] OR coalesce(pg_catalog.array_ndims((((VALUE).staging)[1]).pending_no_tx), 0) = 1 AND coalesce(pg_catalog.array_lower((((VALUE).staging)[1]).pending_no_tx, 1), 0) = 1 AND CASE WHEN coalesce(pg_catalog.array_ndims((((VALUE).staging)[1]).pending_no_tx), 0) = 1 THEN pg_catalog.array_position(((((VALUE).staging)[1]).pending_no_tx)::bytea[], NULL::bytea) IS NULL ELSE false END) WHEN E'applying_serving' THEN (VALUE).staging = '{}'::\"__grizzle__TimebackLists\".staging_arm[] AND pg_catalog.cardinality((VALUE).applying) = 1 AND coalesce(pg_catalog.array_ndims((VALUE).applying), 0) = 1 AND coalesce(pg_catalog.array_lower((VALUE).applying, 1), 0) = 1 AND pg_catalog.num_nulls((((VALUE).applying)[1]).ordinal, (((VALUE).applying)[1]).folder, (((VALUE).applying)[1]).stage2_count, (((VALUE).applying)[1]).retirement_set, (((VALUE).applying)[1]).revoked_logins, (((VALUE).applying)[1]).segment_digests, (((VALUE).applying)[1]).pending_no_tx) = 0 AND (((VALUE).applying)[1]).ordinal >= 1 AND (((VALUE).applying)[1]).stage2_count >= 0 AND (((VALUE).applying)[1]).stage2_count <= pg_catalog.cardinality((((VALUE).applying)[1]).segment_digests) AND (pg_catalog.cardinality((((VALUE).applying)[1]).retirement_set) >= 1 OR (pg_catalog.cardinality((((VALUE).applying)[1]).segment_digests) >= 1 OR pg_catalog.cardinality((((VALUE).applying)[1]).pending_no_tx) = 1)) AND pg_catalog.cardinality((((VALUE).applying)[1]).pending_no_tx) <= 1 AND ((((VALUE).applying)[1]).retirement_set = '{}'::\"__grizzle__TimebackLists\".digest32[] OR coalesce(pg_catalog.array_ndims((((VALUE).applying)[1]).retirement_set), 0) = 1 AND coalesce(pg_catalog.array_lower((((VALUE).applying)[1]).retirement_set, 1), 0) = 1 AND CASE WHEN coalesce(pg_catalog.array_ndims((((VALUE).applying)[1]).retirement_set), 0) = 1 THEN pg_catalog.array_position(((((VALUE).applying)[1]).retirement_set)::bytea[], NULL::bytea) IS NULL ELSE false END) AND ((((VALUE).applying)[1]).revoked_logins = '{}'::\"__grizzle__TimebackLists\".nfc_ident[] OR coalesce(pg_catalog.array_ndims((((VALUE).applying)[1]).revoked_logins), 0) = 1 AND coalesce(pg_catalog.array_lower((((VALUE).applying)[1]).revoked_logins, 1), 0) = 1 AND CASE WHEN coalesce(pg_catalog.array_ndims((((VALUE).applying)[1]).revoked_logins), 0) = 1 THEN pg_catalog.array_position(((((VALUE).applying)[1]).revoked_logins)::text[], NULL::text) IS NULL ELSE false END) AND ((((VALUE).applying)[1]).segment_digests = '{}'::\"__grizzle__TimebackLists\".digest32[] OR coalesce(pg_catalog.array_ndims((((VALUE).applying)[1]).segment_digests), 0) = 1 AND coalesce(pg_catalog.array_lower((((VALUE).applying)[1]).segment_digests, 1), 0) = 1 AND CASE WHEN coalesce(pg_catalog.array_ndims((((VALUE).applying)[1]).segment_digests), 0) = 1 THEN pg_catalog.array_position(((((VALUE).applying)[1]).segment_digests)::bytea[], NULL::bytea) IS NULL ELSE false END) AND ((((VALUE).applying)[1]).pending_no_tx = '{}'::\"__grizzle__TimebackLists\".digest32[] OR coalesce(pg_catalog.array_ndims((((VALUE).applying)[1]).pending_no_tx), 0) = 1 AND coalesce(pg_catalog.array_lower((((VALUE).applying)[1]).pending_no_tx, 1), 0) = 1 AND CASE WHEN coalesce(pg_catalog.array_ndims((((VALUE).applying)[1]).pending_no_tx), 0) = 1 THEN pg_catalog.array_position(((((VALUE).applying)[1]).pending_no_tx)::bytea[], NULL::bytea) IS NULL ELSE false END) WHEN E'applying_fenced' THEN (VALUE).staging = '{}'::\"__grizzle__TimebackLists\".staging_arm[] AND pg_catalog.cardinality((VALUE).applying) = 1 AND coalesce(pg_catalog.array_ndims((VALUE).applying), 0) = 1 AND coalesce(pg_catalog.array_lower((VALUE).applying, 1), 0) = 1 AND pg_catalog.num_nulls((((VALUE).applying)[1]).ordinal, (((VALUE).applying)[1]).folder, (((VALUE).applying)[1]).stage2_count, (((VALUE).applying)[1]).retirement_set, (((VALUE).applying)[1]).revoked_logins, (((VALUE).applying)[1]).segment_digests, (((VALUE).applying)[1]).pending_no_tx) = 0 AND (((VALUE).applying)[1]).ordinal >= 1 AND (((VALUE).applying)[1]).stage2_count >= 0 AND (((VALUE).applying)[1]).stage2_count <= pg_catalog.cardinality((((VALUE).applying)[1]).segment_digests) AND (pg_catalog.cardinality((((VALUE).applying)[1]).retirement_set) >= 1 OR (pg_catalog.cardinality((((VALUE).applying)[1]).segment_digests) >= 1 OR pg_catalog.cardinality((((VALUE).applying)[1]).pending_no_tx) = 1)) AND pg_catalog.cardinality((((VALUE).applying)[1]).pending_no_tx) <= 1 AND ((((VALUE).applying)[1]).retirement_set = '{}'::\"__grizzle__TimebackLists\".digest32[] OR coalesce(pg_catalog.array_ndims((((VALUE).applying)[1]).retirement_set), 0) = 1 AND coalesce(pg_catalog.array_lower((((VALUE).applying)[1]).retirement_set, 1), 0) = 1 AND CASE WHEN coalesce(pg_catalog.array_ndims((((VALUE).applying)[1]).retirement_set), 0) = 1 THEN pg_catalog.array_position(((((VALUE).applying)[1]).retirement_set)::bytea[], NULL::bytea) IS NULL ELSE false END) AND ((((VALUE).applying)[1]).revoked_logins = '{}'::\"__grizzle__TimebackLists\".nfc_ident[] OR coalesce(pg_catalog.array_ndims((((VALUE).applying)[1]).revoked_logins), 0) = 1 AND coalesce(pg_catalog.array_lower((((VALUE).applying)[1]).revoked_logins, 1), 0) = 1 AND CASE WHEN coalesce(pg_catalog.array_ndims((((VALUE).applying)[1]).revoked_logins), 0) = 1 THEN pg_catalog.array_position(((((VALUE).applying)[1]).revoked_logins)::text[], NULL::text) IS NULL ELSE false END) AND ((((VALUE).applying)[1]).segment_digests = '{}'::\"__grizzle__TimebackLists\".digest32[] OR coalesce(pg_catalog.array_ndims((((VALUE).applying)[1]).segment_digests), 0) = 1 AND coalesce(pg_catalog.array_lower((((VALUE).applying)[1]).segment_digests, 1), 0) = 1 AND CASE WHEN coalesce(pg_catalog.array_ndims((((VALUE).applying)[1]).segment_digests), 0) = 1 THEN pg_catalog.array_position(((((VALUE).applying)[1]).segment_digests)::bytea[], NULL::bytea) IS NULL ELSE false END) AND ((((VALUE).applying)[1]).pending_no_tx = '{}'::\"__grizzle__TimebackLists\".digest32[] OR coalesce(pg_catalog.array_ndims((((VALUE).applying)[1]).pending_no_tx), 0) = 1 AND coalesce(pg_catalog.array_lower((((VALUE).applying)[1]).pending_no_tx, 1), 0) = 1 AND CASE WHEN coalesce(pg_catalog.array_ndims((((VALUE).applying)[1]).pending_no_tx), 0) = 1 THEN pg_catalog.array_position(((((VALUE).applying)[1]).pending_no_tx)::bytea[], NULL::bytea) IS NULL ELSE false END) ELSE false END)"
+			},
+			{
+				"utility": "ALTER TABLE \"__grizzle__TimebackLists\".installation ADD CONSTRAINT lifecycle__not_null NOT NULL lifecycle"
+			},
+			{
+				"utility": "ALTER TABLE \"__grizzle__TimebackLists\".installation ADD CONSTRAINT internals_version__not_null NOT NULL internals_version"
+			},
+			{
+				"utility": "ALTER TABLE \"__grizzle__TimebackLists\".installation ADD CONSTRAINT installation__internals_version__check CHECK (internals_version = 2)"
+			},
+			{
+				"utility": "ALTER TABLE \"__grizzle__TimebackLists\".generation RENAME COLUMN ordinal TO generation_ordinal"
+			},
+			{
+				"utility": "ALTER TABLE \"__grizzle__TimebackLists\".generation RENAME CONSTRAINT ordinal__not_null TO generation_ordinal__not_null"
+			},
+			{
+				"utility": "ALTER TABLE \"__grizzle__TimebackLists\".generation RENAME CONSTRAINT generation__ordinal__check TO generation__generation_ordinal__check"
+			},
+			{
+				"utility": "GRANT SELECT (lifecycle) ON TABLE \"__grizzle__TimebackLists\".installation TO \"TimebackLists__internals\""
+			},
+			{
+				"utility": "GRANT SELECT (internals_version) ON TABLE \"__grizzle__TimebackLists\".installation TO \"TimebackLists__internals\""
+			}
+		],
+		"ddlPhase2": [
+			{
+				"utility": "ALTER TABLE \"__grizzle__TimebackLists\".installation DROP COLUMN state"
+			}
+		],
+		"functionsOff": [
+			{
+				"utility": "GRANT \"TimebackLists__internals\" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE"
+			},
+			{
+				"utility": "CREATE OR REPLACE FUNCTION \"__grizzle__TimebackLists\".fence(p__0 bytea) RETURNS bool LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'BEGIN\\n\\tIF NOT EXISTS (SELECT true FROM \"__grizzle__TimebackLists\".installation AS g__0 WHERE (g__0.lifecycle).tag IN (E''ready'', E''staging'', E''applying_serving'') AND EXISTS (SELECT true FROM \"__grizzle__TimebackLists\".accepted_contract AS g__1, \"__grizzle__TimebackLists\".contract_member AS g__2 WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__0))) THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = E''GZ001'', CONSTRAINT = E''grizzle__fence'', MESSAGE = E''grizzle: no ready installation accepts this contract'';\\n\\tEND IF;\\n\\tRETURN true;\\nEND'"
+			},
+			{
+				"utility": "REVOKE \"TimebackLists__internals\" FROM CURRENT_USER"
+			},
+			{
+				"utility": "GRANT \"TimebackLists__internals\" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE"
+			},
+			{
+				"utility": "CREATE OR REPLACE FUNCTION \"__grizzle__TimebackLists\".lease_binding(p__0 text, p__1 bytea) RETURNS bool LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'BEGIN\\n\\tINSERT INTO \"__grizzle__TimebackLists\".binding_lease AS g__0 (deployment, login, member) VALUES (p__0, session_user::text, p__1) ON CONFLICT (deployment, login, member) DO NOTHING;\\n\\tIF NOT EXISTS (SELECT true FROM \"__grizzle__TimebackLists\".installation AS g__0 WHERE (g__0.lifecycle).tag IN (E''ready'', E''staging'', E''applying_serving'') AND EXISTS (SELECT true FROM \"__grizzle__TimebackLists\".accepted_contract AS g__1, \"__grizzle__TimebackLists\".contract_member AS g__2 WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__1))) THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = E''GZ001'', CONSTRAINT = E''grizzle__fence'', MESSAGE = E''grizzle: no ready installation accepts this contract'';\\n\\tEND IF;\\n\\tRETURN true;\\nEND'"
+			},
+			{
+				"utility": "REVOKE \"TimebackLists__internals\" FROM CURRENT_USER"
+			},
+			{
+				"utility": "GRANT \"TimebackLists__internals\" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE"
+			},
+			{
+				"utility": "CREATE OR REPLACE FUNCTION \"__grizzle__TimebackLists\".diagnose(p__0 bytea) RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'SELECT CASE WHEN (g__0.lifecycle).tag IN (E''applying_fenced'', E''migrating_crossing'') THEN E''Migrating'' WHEN g__3.c__0 THEN E''Behind'' WHEN g__4.c__0 THEN E''Migrated'' ELSE E''NotInstalled'' END FROM \"__grizzle__TimebackLists\".installation AS g__0, (SELECT count(*) > 0 AS c__0 FROM \"__grizzle__TimebackLists\".accepted_contract AS g__1, \"__grizzle__TimebackLists\".contract_member AS g__2 WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__0)) AS g__3, (SELECT count(*) > 0 AS c__0 FROM \"__grizzle__TimebackLists\".generation AS g__1, \"__grizzle__TimebackLists\".contract_member AS g__2 WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__0)) AS g__4'"
+			},
+			{
+				"utility": "REVOKE \"TimebackLists__internals\" FROM CURRENT_USER"
+			}
+		],
+		"functionsOn": [
+			{
+				"utility": "GRANT \"TimebackLists__internals\" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE"
+			},
+			{
+				"utility": "CREATE OR REPLACE FUNCTION \"__grizzle__TimebackLists\".fence(p__0 bytea) RETURNS bool LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET pg_plan_advice.advice = '' SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'BEGIN\\n\\tIF NOT EXISTS (SELECT true FROM \"__grizzle__TimebackLists\".installation AS g__0 WHERE (g__0.lifecycle).tag IN (E''ready'', E''staging'', E''applying_serving'') AND EXISTS (SELECT true FROM \"__grizzle__TimebackLists\".accepted_contract AS g__1, \"__grizzle__TimebackLists\".contract_member AS g__2 WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__0))) THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = E''GZ001'', CONSTRAINT = E''grizzle__fence'', MESSAGE = E''grizzle: no ready installation accepts this contract'';\\n\\tEND IF;\\n\\tRETURN true;\\nEND'"
+			},
+			{
+				"utility": "REVOKE \"TimebackLists__internals\" FROM CURRENT_USER"
+			},
+			{
+				"utility": "GRANT \"TimebackLists__internals\" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE"
+			},
+			{
+				"utility": "CREATE OR REPLACE FUNCTION \"__grizzle__TimebackLists\".lease_binding(p__0 text, p__1 bytea) RETURNS bool LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET pg_plan_advice.advice = '' SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'BEGIN\\n\\tINSERT INTO \"__grizzle__TimebackLists\".binding_lease AS g__0 (deployment, login, member) VALUES (p__0, session_user::text, p__1) ON CONFLICT (deployment, login, member) DO NOTHING;\\n\\tIF NOT EXISTS (SELECT true FROM \"__grizzle__TimebackLists\".installation AS g__0 WHERE (g__0.lifecycle).tag IN (E''ready'', E''staging'', E''applying_serving'') AND EXISTS (SELECT true FROM \"__grizzle__TimebackLists\".accepted_contract AS g__1, \"__grizzle__TimebackLists\".contract_member AS g__2 WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__1))) THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = E''GZ001'', CONSTRAINT = E''grizzle__fence'', MESSAGE = E''grizzle: no ready installation accepts this contract'';\\n\\tEND IF;\\n\\tRETURN true;\\nEND'"
+			},
+			{
+				"utility": "REVOKE \"TimebackLists__internals\" FROM CURRENT_USER"
+			},
+			{
+				"utility": "GRANT \"TimebackLists__internals\" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE"
+			},
+			{
+				"utility": "CREATE OR REPLACE FUNCTION \"__grizzle__TimebackLists\".diagnose(p__0 bytea) RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET pg_plan_advice.advice = '' SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'SELECT CASE WHEN (g__0.lifecycle).tag IN (E''applying_fenced'', E''migrating_crossing'') THEN E''Migrating'' WHEN g__3.c__0 THEN E''Behind'' WHEN g__4.c__0 THEN E''Migrated'' ELSE E''NotInstalled'' END FROM \"__grizzle__TimebackLists\".installation AS g__0, (SELECT count(*) > 0 AS c__0 FROM \"__grizzle__TimebackLists\".accepted_contract AS g__1, \"__grizzle__TimebackLists\".contract_member AS g__2 WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__0)) AS g__3, (SELECT count(*) > 0 AS c__0 FROM \"__grizzle__TimebackLists\".generation AS g__1, \"__grizzle__TimebackLists\".contract_member AS g__2 WHERE g__2.contract = g__1.contract AND (g__2.login = session_user::text AND g__2.member = p__0)) AS g__4'"
+			},
+			{
+				"utility": "REVOKE \"TimebackLists__internals\" FROM CURRENT_USER"
+			}
+		],
+		"invokerFunctions": [
+			{
+				"utility": "CREATE OR REPLACE FUNCTION \"__grizzle__TimebackLists\".transition(p__0 text, p__1 text) RETURNS bool LANGUAGE plpgsql VOLATILE SECURITY INVOKER AS E'BEGIN\\n\\tUPDATE \"__grizzle__TimebackLists\".installation AS g__0 SET lifecycle = ROW(p__1::\"__grizzle__TimebackLists\".lifecycle_tag, ''{}''::\"__grizzle__TimebackLists\".staging_arm[], ''{}''::\"__grizzle__TimebackLists\".applying_arm[])::\"__grizzle__TimebackLists\".installation_lifecycle WHERE (g__0.lifecycle).tag = p__0 AND (p__0 = E''ready'' AND p__1 IN (E''ready'', E''migrating_crossing'') OR p__0 = E''migrating_crossing'' AND p__1 = E''ready'');\\n\\tIF NOT FOUND THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = E''GZ002'', CONSTRAINT = E''grizzle__transition'', MESSAGE = E''grizzle: the installation is not in the state this transition moves from'';\\n\\tEND IF;\\n\\tRETURN true;\\nEND'"
+			},
+			{
+				"utility": "CREATE FUNCTION \"__grizzle__TimebackLists\".advance_staging(p__0 int8, p__1 text, p__2 bytea, p__3 text) RETURNS bool LANGUAGE plpgsql VOLATILE SECURITY INVOKER AS E'BEGIN\\n\\tUPDATE \"__grizzle__TimebackLists\".installation AS g__0 SET lifecycle = ROW(E''staging''::\"__grizzle__TimebackLists\".lifecycle_tag, ARRAY[ROW(p__0, p__1::\"__grizzle__TimebackLists\".nfc_ident, CASE p__3 WHEN E''commit_tx'' THEN CASE (g__0.lifecycle).tag WHEN E''ready'' THEN ARRAY[p__2::\"__grizzle__TimebackLists\".digest32]::\"__grizzle__TimebackLists\".digest32[] ELSE (((g__0.lifecycle).staging)[1]).segment_digests || ARRAY[p__2::\"__grizzle__TimebackLists\".digest32]::\"__grizzle__TimebackLists\".digest32[] END WHEN E''claim_no_tx'' THEN CASE (g__0.lifecycle).tag WHEN E''ready'' THEN ''{}''::\"__grizzle__TimebackLists\".digest32[] ELSE (((g__0.lifecycle).staging)[1]).segment_digests END ELSE (((g__0.lifecycle).staging)[1]).segment_digests || ARRAY[p__2::\"__grizzle__TimebackLists\".digest32]::\"__grizzle__TimebackLists\".digest32[] END, CASE p__3 WHEN E''claim_no_tx'' THEN ARRAY[p__2::\"__grizzle__TimebackLists\".digest32]::\"__grizzle__TimebackLists\".digest32[] ELSE ''{}''::\"__grizzle__TimebackLists\".digest32[] END)::\"__grizzle__TimebackLists\".staging_arm]::\"__grizzle__TimebackLists\".staging_arm[], ''{}''::\"__grizzle__TimebackLists\".applying_arm[])::\"__grizzle__TimebackLists\".installation_lifecycle WHERE p__3 IN (E''commit_tx'', E''claim_no_tx'') AND ((g__0.lifecycle).tag = E''ready'' OR (g__0.lifecycle).tag = E''staging'' AND ((((g__0.lifecycle).staging)[1]).ordinal = p__0 AND (((g__0.lifecycle).staging)[1]).folder = p__1) AND (((g__0.lifecycle).staging)[1]).pending_no_tx = ''{}''::\"__grizzle__TimebackLists\".digest32[]) OR p__3 = E''complete_no_tx'' AND ((g__0.lifecycle).tag = E''staging'' AND ((((g__0.lifecycle).staging)[1]).ordinal = p__0 AND (((g__0.lifecycle).staging)[1]).folder = p__1) AND (((g__0.lifecycle).staging)[1]).pending_no_tx::bytea[] = ARRAY[p__2]::bytea[]);\\n\\tIF NOT FOUND THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = E''GZ002'', CONSTRAINT = E''grizzle__transition'', MESSAGE = E''grizzle: the installation is not in the state this transition moves from'';\\n\\tEND IF;\\n\\tRETURN true;\\nEND'"
+			},
+			{
+				"utility": "REVOKE ALL ON FUNCTION \"__grizzle__TimebackLists\".advance_staging(int8, text, bytea, text) FROM PUBLIC"
+			},
+			{
+				"utility": "CREATE FUNCTION \"__grizzle__TimebackLists\".enter_applying(p__0 text, p__1 int8, p__2 text, p__3 bytea[], p__4 text[], p__5 bytea[], p__6 bytea[], p__7 bool) RETURNS bool LANGUAGE plpgsql VOLATILE SECURITY INVOKER AS E'BEGIN\\n\\tUPDATE \"__grizzle__TimebackLists\".installation AS g__0 SET lifecycle = ROW(p__0::\"__grizzle__TimebackLists\".lifecycle_tag, ''{}''::\"__grizzle__TimebackLists\".staging_arm[], ARRAY[ROW(p__1, p__2::\"__grizzle__TimebackLists\".nfc_ident, CASE (g__0.lifecycle).tag WHEN E''staging'' THEN pg_catalog.cardinality((((g__0.lifecycle).staging)[1]).segment_digests) WHEN E''migrating_crossing'' THEN CASE WHEN p__7 THEN pg_catalog.cardinality(p__5) ELSE 0 END ELSE 0 END, p__3::\"__grizzle__TimebackLists\".digest32[], p__4::\"__grizzle__TimebackLists\".nfc_ident[], CASE (g__0.lifecycle).tag WHEN E''staging'' THEN (((g__0.lifecycle).staging)[1]).segment_digests || p__5::\"__grizzle__TimebackLists\".digest32[] ELSE p__5::\"__grizzle__TimebackLists\".digest32[] END, p__6::\"__grizzle__TimebackLists\".digest32[])::\"__grizzle__TimebackLists\".applying_arm]::\"__grizzle__TimebackLists\".applying_arm[])::\"__grizzle__TimebackLists\".installation_lifecycle WHERE p__0 IN (E''applying_serving'', E''applying_fenced'') AND (pg_catalog.cardinality(p__5) <= 1 AND (pg_catalog.cardinality(p__6) <= 1 AND NOT (pg_catalog.cardinality(p__5) > 0 AND pg_catalog.cardinality(p__6) > 0))) AND ((g__0.lifecycle).tag = E''ready'' AND NOT p__7 OR ((g__0.lifecycle).tag = E''staging'' AND (NOT p__7 AND ((((g__0.lifecycle).staging)[1]).ordinal = p__1 AND ((((g__0.lifecycle).staging)[1]).folder = p__2 AND (((g__0.lifecycle).staging)[1]).pending_no_tx = ''{}''::\"__grizzle__TimebackLists\".digest32[]))) OR (g__0.lifecycle).tag = E''migrating_crossing'' AND (p__0 = E''applying_fenced'' AND (NOT p__7 OR pg_catalog.cardinality(p__5) = 1))));\\n\\tIF NOT FOUND THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = E''GZ002'', CONSTRAINT = E''grizzle__transition'', MESSAGE = E''grizzle: the installation is not in the state this transition moves from'';\\n\\tEND IF;\\n\\tRETURN true;\\nEND'"
+			},
+			{
+				"utility": "REVOKE ALL ON FUNCTION \"__grizzle__TimebackLists\".enter_applying(text, int8, text, bytea[], text[], bytea[], bytea[], bool) FROM PUBLIC"
+			},
+			{
+				"utility": "CREATE FUNCTION \"__grizzle__TimebackLists\".advance_applying(p__0 int8, p__1 text, p__2 bytea, p__3 text, p__4 bool) RETURNS bool LANGUAGE plpgsql VOLATILE SECURITY INVOKER AS E'BEGIN\\n\\tUPDATE \"__grizzle__TimebackLists\".installation AS g__0 SET lifecycle = ROW((g__0.lifecycle).tag, ''{}''::\"__grizzle__TimebackLists\".staging_arm[], ARRAY[ROW((((g__0.lifecycle).applying)[1]).ordinal, (((g__0.lifecycle).applying)[1]).folder, (((g__0.lifecycle).applying)[1]).stage2_count + CASE WHEN p__4 AND p__3 <> E''claim_no_tx'' THEN 1 ELSE 0 END, (((g__0.lifecycle).applying)[1]).retirement_set, (((g__0.lifecycle).applying)[1]).revoked_logins, CASE p__3 WHEN E''claim_no_tx'' THEN (((g__0.lifecycle).applying)[1]).segment_digests ELSE (((g__0.lifecycle).applying)[1]).segment_digests || ARRAY[p__2::\"__grizzle__TimebackLists\".digest32]::\"__grizzle__TimebackLists\".digest32[] END, CASE p__3 WHEN E''claim_no_tx'' THEN ARRAY[p__2::\"__grizzle__TimebackLists\".digest32]::\"__grizzle__TimebackLists\".digest32[] ELSE ''{}''::\"__grizzle__TimebackLists\".digest32[] END)::\"__grizzle__TimebackLists\".applying_arm]::\"__grizzle__TimebackLists\".applying_arm[])::\"__grizzle__TimebackLists\".installation_lifecycle WHERE (g__0.lifecycle).tag IN (E''applying_serving'', E''applying_fenced'') AND ((((g__0.lifecycle).applying)[1]).ordinal = p__0 AND ((((g__0.lifecycle).applying)[1]).folder = p__1 AND ((NOT p__4 OR (g__0.lifecycle).tag = E''applying_fenced'' AND (((g__0.lifecycle).applying)[1]).stage2_count = pg_catalog.cardinality((((g__0.lifecycle).applying)[1]).segment_digests)) AND (p__3 IN (E''commit_tx'', E''claim_no_tx'') AND (((g__0.lifecycle).applying)[1]).pending_no_tx = ''{}''::\"__grizzle__TimebackLists\".digest32[] OR p__3 = E''complete_no_tx'' AND (((g__0.lifecycle).applying)[1]).pending_no_tx::bytea[] = ARRAY[p__2]::bytea[]))));\\n\\tIF NOT FOUND THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = E''GZ002'', CONSTRAINT = E''grizzle__transition'', MESSAGE = E''grizzle: the installation is not in the state this transition moves from'';\\n\\tEND IF;\\n\\tRETURN true;\\nEND'"
+			},
+			{
+				"utility": "REVOKE ALL ON FUNCTION \"__grizzle__TimebackLists\".advance_applying(int8, text, bytea, text, bool) FROM PUBLIC"
+			},
+			{
+				"utility": "CREATE FUNCTION \"__grizzle__TimebackLists\".finish_applying(p__0 int8, p__1 text) RETURNS bool LANGUAGE plpgsql VOLATILE SECURITY INVOKER AS E'BEGIN\\n\\tUPDATE \"__grizzle__TimebackLists\".installation AS g__0 SET lifecycle = ROW(E''ready''::\"__grizzle__TimebackLists\".lifecycle_tag, ''{}''::\"__grizzle__TimebackLists\".staging_arm[], ''{}''::\"__grizzle__TimebackLists\".applying_arm[])::\"__grizzle__TimebackLists\".installation_lifecycle WHERE (g__0.lifecycle).tag = E''staging'' AND ((((g__0.lifecycle).staging)[1]).ordinal = p__0 AND ((((g__0.lifecycle).staging)[1]).folder = p__1 AND (((g__0.lifecycle).staging)[1]).pending_no_tx = ''{}''::\"__grizzle__TimebackLists\".digest32[])) OR (g__0.lifecycle).tag IN (E''applying_serving'', E''applying_fenced'') AND ((((g__0.lifecycle).applying)[1]).ordinal = p__0 AND ((((g__0.lifecycle).applying)[1]).folder = p__1 AND (((g__0.lifecycle).applying)[1]).pending_no_tx = ''{}''::\"__grizzle__TimebackLists\".digest32[]));\\n\\tIF NOT FOUND THEN\\n\\t\\tRAISE EXCEPTION USING ERRCODE = E''GZ002'', CONSTRAINT = E''grizzle__transition'', MESSAGE = E''grizzle: the installation is not in the state this transition moves from'';\\n\\tEND IF;\\n\\tRETURN true;\\nEND'"
+			},
+			{
+				"utility": "REVOKE ALL ON FUNCTION \"__grizzle__TimebackLists\".finish_applying(int8, text) FROM PUBLIC"
 			}
 		]
 	}

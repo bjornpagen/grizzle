@@ -1,1 +1,1 @@
-GRANT SELECT ("verdict") ON TABLE "TimebackStored"."MediaAddress" TO "r__TimebackLists__timeback_reader_app_reader";
+GRANT UPDATE (verdict) ON TABLE "__grizzle__TimebackLists".plan_verdict TO "TimebackLists__internals";

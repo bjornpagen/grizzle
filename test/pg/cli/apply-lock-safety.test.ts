@@ -114,7 +114,7 @@ const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: s
 	yield* copied(`${gate}/grizzle.config.ts`, `${dir}/grizzle.config.ts`)
 	yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
 	const history = yield* fs.readFileString(`${checkoutRoot}/test/fixtures/apply/history.json`)
-	const adminSource = `export const admin = { format: "grizzle.admin", version: 3, root: "${root}", internals: "__grizzle__${root}", position: 0, history: ${history} }\n`
+	const adminSource = `export const admin = { format: "grizzle.admin", version: 4, root: "${root}", internals: "__grizzle__${root}", position: 0, history: ${history} }\n`
 	yield* fs.makeDirectory(`${dir}/admin`)
 	yield* fs.writeFileString(`${dir}/admin/${root}.ts`, adminSource)
 	yield* fs.makeDirectory(`${dir}/reports/${root}`, { recursive: true })

@@ -2370,7 +2370,7 @@ const verifyStateForCrossing = (
 	at: string,
 	previous: CrossingStated,
 	generationRows: ReadonlyArray<ReadonlyArray<string>>,
-	expectedState: "ready" | "migrating"
+	expectedState: "ready" | "migrating_crossing"
 ): Effect.Effect<void, CliError> =>
 	Effect.gen(function* () {
 		const installation = yield* runStatement(
@@ -2380,12 +2380,12 @@ const verifyStateForCrossing = (
 			[]
 		)
 		const [state = "", mode = ""] = installation.rows[0] ?? []
-		if (expectedState === "ready" && state === "migrating") {
+		if (expectedState === "ready" && state === "migrating_crossing") {
 			return yield* cliError(
 				new Diverged({
 					at,
 					detail:
-						"installation is in migrating state from an interrupted crossing; restore a fresh empty target before crossing again"
+						"installation is in migrating_crossing state from an interrupted crossing; restore a fresh empty target before crossing again"
 				})
 			)
 		}
@@ -2605,7 +2605,7 @@ export const applyParallelCrossing = (
 			}
 			yield* checkOwnerFence(db, root, h)
 			const { previous, rows: genRows } = yield* verifyEarlierGenerations(db, root, h, at, earlier)
-			yield* verifyStateForCrossing(db, root, h, at, previous.stated, genRows, "migrating")
+			yield* verifyStateForCrossing(db, root, h, at, previous.stated, genRows, "migrating_crossing")
 
 			const applied = yield* runStatement(
 				db,

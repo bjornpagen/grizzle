@@ -232,6 +232,7 @@ const sharedNonTemplateRootAllowlist: Readonly<Record<string, ReadonlyArray<stri
 	Polar: ["test/pg/edge/den-wake.test.ts", "test/pg/run/den-wake.test.ts"],
 	Shop: [
 		"test/pg/admin/admin.test.ts",
+		"test/pg/cli/internals-format-v2.test.ts",
 		"test/pg/cli/upgrade-lifecycle.test.ts",
 		"test/pg/edge/app-bytes.test.ts",
 		"test/pg/edge/client-routes.test.ts",
@@ -246,6 +247,7 @@ const sharedNonTemplateRootAllowlist: Readonly<Record<string, ReadonlyArray<stri
 		"test/pg/cli/apply-lock-safety.test.ts",
 		"test/pg/cli/apply.test.ts",
 		"test/pg/cli/gate-one.test.ts",
+		"test/pg/cli/internals-format-v2.test.ts",
 		"test/pg/cli/migrate-invariants.test.ts",
 		"test/pg/cli/migration-locks.test.ts",
 		"test/pg/cli/retirement.test.ts",
@@ -258,6 +260,8 @@ const sharedNonTemplateRootAllowlist: Readonly<Record<string, ReadonlyArray<stri
 		"test/pg/cli/apply-lock-safety.test.ts",
 		"test/pg/cli/apply.test.ts",
 		"test/pg/cli/gate-one.test.ts",
+		"test/pg/cli/internals-format-v2.test.ts",
+		"test/pg/cli/migrate-invariants.test.ts",
 		"test/pg/cli/migration-locks.test.ts",
 		"test/pg/cli/retirement.test.ts",
 		"test/pg/cli/upgrade-lifecycle.test.ts"
@@ -283,6 +287,7 @@ const sharedNonTemplateRootAllowlist: Readonly<Record<string, ReadonlyArray<stri
  */
 const documentedDynamicDropRoles: Readonly<Record<string, ReadonlyArray<string>>> = {
 	"test/pg/adopt/adopt.fixtures.ts": ["spec.root"],
+	"test/pg/cli/internals-format-v2.test.ts": ["r"],
 	"test/pg/cli/migrate-invariants.test.ts": ["r"],
 	"test/pg/cli/multi-family-counted.test.ts": ["root"]
 }

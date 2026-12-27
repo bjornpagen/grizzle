@@ -1,1 +1,1 @@
-ALTER TABLE "TimebackStored"."ModulePath" ADD CONSTRAINT "TimebackStored_in_ModulePath_112" FOREIGN KEY ("configDigest") REFERENCES "TimebackStored"."MediaFile" ("mediaDigest");
+CREATE TYPE "__grizzle__TimebackLists".applying_arm AS (ordinal int8, folder "__grizzle__TimebackLists".nfc_ident, stage2_count int4, retirement_set "__grizzle__TimebackLists".digest32[], revoked_logins "__grizzle__TimebackLists".nfc_ident[], segment_digests "__grizzle__TimebackLists".digest32[], pending_no_tx "__grizzle__TimebackLists".digest32[]);

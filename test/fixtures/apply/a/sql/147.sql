@@ -1,1 +1,1 @@
-GRANT INSERT ("extension") ON TABLE "TimebackStored"."MediaUrl" TO "w__TimebackLists__timeback_loader_app_loader";
+GRANT SELECT ("contentName") ON TABLE "TimebackStored"."MediaContentName" TO "r__TimebackLists__timeback_reader_app_reader";

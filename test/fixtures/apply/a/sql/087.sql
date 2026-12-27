@@ -1,1 +1,1 @@
-GRANT SELECT ON TABLE "__grizzle__TimebackLists".call_gate TO "l__TimebackLists__timeback_writer_app";
+GRANT SELECT ("urlDigest") ON TABLE "TimebackStored"."MediaAddress" TO "TimebackLists__internals";

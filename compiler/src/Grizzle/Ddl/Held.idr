@@ -199,6 +199,9 @@ mutual
   reqsExpr (ESetConfig _ _ v) acc = reqsExpr v acc
   reqsExpr (ECurrentSetting _) acc = acc
   reqsExpr (ECurrentSettingMissingOk _) acc = acc
+  reqsExpr (EArrayLower e) acc = reqsExpr e acc
+  reqsExpr (EArrayNdims e) acc = reqsExpr e acc
+  reqsExpr (EArrayNoNulls _ e) acc = reqsExpr e acc
   reqsExpr EAggCountStar acc = acc
   reqsExpr (EAggNullable c) acc = reqsAgg c acc
   reqsExpr (EAggOfGroup c) acc = reqsAgg c acc

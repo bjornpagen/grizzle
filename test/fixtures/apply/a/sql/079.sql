@@ -1,1 +1,1 @@
-GRANT SELECT ON TABLE "__grizzle__TimebackLists".call_gate TO "l__TimebackLists__timeback_loader_app";
+GRANT INSERT (member) ON TABLE "__grizzle__TimebackLists".binding_lease TO "TimebackLists__internals";

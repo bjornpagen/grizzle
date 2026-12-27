@@ -1,1 +1,1 @@
-GRANT SELECT ("module") ON TABLE "TimebackStored"."ModulePath" TO "r__TimebackLists__timeback_loader_app_loader";
+GRANT SELECT (internals_version) ON TABLE "__grizzle__TimebackLists".installation TO "TimebackLists__internals";

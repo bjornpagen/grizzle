@@ -1,1 +1,1 @@
-GRANT SELECT ("configDigest") ON TABLE "TimebackStored"."ModulePath" TO "r__TimebackLists__timeback_loader_app_loader";
+GRANT SELECT (advice_mode) ON TABLE "__grizzle__TimebackLists".installation TO "TimebackLists__internals";

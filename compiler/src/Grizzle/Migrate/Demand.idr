@@ -17,8 +17,10 @@
 ||| - a table: its relation, its row type, its schema, each key's constraint and its index (the primary key and every
 |||   UNIQUE key; NOT NULL and CHECK constraints keep none), its TOAST table and that table's index where its columns
 |||   need one (heapam_handler.c heapam_relation_needs_toast_table), and every user type a column is of;
-||| - a domain: its type and schema; a composite type: its type, its relation and its schema, and every user type a
-|||   field is of; a view: its relation, its row type and its schema;
+||| - a domain: its type and schema, and a conservative upper bound adding pg_constraint's TOAST table and index where its
+|||   printed DDL text passes TOAST_TUPLE_THRESHOLD (2,032 bytes; PostgreSQL decides TOAST storage on the compressed
+|||   stored expression tree, so printed length is a capacity bound rather than exact equality); a composite type: its
+|||   type, its relation and its schema, and every user type a field is of; a view: its relation, its row type and its schema;
 ||| - an index: its relation; a foreign key: its constraint;
 ||| - a function: itself, its schema, PL/pgSQL (an unpinned language) where it is PL/pgSQL, every user type its
 |||   signature names (an array of one names the array type), and pg_proc's TOAST table and index where its definition
@@ -56,7 +58,7 @@ public export
 data SystemRelation
   = PgAuthid | PgAuthMembers | PgDbRoleSetting | PgDescription | PgDatabase | PgDatabaseDatnameIndex
   | PgDatabaseOidIndex | PgAuthidRolnameIndex | PgAuthidOidIndex | PgDbRoleSettingIndex | PgRoles
-  | PgProcToast | PgProcToastIndex
+  | PgProcToast | PgProcToastIndex | PgConstraintToast | PgConstraintToastIndex
   | PgNamespace | PgNamespaceNspnameIndex | PgNamespaceOidIndex | PgClass | PgClassOidIndex | PgClassRelnameNspIndex
   | PgClassTblspcRelfilenodeIndex | PgProc | PgProcOidIndex | PgProcPronameArgsNspIndex | PgType | PgTypeOidIndex
   | PgTypeTypnameNspIndex | PgDepend | PgDependDependerIndex | PgDependReferenceIndex | PgExtension | PgExtensionOidIndex
@@ -76,6 +78,8 @@ systemTag PgDbRoleSettingIndex = 9
 systemTag PgRoles = 10
 systemTag PgProcToast = 11
 systemTag PgProcToastIndex = 12
+systemTag PgConstraintToast = 32
+systemTag PgConstraintToastIndex = 33
 systemTag PgNamespace = 13
 systemTag PgNamespaceNspnameIndex = 14
 systemTag PgNamespaceOidIndex = 15
@@ -362,7 +366,9 @@ createdHeld _ (DbRole r) =
           PsqlLoginRole => [HeldSystem PgDbRoleSetting]
           _ => [])
 createdHeld _ (DbMembership _) = []
-createdHeld _ (DbDomain d) = [HeldType d.name, HeldNamespace d.name.schema] ++ typeRefs d.base
+createdHeld _ o@(DbDomain d) =
+  [HeldType d.name, HeldNamespace d.name.schema] ++ typeRefs d.base
+    ++ (if exceedsToast o then [HeldSystem PgConstraintToast, HeldSystem PgConstraintToastIndex] else [])
 createdHeld _ (DbComposite c) =
   [HeldType c.name, HeldRelation c.name, HeldNamespace c.name.schema] ++ concatMap (typeRefs . (.type)) (neToList c.fields)
 createdHeld domains (DbTable t) = tableHeld domains t

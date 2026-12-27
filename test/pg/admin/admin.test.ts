@@ -30,6 +30,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { Checkout } from "@bjornpagen/testing/checkout"
 import { awaitFact } from "@bjornpagen/testing/fact"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { bootstrapSuperuser } from "@bjornpagen/testing/pg"
@@ -51,7 +52,8 @@ import * as Pg from "pg"
  * What `grizzle-ddl-admin sql Shop` prints, as the checkout holds it: the gate's run of grizzle-ddl-admin fails when the
  * file is not exactly its output.
  */
-const golden = new URL("../../../compiler/test/ddl/golden/admin.Shop.sql", import.meta.url).pathname
+const goldenPath = (checkoutRoot: string): string =>
+	`${checkoutRoot}/compiler/test/ddl/golden/admin.Shop.sql`
 
 /** One installation contract of the test's, by label: its id and its one member's login and member, each hex. */
 interface Fixture {
@@ -81,46 +83,48 @@ interface Printed {
 	readonly vectors: ReadonlyArray<Vector>
 }
 
-const printed: Effect.Effect<Printed, never, FileSystem.FileSystem> = Effect.gen(function* () {
-	const fs = yield* FileSystem.FileSystem
-	const stdout = yield* Effect.orDie(fs.readFileString(golden))
-	const lines = Str.split(stdout, "\n")
-	const cut = lines.indexOf("-- statements")
-	assert.ok(cut > 0, `${golden} holds no statements`)
-	const statements = new Map<string, string>()
-	const fixtures = new Map<string, Fixture>()
-	const vectors: Array<Vector> = []
-	let lock = ""
-	for (const line of Arr.drop(lines, cut + 1)) {
-		const fields = Str.split(line, "\t")
-		const [name, , text] = fields
-		if (line === "") {
-			continue
+const printed = (checkoutRoot: string): Effect.Effect<Printed, never, FileSystem.FileSystem> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const golden = goldenPath(checkoutRoot)
+		const stdout = yield* Effect.orDie(fs.readFileString(golden))
+		const lines = Str.split(stdout, "\n")
+		const cut = lines.indexOf("-- statements")
+		assert.ok(cut > 0, `${golden} holds no statements`)
+		const statements = new Map<string, string>()
+		const fixtures = new Map<string, Fixture>()
+		const vectors: Array<Vector> = []
+		let lock = ""
+		for (const line of Arr.drop(lines, cut + 1)) {
+			const fields = Str.split(line, "\t")
+			const [name, , text] = fields
+			if (line === "") {
+				continue
+			}
+			if (name === "fixture") {
+				const [, label = "", id = "", login = "", member = ""] = fields
+				fixtures.set(label, { id, login, member })
+			} else if (name === "vector") {
+				const [, label = "", parts = "", digest = ""] = fields
+				vectors.push({ label, parts: parts === "" ? [] : Str.split(parts, ","), digest })
+			} else if (name === "lock") {
+				lock = text ?? ""
+			} else {
+				statements.set(name, text ?? "")
+			}
 		}
-		if (name === "fixture") {
-			const [, label = "", id = "", login = "", member = ""] = fields
-			fixtures.set(label, { id, login, member })
-		} else if (name === "vector") {
-			const [, label = "", parts = "", digest = ""] = fields
-			vectors.push({ label, parts: parts === "" ? [] : Str.split(parts, ","), digest })
-		} else if (name === "lock") {
-			lock = text ?? ""
-		} else {
-			statements.set(name, text ?? "")
-		}
-	}
-	assert.ok(lock !== "", `${golden} holds no lock`)
-	const ddl = Arr.take(lines, cut)
-	const roles = Arr.flatMap(ddl, (line): ReadonlyArray<string> => {
-		const head = 'CREATE ROLE "'
-		if (!Str.startsWith(head)(line)) {
-			return []
-		}
-		const rest = Str.slice(head.length)(line)
-		return [Str.slice(0, Str.indexOf('"')(rest).pipe(Option.getOrElse(() => 0)))(rest)]
+		assert.ok(lock !== "", `${golden} holds no lock`)
+		const ddl = Arr.take(lines, cut)
+		const roles = Arr.flatMap(ddl, (line): ReadonlyArray<string> => {
+			const head = 'CREATE ROLE "'
+			if (!Str.startsWith(head)(line)) {
+				return []
+			}
+			const rest = Str.slice(head.length)(line)
+			return [Str.slice(0, Str.indexOf('"')(rest).pipe(Option.getOrElse(() => 0)))(rest)]
+		})
+		return { ddl, statements, lock, roles, fixtures, vectors }
 	})
-	return { ddl, statements, lock, roles, fixtures, vectors }
-})
 
 const schema = '"__grizzle__Shop"'
 
@@ -264,7 +268,7 @@ type Label = "A" | "C" | "D" | "W" | "Q" | "X"
 
 const fixture = (p: Printed, label: Label): Fixture => {
 	const f = p.fixtures.get(label)
-	assert.ok(f !== undefined, `${golden} holds no contract ${label}`)
+	assert.ok(f !== undefined, `admin.Shop.sql holds no contract ${label}`)
 	return f
 }
 
@@ -302,7 +306,7 @@ const checkInstallation = (p: Printed) => (client: Pg.Client) =>
 
 const stmt = (p: Printed, name: string): string => {
 	const text = p.statements.get(name)
-	assert.ok(text !== undefined, `${golden} holds no ${name}`)
+	assert.ok(text !== undefined, `admin.Shop.sql holds no ${name}`)
 	return text
 }
 
@@ -627,7 +631,11 @@ const rules = (p: Printed, member: PgMember, database: string) =>
 			)
 
 			yield* is(
-				sh(c, `UPDATE ${schema}.installation SET state = 'half'`, []),
+				sh(
+					c,
+					`UPDATE ${schema}.installation SET lifecycle = ROW('half', '{}', '{}')::${schema}.installation_lifecycle`,
+					[]
+				),
 				"fails 23514",
 				"a state no statement writes"
 			)
@@ -1095,13 +1103,17 @@ const recovery = (p: Printed, member: PgMember, database: string) =>
 				ddl: ["CREATE TABLE public.next_move (x int)"]
 			}
 			yield* is(folder(failing), "23505", "the failing folder")
-			yield* is(state(c), "migrating|{A,C}", "Migrating, not Ready, after the failure")
+			yield* is(
+				state(c),
+				"migrating_crossing|{A,C}",
+				"MigratingCrossing, not Ready, after the failure"
+			)
 			yield* is(left("next_move"), "0|1_init 2_restamp", "nothing of the failed folder stands")
 			yield* is(sh(c, stmt(p, "fence"), []), "fails GZ002", "a second fence")
 			yield* is(
-				fn(c, "transition('migrating', 'migrating')"),
+				fn(c, "transition('migrating_crossing', 'migrating_crossing')"),
 				"fails GZ002",
-				"migrating to migrating is no edge, whatever a caller passes"
+				"migrating_crossing to migrating_crossing is no edge, whatever a caller passes"
 			)
 			yield* is(
 				folder({
@@ -1114,11 +1126,11 @@ const recovery = (p: Printed, member: PgMember, database: string) =>
 					ddl: ["CREATE TABLE public.other_move (x int)"]
 				}),
 				"GZ002",
-				"serveFromReady on a migrating installation"
+				"serveFromReady on a migrating_crossing installation"
 			)
 			yield* is(
 				Effect.zipWith(tables(c, "other_move"), state(c), (t, st) => `${t}|${st}`),
-				"0|migrating|{A,C}",
+				"0|migrating_crossing|{A,C}",
 				"and it commits nothing"
 			)
 			const w = yield* loginSession(member, database, web)
@@ -1151,15 +1163,16 @@ export const internalsHold = property.exhaust(
 		source.draw(element(["the internals' moves, functions and both registration orders"]))
 	),
 	{
-		needs: { db: Database.fresh(empty) },
+		needs: { db: Database.fresh(empty), checkout: Checkout.dir },
 		situations: [],
 		check:
-			({ db }) =>
+			({ db, checkout }) =>
 			() =>
 				Effect.scoped(
 					Effect.gen(function* () {
+						const checkoutRoot = yield* checkout
 						const clone = yield* db
-						const p = yield* printed
+						const p = yield* printed(checkoutRoot)
 						yield* dropRoles(p, clone.member, clone.name)
 						yield* onDatabase(
 							clone.member,

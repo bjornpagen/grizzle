@@ -481,7 +481,7 @@ export const checksMiscountRefused = property.exhaust(
 						const stateAfter = yield* rows(
 							a.member,
 							a.name,
-							`SELECT state FROM "__grizzle__${root}"."installation"`
+							`SELECT (lifecycle).tag::text FROM "__grizzle__${root}"."installation"`
 						)
 						const appliedAfter = yield* rows(
 							a.member,
@@ -494,7 +494,7 @@ export const checksMiscountRefused = property.exhaust(
 							refusal.status !== 0 &&
 								Arr.some(refusal.lines, Str.includes("the carried rows break the law")) &&
 								Arr.some(refusal.lines, Str.includes("PullDone_tests_held")) &&
-								Arr.join(stateAfter, "") === "migrating" &&
+								Arr.join(stateAfter, "") === "migrating_crossing" &&
 								Arr.join(appliedAfter, "") === "1" &&
 								reuseRefusal.status !== 0 &&
 								Arr.some(reuseRefusal.lines, Str.includes("GZ0917")),
@@ -733,7 +733,7 @@ export const checksComputedDerivedLawRefused = property.exhaust(
 						const stateAfterRefusal = yield* rows(
 							a.member,
 							a.name,
-							`SELECT state FROM "__grizzle__${root}"."installation"`
+							`SELECT (lifecycle).tag::text FROM "__grizzle__${root}"."installation"`
 						)
 						const appliedAfterRefusal = yield* rows(
 							a.member,
@@ -746,7 +746,7 @@ export const checksComputedDerivedLawRefused = property.exhaust(
 								Arr.some(refusal.lines, Str.includes("the carried rows break the law")) &&
 								Arr.some(refusal.lines, Str.includes("ClosedPullCheck_tests_held")) &&
 								!Arr.some(refusal.lines, Str.includes("42P01")) &&
-								Arr.join(stateAfterRefusal, "") === "migrating" &&
+								Arr.join(stateAfterRefusal, "") === "migrating_crossing" &&
 								Arr.join(appliedAfterRefusal, "") === "1" &&
 								reuseRefusal.status !== 0 &&
 								Arr.some(reuseRefusal.lines, Str.includes("GZ0917")),

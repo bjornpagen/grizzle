@@ -261,7 +261,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			}
 			const tallyState = () =>
 				q(
-					`SELECT g.ordinal || ':' || encode(g.contract, 'hex') || ':' || (SELECT string_agg(encode(contract, 'hex'), ',' ORDER BY contract) FROM ${tallyInternals}.accepted_contract) || ':' || i.state FROM ${tallyInternals}.generation AS g, ${tallyInternals}.installation AS i ORDER BY g.ordinal DESC LIMIT 1`
+					`SELECT g.generation_ordinal || ':' || encode(g.contract, 'hex') || ':' || (SELECT string_agg(encode(contract, 'hex'), ',' ORDER BY contract) FROM ${tallyInternals}.accepted_contract) || ':' || (i.lifecycle).tag::text FROM ${tallyInternals}.generation AS g, ${tallyInternals}.installation AS i ORDER BY g.generation_ordinal DESC LIMIT 1`
 				)
 			const tallyBefore = yield* tallyState()
 			const stationary = (what: string) =>
@@ -366,7 +366,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				Arr.join(retired.lines, "; ")
 			)
 			yield* holds(
-				`SELECT ordinal || ':' || encode(contract, 'hex') FROM ${internals}.generation ORDER BY ordinal DESC LIMIT 1`,
+				`SELECT generation_ordinal || ':' || encode(contract, 'hex') FROM ${internals}.generation ORDER BY generation_ordinal DESC LIMIT 1`,
 				[`2:${contractB}`],
 				"generation 2 under b's contract"
 			)

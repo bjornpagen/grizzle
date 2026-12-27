@@ -433,17 +433,17 @@ const runSingleLoginLifecycle = (checkoutRoot: string, memberPg: PgMember, datab
 				"v2 build serves during v2 expand window"
 			)
 
-			yield* one(`SELECT ${internals}.transition('ready', 'migrating')`)
+			yield* one(`SELECT ${internals}.transition('ready', 'migrating_crossing')`)
 			const whileMigrating = yield* runAt(dirV2, ["ready", "grizzle.config.ts"])
 			assert.ok(
 				whileMigrating.status === 1 &&
 					Arr.some(
 						whileMigrating.lines,
-						(l) => Str.startsWith(`${root} GZ0938 `)(l) && Str.includes("migrating")(l)
+						(l) => Str.startsWith(`${root} GZ0938 `)(l) && Str.includes("migrating_crossing")(l)
 					),
-				`fenced installation in migrating state must fail ready GZ0938: ${String(whileMigrating.status)} ${Arr.join(whileMigrating.lines, "; ")}`
+				`fenced installation in migrating_crossing state must fail ready GZ0938: ${String(whileMigrating.status)} ${Arr.join(whileMigrating.lines, "; ")}`
 			)
-			yield* one(`SELECT ${internals}.transition('migrating', 'ready')`)
+			yield* one(`SELECT ${internals}.transition('migrating_crossing', 'ready')`)
 			yield* okAt(dirV2, ["ready", "grizzle.config.ts"])
 
 			yield* fs.writeFileString(`${work}/app.schema.ts`, schemaText("v3"))
@@ -2333,8 +2333,9 @@ export const deployPreflightProvesDatabaseAcceptsBuildContractOnPg19 = property.
 		kills: [
 			{
 				file: "packages/cli/src/ready.ts",
-				original: '\t\t\tconst state = instOutcome.answer.rows[0]?.[0] ?? ""',
-				replacement: '\t\t\tconst state = "ready"',
+				original:
+					'\t\t\tconst [state = "", , , activeFolder = ""] = instOutcome.answer.rows[0] ?? []',
+				replacement: '\t\t\tconst state = "ready"\n\t\t\tconst activeFolder = ""',
 				why: "Ignoring live installation.state from PostgreSQL accepts a migrating or fenced database."
 			},
 			{

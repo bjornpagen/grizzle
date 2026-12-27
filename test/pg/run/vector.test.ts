@@ -102,7 +102,7 @@ CREATE EXTENSION IF NOT EXISTS btree_gist SCHEMA __grizzle__shared__extensions;
 CREATE EXTENSION IF NOT EXISTS vector SCHEMA __grizzle__shared__extensions;
 ALTER EXTENSION vector SET SCHEMA __grizzle__shared__extensions;
 ${roles}
-INSERT INTO "__grizzle__Vecs".installation VALUES (true, 'ready', 'Off');
+INSERT INTO "__grizzle__Vecs".installation VALUES (true, 'Off', ROW('ready', '{}', '{}')::"__grizzle__Vecs".installation_lifecycle, 2);
 INSERT INTO "__grizzle__Vecs".contract VALUES (${contract});
 INSERT INTO "__grizzle__Vecs".accepted_contract VALUES (${contract});
 INSERT INTO "__grizzle__Vecs".contract_member VALUES (${contract}, '${app.name}', ${contract});

@@ -16,10 +16,12 @@ module Grizzle.Migrate.Admin
 
 import Grizzle.Ddl.Key
 import Grizzle.Base.Prelude
+import Grizzle.Base.Bytes
 import Grizzle.Types
 import Grizzle.Encoding.Sha256
 import Grizzle.Name
 import Grizzle.Sql.Ast
+import Grizzle.Sql.PlPgSql
 import Grizzle.Program
 import Grizzle.Ddl.Object
 import Grizzle.Ddl.Print
@@ -183,40 +185,266 @@ column t c ty = StoredColumn (colOf c) ty (conName t (InternalNotNull c)) Suppli
 text : SqlType
 text = TyBuiltin TText
 
+int4 : SqlType
+int4 = TyBuiltin TInt4
+
 int8 : SqlType
 int8 = TyBuiltin TInt8
 
 bytea : SqlType
 bytea = TyBuiltin TBytea
 
+boolTy : SqlType
+boolTy = TyBuiltin TBool
+
 -- A text literal the code itself states.
 export
 lit : {0 ar : Nat} -> (s : String) -> {auto 0 ok : hasNul s = False} -> SqlExpr ar NotNull
 lit s = ELit (LitText (MkPgText s ok))
 
-||| An installation's state: ready (serving its accepted contracts) or migrating (fenced before a breaking change).
-||| Each is written as its one literal, never a text a caller supplies.
+||| The current internals format version recorded in `installation.internals_version` and `format_history.version`.
+export
+internalsFormatVersion : Integer
+internalsFormatVersion = 2
+
+||| The canonical SHA-256 digest of internals format v2, seeded identically in `format_history` on fresh v2 and
+||| migrated v1 installations.
+export
+internalsFormatV2Digest : Digest
+internalsFormatV2Digest = sha256Utf8 "grizzle.internals.format.v2"
+
+export
+internalsFormatV2Bytes : Bytes
+internalsFormatV2Bytes = digestBytes internalsFormatV2Digest
+
+export
+internalsFormatV2Hex : String
+internalsFormatV2Hex = digestHex internalsFormatV2Digest
+
+-- Internals format v2 sum-cell types and domains (all in `<internals>`).
+export
+digest32Domain : RootName -> QualIdent
+digest32Domain r = spellIn (internalsOf r) (Fixed Digest32Domain)
+
+export
+nfcIdentDomain : RootName -> QualIdent
+nfcIdentDomain r = spellIn (internalsOf r) (Fixed NfcIdentDomain)
+
+export
+lifecycleTagDomain : RootName -> QualIdent
+lifecycleTagDomain r = spellIn (internalsOf r) (Fixed LifecycleTagDomain)
+
+export
+stagingArmType : RootName -> QualIdent
+stagingArmType r = spellIn (internalsOf r) (Fixed StagingArmType)
+
+export
+applyingArmType : RootName -> QualIdent
+applyingArmType r = spellIn (internalsOf r) (Fixed ApplyingArmType)
+
+export
+lifecycleCellType : RootName -> QualIdent
+lifecycleCellType r = spellIn (internalsOf r) (Fixed LifecycleCellType)
+
+export
+installationLifecycleDomain : RootName -> QualIdent
+installationLifecycleDomain r = spellIn (internalsOf r) (Fixed InstallationLifecycleDomain)
+
+||| All five arms of `<internals>.installation.lifecycle`.
 public export
-data InstallationState = Ready | Migrating
+data LifecycleTag = TagReady | TagMigratingCrossing | TagStaging | TagApplyingServing | TagApplyingFenced
+
+export
+tagLit : {0 ar : Nat} -> LifecycleTag -> SqlExpr ar NotNull
+tagLit TagReady             = lit "ready"
+tagLit TagMigratingCrossing = lit "migrating_crossing"
+tagLit TagStaging           = lit "staging"
+tagLit TagApplyingServing   = lit "applying_serving"
+tagLit TagApplyingFenced    = lit "applying_fenced"
+
+||| An installation's crossing-level state: ready (serving its accepted contracts) or migrating_crossing (fenced by a
+||| parallel crossing). Each is written as its one literal, never a text a caller supplies.
+public export
+data InstallationState = Ready | MigratingCrossing
 
 export
 stateLit : {0 ar : Nat} -> InstallationState -> SqlExpr ar NotNull
-stateLit Ready = lit "ready"
-stateLit Migrating = lit "migrating"
+stateLit Ready = tagLit TagReady
+stateLit MigratingCrossing = tagLit TagMigratingCrossing
 
-||| What `grizzle migrate` does to an installed installation, each under the internals lock and each one `transition`:
-||| - Fence: Ready to Migrating, before a breaking folder (`fence`);
+||| The empty `ready` (or `migrating_crossing`) value of `<internals>.installation_lifecycle`.
+export
+emptyLifecycleExpr : {0 ar : Nat} -> RootName -> SqlExpr ar NotNull -> SqlExpr ar NotNull
+emptyLifecycleExpr r tag =
+  ECast (ERow (ECast tag (TyNamed (lifecycleTagDomain r))
+               ::: [EArray (TyNamed (stagingArmType r)) [], EArray (TyNamed (applyingArmType r)) []]))
+        (TyNamed (installationLifecycleDomain r))
+
+export
+readyLifecycleExpr : {0 ar : Nat} -> RootName -> SqlExpr ar NotNull
+readyLifecycleExpr r = emptyLifecycleExpr r (tagLit TagReady)
+
+-- Array shape check: empty `'{}'::T[]`, or 1-D with lower bound 1 and zero NULL elements (closes PostgreSQL's
+-- subscripted gap-fill hole where assigning past the end fills intermediate slots with NULL without checking
+-- the element domain's NOT NULL constraint).
+oneDimOrEmpty : SqlType -> SqlType -> SqlExpr 0 NotNull -> SqlExpr 0 NotNull
+oneDimOrEmpty ty baseTy arr =
+  EBinOp OpOr
+    (EBinOp OpEq arr (EArray ty []))
+    (EBinOp OpAnd
+      (EBinOp OpAnd
+        (EBinOp OpEq (ECoalesce (EArrayNdims arr) (ELit (LitInt 0))) (ELit (LitInt 1)))
+        (EBinOp OpEq (ECoalesce (EArrayLower arr) (ELit (LitInt 0))) (ELit (LitInt 1))))
+      (EArrayNoNulls baseTy arr))
+
+conjAll : SqlExpr 0 NotNull -> List (SqlExpr 0 NotNull) -> SqlExpr 0 NotNull
+conjAll x xs = foldl (EBinOp OpAnd) x xs
+
+||| The CHECK predicate on `<internals>.installation_lifecycle`: zero-NULL tagged sum cell over the five lifecycle arms,
+||| carrying `pending_no_tx` (cardinality 0 or 1) on both `staging_arm` and `applying_arm` and `stage2_count` on
+||| `applying_arm`.
+export
+installationLifecycleCheck : RootName -> NamedCheck
+installationLifecycleCheck r =
+  let d32 = TyNamed (digest32Domain r)
+      nfc = TyNamed (nfcIdentDomain r)
+      stTy = TyNamed (stagingArmType r)
+      apTy = TyNamed (applyingArmType r)
+      tagField = EFieldAccess EDomainValue (spell (Fixed ArmTagCol))
+      stArr = EFieldAccess EDomainValue (spell (Fixed ArmStagingCol))
+      apArr = EFieldAccess EDomainValue (spell (Fixed ArmApplyingCol))
+      stEmpty = EBinOp OpEq stArr (EArray stTy [])
+      apEmpty = EBinOp OpEq apArr (EArray apTy [])
+      st1 = ESumArm EDomainValue (spell (Fixed ArmStagingCol))
+      stOrd = EFieldAccess st1 (colOf ColOrdinal)
+      stFolder = EFieldAccess st1 (colOf ColFolder)
+      stDigests = EFieldAccess st1 (spell (Fixed ArmSegmentDigestsCol))
+      stPending = EFieldAccess st1 (spell (Fixed ArmPendingNoTxCol))
+      ap1 = ESumArm EDomainValue (spell (Fixed ArmApplyingCol))
+      apOrd = EFieldAccess ap1 (colOf ColOrdinal)
+      apFolder = EFieldAccess ap1 (colOf ColFolder)
+      apS2 = EFieldAccess ap1 (spell (Fixed ArmStage2CountCol))
+      apRet = EFieldAccess ap1 (spell (Fixed ArmRetirementSetCol))
+      apRev = EFieldAccess ap1 (spell (Fixed ArmRevokedLoginsCol))
+      apDigests = EFieldAccess ap1 (spell (Fixed ArmSegmentDigestsCol))
+      apPending = EFieldAccess ap1 (spell (Fixed ArmPendingNoTxCol))
+      card = \e => EFnCall (Catalog FnCardinality) [e]
+      noNulls = \es => EBinOp OpEq (EFnCall (Catalog FnNumNulls) es) (ELit (LitInt 0))
+      singleArm = \arr =>
+        [ EBinOp OpEq (card arr) (ELit (LitInt 1))
+        , EBinOp OpEq (ECoalesce (EArrayNdims arr) (ELit (LitInt 0))) (ELit (LitInt 1))
+        , EBinOp OpEq (ECoalesce (EArrayLower arr) (ELit (LitInt 0))) (ELit (LitInt 1)) ]
+      fieldless = EBinOp OpAnd stEmpty apEmpty
+      stagingOk =
+        conjAll apEmpty
+          (singleArm stArr ++
+           [ noNulls [stOrd, stFolder, stDigests, stPending]
+           , EBinOp OpGte stOrd (ELit (LitInt 1))
+           , EBinOp OpOr (EBinOp OpGte (card stDigests) (ELit (LitInt 1))) (EBinOp OpEq (card stPending) (ELit (LitInt 1)))
+           , EBinOp OpLte (card stPending) (ELit (LitInt 1))
+           , oneDimOrEmpty d32 bytea stDigests
+           , oneDimOrEmpty d32 bytea stPending ])
+      applyingOk =
+        conjAll stEmpty
+          (singleArm apArr ++
+           [ noNulls [apOrd, apFolder, apS2, apRet, apRev, apDigests, apPending]
+           , EBinOp OpGte apOrd (ELit (LitInt 1))
+           , EBinOp OpGte apS2 (ELit (LitInt 0))
+           , EBinOp OpLte apS2 (card apDigests)
+           , EBinOp OpOr (EBinOp OpGte (card apRet) (ELit (LitInt 1)))
+               (EBinOp OpOr (EBinOp OpGte (card apDigests) (ELit (LitInt 1))) (EBinOp OpEq (card apPending) (ELit (LitInt 1))))
+           , EBinOp OpLte (card apPending) (ELit (LitInt 1))
+           , oneDimOrEmpty d32 bytea apRet
+           , oneDimOrEmpty nfc text apRev
+           , oneDimOrEmpty d32 bytea apDigests
+           , oneDimOrEmpty d32 bytea apPending ])
+      pred = EBinOp OpAnd
+               (noNulls [tagField, stArr, apArr])
+               (ECaseSimple tagField
+                 ((tagLit TagReady, fieldless)
+                  ::: [ (tagLit TagMigratingCrossing, fieldless)
+                      , (tagLit TagStaging, stagingOk)
+                      , (tagLit TagApplyingServing, applyingOk)
+                      , (tagLit TagApplyingFenced, applyingOk) ])
+                 (ELit (LitBool False))) in
+  MkNamedCheck (spell (Fixed InstallationLifecycleArmsCheck)) (PredCheck pred)
+
+export
+digest32DomainObj : RootName -> DomainObj
+digest32DomainObj r =
+  MkDomainObj (digest32Domain r) bytea
+    [MkNamedCheck (spell (Fixed Digest32LenCheck)) (ByteLengthCheck 32)]
+
+export
+nfcIdentDomainObj : RootName -> DomainObj
+nfcIdentDomainObj r =
+  MkDomainObj (nfcIdentDomain r) text
+    [MkNamedCheck (spell (Fixed NfcIdentNfcCheck)) (PredCheck (EBinOp OpAnd (EBinOp OpNeq EDomainValue (lit "")) (EIsNfc EDomainValue)))]
+
+export
+lifecycleTagDomainObj : RootName -> DomainObj
+lifecycleTagDomainObj r =
+  MkDomainObj (lifecycleTagDomain r) text
+    [MkNamedCheck (spell (Fixed LifecycleTagArmCheck))
+       (PredCheck (EInList EDomainValue (tagLit TagReady ::: [tagLit TagMigratingCrossing, tagLit TagStaging, tagLit TagApplyingServing, tagLit TagApplyingFenced])))]
+
+export
+stagingArmObj : RootName -> CompositeObj
+stagingArmObj r =
+  MkCompositeObj (stagingArmType r)
+    (MkNonEmpty (MkCompositeField (colOf ColOrdinal) int8)
+      [ MkCompositeField (colOf ColFolder) (TyNamed (nfcIdentDomain r))
+      , MkCompositeField (spell (Fixed ArmSegmentDigestsCol)) (TyArray (TyNamed (digest32Domain r)))
+      , MkCompositeField (spell (Fixed ArmPendingNoTxCol)) (TyArray (TyNamed (digest32Domain r))) ])
+
+export
+applyingArmObj : RootName -> CompositeObj
+applyingArmObj r =
+  MkCompositeObj (applyingArmType r)
+    (MkNonEmpty (MkCompositeField (colOf ColOrdinal) int8)
+      [ MkCompositeField (colOf ColFolder) (TyNamed (nfcIdentDomain r))
+      , MkCompositeField (spell (Fixed ArmStage2CountCol)) int4
+      , MkCompositeField (spell (Fixed ArmRetirementSetCol)) (TyArray (TyNamed (digest32Domain r)))
+      , MkCompositeField (spell (Fixed ArmRevokedLoginsCol)) (TyArray (TyNamed (nfcIdentDomain r)))
+      , MkCompositeField (spell (Fixed ArmSegmentDigestsCol)) (TyArray (TyNamed (digest32Domain r)))
+      , MkCompositeField (spell (Fixed ArmPendingNoTxCol)) (TyArray (TyNamed (digest32Domain r))) ])
+
+export
+lifecycleCellObj : RootName -> CompositeObj
+lifecycleCellObj r =
+  MkCompositeObj (lifecycleCellType r)
+    (MkNonEmpty (MkCompositeField (spell (Fixed ArmTagCol)) (TyNamed (lifecycleTagDomain r)))
+      [ MkCompositeField (spell (Fixed ArmStagingCol)) (TyArray (TyNamed (stagingArmType r)))
+      , MkCompositeField (spell (Fixed ArmApplyingCol)) (TyArray (TyNamed (applyingArmType r))) ])
+
+export
+installationLifecycleDomainObj : RootName -> DomainObj
+installationLifecycleDomainObj r =
+  MkDomainObj (installationLifecycleDomain r) (TyNamed (lifecycleCellType r)) [installationLifecycleCheck r]
+
+||| The seven hand-declared domains and composites forming the v2 lifecycle sum cell, in dependency order.
+export
+internalLifecycleTypeObjects : RootName -> List (DbObject ev)
+internalLifecycleTypeObjects r =
+  [ DbDomain (digest32DomainObj r)
+  , DbDomain (nfcIdentDomainObj r)
+  , DbDomain (lifecycleTagDomainObj r)
+  , DbComposite (stagingArmObj r)
+  , DbComposite (applyingArmObj r)
+  , DbComposite (lifecycleCellObj r)
+  , DbDomain (installationLifecycleDomainObj r) ]
+
+||| What `grizzle migrate` does to an installed installation through `transition`, each under the internals lock:
+||| - Fence: Ready to MigratingCrossing, before a parallel crossing (`fence`);
 ||| - Apply: the next folder from Ready, staying Ready (`serveFromReady`);
-||| - Retry: the fenced folder from Migrating (its first attempt or a retry), ending Ready (`serveRetry`);
-||| - Rollback: Migrating to Ready with nothing applied, giving a failed folder up (`rollback`).
-||| A move is indexed by the state it leaves and the state it reaches: the three edges the state machine has (a fence,
-||| an apply staying ready, a retry or rollback leaving migrating), and no other is writable.
+||| - Retry: a successor folder from MigratingCrossing, ending Ready (`serveRetry`);
+||| - Rollback: MigratingCrossing to Ready with nothing applied (`rollback`).
 public export
 data Move : InstallationState -> InstallationState -> Type where
-  Fence    : Move Ready Migrating
+  Fence    : Move Ready MigratingCrossing
   Apply    : Move Ready Ready
-  Retry    : Move Migrating Ready
-  Rollback : Move Migrating Ready
+  Retry    : Move MigratingCrossing Ready
+  Rollback : Move MigratingCrossing Ready
 
 -- One internal table: its columns (each NOT NULL under its own name), its primary key and its other constraints.
 table : RootName -> InternalTable -> NonEmpty (InternalColumn, SqlType) -> (pk : KeyShape) -> List TableConstraint -> TableObj
@@ -232,8 +460,8 @@ check t c e = RowCheck (conName t (InternalCheck c)) e
 unqual : {0 ar : Nat} -> InternalColumn -> SqlExpr ar NotNull
 unqual c = EUnqualCol (colOf c)
 
-nonNegative : InternalTable -> TableConstraint
-nonNegative t = check t ColOrdinal (EBinOp OpGte (unqual ColOrdinal) (ELit (LitInt 0)))
+nonNegativeCol : InternalTable -> InternalColumn -> TableConstraint
+nonNegativeCol t c = check t c (EBinOp OpGte (unqual c) (ELit (LitInt 0)))
 
 one : InternalColumn -> KeyShape
 one c = PlainKey (MkNonEmpty (colOf c) []) Refl
@@ -242,43 +470,54 @@ one c = PlainKey (MkNonEmpty (colOf c) []) Refl
 digestLength : InternalTable -> InternalColumn -> TableConstraint
 digestLength t c = check t c (EBinOp OpEq (EFnCall (Catalog FnOctetLength) [unqual c]) (ELit (LitInt 32)))
 
+||| The `<internals>.format_history` table (version int4 PK CHECK (version >= 2), digest digest32 NOT NULL).
+export
+formatHistoryTableObj : RootName -> TableObj
+formatHistoryTableObj r =
+  table r TableFormatHistory (MkNonEmpty (ColVersion, int4) [(ColDigest, TyNamed (digest32Domain r))]) (one ColVersion)
+    [ check TableFormatHistory ColVersion (EBinOp OpGte (unqual ColVersion) (ELit (LitInt internalsFormatVersion))) ]
+
+||| The CHECK constraint `installation__internals_version__check CHECK (internals_version = 2)`.
+export
+installationVersionCheck : TableConstraint
+installationVersionCheck = check TableInstallation ColInternalsVersion (EBinOp OpEq (unqual ColInternalsVersion) (ELit (LitInt internalsFormatVersion)))
+
 ||| The installation's internals tables, created by its first folder:
-||| - `contract`: one row per installation contract the installation has held, its id (32 bytes, the framed SHA-256 of
-|||   its members, Ddl.Snapshot.contractId);
-||| - `contract_member`: each contract's members, one per login (contract, login), each the login's own contract id (32
-|||   bytes); a contract's members are fixed by its id, so its rows are written once and never changed;
-||| - `generation`: one row per applied folder, a folder of no file included: its ordinal the key (never negative), its
-|||   folder unique, its installation contract (not unique: a folder may keep or return to a contract);
-||| - `migration_history`: one receipt per applied file, in order (ordinal, never negative), its folder (a generation's)
-|||   and file unique together, and the SHA-256 digest of its text;
-||| - `installation`: one row (its key `true`, by CHECK), its state (ready or migrating) and advice mode (Off or On);
+||| - `contract`: one row per installation contract the installation has held, its id (32 bytes);
+||| - `contract_member`: each contract's members, one per login (contract, login), each 32 bytes;
+||| - `generation`: one row per applied folder (`generation_ordinal`, `folder`, `contract`);
+||| - `migration_history`: one receipt per applied file (`ordinal`, `folder`, `file`, `digest`);
+||| - `installation`: one row (`id`, `advice_mode`, `lifecycle` sum cell, `internals_version = 2`);
+||| - `format_history`: one row per applied internals format version (`version >= 2`, `digest`);
 ||| - `accepted_contract`: the installation contracts the installation accepts;
-||| - `binding_lease`: one row per leased binding (deployment, login, member), live while it exists;
+||| - `binding_lease`: one row per leased binding (`deployment`, `login`, `member`);
 ||| - `plan_verdict`: the verifier's verdict per mode and statement;
-||| - `cache_probe`: one row (its key `true`, by CHECK), the counter `n` the cache probe reads and `cache_probe_bump`
-|||   moves, written at install and by nothing else, so a binding that answers the same `n` across a bump caches reads.
+||| - `cache_probe`: one row (`id`, `n`).
 export
 internalTables : RootName -> List TableObj
 internalTables r =
   [ table r TableContract (MkNonEmpty (ColId, bytea) []) (one ColId) [digestLength TableContract ColId]
   , table r TableContractMember (MkNonEmpty (ColContract, bytea) [(ColLogin, text), (ColMember, bytea)])
       (PlainKey (MkNonEmpty (colOf ColContract) [colOf ColLogin]) Refl) [digestLength TableContractMember ColMember]
-  , table r TableGeneration (MkNonEmpty (ColOrdinal, int8) [(ColFolder, text), (ColContract, bytea)]) (one ColOrdinal)
-      [ unique TableGeneration (MkNonEmpty ColFolder []) (one ColFolder), nonNegative TableGeneration ]
+  , table r TableGeneration (MkNonEmpty (ColGenerationOrdinal, int8) [(ColFolder, text), (ColContract, bytea)]) (one ColGenerationOrdinal)
+      [ unique TableGeneration (MkNonEmpty ColFolder []) (one ColFolder), nonNegativeCol TableGeneration ColGenerationOrdinal ]
   , table r TableMigrationHistory (MkNonEmpty (ColOrdinal, int8) [(ColFolder, text), (ColFile, text), (ColDigest, bytea)])
       (one ColOrdinal)
       [ unique TableMigrationHistory (MkNonEmpty ColFolder [ColFile]) (PlainKey (MkNonEmpty (colOf ColFolder) [colOf ColFile]) Refl)
-      , nonNegative TableMigrationHistory ]
-  , table r TableInstallation (MkNonEmpty (ColId, TyBuiltin TBool) [(ColState, text), (ColAdviceMode, text)]) (one ColId)
+      , nonNegativeCol TableMigrationHistory ColOrdinal ]
+  , table r TableInstallation
+      (MkNonEmpty (ColId, boolTy) [(ColAdviceMode, text), (ColLifecycle, TyNamed (installationLifecycleDomain r)), (ColInternalsVersion, int4)])
+      (one ColId)
       [ check TableInstallation ColId (unqual ColId)
-      , check TableInstallation ColState (EInList (unqual ColState) (stateLit Ready ::: [stateLit Migrating]))
-      , check TableInstallation ColAdviceMode (EInList (unqual ColAdviceMode) (adviceLit AdviceOffText ::: [adviceLit AdviceOnText])) ]
+      , check TableInstallation ColAdviceMode (EInList (unqual ColAdviceMode) (adviceLit AdviceOffText ::: [adviceLit AdviceOnText]))
+      , installationVersionCheck ]
+  , formatHistoryTableObj r
   , table r TableAcceptedContract (MkNonEmpty (ColContract, bytea) []) (one ColContract) []
   , table r TableBindingLease (MkNonEmpty (ColDeployment, text) [(ColLogin, text), (ColMember, bytea)])
       (PlainKey (MkNonEmpty (colOf ColDeployment) [colOf ColLogin, colOf ColMember]) Refl) []
   , table r TablePlanVerdict (MkNonEmpty (ColMode, text) [(ColStatement, text), (ColVerdict, text), (ColNotes, TyArray text)])
-      (PlainKey (MkNonEmpty (colOf ColMode) [colOf ColStatement]) Refl) [] 
-  , table r TableCacheProbe (MkNonEmpty (ColId, TyBuiltin TBool) [(ColCount, int8)]) (one ColId) [check TableCacheProbe ColId (unqual ColId)] ]
+      (PlainKey (MkNonEmpty (colOf ColMode) [colOf ColStatement]) Refl) []
+  , table r TableCacheProbe (MkNonEmpty (ColId, boolTy) [(ColCount, int8)]) (one ColId) [check TableCacheProbe ColId (unqual ColId)] ]
 
 fkey : RootName -> InternalTable -> InternalColumn -> InternalTable -> InternalColumn -> ForeignKeyObj
 fkey r t c target tc =
@@ -327,14 +566,27 @@ insertKept : {0 ar : Nat} -> RootName -> InternalTable -> List1 InternalColumn -
 insertKept r t cs vs k =
   MkInsertStmt [] (tableRef r t) alias (map colOf cs) (InsertValues (vs ::: [])) (ConflictNothing (ConflictCols (map colOf k))) NoRowsReturned
 
-||| LOCK every internals table the folder reads or writes SHARE ROW EXCLUSIVE NOWAIT, in one statement and one order: a
-||| held lock answers 55P03 at once (the CLI retries in a fresh transaction until its bounded wait ends), and a lease's
-||| registration (ROW EXCLUSIVE) waits for the folder's COMMIT, so the leases read under it are every lease there is.
+||| LOCK every v2 internals table the folder reads or writes SHARE ROW EXCLUSIVE NOWAIT, in one statement and one order.
 export
 historyLock : RootName -> UtilityStmt
 historyLock r =
+  MkUtilityStmt (StmtLockTable (map (tableOf r) (TableMigrationHistory ::: [TableGeneration, TableContract, TableContractMember, TableInstallation, TableAcceptedContract, TableBindingLease, TableFormatHistory]))
+                               ShareRowExclusive NoWait)
+
+||| LOCK every v1 internals table SHARE ROW EXCLUSIVE NOWAIT (used only during the v1 -> v2 format migration).
+export
+v1HistoryLock : RootName -> UtilityStmt
+v1HistoryLock r =
   MkUtilityStmt (StmtLockTable (map (tableOf r) (TableMigrationHistory ::: [TableGeneration, TableContract, TableContractMember, TableInstallation, TableAcceptedContract, TableBindingLease]))
                                ShareRowExclusive NoWait)
+
+||| `LOCK TABLE <internals>.installation, <internals>.generation IN ACCESS EXCLUSIVE MODE NOWAIT`, taken during the
+||| v1 -> v2 format migration so neither `installation` DDL nor `generation` renames ever wait on a lock upgrade while
+||| holding `installation`.
+export
+installationExclusiveLock : RootName -> UtilityStmt
+installationExclusiveLock r =
+  MkUtilityStmt (StmtLockTable (tableOf r TableInstallation ::: [tableOf r TableGeneration]) AccessExclusive NoWait)
 
 ||| The retirement barrier: `LOCK TABLE <internals>.accepted_contract, <internals>.binding_lease IN ACCESS EXCLUSIVE MODE
 ||| NOWAIT`, run first in a folder's transaction when the folder retires a contract (its accepted set loses one). A call
@@ -358,20 +610,57 @@ historyReceipt r =
   MkAdminStmt [int8, text, text, bytea] (BodyInsert (insertOf r TableMigrationHistory (ColOrdinal ::: [ColFolder, ColFile, ColDigest]) (EParam 0 ::: [EParam 1, EParam 2, EParam 3])))
     []
 
-||| The first folder's installation row, ready, under the advice mode ($1), and the cache probe's one row at 0, in one
-||| statement. A second meets either key (23505).
--- The cache probe's one row at 0, a CTE of the installation's first insert.
+||| The first folder's installation row (`ready`, `internals_version = 2`), cache probe row at 0, and `format_history`
+||| row `(2, v2_digest)`, in one statement. A second meets any key (23505).
 cacheProbeCte : RootName -> Cte 1
 cacheProbeCte r =
   MkCte (spell (SubplanName 1)) [] CteDefault
     (BodyInsert (insertOf r TableCacheProbe (ColId ::: [ColCount]) (ELit (LitBool True) ::: [ELit (LitInt 0)])))
 
+formatHistoryInsertStmt : {0 ar : Nat} -> RootName -> InsertStmt ar
+formatHistoryInsertStmt r =
+  insertOf r TableFormatHistory (ColVersion ::: [ColDigest])
+    (ELit (LitInt internalsFormatVersion) ::: [ECast (ELit (LitBytes internalsFormatV2Bytes)) (TyNamed (digest32Domain r))])
+
+export
+formatHistoryInsertBody : RootName -> SqlBody 0
+formatHistoryInsertBody r = BodyInsert (formatHistoryInsertStmt r)
+
+formatHistoryCte : RootName -> Cte 1
+formatHistoryCte r =
+  MkCte (spell (SubplanName 2)) [] CteDefault (BodyInsert (formatHistoryInsertStmt r))
+
 export
 historyInstall : RootName -> AdminStmt
 historyInstall r =
-  MkAdminStmt [text] (BodyInsert (MkInsertStmt [cacheProbeCte r] (tableRef r TableInstallation) alias (map colOf (ColId ::: [ColState, ColAdviceMode]))
-    (InsertValues ((ELit (LitBool True) ::: [stateLit Ready, EParam 0]) ::: [])) NoConflict NoRowsReturned))
+  MkAdminStmt [text]
+    (BodyInsert (MkInsertStmt [cacheProbeCte r, formatHistoryCte r] (tableRef r TableInstallation) alias
+      (map colOf (ColId ::: [ColAdviceMode, ColLifecycle, ColInternalsVersion]))
+      (InsertValues ((ELit (LitBool True) ::: [EParam 0, readyLifecycleExpr r, ELit (LitInt internalsFormatVersion)]) ::: []))
+      NoConflict NoRowsReturned))
     []
+
+||| Inserts the v1 first-folder `cache_probe` and `installation(id, state, advice_mode)` rows when applying a committed
+||| v1-drafted folder prefix on a fresh database before running the v1 -> v2 format upgrade.
+export
+v1HistoryInstall : RootName -> AdminStmt
+v1HistoryInstall r =
+  MkAdminStmt [text]
+    (BodyInsert (MkInsertStmt [cacheProbeCte r] (tableRef r TableInstallation) alias
+      (map colOf (ColId ::: [ColState, ColAdviceMode]))
+      (InsertValues ((ELit (LitBool True) ::: [tagLit TagReady, EParam 0]) ::: []))
+      NoConflict NoRowsReturned))
+    []
+
+||| Updates the existing v1 installation row in place to v2 (`lifecycle = ready`, `internals_version = 2`), used only
+||| inside the v1 -> v2 format migration transaction after adding nullable columns (zero table rewrite).
+export
+formatUpgradeUpdateRowBody : RootName -> SqlBody 0
+formatUpgradeUpdateRowBody r =
+  BodyUpdate (MkUpdateStmt [] (tableRef r TableInstallation) alias
+    (MkSetAssign (colOf ColLifecycle) (readyLifecycleExpr r)
+     ::: [MkSetAssign (colOf ColInternalsVersion) (ELit (LitInt internalsFormatVersion))])
+    [] DmlNoWhere NoReturning)
 
 -- `transition(from, to)` for one move: its states its type's, so no caller can state an edge the machine lacks.
 moveBody : {0 ar : Nat} -> RootName -> InstallationState -> InstallationState -> SqlBody ar
@@ -402,6 +691,41 @@ historyServeFromReady r = moveCall r Apply
 export
 historyServeRetry : RootName -> AdminStmt
 historyServeRetry r = moveCall r Retry
+
+||| Calls `<internals>.advance_staging($1 ordinal, $2 folder, $3 digest, $4 step)`.
+export
+historyAdvanceStaging : RootName -> AdminStmt
+historyAdvanceStaging r =
+  MkAdminStmt [int8, text, bytea, text]
+    (BodySelect (select (SelectExpr (EFnCall (Installed (Internals r (Fixed AdvanceStagingFn))) [EParam 0, EParam 1, EParam 2, EParam 3]) DerivedLabel ::: []) [] NoWhere []))
+    [MkColumn (identText (spell (Fixed AdvanceStagingFn))) boolTy]
+
+||| Calls `<internals>.enter_applying($1 target_tag, $2 ordinal, $3 folder, $4 retirement_set, $5 revoked_logins, $6 first_digest, $7 pending_no_tx, $8 first_is_stage2)`.
+export
+historyEnterApplying : RootName -> AdminStmt
+historyEnterApplying r =
+  MkAdminStmt [text, int8, text, TyArray bytea, TyArray text, TyArray bytea, TyArray bytea, boolTy]
+    (BodySelect (select (SelectExpr (EFnCall (Installed (Internals r (Fixed EnterApplyingFn)))
+       [EParam 0, EParam 1, EParam 2, EParam 3, EParam 4, EParam 5, EParam 6, EParam 7]) DerivedLabel ::: []) [] NoWhere []))
+    [MkColumn (identText (spell (Fixed EnterApplyingFn))) boolTy]
+
+||| Calls `<internals>.advance_applying($1 ordinal, $2 folder, $3 digest, $4 step, $5 is_stage2)`.
+export
+historyAdvanceApplying : RootName -> AdminStmt
+historyAdvanceApplying r =
+  MkAdminStmt [int8, text, bytea, text, boolTy]
+    (BodySelect (select (SelectExpr (EFnCall (Installed (Internals r (Fixed AdvanceApplyingFn)))
+       [EParam 0, EParam 1, EParam 2, EParam 3, EParam 4]) DerivedLabel ::: []) [] NoWhere []))
+    [MkColumn (identText (spell (Fixed AdvanceApplyingFn))) boolTy]
+
+||| Calls `<internals>.finish_applying($1 ordinal, $2 folder)`.
+export
+historyFinishApplying : RootName -> AdminStmt
+historyFinishApplying r =
+  MkAdminStmt [int8, text]
+    (BodySelect (select (SelectExpr (EFnCall (Installed (Internals r (Fixed FinishApplyingFn)))
+       [EParam 0, EParam 1]) DerivedLabel ::: []) [] NoWhere []))
+    [MkColumn (identText (spell (Fixed FinishApplyingFn))) boolTy]
 
 ||| The installation's advice mode ($1), in the folder's transaction.
 export
@@ -545,27 +869,64 @@ historyConnectGrantable =
                         [] NoWhere []))
     [MkColumn (identText (spell (Alias 0))) (TyBuiltin TBool)]
 
-||| The installation's one row: its state and advice mode.
+||| The v2 installation's one row: its lifecycle tag (`text`), advice mode (`text`), internals version (`int4`),
+||| and active folder (`text`, empty in `ready` and `migrating_crossing`).
 export
 historyInstallation : RootName -> AdminStmt
-historyInstallation r = readOf r TableInstallation ((ColState, text) ::: [(ColAdviceMode, text)]) []
+historyInstallation r =
+  MkAdminStmt []
+    (BodySelect (select
+      (SelectExpr (ECast (EFieldAccess (ECol alias (colOf ColLifecycle)) (spell (Fixed ArmTagCol))) text) (Labelled (spell (Fixed ArmTagCol)))
+       ::: [ item alias ColAdviceMode
+           , item alias ColInternalsVersion
+           , SelectExpr
+               (ECaseSimple (EFieldAccess (ECol alias (colOf ColLifecycle)) (spell (Fixed ArmTagCol)))
+                 ((tagLit TagStaging, ECast (EFieldAccess (ESumArm (ECol alias (colOf ColLifecycle)) (spell (Fixed ArmStagingCol))) (colOf ColFolder)) text)
+                  ::: [ (tagLit TagApplyingServing, ECast (EFieldAccess (ESumArm (ECol alias (colOf ColLifecycle)) (spell (Fixed ArmApplyingCol))) (colOf ColFolder)) text)
+                      , (tagLit TagApplyingFenced, ECast (EFieldAccess (ESumArm (ECol alias (colOf ColLifecycle)) (spell (Fixed ArmApplyingCol))) (colOf ColFolder)) text) ])
+                 (lit ""))
+               (Labelled (colOf ColFolder)) ])
+      [FromTable (tableRef r TableInstallation) alias] NoWhere []))
+    [ MkColumn (identText (spell (Fixed ArmTagCol))) text
+    , MkColumn (identText (colOf ColAdviceMode)) text
+    , MkColumn (identText (colOf ColInternalsVersion)) int4
+    , MkColumn (identText (colOf ColFolder)) text ]
+
+||| Reads the v1 installation row (`state`, `advice_mode`), used only during the v1 -> v2 format migration.
+export
+v1HistoryInstallation : RootName -> AdminStmt
+v1HistoryInstallation r = readOf r TableInstallation ((ColState, text) ::: [(ColAdviceMode, text)]) []
 
 ||| Every accepted installation contract's id, in order.
 export
 historyAccepted : RootName -> AdminStmt
 historyAccepted r = readOf r TableAcceptedContract ((ColContract, bytea) ::: []) [ascBy ColContract]
 
-||| One generation row: ordinal ($1), folder ($2), installation contract ($3, its id).
+||| One generation row: generation_ordinal ($1), folder ($2), installation contract ($3, its id).
 export
 historyGeneration : RootName -> AdminStmt
 historyGeneration r =
-  MkAdminStmt [int8, text, bytea] (BodyInsert (insertOf r TableGeneration (ColOrdinal ::: [ColFolder, ColContract]) (EParam 0 ::: [EParam 1, EParam 2])))
+  MkAdminStmt [int8, text, bytea] (BodyInsert (insertOf r TableGeneration (ColGenerationOrdinal ::: [ColFolder, ColContract]) (EParam 0 ::: [EParam 1, EParam 2])))
     []
 
-||| Every generation in ordinal order: contract, folder, ordinal.
+||| Every generation in ordinal order: contract, folder, generation_ordinal.
 export
 historyGenerations : RootName -> AdminStmt
-historyGenerations r = readOf r TableGeneration ((ColContract, bytea) ::: [(ColFolder, text), (ColOrdinal, int8)]) [ascBy ColOrdinal]
+historyGenerations r = readOf r TableGeneration ((ColContract, bytea) ::: [(ColFolder, text), (ColGenerationOrdinal, int8)]) [ascBy ColGenerationOrdinal]
+
+||| Inserts one v1 generation row (`ordinal`, `folder`, `contract`), used only when applying committed v1-drafted
+||| folders before the v1 -> v2 format upgrade.
+export
+v1HistoryGeneration : RootName -> AdminStmt
+v1HistoryGeneration r =
+  MkAdminStmt [int8, text, bytea]
+    (BodyInsert (insertOf r TableGeneration (ColOrdinal ::: [ColFolder, ColContract]) (EParam 0 ::: [EParam 1, EParam 2])))
+    []
+
+||| Reads v1 generations (`contract`, `folder`, `ordinal`), used only during the v1 -> v2 format migration.
+export
+v1HistoryGenerations : RootName -> AdminStmt
+v1HistoryGenerations r = readOf r TableGeneration ((ColContract, bytea) ::: [(ColFolder, text), (ColOrdinal, int8)]) [ascBy ColOrdinal]
 
 ||| Every contract member as it stands, in key order: contract, login, member.
 export
@@ -642,7 +1003,7 @@ readInstallation st cs =
   where
     stateOf : String -> Either InstallationFault InstallationState
     stateOf "ready" = Right Ready
-    stateOf "migrating" = Right Migrating
+    stateOf "migrating_crossing" = Right MigratingCrossing
     stateOf other = Left (UnknownState other)
 
 

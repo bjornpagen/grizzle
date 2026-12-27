@@ -1,1 +1,1 @@
-GRANT INSERT (mode) ON TABLE "__grizzle__TimebackLists".plan_verdict TO "TimebackLists__internals";
+CREATE INDEX "MediaContentName__contentName__idx" ON "TimebackStored"."MediaContentName" USING btree ("contentName");

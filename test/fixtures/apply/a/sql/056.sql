@@ -1,1 +1,1 @@
-GRANT INSERT (statement) ON TABLE "__grizzle__TimebackLists".plan_verdict TO "TimebackLists__internals";
+ALTER TABLE "TimebackStored"."ModulePath" ADD CONSTRAINT "TimebackStored_in_ModulePath_112" FOREIGN KEY ("configDigest") REFERENCES "TimebackStored"."MediaFile" ("mediaDigest");

@@ -242,7 +242,7 @@ const appScript = Arr.join(
 		`const counts = (await db.query('SELECT edition, count(*)::int AS n FROM "${root}"."Item" GROUP BY edition ORDER BY edition')).rows`,
 		`const semItems = (await db.query('SELECT id, kind, title FROM "${root}"."Item" WHERE edition = $1 ORDER BY id', ["ed_sem"])).rows`,
 		`const semGroupings = (await db.query('SELECT id FROM "${root}"."GroupingItem" WHERE edition = $1 ORDER BY id', ["ed_sem"])).rows.map((r) => r.id)`,
-		`const applyFn = (await db.query("SELECT prosrc FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = '__grizzle__${root}' AND p.proname LIKE 'a\\_\\_%'")).rows[0]?.prosrc ?? ""`,
+		`const applyFn = (await db.query("SELECT prosrc FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = '__grizzle__${root}' AND pg_catalog.starts_with(p.proname, 'a__')")).rows[0]?.prosrc ?? ""`,
 		`await db.end()`,
 		`console.log(JSON.stringify({`,
 		`  cold4000Docs: describeDocs(cold4000Res),`,

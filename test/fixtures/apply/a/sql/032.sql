@@ -1,1 +1,1 @@
-CREATE TABLE "__grizzle__TimebackLists".generation (ordinal int8 CONSTRAINT ordinal__not_null NOT NULL, folder text CONSTRAINT folder__not_null NOT NULL, contract bytea CONSTRAINT contract__not_null NOT NULL, CONSTRAINT generation__pkey PRIMARY KEY (ordinal), CONSTRAINT generation__folder__key UNIQUE (folder), CONSTRAINT generation__ordinal__check CHECK (ordinal >= 0)) USING heap;
+CREATE DOMAIN "__grizzle__TimebackLists".digest32 AS bytea NOT NULL CONSTRAINT digest32__len CHECK (pg_catalog.octet_length(VALUE) = 32);

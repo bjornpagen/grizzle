@@ -1,10 +1,1 @@
-GRANT "TimebackLists__internals" TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
-GRANT CREATE ON SCHEMA "__grizzle__TimebackLists" TO "TimebackLists__internals";
-CREATE FUNCTION "__grizzle__TimebackLists".cache_probe_bump() RETURNS int8 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET row_security = on SET plan_cache_mode = force_generic_plan SET TimeZone = 'UTC' SET DateStyle = 'ISO, YMD' SET IntervalStyle = 'postgres' SET extra_float_digits = 1 AS E'UPDATE "__grizzle__TimebackLists".cache_probe AS g__0 SET n = g__0.n + 1 RETURNING g__0.n AS n';
-REVOKE ALL ON FUNCTION "__grizzle__TimebackLists".cache_probe_bump() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION "__grizzle__TimebackLists".cache_probe_bump() TO "l__TimebackLists__timeback_loader_app";
-GRANT EXECUTE ON FUNCTION "__grizzle__TimebackLists".cache_probe_bump() TO "l__TimebackLists__timeback_writer_app";
-GRANT EXECUTE ON FUNCTION "__grizzle__TimebackLists".cache_probe_bump() TO "l__TimebackLists__timeback_reader_app";
-ALTER FUNCTION "__grizzle__TimebackLists".cache_probe_bump() OWNER TO "TimebackLists__internals";
-REVOKE CREATE ON SCHEMA "__grizzle__TimebackLists" FROM "TimebackLists__internals";
-REVOKE "TimebackLists__internals" FROM CURRENT_USER;
+CREATE TABLE "__grizzle__TimebackLists".installation (id bool CONSTRAINT id__not_null NOT NULL, advice_mode text CONSTRAINT advice_mode__not_null NOT NULL, lifecycle "__grizzle__TimebackLists".installation_lifecycle CONSTRAINT lifecycle__not_null NOT NULL, internals_version int4 CONSTRAINT internals_version__not_null NOT NULL, CONSTRAINT installation__pkey PRIMARY KEY (id), CONSTRAINT installation__id__check CHECK (id), CONSTRAINT installation__advice_mode__check CHECK (advice_mode IN (E'Off', E'On')), CONSTRAINT installation__internals_version__check CHECK (internals_version = 2)) USING heap;

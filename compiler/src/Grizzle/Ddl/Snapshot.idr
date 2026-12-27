@@ -437,11 +437,11 @@ export
 snapshotJson : Snapshot -> Json
 snapshotJson s = JObject (map (\f => (fieldText f, fieldJson s f)) snapshotFields)
 
-||| Whether two snapshots represent the exact same canonical snapshot, compared field-by-field without serializing
-||| their objects or descriptions to text.
+||| Whether two snapshots represent the exact same canonical snapshot, comparing `aObjs` against `b.objects` (used when
+||| projecting a committed v1 internals object set to v2 across the v1 -> v2 format boundary).
 export
-sameSnapshot : Snapshot -> Snapshot -> Bool
-sameSnapshot a b =
+sameSnapshotWithObjects : List StoredObject -> Snapshot -> Snapshot -> Bool
+sameSnapshotWithObjects aObjs a b =
   a.root == b.root
     && adviceModeText a.adviceMode == adviceModeText b.adviceMode
     && a.generation.ordinal == b.generation.ordinal
@@ -449,7 +449,7 @@ sameSnapshot a b =
     && windowJson a.window == windowJson b.window
     && a.codebook == b.codebook
     && sameAccepted a.accepted b.accepted
-    && a.objects == b.objects
+    && aObjs == b.objects
     && recordedGenerationJson a.recorded == recordedGenerationJson b.recorded
     && encodeDescJson a.description == encodeDescJson b.description
   where
@@ -463,6 +463,12 @@ sameSnapshot a b =
     sameAccepted [] [] = True
     sameAccepted (x :: xs) (y :: ys) = sameMembers (forget x.members) (forget y.members) && sameAccepted xs ys
     sameAccepted _ _ = False
+
+||| Whether two snapshots represent the exact same canonical snapshot, compared field-by-field without serializing
+||| their objects or descriptions to text.
+export
+sameSnapshot : Snapshot -> Snapshot -> Bool
+sameSnapshot a b = sameSnapshotWithObjects a.objects a b
 
 -- Reading -----------------------------------------------------------------------------------------------------------
 

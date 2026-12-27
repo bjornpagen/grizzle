@@ -193,6 +193,9 @@ mutual
   plainExpr (ESetConfig _ _ v) = plainExpr v
   plainExpr (ECurrentSetting _) = True
   plainExpr (ECurrentSettingMissingOk _) = True
+  plainExpr (EArrayLower e) = plainExpr e
+  plainExpr (EArrayNdims e) = plainExpr e
+  plainExpr (EArrayNoNulls _ e) = plainExpr e
   plainExpr EAggCountStar = True
   plainExpr (EAggNullable c) = plainAgg c
   plainExpr (EAggOfGroup c) = plainAgg c
@@ -678,6 +681,9 @@ mutual
   exprHasAgg (EFnCall _ xs) = exprsHaveAgg xs
   exprHasAgg (ESetConfig _ _ x) = exprHasAgg x
   exprHasAgg (ECoalesce a b) = exprHasAgg a || exprHasAgg b
+  exprHasAgg (EArrayLower x) = exprHasAgg x
+  exprHasAgg (EArrayNdims x) = exprHasAgg x
+  exprHasAgg (EArrayNoNulls _ x) = exprHasAgg x
   exprHasAgg (ECase (w ::: ws) e) = whenHasAgg w || whensHaveAgg ws || exprHasAgg e
   exprHasAgg (ECaseSimple s (w ::: ws) e) = exprHasAgg s || whenHasAgg w || whensHaveAgg ws || exprHasAgg e
   exprHasAgg (EArray _ xs) = exprsHaveAgg xs

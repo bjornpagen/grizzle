@@ -581,6 +581,13 @@ data FixedObj
   | RankLevel | RankCount
   -- the watch hub's (Watch.Hub): its floor's one-row table, its column, key and NOT NULL, and its two functions
   | WatchFloorTable | WatchFloorColumn | WatchFloorKey | WatchFloorNotNull | WatchPollFn | WatchGcFn
+  -- internals format v2: format_history, generation_ordinal, lifecycle cell types/domains/fields/checks, and CAS helpers
+  | FormatHistoryTable | GenerationOrdinalCol | InstallationLifecycleCol | InstallationInternalsVersion | FormatVersionCol
+  | Digest32Domain | NfcIdentDomain | LifecycleTagDomain | StagingArmType | ApplyingArmType | LifecycleCellType
+  | InstallationLifecycleDomain | Digest32LenCheck | NfcIdentNfcCheck | LifecycleTagArmCheck | InstallationLifecycleArmsCheck
+  | ArmTagCol | ArmStagingCol | ArmApplyingCol | ArmSegmentDigestsCol | ArmPendingNoTxCol | ArmStage2CountCol
+  | ArmRetirementSetCol | ArmRevokedLoginsCol
+  | AdvanceStagingFn | EnterApplyingFn | AdvanceApplyingFn | FinishApplyingFn
 
 public export
 fixedText : FixedObj -> String
@@ -664,6 +671,34 @@ fixedText WatchFloorKey = "watch_floor__pkey"
 fixedText WatchFloorNotNull = "watch_floor__floor__not_null"
 fixedText WatchPollFn = "watch_poll"
 fixedText WatchGcFn = "watch_gc"
+fixedText FormatHistoryTable = "format_history"
+fixedText GenerationOrdinalCol = "generation_ordinal"
+fixedText InstallationLifecycleCol = "lifecycle"
+fixedText InstallationInternalsVersion = "internals_version"
+fixedText FormatVersionCol = "version"
+fixedText Digest32Domain = "digest32"
+fixedText NfcIdentDomain = "nfc_ident"
+fixedText LifecycleTagDomain = "lifecycle_tag"
+fixedText StagingArmType = "staging_arm"
+fixedText ApplyingArmType = "applying_arm"
+fixedText LifecycleCellType = "lifecycle_cell"
+fixedText InstallationLifecycleDomain = "installation_lifecycle"
+fixedText Digest32LenCheck = "digest32__len"
+fixedText NfcIdentNfcCheck = "nfc_ident__nfc"
+fixedText LifecycleTagArmCheck = "lifecycle_tag__arm"
+fixedText InstallationLifecycleArmsCheck = "installation_lifecycle__arms"
+fixedText ArmTagCol = "tag"
+fixedText ArmStagingCol = "staging"
+fixedText ArmApplyingCol = "applying"
+fixedText ArmSegmentDigestsCol = "segment_digests"
+fixedText ArmPendingNoTxCol = "pending_no_tx"
+fixedText ArmStage2CountCol = "stage2_count"
+fixedText ArmRetirementSetCol = "retirement_set"
+fixedText ArmRevokedLoginsCol = "revoked_logins"
+fixedText AdvanceStagingFn = "advance_staging"
+fixedText EnterApplyingFn = "enter_applying"
+fixedText AdvanceApplyingFn = "advance_applying"
+fixedText FinishApplyingFn = "finish_applying"
 
 ||| Every fixed object, each once.
 public export
@@ -679,7 +714,13 @@ allFixed =
   , LocalKeys, LocalTwice, LocalDiscard, LocalConstraint, LocalLock, LocalC, LocalV, LocalK, LocalL, LocalE, LocalId
   , LocalX, LocalD, LocalA, LocalR, LocalN, LocalP, LocalT, LargeObjectGuardFn, LargeObjectConstraint, NestOrdinal, GateFn, GateConstraint, CallGateView
   , LoadDocument, LoadOrdinal, LoadSettled, RankLevel, RankCount
-  , WatchFloorTable, WatchFloorColumn, WatchFloorKey, WatchFloorNotNull, WatchPollFn, WatchGcFn ]
+  , WatchFloorTable, WatchFloorColumn, WatchFloorKey, WatchFloorNotNull, WatchPollFn, WatchGcFn
+  , FormatHistoryTable, GenerationOrdinalCol, InstallationLifecycleCol, InstallationInternalsVersion, FormatVersionCol
+  , Digest32Domain, NfcIdentDomain, LifecycleTagDomain, StagingArmType, ApplyingArmType, LifecycleCellType
+  , InstallationLifecycleDomain, Digest32LenCheck, NfcIdentNfcCheck, LifecycleTagArmCheck, InstallationLifecycleArmsCheck
+  , ArmTagCol, ArmStagingCol, ArmApplyingCol, ArmSegmentDigestsCol, ArmPendingNoTxCol, ArmStage2CountCol
+  , ArmRetirementSetCol, ArmRevokedLoginsCol
+  , AdvanceStagingFn, EnterApplyingFn, AdvanceApplyingFn, FinishApplyingFn ]
   ++ map FixedHelper allHelpers
 
 -- Whether no fixed name is `tag`, or begins with `tag` and `__`.
@@ -768,6 +809,34 @@ fixedTag WatchFloorKey = 90
 fixedTag WatchFloorNotNull = 91
 fixedTag WatchPollFn = 92
 fixedTag WatchGcFn = 93
+fixedTag FormatHistoryTable = 94
+fixedTag GenerationOrdinalCol = 95
+fixedTag InstallationLifecycleCol = 96
+fixedTag InstallationInternalsVersion = 97
+fixedTag FormatVersionCol = 98
+fixedTag Digest32Domain = 99
+fixedTag NfcIdentDomain = 100
+fixedTag LifecycleTagDomain = 101
+fixedTag StagingArmType = 102
+fixedTag ApplyingArmType = 103
+fixedTag LifecycleCellType = 104
+fixedTag InstallationLifecycleDomain = 105
+fixedTag Digest32LenCheck = 106
+fixedTag NfcIdentNfcCheck = 107
+fixedTag LifecycleTagArmCheck = 108
+fixedTag InstallationLifecycleArmsCheck = 109
+fixedTag ArmTagCol = 110
+fixedTag ArmStagingCol = 111
+fixedTag ArmApplyingCol = 112
+fixedTag ArmSegmentDigestsCol = 113
+fixedTag ArmPendingNoTxCol = 114
+fixedTag ArmStage2CountCol = 115
+fixedTag ArmRetirementSetCol = 116
+fixedTag ArmRevokedLoginsCol = 117
+fixedTag AdvanceStagingFn = 118
+fixedTag EnterApplyingFn = 119
+fixedTag AdvanceApplyingFn = 120
+fixedTag FinishApplyingFn = 121
 
 export
 Eq FixedObj where
@@ -837,13 +906,14 @@ public export
 data InternalTable
   = TableMigrationHistory | TableInstallation | TableBindingLease | TablePlanVerdict | TableGeneration
   | TableAcceptedContract | TableCacheProbe | TableBindingManifest | TableContract | TableContractMember
+  | TableFormatHistory
 
 ||| Every internals table.
 export
 allInternalTables : List InternalTable
 allInternalTables =
   [ TableMigrationHistory, TableInstallation, TableBindingLease, TablePlanVerdict, TableGeneration, TableAcceptedContract
-  , TableCacheProbe, TableBindingManifest, TableContract, TableContractMember ]
+  , TableCacheProbe, TableBindingManifest, TableContract, TableContractMember, TableFormatHistory ]
 
 ||| The fixed object an internals table is.
 export
@@ -858,6 +928,7 @@ internalTable TableCacheProbe = CacheProbeTable
 internalTable TableBindingManifest = BindingManifestTable
 internalTable TableContract = ContractTable
 internalTable TableContractMember = ContractMemberTable
+internalTable TableFormatHistory = FormatHistoryTable
 
 export
 Eq InternalTable where
@@ -866,20 +937,23 @@ Eq InternalTable where
 ||| An internals table's column: only these stand in an internals table's constraint.
 public export
 data InternalColumn
-  = ColOrdinal | ColFolder | ColFile | ColDigest | ColContract | ColId | ColState | ColAdviceMode
+  = ColOrdinal | ColGenerationOrdinal | ColFolder | ColFile | ColDigest | ColContract | ColId | ColState
+  | ColAdviceMode | ColLifecycle | ColInternalsVersion | ColVersion
   | ColDeployment | ColMember | ColLogin | ColMode | ColStatement | ColVerdict | ColNotes | ColCount
 
 ||| Every internals column.
 export
 allInternalColumns : List InternalColumn
 allInternalColumns =
-  [ ColOrdinal, ColFolder, ColFile, ColDigest, ColContract, ColId, ColState, ColAdviceMode, ColDeployment
-  , ColMember, ColLogin, ColMode, ColStatement, ColVerdict, ColNotes, ColCount ]
+  [ ColOrdinal, ColGenerationOrdinal, ColFolder, ColFile, ColDigest, ColContract, ColId, ColState, ColAdviceMode
+  , ColLifecycle, ColInternalsVersion, ColVersion, ColDeployment, ColMember, ColLogin, ColMode, ColStatement
+  , ColVerdict, ColNotes, ColCount ]
 
 ||| The fixed object an internals column is.
 export
 internalColumn : InternalColumn -> FixedObj
 internalColumn ColOrdinal = HistoryOrdinal
+internalColumn ColGenerationOrdinal = GenerationOrdinalCol
 internalColumn ColFolder = HistoryFolder
 internalColumn ColFile = HistoryFile
 internalColumn ColDigest = HistoryDigest
@@ -887,6 +961,9 @@ internalColumn ColContract = HistoryContract
 internalColumn ColId = InstallationId
 internalColumn ColState = InstallationState
 internalColumn ColAdviceMode = InstallationAdviceMode
+internalColumn ColLifecycle = InstallationLifecycleCol
+internalColumn ColInternalsVersion = InstallationInternalsVersion
+internalColumn ColVersion = FormatVersionCol
 internalColumn ColDeployment = LeaseDeployment
 internalColumn ColMember = MemberColumn
 internalColumn ColLogin = LoginColumn
@@ -1380,6 +1457,34 @@ fixedSpace VerdictMode = InternalColumnSpace
 fixedSpace VerdictStatement = InternalColumnSpace
 fixedSpace VerdictVerdict = InternalColumnSpace
 fixedSpace VerdictNotes = InternalColumnSpace
+fixedSpace FormatHistoryTable = InternalRelationSpace
+fixedSpace GenerationOrdinalCol = InternalColumnSpace
+fixedSpace InstallationLifecycleCol = InternalColumnSpace
+fixedSpace InstallationInternalsVersion = InternalColumnSpace
+fixedSpace FormatVersionCol = InternalColumnSpace
+fixedSpace Digest32Domain = InternalRelationSpace
+fixedSpace NfcIdentDomain = InternalRelationSpace
+fixedSpace LifecycleTagDomain = InternalRelationSpace
+fixedSpace StagingArmType = InternalRelationSpace
+fixedSpace ApplyingArmType = InternalRelationSpace
+fixedSpace LifecycleCellType = InternalRelationSpace
+fixedSpace InstallationLifecycleDomain = InternalRelationSpace
+fixedSpace Digest32LenCheck = ConstraintSpace
+fixedSpace NfcIdentNfcCheck = ConstraintSpace
+fixedSpace LifecycleTagArmCheck = ConstraintSpace
+fixedSpace InstallationLifecycleArmsCheck = ConstraintSpace
+fixedSpace ArmTagCol = InternalColumnSpace
+fixedSpace ArmStagingCol = InternalColumnSpace
+fixedSpace ArmApplyingCol = InternalColumnSpace
+fixedSpace ArmSegmentDigestsCol = InternalColumnSpace
+fixedSpace ArmPendingNoTxCol = InternalColumnSpace
+fixedSpace ArmStage2CountCol = InternalColumnSpace
+fixedSpace ArmRetirementSetCol = InternalColumnSpace
+fixedSpace ArmRevokedLoginsCol = InternalColumnSpace
+fixedSpace AdvanceStagingFn = InternalFunctionSpace
+fixedSpace EnterApplyingFn = InternalFunctionSpace
+fixedSpace AdvanceApplyingFn = InternalFunctionSpace
+fixedSpace FinishApplyingFn = InternalFunctionSpace
 
 contentSpace : ContentKind -> Space
 contentSpace WriteFn = InternalFunctionSpace
@@ -1679,6 +1784,34 @@ fixedLead VerdictMode = ByFixed VerdictMode Refl
 fixedLead VerdictStatement = ByFixed VerdictStatement Refl
 fixedLead VerdictVerdict = ByFixed VerdictVerdict Refl
 fixedLead VerdictNotes = ByFixed VerdictNotes Refl
+fixedLead FormatHistoryTable = ByFixed FormatHistoryTable Refl
+fixedLead GenerationOrdinalCol = ByFixed GenerationOrdinalCol Refl
+fixedLead InstallationLifecycleCol = ByFixed InstallationLifecycleCol Refl
+fixedLead InstallationInternalsVersion = ByFixed InstallationInternalsVersion Refl
+fixedLead FormatVersionCol = ByFixed FormatVersionCol Refl
+fixedLead Digest32Domain = ByFixed Digest32Domain Refl
+fixedLead NfcIdentDomain = ByFixed NfcIdentDomain Refl
+fixedLead LifecycleTagDomain = ByFixed LifecycleTagDomain Refl
+fixedLead StagingArmType = ByFixed StagingArmType Refl
+fixedLead ApplyingArmType = ByFixed ApplyingArmType Refl
+fixedLead LifecycleCellType = ByFixed LifecycleCellType Refl
+fixedLead InstallationLifecycleDomain = ByFixed InstallationLifecycleDomain Refl
+fixedLead Digest32LenCheck = ByFixed Digest32LenCheck Refl
+fixedLead NfcIdentNfcCheck = ByFixed NfcIdentNfcCheck Refl
+fixedLead LifecycleTagArmCheck = ByFixed LifecycleTagArmCheck Refl
+fixedLead InstallationLifecycleArmsCheck = ByFixed InstallationLifecycleArmsCheck Refl
+fixedLead ArmTagCol = ByFixed ArmTagCol Refl
+fixedLead ArmStagingCol = ByFixed ArmStagingCol Refl
+fixedLead ArmApplyingCol = ByFixed ArmApplyingCol Refl
+fixedLead ArmSegmentDigestsCol = ByFixed ArmSegmentDigestsCol Refl
+fixedLead ArmPendingNoTxCol = ByFixed ArmPendingNoTxCol Refl
+fixedLead ArmStage2CountCol = ByFixed ArmStage2CountCol Refl
+fixedLead ArmRetirementSetCol = ByFixed ArmRetirementSetCol Refl
+fixedLead ArmRevokedLoginsCol = ByFixed ArmRevokedLoginsCol Refl
+fixedLead AdvanceStagingFn = ByFixed AdvanceStagingFn Refl
+fixedLead EnterApplyingFn = ByFixed EnterApplyingFn Refl
+fixedLead AdvanceApplyingFn = ByFixed AdvanceApplyingFn Refl
+fixedLead FinishApplyingFn = ByFixed FinishApplyingFn Refl
 
 derivedLead : (k : DerivedKind) -> Lead (derivedSpace k)
 derivedLead PrimaryKeyName = Untagged Refl

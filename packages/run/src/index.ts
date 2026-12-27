@@ -102,7 +102,7 @@ export { DenQueue, type WakeQueue, type WakeRequest, type WakeService } from "#r
 export * as denQueue from "#run/den-queue.ts"
 export * as denCloudflareQueue from "#run/den-cloudflare-queue.ts"
 export { frozen, type Pattern } from "#run/kit.ts"
-export type { Admin, AdminHistory } from "#run/admin.ts"
+export type { Admin, AdminFormatUpgrade, AdminHistory } from "#run/admin.ts"
 export * as json from "#run/json.ts"
 export { Decimal } from "@bjornpagen/grizzle-text/decimal"
 export { Sha256 } from "@bjornpagen/grizzle-text/digest"

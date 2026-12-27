@@ -350,7 +350,7 @@ export const migratePipelinesSegmentsToBoundedRoundTripsAndReportsHonestly = pro
 						assert.equal(initRep.connections, 1)
 						assert.ok(
 							initRep.mainRoundTrips <= maxSingleSegmentRoundTrips,
-							`1_init (269 files) must use <= ${String(maxSingleSegmentRoundTrips)} RTTs, observed ${String(initRep.mainRoundTrips)}`
+							`1_init (246 files) must use <= ${String(maxSingleSegmentRoundTrips)} RTTs, observed ${String(initRep.mainRoundTrips)}`
 						)
 
 						if (scenario === "singleSegmentScalingAndWan") {
@@ -482,7 +482,7 @@ export const migratePipelinesSegmentsToBoundedRoundTripsAndReportsHonestly = pro
 							)
 							assert.deepEqual(
 								receipts,
-								[String(269 + 20 + 200 + 100 + 100)],
+								[String(246 + 20 + 200 + 100 + 100)],
 								"all receipts recorded across every folder"
 							)
 							return

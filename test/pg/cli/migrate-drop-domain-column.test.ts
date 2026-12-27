@@ -354,7 +354,7 @@ export const dropsDomainTypedColumnOfPopulatedTableOnline = property.exhaust(sce
 						)
 						assert.deepEqual(
 							yield* q(
-								`SELECT count(*) FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace JOIN pg_catalog.pg_class c ON c.oid = t.typrelid WHERE n.nspname IN ('${root}', '__grizzle__${root}') AND t.typtype = 'c' AND c.relkind = 'c'`
+								`SELECT count(*) FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace JOIN pg_catalog.pg_class c ON c.oid = t.typrelid WHERE n.nspname IN ('${root}', '__grizzle__${root}') AND t.typtype = 'c' AND c.relkind = 'c' AND NOT (n.nspname = '__grizzle__${root}' AND t.typname IN ('staging_arm', 'applying_arm', 'lifecycle_cell'))`
 							),
 							["0"],
 							"all composite types for the dropped column are gone"

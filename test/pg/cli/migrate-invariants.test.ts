@@ -102,6 +102,7 @@ import {
 	parseSnapshot,
 	pgWireProxy,
 	qtiProjectForRoot,
+	qtiProjectForRootWithFormat,
 	rootForDb,
 	runBinDirect,
 	runBinOverProxy,
@@ -165,7 +166,7 @@ gitdir=$(resolve_gitdir "$checkout") || {
 	orig=$(dirname "$(dirname "$pnpm_real")")
 	gitdir=$(resolve_gitdir "$orig")
 }
-git --git-dir="$gitdir" archive "$pin" -- packages/cli packages/run package.json | tar -x -C "$out"
+git --git-dir="$gitdir" archive "$pin" -- packages/cli packages/run package.json test/fixtures/apply test/fixtures/next-gate | tar -x -C "$out"
 ln -s "$checkout/node_modules" "$out/node_modules"
 for pkg in edge engine schema text pg-socket; do
 	ln -s "$checkout/packages/$pkg" "$out/packages/$pkg"
@@ -215,6 +216,54 @@ const extractBaseMainTree = (checkoutRoot: string) =>
 
 type ParsedSnap = ReturnType<typeof parseSnapshot>
 
+/**
+ * Replaces the v1 `<internals>.installation` object in `snap` with `checkoutRoot`'s v2 `<internals>.installation`
+ * object (keeping `snap`'s contract id, accepted set, and user objects untouched) for synthetic folders drafted after
+ * a v2 `grizzle migrate` has already upgraded `1_init` to internals format v2.
+ */
+const draftedV2Snap = Effect.fn("draftedV2Snap")(function* (
+	checkoutRoot: string,
+	instRoot: string,
+	snap: ParsedSnap
+) {
+	const fs = yield* FileSystem.FileSystem
+	const internalsName = `__grizzle__${instRoot}`
+	const rawV2 = yield* fs.readFileString(`${checkoutRoot}/test/fixtures/apply/a/snapshot.json`)
+	const v2Snap = parseSnapshot(Str.replaceAll("TimebackLists", instRoot)(rawV2)).snapshot
+	const isInst = (o: unknown): boolean =>
+		Predicate.isObject(o) &&
+		Predicate.hasProperty(o, "kind") &&
+		o.kind === "table" &&
+		Predicate.hasProperty(o, "key") &&
+		Predicate.isObject(o.key) &&
+		Predicate.hasProperty(o.key, "parts") &&
+		Arr.isArray(o.key.parts) &&
+		o.key.parts[0] === internalsName &&
+		o.key.parts[1] === "installation"
+	const v2InstOpt =
+		Predicate.isObject(v2Snap) &&
+		Predicate.hasProperty(v2Snap, "objects") &&
+		Arr.isArray(v2Snap.objects)
+			? Arr.findFirst(v2Snap.objects, isInst)
+			: Option.none()
+	const v2Inst = Option.getOrElse(v2InstOpt, () =>
+		assert.fail("expected v2 installation object in test/fixtures/apply/a/snapshot.json")
+	)
+	const oldObjs =
+		Predicate.isObject(snap.snapshot) &&
+		Predicate.hasProperty(snap.snapshot, "objects") &&
+		Arr.isArray(snap.snapshot.objects)
+			? snap.snapshot.objects
+			: []
+	const nextObjs = Arr.map(oldObjs, (o) => (isInst(o) ? v2Inst : o))
+	return parseSnapshot(
+		textOf({
+			...snap.snapshot,
+			objects: nextObjs
+		})
+	)
+})
+
 const writeFolder = Effect.fn("writeFolder")(function* (
 	folders: string,
 	folderName: string,
@@ -257,144 +306,349 @@ const runMigrate = (
 		asSuperuser
 	)
 
-/** Deterministic snapshot of every catalog object, table row, and history table touched by an installation. */
-const catalogSnapshot = (member: PgMember, database: string, internals: string) =>
-	Effect.scoped(
-		Effect.gen(function* () {
-			const c = yield* client(member, database)
-			const q = (sql: string) => query(c, sql)
-			const schemas = yield* q(
-				`SELECT nspname FROM pg_catalog.pg_namespace
+/** V1 installation row shape captured from a pinned `27be2d49bd` database. */
+interface V1InstallationRow {
+	readonly state: "ready" | "migrating"
+	readonly adviceMode: "Off" | "On"
+}
+
+/** V2 installation row shape captured from a Step 1 v2 database. */
+interface V2InstallationRow {
+	readonly tag: "ready" | "migrating_crossing" | "staging" | "applying_serving" | "applying_fenced"
+	readonly stagingCount: number
+	readonly applyingCount: number
+	readonly adviceMode: "Off" | "On"
+	readonly internalsVersion: number
+}
+
+interface SharedCatalogFields {
+	readonly schemas: ReadonlyArray<string>
+	readonly relations: ReadonlyArray<string>
+	readonly columns: ReadonlyArray<string>
+	readonly constraints: ReadonlyArray<string>
+	readonly types: ReadonlyArray<string>
+	readonly domainConstraints: ReadonlyArray<string>
+	readonly views: ReadonlyArray<string>
+	readonly policies: ReadonlyArray<string>
+	readonly triggers: ReadonlyArray<string>
+	readonly indexes: ReadonlyArray<string>
+	readonly functions: ReadonlyArray<string>
+	readonly tableRows: ReadonlyArray<readonly [string, ReadonlyArray<string>]>
+	readonly generations: ReadonlyArray<string>
+	readonly receipts: ReadonlyArray<string>
+	readonly accepted: ReadonlyArray<string>
+	readonly members: ReadonlyArray<string>
+}
+
+interface V1CatalogSnapshot extends SharedCatalogFields {
+	readonly installation: ReadonlyArray<V1InstallationRow>
+}
+
+interface V2CatalogSnapshot extends SharedCatalogFields {
+	readonly installation: ReadonlyArray<V2InstallationRow>
+	readonly formatHistory: ReadonlyArray<string>
+	readonly installationAttrDefs: ReadonlyArray<string>
+	readonly installationHasMissing: ReadonlyArray<string>
+}
+
+const parseV1State = (raw: string): "ready" | "migrating" => {
+	if (raw === "ready" || raw === "migrating") {
+		return raw
+	}
+	return assert.fail(`unexpected v1 installation.state: ${raw}`)
+}
+
+const parseV2Tag = (
+	raw: string
+): "ready" | "migrating_crossing" | "staging" | "applying_serving" | "applying_fenced" => {
+	if (
+		raw === "ready" ||
+		raw === "migrating_crossing" ||
+		raw === "staging" ||
+		raw === "applying_serving" ||
+		raw === "applying_fenced"
+	) {
+		return raw
+	}
+	return assert.fail(`unexpected v2 installation.lifecycle.tag: ${raw}`)
+}
+
+const parseAdviceMode = (raw: string): "Off" | "On" => {
+	if (raw === "Off" || raw === "On") {
+		return raw
+	}
+	return assert.fail(`unexpected installation.advice_mode: ${raw}`)
+}
+
+/**
+ * Explicit, total v1 -> v2 catalog snapshot projection for the Step 1 frozen-pin rule: preserves every user catalog
+ * object, table row, generation, receipt (including every `1_init` receipt), accepted contract, and member verbatim,
+ * maps each v1 `installation` row (`ready` -> `ready`, `migrating` -> `migrating_crossing`, empty arms,
+ * `internals_version = 2`), and projects the v2 `format_history` and zero-rewrite metadata (`pg_attrdef = []`,
+ * `atthasmissing = []`). Once Step 1 lands on `main`, `baseCommitPin` is re-pinned to the `main` containing Step 1.
+ */
+const projectV1SnapshotToV2 = (
+	v1: V1CatalogSnapshot,
+	expectedFormatDigest: string
+): V2CatalogSnapshot => {
+	const installation: ReadonlyArray<V2InstallationRow> = Arr.map(v1.installation, (row) => {
+		const tag: "ready" | "migrating_crossing" =
+			row.state === "ready" ? "ready" : "migrating_crossing"
+		return {
+			tag,
+			stagingCount: 0,
+			applyingCount: 0,
+			adviceMode: row.adviceMode,
+			internalsVersion: 2
+		}
+	})
+	return {
+		schemas: v1.schemas,
+		relations: v1.relations,
+		columns: v1.columns,
+		constraints: v1.constraints,
+		types: v1.types,
+		domainConstraints: v1.domainConstraints,
+		views: v1.views,
+		policies: v1.policies,
+		triggers: v1.triggers,
+		indexes: v1.indexes,
+		functions: v1.functions,
+		tableRows: v1.tableRows,
+		generations: v1.generations,
+		receipts: v1.receipts,
+		accepted: v1.accepted,
+		members: v1.members,
+		installation,
+		formatHistory: Arr.isReadonlyArrayNonEmpty(v1.installation)
+			? [`2|${expectedFormatDigest}`]
+			: [],
+		installationAttrDefs: [],
+		installationHasMissing: []
+	}
+}
+
+const formatDigestPattern = regex('"formatDigest":\\s*"([0-9a-f]{64})"')
+
+/** Reads the compiled v2 `formatUpgrade.formatDigest` from `test/fixtures/apply/history.json`. */
+const readV2FormatDigest = Effect.fn("readV2FormatDigest")(function* (checkoutRoot: string) {
+	const fs = yield* FileSystem.FileSystem
+	const raw = yield* fs.readFileString(`${checkoutRoot}/test/fixtures/apply/history.json`)
+	const match = formatDigestPattern.exec(raw)
+	const digest = match?.[1]
+	if (digest === undefined) {
+		return assert.fail("expected formatUpgrade.formatDigest in test/fixtures/apply/history.json")
+	}
+	return digest
+})
+
+const sharedCatalogFields = (
+	q: (sql: string) => Effect.Effect<ReadonlyArray<string>>,
+	internals: string,
+	generationOrdinalCol: "ordinal" | "generation_ordinal"
+) =>
+	Effect.gen(function* () {
+		const schemas = yield* q(
+			`SELECT nspname FROM pg_catalog.pg_namespace
 WHERE nspname NOT LIKE 'pg\\_%' AND nspname <> 'information_schema' AND nspname <> 'public'
 ORDER BY 1`
-			)
-			const relations = yield* q(
-				`SELECT n.nspname, c.relname, c.relkind::text, c.relrowsecurity::text
+		)
+		const relations = yield* q(
+			`SELECT n.nspname, c.relname, c.relkind::text, c.relrowsecurity::text
 FROM pg_catalog.pg_class c
 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname NOT LIKE 'pg\\_%' AND n.nspname <> 'information_schema' AND n.nspname <> 'public' AND n.nspname <> 'pageinspect_ext' AND n.nspname <> 'vector_ext' AND n.nspname NOT LIKE '\\_\\_grizzle\\_\\_%'
 ORDER BY 1, 2`
-			)
-			const columns = yield* q(
-				`SELECT c.relname, a.attname, pg_catalog.format_type(a.atttypid, a.atttypmod), a.attnotnull::text
+		)
+		const columns = yield* q(
+			`SELECT c.relname, a.attname, pg_catalog.format_type(a.atttypid, a.atttypmod), a.attnotnull::text
 FROM pg_catalog.pg_attribute a
 JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = 'TimebackStored' AND a.attnum > 0 AND NOT a.attisdropped
 ORDER BY 1, a.attnum`
-			)
-			const constraints = yield* q(
-				`SELECT c.relname, con.conname, con.contype::text, con.convalidated::text, pg_catalog.pg_get_constraintdef(con.oid)
+		)
+		const constraints = yield* q(
+			`SELECT c.relname, con.conname, con.contype::text, con.convalidated::text, pg_catalog.pg_get_constraintdef(con.oid)
 FROM pg_catalog.pg_constraint con
 JOIN pg_catalog.pg_class c ON c.oid = con.conrelid
 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = 'TimebackStored'
 ORDER BY 1, 2`
-			)
-			const types = yield* q(
-				`SELECT t.typname, t.typtype::text, pg_catalog.format_type(t.typbasetype, t.typtypmod), t.typnotnull::text
+		)
+		const types = yield* q(
+			`SELECT t.typname, t.typtype::text, pg_catalog.format_type(t.typbasetype, t.typtypmod), t.typnotnull::text
 FROM pg_catalog.pg_type t
 JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
 WHERE n.nspname = 'TimebackStored' AND t.typtype IN ('d', 'c')
 ORDER BY 1`
-			)
-			const domainConstraints = yield* q(
-				`SELECT t.typname, con.conname, con.contype::text, con.convalidated::text, pg_catalog.pg_get_constraintdef(con.oid)
+		)
+		const domainConstraints = yield* q(
+			`SELECT t.typname, con.conname, con.contype::text, con.convalidated::text, pg_catalog.pg_get_constraintdef(con.oid)
 FROM pg_catalog.pg_constraint con
 JOIN pg_catalog.pg_type t ON t.oid = con.contypid
 JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
 WHERE n.nspname = 'TimebackStored'
 ORDER BY 1, 2`
-			)
-			const views = yield* q(
-				`SELECT c.relname, pg_catalog.pg_get_viewdef(c.oid, true)
+		)
+		const views = yield* q(
+			`SELECT c.relname, pg_catalog.pg_get_viewdef(c.oid, true)
 FROM pg_catalog.pg_class c
 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = 'TimebackStored' AND c.relkind = 'v'
 ORDER BY 1`
-			)
-			const policies = yield* q(
-				`SELECT c.relname, p.polname, p.polcmd::text, p.polpermissive::text
+		)
+		const policies = yield* q(
+			`SELECT c.relname, p.polname, p.polcmd::text, p.polpermissive::text
 FROM pg_catalog.pg_policy p
 JOIN pg_catalog.pg_class c ON c.oid = p.polrelid
 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = 'TimebackStored'
 ORDER BY 1, 2`
-			)
-			const triggers = yield* q(
-				`SELECT c.relname, tg.tgname, pg_catalog.pg_get_triggerdef(tg.oid)
+		)
+		const triggers = yield* q(
+			`SELECT c.relname, tg.tgname, pg_catalog.pg_get_triggerdef(tg.oid)
 FROM pg_catalog.pg_trigger tg
 JOIN pg_catalog.pg_class c ON c.oid = tg.tgrelid
 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = 'TimebackStored' AND NOT tg.tgisinternal
 ORDER BY 1, 2`
-			)
-			const indexes = yield* q(
-				`SELECT tc.relname, ic.relname, ix.indisvalid::text, ix.indisunique::text, pg_catalog.pg_get_indexdef(ic.oid)
+		)
+		const indexes = yield* q(
+			`SELECT tc.relname, ic.relname, ix.indisvalid::text, ix.indisunique::text, pg_catalog.pg_get_indexdef(ic.oid)
 FROM pg_catalog.pg_index ix
 JOIN pg_catalog.pg_class ic ON ic.oid = ix.indexrelid
 JOIN pg_catalog.pg_class tc ON tc.oid = ix.indrelid
 JOIN pg_catalog.pg_namespace n ON n.oid = tc.relnamespace
 WHERE n.nspname = 'TimebackStored'
 ORDER BY 1, 2`
-			)
-			const functions = yield* q(
-				`SELECT p.proname, pg_catalog.pg_get_function_identity_arguments(p.oid), pg_catalog.pg_get_functiondef(p.oid)
+		)
+		const functions = yield* q(
+			`SELECT p.proname, pg_catalog.pg_get_function_identity_arguments(p.oid), pg_catalog.pg_get_functiondef(p.oid)
 FROM pg_catalog.pg_proc p
 JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
 WHERE n.nspname = 'TimebackStored'
 ORDER BY 1, 2`
-			)
-			const tableNames = yield* q(
-				`SELECT c.relname
+		)
+		const tableNames = yield* q(
+			`SELECT c.relname
 FROM pg_catalog.pg_class c
 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = 'TimebackStored' AND c.relkind = 'r'
 ORDER BY 1`
+		)
+		const tableRows: Array<readonly [string, ReadonlyArray<string>]> = []
+		for (const relName of tableNames) {
+			const quoted = `"${Str.replaceAll('"', '""')(relName)}"`
+			const data = yield* q(
+				`SELECT pg_catalog.to_jsonb(t)::text FROM "TimebackStored".${quoted} AS t ORDER BY 1`
 			)
-			const tableRows: Array<readonly [string, ReadonlyArray<string>]> = []
-			for (const relName of tableNames) {
-				const quoted = `"${Str.replaceAll('"', '""')(relName)}"`
-				const data = yield* q(
-					`SELECT pg_catalog.to_jsonb(t)::text FROM "TimebackStored".${quoted} AS t ORDER BY 1`
-				)
-				if (data.length > 0) {
-					tableRows.push([relName, data])
-				}
+			if (data.length > 0) {
+				tableRows.push([relName, data])
 			}
-			const generations = yield* q(
-				`SELECT ordinal, folder, encode(contract, 'hex') FROM ${internals}.generation ORDER BY ordinal`
-			)
-			const receipts = yield* q(
-				`SELECT ordinal, folder, file, encode(digest, 'hex') FROM ${internals}.migration_history ORDER BY ordinal`
-			)
-			const accepted = yield* q(
-				`SELECT encode(contract, 'hex') FROM ${internals}.accepted_contract ORDER BY 1`
-			)
-			const members = yield* q(
-				`SELECT encode(contract, 'hex'), login, encode(member, 'hex') FROM ${internals}.contract_member ORDER BY 1, 2`
-			)
-			const installation = yield* q(
+		}
+		const generations = yield* q(
+			`SELECT ${generationOrdinalCol}, folder, encode(contract, 'hex') FROM ${internals}.generation ORDER BY ${generationOrdinalCol}`
+		)
+		const receipts = yield* q(
+			`SELECT ordinal, folder, file, encode(digest, 'hex') FROM ${internals}.migration_history ORDER BY ordinal`
+		)
+		const accepted = yield* q(
+			`SELECT encode(contract, 'hex') FROM ${internals}.accepted_contract ORDER BY 1`
+		)
+		const members = yield* q(
+			`SELECT encode(contract, 'hex'), login, encode(member, 'hex') FROM ${internals}.contract_member ORDER BY 1, 2`
+		)
+		return {
+			schemas,
+			relations,
+			columns,
+			constraints,
+			types,
+			domainConstraints,
+			views,
+			policies,
+			triggers,
+			indexes,
+			functions,
+			tableRows,
+			generations,
+			receipts,
+			accepted,
+			members
+		} satisfies SharedCatalogFields
+	})
+
+/** Whole-database deterministic snapshot of a pinned v1 (`27be2d49bd`) installation. */
+const catalogSnapshotV1 = (
+	member: PgMember,
+	database: string,
+	internals: string
+): Effect.Effect<V1CatalogSnapshot> =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const c = yield* client(member, database)
+			const q = (sql: string) => query(c, sql)
+			const shared = yield* sharedCatalogFields(q, internals, "ordinal")
+			const rawInst = yield* q(
 				`SELECT state, advice_mode FROM ${internals}.installation ORDER BY 1, 2`
 			)
+			const installation: ReadonlyArray<V1InstallationRow> = Arr.map(rawInst, (row) => {
+				const parts = Str.split("|")(row)
+				return {
+					state: parseV1State(parts[0]),
+					adviceMode: parseAdviceMode(parts[1] ?? "")
+				}
+			})
+			return { ...shared, installation }
+		})
+	)
+
+/** Whole-database deterministic snapshot of a v2 (Step 1) installation. */
+const catalogSnapshotV2 = (
+	member: PgMember,
+	database: string,
+	internals: string
+): Effect.Effect<V2CatalogSnapshot> =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const c = yield* client(member, database)
+			const q = (sql: string) => query(c, sql)
+			const shared = yield* sharedCatalogFields(q, internals, "generation_ordinal")
+			const rawInst = yield* q(
+				`SELECT (lifecycle).tag::text, pg_catalog.cardinality((lifecycle).staging)::text, pg_catalog.cardinality((lifecycle).applying)::text, advice_mode, internals_version::text FROM ${internals}.installation ORDER BY 1, 4`
+			)
+			const installation: ReadonlyArray<V2InstallationRow> = Arr.map(rawInst, (row) => {
+				const parts = Str.split("|")(row)
+				return {
+					tag: parseV2Tag(parts[0]),
+					stagingCount: Number(parts[1] ?? "0"),
+					applyingCount: Number(parts[2] ?? "0"),
+					adviceMode: parseAdviceMode(parts[3] ?? ""),
+					internalsVersion: Number(parts[4] ?? "0")
+				}
+			})
+			const formatHistory = yield* q(
+				`SELECT version::text, encode(digest, 'hex') FROM ${internals}.format_history ORDER BY version`
+			)
+			const escapedInternals = Str.replaceAll("'", "''")(internals)
+			const installationAttrDefs = yield* q(
+				`SELECT a.attname, pg_catalog.pg_get_expr(d.adbin, d.adrelid)
+				FROM pg_catalog.pg_attrdef d
+				JOIN pg_catalog.pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+				WHERE d.adrelid = '${escapedInternals}.installation'::pg_catalog.regclass`
+			)
+			const installationHasMissing = yield* q(
+				`SELECT a.attname FROM pg_catalog.pg_attribute a
+				WHERE a.attrelid = '${escapedInternals}.installation'::pg_catalog.regclass
+					AND a.attnum > 0 AND NOT a.attisdropped AND a.atthasmissing`
+			)
 			return {
-				schemas,
-				relations,
-				columns,
-				constraints,
-				types,
-				domainConstraints,
-				views,
-				policies,
-				triggers,
-				indexes,
-				functions,
-				tableRows,
-				generations,
-				receipts,
-				accepted,
-				members,
-				installation
+				...shared,
+				installation,
+				formatHistory,
+				installationAttrDefs,
+				installationHasMissing
 			}
 		})
 	)
@@ -556,29 +810,29 @@ export const reader = g.principal("reader", ${alphaRoot}, [], [], [], [], [], []
 export const reader_app = g.loginRole("reader_app", ${alphaRoot}, [reader], 4, 10_000)
 `
 
-const alphaBundleInternalsFiles = [
-	"004.sql",
-	"026.sql",
-	"027.sql",
-	"028.sql",
-	"029.sql",
-	"030.sql",
-	"031.sql",
-	"032.sql",
-	"033.sql",
-	"034.sql",
-	"049.sql"
-] as const
-
 const readAlphaBundleInitSql = Effect.fn("readAlphaBundleInitSql")(function* (
 	checkoutRoot: string,
 	alphaRoot: string
 ) {
 	const fs = yield* FileSystem.FileSystem
+	const sqlDir = `${checkoutRoot}/test/fixtures/apply/a/sql`
+	const files = Arr.sort(yield* fs.readDirectory(sqlDir), Str.Order)
 	const parts: Array<string> = [`CREATE SCHEMA "${alphaRoot}";`]
-	for (const file of alphaBundleInternalsFiles) {
-		const raw = yield* fs.readFileString(`${checkoutRoot}/test/fixtures/apply/a/sql/${file}`)
-		parts.push(Str.replaceAll("__grizzle__TimebackLists", `__grizzle__${alphaRoot}`)(raw))
+	for (const file of files) {
+		if (!Str.endsWith(".sql")(file)) {
+			continue
+		}
+		const raw = yield* fs.readFileString(`${sqlDir}/${file}`)
+		const isNeeded =
+			!Str.includes("TimebackStored")(raw) &&
+			(Str.startsWith('CREATE SCHEMA "__grizzle__TimebackLists"')(raw) ||
+				Str.startsWith('CREATE DOMAIN "__grizzle__TimebackLists"')(raw) ||
+				Str.startsWith('CREATE TYPE "__grizzle__TimebackLists"')(raw) ||
+				Str.startsWith('CREATE TABLE "__grizzle__TimebackLists"')(raw) ||
+				Str.startsWith('CREATE FUNCTION "__grizzle__TimebackLists".transition(')(raw))
+		if (isNeeded) {
+			parts.push(Str.replaceAll("__grizzle__TimebackLists", `__grizzle__${alphaRoot}`)(raw))
+		}
 	}
 	return `${Arr.join(parts, "\n")}\n`
 })
@@ -808,12 +1062,12 @@ export default {
 							yield* writeAdminWithBuildReport(
 								dir,
 								alphaRoot,
-								`export const admin = { format: "grizzle.admin", version: 3, root: "${alphaRoot}", internals: "__grizzle__${alphaRoot}", position: 0, history: ${alphaHistory} }\n`
+								`export const admin = { format: "grizzle.admin", version: 4, root: "${alphaRoot}", internals: "__grizzle__${alphaRoot}", position: 0, history: ${alphaHistory} }\n`
 							)
 							yield* writeAdminWithBuildReport(
 								dir,
 								root,
-								`export const admin = { format: "grizzle.admin", version: 3, root: "${root}", internals: "__grizzle__${root}", position: 1, history: ${bundleOwnerHistory} }\n`
+								`export const admin = { format: "grizzle.admin", version: 4, root: "${root}", internals: "__grizzle__${root}", position: 1, history: ${bundleOwnerHistory} }\n`
 							)
 
 							const alphaMember = {
@@ -830,11 +1084,32 @@ export default {
 								Predicate.isObject(aSnap.snapshot.description)
 									? aSnap.snapshot.description
 									: assert.fail("expected snapshot description")
+							const alphaInstSnap = parseSnapshot(
+								Str.replaceAll(root, alphaRoot)(textOf(aSnap.snapshot))
+							).snapshot
+							const alphaInstObjs =
+								Predicate.isObject(alphaInstSnap) &&
+								Predicate.hasProperty(alphaInstSnap, "objects") &&
+								Arr.isArray(alphaInstSnap.objects)
+									? Arr.filter(
+											alphaInstSnap.objects,
+											(o) =>
+												Predicate.isObject(o) &&
+												Predicate.hasProperty(o, "kind") &&
+												o.kind === "table" &&
+												Predicate.hasProperty(o, "key") &&
+												Predicate.isObject(o.key) &&
+												Predicate.hasProperty(o.key, "parts") &&
+												Arr.isArray(o.key.parts) &&
+												o.key.parts[0] === `__grizzle__${alphaRoot}` &&
+												o.key.parts[1] === "installation"
+										)
+									: []
 							const alphaSnapObj: Record<string, unknown> = {
 								...aSnap.snapshot,
 								root: alphaRoot,
 								description: { ...baseDesc, root: alphaRoot },
-								objects: [],
+								objects: alphaInstObjs,
 								generation: { ordinal: 0, contract: alphaId },
 								accepted: [alphaContract],
 								window: { kind: "alone", why: "same" }
@@ -992,7 +1267,26 @@ export default {
 							Effect.ignore(dropRoles(clone.member, clone.name, root))
 						)
 						const dir = yield* fs.makeTempDirectoryScoped({ prefix: `grizzle-inv-${scenario}-` })
-						const { folders, aSnap, bSnap } = yield* qtiProjectForRoot(checkoutRoot, dir, root)
+						const matchesBase =
+							scenario === "intraSegmentFlipMatchesMain" ||
+							scenario === "preFinalWriteFlightFailureSingleAttempt"
+						const projRaw = matchesBase
+							? yield* qtiProjectForRootWithFormat(
+									yield* extractBaseMainTree(checkoutRoot),
+									checkoutRoot,
+									checkoutRoot,
+									dir,
+									root,
+									4
+								)
+							: yield* qtiProjectForRoot(checkoutRoot, dir, root)
+						const folders = projRaw.folders
+						const aSnap = matchesBase
+							? yield* draftedV2Snap(checkoutRoot, root, projRaw.aSnap)
+							: projRaw.aSnap
+						const bSnap = matchesBase
+							? yield* draftedV2Snap(checkoutRoot, root, projRaw.bSnap)
+							: projRaw.bSnap
 						const initRes = yield* runMigrate(checkoutRoot, dir, clone.member, clone.name, 5)
 						assert.equal(initRes.status, 0, `1_init: ${Arr.join(initRes.lines, "; ")}`)
 
@@ -1122,7 +1416,14 @@ export default {
 							const mainTfDir = yield* fs.makeTempDirectoryScoped({
 								prefix: "grizzle-inv-tf-main-"
 							})
-							const mainTfProj = yield* qtiProjectForRoot(checkoutRoot, mainTfDir, root)
+							const mainTfProj = yield* qtiProjectForRootWithFormat(
+								baseTree,
+								baseTree,
+								checkoutRoot,
+								mainTfDir,
+								root,
+								3
+							)
 							const mainTfInit = yield* runBinDirect(
 								baseTree,
 								mainTfDir,
@@ -1157,7 +1458,12 @@ export default {
 								0,
 								`twoFlight main baseline: ${Arr.join(mainTfRan.lines, "; ")}`
 							)
-							const expectedTwoFlightMain = yield* catalogSnapshot(alt.member, alt.name, internals)
+							const v2FormatDigest = yield* readV2FormatDigest(checkoutRoot)
+							const expectedTwoFlightMain = yield* catalogSnapshotV1(
+								alt.member,
+								alt.name,
+								internals
+							)
 							assert.ok(
 								Arr.some(
 									expectedTwoFlightMain.tableRows,
@@ -1180,7 +1486,14 @@ export default {
 									const subDir = yield* fs.makeTempDirectoryScoped({
 										prefix: `grizzle-inv-tf-${label}-`
 									})
-									const sub = yield* qtiProjectForRoot(checkoutRoot, subDir, root)
+									const sub = yield* qtiProjectForRootWithFormat(
+										baseTree,
+										checkoutRoot,
+										checkoutRoot,
+										subDir,
+										root,
+										4
+									)
 									const initSub = yield* runMigrate(checkoutRoot, subDir, alt.member, alt.name, 10)
 									assert.equal(
 										initSub.status,
@@ -1188,11 +1501,12 @@ export default {
 										`twoFlight ${label} init: ${Arr.join(initSub.lines, "; ")}`
 									)
 									yield* setupTwoFlightKillBase(alt.member, alt.name)
+									const subSnapV2 = yield* draftedV2Snap(checkoutRoot, root, sub.aSnap)
 									yield* writeFolder(
 										sub.folders,
 										"2_twoflight_kill",
 										1,
-										sub.aSnap,
+										subSnapV2,
 										[sub.aSnap.own],
 										{ kind: "alone", why: "same" },
 										twoFlightKillFolderFiles
@@ -1251,11 +1565,11 @@ export default {
 												`${label} resume must skip already-committed 0003.sql without sending CREATE TABLE`
 											)
 										}
-										const actual = yield* catalogSnapshot(alt.member, alt.name, internals)
+										const actual = yield* catalogSnapshotV2(alt.member, alt.name, internals)
 										assert.deepEqual(
 											actual,
-											expectedTwoFlightMain,
-											`twoFlight ${label} resume must match real main's exact catalog, rows, and migration_history`
+											projectV1SnapshotToV2(expectedTwoFlightMain, v2FormatDigest),
+											`twoFlight ${label} resume must equal projected real main whole snapshot`
 										)
 									})
 								)
@@ -1711,7 +2025,7 @@ export default {
 								0,
 								`uninterrupted: ${Arr.join(uninterrupted.lines, "; ")}`
 							)
-							const expectedCatalog = yield* catalogSnapshot(clone.member, clone.name, internals)
+							const expectedCatalog = yield* catalogSnapshotV2(clone.member, clone.name, internals)
 							const ovlSigs = yield* rows(
 								clone.member,
 								clone.name,
@@ -1835,7 +2149,7 @@ export default {
 									0,
 									`resume after real kill at pre-step ${String(plan.stepIdx)} failed: ${Arr.join(resumed.lines, "; ")}`
 								)
-								const actualCatalog = yield* catalogSnapshot(alt.member, crashDb, internals)
+								const actualCatalog = yield* catalogSnapshotV2(alt.member, crashDb, internals)
 								assert.deepEqual(
 									actualCatalog,
 									expectedCatalog,
@@ -2202,16 +2516,24 @@ export default {
 								0,
 								"0005 CREATE FUNCTION similarity(int4) must be skipped after 0004 CREATE EXTENSION pg_trgm"
 							)
-							const reworkCatalog = yield* catalogSnapshot(clone.member, clone.name, internals)
+							const reworkCatalog = yield* catalogSnapshotV2(clone.member, clone.name, internals)
 							yield* resetDatabase(clone.member, clone.name, root)
 
+							const v2FormatDigest = yield* readV2FormatDigest(checkoutRoot)
 							const baseTree = yield* extractBaseMainTree(checkoutRoot)
 							const alt = yield* dbAlt
 							yield* Effect.addFinalizer(() => Effect.ignore(dropRoles(alt.member, alt.name, root)))
 							const baseDir = yield* fs.makeTempDirectoryScoped({
 								prefix: "grizzle-inv-flip-base-"
 							})
-							const baseProj = yield* qtiProjectForRoot(checkoutRoot, baseDir, root)
+							const baseProj = yield* qtiProjectForRootWithFormat(
+								baseTree,
+								baseTree,
+								checkoutRoot,
+								baseDir,
+								root,
+								3
+							)
 							const baseInit = yield* runBinDirect(
 								baseTree,
 								baseDir,
@@ -2240,13 +2562,17 @@ export default {
 							assert.deepEqual(reworkRan.lines, baseRan.lines, "flip output lines equal main")
 							assert.deepEqual(
 								reworkCatalog,
-								yield* catalogSnapshot(alt.member, alt.name, internals),
-								"flip catalog equals main (including single pg_trgm similarity signature)"
+								projectV1SnapshotToV2(
+									yield* catalogSnapshotV1(alt.member, alt.name, internals),
+									v2FormatDigest
+								),
+								"flip whole catalog snapshot equals projected main (including single pg_trgm similarity signature)"
 							)
 							return
 						}
 
 						if (scenario === "implicitObjectCollisionMatchesMain") {
+							const v2FormatDigest = yield* readV2FormatDigest(checkoutRoot)
 							const baseTree = yield* extractBaseMainTree(checkoutRoot)
 							const alt = yield* dbAlt
 							yield* Effect.addFinalizer(() => Effect.ignore(dropRoles(alt.member, alt.name, root)))
@@ -2492,7 +2818,14 @@ export default {
 									const subDir = yield* fs.makeTempDirectoryScoped({
 										prefix: `grizzle-imp-${imp.label}-${which}-`
 									})
-									const proj = yield* qtiProjectForRoot(checkoutRoot, subDir, root)
+									const proj = yield* qtiProjectForRootWithFormat(
+										baseTree,
+										which === "base" ? baseTree : checkoutRoot,
+										checkoutRoot,
+										subDir,
+										root,
+										which === "base" ? 3 : 4
+									)
 									const init = yield* runBinDirect(
 										treeRoot,
 										subDir,
@@ -2506,11 +2839,15 @@ export default {
 										`${imp.label} ${which} init failed: ${Arr.join(init.lines, "; ")}`
 									)
 									yield* execSqls(target.member, target.name, imp.seedSqls)
+									const folderSnap =
+										which === "base"
+											? proj.aSnap
+											: yield* draftedV2Snap(checkoutRoot, root, proj.aSnap)
 									yield* writeFolder(
 										proj.folders,
 										imp.folderName,
 										1,
-										proj.aSnap,
+										folderSnap,
 										[proj.aSnap.own],
 										{ kind: "alone", why: "same" },
 										imp.files
@@ -2522,7 +2859,13 @@ export default {
 										target.member,
 										target.name
 									)
-									const snap = yield* catalogSnapshot(target.member, target.name, internals)
+									const snap =
+										which === "base"
+											? projectV1SnapshotToV2(
+													yield* catalogSnapshotV1(target.member, target.name, internals),
+													v2FormatDigest
+												)
+											: yield* catalogSnapshotV2(target.member, target.name, internals)
 									return { ran, snap }
 								})
 
@@ -2567,7 +2910,7 @@ export default {
 								assert.deepEqual(
 									reworkSide.snap,
 									baseSide.snap,
-									`${imp.label}: catalog after refusal must equal main`
+									`${imp.label}: whole catalog snapshot after refusal must equal projected main`
 								)
 							}
 							const inheritedImp: {
@@ -2664,16 +3007,24 @@ export default {
 							)
 							const rollbacksAfter = yield* rollbacksOf(clone.member, clone.name)
 							const wire = proxy.stats()
-							const reworkCatalog = yield* catalogSnapshot(clone.member, clone.name, internals)
+							const reworkCatalog = yield* catalogSnapshotV2(clone.member, clone.name, internals)
 							yield* resetDatabase(clone.member, clone.name, root)
 
+							const v2FormatDigest = yield* readV2FormatDigest(checkoutRoot)
 							const baseTree = yield* extractBaseMainTree(checkoutRoot)
 							const alt = yield* dbAlt
 							yield* Effect.addFinalizer(() => Effect.ignore(dropRoles(alt.member, alt.name, root)))
 							const baseDir = yield* fs.makeTempDirectoryScoped({
 								prefix: "grizzle-inv-wffail-base-"
 							})
-							const baseProj = yield* qtiProjectForRoot(checkoutRoot, baseDir, root)
+							const baseProj = yield* qtiProjectForRootWithFormat(
+								baseTree,
+								baseTree,
+								checkoutRoot,
+								baseDir,
+								root,
+								3
+							)
 							const baseInit = yield* runBinDirect(
 								baseTree,
 								baseDir,
@@ -2732,8 +3083,11 @@ export default {
 							)
 							assert.deepEqual(
 								reworkCatalog,
-								yield* catalogSnapshot(alt.member, alt.name, internals),
-								"rolled-back catalog equals main"
+								projectV1SnapshotToV2(
+									yield* catalogSnapshotV1(alt.member, alt.name, internals),
+									v2FormatDigest
+								),
+								"rolled-back whole catalog snapshot equals projected main"
 							)
 							return
 						}
@@ -3464,6 +3818,7 @@ export const migrateMatchesRealMainAcrossGeneratedCases = property.explore(
 						}
 						c.note(notedSituation)
 
+						const v2FormatDigest = yield* readV2FormatDigest(checkoutRoot)
 						const runSide = (
 							target: { readonly member: PgMember; readonly name: string },
 							which: "base" | "rework"
@@ -3483,7 +3838,22 @@ export const migrateMatchesRealMainAcrossGeneratedCases = property.explore(
 								const sideDir = yield* fs.makeTempDirectoryScoped({
 									prefix: `grizzle-diff-${which}-`
 								})
-								const side = yield* qtiProjectForRoot(checkoutRoot, sideDir, root)
+								const sideRaw = yield* qtiProjectForRootWithFormat(
+									baseTree,
+									which === "base" ? baseTree : checkoutRoot,
+									checkoutRoot,
+									sideDir,
+									root,
+									which === "base" ? 3 : 4
+								)
+								const side =
+									which === "base"
+										? sideRaw
+										: {
+												...sideRaw,
+												aSnap: yield* draftedV2Snap(checkoutRoot, root, sideRaw.aSnap),
+												bSnap: yield* draftedV2Snap(checkoutRoot, root, sideRaw.bSnap)
+											}
 								const bothOwn = Arr.sort(
 									[side.aSnap.own, side.bSnap.own],
 									Order.mapInput(Order.String, (e) =>
@@ -3502,7 +3872,13 @@ export const migrateMatchesRealMainAcrossGeneratedCases = property.explore(
 								)
 
 								if (tc.kind === "singleTxInit269") {
-									const catalog = yield* catalogSnapshot(target.member, target.name, internals)
+									const catalog =
+										which === "base"
+											? projectV1SnapshotToV2(
+													yield* catalogSnapshotV1(target.member, target.name, internals),
+													v2FormatDigest
+												)
+											: yield* catalogSnapshotV2(target.member, target.name, internals)
 									return { initRan, ran: initRan, catalog }
 								}
 
@@ -3696,7 +4072,13 @@ export const migrateMatchesRealMainAcrossGeneratedCases = property.explore(
 												)
 											)
 										: yield* runSideMigrate(sideDir, lockWait)
-								const catalog = yield* catalogSnapshot(target.member, target.name, internals)
+								const catalog =
+									which === "base"
+										? projectV1SnapshotToV2(
+												yield* catalogSnapshotV1(target.member, target.name, internals),
+												v2FormatDigest
+											)
+										: yield* catalogSnapshotV2(target.member, target.name, internals)
 								return { initRan, ran, catalog }
 							})
 
@@ -3730,15 +4112,124 @@ export const migrateMatchesRealMainAcrossGeneratedCases = property.explore(
 						assert.deepEqual(
 							reworkOut.catalog,
 							baseOut.catalog,
-							`catalog, rows, or history mismatch (${notedSituation})`
+							`whole-snapshot mismatch against projected real main (${notedSituation})`
 						)
 					})
 				),
 		oracle: {
 			kind: "second-implementation",
-			name: "Unmodified main (27be2d49bd) grizzle migrate vs reworked pipelined grizzle migrate"
+			name: "Unmodified main (27be2d49bd) grizzle migrate projected via total projectV1SnapshotToV2 vs Step 1 v2 grizzle migrate"
 		},
 		kept: [],
 		kills: []
+	}
+)
+
+const projectionSituations = [
+	"empty",
+	"readyOff",
+	"readyOn",
+	"migratingOff",
+	"migratingOn"
+] as const
+type ProjectionSituation = (typeof projectionSituations)[number]
+
+/**
+ * Exhaustively verifies that `projectV1SnapshotToV2` is total over every v1 `installation` state (`ready`,
+ * `migrating`, and uninstalled) and `advice_mode` (`Off`, `On`), preserves every user catalog, row, generation,
+ * receipt, accepted contract, and member column verbatim, and projects `format_history` and zero-rewrite metadata.
+ */
+export const v1ToV2CatalogProjectionIsTotalAndExact = property.exhaust(
+	finite<ProjectionSituation>((source) => source.draw(element(projectionSituations))),
+	{
+		needs: {},
+		situations: [...projectionSituations] satisfies ReadonlyArray<Reached<ProjectionSituation>>,
+		check: (_needs, c: Case<ProjectionSituation>) => (sit) =>
+			Effect.sync(() => {
+				c.note(sit)
+				const digest = Str.repeat(64)("a")
+				const inst: ReadonlyArray<V1InstallationRow> =
+					sit === "empty"
+						? []
+						: sit === "readyOff"
+							? [{ state: "ready", adviceMode: "Off" }]
+							: sit === "readyOn"
+								? [{ state: "ready", adviceMode: "On" }]
+								: sit === "migratingOff"
+									? [{ state: "migrating", adviceMode: "Off" }]
+									: [{ state: "migrating", adviceMode: "On" }]
+				const v1: V1CatalogSnapshot = {
+					schemas: ["TimebackStored", "__grizzle__X"],
+					relations: ["TimebackStored|MediaFile|r|t"],
+					columns: ["MediaFile|extension|text|t"],
+					constraints: ['MediaFile|mf_pk|p|t|PRIMARY KEY ("mediaDigest")'],
+					types: [],
+					domainConstraints: [],
+					views: [],
+					policies: ["MediaFile|p1|r|t"],
+					triggers: [],
+					indexes: [],
+					functions: [],
+					tableRows: [["MediaFile", ['{"extension":"png"}']]],
+					generations: ["0|1_init|00"],
+					receipts: ["0|1_init|001.sql|aa", "1|2_next|0001.sql|bb"],
+					accepted: ["00"],
+					members: ["00|l__X__r|11"],
+					installation: inst
+				}
+				const projected = projectV1SnapshotToV2(v1, digest)
+				assert.deepEqual(projected.schemas, v1.schemas)
+				assert.deepEqual(projected.relations, v1.relations)
+				assert.deepEqual(projected.columns, v1.columns)
+				assert.deepEqual(projected.constraints, v1.constraints)
+				assert.deepEqual(projected.policies, v1.policies)
+				assert.deepEqual(projected.tableRows, v1.tableRows)
+				assert.deepEqual(projected.generations, v1.generations)
+				assert.deepEqual(projected.receipts, v1.receipts)
+				assert.deepEqual(projected.accepted, v1.accepted)
+				assert.deepEqual(projected.members, v1.members)
+				assert.deepEqual(projected.installationAttrDefs, [])
+				assert.deepEqual(projected.installationHasMissing, [])
+				if (sit === "empty") {
+					assert.deepEqual(projected.installation, [])
+					assert.deepEqual(projected.formatHistory, [])
+				} else {
+					const expectedTag =
+						sit === "readyOff" || sit === "readyOn" ? "ready" : "migrating_crossing"
+					const expectedAdvice = sit === "readyOn" || sit === "migratingOn" ? "On" : "Off"
+					assert.deepEqual(projected.installation, [
+						{
+							tag: expectedTag,
+							stagingCount: 0,
+							applyingCount: 0,
+							adviceMode: expectedAdvice,
+							internalsVersion: 2
+						}
+					])
+					assert.deepEqual(projected.formatHistory, [`2|${digest}`])
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "total v1 -> v2 catalog snapshot projection preserves all shared columns and maps installation/format_history"
+		},
+		box: "all 5 v1 installation states (empty, ready Off/On, migrating Off/On)",
+		kept: [],
+		kills: [
+			{
+				file: "test/pg/cli/migrate-invariants.test.ts",
+				original:
+					'\t\tconst tag: "ready" | "migrating_crossing" =\n\t\t\trow.state === "ready" ? "ready" : "migrating_crossing"',
+				replacement: '\t\tconst tag: "ready" | "migrating_crossing" = "ready"',
+				why: "Mapping every v1 state to ready drops migrating -> migrating_crossing preservation."
+			},
+			{
+				file: "test/pg/cli/migrate-invariants.test.ts",
+				original:
+					"\t\tformatHistory: Arr.isReadonlyArrayNonEmpty(v1.installation)\n\t\t\t? [`2|${expectedFormatDigest}`]\n\t\t\t: [],",
+				replacement: "\t\tformatHistory: [],",
+				why: "Omitting formatHistory projection leaves installed format_history unverified."
+			}
+		]
 	}
 )

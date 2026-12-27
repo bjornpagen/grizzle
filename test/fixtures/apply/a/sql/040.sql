@@ -1,1 +1,1 @@
-ALTER TABLE "__grizzle__TimebackLists".contract_member ADD CONSTRAINT contract_member__contract__fkey FOREIGN KEY (contract) REFERENCES "__grizzle__TimebackLists".contract (id);
+CREATE TYPE "__grizzle__TimebackLists".staging_arm AS (ordinal int8, folder "__grizzle__TimebackLists".nfc_ident, segment_digests "__grizzle__TimebackLists".digest32[], pending_no_tx "__grizzle__TimebackLists".digest32[]);

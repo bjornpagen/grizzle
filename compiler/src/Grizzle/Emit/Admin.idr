@@ -20,6 +20,7 @@ import Grizzle.Emit.Runtime
 import Grizzle.Emit.Contract
 import Grizzle.Emit.Codecs
 import Grizzle.Migrate.Admin
+import Grizzle.Migrate.AdminFunctions
 import Grizzle.Check.Catalogue
 import Grizzle.Roster
 import Grizzle.Schema.Env
@@ -37,6 +38,29 @@ prepared (MkAdminStmt ps q cs {internalsOnly}) = statementJson (preparedStmt {ev
 ||| The lock as the runtime's UtilityStatement: run as itself, never prepared.
 utility : UtilityStmt -> Json
 utility u = JObject [("utility", JString (utilityText u))]
+
+||| The v1 -> v2 format upgrade statements (compiler-printed from the exact v2 DDL ASTs) for `root`, plus the v1
+||| install/generation statements used only when applying committed v1-drafted folders before the format upgrade.
+formatUpgradeJson : RootName -> Json
+formatUpgradeJson r =
+  let u = formatUpgradeSql r
+      sqlList = \ss => JArray (map (\s => JObject [("utility", JString s)]) ss) in
+  JObject
+    [ ("formatVersion", JInt internalsFormatVersion)
+    , ("formatDigest", JString internalsFormatV2Hex)
+    , ("v1Lock", utility (v1HistoryLock r))
+    , ("installationLock", utility (installationExclusiveLock r))
+    , ("v1Install", prepared (v1HistoryInstall r))
+    , ("v1Generation", prepared (v1HistoryGeneration r))
+    , ("v1Installation", prepared (v1HistoryInstallation r))
+    , ("v1Generations", prepared (v1HistoryGenerations r))
+    , ("ddlBeforeUpdate", sqlList u.ddlBeforeUpdate)
+    , ("updateRow", sqlList u.updateRow)
+    , ("ddlAfterUpdate", sqlList u.ddlAfterUpdate)
+    , ("ddlPhase2", sqlList u.ddlPhase2)
+    , ("functionsOff", sqlList u.functionsOff)
+    , ("functionsOn", sqlList u.functionsOn)
+    , ("invokerFunctions", sqlList u.invokerFunctions) ]
 
 ||| `grizzle migrate`'s statements (packages/run's AdminHistory), each by its verb.
 export
@@ -58,6 +82,10 @@ historyJson r own es locks = JObject
   , ("rollback", prepared (historyRollback r))
   , ("serveFromReady", prepared (historyServeFromReady r))
   , ("serveRetry", prepared (historyServeRetry r))
+  , ("advanceStaging", prepared (historyAdvanceStaging r))
+  , ("enterApplying", prepared (historyEnterApplying r))
+  , ("advanceApplying", prepared (historyAdvanceApplying r))
+  , ("finishApplying", prepared (historyFinishApplying r))
   , ("adviceMode", prepared (historyAdviceMode r))
   , ("withdraw", prepared (historyWithdraw r))
   , ("accept", prepared (historyAccept r))
@@ -70,7 +98,8 @@ historyJson r own es locks = JObject
   , ("installation", prepared (historyInstallation r))
   , ("accepted", prepared (historyAccepted r))
   , ("generations", prepared (historyGenerations r))
-  , ("members", prepared (historyMembers r)) ]
+  , ("members", prepared (historyMembers r))
+  , ("formatUpgrade", formatUpgradeJson r) ]
 
 ||| The admin module's data: its format and version, the installation's root and internals schema, its position in the
 ||| bundle's one apply order (Migrate.Coordinated.applyOrder: `grizzle migrate` applies the installations' folders in
@@ -79,7 +108,7 @@ export
 adminJson : RootName -> Nat -> List1 SqlIdent -> List Extension -> Nat -> Json
 adminJson r position own es locks = JObject
   [ ("format", JString "grizzle.admin")
-  , ("version", JInt 3)
+  , ("version", JInt 4)
   , ("root", JString (identNameText r))
   , ("internals", JString (identText (spell (InternalsSchema r))))
   , ("position", JInt (cast position))

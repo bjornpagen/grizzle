@@ -1,1 +1,1 @@
-CREATE TABLE "__grizzle__TimebackLists".plan_verdict (mode text CONSTRAINT mode__not_null NOT NULL, statement text CONSTRAINT statement__not_null NOT NULL, verdict text CONSTRAINT verdict__not_null NOT NULL, notes text[] CONSTRAINT notes__not_null NOT NULL, CONSTRAINT plan_verdict__pkey PRIMARY KEY (mode, statement)) USING heap;
+CREATE DOMAIN "__grizzle__TimebackLists".lifecycle_tag AS text NOT NULL CONSTRAINT lifecycle_tag__arm CHECK (VALUE IN (E'ready', E'migrating_crossing', E'staging', E'applying_serving', E'applying_fenced'));

@@ -153,7 +153,10 @@ const adminMutations = [
 	"missingLockCapacity",
 	"missingConnectGrantable",
 	"missingMembers",
-	"missingOwnerForeign"
+	"missingOwnerForeign",
+	"missingAdvanceStaging",
+	"missingFormatUpgrade",
+	"badFormatVersion"
 ] as const
 
 const makeAdmin = (
@@ -163,7 +166,7 @@ const makeAdmin = (
 	const history: Record<string, unknown> = { ...validHistory }
 	const admin: Record<string, unknown> = {
 		format: "grizzle.admin",
-		version: 3,
+		version: 4,
 		root: "TimebackLists",
 		internals: "__grizzle__TimebackLists",
 		position: 0,
@@ -199,6 +202,15 @@ const makeAdmin = (
 		case "missingOwnerForeign":
 			Reflect.deleteProperty(history, "ownerForeign")
 			return admin
+		case "missingAdvanceStaging":
+			Reflect.deleteProperty(history, "advanceStaging")
+			return admin
+		case "missingFormatUpgrade":
+			Reflect.deleteProperty(history, "formatUpgrade")
+			return admin
+		case "badFormatVersion":
+			history["formatUpgrade"] = { formatVersion: 1 }
+			return admin
 	}
 }
 
@@ -215,7 +227,7 @@ export const isAdminValidatesAllHistoryFields = property.exhaust(
 				assert.equal(isAdmin(candidate), mutation === "valid", `isAdmin(${mutation})`)
 			}),
 		oracle: { kind: "specification", name: "packages/cli/src/apply.ts isAdmin" },
-		box: "valid grizzle.admin v3 record plus each missing or malformed AdminHistory field",
+		box: "valid grizzle.admin v4 record plus each missing or malformed AdminHistory field",
 		kept: [],
 		kills: [
 			{
@@ -575,7 +587,7 @@ export const applyLoadsHashEncodedAdminPathAndRefusesNonArraySnapshotObjects = p
 									joinPath(hashDir, "app.schema.ts")
 								)
 								const hashProject = yield* loadProject(joinPath(hashDir, "grizzle.config.ts"))
-								const badAdminSource = `import * as R from "@bjornpagen/grizzle/run"\nexport const admin = R.frozen({ format: "grizzle.admin", version: 3, root: "${root}", internals: "__grizzle__${root}", position: 0, history: {} })\n`
+								const badAdminSource = `import * as R from "@bjornpagen/grizzle/run"\nexport const admin = R.frozen({ format: "grizzle.admin", version: 4, root: "${root}", internals: "__grizzle__${root}", position: 0, history: {} })\n`
 								yield* fs.writeFileString(joinPath(hashDir, `admin/${root}.ts`), badAdminSource)
 								yield* fs.writeFileString(
 									joinPath(hashDir, `reports/${root}/build.json`),
@@ -596,7 +608,7 @@ export const applyLoadsHashEncodedAdminPathAndRefusesNonArraySnapshotObjects = p
 								assert.equal(err.reason._tag, "AdminUnloaded")
 								if (err.reason._tag === "AdminUnloaded") {
 									assert.ok(
-										Str.includes("no grizzle.admin version 3")(err.reason.detail),
+										Str.includes("no grizzle.admin version 4")(err.reason.detail),
 										`expected deep isAdmin refusal (not URL load error), got: ${err.reason.detail}`
 									)
 								}

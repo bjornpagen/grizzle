@@ -38,6 +38,7 @@ interface WireStats {
 	readonly readyMessages: number
 	readonly clientBytes: number
 	readonly queries: ReadonlyArray<string>
+	readonly queryRoundTrips: ReadonlyArray<number>
 	readonly commands: ReadonlyArray<string>
 	readonly pipelinedFlight2: boolean
 	readonly serverCommittedFlight2: boolean
@@ -71,8 +72,19 @@ type ProxyHook =
 			readonly onMatched: () => Promise<void>
 	  }
 	| {
+			readonly kind: "pauseOnQueries"
+			readonly hooks: ReadonlyArray<{
+				readonly matchSql: string
+				readonly onMatched: () => Promise<void>
+			}>
+	  }
+	| {
 			readonly kind: "severOnQuery"
 			readonly matchSql: string
+	  }
+	| {
+			readonly kind: "severOnQueryIndex"
+			readonly targetIndex: number
 	  }
 	| {
 			readonly kind: "cutMidFlight2BeforeCommit"
@@ -139,13 +151,15 @@ const decodeClientSql = (frame: WireFrame): string => {
 	return ""
 }
 
-/**
- * Starts a plaintext TCP-to-Unix-socket PostgreSQL v3 wire proxy on `127.0.0.1` scoped to `Scope.Scope`.
- */
-export const pgWireProxy = (
+type ProxyListen =
+	| { readonly kind: "tcp" }
+	| { readonly kind: "unix"; readonly directory: string; readonly port: number }
+
+const openWireProxy = (
 	member: PgMember,
 	mode: ProxyMode,
-	hook: ProxyHook
+	hook: ProxyHook,
+	listen: ProxyListen
 ): Effect.Effect<PgWireProxy, never, Scope.Scope> =>
 	Effect.gen(function* () {
 		const ctx = yield* Effect.context()
@@ -159,6 +173,7 @@ export const pgWireProxy = (
 			pipelinedFlight2: boolean
 			serverCommittedFlight2: boolean
 			readonly queries: Array<string>
+			readonly queryRoundTrips: Array<number>
 			readonly commands: Array<string>
 		} = {
 			roundTrips: 0,
@@ -168,6 +183,7 @@ export const pgWireProxy = (
 			pipelinedFlight2: false,
 			serverCommittedFlight2: false,
 			queries: [],
+			queryRoundTrips: [],
 			commands: []
 		}
 		const handle = yield* Effect.acquireRelease(
@@ -186,6 +202,7 @@ export const pgWireProxy = (
 					let commitsAfterMarker = 0
 					let cutArmed = false
 					let pauseFired = false
+					const firedPauseIndices = new Set<number>()
 					let clientSockEnded = false
 					let severed = false
 					let flight2Active = false
@@ -253,6 +270,7 @@ export const pgWireProxy = (
 						hook.kind === "cutMidFlight2BeforeCommit" ||
 						hook.kind === "dropReplyAfterFlight2Commit" ||
 						hook.kind === "observeFlight2Commit"
+					const isFrameForwardHook = isFlight2Hook || hook.kind === "severOnQueryIndex"
 
 					const handleClientFrame = (frame: WireFrame): void => {
 						if (severed) {
@@ -260,11 +278,18 @@ export const pgWireProxy = (
 						}
 						const sql = frame.tag === 0x51 || frame.tag === 0x50 ? decodeClientSql(frame) : ""
 						if (sql !== "") {
+							const queryIndex = state.queries.length
+							const rtNum = inFlight === 0 ? state.roundTrips + 1 : state.roundTrips
 							state.queries.push(sql)
+							state.queryRoundTrips.push(rtNum)
 							if (hook.kind === "cutAfterCommits" && Str.includes(hook.afterMarkerSql)(sql)) {
 								markerSeen = true
 							}
 							if (hook.kind === "severOnQuery" && Str.includes(hook.matchSql)(sql)) {
+								sever()
+								return
+							}
+							if (hook.kind === "severOnQueryIndex" && queryIndex === hook.targetIndex) {
 								sever()
 								return
 							}
@@ -332,6 +357,11 @@ export const pgWireProxy = (
 							if (flight2ServerReadiesToSkip === 0) {
 								closeAfterDeliveredReplies()
 							}
+							return
+						}
+
+						if (hook.kind === "severOnQueryIndex") {
+							toUpstream(frame.raw)
 							return
 						}
 
@@ -509,25 +539,25 @@ export const pgWireProxy = (
 							if (startupBuf.length >= 4) {
 								const startupLen = startupBuf.readInt32BE(0)
 								if (startupBuf.length >= startupLen) {
-									if (isFlight2Hook) {
+									if (isFrameForwardHook) {
 										toUpstream(startupBuf.subarray(0, startupLen))
 									}
 									if (startupBuf.length > startupLen) {
 										scanClient(startupBuf.subarray(startupLen))
 									}
 									startupBuf = Buffer.alloc(0)
-									if (isFlight2Hook) {
+									if (isFrameForwardHook) {
 										return
 									}
-								} else if (isFlight2Hook) {
+								} else if (isFrameForwardHook) {
 									return
 								}
-							} else if (isFlight2Hook) {
+							} else if (isFrameForwardHook) {
 								return
 							}
 						} else {
 							scanClient(buf)
-							if (isFlight2Hook) {
+							if (isFrameForwardHook) {
 								return
 							}
 						}
@@ -556,6 +586,34 @@ export const pgWireProxy = (
 							)
 							return
 						}
+						if (hook.kind === "pauseOnQueries" && state.queries.length > queriesBefore) {
+							const batch = Arr.drop(state.queries, queriesBefore)
+							const matchedIdx = Arr.findFirstIndex(
+								hook.hooks,
+								(entry, idx) =>
+									!firedPauseIndices.has(idx) && Arr.some(batch, Str.includes(entry.matchSql))
+							)
+							if (Option.isSome(matchedIdx)) {
+								const entry = hook.hooks[matchedIdx.value]
+								if (entry !== undefined) {
+									firedPauseIndices.add(matchedIdx.value)
+									clientSock.pause()
+									const copy = Buffer.from(buf)
+									void entry.onMatched().then(
+										() => {
+											toUpstream(copy)
+											if (!clientSock.destroyed) {
+												clientSock.resume()
+											}
+										},
+										() => {
+											sever()
+										}
+									)
+									return
+								}
+							}
+						}
 						toUpstream(buf)
 						if (mode.kind === "paced" && startupDone) {
 							pacedBytes += buf.length
@@ -577,7 +635,12 @@ export const pgWireProxy = (
 					})
 				})
 				server.once("error", (err) => resume(Effect.die(err)))
-				server.listen(0, "127.0.0.1", () => resume(Effect.succeed({ server, sockets })))
+				if (listen.kind === "tcp") {
+					server.listen(0, "127.0.0.1", () => resume(Effect.succeed({ server, sockets })))
+				} else {
+					const unixPath = `${listen.directory}/.s.PGSQL.${String(listen.port)}`
+					server.listen(unixPath, () => resume(Effect.succeed({ server, sockets })))
+				}
 			}),
 			({ server, sockets }) =>
 				Effect.callback<void>((resume) => {
@@ -587,18 +650,25 @@ export const pgWireProxy = (
 					server.close(() => resume(Effect.void))
 				})
 		)
-		const addr = handle.server.address()
-		if (addr === null || typeof addr === "string") {
-			return assert.fail("pg wire proxy has numeric TCP port")
+		let resolvedPort: number
+		if (listen.kind === "tcp") {
+			const addr = handle.server.address()
+			if (addr === null || typeof addr === "string") {
+				return assert.fail("pg wire proxy has numeric TCP port")
+			}
+			resolvedPort = addr.port
+		} else {
+			resolvedPort = listen.port
 		}
 		return {
-			port: addr.port,
+			port: resolvedPort,
 			stats: () => ({
 				roundTrips: state.roundTrips,
 				queryMessages: state.queryMessages,
 				readyMessages: state.readyMessages,
 				clientBytes: state.clientBytes,
 				queries: [...state.queries],
+				queryRoundTrips: [...state.queryRoundTrips],
 				commands: [...state.commands],
 				pipelinedFlight2: state.pipelinedFlight2,
 				serverCommittedFlight2: state.serverCommittedFlight2
@@ -611,6 +681,7 @@ export const pgWireProxy = (
 				state.pipelinedFlight2 = false
 				state.serverCommittedFlight2 = false
 				state.queries.length = 0
+				state.queryRoundTrips.length = 0
 				state.commands.length = 0
 			},
 			destroyActive: () => {
@@ -620,6 +691,30 @@ export const pgWireProxy = (
 			}
 		}
 	})
+
+/**
+ * Starts a plaintext TCP-to-Unix-socket PostgreSQL v3 wire proxy on `127.0.0.1` scoped to `Scope.Scope`.
+ */
+export const pgWireProxy = (
+	member: PgMember,
+	mode: ProxyMode,
+	hook: ProxyHook
+): Effect.Effect<PgWireProxy, never, Scope.Scope> =>
+	openWireProxy(member, mode, hook, { kind: "tcp" })
+
+/**
+ * Starts a Unix-domain-socket-to-Unix-socket PostgreSQL v3 wire proxy at `${directory}/.s.PGSQL.${port}` scoped to
+ * `Scope.Scope` so in-process `AdminConnection` (`Explicit` `SocketReach`) routes through the proxy without spawning
+ * a subprocess per cut.
+ */
+export const pgUnixWireProxy = (
+	member: PgMember,
+	directory: string,
+	port: number,
+	mode: ProxyMode,
+	hook: ProxyHook
+): Effect.Effect<PgWireProxy, never, Scope.Scope> =>
+	openWireProxy(member, mode, hook, { kind: "unix", directory, port })
 
 /** Runs `packages/cli/src/bin.ts` from `treeRoot` over the TCP wire proxy on `proxyPort`. */
 export const runBinOverProxy = (
@@ -660,13 +755,15 @@ export const runBinOverProxy = (
 		})
 	)
 
-/** Runs `packages/cli/src/bin.ts` from `treeRoot` directly over Unix socket `member.socket`. */
-export const runBinDirect = (
+/** Runs `packages/cli/src/bin.ts` from `treeRoot` directly over Unix socket `member.socket` as `user`. */
+export const runBinDirectAs = (
 	treeRoot: string,
 	dir: string,
 	argv: ReadonlyArray<string>,
 	member: PgMember,
-	database: string
+	database: string,
+	user: string,
+	password: string
 ) =>
 	Effect.scoped(
 		Effect.gen(function* () {
@@ -678,7 +775,8 @@ export const runBinDirect = (
 					env: {
 						PGHOST: member.socket,
 						PGPORT: String(member.port),
-						PGUSER: bootstrapSuperuser(),
+						PGUSER: user,
+						...(password !== "" ? { PGPASSWORD: password } : {}),
 						PGDATABASE: database
 					},
 					stdin: "ignore"
@@ -698,6 +796,15 @@ export const runBinDirect = (
 			}
 		})
 	)
+
+/** Runs `packages/cli/src/bin.ts` from `treeRoot` directly over Unix socket `member.socket`. */
+export const runBinDirect = (
+	treeRoot: string,
+	dir: string,
+	argv: ReadonlyArray<string>,
+	member: PgMember,
+	database: string
+) => runBinDirectAs(treeRoot, dir, argv, member, database, bootstrapSuperuser(), "")
 
 /**
  * Derives a short, alphanumeric, per-database installation root name (e.g. `Diff8a7b189`) from a fresh test database
@@ -742,7 +849,7 @@ export const parseSnapshot = (text: string) => {
 }
 
 /** Rewrites the QTI `TimebackLists` snapshot fixture to a per-database root and recomputes its SHA-256 contract IDs. */
-const retargetSnapshotText = (rawText: string, instRoot: string): string => {
+export const retargetSnapshotText = (rawText: string, instRoot: string): string => {
 	const replaced = Str.replaceAll("TimebackLists", instRoot)(rawText)
 	const parsed = readCanonical(replaced)
 	if (parsed.kind === "malformed") {
@@ -837,16 +944,20 @@ export const writeAdminWithBuildReport = Effect.fn("writeAdminWithBuildReport")(
 })
 
 /**
- * Materializes the 269-file QTI migration project at `dir` under the isolated installation root `instRoot`
- * (retargeting schema layer, admin module, history SQL, 269 `1_init` SQL files, and snapshot contract IDs).
+ * Materializes the QTI migration project at `dir` under the isolated installation root `instRoot` reading `1_init` SQL
+ * and snapshots from `sqlFixturesRoot`, `history.json` from `adminFixturesRoot`, and `node_modules` from
+ * `nodeModulesRoot`.
  */
-export const qtiProjectForRoot = Effect.fn("qtiProjectForRoot")(function* (
-	checkoutRoot: string,
+export const qtiProjectForRootWithFormat = Effect.fn("qtiProjectForRootWithFormat")(function* (
+	sqlFixturesRoot: string,
+	adminFixturesRoot: string,
+	nodeModulesRoot: string,
 	dir: string,
-	instRoot: string
+	instRoot: string,
+	adminVersion: 3 | 4
 ) {
 	const fs = yield* FileSystem.FileSystem
-	const gate = `${checkoutRoot}/test/fixtures/next-gate`
+	const gate = `${sqlFixturesRoot}/test/fixtures/next-gate`
 	yield* copyTree(fs, `${gate}/qti`, `${dir}/qti`)
 	const listsSchema = yield* fs.readFileString(`${dir}/qti/TimebackLists.schema.ts`)
 	yield* fs.writeFileString(
@@ -854,14 +965,16 @@ export const qtiProjectForRoot = Effect.fn("qtiProjectForRoot")(function* (
 		Str.replaceAll('"TimebackLists"', `"${instRoot}"`)(listsSchema)
 	)
 	yield* copied(`${gate}/grizzle.config.ts`, `${dir}/grizzle.config.ts`)
-	yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
-	const rawHistory = yield* fs.readFileString(`${checkoutRoot}/test/fixtures/apply/history.json`)
+	yield* fs.symlink(`${nodeModulesRoot}/node_modules`, `${dir}/node_modules`)
+	const rawHistory = yield* fs.readFileString(
+		`${adminFixturesRoot}/test/fixtures/apply/history.json`
+	)
 	const historyText = Str.replaceAll("TimebackLists", instRoot)(rawHistory)
-	const adminSource = `export const admin = { format: "grizzle.admin", version: 3, root: "${instRoot}", internals: "__grizzle__${instRoot}", position: 0, history: ${historyText} }\n`
+	const adminSource = `export const admin = { format: "grizzle.admin", version: ${String(adminVersion)}, root: "${instRoot}", internals: "__grizzle__${instRoot}", position: 0, history: ${historyText} }\n`
 	yield* writeAdminWithBuildReport(dir, instRoot, adminSource)
 	const folders = `${dir}/migrations/${instRoot}`
 	yield* fs.makeDirectory(`${folders}/1_init`, { recursive: true })
-	const sqlDir = `${checkoutRoot}/test/fixtures/apply/a/sql`
+	const sqlDir = `${sqlFixturesRoot}/test/fixtures/apply/a/sql`
 	for (const file of yield* fs.readDirectory(sqlDir)) {
 		const rawSql = yield* fs.readFileString(`${sqlDir}/${file}`)
 		yield* fs.writeFileString(
@@ -869,8 +982,12 @@ export const qtiProjectForRoot = Effect.fn("qtiProjectForRoot")(function* (
 			Str.replaceAll("TimebackLists", instRoot)(rawSql)
 		)
 	}
-	const rawAText = yield* fs.readFileString(`${checkoutRoot}/test/fixtures/apply/a/snapshot.json`)
-	const rawBText = yield* fs.readFileString(`${checkoutRoot}/test/fixtures/apply/b/snapshot.json`)
+	const rawAText = yield* fs.readFileString(
+		`${sqlFixturesRoot}/test/fixtures/apply/a/snapshot.json`
+	)
+	const rawBText = yield* fs.readFileString(
+		`${sqlFixturesRoot}/test/fixtures/apply/b/snapshot.json`
+	)
 	const aText = retargetSnapshotText(rawAText, instRoot)
 	const bText = retargetSnapshotText(rawBText, instRoot)
 	yield* fs.writeFileString(`${folders}/1_init/snapshot.json`, aText)
@@ -883,3 +1000,10 @@ export const qtiProjectForRoot = Effect.fn("qtiProjectForRoot")(function* (
 		bSnap: parseSnapshot(bText)
 	}
 })
+
+/**
+ * Materializes the QTI migration project at `dir` under the isolated installation root `instRoot`
+ * (retargeting schema layer, v4 admin module, history SQL, `1_init` SQL files, and snapshot contract IDs).
+ */
+export const qtiProjectForRoot = (checkoutRoot: string, dir: string, instRoot: string) =>
+	qtiProjectForRootWithFormat(checkoutRoot, checkoutRoot, checkoutRoot, dir, instRoot, 4)

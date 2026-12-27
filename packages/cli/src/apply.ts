@@ -78,10 +78,21 @@ import {
 	DatabaseFault,
 	Diverged,
 	DrainBusy,
+	InternalsFormatOutdated,
 	Leased,
 	NotLeased,
 	RetirementBusy
 } from "#cli/errors.ts"
+import {
+	assertInternalsV2,
+	classifyInternalsFormat,
+	detectInternalsFormat,
+	detectInternalsFormatQuery,
+	migrateInternalsV1ToV2,
+	snapshotInternalsFormat,
+	validateV1Generations,
+	verifySnapshotCatalogMatch
+} from "#cli/format-migration.ts"
 import {
 	fileFault,
 	type Installation,
@@ -105,11 +116,12 @@ interface FolderFile {
 	readonly digest: string
 }
 
-/** A committed folder: its name and its files in name order, none for a restamp. */
+/** A committed folder: its name, its files in name order (none for a restamp), and its canonical snapshot value. */
 interface Folder {
 	readonly stated: Stated
 	readonly folder: string
 	readonly files: ReadonlyArray<FolderFile>
+	readonly snapshotValue: unknown
 }
 
 /** A receipt as the history holds it and as a folder's file states it. */
@@ -161,7 +173,7 @@ const foldersOf = (
 				const digest = sha256Hex(text)
 				files.push({ file, text, digest })
 			}
-			folders.push({ folder, files, stated })
+			folders.push({ folder, files, stated, snapshotValue: committed.value })
 		}
 		return folders
 	})
@@ -178,6 +190,8 @@ const isStatementRecord = (v: unknown): boolean =>
 
 const isUtilityRecord = (v: unknown): boolean => isRecord(v) && typeof v["utility"] === "string"
 
+const isUtilityList = (v: unknown): boolean => Arr.isArray(v) && Arr.every(v, isUtilityRecord)
+
 const historyStatementKeys = [
 	"lockCapacity",
 	"extensionsAbsent",
@@ -192,6 +206,10 @@ const historyStatementKeys = [
 	"rollback",
 	"serveFromReady",
 	"serveRetry",
+	"advanceStaging",
+	"enterApplying",
+	"advanceApplying",
+	"finishApplying",
 	"adviceMode",
 	"withdraw",
 	"accept",
@@ -207,6 +225,83 @@ const historyStatementKeys = [
 	"members"
 ] as const
 
+const isFormatUpgrade = (v: unknown): boolean =>
+	isRecord(v) &&
+	v["formatVersion"] === 2 &&
+	isHex32(v["formatDigest"]) &&
+	isUtilityRecord(v["v1Lock"]) &&
+	isUtilityRecord(v["installationLock"]) &&
+	isStatementRecord(v["v1Install"]) &&
+	isStatementRecord(v["v1Generation"]) &&
+	isStatementRecord(v["v1Installation"]) &&
+	isStatementRecord(v["v1Generations"]) &&
+	isUtilityList(v["ddlBeforeUpdate"]) &&
+	isUtilityList(v["updateRow"]) &&
+	isUtilityList(v["ddlAfterUpdate"]) &&
+	isUtilityList(v["ddlPhase2"]) &&
+	isUtilityList(v["functionsOff"]) &&
+	isUtilityList(v["functionsOn"]) &&
+	isUtilityList(v["invokerFunctions"])
+
+/**
+ * Projects a v4 `Admin`'s history statements onto v1 internals (`installation(id, state, advice_mode)` and
+ * `generation(ordinal, folder, contract)`) strictly while applying committed v1-drafted folders before the v1 -> v2
+ * format upgrade runs.
+ */
+const v1HistoryOf = (admin: Admin): AdminHistory => {
+	const h = admin.history
+	const u = h.formatUpgrade
+	return {
+		...h,
+		lock: u.v1Lock,
+		install: u.v1Install,
+		generation: u.v1Generation,
+		installation: u.v1Installation,
+		generations: u.v1Generations
+	}
+}
+
+/**
+ * Reads each committed folder's own `snapshot.json` internals format (`v1` or `v2`, failing closed on `"unknown"` or
+ * any non-monotonic `v1` folder following a `v2` folder) and returns the exact length of the v1-drafted prefix.
+ */
+const classifyFolderChain = (
+	root: string,
+	internals: string,
+	folders: ReadonlyArray<Folder>
+): Effect.Effect<number, CliError> =>
+	Effect.gen(function* () {
+		let v1Count = 0
+		let seenV2 = false
+		for (const f of folders) {
+			const at = `migrations/${root}/${f.folder}`
+			const fmt = snapshotInternalsFormat(internals, f.snapshotValue)
+			if (fmt === "unknown") {
+				return yield* cliError(
+					new Diverged({
+						at,
+						detail:
+							"committed snapshot does not declare a valid v1 or v2 internals installation table"
+					})
+				)
+			}
+			if (fmt === "v1") {
+				if (seenV2) {
+					return yield* cliError(
+						new Diverged({
+							at,
+							detail: "a v1-drafted folder cannot follow a v2-drafted folder in the committed chain"
+						})
+					)
+				}
+				v1Count += 1
+			} else {
+				seenV2 = true
+			}
+		}
+		return v1Count
+	})
+
 const isAdminHistory = (v: unknown): boolean => {
 	if (!isRecord(v)) {
 		return false
@@ -219,15 +314,16 @@ const isAdminHistory = (v: unknown): boolean => {
 		isUtilityRecord(v["lock"]) &&
 		isRecord(retirement) &&
 		isUtilityRecord(retirement["lock"]) &&
-		Arr.every(historyStatementKeys, (k) => isStatementRecord(v[k]))
+		Arr.every(historyStatementKeys, (k) => isStatementRecord(v[k])) &&
+		isFormatUpgrade(v["formatUpgrade"])
 	)
 }
 
-/** Validates that a loaded `admin/<root>.ts` export holds a complete `grizzle.admin` v3 record and all history statements. */
+/** Validates that a loaded `admin/<root>.ts` export holds a complete `grizzle.admin` v4 record and all history statements. */
 export const isAdmin = (v: unknown): v is Admin =>
 	isRecord(v) &&
 	v["format"] === "grizzle.admin" &&
-	v["version"] === 3 &&
+	v["version"] === 4 &&
 	typeof v["root"] === "string" &&
 	typeof v["internals"] === "string" &&
 	typeof v["position"] === "number" &&
@@ -302,7 +398,7 @@ export const loadVerifiedAdmin = (
 			return yield* cliError(
 				new AdminUnloaded({
 					at,
-					detail: `its export admin is no grizzle.admin version 3 of ${root}; run grizzle generate`
+					detail: `its export admin is no grizzle.admin version 4 of ${root}; run grizzle generate`
 				})
 			)
 		}
@@ -668,11 +764,20 @@ const checkPreFlight = (
 	metered: MeteredConnection,
 	installer: Installer,
 	byRoot: ReadonlyArray<Loaded>
-): Effect.Effect<Set<string>, CliError> =>
+): Effect.Effect<
+	{
+		readonly freshRoots: Set<string>
+		readonly v1Roots: Map<string, "v1" | "v2DrainingState">
+	},
+	CliError
+> =>
 	Effect.gen(function* () {
 		const firstLoaded = byRoot[0]
 		if (firstLoaded === undefined) {
-			return new Set<string>()
+			return {
+				freshRoots: new Set<string>(),
+				v1Roots: new Map<string, "v1" | "v2DrainingState">()
+			}
 		}
 		const flight = yield* executeFlight(metered, (f) => {
 			const slots = Arr.map(byRoot, (l) => {
@@ -712,12 +817,17 @@ const checkPreFlight = (
 					h.applied.text,
 					[]
 				)
+				const format = f.statement(
+					`${l.root}: detecting internals format version`,
+					detectInternalsFormatQuery,
+					[l.admin.internals]
+				)
 				const standing = f.statement(
 					`${l.root}: reading its roles that stand in the cluster`,
 					standingRolesQuery,
 					[pgArrayLiteral(roles)]
 				)
-				return { loaded: l, advice, ext, inst, unadmin, lo, applied, standing }
+				return { loaded: l, advice, ext, inst, unadmin, lo, applied, format, standing }
 			})
 			const lockCap = f.statement(
 				"reading the lock table's capacity",
@@ -776,7 +886,22 @@ const checkPreFlight = (
 		}
 		const freshSlots: Array<(typeof flight.slots)[number]> = []
 		const freshRoots = new Set<string>()
+		const v1Roots = new Map<string, "v1" | "v2DrainingState">()
 		for (const slot of flight.slots) {
+			const fmtAns = yield* slot.format.answer
+			const fmt = classifyInternalsFormat(fmtAns.rows[0] ?? [])
+			if (fmt === "corrupt") {
+				return yield* cliError(
+					new Diverged({
+						at: slot.loaded.root,
+						detail:
+							"installation table matches neither internals format v1 (state) nor v2 (internals_version)"
+					})
+				)
+			}
+			if (fmt === "v1" || fmt === "v2DrainingState") {
+				v1Roots.set(slot.loaded.root, fmt)
+			}
 			const appliedOutcome = yield* slot.applied.outcome
 			if (appliedOutcome.tag === "Failed") {
 				const failure = appliedOutcome.failure
@@ -857,7 +982,7 @@ const checkPreFlight = (
 				}
 			}
 		}
-		return freshRoots
+		return { freshRoots, v1Roots }
 	})
 
 /** One contract the committed snapshot accepts: its id and each login's member, every digest in lower-case hex. */
@@ -1231,9 +1356,9 @@ const verifyStatedFrom = (
 			Arr.map(stated.accepted, (c) => c.id),
 			Order.String
 		)
-		const [state = "", mode = ""] = installationRows[0] ?? []
-		const validState = state === "ready" || (action === "advance" && state === "migrating")
-		const expected = action === "repeat" ? "ready" : "ready or migrating"
+		const [state = "", mode = "", version = ""] = installationRows[0] ?? []
+		const validState = state === "ready" || (action === "advance" && state === "migrating_crossing")
+		const expected = action === "repeat" ? "ready" : "ready or migrating_crossing"
 		const differs = [
 			...(hexOf(contract) === stated.contract
 				? []
@@ -1243,7 +1368,10 @@ const verifyStatedFrom = (
 				: [`the accepted contracts are ${Arr.join(ids, ", ")}, not ${Arr.join(wanted, ", ")}`]),
 			...(validState && mode === stated.advice
 				? []
-				: [`the installation is ${state} under ${mode}, not ${expected} under ${stated.advice}`])
+				: [`the installation is ${state} under ${mode}, not ${expected} under ${stated.advice}`]),
+			...(version === "" || version === "2"
+				? []
+				: [`its internals format version is ${version}, not 2`])
 		]
 		if (Arr.isReadonlyArrayNonEmpty(differs)) {
 			const status = action === "repeat" ? "applied" : "the previous folder is applied"
@@ -1255,7 +1383,7 @@ const verifyStatedFrom = (
 			)
 		}
 		yield* verifyMembersRows(membersRows, at, stated)
-		return state === "migrating" ? h.serveRetry : h.serveFromReady
+		return state === "migrating_crossing" ? h.serveRetry : h.serveFromReady
 	})
 
 /** Refuses `Leased` if any live binding lease is not admitted by `stated.accepted`. */
@@ -3414,6 +3542,11 @@ type DecidePass =
 	  }
 	| {
 			readonly kind: "online"
+			readonly decided: Decided
+			readonly target: PendingOnlineFolder
+	  }
+	| {
+			readonly kind: "onlineV1"
 			readonly decided: Decided
 			readonly target: PendingOnlineFolder
 	  }
@@ -6004,6 +6137,12 @@ const migrateWithCrossingConfig = (
 			loaded,
 			Order.mapInput(textOrder, (l: Loaded) => l.root)
 		)
+		const applyOrdered = yield* inApplyOrder(byRoot)
+		const v1Counts = new Map<string, number>()
+		for (const l of byRoot) {
+			const count = yield* classifyFolderChain(l.root, l.admin.internals, l.folders)
+			v1Counts.set(l.root, count)
+		}
 		let mainRoundTrips = 0
 		let workerRoundTrips = 0
 		let connections = 0
@@ -6014,14 +6153,16 @@ const migrateWithCrossingConfig = (
 			)
 			connections += 1
 			const db = metered.connection
-			const freshRoots = yield* checkPreFlight(metered, project.installer, byRoot)
+			const { freshRoots, v1Roots } = yield* checkPreFlight(metered, project.installer, byRoot)
 			const now = yield* Clock.monotonicTimeNanos
 			const until = now + lockWait.nanos
 			const rollback = Effect.ignore(utility(db, "rolling back the migration", "ROLLBACK"))
+			const appliedAts = new Set<string>()
 
 			const decide = (
 				locked: ReadonlyArray<Locked>,
-				initialLockSavepoint: LockSavepointState
+				initialLockSavepoint: LockSavepointState,
+				passMode: "v1Prefix" | "v2"
 			): Effect.Effect<DecidePass, CliError> =>
 				Effect.gen(function* () {
 					const decided: Array<Readonly<{ at: string; decision: Decision }>> = []
@@ -6068,8 +6209,16 @@ const migrateWithCrossingConfig = (
 					const judge = <A>(effect: Effect.Effect<A, CliError>): Effect.Effect<A, CliError> =>
 						Effect.catch(effect, (err) => refuse(err))
 
-					for (const l of yield* inApplyOrder(locked)) {
+					const orderedLocked =
+						passMode === "v2"
+							? yield* inApplyOrder(locked)
+							: Arr.sort(
+									locked,
+									Order.mapInput(Order.Number, (l: Locked) => l.admin.position)
+								)
+					for (const l of orderedLocked) {
 						const h = l.admin.history
+						const v1Count = v1Counts.get(l.root) ?? 0
 						const earlier: Array<Folder> = []
 						let rootState:
 							| { readonly kind: "fresh"; readonly connectGrantability: ConnectGrantability }
@@ -6156,6 +6305,15 @@ const migrateWithCrossingConfig = (
 										})
 									)
 								}
+								if (passMode === "v2" && n < v1Count) {
+									return yield* refuseReason(
+										new Diverged({
+											at,
+											detail:
+												"folder was drafted for internals format v1 and cannot be applied to a v2 database; redraft it with the current grizzle"
+										})
+									)
+								}
 								if (rootState.connectGrantability === "NotGrantable") {
 									return yield* refuseReason(new ConnectNotGrantable({ at }))
 								}
@@ -6177,6 +6335,15 @@ const migrateWithCrossingConfig = (
 
 							if (rootState.kind === "queuedPending") {
 								if (isCrossing) {
+									if (passMode === "v1Prefix") {
+										return yield* refuseReason(
+											new Diverged({
+												at,
+												detail:
+													"v1-drafted parallel crossing folder cannot be applied by v2 grizzle; finish it with the v1 grizzle or redraft it on v2"
+											})
+										)
+									}
 									yield* flushPending()
 									return {
 										kind: "crossing" as const,
@@ -6191,7 +6358,7 @@ const migrateWithCrossingConfig = (
 									yield* judge(verifyLeasesFrom(at, stated, rootState.live))
 									yield* flushPending()
 									return {
-										kind: "online" as const,
+										kind: passMode === "v1Prefix" ? ("onlineV1" as const) : ("online" as const),
 										decided,
 										target: { root: l.root, admin: l.admin, earlier, folder: f }
 									}
@@ -6303,7 +6470,25 @@ const migrateWithCrossingConfig = (
 									})
 								)
 							}
+							if (passMode === "v2" && n < v1Count) {
+								return yield* refuseReason(
+									new Diverged({
+										at,
+										detail:
+											"folder was drafted for internals format v1 and cannot be applied to a v2 database; redraft it with the current grizzle"
+									})
+								)
+							}
 							if (isCrossing) {
+								if (passMode === "v1Prefix") {
+									return yield* refuseReason(
+										new Diverged({
+											at,
+											detail:
+												"v1-drafted parallel crossing folder cannot be applied by v2 grizzle; finish it with the v1 grizzle or redraft it on v2"
+										})
+									)
+								}
 								yield* flushPending()
 								return {
 									kind: "crossing" as const,
@@ -6339,7 +6524,7 @@ const migrateWithCrossingConfig = (
 								yield* judge(verifyLeasesFrom(at, stated, rootState.live))
 								yield* flushPending()
 								return {
-									kind: "online" as const,
+									kind: passMode === "v1Prefix" ? ("onlineV1" as const) : ("online" as const),
 									decided,
 									target: { root: l.root, admin: l.admin, earlier, folder: f }
 								}
@@ -6386,12 +6571,22 @@ const migrateWithCrossingConfig = (
 					return { kind: "done" as const, decided }
 				})
 
-			const attempt = (refusals: number): Effect.Effect<DecidePass, CliError> =>
+			const attemptFor = (
+				targets: ReadonlyArray<Loaded>,
+				targetFreshRoots: Set<string>,
+				passMode: "v1Prefix" | "v2",
+				refusals: number
+			): Effect.Effect<DecidePass, CliError> =>
 				Effect.gen(function* () {
 					const remainingMillis = attemptLockTimeoutMillis(
 						until - (yield* Clock.monotonicTimeNanos)
 					)
-					const entered = yield* enterTransaction(metered, byRoot, freshRoots, remainingMillis)
+					const entered = yield* enterTransaction(
+						metered,
+						targets,
+						targetFreshRoots,
+						remainingMillis
+					)
 					if (entered.kind === "contended") {
 						yield* utility(db, `${entered.root}: rolling back a refused lock`, "ROLLBACK")
 						const at = yield* Clock.monotonicTimeNanos
@@ -6399,10 +6594,12 @@ const migrateWithCrossingConfig = (
 							return yield* cliError(new Busy({ root: entered.root, refusals: refusals + 1 }))
 						}
 						yield* Effect.sleep(Duration.nanos(retryPauseNanos(refusals, until - at)))
-						return yield* attempt(refusals + 1)
+						return yield* attemptFor(targets, targetFreshRoots, passMode, refusals + 1)
 					}
 					const outcome = yield* Effect.result(
-						decide(entered.locked, entered.lockSavepoint).pipe(Effect.tapError(() => rollback))
+						decide(entered.locked, entered.lockSavepoint, passMode).pipe(
+							Effect.tapError(() => rollback)
+						)
 					)
 					if (Result.isFailure(outcome)) {
 						const err = outcome.failure
@@ -6410,7 +6607,7 @@ const migrateWithCrossingConfig = (
 							const at = yield* Clock.monotonicTimeNanos
 							if (at < until) {
 								yield* Effect.sleep(Duration.nanos(retryPauseNanos(refusals, until - at)))
-								return yield* attempt(refusals + 1)
+								return yield* attemptFor(targets, targetFreshRoots, passMode, refusals + 1)
 							}
 							if (err.reason._tag === "Busy") {
 								return yield* cliError(new Busy({ root: err.reason.root, refusals: refusals + 1 }))
@@ -6435,7 +6632,7 @@ const migrateWithCrossingConfig = (
 							const parts = Str.split("/")(d.at)
 							const committedRoot = parts[1]
 							if (committedRoot !== undefined) {
-								freshRoots.delete(committedRoot)
+								targetFreshRoots.delete(committedRoot)
 							}
 						}
 					} else {
@@ -6444,7 +6641,285 @@ const migrateWithCrossingConfig = (
 					return pass
 				})
 
-			const appliedAts = new Set<string>()
+			const checkPendingV1Folders = (
+				l: Loaded,
+				fromIndex: number,
+				v1Count: number
+			): Effect.Effect<void, CliError> =>
+				Effect.gen(function* () {
+					for (let j = fromIndex; j < v1Count; j += 1) {
+						const f = l.folders[j]
+						if (f === undefined) {
+							continue
+						}
+						const at = `migrations/${l.root}/${f.folder}`
+						if (isParallelCrossing(f)) {
+							return yield* cliError(
+								new Diverged({
+									at,
+									detail:
+										"v1-drafted parallel crossing folder cannot be applied by v2 grizzle; finish it with the v1 grizzle or redraft it on v2"
+								})
+							)
+						}
+						if (hasMultiTransactionFiles(f)) {
+							yield* verifyOnlineFolderResumable(at, f.files)
+						}
+					}
+				})
+
+			const verifyV1RootPreflight = (
+				l: Loaded,
+				v1Count: number,
+				allowPendingOnlineResume: boolean
+			): Effect.Effect<{ readonly hasPendingV1: boolean }, CliError> =>
+				Effect.gen(function* () {
+					const u = l.admin.history.formatUpgrade
+					const preInstOutcome = yield* settled(() =>
+						db.statement("", u.v1Installation.text, [])
+					).pipe(
+						Effect.map((ans) => ({ kind: "read" as const, ans })),
+						Effect.catch((failure) =>
+							failure.tag === "Server" && failure.code.tag === SqlStateCode.UndefinedColumn
+								? Effect.succeed({ kind: "alreadyUpgraded" as const })
+								: Effect.fail(faultOf(`${l.root}: reading v1 installation state`, failure))
+						)
+					)
+					if (preInstOutcome.kind === "alreadyUpgraded") {
+						v1Roots.delete(l.root)
+						return { hasPendingV1: false }
+					}
+					if (preInstOutcome.ans.rows.length !== 1) {
+						return yield* cliError(
+							new Diverged({
+								at: l.root,
+								detail: `v1 installation table holds ${String(preInstOutcome.ans.rows.length)} rows, expected 1`
+							})
+						)
+					}
+					const [preState = "", preAdvice = ""] = preInstOutcome.ans.rows[0] ?? []
+					if (preState === "migrating") {
+						return yield* cliError(
+							new Diverged({
+								at: l.root,
+								detail:
+									"installation is in v1 migrating state; finish or roll back the interrupted migration with the v1 grizzle that started it"
+							})
+						)
+					}
+					if (preState !== "ready") {
+						return yield* cliError(
+							new Diverged({
+								at: l.root,
+								detail: `installation is in v1 ${preState} state; finish or roll back the interrupted migration with the v1 grizzle that started it`
+							})
+						)
+					}
+					if (preAdvice !== "Off" && preAdvice !== "On") {
+						return yield* cliError(
+							new Diverged({
+								at: l.root,
+								detail: `installation holds unexpected advice_mode ${preAdvice}`
+							})
+						)
+					}
+					const preGensOutcome = yield* settled(() =>
+						db.statement("", u.v1Generations.text, [])
+					).pipe(
+						Effect.map((ans) => ({ kind: "read" as const, ans })),
+						Effect.catch((failure) =>
+							failure.tag === "Server" && failure.code.tag === SqlStateCode.UndefinedColumn
+								? Effect.succeed({ kind: "alreadyUpgraded" as const })
+								: Effect.fail(faultOf(`${l.root}: reading v1 generations`, failure))
+						)
+					)
+					if (preGensOutcome.kind === "alreadyUpgraded") {
+						v1Roots.delete(l.root)
+						return { hasPendingV1: false }
+					}
+					const { latestApplied, pending } = yield* validateV1Generations(
+						l.root,
+						l.folders,
+						preGensOutcome.ans.rows
+					)
+					const appliedCount = preGensOutcome.ans.rows.length
+					if (appliedCount > v1Count) {
+						return yield* cliError(
+							new Diverged({
+								at: l.root,
+								detail: `v1 installation holds ${String(appliedCount)} generations past its ${String(v1Count)} v1-drafted folders`
+							})
+						)
+					}
+					const hasPendingV1 = appliedCount < v1Count
+					if (hasPendingV1) {
+						yield* checkPendingV1Folders(l, appliedCount, v1Count)
+					}
+					const nextPending = l.folders[appliedCount]
+					const nextIsResumableOnlineV1 =
+						allowPendingOnlineResume &&
+						hasPendingV1 &&
+						nextPending !== undefined &&
+						!isParallelCrossing(nextPending) &&
+						hasMultiTransactionFiles(nextPending)
+					if (
+						!nextIsResumableOnlineV1 &&
+						(byRoot.length > 1 || hasPendingV1 || !allowPendingOnlineResume)
+					) {
+						yield* verifySnapshotCatalogMatch(
+							metered,
+							l.root,
+							latestApplied.folder,
+							latestApplied.snapshotValue,
+							pending
+						)
+					}
+					return { hasPendingV1 }
+				})
+
+			const verifyAllRootsBeforeV1Work = (): Effect.Effect<
+				{ readonly hasPendingV1: boolean },
+				CliError
+			> =>
+				Effect.gen(function* () {
+					let hasPendingV1 = false
+					for (const l of applyOrdered) {
+						const v1Count = v1Counts.get(l.root) ?? 0
+						if (freshRoots.has(l.root)) {
+							if (v1Count > 0) {
+								hasPendingV1 = true
+								yield* checkPendingV1Folders(l, 0, v1Count)
+							}
+							continue
+						}
+						const v1Fmt = v1Roots.get(l.root)
+						if (v1Fmt === "v1") {
+							const checked = yield* verifyV1RootPreflight(l, v1Count, true)
+							if (checked.hasPendingV1) {
+								hasPendingV1 = true
+							}
+							continue
+						}
+						if (v1Count > 0) {
+							const gens = yield* statement(
+								db,
+								`${l.root}: reading v2 generations`,
+								l.admin.history.generations.text,
+								[]
+							)
+							if (gens.rows.length < v1Count) {
+								const pendingV1 = l.folders[gens.rows.length]
+								if (pendingV1 !== undefined) {
+									return yield* cliError(
+										new Diverged({
+											at: `migrations/${l.root}/${pendingV1.folder}`,
+											detail:
+												"folder was drafted for internals format v1 and cannot be applied to a v2 database; redraft it with the current grizzle"
+										})
+									)
+								}
+							}
+						}
+					}
+					return { hasPendingV1 }
+				})
+
+			const runBundleV1Prefix = (): Effect.Effect<void, CliError> =>
+				Effect.gen(function* () {
+					const v1Targets: Array<Loaded> = []
+					const v1FreshRoots = new Set<string>()
+					for (const l of byRoot) {
+						const v1Count = v1Counts.get(l.root) ?? 0
+						const isFreshV1 = freshRoots.has(l.root) && v1Count > 0
+						const isInstalledV1 = v1Roots.get(l.root) === "v1" && v1Count > 0
+						if (!isFreshV1 && !isInstalledV1) {
+							continue
+						}
+						v1Targets.push({
+							root: l.root,
+							admin: { ...l.admin, history: v1HistoryOf(l.admin) },
+							folders: Arr.take(l.folders, v1Count)
+						})
+						if (isFreshV1) {
+							v1FreshRoots.add(l.root)
+						}
+					}
+					if (v1Targets.length === 0) {
+						return
+					}
+					for (;;) {
+						const pass = yield* attemptFor(v1Targets, v1FreshRoots, "v1Prefix", 0)
+						for (const d of pass.decided) {
+							if (d.decision !== "pending") {
+								continue
+							}
+							appliedAts.add(d.at)
+							const committedRoot = Str.split("/")(d.at)[1]
+							if (committedRoot !== undefined && freshRoots.has(committedRoot)) {
+								freshRoots.delete(committedRoot)
+								v1Roots.set(committedRoot, "v1")
+							}
+						}
+						if (pass.kind === "done") {
+							break
+						}
+						if (pass.kind === "onlineV1" || pass.kind === "online") {
+							const status = yield* applyOnlineFolder(
+								metered,
+								pass.target.root,
+								v1HistoryOf(pass.target.admin),
+								pass.target.earlier,
+								pass.target.folder,
+								until
+							)
+							if (status === "applied") {
+								appliedAts.add(`migrations/${pass.target.root}/${pass.target.folder.folder}`)
+								freshRoots.delete(pass.target.root)
+								v1FreshRoots.delete(pass.target.root)
+								v1Roots.set(pass.target.root, "v1")
+							}
+							continue
+						}
+						return yield* cliError(
+							new Diverged({
+								at: `migrations/${pass.target.root}/${pass.target.folder.folder}`,
+								detail:
+									"v1-drafted parallel crossing folder cannot be applied by v2 grizzle; finish it with the v1 grizzle or redraft it on v2"
+							})
+						)
+					}
+				})
+
+			const hasAnyV1Work =
+				v1Roots.size > 0 ||
+				Arr.some(byRoot, (l) => freshRoots.has(l.root) && (v1Counts.get(l.root) ?? 0) > 0)
+			if (hasAnyV1Work) {
+				const preflight = yield* verifyAllRootsBeforeV1Work()
+				if (preflight.hasPendingV1) {
+					yield* runBundleV1Prefix()
+					if (byRoot.length > 1) {
+						for (const l of applyOrdered) {
+							if (v1Roots.get(l.root) === "v1") {
+								yield* verifyV1RootPreflight(l, v1Counts.get(l.root) ?? 0, false)
+							}
+						}
+					}
+				}
+				for (const l of applyOrdered) {
+					if (v1Roots.has(l.root)) {
+						yield* migrateInternalsV1ToV2(
+							metered,
+							l.root,
+							l.admin,
+							l.folders,
+							until,
+							attemptLockTimeoutMillis,
+							retryPauseNanos
+						)
+					}
+				}
+			}
+
 			const openWorker = Effect.mapError(meteredAdminConnection, (u) =>
 				adminConnectionError(u, "connecting parallel crossing worker")
 			).pipe(
@@ -6469,7 +6944,7 @@ const migrateWithCrossingConfig = (
 			)
 			let decidedAll: Decided = []
 			for (;;) {
-				const pass = yield* attempt(0)
+				const pass = yield* attemptFor(byRoot, freshRoots, "v2", 0)
 				for (const d of pass.decided) {
 					if (d.decision === "pending") {
 						appliedAts.add(d.at)
@@ -6481,7 +6956,7 @@ const migrateWithCrossingConfig = (
 					)
 					break
 				}
-				if (pass.kind === "online") {
+				if (pass.kind === "online" || pass.kind === "onlineV1") {
 					const status = yield* applyOnlineFolder(
 						metered,
 						pass.target.root,
@@ -6576,9 +7051,14 @@ export const drain = (
 ): Effect.Effect<void, CliError, FileSystem.FileSystem | Path.Path> =>
 	Effect.gen(function* () {
 		const installations = yield* installationsOf(project)
-		const admins: Array<{ readonly root: string; readonly history: AdminHistory }> = []
+		const admins: Array<{
+			readonly root: string
+			readonly internals: string
+			readonly history: AdminHistory
+		}> = []
 		for (const i of installations) {
-			admins.push({ root: i.root, history: (yield* adminOf(project, i.root)).history })
+			const loadedAdmin = yield* adminOf(project, i.root)
+			admins.push({ root: i.root, internals: loadedAdmin.internals, history: loadedAdmin.history })
 		}
 		const byRoot = Arr.sort(
 			admins,
@@ -6588,17 +7068,41 @@ export const drain = (
 			const db = yield* Effect.mapError(adminConnection, (u) =>
 				adminConnectionError(u, "connecting")
 			)
+			const observedFormats = yield* assertInternalsV2(db, project.configFile, "drain", byRoot)
 			const rollback = Effect.ignore(utility(db, "rolling back the drain", "ROLLBACK"))
 			const within = Effect.gen(function* () {
 				const held: Array<Drained> = []
 				const leasing: Array<string> = []
 				for (const a of byRoot) {
-					const asked = yield* lockOf(db, a.root, a.history)
+					const lockHistory =
+						observedFormats.get(a.root) === "v1"
+							? { ...a.history, lock: a.history.formatUpgrade.v1Lock }
+							: a.history
+					const asked = yield* lockOf(db, a.root, lockHistory)
 					if (asked === "held") {
 						return yield* cliError(new DrainBusy({ root: a.root }))
 					}
 					if (asked === "fresh") {
 						continue
+					}
+					const lockedFmt = yield* detectInternalsFormat(db, a.root, a.internals)
+					if (lockedFmt === "v2DrainingState") {
+						return yield* cliError(
+							new InternalsFormatOutdated({
+								configFile: project.configFile,
+								command: "drain",
+								installations: [{ root: a.root, format: "v2DrainingState" }]
+							})
+						)
+					}
+					if (lockedFmt === "corrupt") {
+						return yield* cliError(
+							new Diverged({
+								at: a.root,
+								detail:
+									"installation table matches neither internals format v1 (state) nor v2 (internals_version)"
+							})
+						)
 					}
 					const live = yield* statement(
 						db,

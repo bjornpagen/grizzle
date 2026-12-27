@@ -1,1 +1,1 @@
-GRANT INSERT ("contentName") ON TABLE "TimebackStored"."MediaContentName" TO "w__TimebackLists__timeback_loader_app_loader";
+GRANT SELECT ("urlDigest") ON TABLE "TimebackStored"."MediaAbsent" TO "r__TimebackLists__timeback_reader_app_reader";

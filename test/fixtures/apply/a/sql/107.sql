@@ -1,1 +1,1 @@
-GRANT SELECT ("urlDigest") ON TABLE "TimebackStored"."MediaAbsent" TO "r__TimebackLists__timeback_reader_app_reader";
+GRANT SELECT (verdict) ON TABLE "__grizzle__TimebackLists".plan_verdict TO "TimebackLists__internals";

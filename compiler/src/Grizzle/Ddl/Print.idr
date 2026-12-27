@@ -167,6 +167,9 @@ mutual
   substValue _ (EExcluded c)          = EExcluded c
   substValue _ (ECurrentSetting st)   = ECurrentSetting st
   substValue _ (ECurrentSettingMissingOk st) = ECurrentSettingMissingOk st
+  substValue v (EArrayLower e)        = EArrayLower (substValue v e)
+  substValue v (EArrayNdims e)        = EArrayNdims (substValue v e)
+  substValue v (EArrayNoNulls t e)    = EArrayNoNulls t (substValue v e)
   substValue _ EAggCountStar          = EAggCountStar
   substValue _ ESessionUser           = ESessionUser
   -- A CHECK holds no aggregate or subquery (PostgreSQL refuses each), so these keep their terms.
@@ -213,6 +216,47 @@ domainSql d =
   kws [KCreate, KDomain] <~> qual d.name <~> kw KAs <~> sqlType d.base <~> kws [KNot, KNull]
     <+> concatMap (\c => sp <+> domainCheck c) d.checks
 
+||| A bare domain (`CREATE DOMAIN <name> AS <base>` without NOT NULL or CHECKs), used during an in-place format
+||| migration so `ADD COLUMN` takes zero table rewrite before `UPDATE` and `ALTER DOMAIN`.
+export
+domainBareSql : DomainObj -> Sql
+domainBareSql d = kws [KCreate, KDomain] <~> qual d.name <~> kw KAs <~> sqlType d.base
+
+||| `ALTER DOMAIN <name> SET NOT NULL`.
+export
+alterDomainSetNotNullSql : QualIdent -> Sql
+alterDomainSetNotNullSql n = kws [KAlter, KDomain] <~> qual n <~> kws [KSet, KNot, KNull]
+
+||| `ALTER DOMAIN <name> ADD CONSTRAINT ... CHECK (...)`.
+export
+alterDomainAddCheckSql : QualIdent -> NamedCheck -> Sql
+alterDomainAddCheckSql n c = kws [KAlter, KDomain] <~> qual n <~> kw KAdd <~> domainCheck c
+
+||| `ALTER TABLE <t> ADD COLUMN <c> <ty>` (nullable, no default: zero heap rewrite).
+export
+alterTableAddColumnNullableSql : QualIdent -> SqlIdent -> SqlType -> Sql
+alterTableAddColumnNullableSql t c ty = kws [KAlter, KTable] <~> qual t <~> kws [KAdd, KColumn] <~> ident c <~> sqlType ty
+
+||| `ALTER TABLE <t> DROP COLUMN <c>`.
+export
+alterTableDropColumnSql : QualIdent -> SqlIdent -> Sql
+alterTableDropColumnSql t c = kws [KAlter, KTable] <~> qual t <~> kws [KDrop, KColumn] <~> ident c
+
+||| `ALTER TABLE <t> ADD CONSTRAINT <nn> NOT NULL <c>`.
+export
+alterTableAddNotNullSql : QualIdent -> SqlIdent -> SqlIdent -> Sql
+alterTableAddNotNullSql t nn c = kws [KAlter, KTable] <~> qual t <~> kw KAdd <~> named nn <~> kws [KNot, KNull] <~> ident c
+
+||| `ALTER TABLE <t> RENAME COLUMN <old> TO <new>`.
+export
+alterTableRenameColumnSql : QualIdent -> SqlIdent -> SqlIdent -> Sql
+alterTableRenameColumnSql t old new = kws [KAlter, KTable] <~> qual t <~> kws [KRename, KColumn] <~> ident old <~> kw KTo <~> ident new
+
+||| `ALTER TABLE <t> RENAME CONSTRAINT <old> TO <new>`.
+export
+alterTableRenameConstraintSql : QualIdent -> SqlIdent -> SqlIdent -> Sql
+alterTableRenameConstraintSql t old new = kws [KAlter, KTable] <~> qual t <~> kws [KRename, KConstraint] <~> ident old <~> kw KTo <~> ident new
+
 compositeField : CompositeField -> Sql
 compositeField f = ident f.name <~> sqlType f.type
 
@@ -245,6 +289,11 @@ tableConstraint (UniqueKey n (TemporalKey [] period _)) =
 tableConstraint (UniqueKey n k)         = named n <~> kw KUnique <~> parens (keyColumns k)
 tableConstraint (RowCheck n e)          = named n <~> kw KCheck <~> parens (exprOf e)
 tableConstraint (ColumnCheck n col _ p) = namedCheck n (EUnqualCol col) p
+
+||| `ALTER TABLE <t> ADD <constraint>`.
+export
+alterTableAddConstraintSql : QualIdent -> TableConstraint -> Sql
+alterTableAddConstraintSql t c = kws [KAlter, KTable] <~> qual t <~> kw KAdd <~> tableConstraint c
 
 tableSql : TableObj -> Sql
 tableSql t =
@@ -517,6 +566,20 @@ functionSql mode f =
         <~> resultWords (fnResult f) <~> kw KLanguage <~> kw lang <~> volatilityWord (fnVolatility f)
         <~> securityWords (fnSecurity f) <~> kw KAs <~> text
    in functionStatements (fnName f) create sig (fnSecurity f) (fnCallers f)
+
+||| Replaces an already-installed function's body in place (`CREATE OR REPLACE FUNCTION`), preserving its OID, owner
+||| and existing `EXECUTE` privileges (running under `actingFor` its owner when SECURITY DEFINER so a non-superuser
+||| managed administrator can replace it without touching its ACL).
+export
+replaceFunctionBodyOnlySql : FunctionObj -> NonEmpty Sql
+replaceFunctionBodyOnlySql f =
+  let (lang, text) = sourceWords (securityAdvice (fnSecurity f)) (fnSource f)
+      create = createWords CreateOrReplace KFunction <~> qual (fnName f) <+> parens (commaSep (map paramDef (fnParams f)))
+        <~> resultWords (fnResult f) <~> kw KLanguage <~> kw lang <~> volatilityWord (fnVolatility f)
+        <~> securityWords (fnSecurity f) <~> kw KAs <~> text in
+  case fnSecurity f of
+    DefinerOwnedBy o _ => actingFor o [create]
+    Invoker => neSingleton create
 
 writeFunctionSql : WriteFunctionObj ev -> NonEmpty Sql
 writeFunctionSql w =

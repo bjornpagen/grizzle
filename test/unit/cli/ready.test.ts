@@ -46,6 +46,7 @@ import type { ExpectedEngineIdentity } from "#cli/engine.ts"
 import {
 	BindingUnloaded,
 	diagnosticOf,
+	InternalsFormatOutdated,
 	NotReady,
 	type ReadyShortfall,
 	Undrafted
@@ -92,6 +93,7 @@ const cliCases = [
 	"GZ0938 notInstalled with pending folders",
 	"GZ0938 notInstalled with no folders",
 	"GZ0938 notReadyState",
+	"GZ0938 notReadyState with folder",
 	"GZ0938 contractNotAccepted with pending folders",
 	"GZ0938 contractNotAccepted with no pending folders",
 	"GZ0938 contractNotAccepted with empty acceptedContracts",
@@ -99,7 +101,8 @@ const cliCases = [
 	"GZ0938 memberMissing",
 	"GZ0938 memberMismatch",
 	"GZ0939 bindingUnloaded",
-	"GZ0937 contractChanged"
+	"GZ0937 contractChanged",
+	"GZ0941 internalsFormatOutdated"
 ] as const
 
 type CliCase = (typeof cliCases)[number]
@@ -195,7 +198,8 @@ const judgeCliCase = (c: CliCase): void => {
 								shortfall: {
 									kind: "notReadyState",
 									buildContract: contractA,
-									state: "migrating"
+									state: "migrating_crossing",
+									folder: ""
 								}
 							}
 						]
@@ -203,7 +207,33 @@ const judgeCliCase = (c: CliCase): void => {
 				),
 				{
 					lines: [
-						`Shop GZ0938 database is not ready for contract ${contractA}: installation state is migrating, not ready (a migration is in progress or fenced)`
+						`Shop GZ0938 database is not ready for contract ${contractA}: installation state is migrating_crossing, not ready (a migration is in progress or fenced)`
+					],
+					status: 1
+				}
+			)
+			return
+		case "GZ0938 notReadyState with folder":
+			assert.deepEqual(
+				diagnosticOf(
+					new NotReady({
+						configFile: "grizzle.config.ts",
+						installations: [
+							{
+								root: "Shop",
+								shortfall: {
+									kind: "notReadyState",
+									buildContract: contractA,
+									state: "applying_serving",
+									folder: "2_v2"
+								}
+							}
+						]
+					})
+				),
+				{
+					lines: [
+						`Shop GZ0938 database is not ready for contract ${contractA}: installation state is applying_serving (folder 2_v2), not ready (a migration is in progress or fenced)`
 					],
 					status: 1
 				}
@@ -415,6 +445,38 @@ const judgeCliCase = (c: CliCase): void => {
 				}
 			)
 			return
+		case "GZ0941 internalsFormatOutdated":
+			assert.deepEqual(
+				diagnosticOf(
+					new InternalsFormatOutdated({
+						configFile: "grizzle.config.ts",
+						command: "ready",
+						installations: [{ root: "Shop", format: "v1" }]
+					})
+				),
+				{
+					lines: [
+						"Shop GZ0941 internals format is v1, expected v2: run grizzle migrate grizzle.config.ts --lock-wait <seconds> before grizzle ready"
+					],
+					status: 1
+				}
+			)
+			assert.deepEqual(
+				diagnosticOf(
+					new InternalsFormatOutdated({
+						configFile: "grizzle.config.ts",
+						command: "drain",
+						installations: [{ root: "Shop", format: "v2DrainingState" }]
+					})
+				),
+				{
+					lines: [
+						"Shop GZ0941 internals format v1 -> v2 upgrade is incomplete (retired v1 state column pending drop): run grizzle migrate grizzle.config.ts --lock-wait <seconds> before grizzle drain"
+					],
+					status: 1
+				}
+			)
+			return
 	}
 }
 
@@ -480,7 +542,7 @@ export const evaluateReadyEnforcesExactFenceAgreement = property.exhaust(
 				switch (mode) {
 					case "ready-single-accepted":
 						assert.deepEqual(
-							evaluateReady(contractA, buildMembers, "ready", [contractA], fullMembers, []),
+							evaluateReady(contractA, buildMembers, "ready", [contractA], fullMembers, [], ""),
 							{ kind: "ready" }
 						)
 						return
@@ -492,40 +554,67 @@ export const evaluateReadyEnforcesExactFenceAgreement = property.exhaust(
 								"ready",
 								[contractA, contractB],
 								fullMembers,
-								[]
+								[],
+								""
 							),
 							{ kind: "ready" }
 						)
 						return
 					case "unready-migrating-state":
 						assert.deepEqual(
-							evaluateReady(contractA, buildMembers, "migrating", [contractA], fullMembers, []),
+							evaluateReady(
+								contractA,
+								buildMembers,
+								"migrating_crossing",
+								[contractA],
+								fullMembers,
+								[],
+								""
+							),
 							{
 								kind: "unready",
 								shortfall: {
 									kind: "notReadyState",
 									buildContract: contractA,
-									state: "migrating"
+									state: "migrating_crossing",
+									folder: ""
 								} satisfies ReadyShortfall
 							}
 						)
 						return
 					case "unready-failed-state":
 						assert.deepEqual(
-							evaluateReady(contractA, buildMembers, "failed", [contractA], fullMembers, []),
+							evaluateReady(
+								contractA,
+								buildMembers,
+								"staging",
+								[contractA],
+								fullMembers,
+								[],
+								"2_v2"
+							),
 							{
 								kind: "unready",
 								shortfall: {
 									kind: "notReadyState",
 									buildContract: contractA,
-									state: "failed"
+									state: "staging",
+									folder: "2_v2"
 								} satisfies ReadyShortfall
 							}
 						)
 						return
 					case "unready-contract-absent":
 						assert.deepEqual(
-							evaluateReady(contractA, buildMembers, "ready", [contractB], fullMembers, ["2_v2"]),
+							evaluateReady(
+								contractA,
+								buildMembers,
+								"ready",
+								[contractB],
+								fullMembers,
+								["2_v2"],
+								""
+							),
 							{
 								kind: "unready",
 								shortfall: {
@@ -545,7 +634,8 @@ export const evaluateReadyEnforcesExactFenceAgreement = property.exhaust(
 								"ready",
 								[contractA],
 								[{ contract: contractA, login: "l__Shop__web", member: memberA1 }],
-								[]
+								[],
+								""
 							),
 							{
 								kind: "unready",
@@ -569,7 +659,8 @@ export const evaluateReadyEnforcesExactFenceAgreement = property.exhaust(
 									{ contract: contractA, login: "l__Shop__web", member: memberWrong },
 									{ contract: contractA, login: "l__Shop__worker", member: memberA2 }
 								],
-								[]
+								[],
+								""
 							),
 							{
 								kind: "unready",
@@ -587,18 +678,18 @@ export const evaluateReadyEnforcesExactFenceAgreement = property.exhaust(
 			}),
 		oracle: {
 			kind: "specification",
-			name: "packages/cli/src/ready.ts evaluateReady and Migrate.AdminFunctions.acceptedWhileReady"
+			name: "packages/cli/src/ready.ts evaluateReady and Migrate.AdminFunctions.acceptedWhileServing"
 		},
-		box: "single accepted contract, open-window multi-login role accepted, migrating state, failed state, absent contract, missing member, and mismatched member (7 cases)",
+		box: "single accepted contract, open-window multi-login role accepted, migrating_crossing state, staging state with folder, absent contract, missing member, and mismatched member (7 cases)",
 		kept: [],
 		kills: [
 			{
 				file: "packages/cli/src/ready.ts",
 				original:
-					'\tif (state !== "ready") {\n\t\treturn { kind: "unready", shortfall: { kind: "notReadyState", buildContract, state } }\n\t}',
+					'\tif (state !== "ready") {\n\t\treturn {\n\t\t\tkind: "unready",\n\t\t\tshortfall: { kind: "notReadyState", buildContract, state, folder: activeFolder }\n\t\t}\n\t}',
 				replacement:
-					'\tif (false) {\n\t\treturn { kind: "unready", shortfall: { kind: "notReadyState", buildContract, state } }\n\t}',
-				why: "Ignoring installation.state reports ready even while the installation is fenced in migrating state."
+					'\tif (false) {\n\t\treturn {\n\t\t\tkind: "unready",\n\t\t\tshortfall: { kind: "notReadyState", buildContract, state, folder: activeFolder }\n\t\t}\n\t}',
+				why: "Ignoring installation lifecycle tag reports ready even while the installation is fenced or staging."
 			},
 			{
 				file: "packages/cli/src/ready.ts",
@@ -1695,6 +1786,10 @@ const adminHistoryKeys = [
 	"rollback",
 	"serveFromReady",
 	"serveRetry",
+	"advanceStaging",
+	"enterApplying",
+	"advanceApplying",
+	"finishApplying",
 	"adviceMode",
 	"withdraw",
 	"accept",
@@ -1712,12 +1807,13 @@ const adminHistoryKeys = [
 
 const adminModuleText = (root: string, position: number, prefix: string): string => {
 	const stmt = { name: "s", text: "SELECT 1", advice: "", params: [], columns: [] }
+	const util = { utility: "SELECT 1" }
 	const internals = `__grizzle__${root}`
 	const q = `"${internals}"`
 	const statements = Rec.fromEntries(Arr.map(adminHistoryKeys, (k) => [k, stmt] as const))
 	return `${prefix}export const admin = ${JSON.stringify({
 		format: "grizzle.admin",
-		version: 3,
+		version: 4,
 		root,
 		internals,
 		position,
@@ -1731,7 +1827,24 @@ const adminModuleText = (root: string, position: number, prefix: string): string
 					utility: `LOCK TABLE ${q}.accepted_contract IN ACCESS EXCLUSIVE MODE NOWAIT`
 				}
 			},
-			...statements
+			...statements,
+			formatUpgrade: {
+				formatVersion: 2,
+				formatDigest: contractA,
+				v1Lock: util,
+				installationLock: util,
+				v1Install: stmt,
+				v1Generation: stmt,
+				v1Installation: stmt,
+				v1Generations: stmt,
+				ddlBeforeUpdate: [],
+				updateRow: [],
+				ddlAfterUpdate: [],
+				ddlPhase2: [],
+				functionsOff: [],
+				functionsOn: [],
+				invokerFunctions: []
+			}
 		}
 	})}\n`
 }
@@ -3714,7 +3827,44 @@ export const migrateAndDrainRefuseBeforeDatabaseConnectionAndVerifyAdminReportBr
 									description: desc,
 									format: "grizzle.snapshot",
 									generation: { contract: expectedSingleLoginContract, ordinal: 0 },
-									objects: [],
+									objects: [
+										{
+											deps: [],
+											drop: 'DROP TABLE "__grizzle__Shop".installation',
+											key: { class: "typeRel", parts: ["__grizzle__Shop", "installation"] },
+											kind: "table",
+											naming: "author",
+											owner: { kind: "own" },
+											parts: {
+												columns: [
+													{ fill: { kind: "supplied" }, name: "id", notNull: true, type: "bool" },
+													{
+														fill: { kind: "supplied" },
+														name: "advice_mode",
+														notNull: true,
+														type: "text"
+													},
+													{
+														fill: { kind: "supplied" },
+														name: "lifecycle",
+														notNull: true,
+														type: '"__grizzle__Shop".installation_lifecycle'
+													},
+													{
+														fill: { kind: "supplied" },
+														name: "internals_version",
+														notNull: true,
+														type: "int4"
+													}
+												],
+												constraints: [],
+												kind: "table",
+												logged: true,
+												primaryKey: { columns: ["id"], name: "pk" }
+											},
+											statements: []
+										}
+									],
 									root: "Shop",
 									version: 5,
 									window: { kind: "alone", why: "same" }
@@ -3901,9 +4051,9 @@ export const migrateAndDrainRefuseBeforeDatabaseConnectionAndVerifyAdminReportBr
 				{
 					file: "packages/cli/src/apply.ts",
 					original:
-						"\t\tconst installations = yield* installationsOf(project)\n\t\tconst admins: Array<{ readonly root: string; readonly history: AdminHistory }> = []\n\t\tfor (const i of installations) {\n\t\t\tadmins.push({ root: i.root, history: (yield* adminOf(project, i.root)).history })",
+						"\t\tconst installations = yield* installationsOf(project)\n\t\tconst admins: Array<{\n\t\t\treadonly root: string\n\t\t\treadonly internals: string\n\t\t\treadonly history: AdminHistory\n\t\t}> = []\n\t\tfor (const i of installations) {\n\t\t\tconst loadedAdmin = yield* adminOf(project, i.root)\n\t\t\tadmins.push({ root: i.root, internals: loadedAdmin.internals, history: loadedAdmin.history })",
 					replacement:
-						"\t\tyield* adminConnection.pipe(\n\t\t\tEffect.mapError((u) => cliError(new DatabaseFault({ detail: `connecting: ${u.detail}` }))),\n\t\t\tEffect.scoped\n\t\t)\n\t\tconst installations = yield* installationsOf(project)\n\t\tconst admins: Array<{ readonly root: string; readonly history: AdminHistory }> = []\n\t\tfor (const i of installations) {\n\t\t\tadmins.push({ root: i.root, history: (yield* adminOf(project, i.root)).history })",
+						"\t\tyield* adminConnection.pipe(\n\t\t\tEffect.mapError((u) => cliError(new DatabaseFault({ detail: `connecting: ${u.detail}` }))),\n\t\t\tEffect.scoped\n\t\t)\n\t\tconst installations = yield* installationsOf(project)\n\t\tconst admins: Array<{\n\t\t\treadonly root: string\n\t\t\treadonly internals: string\n\t\t\treadonly history: AdminHistory\n\t\t}> = []\n\t\tfor (const i of installations) {\n\t\t\tconst loadedAdmin = yield* adminOf(project, i.root)\n\t\t\tadmins.push({ root: i.root, internals: loadedAdmin.internals, history: loadedAdmin.history })",
 					why: "Opening adminConnection before adminOf in drain connects to PostgreSQL before verifying admin/<root>.ts."
 				},
 				{

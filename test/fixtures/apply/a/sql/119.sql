@@ -1,1 +1,1 @@
-GRANT SELECT ("module") ON TABLE "TimebackStored"."ModulePath" TO "r__TimebackLists__timeback_reader_app_reader";
+GRANT SELECT ON TABLE "__grizzle__TimebackLists".call_gate TO "l__TimebackLists__timeback_reader_app";

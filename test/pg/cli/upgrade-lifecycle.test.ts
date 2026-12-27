@@ -813,7 +813,7 @@ const applyAtomicitySequence = (checkoutRoot: string, member: PgMember, database
 			yield* copied(`${gate}/grizzle.config.ts`, `${dir}/grizzle.config.ts`)
 			yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
 			const history = yield* fs.readFileString(`${checkoutRoot}/test/fixtures/apply/history.json`)
-			const adminSource = `export const admin = { format: "grizzle.admin", version: 3, root: "${applyRoot}", internals: "__grizzle__${applyRoot}", position: 0, history: ${history} }\n`
+			const adminSource = `export const admin = { format: "grizzle.admin", version: 4, root: "${applyRoot}", internals: "__grizzle__${applyRoot}", position: 0, history: ${history} }\n`
 			yield* fs.makeDirectory(`${dir}/admin`)
 			yield* fs.writeFileString(`${dir}/admin/${applyRoot}.ts`, adminSource)
 			yield* fs.makeDirectory(`${dir}/reports/${applyRoot}`, { recursive: true })

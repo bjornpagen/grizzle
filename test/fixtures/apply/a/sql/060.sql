@@ -1,1 +1,1 @@
-GRANT SELECT (login) ON TABLE "__grizzle__TimebackLists".binding_lease TO "TimebackLists__internals";
+ALTER TABLE "__grizzle__TimebackLists".migration_history ADD CONSTRAINT migration_history__folder__fkey FOREIGN KEY (folder) REFERENCES "__grizzle__TimebackLists".generation (folder);

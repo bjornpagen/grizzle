@@ -69,7 +69,7 @@ const installSql = (ddl: string): string => {
 	)
 	const contract = `decode('${standards_loader_app.contractId}', 'hex')`
 	return `${roles}
-INSERT INTO "__grizzle__Standards".installation VALUES (true, 'ready', 'Off');
+INSERT INTO "__grizzle__Standards".installation VALUES (true, 'Off', ROW('ready', '{}', '{}')::"__grizzle__Standards".installation_lifecycle, 2);
 INSERT INTO "__grizzle__Standards".contract VALUES (${contract});
 INSERT INTO "__grizzle__Standards".accepted_contract VALUES (${contract});
 INSERT INTO "__grizzle__Standards".contract_member VALUES (${contract}, '${standards_loader_app.name}', ${contract});

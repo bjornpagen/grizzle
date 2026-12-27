@@ -37,7 +37,7 @@ import Grizzle.Scalar.Sql
 ||| PL/pgSQL type's, a catalog relation's or column's, a setting's value word).
 public export
 data Kw
-  = KAccess | KAll | KAnd | KAny | KArray | KArrayNdims | KAs | KBegin | KBetween | KBigint | KBinary | KBy | KCase
+  = KAccess | KAll | KAnd | KAny | KArray | KArrayLower | KArrayNdims | KArrayPosition | KAs | KBegin | KBetween | KBigint | KBinary | KBy | KCase
   | KCast | KCommitted | KCommit | KConflict | KConstraint | KConstraintName | KCopy | KCoalesce | KCosts | KCount
   | KCross | KCurrentSetting | KDeallocate | KDeclare | KDeferrable | KInitially | KDeferred | KDelete | KDesc | KDetail | KDiagnostics | KDistinct | KDo | KElse | KElsif
   | KEnd | KErrcode | KException | KExclusive | KExclude | KExcluded | KExecute | KExists | KExplain | KFalse | KFilter | KFor
@@ -167,7 +167,9 @@ kwText KAll = "ALL"
 kwText KAnd = "AND"
 kwText KAny = "ANY"
 kwText KArray = "ARRAY"
+kwText KArrayLower = "array_lower"
 kwText KArrayNdims = "array_ndims"
+kwText KArrayPosition = "array_position"
 kwText KAs = "AS"
 kwText KBegin = "BEGIN"
 kwText KBetween = "BETWEEN"
@@ -1400,6 +1402,12 @@ parameters {0 p : Nat} (param : Fin p -> (Sql, SqlPrec))
     expr (ESetConfig s _ v) = (kw KSetConfig <+> parens (commaSep [settingLit s, fst (expr v), kw KTrue]), PAtom)
     expr (ECurrentSetting s) = (kw KCurrentSetting <+> parens (settingLit s), PAtom)
     expr (ECurrentSettingMissingOk s) = (kw KCurrentSetting <+> parens (commaSep [settingLit s, kw KTrue]), PAtom)
+    expr (EArrayLower e) = (pgCatalog KArrayLower <+> parens (commaSep [fst (expr e), lit (LitInt 1)]), PAtom)
+    expr (EArrayNdims e) = (pgCatalog KArrayNdims <+> parens (fst (expr e)), PAtom)
+    expr (EArrayNoNulls t e) =
+      (kws [KCase, KWhen] <~> kw KCoalesce <+> parens (commaSep [pgCatalog KArrayNdims <+> parens (fst (expr e)), lit (LitInt 0)]) <~> op OpEq <~> lit (LitInt 1)
+        <~> kw KThen <~> pgCatalog KArrayPosition <+> parens (commaSep [castTo (parens (fst (expr e))) (TyArray t), castTo (kw KNull) t]) <~> kws [KIs, KNull]
+        <~> kw KElse <~> kw KFalse <~> kw KEnd, PAtom)
     expr EAggCountStar = (kw KCount <+> parens (pu PStar), PAtom)
     expr ESessionUser = (kw KSessionUser, PAtom)
     expr (EAggNullable c) = (aggCall c, PAtom)
@@ -2432,6 +2440,9 @@ mutual
   noAggExpr (ECast e _) = noAggExpr e
   noAggExpr (EFnCall _ es) = noAggExprs es
   noAggExpr (ECoalesce a b) = noAggExpr a && noAggExpr b
+  noAggExpr (EArrayLower e) = noAggExpr e
+  noAggExpr (EArrayNdims e) = noAggExpr e
+  noAggExpr (EArrayNoNulls _ e) = noAggExpr e
   noAggExpr (EArray _ es) = noAggExprs es
   noAggExpr (ERow (e ::: es)) = noAggExpr e && noAggExprs es
   noAggExpr (EEqAny a b) = noAggExpr a && noAggExpr b

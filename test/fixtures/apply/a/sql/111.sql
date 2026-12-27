@@ -1,1 +1,1 @@
-GRANT SELECT ("contentName") ON TABLE "TimebackStored"."MediaContentName" TO "r__TimebackLists__timeback_reader_app_reader";
+GRANT USAGE ON SCHEMA "TimebackStored" TO "TimebackLists__internals";

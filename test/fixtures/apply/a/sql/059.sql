@@ -1,1 +1,1 @@
-GRANT SELECT (deployment) ON TABLE "__grizzle__TimebackLists".binding_lease TO "TimebackLists__internals";
+ALTER TABLE "__grizzle__TimebackLists".generation ADD CONSTRAINT generation__contract__fkey FOREIGN KEY (contract) REFERENCES "__grizzle__TimebackLists".contract (id);

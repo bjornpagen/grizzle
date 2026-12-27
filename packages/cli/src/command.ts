@@ -145,7 +145,10 @@ export const usage = `Usage:
       was lost), and in both outcomes the next run reads the catalog via read-only probes and
       converges; an applied folder is a no-op.
       Verifies admin/<key>.ts against reports/<key>/build.json (closing lone admin edits and malformed
-      reports while accepting a stale self-consistent pair).
+      reports while accepting a stale self-consistent pair). On a v1 database (or fresh v1 chain), all
+      pending v1-drafted single-transaction and online folders run across the bundle in apply order on v1
+      internals before any installation upgrades to v2; a pending v1-drafted parallel crossing folder is
+      refused before any write (GZ0917: finish it with the v1 grizzle or redraft it on v2).
       With --report, also prints the measured post-startup PostgreSQL wire query/sync round-trip counts
       (main connection and parallel crossing workers separately, connection count) and local elapsed time
       so a rehearsal can estimate added post-startup network latency (mainRoundTrips * prodRttMs for one
@@ -157,10 +160,13 @@ export const usage = `Usage:
       check generated artifacts against reports/<key>/build.json and grizzle.generated.json (closing stale
       outputs, accidental edits, and partial checkouts) and prove every installation is installed, in state
       ready, and accepts this build's compiled contract (read from its generated schema modules), taking no
-      write locks and creating no leases; exit 1 if any installation is not ready (GZ0938).
+      write locks and creating no leases; exit 1 if any installation is not ready (GZ0938) or still at
+      internals format v1 (GZ0941).
   grizzle drain <config> <deployment>...
       end every lease of each named deployment, in every installation the database holds, in one transaction:
-      run it once a deployment is gone, when grizzle migrate refuses a folder over its leases (GZ0918). Verifies
+      run it once a deployment is gone, when grizzle migrate refuses a folder over its leases (GZ0918). Operates
+      on both v1 and v2 databases (refusing GZ0941 only during an incomplete v1 -> v2 upgrade before TX 2 drops
+      retired installation.state). Verifies
       admin/<key>.ts against reports/<key>/build.json (closing lone admin edits and malformed reports while
       accepting a stale self-consistent pair). Refused, and nothing drained, if a named deployment holds no lease
       (the deployments that do are listed) or another session holds an installation's history lock (a migration

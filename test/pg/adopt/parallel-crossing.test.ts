@@ -667,7 +667,7 @@ export const twoTxLifecycleRefusesPhase0ViolationsAndInterruptedCrossingReuse = 
 						yield* Effect.orDie(fs.writeFileString(`${folderDir}/01-cross.sql`, crossSql))
 						yield* Effect.orDie(fs.writeFileString(`${folderDir}/02-verify.sql`, verifySql))
 
-						const stateSql = `SELECT state::text FROM "__grizzle__${root}"."installation"`
+						const stateSql = `SELECT (lifecycle).tag::text FROM "__grizzle__${root}"."installation"`
 						const constraintCountSql = `SELECT pg_catalog.count(*)::text FROM pg_catalog.pg_constraint c JOIN pg_catalog.pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'TimebackStored'`
 						const constraintsBefore = yield* rows(a.member, a.name, constraintCountSql)
 
@@ -705,15 +705,17 @@ export const twoTxLifecycleRefusesPhase0ViolationsAndInterruptedCrossingReuse = 
 							}
 							assert.equal(
 								Arr.join(stateAfter, ""),
-								"migrating",
-								`${scenario} leaves installation.state = 'migrating'`
+								"migrating_crossing",
+								`${scenario} leaves installation lifecycle tag = 'migrating_crossing'`
 							)
 							const reuseAttempt = yield* nextOf(run, migrate)
 							assert.notEqual(reuseAttempt.status, 0, "re-running migrate refuses partial target")
 							assert.ok(
 								Arr.some(
 									reuseAttempt.lines,
-									Str.includes("installation is in migrating state from an interrupted crossing")
+									Str.includes(
+										"installation is in migrating_crossing state from an interrupted crossing"
+									)
 								),
 								`expected interrupted-crossing refusal, got: ${linesText(reuseAttempt)}`
 							)

@@ -79,6 +79,7 @@ import {
 	type ReadyShortfall,
 	type UnreadyInstallation
 } from "#cli/errors.ts"
+import { assertInternalsV2 } from "#cli/format-migration.ts"
 import {
 	manifestFile,
 	type ManifestInventory,
@@ -233,10 +234,14 @@ export const evaluateReady = (
 	state: string,
 	acceptedContracts: ReadonlyArray<string>,
 	liveMembers: ReadonlyArray<LiveContractMember>,
-	pendingFolders: ReadonlyArray<string>
+	pendingFolders: ReadonlyArray<string>,
+	activeFolder: string
 ): ReadyVerdict => {
 	if (state !== "ready") {
-		return { kind: "unready", shortfall: { kind: "notReadyState", buildContract, state } }
+		return {
+			kind: "unready",
+			shortfall: { kind: "notReadyState", buildContract, state, folder: activeFolder }
+		}
 	}
 	if (!Arr.contains(acceptedContracts, buildContract)) {
 		return {
@@ -1070,14 +1075,15 @@ const checkInstallationReady = (
 					}
 				}
 			}
-			const state = instOutcome.answer.rows[0]?.[0] ?? ""
+			const [state = "", , , activeFolder = ""] = instOutcome.answer.rows[0] ?? []
 			if (state !== "ready") {
 				return {
 					kind: "unready" as const,
 					shortfall: {
 						kind: "notReadyState" as const,
 						buildContract: loaded.buildContract,
-						state
+						state,
+						folder: activeFolder
 					}
 				}
 			}
@@ -1103,7 +1109,8 @@ const checkInstallationReady = (
 					state,
 					acceptedContracts,
 					[],
-					pendingFolders
+					pendingFolders,
+					activeFolder
 				)
 			}
 			const membersRead = yield* statement(
@@ -1126,7 +1133,8 @@ const checkInstallationReady = (
 				state,
 				acceptedContracts,
 				liveMembers,
-				[]
+				[],
+				activeFolder
 			)
 		}).pipe(Effect.ensuring(rollback))
 	})
@@ -1145,6 +1153,12 @@ export const ready = (
 		const shortfalls = yield* Effect.gen(function* () {
 			const db = yield* Effect.mapError(adminConnection, (u) =>
 				adminConnectionError(u, "connecting")
+			)
+			yield* assertInternalsV2(
+				db,
+				project.configFile,
+				"ready",
+				Arr.map(byRoot, (l) => ({ root: l.root, internals: l.admin.internals }))
 			)
 			const unready: Array<UnreadyInstallation> = []
 			for (const l of byRoot) {

@@ -1,1 +1,1 @@
-ALTER TABLE "__grizzle__TimebackLists".generation ADD CONSTRAINT generation__contract__fkey FOREIGN KEY (contract) REFERENCES "__grizzle__TimebackLists".contract (id);
+CREATE TYPE "__grizzle__TimebackLists".lifecycle_cell AS (tag "__grizzle__TimebackLists".lifecycle_tag, staging "__grizzle__TimebackLists".staging_arm[], applying "__grizzle__TimebackLists".applying_arm[]);

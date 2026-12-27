@@ -32,6 +32,7 @@ import {
 	cliError,
 	DatabaseFault
 } from "#cli/errors.ts"
+import { assertInternalsV2 } from "#cli/format-migration.ts"
 import { installationsOf, internal, nextFolder, refusedLines } from "#cli/installations.ts"
 import { commit, verifyFolder } from "#cli/migrate.ts"
 import type { Project } from "#cli/project.ts"
@@ -318,6 +319,12 @@ export const migrateCross = (
 			Effect.gen(function* () {
 				const db = yield* Effect.mapError(adminConnection, (u) =>
 					adminConnectionError(u, "connecting")
+				)
+				yield* assertInternalsV2(
+					db,
+					project.configFile,
+					"cross",
+					Arr.map(installations, (i) => ({ root: i.root, internals: `__grizzle__${i.root}` }))
 				)
 				return yield* relationsOf(db, v1At, v1)
 			})

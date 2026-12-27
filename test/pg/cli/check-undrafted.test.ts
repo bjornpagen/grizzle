@@ -205,7 +205,7 @@ const withAlteredFunctionBody = (snapshotText: string): string => {
 		mutated = true
 		return {
 			...obj,
-			statements: [`-- repin body drift\n${stmts[0]}`, ...Arr.drop(stmts, 1)]
+			statements: [`${stmts[0]}\n-- repin body drift`, ...Arr.drop(stmts, 1)]
 		}
 	})
 	assert.ok(mutated, "found at least one stored function object to simulate repin drift")

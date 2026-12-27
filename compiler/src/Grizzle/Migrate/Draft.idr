@@ -69,6 +69,7 @@ import Grizzle.Migrate.Kinds
 import Grizzle.Migrate.Sequence
 import Grizzle.Migrate.Sequencing
 import Grizzle.Migrate.Steps
+import Grizzle.Migrate.AdminFunctions
 
 %default total
 
@@ -142,11 +143,12 @@ export
 folderFileText : FolderFile -> String
 folderFileText = fileText
 
-||| The objects the previous snapshot holds.
+||| The objects the previous snapshot holds, with v1 internals projected to v2 (matching the post-format-migration
+||| database state that `grizzle migrate` establishes before any pending folder runs).
 public export
 previousObjects : History Snapshot -> List StoredObject
 previousObjects Fresh = []
-previousObjects (Installed s) = snapshotObjects s
+previousObjects (Installed s) = upgradeInternalsV1ToV2 (snapshotRoot s) (snapshotAdviceMode s) (snapshotObjects s)
 
 ||| Whether an object confers authority: a grant or a role membership. Revocation is atomic with the change that
 ||| revokes it (Bjorn, ruling 2): an authority object the next snapshot no longer holds is dropped in the migration's
@@ -2624,7 +2626,7 @@ nextSnapshot prior@(Installed s) t nextObjs keeps contract steps =
     then mapOutcome SnapshotAdvanced (snapshotAt (S (committedOrdinal prior)) keeps nextObjs t) else
   andThen (committedKeeps s) (\kept =>
   andThen (snapshotAt (committedOrdinal prior) kept nextObjs t) (\same =>
-    if sameSnapshot s same
+    if sameSnapshotWithObjects (previousObjects prior) s same
       then Done (SnapshotUnchanged same)
       else mapOutcome SnapshotAdvanced (snapshotAt (S (committedOrdinal prior)) keeps nextObjs t)))
 

@@ -49,6 +49,8 @@ const internalsDdl = (text: string): string =>
 			Str.split(text, "\n"),
 			(l) =>
 				Str.startsWith("CREATE SCHEMA ")(l) ||
+				Str.startsWith("CREATE DOMAIN ")(l) ||
+				Str.startsWith("CREATE TYPE ")(l) ||
 				Str.startsWith("CREATE TABLE ")(l) ||
 				Str.startsWith("ALTER TABLE ")(l)
 		),

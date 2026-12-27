@@ -1,1 +1,1 @@
-GRANT USAGE ON SCHEMA "__grizzle__TimebackLists" TO "r__TimebackLists__timeback_loader_app_loader";
+GRANT SELECT (notes) ON TABLE "__grizzle__TimebackLists".plan_verdict TO "TimebackLists__internals";

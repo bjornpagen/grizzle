@@ -1,1 +1,1 @@
-GRANT SELECT ("path") ON TABLE "TimebackStored"."ModulePath" TO "w__TimebackLists__timeback_writer_app_writer";
+CREATE POLICY "internals__maintain_select__policy" ON "TimebackStored"."MediaAbsent" AS PERMISSIVE FOR SELECT TO "TimebackLists__internals" USING (true);

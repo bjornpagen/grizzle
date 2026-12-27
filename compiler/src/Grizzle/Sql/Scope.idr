@@ -130,6 +130,9 @@ mutual
   rExpr (ESetConfig _ _ v) = rExpr v
   rExpr (ECurrentSetting _) = None
   rExpr (ECurrentSettingMissingOk _) = None
+  rExpr (EArrayLower e) = rExpr e
+  rExpr (EArrayNdims e) = rExpr e
+  rExpr (EArrayNoNulls _ e) = rExpr e
   rExpr EAggCountStar = None
   rExpr (EAggNullable c) = rAgg c
   rExpr (EAggOfGroup c) = rAgg c

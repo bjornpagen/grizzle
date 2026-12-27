@@ -50,6 +50,9 @@ mutual
   rExpr f (ESetConfig s ok v) = ESetConfig s ok <$> rExpr f v
   rExpr _ (ECurrentSetting s) = pure (ECurrentSetting s)
   rExpr _ (ECurrentSettingMissingOk s) = pure (ECurrentSettingMissingOk s)
+  rExpr f (EArrayLower e) = EArrayLower <$> rExpr f e
+  rExpr f (EArrayNdims e) = EArrayNdims <$> rExpr f e
+  rExpr f (EArrayNoNulls t e) = EArrayNoNulls t <$> rExpr f e
   rExpr _ EAggCountStar = pure EAggCountStar
   rExpr f (EAggNullable c) = EAggNullable <$> rAgg f c
   rExpr f (EAggOfGroup c) = EAggOfGroup <$> rAgg f c
@@ -309,6 +312,9 @@ mutual
   mExpr f (ESetConfig s ok v) = ESetConfig s ok (mExpr f v)
   mExpr _ (ECurrentSetting s) = ECurrentSetting s
   mExpr _ (ECurrentSettingMissingOk s) = ECurrentSettingMissingOk s
+  mExpr f (EArrayLower e) = EArrayLower (mExpr f e)
+  mExpr f (EArrayNdims e) = EArrayNdims (mExpr f e)
+  mExpr f (EArrayNoNulls t e) = EArrayNoNulls t (mExpr f e)
   mExpr _ EAggCountStar = EAggCountStar
   mExpr f (EAggNullable c) = EAggNullable (mAgg f c)
   mExpr f (EAggOfGroup c) = EAggOfGroup (mAgg f c)

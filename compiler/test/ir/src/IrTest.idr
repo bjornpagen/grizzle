@@ -72,7 +72,13 @@ generatedObjs =
             , VerdictMode, VerdictStatement, VerdictVerdict, VerdictNotes, GenerationTable, AcceptedContractTable
             , TransitionFn, TransitionConstraint, ContractTable, ContractMemberTable, LocalKeys, LocalTwice, LocalDiscard
             , LocalConstraint, LocalLock, LocalC, LocalV, LocalK, LocalL, LocalE, LocalId, LocalX, LocalD, LocalA, LocalR
-            , LocalN, LocalP, LocalT ]
+            , LocalN, LocalP, LocalT
+            , FormatHistoryTable, GenerationOrdinalCol, InstallationLifecycleCol, InstallationInternalsVersion, FormatVersionCol
+            , Digest32Domain, NfcIdentDomain, LifecycleTagDomain, StagingArmType, ApplyingArmType, LifecycleCellType
+            , InstallationLifecycleDomain, Digest32LenCheck, NfcIdentNfcCheck, LifecycleTagArmCheck, InstallationLifecycleArmsCheck
+            , ArmTagCol, ArmStagingCol, ArmApplyingCol, ArmSegmentDigestsCol, ArmPendingNoTxCol, ArmStage2CountCol
+            , ArmRetirementSetCol, ArmRevokedLoginsCol
+            , AdvanceStagingFn, EnterApplyingFn, AdvanceApplyingFn, FinishApplyingFn ]
   ++ map (Fixed . FixedHelper) allHelpers
   ++ concatMap (\t => InternalConstraint t InternalPrimaryKey
                       :: map (InternalConstraint t . InternalNotNull) allInternalColumns

@@ -77,7 +77,7 @@ const projectAt = Effect.fn("projectAt")(function* (checkoutRoot: string, dir: s
 	yield* copied(`${gate}/grizzle.config.ts`, `${dir}/grizzle.config.ts`)
 	yield* fs.symlink(`${checkoutRoot}/node_modules`, `${dir}/node_modules`)
 	const history = yield* fs.readFileString(`${checkoutRoot}/test/fixtures/apply/history.json`)
-	const adminSource = `export const admin = { format: "grizzle.admin", version: 3, root: "${root}", internals: "__grizzle__${root}", position: 0, history: ${history} }\n`
+	const adminSource = `export const admin = { format: "grizzle.admin", version: 4, root: "${root}", internals: "__grizzle__${root}", position: 0, history: ${history} }\n`
 	yield* fs.makeDirectory(`${dir}/admin`)
 	yield* fs.writeFileString(`${dir}/admin/${root}.ts`, adminSource)
 	yield* fs.makeDirectory(`${dir}/reports/${root}`, { recursive: true })
@@ -243,16 +243,16 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			assert.deepEqual([fresh.status, ...fresh.lines], [0, `${a1} applied`], "a fresh install")
 			yield* holds(
 				`SELECT count(*), min(ordinal), max(ordinal) FROM ${internals}.migration_history`,
-				["269|0|268"],
+				["246|0|245"],
 				"one receipt a file, numbered from the history's first"
 			)
 			yield* holds(
-				`SELECT ordinal, folder, encode(contract, 'hex') FROM ${internals}.generation ORDER BY ordinal`,
+				`SELECT generation_ordinal, folder, encode(contract, 'hex') FROM ${internals}.generation ORDER BY generation_ordinal`,
 				[`0|1_init|${contractA}`],
 				"generation 0 under a's contract"
 			)
 			yield* holds(
-				`SELECT state, advice_mode FROM ${internals}.installation`,
+				`SELECT (lifecycle).tag::text, advice_mode FROM ${internals}.installation`,
 				["ready|Off"],
 				"Ready under the snapshot's advice mode"
 			)
@@ -283,7 +283,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			yield* q(`INSERT INTO ${members} VALUES (${a}, 'extra', decode('${stray}', 'hex'))`)
 			yield* refused(b2, "GZ0917")
 			yield* q(`DELETE FROM ${members} WHERE login = 'extra'`)
-			yield* q(`SELECT ${internals}.transition('ready', 'migrating')`)
+			yield* q(`SELECT ${internals}.transition('ready', 'migrating_crossing')`)
 			yield* q(`DELETE FROM ${internals}.accepted_contract`)
 			yield* refused(b2, "GZ0917")
 			yield* holds(`SELECT count(*) FROM ${internals}.generation`, ["1"], "no advance on drift")
@@ -319,8 +319,8 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 			)
 			yield* q(`DELETE FROM ${members} WHERE ${readerOfB}`)
 			yield* holds(
-				`SELECT state FROM ${internals}.installation`,
-				["migrating"],
+				`SELECT (lifecycle).tag::text FROM ${internals}.installation`,
+				["migrating_crossing"],
 				"the fence held on refusal"
 			)
 			const restamp = yield* m
@@ -330,13 +330,13 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				"the restamp, beside a lease b's contract admits"
 			)
 			yield* holds(
-				`SELECT ordinal, folder, encode(contract, 'hex') FROM ${internals}.generation ORDER BY ordinal`,
+				`SELECT generation_ordinal, folder, encode(contract, 'hex') FROM ${internals}.generation ORDER BY generation_ordinal`,
 				[`0|1_init|${contractA}`, `1|2_b|${contractB}`],
 				"generation 1 under b's contract"
 			)
 			yield* holds(
 				`SELECT ordinal, file FROM ${internals}.migration_history WHERE folder = '2_b'`,
-				["269|001.sql"],
+				["246|001.sql"],
 				"a later folder's receipts numbered after every earlier one"
 			)
 			yield* holds(
@@ -344,10 +344,14 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				both,
 				"b's accepted contracts: its own and a's, its window adjacent"
 			)
-			yield* holds(`SELECT state FROM ${internals}.installation`, ["ready"], "the retry serves b")
-			yield* q(`SELECT ${internals}.transition('ready', 'migrating')`)
+			yield* holds(
+				`SELECT (lifecycle).tag::text FROM ${internals}.installation`,
+				["ready"],
+				"the retry serves b"
+			)
+			yield* q(`SELECT ${internals}.transition('ready', 'migrating_crossing')`)
 			yield* refused(b2, "GZ0917")
-			yield* q(`SELECT ${internals}.transition('migrating', 'ready')`)
+			yield* q(`SELECT ${internals}.transition('migrating_crossing', 'ready')`)
 			const again = yield* m
 			assert.deepEqual(
 				[again.status, ...again.lines],
@@ -410,7 +414,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				],
 				"a stored generation out of its numbering"
 			)
-			yield* q(`DELETE FROM ${internals}.generation WHERE ordinal = 5`)
+			yield* q(`DELETE FROM ${internals}.generation WHERE generation_ordinal = 5`)
 
 			const first = yield* fs.readFileString(`${folders}/1_init/001.sql`)
 			yield* fs.writeFileString(`${folders}/1_init/001.sql`, `${first}-- changed\n`)
@@ -419,7 +423,7 @@ const sequence = (checkoutRoot: string, member: PgMember, database: string) =>
 				[changed.status, ...changed.lines],
 				[
 					1,
-					`${a1} GZ0917 applied with other files than it holds now: its 269 receipts are not its 269 files'`
+					`${a1} GZ0917 applied with other files than it holds now: its 246 receipts are not its 246 files'`
 				],
 				"a committed file changed after it was applied"
 			)
@@ -528,9 +532,9 @@ export const migrateAppliesEachFolderOnce = property.exhaust(
 			{
 				file: "packages/cli/src/apply.ts",
 				original:
-					'const validState = state === "ready" || (action === "advance" && state === "migrating")',
+					'const validState = state === "ready" || (action === "advance" && state === "migrating_crossing")',
 				replacement: 'const validState = state === "ready"',
-				why: "A fenced upgrade cannot resume from Migrating."
+				why: "A fenced upgrade cannot resume from MigratingCrossing."
 			},
 			{
 				file: "packages/cli/src/apply.ts",

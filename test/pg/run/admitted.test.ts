@@ -72,7 +72,7 @@ const installSql = (ddl: string): string => {
 	)
 	const contract = `decode('${staff.contractId}', 'hex')`
 	return `${roles}
-INSERT INTO "__grizzle__NGates".installation VALUES (true, 'ready', 'Off');
+INSERT INTO "__grizzle__NGates".installation VALUES (true, 'Off', ROW('ready', '{}', '{}')::"__grizzle__NGates".installation_lifecycle, 2);
 INSERT INTO "__grizzle__NGates".contract VALUES (${contract});
 INSERT INTO "__grizzle__NGates".accepted_contract VALUES (${contract});
 INSERT INTO "__grizzle__NGates".contract_member VALUES (${contract}, '${staff.name}', ${contract});

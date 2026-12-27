@@ -519,6 +519,9 @@ mutual
   exprRefs (ESetConfig _ _ e)           acc = exprRefs e acc
   exprRefs (ECurrentSetting _)          acc = acc
   exprRefs (ECurrentSettingMissingOk _) acc = acc
+  exprRefs (EArrayLower e)              acc = exprRefs e acc
+  exprRefs (EArrayNdims e)              acc = exprRefs e acc
+  exprRefs (EArrayNoNulls _ e)          acc = exprRefs e acc
   exprRefs EAggCountStar                acc = acc
   exprRefs (EAggNullable a)             acc = aggRefs a acc
   exprRefs (EAggOfGroup a)              acc = aggRefs a acc

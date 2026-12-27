@@ -54,6 +54,8 @@ statements : RootName -> List (String, AdminStmt)
 statements r =
   [ ("applied", historyApplied r), ("receipt", historyReceipt r), ("install", historyInstall r), ("fence", historyFence r)
   , ("rollback", historyRollback r), ("serveFromReady", historyServeFromReady r), ("serveRetry", historyServeRetry r)
+  , ("advanceStaging", historyAdvanceStaging r), ("enterApplying", historyEnterApplying r)
+  , ("advanceApplying", historyAdvanceApplying r), ("finishApplying", historyFinishApplying r)
   , ("adviceMode", historyAdviceMode r), ("withdraw", historyWithdraw r), ("accept", historyAccept r)
   , ("contract", historyContract r), ("member", historyMember r)
   , ("generation", historyGeneration r), ("live", historyLive r), ("drain", historyDrain r)
@@ -131,8 +133,18 @@ checks r =
       stmt = \n => maybe "" (\s => printBody s.statement) (lookup n (statements r))
       lock = utilityText (historyLock r)
       fns = functionsDdl r in
-  [ ("nine internals tables, each with its own primary key", length (internalTables r) == 9 && isInfixOf "generation__pkey" tables)
-  , ("a generation's ordinal is its key and its folder unique; its contract is not, so a folder may keep or return to a contract",
+  [ ("ten internals tables including format_history, each with its own primary key, plus seven lifecycle types/domains",
+      let upg = formatUpgradeSql r in
+      length (internalTables r) == 10 && length (internalLifecycleTypeObjects {ev = Ev} r) == 7
+        && isInfixOf "generation__pkey" tables && isInfixOf "format_history__pkey" tables
+        && isInfixOf "installation_lifecycle__arms" tables
+        && isInfixOf "pg_catalog.array_position" tables
+        && not (any (isInfixOf "DROP COLUMN state") upg.ddlAfterUpdate)
+        && any (isInfixOf "DROP COLUMN state") upg.ddlPhase2
+        && isInfixOf "generation" (utilityText (installationExclusiveLock r))
+        && isInfixOf "state, advice_mode" (printBody (v1HistoryInstall r).statement)
+        && isInfixOf "(ordinal, folder, contract)" (printBody (v1HistoryGeneration r).statement))
+  , ("a generation's generation_ordinal is its key and its folder unique; its contract is not, so a folder may keep or return to a contract",
       isInfixOf "generation__folder__key" tables && not (isInfixOf "generation__contract__key" tables))
   , ("a contract's id and every member are SHA-256's 32 bytes, by CHECK",
       isInfixOf "contract__id__check" tables && isInfixOf "contract_member__member__check" tables)
@@ -157,17 +169,25 @@ checks r =
   , ("a receipt's folder and file are unique together, its folder a generation's, and it holds no copy of the contract",
       isInfixOf "migration_history__folder__file__key" tables && isInfixOf "migration_history__folder__fkey" tables
         && not (isInfixOf "contract" (stmt "receipt")))
-  , ("the installation holds one row in a state and an advice mode no statement can leave",
-      isInfixOf "installation__id__check" tables && isInfixOf "installation__state__check" tables && isInfixOf "installation__advice_mode__check" tables)
-  , ("no ordinal is negative", isInfixOf "generation__ordinal__check" tables && isInfixOf "migration_history__ordinal__check" tables)
+  , ("the installation holds one row with lifecycle sum cell, internals_version = 2 and advice mode",
+      isInfixOf "installation__id__check" tables && isInfixOf "installation__internals_version__check" tables
+        && isInfixOf "installation__advice_mode__check" tables && isInfixOf "lifecycle__not_null" tables)
+  , ("no ordinal is negative and format_history version >= 2",
+      isInfixOf "generation__generation_ordinal__check" tables && isInfixOf "migration_history__ordinal__check" tables
+        && isInfixOf "format_history__version__check" tables)
   , ("every column is NOT NULL under its own name", isInfixOf "contract__not_null" tables && isInfixOf "member__not_null" tables && isInfixOf "login__not_null" tables)
-  , ("the lock is NOWAIT over every internals table the folder reads or writes, the leases included",
+  , ("the lock is NOWAIT over every internals table the folder reads or writes, the leases and format_history included",
       isInfixOf "NOWAIT" lock && isInfixOf "binding_lease" lock && isInfixOf "installation" lock && isInfixOf "accepted_contract" lock
-        && isInfixOf "contract_member" lock)
-  , ("every state move is one transition call, which raises GZ002 under its own constraint",
+        && isInfixOf "contract_member" lock && isInfixOf "format_history" lock)
+  , ("every crossing move is one transition call and every lifecycle helper raises GZ002 under its own constraint",
       all (\n => isInfixOf "transition(" (stmt n)) ["fence", "rollback", "serveFromReady", "serveRetry"]
+        && isInfixOf "advance_staging(" (stmt "advanceStaging")
+        && isInfixOf "enter_applying(" (stmt "enterApplying")
+        && isInfixOf "advance_applying(" (stmt "advanceApplying")
+        && isInfixOf "finish_applying(" (stmt "finishApplying")
         && any (\l => isInfixOf ".transition(" l && isInfixOf (raised "GZ002" "grizzle__transition") l && isInfixOf "IF NOT FOUND THEN" l) fns)
-  , ("install is the one insert of the installation's row", isInfixOf "INSERT" (stmt "install") && not (isInfixOf "ON CONFLICT" (stmt "install")))
+  , ("install inserts cache_probe, format_history and the installation row in one statement",
+      isInfixOf "INSERT" (stmt "install") && isInfixOf "format_history" (stmt "install") && not (isInfixOf "ON CONFLICT" (stmt "install")))
   , ("live reads every lease as it stands: no join, no window",
       let s = stmt "live" in isInfixOf "binding_lease" s && not (isInfixOf "WHERE" s) && not (isInfixOf "JOIN" s))
   , ("a live lease is covered by an accepted contract holding its login with its member, else refused, never guessed",
@@ -178,23 +198,27 @@ checks r =
               Left (MkNonEmpty l []) => l.deployment.id == "stray"
               _ => False)
         && (case resolveLive [lease "moved" "l__Shop__other" "C"] accepted of { Left _ => True; _ => False }))
-  , ("a committed Migrating reads as itself (only a retry or a rollback leaves it: Move's type)",
-      case readInstallation "migrating" ["A", "C"] of
-        Right row => case row.state of { Migrating => True; Ready => False }
+  , ("a committed MigratingCrossing reads as itself (only a retry or a rollback leaves it: Move's type)",
+      case readInstallation "migrating_crossing" ["A", "C"] of
+        Right row => case row.state of { MigratingCrossing => True; Ready => False }
         Left _ => False)
   , ("a state no statement writes is refused",
       (case readInstallation "half" ["A"] of { Left (UnknownState "half") => True; _ => False }) &&
       (case readInstallation "ready" [] of { Left AcceptsNothing => True; _ => False }))
   , ("diagnose names a contract no generation holds NotInstalled, never a judgment it cannot make",
       any (\l => isInfixOf ".diagnose(" l && isInfixOf "NotInstalled" l && not (isInfixOf "Incompatible" l)) fns)
-  , ("the fence and the lease refuse with the fence's code, the transition with its own",
-      length (filter (isInfixOf (raised "GZ001" "grizzle__fence")) fns) == 2 && length (filter (isInfixOf "GZ002") fns) == 1)
+  , ("the fence and the lease refuse with GZ001, transition and the 4 lifecycle helpers with GZ002",
+      length (filter (isInfixOf (raised "GZ001" "grizzle__fence")) fns) == 2 && length (filter (isInfixOf "GZ002") fns) == 5)
   , ("lease_binding writes its lease before its guard reads, so a lease contending with a migration is checked after its COMMIT",
       case (leaseBinding r).body of { Refuses FenceRefused (WriteFenced _ _) => True; _ => False }
         && any (\l => isInfixOf ".lease_binding(" l && isInfixOf "INSERT INTO" l && isInfixOf "ON CONFLICT" l) fns)
-  , ("the fence reads only, and the transition moves the row from its source state or raises",
+  , ("the fence reads only, and transition plus the 4 lifecycle helpers move the row or raise",
       (case (fence r).body of { Refuses FenceRefused (Fenced _) => True; _ => False })
-        && (case (transition r).body of { Refuses TransitionRefused (Moved _) => True; _ => False }))
+        && (case (transition r).body of { Refuses TransitionRefused (Moved _) => True; _ => False })
+        && (case (advanceStaging r).body of { Refuses TransitionRefused (Moved _) => True; _ => False })
+        && (case (enterApplying r).body of { Refuses TransitionRefused (Moved _) => True; _ => False })
+        && (case (advanceApplying r).body of { Refuses TransitionRefused (Moved _) => True; _ => False })
+        && (case (finishApplying r).body of { Refuses TransitionRefused (Moved _) => True; _ => False }))
   , ("a login's CONNECT is granted and revoked by name on the database the statement runs in, through a DO block that first refuses an installer without the grant option",
       isInfixOf "has_database_privilege(pg_catalog.current_database(), ''CONNECT WITH GRANT OPTION'') THEN RAISE insufficient_privilege" tables
         && isInfixOf "format(E''GRANT CONNECT ON DATABASE %I TO %I'', pg_catalog.current_database(), E''l__Shop__web'')" tables
@@ -215,8 +239,19 @@ checks r =
       any (\l => isInfixOf ".record_plan_verdict(" l && isInfixOf "LANGUAGE sql VOLATILE" l
                    && isInfixOf "ON CONFLICT (mode, statement) DO UPDATE SET verdict = excluded.verdict, notes = excluded.notes" l
                    && isInfixOf "TO \"l__Shop__web\"" l) fns)
-  , ("only grizzle migrate calls transition: no login holds EXECUTE on it",
-      any (\l => isInfixOf ".transition(" l && not (isInfixOf "GRANT EXECUTE" l)) fns) ]
+  , ("only grizzle migrate calls transition and the 4 lifecycle helpers: no login holds EXECUTE on them",
+      all (\name => any (\l => isInfixOf ("." ++ name ++ "(") l && not (isInfixOf "GRANT EXECUTE" l)) fns)
+          ["transition", "advance_staging", "enter_applying", "advance_applying", "finish_applying"])
+  , ("formatUpgradeSql emits bare-domain ADD COLUMN (zero rewrite), RENAME COLUMN ordinal TO generation_ordinal, separate ddlPhase2 DROP COLUMN state, and both Off/On function replacements",
+      let u = formatUpgradeSql r
+          beforeTxt = concat u.ddlBeforeUpdate
+          afterTxt = concat u.ddlAfterUpdate
+          phase2Txt = concat u.ddlPhase2 in
+      isInfixOf "ADD COLUMN lifecycle" beforeTxt && not (isInfixOf "DEFAULT" beforeTxt)
+        && isInfixOf "RENAME COLUMN ordinal TO generation_ordinal" afterTxt
+        && not (isInfixOf "DROP COLUMN state" afterTxt)
+        && isInfixOf "DROP COLUMN state" phase2Txt
+        && not (null u.functionsOff) && not (null u.functionsOn) && not (null u.invokerFunctions)) ]
   where
     raised : String -> String -> String
     raised code constraint = "ERRCODE = E''" ++ code ++ "'', CONSTRAINT = E''" ++ constraint ++ "''"
@@ -237,13 +272,13 @@ failing "Mismatch between: () and ConnLimit"
   unboundedLogin : RootName -> RoleObj
   unboundedLogin r = MkRoleObj (roleIdent (roleRef (webLogin r))) LoginRole ()
 
--- Every move leaves or reaches ready: a fence leaves ready for migrating.
-fenceFromReady : Move Ready Migrating
+-- Every move leaves or reaches ready: a fence leaves ready for migrating_crossing.
+fenceFromReady : Move Ready MigratingCrossing
 fenceFromReady = Fence
 
--- bug B18 (control fenceFromReady): migrating to migrating, a second fence of a fenced installation (N-MIGRATE's negative control; moveStates and decide held the edges as values)
-failing "Mismatch between: Ready and Migrating"
-  fenceFromMigrating : Move Migrating Migrating
+-- bug B18 (control fenceFromReady): migrating_crossing to migrating_crossing, a second fence of a fenced installation
+failing "Mismatch between: Ready and MigratingCrossing"
+  fenceFromMigrating : Move MigratingCrossing MigratingCrossing
   fenceFromMigrating = Fence
 
 covering

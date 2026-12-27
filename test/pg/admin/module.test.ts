@@ -48,6 +48,8 @@ const internalsDdl = (text: string): string =>
 			Str.split(text, "\n"),
 			(l) =>
 				Str.startsWith("CREATE SCHEMA ")(l) ||
+				Str.startsWith("CREATE DOMAIN ")(l) ||
+				Str.startsWith("CREATE TYPE ")(l) ||
 				Str.startsWith("CREATE TABLE ")(l) ||
 				Str.startsWith("ALTER TABLE ")(l)
 		),
@@ -162,8 +164,8 @@ export const theAdminModulesHistoryStatementsRunAsMigrateSendsThem = property.ex
 						)
 						assert.deepEqual(
 							installation.rows,
-							[["ready", mode]],
-							"the installation, ready, in its mode"
+							[["ready", mode, "2", ""]],
+							"the installation, ready, in its mode at internals format v2"
 						)
 						const accepted = yield* run(client, h.accepted, [])
 						assert.deepEqual(accepted.rows, [[hexOf(contract)]], "the one accepted contract")
@@ -199,8 +201,8 @@ export const theAdminModulesHistoryStatementsRunAsMigrateSendsThem = property.ex
 		kills: [
 			{
 				file: "compiler/test/lower/golden/boundary/admin.Shop.g.ts",
-				original: "(true, E'ready', $1::text)",
-				replacement: "(true, E'ready', E'Off')",
+				original: "VALUES (true, $1::text, ROW(E'ready'",
+				replacement: "VALUES (true, E'Off', ROW(E'ready'",
 				why: "An install that ignores its detected advice mode stores Off for an installation planned under On."
 			}
 		]

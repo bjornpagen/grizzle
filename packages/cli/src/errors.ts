@@ -164,7 +164,10 @@ export class Busy extends Data.TaggedError("Busy")<{
 	readonly refusals: number
 }> {}
 
-/** An installation's applied history is no prefix of its committed folders (GZ0917). */
+/**
+ * An installation's applied history is no prefix of its committed folders, or its internals format / catalog cannot
+ * safely proceed with the v1 -> v2 upgrade (GZ0917).
+ */
 export class Diverged extends Data.TaggedError("Diverged")<{
 	readonly at: string
 	readonly detail: string
@@ -385,6 +388,7 @@ export type ReadyShortfall =
 			readonly kind: "notReadyState"
 			readonly buildContract: string
 			readonly state: string
+			readonly folder: string
 	  }
 	| {
 			readonly kind: "contractNotAccepted"
@@ -430,6 +434,36 @@ export class NotReady extends Data.TaggedError("NotReady")<{
 export class BindingUnloaded extends Data.TaggedError("BindingUnloaded")<{
 	readonly at: string
 	readonly detail: string
+}> {}
+
+/**
+ * migrate: pre-cutover login transactions remained open past `--lock-wait` during the lock-free drain barrier between
+ * TX 1 and TX 2 of the internals v1 -> v2 upgrade, so retired `installation.state` was not dropped yet (GZ0916).
+ */
+export class FormatDrainBusy extends Data.TaggedError("FormatDrainBusy")<{
+	readonly root: string
+	readonly remaining: number
+	readonly refusals: number
+}> {}
+
+/**
+ * ready / drain / migrate cross: one installation whose database internals are still v1 or in the incomplete
+ * v1 -> v2 draining state (retired `installation.state` pending drop).
+ */
+export interface OutdatedInstallation {
+	readonly root: string
+	readonly format: "v1" | "v2DrainingState"
+}
+
+/**
+ * ready / drain / migrate cross: one or more installed installations in the target database still hold internals
+ * format v1 (or, for `drain`/`cross`, the incomplete v1 -> v2 state pending `DROP COLUMN state`); run
+ * `grizzle migrate` first to finish upgrading the internals format to v2 (GZ0941).
+ */
+export class InternalsFormatOutdated extends Data.TaggedError("InternalsFormatOutdated")<{
+	readonly configFile: string
+	readonly command: "ready" | "drain" | "cross"
+	readonly installations: Arr.NonEmptyReadonlyArray<OutdatedInstallation>
 }> {}
 
 /** The database refused a statement, or the connection failed (GZ0922). */
@@ -480,6 +514,8 @@ export type CliReason =
 	| Undrafted
 	| NotReady
 	| BindingUnloaded
+	| FormatDrainBusy
+	| InternalsFormatOutdated
 	| DatabaseFault
 
 /** What a reason prints, one line each, and the exit status it ends the process with. */
@@ -541,7 +577,9 @@ const notReadyLine = (configFile: string, u: UnreadyInstallation): string => {
 				? `${u.root} GZ0938 database is not ready for contract ${s.buildContract}: installation is not installed in this database (pending folders: ${Arr.join(s.pendingFolders, ", ")}; run grizzle migrate ${configFile} --lock-wait <seconds>)`
 				: `${u.root} GZ0938 database is not ready for contract ${s.buildContract}: installation is not installed in this database (no committed folders on disk; run grizzle migrate new ${configFile} <name> then grizzle migrate ${configFile} --lock-wait <seconds>)`
 		case "notReadyState":
-			return `${u.root} GZ0938 database is not ready for contract ${s.buildContract}: installation state is ${s.state}, not ready (a migration is in progress or fenced)`
+			return s.folder === ""
+				? `${u.root} GZ0938 database is not ready for contract ${s.buildContract}: installation state is ${s.state}, not ready (a migration is in progress or fenced)`
+				: `${u.root} GZ0938 database is not ready for contract ${s.buildContract}: installation state is ${s.state} (folder ${s.folder}), not ready (a migration is in progress or fenced)`
 		case "contractNotAccepted": {
 			const accepted = Arr.isReadonlyArrayNonEmpty(s.acceptedContracts)
 				? Arr.join(s.acceptedContracts, ", ")
@@ -567,8 +605,8 @@ const notReadyLine = (configFile: string, u: UnreadyInstallation): string => {
  * file on disk that grizzle.generated.json does not name (1); GZ0914 a generated file's path passes through a symbolic
  * link (1); GZ0915 migrate / drain: an installation's reports/<root>/build.json is missing or malformed, or its
  * admin/<root>.ts is missing, differs from its build report digest, does not load, or is no admin module of it (1); GZ0916 migrate:
- * another session held the history lock past --lock-wait, or drain: one holds it, nothing drained (1); GZ0917 migrate: the applied history is no prefix of the
- * committed folders (1); GZ0918 migrate: a later folder met bindings leased under members no contract it accepts holds, whose deployments drain first, by grizzle drain (1); GZ0936 drain: a named deployment holds no lease in any installation, naming it and the deployments that do, nothing drained (1); GZ0919
+ * another session held the history lock past --lock-wait, or pre-cutover login transactions remained open past --lock-wait before dropping retired installation.state during v1 -> v2 upgrade, or drain: another session holds the history lock, nothing drained (1); GZ0917 migrate: the applied history is no prefix of the
+ * committed folders, or admin modules disagree on bundle apply order, or a committed snapshot/internals format is malformed, corrupt, non-monotonic, in v1 migrating state, has a pending v1-drafted folder on a v2 database or a pending v1-drafted parallel crossing, or applied catalog objects drifted from the latest applied snapshot before v1 -> v2 upgrade (1); GZ0918 migrate: a later folder met bindings leased under members no contract it accepts holds, whose deployments drain first, by grizzle drain (1); GZ0936 drain: a named deployment holds no lease in any installation, naming it and the deployments that do, nothing drained (1); GZ0919
  * migrate: the installer may not grant CONNECT on the database a first folder's logins connect to (1); GZ0922 migrate: the database refused a statement or the connection failed (70); GZ0910,
  * GZ0911, GZ0912 check: a file
  * the engine answers is not on disk, one on disk differs, a recorded generated file the engine no longer answers (1); GZ0913 plan: an installation's drafts retire its committed
@@ -592,7 +630,9 @@ const notReadyLine = (configFile: string, u: UnreadyInstallation): string => {
  * folder covering the current schema and compiled objects (1); GZ0938 ready: the target database does not accept this
  * build's compiled contract for an installation (1); GZ0939 ready: any disagreement with reports/<root>/build.json or
  * grizzle.generated.json (build report, engine identity, bundle inputs, schema modules, declarations, admin, clients,
- * documents, or publications), or a generated schema module does not load or lacks a matching login role binding (1).
+ * documents, or publications), or a generated schema module does not load or lacks a matching login role binding (1);
+ * GZ0941 ready / drain / migrate cross: one or more installations have not completed the internals format v1 -> v2
+ * upgrade (v1 for ready/cross, or incomplete v2DrainingState for drain/cross); run grizzle migrate first (1).
  */
 export const diagnosticOf = (reason: CliReason): Diagnostic => {
 	switch (reason._tag) {
@@ -839,6 +879,26 @@ export const diagnosticOf = (reason: CliReason): Diagnostic => {
 			}
 		case "BindingUnloaded":
 			return { lines: [`${reason.at} GZ0939 ${reason.detail}`], status: 1 }
+		case "FormatDrainBusy":
+			return {
+				lines: [
+					`${reason.root} GZ0916 ${String(reason.remaining)} pre-cutover login transaction(s) remained open past --lock-wait (${String(reason.refusals)} checks) before the retired v1 installation.state column could be dropped; rerun grizzle migrate once those transactions end`
+				],
+				status: 1
+			}
+		case "InternalsFormatOutdated":
+			return {
+				lines: Arr.map(reason.installations, ({ root, format }) => {
+					const why =
+						format === "v1"
+							? "internals format is v1, expected v2"
+							: "internals format v1 -> v2 upgrade is incomplete (retired v1 state column pending drop)"
+					return reason.command === "cross"
+						? `${root} GZ0941 ${why}: migrate internals to v2 before crossing (run grizzle migrate ${reason.configFile} --lock-wait <seconds>)`
+						: `${root} GZ0941 ${why}: run grizzle migrate ${reason.configFile} --lock-wait <seconds> before grizzle ${reason.command}`
+				}),
+				status: 1
+			}
 		case "DatabaseFault":
 			return { lines: [`grizzle GZ0922 ${reason.detail}`], status: 70 }
 	}
