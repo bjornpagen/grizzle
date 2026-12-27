@@ -4,7 +4,15 @@
  * - Property: each kept spelling reads as the Decimal PostgreSQL 19's numeric_out prints for numeric_in of it (its
  *   display scale as written, less its exponent), and each text no exact finite decimal spells is refused with its
  *   fault; two Decimals compare by value, their display scales aside. Oracle: the specification, PostgreSQL 19.0's
- *   numeric_in and numeric_out, each expected text observed on stock 19.0 (`select '<text>'::numeric::text`).
+ *   numeric_in and numeric_out, each expected text observed on stock PostgreSQL 19.0 (Ubuntu 19.0-2.pgdg26.04+1) via
+ *   `pg_input_error_info(s, 'numeric')` and `s::numeric::text` (syntax errors on trailing non-digits after an
+ *   overflowing exponent are checked before range by construction).
+ * - Property: over generated exact decimal spellings (including leading-zero exponents of 11+ digits, zero mantissas
+ *   with huge positive and negative exponents up to and past PG_INT32_MAX / 2 and NUMERIC_DSCALE_MAX, small mantissas
+ *   cancelling large positive exponents, large mantissas cancelling negative exponents, boundaries at both format
+ *   limits, and malformed syntax strings), `Decimal.fromText` matches an independent base-10000 `NumericVar` oracle of
+ *   PostgreSQL 19.0's `numeric_in`/`numeric_out`, `Decimal.compare`/`Decimal.equals` match exact BigInt rational
+ *   ordering, and `Decimal.fromUnits` matches exact scaled integers.
  * - Property: a digest's hex reads back as the digest, a digest is the SHA-256 of its message (the FIPS 180-4 "abc"
  *   vector), equal digests in two arrays are equal, and a text or bytes of no digest are refused with their fault.
  *   Oracle: the specification, FIPS 180-4's example and PostgreSQL's `encode(sha256('abc'), 'hex')`.
@@ -14,15 +22,27 @@
 import { Decimal, type DecimalFault, type DecimalRead } from "@bjornpagen/grizzle-text/decimal"
 import { Sha256, type Sha256Fault } from "@bjornpagen/grizzle-text/digest"
 import { assert } from "@bjornpagen/testing/assert"
-import { element, finite, int } from "@bjornpagen/testing/gen"
-import { property } from "@bjornpagen/testing/property"
-import { Effect, String as Str } from "effect"
+import { type Reached } from "@bjornpagen/testing/features"
+import {
+	boolean,
+	element,
+	finite,
+	type Gen,
+	int,
+	string as genString,
+	weighted
+} from "@bjornpagen/testing/gen"
+import { type Case, property } from "@bjornpagen/testing/property"
+import { Effect, Number as Num, Option, String as Str } from "effect"
 
 type Spelling =
 	| { readonly text: string; readonly reads: string }
 	| { readonly text: string; readonly refused: DecimalFault }
 
-/** Each spelling with numeric_out's text of numeric_in's value, as stock PostgreSQL 19.0 prints it. */
+/**
+ * Each spelling with numeric_out's text of numeric_in's value, as stock PostgreSQL 19.0 (Ubuntu 19.0-2.pgdg26.04+1)
+ * prints it, plus syntax-before-range refusal on trailing junk after an overflowing exponent.
+ */
 const spellings: ReadonlyArray<Spelling> & { readonly 0: Spelling } = [
 	{ text: "1.50", reads: "1.50" },
 	{ text: "-0.0", reads: "0.0" },
@@ -48,7 +68,51 @@ const spellings: ReadonlyArray<Spelling> & { readonly 0: Spelling } = [
 	{ text: "1e99999999999", refused: "numericRange" },
 	{ text: "1e-20000", refused: "numericRange" },
 	{ text: "1e131072", refused: "numericRange" },
-	{ text: "1e131071", reads: `1${Str.repeat(131071)("0")}` }
+	{ text: "1e131071", reads: `1${Str.repeat(131071)("0")}` },
+	{ text: "1e00000000001", reads: "10" },
+	{ text: "1e+00000000001", reads: "10" },
+	{ text: "1e-00000000001", reads: "0.1" },
+	{ text: "1e00000000000000000000000", reads: "1" },
+	{ text: "0e147456", reads: "0" },
+	{ text: "-0e147456", reads: "0" },
+	{ text: "0.0e147456", reads: "0" },
+	{ text: "0e1073741823", reads: "0" },
+	{ text: "0e0000000001073741823", reads: "0" },
+	{ text: "-0e1073741823", reads: "0" },
+	{ text: "0e1073741824", refused: "numericRange" },
+	{ text: "0e0000000001073741824", refused: "numericRange" },
+	{ text: "-0e1073741824", refused: "numericRange" },
+	{ text: "0e-16383", reads: `0.${Str.repeat(16383)("0")}` },
+	{ text: "-0e-16383", reads: `0.${Str.repeat(16383)("0")}` },
+	{ text: "0e-16384", refused: "numericRange" },
+	{ text: `0.${Str.repeat(16384)("0")}e1`, reads: `0.${Str.repeat(16383)("0")}` },
+	{ text: `0.${Str.repeat(16384)("0")}`, refused: "numericRange" },
+	{ text: `0.${Str.repeat(20000)("0")}1e20000`, reads: "0.1" },
+	{ text: `0.${Str.repeat(20000)("0")}1e20001`, reads: "1" },
+	{ text: `0.${Str.repeat(20000)("0")}1e3618`, reads: `0.${Str.repeat(16382)("0")}1` },
+	{ text: `0.${Str.repeat(20000)("0")}1e3617`, refused: "numericRange" },
+	{ text: `0.${Str.repeat(16384)("0")}1e147456`, reads: `1${Str.repeat(131071)("0")}` },
+	{ text: `0.${Str.repeat(16384)("0")}1e147457`, refused: "numericRange" },
+	{ text: `1${Str.repeat(131072)("0")}e-1`, reads: `1${Str.repeat(131071)("0")}.0` },
+	{
+		text: `1${Str.repeat(147454)("0")}e-16383`,
+		reads: `1${Str.repeat(131071)("0")}.${Str.repeat(16383)("0")}`
+	},
+	{ text: `1${Str.repeat(147455)("0")}e-16383`, refused: "numericRange" },
+	{ text: `1${Str.repeat(147455)("0")}e-16384`, refused: "numericRange" },
+	{ text: "1e-16383", reads: `0.${Str.repeat(16382)("0")}1` },
+	{ text: "1e-16384", refused: "numericRange" },
+	{ text: "1.0e-16382", reads: `0.${Str.repeat(16381)("0")}10` },
+	{ text: "1.0e-16383", refused: "numericRange" },
+	{ text: "0.1e131072", reads: `1${Str.repeat(131071)("0")}` },
+	{ text: "0.1e131073", refused: "numericRange" },
+	{ text: "10e131070", reads: `1${Str.repeat(131071)("0")}` },
+	{ text: "10e131071", refused: "numericRange" },
+	{ text: "00001e131071", reads: `1${Str.repeat(131071)("0")}` },
+	{ text: "00001e131072", refused: "numericRange" },
+	{ text: "1e+", refused: "decimalSyntax" },
+	{ text: "1e-", refused: "decimalSyntax" },
+	{ text: "1e1073741824x", refused: "decimalSyntax" }
 ]
 
 /** A read's outcome as a text: the Decimal's, or its fault named. */
@@ -83,7 +147,7 @@ export const aDecimalIsNumericOutOfNumericInOfItsSpelling = property.exhaust(
 			kind: "specification",
 			name: "PostgreSQL 19.0's numeric_in and numeric_out, each text observed on stock 19.0"
 		},
-		box: "every exact decimal spelling: sign, fraction, exponent, leading zeros; and each refused text",
+		box: "every exact decimal spelling: sign, fraction, exponent, leading zeros, zero mantissas with huge exponents, cancelling mantissa and exponent, and each refused text",
 		kept: [],
 		kills: [
 			{
@@ -94,13 +158,707 @@ export const aDecimalIsNumericOutOfNumericInOfItsSpelling = property.exhaust(
 			},
 			{
 				file: "packages/text/src/decimal.ts",
-				original: `negative && !zero ? \`-\${text}\` : text`,
-				replacement: `negative ? \`-\${text}\` : text`,
+				original:
+					'\t\treturn { tag: "Read", value: minted(scale > 0 ? `0.${"0".repeat(scale)}` : "0") }',
+				replacement:
+					'\t\treturn { tag: "Read", value: minted(negative ? (scale > 0 ? `-0.${"0".repeat(scale)}` : "-0") : scale > 0 ? `0.${"0".repeat(scale)}` : "0") }',
 				why: "A negative zero is kept: -0.0 reads as -0.0, which PostgreSQL never prints."
+			},
+			{
+				file: "packages/text/src/decimal.ts",
+				original: 'minted(scale > 0 ? `0.${"0".repeat(scale)}` : "0")',
+				replacement: 'minted("0")',
+				why: "A zero's display scale is dropped: -0.0 and 0e-16383 read as 0."
+			},
+			{
+				file: "packages/text/src/decimal.ts",
+				original: "const maxExponent = 1_073_741_823",
+				replacement: "const maxExponent = 147_455",
+				why: "Exponents above 147455 are refused before inspecting the mantissa: 0e147456 and 0.<16384 zeros>1e147456 fail."
+			},
+			{
+				file: "packages/text/src/decimal.ts",
+				original: "if (magnitude > maxExponent) {",
+				replacement: "if (magnitude >= maxExponent) {",
+				why: "An off-by-one on PG_INT32_MAX / 2 refuses 0e1073741823."
+			},
+			{
+				file: "packages/text/src/decimal.ts",
+				original: '\t\tif (magnitude > maxExponent) {\n\t\t\treturn refused("numericRange")\n\t\t}',
+				replacement:
+					'\t\tif (magnitude > maxExponent * 10) {\n\t\t\treturn refused("numericRange")\n\t\t}',
+				why: "Exponents past PG_INT32_MAX / 2 are accepted on zero mantissas: 0e1073741824 reads as 0 instead of numericRange."
+			},
+			{
+				file: "packages/text/src/decimal.ts",
+				original: '\t\tif (end === expStart) {\n\t\t\treturn refused("decimalSyntax")\n\t\t}',
+				replacement:
+					'\t\tif (end === expStart || end - expStart > 10) {\n\t\t\treturn refused(end === expStart ? "decimalSyntax" : "numericRange")\n\t\t}',
+				why: "An exponent with more than 10 digits is refused even with leading zeros: 1e00000000001 fails."
+			},
+			{
+				file: "packages/text/src/decimal.ts",
+				original: "if (scale > maxFractionDigits || (!zero && sigPoint > maxIntegerDigits)) {",
+				replacement: "if (scale > maxFractionDigits || sigPoint > maxIntegerDigits) {",
+				why: "Integer-digit bounds are applied to zero mantissas: 0e147456 is refused numericRange."
+			},
+			{
+				file: "packages/text/src/decimal.ts",
+				original: "const sigPoint = point - first",
+				replacement: "const sigPoint = point",
+				why: "Leading zeros in the mantissa are counted against maxIntegerDigits: 0.1e131072 and 00001e131071 fail."
+			},
+			{
+				file: "packages/text/src/decimal.ts",
+				original: "if (scale > maxFractionDigits || (!zero && sigPoint > maxIntegerDigits)) {",
+				replacement: "if (scale >= maxFractionDigits || (!zero && sigPoint > maxIntegerDigits)) {",
+				why: "An off-by-one on NUMERIC_DSCALE_MAX refuses 1e-16383 and 0e-16383."
+			},
+			{
+				file: "packages/text/src/decimal.ts",
+				original: "if (scale > maxFractionDigits || (!zero && sigPoint > maxIntegerDigits)) {",
+				replacement: "if (scale > maxFractionDigits || (!zero && sigPoint >= maxIntegerDigits)) {",
+				why: "An off-by-one on maxIntegerDigits refuses 1e131071."
+			},
+			{
+				file: "packages/text/src/decimal.ts",
+				original: "\t\t\t: sigPoint > 0",
+				replacement: "\t\t\t: sigPoint >= 0",
+				why: "A zero-integer fraction with sigPoint === 0 omits its leading 0: .5 fails minted."
+			},
+			{
+				file: "packages/text/src/decimal.ts",
+				original: '\treturn { tag: "Read", value: minted(negative ? `-${text}` : text) }',
+				replacement: '\treturn { tag: "Read", value: minted(text) }',
+				why: "Negative nonzero numbers drop their sign: -12.3400 reads as 12.3400."
+			},
+			{
+				file: "packages/text/src/decimal.ts",
+				original:
+					'\tif (end !== text.length) {\n\t\treturn refused("decimalSyntax")\n\t}\n\tlet magnitude = 0\n\tfor (let i = expStart; i < end; i++) {\n\t\tmagnitude = magnitude * 10 + (text.charCodeAt(i) - 0x30)\n\t\tif (magnitude > maxExponent) {\n\t\t\treturn refused("numericRange")\n\t\t}\n\t}',
+				replacement:
+					'\tlet magnitude = 0\n\tfor (let i = expStart; i < end; i++) {\n\t\tmagnitude = magnitude * 10 + (text.charCodeAt(i) - 0x30)\n\t\tif (magnitude > maxExponent) {\n\t\t\treturn refused("numericRange")\n\t\t}\n\t}\n\tif (end !== text.length) {\n\t\treturn refused("decimalSyntax")\n\t}',
+				why: "Trailing non-digits after an overflowing exponent are refused numericRange instead of decimalSyntax: 1e1073741824x fails."
 			}
 		]
 	}
 )
+
+/** PostgreSQL 19.0 numeric.c limits for the independent NumericVar oracle. */
+const pgWeightMax = 32_767
+const pgWeightMin = -32_768
+const pgDscaleMax = 16_383
+const pgExponentMax = 1_073_741_823n
+
+type DecimalSituation =
+	| "leading-zero exponent (11+ digits) admitted"
+	| "zero mantissa with exponent past 147455 admitted"
+	| "zero mantissa with exponent past PG_INT32_MAX/2 refused"
+	| "zero mantissa with negative exponent near dscale limit"
+	| "small mantissa cancelling large positive exponent"
+	| "large mantissa cancelling negative exponent"
+	| "weight boundary admitted"
+	| "weight overflow refused"
+	| "dscale boundary admitted"
+	| "dscale overflow refused"
+	| "syntax refused"
+
+type Sign = "" | "+" | "-"
+
+interface GeneratedSpelling {
+	readonly text: string
+	readonly kind:
+		| "zero-exp"
+		| "small-cancel"
+		| "large-cancel"
+		| "leading-zero-exp"
+		| "ordinary"
+		| "syntax"
+}
+
+interface ComparePair {
+	readonly a: string
+	readonly b: string
+}
+
+interface GeneratedCase {
+	readonly spelling: GeneratedSpelling
+	readonly pair: ComparePair
+	readonly units: bigint
+	readonly unitScale: number
+}
+
+const signGen: Gen<Sign> = element(["", "+", "-"] as const)
+const expMarkerGen: Gen<"e" | "E"> = element(["e", "E"] as const)
+const digitCharGen: Gen<string> = (s) => String(s.draw(int(0, 9)))
+const nonZeroDigitGen: Gen<string> = (s) => String(s.draw(int(1, 9)))
+
+const nonZeroDigitsGen =
+	(maxTail: number): Gen<string> =>
+	(s) =>
+		`${s.draw(nonZeroDigitGen)}${s.draw(genString(digitCharGen, { min: 0, max: maxTail }))}`
+
+/** A zero mantissa in any exact decimal spelling: 0, 000, 0., .0, 0.000, up to past dscale max. */
+const zeroMantissaGen: Gen<{
+	readonly intPart: string
+	readonly hasDot: boolean
+	readonly fracPart: string
+}> = weighted([
+	[
+		3,
+		(s) => ({
+			intPart: Str.repeat(s.draw(int(1, 6)))("0"),
+			hasDot: s.draw(boolean),
+			fracPart: ""
+		})
+	],
+	[
+		3,
+		(s) => ({
+			intPart: s.draw(boolean) ? Str.repeat(s.draw(int(1, 4)))("0") : "",
+			hasDot: true,
+			fracPart: Str.repeat(s.draw(int(1, 6)))("0")
+		})
+	],
+	[
+		1,
+		(s) => ({
+			intPart: "0",
+			hasDot: true,
+			fracPart: Str.repeat(s.draw(int(16_380, 16_388)))("0")
+		})
+	]
+])
+
+/** An exponent magnitude spanning small values, 16383, 131072, 147455, PG_INT32_MAX/2, and huge multi-digit runs. */
+const expMagnitudeGen: Gen<string> = weighted([
+	[3, (s) => String(s.draw(int(0, 30)))],
+	[2, (s) => String(s.draw(int(16_380, 16_388)))],
+	[2, (s) => String(s.draw(int(131_068, 131_076)))],
+	[2, (s) => String(s.draw(int(147_452, 147_462)))],
+	[2, (s) => String(s.draw(int(147_456, 1_073_741_823)))],
+	[2, (s) => String(s.draw(int(1_073_741_821, 1_073_741_826)))],
+	[
+		2,
+		(s) =>
+			`${s.draw(int(1_073_741_824, 2_147_483_647))}${s.draw(genString(digitCharGen, { min: 0, max: 6 }))}`
+	]
+])
+
+const formatExp = (
+	marker: "e" | "E",
+	expSign: Sign,
+	leadZeros: number,
+	magnitude: string
+): string => `${marker}${expSign}${Str.repeat(leadZeros)("0")}${magnitude}`
+
+const spellingGen: Gen<GeneratedSpelling> = weighted([
+	[
+		4,
+		(s): GeneratedSpelling => {
+			const sign = s.draw(signGen)
+			const m = s.draw(zeroMantissaGen)
+			const marker = s.draw(expMarkerGen)
+			const expSign = s.draw(signGen)
+			const leadZeros = s.draw(
+				weighted([
+					[2, () => 0],
+					[3, (t) => t.draw(int(1, 16))]
+				])
+			)
+			const mag = s.draw(expMagnitudeGen)
+			return {
+				kind: "zero-exp",
+				text: `${sign}${m.intPart}${m.hasDot ? "." : ""}${m.fracPart}${formatExp(marker, expSign, leadZeros, mag)}`
+			}
+		}
+	],
+	[
+		4,
+		(s): GeneratedSpelling => {
+			const sign = s.draw(signGen)
+			const intPart = s.draw(boolean)
+				? `${Str.repeat(s.draw(int(0, 4)))("0")}${s.draw(nonZeroDigitsGen(4))}`
+				: ""
+			const hasDot = intPart === "" || s.draw(boolean)
+			const fracPart = hasDot
+				? s.draw(genString(digitCharGen, { min: intPart === "" ? 1 : 0, max: 5 }))
+				: ""
+			const marker = s.draw(expMarkerGen)
+			const expSign = s.draw(signGen)
+			const leadZeros = s.draw(int(10, 20))
+			const mag = s.draw(
+				weighted([
+					[4, (t) => String(t.draw(int(0, 20)))],
+					[2, (t) => String(t.draw(int(16_380, 16_386)))],
+					[2, (t) => String(t.draw(int(131_069, 131_075)))],
+					[1, (t) => String(t.draw(int(1_073_741_822, 1_073_741_825)))]
+				])
+			)
+			return {
+				kind: "leading-zero-exp",
+				text: `${sign}${intPart}${hasDot ? "." : ""}${fracPart}${formatExp(marker, expSign, leadZeros, mag)}`
+			}
+		}
+	],
+	[
+		3,
+		(s): GeneratedSpelling => {
+			const sign = s.draw(signGen)
+			const fracZeros = s.draw(int(16_382, 20_005))
+			const tail = s.draw(nonZeroDigitsGen(2))
+			const fracLen = fracZeros + tail.length
+			const target = s.draw(
+				weighted([
+					[2, (t) => fracLen - 16_383 + t.draw(int(-2, 2))],
+					[2, (t) => fracLen + t.draw(int(-2, 2))],
+					[2, (t) => fracZeros + 131_072 + t.draw(int(-2, 2))]
+				])
+			)
+			const expSign: Sign = target < 0 ? "-" : s.draw(element(["", "+"] as const))
+			const leadZeros = s.draw(
+				weighted([
+					[2, () => 0],
+					[2, (t) => t.draw(int(1, 14))]
+				])
+			)
+			return {
+				kind: "small-cancel",
+				text: `${sign}0.${Str.repeat(fracZeros)("0")}${tail}${formatExp(s.draw(expMarkerGen), expSign, leadZeros, String(Math.abs(target)))}`
+			}
+		}
+	],
+	[
+		3,
+		(s): GeneratedSpelling => {
+			const sign = s.draw(signGen)
+			const intZeros = s.draw(int(131_071, 147_456))
+			const lead = s.draw(nonZeroDigitGen)
+			const intLen = 1 + intZeros
+			const negExp = s.draw(
+				weighted([
+					[2, (t) => intLen - 131_072 + t.draw(int(-2, 2))],
+					[2, (t) => 16_383 + t.draw(int(-2, 2))]
+				])
+			)
+			const clamped = Math.max(0, negExp)
+			const leadZeros = s.draw(
+				weighted([
+					[2, () => 0],
+					[2, (t) => t.draw(int(1, 14))]
+				])
+			)
+			return {
+				kind: "large-cancel",
+				text: `${sign}${lead}${Str.repeat(intZeros)("0")}${formatExp(s.draw(expMarkerGen), "-", leadZeros, String(clamped))}`
+			}
+		}
+	],
+	[
+		4,
+		(s): GeneratedSpelling => {
+			const sign = s.draw(signGen)
+			const intLead = Str.repeat(s.draw(int(0, 4)))("0")
+			const hasInt = s.draw(boolean)
+			const intCore = hasInt ? (s.draw(boolean) ? s.draw(nonZeroDigitsGen(5)) : "0") : ""
+			const intPart = `${intLead}${intCore}`
+			const hasDot = intPart === "" || s.draw(boolean)
+			const fracPart = hasDot
+				? s.draw(genString(digitCharGen, { min: intPart === "" ? 1 : 0, max: 6 }))
+				: ""
+			const hasExp = s.draw(boolean)
+			const expPart = hasExp
+				? formatExp(
+						s.draw(expMarkerGen),
+						s.draw(signGen),
+						s.draw(
+							weighted([
+								[3, () => 0],
+								[2, (t) => t.draw(int(1, 14))]
+							])
+						),
+						s.draw(expMagnitudeGen)
+					)
+				: ""
+			return {
+				kind: "ordinary",
+				text: `${sign}${intPart}${hasDot ? "." : ""}${fracPart}${expPart}`
+			}
+		}
+	],
+	[
+		3,
+		(s): GeneratedSpelling => {
+			const text = s.draw(
+				weighted([
+					[1, () => ""],
+					[1, (t) => t.draw(element(["+", "-", ".", "+.", "-.", "..1", "1..2", "1.2.3"] as const))],
+					[
+						1,
+						(t) =>
+							`${t.draw(nonZeroDigitsGen(2))}${t.draw(element(["e", "E", "e+", "e-", "E+", "E-"] as const))}`
+					],
+					[
+						1,
+						(t) => `${t.draw(element([" ", "\t", "\n"] as const))}${t.draw(nonZeroDigitsGen(2))}`
+					],
+					[
+						1,
+						(t) =>
+							`${t.draw(nonZeroDigitsGen(2))}${t.draw(element([" ", "x", "e1x", "e1073741824x", "e99999999999e1"] as const))}`
+					],
+					[
+						1,
+						(t) =>
+							t.draw(
+								element([
+									"NaN",
+									"Infinity",
+									"-Infinity",
+									"inf",
+									"1_000",
+									"0x10",
+									"++1",
+									"--1",
+									"1e+-1"
+								] as const)
+							)
+					]
+				])
+			)
+			return { kind: "syntax", text }
+		}
+	]
+])
+
+const smallDecimalGen: Gen<string> = (s) => {
+	const sign = s.draw(signGen)
+	const leadZeros = Str.repeat(s.draw(int(0, 3)))("0")
+	const intPart = s.draw(boolean)
+		? `${leadZeros}${s.draw(genString(digitCharGen, { min: 1, max: 6 }))}`
+		: ""
+	const hasDot = intPart === "" || s.draw(boolean)
+	const fracPart = hasDot
+		? s.draw(genString(digitCharGen, { min: intPart === "" ? 1 : 0, max: 6 }))
+		: ""
+	const hasExp = s.draw(boolean)
+	const expPart = hasExp
+		? formatExp(
+				s.draw(expMarkerGen),
+				s.draw(signGen),
+				s.draw(int(0, 12)),
+				String(s.draw(int(0, 8)))
+			)
+		: ""
+	return `${sign}${intPart}${hasDot ? "." : ""}${fracPart}${expPart}`
+}
+
+const generatedCaseGen: Gen<GeneratedCase> = (s) => {
+	const unitMag = BigInt(s.draw(int(0, 1_000_000)))
+	const units = s.draw(boolean) ? -unitMag : unitMag
+	const unitScale = s.draw(
+		weighted([
+			[4, (t) => t.draw(int(0, 12))],
+			[1, (t) => t.draw(int(-2, -1))],
+			[1, (t) => t.draw(int(16_382, 16_385))]
+		])
+	)
+	return {
+		spelling: s.draw(spellingGen),
+		pair: { a: s.draw(smallDecimalGen), b: s.draw(smallDecimalGen) },
+		units,
+		unitScale
+	}
+}
+
+/** An independent oracle's outcome: either the canonical printed text or its fault. */
+type OracleRead =
+	| { readonly tag: "Read"; readonly value: string }
+	| { readonly tag: "Refused"; readonly fault: DecimalFault }
+
+const oracleOutcome = (r: OracleRead): string => (r.tag === "Read" ? r.value : `refused ${r.fault}`)
+
+const charAt = (text: string, at: number): number | undefined =>
+	Option.getOrUndefined(Str.charCodeAt(at)(text))
+
+const isAscDigitAt = (text: string, at: number): boolean => {
+	const c = charAt(text, at)
+	return c !== undefined && Num.between({ minimum: 0x30, maximum: 0x39 })(c)
+}
+
+const indexOfExponent = (text: string): Option.Option<number> =>
+	Option.orElse(Str.indexOf("e")(text), () => Str.indexOf("E")(text))
+
+/**
+ * Independent reference implementation of PostgreSQL 19.0's `numeric_in` (`set_var_from_str` + `strip_var` +
+ * `make_result_safe` + `get_str_from_var`) on exact base-10 decimal texts, computing the base-10000 `NumericVar`
+ * weight and display scale with BigInt exponent checking.
+ */
+const pgNumericOracle = (text: string): OracleRead => {
+	let at = 0
+	let negative = false
+	if (charAt(text, at) === 0x2d) {
+		negative = true
+		at++
+	} else if (charAt(text, at) === 0x2b) {
+		at++
+	}
+	const intStart = at
+	while (isAscDigitAt(text, at)) {
+		at++
+	}
+	const intPart = Str.slice(intStart, at)(text)
+	let fracPart = ""
+	if (charAt(text, at) === 0x2e) {
+		at++
+		const fracStart = at
+		while (isAscDigitAt(text, at)) {
+			at++
+		}
+		fracPart = Str.slice(fracStart, at)(text)
+	}
+	if (intPart.length === 0 && fracPart.length === 0) {
+		return { tag: "Refused", fault: "decimalSyntax" }
+	}
+	let expNegative = false
+	let expDigits = ""
+	if (charAt(text, at) === 0x65 || charAt(text, at) === 0x45) {
+		at++
+		if (charAt(text, at) === 0x2d) {
+			expNegative = true
+			at++
+		} else if (charAt(text, at) === 0x2b) {
+			at++
+		}
+		const expStart = at
+		while (isAscDigitAt(text, at)) {
+			at++
+		}
+		if (at === expStart) {
+			return { tag: "Refused", fault: "decimalSyntax" }
+		}
+		expDigits = Str.slice(expStart, at)(text)
+	}
+	if (at !== text.length) {
+		return { tag: "Refused", fault: "decimalSyntax" }
+	}
+	let expBig = 0n
+	if (expDigits.length > 0) {
+		expBig = BigInt(expDigits)
+		if (expBig > pgExponentMax) {
+			return { tag: "Refused", fault: "numericRange" }
+		}
+	}
+	const exponent = expNegative ? -Number(expBig) : Number(expBig)
+	const dscale = Math.max(0, fracPart.length - exponent)
+	if (dscale > pgDscaleMax) {
+		return { tag: "Refused", fault: "numericRange" }
+	}
+	const allDigits = `${intPart}${fracPart}`
+	let firstNonZero = 0
+	while (firstNonZero < allDigits.length && charAt(allDigits, firstNonZero) === 0x30) {
+		firstNonZero++
+	}
+	if (firstNonZero === allDigits.length) {
+		const out = dscale > 0 ? `0.${Str.repeat(dscale)("0")}` : "0"
+		return { tag: "Read", value: out }
+	}
+	const trueDweight = intPart.length - 1 - firstNonZero + exponent
+	const weight = Math.floor(trueDweight / 4)
+	if (!Num.between({ minimum: pgWeightMin, maximum: pgWeightMax })(weight)) {
+		return { tag: "Refused", fault: "numericRange" }
+	}
+	const sig = Str.slice(firstNonZero)(allDigits)
+	const intDigitsCount = trueDweight + 1
+	let body: string
+	if (dscale === 0) {
+		body = `${sig}${Str.repeat(intDigitsCount - sig.length)("0")}`
+	} else if (intDigitsCount > 0) {
+		body = `${Str.slice(0, intDigitsCount)(sig)}.${Str.slice(intDigitsCount)(sig)}`
+	} else {
+		body = `0.${Str.repeat(-intDigitsCount)("0")}${sig}`
+	}
+	const printed = negative ? `-${body}` : body
+	return { tag: "Read", value: printed }
+}
+
+/** Exact rational (numerator, scale) for BigInt comparison of canonical Decimals. */
+const rationalOf = (d: Decimal): { readonly num: bigint; readonly scale: number } =>
+	Option.match(Str.indexOf(".")(d), {
+		onNone: () => ({ num: BigInt(d), scale: 0 }),
+		onSome: (dot) => ({
+			num: BigInt(`${Str.slice(0, dot)(d)}${Str.slice(dot + 1)(d)}`),
+			scale: d.length - dot - 1
+		})
+	})
+
+const compareRational = (a: Decimal, b: Decimal): -1 | 0 | 1 => {
+	const ra = rationalOf(a)
+	const rb = rationalOf(b)
+	const maxScale = Math.max(ra.scale, rb.scale)
+	const lhs = ra.num * 10n ** BigInt(maxScale - ra.scale)
+	const rhs = rb.num * 10n ** BigInt(maxScale - rb.scale)
+	return lhs < rhs ? -1 : lhs > rhs ? 1 : 0
+}
+
+export const generatedDecimalSpellingsMatchPostgresNumericIn = property.explore(generatedCaseGen, {
+	needs: {},
+	situations: [
+		"leading-zero exponent (11+ digits) admitted",
+		"zero mantissa with exponent past 147455 admitted",
+		"zero mantissa with exponent past PG_INT32_MAX/2 refused",
+		"zero mantissa with negative exponent near dscale limit",
+		"small mantissa cancelling large positive exponent",
+		"large mantissa cancelling negative exponent",
+		"weight boundary admitted",
+		"weight overflow refused",
+		"dscale boundary admitted",
+		"dscale overflow refused",
+		"syntax refused"
+	] satisfies ReadonlyArray<Reached<DecimalSituation>>,
+	check: (_, c: Case<DecimalSituation>) => (sample: GeneratedCase) =>
+		Effect.sync(() => {
+			const actual = Decimal.fromText(sample.spelling.text)
+			const expected = pgNumericOracle(sample.spelling.text)
+			const shown =
+				sample.spelling.text.length > 64
+					? `${Str.slice(0, 32)(sample.spelling.text)}...${Str.slice(-24)(sample.spelling.text)}`
+					: sample.spelling.text
+			assert.equal(outcome(actual), oracleOutcome(expected), `Decimal.fromText('${shown}')`)
+
+			if (expected.tag === "Refused" && expected.fault === "decimalSyntax") {
+				c.note("syntax refused")
+			} else if (sample.spelling.kind === "leading-zero-exp" && expected.tag === "Read") {
+				c.note("leading-zero exponent (11+ digits) admitted")
+			} else if (sample.spelling.kind === "zero-exp") {
+				const expVal = Option.match(indexOfExponent(sample.spelling.text), {
+					onNone: () => 0n,
+					onSome: (at) => BigInt(Str.slice(at + 1)(sample.spelling.text))
+				})
+				if (expected.tag === "Read" && expected.value === "0") {
+					if (expVal > 147_455n) {
+						c.note("zero mantissa with exponent past 147455 admitted")
+					}
+				} else if (expected.tag === "Refused") {
+					if (expVal > pgExponentMax) {
+						c.note("zero mantissa with exponent past PG_INT32_MAX/2 refused")
+					} else {
+						c.note("zero mantissa with negative exponent near dscale limit")
+					}
+				} else {
+					c.note("zero mantissa with negative exponent near dscale limit")
+				}
+			} else if (sample.spelling.kind === "small-cancel" && expected.tag === "Read") {
+				c.note("small mantissa cancelling large positive exponent")
+			} else if (sample.spelling.kind === "large-cancel" && expected.tag === "Read") {
+				c.note("large mantissa cancelling negative exponent")
+			}
+
+			if (expected.tag === "Read") {
+				const unsigned = Str.startsWith("-")(expected.value)
+					? Str.slice(1)(expected.value)
+					: expected.value
+				const [intLen, fracLen] = Option.match(Str.indexOf(".")(unsigned), {
+					onNone: () => [unsigned.length, 0] as const,
+					onSome: (dot) => [dot, unsigned.length - dot - 1] as const
+				})
+				if (intLen === 131_072) {
+					c.note("weight boundary admitted")
+				}
+				if (fracLen === 16_383) {
+					c.note("dscale boundary admitted")
+				}
+			} else if (expected.fault === "numericRange") {
+				const [mant, expVal] = Option.match(indexOfExponent(sample.spelling.text), {
+					onNone: () => [sample.spelling.text, 0n] as const,
+					onSome: (at) =>
+						[
+							Str.slice(0, at)(sample.spelling.text),
+							BigInt(Str.slice(at + 1)(sample.spelling.text))
+						] as const
+				})
+				const fracLen = Option.match(Str.indexOf(".")(mant), {
+					onNone: () => 0,
+					onSome: (dot) => mant.length - dot - 1
+				})
+				if (expVal <= pgExponentMax && expVal >= -pgExponentMax) {
+					if (BigInt(fracLen) - expVal > BigInt(pgDscaleMax)) {
+						c.note("dscale overflow refused")
+					} else {
+						c.note("weight overflow refused")
+					}
+				}
+			}
+
+			const ra = Decimal.fromText(sample.pair.a)
+			const rb = Decimal.fromText(sample.pair.b)
+			if (ra.tag === "Read" && rb.tag === "Read") {
+				const wantCmp = compareRational(ra.value, rb.value)
+				assert.equal(
+					Decimal.compare(ra.value, rb.value),
+					wantCmp,
+					`compare(${ra.value}, ${rb.value})`
+				)
+				assert.equal(
+					Decimal.equals(ra.value, rb.value),
+					wantCmp === 0,
+					`equals(${ra.value}, ${rb.value})`
+				)
+			}
+
+			const fromUnitsActual = Decimal.fromUnits(sample.units, sample.unitScale)
+			if (!Num.between({ minimum: 0, maximum: pgDscaleMax })(sample.unitScale)) {
+				assert.equal(outcome(fromUnitsActual), "refused numericRange", "fromUnits range refusal")
+			} else {
+				const unitsText = `${sample.units.toString()}e-${sample.unitScale}`
+				const unitsExpected = pgNumericOracle(unitsText)
+				assert.equal(
+					outcome(fromUnitsActual),
+					oracleOutcome(unitsExpected),
+					`fromUnits(${sample.units}, ${sample.unitScale})`
+				)
+			}
+		}),
+	oracle: {
+		kind: "second-implementation",
+		name: "base-10000 NumericVar model of PostgreSQL 19.0 numeric_in/numeric_out and BigInt rational comparison"
+	},
+	kept: [],
+	kills: [
+		{
+			file: "packages/text/src/decimal.ts",
+			original: '\t\tif (end === expStart) {\n\t\t\treturn refused("decimalSyntax")\n\t\t}',
+			replacement:
+				'\t\tif (end === expStart || end - expStart > 10) {\n\t\t\treturn refused(end === expStart ? "decimalSyntax" : "numericRange")\n\t\t}',
+			why: "Leading-zero exponents of 11+ digits are refused numericRange."
+		},
+		{
+			file: "packages/text/src/decimal.ts",
+			original: "const maxExponent = 1_073_741_823",
+			replacement: "const maxExponent = 147_455",
+			why: "Zero mantissas and cancelling mantissas with exponent > 147455 are refused."
+		},
+		{
+			file: "packages/text/src/decimal.ts",
+			original: "if (scale > maxFractionDigits || (!zero && sigPoint > maxIntegerDigits)) {",
+			replacement: "if (scale > maxFractionDigits || sigPoint > maxIntegerDigits) {",
+			why: "Zero mantissas with large positive exponents are refused on weight."
+		},
+		{
+			file: "packages/text/src/decimal.ts",
+			original: "const sigPoint = point - first",
+			replacement: "const sigPoint = point",
+			why: "Leading zeros in the mantissa are not subtracted from weight."
+		},
+		{
+			file: "packages/text/src/decimal.ts",
+			original: '\t\tif (magnitude > maxExponent) {\n\t\t\treturn refused("numericRange")\n\t\t}',
+			replacement:
+				'\t\tif (magnitude > maxExponent * 10) {\n\t\t\treturn refused("numericRange")\n\t\t}',
+			why: "Zero mantissas with exponents past PG_INT32_MAX / 2 are accepted."
+		}
+	]
+})
 
 /** The FIPS 180-4 example: SHA-256 of "abc". */
 const abcHex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"

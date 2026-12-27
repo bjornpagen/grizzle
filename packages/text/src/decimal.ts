@@ -24,6 +24,19 @@ export type Decimal = string & { readonly [decimalBrand]: true }
 const maxIntegerDigits = 131072
 const maxFractionDigits = 16383
 
+/**
+ * The largest exponent magnitude PostgreSQL's `set_var_from_str` accepts (`PG_INT32_MAX / 2`): any larger exponent is
+ * refused as numericRange regardless of the mantissa, while leading zeros in the exponent do not count toward it.
+ *
+ * @limitKind published
+ * @owner PostgreSQL 19.0 numeric.c
+ * @unit base-10 exponent magnitude
+ * @scope the exponent parsed by Decimal.fromText
+ * @source PostgreSQL 19.0 src/backend/utils/adt/numeric.c (set_var_from_str)
+ * @quote if (exponent > PG_INT32_MAX / 2) goto out_of_range;
+ */
+const maxExponent = 1_073_741_823
+
 /** Why a text or parts are no Decimal: no finite decimal's spelling, or a value outside numeric's format. */
 export type DecimalFault = "decimalSyntax" | "numericRange"
 
@@ -81,7 +94,7 @@ const minted = (text: string): Decimal => {
 /**
  * The Decimal of a sign, its digits and the position of its point among them (`point` digits before it, which may be
  * negative or past the digits), at display scale `scale`: numeric_out's text, or numericRange where it passes the
- * format's bounds. Zero is never negative.
+ * format's bounds. Zero is never negative, and carries weight 0 regardless of `point`.
  */
 const written = (negative: boolean, digits: string, point: number, scale: number): DecimalRead => {
 	let first = 0
@@ -89,20 +102,21 @@ const written = (negative: boolean, digits: string, point: number, scale: number
 		first++
 	}
 	const zero = first === digits.length
-	if (scale > maxFractionDigits || (!zero && point - first > maxIntegerDigits)) {
+	const sigPoint = point - first
+	if (scale > maxFractionDigits || (!zero && sigPoint > maxIntegerDigits)) {
 		return refused("numericRange")
 	}
-	/** the digits padded with zeros so the point falls among them: before them where it is negative, after where past */
-	const padded =
-		"0".repeat(Math.max(0, -point)) + digits + "0".repeat(Math.max(0, point - digits.length))
-	const at = Math.max(0, point)
-	let lead = 0
-	while (lead < at - 1 && padded.charCodeAt(lead) === 0x30) {
-		lead++
+	if (zero) {
+		return { tag: "Read", value: minted(scale > 0 ? `0.${"0".repeat(scale)}` : "0") }
 	}
-	const integer = at === 0 ? "0" : padded.slice(lead, at)
-	const text = scale > 0 ? `${integer}.${padded.slice(at).padEnd(scale, "0")}` : integer
-	return { tag: "Read", value: minted(negative && !zero ? `-${text}` : text) }
+	const sig = digits.slice(first)
+	const text =
+		scale === 0
+			? `${sig}${"0".repeat(sigPoint - sig.length)}`
+			: sigPoint > 0
+				? `${sig.slice(0, sigPoint)}.${sig.slice(sigPoint)}`
+				: `0.${"0".repeat(-sigPoint)}${sig}`
+	return { tag: "Read", value: minted(negative ? `-${text}` : text) }
 }
 
 /** Zero, at display scale 0. */
@@ -128,8 +142,9 @@ const fromUnits = (units: bigint, scale: number): DecimalRead => {
 /**
  * The Decimal a text spells, as PostgreSQL's numeric input reads an exact decimal: an optional sign, digits with an
  * optional fraction (`.5` and `5.` included), and an optional exponent; the display scale the fraction digits less the
- * exponent, at least 0 (`1.50` is 1.50, `15e-1` is 1.5, `1.5e1` is 15). Whitespace, NaN, the infinities and any other
- * text are refused decimalSyntax.
+ * exponent, at least 0 (`1.50` is 1.50, `15e-1` is 1.5, `1.5e1` is 15). Leading zeros in the exponent are ignored and
+ * range bounds (`maxExponent`, `maxIntegerDigits`, `maxFractionDigits`) are checked against the value's actual weight
+ * and scale after the mantissa is known. Whitespace, NaN, the infinities and any other text are refused decimalSyntax.
  */
 const fromText = (text: string): DecimalRead => {
 	const negative = text.startsWith("-")
@@ -140,25 +155,28 @@ const fromText = (text: string): DecimalRead => {
 	if (intEnd === intStart && fracEnd === intEnd + (point ? 1 : 0)) {
 		return refused("decimalSyntax")
 	}
-	let exponent = 0
+	let expNegative = false
+	let expStart = fracEnd
 	let end = fracEnd
 	if (text.startsWith("e", end) || text.startsWith("E", end)) {
-		const expNegative = text.startsWith("-", end + 1)
-		const expStart = expNegative || text.startsWith("+", end + 1) ? end + 2 : end + 1
-		const expEnd = digitsEnd(text, expStart)
-		if (expEnd === expStart || expEnd - expStart > 10) {
-			return refused(expEnd === expStart ? "decimalSyntax" : "numericRange")
+		expNegative = text.startsWith("-", end + 1)
+		expStart = expNegative || text.startsWith("+", end + 1) ? end + 2 : end + 1
+		end = digitsEnd(text, expStart)
+		if (end === expStart) {
+			return refused("decimalSyntax")
 		}
-		const magnitude = Number(text.slice(expStart, expEnd))
-		if (magnitude > maxIntegerDigits + maxFractionDigits) {
-			return refused("numericRange")
-		}
-		exponent = expNegative ? -magnitude : magnitude
-		end = expEnd
 	}
 	if (end !== text.length) {
 		return refused("decimalSyntax")
 	}
+	let magnitude = 0
+	for (let i = expStart; i < end; i++) {
+		magnitude = magnitude * 10 + (text.charCodeAt(i) - 0x30)
+		if (magnitude > maxExponent) {
+			return refused("numericRange")
+		}
+	}
+	const exponent = expNegative ? -magnitude : magnitude
 	const integer = text.slice(intStart, intEnd)
 	const fraction = point ? text.slice(intEnd + 1, fracEnd) : ""
 	return written(
